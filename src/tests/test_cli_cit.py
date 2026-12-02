@@ -1,0 +1,231 @@
+"""Tor CIT z wiersza poleceń: brama formy prawnej, kartoteka, ewidencja
+różnic, zaliczka i dane do CIT-8.
+
+Testy jadą przez `main(argv)`, czyli tą samą drogą, którą uruchamia
+właściciel — ten sam wzorzec, co `test_cli_ksiegi_zamkniecie.py`.
+
+Dwie rzeczy są tu mierzone i żadnej nie widać z poziomu warstwy usług:
+
+* **Brama odmawia ZANIM powstanie plik bazy.** Przyczyna:
+  `db.polacz` tworzy bazę i uruchamia migracje przy samym otwarciu,
+  więc odmowa dopiero w funkcji polecenia zostawiłaby po sobie
+  zmigrowaną bazę. Brama czyta sam `config.toml`.
+* **Odmowa jest ZDANIEM i odsyła do właściwego polecenia.** Podmiot na
+  KPiR ma się dowiedzieć nie tylko, że CIT-u nie płaci, ale też czym
+  liczy się jego podatek dochodowy.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.__main__ import main
+from eliczydlo.uslugi import inicjacja
+from tests.conftest import NIP_TESTOWY, kontekst_testowy
+
+_START = date(2027, 1, 1)
+_KONIEC = date(2027, 12, 31)
+
+
+@pytest.fixture
+def spolka(tmp_path: Path) -> Path:
+    """Spółka z okresem, planem kont, kartoteką CIT i jednym rokiem
+    obrotu — wszystko przez CLI, żeby ścieżka polecenia była pełna."""
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "spolka",
+        kontekst=kontekst_testowy("założenie spółki"),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa sp. z o.o.",
+        data_rozpoczecia=_START,
+        forma_prawna="sp_zoo",
+    )
+    plik = wynik.plik_config
+    assert main([
+        "--config", str(plik), "ksiegi", "okres", "otworz",
+        "--nazwa", "2027", "--od", _START.isoformat(), "--do", _KONIEC.isoformat(),
+    ]) == 0
+    assert main([
+        "--config", str(plik), "ksiegi", "konto", "zasiej",
+        "--od", _START.isoformat(),
+    ]) == 0
+    assert main([
+        "--config", str(plik), "ksiegi", "dekret", "ksieguj",
+        "--data-operacji", "2027-03-10", "--data-ksiegowania", "2027-03-10",
+        "--opis", "Faktura sprzedaży 1/2027",
+        "--pozycja", "200:Wn:12300,00",
+        "--pozycja", "700:Ma:10000,00",
+        "--pozycja", "221:Ma:2300,00",
+    ]) == 0
+    assert main([
+        "--config", str(plik), "ksiegi", "dekret", "ksieguj",
+        "--data-operacji", "2027-05-12", "--data-ksiegowania", "2027-05-12",
+        "--opis", "Reprezentacja",
+        "--pozycja", "765:Wn:500,00",
+        "--pozycja", "130:Ma:500,00",
+    ]) == 0
+    assert main([
+        "--config", str(plik), "cit", "profil", "ustal",
+        "--od", _START.isoformat(),
+        "--status", "maly",
+        "--zaliczki", "miesieczna",
+        "--podstawa", "przychód 2026 poniżej limitu — protokół ZW nr 3/2027",
+    ]) == 0
+    return plik
+
+
+@pytest.fixture
+def jdg(tmp_path: Path) -> tuple[Path, Path]:
+    """Podmiot na KPiR — razem ze ścieżką jego bazy, bo jeden z testów
+    mierzy właśnie to, że baza NIE POWSTAJE."""
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "jdg",
+        kontekst=kontekst_testowy("założenie JDG"),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa działalność",
+        data_rozpoczecia=_START,
+        forma_prawna="jdg",
+    )
+    return wynik.plik_config, wynik.sciezka_bazy
+
+
+def test_cit_odmawia_jednoosobowej_dzialalnosci_zdaniem_i_odsyla_dalej(
+    jdg: tuple[Path, Path], capsys
+) -> None:
+    """Odmowa musi być ZDANIEM, nie śladem stosu, i musi powiedzieć, czym
+    ten podmiot liczy swój podatek dochodowy — inaczej właściciel wie
+    tylko, że coś nie działa."""
+    plik, _ = jdg
+    kod = main(["--config", str(plik), "cit", "roznica", "lista", "--okres", "1"])
+    wyjscie = capsys.readouterr().out
+
+    assert kod == 1
+    assert "CIT-u nie płaci wcale" in wyjscie
+    assert "podatki zaliczka" in wyjscie
+    assert "Traceback" not in wyjscie
+
+
+def test_brama_cit_nie_zostawia_po_sobie_zmigrowanej_bazy(
+    jdg: tuple[Path, Path],
+) -> None:
+    """Odmowa dopiero w funkcji polecenia zostawiłaby
+    bazę z tabelami CIT-owymi w podmiocie, który CIT-u nie płaci.
+
+    Baza jest tu USUWANA przed pomiarem, bo procedura startu ją zakłada
+    — bez tego test przechodziłby zawsze, mierząc plik, który powstał
+    wcześniej i z innego powodu."""
+    plik, baza = jdg
+    if baza.exists():
+        baza.unlink()
+
+    assert main(["--config", str(plik), "cit", "zaliczka", "--okres", "1",
+                 "--miesiac", "2027-06"]) == 1
+    assert not baza.exists(), (
+        "brama ma odmówić przed `db.polacz()` — inaczej zostaje plik bazy "
+        "zmigrowanej dla podmiotu, który tych tabel nie potrzebuje"
+    )
+
+
+def test_profil_pokaz_wypisuje_stawke_i_jej_zrodlo(spolka: Path, capsys) -> None:
+    """Kartoteka bez podanej stawki byłaby połową odpowiedzi: właściciel
+    ma zobaczyć, jaka liczba z niej wynika i z jakiego przepisu."""
+    assert main(["--config", str(spolka), "cit", "profil", "pokaz",
+                 "--na-dzien", "2027-06-30"]) == 0
+    wyjscie = capsys.readouterr().out
+
+    assert "Status podatnika: maly" in wyjscie
+    assert "Stawka: 0.09" in wyjscie
+    assert "art. 19 ust. 1 pkt 2" in wyjscie
+    assert "protokół ZW nr 3/2027" in wyjscie
+
+
+def test_pusta_ewidencja_roznic_mowi_wprost_co_to_znaczy(
+    spolka: Path, capsys
+) -> None:
+    """Pusta lista jest TWIERDZENIEM („dochód podatkowy równa się
+    wynikowi rachunkowemu"), nie brakiem danych — i ma być tak
+    wypowiedziana."""
+    assert main(["--config", str(spolka), "cit", "roznica", "lista",
+                 "--okres", "1"]) == 0
+    wyjscie = capsys.readouterr().out
+    assert "dochód podatkowy równa się wynikowi rachunkowemu" in wyjscie
+
+
+def test_zaliczka_wypisuje_caly_rachunek_a_nie_sama_kwote(
+    spolka: Path, capsys
+) -> None:
+    """Kwota bez rachunku jest liczbą, której nie da się sprawdzić — a
+    sprawdzenie przejścia od wyniku ksiąg do dochodu podatkowego jest
+    całą treścią pracy przy CIT.
+
+    Scenariusz: przychód 10 000, NKUP 500. Wynik rachunkowy 9 500,
+    dochód podatkowy 10 000, podatek 9% = 900 zł."""
+    assert main([
+        "--config", str(spolka), "cit", "roznica", "dodaj",
+        "--okres", "1", "--data", "2027-05-12", "--rodzaj", "nkup",
+        "--kwota", "500,00", "--opis", "Reprezentacja",
+        "--podstawa-prawna", "art. 16 ust. 1 pkt 28 ustawy o CIT",
+    ]) == 0
+    capsys.readouterr()
+
+    assert main(["--config", str(spolka), "cit", "zaliczka", "--okres", "1",
+                 "--miesiac", "2027-12"]) == 0
+    wyjscie = capsys.readouterr().out
+
+    assert "Wynik rachunkowy: 9500,00" in wyjscie
+    assert "Razem korekty: 500,00" in wyjscie
+    assert "Dochód podatkowy: 10000,00" in wyjscie
+    assert "DO ZAPŁATY: 900,00" in wyjscie
+    assert "nie zapłacono" in wyjscie
+
+
+def test_roczne_drukuje_do_20_biezace_i_mowi_ze_nie_jest_deklaracja(
+    spolka: Path, capsys
+) -> None:
+    """Zestawienie ma powiedzieć wprost, czym NIE JEST — bo dokument
+    wyglądający jak deklaracja, a nią niebędący, jest gorszy niż jego
+    brak."""
+    assert main([
+        "--config", str(spolka), "cit", "roznica", "dodaj",
+        "--okres", "1", "--data", "2027-05-12", "--rodzaj", "nkup",
+        "--kwota", "500,00", "--opis", "Reprezentacja",
+        "--podstawa-prawna", "art. 16 ust. 1 pkt 28 ustawy o CIT",
+    ]) == 0
+    capsys.readouterr()
+
+    assert main(["--config", str(spolka), "cit", "roczne", "--okres", "1",
+                 "--wydruk"]) == 0
+    wyjscie = capsys.readouterr().out
+
+    assert "NIE jest deklaracją CIT-8" in wyjscie
+    assert "Miesiące zaliczek (miesieczna): 2027-01" in wyjscie
+    sciezka = next(
+        linia.split("Zapisano ", 1)[1].strip()
+        for linia in wyjscie.splitlines()
+        if "Zapisano " in linia
+    )
+    plik = Path(sciezka)
+    assert plik.exists()
+    assert plik.parent.name == "cit" and plik.parent.parent.name == "2027"
+    assert "10000.00" in plik.read_text(encoding="utf-8")
+
+
+def test_wplata_zaliczki_cit_przechodzi_poza_bramka_formy_prawnej(
+    spolka: Path, capsys
+) -> None:
+    """`podatki wplata` stoi POZA bramą KPiR (`_PODATKI_POZA_BRAMA`), bo
+    ewidencja wpłat jest jedna dla obu form prawnych — i od migracji
+    0037 przyjmuje też `zaliczka_cit`."""
+    assert main([
+        "--config", str(spolka), "podatki", "wplata", "dodaj",
+        "--rodzaj", "zaliczka_cit", "--data", "2027-08-20",
+        "--okres", "2027-07", "--kwota", "400,00",
+    ]) == 0
+    capsys.readouterr()
+
+    assert main(["--config", str(spolka), "podatki", "wplata", "lista",
+                 "--rodzaj", "zaliczka_cit"]) == 0
+    wyjscie = capsys.readouterr().out
+    assert "zaliczka CIT (mikrorachunek)" in wyjscie

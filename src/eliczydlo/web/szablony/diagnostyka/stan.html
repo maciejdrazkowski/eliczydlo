@@ -1,0 +1,30 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import tabela with context %}
+{% block tytul %}Diagnostyka{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
+{% block podtytul %}<p class="podtytul">Centrum systemu: środowisko, sekrety, testy diagnostyczne i incydenty.</p>{% endblock %}
+{% block akcje %}
+<form method="get" action="/centrum/diagnostyka">
+  <input type="hidden" name="uruchom" value="1">
+  <button type="submit"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#puls"/></svg>▷ Uruchom pełny test</button>
+</form>
+{% endblock %}
+{% block tresc %}
+{% if not uruchomiony %}<p class="komunikat komunikat-uwaga" id="nieuruchomiony">{{ nieuruchomiony }}</p>{% endif %}
+{% if widok %}
+<div class="siatka-2">
+  <section aria-labelledby="naglowek-srodowisko">
+    <div class="karta-naglowek"><h2 id="naglowek-srodowisko"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#klucz"/></svg>Środowisko i sekrety</h2></div>
+    <ul id="kafle" class="lista-prosta">{% for k in widok.kafle %}<li>{{ k }}</li>{% endfor %}</ul>
+  </section>
+  <section aria-labelledby="naglowek-incydenty">
+    <div class="karta-naglowek"><h2 id="naglowek-incydenty"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#uwaga"/></svg>Incydenty (operacje nieudane)</h2></div>
+    <ul id="incydenty" class="lista-uwag{% if not widok.incydenty %} brak{% endif %}">{% for i in widok.incydenty %}<li>{{ i }}</li>{% else %}<li>Brak incydentów.</li>{% endfor %}</ul>
+  </section>
+</div>
+<section aria-labelledby="naglowek-wyniki">
+  <div class="karta-naglowek"><h2 id="naglowek-wyniki"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#tarcza"/></svg>Wyniki testów diagnostycznych</h2></div>
+  {{ tabela(kolumny, widok.pozycje, "Brak wyników.", "wyniki") }}
+</section>
+{% endif %}
+{% endblock %}

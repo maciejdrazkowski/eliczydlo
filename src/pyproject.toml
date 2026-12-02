@@ -1,0 +1,271 @@
+[project]
+name = "eliczydlo"
+version = "0.1.0"
+license = "MIT"
+description = "Program księgowy dla JDG i spółki z o.o.: KSeF, KPIR, JPK, podatki."
+# Pin górny (<3.15) obok dolnego: PySide6 6.11.2 dystrybuuje koło
+# `abi3` z requires_python `<3.15,>=3.10` (zmierzone) — bez górnego pinu rozjazd wersji
+# Pythona ujawniłby się dopiero przy starcie GUI (ImportError na
+# instalacji), nie przy `pip install`/aktualizacji środowiska.
+requires-python = ">=3.14,<3.15"
+dependencies = [
+    "lxml>=5.3",
+    "xmlschema>=3.4",
+    "signxml==5.1.0",
+    "httpx>=0.28",
+    # >=49: wymaga tego `webauthn==3.0.1` z extras `web`.
+    "cryptography>=49.0",
+    "reportlab>=4.2",
+    "segno>=1.6",
+    "mt-940>=4.30",
+]
+
+[project.scripts]
+# Proces kolejki zadań na serwerze.
+eliczydlo-worker = "eliczydlo.worker.__main__:main"
+
+[project.optional-dependencies]
+# Okno programu (laptop). Poza zależnościami głównymi:
+# serwer instaluje `web`, nie `gui`, a PySide6 ciągnie ~0,5 GB i
+# biblioteki systemowe Qt, których serwer nie ma.
+# `pytest-qt` jest tu, nie w `dev`: bez PySide6 i tak nie ma czego testować.
+gui = [
+    "PySide6==6.11.2",
+    "pytest-qt>=4.5",
+]
+# Strona `eliczydlo.kowalski.example`. Piny dokładne.
+web = [
+    "fastapi==0.142.2",
+    "uvicorn==0.54.0",
+    "jinja2==3.1.6",
+    "python-multipart==0.0.32",
+    "webauthn==3.0.1",
+    "pyotp==2.10.0",
+    "argon2-cffi==25.1.0",
+]
+dev = [
+    "pytest>=8.3",
+    "hypothesis>=6.115",
+    "mypy>=1.13",
+]
+# Oczyszczanie skanów pism (scripts/oczysc_skan.py). Wariant `headless` celowo: zwykłe
+# opencv-python niesie własne Qt i gryzie się z PySide6 w jednym venv.
+skany = [
+    "numpy>=2.0",
+    "opencv-python-headless>=4.10",
+    "pillow>=10",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-m \"not ksef_test and not rclone_test and not siec_test\""
+# `gui` i `windows` NIE są w `addopts`: pełna bramka na laptopie biegnie z
+# nimi. Venv bez PySide6 (serwer, WSL) dokłada `-m "not gui and not
+# windows"` sam. Plik testów GUI i tak pomija
+# się bez PySide6 (`pytest.importorskip` z jawnym powodem), marker służy
+# do odznaczenia ich w venv, który PySide6 ma.
+markers = [
+    "gui: wymaga PySide6 (extras `gui`); nadawany skryptem scripts/oznacz_testy_gui.py",
+    "windows: wymaga Windows (DPAPI, schtasks); poza Windows pomijany z powodem",
+    # Marker pytest-qt użyty w `test_gui_logowanie.py`, który biegnie też
+    # bez PySide6; bez rejestracji venv bez extras `gui` ostrzega o nim.
+    "qt_no_exception_capture: marker pytest-qt (wyłącza przechwytywanie wyjątków Qt)",
+    "ksef_test: uderza w prawdziwe ksef-test.mf.gov.pl, uruchamiać ręcznie (pytest -m ksef_test), nie w każdym runie",
+    "rclone_test: uderza w prawdziwe rclone/Google Drive, uruchamiać ręcznie (pytest -m rclone_test), nie w każdym runie",
+    "siec_test: uderza w inne prawdziwe zewnętrzne API poza KSeF (biała lista wl-api.mf.gov.pl), uruchamiać ręcznie (pytest -m siec_test), nie w każdym runie",
+]
+
+# ---------------------------------------------------------------------------
+# mypy — bramka statyczna przed refaktorem warstwy core/uslugi.
+#
+# Gradacja jest celowa i ma dwie prędkości. `core.*` i `uslugi.*` to moduły,
+# które refaktor przepisuje, więc tam obowiązuje `strict`: każda funkcja musi
+# mieć adnotacje, żeby przepisanie sygnatury dawało błąd kompilacji zamiast
+# cichego rozjazdu wywołań. Reszta pakietu (GUI, __main__, parsery) idzie
+# łagodniej, bo jej nie ruszamy — ale świadomie BEZ `ignore_errors`: dług ma
+# być widoczny w każdym biegu bramki, a nie zamieciony pod dywan.
+# ---------------------------------------------------------------------------
+[tool.mypy]
+python_version = "3.14"
+# `scripts` dołączone zadaniem: `scripts/zrzuty_gui.py` popsuł się
+# DRUGI raz w jednej zmianie (raz cichym `str.replace`; raz sygnaturą
+# adaptera, ten wpis) i za każdym razem cicho, bo katalog leżał poza
+# tym, co bramka w ogóle skanuje — błąd wychodził dopiero przy
+# uruchomieniu, tuż przed odbiorem. `files` jest jedynym miejscem, które
+# rozstrzyga, co mypy w ogóle WIDZI (`exclude` niżej filtruje TO, co tu
+# wymienione, nie jest niezależną bramą) — dopisanie samego wykluczenia
+# bez dopisania tutaj nic by nie zmieniło.
+files = ["eliczydlo", "scripts"]
+# `eliczydlo/gui/` i `scripts/zrzuty_gui*.py` importują PySide6, więc
+# mypy sprawdza je wyłącznie w venv z extras `gui`. Venv
+# bez PySide6 (serwer) woła mypy z dopiskiem
+# `--exclude '^eliczydlo/gui/' --exclude '^scripts/zrzuty_gui'`
+# (poza `gui/` nikt tego pakietu nie importuje, więc mypy nie wejdzie tam
+# po importach). Tu wykluczenia NIE ma: laptop sprawdza całość.
+# `.venv` nie jest częścią pakietu. Wykluczenie liczone od katalogu
+# `src/`. (Wpis `tests/xsd` usunięty zadaniem: schemy przeniosły się
+# do `eliczydlo/core/schematy_xsd/` — nadal nie-kod, ale teraz WEWNĄTRZ
+# `files = ["eliczydlo"]`; mypy i tak skanuje tylko `.py`, więc `*.xsd`
+# tam nigdy nie było powodem tego wpisu, a katalog źródłowy przestał
+# istnieć.)
+exclude = ['^\.venv[\\/]']
+
+# Baza dla całego pakietu — łagodna, ale nie ślepa.
+warn_unused_configs = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+no_implicit_optional = true
+strict_equality = true
+warn_no_return = true
+show_error_codes = true
+
+# Warstwa przepisywana przez refaktor — pełny `strict`, rozpisany na flagi.
+#
+# NIE wolno tu napisać `strict = true`. Zmierzone na mypy 2.3.1: `strict`
+# w sekcji `[[tool.mypy.overrides]]` nie zawęża się do wskazanych modułów,
+# tylko włącza się globalnie (240 błędów w całym pakiecie zamiast 84) —
+# i robi to bez ostrzeżenia, więc pomyłka byłaby niewidoczna. Rozpisanie
+# `strict` na składowe flagi daje ten sam rygor wyłącznie tam, gdzie ma
+# obowiązywać. Lista odpowiada `mypy --help` dla wersji z requirements.lock;
+# przy podbiciu mypy sprawdzić, czy `strict` nie dorobił nowej flagi.
+[[tool.mypy.overrides]]
+module = [
+    "eliczydlo.core.*",
+    "eliczydlo.uslugi.*",
+    # Pakiety klientów bez Qt.
+    "eliczydlo.klienci.*",
+    "eliczydlo.worker.*",
+    "eliczydlo.konta.*",
+    "eliczydlo.web.*",
+    # Proxy wyjścia workera.
+    "eliczydlo.proxy.*",
+]
+disallow_any_generics = true
+disallow_subclassing_any = true
+disallow_untyped_calls = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+check_untyped_defs = true
+disallow_untyped_decorators = true
+warn_return_any = true
+no_implicit_reexport = true
+extra_checks = true
+
+# Biblioteki zewnętrzne bez adnotacji typów. Wypisane imiennie, NIE globalnym
+# `ignore_missing_imports` — gdy któraś doczeka się `py.typed` albo stubów,
+# wpis ma zniknąć, a nie milczeć dalej. Pozostałe zależności stosu (segno,
+# signxml, xmlschema, httpx, cryptography, PySide6) niosą własne `py.typed`
+# i celowo nie są tu wymienione — mypy widzi ich typy naprawdę.
+[[tool.mypy.overrides]]
+module = ["lxml.*", "reportlab.*"]
+ignore_missing_imports = true
+
+[tool.setuptools.packages.find]
+include = ["eliczydlo*"]
+
+# Arkusz stylu GUI, pliki migracji SQL i schemy XSD nie są kodem, więc
+# setuptools sam ich do koła nie weźmie — a bez nich zainstalowany program
+# albo startuje bez systemu wizualnego (brak `.qss`), albo otwiera bazę BEZ
+# ANI JEDNEJ migracji zastosowanej (`core.db.MIGRACJE_DIR = Path(__file__)
+# .parent / "migrations"` wskazuje na katalog zainstalowanego pakietu —
+# pusty, dopóki migracje nie są tu wypisane). Drugie jest gorsze: program
+# by wystartował, ale na pustym schemacie, i pierwszy zapis wywróciłby się
+# dopiero na pierwszym `INSERT` do nieistniejącej tabeli. Dziś niewidoczne,
+# bo instalacja jest edytowalna i pliki leżą w drzewie źródeł; ujawniłoby
+# się dopiero przy dystrybucji. Sprawdzenie: `pip wheel --no-deps .`
+# i `unzip -l`/`zipfile.ZipFile.namelist()` na wynikowym kole — wzorowane
+# na `src/scripts/sprawdz_manifest_wydania.py`, który tego dowodzi
+# maszynowo przy każdym wydaniu.
+#
+# `core/schematy_xsd/*.xsd` dołączony z tego samego powodu:
+# bez tego wpisu `core.config.SCHEMATY_XSD_DOMYSLNE = Path(__file__)
+# .parent / "schematy_xsd"` wskazywałaby na katalog istniejący, ale PUSTY
+# w zbudowanym kole — walidacja XSD wybuchałaby dopiero przy pierwszej
+# fakturze albo pierwszym eksporcie JPK, w konstruktorze
+# `xmlschema.XMLSchema(...)`, długo po tym, jak właściciel uwierzy, że ma
+# działający program. Schemy leżały wcześniej pod `src/tests/xsd/` — POZA
+# pakietem `eliczydlo*`, więc `[tool.setuptools.packages.find] include`
+# ich nie widziało niezależnie od tego wpisu; stąd przeniesienie do
+# wnętrza pakietu, nie tylko dopisanie wzorca.
+#
+# README.md w pakiecie (sprawdza go
+# `sprawdz_manifest_wydania.py`): pakiet ma dziś OSIEM plików
+# `README.md` (bank, core, core/schematy_xsd, faktury, gui, jpk, ksef,
+# rejestr_vat). Sprawdzone grepem po całym `eliczydlo/**/*.py` — ŻADEN
+# kod nie czyta ŻADNEGO z nich w runtime (`open`/`.read_text()`/
+# `importlib.resources` — zero trafień). Każde odwołanie w źródłach to
+# komentarz albo docstring w stylu "patrz README.md" — wskazówka dla
+# programisty czytającego repo, nie coś, czego zainstalowany program
+# kiedykolwiek dotyka.
+#
+# Siedem z ośmiu (bank, core, faktury, gui, jpk, ksef, rejestr_vat) to
+# notatki architektoniczne dla kogoś czytającego ŹRÓDŁA — świadomie POZA
+# kołem. Właściciel programu nie ma powodu ich otwierać; deweloper i tak
+# czyta je wprost z drzewa źródeł (`pip install -e .`), nie z zainstalowanego
+# pakietu.
+#
+# `core/schematy_xsd/README.md` jest inny i dlatego JEDYNY z ośmiu wchodzi
+# do koła. Dokumentuje udokumentowaną czynność WŁAŚCICIELA, nie dewelopera:
+# podstawienie nowszego schematu MF bez czekania na nową wersję programu —
+# jawne rozstrzygnięcie zadania, dlatego `[sciezki] xsd` w
+# `config.toml` jest nadpisywalne. Zawiera m.in. mechanizm `uri_mapper` w
+# `core/xsd.py` (podmiana działa TYLKO gdy nowy plik ma tę samą nazwę i leży
+# w TYM SAMYM katalogu co główna schema) i graf zależności import/include
+# między plikami — bez tej instrukcji właściciel podmieniający plik ręcznie
+# w zainstalowanym pakiecie nie ma skąd tego wiedzieć. Wpis poniżej to
+# ścieżka DOSŁOWNA, nie wzorzec `*.md` — wzorzec wciągnąłby milcząco
+# wszystkie siedem pozostałych (i każdy README, który kiedyś powstanie
+# gdzie indziej w pakiecie z zupełnie innych powodów), dokładnie tak jak
+# `00*.sql` z docstringu `sprawdz_manifest_wydania.py` wciągnąłby migrację
+# o innym prefiksie.
+#
+# `ksiegi/plan_kont_wzorcowy.csv` wchodzi z dokładnie tego
+# samego powodu, co migracje: `ksiegi.plan_kont.SEED_DOMYSLNY =
+# Path(__file__).parent / "plan_kont_wzorcowy.csv"` wskazuje katalog
+# ZAINSTALOWANEGO pakietu, więc bez tego wpisu `ksiegi konto zasiej`
+# wywróciłby się na `FileNotFoundError` u właściciela, a nie u dewelopera —
+# dziś niewidoczne, bo instalacja jest edytowalna. Ścieżka DOSŁOWNA, nie
+# wzorzec `*.csv`, tą samą regułą co `schematy_xsd/README.md` wyżej.
+#
+# `ksiegi/sprawozdanie_zal5.csv` wchodzi tym samym
+# mechanizmem i z jeszcze mocniejszego powodu: mapowanie konto → pozycja
+# bilansu i RZiS jest DANĄ, którą właściciel ma prawo podmienić, gdy
+# spółka przejdzie na załącznik nr 1 (decyzja „przełączenie na nr 1 ma
+# być wymianą pliku mapowania, nie przepisaniem generatora"). Plik poza
+# kołem odbierałby mu tę możliwość i wywracał `ksiegi sprawozdanie` na
+# `FileNotFoundError` — u właściciela, nie u dewelopera.
+[tool.setuptools.package-data]
+eliczydlo = [
+    "gui/*.qss",
+    # Sześć ilustracji stanu (pusto / usługa niedostępna / awaria i
+    # odtworzenie / zamknięty okres) plus znak aplikacji, skopiowane
+    # z propozycji GUI. Bez tego wpisu program z koła pokazuje
+    # puste stany BEZ ilustracji — a `gui/zasoby.py` rzuca wtedy
+    # `FileNotFoundError` z komunikatem wskazującym dokładnie tę linię.
+    "gui/zasoby/*.png",
+    "core/migrations/*.sql",
+    "core/schematy_xsd/*.xsd",
+    "core/schematy_xsd/README.md",
+    "ksiegi/plan_kont_wzorcowy.csv",
+    "ksiegi/sprawozdanie_zal5.csv",
+    "faktury/czcionki/*.ttf",
+    "faktury/czcionki/LICENSE-IBMPlexSans.txt",
+    # Strona: szablony Jinja i pliki statyczne czyta
+    # `web/strony.py` z katalogu ZAINSTALOWANEGO pakietu — bez tych wpisów
+    # serwer (instalacja z koła, nie edytowalna) startowałby bez szablonów
+    # i bez htmx. `static/README.md` (pochodzenie i skrót htmx) celowo poza
+    # kołem: to notatka dla dewelopera, nie plik strony. Wzorce są
+    # REKURSYWNE (`**`): kolejne ekrany dokładają podkatalogi
+    # (`szablony/<ekran>/`, `static/ekrany/`), a autor ekranu nie edytuje tego
+    # pliku; zupełność pilnuje `tests/web/test_web_wspolne.py`.
+    "web/szablony/**/*.html",
+    "web/static/**/*.js",
+    "web/static/**/*.css",
+    # Ikony strony (`statyka('ikony.svg')` w `baza.html`): bez tego
+    # wpisu serwer z koła oddawał 500 na każdej stronie.
+    "web/static/**/*.svg",
+]
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"

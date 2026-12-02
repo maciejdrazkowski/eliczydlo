@@ -1,0 +1,192 @@
+"""Parsowanie i formatowanie kwot wpisywanych/wyświetlanych przez
+człowieka.
+
+Granica cienkiego klienta przebiega dokładnie tu: GUI (kreator faktury,
+przyszłe okna) podaje napis wpisany przez użytkownika i dostaje z
+powrotem `Decimal` gotowy do złożenia w `PozycjaFaktury` — sama nigdy
+nie parsuje ani nie formatuje kwot własnym kodem (:
+"GUI podaje napisy i odbiera napisy albo gotowe struktury").
+
+Akceptowany zapis: polski, z przecinkiem jako separatorem dziesiętnym i
+spacją (zwykłą albo niełamliwą ` `, którą wstawia np. kopiowanie z
+arkusza kalkulacyjnego) jako separatorem tysięcy — np. `"1 234,56"`.
+Kropka jako separator dziesiętny jest też dopuszczona (`"1234.56"`),
+bo tak zapisuje kwoty dzisiejsze CLI (`decimal.Decimal(str)`).
+
+Zaokrąglenie do grosza jest spójne z `faktury.model._zaokr`
+(`ROUND_HALF_UP`) — ta sama reguła obowiązuje wszędzie, gdzie kwota
+wchodzi do dokumentu finansowego.
+"""
+
+from __future__ import annotations
+
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+
+_GROSZ = Decimal("0.01")
+
+#: Spacje traktowane jako separator tysięcy: zwykła i niełamliwa.
+_SEPARATORY_TYSIECY = (" ", " ")
+
+
+class NieprawidlowaKwotaError(ValueError):
+    """Napis podany przez użytkownika nie jest poprawną kwotą.
+
+    Komunikat jest pisany pod odbiorcę w oknie/terminalu (co jest nie
+    tak z WPISANĄ WARTOŚCIĄ), nie pod programistę wołającego tę funkcję
+    —, przegląd komunikatów wyjątków domenowych."""
+
+
+def parsuj_kwote(tekst: str) -> Decimal:
+    """Zamienia napis wpisany przez użytkownika na `Decimal`.
+
+    Dopuszczone: przecinek albo kropka jako separator dziesiętny,
+    dowolna liczba spacji (zwykłych i niełamliwych) jako separator
+    tysięcy — wycinane przed parsowaniem, więc `"1 234,56"`,
+    `"1 234,56"` i `"1234.56"` dają ten sam wynik. Cokolwiek
+    innego (litery, więcej niż jeden przecinek/kropka, puste pole)
+    kończy się `NieprawidlowaKwotaError`.
+    """
+    if not isinstance(tekst, str):
+        raise NieprawidlowaKwotaError(
+            f"Kwota musi być tekstem, otrzymano {type(tekst).__name__}."
+        )
+
+    oczyszczony = tekst.strip()
+    for separator in _SEPARATORY_TYSIECY:
+        oczyszczony = oczyszczony.replace(separator, "")
+
+    if not oczyszczony:
+        raise NieprawidlowaKwotaError("Podaj kwotę — pole nie może być puste.")
+
+    oczyszczony = oczyszczony.replace(",", ".")
+
+    try:
+        wartosc = Decimal(oczyszczony)
+    except InvalidOperation:
+        raise NieprawidlowaKwotaError(
+            f"„{tekst}” nie jest poprawną kwotą. Wpisz liczbę, np. "
+            "„1 234,56” albo „1234.56”."
+        )
+
+    return wartosc
+
+
+def formatuj_kwote(kwota: Decimal) -> str:
+    """Zamienia `Decimal` na napis do pokazania człowiekowi: przecinek
+    jako separator dziesiętny, zawsze dwa miejsca po przecinku,
+    zaokrąglenie do grosza `ROUND_HALF_UP` (spójnie z
+    `faktury.model._zaokr`)."""
+    zaokraglona = kwota.quantize(_GROSZ, rounding=ROUND_HALF_UP)
+    return str(zaokraglona).replace(".", ",")
+
+
+def parsuj_procent(tekst: str) -> Decimal:
+    """Zamienia napis wpisany jako procent (np. `"20"`, `"20%"`,
+    `"20,5"`) na ułamek `Decimal` (`0.20`, `0.205`) — potrzebne przy
+    wpisywaniu stawki amortyzacji rocznej środka trwałego
+    (`kpir.srodki_trwale.przyjmij_srodek_trwaly` wymaga ułamka w
+    przedziale (0, 1], nie liczby procentowej) i proporcji odliczenia
+    VAT (`rejestr_vat.model.zasilanie_zakup` wymaga ułamka w (0, 1)).
+
+    Ten sam wzorzec granicy cienkiego klienta co `parsuj_kwote` (,
+   ): GUI podaje napis wpisany przez użytkownika i
+    dostaje z powrotem gotowy `Decimal` — dzielenie przez 100 jest
+    konwersją jednostki (procent -> ułamek), nie regułą księgową, więc
+    mieszka tutaj, po tej samej stronie granicy co `parsuj_kwote`."""
+    if not isinstance(tekst, str):
+        raise NieprawidlowaKwotaError(
+            f"Wartość procentowa musi być tekstem, otrzymano {type(tekst).__name__}."
+        )
+
+    oczyszczony = tekst.strip()
+    if oczyszczony.endswith("%"):
+        oczyszczony = oczyszczony[:-1].strip()
+
+    try:
+        wartosc = parsuj_kwote(oczyszczony)
+    except NieprawidlowaKwotaError:
+        raise NieprawidlowaKwotaError(
+            f"„{tekst}” nie jest poprawną wartością procentową. Wpisz liczbę, "
+            "np. „20” albo „20,5”."
+        )
+    return wartosc / Decimal("100")
+
+
+def formatuj_procent(ulamek: Decimal) -> str:
+    """Odwrotność `parsuj_procent` — zamienia ułamek `Decimal` (np.
+    `0.20` ze `srodek_trwaly.stawka_amortyzacji_roczna`) na napis
+    procentowy do pokazania człowiekowi (np. `"20,00%"`). Mnożenie przez
+    100 jest tą samą konwersją jednostki co w `parsuj_procent`, po tej
+    samej stronie granicy cienkiego klienta — GUI (ekran Środki trwałe)
+    dostaje gotowy napis, nigdy nie mnoży `Decimal` samo."""
+    return f"{formatuj_kwote(ulamek * Decimal('100'))}%"
+
+
+_JEDNOSCI = ("", "jeden", "dwa", "trzy", "cztery", "pięć", "sześć", "siedem", "osiem", "dziewięć")
+_NASTKI = (
+    "dziesięć", "jedenaście", "dwanaście", "trzynaście", "czternaście",
+    "piętnaście", "szesnaście", "siedemnaście", "osiemnaście", "dziewiętnaście",
+)
+_DZIESIATKI = (
+    "", "", "dwadzieścia", "trzydzieści", "czterdzieści", "pięćdziesiąt",
+    "sześćdziesiąt", "siedemdziesiąt", "osiemdziesiąt", "dziewięćdziesiąt",
+)
+_SETKI = (
+    "", "sto", "dwieście", "trzysta", "czterysta", "pięćset",
+    "sześćset", "siedemset", "osiemset", "dziewięćset",
+)
+#: Formy liczebnika (1 / 2–4 / 5 i więcej) dla kolejnych rzędów tysiąca:
+#: złote, tysiące, miliony, miliardy.
+_RZEDY = (
+    ("złoty", "złote", "złotych"),
+    ("tysiąc", "tysiące", "tysięcy"),
+    ("milion", "miliony", "milionów"),
+    ("miliard", "miliardy", "miliardów"),
+)
+
+
+def _forma(n: int, formy: tuple[str, str, str]) -> str:
+    """„1 złoty”, „2–4 złote” (ale „12–14 złotych”), reszta „złotych”."""
+    if n == 1:
+        return formy[0]
+    if n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14):
+        return formy[1]
+    return formy[2]
+
+
+def _do_tysiaca(n: int) -> list[str]:
+    setki, reszta = divmod(n, 100)
+    dziesiatki, jednosci = divmod(reszta, 10)
+    slowa = [_SETKI[setki]]
+    if dziesiatki == 1:
+        slowa.append(_NASTKI[jednosci])
+    else:
+        slowa += [_DZIESIATKI[dziesiatki], _JEDNOSCI[jednosci]]
+    return [s for s in slowa if s]
+
+
+def kwota_slownie(kwota: Decimal) -> str:
+    """Kwota słownie w zapisie z polskich faktur: złote słowami, grosze
+    ułamkiem — `Decimal("738.00")` daje „siedemset trzydzieści osiem
+    złotych 00/100”. Zaokrąglenie do grosza jak w `formatuj_kwote`.
+    Rząd z jedynką bez „jeden” („tysiąc”, nie „jeden tysiąc”)."""
+    zaokraglona = kwota.quantize(_GROSZ, rounding=ROUND_HALF_UP)
+    if zaokraglona < 0:
+        return f"minus {kwota_slownie(-zaokraglona)}"
+    zlote = int(zaokraglona)
+    grosze = int((zaokraglona - zlote) * 100)
+    if zlote >= 1000 ** len(_RZEDY):
+        raise ValueError(f"Kwota {zaokraglona} jest poza zakresem zapisu słownego.")
+    slowa: list[str] = []
+    for rzad in reversed(range(len(_RZEDY))):
+        grupa = zlote // 1000**rzad % 1000
+        if grupa == 0:
+            continue
+        if rzad > 0 and grupa == 1:
+            slowa.append(_RZEDY[rzad][0])
+            continue
+        slowa += _do_tysiaca(grupa)
+        if rzad > 0:
+            slowa.append(_forma(grupa, _RZEDY[rzad]))
+    slowa = slowa or ["zero"]
+    return f"{' '.join(slowa)} {_forma(zlote, _RZEDY[0])} {grosze:02d}/100"

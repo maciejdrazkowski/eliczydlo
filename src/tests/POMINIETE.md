@@ -1,0 +1,115 @@
+# Testy pomijane w domyślnym biegu
+
+`src/pyproject.toml` ma w `[tool.pytest.ini_options]`:
+
+```toml
+addopts = "-m \"not ksef_test and not rclone_test and not siec_test\""
+```
+
+Przez to **osiem** testów nie startuje przy zwykłym `pytest`. To nie są
+testy porzucone ani zepsute — każdy z nich uderza w prawdziwą, cudzą
+usługę, więc jego wynik zależy od czegoś, czego to repo nie kontroluje
+(dostępność serwera MF, konto Google, stan cudzych danych w środowisku
+testowym KSeF). Domyślny bieg ma być deterministyczny i offline; te testy
+są dowodem, którego mock nie zastąpi, i dlatego mają własny wyzwalacz.
+
+Ten plik istnieje po to, żeby „pominięty" nie zaczęło z czasem znaczyć
+„zapomniany". Kolumna **warunek wydania** mówi, kiedy uruchomienie
+przestaje być opcjonalne.
+
+Pełną, aktualną listę odznaczonych testów zawsze można odtworzyć:
+
+```
+cd src && ./.venv/Scripts/python.exe -m pytest -m "ksef_test or rclone_test or siec_test" --collect-only -q
+```
+
+## Blokada sieci — to NIE jest kolejny marker
+
+Trzy markery wyżej odznaczają testy, które mają świadomie wychodzić na
+prawdziwą sieć. Ale sam fakt bycia bez markera nie wystarczał, żeby test
+zostawił sieć w spokoju — znaleziono testy, które bez żadnego markera i
+bez świadomej decyzji wołały prawdziwe `https://wl-api.mf.gov.pl`
+wewnątrz domyślnego biegu (m.in. przez `faktury.wystaw()`, który przy
+każdym wystawieniu faktury sprawdza białą listę VAT nabywcy).
+
+Od teraz `tests/conftest.py` (fixture `_zablokuj_siec_httpx`, autouse)
+podmienia transport `httpx` w **każdym** teście bez markera
+`ksef_test`/`siec_test`/`rclone_test`: każda próba realnego wyjścia w
+sieć kończy się `httpx.ConnectError` z komunikatem tłumaczącym, co
+zrobić (podstawić `httpx.MockTransport` / wstrzyknąć `client=`, albo —
+jeśli test naprawdę ma sprawdzać integrację z zewnętrznym serwerem —
+oznaczyć go jednym z trzech markerów i dopisać do tabeli w tym pliku).
+Wyjątek dziedziczy po `httpx.ConnectError` (czyli po `httpx.HTTPError`)
+CELOWO — kod produkcyjny, który już łapie awarie sieci (np.
+`kontrahenci.bialalista.sprawdz()`, zasada „weryfikacja ostrzega, nigdy
+nie blokuje"), ma dostać z blokady dokładnie to, czego by się spodziewał
+po prawdziwej awarii `wl-api.mf.gov.pl` — nie inny gatunek wyjątku,
+którego nie łapie.
+
+Test, który jawnie podstawia własny transport (`httpx.MockTransport`,
+tak jak większość testów tego repo), tej blokady w ogóle nie mija — nie
+dotyka jej i działa bez zmian. Dowód, że blokada gryzie, jest w
+`tests/test_siec_zablokowana.py`.
+
+**Znane miejsce, które NADAL cichcem próbuje wyjść na sieć** (blokada je
+łapie i zamienia w nieszkodliwe ostrzeżenie zamiast realnego zapytania,
+ale źródło jest w kodzie produkcyjnym i czeka na poprawkę): `faktury.
+wystaw()` (`src/eliczydlo/faktury/wystaw.py:213`) woła `bialalista.
+sprawdz(dane.nabywca.nip, na_dzien=dane.data_wystawienia)` BEZ parametru
+`client=` do wstrzyknięcia atrapy — w przeciwieństwie do wywołań `ksef_
+auth.uwierzytelnij(..., client=http)` kawałek niżej w tym samym pliku,
+które taki parametr mają. Skutek: każdy test wołający `wystaw()` bez
+mockowania samego `bialalista.sprawdz`/`kontrahenci.bialalista.sprawdz`
+realnie próbuje połączyć się z `wl-api.mf.gov.pl` — dziś nieszkodliwie
+(dzięki tej blokadzie i łagodnej obsłudze błędu w `bialalista.sprawdz`),
+ale przed tą zmianą leciało to naprawdę, z każdym biegiem bramki.
+Właściwa naprawa to dodanie `client: httpx.Client | None = None` do
+`wystaw()` i przekazanie go do `bialalista.sprawdz(..., client=client)`
+— nie leży w plikach, do których ten worker miał dostęp.
+
+## Tabela
+
+| test | marker | co uderza | dlaczego nie w domyślnym biegu | warunek wydania | jak uruchomić |
+|---|---|---|---|---|---|
+| `tests/test_ksef_e2e.py::test_uwierzytelnienie_prawdziwe_na_api_test` | `ksef_test` | `api-test.ksef.mf.gov.pl` — pełny łańcuch XAdES, self-signed certyfikat testowy (fallback z `ksef/auth.py`, dozwolony wyłącznie na środowisku `test`) | Wymaga sieci i żywego środowiska testowego MF, które — jak zapisano w docstringu testu — bywa niestabilne. Bieg offline nie miałby jak go wykonać | Przed KAŻDYM wydaniem dotykającym `ksef/auth.py`, `core/sekrety.py` albo podbicia `signxml`/`cryptography` — podpis XAdES to miejsce, gdzie zmiana biblioteki psuje się cicho i dopiero na serwerze MF | `cd src && ./.venv/Scripts/python.exe -m pytest -m ksef_test tests/test_ksef_e2e.py -v -s` |
+| `tests/test_ksef_e2e.py::test_pull_znajduje_fakture_zasiana_seed_skryptem_i_jest_idempotentny` | `ksef_test` | `api-test.ksef.mf.gov.pl` — pobranie faktur zaadresowanych do testowego NIP-u, dwa razy pod rząd (kontrola idempotencji) | Jw. plus zależność od danych: test szuka konkretnej faktury `1122003052-20260825-8211D7C00000-19`, zasianej skryptem `scripts/spike_seed_test_invoice.py`. Środowisko testowe KSeF NIE jest izolowane między integratorami, więc lista wyników jest z natury niepowtarzalna | Przed wydaniem dotykającym `ksef/pull.py` albo schematu tabel pobranych faktur. **Uwaga:** jeżeli zasiana faktura zniknie ze środowiska testowego MF, test zacznie padać nie z winy kodu — wtedy najpierw przesiać ją ponownie `scripts/spike_seed_test_invoice.py` i zaktualizować numer w teście | `cd src &&./.venv/Scripts/python.exe -m pytest -m ksef_test tests/test_ksef_e2e.py -v -s` |
+| `tests/test_faktury_wystaw_e2e_ksef_test.py::test_realny_e2e_wystawienie_i_wysylka_do_ksef_test` | `ksef_test` | `api-test.ksef.mf.gov.pl` — WYSTAWIENIE faktury FA(3) na testowy NIP sprzedawcy przez produkcyjną ścieżkę `faktury.wystaw.wystaw()`, odbiór numeru KSeF, próba odbioru UPO | Zapisuje coś do cudzego systemu, więc nie może lecieć przy każdym `pytest`. Wymaga sieci i żywego api-test | Przed KAŻDYM wydaniem dotykającym `faktury/fa3.py`, `faktury/wystaw.py`, `ksef/wyslij.py` albo schematów w `eliczydlo/core/schematy_xsd/`. To jedyny dowód, że wygenerowany XML przechodzi walidację po stronie MF, a nie tylko naszą | `cd src && ./.venv/Scripts/python.exe -m pytest -m ksef_test tests/test_faktury_wystaw_e2e_ksef_test.py -v -s` |
+| `tests/test_gui_faktury_e2e_ksef_test.py::test_realny_e2e_wystawienie_z_gui_polecenia_do_ksef_test` | `ksef_test` | `api-test.ksef.mf.gov.pl` — ta sama wysyłka, ale przez `gui.polecenia.wystaw_fakture`, czyli ścieżkę, którą wywołuje kreator faktury z okna | Jw. — wystawia prawdziwą fakturę testową w systemie MF | Przed wydaniem dotykającym `gui/polecenia.py`, `gui/kreator_faktury.py` albo `uslugi/faktury.py`. Pilnuje, żeby GUI nie dorobiło się własnej, drugiej ścieżki wystawiania obok CLI | `cd src && ./.venv/Scripts/python.exe -m pytest -m ksef_test tests/test_gui_faktury_e2e_ksef_test.py -v -s` |
+| `tests/test_kontrahenci_bialalista.py::test_realny_e2e_wlasny_nip_niezarejestrowany_na_biale_liste` | `siec_test` | `wl-api.mf.gov.pl` (biała lista podatników VAT) — zapytanie o testowy NIP `1122003017` | Wymaga sieci; wynik zależy od stanu rejestru VAT po stronie MF, więc nie jest deterministyczny | Przed wydaniem dotykającym `kontrahenci/bialalista.py`. Test zakłada status inny niż `Czynny`; gdyby ten NIP został zarejestrowany jako VAT czynny, asercja przestaje odpowiadać rzeczywistości i test trzeba zaktualizować, a nie wyciszyć | `cd src && ./.venv/Scripts/python.exe -m pytest -m siec_test tests/test_kontrahenci_bialalista.py -v -s` |
+| `tests/test_kontrahenci_bialalista.py::test_realny_e2e_nieprawidlowy_nip_format` | `siec_test` | `wl-api.mf.gov.pl` — zapytanie o NIP `1234567890` o błędnej sumie kontrolnej | Jw. Sprawdza kontrakt na błąd, a nie na dane, ale i tak potrzebuje żywego API | Przed wydaniem dotykającym `kontrahenci/bialalista.py` — pilnuje zasady „weryfikacja OSTRZEGA, nigdy nie BLOKUJE": błąd 4xx z API nie ma prawa zamienić się w wyjątek przerywający wystawianie faktury | `cd src && ./.venv/Scripts/python.exe -m pytest -m siec_test tests/test_kontrahenci_bialalista.py -v -s` |
+| `tests/test_core_backup.py::test_wyslij_do_celow_prawdziwy_rclone_round_trip` | `rclone_test` | Lokalny `rclone` + prawdziwe konto Google Drive, podkatalog `_test` na remote typu `crypt`; sprząta po sobie (`rclone purge`) | Wymaga sieci, konta Google i ręcznie skonfigurowanego remote'a. Bez konfiguracji test **sam się pomija** (`pytest.skip` z komunikatem) zamiast przechodzić na zielono udając wysyłkę | Przed KAŻDYM wydaniem dotykającym `core/backup.py` — backup to jedyne zabezpieczenie księgi przed utratą danych, a jego zepsucie nie daje żadnego objawu aż do dnia, w którym kopia jest potrzebna. Uruchomić też po podbiciu wersji `rclone` | `cd src && ./.venv/Scripts/python.exe -m pytest -m rclone_test tests/test_core_backup.py -v -s` |
+| `tests/test_edeklaracje_bramka.py::test_realny_wsdl_bramki_testowej_ma_operacje_ze_specyfikacji` | `siec_test` | `test-bramka.edeklaracje.gov.pl` (bramka e-Deklaracji, środowisko testowe) — wyłącznie GET `?wsdl`, nic nie jest wysyłane | Wymaga sieci; wynik zależy od dostępności cudzej bramki | Przed wydaniem dotykającym `edeklaracje/bramka.py`: sprawdza, że WSDL nadal ma operacje i `soapAction` ze Specyfikacji We-Wy v2.4 | `cd src && ./.venv/Scripts/python.exe -m pytest -m siec_test tests/test_edeklaracje_bramka.py -v -s` |
+
+## Warunki wstępne
+
+**`ksef_test`** — nic do ustawienia. Testy czytają prawdziwy `config.toml`
+repo (NIP, `base_url` środowiska `test`, katalog XSD), ale bazę i katalogi
+wyjściowe przestawiają na `tmp_path`; certyfikatu nie trzeba wgrywać, bo na
+środowisku `test` `ksef/auth.py` schodzi na self-signed. Potrzebna jest
+wyłącznie sieć i działające `api-test.ksef.mf.gov.pl`.
+
+**`siec_test`** — nic do ustawienia poza siecią. Zapytania do
+`wl-api.mf.gov.pl` są anonimowe.
+
+**`rclone_test`** — wymaga remote'a `crypt` skonfigurowanego ręcznie wg
+`src/eliczydlo/core/README.md` (sekcja „Konfiguracja crypt") i wpisu
+`[backup] rclone_remote_crypt` w `config.toml`. Bez tego test się pomija.
+
+## Wszystko naraz
+
+```
+cd src && ./.venv/Scripts/python.exe -m pytest -m "ksef_test or rclone_test or siec_test" -v -s
+```
+
+Bieg trwa dłużej niż domyślny i potrafi paść z powodu leżącego serwera MF,
+nie z powodu kodu — dlatego jego wynik czyta się z komunikatem, a nie
+samym kolorem.
+
+## Czego tu nie ma
+
+Żaden z tych testów nie dotyka produkcyjnej `dane/eliczydlo.db` ani
+`20_BIEZACE/`. Każdy pracuje na `tmp_path`, a `core.db`
+(`_czy_bezpiecznie_pod_pytest`) wymusza to niezależnie od konfiguracji
+testu. Nie ma też wśród nich żadnego testu uderzającego w **produkcyjne**
+KSeF (`ksef-test` to środowisko testowe MF) — takiego testu w tym repo nie
+ma i nie powinno powstać.

@@ -1,0 +1,120 @@
+{#- Wspólne makra ekranów. Import: {% from "wspolne/makra.html" import tabela, komunikat with context %}
+    ("with context" jest potrzebne makrom, które czytają `csrf`).
+    Szablony NIE liczą (reguła 16): wszystko przychodzi z trasy jako gotowe napisy. -#}
+
+{#- Tabela danych. `kolumny` = lista `ekrany.Kolumna`, `wiersze` = lista słowników
+    klucz -> napis. Na wąskim ekranie wiersze układają się w karty (data-label). -#}
+{% macro tabela(kolumny, wiersze, pusty="Brak danych.", id="") %}
+{% if wiersze %}
+<div class="tabela-przewijana">
+  <table class="tabela"{% if id %} id="{{ id }}"{% endif %}>
+    <thead><tr>{% for k in kolumny %}<th scope="col"{% if k.liczba %} class="liczba"{% endif %}>{{ k.naglowek }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for w in wiersze %}
+      <tr>{% for k in kolumny %}<td data-label="{{ k.naglowek }}"{% if k.liczba %} class="liczba"{% endif %}>{{ w[k.klucz] }}</td>{% endfor %}</tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<p class="pusty-stan">{{ pusty }}</p>
+{% endif %}
+{% endmacro %}
+
+{#- Plakietka statusu. `rodzaj`: "ok", "uwaga", "blad", "info" albo "neutralny". -#}
+{% macro plakietka(rodzaj, tekst) %}<span class="plakietka plakietka-{{ rodzaj }}">{{ tekst }}</span>{% endmacro %}
+
+{#- Przełącznik segmentowy z przycisków radio (zamiast <select> o ≤ 6 opcjach).
+    `opcje` = lista par (wartość, etykieta); `wybrana` = wartość zaznaczona
+    (pusta = nic nie zaznaczone, bez wartości domyślnej); `wymagane` = pole
+    obowiązkowe. Działa bez JS. -#}
+{% macro wybor_segmentow(nazwa, etykieta, opcje, wybrana="", wymagane=True) %}
+<fieldset class="pole wybor-segmenty">
+  <legend>{{ etykieta }}</legend>
+  <div class="segmenty-radio">
+    {% for wartosc, opis in opcje %}<label><input type="radio" name="{{ nazwa }}" value="{{ wartosc }}"{% if wartosc == wybrana %} checked{% endif %}{% if wymagane %} required{% endif %}><span>{{ opis }}</span></label>{% endfor %}
+  </div>
+</fieldset>
+{% endmacro %}
+
+{#- Zakładki-linki (filtr miesiąca itp.; działają bez JS). `pozycje` = lista
+    słowników {etykieta, adres, aktywna, licznik (opcjonalnie)} z trasy
+    (`web.komponenty.zakladki_miesiecy`). -#}
+{% macro zakladki(pozycje, opis="Filtr") %}
+<nav class="zakladki" aria-label="{{ opis }}">
+  {% for z in pozycje %}<a href="{{ z.adres }}"{% if z.aktywna %} aria-current="page" class="aktywna"{% endif %}>{{ z.etykieta }}{% if z.licznik %} <span class="licznik">{{ z.licznik }}</span>{% endif %}</a>{% endfor %}
+</nav>
+{% endmacro %}
+
+{#- Komunikat o wyniku. `rodzaj`: "ok", "uwaga" albo "blad". -#}
+{% macro komunikat(rodzaj, tekst) %}
+<p class="komunikat komunikat-{{ rodzaj }}" role="{% if rodzaj == 'blad' %}alert{% else %}status{% endif %}">{{ tekst }}</p>
+{% endmacro %}
+
+{#- Wybór roku: zakładki-linki `?rok=` (bez <select> i bez „Pokaż”, działa bez JS).
+    `lata` = lista napisów od najnowszego, `rok` = wybrany. -#}
+{% macro wybor_roku(rok, lata) %}
+<nav class="segmenty wybor-roku" aria-label="Rok">
+  {% for l in lata %}<a href="?rok={{ l }}"{% if l == rok %} aria-current="page" class="aktywna"{% endif %}>{{ l }}</a>{% endfor %}
+</nav>
+{% endmacro %}
+
+{#- Formularz operacji lokalnej albo zlecenia do kolejki z jednorazowym tokenem
+    . Bez JS działa jako zwykły POST; z HTMX wynik trafia do #cel.
+    `pola` = lista par (nazwa, wartość) dla pól ukrytych. -#}
+{% macro formularz_operacji(akcja, cel, token, przycisk, pola=[]) %}
+<form method="post" action="{{ akcja }}" hx-post="{{ akcja }}" hx-target="#{{ cel }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="token_operacji" value="{{ token }}">
+  {% for nazwa, wartosc in pola %}<input type="hidden" name="{{ nazwa }}" value="{{ wartosc }}">{% endfor %}
+  <button type="submit">{{ przycisk }}</button>
+</form>
+<div id="{{ cel }}" aria-live="polite"></div>
+{% endmacro %}
+
+{#- Operacja NIEODWRACALNA z pisemnym potwierdzeniem. `fraza` podaje trasa (z danych
+    adaptera); serwer porównuje ją z polem `potwierdzenie` przez
+    `ekrany.sprawdz_potwierdzenie`. `skutki` = lista zdań „co zrobi program". -#}
+{% macro potwierdzenie_nieodwracalne(akcja, token, tytul, skutki, fraza, przycisk, pola=[]) %}
+<form method="post" action="{{ akcja }}" class="nieodwracalne">
+  <h3>{{ tytul }}</h3>
+  {% if skutki %}<p>Co zrobi program:</p><ul>{% for s in skutki %}<li>{{ s }}</li>{% endfor %}</ul>{% endif %}
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="token_operacji" value="{{ token }}">
+  {% for nazwa, wartosc in pola %}<input type="hidden" name="{{ nazwa }}" value="{{ wartosc }}">{% endfor %}
+  <label for="potwierdzenie-{{ token }}">Aby potwierdzić, wpisz: <code>{{ fraza }}</code></label>
+  <input type="text" id="potwierdzenie-{{ token }}" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false">
+  <button type="submit" class="nieodwracalny">{{ przycisk }}</button>
+</form>
+{% endmacro %}
+
+{#- Wgrywanie pliku (multipart). `akceptuj` np. ".mt940,.sta"; `limit_tekst` np. "1 MiB".
+    Limit egzekwuje aplikacja (web.limity / web.wgrywanie), nie atrybut formularza. -#}
+{% macro formularz_wgrywania(akcja, token, pole, akceptuj, limit_tekst, przycisk, pola=[]) %}
+<form method="post" action="{{ akcja }}" enctype="multipart/form-data">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="token_operacji" value="{{ token }}">
+  {% for nazwa, wartosc in pola %}<input type="hidden" name="{{ nazwa }}" value="{{ wartosc }}">{% endfor %}
+  <label for="{{ pole }}">Plik ({{ akceptuj }}, do {{ limit_tekst }})</label>
+  <input type="file" id="{{ pole }}" name="{{ pole }}" accept="{{ akceptuj }}" required>
+  <button type="submit">{{ przycisk }}</button>
+</form>
+{% endmacro %}
+
+{#- Przycisk pobrania pliku wynikowego: POST z CSRF, odpowiedź to załącznik
+    (`web.pobieranie.odpowiedz_plikiem`), więc bez HTMX. -#}
+{% macro przycisk_pobrania(akcja, token, przycisk, pola=[]) %}
+<form method="post" action="{{ akcja }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="token_operacji" value="{{ token }}">
+  {% for nazwa, wartosc in pola %}<input type="hidden" name="{{ nazwa }}" value="{{ wartosc }}">{% endfor %}
+  <button type="submit">{{ przycisk }}</button>
+</form>
+{% endmacro %}
+
+{#- Lista „klucz: wartość" dla szczegółów. `pary` = lista (etykieta, napis). -#}
+{% macro dane(pary) %}
+<dl class="dane">
+  {% for etykieta, wartosc in pary %}<dt>{{ etykieta }}</dt><dd>{{ wartosc }}</dd>{% endfor %}
+</dl>
+{% endmacro %}

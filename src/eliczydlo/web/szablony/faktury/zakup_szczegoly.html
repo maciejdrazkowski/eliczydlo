@@ -1,0 +1,82 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import dane, komunikat, wybor_segmentow with context %}
+{% block tytul %}Faktura zakupu {{ f.numer }}{% endblock %}
+{% block akcje %}<a class="przycisk" href="/faktury-zakup?rok={{ rok }}"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#w-lewo"/></svg>Faktury zakupu {{ rok }}</a>{% endblock %}
+{% block tresc %}
+<section>
+  {{ dane([("Nr KSeF", f.nr_ksef), ("Sprzedawca", f.sprzedawca), ("NIP sprzedawcy", f.nip), ("Data wystawienia", f.data), ("Netto", f.netto), ("VAT", f.vat), ("Brutto", f.brutto), ("Status", f.status)]) }}
+  {% if f.ma_xml %}
+  <form method="get" action="/faktury-zakup/{{ f.id }}/xml">
+    <button type="submit" class="drugorzedny">Pobierz XML</button>
+  </form>
+  {% endif %}
+</section>
+
+{% if f.mozna_zaksiegowac %}
+{% if tor_kpir %}
+<section>
+  <h3>Zaksięguj do KPiR</h3>
+  <form method="post" action="/faktury-zakup/{{ f.id }}/zaksieguj" hx-post="/faktury-zakup/{{ f.id }}/zaksieguj" hx-target="#wynik-zaksieguj">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_zaksieguj }}">
+    <label for="miesiac">Miesiąc księgi (RRRR-MM)</label>
+    <input type="month" id="miesiac" name="miesiac" value="{{ f.miesiac }}" required>
+    {{ wybor_segmentow("kolumna_kosztu", "Kolumna kosztu", kolumny_kosztu, "15") }}
+    {{ wybor_segmentow("odliczenie", "Prawo do odliczenia VAT", odliczenia, "pelne") }}
+    <label for="proporcja">Proporcja odliczenia (%) — tylko dla odliczenia częściowego</label>
+    <input type="text" id="proporcja" name="proporcja" inputmode="decimal" placeholder="np. 86">
+    {{ wybor_segmentow("srodek_trwaly", "Faktura dotyczy środka trwałego", (("nie", "Nie"), ("tak", "Tak")), "nie") }}
+    <button type="submit">Zaksięguj</button>
+  </form>
+  <div id="wynik-zaksieguj" aria-live="polite"></div>
+</section>
+{% endif %}
+{% if tor_ksiegi %}
+<section>
+  <h3>Zadekretuj</h3>
+  <p class="przytlumiony">Żadne z pól poniżej nie ma wartości początkowej: program nie zgaduje, czy prawo do odliczenia jest pełne ani czy zakup jest środkiem trwałym.</p>
+  <form method="post" action="/faktury-zakup/{{ f.id }}/zadekretuj" hx-post="/faktury-zakup/{{ f.id }}/zadekretuj" hx-target="#wynik-zadekretuj">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_zadekretuj }}">
+    <label for="konto_kosztu">Konto kosztu</label>
+    <input type="text" id="konto_kosztu" name="konto_kosztu" placeholder="np. 402" required>
+    <label for="termin">Termin płatności</label>
+    <input type="date" id="termin" name="termin" required>
+    {{ wybor_segmentow("odliczenie", "Prawo do odliczenia VAT", odliczenia) }}
+    <label for="proporcja_d">Proporcja odliczenia (%) — tylko dla odliczenia częściowego</label>
+    <input type="text" id="proporcja_d" name="proporcja" inputmode="decimal" placeholder="np. 86">
+    {{ wybor_segmentow("srodek_trwaly", "Środek trwały", (("tak", "Tak"), ("nie", "Nie"))) }}
+    <button type="submit">Zadekretuj</button>
+  </form>
+  <div id="wynik-zadekretuj" aria-live="polite"></div>
+</section>
+{% endif %}
+{% endif %}
+
+{% if f.mozna_pominac %}
+<section>
+  <h3>Nie księguję tej faktury</h3>
+  <p>Faktura ZOSTANIE w bazie jako pobrana i dalej istnieje w KSeF. Przestanie blokować zamknięcie miesiąca i wysyłkę deklaracji. Powód trafia do dziennika zdarzeń i do eksportu audytowego — to odpowiedź na pytanie urzędu, jeśli kiedyś padnie.</p>
+  <form method="post" action="/faktury-zakup/{{ f.id }}/pomin" hx-post="/faktury-zakup/{{ f.id }}/pomin" hx-target="#wynik-pomin">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_pomin }}">
+    <label for="powod">Powód</label>
+    <input type="text" id="powod" name="powod" placeholder="np. wydatek prywatny, faktura do korekty" required>
+    <button type="submit">Zapisz decyzję</button>
+  </form>
+  <div id="wynik-pomin" aria-live="polite"></div>
+</section>
+{% endif %}
+
+{% if f.pominieta %}
+<section>
+  <h3>Jednak księguję</h3>
+  <form method="post" action="/faktury-zakup/{{ f.id }}/cofnij-pominiecie" hx-post="/faktury-zakup/{{ f.id }}/cofnij-pominiecie" hx-target="#wynik-cofnij">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_cofnij }}">
+    <button type="submit">Jednak księguję</button>
+  </form>
+  <div id="wynik-cofnij" aria-live="polite"></div>
+</section>
+{% endif %}
+{% endblock %}

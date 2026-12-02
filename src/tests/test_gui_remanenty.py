@@ -1,0 +1,498 @@
+"""Ekran-katalog „Księgowość > Remanenty" (`gui/screens/remanenty.py`) —
+.
+
+Wzorem `test_gui_kontrola_miesiaca.py`: pełny ekran przez wątek roboczy,
+fixtury z `tests.conftest` (`pomost_zadan`, `zapadka_okien_bledu`,
+`oznacz_podmiot`). Czekanie na NAZWANE zlecenia — `pomost_zadan.czekaj_na`
+(`tests/gui/fikstury_qt.py`): ten ekran zleca po
+kliknięciu wiersza DRUGIE zadanie (`remanenty_pozycje`), więc
+`waitSignal` bez `check_params_cb` zwalniałby się na pierwszym sygnale,
+jakikolwiek by nie był.
+
+Stan bazy w asercjach czytany jest „w locie", świeżym `db.polacz` po
+zdarzeniu (wzorzec `_dziennik_ma_wpis_zakonczenia`) — nigdy przez
+połączenie wątku roboczego.
+
+Czego ten plik NIE sprawdza, bo ekran tego NIE MA: stanu 4 („Pusty po
+filtrze") — wyszukiwania nie zbudowano, patrz blok `DECYZJA
+WŁAŚCICIELA:` w docstringu `gui/screens/remanenty.py`; oraz stanu 6,
+który dla remanentu (spis własny podatnika) nie występuje."""
+
+from __future__ import annotations
+
+import pytest
+
+pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
+pytestmark = pytest.mark.gui
+
+import sqlite3
+from datetime import date
+
+import pytest
+from PySide6.QtWidgets import QPushButton
+
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.gui import polecenia
+from eliczydlo.gui.screens import remanenty as ekran_remanenty
+from eliczydlo.gui.screens.remanenty import EkranRemanenty
+from eliczydlo.gui.watek_bazy import WatekBazy
+from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+
+ROK = 2026
+
+
+def _cfg(tmp_path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa Firma", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
+            "podatnik": {"imie": "Jan", "nazwisko": "Testowy"},
+            "dzialalnosc": {"data_rozpoczecia": date(ROK, 1, 1)},
+            "sciezki": {"eksport": "eksport", "baza_danych": "test.db"},
+            "ksef": {"srodowisko_domyslne": "test"},
+            "podatki": {},
+            "jpk": {},
+        },
+    )
+
+
+# --- przygotowanie danych ----------------------------------------------
+
+
+def _wstaw_remanent(
+    conn: sqlite3.Connection,
+    *,
+    typ: str,
+    data: str,
+    wartosc: str,
+    rok: int = ROK,
+) -> int:
+    kursor = conn.execute(
+        "INSERT INTO remanent (rok, typ, data, wartosc) VALUES (?, ?, ?, ?)",
+        (rok, typ, data, wartosc),
+    )
+    conn.commit()
+    return int(kursor.lastrowid)
+
+
+def _wstaw_pozycje(
+    conn: sqlite3.Connection, remanent_id: int, *, lp: int, nazwa: str
+) -> None:
+    conn.execute(
+        """
+        INSERT INTO pozycja_remanentu
+            (remanent_id, lp, nazwa, ilosc, jm, cena_jednostkowa, wartosc)
+        VALUES (?, ?, ?, '1.00', 'szt.', '10.00', '10.00')
+        """,
+        (remanent_id, lp, nazwa),
+    )
+    conn.commit()
+
+
+def _wstaw_wpis_kpir(conn: sqlite3.Connection, *, lp: int = 1) -> None:
+    """Wpis w księdze roku — warunek stanu 7 (`blokada_poczatkowy`):
+    remanent początkowy musiałby być pozycją nr 1, a księga ma już
+    wcześniejsze wpisy (`kpir.model.zapisz_remanent_poczatkowy`)."""
+    conn.execute(
+        """
+        INSERT INTO kpir_wpis
+            (rok, lp, miesiac, data_zdarzenia, kol8_opis, zrodlo_typ)
+        VALUES (?, ?, ?, ?, 'Faktura zakupu', 'faktura_zakupu')
+        """,
+        (ROK, lp, f"{ROK}-03", f"{ROK}-03-10"),
+    )
+    conn.commit()
+
+
+def _zamknij_rok(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        """
+        INSERT INTO zamkniecie_roku
+            (rok, suma_kontrolna, dochod_roczny, remanent_poczatkowy, remanent_koncowy)
+        VALUES (?, 'suma', '0.00', '45000.00', '41250.00')
+        """,
+        (ROK,),
+    )
+    conn.commit()
+
+
+# --- wątek roboczy -----------------------------------------------------
+
+
+def _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj=None):
+    cfg = _cfg(tmp_path)
+    sciezka_bazy = tmp_path / "test.db"
+
+    conn_setup = db.polacz(sciezka_bazy)
+    db.migruj(conn_setup)
+    oznacz_podmiot(conn_setup)
+    if przygotuj is not None:
+        przygotuj(conn_setup)
+    conn_setup.close()
+
+    watek = WatekBazy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    return cfg, watek, sciezka_bazy
+
+
+@pytest.fixture
+def watek_gotowy(qtbot, tmp_path, pomost_zadan):
+    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    yield cfg, watek, sciezka_bazy
+    watek.zatrzymaj()
+    watek.wait()
+
+
+def _zbuduj_ekran(qtbot, cfg, watek) -> EkranRemanenty:
+    ekran = EkranRemanenty(cfg, watek)
+    qtbot.addWidget(ekran)
+    ekran._pole_rok.setValue(ROK)
+    return ekran
+
+
+def _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran) -> None:
+    with pomost_zadan.czekaj_na(qtbot, ekran_remanenty._POL_LISTA):
+        ekran._pokaz()
+
+
+# --- stan 3: pusty pierwotny -------------------------------------------
+
+
+def test_ekran_ma_dokladnie_jeden_przycisk_glowny(qtbot, watek_gotowy, pomost_zadan):
+    """dokładnie JEDEN przycisk na ekranie ma
+    `rola="glowny"` — „Nowy remanent końcowy" odblokowuje zamknięcie
+    roku, więc jest bardziej konsekwentny niż „poczatkowy"/„eksportuj"."""
+    cfg, watek, _ = watek_gotowy
+    ekran = _zbuduj_ekran(qtbot, cfg, watek)
+    _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran)
+
+    glowne = [
+        p for p in ekran.findChildren(QPushButton) if p.property("rola") == "glowny"
+    ]
+    assert len(glowne) == 1, (
+        f"oczekiwano dokładnie 1 przycisku z rola=glowny, jest {len(glowne)}"
+    )
+    assert glowne[0] is ekran._przycisk_nowy_koncowy
+
+
+def test_stan3_brak_remanentu_poczatkowego_nazywa_skutek_dla_zamkniecia(
+    qtbot, watek_gotowy, pomost_zadan
+):
+    """Stan 3 kontraktu, wariant pierwszy: bez remanentu początkowego rok
+    nie da się zamknąć, więc ekran mówi to wprost, zamiast pokazać pustą
+    tabelę.
+
+    MUTACJA-DOWOD: zamiana `—` na `0,00 zł` w kaflu przy braku
+    remanentu (`_tekst_kafla`) — czyli twierdzenie „spis zrobiono i nic
+    nie zawierał" tam, gdzie prawdą jest „spisu nie ma". Asercje niżej
+    wymagają `—` w OBU kaflach i jawnie zakazują `0,00`."""
+    cfg, watek, _ = watek_gotowy
+    ekran = _zbuduj_ekran(qtbot, cfg, watek)
+
+    _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran)
+
+    assert ekran._tabela.rowCount() == 0
+    assert ekran._stos.currentWidget() is ekran._pusty_stan, (
+        "Brak OBU remanentów ma pokazywać PustyStan zamiast tabeli."
+    )
+    assert "Brak remanentu początkowego dla roku 2026" in ekran._pusty_stan.naglowek()
+    assert "nie da się zamknąć roku" in ekran._pusty_stan.naglowek()
+    assert "—" in ekran._kafel_poczatkowy.text()
+    assert "0,00" not in ekran._kafel_poczatkowy.text()
+    assert "—" in ekran._kafel_koncowy.text()
+    assert "0,00" not in ekran._kafel_koncowy.text()
+    assert ekran._panel_informacje.text() == ekran_remanenty._ZACHETA_PANELU
+
+
+def test_stan3_brak_remanentu_koncowego_gdy_poczatkowy_jest(
+    qtbot, tmp_path, pomost_zadan
+):
+    """Stan 3, wariant drugi. Remanent o wartości ZERO jest dopuszczalny
+    i tu właśnie taki jest wpisany jako początkowy — kafel ma pokazać
+    `0,00 zł`, a nie `—`.
+
+    MUTACJA-DOWOD: sprowadzenie warunku w `_zdanie_stanu_pustego`
+    do „nie ma żadnego wiersza" (zamiast osobnego sprawdzenia obu typów)
+    daje tu puste zdanie, mimo że remanentu końcowego nadal nie ma i rok
+    nadal się nie zamknie. Druga mutacja: kafel odczytujący brak spisu z
+    wartości `0,00` zamiast z pustego napisu adaptera zamieniłby ten
+    zerowy remanent w `—`."""
+    cfg, watek, _ = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        lambda conn: _wstaw_remanent(
+            conn, typ="poczatkowy", data=f"{ROK}-01-01", wartosc="0.00"
+        ),
+    )
+    try:
+        ekran = _zbuduj_ekran(qtbot, cfg, watek)
+
+        _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran)
+
+        assert ekran._tabela.rowCount() == 1
+        assert ekran._stos.currentWidget() is ekran._tabela, (
+            "Remanent początkowy istnieje — tabela ma jeden PRAWDZIWY wiersz do "
+            "pokazania, więc nie wolno jej zastępować PustyStan."
+        )
+        assert ekran._komunikat.text() == "Brak remanentu końcowego (spis na 31.12)."
+        assert "0,00 zł" in ekran._kafel_poczatkowy.text()
+        assert "—" in ekran._kafel_koncowy.text()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+# --- stan 5: błąd odczytu ----------------------------------------------
+
+
+def test_stan5_blad_po_udanym_pokazie_nie_zostawia_widoku_sprzed_bledu(
+    qtbot, tmp_path, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    """Stan 5 kontraktu: po nieudanym DRUGIM „Pokaż" kafle i wiersze z
+    pierwszego, udanego biegu nie mogą zostać na ekranie — właściciel nie
+    ma jak poznać, że „45000,00 zł" jest sprzed błędu.
+
+    MUTACJA-DOWOD: usunięcie z `_blad` czyszczenia stanu (linie
+    `self._dane = None`, `setRowCount(0)`, oba `_tekst_kafla("", 0)`)
+    zostawia widoczne 45000,00 zł i jeden wiersz tabeli — asercje niżej
+    sprawdzają OBIE rzeczy naraz: że stanu sprzed błędu nie ma i że na
+    jego miejscu stoi zdanie nazywające błąd (samo wyczyszczenie
+    czytałoby się jak stan 3, czyli „brak remanentu")."""
+    cfg, watek, _ = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        lambda conn: _wstaw_remanent(
+            conn, typ="poczatkowy", data=f"{ROK}-01-01", wartosc="45000.00"
+        ),
+    )
+    try:
+        ekran = _zbuduj_ekran(qtbot, cfg, watek)
+        _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran)
+        assert "45000,00 zł" in ekran._kafel_poczatkowy.text()
+        assert ekran._tabela.rowCount() == 1
+
+        def _wybuchnij(cfg, conn, rok, *, kontekst):
+            raise RuntimeError("baza zwróciła błąd")
+
+        monkeypatch.setattr(polecenia, "pobierz_remanenty_roku", _wybuchnij)
+
+        ekran._pokaz()
+        qtbot.waitUntil(lambda: len(zapadka_okien_bledu) == 1, timeout=5000)
+
+        assert ekran._dane is None
+        assert ekran._tabela.rowCount() == 0
+        assert "45000,00 zł" not in ekran._kafel_poczatkowy.text()
+        assert ekran._komunikat.text() == "Nie udało się wczytać remanentów."
+        assert ekran._stos.currentWidget() is ekran._tabela, (
+            "Błąd odczytu nie jest jedną z czterech sytuacji z "
+            "wytyczne interfejsu — bez bitmapy PustyStan."
+        )
+        assert ekran._panel_informacje.text() == ekran_remanenty._ZACHETA_PANELU
+        assert not ekran._przycisk_nowy_poczatkowy.isEnabled()
+        assert not ekran._przycisk_eksportuj.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+# --- stan 7: blokada regulaminowa --------------------------------------
+
+
+def test_stan7_blokada_pozycji_nr_1_gasi_przycisk_z_podanym_powodem(
+    qtbot, tmp_path, pomost_zadan
+):
+    """Stan 7: w księdze roku są już wpisy, więc remanent początkowy nie
+    może być pozycją nr 1 — `kpir.model.zapisz_remanent_poczatkowy`
+    odmówiłby po kliknięciu. Ekran mówi to PRZED kliknięciem, i to
+    zdaniem widocznym na ekranie, nie samym wyszarzeniem.
+
+    MUTACJA-DOWOD: usunięcie `self._etykieta_blokad.setText`
+    z `_ustaw_stan_przyciskow` (albo przeniesienie powodu wyłącznie do
+    `setToolTip`) zostawia właściciela z martwym przyciskiem bez
+    wyjaśnienia — asercja na `_etykieta_blokad` to łapie osobno od
+    asercji na `toolTip`. Remanent KOŃCOWY ma tu zostać włączony: ta
+    blokada dotyczy wyłącznie początkowego."""
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path, _wstaw_wpis_kpir)
+    try:
+        ekran = _zbuduj_ekran(qtbot, cfg, watek)
+
+        _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran)
+
+        assert not ekran._przycisk_nowy_poczatkowy.isEnabled()
+        powod = "musi być pozycją nr 1 księgi roku 2026"
+        assert powod in ekran._przycisk_nowy_poczatkowy.toolTip()
+        assert powod in ekran._etykieta_blokad.text()
+        assert ekran._przycisk_nowy_koncowy.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+# --- stan 8: okres zamknięty -------------------------------------------
+
+
+def test_stan8_rok_zamkniety_gasi_oba_przyciski_a_tabela_zostaje_czytelna(
+    qtbot, tmp_path, pomost_zadan
+):
+    """Stan 8: rok zamknięty ⇒ oba warianty `+ Nowy remanent` wyłączone
+    („zmiana remanentu wymaga storna, nie edycji"), ale tabela i panel
+    pozostają czytelne — rok zamknięty to nie jest brak danych.
+
+    MUTACJA-DOWOD: zgaszenie przy `rok_zamkniety` tylko JEDNEGO
+    przycisku (np. pominięcie `blokada_koncowy` w `_ustaw_stan_
+    przyciskow`) przepuściłoby wpis remanentu końcowego do zamkniętego
+    roku. Druga mutacja: wyczyszczenie tabeli przy zamkniętym roku —
+    asercja `rowCount == 2` broni czytelności."""
+
+    def _przygotuj(conn: sqlite3.Connection) -> None:
+        _wstaw_remanent(conn, typ="poczatkowy", data=f"{ROK}-01-01", wartosc="45000.00")
+        _wstaw_remanent(conn, typ="koncowy", data=f"{ROK}-12-31", wartosc="41250.00")
+        _zamknij_rok(conn)
+
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path, _przygotuj)
+    try:
+        ekran = _zbuduj_ekran(qtbot, cfg, watek)
+
+        _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran)
+
+        assert not ekran._przycisk_nowy_poczatkowy.isEnabled()
+        assert not ekran._przycisk_nowy_koncowy.isEnabled()
+        assert "wymaga storna" in ekran._przycisk_nowy_poczatkowy.toolTip()
+        assert "wymaga storna" in ekran._przycisk_nowy_koncowy.toolTip()
+        assert "wymaga storna" in ekran._etykieta_blokad.text()
+        assert ekran._tabela.rowCount() == 2
+        assert ekran._przycisk_eksportuj.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+# --- panel prawy -------------------------------------------------------
+
+
+def test_wybor_wiersza_laduje_pozycje_remanentu_do_panelu(
+    qtbot, tmp_path, pomost_zadan
+):
+    """Panel prawy z makiety `12` — sekcja „Informacje" i tabela „Pozycje
+    remanentu", ładowana OSOBNYM zleceniem (`remanenty_pozycje`).
+
+    MUTACJA-DOWOD: usunięcie `self._kontekst.wyslij(... _POL_
+    POZYCJE ...)` z `_wiersz_wybrany` zostawia tabelę pozycji pustą, a
+    `pomost_zadan.czekaj_na(... _POL_POZYCJE)` kończy się realnym `TimeoutError`,
+    nie przechodzi po cichu. Druga mutacja: wypełnienie panelu wierszem
+    o stałym indeksie zamiast zaznaczonym — test zaznacza wiersz DRUGI
+    (remanent końcowy), nie pierwszy."""
+
+    def _przygotuj(conn: sqlite3.Connection) -> None:
+        id_p = _wstaw_remanent(
+            conn, typ="poczatkowy", data=f"{ROK}-01-01", wartosc="10.00"
+        )
+        _wstaw_pozycje(conn, id_p, lp=1, nazwa="Papier ksero A4 80g")
+        id_k = _wstaw_remanent(
+            conn, typ="koncowy", data=f"{ROK}-12-31", wartosc="30.00"
+        )
+        for lp, nazwa in enumerate(("Toner HP 305A", "Segregator A4/75", "Teczka"), 1):
+            _wstaw_pozycje(conn, id_k, lp=lp, nazwa=nazwa)
+
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path, _przygotuj)
+    try:
+        ekran = _zbuduj_ekran(qtbot, cfg, watek)
+        _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran)
+        assert ekran._tabela.rowCount() == 2
+
+        with pomost_zadan.czekaj_na(qtbot, ekran_remanenty._POL_POZYCJE):
+            ekran._tabela.selectRow(1)
+
+        assert ekran._tabela_pozycji.rowCount() == 3
+        assert ekran._tabela_pozycji.item(0, 1).text() == "Toner HP 305A"
+        opis = ekran._panel_informacje.text()
+        assert "Końcowy" in opis
+        assert f"{ROK}-12-31" in opis
+        assert "Liczba pozycji: 3" in opis
+        assert "30,00 zł" in opis
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+# --- eksport -----------------------------------------------------------
+
+
+def test_eksportuj_tworzy_plik(qtbot, tmp_path, pomost_zadan):
+    """Przycisk `Eksportuj` z makiety `12`. Nic nie mutuje w bazie —
+    dowodem jest istnienie PLIKU, nie wpis w dzienniku.
+
+    MUTACJA-DOWOD: podmiana `polecenia.eksportuj_remanenty` na
+    wywołanie, które tylko zwraca ścieżkę bez zapisu (albo usunięcie
+    `_POL_EKSPORT` z `_wynik_gotowy`, przez co zlecenie nigdy nie
+    wraca), przewraca ten test — asercja czyta dysk, nie widżet."""
+    cfg, watek, _ = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        lambda conn: _wstaw_remanent(
+            conn, typ="poczatkowy", data=f"{ROK}-01-01", wartosc="45000.00"
+        ),
+    )
+    try:
+        ekran = _zbuduj_ekran(qtbot, cfg, watek)
+        _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran)
+        assert ekran._przycisk_eksportuj.isEnabled()
+
+        with pomost_zadan.czekaj_na(qtbot, ekran_remanenty._POL_EKSPORT):
+            ekran._eksportuj()
+
+        plik = tmp_path / "eksport" / "remanenty.csv"
+        assert plik.exists()
+        assert "poczatkowy" in plik.read_text(encoding="utf-8")
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+# --- przełączenie podmiotu ---------------------------------------------
+
+
+def test_podmiot_zmieniony_czysci_widok(qtbot, tmp_path, pomost_zadan):
+    """MUTACJA-DOWOD: usunięcie `self._wyczysc_widok` z
+    `_podmiot_zmieniony` zostawia kafle i wiersze POPRZEDNIEGO podmiotu
+    pod nazwą nowego — remanent jest wielkością podmiotu, więc byłaby to
+    po prostu nieprawda o cudzej księdze."""
+    cfg, watek, _ = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        lambda conn: _wstaw_remanent(
+            conn, typ="poczatkowy", data=f"{ROK}-01-01", wartosc="45000.00"
+        ),
+    )
+    try:
+        ekran = _zbuduj_ekran(qtbot, cfg, watek)
+        _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran)
+        assert ekran._tabela.rowCount() == 1
+
+        ekran._podmiot_zmieniony(NIP_TESTOWY)
+
+        assert ekran._dane is None
+        assert ekran._tabela.rowCount() == 0
+        assert ekran._tabela_pozycji.rowCount() == 0
+        assert ekran._komunikat.text() == ""
+        assert ekran._etykieta_blokad.text() == ""
+        assert ekran._stos.currentWidget() is ekran._tabela, (
+            "Przełączenie podmiotu nie jest POTWIERDZENIEM braku remanentów."
+        )
+        assert "45000,00 zł" not in ekran._kafel_poczatkowy.text()
+        assert ekran._panel_informacje.text() == ekran_remanenty._ZACHETA_PANELU
+        assert not ekran._przycisk_nowy_poczatkowy.isEnabled()
+        assert not ekran._przycisk_nowy_koncowy.isEnabled()
+        assert not ekran._przycisk_eksportuj.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()

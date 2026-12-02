@@ -1,0 +1,474 @@
+"""Ekran Faktury sprzedaży (wiersz 3):
+lista ze statusem (robocza / przerwana — do dokończenia / wysłana /
+przyjęta / offline), kreator wystawiania, podgląd PDF.
+
+Wątek interfejsu (ten moduł) NIGDY nie dotyka bazy — pobranie listy
+faktur idzie przez `self._kontekst.wyslij` (kolejka do wątku
+roboczego, ze znacznikiem podmiotu — patrz `gui.dialogi.PowlokaEkranu`),
+tak samo jak `okno_glowne.OknoGlowne` dla Pulpitu i Księgi.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+
+from PySide6.QtCore import QUrl
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import (
+    QHBoxLayout,
+    QHeaderView,
+    QMessageBox,
+    QPushButton,
+    QTableView,
+    QVBoxLayout,
+    QWidget,
+)
+
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.gui import polecenia
+from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.dialogi_ksef import (
+    TerminDokonczeniaDekretacjiDialog,
+    ZadekretujFaktureSprzedazyDialog,
+)
+from eliczydlo.gui.dialogi_proby_ksef import PrzerwaneWysylkiDialog
+from eliczydlo.gui.kreator_faktury import KreatorFakturyDialog
+from eliczydlo.gui.model_faktur import ModelFaktur
+from eliczydlo.gui.powloka import (
+    STAN_INFORMACJA,
+    NakladkaZajetosci,
+    PustyStan,
+    naglowek_ekranu,
+    zastosuj_wyglad_tabeli,
+)
+from eliczydlo.gui.stan_aplikacji import StanAplikacji
+from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
+
+_POL_LISTA = "faktury_sprzedazy_lista"
+_POL_DOKONCZ = "faktury_sprzedazy_dokoncz_ksiegowanie"
+_POL_PROBY_KSEF = "faktury_sprzedazy_otwarte_proby_ksef"
+_POL_ZADEKRETUJ = "faktury_sprzedazy_zadekretuj"
+
+
+class EkranFakturySprzedazy(QWidget):
+    def __init__(
+        self,
+        cfg: Konfiguracja,
+        watek: WatekBazy,
+        stan: StanAplikacji,
+        parent=None,
+        *,
+        http_klient_testowy: object | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._cfg = cfg
+        self._watek = watek
+        #: Powłoka okna — wiązana LENIWIE, przy pierwszym
+        #: zleceniu (patrz `dialogi.PowlokaEkranu`). Od tej pory każde
+        #: zlecenie idzie przez `self._kontekst.wyslij(self._watek, ...)`
+        #: zamiast `self._watek.wykonaj`, a każda odpowiedź jest
+        #: sprawdzana `przyjmij` — inaczej wynik zlecony dla podmiotu A
+        #: wpadałby na ekran opisany podmiotem B.
+        self._kontekst = PowlokaEkranu(
+            self, watek, cfg.firma_nip, self._podmiot_zmieniony
+        )
+        # Przekazywane dalej do kreatora WYŁĄCZNIE jako punkt wstrzyknięcia
+        # klienta HTTP dla testów — patrz `KreatorFakturyDialog.__init__`.
+        self._http_klient_testowy = http_klient_testowy
+        self._stan = stan
+
+        # `naglowek_ekranu` (rola `tytul-ekranu`) zamiast
+        # gołego `QLabel` + `<h2>` w `setText` niżej — stopień, grubość
+        # i kolor tytułu mają brać się ze `styl.qss`, nie z domyślnej
+        # skali HTML Qt (patrz docstring `powloka.naglowek_ekranu`).
+        self._naglowek = naglowek_ekranu()
+        self._model = ModelFaktur()
+        self._tabela = QTableView()
+        self._tabela.setModel(self._model)
+        # Wygląd wspólny dla KAŻDEJ tabeli programu — patrz
+        # `powloka.zastosuj_wyglad_tabeli`. Wołane PRZED nadaniem trybów
+        # zmiany szerokości poszczególnym kolumnom, bo ustawia domyślny
+        # tryb dla całego nagłówka; pętla niżej go nadpisuje.
+        zastosuj_wyglad_tabeli(self._tabela)
+        naglowek_tabeli = self._tabela.horizontalHeader()
+        # Kolumny o zmiennej, czasem długiej treści (np. "przerwana — do
+        # dokończenia" w Statusie) dopasowują szerokość do zawartości —
+        # bez tego status obcinał się nieczytelnie.
+        # Kontrahent jako jedyna rozciąga się na resztę miejsca.
+        for kolumna in range(self._model.columnCount()):
+            naglowek_tabeli.setSectionResizeMode(
+                kolumna,
+                QHeaderView.ResizeMode.Stretch
+                if kolumna == 2
+                else QHeaderView.ResizeMode.ResizeToContents,
+            )
+
+        self._przycisk_nowa = QPushButton("Nowa faktura")
+        self._przycisk_nowa.setToolTip(
+            "Otwiera kreator. Jeśli istnieje przerwana faktura tego roku, kreator "
+            "pokaże to jawnie i pozwoli ją dokończyć zamiast cicho ją nadpisać."
+        )
+        self._przycisk_pdf = QPushButton("Otwórz PDF")
+        self._przycisk_pdf.setEnabled(False)
+        self._przycisk_dokoncz = QPushButton("Dokończ księgowanie")
+        self._przycisk_dokoncz.setEnabled(False)
+        self._przycisk_dokoncz.setToolTip(
+            "Dopisuje brakujące wpisy do KPiR i rejestru VAT dla faktury, "
+            "która wyszła do KSeF przed awarią. NIE wysyła jej ponownie — "
+            "faktura już tam jest."
+        )
+        self._przycisk_odswiez = QPushButton("Odśwież")
+        self._przycisk_przerwane_wysylki = QPushButton("Przerwane wysyłki")
+        self._przycisk_przerwane_wysylki.setEnabled(False)
+        self._przycisk_przerwane_wysylki.setToolTip(
+            "Przerwana wysyłka do KSeF (np. zerwane połączenie w trakcie) blokuje "
+            "swoją fakturę, dopóki program nie ustali, czy dokument doszedł. "
+            "Otwiera listę takich prób i pozwala je rozstrzygnąć."
+        )
+        # Tor ksiąg handlowych: wystawienie
+        # faktury spółki NIE księguje jej — to robi dopiero dekret,
+        # osobnym krokiem właściciela. Dla JDG ten przycisk jest ukryty:
+        # `uslugi.faktury.wystaw_i_zaksieguj` już zaksięgowała fakturę do
+        # KPIR w chwili wystawienia.
+        self._ksiegi_handlowe = prowadzi_ksiegi_handlowe(cfg)
+        if self._ksiegi_handlowe:
+            # Ten sam przycisk, DRUGA para funkcji pod spodem: w torze
+            # ksiąg dopisywany jest dekret, nie wpis KPiR. Napis
+            # o KPiR opisywałby księgę, której spółka nie prowadzi.
+            self._przycisk_dokoncz.setToolTip(
+                "Dopisuje brakujący DEKRET i wiersz rejestru VAT dla faktury, "
+                "która wyszła do KSeF przed awarią. NIE wysyła jej ponownie — "
+                "faktura już tam jest. Zapyta o termin płatności, bo dekret "
+                "zakłada rozrachunek z odbiorcą."
+            )
+        self._przycisk_zadekretuj = QPushButton("Zadekretuj")
+        self._przycisk_zadekretuj.setEnabled(False)
+        self._przycisk_zadekretuj.setVisible(self._ksiegi_handlowe)
+
+        pasek = QHBoxLayout()
+        pasek.addWidget(self._przycisk_nowa)
+        pasek.addWidget(self._przycisk_pdf)
+        pasek.addWidget(self._przycisk_dokoncz)
+        pasek.addWidget(self._przycisk_zadekretuj)
+        pasek.addWidget(self._przycisk_przerwane_wysylki)
+        pasek.addStretch()
+        pasek.addWidget(self._przycisk_odswiez)
+
+        # Stan 3 —
+        # ilustracja + plakietka + zdanie prowadzące do akcji zamiast
+        # gołej pustej tabeli (`PustyStan`, wzorzec `platnosci_miesiaca.
+        # py`). Treść ustawiana wyłącznie po odebraniu wyniku `_POL_LISTA`
+        # (patrz `_wynik_gotowy`), nigdy z domysłu — stąd jawne czyszczenie
+        # w `_podmiot_zmieniony` zamiast pozostawienia zdania sprzed
+        # przełączenia podmiotu.
+        self._pusty_stan = PustyStan(STAN_INFORMACJA, "pusty-dokumenty")
+        # Osobny przycisk, NIE `self._przycisk_nowa` ponownie — Qt
+        # reparentowałby ten sam widget do układu `PustyStan`, zdejmując
+        # go z paska narzędzi nad tabelą.
+        przycisk_pusty_cta = QPushButton("Wystaw pierwszą fakturę")
+        przycisk_pusty_cta.clicked.connect(self._otworz_kreator)
+        self._pusty_stan.dodaj_przycisk(przycisk_pusty_cta, glowny=True)
+
+        # Stan 1 (Ładowanie) — patrz `_ustaw_zajety`. Ustawiane PRZED
+        # podłączeniem sygnałów niżej: `selectionChanged` potrafi wpaść
+        # zanim `odswiez` cokolwiek zleci, a `_selekcja_zmieniona`
+        # czyta `self._zajety`.
+        self._zajety = False
+        #: Ile zleceń wysłano i jeszcze nie wróciło (`odswiez` zleca dwa).
+        self._zlecenia_w_locie = 0
+        #: Ostatnio odebrana lista otwartych prób — patrz
+        #: `_ustaw_przycisk_przerwane_wysylki`.
+        self._otwarte_proby: list[sqlite3.Row] = []
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(self._naglowek)
+        uklad.addLayout(pasek)
+        uklad.addWidget(self._pusty_stan)
+        uklad.addWidget(self._tabela)
+        self._pokazano_pusty_stan(False)
+
+        # Rodzic jest `self` (żyje tak długo, jak ekran) — patrz pułapka
+        # opisana przy `NakladkaZajetosci` w `powloka.py`.
+        self._zaslona = NakladkaZajetosci(self)
+
+        self._przycisk_nowa.clicked.connect(self._otworz_kreator)
+        self._przycisk_pdf.clicked.connect(self._otworz_pdf)
+        self._przycisk_dokoncz.clicked.connect(self._dokoncz_ksiegowanie)
+        self._przycisk_zadekretuj.clicked.connect(self._zadekretuj)
+        self._przycisk_odswiez.clicked.connect(self.odswiez)
+        self._przycisk_przerwane_wysylki.clicked.connect(self._otworz_przerwane_wysylki)
+        self._tabela.selectionModel().selectionChanged.connect(self._selekcja_zmieniona)
+
+        self._watek.wynik_gotowy.connect(self._wynik_gotowy)
+        # Wcześniej ten ekran w ogóle nie łączył się z `watek.blad` — błąd
+        # `pobierz_faktury_sprzedazy` "pokazywał się" wyłącznie jako efekt
+        # uboczny innych ekranów łączących się z `blad` bezwarunkowo (ten
+        # sam naprawiony błąd, patrz `gui/README.md`). Router wymaga
+        # jawnego właściciela dla KAŻDEGO id, stąd rejestracja tutaj.
+        self._watek.router_bledow.zarejestruj(_POL_LISTA, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_DOKONCZ, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_PROBY_KSEF, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_ZADEKRETUJ, self._blad)
+
+    @property
+    def przycisk_nowa(self) -> QPushButton:
+        return self._przycisk_nowa
+
+    def odswiez(self) -> None:
+        rok = self._stan.rok_podatkowy
+        self._naglowek.setText(f"Faktury sprzedaży — rok {rok}")
+        # Stan 1 (Ładowanie) — DWA zlecenia, więc licznik, nie flaga:
+        # zdjęcie zajętości na pierwszej odpowiedzi odblokowywałoby ekran,
+        # gdy drugie zadanie jeszcze biegnie (patrz `_zlecenia_w_locie`).
+        self._zlecenia_w_locie += 2
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek, _POL_LISTA, polecenia.pobierz_faktury_sprzedazy, rok
+        )
+        self._kontekst.wyslij(
+            self._watek, _POL_PROBY_KSEF, polecenia.pobierz_otwarte_proby_ksef
+        )
+
+    def _podmiot_zmieniony(self, entity_id: str) -> None:
+        """Przełączenie podmiotu czyści listę NATYCHMIAST. Odświeżenie
+        zleca `OknoGlowne`, ale odpowiedź przyjdzie dopiero za chwilę —
+        przez tę chwilę pod nazwą nowego podmiotu leżałyby faktury
+        poprzedniego.
+
+        `PustyStan` chowany tu WPROST, nie tylko nadpisywany przy kolejnym
+        wyniku — inaczej zostawiałby zdanie "ewidencja pusta" o danych
+        NOWEGO podmiotu, których jeszcze nie było jak sprawdzić (pułapka
+        opisana w `_podmiot_zmieniony` innych ekranów zmiany: pomylenie
+        "jeszcze nie wiadomo" z "sprawdzone i puste")."""
+        self._model.ustaw_wiersze(())
+        self._pokazano_pusty_stan(False)
+        # Zlecenia poprzedniego podmiotu nigdy już nie przejdą przez
+        # `przyjmij`, więc ich odpowiedzi NIE zmniejszą licznika —
+        # bez tego zerowania ekran zostawałby zajęty na zawsze
+        # (ta sama rodzina defektu co w `faktury_zakup.py`).
+        self._zlecenia_w_locie = 0
+        self._ustaw_zajety(False)
+        self._ustaw_przycisk_przerwane_wysylki([])
+        self._selekcja_zmieniona()
+
+    def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
+        # Zapadka na zaległe odpowiedzi — pierwsza instrukcja metody,
+        # przed jakimkolwiek wpisem na ekran (patrz `kontekst_powloki.py`).
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        self._zlecenie_wrocilo()
+        if id_polecenia == _POL_LISTA:
+            self._model.ustaw_wiersze(wynik)  # type: ignore[arg-type]
+            self._pokaz_pusto_lub_nie(wynik)
+            # Reset modelu czyści zaznaczenie, ale nie zawsze emituje
+            # `selectionChanged` — bez tego wywołania przyciski zostawały
+            # włączone dla wiersza, którego już nie ma na liście, i
+            # działały na id sprzed odświeżenia.
+            self._selekcja_zmieniona()
+        if id_polecenia == _POL_DOKONCZ:
+            self.odswiez()
+        if id_polecenia == _POL_ZADEKRETUJ:
+            self._pokaz_wynik_zadekretowania(wynik)
+            self.odswiez()
+        if id_polecenia == _POL_PROBY_KSEF:
+            self._ustaw_przycisk_przerwane_wysylki(wynik)  # type: ignore[arg-type]
+
+    def _pokaz_pusto_lub_nie(self, faktury) -> None:
+        if not faktury:
+            rok = self._stan.rok_podatkowy
+            self._pusty_stan.ustaw(
+                STAN_INFORMACJA,
+                "pusty-dokumenty",
+                "Pierwsze uruchomienie",
+                f"Brak faktur sprzedaży w roku {rok}.",
+                "Wystaw pierwszą fakturę przyciskiem „Nowa faktura” w pasku "
+                "narzędzi powyżej albo przyciskiem obok ilustracji.",
+            )
+            self._pokazano_pusty_stan(True)
+        else:
+            self._pokazano_pusty_stan(False)
+
+    def _pokazano_pusty_stan(self, pokazano: bool) -> None:
+        self._pusty_stan.setVisible(pokazano)
+        self._tabela.setVisible(not pokazano)
+
+    def _ustaw_przycisk_przerwane_wysylki(self, proby: list[sqlite3.Row]) -> None:
+        # Lista zapamiętywana, bo `_ustaw_zajety` musi umieć przeliczyć
+        # ten przycisk bez ponownego zapytania do bazy — inaczej zdjęcie
+        # zajętości kasowałoby licznik w napisie.
+        self._otwarte_proby = proby
+        liczba = len(proby)
+        self._przycisk_przerwane_wysylki.setEnabled(not self._zajety and liczba > 0)
+        self._przycisk_przerwane_wysylki.setText(
+            f"Przerwane wysyłki ({liczba})" if liczba else "Przerwane wysyłki"
+        )
+
+    def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        #: `_wynik_gotowy` wyżej ma tę zapadkę, `_blad` jej nie
+        # miała — błąd zaległego zlecenia (z podmiotu, który właściciel
+        # już opuścił) pokazywałby okno komunikatu opisujące podmiot,
+        # który nie jest już na ekranie.
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        # Stan 1 schodzi RÓWNIEŻ po błędzie — inaczej nieudany odczyt
+        # zostawiałby ekran zajęty i nie dałoby się nawet spróbować
+        # ponownie („Odśwież" byłoby wyłączone).
+        self._zlecenie_wrocilo()
+        pokaz_blad_domenowy(self, wyjatek)
+
+    def _zlecenie_wrocilo(self) -> None:
+        """Jedna odpowiedź (wynik ALBO błąd) mniej w locie. Zajętość
+        schodzi dopiero, gdy wróci komplet — `max(0, ...)` broni przed
+        zejściem poniżej zera, gdyby licznik został wyzerowany przez
+        `_podmiot_zmieniony` między zleceniem a odpowiedzią."""
+        self._zlecenia_w_locie = max(0, self._zlecenia_w_locie - 1)
+        if self._zlecenia_w_locie == 0:
+            self._ustaw_zajety(False)
+
+    def _ustaw_zajety(self, zajety: bool) -> None:
+        """Stan 1 (Ładowanie, kontrakt `35`, „Luki wobec wzorca": „ekran
+        nie ma stanu zajętości") — wzorzec `faktury_zakup.py::_ustaw_zajety`.
+
+        Do dziś w trakcie odczytu przyciski zostawały klikalne, a tabela
+        wyglądała jak zaktualizowana: stan 1 był nieodróżnialny od stanu 2
+        sprzed odświeżenia. Tabela CELOWO zostaje z poprzednią treścią
+        — to przyciski
+        niosą informację, że coś jest w toku, bo wyczyszczenie tabeli na
+        czas ładowania mrugałoby pustką przy każdym odświeżeniu."""
+        self._zajety = zajety
+        self._przycisk_nowa.setEnabled(not zajety)
+        self._przycisk_odswiez.setEnabled(not zajety)
+        self._selekcja_zmieniona()
+        self._ustaw_przycisk_przerwane_wysylki(self._otwarte_proby)
+        if zajety:
+            self._zaslona.pokaz("Wczytywanie danych…")
+        else:
+            self._zaslona.ukryj()
+
+    def _selekcja_zmieniona(self) -> None:
+        wiersz = self._zaznaczony_wiersz()
+        self._przycisk_pdf.setEnabled(
+            not self._zajety and wiersz is not None and wiersz.sciezka_pdf is not None
+        )
+        self._przycisk_dokoncz.setEnabled(
+            not self._zajety and wiersz is not None and bool(wiersz.braki_ksiegowania)
+        )
+        self._przycisk_zadekretuj.setEnabled(not self._zajety and wiersz is not None)
+
+    def _zaznaczony_wiersz(self):
+        indeksy = self._tabela.selectionModel().selectedRows()
+        if not indeksy:
+            return None
+        return self._model.wiersz(indeksy[0].row())
+
+    def _otworz_pdf(self) -> None:
+        wiersz = self._zaznaczony_wiersz()
+        if wiersz is None or not wiersz.sciezka_pdf:
+            return
+        if not QDesktopServices.openUrl(QUrl.fromLocalFile(wiersz.sciezka_pdf)):
+            QMessageBox.warning(
+                self, "Nie udało się otworzyć PDF", f"Ścieżka: {wiersz.sciezka_pdf}"
+            )
+
+    def _dokoncz_ksiegowanie(self) -> None:
+        """Tor KPiR dopisuje wpis KPiR, tor ksiąg DEKRET — rozgałęzia
+        adapter `polecenia.dokoncz_ksiegowanie` (reguła 4, ta sama para
+        funkcji, co `faktury dokoncz-ksiegowanie`).
+
+        Dekret zakłada rozrachunek z odbiorcą, więc tor ksiąg pyta
+        najpierw o termin płatności — dialogiem z polem BEZ wartości
+        początkowej. Faktura sprzed awarii nie niesie terminu, z którego
+        dałoby się go odczytać, a dzisiejsza data znaczyłaby „płatne
+        natychmiast" (reguła 5). Anulowanie dialogu nie zleca niczego."""
+        wiersz = self._zaznaczony_wiersz()
+        if wiersz is None or not wiersz.braki_ksiegowania:
+            return
+        termin = None
+        if self._ksiegi_handlowe:
+            dialog = TerminDokonczeniaDekretacjiDialog(wiersz.numer, parent=self)
+            if dialog.exec() != TerminDokonczeniaDekretacjiDialog.DialogCode.Accepted:
+                return
+            termin = dialog.termin()
+        # Stan 1 również dla akcji zapisującej — bez tego dwukrotne
+        # kliknięcie zlecało księgowanie tej samej faktury dwa razy.
+        self._zlecenia_w_locie += 1
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_DOKONCZ,
+            polecenia.dokoncz_ksiegowanie,
+            wiersz.id,
+            opis=f"Dokończenie księgowania faktury sprzedaży (id {wiersz.id})",
+            termin=termin,
+        )
+
+    def _zadekretuj(self) -> None:
+        """Tor ksiąg handlowych: sklejka faktury sprzedaży z dziennikiem
+        (`polecenia.zadekretuj_fakture_sprzedazy` → `uslugi
+        .ksiegi_dokumenty.zadekretuj_fakture_sprzedazy`).
+        Faktura już zadekretowana odmawia z warstwy usług
+        (`DokumentJuzZadekretowanyError`) — ekran jej nie powtarza własną
+        kontrolą, tylko pokazuje odmowę przez `pokaz_blad_domenowy`
+        (reguła 5)."""
+        wiersz = self._zaznaczony_wiersz()
+        if wiersz is None:
+            return
+        dialog = ZadekretujFaktureSprzedazyDialog(
+            wiersz.numer, str(wiersz.brutto or ""), parent=self
+        )
+        if dialog.exec() != ZadekretujFaktureSprzedazyDialog.DialogCode.Accepted:
+            return
+
+        self._zlecenia_w_locie += 1
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZADEKRETUJ,
+            polecenia.zadekretuj_fakture_sprzedazy,
+            wiersz.id,
+            opis=f"Zadekretowanie faktury sprzedaży (id {wiersz.id})",
+            konto_przychodu=dialog.konto_przychodu(),
+            termin=dialog.termin(),
+        )
+
+    def _pokaz_wynik_zadekretowania(self, wynik) -> None:
+        QMessageBox.information(
+            self, "Zadekretowano", f"Zadekretowano: dekret {wynik.dekret_id}."
+        )
+
+    def _otworz_kreator(self) -> None:
+        rok = self._stan.rok_podatkowy
+        dialog = KreatorFakturyDialog(
+            self._cfg,
+            self._watek,
+            self._stan,
+            rok,
+            parent=self,
+            http_klient_testowy=self._http_klient_testowy,
+        )
+        dialog.faktura_wystawiona.connect(self.odswiez)
+        dialog.exec()
+        # Rozłącza sygnały wątku roboczego od tego (zamkniętego już)
+        # dialogu natychmiast — inaczej kolejne "Nowa faktura" w tej samej
+        # sesji zostawiałoby żywe, niewidoczne dialogi nadal nasłuchujące
+        # `wynik_gotowy`/`blad` (wyciek połączeń Qt, nie tylko pamięci).
+        dialog.deleteLater()
+        self.odswiez()
+
+    def _otworz_przerwane_wysylki(self) -> None:
+        dialog = PrzerwaneWysylkiDialog(
+            self._cfg,
+            self._watek,
+            parent=self,
+            http_klient_testowy=self._http_klient_testowy,
+        )
+        dialog.rozstrzygnieto.connect(self.odswiez)
+        dialog.exec()
+        # Ten sam powód co przy `KreatorFakturyDialog` w `_otworz_kreator`:
+        # rozłącza sygnały wątku roboczego od tego (zamkniętego już)
+        # dialogu natychmiast, żeby kolejne otwarcie w tej samej sesji nie
+        # zostawiało żywych, niewidocznych dialogów nadal nasłuchujących
+        # `wynik_gotowy`/`blad`.
+        dialog.deleteLater()
+        self.odswiez()

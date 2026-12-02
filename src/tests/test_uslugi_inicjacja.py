@@ -1,0 +1,888 @@
+"""Procedura startu nowego podmiotu.
+
+brzmi: podpięcie zarejestrowanej spółki
+ma być CZYNNOŚCIĄ KONFIGURACYJNĄ, nie projektem. Testy niżej mierzą
+dokładnie to zdanie rozłożone na części: jedno polecenie ma zostawić
+katalog, `config.toml`, zmigrowaną bazę z zapisanym właścicielem, ślad w
+jej dzienniku zdarzeń i wpis w rejestrze — a wszystko, czego program za
+człowieka nie zrobi (certyfikat KSeF na NIP, VAT-R, spis z natury), ma
+być WYPISANE, nie przemilczane.
+
+Druga połowa pliku to odmowy. Procedura, która da się wykonać w złym
+miejscu, jest gorsza od jej braku: właściciel dostałby drugi podmiot
+podpięty pod cudzy `config.toml` i dowiedziałby się o tym przy pierwszym
+uruchomieniu bez `--config`."""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.__main__ import main
+from eliczydlo.core import config as core_config
+from eliczydlo.core import db, podmiot as core_podmiot
+from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.uslugi import inicjacja, podmiot as uslugi_podmiot
+from eliczydlo.uslugi import rejestr_podmiotow, wejscie
+
+NIP_NOWY = "1132988884"
+NIP_OBCY = "1122003017"
+DATA_STARTU = date(2026, 9, 1)
+
+
+def _koperta(nip: str = NIP_NOWY) -> Kontekst:
+    return Kontekst.nowy(entity_id=nip, source="test", reason="podmiot zaloz")
+
+
+@pytest.fixture
+def rejestr(tmp_path: Path) -> Path:
+    return tmp_path / "rejestr" / "podmioty.toml"
+
+
+def _zaloz(tmp_path: Path, rejestr: Path, **nadpisania: object) -> inicjacja.WynikZalozenia:
+    """Domyślnie JDG — bo tak wygląda podmiot, który program prowadzi dziś.
+
+    Domyślnik żyje TUTAJ, w pomocniku testowym, a nie w
+    `zaloz_podmiot`: procedura startu odmawia bez `forma_prawna`
+    a testom, które mierzą coś innego niż forma, wolno tę
+    odpowiedź podać raz w jednym miejscu. Testy formy prawnej podają ją
+    jawnie — i to jest cała różnica między wygodą testu a domyślnikiem w
+    kodzie."""
+    parametry: dict[str, object] = {
+        "kontekst": _koperta(),
+        "nip": NIP_NOWY,
+        "nazwa": "Nowa Firma Jan Kowalski",
+        "data_rozpoczecia": DATA_STARTU,
+        "rejestr": rejestr,
+        "forma_prawna": "jdg",
+    }
+    parametry.update(nadpisania)
+    katalog = parametry.pop("katalog", tmp_path / "podmioty" / "nowa")
+    return inicjacja.zaloz_podmiot(Path(str(katalog)), **parametry)  # type: ignore[arg-type]
+
+
+# --------------------------------------------------------------------------
+# Co powstaje
+# --------------------------------------------------------------------------
+
+
+def test_zalozenie_zostawia_katalog_config_i_zmigrowana_baze(
+    tmp_path: Path, rejestr: Path
+) -> None:
+    """Brak w jednym zdaniu: baza powstawała PRZEZ SKUTEK UBOCZNY
+    (`sqlite3.connect` tworzy plik przy otwarciu), a katalogu i configu
+    nie robił nikt. Po tej paczce robi je jedno polecenie."""
+    wynik = _zaloz(tmp_path, rejestr)
+
+    assert wynik.plik_config.is_file()
+    assert wynik.sciezka_bazy.is_file()
+    assert wynik.migracje, "świeża baza ma przejść WSZYSTKIE migracje, nie zero"
+
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    assert cfg.firma_nip == NIP_NOWY
+    assert cfg.sciezka("baza_danych") == wynik.sciezka_bazy
+
+
+def test_nowa_baza_ma_zapisanego_wlasciciela_od_pierwszego_otwarcia(
+    tmp_path: Path, rejestr: Path
+) -> None:
+    """`wymagaj_zgodny` porównuje kopertę z wierszem `podmiot`. Baza bez
+    tego wiersza przepuszcza pierwszy zapis kogokolwiek — a pierwszy
+    zapis jest tym, który przesądza o właścicielu."""
+    wynik = _zaloz(tmp_path, rejestr)
+
+    conn = db.polacz(wynik.sciezka_bazy)
+    try:
+        wlasciciel = core_podmiot.wczytaj(conn)
+    finally:
+        conn.close()
+
+    assert wlasciciel is not None
+    assert wlasciciel.entity_id == NIP_NOWY
+    assert wlasciciel.nazwa == "Nowa Firma Jan Kowalski"
+
+
+def test_nowa_baza_odmawia_otwarcia_w_kontekscie_cudzego_configu(
+    tmp_path: Path, rejestr: Path
+) -> None:
+    """Odbiór wprost z zadania: `wymagaj_zgodny` obejmuje bazę nowego
+    podmiotu OD PIERWSZEGO OTWARCIA, a nie dopiero od pierwszego
+    księgowania. Pomyłka o config (skrót skopiowany między firmami) ma
+    się skończyć odmową, zanim właściciel zobaczy nieswoją księgę."""
+    wynik = _zaloz(tmp_path, rejestr)
+
+    katalog_obcy = tmp_path / "podmioty" / "obcy"
+    inicjacja.zaloz_podmiot(
+        katalog_obcy,
+        kontekst=_koperta(NIP_OBCY),
+        nip=NIP_OBCY,
+        nazwa="Obca Firma",
+        data_rozpoczecia=DATA_STARTU,
+        rejestr=rejestr,
+        forma_prawna="jdg",
+    )
+    cfg_obcy = core_config.wczytaj(sciezka_config=katalog_obcy / "config.toml")
+
+    conn = db.polacz(wynik.sciezka_bazy)
+    try:
+        with pytest.raises(core_podmiot.NiezgodnyPodmiotError) as e:
+            uslugi_podmiot.zapewnij_podmiot(cfg_obcy, conn)
+    finally:
+        conn.close()
+
+    assert NIP_NOWY in str(e.value)
+    assert NIP_OBCY in str(e.value)
+
+
+def test_nowa_baza_odmawia_mutacji_z_cudza_koperta(
+    tmp_path: Path, rejestr: Path
+) -> None:
+    """Druga brama, ta sama zasada (`uslugi.wejscie.operacja`): mutacja
+    w imieniu cudzego podmiotu odbija się od bazy założonej procedurą tak
+    samo jak od bazy właściciela."""
+    wynik = _zaloz(tmp_path, rejestr)
+
+    conn = db.polacz(wynik.sciezka_bazy)
+    try:
+        with pytest.raises(core_podmiot.NiezgodnyPodmiotError):
+            with wejscie.operacja(conn, _koperta(NIP_OBCY)):
+                pass
+    finally:
+        conn.close()
+
+
+def test_zalozenie_zostawia_slad_w_dzienniku_zdarzen_nowej_bazy(
+    tmp_path: Path, rejestr: Path
+) -> None:
+    """Ślad idzie przez tę samą bramę co każda inna mutacja, więc niesie
+    kopertę: `command_id`, `source`, `reason`. Założenie podmiotu bez
+    śladu byłoby jedyną operacją programu, o której dziennik milczy."""
+    kontekst = _koperta()
+    _zaloz(tmp_path, rejestr, kontekst=kontekst)
+
+    conn = db.polacz(tmp_path / "podmioty" / "nowa" / "dane" / "eliczydlo.db")
+    conn.row_factory = sqlite3.Row
+    try:
+        wiersze = conn.execute(
+            "SELECT operacja, command_id, source, reason FROM dziennik_zdarzen"
+        ).fetchall()
+    finally:
+        conn.close()
+
+    slady = [w for w in wiersze if w["operacja"] == "podmiot.zalozony"]
+    assert len(slady) == 1
+    assert slady[0]["command_id"] == kontekst.command_id
+    assert slady[0]["source"] == "test"
+
+
+def test_wpis_w_rejestrze_wskazuje_config_nowego_podmiotu(
+    tmp_path: Path, rejestr: Path
+) -> None:
+    wynik = _zaloz(tmp_path, rejestr)
+
+    (wpis,) = rejestr_podmiotow.wczytaj(rejestr)
+
+    assert wpis.entity_id == NIP_NOWY
+    assert wpis.plik_config == wynik.plik_config.resolve()
+    assert rejestr not in wynik.katalog.parents, (
+        "rejestr ma leżeć POZA katalogiem podmiotu — inaczej znika razem z nim"
+    )
+
+
+# --------------------------------------------------------------------------
+# Co zostaje właścicielowi
+# --------------------------------------------------------------------------
+
+
+def test_pola_ktorych_program_nie_zgaduje_sa_wypisane_jako_braki(
+    tmp_path: Path, rejestr: Path
+) -> None:
+    """zasada programu: brak danych to odmowa z instrukcją, nie zero. Nowy
+    `config.toml` ma te pola PUSTE świadomie, a procedura ma o nich
+    powiedzieć od razu — nie przy pierwszym JPK, pół roku później."""
+    wynik = _zaloz(tmp_path, rejestr)
+
+    assert "[firma] adres" in wynik.braki_konfiguracji
+    assert "[jpk] kod_urzedu_skarbowego" in wynik.braki_konfiguracji
+    assert "[jpk] kwota_przychodu_2024" in wynik.braki_konfiguracji
+
+
+def test_uzupelnione_pole_znika_z_listy_brakow(tmp_path: Path, rejestr: Path) -> None:
+    """Lista braków jest MIERZONA wywołaniem właściwości `core.config`,
+    nie przepisana z szablonu — inaczej rozjechałaby się z prawdą po
+    pierwszym uzupełnieniu pliku."""
+    wynik = _zaloz(tmp_path, rejestr)
+    tresc = wynik.plik_config.read_text(encoding="utf-8")
+    wynik.plik_config.write_text(
+        tresc.replace('adres = ""', 'adres = "ul. Testowa 1, Gdańsk"'), encoding="utf-8"
+    )
+
+    braki = inicjacja.braki_konfiguracji(
+        core_config.wczytaj(sciezka_config=wynik.plik_config)
+    )
+
+    assert "[firma] adres" not in braki
+    assert "[jpk] kod_urzedu_skarbowego" in braki
+
+
+def test_czynnosci_wlasciciela_wymieniaja_to_czego_program_nie_zrobi(
+    tmp_path: Path, rejestr: Path
+) -> None:
+    """Certyfikat KSeF wydaje się NA NIP, VAT-R składa się w urzędzie, a
+    spis z natury robi człowiek w magazynie. Program ma je WYPISAĆ z
+    gotowymi ścieżkami — wykonanie połowy z nich po cichu byłoby gorsze
+    niż milczenie."""
+    wynik = _zaloz(tmp_path, rejestr)
+    tekst = "\n".join(wynik.czynnosci_wlasciciela)
+
+    assert "certyfikat KSeF" in tekst
+    assert str(wynik.sekrety_katalog / "ksef-prod.p12") in tekst
+    assert "VAT-R" in tekst
+    assert "spis z natury" in tekst.lower()
+    assert wynik.nazwa_zadania_harmonogramu in tekst
+    assert DATA_STARTU.isoformat() in tekst, (
+        "polecenie remanentu początkowego ma nieść datę rozpoczęcia, nie <datę>"
+    )
+
+
+# --------------------------------------------------------------------------
+# Odmowy — wszystkie PRZED pierwszym zapisem na dysk
+# --------------------------------------------------------------------------
+
+
+def test_niepusty_katalog_konczy_sie_odmowa_zamiast_ekranem_awaryjnym(
+    tmp_path: Path, rejestr: Path
+) -> None:
+    """Brak. Odruchowa droga na skróty — skopiuj katalog firmy, zmień
+    `config.toml`, skasuj bazę — trafia w zapadkę `BazaZnikNietaError`:
+    `dane/eksport` przyszedł razem z kopią, więc brak pliku bazy wygląda
+    dla programu jak UTRATA. Odmowa TUTAJ mówi o tym zawczasu."""
+    katalog = tmp_path / "kopia-firmy"
+    (katalog / "dane" / "eksport").mkdir(parents=True)
+    (katalog / "dane" / "eksport" / "kpir-2026.csv").write_text("x", encoding="utf-8")
+
+    with pytest.raises(inicjacja.InicjacjaError) as e:
+        _zaloz(tmp_path, rejestr, katalog=katalog)
+
+    assert "pusty" in str(e.value)
+    assert not (katalog / "config.toml").exists(), (
+        "odmowa ma paść PRZED pierwszym zapisem — inaczej zostaje katalog "
+        "z configiem i bez bazy"
+    )
+    assert rejestr_podmiotow.wczytaj(rejestr) == ()
+
+
+def test_katalog_pod_cudzym_configiem_konczy_sie_odmowa(
+    tmp_path: Path, rejestr: Path
+) -> None:
+    """Brak: `znajdz_katalog_glowny` idzie w
+    GÓRĘ, więc podmiot postawiony pod cudzym `config.toml` byłby otwierany
+    bez `--config` jako TAMTEN podmiot.
+
+    MUTACJA-DOWOD: celem jest `raise InicjacjaError` w
+    `uslugi.inicjacja._zapewnij_brak_configu_nadrzednego` — zamiana go na
+    `return` czerwieni ten test."""
+    nadrzedny = tmp_path / "istniejace-repo"
+    nadrzedny.mkdir()
+    (nadrzedny / "config.toml").write_text('[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnip = "1122003017"\n', encoding="utf-8")
+    katalog = nadrzedny / "podmioty" / "nowa"
+
+    with pytest.raises(inicjacja.InicjacjaError) as e:
+        _zaloz(tmp_path, rejestr, katalog=katalog)
+
+    assert str(nadrzedny / "config.toml") in str(e.value)
+    assert not katalog.exists()
+
+
+def test_nip_bez_dziesieciu_cyfr_konczy_sie_odmowa(
+    tmp_path: Path, rejestr: Path
+) -> None:
+    """NIP jest tu jednocześnie `entity_id`, segmentem katalogu sekretów,
+    segmentem ścieżki kopii i częścią nazwy zadania Harmonogramu.
+    Literówka rozjeżdża wszystkie cztery naraz."""
+    with pytest.raises(inicjacja.InicjacjaError) as e:
+        _zaloz(tmp_path, rejestr, nip="11329888")
+
+    assert "dziesięciu cyfr" in str(e.value)
+    assert not (tmp_path / "podmioty").exists()
+
+
+def test_nip_z_separatorami_jest_przyjmowany(tmp_path: Path, rejestr: Path) -> None:
+    """Kontrola do testu wyżej: `113-298-88-84` przepisany z KRS-u to ten
+    sam NIP, nie błąd użytkownika."""
+    wynik = _zaloz(
+        tmp_path, rejestr, nip="113-298-88-84", kontekst=_koperta(NIP_NOWY)
+    )
+
+    assert wynik.entity_id == NIP_NOWY
+
+
+def test_koperta_w_imieniu_cudzego_podmiotu_konczy_sie_odmowa(
+    tmp_path: Path, rejestr: Path
+) -> None:
+    """Odpowiednik `wymagaj_zgodny` dla chwili, w której bazy jeszcze nie
+    ma i nie ma czego z czym porównać: koperta musi mówić w imieniu
+    ZAKŁADANEGO podmiotu, inaczej ślad w dzienniku wskaże cudzą firmę."""
+    with pytest.raises(inicjacja.InicjacjaError) as e:
+        _zaloz(tmp_path, rejestr, kontekst=_koperta(NIP_OBCY))
+
+    assert NIP_OBCY in str(e.value)
+    assert NIP_NOWY in str(e.value)
+    assert not (tmp_path / "podmioty").exists()
+
+
+def test_podmiot_juz_w_rejestrze_konczy_sie_odmowa_przed_zapisem(
+    tmp_path: Path, rejestr: Path
+) -> None:
+    """Jeden NIP to jedna baza. Odmowa musi paść PRZED `mkdir` — po
+    założeniu drugiej bazy tego samego podmiotu wybór między nimi nie ma
+    już poprawnej odpowiedzi."""
+    _zaloz(tmp_path, rejestr)
+
+    with pytest.raises(inicjacja.InicjacjaError) as e:
+        _zaloz(tmp_path, rejestr, katalog=tmp_path / "podmioty" / "nowa-bis")
+
+    assert NIP_NOWY in str(e.value)
+    assert not (tmp_path / "podmioty" / "nowa-bis").exists()
+    assert len(rejestr_podmiotow.wczytaj(rejestr)) == 1
+
+
+def test_pusta_nazwa_konczy_sie_odmowa(tmp_path: Path, rejestr: Path) -> None:
+    """Nazwa trafia do tabeli `podmiot` i to ona pojawia się w
+    komunikacie odmowy przy pomyłce o bazę — sam NIP nie mówi
+    człowiekowi, którą firmę właśnie otworzył."""
+    with pytest.raises(inicjacja.InicjacjaError):
+        _zaloz(tmp_path, rejestr, nazwa="   ")
+
+
+# --------------------------------------------------------------------------
+# Droga właściciela: przez CLI, nie przez import
+# --------------------------------------------------------------------------
+
+
+def test_cli_zaklada_podmiot_i_wypisuje_czynnosci(
+    tmp_path: Path, rejestr: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    """Ta sama droga, którą pójdzie właściciel po rejestracji spółki."""
+    monkeypatch.setenv(rejestr_podmiotow.ZMIENNA_REJESTR, str(rejestr))
+    katalog = tmp_path / "podmioty" / "spolka"
+
+    kod = main(
+        [
+            "podmiot",
+            "zaloz",
+            "--katalog",
+            str(katalog),
+            "--nip",
+            NIP_NOWY,
+            "--nazwa",
+            "Nowa Spółka sp. z o.o.",
+            "--forma",
+            "sp_zoo",
+            "--data-rozpoczecia",
+            DATA_STARTU.isoformat(),
+        ]
+    )
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 0
+    assert (katalog / "config.toml").is_file()
+    assert (katalog / "dane" / "eliczydlo.db").is_file()
+    assert "CZYNNOŚCI" in wyjscie
+    assert "VAT-R" in wyjscie
+    assert f"EliczydloKsefPull-{NIP_NOWY}" in wyjscie
+    assert len(rejestr_podmiotow.wczytaj(rejestr)) == 1
+
+
+def test_cli_zla_data_rozpoczecia_konczy_sie_komunikatem_nie_tracebackiem(
+    tmp_path: Path, rejestr: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    monkeypatch.setenv(rejestr_podmiotow.ZMIENNA_REJESTR, str(rejestr))
+
+    kod = main(
+        [
+            "podmiot",
+            "zaloz",
+            "--katalog",
+            str(tmp_path / "podmioty" / "spolka"),
+            "--nip",
+            NIP_NOWY,
+            "--nazwa",
+            "Nowa Spółka",
+            "--data-rozpoczecia",
+            "01.09.2026",
+        ]
+    )
+
+    assert kod == 1
+    assert capsys.readouterr().out.startswith("BŁĄD: ")
+
+
+def test_cli_lista_pustego_rejestru_mowi_co_zrobic(
+    tmp_path: Path, rejestr: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    """zasada programu na spisie: pusta lista bez instrukcji nie różni się
+    dla właściciela od zepsutego polecenia."""
+    monkeypatch.setenv(rejestr_podmiotow.ZMIENNA_REJESTR, str(rejestr))
+
+    kod = main(["podmiot", "lista"])
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 0
+    assert "pusty" in wyjscie
+    assert "podmiot zaloz" in wyjscie
+    assert "podmiot zarejestruj" in wyjscie
+
+
+def test_cli_lista_wypisuje_oba_podmioty_i_wskazuje_biezacy(
+    tmp_path: Path, rejestr: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    monkeypatch.setenv(rejestr_podmiotow.ZMIENNA_REJESTR, str(rejestr))
+    pierwszy = _zaloz(tmp_path, rejestr)
+    inicjacja.zaloz_podmiot(
+        tmp_path / "podmioty" / "druga",
+        kontekst=_koperta(NIP_OBCY),
+        nip=NIP_OBCY,
+        nazwa="Druga Firma",
+        data_rozpoczecia=DATA_STARTU,
+        rejestr=rejestr,
+        forma_prawna="jdg",
+    )
+
+    kod = main(["--config", str(pierwszy.plik_config), "podmiot", "lista"])
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 0
+    assert NIP_NOWY in wyjscie
+    assert NIP_OBCY in wyjscie
+    linia_biezaca = [w for w in wyjscie.splitlines() if "wskazany --config" in w]
+    assert len(linia_biezaca) == 1
+    assert NIP_NOWY in linia_biezaca[0]
+
+
+def test_cli_zarejestruj_dopisuje_podmiot_sprzed_rejestru(
+    tmp_path: Path, rejestr: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    """Instalacja właściciela jest starsza niż rejestr. Spis, który
+    pomija pierwszą firmę, jest gorszy niż brak spisu — wygląda na
+    kompletny."""
+    monkeypatch.setenv(rejestr_podmiotow.ZMIENNA_REJESTR, str(rejestr))
+    katalog = tmp_path / "stara-firma"
+    katalog.mkdir()
+    (katalog / "config.toml").write_text(
+        f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnazwa = "Stara Firma"\nnip = "{NIP_OBCY}"\n', encoding="utf-8"
+    )
+
+    kod = main(["--config", str(katalog / "config.toml"), "podmiot", "zarejestruj"])
+
+    assert kod == 0
+    assert "Stara Firma" in capsys.readouterr().out
+    (wpis,) = rejestr_podmiotow.wczytaj(rejestr)
+    assert wpis.entity_id == NIP_OBCY
+
+
+def test_cli_zarejestruj_dwa_razy_konczy_sie_komunikatem(
+    tmp_path: Path, rejestr: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    monkeypatch.setenv(rejestr_podmiotow.ZMIENNA_REJESTR, str(rejestr))
+    katalog = tmp_path / "stara-firma"
+    katalog.mkdir()
+    (katalog / "config.toml").write_text(
+        f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnazwa = "Stara Firma"\nnip = "{NIP_OBCY}"\n', encoding="utf-8"
+    )
+    argv = ["--config", str(katalog / "config.toml"), "podmiot", "zarejestruj"]
+    assert main(argv) == 0
+    capsys.readouterr()
+
+    assert main(argv) == 1
+    assert capsys.readouterr().out.startswith("BŁĄD: ")
+
+
+# --------------------------------------------------------------------------
+# — forma prawna: podmiot bez niej NIE POWSTAJE
+#
+# Wcześniej procedura startu znała jeden rodzaj podmiotu i nie wiedziała
+# o tym: szablon `config.toml` był szablonem osoby fizycznej w czterech
+# miejscach naraz ([podatnik], komentarz przy data_rozpoczecia, [podatki]
+# nip_pracodawcow, [jpk] kwota_przychodu_2024), a spółka dostawała je
+# wszystkie i żadnego z nich nie mogła wypełnić. Testy niżej mierzą, że
+# gałąź spółki NIE JEST gałęzią JDG z innym napisem w nazwie.
+# --------------------------------------------------------------------------
+
+
+def test_zalozenie_bez_formy_konczy_sie_odmowa_z_instrukcja(
+    tmp_path: Path, rejestr: Path
+) -> None:
+    """Sedno BEZ WARTOŚCI DOMYŚLNEJ.
+
+    Domyślnik zamieniłby formę prawną w założenie, a formy prawnej —
+    inaczej niż formy opodatkowania — nie da się zmienić deklaracją.
+    Odmowa ma nieść INSTRUKCJĘ, nie sam komunikat: właściciel ma
+    dowiedzieć się, co wpisać, a nie tylko że czegoś brakuje.
+
+    MUTACJA-DOWOD: celem jest gałąź `if forma_prawna is None:
+    raise` w `uslugi.inicjacja.zaloz_podmiot` — zastąpienie jej cichym
+    `forma_prawna = "jdg"` (czyli dokładnie tym domyślnikiem, którego 
+    zakazuje) czerwieni ten test i
+    `test_cli_bez_formy_konczy_sie_komunikatem_nie_tracebackiem`, i tylko
+    je: reszta pliku podaje formę jawnie."""
+    with pytest.raises(inicjacja.InicjacjaError) as e:
+        _zaloz(tmp_path, rejestr, forma_prawna=None)
+
+    tresc = str(e.value)
+    assert "--forma jdg" in tresc
+    assert "--forma sp_zoo" in tresc
+    assert not (tmp_path / "podmioty").exists(), (
+        "odmowa ma paść PRZED mkdir — inaczej zostaje na dysku podmiot bez "
+        "rozpoznawalnej księgi"
+    )
+    assert rejestr_podmiotow.wczytaj(rejestr) == ()
+
+
+def test_nieznana_forma_konczy_sie_odmowa_przed_zapisem(
+    tmp_path: Path, rejestr: Path
+) -> None:
+    """`"spzoo"` (bez podkreślnika) jest poprawnym napisem i niepoprawną
+    formą. Gdyby odmowa padła dopiero przy budowaniu treści configu, na
+    dysku zostałby katalog — czyli dokładnie ten stan pośredni, którego
+    procedura startu ma nie produkować."""
+    with pytest.raises(inicjacja.InicjacjaError) as e:
+        _zaloz(tmp_path, rejestr, forma_prawna="spzoo")
+
+    assert "'jdg'" in str(e.value) and "'sp_zoo'" in str(e.value)
+    assert not (tmp_path / "podmioty").exists()
+
+
+def test_spolka_dostaje_config_bez_zalozen_osoby_fizycznej(
+    tmp_path: Path, rejestr: Path
+) -> None:
+    """Cztery miejsca z, zmierzone naraz.
+
+    Nieobecność jest tu MOCNIEJSZYM twierdzeniem niż obecność: pusta
+    sekcja `[podatnik]` w pliku spółki wyglądałaby na pole do
+    uzupełnienia i właściciel próbowałby je uzupełnić."""
+    import tomllib
+
+    wynik = _zaloz(
+        tmp_path,
+        rejestr,
+        nazwa="Nowa Spółka sp. z o.o.",
+        forma_prawna="sp_zoo",
+    )
+    dane = tomllib.loads(wynik.plik_config.read_text(encoding="utf-8"))
+
+    assert "podatnik" not in dane, "spółka nie ma imienia ani daty urodzenia"
+    assert "nip_pracodawcow" not in dane.get("podatki", {}), (
+        "art. 9a ust. 3 ustawy o PIT — dla spółki pojęcie bez desygnatu"
+    )
+    assert "kwota_przychodu_2024" not in dane["jpk"], (
+        "dane autoryzujące osoby fizycznej do bramki JPK_V7M"
+    )
+    tresc = wynik.plik_config.read_text(encoding="utf-8")
+    assert "Wyznacza datę remanentu początkowego" not in tresc, (
+        "komentarz JDG przy data_rozpoczecia — spółka nie ma pozycji 1 KPIR"
+    )
+    assert "NIE wyznacza remanentu początkowego" in tresc, (
+        "różnica ma być NAZWANA w pliku, nie tylko nieobecna: właściciel "
+        "czyta ten komentarz, szukając daty remanentu"
+    )
+
+    assert dane["spolka"]["krs"] == "", "KRS jest DO UZUPEŁNIENIA, nie zgadnięty"
+    assert dane["spolka"]["kapital_zakladowy"] == ""
+    assert dane["rok_obrotowy"]["poczatek"] == DATA_STARTU, (
+        ": rok obrotowy jako para dat, początek znany przy zakładaniu"
+    )
+    assert dane["rok_obrotowy"]["koniec"] == "", (
+        "koniec pierwszego roku obrotowego jest decyzją właściciela, nie "
+        "wyliczeniem — pierwszy rok bywa dłuższy niż dwanaście miesięcy"
+    )
+
+
+def test_jdg_zostaje_przy_swoim_szablonie(tmp_path: Path, rejestr: Path) -> None:
+    """Kontrola do testu wyżej. Rozgałęzienie, które przy okazji zabiera
+    coś podmiotowi JDG, jest regresją, a nie rozszerzeniem."""
+    import tomllib
+
+    wynik = _zaloz(tmp_path, rejestr, forma_prawna="jdg")
+    dane = tomllib.loads(wynik.plik_config.read_text(encoding="utf-8"))
+
+    assert dane["podatnik"]["imie"] == ""
+    assert dane["podatki"]["nip_pracodawcow"] == []
+    assert dane["jpk"]["kwota_przychodu_2024"] == ""
+    assert "spolka" not in dane
+    assert "rok_obrotowy" not in dane
+
+
+def test_program_rozpoznaje_forme_ksiegi_zalozonego_podmiotu(
+    tmp_path: Path, rejestr: Path
+) -> None:
+    """Pytanie, którego program do tej pory nie umiał zadać, bo znał
+    jedną odpowiedź. Rozpoznanie ma działać na DWÓCH poziomach: w wyniku
+    procedury (dla polecenia, które właśnie się wykonało) i w konfiguracji
+    odczytanej z dysku (dla każdego następnego uruchomienia)."""
+    spolka = _zaloz(
+        tmp_path,
+        rejestr,
+        katalog=tmp_path / "podmioty" / "spolka",
+        nazwa="Nowa Spółka sp. z o.o.",
+        forma_prawna="sp_zoo",
+    )
+    jdg = _zaloz(
+        tmp_path,
+        rejestr,
+        katalog=tmp_path / "podmioty" / "jednoosobowa",
+        nip=NIP_OBCY,
+        kontekst=_koperta(NIP_OBCY),
+        forma_prawna="jdg",
+    )
+
+    assert spolka.forma_prawna == "sp_zoo"
+    assert spolka.rodzaj_ksiegi == "ksiegi_handlowe"
+    assert jdg.forma_prawna == "jdg"
+    assert jdg.rodzaj_ksiegi == "kpir"
+
+    cfg_spolki = core_config.wczytaj(sciezka_config=spolka.plik_config)
+    cfg_jdg = core_config.wczytaj(sciezka_config=jdg.plik_config)
+    assert cfg_spolki.rodzaj_ksiegi == "ksiegi_handlowe"
+    assert cfg_jdg.rodzaj_ksiegi == "kpir"
+
+
+def test_braki_spolki_nie_kaza_uzupelniac_pol_osoby_fizycznej(
+    tmp_path: Path, rejestr: Path
+) -> None:
+    """Lista czynności, która każe zrobić rzecz niemożliwą, uczy ignorować
+    całą listę. `[podatnik] data_urodzenia` w brakach spółki byłoby
+    dokładnie taką pozycją."""
+    wynik = _zaloz(
+        tmp_path, rejestr, nazwa="Nowa Spółka sp. z o.o.", forma_prawna="sp_zoo"
+    )
+
+    assert "[spolka] krs" in wynik.braki_konfiguracji
+    assert "[spolka] kapital_zakladowy" in wynik.braki_konfiguracji
+    assert "[firma] adres" in wynik.braki_konfiguracji
+    assert "[jpk] kod_urzedu_skarbowego" in wynik.braki_konfiguracji
+
+    for pole_osoby_fizycznej in (
+        "[podatnik] data_urodzenia",
+        "[podatnik] email",
+        "[jpk] kwota_przychodu_2024",
+    ):
+        assert pole_osoby_fizycznej not in wynik.braki_konfiguracji
+
+
+def test_config_sprzed_decyzji_o_formie_dostaje_odmowe_zamiast_domyslnego_jdg(
+    tmp_path: Path,
+) -> None:
+    """Instalacja właściciela jest starsza niż decyzja. Program NIE MA
+    prawa wywnioskować „to JDG" z tego, że plik jest stary — podmiot
+    właściciela faktycznie jest JDG, ale wnioskowanie o tym z wieku pliku
+    jest tym samym błędem, który `migrations/0026` odrzucił przy formie
+    opodatkowania."""
+    katalog = tmp_path / "stara-firma"
+    katalog.mkdir()
+    (katalog / "config.toml").write_text(
+        f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnazwa = "Stara Firma"\nnip = "{NIP_OBCY}"\n', encoding="utf-8"
+    )
+    cfg = core_config.wczytaj(sciezka_config=katalog / "config.toml")
+
+    with pytest.raises(core_config.KonfiguracjaError) as e:
+        _ = cfg.forma_prawna
+    assert "jdg" in str(e.value) and "sp_zoo" in str(e.value)
+
+    assert inicjacja.braki_konfiguracji(cfg) == ("[firma] forma_prawna",), (
+        "dopóki nie wiadomo, DLA KOGO jest ten plik, wypisywanie kolejnych "
+        "braków jest zgadywaniem gałęzi"
+    )
+
+
+def test_slad_w_dzienniku_niesie_forme_prawna(tmp_path: Path, rejestr: Path) -> None:
+    """`config.toml` da się później podmienić, dziennika zdarzeń nie.
+    Pytanie „jaką księgę ta baza miała prowadzić od pierwszej sekundy" ma
+    mieć odpowiedź w BAZIE, nie tylko w pliku obok niej."""
+    import json
+
+    wynik = _zaloz(
+        tmp_path, rejestr, nazwa="Nowa Spółka sp. z o.o.", forma_prawna="sp_zoo"
+    )
+
+    conn = db.polacz(wynik.sciezka_bazy)
+    conn.row_factory = sqlite3.Row
+    try:
+        (wiersz,) = conn.execute(
+            "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'podmiot.zalozony'"
+        ).fetchall()
+    finally:
+        conn.close()
+
+    assert json.loads(wiersz["dane_po"])["forma_prawna"] == "sp_zoo"
+
+
+def test_czynnosci_spolki_mowia_o_bilansie_otwarcia_nie_o_remanencie(
+    tmp_path: Path, rejestr: Path
+) -> None:
+    """Lista czynności właściciela jest gałęziona formą prawną, bo
+    czynności są inne. Polecenie `kpir remanent` podane spółce byłoby
+    instrukcją wykonania czynności, której spółka nie wykonuje."""
+    wynik = _zaloz(
+        tmp_path, rejestr, nazwa="Nowa Spółka sp. z o.o.", forma_prawna="sp_zoo"
+    )
+    tekst = "\n".join(wynik.czynnosci_wlasciciela)
+
+    assert "bilans otwarcia" in tekst.lower()
+    assert "rok obrotowy" in tekst.lower()
+    assert "kpir remanent" not in tekst
+    assert "spis z natury" not in tekst.lower()
+    # To, czego program NIE ZROBI za właściciela, jest wspólne obu formom —
+    # certyfikat KSeF wydaje się na NIP niezależnie od formy prawnej.
+    assert "certyfikat KSeF" in tekst
+    assert "VAT-R" in tekst
+
+
+def test_zdanie_o_granicy_przestalo_klamac_i_nie_zniknelo(
+    tmp_path: Path, rejestr: Path
+) -> None:
+    """Zdanie „ksiąg handlowych ta wersja nie prowadzi" było uczciwe i
+    przestało być prawdziwe. Miało zostać PRZEPISANE, nie skasowane po
+    cichu — a nowa wersja ma nazwać granicę, która naprawdę istnieje.
+
+    PRZEPISANY DRUGI RAZ. Poprzednia wersja tego testu wymagała
+    słów „dekretacji", „bilansu" i „CIT-8" jako rzeczy, których program
+    NIE MA — a wszystkie trzy powstały. Test kodujący
+    nieaktualny brak jest gorszy niż brak testu: zieleni się i pilnuje,
+    żeby zdanie kłamało dalej. Dzisiejsza granica biegnie przy
+    DOKUMENTACH składanych na zewnątrz, więc tego pilnuje ta wersja."""
+    spolka = _zaloz(
+        tmp_path,
+        rejestr,
+        katalog=tmp_path / "podmioty" / "spolka",
+        nazwa="Nowa Spółka sp. z o.o.",
+        forma_prawna="sp_zoo",
+    )
+    granica_spolki = [
+        c for c in spolka.czynnosci_wlasciciela if c.startswith("GRANICA:")
+    ]
+
+    assert len(granica_spolki) == 1, "granica ma być wypisana, nie przemilczana"
+    assert "ksiąg handlowych ta wersja nie prowadzi" not in granica_spolki[0], (
+        "to zdanie przestało być prawdziwe po — model ksiąg istnieje"
+    )
+    assert "Wn = Ma" in granica_spolki[0]
+    for co_juz_jest in ("dekretację faktur", "rachunek zysków i strat", "CIT-8"):
+        assert co_juz_jest in granica_spolki[0], (
+            "granica ma nazywać także to, co program UMIE — inaczej "
+            "właściciel nie wie, czego szukać"
+        )
+    for czego_jeszcze_nie_ma in ("deklaracji CIT-8", "e-Sprawozdania", "JPK_KR"):
+        assert czego_jeszcze_nie_ma in granica_spolki[0]
+    assert "straty podatkowej z lat ubiegłych" in granica_spolki[0], (
+        "odliczenia straty program nie prowadzi i ma to powiedzieć wprost, "
+        "bo milczenie o nim czyta się jak „liczy”"
+    )
+
+    jdg = _zaloz(
+        tmp_path,
+        rejestr,
+        katalog=tmp_path / "podmioty" / "jednoosobowa",
+        nip=NIP_OBCY,
+        kontekst=_koperta(NIP_OBCY),
+        forma_prawna="jdg",
+    )
+    granica_jdg = [c for c in jdg.czynnosci_wlasciciela if c.startswith("GRANICA:")]
+    assert len(granica_jdg) == 1
+    assert granica_jdg[0] != granica_spolki[0]
+
+
+def test_jpk_v7m_dla_spolki_odmawia_zdaniem_a_nie_sladem_stosu(
+    tmp_path: Path, rejestr: Path
+) -> None:
+    """Granica, którą otwiera założenie spółki.
+
+    `jpk/v7m.py` buduje `Podmiot1/OsobaFizyczna` na stałe i czyta
+    `[podatnik]`. Dawniej config bez tej sekcji był nieosiągalny,
+    więc `dane_surowe["podatnik"]["imie"]` nie miało jak paść. Od chwili,
+    w której spółkę da się założyć — ma. Odmowa musi być ZDANIEM: gołe
+    `KeyError: 'podatnik'` mówi właścicielowi, że program się zepsuł, a
+    nie że złożenie tej deklaracji jeszcze nie jest zbudowane."""
+    wynik = _zaloz(
+        tmp_path, rejestr, nazwa="Nowa Spółka sp. z o.o.", forma_prawna="sp_zoo"
+    )
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+
+    with pytest.raises(core_config.KonfiguracjaError) as e:
+        _ = cfg.podatnik_imie
+
+    tresc = str(e.value)
+    assert "sp_zoo" in tresc
+    assert "OsobaNiefizyczna" in tresc, (
+        "komunikat ma nazwać element, którego brakuje w generatorze — inaczej "
+        "jest tylko odmową bez adresu"
+    )
+
+
+def test_cli_bez_formy_konczy_sie_komunikatem_nie_tracebackiem(
+    tmp_path: Path, rejestr: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    """Droga właściciela: `--forma` pominięte w poleceniu. Argparse
+    umiałby tu tylko „the following arguments are required" — odmowa
+    warstwy usług mówi, CO wpisać i dlaczego tego nie da się zmienić
+    później."""
+    monkeypatch.setenv(rejestr_podmiotow.ZMIENNA_REJESTR, str(rejestr))
+
+    kod = main(
+        [
+            "podmiot",
+            "zaloz",
+            "--katalog",
+            str(tmp_path / "podmioty" / "bezformy"),
+            "--nip",
+            NIP_NOWY,
+            "--nazwa",
+            "Podmiot Bez Formy",
+            "--data-rozpoczecia",
+            DATA_STARTU.isoformat(),
+        ]
+    )
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 1
+    assert wyjscie.startswith("BŁĄD: ")
+    assert "--forma jdg" in wyjscie
+    assert not (tmp_path / "podmioty" / "bezformy").exists()
+    assert rejestr_podmiotow.wczytaj(rejestr) == ()
+
+
+def test_cli_mowi_jaka_ksiege_zalozony_podmiot_prowadzi(
+    tmp_path: Path, rejestr: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    """Procedura, która milczy o tym, którą księgę właśnie założyła,
+    zostawia właścicielowi sprawdzanie tego w pliku."""
+    monkeypatch.setenv(rejestr_podmiotow.ZMIENNA_REJESTR, str(rejestr))
+
+    kod = main(
+        [
+            "podmiot",
+            "zaloz",
+            "--katalog",
+            str(tmp_path / "podmioty" / "spolka"),
+            "--nip",
+            NIP_NOWY,
+            "--nazwa",
+            "Nowa Spółka sp. z o.o.",
+            "--forma",
+            "sp_zoo",
+            "--data-rozpoczecia",
+            DATA_STARTU.isoformat(),
+        ]
+    )
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 0
+    assert "sp_zoo" in wyjscie
+    assert "pełne księgi rachunkowe" in wyjscie
+    assert "kpir remanent" not in wyjscie, (
+        "spółce nie wolno PODAĆ polecenia remanentu; nazwanie remanentu po "
+        "to, żeby powiedzieć, że go nie ma, jest czymś innym"
+    )

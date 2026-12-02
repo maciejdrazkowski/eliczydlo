@@ -1,0 +1,293 @@
+"""Dane do PIT-36L za rok podatkowy — zadanie: dochód roczny z
+korektą o różnicę remanentów, zapłacona składka zdrowotna, zaliczki
+zapłacone narastająco, kwota do dopłaty albo zwrotu.
+
+`podatki` jest czystym konsumentem ("podatki [...]
+Zależy od: core, kpir (odczyt)") — ten moduł woła WYŁĄCZNIE funkcje
+odczytowe `kpir.zamkniecie_roku` (`dochod_roczny`, `wartosc_remanentu`,
+`miesiac_startowy_roku`) i `podatki.deklaracja.wylicz_narastajaco`
+— nigdy nie księguje ani nie zamyka
+niczego samodzielnie. Zamknięcie roku (`kpir.zamkniecie_roku.zamknij_
+rok`) jest osobną, świadomą operacją wołaną z CLI, nie efektem ubocznym
+liczenia danych do PIT-36L (dane te ma sens liczyć/podglądać także PRZED
+formalnym zamknięciem roku).
+
+USTALENIE ZNAKU KOREKTY REMANENTOWEJ — zweryfikowane wprost z art. 24
+ust. 2 ustawy o PIT, wyprowadzone i przetestowane (oba znaki) w
+`kpir.zamkniecie_roku.dochod_roczny` (docstring tamtego modułu cytuje
+przepis). Ten moduł tylko WOŁA tamtą funkcję — jedno źródło prawdy dla
+wzoru, żeby dochód roczny w PIT-36L i P_4 w JPK_PKPiR (`jpk/pkpir.py`,
+który czyta tę samą funkcję) nigdy się nie rozjechały.
+
+Rozróżnienie zaliczek od dochodu rocznego: zaliczki miesięczne na PIT-36L
+liczone są narastająco BEZ korekty remanentowej (art. 44 ustawy o PIT —
+korekta remanentowa dotyczy wyłącznie DOCHODU ROCZNEGO w zeznaniu, art.
+24 ust. 2, nie podstawy zaliczek w trakcie roku) — to jest już tak
+zaimplementowane w `podatki.deklaracja.wylicz_narastajaco`, ten
+moduł tego nie zmienia, tylko czyta wynik dla grudnia jako sumę zaliczek
+zapłaconych w całym roku.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass
+from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
+
+from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
+from eliczydlo.podatki import deklaracja, obliczenia, pit36_roczny, stawki
+from eliczydlo.podatki.pit36_roczny import RokOFormieNiejednolitejError
+
+_ZLOTY = Decimal("1")
+
+
+@dataclass(frozen=True)
+class DaneRoczneP36L:
+    rok: int
+    przychod_roczny: Decimal
+    koszty_roczne: Decimal
+    remanent_poczatkowy: Decimal
+    remanent_koncowy: Decimal
+    korekta_remanentowa: Decimal
+    dochod_roczny: Decimal
+    #: Składka NALEŻNA za miesiące roku KALENDARZOWEGO, wyliczona z księgi
+    #: — do porównania z tym, co faktycznie zapłacono. Do zeznania NIE
+    #: wchodzi.
+    #:
+    #: NIE JEST to suma z rocznego rozliczenia składki zdrowotnej wobec
+    #: ZUS i nie wolno jej tam użyć: tamto porównanie idzie po roku
+    #: SKŁADKOWYM (1 lutego – 31 stycznia, art. 81 ust. 2i/2j u.ś.o.z.), a
+    #: ta suma obejmuje styczeń tego roku — należący jeszcze do
+    #: poprzedniego roku składkowego — i nie obejmuje stycznia roku
+    #: następnego, który do rozliczanego roku składkowego należy. Od
+    #: rozliczenia rocznego składki jest `podatki.skladka_roczna`.
+    skladka_zdrowotna_roczna: Decimal
+    #: Składka faktycznie ZAPŁACONA w roku (rejestr `podatki.wplaty`,
+    #: liczona kasowo wg dnia obciążenia rachunku). To ona wchodzi do
+    #: odliczenia — art. 30c ust. 2 ustawy o PIT.
+    skladka_zdrowotna_zaplacona_w_roku: Decimal
+    odliczenie_skladki_zdrowotnej: Decimal
+    podstawa_opodatkowania: Decimal
+    podatek_nalezny_roczny: Decimal
+    #: Zaliczki NALEŻNE za rok, narastająco z księgi.
+    zaliczki_nalezne_rocznie: Decimal
+    #: Zaliczki faktycznie ZAPŁACONE za okresy tego roku (rejestr
+    #: `podatki.wplaty`, liczone per OKRES — zaliczka za grudzień płatna
+    #: do 20 stycznia należy do rozliczenia roku, którego dotyczy).
+    #: To ona odejmuje się od podatku należnego.
+    zaliczki_zaplacone_rocznie: Decimal
+    kwota_do_doplaty: Decimal  # > 0: dopłata do US; < 0: nadpłata (zwrot)
+
+    @property
+    def kierunek_rozliczenia(self) -> str:
+        """"DOPŁATA" / "NADPŁATA (zwrot)" — pochodna znaku `kwota_do_
+        doplaty`, wydzielona jako właściwość, żeby GUI nie
+        musiało interpretować znaku samo (GUI podaje/
+        odbiera napisy albo gotowe struktury, nigdy nie liczy). Ten sam
+        podział znaku, jaki `formatuj_wydruk` niżej już stosuje dla CLI."""
+        return "DOPŁATA" if self.kwota_do_doplaty >= 0 else "NADPŁATA (zwrot)"
+
+    @property
+    def kwota_rozliczenia(self) -> Decimal:
+        """Wartość bezwzględna `kwota_do_doplaty` — do pokazania razem z
+        `kierunek_rozliczenia` (znak jest już wyrażony słownie w
+        kierunku, nie trzeba go powtarzać minusem w kwocie)."""
+        return abs(self.kwota_do_doplaty)
+
+
+def wylicz(conn: sqlite3.Connection, rok: int) -> DaneRoczneP36L:
+    """Liczy komplet danych do PIT-36L za `rok`. Wymaga zapisanych obu
+    remanentów (poczatkowy, koncowy) dla `rok` I każdego miesiąca roku
+    FORMALNIE ZAMKNIĘTEGO (`kpir_zamkniecie_roku.waliduj_kompletnosc_roku`
+    — patrz jej docstring) — ale NIE wymaga formalnego zamknięcia ROKU
+    (`zamknij_rok`, z pieczęcią i hashem): dane mają sens jako podgląd
+    przed zamknięciem, dopóki księga za każdy miesiąc jest już zamknięta.
+
+    NAPRAWIONE (ten sam defekt co `podatki.pit36_roczny`
+     już unikał od początku): do tego dnia funkcja sprawdzała
+    WYŁĄCZNIE oba remanenty, nie sprawdzała, czy każdy miesiąc jest
+    zamknięty — rok z zapomnianym, niezamkniętym miesiącem przechodził
+    jako kompletny i liczył podatek od niepełnej podstawy, cicho. Miesiąc
+    bez wpisów, ale też bez zamknięcia, nie jest miesiącem z zerowym
+    dochodem — jest miesiącem, o którym program niczego nie wie.
+
+    Stawki są rozstrzygane PRZED jakimkolwiek liczeniem przez
+    `podatki.stawki.pobierz_modul_stawek(rok)` — brak modułu stawek dla
+    `rok` podnosi `BrakStawekDlaRokuError` tu, zanim ruszy choćby odczyt
+    remanentów. Nigdy cichy powrót do stawek innego roku.
+
+    NAPRAWIONE (ten sam kształt braku co wyżej):
+    do tego dnia funkcja nie sprawdzała w ogóle, czy 'rok' ma jedną
+    formę opodatkowania — rok, w którym forma zmieniła się w trakcie
+    (np. 'skala' styczeń-czerwiec, 'liniowy' lipiec-grudzień) liczył
+    się w całości płaską stawką liniowca, cicho, także za miesiące,
+    które faktycznie były na skali. Ten sam wzorzec bramki co
+    `pit36_roczny.wylicz`/`skladka_roczna.wylicz`/`danina_solidarnosciowa
+    .wylicz` (te trzy już odmawiały) — ten moduł był jedynym z czterech
+    rocznych funkcji w 'podatki/' bez niej. Wymaga jednolitej formy
+    'liniowy' przez cały rok (`RokOFormieNiejednolitejError` inaczej,
+    wspólny wyjątek z `pit36_roczny` — nie nowy typ dla tego samego
+    pytania)."""
+    modul = stawki.pobierz_modul_stawek(rok)
+    kpir_zamkniecie_roku.waliduj_kompletnosc_roku(conn, rok)
+
+    formy = pit36_roczny.formy_wystepujace_w_roku(conn, rok)
+    if formy != {"liniowy"}:
+        segmenty: list[str] = []
+        forma_segmentu: str | None = None
+        poczatek_segmentu = ""
+        poprzedni_miesiac = ""
+        for m in kpir_zamkniecie_roku.miesiace_roku(conn, rok):
+            f = deklaracja.forma_na_dzien(conn, date(int(m[:4]), int(m[5:7]), 1))
+            if f != forma_segmentu:
+                if forma_segmentu is not None:
+                    segmenty.append(
+                        f"{poczatek_segmentu} – {poprzedni_miesiac}: {forma_segmentu!r}"
+                    )
+                forma_segmentu = f
+                poczatek_segmentu = m
+            poprzedni_miesiac = m
+        segmenty.append(f"{poczatek_segmentu} – {poprzedni_miesiac}: {forma_segmentu!r}")
+        raise RokOFormieNiejednolitejError(
+            f"Rok {rok} obejmuje formę/formy opodatkowania {sorted(formy)!r} "
+            f"({'; '.join(segmenty)}), nie wyłącznie 'liniowy' — PIT-36L "
+            "dla roku o mieszanej formie (albo formie innej niż liniowy) "
+            "wymagałby złożenia go z zeznań za poszczególne fragmenty "
+            "roku, czego ten silnik jeszcze nie liczy."
+        )
+
+    remanent_poczatkowy = kpir_zamkniecie_roku.wartosc_remanentu(conn, rok, "poczatkowy")
+    remanent_koncowy = kpir_zamkniecie_roku.wartosc_remanentu(conn, rok, "koncowy")
+    assert remanent_poczatkowy is not None and remanent_koncowy is not None, (
+        "waliduj_kompletnosc_roku wyżej już to zagwarantował"
+    )
+
+    przychod_roczny = kpir_zamkniecie_roku.suma_przychodu_rok(conn, rok)
+    koszty_roczne = kpir_zamkniecie_roku.suma_kosztow_rok(conn, rok)
+    korekta_remanentowa = remanent_koncowy - remanent_poczatkowy
+    dochod_roczny = kpir_zamkniecie_roku.dochod_roczny(conn, rok)
+
+    miesiac_startowy = kpir_zamkniecie_roku.miesiac_startowy_roku(conn, rok)
+    wynik_grudzien = deklaracja.wylicz_narastajaco(conn, miesiac_startowy, f"{rok}-12", rok=rok)
+
+    # Sanity (nie test — asercja architektoniczna): baza dochodu BEZ
+    # korekty remanentowej licząca się w jednym strzale wprost z sum SQL
+    # (kpir.zamkniecie_roku) musi się zgadzać z akumulacją miesiąc po
+    # miesiącu (podatki.deklaracja) — kryterium akceptacji 
+    # "suma dochodu rocznego = suma miesięcznych narastająco".
+    dochod_bez_korekty = przychod_roczny - koszty_roczne
+    assert dochod_bez_korekty == wynik_grudzien.dochod_narastajaco, (
+        f"Rozjazd sum: kpir.zamkniecie_roku={dochod_bez_korekty} vs "
+        f"podatki.deklaracja narastająco={wynik_grudzien.dochod_narastajaco}"
+    )
+
+    skladka_zdrowotna_roczna = wynik_grudzien.skladka_zdrowotna_narastajaco
+    skladka_zaplacona = wynik_grudzien.skladka_zdrowotna_zaplacona_narastajaco
+    # Odliczeniu podlega składka ZAPŁACONA, nie należna (art. 30c ust. 2
+    # ustawy o PIT). Grudniowy wynik narastający niesie już sumę kasową za
+    # cały rok, bo `deklaracja.wylicz_narastajaco` filtruje wpłaty po roku
+    # podatkowym — składka za grudzień zapłacona w styczniu NIE wejdzie tu,
+    # i tak ma być: odliczy się w zeznaniu za rok następny.
+    odliczenie = obliczenia.odliczenie_skladki_zdrowotnej(
+        skladka_zaplacona, limit_roczny=modul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY
+    )
+
+    # Zaokrąglenia zeznania rocznego — art. 63 Ordynacji podatkowej:
+    # "podstawy opodatkowania oraz kwoty podatków [...] zaokrągla się do
+    # pełnych złotych" — DWIE osobne wielkości do zaokrąglenia, każda
+    # niezależnie (ROUND_HALF_UP), ten sam wzorzec co `podatki.obliczenia
+    # .zaliczka_narastajaco_calkowita` dla zaliczki miesięcznej.
+    podstawa_opodatkowania = max(dochod_roczny - odliczenie, Decimal("0")).quantize(
+        _ZLOTY, rounding=ROUND_HALF_UP
+    )
+    podatek_nalezny_roczny = (podstawa_opodatkowania * modul.PIT_LINIOWY_STAWKA).quantize(
+        _ZLOTY, rounding=ROUND_HALF_UP
+    )
+
+    zaliczki_nalezne_rocznie = wynik_grudzien.zaliczka_narastajaco
+    # Od podatku odejmują się zaliczki FAKTYCZNIE wpłacone, nie należne —
+    # inaczej zeznanie pokazywałoby zerową dopłatę komuś, kto przez cały
+    # rok nie wpłacił ani złotówki. Zaliczki liczą się PER OKRES, nie
+    # kasowo: grudniowa, płatna do 20 stycznia, należy do tego roku.
+    zaliczki_zaplacone_rocznie = wynik_grudzien.zaliczki_zaplacone_narastajaco
+    kwota_do_doplaty = podatek_nalezny_roczny - zaliczki_zaplacone_rocznie
+
+    return DaneRoczneP36L(
+        rok=rok,
+        przychod_roczny=przychod_roczny,
+        koszty_roczne=koszty_roczne,
+        remanent_poczatkowy=remanent_poczatkowy,
+        remanent_koncowy=remanent_koncowy,
+        korekta_remanentowa=korekta_remanentowa,
+        dochod_roczny=dochod_roczny,
+        skladka_zdrowotna_roczna=skladka_zdrowotna_roczna,
+        skladka_zdrowotna_zaplacona_w_roku=skladka_zaplacona,
+        odliczenie_skladki_zdrowotnej=odliczenie,
+        podstawa_opodatkowania=podstawa_opodatkowania,
+        podatek_nalezny_roczny=podatek_nalezny_roczny,
+        zaliczki_nalezne_rocznie=zaliczki_nalezne_rocznie,
+        zaliczki_zaplacone_rocznie=zaliczki_zaplacone_rocznie,
+        kwota_do_doplaty=kwota_do_doplaty,
+    )
+
+
+def formatuj_wydruk(dane: DaneRoczneP36L) -> str:
+    """Wydruk czytelny dla człowieka — dane do PRZEPISANIA do PIT-36L +
+    PIT/B w e-Deklaracje/e-US (sekcja
+    2: "PIT-36L + PIT/B [...] e-Deklaracje / e-US";:
+    program NIE wysyła zeznania PIT samodzielnie). Formatowanie osobno
+    od wyliczenia (`wylicz`), zgodnie z zasadą "funkcje zwracają dane
+    (dataclass), formatowanie osobno" tego zadania. `dane.rok` ma już
+    zagwarantowane istniejące stawki — `wylicz` nie zwróciłby `dane`,
+    gdyby `podatki.stawki.pobierz_modul_stawek(dane.rok)` rzucił."""
+    modul = stawki.pobierz_modul_stawek(dane.rok)
+    kierunek = "DOPŁATA do urzędu" if dane.kwota_do_doplaty >= 0 else "NADPŁATA (zwrot)"
+    kwota_kierunku = abs(dane.kwota_do_doplaty)
+
+    return f"""# Dane do PIT-36L + PIT/B za rok {dane.rok}
+
+Dokument roboczy wygenerowany programem. Program NIE wysyła zeznania do
+urzędu — poniższe kwoty służą do ręcznego przepisania w e-Deklaracje
+albo e-Urzędzie Skarbowym.
+
+## Ustalenie dochodu rocznego (PIT/B)
+
+| Pozycja | Kwota |
+|---|---|
+| Przychód roczny | {dane.przychod_roczny} zł |
+| Koszty uzyskania przychodu roczne (kol. 12+13+16 KPIR) | {dane.koszty_roczne} zł |
+| Remanent początkowy roku | {dane.remanent_poczatkowy} zł |
+| Remanent końcowy roku (spis na 31.12) | {dane.remanent_koncowy} zł |
+| Korekta remanentowa (art. 24 ust. 2 ustawy o PIT) | {dane.korekta_remanentowa:+} zł |
+| **Dochód roczny (po korekcie remanentowej)** | **{dane.dochod_roczny} zł** |
+
+## Podatek (PIT-36L, liniowy {modul.PIT_LINIOWY_STAWKA * 100}%)
+
+| Pozycja | Kwota |
+|---|---|
+| Składka zdrowotna należna w roku | {dane.skladka_zdrowotna_roczna} zł |
+| Składka zdrowotna ZAPŁACONA w roku (ewidencja wpłat, kasowo) | {dane.skladka_zdrowotna_zaplacona_w_roku} zł |
+| Odliczenie składki zdrowotnej (limit roczny {modul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY} zł) | {dane.odliczenie_skladki_zdrowotnej} zł |
+| Podstawa opodatkowania (zaokrąglona do pełnych zł) | {dane.podstawa_opodatkowania} zł |
+| **Podatek należny roczny** | **{dane.podatek_nalezny_roczny} zł** |
+| Zaliczki należne za rok (narastająco) | {dane.zaliczki_nalezne_rocznie} zł |
+| Zaliczki ZAPŁACONE za okresy roku (ewidencja wpłat) | {dane.zaliczki_zaplacone_rocznie} zł |
+| **{kierunek}** | **{kwota_kierunku} zł** |
+
+## Zastrzeżenie
+
+Kwoty policzone z zapisów KPIR zamkniętych do dnia wygenerowania tego
+pliku i z remanentu końcowego zapisanego dla roku {dane.rok}. Kwoty
+zapłacone pochodzą z ewidencji wpłat (`podatki wplata`) — program zna
+wyłącznie wpłaty tam wpisane, nie pobiera salda z PUE ZUS ani stanu
+mikrorachunku podatkowego. Zanim przepiszesz cokolwiek do zeznania,
+porównaj wiersze „należna" i „ZAPŁACONA": rozbieżność znaczy albo
+brakujący wpis w ewidencji, albo faktyczną zaległość.
+
+Dwie różne reguły przypisania do roku, celowo — nie pomyl ich przy
+przełomie roku. Składka zdrowotna liczy się KASOWO (dzień obciążenia
+rachunku), więc składka za grudzień zapłacona w styczniu odliczy się
+dopiero w zeznaniu za rok następny. Zaliczki liczą się PER OKRES, więc
+zaliczka za grudzień, płatna do 20 stycznia, należy do TEGO roku.
+"""

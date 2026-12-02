@@ -1,0 +1,71 @@
+/* Ekrany miesiąca i podatków (kontrola, bank, wyliczenia, wysyłki, płatności, zamknięcie, podatki, VAT/JPK).
+   Tylko to, czego nie ma w styl.css; zero stylów inline (CSP). Zmienne i komponenty: styl.css. */
+
+/* ---------- Wybór miesiąca (nagłówek strony) ------------------------------------------------ */
+.wybor-miesiaca { display: flex; align-items: center; gap: var(--o2); max-width: 100%; }
+.wybor-miesiaca-rok { display: flex; align-items: center; gap: var(--o1); flex: none; }
+.wybor-miesiaca-rok strong { min-width: 3em; text-align: center; font-variant-numeric: tabular-nums; }
+.wybor-miesiaca-rok .przycisk-ikony { width: 32px; height: 32px; }
+.wybor-miesiaca-rok .przycisk-ikony .ikona { width: 18px; height: 18px; }
+.wybor-miesiaca .segmenty a { padding: 4px var(--o2); text-transform: lowercase; }
+@media (max-width: 767.98px) {
+  .wybor-miesiaca { flex-direction: column; align-items: stretch; width: 100%; }
+  .wybor-miesiaca-rok { justify-content: space-between; }
+  .wybor-miesiaca .segmenty { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .wybor-miesiaca .segmenty a { justify-content: center; padding: 4px 0; }
+}
+
+/* ---------- Pasek kroków procesu miesiąca --------------------------------------------------- */
+.kroki-miesiaca { margin-bottom: var(--o3); }
+.kroki-miesiaca > li { min-width: 0; }
+.kroki-miesiaca .krok-nazwa { font-weight: 600; color: var(--tekst); }
+.kroki-miesiaca .biezacy .krok-nazwa { color: var(--akcent-tekst); font-weight: 700; }
+.kroki-miesiaca a.krok-nazwa { color: var(--akcent-tekst); }
+.kroki-miesiaca .krok-status { font-size: var(--t-xs); }
+@media (max-width: 767.98px) {
+  ol.kroki.kroki-miesiaca { grid-template-columns: repeat(7, minmax(92px, 1fr)); }
+}
+ul.kroki-powody { list-style: none; margin: 0 0 var(--o3); padding: var(--o3) var(--o4); background: var(--powierzchnia-2); border: 1px solid var(--ramka); border-radius: var(--r2); font-size: var(--t-m); color: var(--tekst-2); }
+ul.kroki-powody li { padding: 2px 0; }
+ul.kroki-powody strong { color: var(--tekst); }
+
+/* ---------- Tabela problemów ------------------------------------------------------------------ */
+.problem-akcja { display: block; font-weight: 600; }
+a.odsylacz { display: inline-flex; align-items: center; gap: var(--o1); font-weight: 600; text-decoration: none; white-space: nowrap; }
+a.odsylacz:hover { text-decoration: underline; }
+a.odsylacz .ikona { width: 15px; height: 15px; vertical-align: 0; flex: none; }
+@media (max-width: 767.98px) {
+  td[data-label="Działanie"] { flex-wrap: wrap; justify-content: flex-end; }
+  a.odsylacz { white-space: normal; text-align: right; }
+}
+.odsylacze-celow { margin: var(--o2) 0 var(--o3); display: flex; flex-wrap: wrap; align-items: center; gap: var(--o2); }
+.odsylacze-celow > span { color: var(--tekst-2); font-size: var(--t-m); }
+
+/* ---------- Wyliczenia, płatności, wysyłki ---------------------------------------------------- */
+.kwota-duza { font-size: var(--t-xl); font-weight: 650; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; margin: var(--o3) 0 var(--o1); }
+.podsumowanie-platnosci { display: flex; flex-wrap: wrap; gap: var(--o2) var(--o6); margin: var(--o3) 0 0; }
+.podsumowanie-platnosci p { margin: 0; }
+.podsumowanie-platnosci strong { font-variant-numeric: tabular-nums; }
+.kafelki-wyliczen { margin-bottom: var(--o3); }
+.kafelki-wyliczen .kafelek .podpis-maly { margin-top: var(--o1); }
+.etapy { list-style: none; margin: var(--o2) 0 0; padding: 0; }
+.etapy li { padding: var(--o1) 0; font-size: var(--t-m); }
+pre.rozwiazanie { margin: 0 0 var(--o3); padding: var(--o3) var(--o4); overflow-x: auto; white-space: pre-wrap; word-break: break-word; font-family: var(--font-mono); font-size: var(--t-s); background: var(--powierzchnia-2); border: 1px solid var(--ramka); border-radius: var(--r2); }
+.rozwiazania-opis { margin: var(--o3) 0 var(--o1); font-weight: 600; }
+.formularz-zlozenia { margin-top: var(--o3); }
+.formularz-zlozenia .siatka-pol { display: grid; gap: 0 var(--o4); grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 1024px) { .formularz-zlozenia .siatka-pol { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* ---------- Podatki: zakładki, sekcje, wpłaty ------------------------------------------------- */
+.panel-karty[hidden] { display: none; }
+.dane-podatkowe { margin-bottom: var(--o3); }
+.zastrzezenia { margin: var(--o3) 0 var(--o2); }
+.zastrzezenia p { margin: var(--o2) 0; font-size: var(--t-m); }
+details.podstawa-prawna { margin: var(--o3) 0; padding: var(--o2) var(--o4); background: var(--powierzchnia-2); border: 1px solid var(--ramka); border-radius: var(--r2); }
+details.podstawa-prawna > summary { font-weight: 600; color: var(--tekst-2); }
+details.podstawa-prawna p { margin: var(--o2) 0; font-size: var(--t-m); color: var(--tekst-2); }
+.pola-wplaty { display: grid; gap: 0 var(--o4); grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 1024px) { .pola-wplaty { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+td form { margin: 0; }
+td form button { margin: 0; }
+.wybor-roku-podatki { margin-bottom: var(--o3); }

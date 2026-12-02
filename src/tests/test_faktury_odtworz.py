@@ -1,0 +1,338 @@
+"""Testy `faktury.odtworz` — odtworzenie `DaneFaktury` z zapisanego XML
+FA(3) plus straż round-trip (`sprawdz_odtworzenie`).
+
+Kluczowy dowód, którego te testy pilnują: `sprawdz_odtworzenie` MUSI
+odmówić (wyjątek), gdy odtworzenie nie odbudowuje oryginału bajt w bajt —
+"prawie to samo" nie jest dopuszczalnym wynikiem, bo ten PDF idzie do
+kontrahenta (patrz docstring modułu pod testem). Test odmowy psuje
+odtworzone dane celowo (błędna flaga załącznika 15), nie mockuje
+`buduj_fa3` — to jest dowód, że straż DZIAŁA, a nie tylko istnieje."""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+from decimal import Decimal
+
+import pytest
+
+from eliczydlo.core import db
+from eliczydlo.faktury.fa3 import buduj_fa3
+from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
+from eliczydlo.faktury.odtworz import (
+    OdtworzenieNiepewneError,
+    dane_z_fa3,
+    odtworz_z_bazy,
+    sprawdz_odtworzenie,
+)
+
+_SPRZEDAWCA = Podmiot(
+    nip="1122003017",
+    nazwa="kowalski.example Jan Kowalski",
+    adres_l1="ul. Testowa 1",
+    adres_l2="00-001 Warszawa",
+)
+_NABYWCA = Podmiot(
+    nip="1111111111",
+    nazwa="Gmina Testowa",
+    adres_l1="ul. Urzędowa 5",
+    adres_l2="00-002 Testowo",
+)
+_WYTWORZENIE = datetime(2026, 8, 25, 12, 0, 0)
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+def test_round_trip_wiele_pozycji_kilka_stawek_vat():
+    dane = DaneFaktury(
+        numer="FV/2026/1",
+        data_wystawienia=date(2026, 8, 25),
+        data_sprzedazy=date(2026, 8, 20),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=_SPRZEDAWCA,
+        nabywca=_NABYWCA,
+        tryb_vat="vat",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa='Roboty budowlane & "specjalne" <test>',
+                ilosc=Decimal("1"),
+                jm="szt",
+                cena_netto=Decimal("20000.00"),
+                stawka_vat="23",
+                zalacznik_15=True,
+            ),
+            PozycjaFaktury(
+                nazwa="Materiały",
+                ilosc=Decimal("10"),
+                jm="szt",
+                cena_netto=Decimal("50.00"),
+                stawka_vat="8",
+                zalacznik_15=False,
+            ),
+            PozycjaFaktury(
+                nazwa="Usługa dodatkowa",
+                ilosc=Decimal("2.5"),
+                jm="godz",
+                cena_netto=Decimal("120.00"),
+                stawka_vat="5",
+                zalacznik_15=False,
+            ),
+            PozycjaFaktury(
+                nazwa="Eksport towaru krajowego 0%",
+                ilosc=Decimal("3"),
+                jm="szt",
+                cena_netto=Decimal("999.99"),
+                stawka_vat="0",
+                zalacznik_15=False,
+            ),
+        ),
+        termin_platnosci=date(2026, 9, 24),
+        usluga_budowlana=True,
+    )
+    xml = buduj_fa3(dane, data_wytworzenia=_WYTWORZENIE)
+
+    odtworzone = dane_z_fa3(
+        xml,
+        zalacznik_15_wierszy=(True, False, False, False),
+        usluga_budowlana=True,
+    )
+
+    # sprawdz_odtworzenie nie rzuca -> XML odbudowany bajt w bajt.
+    sprawdz_odtworzenie(odtworzone, xml)
+
+    assert odtworzone == dane
+    assert buduj_fa3(odtworzone, data_wytworzenia=_WYTWORZENIE) == xml
+
+
+def test_round_trip_zwolniony_113():
+    dane = DaneFaktury(
+        numer="FV/2026/2",
+        data_wystawienia=date(2026, 8, 25),
+        data_sprzedazy=date(2026, 8, 25),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=_SPRZEDAWCA,
+        nabywca=_NABYWCA,
+        tryb_vat="zwolniony_113",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Usługa zwolniona",
+                ilosc=Decimal("1"),
+                jm="szt",
+                cena_netto=Decimal("1500.00"),
+                stawka_vat="zw",
+            ),
+        ),
+    )
+    xml = buduj_fa3(dane, data_wytworzenia=_WYTWORZENIE)
+
+    odtworzone = dane_z_fa3(xml, zalacznik_15_wierszy=(False,), usluga_budowlana=False)
+
+    sprawdz_odtworzenie(odtworzone, xml)
+    assert odtworzone == dane
+    assert odtworzone.tryb_vat == "zwolniony_113"
+
+
+def test_round_trip_z_terminem_platnosci_i_bez():
+    wspolne = dict(
+        data_wystawienia=date(2026, 8, 25),
+        data_sprzedazy=date(2026, 8, 25),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=_SPRZEDAWCA,
+        nabywca=_NABYWCA,
+        tryb_vat="zwolniony_113",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Usługa",
+                ilosc=Decimal("1"),
+                jm="szt",
+                cena_netto=Decimal("1000.00"),
+                stawka_vat="zw",
+            ),
+        ),
+    )
+
+    dane_z_terminem = DaneFaktury(numer="FV/2026/3", termin_platnosci=date(2026, 9, 24), **wspolne)
+    xml_z_terminem = buduj_fa3(dane_z_terminem, data_wytworzenia=_WYTWORZENIE)
+    odtworzone_z_terminem = dane_z_fa3(
+        xml_z_terminem, zalacznik_15_wierszy=(False,), usluga_budowlana=False
+    )
+    sprawdz_odtworzenie(odtworzone_z_terminem, xml_z_terminem)
+    assert odtworzone_z_terminem.termin_platnosci == date(2026, 9, 24)
+
+    dane_bez_terminu = DaneFaktury(numer="FV/2026/4", **wspolne)
+    xml_bez_terminu = buduj_fa3(dane_bez_terminu, data_wytworzenia=_WYTWORZENIE)
+    odtworzone_bez_terminu = dane_z_fa3(
+        xml_bez_terminu, zalacznik_15_wierszy=(False,), usluga_budowlana=False
+    )
+    sprawdz_odtworzenie(odtworzone_bez_terminu, xml_bez_terminu)
+    assert odtworzone_bez_terminu.termin_platnosci is None
+
+
+def test_round_trip_pozycja_zalacznika_15_powyzej_progu_mpp_p18a_1():
+    """Próg MPP: 15000 zł BRUTTO — pozycja poniżej testu wcześniej (kilka
+    stawek) daje P_18A="1"; tu osobno sprawdzamy sam mechanizm P_18A="1"
+    faktury jednopozycyjnej z załącznika 15 powyżej progu."""
+    dane = DaneFaktury(
+        numer="FV/2026/5",
+        data_wystawienia=date(2026, 8, 25),
+        data_sprzedazy=date(2026, 8, 25),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=_SPRZEDAWCA,
+        nabywca=_NABYWCA,
+        tryb_vat="vat",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Roboty budowlane z załącznika 15",
+                ilosc=Decimal("1"),
+                jm="szt",
+                cena_netto=Decimal("20000.00"),
+                stawka_vat="23",
+                zalacznik_15=True,
+            ),
+        ),
+    )
+    assert dane.czy_mpp_obowiazkowy is True
+    xml = buduj_fa3(dane, data_wytworzenia=_WYTWORZENIE)
+    assert b"<P_18A>1</P_18A>" in xml
+
+    odtworzone = dane_z_fa3(xml, zalacznik_15_wierszy=(True,), usluga_budowlana=False)
+    sprawdz_odtworzenie(odtworzone, xml)
+    assert odtworzone.pozycje[0].zalacznik_15 is True
+    assert odtworzone.czy_mpp_obowiazkowy is True
+
+
+def test_sprawdz_odtworzenie_odmawia_gdy_flaga_zalacznika_15_bledna():
+    """Dowód, że straż DZIAŁA: ta sama faktura co w teście powyżej (P_18A
+    zależy od zalacznik_15), ale `dane_z_fa3` dostaje BŁĘDNĄ flagę
+    (False zamiast True) — `sprawdz_odtworzenie` MUSI to złapać, bo
+    inaczej odtworzony PDF pokazywałby zwykły VAT bez adnotacji o MPP."""
+    dane = DaneFaktury(
+        numer="FV/2026/6",
+        data_wystawienia=date(2026, 8, 25),
+        data_sprzedazy=date(2026, 8, 25),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=_SPRZEDAWCA,
+        nabywca=_NABYWCA,
+        tryb_vat="vat",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Roboty budowlane z załącznika 15",
+                ilosc=Decimal("1"),
+                jm="szt",
+                cena_netto=Decimal("20000.00"),
+                stawka_vat="23",
+                zalacznik_15=True,
+            ),
+        ),
+    )
+    xml = buduj_fa3(dane, data_wytworzenia=_WYTWORZENIE)
+
+    odtworzone_zle = dane_z_fa3(xml, zalacznik_15_wierszy=(False,), usluga_budowlana=False)
+
+    with pytest.raises(OdtworzenieNiepewneError, match="P_18A"):
+        sprawdz_odtworzenie(odtworzone_zle, xml)
+
+
+def test_dane_z_fa3_odmawia_gdy_liczba_flag_zalacznika_15_sie_nie_zgadza():
+    dane = DaneFaktury(
+        numer="FV/2026/7",
+        data_wystawienia=date(2026, 8, 25),
+        data_sprzedazy=date(2026, 8, 25),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=_SPRZEDAWCA,
+        nabywca=_NABYWCA,
+        tryb_vat="zwolniony_113",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Usługa",
+                ilosc=Decimal("1"),
+                jm="szt",
+                cena_netto=Decimal("100.00"),
+                stawka_vat="zw",
+            ),
+        ),
+    )
+    xml = buduj_fa3(dane, data_wytworzenia=_WYTWORZENIE)
+
+    with pytest.raises(ValueError, match="zalacznik_15_wierszy"):
+        dane_z_fa3(xml, zalacznik_15_wierszy=(), usluga_budowlana=False)
+
+
+def test_odtworz_z_bazy_czyta_xml_i_flagi_z_bazy(conn, tmp_path):
+    """Zapisuje wiersz `faktura_sprzedazy`/`pozycja_faktury_sprzedazy` i
+    prawdziwy XML na dysku — dokładnie to, co zostawia
+    `faktury.wystaw.wystaw` — i sprawdza, że `odtworz_z_bazy` składa z
+    tego to samo `DaneFaktury`, które wygenerowało oryginalny XML."""
+    dane = DaneFaktury(
+        numer="FV/2026/8",
+        data_wystawienia=date(2026, 8, 25),
+        data_sprzedazy=date(2026, 8, 25),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=_SPRZEDAWCA,
+        nabywca=_NABYWCA,
+        tryb_vat="zwolniony_113",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Roboty budowlane",
+                ilosc=Decimal("1"),
+                jm="szt",
+                cena_netto=Decimal("1000.00"),
+                stawka_vat="zw",
+                zalacznik_15=True,
+            ),
+            PozycjaFaktury(
+                nazwa="Materiały",
+                ilosc=Decimal("1"),
+                jm="szt",
+                cena_netto=Decimal("500.00"),
+                stawka_vat="zw",
+                zalacznik_15=False,
+            ),
+        ),
+        usluga_budowlana=True,
+    )
+    xml = buduj_fa3(dane, data_wytworzenia=_WYTWORZENIE)
+    sciezka_xml = tmp_path / "FV_2026_8.xml"
+    sciezka_xml.write_bytes(xml)
+
+    conn.execute(
+        """
+        INSERT INTO faktura_sprzedazy (
+            numer, rok, nr_w_roku, sprzedawca_nip, nabywca_nip, nabywca_nazwa,
+            nabywca_adres, tryb_vat, sciezka_xml, usluga_budowlana
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            "FV/2026/8", 2026, 8, "1122003017", "1111111111", "Gmina Testowa",
+            "ul. Urzędowa 5, 00-002 Testowo", "zwolniony_113", str(sciezka_xml), 1,
+        ),
+    )
+    faktura_id = conn.execute(
+        "SELECT id FROM faktura_sprzedazy WHERE numer = 'FV/2026/8'"
+    ).fetchone()[0]
+    for lp, pozycja in enumerate(dane.pozycje, start=1):
+        conn.execute(
+            """
+            INSERT INTO pozycja_faktury_sprzedazy (
+                faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto,
+                stawka_vat, kwota_vat, wartosc_brutto, zalacznik_15
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                faktura_id, lp, pozycja.nazwa, str(pozycja.ilosc), pozycja.jm,
+                str(pozycja.cena_netto), str(pozycja.wartosc_netto), pozycja.stawka_vat,
+                str(pozycja.kwota_vat), str(pozycja.wartosc_brutto),
+                1 if pozycja.zalacznik_15 else 0,
+            ),
+        )
+    conn.commit()
+
+    odtworzone = odtworz_z_bazy(conn, faktura_id)
+
+    assert odtworzone == dane
+    sprawdz_odtworzenie(odtworzone, xml)

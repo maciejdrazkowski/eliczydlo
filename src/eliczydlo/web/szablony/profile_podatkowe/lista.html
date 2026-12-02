@@ -1,0 +1,64 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import tabela, komunikat with context %}
+{% from "kartoteki/_pola.html" import pole, wybor, formularz with context %}
+{% block tytul %}Profile podatkowe{% endblock %}
+{% block podtytul %}<p class="podtytul">Forma opodatkowania, status VAT i urząd skarbowy w czasie. Profil otwarty obowiązuje do odwołania.</p>{% endblock %}
+{% block akcje %}
+<form method="get" class="w-wierszu" data-auto>
+  <label for="na_dzien" class="wizualnie-ukryty">Widok na dzień</label>
+  <input type="date" id="na_dzien" name="na_dzien" value="{{ na_dzien }}" title="Widok na dzień">
+  <button type="submit" class="drugorzedny">Pokaż</button>
+</form>
+{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
+{% macro pola_profilu(prefiks) %}
+  {{ pole("obowiazuje_od", "Obowiązuje od", dzisiaj, typ="date", prefiks=prefiks) }}
+  {{ wybor("forma_opodatkowania", "Forma opodatkowania", formy, prefiks=prefiks) }}
+  {{ wybor("status_vat", "Status VAT", statusy_vat, prefiks=prefiks) }}
+  {{ wybor("czestotliwosc_jpk", "Częstotliwość JPK", czestotliwosci_jpk, prefiks=prefiks) }}
+  {{ pole("kod_urzedu_skarbowego", "Kod urzędu skarbowego", prefiks=prefiks) }}
+  {{ pole("nazwa_urzedu", "Nazwa urzędu", prefiks=prefiks) }}
+  {{ pole("adres_urzedu", "Adres urzędu", prefiks=prefiks) }}
+  {{ pole("nip_urzedu", "NIP urzędu", wymagane=False, podpowiedz="opcjonalnie", prefiks=prefiks) }}
+{% endmacro %}
+{% block tresc %}
+<div class="kafelki kafelki-wiersz">
+  {% for podpis, wartosc in kafelki %}<div class="kafelek"><div class="podpis">{{ podpis }}</div><div class="wartosc">{{ wartosc }}</div></div>{% endfor %}
+</div>
+{{ komunikat("info", ostrzezenie) }}
+
+<section aria-labelledby="naglowek-profile">
+  <div class="karta-naglowek"><h2 id="naglowek-profile"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#teczka"/></svg>Zapisane profile</h2></div>
+  {% if not wiersze %}{{ komunikat("uwaga", "Brak zapisanych profili podatkowych. Program nie zna formy opodatkowania ani statusu VAT i odmówi wyliczenia zaliczki, dopóki nie dodasz profilu.") }}{% endif %}
+  {% if wiersze %}{{ tabela(kolumny, wiersze, "Brak zapisanych profili podatkowych.") }}{% endif %}
+</section>
+
+{% if profile_do_historii %}
+<section aria-labelledby="naglowek-historia">
+  <div class="karta-naglowek"><h2 id="naglowek-historia"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#historia"/></svg>Historia zmian profilu</h2></div>
+  <form hx-get="/profile-podatkowe/historia" hx-target="#historia-profilu" method="get" action="/profile-podatkowe/historia">
+    {{ wybor("profil_id", "Profil", profile_do_historii) }}
+    <button type="submit" class="drugorzedny">Pokaż pełną historię zmian</button>
+  </form>
+  <div id="historia-profilu" aria-live="polite"></div>
+</section>
+{% endif %}
+
+<section aria-labelledby="naglowek-zmiany">
+  <div class="karta-naglowek"><h2 id="naglowek-zmiany"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plus"/></svg>Dodaj lub zmień profil</h2></div>
+  <details class="sekcja" open>
+    <summary>Dodaj profil</summary>
+    <p class="przytlumiony">Zakłada profil otwarty. Baza odmówi, gdy profil otwarty już istnieje; zmianę istniejącego profilu zaplanuj osobno poniżej.</p>
+    {% call formularz("/profile-podatkowe/dodaj", "wynik-dodaj", token_dodaj, "Dodaj profil") %}
+      {{ pola_profilu("dodaj-") }}
+    {% endcall %}
+  </details>
+  <details class="sekcja">
+    <summary>Zaplanuj zmianę profilu</summary>
+    <p class="przytlumiony">Zmiana ma skutek od wybranej daty: bieżący profil zostaje zamknięty dniem poprzedzającym, a nowy zaczyna obowiązywać od tej daty. Nie przeliczamy wstecz zamkniętych okresów — zmiana nie wpływa na dane i rozliczenia zakończonych miesięcy. W razie potrzeby skorzystaj z korekty deklaracji.</p>
+    {% call formularz("/profile-podatkowe/zaplanuj", "wynik-zaplanuj", token_zaplanuj, "Zaplanuj zmianę profilu") %}
+      {{ pola_profilu("zaplanuj-") }}
+    {% endcall %}
+  </details>
+</section>
+{% endblock %}

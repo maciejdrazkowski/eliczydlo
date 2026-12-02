@@ -1,0 +1,443 @@
+"""Kompozycja „sprawdź na białej liście -> zapisz do cache" (,
+przeniesione z `eliczydlo/__main__.py::_polecenie_kontrahenci_sprawdz`).
+
+Jedyne miejsce łączące `kontrahenci.bialalista` (sieć) z
+`kontrahenci.cache` (zapis) — CLI i kreator faktur GUI (zakres
+zadania punkt 3: "wynik trafia do cache, tak jak przy `kontrahenci
+sprawdz`") wołają WYŁĄCZNIE tę funkcję, żeby nie mieć dwóch niezależnych
+implementacji tej samej sklejki."""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+
+import httpx
+
+from eliczydlo.core import dziennik
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.transakcja import transakcja
+from eliczydlo.kontrahenci import bialalista
+from eliczydlo.kontrahenci import cache as kontrahenci_cache
+from eliczydlo.kontrahenci.bialalista import (
+    PROG_WERYFIKACJI_RACHUNKU,
+    WynikRachunku,
+    WynikWeryfikacji,
+)
+from eliczydlo.uslugi.wejscie import operacja
+
+
+def sprawdz_i_zapisz_cache(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    nip: str,
+    na_dzien: date | None = None,
+    *,
+    kontekst: Kontekst,
+    client: httpx.Client | None = None,
+) -> WynikWeryfikacji:
+    """Sprawdza `nip` na białej liście VAT na `na_dzien` (domyślnie
+    dziś) i, gdy kontrahent jest znaleziony z adresem, zapisuje go do
+    `kontrahenci_cache` — DOKŁADNIE ten sam warunek co dotychczasowe CLI
+    (`wynik.znaleziony and wynik.adres`). Nigdy nie blokuje: błąd sieci
+    albo kontrahent niezweryfikowany trafiają do `wynik.ostrzezenia`,
+    nie do wyjątku."""
+    with operacja(conn, kontekst):
+        dzien = na_dzien or date.today()
+        wynik = bialalista.sprawdz(nip, dzien, client=client)
+
+        if wynik.znaleziony and wynik.adres:
+            kontrahenci_cache.zapisz(
+                conn,
+                nip=nip,
+                nazwa=wynik.nazwa,
+                adres=wynik.adres,
+                na_dzien=dzien,
+                status_vat=wynik.status_vat,
+            )
+
+        return wynik
+
+
+@dataclass(frozen=True)
+class FakturaDoSprawdzenia:
+    """Faktura zakupu, której nie wolno zapłacić bez sprawdzenia
+    rachunku."""
+
+    faktura_zakupu_id: int
+    numer_faktury: str
+    sprzedawca_nip: str
+    sprzedawca_nazwa: str
+    brutto: Decimal
+    data_wystawienia: str
+
+
+def _znormalizuj(rachunek: str) -> str:
+    return "".join(z for z in rachunek if z.isdigit())
+
+
+def sprawdz_rachunek_i_zapisz(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    nip: str,
+    rachunek: str,
+    *,
+    kontekst: Kontekst,
+    na_dzien: date | None = None,
+    faktura_zakupu_id: int | None = None,
+    kwota: Decimal | None = None,
+    client: httpx.Client | None = None,
+) -> WynikRachunku:
+    """Sprawdza rachunek w wykazie MF i ZAPISUJE dowód sprawdzenia
+.
+
+    Zapis nie jest tu dodatkiem do sprawdzenia — jest jego istotą. Wykaz
+    jest stanem na dany dzień i zmienia się w czasie, więc za rok jedynym
+    dowodem należytej staranności będzie `request_id` zwrócony przez API
+    Ministerstwa Finansów. Sprawdzenie bez zapisu formalnie się nie
+    odbyło.
+
+    Zapisywana jest także odpowiedź ODMOWNA i nieudane zapytanie —
+    historia sprawdzeń ma pokazywać, co program naprawdę wiedział w dniu
+    przelewu, a nie tylko przypadki wygodne."""
+    with operacja(conn, kontekst):
+        dzien = na_dzien or date.today()
+        wynik = bialalista.sprawdz_rachunek(nip, rachunek, dzien, client=client)
+
+        with transakcja(conn):
+            conn.execute(
+                """
+                INSERT INTO weryfikacja_rachunku
+                    (nip, rachunek, rachunek_znormalizowany, data_sprawdzenia,
+                     przypisany, request_id, request_datetime, blad,
+                     faktura_zakupu_id, kwota_transakcji)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    nip,
+                    rachunek,
+                    _znormalizuj(rachunek),
+                    dzien.isoformat(),
+                    None if wynik.przypisany is None else int(wynik.przypisany),
+                    wynik.request_id,
+                    wynik.request_datetime,
+                    wynik.blad,
+                    faktura_zakupu_id,
+                    str(kwota) if kwota is not None else None,
+                ),
+            )
+            dziennik.zapisz(
+                conn,
+                operacja="weryfikacja_rachunku",
+                encja="weryfikacja_rachunku",
+                dane_po={
+                    "nip": nip,
+                    "rachunek": _znormalizuj(rachunek),
+                    "przypisany": wynik.przypisany,
+                    "request_id": wynik.request_id,
+                    "faktura_zakupu_id": faktura_zakupu_id,
+                },
+            )
+
+        return wynik
+
+
+def faktury_wymagajace_sprawdzenia(
+    conn: sqlite3.Connection,
+    *,
+    prog: Decimal = PROG_WERYFIKACJI_RACHUNKU,
+) -> list[FakturaDoSprawdzenia]:
+    """Faktury zakupu od progu w górę, dla których nie ma jeszcze
+    POZYTYWNEGO sprawdzenia rachunku.
+
+    Odpowiedź odmowna i nieudane zapytanie NIE zdejmują faktury z tej
+    listy — sprawdzenie zakończone „nie ma go w wykazie" jest powodem,
+    żeby o niej pamiętać, a nie żeby ją odhaczyć.
+
+    Lista jest liczona z bazy, bez żadnego znacznika „sprawdzone" na
+    fakturze: znacznik trzeba by utrzymywać, a wynik i tak da się
+    policzyć z zapisanych dowodów."""
+    poprzednie = conn.row_factory
+    conn.row_factory = sqlite3.Row
+    try:
+        wiersze = conn.execute(
+            """
+            SELECT f.id, f.numer_faktury, f.sprzedawca_nip, f.sprzedawca_nazwa,
+                   f.brutto, f.data_wystawienia
+            FROM faktura_zakupu AS f
+            WHERE CAST(f.brutto AS REAL) >= ?
+              AND NOT EXISTS (
+                    SELECT 1 FROM weryfikacja_rachunku AS w
+                     WHERE w.faktura_zakupu_id = f.id AND w.przypisany = 1
+              )
+            ORDER BY f.data_wystawienia, f.id
+            """,
+            (float(prog),),
+        ).fetchall()
+    finally:
+        conn.row_factory = poprzednie
+
+    return [
+        FakturaDoSprawdzenia(
+            faktura_zakupu_id=w["id"],
+            numer_faktury=w["numer_faktury"],
+            sprzedawca_nip=w["sprzedawca_nip"],
+            sprzedawca_nazwa=w["sprzedawca_nazwa"] or "",
+            brutto=Decimal(w["brutto"]),
+            data_wystawienia=w["data_wystawienia"],
+        )
+        for w in wiersze
+    ]
+
+
+@dataclass(frozen=True)
+class WpisWeryfikacji:
+    """Jedno sprawdzenie z `weryfikacja_rachunku` — panel „Historia
+    weryfikacji na białej liście VAT" i pole „Ostatnie sprawdzenie"
+    ekranu „Kartoteki > Rachunki bankowe".
+
+    `przypisany` ma te same trzy stany co kolumna bazy (patrz migracja
+    0018): `True` — rachunek w wykazie, `False` — rachunku nie ma w
+    wykazie, `None` — nie udało się zapytać (awaria sieci/API), nigdy
+    mylone z odmową."""
+
+    data_sprawdzenia: str
+    przypisany: bool | None
+    request_id: str | None
+    blad: str | None
+
+
+def historia_weryfikacji_rachunku(
+    conn: sqlite3.Connection, *, nip: str, rachunek: str
+) -> tuple[WpisWeryfikacji, ...]:
+    """Historia sprawdzeń pary (nip, rachunek) w wykazie MF, najnowsze
+    pierwsze — czysty odczyt z `weryfikacja_rachunku` (tabela i indeks
+    `idx_weryfikacja_rachunku_nip` z migracji 0018 już istnieją; brakowało
+    wyłącznie odczytu,, „Brakujące funkcje warstwy
+    usług"). Nic nie mutuje, nie woła żadnej usługi zewnętrznej.
+
+    `rachunek` jest normalizowany tak samo jak przy zapisie
+    (`sprawdz_rachunek_i_zapisz`), żeby wyszukanie trafiało niezależnie
+    od tego, czy ktoś wpisał numer ze spacjami czy z prefiksem `PL`."""
+    poprzednie = conn.row_factory
+    conn.row_factory = sqlite3.Row
+    try:
+        wiersze = conn.execute(
+            """
+            SELECT data_sprawdzenia, przypisany, request_id, blad
+              FROM weryfikacja_rachunku
+             WHERE nip = ? AND rachunek_znormalizowany = ?
+             ORDER BY data_sprawdzenia DESC, id DESC
+            """,
+            (nip, _znormalizuj(rachunek)),
+        ).fetchall()
+    finally:
+        conn.row_factory = poprzednie
+
+    return tuple(
+        WpisWeryfikacji(
+            data_sprawdzenia=w["data_sprawdzenia"],
+            przypisany=None if w["przypisany"] is None else bool(w["przypisany"]),
+            request_id=w["request_id"],
+            blad=w["blad"],
+        )
+        for w in wiersze
+    )
+
+
+def liczniki_bialej_listy(
+    conn: sqlite3.Connection, *, okres: str
+) -> tuple[int, int, int]:
+    """Trzy liczniki kafla „Biała lista VAT" ekranu VAT/JPK (kontrakt
+, „Kafel «Biała lista VAT» — trzy liczniki",
+    sygnatura DO DOPISANIA). Zwraca `(sprawdzone, ostrzeżenie,
+    niesprawdzone)` — faktury zakupu od progu `PROG_WERYFIKACJI_
+    RACHUNKU` w górę, wystawione w miesiącu `okres` ('RRRR-MM').
+
+    Ten sam próg i ten sam zbiór faktur co `faktury_wymagajace_
+    sprawdzenia` (tylko ograniczony do jednego miesiąca) — ta funkcja
+    dzieli jego DOPEŁNIENIE („brak pozytywnego sprawdzenia") na dwa,
+    zamiast traktować je jak jedną kategorię:
+
+    - **sprawdzone** — jest sprawdzenie z `przypisany = 1` (rachunek w
+      wykazie);
+    - **ostrzeżenie** — nie ma pozytywnego, ale jest choć jedno z
+      `przypisany = 0` (rachunku NIE MA w wykazie — realny wynik
+      negatywny, nie brak wiedzy);
+    - **niesprawdzone** — ani jednego, ani drugiego: żadnej próby, albo
+      wyłącznie próby nieudane (`przypisany IS NULL`, awaria sieci/API).
+      Awaria NIE ląduje w „ostrzeżenie" — to ten sam trzeci stan i to
+      samo rozróżnienie co `uslugi.bank.wiersze_rachunkow`
+      brak wiedzy nigdy nie jest
+      mylony z odmową.
+
+    `faktura_zakupu.data_wystawienia` jest `NOT NULL` (migracja 0009),
+    więc — inaczej niż przy `ksef.proba.otwarte_proby` —
+    nie ma tu przypadku „brak daty" do rozstrzygania: filtr okresu jest
+    prosty."""
+    poprzednie = conn.row_factory
+    conn.row_factory = sqlite3.Row
+    try:
+        wiersze = conn.execute(
+            """
+            SELECT
+                EXISTS (
+                    SELECT 1 FROM weryfikacja_rachunku AS w
+                     WHERE w.faktura_zakupu_id = f.id AND w.przypisany = 1
+                ) AS ma_pozytywne,
+                EXISTS (
+                    SELECT 1 FROM weryfikacja_rachunku AS w
+                     WHERE w.faktura_zakupu_id = f.id AND w.przypisany = 0
+                ) AS ma_negatywne
+            FROM faktura_zakupu AS f
+            WHERE CAST(f.brutto AS REAL) >= ?
+              AND substr(f.data_wystawienia, 1, 7) = ?
+            """,
+            (float(PROG_WERYFIKACJI_RACHUNKU), okres),
+        ).fetchall()
+    finally:
+        conn.row_factory = poprzednie
+
+    sprawdzone = sum(1 for w in wiersze if w["ma_pozytywne"])
+    ostrzezenie = sum(
+        1 for w in wiersze if not w["ma_pozytywne"] and w["ma_negatywne"]
+    )
+    niesprawdzone = len(wiersze) - sprawdzone - ostrzezenie
+    return (sprawdzone, ostrzezenie, niesprawdzone)
+
+
+@dataclass(frozen=True)
+class RachunekKontrahenta:
+    """Jeden rachunek kontrahenta, jaki program KIEDYKOLWIEK sprawdził
+    na białej liście VAT — NAJŚWIEŻSZY wynik dla tej pary (nip,
+    rachunek). Pełną historię tej samej pary daje osobno
+    `historia_weryfikacji_rachunku` (panel szczegółów jednego
+    kontrahenta); ta klasa jest wierszem przeglądu WSZYSTKICH
+    kontrahentów naraz.
+
+    `stan` używa DOKŁADNIE tego samego słownika co `uslugi.bank.
+    WierszRachunku.biala_lista_status` (ta sama tabela
+    `weryfikacja_rachunku`) — świadomie powtórzonego tu, nie
+    zaimportowanego, bo `uslugi.kontrahenci` i `uslugi.bank` opisują
+    dwie różne kartoteki (kontrahentów i rachunków własnych/firmy) i
+    nie mają być od siebie zależne: `'zweryfikowany'` — rachunek w
+    wykazie; `'poza_weryfikacja'` — rachunku NIE MA w wykazie (dowód,
+    nie brak wiedzy); `'niesprawdzony'` — zapytanie się nie udało
+    (`przypisany IS NULL`, awaria sieci/API), NIGDY mylone z odmową.
+
+    `data_sprawdzenia` jest ustawiona zawsze, gdy jakakolwiek próba się
+    odbyła — także nieudana. Rachunek w ogóle nieobecny w tej klasie
+    (brak wiersza w `RachunekKontrahenta` dla niego) to jedyny sposób
+    wyrażenia „nigdy nie próbowano"; pusta krotka `rachunki` na
+    `WierszKontrahenta` jest odpowiednikiem dla całego kontrahenta."""
+
+    rachunek: str
+    stan: str
+    data_sprawdzenia: str
+
+
+@dataclass(frozen=True)
+class WierszKontrahenta:
+    """Jeden wiersz zbiorczego przeglądu kontrahentów — ekran
+    Kontrahenci (kontrakt nie ma dla tego ekranu
+    osobnej sekcji szczegółowej; ten typ jest „dosypaniem podłogi" pod
+    już istniejący ekran, punkt 3 audytu: „nie ma funkcji
+    zbiorczej listującej wszystkich kontrahentów z ich rachunkami i
+    stanem weryfikacji").
+
+    `rachunki` bywa PUSTA. To NIE znaczy „rachunki poza wykazem" ani
+    „zero rachunków" — znaczy „program nigdy nie sprawdził ŻADNEGO
+    rachunku tego kontrahenta na białej liście", czyli BRAK WIEDZY, nie
+    negatywny wynik. Ta sama zasada co przy `WierszRachunku.
+    wlasciciel_nip`/`waluta` i `_faktura_nalezy_do_
+    okresu`: nieznane ma zostać nazwane wprost, nigdy
+    podstawione zerem albo zgadniętą wartością."""
+
+    nip: str
+    nazwa: str | None
+    adres: str
+    status_vat: str | None
+    rachunki: tuple[RachunekKontrahenta, ...]
+
+
+def wiersze_kontrahentow(conn: sqlite3.Connection) -> tuple[WierszKontrahenta, ...]:
+    """Zbiorczy przegląd kontrahentów z ich rachunkami i stanem
+    weryfikacji na białej liście VAT — brakująca trzecia funkcja z
+    audytu zadania (`historia_weryfikacji_rachunku` daje historię
+    JEDNEJ pary nip+rachunek; ta funkcja daje wszystkich kontrahentów
+    naraz, z najświeższym stanem KAŻDEGO ich rachunku).
+
+    Kontrahenci pochodzą z `kontrahenci.cache.wszyscy` — dokładnie ten
+    sam zbiór, który dziś zasila ekran Kontrahenci (`cache.wszyscy`,
+    docstring: „ekran Kontrahenci GUI"). Rachunek sprawdzony dla NIP-u,
+    który nigdy nie trafił do `kontrahenci_cache` (np. sprawdzenie
+    wywołane wprost z faktury, bez uprzedniego `kontrahenci sprawdz`),
+    świadomie NIE tworzy tu nowego wiersza kontrahenta — ekran, pod
+    który ta funkcja podkłada podłogę, dziś pokazuje właśnie kartotekę
+    `cache`, nie każdy NIP, jaki kiedykolwiek przewinął się przez
+    `weryfikacja_rachunku`. Rozszerzenie tego zbioru to osobna decyzja,
+    nienależąca do zakresu.
+
+    BEZ paginacji (`limit`/`offset`) — świadoma decyzja, nie
+    przeoczenie. Kartoteka kontrahentów jednoosobowej działalności to
+    dziesiątki wierszy, nie tysiące, a sąsiednia funkcja tego samego
+    ekranu (`kontrahenci.cache.wszyscy`) też jej nie ma — dokładanie
+    limit/offset na zapas byłoby złożonością bez pokrycia w realnej
+    skali danych. Gdy skala kiedyś się zmieni, dołożenie paginacji do
+    jednej funkcji odczytu jest tanie; jej przedwczesna obecność
+    wszędzie nie jest.
+
+    Czysty odczyt: nic nie mutuje, nie woła żadnej usługi zewnętrznej."""
+    kontrahenci = kontrahenci_cache.wszyscy(conn)
+
+    poprzednie = conn.row_factory
+    conn.row_factory = sqlite3.Row
+    try:
+        wiersze = conn.execute(
+            """
+            SELECT w.nip, w.rachunek, w.rachunek_znormalizowany,
+                   w.data_sprawdzenia, w.przypisany
+              FROM weryfikacja_rachunku AS w
+             WHERE w.id = (
+                       SELECT w2.id
+                         FROM weryfikacja_rachunku AS w2
+                        WHERE w2.nip = w.nip
+                          AND w2.rachunek_znormalizowany = w.rachunek_znormalizowany
+                        ORDER BY w2.data_sprawdzenia DESC, w2.id DESC
+                        LIMIT 1
+                   )
+             ORDER BY w.nip, w.rachunek_znormalizowany
+            """
+        ).fetchall()
+    finally:
+        conn.row_factory = poprzednie
+
+    rachunki_wg_nip: dict[str, list[RachunekKontrahenta]] = {}
+    for w in wiersze:
+        if w["przypisany"] is None:
+            stan = "niesprawdzony"
+        elif w["przypisany"]:
+            stan = "zweryfikowany"
+        else:
+            stan = "poza_weryfikacja"
+        rachunki_wg_nip.setdefault(w["nip"], []).append(
+            RachunekKontrahenta(
+                rachunek=w["rachunek"],
+                stan=stan,
+                data_sprawdzenia=w["data_sprawdzenia"],
+            )
+        )
+
+    return tuple(
+        WierszKontrahenta(
+            nip=k.nip,
+            nazwa=k.nazwa,
+            adres=k.adres,
+            status_vat=k.status_vat,
+            rachunki=tuple(rachunki_wg_nip.get(k.nip, [])),
+        )
+        for k in kontrahenci
+    )

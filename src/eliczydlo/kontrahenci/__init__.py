@@ -1,0 +1,1 @@
+"""kontrahenci: moduł domenowy."""

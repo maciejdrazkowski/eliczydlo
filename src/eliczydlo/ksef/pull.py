@@ -1,0 +1,547 @@
+"""`ksef pull`: odbiór faktur zakupowych z KSeF.
+
+Strategia (rozpoznanie z dokumentacji `CIRFMF/ksef-api`,
+`limity/limity-api.md`, sekcja "Scenariusze niskiego wolumenu"): dla
+jednoosobowej działalności, przy wolumenie rzędu pojedynczych faktur
+dziennie, oficjalna dokumentacja MF wprost rekomenduje synchroniczne
+`POST /invoices/query/metadata` + `GET /invoices/ksef/{ksefNumber}`
+zamiast asynchronicznego eksportu paczek (`/invoices/exports`) z
+szyfrowaniem AES/RSA paczki — ten drugi mechanizm jest rekomendowany
+dopiero dla "znaczącego" wolumenu. Uproszczenie świadome, nie przeoczenie.
+
+Ciągłość pobierania (zadanie A punkt 3, `pobieranie-faktur/hwm.md`
+scenariusz 2 "do Teraz"): każdy pull pyta o zakres
+`[ostatni_punkt_ciagosci, teraz]` filtrowany po `PermanentStorage`
+(data trwałego zapisu w KSeF — jedyna data odporna na asynchroniczne
+opóźnienia zapisu, rekomendowana wprost w
+`pobieranie-faktur/przyrostowe-pobieranie-faktur.md`). Punkt ciągłości
+na następny pull to `permanentStorageHwmDate` zwrócony przez KSeF, NIE
+"teraz" — więc zakres `(HWM, teraz]` jest świadomie sprawdzany ponownie
+przy kolejnym pull-u (duplikaty przefiltrowane po `nr_ksef`, klucz
+naturalny), co eliminuje ryzyko zgubienia faktury na styku okien
+("truncated read" opisany w dokumencie HWM).
+
+Idempotencja: przed pobraniem treści XML faktury
+program sprawdza, czy `nr_ksef` jest już w bazie — jeśli tak, pomija
+(nie pobiera ponownie, nie nadpisuje).
+
+Kwarantanna: faktura niezgodna z XSD FA(3) jest
+mimo to zapisywana (oryginał jest dowodem) i rejestrowana w bazie ze
+`status_walidacji_xsd='blad'` — pojedynczy zły dokument nie przerywa
+pull-a.
+
+## Granica transakcji a rozmowa z KSeF 
+
+Pull nie jest jedną transakcją i nie może nią być: między odczytem
+metadanych a zapisem wiersza leży wywołanie sieciowe, którego nie da się
+wycofać razem z bazą, a trzymanie `BEGIN IMMEDIATE` przez czas rozmowy z
+KSeF blokowałoby pisarza na dziesiątki sekund. Układ jest więc taki:
+
+1. transakcja: `ksef_pull_start` w dzienniku — zamiar, zapisany PRZED
+   pierwszym zapytaniem o metadane,
+2. POZA transakcją: `POST /invoices/query/metadata`, `GET
+   /invoices/ksef/{nr}`, odświeżanie tokenu, walidacja XSD,
+3. transakcja per faktura: wiersz `faktura_zakupu` + wpis do dziennika
+   (`ksef_pull_faktura` albo `ksef_pull_kwarantanna`); plik XML zapisuje
+   się przez `po_zatwierdzeniu`, więc wycofanie wiersza nie zostawia
+   osieroconego dokumentu na dysku,
+4. transakcja per okno: nowy punkt ciągłości (`_zapisz_stan`) — dopiero
+   po tym, jak wszystkie faktury z okna są w bazie,
+5. transakcja: `ksef_pull_koniec` + regeneracja eksportu CSV przez
+   `po_zatwierdzeniu`.
+"""
+
+from __future__ import annotations
+
+import csv
+import sqlite3
+import time
+from base64 import b64encode
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta, timezone
+from decimal import ROUND_HALF_UP, Decimal
+from functools import partial
+from hashlib import sha256
+from pathlib import Path, PurePosixPath
+
+import httpx
+
+from eliczydlo.core import dziennik
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.db import wymagany_lastrowid
+from eliczydlo.dokumenty import model as dokumenty_model
+from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
+from eliczydlo.core.xsd import WalidatorXSD
+from eliczydlo.ksef import auth
+from eliczydlo.ksef.auth import SesjaKSeF
+
+_HTTP_TIMEOUT_S = 60.0
+_STRONA_ROZMIAR = 100
+_OKNO_MAX_DNI = 85  # bezpiecznie poniżej limitu 3 miesięcy z API
+_RETRY_429_MAX_PROB = 5
+_RETRY_429_ODSTEP_DOMYSLNY_S = 5.0
+
+FORMAT_FA3_XSD = "schemat_FA(3)_v1-0E.xsd"
+
+
+class KSeFPullError(RuntimeError):
+    """Błąd pull-a niemożliwy do obsłużenia per-faktura (auth, sieć,
+    błędna odpowiedź API na poziomie zapytania o metadane)."""
+
+
+@dataclass
+class WynikPull:
+    srodowisko: str
+    okno_od: datetime
+    okno_do: datetime
+    nowe: list[str] = field(default_factory=list)
+    kwarantanna: list[str] = field(default_factory=list)
+    juz_znane_pominiete: int = 0
+    #: Ostrzeżenia o stanie sekretu KSeF użytego przy TYM pobraniu 
+    #: — np. hasło do `.p12` jawnym tekstem. Puste, gdy `start >= teraz`
+    #: (funkcja wraca wcześniej, bez uwierzytelnienia) i w normalnym
+    #: przebiegu (DPAPI/self-signed testowy).
+    ostrzezenia_bezpieczenstwa: list[str] = field(default_factory=list)
+
+    @property
+    def bez_zmian(self) -> bool:
+        return not self.nowe and not self.kwarantanna
+
+
+def _z_retry_429(wywolaj, max_prob: int = _RETRY_429_MAX_PROB) -> httpx.Response:
+    r = wywolaj()
+    proba = 0
+    while r.status_code == 429 and proba < max_prob:
+        try:
+            odstep = float(r.headers.get("Retry-After", _RETRY_429_ODSTEP_DOMYSLNY_S))
+        except ValueError:
+            odstep = _RETRY_429_ODSTEP_DOMYSLNY_S
+        time.sleep(odstep)
+        r = wywolaj()
+        proba += 1
+    return r
+
+
+def _oknuj(od: datetime, do: datetime, max_dni: int = _OKNO_MAX_DNI):
+    """Dzieli [od, do] na przylegające okna <= max_dni — potrzebne
+    tylko, gdy między pull-ami minęło > ~3 miesiące (limit API)."""
+    biezacy_od = od
+    krok = timedelta(days=max_dni)
+    while biezacy_od < do:
+        biezacy_do = min(biezacy_od + krok, do)
+        yield biezacy_od, biezacy_do
+        biezacy_od = biezacy_do
+
+
+def _pobierz_stan(conn: sqlite3.Connection, srodowisko: str) -> datetime | None:
+    conn.row_factory = sqlite3.Row
+    row = conn.execute(
+        "SELECT ostatnia_data_do FROM ksef_stan_pobierania WHERE srodowisko = ?",
+        (srodowisko,),
+    ).fetchone()
+    if row is None:
+        return None
+    return datetime.fromisoformat(row["ostatnia_data_do"])
+
+
+def _zapisz_stan(conn: sqlite3.Connection, srodowisko: str, data_do: datetime) -> None:
+    with transakcja(conn):
+        conn.execute(
+            """
+            INSERT INTO ksef_stan_pobierania (srodowisko, ostatnia_data_do, aktualizowano_ts)
+            VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+            ON CONFLICT(srodowisko) DO UPDATE SET
+                ostatnia_data_do = excluded.ostatnia_data_do,
+                aktualizowano_ts = excluded.aktualizowano_ts
+            """,
+            (srodowisko, data_do.isoformat()),
+        )
+
+
+def _punkt_startowy(cfg: Konfiguracja, conn: sqlite3.Connection, srodowisko: str, od_daty: date | None) -> datetime:
+    if od_daty is not None:
+        return datetime.combine(od_daty, datetime.min.time(), tzinfo=timezone.utc)
+    zapisany = _pobierz_stan(conn, srodowisko)
+    if zapisany is not None:
+        return zapisany
+    start_dzialalnosci: date = cfg.dane_surowe["dzialalnosc"]["data_rozpoczecia"]
+    return datetime.combine(start_dzialalnosci, datetime.min.time(), tzinfo=timezone.utc)
+
+
+def _juz_pobrana(conn: sqlite3.Connection, nr_ksef: str) -> bool:
+    return (
+        conn.execute(
+            "SELECT 1 FROM faktura_zakupu WHERE nr_ksef = ?", (nr_ksef,)
+        ).fetchone()
+        is not None
+    )
+
+
+def _zapytaj_metadane(
+    http: httpx.Client,
+    base_url: str,
+    sesja: SesjaKSeF,
+    okno_od: datetime,
+    okno_do: datetime,
+    page_offset: int,
+) -> dict:
+    r = _z_retry_429(
+        lambda: http.post(
+            f"{base_url}/invoices/query/metadata",
+            params={"pageOffset": page_offset, "pageSize": _STRONA_ROZMIAR, "sortOrder": "Asc"},
+            json={
+                "subjectType": "Subject2",  # Podmiot 2 = nabywca — to wyłącznie zakupy
+                "dateRange": {
+                    "dateType": "PermanentStorage",
+                    "from": okno_od.isoformat(),
+                    "to": okno_do.isoformat(),
+                },
+            },
+            headers=sesja.naglowek_autoryzacji,
+        )
+    )
+    if r.status_code >= 400:
+        raise KSeFPullError(
+            f"POST /invoices/query/metadata nieudane ({r.status_code}): {r.text}"
+        )
+    return r.json()
+
+
+def _pobierz_fakture_xml(
+    http: httpx.Client, base_url: str, sesja: SesjaKSeF, nr_ksef: str
+) -> tuple[bytes, str | None]:
+    r = _z_retry_429(
+        lambda: http.get(
+            f"{base_url}/invoices/ksef/{nr_ksef}", headers=sesja.naglowek_autoryzacji
+        )
+    )
+    if r.status_code >= 400:
+        raise KSeFPullError(
+            f"GET /invoices/ksef/{nr_ksef} nieudane ({r.status_code}): {r.text}"
+        )
+    return r.content, r.headers.get("x-ms-meta-hash")
+
+
+def _sciezka_xml(cfg: Konfiguracja, meta: dict) -> Path:
+    """Docelowa ścieżka pliku XML — samo wyliczenie nazwy, bez dotykania
+    dysku. Ścieżka wchodzi do kolumny `faktura_zakupu.sciezka_xml`, więc
+    musi być znana PRZED zapisem wiersza; sam zapis pliku idzie przez
+    `po_zatwierdzeniu`, żeby wycofanie wiersza nie zostawiało na dysku
+    dokumentu, o którym baza nic nie wie."""
+    rok = meta["issueDate"][:4]
+    return cfg.sciezka("biezace") / rok / "koszty" / f"{meta['ksefNumber']}.xml"
+
+
+def _zapisz_xml(sciezka: Path, xml_bytes: bytes) -> None:
+    sciezka.parent.mkdir(parents=True, exist_ok=True)
+    if not sciezka.exists():
+        sciezka.write_bytes(xml_bytes)
+
+
+_GROSZ = Decimal("0.01")
+
+
+def _kwota_z_json(wartosc: float) -> str:
+    """Zamienia kwotę zwróconą przez API KSeF (JSON -> `float` w
+    `httpx.Response.json`) na reprezentację `Decimal` do grosza, zapisaną
+    jako TEXT — zero float w kolumnach pieniężnych `faktura_zakupu`
+    Konwersja przez
+    `str(float)` (reprezentacja "shortest round-trip" Pythona) zanim wejdzie
+    do `Decimal`, żeby nie przenosić binarnych artefaktów IEEE-754 wprost
+    do bazy — spójnie z `core.kwoty.formatuj_kwote` (ta sama reguła
+    `ROUND_HALF_UP`)."""
+    return str(Decimal(str(wartosc)).quantize(_GROSZ, rounding=ROUND_HALF_UP))
+
+
+def _waliduj_xsd(walidator: WalidatorXSD, xml_bytes: bytes) -> tuple[str, list[str]]:
+    try:
+        wynik = walidator.waliduj(xml_bytes)
+    except Exception as exc:  # dokument tak zepsuty, że xmlschema się na nim wywala
+        return "blad", [f"wyjątek walidatora: {exc}"]
+    return ("ok", []) if wynik.ok else ("blad", wynik.bledy)
+
+
+def _wstaw_fakture(
+    conn: sqlite3.Connection,
+    meta: dict,
+    nabywca_nip: str,
+    sciezka_xml: Path,
+    xml_bytes: bytes,
+    hash_naglowek: str | None,
+    status_xsd: str,
+    bledy_xsd: list[str],
+) -> None:
+    hash_lokalny = b64encode(sha256(xml_bytes).digest()).decode("ascii")
+    hash_zgodny = None if hash_naglowek is None else int(hash_lokalny == hash_naglowek)
+
+    seller = meta.get("seller", {})
+    kursor = conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru, data_trwalego_zapisu,
+            netto, vat, brutto, waluta, tryb_wystawienia, rodzaj_faktury,
+            sciezka_xml, hash_sha256_ksef, hash_sha256_zgodny,
+            status_walidacji_xsd, bledy_walidacji_xsd
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            meta["ksefNumber"],
+            meta["invoiceNumber"],
+            seller.get("nip"),
+            seller.get("name"),
+            nabywca_nip,
+            meta["issueDate"],
+            meta["invoicingDate"],
+            meta["acquisitionDate"],
+            meta["permanentStorageDate"],
+            _kwota_z_json(meta["netAmount"]),
+            _kwota_z_json(meta["vatAmount"]),
+            _kwota_z_json(meta["grossAmount"]),
+            meta["currency"],
+            meta.get("invoicingMode"),
+            meta.get("invoiceType"),
+            str(sciezka_xml),
+            hash_naglowek,
+            hash_zgodny,
+            status_xsd,
+            "; ".join(bledy_xsd) if bledy_xsd else None,
+        ),
+    )
+
+    # Ten sam dokument trafia RÓWNOLEGLE do rejestru dokumentów.
+    # Bez tego agregat byłby pusty dokładnie tam, gdzie jest najbardziej
+    # potrzebny: faktura kosztowa z KSeF to ta, która najczęściej
+    # przychodzi drugą drogą (PDF-em na maila) i bywa księgowana dwa
+    # razy. Skrót zapisywany jest LOKALNY, nie z nagłówka — rejestr ma
+    # opisywać plik, który naprawdę leży na dysku.
+    dokumenty_model.zapisz_dokument(
+        conn,
+        rodzaj="faktura_zakupu",
+        sciezka=str(sciezka_xml),
+        zrodlo="ksef",
+        numer_dokumentu=meta["invoiceNumber"],
+        nr_ksef=meta["ksefNumber"],
+        kontrahent_nip=seller.get("nip"),
+        data_dokumentu=meta["issueDate"],
+        kwota_brutto=str(_kwota_z_json(meta["grossAmount"])),
+        hash_sha256=hash_lokalny,
+        rozmiar_bajtow=len(xml_bytes),
+        encja_typ="faktura_zakupu",
+        encja_id=wymagany_lastrowid(kursor),
+    )
+
+
+def _sciezka_wzgledna(cfg: Konfiguracja, wartosc: str) -> str:
+    """`sciezka_xml` do CSV — względem katalogu głównego, nie bezwzględna.
+
+    W bazie ta kolumna trzyma ścieżkę BEZWZGLĘDNĄ i tak ma zostać:
+    `faktury.odtworz` czyta po niej plik z dysku, a `gui.screens.
+    faktury_zakup` otwiera go przez `QDesktopServices`. Ale CSV idzie do
+    gita, a docstring `eksportuj_csv` obiecuje zrzut DETERMINISTYCZNY —
+    i tej obietnicy ścieżka bezwzględna nie dotrzymuje: zapisuje w
+    historii układ dysku jednej maszyny (`<dysk>:\\eliczydlo
+    \\...`), więc ten sam stan bazy dawałby na innym komputerze inny
+    plik. Cztery pozostałe eksporty w `dane/eksport/` nie mają ani jednej
+    ścieżki bezwzględnej; ten był jedynym odstępstwem.
+
+    Ścieżka spoza katalogu głównego zostaje bez zmian, a nie wywraca
+    eksportu: `relative_to` rzuca wtedy `ValueError`, a faktura leżąca
+    poza drzewem projektu to sytuacja do zobaczenia w pliku, nie do
+    przemilczenia ani do wysadzenia całego zrzutu.
+
+    Bez gałęzi na `None`, bo `faktura_zakupu.sciezka_xml` jest `NOT NULL`.
+    Pusty napis to faktura spoza KSeF (`zrodlo = 'poza_ksef'`, brak XML)
+    i zostaje pusty — `Path('')` rozwiązałby się do bieżącego katalogu.
+
+    Obie strony przechodzą przez `resolve`, bo `katalog_glowny` bywa
+    WZGLĘDNY: `config.wczytaj(Path(".."))` zapisuje tam dosłownie `..`.
+    Bez tego `relative_to` nie dopasowuje absolutnej ścieżki z bazy do
+    względnego korzenia, wpada w `ValueError` i cicho zwraca ścieżkę
+    dyskową — czyli dokładnie to, czemu ta funkcja ma zapobiegać. Wyszło
+    dopiero na prawdziwym uruchomieniu; test na `tmp_path` tego nie
+    widzi, bo pytest daje korzeń absolutny."""
+    if not wartosc:
+        return wartosc
+    try:
+        wzgledna = Path(wartosc).resolve().relative_to(cfg.katalog_glowny.resolve())
+    except ValueError:
+        return wartosc
+    return PurePosixPath(wzgledna).as_posix()
+
+
+def eksportuj_csv(cfg: Konfiguracja, conn: sqlite3.Connection) -> Path:
+    """Regeneruje `dane/eksport/faktury-zakup.csv` (indeks odebranych
+    faktur, zadanie A punkt 3) — deterministyczny, pełny zrzut tabeli,
+    posortowany po dacie trwałego zapisu i nr KSeF, żeby diff w gicie
+    pokazywał wyłącznie realne zmiany. `sciezka_xml` wychodzi względna
+    wobec katalogu głównego (`_sciezka_wzgledna`) — inaczej „deterministyczny"
+    byłoby nieprawdą na każdej innej maszynie.
+
+    Trzy ostatnie kolumny (`pominieta`, `powod_pominiecia`,
+    `data_pominiecia`, migracja 0039) niosą „nie
+    księguję tej faktury" POZA plik `.db`. Bez nich ten eksport — jedyny
+    ślad faktur zakupu idący do gita — pokazywałby fakturę pominiętą jako
+    zwykłą `niezaksiegowana`, bez powodu i bez daty, a `git diff
+    dane/eksport/` nie pokazałby po decyzji niczego. Odpowiedź dla urzędu
+    istniałaby wtedy wyłącznie w bazie, która do gita nie wchodzi.
+
+    Regenerację po zmianie decyzji wołają `uslugi.ksef.pomin_fakture_zakupu`
+    i `uslugi.ksef.cofnij_pominiecie` — samo pobranie z KSeF już nie jest
+    jedynym zdarzeniem zmieniającym treść tego pliku."""
+    conn.row_factory = sqlite3.Row
+    wiersze = conn.execute(
+        """
+        SELECT f.nr_ksef, f.numer_faktury, f.sprzedawca_nip, f.sprzedawca_nazwa,
+               f.data_wystawienia, f.data_nadania_numeru, f.data_trwalego_zapisu,
+               f.netto, f.vat, f.brutto, f.waluta, f.status_walidacji_xsd,
+               f.status_ksiegowania, f.sciezka_xml,
+               CASE WHEN p.id IS NULL THEN 'nie' ELSE 'tak' END AS pominieta,
+               COALESCE(p.powod, '') AS powod_pominiecia,
+               COALESCE(p.pominieto_ts, '') AS data_pominiecia
+        FROM faktura_zakupu AS f
+        LEFT JOIN pominiecie_faktury_zakupu AS p
+               ON p.faktura_zakupu_id = f.id
+        ORDER BY f.data_trwalego_zapisu, f.nr_ksef
+        """
+    ).fetchall()
+
+    katalog = cfg.sciezka("eksport")
+    katalog.mkdir(parents=True, exist_ok=True)
+    sciezka = katalog / "faktury-zakup.csv"
+
+    with sciezka.open("w", newline="", encoding="utf-8") as f:
+        pisarz = csv.writer(f)
+        pisarz.writerow(
+            [
+                "nr_ksef", "numer_faktury", "sprzedawca_nip", "sprzedawca_nazwa",
+                "data_wystawienia", "data_nadania_numeru", "data_trwalego_zapisu",
+                "netto", "vat", "brutto", "waluta", "status_walidacji_xsd",
+                "status_ksiegowania", "sciezka_xml",
+                "pominieta", "powod_pominiecia", "data_pominiecia",
+            ]
+        )
+        for w in wiersze:
+            wiersz = dict(w)
+            wiersz["sciezka_xml"] = _sciezka_wzgledna(cfg, wiersz["sciezka_xml"])
+            pisarz.writerow([wiersz[k] for k in w.keys()])
+    return sciezka
+
+
+def pull(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    srodowisko: str | None = None,
+    od_daty: date | None = None,
+    client: httpx.Client | None = None,
+) -> WynikPull:
+    """Pobiera faktury zakupowe (Subject2) od punktu ciągłości (albo
+    `od_daty`, jeśli podane) do teraz, zapisuje XML, rejestruje w bazie,
+    aktualizuje eksport CSV i dziennik zdarzeń. Idempotentne — patrz
+    docstring modułu.
+
+    `conn` otwiera i zamyka WOŁAJĄCY: do tej pory
+    `pull` otwierał i migrował bazę sam, z pominięciem
+    `klienci.sesja.otworz_baze` — więc zadanie w tle migrowało bazę mimo
+    `[baza] migracja_przy_starcie = false` i zakładało pustą bazę w
+    miejscu zarchiwizowanej po przeniesieniu na serwer. Straże /
+    i `[tryb] przeniesiono_na` sprawdza teraz `otworz_baze`, zanim
+    połączenie w ogóle tu trafi."""
+    srodowisko = srodowisko or cfg.ksef_srodowisko_domyslne
+    base_url = cfg.ksef_base_url(srodowisko)
+
+    start = _punkt_startowy(cfg, conn, srodowisko, od_daty)
+    teraz = datetime.now(timezone.utc)
+    wynik = WynikPull(srodowisko=srodowisko, okno_od=start, okno_do=teraz)
+
+    if start >= teraz:
+        return wynik
+
+    walidator = WalidatorXSD(cfg.sciezka("xsd") / FORMAT_FA3_XSD)
+
+    wlasny_klient = client is None
+    http = client or httpx.Client(timeout=_HTTP_TIMEOUT_S)
+    try:
+        sesja = auth.uwierzytelnij(cfg, srodowisko=srodowisko, client=http)
+        wynik.ostrzezenia_bezpieczenstwa = list(sesja.ostrzezenia_bezpieczenstwa)
+        # Zamiar zapisany przed pierwszym zapytaniem o metadane — od tej
+        # chwili wiadomo, że rozmowa z KSeF się zaczęła, nawet gdyby proces
+        # padł w jej trakcie.
+        with transakcja(conn):
+            dziennik.zapisz(
+                conn, operacja="ksef_pull_start", encja="ksef_pull",
+                dane_po={"srodowisko": srodowisko, "od": start.isoformat(), "do": teraz.isoformat()},
+            )
+
+        for okno_od, okno_do in _oknuj(start, teraz):
+            sesja = auth.zapewnij_swiezy_token(cfg, sesja, srodowisko=srodowisko, client=http)
+            hwm_okna: str | None = None
+            page = 0
+            while True:
+                strona = _zapytaj_metadane(http, base_url, sesja, okno_od, okno_do, page)
+                hwm_okna = strona.get("permanentStorageHwmDate") or hwm_okna
+
+                for meta in strona.get("invoices", []):
+                    nr_ksef = meta["ksefNumber"]
+                    if _juz_pobrana(conn, nr_ksef):
+                        wynik.juz_znane_pominiete += 1
+                        continue
+
+                    # Pobranie i walidacja POZA transakcją — trzymanie
+                    # blokady pisarza przez czas rozmowy z KSeF wstrzymałoby
+                    # każdy inny zapis na dziesiątki sekund, a samego GET-a
+                    # i tak nie da się wycofać razem z bazą.
+                    sesja = auth.zapewnij_swiezy_token(cfg, sesja, srodowisko=srodowisko, client=http)
+                    xml_bytes, hash_naglowek = _pobierz_fakture_xml(http, base_url, sesja, nr_ksef)
+                    sciezka_xml = _sciezka_xml(cfg, meta)
+                    status_xsd, bledy_xsd = _waliduj_xsd(walidator, xml_bytes)
+
+                    with transakcja(conn):
+                        _wstaw_fakture(
+                            conn, meta, cfg.firma_nip, sciezka_xml, xml_bytes,
+                            hash_naglowek, status_xsd, bledy_xsd,
+                        )
+                        po_zatwierdzeniu(
+                            conn, partial(_zapisz_xml, sciezka_xml, xml_bytes)
+                        )
+                        if status_xsd == "ok":
+                            dziennik.zapisz(
+                                conn, operacja="ksef_pull_faktura", encja="faktura_zakupu",
+                                dane_po={"nr_ksef": nr_ksef, "sciezka_xml": str(sciezka_xml)},
+                            )
+                        else:
+                            dziennik.zapisz(
+                                conn, operacja="ksef_pull_kwarantanna", encja="faktura_zakupu",
+                                dane_po={"nr_ksef": nr_ksef, "sciezka_xml": str(sciezka_xml), "bledy": bledy_xsd},
+                            )
+
+                    if status_xsd == "ok":
+                        wynik.nowe.append(nr_ksef)
+                    else:
+                        wynik.kwarantanna.append(nr_ksef)
+
+                if not strona.get("hasMore"):
+                    break
+                page += 1
+
+            nowy_punkt = (
+                datetime.fromisoformat(hwm_okna) if hwm_okna else okno_do
+            )
+            _zapisz_stan(conn, srodowisko, nowy_punkt)
+
+        with transakcja(conn):
+            dziennik.zapisz(
+                conn, operacja="ksef_pull_koniec", encja="ksef_pull",
+                dane_po={
+                    "srodowisko": srodowisko,
+                    "nowe": len(wynik.nowe),
+                    "kwarantanna": len(wynik.kwarantanna),
+                    "juz_znane_pominiete": wynik.juz_znane_pominiete,
+                },
+            )
+            po_zatwierdzeniu(conn, lambda: eksportuj_csv(cfg, conn))
+    finally:
+        if wlasny_klient:
+            http.close()
+
+    return wynik

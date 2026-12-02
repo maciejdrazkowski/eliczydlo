@@ -1,0 +1,515 @@
+"""Testy `jpk.st` — generator JPK_ST(1), ewidencja środków trwałych i
+WNiP.
+
+Walidacja idzie wobec PRAWDZIWEJ schemy `JPK_ST(1)_v1-2.xsd` pobranej z
+gov.pl (patrz `src/eliczydlo/core/schematy_xsd/README.md`), nie wobec fixture'a — plik
+składany do urzędu ma się zgadzać ze strukturą urzędu, a nie z naszym
+wyobrażeniem o niej. Cały plik działa bez sieci: schema importuje
+podschematy adresami `http://crd.gov.pl/...`, ale `core.xsd.WalidatorXSD`
+rozwiązuje je lokalnie (`uri_mapper`, dowód w `test_core_xsd_offline.py`).
+
+Dwie rzeczy są tu pilnowane osobno, bo obie są ciche, gdy się zepsują:
+
+* **G_10 jest w PROCENTACH, a ewidencja trzyma ułamek** — 20%/rok leży w
+  bazie jako `0.20`. Wpisanie tego wprost do pliku deklaruje stawkę
+  0,20% i przechodzi walidację XSD bez mrugnięcia, bo obie liczby są
+  poprawne względem typu `etd:TProcentowy`.
+* **G_14 to odpisy ZA ROK, G_15 narastająco** — przy jednym roku
+  działalności obie liczby są równe, więc test na jednym roku nie
+  odróżnia poprawnej implementacji od pomylenia pól. Dlatego jeden z
+  testów niżej rozciąga odpisy na dwa lata.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date, datetime
+from decimal import Decimal
+
+import pytest
+from lxml import etree
+
+from eliczydlo.core import db
+from eliczydlo.core.xsd import WalidatorXSD
+from eliczydlo.jpk import st
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import srodki_trwale
+from tests.conftest import REPO_ROOT
+from tests.test_jpk_v7m import _KOD_URZEDU_TESTOWY, _zapisz_config
+
+_XSD_SCIEZKA = REPO_ROOT / "src" / "eliczydlo" / "core" / "schematy_xsd" / "JPK_ST(1)_v1-2.xsd"
+_NS = {"jpk": st._NS_MAIN, "etd": st._NS_ETD}
+_ZNACZNIK = datetime(2027, 4, 20, 8, 0, 0)
+
+
+@pytest.fixture
+def cfg(tmp_path):
+    from eliczydlo.core import config as core_config
+
+    return core_config.wczytaj(sciezka_config=_zapisz_config(tmp_path))
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+def _przyjmij_laptop(conn: sqlite3.Connection, **nadpisania) -> int:
+    """Środek trwały z kompletem danych JPK_ST — punkt wyjścia dla
+    testów, które psują po jednej rzeczy naraz."""
+    dane = {
+        "nazwa": "Laptop roboczy",
+        "kst": "487",
+        "data_przyjecia": date(2026, 7, 20),
+        "wartosc_poczatkowa": Decimal("6000.00"),
+        "stawka_amortyzacji_roczna": Decimal("0.30"),
+        "rodzaj_skladnika": "srodek_trwaly",
+        "data_nabycia": date(2026, 7, 15),
+        "sposob_nabycia": "F",
+        "dokument_przyjecia": "OT/1/2026",
+    }
+    dane.update(nadpisania)
+    return srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        dane.pop("nazwa"),
+        dane.pop("kst"),
+        dane.pop("data_przyjecia"),
+        dane.pop("wartosc_poczatkowa"),
+        dane.pop("stawka_amortyzacji_roczna"),
+        **dane,
+    )
+
+
+def _wpis_kpir(conn: sqlite3.Connection, miesiac: str, kwota: str) -> int:
+    """Najuboższy wpis KPiR, jaki wystarczy odpisowi za wskazanie księgi.
+
+    Dołożony przy migracji 0035: `odpis_amortyzacyjny` ma od niej
+    `CHECK`, że wypełniona jest DOKŁADNIE JEDNA z kolumn `kpir_wpis_id`
+    i `dekret_id` — odpis, który nie trafił do żadnej księgi, rozjeżdża
+    ewidencję środków trwałych z księgą o swoją kwotę. Ten helper nadal
+    omija `zaksieguj_odpis` (patrz `_dopisz_odpisy` niżej); dokłada
+    wyłącznie wiersz, bez którego odpis nie miałby na co wskazać."""
+    zero = "0"
+    rok = int(miesiac[:4])
+    lp = int(
+        conn.execute(
+            "SELECT COALESCE(MAX(lp), 0) + 1 FROM kpir_wpis WHERE rok = ?", (rok,)
+        ).fetchone()[0]
+    )
+    cur = conn.execute(
+        """
+        INSERT INTO kpir_wpis (
+            rok, lp, miesiac, data_zdarzenia, kol8_opis,
+            kol9_wartosc_sprzedanych_towarow, kol10_pozostale_przychody,
+            kol11_razem_przychod, kol12_zakup_towarow,
+            kol13_koszty_uboczne_zakupu, kol14_wynagrodzenia,
+            kol15_pozostale_wydatki, kol16_razem_wydatki, kol18_koszty_br,
+            zrodlo_typ
+        ) VALUES (?, ?, ?, ?, 'Odpis amortyzacyjny', ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                  'odpis_amortyzacyjny')
+        """,
+        (
+            rok,
+            lp,
+            miesiac,
+            f"{miesiac}-01",
+            zero,
+            zero,
+            zero,
+            zero,
+            zero,
+            zero,
+            kwota,
+            kwota,
+            zero,
+        ),
+    )
+    return int(cur.lastrowid or 0)
+
+
+def _dopisz_odpisy(conn: sqlite3.Connection, srodek_id: int, miesiace: dict[str, str]) -> None:
+    """Wstawia odpisy wprost do `odpis_amortyzacyjny`, z pominięciem
+    `zaksieguj_odpis`. Świadomie: ten test bada wyłącznie sumowanie
+    odpisów do G_14/G_15, a `zaksieguj_odpis` ciągnie za sobą remanent,
+    otwartość miesiąca i wpis do KPiR — czyli warunki, które tu nic nie
+    weryfikują, a potrafią zepsuć test z powodu niezwiązanego ze
+    strukturą JPK_ST."""
+    for miesiac, kwota in miesiace.items():
+        conn.execute(
+            "INSERT INTO odpis_amortyzacyjny (srodek_trwaly_id, miesiac, kwota, kpir_wpis_id) "
+            "VALUES (?, ?, ?, ?)",
+            (srodek_id, miesiac, kwota, _wpis_kpir(conn, miesiac, kwota)),
+        )
+    conn.commit()
+
+
+def _xml(conn: sqlite3.Connection, rok: int = 2026) -> etree._Element:
+    dane = st.zbierz(conn, rok)
+    surowe = st.buduj_xml(
+        dane,
+        nip="1122003017",
+        imie="Jan",
+        nazwisko="Kowalski",
+        data_urodzenia=date(1990, 1, 1),
+        email="test@example.com",
+        kod_urzedu=_KOD_URZEDU_TESTOWY,
+        data_wytworzenia=_ZNACZNIK,
+    )
+    return etree.fromstring(surowe)
+
+
+def _tekst(korzen: etree._Element, sciezka: str) -> str | None:
+    znalezione = korzen.findall(sciezka, namespaces=_NS)
+    if not znalezione:
+        return None
+    return znalezione[0].text
+
+
+# --- walidacja wobec urzędowej schemy ---
+
+
+def test_wygenerowany_plik_przechodzi_walidacje_realna_schema(conn, cfg):
+    srodek_id = _przyjmij_laptop(conn)
+    _dopisz_odpisy(conn, srodek_id, {"2026-07": "150.00", "2026-08": "150.00"})
+
+    wynik = st.generuj(conn, cfg, 2026, data_wytworzenia=_ZNACZNIK)
+
+    # `generuj` waliduje samo z siebie (nie wypuszcza XML-a, który nie
+    # przechodzi) — powtórzenie wprost, żeby test padał na walidacji, a
+    # nie dopiero na zapisie pliku.
+    WalidatorXSD(_XSD_SCIEZKA).waliduj_lub_wyjatek(wynik.xml_bytes)
+    assert wynik.sciezka_xml.is_file()
+    assert wynik.sciezka_xml.name == "JPK_ST_2026.xml"
+
+
+def test_pusta_ewidencja_daje_poprawny_plik_bez_wierszy(conn, cfg):
+    """Rok bez ani jednego środka trwałego to nie jest błąd — schema
+    dopuszcza `PKPIR` bez wierszy (`minOccurs="0"`). Program ma wtedy
+    złożyć pusty plik, a nie odmówić."""
+    wynik = st.generuj(conn, cfg, 2026, data_wytworzenia=_ZNACZNIK)
+
+    WalidatorXSD(_XSD_SCIEZKA).waliduj_lub_wyjatek(wynik.xml_bytes)
+    assert wynik.dane.wiersze == ()
+
+
+def test_dwa_wywolania_daja_te_same_bajty(conn, cfg):
+    srodek_id = _przyjmij_laptop(conn)
+    _dopisz_odpisy(conn, srodek_id, {"2026-07": "150.00"})
+
+    pierwszy = st.generuj(conn, cfg, 2026, data_wytworzenia=_ZNACZNIK)
+    drugi = st.generuj(conn, cfg, 2026, data_wytworzenia=_ZNACZNIK)
+
+    assert pierwszy.xml_bytes == drugi.xml_bytes
+
+
+# --- pola, które łatwo pomylić po cichu ---
+
+
+def test_stawka_amortyzacji_idzie_w_procentach_nie_w_ulamku(conn):
+    _przyjmij_laptop(conn, stawka_amortyzacji_roczna=Decimal("0.20"))
+
+    korzen = _xml(conn)
+
+    assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_10") == "20.00"
+
+
+def test_odpisy_za_rok_i_narastajaco_to_dwie_rozne_liczby(conn):
+    """G_14 (suma odpisów ZA DANY ROK) i G_15 (narastająco w całym
+    okresie amortyzacji) są równe przy jednym roku amortyzacji — dopiero
+    drugi rok odróżnia poprawne wypełnienie od pomylenia pól."""
+    srodek_id = _przyjmij_laptop(conn, data_przyjecia=date(2026, 11, 1))
+    _dopisz_odpisy(
+        conn,
+        srodek_id,
+        {"2026-11": "150.00", "2026-12": "150.00", "2027-01": "150.00"},
+    )
+
+    korzen_2027 = _xml(conn, rok=2027)
+
+    assert _tekst(korzen_2027, "jpk:PKPIR/jpk:Wiersz/jpk:G_14") == "150.00"
+    assert _tekst(korzen_2027, "jpk:PKPIR/jpk:Wiersz/jpk:G_15") == "450.00"
+
+
+def test_srodek_trwaly_dostaje_G_2_a_wnip_G_3(conn):
+    """`xsd:choice` — dokładnie jedno z dwóch pól. Wybór zależy od
+    `rodzaj_skladnika`, bo program nie ma jak zgadnąć, czy licencja to
+    środek trwały."""
+    _przyjmij_laptop(conn, rodzaj_skladnika="srodek_trwaly", data_nabycia=date(2026, 7, 15))
+    _przyjmij_laptop(
+        conn,
+        nazwa="Licencja na oprogramowanie",
+        kst="",
+        rodzaj_skladnika="wnip",
+        data_przyjecia=date(2026, 8, 1),
+        data_nabycia=date(2026, 7, 30),
+        sposob_nabycia="S",
+    )
+
+    korzen = _xml(conn)
+    wiersze = korzen.findall("jpk:PKPIR/jpk:Wiersz", namespaces=_NS)
+
+    assert len(wiersze) == 2
+    assert wiersze[0].find("jpk:G_2", namespaces=_NS).text == "2026-07-15"
+    assert wiersze[0].find("jpk:G_3", namespaces=_NS) is None
+    assert wiersze[1].find("jpk:G_3", namespaces=_NS).text == "2026-07-30"
+    assert wiersze[1].find("jpk:G_2", namespaces=_NS) is None
+
+
+def test_data_nabycia_i_data_przyjecia_to_dwa_rozne_pola(conn):
+    """Sprzęt kupiony w grudniu i wprowadzony do ewidencji w styczniu ma
+    dwie różne daty — dokładnie po to migracja 0022 dołożyła kolumnę."""
+    _przyjmij_laptop(conn, data_nabycia=date(2025, 12, 20), data_przyjecia=date(2026, 1, 8))
+
+    korzen = _xml(conn)
+
+    assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_2") == "2025-12-20"
+    assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_4") == "2026-01-08"
+
+
+def test_naglowek_i_znacznik_ewidencji(conn):
+    _przyjmij_laptop(conn)
+
+    korzen = _xml(conn)
+    kod = korzen.find("jpk:Naglowek/jpk:KodFormularza", namespaces=_NS)
+
+    assert kod.text == "JPK_ST"
+    assert kod.get("kodSystemowy") == "JPK_ST (1)"
+    assert kod.get("wersjaSchemy") == "1-2"
+    assert _tekst(korzen, "jpk:Naglowek/jpk:DataOd") == "2026-01-01"
+    assert _tekst(korzen, "jpk:Naglowek/jpk:DataDo") == "2026-12-31"
+    # ZnacznikST = 2 (ewidencja dla PKPiR), nie 1 (wykaz dla ryczałtu).
+    assert _tekst(korzen, "jpk:Podmiot1/jpk:ZnacznikST") == "2"
+
+
+# --- zakres roku ---
+
+
+def test_srodek_przyjety_po_koncu_roku_nie_wchodzi_do_pliku(conn):
+    """Ewidencja za 2026 r. opisuje stan na 31.12.2026. Środek przyjęty
+    w styczniu 2027 r. nie był wtedy w ewidencji."""
+    _przyjmij_laptop(conn, data_przyjecia=date(2027, 1, 15), data_nabycia=date(2027, 1, 10))
+
+    dane = st.zbierz(conn, 2026)
+
+    assert dane.wiersze == ()
+
+
+def test_srodek_z_lat_wczesniejszych_zostaje_w_ewidencji(conn):
+    """Ewidencja jest narastająca — środek przyjęty w 2026 r. jest w
+    pliku za 2027 r. tak samo jak w pliku za 2026 r."""
+    srodek_id = _przyjmij_laptop(conn)
+    _dopisz_odpisy(conn, srodek_id, {"2026-08": "150.00"})
+
+    dane = st.zbierz(conn, 2027)
+
+    assert len(dane.wiersze) == 1
+    assert dane.wiersze[0].odpisy_za_rok == Decimal("0")
+    assert dane.wiersze[0].odpisy_narastajaco == Decimal("150.00")
+
+
+# --- odmowa zamiast zgadywania ---
+
+
+def test_srodek_bez_danych_jpk_st_blokuje_generowanie(conn, cfg):
+    """Środek przyjęty przed migracją 0022 nie ma daty nabycia ani
+    sposobu nabycia. Program odmawia i mówi, którego środka to dotyczy —
+    nie wpisuje w deklarację daty przyjęcia w miejsce daty nabycia."""
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        "Stary sprzęt",
+        "487",
+        date(2026, 7, 20),
+        Decimal("6000.00"),
+        Decimal("0.30"),
+    )
+
+    with pytest.raises(st.BrakDanychSrodkaTrwalegoError) as e:
+        st.generuj(conn, cfg, 2026, data_wytworzenia=_ZNACZNIK)
+
+    komunikat = str(e.value)
+    assert f"id={srodek_id}" in komunikat
+    assert "Stary sprzęt" in komunikat
+    assert "data nabycia" in komunikat
+    assert "sposób nabycia" in komunikat
+    assert "rodzaj składnika" in komunikat
+    assert "uzupelnij" in komunikat
+
+
+def test_uzupelnienie_danych_odblokowuje_generowanie(conn, cfg):
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Stary sprzęt", "487", date(2026, 7, 20), Decimal("6000.00"), Decimal("0.30")
+    )
+
+    srodki_trwale.uzupelnij_dane_jpk_st(
+        conn,
+        srodek_id,
+        rodzaj_skladnika="srodek_trwaly",
+        data_nabycia=date(2026, 7, 15),
+        sposob_nabycia="F",
+    )
+    wynik = st.generuj(conn, cfg, 2026, data_wytworzenia=_ZNACZNIK)
+
+    WalidatorXSD(_XSD_SCIEZKA).waliduj_lub_wyjatek(wynik.xml_bytes)
+    assert _tekst(etree.fromstring(wynik.xml_bytes), "jpk:PKPIR/jpk:Wiersz/jpk:G_6") == "F"
+
+
+def test_uzupelnienie_zostawia_slad_w_dzienniku(conn):
+    """Wpisanie po latach daty nabycia do deklaracji musi być widoczne —
+    dziennik zapisuje stan przed i po."""
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Stary sprzęt", "487", date(2026, 7, 20), Decimal("6000.00"), Decimal("0.30")
+    )
+
+    srodki_trwale.uzupelnij_dane_jpk_st(conn, srodek_id, sposob_nabycia="D")
+
+    wpis = conn.execute(
+        "SELECT dane_przed, dane_po FROM dziennik_zdarzen "
+        "WHERE operacja = 'uzupelnienie_danych_jpk_st'"
+    ).fetchone()
+    assert wpis is not None
+    assert '"sposob_nabycia": null' in wpis[0]
+    assert '"sposob_nabycia": "D"' in wpis[1]
+
+
+def test_uzupelnienie_nie_kasuje_pol_ktorych_nie_podano(conn):
+    """`None` znaczy „nie ruszaj", nie „wyczyść" — inaczej uzupełnienie
+    jednego pola gubiłoby pozostałe."""
+    srodek_id = _przyjmij_laptop(conn)
+
+    srodki_trwale.uzupelnij_dane_jpk_st(conn, srodek_id, sposob_nabycia="S")
+
+    wiersz = conn.execute(
+        "SELECT rodzaj_skladnika, data_nabycia, sposob_nabycia, dokument_przyjecia "
+        "FROM srodek_trwaly WHERE id = ?",
+        (srodek_id,),
+    ).fetchone()
+    assert tuple(wiersz) == ("srodek_trwaly", "2026-07-15", "S", "OT/1/2026")
+
+
+@pytest.mark.parametrize(
+    "pole,wartosc",
+    [("rodzaj_skladnika", "srodek-trwaly"), ("sposob_nabycia", "X")],
+)
+def test_kod_spoza_slownika_schemy_odrzucany_przy_wpisie(conn, pole: str, wartosc: str):
+    """Literówka w kodzie ma paść przy przyjęciu środka, a nie rok
+    później przy walidacji XSD. `X` jest kodem prawdziwym — ale w
+    słowniku `TWykreslenie`, nie `TNabycia`; pomylenie tych dwóch jest
+    dokładnie tym błędem, który ta kontrola ma łapać."""
+    with pytest.raises(ValueError):
+        _przyjmij_laptop(conn, **{pole: wartosc})
+
+
+def test_nieznana_metoda_amortyzacji_konczy_sie_odmowa(conn):
+    """`CHECK` w migracji 0003 dopuszcza tylko amortyzację liniową, ale
+    gdyby baza przyszła skądinąd — generator nie zgaduje kodu ze
+    słownika `TMetodaAmortyzacji`."""
+    srodek_id = _przyjmij_laptop(conn)
+    conn.execute("PRAGMA ignore_check_constraints = ON")
+    conn.execute(
+        "UPDATE srodek_trwaly SET metoda_amortyzacji = 'degresywna' WHERE id = ?",
+        (srodek_id,),
+    )
+    conn.commit()
+
+    with pytest.raises(st.BrakDanychSrodkaTrwalegoError, match="TMetodaAmortyzacji"):
+        st.zbierz(conn, 2026)
+
+
+# --- G_18/G_19/G_20 (wykreślenie z ewidencji, dodane wraz ze zbyciem) ---
+
+
+def _laptop_zbyty(conn: sqlite3.Connection) -> int:
+    """Laptop przyjęty 20.07.2026, jedna rata (VIII) zaksięgowana, zbyty
+    20.09.2026 sprzedażą. `zaksieguj_odpis`/`zbadz_skladnik` wymagają
+    remanentu roku i otwartego miesiąca — stąd remanent w tej funkcji, a
+    nie w fixture `conn`, żeby pozostałe testy w tym pliku (które nie
+    znają zbycia) go nie potrzebowały."""
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    srodek_id = _przyjmij_laptop(conn)
+    srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-08")
+    srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-09")
+    srodki_trwale.zbadz_skladnik(
+        conn,
+        srodek_id,
+        data_zbycia=date(2026, 9, 20),
+        przyczyna="S",
+        dokument="Umowa sprzedaży z 20.09.2026",
+        przychod=Decimal("8000"),
+    )
+    return srodek_id
+
+
+def test_zbyty_skladnik_wypelnia_G18_G19_G20_i_przechodzi_walidacje(conn, cfg):
+    _laptop_zbyty(conn)
+
+    wynik = st.generuj(conn, cfg, 2026, data_wytworzenia=_ZNACZNIK)
+
+    WalidatorXSD(_XSD_SCIEZKA).waliduj_lub_wyjatek(wynik.xml_bytes)
+    korzen = etree.fromstring(wynik.xml_bytes)
+    assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_18") == "2026-09-20"
+    assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_19") == "S"
+    assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_20") == "Umowa sprzedaży z 20.09.2026"
+    # G_21 (numer KSeF zbycia) świadomie nieobsługiwany — `srodek_trwaly`
+    # nie trzyma numeru KSeF, więc element `KSeF` nie może się pojawić.
+    assert korzen.find("jpk:PKPIR/jpk:Wiersz/jpk:KSeF", namespaces=_NS) is None
+
+
+def test_niezbyty_skladnik_nie_ma_G18_G19_G20_ani_pustych_elementow(conn):
+    """Sekwencja G_18/G_19/G_20 jest w schemie opcjonalna — składnik bez
+    zbycia ma jej NIE MIEĆ w ogóle, a nie mieć puste elementy."""
+    _przyjmij_laptop(conn)
+
+    korzen = _xml(conn)
+
+    assert korzen.find("jpk:PKPIR/jpk:Wiersz/jpk:G_18", namespaces=_NS) is None
+    assert korzen.find("jpk:PKPIR/jpk:Wiersz/jpk:G_19", namespaces=_NS) is None
+    assert korzen.find("jpk:PKPIR/jpk:Wiersz/jpk:G_20", namespaces=_NS) is None
+    # Bajt w bajt: żaden z tagów G_18/G_19/G_20 nie ma prawa wystąpić w
+    # surowym XML-u składnika bez zbycia (nawet jako pusty element).
+    surowe = etree.tostring(korzen, encoding="unicode")
+    assert "G_18" not in surowe
+    assert "G_19" not in surowe
+    assert "G_20" not in surowe
+
+
+def test_zbycie_niekompletne_w_bazie_blokuje_generowanie(conn, cfg):
+    """`data_zbycia` bez `przyczyna_zbycia`/`dokument_zbycia` nie powinno
+    się zdarzyć przez `zbadz_skladnik` (zapisuje je zawsze razem), ale
+    generator ma się bronić, gdyby dane trafiły tam inną drogą — tak jak
+    przy metodzie amortyzacji."""
+    srodek_id = _przyjmij_laptop(conn)
+    conn.execute(
+        "UPDATE srodek_trwaly SET data_zbycia = ? WHERE id = ?",
+        ("2026-09-20", srodek_id),
+    )
+    conn.commit()
+
+    with pytest.raises(st.BrakDanychSrodkaTrwalegoError) as e:
+        st.generuj(conn, cfg, 2026, data_wytworzenia=_ZNACZNIK)
+
+    komunikat = str(e.value)
+    assert f"id={srodek_id}" in komunikat
+    assert "przyczyna zbycia" in komunikat
+    assert "numer dokumentu wykreślenia" in komunikat
+
+
+def test_kod_przyczyny_zbycia_spoza_slownika_blokuje_generowanie(conn, cfg):
+    """`przyczyna_zbycia` ma CHECK w migracji 0024 dopuszczający tylko
+    kody `TWykreslenie` — gdyby ktoś go obszedł, generator nie ma
+    wpuścić nieznanego kodu do deklaracji."""
+    srodek_id = _przyjmij_laptop(conn)
+    conn.execute("PRAGMA ignore_check_constraints = ON")
+    conn.execute(
+        "UPDATE srodek_trwaly SET data_zbycia = ?, przyczyna_zbycia = ?, "
+        "dokument_zbycia = ? WHERE id = ?",
+        ("2026-09-20", "Z", "Umowa", srodek_id),
+    )
+    conn.commit()
+
+    with pytest.raises(st.BrakDanychSrodkaTrwalegoError, match="TWykreslenie"):
+        st.zbierz(conn, 2026)

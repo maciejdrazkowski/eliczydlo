@@ -1,0 +1,154 @@
+"""Wspólne dla ekranów kartotek, ksiąg handlowych i centrum:
+operacja lokalna z jednorazowym tokenem i drobne reguły wejścia.
+
+Trasa definiuje `wykonaj(kon)` WEWNĄTRZ swojego ciała (tak jak
+`trasy/pulpit.py`), bo to ona woła `klienci.polecenia.*` — reguła 14 i
+test liczą wywołania adaptera w kodzie trasy. Ten moduł nie woła
+adaptera, tylko pilnuje drogi: tor księgowy (404), token operacji
+(`operacje.jednorazowo`), odmowa jako wynik (nie wyjątek) i fragment HTMX.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+
+from fastapi import HTTPException, Request
+from fastapi.responses import Response
+
+from eliczydlo.web import operacje
+from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, sprawdz_potwierdzenie, strona_ekranu
+from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
+from eliczydlo.web.strony import SZABLONY
+
+
+def data_z_napisu(tekst: str | None, domyslna: date, nazwa: str = "data") -> date:
+    """Data z zapytania (`?na_dzien=`); brak = `domyslna`, zły napis to 400."""
+    if tekst is None or not tekst.strip():
+        return domyslna
+    try:
+        return date.fromisoformat(tekst.strip())
+    except ValueError as blad:
+        raise HTTPException(status_code=400, detail=f"Zła data w polu „{nazwa}”: {tekst!r} (oczekiwano RRRR-MM-DD).") from blad
+
+
+def wybor_z(wartosc: str, dozwolone: Iterable[str], nazwa: str) -> str:
+    """Wartość pola wyboru musi być jedną z `dozwolone` (400 w innym razie)."""
+    if wartosc not in tuple(dozwolone):
+        raise HTTPException(status_code=400, detail=f"Pole „{nazwa}”: niedozwolona wartość {wartosc!r}.")
+    return wartosc
+
+
+def uzupelnij(pola: dict[str, str]) -> None:
+    """Odmowa z listą pustych pól obowiązkowych (wzór okna: „Uzupełnij: …”).
+    `pola`: etykieta → wpisany tekst."""
+    brakujace = [etykieta for etykieta, tekst in pola.items() if not tekst.strip()]
+    if brakujace:
+        raise ValueError("Uzupełnij: " + ", ".join(brakujace) + ".")
+
+
+def potwierdz(wpisane: str, fraza: str) -> None:
+    """Pisemne potwierdzenie wewnątrz operacji (`ekrany.sprawdz_potwierdzenie`),
+    z odmową jako `ValueError`: wynik operacji trafia do fragmentu strony
+    (klasa `blad`), a nie do odpowiedzi 400, której HTMX nie wyświetla."""
+    try:
+        sprawdz_potwierdzenie(wpisane, fraza)
+    except HTTPException as blad:
+        raise ValueError(f"{blad.detail} Wpisz dokładnie: {fraza}") from None
+
+
+@dataclass(frozen=True)
+class Wynik:
+    """Wynik operacji z blokiem tekstu do skopiowania (np. tekst do ręcznego
+    wklejenia do config.toml), pokazywanym w `<pre>`."""
+
+    linie: tuple[str, ...]
+    blok: str = ""
+
+
+def uruchom(
+    request: Request,
+    ekran: Ekran,
+    *,
+    operacja: str,
+    tytul: str,
+    token: str,
+    wykonaj: Callable[[KontekstEkranu], str | Sequence[str] | Wynik],
+    odswiez: str = "",
+) -> Response:
+    """Operacja lokalna najwyżej raz na `token` (powtórka dostaje wynik
+    pierwszego wykonania). Odmowa operacji jest wynikiem (klasa `blad`),
+    a nie 500. `odswiez` = adres widoku do przeładowania po zmianie."""
+    with otworz(request, ekran) as kon:
+
+        def zrob() -> dict[str, object]:
+            wynik = wykonaj(kon)
+            if isinstance(wynik, Wynik):
+                return {"linie": list(wynik.linie), "blok": wynik.blok}
+            return {"linie": [wynik] if isinstance(wynik, str) else list(wynik)}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, operacja, token, zrob)
+    return SZABLONY.TemplateResponse(
+        request,
+        "kartoteki/_wynik.html",
+        {
+            "tytul": tytul,
+            "linie": wynik.get("linie", []),
+            "blok": wynik.get("blok", ""),
+            "blad": wynik.get("blad", ""),
+            "powtorka": stan == "powtorka",
+            "odswiez": odswiez if "blad" not in wynik else "",
+        },
+        status_code=409 if stan == "w_toku" else 200,
+    )
+
+
+KOLUMNY_HISTORII = (
+    Kolumna("ts", "Czas"),
+    Kolumna("operacja", "Operacja"),
+    Kolumna("dane", "Dane po zmianie"),
+)
+
+
+def fragment_historii(request: Request, wpisy: Iterable[object], pusty: str) -> Response:
+    """Fragment HTMX z historią encji (`WpisHistorii`: `ts`, `operacja`,
+    `dane_po` — napisy z dziennika zdarzeń, bez przetwarzania)."""
+    wiersze = [
+        {"ts": str(w.ts), "operacja": str(w.operacja), "dane": "" if w.dane_po is None else str(w.dane_po)}  # type: ignore[attr-defined]
+        for w in wpisy
+    ]
+    return SZABLONY.TemplateResponse(
+        request, "kartoteki/_historia.html", {"kolumny": KOLUMNY_HISTORII, "wiersze": wiersze, "pusty": pusty}
+    )
+
+
+def plik_po_operacji(
+    request: Request,
+    ekran: Ekran,
+    *,
+    operacja: str,
+    tytul: str,
+    token: str,
+    wykonaj: Callable[[KontekstEkranu], Path],
+    wroc: str,
+) -> Response:
+    """Operacja lokalna najwyżej raz na `token`, której wynikiem jest plik
+    (adapter zwraca jego ścieżkę): odpowiedź to załącznik. Ścieżka pochodzi
+    z adaptera (i jest zapamiętana pod tokenem, więc powtórka oddaje ten
+    sam plik bez ponownego generowania), nigdy z formularza; poza
+    katalogami danych podmiotu strona go nie odda (403). Odmowa operacji
+    to strona z komunikatem (409), nie załącznik."""
+    with otworz(request, ekran) as kon:
+
+        def zrob() -> dict[str, object]:
+            return {"sciezka": str(wykonaj(kon))}
+
+        wynik, _stan = operacje.jednorazowo(kon.ust, operacja, token, zrob)
+        korzenie = dozwolone_korzenie(kon.cfg)
+    if "blad" in wynik:
+        return strona_ekranu(
+            request, kon, "kartoteki/_blad_strony.html", {"tytul": tytul, "blad": wynik["blad"], "wroc": wroc}, status=409
+        )
+    return odpowiedz_plikiem(Path(str(wynik["sciezka"])), korzenie=korzenie)

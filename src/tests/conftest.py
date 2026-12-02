@@ -1,0 +1,368 @@
+import sys
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+from types import ModuleType
+from typing import NamedTuple
+
+# src/ na sys.path, żeby `import eliczydlo` działało bez instalacji —
+# w praktyce pakiet jest zainstalowany editable (`pip install -e .`),
+# ale to nie zaszkodzi w innych środowiskach uruchomieniowych.
+sys.path.insert(0, str(Path(__file__).parent.parent))
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+# Katalog spakowanych schem XSD — dokładnie ten sam sposób
+#: wyliczenia, którego produkcyjny kod używa domyślnie (`core.config.
+#: SCHEMATY_XSD_DOMYSLNE`), zaimportowany, NIE policzony tu jeszcze raz z
+#: osobna. Wcześniej trzydzieści trzy pliki testowe budowały tę samą
+#: ścieżkę same (`REPO_ROOT / "src" / "tests" / "xsd"`) — gdy ten katalog
+#: się przeniósł (schemy leżą teraz w pakiecie, nie pod `tests/`), wszystkie
+#: trzydzieści trzy kopie trzeba było naprawiać naraz. Jedna nazwana stała
+#: tutaj ma sprawić, że kolejna przeprowadzka jest jedną linijką, nie
+#: trzydziestoma trzema. `core.config` nie zależy od Qt.
+from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE as XSD_DIR  # noqa: E402
+
+import importlib.util  # noqa: E402
+
+import httpx  # noqa: E402
+import pytest  # noqa: E402
+
+from eliczydlo.podatki import rejestr_regul, stawki  # noqa: E402
+from eliczydlo.uslugi import inicjacja, rejestr_podmiotow  # noqa: E402
+
+# Fikstury i zapadki Qt (pomost sygnałów, zapadka okien, QSettings pod
+# katalogiem tymczasowym, krój pisma, domknięcie obiektów Qt) leżą w
+# `tests/gui/fikstury_qt.py` i ładują się TYLKO, gdy PySide6 jest
+# zainstalowany. Serwer bez extras `gui` zbiera
+# wtedy testy bez importu Qt, a każdy plik testów GUI pomija się sam
+# (`pytest.importorskip("PySide6")` + marker `gui`, nadane skryptem
+# `scripts/oznacz_testy_gui.py`). W venv z PySide6 wtyczka ładuje się
+# zawsze, więc autouse działa jak przed rozdziałem.
+PYSIDE6_DOSTEPNY = importlib.util.find_spec("PySide6") is not None
+pytest_plugins = ["tests.gui.fikstury_qt"] if PYSIDE6_DOSTEPNY else []
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Testy z markerem `windows` (prawdziwe DPAPI, `schtasks`) poza
+    Windows są POMIJANE z jawnym powodem, a nie cicho odznaczane: licznik
+    „skipped” w raporcie serwera ma pokazać, ile dowodu zostało na
+    laptopie."""
+    if sys.platform == "win32":
+        return
+    powod = pytest.mark.skip(
+        reason=f"wymaga Windows (DPAPI/schtasks), a system to {sys.platform}"
+    )
+    for item in items:
+        if "windows" in item.keywords:
+            item.add_marker(powod)
+
+
+#: NIP używany w testach jako podmiot bazy. Ten sam co w `config.toml`
+#: właściciela — testy budują konfigurację z tą wartością, więc koperta i
+#: wiersz `podmiot` muszą się zgadzać, inaczej `uslugi.wejscie.operacja`
+#: słusznie odmówi.
+NIP_TESTOWY = "1122003017"
+
+
+def oznacz_podmiot(conn, nip: str = NIP_TESTOWY, nazwa: str = "Testowa") -> None:
+    """Zapisuje właściciela bazy w świeżo zmigrowanej bazie testowej.
+
+    Każdy test mutujący tego potrzebuje, bo warstwa usług odmawia pracy
+    na bazie bez zapisanego podmiotu. Osobna funkcja zamiast
+    fixture, bo połowa testów buduje bazę własnym `db.polacz` + `db.
+    migruj` w miejscu, a nie przez wspólny fixture."""
+    from eliczydlo.core import podmiot as core_podmiot
+    from eliczydlo.core.transakcja import transakcja
+
+    if core_podmiot.wczytaj(conn) is not None:
+        return
+    with transakcja(conn):
+        core_podmiot.zapisz_podmiot(conn, nip, nazwa)
+
+
+def wstaw_rachunek_wlasny_domyslny(
+    conn,
+    *,
+    iban: str = "PL61109010140000071219812874",
+    nazwa_banku: str | None = "Bank Testowy",
+    wlasciciel_nazwa: str = "Testowa",
+) -> None:
+    """Zapisuje domyślny, aktywny rachunek bankowy WŁASNY (kartoteka
+    `rachunek_bankowy`, migracja 0026) w świeżo zmigrowanej bazie
+    testowej.
+
+    Każdy test wystawiający fakturę sprzedaży (`faktury.wystaw.wystaw`)
+    tego potrzebuje od migracji 0027 — bez domyślnego rachunku funkcja
+    odmawia `BrakDomyslnegoRachunkuError` (faktura bez
+    numeru rachunku nie jest wezwaniem do zapłaty). Osobna funkcja
+    zamiast fixture, z tego samego powodu co `oznacz_podmiot` obok: duża
+    część testów buduje bazę własnym `db.polacz` + `db.migruj` w
+    miejscu, nie przez wspólny fixture."""
+    conn.execute(
+        "INSERT INTO rachunek_bankowy "
+        "(wlasciciel_typ, wlasciciel_nazwa, iban, nazwa_banku, zrodlo, aktywny, domyslny) "
+        "VALUES ('wlasny', ?, ?, ?, 'recznie', 1, 1)",
+        (wlasciciel_nazwa, iban, nazwa_banku),
+    )
+    conn.commit()
+
+
+def kontekst_testowy(reason: str = "test", nip: str = NIP_TESTOWY):
+    """Koperta kontekstu do wywołań warstwy usług w testach."""
+    from eliczydlo.core.kontekst import Kontekst
+
+    return Kontekst.nowy(entity_id=nip, source="test", reason=reason)
+
+
+@pytest.fixture
+def kontekst():
+    return kontekst_testowy()
+
+
+class SiecZablokowanaError(httpx.ConnectError):
+    """Test w domyślnym biegu spróbował wyjść na prawdziwą sieć przez
+    `httpx`. Patrz komunikat wyjątku — mówi, co z tym zrobić.
+
+    Dziedziczy PO `httpx.ConnectError` (czyli po `httpx.HTTPError`)
+    CELOWO, nie przez przypadek: pierwsza wersja tej blokady dziedziczyła
+    po zwykłym `RuntimeError` i wieszała test GUI
+    (`test_pelne_wystawienie_z_mockiem_ksef_przez_kreator`) zamiast go
+    ładnie wywalić. Powód: `kontrahenci.bialalista.sprawdz` produkcyjnie
+    łapie `except (httpx.HTTPError, ValueError)` i przy awarii sieci
+    ZWRACA wynik z ustawionym `blad` zamiast rzucać — to jest świadoma
+    zasada „weryfikacja ostrzega, nigdy nie blokuje". `RuntimeError` tej
+    klauzuli nie trafiał, więc leciał NIEOBSŁUŻONY przez `faktury.wystaw`
+    w wątku roboczym GUI, którego pętla zdarzeń nie miała co z nim zrobić.
+    Jako `httpx.ConnectError` blokada wygląda dla takiego kodu DOKŁADNIE
+    jak prawdziwa awaria sieci — czyli tak, jak zachowywał się ten kod
+    zawsze wcześniej, zanim ktoś w teście zapomniał podstawić klienta."""
+
+
+def _komunikat_blokady_sieci(url: object) -> str:
+    return (
+        f"SIEĆ ZABLOKOWANA W TEŚCIE: próba połączenia z {url}.\n"
+        "Domyślny bieg pytest ma być offline i deterministyczny (patrz "
+        "`src/tests/POMINIETE.md`). Rozstrzygnij, co ten test naprawdę "
+        "sprawdza:\n"
+        "  * logikę programu -> podstaw odpowiedź, np. "
+        "`httpx.Client(transport=httpx.MockTransport(handler))` albo "
+        "wstrzyknięcie `client=` (wzorzec: "
+        "`tests/test_biala_lista_rachunek.py`);\n"
+        "  * realną integrację z zewnętrznym serwerem -> oznacz test "
+        "właściwym markerem (`ksef_test` / `siec_test` / `rclone_test`) "
+        "i dopisz go do tabeli w `src/tests/POMINIETE.md`."
+    )
+
+
+@pytest.fixture(autouse=True)
+def _zablokuj_siec_httpx(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch):
+    """Blokuje realne wyjście w sieć przez `httpx` w KAŻDYM teście, żeby
+    domyślny bieg bramki nie chodził po sieci do cudzych serwerów (m.in.
+    `wl-api.mf.gov.pl`) — patrz `src/tests/POMINIETE.md`.
+
+    Testy oznaczone markerem `ksef_test`/`siec_test`/`rclone_test` mają
+    sieć wychodzić ŚWIADOMIE (i tak nie startują w domyślnym biegu, bo
+    `addopts` je wyklucza — patrz `pyproject.toml`), więc blokady dla
+    nich nie zakładamy.
+
+    Patchowany jest transport niskiego poziomu (`HTTPTransport` /
+    `AsyncHTTPTransport` z `httpx`) — dokładnie ten, którego `httpx.
+    Client`/`AsyncClient` używa domyślnie, gdy nikt nie poda własnego
+    `transport=`. Test, który jawnie podstawia `httpx.MockTransport`
+    (tak jak większość testów tego repo), tej blokady w ogóle nie mija —
+    nie dotyka jej."""
+    if request.node.get_closest_marker("ksef_test"):
+        return
+    if request.node.get_closest_marker("siec_test"):
+        return
+    if request.node.get_closest_marker("rclone_test"):
+        return
+
+    def zablokowany_sync(self, req: httpx.Request) -> httpx.Response:
+        raise SiecZablokowanaError(_komunikat_blokady_sieci(req.url), request=req)
+
+    async def zablokowany_async(self, req: httpx.Request) -> httpx.Response:
+        raise SiecZablokowanaError(_komunikat_blokady_sieci(req.url), request=req)
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", zablokowany_sync)
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", zablokowany_async)
+
+
+@pytest.fixture(autouse=True)
+def _rejestr_podmiotow_pod_tmp(tmp_path_factory, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Rejestr podmiotow wskazany na katalog tymczasowy w KAZDYM tescie.
+
+    Bez tego `uslugi.rejestr_podmiotow.sciezka_rejestru` wraca do
+    `%APPDATA%/eliczydlo/podmioty.toml`, czyli do PRAWDZIWEGO rejestru
+    wlasciciela: test okna karmilby przelacznik podmiotu jego firmami, a
+    zielony wynik zalezalby od tego, co ma na dysku ten, kto uruchamia
+    testy. `rejestr_podmiotow._bezpieczna_pod_pytest` broni tylko ZAPISU
+    — odczyt trzeba odciac tutaj.
+
+    Fixture jest autouse i zwraca sciezke, wiec test, ktory rejestru
+    potrzebuje (przelacznik, `+ Dodaj podmiot`), bierze go argumentem i
+    dopisuje wpisy, zamiast ustawiac zmienna samemu."""
+    plik = tmp_path_factory.mktemp("rejestr") / "podmioty.toml"
+    monkeypatch.setenv(rejestr_podmiotow.ZMIENNA_REJESTR, str(plik))
+    return plik
+
+
+# ---------------------------------------------------------------------------
+# Dwa podmioty obok siebie — JDG i spolka (odbiór)
+# ---------------------------------------------------------------------------
+
+#: NIP drugiego podmiotu. Rozny od `NIP_TESTOWY` na kazdej pozycji poza
+#: dwiema — porownanie sciezek, ktore myli sie o jedna cyfre, ma tu
+#: czerwieniec, a nie przechodzic „na oko".
+NIP_TESTOWY_SPOLKA = "1132988884"
+
+#: Data rozpoczecia obu podmiotow fixture'a. Ta sama dla obu CELOWO: gdyby
+#: roznily sie data, czesc rozdzielen (nazwa zrzutu niesie znacznik czasu,
+#: nie date rozpoczecia) mogloby wyjsc zielono z powodu, ktorego test nie
+#: mierzy.
+DATA_ROZPOCZECIA_TESTOWA = date(2026, 1, 1)
+
+#: Czym testy wypelniaja pola „DO UZUPELNIENIA" swiezego `config.toml`.
+#: Klucz to nazwa pola w pliku, wartosc to napis, ktory ma tam stanac.
+#:
+#: Wypelnienie idzie przez podmiane `klucz = ""` w TEKSCIE pliku, a nie
+#: przez zbudowanie wlasnego configu obok szablonu: podmiot fixture'a ma
+#: byc tym samym plikiem, ktory dostaje wlasciciel po `podmiot zaloz`, z
+#: uzupelnionymi polami — a nie jego rownolegla wersja, ktora rozjedzie
+#: sie z szablonem przy pierwszej jego zmianie.
+_UZUPELNIENIA_KONFIGURACJI: dict[str, str] = {
+    "adres": "ul. Testowa 1, 00-001 Testowo",
+    "kod_urzedu_skarbowego": "0202",
+    # galaz JDG
+    "imie": "Jan",
+    "nazwisko": "Testowy",
+    "data_urodzenia": "1990-01-01",
+    "kwota_przychodu_2024": "12345.67",
+    # galaz spolki
+    "krs": "0000123456",
+    "kapital_zakladowy": "5000.00",
+    "koniec": "2026-12-31",
+    # obie galezie maja `email`, w roznych sekcjach
+    "email": "eliczydlo@example.test",
+}
+
+
+def uzupelnij_braki_konfiguracji(plik_config: Path) -> None:
+    """Wypelnia w `config.toml` pola, ktore procedura startu zostawia
+    puste jako „DO UZUPELNIENIA".
+
+    Bez tego kroku podmiot fixture'a nie jest podmiotem gotowym do pracy,
+    tylko podmiotem sprzed pierwszej czynnosci wlasciciela — a test
+    izolacji ma mierzyc dwie firmy, ktore program obsluguje, nie dwie
+    firmy, ktorym odmawia z tego samego powodu.
+
+    Na koncu pyta `inicjacja.braki_konfiguracji` i ODMAWIA, gdy cos
+    zostalo. Pole dopisane kiedys do listy wymaganych ma zatrzymac
+    fixture tutaj, z nazwa tego pola — a nie wyjsc pol biegu pozniej jako
+    `KonfiguracjaError` w tescie, ktory o konfiguracji nie mowi nic."""
+    from eliczydlo.core import config as core_config
+
+    tekst = plik_config.read_text(encoding="utf-8")
+    for klucz, wartosc in _UZUPELNIENIA_KONFIGURACJI.items():
+        tekst = tekst.replace(f'{klucz} = ""', f'{klucz} = "{wartosc}"')
+    plik_config.write_text(tekst, encoding="utf-8")
+
+    cfg = core_config.wczytaj(sciezka_config=plik_config)
+    braki = inicjacja.braki_konfiguracji(cfg)
+    if braki:
+        raise AssertionError(
+            f"Fixture nie umie wypelnic pol {', '.join(braki)} w {plik_config}. "
+            "Dopisz je do `_UZUPELNIENIA_KONFIGURACJI` w conftest — inaczej "
+            "podmiot testowy jest podmiotem, ktoremu program odmawia pracy."
+        )
+
+
+class DwaPodmioty(NamedTuple):
+    """Dwie firmy zalozone PROCEDURA, obok siebie.
+
+    `jdg` prowadzi KPiR, `spolka` pelne ksiegi rachunkowe — to nie jest
+    ozdoba, tylko scenariusz: JDG obok spolki z o.o. Dwa podmioty tej samej formy
+    dowiodlyby izolacji dwoch kopii tego samego, a nie izolacji dwoch
+    roznych firm.
+
+    `sekrety_wspolne` jest WSPOLNYM, BEZWZGLEDNYM katalogiem sekretow obu
+    — tak wyglada instalacja wlasciciela i tak wyglada `config.toml`
+    skopiowany z jednej firmy do drugiej. To jest uklad, w ktorym przeciek
+    sekretow jest realny; osobne katalogi sekretow
+    rozdzielilyby je bez udzialu kodu, ktory ma to rozdzielac."""
+
+    jdg: inicjacja.WynikZalozenia
+    spolka: inicjacja.WynikZalozenia
+    rejestr: Path
+    sekrety_wspolne: Path
+
+
+@pytest.fixture
+def dwa_podmioty_jdg_i_spolka(tmp_path, _rejestr_podmiotow_pod_tmp) -> DwaPodmioty:
+    """JDG i spolka z o.o. obok siebie: dwa katalogi, dwa `config.toml`,
+    dwie bazy, jeden rejestr, jeden wspolny katalog sekretow.
+
+    Oba podmioty powstaja przez `uslugi.inicjacja.zaloz_podmiot`, czyli
+    procedure PRODUKCYJNA, a nie przez recznie napisany `Konfiguracja`.
+    Fixture zbudowany recznie sprawdzalby, czy kod zgadza sie z ta
+    fikstura; ten sprawdza, co dostaje wlasciciel po `podmiot zaloz`."""
+    rejestr = _rejestr_podmiotow_pod_tmp
+    sekrety_wspolne = tmp_path / "sekrety-wspolne"
+    sekrety_wspolne.mkdir()
+
+    def _zaloz(katalog: str, nip: str, nazwa: str, forma: str):
+        wynik = inicjacja.zaloz_podmiot(
+            tmp_path / katalog,
+            kontekst=kontekst_testowy(reason="odbior", nip=nip),
+            nip=nip,
+            nazwa=nazwa,
+            data_rozpoczecia=DATA_ROZPOCZECIA_TESTOWA,
+            sekrety_katalog=sekrety_wspolne.as_posix(),
+            rejestr=rejestr,
+            forma_prawna=forma,
+        )
+        uzupelnij_braki_konfiguracji(wynik.plik_config)
+        return wynik
+
+    return DwaPodmioty(
+        jdg=_zaloz("firma-jdg", NIP_TESTOWY, "Firma JDG", "jdg"),
+        spolka=_zaloz("firma-spolka", NIP_TESTOWY_SPOLKA, "Firma Spolka", "sp_zoo"),
+        rejestr=rejestr,
+        sekrety_wspolne=sekrety_wspolne,
+    )
+
+
+@pytest.fixture
+def atrapa_2027(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    """ATRAPA modułu stawek 2027 i reguł rejestru ZUS od 2027-02-01 (modułu
+    `stawki_2027` jeszcze nie ma, czeka na obwieszczenie MF). Wartości są
+    CELOWO inne niż w `stawki_2026` (stawka 20%, limit odliczenia 250 zł,
+    składki społeczne 100 zł miesięcznie), żeby test padał, gdy silnik policzy
+    2027 modułem 2026. Nie są danymi podatkowymi. Zwraca moduł atrapy, żeby
+    test mógł nadpisać pojedynczą stałą."""
+    modul = ModuleType("stawki_2027_atrapa")
+    modul.PIT_LINIOWY_STAWKA = Decimal("0.20")  # type: ignore[attr-defined]
+    modul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY = Decimal("250.00")  # type: ignore[attr-defined]
+    modul.SKLADKI_SPOLECZNE_Z_DZIALALNOSCI = Decimal("100.00")  # type: ignore[attr-defined]
+    prawdziwy = stawki.pobierz_modul_stawek
+
+    def pobierz(rok: int) -> ModuleType:
+        return modul if rok == 2027 else prawdziwy(rok)
+
+    monkeypatch.setattr(stawki, "pobierz_modul_stawek", pobierz)
+    atrapy_regul = tuple(
+        rejestr_regul.Regula(
+            klucz=klucz,
+            wartosc=Decimal(kwota),
+            obowiazuje_od=date(2027, 2, 1),
+            obowiazuje_do=date(2028, 1, 31),
+            zrodlo="ATRAPA TESTOWA, nie jest przepisem ani komunikatem ZUS",
+        )
+        for klucz, kwota in (
+            (rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM, "450.00"),
+            (rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ, "5000.00"),
+        )
+    )
+    monkeypatch.setattr(rejestr_regul, "REGULY", rejestr_regul.REGULY + atrapy_regul)
+    return modul

@@ -1,0 +1,72 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import tabela, komunikat, wybor_roku, potwierdzenie_nieodwracalne, plakietka with context %}
+{% block tytul %}Zamknięcia{% endblock %}
+{% block naglowek_tytul %}Zamknięcia {{ rok }}{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
+{% block podtytul %}<p class="podtytul">Pieczęć miesiąca i roku w księdze przychodów i rozchodów.</p>{% endblock %}
+{% block akcje %}{% if kpir %}{{ wybor_roku(rok, lata) }}{% endif %}{% endblock %}
+{% block tresc %}
+{% include "operacje/_wynik_strony.html" %}
+{% if not kpir %}
+<section aria-labelledby="naglowek-handlowe">
+  <div class="karta-naglowek"><h2 id="naglowek-handlowe"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#klodka"/></svg>Księgi handlowe</h2></div>
+  {{ komunikat("uwaga", "Podmiot prowadzi księgi handlowe: pieczęć miesiąca i roku dotyczy toru KPiR. Miękkie domknięcie miesiąca spółki jest w kroku „Zamknięcie” rozliczenia miesiąca.") }}
+</section>
+{% else %}
+
+<section aria-labelledby="naglowek-miesiac">
+  <div class="karta-naglowek">
+    <h2 id="naglowek-miesiac"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#kalendarz"/></svg>Miesiąc</h2>
+    {% if miesiace %}{{ plakietka("ok" if mozna_zamknac_miesiac else "uwaga", "gotowy do zamknięcia" if mozna_zamknac_miesiac else "wymaga uwagi") }}{% endif %}
+  </div>
+  {% if miesiace %}
+  <nav class="segmenty wybor-roku" aria-label="Miesiąc">
+    {% for m in miesiace_wybor %}<a href="{{ m.adres }}" title="{{ m.nazwa }}" aria-label="{{ m.nazwa }}"{% if m.aktywna %} aria-current="page" class="aktywna"{% endif %}>{{ m.etykieta }}</a>{% endfor %}
+  </nav>
+  {{ tabela(kolumny_krokow, kroki, "Brak kroków.", "kroki-miesiaca") }}
+  {{ komunikat("ok" if mozna_zamknac_miesiac else "uwaga", werdykt) }}
+  {% if mozna_zamknac_miesiac %}
+  {{ potwierdzenie_nieodwracalne(
+      "/zamkniecia/miesiac", token_miesiac, "Zamknij miesiąc " ~ okres,
+      ["Pieczętuje treść księgi tego miesiąca i blokuje dalszą edycję jego wpisów.",
+       "Program nie ma funkcji cofającej zamknięcie miesiąca — poprawka wymaga storna."],
+      fraza_miesiac, "Zamknij miesiąc", [("okres", okres), ("rok", rok)]) }}
+  {% elif furtka %}
+  <form method="post" action="/zamkniecia/miesiac-mimo-ostrzezen" class="nieodwracalne">
+    <h3>Zamknij miesiąc {{ okres }} mimo ostrzeżeń</h3>
+    <p>Program tylko PODEJRZEWA, nie WIE — i nie ma gdzie zapisać „obejrzałem, w porządku”. Zamknięcie mimo ostrzeżeń zapisze w dzienniku, wbrew czemu poszło.</p>
+    <ul>{% for opis in problemy_obchodzalne %}<li>{{ opis }}</li>{% endfor %}</ul>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_mimo }}">
+    <input type="hidden" name="okres" value="{{ okres }}">
+    <input type="hidden" name="rok" value="{{ rok }}">
+    <label for="uzasadnienie">Uzasadnienie (wymagane) — co sprawdziłeś</label>
+    <textarea id="uzasadnienie" name="uzasadnienie" rows="3" required></textarea>
+    <label for="potwierdzenie-mimo">Aby potwierdzić, wpisz: <code>{{ fraza_miesiac }}</code></label>
+    <input type="text" id="potwierdzenie-mimo" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button type="submit" class="nieodwracalny">Zamknij mimo ostrzeżeń</button>
+  </form>
+  {% endif %}
+  {% else %}
+  <p class="pusty-stan"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#kalendarz"/></svg>Rok {{ rok }} nie ma jeszcze żadnych wpisów KPIR — nie ma czego zamykać.</p>
+  {% endif %}
+</section>
+
+<section aria-labelledby="naglowek-rok">
+  <div class="karta-naglowek">
+    <h2 id="naglowek-rok"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#klodka"/></svg>Rok {{ rok }}</h2>
+    {{ plakietka("ok" if mozna_zamknac_rok else "uwaga", "gotowy do zamknięcia" if mozna_zamknac_rok else "wymaga uwagi") }}
+  </div>
+  {{ tabela(kolumny_roku, warunki_roku, "Brak danych.", "warunki-roku") }}
+  {{ komunikat("ok" if mozna_zamknac_rok else "uwaga", werdykt_roku) }}
+  <p>Remanent początkowy i końcowy wpisuje się na ekranie <a href="/remanenty?rok={{ rok }}">Remanenty</a>.</p>
+  {% if mozna_zamknac_rok %}
+  {{ potwierdzenie_nieodwracalne(
+      "/zamkniecia/rok", token_rok, "Zamknij rok " ~ rok,
+      ["Pieczętuje dochód roczny i oba remanenty.",
+       "Program nie ma funkcji cofającej zamknięcie roku ani otwierającej z powrotem żaden z jego miesięcy."],
+      fraza_rok, "Zamknij rok", [("rok", rok)]) }}
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

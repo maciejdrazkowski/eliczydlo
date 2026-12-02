@@ -1,0 +1,45 @@
+{#- Pola formularzy kartotek. Import: {% from "kartoteki/_pola.html" import pole, wybor, formularz with context %}
+    Szablony nie liczą (reguła 16): wartości i opcje przychodzą z trasy jako napisy. -#}
+
+{% macro pole(nazwa, etykieta, wartosc="", wymagane=True, podpowiedz="", typ="text", prefiks="", tryb="", wzorzec="") %}
+<p class="pole"><label for="{{ prefiks ~ nazwa }}">{{ etykieta }}</label>
+<input type="{{ typ }}" id="{{ prefiks ~ nazwa }}" name="{{ nazwa }}" value="{{ wartosc }}"{% if wymagane %} required{% endif %}{% if podpowiedz %} placeholder="{{ podpowiedz }}"{% endif %}{% if tryb %} inputmode="{{ tryb }}"{% endif %}{% if wzorzec %} pattern="{{ wzorzec }}"{% endif %} autocomplete="off"></p>
+{% endmacro %}
+
+{#- Wybór z listy. `opcje` = lista par (wartość, etykieta). Do 6 opcji: przełącznik
+    segmentowy (radio, bez rozwijanej listy; `required`, żeby brak wyboru nie wysłał
+    pola w ogóle); więcej: <select>. -#}
+{% macro wybor(nazwa, etykieta, opcje, wybrana="", prefiks="", wymagane=True) %}
+{% if opcje|length <= 6 %}
+<fieldset class="pole wybor-segmenty"><legend>{{ etykieta }}</legend>
+  <div class="segmenty-radio">
+    {% for wartosc, napis in opcje %}<label><input type="radio" name="{{ nazwa }}" value="{{ wartosc }}"{% if wymagane %} required{% endif %}{% if wartosc == wybrana or (not wybrana and loop.first) %} checked{% endif %}><span>{{ napis }}</span></label>{% endfor %}
+  </div>
+</fieldset>
+{% else %}
+<p class="pole"><label for="{{ prefiks ~ nazwa }}">{{ etykieta }}</label>
+<select id="{{ prefiks ~ nazwa }}" name="{{ nazwa }}">
+  {% for wartosc, napis in opcje %}<option value="{{ wartosc }}"{% if wartosc == wybrana %} selected{% endif %}>{{ napis }}</option>{% endfor %}
+</select></p>
+{% endif %}
+{% endmacro %}
+
+{#- Zaznaczane pola wielokrotnego wyboru: `opcje` = lista par (wartość, etykieta). -#}
+{% macro zaznaczane(nazwa, etykieta, opcje) %}
+<fieldset class="pole zaznaczane"><legend>{{ etykieta }}</legend>
+  <div class="zaznaczane-lista">
+  {% for wartosc, napis in opcje %}<label class="zaznacz"><input type="checkbox" name="{{ nazwa }}" value="{{ wartosc }}"> {{ napis }}</label>{% endfor %}
+  </div>
+</fieldset>
+{% endmacro %}
+
+{#- Formularz operacji lokalnej z jednorazowym tokenem; treść pól w {% call %}. -#}
+{% macro formularz(akcja, cel, token, przycisk) %}
+<form method="post" action="{{ akcja }}" hx-post="{{ akcja }}" hx-target="#{{ cel }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="token_operacji" value="{{ token }}">
+  {{ caller() }}
+  <button type="submit">{{ przycisk }}</button>
+</form>
+<div id="{{ cel }}" aria-live="polite"></div>
+{% endmacro %}

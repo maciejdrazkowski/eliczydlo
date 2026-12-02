@@ -1,0 +1,6 @@
+/* Ekran „Bank”: formularz rozstrzygnięcia pozycji pod wierszem tabeli (tabela_rozwijana.css). CSP: bez stylów inline. */
+form.rozstrzygniecie { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--o3) var(--o4); }
+form.rozstrzygniecie fieldset.wybor-segmenty { margin: 0; }
+form.rozstrzygniecie .pole { margin: 0; }
+form.rozstrzygniecie .pole label { margin-top: 0; }
+form.rozstrzygniecie button { margin: 0; }

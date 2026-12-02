@@ -1,0 +1,31 @@
+czesc,pozycja,tytul,konta,strona,znak,wplyw
+aktywa,A.I,Wartości niematerialne i prawne,020,Wn,1,
+aktywa,A.I,Wartości niematerialne i prawne,075,Ma,1,
+aktywa,A.II,Rzeczowe aktywa trwałe,010;080,Wn,1,
+aktywa,A.II,Rzeczowe aktywa trwałe,070,Ma,1,
+aktywa,A.IV,Inwestycje długoterminowe,030,Wn,1,
+aktywa,B.I,Zapasy,310;330,Wn,1,
+aktywa,B.II,Należności krótkoterminowe,200;210;220;221;222;223;224;225;230;240;245;300,Wn,1,
+aktywa,B.III,Inwestycje krótkoterminowe,100;130;131;149,Wn,1,
+aktywa,B.IV,Krótkoterminowe rozliczenia międzyokresowe,640,Wn,1,
+pasywa,A.I,Kapitał podstawowy,800,Ma,-1,
+pasywa,A.II,Kapitał zapasowy,801,Ma,-1,
+pasywa,A.V,Zysk (strata) z lat ubiegłych,820;860,obie,-1,
+pasywa,B.I,Rezerwy na zobowiązania,840,Ma,-1,
+pasywa,B.II,Zobowiązania długoterminowe,139,Ma,-1,
+pasywa,B.III,Zobowiązania krótkoterminowe,100;130;131;149;200;210;220;221;222;223;224;225;230;240;245;300,Ma,-1,
+pasywa,B.IV,Rozliczenia międzyokresowe,645,Ma,-1,
+rzis,A,Przychody netto ze sprzedaży i zrównane z nimi,700;701,obie,-1,przychod
+rzis,B.I,Amortyzacja,400,obie,1,koszt
+rzis,B.II,Zużycie materiałów i energii,401,obie,1,koszt
+rzis,B.III,Usługi obce,402,obie,1,koszt
+rzis,B.IV,Podatki i opłaty,403,obie,1,koszt
+rzis,B.V,Wynagrodzenia,404,obie,1,koszt
+rzis,B.VI,Ubezpieczenia społeczne i inne świadczenia,405,obie,1,koszt
+rzis,B.VII,Pozostałe koszty rodzajowe,409,obie,1,koszt
+rzis,B.VIII,Wartość sprzedanych towarów i materiałów,730,obie,1,koszt
+rzis,D,Pozostałe przychody operacyjne,760,obie,-1,przychod
+rzis,E,Pozostałe koszty operacyjne,765,obie,1,koszt
+rzis,F,Przychody finansowe,750,obie,-1,przychod
+rzis,G,Koszty finansowe,755,obie,1,koszt
+rzis,I,Podatek dochodowy,870,obie,1,koszt

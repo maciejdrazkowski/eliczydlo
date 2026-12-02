@@ -1,0 +1,197 @@
+"""Okno „Dodaj fakturę zagraniczną" na ekranie Faktury zakupu (import usług).
+`QT_QPA_PLATFORM=offscreen` ustawione domyślnie w `conftest.py`.
+
+Dane to faktura DA-0001 (Dostawca Alfa Ireland, 180,00 EUR, kurs 4,3100,
+tabela 173/A/NBP/2026); oczekiwane kwoty policzone ręcznie, jak w
+`test_zakupy_zagraniczne.py`: 180,00 × 4,3100 = 775,80 zł, VAT 23% =
+178,43 zł. Test klika przycisk ekranu i wypełnia prawdziwy dialog (mockowany
+jest wyłącznie `.exec`, pętla modalna zawiesiłaby bieg); asercje czytają
+bazę świeżym połączeniem i treść przechwyconego `QMessageBox`."""
+
+from __future__ import annotations
+
+import pytest
+
+pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
+pytestmark = pytest.mark.gui
+
+from datetime import date
+from decimal import Decimal
+
+from PySide6.QtCore import QDate
+from PySide6.QtWidgets import QDialog
+
+from eliczydlo.core import config as core_config
+from eliczydlo.core import db
+from eliczydlo.gui import dialogi_ksef as dialogi_ksef_modul
+from eliczydlo.gui.screens.faktury_zakup import EkranFakturyZakupu
+from eliczydlo.gui.stan_aplikacji import StanAplikacji
+from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.kpir import model as kpir_model
+from tests.conftest import oznacz_podmiot
+from tests.test_jpk_v7m import _zapisz_config
+
+_NUMER = "DA-0001"
+_POL_ZAGRANICZNY = "faktury_zakupu_zagraniczny"
+
+
+@pytest.fixture
+def watek_gotowy(qtbot, tmp_path, pomost_zadan):
+    cfg = core_config.wczytaj(sciezka_config=_zapisz_config(tmp_path))
+    sciezka_bazy = tmp_path / "test.db"
+
+    conn_setup = db.polacz(sciezka_bazy)
+    db.migruj(conn_setup)
+    oznacz_podmiot(conn_setup)
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn_setup, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    conn_setup.close()
+
+    watek = WatekBazy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    yield cfg, watek, sciezka_bazy
+    watek.zatrzymaj()
+    watek.wait()
+
+
+def _z_dysku(sciezka_bazy, odczyt):
+    """Świeże, krótkotrwałe połączenie (patrz `_z_dysku` w
+    `test_gui_faktury_zakup.py`): `watek.conn` należy do wątku roboczego, a
+    handler wyniku sam zleca kolejne zadanie (odświeżenie listy)."""
+    conn = db.polacz(sciezka_bazy)
+    try:
+        return odczyt(conn)
+    finally:
+        conn.close()
+
+
+def _wypelnij_dialog(dialog, *, z_kursem: bool) -> None:
+    dialog._numer.setText(_NUMER)
+    dialog._dostawca.setText("Dostawca Alfa Ireland, Limited")
+    dialog._kraj.setText("IE")
+    dialog._nr_vat.setText("IE1234567FA")
+    dialog._data_wystawienia.setDate(QDate(2026, 9, 8))
+    dialog._data_zaplaty.setDate(QDate(2026, 9, 8))
+    dialog._waluta.setText("EUR")
+    dialog._netto.setText("180,00")
+    dialog._vat.setText("41,40")
+    if z_kursem:
+        dialog._kurs.setText("4,3100")
+        dialog._tabela.setText("173/A/NBP/2026")
+    dialog._vat_do_kosztow.setCurrentIndex(dialog._vat_do_kosztow.findData(False))
+    dialog._kolumna.setCurrentIndex(dialog._kolumna.findData("15"))
+
+
+def _ekran_z_oknem(qtbot, cfg, watek, pomost_zadan, monkeypatch, *, z_kursem: bool):
+    """Ekran po pierwszym odświeżeniu; `.exec` dialogu wypełnia go danymi
+    faktury i zwraca Accepted. Zwraca listę otwartych dialogów."""
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturyZakupu(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        ekran.odswiez()
+
+    otwarte: list[dialogi_ksef_modul.ZakupZagranicznyDialog] = []
+
+    def _exec(self) -> QDialog.DialogCode:
+        otwarte.append(self)
+        _wypelnij_dialog(self, z_kursem=z_kursem)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(dialogi_ksef_modul.ZakupZagranicznyDialog, "exec", _exec)
+    return ekran, otwarte
+
+
+def test_dodaj_fakture_zagraniczna_ksieguje_kpir_i_oba_rejestry_vat(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    cfg, watek, sciezka_bazy = watek_gotowy
+    ekran, otwarte = _ekran_z_oknem(
+        qtbot, cfg, watek, pomost_zadan, monkeypatch, z_kursem=True
+    )
+
+    assert ekran._przycisk_zagraniczny.isEnabled()
+    with qtbot.waitSignal(
+        pomost_zadan.wynik_gotowy,
+        timeout=5000,
+        check_params_cb=lambda id_p, _w: id_p == _POL_ZAGRANICZNY,
+    ):
+        ekran._przycisk_zagraniczny.click()
+    # Handler wyniku odświeża listę: poczekaj na to zlecenie, zanim test
+    # skończy się i fixture zatrzyma wątek.
+    qtbot.waitUntil(
+        lambda: [w[0] for w in pomost_zadan.wyniki].count("faktury_zakupu_lista") >= 2,
+        timeout=5000,
+    )
+
+    assert len(otwarte) == 1, "przycisk ma otworzyć dokładnie jeden dialog"
+    assert len(zapadka_okien_bledu) == 0
+    assert [o.metoda for o in zapadka_okien_bledu.statyczne] == ["information"]
+    komunikat = zapadka_okien_bledu.statyczne[0].tekst
+    assert "775.80" in komunikat and "178.43" in komunikat
+
+    def _odczyt(c):
+        return {
+            "kpir": c.execute(
+                "SELECT miesiac, kol16_razem_wydatki FROM kpir_wpis "
+                "WHERE zrodlo_typ = 'faktura_zakupu'"
+            ).fetchall(),
+            "faktura": c.execute(
+                "SELECT zrodlo FROM faktura_zakupu WHERE numer_faktury = ?", (_NUMER,)
+            ).fetchall(),
+            "sprzedaz": c.execute(
+                "SELECT okres, k_29, k_30 FROM rejestr_vat_import_uslug "
+                "WHERE dowod_sprzedazy = ?",
+                (_NUMER,),
+            ).fetchall(),
+            "zakup": c.execute(
+                "SELECT okres, k_42, k_43 FROM rejestr_vat_zakup WHERE dowod_zakupu = ?",
+                (_NUMER,),
+            ).fetchall(),
+        }
+
+    stan = _z_dysku(sciezka_bazy, _odczyt)
+    assert [(m, Decimal(k)) for m, k in stan["kpir"]] == [("2026-09", Decimal("775.80"))]
+    assert [tuple(w) for w in stan["faktura"]] == [("poza_ksef",)]
+    assert [(o, Decimal(a), Decimal(b)) for o, a, b in stan["sprzedaz"]] == [
+        ("2026-09", Decimal("775.80"), Decimal("178.43"))
+    ]
+    assert [(o, Decimal(a), Decimal(b)) for o, a, b in stan["zakup"]] == [
+        ("2026-09", Decimal("775.80"), Decimal("178.43"))
+    ]
+
+
+def test_dodaj_fakture_zagraniczna_bez_kursu_pokazuje_odmowe_i_nic_nie_zapisuje(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    cfg, watek, sciezka_bazy = watek_gotowy
+    ekran, otwarte = _ekran_z_oknem(
+        qtbot, cfg, watek, pomost_zadan, monkeypatch, z_kursem=False
+    )
+
+    with qtbot.waitSignal(pomost_zadan.blad, timeout=5000):
+        ekran._przycisk_zagraniczny.click()
+    qtbot.waitUntil(lambda: len(zapadka_okien_bledu) == 1, timeout=5000)
+
+    assert len(otwarte) == 1
+    assert zapadka_okien_bledu.statyczne == [], "odmowa nie może udawać sukcesu"
+    tekst = zapadka_okien_bledu[0].tekst.lower()
+    assert "kurs" in tekst, f"komunikat odmowy ma wskazać brak kursu, jest: {tekst!r}"
+    assert ekran._przycisk_zagraniczny.isEnabled(), "po odmowie ekran wraca do stanu roboczego"
+
+    def _odczyt(c):
+        return (
+            c.execute(
+                "SELECT COUNT(*) FROM faktura_zakupu WHERE zrodlo = 'poza_ksef'"
+            ).fetchone()[0],
+            c.execute(
+                "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu'"
+            ).fetchone()[0],
+            c.execute("SELECT COUNT(*) FROM rejestr_vat_import_uslug").fetchone()[0],
+            c.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0],
+        )
+
+    assert _z_dysku(sciezka_bazy, _odczyt) == (0, 0, 0, 0)

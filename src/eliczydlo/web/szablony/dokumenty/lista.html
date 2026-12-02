@@ -1,0 +1,137 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import komunikat, plakietka with context %}
+{% from "rozliczenie/_wspolne.html" import wybor_okresu %}
+{% block tytul %}Dokumenty miesiąca{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/rozliczenie.css') }}"><link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
+{% block podtytul %}<p class="podtytul">Kontrola kroku 1 zamknięcia, dokumenty bez księgowania i możliwe duplikaty — okres {{ okres }}.</p>{% endblock %}
+{% block akcje %}{{ wybor_okresu(okres) }}{% endblock %}
+{% block tresc %}
+<section aria-labelledby="naglowek-krok1">
+  <div class="karta-naglowek">
+    <h2 id="naglowek-krok1"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#kontrola"/></svg>Kontrola kroku 1 — {{ stan.okres }}</h2>
+    {% if stan.problemy %}{{ plakietka("blad", "do rozwiązania: " ~ stan.liczba_problemow) }}{% else %}{{ plakietka("ok", "bez uwag") }}{% endif %}
+  </div>
+  {% if stan.problemy %}
+  <p>Rozwiąż {{ stan.liczba_problemow }} z problemów kroku 1, aby móc zamknąć {{ stan.okres }}.</p>
+  <div class="tabela-przewijana">
+    <table class="tabela" id="problemy-kroku-1">
+      <thead><tr><th scope="col">Priorytet</th><th scope="col">Nr dokumentu</th><th scope="col">Problem</th><th scope="col">Działanie</th></tr></thead>
+      <tbody>
+      {% for p in stan.problemy %}
+        <tr>
+          <td data-label="Priorytet">{{ p.priorytet }}</td>
+          <td data-label="Nr dokumentu">{{ p.numer }}</td>
+          <td data-label="Problem">{{ p.opis }}</td>
+          <td data-label="Działanie">{{ p.dzialanie }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="pusty-stan"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#ok"/></svg>Krok 1 nie znalazł nieprawidłowości w {{ stan.okres }}.</p>
+  {% endif %}
+</section>
+
+<section aria-labelledby="naglowek-lezace">
+  <div class="karta-naglowek"><h2 id="naglowek-lezace"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#folder"/></svg>Dokumenty leżące bez księgowania</h2></div>
+  {% if lezace %}
+  <p>Dokumentów leżących bez księgowania: {{ lezace|length }}. Samo księgowanie robi się na ekranach faktur sprzedaży i zakupu.</p>
+  <div class="tabela-przewijana">
+    <table class="tabela" id="dokumenty-lezace">
+      <thead><tr><th scope="col">Stan</th><th scope="col">Rodzaj</th><th scope="col">Numer</th><th scope="col">Kontrahent NIP</th><th scope="col">Data dokumentu</th><th scope="col">Akcja</th></tr></thead>
+      <tbody>
+      {% for d in lezace %}
+        <tr>
+          <td data-label="Stan">{{ d.stan }}</td>
+          <td data-label="Rodzaj">{{ d.rodzaj }}</td>
+          <td data-label="Numer">{{ d.numer }}</td>
+          <td data-label="Kontrahent NIP">{{ d.nip }}</td>
+          <td data-label="Data dokumentu">{{ d.data }}</td>
+          <td data-label="Akcja">
+            {% if d.brak_daty %}
+            <form method="post" action="/dokumenty/ustaw-date" hx-post="/dokumenty/ustaw-date" hx-target="#wynik-lezacy-{{ d.id }}" class="w-wierszu">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="token_operacji" value="{{ d.token_daty }}">
+              <input type="hidden" name="dokument_id" value="{{ d.id }}">
+              <div class="pole"><label for="data-{{ d.id }}" class="wizualnie-ukryty">Data dokumentu {{ d.opis }}</label>
+              <input type="date" id="data-{{ d.id }}" name="data_dokumentu" required></div>
+              <button type="submit">Ustaw datę</button>
+            </form>
+            {% else %}
+            <form method="post" action="/dokumenty/powiaz" hx-post="/dokumenty/powiaz" hx-target="#wynik-lezacy-{{ d.id }}" class="w-wierszu">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="token_operacji" value="{{ d.token_powiazania }}">
+              <input type="hidden" name="dokument_id" value="{{ d.id }}">
+              <fieldset class="pole wybor-segmenty"><legend>Powiąż {{ d.opis }} z</legend>
+                <div class="segmenty-radio">
+                  {% for wartosc, etykieta in typy_encji %}<label><input type="radio" name="encja_typ" value="{{ wartosc }}" required><span>{{ etykieta }}</span></label>{% endfor %}
+                </div>
+              </fieldset>
+              <div class="pole"><label for="encja-{{ d.id }}">Id encji</label>
+              <input type="text" id="encja-{{ d.id }}" name="encja_id" inputmode="numeric" pattern="[0-9]+" required></div>
+              <button type="submit">Powiąż</button>
+            </form>
+            {% endif %}
+            <div id="wynik-lezacy-{{ d.id }}" aria-live="polite"></div>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="pusty-stan"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#ok"/></svg>Brak dokumentów leżących bez księgowania — każdy dokument ma datę i jest powiązany.</p>
+  {% endif %}
+</section>
+
+<section aria-labelledby="naglowek-duplikaty">
+  <div class="karta-naglowek"><h2 id="naglowek-duplikaty"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#archiwum"/></svg>Możliwe duplikaty ({{ okres }})</h2></div>
+  {% if pary %}
+  <p>Możliwych duplikatów do rozstrzygnięcia: {{ pary|length }}.</p>
+  <div class="tabela-przewijana">
+    <table class="tabela" id="mozliwe-duplikaty">
+      <thead><tr><th scope="col">Dokument A</th><th scope="col">Dokument B</th><th scope="col">Kontrahent / numer</th><th scope="col">Powód</th><th scope="col">Akcja</th></tr></thead>
+      <tbody>
+      {% for p in pary %}
+        <tr>
+          <td data-label="Dokument A">{{ p.a }}</td>
+          <td data-label="Dokument B">{{ p.b }}</td>
+          <td data-label="Kontrahent / numer">{{ p.kontrahent_numer }}</td>
+          <td data-label="Powód">{{ p.powod }}</td>
+          <td data-label="Akcja">
+            <div class="karta-stopka">
+              <a class="przycisk" href="/dokumenty/porownanie?a={{ p.a_id }}&amp;b={{ p.b_id }}&amp;okres={{ okres }}">Porównaj</a>
+              <form method="post" action="/dokumenty/oznacz-rozne" hx-post="/dokumenty/oznacz-rozne" hx-target="#wynik-para-{{ p.a_id }}-{{ p.b_id }}">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <input type="hidden" name="token_operacji" value="{{ p.token_roznych }}">
+                <input type="hidden" name="dokument_a" value="{{ p.a_id }}">
+                <input type="hidden" name="dokument_b" value="{{ p.b_id }}">
+                <button type="submit" class="drugorzedny">Oznacz jako różne</button>
+              </form>
+            </div>
+            <details class="sekcja">
+              <summary>Oznacz jako duplikat…</summary>
+              <form method="post" action="/dokumenty/oznacz-duplikat" class="nieodwracalne">
+                <p><strong>Oznaczenie jako duplikat jest TRWAŁE.</strong> {{ p.a }} i {{ p.b }} zostaną zapisane jako to samo zdarzenie gospodarcze policzone dwa razy. Program nie ma funkcji cofającej to rozstrzygnięcie.</p>
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <input type="hidden" name="token_operacji" value="{{ p.token_duplikatu }}">
+                <input type="hidden" name="dokument_a" value="{{ p.a_id }}">
+                <input type="hidden" name="dokument_b" value="{{ p.b_id }}">
+                <label for="potwierdzenie-{{ p.a_id }}-{{ p.b_id }}">Aby potwierdzić, wpisz: <code>{{ p.fraza }}</code></label>
+                <input type="text" id="potwierdzenie-{{ p.a_id }}-{{ p.b_id }}" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false">
+                <button type="submit" class="nieodwracalny">Oznacz jako duplikat</button>
+              </form>
+            </details>
+            <div id="wynik-para-{{ p.a_id }}-{{ p.b_id }}" aria-live="polite"></div>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="pusty-stan"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#ok"/></svg>Brak możliwych duplikatów do rozstrzygnięcia w {{ okres }}.</p>
+  {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,545 @@
+"""Amortyzacja bilansowa: druga stawka, plan odpisów, dekret miesięczny.
+
+Cztery rzeczy, których pilnują testy tego pliku,
+i po jednym zdaniu, dlaczego każda jest osobna:
+
+* **Polityka „bilansowa = podatkowa" jest DANĄ.** Składnik bez wpisanej
+  stawki bilansowej ODMAWIA zaksięgowania odpisu — program nie kopiuje
+  stawki podatkowej, bo równość obu stawek jest polityką rachunkowości
+  spółki, a nie regułą kodu.
+* **Rozjazd stawek jest scenariuszem DANYCH, nie kodu.** Test na
+  rozejście się amortyzacji bilansowej z podatkową nie włącza żadnej
+  gałęzi — wpisuje dwie różne liczby w dwie kolumny. Gdyby rozjazd
+  wymagał zmiany kodu, polityka rachunkowości mieszkałaby w `if`-ie.
+* **Odpis wchodzi do ksiąg DEKRETEM, przez schemat z dekretacji.** Konta
+  odpisu (400 / 070) czyta się z `SCHEMATY`, tak samo jak konta faktury
+  sprzedaży; `ksiegi.amortyzacja` zna wyłącznie nazwę schematu.
+* **Zestawienie obrotów i sald zostaje domknięte.** Obroty konta umorzeń
+  rosną o ratę, obroty konta 400 tak samo, a `sprawdz` przechodzi —
+  to jest kryterium odbioru całego toru ksiąg i odpis nie ma prawa go
+  naruszyć.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.core import db
+from eliczydlo.ksiegi import amortyzacja as ksiegi_amortyzacja
+from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
+from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
+from eliczydlo.ksiegi.amortyzacja import (
+    OdpisJuzZaksiegowanyError,
+    OdpisPozaPlanemError,
+    StawkaBilansowaNieustalonaError,
+)
+from eliczydlo.uslugi import inicjacja
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from tests.conftest import NIP_TESTOWY, kontekst_testowy
+
+_START = date(2027, 1, 1)
+_KONIEC = date(2027, 12, 31)
+_PRZYJECIE = date(2027, 1, 15)
+_WARTOSC = Decimal("12000.00")
+_STAWKA_PODATKOWA = Decimal("0.20")
+#: 12 000 × 20% / 12 = 200,00 zł miesięcznie, 60 rat.
+_RATA = Decimal("200.00")
+_PIERWSZY_MIESIAC = "2027-02"
+_KONTO_AMORTYZACJI = "400"
+_KONTO_UMORZENIA_ST = "070"
+_KONTO_UMORZENIA_WNIP = "075"
+
+
+@pytest.fixture
+def spolka(tmp_path: Path):
+    """Spółka z o.o. założona procedurą startu, z okresem obrotowym i
+    planem kont — ten sam wzorzec, co w `test_ksiegi_bilans_otwarcia`."""
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "spolka",
+        kontekst=kontekst_testowy("założenie spółki"),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa sp. z o.o.",
+        data_rozpoczecia=_START,
+        forma_prawna="sp_zoo",
+    )
+    conn = db.polacz(wynik.sciezka_bazy)
+    kontekst = kontekst_testowy("przygotowanie ksiąg")
+    okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2027", data_od=_START, data_do=_KONIEC
+    )
+    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START)
+    yield conn, okres_id
+    conn.close()
+
+
+def _przyjmij_skladnik(
+    conn: sqlite3.Connection,
+    *,
+    nazwa: str = "Serwer",
+    rodzaj_skladnika: str | None = "srodek_trwaly",
+    stawka_podatkowa: Decimal = _STAWKA_PODATKOWA,
+) -> int:
+    """Wiersz `srodek_trwaly` wstawiony wprost.
+
+    Ewidencja środków trwałych jest wspólna dla obu form prawnych (jeden
+    składnik majątku — jedna kartoteka), a jej jedyna dzisiejsza droga
+    zapisu stoi w torze podatkowym (`kpir.srodki_trwale`), którego
+    `ksiegi/**` nie importuje. Przedmiotem pomiaru w tym pliku jest
+    AMORTYZACJA BILANSOWA, nie droga, którą składnik trafił do
+    kartoteki — dokładnie tak, jak `test_ksiegi_dekretacja` wstawia
+    wprost wiersz `dokument`."""
+    cur = conn.execute(
+        """
+        INSERT INTO srodek_trwaly (
+            nazwa, kst, data_przyjecia, wartosc_poczatkowa,
+            stawka_amortyzacji_roczna, rodzaj_skladnika
+        ) VALUES (?, '491', ?, ?, ?, ?)
+        """,
+        (
+            nazwa,
+            _PRZYJECIE.isoformat(),
+            str(_WARTOSC),
+            str(stawka_podatkowa),
+            rodzaj_skladnika,
+        ),
+    )
+    conn.commit()
+    return int(cur.lastrowid or 0)
+
+
+def _wiersz(zestawienie, konto: str):
+    return next(w for w in zestawienie.wiersze if w.konto_numer == konto)
+
+
+# ---------------------------------------------------------------------
+# Polityka rachunkowości jako dana
+# ---------------------------------------------------------------------
+
+
+def test_stawka_bilansowa_nie_jest_kopia_podatkowej(spolka) -> None:
+    """Składnik ze stawką PODATKOWĄ, ale bez bilansowej, nie ma planu
+    bilansowego i nie da się zaksięgować jego odpisu.
+
+    To jest wykonanie decyzji w tej połowie, o której łatwo
+    zapomnieć: rekomendacja „bilansowa = podatkowa" jest polityką
+    WŁAŚCICIELA. Program, który wpisałby ją sam, ustaliłby politykę
+    rachunkowości za spółkę — i zrobiłby to niewidocznie."""
+    conn, _ = spolka
+    srodek_id = _przyjmij_skladnik(conn)
+
+    plan = uslugi_ksiegi.plan_amortyzacji(conn, srodek_id)
+    assert all(r.kwota_bilansowa == Decimal("0") for r in plan)
+    assert plan[0].kwota_podatkowa == _RATA
+
+    with pytest.raises(StawkaBilansowaNieustalonaError) as blad:
+        uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+            conn,
+            kontekst=kontekst_testowy("odpis bez stawki"),
+            srodek_trwaly_id=srodek_id,
+            miesiac=_PIERWSZY_MIESIAC,
+        )
+    assert "polityką rachunkowości" in str(blad.value)
+
+
+def test_obie_kolumny_istnieja_od_pierwszej_migracji(spolka) -> None:
+    """Zapadka na decyzję dwie kolumny stawek, także gdy niosą tę
+    samą liczbę. Gdyby ktoś kiedyś „uprościł" model do jednej stawki,
+    ten test spadnie razem z uzasadnieniem w migracji 0035."""
+    conn, _ = spolka
+    kolumny = {w[1] for w in conn.execute("PRAGMA table_info(srodek_trwaly)")}
+    assert "stawka_amortyzacji_roczna" in kolumny
+    assert "stawka_amortyzacji_bilansowa" in kolumny
+
+
+def test_polityka_d4_daje_zerowa_roznice_w_kazdym_wierszu(spolka) -> None:
+    """Przy stawkach równych różnica jest zerem w każdym miesiącu — i to
+    jest WYNIK POMIARU, a nie założenie kodu: te same dwie kolumny liczą
+    się osobno, po prostu z tych samych liczb."""
+    conn, _ = spolka
+    srodek_id = _przyjmij_skladnik(conn)
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        conn,
+        kontekst=kontekst_testowy("stawka bilansowa"),
+        srodek_trwaly_id=srodek_id,
+        stawka=_STAWKA_PODATKOWA,
+    )
+
+    plan = uslugi_ksiegi.plan_amortyzacji(conn, srodek_id)
+    assert len(plan) == 60
+    assert plan[0].miesiac == _PIERWSZY_MIESIAC
+    assert all(r.roznica == Decimal("0") for r in plan)
+    assert sum((r.kwota_bilansowa for r in plan), Decimal("0")) == _WARTOSC
+    assert sum((r.kwota_podatkowa for r in plan), Decimal("0")) == _WARTOSC
+
+
+def test_rozjazd_stawek_jest_scenariuszem_danych(spolka) -> None:
+    """Amortyzacja bilansowa 10% obok podatkowej 20%: dwie liczby w
+    dwóch kolumnach i ani jednej gałęzi kodu więcej.
+
+    Harmonogramy mają wtedy RÓŻNE DŁUGOŚCI (120 rat wobec 60), a
+    miesiąc, w którym jedna ze stawek już skończyła, ma po tej stronie
+    zero — kwotę prawdziwą, bo raty naprawdę nie ma. Obie sumy nadal
+    równają się wartości początkowej: składnik amortyzuje się do końca w
+    obu ewidencjach, tylko w innym tempie."""
+    conn, _ = spolka
+    srodek_id = _przyjmij_skladnik(conn)
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        conn,
+        kontekst=kontekst_testowy("stawka bilansowa niższa"),
+        srodek_trwaly_id=srodek_id,
+        stawka=Decimal("0.10"),
+    )
+
+    plan = uslugi_ksiegi.plan_amortyzacji(conn, srodek_id)
+    assert len(plan) == 120
+    assert plan[0].kwota_bilansowa == Decimal("100.00")
+    assert plan[0].kwota_podatkowa == _RATA
+    assert plan[0].roznica == Decimal("-100.00")
+
+    # Miesiąc 61. — podatkowo składnik jest już zamortyzowany, bilansowo
+    # jeszcze nie.
+    assert plan[60].kwota_podatkowa == Decimal("0")
+    assert plan[60].kwota_bilansowa == Decimal("100.00")
+
+    assert sum((r.kwota_bilansowa for r in plan), Decimal("0")) == _WARTOSC
+    assert sum((r.kwota_podatkowa for r in plan), Decimal("0")) == _WARTOSC
+
+
+def test_ostatnia_rata_jest_reszta(spolka) -> None:
+    """Suma odpisów nie może przekroczyć wartości początkowej — składnik
+    zamortyzowany ponad swoją wartość jest kosztem wziętym z niczego.
+
+    Stawka 35% od 12 000 zł daje ratę 350,00 zł, a 12 000 / 350 nie
+    dzieli się bez reszty: trzydzieści cztery raty pełne i trzydziesta
+    piąta na 100,00 zł. Rata pełna razy trzydzieści pięć dałaby
+    12 250 zł, czyli o 250 zł kosztu więcej, niż składnik był wart.
+
+    Ostatnia rata BILANSOWA, nie ostatni wiersz planu: harmonogram
+    podatkowy (20%) biegnie dłużej, więc końcówka planu ma po stronie
+    bilansowej zera — kwoty prawdziwe, bo raty tam już nie ma.
+
+    MUTACJA-DOWOD (zastosowana i zmierzona): celem jest wyrażenie
+    `kwota = rata if pozostalo > rata else pozostalo` w
+    `ksiegi.amortyzacja._harmonogram`. Po sprowadzeniu go do samego
+    `rata` czerwienieje DOKŁADNIE ten test i tylko on — pozostałe
+    stawki tego pliku (20% i 10%) dzielą 12 000 zł bez reszty, więc
+    mutacja jest dla nich niewidoczna. Zmierzone: 1 failed, 28 passed."""
+    conn, _ = spolka
+    srodek_id = _przyjmij_skladnik(conn)
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        conn,
+        kontekst=kontekst_testowy("stawka bilansowa"),
+        srodek_trwaly_id=srodek_id,
+        stawka=Decimal("0.35"),
+    )
+
+    plan = uslugi_ksiegi.plan_amortyzacji(conn, srodek_id)
+    raty = [r.kwota_bilansowa for r in plan if r.kwota_bilansowa > Decimal("0")]
+    assert len(raty) == 35
+    assert raty[:34] == [Decimal("350.00")] * 34
+    assert raty[-1] == Decimal("100.00")
+    assert sum(raty, Decimal("0")) == _WARTOSC
+
+
+# ---------------------------------------------------------------------
+# Miesięczny dekret amortyzacji
+# ---------------------------------------------------------------------
+
+
+def _skladnik_ze_stawka(conn: sqlite3.Connection, **kwargs) -> int:
+    srodek_id = _przyjmij_skladnik(conn, **kwargs)
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        conn,
+        kontekst=kontekst_testowy("stawka bilansowa"),
+        srodek_trwaly_id=srodek_id,
+        stawka=_STAWKA_PODATKOWA,
+    )
+    return srodek_id
+
+
+def test_odpis_ksieguje_dekret_i_podnosi_obroty_umorzen(spolka) -> None:
+    """ŁAŃCUCH ODBIORCZY: składnik → plan → dekret miesięczny →
+    obroty konta umorzeń rosną → zestawienie obrotów i sald zielone."""
+    conn, okres_id = spolka
+    srodek_id = _skladnik_ze_stawka(conn)
+
+    wynik = uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+        conn,
+        kontekst=kontekst_testowy("odpis 2027-02"),
+        srodek_trwaly_id=srodek_id,
+        miesiac=_PIERWSZY_MIESIAC,
+    )
+    assert wynik.kwota == _RATA
+    assert wynik.konto_umorzenia == _KONTO_UMORZENIA_ST
+
+    zestawienie = uslugi_ksiegi.obroty_i_salda(conn, okres_id=okres_id)
+    zestawienie.sprawdz()
+    assert _wiersz(zestawienie, _KONTO_UMORZENIA_ST).obroty_ma == _RATA
+    assert _wiersz(zestawienie, _KONTO_AMORTYZACJI).obroty_wn == _RATA
+    # Umorzenie jest KOREKTĄ WARTOŚCI składnika, więc wartość początkowa
+    # na koncie 010 zostaje nietknięta — w zestawieniu nie ma nawet
+    # wiersza tego konta, bo nic na nim nie zaksięgowano.
+    assert all(w.konto_numer != "010" for w in zestawienie.wiersze)
+
+    # Drugi miesiąc dokłada się do obrotów, a nie zastępuje pierwszego.
+    uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+        conn,
+        kontekst=kontekst_testowy("odpis 2027-03"),
+        srodek_trwaly_id=srodek_id,
+        miesiac="2027-03",
+    )
+    zestawienie = uslugi_ksiegi.obroty_i_salda(conn, okres_id=okres_id)
+    zestawienie.sprawdz()
+    assert _wiersz(zestawienie, _KONTO_UMORZENIA_ST).obroty_ma == _RATA * 2
+    assert _wiersz(zestawienie, _KONTO_UMORZENIA_ST).saldo_ma == _RATA * 2
+
+
+def test_dekret_odpisu_powstaje_ze_schematu_a_nie_z_kodu(spolka) -> None:
+    """Konta odpisu czyta się z `dekretacja.SCHEMATY` — z tej samej
+    struktury, co konta faktury sprzedaży. Test czyta schemat tak, jak
+    przeczytałby go człowiek, a potem sprawdza, że dekret zgadza się z
+    tym, co w nim napisano."""
+    conn, _ = spolka
+    wzor = ksiegi_dekretacja.schemat(ksiegi_amortyzacja.SCHEMAT_ODPISU)
+    assert [(w.rola, w.strona, w.konto) for w in wzor.wiersze] == [
+        ("amortyzacja", "Wn", _KONTO_AMORTYZACJI),
+        ("umorzenie", "Ma", _KONTO_UMORZENIA_ST),
+    ]
+    assert wzor.role_do_wskazania == ()
+    assert wzor.wiersz_rozrachunku is None
+
+    srodek_id = _skladnik_ze_stawka(conn)
+    wynik = uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+        conn,
+        kontekst=kontekst_testowy("odpis"),
+        srodek_trwaly_id=srodek_id,
+        miesiac=_PIERWSZY_MIESIAC,
+    )
+    pozycje = ksiegi_dziennik.pozycje_dekretu(conn, wynik.dekret_id)
+    assert [(p.konto_numer, p.strona, p.kwota) for p in pozycje] == [
+        (_KONTO_AMORTYZACJI, "Wn", _RATA),
+        (_KONTO_UMORZENIA_ST, "Ma", _RATA),
+    ]
+
+
+def test_odpis_wnip_idzie_na_konto_umorzenia_wnip(spolka) -> None:
+    """Wartość niematerialna i prawna umarza się na 075, nie na 070.
+    Podstawienie idzie przez `konta` schematu — mapowanie po rodzaju
+    składnika, nie rozgałęzienie w kodzie księgowania."""
+    conn, _ = spolka
+    srodek_id = _skladnik_ze_stawka(conn, nazwa="Licencja", rodzaj_skladnika="wnip")
+
+    wynik = uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+        conn,
+        kontekst=kontekst_testowy("odpis WNiP"),
+        srodek_trwaly_id=srodek_id,
+        miesiac=_PIERWSZY_MIESIAC,
+    )
+    assert wynik.konto_umorzenia == _KONTO_UMORZENIA_WNIP
+    pozycje = ksiegi_dziennik.pozycje_dekretu(conn, wynik.dekret_id)
+    assert {p.konto_numer for p in pozycje} == {
+        _KONTO_AMORTYZACJI,
+        _KONTO_UMORZENIA_WNIP,
+    }
+
+
+def test_odpis_ma_date_ostatniego_dnia_miesiaca(spolka) -> None:
+    """Odpis odzwierciedla zużycie, które w tym miesiącu JUŻ zaszło.
+    Dekret datowany pierwszym dniem przypisywałby okresowi koszt, który
+    się jeszcze nie wydarzył — a przy racie za grudzień decyduje to,
+    do którego roku obrotowego koszt trafi."""
+    conn, _ = spolka
+    srodek_id = _skladnik_ze_stawka(conn)
+    wynik = uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+        conn,
+        kontekst=kontekst_testowy("odpis"),
+        srodek_trwaly_id=srodek_id,
+        miesiac=_PIERWSZY_MIESIAC,
+    )
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT data_operacji, rodzaj FROM dekret WHERE id = ?", (wynik.dekret_id,)
+    ).fetchone()
+    assert wiersz["data_operacji"] == "2027-02-28"
+    assert wiersz["rodzaj"] == "zwykly"
+
+
+def test_odpis_wskazuje_dekret_i_nie_wskazuje_wpisu_kpir(spolka) -> None:
+    """Migracja 0035: dokładnie jedna z dwóch kolumn. Odpis spółki
+    wskazuje dekret; wpisu KPiR spółka nie ma czym wypełnić."""
+    conn, _ = spolka
+    srodek_id = _skladnik_ze_stawka(conn)
+    wynik = uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+        conn,
+        kontekst=kontekst_testowy("odpis"),
+        srodek_trwaly_id=srodek_id,
+        miesiac=_PIERWSZY_MIESIAC,
+    )
+    conn.row_factory = sqlite3.Row
+    odpis = conn.execute(
+        "SELECT * FROM odpis_amortyzacyjny WHERE id = ?", (wynik.odpis_id,)
+    ).fetchone()
+    assert odpis["dekret_id"] == wynik.dekret_id
+    assert odpis["kpir_wpis_id"] is None
+    assert Decimal(str(odpis["kwota"])) == _RATA
+
+    plan = uslugi_ksiegi.plan_amortyzacji(conn, srodek_id)
+    assert plan[0].zaksiegowany is True
+    assert plan[0].dekret_id == wynik.dekret_id
+    assert plan[1].zaksiegowany is False
+
+
+def test_odpis_bez_zadnej_ksiegi_odbija_sie_od_bazy(spolka) -> None:
+    """Zapadka `CHECK`-a migracji 0035 mierzona od strony bazy, bo tak
+    właśnie powstałby ten wiersz: ręcznym SQL-em albo kodem dopisanym za
+    rok, który minie warstwę usług. Odpis bez żadnej księgi zdejmuje
+    wartość ze składnika, nie zostawiając kwoty w żadnej ewidencji."""
+    conn, _ = spolka
+    srodek_id = _skladnik_ze_stawka(conn)
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            "INSERT INTO odpis_amortyzacyjny (srodek_trwaly_id, miesiac, kwota) "
+            "VALUES (?, '2027-05', '200.00')",
+            (srodek_id,),
+        )
+    conn.rollback()
+
+
+def test_odpis_w_obu_ksiegach_naraz_odbija_sie_od_bazy(spolka) -> None:
+    """Druga połowa tego samego `CHECK`-a: podmiot prowadzi ALBO KPiR,
+    ALBO księgi rachunkowe. Wiersz z obiema kolumnami opisuje sytuację,
+    która nie istnieje — ten sam odpis w dwóch ewidencjach naraz."""
+    conn, _ = spolka
+    srodek_id = _skladnik_ze_stawka(conn)
+    wynik = uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+        conn,
+        kontekst=kontekst_testowy("odpis"),
+        srodek_trwaly_id=srodek_id,
+        miesiac=_PIERWSZY_MIESIAC,
+    )
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            "UPDATE odpis_amortyzacyjny SET kpir_wpis_id = 1 WHERE id = ?",
+            (wynik.odpis_id,),
+        )
+    conn.rollback()
+
+
+def test_drugi_odpis_za_ten_sam_miesiac_odmowa(spolka) -> None:
+    """Drugi odpis za ten sam miesiąc zdjąłby z wartości składnika
+    kwotę, której zużycia w tym miesiącu nie było."""
+    conn, okres_id = spolka
+    srodek_id = _skladnik_ze_stawka(conn)
+    uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+        conn,
+        kontekst=kontekst_testowy("odpis"),
+        srodek_trwaly_id=srodek_id,
+        miesiac=_PIERWSZY_MIESIAC,
+    )
+    with pytest.raises(OdpisJuzZaksiegowanyError):
+        uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+            conn,
+            kontekst=kontekst_testowy("odpis drugi raz"),
+            srodek_trwaly_id=srodek_id,
+            miesiac=_PIERWSZY_MIESIAC,
+        )
+
+    # Odmowa, a nie zapisany-i-zgłoszony: obroty nie urosły.
+    zestawienie = uslugi_ksiegi.obroty_i_salda(conn, okres_id=okres_id)
+    assert _wiersz(zestawienie, _KONTO_UMORZENIA_ST).obroty_ma == _RATA
+
+
+def test_miesiac_przyjecia_nie_ma_raty(spolka) -> None:
+    """Pierwsza rata przypada MIESIĄC PO przyjęciu składnika — miesiąc
+    przyjęcia raty nie ma, choćby przyjęcie wypadło pierwszego dnia."""
+    conn, _ = spolka
+    srodek_id = _skladnik_ze_stawka(conn)
+    with pytest.raises(OdpisPozaPlanemError) as blad:
+        uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+            conn,
+            kontekst=kontekst_testowy("odpis za miesiąc przyjęcia"),
+            srodek_trwaly_id=srodek_id,
+            miesiac="2027-01",
+        )
+    assert _PIERWSZY_MIESIAC in str(blad.value)
+
+
+def test_zmiana_stawki_nie_rusza_rat_juz_zaksiegowanych(spolka) -> None:
+    """Rata zaksięgowana jest zapisem w księgach, a te poprawia się
+    wyłącznie stornem. Zmiana stawki przelicza plan od najbliższej raty
+    i nie dotyka ani jednej kwoty, która już w księgach stoi."""
+    conn, _ = spolka
+    srodek_id = _skladnik_ze_stawka(conn)
+    uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+        conn,
+        kontekst=kontekst_testowy("odpis"),
+        srodek_trwaly_id=srodek_id,
+        miesiac=_PIERWSZY_MIESIAC,
+    )
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        conn,
+        kontekst=kontekst_testowy("zmiana stawki"),
+        srodek_trwaly_id=srodek_id,
+        stawka=Decimal("0.10"),
+    )
+
+    conn.row_factory = sqlite3.Row
+    odpis = conn.execute(
+        "SELECT kwota FROM odpis_amortyzacyjny WHERE srodek_trwaly_id = ?",
+        (srodek_id,),
+    ).fetchone()
+    assert Decimal(str(odpis["kwota"])) == _RATA
+
+    plan = uslugi_ksiegi.plan_amortyzacji(conn, srodek_id)
+    assert plan[0].zaksiegowany is True
+    assert plan[1].kwota_bilansowa == Decimal("100.00")
+
+
+def test_bilans_otwarcia_i_odpisy_razem_domykaja_zestawienie(spolka) -> None:
+    """Całość jednym biegiem: bilans otwarcia w kolumnie BO,
+    odpisy w obrotach, wszystkie trzy kontrole zestawienia zielone.
+
+    To jest ta własność, której dane syntetyczne nie oszukują: jeżeli
+    dekretacja odpisu zgubi grosz albo pomyli stronę, zestawienie się nie
+    domknie — niezależnie od tego, czy liczby są prawdziwe."""
+    from eliczydlo.ksiegi.bilans_otwarcia import PozycjaBilansuOtwarcia
+
+    conn, okres_id = spolka
+    kapital = Decimal("50000.00")
+    uslugi_ksiegi.wprowadz_bilans_otwarcia(
+        conn,
+        kontekst=kontekst_testowy("bilans otwarcia"),
+        okres_id=okres_id,
+        pozycje=[
+            PozycjaBilansuOtwarcia(
+                konto_numer="010", strona="Wn", kwota=_WARTOSC
+            ),
+            PozycjaBilansuOtwarcia(
+                konto_numer="130", strona="Wn", kwota=kapital - _WARTOSC
+            ),
+            PozycjaBilansuOtwarcia(konto_numer="800", strona="Ma", kwota=kapital),
+        ],
+    )
+    srodek_id = _skladnik_ze_stawka(conn)
+    for miesiac in ("2027-02", "2027-03", "2027-04"):
+        uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+            conn,
+            kontekst=kontekst_testowy(f"odpis {miesiac}"),
+            srodek_trwaly_id=srodek_id,
+            miesiac=miesiac,
+        )
+
+    zestawienie = uslugi_ksiegi.obroty_i_salda(conn, okres_id=okres_id)
+    zestawienie.sprawdz()
+    assert zestawienie.suma_bo_wn == zestawienie.suma_bo_ma == kapital
+    assert zestawienie.suma_obrotow_wn == zestawienie.suma_obrotow_ma == _RATA * 3
+
+    # Wartość netto składnika czyta się z księgi: 010 minus 070.
+    srodki = _wiersz(zestawienie, "010")
+    umorzenie = _wiersz(zestawienie, _KONTO_UMORZENIA_ST)
+    assert srodki.saldo_wn - umorzenie.saldo_ma == _WARTOSC - _RATA * 3

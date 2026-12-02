@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false}'>
+<meta name="csrf-token" content="{{ csrf }}">
+<title>{% block tytul %}Księgowość{% endblock %} — kowalski.example</title>
+<link rel="stylesheet" href="{{ statyka('styl.css') }}">
+{% block style %}{% endblock %}
+<script src="{{ statyka('htmx.min.js') }}" defer></script>
+<script src="{{ statyka('ui.js') }}" defer></script>
+{% block skrypty %}{% endblock %}
+</head>
+<body hx-headers='{"X-CSRF-Token": "{{ csrf }}"}' class="{% if nawigacja %}uklad-aplikacji{% else %}uklad-prosty{% endif %}">
+<a class="przeskocz" href="#tresc">Przejdź do treści</a>
+{% if nawigacja %}
+<header class="gorny-pasek">
+  <a href="#menu" class="przycisk-ikony" aria-controls="menu" aria-label="Otwórz menu" data-menu-otworz><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#menu"/></svg></a>
+  <span class="gorny-pasek-tytul" aria-hidden="true">{{ self.tytul() }}</span>
+  {% if pasek_srodowiska and pasek_srodowiska.ksef %}<span class="plakietka plakietka-ksef-{{ pasek_srodowiska.ksef }}" aria-hidden="true">{{ pasek_srodowiska.ksef|upper }}</span>{% endif %}
+</header>
+<nav id="menu" class="menu-boczne" aria-label="Ekrany">
+  <div class="menu-glowa">
+    <a class="marka" href="/centrum/podmioty" title="Zmień podmiot">
+      <span class="marka-znak" aria-hidden="true"><svg class="ikona"><use href="{{ statyka('ikony.svg') }}#ksiega"/></svg></span>
+      <span class="marka-tekst">
+        <strong>{% if pasek_srodowiska and pasek_srodowiska.nazwa %}{{ pasek_srodowiska.nazwa }}{% else %}Księgowość{% endif %}</strong>
+        {% if pasek_srodowiska %}<span>NIP {{ pasek_srodowiska.nip }}</span>{% endif %}
+      </span>
+      <svg class="ikona marka-przelacz" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#przelacz"/></svg>
+    </a>
+    <a href="#" class="przycisk-ikony menu-zamknij" aria-label="Zamknij menu" data-menu-zamknij><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#zamknij"/></svg></a>
+  </div>
+  <div class="menu-lista">
+    {% for grupa in nawigacja %}
+    {% if grupa.etykieta %}<p class="menu-grupa">{{ grupa.etykieta }}</p>{% endif %}
+    <ul>
+      {% for p in grupa.pozycje if p.klucz != klucz_stopki_menu %}
+      <li><a href="{{ p.sciezka }}"{% if p.aktywna %} aria-current="page" class="aktywna"{% endif %} title="{{ p.etykieta }}"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#{{ p.ikona }}"/></svg><span class="menu-etykieta">{{ p.etykieta }}</span></a></li>
+      {% endfor %}
+    </ul>
+    {% endfor %}
+  </div>
+  <div class="menu-stopka">
+    <ul>
+      {% for grupa in nawigacja %}{% for p in grupa.pozycje if p.klucz == klucz_stopki_menu %}
+      <li><a href="{{ p.sciezka }}"{% if p.aktywna %} aria-current="page" class="aktywna"{% endif %} title="{{ p.etykieta }}"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#{{ p.ikona }}"/></svg><span class="menu-etykieta">{{ p.etykieta }}</span></a></li>
+      {% endfor %}{% endfor %}
+    </ul>
+    <form method="post" action="/wyloguj">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit" class="menu-wyloguj" title="Wyloguj"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#wyloguj"/></svg><span class="menu-etykieta">Wyloguj</span></button>
+    </form>
+  </div>
+</nav>
+<a href="#" class="menu-tlo" tabindex="-1" aria-hidden="true" data-menu-zamknij></a>
+<div class="obszar">
+{% else %}
+<header class="prosty-naglowek">
+  <h1 class="marka-tytul"><span class="marka-znak" aria-hidden="true"><svg class="ikona"><use href="{{ statyka('ikony.svg') }}#ksiega"/></svg></span>Księgowość</h1>
+  {% if zalogowany %}
+  <form method="post" action="/wyloguj">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button type="submit" class="drugorzedny">Wyloguj</button>
+  </form>
+  {% endif %}
+</header>
+{% endif %}
+<main id="tresc" tabindex="-1"{% if not nawigacja %} class="prosty"{% endif %}>
+{% if nawigacja %}
+  <div class="naglowek-strony">
+    <div class="naglowek-tytul">
+      <h1>{% block naglowek_tytul %}{{ self.tytul() }}{% endblock %}</h1>
+      {% block podtytul %}{% endblock %}
+    </div>
+    <div class="naglowek-akcje">
+      {% block akcje %}{% endblock %}
+      {% if pasek_srodowiska %}
+      <div class="kontekst-podmiotu">
+        <a class="chip chip-podmiot" href="/centrum/podmioty" title="Zmień podmiot"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#budynek"/></svg><span>Podmiot NIP {{ pasek_srodowiska.nip }}</span><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#przelacz"/></svg></a>
+        <a class="chip chip-ksef chip-ksef-{% if pasek_srodowiska.ksef %}{{ pasek_srodowiska.ksef }}{% else %}brak{% endif %}" href="/ustawienia" title="Środowisko KSeF tej sesji (zmiana w Ustawieniach)"><span class="kropka" aria-hidden="true"></span>KSeF: {% if pasek_srodowiska.ksef %}<strong class="srodowisko-{{ pasek_srodowiska.ksef }}">{{ pasek_srodowiska.ksef|upper }}</strong>{% else %}<strong class="srodowisko-brak">nieustawione</strong>{% endif %}</a>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+{% endif %}
+{% block tresc %}{% endblock %}
+</main>
+{% if nawigacja %}
+</div>
+<nav class="dolny-pasek" aria-label="Skróty">
+  {% for s in dolny_pasek %}<a href="{{ s.sciezka }}"{% if s.aktywna %} aria-current="page" class="aktywna"{% endif %}><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#{{ s.ikona }}"/></svg><span>{{ s.etykieta }}</span></a>{% endfor %}
+  <a href="#menu" aria-controls="menu" data-menu-otworz{% if wiecej_aktywne %} class="aktywna"{% endif %}><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#wiecej"/></svg><span>Więcej</span></a>
+</nav>
+{% endif %}
+</body>
+</html>

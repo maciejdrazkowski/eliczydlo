@@ -1,0 +1,78 @@
+"""Testy `rejestr_vat.eksport` — determinizm i format CSV (zadanie
+4.1, ten sam wzorzec co `test_eksport.py` dla `kpir.eksport`)."""
+
+from __future__ import annotations
+
+import sqlite3
+from decimal import Decimal
+
+import pytest
+
+from eliczydlo.core import db
+from eliczydlo.rejestr_vat import eksport as rv_eksport
+from eliczydlo.rejestr_vat import model as rv
+from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+def test_eksport_sprzedaz_naglowek_i_wiersz(conn, tmp_path):
+    faktura_id = _dodaj_fakture_sprzedazy(conn)
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+
+    sciezka = rv_eksport.eksportuj_sprzedaz(conn, 2026, tmp_path / "sprzedaz.csv")
+    tresc = sciezka.read_text(encoding="utf-8")
+    linie = tresc.splitlines()
+    assert linie[0].split(",")[:3] == ["okres", "faktura_sprzedazy_id", "nr_kontrahenta"]
+    assert len(linie) == 2  # nagłówek + 1 wiersz
+    assert "\r" not in tresc  # lineterminator="\n" wymuszony jawnie
+
+
+def test_eksport_sprzedaz_filtruje_po_roku(conn, tmp_path):
+    id_2025 = _dodaj_fakture_sprzedazy(conn, numer="FV/2025/1", data="2025-12-20")
+    id_2026 = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", data="2026-01-05")
+    rv.zasilanie_sprzedaz(conn, id_2025)
+    rv.zasilanie_sprzedaz(conn, id_2026)
+
+    sciezka = rv_eksport.eksportuj_sprzedaz(conn, 2026, tmp_path / "sprzedaz-2026.csv")
+    linie = sciezka.read_text(encoding="utf-8").splitlines()
+    assert len(linie) == 2  # nagłówek + tylko faktura 2026
+
+
+def test_eksport_deterministyczny_bajt_w_bajt(conn, tmp_path):
+    faktura_id = _dodaj_fakture_sprzedazy(conn)
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+
+    p1 = rv_eksport.eksportuj_sprzedaz(conn, 2026, tmp_path / "a.csv")
+    p2 = rv_eksport.eksportuj_sprzedaz(conn, 2026, tmp_path / "b.csv")
+    assert p1.read_bytes() == p2.read_bytes()
+
+
+def test_eksport_zakup_wiersz(conn, tmp_path):
+    faktura_id = _dodaj_fakture_zakupu(conn)
+    rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne")
+
+    sciezka = rv_eksport.eksportuj_zakup(conn, 2026, tmp_path / "zakup.csv")
+    linie = sciezka.read_text(encoding="utf-8").splitlines()
+    assert len(linie) == 2
+    assert "1000.00" in linie[1]
+    assert "230.00" in linie[1]
+
+
+def test_eksportuj_wszystko_zwraca_obie_sciezki(conn, tmp_path):
+    faktura_sprzedaz_id = _dodaj_fakture_sprzedazy(conn)
+    faktura_zakup_id = _dodaj_fakture_zakupu(conn)
+    rv.zasilanie_sprzedaz(conn, faktura_sprzedaz_id)
+    rv.zasilanie_zakup(conn, faktura_zakup_id)
+
+    pliki = rv_eksport.eksportuj_wszystko(conn, tmp_path, 2026)
+    nazwy = {p.name for p in pliki}
+    assert nazwy == {"rejestr-vat-sprzedaz-2026.csv", "rejestr-vat-zakup-2026.csv"}
+    for p in pliki:
+        assert p.is_file()

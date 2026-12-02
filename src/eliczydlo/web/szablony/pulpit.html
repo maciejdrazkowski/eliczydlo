@@ -1,0 +1,129 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import wybor_roku with context %}
+{% block tytul %}Pulpit{% endblock %}
+{% block naglowek_tytul %}Pulpit — rok {{ rok }}{% endblock %}
+{% block podtytul %}<p class="podtytul"><span class="plakietka plakietka-{{ stan_rodzaj }}" id="stopka-stan">{{ stopka_stan }}</span></p>{% endblock %}
+{% block akcje %}{{ wybor_roku(rok, lata) }}{% endblock %}
+{% block tresc %}
+{% if automat %}<p class="komunikat komunikat-uwaga" role="alert" id="automat">⚠ {{ automat }}</p>{% endif %}
+
+<div class="kafelki pulpit-kafle" id="kafle">
+  {% if kafle.miesiac_kwot %}
+  <div class="kafelek kafelek-przychod">
+    <span class="kafelek-ikona" aria-hidden="true"><svg class="ikona"><use href="{{ statyka('ikony.svg') }}#w-gore"/></svg></span>
+    <div class="podpis">Przychód, miesiąc {{ kafle.miesiac_kwot }}</div>
+    <div class="wartosc">{{ kafle.przychod }}</div>
+  </div>
+  <div class="kafelek kafelek-koszty">
+    <span class="kafelek-ikona" aria-hidden="true"><svg class="ikona"><use href="{{ statyka('ikony.svg') }}#w-dol"/></svg></span>
+    <div class="podpis">Koszty, miesiąc {{ kafle.miesiac_kwot }}</div>
+    <div class="wartosc">{{ kafle.koszty }}</div>
+  </div>
+  {% endif %}
+  {% if kafle.termin %}
+  <div class="kafelek kafelek-termin">
+    <span class="kafelek-ikona" aria-hidden="true"><svg class="ikona"><use href="{{ statyka('ikony.svg') }}#kalendarz"/></svg></span>
+    <div class="podpis"><a href="#terminy">Najbliższy termin, {{ kafle.termin.data }}</a></div>
+    <div class="wartosc">{{ kafle.termin.za_ile }}</div>
+    <div class="podpis-maly">{{ kafle.termin.opis }}</div>
+  </div>
+  {% endif %}
+  <div class="kafelek kafelek-blokady{% if not kafle.sa_blokady %} bez-blokad{% endif %}">
+    <span class="kafelek-ikona" aria-hidden="true"><svg class="ikona"><use href="{{ statyka('ikony.svg') }}#{% if kafle.sa_blokady %}uwaga{% else %}ok{% endif %}"/></svg></span>
+    <div class="podpis"><a href="#blokady">Blokady</a></div>
+    <div class="wartosc">{{ kafle.blokady }}</div>
+    <div class="podpis-maly">pola do uzupełnienia przed JPK i deklaracjami</div>
+  </div>
+</div>
+
+<section aria-labelledby="naglowek-kroki">
+  <div class="karta-naglowek"><h2 id="naglowek-kroki">Proces miesiąca</h2></div>
+  <ol class="kroki kroki-poziome" id="kroki">
+    {% for k in kroki %}
+    <li>{% if k.adres %}<a href="{{ k.adres }}">{{ k.etykieta }}</a>{% else %}<span class="przytlumiony">{{ k.etykieta }} (wkrótce na stronie)</span>{% endif %}</li>
+    {% endfor %}
+  </ol>
+  <p class="przypis">Kroki są nawigacją; ich stan strona poda dopiero wtedy, gdy policzy go usługa — do tego czasu „nie wiadomo”, a nie „zrobione”.</p>
+</section>
+
+<div class="siatka-2">
+  <section aria-labelledby="naglowek-terminy">
+    <div class="karta-naglowek"><h2 id="naglowek-terminy"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#kalendarz"/></svg>Terminy</h2></div>
+    <ul class="os-czasu" id="terminy">
+      {% for t in terminy %}<li><span class="termin-data">{{ t.data }}</span><span class="termin-opis"><span class="wizualnie-ukryty"> — </span>{{ t.opis }}</span><span class="plakietka plakietka-{{ t.pilnosc }}">{{ t.za_ile }}</span></li>{% else %}<li class="pusty">Brak terminów w najbliższym okresie.</li>{% endfor %}
+    </ul>
+    {% if uwaga_terminow %}<p class="komunikat komunikat-uwaga" id="uwaga-terminow">{{ uwaga_terminow }}</p>{% endif %}
+    {% if po_terminie %}<ul class="os-czasu" id="po-terminie">
+      {% for z in po_terminie %}<li><span class="termin-data">{{ z.termin }}</span><span class="termin-opis"><span class="wizualnie-ukryty"> — </span>{{ z.opis }}</span><span class="plakietka plakietka-blad">Po terminie od {{ z.dni }} dni</span></li>{% endfor %}
+    </ul>{% endif %}
+    {% for zdanie in nie_ustalono %}<p class="komunikat komunikat-uwaga nie-ustalono">{{ zdanie }}</p>{% endfor %}
+  </section>
+  <section aria-labelledby="naglowek-blokady">
+    <div class="karta-naglowek"><h2 id="naglowek-blokady"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#uwaga"/></svg>Do uzupełnienia</h2></div>
+    <ul class="lista-uwag{% if not blokady %} brak{% endif %}" id="blokady">{% for b in blokady %}<li>{{ b }}</li>{% else %}<li>Brak blokad.</li>{% endfor %}</ul>
+    <h2>{{ naglowek_luk }}</h2>
+    <ul class="lista-uwag{% if not luki %} brak{% endif %}" id="luki">{% for l in luki %}<li>{{ l }}</li>{% else %}<li>Brak luk do dziś.</li>{% endfor %}</ul>
+  </section>
+</div>
+
+{% if pokaz_ksiege %}
+<section aria-labelledby="naglowek-ksiegi">
+  <div class="karta-naglowek">
+    <h2 id="naglowek-ksiegi"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#ksiega"/></svg>Stan księgi</h2>
+    <span class="plakietka plakietka-{{ remanent_rodzaj }}" id="remanent">{{ remanent }}</span>
+  </div>
+  <div class="stan-podsumowanie">
+    <p><span>Miesiące z wpisami</span> <strong>{{ kafle.z_wpisami }} z {{ kafle.wszystkie }}</strong></p>
+    <p>{{ kafle.bez_wpisow }} mies. bez ani jednego wpisu</p>
+  </div>
+  {% if miesiace %}
+  <div class="tabela-przewijana">
+    <table class="tabela" id="miesiace-ksiegi">
+      <thead><tr><th scope="col">Miesiąc</th><th scope="col">Status</th><th scope="col" class="liczba">Przychód</th><th scope="col" class="liczba">Koszty</th></tr></thead>
+      <tbody>
+      {% for m in miesiace %}
+        <tr>
+          <td data-label="Miesiąc">{{ m.miesiac }}</td>
+          <td data-label="Status"><span class="plakietka plakietka-{{ m.status_rodzaj }}">{{ m.status }}</span></td>
+          <td data-label="Przychód" class="liczba kolumna-miernika">{{ m.przychod }}<meter min="0" max="{{ m.miernik_max }}" value="{{ m.miernik }}" aria-hidden="true"></meter></td>
+          <td data-label="Koszty" class="liczba">{{ m.koszty }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="pusty-stan">{{ brak_miesiecy }}</p>
+  {% endif %}
+</section>
+{% endif %}
+
+<section aria-labelledby="naglowek-narzedzia">
+  <div class="karta-naglowek"><h2 id="naglowek-narzedzia"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#klucz"/></svg>Narzędzia</h2></div>
+  <div class="narzedzia">
+    <div>
+      <h3>Integralność bazy</h3>
+      <form method="post" action="/pulpit/integralnosc" hx-post="/pulpit/integralnosc" hx-target="#wynik-integralnosci">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="token_operacji" value="{{ token_integralnosci }}">
+        <button type="submit" class="drugorzedny">Sprawdź integralność bazy</button>
+      </form>
+      <div id="wynik-integralnosci" aria-live="polite"></div>
+    </div>
+    <div>
+      <h3>Biała lista (przez kolejkę)</h3>
+      <form method="post" action="/zadania/biala-lista" hx-post="/zadania/biala-lista" hx-target="#zadanie-biala-lista">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="token_operacji" value="{{ token_bialej_listy }}">
+        <label for="nip">NIP kontrahenta</label>
+        <input type="text" id="nip" name="nip" inputmode="numeric" autocomplete="off" required>
+        <label for="na_dzien">Na dzień</label>
+        <input type="date" id="na_dzien" name="na_dzien" value="{{ dzisiaj }}" required>
+        <button type="submit" class="drugorzedny">Zleć sprawdzenie</button>
+      </form>
+      <div id="zadanie-biala-lista" aria-live="polite"></div>
+    </div>
+  </div>
+</section>
+<p class="stopka-zrodla">{{ stopka_zrodlo }}</p>
+{% endblock %}

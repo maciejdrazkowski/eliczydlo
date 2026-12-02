@@ -1,0 +1,411 @@
+"""Dziennik księgowań: dekret, zapis dwustronny, niezmienniczość Wn = Ma
+i storno czerwone.
+
+To jest rdzeń całego toru ksiąg. Trzy rzeczy, które ten moduł ma
+gwarantować, i sposób, w jaki każda z nich jest gwarantowana OSOBNO:
+
+1. **Wn = Ma.** Sprawdzane TUTAJ, w `Decimal`, ZANIM cokolwiek trafi do
+   bazy — i drugi raz, niezależnie, wyzwalaczem
+   `trg_dekret_bilans_przy_zatwierdzeniu` (migracja 0033). Oba poziomy
+   są potrzebne: kod odmawia z komunikatem dla człowieka, ale nie widzi
+   ręcznego SQL-a; wyzwalacz widzi każdą drogę do bazy, ale mówi jednym
+   zdaniem. Dekret niezbilansowany jest ODMÓWIONY, a nie
+   zapisany-i-zgłoszony.
+2. **Niezmienność zatwierdzonego zapisu.** [WIEDZA] Ustawa o
+   rachunkowości wymaga, żeby zapisu w księgach nie dało się zmienić po
+   zatwierdzeniu. Ten moduł nie ma ani jednej funkcji, która edytuje
+   zatwierdzony dekret; próba z zewnątrz odbija się od wyzwalaczy.
+3. **Storno CZERWONE, i tylko czerwone.** Korekta to kwota
+   UJEMNA po tej samej stronie. Storna czarnego (zapisu odwrotnego po
+   stronie przeciwnej) w tym module NIE MA JAKO ŚCIEŻKI — nie jest
+   wyłączony flagą ani odradzany w komentarzu, po prostu nie istnieje
+   funkcja, która by go wytworzyła. Powód jest mierzalny: zapis odwrotny
+   podbija obroty obu kont o kwotę korekty, więc zestawienie obrotów i
+   sald po kilku poprawkach pokazuje obroty, których nigdy nie było — a
+   to zestawienie jest jedyną kontrolą, na której stoi odbiór całego
+   toru ksiąg.
+
+Dekret ROBOCZY wolno mieć niezbilansowany i wolno go poprawiać — po to
+jest roboczy. Cała nieodwracalność zaczyna się przy zatwierdzeniu.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+
+from eliczydlo.core import db, dziennik as core_dziennik
+from eliczydlo.core.transakcja import transakcja
+from eliczydlo.ksiegi import model, plan_kont
+from eliczydlo.ksiegi.model import RodzajDekretu, Strona, na_grosze, z_groszy
+
+
+class DekretNiezbilansowanyError(RuntimeError):
+    """Suma Wn nie równa się sumie Ma. Odmowa PRZED zapisem."""
+
+
+class DekretPustyError(RuntimeError):
+    """Dekret bez ani jednego zapisu — nie ma czego zatwierdzać."""
+
+
+class DekretNieznanyError(RuntimeError):
+    """Nie ma dekretu o tym identyfikatorze."""
+
+
+class DekretJuzZatwierdzonyError(RuntimeError):
+    """Dekret jest już zatwierdzony — poprawkę wprowadza się stornem."""
+
+
+class DekretNieZatwierdzonyError(RuntimeError):
+    """Stornować można wyłącznie dekret zatwierdzony.
+
+    Dekret roboczy poprawia się wprost: jeszcze nie jest zapisem w
+    księgach, więc storno byłoby śladem po błędzie, którego księgi nigdy
+    nie widziały."""
+
+
+class DekretJuzStornowanyError(RuntimeError):
+    """Do tego dekretu istnieje już storno."""
+
+
+@dataclass(frozen=True)
+class PozycjaDekretu:
+    """Jedna pozycja dekretu: jedna strona jednego konta.
+
+    `kwota` UJEMNA jest dopuszczalna i znaczy storno czerwone. Kwota
+    zerowa nie — zapis na zero nie jest ani operacją, ani korektą."""
+
+    konto_numer: str
+    strona: Strona
+    kwota: Decimal
+    opis: str | None = None
+
+
+def _ustaw_row_factory(conn: sqlite3.Connection) -> None:
+    conn.row_factory = sqlite3.Row
+
+
+def _saldo_groszy(pozycje: list[PozycjaDekretu]) -> int:
+    """Suma ZE ZNAKIEM: Wn na plus, Ma na minus. Zero znaczy zbilansowany.
+
+    Suma wartości bezwzględnych przepuściłaby dekret, w którym storno
+    czerwone stoi po złej stronie — dlatego znak zostaje."""
+    return sum(
+        na_grosze(p.kwota) if p.strona == "Wn" else -na_grosze(p.kwota)
+        for p in pozycje
+    )
+
+
+def _wymagaj_zbilansowany(pozycje: list[PozycjaDekretu]) -> None:
+    if not pozycje:
+        raise DekretPustyError(
+            "Dekret nie ma ani jednego zapisu. Zatwierdzony pusty dekret "
+            "zająłby numer w dzienniku bez treści i nie dałoby się go już ani "
+            "wypełnić, ani usunąć."
+        )
+    saldo = _saldo_groszy(pozycje)
+    if saldo != 0:
+        wn = sum(na_grosze(p.kwota) for p in pozycje if p.strona == "Wn")
+        ma = sum(na_grosze(p.kwota) for p in pozycje if p.strona == "Ma")
+        raise DekretNiezbilansowanyError(
+            f"Dekret jest niezbilansowany: Wn {z_groszy(wn)}, Ma {z_groszy(ma)}, "
+            f"różnica {z_groszy(saldo)}. Zapis dwustronny bez równości "
+            "Wn = Ma nie jest księgowaniem, tylko notatką — nie da się z niego "
+            "zbudować ani bilansu, ani zestawienia obrotów i sald. Żaden "
+            "wiersz nie powstał."
+        )
+
+
+def _nastepny_numer(conn: sqlite3.Connection, okres_id: int) -> int:
+    _ustaw_row_factory(conn)
+    wiersz = conn.execute(
+        "SELECT COALESCE(MAX(numer), 0) AS ostatni FROM dekret WHERE okres_id = ?",
+        (okres_id,),
+    ).fetchone()
+    return int(wiersz["ostatni"]) + 1
+
+
+def dekret(conn: sqlite3.Connection, dekret_id: int) -> sqlite3.Row | None:
+    _ustaw_row_factory(conn)
+    return conn.execute("SELECT * FROM dekret WHERE id = ?", (dekret_id,)).fetchone()
+
+
+def zapisy(conn: sqlite3.Connection, dekret_id: int) -> list[sqlite3.Row]:
+    _ustaw_row_factory(conn)
+    return conn.execute(
+        "SELECT * FROM zapis WHERE dekret_id = ? ORDER BY lp", (dekret_id,)
+    ).fetchall()
+
+
+def pozycje_dekretu(conn: sqlite3.Connection, dekret_id: int) -> list[PozycjaDekretu]:
+    """Zapisy dekretu odczytane jako pozycje, z kwotami w `Decimal`."""
+    return [
+        PozycjaDekretu(
+            konto_numer=str(w["konto_numer"]),
+            strona="Wn" if w["strona"] == "Wn" else "Ma",
+            kwota=z_groszy(int(w["kwota_grosze"])),
+            opis=None if w["opis"] is None else str(w["opis"]),
+        )
+        for w in zapisy(conn, dekret_id)
+    ]
+
+
+def _wymagaj_dekret(conn: sqlite3.Connection, dekret_id: int) -> sqlite3.Row:
+    wiersz = dekret(conn, dekret_id)
+    if wiersz is None:
+        raise DekretNieznanyError(f"Nie ma dekretu o identyfikatorze {dekret_id}.")
+    return wiersz
+
+
+def utworz_dekret_roboczy(
+    conn: sqlite3.Connection,
+    *,
+    data_operacji: date,
+    data_zaksiegowania: date,
+    opis: str,
+    pozycje: list[PozycjaDekretu],
+    dokument_id: int | None = None,
+    storno_do_dekretu_id: int | None = None,
+    rodzaj: RodzajDekretu = "zwykly",
+) -> int:
+    """Zakłada dekret ROBOCZY wraz z jego zapisami.
+
+    Okres obrotowy wybiera DATA OPERACJI, nie data zaksięgowania:
+    operacja gospodarcza należy do okresu, w którym zaszła, i tak samo
+    ma być ujęta w księgach. Data zaksięgowania jest osobną kolumną
+    właśnie po to, żeby te dwie rzeczy dało się rozróżnić.
+
+    Dekret roboczy WOLNO mieć niezbilansowany — sprawdzenie Wn = Ma
+    należy do zatwierdzenia. Sprawdzane są tu tylko te rzeczy, których
+    poprawienie później nic by nie dało: istnienie i czynność kont oraz
+    otwartość okresu.
+
+    `rodzaj` domyślnie `"zwykly"` — dekret bilansu otwarcia zakłada
+    `ksiegi.bilans_otwarcia`, a nie wołający wprost, bo poza samym
+    oznaczeniem obowiązują go warunki, których to miejsce nie sprawdza
+    (jeden bilans otwarcia na okres, pierwszy okres spółki, data równa
+    początkowi okresu).
+    """
+    if not opis.strip():
+        raise ValueError(
+            "Dekret musi mieć opis. Zapis w księgach bez opisu jest kwotą bez "
+            "odpowiedzi na pytanie, czego dotyczyła."
+        )
+    if data_zaksiegowania < data_operacji:
+        raise ValueError(
+            f"Data zaksięgowania ({data_zaksiegowania.isoformat()}) jest "
+            f"wcześniejsza niż data operacji ({data_operacji.isoformat()})."
+        )
+
+    with transakcja(conn):
+        okres = model.wymagaj_okres_otwarty(conn, data_operacji)
+        for pozycja in pozycje:
+            plan_kont.wymagaj_konto_czynne(conn, pozycja.konto_numer, data_operacji)
+            # Odmowa na kwocie drobniejszej niż grosz ma paść tutaj, przy
+            # pozycji, którą da się wskazać — nie później, przy sumie.
+            na_grosze(pozycja.kwota)
+
+        numer = _nastepny_numer(conn, okres.id)
+        cur = conn.execute(
+            """
+            INSERT INTO dekret (
+                okres_id, numer, data_operacji, data_zaksiegowania,
+                dokument_id, opis, status, storno_do_dekretu_id, rodzaj
+            ) VALUES (?, ?, ?, ?, ?, ?, 'roboczy', ?, ?)
+            """,
+            (
+                okres.id,
+                numer,
+                data_operacji.isoformat(),
+                data_zaksiegowania.isoformat(),
+                dokument_id,
+                opis.strip(),
+                storno_do_dekretu_id,
+                rodzaj,
+            ),
+        )
+        dekret_id = db.wymagany_lastrowid(cur)
+        for lp, pozycja in enumerate(pozycje, start=1):
+            conn.execute(
+                """
+                INSERT INTO zapis (dekret_id, lp, konto_numer, strona, kwota_grosze, opis)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    dekret_id,
+                    lp,
+                    pozycja.konto_numer,
+                    pozycja.strona,
+                    na_grosze(pozycja.kwota),
+                    pozycja.opis,
+                ),
+            )
+        core_dziennik.zapisz(
+            conn,
+            operacja="utworzenie_dekretu",
+            encja="dekret",
+            encja_id=dekret_id,
+            dane_po={
+                "okres_id": okres.id,
+                "numer": numer,
+                "data_operacji": data_operacji.isoformat(),
+                "pozycji": len(pozycje),
+                "rodzaj": rodzaj,
+            },
+        )
+    return dekret_id
+
+
+def zatwierdz_dekret(conn: sqlite3.Connection, dekret_id: int) -> None:
+    """Zatwierdza dekret — pierwszy z dwóch niezależnych poziomów Wn = Ma.
+
+    Suma liczona jest w `Decimal` (przez grosze, dokładnie) i odmowa
+    pada ZANIM `UPDATE` dotknie bazy. Wyzwalacz
+    `trg_dekret_bilans_przy_zatwierdzeniu` liczy tę samą sumę drugi raz,
+    po swojej stronie — i to nie jest duplikat, tylko drugi poziom
+    (patrz docstring modułu)."""
+    with transakcja(conn):
+        wiersz = _wymagaj_dekret(conn, dekret_id)
+        if wiersz["status"] != "roboczy":
+            raise DekretJuzZatwierdzonyError(
+                f"Dekret {dekret_id} ma status „{wiersz['status']}” — "
+                "zatwierdza się wyłącznie dekret roboczy. Poprawkę "
+                "zatwierdzonego dekretu wprowadza się stornem."
+            )
+        _wymagaj_zbilansowany(pozycje_dekretu(conn, dekret_id))
+        conn.execute(
+            """
+            UPDATE dekret
+               SET status = 'zatwierdzony',
+                   zatwierdzono_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+             WHERE id = ?
+            """,
+            (dekret_id,),
+        )
+        core_dziennik.zapisz(
+            conn,
+            operacja="zatwierdzenie_dekretu",
+            encja="dekret",
+            encja_id=dekret_id,
+            dane_przed={"status": "roboczy"},
+            dane_po={"status": "zatwierdzony"},
+        )
+
+
+def zaksieguj(
+    conn: sqlite3.Connection,
+    *,
+    data_operacji: date,
+    data_zaksiegowania: date,
+    opis: str,
+    pozycje: list[PozycjaDekretu],
+    dokument_id: int | None = None,
+    rodzaj: RodzajDekretu = "zwykly",
+) -> int:
+    """Dekret roboczy i jego zatwierdzenie w JEDNEJ transakcji.
+
+    Sprawdzenie Wn = Ma idzie PRZED jakimkolwiek `INSERT`-em, więc
+    dekret niezbilansowany nie zostawia w bazie nawet dekretu roboczego —
+    tego wymaga zasada: odmowa, nie
+    zapisany-i-zgłoszony."""
+    _wymagaj_zbilansowany(pozycje)
+    with transakcja(conn):
+        dekret_id = utworz_dekret_roboczy(
+            conn,
+            data_operacji=data_operacji,
+            data_zaksiegowania=data_zaksiegowania,
+            opis=opis,
+            pozycje=pozycje,
+            dokument_id=dokument_id,
+            rodzaj=rodzaj,
+        )
+        zatwierdz_dekret(conn, dekret_id)
+    return dekret_id
+
+
+def stornuj_czerwonym(
+    conn: sqlite3.Connection,
+    *,
+    dekret_id: int,
+    data_zaksiegowania: date,
+    opis: str,
+) -> int:
+    """Storno CZERWONE zatwierdzonego dekretu.
+
+    Powstaje nowy dekret, w którym każda pozycja stoi po TEJ SAMEJ
+    stronie co pierwotna i ma kwotę przeciwną. Obroty kont nie rosną —
+    korekta je ZDEJMUJE. Dekret pierwotny dostaje status `stornowany`;
+    jego treść zostaje nietknięta, bo księga ma pokazywać, co było
+    zaksięgowane pierwotnie i czym to poprawiono.
+
+    Storno dziedziczy DATĘ OPERACJI po dekrecie pierwotnym (korekta
+    dotyczy tej samej operacji gospodarczej), a własną datę
+    zaksięgowania dostaje z argumentu.
+
+    Dziedziczy też RODZAJ (migracja 0035), i to nie jest kosmetyka:
+    storno bilansu otwarcia z rodzajem `zwykly` zdejmowałoby z obrotów
+    okresu kwotę, której w obrotach nigdy nie było, a w kolumnie bilansu
+    otwarcia zostawiało kwotę, która została już zdjęta. Jedna korekta
+    rozbijałaby wtedy obie kolumny zestawienia naraz.
+
+    Funkcji dla storna czarnego w tym module nie ma i nie ma jej
+    powstać — patrz docstring modułu.
+    """
+    with transakcja(conn):
+        wiersz = _wymagaj_dekret(conn, dekret_id)
+        if wiersz["status"] == "roboczy":
+            raise DekretNieZatwierdzonyError(
+                f"Dekret {dekret_id} jest roboczy — popraw go wprost. Storno "
+                "dekretu, którego księgi nigdy nie widziały, byłoby śladem po "
+                "błędzie, którego nie było."
+            )
+        if wiersz["status"] == "stornowany":
+            raise DekretJuzStornowanyError(
+                f"Dekret {dekret_id} jest już stornowany. Drugie storno "
+                "zdjęłoby z kont kwoty, których tam nie ma."
+            )
+
+        pierwotne = pozycje_dekretu(conn, dekret_id)
+        odwrotne = [
+            PozycjaDekretu(
+                konto_numer=p.konto_numer,
+                strona=p.strona,
+                kwota=-p.kwota,
+                opis=p.opis,
+            )
+            for p in pierwotne
+        ]
+        storno_id = utworz_dekret_roboczy(
+            conn,
+            data_operacji=date.fromisoformat(str(wiersz["data_operacji"])),
+            data_zaksiegowania=data_zaksiegowania,
+            opis=opis,
+            pozycje=odwrotne,
+            dokument_id=wiersz["dokument_id"],
+            storno_do_dekretu_id=dekret_id,
+            rodzaj="bilans_otwarcia"
+            if wiersz["rodzaj"] == "bilans_otwarcia"
+            else "zwykly",
+        )
+        zatwierdz_dekret(conn, storno_id)
+        conn.execute(
+            "UPDATE dekret SET status = 'stornowany' WHERE id = ?", (dekret_id,)
+        )
+        core_dziennik.zapisz(
+            conn,
+            operacja="storno_czerwone",
+            encja="dekret",
+            encja_id=dekret_id,
+            dane_przed={"status": "zatwierdzony"},
+            dane_po={"status": "stornowany", "storno_dekret_id": storno_id},
+        )
+    return storno_id
+
+
+def dekrety_okresu(conn: sqlite3.Connection, okres_id: int) -> list[sqlite3.Row]:
+    _ustaw_row_factory(conn)
+    return conn.execute(
+        "SELECT * FROM dekret WHERE okres_id = ? ORDER BY numer", (okres_id,)
+    ).fetchall()

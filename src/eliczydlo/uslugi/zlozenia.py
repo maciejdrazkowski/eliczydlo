@@ -1,0 +1,171 @@
+"""Rejestr złożeń — warstwa usług dla wiersza poleceń i dla okna.
+
+Model (`eliczydlo.zlozenia.model`) zna tabelę i nic poza nią. Tutaj
+dochodzi to, czego wymaga każda zmiana stanu w tym programie: koperta
+kontekstu, transakcja i wpis w dzienniku zdarzeń. Dzięki temu przycisk
+w oknie i polecenie `zlozenia dodaj` wołają JEDNĄ funkcję — rozjazd
+GUI/CLI nie ma się gdzie wziąć.
+
+Odczyt (`lista`, `zestawienie`) idzie prosto z modelu i celowo nie
+zakłada koperty: czytanie niczego nie zmienia, więc nie ma czego
+wycofywać ani zapisywać w dzienniku."""
+
+from __future__ import annotations
+
+import hashlib
+import sqlite3
+from pathlib import Path
+
+from eliczydlo.core import dziennik
+from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.transakcja import transakcja
+from eliczydlo.uslugi.wejscie import operacja
+from eliczydlo.zlozenia import model
+from eliczydlo.zlozenia.model import (
+    KANALY,
+    STATUSY,
+    ZRODLA,
+    PozycjaZestawienia,
+    Zlozenie,
+    ZlozenieError,
+)
+
+__all__ = [
+    "KANALY",
+    "STATUSY",
+    "ZRODLA",
+    "PozycjaZestawienia",
+    "Zlozenie",
+    "PlikZlozonyZmienionyError",
+    "ZlozenieError",
+    "czy_zlozono",
+    "lista",
+    "odnotuj",
+    "zestawienie",
+]
+
+
+class PlikZlozonyZmienionyError(ZlozenieError):
+    """Plik złożony ma inny SHA-256 niż plik z wydruku kontrolnego."""
+
+
+def odnotuj(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    kanal: str,
+    rodzaj: str,
+    zlozono: str,
+    status: str = "wyslane",
+    zrodlo: str = "recznie",
+    okres: str | None = None,
+    identyfikator: str | None = None,
+    kwota: str | None = None,
+    sciezka_potwierdzenia: str | None = None,
+    uwagi: str | None = None,
+    plik_zlozony: Path | None = None,
+    sha256_pliku: str | None = None,
+    oczekiwany_sha256: str | None = None,
+) -> int:
+    """Odnotowuje złożenie dokumentu w urzędzie. Zwraca `id` wpisu.
+
+    `plik_zlozony`: plik, który złożono (np. KEDU z `zus dra-kedu`, XML
+    PIT-36L). Program sam czyta plik i zapisuje jego SHA-256 (małe litery
+    hex) w `sha256_pliku`; skrótu nigdy nie przyjmuje od człowieka.
+    Nieistniejący plik to odmowa przed zapisem.
+
+    `sha256_pliku`: skrót policzony przez wołającego z bajtów, które
+    faktycznie wysłał (e-Deklaracje: plik mógł się zmienić na dysku w
+    czasie odpytywania o UPO). Wyklucza się z `plik_zlozony`; kształt
+    sprawdza `model.zapisz`. Nie wystawiaj go w CLI.
+
+    `oczekiwany_sha256`: skrót z wydruku kontrolnego, który widział
+    właściciel. Plik na dysku o innym skrócie
+    to odmowa `PlikZlozonyZmienionyError` przed zapisem: wpis ma wskazywać
+    plik, który sprawdzono, a nie nowszy, zapisany w międzyczasie. Skrót
+    służy tylko do porównania; w bazie ląduje skrót policzony z bajtów.
+
+    Wpis dziennika powstaje w TEJ SAMEJ transakcji co wiersz rejestru:
+    ślad o odnotowaniu, którego nie ma w rejestrze, byłby gorszy niż
+    brak śladu."""
+    if plik_zlozony is not None and sha256_pliku is not None:
+        raise ZlozenieError(
+            "Podaj plik złożony ALBO gotowy skrót SHA-256, nie oba naraz."
+        )
+    if plik_zlozony is not None:
+        try:
+            with plik_zlozony.open("rb") as strumien:
+                sha256_pliku = hashlib.file_digest(strumien, "sha256").hexdigest()
+        except OSError as e:
+            raise ZlozenieError(
+                f"Nie da się odczytać pliku złożonego {plik_zlozony}: {e}\n"
+                "CO ZROBIĆ: wskaż plik, który faktycznie złożono, albo odnotuj "
+                "złożenie bez --plik-zlozony."
+            ) from e
+    if oczekiwany_sha256 is not None:
+        if plik_zlozony is None:
+            raise ValueError("oczekiwany_sha256 bez plik_zlozony: nie ma czego porównać.")
+        if sha256_pliku != oczekiwany_sha256.lower():
+            raise PlikZlozonyZmienionyError(
+                f"Plik {plik_zlozony} ma inny SHA-256 niż plik z wydruku kontrolnego: "
+                "zapisano go od tego czasu na nowo. Wpis nie powstał. Wygeneruj plik "
+                "jeszcze raz, sprawdź wydruk i odnotuj złożenie pliku, który zaimportowano."
+            )
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            id_wpisu = model.zapisz(
+                conn,
+                kanal=kanal,
+                rodzaj=rodzaj,
+                zlozono=zlozono,
+                status=status,
+                zrodlo=zrodlo,
+                okres=okres,
+                identyfikator=identyfikator,
+                kwota=kwota,
+                sciezka_potwierdzenia=sciezka_potwierdzenia,
+                uwagi=uwagi,
+                sha256_pliku=sha256_pliku,
+            )
+            dziennik.zapisz(
+                conn,
+                "zlozenie_odnotowane",
+                "zlozenie",
+                dane_po={
+                    "kanal": kanal,
+                    "rodzaj": rodzaj,
+                    "okres": okres,
+                    "identyfikator": identyfikator,
+                    "kwota": kwota,
+                    "zlozono": zlozono,
+                    "status": status,
+                    "zrodlo": zrodlo,
+                    "sha256_pliku": sha256_pliku,
+                },
+                encja_id=id_wpisu,
+            )
+            return id_wpisu
+
+
+def lista(
+    conn: sqlite3.Connection,
+    *,
+    kanal: str | None = None,
+    okres: str | None = None,
+) -> tuple[Zlozenie, ...]:
+    """Wpisy z tabeli `zlozenie`, najnowsze pierwsze."""
+    return model.lista(conn, kanal=kanal, okres=okres)
+
+
+def zestawienie(
+    conn: sqlite3.Connection, *, okres: str | None = None
+) -> tuple[PozycjaZestawienia, ...]:
+    """Wspólny rejestr: ZUS i pozostałe kanały plus tory JPK i KSeF."""
+    return model.zestawienie(conn, okres=okres)
+
+
+def czy_zlozono(
+    conn: sqlite3.Connection, *, kanal: str, rodzaj: str, okres: str
+) -> bool:
+    """Czy za dany okres jest złożenie nieodrzucone."""
+    return model.czy_zlozono(conn, kanal=kanal, rodzaj=rodzaj, okres=okres)

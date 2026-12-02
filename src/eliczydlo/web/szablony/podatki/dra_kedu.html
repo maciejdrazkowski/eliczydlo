@@ -1,0 +1,38 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import komunikat, przycisk_pobrania with context %}
+{% block tytul %}Plik DRA (KEDU){% endblock %}
+{% block naglowek_tytul %}Plik DRA (KEDU) za {{ okres }}{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/rozliczenie.css') }}">{% endblock %}
+{% block tresc %}
+<section id="plik-dra-kedu" aria-labelledby="naglowek-plik-dra">
+  <div class="karta-naglowek"><h2 id="naglowek-plik-dra">Deklaracja ZUS DRA za {{ okres }} (plik KEDU 5.7)</h2></div>
+  {% if blad %}
+    {{ komunikat("blad", blad) }}
+  {% endif %}
+  {% if wydruk %}
+    {% if not blad %}{{ komunikat("ok", "Plik zapisany i zwalidowany schematem XSD KEDU 5.7.") }}{% endif %}
+    <dl class="dane">
+      <dt>Plik</dt><dd>{{ sciezka }}</dd>
+      <dt>SHA-256</dt><dd><code>{{ sha256 }}</code></dd>
+    </dl>
+    <h3>Wydruk kontrolny</h3>
+    <pre class="wydruk-kontrolny">{{ wydruk }}</pre>
+    {{ przycisk_pobrania("/podatki/dra-kedu/pobierz", token_pobrania, "Pobierz plik KEDU", [("okres", okres), ("sha256", sha256)]) }}
+    <h3>Odnotuj złożenie</h3>
+    <p>Po imporcie tego pliku do ePłatnika i wysyłce do ZUS zapisz złożenie w rejestrze. Program sprawdzi, że plik na dysku ma SHA-256 z wydruku powyżej.</p>
+    <form method="post" action="/podatki/dra-kedu/odnotuj" hx-post="/podatki/dra-kedu/odnotuj" hx-target="#wynik-odnotowania-dra">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ token_odnotowania }}">
+      <input type="hidden" name="okres" value="{{ okres }}">
+      <input type="hidden" name="sha256" value="{{ sha256 }}">
+      <label>Data złożenia <input type="date" name="zlozono" value="{{ dzis }}" required></label>
+      <label>Identyfikator (opcjonalnie) <input type="text" name="identyfikator" maxlength="200"></label>
+      <button type="submit">Odnotuj złożenie DRA</button>
+    </form>
+    {# data-pokaz-odmowe: ui.js wstawia też odpowiedzi 400/409 (htmx domyślnie ich nie podmienia). #}
+    <div id="wynik-odnotowania-dra" data-pokaz-odmowe aria-live="polite"></div>
+  {% endif %}
+  <p class="przytlumiony">{{ zdanie_importu }}</p>
+  <p><a href="{{ powrot }}">Wróć do ekranu Podatki</a></p>
+</section>
+{% endblock %}

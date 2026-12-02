@@ -1,0 +1,16 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import tabela, komunikat, plakietka with context %}
+{% block tytul %}Dziennik{% endblock %}
+{% block naglowek_tytul %}Dziennik księgowań{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
+{% block podtytul %}{% if okres %}<p class="podtytul">Okres obrotowy: {{ okres }}</p>{% endif %}{% endblock %}
+{% block tresc %}
+<section aria-labelledby="naglowek-dziennik">
+  <div class="karta-naglowek"><h2 id="naglowek-dziennik"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#dziennik"/></svg>Dekrety okresu</h2></div>
+  {% if not okres %}
+  {{ komunikat("uwaga", "Nie ma żadnego okresu obrotowego, więc nie ma dziennika. Okres zakłada polecenie `ksiegi okres otworz` (wiersz poleceń programu, poza stroną).") }}
+  {% else %}
+  {{ tabela(kolumny, wiersze, "W tym okresie nie ma jeszcze żadnego dekretu.", "dziennik") }}
+  {% endif %}
+</section>
+{% endblock %}

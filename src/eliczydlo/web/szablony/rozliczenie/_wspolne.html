@@ -1,0 +1,62 @@
+{#- Wspólne elementy ekranów miesiąca. Szablony nie liczą (reguła 16): wszystko jest gotowym napisem z trasy
+    albo z adaptera (`web/okres_miesiaca.py`). Style: static/ekrany/rozliczenie.css. -#}
+
+{#- Wybór miesiąca: zakładki miesięcy roku okresu + strzałki do sąsiednich lat (zwykłe odsyłacze `?okres=`,
+    bez pola i bez przycisku „Pokaż”). `nawigacja_miesiaca` = wynik `nawigacja_okresu(okres, dodatkowe)`; bez niej makro
+    woła tę funkcję samo. Stawiaj w bloku `akcje`. -#}
+{% macro wybor_okresu(okres, nawigacja_miesiaca=None) %}
+{% set nav = nawigacja_miesiaca or nawigacja_okresu(okres) %}
+<nav class="wybor-miesiaca" aria-label="Okres rozliczenia">
+  <div class="wybor-miesiaca-rok">
+    {% if nav.poprzedni %}<a class="przycisk-ikony" href="{{ nav.poprzedni.adres }}" rel="prev" title="Rok {{ nav.poprzedni.rok }}" aria-label="Rok {{ nav.poprzedni.rok }}"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#w-lewo"/></svg></a>{% endif %}
+    <strong>{{ nav.rok }}</strong>
+    {% if nav.nastepny %}<a class="przycisk-ikony" href="{{ nav.nastepny.adres }}" rel="next" title="Rok {{ nav.nastepny.rok }}" aria-label="Rok {{ nav.nastepny.rok }}"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#w-prawo"/></svg></a>{% endif %}
+  </div>
+  <div class="segmenty">
+    {% for m in nav.miesiace %}<a href="{{ m.adres }}" title="{{ m.nazwa }}" aria-label="{{ m.nazwa }}"{% if m.aktywny %} aria-current="page" class="aktywna"{% endif %}>{{ m.etykieta }}</a>{% endfor %}
+  </div>
+</nav>
+{% endmacro %}
+
+{#- Siedem kroków procesu rozliczenia miesiąca (ten sam stan co `rozliczenie status`) jako poziomy pasek kroków.
+    `kroki` = lista słowników (`okres_miesiaca.kroki_jako_wiersze`); krok ma odsyłacz do swojego ekranu, a krok
+    bieżącego ekranu (`biezacy` = jego numer) jest zwykłym napisem. Powody blokad idą pod paskiem. -#}
+{% macro kroki_procesu(kroki, biezacy) %}
+<ol class="kroki kroki-poziome kroki-miesiaca" aria-label="Proces rozliczenia miesiąca">
+  {% for k in kroki %}
+  <li{% if k.numer == biezacy %} class="biezacy" aria-current="step"{% endif %}>
+    {% if k.adres %}<a class="krok-nazwa" href="{{ k.adres }}">{{ k.nazwa }}</a>{% else %}<span class="krok-nazwa">{{ k.nazwa }}</span>{% endif %}<span class="wizualnie-ukryty">: </span>
+    <span class="plakietka plakietka-{{ k.rodzaj }} krok-status">{{ k.status }}</span>
+  </li>
+  {% endfor %}
+</ol>
+{% if kroki|selectattr("powod")|list %}
+<ul class="kroki-powody">
+  {% for k in kroki if k.powod %}<li><strong>{{ k.nazwa }}</strong> — {{ k.powod }}</li>{% endfor %}
+</ul>
+{% endif %}
+{% endmacro %}
+
+{#- Tabela problemów kroku (`okres_miesiaca.problemy_jako_wiersze`): priorytet jako plakietka, „Przejdź do …”
+    jako prawdziwy odsyłacz (pusty `adres` = ekran bieżący albo poza torem: wtedy zwykły napis). -#}
+{% macro tabela_problemow(problemy, id) %}
+<div class="tabela-przewijana">
+  <table class="tabela" id="{{ id }}">
+    <thead><tr><th scope="col">Priorytet</th><th scope="col">Nr dokumentu</th><th scope="col">Problem</th><th scope="col">Działanie</th></tr></thead>
+    <tbody>
+    {% for p in problemy %}
+      <tr>
+        <td data-label="Priorytet"><span class="plakietka plakietka-{{ p.priorytet_rodzaj }}">{{ p.priorytet }}</span></td>
+        <td data-label="Nr dokumentu">{{ p.numer }}</td>
+        <td data-label="Problem">{{ p.opis }}</td>
+        <td data-label="Działanie">
+          {% if p.akcja %}<span class="problem-akcja">{{ p.akcja }}</span>{% endif %}
+          {% if p.adres %}<a class="odsylacz" href="{{ p.adres }}">Przejdź do: {{ p.cel }}<svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#w-prawo"/></svg></a>
+          {% elif p.cel and not p.cel_tutaj %}<span class="przytlumiony">({{ p.cel }})</span>{% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endmacro %}

@@ -1,0 +1,220 @@
+"""Rejestr reguł przepisowych z datami obowiązywania.
+
+Sedno: reguła ma DATY, nie rok. Minimalna składka zdrowotna obowiązuje
+przez rok SKŁADKOWY (1 lutego – 31 stycznia), więc styczeń liczy się
+kwotą roku składkowego, który się jeszcze nie skończył. Plik na rok
+kalendarzowy albo trzymałby tę samą liczbę w dwóch miejscach — i
+rozjechał się przy pierwszej poprawce — albo liczyłby styczeń kwotą
+nowego roku, czyli źle."""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from eliczydlo.podatki import rejestr_regul, stawki_2026
+from eliczydlo.podatki.rejestr_regul import BrakRegulyError
+
+
+def test_minimalna_skladka_trzyma_sie_roku_skladkowego():
+    """Ten test jest powodem istnienia całego rejestru."""
+    minimum = rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM
+
+    assert rejestr_regul.wartosc(minimum, date(2026, 7, 1)) == Decimal("432.54")
+    assert rejestr_regul.wartosc(minimum, date(2026, 12, 31)) == Decimal("432.54")
+    assert rejestr_regul.wartosc(minimum, date(2027, 1, 31)) == Decimal("432.54"), (
+        "styczeń 2027 należy jeszcze do roku składkowego 2026/2027 — "
+        "odczyt po roku kalendarzowym dałby tu kwotę o miesiąc za nową"
+    )
+    assert rejestr_regul.wartosc(minimum, date(2026, 1, 31)) == Decimal("314.96"), (
+        "styczeń 2026 należy do POPRZEDNIEGO roku składkowego"
+    )
+
+
+def test_granice_okresu_sa_domkniete_z_obu_stron():
+    regula = rejestr_regul.obowiazujaca(
+        rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM, date(2026, 2, 1)
+    )
+    assert regula.obowiazuje(date(2026, 2, 1)) is True
+    assert regula.obowiazuje(date(2027, 1, 31)) is True
+    assert regula.obowiazuje(date(2027, 2, 1)) is False
+    assert regula.obowiazuje(date(2026, 1, 31)) is False
+
+
+def test_reguly_bezterminowe_nie_maja_konca():
+    regula = rejestr_regul.obowiazujaca(
+        rejestr_regul.PIT_LINIOWY_STAWKA, date(2026, 7, 1)
+    )
+    assert regula.obowiazuje_do is None
+    assert regula.obowiazuje(date(2030, 1, 1)) is True
+    assert "do odwołania" in regula.opis_okresu
+
+
+def test_brak_reguly_na_dzien_konczy_sie_odmowa_a_nie_zgadywaniem():
+    """Wyliczenie na dniu bez zakodowanej reguły byłoby liczeniem stawką,
+    o której nie wiadomo, czy obowiązuje."""
+    with pytest.raises(BrakRegulyError, match="2028-06-01"):
+        rejestr_regul.wartosc(
+            rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM, date(2028, 6, 1)
+        )
+
+
+def test_nieznany_klucz_wymienia_znane():
+    with pytest.raises(BrakRegulyError, match="Znane klucze"):
+        rejestr_regul.wartosc("stawka_ktorej_nie_ma", date(2026, 7, 1))
+
+
+def test_kazda_regula_ma_zrodlo_z_data():
+    """Reguła bez źródła jest cudzą pamięcią, nie przepisem (zasada programu)."""
+    for regula in rejestr_regul.REGULY:
+        assert regula.zrodlo.strip(), regula.klucz
+        assert any(rok in regula.zrodlo for rok in ("2025", "2026")), (
+            f"źródło reguły {regula.klucz} nie podaje daty sprawdzenia"
+        )
+
+
+def test_okresy_tego_samego_klucza_nie_zachodza_na_siebie():
+    """Zachodzące okna znaczą, że ktoś nie domknął poprzedniej reguły datą
+    końca — wynik zależałby wtedy od kolejności wpisów w pliku."""
+    for klucz in {r.klucz for r in rejestr_regul.REGULY}:
+        okresy = sorted(
+            (r for r in rejestr_regul.REGULY if r.klucz == klucz),
+            key=lambda r: r.obowiazuje_od,
+        )
+        for wczesniejsza, pozniejsza in zip(okresy, okresy[1:]):
+            assert wczesniejsza.obowiazuje_do is not None, (
+                f"{klucz}: reguła od {wczesniejsza.obowiazuje_od} nie ma końca, "
+                "a po niej jest następna"
+            )
+            assert wczesniejsza.obowiazuje_do < pozniejsza.obowiazuje_od, klucz
+
+
+def test_wersja_regul_zmienia_sie_ze_zmiana_zestawu():
+    """Wersja ma odpowiadać na pytanie „czym to policzono". Gdyby nie
+    zmieniała się po zmianie kwoty, nie odpowiadałaby na nic."""
+    wersja_2026 = rejestr_regul.wersja_regul(date(2026, 7, 1))
+    wersja_stycznia_2026 = rejestr_regul.wersja_regul(date(2026, 1, 15))
+
+    assert len(wersja_2026) == 16
+    assert wersja_2026 != wersja_stycznia_2026, (
+        "inna minimalna składka to inny zestaw reguł"
+    )
+    assert wersja_2026 == rejestr_regul.wersja_regul(date(2026, 8, 1)), (
+        "ten sam zestaw reguł to ta sama wersja — inaczej byłaby to data, "
+        "nie wersja"
+    )
+
+
+def test_obowiazujace_i_wartosc_odkrywaja_danine_solidarnosciowa_automatycznie():
+    """: nowe klucze `PIT_DANINA_SOLIDARNOSCIOWA_PROG`/`_STAWKA` są
+    widoczne przez `obowiazujace`/`wartosc` automatycznie —
+    `obowiazujace` czyta WSZYSTKIE klucze obecne w `REGULY`, nie białą
+    listę wpisaną gdzieś na stałe, więc to jest DOWÓD na konkretny dzień,
+    nie założenie o mechanizmie.
+
+: ten test NIE dowodzi (i nigdy nie powinien był twierdzić, że
+    dowodzi) niczego o `wersja_regul` — nazwa i docstring do
+    mówiły „mają wejść do stempla wersja_regul", co jest
+    ODWROTNE do dzisiejszego zachowania: obie reguły daniny mają
+    `zakres=ZAKRES_ROCZNY` i `wersja_regul` JAWNIE je wyklucza ze
+    swojej treści (patrz jej docstring, sekcja „TYLKO ZAKRES
+    MIESIĘCZNY WCHODZI DO TREŚCI"). Test przeżył naprawę z
+    twierdzeniem sprzed niej. Dowód na samą zasadę (dodanie reguły
+    nie rusza stempla już zamkniętego miesiąca) jest w dwóch testach
+    niżej, które faktycznie wołają `wersja_regul`."""
+    dzien = date(2026, 7, 1)
+    klucze_widoczne = {r.klucz for r in rejestr_regul.obowiazujace(dzien)}
+    assert rejestr_regul.PIT_DANINA_SOLIDARNOSCIOWA_PROG in klucze_widoczne
+    assert rejestr_regul.PIT_DANINA_SOLIDARNOSCIOWA_STAWKA in klucze_widoczne
+
+    assert rejestr_regul.wartosc(
+        rejestr_regul.PIT_DANINA_SOLIDARNOSCIOWA_STAWKA, dzien
+    ) == Decimal("0.04")
+    assert rejestr_regul.wartosc(
+        rejestr_regul.PIT_DANINA_SOLIDARNOSCIOWA_PROG, dzien
+    ) == Decimal("1000000")
+
+
+def _regula_testowa(*, klucz: str, obowiazuje_od: date) -> rejestr_regul.Regula:
+    return rejestr_regul.Regula(
+        klucz=klucz,
+        wartosc=Decimal("1"),
+        obowiazuje_od=obowiazuje_od,
+        obowiazuje_do=None,
+        zrodlo="reguła testowa () — nie prawdziwy przepis, wyłącznie do "
+        "sprawdzenia mechanizmu dat w wersja_regul()",
+    )
+
+
+def test_dodanie_reguly_z_data_po_stemplowanym_dniu_nie_rusza_starego_stempla(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """, dokładna zasada, nie tylko jej nazwa: dodanie reguły, która
+    zaczyna obowiązywać PO dniu, na który stempel już policzono, nie ma
+    prawa poruszyć tego stempla — inaczej rozliczenie sprzed lat
+    przestaje się odtwarzać w dniu, w którym ktoś dopisze regułę na
+    przyszłość. Mutacja dowodowa zadania na `wersja_regul` (ignorowanie
+    dat obowiązywania) ma ten test poczerwienić — patrz test niżej dla
+    kontrapunktu, bez którego samo to twierdzenie dałoby się spełnić
+    funkcją, która ignoruje swój argument."""
+    dzien = date(2026, 7, 1)
+    stempel_przed = rejestr_regul.wersja_regul(dzien)
+
+    nowa_regula = _regula_testowa(
+        klucz="_test_regula_przyszla_136", obowiazuje_od=date(2026, 8, 1)
+    )
+    monkeypatch.setattr(rejestr_regul, "REGULY", rejestr_regul.REGULY + (nowa_regula,))
+
+    assert rejestr_regul.wersja_regul(dzien) == stempel_przed
+
+
+def test_dodanie_reguly_obowiazujacej_w_dniu_stempla_zmienia_stempel(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Kontrapunkt do testu wyżej: reguła, która NAPRAWDĘ obowiązuje w
+    stemplowanym dniu (`obowiazuje_od` sprzed tego dnia, zakres domyślnie
+    MIESIĘCZNY), musi zmienić stempel. Bez tego testu poprzedni
+    udowadniałby tylko, że `wersja_regul` ignoruje swój argument, nie że
+    poprawnie filtruje po dacie."""
+    dzien = date(2026, 7, 1)
+    stempel_przed = rejestr_regul.wersja_regul(dzien)
+
+    nowa_regula = _regula_testowa(
+        klucz="_test_regula_biezaca_136", obowiazuje_od=date(2026, 1, 1)
+    )
+    monkeypatch.setattr(rejestr_regul, "REGULY", rejestr_regul.REGULY + (nowa_regula,))
+
+    assert rejestr_regul.wersja_regul(dzien) != stempel_przed
+
+
+def test_stawki_2026_sa_widokiem_na_rejestr():
+    """Po kwoty mają jedno źródło. Gdyby plik roczny trzymał własne
+    literały, poprawka w rejestrze zostawiałaby go po cichu w tyle."""
+    dzien = date(2026, 7, 1)
+    assert stawki_2026.PIT_LINIOWY_STAWKA == rejestr_regul.wartosc(
+        rejestr_regul.PIT_LINIOWY_STAWKA, dzien
+    )
+    assert stawki_2026.SKLADKA_ZDROWOTNA_MINIMUM == rejestr_regul.wartosc(
+        rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM, dzien
+    )
+    assert stawki_2026.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY == (
+        rejestr_regul.wartosc(
+            rejestr_regul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY, dzien
+        )
+    )
+
+
+def test_minimum_zgadza_sie_z_podstawa_i_stawka_ogolna():
+    """Kontrola spójności, nie wyliczenie: ZUS podaje obie liczby, a 9% z
+    podstawy musi dać kwotę minimalną co do grosza. Rozjazd znaczy, że
+    ktoś poprawił jedną i zapomniał o drugiej."""
+    dzien = date(2026, 7, 1)
+    podstawa = rejestr_regul.wartosc(
+        rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ, dzien
+    )
+    minimum = rejestr_regul.wartosc(rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM, dzien)
+    assert (podstawa * stawki_2026._STAWKA_OGOLNA_UZYTA_DO_WYLICZENIA_MINIMUM).quantize(
+        Decimal("0.01")
+    ) == minimum

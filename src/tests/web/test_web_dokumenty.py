@@ -1,0 +1,233 @@
+"""Ekran `dokumenty` na stronie: odczyt równy adapterowi okna i
+cztery akcje lokalne z dowodem skutku w bazie i jednym skutkiem na
+token. Oba tory ksiąg (JDG, sp. z o.o.): ekran jest w obu.
+
+MUTACJA-DOWOD: w `web/trasy/dokumenty.py::oznacz_duplikat`
+wiersz `sprawdz_potwierdzenie` zamieniony na `pass` → czerwony
+`test_oznacz_duplikat_wymaga_pisemnego_potwierdzenia`; po cofnięciu
+zielony (`git grep MUTACJA-DOWOD` wskazuje wyłącznie ten opis).
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from eliczydlo.klienci import polecenia
+from eliczydlo.klienci import sesja as sesja_bazy
+from eliczydlo.kpir import srodki_trwale
+from tests.conftest import kontekst_testowy
+from tests.web.mapa_pokrycia import pokrywa_mutacje
+
+OKRES = "2026-10"
+TOKEN = "token-dokumenty-0123456789abcdef"
+DWA_TORY = pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
+
+
+def _dokument(conn, *, numer: str, data: str | None, kwota: str | None = None, rodzaj: str = "faktura_zakupu") -> int:
+    kursor = conn.execute(
+        "INSERT INTO dokument (rodzaj, numer_dokumentu, kontrahent_nip, data_dokumentu, kwota_brutto, "
+        "hash_sha256, sciezka, zrodlo) VALUES (?, ?, '1111111111', ?, ?, ?, ?, 'recznie')",
+        (rodzaj, numer, data, kwota, f"hash-{numer}-{kwota}", f"dane/{numer}-{kwota}.pdf"),
+    )
+    conn.commit()
+    return int(kursor.lastrowid or 0)
+
+
+def _wiersz(ustawienia, sql: str, parametry: tuple = ()) -> tuple:
+    conn = sesja_bazy.otworz_baze(ustawienia.cfg, zrodlo="test", tryb_migracji="wedlug_configu")
+    try:
+        wiersz = conn.execute(sql, parametry).fetchone()
+        return tuple(wiersz) if wiersz is not None else ()
+    finally:
+        conn.close()
+
+
+def _liczba(ustawienia, sql: str, parametry: tuple = ()) -> int:
+    return int(_wiersz(ustawienia, sql, parametry)[0])
+
+
+@DWA_TORY
+def test_odczyt_zgodny_z_adapterem_okna(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+    brak_daty = _dokument(baza_ksiegowa, numer="FZ/1", data=None)
+    brak_powiazania = _dokument(baza_ksiegowa, numer="FZ/2", data="2026-10-05")
+    a = _dokument(baza_ksiegowa, numer="DUP/1", data="2026-10-07", kwota="100.00")
+    b = _dokument(baza_ksiegowa, numer="DUP/1", data="2026-10-07", kwota="150.00")
+
+    odp = klient.get(f"/dokumenty?okres={OKRES}")
+    assert odp.status_code == 200, odp.text
+
+    kontekst = kontekst_testowy("odczyt dokumentów")
+    lezace = polecenia.pobierz_dokumenty_lezace(ustawienia.cfg, baza_ksiegowa, kontekst=kontekst)
+    assert {d.id for d in lezace} >= {brak_daty, brak_powiazania, a, b}
+    for dokument in lezace:
+        stan = "Brak daty" if not dokument.data_dokumentu else "Brak powiązania"
+        # wiersz leżący: numer i stan z TEJ SAMEJ listy co w oknie
+        assert re.search(rf"<td data-label=\"Stan\">{stan}</td>\s*<td data-label=\"Rodzaj\">{dokument.rodzaj}</td>\s*"
+                         rf"<td data-label=\"Numer\">{re.escape(dokument.numer_dokumentu or '')}</td>", odp.text)
+
+    pary = polecenia.pobierz_nierozstrzygniete_duplikaty_okresu(
+        ustawienia.cfg, baza_ksiegowa, OKRES, kontekst=kontekst
+    )
+    assert len(pary) == 1
+    assert f"DUPLIKAT {pary[0][0].id} {pary[0][1].id}" in odp.text or f"DUPLIKAT {pary[0][1].id} {pary[0][0].id}" in odp.text
+
+    stan_okresu = polecenia.pobierz_stan_rozliczenia_miesiaca(ustawienia.cfg, baza_ksiegowa, OKRES, kontekst=kontekst)
+    problemy = stan_okresu.kroki[0].problemy
+    assert len(re.findall(r"<tr>\s*<td data-label=\"Priorytet\"", odp.text)) == len(problemy)
+
+
+@DWA_TORY
+def test_wybor_miesiaca_to_zakladki_bez_pola_i_przycisku_pokaz(klient, csrf_sesji, forma_prawna):
+    html = klient.get(f"/dokumenty?okres={OKRES}").text
+    assert "Pokaż" not in html and 'name="okres"' not in html
+    assert 'title="październik 2026" aria-label="październik 2026" aria-current="page"' in html
+    assert 'href="?okres=2026-03"' in html and 'href="?okres=2025-10"' in html
+    html = klient.get("/dokumenty?okres=2026-03").text
+    assert 'title="marzec 2026" aria-label="marzec 2026" aria-current="page"' in html
+
+
+def test_zly_okres_to_400(klient, csrf_sesji):
+    assert klient.get("/dokumenty?okres=2026-13").status_code == 400
+    assert klient.get("/dokumenty?okres=abc").status_code == 400
+
+
+@pokrywa_mutacje("ustaw_date_dokumentu")
+@DWA_TORY
+def test_ustaw_date_zapisuje_date_i_dziennik_jeden_raz_na_token(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    dokument = _dokument(baza_ksiegowa, numer="FZ/10", data=None)
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "dokument_id": str(dokument), "data_dokumentu": "2026-10-09"}
+    przed = _liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'dokument_data_zmieniona'")
+
+    pierwszy = klient.post("/dokumenty/ustaw-date", data=dane)
+    drugi = klient.post("/dokumenty/ustaw-date", data=dane)
+
+    assert pierwszy.status_code == drugi.status_code == 200, pierwszy.text
+    assert _wiersz(ustawienia, "SELECT data_dokumentu FROM dokument WHERE id = ?", (dokument,)) == ("2026-10-09",)
+    po = _liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'dokument_data_zmieniona'")
+    assert po == przed + 1
+    assert "nie została wykonana drugi raz" in drugi.text
+
+
+def test_ustaw_date_odmowa_uslugi_to_400_i_nic_nie_zmienia(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    dokument = _dokument(baza_ksiegowa, numer="FZ/11", data=None)
+    odp = klient.post(
+        "/dokumenty/ustaw-date",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "dokument_id": str(dokument), "data_dokumentu": "to-nie-data"},
+    )
+    assert odp.status_code == 400, odp.text
+    assert _wiersz(ustawienia, "SELECT data_dokumentu FROM dokument WHERE id = ?", (dokument,)) == (None,)
+
+
+@pokrywa_mutacje("powiaz_dokument_z_encja")
+@DWA_TORY
+def test_powiaz_ustawia_encje_w_bazie(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+    dokument = _dokument(baza_ksiegowa, numer="FZ/20", data="2026-10-02")
+    srodek = srodki_trwale.przyjmij_srodek_trwaly(
+        baza_ksiegowa,
+        nazwa="Środek testowy",
+        kst="491",
+        data_przyjecia=date(2026, 10, 1),
+        wartosc_poczatkowa=Decimal("1000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN,
+        "dokument_id": str(dokument),
+        "encja_typ": "srodek_trwaly",
+        "encja_id": str(srodek),
+    }
+    pierwszy = klient.post("/dokumenty/powiaz", data=dane)
+    drugi = klient.post("/dokumenty/powiaz", data=dane)
+
+    assert pierwszy.status_code == drugi.status_code == 200, pierwszy.text
+    assert _wiersz(ustawienia, "SELECT encja_typ, encja_id FROM dokument WHERE id = ?", (dokument,)) == (
+        "srodek_trwaly",
+        srodek,
+    )
+    assert _liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'dokument_powiazany'") == 1
+
+
+def test_powiaz_nieznany_rodzaj_encji_i_zla_liczba_to_400(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    dokument = _dokument(baza_ksiegowa, numer="FZ/21", data="2026-10-02")
+    baza = {"csrf": csrf_sesji, "token_operacji": TOKEN, "dokument_id": str(dokument)}
+    assert klient.post("/dokumenty/powiaz", data={**baza, "encja_typ": "cokolwiek", "encja_id": "1"}).status_code == 400
+    assert klient.post("/dokumenty/powiaz", data={**baza, "encja_typ": "srodek_trwaly", "encja_id": "x"}).status_code == 400
+    assert _wiersz(ustawienia, "SELECT encja_typ FROM dokument WHERE id = ?", (dokument,)) == (None,)
+
+
+def _para_duplikatow(baza) -> tuple[int, int]:
+    a = _dokument(baza, numer="DUP/5", data="2026-10-07", kwota="100.00")
+    b = _dokument(baza, numer="DUP/5", data="2026-10-07", kwota="150.00")
+    return a, b
+
+
+@pokrywa_mutacje("oznacz_dokument_duplikatem")
+@DWA_TORY
+def test_oznacz_duplikat_zapisuje_rozstrzygniecie_po_pisemnym_potwierdzeniu(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    a, b = _para_duplikatow(baza_ksiegowa)
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN,
+        "dokument_a": str(a),
+        "dokument_b": str(b),
+        "potwierdzenie": f"DUPLIKAT {a} {b}",
+    }
+    pierwszy = klient.post("/dokumenty/oznacz-duplikat", data=dane)
+    drugi = klient.post("/dokumenty/oznacz-duplikat", data=dane)
+
+    assert pierwszy.status_code == drugi.status_code == 200, pierwszy.text
+    assert _wiersz(
+        ustawienia,
+        "SELECT rozstrzygniecie FROM rozstrzygniecie_duplikatu WHERE dokument_a_id = ? AND dokument_b_id = ?",
+        (min(a, b), max(a, b)),
+    ) == ("duplikat",)
+    assert _liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE encja = 'rozstrzygniecie_duplikatu'") == 1
+    # po rozstrzygnięciu para znika z listy (ten sam adapter co okno)
+    assert f"DUPLIKAT {a} {b}" not in klient.get(f"/dokumenty?okres={OKRES}").text
+
+
+def test_oznacz_duplikat_wymaga_pisemnego_potwierdzenia(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    a, b = _para_duplikatow(baza_ksiegowa)
+    odp = klient.post(
+        "/dokumenty/oznacz-duplikat",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "dokument_a": str(a), "dokument_b": str(b), "potwierdzenie": "tak"},
+    )
+    assert odp.status_code == 400
+    assert _liczba(ustawienia, "SELECT count(*) FROM rozstrzygniecie_duplikatu") == 0
+
+
+@pokrywa_mutacje("oznacz_dokumenty_rozne")
+def test_oznacz_rozne_zapisuje_rozstrzygniecie(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    a, b = _para_duplikatow(baza_ksiegowa)
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "dokument_a": str(a), "dokument_b": str(b)}
+    pierwszy = klient.post("/dokumenty/oznacz-rozne", data=dane)
+    drugi = klient.post("/dokumenty/oznacz-rozne", data=dane)
+
+    assert pierwszy.status_code == drugi.status_code == 200, pierwszy.text
+    assert _wiersz(
+        ustawienia,
+        "SELECT rozstrzygniecie FROM rozstrzygniecie_duplikatu WHERE dokument_a_id = ? AND dokument_b_id = ?",
+        (min(a, b), max(a, b)),
+    ) == ("nie_duplikat",)
+    assert _liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE encja = 'rozstrzygniecie_duplikatu'") == 1
+
+
+def test_porownanie_pokazuje_te_same_pola_co_adapter(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    a, b = _para_duplikatow(baza_ksiegowa)
+    odp = klient.get(f"/dokumenty/porownanie?a={a}&b={b}")
+    assert odp.status_code == 200, odp.text
+    wynik = polecenia.porownaj_duplikat_dokumentow(
+        ustawienia.cfg, baza_ksiegowa, a, b, kontekst=kontekst_testowy("porównanie")
+    )
+    assert ", ".join(wynik.roznice) in odp.text
+    assert ", ".join(wynik.zgodne_pola) in odp.text
+    assert klient.get("/dokumenty/porownanie?a=x&b=1").status_code == 400

@@ -1,0 +1,645 @@
+"""Ekran Środki trwałe (wiersz 6).
+`QT_QPA_PLATFORM=offscreen` ustawione domyślnie w `conftest.py`.
+
+Dialogi tego ekranu (`PrzyjmijSrodekDialog`, `ZaksiegujOdpisDialog`)
+zbierają wartości WPISANE przez użytkownika (nazwa, wartość, stawka) —
+testy end-to-end ustawiają te pola PRZED podmianą `exec`, w
+przeciwieństwie do `test_gui_faktury_zakup.py`, gdzie wystarczały
+domyślne wartości pól."""
+
+from __future__ import annotations
+
+import pytest
+
+pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
+pytestmark = pytest.mark.gui
+
+from datetime import date
+from decimal import Decimal
+
+import pytest
+from PySide6.QtCore import QDate, Qt
+from PySide6.QtWidgets import QDialog, QPushButton
+
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.gui import dialogi_srodki_trwale as dialogi_modul
+from eliczydlo.gui.model_srodki_trwale import ModelSrodkiTrwale
+from eliczydlo.gui.screens.srodki_trwale import EkranSrodkiTrwale
+from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.ksiegi.amortyzacja import WynikOdpisu as WynikOdpisuBilansowego
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import srodki_trwale
+from eliczydlo.kpir.srodki_trwale import WierszSrodkaTrwalego
+
+
+def _cfg(tmp_path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa Firma", "nip": "1122003017", "forma_prawna": "jdg"},
+            "podatnik": {"imie": "Jan", "nazwisko": "Testowy"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "sciezki": {"eksport": "eksport"},
+            "ksef": {"srodowisko_domyslne": "test"},
+            "podatki": {},
+            "jpk": {},
+        },
+    )
+
+
+@pytest.fixture
+def watek_gotowy(qtbot, tmp_path, pomost_zadan):
+    cfg = _cfg(tmp_path)
+    sciezka_bazy = tmp_path / "test.db"
+
+    conn_setup = db.polacz(sciezka_bazy)
+    db.migruj(conn_setup)
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn_setup, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    conn_setup.close()
+
+    watek = WatekBazy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    yield cfg, watek
+    watek.zatrzymaj()
+    watek.wait()
+
+
+def _z_dysku(sciezka_bazy, odczyt):
+    """Czyta stan bazy ŚWIEŻYM, krótkotrwałym połączeniem — nigdy przez
+    `watek.conn` w chwili, gdy wątek roboczy może mieć własne zlecenie w
+    locie.
+
+    `WatekBazy.conn` jest wyłączną własnością wątku roboczego, otwartą z
+    `check_same_thread=False` — wyjątek dopuszczający JEDEN dodatkowy
+    wątek, nie dwa naraz. `_POL_PRZYJMIJ`/`_POL_ZAKSIEGUJ_ODPIS`/
+    `_POL_ZBADZ`/`_POL_JPK_ST` (`screens/srodki_trwale.py`) kończą w
+    `_wynik_gotowy`, który PO pokazaniu wyniku sam woła `self.odswiez`
+    — czyli zleca jeszcze `_POL_LISTA`. Testy niżej czytające
+    `watek.conn` zaraz po `waitSignal` na PIERWSZYM (jedynym oczekanym)
+    sygnale nie czekają na ten doklejony `_POL_LISTA` — dokładnie ten
+    kształt wyścigu dawał w `test_gui_zamkniecia.py` ~29 tys. `sqlite3.
+    InterfaceError: bad parameter or other API misuse` w 3 sekundy przy
+    dwóch wątkach na jednym połączeniu (pomiar osobny, poza projektem).
+    Osobne połączenie do tego samego pliku jest bezpieczne — baza chodzi
+    w WAL z `busy_timeout` (`core.db.polacz`), a wyłączone niejawne
+    transakcje (`isolation_level=None`) sprawiają, że każdy odczyt widzi
+    ostatni commit wątku roboczego."""
+    conn = db.polacz(sciezka_bazy)
+    try:
+        return odczyt(conn)
+    finally:
+        conn.close()
+
+
+def test_lista_pusta_na_starcie(qtbot, watek_gotowy, pomost_zadan):
+    cfg, watek = watek_gotowy
+    ekran = EkranSrodkiTrwale(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        ekran.odswiez()
+
+    assert ekran._model.rowCount() == 0
+
+
+def test_ekran_ma_dokladnie_jeden_przycisk_glowny(qtbot, watek_gotowy, pomost_zadan):
+    """dokładnie JEDEN przycisk na ekranie ma
+    `rola="glowny"` — „Przyjmij środek trwały", jedyny zawsze włączony
+    z grupy (odpis/zbądź wymagają zaznaczenia)."""
+    cfg, watek = watek_gotowy
+    ekran = EkranSrodkiTrwale(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        ekran.odswiez()
+
+    glowne = [
+        p for p in ekran.findChildren(QPushButton) if p.property("rola") == "glowny"
+    ]
+    assert len(glowne) == 1, (
+        f"oczekiwano dokładnie 1 przycisku z rola=glowny, jest {len(glowne)}"
+    )
+    assert glowne[0] is ekran._przycisk_przyjmij
+
+
+def test_lista_pusta_pokazuje_zdanie_nie_nic(qtbot, watek_gotowy, pomost_zadan):
+    """Stan 3: pusta
+    ewidencja bez żadnego zdania obok wygląda tak samo, gdy nikt jeszcze
+    nic nie przyjął, jak gdyby coś nie zadziałało. Wzorzec ten sam co
+    `dokumenty.py::_pokaz_lezace`/`test_gui_dokumenty.py::test_panele_
+    lezace_i_duplikaty_puste_pokazuja_zdanie_nie_pusta_tabele` — dowód
+    czyta ZDANIE widoczne w widoku, nie liczbę wierszy."""
+    cfg, watek = watek_gotowy
+    ekran = EkranSrodkiTrwale(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        ekran.odswiez()
+
+    assert ekran._model.rowCount() == 0
+    assert ekran._stos.currentWidget() is ekran._pusty_stan, (
+        "Ewidencja bez ani jednego środka ma pokazywać PustyStan zamiast tabeli."
+    )
+    tekst = ekran._pusty_stan.naglowek()
+    assert tekst != ""
+    assert "brak" in tekst.lower()
+
+
+def test_lista_niepusta_ma_puste_zdanie_werdyktu(qtbot, watek_gotowy, pomost_zadan):
+    cfg, watek = watek_gotowy
+    srodki_trwale.przyjmij_srodek_trwaly(
+        watek.conn,
+        nazwa="Laptop roboczy",
+        kst="491",
+        data_przyjecia=date(2026, 7, 15),
+        wartosc_poczatkowa=Decimal("12000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+    ekran = EkranSrodkiTrwale(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        ekran.odswiez()
+
+    assert ekran._model.rowCount() == 1
+    assert ekran._stos.currentWidget() is ekran._tabela
+
+
+def test_podmiot_zmieniony_czysci_werdykt_listy(qtbot, watek_gotowy, pomost_zadan):
+    """Ten sam powód co `test_gui_kontrahenci.py::test_podmiot_zmieniony_
+    czysci_widok`/`test_gui_dokumenty.py::test_podmiot_zmieniony_czysci_
+    widok`: przełączenie podmiotu ma czyścić zdanie do `""`, nie do
+    gotowego „Brak środków trwałych…" — to byłoby twierdzeniem o NOWYM
+    podmiocie, zanim program go w ogóle sprawdził."""
+    cfg, watek = watek_gotowy
+    srodki_trwale.przyjmij_srodek_trwaly(
+        watek.conn,
+        nazwa="Laptop roboczy",
+        kst="491",
+        data_przyjecia=date(2026, 7, 15),
+        wartosc_poczatkowa=Decimal("12000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+    ekran = EkranSrodkiTrwale(cfg, watek)
+    qtbot.addWidget(ekran)
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        ekran.odswiez()
+    assert ekran._model.rowCount() == 1
+
+    ekran._podmiot_zmieniony("00000000")
+
+    assert ekran._model.rowCount() == 0
+    assert ekran._stos.currentWidget() is ekran._tabela, (
+        "Przełączenie podmiotu nie jest POTWIERDZENIEM pustej ewidencji — "
+        "ekran nie ma prawa pokazać PustyStan, zanim odpowiedź z bazy wróci."
+    )
+
+
+def test_model_pokazuje_wartosc_netto_i_stawke_procentowa(qtbot):
+    wiersz = WierszSrodkaTrwalego(
+        id=1, nazwa="Laptop", kst="491", data_przyjecia="2026-07-15",
+        wartosc_poczatkowa=Decimal("12000.00"), metoda_amortyzacji="liniowa",
+        stawka_amortyzacji_roczna=Decimal("0.20"), odpis_miesieczny=Decimal("200.00"),
+        dotychczasowe_odpisy=Decimal("200.00"), wartosc_netto=Decimal("11800.00"),
+    )
+    model = ModelSrodkiTrwale((wiersz,))
+    assert model.data(model.index(0, 5), Qt.ItemDataRole.DisplayRole) == "20,00%"
+    assert model.data(model.index(0, 8), Qt.ItemDataRole.DisplayRole) == "11800,00"
+
+
+def test_przyjecie_srodka_trwalego_z_ekranu(qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch):
+    # `tmp_path` jest tym samym obiektem, którego `watek_gotowy` użył do
+    # zbudowania `sciezka_bazy` (fixture funkcyjny — jeden `tmp_path` na
+    # test) — odtworzone tu wyłącznie do odczytu przez `_z_dysku`.
+    sciezka_bazy = tmp_path / "test.db"
+    cfg, watek = watek_gotowy
+    ekran = EkranSrodkiTrwale(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    def _exec_wypelniony(self):
+        self._pole_nazwa.setText("Laptop roboczy")
+        self._pole_kst.setText("491")
+        self._pole_wartosc.setText("12 000,00")
+        self._pole_stawka.setText("20")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(dialogi_modul.PrzyjmijSrodekDialog, "exec", _exec_wypelniony)
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.srodki_trwale.QMessageBox.information", lambda *a, **k: None
+    )
+
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        ekran._przycisk_przyjmij.click()
+
+    import sqlite3
+
+    # `_z_dysku`, NIE `watek.conn`: `_POL_PRZYJMIJ` (zlecone kliknięciem
+    # wyżej) sam woła w handlerze `self.odswiez` — czyli zleca jeszcze
+    # `_POL_LISTA`, na które `waitSignal` wyżej NIE czeka (patrz docstring
+    # `_z_dysku`).
+    def _odczyt(c):
+        c.row_factory = sqlite3.Row
+        return c.execute("SELECT * FROM srodek_trwaly").fetchone()
+
+    srodek = _z_dysku(sciezka_bazy, _odczyt)
+    assert srodek is not None
+    assert srodek["nazwa"] == "Laptop roboczy"
+    assert Decimal(srodek["wartosc_poczatkowa"]) == Decimal("12000.00")
+    assert Decimal(srodek["stawka_amortyzacji_roczna"]) == Decimal("0.20")
+
+
+def test_zaksieguj_odpis_z_ekranu(qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch):
+    # `tmp_path` jest tym samym obiektem, którego `watek_gotowy` użył do
+    # zbudowania `sciezka_bazy` (fixture funkcyjny — jeden `tmp_path` na
+    # test) — odtworzone tu wyłącznie do odczytu przez `_z_dysku`.
+    sciezka_bazy = tmp_path / "test.db"
+    cfg, watek = watek_gotowy
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        watek.conn,
+        nazwa="Laptop roboczy",
+        kst="491",
+        data_przyjecia=date(2026, 7, 15),
+        wartosc_poczatkowa=Decimal("12000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+
+    ekran = EkranSrodkiTrwale(cfg, watek)
+    qtbot.addWidget(ekran)
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        ekran.odswiez()
+
+    ekran._tabela.selectRow(0)
+    assert ekran._przycisk_zaksieguj.isEnabled()
+
+    def _exec_wypelniony(self):
+        self._pole_miesiac.setText("2026-08")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(dialogi_modul.ZaksiegujOdpisDialog, "exec", _exec_wypelniony)
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.srodki_trwale.QMessageBox.information", lambda *a, **k: None
+    )
+
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        ekran._przycisk_zaksieguj.click()
+
+    import sqlite3
+
+    # `_z_dysku`, NIE `watek.conn`: `_POL_ZAKSIEGUJ_ODPIS` (zlecone
+    # kliknięciem wyżej) sam woła w handlerze `self.odswiez` — czyli
+    # zleca jeszcze `_POL_LISTA`, na które `waitSignal` wyżej NIE czeka
+    # (patrz docstring `_z_dysku`).
+    def _odczyt(c):
+        c.row_factory = sqlite3.Row
+        return c.execute(
+            "SELECT * FROM kpir_wpis WHERE zrodlo_typ = 'odpis_amortyzacyjny' AND zrodlo_id = ?",
+            (srodek_id,),
+        ).fetchone()
+
+    wpis = _z_dysku(sciezka_bazy, _odczyt)
+    assert wpis is not None
+    assert Decimal(wpis["kol15_pozostale_wydatki"]) == Decimal("200.00")
+
+    # Inwariant eksportu audytowego (uslugi.kpir.zaksieguj_odpis_i_eksportuj) —
+    # eksport księgi za 2026 istnieje na dysku po zaksięgowaniu z ekranu.
+    plik_eksportu = cfg.sciezka("eksport") / "kpir-2026.csv"
+    assert plik_eksportu.is_file()
+
+
+def test_pokaz_plan_odpisow_otwiera_dialog(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    cfg, watek = watek_gotowy
+    srodki_trwale.przyjmij_srodek_trwaly(
+        watek.conn,
+        nazwa="Laptop roboczy",
+        kst="491",
+        data_przyjecia=date(2026, 7, 15),
+        wartosc_poczatkowa=Decimal("12000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+
+    ekran = EkranSrodkiTrwale(cfg, watek)
+    qtbot.addWidget(ekran)
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        ekran.odswiez()
+
+    ekran._tabela.selectRow(0)
+    assert ekran._przycisk_plan.isEnabled()
+
+    wywolania = []
+    monkeypatch.setattr(
+        dialogi_modul.PlanOdpisowDialog,
+        "exec",
+        lambda self: wywolania.append(self) or QDialog.DialogCode.Accepted,
+    )
+
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        ekran._przycisk_plan.click()
+
+    assert len(wywolania) == 1
+    dialog_pokazany = wywolania[0]
+    assert "Laptop roboczy" in dialog_pokazany.windowTitle()
+
+
+# --- Zbycie i metadane JPK_ST --------------------------------
+
+
+def test_zbadz_skladnik_z_ekranu(qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch):
+    """Zbycie jest NIEODWRACALNE (`ZbycieNiemozliweError` przy powtórce)
+    — ten sam wzorzec dowodu co zamknięcie miesiąca/roku:
+    klik -> mutacja w bazie wątku, sprawdzona po fakcie."""
+    # `tmp_path` jest tym samym obiektem, którego `watek_gotowy` użył do
+    # zbudowania `sciezka_bazy` (fixture funkcyjny — jeden `tmp_path` na
+    # test) — odtworzone tu wyłącznie do odczytu przez `_z_dysku`.
+    sciezka_bazy = tmp_path / "test.db"
+    cfg, watek = watek_gotowy
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        watek.conn,
+        nazwa="Laptop roboczy",
+        kst="491",
+        data_przyjecia=date(2026, 7, 15),
+        wartosc_poczatkowa=Decimal("12000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+    # Jedyny odpis do miesiąca zbycia włącznie — inaczej `zbadz_skladnik`
+    # odmówi (`ZbycieNiemozliweError`, brakujące raty).
+    srodki_trwale.zaksieguj_odpis(watek.conn, srodek_id, "2026-08")
+
+    ekran = EkranSrodkiTrwale(cfg, watek)
+    qtbot.addWidget(ekran)
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        ekran.odswiez()
+
+    ekran._tabela.selectRow(0)
+    assert ekran._przycisk_zbadz.isEnabled()
+
+    def _exec_wypelniony(self):
+        self._data_zbycia.setDate(QDate(2026, 8, 20))
+        self._pole_dokument.setText("Faktura sprzedaży nr 1/2026")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(dialogi_modul.ZbadzSkladnikDialog, "exec", _exec_wypelniony)
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.srodki_trwale.QMessageBox.information", lambda *a, **k: None
+    )
+
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        ekran._przycisk_zbadz.click()
+
+    import sqlite3
+
+    # `_z_dysku`, NIE `watek.conn`: `_POL_ZBADZ` (zlecone kliknięciem
+    # wyżej) sam woła w handlerze `self.odswiez` — czyli zleca jeszcze
+    # `_POL_LISTA`, na które `waitSignal` wyżej NIE czeka (patrz docstring
+    # `_z_dysku`).
+    def _odczyt(c):
+        c.row_factory = sqlite3.Row
+        return c.execute(
+            "SELECT * FROM srodek_trwaly WHERE id = ?", (srodek_id,)
+        ).fetchone()
+
+    srodek = _z_dysku(sciezka_bazy, _odczyt)
+    assert srodek["data_zbycia"] == "2026-08-20"
+    assert srodek["przyczyna_zbycia"] == "S"
+
+
+def test_bramka_zbadz_wylaczona_dla_juz_zbytego(qtbot, watek_gotowy):
+    """Bramka widoczna PRZED kliknięciem (punkt 1 — ta sama
+    zasada zastosowana tu): składnik już zbyty pokazuje przycisk
+    wyłączony z powodem, nie okno błędu po kliknięciu."""
+    cfg, watek = watek_gotowy
+    ekran = EkranSrodkiTrwale(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    zbyty = WierszSrodkaTrwalego(
+        id=1,
+        nazwa="Zbyty laptop",
+        kst="491",
+        data_przyjecia="2026-01-01",
+        wartosc_poczatkowa=Decimal("1000.00"),
+        metoda_amortyzacji="liniowa",
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+        odpis_miesieczny=Decimal("16.67"),
+        dotychczasowe_odpisy=Decimal("16.67"),
+        wartosc_netto=Decimal("983.33"),
+        data_zbycia="2026-03-15",
+        przyczyna_zbycia="S",
+    )
+    ekran._model.ustaw_wiersze((zbyty,))
+    ekran._tabela.selectRow(0)
+
+    assert not ekran._przycisk_zbadz.isEnabled()
+    assert "2026-03-15" in ekran._przycisk_zbadz.toolTip()
+    # Metadane JPK_ST opisują NABYCIE, nie los składnika dziś — zostają
+    # dostępne nawet dla już zbytego.
+    assert ekran._przycisk_jpk_st.isEnabled()
+
+
+def test_uzupelnij_metadane_jpk_st_z_ekranu(qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch):
+    # `tmp_path` jest tym samym obiektem, którego `watek_gotowy` użył do
+    # zbudowania `sciezka_bazy` (fixture funkcyjny — jeden `tmp_path` na
+    # test) — odtworzone tu wyłącznie do odczytu przez `_z_dysku`.
+    sciezka_bazy = tmp_path / "test.db"
+    cfg, watek = watek_gotowy
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        watek.conn,
+        nazwa="Laptop roboczy",
+        kst="491",
+        data_przyjecia=date(2026, 7, 15),
+        wartosc_poczatkowa=Decimal("12000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+
+    ekran = EkranSrodkiTrwale(cfg, watek)
+    qtbot.addWidget(ekran)
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        ekran.odswiez()
+
+    ekran._tabela.selectRow(0)
+    assert ekran._przycisk_jpk_st.isEnabled()
+
+    def _exec_wypelniony(self):
+        self._rodzaj.setCurrentIndex(1)  # "środek trwały"
+        self._sposob.setCurrentIndex(1)  # pierwszy kod realny po "— nie zmieniaj —"
+        self._pole_dokument.setText("Faktura VAT nr 5/2026")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(dialogi_modul.UzupelnijDaneJpkStDialog, "exec", _exec_wypelniony)
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.srodki_trwale.QMessageBox.information", lambda *a, **k: None
+    )
+
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        ekran._przycisk_jpk_st.click()
+
+    import sqlite3
+
+    # `_z_dysku`, NIE `watek.conn`: `_POL_JPK_ST` (zlecone kliknięciem
+    # wyżej) sam woła w handlerze `self.odswiez` — czyli zleca jeszcze
+    # `_POL_LISTA`, na które `waitSignal` wyżej NIE czeka (patrz docstring
+    # `_z_dysku`).
+    def _odczyt(c):
+        c.row_factory = sqlite3.Row
+        return c.execute(
+            "SELECT * FROM srodek_trwaly WHERE id = ?", (srodek_id,)
+        ).fetchone()
+
+    srodek = _z_dysku(sciezka_bazy, _odczyt)
+    assert srodek["rodzaj_skladnika"] == "srodek_trwaly"
+    assert srodek["dokument_przyjecia"] == "Faktura VAT nr 5/2026"
+
+
+def test_uzupelnij_metadane_jpk_st_odmawia_pustego_formularza(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    cfg, watek = watek_gotowy
+    srodki_trwale.przyjmij_srodek_trwaly(
+        watek.conn,
+        nazwa="Laptop roboczy",
+        kst="491",
+        data_przyjecia=date(2026, 7, 15),
+        wartosc_poczatkowa=Decimal("12000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+
+    ekran = EkranSrodkiTrwale(cfg, watek)
+    qtbot.addWidget(ekran)
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        ekran.odswiez()
+
+    ekran._tabela.selectRow(0)
+
+    monkeypatch.setattr(
+        dialogi_modul.UzupelnijDaneJpkStDialog, "exec", lambda self: QDialog.DialogCode.Accepted
+    )
+    ostrzezenia = []
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.srodki_trwale.QMessageBox.warning",
+        lambda *a, **k: ostrzezenia.append(a) or None,
+    )
+
+    liczba_wynikow_przed = len(pomost_zadan.wyniki)
+    ekran._przycisk_jpk_st.click()
+    qtbot.wait(50)
+
+    assert len(ostrzezenia) == 1
+    # Pusty formularz nie idzie do wątku w ogóle — sprawdzone client-side,
+    # zanim cokolwiek trafiło do kolejki (nie licząc odświeżenia z setupu).
+    assert len(pomost_zadan.wyniki) == liczba_wynikow_przed
+
+
+# ---------------------------------------------------------------------
+# Adapter odpisu rozgałęziony po rodzaju księgi
+# ---------------------------------------------------------------------
+
+
+def test_adapter_odpisu_na_spolce_daje_dekret_i_zero_wpisow_kpir(tmp_path) -> None:
+    """To samo, co dowodzi `test_cli_srodki_trwale.py`, ale od strony
+    OKNA — i bez Qt, bo rozgałęzienie stoi w adapterze
+    (`gui.polecenia.zaksieguj_odpis`), a nie w widoku.
+
+    Pozycja „Środki trwałe" w nawigacji ma domyślne `OBIE_KSIEGI`, więc
+    spółka ten ekran widzi i ma prawo klikać „Zaksięguj odpis". Do
+    przycisk prowadził BEZWARUNKOWO do
+    `uslugi.kpir.zaksieguj_odpis_i_eksportuj`, czyli dopisywał spółce
+    wiersz do `kpir_wpis` — tabeli, której ta forma prawna nie prowadzi.
+    To jest i to jest liczba, która ją zamyka.
+
+    Dowodem jest liczba wierszy w bazie, nie brak wyjątku: adapter, który
+    tylko przestałby rzucać, przeszedłby asercję „nie wywaliło się" i
+    zostawił usterkę na miejscu."""
+    from eliczydlo.__main__ import main
+    from eliczydlo.core import config as core_config
+    from eliczydlo.gui import polecenia
+    from eliczydlo.uslugi import inicjacja
+    from tests.conftest import NIP_TESTOWY, kontekst_testowy
+
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "spolka",
+        kontekst=kontekst_testowy("założenie spółki dla adaptera okna"),
+        nip=NIP_TESTOWY,
+        nazwa="Okno sp. z o.o.",
+        data_rozpoczecia=date(2027, 1, 1),
+        forma_prawna="sp_zoo",
+    )
+    plik = wynik.plik_config
+    for polecenie in (
+        ["ksiegi", "okres", "otworz", "--nazwa", "2027",
+         "--od", "2027-01-01", "--do", "2027-12-31"],
+        ["ksiegi", "konto", "zasiej", "--od", "2027-01-01"],
+        ["srodki-trwale", "przyjmij", "--nazwa", "Serwer", "--kst", "491",
+         "--data", "2027-01-15", "--wartosc", "12000.00", "--stawka", "0.20"],
+        ["ksiegi", "amortyzacja", "stawka", "--srodek", "1", "--stawka", "0.20"],
+    ):
+        assert main(["--config", str(plik), *polecenie]) == 0
+
+    cfg = core_config.wczytaj(sciezka_config=plik)
+    conn = db.polacz(wynik.sciezka_bazy)
+    try:
+        odpis = polecenia.zaksieguj_odpis(
+            cfg,
+            conn,
+            1,
+            "2027-02",
+            kontekst=kontekst_testowy("odpis z okna spółki"),
+        )
+    finally:
+        conn.close()
+
+    # Kształt wyniku decyduje o treści komunikatu ekranu (`_slad_odpisu`),
+    # więc jest częścią kontraktu, a nie szczegółem implementacji.
+    #
+    # Asercja jest POZYTYWNA — na TYP i na komplet pól — a nie „czegoś
+    # tu nie ma". `assert not hasattr(odpis,
+    # "kpir_wpis_id")` przechodziło także dla wyniku dowolnego innego
+    # kształtu, w tym dla obiektu, który nie jest odpisem w ogóle; typ
+    # rozstrzyga, KTÓRA gałąź adaptera odpowiedziała.
+    assert isinstance(odpis, WynikOdpisuBilansowego)
+    assert odpis.dekret_id > 0
+    assert odpis.odpis_id > 0
+    assert odpis.srodek_trwaly_id == 1
+    assert odpis.miesiac == "2027-02"
+    assert odpis.konto_umorzenia
+
+    conn = db.polacz(wynik.sciezka_bazy)
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 1
+        assert conn.execute(
+            "SELECT COUNT(*) FROM dziennik_zdarzen "
+            "WHERE operacja = 'odpis_amortyzacyjny_bilansowy'"
+        ).fetchone()[0] == 1
+    finally:
+        conn.close()
+
+
+def test_slad_odpisu_nazywa_ten_wiersz_ktory_powstal() -> None:
+    """Komunikat okna po odpisie. Dwa kształty wyniku, dwa zdania —
+    zdanie o `kpir_wpis` pokazane spółce byłoby obietnicą wiersza w
+    tabeli, której ta operacja nie dotknęła (reguła twarda 3)."""
+    from eliczydlo.gui.screens.srodki_trwale import _slad_odpisu
+    from eliczydlo.ksiegi.amortyzacja import WynikOdpisu as WynikOdpisuKsiag
+    from eliczydlo.uslugi.kpir import WynikOdpisu as WynikOdpisuKpir
+
+    kpir = _slad_odpisu(WynikOdpisuKpir(kpir_wpis_id=7, eksport=[]))
+    assert "kpir_wpis id=7" in kpir
+
+    ksiegi = _slad_odpisu(
+        WynikOdpisuKsiag(
+            odpis_id=1,
+            dekret_id=3,
+            srodek_trwaly_id=1,
+            miesiac="2027-02",
+            kwota=Decimal("200.00"),
+            konto_umorzenia="070",
+        )
+    )
+    assert "Dekret 3" in ksiegi
+    assert "Ma 070" in ksiegi
+    assert "kpir_wpis" not in ksiegi

@@ -1,0 +1,118 @@
+"""Księgi handlowe na stronie: plan kont, dziennik, obroty i salda,
+sprawozdanie (odczyt zgodny z adapterem, wydruk jako pobranie pliku).
+Ekrany tylko dla podmiotu na księgach handlowych (KPiR: 404, pozycji nie
+ma w menu).
+
+MUTACJA-DOWOD: w `ekrany.dostepny` zwrot `handlowe if tor ==
+TOR_KSIEGI_HANDLOWE else not handlowe` zamieniony na `True` → czerwone
+`test_jdg_nie_ma_ekranow_ksiag_handlowych` (4 adresy),
+`test_jdg_wydruk_sprawozdania_to_404` i `test_menu_toru`; w
+`trasy/sprawozdanie.py::eksport` wywołanie `eksportuj_sprawozdanie`
+zastąpione zwrotem `Path("brak.csv")` → czerwone
+`test_wydruk_sprawozdania_zapisuje_plik_i_wpis_dziennika` i
+`test_wydruk_bez_okresu_to_odmowa_bez_pliku`. Po cofnięciu zielono.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from eliczydlo.klienci import polecenia
+from eliczydlo.klienci import sesja as sesja_bazy
+from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, tekst_widoczny, zasiej_ksiegi
+
+STRONY = ["/ksiegi/plan-kont", "/ksiegi/dziennik", "/ksiegi/obroty-salda", "/sprawozdanie"]
+
+
+def _kontekst(ustawienia):
+    return sesja_bazy.nowy_kontekst(ustawienia.cfg.firma_nip, zrodlo="test", powod="t")
+
+
+@pytest.mark.parametrize("forma_prawna", ["jdg"])
+@pytest.mark.parametrize("adres", STRONY)
+def test_jdg_nie_ma_ekranow_ksiag_handlowych(klient, konto, csrf_sesji, adres):
+    assert klient.get(adres).status_code == 404
+
+
+@pytest.mark.parametrize("forma_prawna", ["jdg"])
+def test_jdg_wydruk_sprawozdania_to_404(klient, konto, csrf_sesji):
+    odp = klient.post("/sprawozdanie/eksport", data={"csrf": csrf_sesji, "token_operacji": TOKEN})
+    assert odp.status_code == 404
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_menu_toru(klient, konto, csrf_sesji, forma_prawna):
+    strona = klient.get("/ksiegi/dziennik")
+    assert strona.status_code == 200
+    for adres in STRONY:
+        assert f'href="{adres}"' in strona.text
+    assert 'href="/ksiegi/dziennik" aria-current="page"' in strona.text
+    assert 'href="/profile-podatkowe"' not in strona.text and 'href="/profile-ubezpieczeniowe"' not in strona.text
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+@pytest.mark.parametrize("adres", STRONY)
+def test_swiezy_podmiot_bez_okresu_pokazuje_stan_pusty_nie_blad(klient, konto, csrf_sesji, adres):
+    strona = klient.get(adres)
+    assert strona.status_code == 200
+    tekst = tekst_widoczny(strona.text)
+    if adres == "/ksiegi/plan-kont":
+        assert "Plan kont" in tekst
+    else:
+        assert "Nie ma żadnego okresu obrotowego" in tekst
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_widoki_zgodne_z_adapterem(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    zasiej_ksiegi(baza_ksiegowa, ustawienia.cfg.firma_nip)
+    kontekst = _kontekst(ustawienia)
+
+    plan = polecenia.pobierz_plan_kont(ustawienia.cfg, baza_ksiegowa, kontekst=kontekst)
+    strona = klient.get("/ksiegi/plan-kont").text
+    assert len(plan) > 20
+    assert all(k.numer in strona and k.nazwa in strona for k in plan[:25])
+
+    dziennik = polecenia.pobierz_dziennik(ustawienia.cfg, baza_ksiegowa, kontekst=kontekst)
+    strona = klient.get("/ksiegi/dziennik").text
+    assert dziennik.okres_nazwa in strona and dziennik.okres_zakres in strona
+    assert len(dziennik.wiersze) >= 3
+    assert all(w.opis in strona for w in dziennik.wiersze)
+
+    obroty = polecenia.pobierz_obroty_i_salda(ustawienia.cfg, baza_ksiegowa, kontekst=kontekst)
+    strona = tekst_widoczny(klient.get("/ksiegi/obroty-salda").text)
+    assert obroty.zgadza_sie and "zestawienie się domyka" in strona
+    assert obroty.sumy is not None and obroty.sumy.obroty_wn in strona and "RAZEM" in strona
+    assert all(w.konto_numer in strona for w in obroty.wiersze)
+
+    sprawozdanie = polecenia.pobierz_sprawozdanie(ustawienia.cfg, baza_ksiegowa, kontekst=kontekst)
+    strona = tekst_widoczny(klient.get("/sprawozdanie").text)
+    assert sprawozdanie.zgadza_sie and "sprawozdanie się domyka" in strona
+    assert f"Suma aktywów: {sprawozdanie.suma_aktywow}. Suma pasywów: {sprawozdanie.suma_pasywow}." in strona
+    assert f"Wynik netto: {sprawozdanie.wynik_netto}" in strona
+    assert all(w.tytul in strona for w in sprawozdanie.aktywa)
+
+
+@pokrywa_mutacje("eksportuj_sprawozdanie")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_wydruk_sprawozdania_zapisuje_plik_i_wpis_dziennika(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    zasiej_ksiegi(baza_ksiegowa, ustawienia.cfg.firma_nip)
+    odp = klient.post("/sprawozdanie/eksport", data={"csrf": csrf_sesji, "token_operacji": TOKEN})
+    assert odp.status_code == 200
+    assert "attachment" in odp.headers["content-disposition"]
+    pliki = list((ustawienia.cfg.sciezka("biezace") / "2026" / "sprawozdanie").glob("*"))
+    assert len(pliki) == 1
+    assert pliki[0].read_bytes() == odp.content and len(odp.content) > 0
+    assert liczba_dziennika(ustawienia, "sprawozdanie_eksport") == 1
+    #: ten sam token oddaje ten sam plik i nie generuje drugiego wpisu.
+    powtorka = klient.post("/sprawozdanie/eksport", data={"csrf": csrf_sesji, "token_operacji": TOKEN})
+    assert powtorka.status_code == 200 and powtorka.content == odp.content
+    assert liczba_dziennika(ustawienia, "sprawozdanie_eksport") == 1
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_wydruk_bez_okresu_to_odmowa_bez_pliku(klient, konto, csrf_sesji, ustawienia, forma_prawna):
+    odp = klient.post("/sprawozdanie/eksport", data={"csrf": csrf_sesji, "token_operacji": TOKEN})
+    assert odp.status_code == 409 and "Nie ma żadnego okresu obrotowego" in odp.text
+    assert not (ustawienia.cfg.sciezka("biezace") / "2026" / "sprawozdanie").exists()
+    assert liczba_dziennika(ustawienia, "sprawozdanie_eksport") == 0

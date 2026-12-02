@@ -1,0 +1,47 @@
+# eLiczydło: zasady pracy nad kodem
+
+eLiczydło to program księgowy dla jednoosobowej działalności gospodarczej (KPiR, PIT liniowy i skala, VAT, JPK_V7M, KSeF, ZUS DRA) oraz dla spółki z o.o. (księgi handlowe, CIT). Opis dla użytkownika: `README.md`. Ten plik zbiera zasady dla każdego, kto zmienia program. Nową zasadę dopisujesz tutaj, razem z powodem. Plik ma najwyżej 200 linii.
+
+## Reguły twarde
+
+1. **Żadne dane prawdziwe nie wchodzą do repozytorium.** Dotyczy to skanów, PDF, obrazów, dokumentów biurowych, baz, certyfikatów, tokenów, haseł, a także NIP, REGON, PESEL, numerów rachunków, numerów KSeF, adresów i nazwisk prawdziwych osób i firm. Dane testowe są fikcyjne, a NIP, REGON, PESEL i IBAN mają poprawną sumę kontrolną tam, gdzie program ją sprawdza. `.gitignore` jest umową bezpieczeństwa, każdy nowy wyjątek ma komentarz z uzasadnieniem.
+2. **Nie eksperymentuj na prawdziwej bazie.** Przed operacją na danych zrób zrzut (`backup zrzut`) i pracuj na kopii albo na bazie w katalogu tymczasowym. Skutki w urzędzie, w ZUS i w KSeF są nieodwracalne.
+3. **Status na ekranie i w konsoli jest deklaracją, nie dowodem.** Dowodem jest wiersz w bazie, bajt w katalogu eksportu, wpis w `dziennik_zdarzen`, linia w logu albo wynik walidacji XSD.
+4. **Okno i strona nie liczą niczego same.** Każdy przycisk i każdy POST woła tę samą funkcję co polecenie CLI (`klienci/polecenia.py` albo `uslugi.kolejka.zlec`). Rozjazd okno, strona, CLI to defekt klienta. `web/` i `worker/` nie importują `sqlite3` ani `decimal`, szablony nie mają arytmetyki. Pilnują tego reguły w `src/tests/test_architektura.py`.
+5. **Program nie zgaduje.** Brak stawek na rok albo brak wymaganego pola to zatrzymanie z komunikatem, nigdy wartość domyślna. Wypełniacz w polu, które trafia do urzędu, jest błędem.
+6. **Dwa tory ksiąg, jeden predykat.** JDG prowadzi KPiR, spółka księgi handlowe. Nowe rozgałęzienie według formy prawnej to nowy wpis na listach reguł w `test_architektura.py`, nie `if` w kliencie.
+7. **Produkcja jest osobnym środowiskiem.** KSeF w środowisku `prod` przyjmuje faktury nieodwołalnie. Zmiana na serwerze (wdrożenie, konfiguracja, pliki danych) wymaga osobnej zgody właściciela serwera, zgoda na poprzednią zmianę nie przechodzi na następną.
+8. **Walidacja przed krokiem nieodwracalnym.** Wszystko, co może odmówić (kody GTU, sekcja `[faktura]` w configu, ograniczenie z art. 9a ustawy o PIT), sprawdza się przed rezerwacją numeru i wysyłką do KSeF. Kod biegnący po kroku KSeF zwraca odmowę wynikiem, nie wyjątkiem.
+
+## Układ repozytorium
+
+- `src/eliczydlo/`: pakiet programu. Warstwy: `core` (baza, migracje, konfiguracja, sekrety), `uslugi` (logika wywoływana przez wszystkie klienty), `klienci` (adaptery okna i strony), `gui` (PySide6), `web` (FastAPI, HTMX), `worker` (kolejka zadań sieciowych), `proxy` (proxy wyjścia z listą domen), moduły domenowe (`kpir`, `ksiegi`, `podatki`, `jpk`, `ksef`, `faktury`, `bank`, `zus`, `edeklaracje` i inne).
+- `src/tests/`: testy. `golden/` i `golden_pole/` to wzorce porównywane bajt w bajt; ich dane są fikcyjne.
+- `src/scripts/`: narzędzia deweloperskie (bramka, zrzuty okna, sprawdzenie manifestu).
+- `deploy/`: ogólne pliki wdrożenia na serwer Linux (jednostki systemd, fragment Caddy, skrypty instalacji, wzór configu). Domeny, hosty i ścieżki w nich są przykładowe.
+- `config.toml`: przykładowa konfiguracja z danymi fikcyjnymi. Wczytuje ją `core.config`.
+- `.github/workflows/tests.yml`: testy w GitHub Actions.
+
+## Testy i kontrola jakości
+
+- Zmianę sprawdzaj testami celowanymi: testy dopisane, testy zmienionych modułów, `tests/test_architektura.py` i `tests/test_konce_linii.py`. Pełny zestaw biegnie w GitHub Actions (push na `main` i `workflow_dispatch`).
+- Pełny bieg jest jednowątkowy celowo: testy okna (pytest-qt) przy równoległości przekraczają limity oczekiwania na sygnały. Padnięty test okna powtórz szeregowo, zanim uznasz go za regres.
+- Domyślne `addopts` pomija znaczniki `ksef_test`, `rclone_test`, `siec_test` (testy uderzające w prawdziwe usługi, patrz `src/tests/POMINIETE.md`). Bez PySide6 pliki testów okna pomijają się same.
+- Test, który ma udowodnić regułę, sprawdza obserwowalny skutek (wiersz, plik, odmowa), a nie istnienie funkcji. Liczby oczekiwane w testach liczysz ręcznie albo niezależnie od testowanej funkcji.
+- Typy: `mypy` na zmienionych modułach. `core.*` i `uslugi.*` są pod `strict`, reszta pilnuje wzrostu długu.
+- Zmiana kodu przechodzi, gdy testy i golden z pola są zielone. Nie wyłączaj testów i ostrzeżeń, żeby przeszły.
+
+## Konwencje
+
+- **Końce linii.** Repozytorium ma oba style (LF i CRLF), a `.gitattributes` ustawia `* -text`, więc git niczego nie konwertuje. Trzymaj konwencję pliku, nigdy nie normalizuj hurtowo. Czytaj i zapisuj binarnie (`rb`, `wb`) albo z `newline=""`. Pilnuje tego `src/tests/test_konce_linii.py`.
+- **Pliki urzędowe.** Schematy XSD w `src/eliczydlo/core/schematy_xsd/` leżą w postaci wydanej przez organ. Nie edytuj ich i nie zmieniaj w nich końców linii.
+- **Nowy plik statyczny** (CSS, JS, szablon) musi mieć wpis w `package-data` w `src/pyproject.toml`, inaczej strona zwróci 500 po instalacji z koła.
+- **Migracje.** Numerowane pliki SQL w `core/migrations/`. Istniejącej migracji nie zmieniasz, dopisujesz nową.
+- **Komentarze** tłumaczą, dlaczego kod jest taki. Nie odsyłają do planów, zgłoszeń ani osób.
+- **Commity.** Wiadomość po polsku, w trybie rozkazującym albo opisowym, z powodem zmiany. Bez podpisów narzędzi i bez emoji.
+
+## Dokumentacja
+
+- Opis dla ludzi: `README.md`. Opisy modułów: `README.md` w katalogach `src/eliczydlo/*/`.
+- Obserwacja z kodu bije zapis w dokumencie. Gdy dokument jest starszy od kodu, popraw dokument (pytaj `--help` i czytaj źródło).
+- Pełne rozbicie poleceń: `python -m eliczydlo --help` i `python -m eliczydlo <grupa> --help`.

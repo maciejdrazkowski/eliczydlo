@@ -1,0 +1,536 @@
+"""Plik KEDU 5.7 z deklaracją ZUS DRA i SHA-256 pliku
+złożonego w rejestrze złożeń .
+
+Wzorzec kwot: wydruk DRA 01 09/2026 z e-Płatnika 5.7 — podstawa
+składki zdrowotnej 4806,00 zł, składka 432,54 zł (9 %), do zapłaty
+(IX.02) 432,54 zł, kod 05 10 00, forma liniowa, dochód z 08-2026 0,00 zł.
+Dane osobowe w teście i w fixture są zmyślone: PESEL z danych testowych
+ZUS (44051401458, urodzony 1944-05-14, cyfra kontrolna poprawna), NIP
+(1122003017, suma kontrolna poprawna) i imię z configu testowego. PESEL-u z wydruku
+właściciela tu nie ma i być nie może."""
+
+from __future__ import annotations
+
+import hashlib
+import sqlite3
+from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
+from pathlib import Path
+
+import pytest
+from lxml import etree
+
+from eliczydlo.__main__ import main
+from eliczydlo.core import config as core_config
+from eliczydlo.core import db
+from eliczydlo.podatki import rejestr_regul
+from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
+from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
+from eliczydlo.uslugi import zus as uslugi_zus
+from eliczydlo.uslugi.podatki import OkresPozaDzialalnosciaError
+from eliczydlo.zus import kedu
+from tests.conftest import XSD_DIR, kontekst_testowy, oznacz_podmiot
+from tests.test_pit36l_xml import _config
+
+FIXTURE = Path(__file__).parent / "fixtures" / "kedu" / "dra_2026-09_anonim.xml"
+PESEL_TESTOWY = "44051401458"
+DZIS = date(2026, 10, 30)
+NS = {"k": kedu.PRZESTRZEN_NAZW}
+#: SHA-256 bajtów b"abc" (FIPS 180-2, przykład B.1).
+_SHA_ABC = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+
+
+def _baza(tmp_path: Path, *, platnik: bool = True, kod_tytulu: str = "05 10 00"):
+    plik_config = _config(tmp_path)
+    # Data urodzenia zgodna z PESEL-em testowym (DRA sprawdza zgodność).
+    plik_config.write_text(
+        plik_config.read_text(encoding="utf-8").replace(
+            'data_urodzenia = "1990-01-01"', 'data_urodzenia = "1944-05-14"'
+        ),
+        encoding="utf-8",
+    )
+    cfg = core_config.wczytaj(sciezka_config=plik_config)
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    db.migruj(conn)
+    if platnik:
+        uid = podatki_ubezpieczenie.zapisz_ubezpieczonego(
+            conn, imie="Jan", nazwisko="Testowy", pesel=PESEL_TESTOWY, rola="wlasciciel"
+        )
+        podatki_ubezpieczenie.zapisz_okres(
+            conn,
+            ubezpieczony_id=uid,
+            kod_tytulu=kod_tytulu,
+            obowiazuje_od=date(2026, 7, 14),
+            obowiazuje_do=None,
+            podstawa_zdrowotnej="dochod",
+            zakres_skladek=("zdrowotne",),
+        )
+    return plik_config, cfg, conn
+
+
+def _sciezka(cfg, okres: str) -> Path:
+    return cfg.sciezka("biezace") / okres[:4] / "zus" / f"{okres}-dra-01-kedu.xml"
+
+
+def _pole(xml: bytes, xpath: str) -> str:
+    wynik = etree.fromstring(xml).xpath(xpath, namespaces=NS)
+    assert len(wynik) == 1, xpath
+    return str(wynik[0].text)
+
+
+def test_d1_kwoty_wzorca_wrzesien_2026(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    # Wersja programu w nagłówku KEDU: stała, żeby podbicie wersji nie
+    # czerwieniło porównania z fixture.
+    monkeypatch.setattr(uslugi_zus, "__version__", "0.1.0")
+    _plik_config, cfg, conn = _baza(tmp_path)
+
+    wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+    conn.close()
+
+    assert wynik.sciezka == _sciezka(cfg, "2026-09")
+    assert wynik.sciezka.read_bytes() == wynik.xml
+    assert wynik.sha256 == hashlib.sha256(wynik.xml).hexdigest()
+    assert (wynik.forma, wynik.dochod_podstawy, wynik.podstawa, wynik.skladka) == (
+        "liniowy",
+        Decimal("0.00"),
+        Decimal("4806.00"),
+        Decimal("432.54"),
+    )
+    x = wynik.xml
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:I/k:p2/k:p1") == "01"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:I/k:p2/k:p2") == "2026-09"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:VI/k:p2") == "432.54"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:VI/k:p7") == "432.54"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:IX/k:p2") == "432.54"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:X/k:p1/k:p1") == "0510"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:X/k:p1/k:p2") == "0"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:X/k:p1/k:p3") == "0"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:X/k:p5") == "4806.00"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:XI/k:p5") == "true"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:XI/k:p6") == "0.00"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:XI/k:p7") == "4806.00"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:XI/k:p8") == "432.54"
+    # Składki społeczne zerowe (kod 05 10).
+    for blok in ("IV", "V", "VII"):
+        kwoty = etree.fromstring(x).xpath(f"/k:KEDU/k:ZUSDRA/k:{blok}/*", namespaces=NS)
+        assert kwoty and {k.text for k in kwoty} == {"0.00"}, blok
+    assert x == FIXTURE.read_bytes()
+
+
+def test_fixture_przechodzi_xsd_i_nie_ma_cudzego_peselu():
+    from eliczydlo.core.xsd import WalidatorXSD
+
+    tresc = FIXTURE.read_bytes()
+    assert WalidatorXSD(XSD_DIR / kedu.PLIK_XSD).waliduj(tresc).ok
+    assert _pole(tresc, "/k:KEDU/k:ZUSDRA/k:II/k:p3") == PESEL_TESTOWY
+
+
+def test_cli_wypisuje_sciezke_i_sha256(tmp_path: Path, capsys, monkeypatch):
+    plik_config, cfg, conn = _baza(tmp_path)
+    conn.close()
+
+    kod = main(["--config", str(plik_config), "zus", "dra-kedu", "--okres", "2026-09"])
+
+    assert kod == 0
+    wyjscie = capsys.readouterr().out
+    plik = _sciezka(cfg, "2026-09")
+    assert f"Zapisano: {plik}" in wyjscie
+    assert f"SHA-256: {hashlib.sha256(plik.read_bytes()).hexdigest()}" in wyjscie
+    assert "432.54" in wyjscie and "import do ePłatnika" in wyjscie
+
+
+@pytest.mark.parametrize("okres", ["2026-04", "2027-04"])
+def test_kwiecien_odmowa_brak_wzoru(tmp_path: Path, okres: str):
+    _plik_config, cfg, conn = _baza(tmp_path)
+    with pytest.raises(kedu.BrakWzoruKEDUError, match="XII"):
+        uslugi_zus.dra_kedu(cfg, conn, okres, dzis=DZIS)
+    conn.close()
+    assert not _sciezka(cfg, okres).parent.exists()
+
+
+def test_okres_przed_startem_dzialalnosci_odmowa(tmp_path: Path):
+    _plik_config, cfg, conn = _baza(tmp_path)
+    with pytest.raises(OkresPozaDzialalnosciaError):
+        uslugi_zus.dra_kedu(cfg, conn, "2026-06", dzis=DZIS)
+    conn.close()
+    assert not _sciezka(cfg, "2026-06").exists()
+
+
+def test_okres_bez_regul_odmowa_z_nazwa_reguly(tmp_path: Path):
+    _plik_config, cfg, conn = _baza(tmp_path)
+    with pytest.raises(rejestr_regul.BrakRegulyError) as blad:
+        uslugi_zus.dra_kedu(cfg, conn, "2027-02", dzis=DZIS)
+    conn.close()
+    assert rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ in str(blad.value)
+    assert not _sciezka(cfg, "2027-02").exists()
+
+
+def test_brak_peselu_odmowa(tmp_path: Path):
+    _plik_config, cfg, conn = _baza(tmp_path, platnik=False)
+    with pytest.raises(kedu.DraKeduError, match="PESEL"):
+        uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+    conn.close()
+    assert not _sciezka(cfg, "2026-09").exists()
+
+
+@pytest.mark.parametrize("pole", ["imie", "nazwisko"])
+def test_puste_imie_lub_nazwisko_odmowa(tmp_path: Path, pole: str):
+    plik_config, _cfg, conn = _baza(tmp_path)
+    conn.close()
+    stare = 'imie = "Jan"' if pole == "imie" else 'nazwisko = "Testowy"'
+    plik_config.write_text(
+        plik_config.read_text(encoding="utf-8").replace(stare, f'{pole} = ""'),
+        encoding="utf-8",
+    )
+    cfg = core_config.wczytaj(sciezka_config=plik_config)
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    with pytest.raises(kedu.DraKeduError, match="imie i nazwisko"):
+        uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+    conn.close()
+    assert not _sciezka(cfg, "2026-09").exists()
+
+
+def test_kod_tytulu_inny_niz_0510_odmowa(tmp_path: Path):
+    _plik_config, cfg, conn = _baza(tmp_path, kod_tytulu="05 70 00")
+    with pytest.raises(kedu.DraKeduError, match="05 10"):
+        uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+    conn.close()
+    assert not _sciezka(cfg, "2026-09").exists()
+
+
+def test_odmowa_po_wczesniejszym_pliku_zmienia_mu_nazwe(tmp_path: Path):
+    _plik_config, cfg, conn = _baza(tmp_path)
+    uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+    conn.execute("UPDATE ubezpieczony SET aktywny = 0")
+    conn.commit()
+
+    with pytest.raises(kedu.DraKeduError) as blad:
+        uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+    conn.close()
+
+    plik = _sciezka(cfg, "2026-09")
+    assert not plik.exists()
+    assert plik.with_name(plik.name + ".nieaktualny").exists()
+    assert any("nieaktualny" in n for n in blad.value.__notes__)
+
+
+def _wpis_kpir(conn: sqlite3.Connection, miesiac: str, przychod: str, koszt: str) -> None:
+    conn.execute(
+        "INSERT INTO kpir_wpis (rok, lp, miesiac, data_zdarzenia, kol8_opis, zrodlo_typ,"
+        " kol11_razem_przychod, kol16_razem_wydatki)"
+        " VALUES (?, 1, ?, ?, 'Wpis testowy', 'faktura_zakupu', ?, ?)",
+        (int(miesiac[:4]), miesiac, f"{miesiac}-10", przychod, koszt),
+    )
+    conn.commit()
+
+
+def _profil(conn: sqlite3.Connection, forma: str) -> None:
+    from eliczydlo.podatki import profil as podatki_profil
+
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 7, 14),
+        forma_opodatkowania=forma,
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="US Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102, 00-017 Warszawa",
+    )
+
+
+@pytest.mark.parametrize(
+    ("forma", "dochod", "podstawa", "skladka"),
+    [
+        # Liniowy 4,9 %: do 8827 zł wychodzi minimum (432,54), niżej też.
+        ("liniowy", "3000.00", "4806.00", "432.54"),
+        ("liniowy", "8000.00", "8000.00", "432.54"),
+        ("liniowy", "8827.00", "8827.00", "432.54"),
+        # Powyżej progu 4,9 %, HALF_UP do grosza: 10005,00 * 0,049 = 490,245.
+        ("liniowy", "10005.00", "10005.00", "490.25"),
+        # Skala 9 %: 10005,00 * 0,09 = 900,45; poniżej minimum podstawa 4806.
+        ("skala", "10005.00", "10005.00", "900.45"),
+        ("skala", "3000.00", "4806.00", "432.54"),
+    ],
+)
+def test_kwoty_z_kpir_dla_skali_i_liniowego(
+    tmp_path: Path, forma: str, dochod: str, podstawa: str, skladka: str
+):
+    _plik_config, cfg, conn = _baza(tmp_path)
+    _profil(conn, forma)
+    _wpis_kpir(conn, "2026-08", dochod, "0.00")
+
+    wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+    conn.close()
+
+    assert (wynik.forma, wynik.podstawa, wynik.skladka) == (
+        forma,
+        Decimal(podstawa),
+        Decimal(skladka),
+    )
+    # Kontrola niezależna od `deklaracja`: max(HALF_UP(podstawa * stopa), minimum).
+    stopa = Decimal("0.049") if forma == "liniowy" else Decimal("0.09")
+    minimum = Decimal("432.54")
+    assert wynik.skladka == max(
+        (wynik.podstawa * stopa).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP), minimum
+    )
+    pole_skladki = "p4" if forma == "skala" else "p8"
+    assert _pole(wynik.xml, f"/k:KEDU/k:ZUSDRA/k:XI/k:{pole_skladki}") == skladka
+
+
+def test_strata_odmowa_nazywa_strate_i_nie_zostawia_pliku(tmp_path: Path):
+    _plik_config, cfg, conn = _baza(tmp_path)
+    _wpis_kpir(conn, "2026-08", "1000.00", "3000.00")
+
+    with pytest.raises(kedu.DraKeduError, match=r"(?s)Strata.*ręcznie") as blad:
+        uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+    conn.close()
+
+    assert "-2000.00" in str(blad.value)
+    assert not _sciezka(cfg, "2026-09").exists()
+
+
+def test_strata_odmowa_w_generatorze_xml():
+    dane = _dane_dra(dochod_podstawy=Decimal("-0.01"))
+    with pytest.raises(kedu.DraKeduError, match="Strata"):
+        kedu.buduj_xml(dane, katalog_xsd=XSD_DIR)
+
+
+def test_zla_cyfra_kontrolna_peselu_odmowa_bez_wartosci_w_komunikacie():
+    with pytest.raises(kedu.DraKeduError, match="cyfrę kontrolną") as blad:
+        kedu.sprawdz_pesel("44051401459", date(1944, 5, 14))
+    assert "44051401459" not in str(blad.value)
+
+
+def test_pesel_niezgodny_z_data_urodzenia_odmowa():
+    with pytest.raises(kedu.DraKeduError, match="nie zgadza się z datą"):
+        kedu.sprawdz_pesel(PESEL_TESTOWY, date(1990, 1, 1))
+
+
+def test_regon_z_liczby_w_toml_i_zla_dlugosc(tmp_path: Path):
+    plik_config, _cfg, conn = _baza(tmp_path)
+    conn.close()
+    tresc = plik_config.read_text(encoding="utf-8")
+
+    def cfg_z_regonem(regon_toml: str):
+        plik_config.write_text(
+            tresc.replace("[firma]\n", f"[firma]\nregon = {regon_toml}\n", 1),
+            encoding="utf-8",
+        )
+        return core_config.wczytaj(sciezka_config=plik_config)
+
+    assert cfg_z_regonem("123456785").firma_regon == "123456785"
+    assert cfg_z_regonem('" 12345678512347 "').firma_regon == "12345678512347"
+    with pytest.raises(core_config.KonfiguracjaError, match="regon"):
+        _ = cfg_z_regonem("12345").firma_regon
+
+
+def test_wynik_niesie_kod_tytulu_i_opis_go_wypisuje(tmp_path: Path):
+    _plik_config, cfg, conn = _baza(tmp_path)
+    wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+    conn.close()
+    assert wynik.kod_tytulu == "051000"
+    assert "kod tytułu 05 10 00" in uslugi_zus.opis_wyniku(wynik)
+
+
+def test_zlozony_plik_nietykalny_przy_zmienionych_kwotach(tmp_path: Path):
+    _plik_config, cfg, conn = _baza(tmp_path)
+    oznacz_podmiot(conn)
+    wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+    uslugi_zlozenia.odnotuj(
+        conn,
+        kontekst=kontekst_testowy(),
+        kanal="zus_dra",
+        rodzaj="ZUS DRA",
+        okres="2026-09",
+        zlozono="2026-10-20 10:00",
+        plik_zlozony=wynik.sciezka,
+    )
+    # Te same dane dają te same bajty: ponowne generowanie przechodzi.
+    assert uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS).sha256 == wynik.sha256
+    # Zmiana kwot: odmowa, złożony plik zostaje pod swoją nazwą.
+    _wpis_kpir(conn, "2026-08", "10005.00", "0.00")
+    with pytest.raises(kedu.DraKeduError, match="już złożona"):
+        uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+    conn.close()
+    assert wynik.sciezka.read_bytes() == wynik.xml
+    assert not wynik.sciezka.with_name(wynik.sciezka.name + ".nieaktualny").exists()
+
+
+def test_nie_nadpisuje_wczesniejszego_nieaktualnego(tmp_path: Path):
+    _plik_config, cfg, conn = _baza(tmp_path)
+    plik = _sciezka(cfg, "2026-09")
+    uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+    stary = plik.with_name(plik.name + ".nieaktualny")
+    stary.write_bytes(b"pierwszy")
+    conn.execute("UPDATE ubezpieczony SET aktywny = 0")
+    conn.commit()
+    with pytest.raises(kedu.DraKeduError):
+        uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+    conn.close()
+    assert stary.read_bytes() == b"pierwszy"
+    assert plik.with_name(plik.name + ".nieaktualny.2").exists()
+
+
+def test_cli_odmowa_kod_1_bez_pliku(tmp_path: Path, capsys):
+    plik_config, cfg, conn = _baza(tmp_path, platnik=False)
+    conn.close()
+
+    kod = main(["--config", str(plik_config), "zus", "dra-kedu", "--okres", "2026-09"])
+
+    assert kod == 1
+    wyjscie = capsys.readouterr().out
+    assert "PESEL" in wyjscie and "Plik DRA NIE powstał." in wyjscie
+    assert not _sciezka(cfg, "2026-09").exists()
+
+
+def _dane_dra(**zmiany) -> kedu.DaneDRA:
+    pola = dict(
+        okres="2026-09",
+        nip="1122003017",
+        regon=None,
+        pesel=PESEL_TESTOWY,
+        nazwisko="Testowy",
+        imie="Jan",
+        data_urodzenia=date(1944, 5, 14),
+        kod_tytulu="051000",
+        forma="liniowy",
+        dochod_podstawy=Decimal("0.00"),
+        podstawa=Decimal("4806.00"),
+        skladka=Decimal("432.54"),
+        data_wypelnienia=DZIS,
+        producent="p",
+        symbol="s",
+        wersja="1",
+    )
+    pola.update(zmiany)
+    return kedu.DaneDRA(**pola)
+
+
+def test_niezgodny_z_xsd_odmowa():
+    with pytest.raises(kedu.DraNiezgodnaZSchematemError):
+        kedu.buduj_xml(_dane_dra(nip="123"), katalog_xsd=XSD_DIR)
+
+
+# --- SHA-256 pliku złożonego w rejestrze złożeń ---
+
+
+def test_odnotuj_gotowy_skrot_wyklucza_sie_z_plikiem(tmp_path: Path):
+    plik = tmp_path / "z.xml"
+    plik.write_bytes(b"abc")
+    conn = _conn(tmp_path)
+    with pytest.raises(uslugi_zlozenia.ZlozenieError, match="ALBO"):
+        uslugi_zlozenia.odnotuj(
+            conn, kontekst=kontekst_testowy(), kanal="zus_dra", rodzaj="ZUS DRA",
+            okres="2026-09", zlozono="2026-10-20 10:00",
+            plik_zlozony=plik, sha256_pliku=_SHA_ABC,
+        )
+    id_wpisu = uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst_testowy(), kanal="zus_dra", rodzaj="ZUS DRA",
+        okres="2026-09", zlozono="2026-10-20 10:00", sha256_pliku=_SHA_ABC,
+    )
+    assert [w.sha256_pliku for w in uslugi_zlozenia.lista(conn) if w.id == id_wpisu] == [_SHA_ABC]
+    conn.close()
+
+
+def _conn(tmp_path: Path) -> sqlite3.Connection:
+    conn = db.polacz(tmp_path / "z.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    return conn
+
+
+def test_odnotuj_liczy_sha256_pliku_o_znanym_skrocie(tmp_path: Path):
+    plik = tmp_path / "zlozony.xml"
+    plik.write_bytes(b"abc")
+    conn = _conn(tmp_path)
+
+    id_wpisu = uslugi_zlozenia.odnotuj(
+        conn,
+        kontekst=kontekst_testowy(),
+        kanal="zus_dra",
+        rodzaj="ZUS DRA",
+        okres="2026-09",
+        zlozono="2026-10-20 10:00",
+        plik_zlozony=plik,
+    )
+
+    wpis = next(w for w in uslugi_zlozenia.lista(conn) if w.id == id_wpisu)
+    assert wpis.sha256_pliku == _SHA_ABC
+    assert [p.sha256_pliku for p in uslugi_zlozenia.zestawienie(conn)] == [_SHA_ABC]
+    conn.close()
+
+
+def test_odnotuj_bez_pliku_zostawia_null(tmp_path: Path):
+    conn = _conn(tmp_path)
+    uslugi_zlozenia.odnotuj(
+        conn,
+        kontekst=kontekst_testowy(),
+        kanal="zus_dra",
+        rodzaj="ZUS DRA",
+        okres="2026-09",
+        zlozono="2026-10-20 10:00",
+    )
+    assert [w.sha256_pliku for w in uslugi_zlozenia.lista(conn)] == [None]
+    conn.close()
+
+
+def test_odnotuj_nieistniejacy_plik_odmowa_bez_wpisu(tmp_path: Path):
+    conn = _conn(tmp_path)
+    with pytest.raises(uslugi_zlozenia.ZlozenieError, match="nie-ma.xml"):
+        uslugi_zlozenia.odnotuj(
+            conn,
+            kontekst=kontekst_testowy(),
+            kanal="zus_dra",
+            rodzaj="ZUS DRA",
+            okres="2026-09",
+            zlozono="2026-10-20 10:00",
+            plik_zlozony=tmp_path / "nie-ma.xml",
+        )
+    assert conn.execute("SELECT COUNT(*) FROM zlozenie").fetchone()[0] == 0
+    conn.close()
+
+
+def test_odnotuj_z_oczekiwanym_skrotem_innym_niz_plik_odmowa_bez_wpisu(tmp_path: Path):
+    """Okno i strona (F-D) podają skrót z wydruku; inny plik na dysku to odmowa."""
+    plik = tmp_path / "zlozony.xml"
+    plik.write_bytes(b"abc")
+    conn = _conn(tmp_path)
+    wspolne = dict(
+        kontekst=kontekst_testowy(), kanal="zus_dra", rodzaj="ZUS DRA", okres="2026-09", zlozono="2026-10-20"
+    )
+    with pytest.raises(uslugi_zlozenia.PlikZlozonyZmienionyError, match="inny SHA-256"):
+        uslugi_zlozenia.odnotuj(conn, plik_zlozony=plik, oczekiwany_sha256="0" * 64, **wspolne)
+    with pytest.raises(ValueError, match="bez plik_zlozony"):
+        uslugi_zlozenia.odnotuj(conn, oczekiwany_sha256=_SHA_ABC, **wspolne)
+    assert conn.execute("SELECT COUNT(*) FROM zlozenie").fetchone()[0] == 0
+
+    uslugi_zlozenia.odnotuj(conn, plik_zlozony=plik, oczekiwany_sha256=_SHA_ABC.upper(), **wspolne)
+    assert [w.sha256_pliku for w in uslugi_zlozenia.lista(conn)] == [_SHA_ABC]
+    conn.close()
+
+
+def test_okres_spoza_wzorca_odmowa_przed_sciezka(tmp_path: Path):
+    _plik_config, cfg, conn = _baza(tmp_path, platnik=False)
+    conn.close()
+    with pytest.raises(ValueError):
+        uslugi_zus.sciezka_pliku(cfg, "../../x")
+
+
+def test_cli_zlozenia_dodaj_z_plikiem_zlozonym(tmp_path: Path, capsys):
+    plik_config, cfg, conn = _baza(tmp_path)
+    wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+    conn.close()
+
+    kod = main(
+        [
+            "--config", str(plik_config), "zlozenia", "dodaj",
+            "--kanal", "zus_dra", "--rodzaj", "ZUS DRA", "--okres", "2026-09",
+            "--zlozono", "2026-10-20 10:00", "--plik-zlozony", str(wynik.sciezka),
+        ]
+    )
+    assert kod == 0
+    capsys.readouterr()
+
+    assert main(["--config", str(plik_config), "zlozenia", "lista"]) == 0
+    assert f"SHA-256 pliku: {wynik.sha256}" in capsys.readouterr().out

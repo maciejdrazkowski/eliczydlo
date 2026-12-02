@@ -1,0 +1,229 @@
+# bank
+
+Import wyciągów bankowych (MT940/CSV), dopasowanie płatności do faktur
+i raport rozrachunków — planu (`plan-program-ksiegowy.md`).
+
+## Ograniczenie krytyczne: `bank` nigdy nie pisze do KPIR
+
+Wyciąg bankowy **nie jest dowodem księgowym** — księguje się fakturę,
+nie przelew. Ten moduł:
+
+- nie importuje `eliczydlo.kpir` w żadnym trybie zapisu (sekcja 3
+  planu: `bank` zależy od `core`, `faktury` **wyłącznie do odczytu** —
+  nigdy od `kpir`);
+- nigdy nie modyfikuje wierszy `faktura_sprzedazy`/`faktura_zakupu` —
+  zero `UPDATE`/`ALTER` na tych tabelach w tym module. "Faktura
+  opłacona" jest zawsze WYPROWADZONE przez `JOIN` z
+  `wyciag_pozycja.faktura_sprzedazy_id`/`faktura_zakupu_id` (ustawianym
+  wyłącznie przez `bank.dopasowanie`), nigdy zapisane jako osobny stan
+  na fakturze. `bank.rozrachunki` liczy "nieopłacone" właśnie w ten
+  sposób.
+
+Poza własną `wyciag_pozycja` (migracja `0007_bank_wyciagi.sql`) moduł od
+zadania pisze też do `rachunek_bankowy` (migracja `0026`, przez
+`rachunki.py`) — to kartoteka rachunków, nie dowód księgowy, więc
+ograniczenie wyżej (żadnego zapisu do KPIR, żadnej mutacji faktur) jej
+nie dotyczy w inny sposób niż reszty modułu.
+
+## Moduły
+
+| Plik | Odpowiada za |
+|---|---|
+| `model.py` | `PozycjaWyciagu` (wspólny model niezależny od formatu), klucz idempotencji, `importuj()` (jedyne miejsce dotykające SQLite w imporcie) |
+| `mt940.py` | Parser MT940 — samodzielny, nie owija biblioteki `mt-940` (uzasadnienie w docstringu modułu) |
+| `csv_import.py` | Parser CSV z parametryzowalnym mapowaniem kolumn (`ProfilCSV`) |
+| `dopasowanie.py` | Dopasowanie pozycji wyciągu do faktur — program proponuje, nie rozstrzyga |
+| `eksport.py` | `dane/eksport/wyciagi-{rok}.csv`, deterministyczny, wzorowany na `rejestr_vat/eksport.py` |
+| `rozrachunki.py` | Raport: nieopłacone faktury + wpłaty bez faktury |
+| `rachunki.py` | Kartoteka `rachunek_bankowy` (migracja 0026): walidacja IBAN (suma kontrolna ISO 7064 MOD 97-10) i surowy zapis/przełączanie rachunku domyślnego — warstwa usług nad nim: `uslugi.bank.dodaj_rachunek`/`ustaw_rachunek_domyslny` |
+
+## Klucz idempotencji (pełne uzasadnienie: `model.py`, docstring `klucz_idempotencji`)
+
+`hash_pozycji = sha256(rachunek_wlasny | data_waluty | data_ksiegowania
+| kwota | saldo_po | opis_znormalizowany | kontrahent_rachunek_znorm |
+referencja_banku_znorm)`.
+
+Numer referencyjny banku **nie wystarcza sam** jako klucz — bywa
+unikalny wyłącznie w obrębie jednego wyciągu (niektóre banki zerują
+liczniki referencji co miesiąc). Zamiast tego klucz opiera się na
+**saldzie bieżącym po transakcji** (`saldo_po`), liczonym przez
+akumulację od salda otwarcia przez kolejne pozycje w kolejności
+występowania w pliku (MT940 nie podaje salda per-transakcję wprost, ale
+da się je odtworzyć — `bank.mt940` robi to podczas parsowania).
+
+**Wykrywa**: ponowny import dokładnie tego samego wyciągu (kryterium
+akceptacji — 100% deduplikacji przy podwójnym imporcie
+syntetycznego MT940 z 20 pozycjami) oraz ponowne pobranie wyciągu o tej
+samej treści. Dwie NAPRAWDĘ różne transakcje o identycznej dacie/kwocie/
+opisie NIE są traktowane jako duplikat, bo różnią się saldem bieżącym
+(prawidłowe zachowanie — to nie są duplikaty).
+
+**NIE wykrywa**: bank przesyłający "poprawiony" wyciąg z przeformatowanym
+polem `:86:` (inna kolejność podpól niż normalizacja `\s+`→` ` potrafi
+ujednolicić) tworzy pozorną nową pozycję; ten sam przelew widoczny w
+dwóch nakładających się wyciągach z RÓŻNYM przeliczonym saldem otwarcia
+też nie zostanie rozpoznany jako duplikat. Oba przypadki ujawniają się
+jako para pozycji o tej samej dacie/kwocie/opisie — wymagają przejrzenia
+ręcznego, jak każde niepewne dopasowanie.
+
+## Próg pewności dopasowania (pełne uzasadnienie: `dopasowanie.py`)
+
+Automatyczny zapis dopasowania następuje WYŁĄCZNIE przy `'pewne'`, co
+wymaga **podwójnego potwierdzenia jednocześnie**:
+
+- **Sprzedaż** (wpłata, `kwota > 0`): numer faktury (`FV/{rok}/{nr}`,
+  tolerancyjny na separator — kontrahent wpisuje go ręcznie w tytule
+  przelewu) w opisie **ORAZ** kwota zgodna co do grosza z `brutto`
+  dokładnie jednej takiej faktury.
+- **Zakup** (zapłata dostawcy, `kwota < 0`): numer faktury dostawcy LUB
+  jego NIP w opisie **ORAZ** kwota zgodna co do grosza z `brutto`
+  dokładnie jednej takiej faktury.
+
+Rachunek kontrahenta (IBAN) **nie jest** samodzielnym kryterium — obecny
+model danych nie przechowuje rachunku kontrahenta per fakturę (tylko
+NIP), więc nie ma z czym go porównać. Pole `kontrahent_rachunek` jest
+mimo to zapisywane na pozycji wyciągu (rozpoznawane w opisie MT940
+prostym wzorcem IBAN PL), na przyszłość — gdy powstanie rejestr
+kontrahentów z ich rachunkami (tabela `kontrahent` ,
+jeszcze niezaimplementowana).
+
+Wszystko poniżej progu jest `'niepewne'` — FK zostaje `NULL`, pozycja
+trafia na listę do ręcznego przejrzenia (`dopasuj_wszystkie().do_przejrzenia`)
+z uzasadnieniem (`Kandydat.powod`), nigdy nie jest zapisywana jako
+rozstrzygnięcie. Powód świadomej konserwatywności: fałszywe automatyczne
+dopasowanie jest gorsze niż jego brak, bo znika z pola widzenia.
+
+## Odczyt nierozliczonych pozycji bez mutacji
+
+`dopasuj_wszystkie()` jest jedyną funkcją, która kiedykolwiek zapisuje
+dopasowanie — i robi to jako efekt uboczny liczenia zbioru
+nierozliczonych pozycji. Ekran, który ma tylko POKAZAĆ ile pozycji
+czeka na rozliczenie (np. krok procesu rozliczenia miesiąca), **nie
+wolno mu wołać `dopasuj_wszystkie()`** — otwarcie takiego ekranu
+zmieniałoby księgi.
+
+Do tego służy `dopasowanie.pozycje_nierozliczone(conn, okres=None)`:
+czysty odczyt, zwraca `PozycjaNierozliczona` dla każdej pozycji
+wyciągu bez przypisanej faktury (obie FK `NULL`), opcjonalnie
+ograniczony do miesiąca (`okres`, format `'RRRR-MM'`). Nic nie
+zapisuje. Współdzieli z `dopasuj_wszystkie()` sam SELECT "co jest
+nierozliczone" (`_wiersze_nierozliczone()`), żeby obie ścieżki liczyły
+dokładnie to samo. Warstwa usług wystawia to jako
+`uslugi.bank.nierozliczone_pozycje(conn, okres)` — bez `Kontekst`, bo
+nic nie mutuje.
+
+## Rozstrzygnięcie ręczne niepewnej pozycji
+
+Do tej zmiany `pozycje_nierozliczone()`/`dopasuj_wszystkie()` wykrywały
+niepewność i ją nazywały, ale nie było żadnej funkcji zdejmującej JEDNĄ
+pozycję z listy do przejrzenia — właściciel widział wiersz, ale nie miał
+czym go zamknąć.
+
+Rozstrzygnięcie to co najmniej dwie różne czynności:
+
+- `dopasowanie.zatwierdz_dopasowanie(conn, pozycja_id, *, faktura_id, typ)`
+  — łączy pozycję z KONKRETNYM kandydatem (`typ` = `'sprzedaz'` albo
+  `'zakup'`), ustawia FK i `pewnosc_dopasowania = 'pewne'` (ta sama
+  wartość co dopasowanie automatyczne — potwierdzenie właściciela jest
+  co najmniej tak pewne jak własny próg programu).
+- `dopasowanie.oznacz_bez_dopasowania(conn, pozycja_id)` — zapisuje, że
+  ŻADEN kandydat nie pasuje. To NIE jest "nic nie rób": bez zapisu ta
+  sama pozycja wracałaby do przejrzenia w nieskończoność. Zapis idzie do
+  osobnej tabeli `wyciag_pozycja_bez_dopasowania` (migracja 0031) —
+  świadomie NIE trzecia wartość w CHECK `pewnosc_dopasowania`, żeby
+  uniknąć przebudowy tabeli (ten sam rodzaj operacji, który w migracji
+  0029 kiedyś po cichu zgubił `entity_id`); poza tym semantycznie „brak
+  dopasowania" jest faktem o pozycji, nie stopniem pewności JAKIEGOŚ
+  dopasowania.
+
+Obie funkcje odmawiają (`PozycjaJuzRozstrzygnietaError`) na pozycji, która
+ma już FK ustawione albo już ma zapisane rozstrzygnięcie „brak
+dopasowania" — rozstrzygnięcie nie jest do powtórzenia. Obie zapisują do
+`dziennik_zdarzen` (`dopasowanie_platnosci_reczne` /
+`dopasowanie_platnosci_brak`) — to mutacja księgowa dokonana ręcznie, ma
+zostać ślad kto i kiedy.
+
+`_wiersze_nierozliczone()` (współdzielony SELECT opisany wyżej) wyklucza
+pozycje z wpisem w `wyciag_pozycja_bez_dopasowania` — dlatego ponowne
+`dopasuj_wszystkie()` NIGDY nie nadpisuje ręcznej decyzji „brak
+dopasowania".
+
+Warstwa usług: `uslugi.bank.zatwierdz_dopasowanie(...)` mutuje
+`wyciag_pozycja` (kolumny w eksporcie CSV), więc — jak każda taka mutacja
+w tym module — kończy się regeneracją `wyciagi-{rok}.csv`.
+`uslugi.bank.oznacz_bez_dopasowania(...)` pisze wyłącznie do osobnej
+tabeli, więc świadomie NIE regeneruje eksportu (treść wyszłaby bajt w
+bajt identyczna).
+
+## Format CSV — bank nieznany, mapowanie parametryzowalne
+
+Właściciel nie ma jeszcze realnego wyciągu CSV (konto firmowe otwarte,
+pierwszy wyciąg jeszcze nie nadszedł), więc format banku jest nieznany z
+góry. `csv_import.ProfilCSV` mapuje nazwy kolumn wymaganych przez model
+na nazwy kolumn w nagłówku pliku źródłowego; `PROFIL_DOMYSLNY` to punkt
+startu (typowe polskie nazwy kolumn), nie założenie o konkretnym banku.
+Nagłówek pliku, który nie zawiera wszystkich kolumn wymaganych przez
+wskazany profil, jest błędem jawnym (`NieznanyNaglowekCSVError`) z listą
+brakujących kolumn — parser nigdy nie zgaduje najbliższego dopasowania.
+
+## Parser MT940 — dlaczego własny, nie biblioteka `mt-940`
+
+Biblioteka `mt-940` jest już w zależnościach stosu
+(`src/requirements.lock`), ale to zadanie ma twarde wymaganie:
+**nierozpoznana pozycja to wyjątek z numerem linii i cytatem tej linii,
+nigdy pominięcie**. Biblioteki ogólnego przeznaczenia do MT940 są
+projektowane odwrotnie — maksymalizują liczbę sparsowanych plików kosztem
+cichego ignorowania pól/wariantów, których nie rozpoznają. Owinięcie
+takiej biblioteki dodatkową warstwą kontrolną i tak wymagałoby własnego
+śledzenia numerów linii (biblioteka ich nie eksponuje) — prostszy i
+bardziej przewidywalny jest własny, świadomie ograniczony parser
+(`mt940.py`, pełny opis zakresu w docstringu modułu).
+
+## Polecenia CLI
+
+Zarejestrowane w `src/eliczydlo/__main__.py`. Każda komenda
+mutująca `wyciag_pozycja` przechodzi przez `uslugi.bank`, która po
+mutacji regeneruje `dane/eksport/wyciagi-{rok}.csv` — CLI nie pilnuje
+tego samo (ten sam wzorzec co `uslugi.eksport` dla księgi).
+
+```
+python -m eliczydlo bank import-mt940 <plik.sta>
+    Parsuje plik MT940 (`bank.mt940.parsuj`) i importuje pozycje
+    idempotentnie (`bank.model.importuj`). Rachunek własny bierze się z
+    pola `:25:` wyciągu — gdy go brak, parser podnosi błąd zamiast
+    zgadywać, więc ta komenda nie ma opcji `--rachunek`.
+    Pozycja, której parser nie rozumie, jest błędem z numerem linii,
+    nigdy cichym pominięciem.
+    Drukuje: liczbę pozycji w pliku, zaimportowanych, pominiętych duplikatów.
+
+python -m eliczydlo bank import-csv <plik.csv> [--rachunek IBAN]
+    Jak wyżej, dla CSV (`bank.csv_import.parsuj`, profil
+    `PROFIL_DOMYSLNY`). `--rachunek` uzupełnia numer rachunku własnego,
+    bo eksporty z bankowości internetowej zwykle nie mają go w kolumnie.
+    Kolejne profile dochodzą, gdy poznamy realny format banku — dziś
+    istnieje jeden, syntetyczny (patrz sekcja o formacie CSV wyżej).
+
+python -m eliczydlo bank dopasuj
+    `bank.dopasowanie.dopasuj_wszystkie()` na wszystkich niedopasowanych
+    pozycjach. Drukuje liczbę dopasowanych automatycznie ('pewne') oraz
+    listę do ręcznego przejrzenia z uzasadnieniem każdego wiersza
+    (`Kandydat.powod` albo "brak propozycji").
+
+python -m eliczydlo bank rozstrzygnij --pozycja ID (--faktura-sprzedaz ID | --faktura-zakup ID | --brak-dopasowania)
+    Rozstrzyga JEDNĄ niepewną pozycję z `bank dopasuj` —
+    opcje wzajemnie wykluczające się. `--faktura-sprzedaz`/`--faktura-zakup`
+    łączy pozycję z konkretną fakturą (`uslugi.bank.zatwierdz_dopasowanie`,
+    drukuje eksport zregenerowany). `--brak-dopasowania` zapisuje, że żaden
+    kandydat nie pasuje (`uslugi.bank.oznacz_bez_dopasowania`, eksportu NIE
+    regeneruje — nic w nim się nie zmienia).
+
+python -m eliczydlo bank eksportuj
+    Regeneruje `dane/eksport/wyciagi-{rok}.csv` dla każdego roku obecnego
+    w bazie, bez importu — do użycia po ręcznej korekcie dopasowania.
+
+python -m eliczydlo bank rozrachunki [--dzien YYYY-MM-DD] [--dni-platnosci 14]
+    Raport rozrachunków (`bank.rozrachunki.zbuduj_raport` +
+    `sformatuj_tekstowo`) na wskazany dzień (domyślnie dziś).
+    `--dni-platnosci` jest parametrem, bo `faktura_sprzedazy` nie ma
+    dziś kolumny terminu płatności (patrz `rozrachunki.py`).
+```

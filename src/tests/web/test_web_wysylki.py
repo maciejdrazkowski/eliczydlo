@@ -1,0 +1,148 @@
+"""Ekran „Wysyłki” (krok 5) na stronie: stan, blokady z pełnym poleceniem
+rozwiązania i rejestr złożeń = te same funkcje adaptera co okno; 
+`odnotuj_zlozenie` wymaga pisemnego potwierdzenia i tokenu, a skutek to
+wiersz w `zlozenie` i wpis `zlozenie_odnotowane` w dzienniku.
+
+MUTACJA-DOWOD: w `web/trasy/wysylki_miesiaca.py` usunięte
+`sprawdz_potwierdzenie` → czerwony
+`test_odnotowanie_bez_poprawnej_frazy_albo_pol_to_400_i_nie_zuzywa_tokenu`;
+po cofnięciu zielony.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import re
+
+import pytest
+
+from eliczydlo.klienci import polecenia
+from eliczydlo.web.trasy.wysylki_miesiaca import ETYKIETY_ETAPOW
+from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.pomocnicze_miesiaca import OKRES, TOKEN, kontekst, liczba_dziennika, tekst_strony, wiersze
+
+FRAZA = f"ODNOTUJ ZŁOŻENIE {OKRES}"
+POLA = {
+    "okres_ekranu": OKRES,
+    "kanal": "zus_dra",
+    "rodzaj": "ZUS DRA",
+    "zlozono": "2026-10-05 11:03",
+    "status": "przyjete",
+    "okres": OKRES,
+    "identyfikator": "DRA-2026-09-001",
+    "kwota": "432,54",
+    "uwagi": "złożone w PUE ZUS",
+}
+
+
+def _dane(csrf: str, **nadpisania: str) -> dict[str, str]:
+    return {"csrf": csrf, "token_operacji": TOKEN, "potwierdzenie": FRAZA, **POLA, **nadpisania}
+
+
+@pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
+def test_widok_wysylek_zgodny_z_adapterem(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    polecenia.odnotuj_zlozenie(
+        ustawienia.cfg,
+        baza_ksiegowa,
+        kontekst=kontekst(),
+        kanal="ceidg",
+        rodzaj="CEIDG-1 fala3",
+        zlozono="2026-09-02",
+        status="wyslane",
+        okres=None,
+        identyfikator=None,
+        kwota=None,
+        sciezka_potwierdzenia=None,
+        uwagi=None,
+    )
+    stan = polecenia.pobierz_stan_rozliczenia_miesiaca(ustawienia.cfg, baza_ksiegowa, OKRES, kontekst=kontekst())
+    dane = polecenia.pobierz_wysylki_miesiaca(ustawienia.cfg, baza_ksiegowa, OKRES, kontekst=kontekst())
+    odp = klient.get(f"/wysylki?okres={OKRES}")
+    assert odp.status_code == 200
+    tekst = tekst_strony(odp)
+    for problem in (p for p in stan.problemy if p.blokuje_wysylke):
+        assert problem.opis in tekst
+        assert problem.rozwiazanie.split("\n")[0].strip() in tekst
+    for pozycja in dane.pozycje:
+        assert pozycja.nazwa in tekst
+        for etap in pozycja.etapy:
+            # Na ekranie etykieta po polsku, nie klucz usługi (`zakonczony`, `w_toku`).
+            assert f"{etap.nazwa}: {ETYKIETY_ETAPOW[etap.status]}" in tekst
+    # Rejestr złożeń z TEGO okresu (`zlozenie` bez okresu nie należy do żadnego miesiąca).
+    zlozenia = polecenia.pobierz_zlozenia_miesiaca(ustawienia.cfg, baza_ksiegowa, OKRES, kontekst=kontekst())
+    for z in zlozenia:
+        assert z.rodzaj in tekst
+    assert FRAZA in tekst
+
+
+def _rodzaj_banera(html: str, poczatek: str) -> str:
+    trafienie = re.search(rf'<p class="komunikat komunikat-(\w+)"[^>]*>\s*{re.escape(poczatek)}', html)
+    assert trafienie, f"brak banera zaczynającego się od {poczatek!r}"
+    return trafienie.group(1)
+
+
+@pytest.mark.parametrize("forma_prawna", ["jdg"])
+def test_rodzaj_banera_wysylek_idzie_z_trasy_brak_konfiguracji_to_uwaga(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna, monkeypatch
+):
+    oryginal = polecenia.pobierz_stan_rozliczenia_miesiaca
+
+    def bez_blokad(*args, **kwargs):
+        stan = oryginal(*args, **kwargs)
+        return dataclasses.replace(
+            stan, problemy=tuple(p for p in stan.problemy if not p.blokuje_wysylke), braki_konfiguracji=()
+        )
+
+    def bez_blokad_z_brakiem(*args, **kwargs):
+        return dataclasses.replace(bez_blokad(*args, **kwargs), braki_konfiguracji=("brak [jpk].kod_urzedu",))
+
+    monkeypatch.setattr(polecenia, "pobierz_stan_rozliczenia_miesiaca", bez_blokad)
+    ok = klient.get(f"/wysylki?okres={OKRES}").text
+    assert _rodzaj_banera(ok, "Brak blokad wysyłki") == "ok"
+
+    monkeypatch.setattr(polecenia, "pobierz_stan_rozliczenia_miesiaca", bez_blokad_z_brakiem)
+    braki = klient.get(f"/wysylki?okres={OKRES}").text
+    assert _rodzaj_banera(braki, "Brak konfiguracji wymaganej do wysyłki") == "uwaga"
+
+
+@pokrywa_mutacje("odnotuj_zlozenie")
+def test_odnotowanie_zlozenia_zostawia_wiersz_i_wpis_w_dzienniku_i_jest_jednorazowe(klient, csrf_sesji, baza_ksiegowa):
+    przed = liczba_dziennika(baza_ksiegowa, "zlozenie_odnotowane")
+    pierwszy = klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji))
+    drugi = klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji))
+    assert pierwszy.status_code == drugi.status_code == 200
+    assert "Odnotowano złożenie ZUS DRA" in pierwszy.text
+    assert "nie została wykonana drugi raz" in drugi.text
+    rejestr = wiersze(
+        baza_ksiegowa,
+        "SELECT kanal, rodzaj, okres, status, zrodlo, identyfikator, kwota, zlozono FROM zlozenie",
+    )
+    assert rejestr == [("zus_dra", "ZUS DRA", OKRES, "przyjete", "recznie", "DRA-2026-09-001", "432,54", "2026-10-05 11:03")]
+    assert liczba_dziennika(baza_ksiegowa, "zlozenie_odnotowane") == przed + 1
+    # Wpis jest widoczny na ekranie w rejestrze miesiąca.
+    assert "DRA-2026-09-001" in tekst_strony(klient.get(f"/wysylki?okres={OKRES}"))
+
+
+def test_odnotowanie_bez_poprawnej_frazy_albo_pol_to_400_i_nie_zuzywa_tokenu(klient, csrf_sesji, baza_ksiegowa):
+    assert klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji, potwierdzenie="odnotuj")).status_code == 400
+    assert klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji, potwierdzenie="")).status_code == 400
+    assert klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji, kanal="faks")).status_code == 400
+    assert klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji, status="ok")).status_code == 400
+    assert klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji, rodzaj=" ")).status_code == 400
+    assert klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji, zlozono="")).status_code == 400
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zlozenie") == [(0,)]
+    # Token nie został zużyty odmowami: ten sam token działa z poprawną frazą.
+    assert klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji)).status_code == 200
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zlozenie") == [(1,)]
+
+
+def test_odmowa_domeny_wraca_jako_komunikat_bez_wiersza(klient, csrf_sesji, baza_ksiegowa):
+    odp = klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji, zlozono="wczoraj", okres="nie-okres"))
+    assert odp.status_code == 200 and "nie jest ani" in odp.text and "ZlozenieError" not in odp.text
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zlozenie") == [(0,)]
+
+
+def test_odnotowanie_pit36l_z_okresem_miesiaca_wraca_jako_odmowa_bez_wiersza(klient, csrf_sesji, baza_ksiegowa):
+    odp = klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji, rodzaj="PIT-36L", okres="2027-04"))
+    assert odp.status_code == 200 and "PIT-36L wymaga okresu RRRR" in odp.text
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zlozenie") == [(0,)]

@@ -1,0 +1,651 @@
+"""Ekran „Kartoteki > Profile podatkowe" .
+Warstwa usług istniała
+od dawna (`podatki.profil`), ale do dziś była
+osiągalna wyłącznie z CLI (`podatki profil zapisz`/`zaplanuj-zmiane`/
+`pokaz`/`historia`) — właściciel nie miał jak założyć profilu z okna.
+
+## Dlaczego ten ekran istnieje osobno od bramki VAT 
+
+Ekran „VAT i JPK" czyta TYLKO status VAT na dziś, jednym
+poleceniem (`polecenia.pobierz_status_vat_biezacy`) — baner, nie
+kartoteka. Ten ekran jest odwrotnością: pokazuje CAŁĄ historię profili
+(`uslugi.podatki.dane_profili_podatkowych`) i jest jedynym miejscem w
+programie, gdzie profil można ZAŁOŻYĆ albo ZAPLANOWAĆ jego zmianę.
+Dopóki ten ekran nie istniał, `status_vat_biezacy`/`kod_urzedu_dla_
+okresu` umiały czytać profil z pierwszeństwem nad `config.toml`,
+ale tabela `profil_podatkowy` była zawsze pusta — sprawne i nieosiągalne
+naraz.
+
+## „Zaplanuj zmianę" to osobna czynność, nie tryb edycji
+
+Najważniejsze wymaganie, takie samo jak przy CLI:
+właściciel zmieniający formę
+opodatkowania/VAT/urząd od nowego roku ma dostać ODDZIELNY przycisk
+, NIE edycję zaznaczonego wiersza. Powód:
+`uslugi.podatki.zaplanuj_zmiane_profilu` domyka bieżący otwarty okres
+dniem POPRZEDZAJĄCYM nową datę i zakłada NOWY wiersz — historia z
+datami zostaje nietknięta. Edycja w miejscu zniszczyłaby możliwość
+odtworzenia, jaka forma obowiązywała np. w marcu. Dlatego `_ProfilDialog`
+niżej, mimo że współdzieli układ siedmiu pól między obiema akcjami,
+NIGDY nie jest wstępnie wypełniany danymi zaznaczonego profilu — zawsze
+startuje pusty (data domyślna: dziś), żeby nawet wizualnie nie sugerować
+„edycji tego, co już jest".
+
+## Czego ten ekran NIE ma
+
+Kontrakt wymienia `Edytuj profil` →
+`uslugi.podatki.zmien_profil_podatkowy` i sam stwierdza wprost: ta
+funkcja **nie istnieje nigdzie w drzewie** — zbudowało wyłącznie
+zapis nowego okresu (`zapisz`) i zaplanowanie zmiany,
+nigdy edycję istniejącego wiersza. Ten ekran świadomie NIE ma przycisku
+„Edytuj profil" i nie udaje go przez wywołanie `zapisz`/`zaplanuj_zmiane`
+pod inną etykietą — to byłoby dokładnie tym mieszaniem edycji z nowym
+okresem, przed którym ostrzega akapit wyżej. Braku nie obchodzi się
+tutaj.
+
+## Ostrzeżenie silnika — zawsze widoczne, nie tylko przy pustej liście
+
+`DaneProfiliPodatkowych.ostrzezenie_silnika` (pole nieopisane w
+kontrakcie — kontrakt jest tu jawnie nieaktualny wobec
+bieżącego kształtu `uslugi/podatki.py`, patrz `dane_profili_podatkowych`)
+mówi, że silnik podatkowy (`podatki/obliczenia.py`, `podatki/
+deklaracja.py`) dziś NIE czyta `forma_opodatkowania` z profilu — profil
+jest kartoteką, silnik dalej liczy pod jeden zakodowany wariant. Ekran
+pokazuje ten napis ZAWSZE, pod tabelą profili, niezależnie od tego, czy
+lista jest pusta czy pełna — schowanie go tylko dlatego, że profile są,
+byłoby dokładnie tym cichym rozjazdem, przed którym ostrzega kontrakt."""
+
+from __future__ import annotations
+
+from datetime import date
+
+from PySide6.QtCore import QDate
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QComboBox,
+    QDateEdit,
+    QDialog,
+    QDialogButtonBox,
+    QFormLayout,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QScrollArea,
+    QStackedWidget,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.gui import polecenia, styl
+from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.powloka import (
+    Karta,
+    KafelekLiczby,
+    NakladkaZajetosci,
+    PanelSzczegolow,
+    PustyStan,
+    STAN_INFORMACJA,
+    STAN_NIEZNANY,
+    naglowek_ekranu,
+    zastosuj_wyglad_tabeli,
+)
+from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.uslugi.podatki import DaneProfiliPodatkowych, ProfilPodatkowy, WpisHistorii
+
+_POL_DANE = "profile_podatkowe_dane"
+_POL_DODAJ = "profile_podatkowe_dodaj"
+_POL_ZAPLANUJ = "profile_podatkowe_zaplanuj"
+_POL_HISTORIA = "profile_podatkowe_historia"
+
+_KOLUMNY = ("Bieżący", "Obowiązuje od", "Obowiązuje do", "Forma", "VAT", "JPK", "Urząd")
+
+# Trzy zbiory zamknięte (CHECK migracji, te same wartości, które
+#: CLI
+#: przyjmuje jako `choices=[...]`) — (wartość zapisywana, etykieta w oknie).
+_FORMY_OPODATKOWANIA: tuple[tuple[str, str], ...] = (
+    ("liniowy", "Liniowy 19%"),
+    ("skala", "Skala podatkowa"),
+    ("ryczalt", "Ryczałt"),
+)
+_STATUSY_VAT: tuple[tuple[str, str], ...] = (
+    ("czynny", "Czynny"),
+    ("zwolniony", "Zwolniony"),
+    ("niezarejestrowany", "Niezarejestrowany"),
+)
+_CZESTOTLIWOSCI_JPK: tuple[tuple[str, str], ...] = (
+    ("miesieczna", "Miesięczna"),
+    ("kwartalna", "Kwartalna"),
+)
+
+
+def _wypelnij_combo(combo: QComboBox, wartosci: tuple[tuple[str, str], ...]) -> None:
+    for wartosc, etykieta in wartosci:
+        combo.addItem(etykieta, userData=wartosc)
+
+
+class _ProfilDialog(QDialog):
+    """Formularz siedmiu pól obowiązkowych plus jedno opcjonalne
+    (`nip_urzedu`) — WSPÓLNY dla „+ Dodaj profil" i „Zaplanuj zmianę
+    profilu", bo obie akcje zbierają dokładnie ten sam kształt danych i
+    różnią się WYŁĄCZNIE adapterem, do którego trafia wynik (patrz
+    `EkranProfilePodatkowe._dodaj_profil`/`_zaplanuj_zmiane`). Zawsze
+    startuje pusty — żadnego wstępnego wypełnienia z zaznaczonego
+    profilu, patrz docstring modułu, sekcja „Zaplanuj zmianę to osobna
+    czynność"."""
+
+    def __init__(self, tytul: str, tekst_info: str | None, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(tytul)
+
+        self._obowiazuje_od = QDateEdit(QDate.currentDate())
+        self._obowiazuje_od.setCalendarPopup(True)
+
+        self._forma = QComboBox()
+        _wypelnij_combo(self._forma, _FORMY_OPODATKOWANIA)
+
+        self._status_vat = QComboBox()
+        _wypelnij_combo(self._status_vat, _STATUSY_VAT)
+
+        self._czestotliwosc_jpk = QComboBox()
+        _wypelnij_combo(self._czestotliwosc_jpk, _CZESTOTLIWOSCI_JPK)
+
+        self._kod_urzedu = QLineEdit()
+        self._nazwa_urzedu = QLineEdit()
+        self._adres_urzedu = QLineEdit()
+        self._nip_urzedu = QLineEdit()
+        self._nip_urzedu.setPlaceholderText("opcjonalnie")
+
+        uklad_formularza = QFormLayout()
+        uklad_formularza.addRow("Obowiązuje od:", self._obowiazuje_od)
+        uklad_formularza.addRow("Forma opodatkowania:", self._forma)
+        uklad_formularza.addRow("Status VAT:", self._status_vat)
+        uklad_formularza.addRow("Częstotliwość JPK:", self._czestotliwosc_jpk)
+        uklad_formularza.addRow("Kod urzędu skarbowego:", self._kod_urzedu)
+        uklad_formularza.addRow("Nazwa urzędu:", self._nazwa_urzedu)
+        uklad_formularza.addRow("Adres urzędu:", self._adres_urzedu)
+        uklad_formularza.addRow("NIP urzędu:", self._nip_urzedu)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self._sprobuj_zaakceptowac)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        if tekst_info:
+            etykieta_info = QLabel(tekst_info)
+            etykieta_info.setWordWrap(True)
+            uklad.addWidget(etykieta_info)
+        uklad.addLayout(uklad_formularza)
+        uklad.addWidget(przyciski)
+
+    def _sprobuj_zaakceptowac(self) -> None:
+        # Trzy pola wolnotekstowe urzędu są obowiązkowe (kontrakt, sekcja
+        # 21 — CLI je wymusza jako `required=True`); walidacja tutaj jest
+        # WYŁĄCZNIE „niepuste", ta sama reguła co po stronie CLI —
+        # `uslugi.podatki.zapisz_profil_podatkowy` i tak by odmówiła
+        # pustego napisu w bazie w sposób mniej czytelny niż komunikat
+        # tutaj.
+        brakujace = []
+        if not self._kod_urzedu.text().strip():
+            brakujace.append("kod urzędu skarbowego")
+        if not self._nazwa_urzedu.text().strip():
+            brakujace.append("nazwa urzędu")
+        if not self._adres_urzedu.text().strip():
+            brakujace.append("adres urzędu")
+        if brakujace:
+            QMessageBox.warning(
+                self, "Brak danych", "Uzupełnij: " + ", ".join(brakujace) + "."
+            )
+            return
+        self.accept()
+
+    def obowiazuje_od_tekst(self) -> str:
+        return self._obowiazuje_od.date().toString("yyyy-MM-dd")
+
+    def forma_opodatkowania(self) -> str:
+        return str(self._forma.currentData())
+
+    def status_vat(self) -> str:
+        return str(self._status_vat.currentData())
+
+    def czestotliwosc_jpk(self) -> str:
+        return str(self._czestotliwosc_jpk.currentData())
+
+    def kod_urzedu_skarbowego(self) -> str:
+        return self._kod_urzedu.text().strip()
+
+    def nazwa_urzedu(self) -> str:
+        return self._nazwa_urzedu.text().strip()
+
+    def adres_urzedu(self) -> str:
+        return self._adres_urzedu.text().strip()
+
+    def nip_urzedu(self) -> str | None:
+        tekst = self._nip_urzedu.text().strip()
+        return tekst or None
+
+
+def _etykieta_urzedu(profil: ProfilPodatkowy) -> str:
+    return f"{profil.kod_urzedu_skarbowego} — {profil.nazwa_urzedu}"
+
+
+# Kafelek KPI współdzielony
+#: — była tu prywatna kopia, patrz `screens/kontrahenci.py` dla tego
+#: samego usunięcia i uzasadnienia.
+
+
+def _owin(uklad: QHBoxLayout) -> QWidget:
+    """Owija poziomy pasek kontrolek w `QWidget`, żeby dało się go dodać
+    do `Karta.dodaj` — patrz `screens/kontrahenci._owin`, ten sam powód."""
+    pojemnik = QWidget()
+    pojemnik.setLayout(uklad)
+    return pojemnik
+
+
+class EkranProfilePodatkowe(QWidget):
+    def __init__(self, cfg: Konfiguracja, watek: WatekBazy, parent=None) -> None:
+        super().__init__(parent)
+        self._cfg = cfg
+        self._watek = watek
+        self._kontekst = PowlokaEkranu(
+            self, watek, cfg.firma_nip, self._podmiot_zmieniony
+        )
+        self._dane: DaneProfiliPodatkowych | None = None
+
+        self._naglowek = naglowek_ekranu("Kartoteki — Profile podatkowe")
+
+        # zasłona zajętości — rodzic `self` (żyje tak
+        # długo jak ekran), wzorzec `bank.py::NakladkaZajetosci`.
+        self._zaslona = NakladkaZajetosci(self)
+
+        # Kafelki KPI — cztery liczby, które ten ekran i tak już liczy z
+        # `self._dane.profile` (patrz `_odswiez_kafelki`), wyniesione nad
+        # tabelę tak jak makieta `ekran-20-profile-podatkowe.png` rysuje
+        # pasek kafelków.
+        self._kafelek_lista = KafelekLiczby("Profili w kartotece", "kartoteki", styl.AKCENT)
+        self._kafelek_biezacy = KafelekLiczby(
+            "Bieżący profil ustawiony", "sukces", styl.SUKCES
+        )
+        self._kafelek_otwarte = KafelekLiczby(
+            "Okresów otwartych", "oczekuje", styl.TEKST_DRUGORZEDNY
+        )
+        self._kafelek_zamkniete = KafelekLiczby(
+            "Okresów zamkniętych", "info", styl.AKCENT_MOCNY
+        )
+
+        self._pole_na_dzien = QDateEdit(QDate.currentDate())
+        self._pole_na_dzien.setCalendarPopup(True)
+        self._przycisk_pokaz = QPushButton("Pokaż")
+        self._przycisk_pokaz.clicked.connect(self._pokaz)
+
+        pasek_na_dzien = QHBoxLayout()
+        pasek_na_dzien.addWidget(QLabel("Widok na dzień:"))
+        pasek_na_dzien.addWidget(self._pole_na_dzien)
+        pasek_na_dzien.addWidget(self._przycisk_pokaz)
+        pasek_na_dzien.addStretch()
+
+        self._tabela_profili = QTableWidget(0, len(_KOLUMNY))
+        self._tabela_profili.setHorizontalHeaderLabels(_KOLUMNY)
+        zastosuj_wyglad_tabeli(self._tabela_profili)
+        self._tabela_profili.setSelectionMode(
+            QAbstractItemView.SelectionMode.SingleSelection
+        )
+        naglowek_profili = self._tabela_profili.horizontalHeader()
+        naglowek_profili.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        naglowek_profili.setSectionResizeMode(6, QHeaderView.ResizeMode.Stretch)
+        self._tabela_profili.selectionModel().selectionChanged.connect(
+            self._selekcja_zmieniona
+        )
+
+        # `TOKENS.json` (`empty_table_replaced_by_guidance`): stan pusty
+        # pokazuje `_pusty_stan` zamiast tabeli bez wierszy.
+        self._pusty_stan = PustyStan(stan=STAN_INFORMACJA, ilustracja="pusty-dokumenty")
+        self._stos_profile = QStackedWidget()
+        self._stos_profile.addWidget(self._tabela_profili)
+        self._stos_profile.addWidget(self._pusty_stan)
+
+        # Ostrzeżenie silnika — ZAWSZE widoczne, patrz docstring modułu.
+        self._etykieta_ostrzezenia = QLabel()
+        self._etykieta_ostrzezenia.setWordWrap(True)
+
+        # Panel „Szczegóły rekordu" (makieta `ekran-20...png", kolumna
+        # prawa) — te same pola co kolumny tabeli, dla profilu
+        # zaznaczonego w tej chwili. Placeholder, dopóki nic nie jest
+        # zaznaczone (patrz `screens/rachunki_bankowe._ustaw_szczegoly`,
+        # ten sam wzorzec).
+        self._szczegoly_puste = QLabel(
+            "Zaznacz profil w tabeli, aby zobaczyć jego szczegóły."
+        )
+        self._szczegoly_puste.setWordWrap(True)
+        self._panel_szczegolow = PanelSzczegolow()
+        self._panel_szczegolow.setVisible(False)
+
+        self._przycisk_dodaj = QPushButton("+ Dodaj profil…")
+        self._przycisk_dodaj.setProperty("rola", "glowny")
+        self._przycisk_dodaj.clicked.connect(self._dodaj_profil)
+        self._przycisk_zaplanuj = QPushButton("Zaplanuj zmianę profilu…")
+        self._przycisk_zaplanuj.clicked.connect(self._zaplanuj_zmiane)
+        self._przycisk_historia = QPushButton("Pokaż pełną historię zmian…")
+        self._przycisk_historia.setEnabled(False)
+        self._przycisk_historia.clicked.connect(self._pokaz_historie)
+
+        pasek_akcji = QHBoxLayout()
+        pasek_akcji.addWidget(self._przycisk_dodaj)
+        pasek_akcji.addWidget(self._przycisk_zaplanuj)
+        pasek_akcji.addWidget(self._przycisk_historia)
+        pasek_akcji.addStretch()
+
+        kafelki = QHBoxLayout()
+        kafelki.setSpacing(styl.ODSTEP_M)
+        for kafelek in (
+            self._kafelek_lista,
+            self._kafelek_biezacy,
+            self._kafelek_otwarte,
+            self._kafelek_zamkniete,
+        ):
+            kafelki.addWidget(kafelek)
+
+        karta_profile = Karta("Profile podatkowe")
+        karta_profile.dodaj(_owin(pasek_na_dzien))
+        karta_profile.dodaj(self._stos_profile)
+        karta_profile.dodaj(self._etykieta_ostrzezenia)
+        karta_profile.dodaj(_owin(pasek_akcji))
+
+        karta_szczegoly = Karta("Szczegóły rekordu")
+        karta_szczegoly.dodaj(self._szczegoly_puste)
+        karta_szczegoly.dodaj(self._panel_szczegolow)
+
+        # Karty jedna POD drugą, nie obok siebie — patrz
+        # `screens/rachunki_bankowe.py`, ten sam powód zmierzony na
+        # zrzucie: siedem kolumn (`_KOLUMNY`) obok karty szczegółów (2:1)
+        # ucinało nagłówki „Obowiązuje od"/„Obowiązuje do".
+        wiersz_glowny = QVBoxLayout()
+        wiersz_glowny.setSpacing(styl.ODSTEP_L)
+        wiersz_glowny.addWidget(karta_profile)
+        wiersz_glowny.addWidget(karta_szczegoly)
+
+        tresc = QWidget()
+        uklad_tresci = QVBoxLayout(tresc)
+        uklad_tresci.setSpacing(styl.ODSTEP_L)
+        uklad_tresci.addWidget(self._naglowek)
+        uklad_tresci.addLayout(kafelki)
+        uklad_tresci.addLayout(wiersz_glowny)
+
+        # Obszar przewijania — patrz `screens/kontrahenci.py`, ten sam
+        # powód: karty i tabela razem mogą przerosnąć `1180 × 820`.
+        przewijanie = QScrollArea()
+        przewijanie.setWidget(tresc)
+        przewijanie.setWidgetResizable(True)
+        przewijanie.setFrameShape(QScrollArea.Shape.NoFrame)
+
+        uklad = QVBoxLayout(self)
+        uklad.setContentsMargins(0, 0, 0, 0)
+        uklad.addWidget(przewijanie)
+
+        self._watek.wynik_gotowy.connect(self._wynik_gotowy)
+        router = self._watek.router_bledow
+        for id_polecenia in (_POL_DANE, _POL_DODAJ, _POL_ZAPLANUJ, _POL_HISTORIA):
+            router.zarejestruj(id_polecenia, self._blad)
+
+        # Dopiero TERAZ, po podłączeniu `connect`/rejestracji routera
+        # wyżej — dokładnie ta sama kolejność, która naprawiła wyścig
+        # opisany w (`gui/screens/vat_jpk.py`): wysłanie polecenia
+        # PRZED podłączeniem sygnału ryzykuje, że szybka odpowiedź wątku
+        # roboczego wyemituje w zero podłączonych słuchaczy.
+        self._pokaz()
+
+    # --- pobieranie danych ---
+
+    def _pokaz(self) -> None:
+        na_dzien = self._pole_na_dzien.date().toString("yyyy-MM-dd")
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_DANE,
+            polecenia.pobierz_dane_profili_podatkowych,
+            na_dzien=date.fromisoformat(na_dzien),
+        )
+
+    def _podmiot_zmieniony(self, entity_id: str) -> None:
+        # ta metoda woła `_ustaw_stan_
+        # przyciskow` niżej, NIE `_ustaw_zajety(False)` — zlecenie w
+        # locie z opuszczonego podmiotu nigdy nie wróci na ten ekran
+        # (`_kontekst.przyjmij` odrzuci je jako zaległe), więc bez
+        # jawnego `ukryj` tutaj zasłona zostałaby stanem NA STAŁE.
+        # Wzorzec: `bank.py::_podmiot_zmieniony`.
+        self._zaslona.ukryj()
+        self._dane = None
+        self._tabela_profili.setRowCount(0)
+        # Przełączenie podmiotu pokazuje TABELĘ (pustą, bez twierdzenia),
+        # nie `_pusty_stan` — ekran jeszcze nic nie sprawdził dla nowego
+        # podmiotu (ten sam wzorzec co `kontrahenci.py::_podmiot_zmieniony`).
+        self._stos_profile.setCurrentWidget(self._tabela_profili)
+        self._etykieta_ostrzezenia.setText("")
+        for kafelek in (
+            self._kafelek_lista,
+            self._kafelek_biezacy,
+            self._kafelek_otwarte,
+            self._kafelek_zamkniete,
+        ):
+            kafelek.ustaw_nieznana()
+        self._ustaw_stan_przyciskow()
+
+    # --- routing wyników ---
+
+    def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        if id_polecenia == _POL_DANE:
+            self._ustaw_zajety(False)
+            self._pokaz_dane(wynik)  # type: ignore[arg-type]
+        elif id_polecenia in (_POL_DODAJ, _POL_ZAPLANUJ):
+            self._ustaw_zajety(False)
+            if wynik.ostrzezenia:  # type: ignore[attr-defined]
+                QMessageBox.warning(
+                    self,
+                    "Profil zapisany — sprawdź ostrzeżenia",
+                    "\n\n".join(wynik.ostrzezenia),  # type: ignore[attr-defined]
+                )
+            self._pokaz()
+        elif id_polecenia == _POL_HISTORIA:
+            self._ustaw_zajety(False)
+            self._pokaz_historie_wynik(wynik)  # type: ignore[arg-type]
+
+    def _pokaz_dane(self, dane: DaneProfiliPodatkowych) -> None:
+        self._dane = dane
+        self._tabela_profili.setRowCount(len(dane.profile))
+        for wiersz, profil in enumerate(dane.profile):
+            biezacy = "Bieżący" if profil.id == dane.biezacy_id else ""
+            self._tabela_profili.setItem(wiersz, 0, QTableWidgetItem(biezacy))
+            self._tabela_profili.setItem(
+                wiersz, 1, QTableWidgetItem(profil.obowiazuje_od.isoformat())
+            )
+            self._tabela_profili.setItem(
+                wiersz,
+                2,
+                QTableWidgetItem(
+                    profil.obowiazuje_do.isoformat() if profil.obowiazuje_do else "nadal"
+                ),
+            )
+            self._tabela_profili.setItem(wiersz, 3, QTableWidgetItem(profil.etykieta_formy))
+            self._tabela_profili.setItem(wiersz, 4, QTableWidgetItem(profil.status_vat))
+            self._tabela_profili.setItem(wiersz, 5, QTableWidgetItem(profil.czestotliwosc_jpk))
+            self._tabela_profili.setItem(wiersz, 6, QTableWidgetItem(_etykieta_urzedu(profil)))
+
+        if not dane.profile:
+            self._pusty_stan.ustaw(
+                STAN_INFORMACJA,
+                "pusty-dokumenty",
+                naglowek="Brak zapisanych profili podatkowych",
+                opis=(
+                    "Program nie zna formy opodatkowania ani statusu VAT i "
+                    "odmówi wyliczenia zaliczki, dopóki nie dodasz profilu."
+                ),
+            )
+            self._stos_profile.setCurrentWidget(self._pusty_stan)
+        else:
+            self._stos_profile.setCurrentWidget(self._tabela_profili)
+        self._etykieta_ostrzezenia.setText(dane.ostrzezenie_silnika)
+        self._odswiez_kafelki(dane)
+        self._selekcja_zmieniona()
+
+    def _odswiez_kafelki(self, dane: DaneProfiliPodatkowych) -> None:
+        otwarte = sum(1 for p in dane.profile if p.obowiazuje_do is None)
+        self._kafelek_lista.ustaw(str(len(dane.profile)))
+        self._kafelek_biezacy.ustaw("TAK" if dane.biezacy_id is not None else "BRAK")
+        self._kafelek_otwarte.ustaw(str(otwarte))
+        self._kafelek_zamkniete.ustaw(str(len(dane.profile) - otwarte))
+
+    def _pokaz_historie_wynik(self, historia: tuple[WpisHistorii, ...]) -> None:
+        if not historia:
+            QMessageBox.information(
+                self, "Historia profilu", "Brak wpisów historii dla tego profilu."
+            )
+            return
+        tresc = []
+        for wpis in historia:
+            linia = f"{wpis.ts}  {wpis.operacja}"
+            if wpis.dane_po:
+                linia += f"\n    {wpis.dane_po}"
+            tresc.append(linia)
+        QMessageBox.information(self, "Historia profilu", "\n\n".join(tresc))
+
+    def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        #: `_wynik_gotowy` wyżej ma tę zapadkę, `_blad` jej nie
+        # miała — błąd zaległego zlecenia (z podmiotu, który właściciel
+        # już opuścił) pokazywałby okno komunikatu opisujące podmiot,
+        # który nie jest już na ekranie.
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        self._ustaw_zajety(False)
+        pokaz_blad_domenowy(self, wyjatek)
+
+    # --- selekcja i stan przycisków ---
+
+    def _zaznaczony_profil(self) -> ProfilPodatkowy | None:
+        if self._dane is None:
+            return None
+        indeksy = self._tabela_profili.selectionModel().selectedRows()
+        if not indeksy:
+            return None
+        wiersz = indeksy[0].row()
+        return self._dane.profile[wiersz] if wiersz < len(self._dane.profile) else None
+
+    def _selekcja_zmieniona(self) -> None:
+        profil = self._zaznaczony_profil()
+        self._ustaw_szczegoly(profil)
+        self._przycisk_historia.setEnabled(profil is not None)
+
+    def _ustaw_szczegoly(self, profil: ProfilPodatkowy | None) -> None:
+        """Panel „Szczegóły rekordu" — patrz
+        `screens/rachunki_bankowe._ustaw_szczegoly`, ten sam wzorzec."""
+        if profil is None or self._dane is None:
+            self._panel_szczegolow.setVisible(False)
+            self._szczegoly_puste.setVisible(True)
+            return
+        biezacy = "Tak" if profil.id == self._dane.biezacy_id else "Nie"
+        self._panel_szczegolow.ustaw(
+            (
+                ("Bieżący", biezacy),
+                ("Obowiązuje od", profil.obowiazuje_od.isoformat()),
+                (
+                    "Obowiązuje do",
+                    profil.obowiazuje_do.isoformat() if profil.obowiazuje_do else "nadal",
+                ),
+                ("Forma opodatkowania", profil.etykieta_formy),
+                ("Status VAT", profil.status_vat),
+                ("Częstotliwość JPK", profil.czestotliwosc_jpk),
+                ("Urząd skarbowy", _etykieta_urzedu(profil)),
+            )
+        )
+        self._szczegoly_puste.setVisible(False)
+        self._panel_szczegolow.setVisible(True)
+
+    def _ustaw_stan_przyciskow(self, zajety: bool = False) -> None:
+        self._przycisk_pokaz.setEnabled(not zajety)
+        self._pole_na_dzien.setEnabled(not zajety)
+        self._przycisk_dodaj.setEnabled(not zajety)
+        self._przycisk_zaplanuj.setEnabled(not zajety)
+        if zajety:
+            self._przycisk_historia.setEnabled(False)
+        else:
+            self._selekcja_zmieniona()
+
+    def _ustaw_zajety(self, zajety: bool) -> None:
+        self._ustaw_stan_przyciskow(zajety)
+        if zajety:
+            self._zaslona.pokaz("Wczytywanie danych…")
+        else:
+            self._zaslona.ukryj()
+
+    # --- akcje ---
+
+    def _dodaj_profil(self) -> None:
+        dialog = _ProfilDialog("Dodaj profil podatkowy", None, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_DODAJ,
+            polecenia.zapisz_profil_podatkowy,
+            opis=f"Założenie profilu podatkowego od {dialog.obowiazuje_od_tekst()}.",
+            obowiazuje_od_tekst=dialog.obowiazuje_od_tekst(),
+            forma_opodatkowania=dialog.forma_opodatkowania(),
+            status_vat=dialog.status_vat(),
+            czestotliwosc_jpk=dialog.czestotliwosc_jpk(),
+            kod_urzedu_skarbowego=dialog.kod_urzedu_skarbowego(),
+            nazwa_urzedu=dialog.nazwa_urzedu(),
+            adres_urzedu=dialog.adres_urzedu(),
+            nip_urzedu=dialog.nip_urzedu(),
+        )
+
+    def _zaplanuj_zmiane(self) -> None:
+        # Osobna akcja, osobny adapter (`zaplanuj_zmiane_profilu_
+        # podatkowego`) — NIGDY `zapisz_profil_podatkowy` pod inną
+        # etykietą. Patrz docstring modułu, sekcja „Zaplanuj zmianę to
+        # osobna czynność".
+        dialog = _ProfilDialog(
+            "Zaplanuj zmianę profilu podatkowego",
+            "Zmiana ma skutek od wybranej daty. Nie przeliczamy wstecz "
+            "zamkniętych okresów — zmiana nie wpływa na dane i rozliczenia "
+            "zakończonych miesięcy. W razie potrzeby skorzystaj z korekty "
+            "deklaracji.",
+            parent=self,
+        )
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZAPLANUJ,
+            polecenia.zaplanuj_zmiane_profilu_podatkowego,
+            opis=f"Zaplanowanie zmiany profilu podatkowego od {dialog.obowiazuje_od_tekst()}.",
+            obowiazuje_od_tekst=dialog.obowiazuje_od_tekst(),
+            forma_opodatkowania=dialog.forma_opodatkowania(),
+            status_vat=dialog.status_vat(),
+            czestotliwosc_jpk=dialog.czestotliwosc_jpk(),
+            kod_urzedu_skarbowego=dialog.kod_urzedu_skarbowego(),
+            nazwa_urzedu=dialog.nazwa_urzedu(),
+            adres_urzedu=dialog.adres_urzedu(),
+            nip_urzedu=dialog.nip_urzedu(),
+        )
+
+    def _pokaz_historie(self) -> None:
+        profil = self._zaznaczony_profil()
+        if profil is None:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_HISTORIA,
+            polecenia.pobierz_historie_profilu_podatkowego,
+            profil.id,
+        )

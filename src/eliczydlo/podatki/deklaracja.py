@@ -1,0 +1,888 @@
+"""Wyliczenie zaliczki PIT-36L i danych do DRA narastająco od początku
+roku, czytane WPROST z tabeli `kpir_wpis` —: `podatki`
+jest czystym konsumentem zamkniętych danych KPIR, niczego nie księguje.
+
+Czyta tabelę SQL bezpośrednio (ten sam wzorzec, jakim `kpir.model` czyta
+`faktura_zakupu` bez importu modułu `ksef`) zamiast importować moduł
+`kpir`, żeby nie odwrócić zadeklarowanego kierunku zależności
+`podatki -> kpir`.
+
+Metoda: zaliczka na PIT liniowy liczy się NARASTAJĄCO od stycznia roku
+podatkowego (art. 44 ust. 3f ustawy o PIT; w roku rozpoczęcia
+działalności — od miesiąca rozpoczęcia) — więc żeby policzyć zaliczkę
+bieżącego miesiąca, program przelicza WSZYSTKIE miesiące roku od
+początku co do jednego, przy każdym wywołaniu, wprost z surowej księgi.
+Start wcześniejszy niż styczeń roku miesiąca docelowego jest
+przycinany do tego stycznia (`wylicz_narastajaco`). Żadnych
+zapisanych "zaliczek zapłaconych wcześniej" w osobnej tabeli — to
+uniknięcie rozjazdu między stanem zapisanym a księgą (gdyby ktoś
+skorygował wcześniejszy miesiąc stornem, przeliczenie narastające i tak
+weźmie aktualny stan księgi).
+
+WAŻNE: pętla przechodzi PEŁEN zakres kalendarzowy miesięcy (nie tylko
+miesiące z wpisami w KPIR) — składka zdrowotna, MINIMUM (432,54 zł),
+należy się co miesiąc działalności niezależnie od tego, czy był
+jakikolwiek przychód czy koszt (lipiec
+i sierpień 2026 mają zerową sprzedaż, ale minimum zdrowotne i tak
+obowiązuje). Pominięcie miesiąca bez wpisów zaniżyłoby składkę
+narastająco.
+
+DRUGA RZECZ DO NIEPOMYLENIA, i to jest osobna oś od powyższej: składka
+zdrowotna za dany miesiąc liczy się od dochodu miesiąca BEZPOŚREDNIO
+POPRZEDZAJĄCEGO (art. 81 ust. 2c ustawy o świadczeniach opieki
+zdrowotnej), a zaliczka na PIT — od dochodu narastająco tego samego
+miesiąca. Te dwie daniny mają w tym samym wierszu tabeli różne okresy
+źródłowe. Wcześniej program liczył składkę od dochodu TEGO SAMEGO
+miesiąca; przy zerowej sprzedaży lipca i sierpnia 2026 obie reguły dają
+to samo minimum, więc żadna zapłacona kwota nie była z tego powodu zła —
+rozjazd zaczynał się od składki za wrzesień. Pierwszy miesiąc
+działalności nie ma poprzednika w księdze, więc jego podstawa jest
+zerowa i składka wychodzi z minimum — tak samo jak liczy to ZUS."""
+
+from __future__ import annotations
+
+import sqlite3
+import textwrap
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+
+from eliczydlo.podatki import obliczenia, rejestr_regul, stawki, wplaty
+from eliczydlo.podatki import profil as podatki_profil
+
+#: Składka zdrowotna liczona przez ten moduł jest składką NALEŻNĄ za dany
+#: miesiąc. Program nie ma żadnego źródła danych o faktycznych wpłatach do
+#: ZUS — nie pobiera salda z PUE i nie prowadzi ewidencji przelewów.
+#:
+#: To ma znaczenie w pieniądzach: od podstawy zaliczki na PIT-36L odlicza
+#: się WYŁĄCZNIE składkę faktycznie zapłaconą (art. 30c ust. 2 ustawy o
+#: PIT). Jeżeli składka nie została zapłacona, a dochód jest dodatni,
+#: odliczenie z tego wydruku jest zawyżone, a zaliczka do wpłaty zaniżona.
+#:
+#: Napis jest wspólny dla wydruku miesięcznego i dla ekranu Podatki
+#: (`uslugi.podatki.DaneZaliczki.zastrzezenie_skladka_zdrowotna`), żeby
+#: ostrzeżenie nie rozjechało się między powłokami.
+ZASTRZEZENIE_SKLADKA_NALEZNA_NIE_ZAPLACONA = (
+    "Odliczenie liczone jest z ewidencji wpłat (`podatki wplata`), nie ze "
+    "składki należnej — odliczyć wolno wyłącznie składkę faktycznie "
+    "zapłaconą (art. 30c ust. 2 ustawy o PIT), a liczy się DZIEŃ obciążenia "
+    "rachunku: składka za grudzień zapłacona w styczniu odlicza się dopiero "
+    "w roku następnym. Program zna wyłącznie wpłaty wpisane do ewidencji — "
+    "nie pobiera salda z PUE ZUS. Wpłata niewpisana zaniża odliczenie i "
+    "zawyża zaliczkę do wpłaty; wpisz ją i przelicz ponownie."
+)
+
+#: Ta sama zasada dla zaliczek, ale z INNĄ regułą przypisania do roku, i to
+#: jest tu rzecz do niepomylenia: zaliczka za grudzień jest płatna do 20
+#: stycznia roku następnego i mimo to należy do rozliczenia roku, którego
+#: dotyczy. Dlatego zaliczki sumuje się po OKRESIE, a składkę zdrowotną po
+#: dniu przelewu (patrz `wplaty.suma_zaplacona_za_okresy_do`).
+ZASTRZEZENIE_ZALICZKI_NALEZNE_NIE_ZAPLACONE = (
+    "Zaliczki zapłacone pochodzą z tej samej ewidencji, ale przypisywane są "
+    "do OKRESU, za który je wpłacono, a nie do dnia przelewu — zaliczka za "
+    "grudzień płatna do 20 stycznia należy do rozliczenia roku, którego "
+    "dotyczy. Zaległość z wcześniejszych miesięcy jest wykazana osobno i "
+    "reguluje się ją osobnym przelewem, wraz z odsetkami liczonymi od jej "
+    "własnego terminu — dopłacenie jej razem z bieżącą zaliczką nie cofa "
+    "odsetek."
+)
+
+
+class FormaOpodatkowaniaNieobslugiwanaError(RuntimeError):
+    """Profil podatkowy (`podatki.profil`) wskazuje formę opodatkowania,
+    dla której ten silnik nie ma jeszcze wyliczenia.
+
+    Podnoszona zamiast policzenia zaliczki złą metodą — silnik ma dwie
+    zaimplementowane ścieżki (liniowy, skala); ryczałt ODMAWIA z nazwaną
+    przyczyną, bo jego stawka zależy od rodzaju działalności, którego
+    `profil_podatkowy` dziś nie przechowuje. Policzona zaliczka według
+    złej formy jest gorsza niż odmowa — podatnik by ją zapłacił i
+    dowiedział się dopiero przy rozliczeniu rocznym."""
+
+
+@dataclass(frozen=True)
+class WynikMiesiaca:
+    miesiac: str
+    przychod: Decimal
+    koszty: Decimal
+    dochod: Decimal
+    skladka_zdrowotna: Decimal
+    przychod_narastajaco: Decimal
+    koszty_narastajaco: Decimal
+    dochod_narastajaco: Decimal
+    #: Suma składek NALEŻNYCH od `miesiac_startowy` do `miesiac`, nie
+    #: suma wpłat — patrz ZASTRZEZENIE_SKLADKA_NALEZNA_NIE_ZAPLACONA.
+    skladka_zdrowotna_narastajaco: Decimal
+    zaliczka_narastajaco: Decimal
+    zaliczka_biezaca: Decimal
+    #: Składka zdrowotna FAKTYCZNIE zapłacona (rejestr `podatki.wplaty`),
+    #: liczona KASOWO: dzień obciążenia rachunku w tym roku podatkowym, nie
+    #: później niż koniec `miesiac`. To ta wielkość — a nie należna —
+    #: wchodzi do odliczenia od podstawy zaliczki (art. 30c ust. 2 ustawy
+    #: o PIT). Pusty rejestr znaczy 0,00 zł i tak jest liczone.
+    skladka_zdrowotna_zaplacona_narastajaco: Decimal
+    #: Zaliczki FAKTYCZNIE zapłacone ZA okresy od stycznia do `miesiac`.
+    #: Tu — inaczej niż przy składce — liczy się okres, nie dzień przelewu:
+    #: zaliczka za grudzień płatna do 20 stycznia należy do rozliczenia
+    #: roku, którego dotyczy (patrz `wplaty.suma_zaplacona_za_okresy_do`).
+    zaliczki_zaplacone_narastajaco: Decimal
+    #: Ile składki zdrowotnej jest już WYMAGALNE i niezapłacone: należna za
+    #: okresy do miesiąca poprzedzającego `miesiac` minus zapłacona za te
+    #: okresy. Składka za sam `miesiac` jeszcze się nie liczy — termin
+    #: przypada 20. dnia miesiąca następnego.
+    zaleglosc_skladki_zdrowotnej: Decimal
+    #: To samo dla zaliczek na PIT-36L.
+    zaleglosc_zaliczek: Decimal
+    #: Miesiąc, z którego wzięty jest dochód będący podstawą składki
+    #: zdrowotnej za `miesiac` — czyli miesiąc bezpośrednio poprzedzający
+    #: (art. 81 ust. 2c). Niesiony jawnie, bo bez niego wydruk pokazuje
+    #: kwotę, której czytelnik nie umie odtworzyć z żadnej innej liczby w
+    #: tej samej tabeli: dochód `miesiac` do składki NIE wchodzi.
+    miesiac_podstawy_skladki: str
+    #: Dochód tego miesiąca. Zero dla pierwszego miesiąca działalności —
+    #: poprzednika nie ma w księdze, więc składka wychodzi z minimum.
+    dochod_podstawy_skladki: Decimal
+
+    @property
+    def zaliczka_zaplacona_wczesniej(self) -> Decimal:
+        """Zaliczka zapłacona w poprzednich miesiącach roku = zaliczka
+        narastająco - zaliczka bieżąca. Wydzielona jako właściwość (nie
+        osobne pole liczone w `wylicz_narastajaco`), żeby GUI 
+        nie musiało odejmować dwóch `Decimal` samo, żeby pokazać tę samą
+        wartość, jaką `generuj_wydruk` niżej wpisuje wprost do wydruku
+        (GUI podaje/odbiera napisy albo gotowe
+        struktury, nigdy nie liczy)."""
+        return self.zaliczka_narastajaco - self.zaliczka_biezaca
+
+
+def _zakres_miesiecy(od: str, do: str) -> list[str]:
+    """Lista 'YYYY-MM' od `od` do `do` włącznie, chronologicznie."""
+    rok_od, mies_od = (int(x) for x in od.split("-"))
+    rok_do, mies_do = (int(x) for x in do.split("-"))
+    if (rok_od, mies_od) > (rok_do, mies_do):
+        raise ValueError(f"Zakres pusty lub odwrócony: {od} > {do}")
+    wynik = []
+    rok, mies = rok_od, mies_od
+    while (rok, mies) <= (rok_do, mies_do):
+        wynik.append(f"{rok:04d}-{mies:02d}")
+        mies += 1
+        if mies > 12:
+            mies = 1
+            rok += 1
+    return wynik
+
+
+def start_w_roku_docelowym(miesiac_startowy: str, miesiac_docelowy: str) -> str:
+    """Początek okna zaliczki: nie wcześniej niż styczeń roku miesiąca
+    docelowego. Zaliczka liniowca to różnica między podatkiem od dochodu
+    „od początku roku” a sumą należnych zaliczek za poprzednie miesiące
+    (art. 44 ust. 3f ustawy o PIT, t.j. Dz.U. 2026 poz. 592), więc dochód
+    z lat wcześniejszych nie wchodzi do narastającej podstawy. Porównanie
+    napisów 'YYYY-MM' jest chronologiczne."""
+    return max(miesiac_startowy, f"{int(miesiac_docelowy[:4]):04d}-01")
+
+
+def _miesiac_poprzedni(miesiac: str) -> str:
+    """'YYYY-MM' miesiąca bezpośrednio poprzedzającego.
+
+    Wyliczane arytmetyką na numerze miesiąca, nie odejmowaniem dni od
+    daty — dla stycznia ma wyjść grudzień roku poprzedniego, a nie
+    „31 dni wstecz", co przy różnej długości miesięcy trafia raz w ten
+    sam miesiąc, raz w przedostatni."""
+    rok, mies = (int(x) for x in miesiac.split("-"))
+    return f"{rok - 1:04d}-12" if mies == 1 else f"{rok:04d}-{mies - 1:02d}"
+
+
+def _suma_przychodu_miesiaca(conn: sqlite3.Connection, miesiac: str) -> Decimal:
+    rows = conn.execute(
+        "SELECT kol11_razem_przychod FROM kpir_wpis WHERE miesiac = ?", (miesiac,)
+    ).fetchall()
+    return sum((Decimal(r[0]) for r in rows), Decimal("0"))
+
+
+def _suma_kosztow_miesiaca(conn: sqlite3.Connection, miesiac: str) -> Decimal:
+    rows = conn.execute(
+        "SELECT kol12_zakup_towarow, kol13_koszty_uboczne_zakupu, kol16_razem_wydatki "
+        "FROM kpir_wpis WHERE miesiac = ?",
+        (miesiac,),
+    ).fetchall()
+    return sum(
+        (Decimal(r[0]) + Decimal(r[1]) + Decimal(r[2]) for r in rows), Decimal("0")
+    )
+
+
+def sumy_wylaczone_ze_skladki(
+    conn: sqlite3.Connection, miesiac: str
+) -> tuple[Decimal, Decimal]:
+    """Kwoty, które w danym miesiącu NIE wchodzą do podstawy wymiaru
+    składki zdrowotnej, choć wchodzą do dochodu podatkowego: `(przychód,
+    koszt)`.
+
+    Art. 81 ust. 2zd pkt 3 ustawy o świadczeniach opieki zdrowotnej
+    (t.j. Dz.U. 2025 poz. 1461) każe pominąć w podstawie przychody z
+    odpłatnego zbycia składników majątku (art. 14 ust. 2 pkt 1 i 19
+    ustawy o PIT) oraz odpowiadające im koszty (art. 23 ust. 1 pkt 1
+    ustawy o PIT, czyli wartość niezamortyzowaną). W PODATKU te same
+    kwoty liczą się normalnie — dlatego to osobne sumowanie, a nie
+    poprawka w `_suma_przychodu_miesiaca`.
+
+    Wyłączenie jest obligatoryjne i obowiązuje u podatnika liniowego do
+    składek należnych za okresy od 1 lutego 2025 r. (art. 2 ustawy z
+    6.12.2024, Dz.U. 2024 poz. 1915). Cała historia księgi tego programu
+    jest późniejsza, więc nie ma tu okna czasowego do rozstrzygania.
+
+    Źródłem jest tabela `wylaczenie_ze_skladki` (migracja 0023), nie
+    kolumny księgi — dlaczego, tłumaczy komentarz tamtej migracji."""
+    rows = conn.execute(
+        "SELECT przychod, koszt FROM wylaczenie_ze_skladki WHERE miesiac = ?",
+        (miesiac,),
+    ).fetchall()
+    return (
+        sum((Decimal(r[0]) for r in rows), Decimal("0")),
+        sum((Decimal(r[1]) for r in rows), Decimal("0")),
+    )
+
+
+def _skladka_za_miesiac_ze_stawka(
+    conn: sqlite3.Connection,
+    miesiac: str,
+    *,
+    skladki_spoleczne: Decimal,
+    klucz_stawki: str,
+) -> tuple[str, Decimal, Decimal]:
+    """Ciało wspólne `skladka_za_miesiac`/`skladka_za_miesiac_skala` — dwie
+    formy opodatkowania liczą składkę zdrowotną tym samym wzorem (dochód
+    miesiąca poprzedzającego, art. 81 ust. 2c) i różnią się WYŁĄCZNIE
+    stawką (4,9% liniowy / 9% skala, ta sama `SKLADKA_ZDROWOTNA_MINIMUM`
+    dla obu — art. 79 ust. 1 ustawy o świadczeniach zdrowotnych liczy
+    minimum jako 9% płacy minimalnej niezależnie od formy opodatkowania
+    podatnika). `klucz_stawki` przyjmowany jako WYMAGANY parametr, bez
+    wartości domyślnej — ten sam powód co w `podatki.obliczenia`: domyślny
+    klucz odtworzyłby dokładnie ten tryb awarii, przed którym ten plik ma
+    teraz chronić."""
+    miesiac_podstawy = _miesiac_poprzedni(miesiac)
+    # Zbycie składników majątku wypada z podstawy składki, choć zostaje w
+    # dochodzie podatkowym — art. 81 ust. 2zd pkt 3, patrz
+    # `sumy_wylaczone_ze_skladki`.
+    wylaczony_przychod, wylaczony_koszt = sumy_wylaczone_ze_skladki(
+        conn, miesiac_podstawy
+    )
+    dochod_podstawy = obliczenia.dochod(
+        _suma_przychodu_miesiaca(conn, miesiac_podstawy) - wylaczony_przychod,
+        _suma_kosztow_miesiaca(conn, miesiac_podstawy) - wylaczony_koszt,
+        Decimal("0"),
+        Decimal("0"),
+        skladki_spoleczne,
+    )
+    pierwszy_dzien = date(int(miesiac[:4]), int(miesiac[5:7]), 1)
+    skladka = obliczenia.skladka_zdrowotna_miesieczna(
+        dochod_podstawy,
+        stawka=rejestr_regul.wartosc(klucz_stawki, pierwszy_dzien),
+        minimum=rejestr_regul.wartosc(
+            rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM, pierwszy_dzien
+        ),
+    )
+    return miesiac_podstawy, dochod_podstawy, skladka
+
+
+def skladka_za_miesiac(
+    conn: sqlite3.Connection,
+    miesiac: str,
+    *,
+    skladki_spoleczne: Decimal,
+) -> tuple[str, Decimal, Decimal]:
+    """Składka zdrowotna należna ZA `miesiac` dla PODATKU LINIOWEGO
+    (stawka 4,9% — `rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA`).
+
+    Zwraca `(miesiac_podstawy, dochod_podstawy, skladka)`.
+
+    Wyciągnięte z pętli `wylicz_narastajaco` na osobną funkcję, bo tę samą
+    kwotę musi liczyć rozliczenie ROCZNE składki (`podatki.skladka_roczna`),
+    a rok składkowy przechodzi przez granicę roku kalendarzowego i nie da
+    się go policzyć jednym przebiegiem `wylicz_narastajaco`. Dwie kopie
+    tego rachunku rozjechałyby się przy pierwszej poprawce przepisu — i to
+    rozjechały cicho, bo obie dałyby liczby wyglądające sensownie.
+
+    Sygnatura tej funkcji (bez wiedzy o formie opodatkowania) zostaje
+    NIETKNIĘTA — ale od `skladka_roczna.py` już jej NIE woła
+    bezpośrednio: woła `skladka_za_miesiac_wg_profilu` niżej, która
+    rozstrzyga formę i dopiero wtedy wybiera między tą funkcją a
+    `skladka_za_miesiac_skala`. Ta funkcja sama nadal nic nie wie o
+    formie — to świadome, niezmienione od — zmieniło się tylko to,
+    KTO ją woła bez pośrednika.
+
+    Podstawą jest dochód miesiąca bezpośrednio poprzedzającego (art. 81
+    ust. 2c), a stawka i minimum rozstrzygają się na dzień miesiąca, ZA
+    który składka jest należna — patrz docstring modułu."""
+    return _skladka_za_miesiac_ze_stawka(
+        conn,
+        miesiac,
+        skladki_spoleczne=skladki_spoleczne,
+        klucz_stawki=rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA,
+    )
+
+
+def skladka_za_miesiac_skala(
+    conn: sqlite3.Connection,
+    miesiac: str,
+    *,
+    skladki_spoleczne: Decimal,
+) -> tuple[str, Decimal, Decimal]:
+    """Jak `skladka_za_miesiac`, ale stawką OGÓLNĄ 9%
+    (`rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA_OGOLNA`, art. 79 ust. 1
+    ustawy o świadczeniach opieki zdrowotnej) — obowiązuje na skali
+    podatkowej, nie stawką liniowca 4,9%. Osobna funkcja zamiast
+    parametru na `skladka_za_miesiac`, żeby nie dopisywać nowego
+    argumentu do funkcji, którą nadal wołają bezpośrednio
+    `wylicz_narastajaco` (niżej) i `skladka_za_miesiac_wg_profilu`
+    (obie same rozstrzygają formę PRZED wywołaniem, patrz ich
+    docstringi) — od `skladka_roczna.py` już nie woła jej wprost,
+    tylko przez `skladka_za_miesiac_wg_profilu`."""
+    return _skladka_za_miesiac_ze_stawka(
+        conn,
+        miesiac,
+        skladki_spoleczne=skladki_spoleczne,
+        klucz_stawki=rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA_OGOLNA,
+    )
+
+
+def forma_na_dzien(conn: sqlite3.Connection, dzien: date) -> str:
+    """Forma opodatkowania obowiązująca `dzien`, z rusztowaniem
+    tymczasowym na brak profilu.
+
+    JEDYNE miejsce, które tak rozstrzyga formę — `wylicz_narastajaco`,
+    `generuj_wydruk` i `skladka_za_miesiac_wg_profilu` niżej wołają
+    WYŁĄCZNIE tę funkcję (wydzielone stąd właśnie po to, żeby
+    trzecie miejsce potrzebujące tej decyzji nie skopiowało rozgałęzienia
+    po raz kolejny — dwie kopie już tu były, w `wylicz_narastajaco` i
+    `generuj_wydruk`, zanim doszła trzecia potrzeba).
+
+    Publiczna (bez `_`) od: `podatki.pit36_roczny.wylicz` — CZWARTE
+    miejsce potrzebujące tej samej decyzji, tym razem w INNYM module —
+    woła ją stąd zamiast kopiować rozgałęzienie albo powielać `try/except
+    BrakProfiluError` po raz trzeci. Import międzymodułowy (`podatki.
+    pit36_roczny` -> `podatki.deklaracja`) jest zgodny z kierunkiem
+    zależności `podatki -> podatki` (nie zabrania modułom
+    tej samej warstwy wołać się nawzajem, tylko odwracania `podatki ->
+    uslugi`/`podatki -> gui`)."""
+    try:
+        return podatki_profil.obowiazujacy(conn, dzien).forma_opodatkowania
+    except podatki_profil.BrakProfiluError:
+        # RUSZTOWANIE Z TERMINEM, NIE DOCELOWE ZACHOWANIE.
+        # Domyślnie przyjęta forma opodatkowania jest zgadnięciem o
+        # skutkach finansowych — dokładnie tym, czego ten program
+        # gdzie indziej odmawia robić. Jedyne, co to tu usprawiedliwia:
+        # (a) tak liczył silnik PRZED, więc to nie jest nowe
+        # zgadywanie, tylko zachowane stare, i (b) jedyna dziś dostępna
+        # alternatywa — odmowa — zablokowałaby żywą bazę właściciela,
+        # w której nie ma ani jednego wiersza `profil_podatkowy`, czyli
+        # naprawa uczyniłaby program niezdatnym do użytku.
+        #
+        # zasieje `profil_podatkowy` migracją z dzisiejszego
+        # `config.toml`, więc "brak profilu" przestanie być osiągalne
+        # dla właściciela. Od tego momentu ten fallback ma ZNIKNĄĆ na
+        # rzecz odmowy — zostawienie go wtedy zamieniłoby udokumentowane
+        # rusztowanie w niezauważoną, trwałą furtkę do cichego
+        # zgadywania.
+        return "liniowy"
+
+
+@dataclass(frozen=True)
+class SkladkaZaMiesiacWgProfilu:
+    """Wynik `skladka_za_miesiac_wg_profilu` niżej — składka miesięczna
+    NIESIONA razem z formą i stopą, którymi została policzona, żeby
+    wołający nie musiał ich odgadywać ani odczytywać osobno (to
+    właśnie ten drugi, osobny odczyt stopy — w `uslugi.podatki
+    .dane_skladki_zdrowotnej`, niezależny od tego, jaką stawką faktycznie
+    policzono `skladka` — był przyczyną niespójności etykiety i liczby na
+    ekranie 14)."""
+
+    forma: str
+    miesiac_podstawy: str
+    dochod_podstawy: Decimal
+    skladka: Decimal
+    stopa: Decimal
+    #: Klucz `rejestr_regul`, którym FAKTYCZNIE policzono `stopa`
+    #: (`SKLADKA_ZDROWOTNA_STAWKA` albo `_OGOLNA`) — niesiony, żeby
+    #: wołający, który chce pokazać źródło stawki (link „Pokaż źródła”,
+    #: ekran 14), mógł odpytać `rejestr_regul.obowiazujaca(stopa_klucz,
+    #: ...)` bez SAMODZIELNEGO rozstrzygania formy po raz kolejny.
+    stopa_klucz: str
+
+
+def skladka_za_miesiac_wg_profilu(
+    conn: sqlite3.Connection, miesiac: str, *, skladki_spoleczne: Decimal
+) -> SkladkaZaMiesiacWgProfilu:
+    """Składka zdrowotna należna ZA `miesiac`, z formą rozstrzygniętą PER
+    MIESIĄC przez `forma_na_dzien` (na pierwszy dzień `miesiac`) — w
+    odróżnieniu od `wylicz_narastajaco`, która rozstrzyga formę RAZ na
+    cały przebieg narastający (patrz jej docstring). Tu ta różnica
+    ziarnistości jest właściwa: każdy wiersz `podatki.skladka_roczna
+    .skladki_miesieczne` (i karta/tabela ekranu 14, `uslugi.podatki
+    .dane_skladki_zdrowotnej`) jest samodzielny, nie częścią sumy
+    narastającej, więc nie ma powodu, żeby jeden odczyt formy miał
+    obowiązywać dwanaście niezależnych miesięcy.
+
+    Podnosi `FormaOpodatkowaniaNieobslugiwanaError` dla ryczałtu i każdej
+    formy poza 'liniowy'/'skala' — ten sam refuz co `wylicz_narastajaco`,
+    z tego samego powodu (stawka ryczałtu zależy od danych, których
+    profil dziś nie ma)."""
+    pierwszy_dzien = date(int(miesiac[:4]), int(miesiac[5:7]), 1)
+    forma = forma_na_dzien(conn, pierwszy_dzien)
+    if forma == "ryczalt" or forma not in ("liniowy", "skala"):
+        raise FormaOpodatkowaniaNieobslugiwanaError(
+            f"Profil podatkowy wskazuje formę {forma!r}, dla której silnik "
+            "nie ma jeszcze wyliczenia składki zdrowotnej. Zaimplementowane: "
+            "'liniowy', 'skala'."
+        )
+    if forma == "skala":
+        stopa_klucz = rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA_OGOLNA
+        miesiac_podstawy, dochod_podstawy, skladka = skladka_za_miesiac_skala(
+            conn, miesiac, skladki_spoleczne=skladki_spoleczne
+        )
+    else:
+        stopa_klucz = rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA
+        miesiac_podstawy, dochod_podstawy, skladka = skladka_za_miesiac(
+            conn, miesiac, skladki_spoleczne=skladki_spoleczne
+        )
+    stopa = rejestr_regul.wartosc(stopa_klucz, pierwszy_dzien)
+    return SkladkaZaMiesiacWgProfilu(
+        forma=forma,
+        miesiac_podstawy=miesiac_podstawy,
+        dochod_podstawy=dochod_podstawy,
+        skladka=skladka,
+        stopa=stopa,
+        stopa_klucz=stopa_klucz,
+    )
+
+
+def wylicz_narastajaco(
+    conn: sqlite3.Connection,
+    miesiac_startowy: str,
+    miesiac_docelowy: str,
+    skladki_spoleczne_miesiac: Decimal | None = None,
+    *,
+    rok: int | None = None,
+) -> WynikMiesiaca:
+    """Przelicza narastająco od `miesiac_startowy` (miesiąc rozpoczęcia
+    działalności) do `miesiac_docelowy` włącznie i zwraca wynik dla
+    miesiąca docelowego.
+
+    Okno liczenia nie wychodzi poza rok miesiąca docelowego: start
+    wcześniejszy niż styczeń tego roku jest przycinany do stycznia
+    (`start_w_roku_docelowym`), według roku `miesiac_docelowy`, nie
+    parametru `rok` — jawne `rok` różne od roku docelowego nie może
+    zostawić pętli przez granicę roku ani odwrócić zakresu. Zaległości
+    z lat wcześniejszych nie są tu liczone (liczy je `uslugi.zaleglosci`).
+
+    Stawki są rozstrzygane PRZED jakimkolwiek liczeniem przez
+    `podatki.stawki.pobierz_modul_stawek(rok)` — `rok`, jeśli nie podany
+    jawnie, to rok `miesiac_docelowy` (ten sam wzorzec, jakim CLI i
+    `uslugi.podatki` już wyprowadzają rok z miesiąca dla ścieżki pliku
+    wydruku). Brak modułu stawek dla tego roku podnosi
+    `BrakStawekDlaRokuError` tu, zanim pętla poniżej przeliczy choćby
+    jeden miesiąc — nigdy cichy powrót do stawek innego roku.
+    `skladki_spoleczne_miesiac`, jeśli nie podane, pochodzi z tego samego
+    rozstrzygniętego modułu (`SKLADKI_SPOLECZNE_Z_DZIALALNOSCI`).
+
+    Forma opodatkowania jest rozstrzygana RAZ, na pierwszy dzień
+    `miesiac_docelowy`, przez `podatki.profil.obowiazujacy` — ten sam
+    wzorzec ziarnistości co `modul` wyżej (rozstrzygnięty raz na cały
+    przebieg, nie miesiąc po miesiącu). Brak zapisanego profilu NIE jest
+    zgadniętą formą podatnika — to zachowanie SPRZED tego zadania
+    (silnik liczy liniowo), zachowane dla wstecznej zgodności, dopóki
+    nikt nie zapisał profilu; gdy profil istnieje, silnik go słucha.
+    Profil wskazujący ryczałt podnosi `FormaOpodatkowaniaNieobslugiwanaError`
+    — stawka ryczałtu zależy od rodzaju działalności, którego profil dziś
+    nie przechowuje, więc policzenie czegokolwiek byłoby zgadywaniem.
+
+    NAPRAWIONE: rozstrzyganie formy WYŁĄCZNIE na
+    `miesiac_docelowy` (akapit wyżej) samo w sobie nie wykrywało, że
+    forma zmieniła się GDZIEŚ W ŚRODKU przebiegu — dla okresu, w którym
+    np. styczeń–czerwiec były na 'skala', a lipiec–grudzień na
+    'liniowy', ta funkcja policzyłaby WSZYSTKIE miesiące jedną formą
+    rozstrzygniętą na grudzień, cicho, włącznie ze styczniem–czerwcem,
+    które faktycznie były inną formą. Ujawnione przy karcie 
+    jako niezależna
+    dziura pod `pit36l_roczny.wylicz` — reachable też wprost przez
+    `uslugi.podatki.dane_zaliczki`, bez żadnej bramki po drodze. Teraz
+    sprawdzane PRZED pętlą niżej: forma musi być TĄ SAMĄ dla KAŻDEGO
+    miesiąca w `_zakres_miesiecy(miesiac_startowy, miesiac_docelowy)`,
+    inaczej `FormaOpodatkowaniaNieobslugiwanaError` — ten sam wyjątek,
+    który ta funkcja już podnosi kilka linii wyżej dla ryczałtu/formy
+    nieznanej, nie nowy typ dla pokrewnego pytania."""
+    rok_efektywny = rok if rok is not None else int(miesiac_docelowy[:4])
+    miesiac_startowy = start_w_roku_docelowym(miesiac_startowy, miesiac_docelowy)
+    modul = stawki.pobierz_modul_stawek(rok_efektywny)
+    if skladki_spoleczne_miesiac is None:
+        skladki_spoleczne_miesiac = modul.SKLADKI_SPOLECZNE_Z_DZIALALNOSCI
+
+    pierwszy_dzien_docelowy = date(
+        int(miesiac_docelowy[:4]), int(miesiac_docelowy[5:7]), 1
+    )
+    forma = forma_na_dzien(conn, pierwszy_dzien_docelowy)
+    if forma == "ryczalt" or forma not in ("liniowy", "skala"):
+        raise FormaOpodatkowaniaNieobslugiwanaError(
+            f"Profil podatkowy wskazuje formę {forma!r}, dla której silnik "
+            "nie ma jeszcze wyliczenia zaliczki. Zaimplementowane: "
+            "'liniowy', 'skala'."
+        )
+
+    formy_w_zakresie = [
+        (m, forma_na_dzien(conn, date(int(m[:4]), int(m[5:7]), 1)))
+        for m in _zakres_miesiecy(miesiac_startowy, miesiac_docelowy)
+    ]
+    if len({f for _, f in formy_w_zakresie}) > 1:
+        segmenty: list[str] = []
+        forma_segmentu: str | None = None
+        poczatek_segmentu = ""
+        poprzedni_miesiac = ""
+        for m, f in formy_w_zakresie:
+            if f != forma_segmentu:
+                if forma_segmentu is not None:
+                    segmenty.append(
+                        f"{poczatek_segmentu} – {poprzedni_miesiac}: {forma_segmentu!r}"
+                    )
+                forma_segmentu = f
+                poczatek_segmentu = m
+            poprzedni_miesiac = m
+        segmenty.append(f"{poczatek_segmentu} – {poprzedni_miesiac}: {forma_segmentu!r}")
+        raise FormaOpodatkowaniaNieobslugiwanaError(
+            f"Okres {miesiac_startowy} – {miesiac_docelowy} obejmuje więcej niż "
+            f"jedną formę opodatkowania: {'; '.join(segmenty)} — ten silnik "
+            "liczy narastająco JEDNĄ, niezmienną formą dla całego przebiegu "
+            "i nie umie dziś rozdzielić okresu na fragmenty wg formy."
+        )
+
+    if forma == "skala":
+        skala_stawka_i = rejestr_regul.wartosc(
+            rejestr_regul.PIT_SKALA_STAWKA_I, pierwszy_dzien_docelowy
+        )
+        skala_stawka_ii = rejestr_regul.wartosc(
+            rejestr_regul.PIT_SKALA_STAWKA_II, pierwszy_dzien_docelowy
+        )
+        skala_prog = rejestr_regul.wartosc(
+            rejestr_regul.PIT_SKALA_PROG, pierwszy_dzien_docelowy
+        )
+        skala_kwota_zmniejszajaca = rejestr_regul.wartosc(
+            rejestr_regul.PIT_SKALA_KWOTA_ZMNIEJSZAJACA_ROCZNA, pierwszy_dzien_docelowy
+        )
+
+    dochod_narastajaco = Decimal("0")
+    przychod_narastajaco = Decimal("0")
+    koszty_narastajaco = Decimal("0")
+    skladka_narastajaco = Decimal("0")
+    skladka_narastajaco_poprzednia = Decimal("0")
+    zaliczka_narastajaco_poprzednia = Decimal("0")
+    miesiac_poprzedni: str | None = None
+    wynik_docelowy: WynikMiesiaca | None = None
+
+    for miesiac in _zakres_miesiecy(miesiac_startowy, miesiac_docelowy):
+        przychod = _suma_przychodu_miesiaca(conn, miesiac)
+        koszty = _suma_kosztow_miesiaca(conn, miesiac)
+        dochod_miesiac = obliczenia.dochod(
+            przychod, koszty, Decimal("0"), Decimal("0"), skladki_spoleczne_miesiac
+        )
+        # Podstawa, stawka i minimum — jedną funkcją wspólną z rozliczeniem
+        # rocznym składki, żeby ten sam miesiąc nie mógł mieć w programie
+        # dwóch różnych kwot składki. Stawka zdrowotna zależy od formy
+        # (4,9% liniowy / 9% skala,) — `skladka_za_miesiac` samo
+        # NIE wie nic o formie (patrz jej docstring), więc rozstrzyga to
+        # wywołujący, czyli tutaj.
+        if forma == "skala":
+            miesiac_podstawy, dochod_podstawy, skladka_miesiac = skladka_za_miesiac_skala(
+                conn, miesiac, skladki_spoleczne=skladki_spoleczne_miesiac
+            )
+        else:
+            miesiac_podstawy, dochod_podstawy, skladka_miesiac = skladka_za_miesiac(
+                conn, miesiac, skladki_spoleczne=skladki_spoleczne_miesiac
+            )
+
+        przychod_narastajaco += przychod
+        koszty_narastajaco += koszty
+        dochod_narastajaco += dochod_miesiac
+        skladka_narastajaco += skladka_miesiac
+
+        # Odliczeniu podlega składka ZAPŁACONA, nie należna (art. 30c ust.
+        # 2 ustawy o PIT) — `obliczenia.podstawa_zaliczki` nazywa ten
+        # parametr `suma_skladki_zdrowotnej_zaplaconej_narastajaco` od
+        # początku; wcześniej podawano tu jednak `skladka_narastajaco`,
+        # czyli należną, bo program nie miał skąd wziąć wpłat. Ma od
+        # migracji 0013.
+        skladka_zaplacona_narastajaco = wplaty.suma_zaplacona_do_miesiaca(
+            conn,
+            rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+            rok=rok_efektywny,
+            do_miesiaca=miesiac,
+        )
+
+        # Wzór zaliczki zależy od formy: liniowy odlicza składkę
+        # zdrowotną zapłaconą w granicach rocznego limitu (art. 30c ust. 2
+        # ustawy o PIT), skala nie odlicza jej wcale (Polski Ład, od 2022)
+        # i liczy progresywnie z kwotą zmniejszającą podatek — patrz
+        # docstring `obliczenia.zaliczka_narastajaco_calkowita_skala`.
+        if forma == "skala":
+            zaliczka_narastajaco_calk = obliczenia.zaliczka_narastajaco_calkowita_skala(
+                dochod_narastajaco,
+                stawka_i=skala_stawka_i,
+                stawka_ii=skala_stawka_ii,
+                prog=skala_prog,
+                kwota_zmniejszajaca_roczna=skala_kwota_zmniejszajaca,
+            )
+        else:
+            zaliczka_narastajaco_calk = obliczenia.zaliczka_narastajaco_calkowita(
+                dochod_narastajaco,
+                skladka_zaplacona_narastajaco,
+                stawka_pit=modul.PIT_LINIOWY_STAWKA,
+                limit_odliczenia_roczny=modul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
+            )
+        zaliczka_biezaca = max(
+            zaliczka_narastajaco_calk - zaliczka_narastajaco_poprzednia, Decimal("0")
+        )
+
+        if miesiac == miesiac_docelowy:
+            # Zaległość liczy się do miesiąca POPRZEDNIEGO: składka i
+            # zaliczka za `miesiac` mają termin 20. dnia miesiąca
+            # następnego, więc w chwili liczenia jeszcze nie są zaległe.
+            # Pierwszy miesiąc działalności nie ma poprzednika — zaległość
+            # jest wtedy z definicji zerowa, a nie „cała należna".
+            if miesiac_poprzedni is None:
+                zaleglosc_skladki = Decimal("0")
+                zaleglosc_zaliczek = Decimal("0")
+            else:
+                zaleglosc_skladki = max(
+                    skladka_narastajaco_poprzednia
+                    - wplaty.suma_zaplacona_za_okresy_do(
+                        conn,
+                        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+                        rok=rok_efektywny,
+                        do_miesiaca=miesiac_poprzedni,
+                    ),
+                    Decimal("0"),
+                )
+                zaleglosc_zaliczek = max(
+                    zaliczka_narastajaco_poprzednia
+                    - wplaty.suma_zaplacona_za_okresy_do(
+                        conn,
+                        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+                        rok=rok_efektywny,
+                        do_miesiaca=miesiac_poprzedni,
+                    ),
+                    Decimal("0"),
+                )
+
+            wynik_docelowy = WynikMiesiaca(
+                miesiac=miesiac,
+                przychod=przychod,
+                koszty=koszty,
+                dochod=dochod_miesiac,
+                skladka_zdrowotna=skladka_miesiac,
+                przychod_narastajaco=przychod_narastajaco,
+                koszty_narastajaco=koszty_narastajaco,
+                dochod_narastajaco=dochod_narastajaco,
+                skladka_zdrowotna_narastajaco=skladka_narastajaco,
+                zaliczka_narastajaco=zaliczka_narastajaco_calk,
+                zaliczka_biezaca=zaliczka_biezaca,
+                skladka_zdrowotna_zaplacona_narastajaco=skladka_zaplacona_narastajaco,
+                zaliczki_zaplacone_narastajaco=wplaty.suma_zaplacona_za_okresy_do(
+                    conn,
+                    rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+                    rok=rok_efektywny,
+                    do_miesiaca=miesiac,
+                ),
+                zaleglosc_skladki_zdrowotnej=zaleglosc_skladki,
+                zaleglosc_zaliczek=zaleglosc_zaliczek,
+                miesiac_podstawy_skladki=miesiac_podstawy,
+                dochod_podstawy_skladki=dochod_podstawy,
+            )
+
+        zaliczka_narastajaco_poprzednia = zaliczka_narastajaco_calk
+        skladka_narastajaco_poprzednia = skladka_narastajaco
+        miesiac_poprzedni = miesiac
+
+    assert wynik_docelowy is not None  # _zakres_miesiecy zawsze zawiera miesiac_docelowy
+    return wynik_docelowy
+
+
+def _sekcja_zaleglosci(w: WynikMiesiaca) -> str:
+    """Blok o zaległościach — PUSTY, gdy nie ma czego wykazać.
+
+    Nagłówek „Zaległości" wypisywany bezwarunkowo, z dwoma zerami pod
+    spodem, uczyłby czytelnika przewijać tę sekcję wzrokiem. Ma się
+    pojawiać tylko wtedy, gdy naprawdę coś jest niezapłacone.
+
+    Zaległość jest wykazana ODDZIELNIE od kwoty bieżącej celowo: odsetki
+    liczy się od terminu KAŻDEJ zaległości osobno, więc zsumowanie jej z
+    bieżącą zaliczką w jedną kwotę „do przelewu" ukryłoby fakt, że część
+    tej kwoty jest już po terminie."""
+    pozycje = []
+    if w.zaleglosc_skladki_zdrowotnej > 0:
+        pozycje.append(
+            f"| Składka zdrowotna za okresy wymagalne | "
+            f"**{w.zaleglosc_skladki_zdrowotnej} zł** |"
+        )
+    if w.zaleglosc_zaliczek > 0:
+        pozycje.append(
+            f"| Zaliczki PIT-36L za okresy wymagalne | "
+            f"**{w.zaleglosc_zaliczek} zł** |"
+        )
+    if not pozycje:
+        return ""
+
+    wiersze = "\n".join(pozycje)
+    return f"""## Zaległości — do zapłaty OSOBNO
+
+Poniższe kwoty były wymagalne przed {w.miesiac} i według ewidencji wpłat
+nie zostały opłacone. Nie sumuj ich z kwotą bieżącą: odsetki za zwłokę
+liczy się od własnego terminu każdej zaległości, więc jeden łączny przelew
+nie cofa odsetek ani nie zmienia dat.
+
+| Pozycja | Kwota |
+|---|---|
+{wiersze}
+
+ZUS nie pobiera odsetek, jeżeli ich wysokość nie przekracza 6,60 zł
+(art. 23 ustawy o systemie ubezpieczeń społecznych). Dla zaległości
+podatkowych obowiązuje własny próg — sprawdź przed wpłatą.
+
+"""
+
+
+def generuj_wydruk(
+    conn: sqlite3.Connection,
+    *,
+    miesiac_startowy: str,
+    miesiac_docelowy: str,
+    nip_firmy: str,
+) -> str:
+    """Wydruk czytelny dla człowieka:
+    kwota zaliczki, mikrorachunek, dane do ręcznego wpisania w DRA.
+    Program NIE wysyła niczego do urzędu — to jest
+    fizyczny artefakt do przepisania przez właściciela.
+
+    Ten wydruk jest tekstem PIT-36L, więc dotyczy WYŁĄCZNIE podatku
+    liniowego — odmawia dla profilu wskazującego skalę, zamiast
+    podpisać poprawnie policzoną (`wylicz_narastajaco` już to umie)
+    zaliczkę skali nagłówkiem „PIT-36L (podatek liniowy 19%)". Skala
+    rozlicza się na formularzu PIT-36 z inną strukturą.
+
+    UWAGA: to jest wydruk ZALICZKI MIESIĘCZNEJ — dla niego skala
+    nadal nie ma swojego tekstu, refuz zostaje. ROZLICZENIE ROCZNE
+    (dopłata/zwrot za cały rok) skala już ma — `podatki.pit36_roczny.
+    wylicz`/`formatuj_wydruk`. Nie mylić tych dwóch: ta funkcja liczy
+    zaliczkę NARASTAJĄCO w trakcie roku, tamta rozlicza rok PO jego
+    zamknięciu, dokładnie tak jak `pit36l_roczny` różni się od tej
+    funkcji dla liniowca."""
+    pierwszy_dzien_docelowy = date(
+        int(miesiac_docelowy[:4]), int(miesiac_docelowy[5:7]), 1
+    )
+    forma_wydruku = forma_na_dzien(conn, pierwszy_dzien_docelowy)
+    if forma_wydruku != "liniowy":
+        raise FormaOpodatkowaniaNieobslugiwanaError(
+            f"Profil podatkowy wskazuje formę {forma_wydruku!r} — ten wydruk "
+            "istnieje wyłącznie dla podatku liniowego (tekst i wzór "
+            "PIT-36L). Wydruk dla tej formy nie jest jeszcze napisany."
+        )
+    w = wylicz_narastajaco(conn, miesiac_startowy, miesiac_docelowy)
+    modul = stawki.pobierz_modul_stawek(int(miesiac_docelowy[:4]))
+    sekcja_zaleglosci = _sekcja_zaleglosci(w)
+    start_okna = start_w_roku_docelowym(miesiac_startowy, miesiac_docelowy)
+    # Okno zaliczki zaczyna się w styczniu roku wydruku, więc zaległości z
+    # lat wcześniejszych nie wchodzą ani do kwot, ani do sekcji zaległości.
+    # Jedno miejsce prawdy o nich to `uslugi.zaleglosci` (AGENTS.md, reguła 4).
+    zdanie_o_latach_wczesniejszych = (
+        f"Zaległości z lat przed {miesiac_docelowy[:4]} nie są liczone na tym "
+        "wydruku — patrz `rozliczenie zaleglosci`.\n\n"
+        if start_okna != miesiac_startowy
+        else ""
+    )
+
+    # Minimum czytane z rejestru na 1. dzień MIESIĄCA DOCELOWEGO, a nie ze
+    # stałej modułu stawek. Stała jest odczytem rejestru na środek roku
+    # kalendarzowego, więc dla stycznia podaje kwotę nowego roku
+    # składkowego: wydruk za 2026-01 twierdził „nie mniej niż 432,54 zł"
+    # przy składce policzonej z minimum 314,96 zł. Dwa odczyty tego samego
+    # przepisu w jednej tabeli to dokładnie ten defekt, który ten wydruk
+    # miał przestać mieć.
+    pierwszy_dzien_docelowego = date(int(miesiac_docelowy[:4]), int(miesiac_docelowy[5:7]), 1)
+    minimum_miesiaca = rejestr_regul.wartosc(
+        rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM, pierwszy_dzien_docelowego
+    )
+    stawka_miesiaca = rejestr_regul.wartosc(
+        rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA, pierwszy_dzien_docelowego
+    )
+
+    # Miesiąc podstawy sprzed rozpoczęcia działalności nie jest miesiącem
+    # o zerowym dochodzie — jest miesiącem, w którym firmy nie było. ZUS
+    # uzasadnia tę składkę wprost brakiem dochodu z miesiąca poprzedniego
+    # (art. 81 ust. 2d). Wiersz „0,00 zł" mówiłby o księdze nieprawdę.
+    wiersz_podstawy = (
+        f"| Dochód za {w.miesiac_podstawy_skladki} (podstawa naliczenia) "
+        f"| {w.dochod_podstawy_skladki} zł |"
+        if w.miesiac_podstawy_skladki >= miesiac_startowy
+        else (
+            f"| Podstawa naliczenia | brak — w {w.miesiac_podstawy_skladki} "
+            "działalności jeszcze nie było, więc obowiązuje minimum |"
+        )
+    )
+
+    return f"""# Zaliczka PIT-36L i dane do DRA — {w.miesiac}
+
+Dokument roboczy wygenerowany programem. Program NIE wysyła niczego do
+urzędu ani do ZUS — poniższe kwoty służą do ręcznego przelewu i ręcznego
+wypełnienia deklaracji.
+
+## Zaliczka na PIT-36L (podatek liniowy {modul.PIT_LINIOWY_STAWKA * 100}%)
+
+| Pozycja | Kwota |
+|---|---|
+| Przychód narastająco ({start_okna} – {w.miesiac}) | {w.przychod_narastajaco} zł |
+| Koszty uzyskania przychodu narastająco | {w.koszty_narastajaco} zł |
+| Składki społeczne z działalności | {modul.SKLADKI_SPOLECZNE_Z_DZIALALNOSCI} zł (zbieg tytułów — pokrywa etat) |
+| Dochód narastająco | {w.dochod_narastajaco} zł |
+| Składka zdrowotna należna narastająco | {w.skladka_zdrowotna_narastajaco} zł |
+| Składka zdrowotna ZAPŁACONA (ewidencja wpłat, wg dnia przelewu) | {w.skladka_zdrowotna_zaplacona_narastajaco} zł |
+| Odliczenie składki zdrowotnej (limit roczny {modul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY} zł) | {obliczenia.odliczenie_skladki_zdrowotnej(w.skladka_zdrowotna_zaplacona_narastajaco, limit_roczny=modul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY)} zł |
+| Zaliczka narastająco ({modul.PIT_LINIOWY_STAWKA * 100}%, zaokrąglona do pełnych zł) | {w.zaliczka_narastajaco} zł |
+| Zaliczka należna za poprzednie miesiące | {w.zaliczka_zaplacona_wczesniej} zł |
+| Zaliczki ZAPŁACONE za okresy do {w.miesiac} (ewidencja wpłat) | {w.zaliczki_zaplacone_narastajaco} zł |
+| **Zaliczka do zapłaty za {w.miesiac}** | **{w.zaliczka_biezaca} zł** |
+
+Wpłata: przelew na **mikrorachunek podatkowy** (generowany na
+podatki.gov.pl z NIP {nip_firmy}) — **bez żadnej deklaracji** (PIT-5/PIT-5L
+zniesione w 2007 r., zaliczkę się tylko wylicza i wpłaca).
+
+Jeżeli kwota do zapłaty wynosi 0 zł — **nie wpłacasz i nie informujesz
+urzędu**.
+
+## Dane do DRA (składka zdrowotna, ePłatnik PUE ZUS)
+
+| Pozycja | Kwota |
+|---|---|
+{wiersz_podstawy}
+| Stawka | {stawka_miesiaca * 100}% dochodu, nie mniej niż {minimum_miesiaca} zł |
+| **Składka zdrowotna za {w.miesiac}** | **{w.skladka_zdrowotna} zł** |
+| Kod tytułu ubezpieczenia | 05 10 (ZUS ZZA — wyłącznie zdrowotne, zbieg tytułów z etatem) |
+
+Podstawą jest dochód miesiąca **poprzedzającego** ten, za który składka
+jest należna (art. 81 ust. 2c ustawy o świadczeniach opieki zdrowotnej) —
+dlatego w wierszu wyżej stoi {w.miesiac_podstawy_skladki}, a nie
+{w.miesiac}. Dochód za {w.miesiac} ({w.dochod} zł) wejdzie do składki za
+miesiąc następny.
+
+Złożenie DRA: plik KEDU z programu (`zus dra-kedu --okres {w.miesiac}`) i
+import w ePłatniku (PUE/eZUS) — import i wysyłkę robi właściciel, program
+nie wysyła. Przyjęcie KEDU 5.7 przez ePłatnik nie jest jeszcze sprawdzone. Termin: 20. dzień miesiąca następnego (przesuwany na
+najbliższy dzień roboczy, jeśli 20. wypada w dzień wolny).
+
+{zdanie_o_latach_wczesniejszych}{sekcja_zaleglosci}## Zastrzeżenie
+
+Kwoty policzone z zapisów KPIR zamkniętych i otwartych do dnia
+wygenerowania tego pliku. Jeżeli po wygenerowaniu doszły nowe wpisy do
+któregoś z miesięcy narastających — wygeneruj wydruk ponownie przed
+wpłatą.
+
+{textwrap.fill(ZASTRZEZENIE_SKLADKA_NALEZNA_NIE_ZAPLACONA, width=70)}
+
+{textwrap.fill(ZASTRZEZENIE_ZALICZKI_NALEZNE_NIE_ZAPLACONE, width=70)}
+"""

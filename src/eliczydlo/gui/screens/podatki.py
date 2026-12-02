@@ -1,0 +1,1420 @@
+"""Ekran Podatki (wiersz 7): zaliczka
+PIT-36L narastająco, składka zdrowotna, kwota do przelewu i
+mikrorachunek, dane do DRA, PIT-36L roczny.
+
+Wątek interfejsu (ten moduł) NIGDY nie dotyka bazy i NIGDY nie liczy
+żadnej kwoty samo — wszystkie wartości pokazane tu
+pochodzą z `uslugi.podatki.dane_zaliczki` i `podatki.pit36l_roczny.wylicz`
+(przez `gui.polecenia`), wołanych na wątku roboczym (`self._watek
+.wykonaj`), tak samo jak pozostałe ekrany.
+
+"Składki społeczne wynoszą zero" (zbieg tytułów z etatem) jest tu
+POKAZANE jako fakt z wyjaśnieniem (`DaneZaliczki.skladki_spoleczne_
+wyjasnienie`, już napisane pod odbiorcę w oknie przez `uslugi.podatki`)
+— zakres zadania: "Ekran ma to pokazać jako fakt z wyjaśnieniem, nie
+jako pustą rubrykę wyglądającą na błąd."
+
+`podatki.stawki.czy_dostepne(rok)` (ten sam moduł, ta sama funkcja co
+`gui.screens.ustawienia.EkranUstawienia`) gate'uje obliczenia — brak
+stawek dla wybranego roku pokazuje komunikat zamiast próby liczenia
+.
+
+## Stan 3 (pusty pierwotny) — cztery tabele, cztery różne przyczyny
+
+rozdz. 3 wymaga zdania zamiast
+gołej ramki. Na tym ekranie pustka ma cztery różne powody i każdy ma
+własne zdanie: ewidencja wpłat czeka na odpowiedź kaskady
+(`_ZDANIE_WPLATY_WCZYTYWANIE`, stan 1), tabela "Płatności" i karta "Jak
+obliczono składkę?" czekają na własny przycisk
+(`_ZDANIE_PLATNOSCI_NIEPOLICZONE`, `_ZDANIE_WYLICZENIE_NIEPOLICZONE`),
+a tabela "Płatności" po zmianie ewidencji jest NIEAKTUALNA, nie pusta
+(`_ZDANIE_PLATNOSCI_NIEAKTUALNE`). Tabela miesięczna składki miała swoje
+zdanie od początku (`_etykieta_miesiace_skladki_puste`).
+
+Gałęzi "wynik wrócił pusty" NIE MA przy `_pokaz_dane_platnosci` ani
+`_pokaz_dane_skladki_zdrowotnej` — zmierzone w `uslugi/podatki.py`:
+`dane_platnosci` zwraca zawsze trzy zobowiązania, `dane_skladki_
+zdrowotnej.wyliczenie` buduje się ze stałej krotki rubryk. Taka gałąź
+byłaby martwym kodem udającym pokrycie stanu, którego nic nie wywoła.
+Wyjątek od reguły `empty_table_replaced_by_guidance` (`TOKENS.json`) dla
+tych dwóch tabel rozstrzygnięty świadomie —
+`_tabela_wplat` (jedyna z czterech z PRAWDZIWYM cyklem pusto/pełno)
+dostała `PustyStan` (naprawa), te dwie zostają przy zdaniu z #
+opisanym wyżej, bo pustego wyniku nigdy nie zobaczą.
+
+Stan 6 (usługa zewnętrzna niedostępna) tego ekranu NIE DOTYCZY —
+cały ekran liczy wyłącznie z bazy
+lokalnej."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from PySide6.QtCore import QDate, Qt
+from PySide6.QtWidgets import (
+    QFormLayout,
+    QAbstractItemView,
+    QComboBox,
+    QDialog,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QSpinBox,
+    QStackedWidget,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kwoty import formatuj_kwote
+from eliczydlo.gui import polecenia, styl
+from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.dialogi_edeklaracje import (
+    NIE_JEST_ZLOZENIEM,
+    WysylkaTestowaEDeklaracjiDialog,
+    opis_wyniku,
+)
+from eliczydlo.gui.dialogi_dra_kedu import PanelDraKedu
+from eliczydlo.gui.dialogi_pit36l_xml import PanelXmlPit36l
+from eliczydlo.gui.powloka import (
+    STAN_INFORMACJA,
+    EtykietaElidowana,
+    PustyStan,
+    naglowek_ekranu,
+    zastosuj_wyglad_tabeli,
+)
+from eliczydlo.gui.stan_aplikacji import StanAplikacji
+from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.podatki.pit36l_roczny import DaneRoczneP36L
+from eliczydlo.podatki.stawki import czy_dostepne
+from eliczydlo.uslugi.edeklaracje import WynikWyslania
+from eliczydlo.uslugi.podatki import DaneSkladkiZdrowotnej, DaneZaliczki, DanePlatnosci, ZeznaniePit36LXml
+
+_POL_ZALICZKA = "podatki_zaliczka"
+_POL_ZAPISZ_ZALICZKA = "podatki_zapisz_zaliczka"
+_POL_PIT36L = "podatki_pit36l"
+_POL_ZAPISZ_PIT36L = "podatki_zapisz_pit36l"
+_POL_WPLATY_LISTA = "podatki_wplaty_lista"
+_POL_WPLATA_ZAPISZ = "podatki_wplata_zapisz"
+_POL_WPLATA_USUN = "podatki_wplata_usun"
+_POL_PLATNOSCI = "podatki_platnosci"
+_POL_SKLADKA_ZDROWOTNA = "podatki_skladka_zdrowotna"
+_POL_ZRODLA_REGULY = "podatki_zrodla_reguly"
+_POL_ZAPISZ_SKLADKA = "podatki_zapisz_skladka"
+_POL_EDEKLARACJE_WYSLIJ = "podatki_edeklaracje_wyslij_test"
+_POL_EDEKLARACJE_STATUS = "podatki_edeklaracje_status_test"
+
+#: Kolejność kolumn tabeli ewidencji — id trzymany w danych pierwszej
+#: kolumny (Qt.UserRole), nie pokazywany jako liczba do przepisywania.
+_KOL_WPLATY = ("Data przelewu", "Za okres", "Kwota", "Rodzaj", "Uwagi")
+
+#: Kolumny tabeli „Płatności" — świadomie BEZ kolumny „Rachunek"
+#: z prawdziwym numerem: `Zobowiazanie.instrukcja_rachunku` niesie
+#: zdanie zamiast numeru (`uslugi.podatki.dane_platnosci`), inaczej niż
+#: krok 6 kreatora „Rozliczenie miesiąca". `status` jest już gotowym
+#: polskim napisem z domeny — bez osobnej mapy etykiet.
+_KOL_PLATNOSCI = (
+    "Zobowiązanie",
+    "Kwota",
+    "Wpłacono",
+    "Do zapłaty",
+    "Termin płatności",
+    "Status",
+    "Odbiorca",
+    "Instrukcja dot. rachunku",
+)
+
+#: Kolumny karty „Jak obliczono składkę?” (makieta `14`,) — czwarta,
+#: bez nagłówka, niesie przycisk `Pokaż źródła ›` na wierszach, gdzie
+#: `RubrykaWyliczenia.klucz` jest niepuste (trzy pierwsze rubryki wg
+#: kontraktu). `setCellWidget`, nie `QTableWidgetItem` — to jedyny sposób
+#: osadzić przycisk W wierszu tabeli w Qt.
+_KOL_WYLICZENIE_SKLADKI = ("Rubryka", "Wartość", "Źródło reguły", "")
+
+#: Kolumny tabeli „Składka zdrowotna — miesiąc po miesiącu" (makieta `14`)
+#: — dosłownie z kontraktu, ten sam kształt co `WierszMiesiacaSkladki`.
+_KOL_MIESIACE_SKLADKI = (
+    "Miesiąc",
+    "Podstawa wymiaru",
+    "Stopa",
+    "Składka należna",
+    "Wpłacono",
+    "Do zapłaty",
+    "Termin płatności",
+    "Status płatności",
+)
+
+# Stan 3
+#: dwóch tabel tego ekranu, które NIE ładują się same: „Płatności"
+#: (`_POL_PLATNOSCI`) i „Jak obliczono składkę?" (`_POL_SKLADKA_ZDROWOTNA`)
+#: czekają na własny przycisk — `EkranPodatki.odswiez` ciągnie WYŁĄCZNIE
+#: ewidencję wpłat. Pusta ramka jest tu więc stanem długotrwałym, a nie
+#: chwilą między zleceniem a odpowiedzią, i bez zdania czyta się jak
+#: „policzone: nic do zapłaty" — czyli jako WARTOŚĆ, której zasada programu
+#: zabrania podstawiać pod brak danych.
+_ZDANIE_PLATNOSCI_NIEPOLICZONE = (
+    "Zobowiązania tego miesiąca nie są jeszcze policzone — wpisz miesiąc "
+    "(RRRR-MM) i kliknij „Pokaż płatności”. Pusta tabela nie znaczy „nic do "
+    "zapłaty”."
+)
+
+#: Ta sama tabela po zmianie ewidencji wpłat. `_uniewaznij_wyliczenia`
+#: czyści ją, bo „wpłacono" liczy się z tej samej ewidencji — bez zdania
+#: właściciel widziałby pustą tabelę tam, gdzie chwilę wcześniej były
+#: kwoty, i nie miałby jak odróżnić „wyzerowało się" od „nieaktualne".
+_ZDANIE_PLATNOSCI_NIEAKTUALNE = (
+    "Ewidencja wpłat zmieniła się — zobowiązania pokazane wcześniej są już "
+    "nieaktualne. Kliknij „Pokaż płatności” ponownie."
+)
+
+#: Karta „Jak obliczono składkę?" przed pierwszym przeliczeniem. Trzecie
+#: z trzech zdań stanu pustego wymienionych w kontrakcie
+#: — dwa pozostałe już są: tabela miesięczna
+#: (`_etykieta_miesiace_skladki_puste`) i karta wpłat
+#: (`_etykieta_podsumowanie_wplat`).
+_ZDANIE_WYLICZENIE_NIEPOLICZONE = (
+    "Składka za ten miesiąc nie jest jeszcze policzona — wpisz miesiąc "
+    "(RRRR-MM) i kliknij „Przelicz składkę”, żeby zobaczyć, z czego wynika "
+    "kwota."
+)
+
+#: Stan 1 (Ładowanie) ewidencji wpłat po przełączeniu podmiotu. W
+#: odróżnieniu od dwóch tabel wyżej ta JEST odświeżana kaskadą
+#: (`okno_glowne.py::_odswiez_dane` -> `EkranPodatki.odswiez`), więc
+#: prawdziwym zdaniem jest „wczytuję", nie „kliknij". Pułapka:
+#: puste podsumowanie w tym miejscu czytałoby się jak „sprawdzone, wpłat
+#: nie ma" o podmiocie, którego program jeszcze nie odczytał.
+_ZDANIE_WPLATY_WCZYTYWANIE = "Wczytywanie ewidencji wpłat…"
+
+#: Minimum, poniżej którego etykiety-podsumowania (`_etykieta_sumy` niżej)
+#: nie mają prawa spaść — tyle, ile trzeba na kilka znaków i wielokropek,
+#: żeby kolumna `QFormLayout` nigdy nie wymuszała więcej miejsca, niż
+#: naprawdę jest, ale etykieta nie znikała do zera. Ta sama wielkość rzędu
+#: co `styl.SZEROKOSC_MARKI_MIN` (56 px) dla marki w nagłówku — ten plik
+#: nie importuje `styl.py` po tę jedną stałą, żeby nie wiązać czterech
+#: niezależnych `QFormLayout` z zależnością, której nie potrzebują gdzie
+#: indziej.
+_SZEROKOSC_ETYKIETY_SUMY_MIN = 60
+
+
+def _etykieta_sumy(tekst: str) -> EtykietaElidowana:
+    """Pogrubiona etykieta „podsumowania" jednej sekcji `QFormLayout"
+: zmierzone `zrzuty_1180.py`-podobnym pomiarem NA 1180×820 Z
+    NAŁOŻONYM `styl.arkusz`, że cztery takie etykiety — „Zaliczka do
+    zapłaty (mikrorachunek)" (potrzeba 268 px, miała 228), „Do zapłaty
+    razem" (163 vs 111), „Składka zdrowotna do zapłaty" (237 vs 188) i
+    „Dopłata / zwrot" (152 vs 101) — są jedynymi uciętymi etykietami na
+    tym ekranie. Zwykły `QLabel` bez zawijania ucina tekst W POŁOWIE
+    ZNAKU, bez wielokropka i bez śladu, skąd wziąć resztę.
+
+    `powloka.EtykietaElidowana` już rozwiązuje dokładnie ten problem dla
+    marki w nagłówku okna — ta funkcja go tu WOŁA, nie odtwarza.
+    Pogrubienie idzie przez `QFont.setBold`, NIE przez `<b>...</b>`:
+    `EtykietaElidowana` mierzy i skraca własny tekst jako PROSTY napis
+    (`QFontMetrics.elidedText`), więc znaczniki HTML wewnątrz napisu
+    liczyłyby się jako widoczne znaki i mogłyby zostać przecięte
+    wielokropkiem w połowie tagu — ten sam napis wyglądałby wtedy jak
+    złamany kod, nie jak skrócone zdanie."""
+    etykieta = EtykietaElidowana(tekst, _SZEROKOSC_ETYKIETY_SUMY_MIN)
+    czcionka = etykieta.font()
+    czcionka.setBold(True)
+    etykieta.setFont(czcionka)
+    return etykieta
+
+
+def _wysokosc_tabeli(wiersze: int) -> int:
+    """Naprawa: wysokość N wierszy WPROST z tokenów
+    (`styl.WYSOKOSC_NAGLOWKA_TABELI`, `styl.WYSOKOSC_WIERSZA_TABELI` —
+    te same, których używa `powloka.zastosuj_wyglad_tabeli`), nie z
+    osobnej liczby pikseli dobranej na oko dla każdej z czterech tabel
+    tego ekranu. Zmiana `WYSOKOSC_WIERSZA_TABELI` w `styl.py` przesuwa
+    teraz te limity razem z resztą programu, zamiast zostawiać je w
+    tyle."""
+    return styl.WYSOKOSC_NAGLOWKA_TABELI + wiersze * styl.WYSOKOSC_WIERSZA_TABELI
+
+
+class EkranPodatki(QWidget):
+    def __init__(
+        self, cfg: Konfiguracja, watek: WatekBazy, stan: StanAplikacji, parent=None
+    ) -> None:
+        super().__init__(parent)
+        self._cfg = cfg
+        self._watek = watek
+        #: Powłoka okna — wiązana LENIWIE, przy pierwszym
+        #: zleceniu (patrz `dialogi.PowlokaEkranu`). Od tej pory każde
+        #: zlecenie idzie przez `self._kontekst.wyslij(self._watek, ...)`
+        #: zamiast `self._watek.wykonaj`, a każda odpowiedź jest
+        #: sprawdzana `przyjmij` — inaczej wynik zlecony dla podmiotu A
+        #: wpadałby na ekran opisany podmiotem B.
+        self._kontekst = PowlokaEkranu(
+            self, watek, cfg.firma_nip, self._podmiot_zmieniony
+        )
+        self._stan = stan
+
+        # Ten ekran ma najwięcej treści ze wszystkich: zaliczka, dwa
+        # zastrzeżenia prawne, ewidencja wpłat z tabelą i PIT-36L roczny.
+        # Bez przewijania `QFormLayout` zgniata rubryki do nieczytelnej
+        # kaszy, gdy okno jest niższe niż suma sekcji — sprawdzone zrzutem
+        # przy 1180x980. Zawartość idzie więc w `QScrollArea`, a nie wprost
+        # w widget.
+        uklad_zewnetrzny = QVBoxLayout(self)
+        uklad_zewnetrzny.setContentsMargins(0, 0, 0, 0)
+        przewijanie = QScrollArea()
+        przewijanie.setWidgetResizable(True)
+        przewijanie.setFrameShape(QScrollArea.Shape.NoFrame)
+        # Naprawa: `QScrollArea` z `widgetResizable=True` bierze swój
+        # `sizeHint` z zawartości (ten sam efekt co komentarz w
+        # `ksiegi_dziennik.py`/`ksiegi_plan_kont.py` — naprawa /, tam
+        # w poziomie). Tu w pionie: gdy treść po „Przelicz” urosła (rubryki
+        # ewidencji wpłat/PIT-36L wypełnione tekstem), ten sizeHint rósł
+        # razem z nią i ciągnął za sobą minimalny rozmiar całego okna przez
+        # `QStackedWidget` — mierzone 1180x868 zamiast budżetu 1180x820,
+        # mimo że treść i tak miała już przewijanie. `Ignored` w pionie każe
+        # layoutowi liczyć rozmiar wg `minimumSizeHint` (mały, stały —
+        # przewijanie ma sens tylko wtedy), nie wg zawartości.
+        przewijanie.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Ignored)
+        wnetrze = QWidget()
+        przewijanie.setWidget(wnetrze)
+        uklad_zewnetrzny.addWidget(przewijanie)
+
+        uklad = QVBoxLayout(wnetrze)
+        uklad.addWidget(naglowek_ekranu("Podatki"))
+
+        # --- Zaliczka PIT-36L narastająco ---
+
+        self._pole_miesiac = QLineEdit(QDate.currentDate().toString("yyyy-MM"))
+        self._pole_miesiac.setToolTip("Miesiąc, za który liczona jest zaliczka (format RRRR-MM).")
+        self._przycisk_przelicz = QPushButton("Przelicz zaliczkę")
+        self._przycisk_zapisz_zaliczke = QPushButton("Zapisz wydruk (.md)")
+        self._przycisk_zapisz_zaliczke.setEnabled(False)
+
+        pasek_miesiac = QHBoxLayout()
+        pasek_miesiac.addWidget(QLabel("Miesiąc (RRRR-MM):"))
+        pasek_miesiac.addWidget(self._pole_miesiac)
+        pasek_miesiac.addWidget(self._przycisk_przelicz)
+        pasek_miesiac.addStretch()
+        pasek_miesiac.addWidget(self._przycisk_zapisz_zaliczke)
+
+        self._etykieta_skladki_spoleczne = QLabel()
+        self._etykieta_skladki_spoleczne.setWordWrap(True)
+        self._etykieta_skladki_spoleczne.setObjectName("podatki_skladki_spoleczne_wyjasnienie")
+
+        self._etykieta_przychod = QLabel()
+        self._etykieta_koszty = QLabel()
+        self._etykieta_dochod = QLabel()
+        self._etykieta_skladka_zdrowotna_miesiac = QLabel()
+        self._etykieta_skladka_zdrowotna_narastajaco = QLabel()
+        self._etykieta_odliczenie = QLabel()
+        self._etykieta_zaliczka_narastajaco = QLabel()
+        self._etykieta_zaliczka_zaplacona = QLabel()
+        self._etykieta_zaliczka_do_zaplaty = QLabel()
+        self._etykieta_zaliczka_do_zaplaty.setObjectName("podatki_zaliczka_do_zaplaty")
+        self._etykieta_mikrorachunek = QLabel()
+        self._etykieta_mikrorachunek.setWordWrap(True)
+        self._etykieta_dra = QLabel()
+        self._etykieta_dra.setWordWrap(True)
+        self._etykieta_zastrzezenie_skladka = QLabel()
+        self._etykieta_zastrzezenie_skladka.setWordWrap(True)
+        self._etykieta_zastrzezenie_skladka.setObjectName(
+            "podatki_zastrzezenie_skladka_zdrowotna"
+        )
+        self._etykieta_zastrzezenie_zaliczki = QLabel()
+        self._etykieta_zastrzezenie_zaliczki.setWordWrap(True)
+        self._etykieta_zastrzezenie_zaliczki.setObjectName("podatki_zastrzezenie_zaliczki")
+
+        formularz_zaliczka = QFormLayout()
+        formularz_zaliczka.addRow("Przychód narastająco:", self._etykieta_przychod)
+        formularz_zaliczka.addRow("Koszty narastająco:", self._etykieta_koszty)
+        formularz_zaliczka.addRow("Dochód narastająco:", self._etykieta_dochod)
+        formularz_zaliczka.addRow("Składka zdrowotna (miesiąc):", self._etykieta_skladka_zdrowotna_miesiac)
+        formularz_zaliczka.addRow(
+            "Składka zdrowotna należna narastająco:",
+            self._etykieta_skladka_zdrowotna_narastajaco,
+        )
+        formularz_zaliczka.addRow(
+            "Odliczenie składki zdrowotnej (limit roczny):", self._etykieta_odliczenie
+        )
+        formularz_zaliczka.addRow("Zaliczka narastająco:", self._etykieta_zaliczka_narastajaco)
+        formularz_zaliczka.addRow("Zaliczka należna za poprzednie miesiące:", self._etykieta_zaliczka_zaplacona)
+        formularz_zaliczka.addRow(
+            _etykieta_sumy("Zaliczka do zapłaty (mikrorachunek):"),
+            self._etykieta_zaliczka_do_zaplaty,
+        )
+
+        grupa_zaliczka = QGroupBox("Zaliczka PIT-36L narastająco i DRA")
+        uklad_grupy_zaliczka = QVBoxLayout(grupa_zaliczka)
+        uklad_grupy_zaliczka.addLayout(pasek_miesiac)
+        uklad_grupy_zaliczka.addWidget(self._etykieta_skladki_spoleczne)
+        uklad_grupy_zaliczka.addLayout(formularz_zaliczka)
+        uklad_grupy_zaliczka.addWidget(self._etykieta_mikrorachunek)
+        uklad_grupy_zaliczka.addWidget(self._etykieta_dra)
+        uklad_grupy_zaliczka.addWidget(self._etykieta_zastrzezenie_skladka)
+        uklad_grupy_zaliczka.addWidget(self._etykieta_zastrzezenie_zaliczki)
+        uklad.addWidget(grupa_zaliczka)
+
+        # --- Płatności ---
+        #
+        # Świadomie NIE ten sam kształt co krok 6 kreatora „Rozliczenie
+        # miesiąca" (`gui.screens.platnosci_miesiaca.EkranPlatnosciMiesiaca`):
+        # tu w miejscu rachunku stoi zdanie (`Zobowiazanie.instrukcja_
+        # rachunku`), nie wyliczony numer, i `status` jest już gotowym
+        # polskim napisem z domeny, bez osobnej mapy etykiet — patrz
+        # `uslugi.podatki.dane_platnosci` i `gui.polecenia.pobierz_dane_
+        # platnosci` dla uzasadnienia. Różnicy między tymi dwoma miejscami
+        # nie wolno zacierać.
+
+        self._pole_miesiac_platnosci = QLineEdit(QDate.currentDate().toString("yyyy-MM"))
+        self._pole_miesiac_platnosci.setToolTip(
+            "Miesiąc, za który pokazywane są zobowiązania (format RRRR-MM)."
+        )
+        self._przycisk_pokaz_platnosci = QPushButton("Pokaż płatności")
+
+        pasek_platnosci = QHBoxLayout()
+        pasek_platnosci.addWidget(QLabel("Miesiąc (RRRR-MM):"))
+        pasek_platnosci.addWidget(self._pole_miesiac_platnosci)
+        pasek_platnosci.addWidget(self._przycisk_pokaz_platnosci)
+        pasek_platnosci.addStretch()
+
+        self._etykieta_do_zaplaty_razem = QLabel()
+        self._etykieta_po_terminie_razem = QLabel()
+        self._etykieta_uzgodnione_w_banku = QLabel()
+
+        formularz_platnosci_podsumowanie = QFormLayout()
+        formularz_platnosci_podsumowanie.addRow(
+            _etykieta_sumy("Do zapłaty razem:"), self._etykieta_do_zaplaty_razem
+        )
+        formularz_platnosci_podsumowanie.addRow(
+            "Po terminie razem:", self._etykieta_po_terminie_razem
+        )
+        formularz_platnosci_podsumowanie.addRow(
+            "Uzgodnione w banku:", self._etykieta_uzgodnione_w_banku
+        )
+
+        self._tabela_platnosci = QTableWidget(0, len(_KOL_PLATNOSCI))
+        self._tabela_platnosci.setHorizontalHeaderLabels(list(_KOL_PLATNOSCI))
+        self._tabela_platnosci.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self._tabela_platnosci.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self._tabela_platnosci.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self._tabela_platnosci.verticalHeader().setVisible(False)
+        self._tabela_platnosci.setMinimumHeight(_wysokosc_tabeli(1))
+        self._tabela_platnosci.setMaximumHeight(_wysokosc_tabeli(2))
+        zastosuj_wyglad_tabeli(self._tabela_platnosci)
+
+        self._etykieta_platnosci_puste = QLabel(_ZDANIE_PLATNOSCI_NIEPOLICZONE)
+        self._etykieta_platnosci_puste.setWordWrap(True)
+
+        grupa_platnosci = QGroupBox("Płatności")
+        uklad_grupy_platnosci = QVBoxLayout(grupa_platnosci)
+        uklad_grupy_platnosci.addLayout(pasek_platnosci)
+        uklad_grupy_platnosci.addLayout(formularz_platnosci_podsumowanie)
+        uklad_grupy_platnosci.addWidget(self._etykieta_platnosci_puste)
+        uklad_grupy_platnosci.addWidget(self._tabela_platnosci)
+        uklad.addWidget(grupa_platnosci)
+
+        # --- Składka zdrowotna i ZUS ---
+        #
+        # Wzorem sekcji „Płatności” wyżej: własne pole miesiąca,
+        # własny przycisk, własna tabela — NIE dzieli stanu z „Zaliczka”
+        # wyżej, mimo że obie czytają składkę tego samego miesiąca
+        # (`uslugi.podatki.dane_skladki_zdrowotnej` reużywa `dane_zaliczki`
+        # wewnątrz, ale to szczegół warstwy usług, nie powód, żeby dwie
+        # zakładki dzieliły jedno pole na ekranie).
+        #
+        # Świadomie NIE pokazuje tu drugi raz `wyjasnienie_skladek_
+        # spolecznych`/`zastrzezenie_skladka_zdrowotna` — to te same stałe
+        # napisy (`WYJASNIENIE_SKLADEK_SPOLECZNYCH_ZEROWYCH`, `deklaracja
+        # .ZASTRZEZENIE_SKLADKA_NALEZNA_NIE_ZAPLACONA`), już widoczne wyżej
+        # w sekcji „Zaliczka” — drugi egzemplarz tego samego zdania na tym
+        # samym ekranie byłby szumem, nie informacją.
+
+        self._pole_miesiac_skladka = QLineEdit(QDate.currentDate().toString("yyyy-MM"))
+        self._pole_miesiac_skladka.setToolTip(
+            "Miesiąc, za który liczona jest składka zdrowotna (format RRRR-MM)."
+        )
+        self._przycisk_przelicz_skladke = QPushButton("Przelicz składkę")
+        self._przycisk_zapisz_skladke = QPushButton("Drukuj podsumowanie")
+        self._przycisk_zapisz_skladke.setEnabled(False)
+
+        pasek_skladka = QHBoxLayout()
+        pasek_skladka.addWidget(QLabel("Miesiąc (RRRR-MM):"))
+        pasek_skladka.addWidget(self._pole_miesiac_skladka)
+        pasek_skladka.addWidget(self._przycisk_przelicz_skladke)
+        pasek_skladka.addStretch()
+        pasek_skladka.addWidget(self._przycisk_zapisz_skladke)
+
+        self._etykieta_skladka_do_zaplaty = QLabel()
+        self._etykieta_skladka_termin = QLabel()
+        self._etykieta_skladka_status = QLabel()
+
+        formularz_skladka_kafle = QFormLayout()
+        formularz_skladka_kafle.addRow(
+            _etykieta_sumy("Składka zdrowotna do zapłaty:"), self._etykieta_skladka_do_zaplaty
+        )
+        formularz_skladka_kafle.addRow("Termin płatności:", self._etykieta_skladka_termin)
+        formularz_skladka_kafle.addRow("Status płatności:", self._etykieta_skladka_status)
+
+        # Karta „Jak obliczono składkę?” — sześć rubryk, przy trzech z nich
+        # (`klucz` niepuste) przycisk `Pokaż źródła ›` osadzony w komórce.
+        self._tabela_wyliczenie_skladki = QTableWidget(0, len(_KOL_WYLICZENIE_SKLADKI))
+        self._tabela_wyliczenie_skladki.setHorizontalHeaderLabels(list(_KOL_WYLICZENIE_SKLADKI))
+        zastosuj_wyglad_tabeli(self._tabela_wyliczenie_skladki)
+        # Nadpisuje `SingleSelection` z `zastosuj_wyglad_tabeli` wyżej:
+        # ta tabela ma przyciski „Pokaż źródła ›” osadzone w komórkach
+        # (`setCellWidget`), nie potrzebuje zaznaczenia całego wiersza.
+        self._tabela_wyliczenie_skladki.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self._tabela_wyliczenie_skladki.verticalHeader().setVisible(False)
+        self._tabela_wyliczenie_skladki.setMinimumHeight(_wysokosc_tabeli(1))
+        self._tabela_wyliczenie_skladki.setMaximumHeight(_wysokosc_tabeli(3))
+        #: Ostatnie `wyliczenie` z `DaneSkladkiZdrowotnej` — czytane przez
+        #: `_pokaz_zrodla_skladki(indeks)` po kliknięciu przycisku w
+        #: wierszu (Qt nie niesie danych domenowych w samym przycisku).
+        self._wyliczenie_skladki: tuple = ()
+
+        self._etykieta_dra_skladka = QLabel()
+        self._etykieta_dra_skladka.setWordWrap(True)
+
+        self._etykieta_wyliczenie_skladki_puste = QLabel()
+        self._etykieta_wyliczenie_skladki_puste.setWordWrap(True)
+
+        grupa_wyliczenie_skladki = QGroupBox("Jak obliczono składkę? / DRA")
+        uklad_grupy_wyliczenie_skladki = QVBoxLayout(grupa_wyliczenie_skladki)
+        uklad_grupy_wyliczenie_skladki.addLayout(pasek_skladka)
+        uklad_grupy_wyliczenie_skladki.addLayout(formularz_skladka_kafle)
+        uklad_grupy_wyliczenie_skladki.addWidget(self._etykieta_wyliczenie_skladki_puste)
+        uklad_grupy_wyliczenie_skladki.addWidget(self._tabela_wyliczenie_skladki)
+        uklad_grupy_wyliczenie_skladki.addWidget(self._etykieta_dra_skladka)
+
+        self._etykieta_miesiace_skladki_puste = QLabel()
+        self._etykieta_miesiace_skladki_puste.setWordWrap(True)
+        self._etykieta_miesiace_skladki_puste.setVisible(False)
+        self._tabela_miesiace_skladki = QTableWidget(0, len(_KOL_MIESIACE_SKLADKI))
+        self._tabela_miesiace_skladki.setHorizontalHeaderLabels(list(_KOL_MIESIACE_SKLADKI))
+        self._tabela_miesiace_skladki.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self._tabela_miesiace_skladki.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self._tabela_miesiace_skladki.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self._tabela_miesiace_skladki.verticalHeader().setVisible(False)
+        self._tabela_miesiace_skladki.setMinimumHeight(_wysokosc_tabeli(2))
+        self._tabela_miesiace_skladki.setMaximumHeight(_wysokosc_tabeli(4))
+        zastosuj_wyglad_tabeli(self._tabela_miesiace_skladki)
+
+        grupa_skladka_zdrowotna = QGroupBox("Składka zdrowotna i ZUS")
+        uklad_grupy_skladka_zdrowotna = QVBoxLayout(grupa_skladka_zdrowotna)
+        uklad_grupy_skladka_zdrowotna.addWidget(grupa_wyliczenie_skladki)
+        uklad_grupy_skladka_zdrowotna.addWidget(QLabel("Składka zdrowotna — miesiąc po miesiącu:"))
+        uklad_grupy_skladka_zdrowotna.addWidget(self._etykieta_miesiace_skladki_puste)
+        uklad_grupy_skladka_zdrowotna.addWidget(self._tabela_miesiace_skladki)
+        uklad.addWidget(grupa_skladka_zdrowotna)
+        # --- plik DRA w KEDU 5.7 (panel w osobnym module) ---
+        self.panel_dra_kedu = PanelDraKedu(cfg, watek)
+        uklad.addWidget(self.panel_dra_kedu)
+
+        # --- PIT-36L roczny ---
+
+        self._selektor_rok_pit36l = QSpinBox()
+        self._selektor_rok_pit36l.setRange(2020, 2100)
+        self._selektor_rok_pit36l.setValue(stan.rok_podatkowy)
+        self._przycisk_pit36l = QPushButton("Policz PIT-36L roczny")
+        self._przycisk_zapisz_pit36l = QPushButton("Zapisz wydruk (.md)")
+        self._przycisk_zapisz_pit36l.setEnabled(False)
+
+        pasek_pit36l = QHBoxLayout()
+        pasek_pit36l.addWidget(QLabel("Rok:"))
+        pasek_pit36l.addWidget(self._selektor_rok_pit36l)
+        pasek_pit36l.addWidget(self._przycisk_pit36l)
+        pasek_pit36l.addStretch()
+        pasek_pit36l.addWidget(self._przycisk_zapisz_pit36l)
+
+        self._etykieta_przychod_roczny = QLabel()
+        self._etykieta_koszty_roczne = QLabel()
+        self._etykieta_remanent_poczatkowy = QLabel()
+        self._etykieta_remanent_koncowy = QLabel()
+        self._etykieta_korekta_remanentowa = QLabel()
+        self._etykieta_dochod_roczny = QLabel()
+        self._etykieta_skladka_roczna = QLabel()
+        self._etykieta_podstawa_opodatkowania = QLabel()
+        self._etykieta_podatek_nalezny = QLabel()
+        self._etykieta_zaliczki_nalezne_rocznie = QLabel()
+        self._etykieta_zaliczki_zaplacone_rocznie = QLabel()
+        self._etykieta_skladka_roczna_zaplacona = QLabel()
+        self._etykieta_kwota_doplata = QLabel()
+        self._etykieta_kwota_doplata.setObjectName("podatki_pit36l_kwota_doplata")
+
+        formularz_pit36l = QFormLayout()
+        formularz_pit36l.addRow("Przychód roczny:", self._etykieta_przychod_roczny)
+        formularz_pit36l.addRow("Koszty roczne:", self._etykieta_koszty_roczne)
+        formularz_pit36l.addRow("Remanent początkowy:", self._etykieta_remanent_poczatkowy)
+        formularz_pit36l.addRow("Remanent końcowy:", self._etykieta_remanent_koncowy)
+        formularz_pit36l.addRow("Korekta remanentowa:", self._etykieta_korekta_remanentowa)
+        formularz_pit36l.addRow("Dochód roczny:", self._etykieta_dochod_roczny)
+        formularz_pit36l.addRow(
+            "Składka zdrowotna należna za miesiące roku kalendarzowego:",
+            self._etykieta_skladka_roczna,
+        )
+        formularz_pit36l.addRow(
+            "Składka zdrowotna zapłacona (ewidencja):",
+            self._etykieta_skladka_roczna_zaplacona,
+        )
+        formularz_pit36l.addRow("Podstawa opodatkowania:", self._etykieta_podstawa_opodatkowania)
+        formularz_pit36l.addRow("Podatek należny roczny:", self._etykieta_podatek_nalezny)
+        formularz_pit36l.addRow(
+            "Zaliczki należne za rok:", self._etykieta_zaliczki_nalezne_rocznie
+        )
+        formularz_pit36l.addRow(
+            "Zaliczki zapłacone (ewidencja):", self._etykieta_zaliczki_zaplacone_rocznie
+        )
+        formularz_pit36l.addRow(_etykieta_sumy("Dopłata / zwrot:"), self._etykieta_kwota_doplata)
+
+        # --- Ewidencja wpłat ---
+        #
+        # Ta sekcja jest źródłem liczb "ZAPŁACONE" wykazanych wyżej.
+        # Stoi między zaliczką a zeznaniem rocznym celowo: to jedyne
+        # miejsce na tym ekranie, gdzie użytkownik coś WPISUJE, i ma
+        # sąsiadować z rubrykami, na które wpisanie wpływa.
+
+        self._wybor_rodzaju_wplaty = QComboBox()
+        self._pole_data_wplaty = QLineEdit()
+        self._pole_data_wplaty.setPlaceholderText("RRRR-MM-DD (dzień przelewu)")
+        self._pole_okres_wplaty = QLineEdit()
+        self._pole_okres_wplaty.setPlaceholderText("RRRR-MM (za jaki miesiąc)")
+        self._pole_kwota_wplaty = QLineEdit()
+        self._pole_kwota_wplaty.setPlaceholderText("np. 432,54")
+        self._pole_uwagi_wplaty = QLineEdit()
+        self._pole_uwagi_wplaty.setPlaceholderText("uwagi (nieobowiązkowe)")
+        self._przycisk_zapisz_wplate = QPushButton("Zapisz wpłatę")
+        self._przycisk_usun_wplate = QPushButton("Usuń zaznaczoną")
+        self._przycisk_odswiez_wplaty = QPushButton("Odśwież")
+
+        formularz_wplaty = QFormLayout()
+        formularz_wplaty.addRow("Rodzaj:", self._wybor_rodzaju_wplaty)
+        formularz_wplaty.addRow("Data przelewu:", self._pole_data_wplaty)
+        formularz_wplaty.addRow("Za okres:", self._pole_okres_wplaty)
+        formularz_wplaty.addRow("Kwota:", self._pole_kwota_wplaty)
+        formularz_wplaty.addRow("Uwagi:", self._pole_uwagi_wplaty)
+
+        pasek_wplaty = QHBoxLayout()
+        pasek_wplaty.addWidget(self._przycisk_zapisz_wplate)
+        pasek_wplaty.addWidget(self._przycisk_usun_wplate)
+        pasek_wplaty.addStretch()
+        pasek_wplaty.addWidget(self._przycisk_odswiez_wplaty)
+
+        self._tabela_wplat = QTableWidget(0, len(_KOL_WPLATY))
+        self._tabela_wplat.setHorizontalHeaderLabels(list(_KOL_WPLATY))
+        self._tabela_wplat.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self._tabela_wplat.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self._tabela_wplat.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self._tabela_wplat.verticalHeader().setVisible(False)
+        self._tabela_wplat.setMinimumHeight(_wysokosc_tabeli(2))
+        self._tabela_wplat.setMaximumHeight(_wysokosc_tabeli(3))
+        zastosuj_wyglad_tabeli(self._tabela_wplat)
+
+        # Naprawa (wariant b): jedyna z czterech tabel tego ekranu
+        # z PRAWDZIWYM cyklem pusto/pełno — `pobierz_ewidencje_wplat`
+        # naprawdę potrafi zwrócić `pozycje=` (rok bez ani jednej
+        # zapisanej wpłaty), w odróżnieniu od `_tabela_platnosci`/
+        # `_tabela_wyliczenie_skladki` (patrz komentarz w docstringu
+        # modułu — te dwie zawsze wracają z danymi, gałąź "wynik pusty"
+        # byłaby tam martwym kodem). Tu reguła `empty_table_replaced_by_
+        # guidance` ma więc CO robić: pusta ramka + zdanie POD nią idzie
+        # w `PustyStan` (wzorzec `ksiegi_dziennik.py:158-162,264-270`).
+        self._pusty_stan_wplat = PustyStan(stan=STAN_INFORMACJA, ilustracja="pusty-dokumenty")
+        self._stos_wplat = QStackedWidget()
+        self._stos_wplat.addWidget(self._tabela_wplat)
+        self._stos_wplat.addWidget(self._pusty_stan_wplat)
+
+        self._etykieta_podsumowanie_wplat = QLabel(_ZDANIE_WPLATY_WCZYTYWANIE)
+        self._etykieta_podsumowanie_wplat.setWordWrap(True)
+        self._etykieta_podsumowanie_wplat.setObjectName("podatki_podsumowanie_wplat")
+
+        grupa_wplaty = QGroupBox("Ewidencja wpłat — źródło kwot „ZAPŁACONE”")
+        uklad_grupy_wplaty = QVBoxLayout(grupa_wplaty)
+        uklad_grupy_wplaty.addLayout(formularz_wplaty)
+        uklad_grupy_wplaty.addLayout(pasek_wplaty)
+        uklad_grupy_wplaty.addWidget(self._stos_wplat)
+        uklad_grupy_wplaty.addWidget(self._etykieta_podsumowanie_wplat)
+        uklad.addWidget(grupa_wplaty)
+
+        grupa_pit36l = QGroupBox("PIT-36L roczny")
+        uklad_grupy_pit36l = QVBoxLayout(grupa_pit36l)
+        uklad_grupy_pit36l.addLayout(pasek_pit36l)
+        uklad_grupy_pit36l.addLayout(formularz_pit36l)
+
+        # --- Bramka e-Deklaracji, środowisko TESTOWE ---
+        # Te same funkcje co `edeklaracje wyslij|status`; środowisko na
+        # sztywno testowe w adapterze. Numer referencyjny dokumentu w toku
+        # (i jego plik) pamiętany do „Sprawdź status”; kwoty
+        # autoryzującej ekran nie pamięta.
+        self._przycisk_edeklaracje_wyslij = QPushButton("Wyślij do bramki testowej e-Deklaracji…")
+        self._przycisk_edeklaracje_status = QPushButton("Sprawdź status w bramce testowej")
+        self._przycisk_edeklaracje_status.setEnabled(False)
+        self._etykieta_edeklaracje = QLabel(NIE_JEST_ZLOZENIEM)
+        self._etykieta_edeklaracje.setWordWrap(True)
+        self._etykieta_edeklaracje.setObjectName("podatki_edeklaracje_wynik")
+        self._edeklaracje_w_toku: tuple[str, Path, str] | None = None
+        self._edeklaracje_plik: tuple[Path, str] | None = None
+        pasek_edeklaracji = QHBoxLayout()
+        pasek_edeklaracji.addWidget(self._przycisk_edeklaracje_wyslij)
+        pasek_edeklaracji.addWidget(self._przycisk_edeklaracje_status)
+        pasek_edeklaracji.addStretch()
+        uklad_grupy_pit36l.addLayout(pasek_edeklaracji)
+        uklad_grupy_pit36l.addWidget(self._etykieta_edeklaracje)
+        uklad.addWidget(grupa_pit36l)
+        # --- plik XML zeznania PIT-36L (panel w osobnym module) ---
+        self.panel_xml_pit36l = PanelXmlPit36l(cfg, watek, stan.rok_podatkowy)
+        uklad.addWidget(self.panel_xml_pit36l)
+        # --- wysyłka testowa świeżo zapisanego pliku (ten sam dialog co wyżej) ---
+        self._plik_xml_do_wyslania: ZeznaniePit36LXml | None = None
+        # Stan „wysyłka wolna” trzymany jawnie: `isEnabled` jest fałszem także
+        # przy wyłączonym przodku, więc nie nadaje się na źródło prawdy.
+        self._wysylka_edeklaracji_wolna = True
+        self._przycisk_wyslij_xml = QPushButton("Wyślij ten plik do bramki testowej…")
+        self._przycisk_wyslij_xml.setObjectName("pit36l_xml_wyslij_testowo")
+        self._przycisk_wyslij_xml.setEnabled(False)
+        self.panel_xml_pit36l.dodaj_akcje(self._przycisk_wyslij_xml)
+        self.panel_xml_pit36l.plik_gotowy.connect(self._plik_xml_gotowy)
+        self.panel_xml_pit36l.plik_uniewazniony.connect(self._plik_xml_uniewazniony)
+        self._przycisk_wyslij_xml.clicked.connect(self._wyslij_plik_xml_do_bramki)
+        uklad.addStretch()
+
+        self._przycisk_przelicz.clicked.connect(self._przelicz_zaliczke)
+        self._przycisk_zapisz_zaliczke.clicked.connect(self._zapisz_wydruk_zaliczki)
+        self._przycisk_pit36l.clicked.connect(self._policz_pit36l)
+        self._przycisk_zapisz_pit36l.clicked.connect(self._zapisz_wydruk_pit36l)
+        self._przycisk_edeklaracje_wyslij.clicked.connect(self._wyslij_edeklaracje_test)
+        self._przycisk_edeklaracje_status.clicked.connect(self._sprawdz_status_edeklaracji)
+        self._przycisk_zapisz_wplate.clicked.connect(self._zapisz_wplate)
+        self._przycisk_usun_wplate.clicked.connect(self._usun_wplate)
+        self._przycisk_odswiez_wplaty.clicked.connect(self._odswiez_wplaty)
+        self._przycisk_pokaz_platnosci.clicked.connect(self._pobierz_platnosci)
+        self._przycisk_przelicz_skladke.clicked.connect(self._przelicz_skladke)
+        self._przycisk_zapisz_skladke.clicked.connect(self._zapisz_wydruk_skladki)
+
+        self._watek.wynik_gotowy.connect(self._wynik_gotowy)
+        router = self._watek.router_bledow
+        router.zarejestruj(_POL_ZALICZKA, self._blad)
+        router.zarejestruj(_POL_ZAPISZ_ZALICZKA, self._blad)
+        router.zarejestruj(_POL_PIT36L, self._blad)
+        router.zarejestruj(_POL_ZAPISZ_PIT36L, self._blad)
+        router.zarejestruj(_POL_WPLATY_LISTA, self._blad)
+        router.zarejestruj(_POL_WPLATA_ZAPISZ, self._blad)
+        router.zarejestruj(_POL_WPLATA_USUN, self._blad)
+        router.zarejestruj(_POL_PLATNOSCI, self._blad)
+        router.zarejestruj(_POL_SKLADKA_ZDROWOTNA, self._blad)
+        router.zarejestruj(_POL_ZRODLA_REGULY, self._blad)
+        router.zarejestruj(_POL_ZAPISZ_SKLADKA, self._blad)
+        router.zarejestruj(_POL_EDEKLARACJE_WYSLIJ, self._blad)
+        router.zarejestruj(_POL_EDEKLARACJE_STATUS, self._blad)
+
+        self._wyczysc_pola()
+
+    def _wyczysc_pola(self) -> None:
+        for etykieta in (
+            self._etykieta_przychod,
+            self._etykieta_koszty,
+            self._etykieta_dochod,
+            self._etykieta_skladka_zdrowotna_miesiac,
+            self._etykieta_skladka_zdrowotna_narastajaco,
+            self._etykieta_odliczenie,
+            self._etykieta_zaliczka_narastajaco,
+            self._etykieta_zaliczka_zaplacona,
+            self._etykieta_zaliczka_do_zaplaty,
+            self._etykieta_mikrorachunek,
+            self._etykieta_dra,
+            self._etykieta_skladki_spoleczne,
+            self._etykieta_zastrzezenie_skladka,
+            self._etykieta_zastrzezenie_zaliczki,
+            self._etykieta_przychod_roczny,
+            self._etykieta_koszty_roczne,
+            self._etykieta_remanent_poczatkowy,
+            self._etykieta_remanent_koncowy,
+            self._etykieta_korekta_remanentowa,
+            self._etykieta_dochod_roczny,
+            self._etykieta_skladka_roczna,
+            self._etykieta_podstawa_opodatkowania,
+            self._etykieta_podatek_nalezny,
+            self._etykieta_zaliczki_nalezne_rocznie,
+            self._etykieta_zaliczki_zaplacone_rocznie,
+            self._etykieta_skladka_roczna_zaplacona,
+            self._etykieta_kwota_doplata,
+            self._etykieta_do_zaplaty_razem,
+            self._etykieta_po_terminie_razem,
+            self._etykieta_uzgodnione_w_banku,
+            self._etykieta_skladka_do_zaplaty,
+            self._etykieta_skladka_termin,
+            self._etykieta_skladka_status,
+        ):
+            etykieta.setText("—")
+        self._etykieta_dra_skladka.setText("")
+        self._tabela_wyliczenie_skladki.setRowCount(0)
+        # Stan 3 karty „Jak obliczono składkę?" — ta metoda jest JEDYNYM
+        # miejscem, które czyści tę tabelę (z `__init__` i z
+        # `_podmiot_zmieniony`/`_uniewaznij_wyliczenia`), więc zdanie
+        # stanu pustego należy tutaj, a nie w każdym z wołających osobno.
+        self._etykieta_wyliczenie_skladki_puste.setText(_ZDANIE_WYLICZENIE_NIEPOLICZONE)
+        self._wyliczenie_skladki = ()
+        self._tabela_miesiace_skladki.setRowCount(0)
+        self._etykieta_miesiace_skladki_puste.setVisible(False)
+
+    # --- akcje ---
+
+    def _przelicz_zaliczke(self) -> None:
+        miesiac = self._pole_miesiac.text().strip()
+        if not miesiac:
+            QMessageBox.warning(self, "Brak danych", "Podaj miesiąc (RRRR-MM).")
+            return
+        rok = int(miesiac[:4]) if len(miesiac) >= 4 and miesiac[:4].isdigit() else None
+        if rok is not None and not czy_dostepne(rok):
+            QMessageBox.warning(
+                self,
+                "Stawki niedostępne",
+                f"Brak zakodowanych stawek podatkowych dla roku {rok} — zaliczka dla tego "
+                "roku nie może zostać policzona, dopóki stawki nie zostaną dodane.",
+            )
+            return
+        self._przycisk_przelicz.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek, _POL_ZALICZKA, polecenia.pobierz_dane_zaliczki, miesiac
+        )
+
+    def _zapisz_wydruk_zaliczki(self) -> None:
+        miesiac = self._pole_miesiac.text().strip()
+        if not miesiac:
+            return
+        self._przycisk_zapisz_zaliczke.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek, _POL_ZAPISZ_ZALICZKA, polecenia.zapisz_wydruk_zaliczki, miesiac
+        )
+
+    def _pobierz_platnosci(self) -> None:
+        miesiac = self._pole_miesiac_platnosci.text().strip()
+        if not miesiac:
+            QMessageBox.warning(self, "Brak danych", "Podaj miesiąc (RRRR-MM).")
+            return
+        self._przycisk_pokaz_platnosci.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek, _POL_PLATNOSCI, polecenia.pobierz_dane_platnosci, miesiac
+        )
+
+    def _przelicz_skladke(self) -> None:
+        miesiac = self._pole_miesiac_skladka.text().strip()
+        if not miesiac:
+            QMessageBox.warning(self, "Brak danych", "Podaj miesiąc (RRRR-MM).")
+            return
+        rok = int(miesiac[:4]) if len(miesiac) >= 4 and miesiac[:4].isdigit() else None
+        if rok is not None and not czy_dostepne(rok):
+            QMessageBox.warning(
+                self,
+                "Stawki niedostępne",
+                f"Brak zakodowanych stawek podatkowych dla roku {rok} — składka dla tego "
+                "roku nie może zostać policzona, dopóki stawki nie zostaną dodane.",
+            )
+            return
+        self._przycisk_przelicz_skladke.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_SKLADKA_ZDROWOTNA,
+            polecenia.pobierz_dane_skladki_zdrowotnej,
+            miesiac,
+        )
+
+    def _pokaz_zrodla_skladki(self, indeks: int) -> None:
+        """Wołane z przycisku `Pokaż źródła ›` osadzonego w wierszu
+        `indeks` tabeli wyliczenia — `self._wyliczenie_skladki[indeks]
+        .klucz` niesie to, czego `RubrykaWyliczenia` sama nie umie
+        odtworzyć w GUI (patrz `gui.polecenia.pobierz_regule_
+        obowiazujaca`: klucz pierwszej rubryki zależy od profilu
+        podatkowego miesiąca, nie jest stałą)."""
+        miesiac = self._pole_miesiac_skladka.text().strip()
+        if indeks >= len(self._wyliczenie_skladki) or not miesiac:
+            return
+        klucz = self._wyliczenie_skladki[indeks].klucz
+        if not klucz:
+            return
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZRODLA_REGULY,
+            polecenia.pobierz_regule_obowiazujaca,
+            klucz,
+            miesiac,
+        )
+
+    def _zapisz_wydruk_skladki(self) -> None:
+        miesiac = self._pole_miesiac_skladka.text().strip()
+        if not miesiac:
+            return
+        self._przycisk_zapisz_skladke.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek, _POL_ZAPISZ_SKLADKA, polecenia.zapisz_wydruk_skladki, miesiac
+        )
+
+    def odswiez(self) -> None:
+        """Ciągnie ewidencję wpłat. Wołane przez `OknoGlowne` po starcie
+        wątku bazy — ten sam wzorzec, co `EkranKontrahenci.odswiez` i
+        `EkranSrodkiTrwale.odswiez`. Konstruktor widgetu NIE zleca pracy:
+        w chwili jego wywołania wątek bazy nie musi jeszcze działać, a
+        ekran zbudowany w teście nie ma zlecać niczego sam z siebie.
+
+        Lista rodzajów wpłat też przychodzi tędy, z domeny (`uslugi.podatki
+        .dane_ewidencji_wplat`) — kody techniczne mieszkają w
+        `podatki.wplaty`, okno ich nie powiela własnym literałem."""
+        self._odswiez_wplaty()
+
+    def _podmiot_zmieniony(self, entity_id: str) -> None:
+        """Przełączenie podmiotu czyści ekran NATYCHMIAST, do stanu
+        identycznego z tym zaraz po zbudowaniu widgetu: wyliczenia
+        zaliczki i PIT-36L wracają do „—" (`_wyczysc_pola`, ten sam
+        stan co przed pierwszym przeliczeniem), przyciski zapisu wydruku
+        wyłączają się (tak jak w `__init__`, zanim jest co zapisać), a
+        ewidencja wpłat pustoszeje. `OknoGlowne._odswiez_dane` zleca
+        odświeżenie ewidencji zaraz potem, ale odpowiedź przyjdzie
+        dopiero za chwilę — przez tę chwilę pod nazwą nowego podmiotu
+        leżałyby wyliczenia i wpłaty poprzedniego.
+
+        Przyciski akcji odczytowych są tu jawnie WŁĄCZANE, nie tylko dane
+        czyszczone — ten sam defekt i ta sama łata, co
+        `EkranVatJpk._podmiot_zmieniony` (`tests/
+        test_gui_vat_jpk_sygnal_zwrotny.py::
+        test_zalegla_odpowiedz_nie_zostawia_martwego_przycisku`): jeżeli
+        podmiot przełączy się w trakcie zlecenia w locie (np. `Przelicz
+        zaliczkę` wysłane, odpowiedź jeszcze nie wróciła), `_wynik_gotowy`
+        odrzuci zaległą odpowiedź PIERWSZĄ instrukcją metody
+        (`self._kontekst.przyjmij(id_polecenia)` zwraca `False`) — czyli
+        PRZED liniami, które z powrotem włączają przycisk wyłączony na
+        czas liczenia. Bez tego przywrócenia tutaj przycisk zostawałby
+        martwy na stałe, a użytkownik nie dostawałby żadnego sygnału: ani
+        wyniku, ani błędu, ani zmiany stanu."""
+        self._wyczysc_pola()
+        self._przycisk_zapisz_zaliczke.setEnabled(False)
+        self._przycisk_zapisz_pit36l.setEnabled(False)
+        self._przycisk_zapisz_skladke.setEnabled(False)
+        self._przycisk_przelicz.setEnabled(True)
+        self._przycisk_pit36l.setEnabled(True)
+        self._przycisk_przelicz_skladke.setEnabled(True)
+        self._przycisk_pokaz_platnosci.setEnabled(True)
+        self._przycisk_odswiez_wplaty.setEnabled(True)
+        self._przycisk_zapisz_wplate.setEnabled(True)
+        self._przycisk_usun_wplate.setEnabled(True)
+        # Numer referencyjny bramki należy do podmiotu, który go wysłał.
+        self._edeklaracje_w_toku = None
+        self._edeklaracje_plik = None
+        self._wlacz_wysylke_edeklaracji(True)
+        self._przycisk_edeklaracje_status.setEnabled(False)
+        self._etykieta_edeklaracje.setText(NIE_JEST_ZLOZENIEM)
+        self._tabela_wplat.setRowCount(0)
+        self._stos_wplat.setCurrentWidget(self._tabela_wplat)
+        # Trzy tabele, trzy RÓŻNE przyczyny pustki po przełączeniu
+        # podmiotu — i trzy różne zdania.
+        # Ewidencja wpłat jedzie kaskadą `OknoGlowne._odswiez_dane` ->
+        # `odswiez`, więc jej zdaniem jest „wczytuję"; tabela płatności
+        # czeka na własny przycisk, więc jej zdaniem jest „kliknij".
+        # Puste `setText("")` w obu miejscach (tak było) czytało się jak
+        # „sprawdzone, nic nie ma" o podmiocie, którego program jeszcze
+        # nie odczytał — pułapka.
+        self._etykieta_podsumowanie_wplat.setText(_ZDANIE_WPLATY_WCZYTYWANIE)
+        self._tabela_platnosci.setRowCount(0)
+        self._etykieta_platnosci_puste.setText(_ZDANIE_PLATNOSCI_NIEPOLICZONE)
+
+    def _odswiez_wplaty(self) -> None:
+        self._przycisk_odswiez_wplaty.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_WPLATY_LISTA,
+            polecenia.pobierz_ewidencje_wplat,
+            self._stan.rok_podatkowy,
+        )
+
+    def _zapisz_wplate(self) -> None:
+        rodzaj = self._wybor_rodzaju_wplaty.currentData()
+        if rodzaj is None:
+            # Lista jeszcze się nie wypełniła (pierwsze odświeżenie w toku)
+            # — cichy powrót jest tu poprawny: nie ma czego zapisać, a
+            # okno komunikatu straszyłoby bez powodu.
+            return
+        self._przycisk_zapisz_wplate.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_WPLATA_ZAPISZ,
+            polecenia.zapisz_wplate,
+            rodzaj,
+            self._pole_data_wplaty.text(),
+            self._pole_okres_wplaty.text(),
+            self._pole_kwota_wplaty.text(),
+            self._pole_uwagi_wplaty.text(),
+            opis=(
+                f"Zapis wpłaty: {self._wybor_rodzaju_wplaty.currentText()} "
+                f"za okres {self._pole_okres_wplaty.text()}"
+            ),
+        )
+
+    def _usun_wplate(self) -> None:
+        wiersz = self._tabela_wplat.currentRow()
+        if wiersz < 0:
+            QMessageBox.warning(
+                self, "Nic nie zaznaczono", "Zaznacz w tabeli wpłatę do usunięcia."
+            )
+            return
+        element = self._tabela_wplat.item(wiersz, 0)
+        if element is None:
+            return
+        id_wplaty = element.data(Qt.ItemDataRole.UserRole)
+        odpowiedz = QMessageBox.question(
+            self,
+            "Usunąć wpłatę?",
+            "Usunięcie wpisu zmieni odliczenie składki zdrowotnej i kwotę "
+            "zaliczki do zapłaty. Usunąć?",
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
+        self._przycisk_usun_wplate.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_WPLATA_USUN,
+            polecenia.usun_wplate,
+            int(id_wplaty),
+            opis=f"Usunięcie wpłaty podatku (id {int(id_wplaty)})",
+        )
+
+    def _policz_pit36l(self) -> None:
+        rok = self._selektor_rok_pit36l.value()
+        if not czy_dostepne(rok):
+            QMessageBox.warning(
+                self,
+                "Stawki niedostępne",
+                f"Brak zakodowanych stawek podatkowych dla roku {rok}.",
+            )
+            return
+        self._przycisk_pit36l.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek, _POL_PIT36L, polecenia.pobierz_dane_pit36l_roczny, rok
+        )
+
+    def _zapisz_wydruk_pit36l(self) -> None:
+        rok = self._selektor_rok_pit36l.value()
+        self._przycisk_zapisz_pit36l.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek, _POL_ZAPISZ_PIT36L, polecenia.zapisz_wydruk_pit36l, rok
+        )
+
+    def _wlacz_wysylke_edeklaracji(self, wlaczona: bool) -> None:
+        """Oba przyciski wysyłki testowej naraz: przycisk przy pliku XML
+        (F-C) jest dodatkowo nieaktywny, dopóki panel nie ma gotowego pliku."""
+        self._wysylka_edeklaracji_wolna = wlaczona
+        self._przycisk_edeklaracje_wyslij.setEnabled(wlaczona)
+        self._przycisk_wyslij_xml.setEnabled(wlaczona and self._plik_xml_do_wyslania is not None)
+
+    def _plik_xml_gotowy(self, wynik: ZeznaniePit36LXml) -> None:
+        self._plik_xml_do_wyslania = wynik
+        self._wlacz_wysylke_edeklaracji(self._wysylka_edeklaracji_wolna)
+
+    def _plik_xml_uniewazniony(self) -> None:
+        self._plik_xml_do_wyslania = None
+        self._wlacz_wysylke_edeklaracji(self._wysylka_edeklaracji_wolna)
+
+    def _wyslij_plik_xml_do_bramki(self) -> None:
+        plik = self._plik_xml_do_wyslania
+        if plik is None:
+            return
+        self._wyslij_edeklaracje_test_pliku(plik.rok, plik.sciezka, plik.sha256)
+
+    def _wyslij_edeklaracje_test(self) -> None:
+        self._wyslij_edeklaracje_test_pliku(self._selektor_rok_pit36l.value(), None)
+
+    def _wyslij_edeklaracje_test_pliku(
+        self, rok: int, plik_startowy: Path | None, sha256: str | None = None
+    ) -> None:
+        """Wspólna ścieżka obu przycisków: ten sam dialog (kwota tylko w
+        nim), to samo polecenie i ten sam wynik na ekranie. `plik_startowy`
+        wpisuje plik z panelu XML; bez niego użytkownik wybiera go ręcznie.
+        `sha256` to skrót pliku z panelu: idzie do polecenia jako
+        `oczekiwany_sha256` (plik wygenerowany ponownie poza panelem nie
+        zostanie wysłany), ale tylko gdy użytkownik nie zmienił ścieżki."""
+        dialog = WysylkaTestowaEDeklaracjiDialog(
+            rok_zeznania=rok,
+            rok_kwoty=polecenia.rok_kwoty_autoryzujacej_edeklaracji(QDate.currentDate().year()),
+            katalog_startowy=self._cfg.sciezka("biezace") / str(rok) / "deklaracje",
+            plik_startowy=plik_startowy,
+            parent=self,
+        )
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        sciezka, okres = dialog.sciezka_xml(), dialog.okres()
+        if sciezka != plik_startowy:
+            sha256 = None
+        self._wlacz_wysylke_edeklaracji(False)
+        self._przycisk_edeklaracje_status.setEnabled(False)
+        self._edeklaracje_w_toku = None
+        self._edeklaracje_plik = (sciezka, okres)
+        self._etykieta_edeklaracje.setText(f"Wysyłanie {sciezka.name} do bramki testowej…\n{NIE_JEST_ZLOZENIEM}")
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_EDEKLARACJE_WYSLIJ,
+            polecenia.wyslij_zeznanie_testowo_edeklaracje,
+            sciezka,
+            kwota_przychodu=dialog.kwota_przychodu(),
+            okres=okres,
+            sha256=sha256,
+            opis=f"okno: wysyłka zeznania {sciezka.name} do bramki testowej e-Deklaracji",
+        )
+        dialog.wyczysc_kwote()
+
+    def _sprawdz_status_edeklaracji(self) -> None:
+        if self._edeklaracje_w_toku is None:
+            return
+        ref_id, sciezka, okres = self._edeklaracje_w_toku
+        self._przycisk_edeklaracje_status.setEnabled(False)
+        self._wlacz_wysylke_edeklaracji(False)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_EDEKLARACJE_STATUS,
+            polecenia.sprawdz_status_zeznania_testowo_edeklaracje,
+            ref_id,
+            sciezka,
+            okres=okres,
+            opis=f"okno: status zeznania {sciezka.name} w bramce testowej e-Deklaracji",
+        )
+
+    def _pokaz_wynik_edeklaracji(self, wynik: WynikWyslania) -> None:
+        self._wlacz_wysylke_edeklaracji(True)
+        self._etykieta_edeklaracje.setText(opis_wyniku(wynik))
+        w_toku = not wynik.przyjete and not wynik.odrzucone
+        if w_toku and self._edeklaracje_plik is not None:
+            sciezka, okres = self._edeklaracje_plik
+            self._edeklaracje_w_toku = (wynik.ref_id, sciezka, okres)
+        else:
+            self._edeklaracje_w_toku = None
+        self._przycisk_edeklaracje_status.setEnabled(self._edeklaracje_w_toku is not None)
+
+    # --- wyniki ---
+
+    def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
+        # Zapadka na zaległe odpowiedzi — pierwsza instrukcja metody,
+        # przed jakimkolwiek wpisem na ekran (patrz `kontekst_powloki.py`).
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        if id_polecenia == _POL_ZALICZKA:
+            self._przycisk_przelicz.setEnabled(True)
+            self._przycisk_zapisz_zaliczke.setEnabled(True)
+            self._pokaz_dane_zaliczki(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_ZAPISZ_ZALICZKA:
+            self._przycisk_zapisz_zaliczke.setEnabled(True)
+            QMessageBox.information(self, "Zapisano", f"Wydruk zaliczki zapisany: {wynik}")
+        elif id_polecenia == _POL_PIT36L:
+            self._przycisk_pit36l.setEnabled(True)
+            self._przycisk_zapisz_pit36l.setEnabled(True)
+            self._pokaz_dane_pit36l(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_ZAPISZ_PIT36L:
+            self._przycisk_zapisz_pit36l.setEnabled(True)
+            QMessageBox.information(self, "Zapisano", f"Wydruk PIT-36L zapisany: {wynik}")
+        elif id_polecenia == _POL_WPLATY_LISTA:
+            self._przycisk_odswiez_wplaty.setEnabled(True)
+            self._pokaz_ewidencje_wplat(wynik)
+        elif id_polecenia == _POL_WPLATA_ZAPISZ:
+            self._przycisk_zapisz_wplate.setEnabled(True)
+            self._pole_kwota_wplaty.clear()
+            self._pole_uwagi_wplaty.clear()
+            # Kwoty wykazane wyżej właśnie się zdezaktualizowały — mówimy o
+            # tym wprost, zamiast zostawiać na ekranie nieaktualną zaliczkę
+            # wyglądającą na aktualną.
+            self._uniewaznij_wyliczenia()
+            self._odswiez_wplaty()
+        elif id_polecenia == _POL_WPLATA_USUN:
+            self._przycisk_usun_wplate.setEnabled(True)
+            self._uniewaznij_wyliczenia()
+            self._odswiez_wplaty()
+        elif id_polecenia == _POL_PLATNOSCI:
+            self._przycisk_pokaz_platnosci.setEnabled(True)
+            self._pokaz_dane_platnosci(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_SKLADKA_ZDROWOTNA:
+            self._przycisk_przelicz_skladke.setEnabled(True)
+            self._przycisk_zapisz_skladke.setEnabled(True)
+            self._pokaz_dane_skladki_zdrowotnej(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_ZRODLA_REGULY:
+            self._pokaz_zrodla_regul(wynik)
+        elif id_polecenia == _POL_ZAPISZ_SKLADKA:
+            self._przycisk_zapisz_skladke.setEnabled(True)
+            QMessageBox.information(self, "Zapisano", f"Podsumowanie składki zapisane: {wynik}")
+        elif id_polecenia in (_POL_EDEKLARACJE_WYSLIJ, _POL_EDEKLARACJE_STATUS):
+            self._pokaz_wynik_edeklaracji(wynik)  # type: ignore[arg-type]
+
+    def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        #: `_wynik_gotowy` wyżej ma tę zapadkę, `_blad` jej nie
+        # miała — błąd zaległego zlecenia (z podmiotu, który właściciel
+        # już opuścił) pokazywałby okno komunikatu opisujące podmiot,
+        # który nie jest już na ekranie.
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        if id_polecenia == _POL_ZALICZKA:
+            self._przycisk_przelicz.setEnabled(True)
+        elif id_polecenia == _POL_ZAPISZ_ZALICZKA:
+            self._przycisk_zapisz_zaliczke.setEnabled(True)
+        elif id_polecenia == _POL_PIT36L:
+            self._przycisk_pit36l.setEnabled(True)
+        elif id_polecenia == _POL_ZAPISZ_PIT36L:
+            self._przycisk_zapisz_pit36l.setEnabled(True)
+        elif id_polecenia == _POL_WPLATY_LISTA:
+            self._przycisk_odswiez_wplaty.setEnabled(True)
+        elif id_polecenia == _POL_WPLATA_ZAPISZ:
+            self._przycisk_zapisz_wplate.setEnabled(True)
+        elif id_polecenia == _POL_WPLATA_USUN:
+            self._przycisk_usun_wplate.setEnabled(True)
+        elif id_polecenia == _POL_PLATNOSCI:
+            self._przycisk_pokaz_platnosci.setEnabled(True)
+        elif id_polecenia == _POL_SKLADKA_ZDROWOTNA:
+            self._przycisk_przelicz_skladke.setEnabled(True)
+        elif id_polecenia == _POL_ZRODLA_REGULY:
+            # Nic do włączenia z powrotem — przycisk `Pokaż źródła ›` jest
+            # w komórce tabeli i nigdy nie jest wyłączany (to czysty,
+            # tani odczyt, wołany rzadko, nie ma czego chronić podwójnym
+            # kliknięciem). Bez tej gałęzi błąd wpadłby w `else: return`
+            # niżej i zniknąłby bez śladu — dokładnie luka znaleziona przy
+            # wcześniejszej zmianie.
+            pass
+        elif id_polecenia == _POL_ZAPISZ_SKLADKA:
+            self._przycisk_zapisz_skladke.setEnabled(True)
+        elif id_polecenia in (_POL_EDEKLARACJE_WYSLIJ, _POL_EDEKLARACJE_STATUS):
+            # Odmowa przed wysyłką (plik, kwota, dokument) albo błąd bramki:
+            # numer referencyjny dokumentu w toku zostaje do ponownego
+            # sprawdzenia statusu.
+            self._wlacz_wysylke_edeklaracji(True)
+            self._przycisk_edeklaracje_status.setEnabled(self._edeklaracje_w_toku is not None)
+            self._etykieta_edeklaracje.setText(NIE_JEST_ZLOZENIEM)
+        else:
+            return
+        pokaz_blad_domenowy(self, wyjatek)
+
+    def _uniewaznij_wyliczenia(self) -> None:
+        """Po zmianie ewidencji wpłat kwoty na ekranie są nieaktualne.
+
+        Zostawienie ich wyglądałoby jak wynik uwzględniający świeżą wpłatę,
+        a nim nie jest — a to jest dokładnie ta kwota, którą właściciel
+        przepisuje do przelewu. Czyszczenie do „—" jest tu bezpieczniejsze
+        niż automatyczne przeliczenie: przeliczenie wymaga miesiąca, którego
+        pole może być puste albo dotyczyć innego okresu niż wpisana wpłata.
+        Z tego samego powodu czyści się też tabela „Płatności" —
+        `dane_platnosci` też liczy „wpłacono" z tej samej ewidencji.
+
+        Wyczyszczona tabela dostaje ZDANIE, nie samą ramkę: „nieaktualne,
+        policz ponownie" to co innego niż „policzone, zero zobowiązań",
+        a bez tekstu oba wyglądają identycznie (`32_` rozdz. 3, stan 3
+        odróżniony od stanu 2 z zerami)."""
+        self._wyczysc_pola()
+        self._tabela_platnosci.setRowCount(0)
+        self._etykieta_platnosci_puste.setText(_ZDANIE_PLATNOSCI_NIEAKTUALNE)
+
+    def _pokaz_ewidencje_wplat(self, dane) -> None:
+        if self._wybor_rodzaju_wplaty.count() == 0:
+            for kod, nazwa in dane.rodzaje:
+                self._wybor_rodzaju_wplaty.addItem(nazwa, kod)
+
+        if not dane.pozycje:
+            # Naprawa: rok NAPRAWDĘ bez ani jednej wpłaty (nie
+            # „jeszcze nie wiadomo" — ten stan idzie przez `_ZDANIE_WPLATY_
+            # WCZYTYWANIE` w `_wyczysc_pola`, osobno). Wyjaśnienie —
+            # program liczy odliczenie od zera — jedzie teraz w
+            # `PustyStan.opis`, nie POD pustą ramką tabeli; podpis pod
+            # stosem wraca do „” tak samo jak przy pełnej tabeli
+            # (`test_ekran_zapisuje_wplate...`), żeby nie powtarzać tego
+            # samego zdania dwa razy.
+            self._tabela_wplat.setRowCount(0)
+            self._pusty_stan_wplat.ustaw(
+                STAN_INFORMACJA,
+                "pusty-dokumenty",
+                naglowek="Ewidencja wpłat za ten rok jest pusta",
+                opis=(
+                    "Program liczy odliczenie składki zdrowotnej od zera i "
+                    "wykazuje pełną zaliczkę do zapłaty, dopóki nie zapiszesz "
+                    "tu pierwszej wpłaty."
+                ),
+            )
+            self._stos_wplat.setCurrentWidget(self._pusty_stan_wplat)
+            self._etykieta_podsumowanie_wplat.setText("")
+            return
+
+        self._tabela_wplat.setRowCount(len(dane.pozycje))
+        for wiersz, w in enumerate(dane.pozycje):
+            wartosci = (w.data_wplaty, w.okres, w.kwota, w.rodzaj_nazwa, w.uwagi)
+            for kolumna, wartosc in enumerate(wartosci):
+                element = QTableWidgetItem(wartosc)
+                if kolumna == 0:
+                    # Numer wpisu potrzebny do usuwania, ale niepotrzebny
+                    # człowiekowi — jedzie w danych wiersza, nie w kolumnie.
+                    element.setData(Qt.ItemDataRole.UserRole, w.id)
+                self._tabela_wplat.setItem(wiersz, kolumna, element)
+        self._tabela_wplat.resizeColumnsToContents()
+        self._stos_wplat.setCurrentWidget(self._tabela_wplat)
+        self._etykieta_podsumowanie_wplat.setText(dane.podsumowanie)
+
+    def _pokaz_dane_zaliczki(self, dane: DaneZaliczki) -> None:
+        w = dane.wynik
+        self._etykieta_skladki_spoleczne.setText(dane.skladki_spoleczne_wyjasnienie)
+        self._etykieta_zastrzezenie_skladka.setText(dane.zastrzezenie_skladka_zdrowotna)
+        self._etykieta_zastrzezenie_zaliczki.setText(dane.zastrzezenie_zaliczki)
+        self._etykieta_przychod.setText(f"{formatuj_kwote(w.przychod_narastajaco)} zł")
+        self._etykieta_koszty.setText(f"{formatuj_kwote(w.koszty_narastajaco)} zł")
+        self._etykieta_dochod.setText(f"{formatuj_kwote(w.dochod_narastajaco)} zł")
+        self._etykieta_skladka_zdrowotna_miesiac.setText(f"{formatuj_kwote(w.skladka_zdrowotna)} zł")
+        self._etykieta_skladka_zdrowotna_narastajaco.setText(
+            f"{formatuj_kwote(w.skladka_zdrowotna_narastajaco)} zł"
+        )
+        self._etykieta_odliczenie.setText(f"{formatuj_kwote(dane.odliczenie_skladki_zdrowotnej)} zł")
+        self._etykieta_zaliczka_narastajaco.setText(f"{formatuj_kwote(w.zaliczka_narastajaco)} zł")
+        self._etykieta_zaliczka_zaplacona.setText(f"{formatuj_kwote(w.zaliczka_zaplacona_wczesniej)} zł")
+        self._etykieta_zaliczka_do_zaplaty.setText(f"<b>{formatuj_kwote(w.zaliczka_biezaca)} zł</b>")
+        self._etykieta_mikrorachunek.setText(
+            "Wpłata: przelew na mikrorachunek podatkowy (generowany na podatki.gov.pl "
+            f"z NIP {dane.mikrorachunek_nip}) — bez żadnej deklaracji (PIT-5/PIT-5L "
+            "zniesione w 2007 r.). Jeśli kwota do zapłaty wynosi 0 zł — nie wpłacasz i "
+            "nie informujesz urzędu."
+        )
+        self._etykieta_dra.setText(
+            f"Dane do DRA (ePłatnik PUE ZUS): składka zdrowotna za {w.miesiac} to "
+            f"{formatuj_kwote(w.skladka_zdrowotna)} zł, liczona od dochodu miesiąca "
+            f"poprzedzającego — {w.miesiac_podstawy_skladki}: "
+            f"{formatuj_kwote(w.dochod_podstawy_skladki)} zł (art. 81 ust. 2c ustawy o "
+            f"świadczeniach opieki zdrowotnej). Kod tytułu ubezpieczenia: "
+            f"{dane.kod_tytulu_ubezpieczenia_dra}."
+        )
+
+    def _pokaz_dane_pit36l(self, dane: DaneRoczneP36L) -> None:
+        self._etykieta_przychod_roczny.setText(f"{formatuj_kwote(dane.przychod_roczny)} zł")
+        self._etykieta_koszty_roczne.setText(f"{formatuj_kwote(dane.koszty_roczne)} zł")
+        self._etykieta_remanent_poczatkowy.setText(f"{formatuj_kwote(dane.remanent_poczatkowy)} zł")
+        self._etykieta_remanent_koncowy.setText(f"{formatuj_kwote(dane.remanent_koncowy)} zł")
+        self._etykieta_korekta_remanentowa.setText(f"{formatuj_kwote(dane.korekta_remanentowa)} zł")
+        self._etykieta_dochod_roczny.setText(f"{formatuj_kwote(dane.dochod_roczny)} zł")
+        self._etykieta_skladka_roczna.setText(f"{formatuj_kwote(dane.skladka_zdrowotna_roczna)} zł")
+        self._etykieta_podstawa_opodatkowania.setText(f"{formatuj_kwote(dane.podstawa_opodatkowania)} zł")
+        self._etykieta_podatek_nalezny.setText(f"{formatuj_kwote(dane.podatek_nalezny_roczny)} zł")
+        self._etykieta_zaliczki_nalezne_rocznie.setText(
+            f"{formatuj_kwote(dane.zaliczki_nalezne_rocznie)} zł"
+        )
+        self._etykieta_zaliczki_zaplacone_rocznie.setText(
+            f"{formatuj_kwote(dane.zaliczki_zaplacone_rocznie)} zł"
+        )
+        self._etykieta_skladka_roczna_zaplacona.setText(
+            f"{formatuj_kwote(dane.skladka_zdrowotna_zaplacona_w_roku)} zł"
+        )
+        self._etykieta_kwota_doplata.setText(
+            f"<b>{dane.kierunek_rozliczenia}: {formatuj_kwote(dane.kwota_rozliczenia)} zł</b>"
+        )
+
+    def _pokaz_dane_platnosci(self, dane: DanePlatnosci) -> None:
+        self._etykieta_do_zaplaty_razem.setText(dane.do_zaplaty_razem)
+        self._etykieta_po_terminie_razem.setText(dane.po_terminie_razem)
+        self._etykieta_uzgodnione_w_banku.setText(dane.liczba_uzgodnionych_w_banku)
+
+        # Zdanie stanu 3 znika dopiero po odebraniu wyniku — od tej chwili
+        # tabela mówi sama za siebie. `uslugi.podatki.dane_platnosci`
+        # zwraca ZAWSZE trzy zobowiązania (PIT-36L, składka, VAT), więc
+        # gałęzi „wynik wrócił pusty" tu świadomie nie ma: byłaby martwym
+        # kodem udającym pokrycie stanu, którego nic nie potrafi wywołać.
+        self._etykieta_platnosci_puste.setText("")
+        self._tabela_platnosci.setRowCount(len(dane.zobowiazania))
+        for wiersz, z in enumerate(dane.zobowiazania):
+            wartosci = (
+                z.nazwa,
+                z.kwota,
+                z.wplacono,
+                z.do_zaplaty,
+                z.termin_platnosci,
+                z.status,
+                z.odbiorca,
+                z.instrukcja_rachunku,
+            )
+            for kolumna, wartosc in enumerate(wartosci):
+                self._tabela_platnosci.setItem(wiersz, kolumna, QTableWidgetItem(wartosc))
+        self._tabela_platnosci.resizeColumnsToContents()
+
+    def _pokaz_dane_skladki_zdrowotnej(self, dane: DaneSkladkiZdrowotnej) -> None:
+        self._etykieta_skladka_do_zaplaty.setText(f"<b>{dane.skladka_do_zaplaty}</b>")
+        self._etykieta_skladka_termin.setText(dane.termin_platnosci)
+        self._etykieta_skladka_status.setText(dane.status_z_flaga)
+
+        # `self._wyliczenie_skladki` zapamiętane TU, przed budową tabeli —
+        # `_pokaz_zrodla_skladki(indeks)` czyta je po kliknięciu przycisku
+        # w wierszu, Qt nie umie przenieść danych domenowych samym sygnałem.
+        self._wyliczenie_skladki = dane.wyliczenie
+        # Jak przy tabeli płatności wyżej: zdanie stanu 3 znika po
+        # odebraniu wyniku, a gałęzi „wynik wrócił pusty" nie ma, bo
+        # `dane_skladki_zdrowotnej` buduje `wyliczenie` ze STAŁEJ krotki
+        # rubryk — pusta wraca stamtąd nigdy.
+        self._etykieta_wyliczenie_skladki_puste.setText("")
+        self._tabela_wyliczenie_skladki.setRowCount(len(dane.wyliczenie))
+        for wiersz, rubryka in enumerate(dane.wyliczenie):
+            self._tabela_wyliczenie_skladki.setItem(wiersz, 0, QTableWidgetItem(rubryka.etykieta))
+            self._tabela_wyliczenie_skladki.setItem(wiersz, 1, QTableWidgetItem(rubryka.wartosc))
+            self._tabela_wyliczenie_skladki.setItem(wiersz, 2, QTableWidgetItem(rubryka.zrodlo))
+            if rubryka.klucz:
+                # `i=wiersz` wiąże numer wiersza W CHWILI TWORZENIA pętli —
+                # bez tego wszystkie przyciski dzieliłyby jedną, ostatnią
+                # wartość `wiersz` z końca pętli (klasyczna pułapka domknięć
+                # w Pythonie przy budowaniu wielu handlerów w jednej pętli).
+                przycisk = QPushButton("Pokaż źródła ›")
+                przycisk.clicked.connect(
+                    lambda _checked=False, i=wiersz: self._pokaz_zrodla_skladki(i)
+                )
+                self._tabela_wyliczenie_skladki.setCellWidget(wiersz, 3, przycisk)
+            else:
+                # Wiersz bez `klucz` (np. „Dochód podstawy naliczenia") nie
+                # dostaje przycisku — `removeCellWidget`, nie `setCellWidget
+                # (..., None)`: PySide6 oczekuje tam `QWidget`, nie `None`.
+                self._tabela_wyliczenie_skladki.removeCellWidget(wiersz, 3)
+        self._tabela_wyliczenie_skladki.resizeColumnsToContents()
+
+        self._etykieta_dra_skladka.setText(
+            f"Dane do DRA (ePłatnik PUE ZUS): okres {dane.dra_okres}, termin złożenia "
+            f"{dane.dra_termin_zlozenia}, kod tytułu ubezpieczenia "
+            f"{dane.kod_tytulu_ubezpieczenia_dra}."
+        )
+
+        # Stan pusty tabeli miesięcznej — jedno z trzech różnych zdań stanu
+        # pustego z  (pozostałe dwa: brak stawek, łapane
+        # wyżej w `_przelicz_skladke` przez `czy_dostepne`; pusta ewidencja
+        # wpłat, już pokazywana przez istniejącą sekcję „Ewidencja wpłat").
+        self._tabela_miesiace_skladki.setRowCount(len(dane.miesiace))
+        for wiersz, m in enumerate(dane.miesiace):
+            wartosci = (
+                m.miesiac,
+                m.podstawa_wymiaru,
+                m.stopa,
+                m.skladka_nalezna,
+                m.wplacono,
+                m.do_zaplaty,
+                m.termin_platnosci,
+                m.status_z_flaga,
+            )
+            for kolumna, wartosc in enumerate(wartosci):
+                self._tabela_miesiace_skladki.setItem(wiersz, kolumna, QTableWidgetItem(wartosc))
+        self._tabela_miesiace_skladki.resizeColumnsToContents()
+        self._etykieta_miesiace_skladki_puste.setVisible(not dane.miesiace)
+        self._etykieta_miesiace_skladki_puste.setText(
+            "Brak miesięcy podlegania składce zdrowotnej w tym roku składkowym."
+            if not dane.miesiace
+            else ""
+        )
+
+    def _pokaz_zrodla_regul(self, reguly) -> None:
+        """`reguly` to `tuple[Regula, ...]` z `uslugi.podatki.zrodla_
+        reguly` — bez adnotacji typu tutaj celowo: `gui/screens/**` nie
+        importuje `podatki.rejestr_regul` (ta sama zasada co dla
+        `podatki.stawki_*`, reguła 3 testu architektury, tu stosowana z
+        własnej woli, nie z przymusu testu), dokładnie jak `_pokaz_
+        ewidencje_wplat` wyżej jest bez adnotacji z tego samego powodu.
+
+        Pokazuje źródło RAZEM z oknem obowiązywania (`Regula.opis_okresu`)
+        — samo `zrodlo` bez dat nie odpowiada na pytanie „czy ta reguła
+        obowiązywała w tym konkretnym miesiącu, czy to już inna wersja
+        przepisu"."""
+        if not reguly:
+            QMessageBox.information(
+                self, "Źródła", "Brak zakodowanej reguły dla tego miesiąca."
+            )
+            return
+        tresc = "\n\n".join(f"{r.zrodlo}\n\nObowiązuje: {r.opis_okresu}" for r in reguly)
+        QMessageBox.information(self, "Źródła reguły", tresc)

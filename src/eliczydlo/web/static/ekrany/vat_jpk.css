@@ -1,0 +1,8 @@
+/* Ekran „VAT i JPK”: rejestry, sumy, generowanie plików. CSP: bez stylów inline. */
+/* Daty i numery bez łamania wiersza, kwoty wg stawek zawijają się w swojej kolumnie. */
+td[data-label="Data"], td[data-label="Data zakupu"], td[data-label="NIP"] { white-space: nowrap; }
+td[data-label="Nr KSeF"] { word-break: break-all; font-family: var(--font-mono); font-size: var(--t-s); }
+pre.raport { margin: var(--o3) 0 0; padding: var(--o3) var(--o4); overflow-x: auto; white-space: pre-wrap; word-break: break-word; font-family: var(--font-mono); font-size: var(--t-s); background: var(--powierzchnia-2); border: 1px solid var(--ramka); border-radius: var(--r2); }
+.wiersz-przyciskow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--o2) var(--o3); }
+.wiersz-przyciskow form { margin: 0; }
+.wiersz-przyciskow button { margin: 0; }

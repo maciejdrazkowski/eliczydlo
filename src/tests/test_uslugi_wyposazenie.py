@@ -1,0 +1,141 @@
+"""Warstwa usług ewidencji wyposażenia — koperta, transakcja, dziennik,
+odmowa bez wartości domyślnych.
+
+Odmowa ma zatrzymać operację w całości: po niej nie zostaje ani wiersz
+ewidencji, ani wpis dziennika opisujący zdarzenie, do którego nie doszło.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+
+import pytest
+
+from eliczydlo.core import db
+from eliczydlo.uslugi import wyposazenie as uslugi_wyposazenie
+from tests.conftest import kontekst_testowy, oznacz_podmiot
+
+_POPRAWNE = {
+    "data_nabycia": "2026-09-10",
+    "data_przyjecia": "2026-09-12",
+    "numer_dowodu_zakupu": "FV 17/09/2026",
+    "nazwa": "Monitor 27 cali",
+    "cena_nabycia": "899,00",
+}
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+def _dodaj(conn: sqlite3.Connection, **zmiany):
+    return uslugi_wyposazenie.dodaj(
+        conn, kontekst=kontekst_testowy("test wyposażenia"), **{**_POPRAWNE, **zmiany}
+    )
+
+
+def _stan(conn: sqlite3.Connection) -> tuple[int, int]:
+    return (
+        conn.execute("SELECT COUNT(*) FROM wyposazenie").fetchone()[0],
+        conn.execute(
+            "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'wyposazenie_dodane'"
+        ).fetchone()[0],
+    )
+
+
+def test_dodanie_zapisuje_pozycje_i_wpis_dziennika(conn: sqlite3.Connection) -> None:
+    pozycja = _dodaj(conn)
+
+    assert pozycja.lp == 1
+    assert pozycja.cena_nabycia == "899.00"
+    assert pozycja.data_przyjecia == "2026-09-12"
+    assert pozycja.data_likwidacji is None
+    wpis = conn.execute(
+        "SELECT operacja, encja, encja_id FROM dziennik_zdarzen "
+        "WHERE operacja = 'wyposazenie_dodane'"
+    ).fetchone()
+    assert wpis == ("wyposazenie_dodane", "wyposazenie", pozycja.id)
+
+
+def test_liczba_porzadkowa_rosnie_a_lista_idzie_wg_niej(conn: sqlite3.Connection) -> None:
+    _dodaj(conn, nazwa="Monitor")
+    _dodaj(conn, nazwa="Klawiatura", cena_nabycia="120.50", uwagi="  bezprzewodowa ")
+
+    pozycje = uslugi_wyposazenie.lista(conn)
+
+    assert [(p.lp, p.nazwa, p.cena_nabycia) for p in pozycje] == [
+        (1, "Monitor", "899.00"),
+        (2, "Klawiatura", "120.50"),
+    ]
+    assert pozycje[1].uwagi == "bezprzewodowa"
+    assert pozycje[0].uwagi is None
+
+
+def test_lista_pustej_ewidencji_jest_pusta(conn: sqlite3.Connection) -> None:
+    assert uslugi_wyposazenie.lista(conn) == ()
+
+
+@pytest.mark.parametrize(
+    ("pole", "flaga"),
+    [
+        ("data_przyjecia", "--data-przyjecia"),
+        ("data_nabycia", "--data-nabycia"),
+        ("numer_dowodu_zakupu", "--dowod"),
+        ("nazwa", "--nazwa"),
+        ("cena_nabycia", "--cena"),
+    ],
+)
+@pytest.mark.parametrize("brak", [None, "", "   "])
+def test_brak_pola_obowiazkowego_to_odmowa_bez_sladu(
+    conn: sqlite3.Connection, pole: str, flaga: str, brak: str | None
+) -> None:
+    """Reguła 5: żadnej wartości domyślnej. Odmowa wskazuje flagę, którą
+    pole podać, i nie zostawia wiersza ani wpisu dziennika."""
+    with pytest.raises(uslugi_wyposazenie.WyposazenieError, match=flaga):
+        _dodaj(conn, **{pole: brak})
+
+    assert _stan(conn) == (0, 0)
+
+
+def test_odmowa_bez_daty_przyjecia_nie_podstawia_dzisiejszej(
+    conn: sqlite3.Connection,
+) -> None:
+    with pytest.raises(uslugi_wyposazenie.WyposazenieError) as blad:
+        _dodaj(conn, data_przyjecia=None)
+
+    assert "data przyjęcia" in str(blad.value)
+    assert "nie wpisuje wartości domyślnej" in str(blad.value)
+    assert _stan(conn) == (0, 0)
+
+
+@pytest.mark.parametrize(
+    ("zmiany", "fragment"),
+    [
+        ({"data_nabycia": "10.09.2026"}, "RRRR-MM-DD"),
+        ({"data_przyjecia": "2026-02-30"}, "RRRR-MM-DD"),
+        (
+            {"data_nabycia": "2026-09-12", "data_przyjecia": "2026-09-10"},
+            "wcześniejsza niż data nabycia",
+        ),
+        ({"cena_nabycia": "0"}, "nie jest dodatnia"),
+        ({"cena_nabycia": "-10,00"}, "nie jest dodatnia"),
+        ({"cena_nabycia": "abc"}, "nie jest poprawną kwotą"),
+        ({"cena_nabycia": "10,005"}, "więcej niż dwa miejsca"),
+    ],
+)
+def test_bledne_dane_to_odmowa_bez_sladu(
+    conn: sqlite3.Connection, zmiany: dict[str, str], fragment: str
+) -> None:
+    with pytest.raises(uslugi_wyposazenie.WyposazenieError, match=fragment):
+        _dodaj(conn, **zmiany)
+
+    assert _stan(conn) == (0, 0)
+
+
+def test_cena_z_separatorem_tysiecy_i_przecinkiem(conn: sqlite3.Connection) -> None:
+    assert _dodaj(conn, cena_nabycia="1 299,5").cena_nabycia == "1299.50"

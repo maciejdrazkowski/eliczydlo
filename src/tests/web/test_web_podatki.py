@@ -1,0 +1,211 @@
+"""Ekran „Podatki” (tor KPiR) na stronie: liczby widoku = te same funkcje
+adaptera co okno i CLI `podatki …`, wydruki bajt w bajt jak plik zapisany
+przez CLI, zapis i usunięcie wpłaty zostawiają skutek w bazie, a
+ekran dla spółki to 404 i brak w menu.
+
+MUTACJA-DOWOD: w `web/trasy/podatki.py::_widok_zaliczki`
+pole `zaliczka_biezaca` podmienione na `zaliczka_narastajaco` → czerwony
+`test_liczby_widoku_zgodne_z_adapterem`; po cofnięciu zielony.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.klienci import polecenia
+from eliczydlo.web.formaty import kwota, kwota_do_przelewu, kwota_lub_tekst
+from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.pomocnicze_miesiaca import (
+    OKRES,
+    TOKEN,
+    kontekst,
+    liczba_dziennika,
+    tekst_strony,
+    uruchom_cli,
+    wiersze,
+    zasiej_przychod,
+)
+
+
+def _wplata(csrf, **nadpisania):
+    dane = {
+        "csrf": csrf,
+        "token_operacji": TOKEN,
+        "rodzaj": "zaliczka_pit",
+        "data_wplaty": "2026-10-15",
+        "okres": OKRES,
+        "kwota_wplaty": "100,50",
+        "uwagi": "przelew testowy",
+    }
+    return {**dane, **nadpisania}
+
+
+def test_liczby_widoku_zgodne_z_adapterem(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    # Dwa miesiące przychodu i wpłata za sierpień: zaliczka narastająco i zaliczka do zapłaty za wrzesień
+    # to RÓŻNE liczby, więc pomyłka jednej z drugą zmieni widok.
+    zasiej_przychod(ustawienia.cfg, baza_ksiegowa, okres="2026-08", kwota="5000.00")
+    zasiej_przychod(ustawienia.cfg, baza_ksiegowa, rok_kompletny=True, z_remanentem_poczatkowym=False, kwota="3000.00")
+    polecenia.zapisz_wplate(
+        ustawienia.cfg, baza_ksiegowa, "zaliczka_pit", "2026-09-20", "2026-08", "50,00", "sierpień", kontekst=kontekst()
+    )
+    k = kontekst()
+    zaliczka = polecenia.pobierz_dane_zaliczki(ustawienia.cfg, baza_ksiegowa, OKRES, kontekst=k)
+    platnosci = polecenia.pobierz_dane_platnosci(ustawienia.cfg, baza_ksiegowa, OKRES, kontekst=k)
+    skladka = polecenia.pobierz_dane_skladki_zdrowotnej(ustawienia.cfg, baza_ksiegowa, OKRES, kontekst=k)
+    pit36l = polecenia.pobierz_dane_pit36l_roczny(ustawienia.cfg, baza_ksiegowa, 2026, kontekst=k)
+    odp = klient.get(f"/podatki?okres={OKRES}&rok=2026")
+    assert odp.status_code == 200
+    tekst = tekst_strony(odp)
+    w = zaliczka.wynik
+    assert w.przychod_narastajaco and kwota(w.przychod_narastajaco) in tekst
+    assert w.zaliczka_biezaca != w.zaliczka_narastajaco, "dane testu muszą rozróżniać oba pola"
+    for wartosc in (
+        w.przychod_narastajaco,
+        w.koszty_narastajaco,
+        w.dochod_narastajaco,
+        w.skladka_zdrowotna,
+        w.skladka_zdrowotna_narastajaco,
+        zaliczka.odliczenie_skladki_zdrowotnej,
+        w.zaliczka_narastajaco,
+        w.zaliczka_zaplacona_wczesniej,
+    ):
+        assert kwota(wartosc) in tekst
+    assert f"Zaliczka do zapłaty za {OKRES}: {kwota_do_przelewu(w.zaliczka_biezaca)} zł" in tekst
+    assert zaliczka.skladki_spoleczne_wyjasnienie in tekst and zaliczka.zastrzezenie_zaliczki in tekst
+    # Kwoty z usług (napisy `*` i liczby `*_dec`): strona formatuje liczby sama (separator tysięcy).
+    assert f"Do zapłaty razem: {kwota_lub_tekst(platnosci.do_zaplaty_razem_dec, platnosci.do_zaplaty_razem)}" in tekst
+    for z in platnosci.zobowiazania:
+        assert z.nazwa in tekst and kwota_lub_tekst(z.kwota_dec, z.kwota) in tekst and z.termin_platnosci in tekst
+    assert f"Składka do zapłaty: {kwota_do_przelewu(skladka.skladka_do_zaplaty_dec, skladka.skladka_do_zaplaty)} zł" in tekst
+    for r in skladka.wyliczenie:
+        assert r.etykieta in tekst and kwota_lub_tekst(r.wartosc_dec, r.wartosc) in tekst
+    for m in skladka.miesiace:
+        assert m.miesiac in tekst and kwota_lub_tekst(m.skladka_nalezna_dec, m.skladka_nalezna) in tekst
+    assert f"{pit36l.kierunek_rozliczenia}: {kwota(pit36l.kwota_rozliczenia)}" in tekst
+    for wartosc in (pit36l.przychod_roczny, pit36l.dochod_roczny, pit36l.podatek_nalezny_roczny):
+        assert kwota(wartosc) in tekst
+
+
+def test_zrodla_regul_skladki_sa_na_stronie(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    skladka = polecenia.pobierz_dane_skladki_zdrowotnej(ustawienia.cfg, baza_ksiegowa, OKRES, kontekst=kontekst())
+    z_kluczem = [r for r in skladka.wyliczenie if r.klucz]
+    assert z_kluczem
+    reguly = polecenia.pobierz_regule_obowiazujaca(
+        ustawienia.cfg, baza_ksiegowa, z_kluczem[0].klucz, OKRES, kontekst=kontekst()
+    )
+    assert reguly
+    tekst = tekst_strony(klient.get(f"/podatki?okres={OKRES}"))
+    for regula in reguly:
+        assert regula.zrodlo in tekst and regula.opis_okresu in tekst
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_ekran_podatkow_nie_istnieje_dla_ksiag_handlowych(klient, csrf_sesji):
+    assert klient.get("/podatki").status_code == 404
+    assert klient.post("/podatki/wplata", data=_wplata(csrf_sesji)).status_code == 404
+    assert 'href="/podatki"' not in klient.get("/").text
+
+
+def test_okres_i_rok_poza_zakresem_to_400(klient, csrf_sesji):
+    assert klient.get("/podatki?okres=2026-13").status_code == 400
+    assert klient.get("/podatki?okres=2026-09&rok=20xx").status_code == 400
+
+
+def test_nieznana_karta_to_400_a_znane_dzialaja(klient, csrf_sesji):
+    assert klient.get("/podatki?karta=nie-ma-takiej").status_code == 400
+    assert klient.get("/podatki?karta=").status_code == 400
+    for karta in ("zaliczki", "skladka", "roczne"):
+        assert klient.get(f"/podatki?karta={karta}").status_code == 200
+
+
+@pokrywa_mutacje("zapisz_wplate", "usun_wplate")
+def test_zapis_i_usuniecie_wplaty_zostawiaja_wiersz_i_wpis_w_dzienniku(klient, csrf_sesji, baza_ksiegowa):
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM wplata") == [(0,)]
+    pierwszy = klient.post("/podatki/wplata", data=_wplata(csrf_sesji))
+    drugi = klient.post("/podatki/wplata", data=_wplata(csrf_sesji))
+    assert pierwszy.status_code == drugi.status_code == 200
+    assert "Zapisano wpłatę" in pierwszy.text and "nie została wykonana drugi raz" in drugi.text
+    zapisane = wiersze(baza_ksiegowa, "SELECT id, rodzaj, data_wplaty, okres, kwota, uwagi FROM wplata")
+    assert len(zapisane) == 1
+    id_wplaty, rodzaj, data_wplaty, okres, kwota_zapisana, uwagi = zapisane[0]
+    assert (rodzaj, data_wplaty, okres, uwagi) == ("zaliczka_pit", "2026-10-15", OKRES, "przelew testowy")
+    assert "100.50" in kwota_zapisana.replace(",", ".")
+    assert liczba_dziennika(baza_ksiegowa, "wplata_zapisana") == 1
+    # Wpłata jest widoczna w ewidencji, a przycisk usunięcia niesie jej numer.
+    strona = klient.get(f"/podatki?okres={OKRES}&rok=2026")
+    assert "przelew testowy" in tekst_strony(strona)
+    assert f'name="id_wplaty" value="{id_wplaty}"' in strona.text
+
+    usuniecie = {"csrf": csrf_sesji, "token_operacji": TOKEN + "u", "id_wplaty": str(id_wplaty)}
+    pierwsze = klient.post("/podatki/wplata/usun", data=usuniecie)
+    drugie = klient.post("/podatki/wplata/usun", data=usuniecie)
+    assert pierwsze.status_code == drugie.status_code == 200
+    assert "Usunięto wpłatę" in pierwsze.text and "nie została wykonana drugi raz" in drugie.text
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM wplata") == [(0,)]
+    assert liczba_dziennika(baza_ksiegowa, "wplata_usunieta") == 1
+    assert "przelew testowy" not in klient.get(f"/podatki?okres={OKRES}&rok=2026").text
+
+
+def test_zla_wplata_wraca_jako_odmowa_bez_wiersza_a_zly_ksztalt_to_400(klient, csrf_sesji, baza_ksiegowa):
+    zla_kwota = klient.post("/podatki/wplata", data=_wplata(csrf_sesji, kwota_wplaty="abc"))
+    # Odmowa domeny to zdanie po polsku (bez nazwy wyjątku), w komunikacie błędu.
+    assert zla_kwota.status_code == 200 and "nie jest poprawną kwotą" in zla_kwota.text
+    assert "Error" not in zla_kwota.text
+    zla_data = klient.post("/podatki/wplata", data=_wplata(csrf_sesji, token_operacji=TOKEN + "d", data_wplaty="jutro"))
+    assert zla_data.status_code == 200 and 'class="blad"' in zla_data.text and "Error" not in zla_data.text
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM wplata") == [(0,)]
+    assert klient.post("/podatki/wplata", data=_wplata(csrf_sesji, rodzaj="")).status_code == 400
+    assert klient.post("/podatki/wplata/usun", data={"csrf": csrf_sesji, "token_operacji": TOKEN, "id_wplaty": "x"}).status_code == 400
+    # Usunięcie nieistniejącej wpłaty to odmowa usługi, nie wyjątek strony.
+    brak = klient.post("/podatki/wplata/usun", data={"csrf": csrf_sesji, "token_operacji": TOKEN + "b", "id_wplaty": "99999"})
+    assert brak.status_code == 200
+
+
+def _pobierz(klient, csrf, sciezka, token=TOKEN, **pola):
+    return klient.post(sciezka, data={"csrf": csrf, "token_operacji": token, **pola})
+
+
+@pokrywa_mutacje("zapisz_wydruk_zaliczki")
+def test_wydruk_zaliczki_jest_bajt_w_bajt_taki_jak_z_cli(klient, csrf_sesji, ustawienia, podmiot_web, capsys):
+    odp = _pobierz(klient, csrf_sesji, "/podatki/wydruk-zaliczki", miesiac=OKRES)
+    assert odp.status_code == 200
+    assert "attachment" in odp.headers["content-disposition"] and f"{OKRES}-zaliczka.md" in odp.headers["content-disposition"]
+    kod, wyjscie = uruchom_cli(podmiot_web, capsys, "podatki", "zaliczka", "--miesiac", OKRES)
+    assert kod == 0, wyjscie
+    plik = ustawienia.cfg.sciezka("biezace") / "2026" / "deklaracje" / f"{OKRES}-zaliczka.md"
+    assert odp.content == plik.read_bytes()
+    assert b"\r" not in odp.content
+
+
+@pokrywa_mutacje("zapisz_wydruk_pit36l")
+def test_wydruk_pit36l_jest_bajt_w_bajt_taki_jak_z_cli(klient, csrf_sesji, ustawienia, podmiot_web, capsys, baza_ksiegowa):
+    zasiej_przychod(ustawienia.cfg, baza_ksiegowa, rok_kompletny=True)
+    odp = _pobierz(klient, csrf_sesji, "/podatki/wydruk-pit36l", rok="2026")
+    assert odp.status_code == 200 and "2026-pit36l.md" in odp.headers["content-disposition"]
+    kod, wyjscie = uruchom_cli(podmiot_web, capsys, "podatki", "pit36l", "--rok", "2026")
+    assert kod == 0, wyjscie
+    plik = ustawienia.cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36l.md"
+    assert odp.content == plik.read_bytes()
+
+
+@pokrywa_mutacje("zapisz_wydruk_skladki")
+def test_wydruk_skladki_jest_bajt_w_bajt_taki_jak_z_cli(klient, csrf_sesji, ustawienia, podmiot_web, capsys):
+    odp = _pobierz(klient, csrf_sesji, "/podatki/wydruk-skladki", miesiac=OKRES)
+    assert odp.status_code == 200
+    kod, wyjscie = uruchom_cli(podmiot_web, capsys, "podatki", "wydruk-skladki", "--miesiac", OKRES)
+    assert kod == 0, wyjscie
+    sciezka = Path(wyjscie.split(": ", 1)[1].strip())
+    assert odp.content == sciezka.read_bytes()
+    assert odp.headers["content-disposition"].count(sciezka.name) >= 1
+
+
+def test_wydruk_ze_zlym_wejsciem_albo_odmowa_domeny(klient, csrf_sesji):
+    assert _pobierz(klient, csrf_sesji, "/podatki/wydruk-zaliczki", miesiac="x").status_code == 400
+    assert _pobierz(klient, csrf_sesji, "/podatki/wydruk-zaliczki").status_code == 400
+    assert _pobierz(klient, csrf_sesji, "/podatki/wydruk-pit36l", rok="").status_code == 400
+    assert _pobierz(klient, csrf_sesji, "/podatki/wydruk-pit36l", token="krotki", rok="2026").status_code == 400
+    # Rok bez zakodowanych stawek: odmowa domeny jako 409 z treścią, nie 500.
+    odp = _pobierz(klient, csrf_sesji, "/podatki/wydruk-zaliczki", miesiac="2090-01")
+    assert odp.status_code == 409

@@ -1,0 +1,240 @@
+"""Ustawienia firmy (zapis wyłącznie przez dozwoloną listę pól, config.toml
+nietknięty) i Ustawienia (środowisko KSeF sesji z pisemnym potwierdzeniem).
+
+MUTACJA-DOWOD: (1) w `trasy/ustawienia.py::zmien_srodowisko`
+usunięcie wywołania `potwierdz` → czerwony
+`test_zla_fraza_nie_zmienia_srodowiska_ani_dziennika`; (2) w
+`trasy/centrum_ustawienia_firmy.py::zapisz` dopisany parametr `rclone_exe`
+z dodaniem `ZmianaUstawienia("backup.rclone_exe", ...)` → czerwone
+`test_obce_pola_formularza_nie_zmieniaja_niczego` i
+`test_sam_obcy_klucz_bez_zmiany_dozwolonego_pola_to_brak_zmian`. Po
+cofnięciu zielono."""
+
+from __future__ import annotations
+
+import html
+
+import pytest
+
+from eliczydlo.konta import magazyn
+from eliczydlo.klienci import polecenia
+from eliczydlo.klienci import sesja as sesja_bazy
+from eliczydlo.web.srodowisko_ksef import srodowisko_ksef
+from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, tekst_widoczny, wiersze
+
+FIRMA = "/centrum/ustawienia-firmy"
+ZAPISZ = f"{FIRMA}/zapisz"
+FIRMA_DANE = {
+    "firma_nazwa": "PIASKOWNICA STRONY",
+    "firma_nip": "",
+    "firma_regon": "",
+    "firma_adres": "",
+    "dzialalnosc_status_vat": "",
+    "jpk_kod_urzedu_skarbowego": "",
+    "podatnik_email": "",
+    "firma_pkd": "",
+}
+
+
+def _aktualne(ustawienia, baza_ksiegowa) -> dict[str, str]:
+    d = polecenia.pobierz_dane_firmy(
+        ustawienia.cfg, baza_ksiegowa, kontekst=sesja_bazy.nowy_kontekst(ustawienia.cfg.firma_nip, zrodlo="test", powod="t")
+    )
+    return {
+        "firma_nazwa": d.nazwa,
+        "firma_nip": d.nip,
+        "firma_regon": d.regon,
+        "firma_adres": d.adres,
+        "dzialalnosc_status_vat": d.status_vat,
+        "jpk_kod_urzedu_skarbowego": d.kod_urzedu_skarbowego,
+        "podatnik_email": d.email,
+        "firma_pkd": d.pkd,
+    }
+
+
+def _zapisz(klient, csrf, ustawienia, baza_ksiegowa, zmiany=None, token=TOKEN, **dodatkowe):
+    dane = {
+        "csrf": csrf,
+        "token_operacji": token,
+        "obowiazuje_od": "2026-10-01",
+        "potwierdzam": "1",
+        **_aktualne(ustawienia, baza_ksiegowa),
+        **(zmiany or {}),
+        **dodatkowe,
+    }
+    return klient.post(ZAPISZ, data=dane)
+
+
+# --- Ustawienia firmy ---------------------------------------------------------
+
+
+@pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
+def test_widok_firmy_zgodny_z_adapterem_i_zakres_zalezy_od_toru(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    strona = klient.get(FIRMA)
+    assert strona.status_code == 200
+    aktualne = _aktualne(ustawienia, baza_ksiegowa)
+    assert aktualne["firma_nazwa"] in strona.text and 'value="PIASKOWNICA STRONY"' in strona.text
+    tekst = tekst_widoczny(strona.text)
+    assert ("Spółki DOTYCZĄ też KRS" in tekst) is (forma_prawna == "sp_zoo")
+    assert ("nie dotyczą tej firmy (JDG" in tekst) is (forma_prawna == "jdg")
+
+
+@pokrywa_mutacje("zapisz_ustawienia_firmy")
+def test_zmiana_firmy_zostawia_slad_zwraca_tekst_i_nie_dotyka_config_toml(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    plik = ustawienia.cfg.plik_config
+    przed = plik.read_bytes()
+    odp = _zapisz(klient, csrf_sesji, ustawienia, baza_ksiegowa, {"firma_nazwa": "Nowa Nazwa Sp. z o.o."})
+    assert odp.status_code == 200 and "NIE zapisał pliku" in odp.text
+    assert 'nazwa = "Nowa Nazwa Sp. z o.o."' in html.unescape(odp.text) and "[firma]" in odp.text
+    assert plik.read_bytes() == przed
+    assert liczba_dziennika(ustawienia, "ustawienia_zapisz_dane_firmy") == 1
+    dane_po = wiersze(ustawienia, "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'ustawienia_zapisz_dane_firmy'")[0][0]
+    assert "firma.nazwa" in dane_po and "Nowa Nazwa" in dane_po
+    #
+    powtorka = _zapisz(klient, csrf_sesji, ustawienia, baza_ksiegowa, {"firma_nazwa": "Nowa Nazwa Sp. z o.o."})
+    assert "nie została wykonana drugi raz" in powtorka.text
+    assert liczba_dziennika(ustawienia, "ustawienia_zapisz_dane_firmy") == 1
+
+
+def test_obce_pola_formularza_nie_zmieniaja_niczego(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Wyłącznie dozwolona lista pól: `rclone_exe`, dowolne `*_exe`, ścieżki
+    i klucze innych sekcji w POST nie są odczytywane, więc nie trafiają do
+    adaptera, dziennika ani tekstu do wklejenia."""
+    plik = ustawienia.cfg.plik_config
+    przed = plik.read_bytes()
+    obce = {
+        "rclone_exe": "/tmp/zly",
+        "backup_rclone_exe": "/tmp/zly",
+        "backup.rclone_exe": "/tmp/zly",
+        "powershell_exe": "x",
+        "sciezki_baza_danych": "/etc/passwd",
+        "sekrety_katalog": "/tmp/sekrety",
+        "xsd": "/tmp/xsd",
+    }
+    odp = _zapisz(klient, csrf_sesji, ustawienia, baza_ksiegowa, {"firma_nazwa": "Zmieniona"}, **obce)
+    assert odp.status_code == 200 and 'nazwa = "Zmieniona"' in html.unescape(odp.text)
+    assert plik.read_bytes() == przed
+    for obca in ("rclone", "/tmp/zly", "/etc/passwd", "sekrety", "[backup]", "[sciezki]"):
+        assert obca not in odp.text
+    dane_po = wiersze(ustawienia, "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'ustawienia_zapisz_dane_firmy'")[0][0]
+    assert "rclone" not in dane_po and "/tmp" not in dane_po and "firma.nazwa" in dane_po
+
+
+def test_sam_obcy_klucz_bez_zmiany_dozwolonego_pola_to_brak_zmian(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    odp = _zapisz(klient, csrf_sesji, ustawienia, baza_ksiegowa, None, rclone_exe="/tmp/zly", backup_rclone_exe="/tmp/zly")
+    assert "Nie wprowadzono żadnych zmian" in odp.text
+    assert liczba_dziennika(ustawienia, "ustawienia_zapisz_dane_firmy") == 0
+
+
+@pytest.mark.parametrize(
+    "wartosc",
+    ['x"' + chr(10) + '[backup]' + chr(10) + 'rclone_exe = "/tmp/zly"', 'x"y', "a" + chr(92) + "b", "a" + chr(10) + "b"],
+)
+def test_wartosc_wstrzykujaca_toml_jest_odrzucona_bez_wpisu(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, wartosc):
+    odp = _zapisz(klient, csrf_sesji, ustawienia, baza_ksiegowa, {"firma_nazwa": wartosc})
+    assert "komunikat-blad" in odp.text and "firma.nazwa" in odp.text
+    assert "rclone" not in odp.text.replace("firma.nazwa", "")
+    assert liczba_dziennika(ustawienia, "ustawienia_zapisz_dane_firmy") == 0
+
+
+def test_bez_potwierdzenia_puste_pole_i_zla_data_to_odmowy(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    bez = _zapisz(klient, csrf_sesji, ustawienia, baza_ksiegowa, {"firma_nazwa": "Inna"}, potwierdzam="")
+    assert "Zaznacz potwierdzenie" in bez.text
+    puste = _zapisz(klient, csrf_sesji, ustawienia, baza_ksiegowa, {"firma_nazwa": " "}, token=TOKEN + "1")
+    assert "nie może zostać puste" in puste.text
+    zla_data = _zapisz(klient, csrf_sesji, ustawienia, baza_ksiegowa, {"firma_nazwa": "Inna"}, token=TOKEN + "2", obowiazuje_od="jutro")
+    assert "komunikat-blad" in zla_data.text
+    bez_daty = _zapisz(klient, csrf_sesji, ustawienia, baza_ksiegowa, {"firma_nazwa": "Inna"}, token=TOKEN + "3", obowiazuje_od="")
+    assert "obowiązuje od" in bez_daty.text
+    assert liczba_dziennika(ustawienia, "ustawienia_zapisz_dane_firmy") == 0
+
+
+def test_zmiana_w_zamknietym_miesiacu_jest_odmowiona_z_miesiacem(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
+
+    kpir_zamkniecie.zamknij_miesiac(baza_ksiegowa, "2026-07")
+    odp = _zapisz(klient, csrf_sesji, ustawienia, baza_ksiegowa, {"firma_nazwa": "Inna"}, obowiazuje_od="2026-07-15")
+    assert "2026-07" in odp.text and "komunikat-blad" in odp.text
+    assert liczba_dziennika(ustawienia, "ustawienia_zapisz_dane_firmy") == 0
+
+
+# --- Ustawienia: środowisko KSeF ---------------------------------------------
+
+
+def _env_sesji(web_db, ustawienia) -> str:
+    skrot = web_db.execute("SELECT skrot_tokenu FROM sesja WHERE stan = 'zalogowana'").fetchone()[0]
+    sesja = magazyn.sesja_po_skrocie(web_db, skrot)
+    assert sesja is not None
+    return srodowisko_ksef(sesja, ustawienia.cfg)
+
+
+def _zmien(klient, csrf, nowe, potwierdzenie, token=TOKEN):
+    return klient.post(
+        "/ustawienia/srodowisko-ksef",
+        data={"csrf": csrf, "token_operacji": token, "nowe": nowe, "potwierdzenie": potwierdzenie},
+    )
+
+
+@pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
+def test_ustawienia_pokazuja_srodowisko_z_configu_i_formularz_przelaczenia(klient, konto, csrf_sesji, ustawienia, forma_prawna):
+    strona = klient.get("/ustawienia")
+    assert strona.status_code == 200
+    domyslne = ustawienia.cfg.ksef_srodowisko_domyslne
+    inne = "prod" if domyslne == "test" else "test"
+    assert f"<strong>{domyslne.upper()}</strong>" in strona.text
+    assert f"ZMIEN NA {inne.upper()}" in strona.text
+    assert 'name="nowe" value="' + inne + '"' in strona.text
+    assert "O programie" in strona.text and "Wersja" in strona.text
+    assert 'href="/ustawienia" aria-current="page"' in strona.text
+
+
+@pokrywa_mutacje("zmien_srodowisko_ksef")
+def test_zmiana_srodowiska_z_potwierdzeniem_zapisuje_slad_i_wybor_sesji(klient, konto, csrf_sesji, ustawienia, web_db):
+    domyslne = ustawienia.cfg.ksef_srodowisko_domyslne
+    inne = "prod" if domyslne == "test" else "test"
+    odp = _zmien(klient, csrf_sesji, inne, f"ZMIEN NA {inne.upper()}")
+    assert odp.status_code == 200 and f"{domyslne.upper()} → {inne.upper()}" in odp.text
+    wpisy = wiersze(ustawienia, "SELECT dane_przed, dane_po FROM dziennik_zdarzen WHERE operacja = 'ksef_zmiana_srodowiska'")
+    assert len(wpisy) == 1 and domyslne in wpisy[0][0] and inne in wpisy[0][1]
+    assert _env_sesji(web_db, ustawienia) == inne
+    assert f"<strong>{inne.upper()}</strong>" in klient.get("/ustawienia").text
+    #: ten sam token = jeden skutek.
+    powtorka = _zmien(klient, csrf_sesji, inne, f"ZMIEN NA {inne.upper()}")
+    assert "nie została wykonana drugi raz" in powtorka.text
+    assert liczba_dziennika(ustawienia, "ksef_zmiana_srodowiska") == 1
+
+
+def test_zla_fraza_nie_zmienia_srodowiska_ani_dziennika(klient, konto, csrf_sesji, ustawienia, web_db):
+    domyslne = ustawienia.cfg.ksef_srodowisko_domyslne
+    inne = "prod" if domyslne == "test" else "test"
+    for fraza in ("", "tak", f"zmien na {inne}", f"ZMIEN NA {domyslne.upper()}"):
+        odp = _zmien(klient, csrf_sesji, inne, fraza, token=TOKEN + str(len(fraza)) + fraza[:3].replace(" ", "x"))
+        assert "komunikat-blad" in odp.text and "Wpisz dokładnie" in odp.text
+    assert liczba_dziennika(ustawienia, "ksef_zmiana_srodowiska") == 0
+    assert _env_sesji(web_db, ustawienia) == domyslne
+
+
+def test_nieznane_srodowisko_i_to_samo_srodowisko_nic_nie_zmieniaja(klient, konto, csrf_sesji, ustawienia, web_db):
+    domyslne = ustawienia.cfg.ksef_srodowisko_domyslne
+    nieznane = _zmien(klient, csrf_sesji, "staging", "ZMIEN NA STAGING", token=TOKEN + "n")
+    assert "dozwolone" in nieznane.text
+    to_samo = _zmien(klient, csrf_sesji, domyslne, f"ZMIEN NA {domyslne.upper()}", token=TOKEN + "s")
+    assert "nic się nie zmieniło" in to_samo.text
+    assert liczba_dziennika(ustawienia, "ksef_zmiana_srodowiska") == 0
+    assert _env_sesji(web_db, ustawienia) == domyslne
+
+
+def test_pasek_srodowiska_na_kazdym_ekranie_pokazuje_nip_i_srodowisko_sesji(klient, konto, csrf_sesji, ustawienia):
+    domyslne = ustawienia.cfg.ksef_srodowisko_domyslne
+    inne = "prod" if domyslne == "test" else "test"
+    for adres in ("/ustawienia", "/rachunki-bankowe", "/centrum/backup"):
+        tekst = tekst_widoczny(klient.get(adres).text)
+        # wyglądu: pasek „Podmiot NIP … · KSeF: …” z podkreślonymi
+        # linkami zastąpiły dwa przełączniki w nagłówku treści (podmiot,
+        # środowisko KSeF) — te same informacje, bez kropki między nimi.
+        assert f"Podmiot NIP {ustawienia.cfg.firma_nip}" in tekst
+        assert f"KSeF: {domyslne.upper()}" in tekst
+    _zmien(klient, csrf_sesji, inne, f"ZMIEN NA {inne.upper()}")
+    strona = klient.get("/rachunki-bankowe").text
+    assert f'<strong class="srodowisko-{inne}">{inne.upper()}</strong>' in strona

@@ -1,0 +1,413 @@
+"""Zaliczka liczona od stycznia roku miesiąca docelowego (ścieżka
+A, art. 44 ust. 3f ustawy o PIT, t.j. Dz.U. 2026 poz. 592: zaliczka liniowca
+to różnica między podatkiem od dochodu od początku ROKU a sumą należnych
+zaliczek za poprzednie miesiące).
+
+Modułu stawek na 2027 w programie jeszcze nie ma (czeka na obwieszczenie MF),
+więc testy dla 2027 używają ATRAPY modułu stawek oraz ATRAPY reguł rejestru
+ZUS na rok składkowy 2027/2028 (fikstura `atrapa_2027` w `conftest.py`: stawka
+20%, limit odliczenia 250 zł, składki społeczne 100 zł miesięcznie — inne niż
+w 2026, więc test pada, gdy silnik policzy 2027 modułem 2026). Kwoty atrapy
+służą wyłącznie tym testom i nie są danymi podatkowymi. Oczekiwane kwoty
+policzone RĘCZNIE."""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import zamkniecie, zamkniecie_roku
+from eliczydlo.podatki import deklaracja, pit36l_roczny, wplaty
+from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
+
+NIP = "1122003017"
+ZDANIE_O_LATACH = "Zaległości z lat przed 2027 nie są liczone na tym wydruku"
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+def _cfg(tmp_path, start: date = date(2026, 8, 13)) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa Firma", "nip": NIP, "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": start},
+            "sciezki": {"eksport": "eksport", "biezace": "biezace"},
+            "jpk": {},
+        },
+    )
+
+
+def _remanenty(conn: sqlite3.Connection, *lata: int) -> None:
+    for rok in lata:
+        kpir_model.zapisz_remanent_poczatkowy(
+            conn, rok=rok, data_spisu=date(rok, 1, 1), wartosc=Decimal("0")
+        )
+
+
+def _przychod(conn: sqlite3.Connection, miesiac: str, kwota: str) -> None:
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=int(miesiac[:4]),
+        miesiac=miesiac,
+        data_zdarzenia=date.fromisoformat(f"{miesiac}-10"),
+        nip_kontrahenta="9990001122",
+        nazwa_kontrahenta="Kontrahent",
+        opis="Faktura",
+        kwota_netto=Decimal(kwota),
+        nip_pracodawcow=[],
+    )
+
+
+def _koszt(conn: sqlite3.Connection, miesiac: str, kwota: int) -> None:
+    rok = int(miesiac[:4])
+    lp = conn.execute(
+        "SELECT COALESCE(MAX(lp), 0) + 1 FROM kpir_wpis WHERE rok = ?", (rok,)
+    ).fetchone()[0]
+    conn.execute(
+        """
+        INSERT INTO kpir_wpis (
+            rok, lp, miesiac, data_zdarzenia, kol4_nr_dowodu, kol6_nazwa,
+            kol7_adres, kol8_opis, kol9_wartosc_sprzedanych_towarow,
+            kol10_pozostale_przychody, kol11_razem_przychod,
+            kol12_zakup_towarow, kol13_koszty_uboczne_zakupu,
+            kol14_wynagrodzenia, kol15_pozostale_wydatki,
+            kol16_razem_wydatki, kol17_wolna, kol18_koszty_br, kol19_uwagi,
+            zrodlo_typ, miesiac_zamkniety
+        ) VALUES (?, ?, ?, ?, 'RECZNY/1', 'Dostawca', 'ul. Testowa 1', 'koszt',
+                  0, 0, 0, 0, 0, 0, ?, ?, 0, 0, '', 'dowod_wewnetrzny', 0)
+        """,
+        (rok, lp, miesiac, f"{miesiac}-15", str(kwota), str(kwota)),
+    )
+    conn.commit()
+
+
+def _profil(conn: sqlite3.Connection, forma: str, od: date) -> None:
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=od,
+        obowiazuje_do=None,
+        forma_opodatkowania=forma,
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102",
+    )
+
+
+def _zmiana_formy(conn: sqlite3.Connection, forma: str, od: date) -> None:
+    podatki_profil.zaplanuj_zmiane(
+        conn,
+        obowiazuje_od=od,
+        forma_opodatkowania=forma,
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102",
+    )
+
+
+# --- clamp w domenie (R1) -----------------------------------------------------
+
+
+def test_start_w_roku_docelowym_przycina_tylko_start_sprzed_stycznia():
+    assert deklaracja.start_w_roku_docelowym("2026-08", "2027-01") == "2027-01"
+    assert deklaracja.start_w_roku_docelowym("2026-08", "2027-05") == "2027-01"
+    assert deklaracja.start_w_roku_docelowym("2026-08", "2026-10") == "2026-08"
+    assert deklaracja.start_w_roku_docelowym("2027-03", "2027-05") == "2027-03"
+
+
+def test_a1_zaliczka_za_styczen_nie_bierze_dochodu_ani_zaliczek_poprzedniego_roku(
+    conn: sqlite3.Connection, atrapa_2027
+):
+    # Start 2026-08, przychody w obu latach, atrapa 2027 (stawka 20%, limit
+    # odliczenia 250 zł, składki społeczne 100 zł/mies.). Ręcznie dla 2027-01:
+    #   dochód narastająco (od stycznia 2027) = 5000 - 100 = 4900
+    #   składka zdrowotna zapłacona w 2027 (przelew 10.01.2027 za 2026-12) = 300,
+    #   odliczenie = min(300; 250) = 250
+    #   podstawa = 4900 - 250 = 4650; zaliczka = round(4650 * 0,20) = 930
+    # Bez przycięcia dochód z 2026 (10000 + 40000) wszedłby do podstawy; z
+    # modułem 2026 zamiast atrapy wyszłoby round(4700 * 0,19) = 893.
+    _remanenty(conn, 2026, 2027)
+    _przychod(conn, "2026-08", "10000")
+    _przychod(conn, "2026-12", "40000")
+    _przychod(conn, "2027-01", "5000")
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=date(2027, 1, 10),
+        okres="2026-12",
+        kwota=Decimal("300"),
+    )
+
+    wynik = deklaracja.wylicz_narastajaco(conn, "2026-08", "2027-01")
+
+    assert wynik.przychod_narastajaco == Decimal("5000")
+    assert wynik.dochod_narastajaco == Decimal("4900")
+    assert wynik.skladka_zdrowotna_zaplacona_narastajaco == Decimal("300")
+    assert wynik.zaliczka_narastajaco == Decimal("930")
+    assert wynik.zaliczka_biezaca == Decimal("930")
+    assert wynik.zaleglosc_zaliczek == Decimal("0")
+    assert wynik.zaleglosc_skladki_zdrowotnej == Decimal("0")
+
+
+def test_a1_regresja_2026_start_lipiec_zaliczki_bez_zmian(conn: sqlite3.Connection):
+    # Start w tym samym roku co miesiąc docelowy: przycięcie nic nie zmienia.
+    # Ręcznie (pusty rejestr wpłat, więc odliczenie 0): przychód 5000 w
+    # sierpniu -> zaliczka narastająco round(5000 * 0,19) = 950 od sierpnia.
+    _remanenty(conn, 2026)
+    _przychod(conn, "2026-08", "5000")
+
+    oczekiwane = {
+        "2026-07": ("0", "0"),
+        "2026-08": ("950", "950"),
+        "2026-09": ("950", "0"),
+        "2026-10": ("950", "0"),
+        "2026-11": ("950", "0"),
+        "2026-12": ("950", "0"),
+    }
+    for miesiac, (narastajaco, biezaca) in oczekiwane.items():
+        wynik = deklaracja.wylicz_narastajaco(conn, "2026-07", miesiac)
+        assert (wynik.zaliczka_narastajaco, wynik.zaliczka_biezaca) == (
+            Decimal(narastajaco),
+            Decimal(biezaca),
+        ), miesiac
+
+
+def test_jawny_rok_rozny_od_roku_docelowego_nie_zostawia_petli_przez_granice_roku(
+    conn: sqlite3.Connection,
+):
+    # `rok=2026` (rok składkowy dla wpłat), miesiąc docelowy 2027-01, start
+    # 2026-08: start jest przycinany według roku MIESIĄCA DOCELOWEGO, więc
+    # zakres to 2027-01..2027-01 — bez ValueError i bez dochodu z 2026.
+    _remanenty(conn, 2026, 2027)
+    _przychod(conn, "2026-08", "10000")
+    _przychod(conn, "2027-01", "5000")
+
+    wynik = deklaracja.wylicz_narastajaco(conn, "2026-08", "2027-01", rok=2026)
+
+    assert wynik.miesiac == "2027-01"
+    assert wynik.przychod_narastajaco == Decimal("5000")
+    assert wynik.dochod_narastajaco == Decimal("5000")
+
+
+# --- A2: zgodność z rozliczeniem rocznym --------------------------------------
+
+
+@pytest.mark.parametrize("ze_strata_w_srodku", [False, True])
+def test_a2_zaliczka_narastajaco_grudnia_rowna_zaliczkom_naleznym_rocznie(
+    tmp_path, conn: sqlite3.Connection, ze_strata_w_srodku: bool
+):
+    # Działalność od 14.07.2026, pierwszy wpis KPiR w sierpniu: start okna
+    # zaliczki (`dane_zaliczki`: lipiec) i start rocznego (pierwszy miesiąc z
+    # wpisami: sierpień) różnią się, więc różni się też składka zdrowotna
+    # narastająco (lipiec ma minimum 432,54 zł), ale zaliczka jest równa:
+    # lipiec nie ma dochodu.
+    cfg = _cfg(tmp_path, start=date(2026, 7, 14))
+    _remanenty(conn, 2026)
+    _przychod(conn, "2026-08", "5000")
+    if ze_strata_w_srodku:
+        # sierpień +5000 -> narastająco 950; wrzesień -8000 (dochód narastająco
+        # -3000, zaliczka 0, bieżąca max(0 - 950, 0) = 0); październik +5000
+        # (dochód narastająco 2000 -> 380, bieżąca 380). Suma bieżących
+        # 950 + 0 + 380 = 1330 przekracza narastającą 380 — porównujemy
+        # narastającą.
+        _koszt(conn, "2026-09", 8000)
+        _przychod(conn, "2026-10", "5000")
+    for m in range(1, 13):
+        zamkniecie.zamknij_miesiac(conn, f"2026-{m:02d}")
+    zamkniecie_roku.zapisz_remanent_koncowy(
+        conn, rok=2026, data_spisu=date(2026, 12, 31), wartosc=Decimal("0")
+    )
+
+    roczne = pit36l_roczny.wylicz(conn, 2026)
+    miesieczne = uslugi_podatki.dane_zaliczki(cfg, conn, "2026-12").wynik
+
+    assert roczne.zaliczki_nalezne_rocznie == miesieczne.zaliczka_narastajaco
+    assert roczne.zaliczki_nalezne_rocznie == Decimal("380" if ze_strata_w_srodku else "950")
+    assert roczne.skladka_zdrowotna_roczna != miesieczne.skladka_zdrowotna_narastajaco
+
+
+def test_a2_zaliczka_narastajaco_grudnia_2027_rowna_zaliczkom_naleznym_rocznie(
+    tmp_path, conn: sqlite3.Connection, atrapa_2027, monkeypatch: pytest.MonkeyPatch
+):
+    # Działalność od 2026-08, dochód z 2026 nie może wejść do 2027. Atrapa bez
+    # składek społecznych: rozliczenie roczne bierze dochód z sum księgi i
+    # sprawdza zgodność z narastającym, więc składki społeczne muszą być zero.
+    # Ręcznie dla 2027: dochód 5000 (styczeń) + 4000 (kwiecień) = 9000; składka
+    # zdrowotna zapłacona 400 (przelew 10.03.2027 za 2027-02), odliczenie
+    # min(400; 250) = 250; podstawa 8750; zaliczka round(8750 * 0,20) = 1750.
+    monkeypatch.setattr(atrapa_2027, "SKLADKI_SPOLECZNE_Z_DZIALALNOSCI", Decimal("0.00"))
+    cfg = _cfg(tmp_path, start=date(2026, 8, 13))
+    _remanenty(conn, 2026, 2027)
+    _przychod(conn, "2026-08", "10000")
+    _przychod(conn, "2027-01", "5000")
+    _przychod(conn, "2027-04", "4000")
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=date(2027, 3, 10),
+        okres="2027-02",
+        kwota=Decimal("400"),
+    )
+    for m in range(1, 13):
+        zamkniecie.zamknij_miesiac(conn, f"2027-{m:02d}")
+    zamkniecie_roku.zapisz_remanent_koncowy(
+        conn, rok=2027, data_spisu=date(2027, 12, 31), wartosc=Decimal("0")
+    )
+
+    roczne = pit36l_roczny.wylicz(conn, 2027)
+    miesieczne = uslugi_podatki.dane_zaliczki(cfg, conn, "2027-12").wynik
+
+    assert miesieczne.dochod_narastajaco == Decimal("9000")
+    assert roczne.zaliczki_nalezne_rocznie == miesieczne.zaliczka_narastajaco
+    assert roczne.zaliczki_nalezne_rocznie == Decimal("1750")
+
+
+# --- A3: przełom roku ---------------------------------------------------------
+
+
+def _baza_przelom_roku(conn: sqlite3.Connection) -> None:
+    """Start 2026-08; zaliczka za 2026-08 wpłacona, za 2026-12 i składka za
+    2026-12 niewpłacone; w styczniu 2027 przychód 3000. Dla 2027 liczy atrapa
+    (stawka 20%, składki społeczne 100 zł/mies.), dla 2026 prawdziwy moduł."""
+    _remanenty(conn, 2026, 2027)
+    _przychod(conn, "2026-08", "10000")
+    _przychod(conn, "2026-12", "10000")
+    _przychod(conn, "2027-01", "3000")
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+        data_wplaty=date(2026, 9, 10),
+        okres="2026-08",
+        kwota=Decimal("1900"),
+    )
+
+
+def test_a3_wydruk_stycznia_nie_ma_zaleglosci_z_poprzedniego_roku_ma_zdanie_odsylajace(
+    tmp_path, conn: sqlite3.Connection, atrapa_2027
+):
+    _baza_przelom_roku(conn)
+
+    tresc = deklaracja.generuj_wydruk(
+        conn, miesiac_startowy="2026-08", miesiac_docelowy="2027-01", nip_firmy=NIP
+    )
+
+    assert "## Zaległości" not in tresc
+    assert ZDANIE_O_LATACH in tresc
+    assert "patrz `rozliczenie zaleglosci`" in tresc
+    # Ręcznie: dochód narastająco 2027-01 = 3000 - 100 = 2900 (bez 2026), brak
+    # wpłaconej składki zdrowotnej, zaliczka round(2900 * 0,20) = 580. Podstawa
+    # składki za 2027-01 to dochód 2026-12: 10000 - 100 = 9900.
+    assert "Przychód narastająco (2027-01 – 2027-01) | 3000" in tresc
+    assert "| Dochód za 2026-12 (podstawa naliczenia) | 9900" in tresc
+    assert "**Zaliczka do zapłaty za 2027-01** | **580 zł**" in tresc
+
+
+def test_a3_rozliczenie_zaleglosci_zglasza_grudzien_2026_w_lutym(
+    tmp_path, conn: sqlite3.Connection, atrapa_2027
+):
+    cfg = _cfg(tmp_path)
+    _baza_przelom_roku(conn)
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 2, 1))
+
+    zaliczki = [z for z in wynik.pozycje if z.obowiazek.startswith("Zaliczka PIT")]
+    # Ręcznie: dochód narastająco 2026-12 = 20000 -> 3800, wpłacone 1900.
+    assert [(z.okres, z.brakuje) for z in zaliczki] == [("2026-12", Decimal("1900"))]
+    assert ("Składka zdrowotna", "2026-12") in [
+        (z.obowiazek, z.okres) for z in wynik.pozycje if z.czego_brak == "wpłata"
+    ]
+
+
+def test_a3_wydruk_lutego_liczy_zaleglosc_ze_stycznia_bez_grudnia_i_ma_zdanie(
+    conn: sqlite3.Connection, atrapa_2027
+):
+    _baza_przelom_roku(conn)
+
+    w = deklaracja.wylicz_narastajaco(conn, "2026-08", "2027-02")
+    tresc = deklaracja.generuj_wydruk(
+        conn, miesiac_startowy="2026-08", miesiac_docelowy="2027-02", nip_firmy=NIP
+    )
+
+    # Ręcznie: zaliczka za 2027-01 = round((3000 - 100) * 0,20) = 580,
+    # niewpłacona; składka za 2027-01 = 4,9% z grudniowego dochodu
+    # (10000 - 100) = 9900 * 0,049 = 485,10, niewpłacona. Niewpłaconych pozycji
+    # z grudnia 2026 (zaliczka 1900, składka 432,54) nie ma w sumach.
+    assert w.zaleglosc_zaliczek == Decimal("580")
+    assert w.zaleglosc_skladki_zdrowotnej == Decimal("485.10")
+    assert "| Zaliczki PIT-36L za okresy wymagalne | **580 zł** |" in tresc
+    assert ZDANIE_O_LATACH in tresc
+    # Zdanie o latach wcześniejszych stoi tuż przed sekcją zaległości.
+    assert tresc.index(ZDANIE_O_LATACH) < tresc.index("## Zaległości")
+
+
+def test_a3_wydruk_za_miesiac_roku_startu_nie_ma_zdania_odsylajacego(
+    conn: sqlite3.Connection,
+):
+    _remanenty(conn, 2026)
+    _przychod(conn, "2026-08", "10000")
+
+    tresc = deklaracja.generuj_wydruk(
+        conn, miesiac_startowy="2026-08", miesiac_docelowy="2026-10", nip_firmy=NIP
+    )
+
+    assert "Zaległości z lat przed" not in tresc
+    assert "Przychód narastająco (2026-08 – 2026-10)" in tresc
+
+
+def test_a3_zmiana_formy_miedzy_latami_nie_odmawia_dla_calego_okresu(
+    conn: sqlite3.Connection, atrapa_2027
+):
+    # Liniowy w 2026, skala od 2027-01-01. Forma jest sprawdzana per rok:
+    # okno 2027 ma jedną formę, więc zaliczka za 2027-03 się liczy; 2026-12
+    # nadal liniowa. Ręcznie dla 2027-03 (atrapa: składki społeczne 100 zł
+    # w każdym z trzech miesięcy okna): dochód 4000 - 3 * 100 = 3700; skala:
+    # 3700 * 0,12 = 444 < kwota zmniejszająca 3600, więc zaliczka 0 (składka
+    # zdrowotna nie pomniejsza podstawy na skali). Składka zdrowotna 9%
+    # narastająco: styczeń minimum 432,54 (dochód 2026-12 ujemny), luty
+    # max(9% * 3900 = 351,00; minimum atrapy 450,00) = 450,00, marzec (dochód
+    # lutego ujemny) 450,00; razem 1332,54.
+    _profil(conn, "liniowy", date(2026, 7, 14))
+    _zmiana_formy(conn, "skala", date(2027, 1, 1))
+    _remanenty(conn, 2026, 2027)
+    _przychod(conn, "2026-08", "10000")
+    _przychod(conn, "2027-01", "4000")
+
+    grudzien = deklaracja.wylicz_narastajaco(conn, "2026-08", "2026-12")
+    marzec = deklaracja.wylicz_narastajaco(conn, "2026-08", "2027-03")
+
+    assert grudzien.zaliczka_narastajaco == Decimal("1900")
+    assert marzec.miesiac == "2027-03"
+    assert marzec.dochod_narastajaco == Decimal("3700")
+    assert marzec.zaliczka_narastajaco == Decimal("0")
+    assert marzec.skladka_zdrowotna_narastajaco == Decimal("1332.54")
+
+
+def test_a3_zmiana_formy_w_srodku_roku_docelowego_nadal_odmawia(
+    conn: sqlite3.Connection, atrapa_2027
+):
+    _profil(conn, "liniowy", date(2026, 7, 14))
+    _zmiana_formy(conn, "skala", date(2027, 2, 1))
+    _remanenty(conn, 2026, 2027)
+
+    with pytest.raises(deklaracja.FormaOpodatkowaniaNieobslugiwanaError):
+        deklaracja.wylicz_narastajaco(conn, "2026-08", "2027-03")

@@ -1,0 +1,756 @@
+"""Model wpisu KPIR: remanent jako pozycja 1, wpis per faktura (zakup z
+`faktura_zakupu`, przychód generyczny), reguły kolumn, blokada edycji
+zamkniętego miesiąca.
+
+Kierunek zależności: `kpir` konsumuje dane z `ksef` i
+`faktury`, nigdy odwrotnie. `podatki` czyta KPIR (osobny moduł, kierunek
+podatki -> kpir), więc `kpir` celowo NIE importuje niczego z `podatki`.
+Stop art. 9a ust. 3 (`core.stop_9a`) mieszka w `core` właśnie z tego
+powodu — jest warunkiem koniecznym KSIĘGOWANIA przychodu, więc muszą go
+móc wywołać zarówno `kpir` (tu), jak i przyszłe `faktury` (którym
+z kolei nie wolno zależeć od `kpir`) — `core` jest jedynym wspólnym
+węzłem grafu zależności dla obu.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass
+from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Any, Literal
+
+from eliczydlo.core import db, dziennik, stop_9a
+from eliczydlo.core.transakcja import transakcja
+from eliczydlo.kpir import kolumny
+
+#: Sprzedawca syntetycznej faktury testowej trwale obecnej na
+# api-test.ksef.mf.gov.pl (AGENTS.md: "Nie może
+#: trafić do KPIR — odfiltruj ją jawnie i przetestuj, że jest
+#: odfiltrowana").
+NAZWA_SPRZEDAWCY_TESTOWEGO = "Seed Test Sprzedawca"
+
+_KOLUMNY_KOSZTU = {"12", "13", "14", "15"}
+
+
+class RemanentWymaganyError(RuntimeError):
+    """Próba wpisu do KPIR danego roku przed zapisaniem jego remanentu
+    początkowego — remanent musi być pozycją nr 1 księgi."""
+
+
+class MiesiacZamknietyError(RuntimeError):
+    """Miesiąc jest zamknięty — edycja zablokowana. Jedyny wyjątek: kol. 3
+    (nr KSeF), patrz `eliczydlo.kpir.zamkniecie.uzupelnij_nr_ksef`."""
+
+
+class FakturaZakupuJuzZaksiegowanaError(RuntimeError):
+    """`faktura_zakupu.status_ksiegowania` jest już `'zaksiegowana'` —
+    ponowne wywołanie `zaksieguj_fakture_zakupu` dla tej samej faktury
+    zostałoby zablokowane przez `UNIQUE (faktura_zakupu_id)` w
+    `rejestr_vat_zakup` (migracja 0005) DOPIERO na etapie zasilania
+    rejestru VAT, ale nic wcześniej nie chroniło samej `kpir_wpis` przed
+    powstaniem duplikatu — luka wykryta podczas (ekran Faktury
+    zakupu), zamknięta tutaj zamiast obejścia w GUI."""
+
+
+class FakturaZakupuPominietaError(RuntimeError):
+    """Faktura ma wiersz w `pominiecie_faktury_zakupu` (migracja 0039) —
+    właściciel postanowił jej NIE księgować.
+
+    Bramka stoi TUTAJ, nie piętro wyżej w `uslugi.kpir`, bo tu jest
+    jedyne przejście do księgi: CLI, okno i usługa wchodzą tą samą
+    funkcją. Bez niej `kpir zaksieguj zakup --faktura-id N` zaksięgowałby
+    fakturę pominiętą normalnie, zostawiając martwy wiersz pominięcia
+    z nieprawdziwym powodem obok `status_ksiegowania = 'zaksiegowana'` —
+    dwa sprzeczne zdania o tej samej fakturze, oba w bazie.
+
+    Odczyt tabeli spoza pakietu `kpir` jest tu świadomym wyjątkiem od
+    kierunku zależności: to gołe `SELECT` po nazwie
+    tabeli, bez importu z `ksef` ani `uslugi` — pakiet `kpir` nie zyskuje
+    zależności modułowej, tylko wiedzę o jednym wierszu w schemacie,
+    który sam współdzieli."""
+
+
+def _dec(wartosc: Any) -> Decimal:
+    if isinstance(wartosc, Decimal):
+        return wartosc
+    return Decimal(str(wartosc))
+
+
+def _fmt(wartosc: Decimal) -> str:
+    return str(wartosc)
+
+
+def _ustaw_row_factory(conn: sqlite3.Connection) -> None:
+    conn.row_factory = sqlite3.Row
+
+
+def czy_remanent_istnieje(
+    conn: sqlite3.Connection, rok: int, typ: str = "poczatkowy"
+) -> bool:
+    row = conn.execute(
+        "SELECT 1 FROM remanent WHERE rok = ? AND typ = ?", (rok, typ)
+    ).fetchone()
+    return row is not None
+
+
+def wartosc_remanentu(
+    conn: sqlite3.Connection, rok: int, typ: str = "poczatkowy"
+) -> Decimal | None:
+    """Wartość remanentu (`rok`, `typ`) albo `None`, gdy jeszcze nie
+    zapisany. Jedyne miejsce, które czyta kolumnę `remanent.wartosc` —
+    `kpir.zamkniecie_roku.wartosc_remanentu` deleguje tutaj, żeby
+    nie mieć dwóch niezależnych odczytów tej samej kolumny."""
+    if typ not in ("poczatkowy", "koncowy"):
+        raise ValueError(f"Nieprawidłowy typ remanentu: {typ!r}")
+    row = conn.execute(
+        "SELECT wartosc FROM remanent WHERE rok = ? AND typ = ?", (rok, typ)
+    ).fetchone()
+    return Decimal(row[0]) if row is not None else None
+
+
+StanCiaglosciRemanentow = Literal["pierwszy_rok", "brak_danych", "zgodne", "niezgodne"]
+
+
+@dataclass(frozen=True)
+class CiaglaoscRemanentow:
+    """Wynik porównania `remanent(rok, 'poczatkowy')` z `remanent(rok-1,
+    'koncowy')` —. Remanent początkowy roku JEST remanentem końcowym
+    roku poprzedniego: to nie jest zbieżność, tylko tożsamość (spis z
+    natury na 31.12 roku N-1 i spis na 1.01/pierwszy dzień roku N to ten
+    sam fizyczny stan magazynu, opisany dwa razy). Cztery stany:
+
+    * `'pierwszy_rok'` — `rok` jest (albo jest wcześniejszy niż)
+      pierwszym rokiem działalności (`cfg.data_rozpoczecia.year`); nie ma
+      poprzednika, więc nie ma czego porównywać. NIGDY niezgodność.
+    * `'brak_danych'` — `rok` ma poprzednika księgowo, ale brakuje
+      wartości po którejś stronie (`rok`.poczatkowy albo `rok-1`.koncowy
+      jeszcze nie zapisany) — program NIE WIE, nie stwierdza błędu.
+    * `'zgodne'` — obie wartości zapisane i równe.
+    * `'niezgodne'` — obie wartości zapisane i RÓŻNE. `roznica` niesie
+      `remanent_poczatkowy - remanent_koncowy_poprzedni` (dodatnia, gdy
+      początkowy jest wyższy)."""
+
+    stan: StanCiaglosciRemanentow
+    rok: int
+    rok_poprzedni: int
+    remanent_poczatkowy: Decimal | None
+    remanent_koncowy_poprzedni: Decimal | None
+    roznica: Decimal | None
+
+
+def sprawdz_ciaglosc_remanentow(
+    conn: sqlite3.Connection, rok: int, *, pierwszy_rok_dzialalnosci: int
+) -> CiaglaoscRemanentow:
+    """Porównuje `remanent(rok, 'poczatkowy')` z `remanent(rok-1,
+    'koncowy')` — patrz `CiaglaoscRemanentow`. Czysty odczyt: nie mutuje
+    nic, nie zapisuje śladu nawet przy niezgodności (do tego służy
+    `sprawdz_i_odnotuj_ciaglosc_remanentow` niżej) — bezpieczna do
+    wołania wielokrotnie, np. przy każdym odświeżeniu ekranu."""
+    rok_poprzedni = rok - 1
+    remanent_poczatkowy = wartosc_remanentu(conn, rok, "poczatkowy")
+
+    if rok <= pierwszy_rok_dzialalnosci:
+        return CiaglaoscRemanentow(
+            stan="pierwszy_rok",
+            rok=rok,
+            rok_poprzedni=rok_poprzedni,
+            remanent_poczatkowy=remanent_poczatkowy,
+            remanent_koncowy_poprzedni=None,
+            roznica=None,
+        )
+
+    remanent_koncowy_poprzedni = wartosc_remanentu(conn, rok_poprzedni, "koncowy")
+    if remanent_poczatkowy is None or remanent_koncowy_poprzedni is None:
+        return CiaglaoscRemanentow(
+            stan="brak_danych",
+            rok=rok,
+            rok_poprzedni=rok_poprzedni,
+            remanent_poczatkowy=remanent_poczatkowy,
+            remanent_koncowy_poprzedni=remanent_koncowy_poprzedni,
+            roznica=None,
+        )
+
+    roznica = remanent_poczatkowy - remanent_koncowy_poprzedni
+    return CiaglaoscRemanentow(
+        stan="zgodne" if roznica == 0 else "niezgodne",
+        rok=rok,
+        rok_poprzedni=rok_poprzedni,
+        remanent_poczatkowy=remanent_poczatkowy,
+        remanent_koncowy_poprzedni=remanent_koncowy_poprzedni,
+        roznica=roznica,
+    )
+
+
+def sprawdz_i_odnotuj_ciaglosc_remanentow(
+    conn: sqlite3.Connection, rok: int, *, pierwszy_rok_dzialalnosci: int
+) -> CiaglaoscRemanentow:
+    """`sprawdz_ciaglosc_remanentow` + wpis w dzienniku zdarzeń WYŁĄCZNIE
+    gdy `stan == 'niezgodne'` (decyzja: ostrzeżenie zostawiające
+    ślad, NIE odmowa — właściciel może mieć prawdziwy powód, np. korektę
+    poprzedniego roku po fakcie, a odmowa zablokowałaby zapis remanentu
+    bez wyjścia). Wołana z `zapisz_remanent_poczatkowy` (ten moduł) i
+    `kpir.zamkniecie_roku.zapisz_remanent_koncowy` — jedyne dwa miejsca,
+    które w ogóle PISZĄ remanent, więc jedyne dwa miejsca, w których
+    niezgodność może właśnie powstać. Osobna `operacja` w dzienniku od
+    `remanent_poczatkowy`/`remanent_koncowy`, żeby dało się ją znaleźć
+    bez przeglądania każdego wpisu remanentu z osobna."""
+    wynik = sprawdz_ciaglosc_remanentow(
+        conn, rok, pierwszy_rok_dzialalnosci=pierwszy_rok_dzialalnosci
+    )
+    if wynik.stan == "niezgodne":
+        dziennik.zapisz(
+            conn,
+            operacja="remanent_niezgodnosc_ciaglosci",
+            encja="remanent",
+            dane_po={
+                "rok": wynik.rok,
+                "rok_poprzedni": wynik.rok_poprzedni,
+                "remanent_poczatkowy": str(wynik.remanent_poczatkowy),
+                "remanent_koncowy_poprzedni": str(wynik.remanent_koncowy_poprzedni),
+                "roznica": str(wynik.roznica),
+            },
+        )
+    return wynik
+
+
+def _wymagaj_remanent(conn: sqlite3.Connection, rok: int) -> None:
+    if not czy_remanent_istnieje(conn, rok, "poczatkowy"):
+        raise RemanentWymaganyError(
+            f"Brak remanentu początkowego dla roku {rok}. Zapisz go najpierw "
+            "przez zapisz_remanent_poczatkowy() — musi być pozycją nr 1 "
+            "księgi (docs, sekcja 5)."
+        )
+
+
+def czy_miesiac_zamkniety(conn: sqlite3.Connection, miesiac: str) -> bool:
+    row = conn.execute(
+        "SELECT 1 FROM zamkniecie_miesiaca WHERE okres = ?", (miesiac,)
+    ).fetchone()
+    return row is not None
+
+
+def _wymagaj_miesiac_otwarty(conn: sqlite3.Connection, miesiac: str) -> None:
+    if czy_miesiac_zamkniety(conn, miesiac):
+        raise MiesiacZamknietyError(
+            f"Miesiąc {miesiac} jest zamknięty — nie można dopisać nowego "
+            "wpisu KPIR. Jedyny dozwolony wyjątek to uzupełnienie kolumny 3 "
+            "(nr KSeF) na już istniejącym wpisie — kpir.zamkniecie."
+        )
+
+
+def _nastepny_lp(conn: sqlite3.Connection, rok: int) -> int:
+    row = conn.execute(
+        "SELECT COALESCE(MAX(lp), 0) FROM kpir_wpis WHERE rok = ?", (rok,)
+    ).fetchone()
+    return row[0] + 1
+
+
+_DWA_MIEJSCA = Decimal("0.01")
+
+
+def _zaokraglij(kwota: Decimal) -> Decimal:
+    return kwota.quantize(_DWA_MIEJSCA, rounding=ROUND_HALF_UP)
+
+
+@dataclass(frozen=True)
+class PozycjaRemanentu:
+    """Jedna pozycja spisu z natury — nazwa towaru, ilość,
+    jednostka miary, cena jednostkowa (wg cen zakupu/nabycia — art. 24
+    ust. 2 ustawy o PIT). `wartosc` NIE jest polem konstruktora — jest
+    `@property` liczoną tu, wzorem `faktury.model.PozycjaFaktury.
+    wartosc_netto` (`_zaokr(self.ilosc * self.cena_netto)`, ten sam
+    kształt). Powód tej zmiany (druga tura): `gui/screens/
+    zamkniecia.py` musi umieć zbudować `PozycjaRemanentu` z tekstu
+    wpisanego w tabeli, a `gui/**` nie wolno importować `decimal`
+    (test architektury, reguła 3) — więc nie mogło samo zaokrąglić
+    `ilość × cena` do grosza przy konstrukcji. Skoro wartość i tak
+    ZAWSZE ma być tym iloczynem (inaczej pozycja by nie przeszła
+    walidacji niżej), właściwość eliminuje całą klasę pomyłki: nie da
+    się już skonstruować pozycji, której `wartosc` NIE zgadza się z
+    `ilość × cena` — walidacja niżej sprawdza już tylko SUMĘ pozycji
+    przeciw `oczekiwana_wartosc`, nie każdy wiersz z osobna."""
+
+    nazwa: str
+    ilosc: Decimal
+    jm: str
+    cena_jednostkowa: Decimal
+
+    @property
+    def wartosc(self) -> Decimal:
+        return _zaokraglij(self.ilosc * self.cena_jednostkowa)
+
+
+def zapisz_pozycje_remanentu(
+    conn: sqlite3.Connection,
+    remanent_id: int,
+    pozycje: list[PozycjaRemanentu] | None,
+    *,
+    oczekiwana_wartosc: Decimal,
+) -> None:
+    """Zapisuje pozycje spisu — wołane PO wstawieniu wiersza `remanent`
+    (potrzebuje jego `id`), w tej samej transakcji. Pilnuje dokładnie
+    tego, co miało pilnować: pozycje DODAJĄ SIĘ do
+    `remanent.wartosc`, nie zastępują jej — suma `pozycja_remanentu.
+    wartosc` musi się zgadzać z `oczekiwana_wartosc` (ta sama liczba,
+    którą wołający już zapisał do `remanent.wartosc` w tej transakcji).
+    Niezgodność jest `ValueError`, wycofującym całą transakcję razem z
+    już wstawionym wierszem `remanent`.
+
+    Trzy stany `pozycje`, celowo różne, NIE dwa:
+
+    * `None` — „pozycji nie zapisano przy tym wywołaniu", nie „spis był
+      pusty". Funkcja wtedy nic nie sprawdza i nic nie wstawia. Wymóg
+      „remanent musi być pozycyjny" jest zasadą o TYM, JAK właściciel
+      wpisuje spis (ekran, CLI) — nie o tym, co baza umie przedstawić.
+      W bazie może istnieć remanent skalarny
+      (`kpir_wpis` bez pozycji, np. zerowy remanent początkowy), który
+      program musi dalej czytać i zapisywać w tym samym kształcie;
+      twardy wymóg na tym poziomie uczyniłby te dane nieprzedstawialnymi. Egzekwowanie
+      przenosi się WYŻEJ — do ekranu i CLI, które mają odmówić zapisu
+      bez wyboru MIĘDZY pozycjami a jawnym „spis pusty" — dokładnie ten
+      sam układ warstw co reszta programu: blokady na poziomie schematu
+      pod sprawdzeniami domenowymi pod odmowami punktu wejścia.
+    * `[]` (pusta lista, jawnie podana) — TWIERDZENIE, że spis został
+      zrobiony i faktycznie nic nie zawierał. Prawdziwy, częsty
+      przypadek: usługodawca bez towaru na stanie — dokładnie zerowy
+      remanent skalarny wyżej. Walidowana TAK
+      SAMO jak niepusta lista, tą samą pętlą i tym samym testem sumy
+      niżej: suma zera pozycji jest zerem, więc przechodzi WYŁĄCZNIE,
+      gdy `oczekiwana_wartosc` też jest zerem — spis zgłoszony jako
+      pusty przy niezerowej wpisanej wartości to sprzeczność, którą
+      łapie ten sam test sumy co przy prawdziwych pozycjach, bez
+      osobnej gałęzi kodu.
+    * niepusta lista — każdy wiersz sprawdzony na sens (nazwa, ilość
+      dodatnia, cena nieujemna), suma `wartosc` (teraz `@property` —
+      patrz `PozycjaRemanentu`, nie da się jej już rozjechać z ilość ×
+      cena) równa `oczekiwana_wartosc`."""
+    if pozycje is None:
+        return
+    suma = Decimal("0")
+    for i, pozycja in enumerate(pozycje, start=1):
+        if not pozycja.nazwa.strip():
+            raise ValueError(f"Pozycja {i} spisu nie ma nazwy.")
+        if pozycja.ilosc <= 0:
+            raise ValueError(f"Pozycja {i} ({pozycja.nazwa}): ilość musi być dodatnia.")
+        if pozycja.cena_jednostkowa < 0:
+            raise ValueError(f"Pozycja {i} ({pozycja.nazwa}): cena nie może być ujemna.")
+        suma += pozycja.wartosc
+        conn.execute(
+            """
+            INSERT INTO pozycja_remanentu
+                (remanent_id, lp, nazwa, ilosc, jm, cena_jednostkowa, wartosc)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                remanent_id,
+                i,
+                pozycja.nazwa.strip(),
+                _fmt(pozycja.ilosc),
+                pozycja.jm,
+                _fmt(pozycja.cena_jednostkowa),
+                _fmt(pozycja.wartosc),
+            ),
+        )
+    if _zaokraglij(suma) != _zaokraglij(oczekiwana_wartosc):
+        raise ValueError(
+            f"Suma pozycji spisu ({_fmt(_zaokraglij(suma))} zł) nie zgadza się z "
+            f"wpisaną wartością remanentu ({_fmt(_zaokraglij(oczekiwana_wartosc))} zł)."
+        )
+
+
+def zapisz_remanent_poczatkowy(
+    conn: sqlite3.Connection,
+    rok: int,
+    data_spisu: date,
+    wartosc: Decimal,
+    sciezka_dokumentu: str | None = None,
+    *,
+    pierwszy_rok_dzialalnosci: int | None = None,
+    pozycje: list[PozycjaRemanentu] | None = None,
+) -> int:
+    """Remanent zerowy jest dopuszczalny, ale musi
+    istnieć jako pozycja 1. Zwraca id wpisu kpir_wpis.
+
+    `pierwszy_rok_dzialalnosci` (opcjonalny — `None` pomija
+    sprawdzenie, wstecznie zgodne dla wołających, którzy nie znają roku
+    startu działalności): gdy podany, po zapisie sprawdza zgodność z
+    `remanent(rok-1, 'koncowy')` (`sprawdz_i_odnotuj_ciaglosc_
+    remanentow`) i zostawia ślad w dzienniku WYŁĄCZNIE przy niezgodności
+    — nigdy nie blokuje zapisu. `uslugi.kpir.zapisz_remanent_i_eksportuj`
+    (jedyna produkcyjna droga z CLI/GUI) podaje ten argument zawsze.
+
+    `pozycje` (wymagane — `None` rzuca `ValueError` w `_zapisz_
+    pozycje_remanentu`): pozycje spisu z natury, muszą sumować się do
+    `wartosc`. `remanent.wartosc` samo zostaje jedynym źródłem czytanym
+    dalej (`wartosc_remanentu`, dochód roczny, JPK_PKPiR, ciągłość)
+    — pozycje są szczegółem POD tą liczbą, nie nowym źródłem prawdy."""
+    # Sprawdzenie duplikatu i obliczenie Lp. czytają stan bazy, więc muszą
+    # być w tej samej transakcji co zapis — poza nią dwaj równolegli pisarze
+    # przeszliby oba i policzyli to samo Lp. = 1.
+    with transakcja(conn):
+        _ustaw_row_factory(conn)
+        if czy_remanent_istnieje(conn, rok, "poczatkowy"):
+            raise ValueError(f"Remanent początkowy dla roku {rok} już istnieje.")
+        if wartosc < 0:
+            raise ValueError("Wartość remanentu nie może być ujemna.")
+
+        lp = _nastepny_lp(conn, rok)
+        if lp != 1:
+            raise RuntimeError(
+                f"Remanent początkowy musi być pozycją nr 1 księgi roku {rok}, "
+                f"a kolejny wolny Lp. to {lp} — istnieją wcześniejsze wpisy "
+                "sprzed remanentu. To błąd kolejności operacji, nie dane "
+                "wejściowe."
+            )
+
+        miesiac = data_spisu.strftime("%Y-%m")
+        zero = _fmt(Decimal("0"))
+        cur = conn.execute(
+            """
+            INSERT INTO kpir_wpis (
+                rok, lp, miesiac, data_zdarzenia, kol8_opis,
+                kol9_wartosc_sprzedanych_towarow, kol10_pozostale_przychody,
+                kol11_razem_przychod, kol12_zakup_towarow,
+                kol13_koszty_uboczne_zakupu, kol14_wynagrodzenia,
+                kol15_pozostale_wydatki, kol16_razem_wydatki, kol18_koszty_br,
+                kol19_uwagi, zrodlo_typ
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'remanent_poczatkowy')
+            """,
+            (
+                rok,
+                lp,
+                miesiac,
+                data_spisu.isoformat(),
+                f"Remanent początkowy na dzień {data_spisu.isoformat()}",
+                zero,
+                zero,
+                zero,
+                zero,
+                zero,
+                zero,
+                zero,
+                zero,
+                zero,
+                f"Wartość spisu z natury: {_fmt(wartosc)} zł",
+            ),
+        )
+        wpis_id = db.wymagany_lastrowid(cur)
+        cur_remanent = conn.execute(
+            """
+            INSERT INTO remanent (rok, typ, data, wartosc, sciezka_dokumentu, kpir_wpis_id)
+            VALUES (?, 'poczatkowy', ?, ?, ?, ?)
+            """,
+            (rok, data_spisu.isoformat(), _fmt(wartosc), sciezka_dokumentu, wpis_id),
+        )
+        remanent_id = db.wymagany_lastrowid(cur_remanent)
+        zapisz_pozycje_remanentu(
+            conn, remanent_id, pozycje, oczekiwana_wartosc=wartosc
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="remanent_poczatkowy",
+            encja="remanent",
+            dane_po={
+                "rok": rok,
+                "data": data_spisu.isoformat(),
+                "wartosc": _fmt(wartosc),
+                "kpir_wpis_id": wpis_id,
+            },
+        )
+        if pierwszy_rok_dzialalnosci is not None:
+            sprawdz_i_odnotuj_ciaglosc_remanentow(
+                conn, rok, pierwszy_rok_dzialalnosci=pierwszy_rok_dzialalnosci
+            )
+    return wpis_id
+
+
+def zaksieguj_fakture_zakupu(
+    conn: sqlite3.Connection,
+    faktura_zakupu_id: int,
+    *,
+    miesiac: str,
+    kolumna_kosztu: str = "15",
+) -> int | None:
+    """Księguje jedną fakturę zakupu jako
+    wpis KPIR — wpis per faktura, bez zestawień zbiorczych.
+
+    Zwraca `None` (i NIE księguje nic), jeśli sprzedawcą jest
+    `NAZWA_SPRZEDAWCY_TESTOWEGO` — syntetyczna faktura testowa trwale
+    obecna na api-test, która nie może trafić do księgi.
+
+    `kolumna_kosztu`: '12' (towary/materiały), '13' (koszty uboczne
+    zakupu), '14' (wynagrodzenia) lub '15' (pozostałe wydatki, domyślne
+    dla zwykłych kosztów/usług). Wybór kolumny to decyzja księgowa
+, przekazywana
+    jawnie przez wywołującego.
+
+    Po udanym księgowaniu ustawia `faktura_zakupu.status_ksiegowania =
+    'zaksiegowana'` — kolumna istniała w schemacie od migracji 0002
+    ale żadna funkcja jej dotąd nie ustawiała (luka wykryta i
+    zamknięta podczas ekran Faktury zakupu, który tej kolumny
+    potrzebuje, żeby wiedzieć, które faktury pokazać jako gotowe do
+    zaksięgowania). Powtórne wywołanie dla już zaksięgowanej faktury
+    rzuca `FakturaZakupuJuzZaksiegowanaError` zamiast tworzyć duplikat
+    wpisu w księdze.
+    """
+    if kolumna_kosztu not in _KOLUMNY_KOSZTU:
+        raise ValueError(f"Nieprawidłowa kolumna kosztu: {kolumna_kosztu!r}")
+
+    # Odczyt faktury, kontrola `status_ksiegowania`, remanent i otwartość
+    # miesiąca czytają stan bazy — poza transakcją dwa równoległe wywołania
+    # dla tej samej faktury przeszłyby kontrolę duplikatu jednocześnie.
+    with transakcja(conn):
+        _ustaw_row_factory(conn)
+        row = conn.execute(
+            "SELECT * FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
+        ).fetchone()
+        if row is None:
+            raise ValueError(f"Brak faktury zakupu id={faktura_zakupu_id}")
+
+        if row["status_ksiegowania"] == "zaksiegowana":
+            raise FakturaZakupuJuzZaksiegowanaError(
+                f"Faktura zakupu id={faktura_zakupu_id} jest już zaksięgowana — "
+                "ponowne zaksięgowanie utworzyłoby duplikat wpisu w księdze."
+            )
+
+        pominiecie = conn.execute(
+            "SELECT powod FROM pominiecie_faktury_zakupu WHERE faktura_zakupu_id = ?",
+            (faktura_zakupu_id,),
+        ).fetchone()
+        if pominiecie is not None:
+            raise FakturaZakupuPominietaError(
+                f"Faktura zakupu id={faktura_zakupu_id} jest pominięta "
+                f"(powód: {pominiecie['powod']}). Jedno pojęcie, jedna droga: "
+                "żeby ją zaksięgować, najpierw cofnij decyzję poleceniem "
+                f"`ksef cofnij-pominiecie --faktura-id {faktura_zakupu_id}`."
+            )
+
+        if row["sprzedawca_nazwa"] == NAZWA_SPRZEDAWCY_TESTOWEGO:
+            return None
+
+        rok = int(row["data_wystawienia"][:4])
+        _wymagaj_remanent(conn, rok)
+        _wymagaj_miesiac_otwarty(conn, miesiac)
+
+        poza_ksef = row["zrodlo"] == "poza_ksef"
+        if poza_ksef:
+            # Faktura spoza KSeF (import usług, migracja 0050): koszt liczy się
+            # w złotych po kursie NBP, a dzień poniesienia kosztu to data
+            # wystawienia faktury (art. 22 ust. 6b ustawy o PIT) — miesiąc księgi
+            # nie jest tu wyborem użytkownika. Polski VAT sprzedawcy wchodzi do
+            # kosztu tylko, gdy użytkownik wprost tak wybrał przy dodawaniu faktury.
+            if miesiac != row["data_wystawienia"][:7]:
+                raise ValueError(
+                    f"Faktura spoza KSeF {row['numer_faktury']} jest kosztem miesiąca "
+                    f"{row['data_wystawienia'][:7]} (data wystawienia, art. 22 ust. 6b ustawy "
+                    f"o PIT), a podano miesiąc {miesiac}."
+                )
+            kwota_netto = _dec(row["netto_pln"])
+            if row["vat_obcy_do_kosztow"]:
+                kwota_netto += _dec(row["vat_obcy_pln"])
+        else:
+            kwota_netto = _dec(row["netto"])
+        zero = Decimal("0")
+        kol12 = kwota_netto if kolumna_kosztu == "12" else zero
+        kol13 = kwota_netto if kolumna_kosztu == "13" else zero
+        kol14 = kwota_netto if kolumna_kosztu == "14" else zero
+        kol15 = kwota_netto if kolumna_kosztu == "15" else zero
+        kol16 = kol14 + kol15
+        kolumny.waliduj_razem_wydatki(kol14, kol15, kol16)
+
+        if poza_ksef:
+            kol3 = None
+            kol5 = row["dostawca_nr_vat"]
+            if row["waluta"] == "PLN":
+                opis_przeliczenia = f"{_fmt(_dec(row['netto']))} PLN"
+            else:
+                opis_przeliczenia = (
+                    f"{_fmt(_dec(row['netto']))} {row['waluta']} × {row['kurs_nbp']} "
+                    f"(tabela {row['tabela_nbp']})"
+                )
+            opis_zdarzenia = (
+                f"Import usług — {row['sprzedawca_nazwa']}, faktura {row['numer_faktury']}: "
+                f"{opis_przeliczenia}"
+            )
+        else:
+            kol3 = row["nr_ksef"]
+            kol5 = f"PL{row['sprzedawca_nip']}" if row["sprzedawca_nip"] else None
+            opis_zdarzenia = (
+                f"Zakup — {row['sprzedawca_nazwa'] or row['sprzedawca_nip'] or 'nieznany'}"
+            )
+        kolumny.waliduj_regule_5_do_7(kol5, None, None)
+
+        lp = _nastepny_lp(conn, rok)
+        cur = conn.execute(
+            """
+            INSERT INTO kpir_wpis (
+                rok, lp, miesiac, data_zdarzenia,
+                kol3_nr_ksef, kol4_nr_dowodu, kol5_id_podatkowy_kraj,
+                kol6_nazwa, kol7_adres, kol8_opis,
+                kol9_wartosc_sprzedanych_towarow, kol10_pozostale_przychody,
+                kol11_razem_przychod, kol12_zakup_towarow,
+                kol13_koszty_uboczne_zakupu, kol14_wynagrodzenia,
+                kol15_pozostale_wydatki, kol16_razem_wydatki, kol18_koszty_br,
+                zrodlo_typ, zrodlo_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'faktura_zakupu', ?)
+            """,
+            (
+                rok,
+                lp,
+                miesiac,
+                row["data_wystawienia"],
+                kol3,
+                row["numer_faktury"],
+                kol5,
+                opis_zdarzenia,
+                _fmt(zero),
+                _fmt(zero),
+                _fmt(zero),
+                _fmt(kol12),
+                _fmt(kol13),
+                _fmt(kol14),
+                _fmt(kol15),
+                _fmt(kol16),
+                _fmt(zero),
+                faktura_zakupu_id,
+            ),
+        )
+        wpis_id = db.wymagany_lastrowid(cur)
+        conn.execute(
+            "UPDATE faktura_zakupu SET status_ksiegowania = 'zaksiegowana' WHERE id = ?",
+            (faktura_zakupu_id,),
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="ksiegowanie_faktury_zakupu",
+            encja="kpir_wpis",
+            dane_po={
+                "kpir_wpis_id": wpis_id,
+                "faktura_zakupu_id": faktura_zakupu_id,
+                "kolumna_kosztu": kolumna_kosztu,
+                "kwota": _fmt(kwota_netto),
+            },
+        )
+    return wpis_id
+
+
+def zaksieguj_przychod(
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    miesiac: str,
+    data_zdarzenia: date,
+    nip_kontrahenta: str,
+    nazwa_kontrahenta: str,
+    opis: str,
+    kwota_netto: Decimal,
+    nip_pracodawcow: list[str],
+    nr_ksef: str | None = None,
+    kol10_pozostale_przychody: Decimal = Decimal("0"),
+    potwierdzono_9a: bool = False,
+    zrodlo_id: int | None = None,
+) -> int:
+    """Księguje przychód (kol. 9 + 10 -> kol. 11) na kontrahenta B2B/B2G.
+
+    Twardy stop art. 9a ust. 3 (
+    `core.stop_9a`): jeśli `nip_kontrahenta` jest na liście
+    `nip_pracodawcow`, a `potwierdzono_9a=False`, KSIĘGOWANIE JEST
+    ZABLOKOWANE (wyjątek, żaden wiersz nie powstaje). Potwierdzenie jest
+    odnotowywane w dzienniku zdarzeń.
+    """
+    stop_9a.sprawdz(nip_kontrahenta, nip_pracodawcow, potwierdzono=potwierdzono_9a)
+
+    # Remanent, otwartość miesiąca i kolejne Lp. czytają stan bazy — muszą
+    # dzielić transakcję z zapisem, inaczej równoległy pisarz zamknie miesiąc
+    # albo zajmie to samo Lp. między sprawdzeniem a INSERT-em.
+    with transakcja(conn):
+        _ustaw_row_factory(conn)
+        _wymagaj_remanent(conn, rok)
+        _wymagaj_miesiac_otwarty(conn, miesiac)
+
+        kol9 = kwota_netto
+        kol10 = kol10_pozostale_przychody
+        kol11 = kol9 + kol10
+        kolumny.waliduj_razem_przychod(kol9, kol10, kol11)
+
+        kol5 = f"PL{nip_kontrahenta}"
+        kolumny.waliduj_regule_5_do_7(kol5, None, None)
+
+        lp = _nastepny_lp(conn, rok)
+        zero = _fmt(Decimal("0"))
+        cur = conn.execute(
+            """
+            INSERT INTO kpir_wpis (
+                rok, lp, miesiac, data_zdarzenia,
+                kol3_nr_ksef, kol5_id_podatkowy_kraj, kol6_nazwa, kol7_adres, kol8_opis,
+                kol9_wartosc_sprzedanych_towarow, kol10_pozostale_przychody,
+                kol11_razem_przychod, kol12_zakup_towarow, kol13_koszty_uboczne_zakupu,
+                kol14_wynagrodzenia, kol15_pozostale_wydatki, kol16_razem_wydatki,
+                kol18_koszty_br, zrodlo_typ, zrodlo_id
+            ) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'faktura_sprzedazy', ?)
+            """,
+            (
+                rok,
+                lp,
+                miesiac,
+                data_zdarzenia.isoformat(),
+                nr_ksef,
+                kol5,
+                opis,
+                _fmt(kol9),
+                _fmt(kol10),
+                _fmt(kol11),
+                zero,
+                zero,
+                zero,
+                zero,
+                zero,
+                zero,
+                zrodlo_id,
+            ),
+        )
+        wpis_id = db.wymagany_lastrowid(cur)
+        dziennik.zapisz(
+            conn,
+            operacja="ksiegowanie_przychodu",
+            encja="kpir_wpis",
+            dane_po={
+                "kpir_wpis_id": wpis_id,
+                "nip_kontrahenta": nip_kontrahenta,
+                "kwota": _fmt(kol11),
+                "potwierdzono_9a": potwierdzono_9a,
+                "byl_na_liscie_pracodawcow": stop_9a.czy_pracodawca(
+                    nip_kontrahenta, nip_pracodawcow
+                ),
+            },
+        )
+    return wpis_id
+
+
+def suma_przychodu(conn: sqlite3.Connection, miesiac: str) -> Decimal:
+    _ustaw_row_factory(conn)
+    rows = conn.execute(
+        "SELECT kol11_razem_przychod FROM kpir_wpis WHERE miesiac = ?", (miesiac,)
+    ).fetchall()
+    return sum((Decimal(r["kol11_razem_przychod"]) for r in rows), Decimal("0"))
+
+
+def suma_kosztow_do_dochodu(conn: sqlite3.Connection, miesiac: str) -> Decimal:
+    _ustaw_row_factory(conn)
+    rows = conn.execute(
+        "SELECT kol12_zakup_towarow, kol13_koszty_uboczne_zakupu, kol16_razem_wydatki "
+        "FROM kpir_wpis WHERE miesiac = ?",
+        (miesiac,),
+    ).fetchall()
+    return sum(
+        (
+            kolumny.koszty_do_dochodu(
+                Decimal(r["kol12_zakup_towarow"]),
+                Decimal(r["kol13_koszty_uboczne_zakupu"]),
+                Decimal(r["kol16_razem_wydatki"]),
+            )
+            for r in rows
+        ),
+        Decimal("0"),
+    )

@@ -1,0 +1,327 @@
+"""Testy `rejestr_vat.model` — zasilanie z faktur sprzedaży/zakupu, 
+zadanie `rejestr_vat` jest czystym konsumentem:
+testy budują wprost wiersze `faktura_sprzedazy`/`pozycja_faktury_sprzedazy`/
+`faktura_zakupu`, tak jak zrobiłyby to moduły `faktury`/`ksef`."""
+
+from __future__ import annotations
+
+import sqlite3
+from decimal import Decimal
+
+import pytest
+
+from eliczydlo.core import db
+from eliczydlo.rejestr_vat import model as rv
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+def _dodaj_fakture_sprzedazy(
+    conn: sqlite3.Connection,
+    *,
+    numer: str = "FV/2026/1",
+    status: str = "przyjeta",
+    nr_ksef: str | None = "1234567890-20260901-ABCDEF123456-A1",
+    data: str = "2026-09-05",
+    pozycje: tuple[tuple[str, str, str], ...] = (("23", "1000.00", "230.00"),),
+) -> int:
+    rok = int(numer.split("/")[1])
+    nr_w_roku = int(numer.split("/")[2])
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_sprzedazy (
+            numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy,
+            sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres,
+            tryb_vat, netto, vat, brutto, status, nr_ksef
+        ) VALUES (?, ?, ?, ?, ?, '1122003017', '1111111111', 'Gmina Testowa',
+                  'ul. Testowa 1', 'vat', '0', '0', '0', ?, ?)
+        """,
+        (numer, rok, nr_w_roku, data, data, status, nr_ksef),
+    )
+    faktura_id = db.wymagany_lastrowid(cur)
+    for lp, (stawka, netto, vat) in enumerate(pozycje, start=1):
+        brutto = str(Decimal(netto) + Decimal(vat))
+        conn.execute(
+            """
+            INSERT INTO pozycja_faktury_sprzedazy (
+                faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto,
+                stawka_vat, kwota_vat, wartosc_brutto
+            ) VALUES (?, ?, 'Roboty budowlane', '1', 'szt', ?, ?, ?, ?, ?)
+            """,
+            (faktura_id, lp, netto, netto, stawka, vat, brutto),
+        )
+    conn.commit()
+    return faktura_id
+
+
+def _dodaj_fakture_zakupu(
+    conn: sqlite3.Connection,
+    *,
+    nr_ksef: str = "9999999999-20260905-ABCDEF123456-A1",
+    sprzedawca_nazwa: str = "Dostawca Sp. z o.o.",
+    netto: str = "1000.00",
+    vat: str = "230.00",
+    data: str = "2026-09-10",
+    przyjecie_ksef: str | None = None,
+) -> int:
+    """`przyjecie_ksef` = chwila z KSeF (`data_przyjecia_ksef`); domyślnie `data`."""
+    przyjecie = przyjecie_ksef or data
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml
+        ) VALUES (?, 'F/1', '1112223344', ?, '1122003017', ?, ?, ?, ?, ?, ?, ?, 'PLN', 'x.xml')
+        """,
+        (nr_ksef, sprzedawca_nazwa, data, przyjecie, przyjecie, przyjecie, netto, vat,
+         str(Decimal(netto) + Decimal(vat))),
+    )
+    conn.commit()
+    return db.wymagany_lastrowid(cur)
+
+
+# --- sprzedaż ---
+
+
+def test_zasilanie_sprzedaz_jedna_stawka(conn):
+    faktura_id = _dodaj_fakture_sprzedazy(conn)
+    rv_id = rv.zasilanie_sprzedaz(conn, faktura_id)
+
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute("SELECT * FROM rejestr_vat_sprzedaz WHERE id = ?", (rv_id,)).fetchone()
+    assert wiersz["okres"] == "2026-09"
+    assert wiersz["nr_kontrahenta"] == "1111111111"
+    assert wiersz["k_19"] == "1000.00"
+    assert wiersz["k_20"] == "230.00"
+    assert wiersz["k_10"] is None
+    assert wiersz["off"] == 0
+
+
+def test_zasilanie_sprzedaz_wielostawkowa_rozbija_kwoty(conn):
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn,
+        pozycje=(("23", "1000.00", "230.00"), ("8", "500.00", "40.00"), ("zw", "100.00", "0.00")),
+    )
+    rv_id = rv.zasilanie_sprzedaz(conn, faktura_id)
+
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute("SELECT * FROM rejestr_vat_sprzedaz WHERE id = ?", (rv_id,)).fetchone()
+    assert wiersz["k_19"] == "1000.00"
+    assert wiersz["k_20"] == "230.00"
+    assert wiersz["k_17"] == "500.00"
+    assert wiersz["k_18"] == "40.00"
+    assert wiersz["k_10"] == "100.00"
+
+
+def test_zasilanie_sprzedaz_idempotentne(conn):
+    faktura_id = _dodaj_fakture_sprzedazy(conn)
+    id1 = rv.zasilanie_sprzedaz(conn, faktura_id)
+    id2 = rv.zasilanie_sprzedaz(conn, faktura_id)
+    assert id1 == id2
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_sprzedaz").fetchone()[0] == 1
+
+
+def test_zasilanie_sprzedaz_robocza_odrzucona(conn):
+    faktura_id = _dodaj_fakture_sprzedazy(conn, status="robocza")
+    with pytest.raises(rv.FakturaNieprzyjetaError):
+        rv.zasilanie_sprzedaz(conn, faktura_id)
+
+
+def test_zasilanie_sprzedaz_offline_ustawia_flage_off(conn):
+    faktura_id = _dodaj_fakture_sprzedazy(conn, status="offline", nr_ksef=None)
+    rv_id = rv.zasilanie_sprzedaz(conn, faktura_id)
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute("SELECT * FROM rejestr_vat_sprzedaz WHERE id = ?", (rv_id,)).fetchone()
+    assert wiersz["off"] == 1
+    assert wiersz["nr_ksef"] is None
+
+
+def test_zasilanie_sprzedaz_gtu_i_tp(conn):
+    faktura_id = _dodaj_fakture_sprzedazy(conn)
+    rv_id = rv.zasilanie_sprzedaz(conn, faktura_id, gtu=frozenset({"10"}), tp=True)
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute("SELECT * FROM rejestr_vat_sprzedaz WHERE id = ?", (rv_id,)).fetchone()
+    assert wiersz["gtu_10"] == 1
+    assert wiersz["gtu_01"] == 0
+    assert wiersz["tp"] == 1
+
+
+def test_zasilanie_sprzedaz_nieznany_gtu_odrzucone(conn):
+    faktura_id = _dodaj_fakture_sprzedazy(conn)
+    with pytest.raises(ValueError, match="GTU"):
+        rv.zasilanie_sprzedaz(conn, faktura_id, gtu=frozenset({"99"}))
+
+
+def test_kody_gtu_z_napisu_i_z_listy_dwucyfrowe_a_nieznany_to_odmowa():
+    assert rv.kody_gtu(" 1, 12,") == frozenset({"01", "12"})
+    assert rv.kody_gtu(["13", "06"]) == frozenset({"06", "13"})
+    assert rv.kody_gtu("") == frozenset()
+    with pytest.raises(ValueError, match="14"):
+        rv.kody_gtu("12,14")
+
+
+def test_zasilanie_sprzedaz_nieznana_faktura(conn):
+    with pytest.raises(rv.FakturaNieznanaError):
+        rv.zasilanie_sprzedaz(conn, 999)
+
+
+# --- zakup ---
+
+
+def test_zasilanie_zakup_pelne_odliczenie(conn):
+    faktura_id = _dodaj_fakture_zakupu(conn)
+    rv_id = rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne")
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute("SELECT * FROM rejestr_vat_zakup WHERE id = ?", (rv_id,)).fetchone()
+    assert wiersz["k_42"] == "1000.00"
+    assert wiersz["k_43"] == "230.00"
+    assert wiersz["k_40"] is None
+    assert wiersz["okres"] == "2026-09"
+
+
+# Przykładowa faktura z KSeF: KSeF zapisał chwilę
+# przyjęcia w UTC, a JPK_V7M odmówił `DataWplywu` z godziną.
+_PRZYJECIE_BIK = "2026-11-04T06:57:34.088427+00:00"
+
+
+@pytest.mark.parametrize(
+    ("przyjecie", "data_wplywu", "okres"),
+    [
+        (_PRZYJECIE_BIK, "2026-11-04", "2026-11"),
+        # 23:30 UTC 30.11 to 00:30 1.12 w Polsce: prawo do odliczenia od grudnia.
+        ("2026-11-30T23:30:00+00:00", "2026-12-01", "2026-12"),
+        # Czas letni: 22:30 UTC 31.08 to 00:30 1.09 w Polsce.
+        ("2026-08-31T22:30:00+00:00", "2026-09-01", "2026-09"),
+    ],
+)
+def test_zasilanie_zakup_z_ksef_zapisuje_dzien_wplywu_w_polsce(conn, przyjecie, data_wplywu, okres):
+    faktura_id = _dodaj_fakture_zakupu(conn, data="2026-08-30", przyjecie_ksef=przyjecie)
+    rv_id = rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne")
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute("SELECT * FROM rejestr_vat_zakup WHERE id = ?", (rv_id,)).fetchone()
+    assert wiersz["data_wplywu"] == data_wplywu
+    assert wiersz["okres"] == okres
+
+
+def test_zasilanie_zakup_srodek_trwaly_uzywa_k40_k41(conn):
+    faktura_id = _dodaj_fakture_zakupu(conn)
+    rv_id = rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne", srodek_trwaly=True)
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute("SELECT * FROM rejestr_vat_zakup WHERE id = ?", (rv_id,)).fetchone()
+    assert wiersz["k_40"] == "1000.00"
+    assert wiersz["k_41"] == "230.00"
+    assert wiersz["k_42"] is None
+
+
+def test_zasilanie_zakup_czesciowe_odliczenie_mnozy_tylko_vat(conn):
+    faktura_id = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00")
+    rv_id = rv.zasilanie_zakup(
+        conn, faktura_id, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.5")
+    )
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute("SELECT * FROM rejestr_vat_zakup WHERE id = ?", (rv_id,)).fetchone()
+    assert wiersz["k_42"] == "1000.00"  # netto w pełnej wysokości
+    assert wiersz["k_43"] == "115.00"  # 230.00 * 0.5
+
+
+def test_zasilanie_zakup_brak_odliczenia_puste_kolumny_k(conn):
+    faktura_id = _dodaj_fakture_zakupu(conn)
+    rv_id = rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="brak")
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute("SELECT * FROM rejestr_vat_zakup WHERE id = ?", (rv_id,)).fetchone()
+    assert wiersz["k_40"] is None
+    assert wiersz["k_41"] is None
+    assert wiersz["k_42"] is None
+    assert wiersz["k_43"] is None
+    assert wiersz["prawo_do_odliczenia"] == "brak"
+
+
+def test_zasilanie_zakup_czesciowe_bez_proporcji_odrzucone(conn):
+    faktura_id = _dodaj_fakture_zakupu(conn)
+    with pytest.raises(ValueError, match="proporcja"):
+        rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="czesciowe")
+
+
+def test_zasilanie_zakup_proporcja_poza_zakresem_odrzucona(conn):
+    faktura_id = _dodaj_fakture_zakupu(conn)
+    with pytest.raises(ValueError):
+        rv.zasilanie_zakup(
+            conn, faktura_id, prawo_do_odliczenia="czesciowe", proporcja=Decimal("1.5")
+        )
+
+
+def test_zasilanie_zakup_idempotentne(conn):
+    faktura_id = _dodaj_fakture_zakupu(conn)
+    id1 = rv.zasilanie_zakup(conn, faktura_id)
+    id2 = rv.zasilanie_zakup(conn, faktura_id)
+    assert id1 == id2
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 1
+
+
+def test_zasilanie_zakup_odfiltrowuje_sprzedawce_testowego(conn):
+    faktura_id = _dodaj_fakture_zakupu(conn, sprzedawca_nazwa="Seed Test Sprzedawca")
+    assert rv.zasilanie_zakup(conn, faktura_id) is None
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 0
+
+
+def _ustaw_daty(
+    conn: sqlite3.Connection,
+    faktura_id: int,
+    *,
+    data_wystawienia: str | None,
+    data_sprzedazy: str | None,
+) -> None:
+    """Obie kolumny są NULLowalne od migracji 0004 (linie 21-22), a
+    `_dodaj_fakture_sprzedazy` zawsze je wypełnia — stan bez daty bierze
+    się z awarii albo z ręcznej naprawy bazy, więc odtwarzamy go
+    UPDATE-em zamiast zmieniać helper."""
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET data_wystawienia = ?, data_sprzedazy = ? "
+        "WHERE id = ?",
+        (data_wystawienia, data_sprzedazy, faktura_id),
+    )
+    conn.commit()
+
+
+@pytest.mark.parametrize("data_sprzedazy", ["2026-09-05", None])
+def test_zasilanie_sprzedaz_bez_daty_wystawienia_odmawia(conn, data_sprzedazy):
+    """Straż stoi na WIERSZU, przed obiema linijkami liczącymi okres.
+
+    Zbiór wejść wywracających to dokładnie `data_wystawienia IS NULL`,
+    ale gdy `data_sprzedazy` też jest pusta, `TypeError` padał dwie
+    linie wcześniej — z `date.fromisoformat(data_sprzedazy or
+    data_wystawienia)`. Kto zabezpieczyłby tylko drugie wywołanie,
+    dostałby ten sam błąd spod innego numeru linii i uznał, że
+    naprawił. Dlatego oba podprzypadki są tu sparametryzowane."""
+    faktura_id = _dodaj_fakture_sprzedazy(conn)
+    _ustaw_daty(
+        conn, faktura_id, data_wystawienia=None, data_sprzedazy=data_sprzedazy
+    )
+
+    with pytest.raises(rv.FakturaBezDatyWystawieniaError) as blad:
+        rv.zasilanie_sprzedaz(conn, faktura_id)
+
+    assert "daty wystawienia" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_sprzedaz").fetchone()[0] == 0
+
+
+def test_zasilanie_sprzedaz_bez_daty_sprzedazy_nadal_dziala(conn):
+    """Kontrola pozytywna, bez której straż mogłaby odmawiać zawsze:
+    sama pusta `data_sprzedazy` jest legalna — okres liczy się wtedy
+    z daty wystawienia."""
+    faktura_id = _dodaj_fakture_sprzedazy(conn)
+    _ustaw_daty(
+        conn, faktura_id, data_wystawienia="2026-09-05", data_sprzedazy=None
+    )
+
+    wiersz_id = rv.zasilanie_sprzedaz(conn, faktura_id)
+
+    assert wiersz_id is not None
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_sprzedaz").fetchone()[0] == 1

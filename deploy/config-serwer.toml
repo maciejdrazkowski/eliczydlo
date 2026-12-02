@@ -1,0 +1,132 @@
+# Config podmiotu 1122003017 (JDG) na serwerze — WZÓR bez sekretów.
+#
+# deploy/instaluj.sh tego pliku NIE instaluje: /var/lib/eliczydlo/config.toml należy do bazy
+# demonstracyjnej z fikcyjnym NIP-em. Ten wzór kopiuje się raz, w dniu przeniesienia, jako
+# /var/lib/eliczydlo/config.toml (eliczydlo:eliczydlo 0660); potem config na serwerze żyje sam
+# (`eliczydlo ustawienia firma` zapisuje do niego). Różnice wobec wzoru: `diff`.
+#
+# Ścieżki są względne wobec katalogu tego pliku (/var/lib/eliczydlo, `core.config.wczytaj`). Nie jest to kopia
+# config.toml laptopa: inne ścieżki, inne źródło sekretów i harmonogramu, migracja tylko przez
+# `eliczydlo serwis migruj`. Sekcje [firma], [podatnik], [dzialalnosc], [ksef*], [podatki], [jpk*] i
+# [[backup.cele]] są przepisane z config.toml laptopa bez zmian wartości (reguła 5: program ich nie zgaduje),
+# z wyjątkiem 6 pól oznaczonych niżej `DO UZUPEŁNIENIA`: firma.adres, podatnik.data_urodzenia, podatnik.email,
+# podatnik.adres_zamieszkania, jpk.kwota_przychodu_2024 i jpk.kod_urzedu_skarbowego. Te zostają puste, bo plik
+# wdrożeniowy w repo nie nosi tych danych; uzupełnia się je na serwerze, w configu powstałym z tego wzoru
+# (README.md). Zgodność z laptopem pole po polu oraz pusty stan i znacznik przy tych 6 polach
+# pilnuje src/tests/test_deploy.py, więc zmiana w jednym pliku czerwieni test do czasu zmiany w drugim.
+# core.config odmawia, dopóki pustych pól nie uzupełnisz.
+
+[firma]
+nazwa = "kowalski.example Jan Kowalski"
+nip = "1122003017"
+regon = "112200301"
+pkd = "43.12.Z"
+forma_prawna = "jdg"
+# DO UZUPEŁNIENIA przy wdrożeniu — adres siedziby, JPK_PKPiR K_5B.
+adres = ""
+
+[faktura]
+# Szata graficzna PDF faktury (faktury.wizualizacja.marka_z_konfiguracji).
+# Ścieżki względem katalogu tego pliku; obrazy NIE są w gicie
+# (.gitignore: *.png) — leżą w marka/ obok configu, na serwerze w /var/lib/eliczydlo/marka/.
+logo = "marka/logo.png"               # logo firmy
+znak_wodny = "marka/znak-wodny.png"   # blady znak wodny
+kolory = ["#1F4E79", "#2E86C1"]       # gradient paska i pola „Do zapłaty”
+kontakt = ["tel. 500 100 200", "kontakt@kowalski.example", "www.kowalski.example"]
+
+[podatnik]
+imie = "Jan"
+nazwisko = "Kowalski"
+# DO UZUPEŁNIENIA przy wdrożeniu — dane osobowe do JPK_V7M.
+data_urodzenia = ""  # format YYYY-MM-DD
+email = ""
+# DO UZUPEŁNIENIA przy wdrożeniu — adres zamieszkania do zeznania PIT-36L (urząd skarbowy).
+adres_zamieszkania = ""
+
+[dzialalnosc]
+data_rozpoczecia = 2026-07-14
+pierwsza_sprzedaz_wystawiona = false
+model_sprzedazy = "B2B_B2G"
+status_vat = "czynny"  # "niezarejestrowany" | "czynny"
+
+[sciezki]
+# Względem /var/lib/eliczydlo. Bez klucza `xsd`: program bierze schemy spakowane w kole
+# (`core.config.SCHEMATY_XSD_DOMYSLNE`), a laptopowa ścieżka do src/ nie istnieje na serwerze.
+baza_danych = "dane/eliczydlo.db"
+eksport = "dane/eksport"
+biezace = "20_BIEZACE"
+
+[baza]
+# Serwer: false. Web, worker, timery i zwykłe polecenia odmawiają przy braku bazy i przy
+# migracjach oczekujących; migruje wyłącznie `eliczydlo serwis migruj` (zrzut przed migracją).
+migracja_przy_starcie = false
+
+[sekrety]
+# Serwer: poświadczenia systemd (`LoadCredentialEncrypted=` z /etc/eliczydlo/creds/*.cred, klucz hosta).
+# Klucza `katalog` celowo nie ma: przy tym źródle program go nie czyta (`core.sekrety.sciezka_sekretu`).
+zrodlo = "systemd-credentials"
+
+[harmonogram]
+# Serwer: timery systemd eliczydlo-ksef-pull-<NIP> i eliczydlo-backup-<NIP> (deploy/systemd).
+system = "systemd"
+
+[kolejka]
+# Worker kolejki (`worker.petla.ustawienia`, oba klucze wymagane). Jeden worker obsługuje zadania po kolei,
+# więc zadanie `w_toku` widziane przy starcie albo w pustym przebiegu jest osierocone po awarii; limit 1 h
+# jest dłuższy niż najdłuższa operacja (kopia 20_BIEZACE + `rclone check`, timeout tunelu proxy 1 h).
+# Odstęp 2 s = odpytywanie stanu zadania przez HTMX.
+limit_porzucenia_s = 3600
+odstep_s = 2
+
+[web]
+# Strona eliczydlo.kowalski.example (`web.ustawienia.ustawienia_kont`; wszystkie trzy klucze wymagane, brak
+# = odmowa startu strony i poleceń `eliczydlo web …`). Laptop tej sekcji nie ma i nie potrzebuje.
+# web.db: konta, drugie składniki, sesje, tokeny operacji, dziennik logowań (`konta/magazyn.py`); względem
+# /var/lib/eliczydlo, piszą do niego eliczydlo-web (strona) i eliczydlo (wrapper CLI) przez grupę eliczydlo.
+baza_kont = "dane/web.db"
+# WebAuthn: identyfikator strony i pochodzenie (passkey zarejestrowany dla innej domeny nie zadziała).
+# Z `origin` CLI składa jednorazowy link rejestracji drugiego składnika.
+rp_id = "eliczydlo.kowalski.example"
+origin = "https://eliczydlo.kowalski.example"
+
+[ksef]
+# serwer pracuje na "prod" (prawdziwa firma); timer
+# eliczydlo-ksef-pull-<NIP> pobiera ze środowiska domyślnego.
+srodowisko_domyslne = "prod"
+
+[ksef.srodowiska.test]
+base_url = "https://api-test.ksef.mf.gov.pl/api/v2"
+
+[ksef.srodowiska.prod]
+base_url = "https://api.ksef.mf.gov.pl/api/v2"
+
+[backup]
+# Zrzuty lokalne poza gitem i poza 20_BIEZACE. rclone z /usr/local/bin, config przez RCLONE_CONFIG
+# (kopia robocza w prywatnym /tmp unitu, oryginał /etc/eliczydlo/rclone.conf — README.md).
+zrzuty_katalog_lokalny = "dane/backup"
+rclone_exe = "/usr/local/bin/rclone"
+# UZUPEŁNIA WŁAŚCICIEL: remote crypt w /etc/eliczydlo/rclone.conf nałożony na
+# gdrive:Firma/Eliczydlo-backup z tym samym hasłem crypt co laptop. Nazwa jak na laptopie;
+# dopóki remote'u nie ma, `backup` odmawia wysyłki.
+rclone_remote_crypt = "gdrive-crypt"
+
+[[backup.cele]]
+nazwa = "google-drive"
+typ = "cloud"
+sciezka = "gdrive-crypt:"
+szyfrowanie_wymagane = true
+aktywny = true
+
+[podatki]
+# DO UZUPEŁNIENIA (jak na laptopie) — NIP-y pracodawców, art. 9a ust. 3 PIT.
+nip_pracodawcow = []
+
+[jpk]
+# DO UZUPEŁNIENIA przy wdrożeniu — przed pierwszą wysyłką JPK. Token e-bramki to sekret:
+# poświadczenie <NIP>.secrets.toml, nie ten plik.
+kwota_przychodu_2024 = ""
+kod_urzedu_skarbowego = ""
+
+[jpk.bramka]
+base_url_test = "https://bramka-test.jpk.mf.gov.pl/api"  # NIEZWERYFIKOWANY
+base_url_prod = "https://bramka.jpk.mf.gov.pl/api"  # NIEZWERYFIKOWANY

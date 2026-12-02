@@ -1,0 +1,355 @@
+"""Ekran `faktury_sprzedaz` na stronie, część bez kreatora: szczegóły
+z akcjami księgowymi zależnymi od toru, PDF i przerwane wysyłki do KSeF.
+Każda operacja mutująca ma dowód skutku w bazie i jeden skutek na
+token; pytanie do KSeF idzie wyłącznie przez kolejkę workera.
+
+Kreator wystawienia faktury ma osobny plik testów
+(`test_web_faktury_sprzedaz_kreator.py`).
+
+MUTACJA-DOWOD: w `trasy/faktury_sprzedaz.py::zapisz_stan_recznie`
+wiersz `sprawdz_potwierdzenie` zamieniony na `pass` → czerwony
+`test_zapis_reczny_wymaga_pisemnego_potwierdzenia_i_pol_obowiazkowych`;
+po cofnięciu zielono.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import date
+
+import pytest
+
+from eliczydlo.klienci import polecenia
+from eliczydlo.ksef.rozstrzygnij import WynikRozstrzygniecia
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.uslugi.ksef import WynikRozstrzygnieciaProby
+from eliczydlo.uslugi.faktury import OdswiezenieWizualizacji
+from eliczydlo.uslugi.ksef import UzupelnienieKolumny3
+from eliczydlo.worker import petla
+from tests.conftest import kontekst_testowy
+from tests.web import dane_testowe
+from tests.web.dane_faktur import TOKEN, liczba, wiersz, wiersze
+from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.narzedzia_html import tekst_widoczny
+
+DWA_TORY = pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
+JDG = pytest.mark.parametrize("forma_prawna", ["jdg"])
+SPOLKA = pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+
+
+def _podstawa(csrf: str, token: str = TOKEN) -> dict[str, str]:
+    return {"csrf": csrf, "token_operacji": token}
+
+
+def _przygotuj_ksiegi_spolki(baza) -> None:
+    kontekst = kontekst_testowy("przygotowanie ksiąg")
+    uslugi_ksiegi.otworz_okres_obrotowy(baza, kontekst=kontekst, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31))
+    uslugi_ksiegi.zasiej_plan_kont(baza, kontekst=kontekst, obowiazuje_od=date(2026, 1, 1))
+
+
+def _zasiej(ustawienia, baza, forma_prawna: str) -> tuple[int, int]:
+    """Dwie faktury z `dane_testowe` (przyjęta z numerem KSeF, ale bez wpisu w
+    księgach, i przerwany szkic); zwraca ich id."""
+    if forma_prawna == "jdg":
+        dane_testowe.zasiej_kpir(ustawienia.cfg, baza)
+    else:
+        _przygotuj_ksiegi_spolki(baza)
+    dane_testowe.zasiej_faktury_sprzedazy(baza)
+    ids = [w[0] for w in baza.execute("SELECT id FROM faktura_sprzedazy ORDER BY nr_w_roku").fetchall()]
+    if forma_prawna == "sp_zoo":
+        # dekret wskazuje dowód w rejestrze dokumentów (stan po `faktury.wystaw`)
+        for faktura_id, numer in baza.execute("SELECT id, numer FROM faktura_sprzedazy").fetchall():
+            baza.execute(
+                "INSERT INTO dokument (rodzaj, numer_dokumentu, sciezka, zrodlo, encja_typ, encja_id) "
+                "VALUES ('faktura_sprzedazy', ?, ?, 'wystawienie', 'faktura_sprzedazy', ?)",
+                (numer, f"sprzedaz-{faktura_id}.xml", faktura_id),
+            )
+        baza.commit()
+    return ids[0], ids[1]
+
+
+@DWA_TORY
+def test_szczegoly_pokazuja_akcje_wlasciwe_dla_toru_i_braku_ksiegowania(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    przyjeta, _ = _zasiej(ustawienia, baza_ksiegowa, forma_prawna)
+    wiersze_adaptera = polecenia.pobierz_faktury_sprzedazy(
+        ustawienia.cfg, baza_ksiegowa, 2026, kontekst=kontekst_testowy()
+    )
+    brak = next(w for w in wiersze_adaptera if w.id == przyjeta).braki_ksiegowania
+
+    odp = klient.get(f"/faktury-sprzedaz/{przyjeta}?rok=2026")
+
+    assert odp.status_code == 200, odp.text
+    tekst = tekst_widoczny(odp.text)
+    assert bool(brak) == ("Dokończ księgowanie" in tekst)
+    assert ("Zadekretuj" in tekst) == (forma_prawna == "sp_zoo")
+    assert (f"BRAK: {brak}" in tekst) if brak else ("komplet" in tekst)
+
+
+def test_nieznana_faktura_sprzedazy_to_404(klient, csrf_sesji):
+    assert klient.get("/faktury-sprzedaz/999?rok=2026").status_code == 404
+
+
+# --- PDF ----------------------------------------------------------------
+
+
+def test_pdf_faktury_idzie_jako_zalacznik_a_obcy_plik_to_403(klient, csrf_sesji, ustawienia, baza_ksiegowa, tmp_path_factory):
+    dane_testowe.zasiej_faktury_sprzedazy(baza_ksiegowa)
+    (id_faktury,) = baza_ksiegowa.execute("SELECT id FROM faktura_sprzedazy ORDER BY nr_w_roku LIMIT 1").fetchone()
+    katalog = ustawienia.cfg.sciezka("biezace") / "2026" / "sprzedaz"
+    katalog.mkdir(parents=True, exist_ok=True)
+    pdf = katalog / "faktura.pdf"
+    pdf.write_bytes(b"%PDF-1.4 test")
+    baza_ksiegowa.execute("UPDATE faktura_sprzedazy SET sciezka_pdf = ? WHERE id = ?", (str(pdf), id_faktury))
+    baza_ksiegowa.commit()
+
+    odp = klient.get(f"/faktury-sprzedaz/{id_faktury}/pdf")
+    assert odp.status_code == 200 and odp.content == b"%PDF-1.4 test"
+    assert odp.headers["content-disposition"].startswith("attachment")
+
+    obcy = tmp_path_factory.mktemp("obcy") / "cudzy.pdf"
+    obcy.write_bytes(b"%PDF-1.4 obcy")
+    baza_ksiegowa.execute("UPDATE faktura_sprzedazy SET sciezka_pdf = ? WHERE id = ?", (str(obcy), id_faktury))
+    baza_ksiegowa.commit()
+    assert klient.get(f"/faktury-sprzedaz/{id_faktury}/pdf").status_code == 403
+
+
+def test_faktura_bez_pdf_to_404(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    dane_testowe.zasiej_faktury_sprzedazy(baza_ksiegowa)
+    (id_faktury,) = baza_ksiegowa.execute("SELECT id FROM faktura_sprzedazy ORDER BY nr_w_roku LIMIT 1").fetchone()
+    assert klient.get(f"/faktury-sprzedaz/{id_faktury}/pdf").status_code == 404
+
+
+# --- dokończ księgowanie ------------------------------------------------
+
+
+@pokrywa_mutacje("dokoncz_ksiegowanie")
+@JDG
+def test_dokonczenie_ksiegowania_w_kpir_dopisuje_wpis_i_zamyka_braki_jeden_raz_na_token(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    przyjeta, _ = _zasiej(ustawienia, baza_ksiegowa, forma_prawna)
+    przed = liczba(ustawienia, "SELECT count(*) FROM kpir_wpis")
+
+    pierwszy = klient.post(f"/faktury-sprzedaz/{przyjeta}/dokoncz", data=_podstawa(csrf_sesji))
+    drugi = klient.post(f"/faktury-sprzedaz/{przyjeta}/dokoncz", data=_podstawa(csrf_sesji))
+
+    assert pierwszy.status_code == drugi.status_code == 200, pierwszy.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis") == przed + 1
+    zostaly = [
+        w.braki_ksiegowania
+        for w in polecenia.pobierz_faktury_sprzedazy(ustawienia.cfg, baza_ksiegowa, 2026, kontekst=kontekst_testowy())
+        if w.id == przyjeta
+    ]
+    assert zostaly == [""]
+    assert "nie została wykonana drugi raz" in drugi.text
+
+
+@pokrywa_mutacje("dokoncz_ksiegowanie")
+@SPOLKA
+def test_dokonczenie_w_ksiegach_wymaga_terminu_i_zaklada_dekret(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    przyjeta, _ = _zasiej(ustawienia, baza_ksiegowa, forma_prawna)
+    odmowa = klient.post(f"/faktury-sprzedaz/{przyjeta}/dokoncz", data=_podstawa(csrf_sesji))
+    assert odmowa.status_code == 400 and "Podaj termin płatności" in odmowa.text
+    assert liczba(ustawienia, "SELECT count(*) FROM dekret") == 0
+
+    zly = klient.post(f"/faktury-sprzedaz/{przyjeta}/dokoncz", data={**_podstawa(csrf_sesji), "termin": "jutro"})
+    assert zly.status_code == 400
+
+    odp = klient.post(f"/faktury-sprzedaz/{przyjeta}/dokoncz", data={**_podstawa(csrf_sesji), "termin": "2026-09-04"})
+    assert odp.status_code == 200, odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM dekret") == 1
+
+
+# --- zadekretuj ---------------------------------------------------------
+
+
+@pokrywa_mutacje("zadekretuj_fakture_sprzedazy")
+@SPOLKA
+def test_dekretacja_sprzedazy_zostawia_dekret_jeden_raz_na_token(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    przyjeta, _ = _zasiej(ustawienia, baza_ksiegowa, forma_prawna)
+    dane = {**_podstawa(csrf_sesji), "konto_przychodu": "700", "termin": "2026-09-04"}
+
+    pierwszy = klient.post(f"/faktury-sprzedaz/{przyjeta}/zadekretuj", data=dane)
+    drugi = klient.post(f"/faktury-sprzedaz/{przyjeta}/zadekretuj", data=dane)
+
+    assert pierwszy.status_code == drugi.status_code == 200, pierwszy.text
+    assert liczba(ustawienia, "SELECT count(*) FROM dekret") == 1
+    assert "Zadekretowano: dekret" in pierwszy.text
+    assert "nie została wykonana drugi raz" in drugi.text
+
+
+@SPOLKA
+def test_dekretacja_sprzedazy_wymaga_konta_i_terminu(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    przyjeta, _ = _zasiej(ustawienia, baza_ksiegowa, forma_prawna)
+    for zmiana, zdanie in (
+        ({"konto_przychodu": " "}, "Podaj konto przychodu"),
+        ({"termin": ""}, "Podaj termin płatności"),
+        ({"termin": "jutro"}, "RRRR-MM-DD"),
+    ):
+        dane = {**_podstawa(csrf_sesji), "konto_przychodu": "700", "termin": "2026-09-04", **zmiana}
+        odp = klient.post(f"/faktury-sprzedaz/{przyjeta}/zadekretuj", data=dane)
+        assert odp.status_code == 400 and zdanie in odp.text, (zmiana, odp.text)
+    assert liczba(ustawienia, "SELECT count(*) FROM dekret") == 0
+
+
+@JDG
+def test_jdg_nie_ma_dekretacji_sprzedazy(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    przyjeta, _ = _zasiej(ustawienia, baza_ksiegowa, forma_prawna)
+    dane = {**_podstawa(csrf_sesji), "konto_przychodu": "700", "termin": "2026-09-04"}
+    assert klient.post(f"/faktury-sprzedaz/{przyjeta}/zadekretuj", data=dane).status_code == 404
+
+
+# --- przerwane wysyłki --------------------------------------------------
+
+
+def _otwarta_proba(ustawienia, baza, forma_prawna: str) -> tuple[int, int, str]:
+    """Otwarta próba dla przerwanego szkicu; zwraca (id próby, id faktury, numer)."""
+    _, szkic = _zasiej(ustawienia, baza, forma_prawna)
+    (numer,) = baza.execute("SELECT numer FROM faktura_sprzedazy WHERE id = ?", (szkic,)).fetchone()
+    kursor = baza.execute(
+        "INSERT INTO proba_wysylki_ksef (faktura_id, srodowisko, rozpoczeto_ts) "
+        "VALUES (?, 'test', '2026-08-20T10:00:00.000Z')",
+        (szkic,),
+    )
+    baza.commit()
+    return int(kursor.lastrowid or 0), szkic, numer
+
+
+@DWA_TORY
+def test_lista_prob_rowna_sie_adapterowi_a_licznik_jest_na_liscie_faktur(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    proba, _, numer = _otwarta_proba(ustawienia, baza_ksiegowa, forma_prawna)
+    otwarte = polecenia.pobierz_otwarte_proby_ksef(ustawienia.cfg, baza_ksiegowa, kontekst=kontekst_testowy())
+    assert [p["proba_id"] for p in otwarte] == [proba]
+
+    odp = klient.get("/faktury-sprzedaz/proby")
+
+    assert odp.status_code == 200, odp.text
+    tekst = tekst_widoczny(odp.text)
+    assert f"{numer} (status: robocza)" in tekst
+    assert "Przerwane wysyłki do KSeF (1)" in tekst_widoczny(klient.get("/faktury-sprzedaz?rok=2026").text)
+
+
+@pokrywa_mutacje("rozstrzygnij_probe_ksef")
+@DWA_TORY
+def test_zapytanie_ksef_idzie_przez_kolejke_jeden_raz_na_token(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    proba, _, _ = _otwarta_proba(ustawienia, baza_ksiegowa, forma_prawna)
+    pierwszy = klient.post(f"/faktury-sprzedaz/proby/{proba}/zapytaj", data=_podstawa(csrf_sesji))
+    drugi = klient.post(f"/faktury-sprzedaz/proby/{proba}/zapytaj", data=_podstawa(csrf_sesji))
+
+    assert pierwszy.status_code == drugi.status_code == 200, pierwszy.text
+    zadania = wiersze(ustawienia, "SELECT rodzaj, stan, parametry FROM kolejka_zadan")
+    assert [(r, s) for r, s, _ in zadania] == [("ksef_rozstrzygnij_probe", "oczekuje")]
+    assert json.loads(zadania[0][2]) == {"proba_id": proba}
+    # strona nie zmieniła stanu próby: to robi dopiero worker
+    assert liczba(ustawienia, "SELECT count(*) FROM proba_wysylki_ksef WHERE zakonczono_ts IS NULL") == 1
+
+
+def test_zapytanie_o_nieistniejaca_probe_to_404_i_nic_nie_zlecono(klient, csrf_sesji, ustawienia):
+    assert klient.post("/faktury-sprzedaz/proby/999/zapytaj", data=_podstawa(csrf_sesji)).status_code == 404
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
+
+
+def test_cala_droga_zapytania_worker_i_zdanie_o_stanie_faktury(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
+):
+    proba, faktura, numer = _otwarta_proba(ustawienia, baza_ksiegowa, "jdg")
+
+    def adapter(cfg, conn, proba_id, *, kontekst, client=None):
+        return WynikRozstrzygnieciaProby(
+            rozstrzygniecie=WynikRozstrzygniecia(
+                proba_id=proba_id,
+                faktura_id=faktura,
+                numer=numer,
+                wynik="nie_doszla",
+                nr_ksef=None,
+                powod="KSeF nie zna tego dokumentu.",
+                reczne=False,
+            ),
+            kpir=UzupelnienieKolumny3(),
+            wizualizacja=OdswiezenieWizualizacji(),
+        )
+
+    monkeypatch.setattr(polecenia, "rozstrzygnij_probe_ksef", adapter)
+    odp = klient.post(f"/faktury-sprzedaz/proby/{proba}/zapytaj", data=_podstawa(csrf_sesji))
+    zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    assert zadanie is not None and zadanie.stan == "zakonczone", zadanie
+
+    token = odp.text.split("/zadania/")[1].split('"')[0]
+    tekst = tekst_widoczny(klient.get(f"/zadania/{token}").text)
+    assert f"Faktury {numer} NIE MA w KSeF." in tekst and "fakturę można wysłać ponownie" in tekst
+
+
+def _dane_zapisu(csrf: str, numer: str, **zmiany: str) -> dict[str, str]:
+    dane = {
+        **_podstawa(csrf),
+        "stan": "nie_doszla",
+        "nr_ksef": "",
+        "uzasadnienie": "Sprawdziłem w aplikacji KSeF, faktury nie ma.",
+        "potwierdzenie": f"ZAPISZ STAN {numer}",
+    }
+    dane.update(zmiany)
+    return dane
+
+
+@pokrywa_mutacje("rozstrzygnij_probe_ksef_recznie")
+@DWA_TORY
+def test_zapis_reczny_zamyka_probe_i_zostawia_slad_w_dzienniku_jeden_raz_na_token(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    proba, _, numer = _otwarta_proba(ustawienia, baza_ksiegowa, forma_prawna)
+    dane = _dane_zapisu(csrf_sesji, numer)
+
+    pierwszy = klient.post(f"/faktury-sprzedaz/proby/{proba}/zapisz", data=dane)
+    drugi = klient.post(f"/faktury-sprzedaz/proby/{proba}/zapisz", data=dane)
+
+    assert pierwszy.status_code == drugi.status_code == 200, pierwszy.text
+    assert liczba(ustawienia, "SELECT count(*) FROM proba_wysylki_ksef WHERE zakonczono_ts IS NULL") == 0
+    assert liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_proba_rozstrzygnieta_recznie'") == 1
+    assert "nie została wykonana drugi raz" in drugi.text
+
+
+@DWA_TORY
+def test_zapis_reczny_doszla_wymaga_numeru_ksef_i_zapisuje_go(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    proba, faktura, numer = _otwarta_proba(ustawienia, baza_ksiegowa, forma_prawna)
+    bez_numeru = klient.post(
+        f"/faktury-sprzedaz/proby/{proba}/zapisz", data=_dane_zapisu(csrf_sesji, numer, stan="doszla", nr_ksef=" ")
+    )
+    assert bez_numeru.status_code == 400 and "numeru KSeF" in bez_numeru.text
+    assert liczba(ustawienia, "SELECT count(*) FROM proba_wysylki_ksef WHERE zakonczono_ts IS NULL") == 1
+
+    odp = klient.post(
+        f"/faktury-sprzedaz/proby/{proba}/zapisz",
+        data=_dane_zapisu(csrf_sesji, numer, stan="doszla", nr_ksef="KSEF-RECZNY-1"),
+    )
+    assert odp.status_code == 200, odp.text
+    assert wiersz(ustawienia, "SELECT nr_ksef FROM faktura_sprzedazy WHERE id = ?", (faktura,)) == ("KSEF-RECZNY-1",)
+
+
+@DWA_TORY
+def test_zapis_reczny_wymaga_pisemnego_potwierdzenia_i_pol_obowiazkowych(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    proba, _, numer = _otwarta_proba(ustawienia, baza_ksiegowa, forma_prawna)
+    for zmiana in (
+        {"potwierdzenie": ""},
+        {"potwierdzenie": "zapisz stan"},
+        {"stan": ""},
+        {"uzasadnienie": "  "},
+    ):
+        odp = klient.post(f"/faktury-sprzedaz/proby/{proba}/zapisz", data=_dane_zapisu(csrf_sesji, numer, **zmiana))
+        assert odp.status_code == 400, (zmiana, odp.text)
+    assert liczba(ustawienia, "SELECT count(*) FROM proba_wysylki_ksef WHERE zakonczono_ts IS NULL") == 1
+    # poprawny formularz przechodzi: odmowy wynikały z pól, nie z próby
+    assert klient.post(f"/faktury-sprzedaz/proby/{proba}/zapisz", data=_dane_zapisu(csrf_sesji, numer)).status_code == 200

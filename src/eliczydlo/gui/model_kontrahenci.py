@@ -1,0 +1,129 @@
+"""`QAbstractTableModel` dla ekranu Kontrahenci (
+ wiersz 5). TYLKO DO ODCZYTU — sprawdzenie NIP jest osobnym,
+nazwanym poleceniem paska narzędzi, nie edycją komórki.
+
+Zasada z zakresu zadania  ("Zasady, które są tu istotne"): "Kontrahent
+zweryfikowany dawno to nie kontrahent zweryfikowany. Interfejs ma to
+pokazywać, a nie ukrywać za zieloną ikoną." — kolumna "Data weryfikacji"
+pokazuje więc zawsze DWIE rzeczy naraz: samą datę I liczbę dni, jakie od
+niej minęły, plus kolor ostrzegawczy dla wpisów starszych niż
+`_PROG_PRZESTARZALY_DNI`.
+
+To NIE jest reguła księgowa ani prawna (jak stopy 20./25. dnia miesiąca w
+`terminarz`, czy stop 9a) — biała lista jest wiążąca na dzień KAŻDEJ
+transakcji z osobna, więc żaden ustawowy termin ważności zapisu w cache
+nie istnieje: nawet wpis sprzed roku był prawdziwy na dzień sprawdzenia.
+Próg poniżej to wyłącznie prezentacyjna, umowna wskazówka UI ("czas
+przypomnieć sobie, żeby sprawdzić ponownie przed kolejną fakturą do tego
+kontrahenta"), analogiczna do zwykłej arytmetyki dat, którą GUI już
+wykonuje gdzie indziej (np. `kreator_faktury` liczy domyślne daty z
+`date.today`) — nie do arytmetyki KWOT, której GUI ma zakazane (test
+architektury, reguła 3: brak `decimal`, nie brak `datetime`)."""
+
+from __future__ import annotations
+
+from datetime import date
+
+from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPersistentModelIndex, Qt
+from PySide6.QtGui import QColor
+
+from eliczydlo.gui import styl
+from eliczydlo.kontrahenci.cache import KontrahentCache
+
+_NAGLOWKI: tuple[str, ...] = ("NIP", "Nazwa", "Adres", "Status VAT", "Data weryfikacji")
+
+#: Próg prezentacyjny "zweryfikowany dawno" — patrz docstring modułu.
+_PROG_PRZESTARZALY_DNI = 30
+
+_KOLOR_PRZESTARZALY_TLO = QColor(styl.OSTRZEZENIE_TLO)
+
+_INDEKS_DATA = 4
+
+
+def _dni_temu(data_zapisu: str, dzisiaj: date) -> int | None:
+    try:
+        return (dzisiaj - date.fromisoformat(data_zapisu)).days
+    except ValueError:
+        return None
+
+
+class ModelKontrahenci(QAbstractTableModel):
+    def __init__(self, wiersze: tuple[KontrahentCache, ...] = (), parent=None) -> None:
+        super().__init__(parent)
+        self._wiersze = wiersze
+
+    def ustaw_wiersze(self, wiersze: tuple[KontrahentCache, ...]) -> None:
+        self.beginResetModel()
+        self._wiersze = wiersze
+        self.endResetModel()
+
+    def wiersz(self, indeks: int) -> KontrahentCache:
+        return self._wiersze[indeks]
+
+    def rowCount(self, parent: QModelIndex | QPersistentModelIndex = QModelIndex()) -> int:  # noqa: N802
+        if parent.isValid():
+            return 0
+        return len(self._wiersze)
+
+    def columnCount(self, parent: QModelIndex | QPersistentModelIndex = QModelIndex()) -> int:  # noqa: N802
+        if parent.isValid():
+            return 0
+        return len(_NAGLOWKI)
+
+    def headerData(self, sekcja, orientacja, rola=Qt.ItemDataRole.DisplayRole):  # noqa: N802
+        if orientacja != Qt.Orientation.Horizontal:
+            return None
+        if rola == Qt.ItemDataRole.DisplayRole:
+            return _NAGLOWKI[sekcja]
+        return None
+
+    def flags(self, index: QModelIndex | QPersistentModelIndex):  # noqa: N802
+        # CELOWO bez Qt.ItemIsEditable — patrz docstring modułu.
+        if not index.isValid():
+            return Qt.ItemFlag.NoItemFlags
+        return Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
+
+    def _dni_temu_wiersza(self, wiersz: KontrahentCache) -> int | None:
+        return _dni_temu(wiersz.data_zapisu, date.today())
+
+    def _tekst_daty(self, wiersz: KontrahentCache) -> str:
+        dni = self._dni_temu_wiersza(wiersz)
+        if dni is None:
+            return wiersz.data_zapisu
+        if dni <= 0:
+            return f"{wiersz.data_zapisu} (dziś)"
+        return f"{wiersz.data_zapisu} ({dni} dni temu)"
+
+    def _wartosc_komorki(self, wiersz: KontrahentCache, kolumna: int) -> str:
+        mapowanie = (
+            wiersz.nip,
+            wiersz.nazwa or "",
+            wiersz.adres,
+            wiersz.status_vat or "(nieznany)",
+            self._tekst_daty(wiersz),
+        )
+        return mapowanie[kolumna]
+
+    def data(self, index: QModelIndex | QPersistentModelIndex, rola=Qt.ItemDataRole.DisplayRole):  # noqa: N802
+        if not index.isValid():
+            return None
+        wiersz = self._wiersze[index.row()]
+
+        if rola in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.EditRole):
+            return self._wartosc_komorki(wiersz, index.column())
+
+        if rola == Qt.ItemDataRole.BackgroundRole and index.column() == _INDEKS_DATA:
+            dni = self._dni_temu_wiersza(wiersz)
+            if dni is not None and dni > _PROG_PRZESTARZALY_DNI:
+                return _KOLOR_PRZESTARZALY_TLO
+
+        if rola == Qt.ItemDataRole.ToolTipRole and index.column() == _INDEKS_DATA:
+            dni = self._dni_temu_wiersza(wiersz)
+            if dni is not None and dni > _PROG_PRZESTARZALY_DNI:
+                return (
+                    "Zweryfikowany dawno — biała lista jest wiążąca na dzień "
+                    "TRANSAKCJI, nie na dzień tego zapisu. Sprawdź ponownie "
+                    "przed wystawieniem kolejnej faktury do tego kontrahenta."
+                )
+
+        return None

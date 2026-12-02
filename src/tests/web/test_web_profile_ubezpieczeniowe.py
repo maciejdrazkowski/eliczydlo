@@ -1,0 +1,154 @@
+"""Profile ubezpieczeniowe na stronie: trzy osobne czynności (osoba → okres
+→ ulga), skutek w bazie i dzienniku, PESEL nigdy na stronie ani w wyniku
+operacji, świadoma data końca, tor KPiR.
+
+MUTACJA-DOWOD: w `trasy/profile_ubezpieczeniowe.py::_koniec`
+usunięcie odmowy dla pustej daty końca (zwrot `None` zamiast ValueError)
+→ czerwony `test_pusta_data_konca_bez_zaznaczenia_to_odmowa`; usunięcie
+`replace(surowy, "[PESEL]")` z `dodaj_osobe` → czerwony
+`test_zly_pesel_nie_wraca_w_komunikacie_odmowy`. Po cofnięciu zielono."""
+
+from __future__ import annotations
+
+import pytest
+
+from eliczydlo.klienci import polecenia
+from eliczydlo.klienci import sesja as sesja_bazy
+from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, wiersze
+
+PESEL = "44051401359"
+URL = "/profile-ubezpieczeniowe"
+
+
+def _osoba(klient, csrf, token=TOKEN, **zmiany):
+    dane = {"csrf": csrf, "token_operacji": token, "imie": "Jan", "nazwisko": "Testowy", "pesel": PESEL, "rola": "wlasciciel"}
+    return klient.post(f"{URL}/osoba", data={**dane, **zmiany})
+
+
+def _okres(klient, csrf, osoba_id, token=TOKEN + "o", **zmiany):
+    dane = {
+        "csrf": csrf,
+        "token_operacji": token,
+        "ubezpieczony_id": str(osoba_id),
+        "kod_tytulu": "05 11 00",
+        "zakres_skladek": ["emerytalne", "zdrowotne"],
+        "podstawa_zdrowotnej": "dochod",
+        "obowiazuje_od": "2026-01-01",
+        "obowiazuje_do": "",
+        "bez_konca": "1",
+    }
+    return klient.post(f"{URL}/okres", data={**dane, **zmiany})
+
+
+def _id_osoby(ustawienia) -> int:
+    return int(wiersze(ustawienia, "SELECT id FROM ubezpieczony")[0][0])
+
+
+def _id_okresu(ustawienia) -> int:
+    return int(wiersze(ustawienia, "SELECT id FROM okres_ubezpieczenia")[0][0])
+
+
+@pokrywa_mutacje("zapisz_profil_ubezpieczonego")
+def test_dodaj_osobe_wiersz_dziennik_i_pesel_poza_wynikiem(klient, konto, csrf_sesji, ustawienia):
+    odp = _osoba(klient, csrf_sesji)
+    assert odp.status_code == 200 and "Zapisano profil ubezpieczonego" in odp.text
+    assert wiersze(ustawienia, "SELECT imie, nazwisko, rola, pesel FROM ubezpieczony") == [("Jan", "Testowy", "wlasciciel", PESEL)]
+    assert liczba_dziennika(ustawienia, "ubezpieczony_zapisany") == 1
+    assert PESEL not in odp.text
+    # PESEL nie wchodzi do dziennika zdarzeń ani do wyniku zapisanego w web.db.
+    assert wiersze(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE dane_po LIKE ?", (f"%{PESEL}%",)) == [(0,)]
+    strona = klient.get(URL)
+    assert PESEL not in strona.text
+    #
+    powtorka = _osoba(klient, csrf_sesji)
+    assert "nie została wykonana drugi raz" in powtorka.text
+    assert len(wiersze(ustawienia, "SELECT id FROM ubezpieczony")) == 1
+
+
+def test_zly_pesel_nie_wraca_w_komunikacie_odmowy(klient, konto, csrf_sesji, ustawienia, web_db):
+    odp = _osoba(klient, csrf_sesji, pesel="12345ABC")
+    assert "komunikat-blad" in odp.text and "12345ABC" not in odp.text and "[PESEL]" in odp.text
+    assert wiersze(ustawienia, "SELECT id FROM ubezpieczony") == []
+    assert "12345ABC" not in str(web_db.execute("SELECT wynik FROM token_operacji").fetchall())
+
+
+def test_zdublowany_pesel_to_odmowa_bez_drugiego_wiersza(klient, konto, csrf_sesji, ustawienia):
+    _osoba(klient, csrf_sesji)
+    odp = _osoba(klient, csrf_sesji, token=TOKEN + "2")
+    assert "komunikat-blad" in odp.text
+    assert len(wiersze(ustawienia, "SELECT id FROM ubezpieczony")) == 1
+
+
+@pokrywa_mutacje("zapisz_okres_ubezpieczenia")
+def test_dodaj_okres_zapisuje_okres_i_zakres(klient, konto, csrf_sesji, ustawienia):
+    _osoba(klient, csrf_sesji)
+    osoba = _id_osoby(ustawienia)
+    odp = _okres(klient, csrf_sesji, osoba)
+    assert "Zapisano okres ubezpieczenia" in odp.text
+    assert wiersze(ustawienia, "SELECT ubezpieczony_id, obowiazuje_od, obowiazuje_do FROM okres_ubezpieczenia") == [
+        (osoba, "2026-01-01", None)
+    ]
+    assert sorted(w[0] for w in wiersze(ustawienia, "SELECT skladka FROM zakres_skladek_okresu")) == ["emerytalne", "zdrowotne"]
+    assert liczba_dziennika(ustawienia, "okres_ubezpieczenia_zapisany") == 1
+    _okres(klient, csrf_sesji, osoba)  # ten sam token
+    assert len(wiersze(ustawienia, "SELECT id FROM okres_ubezpieczenia")) == 1
+
+
+def test_pusta_data_konca_bez_zaznaczenia_to_odmowa(klient, konto, csrf_sesji, ustawienia):
+    _osoba(klient, csrf_sesji)
+    odp = _okres(klient, csrf_sesji, _id_osoby(ustawienia), bez_konca="", obowiazuje_do="")
+    assert "Podaj datę końca" in odp.text
+    assert wiersze(ustawienia, "SELECT id FROM okres_ubezpieczenia") == []
+
+
+def test_okres_bez_zakresu_skladek_to_odmowa(klient, konto, csrf_sesji, ustawienia):
+    _osoba(klient, csrf_sesji)
+    odp = _okres(klient, csrf_sesji, _id_osoby(ustawienia), zakres_skladek=[])
+    assert "przynajmniej jeden rodzaj składki" in odp.text
+    assert wiersze(ustawienia, "SELECT id FROM okres_ubezpieczenia") == []
+
+
+@pokrywa_mutacje("zapisz_ulge_skladkowa")
+def test_dodaj_ulge_zapisuje_wiersz(klient, konto, csrf_sesji, ustawienia):
+    _osoba(klient, csrf_sesji)
+    _okres(klient, csrf_sesji, _id_osoby(ustawienia))
+    okres = _id_okresu(ustawienia)
+    odp = klient.post(
+        f"{URL}/ulga",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "u",
+            "okres_id": str(okres),
+            "rodzaj": "ulga_na_start",
+            "obowiazuje_od": "2026-01-01",
+            "obowiazuje_do": "2026-06-30",
+            "podstawa_prawna": "art. 18 ust. 1 ustawy — Prawo przedsiębiorców",
+        },
+    )
+    assert "Zapisano ulgę składkową" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT okres_ubezpieczenia_id, rodzaj, obowiazuje_do FROM ulga_skladkowa") == [
+        (okres, "ulga_na_start", "2026-06-30")
+    ]
+    assert liczba_dziennika(ustawienia, "ulga_skladkowa_zapisana") == 1
+
+
+def test_widok_zgodny_z_adapterem_i_historia(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    _osoba(klient, csrf_sesji)
+    _okres(klient, csrf_sesji, _id_osoby(ustawienia))
+    strona = klient.get(URL)
+    profile = polecenia.pobierz_dane_profili_ubezpieczeniowych(
+        ustawienia.cfg, baza_ksiegowa, kontekst=sesja_bazy.nowy_kontekst(ustawienia.cfg.firma_nip, zrodlo="test", powod="t")
+    )
+    osoba = profile[0]
+    assert osoba.pesel_zamaskowany in strona.text
+    assert osoba.okresy[0].kod_tytulu in strona.text
+    historia = klient.get(f"{URL}/historia", params={"ubezpieczony_id": osoba.id})
+    assert historia.status_code == 200 and "ubezpieczony_zapisany" in historia.text
+
+
+@pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
+def test_ekran_tylko_na_torze_kpir(klient, konto, csrf_sesji, forma_prawna):
+    assert klient.get(URL).status_code == (200 if forma_prawna == "jdg" else 404)
+    if forma_prawna == "sp_zoo":
+        assert _osoba(klient, csrf_sesji).status_code == 404

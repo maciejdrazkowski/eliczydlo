@@ -1,0 +1,21 @@
+# Księgowość - 127.0.0.1:3129 w przestrzeni sieciowej eliczydlo.
+#
+# Gniazdo powstaje WEWNĄTRZ /run/netns/eliczydlo (NetworkNamespacePath= w jednostce gniazda: systemd.exec(5),
+# „sockets bound on behalf of this unit will be bound within the specified network namespace”). Na loopbacku
+# hosta nic nie słucha na 3129. Połączenie budzi eliczydlo-proxy-most.service, który przekazuje bajty na gniazdo
+# unix proxy. Adres 127.0.0.1:3129 to ten sam, który składa `klienci.sesja` (HTTPS_PROXY dla httpx i rclone,
+# które nie umieją proxy po gnieździe unix).
+#
+# bez `enable` (włączenie po wdrożeniu strony). Worker, eliczydlo-cli@, timery i wrapper mają Requires= na to gniazdo,
+# więc ich start ciągnie je razem z eliczydlo-siec.service.
+[Unit]
+Description=Księgowość - mostek 127.0.0.1:3129 w przestrzeni sieciowej eliczydlo do proxy wyjścia
+Requires=eliczydlo-siec.service
+After=eliczydlo-siec.service
+
+[Socket]
+ListenStream=127.0.0.1:3129
+NetworkNamespacePath=/run/netns/eliczydlo
+
+[Install]
+WantedBy=sockets.target

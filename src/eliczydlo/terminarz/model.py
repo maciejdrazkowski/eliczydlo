@@ -1,0 +1,327 @@
+"""Katalog terminów cyklicznych i jednorazowych + `najblizsze` (,
+). Źródło treści:, ale od
+tego modułu w dół prawdą wykonywalną jest KOD, nie markdown — Pulpit GUI
+ i CLI mają czytać to samo źródło.
+
+Dwie reguły cykliczne co miesiąc (sekcja
+"Cykliczne, co miesiąc"):
+- do 20. dnia miesiąca: ZUS DRA z składką zdrowotną oraz (osobno)
+  zaliczka PIT-36L za miesiąc poprzedni;
+- do 25. dnia miesiąca: JPK_V7 i wpłata VAT za miesiąc poprzedni
+  (dotyczy wyłącznie okresu, w którym podatnik jest czynnym podatnikiem
+  VAT — ten moduł nie zna statusu VAT firmy, więc pokazuje termin
+  zawsze, z zastrzeżeniem w opisie; decyzję, czy dotyczy, podejmuje
+  człowiek, zgodnie z zasadą "program waliduje spójność, nie zastępuje
+  osądu").
+
+Jeden termin jednorazowy, wciąż aktualny na dzień pisania tego modułu:
+JPK_PKPiR za 2026 r. do 30.04.2027.
+
+Katalog jest KATALOGIEM, a nie listą: `najblizsze`
+liczy ten zestaw terminów, który poda wołający, bo tylko on wie, jaką księgę
+prowadzi podmiot. Reguła zaliczki CIT (art. 25 ust. 1a ustawy o CIT) leży tu
+obok reguły ZUS/PIT-36L jako fakt kalendarzowy — moduł nie pyta, która z nich
+dotyczy tej bazy, i nie wolno mu tego zapytać.
+
+Przesunięcie terminu przypadającego w sobotę, niedzielę albo święto
+ustawowe na najbliższy dzień roboczy — art. 12 Ordynacji podatkowej
+(ustawa z 29.08.1997 r., Dz.U. 1997 nr 137 poz. 926) — patrz
+`przesun_na_dzien_roboczy`.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import date, timedelta
+
+from eliczydlo.terminarz.swieta import swieta_ustawowe
+
+
+@dataclass(frozen=True)
+class Termin:
+    """Jeden termin — cykliczny albo jednorazowy.
+
+    `data` jest datą FAKTYCZNĄ (po ewentualnym przesunięciu z powodu
+    weekendu/święta) — to ta data ma znaczenie prawne. `data_ustawowa`
+    jest datą sprzed przesunięcia; równa `data`, gdy przesunięcia nie
+    było. Pulpit GUI pokazuje `data`, ale `data_ustawowa` zostaje w
+    strukturze, żeby dało się wyjaśnić różnicę bez ponownego liczenia."""
+
+    data: date
+    opis: str
+    data_ustawowa: date
+
+
+#: (dzień miesiąca, opis) — ZUS DRA i składka zdrowotna osoby opłacającej
+#: składki wyłącznie za siebie: art. 47 ust. 1 pkt 4 ustawy o systemie
+#: ubezpieczeń społecznych (t.j. Dz.U. 2026 poz. 199, sprawdzone w ELI):
+#: deklarację rozliczeniową przesyła się i składki opłaca
+#: „do 20 dnia następnego miesiąca – dla pozostałych płatników składek”.
+#: Osobna pozycja od zaliczki PIT-36L, bo to dwa obowiązki w dwóch
+#: urzędach, z osobnym śladem złożenia (rejestr `zlozenie`, kanał
+#: `zus_dra`).
+REGULA_DRA: tuple[int, str] = (
+    20,
+    "ZUS DRA i składka zdrowotna za poprzedni miesiąc",
+)
+
+#: (dzień miesiąca, opis) — zaliczka PIT-36L, art. 44 ust. 6 ustawy o PIT.
+#: Miesięcznej deklaracji nie ma, obowiązkiem jest sama wpłata.
+REGULA_ZALICZKA_PIT: tuple[int, str] = (
+    20,
+    "Zaliczka PIT-36L za poprzedni miesiąc",
+)
+
+#: (dzień miesiąca, opis) — zaliczka na podatek dochodowy od osób
+#: prawnych, art. 25 ust. 1a ustawy o CIT: 20. dzień miesiąca
+#: NASTĘPUJĄCEGO po okresie rozliczeniowym.
+#:
+# NIE JEST regułą cykliczną co miesiąc i od nie wolno jej
+#: tak podawać: spółka na zaliczkach KWARTALNYCH płaci cztery razy w
+#: roku, a które to miesiące, wie wyłącznie `podatki.cit
+#: .miesiace_zaliczek` z kartoteki podatkowej. Ten moduł kartoteki nie
+# zna i znać nie może, więc zostaje w nim sam DZIEŃ
+#: miesiąca; miesiące wybiera `uslugi.skrzynka` i podaje gotowe terminy
+#: jednorazowe.
+REGULA_ZALICZKA_CIT: tuple[int, str] = (
+    20,
+    "Zaliczka CIT",
+)
+
+#: (dzień miesiąca, opis) — JPK_V7 i wpłata VAT; ten sam termin dla
+#: każdego czynnego podatnika VAT, bez względu na to, jaką księgę
+#: prowadzi.
+REGULA_JPK_VAT: tuple[int, str] = (
+    25,
+    "JPK_V7 i wpłata VAT za poprzedni miesiąc (dotyczy okresu, w którym "
+    "firma jest czynnym podatnikiem VAT)",
+)
+
+#: (data ustawowa, opis) — JPK_PKPiR za 2026 r.; termin toru podatkowej
+#: księgi przychodów i rozchodów.
+TERMIN_JPK_PKPIR_2026: tuple[date, str] = (
+    date(2027, 4, 30),
+    "JPK_PKPiR za 2026 r. — wysyłka do urzędu skarbowego",
+)
+
+#: Zestaw liczony, gdy wołający nie poda własnego — DOKŁADNIE ten, który
+# ten moduł liczył przed, czyli tor podatkowej księgi
+#: przychodów i rozchodów. Domyślnik jest tu ZGODNY z regułą „program nie
+#: zgaduje": nie zastępuje brakującej danej wymyśloną wartością, tylko
+#: zachowuje zastane zachowanie jedynego wołającego, który zestawu nie
+#: podaje (`uslugi.pulpit`). Wołający, który rozgałęzia się po rodzaju
+#: prowadzonej księgi, MUSI podać zestaw jawnie — robi to
+#: `uslugi.skrzynka._pozycje_terminow`.
+_REGULY_CYKLICZNE: tuple[tuple[int, str], ...] = (
+    REGULA_DRA,
+    REGULA_ZALICZKA_PIT,
+    REGULA_JPK_VAT,
+)
+
+#: (data ustawowa, opis) — terminy jednorazowe zestawu domyślnego.
+_TERMINY_JEDNORAZOWE: tuple[tuple[date, str], ...] = (TERMIN_JPK_PKPIR_2026,)
+
+
+def przesun_na_dzien_roboczy(dzien: date) -> date:
+    """Przesuwa `dzien` na najbliższy dzień roboczy, jeśli przypada w
+    sobotę, niedzielę albo święto ustawowe — art. 12 Ordynacji
+    podatkowej: "Jeżeli ostatni dzień terminu przypada na sobotę lub
+    dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się
+    następny dzień po dniu lub dniach wolnych od pracy" (sobota jest tu
+    traktowana jak dzień wolny — ugruntowana wykładnia organów
+    podatkowych)."""
+    swieta_zakres = swieta_ustawowe(dzien.year) | swieta_ustawowe(dzien.year + 1)
+    while dzien.weekday() >= 5 or dzien in swieta_zakres:
+        dzien += timedelta(days=1)
+    return dzien
+
+
+def _nastepne_wystapienie_cykliczne(od_daty: date, dzien_miesiaca: int) -> tuple[date, date]:
+    """Zwraca (data_ustawowa, data_efektywna) najbliższego, jeszcze
+    nieminionego wystąpienia reguły cyklicznej `dzien_miesiaca` liczonego
+    od `od_daty` — porównanie po dacie EFEKTYWNEJ (po przesunięciu), nie
+    ustawowej, żeby termin którego ustawowy dzień już minął, ale
+    przesunięcie wypada dziś albo później, nie zniknął z listy."""
+    rok, miesiac = od_daty.year, od_daty.month
+    while True:
+        ustawowa = date(rok, miesiac, dzien_miesiaca)
+        efektywna = przesun_na_dzien_roboczy(ustawowa)
+        if efektywna >= od_daty:
+            return ustawowa, efektywna
+        if miesiac == 12:
+            rok, miesiac = rok + 1, 1
+        else:
+            miesiac += 1
+
+
+def _nastepny_miesiac(rok: int, miesiac: int) -> tuple[int, int]:
+    return (rok + 1, 1) if miesiac == 12 else (rok, miesiac + 1)
+
+
+def wystapienia(
+    od: date, do: date, regula: tuple[int, str]
+) -> list[tuple[str, Termin]]:
+    """Wszystkie wystąpienia reguły miesięcznej dla okresów od miesiąca
+    `od` włącznie, których data EFEKTYWNA (po przesunięciu na dzień
+    roboczy) nie jest późniejsza niż `do`. Para `(okres 'RRRR-MM',
+    termin)`: termin dnia `regula[0]` miesiąca NASTĘPUJĄCEGO po okresie.
+
+    `najblizsze` daje jedno, nieminione wystąpienie; ta funkcja daje
+    przeszłe — z nich warstwa usług liczy zaległości."""
+    dzien_miesiaca, opis = regula
+    wynik: list[tuple[str, Termin]] = []
+    rok, miesiac = od.year, od.month
+    while True:
+        rok_t, miesiac_t = _nastepny_miesiac(rok, miesiac)
+        ustawowa = date(rok_t, miesiac_t, dzien_miesiaca)
+        efektywna = przesun_na_dzien_roboczy(ustawowa)
+        if efektywna > do:
+            return wynik
+        wynik.append(
+            (f"{rok:04d}-{miesiac:02d}", Termin(data=efektywna, opis=opis, data_ustawowa=ustawowa))
+        )
+        rok, miesiac = rok_t, miesiac_t
+
+
+#: Terminy roczne toru KPiR. Podstawy sprawdzone w ELI:
+#: - zeznanie PIT-36L: art. 45 ust. 1 ustawy o PIT (t.j. Dz.U. 2026
+#:   poz. 592) — „od dnia 15 lutego do dnia 30 kwietnia roku
+#:   następującego po roku podatkowym”;
+#: - roczne rozliczenie składki zdrowotnej: art. 81 ust. 2k ustawy o
+#:   świadczeniach opieki zdrowotnej (t.j. Dz.U. 2025 poz. 1461) —
+#:   dokument rozliczeniowy „za miesiąc, w którym upływa termin złożenia
+#:   zeznania” z art. 45 ust. 1 PIT, czyli DRA za kwiecień, składana do
+#:   20 maja (art. 47 ust. 1 pkt 4 ustawy o s.u.s.);
+# - spis z natury: ust. 1 rozporządzenia w sprawie prowadzenia
+#:   podatkowej księgi przychodów i rozchodów (Dz.U. 2025 poz. 1299) — „na
+# koniec każdego roku podatkowego”; wycena: ust. 7 — „najpóźniej w
+#:   terminie 14 dni od dnia zakończenia spisu z natury”.
+#: Spisu i wyceny NIE przesuwa się na dzień roboczy: to stan na dzień i
+#: termin z rozporządzenia, a przesunięcie byłoby błędem w stronę „jeszcze
+# masz czas” (ten sam argument co w `najblizsze`).
+def _rok_nastepnego(od_daty: date, miesiac: int, dzien: int, *, przesuwany: bool) -> int:
+    rok = od_daty.year
+    while True:
+        ustawowa = date(rok, miesiac, dzien)
+        efektywna = przesun_na_dzien_roboczy(ustawowa) if przesuwany else ustawowa
+        if efektywna >= od_daty:
+            return rok
+        rok += 1
+
+
+def roczne_kpir(od_daty: date) -> tuple[list[tuple[date, str]], list[tuple[date, str]]]:
+    """`(przesuwane, nieprzesuwane)` — najbliższe nieminione terminy
+    roczne toru KPiR, w postaci gotowej dla `najblizsze`
+    (`terminy_jednorazowe`, `terminy_jednorazowe_nieprzesuwane`).
+    Podstawy — komentarz wyżej."""
+    rok_pit = _rok_nastepnego(od_daty, 4, 30, przesuwany=True)
+    rok_dra = _rok_nastepnego(od_daty, 5, 20, przesuwany=True)
+    rok_spisu = _rok_nastepnego(od_daty, 12, 31, przesuwany=False)
+    # Wycena biegnie od zakończenia spisu z 31.12 roku poprzedniego.
+    rok_wyceny = _rok_nastepnego(od_daty, 1, 14, przesuwany=False)
+    przesuwane = [
+        (
+            date(rok_pit, 4, 30),
+            f"Zeznanie PIT-36L za {rok_pit - 1} r. — złożenie do urzędu skarbowego",
+        ),
+        (
+            date(rok_dra, 5, 20),
+            "Roczne rozliczenie składki zdrowotnej za rok składkowy "
+            f"02.{rok_dra - 1}–01.{rok_dra} — w ZUS DRA za kwiecień {rok_dra}",
+        ),
+    ]
+    nieprzesuwane = [
+        (
+            date(rok_spisu, 12, 31),
+            f"Spis z natury (remanent) na koniec {rok_spisu} r. — sporządzenie i "
+            "wpis do księgi (gdy są składniki z § 20 rozporządzenia: towary, "
+            "materiały, produkcja w toku)",
+        ),
+        (
+            date(rok_wyceny, 1, 14),
+            f"Wycena spisu z natury z 31.12.{rok_wyceny - 1} — najpóźniej 14 dni "
+            "od zakończenia spisu (spis zakończony później przesuwa ten dzień)",
+        ),
+    ]
+    return przesuwane, nieprzesuwane
+
+
+#: Informacja o cenach transferowych (TPR) toru JDG/PIT. Podstawa
+#: sprawdzona w ELI: art. 23zf ust. 1 pkt 2 ustawy o PIT (t.j.
+#: Dz.U. 2026 poz. 592) — informację składają podmioty realizujące
+#: transakcje kontrolowane z art. 23z pkt 1 (krajowe, wyłączone z
+#: dokumentacji lokalnej), „do końca jedenastego miesiąca” po zakończeniu
+#: roku podatkowego, elektronicznie (ust. 1b). Rok R → 30.11.R+1,
+# przesuwany na dzień roboczy jak inne terminy podatkowe (art. 12 
+#: Ordynacji).
+#: To PRZYPOMNIENIE, nie stwierdzenie obowiązku: przepis nie podaje progu
+#: kwotowego i nie rozstrzygnięto, czy MF stosuje progi z art. 23w, a to,
+#: czy faktury z znacznikiem TP są „transakcją kontrolowaną”, jest oceną
+#: faktów. Dlatego opis każe sprawdzić, a które lata mają znacznik TP,
+#: rozstrzyga wołający (ten moduł nie zna bazy).
+def tpr_jdg(lata_z_tp: Sequence[int]) -> list[tuple[date, str]]:
+    """Terminy informacji TPR (data ustawowa, opis) dla podanych lat
+    podatkowych, w postaci gotowej dla `najblizsze`
+    (`terminy_jednorazowe`, czyli z przesunięciem na dzień roboczy)."""
+    return [
+        (
+            date(rok + 1, 11, 30),
+            f"Informacja TPR za {rok} r. — sprawdź, czy obowiązek zachodzi "
+            "(transakcje z podmiotem powiązanym, znacznik TP)",
+        )
+        for rok in sorted(set(lata_z_tp))
+    ]
+
+
+def najblizsze(
+    od_daty: date,
+    *,
+    reguly_cykliczne: Sequence[tuple[int, str]] | None = None,
+    terminy_jednorazowe: Sequence[tuple[date, str]] | None = None,
+    terminy_jednorazowe_nieprzesuwane: Sequence[tuple[date, str]] | None = None,
+) -> list[Termin]:
+    """Najbliższe terminy liczone od `od_daty` (włącznie): dla każdej
+    reguły cyklicznej najbliższe jeszcze nieminione wystąpienie, plus
+    każdy termin jednorazowy, którego data efektywna nie minęła.
+    Wynik posortowany rosnąco po dacie efektywnej.
+
+    `terminy_jednorazowe_nieprzesuwane` idą tą samą drogą, ale BEZ
+    `przesun_na_dzien_roboczy`: art. 12 Ordynacji podatkowej mówi o
+    terminach PODATKOWYCH, a nie każdy termin w tym programie taki jest.
+    Sporządzenie sprawozdania finansowego to obowiązek z art. 52 ust. 1
+    ustawy o rachunkowości i Ordynacji nie podlega — przesunięcie go na
+    poniedziałek byłoby błędem w stronę „jeszcze masz czas":
+    `data_ustawowa` równa się wtedy `data`, bo przesunięcia nie
+    było.
+
+    KTÓRE terminy policzyć, rozstrzyga WOŁAJĄCY. Ten moduł
+    umie przesuwać daty na dni robocze i szukać najbliższego wystąpienia
+    reguły miesięcznej — i to jest cała jego wiedza. Nie wie i nie ma
+    prawa wiedzieć, jaką księgę prowadzi podmiot: gdyby wiedział, ten sam
+    warunek o formie prawnej stałby w dwóch warstwach naraz, a pilnuje
+    tego test `test_terminarz_neutralny_wobec_formy_prawnej`.
+
+    Pominięcie obu argumentów daje zestaw zastany (`_REGULY_CYKLICZNE`,
+    `_TERMINY_JEDNORAZOWE`) — patrz komentarz przy tych stałych."""
+    terminy: list[Termin] = []
+
+    for dzien_miesiaca, opis in (
+        _REGULY_CYKLICZNE if reguly_cykliczne is None else reguly_cykliczne
+    ):
+        ustawowa, efektywna = _nastepne_wystapienie_cykliczne(od_daty, dzien_miesiaca)
+        terminy.append(Termin(data=efektywna, opis=opis, data_ustawowa=ustawowa))
+
+    for ustawowa, opis in (
+        _TERMINY_JEDNORAZOWE if terminy_jednorazowe is None else terminy_jednorazowe
+    ):
+        efektywna = przesun_na_dzien_roboczy(ustawowa)
+        if efektywna >= od_daty:
+            terminy.append(Termin(data=efektywna, opis=opis, data_ustawowa=ustawowa))
+
+    for ustawowa, opis in terminy_jednorazowe_nieprzesuwane or ():
+        if ustawowa >= od_daty:
+            terminy.append(Termin(data=ustawowa, opis=opis, data_ustawowa=ustawowa))
+
+    terminy.sort(key=lambda t: t.data)
+    return terminy

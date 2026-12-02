@@ -1,0 +1,477 @@
+"""Roczne rozliczenie składki zdrowotnej — rok składkowy 1.02–31.01.
+
+Oczekiwane kwoty policzone RĘCZNIE z przepisu, nie testowaną funkcją.
+Scenariusz: JDG od 14.07.2026,
+podatek liniowy, zbieg tytułów (składki społeczne z działalności zerowe).
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from eliczydlo.core import db
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import zamkniecie, zamkniecie_roku
+from eliczydlo.podatki import deklaracja, skladka_roczna, wplaty
+from eliczydlo.podatki import profil as podatki_profil
+
+#: Dzień po końcu roku składkowego 2026/2027 — od niego rozliczenie w
+#: ogóle wolno policzyć.
+PO_KONCU_OKRESU = date(2027, 2, 1)
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+def _przychod(conn: sqlite3.Connection, miesiac: str, kwota: str) -> None:
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=int(miesiac[:4]),
+        miesiac=miesiac,
+        data_zdarzenia=date(int(miesiac[:4]), int(miesiac[5:7]), 15),
+        nip_kontrahenta="1111111111",
+        nazwa_kontrahenta="Kontrahent Testowy",
+        opis="Usługa budowlana",
+        kwota_netto=Decimal(kwota),
+        nip_pracodawcow=[],
+    )
+
+
+def _profil(conn: sqlite3.Connection, **nadpisz) -> int:
+    pola = dict(
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        forma_opodatkowania="skala",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102",
+    )
+    pola.update(nadpisz)
+    return podatki_profil.zapisz(conn, **pola)
+
+
+def _rok_2026_z_dochodami(conn: sqlite3.Connection, dochody: dict[str, str]) -> None:
+    """Księga roku 2026 z remanentami zerowymi i podanymi przychodami.
+
+: remanent początkowy sam jest pozycją nr 1 księgi (`miesiac` =
+    2026-07, z `data_spisu` niżej), więc `zamkniecie_roku.miesiace_roku`
+    liczy zakres roku od lipca do grudnia NIEZALEŻNIE od tego, które
+    miesiące mają przychody w `dochody` — stąd zamknięcie wszystkich
+    miesięcy VII-XII tutaj, nie tylko tych z wpisem."""
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    for miesiac, kwota in dochody.items():
+        _przychod(conn, miesiac, kwota)
+    for m in range(7, 13):
+        zamkniecie.zamknij_miesiac(conn, f"2026-{m:02d}")
+    zamkniecie_roku.zapisz_remanent_koncowy(
+        conn, rok=2026, data_spisu=date(2026, 12, 31), wartosc=Decimal("0")
+    )
+
+
+# --- granice okresu -------------------------------------------------------
+
+
+def test_rok_skladkowy_zaczyna_sie_w_lutym_i_konczy_w_styczniu():
+    assert skladka_roczna.granice_roku_skladkowego(2026) == (
+        date(2026, 2, 1),
+        date(2027, 1, 31),
+    )
+    miesiace = skladka_roczna.miesiace_roku_skladkowego(2026)
+    assert len(miesiace) == 12
+    assert miesiace[0] == "2026-02"
+    assert miesiace[-1] == "2027-01"
+
+
+def test_styczen_nalezy_do_roku_skladkowego_zaczetego_rok_wczesniej():
+    """Cała pułapka tego pojęcia w jednej asercji."""
+    assert skladka_roczna.rok_skladkowy_dla("2027-01") == 2026
+    assert skladka_roczna.rok_skladkowy_dla("2026-02") == 2026
+    assert skladka_roczna.rok_skladkowy_dla("2026-01") == 2025
+
+
+# --- pełne rozliczenie na liczbach z przepisu -----------------------------
+
+
+def test_rozliczenie_roczne_na_pelnym_scenariuszu(conn: sqlite3.Connection):
+    """Rachunek rozpisany krok po kroku, wg art. 79a ust. 1 i art. 81
+    ust. 2, 2b, 2c, 2i.
+
+    Przychody miesięczne (koszty zerowe, więc dochód = przychód):
+    VII 12 000, VIII 15 000, IX 8 000, X 20 000, XI 18 000, XII 17 000.
+
+    Składki miesięczne — każda od dochodu miesiąca POPRZEDNIEGO:
+      za VII: czerwiec (działalności nie było) ->      minimum   432,54
+      za VIII: lipiec   12 000 * 4,9% =                           588,00
+      za IX: sierpień 15 000 * 4,9% =                           735,00
+      za X: wrzesień  8 000 * 4,9% = 392,00 < minimum ->       432,54
+      za XI: październik 20 000 * 4,9% =                        980,00
+      za XII: listopad 18 000 * 4,9% =                           882,00
+      za I.2027: grudzień 17 000 * 4,9% =                          833,00
+                                                        suma =  4 883,08
+
+    Roczna podstawa = dochód roku KALENDARZOWEGO 2026 = 90 000,00.
+    Miesięcy podlegania w 2026 r. = 6 (VII–XII).
+    Minimalna roczna podstawa = 6 * 4 806,00 = 28 836,00.
+    Składka roczna = max(4,9% * 90 000; 9% * 28 836)
+                   = max(4 410,00; 2 595,24) = 4 410,00.
+    Różnica = 4 883,08 - 4 410,00 = +473,08 -> NADPŁATA.
+    """
+    _rok_2026_z_dochodami(
+        conn,
+        {
+            "2026-07": "12000",
+            "2026-08": "15000",
+            "2026-09": "8000",
+            "2026-10": "20000",
+            "2026-11": "18000",
+            "2026-12": "17000",
+        },
+    )
+
+    r = skladka_roczna.wylicz(
+        conn, rok_skladkowy=2026, miesiac_startowy="2026-07", dzis=PO_KONCU_OKRESU
+    )
+
+    assert [m.miesiac for m in r.miesiace] == [
+        "2026-07",
+        "2026-08",
+        "2026-09",
+        "2026-10",
+        "2026-11",
+        "2026-12",
+        "2027-01",
+    ]
+    assert [m.skladka for m in r.miesiace] == [
+        Decimal("432.54"),
+        Decimal("588.00"),
+        Decimal("735.00"),
+        Decimal("432.54"),
+        Decimal("980.00"),
+        Decimal("882.00"),
+        Decimal("833.00"),
+    ]
+    assert r.suma_skladek_naleznych == Decimal("4883.08")
+
+    assert r.rok_dochodu == 2026
+    assert r.roczna_podstawa == Decimal("90000.00")
+    assert r.miesiecy_podlegania_w_roku_dochodu == 6
+    assert r.minimalna_roczna_podstawa == Decimal("28836.00")
+    assert r.skladka_od_dochodu == Decimal("4410.00")
+    assert r.skladka_od_minimum == Decimal("2595.24")
+    assert r.skladka_roczna == Decimal("4410.00")
+
+    assert r.roznica == Decimal("473.08")
+    assert r.kierunek == "nadpłata"
+    assert r.kwota == Decimal("473.08")
+    assert r.termin_rozliczenia == date(2027, 5, 20)
+    # Przy takim dochodzie minimum nie wiąże, więc spór o liczbę miesięcy
+    # nie zmienia tu ani grosza.
+    assert r.rozbieznosc_interpretacyjna is False
+
+
+def test_styczen_nastepnego_roku_wchodzi_do_sumy(conn: sqlite3.Connection):
+    """Kto zsumuje tylko miesiące roku kalendarzowego, zaniży sumę składek
+    i wyliczy dopłatę, której nie ma."""
+    _rok_2026_z_dochodami(conn, {"2026-12": "17000"})
+
+    r = skladka_roczna.wylicz(
+        conn, rok_skladkowy=2026, miesiac_startowy="2026-07", dzis=PO_KONCU_OKRESU
+    )
+
+    ostatni = r.miesiace[-1]
+    assert ostatni.miesiac == "2027-01"
+    assert ostatni.miesiac_podstawy == "2026-12"
+    assert ostatni.dochod_podstawy == Decimal("17000")
+    # Ręcznie: 17 000 * 4,9% = 833,00 — a nie minimum.
+    assert ostatni.skladka == Decimal("833.00")
+    # Dochód stycznia 2027 do rocznej podstawy NIE wchodzi (art. 81 ust. 2
+    # mówi o roku kalendarzowym) — podstawa to wyłącznie dochód 2026 r.
+    assert r.roczna_podstawa == Decimal("17000.00")
+
+
+def test_dochod_ponizej_minimum_daje_doplate(conn: sqlite3.Connection):
+    """Kierunek ujemny: składka roczna wyższa od sumy miesięcznych.
+
+    Ręcznie: dochód roczny 2026 = 3 000 (jeden miesiąc). Składki
+    miesięczne: siedem miesięcy, z czego za sierpień podstawą jest lipcowe
+    3 000 (4,9% = 147,00 < minimum) — wszystkie po 432,54, razem 3 027,78.
+    Składka roczna = max(4,9% * 3 000; 9% * 6 * 4 806)
+                   = max(147,00; 2 595,24) = 2 595,24.
+    Różnica = 3 027,78 - 2 595,24 = +432,54, czyli nadpłata — minimum
+    miesięczne za siedem miesięcy przewyższa minimum roczne za sześć.
+    Tu właśnie widać spór o liczbę miesięcy."""
+    _rok_2026_z_dochodami(conn, {"2026-07": "3000"})
+
+    r = skladka_roczna.wylicz(
+        conn, rok_skladkowy=2026, miesiac_startowy="2026-07", dzis=PO_KONCU_OKRESU
+    )
+
+    assert r.suma_skladek_naleznych == Decimal("432.54") * 7
+    assert r.skladka_roczna == Decimal("2595.24")
+    assert r.roznica == Decimal("432.54")
+    assert r.kierunek == "nadpłata"
+    # Wariant z poradnika ZUS liczy minimum z siedmiu miesięcy roku
+    # składkowego: 9% * 7 * 4 806 = 3 027,78 — i wtedy różnicy nie ma.
+    assert r.skladka_roczna_wariant_zus == Decimal("3027.78")
+    assert r.rozbieznosc_interpretacyjna is True
+    assert r.miesiecy_podlegania_w_roku_dochodu == 6
+    assert r.miesiecy_podlegania_w_roku_skladkowym == 7
+
+
+# --- odmowy ---------------------------------------------------------------
+
+
+def test_odmowa_gdy_rok_skladkowy_jeszcze_trwa(conn: sqlite3.Connection):
+    """Liczba z niedokończonego okresu wygląda jak dopłata do zapłacenia,
+    a nią nie jest."""
+    _rok_2026_z_dochodami(conn, {"2026-07": "12000"})
+
+    with pytest.raises(skladka_roczna.RozliczenieNiemozliweError, match="jeszcze trwa"):
+        skladka_roczna.wylicz(
+            conn,
+            rok_skladkowy=2026,
+            miesiac_startowy="2026-07",
+            dzis=date(2026, 8, 27),
+        )
+    # Granica jest domknięta: 31.01.2027 to jeszcze okres, 01.02.2027 już nie.
+    with pytest.raises(skladka_roczna.RozliczenieNiemozliweError):
+        skladka_roczna.wylicz(
+            conn,
+            rok_skladkowy=2026,
+            miesiac_startowy="2026-07",
+            dzis=date(2027, 1, 31),
+        )
+
+
+def test_odmowa_gdy_rok_dochodu_bez_remanentu_koncowego(conn: sqlite3.Connection):
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    _przychod(conn, "2026-07", "12000")
+
+    with pytest.raises(skladka_roczna.RozliczenieNiemozliweError, match="nie jest domknięty"):
+        skladka_roczna.wylicz(
+            conn, rok_skladkowy=2026, miesiac_startowy="2026-07", dzis=PO_KONCU_OKRESU
+        )
+
+
+def test_miesiace_przed_rozpoczeciem_dzialalnosci_nie_maja_skladki(
+    conn: sqlite3.Connection,
+):
+    """Przed rozpoczęciem działalności nie było tytułu do ubezpieczenia —
+    składka za te miesiące nie jest zerowa, tylko nie istnieje."""
+    _rok_2026_z_dochodami(conn, {"2026-07": "12000"})
+
+    r = skladka_roczna.wylicz(
+        conn, rok_skladkowy=2026, miesiac_startowy="2026-07", dzis=PO_KONCU_OKRESU
+    )
+
+    assert "2026-02" not in [m.miesiac for m in r.miesiace]
+    assert len(r.miesiace) == 7
+
+
+# --- projekcja ------------------------------------------------------------
+
+
+def test_miesiace_z_przyszlosci_sa_oznaczone_jako_projekcja(conn: sqlite3.Connection):
+    """Podgląd w trakcie roku ma odróżniać kwotę policzoną z księgi od
+    kwoty założonej — miesiąc, który jeszcze nie minął, nie ma dochodu
+    „zerowego", tylko nieznany."""
+    _rok_2026_z_dochodami(conn, {"2026-07": "12000"})
+
+    miesiace = skladka_roczna.skladki_miesieczne(
+        conn, rok_skladkowy=2026, miesiac_startowy="2026-07", dzis=date(2026, 8, 27)
+    )
+
+    przeszle = [m.miesiac for m in miesiace if not m.projekcja]
+    przyszle = [m.miesiac for m in miesiace if m.projekcja]
+    assert przeszle == ["2026-07", "2026-08"]
+    assert przyszle == ["2026-09", "2026-10", "2026-11", "2026-12", "2027-01"]
+
+
+# --- spójność z torem miesięcznym ----------------------------------------
+
+
+def test_ta_sama_skladka_co_wydruk_miesieczny(conn: sqlite3.Connection):
+    """Dwie ścieżki liczenia tej samej kwoty to dwa miejsca do rozjazdu.
+    Ten test istnieje po to, żeby rozjazd był czerwony, a nie cichy."""
+    _rok_2026_z_dochodami(conn, {"2026-09": "40000"})
+
+    roczne = skladka_roczna.skladki_miesieczne(
+        conn, rok_skladkowy=2026, miesiac_startowy="2026-07", dzis=PO_KONCU_OKRESU
+    )
+    po_miesiacu = {m.miesiac: m.skladka for m in roczne}
+
+    for miesiac in ("2026-09", "2026-10", "2026-11"):
+        wynik = deklaracja.wylicz_narastajaco(conn, "2026-07", miesiac)
+        assert wynik.skladka_zdrowotna == po_miesiacu[miesiac], miesiac
+
+
+# --- wpłaty przez granicę roku -------------------------------------------
+
+
+def test_wplaty_sumuja_sie_przez_granice_roku_kalendarzowego(
+    conn: sqlite3.Connection,
+):
+    """Wpłata za styczeń 2027 należy do TEGO roku składkowego. Funkcje
+    `podatki.wplaty` filtrują w obrębie jednego roku kalendarzowego, więc
+    złożenie obu lat jest tu warunkiem poprawności, a nie ozdobą."""
+    _rok_2026_z_dochodami(conn, {"2026-07": "12000"})
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=date(2026, 8, 18),
+        okres="2026-07",
+        kwota=Decimal("432.54"),
+        uwagi="",
+    )
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=date(2027, 2, 18),
+        okres="2027-01",
+        kwota=Decimal("432.54"),
+        uwagi="",
+    )
+    # Wpłata za okres SPOZA roku składkowego — nie ma prawa się doliczyć.
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=date(2027, 3, 18),
+        okres="2027-02",
+        kwota=Decimal("999.99"),
+        uwagi="",
+    )
+
+    r = skladka_roczna.wylicz(
+        conn, rok_skladkowy=2026, miesiac_startowy="2026-07", dzis=PO_KONCU_OKRESU
+    )
+
+    assert r.suma_skladek_zaplaconych == Decimal("865.08")
+
+
+# ---: forma opodatkowania w torze miesięcznym --------------------------
+
+
+def test_skladki_miesieczne_uzywa_stawki_skala_gdy_profil_wskazuje_skale(
+    conn: sqlite3.Connection,
+):
+    """Przed ta funkcja liczyła KAŻDY miesiąc stawką liniowca (4,9%)
+    niezależnie od profilu — to dokładnie ten defekt, który zamyka."""
+    _rok_2026_z_dochodami(conn, {"2026-07": "40000"})
+    _profil(conn, obowiazuje_od=date(2026, 1, 1), forma_opodatkowania="skala")
+
+    miesiace = skladka_roczna.skladki_miesieczne(
+        conn, rok_skladkowy=2026, miesiac_startowy="2026-07", dzis=PO_KONCU_OKRESU
+    )
+    sierpien = next(m for m in miesiace if m.miesiac == "2026-08")
+
+    assert sierpien.forma == "skala"
+    assert sierpien.stopa == Decimal("0.09")
+    # Kwota faktycznie inna niż dałoby 4,9% — nie tylko inna etykieta.
+    kwota_gdyby_liniowy = deklaracja.skladka_za_miesiac(
+        conn, "2026-08", skladki_spoleczne=Decimal("0")
+    )[2]
+    assert sierpien.skladka != kwota_gdyby_liniowy
+
+
+def test_wylicz_odmawia_gdy_caly_rok_jest_na_skali(conn: sqlite3.Connection):
+    """Rozliczenie ROCZNE (art. 79a ust. 1 pkt 2) jest dziś napisane
+    wyłącznie pod liniowca (nieukończone) — tylko naprawia tor
+    miesięczny, więc rozliczenie roczne dla skali musi ODMÓWIĆ, zamiast
+    po cichu zmieszać sumę miesięczną liczoną wg profilu ze wzorem
+    rocznym, który wciąż zakłada 4,9%."""
+    _rok_2026_z_dochodami(conn, {"2026-07": "40000"})
+    _profil(conn, obowiazuje_od=date(2026, 1, 1), forma_opodatkowania="skala")
+
+    with pytest.raises(deklaracja.FormaOpodatkowaniaNieobslugiwanaError, match="skala"):
+        skladka_roczna.wylicz(
+            conn, rok_skladkowy=2026, miesiac_startowy="2026-07", dzis=PO_KONCU_OKRESU
+        )
+
+
+def test_wylicz_odmawia_gdy_forma_zmienia_sie_w_trakcie_roku(conn: sqlite3.Connection):
+    """Rok składkowy z MIESZANĄ formą (część liniowy, część skala) też ma
+    odmówić — `formy_wystepujace != {"liniowy"}` obejmuje mieszankę, nie
+    tylko czystą skalę."""
+    _rok_2026_z_dochodami(conn, {"2026-07": "40000", "2026-10": "40000"})
+    _profil(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=date(2026, 9, 30),
+        forma_opodatkowania="liniowy",
+    )
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 10, 1),
+        obowiazuje_do=None,
+        forma_opodatkowania="skala",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102",
+    )
+
+    with pytest.raises(deklaracja.FormaOpodatkowaniaNieobslugiwanaError):
+        skladka_roczna.wylicz(
+            conn, rok_skladkowy=2026, miesiac_startowy="2026-07", dzis=PO_KONCU_OKRESU
+        )
+
+
+def test_wylicz_dziala_normalnie_gdy_caly_rok_jawnie_liniowy(conn: sqlite3.Connection):
+    """Kontrola: profil zapisany JAWNIE jako liniowy (nie sam brak
+    profilu) ma dalej dawać normalne rozliczenie roczne — nowa odmowa w
+    `wylicz` nie ma się uruchamiać, gdy forma jest jednolicie liniowa."""
+    _rok_2026_z_dochodami(conn, {"2026-07": "12000"})
+    _profil(conn, obowiazuje_od=date(2026, 1, 1), forma_opodatkowania="liniowy")
+
+    r = skladka_roczna.wylicz(
+        conn, rok_skladkowy=2026, miesiac_startowy="2026-07", dzis=PO_KONCU_OKRESU
+    )
+
+    assert r.skladka_roczna > Decimal("0")
+
+
+def test_odmawia_dla_roku_dochodu_z_niezamknietym_miesiacem(conn: sqlite3.Connection):
+    """: `wylicz` bierze roczną podstawę z `zamkniecie_roku.
+    dochod_roczny(conn, rok_dochodu)`, który wcześniej sprawdzał
+    WYŁĄCZNIE oba remanenty — nie sprawdzał, czy każdy miesiąc roku
+    dochodu jest formalnie zamknięty. Rok z zapomnianym, niezamkniętym
+    miesiącem przechodził jako kompletny i liczył roczną podstawę (a
+    więc i składkę roczną) od niepełnego dochodu, cicho. Ten sam defekt,
+    który (`pit36_roczny`, skala) i (`pit36l_roczny`, liniowy)
+    już zamykają — tu domykany w trzecim rozliczeniu rocznym.
+
+    Miesiąc bez wpisów, ale bez zamknięcia (`2026-09` niżej), NIE jest
+    miesiącem z zerowym dochodem — jest miesiącem, o którym program
+    niczego nie wie."""
+    _profil(conn, obowiazuje_od=date(2026, 1, 1), forma_opodatkowania="liniowy")
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    _przychod(conn, "2026-07", "12000")
+    for m in ("2026-07", "2026-08", "2026-10", "2026-11", "2026-12"):
+        zamkniecie.zamknij_miesiac(conn, m)
+    # `2026-09` CELOWO niezamknięty.
+    zamkniecie_roku.zapisz_remanent_koncowy(
+        conn, rok=2026, data_spisu=date(2026, 12, 31), wartosc=Decimal("0")
+    )
+
+    with pytest.raises(skladka_roczna.RozliczenieNiemozliweError, match="2026-09"):
+        skladka_roczna.wylicz(
+            conn, rok_skladkowy=2026, miesiac_startowy="2026-07", dzis=PO_KONCU_OKRESU
+        )

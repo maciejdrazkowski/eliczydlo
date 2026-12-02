@@ -1,0 +1,332 @@
+"""Kartoteka rachunków bankowych (`rachunek_bankowy`, migracja 0026) —
+walidacja IBAN i surowy zapis/dezaktywacja wierszy (ekran 20, zadania
+ i).
+
+## Dlaczego ten moduł istnieje
+
+Migracja 0026 postawiła tabelę `rachunek_bankowy` z twardym więzem „co
+najwyżej jeden rachunek domyślny" (indeks częściowy
+`uq_rachunek_bankowy_domyslny`), ale żaden kod w Pythonie do niej nie
+pisał — jedyny sposób wpisania wiersza był surowy SQL. Skutek: zadanie
+ (numer rachunku na fakturze) dodało `faktury.wystaw.wystaw`
+TWARDY stop na braku domyślnego rachunku (`BrakDomyslnegoRachunkuError`),
+a właściciel nie miał i nie ma jak ten brak usunąć — czyli program nie
+potrafił wystawić NAJCZĘŚCIEJ wystawianego dokumentu. Ten moduł to
+zamyka: `uslugi.bank.dodaj_rachunek`/`ustaw_rachunek_domyslny`/
+`dezaktywuj_rachunek` (warstwa usług, dziennik + koperta) delegują tu
+samą mechanikę zapisu, wliczając w to rachunek się
+DEZAKTYWUJE (nigdy `DELETE`), a ponowne dodanie IBAN-u, który już jest
+w kartotece jako nieaktywny, REAKTYWUJE ten sam wiersz zamiast tworzyć
+duplikat albo wywalać gołe `IntegrityError`.
+
+## Walidacja IBAN — dlaczego własna, nie zapożyczona
+
+W repo nie ma dziś prawdziwej walidacji IBAN: `bank.mt940._RE_IBAN` to
+luźne dopasowanie `PL\\d{26}` (wyłącznie do WYŁOWIENIA numeru z tekstu
+opisu przelewu, nie do potwierdzenia jego poprawności), a
+`kontrahenci.bialalista` normalizuje numer do samych cyfr wyłącznie po
+to, żeby porównać go z odpowiedzią wykazu MF — też nie liczy sumy
+kontrolnej. Żadne z tych dwóch miejsc nie odpowiada na pytanie „czy ten
+numer w ogóle mógł powstać z prawdziwego rachunku, czy ktoś przestawił
+dwie cyfry". Rachunek trafia teraz na fakturę — literówka
+w nim nie jest kosmetyczna, tylko pieniądze idące donikąd. `waliduj_iban`
+liczy prawdziwą sumę kontrolną ISO 7064 MOD 97-10 (dokładnie ten sam
+algorytm co ISO 13616 IBAN), a nie tylko długość i prefiks.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+
+#: Wartości dopuszczone w `rachunek_bankowy.wlasciciel_typ` (CHECK,
+#: migracja 0026) — powtórzone tu jako źródło błędu CZYTELNEGO dla
+#: człowieka, zanim SQLite odmówi gołym `IntegrityError`.
+WLASCICIEL_TYPY = ("wlasny", "kontrahent")
+
+#: Wartości dopuszczone w `rachunek_bankowy.zrodlo` (CHECK, migracja 0026).
+ZRODLA_RACHUNKU = ("recznie", "import_z_banku", "biala_lista")
+
+#: Długość IBAN per kraj, WYŁĄCZNIE tam, gdzie ją znamy na pewno —
+#: brak wpisu NIE blokuje walidacji (patrz `waliduj_iban`), bo lista
+#: pełnego ISO 13616 nie jest tu potrzebna: firma przyjmuje głównie
+#: rachunki polskie, a rachunek zagraniczny i tak przechodzi przez sumę
+#: kontrolną, która łapie zdecydowaną większość literówek niezależnie od
+#: kraju.
+_DLUGOSC_IBAN: dict[str, int] = {
+    "PL": 28,
+}
+
+_DLUGOSC_MIN_ISO13616 = 15
+_DLUGOSC_MAX_ISO13616 = 34
+
+
+class RachunekBankowyError(RuntimeError):
+    """Rachunek bankowy odrzucony — numer nie przechodzi walidacji IBAN
+    albo któreś pole narusza więzy `rachunek_bankowy` (migracja 0026).
+    Komunikat mówi wprost, co jest nie tak, zamiast zostawiać gołe
+    `sqlite3.IntegrityError` z nazwą kolumny."""
+
+
+def _tylko_alfanumeryczne_wielkimi(iban: str) -> str:
+    return "".join(znak for znak in iban.upper() if znak.isalnum())
+
+
+def waliduj_iban(iban: str) -> None:
+    """Sprawdza `iban` jako IBAN: format (2 litery kraju + 2 cyfry
+    kontrolne + BBAN alfanumeryczny) i sumę kontrolną ISO 7064 MOD 97-10.
+
+    Podnosi `RachunekBankowyError` z konkretnym powodem — nie zwraca
+    `bool`, bo wołający i tak nie ma nic sensownego do zrobienia poza
+    odmową, a treść błędu (ZŁA DŁUGOŚĆ kontra ZŁA SUMA KONTROLNA) jest
+    tym, co ma trafić do użytkownika.
+
+    Algorytm sumy kontrolnej (ISO 13616): przenieś pierwsze 4 znaki
+    (kraj + cyfry kontrolne) na koniec, zamień każdą literę na DWIE
+    cyfry dziesiętne (A=10 ... Z=35 — dokładnie to, co robi
+    `int(znak, 36)` w Pythonie dla pojedynczego znaku), złóż w jedną
+    liczbę i sprawdź `% 97 == 1`. Ta sama suma łapie przestawienie dwóch
+    cyfr i pojedynczą literówkę z prawdopodobieństwem bliskim 100% —
+    dokładnie klasa błędów, przed którą ten moduł ma chronić."""
+    znormalizowany = _tylko_alfanumeryczne_wielkimi(iban)
+
+    if not (_DLUGOSC_MIN_ISO13616 <= len(znormalizowany) <= _DLUGOSC_MAX_ISO13616):
+        raise RachunekBankowyError(
+            f"Numer rachunku {iban!r} ma niepoprawną długość jako IBAN "
+            f"({len(znormalizowany)} znaków po usunięciu spacji/myślników — "
+            f"IBAN ma od {_DLUGOSC_MIN_ISO13616} do {_DLUGOSC_MAX_ISO13616})."
+        )
+    if not (znormalizowany[:2].isalpha() and znormalizowany[2:4].isdigit()):
+        raise RachunekBankowyError(
+            f"Numer rachunku {iban!r} nie ma postaci IBAN — pierwsze dwa "
+            "znaki powinny być literami kraju (np. 'PL'), a kolejne dwa "
+            "cyframi kontrolnymi."
+        )
+
+    kraj = znormalizowany[:2]
+    oczekiwana_dlugosc = _DLUGOSC_IBAN.get(kraj)
+    if oczekiwana_dlugosc is not None and len(znormalizowany) != oczekiwana_dlugosc:
+        raise RachunekBankowyError(
+            f"Numer rachunku {iban!r}: IBAN kraju {kraj} powinien mieć "
+            f"{oczekiwana_dlugosc} znaków, ma {len(znormalizowany)}."
+        )
+
+    przestawiony = znormalizowany[4:] + znormalizowany[:4]
+    try:
+        cyfrowo = "".join(str(int(znak, 36)) for znak in przestawiony)
+    except ValueError as blad:
+        raise RachunekBankowyError(
+            f"Numer rachunku {iban!r} zawiera znak spoza liter/cyfr."
+        ) from blad
+
+    if int(cyfrowo) % 97 != 1:
+        raise RachunekBankowyError(
+            f"Numer rachunku {iban!r} nie przechodzi sumy kontrolnej IBAN "
+            "(MOD 97) — sprawdź, czy nie ma literówki albo przestawionych "
+            "cyfr."
+        )
+
+
+def wstaw_rachunek(
+    conn: sqlite3.Connection,
+    *,
+    wlasciciel_typ: str,
+    wlasciciel_nip: str | None,
+    wlasciciel_nazwa: str,
+    iban: str,
+    nazwa_banku: str | None,
+    waluta: str,
+    zrodlo: str,
+    domyslny: bool,
+) -> int:
+    """Surowy zapis nowego wiersza `rachunek_bankowy`. BEZ `dziennik`/
+    `operacja` — to robi wołający w `uslugi.bank.dodaj_rachunek`, warstwa
+    niżej nie wie nic o kopertach ani o dzienniku zdarzeń.
+
+    WOŁAJĄCY MUSI już być w transakcji (`core.transakcja.transakcja`):
+    gdy `domyslny=True`, ta funkcja najpierw ZDEJMUJE flagę ze starego
+    rachunku domyślnego, dopiero potem wstawia nowy z `domyslny=1` —
+    dwa zapisy, które muszą się zatwierdzić razem. Poza transakcją
+    zostawiałyby na chwilę zero rachunków domyślnych, co przy równoległym
+    zapisie mogłoby zderzyć się z inną operacją. Kolejność (najpierw
+    zdjęcie, potem wstawienie) współpracuje z indeksem częściowym
+    `uq_rachunek_bankowy_domyslny` (migracja 0026) zamiast go obchodzić:
+    gdyby wstawienie poszło PRZED zdjęciem starego, dwa wiersze z
+    `domyslny=1` naruszyłyby unikalność i SQLite i tak by odmówił —
+    tylko z mniej czytelnym komunikatem niż ten moduł.
+
+    IBAN już obecny w kartotece jako NIEAKTYWNY (`dezaktywuj_rachunek`,
+    NIE dostaje drugiego wiersza — ta funkcja REAKTYWUJE
+    istniejący, nadpisując go najnowszymi danymi (właściciel wraca do
+    banku, z którego wcześniej wyszedł, to realny przypadek, nie
+    teoretyczny). IBAN już obecny jako AKTYWNY odmawia błędem, nie
+    gołym `IntegrityError` z indeksu `uq_rachunek_bankowy_iban`. Zwraca
+    wtedy `id` REAKTYWOWANEGO wiersza, nie nowego — wołający NIE MOŻE
+    założyć, że zwrócone `id` jest zawsze świeże z `AUTOINCREMENT`.
+
+    Zwraca `id` wiersza (nowego albo reaktywowanego)."""
+    if wlasciciel_typ not in WLASCICIEL_TYPY:
+        raise RachunekBankowyError(
+            f"wlasciciel_typ={wlasciciel_typ!r} nie jest jednym z "
+            f"{WLASCICIEL_TYPY}."
+        )
+    if zrodlo not in ZRODLA_RACHUNKU:
+        raise RachunekBankowyError(f"zrodlo={zrodlo!r} nie jest jednym z {ZRODLA_RACHUNKU}.")
+    if not wlasciciel_nazwa.strip():
+        raise RachunekBankowyError("wlasciciel_nazwa nie może być puste.")
+    if domyslny and wlasciciel_typ != "wlasny":
+        raise RachunekBankowyError(
+            f"Rachunek domyślny może być wyłącznie WŁASNY (wlasciciel_typ="
+            f"{wlasciciel_typ!r} nie kwalifikuje się) — ten sam więz pilnuje "
+            "tego w schemacie (migracja 0026, CHECK na kolumnie domyslny)."
+        )
+
+    waliduj_iban(iban)
+
+    # Rachunek o tym samym IBAN (po normalizacji identycznej z kolumną
+    # generowaną `iban_znormalizowany`, migracja 0026) MOŻE już być w
+    # kartotece jako NIEAKTYWNY — realny przypadek: właściciel wraca do
+    # banku, z którego wcześniej wyszedł. Naiwny INSERT
+    # wpadłby na `uq_rachunek_bankowy_iban` (indeks obejmuje WSZYSTKIE
+    # wiersze, nie tylko aktywne — IBAN jest z definicji unikalny w
+    # skali świata niezależnie od statusu) i skończyłby gołym
+    # `IntegrityError`, zamiast REAKTYWOWAĆ wiersz, który i tak już niesie
+    # historyczny kontekst (nazwa banku, właściciel) dla faktur
+    # wystawionych, zanim rachunek został zamknięty. Wyszukanie PRZED
+    # próbą wstawienia, nie `except IntegrityError` po niej — czytelniej
+    # i bez zgadywania, KTÓRY z kilku możliwych więzów odmówił.
+    istniejacy = conn.execute(
+        "SELECT id, aktywny FROM rachunek_bankowy WHERE iban_znormalizowany = "
+        "(CASE WHEN upper(replace(replace(replace(?, ' ', ''), '-', ''), '.', '')) LIKE 'PL%' "
+        "THEN substr(upper(replace(replace(replace(?, ' ', ''), '-', ''), '.', '')), 3) "
+        "ELSE upper(replace(replace(replace(?, ' ', ''), '-', ''), '.', '')) END)",
+        (iban, iban, iban),
+    ).fetchone()
+
+    if istniejacy is not None:
+        istniejacy_id, istniejacy_aktywny = int(istniejacy[0]), istniejacy[1]
+        if istniejacy_aktywny:
+            raise RachunekBankowyError(
+                f"Rachunek {iban!r} już jest w kartotece jako AKTYWNY "
+                f"(#{istniejacy_id}) — IBAN musi być unikalny "
+                "(uq_rachunek_bankowy_iban, migracja 0026)."
+            )
+        # Nieaktywny wiersz o tym IBAN — REAKTYWACJA (nadpisanie danych
+        # najnowszymi podanymi przez wołającego), nie nowy wiersz: nowy
+        # i tak by nie powstał (ten sam IBAN, ten sam indeks unikalny).
+        if domyslny:
+            conn.execute("UPDATE rachunek_bankowy SET domyslny = 0 WHERE domyslny = 1")
+        conn.execute(
+            """
+            UPDATE rachunek_bankowy
+               SET wlasciciel_typ = ?, wlasciciel_nip = ?, wlasciciel_nazwa = ?,
+                   iban = ?, nazwa_banku = ?, waluta = ?, zrodlo = ?,
+                   aktywny = 1, powod_dezaktywacji = NULL, domyslny = ?
+             WHERE id = ?
+            """,
+            (
+                wlasciciel_typ,
+                wlasciciel_nip,
+                wlasciciel_nazwa,
+                iban.strip(),
+                nazwa_banku,
+                waluta,
+                zrodlo,
+                1 if domyslny else 0,
+                istniejacy_id,
+            ),
+        )
+        return istniejacy_id
+
+    if domyslny:
+        conn.execute("UPDATE rachunek_bankowy SET domyslny = 0 WHERE domyslny = 1")
+
+    kursor = conn.execute(
+        """
+        INSERT INTO rachunek_bankowy
+            (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban,
+             nazwa_banku, waluta, zrodlo, aktywny, domyslny)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)
+        """,
+        (
+            wlasciciel_typ,
+            wlasciciel_nip,
+            wlasciciel_nazwa,
+            iban.strip(),
+            nazwa_banku,
+            waluta,
+            zrodlo,
+            1 if domyslny else 0,
+        ),
+    )
+    return int(kursor.lastrowid or 0)
+
+
+def ustaw_domyslny_rachunek(conn: sqlite3.Connection, rachunek_id: int) -> None:
+    """Przełącza rachunek domyślny na `rachunek_id` — zdejmuje flagę ze
+    starego, ustawia na nowym, w JEDNEJ transakcji otwartej przez
+    wołającego (ten sam powód co w `wstaw_rachunek`).
+
+    Nie dotyka ŻADNEJ już wystawionej faktury: `faktura_sprzedazy.
+    rachunek_bankowy_iban`/`_bank` (migracja 0027) to SNAPSHOT wzięty w
+    chwili wystawienia, nie wskaźnik na ten wiersz — zmiana rachunku
+    domyślnego zmienia wyłącznie to, co dostanie NASTĘPNA faktura."""
+    wiersz = conn.execute(
+        "SELECT wlasciciel_typ, aktywny FROM rachunek_bankowy WHERE id = ?",
+        (rachunek_id,),
+    ).fetchone()
+    if wiersz is None:
+        raise RachunekBankowyError(f"Nie ma rachunku bankowego #{rachunek_id}.")
+    wlasciciel_typ, aktywny = wiersz[0], wiersz[1]
+    if wlasciciel_typ != "wlasny":
+        raise RachunekBankowyError(
+            f"Rachunek #{rachunek_id} nie jest rachunkiem WŁASNYM "
+            f"(wlasciciel_typ={wlasciciel_typ!r}) — domyślny może być "
+            "wyłącznie rachunek własny."
+        )
+    if not aktywny:
+        raise RachunekBankowyError(
+            f"Rachunek #{rachunek_id} jest nieaktywny — nie może być domyślny."
+        )
+
+    conn.execute("UPDATE rachunek_bankowy SET domyslny = 0 WHERE domyslny = 1")
+    conn.execute("UPDATE rachunek_bankowy SET domyslny = 1 WHERE id = ?", (rachunek_id,))
+
+
+def dezaktywuj_rachunek(conn: sqlite3.Connection, rachunek_id: int, *, powod: str) -> None:
+    """Dezaktywuje `rachunek_id` — NIGDY `DELETE` (kontrakt
+    ekran 20, „Brakujące funkcje warstwy usług", zadanie
+    powtarzające regułę już zapisaną w migracji 0026: „Rachunek się
+    DEZAKTYWUJE, nie kasuje"). Faktury już wystawione trzymają w
+    migawkowych kolumnach (migracja 0027) WYŁĄCZNIE IBAN — nazwa banku i
+    właściciel żyją tylko w tym wierszu kartoteki. Skasowanie go
+    zostawiłoby historyczną fakturę z numerem rachunku bez kontekstu.
+
+    Idempotentna jak `ustaw_domyslny_rachunek`: dezaktywacja już
+    nieaktywnego rachunku nie jest błędem, tylko nadpisuje `powod` —
+    właściciel mógł zamknąć rachunek dawno, a `powod` dopisać dopiero
+    teraz, kiedy dotarł do tego ekranu.
+
+    Rachunek DOMYŚLNY odmawia z czytelnym powodem, zanim dojdzie do
+    CHECK-u `domyslny = 0 OR aktywny = 1` (migracja 0026) — ten sam wzór
+    co w `wstaw_rachunek`/`ustaw_domyslny_rachunek`: kod współpracuje ze
+    schematem, nie zgaduje, który więz odmówi. Wołający musi najpierw
+    ustawić inny rachunek domyślny (`ustaw_domyslny_rachunek`)."""
+    if not powod.strip():
+        raise RachunekBankowyError("powod dezaktywacji nie może być pusty.")
+
+    wiersz = conn.execute(
+        "SELECT domyslny FROM rachunek_bankowy WHERE id = ?", (rachunek_id,)
+    ).fetchone()
+    if wiersz is None:
+        raise RachunekBankowyError(f"Nie ma rachunku bankowego #{rachunek_id}.")
+    if wiersz[0]:
+        raise RachunekBankowyError(
+            f"Rachunek #{rachunek_id} jest domyślny — ustaw inny rachunek "
+            "domyślny (ustaw_domyslny_rachunek) przed dezaktywacją tego "
+            "(CHECK domyslny=0 OR aktywny=1, migracja 0026)."
+        )
+
+    conn.execute(
+        "UPDATE rachunek_bankowy SET aktywny = 0, powod_dezaktywacji = ? WHERE id = ?",
+        (powod.strip(), rachunek_id),
+    )

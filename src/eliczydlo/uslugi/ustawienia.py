@@ -1,0 +1,350 @@
+"""Ustawienia: odczyt danych firmy z `config.toml` i przygotowanie ich
+zmiany dla ekranu „Centrum systemu > Ustawienia firmy".
+
+## Dlaczego `zapisz_dane_firmy` NIE zapisuje `config.toml`
+
+Kontrakt („Uwaga o kierunku zapisu") wskazuje wprost istniejący precedens
+tego repo: `core.sekrety.zaszyfruj_haslo_p12` CELOWO nie zapisuje
+`secrets.toml` — plik należy do właściciela, bywa edytowany ręcznie i
+zawiera kilkadziesiąt linii komentarzy będących dokumentacją decyzji;
+nadpisanie go automatycznie znaczyłoby, że awaria w połowie zapisu kasuje
+cudze wpisy. `config.toml` jest tym samym rodzajem pliku z tego samego
+powodu (ten sam brak `os.replace` + zachowania komentarzy w
+`core.config`, które dziś ma wyłącznie `wczytaj`). Ta funkcja stosuje
+więc dokładnie ten sam wzorzec: waliduje zmianę (m.in. przeciw
+zamkniętemu miesiącowi), zostawia ślad w dzienniku zdarzeń i zwraca
+gotowy tekst do ręcznego wklejenia — nigdy nie dotyka pliku na dysku.
+
+Rozszerzenie tego wzorca o bezpieczną podmianę pliku (zapis obok +
+`os.replace`, z zachowaniem komentarzy) jest w kontrakcie jawnie nazwane
+ogram nie
+nadpisuje `config.toml` samodzielnie."""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass
+from datetime import date
+
+from eliczydlo.core import dziennik
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.transakcja import transakcja
+from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
+from eliczydlo.uslugi.wejscie import operacja
+
+__all__ = [
+    "UstawieniaError",
+    "DaneFirmy",
+    "ZmianaUstawienia",
+    "WynikZapisu",
+    "dane_firmy",
+    "zapisz_dane_firmy",
+    "ostrzezenie_zmiany_srodowiska",
+    "zmien_srodowisko_ksef",
+    "zapisz_srodowisko_jednorazowe",
+]
+
+
+class UstawieniaError(RuntimeError):
+    """Zmiana ustawień firmy odmówiona — data obowiązywania nie da się
+    sparsować albo wypada w już zamkniętym miesiącu."""
+
+
+@dataclass(frozen=True)
+class DaneFirmy:
+    """Dane rejestrowe firmy z `config.toml`, sformatowane w jednym
+    miejscu („Brakujące funkcje warstwy usług": „żeby
+    ekran nie sięgał do `dane_surowe[...]` po kluczach — dziś robią to
+    trzy miejsca w kodzie, każde osobno").
+
+    Pole puste w `config.toml` wraca jako `""`, NIGDY jako wartość
+    zastępcza — ekran ma z tego złożyć „Nie ustawiono w config.toml"
+   ."""
+
+    nazwa: str
+    nip: str
+    regon: str
+    adres: str
+    status_vat: str
+    kod_urzedu_skarbowego: str
+    email: str
+    data_rozpoczecia_tekst: str
+    pkd: str
+
+
+def dane_firmy(cfg: Konfiguracja) -> DaneFirmy:
+    """Czysty odczyt `config.toml` — nie potrzebuje `conn` ani
+    `kontekst`, bo nic nie mutuje i nic nie czyta z bazy. Czyta z
+    `dane_surowe` wprost (nie przez właściwości `Konfiguracja`, które dla
+    pól obowiązkowych w innych miejscach programu — np.
+    `kod_urzedu_skarbowego`, `podatnik_email` — CELOWO rzucają
+    `KonfiguracjaError` na pustej wartości: to zachowanie jest właściwe
+    tam, gdzie brak ma zablokować konkretną operację, a niewłaściwe tu,
+    gdzie ekran ma pokazać pole jako puste, nie wywrócić się)."""
+    firma = cfg.dane_surowe.get("firma", {})
+    dzialalnosc = cfg.dane_surowe.get("dzialalnosc", {})
+    podatnik = cfg.dane_surowe.get("podatnik", {})
+    jpk = cfg.dane_surowe.get("jpk", {})
+
+    data_rozpoczecia = dzialalnosc.get("data_rozpoczecia")
+    data_rozpoczecia_tekst = (
+        data_rozpoczecia.isoformat() if isinstance(data_rozpoczecia, date) else ""
+    )
+
+    return DaneFirmy(
+        nazwa=firma.get("nazwa", ""),
+        nip=firma.get("nip", ""),
+        regon=firma.get("regon", ""),
+        adres=firma.get("adres", ""),
+        #: klucz nieobecny w `config.toml` to NIEWIEDZA, nie
+        # "niezarejestrowany" — te dwa fakty są różne (jeden mówi "nie
+        # wiem", drugi mówi "wiem, że nie"), a wartość zastępcza tu
+        # przez rok cicho zamieniała pierwsze w drugie, wbrew
+        # docstringowi tej funkcji ("NIGDY jako wartość zastępcza").
+        status_vat=dzialalnosc.get("status_vat", ""),
+        kod_urzedu_skarbowego=jpk.get("kod_urzedu_skarbowego", ""),
+        email=podatnik.get("email", ""),
+        data_rozpoczecia_tekst=data_rozpoczecia_tekst,
+        pkd=firma.get("pkd", ""),
+    )
+
+
+@dataclass(frozen=True)
+class ZmianaUstawienia:
+    """Jedna zmiana z panelu „Niezapisane zmiany" (kontrakt, „Model
+    widoku") — `klucz` w notacji `sekcja.pole` (np. `"firma.nazwa"`,
+    `"dzialalnosc.status_vat"`), zgodnej z układem sekcji `config.toml`."""
+
+    klucz: str
+    z_wartosci: str
+    na_wartosc: str
+    obowiazuje_od: str  # tekst ISO 'YYYY-MM-DD', parsowany w tej warstwie
+
+
+@dataclass(frozen=True)
+class WynikZapisu:
+    """Wynik `zapisz_dane_firmy` — kontrakt, „Model widoku". Program
+    NIGDY nie zapisuje `config.toml` sam (patrz docstring modułu), więc
+    `do_recznego_wklejenia` jest zawsze wypełnione, a plik na
+    `sciezka_pliku` zostaje nietknięty."""
+
+    zastosowane: tuple[ZmianaUstawienia, ...]
+    sciezka_pliku: str
+    do_recznego_wklejenia: str
+
+
+def _wpis_do_wklejenia(zmiany: tuple[ZmianaUstawienia, ...]) -> str:
+    """Buduje tekst gotowy do wklejenia do `config.toml`, pogrupowany wg
+    sekcji z `klucz` (`"sekcja.pole"`) — ten sam kształt co ręczny wpis
+    `core.sekrety.zaszyfruj_haslo_p12` do `secrets.toml`, tylko dla
+    wielu pól naraz."""
+    _sprawdz_zmiany_do_wklejenia(zmiany)
+    sekcje: dict[str, list[str]] = {}
+    for zmiana in zmiany:
+        if "." in zmiana.klucz:
+            sekcja, pole = zmiana.klucz.split(".", 1)
+        else:
+            sekcja, pole = "", zmiana.klucz
+        sekcje.setdefault(sekcja, []).append(f'{pole} = "{zmiana.na_wartosc}"')
+
+    linie: list[str] = []
+    for sekcja, wpisy in sekcje.items():
+        if sekcja:
+            linie.append(f"[{sekcja}]")
+        linie.extend(wpisy)
+    return "\n".join(linie)
+
+
+def _sprawdz_zmiany_do_wklejenia(zmiany: tuple[ZmianaUstawienia, ...]) -> None:
+    """Odmawia zmiany, której tekst do wklejenia mógłby dopisać do
+    `config.toml` coś więcej, niż właściciel zamierzał.
+
+    Wynik `zapisz_dane_firmy` właściciel wkleja do pliku RĘCZNIE i bez
+    czytania linijka po linijce. Wartość z cudzysłowem albo nową linią
+    (obcy klucz `[backup] rclone_exe` dopisany za wartością) skończyłaby
+    się wklejonym obcym kluczem (np. programem, który uruchomi worker z
+    poświadczeniami KSeF).
+    Odmowa jest lepsza niż ucieczka: tekst ma być wklejany bez namysłu, więc
+    nie może zawierać niczego, co wymagałoby ucieczki. Odmowa nazywa pole
+    (reguła 5)."""
+    for zmiana in zmiany:
+        czesci = zmiana.klucz.split(".")
+        if not (1 <= len(czesci) <= 2) or not all(
+            c and c.isascii() and c.replace("_", "").isalnum() for c in czesci
+        ):
+            raise UstawieniaError(
+                f"Klucz {zmiana.klucz!r} nie ma postaci `sekcja.pole` (litery, cyfry, podkreślenie)."
+            )
+        niedozwolone = [
+            znak
+            for znak in zmiana.na_wartosc
+            if znak in ('"', chr(92)) or ord(znak) < 32 or ord(znak) == 127
+        ]
+        if niedozwolone:
+            raise UstawieniaError(
+                f"Pole {zmiana.klucz}: nowa wartość zawiera niedozwolony znak (cudzysłów, ukośnik "
+                "odwrotny albo znak sterujący, np. nową linię). Tekst do wklejenia do config.toml nie "
+                "może go zawierać — popraw wartość."
+            )
+
+
+def zapisz_dane_firmy(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    zmiany: tuple[ZmianaUstawienia, ...],
+    *,
+    kontekst: Kontekst,
+    obowiazuje_od_tekst: str,
+) -> WynikZapisu:
+    """`Zapisz zmiany` —, „Akcje". Odmawia, gdy
+    `obowiazuje_od_tekst` wypada w zamkniętym miesiącu (kontrakt,
+    dziewięć stanów, stan 8: „musi być odmówiona z podaniem miesiąca, nie
+    przemilczana"). NIE zapisuje `config.toml` (patrz docstring modułu) —
+    mutuje wyłącznie `dziennik_zdarzen`, żeby żądanie zmiany zostało
+    w audycie, nawet gdy plik trzeba wkleić ręcznie."""
+    _sprawdz_zmiany_do_wklejenia(zmiany)
+    try:
+        obowiazuje_od = date.fromisoformat(obowiazuje_od_tekst)
+    except ValueError as blad:
+        raise UstawieniaError(
+            f"Data obowiązywania {obowiazuje_od_tekst!r} nie jest poprawną "
+            "datą ISO (RRRR-MM-DD)."
+        ) from blad
+
+    okres = obowiazuje_od.strftime("%Y-%m")
+    if kpir_zamkniecie.czy_zamkniety(conn, okres):
+        raise UstawieniaError(
+            f"Miesiąc {okres} jest już zamknięty — zmiana ustawień "
+            f"obowiązująca od {obowiazuje_od.isoformat()} nie może cofać "
+            "zamkniętego okresu rozliczeniowego."
+        )
+
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            dziennik.zapisz(
+                conn,
+                "ustawienia_zapisz_dane_firmy",
+                "ustawienia",
+                dane_po={
+                    "zmiany": [
+                        {
+                            "klucz": z.klucz,
+                            "z_wartosci": z.z_wartosci,
+                            "na_wartosc": z.na_wartosc,
+                            "obowiazuje_od": z.obowiazuje_od,
+                        }
+                        for z in zmiany
+                    ],
+                    "obowiazuje_od": obowiazuje_od.isoformat(),
+                },
+            )
+
+    return WynikZapisu(
+        zastosowane=zmiany,
+        sciezka_pliku=str(cfg.katalog_glowny / "config.toml"),
+        do_recznego_wklejenia=_wpis_do_wklejenia(zmiany),
+    )
+
+
+def ostrzezenie_zmiany_srodowiska(stare: str, nowe: str) -> str | None:
+    """Czysty predykat/opis ostrzeżenia dla przełączenia środowiska KSeF
+    (`test`/`prod`) — jedno źródło prawdy dla okna (`gui.dialogi_ksef
+    .PotwierdzenieZmianySrodowiskaDialog`) i dla wiersza poleceń (`ksef
+    pull`, `ksef dosylka`, `faktury wystaw`, `jpk wyslij` z jawnym
+    `--srodowisko`), żeby reguła 4
+    ("okno nie liczy niczego samo, każdy przycisk woła tę samą funkcję
+    co polecenie CLI") obowiązywała także dla decyzji, a nie tylko dla
+    śladu w dzienniku.
+
+    `None`, gdy `stare == nowe` — nie ma żadnej zmiany do potwierdzenia,
+    program nie ma prawa straszyć czymś, co się nie dzieje. W przeciwnym
+    razie zdanie nazywa WPROST, dokąd pójdzie następna faktura: `prod` —
+    do produkcyjnego KSeF, z mocą dokumentu obiegowego; `test` — do
+    środowiska bez mocy dokumentu.
+
+    Świadomie NIE importuje `gui.stan_aplikacji.SRODOWISKA` (reguła 2
+    testu architektury: żaden moduł domenowy nie importuje `gui`) — po
+    prostu rozróżnia `nowe == "prod"` od reszty."""
+    if stare == nowe:
+        return None
+    if nowe == "prod":
+        return (
+            "Następna faktura pójdzie do PRODUKCYJNEGO środowiska KSeF "
+            "i będzie dokumentem obiegowym."
+        )
+    return (
+        f"Środowisko {nowe.upper()} KSeF — kolejne faktury NIE będą miały "
+        "mocy dokumentu."
+    )
+
+
+def zmien_srodowisko_ksef(
+    conn: sqlite3.Connection,
+    stare: str,
+    nowe: str,
+    *,
+    kontekst: Kontekst,
+) -> int:
+    """Ślad przełączenia środowiska KSeF (`ksef_zmiana_srodowiska`) —
+    wzorem `zapisz_dane_firmy` powyżej (dziennik-only): środowisko KSeF
+    jest stanem `QSettings` w oknie (`gui.stan_aplikacji.StanAplikacji
+    .ksef_srodowisko`), nie kolumną w bazie, więc ta funkcja NIE zmienia
+    go sama — przyjmuje starą i nową wartość i odpowiada wyłącznie za
+    zapisanie ich obu w `dziennik_zdarzen`, żeby decyzja przeżyła poza
+    plikiem `QSettings`, którego program nie audytuje.
+
+    Wołający (slot okna Ustawienia) decyduje, KIEDY wolno tu wejść —
+    dopiero po jawnym potwierdzeniu operatora. Zwraca `id` wpisu
+    dziennika, tak jak `dziennik.zapisz`.
+
+    Ta funkcja jest dla przełączenia TRWAŁEGO (okno zmienia
+    `StanAplikacji.ksef_srodowisko` w `QSettings` i tak zostaje).
+    Jednorazowe nadpisanie środowiska na jeden bieg polecenia CLI
+    (`--srodowisko`, `config.toml` nietknięty) ma WŁASNĄ nazwę operacji —
+    patrz `zapisz_srodowisko_jednorazowe` niżej."""
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            return dziennik.zapisz(
+                conn,
+                "ksef_zmiana_srodowiska",
+                "ustawienia",
+                dane_przed={"srodowisko": stare},
+                dane_po={"srodowisko": nowe},
+            )
+
+
+def zapisz_srodowisko_jednorazowe(
+    conn: sqlite3.Connection,
+    domyslne: str,
+    uzyte: str,
+    *,
+    kontekst: Kontekst,
+) -> int:
+    """Ślad JEDNORAZOWEGO nadpisania środowiska KSeF na czas jednego
+    biegu polecenia (`ksef pull`, `ksef dosylka`, `faktury wystaw`, `jpk
+    wyslij` z jawnym `--srodowisko` odbiegającym od `config.toml
+    [ksef].srodowisko_domyslne`) — operacja `ksef_srodowisko_jednorazowe`,
+    osobna od `ksef_zmiana_srodowiska` wyżej.
+
+    Rozdzielenie nazw jest tu faktem, nie kosmetyką: po `ksef pull
+    --srodowisko prod` `config.toml` zostaje NIETKNIĘTY i następne
+    polecenie bez flagi wraca na `srodowisko_domyslne`, a po przełączeniu
+    z okna nowa wartość zostaje. Jedna etykieta na oba zdarzenia kazałaby
+    czytającemu dziennik zgadywać, czy program dalej stoi na `prod` —
+    a program nie zgaduje i nie każe zgadywać.
+
+    Wołający zapisuje ten wiersz DOPIERO po udanym poleceniu (patrz
+    `__main__._zapisz_slad_srodowiska_cli`): wpis PRZED wysyłką
+    zostawałby w dzienniku także wtedy, gdy polecenie padło i do
+    środowiska produkcyjnego nic nie poszło. Zwraca `id` wpisu
+    dziennika, tak jak `dziennik.zapisz`."""
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            return dziennik.zapisz(
+                conn,
+                "ksef_srodowisko_jednorazowe",
+                "ustawienia",
+                dane_przed={"srodowisko": domyslne},
+                dane_po={"srodowisko": uzyte},
+            )

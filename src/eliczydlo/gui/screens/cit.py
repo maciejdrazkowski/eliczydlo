@@ -1,0 +1,641 @@
+"""Ekran „Podatki i deklaracje > Podatek CIT" — widoczny WYŁĄCZNIE dla
+podmiotu prowadzącego księgi handlowe (tor księgowy).
+
+Trzy zakładki nad `uslugi.cit` (warstwa usług miała komplet 14 funkcji
+domenowych od dawna — CLI korzystało z nich w całości, okno nie miało
+żadnego ekranu): **Profil** (kartoteka podatkowa spółki i jej historia),
+**Różnice** (ewidencja różnic ostatniego okresu obrotowego) i
+**Zaliczka** (zaliczka CIT narastająco do wskazanego miesiąca oraz
+zestawienie roczne — dane do CIT-8).
+
+## Ekran nie liczy niczego sam
+
+Wszystkie kwoty, stawki i statusy przychodzą JUŻ SFORMATOWANE napisami
+z `gui.polecenia` (`DaneProfiluCit`, `WierszHistoriiCit`, `DaneRoznicCit`,
+`DaneZaliczkiCit`, `DaneEwidencjiRocznejCit`) — dokładnie tak, jak
+`screens/sprawozdanie.py`. Stawka (9%/19%) jest napisem policzonym w
+`podatki.rejestr_regul` przez `uslugi.cit.zaliczka`/`ewidencja_roczna`,
+nie liczbą wpisaną tutaj. Reguła 3 testu architektury
+(`test_architektura.py`) pilnuje, żeby w `gui/**` nie było importu
+`decimal` ani stawek podatkowych — ten plik go nie ma.
+
+## Miesiąc zaliczki i okres zestawienia BEZ wartości domyślnej
+
+Pole „Miesiąc (RRRR-MM)" startuje puste, bez podpowiedzi konkretnego
+miesiąca — program nie zgaduje, za który miesiąc liczyć zobowiązanie,
+które idzie do urzędu (reguła 5 AGENTS.md). Przycisk „Policz zaliczkę"
+jest zablokowany, dopóki pole jest puste. Okres obrotowy zaliczki NIE
+jest wybierany na ekranie: adapter `polecenia.policz_zaliczke_cit`
+rozwiązuje go Z MIESIĄCA, tą samą drogą co `uslugi.rozliczenie`
+— okno nie ma prawa mieć własnej
+odpowiedzi na pytanie, do którego roku podatkowego miesiąc należy.
+
+Lista „Okres obrotowy" nad zestawieniem rocznym startuje na pozycji
+„— wybierz okres obrotowy —" i dopóki właściciel nie wybierze, przycisk
+„Pobierz zestawienie roczne" jest wyłączony. Do tej poprawki adapter
+brał okres „ostatni" (`max` po `data_od`), czyli okno wybierało rok
+podatkowy CIT-8 za właściciela. Wzorzec ten sam, co
+`PoleDatyBezWartosciPoczatkowej` w kreatorze faktury.
+
+## Brak kartoteki podatkowej jest zdaniem, nie wyjątkiem
+
+Spółka bez kartoteki (`cit profil ustal`) miała w tym ekranie jedyną
+drogę „kliknij i przeczytaj wyjątek". Zakładka „Zaliczka" wyszarza obie
+akcje i pisze to samo zdanie z dosłownym poleceniem naprawczym, co
+zakładka „Profil" —. Dialog „Ustal kartotekę" w
+oknie (czyli MUTACJA kartoteki z GUI) jest osobną funkcją i pytaniem do
+właściciela, nie częścią tej poprawki.
+
+## CIT-8 jako plik jest poza zakresem
+
+Zakładka „Zaliczka" pokazuje zestawienie roczne (dane do CIT-8) na
+ekranie, ale NIE MA przycisku eksportu do pliku — wydruk
+
+zostaje wyłącznie w CLI (`cit roczne --wydruk`) w tej paczce. Ekran
+mówi to wprost pod tytułem zakładki, zamiast przemilczeć."""
+
+from __future__ import annotations
+
+from PySide6.QtWidgets import (
+    QComboBox,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QStackedWidget,
+    QTableWidget,
+    QTableWidgetItem,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.gui import polecenia, styl
+from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.polecenia import (
+    DaneEwidencjiRocznejCit,
+    DaneProfiluCit,
+    DaneRoznicCit,
+    DaneZaliczkiCit,
+    WierszEwidencjiCit,
+    WierszHistoriiCit,
+    WierszOkresuObrotowego,
+    WierszRoznicyCit,
+)
+from eliczydlo.gui.powloka import (
+    STAN_INFORMACJA,
+    Karta,
+    NakladkaZajetosci,
+    PanelSzczegolow,
+    PustyStan,
+    naglowek_ekranu,
+    zastosuj_wyglad_tabeli,
+)
+from eliczydlo.gui.watek_bazy import WatekBazy
+
+_POL_PROFIL = "cit_profil"
+_POL_HISTORIA = "cit_historia"
+_POL_ROZNICE = "cit_roznice"
+_POL_ZALICZKA = "cit_zaliczka"
+_POL_ROCZNE = "cit_roczne"
+_POL_OKRESY = "cit_okresy"
+
+#: Pierwsza pozycja listy okresów obrotowych — stan „nikt nie wybrał".
+#: Ten sam kształt, co `PoleDatyBezWartosciPoczatkowej` w kreatorze
+#: faktury: lista startuje BEZ wartości początkowej, bo rok podatkowy,
+# za który liczy się zestawienie do CIT-8, jest 
+#: nie „ostatnim otwartym okresem" wybranym przez okno (reguła 5).
+_NAPIS_OKRES_PUSTY = "— wybierz okres obrotowy —"
+
+_NAGLOWKI_HISTORIA = (
+    "Obowiązuje od",
+    "Obowiązuje do",
+    "Status podatnika",
+    "Częstotliwość zaliczek",
+    "Podstawa",
+)
+_NAGLOWKI_ROZNICE = (
+    "Ujęto",
+    "Kwota",
+    "Kierunek",
+    "Rodzaj",
+    "Opis",
+    "Podstawa prawna",
+)
+_NAGLOWKI_ROCZNE = ("Pozycja", "Tytuł", "Kwota")
+
+_ZAKRES = (
+    "Kartoteka podatkowa, ewidencja różnic, zaliczka narastająco i "
+    "zestawienie danych do CIT-8. To NIE jest deklaracja CIT-8 — program "
+    "nie generuje pliku deklaracji, tylko zestawienie, z którego "
+    "właściciel ją wypełnia (wydruk CSV zostaje w wierszu poleceń, "
+    "`cit roczne --wydruk`)."
+)
+
+_BRAK_PROFILU = (
+    "Spółka nie ma jeszcze zapisanej kartoteki podatkowej. Bez niej "
+    "program nie wie, czy dochód liczyć stawką 9% czy 19% — zakłada ją "
+    "polecenie `cit profil ustal`."
+)
+
+_BRAK_OKRESU_ROZNICE = (
+    "Nie ma żadnego okresu obrotowego, więc nie ma ewidencji różnic do "
+    "pokazania. Okres zakłada polecenie `ksiegi okres otworz`."
+)
+
+_ROZNICE_PUSTE = (
+    "Ewidencja różnic tego okresu jest pusta — dochód podatkowy równa "
+    "się wynikowi rachunkowemu (poza różnicą amortyzacyjną, liczoną z "
+    "kartotek środków trwałych)."
+)
+
+
+def _nowa_tabela(naglowki: tuple[str, ...], kolumna_rozciagliwa: int) -> QTableWidget:
+    tabela = QTableWidget(0, len(naglowki))
+    tabela.setHorizontalHeaderLabels(naglowki)
+    zastosuj_wyglad_tabeli(tabela)
+    tabela.horizontalHeader().setSectionResizeMode(
+        kolumna_rozciagliwa, QHeaderView.ResizeMode.Stretch
+    )
+    return tabela
+
+
+def _wypelnij_historia(tabela: QTableWidget, wiersze: tuple[WierszHistoriiCit, ...]) -> None:
+    tabela.setRowCount(len(wiersze))
+    for numer, w in enumerate(wiersze):
+        for kolumna, wartosc in enumerate(
+            (
+                w.obowiazuje_od,
+                w.obowiazuje_do,
+                w.status_podatnika,
+                w.czestotliwosc_zaliczek,
+                w.podstawa,
+            )
+        ):
+            tabela.setItem(numer, kolumna, QTableWidgetItem(wartosc))
+
+
+def _wypelnij_roznice(tabela: QTableWidget, wiersze: tuple[WierszRoznicyCit, ...]) -> None:
+    tabela.setRowCount(len(wiersze))
+    for numer, w in enumerate(wiersze):
+        for kolumna, wartosc in enumerate(
+            (w.data_ujecia, w.kwota, w.kierunek, w.rodzaj, w.opis, w.podstawa_prawna)
+        ):
+            tabela.setItem(numer, kolumna, QTableWidgetItem(wartosc))
+
+
+def _wypelnij_roczne(tabela: QTableWidget, wiersze: tuple[WierszEwidencjiCit, ...]) -> None:
+    tabela.setRowCount(len(wiersze))
+    for numer, w in enumerate(wiersze):
+        for kolumna, wartosc in enumerate((w.pozycja, w.tytul, w.kwota)):
+            tabela.setItem(numer, kolumna, QTableWidgetItem(wartosc))
+
+
+class EkranCit(QWidget):
+    def __init__(self, cfg: Konfiguracja, watek: WatekBazy, parent=None) -> None:
+        super().__init__(parent)
+        self._cfg = cfg
+        self._watek = watek
+        self._kontekst = PowlokaEkranu(
+            self, watek, cfg.firma_nip, self._podmiot_zmieniony
+        )
+        self._oczekujace_profil: set[str] = set()
+        #: Czy spółka MA kartotekę podatkową. `None` znaczy „jeszcze nie
+        #: pytaliśmy" i jest stanem innym niż `False` („pytaliśmy, nie
+        #: ma") — przycisk wyszarzany na `None` mówiłby o braku, którego
+        #: program nie sprawdził (reguła 3).
+        self._profil_obecny: bool | None = None
+
+        self._naglowek = naglowek_ekranu("Podatek CIT")
+        self._etykieta_zakres = QLabel(_ZAKRES)
+        self._etykieta_zakres.setProperty("rola", "podpis")
+        self._etykieta_zakres.setWordWrap(True)
+
+        self._zakladki = QTabWidget()
+        self._zakladki.addTab(self._zbuduj_profil(), "Profil")
+        self._zakladki.addTab(self._zbuduj_roznice(), "Różnice")
+        self._widok_zaliczka = self._zbuduj_zaliczka()
+        self._zakladki.addTab(self._widok_zaliczka, "Zaliczka")
+        # Podłączone PO `addTab`: pierwsze `addTab` samo emituje
+        # `currentChanged(0)`, a wtedy `_widok_zaliczka` jeszcze nie
+        # istnieje. Zakładka „Zaliczka" jest jedynym miejscem, gdzie
+        # ekran POTRZEBUJE listy okresów i odpowiedzi „czy jest
+        # kartoteka" — pobiera je przy wejściu, nie przy starcie okna,
+        # żeby spółka nie płaciła dwóch zleceń kolejki za ekran, na
+        # który w tej sesji może nie wejść.
+        self._zakladki.currentChanged.connect(self._zakladka_zmieniona)
+
+        uklad = QVBoxLayout(self)
+        uklad.setContentsMargins(
+            styl.ODSTEP_XL, styl.ODSTEP_XL, styl.ODSTEP_XL, styl.ODSTEP_XL
+        )
+        uklad.setSpacing(styl.ODSTEP_M)
+        uklad.addWidget(self._naglowek)
+        uklad.addWidget(self._etykieta_zakres)
+        uklad.addWidget(self._zakladki, 1)
+
+        self._zaslona = NakladkaZajetosci(self)
+
+        self._watek.wynik_gotowy.connect(self._wynik_gotowy)
+        for polecenie in (
+            _POL_PROFIL,
+            _POL_HISTORIA,
+            _POL_ROZNICE,
+            _POL_ZALICZKA,
+            _POL_ROCZNE,
+            _POL_OKRESY,
+        ):
+            self._watek.router_bledow.zarejestruj(polecenie, self._blad)
+
+    def _zakladka_zmieniona(self, numer: int) -> None:
+        if self._zakladki.widget(numer) is not self._widok_zaliczka:
+            return
+        if self._lista_okresow.count() <= 1:
+            self.odswiez_okresy()
+        if self._profil_obecny is None:
+            self.odswiez_profil()
+
+    # --- zakładka Profil ------------------------------------------------
+
+    def _zbuduj_profil(self) -> QWidget:
+        self._panel_profil = PanelSzczegolow()
+        self._pusty_profil = PustyStan(
+            stan=STAN_INFORMACJA,
+            ilustracja="pusty-dokumenty",
+            naglowek="Brak kartoteki podatkowej",
+            opis=_BRAK_PROFILU,
+        )
+        self._stos_profil = QStackedWidget()
+        self._stos_profil.addWidget(self._panel_profil)
+        self._stos_profil.addWidget(self._pusty_profil)
+
+        self._tabela_historia = _nowa_tabela(_NAGLOWKI_HISTORIA, kolumna_rozciagliwa=4)
+
+        self._przycisk_odswiez_profil = QPushButton("Odśwież")
+        self._przycisk_odswiez_profil.clicked.connect(self.odswiez_profil)
+
+        naglowek_karty = QHBoxLayout()
+        tytul = QLabel("Kartoteka podatkowa (dziś)")
+        tytul.setProperty("rola", "naglowek-karty")
+        naglowek_karty.addWidget(tytul)
+        naglowek_karty.addStretch(1)
+        naglowek_karty.addWidget(self._przycisk_odswiez_profil)
+
+        karta_kartoteka = Karta()
+        karta_kartoteka.uklad.addLayout(naglowek_karty)
+        karta_kartoteka.dodaj(self._stos_profil)
+
+        karta_historia = Karta("Historia kartotek")
+        karta_historia.dodaj(self._tabela_historia, 1)
+
+        widok = QWidget()
+        uklad = QVBoxLayout(widok)
+        uklad.setContentsMargins(0, 0, 0, 0)
+        uklad.setSpacing(styl.ODSTEP_L)
+        uklad.addWidget(karta_kartoteka)
+        uklad.addWidget(karta_historia, 1)
+        return widok
+
+    def odswiez_profil(self) -> None:
+        self._przycisk_odswiez_profil.setEnabled(False)
+        self._zaslona.pokaz("Wczytywanie kartoteki podatkowej…")
+        self._oczekujace_profil = {_POL_PROFIL, _POL_HISTORIA}
+        self._kontekst.wyslij(self._watek, _POL_PROFIL, polecenia.pobierz_profil_cit)
+        self._kontekst.wyslij(self._watek, _POL_HISTORIA, polecenia.pobierz_historie_cit)
+
+    def _pokaz_profil(self, dane: DaneProfiluCit | None) -> None:
+        self._profil_obecny = dane is not None
+        self._ustaw_stan_przyciskow_zaliczki()
+        if dane is None:
+            self._stos_profil.setCurrentWidget(self._pusty_profil)
+            return
+        self._panel_profil.ustaw(
+            [
+                ("Obowiązuje od", dane.obowiazuje_od),
+                ("Status podatnika", dane.status_podatnika),
+                ("Częstotliwość zaliczek", dane.czestotliwosc_zaliczek),
+                ("Podstawa", dane.podstawa),
+            ]
+        )
+        self._stos_profil.setCurrentWidget(self._panel_profil)
+
+    def _pokaz_historie(self, wiersze: tuple[WierszHistoriiCit, ...]) -> None:
+        _wypelnij_historia(self._tabela_historia, wiersze)
+
+    # --- zakładka Różnice ------------------------------------------------
+
+    def _zbuduj_roznice(self) -> QWidget:
+        self._etykieta_okres_roznice = QLabel("Okres obrotowy: —")
+        self._tabela_roznice = _nowa_tabela(_NAGLOWKI_ROZNICE, kolumna_rozciagliwa=4)
+        self._pusty_roznice = PustyStan(
+            stan=STAN_INFORMACJA,
+            ilustracja="pusty-dokumenty",
+            naglowek="Nie ma żadnego okresu obrotowego",
+            opis=_BRAK_OKRESU_ROZNICE,
+        )
+        self._stos_roznice = QStackedWidget()
+        self._stos_roznice.addWidget(self._tabela_roznice)
+        self._stos_roznice.addWidget(self._pusty_roznice)
+
+        self._etykieta_roznice_puste = QLabel(_ROZNICE_PUSTE)
+        self._etykieta_roznice_puste.setProperty("rola", "podpis")
+        self._etykieta_roznice_puste.setWordWrap(True)
+        self._etykieta_roznice_puste.setVisible(False)
+
+        self._przycisk_odswiez_roznice = QPushButton("Odśwież")
+        self._przycisk_odswiez_roznice.clicked.connect(self.odswiez_roznice)
+
+        naglowek_karty = QHBoxLayout()
+        tytul = QLabel("Ewidencja różnic")
+        tytul.setProperty("rola", "naglowek-karty")
+        naglowek_karty.addWidget(tytul)
+        naglowek_karty.addStretch(1)
+        naglowek_karty.addWidget(self._przycisk_odswiez_roznice)
+
+        karta = Karta()
+        karta.uklad.addLayout(naglowek_karty)
+        karta.dodaj(self._etykieta_okres_roznice)
+        karta.dodaj(self._stos_roznice, 1)
+        karta.dodaj(self._etykieta_roznice_puste)
+        return karta
+
+    def odswiez_roznice(self) -> None:
+        self._przycisk_odswiez_roznice.setEnabled(False)
+        self._zaslona.pokaz("Wczytywanie ewidencji różnic…")
+        self._kontekst.wyslij(self._watek, _POL_ROZNICE, polecenia.pobierz_roznice_cit)
+
+    def _pokaz_roznice(self, dane: DaneRoznicCit) -> None:
+        if not dane.okres_nazwa:
+            self._etykieta_okres_roznice.setText("Okres obrotowy: —")
+            self._etykieta_roznice_puste.setVisible(False)
+            self._stos_roznice.setCurrentWidget(self._pusty_roznice)
+            return
+        self._etykieta_okres_roznice.setText(f"Okres obrotowy: {dane.okres_nazwa}")
+        _wypelnij_roznice(self._tabela_roznice, dane.wiersze)
+        self._etykieta_roznice_puste.setVisible(not dane.wiersze)
+        self._stos_roznice.setCurrentWidget(self._tabela_roznice)
+
+    # --- zakładka Zaliczka ------------------------------------------------
+
+    def _zbuduj_zaliczka(self) -> QWidget:
+        self._pole_miesiac = QLineEdit()
+        self._pole_miesiac.setPlaceholderText("RRRR-MM")
+        self._pole_miesiac.textChanged.connect(self._miesiac_zmieniony)
+
+        self._przycisk_zaliczka = QPushButton("Policz zaliczkę")
+        self._przycisk_zaliczka.setEnabled(False)
+        self._przycisk_zaliczka.clicked.connect(self._policz_zaliczke)
+
+        wiersz_miesiac = QHBoxLayout()
+        etykieta_miesiac = QLabel("Miesiąc (RRRR-MM):")
+        wiersz_miesiac.addWidget(etykieta_miesiac)
+        wiersz_miesiac.addWidget(self._pole_miesiac, 1)
+        wiersz_miesiac.addWidget(self._przycisk_zaliczka)
+
+        # Stan pusty zakładki: spółka bez
+        # kartoteki podatkowej klikała „Policz zaliczkę" i dostawała
+        # WYJĄTEK z warstwy usług (`ProfilCitNieustalonyError`), bez
+        # drogi wyjścia w oknie. Teraz dostaje to samo zdanie, co
+        # zakładka „Profil", z dosłownym poleceniem naprawczym — a
+        # przyciski są wyszarzone z tym zdaniem w podpowiedzi.
+        self._etykieta_brak_profilu = QLabel(_BRAK_PROFILU)
+        self._etykieta_brak_profilu.setProperty("rola", "podpis")
+        self._etykieta_brak_profilu.setWordWrap(True)
+        self._etykieta_brak_profilu.setVisible(False)
+
+        self._panel_zaliczka = PanelSzczegolow()
+
+        karta_zaliczka = Karta("Zaliczka narastająco")
+        karta_zaliczka.uklad.addLayout(wiersz_miesiac)
+        karta_zaliczka.dodaj(self._etykieta_brak_profilu)
+        karta_zaliczka.dodaj(self._panel_zaliczka)
+
+        # Okres obrotowy zestawienia rocznego BEZ wartości początkowej —
+        # patrz `_NAPIS_OKRES_PUSTY`. `userData` pozycji niesie
+        # `okres_id`, który idzie wprost do adaptera; pozycja pusta niesie
+        # `None`, więc „nie wybrano" jest tu odpowiedzią, a nie brakiem
+        # do zapełnienia ostatnim okresem.
+        self._lista_okresow = QComboBox()
+        self._lista_okresow.addItem(_NAPIS_OKRES_PUSTY, None)
+        self._lista_okresow.currentIndexChanged.connect(self._okres_zmieniony)
+
+        self._przycisk_roczne = QPushButton("Pobierz zestawienie roczne")
+        self._przycisk_roczne.setEnabled(False)
+        self._przycisk_roczne.clicked.connect(self._pobierz_roczne)
+        self._panel_roczne = PanelSzczegolow()
+        self._tabela_roczne = _nowa_tabela(_NAGLOWKI_ROCZNE, kolumna_rozciagliwa=1)
+
+        naglowek_roczne = QHBoxLayout()
+        tytul_roczne = QLabel("Zestawienie roczne (dane do CIT-8)")
+        tytul_roczne.setProperty("rola", "naglowek-karty")
+        naglowek_roczne.addWidget(tytul_roczne)
+        naglowek_roczne.addStretch(1)
+        naglowek_roczne.addWidget(QLabel("Okres obrotowy:"))
+        naglowek_roczne.addWidget(self._lista_okresow, 1)
+        naglowek_roczne.addWidget(self._przycisk_roczne)
+
+        etykieta_roczne_zakres = QLabel(
+            "To NIE jest deklaracja CIT-8 — program nie wytwarza pliku "
+            "deklaracji, tylko dane, z których właściciel ją wypełnia."
+        )
+        etykieta_roczne_zakres.setProperty("rola", "podpis")
+        etykieta_roczne_zakres.setWordWrap(True)
+
+        karta_roczne = Karta()
+        karta_roczne.uklad.addLayout(naglowek_roczne)
+        karta_roczne.dodaj(etykieta_roczne_zakres)
+        karta_roczne.dodaj(self._panel_roczne)
+        karta_roczne.dodaj(self._tabela_roczne, 1)
+
+        widok = QWidget()
+        uklad = QVBoxLayout(widok)
+        uklad.setContentsMargins(0, 0, 0, 0)
+        uklad.setSpacing(styl.ODSTEP_L)
+        uklad.addWidget(karta_zaliczka)
+        uklad.addWidget(karta_roczne, 1)
+        return widok
+
+    def _miesiac_zmieniony(self, tekst: str) -> None:
+        self._ustaw_stan_przyciskow_zaliczki()
+
+    def _okres_zmieniony(self, numer: int) -> None:
+        self._ustaw_stan_przyciskow_zaliczki()
+
+    def _wybrany_okres_id(self) -> int | None:
+        dane = self._lista_okresow.currentData()
+        return dane if isinstance(dane, int) else None
+
+    def _ustaw_stan_przyciskow_zaliczki(self, zajety: bool = False) -> None:
+        """Obie akcje zakładki „Zaliczka" naraz — jedna reguła, jedno
+        miejsce.
+
+        Bez kartoteki podatkowej (`_profil_obecny is False`) obie
+        odmówiłyby w warstwie usług, więc ekran wyszarza je Z POWODEM,
+        zamiast pozwolić kliknąć i pokazać wyjątek. `None` (nie
+        pytaliśmy) NIE wyszarza niczego — to nie jest stwierdzony brak."""
+        brak_profilu = self._profil_obecny is False
+        powod = _BRAK_PROFILU if brak_profilu else ""
+
+        wolno_zaliczke = (
+            not zajety and not brak_profilu and bool(self._pole_miesiac.text().strip())
+        )
+        self._przycisk_zaliczka.setEnabled(wolno_zaliczke)
+        self._przycisk_zaliczka.setToolTip(powod)
+
+        wolno_roczne = (
+            not zajety and not brak_profilu and self._wybrany_okres_id() is not None
+        )
+        self._przycisk_roczne.setEnabled(wolno_roczne)
+        self._przycisk_roczne.setToolTip(powod)
+
+        self._etykieta_brak_profilu.setVisible(brak_profilu)
+
+    def odswiez_okresy(self) -> None:
+        self._kontekst.wyslij(self._watek, _POL_OKRESY, polecenia.pobierz_okresy_obrotowe)
+
+    def _pokaz_okresy(self, wiersze: tuple[WierszOkresuObrotowego, ...]) -> None:
+        wybrany = self._wybrany_okres_id()
+        self._lista_okresow.blockSignals(True)
+        self._lista_okresow.clear()
+        self._lista_okresow.addItem(_NAPIS_OKRES_PUSTY, None)
+        for w in wiersze:
+            self._lista_okresow.addItem(w.etykieta, w.okres_id)
+        if wybrany is not None:
+            numer = self._lista_okresow.findData(wybrany)
+            if numer >= 0:
+                self._lista_okresow.setCurrentIndex(numer)
+        self._lista_okresow.blockSignals(False)
+        self._ustaw_stan_przyciskow_zaliczki()
+
+    def _policz_zaliczke(self) -> None:
+        miesiac = self._pole_miesiac.text().strip()
+        if not miesiac:
+            return
+        self._przycisk_zaliczka.setEnabled(False)
+        self._zaslona.pokaz("Liczenie zaliczki…")
+        self._kontekst.wyslij(
+            self._watek, _POL_ZALICZKA, polecenia.policz_zaliczke_cit, miesiac=miesiac
+        )
+
+    def _pokaz_zaliczke(self, dane: DaneZaliczkiCit) -> None:
+        self._panel_zaliczka.ustaw(
+            [
+                ("Miesiąc", dane.miesiac),
+                ("Status podatnika", dane.status_podatnika),
+                ("Stawka", dane.stawka),
+                ("Wynik rachunkowy", dane.wynik_rachunkowy),
+                ("Suma korekt", dane.suma_korekt),
+                ("Dochód podatkowy", dane.dochod),
+                ("Podstawa opodatkowania", dane.podstawa),
+                ("Podatek narastająco", dane.podatek_narastajaco),
+                ("Zaliczki zapłacone", dane.zaplacono),
+                ("DO ZAPŁATY", dane.do_zaplaty),
+                ("Wersja reguł CIT", dane.wersja_regul),
+            ]
+        )
+
+    def _pobierz_roczne(self) -> None:
+        okres_id = self._wybrany_okres_id()
+        if okres_id is None:
+            return
+        self._przycisk_roczne.setEnabled(False)
+        self._zaslona.pokaz("Wczytywanie zestawienia rocznego…")
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ROCZNE,
+            polecenia.pobierz_ewidencje_roczna_cit,
+            okres_id=okres_id,
+        )
+
+    def _pokaz_roczne(self, dane: DaneEwidencjiRocznejCit) -> None:
+        self._panel_roczne.ustaw(
+            [
+                ("Okres obrotowy", dane.okres_nazwa),
+                ("Status podatnika", dane.status_podatnika),
+                ("Częstotliwość zaliczek", dane.czestotliwosc_zaliczek),
+                ("Podstawa statusu", dane.podstawa_statusu),
+                ("Stawka", dane.stawka),
+                ("Dochód podatkowy", dane.dochod),
+                ("Podstawa opodatkowania", dane.podstawa_opodatkowania),
+                ("Podatek należny", dane.podatek_nalezny),
+                ("Zaliczki zapłacone", dane.zaliczki_zaplacone),
+                ("Dopłata", dane.do_zaplaty),
+                ("Nadpłata", dane.nadplata),
+                ("Strata podatkowa", dane.strata_podatkowa),
+                ("Wersja reguł CIT", dane.wersja_regul),
+            ]
+        )
+        _wypelnij_roczne(self._tabela_roczne, dane.wiersze)
+
+    # --- powłoka ----------------------------------------------------------
+
+    def _podmiot_zmieniony(self, entity_id: str) -> None:
+        self._oczekujace_profil.clear()
+        self._panel_profil.wyczysc()
+        self._stos_profil.setCurrentWidget(self._pusty_profil)
+        self._tabela_historia.setRowCount(0)
+        self._etykieta_okres_roznice.setText("Okres obrotowy: —")
+        self._tabela_roznice.setRowCount(0)
+        self._etykieta_roznice_puste.setVisible(False)
+        self._stos_roznice.setCurrentWidget(self._tabela_roznice)
+        self._pole_miesiac.clear()
+        self._panel_zaliczka.wyczysc()
+        self._panel_roczne.wyczysc()
+        self._tabela_roczne.setRowCount(0)
+        # Lista okresów należy do PODMIOTU, nie do ekranu — po
+        # przełączeniu wraca do stanu „nikt nie wybrał", a nie zostaje
+        # z identyfikatorami okresów obrotowych cudzej spółki.
+        self._lista_okresow.blockSignals(True)
+        self._lista_okresow.clear()
+        self._lista_okresow.addItem(_NAPIS_OKRES_PUSTY, None)
+        self._lista_okresow.blockSignals(False)
+        self._profil_obecny = None
+        self._przycisk_odswiez_profil.setEnabled(True)
+        self._przycisk_odswiez_roznice.setEnabled(True)
+        self._ustaw_stan_przyciskow_zaliczki()
+        self._zaslona.ukryj()
+
+    def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        if id_polecenia == _POL_PROFIL:
+            self._oczekujace_profil.discard(_POL_PROFIL)
+            self._pokaz_profil(wynik)  # type: ignore[arg-type]
+            if not self._oczekujace_profil:
+                self._przycisk_odswiez_profil.setEnabled(True)
+                self._zaslona.ukryj()
+        elif id_polecenia == _POL_HISTORIA:
+            self._oczekujace_profil.discard(_POL_HISTORIA)
+            self._pokaz_historie(wynik)  # type: ignore[arg-type]
+            if not self._oczekujace_profil:
+                self._przycisk_odswiez_profil.setEnabled(True)
+                self._zaslona.ukryj()
+        elif id_polecenia == _POL_ROZNICE:
+            self._przycisk_odswiez_roznice.setEnabled(True)
+            self._zaslona.ukryj()
+            self._pokaz_roznice(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_ZALICZKA:
+            self._ustaw_stan_przyciskow_zaliczki()
+            self._zaslona.ukryj()
+            self._pokaz_zaliczke(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_ROCZNE:
+            self._ustaw_stan_przyciskow_zaliczki()
+            self._zaslona.ukryj()
+            self._pokaz_roczne(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_OKRESY:
+            self._pokaz_okresy(wynik)  # type: ignore[arg-type]
+
+    def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        self._zaslona.ukryj()
+        if id_polecenia in (_POL_PROFIL, _POL_HISTORIA):
+            self._oczekujace_profil.discard(id_polecenia)
+            self._przycisk_odswiez_profil.setEnabled(True)
+        elif id_polecenia == _POL_ROZNICE:
+            self._przycisk_odswiez_roznice.setEnabled(True)
+        elif id_polecenia in (_POL_ZALICZKA, _POL_ROCZNE, _POL_OKRESY):
+            self._ustaw_stan_przyciskow_zaliczki()
+        pokaz_blad_domenowy(self, wyjatek)

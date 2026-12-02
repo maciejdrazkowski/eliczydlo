@@ -1,0 +1,220 @@
+"""Panel „Plik DRA (KEDU) za miesiąc” na ekranie Podatki.
+
+Przycisk woła `polecenia.zapisz_dra_kedu` na wątku roboczym — tę samą
+funkcję co CLI `zus dra-kedu --okres`. Okno niczego nie liczy i nie składa
+XML: pokazuje wynik usługi, czyli ścieżkę zapisanego pliku, jego SHA-256 i
+wydruk kontrolny (`polecenia.wydruk_kontrolny_dra_kedu`, ten sam tekst co w
+konsoli: kod tytułu, podstawa, składki; bez PESEL-u i nazwiska). Odmowa
+(inny kod tytułu, okres bez reguł, brak danych płatnika) wraca wyjątkiem
+domenowym: router błędów pokazuje jedno okno, a panel zostawia ten sam
+komunikat pod przyciskiem.
+
+Drugi przycisk, „Odnotuj złożenie…”, jest czynny tylko przy pliku z tego
+panelu: woła `polecenia.odnotuj_zlozenie_dra_kedu` (odpowiednik `zlozenia
+dodaj --plik-zlozony`) ze skrótem z wydruku, więc plik zapisany od tego
+czasu na nowo to odmowa bez wpisu.
+
+Panel ma własną powłokę (`PowlokaEkranu`) i sam czyści się przy
+przełączeniu podmiotu, jak `dialogi_pit36l_xml.PanelXmlPit36l`."""
+
+from __future__ import annotations
+
+from datetime import date
+
+from PySide6.QtCore import QDate, Qt
+from PySide6.QtWidgets import (
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPlainTextEdit,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.gui import polecenia
+from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.uslugi.zus import PlikDraKedu
+
+_POL_DRA_KEDU = "zus_dra_kedu"
+_POL_DRA_ODNOTUJ = "zus_dra_kedu_odnotuj"
+
+_ZDANIE_PUSTE = (
+    "Plik powstaje po kliknięciu: program zapisuje deklarację ZUS DRA za wybrany "
+    "miesiąc w pliku KEDU 5.7, sprawdza go schematem XSD i pokazuje wydruk kontrolny."
+)
+
+
+class PanelDraKedu(QGroupBox):
+    """Grupa „Plik DRA (KEDU 5.7)” z polem miesiąca, przyciskiem, komunikatem
+    (sukces albo odmowa), ścieżką, SHA-256, wydrukiem i odnotowaniem złożenia."""
+
+    def __init__(self, cfg: Konfiguracja, watek: WatekBazy, parent: QWidget | None = None) -> None:
+        super().__init__("Plik DRA (KEDU 5.7) do ePłatnika", parent)
+        self._watek = watek
+        self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip, lambda _entity_id: self.wyczysc())
+        self.ostatni_plik: PlikDraKedu | None = None
+        self._okres_pliku = ""
+
+        self._pole_okres = QLineEdit(QDate.currentDate().addMonths(-1).toString("yyyy-MM"))
+        self._pole_okres.setObjectName("dra_kedu_okres")
+        self._pole_okres.setToolTip("Miesiąc deklaracji w formacie RRRR-MM.")
+        self._przycisk = QPushButton("Plik DRA (KEDU) za miesiąc")
+        self._przycisk.setObjectName("dra_kedu_przycisk")
+
+        uklad_akcji = QHBoxLayout()
+        uklad_akcji.addWidget(QLabel("Miesiąc (RRRR-MM):"))
+        uklad_akcji.addWidget(self._pole_okres)
+        uklad_akcji.addWidget(self._przycisk)
+        uklad_akcji.addStretch()
+
+        self._komunikat = QLabel(_ZDANIE_PUSTE)
+        self._komunikat.setWordWrap(True)
+        self._komunikat.setObjectName("dra_kedu_komunikat")
+        self._komunikat.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+
+        self._sciezka = QLabel()
+        self._sciezka.setObjectName("dra_kedu_sciezka")
+        self._sciezka.setWordWrap(True)
+        self._sciezka.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self._sha256 = QLabel()
+        self._sha256.setObjectName("dra_kedu_sha256")
+        self._sha256.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+
+        self._wydruk = QPlainTextEdit()
+        self._wydruk.setObjectName("dra_kedu_wydruk")
+        self._wydruk.setReadOnly(True)
+        self._wydruk.setMinimumHeight(160)
+
+        self._zdanie_importu = QLabel(polecenia.ZDANIE_IMPORT_DRA_KEDU)
+        self._zdanie_importu.setObjectName("dra_kedu_import_wlasciciela")
+        self._zdanie_importu.setWordWrap(True)
+
+        self._pole_zlozono = QLineEdit(date.today().isoformat())
+        self._pole_zlozono.setObjectName("dra_kedu_zlozono")
+        self._pole_zlozono.setToolTip("Data złożenia (RRRR-MM-DD).")
+        self._pole_identyfikator = QLineEdit()
+        self._pole_identyfikator.setObjectName("dra_kedu_identyfikator")
+        self._pole_identyfikator.setPlaceholderText("identyfikator (opcjonalnie)")
+        self._przycisk_odnotuj = QPushButton("Odnotuj złożenie tego pliku")
+        self._przycisk_odnotuj.setObjectName("dra_kedu_odnotuj")
+        self._przycisk_odnotuj.setEnabled(False)
+        self._wynik_odnotowania = QLabel()
+        self._wynik_odnotowania.setObjectName("dra_kedu_wynik_odnotowania")
+        self._wynik_odnotowania.setWordWrap(True)
+
+        self._pasek_odnotowania = QWidget()
+        uklad_odnotowania = QHBoxLayout(self._pasek_odnotowania)
+        uklad_odnotowania.setContentsMargins(0, 0, 0, 0)
+        uklad_odnotowania.addWidget(QLabel("Złożono:"))
+        uklad_odnotowania.addWidget(self._pole_zlozono)
+        uklad_odnotowania.addWidget(self._pole_identyfikator)
+        uklad_odnotowania.addWidget(self._przycisk_odnotuj)
+        uklad_odnotowania.addStretch()
+
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(uklad_akcji)
+        uklad.addWidget(self._komunikat)
+        uklad.addWidget(self._zdanie_importu)
+        uklad.addWidget(self._sciezka)
+        uklad.addWidget(self._sha256)
+        uklad.addWidget(self._wydruk)
+        uklad.addWidget(self._pasek_odnotowania)
+        uklad.addWidget(self._wynik_odnotowania)
+        self._pokaz_wynik(False)
+
+        self._przycisk.clicked.connect(self._zapisz_plik)
+        self._przycisk_odnotuj.clicked.connect(self._odnotuj)
+        self._watek.wynik_gotowy.connect(self._wynik_gotowy)
+        self._watek.router_bledow.zarejestruj(_POL_DRA_KEDU, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_DRA_ODNOTUJ, self._blad_odnotowania)
+
+    def wyczysc(self) -> None:
+        """Stan jak tuż po zbudowaniu — też po przełączeniu podmiotu."""
+        self.ostatni_plik = None
+        self._okres_pliku = ""
+        self._komunikat.setText(_ZDANIE_PUSTE)
+        self._sciezka.clear()
+        self._sha256.clear()
+        self._wydruk.clear()
+        self._wynik_odnotowania.clear()
+        self._pokaz_wynik(False)
+        self._przycisk.setEnabled(True)
+
+    def _pokaz_wynik(self, widoczny: bool) -> None:
+        self._sciezka.setVisible(widoczny)
+        self._sha256.setVisible(widoczny)
+        self._wydruk.setVisible(widoczny)
+        self._pasek_odnotowania.setVisible(widoczny)
+        self._przycisk_odnotuj.setEnabled(widoczny and self.ostatni_plik is not None)
+
+    def _zapisz_plik(self) -> None:
+        okres = self._pole_okres.text().strip()
+        self._przycisk.setEnabled(False)
+        self.ostatni_plik = None
+        self._przycisk_odnotuj.setEnabled(False)
+        self._wynik_odnotowania.clear()
+        self._kontekst.wyslij(
+            self._watek, _POL_DRA_KEDU, polecenia.zapisz_dra_kedu, okres, opis=f"Plik DRA KEDU za {okres}"
+        )
+
+    def _odnotuj(self) -> None:
+        if self.ostatni_plik is None:
+            return
+        self._przycisk_odnotuj.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_DRA_ODNOTUJ,
+            polecenia.odnotuj_zlozenie_dra_kedu,
+            self._okres_pliku,
+            opis=f"Odnotowanie złożenia DRA za {self._okres_pliku}",
+            zlozono=self._pole_zlozono.text().strip(),
+            identyfikator=self._pole_identyfikator.text().strip() or None,
+            oczekiwany_sha256=self.ostatni_plik.sha256,
+        )
+
+    def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
+        if id_polecenia not in (_POL_DRA_KEDU, _POL_DRA_ODNOTUJ):
+            return
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        if id_polecenia == _POL_DRA_ODNOTUJ:
+            self._wynik_odnotowania.setText(
+                f"Odnotowano złożenie ZUS DRA za {self._okres_pliku} (wpis #{wynik} w rejestrze złożeń)."
+            )
+            return
+        assert isinstance(wynik, PlikDraKedu)
+        self._przycisk.setEnabled(True)
+        self.ostatni_plik = wynik
+        self._okres_pliku = wynik.okres
+        self._komunikat.setText(
+            "Plik zapisany i zwalidowany schematem XSD KEDU 5.7. Sprawdź wydruk kontrolny poniżej."
+        )
+        self._sciezka.setText(f"Plik: {wynik.sciezka}")
+        self._sha256.setText(f"SHA-256: {wynik.sha256}")
+        self._wydruk.setPlainText(polecenia.wydruk_kontrolny_dra_kedu(wynik))
+        self._pokaz_wynik(True)
+
+    def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        self._przycisk.setEnabled(True)
+        self.ostatni_plik = None
+        self._okres_pliku = ""
+        notatki = "".join(f" {n}" for n in getattr(wyjatek, "__notes__", ()))
+        self._komunikat.setText(f"Plik DRA nie powstał. {wyjatek}{notatki}")
+        self._sciezka.clear()
+        self._sha256.clear()
+        self._wydruk.clear()
+        self._pokaz_wynik(False)
+        pokaz_blad_domenowy(self, wyjatek)
+
+    def _blad_odnotowania(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        self._przycisk_odnotuj.setEnabled(self.ostatni_plik is not None)
+        self._wynik_odnotowania.setText(f"Wpis nie powstał. {wyjatek}")
+        pokaz_blad_domenowy(self, wyjatek)

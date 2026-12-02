@@ -1,0 +1,722 @@
+"""Ekran „Podatki i deklaracje > Rozliczenie roczne” —
+.
+
+Pełny ekran przez wątek roboczy, wzorem `test_gui_kontrola_miesiaca.py`
+i `test_gui_zamkniecia.py`. Warstwa usług ma własny plik bez Qt
+(`test_uslugi_rozliczenie_roczne.py`) — tutaj sprawdzane jest wyłącznie
+to, co robi OKNO: które stany kontraktu naprawdę mają nośnik na
+ekranie, czy bramka jest wyłączona z powodem, czy potwierdzenie
+zamknięcia roku jest nie do obejścia i czy po mutacji ekran sam się
+odświeża.
+
+## Dlaczego rok testowy jest ROKIEM MINIONYM
+
+`gui.polecenia.pobierz_dane_rozliczenia_rocznego` liczy `dzis` jako
+`date.today` — fakt czasu wykonania, nie dana z formularza, więc test
+nie ma jak go podstawić przez sam ekran. Rok jeszcze trwający zawsze
+daje bramę „rok jeszcze trwa”, czyli przycisk `Przygotuj rozliczenie
+roczne` wyłączony NIEZALEŻNIE od stanu księgi — a wtedy testy
+potwierdzenia zamknięcia roku sprawdzałyby wyłącznie to, że wyłączony
+przycisk nic nie robi. Stąd `ROK = 2025` i jawna asercja
+`_wymagaj_ze_rok_minal` w każdym teście, który na tym polega: gdyby
+ktoś uruchomił bramkę na maszynie z cofniętym zegarem, ma dostać jedno
+czytelne zdanie, a nie sześć niezrozumiałych czerwonych testów.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
+pytestmark = pytest.mark.gui
+
+import sqlite3
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+from PySide6.QtWidgets import QDialog, QPushButton
+
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.gui import polecenia
+from eliczydlo.gui.screens import rozliczenie_roczne as ekran_modul
+from eliczydlo.gui.screens.rozliczenie_roczne import EkranRozliczenieRoczne
+from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
+from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
+from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
+from eliczydlo.uslugi import podatki as uslugi_podatki
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+
+#: Rok MINIONY — patrz docstring modułu.
+ROK = 2025
+
+
+def _wymagaj_ze_rok_minal() -> None:
+    assert date.today() > date(ROK, 12, 31), (
+        f"Ten test zakłada, że rok {ROK} już minął — inaczej brama "
+        "„rok jeszcze trwa” wyłącza przycisk niezależnie od stanu księgi "
+        "i test przestaje sprawdzać to, co miał sprawdzać. Podbij stałą "
+        "`ROK` albo sprawdź zegar maszyny."
+    )
+
+
+def _cfg(tmp_path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa Firma", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
+            "podatnik": {"imie": "Jan", "nazwisko": "Testowy"},
+            "dzialalnosc": {"data_rozpoczecia": date(ROK, 1, 1)},
+            "sciezki": {"eksport": "eksport", "baza_danych": "test.db"},
+            "ksef": {"srodowisko_domyslne": "test"},
+            "podatki": {},
+            "jpk": {},
+        },
+    )
+
+
+def _wpis_kosztowy(conn: sqlite3.Connection, *, miesiac: str) -> None:
+    """Jeden wpis KPIR jako dowód wewnętrzny — wzorem
+    `test_gui_zamkniecia.py::_wpis_kosztowy`. `lp` liczone dynamicznie,
+    bo Lp. 1 zajmuje wpis remanentu początkowego."""
+    nastepny_lp = conn.execute(
+        "SELECT COALESCE(MAX(lp), 0) + 1 FROM kpir_wpis WHERE rok = ?", (ROK,)
+    ).fetchone()[0]
+    conn.execute(
+        """
+        INSERT INTO kpir_wpis (
+            rok, lp, miesiac, data_zdarzenia, kol4_nr_dowodu, kol6_nazwa,
+            kol7_adres, kol8_opis, kol9_wartosc_sprzedanych_towarow,
+            kol10_pozostale_przychody, kol11_razem_przychod,
+            kol12_zakup_towarow, kol13_koszty_uboczne_zakupu,
+            kol14_wynagrodzenia, kol15_pozostale_wydatki,
+            kol16_razem_wydatki, kol17_wolna, kol18_koszty_br, kol19_uwagi,
+            zrodlo_typ, miesiac_zamkniety
+        ) VALUES (?, ?, ?, ?, 'RECZNY/1', 'Dostawca', 'ul. Testowa 1',
+                  'wpis testowy', 0, 0, 0, 100, 0, 0, 0, 100, 0, 0, '',
+                  'dowod_wewnetrzny', 0)
+        """,
+        (ROK, nastepny_lp, miesiac, f"{miesiac}-15"),
+    )
+    conn.commit()
+
+
+def _rok_z_wpisami_bez_domkniecia(conn: sqlite3.Connection) -> None:
+    """Stan 7 kontraktu: księga ma treść, ale grudzień jest otwarty i nie
+    ma remanentu końcowego — brama odmawia z powodem."""
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0")
+    )
+    _wpis_kosztowy(conn, miesiac=f"{ROK}-01")
+
+
+def _rok_gotowy_do_zamkniecia(conn: sqlite3.Connection) -> None:
+    """Rok kompletny wg `waliduj_kompletnosc_roku` — wzorem
+    `test_gui_zamkniecia.py::_rok_gotowy_do_zamkniecia`."""
+    _rok_z_wpisami_bez_domkniecia(conn)
+    for numer_miesiaca in range(1, 13):
+        kpir_zamkniecie.zamknij_miesiac(conn, f"{ROK}-{numer_miesiaca:02d}")
+    kpir_zamkniecie_roku.zapisz_remanent_koncowy(
+        conn, rok=ROK, data_spisu=date(ROK, 12, 31), wartosc=Decimal("0")
+    )
+
+
+def _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj=None):
+    cfg = _cfg(tmp_path)
+    sciezka_bazy = tmp_path / "test.db"
+
+    conn_setup = db.polacz(sciezka_bazy)
+    db.migruj(conn_setup)
+    oznacz_podmiot(conn_setup)
+    if przygotuj is not None:
+        przygotuj(conn_setup)
+    conn_setup.close()
+
+    watek = WatekBazy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    return cfg, watek, sciezka_bazy
+
+
+@pytest.fixture
+def watek_gotowy(qtbot, tmp_path, pomost_zadan):
+    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    yield cfg, watek, sciezka_bazy
+    watek.zatrzymaj()
+    watek.wait()
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+def _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran, rok: int = ROK) -> None:
+    ekran._pole_rok.setText(str(rok))
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_DANE):
+        ekran._pokaz()
+
+
+def _z_dysku(sciezka_bazy, odczyt):
+    """Odczyt stanu bazy ŚWIEŻYM, krótkotrwałym połączeniem — nigdy przez
+    `watek.conn`, który jest wyłączną własnością wątku roboczego (wzorzec
+    z `test_gui_faktury_sprzedaz.py::_z_dysku`)."""
+    conn = db.polacz(sciezka_bazy)
+    try:
+        return odczyt(conn)
+    finally:
+        conn.close()
+
+
+def _statusy(ekran: EkranRozliczenieRoczne) -> list[str]:
+    return [
+        ekran._tabela_pozycji.item(wiersz, 2).text()
+        for wiersz in range(ekran._tabela_pozycji.rowCount())
+    ]
+
+
+# --- stany 3, 4, 7 ----------------------------------------------------
+
+
+def test_stan_3_rok_pusty_pokazuje_zdanie_i_zadnej_pozycji_gotowe(
+    qtbot, watek_gotowy, pomost_zadan
+):
+    """Stan 3 kontraktu: rok bez wpisów w księdze. Sześć pozycji jest
+    widocznych, wszystkie „Wymaga uzupełnienia”, przycisk wyłączony."""
+    _wymagaj_ze_rok_minal()
+    cfg, watek, _ = watek_gotowy
+    ekran = EkranRozliczenieRoczne(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran)
+
+    assert ekran._dane is not None and ekran._dane.pusty is True
+    assert "nie ma z czego powstać" in ekran._komunikat.text()
+    # Sześć realnych wierszy checklisty — nie jest to wielka pusta
+    # tabela, więc zostaje widoczna, bez `PustyStan` (patrz komentarz w
+    # `rozliczenie_roczne.py::__init__` przy `_pusty_stan_pozycji`).
+    assert ekran._stos_pozycji.currentWidget() is ekran._tabela_pozycji
+    assert len(_statusy(ekran)) == len(
+        uslugi_podatki.NAZWY_POZYCJI_LISTY_KONTROLNEJ
+    )
+    assert uslugi_podatki.STATUS_GOTOWE not in _statusy(ekran)
+    assert not ekran._przycisk_przygotuj.isEnabled()
+
+
+def test_ekran_ma_dokladnie_jeden_przycisk_glowny(qtbot, watek_gotowy, pomost_zadan):
+    """dokładnie JEDEN przycisk na ekranie ma
+    `rola="glowny"` — „Przygotuj rozliczenie roczne", cel ekranu."""
+    cfg, watek, _ = watek_gotowy
+    ekran = EkranRozliczenieRoczne(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran)
+
+    glowne = [
+        p for p in ekran.findChildren(QPushButton) if p.property("rola") == "glowny"
+    ]
+    assert len(glowne) == 1, (
+        f"oczekiwano dokładnie 1 przycisku z rola=glowny, jest {len(glowne)}"
+    )
+    assert glowne[0] is ekran._przycisk_przygotuj
+
+
+def test_stan_4_rok_przed_rozpoczeciem_dzialalnosci(qtbot, watek_gotowy, pomost_zadan):
+    """Stan 4 kontraktu — „pusty po filtrze”, inne zdanie niż stan 3."""
+    cfg, watek, _ = watek_gotowy
+    ekran = EkranRozliczenieRoczne(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran, rok=ROK - 1)
+
+    assert ekran._dane is not None and ekran._dane.poza_zakresem is True
+    assert ekran._stos_pozycji.currentWidget() is ekran._pusty_stan_pozycji
+    assert "Działalność nie istniała" in ekran._pusty_stan_pozycji.naglowek()
+    assert ekran._tabela_pozycji.rowCount() == 0
+    assert not ekran._przycisk_przygotuj.isEnabled()
+    assert not ekran._przycisk_zalacznik.isEnabled()
+
+
+def test_stan_7_bramka_wylaczona_z_podanym_powodem_nigdy_ukryta(
+    qtbot, tmp_path, pomost_zadan
+):
+    """MUTACJA-DOWOD: zastąpienie w `_ustaw_stan_przyciskow`
+    warunku `not dane.brama` przez `setVisible(False)` (ukrycie zamiast
+    wyłączenia) albo wyzerowanie `setToolTip` — kontrakt (stan 7) wymaga
+    przycisku WYŁĄCZONEGO Z PODANYM POWODEM, „nigdy ukrytego”, a powód
+    ma stać też w widocznym zdaniu przy przycisku, nie tylko w
+    podpowiedzi wymagającej najechania myszą."""
+    _wymagaj_ze_rok_minal()
+    cfg, watek, _ = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, _rok_z_wpisami_bez_domkniecia
+    )
+    try:
+        ekran = EkranRozliczenieRoczne(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran)
+
+        assert ekran._dane is not None and ekran._dane.pusty is False
+        assert not ekran._przycisk_przygotuj.isEnabled()
+        assert ekran._przycisk_przygotuj.isVisible() or not ekran.isVisible()
+        assert ekran._przycisk_przygotuj.isHidden() is False
+        assert f"grudzień {ROK}" in ekran._brama.text()
+        assert ekran._przycisk_przygotuj.toolTip() == ekran._brama.text()
+        # Karta „Brakujące elementy” niesie obie drogi wyjścia z blokady.
+        etykiety = [
+            ekran._tabela_brakujacych.item(wiersz, 2).text()
+            for wiersz in range(ekran._tabela_brakujacych.rowCount())
+        ]
+        assert "Dodaj remanent końcowy" in etykiety
+        assert "Zamknięcia" in ekran._wskazowka_brakujacych.text()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+# --- stan 5 -----------------------------------------------------------
+
+
+def test_stan_5_blad_odczytu_kasuje_widok_sprzed_bledu(
+    qtbot, tmp_path, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    """MUTACJA-DOWOD: usunięcie z gałęzi `_POL_DANE` w `_blad`
+    wywołania `_wyczysc_widok` albo `_wypelnij_liste_kontrolna_statusem
+    (_BRAK_WARTOSCI)` — na ekranie zostałaby wtedy lista sprzed błędu, z
+    pozycjami niosącymi statusy z POPRZEDNIEGO, udanego biegu. Właściciel
+    patrzący na taką listę nie ma jak odróżnić „sprawdzone i w porządku”
+    od „nie sprawdzone, bo odczyt padł” — a kontrakt (stan 5) nazywa
+    częściową listę NIEDOPUSZCZALNĄ wprost."""
+    _wymagaj_ze_rok_minal()
+    cfg, watek, _ = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, _rok_z_wpisami_bez_domkniecia
+    )
+    try:
+        ekran = EkranRozliczenieRoczne(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran)
+        assert ekran._dane is not None
+        assert uslugi_podatki.STATUS_GOTOWE in _statusy(ekran)
+        assert ekran._kafel_przychody.text() != "—"
+
+        def _wybuchnij(cfg, conn, rok, *, kontekst):
+            raise RuntimeError("baza zwróciła błąd")
+
+        monkeypatch.setattr(
+            polecenia, "pobierz_dane_rozliczenia_rocznego", _wybuchnij
+        )
+
+        ekran._pokaz()
+        qtbot.waitUntil(lambda: len(zapadka_okien_bledu) == 1, timeout=5000)
+
+        assert ekran._dane is None
+        assert ekran._kafel_przychody.text() == "—"
+        assert ekran._kafel_koszty.text() == "—"
+        assert ekran._kafel_dochod.text() == "—"
+        # Lista kontrolna WRACA do „—”: sześć nazw, zero statusów.
+        assert _statusy(ekran) == ["—"] * len(
+            uslugi_podatki.NAZWY_POZYCJI_LISTY_KONTROLNEJ
+        )
+        assert uslugi_podatki.STATUS_GOTOWE not in _statusy(ekran)
+        assert ekran._tabela_zalacznikow.rowCount() == 0
+        assert "Błąd odczytu" in ekran._komunikat.text()
+        assert "nieznany" in ekran._komunikat.text()
+        assert not ekran._przycisk_przygotuj.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+# --- przełączenie podmiotu --------------------------------------------
+
+
+def test_podmiot_zmieniony_czysci_widok(qtbot, tmp_path, pomost_zadan):
+    _wymagaj_ze_rok_minal()
+    cfg, watek, _ = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, _rok_z_wpisami_bez_domkniecia
+    )
+    try:
+        ekran = EkranRozliczenieRoczne(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran)
+        assert ekran._dane is not None
+
+        ekran._podmiot_zmieniony(NIP_TESTOWY)
+
+        assert ekran._dane is None
+        assert ekran._tabela_pozycji.rowCount() == 0
+        # Przełączenie podmiotu to stan NEUTRALNY, nie potwierdzony pusty —
+        # stos zostaje na tabeli, nigdy na `PustyStan`.
+        assert ekran._stos_pozycji.currentWidget() is ekran._tabela_pozycji
+        assert ekran._tabela_brakujacych.rowCount() == 0
+        assert ekran._tabela_zalacznikow.rowCount() == 0
+        assert ekran._kafel_dochod.text() == "—"
+        assert ekran._brama.text() == ""
+        assert ekran._komunikat.text() == ""
+        assert not ekran._przycisk_przygotuj.isEnabled()
+        assert not ekran._przycisk_zalacznik.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+# --- potwierdzenie zamknięcia roku ------------------------------------
+
+
+def _rok_zamkniety_w_bazie(sciezka_bazy) -> bool:
+    return bool(
+        _z_dysku(
+            sciezka_bazy, lambda c: kpir_zamkniecie_roku.czy_rok_zamkniety(c, ROK)
+        )
+    )
+
+
+def test_anulowanie_potwierdzenia_nie_zamyka_roku(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """MUTACJA-DOWOD: usunięcie z `_przygotuj_rozliczenie` bloku
+    `if dialog.exec != QDialog.DialogCode.Accepted: return` (albo
+    zamiana warunku na `== Rejected`) — rok zamykałby się na sam klik, bez
+    zgody. Zamknięcie roku jest nieodwracalne: utrwala sumę kontrolną
+    księgi i po nim żaden wpis nie da się zmienić inaczej niż stornem.
+
+    Test celowo startuje z roku GOTOWEGO do zamknięcia — przycisk jest
+    włączony, więc jedyną rzeczą, która tu powstrzymuje mutację, jest
+    dialog potwierdzenia."""
+    _wymagaj_ze_rok_minal()
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, _rok_gotowy_do_zamkniecia
+    )
+    try:
+        ekran = EkranRozliczenieRoczne(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran)
+        assert ekran._przycisk_przygotuj.isEnabled()
+        assert ekran._brama.text() == ""
+
+        wywolania_zamkniecia: list[int] = []
+        oryginalne_zamknij = polecenia.zamknij_rok
+
+        def _sledz_zamkniecie(cfg, conn, rok, *, kontekst):
+            wywolania_zamkniecia.append(rok)
+            return oryginalne_zamknij(cfg, conn, rok, kontekst=kontekst)
+
+        monkeypatch.setattr(polecenia, "zamknij_rok", _sledz_zamkniecie)
+        monkeypatch.setattr(
+            ekran_modul._PotwierdzZamkniecieRokuDialog,
+            "exec",
+            lambda self: QDialog.DialogCode.Rejected,
+        )
+
+        ekran._przycisk_przygotuj.click()
+        qtbot.wait(200)
+
+        assert wywolania_zamkniecia == []
+        assert _rok_zamkniety_w_bazie(sciezka_bazy) is False
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_potwierdzone_zamkniecie_roku_mutuje_i_odswieza(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """MUTACJA-DOWOD: usunięcie `self._odswiez_po_mutacji` z
+    gałęzi `_POL_ZAMKNIJ_ROK` w `_wynik_gotowy` — baza byłaby zmieniona,
+    ale ekran nadal pokazywałby stan sprzed zamknięcia (brak plakietki
+    „Rok zamknięty”, przycisk wciąż włączony). Licznik wywołań adaptera
+    `pobierz_dane_rozliczenia_rocznego` mierzy to wprost: bez odświeżenia
+    zostaje na 1 i `waitUntil` kończy się realnym `TimeoutError`."""
+    _wymagaj_ze_rok_minal()
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, _rok_gotowy_do_zamkniecia
+    )
+    try:
+        ekran = EkranRozliczenieRoczne(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        wywolania_danych: list[int] = []
+        oryginalne_dane = polecenia.pobierz_dane_rozliczenia_rocznego
+
+        def _sledz_dane(cfg, conn, rok, *, kontekst):
+            wywolania_danych.append(rok)
+            return oryginalne_dane(cfg, conn, rok, kontekst=kontekst)
+
+        monkeypatch.setattr(
+            polecenia, "pobierz_dane_rozliczenia_rocznego", _sledz_dane
+        )
+        monkeypatch.setattr(
+            ekran_modul._PotwierdzZamkniecieRokuDialog,
+            "exec",
+            lambda self: QDialog.DialogCode.Accepted,
+        )
+
+        _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran)
+        assert wywolania_danych == [ROK]
+        assert ekran._przycisk_przygotuj.isEnabled()
+
+        ekran._przycisk_przygotuj.click()
+        qtbot.waitUntil(lambda: _rok_zamkniety_w_bazie(sciezka_bazy), timeout=10000)
+        qtbot.waitUntil(lambda: len(wywolania_danych) == 2, timeout=10000)
+
+        # Stan 8 po odświeżeniu: plakietka z sumą kontrolną, przycisk
+        # wyłączony, ale załączniki nadal wolno dodawać.
+        qtbot.waitUntil(
+            lambda: ekran._dane is not None and ekran._dane.rok_zamkniety,
+            timeout=5000,
+        )
+        assert ekran._plakietka_zamkniecia.isHidden() is False
+        assert "suma kontrolna" in ekran._plakietka_zamkniecia.text()
+        assert ekran._dane is not None and ekran._dane.suma_kontrolna != ""
+        assert not ekran._przycisk_przygotuj.isEnabled()
+        assert ekran._przycisk_zalacznik.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+# --- załączniki --------------------------------------------------------
+
+
+def test_panel_zalacznikow_pokazuje_dokument_z_data_roku(
+    qtbot, tmp_path, pomost_zadan
+):
+    """Panel jest podpięty pod `uslugi.dokumenty.zalaczniki_roku`:
+    dokument z datą w roku pojawia się z nazwą, datą, formatem i
+    rozmiarem; stan pusty ma brzmienie z kontraktu."""
+    _wymagaj_ze_rok_minal()
+    plik = tmp_path / "zestawienie-kosztow.pdf"
+
+    def _przygotuj(conn: sqlite3.Connection) -> None:
+        _rok_z_wpisami_bez_domkniecia(conn)
+        plik.write_bytes(b"z" * 2048)
+        uslugi_dokumenty.zarejestruj_plik(
+            conn,
+            plik,
+            rodzaj="inny",
+            kontekst=kontekst_testowy(),
+            data_dokumentu=f"{ROK}-07-31",
+        )
+
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path, _przygotuj)
+    try:
+        ekran = EkranRozliczenieRoczne(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran)
+
+        assert ekran._tabela_zalacznikow.rowCount() == 1
+        assert ekran._tabela_zalacznikow.item(0, 0).text() == plik.name
+        assert ekran._tabela_zalacznikow.item(0, 1).text() == f"{ROK}-07-31"
+        assert ekran._tabela_zalacznikow.item(0, 2).text() == "PDF"
+        assert ekran._tabela_zalacznikow.item(0, 3).text() == "2 KB"
+        assert ekran._pusty_zalaczniki.text() == ""
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def _liczba_dokumentow(sciezka_bazy) -> int:
+    return int(
+        _z_dysku(
+            sciezka_bazy,
+            lambda c: c.execute("SELECT COUNT(*) FROM dokument").fetchone()[0],
+        )
+    )
+
+
+def test_dodanie_zalacznika_mutuje_baze_i_odswieza_ekran(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """MUTACJA-DOWOD: usunięcie `self._odswiez_po_mutacji` z
+    gałęzi `_POL_ZALACZNIK` w `_wynik_gotowy` — plik wchodziłby do
+    rejestru, a ekran zostawałby na danych sprzed rejestracji. Licznik
+    wywołań adaptera `pobierz_dane_rozliczenia_rocznego` mierzy to
+    wprost (wzorem `test_gui_kontrola_miesiaca
+    .test_oznaczenie_kontroli_z_ekranu_mutuje_i_odswieza`): bez
+    odświeżenia zostaje na 1 i `waitUntil` kończy się realnym
+    `TimeoutError`, a nie cichym przejściem.
+
+    ZAPISANE ŚWIADOMIE, nie przeoczone: liczba wierszy w panelu
+    „Załączniki roczne” po rejestracji NIE rośnie.
+    `gui.polecenia.zarejestruj_zalacznik_roczny` woła `zarejestruj_plik`
+    bez `data_dokumentu`, a `uslugi.dokumenty.zalaczniki_roku`
+    przypisuje dokument do roku wyłącznie po tej kolumnie. Ta asercja
+    jest tu po to, żeby zmiana któregokolwiek z tych dwóch zachowań
+    zapaliła się na czerwono i wróciła do właściciela jako pytanie
+    (patrz „DECYZJA PROJEKTOWA” w `gui/screens/rozliczenie_roczne.py`),
+    a nie przeszła po cichu."""
+    _wymagaj_ze_rok_minal()
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, _rok_z_wpisami_bez_domkniecia
+    )
+    try:
+        ekran = EkranRozliczenieRoczne(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        wywolania_danych: list[int] = []
+        oryginalne_dane = polecenia.pobierz_dane_rozliczenia_rocznego
+
+        def _sledz_dane(cfg, conn, rok, *, kontekst):
+            wywolania_danych.append(rok)
+            return oryginalne_dane(cfg, conn, rok, kontekst=kontekst)
+
+        monkeypatch.setattr(
+            polecenia, "pobierz_dane_rozliczenia_rocznego", _sledz_dane
+        )
+
+        plik = tmp_path / "nowy-zalacznik.pdf"
+        plik.write_bytes(b"nowy zalacznik")
+        # `QFileDialog` nie jest łapany przez `zapadka_okien_bledu`
+        # (conftest łata wyłącznie `QMessageBox`) — bez tego podstawienia
+        # bieg bezekranowy stanąłby na prawdziwym oknie wyboru pliku.
+        monkeypatch.setattr(
+            ekran_modul.QFileDialog,
+            "getOpenFileName",
+            staticmethod(lambda *a, **k: (str(plik), "")),
+        )
+
+        _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran)
+        assert wywolania_danych == [ROK]
+        assert _liczba_dokumentow(sciezka_bazy) == 0
+        assert ekran._przycisk_zalacznik.isEnabled()
+
+        ekran._przycisk_zalacznik.click()
+        qtbot.waitUntil(lambda: _liczba_dokumentow(sciezka_bazy) == 1, timeout=5000)
+        qtbot.waitUntil(lambda: len(wywolania_danych) == 2, timeout=5000)
+
+        assert ekran._tabela_zalacznikow.rowCount() == 0
+        assert ekran._pusty_zalaczniki.text() == "Nie dodano żadnego załącznika rocznego."
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_duplikat_zalacznika_jest_komunikatem_a_nie_awaria(
+    qtbot, tmp_path, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    """MUTACJA-DOWOD: usunięcie z `_blad` gałęzi
+    `isinstance(wyjatek, DuplikatDokumentuError)` — ten sam plik dodany
+    drugi raz otwierałby okno BŁĘDU DOMENOWEGO (ikona ostrzeżenia, tytuł
+    „DuplikatDokumentuError”), czyli program zgłaszałby usterkę tam,
+    gdzie stan bazy jest poprawny: plik już jest w rejestrze, kontrakt
+    (tabela „Akcje”) nazywa to komunikatem, nie awarią."""
+    _wymagaj_ze_rok_minal()
+    plik = tmp_path / "juz-jest.pdf"
+
+    def _przygotuj(conn: sqlite3.Connection) -> None:
+        _rok_z_wpisami_bez_domkniecia(conn)
+        plik.write_bytes(b"te same bajty")
+        uslugi_dokumenty.zarejestruj_plik(
+            conn, plik, rodzaj="inny", kontekst=kontekst_testowy()
+        )
+
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, _przygotuj
+    )
+    try:
+        ekran = EkranRozliczenieRoczne(cfg, watek)
+        qtbot.addWidget(ekran)
+        monkeypatch.setattr(
+            ekran_modul.QFileDialog,
+            "getOpenFileName",
+            staticmethod(lambda *a, **k: (str(plik), "")),
+        )
+
+        _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran)
+        assert _liczba_dokumentow(sciezka_bazy) == 1
+
+        ekran._przycisk_zalacznik.click()
+        qtbot.waitUntil(
+            lambda: any(
+                w.metoda == "information" for w in zapadka_okien_bledu.statyczne
+            ),
+            timeout=5000,
+        )
+
+        # Okno BŁĘDU (`.exec` na instancji `QMessageBox`) nie padło ani razu.
+        assert list(zapadka_okien_bledu) == []
+        komunikat = [
+            w for w in zapadka_okien_bledu.statyczne if w.metoda == "information"
+        ][-1]
+        assert "już jest" in komunikat.tytul.lower()
+        assert _liczba_dokumentow(sciezka_bazy) == 1
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+# --- stan 1 (ładowanie) -----------------------------------------------
+
+
+def test_stan_1_ladowanie_pokazuje_szesc_pozycji_sprawdzam(
+    qtbot, watek_gotowy, pomost_zadan
+):
+    """MUTACJA-DOWOD: usunięcie z `_zlec_dane` wywołania
+    `_ustaw_ladowanie(rok)` — między kliknięciem „Pokaż” a odpowiedzią z
+    wątku bazy na ekranie zostawałaby POPRZEDNIA odpowiedź, wyglądająca
+    jak bieżąca. Kontrakt (stan 1) wymaga kafli „—” i sześciu pozycji w
+    stanie „sprawdzam…”."""
+    cfg, watek, _ = watek_gotowy
+    ekran = EkranRozliczenieRoczne(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    ekran._pole_rok.setText(str(ROK))
+    # Bez czekania na odpowiedź: stan 1 to dokładnie chwila PRZED nią.
+    ekran._ustaw_ladowanie(ROK)
+
+    assert ekran._dane is None
+    assert ekran._kafel_przychody.text() == "—"
+    assert _statusy(ekran) == ["sprawdzam…"] * len(
+        uslugi_podatki.NAZWY_POZYCJI_LISTY_KONTROLNEJ
+    )
+    assert not ekran._przycisk_przygotuj.isEnabled()
+    assert not ekran._przycisk_zalacznik.isEnabled()
+
+
+def test_brak_roku_pokazuje_ostrzezenie_nie_wysyla_zlecenia(
+    qtbot, watek_gotowy, pomost_zadan, zapadka_okien_bledu
+):
+    """Puste pole „Rok rozliczeniowy” nie ma prawa pójść do wątku bazy —
+    `int("")` wybuchłby dopiero po drugiej stronie granicy, jako błąd
+    techniczny zamiast prośby o uzupełnienie pola."""
+    cfg, watek, _ = watek_gotowy
+    ekran = EkranRozliczenieRoczne(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    liczba_przed = len(pomost_zadan.wyniki)
+    ekran._pokaz()
+    qtbot.wait(50)
+
+    assert len(pomost_zadan.wyniki) == liczba_przed
+    assert [w.metoda for w in zapadka_okien_bledu.statyczne] == ["warning"]
+
+
+def test_nieliczbowy_rok_pokazuje_ostrzezenie_nie_wysyla_zlecenia(
+    qtbot, watek_gotowy, pomost_zadan, zapadka_okien_bledu
+):
+    cfg, watek, _ = watek_gotowy
+    ekran = EkranRozliczenieRoczne(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    ekran._pole_rok.setText("dwa tysiące")
+    liczba_przed = len(pomost_zadan.wyniki)
+    ekran._pokaz()
+    qtbot.wait(50)
+
+    assert len(pomost_zadan.wyniki) == liczba_przed
+    assert [w.metoda for w in zapadka_okien_bledu.statyczne] == ["warning"]

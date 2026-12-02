@@ -1,0 +1,19 @@
+"""Entrypoint: `python -m eliczydlo.gui` (docelowo `pythonw.exe -m
+eliczydlo.gui` bez okna konsoli,). Nic poza wywołaniem
+`aplikacja.uruchom` — cała logika startu (log, `excepthook`, wątek
+bazy, ekran awaryjny) mieszka w `gui/aplikacja.py`, żeby dało się ją
+przetestować bez uruchamiania modułu jako skryptu."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+# src/ na sys.path — ten sam wzorzec co eliczydlo/__main__.py (CLI),
+# żeby `python -m eliczydlo.gui` działało bez instalacji edytowalnej.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from eliczydlo.gui.aplikacja import uruchom  # noqa: E402 — po sys.path.insert celowo
+
+if __name__ == "__main__":
+    sys.exit(uruchom())

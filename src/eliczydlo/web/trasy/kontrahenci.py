@@ -1,0 +1,235 @@
+"""Kontrahenci (ekran `kontrahenci`,): lista z cache, sprawdzenie NIP na
+białej liście VAT, „Do zapłaty — rachunki do sprawdzenia” i audyt rachunków.
+
+Odczyt idzie przez te same adaptery co okno. Dwie operacje wymagają sieci
+(wl-api.mf.gov.pl), więc strona ich nie wykonuje: trasa tylko ZLECA
+zadanie kolejki (`kontrahent_sprawdz`, `rachunek_dostawcy_sprawdz`) z
+jednorazowym tokenem, a stan zadania odpytuje
+`GET /zadania/{token}`. Dane do zlecenia „rachunek” (NIP dostawcy, kwota
+brutto) trasa bierze z listy faktur do sprawdzenia, nigdy z formularza:
+formularz podaje tylko numer faktury i numer rachunku z dokumentu.
+
+Brak łączności z MF nie zasłania reszty ekranu: lista kontrahentów,
+„Do zapłaty”, audyt rachunków i historia pochodzą z lokalnej bazy.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from typing import Any
+
+from fastapi import APIRouter, Form, HTTPException, Request
+from fastapi.responses import Response
+
+from eliczydlo.klienci import polecenia
+from eliczydlo.uslugi import kolejka
+from eliczydlo.web import operacje
+from eliczydlo.web.ekrany import Ekran, otworz, strona_ekranu
+from eliczydlo.web.formaty import kwota, tekst
+from eliczydlo.web.operacje import sprawdz_token
+from eliczydlo.web.trasy.zadania import fragment_zadania
+from eliczydlo.web.wynik_operacji import liczba_calkowita
+
+router = APIRouter()
+EKRAN = Ekran(klucz="kontrahenci", sciezka="/kontrahenci")
+
+#: Próg „zweryfikowany dawno” z okna (`gui.model_kontrahenci`): biała lista
+#: jest wiążąca na dzień TRANSAKCJI, nie na dzień zapisu, więc stary zapis
+#: trzeba sprawdzić ponownie przed kolejną fakturą.
+PROG_PRZESTARZALY_DNI = 30
+
+#: Etykiety stanu rachunku — te same trzy wartości co
+#: `uslugi.bank.WierszRachunku.biala_lista_status` i okno.
+ETYKIETY_STANU_RACHUNKU = {
+    "zweryfikowany": "Zweryfikowany",
+    "poza_weryfikacja": "Poza wykazem",
+    "niesprawdzony": "Niesprawdzony (błąd zapytania)",
+}
+
+#: Rodzaj plakietki stanu rachunku na stronie (zielona / czerwona / pomarańczowa).
+RODZAJE_STANU_RACHUNKU = {"zweryfikowany": "ok", "poza_weryfikacja": "blad", "niesprawdzony": "uwaga"}
+
+#: Rodzaj plakietki statusu VAT kontrahenta; inny napis (np. „(nieznany)”) zostaje neutralny.
+RODZAJE_STATUSU_VAT = {"Czynny": "ok", "Zwolniony": "info", "Niezarejestrowany": "blad"}
+
+
+def tekst_daty(data_zapisu: str, dzisiaj: date) -> tuple[str, bool]:
+    """`("2026-03-01 (30 dni temu)", przestarzaly)` jak w oknie; zapis,
+    którego nie da się odczytać jako daty, zostaje bez dopisku."""
+    try:
+        dni = (dzisiaj - date.fromisoformat(data_zapisu)).days
+    except ValueError:
+        return data_zapisu, False
+    if dni <= 0:
+        return f"{data_zapisu} (dziś)", False
+    return f"{data_zapisu} ({dni} dni temu)", dni > PROG_PRZESTARZALY_DNI
+
+
+@router.get("/kontrahenci")
+def kontrahenci(request: Request) -> Response:
+    with otworz(request, EKRAN) as kon:
+        dzisiaj = kon.teraz.date()
+        okres = dzisiaj.strftime("%Y-%m")
+        kontekst = kon.kontekst("kontrahenci")
+        lista = polecenia.pobierz_kontrahentow(kon.cfg, kon.conn, kontekst=kontekst)
+        do_zaplaty = polecenia.pobierz_faktury_do_sprawdzenia_rachunku(kon.cfg, kon.conn, kontekst=kontekst)
+        wiersze = polecenia.pobierz_wiersze_kontrahentow(kon.cfg, kon.conn, kontekst=kontekst)
+        sprawdzone, ostrzezenie, niesprawdzone = polecenia.pobierz_liczniki_bialej_listy(
+            kon.cfg, kon.conn, kontekst=kontekst, okres=okres
+        )
+        widok_listy = []
+        for k in lista:
+            data, przestarzaly = tekst_daty(k.data_zapisu, dzisiaj)
+            widok_listy.append(
+                {
+                    "nip": k.nip,
+                    "nazwa": k.nazwa or "",
+                    "adres": k.adres,
+                    "status_vat": k.status_vat or "(nieznany)",
+                    "status_rodzaj": RODZAJE_STATUSU_VAT.get(k.status_vat or "", "neutralny"),
+                    "data": data,
+                    "przestarzaly": przestarzaly,
+                }
+            )
+        widok_do_zaplaty = [
+            {
+                "id": str(f.faktura_zakupu_id),
+                "faktura": f.numer_faktury,
+                "dostawca": f.sprzedawca_nazwa,
+                "nip": f.sprzedawca_nip,
+                "brutto": kwota(f.brutto),
+                "wystawiona": f.data_wystawienia,
+                "token": operacje.nowy_token(),
+            }
+            for f in do_zaplaty
+        ]
+        rachunki = [
+            {
+                "nip": w.nip,
+                "nazwa": w.nazwa or "",
+                "rachunek": r.rachunek,
+                "stan": ETYKIETY_STANU_RACHUNKU.get(r.stan, r.stan),
+                "stan_rodzaj": RODZAJE_STANU_RACHUNKU.get(r.stan, "neutralny"),
+                "data": r.data_sprawdzenia,
+            }
+            for w in wiersze
+            for r in w.rachunki
+        ]
+    return strona_ekranu(
+        request,
+        kon,
+        "kontrahenci/lista.html",
+        {
+            "okres": okres,
+            "dzisiaj": dzisiaj.isoformat(),
+            "liczniki": {
+                "sprawdzone": str(sprawdzone),
+                "ostrzezenie": str(ostrzezenie),
+                "niesprawdzone": str(niesprawdzone),
+            },
+            "kontrahenci": widok_listy,
+            "sa_przestarzale": any(k["przestarzaly"] for k in widok_listy),
+            "do_zaplaty": widok_do_zaplaty,
+            "rachunki": rachunki,
+            "token_nip": operacje.nowy_token(),
+        },
+    )
+
+
+@router.get("/kontrahenci/historia")
+def historia(request: Request, nip: str = "", rachunek: str = "") -> Response:
+    nip = nip.strip()
+    rachunek = rachunek.strip()
+    if not nip or not rachunek:
+        raise HTTPException(status_code=400, detail="Podaj NIP i numer rachunku.")
+    with otworz(request, EKRAN) as kon:
+        wpisy = polecenia.pobierz_historie_weryfikacji_rachunku(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("kontrahenci: historia weryfikacji"), nip=nip, rachunek=rachunek
+        )
+        widok = []
+        for w in wpisy:
+            if w.przypisany is None:
+                stan, rodzaj = f"BŁĄD zapytania: {w.blad or 'nieznany'}", "uwaga"
+            elif w.przypisany:
+                stan, rodzaj = "w wykazie (zweryfikowany)", "ok"
+            else:
+                stan, rodzaj = "POZA wykazem", "blad"
+            widok.append(
+                {"data": w.data_sprawdzenia, "stan": stan, "stan_rodzaj": rodzaj, "request_id": tekst(w.request_id)}
+            )
+    return strona_ekranu(
+        request,
+        kon,
+        "kontrahenci/historia.html",
+        {"nip": nip, "rachunek": rachunek, "wpisy": widok},
+    )
+
+
+def _blad_zlecenia(request: Request, blad: kolejka.KolejkaError) -> Response:
+    status = 409 if isinstance(blad, kolejka.KonfliktTokenuError) else 400
+    return fragment_zadania(request, None, blad=str(blad), status=status)
+
+
+@router.post("/kontrahenci/sprawdz-nip")
+def sprawdz_nip(request: Request, token_operacji: str = Form(""), nip: str = Form("")) -> Response:
+    token = sprawdz_token(token_operacji)
+    nip = nip.strip()
+    if not nip:
+        return fragment_zadania(request, None, blad="Podaj NIP przed sprawdzeniem.", status=400)
+    with otworz(request, EKRAN) as kon:
+        try:
+            zadanie = kolejka.zlec(
+                kon.conn,
+                token,
+                "kontrahent_sprawdz",
+                {"nip": nip, "na_dzien": kon.teraz.date().isoformat()},
+                kontekst=kon.kontekst(f"strona: sprawdzenie kontrahenta {nip} na białej liście"),
+            )
+        except kolejka.KolejkaError as blad:
+            return _blad_zlecenia(request, blad)
+    return fragment_zadania(request, zadanie)
+
+
+@router.post("/kontrahenci/sprawdz-rachunek")
+def sprawdz_rachunek(
+    request: Request,
+    token_operacji: str = Form(""),
+    faktura_zakupu_id: str = Form(""),
+    rachunek: str = Form(""),
+) -> Response:
+    token = sprawdz_token(token_operacji)
+    faktura_id = liczba_calkowita(faktura_zakupu_id, "faktura")
+    rachunek = rachunek.strip()
+    if not rachunek:
+        # Wykaz odpowiada o KONKRETNY numer, na który ma iść przelew.
+        return fragment_zadania(request, None, blad="Wpisz numer rachunku z faktury.", status=400)
+    with otworz(request, EKRAN) as kon:
+        do_sprawdzenia: dict[int, Any] = {
+            f.faktura_zakupu_id: f
+            for f in polecenia.pobierz_faktury_do_sprawdzenia_rachunku(
+                kon.cfg, kon.conn, kontekst=kon.kontekst("kontrahenci: faktura do sprawdzenia rachunku")
+            )
+        }
+        faktura = do_sprawdzenia.get(faktura_id)
+        if faktura is None:
+            return fragment_zadania(
+                request, None, blad="Tej faktury nie ma na liście do sprawdzenia rachunku.", status=404
+            )
+        try:
+            zadanie = kolejka.zlec(
+                kon.conn,
+                token,
+                "rachunek_dostawcy_sprawdz",
+                {
+                    "nip": faktura.sprzedawca_nip,
+                    "rachunek": rachunek,
+                    "faktura_zakupu_id": faktura.faktura_zakupu_id,
+                    "kwota": str(faktura.brutto),
+                },
+                kontekst=kon.kontekst(
+                    f"strona: sprawdzenie rachunku dostawcy przed zapłatą faktury {faktura.numer_faktury}"
+                ),
+            )
+        except kolejka.KolejkaError as blad:
+            return _blad_zlecenia(request, blad)
+    return fragment_zadania(request, zadanie)

@@ -1,0 +1,584 @@
+"""Zeznanie PIT-36L w XML.
+
+Dwa poziomy: generator na `DaneRoczneP36L` zbudowanym ręcznie (bez bazy,
+oba warianty schematu) i usługa `uslugi.podatki.zeznanie_pit36l_xml` na
+bazie testowej roku 2026 (start 14.07.2026), porównywana bajtowo ze złotym
+plikiem. Złote pliki są jawnie syntetyczne (`*_syntetyczny.xml`)."""
+
+from __future__ import annotations
+
+import hashlib
+import sqlite3
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+from lxml import etree
+
+from eliczydlo.__main__ import main
+from eliczydlo.core import config as core_config
+from eliczydlo.core import db
+from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE, KonfiguracjaError
+from eliczydlo.core.xsd import WalidatorXSD
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import zamkniecie, zamkniecie_roku
+from eliczydlo.podatki import pit36l_roczny, pit36l_xml, wplaty
+from eliczydlo.podatki.pit36l_roczny import DaneRoczneP36L
+from eliczydlo.podatki.wzory_pit36l import BrakWzoruDlaRokuError, wzor_dla_roku
+from eliczydlo.uslugi import podatki as uslugi_podatki
+from tests.conftest import REPO_ROOT
+
+_GOLDEN = REPO_ROOT / "src" / "tests" / "golden"
+_GOLDEN_2025 = _GOLDEN / "PIT-36L_2025_syntetyczny.xml"
+_GOLDEN_2026 = _GOLDEN / "PIT-36L_2026_syntetyczny.xml"
+_DZIS = date(2027, 3, 15)
+_D = Decimal
+
+_PODATNIK = pit36l_xml.DanePodatnika(
+    nip="1122003017",
+    imie="Jan",
+    nazwisko="Testowy",
+    data_urodzenia=date(1990, 1, 1),
+    kod_urzedu="0202",
+)
+
+
+def _dane(rok: int, **nadpisz: Decimal) -> DaneRoczneP36L:
+    """Rok jawnie syntetyczny, policzony ręcznie:
+    dochód 60 000,00 − 10 000,50 = 49 999,50; odliczenie 2 450,00;
+    podstawa 47 549,50 -> 47 550; podatek 47 550 × 19 % = 9 034,50 -> 9 035;
+    zaliczki należne 5 × 1 807 = 9 035, zapłacone 5 × 1 600 = 8 000;
+    do zapłaty 9 035 − 8 000 = 1 035."""
+    pola: dict[str, Decimal] = dict(
+        przychod_roczny=_D("60000.00"),
+        koszty_roczne=_D("10000.50"),
+        remanent_poczatkowy=_D("0"),
+        remanent_koncowy=_D("0"),
+        korekta_remanentowa=_D("0"),
+        dochod_roczny=_D("49999.50"),
+        skladka_zdrowotna_roczna=_D("3000.00"),
+        skladka_zdrowotna_zaplacona_w_roku=_D("2450.00"),
+        odliczenie_skladki_zdrowotnej=_D("2450.00"),
+        podstawa_opodatkowania=_D("47550"),
+        podatek_nalezny_roczny=_D("9035"),
+        zaliczki_nalezne_rocznie=_D("9035"),
+        zaliczki_zaplacone_rocznie=_D("8000"),
+        kwota_do_doplaty=_D("1035"),
+    )
+    pola.update(nadpisz)
+    return DaneRoczneP36L(rok=rok, **pola)
+
+
+def _zaliczki() -> list[pit36l_xml.ZaliczkaMiesiaca]:
+    return [pit36l_xml.ZaliczkaMiesiaca(m, _D("1807"), _D("1600")) for m in range(8, 13)]
+
+
+def _xml_recznie(rok: int) -> bytes:
+    poz = pit36l_xml.pozycje(_dane(rok), _zaliczki(), stawka_pit=_D("0.19"))
+    return pit36l_xml.buduj_xml(poz, _PODATNIK, wzor_dla_roku(rok), katalog_xsd=SCHEMATY_XSD_DOMYSLNE)
+
+
+def _wartosc(xml: bytes, poz: str, *, pitb: bool = False) -> Decimal:
+    drzewo = etree.fromstring(xml)
+    sciezka = "{*}Zalaczniki/*/{*}PozycjeSzczegolowe" if pitb else "{*}PozycjeSzczegolowe"
+    wezly = drzewo.findall(f"{sciezka}/{{*}}{poz}")
+    assert len(wezly) == 1, poz
+    return Decimal(wezly[0].text)
+
+
+# --- generator na danych zbudowanych w teście ---------------------
+
+
+@pytest.mark.parametrize("rok", [2025, 2026])
+def test_dane_z_testu_przechodza_xsd_wzoru_roku(rok: int):
+    xml = _xml_recznie(rok)
+    wzor = wzor_dla_roku(rok)
+
+    wynik = WalidatorXSD(SCHEMATY_XSD_DOMYSLNE / wzor.plik_xsd).waliduj(xml)
+    assert wynik.ok, wynik.bledy
+    assert etree.QName(etree.fromstring(xml)).namespace == wzor.przestrzen_nazw
+
+
+def test_pozycje_rowne_polom_danych_rocznych():
+    xml = _xml_recznie(2025)
+    dane = _dane(2025)
+
+    assert _wartosc(xml, "P_28") == dane.przychod_roczny
+    assert _wartosc(xml, "P_29") == dane.koszty_roczne
+    assert _wartosc(xml, "P_30") == dane.dochod_roczny
+    assert _wartosc(xml, "P_41") == dane.odliczenie_skladki_zdrowotnej
+    assert _wartosc(xml, "P_73") == dane.podstawa_opodatkowania
+    assert _wartosc(xml, "P_74") == _D("9034.50")
+    assert _wartosc(xml, "P_81") == dane.podatek_nalezny_roczny
+    assert _wartosc(xml, "P_82") == dane.zaliczki_nalezne_rocznie
+    assert _wartosc(xml, "P_32") == dane.zaliczki_nalezne_rocznie
+    assert _wartosc(xml, "P_115") == dane.zaliczki_nalezne_rocznie
+    assert _wartosc(xml, "P_136") == dane.zaliczki_zaplacone_rocznie
+    assert _wartosc(xml, "P_137") == dane.zaliczki_zaplacone_rocznie
+    assert _wartosc(xml, "P_145") == dane.kwota_do_doplaty
+    assert _wartosc(xml, "P_83") == _D("0")
+    # Miesiące: VIII = P_110 / P_131, XII = P_114 / P_135; I–VII bez pozycji.
+    assert _wartosc(xml, "P_110") == _D("1807")
+    assert _wartosc(xml, "P_135") == _D("1600")
+    assert not etree.fromstring(xml).findall("{*}PozycjeSzczegolowe/{*}P_85")
+    # PIT/B: P_7–P_9, łącznie P_22–P_24 i P_30–P_32 (grosze, nie złote).
+    for poz in ("P_7", "P_22", "P_30"):
+        assert _wartosc(xml, poz, pitb=True) == dane.przychod_roczny
+    for poz in ("P_8", "P_23", "P_31"):
+        assert _wartosc(xml, poz, pitb=True) == dane.koszty_roczne
+    for poz in ("P_9", "P_24", "P_32"):
+        assert _wartosc(xml, poz, pitb=True) == dane.dochod_roczny
+
+
+def test_nadplata_idzie_do_p146_i_p84():
+    dane = _dane(
+        2026,
+        zaliczki_nalezne_rocznie=_D("10000"),
+        zaliczki_zaplacone_rocznie=_D("10000"),
+        kwota_do_doplaty=_D("-965"),
+    )
+    zaliczki = [pit36l_xml.ZaliczkaMiesiaca(m, _D("2000"), _D("2000")) for m in range(8, 13)]
+    poz = pit36l_xml.pozycje(dane, zaliczki, stawka_pit=_D("0.19"))
+    xml = pit36l_xml.buduj_xml(poz, _PODATNIK, wzor_dla_roku(2026), katalog_xsd=SCHEMATY_XSD_DOMYSLNE)
+
+    assert _wartosc(xml, "P_84") == _D("965")
+    assert _wartosc(xml, "P_146") == _D("965")
+    assert not etree.fromstring(xml).findall("{*}PozycjeSzczegolowe/{*}P_145")
+
+
+# --- determinizm i złoty plik ---------------------------------------
+
+
+def test_dwa_przebiegi_bajt_w_bajt_i_zloty_plik_2025():
+    assert _xml_recznie(2025) == _xml_recznie(2025)
+    assert _xml_recznie(2025) == _GOLDEN_2025.read_bytes()
+
+
+# --- odmowy generatora ------------------------------------------------------
+
+
+def test_korekta_remanentowa_odmowa():
+    dane = _dane(2026, remanent_koncowy=_D("500"), korekta_remanentowa=_D("500"))
+    with pytest.raises(pit36l_xml.ZeznanieNieobslugiwaneError, match="korektę remanentową"):
+        pit36l_xml.pozycje(dane, _zaliczki(), stawka_pit=_D("0.19"))
+
+
+def test_strata_odmowa():
+    dane = _dane(2026, koszty_roczne=_D("70000.00"), dochod_roczny=_D("-10000.00"))
+    with pytest.raises(pit36l_xml.ZeznanieNieobslugiwaneError, match="stratą"):
+        pit36l_xml.pozycje(dane, _zaliczki(), stawka_pit=_D("0.19"))
+
+
+def test_suma_zaliczek_miesiecznych_inna_niz_narastajaca_odmowa():
+    zaliczki = _zaliczki()
+    zaliczki[0] = pit36l_xml.ZaliczkaMiesiaca(8, _D("1900"), _D("1600"))
+    with pytest.raises(pit36l_xml.ZeznanieNieobslugiwaneError, match="poz. 115"):
+        pit36l_xml.pozycje(_dane(2026), zaliczki, stawka_pit=_D("0.19"))
+
+
+def test_zaplacona_zaliczka_z_groszami_odmowa():
+    zaliczki = _zaliczki()
+    zaliczki[0] = pit36l_xml.ZaliczkaMiesiaca(8, _D("1807"), _D("1599.50"))
+    zaliczki[1] = pit36l_xml.ZaliczkaMiesiaca(9, _D("1807"), _D("1600.50"))
+    with pytest.raises(pit36l_xml.ZeznanieNieobslugiwaneError, match="grosze"):
+        pit36l_xml.pozycje(_dane(2026), zaliczki, stawka_pit=_D("0.19"))
+
+
+def test_xml_niezgodny_z_xsd_odmowa():
+    poz = pit36l_xml.pozycje(_dane(2026), _zaliczki(), stawka_pit=_D("0.19"))
+    zly = pit36l_xml.DanePodatnika("123", "Jan", "Testowy", date(1990, 1, 1), "0202")
+    with pytest.raises(pit36l_xml.ZeznanieNiezgodneZSchematemError, match="nie przechodzi"):
+        pit36l_xml.buduj_xml(poz, zly, wzor_dla_roku(2026), katalog_xsd=SCHEMATY_XSD_DOMYSLNE)
+
+
+# --- rok bez wzoru ------------------------------------------------------
+
+
+@pytest.mark.parametrize("rok", [2024, 2027])
+def test_rok_bez_wzoru_odmowa(rok: int):
+    with pytest.raises(BrakWzoruDlaRokuError, match=f"za rok {rok}"):
+        wzor_dla_roku(rok)
+
+
+# --- usługa na bazie testowej ------------------------------
+
+
+def _config(tmp_path: Path, *, bez: str | None = None) -> Path:
+    """Config JDG; `bez` pomija jedną linię (klucz), żeby sprawdzić odmowę."""
+    linie = {
+        "data_urodzenia": 'data_urodzenia = "1990-01-01"\n',
+        "adres_zamieszkania": 'adres_zamieszkania = "ul. Testowa 1, 00-001 Testowo"\n',
+        "kod_urzedu_skarbowego": 'kod_urzedu_skarbowego = "0202"\n',
+    }
+    if bez is not None:
+        linie[bez] = ""
+    (tmp_path / "dane").mkdir(exist_ok=True)
+    plik = tmp_path / "config.toml"
+    plik.write_text(
+        "[baza]\nmigracja_przy_starcie = true\n\n"
+        '[harmonogram]\nsystem = "schtasks"\n\n'
+        '[firma]\nnip = "1122003017"\nnazwa = "Testowa"\nforma_prawna = "jdg"\n\n'
+        '[podatnik]\nimie = "Jan"\nnazwisko = "Testowy"\n'
+        + linie["data_urodzenia"]
+        + 'email = "test@example.com"\n'
+        + linie["adres_zamieszkania"]
+        + "\n[dzialalnosc]\ndata_rozpoczecia = 2026-07-14\n\n"
+        '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\nbiezace = "biezace"\n\n'
+        "[jpk]\n" + linie["kod_urzedu_skarbowego"],
+        encoding="utf-8",
+    )
+    return plik
+
+
+def _przychod(conn: sqlite3.Connection, miesiac: str, kwota: str, nr: int) -> None:
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2026,
+        miesiac=miesiac,
+        data_zdarzenia=date.fromisoformat(f"{miesiac}-10"),
+        nip_kontrahenta="9990001122",
+        nazwa_kontrahenta="Kontrahent",
+        opis=f"Faktura {nr}",
+        kwota_netto=Decimal(kwota),
+        nip_pracodawcow=[],
+    )
+
+
+def _zbuduj_rok_2026(conn: sqlite3.Connection) -> None:
+    """Rok 2026 od 13.07: przychód co miesiąc (rośnie zaliczka narastająca),
+    koszt 1 000 zł w sierpniu, remanenty zerowe, składka zapłacona w 2026
+    za VII–XI, zaliczki zapłacone za VII–XI (grudniowe — w 2027, poza
+    ewidencją tego testu)."""
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml
+        ) VALUES ('9999999999-20260805-ABCDEF123456-A1', 'FZ/1', '1112223344',
+                  'Dostawca', '1122003017', '2026-08-05', '2026-08-05', '2026-08-05',
+                  '2026-08-05', '1000.00', '230.00', '1230.00', 'PLN', 'x.xml')
+        """
+    )
+    conn.commit()
+    kpir_model.zaksieguj_fakture_zakupu(
+        conn, db.wymagany_lastrowid(cur), miesiac="2026-08", kolumna_kosztu="15"
+    )
+    for nr, (miesiac, kwota) in enumerate(
+        [
+            ("2026-07", "4000.00"),
+            ("2026-08", "6000.00"),
+            ("2026-09", "8000.00"),
+            ("2026-10", "8000.00"),
+            ("2026-11", "9000.00"),
+            ("2026-12", "9500.00"),
+        ],
+        start=1,
+    ):
+        _przychod(conn, miesiac, kwota, nr)
+    for m in range(7, 13):
+        zamkniecie.zamknij_miesiac(conn, f"2026-{m:02d}")
+    zamkniecie_roku.zapisz_remanent_koncowy(
+        conn, rok=2026, data_spisu=date(2026, 12, 31), wartosc=Decimal("0")
+    )
+    for m in range(7, 12):
+        wplaty.zapisz(
+            conn,
+            rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+            data_wplaty=date(2026, m + 1, 20),
+            okres=f"2026-{m:02d}",
+            kwota=Decimal("432.54"),
+        )
+        wplaty.zapisz(
+            conn,
+            rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+            data_wplaty=date(2026, m + 1, 20),
+            okres=f"2026-{m:02d}",
+            kwota=Decimal("700"),
+        )
+
+
+@pytest.fixture
+def jdg(tmp_path: Path):
+    cfg = core_config.wczytaj(sciezka_config=_config(tmp_path))
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    db.migruj(conn)
+    yield cfg, conn
+    conn.close()
+
+
+def test_usluga_2026_xsd_zloty_plik_i_zapis(jdg):
+    cfg, conn = jdg
+    _zbuduj_rok_2026(conn)
+
+    wynik = uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
+
+    sciezka = cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36l.xml"
+    assert wynik.sciezka == sciezka
+    assert sciezka.read_bytes() == wynik.xml
+    assert wynik.sha256 == hashlib.sha256(sciezka.read_bytes()).hexdigest()
+    assert WalidatorXSD(SCHEMATY_XSD_DOMYSLNE / "PIT-36L(21)_v2-0E_schemat.xsd").waliduj(
+        wynik.xml
+    ).ok
+    assert wynik.xml == _GOLDEN_2026.read_bytes()
+
+    # Kwoty z jednego źródła: `pit36l_roczny.wylicz` na tej samej bazie.
+    dane = pit36l_roczny.wylicz(conn, 2026)
+    assert _wartosc(wynik.xml, "P_28") == dane.przychod_roczny == _D("44500.00")
+    assert _wartosc(wynik.xml, "P_29") == dane.koszty_roczne == _D("1000.00")
+    assert _wartosc(wynik.xml, "P_81") == dane.podatek_nalezny_roczny
+    assert _wartosc(wynik.xml, "P_136") == dane.zaliczki_zaplacone_rocznie == _D("3500")
+    # Lipiec (start działalności) = P_109 / P_130; I–VI bez pozycji.
+    assert _wartosc(wynik.xml, "P_130") == _D("700")
+    assert wynik.adres_zamieszkania == "ul. Testowa 1, 00-001 Testowo"
+    assert wynik.podatnik.kod_urzedu == "0202"
+
+
+def test_usluga_dwa_przebiegi_te_same_bajty(jdg):
+    cfg, conn = jdg
+    _zbuduj_rok_2026(conn)
+
+    pierwszy = uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS).xml
+    drugi = uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS).xml
+    assert pierwszy == drugi
+
+
+@pytest.mark.parametrize(
+    "klucz", ["data_urodzenia", "adres_zamieszkania", "kod_urzedu_skarbowego"]
+)
+def test_brak_pola_konfiguracji_odmowa_z_nazwa_klucza_bez_pliku(tmp_path: Path, klucz: str):
+    cfg = core_config.wczytaj(sciezka_config=_config(tmp_path, bez=klucz))
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    db.migruj(conn)
+    try:
+        _zbuduj_rok_2026(conn)
+        with pytest.raises(KonfiguracjaError, match=klucz):
+            uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
+    finally:
+        conn.close()
+    assert not (cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36l.xml").exists()
+
+
+def test_usluga_rok_bez_wzoru_bez_pliku(jdg):
+    cfg, conn = jdg
+    with pytest.raises(BrakWzoruDlaRokuError):
+        uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2027, dzis=_DZIS)
+    assert not (cfg.sciezka("biezace") / "2027").exists()
+
+
+def test_cli_pit36l_xml_zapisuje_plik_i_wydruk_kontrolny(tmp_path: Path, capsys):
+    plik_config = _config(tmp_path)
+    cfg = core_config.wczytaj(sciezka_config=plik_config)
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    db.migruj(conn)
+    _zbuduj_rok_2026(conn)
+    conn.close()
+
+    kod = main(["--config", str(plik_config), "podatki", "pit36l-xml", "--rok", "2026"])
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 0, wyjscie
+    sciezka = cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36l.xml"
+    assert sciezka.read_bytes() == _GOLDEN_2026.read_bytes()
+    assert f"Zapisano: {sciezka}" in wyjscie
+    assert hashlib.sha256(sciezka.read_bytes()).hexdigest() in wyjscie
+    assert "ul. Testowa 1, 00-001 Testowo" in wyjscie
+    assert "| P_145 |" in wyjscie
+
+
+def test_cli_pit36l_xml_odmowa_kod_1_bez_pliku(tmp_path: Path, capsys):
+    plik_config = _config(tmp_path, bez="adres_zamieszkania")
+    cfg = core_config.wczytaj(sciezka_config=plik_config)
+
+    kod = main(["--config", str(plik_config), "podatki", "pit36l-xml", "--rok", "2026"])
+
+    assert kod == 1
+    assert "adres_zamieszkania" in capsys.readouterr().out
+    assert not (cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36l.xml").exists()
+
+
+# --- nieaktualny plik, zapis atomowy, treść odmów ---------
+
+
+def _wymus_zbycie(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(pit36l_xml, "zbycie_skladnika_w_roku", lambda conn, rok: True)
+
+
+def test_odmowa_zmienia_nazwe_starego_pliku_na_nieaktualny(jdg, monkeypatch):
+    cfg, conn = jdg
+    _zbuduj_rok_2026(conn)
+    wynik = uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
+    nieaktualny = wynik.sciezka.with_name(wynik.sciezka.name + ".nieaktualny")
+    assert wynik.sciezka.exists()
+    assert not nieaktualny.exists()
+
+    _wymus_zbycie(monkeypatch)
+    with pytest.raises(pit36l_xml.ZeznanieNieobslugiwaneError) as blad:
+        uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
+
+    assert not wynik.sciezka.exists()
+    assert nieaktualny.read_bytes() == wynik.xml
+    assert any(str(nieaktualny) in n for n in blad.value.__notes__)
+
+
+def test_druga_odmowa_nadpisuje_poprzedni_nieaktualny(jdg, monkeypatch):
+    cfg, conn = jdg
+    _zbuduj_rok_2026(conn)
+    pierwszy = uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
+    with monkeypatch.context() as m:
+        _wymus_zbycie(m)
+        with pytest.raises(pit36l_xml.ZeznanieNieobslugiwaneError):
+            uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
+    nieaktualny = pierwszy.sciezka.with_name(pierwszy.sciezka.name + ".nieaktualny")
+    nieaktualny.write_bytes(b"stary nieaktualny")
+    drugi = uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
+
+    _wymus_zbycie(monkeypatch)
+    with pytest.raises(pit36l_xml.ZeznanieNieobslugiwaneError):
+        uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
+
+    assert nieaktualny.read_bytes() == drugi.xml
+
+
+def test_odmowa_bez_starego_pliku_bez_notatki_i_bez_nieaktualnego(jdg, monkeypatch):
+    cfg, conn = jdg
+    _zbuduj_rok_2026(conn)
+    _wymus_zbycie(monkeypatch)
+
+    with pytest.raises(pit36l_xml.ZeznanieNieobslugiwaneError) as blad:
+        uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
+
+    assert not getattr(blad.value, "__notes__", [])
+    katalog = cfg.sciezka("biezace") / "2026" / "deklaracje"
+    assert not katalog.exists() or not list(katalog.glob("2026-pit36l*"))
+
+
+def test_nieudany_zapis_zostawia_stary_plik_i_nie_zostawia_tmp(jdg, monkeypatch):
+    cfg, conn = jdg
+    _zbuduj_rok_2026(conn)
+    sciezka = cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36l.xml"
+    sciezka.parent.mkdir(parents=True)
+    sciezka.write_bytes(b"stare bajty")
+
+    def nie_zamieniaj(src, dst):
+        raise OSError("plik zajęty")
+
+    monkeypatch.setattr(uslugi_podatki.os, "replace", nie_zamieniaj)
+    with pytest.raises(OSError, match="plik zajęty") as blad:
+        uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
+
+    assert sciezka.read_bytes() == b"stare bajty"
+    assert not sciezka.with_name(sciezka.name + ".tmp").exists()
+    assert any("Nie udało się zmienić nazwy" in n for n in blad.value.__notes__)
+
+
+def test_zapis_przez_plik_tymczasowy_nie_zostawia_tmp(jdg):
+    cfg, conn = jdg
+    _zbuduj_rok_2026(conn)
+
+    wynik = uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
+
+    assert wynik.sciezka.read_bytes() == wynik.xml
+    assert sorted(p.name for p in wynik.sciezka.parent.glob("2026-pit36l*")) == [
+        "2026-pit36l.xml"
+    ]
+
+
+def test_odmowa_przy_zajetym_starym_pliku_nie_jest_zasloniona_przez_permission_error(
+    jdg, monkeypatch
+):
+    cfg, conn = jdg
+    _zbuduj_rok_2026(conn)
+    wynik = uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
+    _wymus_zbycie(monkeypatch)
+
+    def zajety(src, dst):
+        raise PermissionError("plik otwarty w innym programie")
+
+    monkeypatch.setattr(uslugi_podatki.os, "replace", zajety)
+    with pytest.raises(pit36l_xml.ZeznanieNieobslugiwaneError) as blad:
+        uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
+
+    assert wynik.sciezka.exists()
+    notatki = " ".join(blad.value.__notes__)
+    assert "Nie udało się zmienić nazwy" in notatki
+    assert "plik otwarty w innym programie" in notatki
+    assert "nie składaj go" in notatki
+
+
+def test_przerwanie_w_trakcie_zapisu_oznacza_stary_plik_jako_nieaktualny(jdg, monkeypatch):
+    cfg, conn = jdg
+    _zbuduj_rok_2026(conn)
+    wynik = uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
+    nieaktualny = wynik.sciezka.with_name(wynik.sciezka.name + ".nieaktualny")
+
+    def przerwij(*args, **kwargs):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(pit36l_xml, "buduj_xml", przerwij)
+    with pytest.raises(KeyboardInterrupt) as blad:
+        uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
+
+    assert not wynik.sciezka.exists()
+    assert nieaktualny.read_bytes() == wynik.xml
+    assert any(str(nieaktualny) in n for n in blad.value.__notes__)
+
+
+def test_cli_odmowa_ostrzega_o_nieaktualnym_pliku(tmp_path: Path, capsys, monkeypatch):
+    plik_config = _config(tmp_path)
+    cfg = core_config.wczytaj(sciezka_config=plik_config)
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    db.migruj(conn)
+    _zbuduj_rok_2026(conn)
+    conn.close()
+    argv = ["--config", str(plik_config), "podatki", "pit36l-xml", "--rok", "2026"]
+    assert main(argv) == 0
+    capsys.readouterr()
+    sciezka = cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36l.xml"
+    stare = sciezka.read_bytes()
+
+    _wymus_zbycie(monkeypatch)
+    kod = main(argv)
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 1
+    assert "UWAGA:" in wyjscie
+    assert "2026-pit36l.xml.nieaktualny" in wyjscie
+    assert not sciezka.exists()
+    assert sciezka.with_name("2026-pit36l.xml.nieaktualny").read_bytes() == stare
+
+
+def test_cli_wydruk_pyta_o_zbycie_skladnika_majatku(tmp_path: Path, capsys):
+    plik_config = _config(tmp_path)
+    cfg = core_config.wczytaj(sciezka_config=plik_config)
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    db.migruj(conn)
+    _zbuduj_rok_2026(conn)
+    conn.close()
+
+    kod = main(["--config", str(plik_config), "podatki", "pit36l-xml", "--rok", "2026"])
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 0, wyjscie
+    assert "PYTANIE: czy w roku było zbycie składnika majątku" in wyjscie
+    assert "poz. 36–37" in wyjscie
+
+
+def test_zaliczka_nalezna_z_groszami_odmowa_bez_slowa_o_wplacie():
+    zaliczki = _zaliczki()
+    zaliczki[0] = pit36l_xml.ZaliczkaMiesiaca(8, _D("1806.50"), _D("1600"))
+    zaliczki[1] = pit36l_xml.ZaliczkaMiesiaca(9, _D("1807.50"), _D("1600"))
+    with pytest.raises(pit36l_xml.ZeznanieNieobslugiwaneError, match="grosze") as blad:
+        pit36l_xml.pozycje(_dane(2026), zaliczki, stawka_pit=_D("0.19"))
+
+    tresc = str(blad.value)
+    assert "silnika zaliczek" in tresc
+    assert "błąd w danych zaliczek" in tresc
+    assert "podatki zaliczka" in tresc
+    assert "zaokrągla" not in tresc
+    assert "wpłat" not in tresc
+    assert "ewidencji" not in tresc

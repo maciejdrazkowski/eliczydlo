@@ -1,0 +1,157 @@
+"""Momenty podatkowe PIT i VAT.
+
+Testy są na samych datach, bez bazy i bez faktury — reguła prawna albo
+jest odwzorowana poprawnie, albo nie, i nie potrzeba do tego stawiania
+całej ścieżki wystawiania.
+
+Przypadek przewodni pochodzi wprost z założeń: usługa wykonana 28.09,
+zafakturowana 20.10 — październik w JPK_V7M, wrzesień w przychodzie
+PIT."""
+
+from __future__ import annotations
+
+from datetime import date
+
+import pytest
+
+from eliczydlo.podatki.momenty import (
+    TERMIN_FAKTURY_BUDOWLANEJ,
+    data_obowiazku_vat,
+    data_przychodu_pit,
+    dzien_w_polsce,
+    okres_miesieczny,
+)
+
+
+@pytest.mark.parametrize(
+    ("chwila", "dzien"),
+    [
+        # Faktura Dostawca 100200, przyjęcie w KSeF (produkcja).
+        ("2026-11-04T06:57:34.088427+00:00", date(2026, 11, 4)),
+        # Zima UTC+1: 22:59 UTC to jeszcze ten dzień, 23:00 UTC już następny.
+        ("2026-11-30T22:59:59+00:00", date(2026, 11, 30)),
+        ("2026-11-30T23:00:00+00:00", date(2026, 12, 1)),
+        # Lato UTC+2: 22:00 UTC to już następny dzień.
+        ("2026-08-31T21:59:59+00:00", date(2026, 8, 31)),
+        ("2026-08-31T22:00:00+00:00", date(2026, 9, 1)),
+        # 2026: czas letni od niedzieli 29.03 01:00 UTC do niedzieli 25.10 01:00 UTC.
+        ("2026-03-28T22:30:00+00:00", date(2026, 3, 28)),
+        ("2026-03-29T22:30:00+00:00", date(2026, 3, 30)),
+        ("2026-10-24T22:30:00+00:00", date(2026, 10, 25)),
+        ("2026-10-25T22:30:00+00:00", date(2026, 10, 25)),
+        # Chwila w innej strefie liczy się przez UTC.
+        ("2026-11-30T19:30:00-04:00", date(2026, 12, 1)),
+        # Sam dzień (faktura spoza KSeF) wraca bez zmian.
+        ("2026-09-10", date(2026, 9, 10)),
+    ],
+)
+def test_dzien_w_polsce_z_chwili_ksef(chwila, dzien):
+    assert dzien_w_polsce(chwila) == dzien
+
+
+def test_dzien_w_polsce_odmawia_chwili_bez_strefy():
+    with pytest.raises(ValueError, match="bez strefy"):
+        dzien_w_polsce("2026-11-30T23:30:00")
+
+
+def test_przelom_miesiaca_rozdziela_pit_i_vat():
+    """Przypadek z założeń. Jedna faktura, dwa różne miesiące w dwóch
+    różnych rozliczeniach — i to jest poprawne, nie błąd."""
+    wykonanie = date(2026, 9, 28)
+    wystawienie = date(2026, 10, 20)
+
+    pit = data_przychodu_pit(wykonanie, wystawienie)
+    vat = data_obowiazku_vat(wykonanie, wystawienie, usluga_budowlana=True)
+
+    assert okres_miesieczny(pit) == "2026-09"
+    assert okres_miesieczny(vat) == "2026-10"
+
+
+def test_typowa_faktura_tego_samego_dnia_daje_ten_sam_miesiac():
+    """Zdecydowana większość faktur ma obie daty tego samego dnia —
+    nowa reguła nie może ich ruszyć."""
+    dzien = date(2026, 8, 25)
+    assert data_przychodu_pit(dzien, dzien) == dzien
+    assert data_obowiazku_vat(dzien, dzien, usluga_budowlana=True) == dzien
+    assert data_obowiazku_vat(dzien, dzien, usluga_budowlana=False) == dzien
+
+
+def test_pit_bierze_najwczesniejsza_z_trzech_dat():
+    wykonanie = date(2026, 9, 28)
+    wystawienie = date(2026, 10, 20)
+    zaplata = date(2026, 9, 10)
+
+    assert data_przychodu_pit(wykonanie, wystawienie, zaplata) == zaplata
+    assert data_przychodu_pit(wykonanie, wystawienie) == wykonanie
+
+
+def test_faktura_wystawiona_przed_wykonaniem_przesuwa_przychod_wczesniej():
+    """Fakturę wolno wystawić przed wykonaniem usługi — wtedy to ona
+    wyznacza przychód w PIT (art. 14 ust. 1c: „nie później niż”)."""
+    wykonanie = date(2026, 10, 5)
+    wystawienie = date(2026, 9, 30)
+    assert data_przychodu_pit(wykonanie, wystawienie) == wystawienie
+
+
+def test_usluga_niebudowlana_idzie_wedlug_wykonania():
+    """Zasada ogólna, art. 19a ust. 1 — data wystawienia nie ma tu nic
+    do rzeczy."""
+    wykonanie = date(2026, 9, 28)
+    wystawienie = date(2026, 10, 20)
+    assert data_obowiazku_vat(
+        wykonanie, wystawienie, usluga_budowlana=False
+    ) == wykonanie
+
+
+def test_spoznione_fakturowanie_nie_przesuwa_vat_w_nieskonczonosc():
+    """Art. 19a ust. 7: obowiązek powstaje najpóźniej z upływem terminu
+    na wystawienie faktury, czyli 30. dnia od wykonania usługi.
+
+    Bez tej reguły wystarczyłoby nie wystawiać faktury, żeby nie płacić
+    VAT-u — dlatego jej brak byłby błędem na korzyść podatnika, czyli
+    tym rodzajem, który wychodzi dopiero przy kontroli."""
+    wykonanie = date(2026, 9, 1)
+    wystawienie_po_terminie = date(2026, 12, 15)
+
+    wynik = data_obowiazku_vat(
+        wykonanie, wystawienie_po_terminie, usluga_budowlana=True
+    )
+    assert wynik == wykonanie + TERMIN_FAKTURY_BUDOWLANEJ
+    assert wynik == date(2026, 10, 1)
+    assert okres_miesieczny(wynik) == "2026-10"
+
+
+def test_faktura_w_ostatnim_dniu_terminu_liczy_sie_normalnie():
+    """Granica: 30. dzień jeszcze mieści się w terminie, więc decyduje
+    data wystawienia, a nie reguła awaryjna. Off-by-one w tym miejscu
+    przesuwa cały okres deklaracji."""
+    wykonanie = date(2026, 9, 1)
+    ostatni_dzien = wykonanie + TERMIN_FAKTURY_BUDOWLANEJ
+
+    assert data_obowiazku_vat(
+        wykonanie, ostatni_dzien, usluga_budowlana=True
+    ) == ostatni_dzien
+
+
+def test_zaliczka_przed_wykonaniem_wyprzedza_obie_reguly():
+    """Art. 19a ust. 8 — otrzymanie zapłaty przed wykonaniem usługi
+    rodzi obowiązek w chwili jej otrzymania."""
+    wykonanie = date(2026, 10, 5)
+    wystawienie = date(2026, 10, 6)
+    zaliczka = date(2026, 9, 20)
+
+    assert data_obowiazku_vat(
+        wykonanie, wystawienie, usluga_budowlana=True, data_zaplaty=zaliczka
+    ) == zaliczka
+
+
+def test_zaplata_po_wykonaniu_nie_zmienia_niczego():
+    """Zapłata PO wykonaniu nie cofa ani nie przesuwa obowiązku —
+    liczy się wtedy zwykła reguła."""
+    wykonanie = date(2026, 9, 28)
+    wystawienie = date(2026, 10, 20)
+    zaplata = date(2026, 11, 15)
+
+    assert data_obowiazku_vat(
+        wykonanie, wystawienie, usluga_budowlana=True, data_zaplaty=zaplata
+    ) == wystawienie

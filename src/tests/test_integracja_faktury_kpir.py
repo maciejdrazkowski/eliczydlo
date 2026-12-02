@@ -1,0 +1,731 @@
+"""Test integracyjny: szew między `faktury` i `kpir`, sklejony w
+warstwie przypadków użycia (`eliczydlo.uslugi.faktury.
+zaksieguj_przychod_z_faktury`):
+Wystawiona faktura trafia do księgi, a numer KSeF ląduje w kolumnie 3.
+
+Dwa scenariusze:
+1. Tryb online: numer KSeF znany od razu -> kolumna 3 wypełniona w tej
+   samej operacji co zaksięgowanie. Dowód: prawdziwy wiersz wyeksportowany
+   do CSV (ten sam kod co `dane/eksport/kpir-2026.csv` produkcyjnie).
+2. Tryb offline: wpis KPIR powstaje NATYCHMIAST z pustą kolumną 3 (numer
+   KSeF jeszcze nieznany) — miesiąc jest ZAMYKANY (symulacja upływu czasu
+   do zamknięcia okresu), a mimo to dosłanie później wypełnia kolumnę 3
+   przez `kpir.zamkniecie.uzupelnij_nr_ksef` — jedyny dozwolony wyjątek
+   od blokady zamkniętego miesiąca z użyty tu wprost (nie nowy
+   mechanizm).
+
+Baza i eksport CSV to zawsze `tmp_path` — świadomie NIE prawdziwa
+`dane/eliczydlo.db` ani `dane/eksport/`: sfingowana faktura testowa nie
+ma prawa wylądować w prawdziwej księdze podatkowej."""
+
+from __future__ import annotations
+
+import csv
+import sqlite3
+from dataclasses import replace
+from datetime import date
+from decimal import Decimal
+
+import httpx
+import pytest
+
+from eliczydlo.core import db
+from eliczydlo.core.transakcja import transakcja
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.faktury import wystaw as faktury_wystaw
+from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
+from eliczydlo.kpir import eksport as kpir_eksport
+from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
+from eliczydlo.uslugi import faktury as uslugi_faktury
+from eliczydlo.uslugi import kpir as uslugi_kpir
+from tests.conftest import (
+    kontekst_testowy,
+    oznacz_podmiot,
+    wstaw_rachunek_wlasny_domyslny,
+)
+from tests.test_faktury_rachunek_bankowy import _tekst_widoczny_w_pdf
+
+_SESSREF = "INTEGRACJA-SESJA-1"
+_UPOREF = "INTEGRACJA-UPO-1"
+_KSEF_NUMBER = "INTEGRACJA-KSEF-0001"
+_BL_REQUEST_ID = "INTEGRACJA-BL-REQUEST-1"
+
+
+def _mock_handler(request: httpx.Request) -> httpx.Response:
+    import base64
+    from datetime import datetime, timedelta, timezone
+
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.hazmat.primitives.serialization import Encoding
+    from cryptography.x509.oid import NameOID
+
+    path = request.url.path
+    future = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+
+    if path.endswith("/auth/challenge"):
+        return httpx.Response(200, json={"challenge": "MOCK"})
+    if path.endswith("/auth/xades-signature"):
+        return httpx.Response(
+            200, json={"referenceNumber": "AUTHREF", "authenticationToken": {"token": "TOK"}}
+        )
+    if path.endswith("/auth/token/redeem"):
+        return httpx.Response(
+            200,
+            json={
+                "accessToken": {"token": "ACCESS", "validUntil": future},
+                "refreshToken": {"token": "REFRESH", "validUntil": future},
+            },
+        )
+    if path.endswith("/auth/AUTHREF"):
+        return httpx.Response(200, json={"status": {"code": 200}})
+    if path.endswith("/security/public-key-certificates"):
+        klucz = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        nazwa = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Mock MF")])
+        cert = (
+            x509.CertificateBuilder()
+            .subject_name(nazwa)
+            .issuer_name(nazwa)
+            .public_key(klucz.public_key())
+            .serial_number(x509.random_serial_number())
+            .not_valid_before(datetime.now(timezone.utc) - timedelta(days=1))
+            .not_valid_after(datetime.now(timezone.utc) + timedelta(days=1))
+            .sign(klucz, hashes.SHA256())
+        )
+        return httpx.Response(
+            200,
+            json=[
+                {
+                    "usage": ["SymmetricKeyEncryption"],
+                    "validFrom": "2026-01-01T00:00:00Z",
+                    "certificate": base64.b64encode(cert.public_bytes(Encoding.DER)).decode(),
+                }
+            ],
+        )
+    if path.endswith("/sessions/online"):
+        return httpx.Response(200, json={"referenceNumber": _SESSREF})
+    if path.endswith(f"/sessions/online/{_SESSREF}/invoices"):
+        return httpx.Response(200, json={})
+    if path.endswith(f"/sessions/online/{_SESSREF}/close"):
+        return httpx.Response(200, json={})
+    if path.endswith(f"/sessions/{_SESSREF}/invoices"):
+        return httpx.Response(200, json={"invoices": [{"ksefNumber": _KSEF_NUMBER}]})
+    if path.endswith(f"/sessions/{_SESSREF}"):
+        return httpx.Response(
+            200,
+            json={"status": {"code": 200, "description": "ok"}, "upo": {"pages": [{"referenceNumber": _UPOREF}]}},
+        )
+    if path.endswith(f"/sessions/{_SESSREF}/upo/{_UPOREF}"):
+        return httpx.Response(200, content=b"<UPO xmlns='mock'>ok</UPO>", headers={"Content-Type": "application/xml"})
+    if "/api/search/nip/" in path:
+        # Biała lista VAT — `faktury.wystaw` woła ją ZAWSZE, niezależnie
+        # od trybu (`online`/`offline`), więc ten sam `http=` mock musi ją
+        # obsłużyć, inaczej trafia w prawdziwą sieć zablokowaną w testach.
+        return httpx.Response(
+            200,
+            json={
+                "result": {
+                    "requestId": _BL_REQUEST_ID,
+                    "requestDateTime": "2026-08-25T09:00:00",
+                    "subject": {
+                        "name": "Gmina Testowa",
+                        "statusVat": "Czynny",
+                        "workingAddress": "ul. Urzędowa 5, 00-002 Testowo",
+                        "accountNumbers": [],
+                    },
+                }
+            },
+        )
+    raise AssertionError(f"Nieoczekiwane zapytanie w mocku: {request.method} {path}")
+
+
+@pytest.fixture
+def conn(tmp_path):
+    from eliczydlo.kpir import model as kpir_model
+
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    # Remanent początkowy jest wymagany przed jakimkolwiek księgowaniem
+    # — dokładnie ten sam wymóg co w produkcji, wartość 0
+    # dopuszczalna (patrz `dane/eliczydlo.db` produkcyjnie, potwierdzone
+    # przez właściciela: brak towarów/materiałów na dzień rozpoczęcia).
+    kpir_model.zapisz_remanent_poczatkowy(
+        polaczenie, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    wstaw_rachunek_wlasny_domyslny(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+@pytest.fixture
+def cfg(tmp_path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": "1122003017", "nazwa": "kowalski.example Jan Kowalski", "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "sciezki": {
+                "biezace": "biezace",
+                "eksport": "eksport",
+                # BEZ "xsd": Konfiguracja.sciezka("xsd") ma domyślną wartość (spakowany katalog schem), a ten test jej nie nadpisuje.
+            },
+            "sekrety": {"zrodlo": "dpapi", "katalog": str(tmp_path / "sekrety-nieistniejace")},
+            "ksef": {
+                "srodowisko_domyslne": "test",
+                "srodowiska": {"test": {"base_url": "https://mock-ksef.test/api/v2"}},
+            },
+            "podatki": {"nip_pracodawcow": []},
+        },
+    )
+
+
+_SPRZEDAWCA = Podmiot(
+    nip="1122003017",
+    nazwa="kowalski.example Jan Kowalski",
+    adres_l1="ul. Testowa 1",
+    adres_l2="00-001 Warszawa",
+)
+
+
+def _zbuduj_dane(numer: str) -> DaneFaktury:
+    return DaneFaktury(
+        numer=numer,
+        data_wystawienia=date(2026, 8, 25),
+        data_sprzedazy=date(2026, 8, 25),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=_SPRZEDAWCA,
+        nabywca=Podmiot(nip="1111111111", nazwa="Gmina Testowa", adres_l1="ul. Urzędowa 5", adres_l2="00-002 Testowo"),
+        tryb_vat="zwolniony_113",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Testowa usługa integracyjna",
+                ilosc=Decimal("1"),
+                jm="szt",
+                cena_netto=Decimal("1234.56"),
+                stawka_vat="zw",
+            ),
+        ),
+    )
+
+
+def _wiersz_csv(sciezka, numer_faktury: str) -> dict:
+    with sciezka.open(encoding="utf-8", newline="") as f:
+        for wiersz in csv.DictReader(f):
+            if numer_faktury in wiersz["Opis zdarzenia gospodarczego"]:
+                return wiersz
+    raise AssertionError(f"Brak wiersza dla {numer_faktury} w {sciezka}")
+
+
+def test_faktura_online_ladowana_do_kpir_z_numerem_ksef_w_kolumnie_3(conn, cfg, tmp_path):
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        wynik = faktury_wystaw.wystaw(
+            cfg,
+            conn,
+            zbuduj_dane=_zbuduj_dane,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="online",
+            srodowisko="test",
+            http=client,
+        )
+    assert wynik.nr_ksef == _KSEF_NUMBER
+
+    dane = _zbuduj_dane(wynik.numer)
+    wpis_id = uslugi_faktury.zaksieguj_przychod_z_faktury(cfg, conn, wynik, dane, potwierdzono_9a=False)
+
+    sciezka_csv = tmp_path / "kpir-2026.csv"
+    kpir_eksport.eksportuj_kpir(conn, 2026, sciezka_csv)
+    wiersz = _wiersz_csv(sciezka_csv, wynik.numer)
+
+    print(f"\n--- WIERSZ kpir-2026.csv dla {wynik.numer} ---\n{wiersz}\n")
+
+    assert wiersz["Numer identyfikujący fakturę wystawioną przy użyciu KSeF"] == _KSEF_NUMBER
+    assert wiersz["Wartość sprzedanych towarów i usług"] == "1234.56"
+    assert wiersz["Razem przychód"] == "1234.56"
+    assert wiersz["Identyfikator podatkowy kontrahenta (z kodem kraju)"] == "PL1111111111"
+
+    conn.row_factory = sqlite3.Row
+    kpir_wiersz = conn.execute("SELECT * FROM kpir_wpis WHERE id = ?", (wpis_id,)).fetchone()
+    assert kpir_wiersz["zrodlo_typ"] == "faktura_sprzedazy"
+    assert kpir_wiersz["zrodlo_id"] == wynik.faktura_id
+
+
+def test_faktura_offline_ksieguje_sie_natychmiast_z_pusta_kol3_i_dosylka_uzupelnia_ja_mimo_zamknietego_miesiaca(
+    conn, cfg, tmp_path
+):
+    # Tryb offline nie dotyka KSeF, ale `bialalista.sprawdz` jest krokiem
+    # 3 orkiestracji NIEZALEŻNIE od trybu (patrz docstring modułu
+    # `faktury/wystaw.py`), więc wciąż trzeba podstawić `http`.
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as klient_wystawienia:
+        wynik = faktury_wystaw.wystaw(
+            cfg,
+            conn,
+            zbuduj_dane=_zbuduj_dane,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="offline",
+            http=klient_wystawienia,
+        )
+    assert wynik.nr_ksef is None
+    assert wynik.status == "offline"
+
+    dane = _zbuduj_dane(wynik.numer)
+    wpis_id = uslugi_faktury.zaksieguj_przychod_z_faktury(cfg, conn, wynik, dane, potwierdzono_9a=False)
+
+    sciezka_csv = tmp_path / "kpir-2026-v1.csv"
+    kpir_eksport.eksportuj_kpir(conn, 2026, sciezka_csv)
+    wiersz = _wiersz_csv(sciezka_csv, wynik.numer)
+    assert wiersz["Numer identyfikujący fakturę wystawioną przy użyciu KSeF"] == ""
+
+    # Miesiąc zamykany PRZED dosłaniem — przypadek brzegowy:
+    # ("kolumna 3 uzupełnia się później").
+    kpir_zamkniecie.zamknij_miesiac(conn, "2026-08")
+    assert kpir_zamkniecie.czy_zamkniety(conn, "2026-08") is True
+
+    # Dosłanie (symulowane bezpośrednio — mechanizm sieciowy jest już
+    # dowiedziony testem `test_ksef_dosylka.py`) odnajduje numer KSeF i
+    # woła DOKŁADNIE ten sam wyjątek co uzupełnienie kol. 3 z.
+    kpir_zamkniecie.uzupelnij_nr_ksef(conn, wpis_id, "DOSLANY-KSEF-9999")
+
+    sciezka_csv_v2 = tmp_path / "kpir-2026-v2.csv"
+    kpir_eksport.eksportuj_kpir(conn, 2026, sciezka_csv_v2)
+    wiersz_po = _wiersz_csv(sciezka_csv_v2, wynik.numer)
+
+    print(f"\n--- WIERSZ kpir-2026.csv PRZED dosyłką: kol3='' ---")
+    print(f"--- WIERSZ kpir-2026.csv PO dosyłce (miesiąc zamknięty): {wiersz_po} ---\n")
+
+    assert wiersz_po["Numer identyfikujący fakturę wystawioną przy użyciu KSeF"] == "DOSLANY-KSEF-9999"
+    # Wszystkie inne kolumny — bez zmian, uzupełnienie dotyczy WYŁĄCZNIE kol. 3.
+    assert wiersz_po["Wartość sprzedanych towarów i usług"] == wiersz["Wartość sprzedanych towarów i usług"]
+
+
+def test_awaria_ksiegowania_wycofuje_wszystko_ale_zostawia_slad(conn, cfg, monkeypatch, kontekst):
+    """Sedno: faktura poszła do KSeF, a księgowanie padło.
+
+    Do były to trzy niezależne commity — awaria po drugim zostawiała
+    przychód w KPIR bez wpisu w rejestrze VAT, czyli deklarację niezgodną
+    z księgą, bez żadnego sygnału. Teraz księgowanie jest niepodzielne:
+    albo całe, albo żadne. Ślad porażki ma jednak PRZEŻYĆ wycofanie, bo
+    faktura w KSeF została i ktoś musi się nią zająć.
+    """
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        monkeypatch.setattr(
+            uslugi_faktury.rv_model,
+            "zasilanie_sprzedaz",
+            lambda *a, **k: (_ for _ in ()).throw(RuntimeError("rejestr VAT padł")),
+        )
+        with pytest.raises(RuntimeError, match="rejestr VAT padł"):
+            uslugi_faktury.wystaw_i_zaksieguj(
+                cfg,
+                conn,
+                _zbuduj_dane,
+                rok=2026,
+                nabywca_nip="1111111111",
+                tryb="online",
+                srodowisko="test",
+                http=client,
+                kontekst=kontekst,
+            )
+
+    conn.row_factory = sqlite3.Row
+
+    # Nic z księgowania nie zostało — ani przychodu, ani ścieżki PDF.
+    # (Jedyny wpis w księdze to remanent początkowy z fikstury.)
+    assert (
+        conn.execute(
+            "SELECT count(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'"
+        ).fetchone()[0]
+        == 0
+    )
+    faktura = conn.execute("SELECT * FROM faktura_sprzedazy").fetchone()
+    assert faktura["sciezka_pdf"] is None
+
+    # Ale faktura W KSEF ZOSTAŁA — i ślad o tym też.
+    assert faktura["nr_ksef"] == _KSEF_NUMBER
+    slad = conn.execute(
+        "SELECT * FROM dziennik_zdarzen WHERE operacja = 'faktura_zaksiegowanie.nieudana'"
+    ).fetchone()
+    assert slad is not None, "nieudane księgowanie faktury z KSeF musi zostawić ślad"
+    assert _KSEF_NUMBER in slad["dane_przed"]
+    assert "rejestr VAT padł" in slad["dane_po"]
+
+
+def test_faktura_w_zamknietym_miesiacu_odmawia_i_podaje_gotowa_komende(conn, cfg, kontekst):
+    """zamknięcie miesiąca zostaje
+    twarde, a przychód idzie stornem do bieżącego otwartego miesiąca.
+
+    Ta ścieżka istnieje, bo wysyłki do KSeF nie da się cofnąć: faktura
+    JEST w rejestrze krajowym, a księga jej nie przyjmie. Komunikat musi
+    więc dać wykonalny krok, nie samą informację o odmowie.
+    """
+    kpir_zamkniecie.zamknij_miesiac(conn, "2026-08")
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        with pytest.raises(uslugi_faktury.FakturaWZamknietymMiesiacuError) as e:
+            uslugi_faktury.wystaw_i_zaksieguj(
+                cfg,
+                conn,
+                _zbuduj_dane,
+                rok=2026,
+                nabywca_nip="1111111111",
+                tryb="online",
+                srodowisko="test",
+                http=client,
+                kontekst=kontekst,
+            )
+
+    tresc = str(e.value)
+    assert "jest już w KSeF" in tresc
+    assert _KSEF_NUMBER in tresc
+    assert "kpir zaksieguj przychod" in tresc, "komunikat musi podać komendę"
+    assert "2026-08" in tresc
+
+    conn.row_factory = sqlite3.Row
+
+    # Faktura poszła do KSeF i tam została — to jest nieodwracalne.
+    faktura = conn.execute("SELECT * FROM faktura_sprzedazy").fetchone()
+    assert faktura["nr_ksef"] == _KSEF_NUMBER
+
+    # Ale księga jej nie przyjęła i nic się w niej nie zmieniło.
+    assert (
+        conn.execute(
+            "SELECT count(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'"
+        ).fetchone()[0]
+        == 0
+    )
+
+    # Ślad nieudanego księgowania przeżył wycofanie — bez niego faktura
+    # wysłana i niezaksięgowana byłaby stanem niewidocznym.
+    slad = conn.execute(
+        "SELECT * FROM dziennik_zdarzen WHERE operacja = 'faktura_zaksiegowanie.nieudana'"
+    ).fetchone()
+    assert slad is not None
+    assert _KSEF_NUMBER in slad["dane_przed"]
+
+
+def test_storno_do_otwartego_miesiaca_domyka_sprawe(conn, cfg, kontekst):
+    """Druga połowa tej samej decyzji: droga wskazana w komunikacie musi
+    naprawdę działać, a nie tylko brzmieć sensownie."""
+    kpir_zamkniecie.zamknij_miesiac(conn, "2026-08")
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        with pytest.raises(uslugi_faktury.FakturaWZamknietymMiesiacuError):
+            uslugi_faktury.wystaw_i_zaksieguj(
+                cfg, conn, _zbuduj_dane, rok=2026, nabywca_nip="1111111111",
+                tryb="online", srodowisko="test", http=client,
+                kontekst=kontekst,
+            )
+
+    wynik = uslugi_kpir.zaksieguj_przychod_i_eksportuj(
+        cfg,
+        conn,
+        rok=2026,
+        miesiac="2026-09",
+        data_zdarzenia=date(2026, 9, 1),
+        nip_kontrahenta="1111111111",
+        nazwa_kontrahenta="Gmina Testowa",
+        opis="Faktura FV/2026/1 z 2026-08-20",
+        kwota_netto=Decimal("1234.56"),
+        nip_pracodawcow=[],
+        nr_ksef=_KSEF_NUMBER,
+        kontekst=kontekst,
+    )
+
+    conn.row_factory = sqlite3.Row
+    wpis = conn.execute(
+        "SELECT * FROM kpir_wpis WHERE id = ?", (wynik.wpis_id,)
+    ).fetchone()
+    assert wpis["miesiac"] == "2026-09"
+    assert wpis["kol3_nr_ksef"] == _KSEF_NUMBER
+    assert "FV/2026/1" in wpis["kol8_opis"]
+
+
+def _wystaw_z_awaria_po_wysylce(conn, cfg, monkeypatch) -> int:
+    """Odtwarza tryb awarii nr 2 przez PRAWDZIWĄ awarię, nie przez
+    ręczne kasowanie wierszy.
+
+    Faktura idzie do KSeF (wysyłka ma własną transakcję i zostaje
+    zatwierdzona), a dopiero zasilenie rejestru VAT wybucha — więc
+    transakcja księgująca wycofuje się w całości. Zostaje dokładnie ten
+    stan, o który chodzi: faktura w rejestrze krajowym, księgi puste.
+    """
+
+    def wybuchnij(*a, **kw):
+        raise RuntimeError("symulacja awarii tuż po wysyłce do KSeF")
+
+    monkeypatch.setattr(uslugi_faktury.rv_model, "zasilanie_sprzedaz", wybuchnij)
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        with pytest.raises(RuntimeError, match="symulacja awarii"):
+            uslugi_faktury.wystaw_i_zaksieguj(
+                cfg,
+                conn,
+                _zbuduj_dane,
+                rok=2026,
+                nabywca_nip="1111111111",
+                tryb="online",
+                srodowisko="test",
+                http=client,
+                kontekst=kontekst_testowy("wystaw_i_zaksieguj"),
+            )
+
+    monkeypatch.undo()
+
+    conn.row_factory = sqlite3.Row
+    faktura = conn.execute("SELECT * FROM faktura_sprzedazy").fetchone()
+    assert faktura["nr_ksef"] == _KSEF_NUMBER, "wysyłka miała się zatwierdzić"
+    return int(faktura["id"])
+
+
+def test_awaria_po_wysylce_zostawia_fakture_wykrywalna(conn, cfg, monkeypatch):
+    faktura_id = _wystaw_z_awaria_po_wysylce(conn, cfg, monkeypatch)
+
+    braki = uslugi_faktury.niezaksiegowane(conn)
+    assert [f.faktura_id for f in braki] == [faktura_id]
+
+    f = braki[0]
+    assert f.brak_kpir and f.brak_rejestru_vat
+    assert f.nr_ksef == _KSEF_NUMBER
+    assert f.netto == Decimal("1234.56")
+    assert f.miesiac == "2026-08"
+    assert f.miesiac_zamkniety is False
+    assert "KPiR" in f.czego_brakuje and "VAT" in f.czego_brakuje
+
+
+def test_dokonczenie_ksiegowania_domyka_oba_braki(conn, cfg, monkeypatch, kontekst):
+    faktura_id = _wystaw_z_awaria_po_wysylce(conn, cfg, monkeypatch)
+
+    # Brak argumentu `http` nie jest przeoczeniem: ta ścieżka NIE MOŻE
+    # dotknąć KSeF-u, bo faktura już tam jest. Gdyby kiedyś zaczęła,
+    # test wywali się na braku klienta, a nie po cichu wyśle duplikat.
+    wynik = uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst)
+
+    assert wynik.kpir_wpis_id is not None
+    assert wynik.rejestr_vat_id is not None
+    assert uslugi_faktury.niezaksiegowane(conn) == []
+
+    conn.row_factory = sqlite3.Row
+    wpis = conn.execute(
+        "SELECT * FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'"
+    ).fetchone()
+    assert wpis["kol3_nr_ksef"] == _KSEF_NUMBER
+    assert wpis["kol11_razem_przychod"] == "1234.56"
+    assert wpis["zrodlo_id"] == faktura_id
+
+
+def test_dokonczenie_nie_dubluje_tego_co_juz_jest(conn, cfg, monkeypatch, kontekst):
+    """Gdy brakuje tylko jednej strony, druga ma zostać nietknięta."""
+    faktura_id = _wystaw_z_awaria_po_wysylce(conn, cfg, monkeypatch)
+    uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst)
+
+    conn.row_factory = sqlite3.Row
+    kpir_przed = conn.execute(
+        "SELECT id FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'"
+    ).fetchall()
+
+    # Kasujemy wyłącznie wiersz rejestru VAT — to jest ten wąski wariant
+    # trybu 2, w którym księga jest w porządku, a deklaracja nie.
+    with transakcja(conn):
+        conn.execute(
+            "DELETE FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?",
+            (faktura_id,),
+        )
+
+    braki = uslugi_faktury.niezaksiegowane(conn)
+    assert len(braki) == 1
+    assert braki[0].brak_kpir is False
+    assert braki[0].brak_rejestru_vat is True
+
+    wynik = uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst)
+    assert wynik.kpir_wpis_id is None, "wpis KPiR istniał, nie wolno go powielić"
+    assert wynik.rejestr_vat_id is not None
+
+    kpir_po = conn.execute(
+        "SELECT id FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'"
+    ).fetchall()
+    assert [w["id"] for w in kpir_po] == [w["id"] for w in kpir_przed]
+
+
+def test_dokonczenie_w_zamknietym_miesiacu_prowadzi_przez_storno(
+    conn, cfg, monkeypatch, kontekst
+):
+    """Tryb awarii nie jest furtką do zamkniętego miesiąca — obowiązuje
+    ta sama co przy pierwszym księgowaniu."""
+    faktura_id = _wystaw_z_awaria_po_wysylce(conn, cfg, monkeypatch)
+    kpir_zamkniecie.zamknij_miesiac(conn, "2026-08")
+
+    assert uslugi_faktury.niezaksiegowane(conn)[0].miesiac_zamkniety is True
+
+    with pytest.raises(uslugi_faktury.FakturaWZamknietymMiesiacuError) as e:
+        uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst)
+
+    tresc = str(e.value)
+    assert _KSEF_NUMBER in tresc
+    assert "kpir zaksieguj przychod" in tresc
+    assert "faktura_dokonczenie_ksiegowania.nieudana" in tresc
+
+    conn.row_factory = sqlite3.Row
+    slad = conn.execute(
+        "SELECT * FROM dziennik_zdarzen "
+        "WHERE operacja = 'faktura_dokonczenie_ksiegowania.nieudana'"
+    ).fetchone()
+    assert slad is not None
+
+
+def test_nieznana_faktura_nie_udaje_sukcesu(conn, cfg, kontekst):
+    with pytest.raises(uslugi_faktury.BrakNiedokonczonegoKsiegowaniaError):
+        uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, 9999, kontekst=kontekst)
+
+
+def test_faktura_zaksiegowana_normalnie_nie_trafia_na_liste(conn, cfg, kontekst):
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        uslugi_faktury.wystaw_i_zaksieguj(
+            cfg,
+            conn,
+            _zbuduj_dane,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="online",
+            srodowisko="test",
+            http=client,
+            kontekst=kontekst,
+        )
+
+    assert uslugi_faktury.niezaksiegowane(conn) == []
+
+
+def test_wystaw_i_zaksieguj_przenosi_rachunek_do_pdf_nie_tylko_do_wystaw(conn, cfg, kontekst):
+    """`uslugi.faktury.wystaw_i_zaksieguj` woła `zbuduj_dane` PONOWNIE po
+    `faktury.wystaw.wystaw` (patrz komentarz przy `replace` w tym
+    module) — świeża instancja `DaneFaktury`, o istnieniu rozwiązanego
+    rachunku (`wynik.rachunek_iban`) nie wiedząca, bo `zbuduj_dane` nie
+    dostaje `wynik`. Bez DRUGIEGO `replace` w tym miejscu PDF (i
+    `WynikWystawieniaIZaksiegowania.dane` zwracane wołającemu) dostałyby
+    `DaneFaktury` bez rachunku, mimo że `wystaw` już go rozwiązał i
+    zapisał do bazy oraz do XML KSeF.
+
+    Zmierzone mutacją: wyłączenie tego DRUGIEGO `replace` (ten w
+    `wystaw`, zostaje nietknięty) nie czerwieni ŻADNEGO
+    dotychczasowego testu w tym pliku ani w `test_faktury_rachunek_bankowy.py`
+    — ten test istnieje właśnie po to, żeby czerwienił."""
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        wynik = uslugi_faktury.wystaw_i_zaksieguj(
+            cfg,
+            conn,
+            _zbuduj_dane,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="online",
+            srodowisko="test",
+            http=client,
+            kontekst=kontekst,
+        )
+
+    assert wynik.dane.rachunek_iban == "PL61109010140000071219812874"
+    assert wynik.dane.rachunek_bank == "Bank Testowy"
+
+    tresc_pdf = _tekst_widoczny_w_pdf(wynik.sciezka_pdf)
+    assert b"PL61 1090 1014 0000 0712 1981 2874" in tresc_pdf  # IBAN w grupach po cztery
+    assert b"Bank Testowy" in tresc_pdf
+
+
+def _dane_z_przelomem(numer: str) -> DaneFaktury:
+    """Usługa wykonana 28.09, faktura wystawiona 20.10 — przypadek
+    przewodni wprost z założeń."""
+    return DaneFaktury(
+        numer=numer,
+        data_wystawienia=date(2026, 10, 20),
+        data_sprzedazy=date(2026, 9, 28),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=_SPRZEDAWCA,
+        nabywca=Podmiot(
+            nip="1111111111",
+            nazwa="Gmina Testowa",
+            adres_l1="ul. Urzędowa 5",
+            adres_l2="00-002 Testowo",
+        ),
+        tryb_vat="zwolniony_113",
+        usluga_budowlana=True,
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Roboty budowlane — etap III",
+                ilosc=Decimal("1"),
+                jm="szt",
+                cena_netto=Decimal("1234.56"),
+                stawka_vat="zw",
+            ),
+        ),
+    )
+
+
+def test_przelom_miesiaca_rozdziela_ksiege_i_deklaracje(conn, cfg, kontekst):
+    """Jedna faktura, dwa miesiące: przychód PIT za wrzesień (dzień
+    wykonania, art. 14 ust. 1c), obowiązek VAT za październik (dzień
+    wystawienia przy usłudze budowlanej, art. 19a ust. 5 pkt 3 lit. a).
+
+    Do program robił odwrotnie w obu rejestrach naraz — księgował
+    przychód po dacie wystawienia, a rejestr VAT zasilał po dacie
+    sprzedaży. Ten test padłby wtedy dwa razy."""
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        wynik = uslugi_faktury.wystaw_i_zaksieguj(
+            cfg,
+            conn,
+            _dane_z_przelomem,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="online",
+            srodowisko="test",
+            http=client,
+            kontekst=kontekst,
+        )
+
+    conn.row_factory = sqlite3.Row
+    wpis = conn.execute(
+        "SELECT * FROM kpir_wpis WHERE id = ?", (wynik.kpir_wpis_id,)
+    ).fetchone()
+    assert wpis["miesiac"] == "2026-09"
+    assert wpis["data_zdarzenia"] == "2026-09-28"
+
+    rejestr = conn.execute(
+        "SELECT * FROM rejestr_vat_sprzedaz WHERE id = ?", (wynik.rejestr_vat_id,)
+    ).fetchone()
+    assert rejestr["okres"] == "2026-10"
+
+
+def test_bez_znacznika_budowlanego_vat_idzie_za_wykonaniem(conn, cfg, kontekst):
+    """Zasada ogólna (art. 19a ust. 1) — ta sama faktura bez znacznika
+    usługi budowlanej trafia do VAT-u za wrzesień, nie za październik.
+
+    Znacznik ma więc realny skutek, a nie jest ozdobą w bazie."""
+
+    def dane(numer: str) -> DaneFaktury:
+        return replace(_dane_z_przelomem(numer), usluga_budowlana=False)
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        wynik = uslugi_faktury.wystaw_i_zaksieguj(
+            cfg,
+            conn,
+            dane,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="online",
+            srodowisko="test",
+            http=client,
+            kontekst=kontekst,
+        )
+
+    conn.row_factory = sqlite3.Row
+    rejestr = conn.execute(
+        "SELECT * FROM rejestr_vat_sprzedaz WHERE id = ?", (wynik.rejestr_vat_id,)
+    ).fetchone()
+    assert rejestr["okres"] == "2026-09"
+    assert (
+        conn.execute(
+            "SELECT miesiac FROM kpir_wpis WHERE id = ?", (wynik.kpir_wpis_id,)
+        ).fetchone()[0]
+        == "2026-09"
+    )

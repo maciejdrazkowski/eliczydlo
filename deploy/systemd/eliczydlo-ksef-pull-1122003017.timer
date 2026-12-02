@@ -1,0 +1,14 @@
+# Harmonogram pobierania KSeF (zatwierdzone wg rekomendacji): co 4 h w dni robocze, 7:00-19:00.
+# Persistent=true: przebieg przegapiony (serwer wyłączony) wykonuje się po starcie.
+# bez `enable`; włączenie (`systemctl enable --now eliczydlo-ksef-pull-1122003017.timer`).
+[Unit]
+Description=Księgowość - timer pobierania faktur z KSeF (1122003017)
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 07,11,15,19:00:00
+RandomizedDelaySec=10min
+Persistent=true
+Unit=eliczydlo-ksef-pull-1122003017.service
+
+[Install]
+WantedBy=timers.target

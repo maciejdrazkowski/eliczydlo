@@ -1,0 +1,68 @@
+"""Wielkanoc i polskie święta ustawowe wolne od pracy — policzone
+algorytmicznie, nie wpisane jako lista dat (:
+"program ma działać w 2027 i dalej", a lista dat wpisana na sztywno
+przestałaby być prawdą po pierwszym nieobjętym roku).
+
+Wielkanoc: algorytm Meeusa/Butchera dla kalendarza gregoriańskiego
+(poprawny dla lat 1583+, a więc dla każdego roku, w którym ten program
+może działać). Zweryfikowany wprost wynikiem dla lat 2024-2030 —
+2024-03-31, 2025-04-20, 2026-04-05, 2027-03-28, 2028-04-16, 2029-04-01,
+2030-04-21 — zgodnie z powszechnie publikowanym kalendarzem liturgicznym.
+"""
+
+from __future__ import annotations
+
+from datetime import date, timedelta
+
+
+def wielkanoc(rok: int) -> date:
+    """Data Niedzieli Wielkanocnej dla danego roku (kalendarz
+    gregoriański) — algorytm Meeusa/Butchera."""
+    a = rok % 19
+    b = rok // 100
+    c = rok % 100
+    d = b // 4
+    e = b % 4
+    f = (b + 8) // 25
+    g = (b - f + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i = c // 4
+    k = c % 4
+    l = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * l) // 451
+    miesiac = (h + l - 7 * m + 114) // 31
+    dzien = ((h + l - 7 * m + 114) % 31) + 1
+    return date(rok, miesiac, dzien)
+
+
+def swieta_ustawowe(rok: int) -> frozenset[date]:
+    """Dni ustawowo wolne od pracy w Polsce (ustawa z 18.01.1951 r. o
+    dniach wolnych od pracy, art. 1) dla danego roku.
+
+    Stałe daty: 1.01 (Nowy Rok), 6.01 (Trzech Króli), 1.05 (Święto
+    Pracy), 3.05 (Święto Konstytucji 3 Maja), 15.08 (Wniebowzięcie NMP),
+    1.11 (Wszystkich Świętych), 11.11 (Niepodległości), 25-26.12
+    (Boże Narodzenie).
+
+    Ruchome, liczone od Wielkanocy: Poniedziałek Wielkanocny (+1 dzień),
+    Zielone Świątki / Zesłanie Ducha Świętego (+49 dni), Boże Ciało
+    (+60 dni)."""
+    wielkanocna_niedziela = wielkanoc(rok)
+
+    return frozenset(
+        (
+            date(rok, 1, 1),
+            date(rok, 1, 6),
+            wielkanocna_niedziela,
+            wielkanocna_niedziela + timedelta(days=1),
+            date(rok, 5, 1),
+            date(rok, 5, 3),
+            wielkanocna_niedziela + timedelta(days=49),
+            wielkanocna_niedziela + timedelta(days=60),
+            date(rok, 8, 15),
+            date(rok, 11, 1),
+            date(rok, 11, 11),
+            date(rok, 12, 25),
+            date(rok, 12, 26),
+        )
+    )

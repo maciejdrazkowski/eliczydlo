@@ -1,0 +1,118 @@
+"""Rachunki bankowe na stronie: dodanie rachunku własnego, ustawienie
+domyślnego, dezaktywacja z powodem; skutek w bazie i dzienniku, jeden
+skutek na token, oba tory księgowe.
+
+MUTACJA-DOWOD: w `trasy/rachunki_bankowe.py::dodaj`
+`domyslny=bool(domyslny)` zamienione na `domyslny=False` → czerwone
+`test_dodaj_rachunek_od_razu_domyslny` i
+`test_domyslnego_nie_da_sie_dezaktywowac`. Po cofnięciu zielono."""
+
+from __future__ import annotations
+
+import pytest
+
+from eliczydlo.klienci import polecenia
+from eliczydlo.klienci import sesja as sesja_bazy
+from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, wiersze
+
+URL = "/rachunki-bankowe"
+IBAN_1 = "PL61109010140000071219812874"
+IBAN_2 = "PL27114020040000300201355387"
+RACHUNKI = "SELECT iban, wlasciciel_typ, aktywny, domyslny, waluta FROM rachunek_bankowy ORDER BY id"
+
+
+def _dodaj(klient, csrf, iban=IBAN_1, token=TOKEN, **zmiany):
+    dane = {
+        "csrf": csrf,
+        "token_operacji": token,
+        "wlasciciel_nazwa": "Firma Testowa",
+        "iban": iban,
+        "nazwa_banku": "Bank Testowy",
+        "waluta": "PLN",
+    }
+    return klient.post(f"{URL}/dodaj", data={**dane, **zmiany})
+
+
+@pokrywa_mutacje("dodaj_rachunek")
+@pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
+def test_dodaj_rachunek_zapisuje_wiersz_i_wpis_dziennika(klient, konto, csrf_sesji, ustawienia, forma_prawna):
+    odp = _dodaj(klient, csrf_sesji)
+    assert odp.status_code == 200 and "Dodano rachunek" in odp.text
+    assert wiersze(ustawienia, RACHUNKI) == [(IBAN_1, "wlasny", 1, 0, "PLN")]
+    assert liczba_dziennika(ustawienia, "rachunek_bankowy_dodaj") == 1
+    powtorka = _dodaj(klient, csrf_sesji)
+    assert "nie została wykonana drugi raz" in powtorka.text
+    assert len(wiersze(ustawienia, RACHUNKI)) == 1
+
+
+def test_dodaj_rachunek_od_razu_domyslny(klient, konto, csrf_sesji, ustawienia):
+    _dodaj(klient, csrf_sesji, domyslny="1")
+    assert wiersze(ustawienia, RACHUNKI) == [(IBAN_1, "wlasny", 1, 1, "PLN")]
+
+
+def test_zly_iban_odrzucony_przez_usluge_bez_wiersza(klient, konto, csrf_sesji, ustawienia):
+    odp = _dodaj(klient, csrf_sesji, iban="PL00000000000000000000000000")
+    assert "komunikat-blad" in odp.text
+    assert wiersze(ustawienia, RACHUNKI) == []
+
+
+@pytest.mark.parametrize("pole", ["wlasciciel_nazwa", "iban", "waluta"])
+def test_puste_pole_obowiazkowe_to_odmowa(klient, konto, csrf_sesji, ustawienia, pole):
+    odp = _dodaj(klient, csrf_sesji, **{pole: ""})
+    assert "Uzupełnij" in odp.text
+    assert wiersze(ustawienia, RACHUNKI) == []
+
+
+@pokrywa_mutacje("ustaw_rachunek_domyslny")
+def test_ustaw_domyslny_przenosi_flage(klient, konto, csrf_sesji, ustawienia):
+    _dodaj(klient, csrf_sesji, domyslny="1")
+    _dodaj(klient, csrf_sesji, iban=IBAN_2, token=TOKEN + "2")
+    drugi = wiersze(ustawienia, "SELECT id FROM rachunek_bankowy WHERE iban = ?", (IBAN_2,))[0][0]
+    odp = klient.post(f"{URL}/domyslny", data={"csrf": csrf_sesji, "token_operacji": TOKEN + "d", "rachunek_id": str(drugi)})
+    assert "KOLEJNEJ" in odp.text
+    assert wiersze(ustawienia, RACHUNKI) == [(IBAN_1, "wlasny", 1, 0, "PLN"), (IBAN_2, "wlasny", 1, 1, "PLN")]
+    assert liczba_dziennika(ustawienia, "rachunek_bankowy_ustaw_domyslny") == 1
+
+
+@pokrywa_mutacje("dezaktywuj_rachunek")
+def test_dezaktywuj_rachunek_z_powodem(klient, konto, csrf_sesji, ustawienia):
+    _dodaj(klient, csrf_sesji, domyslny="1")
+    _dodaj(klient, csrf_sesji, iban=IBAN_2, token=TOKEN + "2")
+    drugi = wiersze(ustawienia, "SELECT id FROM rachunek_bankowy WHERE iban = ?", (IBAN_2,))[0][0]
+    bez_powodu = klient.post(
+        f"{URL}/dezaktywuj", data={"csrf": csrf_sesji, "token_operacji": TOKEN + "x", "rachunek_id": str(drugi), "powod": " "}
+    )
+    assert "Uzupełnij" in bez_powodu.text
+    assert wiersze(ustawienia, "SELECT aktywny FROM rachunek_bankowy WHERE id = ?", (drugi,)) == [(1,)]
+    odp = klient.post(
+        f"{URL}/dezaktywuj",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "y", "rachunek_id": str(drugi), "powod": "zamknięty w banku"},
+    )
+    assert "wycofany z użycia" in odp.text
+    assert wiersze(ustawienia, "SELECT aktywny, domyslny FROM rachunek_bankowy WHERE id = ?", (drugi,)) == [(0, 0)]
+    assert wiersze(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'rachunek_bankowy_dezaktywuj'") == [(1,)]
+
+
+def test_domyslnego_nie_da_sie_dezaktywowac(klient, konto, csrf_sesji, ustawienia):
+    _dodaj(klient, csrf_sesji, domyslny="1")
+    pierwszy = wiersze(ustawienia, "SELECT id FROM rachunek_bankowy")[0][0]
+    odp = klient.post(
+        f"{URL}/dezaktywuj",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "z", "rachunek_id": str(pierwszy), "powod": "test"},
+    )
+    assert "komunikat-blad" in odp.text
+    assert wiersze(ustawienia, "SELECT aktywny, domyslny FROM rachunek_bankowy") == [(1, 1)]
+
+
+@pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
+def test_widok_zgodny_z_adapterem(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    _dodaj(klient, csrf_sesji, domyslny="1")
+    strona = klient.get(URL)
+    assert strona.status_code == 200
+    rachunki = polecenia.pobierz_wiersze_rachunkow(
+        ustawienia.cfg, baza_ksiegowa, kontekst=sesja_bazy.nowy_kontekst(ustawienia.cfg.firma_nip, zrodlo="test", powod="t")
+    )
+    assert [r.iban for r in rachunki] == [IBAN_1]
+    assert IBAN_1 in strona.text and "Domyślny" in strona.text
+    assert 'aria-current="page"' in strona.text

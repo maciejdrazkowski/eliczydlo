@@ -1,0 +1,122 @@
+"""Testy `jpk.uzgodnienie` — stały test antyrozjazdowy KPIR<->JPK (
+zadanie): suma netto sprzedaży w JPK_V7M = suma kolumny 9 KPIR za ten
+sam okres, z tolerancją na tytuły niepodlegające VAT."""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from eliczydlo.core import db
+from eliczydlo.jpk import uzgodnienie
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.rejestr_vat import model as rv
+from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
+
+_OKRES = "2026-10"
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    kpir_model.zapisz_remanent_poczatkowy(
+        polaczenie, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    yield polaczenie
+    polaczenie.close()
+
+
+def _zaksieguj_przychod_z_faktury(conn: sqlite3.Connection, faktura_id: int, kwota: str) -> int:
+    conn.row_factory = sqlite3.Row
+    faktura = conn.execute("SELECT * FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()
+    return kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2026,
+        miesiac=_OKRES,
+        data_zdarzenia=date.fromisoformat(faktura["data_wystawienia"]),
+        nip_kontrahenta=faktura["nabywca_nip"],
+        nazwa_kontrahenta=faktura["nabywca_nazwa"],
+        opis=f"Faktura {faktura['numer']}",
+        kwota_netto=Decimal(kwota),
+        nip_pracodawcow=[],
+        nr_ksef=faktura["nr_ksef"],
+        zrodlo_id=faktura_id,
+    )
+
+
+def test_zgodne_gdy_kpir_i_jpk_sie_pokrywaja(conn):
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, data="2026-10-05", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+    _zaksieguj_przychod_z_faktury(conn, faktura_id, "1000.00")
+
+    raport = uzgodnienie.uzgodnij(conn, _OKRES)
+    assert raport.suma_kpir_kol9 == Decimal("1000.00")
+    assert raport.suma_jpk_netto_sprzedaz == Decimal("1000.00")
+    assert raport.zgodne is True
+    assert raport.roznica_niewyjasniona == Decimal("0")
+    assert raport.wyjasnienia == ()
+
+
+def test_faktura_niezasilona_do_rejestru_vat_wyjasniona_a_nie_ukryta(conn):
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, data="2026-10-05", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    # Świadomie BRAK rv.zasilanie_sprzedaz — symulacja zaległości.
+    _zaksieguj_przychod_z_faktury(conn, faktura_id, "1000.00")
+
+    raport = uzgodnienie.uzgodnij(conn, _OKRES)
+    assert raport.suma_kpir_kol9 == Decimal("1000.00")
+    assert raport.suma_jpk_netto_sprzedaz == Decimal("0")
+    assert raport.zgodne is False
+    assert raport.roznica_niewyjasniona == Decimal("1000.00")
+    assert len(raport.wyjasnienia) == 1
+    assert "BRAK w rejestrze VAT" in raport.wyjasnienia[0]
+    assert str(faktura_id) in raport.wyjasnienia[0]
+
+
+def test_dowod_wewnetrzny_tolerowany_jako_nie_podlega_vat(conn):
+    # Dowód wewnętrzny w kol.9 — tytuł niepodlegający VAT (:
+    # dowody wewnętrzne poza ewidencją VAT sprzedaży). Wpisujemy WPROST do
+    # kpir_wpis, bez modelu wysokopoziomowego (brak dedykowanej funkcji
+    # księgującej dowody wewnętrzne w obecnym zakresie kodu).
+    conn.execute(
+        """
+        INSERT INTO kpir_wpis (
+            rok, lp, miesiac, data_zdarzenia, kol8_opis,
+            kol9_wartosc_sprzedanych_towarow, kol10_pozostale_przychody,
+            kol11_razem_przychod, kol12_zakup_towarow, kol13_koszty_uboczne_zakupu,
+            kol14_wynagrodzenia, kol15_pozostale_wydatki, kol16_razem_wydatki,
+            kol18_koszty_br, zrodlo_typ
+        ) VALUES (2026, 2, ?, '2026-10-15', 'Dowód wewnętrzny testowy',
+                  '500.00', '0', '500.00', '0', '0', '0', '0', '0', '0', 'dowod_wewnetrzny')
+        """,
+        (_OKRES,),
+    )
+    conn.commit()
+
+    raport = uzgodnienie.uzgodnij(conn, _OKRES)
+    assert raport.suma_kpir_kol9 == Decimal("500.00")
+    assert raport.suma_jpk_netto_sprzedaz == Decimal("0")
+    assert raport.zgodne is True  # w pełni wyjaśnione tolerancją
+    assert len(raport.wyjasnienia) == 1
+    assert "nie podlega VAT" in raport.wyjasnienia[0]
+
+
+def test_okres_pusty_zgodny_bez_wyjasnien(conn):
+    raport = uzgodnienie.uzgodnij(conn, _OKRES)
+    assert raport.zgodne is True
+    assert raport.suma_kpir_kol9 == Decimal("0")
+    assert raport.wyjasnienia == ()
+
+
+def test_tekst_raportu_zawiera_okres_i_wynik(conn):
+    raport = uzgodnienie.uzgodnij(conn, _OKRES)
+    tekst = raport.tekst_raportu()
+    assert _OKRES in tekst
+    assert "zero niewyjaśnionych rozbieżności" in tekst

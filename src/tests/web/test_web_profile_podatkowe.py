@@ -1,0 +1,128 @@
+"""Profile podatkowe na stronie: odczyt zgodny z adapterem, dwie OSOBNE
+czynności, skutek w bazie i w dzienniku,
+jeden skutek na token, tor KPiR (spółka: 404).
+
+MUTACJA-DOWOD: w `trasy/profile_podatkowe.py::zaplanuj`
+wywołanie `zaplanuj_zmiane_profilu_podatkowego` zamienione na
+`zapisz_profil_podatkowy` → czerwony
+`test_zaplanuj_zamyka_biezacy_profil_dniem_poprzedzajacym` (drugi profil
+bez domknięcia poprzedniego, a baza odmawia nałożenia okresów). Po
+cofnięciu zielono."""
+
+from __future__ import annotations
+
+import re
+
+import pytest
+
+from eliczydlo.klienci import polecenia
+from eliczydlo.klienci import sesja as sesja_bazy
+from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, token_formularza, wiersze
+
+DANE = {
+    "obowiazuje_od": "2026-01-01",
+    "forma_opodatkowania": "liniowy",
+    "status_vat": "niezarejestrowany",
+    "czestotliwosc_jpk": "miesieczna",
+    "kod_urzedu_skarbowego": "0202",
+    "nazwa_urzedu": "Urząd Skarbowy testowy",
+    "adres_urzedu": "ul. Urzędowa 1, 00-001 Testowo",
+    "nip_urzedu": "",
+}
+
+PROFILE = "SELECT obowiazuje_od, obowiazuje_do, forma_opodatkowania FROM profil_podatkowy ORDER BY obowiazuje_od"
+
+
+def _post(klient, csrf, akcja, token=TOKEN, **zmiany):
+    return klient.post(akcja, data={"csrf": csrf, "token_operacji": token, **DANE, **zmiany})
+
+
+@pokrywa_mutacje("zapisz_profil_podatkowy")
+def test_dodaj_profil_zapisuje_wiersz_i_wpis_dziennika(klient, konto, csrf_sesji, ustawienia):
+    przed = liczba_dziennika(ustawienia, "profil_podatkowy_zapisany")
+    odp = _post(klient, csrf_sesji, "/profile-podatkowe/dodaj")
+    assert odp.status_code == 200 and "Zapisano profil podatkowy" in odp.text
+    assert wiersze(ustawienia, PROFILE) == [("2026-01-01", None, "liniowy")]
+    assert liczba_dziennika(ustawienia, "profil_podatkowy_zapisany") == przed + 1
+    #: ten sam token = ten sam wynik, jeden wiersz.
+    powtorka = _post(klient, csrf_sesji, "/profile-podatkowe/dodaj")
+    assert "nie została wykonana drugi raz" in powtorka.text
+    assert len(wiersze(ustawienia, PROFILE)) == 1
+
+
+@pokrywa_mutacje("zaplanuj_zmiane_profilu_podatkowego")
+def test_zaplanuj_zamyka_biezacy_profil_dniem_poprzedzajacym(klient, konto, csrf_sesji, ustawienia):
+    _post(klient, csrf_sesji, "/profile-podatkowe/dodaj")
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/profile-podatkowe/zaplanuj",
+        token=TOKEN + "z",
+        obowiazuje_od="2026-07-01",
+        forma_opodatkowania="skala",
+    )
+    assert odp.status_code == 200 and "Zaplanowano zmianę profilu" in odp.text
+    assert wiersze(ustawienia, PROFILE) == [("2026-01-01", "2026-06-30", "liniowy"), ("2026-07-01", None, "skala")]
+    assert liczba_dziennika(ustawienia, "profil_podatkowy_zmiana_zaplanowana") == 1
+
+
+def test_dodanie_drugiego_otwartego_profilu_jest_odmowa_bez_skutku(klient, konto, csrf_sesji, ustawienia):
+    _post(klient, csrf_sesji, "/profile-podatkowe/dodaj")
+    odp = _post(klient, csrf_sesji, "/profile-podatkowe/dodaj", token=TOKEN + "b", obowiazuje_od="2026-03-01")
+    assert odp.status_code == 200 and "komunikat-blad" in odp.text
+    assert len(wiersze(ustawienia, PROFILE)) == 1
+
+
+@pytest.mark.parametrize("pole", ["kod_urzedu_skarbowego", "nazwa_urzedu", "adres_urzedu"])
+def test_brak_pola_urzedu_to_odmowa_z_lista_pol_bez_zapisu(klient, konto, csrf_sesji, ustawienia, pole):
+    odp = _post(klient, csrf_sesji, "/profile-podatkowe/dodaj", **{pole: " "})
+    assert "Uzupełnij" in odp.text and "komunikat-blad" in odp.text
+    assert wiersze(ustawienia, PROFILE) == []
+
+
+def test_zla_forma_opodatkowania_odrzucona_przez_usluge(klient, konto, csrf_sesji, ustawienia):
+    odp = _post(klient, csrf_sesji, "/profile-podatkowe/dodaj", forma_opodatkowania="inna")
+    assert "komunikat-blad" in odp.text
+    assert wiersze(ustawienia, PROFILE) == []
+
+
+def test_przelaczniki_wyboru_sa_wymagane_zeby_brak_wyboru_nie_wyslal_nic(klient, konto, csrf_sesji):
+    """Radio bez `required` i bez zaznaczenia nie wysyła pola wcale; każdy
+    przełącznik segmentowy formularza kartotek ma więc `required`."""
+    radia = re.findall(r'<input type="radio"[^>]*>', klient.get("/profile-podatkowe").text)
+    assert radia and all(" required" in r for r in radia)
+
+
+def test_widok_zgodny_z_adapterem_i_historia(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    _post(klient, csrf_sesji, "/profile-podatkowe/dodaj")
+    strona = klient.get("/profile-podatkowe")
+    assert strona.status_code == 200
+    dane = polecenia.pobierz_dane_profili_podatkowych(
+        ustawienia.cfg, baza_ksiegowa, kontekst=sesja_bazy.nowy_kontekst(ustawienia.cfg.firma_nip, zrodlo="test", powod="t")
+    )
+    assert len(dane.profile) == 1
+    profil = dane.profile[0]
+    assert profil.etykieta_formy in strona.text
+    assert f"{profil.kod_urzedu_skarbowego} — {profil.nazwa_urzedu}" in strona.text
+    assert dane.ostrzezenie_silnika in strona.text
+    assert token_formularza(strona.text, "/profile-podatkowe/dodaj") != token_formularza(
+        strona.text, "/profile-podatkowe/zaplanuj"
+    )
+    historia = klient.get("/profile-podatkowe/historia", params={"profil_id": profil.id})
+    assert historia.status_code == 200 and "profil_podatkowy_zapisany" in historia.text
+
+
+def test_zla_data_widoku_to_400(klient, konto, csrf_sesji):
+    assert klient.get("/profile-podatkowe", params={"na_dzien": "jutro"}).status_code == 400
+
+
+@pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
+def test_ekran_tylko_na_torze_kpir(klient, konto, csrf_sesji, forma_prawna):
+    strona = klient.get("/profile-podatkowe")
+    if forma_prawna == "jdg":
+        assert strona.status_code == 200
+        assert 'href="/profile-podatkowe" aria-current="page"' in strona.text
+    else:
+        assert strona.status_code == 404
+        assert klient.post("/profile-podatkowe/dodaj", data={"csrf": csrf_sesji, "token_operacji": TOKEN, **DANE}).status_code == 404

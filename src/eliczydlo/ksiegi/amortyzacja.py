@@ -1,0 +1,459 @@
+"""Amortyzacja bilansowa: druga stawka, plan odpisów, miesięczny dekret.
+
+Zakres:
+
+    1. **Jedna stawka.** Program zna amortyzację podatkową i tylko ją.
+       Rozróżnienie bilansowa/podatkowa nie ma gdzie zamieszkać.
+    2. **Odpis wskazuje na wpis KPiR.** Dla spółki musiałby wskazywać na
+       dekret.
+
+    Decyzja rekomenduje zrównanie amortyzacji bilansowej z podatkową
+    jako politykę — ale **model danych musi mieć obie kolumny od
+    pierwszej migracji**, nawet gdy niosą tę samą liczbę.
+
+## Polityka „bilansowa = podatkowa" jest DANĄ, nie zachowaniem kodu
+
+Decyzja jest ratyfikowana i brzmi: dla małej spółki amortyzacja
+bilansowa równa się podatkowej. Tego zdania NIE MA w tym module i nie ma
+go być. Stawka bilansowa jest osobną kolumną (`srodek_trwaly.stawka_
+amortyzacji_bilansowa`, migracja 0035), którą wpisuje właściciel — a to,
+że zwykle wpisze tę samą liczbę, co w stawce podatkowej, jest jego
+polityką rachunkowości, a nie regułą programu.
+
+Różnica jest mierzalna: gdyby program podstawiał stawkę podatkową jako
+bilansową, rozjazd obu stawek wymagałby ZMIANY KODU, a wtedy „polityka
+rachunkowości" mieszkałaby w `if`-ie zamiast w danych — dokładnie to, co
+ nazywa uproszczeniem rozsianym po kodzie jako domyślne zachowanie.
+Tutaj rozjazd jest scenariuszem DANYCH: dwie różne liczby w dwóch
+kolumnach i ani jednej gałęzi więcej.
+
+Składnik bez ustalonej stawki bilansowej ODMAWIA zaksięgowania odpisu i
+mówi, czego brakuje — tak samo, jak generator JPK_ST odmawia przy
+brakach danych z migracji 0022. Wartość zastępcza byłaby tu polityką
+rachunkowości ustaloną przez program.
+
+## Dlaczego ten moduł nie importuje `kpir.srodki_trwale`
+
+Bo tor KPiR i tor ksiąg rachunkowych są rozłączne i żaden nie importuje
+drugiego (`ksiegi/__init__.py`). Liniowa rata — wartość początkowa razy
+stawka, na dwanaście, z resztą w ostatnim miesiącu — jest tu policzona
+drugi raz i to jest świadome powtórzenie CZTERECH LINII arytmetyki, a
+nie zapożyczenie tysiąca linii ewidencji podatkowej razem z
+`kpir_model._wymagaj_remanent`, którego spółka nie ma czym spełnić.
+Wspólna byłaby wtedy nie arytmetyka, tylko cała ścieżka księgowania.
+
+Ta sama tabela `srodek_trwaly` obsługuje oba tory i to NIE jest sprzeczne
+z rozłącznością: ewidencja środków trwałych jest jedna, bo składnik
+majątku jest jeden. Rozłączne są KSIĘGI, do których trafia jego odpis —
+i to właśnie rozdziela `CHECK` z migracji 0035: `kpir_wpis_id` ALBO
+`dekret_id`, dokładnie jeden.
+
+## Miesiąc pierwszego odpisu jest wspólny dla obu stawek
+
+`[WIEDZA]` Ustawa o rachunkowości pozwala rozpocząć amortyzację
+bilansową nie wcześniej niż po przyjęciu składnika do używania, a więc
+także w miesiącu przyjęcia; ustawa podatkowa każe zacząć miesiąc
+później. Program prowadzi JEDEN miesiąc rozpoczęcia — ten podatkowy — i
+jest to konsekwencja polityki nie przeoczenie. Rozdzielenie dat
+rozpoczęcia wymagałoby trzeciej kolumny, o którą nie prosi, a której
+wartość dla spółki równającej obie amortyzacje byłaby zawsze ta sama.
+Gdyby właściciel kiedyś tę politykę porzucił, kolumna dojdzie razem z
+resztą ewidencji różnic — czyli w paczce, w której różnice zaczną się do
+czegoś liczyć (CIT).
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass
+from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Mapping
+
+from eliczydlo.core import db, dziennik as core_dziennik
+from eliczydlo.core.transakcja import transakcja
+from eliczydlo.ksiegi import dekretacja
+from eliczydlo.ksiegi.dekretacja import KwotyDokumentu
+
+_GROSZ = Decimal("0.01")
+_ZERO = Decimal("0")
+
+#: Konto umorzenia dla rodzaju składnika (`srodek_trwaly.rodzaj_
+#: skladnika`, migracja 0022). Mapowanie, nie rozgałęzienie: dopisanie
+#: trzeciego rodzaju składnika jest dopisaniem wiersza.
+#:
+#: `None` — składnik przyjęty przed migracją 0022, której nikt nie
+#: uzupełnił — dostaje konto ŚRODKÓW TRWAŁYCH. To nie jest wartość
+#: zastępcza wstawiona za człowieka, tylko odczytanie nazwy tabeli:
+#: wiersz `srodek_trwaly` bez oznaczenia JEST środkiem trwałym, a
+#: wartością niematerialną i prawną staje się dopiero przez JAWNE
+#: oznaczenie. Tym samym oznaczeniem, którego wymaga JPK_ST.
+KONTO_UMORZENIA: Mapping[str | None, str] = {
+    None: "070",
+    "srodek_trwaly": "070",
+    "wnip": "075",
+}
+
+#: Nazwa schematu dekretacji, którym księguje się odpis. Schemat jest
+#: DANYMI (`dekretacja.SCHEMATY`), ten moduł zna wyłącznie jego nazwę.
+SCHEMAT_ODPISU = "amortyzacja_miesieczna"
+
+
+class SkladnikNieznanyError(RuntimeError):
+    """Nie ma składnika majątku o tym identyfikatorze."""
+
+
+class StawkaBilansowaNieustalonaError(RuntimeError):
+    """Składnik nie ma ustalonej stawki amortyzacji bilansowej.
+
+    Program jej NIE podstawia ze stawki podatkowej: równość obu stawek
+    jest polityką rachunkowości podmiotu, a polityka wpisana
+    przez program byłaby polityką, której nikt nie ustalił — patrz
+    docstring modułu."""
+
+
+class OdpisJuzZaksiegowanyError(RuntimeError):
+    """Odpis tego składnika za ten miesiąc jest już w księgach."""
+
+
+class OdpisPozaPlanemError(RuntimeError):
+    """Ten miesiąc nie ma raty amortyzacji: leży przed pierwszym
+    odpisem, po zrównaniu sumy odpisów z wartością początkową albo po
+    miesiącu zbycia składnika."""
+
+
+def _skladnik(conn: sqlite3.Connection, srodek_trwaly_id: int) -> sqlite3.Row:
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT * FROM srodek_trwaly WHERE id = ?", (srodek_trwaly_id,)
+    ).fetchone()
+    if wiersz is None:
+        raise SkladnikNieznanyError(
+            f"Nie ma składnika majątku o identyfikatorze {srodek_trwaly_id}."
+        )
+    return wiersz
+
+
+def ustal_stawke_bilansowa(
+    conn: sqlite3.Connection,
+    *,
+    srodek_trwaly_id: int,
+    stawka: Decimal,
+) -> None:
+    """Wpisuje składnikowi roczną stawkę amortyzacji BILANSOWEJ.
+
+    Osobne polecenie, a nie parametr przyjęcia składnika: przyjęcie do
+    ewidencji jest czynnością wspólną obu torów (ta sama tabela, ten sam
+    JPK_ST), a ustalenie stawki bilansowej — wyłącznie ksiąg
+    rachunkowych. Parametr w przyjęciu kazałby podmiotowi na KPiR
+    odpowiadać na pytanie, którego jego księga nie zna.
+
+    Zmiana stawki po zaksięgowaniu pierwszego odpisu jest DOZWOLONA i
+    zostawia ślad w dzienniku zdarzeń ze stanem przed i po. Odpisy już
+    zaksięgowane zostają nietknięte — są zapisami w księgach, a te
+    poprawia się wyłącznie stornem; plan przeliczy się od najbliższej
+    raty, a różnica wyjdzie w ostatniej racie, która jest RESZTĄ."""
+    if not (_ZERO < stawka <= Decimal("1")):
+        raise ValueError(
+            f"Stawka amortyzacji bilansowej {stawka} jest poza przedziałem "
+            "(0, 1]. Stawka jest ułamkiem rocznym: 0.20 znaczy 20% rocznie."
+        )
+    with transakcja(conn):
+        wiersz = _skladnik(conn, srodek_trwaly_id)
+        przed = wiersz["stawka_amortyzacji_bilansowa"]
+        conn.execute(
+            "UPDATE srodek_trwaly SET stawka_amortyzacji_bilansowa = ? WHERE id = ?",
+            (str(stawka), srodek_trwaly_id),
+        )
+        core_dziennik.zapisz(
+            conn,
+            operacja="ustalenie_stawki_amortyzacji_bilansowej",
+            encja="srodek_trwaly",
+            encja_id=srodek_trwaly_id,
+            dane_przed={"stawka_amortyzacji_bilansowa": przed},
+            dane_po={"stawka_amortyzacji_bilansowa": str(stawka)},
+        )
+
+
+def rata_miesieczna(wartosc_poczatkowa: Decimal, stawka_roczna: Decimal) -> Decimal:
+    """Amortyzacja liniowa: wartość początkowa razy stawka roczna, na
+    dwanaście, do pełnych groszy (`ROUND_HALF_UP`).
+
+    Zaokrąglenie jest tu na miejscu — i to jest wyjątek od zasady
+    `model.na_grosze`, która ODMAWIA zamiast zaokrąglać. Różnica: tam
+    kwota już istnieje i pochodzi z dokumentu, tu kwota POWSTAJE z
+    dzielenia przez dwanaście, a rata jest miejscem jej powstania.
+    `model` mówi o tym wprost: „Miejsce na zaokrąglenie jest tam, gdzie
+    kwota POWSTAJE [...] i wołający ma je zrobić świadomie"."""
+    return (wartosc_poczatkowa * stawka_roczna / Decimal("12")).quantize(
+        _GROSZ, rounding=ROUND_HALF_UP
+    )
+
+
+def _nastepny_miesiac(rok: int, miesiac: int) -> tuple[int, int]:
+    return (rok + 1, 1) if miesiac == 12 else (rok, miesiac + 1)
+
+
+def miesiac_pierwszej_raty(data_przyjecia: date) -> str:
+    """'YYYY-MM' pierwszego miesiąca z ratą — miesiąc PO przyjęciu.
+
+    Wspólny dla obu stawek; uzasadnienie w docstringu modułu."""
+    rok, miesiac = _nastepny_miesiac(data_przyjecia.year, data_przyjecia.month)
+    return f"{rok:04d}-{miesiac:02d}"
+
+
+def _harmonogram(
+    wartosc_poczatkowa: Decimal, stawka_roczna: Decimal | None, pierwszy: str
+) -> dict[str, Decimal]:
+    """Miesiąc → rata, do zrównania sumy z wartością początkową.
+
+    Ostatnia rata jest RESZTĄ, nie pełną ratą: suma odpisów nie może
+    przekroczyć wartości początkowej, bo składnik zamortyzowany ponad
+    swoją wartość jest kosztem wziętym z niczego. Stawka `None` (brak
+    polityki bilansowej) daje harmonogram PUSTY — nie zerowy, tylko
+    pusty: nie ma czego rozpisać, a rata zero udawałaby wyliczenie."""
+    if stawka_roczna is None:
+        return {}
+    rata = rata_miesieczna(wartosc_poczatkowa, stawka_roczna)
+    if rata <= _ZERO:
+        return {}
+    rok, miesiac = int(pierwszy[:4]), int(pierwszy[5:7])
+    plan: dict[str, Decimal] = {}
+    pozostalo = wartosc_poczatkowa
+    while pozostalo > _ZERO:
+        kwota = rata if pozostalo > rata else pozostalo
+        plan[f"{rok:04d}-{miesiac:02d}"] = kwota
+        pozostalo -= kwota
+        rok, miesiac = _nastepny_miesiac(rok, miesiac)
+    return plan
+
+
+@dataclass(frozen=True)
+class RataAmortyzacji:
+    """Jeden miesiąc planu, w OBU wymiarach naraz.
+
+    Dwie kwoty w jednym wierszu, a nie dwa plany obok siebie: pytanie,
+    które ten plan ma obsłużyć, brzmi „o ile amortyzacja bilansowa
+    rozjeżdża się z podatkową w tym miesiącu", a odpowiedź rozsypana na
+    dwie listy wymagałaby zszywania po miesiącu u każdego czytelnika.
+    Przy polityce (stawki równe) `roznica` jest zerem w każdym
+    wierszu — i to jest wynik pomiaru, a nie założenie kodu.
+
+    Harmonogramy bywają RÓŻNEJ DŁUGOŚCI: przy stawce bilansowej 10% i
+    podatkowej 20% składnik amortyzuje się bilansowo dwa razy dłużej.
+    Miesiąc, w którym jedna ze stawek już skończyła, ma po tej stronie
+    zero — kwotę prawdziwą, bo raty wtedy naprawdę nie ma."""
+
+    miesiac: str
+    kwota_bilansowa: Decimal
+    kwota_podatkowa: Decimal
+    #: `True`, gdy odpis tego miesiąca jest już w księgach (tabela
+    #: `odpis_amortyzacyjny`).
+    zaksiegowany: bool
+    #: Dekret, którym odpis wszedł do ksiąg rachunkowych; `None` dla rat
+    #: dopiero zaplanowanych ORAZ dla odpisów podmiotu na KPiR, które
+    #: wskazują wpis księgi, a nie dekret.
+    dekret_id: int | None
+
+    @property
+    def roznica(self) -> Decimal:
+        """Bilansowa minus podatkowa. Materiał dla ewidencji różnic przy
+        CIT; tutaj wyłącznie pokazywany."""
+        return self.kwota_bilansowa - self.kwota_podatkowa
+
+
+def _stawki(wiersz: sqlite3.Row) -> tuple[Decimal, Decimal | None]:
+    podatkowa = Decimal(str(wiersz["stawka_amortyzacji_roczna"]))
+    surowa = wiersz["stawka_amortyzacji_bilansowa"]
+    bilansowa = None if surowa is None else Decimal(str(surowa))
+    return podatkowa, bilansowa
+
+
+def plan_amortyzacji(
+    conn: sqlite3.Connection, srodek_trwaly_id: int
+) -> tuple[RataAmortyzacji, ...]:
+    """Harmonogram odpisów składnika — bilansowy i podatkowy w jednym
+    zestawieniu, z oznaczeniem, które raty są już w księgach.
+
+    Plan jest LICZONY, nie przechowywany. Tabeli planu w tej paczce nie
+    ma i to jest pomiar: plan wynika w całości z wartości początkowej,
+    dwóch stawek, daty przyjęcia i daty zbycia. Zapisany obok nich byłby
+    drugim źródłem prawdy, które rozjeżdża się przy pierwszej zmianie
+    stawki — a zmiana stawki bilansowej jest dozwolona (patrz
+    `ustal_stawke_bilansowa`).
+
+    Zbycie ucina plan na miesiącu zbycia WŁĄCZNIE — ta sama granica, co
+    w torze podatkowym, i z tego samego powodu rzeczowego: składnik,
+    którego w firmie nie ma, nie zużywa się dalej.
+    """
+    wiersz = _skladnik(conn, srodek_trwaly_id)
+    wartosc = Decimal(str(wiersz["wartosc_poczatkowa"]))
+    podatkowa, bilansowa = _stawki(wiersz)
+    pierwszy = miesiac_pierwszej_raty(date.fromisoformat(str(wiersz["data_przyjecia"])))
+
+    plan_bilansowy = _harmonogram(wartosc, bilansowa, pierwszy)
+    plan_podatkowy = _harmonogram(wartosc, podatkowa, pierwszy)
+
+    zaksiegowane = {
+        str(w["miesiac"]): w
+        for w in conn.execute(
+            "SELECT miesiac, dekret_id FROM odpis_amortyzacyjny "
+            "WHERE srodek_trwaly_id = ?",
+            (srodek_trwaly_id,),
+        ).fetchall()
+    }
+
+    miesiace = sorted(set(plan_bilansowy) | set(plan_podatkowy))
+    if wiersz["data_zbycia"]:
+        miesiac_zbycia = str(wiersz["data_zbycia"])[:7]
+        miesiace = [m for m in miesiace if m <= miesiac_zbycia]
+
+    return tuple(
+        RataAmortyzacji(
+            miesiac=m,
+            kwota_bilansowa=plan_bilansowy.get(m, _ZERO),
+            kwota_podatkowa=plan_podatkowy.get(m, _ZERO),
+            zaksiegowany=m in zaksiegowane,
+            dekret_id=(
+                None
+                if m not in zaksiegowane or zaksiegowane[m]["dekret_id"] is None
+                else int(zaksiegowane[m]["dekret_id"])
+            ),
+        )
+        for m in miesiace
+    )
+
+
+def _ostatni_dzien(miesiac: str) -> date:
+    rok, numer = int(miesiac[:4]), int(miesiac[5:7])
+    nastepny_rok, nastepny = _nastepny_miesiac(rok, numer)
+    return date.fromordinal(date(nastepny_rok, nastepny, 1).toordinal() - 1)
+
+
+@dataclass(frozen=True)
+class WynikOdpisu:
+    """Co powstało z zaksięgowania jednej raty."""
+
+    odpis_id: int
+    dekret_id: int
+    srodek_trwaly_id: int
+    miesiac: str
+    kwota: Decimal
+    konto_umorzenia: str
+
+
+def zaksieguj_odpis(
+    conn: sqlite3.Connection,
+    *,
+    srodek_trwaly_id: int,
+    miesiac: str,
+    data_zaksiegowania: date | None = None,
+) -> WynikOdpisu:
+    """Księguje ratę amortyzacji BILANSOWEJ za `miesiac` ('YYYY-MM').
+
+    Dekret powstaje ze schematu `amortyzacja_miesieczna` — czyli z tych
+    samych danych, z których powstaje dekret faktury sprzedaży. Ten
+    moduł nie zna numerów kont poza podstawieniem konta umorzeń, które
+    zależy od rodzaju składnika.
+
+    DATA OPERACJI to OSTATNI DZIEŃ miesiąca, którego rata dotyczy. Nie
+    pierwszy: odpis odzwierciedla zużycie, które w tym miesiącu już
+    zaszło, a dekret datowany pierwszym dniem przypisywałby okresowi
+    koszt, który się jeszcze nie wydarzył. Przy racie za grudzień
+    pierwszego roku obrotowego różnica przestaje być estetyczna —
+    decyduje o tym, do którego okresu koszt trafi.
+
+    Wszystko w JEDNEJ transakcji: dekret bez wiersza w
+    `odpis_amortyzacyjny` byłby kosztem, którego ewidencja środków
+    trwałych nie zna (wartość netto składnika wyszłaby zawyżona), a
+    wiersz bez dekretu odbije się od `CHECK`-a migracji 0035.
+    """
+    with transakcja(conn):
+        wiersz = _skladnik(conn, srodek_trwaly_id)
+        _, bilansowa = _stawki(wiersz)
+        if bilansowa is None:
+            raise StawkaBilansowaNieustalonaError(
+                f"Składnik {srodek_trwaly_id} („{wiersz['nazwa']}”) nie ma "
+                "ustalonej stawki amortyzacji bilansowej. Program nie "
+                "podstawia jej ze stawki podatkowej: równość obu stawek jest "
+                "polityką rachunkowości spółki, a nie regułą programu — "
+                "wpisz ją poleceniem ustalenia stawki bilansowej, choćby "
+                "była tą samą liczbą."
+            )
+
+        istniejacy = conn.execute(
+            "SELECT id FROM odpis_amortyzacyjny "
+            "WHERE srodek_trwaly_id = ? AND miesiac = ?",
+            (srodek_trwaly_id, miesiac),
+        ).fetchone()
+        if istniejacy is not None:
+            raise OdpisJuzZaksiegowanyError(
+                f"Odpis składnika {srodek_trwaly_id} za {miesiac} jest już w "
+                f"księgach (odpis {istniejacy['id']}). Drugi zdjąłby z "
+                "wartości składnika kwotę, której zużycia w tym miesiącu nie "
+                "było. Poprawkę wprowadza się stornem dekretu."
+            )
+
+        rata = next(
+            (r for r in plan_amortyzacji(conn, srodek_trwaly_id) if r.miesiac == miesiac),
+            None,
+        )
+        if rata is None or rata.kwota_bilansowa <= _ZERO:
+            plan = plan_amortyzacji(conn, srodek_trwaly_id)
+            zakres = (
+                f"{plan[0].miesiac} – {plan[-1].miesiac}"
+                if plan
+                else "brak (składnik nie ma ani jednej raty)"
+            )
+            raise OdpisPozaPlanemError(
+                f"Miesiąc {miesiac} nie ma raty amortyzacji bilansowej "
+                f"składnika {srodek_trwaly_id}. Plan obejmuje: {zakres}."
+            )
+
+        konto_umorzenia = KONTO_UMORZENIA[wiersz["rodzaj_skladnika"]]
+        data_operacji = _ostatni_dzien(miesiac)
+        wynik = dekretacja.zadekretuj(
+            conn,
+            wzor=dekretacja.schemat(SCHEMAT_ODPISU),
+            kwoty=KwotyDokumentu(
+                netto=rata.kwota_bilansowa, vat=_ZERO, brutto=rata.kwota_bilansowa
+            ),
+            data_operacji=data_operacji,
+            data_zaksiegowania=data_operacji
+            if data_zaksiegowania is None
+            else data_zaksiegowania,
+            opis=f"Odpis amortyzacyjny {miesiac} — {wiersz['nazwa']}",
+            konta={"umorzenie": konto_umorzenia},
+        )
+
+        cur = conn.execute(
+            """
+            INSERT INTO odpis_amortyzacyjny (
+                srodek_trwaly_id, miesiac, kwota, kpir_wpis_id, dekret_id
+            ) VALUES (?, ?, ?, NULL, ?)
+            """,
+            (srodek_trwaly_id, miesiac, str(rata.kwota_bilansowa), wynik.dekret_id),
+        )
+        odpis_id = db.wymagany_lastrowid(cur)
+        core_dziennik.zapisz(
+            conn,
+            operacja="odpis_amortyzacyjny_bilansowy",
+            encja="srodek_trwaly",
+            encja_id=srodek_trwaly_id,
+            dane_po={
+                "odpis_id": odpis_id,
+                "dekret_id": wynik.dekret_id,
+                "miesiac": miesiac,
+                "kwota": str(rata.kwota_bilansowa),
+                "konto_umorzenia": konto_umorzenia,
+            },
+        )
+
+    return WynikOdpisu(
+        odpis_id=odpis_id,
+        dekret_id=wynik.dekret_id,
+        srodek_trwaly_id=srodek_trwaly_id,
+        miesiac=miesiac,
+        kwota=rata.kwota_bilansowa,
+        konto_umorzenia=konto_umorzenia,
+    )

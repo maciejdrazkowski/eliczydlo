@@ -1,0 +1,8 @@
+{#- Wynik operacji po POST (słownik `wynik` z `web.wynik_strony.widok_wyniku`). -#}
+{% from "wspolne/makra.html" import komunikat %}
+{% if wynik %}
+<div class="wynik-operacji" aria-live="polite">
+  {{ komunikat(wynik.rodzaj, wynik.tytul ~ ": " ~ wynik.tekst) }}
+  {% if wynik.powtorka %}<p class="przytlumiony">To wynik wcześniejszego wysłania tego samego formularza — operacja nie została wykonana drugi raz.</p>{% endif %}
+</div>
+{% endif %}

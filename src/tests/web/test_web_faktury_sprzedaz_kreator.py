@@ -1,0 +1,518 @@
+"""Kreator wystawienia faktury sprzedaży na stronie: formularz z
+jawnym wznowieniem szkicu, podsumowanie z adaptera (sumy, P_18A, art. 9a)
+i wysłanie WYŁĄCZNIE przez kolejkę workera, z pisemnym potwierdzeniem.
+
+Dowodem jest wiersz w `kolejka_zadan` z parametrami z formularza i
+ze środowiskiem z SESJI (nie z formularza), a dowodem całej drogi —
+worker wołający `wystaw_fakture` z `zbuduj_dane` zbudowanym z napisów
+formularza (DaneFaktury ma pola z formularza). Samo wystawienie z XML-em,
+wierszem i wpisem KPiR dowodzi `tests/test_polecenia_faktura_z_formularza.py`,
+a wysyłkę na KSeF-test `test_web_ksef_test.py` (marker `ksef_test`,
+uruchamiany na serwerze).
+
+MUTACJA-DOWOD: w `trasy/faktury_sprzedaz.py::kreator_wystaw`
+wiersz `"srodowisko": srodowisko` zamieniony na stałą `"prod"` →
+czerwony `test_srodowisko_idzie_z_sesji_a_nie_z_formularza`; usunięcie
+wiersza `sprawdz_potwierdzenie` → czerwony
+`test_wysylka_wymaga_pisemnego_potwierdzenia_srodowiska_i_nip`; po
+cofnięciu zielono.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass, field
+
+import pytest
+
+from eliczydlo.faktury.model import podsumuj_pozycje
+from eliczydlo.klienci import formularze_faktury, polecenia
+from eliczydlo.web.formaty import kwota
+from eliczydlo.worker import petla
+from tests.conftest import kontekst_testowy
+from tests.web import dane_testowe
+from tests.web.dane_faktur import TOKEN, liczba, wiersze
+from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.narzedzia_html import tekst_widoczny
+
+DWA_TORY = pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
+JDG = pytest.mark.parametrize("forma_prawna", ["jdg"])
+SPOLKA = pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+
+NIP = "1111111111"
+
+
+def _formularz(csrf: str, **zmiany) -> dict:
+    """Dane formularza kreatora (słownik; listy dla pól `poz_*`)."""
+    dane = {
+        "csrf": csrf,
+        "rok": "2026",
+        "nabywca_nip": NIP,
+        "termin": "2026-10-15",
+        "nabywca_nazwa": "Gmina Testowa",
+        "nabywca_adres_l1": "ul. Urzędowa 5",
+        "nabywca_adres_l2": "00-002 Testowo",
+        "miejsce_wystawienia": "Warszawa",
+        "data_wystawienia": "2026-10-01",
+        "data_sprzedazy": "2026-10-01",
+        "tryb_vat": "zwolniony_113",
+        "usluga_budowlana": "nie",
+        "sprzedawca_adres_l1": "ul. Testowa 1",
+        "sprzedawca_adres_l2": "00-001 Warszawa",
+        "poz_nazwa": ["Usługa testowa", ""],
+        "poz_ilosc": ["2", "1"],
+        "poz_jm": ["szt", "szt"],
+        "poz_cena_netto": ["500,00", ""],
+        "poz_stawka_vat": ["zw", "zw"],
+        "poz_zalacznik_15": ["nie", "nie"],
+    }
+    dane.update(zmiany)
+    return dane
+
+
+def _srodowisko_na_stronie(html: str) -> str:
+    return re.search(r"WYSLIJ (TEST|PROD) \d+", html).group(1)  # type: ignore[union-attr]
+
+
+# --- formularz ----------------------------------------------------------
+
+
+@DWA_TORY
+def test_formularz_ma_wartosci_startowe_okna_a_termin_zalezy_od_toru(klient, csrf_sesji, forma_prawna):
+    odp = klient.get("/faktury-sprzedaz/nowa?rok=2026")
+    assert odp.status_code == 200, odp.text
+    html = odp.text
+    assert 'name="data_wystawienia" value="2026-10-01"' in html  # dziś wg zegara strony
+    # jeden pusty wiersz na start, kolejne dokłada „Dodaj pozycję” (zamiast 5 pustych)
+    assert html.count('name="poz_nazwa"') == 1
+    assert "Dodaj pozycję" in html
+    if forma_prawna == "jdg":
+        assert 'name="termin" value="2026-10-01"' in html and "wymagany" not in html
+    else:
+        assert 'name="termin" value=""' in html and "wymagany: dekret" in html
+    assert "baner-wznowienia" not in html
+
+
+@DWA_TORY
+def test_formularz_jawnie_wznawia_przerwany_szkic_trescia_z_bazy(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    dane_testowe.zasiej_faktury_sprzedazy(baza_ksiegowa)
+    szkic = polecenia.pobierz_szkic_do_wznowienia(
+        ustawienia.cfg, baza_ksiegowa, 2026, kontekst=kontekst_testowy()
+    )
+    assert szkic is not None
+
+    html = klient.get("/faktury-sprzedaz/nowa?rok=2026").text
+
+    assert f"WZNOWIENIE: istnieje przerwana faktura {szkic.numer}" in tekst_widoczny(html)
+    assert f'value="{szkic.nabywca_nip}"' in html and "Gmina Testowa" in html
+    assert "Roboty budowlane" in html
+    # znacznik załącznika 15 z szkicu jest odtworzony, nie domyślny
+    assert re.search(r'name="zal15_[^"]+" value="tak" checked', html) #: przełącznik zamiast <select>
+
+
+# --- podsumowanie -------------------------------------------------------
+
+
+@DWA_TORY
+def test_podsumowanie_pokazuje_sumy_z_modelu_faktury_i_nie_zostawia_sladu(
+    klient, csrf_sesji, ustawienia, forma_prawna
+):
+    oczekiwane = podsumuj_pozycje(
+        formularze_faktury.pozycje_z_wierszy(
+            [formularze_faktury.WierszPozycji("Usługa testowa", "2", "szt", "500,00", "zw", False)]
+        )
+    )
+    odp = klient.post("/faktury-sprzedaz/nowa/podsumowanie", data=_formularz(csrf_sesji))
+
+    assert odp.status_code == 200, odp.text
+    tekst = tekst_widoczny(odp.text)
+    assert "1\u202f000,00" in tekst  # separator tysięcy strony (web.formaty.kwota)
+    assert oczekiwane.mpp_obowiazkowy_opis in tekst
+    assert re.search(r"WYSLIJ (TEST|PROD) 1111111111", odp.text)
+    assert "ostrzezenie-9a" not in odp.text
+    # żadnej rezerwacji numeru ani zlecenia
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_sprzedazy") == 0
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
+
+
+@DWA_TORY
+def test_przelaczniki_wierszy_skladaja_sie_w_listy_przez_poz_id(klient, csrf_sesji, forma_prawna):
+    """ stawka VAT i „Zał. 15” to radio z nazwami per wiersz
+    (`stawka_<id>`, `zal15_<id>`); zależność składa je w listy w kolejności
+    `poz_id`, więc sumy równają się sumom z listowego żądania."""
+    oczekiwane = podsumuj_pozycje(
+        formularze_faktury.pozycje_z_wierszy(
+            [formularze_faktury.WierszPozycji("Usługa testowa", "2", "szt", "500,00", "23", True)]
+        )
+    )
+    dane = _formularz(csrf_sesji)
+    for klucz in ("poz_stawka_vat", "poz_zalacznik_15"):
+        del dane[klucz]
+    dane.update(tryb_vat="vat", poz_id=["a", "b"], stawka_a="23", zal15_a="tak", stawka_b="zw", zal15_b="nie")
+
+    odp = klient.post("/faktury-sprzedaz/nowa/podsumowanie", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    assert kwota(oczekiwane.brutto) in tekst_widoczny(odp.text)
+    assert 'name="poz_stawka_vat" value="23"' in odp.text and 'name="poz_zalacznik_15" value="tak"' in odp.text
+
+
+@DWA_TORY
+def test_brak_zal15_wiersza_przy_poz_id_to_400_a_nie_domyslne_nie(klient, csrf_sesji, forma_prawna):
+    """Zwinięty (pominięty) przełącznik „Zał. 15” nie może po cichu stać się
+    „nie”: brak pola to 400, jak przy listowym żądaniu."""
+    dane = _formularz(csrf_sesji)
+    for klucz in ("poz_stawka_vat", "poz_zalacznik_15"):
+        del dane[klucz]
+    dane.update(tryb_vat="vat", poz_id=["a", "b"], stawka_a="23", zal15_a="tak", stawka_b="zw")  # bez zal15_b
+
+    odp = klient.post("/faktury-sprzedaz/nowa/podsumowanie", data=dane)
+
+    assert odp.status_code == 400
+    assert "załącznik 15" in odp.text
+
+
+@DWA_TORY
+def test_dodaj_pozycje_zwraca_pusty_wiersz_z_nowym_identyfikatorem(klient, csrf_sesji, forma_prawna):
+    pierwszy = klient.get("/faktury-sprzedaz/nowa/pozycja", params={"poz_id": ["r1"]})
+    drugi = klient.get("/faktury-sprzedaz/nowa/pozycja", params={"poz_id": ["r1"]})
+
+    assert pierwszy.status_code == 200
+    assert pierwszy.text.count('name="poz_nazwa"') == 1 and 'name="poz_id"' in pierwszy.text
+    assert "Nazwa pozycji 2" in pierwszy.text
+    assert re.search(r'name="stawka_n\w+" value="zw" checked', pierwszy.text)
+    assert re.search(r'name="poz_id" value="(n\w+)"', pierwszy.text).group(1) != re.search(  # type: ignore[union-attr]
+        r'name="poz_id" value="(n\w+)"', drugi.text
+    ).group(1)
+    assert klient.get("/faktury-sprzedaz/nowa/pozycja/usun").text == ""
+
+
+@DWA_TORY
+def test_nowy_wiersz_dostaje_najwiekszy_numer_plus_jeden_a_nie_liczbe_wierszy(klient, csrf_sesji, forma_prawna):
+    """Po usunięciu środkowego wiersza (zostały r1 i r3) nowy to „4”, nie „3”."""
+    odp = klient.get("/faktury-sprzedaz/nowa/pozycja", params={"poz_id": ["r1", "r3"]})
+    assert "Nazwa pozycji 4" in odp.text and "Nazwa pozycji 3" not in odp.text
+    assert re.search(r'name="poz_id" value="n4x\w+"', odp.text)
+
+
+def _bez_js(csrf: str, **zmiany) -> dict:
+    """Formularz kreatora w postaci przeglądarki (przełączniki per wiersz, `poz_id`)."""
+    dane = _formularz(csrf)
+    for klucz in ("poz_stawka_vat", "poz_zalacznik_15"):
+        del dane[klucz]
+    dane.update(
+        poz_nazwa=["Pierwsza usługa", "Druga usługa"],
+        poz_id=["a", "b"],
+        stawka_a="zw",
+        zal15_a="nie",
+        stawka_b="zw",
+        zal15_b="tak",
+    )
+    dane.update(zmiany)
+    return dane
+
+
+@DWA_TORY
+def test_dodaj_pozycje_bez_js_odtwarza_formularz_z_jednym_pustym_wierszem_wiecej(klient, csrf_sesji, forma_prawna):
+    odp = klient.post("/faktury-sprzedaz/nowa/dodaj-pozycje", data=_bez_js(csrf_sesji))
+
+    assert odp.status_code == 200, odp.text
+    assert odp.text.count('name="poz_nazwa"') == 3
+    assert 'value="Pierwsza usługa"' in odp.text and 'value="Druga usługa"' in odp.text
+    assert 'value="Gmina Testowa"' in odp.text and "Nazwa pozycji 3" in odp.text  # nic nie przepadło
+    assert re.search(r'name="zal15_r2" value="tak" checked', odp.text)  # znacznik Zał. 15 wiersza zachowany
+    assert re.search(r'name="zal15_r3" value="nie" checked', odp.text)  # nowy wiersz: bez zaznaczenia Zał. 15
+
+
+@DWA_TORY
+def test_przyciski_wierszy_dzialaja_bez_js_a_enter_w_polu_wysyla_dalej(klient, csrf_sesji, forma_prawna):
+    """„Dodaj pozycję” i „Usuń” to przyciski wysyłające formularz do tras bez JS
+    (z htmx dalej przejmuje je `hx-get`); pierwszy przycisk formularza — ten,
+    który wciska Enter w polu — to „Dalej”, nie przycisk wiersza."""
+    html = klient.get("/faktury-sprzedaz/nowa").text
+    przyciski = re.findall(r'<button type="submit"[^>]*>', html)
+    assert 'formaction' not in przyciski[0] and 'name="usun"' not in przyciski[0]
+    dodaj = next(p for p in przyciski if "dodaj-pozycje" in p)
+    assert 'formaction="/faktury-sprzedaz/nowa/dodaj-pozycje"' in dodaj and "formnovalidate" in dodaj
+    assert 'hx-get="/faktury-sprzedaz/nowa/pozycja"' in dodaj
+    usun = next(p for p in przyciski if "usun-pozycje" in p)
+    assert 'formaction="/faktury-sprzedaz/nowa/usun-pozycje"' in usun and 'name="usun"' in usun
+    assert 'hx-get="/faktury-sprzedaz/nowa/pozycja/usun"' in usun
+
+
+@DWA_TORY
+def test_usun_pozycje_bez_js_zostawia_pozostale_wiersze_z_wpisanymi_danymi(klient, csrf_sesji, forma_prawna):
+    odp = klient.post("/faktury-sprzedaz/nowa/usun-pozycje", data=_bez_js(csrf_sesji, usun="a"))
+
+    assert odp.status_code == 200, odp.text
+    assert odp.text.count('name="poz_nazwa"') == 1
+    assert 'value="Druga usługa"' in odp.text and 'value="Pierwsza usługa"' not in odp.text
+    assert re.search(r'name="zal15_r1" value="tak" checked', odp.text)  # to był wiersz „b”
+
+
+@DWA_TORY
+def test_usuniecie_ostatniego_wiersza_bez_js_zostawia_jeden_pusty(klient, csrf_sesji, forma_prawna):
+    dane = _bez_js(csrf_sesji, usun="a")
+    dane.update(poz_nazwa=["Jedyna"], poz_ilosc=["1"], poz_jm=["szt"], poz_cena_netto=["1,00"], poz_id=["a"])
+    odp = klient.post("/faktury-sprzedaz/nowa/usun-pozycje", data=dane)
+    assert odp.status_code == 200 and odp.text.count('name="poz_nazwa"') == 1
+    assert 'value="Jedyna"' not in odp.text
+
+
+@DWA_TORY
+def test_usun_pozycje_bez_js_nieznany_wiersz_i_zepsuty_formularz_to_400(klient, csrf_sesji, forma_prawna):
+    assert klient.post("/faktury-sprzedaz/nowa/usun-pozycje", data=_bez_js(csrf_sesji, usun="zzz")).status_code == 400
+    assert klient.post("/faktury-sprzedaz/nowa/usun-pozycje", data=_bez_js(csrf_sesji)).status_code == 400
+    zly = _bez_js(csrf_sesji, usun="a")
+    del zly["zal15_b"]
+    assert klient.post("/faktury-sprzedaz/nowa/usun-pozycje", data=zly).status_code == 400
+    assert klient.post("/faktury-sprzedaz/nowa/dodaj-pozycje", data=zly).status_code == 400
+
+
+@DWA_TORY
+def test_podsumowanie_zlego_formularza_to_400_z_formularzem_i_wpisanymi_danymi(
+    klient, csrf_sesji, ustawienia, forma_prawna
+):
+    odp = klient.post("/faktury-sprzedaz/nowa/podsumowanie", data=_formularz(csrf_sesji, miejsce_wystawienia=" "))
+
+    assert odp.status_code == 400
+    assert "miejsce_wystawienia" in odp.text
+    assert 'value="Gmina Testowa"' in odp.text and 'value="Usługa testowa"' in odp.text  # nic nie przepadło
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_sprzedazy") == 0
+
+
+@SPOLKA
+def test_ksiegi_handlowe_wymagaja_terminu_platnosci_bez_wartosci_domyslnej(klient, csrf_sesji, forma_prawna):
+    odp = klient.post("/faktury-sprzedaz/nowa/podsumowanie", data=_formularz(csrf_sesji, termin=""))
+    assert odp.status_code == 400 and "wymaga terminu płatności" in odp.text
+
+
+@JDG
+def test_kpir_przyjmuje_pusty_termin(klient, csrf_sesji, forma_prawna):
+    assert klient.post("/faktury-sprzedaz/nowa/podsumowanie", data=_formularz(csrf_sesji, termin="")).status_code == 200
+
+
+def test_podsumowanie_odrzuca_zepsute_zadanie(klient, csrf_sesji):
+    za_malo = _formularz(csrf_sesji, poz_cena_netto=["500,00"])
+    assert klient.post("/faktury-sprzedaz/nowa/podsumowanie", data=za_malo).status_code == 400
+    zly_znacznik = _formularz(csrf_sesji, poz_zalacznik_15=["moze", "nie"])
+    assert klient.post("/faktury-sprzedaz/nowa/podsumowanie", data=zly_znacznik).status_code == 400
+
+
+def _z_9a(ustawienia) -> None:
+    """Nabywca na liście pracodawców (`[podatki].nip_pracodawcow`). Strona czyta
+    config głównego podmiotu z pamięci (`zaleznosci.cfg_podmiotu`), więc
+    zmieniamy go tam, nie w pliku."""
+    ustawienia.cfg.dane_surowe.setdefault("podatki", {})["nip_pracodawcow"] = [NIP]
+
+
+@JDG
+def test_art_9a_pokazuje_ostrzezenie_a_wysylka_bez_zaznaczenia_to_400(
+    klient, csrf_sesji, ustawienia, forma_prawna
+):
+    _z_9a(ustawienia)
+    podsumowanie = klient.post("/faktury-sprzedaz/nowa/podsumowanie", data=_formularz(csrf_sesji))
+    assert podsumowanie.status_code == 200 and "ostrzezenie-9a" in podsumowanie.text
+    assert 'name="potwierdzam_9a"' in podsumowanie.text
+
+    fraza = f"WYSLIJ {_srodowisko_na_stronie(podsumowanie.text)} {NIP}"
+    dane = {**_formularz(csrf_sesji), "token_operacji": TOKEN, "potwierdzenie": fraza}
+    bez = klient.post("/faktury-sprzedaz/nowa/wystaw", data=dane)
+    assert bez.status_code == 400 and "9a" in bez.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
+
+    z = klient.post("/faktury-sprzedaz/nowa/wystaw", data={**dane, "potwierdzam_9a": "tak"})
+    assert z.status_code == 200, z.text
+    (parametry,) = [json.loads(w[0]) for w in wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")]
+    assert parametry["potwierdzono_9a"] is True
+
+
+# --- wysłanie przez kolejkę ---------------------------------------------
+
+
+def _dane_wystawienia(csrf: str, html_podsumowania: str, **zmiany) -> dict:
+    dane = {
+        **_formularz(csrf),
+        "token_operacji": TOKEN,
+        "potwierdzenie": f"WYSLIJ {_srodowisko_na_stronie(html_podsumowania)} {NIP}",
+    }
+    dane.update(zmiany)
+    return dane
+
+
+def _podsumowanie(klient, csrf: str) -> str:
+    return klient.post("/faktury-sprzedaz/nowa/podsumowanie", data=_formularz(csrf)).text
+
+
+@pokrywa_mutacje("wystaw_fakture", "wystaw_fakture_z_formularza")
+@DWA_TORY
+def test_wystawienie_zleca_zadanie_z_napisami_formularza_jeden_raz_na_token(
+    klient, csrf_sesji, ustawienia, forma_prawna
+):
+    dane = _dane_wystawienia(csrf_sesji, _podsumowanie(klient, csrf_sesji))
+
+    pierwszy = klient.post("/faktury-sprzedaz/nowa/wystaw", data=dane)
+    drugi = klient.post("/faktury-sprzedaz/nowa/wystaw", data=dane)
+
+    assert pierwszy.status_code == drugi.status_code == 200, pierwszy.text
+    zadania = wiersze(ustawienia, "SELECT rodzaj, stan, parametry FROM kolejka_zadan")
+    assert [(r, s) for r, s, _ in zadania] == [("faktura_wystaw", "oczekuje")]
+    parametry = json.loads(zadania[0][2])
+    assert parametry["rok"] == 2026 and parametry["nabywca_nip"] == NIP
+    assert parametry["termin"] == "2026-10-15" and parametry["potwierdzono_9a"] is False
+    assert parametry["pola"]["nabywca_nazwa"] == "Gmina Testowa" and parametry["pola"]["usluga_budowlana"] is False
+    assert parametry["pozycje"][0] == {
+        "nazwa": "Usługa testowa",
+        "ilosc": "2",
+        "jm": "szt",
+        "cena_netto": "500,00",
+        "stawka_vat": "zw",
+        "zalacznik_15": False,
+    }
+    # strona niczego nie wystawiła: numer rezerwuje dopiero worker
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_sprzedazy") == 0
+
+
+@DWA_TORY
+def test_srodowisko_idzie_z_sesji_a_nie_z_formularza(klient, csrf_sesji, ustawienia, forma_prawna):
+    html = _podsumowanie(klient, csrf_sesji)
+    dane = _dane_wystawienia(csrf_sesji, html, srodowisko="prod")  # próba podrobienia
+    assert klient.post("/faktury-sprzedaz/nowa/wystaw", data=dane).status_code == 200
+    (parametry,) = [json.loads(w[0]) for w in wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")]
+    assert parametry["srodowisko"] == _srodowisko_na_stronie(html).lower()
+
+
+@DWA_TORY
+def test_wysylka_wymaga_pisemnego_potwierdzenia_srodowiska_i_nip(klient, csrf_sesji, ustawienia, forma_prawna):
+    html = _podsumowanie(klient, csrf_sesji)
+    srodowisko = _srodowisko_na_stronie(html)
+    for potwierdzenie in ("", "wyslij", f"WYSLIJ {srodowisko}", f"WYSLIJ {srodowisko} 2222222222"):
+        odp = klient.post(
+            "/faktury-sprzedaz/nowa/wystaw", data=_dane_wystawienia(csrf_sesji, html, potwierdzenie=potwierdzenie)
+        )
+        assert odp.status_code == 400, (potwierdzenie, odp.text)
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
+    # poprawna fraza przechodzi: odmowy wynikały z frazy
+    assert klient.post("/faktury-sprzedaz/nowa/wystaw", data=_dane_wystawienia(csrf_sesji, html)).status_code == 200
+
+
+@DWA_TORY
+def test_wysylka_zlego_formularza_i_brak_tokenu_to_400_bez_zlecenia(klient, csrf_sesji, ustawienia, forma_prawna):
+    html = _podsumowanie(klient, csrf_sesji)
+    zly = _dane_wystawienia(csrf_sesji, html, miejsce_wystawienia="")
+    assert klient.post("/faktury-sprzedaz/nowa/wystaw", data=zly).status_code == 400
+    bez_tokenu = {k: v for k, v in _dane_wystawienia(csrf_sesji, html).items() if k != "token_operacji"}
+    assert klient.post("/faktury-sprzedaz/nowa/wystaw", data=bez_tokenu).status_code == 400
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
+
+
+@dataclass
+class _Wystawienie:
+    numer: str = "FV/2026/1"
+    status: str = "przyjeta"
+    nr_ksef: str = "KSEF-TEST-1"
+    ostrzezenia_bialej_listy: list = field(default_factory=list)
+    ostrzezenia_bezpieczenstwa: list = field(default_factory=list)
+
+
+@dataclass
+class _WynikWystawienia:
+    wystawienie: _Wystawienie
+    kpir_wpis_id: int | None = 7
+
+
+def test_cala_droga_formularz_kolejka_worker_i_dane_faktury_z_napisow(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
+):
+    wywolania: list[dict] = []
+
+    def wystaw(cfg, conn, zbuduj_dane, **kwargs):
+        wywolania.append({"dane": zbuduj_dane("FV/TEST/1"), **kwargs})
+        return _WynikWystawienia(_Wystawienie())
+
+    monkeypatch.setattr(polecenia, "wystaw_fakture", wystaw)
+    html = _podsumowanie(klient, csrf_sesji)
+    odp = klient.post("/faktury-sprzedaz/nowa/wystaw", data=_dane_wystawienia(csrf_sesji, html))
+    zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    assert zadanie is not None and zadanie.stan == "zakonczone", zadanie
+
+    (wywolanie,) = wywolania
+    dane = wywolanie["dane"]
+    assert (dane.numer, dane.miejsce_wystawienia, dane.nabywca.nip, dane.nabywca.nazwa) == (
+        "FV/TEST/1",
+        "Warszawa",
+        NIP,
+        "Gmina Testowa",
+    )
+    assert [(p.nazwa, str(p.ilosc), str(p.cena_netto), p.stawka_vat) for p in dane.pozycje] == [
+        ("Usługa testowa", "2", "500.00", "zw")
+    ]
+    assert wywolanie["rok"] == 2026 and wywolanie["nabywca_nip"] == NIP
+    assert wywolanie["srodowisko"] == _srodowisko_na_stronie(html).lower()
+
+    token = odp.text.split("/zadania/")[1].split('"')[0]
+    tekst = tekst_widoczny(klient.get(f"/zadania/{token}").text)
+    assert "Faktura FV/2026/1: status przyjeta, numer KSeF: KSEF-TEST-1." in tekst
+
+
+def _ukryte_pola(html: str) -> list[tuple[str, str]]:
+    return re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]*)">', html)
+
+
+@DWA_TORY
+def test_tp_i_gtu_ida_z_formularza_przez_podsumowanie_do_kolejki_i_workera(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna, monkeypatch
+):
+    """Kreator na stronie gubił TP i GTU, które CLI przekazuje (`--tp`,
+    `--gtu`): FV/2026/1 do podmiotu powiązanego trzeba było wystawić z
+    wiersza poleceń. Teraz oba znaczniki idą formularz -> pola ukryte
+    podsumowania -> kolejka -> worker -> `wystaw_fakture`."""
+    wywolania: list[dict] = []
+
+    def wystaw(cfg, conn, zbuduj_dane, **kwargs):
+        wywolania.append(kwargs)
+        return _WynikWystawienia(_Wystawienie())
+
+    monkeypatch.setattr(polecenia, "wystaw_fakture", wystaw)
+    html = klient.post(
+        "/faktury-sprzedaz/nowa/podsumowanie", data=_formularz(csrf_sesji, tp="tak", gtu=["12", "6"])
+    ).text
+    tekst = tekst_widoczny(html)
+    assert "TP (podmiot powiązany)" in tekst and "GTU_06, GTU_12" in tekst
+    ukryte = _ukryte_pola(html)
+    assert ("tp", "tak") in ukryte and ("gtu", "06") in ukryte and ("gtu", "12") in ukryte
+
+    dane: dict[str, list[str]] = {}
+    for nazwa, wartosc in ukryte:
+        dane.setdefault(nazwa, []).append(wartosc)
+    dane["potwierdzenie"] = [f"WYSLIJ {_srodowisko_na_stronie(html)} {NIP}"]
+    odp = klient.post("/faktury-sprzedaz/nowa/wystaw", data=dane)
+    assert odp.status_code == 200, odp.text
+
+    (parametry,) = [json.loads(w[0]) for w in wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")]
+    assert parametry["tp"] is True and parametry["gtu"] == "06,12"
+
+    zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    assert zadanie is not None and zadanie.stan == "zakonczone", zadanie
+    (wywolanie,) = wywolania
+    assert wywolanie["tp"] is True and wywolanie["gtu"] == frozenset({"06", "12"})
+
+
+@DWA_TORY
+def test_bez_wyboru_tp_i_gtu_zlecenie_ma_tp_false_i_bez_gtu(klient, csrf_sesji, ustawienia, forma_prawna):
+    dane = _dane_wystawienia(csrf_sesji, _podsumowanie(klient, csrf_sesji))
+    assert klient.post("/faktury-sprzedaz/nowa/wystaw", data=dane).status_code == 200
+    (parametry,) = [json.loads(w[0]) for w in wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")]
+    assert parametry["tp"] is False and "gtu" not in parametry
+
+
+@DWA_TORY
+def test_nieznany_kod_gtu_albo_tp_bez_tak_nie_to_400_bez_zlecenia(klient, csrf_sesji, ustawienia, forma_prawna):
+    html = _podsumowanie(klient, csrf_sesji)
+    for zle in ({"gtu": ["14"]}, {"tp": "moze"}):
+        odp = klient.post("/faktury-sprzedaz/nowa/wystaw", data=_dane_wystawienia(csrf_sesji, html, **zle))
+        assert odp.status_code == 400, zle
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0

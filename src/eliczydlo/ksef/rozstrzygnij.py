@@ -1,0 +1,570 @@
+"""Wyjście z nierozstrzygniętej próby wysyłki faktury do KSeF.
+
+Migracja 0014 dała programowi umiejętność powiedzenia „wyszliśmy do KSeF
+i nie wiemy, co się stało" — i na tym się skończyła. Faktura z otwartą
+próbą była blokowana przez `faktury.wystaw` i nie dało się jej odblokować
+niczym poza ręczną edycją bazy. Ten moduł domyka tę ścieżkę: pyta KSeF o
+rzeczywisty stan i dopiero na tej podstawie zamyka próbę.
+
+## Czym rozpoznajemy NASZĄ fakturę w odpowiedzi KSeF
+
+`POST /invoices/query/metadata` z `subjectType: "Subject1"` (podmiot 1 =
+sprzedawca; `ksef.pull` używa `Subject2`, bo tam chodzi o faktury, na
+których jesteśmy nabywcą). Zapytanie idzie w kontekście naszej sesji, więc
+zwraca faktury wystawione przez nas.
+
+Kluczem dopasowania jest `invoiceNumber` — numer nadany przez wystawcę,
+czyli pole `P_2` w FA(3), czyli DOKŁADNIE `faktura_sprzedazy.numer`
+(`FV/2026/1`). Że to ten sam byt, widać w `ksef.pull._wstaw_fakture`:
+tamten kod wpisuje `meta["invoiceNumber"]` do `faktura_zakupu
+.numer_faktury`, obok osobnego `meta["ksefNumber"]` idącego do `nr_ksef`.
+Numeru KSeF nie da się użyć jako klucza, bo właśnie jego szukamy — nadaje
+go KSeF i to on jest wynikiem tej operacji, nie jej wejściem.
+
+Dodatkową kotwicą jest `seller.nip`: gdy KSeF go zwraca, musi zgadzać się
+z NIP-em firmy z `config.toml`. Ma to znaczenie zwłaszcza na środowisku
+testowym, które nie jest odizolowane między integratorami.
+
+## Trzy wyniki i asymetria między nimi
+
+`doszla` / `nie_doszla` / `nierozstrzygniete`. Te trzy nie są równorzędne:
+błędne `doszla` zostawia fakturę oznaczoną numerem, którego nie ma (widać
+przy pierwszym uzgodnieniu), a błędne `nie_doszla` powoduje ponowną
+wysyłkę faktury, która w KSeF już jest — czyli duplikat w rejestrze
+krajowym, dokładnie to, przed czym broni migracja 0014. Dlatego KAŻDA
+wątpliwość — niedostępny KSeF, odrzucone zapytanie, zbyt świeża próba —
+kończy się `nierozstrzygniete`, nigdy `nie_doszla`.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta, timezone
+from typing import Any, Literal
+
+import httpx
+
+from eliczydlo.core import dziennik
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.transakcja import transakcja
+from eliczydlo.dokumenty import model as dokumenty_model
+from eliczydlo.ksef import auth
+from eliczydlo.ksef.auth import SesjaKSeF
+
+_HTTP_TIMEOUT_S = 60.0
+_STRONA_ROZMIAR = 100
+
+# Okno zapytania: ±48 h wokół `rozpoczeto_ts`.
+#
+# `rozpoczeto_ts` stawia SQLite na TEJ maszynie (`strftime('now')`, UTC),
+# a daty w metadanych stawia serwer MF. Oba są w UTC, więc różnica to
+# wyłącznie rozjazd zegarów — przy działającej synchronizacji czasu
+# Windows sekundy, ale maszyna z padniętą baterią CMOS albo ręcznie
+# przestawioną datą potrafi rozjechać się o godziny lub całą dobę. Do
+# tego dochodzi opóźnienie po stronie KSeF między przyjęciem dokumentu a
+# udostępnieniem go w wyszukiwaniu.
+#
+# Asymetria kosztów rozstrzyga szerokość: okno za szerokie kosztuje kilka
+# dodatkowych wierszy do odfiltrowania po numerze faktury, okno za wąskie
+# daje fałszywe „nie doszła" — czyli duplikat w rejestrze krajowym. Doba
+# w każdą stronę pokryłaby typowy rozjazd; dwie dają zapas na wypadek
+# błędu o pełną dobę (najczęstsza pomyłka przy ręcznym ustawianiu daty).
+# 96 h łącznie to i tak dwa rzędy wielkości poniżej limitu ~3 miesięcy na
+# zakres jednego zapytania (`pull._OKNO_MAX_DNI`), więc mieści się w
+# jednym żądaniu.
+_OKNO_MARGINES = timedelta(hours=48)
+
+# Karencja przed werdyktem „nie doszła": 30 minut od `rozpoczeto_ts`.
+#
+# „Nie znalazłem" znaczy „nie ma" dopiero wtedy, gdy KSeF miał czas
+# fakturę przyjąć, ponumerować i pokazać w wyszukiwaniu. Sam polling
+# statusu sesji w `ksef.wyslij` trwa do 90 sekund, a indeksowanie
+# metadanych jest po stronie MF asynchroniczne. Rozstrzyganie próby jest
+# operacją ratunkową uruchamianą przez człowieka po awarii, więc pół
+# godziny zwłoki nikogo nie kosztuje, a chroni przed najgorszym z trzech
+# możliwych wyników. Kto ma termin i nie może czekać — sprawdza fakturę w
+# aplikacji KSeF i używa `rozstrzygnij_recznie`.
+_KARENCJA = timedelta(minutes=30)
+
+Rozstrzygniecie = Literal["doszla", "nie_doszla", "nierozstrzygniete"]
+
+
+class RozstrzygnijError(RuntimeError):
+    """Nie ma czego rozstrzygać: wskazana próba nie istnieje, została już
+    zamknięta, albo ręczne rozstrzygnięcie przyszło bez wymaganego
+    potwierdzenia."""
+
+
+@dataclass(frozen=True)
+class WynikRozstrzygniecia:
+    proba_id: int
+    faktura_id: int
+    numer: str
+    wynik: Rozstrzygniecie
+    nr_ksef: str | None
+    powod: str
+    reczne: bool
+    #: Ostrzeżenia o stanie sekretu KSeF użytego przy TYM zapytaniu o
+    #: rozstrzygnięcie — puste dla `reczne=True` (rozstrzygnięcie
+    #: ręczne nie łączy się z KSeF w ogóle) i dla ścieżek, w których samo
+    #: uwierzytelnienie zawiodło (nie ma wtedy sesji, z której wziąć
+    #: ostrzeżenie — awaria auth ma już własny, inny komunikat w `powod`).
+    ostrzezenia_bezpieczenstwa: tuple[str, ...] = ()
+    #: Czy „nierozstrzygnięte" wzięło się z tego, że KSeF był
+    #: NIEOSIĄGALNY (brak łącza, timeout), a nie z tego, że odpowiedział
+    #: niejednoznacznie. Zawsze `False` poza ścieżką `nierozstrzygniete`.
+    #:
+    #: Istnieje dla stanu 6: oba
+    #: przypadki wracają dziś tym samym `wynik="nierozstrzygniete"` i
+    #: dla WARSTWY DOMENOWEJ słusznie są tym samym — „nadal nie wiem",
+    #: nigdy „nie doszła". Ale dla właściciela to dwie różne sytuacje z
+    #: dwoma różnymi następnymi krokami: „poczekaj, aż wróci łącze"
+    #: kontra „KSeF odpowiedział, ale nie o tej fakturze — sprawdź ją
+    #: ręcznie". `powod` niesie tę różnicę wyłącznie w wolnym tekście,
+    #: a ekran nie ma prawa zgadywać jej przez szukanie nazw klas
+    #: wyjątków w napisie.
+    #:
+    #: Pole ADDYTYWNE, z wartością domyślną — żaden istniejący wołający
+    #: ani test nie musi o nim wiedzieć.
+    usluga_nieosiagalna: bool = False
+
+    @property
+    def zamknieta(self) -> bool:
+        """Czy próba przestała blokować wysyłkę tej faktury."""
+        return self.wynik != "nierozstrzygniete"
+
+
+def wczytaj_probe(conn: sqlite3.Connection, proba_id: int) -> sqlite3.Row:
+    """Otwarta próba o tym id, razem z danymi faktury. Zamknięta albo
+    nieistniejąca próba to `RozstrzygnijError` — cicha zgoda byłaby tu
+    najgorszym wyjściem, bo wołający prosi o zamknięcie czegoś, czego nie
+    ma."""
+    conn.row_factory = sqlite3.Row
+    wiersz: sqlite3.Row | None = conn.execute(
+        """
+        SELECT p.id, p.faktura_id, p.srodowisko, p.rozpoczeto_ts, p.zakonczono_ts,
+               p.wynik, p.szczegoly, f.numer, f.status AS status_faktury,
+               f.nr_ksef AS nr_ksef_faktury
+        FROM proba_wysylki_ksef p
+        JOIN faktura_sprzedazy f ON f.id = p.faktura_id
+        WHERE p.id = ?
+        """,
+        (proba_id,),
+    ).fetchone()
+    if wiersz is None:
+        raise RozstrzygnijError(
+            f"Nie ma próby wysyłki o id={proba_id}. Otwarte próby wypisuje "
+            "`python -m eliczydlo ksef proby`."
+        )
+    if wiersz["zakonczono_ts"] is not None:
+        raise RozstrzygnijError(
+            f"Próba id={proba_id} (faktura {wiersz['numer']}) jest już "
+            f"rozstrzygnięta: {wiersz['wynik']} o {wiersz['zakonczono_ts']}. "
+            "Nie ma czego zamykać."
+        )
+    return wiersz
+
+
+def _zapytaj_o_nasze_faktury(
+    http: httpx.Client,
+    base_url: str,
+    sesja: SesjaKSeF,
+    okno_od: datetime,
+    okno_do: datetime,
+) -> list[dict[str, Any]]:
+    """Metadane faktur, na których to MY jesteśmy sprzedawcą, w podanym
+    oknie. Błąd HTTP leci wyżej jako wyjątek — wołający zamienia go na
+    `nierozstrzygniete`, nigdy na `nie_doszla`."""
+    faktury: list[dict[str, Any]] = []
+    page = 0
+    while True:
+        r = http.post(
+            f"{base_url}/invoices/query/metadata",
+            params={
+                "pageOffset": page,
+                "pageSize": _STRONA_ROZMIAR,
+                "sortOrder": "Asc",
+            },
+            json={
+                "subjectType": "Subject1",  # Podmiot 1 = sprzedawca, czyli my
+                "dateRange": {
+                    # Data przyjęcia dokumentu przez KSeF — jedyna z dat w
+                    # metadanych, która leży blisko `rozpoczeto_ts`.
+                    # ŚWIADOMIE NIE `PermanentStorage` (tej używa `pull`):
+                    # data trwałego zapisu bywa nadawana z opóźnieniem, więc
+                    # faktura przyjęta minutę temu mogłaby w takim zapytaniu
+                    # nie wystąpić wcale — a „nie znalazłem" znaczyłoby wtedy
+                    # „jeszcze nie zapisano", nie „nie ma".
+                    "dateType": "Invoicing",
+                    "from": okno_od.isoformat(),
+                    "to": okno_do.isoformat(),
+                },
+            },
+            headers=sesja.naglowek_autoryzacji,
+        )
+        if r.status_code >= 400:
+            raise httpx.HTTPStatusError(
+                f"POST /invoices/query/metadata odrzucone ({r.status_code}): {r.text}",
+                request=r.request,
+                response=r,
+            )
+        strona = r.json()
+        faktury.extend(strona.get("invoices") or [])
+        if not strona.get("hasMore"):
+            return faktury
+        page += 1
+
+
+def _dopasuj(
+    faktury: list[dict[str, Any]], numer: str, nasz_nip: str
+) -> list[dict[str, Any]]:
+    """WSZYSTKIE faktury o naszym numerze własnym, wystawione przez nas.
+    Gdy KSeF nie zwraca NIP-u sprzedawcy, zostaje sam numer — zapytanie i
+    tak poszło w kontekście `Subject1`, więc innych wystawców w
+    odpowiedzi być nie powinno.
+
+    Zwraca LISTĘ, celowo nie pojedynczy wynik ani `None`: więcej niż
+    jedno dopasowanie nie wolno rozstrzygać wyborem „pierwszy z brzegu"
+    (poprzednia wersja tej funkcji tak robiła) — ciche pominięcie drugiego
+    trafienia ukrywałoby dokładnie to, przed czym broni migracja 0014:
+    prawdziwy duplikat faktury w rejestrze krajowym. Wołający
+    (`rozstrzygnij`) sam decyduje, co zrobić z więcej niż jednym
+    trafieniem — i decyduje się na `nierozstrzygniete`, nie na zgadywanie."""
+    dopasowania: list[dict[str, Any]] = []
+    for meta in faktury:
+        if meta.get("invoiceNumber") != numer:
+            continue
+        nip_sprzedawcy = (meta.get("seller") or {}).get("nip")
+        if nip_sprzedawcy is not None and nip_sprzedawcy != nasz_nip:
+            continue
+        dopasowania.append(meta)
+    return dopasowania
+
+
+def _zamknij(
+    conn: sqlite3.Connection,
+    proba: sqlite3.Row,
+    *,
+    doszla: bool,
+    nr_ksef: str | None,
+    powod: str,
+    reczne: bool,
+    uzasadnienie: str | None = None,
+) -> WynikRozstrzygniecia:
+    """Jedna transakcja: stan faktury + zamknięcie próby + wpis do
+    dziennika. Rozdzielenie tych trzech zapisów na osobne transakcje
+    dawałoby stan, w którym faktura ma numer KSeF, a próba nadal blokuje
+    wysyłkę (albo odwrotnie).
+
+    Straż PRZED transakcją: gdy faktura ma już zapisany numer KSeF (z
+    wcześniejszego rozstrzygnięcia INNEJ próby tej samej faktury — normalnie
+    niemożliwe, bo `odmow_gdy_otwarta` blokuje drugą wysyłkę, ale ta baza
+    widziała już samodzielny SQL i ręczne stany), a to rozstrzygnięcie
+    chce zapisać INNY numer — odmawia. Cichy nadpis jednego numeru KSeF
+    drugim jest dokładnie tym ryzykiem, przed którym ma bronić migracja
+    0014: dwie „prawdziwe" wysyłki tej samej faktury nie mogą się złożyć w
+    jeden cichy zapis."""
+    if doszla and nr_ksef:
+        nr_ksef_istniejacy = proba["nr_ksef_faktury"]
+        if nr_ksef_istniejacy and nr_ksef_istniejacy != nr_ksef:
+            raise RozstrzygnijError(
+                f"Faktura {proba['numer']} ma już zapisany numer KSeF "
+                f"({nr_ksef_istniejacy}), a rozstrzygnięcie próby "
+                f"id={proba['id']} chce zapisać INNY numer ({nr_ksef}). Przy "
+                "normalnej pracy się to nie zdarza — najpewniej ta faktura "
+                "ma więcej niż jedną otwartą próbę wysyłki i któraś inna już "
+                "ustaliła inny numer KSeF. Program ODMAWIA nadpisania: "
+                "sprawdź ręcznie w aplikacji KSeF, który numer jest "
+                "prawdziwy, zanim cokolwiek zapiszesz (otwarte próby: "
+                "`python -m eliczydlo ksef proby`)."
+            )
+
+    operacja = (
+        "faktura_proba_rozstrzygnieta_recznie"
+        if reczne
+        else "faktura_proba_rozstrzygnieta"
+    )
+    dane_po: dict[str, Any] = {
+        "faktura_id": proba["faktura_id"],
+        "numer": proba["numer"],
+        "proba_id": proba["id"],
+        "srodowisko": proba["srodowisko"],
+        "rozpoczeto_ts": proba["rozpoczeto_ts"],
+        # Klucz, po którym w dzienniku odróżnia się ustalenie programu od
+        # decyzji człowieka. Nazwa operacji niesie to samo — celowo
+        # dwukrotnie, bo eksport dziennika bywa czytany oboma sposobami.
+        "sposob": "reczny" if reczne else "automatyczny",
+        "rozstrzygniecie": "doszla" if doszla else "nie_doszla",
+        "nr_ksef": nr_ksef,
+        "powod": powod,
+    }
+    if uzasadnienie is not None:
+        dane_po["uzasadnienie"] = uzasadnienie
+
+    with transakcja(conn):
+        if doszla:
+            conn.execute(
+                """
+                UPDATE faktura_sprzedazy SET
+                    status = 'przyjeta', nr_ksef = ?,
+                    zaktualizowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+                WHERE id = ?
+                """,
+                (nr_ksef, proba["faktura_id"]),
+            )
+            dokumenty_model.ustaw_nr_ksef(
+                conn,
+                encja_typ="faktura_sprzedazy",
+                encja_id=proba["faktura_id"],
+                nr_ksef=nr_ksef,
+            )
+        conn.execute(
+            """
+            UPDATE proba_wysylki_ksef SET
+                zakonczono_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+                wynik = ?, nr_ksef = ?, szczegoly = ?
+            WHERE id = ?
+            """,
+            (
+                # 'blad' zamiast 'odrzucona': KSeF niczego nie odrzucił,
+                # dokument do niego nie dotarł. CHECK z migracji 0014
+                # dopuszcza obie wartości, a ta mówi prawdę.
+                "przyjeta" if doszla else "blad",
+                nr_ksef,
+                powod if uzasadnienie is None else f"{powod} | {uzasadnienie}",
+                proba["id"],
+            ),
+        )
+        dziennik.zapisz(
+            conn,
+            operacja=operacja,
+            encja="faktura_sprzedazy",
+            dane_przed={
+                "status": proba["status_faktury"],
+                "proba_otwarta": True,
+            },
+            dane_po=dane_po,
+        )
+
+    return WynikRozstrzygniecia(
+        proba_id=proba["id"],
+        faktura_id=proba["faktura_id"],
+        numer=proba["numer"],
+        wynik="doszla" if doszla else "nie_doszla",
+        nr_ksef=nr_ksef,
+        powod=powod,
+        reczne=reczne,
+    )
+
+
+def _nierozstrzygniete(
+    proba: sqlite3.Row, powod: str, *, usluga_nieosiagalna: bool = False
+) -> WynikRozstrzygniecia:
+    """Wynik, który NICZEGO nie zapisuje. Próba zostaje otwarta, faktura
+    zablokowana, a wołający dostaje wprost informację, że stan nadal nie
+    jest znany.
+
+    `usluga_nieosiagalna` NIE zmienia rozstrzygnięcia — zmienia wyłącznie
+    to, co ekran może o nim powiedzieć (patrz pole w
+    `WynikRozstrzygniecia`)."""
+    return WynikRozstrzygniecia(
+        proba_id=proba["id"],
+        faktura_id=proba["faktura_id"],
+        numer=proba["numer"],
+        wynik="nierozstrzygniete",
+        nr_ksef=None,
+        powod=powod,
+        reczne=False,
+        usluga_nieosiagalna=usluga_nieosiagalna,
+    )
+
+
+def rozstrzygnij(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    proba_id: int,
+    *,
+    http: httpx.Client | None = None,
+    teraz: datetime | None = None,
+) -> WynikRozstrzygniecia:
+    """Pyta KSeF, czy faktura z otwartej próby `proba_id` u niego jest.
+
+    Środowisko bierze się z WIERSZA PRÓBY, nie z konfiguracji ani z
+    parametru — pytamy dokładnie ten system, do którego wtedy wyszliśmy.
+
+    Rozmowa z KSeF leży poza jakąkolwiek transakcją; zapisuje dopiero
+    krótka transakcja z wynikiem (`_zamknij`). Przy wyniku
+    `nierozstrzygniete` nie zapisuje się nic."""
+    proba = wczytaj_probe(conn, proba_id)
+    srodowisko: str = proba["srodowisko"]
+    base_url = cfg.ksef_base_url(srodowisko)
+
+    rozpoczeto = datetime.fromisoformat(
+        proba["rozpoczeto_ts"].replace("Z", "+00:00")
+    )
+    if rozpoczeto.tzinfo is None:
+        rozpoczeto = rozpoczeto.replace(tzinfo=timezone.utc)
+    teraz = teraz or datetime.now(timezone.utc)
+
+    wlasny_klient = http is None
+    klient = http or httpx.Client(timeout=_HTTP_TIMEOUT_S)
+    try:
+        sesja = auth.uwierzytelnij(cfg, srodowisko=srodowisko, client=klient)
+        faktury = _zapytaj_o_nasze_faktury(
+            klient,
+            base_url,
+            sesja,
+            rozpoczeto - _OKNO_MARGINES,
+            rozpoczeto + _OKNO_MARGINES,
+        )
+    except Exception as blad:
+        # Każda awaria rozmowy z KSeF — brak sieci, odmowa uwierzytelnienia,
+        # odrzucone zapytanie — znaczy „nadal nie wiem", nigdy „nie doszła".
+        # Rozstrzygnięcie zostaje więc IDENTYCZNE dla wszystkich; różnicuje
+        # się wyłącznie to, czy dało się w ogóle dobić do usługi
+        # (`httpx.TransportError` = połączenie się nie odbyło, w odróżnieniu
+        # od `HTTPStatusError`, gdzie KSeF ODPOWIEDZIAŁ, choćby odmownie).
+        return _nierozstrzygniete(
+            proba,
+            f"KSeF ({srodowisko}) nie odpowiedział rozstrzygająco: "
+            f"{type(blad).__name__}: {blad}",
+            usluga_nieosiagalna=isinstance(blad, httpx.TransportError),
+        )
+    finally:
+        if wlasny_klient:
+            klient.close()
+
+    # Ostrzeżenie o sekrecie zebrane RAZ, z sesji tego wywołania — każdy
+    # `return` niżej (poza ścieżkami wyżej, gdzie samo uwierzytelnienie
+    # zawiodło i `sesja` nie istnieje) niesie je dalej przez `replace`,
+    # zamiast dublować parametr `ostrzezenia_bezpieczenstwa` w `_zamknij`/
+    # `_nierozstrzygniete` (— ten sam wybór co `SesjaKSeF` niżej w
+    # łańcuchu: jedno miejsce, nie parametr przez pół warstwy).
+    ostrzezenia_bezpieczenstwa = tuple(sesja.ostrzezenia_bezpieczenstwa)
+
+    dopasowania = _dopasuj(faktury, proba["numer"], cfg.firma_nip)
+    if len(dopasowania) > 1:
+        numery_ksef = ", ".join(str(m.get("ksefNumber")) for m in dopasowania)
+        return replace(
+            _nierozstrzygniete(
+                proba,
+                f"KSeF zwrócił {len(dopasowania)} faktur pasujących do numeru "
+                f"{proba['numer']} (numery KSeF: {numery_ksef}) — wygląda to na "
+                "duplikat w rejestrze krajowym. Program nie zgaduje, którą z "
+                "nich uznać za właściwą; wymaga ręcznego sprawdzenia w "
+                "aplikacji KSeF.",
+            ),
+            ostrzezenia_bezpieczenstwa=ostrzezenia_bezpieczenstwa,
+        )
+    trafienie = dopasowania[0] if dopasowania else None
+    if trafienie is not None:
+        nr_ksef = trafienie.get("ksefNumber")
+        if not nr_ksef:
+            return replace(
+                _nierozstrzygniete(
+                    proba,
+                    f"KSeF zna fakturę {proba['numer']}, ale nie podał jej numeru "
+                    "KSeF w metadanych — stan pozostaje nieznany.",
+                ),
+                ostrzezenia_bezpieczenstwa=ostrzezenia_bezpieczenstwa,
+            )
+        return replace(
+            _zamknij(
+                conn,
+                proba,
+                doszla=True,
+                nr_ksef=str(nr_ksef),
+                powod=(
+                    f"KSeF ({srodowisko}) potwierdził fakturę {proba['numer']} "
+                    f"o numerze {nr_ksef}. UPO nie zostało przy tym pobrane — "
+                    "rozstrzygnięcie ustala numer KSeF, nie dokument UPO."
+                ),
+                reczne=False,
+            ),
+            ostrzezenia_bezpieczenstwa=ostrzezenia_bezpieczenstwa,
+        )
+
+    if teraz - rozpoczeto < _KARENCJA:
+        minuty = int(_KARENCJA.total_seconds() // 60)
+        return replace(
+            _nierozstrzygniete(
+                proba,
+                f"KSeF ({srodowisko}) nie zna jeszcze faktury {proba['numer']}, ale "
+                f"od próby wysyłki ({proba['rozpoczeto_ts']}) nie minęło {minuty} "
+                "minut. Za wcześnie, żeby uznać, że faktura nie doszła — KSeF "
+                "udostępnia metadane z opóźnieniem. Spróbuj ponownie za chwilę.",
+            ),
+            ostrzezenia_bezpieczenstwa=ostrzezenia_bezpieczenstwa,
+        )
+
+    return replace(
+        _zamknij(
+            conn,
+            proba,
+            doszla=False,
+            nr_ksef=None,
+            powod=(
+                f"KSeF ({srodowisko}) nie zna faktury {proba['numer']} w oknie "
+                f"±{int(_OKNO_MARGINES.total_seconds() // 3600)} h wokół próby "
+                f"({proba['rozpoczeto_ts']}) — wysyłka nie doszła."
+            ),
+            reczne=False,
+        ),
+        ostrzezenia_bezpieczenstwa=ostrzezenia_bezpieczenstwa,
+    )
+
+
+def rozstrzygnij_recznie(
+    conn: sqlite3.Connection,
+    proba_id: int,
+    *,
+    doszla: bool,
+    uzasadnienie: str,
+    nr_ksef: str | None = None,
+    potwierdzono: bool = False,
+) -> WynikRozstrzygniecia:
+    """Zapisuje to, co człowiek zastał w aplikacji KSeF — droga awaryjna
+    na wypadek, gdy KSeF nie odpowiada, a termin goni.
+
+    To jest DECYZJA CZŁOWIEKA, nie ustalenie programu, i tak zostaje
+    zapisana: osobna operacja w dzienniku
+    (`faktura_proba_rozstrzygnieta_recznie`), pole `sposob: "reczny"` i
+    `uzasadnienie` przepisane wprost. `potwierdzono` musi przyjść jawnie —
+    bez niego funkcja odmawia, żeby ta ścieżka nie dała się wywołać
+    „przy okazji"."""
+    if not potwierdzono:
+        raise RozstrzygnijError(
+            "Ręczne rozstrzygnięcie zmienia stan faktury na podstawie tego, co "
+            "widziałeś w KSeF, a nie tego, co program sprawdził. Wymaga jawnego "
+            "potwierdzenia (`--potwierdzam`)."
+        )
+    if not uzasadnienie.strip():
+        raise RozstrzygnijError(
+            "Ręczne rozstrzygnięcie wymaga uzasadnienia — co dokładnie "
+            "sprawdziłeś i gdzie (`--uzasadnienie \"...\"`). To jedyny ślad, "
+            "na jakim ktoś kiedyś odtworzy tę decyzję."
+        )
+
+    proba = wczytaj_probe(conn, proba_id)
+
+    if doszla and not (nr_ksef or "").strip():
+        raise RozstrzygnijError(
+            f"Uznanie faktury {proba['numer']} za wysłaną wymaga numeru KSeF "
+            "(`--nr-ksef`) — bez niego program zapisałby status „przyjęta” bez "
+            "dowodu, a numer i tak jest potrzebny w kolumnie 3 KPIR."
+        )
+
+    return _zamknij(
+        conn,
+        proba,
+        doszla=doszla,
+        nr_ksef=nr_ksef.strip() if doszla and nr_ksef else None,
+        powod=(
+            "Rozstrzygnięcie ręczne: człowiek sprawdził stan faktury "
+            f"{proba['numer']} po stronie KSeF i zapisał, że "
+            + ("doszła." if doszla else "nie doszła.")
+        ),
+        reczne=True,
+        uzasadnienie=uzasadnienie.strip(),
+    )

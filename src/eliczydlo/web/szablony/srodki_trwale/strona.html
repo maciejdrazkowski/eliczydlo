@@ -1,0 +1,116 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import tabela, komunikat, plakietka with context %}
+{% from "kartoteki/_pola.html" import pole with context %}
+{% block tytul %}Środki trwałe{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
+{% block podtytul %}<p class="podtytul">Ewidencja, plan odpisów amortyzacyjnych, zbycie i metadane JPK_ST.</p>{% endblock %}
+{% block tresc %}
+{% include "operacje/_wynik_strony.html" %}
+<section aria-labelledby="naglowek-ewidencja">
+  <div class="karta-naglowek"><h2 id="naglowek-ewidencja"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#paczka"/></svg>Ewidencja</h2></div>
+  {{ tabela(kolumny, wiersze, "Brak środków trwałych w ewidencji — użyj „Przyjmij środek trwały”, żeby dodać pierwszy.", "ewidencja") }}
+  {% if wybor %}
+  <nav class="segmenty wybor-roku" aria-label="Składnik">
+    {% for s in wybor %}<a href="?id={{ s.id }}"{% if wybrany and wybrany.id == s.id %} aria-current="page" class="aktywna"{% endif %}>{{ s.etykieta }}</a>{% endfor %}
+  </nav>
+  {% endif %}
+</section>
+
+{% if wybrany %}
+<div class="siatka-2">
+  <section aria-labelledby="naglowek-plan">
+    <div class="karta-naglowek">
+      <h2 id="naglowek-plan"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#kalendarz"/></svg>Plan odpisów — {{ wybrany.nazwa }}</h2>
+      {% if wybrany.zbyty %}{{ plakietka("neutralny", "zbyty") }}{% endif %}
+    </div>
+    {{ tabela(kolumny_planu, plan, "Brak planu odpisów.", "plan-odpisow") }}
+  </section>
+
+  <section aria-labelledby="naglowek-odpis">
+    <div class="karta-naglowek"><h2 id="naglowek-odpis">Zaksięguj odpis</h2></div>
+    <p>Odpis miesięczny: <strong class="kwota-duza">{{ wybrany.odpis_miesieczny }}</strong></p>
+    <form method="post" action="/srodki-trwale/odpis" class="nieodwracalne">
+      <h3>Odpis jest wpisem w księdze</h3>
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ token_odpisu }}">
+      <input type="hidden" name="id" value="{{ wybrany.id }}">
+      <label for="miesiac-odpisu">Miesiąc (RRRR-MM)</label>
+      <input type="text" id="miesiac-odpisu" name="miesiac" pattern="[0-9]{4}-[0-9]{2}" placeholder="RRRR-MM" required autocomplete="off">
+      <label for="potwierdzenie-odpisu">Aby potwierdzić, wpisz: <code>ODPIS</code> i miesiąc, np. <code>ODPIS 2026-09</code></label>
+      <input type="text" id="potwierdzenie-odpisu" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button type="submit" class="nieodwracalny">Zaksięguj odpis</button>
+    </form>
+  </section>
+</div>
+
+<section aria-labelledby="naglowek-zbycie">
+  <div class="karta-naglowek"><h2 id="naglowek-zbycie"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#usun"/></svg>Zbycie składnika</h2></div>
+  {% if wybrany.zbyty %}
+  {{ komunikat("uwaga", "Składnik jest już zbyty (" ~ wybrany.data_zbycia ~ ").") }}
+  {% else %}
+  <form method="post" action="/srodki-trwale/zbycie" class="nieodwracalne">
+    <h3>Zbycie jest NIEODWRACALNE</h3>
+    <p>Amortyzacja kończy się z miesiącem zbycia, a ewidencja nie zna cofania. Przychód wpisz tylko, gdy sprzedaż NIE jest już zaksięgowana fakturą z tego programu — w przeciwnym razie policzysz przychód podwójnie.</p>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_zbycia }}">
+    <input type="hidden" name="id" value="{{ wybrany.id }}">
+    <label for="data_zbycia">Data zbycia</label>
+    <input type="date" id="data_zbycia" name="data_zbycia" required>
+    <fieldset class="pole wybor-segmenty"><legend>Przyczyna</legend>
+      <div class="segmenty-radio">
+        {% for p in przyczyny %}<label><input type="radio" name="przyczyna" value="{{ p.kod }}"{% if loop.first %} checked{% endif %}><span>{{ p.opis }}</span></label>{% endfor %}
+      </div>
+    </fieldset>
+    <label for="dokument">Dokument zbycia</label>
+    <input type="text" id="dokument" name="dokument" placeholder="np. Faktura sprzedaży nr 12/2026" required autocomplete="off">
+    <label for="przychod">Przychód ze zbycia</label>
+    <input type="text" id="przychod" name="przychod" value="0,00" inputmode="decimal" required autocomplete="off">
+    <label for="potwierdzenie-zbycia">Aby potwierdzić, wpisz: <code>{{ wybrany.fraza_zbycia }}</code></label>
+    <input type="text" id="potwierdzenie-zbycia" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button type="submit" class="nieodwracalny">Zbądź składnik</button>
+  </form>
+  {% endif %}
+</section>
+
+<section aria-labelledby="naglowek-jpk">
+  <div class="karta-naglowek"><h2 id="naglowek-jpk"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plik"/></svg>Metadane JPK_ST</h2></div>
+  <p class="przytlumiony">Puste pole = „nie zmieniaj”.</p>
+  <form method="post" action="/srodki-trwale/jpk-st-dane">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_jpk }}">
+    <input type="hidden" name="id" value="{{ wybrany.id }}">
+    <fieldset class="pole wybor-segmenty"><legend>Rodzaj składnika</legend>
+      <div class="segmenty-radio">
+        <label><input type="radio" name="rodzaj" value="" checked><span>nie zmieniaj</span></label>
+        {% for r in rodzaje %}<label><input type="radio" name="rodzaj" value="{{ r.kod }}"><span>{{ r.opis }}</span></label>{% endfor %}
+      </div>
+    </fieldset>
+    <fieldset class="pole wybor-segmenty"><legend>Sposób nabycia</legend>
+      <div class="segmenty-radio">
+        <label><input type="radio" name="sposob" value="" checked><span>nie zmieniaj</span></label>
+        {% for s in sposoby %}<label><input type="radio" name="sposob" value="{{ s.kod }}"><span>{{ s.opis }}</span></label>{% endfor %}
+      </div>
+    </fieldset>
+    <p class="pole"><label for="data_nabycia">Data nabycia (opcjonalnie)</label>
+    <input type="date" id="data_nabycia" name="data_nabycia"></p>
+    <p class="pole"><label for="dokument_przyjecia">Dokument przyjęcia (opcjonalnie)</label>
+    <input type="text" id="dokument_przyjecia" name="dokument_przyjecia" autocomplete="off"></p>
+    <button type="submit">Zapisz</button>
+  </form>
+</section>
+{% endif %}
+
+<section aria-labelledby="naglowek-przyjecie">
+  <div class="karta-naglowek"><h2 id="naglowek-przyjecie"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plus"/></svg>Przyjmij środek trwały</h2></div>
+  <form method="post" action="/srodki-trwale/przyjmij">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_przyjecia }}">
+    {{ pole("nazwa", "Nazwa") }}
+    {{ pole("kst", "KŚT") }}
+    {{ pole("data_przyjecia", "Data przyjęcia", typ="date") }}
+    {{ pole("wartosc_poczatkowa", "Wartość początkowa", tryb="decimal") }}
+    {{ pole("stawka", "Stawka amortyzacji roczna (%)", tryb="decimal") }}
+    <button type="submit">Przyjmij do ewidencji</button>
+  </form>
+</section>
+{% endblock %}

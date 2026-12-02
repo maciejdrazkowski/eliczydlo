@@ -1,0 +1,1051 @@
+"""Rejestracja dokumentu i wykrywanie duplikatów.
+
+Jedyne wejście do agregatu dokumentu dla CLI, GUI i pobierania z KSeF.
+Tu mieszkają trzy rzeczy, których warstwa domenowa nie ma prawa robić:
+czytanie pliku z dysku, transakcja i DECYZJA — przyjąć, odmówić czy
+przyjąć z ostrzeżeniem.
+
+Rozdział twardej odmowy od ostrzeżenia jest sednem tego modułu:
+
+* te same bajty albo ten sam numer KSeF to duplikat pewny — program
+  odmawia i pokazuje, kiedy ten dokument już wszedł,
+* ten sam numer faktury od tego samego kontrahenta to duplikat
+  PRAWDOPODOBNY — PDF z maila i XML z KSeF mają inne bajty i tylko jeden
+  z nich ma numer KSeF. Odmowa kasowałaby dokumenty, które trzeba
+  przyjąć (skan załącznika, korekta o tym samym numerze u kontrahenta,
+  który numeruje po swojemu), więc program przyjmuje i ostrzega.
+
+## Rozstrzygnięcia możliwych duplikatów (`porownaj_duplikat`/
+## `oznacz_duplikat`/`oznacz_nie_duplikat`, migracja 0030)
+
+`mozliwe_duplikaty_okresu` niżej wykrywa PARY dokumentów — kandydatów
+do obejrzenia. Blokada zamknięcia miesiąca (`uslugi.rozliczenie`) jest
+OBCHODZALNA, ale bez trwałego zapisu werdyktu wracałaby przy każdym
+sprawdzeniu, aż użytkownik nauczyłby się klikać przez nią bez czytania —
+i przepuściłby duplikat prawdziwy. Trzy funkcje niżej to zamykają:
+
+* `porownaj_duplikat` — czysty odczyt, pokazuje KTÓRE pola dwóch
+  dokumentów się zgadzają, a które różnią. Wykrywacz mówi „podobne",
+  człowiek potrzebuje wiedzieć w czym.
+* `oznacz_duplikat`/`oznacz_nie_duplikat` — zapisują werdykt do NOWEJ
+  tabeli `rozstrzygniecie_duplikatu`, kluczowanej PARĄ dokumentów
+  (`dokument_a_id`, `dokument_b_id`), nie pojedynczym dokumentem: jeden
+  dokument bywa kandydatem w kilku niezależnych parach naraz
+  (`itertools.combinations` w `mozliwe_duplikaty_okresu` — trzy
+  dokumenty o tym samym numerze i kontrahencie dają TRZY pary), a
+  odrzucenie jednej pary jako „nie duplikat" nie ma prawa po cichu
+  zamknąć innej. Żadna z nich NIE dotyka wiersza `dokument` — dokument,
+  na który powołuje się wpis w KPiR, ma zostać nietknięty (kontrakt
+  ekran 28: „nie kasuje dokumentu uznanego za
+  duplikat")."""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import re
+import sqlite3
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+from itertools import combinations
+from pathlib import Path
+
+from eliczydlo.core import dziennik
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.transakcja import po_wycofaniu, transakcja
+from eliczydlo.dokumenty import model
+from eliczydlo.dokumenty.model import Dokument
+from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
+from eliczydlo.uslugi.wejscie import operacja
+
+
+class DuplikatDokumentuError(Exception):
+    """Ten dokument już jest w bazie — te same bajty albo ten sam numer
+    KSeF. Nosi wskazanie istniejącego wiersza, żeby dało się pokazać
+    człowiekowi, KIEDY i JAKO CO tamten wszedł, a nie tylko powiedzieć
+    „już był"."""
+
+    def __init__(self, komunikat: str, istniejacy: Dokument) -> None:
+        super().__init__(komunikat)
+        self.istniejacy = istniejacy
+
+
+class DokumentZaksiegowanyError(RuntimeError):
+    """Data dokumentu, który już jest zaksięgowany, nie zmienia się tędy.
+
+    Dla dokumentu leżącego bez wpisu (`encja_typ IS NULL`) data jest
+    luźną metadaną — poprawka literówki. Dla dokumentu zaksięgowanego
+    jest częścią zapisu, który opisuje: zmiana daty po fakcie
+    fałszowałaby to, co księga już stwierdziła. Korekta zaksięgowanego
+    dokumentu idzie inną drogą (storno/korekta), nie przez to
+    polecenie."""
+
+
+class DataWZamknietymMiesiacuError(RuntimeError):
+    """Odmowa zmiany daty, gdy stara ALBO nowa data wskazuje na miesiąc już
+    zamknięty (`kpir.zamkniecie.czy_zamkniety`).
+
+    Zamknięcie miesiąca jest nieodwracalne (`uslugi.kpir
+    .zamknij_miesiac_i_eksportuj`) — funkcji odwracającej program nie ma
+    w żadnej postaci. Bez tej odmowy przestawianie dat dokumentów byłoby
+    tylnymi drzwiami w obie strony: wyprowadzenie dokumentu z miesiąca,
+    który go blokował, PO tym jak miesiąc się zamknął (dowód, że blokada
+    była prawdziwa, znika po fakcie), albo wprowadzenie go do miesiąca
+    już zamkniętego, gdzie żadna bramka go już nie zobaczy."""
+
+
+class EncjaNieIstniejeError(RuntimeError):
+    """Dokument nie da się powiązać z encją, której nie ma.
+
+    `powiaz_z_encja` od sprawdza istnienie DOKUMENTU — ten wyjątek
+    domyka drugą, symetryczną stronę: istnienie ENCJI, z którą wiąże.
+    Bez tego sprawdzenia literówka w `--encja-id` wiązała dokument po
+    cichu z niewłaściwym albo nieistniejącym wierszem — bez błędu, bez
+    ostrzeżenia; wychodziło dopiero, gdy ktoś otworzył szczegóły encji i
+    zobaczył dokument, który tam nie należy, albo nie zobaczył tego,
+    który należy. Celowo NIE naprawione w GUI (
+    `gui/screens/dokumenty.py::_PowiazDialog`) — druga walidacja w oknie
+    powtórzyłaby regułę, której warstwa usług nie miała."""
+
+
+class KolizjaNazwyKopiiError(RuntimeError):
+    """Pod nazwą, którą dostałaby kopia w `dane/zalaczniki/`, leży inny
+    plik. Kopia wstrzymana, nic nie zapisano — komunikat dla właściciela,
+    nie traceback."""
+
+
+@dataclass(frozen=True)
+class WynikRejestracji:
+    dokument_id: int
+    #: Zdania do pokazania człowiekowi. Puste nie znaczy „na pewno nie
+    #: duplikat" — znaczy „nic podejrzanego nie widać".
+    ostrzezenia: tuple[str, ...]
+
+
+def _opis(dokument: Dokument) -> str:
+    czesci = [f"#{dokument.id}", dokument.rodzaj]
+    if dokument.numer_dokumentu:
+        czesci.append(dokument.numer_dokumentu)
+    if dokument.nr_ksef:
+        czesci.append(f"KSeF {dokument.nr_ksef}")
+    czesci.append(f"dodany {dokument.dodano_ts[:10]}")
+    if dokument.zaksiegowany:
+        czesci.append(f"zaksięgowany jako {dokument.encja_typ} #{dokument.encja_id}")
+    else:
+        czesci.append("NIEZAKSIĘGOWANY")
+    return ", ".join(czesci)
+
+
+def zarejestruj_plik(
+    conn: sqlite3.Connection,
+    sciezka: Path,
+    *,
+    rodzaj: str,
+    kontekst: Kontekst,
+    zrodlo: str = "recznie",
+    numer_dokumentu: str | None = None,
+    nr_ksef: str | None = None,
+    kontrahent_nip: str | None = None,
+    data_dokumentu: str | None = None,
+    kwota_brutto: Decimal | str | None = None,
+    poprzednia_wersja_id: int | None = None,
+    encja_typ: str | None = None,
+    encja_id: int | None = None,
+) -> WynikRejestracji:
+    """Wpisuje plik do rejestru dokumentów albo odmawia, bo już tam jest.
+
+    Plik NIE jest kopiowany ani przenoszony — rejestr wskazuje na to, co
+    leży na dysku. Przenoszenie oryginału przy okazji rejestracji byłoby
+    operacją, której nikt nie zamawiał, na jedynym egzemplarzu dowodu
+    księgowego."""
+    if not sciezka.is_file():
+        raise FileNotFoundError(f"Nie ma pliku {sciezka}")
+
+    bajty = sciezka.read_bytes()
+    hash_pliku = model.skrot(bajty)
+
+    with operacja(conn, kontekst):
+        istniejacy = model.po_hashu(conn, hash_pliku)
+        if istniejacy is not None:
+            raise DuplikatDokumentuError(
+                "Ten sam plik (co do bajtu) już jest w rejestrze: "
+                f"{_opis(istniejacy)}.",
+                istniejacy,
+            )
+        if nr_ksef:
+            po_numerze = model.po_nr_ksef(conn, nr_ksef)
+            if po_numerze is not None:
+                raise DuplikatDokumentuError(
+                    f"Dokument o numerze KSeF {nr_ksef} już jest w rejestrze: "
+                    f"{_opis(po_numerze)}.",
+                    po_numerze,
+                )
+
+        kandydaci = [
+            d
+            for d in model.podobne(conn, kontrahent_nip, numer_dokumentu)
+            if d.id != poprzednia_wersja_id
+        ]
+        ostrzezenia = tuple(
+            "MOŻLIWY DUPLIKAT: ten sam numer od tego samego kontrahenta — "
+            f"{_opis(d)}. Sprawdź, zanim zaksięgujesz drugi raz."
+            for d in kandydaci
+        )
+
+        wersja = 1
+        if poprzednia_wersja_id is not None:
+            poprzedni = model.po_id(conn, poprzednia_wersja_id)
+            if poprzedni is None:
+                raise ValueError(
+                    f"Nie ma dokumentu #{poprzednia_wersja_id}, "
+                    "który miałby być poprzednią wersją."
+                )
+            wersja = poprzedni.wersja + 1
+
+        with transakcja(conn):
+            dokument_id = model.zapisz_dokument(
+                conn,
+                rodzaj=rodzaj,
+                sciezka=str(sciezka),
+                zrodlo=zrodlo,
+                numer_dokumentu=numer_dokumentu,
+                nr_ksef=nr_ksef,
+                kontrahent_nip=kontrahent_nip,
+                data_dokumentu=data_dokumentu,
+                kwota_brutto=None if kwota_brutto is None else str(kwota_brutto),
+                hash_sha256=hash_pliku,
+                rozmiar_bajtow=len(bajty),
+                wersja=wersja,
+                poprzednia_wersja_id=poprzednia_wersja_id,
+                encja_typ=encja_typ,
+                encja_id=encja_id,
+            )
+            dziennik.zapisz(
+                conn,
+                operacja="dokument_zarejestrowany",
+                encja="dokument",
+                dane_po={
+                    "dokument_id": dokument_id,
+                    "rodzaj": rodzaj,
+                    "hash_sha256": hash_pliku,
+                    "wersja": wersja,
+                    "ostrzezenia": list(ostrzezenia),
+                },
+            )
+
+    return WynikRejestracji(dokument_id=dokument_id, ostrzezenia=ostrzezenia)
+
+
+def zarejestruj_kopie(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    sciezka: Path,
+    *,
+    rodzaj: str,
+    kontekst: Kontekst,
+    numer_dokumentu: str | None = None,
+    data_dokumentu: str | None = None,
+) -> WynikRejestracji:
+    """Kopiuje plik do `cfg.katalog_zalacznikow` i rejestruje KOPIĘ przez
+    `zarejestruj_plik`.
+
+    Inaczej niż `zarejestruj_plik`, który wskazuje oryginał tam, gdzie
+    leży: potwierdzenie przelewu albo skan polisy przychodzi zwykle z
+    katalogu pobranych plików, który nie przetrwa porządków ani nie
+    wchodzi do kopii zapasowej. Oryginał zostaje nietknięty.
+
+    Nazwa kopii zaczyna się od 16 znaków SHA-256 treści, więc ten sam
+    plik przyjęty drugi raz trafia pod tę samą nazwę i kończy się odmową
+    duplikatu z `zarejestruj_plik`, a nie drugą kopią. Kopia zrobiona w
+    tej operacji znika, gdy transakcja zostanie wycofana (odmowa
+    duplikatu, błąd zapisu wiersza, który ją wskazuje) — w `dane/` nie
+    zostaje plik, na który nic nie wskazuje.
+
+    Duplikat sprawdza się PRZED kopiowaniem: plik, który już jest w
+    rejestrze, nie ląduje na dysku drugi raz nawet na chwilę, a gdy pliku
+    wskazanego przez tamten wiersz na dysku brak, odmowa mówi to wprost
+    ."""
+    if not sciezka.is_file():
+        raise FileNotFoundError(f"Nie ma pliku {sciezka}")
+    bajty = sciezka.read_bytes()
+    katalog = cfg.katalog_zalacznikow
+    cel = katalog / f"{hashlib.sha256(bajty).hexdigest()[:16]}-{sciezka.name}"
+
+    with operacja(conn, kontekst), transakcja(conn):
+        istniejacy = model.po_hashu(conn, model.skrot(bajty))
+        if istniejacy is not None:
+            komunikat = (
+                "Ten sam plik (co do bajtu) już jest w rejestrze: "
+                f"{_opis(istniejacy)}."
+            )
+            if not Path(istniejacy.sciezka).is_file():
+                komunikat += (
+                    f" Pliku tego dokumentu nie ma na dysku ({istniejacy.sciezka}) — "
+                    f"skopiuj {sciezka} pod tę ścieżkę albo przywróć go z kopii "
+                    "zapasowej; nowej kopii nie zrobiono."
+                )
+            raise DuplikatDokumentuError(komunikat, istniejacy)
+        if cel.exists():
+            if cel.read_bytes() != bajty:
+                raise KolizjaNazwyKopiiError(
+                    f"W {katalog} leży już inny plik pod nazwą {cel.name} — "
+                    "kopia wstrzymana, nic nie zapisano."
+                )
+        else:
+            katalog.mkdir(parents=True, exist_ok=True)
+            tymczasowy = cel.with_name(cel.name + ".tmp")
+            # Sprzątanie zarejestrowane PRZED zapisem: błąd `write_bytes`
+            # albo `replace` (pełny dysk, plik zablokowany przez inny
+            # program) nie zostawia `.tmp` w `dane/zalaczniki/` (pkt 9).
+            def _posprzataj(_blad: BaseException) -> None:
+                tymczasowy.unlink(missing_ok=True)
+                cel.unlink(missing_ok=True)
+
+            po_wycofaniu(conn, _posprzataj)
+            tymczasowy.write_bytes(bajty)
+            tymczasowy.replace(cel)
+        return zarejestruj_plik(
+            conn,
+            cel,
+            rodzaj=rodzaj,
+            kontekst=kontekst,
+            numer_dokumentu=numer_dokumentu,
+            data_dokumentu=data_dokumentu,
+        )
+
+
+@dataclass(frozen=True)
+class WynikKopiiWpisu:
+    dokument_id: int
+    ostrzezenia: tuple[str, ...]
+    #: `True` — plik już był w rejestrze jako dokument niczego niewskazany
+    #: i ten wiersz został użyty ponownie, bez nowej kopii.
+    ponownie_uzyty: bool
+
+
+_NAZWY_WSKAZAN = {"wplata": "wpłaty", "umowa": "umowy"}
+
+
+def kopia_dla_wpisu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    sciezka: Path,
+    *,
+    kontekst: Kontekst,
+    numer_dokumentu: str | None = None,
+    data_dokumentu: str | None = None,
+) -> WynikKopiiWpisu:
+    """Plik dla wiersza `wplata` albo `umowa` (rodzaj `inny`): nowa kopia
+    przez `zarejestruj_kopie` albo — gdy te same bajty już są w rejestrze
+    — ponowne użycie tamtego wiersza, ale TYLKO gdy jest to jednoznaczne
+:
+
+    * dokument ma rodzaj `inny` i nie jest powiązany z żadną encją,
+    * nie wskazuje go żaden istniejący wiersz `wplata` ani `umowa`,
+    * jego plik leży na dysku.
+
+    Typowy przypadek: wpłata usunięta i wpisana od nowa z tym samym
+    potwierdzeniem. Gdy plik wskazuje inna wpłata albo umowa, odmowa
+    podaje jej numer — jedno potwierdzenie nie przypina się po cichu do
+    drugiego wpisu. Każdy inny duplikat to odmowa z `zarejestruj_kopie`
+    bez zmian. Powiązanie dokumentu z nowym wierszem robi wołający, gdy
+    zna jego `id`."""
+    try:
+        wynik = zarejestruj_kopie(
+            cfg,
+            conn,
+            sciezka,
+            rodzaj="inny",
+            kontekst=kontekst,
+            numer_dokumentu=numer_dokumentu,
+            data_dokumentu=data_dokumentu,
+        )
+    except DuplikatDokumentuError as e:
+        istniejacy = e.istniejacy
+        wskazania = model.wskazania_wpisow(conn, istniejacy.id)
+        if wskazania:
+            opisy = ", ".join(f"{_NAZWY_WSKAZAN[t]} nr {i}" for t, i in wskazania)
+            raise DuplikatDokumentuError(
+                f"Ten plik jest już w rejestrze jako dokument #{istniejacy.id} i "
+                f"wskazuje go wpis: {opisy}. Jeden plik przypina się do jednego "
+                "wpisu — usuń tamten wpis albo dołącz inny plik.",
+                istniejacy,
+            ) from e
+        if (
+            istniejacy.rodzaj != "inny"
+            or istniejacy.encja_typ is not None
+            or not Path(istniejacy.sciezka).is_file()
+        ):
+            raise
+        ostrzezenie = (
+            f"Plik już był w rejestrze jako dokument #{istniejacy.id} "
+            f"({istniejacy.sciezka}), niczym niewskazany — użyto tego wpisu, "
+            "nowej kopii nie zrobiono."
+        )
+        # Kopie z `zarejestruj_kopie` też mają źródło `recznie`, ale ich
+        # plik nazywa się `<16 znaków SHA-256 (hex) treści>-<nazwa>`;
+        # dokument dodany ręcznie (`dokumenty dodaj`) wskazuje plik w
+        # miejscu, więc mógł powstać w innym celu niż ten wpis — program go
+        # przypina, ale mówi o tym. Rozpoznanie po nazwie, nie po katalogu:
+        # kopia zrobiona przed zmianą `katalog_zalacznikow` nie jest
+        # „ręczna”, a plik dodany ręcznie z wnętrza katalogu załączników
+        # jest.
+        plik_dokumentu = Path(istniejacy.sciezka)
+        # `hash_sha256` to skrót base64 (jak w KSeF), nazwa kopii niesie 16
+        # znaków hex tego samego skrótu — bez ponownego czytania pliku.
+        try:
+            hex_skrotu = base64.b64decode(istniejacy.hash_sha256 or "").hex()
+        except ValueError:
+            hex_skrotu = ""
+        nazwa_kopii = f"{hex_skrotu[:16]}-"
+        # Pusty skrót (nieczytelny base64) nie pozwala rozpoznać kopii po nazwie:
+        # ostrzeżenie idzie zawsze, a nie tylko dla pliku bez prefiksu `-`.
+        if istniejacy.zrodlo == "recznie" and (
+            not hex_skrotu or not plik_dokumentu.name.startswith(nazwa_kopii)
+        ):
+            ostrzezenie += (
+                f" Dokument #{istniejacy.id} dodano wcześniej ręcznie, nie jako "
+                "kopię przy tym wpisie — sprawdź, że to właściwy plik."
+            )
+        return WynikKopiiWpisu(
+            dokument_id=istniejacy.id,
+            ostrzezenia=(ostrzezenie,),
+            ponownie_uzyty=True,
+        )
+    return WynikKopiiWpisu(
+        dokument_id=wynik.dokument_id,
+        ostrzezenia=wynik.ostrzezenia,
+        ponownie_uzyty=False,
+    )
+
+
+#: `encja_typ` (`dokumenty.model.EncjaDokumentu`) -> tabela, w której
+#: `encja_id` jest kluczem głównym. Sześć wpisów, w tej samej kolejności
+#: co CHECK migracji 0047; okno i strona proponują do ręcznego powiązania
+#: tylko pierwsze cztery (`_TYPY_WIAZANE_PRZEZ_WPIS` niżej).
+#:
+#: `'wyciag_bankowy'` NIE ma tabeli o tej nazwie — pozycja wyciągu
+#: mieszka w `wyciag_pozycja` (migracja 0007); nazwa `encja_typ` opisuje
+#: KATEGORIĘ rzeczy, do której dokument się odnosi, nie nazwę tabeli, i
+#: tylko dla tego jednego wpisu to się rozjeżdża.
+#:
+#: ## Dlaczego to nie jest `FOREIGN KEY` w schemacie 
+#:
+#: `dokument.encja_typ`/`encja_id` to wskazanie POLIMORFICZNE — jeden i
+#: ten sam `encja_id` znaczy inny wiersz zależnie od `encja_typ`
+#: obok. SQL (nie tylko SQLite) nie ma składni, która wyrazi JEDEN
+#: `FOREIGN KEY` warunkowo wskazujący na różne tabele — `FOREIGN KEY`
+#: zawsze wiąże kolumnę z JEDNĄ, z góry ustaloną tabelą. Jedyne dwa
+#: sposoby, żeby to jednak dostać na poziomie schematu: (a) cztery
+#: osobne, nullowalne kolumny FK (`encja_faktura_sprzedazy_id`, …) z
+#: CHECK-iem „dokładnie jedna niepusta" — dokładny wzorzec, którego
+#: `wyciag_pozycja.faktura_sprzedazy_id`/`faktura_zakupu_id` już używa
+#: dla tego samego problemu w drugą stronę — albo (b) cztery TRIGGER-y
+#: RAISE-ujące przy niezgodności, po jednym na `encja_typ`. Oba są
+#: migracją schematu, nie sprawdzeniem; w tym repo TRIGGER-y (0019,
+#: 0030, …) domykają wyłącznie auto-wypełnienie `entity_id`, nigdy
+#: walidację referencyjną — dodanie tu pierwszego złamałoby ten wzorzec
+#: bez potrzeby, skoro `powiaz_z_encja` jest JEDYNĄ produkcyjną drogą
+#: zapisu do `encja_typ`/`encja_id` (CLI `dokumenty powiaz`,) i
+#: sprawdzenie niżej broni jej w całości. Zostaje więc świadomie
+#: sprawdzeniem w warstwie usług, jak `DokumentZaksiegowanyError`/
+#: `DataWZamknietymMiesiacuError` wyżej — nie brakiem decyzji.
+_TABELA_ENCJI: dict[str, str] = {
+    "faktura_sprzedazy": "faktura_sprzedazy",
+    "faktura_zakupu": "faktura_zakupu",
+    "wyciag_bankowy": "wyciag_pozycja",
+    "srodek_trwaly": "srodek_trwaly",
+    # Migracja 0047: kopia potwierdzenia przelewu i skan umowy.
+    "wplata": "wplata",
+    "umowa": "umowa",
+}
+
+
+#: Typy encji, które wiąże wyłącznie wpis (`zapisz_wplate`, `dodaj_umowe`).
+_TYPY_WIAZANE_PRZEZ_WPIS = frozenset({"wplata", "umowa"})
+
+
+def _encja_istnieje(conn: sqlite3.Connection, *, encja_typ: str, encja_id: int) -> bool:
+    tabela = _TABELA_ENCJI.get(encja_typ)
+    if tabela is None:
+        raise ValueError(
+            f"Nieznany encja_typ {encja_typ!r} — dopuszczalne: "
+            f"{sorted(_TABELA_ENCJI)}."
+        )
+    wiersz = conn.execute(f"SELECT 1 FROM {tabela} WHERE id = ?", (encja_id,)).fetchone()
+    return wiersz is not None
+
+
+def powiaz_z_encja(
+    conn: sqlite3.Connection,
+    dokument_id: int,
+    *,
+    encja_typ: str,
+    encja_id: int,
+    kontekst: Kontekst,
+    wiazanie_wpisu: bool = False,
+) -> None:
+    """Odnotowuje, na co dokument został zaksięgowany.
+
+    `wplata` i `umowa` wiąże tylko `zapisz_wplate`/`dodaj_umowe`
+    (`wiazanie_wpisu=True`), w tej samej transakcji, w której ustawiają
+    `dokument_id` wiersza. Ręczne powiązanie (CLI, okno, strona) tych dwóch
+    typów jest odmową: nie ustawiłoby `wplata.dokument_id` ani odpowiednika
+    w `umowa`, więc wpłata albo umowa nie pokazałaby swojego dokumentu
+.
+
+    Do CLI `dokumenty powiaz` ta funkcja miała zero wywołań
+    produkcyjnych — tylko testy. Bez sprawdzenia istnienia dokumentu
+    literówka w `--id` kończyła się cichym `UPDATE` zerem wierszy i
+    fałszywym komunikatem sukcesu w CLI; ten sam problem `ustaw_date`
+    niżej rozwiązuje od dawna, tym samym sprawdzeniem.
+
+    Sprawdzenie istnienia ENCJI dołączyło — symetryczna druga
+    połowa: bez niego literówka w `--encja-id` wiązała dokument po
+    cichu z niewłaściwym albo nieistniejącym wierszem (patrz
+    `EncjaNieIstniejeError` i `_TABELA_ENCJI` wyżej)."""
+    if encja_typ in _TYPY_WIAZANE_PRZEZ_WPIS and not wiazanie_wpisu:
+        raise ValueError(
+            f"Dokumentu nie wiąże się ręcznie z typem „{encja_typ}”. "
+            "Potwierdzenie przelewu dołącza się przez `podatki wplata dodaj --plik`, "
+            "skan umowy przez `umowy dodaj --plik` — wtedy wpis i dokument "
+            "wskazują się nawzajem."
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        dokument = model.po_id(conn, dokument_id)
+        if dokument is None:
+            raise ValueError(f"Nie ma dokumentu #{dokument_id} w rejestrze.")
+        if not wiazanie_wpisu:
+            # Dokument przypięty do wpłaty albo umowy ma wskazanie w obie
+            # strony (`wplata.dokument_id`/`umowa.dokument_id` i
+            # `dokument.encja_*`); ręczne przepięcie zostawiłoby wpis ze
+            # wskazaniem na dokument, którego powiązanie wskazuje gdzie indziej.
+            wskazania = model.wskazania_wpisow(conn, dokument_id)
+            if wskazania or dokument.encja_typ in _TYPY_WIAZANE_PRZEZ_WPIS:
+                opis = (
+                    ", ".join(f"{_NAZWY_WSKAZAN[t]} nr {i}" for t, i in wskazania)
+                    or f"{_NAZWY_WSKAZAN[str(dokument.encja_typ)]} nr {dokument.encja_id}"
+                )
+                tylko_umowy = (
+                    all(t == "umowa" for t, _ in wskazania)
+                    if wskazania
+                    else dokument.encja_typ == "umowa"
+                )
+                # Umowa nie ma usuwania (`uslugi/umowy.py`), więc „usuń tamten
+                # wpis” byłoby wskazaniem nieistniejącej operacji.
+                reszta = (
+                    "Nie przepina się go ręcznie na inną encję; wpis umowy nie ma "
+                    "usuwania w programie."
+                    if tylko_umowy
+                    else "Nie przepina się go ręcznie na inną encję — usuń tamten "
+                    "wpis albo dołącz inny plik."
+                )
+                raise ValueError(
+                    f"Dokument #{dokument_id} jest przypięty do wpisu: {opis}. {reszta}"
+                )
+        if not _encja_istnieje(conn, encja_typ=encja_typ, encja_id=encja_id):
+            raise EncjaNieIstniejeError(
+                f"Nie ma {encja_typ} #{encja_id} — nie można powiązać dokumentu "
+                f"#{dokument_id} z encją, której nie ma."
+            )
+        model.powiaz_z_encja(
+            conn, dokument_id, encja_typ=encja_typ, encja_id=encja_id
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="dokument_powiazany",
+            encja="dokument",
+            dane_przed={
+                "encja_typ": dokument.encja_typ,
+                "encja_id": dokument.encja_id,
+            },
+            dane_po={
+                "dokument_id": dokument_id,
+                "encja_typ": encja_typ,
+                "encja_id": encja_id,
+            },
+        )
+
+
+_ZAPIS_DATY = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def ustaw_date(
+    conn: sqlite3.Connection,
+    dokument_id: int,
+    *,
+    data_dokumentu: str,
+    kontekst: Kontekst,
+) -> None:
+    """Poprawia (albo uzupełnia) `data_dokumentu` dokumentu leżącego bez
+    księgowania.
+
+    ## Dlaczego to w ogóle istnieje
+
+    `uslugi.rozliczenie._problemy_dokumenty` od dawna podpowiada
+    „uzupełnij datę" jako drogę zdjęcia blokady zamknięcia miesiąca dla
+    dokumentu bez daty albo z datą błędną — ale w CLI nie było ŻADNEGO
+    polecenia, które by to robiło. Jedyne wyjścia właściciela były:
+    zaksięgować dokument (nie zawsze prawda — bywa, że dokument ma po
+    prostu literówkę w dacie) albo ręczny `UPDATE` w SQLite. Odmowa z
+    instrukcją, której nie da się wykonać, jest gorsza niż brak
+    podpowiedzi.
+
+    ## Dlaczego TYLKO dla dokumentu niezaksięgowanego
+
+    Zaksięgowany dokument ma datę, która jest już częścią zapisu w
+    księdze — `DokumentZaksiegowanyError` niżej. Rozszerzanie tego
+    polecenia na dokumenty zaksięgowane byłoby cichą zmianą treści
+    zamkniętego (albo choćby tylko zapisanego) wpisu z pominięciem
+    korekty/storna.
+
+    ## Dlaczego SQL siedzi tutaj, nie w `dokumenty.model`
+
+    Każda inna mutacja wiersza `dokument` (patrz `powiaz_z_encja` wyżej)
+    ma odpowiednik w `dokumenty.model` — tu normalnie byłoby tak samo.
+    W tej sesji `dokumenty/model.py` należy do innego workera
+    (`schemat-kartotek`) i jest poza zakresem edycji; SQL zostaje
+    tymczasowo w warstwie usług, żeby nie czekać na scalenie. Nie zmienia
+    to reguły 1 testu architektury — mutacja i tak dzieje się w
+    `uslugi/`, wewnątrz `operacja`/`transakcja`, ze śladem w
+    dzienniku."""
+    # Zły zapis daty to odmowa u źródła (reguła 5), nie zapis dowolnego
+    # napisu: okno daje datę z `QDateEdit`, ale strona i wiersz poleceń
+    # przekazują tekst, a `date.fromisoformat` przyjmuje też zapisy
+    # skrócone („20261009”), których reszta programu nie rozumie.
+    if not _ZAPIS_DATY.fullmatch(data_dokumentu):
+        raise ValueError(
+            f"Data dokumentu {data_dokumentu!r} nie ma zapisu RRRR-MM-DD."
+        )
+    try:
+        date.fromisoformat(data_dokumentu)
+    except ValueError:
+        raise ValueError(
+            f"Data dokumentu {data_dokumentu!r} nie jest prawdziwą datą kalendarzową."
+        ) from None
+    with operacja(conn, kontekst), transakcja(conn):
+        dokument = model.po_id(conn, dokument_id)
+        if dokument is None:
+            raise ValueError(f"Nie ma dokumentu #{dokument_id} w rejestrze.")
+        if dokument.zaksiegowany:
+            raise DokumentZaksiegowanyError(
+                f"Dokument #{dokument_id} jest już zaksięgowany jako "
+                f"{dokument.encja_typ} #{dokument.encja_id} — jego data jest "
+                "częścią zapisu w księdze i nie zmienia się tym poleceniem."
+            )
+
+        for etykieta, wartosc in (
+            ("Obecna", dokument.data_dokumentu),
+            ("Nowa", data_dokumentu),
+        ):
+            if wartosc and kpir_zamkniecie.czy_zamkniety(conn, wartosc[:7]):
+                raise DataWZamknietymMiesiacuError(
+                    f"{etykieta} data dokumentu #{dokument_id} ({wartosc}) należy "
+                    f"do miesiąca {wartosc[:7]}, a ten jest już zamknięty. "
+                    "Zamknięcie miesiąca jest nieodwracalne — zmiana daty nie "
+                    "może go obejść w żadną stronę."
+                )
+
+        stara_data = dokument.data_dokumentu
+        conn.execute(
+            "UPDATE dokument SET data_dokumentu = ? WHERE id = ?",
+            (data_dokumentu, dokument_id),
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="dokument_data_zmieniona",
+            encja="dokument",
+            dane_po={
+                "dokument_id": dokument_id,
+                "data_przed": stara_data,
+                "data_po": data_dokumentu,
+            },
+        )
+
+
+def lezace_bez_ksiegowania(conn: sqlite3.Connection) -> list[Dokument]:
+    """Dokumenty zarejestrowane, ale nigdzie niezaksięgowane.
+
+    To jest pytanie, na które przed program nie umiał odpowiedzieć:
+    nie miał gdzie trzymać dokumentu, który przyszedł, a nie stał się
+    wpisem."""
+    return model.niezaksiegowane(conn)
+
+
+def historia_wersji(conn: sqlite3.Connection, dokument_id: int) -> list[Dokument]:
+    return model.wersje(conn, dokument_id)
+
+
+#: Kandydaci do sparowania: dokumenty okresu, które w ogóle mogą być
+#: miękkim duplikatem. Warunki po kolei, bo każdy z nich niesie decyzję:
+#:
+#: 1. `data_dokumentu LIKE 'RRRR-MM-%'` **albo BRAK DATY** — dokument bez
+#:    daty należy do każdego okresu, tak samo jak w
+#:    `uslugi.rozliczenie._nalezy_do_okresu`. Samo `LIKE` odsiewałoby go
+#:    ze wszystkich miesięcy naraz, czyli warunek NIEPOTWIERDZONY zostałby
+#:    policzony jako spełniony.
+#: 2. Numer i NIP muszą być znane — bez nich nie ma czego z czym zestawić;
+#:    „dwa dokumenty bez numeru" nie jest sygnałem duplikatu.
+#: 3. **Powiązane wersje są wyłączone** i to jest tu najważniejsze:
+#:    dokument, po którym przyszła korekta (ktoś wskazuje na niego przez
+#:    `poprzednia_wersja_id`), oraz dokument, który sam jest korektą,
+#:    tworzą JEDEN łańcuch — jedno zdarzenie w dwóch wersjach, nie dwa
+#:    dowody tego samego zdarzenia. Bez tego wykluczenia KAŻDA korekta o
+#:    tym samym numerze blokowałaby zamknięcie miesiąca. Ta sama zasada,
+#:    z tego samego powodu, rządzi `dokumenty.model.niezaksiegowane`.
+_KANDYDACI_NA_DUPLIKAT_OKRESU = """
+    SELECT d.id, d.kontrahent_nip, d.numer_dokumentu
+      FROM dokument d
+     WHERE (d.data_dokumentu LIKE ?
+            OR d.data_dokumentu IS NULL
+            OR d.data_dokumentu = '')
+       AND d.kontrahent_nip IS NOT NULL AND d.kontrahent_nip <> ''
+       AND d.numer_dokumentu IS NOT NULL AND d.numer_dokumentu <> ''
+       AND d.poprzednia_wersja_id IS NULL
+       AND NOT EXISTS (
+           SELECT 1 FROM dokument n WHERE n.poprzednia_wersja_id = d.id
+       )
+     ORDER BY d.kontrahent_nip, d.numer_dokumentu, d.id
+"""
+
+
+def mozliwe_duplikaty_okresu(
+    conn: sqlite3.Connection, *, okres: str
+) -> list[tuple[Dokument, Dokument]]:
+    """Pary dokumentów okresu ('RRRR-MM'), które MOGĄ być jednym
+    zdarzeniem policzonym dwa razy: ten sam numer od tego samego
+    kontrahenta.
+
+    Przymiotnik „możliwe" jest częścią kontraktu (
+    rozdział 6.2, rozstrzygnięcie kolizji nazw): to ten sam miękki sygnał
+    co `dokumenty.model.podobne`, tylko zadany o cały okres zamiast o
+    jeden dokument. PDF z maila i XML z KSeF to ta sama faktura o różnych
+    bajtach, a kontrahent numerujący po swojemu wystawia korektę o tym
+    samym numerze — dlatego wynik jest listą KANDYDATÓW DO OBEJRZENIA,
+    nie listą wyroków, a bramka zamknięcia traktuje go jako blokadę
+    OBCHODZALNĄ (`uslugi.rozliczenie.Problem.obchodzalna`).
+
+    Czysty odczyt: nic nie mutuje i nie zostawia śladu w dzienniku.
+
+    Zapytanie jest tu, a nie w `uslugi.kpir`: druga bramka przed tym samym
+    zamknięciem miesiąca byłaby drugim źródłem prawdy."""
+    wiersze = conn.execute(_KANDYDACI_NA_DUPLIKAT_OKRESU, (f"{okres}-%",)).fetchall()
+
+    grupy: dict[tuple[str, str], list[int]] = {}
+    for wiersz in wiersze:
+        grupy.setdefault((str(wiersz[1]), str(wiersz[2])), []).append(int(wiersz[0]))
+
+    pary: list[tuple[Dokument, Dokument]] = []
+    for identyfikatory in grupy.values():
+        if len(identyfikatory) < 2:
+            continue
+        dokumenty = [
+            dokument
+            for dokument in (model.po_id(conn, i) for i in identyfikatory)
+            if dokument is not None
+        ]
+        pary.extend(combinations(dokumenty, 2))
+    return pary
+
+
+#: Pola faktycznie porównywane przy rozstrzyganiu duplikatu — WŁASNOŚCI
+#: DOKUMENTU jako zdarzenia gospodarczego (co, od kogo, na ile), nie
+#: metadane wiersza (`id`, `sciezka`, `wersja`, `poprzednia_wersja_id`,
+#: `encja_typ`/`encja_id`, `dodano_ts`, `entity_id`). Dwa różne pliki tej
+#: samej faktury mają różne `sciezka`/`hash_sha256` z definicji — to nie
+#: jest różnica, o którą pyta właściciel, kiedy klika „Porównaj”.
+_POLA_POROWNANIA_DUPLIKATU: tuple[str, ...] = (
+    "rodzaj",
+    "numer_dokumentu",
+    "nr_ksef",
+    "kontrahent_nip",
+    "data_dokumentu",
+    "kwota_brutto",
+    "zrodlo",
+)
+
+
+@dataclass(frozen=True)
+class PorownanieDuplikatu:
+    """Wynik `porownaj_duplikat` — panel „Porównaj” (kontrakt
+    ekran 28). `zgodne_pola`/`roznice` niosą NAZWY pól
+    z `_POLA_POROWNANIA_DUPLIKATU`, nie ich wartości — wartości i tak są
+    w `dokument_a`/`dokument_b`, GUI czyta je stamtąd."""
+
+    dokument_a: Dokument
+    dokument_b: Dokument
+    zgodne_pola: tuple[str, ...]
+    roznice: tuple[str, ...]
+
+
+def porownaj_duplikat(
+    conn: sqlite3.Connection, dokument_a_id: int, dokument_b_id: int
+) -> PorownanieDuplikatu:
+    """Pokazuje, W CZYM dokładnie różnią się dwa dokumenty — wykrywacz
+    (`mozliwe_duplikaty_okresu`) mówi „podobne”, człowiek podejmujący
+    decyzję potrzebuje wiedzieć w czym, zanim rozstrzygnie
+    (`oznacz_duplikat`/`oznacz_nie_duplikat` niżej).
+
+    Czysty odczyt — nic nie mutuje, nie wymaga `Kontekst`u."""
+    dokument_a = model.po_id(conn, dokument_a_id)
+    if dokument_a is None:
+        raise ValueError(f"Nie ma dokumentu #{dokument_a_id} w rejestrze.")
+    dokument_b = model.po_id(conn, dokument_b_id)
+    if dokument_b is None:
+        raise ValueError(f"Nie ma dokumentu #{dokument_b_id} w rejestrze.")
+
+    zgodne = []
+    rozne = []
+    for pole in _POLA_POROWNANIA_DUPLIKATU:
+        if getattr(dokument_a, pole) == getattr(dokument_b, pole):
+            zgodne.append(pole)
+        else:
+            rozne.append(pole)
+
+    return PorownanieDuplikatu(
+        dokument_a=dokument_a,
+        dokument_b=dokument_b,
+        zgodne_pola=tuple(zgodne),
+        roznice=tuple(rozne),
+    )
+
+
+def _para_znormalizowana(dokument_a_id: int, dokument_b_id: int) -> tuple[int, int]:
+    """Ta sama para niezależnie od kolejności argumentów — `oznacz_
+    duplikat(conn, 5, 3, ...)` i `oznacz_duplikat(conn, 3, 5, ...)` mają
+    trafić w JEDEN wiersz `rozstrzygniecie_duplikatu`, tak jak wymaga
+    `CHECK (dokument_a_id < dokument_b_id)` z migracji 0030."""
+    if dokument_a_id == dokument_b_id:
+        raise ValueError(
+            f"Dokument #{dokument_a_id} nie może być porównywany/rozstrzygany "
+            "sam ze sobą."
+        )
+    return (
+        (dokument_a_id, dokument_b_id)
+        if dokument_a_id < dokument_b_id
+        else (dokument_b_id, dokument_a_id)
+    )
+
+
+def _zapisz_rozstrzygniecie(
+    conn: sqlite3.Connection,
+    dokument_id: int,
+    inny_dokument_id: int,
+    *,
+    rozstrzygniecie: str,
+    operacja_dziennika: str,
+    kontekst: Kontekst,
+) -> None:
+    """Mechanika wspólna `oznacz_duplikat`/`oznacz_nie_duplikat`: oba
+    tylko INSERT-ują/nadpisują wiersz `rozstrzygniecie_duplikatu` (jedno
+    AKTUALNE rozstrzygnięcie na parę — migracja 0030) i zostawiają ślad
+    w dzienniku. Żadne z nich NIE dotyka tabeli `dokument`."""
+    para = _para_znormalizowana(dokument_id, inny_dokument_id)
+    for identyfikator in para:
+        if model.po_id(conn, identyfikator) is None:
+            raise ValueError(f"Nie ma dokumentu #{identyfikator} w rejestrze.")
+
+    with operacja(conn, kontekst), transakcja(conn):
+        kursor = conn.execute(
+            """
+            INSERT INTO rozstrzygniecie_duplikatu
+                (dokument_a_id, dokument_b_id, rozstrzygniecie)
+            VALUES (?, ?, ?)
+            ON CONFLICT (dokument_a_id, dokument_b_id)
+            DO UPDATE SET
+                rozstrzygniecie = excluded.rozstrzygniecie,
+                rozstrzygnieto_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+            """,
+            (para[0], para[1], rozstrzygniecie),
+        )
+        wiersz_id = kursor.lastrowid or conn.execute(
+            "SELECT id FROM rozstrzygniecie_duplikatu "
+            "WHERE dokument_a_id = ? AND dokument_b_id = ?",
+            para,
+        ).fetchone()[0]
+        dziennik.zapisz(
+            conn,
+            operacja=operacja_dziennika,
+            encja="rozstrzygniecie_duplikatu",
+            encja_id=int(wiersz_id),
+            dane_po={
+                "dokument_a_id": para[0],
+                "dokument_b_id": para[1],
+                "rozstrzygniecie": rozstrzygniecie,
+            },
+        )
+
+
+def oznacz_duplikat(
+    conn: sqlite3.Connection,
+    dokument_id: int,
+    duplikat_z_id: int,
+    *,
+    kontekst: Kontekst,
+) -> None:
+    """Rozstrzygnięcie: dokument `dokument_id` i `duplikat_z_id` to
+    FAKTYCZNIE to samo zdarzenie policzone dwa razy (kontrakt
+    ekran 28, przycisk „To duplikat”).
+
+    NIE KASUJE ani nie zmienia żadnego z dwóch wierszy `dokument` —
+    dowód księgowy, na który powołuje się wpis w KPiR, zostaje w
+    całości. Rozstrzygnięcie jest osobnym faktem o RELACJI między
+    dwoma wierszami (tabela `rozstrzygniecie_duplikatu`, migracja
+    0030), nie właściwością jednego z nich — konsekwencja księgowa
+    podwójnego wpisu (storno, jeśli oba trafiły do KPiR) NIE jest tego
+    polecenia zakresem, tak samo jak `ustaw_date` nie księguje.
+
+    Mutacja: ślad w `dziennik_zdarzen`, operacja
+    `duplikat_dokumentu_oznaczony`."""
+    _zapisz_rozstrzygniecie(
+        conn,
+        dokument_id,
+        duplikat_z_id,
+        rozstrzygniecie="duplikat",
+        operacja_dziennika="duplikat_dokumentu_oznaczony",
+        kontekst=kontekst,
+    )
+
+
+def oznacz_nie_duplikat(
+    conn: sqlite3.Connection,
+    dokument_id: int,
+    porownany_z_id: int,
+    *,
+    kontekst: Kontekst,
+) -> None:
+    """Rozstrzygnięcie PRZECIWNE: `dokument_id` i `porownany_z_id` to
+    dwa RÓŻNE dokumenty mimo zbieżnego numeru i kontrahenta (kontrakt
+    ekran 28, przycisk „To różne dokumenty”).
+
+    Rozstrzygnięcie jest TRWAŁE i dotyczy WYŁĄCZNIE tej JEDNEJ pary —
+    nie całego dokumentu `dokument_id`. Dokument bywa kandydatem w kilku
+    niezależnych parach naraz (ten sam numer i kontrahent, trzeci
+    dokument w grupie): odrzucenie pary A-B jako fałszywy trop nie ma
+    prawa po cichu zamknąć pary A-C, która może być duplikatem
+    prawdziwym. Bez trwałości ten sam fałszywy trop wracałby przy
+    KAŻDYM sprawdzeniu i KAŻDEJ próbie zamknięcia miesiąca — blokada,
+    którą trzeba odrzucać co miesiąc, przestaje być czytana i przepuści
+    ten jeden raz, kiedy duplikat będzie prawdziwy.
+
+    Mutacja: ślad w `dziennik_zdarzen`, operacja
+    `duplikat_dokumentu_odrzucony`."""
+    _zapisz_rozstrzygniecie(
+        conn,
+        dokument_id,
+        porownany_z_id,
+        rozstrzygniecie="nie_duplikat",
+        operacja_dziennika="duplikat_dokumentu_odrzucony",
+        kontekst=kontekst,
+    )
+
+
+def rozstrzygniecie_pary(
+    conn: sqlite3.Connection, dokument_a_id: int, dokument_b_id: int
+) -> str | None:
+    """Aktualny werdykt dla PARY (`'duplikat'`/`'nie_duplikat'`), albo
+    `None`, gdy nikt jeszcze nie rozstrzygnął. Czysty odczyt — dla
+    panelu „Porównaj” (żeby pokazać, co już postanowiono) i dla
+    `nierozstrzygniete_duplikaty_okresu` niżej."""
+    para = _para_znormalizowana(dokument_a_id, dokument_b_id)
+    wiersz = conn.execute(
+        "SELECT rozstrzygniecie FROM rozstrzygniecie_duplikatu "
+        "WHERE dokument_a_id = ? AND dokument_b_id = ?",
+        para,
+    ).fetchone()
+    return None if wiersz is None else str(wiersz[0])
+
+
+def nierozstrzygniete_duplikaty_okresu(
+    conn: sqlite3.Connection, *, okres: str
+) -> list[tuple[Dokument, Dokument]]:
+    """To samo co `mozliwe_duplikaty_okresu`, ale bez par, które
+    właściciel już rozstrzygnął — w KTÓRĄKOLWIEK stronę
+    (`'duplikat'` albo `'nie_duplikat'`). Obie strony rozstrzygnięcia
+    zamykają sprawę tej pary: `'duplikat'` bo już wiadomo, co to jest;
+    `'nie_duplikat'` bo to świadome odrzucenie fałszywego tropu, a nie
+    brak decyzji.
+
+    Ta funkcja, nie `mozliwe_duplikaty_okresu`, jest tym, co ma czytać
+    bramka zamknięcia miesiąca (`uslugi.rozliczenie`) — inaczej
+    rozstrzygnięcie z zadania nigdy nie zdejmie blokady, którą miało
+    zdjąć. Sama `mozliwe_duplikaty_okresu` zostaje bez zmian: istniejący
+    kod (i ekran „Kontrola”, kafel „Duplikaty”) może celowo chcieć
+    zobaczyć WSZYSTKICH kandydatów, także już obejrzanych."""
+    return [
+        (dokument_a, dokument_b)
+        for dokument_a, dokument_b in mozliwe_duplikaty_okresu(conn, okres=okres)
+        if rozstrzygniecie_pary(conn, dokument_a.id, dokument_b.id) is None
+    ]
+
+
+def zalaczniki_roku(
+    conn: sqlite3.Connection, rok: int, *, rodzaj: str | None = None
+) -> list[Dokument]:
+    """Dokumenty, których `data_dokumentu` wypada w roku `rok` — panel
+    „Załączniki roczne” ekranu `Podatki i deklaracje > Rozliczenie
+    roczne` (kontrakt,
+, wiersz „«Załączniki roczne» — lista”).
+
+    Czysty ODCZYT: nie mutuje bazy, nie zostawia wpisu w dzienniku i
+    dlatego — tak samo jak `lezace_bez_ksiegowania` i `historia_wersji`
+    wyżej — nie przyjmuje `Kontekst`.
+
+    Filtr `rodzaj` (`dokumenty.model.RodzajDokumentu`) jest opcjonalny i
+    NIE ma wartości domyślnej: panel roczny pokazuje wszystko, co za ten
+    rok przyszło (remanent, ewidencja środków trwałych, zestawienia), a
+    zawężenie do `'inny'` — rodzaju, którym `gui.polecenia
+    .zarejestruj_zalacznik_roczny` zapisuje ręcznie dorzucony plik —
+    ukryłoby faktury i wyciągi tego samego roku bez żadnego powodu.
+
+    ## Dokument BEZ `data_dokumentu` NIE wchodzi do tej listy
+
+    To jest rozstrzygnięcie, nie przeoczenie. `data_dokumentu` jest
+    jedyną daną, która mówi, ZA JAKI okres dokument jest dowodem;
+    `dodano_ts` mówi wyłącznie, kiedy plik trafił do rejestru. Skan
+    zestawienia za 2026 wczytany w marcu 2027 ma `dodano_ts` z 2027 —
+    przypisanie go do roku po tej kolumnie byłoby zgadywaniem
+    przebranym za dane, a lista „Załączniki roczne {rok}” jest
+    TWIERDZENIEM („te dokumenty należą do roku {rok}”), nie zaproszeniem
+    do obejrzenia.
+
+    Kierunek jest tu odwrotny niż w `_KANDYDACI_NA_DUPLIKAT_OKRESU`
+    wyżej i to celowo: tamten zbiór świadomie DOPUSZCZA dokument bez
+    daty (`OR d.data_dokumentu IS NULL`), bo jest listą KANDYDATÓW do
+    obejrzenia — odsianie go znaczyłoby tam „na pewno nie duplikat”,
+    czyli policzenie warunku niepotwierdzonego jako spełnionego. Tutaj
+    dopuszczenie go znaczyłoby „na pewno dokument tego roku”, czyli
+    dokładnie ten sam błąd, tylko z drugiej strony.
+
+    Skutek uboczny, zmierzony i odnotowany (nie naprawiany w tym
+    zadaniu, bo `gui/polecenia.py` jest poza jego zakresem):
+    `gui.polecenia.zarejestruj_zalacznik_roczny` woła `zarejestruj_plik`
+    BEZ `data_dokumentu`, więc plik dorzucony przyciskiem `⊕ Dodaj
+    załącznik` ląduje w rejestrze z `data_dokumentu IS NULL` i tej
+    listy NIE zasila. Patrz `DECYZJA PROJEKTOWA` w docstringu
+    `gui/screens/rozliczenie_roczne.py`.
+
+    Sortowanie po `data_dokumentu`, rozstrzygane `id` — ta sama
+    kolejność co `dokumenty.model.niezaksiegowane` i `po_encji`,
+    stabilna między biegami."""
+    warunki = ["data_dokumentu LIKE ?"]
+    parametry: list[object] = [f"{rok:04d}-%"]
+    if rodzaj is not None:
+        warunki.append("rodzaj = ?")
+        parametry.append(rodzaj)
+
+    # `SELECT id` + `model.po_id`, nie własny `SELECT` po wszystkich
+    # kolumnach: kształt wiersza `Dokument` zna WYŁĄCZNIE `dokumenty
+    # .model._KOLUMNY`, a druga, niezależna lista kolumn w tym module
+    # rozjechałaby się przy pierwszej migracji dokładającej pole. Ten
+    # sam wzorzec, co `mozliwe_duplikaty_okresu` niżej w tym pliku.
+    wiersze = conn.execute(
+        "SELECT id FROM dokument WHERE "
+        + " AND ".join(warunki)
+        + " ORDER BY data_dokumentu, id",
+        parametry,
+    ).fetchall()
+    znalezione = [model.po_id(conn, int(w[0])) for w in wiersze]
+    return [dokument for dokument in znalezione if dokument is not None]

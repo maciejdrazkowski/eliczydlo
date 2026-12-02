@@ -1,0 +1,467 @@
+"""Faktury zakupu (ekran `faktury_zakup`): lista roku, pobranie z KSeF
+przez kolejkę workera, księgowanie, dekretacja, pominięcie i XML.
+
+Lista pochodzi z `klienci.polecenia.pobierz_faktury_zakupu`, ten
+sam adapter co okno. Akcje na fakturze są na stronie szczegółów
+(`/faktury-zakup/{id}`), z formularzami odpowiednimi dla toru księgowego
+podmiotu: tor KPiR widzi „Zaksięguj do KPIR”, tor ksiąg handlowych
+„Zadekretuj” (jak w oknie, reguła 4). Strona tych dwóch torów nie
+rozróżnia po `rodzaj_ksiegi`, tylko przez `ekrany.dostepny`.
+
+- „Pobierz z KSeF” NIE wykonuje się w procesie strony: trasa zleca zadanie
+  `ksef_pull` z jednorazowym tokenem i środowiskiem z sesji
+  (`srodowisko_ksef`); stan odpytuje `GET /zadania/{token}`.
+- Księgowanie, dekretacja i pominięcie są lokalne (`operacje.jednorazowo`).
+  Pola, które idą do ksiąg (prawo do odliczenia, środek trwały, konto
+  kosztu, termin płatności dekretu), trasa przyjmuje WYŁĄCZNIE z formularza;
+  brak pola to odmowa, nigdy wartość domyślna (reguła 5). Okno w torze KPiR
+  podpowiada miesiąc, kolumnę 15 i pełne odliczenie; strona robi to samo
+  jako zaznaczone w formularzu pola, ale serwer niczego nie dopisuje.
+- Odmowy usług (faktura zaksięgowana, miesiąc zamknięty) wracają jako
+  zdanie z adaptera, strona ich nie powtarza własną kontrolą.
+- Pobranie XML to GET z `pobieranie.odpowiedz_plikiem`; ścieżka pochodzi
+  z listy adaptera, nigdy od użytkownika.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, Form, HTTPException, Request
+from fastapi.responses import Response
+from markupsafe import Markup
+
+from eliczydlo.core.kwoty import NieprawidlowaKwotaError, parsuj_procent
+from eliczydlo.klienci import polecenia
+from eliczydlo.uslugi import kolejka
+from eliczydlo.web import operacje
+from eliczydlo.web.ekrany import (
+    Ekran,
+    Kolumna,
+    dostepny,
+    lata_do_wyboru,
+    otworz,
+    rok_z_napisu,
+    strona_ekranu,
+)
+from eliczydlo.web.ekrany_gui import TOR_KPIR, TOR_KSIEGI_HANDLOWE
+from eliczydlo.web.formaty import kwota, tekst
+from eliczydlo.web.komponenty import (
+    miesiac_z_zapytania,
+    nr_ksef_html,
+    plakietka_statusu_zakupu,
+    w_miesiacu,
+    zakladki_miesiecy,
+)
+from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
+from eliczydlo.web.srodowisko_ksef import srodowisko_ksef
+from eliczydlo.web.trasy.zadania import fragment_zadania
+from eliczydlo.web.wynik_operacji import data_iso, odpowiedz_operacji, okres_z_napisu
+
+router = APIRouter()
+EKRAN = Ekran(klucz="faktury_zakup", sciezka="/faktury-zakup", pokrywa=("dialogi_ksef",))
+
+KOLUMNY = (
+    Kolumna("nr_ksef", "Nr KSeF"),
+    Kolumna("numer", "Nr faktury dostawcy"),
+    Kolumna("sprzedawca", "Sprzedawca"),
+    Kolumna("nip", "NIP sprzedawcy"),
+    Kolumna("data", "Data wystawienia"),
+    Kolumna("netto", "Netto", liczba=True),
+    Kolumna("vat", "VAT", liczba=True),
+    Kolumna("brutto", "Brutto", liczba=True),
+    Kolumna("status", "Status"),
+)
+
+#: Te same cztery kolumny kosztu i trzy odpowiedzi o prawie do odliczenia
+#: co `gui.dialogi_ksef` (kod zapisywany, etykieta).
+KOLUMNY_KOSZTU = (
+    ("12", "12 — towary/materiały"),
+    ("13", "13 — koszty uboczne zakupu"),
+    ("14", "14 — wynagrodzenia"),
+    ("15", "15 — pozostałe wydatki"),
+)
+ODLICZENIA = (
+    ("pelne", "pełne"),
+    ("czesciowe", "częściowe (proporcja)"),
+    ("brak", "brak prawa do odliczenia"),
+)
+_KODY_ODLICZEN = frozenset(k for k, _ in ODLICZENIA)
+_KODY_KOLUMN = frozenset(k for k, _ in KOLUMNY_KOSZTU)
+
+
+def widok_wiersza(w: Any, rok: str) -> dict[str, Any]:
+    """Wiersz listy jak w modelu okna (`gui/model_faktur_zakupu.py`); numer
+    faktury jest odnośnikiem do szczegółów (tekst komórki bez zmian)."""
+    return {
+        "nr_ksef": nr_ksef_html(w.nr_ksef),
+        "numer": Markup('<a href="/faktury-zakup/{}?rok={}">{}</a>').format(w.id, rok, w.numer_faktury),
+        "sprzedawca": tekst(w.sprzedawca_nazwa),
+        "nip": tekst(w.sprzedawca_nip),
+        "data": w.data_wystawienia,
+        "netto": kwota(w.netto),
+        "vat": kwota(w.vat),
+        "brutto": kwota(w.brutto),
+        "status": plakietka_statusu_zakupu(w),
+    }
+
+
+def _wiersz_faktury(kon: Any, faktura_id: int, rok: int | None = None) -> Any:
+    """Wiersz faktury z adaptera (lista roku jej daty wystawienia); 404, gdy
+    jej nie ma. Rok wynika z daty wystawienia, więc szukamy w roku z
+    zapytania, a bez niego w czterech ostatnich latach i w roku faktury."""
+    lata = [rok] if rok is not None else [kon.rok_biezacy - i for i in range(5)]
+    for r in lata:
+        for w in polecenia.pobierz_faktury_zakupu(
+            kon.cfg, kon.conn, r, kontekst=kon.kontekst(f"faktura zakupu {faktura_id}")
+        ):
+            if w.id == faktura_id:
+                return w
+    raise HTTPException(status_code=404, detail="Nie ma takiej faktury zakupu.")
+
+
+@router.get(EKRAN.sciezka)
+def faktury_zakup(request: Request) -> Response:
+    with otworz(request, EKRAN) as kon:
+        rok = rok_z_napisu(request.query_params.get("rok"), kon.rok_biezacy)
+        miesiac = miesiac_z_zapytania(request.query_params.get("miesiac"))
+        wiersze = polecenia.pobierz_faktury_zakupu(
+            kon.cfg, kon.conn, rok, kontekst=kon.kontekst("faktury zakupu")
+        )
+        widok = [widok_wiersza(w, str(rok)) for w in wiersze if w_miesiacu(w.data_wystawienia, miesiac)]
+        zakladki = zakladki_miesiecy([w.data_wystawienia for w in wiersze], EKRAN.sciezka, str(rok), miesiac)
+        srodowisko = srodowisko_ksef(kon.sesja, kon.cfg)
+    return strona_ekranu(
+        request,
+        kon,
+        "faktury/zakup.html",
+        {
+            "rok": str(rok),
+            "lata": lata_do_wyboru(kon.rok_biezacy, rok),
+            "kolumny": KOLUMNY,
+            "wiersze": widok,
+            "zakladki_miesiecy": zakladki,
+            "pusty": "Brak faktur zakupu w tym miesiącu." if miesiac else "Brak faktur zakupu w tym roku.",
+            "liczba": str(len(wiersze)),
+            "srodowisko": srodowisko.upper(),
+            "token_pull": operacje.nowy_token(),
+            "token_zagraniczna": operacje.nowy_token(),
+            "tor_kpir": dostepny(TOR_KPIR, kon.cfg),
+            "kolumny_kosztu": KOLUMNY_KOSZTU,
+        },
+    )
+
+
+@router.post("/faktury-zakup/pobierz")
+def pobierz_z_ksef(
+    request: Request, token_operacji: str = Form(""), od_daty: str = Form("")
+) -> Response:
+    """Zleca pobranie faktur zakupu z KSeF workerowi. Pusta data = punkt
+    ciągłości zapisany przez poprzednie pobranie (jak w oknie)."""
+    token = operacje.sprawdz_token(token_operacji)
+    od = data_iso(od_daty, "data początkowa") if od_daty.strip() else None
+    with otworz(request, EKRAN) as kon:
+        parametry: dict[str, Any] = {"srodowisko": srodowisko_ksef(kon.sesja, kon.cfg)}
+        if od is not None:
+            parametry["od_daty"] = od
+        try:
+            zadanie = kolejka.zlec(
+                kon.conn,
+                token,
+                "ksef_pull",
+                parametry,
+                kontekst=kon.kontekst("strona: pobranie faktur zakupu z KSeF"),
+            )
+        except kolejka.KolejkaError as blad:
+            status = 409 if isinstance(blad, kolejka.KonfliktTokenuError) else 400
+            return fragment_zadania(request, None, blad=str(blad), status=status)
+    return fragment_zadania(request, zadanie)
+
+
+@router.post("/faktury-zakup/zagraniczna")
+def dodaj_zagraniczna(
+    request: Request,
+    token_operacji: str = Form(""),
+    numer_faktury: str = Form(""),
+    nazwa_dostawcy: str = Form(""),
+    kraj_dostawcy: str = Form(""),
+    nr_vat_dostawcy: str = Form(""),
+    data_wystawienia: str = Form(""),
+    data_zaplaty: str = Form(""),
+    waluta: str = Form(""),
+    kwota_netto: str = Form(""),
+    kwota_vat: str = Form(""),
+    kurs_nbp: str = Form(""),
+    tabela_nbp: str = Form(""),
+    vat_do_kosztow: str = Form(""),
+    kolumna_kosztu: str = Form(""),
+    opis: str = Form(""),
+) -> Response:
+    """Faktura zagranicznego usługodawcy spoza KSeF: ta sama funkcja usługowa
+    co `kpir zaksieguj zakup-zagraniczny` i okno. Pola idą z formularza jako
+    napisy (kwoty i kurs parsuje usługa); brak odpowiedzi „wliczyć obcy VAT
+    do kosztów" to `None`, nie „nie" (reguła 5)."""
+    kolumna = kolumna_kosztu.strip()
+    if kolumna not in _KODY_KOLUMN:
+        raise HTTPException(status_code=400, detail="Wybierz kolumnę kosztu księgi (12–15).")
+    vat_koszty = vat_do_kosztow.strip()
+    if vat_koszty not in ("", "tak", "nie"):
+        raise HTTPException(status_code=400, detail="Pole „obcy VAT do kosztów”: wybierz tak albo nie.")
+    wystawiona = data_iso(data_wystawienia, "data wystawienia")
+    zaplacona = data_iso(data_zaplaty, "data zapłaty")
+    with otworz(request, EKRAN) as kon:
+        _wymagaj_toru(kon, TOR_KPIR, "Import usług")
+
+        def wykonaj() -> dict[str, Any]:
+            wynik = polecenia.dodaj_zakup_zagraniczny(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: faktura zagraniczna {numer_faktury.strip()}"),
+                numer_faktury=numer_faktury,
+                nazwa_dostawcy=nazwa_dostawcy,
+                kraj_dostawcy=kraj_dostawcy,
+                nr_vat_dostawcy=nr_vat_dostawcy,
+                data_wystawienia=wystawiona,
+                data_zaplaty=zaplacona,
+                waluta=waluta,
+                kwota_netto=kwota_netto,
+                kwota_vat=kwota_vat.strip() or None,
+                kurs_nbp=kurs_nbp.strip() or None,
+                tabela_nbp=tabela_nbp.strip() or None,
+                vat_do_kosztow=None if not vat_koszty else vat_koszty == "tak",
+                opis=opis.strip() or None,
+                kolumna_kosztu=kolumna,
+            )
+            return {
+                "wynik": (
+                    f"Zaksięgowano jako kpir_wpis id={wynik.kpir_wpis_id}, koszt {wynik.koszt_pln} zł. "
+                    f"Import usług w rejestrze VAT {wynik.okres}: {wynik.pola_jpk}, "
+                    f"VAT należny i naliczony {wynik.podatek_import_pln} zł."
+                )
+            }
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "zakup_zagraniczny", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Faktura zagraniczna (poza KSeF)", wynik, stan)
+
+
+@router.get("/faktury-zakup/{faktura_id}")
+def szczegoly(request: Request, faktura_id: int) -> Response:
+    with otworz(request, EKRAN) as kon:
+        rok = rok_z_napisu(request.query_params.get("rok"), kon.rok_biezacy) if request.query_params.get("rok") else None
+        w = _wiersz_faktury(kon, faktura_id, rok)
+        widok = {
+            "id": str(w.id),
+            "numer": w.numer_faktury,
+            "nr_ksef": w.nr_ksef,
+            "sprzedawca": tekst(w.sprzedawca_nazwa),
+            "nip": tekst(w.sprzedawca_nip),
+            "data": w.data_wystawienia,
+            "netto": kwota(w.netto),
+            "vat": kwota(w.vat),
+            "brutto": kwota(w.brutto),
+            "status": w.status_opis,
+            "mozna_zaksiegowac": w.mozna_zaksiegowac,
+            "pominieta": w.pominieta,
+            "ma_xml": w.zrodlo != "poza_ksef",
+            # Pominąć wolno tylko fakturę niezaksięgowaną (reguła z okna);
+            # cofnąć zawsze, gdy pominięcie istnieje. Usługa i tak odmówi.
+            "mozna_pominac": (not w.pominieta) and w.status_ksiegowania == "niezaksiegowana",
+            "miesiac": w.data_wystawienia[:7],
+        }
+        ksiegi_handlowe = dostepny(TOR_KSIEGI_HANDLOWE, kon.cfg)
+        kpir = dostepny(TOR_KPIR, kon.cfg)
+    return strona_ekranu(
+        request,
+        kon,
+        "faktury/zakup_szczegoly.html",
+        {
+            "f": widok,
+            "rok": str(rok or w.data_wystawienia[:4]),
+            "tor_kpir": kpir,
+            "tor_ksiegi": ksiegi_handlowe,
+            "kolumny_kosztu": KOLUMNY_KOSZTU,
+            "odliczenia": ODLICZENIA,
+            "token_zaksieguj": operacje.nowy_token(),
+            "token_zadekretuj": operacje.nowy_token(),
+            "token_pomin": operacje.nowy_token(),
+            "token_cofnij": operacje.nowy_token(),
+        },
+    )
+
+
+@router.get("/faktury-zakup/{faktura_id}/xml")
+def pobierz_xml(request: Request, faktura_id: int) -> Response:
+    with otworz(request, EKRAN) as kon:
+        w = _wiersz_faktury(kon, faktura_id)
+        if w.zrodlo == "poza_ksef":
+            raise HTTPException(status_code=404, detail="Faktura spoza KSeF nie ma pliku XML.")
+        return odpowiedz_plikiem(Path(w.sciezka_xml), korzenie=dozwolone_korzenie(kon.cfg))
+
+
+def _proporcja(odliczenie: str, napis: str) -> Any:
+    """`None` poza odliczeniem częściowym, inaczej `Decimal` z
+    `core.kwoty.parsuj_procent` (ułamek 0-1); zły napis to 400 zanim token
+    zostanie zużyty, żeby dało się poprawić pole."""
+    if odliczenie != "czesciowe":
+        return None
+    try:
+        return parsuj_procent(napis)
+    except NieprawidlowaKwotaError as blad:
+        raise HTTPException(status_code=400, detail=f"Proporcja odliczenia: {blad}") from blad
+
+
+def _odliczenie(napis: str) -> str:
+    wartosc = napis.strip()
+    if wartosc not in _KODY_ODLICZEN:
+        raise HTTPException(status_code=400, detail="Wybierz prawo do odliczenia VAT (pełne, częściowe albo brak).")
+    return wartosc
+
+
+def _tak_nie(napis: str, pole: str) -> bool:
+    wartosc = napis.strip()
+    if wartosc not in ("tak", "nie"):
+        raise HTTPException(status_code=400, detail=f"Pole „{pole}”: wybierz tak albo nie.")
+    return wartosc == "tak"
+
+
+def _wymagaj_toru(kon: Any, tor: str, co: str) -> None:
+    if not dostepny(tor, kon.cfg):
+        raise HTTPException(status_code=404, detail=f"{co} nie istnieje dla księgi tego podmiotu.")
+
+
+def _opis_zaksiegowania(wynik: Any) -> str:
+    if wynik.wpis_id is None:
+        return "Sprzedawca testowy (api-test) — faktura NIE została zaksięgowana."
+    zdanie = f"Zaksięgowano jako kpir_wpis id={wynik.wpis_id}."
+    if wynik.rejestr_vat_id is not None:
+        zdanie += f" Zasilono rejestr VAT (zakup): id={wynik.rejestr_vat_id}."
+    return zdanie
+
+
+@router.post("/faktury-zakup/{faktura_id}/zaksieguj")
+def zaksieguj(
+    request: Request,
+    faktura_id: int,
+    token_operacji: str = Form(""),
+    miesiac: str = Form(""),
+    kolumna_kosztu: str = Form(""),
+    odliczenie: str = Form(""),
+    proporcja: str = Form(""),
+    srodek_trwaly: str = Form(""),
+) -> Response:
+    okres = okres_z_napisu(miesiac, "")
+    if not okres:
+        raise HTTPException(status_code=400, detail="Podaj miesiąc księgi (RRRR-MM).")
+    kolumna = kolumna_kosztu.strip()
+    if kolumna not in _KODY_KOLUMN:
+        raise HTTPException(status_code=400, detail="Wybierz kolumnę kosztu księgi (12–15).")
+    prawo = _odliczenie(odliczenie)
+    ulamek = _proporcja(prawo, proporcja)
+    trwaly = _tak_nie(srodek_trwaly, "środek trwały")
+    with otworz(request, EKRAN) as kon:
+        _wymagaj_toru(kon, TOR_KPIR, "Księgowanie do KPiR")
+
+        def wykonaj() -> dict[str, Any]:
+            wynik = polecenia.zaksieguj_fakture_zakupu(
+                kon.cfg,
+                kon.conn,
+                faktura_id,
+                kontekst=kon.kontekst(f"strona: zaksięgowanie faktury zakupu id {faktura_id} w {okres}"),
+                miesiac=okres,
+                kolumna_kosztu=kolumna,
+                odliczenie=prawo,  # type: ignore[arg-type]
+                proporcja=ulamek,
+                srodek_trwaly=trwaly,
+            )
+            return {"wynik": _opis_zaksiegowania(wynik)}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "zakup_zaksieguj", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Zaksięgowanie faktury zakupu", wynik, stan)
+
+
+@router.post("/faktury-zakup/{faktura_id}/zadekretuj")
+def zadekretuj(
+    request: Request,
+    faktura_id: int,
+    token_operacji: str = Form(""),
+    konto_kosztu: str = Form(""),
+    termin: str = Form(""),
+    odliczenie: str = Form(""),
+    proporcja: str = Form(""),
+    srodek_trwaly: str = Form(""),
+) -> Response:
+    konto = konto_kosztu.strip()
+    if not konto:
+        raise HTTPException(status_code=400, detail="Podaj konto kosztu.")
+    if not termin.strip():
+        raise HTTPException(status_code=400, detail="Podaj termin płatności — dekret zakłada rozrachunek z dostawcą.")
+    termin_iso = data_iso(termin, "termin płatności")
+    prawo = _odliczenie(odliczenie)
+    ulamek = _proporcja(prawo, proporcja)
+    trwaly = _tak_nie(srodek_trwaly, "środek trwały")
+    with otworz(request, EKRAN) as kon:
+        _wymagaj_toru(kon, TOR_KSIEGI_HANDLOWE, "Dekretacja")
+
+        def wykonaj() -> dict[str, Any]:
+            wynik = polecenia.zadekretuj_fakture_zakupu(
+                kon.cfg,
+                kon.conn,
+                faktura_id,
+                kontekst=kon.kontekst(f"strona: zadekretowanie faktury zakupu id {faktura_id}"),
+                konto_kosztu=konto,
+                termin=date.fromisoformat(termin_iso),
+                odliczenie=prawo,  # type: ignore[arg-type]
+                proporcja=ulamek,
+                srodek_trwaly=trwaly,
+            )
+            zdanie = f"Zadekretowano: dekret {wynik.dekret_id}."
+            if wynik.rejestr_vat_id is not None:
+                zdanie += f" Zasilono rejestr VAT (zakup): id={wynik.rejestr_vat_id}."
+            else:
+                zdanie += " Rejestr VAT NIE zasilony — sprzedawca testowy (api-test.ksef.mf.gov.pl)."
+            return {"wynik": zdanie}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "zakup_zadekretuj", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Zadekretowanie faktury zakupu", wynik, stan)
+
+
+@router.post("/faktury-zakup/{faktura_id}/pomin")
+def pomin(
+    request: Request, faktura_id: int, token_operacji: str = Form(""), powod: str = Form("")
+) -> Response:
+    powod = powod.strip()
+    if not powod:
+        raise HTTPException(status_code=400, detail="Podaj powód — pusty powód nie pozwala zapisać decyzji.")
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            polecenia.pomin_fakture_zakupu(
+                kon.cfg,
+                kon.conn,
+                faktura_id,
+                kontekst=kon.kontekst(f"strona: pominięcie faktury zakupu id {faktura_id}"),
+                powod=powod,
+            )
+            return {"wynik": f"Faktura zakupu id {faktura_id} pominięta. Powód zapisany w dzienniku zdarzeń."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "zakup_pomin", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Pominięcie faktury zakupu", wynik, stan)
+
+
+@router.post("/faktury-zakup/{faktura_id}/cofnij-pominiecie")
+def cofnij_pominiecie(request: Request, faktura_id: int, token_operacji: str = Form("")) -> Response:
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            polecenia.cofnij_pominiecie_faktury_zakupu(
+                kon.cfg,
+                kon.conn,
+                faktura_id,
+                kontekst=kon.kontekst(f"strona: cofnięcie pominięcia faktury zakupu id {faktura_id}"),
+            )
+            return {"wynik": f"Pominięcie faktury zakupu id {faktura_id} cofnięte — faktura wraca do księgowania."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "zakup_cofnij_pominiecie", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Cofnięcie pominięcia", wynik, stan)

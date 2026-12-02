@@ -1,0 +1,339 @@
+"""Polityka rachunkowości jako wersjonowany wiersz.
+
+Zakres stosowanych uproszczeń:
+
+    Rekomendacja: pakiet uproszczeń jednostki małej, zapisany JAWNIE w
+    jednym miejscu jako wersjonowana „polityka rachunkowości" z datą
+    obowiązywania — nie rozsiany po kodzie jako domyślne zachowania.
+
+## Dlaczego to jest tabela, a nie stała w kodzie
+
+Każde uproszczenie jednostki małej jest ŚWIADOMĄ REZYGNACJĄ Z
+INFORMACJI. Rezygnacja zapisana jako domyślne zachowanie funkcji
+przestaje być widoczna: program liczy bez odroczonego podatku i nigdzie
+nie mówi, że go pomija — więc po roku nikt nie umie odpowiedzieć na
+pytanie, czy to była decyzja, czy przeoczenie. Wiersz z datą
+obowiązywania odpowiada na oba pytania naraz: co pominięto i od kiedy.
+
+## Dlaczego uchwała jest kolumną
+
+`[WIEDZA]` Stosowanie uproszczeń dla jednostki mikro albo małej wymaga
+uchwały organu zatwierdzającego — to jest dokument spółki, nie
+ustawienie w pliku konfiguracyjnym. Program ma tę uchwałę
+odnotować i ODMÓWIĆ sprawozdania w wariancie, którego uchwały nie ma,
+zamiast wybierać wariant domyślnie. Dlatego `ustal` wymaga daty i
+oznaczenia uchwały, a `obowiazujaca` odmawia, gdy dla dnia nie ma
+żadnego wiersza — zamiast zwrócić politykę „domyślną".
+
+## Czego ten moduł nie robi
+
+Nie egzekwuje uproszczeń. Polityka mówi, co jednostka postanowiła; to,
+czy `ksiegi.amortyzacja` wpisze stawkę bilansową równą podatkowej,
+zostaje decyzją człowieka przy składniku — bo `amortyzacja_bilansowa =
+'rowna_podatkowej'` jest zdaniem o zamiarze, a nie o konkretnym środku
+trwałym (patrz nagłówek migracji 0035, sekcja A). Modułem, który z tej
+tabeli naprawdę CZYTA, jest `ksiegi.sprawozdanie` — wariant RZiS i
+numer załącznika biorą się stamtąd, nie z argumentu wywołania.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+from typing import Literal, TypeVar
+
+from eliczydlo.core import db, dziennik as core_dziennik
+from eliczydlo.core.transakcja import transakcja
+
+ZalacznikSprawozdania = Literal["1", "4", "5"]
+WariantRzis = Literal["porownawczy", "kalkulacyjny"]
+OdroczonyPodatek = Literal["ustalany", "pominiety"]
+AmortyzacjaBilansowa = Literal["rowna_podatkowej", "wlasna"]
+Leasing = Literal["podatkowy", "bilansowy"]
+RachunekPrzeplywow = Literal["sporzadzany", "pominiety"]
+
+_KONIEC_SWIATA = "9999-12-31"
+
+
+class PolitykaNieustalonaError(RuntimeError):
+    """Dla wskazanego dnia nie ma polityki rachunkowości.
+
+    Odmowa, a nie polityka domyślna: wariant sprawozdania wybrany przez
+    program byłby uproszczeniem, którego nikt nie uchwalił, a
+    sprawozdanie w wariancie bez uchwały jest dokumentem złożonym
+    bezpodstawnie."""
+
+
+@dataclass(frozen=True)
+class PolitykaRachunkowosci:
+    """Jeden wiersz polityki — pakiet uproszczeń z datą obowiązywania.
+
+    `obowiazuje_do is None` znaczy „obowiązuje nadal", nie „okres się
+    nie zaczął". To jest ta sama pułapka, przed którą ostrzega komentarz
+    przy `profil_podatkowy.obowiazuje_do` (migracja 0026), i tu ma tę
+    samą wagę: polityka otwarta należy do każdego dnia od
+    `obowiazuje_od` w przód."""
+
+    id: int
+    obowiazuje_od: date
+    obowiazuje_do: date | None
+    uchwala_data: date
+    uchwala_oznaczenie: str
+    zalacznik_sprawozdania: ZalacznikSprawozdania
+    wariant_rzis: WariantRzis
+    odroczony_podatek: OdroczonyPodatek
+    amortyzacja_bilansowa: AmortyzacjaBilansowa
+    prog_istotnosci_rmk: Decimal
+    leasing: Leasing
+    rachunek_przeplywow: RachunekPrzeplywow
+
+    @property
+    def uproszczenia(self) -> tuple[str, ...]:
+        """Uproszczenia zastosowane przez jednostkę, zdaniami dla
+        człowieka. Lista jest KRÓTKA, gdy jednostka z niczego nie
+        rezygnuje — i to jest jej cała treść: pokazuje, z czego
+        zrezygnowano, a nie co ustawiono."""
+        zdania: list[str] = []
+        if self.odroczony_podatek == "pominiety":
+            zdania.append(
+                "nie ustala się aktywów ani rezerw z tytułu odroczonego "
+                "podatku dochodowego"
+            )
+        if self.amortyzacja_bilansowa == "rowna_podatkowej":
+            zdania.append("amortyzacja bilansowa równa podatkowej")
+        if self.leasing == "podatkowy":
+            zdania.append("leasing klasyfikowany według przepisów podatkowych")
+        if self.rachunek_przeplywow == "pominiety":
+            zdania.append(
+                "nie sporządza się rachunku przepływów pieniężnych ani "
+                "zestawienia zmian w kapitale"
+            )
+        zdania.append(
+            "rozliczeń międzyokresowych nie tworzy się poniżej "
+            f"{self.prog_istotnosci_rmk} zł"
+        )
+        return tuple(zdania)
+
+
+#: Zbiory dopuszczalnych wartości — te same, co `CHECK` w migracji 0036.
+#: Wypisane także tutaj, bo CLI potrzebuje ich jako `choices`, a odczyt
+#: jako zawężenia napisu z bazy do typu. Rozjazd między tą listą a
+#: schematem odbije się o `CHECK` przy zapisie i o `_dozwolona` przy
+#: odczycie — czyli natychmiast, a nie przy pierwszym sprawozdaniu.
+ZALACZNIKI: tuple[ZalacznikSprawozdania, ...] = ("1", "4", "5")
+WARIANTY_RZIS: tuple[WariantRzis, ...] = ("porownawczy", "kalkulacyjny")
+ODROCZONY_PODATEK: tuple[OdroczonyPodatek, ...] = ("ustalany", "pominiety")
+AMORTYZACJA_BILANSOWA: tuple[AmortyzacjaBilansowa, ...] = (
+    "rowna_podatkowej",
+    "wlasna",
+)
+LEASING: tuple[Leasing, ...] = ("podatkowy", "bilansowy")
+RACHUNEK_PRZEPLYWOW: tuple[RachunekPrzeplywow, ...] = ("sporzadzany", "pominiety")
+
+_T = TypeVar("_T", bound=str)
+
+
+def _dozwolona(wartosc: str, dozwolone: tuple[_T, ...], kolumna: str) -> _T:
+    """Zawęża napis z bazy do typu, odmawiając na wartości spoza zbioru.
+
+    To nie jest sprawdzenie „na wszelki wypadek" — pilnuje tego `CHECK`
+    w migracji 0036 i wartość spoza zbioru nie ma jak trafić do tabeli.
+    Jest przepisaniem tej wiedzy na typ, żeby mypy widział to samo, co
+    widzi schemat, i żeby ROZJAZD między schematem a kodem (dołożona
+    wartość w `CHECK`, zapomniana tutaj) padł z nazwą kolumny zamiast
+    przejść niezauważony."""
+    for kandydat in dozwolone:
+        if wartosc == kandydat:
+            return kandydat
+    raise ValueError(
+        f"Kolumna `{kolumna}` polityki rachunkowości ma wartość {wartosc!r}, "
+        f"spoza zbioru {dozwolone}. Schemat na to nie pozwala, więc albo wiersz "
+        "powstał z pominięciem więzów, albo zbiór dopuszczalnych wartości "
+        "rozjechał się między migracją a kodem."
+    )
+
+
+def _z_wiersza(w: sqlite3.Row) -> PolitykaRachunkowosci:
+    do = w["obowiazuje_do"]
+    return PolitykaRachunkowosci(
+        id=int(w["id"]),
+        obowiazuje_od=date.fromisoformat(str(w["obowiazuje_od"])),
+        obowiazuje_do=None if do is None else date.fromisoformat(str(do)),
+        uchwala_data=date.fromisoformat(str(w["uchwala_data"])),
+        uchwala_oznaczenie=str(w["uchwala_oznaczenie"]),
+        zalacznik_sprawozdania=_dozwolona(
+            str(w["zalacznik_sprawozdania"]), ZALACZNIKI, "zalacznik_sprawozdania"
+        ),
+        wariant_rzis=_dozwolona(
+            str(w["wariant_rzis"]), WARIANTY_RZIS, "wariant_rzis"
+        ),
+        odroczony_podatek=_dozwolona(
+            str(w["odroczony_podatek"]), ODROCZONY_PODATEK, "odroczony_podatek"
+        ),
+        amortyzacja_bilansowa=_dozwolona(
+            str(w["amortyzacja_bilansowa"]),
+            AMORTYZACJA_BILANSOWA,
+            "amortyzacja_bilansowa",
+        ),
+        prog_istotnosci_rmk=Decimal(str(w["prog_istotnosci_rmk"])),
+        leasing=_dozwolona(str(w["leasing"]), LEASING, "leasing"),
+        rachunek_przeplywow=_dozwolona(
+            str(w["rachunek_przeplywow"]), RACHUNEK_PRZEPLYWOW, "rachunek_przeplywow"
+        ),
+    )
+
+
+def obowiazujaca_lub_brak(
+    conn: sqlite3.Connection, na_dzien: date
+) -> PolitykaRachunkowosci | None:
+    """Polityka obowiązująca danego dnia albo `None`.
+
+    `None` jest odpowiedzią PRAWDZIWĄ (nie ma takiej polityki), więc
+    zwracana jest wprost — odmowa należy do `obowiazujaca`, bo tylko
+    wołający wie, czy brak polityki jest w jego sytuacji błędem. Ekran
+    ma prawo zapytać „czy jest?" bez łapania wyjątku."""
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        """
+        SELECT * FROM polityka_rachunkowosci
+         WHERE obowiazuje_od <= ?
+           AND COALESCE(obowiazuje_do, ?) >= ?
+        """,
+        (na_dzien.isoformat(), _KONIEC_SWIATA, na_dzien.isoformat()),
+    ).fetchone()
+    return None if wiersz is None else _z_wiersza(wiersz)
+
+
+def obowiazujaca(conn: sqlite3.Connection, na_dzien: date) -> PolitykaRachunkowosci:
+    """Polityka obowiązująca danego dnia — albo odmowa."""
+    polityka = obowiazujaca_lub_brak(conn, na_dzien)
+    if polityka is None:
+        raise PolitykaNieustalonaError(
+            f"Na dzień {na_dzien.isoformat()} nie ma ustalonej polityki "
+            "rachunkowości. Program nie wybiera wariantu sprawozdania ani "
+            "zakresu uproszczeń za jednostkę: uproszczenia jednostki małej "
+            "stosuje się na podstawie uchwały organu zatwierdzającego, więc "
+            "wariant przyjęty domyślnie byłby uproszczeniem, którego nikt nie "
+            "uchwalił. Zapisz politykę poleceniem `ksiegi polityka ustal`."
+        )
+    return polityka
+
+
+def historia(conn: sqlite3.Connection) -> list[PolitykaRachunkowosci]:
+    """Wszystkie polityki, od najstarszej. Historia jest treścią, nie
+    śmieciem: sprawozdanie za rok zamknięty ma być czytelne regułami,
+    które wtedy obowiązywały."""
+    conn.row_factory = sqlite3.Row
+    return [
+        _z_wiersza(w)
+        for w in conn.execute(
+            "SELECT * FROM polityka_rachunkowosci ORDER BY obowiazuje_od"
+        ).fetchall()
+    ]
+
+
+def ustal(
+    conn: sqlite3.Connection,
+    *,
+    obowiazuje_od: date,
+    uchwala_data: date,
+    uchwala_oznaczenie: str,
+    zalacznik_sprawozdania: ZalacznikSprawozdania,
+    wariant_rzis: WariantRzis,
+    odroczony_podatek: OdroczonyPodatek,
+    amortyzacja_bilansowa: AmortyzacjaBilansowa,
+    prog_istotnosci_rmk: Decimal,
+    leasing: Leasing,
+    rachunek_przeplywow: RachunekPrzeplywow,
+) -> int:
+    """Zapisuje politykę rachunkowości obowiązującą od wskazanego dnia.
+
+    Poprzednia polityka, jeżeli jest otwarta, zostaje DOMKNIĘTA dniem
+    poprzedzającym — nie nadpisana. To jest różnica, na której stoi cała
+    tabela: okresy już zamknięte mają zostać policzone regułami, które
+    wtedy obowiązywały, a nadpisanie wiersza odbierałoby im to bez
+    śladu (akapit „koszt cofnięcia").
+
+    Domknięcie jest tu, a nie po stronie wołającego, bo warunek „najwyżej
+    jedna polityka otwarta" pilnuje indeks `uq_polityka_rachunkowosci_
+    otwarta` — wołający, który by o tym zapomniał, dostałby komunikat o
+    unikalności zamiast działającego zapisu.
+    """
+    if not uchwala_oznaczenie.strip():
+        raise ValueError(
+            "Polityka rachunkowości wymaga oznaczenia uchwały organu "
+            "zatwierdzającego. Uproszczenia jednostki małej stosuje się na "
+            "podstawie uchwały — polityka bez niej jest polityką wymyśloną "
+            "przez program."
+        )
+    if uchwala_data > obowiazuje_od:
+        raise ValueError(
+            f"Uchwała z {uchwala_data.isoformat()} jest późniejsza niż dzień, "
+            f"od którego polityka miałaby obowiązywać ({obowiazuje_od.isoformat()}). "
+            "Polityka obowiązująca przed swoją uchwałą znaczy, że część roku "
+            "policzono zasadami, których jeszcze nie przyjęto."
+        )
+    with transakcja(conn):
+        conn.row_factory = sqlite3.Row
+        otwarta = conn.execute(
+            "SELECT id, obowiazuje_od FROM polityka_rachunkowosci "
+            "WHERE obowiazuje_do IS NULL"
+        ).fetchone()
+        if otwarta is not None:
+            poprzednia_od = date.fromisoformat(str(otwarta["obowiazuje_od"]))
+            if poprzednia_od >= obowiazuje_od:
+                raise ValueError(
+                    f"Otwarta polityka rachunkowości obowiązuje od "
+                    f"{poprzednia_od.isoformat()}, czyli nie wcześniej niż nowa "
+                    f"({obowiazuje_od.isoformat()}). Nowa polityka zaczyna się "
+                    "po poprzedniej — inaczej nie dałoby się rozstrzygnąć, "
+                    "która obowiązuje w dniach wspólnych."
+                )
+            koniec = date.fromordinal(obowiazuje_od.toordinal() - 1)
+            conn.execute(
+                "UPDATE polityka_rachunkowosci SET obowiazuje_do = ? WHERE id = ?",
+                (koniec.isoformat(), int(otwarta["id"])),
+            )
+        cur = conn.execute(
+            """
+            INSERT INTO polityka_rachunkowosci (
+                obowiazuje_od, obowiazuje_do, uchwala_data, uchwala_oznaczenie,
+                zalacznik_sprawozdania, wariant_rzis, odroczony_podatek,
+                amortyzacja_bilansowa, prog_istotnosci_rmk, leasing,
+                rachunek_przeplywow
+            ) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                obowiazuje_od.isoformat(),
+                uchwala_data.isoformat(),
+                uchwala_oznaczenie.strip(),
+                zalacznik_sprawozdania,
+                wariant_rzis,
+                odroczony_podatek,
+                amortyzacja_bilansowa,
+                str(prog_istotnosci_rmk),
+                leasing,
+                rachunek_przeplywow,
+            ),
+        )
+        polityka_id = db.wymagany_lastrowid(cur)
+        core_dziennik.zapisz(
+            conn,
+            operacja="ustalenie_polityki_rachunkowosci",
+            encja="polityka_rachunkowosci",
+            encja_id=polityka_id,
+            dane_po={
+                "obowiazuje_od": obowiazuje_od.isoformat(),
+                "uchwala": f"{uchwala_oznaczenie.strip()} z {uchwala_data.isoformat()}",
+                "zalacznik_sprawozdania": zalacznik_sprawozdania,
+                "wariant_rzis": wariant_rzis,
+                "odroczony_podatek": odroczony_podatek,
+                "amortyzacja_bilansowa": amortyzacja_bilansowa,
+                "prog_istotnosci_rmk": str(prog_istotnosci_rmk),
+                "leasing": leasing,
+                "rachunek_przeplywow": rachunek_przeplywow,
+            },
+        )
+    return polityka_id

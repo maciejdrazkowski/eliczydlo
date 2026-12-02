@@ -1,0 +1,615 @@
+"""Ładowanie `config.toml` z katalogu głównego repo.
+
+`config.toml` trzyma wyłącznie dane jawne (NIP, ścieżki, adresy API
+środowisk KSeF) — sekrety leżą poza repo, patrz `core.sekrety`
+.
+"""
+
+from __future__ import annotations
+
+import os
+import tomllib
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+
+class KonfiguracjaError(RuntimeError):
+    """Nie udało się znaleźć lub sparsować config.toml."""
+
+
+#: Zmienna środowiskowa ze ścieżką DO PLIKU config.toml — trzeci
+#: szczebel pierwszeństwa w `wczytaj` (patrz docstring tej funkcji).
+ZMIENNA_SRODOWISKOWA_CONFIG = "ELICZYDLO_CONFIG"
+
+#: Katalog spakowanych schem XSD WEWNĄTRZ pakietu — domyślna wartość dla
+#: `Konfiguracja.sciezka("xsd")`, gdy `config.toml [sciezki]` nie ma klucza
+# `xsd` (schemy przeniesione z `src/tests/xsd/`, które
+#: `[tool.setuptools.packages.find]` nigdy nie pakowało, do
+#: `eliczydlo/core/schematy_xsd/`). Ten sam wzorzec co `core.db.
+#: MIGRACJE_DIR = Path(__file__).parent / "migrations"`, które już działa
+#: poprawnie po instalacji: `Path(__file__)` wskazuje na plik
+#: ZAINSTALOWANEGO pakietu, nie na katalog źródeł repo, więc ścieżka jest
+#: poprawna zarówno w edytowalnej instalacji jak i w kole zbudowanym do
+#: dystrybucji — pod warunkiem że katalog jest wymieniony w
+#: `[tool.setuptools.package-data]` (pyproject.toml), inaczej byłby pusty
+#: w zbudowanym kole (dokładnie ten defekt, który zgłosiła dystrybucja2).
+SCHEMATY_XSD_DOMYSLNE = Path(__file__).parent / "schematy_xsd"
+
+# Dopuszczalne wartości `config.toml [firma] forma_prawna` (decyzja 
+# część 4). Dwie, bo dwie są zmierzone: podmiot
+#: właściciela (JDG) i przyszła spółka z o.o. Rozszerzanie tej krotki jest
+#: decyzją, nie uzupełnieniem — każda nowa forma pociąga własną gałąź
+#: szablonu `config.toml` i własną odpowiedź na pytanie „jaką księgę
+#: prowadzi".
+FORMY_PRAWNE: tuple[str, ...] = ("jdg", "sp_zoo")
+
+#: Jaką księgę prowadzi podmiot danej formy prawnej. To jest MAPA, nie
+#: łańcuch `if`-ów, i leży tutaj (a nie w `uslugi/`) świadomie: jest
+#: odczytem cechy podmiotu, a nie rozgałęzieniem zachowania. Rozgałęzienie
+#: zachowania — którą procedurę uruchomić, który ekran pokazać — zostaje w
+# warstwie usług i w nawigacji GUI, zgodnie z.
+RODZAJ_KSIEGI: dict[str, str] = {
+    "jdg": "kpir",
+    "sp_zoo": "ksiegi_handlowe",
+}
+
+
+def znajdz_katalog_glowny(start: Path | None = None) -> Path:
+    """Idzie w górę od `start` (domyślnie: lokalizacja tego pliku) aż
+    znajdzie katalog zawierający `config.toml` — to jest katalog główny repo.
+    """
+    aktualny = (start or Path(__file__)).resolve()
+    for kandydat in [aktualny, *aktualny.parents]:
+        if (kandydat / "config.toml").is_file():
+            return kandydat
+    raise KonfiguracjaError(
+        "Nie znaleziono config.toml w żadnym katalogu nadrzędnym "
+        f"względem {aktualny}"
+    )
+
+
+@dataclass(frozen=True)
+class Konfiguracja:
+    katalog_glowny: Path
+    #: Surowy wynik `tomllib.load`. `Any` w wartościach jest tu uczciwe:
+    #: TOML nie ma schematu, więc typ każdego pola znamy dopiero w
+    #: konkretnej właściwości niżej — i dlatego każda z nich adnotuje
+    #: zmienną lokalną, zamiast pozwolić `Any` wyciec do wywołującego.
+    dane_surowe: dict[str, Any]
+    #: PLIK, z którego ta konfiguracja została wczytana. `None` znaczy
+    #: „zbudowana wprost, bez pliku" (tak robi połowa testów) — wtedy
+    #: `plik_config` niżej wskazuje `config.toml` w katalogu głównym.
+    #: Potrzebne tam, gdzie program ma powiedzieć INNEMU procesowi, którą
+    #: konfiguracją ma się posłużyć: `uslugi.harmonogram.polecenie_
+    #: rejestracji` wstawia to w `--config` zadania Harmonogramu Windows.
+    sciezka_config: Path | None = None
+
+    @property
+    def plik_config(self) -> Path:
+        """Ścieżka do `config.toml` tej konfiguracji.
+
+        `wczytaj` ustawia `sciezka_config` we wszystkich czterech
+        szczeblach pierwszeństwa, więc dla konfiguracji wczytanej z dysku
+        to jest DOKŁADNIE ten plik — także wtedy, gdy nazywa się inaczej
+        niż `config.toml` (`--config C:\\gdzies\\firma-b.toml`). Fallback
+        na `katalog_glowny / "config.toml"` obsługuje konfiguracje
+        zbudowane w pamięci."""
+        return self.sciezka_config or self.katalog_glowny / "config.toml"
+
+    @property
+    def firma_nip(self) -> str:
+        nip: str = self.dane_surowe["firma"]["nip"]
+        return nip
+
+    @property
+    def firma_regon(self) -> str | None:
+        """`[firma] regon` jako tekst (TOML bez cudzysłowu daje liczbę),
+        albo `None`, gdy pusty. Poza 9 i 14 cyframi odmowa z nazwą klucza."""
+        surowy = self.dane_surowe.get("firma", {}).get("regon")
+        regon = "" if surowy is None else str(surowy).strip()
+        if not regon:
+            return None
+        if not (regon.isascii() and regon.isdigit() and len(regon) in (9, 14)):
+            raise KonfiguracjaError(
+                "config.toml [firma] regon: REGON ma 9 albo 14 cyfr, wpisz go "
+                "w cudzysłowie."
+            )
+        return regon
+
+    @property
+    def firma_nazwa(self) -> str:
+        """Pełna nazwa podmiotu — `Podmiot1/OsobaNiefizyczna/PelnaNazwa`
+        w JPK_V7M spółki (schema: `TIdentyfikatorOsobyNiefizycznej`,
+        `xsd:token` o długości 1–240).
+
+        Dla spółki ta jedna wartość zastępuje trzy pola osoby fizycznej
+        (imię, nazwisko, data urodzenia) — i dlatego ma tu własną
+        właściwość z odmową, a nie surowy odczyt jak `firma_nip`. Pusta
+        nazwa nie jest brakiem kosmetycznym: `PelnaNazwa` o zerowej
+        długości łamie `minLength` schemy, więc program wypuściłby plik,
+        który bramka odrzuci — a odrzucona deklaracja jest traktowana jak
+        niezłożona.
+
+        `[firma] nazwa` jest wypełniana przy zakładaniu podmiotu
+        (`uslugi.inicjacja.zaloz_podmiot` odmawia pustej nazwy), więc
+        odmowa niżej dotyczy pliku pisanego ręcznie albo wyczyszczonego
+        po fakcie."""
+        wartosc: str = self.dane_surowe.get("firma", {}).get("nazwa", "")
+        if not wartosc.strip():
+            raise KonfiguracjaError(
+                "config.toml [firma] nazwa nie jest ustawiona. Wymagana w "
+                "JPK_V7M podmiotu niebędącego osobą fizyczną "
+                "(Podmiot1/OsobaNiefizyczna/PelnaNazwa) — wpisz nazwę "
+                "dokładnie w brzmieniu z KRS, razem z formą prawną."
+            )
+        return wartosc
+
+    @property
+    def spolka_email(self) -> str:
+        """Adres e-mail spółki — `Podmiot1/OsobaNiefizyczna/Email`,
+        element OBOWIĄZKOWY w `TPodmiotDowolnyBezAdresu` JPK_V7M.
+
+        Osobne pole od `[podatnik] email`, a nie wspólne `[firma] email`,
+        z tego samego powodu, dla którego spółka nie dostaje sekcji
+        `[podatnik]`: to są dane KONTAKTOWE PODMIOTU SKŁADAJĄCEGO, a
+        podmiotem składającym jest raz osoba fizyczna, raz spółka. Jedno
+        pole dla obu form kusiłoby, żeby wypełnić je adresem właściciela w
+        deklaracji spółki — czyli podać urzędowi kontakt do kogoś innego
+        niż podatnik."""
+        wartosc: str = self.dane_surowe.get("spolka", {}).get("email", "")
+        if not wartosc:
+            raise KonfiguracjaError(
+                "config.toml [spolka] email nie jest ustawiony. Wymagany w "
+                "JPK_V7M (Podmiot1/OsobaNiefizyczna/Email) — wpisz adres "
+                "kontaktowy SPÓŁKI, nie prywatny adres wspólnika: to on "
+                "trafia do urzędu razem z deklaracją."
+            )
+        return wartosc
+
+    @property
+    def forma_prawna(self) -> str:
+        """Forma prawna podmiotu — `"jdg"` albo `"sp_zoo"`.
+
+        BEZ WARTOŚCI DOMYŚLNEJ, i to jest cała treść tej właściwości.
+        Forma prawna nie jest ustawieniem, które się zmienia — jest
+        tożsamością podmiotu, ustaloną w chwili jego powstania i
+        niezmienną przez całe życie bazy, dokładnie tak jak `entity_id`
+        (`migrations/0016`, `CHECK (id = 1)`). Domyślnik zamieniłby ją w
+        ZAŁOŻENIE, a repozytorium ma już zapisane, dlaczego to jest zły
+        pomysł: `migrations/0026` odmawia `DEFAULT 'liniowy'` dla formy
+        opodatkowania, bo „profil bez potwierdzonej formy ma być
+        NIEZAŁOŻONY, a nie założony z domysłem". Argument obowiązuje tu o
+        poziom wyżej i jest SILNIEJSZY: formy opodatkowania da się zmienić
+        deklaracją, formy prawnej nie da się w ogóle — nowa forma prawna
+        to nowy podmiot, nowa baza, nowy wpis w rejestrze.
+
+        Konfiguracja sprzed tego pola dostaje odmowę z instrukcją, nie
+        cichy `"jdg"`: podmiot właściciela jest JDG, ale program nie ma
+        prawa wywnioskować tego z tego, że jest pierwszy."""
+        wartosc: str = self.dane_surowe.get("firma", {}).get("forma_prawna", "")
+        if not wartosc:
+            raise KonfiguracjaError(
+                "config.toml [firma] forma_prawna nie jest ustawiona. "
+                "Program nie zgaduje formy prawnej podmiotu — od niej zależy, "
+                "czy podmiot prowadzi KPiR (osoba fizyczna) czy pełne księgi "
+                "rachunkowe (spółka), a to nie jest różnica, którą da się "
+                "poprawić po fakcie.\n"
+                f"CO ZROBIĆ: wpisz w [firma] jedną z wartości: "
+                f"{', '.join(FORMY_PRAWNE)}."
+            )
+        if wartosc not in FORMY_PRAWNE:
+            raise KonfiguracjaError(
+                f"config.toml [firma] forma_prawna={wartosc!r} nieznana — "
+                f"dozwolone: {', '.join(repr(f) for f in FORMY_PRAWNE)}."
+            )
+        return wartosc
+
+    @property
+    def rodzaj_ksiegi(self) -> str:
+        """Jaką księgę prowadzi ten podmiot: `"kpir"` albo
+        `"ksiegi_handlowe"`.
+
+        Odpowiedź na pytanie, którego program do tej pory nie umiał zadać,
+        bo znał tylko jedną odpowiedź. Wyprowadzona z
+        `forma_prawna` przez `RODZAJ_KSIEGI`, więc odmawia dokładnie tam,
+        gdzie odmawia forma prawna — podmiot bez potwierdzonej formy nie ma
+        rozpoznawalnej księgi i nie wolno mu przypisać żadnej."""
+        return RODZAJ_KSIEGI[self.forma_prawna]
+
+    @property
+    def spolka_krs(self) -> str:
+        """Numer KRS spółki. Zwraca `KonfiguracjaError`, dopóki
+        config.toml [spolka] krs jest puste — identyfikator nadany przez
+        sąd rejestrowy, którego program nie zgaduje tak samo, jak nie
+        zgaduje NIP-u."""
+        wartosc: str = self.dane_surowe.get("spolka", {}).get("krs", "")
+        if not wartosc:
+            raise KonfiguracjaError(
+                "config.toml [spolka] krs nie jest ustawiony. Numer KRS "
+                "nadaje sąd rejestrowy przy wpisie spółki — przepisz go z "
+                "postanowienia o wpisie albo z wydruku z ekrs.ms.gov.pl."
+            )
+        return wartosc
+
+    @property
+    def spolka_kapital_zakladowy(self) -> str:
+        """Wysokość kapitału zakładowego spółki, jako napis (tak samo jak
+        `kwota_przychodu_2024` — wartość przepisywana z dokumentu, nie
+        liczona). Zwraca `KonfiguracjaError`, dopóki config.toml [spolka]
+        kapital_zakladowy jest puste: kapitał zakładowy jest pierwszą
+        pozycją bilansu otwarcia spółki, a zgadnięty byłby błędem
+        merytorycznym od pierwszego dekretu."""
+        wartosc: str = self.dane_surowe.get("spolka", {}).get(
+            "kapital_zakladowy", ""
+        )
+        if not wartosc:
+            raise KonfiguracjaError(
+                "config.toml [spolka] kapital_zakladowy nie jest ustawiony. "
+                "Kapitał zakładowy z umowy spółki jest pierwszą pozycją "
+                "bilansu otwarcia — uzupełnij go przed pierwszym dekretem."
+            )
+        return wartosc
+
+    @property
+    def firma_adres(self) -> str:
+        """Adres siedziby własnej firmy — używany w JPK_PKPiR (K_5B) dla
+        wierszy KPIR BEZ kontrahenta (remanent, odpis amortyzacyjny,
+        koszty badawczo-rozwojowe): 
+        — przy tych zdarzeniach podmiotem
+        jest sam podatnik, więc pole opisuje rzeczywistość, nie fikcję.
+        Zwraca `KonfiguracjaError`, dopóki config.toml [firma] adres jest
+        puste — program nie zgaduje adresu siedziby."""
+        wartosc: str = self.dane_surowe.get("firma", {}).get("adres", "")
+        if not wartosc:
+            raise KonfiguracjaError(
+                "config.toml [firma] adres nie jest ustawiony. Wymagany w "
+                "JPK_PKPiR (K_5B) dla wierszy księgi bez kontrahenta "
+                "(remanent, odpis amortyzacyjny, koszty B+R) — uzupełnij "
+                "adres siedziby działalności przed wygenerowaniem JPK_PKPiR."
+            )
+        return wartosc
+
+    @property
+    def data_rozpoczecia(self) -> date:
+        """Data rozpoczęcia działalności z config.toml [dzialalnosc]
+        data_rozpoczecia — tomllib parsuje literał TOML `YYYY-MM-DD`
+        wprost do `datetime.date`. Wyznacza miesiąc startowy do liczenia
+        zaliczki PIT narastająco (podatki.deklaracja)."""
+        wartosc: date = self.dane_surowe["dzialalnosc"]["data_rozpoczecia"]
+        return wartosc
+
+    def sciezka(self, klucz: str) -> Path:
+        """Zwraca ścieżkę z sekcji [sciezki] jako bezwzględną, wobec
+        katalogu głównego repo.
+
+        Wyjątek jest jeden: klucz `xsd` ma DOMYŚLNĄ wartość, gdy
+        config.toml go nie zawiera — `SCHEMATY_XSD_DOMYSLNE`, katalog
+        spakowany WEWNĄTRZ pakietu. Pierwszeństwo jest
+        jawne i w tej kolejności: **wpis w config.toml, jeśli obecny,
+        ZAWSZE wygrywa** nad wartością domyślną — właściciel musi mieć
+        jak podstawić nowszy schemat od Ministerstwa Finansów, bez
+        czekania na nową wersję programu. Brak wpisu -> spakowany
+        katalog; wpis obecny -> ten wskazany. Każdy INNY klucz niż `xsd`
+        zachowuje się dokładnie jak dotąd: brak wpisu (albo brak całej
+        sekcji `[sciezki]`) to `KeyError` — dla tamtych kluczy nie ma
+        sensownej wartości domyślnej (`baza_danych` bez wpisu nie ma
+        gdzie wskazywać)."""
+        if klucz == "xsd" and "xsd" not in self.dane_surowe.get("sciezki", {}):
+            return SCHEMATY_XSD_DOMYSLNE
+        wzgledna: str = self.dane_surowe["sciezki"][klucz]
+        return self.katalog_glowny / wzgledna
+
+    @property
+    def katalog_zalacznikow(self) -> Path:
+        """`dane/zalaczniki/` — obok pliku bazy z `[sciezki] baza_danych`
+        (na serwerze `/var/lib/eliczydlo/dane/zalaczniki/`), bez osobnego
+        klucza w config.toml. Tu leżą KOPIE plików przyjętych przez
+        `uslugi.dokumenty.zarejestruj_kopie`; poza gitem (reguła twarda 1
+        README), w kopii zapasowej razem ze zrzutem bazy."""
+        return self.sciezka("baza_danych").parent / "zalaczniki"
+
+    @property
+    def sekrety_katalog_wspolny(self) -> Path:
+        """Katalog z `[sekrety].katalog` BEZ segmentu podmiotu — wspólny
+        dla wszystkich podmiotów, które wskazują to samo miejsce.
+
+        Ścieżka WZGLĘDNA jest rozwijana wobec katalogu z `config.toml`,
+        dokładnie jak wszystkie ścieżki danych w `sciezka` — dzięki
+        temu drugi config w drugim katalogu ma automatycznie własne
+        sekrety, tym samym mechanizmem, którym ma już własne `dane/`,
+        `dane/eksport` i `20_BIEZACE`. Ścieżka BEZWZGLĘDNA (tak jest
+        skonfigurowana instalacja właściciela: katalog domowy poza repo)
+        zostaje bezwzględna i jest wtedy WSPÓLNA — stąd nazwa i stąd
+        segment NIP-u w `sekrety_katalog` niżej.
+
+        Ta właściwość jest do zaglądania w układ katalogu (migracja
+        łagodna w `core.sekrety`), nie do czytania sekretów. Materiał
+        czyta się przez `core.sekrety.sciezka_sekretu`."""
+        surowa = Path(self.dane_surowe["sekrety"]["katalog"])
+        if surowa.is_absolute():
+            return surowa
+        return self.katalog_glowny / surowa
+
+    @property
+    def sekrety_katalog(self) -> Path:
+        """Katalog sekretów TEGO podmiotu: `sekrety_katalog_wspolny` +
+        segment NIP-u.
+
+        Certyfikat KSeF jest wydawany NA NIP, a token e-US należy do
+        konkretnego podatnika — nazwa kluczowana samym środowiskiem
+        (`ksef-prod.p12`) daje dwóm podmiotom wskazującym ten sam katalog
+        JEDEN plik. Skutek: faktura podmiotu A podpisana certyfikatem
+        podmiotu B. Segment NIP-u rozdziela te przestrzenie nazw także
+        wtedy, gdy `[sekrety].katalog` jest ścieżką bezwzględną i oba
+        configi wskazują ją tak samo."""
+        return self.sekrety_katalog_wspolny / self.firma_nip
+
+    @property
+    def ksef_srodowisko_domyslne(self) -> str:
+        srodowisko: str = self.dane_surowe["ksef"]["srodowisko_domyslne"]
+        return srodowisko
+
+    def ksef_base_url(self, srodowisko: str) -> str:
+        base_url: str = self.dane_surowe["ksef"]["srodowiska"][srodowisko]["base_url"]
+        return base_url
+
+    @property
+    def nip_pracodawcow(self) -> list[str]:
+        """NIP-y obecnego i byłych pracodawców podatnika — art. 9a ust. 3
+        ustawy o PIT (`core.stop_9a`). Pusta lista domyślnie (DO UZUPEŁNIENIA),
+        patrz config.toml [podatki]."""
+        return list(self.dane_surowe.get("podatki", {}).get("nip_pracodawcow", []))
+
+    @property
+    def kod_urzedu_skarbowego(self) -> str:
+        """Kod właściwego urzędu skarbowego (`kus:TKodUS` w schemie
+        JPK_V7M) — element `Naglowek/KodUrzedu`, wymagany w KAŻDYM JPK_V7M
+        Zwraca `KonfiguracjaError`, dopóki pole
+        config.toml [jpk] kod_urzedu_skarbowego jest puste — zgadnięty kod
+        byłby błędem merytorycznym tej samej klasy co sztywne P_18A z
+         urząd zależy od adresu siedziby
+        podatnika, którego program nie zna, i nie wolno mu zgadywać."""
+        wartosc: str = self.dane_surowe.get("jpk", {}).get("kod_urzedu_skarbowego", "")
+        if not wartosc:
+            raise KonfiguracjaError(
+                "config.toml [jpk] kod_urzedu_skarbowego nie jest ustawiony. "
+                "Znajdź właściwy kod urzędu skarbowego (wg adresu siedziby "
+                "działalności) na podatki.gov.pl/urzedy-skarbowe/ i wpisz go "
+                "przed pierwszym wygenerowaniem JPK_V7M."
+            )
+        return wartosc
+
+    def _odmowa_podatnik(self, pole: str) -> KonfiguracjaError:
+        """Wspólny komunikat dla pól sekcji `[podatnik]`.
+
+        Sekcji `[podatnik]` NIE MA w `config.toml` spółki i nie jest to
+        brak do uzupełnienia — spółka nie ma imienia ani daty urodzenia.
+        `dane_surowe["podatnik"]["imie"]` na podmiocie bez tej sekcji dałoby
+        goły `KeyError: 'podatnik'` — ślad stosu zamiast zdania, więc ta
+        ścieżka musi mówić, co się właściwie stało."""
+        czyja_forma = self.dane_surowe.get("firma", {}).get("forma_prawna", "")
+        if czyja_forma and czyja_forma != "jdg":
+            return KonfiguracjaError(
+                f"config.toml nie ma [podatnik] {pole}, bo podmiot ma "
+                f"forma_prawna = {czyja_forma!r} — a sekcja [podatnik] opisuje "
+                "OSOBĘ FIZYCZNĄ prowadzącą działalność.\n"
+                "JPK_V7M takiego podmiotu program buduje z nagłówkiem "
+                "Podmiot1/OsobaNiefizyczna (pełna nazwa zamiast imienia i "
+                "daty urodzenia), czyli z [firma] nazwa i [spolka] email — "
+                "jeżeli widzisz ten komunikat przy generowaniu JPK_V7M, to "
+                "znaczy, że pyta o niego kod, który jeszcze nie rozróżnia "
+                "formy prawnej.\n"
+                "JPK_PKPiR i JPK_ST wciąż mają w tym programie wyłącznie "
+                "nagłówek osoby fizycznej — "
+                "złóż je poza programem albo poczekaj na rozgałęzienie tych "
+                "dwóch generatorów."
+            )
+        return KonfiguracjaError(
+            f"config.toml [podatnik] {pole} nie jest ustawione. Wymagane w "
+            "JPK_V7M (Podmiot1/OsobaFizyczna) — uzupełnij przed pierwszym "
+            "wygenerowaniem JPK."
+        )
+
+    @property
+    def podatnik_imie(self) -> str:
+        """Warunkiem odmowy jest BRAK KLUCZA, nie pusta wartość.
+
+        Pole obecne i puste zwraca `""` dokładnie tak, jak przed tą
+        zmianą — i to jest celowe. `jpk/v7m.py` czyta pola w ustalonej
+        kolejności i ma zapisane wprost, że przy kilku brakach naraz
+        pierwsza zgłasza się `data_urodzenia`
+        (`test_gui_vat_jpk.py`). Odmowa na pustym `imie` odwróciłaby tę
+        kolejność po cichu. Dotyczy to wyłącznie configu BEZ sekcji `[podatnik]`."""
+        sekcja = self.dane_surowe.get("podatnik")
+        if sekcja is None or "imie" not in sekcja:
+            raise self._odmowa_podatnik("imie")
+        imie: str = sekcja["imie"]
+        return imie
+
+    @property
+    def podatnik_nazwisko(self) -> str:
+        """Odmowa przy braku klucza — reszta jak w `podatnik_imie`."""
+        sekcja = self.dane_surowe.get("podatnik")
+        if sekcja is None or "nazwisko" not in sekcja:
+            raise self._odmowa_podatnik("nazwisko")
+        nazwisko: str = sekcja["nazwisko"]
+        return nazwisko
+
+    @property
+    def podatnik_data_urodzenia(self) -> date:
+        """Data urodzenia podatnika — wymagana w `Podmiot1/OsobaFizyczna`
+        JPK_V7M (schema: `etd:TIdentyfikatorOsobyFizycznej2`). Zwraca
+        `KonfiguracjaError` dopóki config.toml [podatnik] data_urodzenia
+        jest puste — dana osobowa, której program nie zgaduje."""
+        wartosc: date | None = self.dane_surowe.get("podatnik", {}).get("data_urodzenia")
+        if not wartosc:
+            raise KonfiguracjaError(
+                "config.toml [podatnik] data_urodzenia nie jest ustawiona. "
+                "Wymagana w JPK_V7M (Podmiot1/OsobaFizyczna/DataUrodzenia) — "
+                "uzupełnij przed pierwszym wygenerowaniem JPK_V7M."
+            )
+        return wartosc
+
+    @property
+    def podatnik_email(self) -> str:
+        """Adres e-mail podatnika — wymagany w `Podmiot1/OsobaFizyczna`
+        JPK_V7M (`Email`, pole obowiązkowe w `TPodmiotDowolnyBezAdresu`).
+        Zwraca `KonfiguracjaError` dopóki config.toml [podatnik] email
+        jest puste."""
+        wartosc: str = self.dane_surowe.get("podatnik", {}).get("email", "")
+        if not wartosc:
+            raise KonfiguracjaError(
+                "config.toml [podatnik] email nie jest ustawiony. Wymagany w "
+                "JPK_V7M (Podmiot1/OsobaFizyczna/Email) — uzupełnij przed "
+                "pierwszym wygenerowaniem JPK_V7M."
+            )
+        return wartosc
+
+    # --- adres zamieszkania podatnika (ścieżki i D) ---
+    @property
+    def podatnik_adres_zamieszkania(self) -> str:
+        """Adres zamieszkania podatnika z config.toml [podatnik]
+        adres_zamieszkania (działalność bez
+        stałego miejsca, więc adres podatnika w PIT-36L i płatnika w DRA to
+        adres zamieszkania). Wzór PIT-36L(21) nie ma pola adresu — adres
+        stoi na wydruku kontrolnym zeznania, bo od niego zależy urząd
+        (art. 45 ust. 1b ustawy o PIT: naczelnik właściwy według miejsca
+        zamieszkania podatnika w dniu składania zeznania). Odmowa, dopóki
+        pole jest puste albo go nie ma — program nie zgaduje adresu."""
+        wartosc: str = self.dane_surowe.get("podatnik", {}).get("adres_zamieszkania", "")
+        if not wartosc:
+            raise KonfiguracjaError(
+                "config.toml [podatnik] adres_zamieszkania nie jest ustawiony. "
+                "Wymagany przy zeznaniu PIT-36L (urząd właściwy według miejsca "
+                "zamieszkania, art. 45 ust. 1b ustawy o PIT) i w DRA — wpisz "
+                'adres, np. adres_zamieszkania = "ul. Przykładowa 1, 00-000 '
+                'Miasto".'
+            )
+        return wartosc
+
+    def jpk_bramka_base_url(self, srodowisko: str) -> str:
+        """Adres e-bramki JPK_VAT — NIEZWERYFIKOWANY
+        wprost z dokumentacją MF, patrz `config.toml [jpk.bramka]` i
+        `eliczydlo.jpk.bramka` (klient budowany na atrapie transportu)."""
+        wartosc: str | None = (
+            self.dane_surowe.get("jpk", {}).get("bramka", {}).get(f"base_url_{srodowisko}")
+        )
+        if not wartosc:
+            raise KonfiguracjaError(
+                f"config.toml [jpk.bramka] base_url_{srodowisko} nie jest ustawiony."
+            )
+        return wartosc
+
+    @property
+    def status_vat(self) -> str:
+        """Status VAT firmy NA DZIŚ (nie: decyzja docelowa) — 
+        ekran "VAT i JPK". i
+        firma wykreślona z rejestru VAT
+        01.12.2023, to docelowo VAT czynny
+        ale VAT-R NIE ZOSTAŁ jeszcze złożony
+        — rejestry VAT są dziś puste dlatego, że VAT nie jest naliczany,
+        NIE dlatego że brak sprzedaży. Program nie zgaduje datę
+        rejestracji — wartość zmienia się w config.toml dopiero PO
+        faktycznym złożeniu i przyjęciu VAT-R. `"niezarejestrowany"`
+        domyślnie (bezpieczny, zgodny ze stanem faktycznym podatnika, który
+        VAT-R jeszcze nie złożył), jeśli pole nie jest jeszcze ustawione w istniejącej
+        konfiguracji (kompatybilność wstecz z config.toml sprzed tego
+        pola i z minimalnymi konfiguracjami testowymi)."""
+        wartosc: str = self.dane_surowe.get("dzialalnosc", {}).get(
+            "status_vat", "niezarejestrowany"
+        )
+        if wartosc not in ("niezarejestrowany", "czynny"):
+            raise KonfiguracjaError(
+                f"config.toml [dzialalnosc] status_vat={wartosc!r} nieznany — "
+                "dozwolone: 'niezarejestrowany', 'czynny'."
+            )
+        return wartosc
+
+    @property
+    def kwota_przychodu_2024(self) -> str:
+        """Kwota przychodu z zeznania PIT za 2024 — dane autoryzujące do
+        bramki JPK_V7M. Zwraca `KonfiguracjaError`, dopóki pole
+        config.toml [jpk] kwota_przychodu_2024 jest puste — błędna kwota
+        (w tym domyślne 0) oznacza deklarację odrzuconą jak niezłożoną."""
+        wartosc: str = self.dane_surowe.get("jpk", {}).get("kwota_przychodu_2024", "")
+        if not wartosc:
+            raise KonfiguracjaError(
+                "config.toml [jpk] kwota_przychodu_2024 nie jest ustawiona. "
+                "Sprawdź rzeczywisty przychód za 2024 r. w e-Urzędzie "
+                "Skarbowym przed pierwszą wysyłką JPK — błędna kwota "
+                "autoryzująca oznacza deklarację traktowaną jak niezłożoną."
+            )
+        return wartosc
+
+    def kwota_przychodu_za_rok(self, rok: int) -> str:
+        """Kwota przychodu z zeznania PIT za `rok` z `[jpk] kwota_przychodu_{rok}`
+        — dane autoryzujące bramek MF (JPK i e-Deklaracje mają to samo źródło:
+        przychód z zeznania za rok składania minus 2). Dla 2024 to ten sam
+        klucz co `kwota_przychodu_2024`. Brak albo puste pole to
+        `KonfiguracjaError` z nazwą klucza, nigdy wartość domyślna."""
+        klucz = f"kwota_przychodu_{rok}"
+        wartosc = self.dane_surowe.get("jpk", {}).get(klucz, "")
+        if not isinstance(wartosc, str):
+            raise KonfiguracjaError(
+                f'config.toml [jpk] {klucz} ma być napisem w cudzysłowie (np. "12345.67"), '
+                "nie liczbą: kwota idzie do bramki dokładnie tak, jak ją przepisano."
+            )
+        if not wartosc.strip():
+            raise KonfiguracjaError(
+                f"config.toml [jpk] {klucz} nie jest ustawiona. Przepisz przychód z "
+                f"zeznania PIT za {rok} r. (e-Urząd Skarbowy) — błędna kwota autoryzująca "
+                "oznacza dokument traktowany jak niezłożony."
+            )
+        return wartosc
+
+
+def wczytaj(
+    katalog_glowny: Path | None = None,
+    *,
+    sciezka_config: Path | str | None = None,
+) -> Konfiguracja:
+    """Ładuje `config.toml`.
+
+    KOLEJNOŚĆ PIERWSZEŃSTWA źródła (izolowany
+    katalog testowy i tak trafił w prawdziwe repo, bo szukanie w górę
+    od lokalizacji pakietu zawsze je znajdowało — jawne wskazanie musi
+    wygrywać, nie może być tak, że jedyną barierą między testem a
+    produkcją jest to, gdzie ktoś akurat postawił katalog):
+
+    1. `sciezka_config` — jawna ścieżka DO PLIKU `config.toml`. Tego
+       używa `--config` w CLI (`eliczydlo/__main__.py`).
+    2. `katalog_glowny` — jawna ścieżka do KATALOGU zawierającego
+       `config.toml`. Dotychczasowe API tej funkcji, używane w testach.
+    3. zmienna środowiskowa `ELICZYDLO_CONFIG` (`ZMIENNA_SRODOWISKOWA_CONFIG`)
+       — jawna ścieżka do pliku `config.toml`, ustawiana POZA kodem
+       (np. w zadaniu Harmonogramu Windows).
+    4. szukanie w górę od lokalizacji zainstalowanego pakietu —
+       DOTYCHCZASOWE, NIEJAWNE zachowanie sprzed poprawki. Zostaje jako
+       ostatni, najmniej pewny wariant (wygodny do jednorazowych
+       uruchomień z repo), ale każdy jawny sposób powyżej go przebija.
+    """
+    if sciezka_config is not None:
+        sciezka = Path(sciezka_config)
+        if not sciezka.is_file():
+            raise KonfiguracjaError(f"--config wskazuje na nieistniejący plik: {sciezka}")
+        root = sciezka.parent
+    elif katalog_glowny is not None:
+        root = katalog_glowny
+        sciezka = root / "config.toml"
+    elif ZMIENNA_SRODOWISKOWA_CONFIG in os.environ:
+        sciezka = Path(os.environ[ZMIENNA_SRODOWISKOWA_CONFIG])
+        if not sciezka.is_file():
+            raise KonfiguracjaError(
+                f"Zmienna {ZMIENNA_SRODOWISKOWA_CONFIG} wskazuje na "
+                f"nieistniejący plik: {sciezka}"
+            )
+        root = sciezka.parent
+    else:
+        root = znajdz_katalog_glowny()
+        sciezka = root / "config.toml"
+
+    with sciezka.open("rb") as f:
+        dane = tomllib.load(f)
+    return Konfiguracja(katalog_glowny=root, dane_surowe=dane, sciezka_config=sciezka)

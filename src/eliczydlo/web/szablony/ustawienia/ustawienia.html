@@ -1,0 +1,34 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import komunikat, dane with context %}
+{% from "kartoteki/_pola.html" import formularz with context %}
+{% block tytul %}Ustawienia{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
+{% block podtytul %}<p class="podtytul">Środowisko KSeF tej sesji i informacje o programie.</p>{% endblock %}
+{% block tresc %}
+<div class="siatka-2">
+  <section aria-labelledby="naglowek-srodowisko">
+    <div class="karta-naglowek">
+      <h2 id="naglowek-srodowisko"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#zebatka"/></svg>Środowisko KSeF</h2>
+      <span class="plakietka plakietka-ksef-{{ biezace }}">{{ biezace|upper }}</span>
+    </div>
+    <p>Środowisko tej sesji: <strong>{{ biezace|upper }}</strong></p>
+    <p class="przytlumiony">Wybór dotyczy tej sesji i tego podmiotu; nowe logowanie zaczyna od środowiska domyślnego z config.toml. Operacje wysyłane do KSeF (pobranie, wysyłka faktur i JPK) biorą środowisko z chwili zlecenia.</p>
+    {{ komunikat("uwaga", skutek) }}
+    {% call formularz("/ustawienia/srodowisko-ksef", "wynik-srodowiska", token_srodowiska, "Zmień środowisko KSeF na " ~ (docelowe|upper)) %}
+      <input type="hidden" name="nowe" value="{{ docelowe }}">
+      <p class="pole"><label for="potwierdzenie">Aby potwierdzić, wpisz: <code>{{ fraza }}</code></label>
+      <input type="text" id="potwierdzenie" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false"></p>
+    {% endcall %}
+  </section>
+  <div>
+    <section aria-labelledby="naglowek-rok">
+      <div class="karta-naglowek"><h2 id="naglowek-rok"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#kalendarz"/></svg>Rok podatkowy</h2></div>
+      <p class="przytlumiony">Rok wybiera się na każdym ekranie osobno (pole „Rok” albo „Widok na dzień”); strona nie trzyma jednego roku dla całego programu.</p>
+    </section>
+    <section aria-labelledby="naglowek-program">
+      <div class="karta-naglowek"><h2 id="naglowek-program"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#info"/></svg>O programie</h2></div>
+      {{ dane(o_programie) }}
+    </section>
+  </div>
+</div>
+{% endblock %}

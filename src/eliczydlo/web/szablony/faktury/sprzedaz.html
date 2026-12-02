@@ -1,0 +1,17 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import tabela, wybor_roku, zakladki with context %}
+{% block tytul %}Faktury sprzedaży {{ rok }}{% endblock %}
+{% block podtytul %}<p class="podtytul">Faktur w roku: <span id="liczba">{{ liczba }}</span>. Numer faktury prowadzi do szczegółów: PDF, dokończenie księgowania i dekretacja.</p>{% endblock %}
+{% block akcje %}
+<a class="przycisk-glowny" href="/faktury-sprzedaz/nowa?rok={{ rok }}"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plus"/></svg>Nowa faktura</a>
+<a class="przycisk" href="/faktury-sprzedaz/proby">Przerwane wysyłki do KSeF ({{ liczba_prob }})</a>
+{% endblock %}
+{% block tresc %}
+<section>
+  <div class="pasek-filtrow">
+    {{ zakladki(zakladki_miesiecy, "Miesiąc") }}
+    {{ wybor_roku(rok, lata) }}
+  </div>
+  {{ tabela(kolumny, wiersze, pusty, "faktury") }}
+</section>
+{% endblock %}

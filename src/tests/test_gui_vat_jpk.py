@@ -1,0 +1,649 @@
+"""Ekran "VAT i JPK" (wiersz 8): baner
+statusu VAT, rejestry, generowanie JPK_V7M/JPK_PKPiR, uzgodnienie
+KPIR<->JPK, wysyłka do e-bramki na atrapie transportu.
+
+Wzorzec fixture'ów (`_zapisz_config`, `_dodaj_fakture_sprzedazy`) —
+ten sam co `tests/test_jpk_v7m.py` i `tests/test_rejestr_vat_model.py`,
+bo generowanie JPK_V7M waliduje naprawdę wobec `JPK_V7M(3)_schemat.xsd`
+("XML niewalidujący się nigdy nie
+wychodzi z programu") — atrapa tylko po stronie transportu HTTP."""
+
+from __future__ import annotations
+
+import pytest
+
+pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
+pytestmark = pytest.mark.gui
+
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import httpx
+import pytest
+from PySide6.QtWidgets import QDialog, QMessageBox, QPushButton
+
+from eliczydlo.core import config as core_config
+from eliczydlo.core import db
+from eliczydlo.gui.dialogi_jpk import PotwierdzenieWysylkiJPKDialog
+from eliczydlo.gui.screens.vat_jpk import EkranVatJpk
+from eliczydlo.gui.stan_aplikacji import StanAplikacji
+from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.rejestr_vat import model as rv
+from tests.conftest import REPO_ROOT, XSD_DIR
+from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
+
+_XSD_KATALOG = XSD_DIR
+_KOD_URZEDU_TESTOWY = "0202"
+_REF = "REF-JPK-GUI-0001"
+_UPO_BYTES = b"<UPO>tresc-testowa</UPO>"
+
+
+def _zapisz_config(tmp_path: Path, *, status_vat: str = "niezarejestrowany") -> Path:
+    plik = tmp_path / "config.toml"
+    plik.write_text(
+        f"""
+[baza]
+migracja_przy_starcie = true
+
+[harmonogram]
+system = 'schtasks'
+
+[firma]
+nazwa = "Testowa Firma"
+nip = "1122003017"
+# generator JPK_V7M czyta formę prawną, żeby wybrać gałąź Podmiot1
+# (OsobaFizyczna / OsobaNiefizyczna). Bez tego pola odmawia — decyzja 
+# bez domyślnika. Ten config opisuje JDG, tak jak przed.
+forma_prawna = "jdg"
+
+[podatnik]
+imie = "Jan"
+nazwisko = "Testowy"
+data_urodzenia = "1990-01-01"
+email = "test@example.com"
+
+[dzialalnosc]
+data_rozpoczecia = 2026-07-14
+status_vat = "{status_vat}"
+
+[sciezki]
+baza_danych = "dane/eliczydlo.db"
+eksport = "eksport"
+biezace = "biezace"
+xsd = "{_XSD_KATALOG.as_posix()}"
+
+[sekrety]
+zrodlo = 'dpapi'
+katalog = "{(tmp_path / "sekrety").as_posix()}"
+
+[ksef]
+srodowisko_domyslne = "test"
+
+[ksef.srodowiska.test]
+base_url = "https://api-test.ksef.mf.gov.pl/api/v2"
+
+[jpk]
+kwota_przychodu_2024 = "50000.00"
+kod_urzedu_skarbowego = "{_KOD_URZEDU_TESTOWY}"
+
+[jpk.bramka]
+base_url_test = "https://mock-bramka.test/api"
+""",
+        encoding="utf-8",
+    )
+    return plik
+
+
+def _zapisz_secrets_toml(tmp_path: Path) -> None:
+    katalog = tmp_path / "sekrety"
+    katalog.mkdir(parents=True, exist_ok=True)
+    (katalog / "secrets.toml").write_text(
+        '[jpk]\ntoken_eus = "TOKEN-ABC"\ntoken_eus_wygenerowano = "2026-08-01"\n',
+        encoding="utf-8",
+    )
+
+
+def _cfg(tmp_path, **kwargs):
+    return core_config.wczytaj(sciezka_config=_zapisz_config(tmp_path, **kwargs))
+
+
+@pytest.fixture
+def watek_gotowy(qtbot, tmp_path, pomost_zadan):
+    cfg = _cfg(tmp_path)
+    sciezka_bazy = tmp_path / "test.db"
+    conn_setup = db.polacz(sciezka_bazy)
+    db.migruj(conn_setup)
+    conn_setup.close()
+
+    watek = WatekBazy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    yield cfg, watek
+    watek.zatrzymaj()
+    watek.wait()
+
+
+def _mock_handler_sukces(request: httpx.Request) -> httpx.Response:
+    if request.url.path == "/api/deklaracje" and request.method == "POST":
+        return httpx.Response(200, json={"referenceNumber": _REF})
+    if request.url.path == f"/api/deklaracje/{_REF}/status":
+        return httpx.Response(200, json={"status": {"code": 200, "description": "OK"}})
+    if request.url.path == f"/api/deklaracje/{_REF}/upo":
+        return httpx.Response(200, content=_UPO_BYTES, headers={"X-UPO-Reference": "UPO-REF-1"})
+    raise AssertionError(f"nieoczekiwane wywołanie: {request.method} {request.url}")
+
+
+def test_baner_pokazuje_ze_firma_nie_jest_podatnikiem_vat(qtbot, watek_gotowy):
+    """Baner idzie dziś przez `polecenia.pobierz_status_vat_biezacy`
+    zamiast czytać `cfg.status_vat`
+    synchronicznie w konstruktorze — stąd `waitUntil`, nie odczyt
+    natychmiastowy po budowie ekranu. Tabela `profil_podatkowy` jest tu
+    pusta, więc `status_vat_biezacy` spada na `cfg.status_vat` i wynik
+    jest ten sam co przed — to jest test zachowania zapasowego, nie
+    profilu (ten jest niżej, `test_baner_czyta_profil_gdy_istnieje...`)."""
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranVatJpk(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+
+    qtbot.waitUntil(
+        lambda: "Sprawdzanie statusu VAT" not in ekran._etykieta_status_vat.text(),
+        timeout=5000,
+    )
+    tekst = ekran._etykieta_status_vat.text()
+    assert "NIE jest zarejestrowana" in tekst
+    assert "01.12.2023" in tekst
+
+
+def test_ekran_ma_dokladnie_jeden_przycisk_glowny(qtbot, watek_gotowy):
+    """dokładnie JEDEN przycisk na ekranie ma
+    `rola="glowny"` — „Wyślij do e-bramki", czyn kończący workflow JPK."""
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranVatJpk(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+
+    glowne = [
+        p for p in ekran.findChildren(QPushButton) if p.property("rola") == "glowny"
+    ]
+    assert len(glowne) == 1, (
+        f"oczekiwano dokładnie 1 przycisku z rola=glowny, jest {len(glowne)}"
+    )
+    assert glowne[0] is ekran._przycisk_wyslij
+
+
+def test_baner_pokazuje_status_czynny_gdy_skonfigurowany(qtbot, tmp_path):
+    cfg = _cfg(tmp_path, status_vat="czynny")
+    sciezka_bazy = tmp_path / "test.db"
+    conn_setup = db.polacz(sciezka_bazy)
+    db.migruj(conn_setup)
+    conn_setup.close()
+
+    watek = WatekBazy(cfg, sciezka_bazy)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranVatJpk(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+
+    qtbot.waitUntil(
+        lambda: "Sprawdzanie statusu VAT" not in ekran._etykieta_status_vat.text(),
+        timeout=5000,
+    )
+    tekst = ekran._etykieta_status_vat.text()
+    assert "NIE jest zarejestrowana" not in tekst
+    assert "czynny podatnik VAT" in tekst
+
+    watek.zatrzymaj()
+    watek.wait()
+
+
+def test_baner_czyta_profil_gdy_istnieje_mimo_innej_wartosci_w_config_toml(
+    qtbot, tmp_path
+):
+    """Dowód na: gdy istnieje profil podatkowy obejmujący dziś, baner
+    ma pokazać JEGO `status_vat`, nie `cfg.status_vat` — nawet gdy oba
+    źródła się różnią. `config.toml` mówi tu `"niezarejestrowany"`
+    (fixture `_cfg` bez argumentu), profil mówi `"zwolniony"`; fixture
+    RÓŻNICUJE oba źródła na wartości `status_vat` samej, którą test
+    sprawdza — to jest dokładnie ta wartość, na której wywróciło się
+    przed poprawką (zob. `podatki/profil.py::status_vat_biezacy`)."""
+    cfg = _cfg(tmp_path)
+    sciezka_bazy = tmp_path / "test.db"
+    conn_setup = db.polacz(sciezka_bazy)
+    db.migruj(conn_setup)
+    from eliczydlo.podatki import profil as podatki_profil
+
+    podatki_profil.zapisz(
+        conn_setup,
+        obowiazuje_od=date(2020, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="zwolniony",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1",
+    )
+    conn_setup.close()
+
+    watek = WatekBazy(cfg, sciezka_bazy)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranVatJpk(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+
+    qtbot.waitUntil(
+        lambda: "Sprawdzanie statusu VAT" not in ekran._etykieta_status_vat.text(),
+        timeout=5000,
+    )
+    tekst = ekran._etykieta_status_vat.text()
+    # Profil ("zwolniony"), NIE config.toml ("niezarejestrowany"):
+    assert "zwolnienia podmiotowego" in tekst
+    assert "NIE jest zarejestrowana" not in tekst
+    assert "czynny podatnik VAT" not in tekst
+
+    watek.zatrzymaj()
+    watek.wait()
+
+
+def test_generowanie_jpk_v7m_i_wysylka_z_potwierdzeniem(
+    qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch
+):
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+
+    f_sprzedaz = _dodaj_fakture_sprzedazy(
+        watek.conn, numer="FV/2026/1", data="2026-10-05", pozycje=(("23", "10000.00", "2300.00"),)
+    )
+    f_zakup = _dodaj_fakture_zakupu(watek.conn, netto="1000.00", vat="230.00", data="2026-10-10")
+    rv.zasilanie_sprzedaz(watek.conn, f_sprzedaz)
+    rv.zasilanie_zakup(watek.conn, f_zakup, prawo_do_odliczenia="pelne")
+
+    # Od V-14 `uslugi.rozliczenie.waliduj_gotowosc_wysylki` odmawia wysyłki
+    # JPK_V7M, gdy faktura sprzedaży zasilająca rejestr VAT nie ma
+    # odpowiadającego wpisu w KPIR — a "odpowiadający" to konkretnie
+    # `kpir_wpis.zrodlo_typ='faktura_sprzedazy' AND zrodlo_id=<id tej
+    # faktury>` (`uslugi.faktury.niezaksiegowane`, JOIN po `zrodlo_id`).
+    # `uslugi.kpir.zaksieguj_przychod_i_eksportuj` (kompozycja pod ręczne
+    # `kpir zaksieguj przychod` z CLI) NIE przyjmuje `zrodlo_id` — użyta
+    # tu, zostawiłaby wpis osierocony i bramka nadal by odmawiała, mimo
+    # księgowania przez usługę. Fixture woła więc `kpir.model
+    # .zaksieguj_przychod` wprost, z `zrodlo_id=f_sprzedaz` — dokładnie
+    # ten sam, ustalony już wzorzec co `test_jpk_uzgodnienie.py`
+    # (`_zaksieguj_przychod_z_faktury`), który wiąże wpis z fakturą tak,
+    # jak realnie wiąże go `uslugi.faktury.zaksieguj_przychod_z_faktury`.
+    # To nie jest surowy `INSERT` — `kpir_model.zaksieguj_przychod`
+    # przechodzi te same reguły (stop 9a, remanent, otwartość miesiąca),
+    # co ścieżka produkcyjna.
+    kpir_model.zapisz_remanent_poczatkowy(
+        watek.conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    kpir_model.zaksieguj_przychod(
+        watek.conn,
+        rok=2026,
+        miesiac="2026-10",
+        data_zdarzenia=date(2026, 10, 5),
+        nip_kontrahenta="1111111111",
+        nazwa_kontrahenta="Gmina Testowa",
+        opis="Faktura FV/2026/1",
+        kwota_netto=Decimal("10000.00"),
+        nip_pracodawcow=[],
+        nr_ksef=None,
+        zrodlo_id=f_sprzedaz,
+    )
+
+    # `watek_gotowy` (jak `_cfg`) tworzy config.toml pod TYM SAMYM
+    # `tmp_path`, w którym `[sekrety] katalog` wskazuje `tmp_path/sekrety`
+    # (patrz `_zapisz_config`) — `cfg.sekrety_katalog` zwraca już GOTOWĄ,
+    # pełną ścieżkę do tego katalogu, więc `_zapisz_secrets_toml` (który
+    # sam dokleja `/sekrety`) dostaje `tmp_path`, NIE `cfg.sekrety_katalog`
+    # — inaczej plik ląduje w złym katalogu (`.../sekrety/sekrety/`),
+    # wysyłka rzuca `KonfiguracjaError` (brak tokenu) i test wisi na
+    # niezamokowanym `pokaz_blad_domenowy` (`QMessageBox.exec` modalny
+    # pod offscreen nigdy się nie domyka).
+    _zapisz_secrets_toml(tmp_path)
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.vat_jpk.QMessageBox.information", lambda *a, **k: None
+    )
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler_sukces)) as client:
+        ekran = EkranVatJpk(cfg, watek, stan, http_klient_testowy=client)
+        qtbot.addWidget(ekran)
+        # Zapytanie o status VAT idzie w konstruktorze przez ten
+        # sam wątek roboczy — bez odsączenia go tu, `waitSignal` niżej
+        # mógłby złapać TĘ odpowiedź zamiast odpowiedzi generacji JPK_V7M
+        # (ta sama klasa wyścigu co przy wielu zleceniach na raz gdzie
+        # indziej w zmiany).
+        qtbot.waitUntil(
+            lambda: "Sprawdzanie statusu VAT" not in ekran._etykieta_status_vat.text(),
+            timeout=5000,
+        )
+
+        ekran._pole_okres.setText("2026-10")
+        with pomost_zadan.czekaj_na(qtbot, "vat_jpk_generuj_v7m"):
+            ekran._przycisk_generuj_v7m.click()
+
+        assert ekran._ostatni_wynik_v7m is not None
+        assert ekran._ostatni_wynik_v7m.dane.p_51_do_zaplaty == Decimal("2070.00")
+        assert ekran._przycisk_wyslij.isEnabled()
+
+        monkeypatch.setattr(PotwierdzenieWysylkiJPKDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+
+        with pomost_zadan.czekaj_na(qtbot, "vat_jpk_wyslij"):
+            ekran._przycisk_wyslij.click()
+
+    import sqlite3
+
+    # `watek.conn` bezpośrednio: `_POL_GENERUJ_V7M` i `_POL_WYSLIJ`
+    # (`screens/vat_jpk.py`) są, każdy, JEDYNYM zadaniem swojego kliknięcia
+    # — żaden `_wynik_gotowy` tego ekranu nie zleca kolejnego `self.
+    # _kontekst.wyslij` (w przeciwieństwie do ekranów z `self.
+    # odswiez` w handlerze, gdzie ten sam odczyt byłby wyścigiem — patrz
+    # `_z_dysku` gdzie indziej w zmiany). Skoro oba sygnały już doszły,
+    # wątek roboczy stoi na `self._kolejka.get`.
+    watek.conn.row_factory = sqlite3.Row
+    wiersz = watek.conn.execute(
+        "SELECT * FROM jpk_v7m_wysylka WHERE okres = ?", ("2026-10",)
+    ).fetchone()
+    assert wiersz is not None
+    assert wiersz["status"] == "przetworzone"
+    assert wiersz["numer_referencyjny"] == _REF
+
+
+def _mock_handler_polaczenie_zerwane(request: httpx.Request) -> httpx.Response:
+    """Symuluje bramkę NIEODPOWIADAJĄCĄ — nie odpowiedź 4xx/5xx (to byłby
+    `BramkaJPKError`, stan 5, rozstrzygnięty), tylko zerwane połączenie
+    zanim jakakolwiek odpowiedź wróciła. `httpx.MockTransport` przepuszcza
+    wyjątek podniesiony w handlerze tak samo, jak prawdziwy transport
+    podniósłby go przy realnym zerwaniu TCP."""
+    if request.url.path == "/api/deklaracje" and request.method == "POST":
+        raise httpx.ConnectError("Connection refused", request=request)
+    raise AssertionError(f"nieoczekiwane wywołanie: {request.method} {request.url}")
+
+
+def test_wysylka_bez_odpowiedzi_bramki_pokazuje_stan_nierozstrzygniety_i_blokuje_ponowna_probe(
+    qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """Stan 6: bramka JPK
+    nie odpowiada. `uslugi.jpk.wyslij_v7m_i_zapisz` zostawia
+    `proba_wysylki_jpk` OTWARTĄ (`zakonczono_ts IS NULL`) i re-raise'uje
+    `httpx.ConnectError` bez zmiany typu — dokładnie ta ścieżka, którą
+    `EkranVatJpk._blad` musi odróżnić od zwykłego błędu domenowego.
+
+    Sprawdzone: (1) żadne modalne okno błędu się NIE pokazuje — trwałe
+    zdanie na ekranie zastępuje je; (2) zdanie mówi o BRAKU
+    rozstrzygnięcia, nigdy „nie wysłano"; (3) przycisk wysyłki zostaje
+    wyłączony, z tooltipem tłumaczącym dlaczego; (4) rejestry VAT
+    wygenerowane wcześniej zostają na ekranie bez zmian — dane lokalne
+    nie znikają, bo bramka nie odpowiedziała."""
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+
+    f_sprzedaz = _dodaj_fakture_sprzedazy(
+        watek.conn, numer="FV/2026/1", data="2026-10-05", pozycje=(("23", "10000.00", "2300.00"),)
+    )
+    f_zakup = _dodaj_fakture_zakupu(watek.conn, netto="1000.00", vat="230.00", data="2026-10-10")
+    rv.zasilanie_sprzedaz(watek.conn, f_sprzedaz)
+    rv.zasilanie_zakup(watek.conn, f_zakup, prawo_do_odliczenia="pelne")
+
+    kpir_model.zapisz_remanent_poczatkowy(
+        watek.conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    kpir_model.zaksieguj_przychod(
+        watek.conn,
+        rok=2026,
+        miesiac="2026-10",
+        data_zdarzenia=date(2026, 10, 5),
+        nip_kontrahenta="1111111111",
+        nazwa_kontrahenta="Gmina Testowa",
+        opis="Faktura FV/2026/1",
+        kwota_netto=Decimal("10000.00"),
+        nip_pracodawcow=[],
+        nr_ksef=None,
+        zrodlo_id=f_sprzedaz,
+    )
+
+    _zapisz_secrets_toml(tmp_path)
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.vat_jpk.QMessageBox.information", lambda *a, **k: None
+    )
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler_polaczenie_zerwane)) as client:
+        ekran = EkranVatJpk(cfg, watek, stan, http_klient_testowy=client)
+        qtbot.addWidget(ekran)
+        qtbot.waitUntil(
+            lambda: "Sprawdzanie statusu VAT" not in ekran._etykieta_status_vat.text(),
+            timeout=5000,
+        )
+
+        ekran._pole_okres.setText("2026-10")
+        with pomost_zadan.czekaj_na(qtbot, "vat_jpk_generuj_v7m"):
+            ekran._przycisk_generuj_v7m.click()
+        assert ekran._przycisk_wyslij.isEnabled()
+        # `ekran` nigdy nie jest `.show`-owany w tym teście (offscreen,
+        # bez okna) — `isVisible` byłoby zawsze `False` niezależnie od
+        # `setVisible`, bo zależy też od widoczności przodków. `isHidden`
+        # czyta WYŁĄCZNIE własną flagę tego widgetu, ustawianą explicite
+        # przez `setVisible`/`_wyczysc_stan_wysylki`.
+        assert ekran._etykieta_stan_wysylki.isHidden()
+
+        monkeypatch.setattr(PotwierdzenieWysylkiJPKDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+
+        # `pokaz_blad_domenowy` (gui.dialogi) buduje `QMessageBox(rodzic)` i
+        # woła `.exec` — gdyby stan 6 PRZEZ POMYŁKĘ spadł na tę ścieżkę
+        # zamiast na trwałe zdanie, ten monkeypatch łapie to jako wpis na
+        # liście zamiast zawieszenia testu na modalnej pętli zdarzeń
+        # (offscreen Qt nie ma kto kliknąć „OK").
+        wywolania_okien: list[str] = []
+        monkeypatch.setattr(
+            "eliczydlo.gui.dialogi.QMessageBox.exec",
+            lambda self: (wywolania_okien.append(self.text()), QMessageBox.StandardButton.Ok)[1],
+        )
+        with qtbot.waitSignal(pomost_zadan.blad, timeout=5000):
+            ekran._przycisk_wyslij.click()
+
+    assert wywolania_okien == [], (
+        f"stan 6 pokazał modalne okno zamiast trwałego zdania: {wywolania_okien}"
+    )
+
+    assert ekran._przycisk_wyslij.isEnabled() is False, (
+        "wysyłka ma zostać wyłączona, dopóki stan się nie wyjaśni — ponowna "
+        "próba na ślepo grozi drugą deklaracją w urzędzie"
+    )
+    assert "nie odpowiedziała" in ekran._przycisk_wyslij.toolTip()
+
+    tekst_stanu = ekran._etykieta_stan_wysylki.text()
+    assert not ekran._etykieta_stan_wysylki.isHidden()
+    assert "nie ma rozstrzygnięcia" in tekst_stanu
+    assert "nie wysłano" not in tekst_stanu.lower()
+    assert "2026-10" in tekst_stanu
+
+    # Dane lokalne — rejestry pokazane przy generacji — bez zmian.
+    assert ekran._model_sprzedaz.rowCount() == 1
+    assert ekran._model_zakup.rowCount() == 1
+    assert "P_38" in ekran._etykieta_sumy.text()
+
+    import sqlite3
+
+    # `watek.conn` bezpośrednio: to kliknięcie kończy się `_blad` (bramka
+    # nie odpowiedziała), a `_blad` dla `_POL_WYSLIJ` w `screens/vat_jpk.py`
+    # (gałąź `httpx.RequestError`) tylko ustawia trwałe zdanie na ekranie —
+    # nie zleca żadnego kolejnego zadania. Patrz komentarz przy
+    # analogicznym odczycie wyżej w tym pliku.
+    watek.conn.row_factory = sqlite3.Row
+    proba = watek.conn.execute(
+        "SELECT * FROM proba_wysylki_jpk WHERE okres = ? ORDER BY id DESC LIMIT 1", ("2026-10",)
+    ).fetchone()
+    assert proba is not None
+    assert proba["zakonczono_ts"] is None, "próba miała zostać OTWARTA, nie zamknięta"
+    wysylka = watek.conn.execute(
+        "SELECT * FROM jpk_v7m_wysylka WHERE okres = ?", ("2026-10",)
+    ).fetchone()
+    assert wysylka is None, "bramka nie odpowiedziała — nie ma czego zapisać jako rozstrzygnięte"
+
+
+def test_brak_konfiguracji_przy_generowaniu_v7m_pokazuje_komunikat_a_nie_wywala_okna(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """`podatnik_data_urodzenia`/`email`/`kod_urzedu_skarbowego` brakujące
+    w config.toml podnoszą `KonfiguracjaError` (już napisany pod odbiorcę
+    w oknie, `core.config`) — ekran musi to pokazać w oknie komunikatu i
+    zostać w stanie używalnym, nie wywalić się (zakres zadania:
+    "Blokady konfiguracyjne muszą być czytelne, nie wywalać aplikacji;
+    wywalony stos wywołań w oknie to porażka")."""
+    plik = tmp_path / "config.toml"
+    plik.write_text(
+        f"""
+[baza]
+migracja_przy_starcie = true
+
+[harmonogram]
+system = 'schtasks'
+
+[firma]
+nazwa = "Testowa Firma"
+nip = "1122003017"
+# generator JPK_V7M czyta formę prawną, żeby wybrać gałąź Podmiot1
+# (OsobaFizyczna / OsobaNiefizyczna). Bez tego pola odmawia — decyzja 
+# bez domyślnika. Ten config opisuje JDG, tak jak przed.
+forma_prawna = "jdg"
+
+[podatnik]
+imie = "Jan"
+nazwisko = "Testowy"
+
+[dzialalnosc]
+data_rozpoczecia = 2026-07-14
+
+[sciezki]
+baza_danych = "dane/eliczydlo.db"
+eksport = "eksport"
+biezace = "biezace"
+xsd = "{_XSD_KATALOG.as_posix()}"
+
+[sekrety]
+zrodlo = 'dpapi'
+katalog = "{(tmp_path / "sekrety").as_posix()}"
+
+[ksef]
+srodowisko_domyslne = "test"
+
+[ksef.srodowiska.test]
+base_url = "https://api-test.ksef.mf.gov.pl/api/v2"
+
+[jpk]
+""",
+        encoding="utf-8",
+    )
+    cfg = core_config.wczytaj(sciezka_config=plik)
+    sciezka_bazy = tmp_path / "test.db"
+    conn_setup = db.polacz(sciezka_bazy)
+    db.migruj(conn_setup)
+    conn_setup.close()
+
+    watek = WatekBazy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranVatJpk(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    qtbot.waitUntil(
+        lambda: "Sprawdzanie statusu VAT" not in ekran._etykieta_status_vat.text(),
+        timeout=5000,
+    )
+
+    wywolania = []
+    monkeypatch.setattr(
+        QMessageBox, "exec", lambda self: wywolania.append(self.text()) or QMessageBox.StandardButton.Ok
+    )
+
+    ekran._pole_okres.setText("2026-10")
+    with qtbot.waitSignal(pomost_zadan.blad, timeout=5000):
+        ekran._przycisk_generuj_v7m.click()
+
+    qtbot.wait(50)
+    assert len(wywolania) == 1
+    assert "data_urodzenia" in wywolania[0]
+    assert ekran._przycisk_generuj_v7m.isEnabled()
+
+    watek.zatrzymaj()
+    watek.wait()
+
+
+def test_uzgodnienie_pokazuje_raport_pozycja_po_pozycji(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranVatJpk(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    qtbot.waitUntil(
+        lambda: "Sprawdzanie statusu VAT" not in ekran._etykieta_status_vat.text(),
+        timeout=5000,
+    )
+
+    # Sprzedaż zaksięgowana w KPIR, ale NIE zasilona do rejestru VAT za
+    # ten okres -> uzgodnienie musi to wypisać jako rozbieżność konkretnej
+    # pozycji, nie samą liczbą różnicy.
+    from eliczydlo.kpir import model as kpir_model
+
+    kpir_model.zapisz_remanent_poczatkowy(
+        watek.conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    kpir_model.zaksieguj_przychod(
+        watek.conn,
+        rok=2026,
+        miesiac="2026-10",
+        data_zdarzenia=date(2026, 10, 5),
+        nip_kontrahenta="1111111111",
+        nazwa_kontrahenta="Gmina Testowa",
+        opis="Faktura testowa",
+        kwota_netto=Decimal("500.00"),
+        nip_pracodawcow=[],
+    )
+
+    wywolania = []
+    monkeypatch.setattr(
+        QMessageBox, "exec", lambda self: wywolania.append(self.text()) or QMessageBox.StandardButton.Ok
+    )
+
+    ekran._pole_okres.setText("2026-10")
+    with pomost_zadan.czekaj_na(qtbot, "vat_jpk_uzgodnij"):
+        ekran._przycisk_uzgodnij.click()
+
+    qtbot.wait(50)
+    assert len(wywolania) == 1
+    tekst = wywolania[0]
+    assert "ROZBIEŻNOŚĆ" in tekst
+    assert "500" in tekst
+
+
+def test_generowanie_jpk_st_pisze_plik(qtbot, watek_gotowy, pomost_zadan):
+    """Trzeci przycisk generacji — mirror `generuj_v7m`/
+    `generuj_pkpir`: ewidencja pusta, więc `jpk.st.generuj` nie ma czego
+    odrzucić (`_wymagaj_dane` iteruje po zerowej liczbie wierszy) — sam
+    zapis pliku i aktualizacja etykiety są tym, co ten test dowodzi."""
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranVatJpk(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    qtbot.waitUntil(
+        lambda: "Sprawdzanie statusu VAT" not in ekran._etykieta_status_vat.text(),
+        timeout=5000,
+    )
+
+    ekran._selektor_rok_st.setValue(2026)
+    with pomost_zadan.czekaj_na(qtbot, "vat_jpk_generuj_st"):
+        ekran._przycisk_generuj_st.click()
+
+    assert ekran._przycisk_generuj_st.isEnabled()
+    assert "Zapisano" in ekran._etykieta_st.text()
+    assert (cfg.sciezka("biezace") / "2026" / "jpk" / "JPK_ST_2026.xml").is_file()

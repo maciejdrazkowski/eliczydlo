@@ -1,0 +1,202 @@
+"""Testy core.sekrety: wczytanie certyfikatu KSeF z pliku .p12."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.serialization import pkcs12
+from cryptography.x509.oid import NameOID
+
+from eliczydlo.core import config, sekrety
+
+
+def _wygeneruj_p12(haslo: bytes | None) -> bytes:
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Test")])
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(datetime.now(timezone.utc) - timedelta(days=1))
+        .not_valid_after(datetime.now(timezone.utc) + timedelta(days=1))
+        .sign(key, hashes.SHA256())
+    )
+    return pkcs12.serialize_key_and_certificates(
+        name=b"test",
+        key=key,
+        cert=cert,
+        cas=None,
+        encryption_algorithm=(
+            serialization.BestAvailableEncryption(haslo) if haslo else serialization.NoEncryption()
+        ),
+    )
+
+
+@pytest.fixture
+def cfg(tmp_path):
+    sekrety_dir = tmp_path / "sekrety"
+    sekrety_dir.mkdir()
+    (tmp_path / "config.toml").write_text(
+        f"""
+[baza]
+migracja_przy_starcie = true
+
+[harmonogram]
+system = 'schtasks'
+
+[firma]
+nazwa = "test"
+nip = "0000000000"
+regon = "0"
+pkd = "0"
+
+[sciezki]
+baza_danych = "dane/eliczydlo.db"
+eksport = "dane/eksport"
+biezace = "20_BIEZACE"
+xsd = "src/eliczydlo/core/schematy_xsd"
+
+[sekrety]
+zrodlo = 'dpapi'
+katalog = "{sekrety_dir.as_posix()}"
+
+[ksef]
+srodowisko_domyslne = "test"
+
+[ksef.srodowiska.test]
+base_url = "https://ksef-test.mf.gov.pl/api"
+
+[ksef.srodowiska.prod]
+base_url = "https://ksef.mf.gov.pl/api"
+""",
+        encoding="utf-8",
+    )
+    konfiguracja = config.wczytaj(tmp_path)
+    # Docelowy układ per podmiot: materiał leży w `{katalog}/{NIP}`.
+    # Stary, płaski układ ma własny test regresji w
+    # `test_izolacja_dwoch_podmiotow.py`, żeby te tutaj mierzyły JEDNĄ
+    # rzecz naraz.
+    konfiguracja.sekrety_katalog.mkdir(parents=True, exist_ok=True)
+    return konfiguracja
+
+
+def test_brak_pliku_p12_zwraca_none(cfg):
+    assert sekrety.wczytaj_certyfikat_ksef(cfg, "test") is None
+
+
+def test_wczytuje_cert_bez_hasla(cfg):
+    (cfg.sekrety_katalog / "ksef-test.p12").write_bytes(_wygeneruj_p12(None))
+
+    wynik = sekrety.wczytaj_certyfikat_ksef(cfg, "test")
+
+    assert wynik is not None
+    assert "BEGIN CERTIFICATE" in wynik.cert_pem
+    # Klucz prywatny NIE jest serializowany — zostaje obiektem
+    # `cryptography` i nie ląduje w pamięci jako niemutowalny napis
+    # `signxml` przyjmuje go w tej postaci.
+    assert hasattr(wynik.klucz, "private_bytes")
+    assert not hasattr(wynik, "key_pem")
+
+
+def test_wczytuje_cert_z_haslem_z_secrets_toml(cfg):
+    (cfg.sekrety_katalog / "ksef-prod.p12").write_bytes(_wygeneruj_p12(b"tajne-haslo"))
+    (cfg.sekrety_katalog / "secrets.toml").write_text(
+        '[ksef]\nhaslo_p12_prod = "tajne-haslo"\n', encoding="utf-8"
+    )
+
+    wynik = sekrety.wczytaj_certyfikat_ksef(cfg, "prod")
+
+    assert wynik is not None
+    assert "BEGIN CERTIFICATE" in wynik.cert_pem
+
+
+def test_zle_haslo_rzuca_sekrety_error(cfg):
+    (cfg.sekrety_katalog / "ksef-prod.p12").write_bytes(_wygeneruj_p12(b"prawdziwe-haslo"))
+    (cfg.sekrety_katalog / "secrets.toml").write_text(
+        '[ksef]\nhaslo_p12_prod = "zle-haslo"\n', encoding="utf-8"
+    )
+
+    with pytest.raises(sekrety.SekretyError):
+        sekrety.wczytaj_certyfikat_ksef(cfg, "prod")
+
+
+def test_uszkodzony_plik_p12_rzuca_sekrety_error(cfg):
+    (cfg.sekrety_katalog / "ksef-test.p12").write_bytes(b"to nie jest plik p12")
+
+    with pytest.raises(sekrety.SekretyError):
+        sekrety.wczytaj_certyfikat_ksef(cfg, "test")
+
+
+@pytest.mark.windows
+def test_haslo_dpapi_ma_pierwszenstwo_i_nie_lezy_jawnie(cfg):
+    """ zadanie: hasło do.p12 przestaje leżeć jawnym tekstem.
+
+: pierwsza wersja tego testu zapisywała WYŁĄCZNIE wpis DPAPI —
+    bez konkurencyjnego jawnego wpisu nie było tu żadnego pierwszeństwa
+    do udowodnienia, tylko „DPAPI działa, gdy jest jedyne", więc
+    odwrócona kolejność sprawdzania przechodziłaby niezauważona (patrz
+    mutacja niżej — dowiedzione: ten test zostawał zielony pod
+    odwróceniem, a `test_uszkodzony_szyfrogram_dpapi_jest_bledem_a_nie_
+    cichym_zejsciem_na_jawne` niżej łapał to przypadkiem, dowodząc innej
+    rzeczy). Teraz plik ma OBA wpisy naraz, a jawny ma ŚWIADOMIE złe
+    hasło — jeśli DPAPI kiedyś przestanie wygrywać, program spróbuje
+    otworzyć .p12 złym hasłem i rzuci `SekretyError`, nie przejdzie po
+    cichu."""
+    (cfg.sekrety_katalog / "ksef-prod.p12").write_bytes(_wygeneruj_p12(b"tajne-haslo"))
+    wpis = sekrety.zaszyfruj_haslo_p12(cfg, "prod", "tajne-haslo")
+    assert wpis.startswith("haslo_p12_prod_dpapi = ")
+    assert "tajne-haslo" not in wpis
+
+    (cfg.sekrety_katalog / "secrets.toml").write_text(
+        f'[ksef]\n{wpis}\nhaslo_p12_prod = "zle-haslo-nie-powinno-zadzialac"\n',
+        encoding="utf-8",
+    )
+    wynik = sekrety.wczytaj_certyfikat_ksef(cfg, "prod")
+    assert wynik is not None
+    assert "BEGIN CERTIFICATE" in wynik.cert_pem
+    # Droga DPAPI nie ma niczego do zgłoszenia — ostrzeżenie jest
+    # rezerwowane dla ścieżki jawnego hasła, sprawdzonej niżej.
+    assert wynik.ostrzezenie_bezpieczenstwa is None
+
+
+def test_uszkodzony_szyfrogram_dpapi_jest_bledem_a_nie_cichym_zejsciem_na_jawne(cfg):
+    """Uszkodzony szyfrogram nie może po cichu przepuścić programu dalej —
+    ani spaść na jawny wpis, gdyby ktoś zostawił oba."""
+    (cfg.sekrety_katalog / "ksef-prod.p12").write_bytes(_wygeneruj_p12(b"tajne-haslo"))
+    (cfg.sekrety_katalog / "secrets.toml").write_text(
+        '[ksef]\nhaslo_p12_prod_dpapi = "AAAAAAAAAAAAAAAA"\n'
+        'haslo_p12_prod = "tajne-haslo"\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(sekrety.SekretyError, match="dpapi"):
+        sekrety.wczytaj_certyfikat_ksef(cfg, "prod")
+
+
+def test_jawne_haslo_nadal_dziala_ale_ostrzega(cfg, capsys):
+    """Pliku sekretów właściciela nie wolno unieruchomić zmianą w
+    programie — stary wpis działa, ale głośno.
+
+: głośno znaczy dziś `wynik.ostrzezenie_bezpieczenstwa`, NIE
+    `print` — funkcja domenowa nie ma odbiorcy w GUI (wątek roboczy),
+    tylko w terminalu CLI (`_zablokuj_siec_httpx`-owy powód co: kto
+    faktycznie woła tę funkcję, rozstrzyga `ksef.auth`/GUI, nie ona
+    sama). `capsys` sprawdza więc, że NIC nie poszło na stdout stąd —
+    odbiorca dostaje ostrzeżenie wyłącznie przez wartość zwróconą."""
+    (cfg.sekrety_katalog / "ksef-prod.p12").write_bytes(_wygeneruj_p12(b"tajne-haslo"))
+    (cfg.sekrety_katalog / "secrets.toml").write_text(
+        '[ksef]\nhaslo_p12_prod = "tajne-haslo"\n', encoding="utf-8"
+    )
+    wynik = sekrety.wczytaj_certyfikat_ksef(cfg, "prod")
+    assert wynik is not None
+    assert wynik.ostrzezenie_bezpieczenstwa is not None
+    assert "jawnym tekstem" in wynik.ostrzezenie_bezpieczenstwa
+    assert "ksef-prod.p12" in wynik.ostrzezenie_bezpieczenstwa
+    # Samo hasło nigdy nie trafia do komunikatu.
+    assert "tajne-haslo" not in wynik.ostrzezenie_bezpieczenstwa
+    assert capsys.readouterr().out == ""

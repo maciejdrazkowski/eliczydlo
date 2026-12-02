@@ -1,0 +1,987 @@
+"""Ekran „Kartoteki > Profile ubezpieczeniowe" (kontrakt
+). Warstwa usług (`uslugi/podatki.py`,
+„Profile ubezpieczeniowe", i `podatki/ubezpieczenie.py` pod spodem)
+wylądowała wcześniej (ta sama rodzina co /) bez żadnego
+wołającego poza testami — ten ekran jest jej pierwszym prawdziwym
+odbiorcą, GUI albo CLI (`grep ubezpiecz eliczydlo/__main__.py` — zero
+trafień, sprawdzone PRZED napisaniem tego pliku).
+
+## Trzy osobne czynności, nie jedna rozbita na trzy — zmierzone, nie założone
+
+Kontrakt każe sprawdzić, czy `zapisz_profil_ubezpieczonego`/
+`zapisz_okres_ubezpieczenia`/`zapisz_ulge_skladkowa` to trzy osobne
+ania.
+Odpowiedź z samego kształtu danych: `ubezpieczony` (osoba) istnieje
+NIEZALEŻNIE od tego, czy ma choćby jeden `okres_ubezpieczenia` —
+`zapisz_profil_ubezpieczonego` nie przyjmuje żadnych danych okresu i
+zwraca `id` osoby, z którym `zapisz_okres_ubezpieczenia` woła się
+OSOBNO, w osobnym kliknięciu, czasem dnie później. Podobnie okres
+istnieje niezależnie od tego, czy ma ulgę — `zapisz_ulge_skladkowa`
+przyjmuje `okres_ubezpieczenia_id` JUŻ ISTNIEJĄCEGO okresu. To jest
+hierarchia (osoba -> okres -> ulga), nie jeden formularz — więc trzy
+przyciski, trzy dialogi, trzy adaptery, nigdy jeden pod etykietą
+drugiego. Dokładnie ta sama zasada, którą udowodniło testem na dwa
+wiersze dla „Dodaj profil" / „Zaplanuj zmianę".
+
+## Brak „edytuj" — zgłoszone, nie obejście
+
+`podatki/ubezpieczenie.py` ma WYŁĄCZNIE trzy funkcje zapisu (`zapisz_
+ubezpieczonego`, `zapisz_okres`, `zapisz_ulge`) — żadna nie edytuje
+istniejącego wiersza, żadna „zmien_”/„edytuj_” nie istnieje dla żadnej
+z trzech encji tej kartoteki (sprawdzone `grep -n "^def " podatki/
+ubezpieczenie.py` PRZED napisaniem tego ekranu, ten sam test uczciwości
+co przy `zmien_profil_podatkowy` w). Ten ekran nie ma przycisku
+„Edytuj profil" z makiety i nie udaje edycji ponownym `zapisz_*` —
+to świadome ograniczenie.
+
+## `kod_tytulu` jest polem WOLNOTEKSTOWYM, nie listą wyboru
+
+Inaczej niż `forma_opodatkowania`/`status_vat`/`czestotliwosc_jpk` w
+ekranie 21, `kod_tytulu` NIE jest zbiorem zamkniętym — `podatki.kody_
+tytulu` ma świadomie MAŁY słownik (dwa kody z opisem, reszta akceptowana
+bez opisu — `opis` zwraca `None`, nigdy błąd) i `podatki.ubezpieczenie
+.zapisz_okres` normalizuje DOWOLNY sześciocyfrowy zapis. Rozwijana lista
+tutaj zawężałaby właściciela do dwóch kodów z rozporządzenia, które ma
+kilkadziesiąt pozycji — pole tekstowe, walidacja formatu po stronie
+usług (`ValueError` nienormalizowalnego zapisu przechodzi przez router
+bez zmian).
+
+`rola` (`ROLE`), `podstawa_zdrowotnej` (`PODSTAWY_ZDROWOTNEJ`),
+`zakres_skladek` (`SKLADKI`, WIELOKROTNEGO wyboru — lista zaznaczalna,
+nie pojedynczy `QComboBox`) i `rodzaj` ulgi (`RODZAJE_ULG`) SĄ zbiorami
+zamkniętymi w `podatki/ubezpieczenie.py` — te cztery idą jako listy
+wyboru, zgodnie z tym samym podziałem."""
+
+from __future__ import annotations
+
+from datetime import date
+
+from PySide6.QtCore import QDate, Qt
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QCheckBox,
+    QComboBox,
+    QDateEdit,
+    QDialog,
+    QDialogButtonBox,
+    QFormLayout,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QMessageBox,
+    QPushButton,
+    QScrollArea,
+    QStackedWidget,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.gui import polecenia, styl
+from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.powloka import (
+    Karta,
+    KafelekLiczby,
+    NakladkaZajetosci,
+    PustyStan,
+    STAN_INFORMACJA,
+    STAN_NIEZNANY,
+    naglowek_ekranu,
+    zastosuj_wyglad_tabeli,
+)
+from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.uslugi.podatki import OkresUbezpieczenia, ProfilUbezpieczonego, WpisHistorii
+
+_POL_DANE = "profile_ubezpieczeniowe_dane"
+_POL_DODAJ_PROFIL = "profile_ubezpieczeniowe_dodaj_profil"
+_POL_DODAJ_OKRES = "profile_ubezpieczeniowe_dodaj_okres"
+_POL_DODAJ_ULGE = "profile_ubezpieczeniowe_dodaj_ulge"
+_POL_HISTORIA = "profile_ubezpieczeniowe_historia"
+
+_KOLUMNY_OSOBY = ("Imię", "Nazwisko", "PESEL", "Rola", "Aktywny")
+_KOLUMNY_OKRESY = (
+    "Kod tytułu",
+    "Opis",
+    "Zakres składek",
+    "Podstawa zdrowotnej",
+    "Obowiązuje od",
+    "Obowiązuje do",
+    "Bieżący",
+)
+_KOLUMNY_ULGI = ("Rodzaj", "Obowiązuje od", "Obowiązuje do", "Podstawa prawna")
+
+# Stan 3
+#: dwóch tabel ZALEŻNYCH od zaznaczenia w tabeli wyżej. Ich pustka ma tu
+#: DWIE różne przyczyny, a bez zdania wygląda tak samo: albo nic nie jest
+#: zaznaczone (te dwa zdania), albo zaznaczone jest, tylko nie ma pod nim
+#: wierszy („Ta osoba nie ma jeszcze…" / „Ten okres nie ma jeszcze…"
+#: w `_wypelnij_okresy`/`_wypelnij_ulgi`).  rysuje
+#: hierarchię osoba -> okres -> ulga, więc gołą ramką NIE wolno mówić
+#: „sprawdzone i puste" o czymś, czego właściciel jeszcze nie wybrał.
+_ZDANIE_OKRESY_BEZ_ZAZNACZENIA = (
+    "Zaznacz osobę w tabeli „Ubezpieczeni”, żeby zobaczyć jej okresy "
+    "ubezpieczenia."
+)
+_ZDANIE_ULGI_BEZ_ZAZNACZENIA = (
+    "Zaznacz okres w tabeli „Okresy ubezpieczenia” wyżej, żeby zobaczyć "
+    "jego ulgi i preferencje."
+)
+
+#: Stan 3 po przełączeniu podmiotu. Ten ekran NIE jest odświeżany kaskadą
+#: `okno_glowne.py::_odswiez_dane` (sprawdzone: nie ma go na tamtej
+#: liście) i `_podmiot_zmieniony` niczego nie zleca — dane nowego podmiotu
+#: przyjdą dopiero po kliknięciu „Pokaż". Pułapka: napisać tu „Brak
+#: profili" znaczyłoby „sprawdzone i puste" o czymś, czego program nawet
+#: nie próbował odczytać.
+_ZDANIE_PO_ZMIANIE_PODMIOTU = (
+    "Podmiot został przełączony — kliknij „Pokaż”, żeby wczytać profile "
+    "ubezpieczeniowe nowego podmiotu."
+)
+
+#: Cztery zbiory zamknięte `podatki.ubezpieczenie.{ROLE,PODSTAWY_
+#: ZDROWOTNEJ,SKLADKI,RODZAJE_ULG}` — (wartość zapisywana, etykieta).
+#: `kod_tytulu` CELOWO nie jest tutaj (patrz docstring modułu).
+_ROLE: tuple[tuple[str, str], ...] = (
+    ("wlasciciel", "Właściciel"),
+    ("osoba_wspolpracujaca", "Osoba współpracująca"),
+    ("pracownik", "Pracownik"),
+)
+_PODSTAWY_ZDROWOTNEJ: tuple[tuple[str, str], ...] = (
+    ("dochod", "Dochód"),
+    ("przychod", "Przychód"),
+    ("ryczalt", "Ryczałt"),
+)
+_SKLADKI: tuple[tuple[str, str], ...] = (
+    ("emerytalne", "Emerytalne"),
+    ("rentowe", "Rentowe"),
+    ("wypadkowe", "Wypadkowe"),
+    ("chorobowe", "Chorobowe"),
+    ("zdrowotne", "Zdrowotne"),
+)
+_RODZAJE_ULG: tuple[tuple[str, str], ...] = (
+    ("ulga_na_start", "Ulga na start"),
+    ("preferencyjne_skladki", "Preferencyjne składki"),
+    ("maly_zus_plus", "Mały ZUS Plus"),
+)
+
+
+def _wypelnij_combo(combo: QComboBox, wartosci: tuple[tuple[str, str], ...]) -> None:
+    for wartosc, etykieta in wartosci:
+        combo.addItem(etykieta, userData=wartosc)
+
+
+def _etykieta_roli(rola: str) -> str:
+    for wartosc, etykieta in _ROLE:
+        if wartosc == rola:
+            return etykieta
+    return rola
+
+
+# Kafelek KPI współdzielony
+#: — była tu prywatna kopia, patrz `screens/kontrahenci.py` dla tego
+#: samego usunięcia i uzasadnienia.
+
+
+def _owin(uklad: QHBoxLayout) -> QWidget:
+    """Owija poziomy pasek kontrolek w `QWidget`, żeby dało się go dodać
+    do `Karta.dodaj` — patrz `screens/kontrahenci._owin`, ten sam powód."""
+    pojemnik = QWidget()
+    pojemnik.setLayout(uklad)
+    return pojemnik
+
+
+class _DataOpcjonalnaWidget(QWidget):
+    """`QDateEdit` + potwierdzenie „Bez daty końca (okres otwarty)" —
+    para pól powtórzona w dwóch dialogach niżej (okres, ulga), bo oba
+    mają `obowiazuje_do: date | None`. Domyślnie ODZNACZONE (data
+    wypełniona), żeby przypadkowe kliknięcie Ok nie stworzyło cichym
+    trybem okresu bezterminowego — właściciel musi świadomie zaznaczyć
+    checkbox, żeby zostawić pole puste."""
+
+    def __init__(self, poczatkowa: QDate, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._data = QDateEdit(poczatkowa)
+        self._data.setCalendarPopup(True)
+        self._otwarty = QCheckBox("Bez daty końca (okres otwarty)")
+        self._otwarty.toggled.connect(lambda zaznaczony: self._data.setEnabled(not zaznaczony))
+
+        uklad = QHBoxLayout(self)
+        uklad.setContentsMargins(0, 0, 0, 0)
+        uklad.addWidget(self._data)
+        uklad.addWidget(self._otwarty)
+
+    def wartosc_tekst(self) -> str | None:
+        return None if self._otwarty.isChecked() else self._data.date().toString("yyyy-MM-dd")
+
+
+class _ProfilUbezpieczonegoDialog(QDialog):
+    """„+ Dodaj profil ubezpieczonego" — zakłada TYLKO osobę,
+    bez okresu; PESEL wpisany tutaj nigdy nie wraca z powrotem do okna
+    (patrz `ProfilUbezpieczonego.pesel_zamaskowany`)."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Dodaj profil ubezpieczonego")
+
+        self._imie = QLineEdit()
+        self._nazwisko = QLineEdit()
+        self._pesel = QLineEdit()
+        self._pesel.setPlaceholderText("11 cyfr")
+        self._rola = QComboBox()
+        _wypelnij_combo(self._rola, _ROLE)
+
+        uklad_formularza = QFormLayout()
+        uklad_formularza.addRow("Imię:", self._imie)
+        uklad_formularza.addRow("Nazwisko:", self._nazwisko)
+        uklad_formularza.addRow("PESEL:", self._pesel)
+        uklad_formularza.addRow("Rola:", self._rola)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self._sprobuj_zaakceptowac)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(uklad_formularza)
+        uklad.addWidget(przyciski)
+
+    def _sprobuj_zaakceptowac(self) -> None:
+        brakujace = []
+        if not self._imie.text().strip():
+            brakujace.append("imię")
+        if not self._nazwisko.text().strip():
+            brakujace.append("nazwisko")
+        if not self._pesel.text().strip():
+            brakujace.append("PESEL")
+        if brakujace:
+            QMessageBox.warning(self, "Brak danych", "Uzupełnij: " + ", ".join(brakujace) + ".")
+            return
+        self.accept()
+
+    def imie(self) -> str:
+        return self._imie.text().strip()
+
+    def nazwisko(self) -> str:
+        return self._nazwisko.text().strip()
+
+    def pesel(self) -> str:
+        return self._pesel.text().strip()
+
+    def rola(self) -> str:
+        return str(self._rola.currentData())
+
+
+class _OkresUbezpieczeniaDialog(QDialog):
+    """„+ Dodaj okres ubezpieczenia" — dla JUŻ istniejącej
+    osoby (`ubezpieczony_id` przekazane z zewnątrz, nie zbierane tutaj).
+    `kod_tytulu` wolnotekstowy, `zakres_skladek` lista zaznaczalna
+    WIELOKROTNEGO wyboru — patrz docstring modułu."""
+
+    def __init__(self, opis_osoby: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(f"Dodaj okres ubezpieczenia — {opis_osoby}")
+
+        self._kod_tytulu = QLineEdit()
+        self._kod_tytulu.setPlaceholderText("np. 05 11 00")
+
+        self._lista_skladek = QListWidget()
+        self._lista_skladek.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        for wartosc, etykieta in _SKLADKI:
+            pozycja = QListWidgetItem(etykieta)
+            pozycja.setData(Qt.ItemDataRole.UserRole, wartosc)
+            pozycja.setFlags(pozycja.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            pozycja.setCheckState(Qt.CheckState.Unchecked)
+            self._lista_skladek.addItem(pozycja)
+
+        self._podstawa_zdrowotnej = QComboBox()
+        _wypelnij_combo(self._podstawa_zdrowotnej, _PODSTAWY_ZDROWOTNEJ)
+
+        self._obowiazuje_od = QDateEdit(QDate.currentDate())
+        self._obowiazuje_od.setCalendarPopup(True)
+        self._obowiazuje_do = _DataOpcjonalnaWidget(QDate.currentDate())
+
+        uklad_formularza = QFormLayout()
+        uklad_formularza.addRow("Kod tytułu ubezpieczenia:", self._kod_tytulu)
+        uklad_formularza.addRow("Zakres składek:", self._lista_skladek)
+        uklad_formularza.addRow("Podstawa składki zdrowotnej:", self._podstawa_zdrowotnej)
+        uklad_formularza.addRow("Obowiązuje od:", self._obowiazuje_od)
+        uklad_formularza.addRow("Obowiązuje do:", self._obowiazuje_do)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self._sprobuj_zaakceptowac)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(uklad_formularza)
+        uklad.addWidget(przyciski)
+
+    def _sprobuj_zaakceptowac(self) -> None:
+        if not self._kod_tytulu.text().strip():
+            QMessageBox.warning(self, "Brak danych", "Podaj kod tytułu ubezpieczenia.")
+            return
+        if not self.zakres_skladek():
+            QMessageBox.warning(
+                self, "Brak danych", "Zaznacz przynajmniej jeden rodzaj składki."
+            )
+            return
+        self.accept()
+
+    def kod_tytulu(self) -> str:
+        return self._kod_tytulu.text().strip()
+
+    def zakres_skladek(self) -> tuple[str, ...]:
+        wybrane = []
+        for i in range(self._lista_skladek.count()):
+            pozycja = self._lista_skladek.item(i)
+            if pozycja.checkState() == Qt.CheckState.Checked:
+                wybrane.append(str(pozycja.data(Qt.ItemDataRole.UserRole)))
+        return tuple(wybrane)
+
+    def podstawa_zdrowotnej(self) -> str:
+        return str(self._podstawa_zdrowotnej.currentData())
+
+    def obowiazuje_od_tekst(self) -> str:
+        return self._obowiazuje_od.date().toString("yyyy-MM-dd")
+
+    def obowiazuje_do_tekst(self) -> str | None:
+        return self._obowiazuje_do.wartosc_tekst()
+
+
+class _UlgaDialog(QDialog):
+    """„+ Dodaj ulgę" — dla JUŻ istniejącego okresu
+    (`okres_ubezpieczenia_id` przekazane z zewnątrz)."""
+
+    def __init__(self, opis_okresu: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(f"Dodaj ulgę składkową — {opis_okresu}")
+
+        self._rodzaj = QComboBox()
+        _wypelnij_combo(self._rodzaj, _RODZAJE_ULG)
+        self._obowiazuje_od = QDateEdit(QDate.currentDate())
+        self._obowiazuje_od.setCalendarPopup(True)
+        self._obowiazuje_do = _DataOpcjonalnaWidget(QDate.currentDate())
+        self._podstawa_prawna = QLineEdit()
+        self._podstawa_prawna.setPlaceholderText("np. art. 18 ust. 1 ustawy — Prawo przedsiębiorców")
+
+        uklad_formularza = QFormLayout()
+        uklad_formularza.addRow("Rodzaj:", self._rodzaj)
+        uklad_formularza.addRow("Obowiązuje od:", self._obowiazuje_od)
+        uklad_formularza.addRow("Obowiązuje do:", self._obowiazuje_do)
+        uklad_formularza.addRow("Podstawa prawna:", self._podstawa_prawna)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self._sprobuj_zaakceptowac)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(uklad_formularza)
+        uklad.addWidget(przyciski)
+
+    def _sprobuj_zaakceptowac(self) -> None:
+        if not self._podstawa_prawna.text().strip():
+            QMessageBox.warning(self, "Brak danych", "Podaj podstawę prawną.")
+            return
+        self.accept()
+
+    def rodzaj(self) -> str:
+        return str(self._rodzaj.currentData())
+
+    def obowiazuje_od_tekst(self) -> str:
+        return self._obowiazuje_od.date().toString("yyyy-MM-dd")
+
+    def obowiazuje_do_tekst(self) -> str | None:
+        return self._obowiazuje_do.wartosc_tekst()
+
+    def podstawa_prawna(self) -> str:
+        return self._podstawa_prawna.text().strip()
+
+
+class EkranProfileUbezpieczeniowe(QWidget):
+    def __init__(self, cfg: Konfiguracja, watek: WatekBazy, parent=None) -> None:
+        super().__init__(parent)
+        self._cfg = cfg
+        self._watek = watek
+        self._kontekst = PowlokaEkranu(
+            self, watek, cfg.firma_nip, self._podmiot_zmieniony
+        )
+        self._profile: tuple[ProfilUbezpieczonego, ...] = ()
+
+        self._naglowek = naglowek_ekranu("Kartoteki — Profile ubezpieczeniowe")
+
+        # zasłona zajętości — rodzic `self` (żyje tak
+        # długo jak ekran), wzorzec `bank.py::NakladkaZajetosci`.
+        self._zaslona = NakladkaZajetosci(self)
+
+        # Kafelki KPI — cztery liczby, które ten ekran i tak już liczy z
+        # `self._profile` (patrz `_odswiez_kafelki`), wyniesione nad
+        # tabele tak jak makieta `ekran-21-profile-ubezpieczeniowe.png`
+        # rysuje pasek kafelków.
+        self._kafelek_osoby = KafelekLiczby("Ubezpieczonych", "kartoteki", styl.AKCENT)
+        self._kafelek_aktywni = KafelekLiczby("Aktywnych", "sukces", styl.SUKCES)
+        self._kafelek_bez_okresu = KafelekLiczby(
+            "Bez okresu ubezpieczenia", "ostrzezenie", styl.OSTRZEZENIE
+        )
+        self._kafelek_okresy_otwarte = KafelekLiczby(
+            "Okresów otwartych (wszyscy)", "oczekuje", styl.TEKST_DRUGORZEDNY
+        )
+
+        self._pole_na_dzien = QDateEdit(QDate.currentDate())
+        self._pole_na_dzien.setCalendarPopup(True)
+        self._przycisk_pokaz = QPushButton("Pokaż")
+        self._przycisk_pokaz.clicked.connect(self._pokaz)
+
+        pasek_na_dzien = QHBoxLayout()
+        pasek_na_dzien.addWidget(QLabel("Widok na dzień:"))
+        pasek_na_dzien.addWidget(self._pole_na_dzien)
+        pasek_na_dzien.addWidget(self._przycisk_pokaz)
+        pasek_na_dzien.addStretch()
+
+        # ---: osoby ubezpieczone ---
+        self._tabela_osoby = QTableWidget(0, len(_KOLUMNY_OSOBY))
+        self._tabela_osoby.setHorizontalHeaderLabels(_KOLUMNY_OSOBY)
+        zastosuj_wyglad_tabeli(self._tabela_osoby)
+        self._tabela_osoby.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self._tabela_osoby.horizontalHeader().setSectionResizeMode(
+            1, QHeaderView.ResizeMode.Stretch
+        )
+        self._tabela_osoby.selectionModel().selectionChanged.connect(
+            self._selekcja_osoby_zmieniona
+        )
+        # `_werdykt_osoby` NIE trafia już do układu (patrz `_pusty_osoby`
+        # niżej) — zostaje jako WARUNEK CZEKANIA testów tego ekranu
+        # (`_pokaz_i_czekaj` czeka, aż przestanie być pusta), więc jego
+        # `.setText` MUSI zostać wywoływane dokładnie tam, gdzie
+        # dziś, mimo że sam label nie jest już renderowany.
+        self._werdykt_osoby = QLabel()
+        self._werdykt_osoby.setWordWrap(True)
+        # `TOKENS.json` (`empty_table_replaced_by_guidance`): stan pusty
+        # (czy to „jeszcze nie pokazano", czy to „pokazano i nic nie ma")
+        # zastępuje tabelę `_pusty_osoby`, nie zdaniem pod nią.
+        self._pusty_osoby = PustyStan(stan=STAN_INFORMACJA, ilustracja="pusty-dokumenty")
+        self._stos_osoby = QStackedWidget()
+        self._stos_osoby.addWidget(self._tabela_osoby)
+        self._stos_osoby.addWidget(self._pusty_osoby)
+        self._przycisk_dodaj_profil = QPushButton("+ Dodaj profil ubezpieczonego…")
+        self._przycisk_dodaj_profil.setProperty("rola", "glowny")
+        self._przycisk_dodaj_profil.clicked.connect(self._dodaj_profil)
+        self._przycisk_historia = QPushButton("Pokaż pełną historię…")
+        self._przycisk_historia.setEnabled(False)
+        self._przycisk_historia.clicked.connect(self._pokaz_historie)
+
+        karta_osoby = Karta("Ubezpieczeni")
+        karta_osoby.dodaj(self._stos_osoby)
+        pasek_osoby = QHBoxLayout()
+        pasek_osoby.addWidget(self._przycisk_dodaj_profil)
+        pasek_osoby.addWidget(self._przycisk_historia)
+        pasek_osoby.addStretch()
+        karta_osoby.dodaj(_owin(pasek_osoby))
+
+        # ---: okresy ubezpieczenia osoby zaznaczonej wyżej ---
+        self._tabela_okresy = QTableWidget(0, len(_KOLUMNY_OKRESY))
+        self._tabela_okresy.setHorizontalHeaderLabels(_KOLUMNY_OKRESY)
+        zastosuj_wyglad_tabeli(self._tabela_okresy)
+        self._tabela_okresy.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self._tabela_okresy.selectionModel().selectionChanged.connect(
+            self._selekcja_okresu_zmieniona
+        )
+        self._przycisk_dodaj_okres = QPushButton("+ Dodaj okres ubezpieczenia…")
+        self._przycisk_dodaj_okres.setEnabled(False)
+        self._przycisk_dodaj_okres.clicked.connect(self._dodaj_okres)
+        self._werdykt_okresy = QLabel()
+        self._werdykt_okresy.setWordWrap(True)
+
+        karta_okresy = Karta("Okresy ubezpieczenia (zaznaczonej osoby)")
+        karta_okresy.dodaj(self._tabela_okresy)
+        karta_okresy.dodaj(self._werdykt_okresy)
+        pasek_okresy = QHBoxLayout()
+        pasek_okresy.addWidget(self._przycisk_dodaj_okres)
+        pasek_okresy.addStretch()
+        karta_okresy.dodaj(_owin(pasek_okresy))
+
+        # ---: ulgi zaznaczonego okresu ---
+        self._tabela_ulgi = QTableWidget(0, len(_KOLUMNY_ULGI))
+        self._tabela_ulgi.setHorizontalHeaderLabels(_KOLUMNY_ULGI)
+        zastosuj_wyglad_tabeli(self._tabela_ulgi)
+        self._przycisk_dodaj_ulge = QPushButton("+ Dodaj ulgę…")
+        self._przycisk_dodaj_ulge.setEnabled(False)
+        self._przycisk_dodaj_ulge.clicked.connect(self._dodaj_ulge)
+        self._werdykt_ulgi = QLabel()
+        self._werdykt_ulgi.setWordWrap(True)
+
+        karta_ulgi = Karta("Ulgi i preferencje (zaznaczonego okresu)")
+        karta_ulgi.dodaj(self._tabela_ulgi)
+        karta_ulgi.dodaj(self._werdykt_ulgi)
+        pasek_ulgi = QHBoxLayout()
+        pasek_ulgi.addWidget(self._przycisk_dodaj_ulge)
+        pasek_ulgi.addStretch()
+        karta_ulgi.dodaj(_owin(pasek_ulgi))
+
+        kafelki = QHBoxLayout()
+        kafelki.setSpacing(styl.ODSTEP_M)
+        for kafelek in (
+            self._kafelek_osoby,
+            self._kafelek_aktywni,
+            self._kafelek_bez_okresu,
+            self._kafelek_okresy_otwarte,
+        ):
+            kafelki.addWidget(kafelek)
+
+        tresc = QWidget()
+        uklad_tresci = QVBoxLayout(tresc)
+        uklad_tresci.setSpacing(styl.ODSTEP_L)
+        uklad_tresci.addWidget(self._naglowek)
+        uklad_tresci.addLayout(kafelki)
+        uklad_tresci.addLayout(pasek_na_dzien)
+        uklad_tresci.addWidget(karta_osoby)
+        uklad_tresci.addWidget(karta_okresy)
+        uklad_tresci.addWidget(karta_ulgi)
+
+        # Obszar przewijania — patrz `screens/kontrahenci.py`, ten sam
+        # powód: trzy karty ze swoimi tabelami razem przerastają
+        # `1180 × 820`.
+        przewijanie = QScrollArea()
+        przewijanie.setWidget(tresc)
+        przewijanie.setWidgetResizable(True)
+        przewijanie.setFrameShape(QScrollArea.Shape.NoFrame)
+
+        uklad = QVBoxLayout(self)
+        uklad.setContentsMargins(0, 0, 0, 0)
+        uklad.addWidget(przewijanie)
+
+        self._watek.wynik_gotowy.connect(self._wynik_gotowy)
+        router = self._watek.router_bledow
+        for id_polecenia in (
+            _POL_DANE,
+            _POL_DODAJ_PROFIL,
+            _POL_DODAJ_OKRES,
+            _POL_DODAJ_ULGE,
+            _POL_HISTORIA,
+        ):
+            router.zarejestruj(id_polecenia, self._blad)
+
+        # Dopiero TERAZ, po `connect`/rejestracji routera — patrz.
+        self._pokaz()
+
+    # --- pobieranie danych ---
+
+    def _pokaz(self) -> None:
+        na_dzien = date.fromisoformat(self._pole_na_dzien.date().toString("yyyy-MM-dd"))
+        self._ustaw_zajety(True)
+        # Stan 1 (Ładowanie) zostaje tu NIENAZWANY i to jest świadome:
+        # pilnuje go `_ustaw_zajety` (wyłączone przyciski i pole daty), a
+        # kontraktowe „Wczytywanie profili…" nie
+        # należy do, która domyka wyłącznie stany 3 i 4.
+        # Odnotowane, żeby następny czytelnik nie wziął braku tego zdania
+        # za przeoczenie: `_werdykt_osoby` jest dziś WARUNKIEM CZEKANIA
+        # testów tego ekranu (`_pokaz_i_czekaj` czeka, aż przestanie być
+        # pusta), więc dopisanie zdania przy ZLECANIU wymaga najpierw
+        # przepisania tamtego warunku na sygnał wątku.
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_DANE,
+            polecenia.pobierz_dane_profili_ubezpieczeniowych,
+            na_dzien=na_dzien,
+        )
+
+    def _podmiot_zmieniony(self, entity_id: str) -> None:
+        """Przełączenie podmiotu czyści trzy tabele NATYCHMIAST i pisze w
+        każdej zdanie mówiące, CZEGO brakuje — nie zostawia trzech gołych
+        ramek. Trzy różne zdania, bo
+        trzy różne przyczyny pustki: górna tabela czeka na kliknięcie
+        „Pokaż" (ten ekran nie jest w kaskadzie `_odswiez_dane`), dwie
+        niższe czekają na zaznaczenie w tabeli wyżej.
+
+        metoda woła `_ustaw_stan_
+        przyciskow` niżej, NIE `_ustaw_zajety(False)` — zlecenie w
+        locie z opuszczonego podmiotu (np. klik „Pokaż” tuż przed
+        przełączeniem) nigdy nie wróci na ten ekran (`_kontekst.przyjmij`
+        odrzuci je jako zaległe), więc bez jawnego `ukryj` tutaj
+        zasłona zostałaby stanem NA STAŁE. Wzorzec: `bank.py::
+        _podmiot_zmieniony`."""
+        self._zaslona.ukryj()
+        self._profile = ()
+        self._tabela_osoby.setRowCount(0)
+        self._tabela_okresy.setRowCount(0)
+        self._tabela_ulgi.setRowCount(0)
+        self._werdykt_osoby.setText(_ZDANIE_PO_ZMIANIE_PODMIOTU)
+        self._pusty_osoby.ustaw(
+            STAN_INFORMACJA, "pusty-dokumenty", naglowek=_ZDANIE_PO_ZMIANIE_PODMIOTU
+        )
+        self._stos_osoby.setCurrentWidget(self._pusty_osoby)
+        self._werdykt_okresy.setText(_ZDANIE_OKRESY_BEZ_ZAZNACZENIA)
+        self._werdykt_ulgi.setText(_ZDANIE_ULGI_BEZ_ZAZNACZENIA)
+        for kafelek in (
+            self._kafelek_osoby,
+            self._kafelek_aktywni,
+            self._kafelek_bez_okresu,
+            self._kafelek_okresy_otwarte,
+        ):
+            kafelek.ustaw_nieznana()
+        self._ustaw_stan_przyciskow()
+
+    # --- routing wyników ---
+
+    def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        if id_polecenia == _POL_DANE:
+            self._ustaw_zajety(False)
+            self._pokaz_dane(wynik)  # type: ignore[arg-type]
+        elif id_polecenia in (_POL_DODAJ_PROFIL, _POL_DODAJ_OKRES, _POL_DODAJ_ULGE):
+            self._ustaw_zajety(False)
+            self._pokaz()
+        elif id_polecenia == _POL_HISTORIA:
+            self._ustaw_zajety(False)
+            self._pokaz_historie_wynik(wynik)  # type: ignore[arg-type]
+
+    def _pokaz_dane(self, profile: tuple[ProfilUbezpieczonego, ...]) -> None:
+        # Zaznaczenie zapamiętane PRZED przebudową — po `id`, nie po
+        # indeksie wiersza (`lista_ubezpieczonych` sortuje po nazwisku,
+        # nowa osoba może wsunąć się w środek). Bez tego „Dodaj okres…"/
+        # „Dodaj ulgę…” gubiłyby zaznaczenie po każdym własnym
+        # odświeżeniu — właściciel musiałby ponownie klikać osobę i
+        # okres PO KAŻDYM dodaniu kolejnego okresu/ulgi tej samej osobie.
+        _osoba_przed = self._zaznaczona_osoba()
+        _okres_przed = self._zaznaczony_okres()
+        zaznaczona_osoba_id = _osoba_przed.id if _osoba_przed is not None else None
+        zaznaczony_okres_id = _okres_przed.id if _okres_przed is not None else None
+
+        self._profile = profile
+        self._tabela_osoby.setRowCount(len(profile))
+        for wiersz, osoba in enumerate(profile):
+            self._tabela_osoby.setItem(wiersz, 0, QTableWidgetItem(osoba.imie))
+            self._tabela_osoby.setItem(wiersz, 1, QTableWidgetItem(osoba.nazwisko))
+            self._tabela_osoby.setItem(wiersz, 2, QTableWidgetItem(osoba.pesel_zamaskowany))
+            self._tabela_osoby.setItem(wiersz, 3, QTableWidgetItem(_etykieta_roli(osoba.rola)))
+            self._tabela_osoby.setItem(
+                wiersz, 4, QTableWidgetItem("Tak" if osoba.aktywny else "Nie")
+            )
+
+        if not profile:
+            _tekst_pusty = (
+                "Brak profili ubezpieczeniowych. Program nie zna kodu tytułu "
+                "ubezpieczenia ani okresu podlegania i odmówi wyliczenia "
+                "składki, dopóki nie dodasz profilu."
+            )
+            # Zdanie musi trafić do `_werdykt_osoby` (warunek czekania
+            # testów, patrz komentarz przy jego konstrukcji) I do
+            # `_pusty_osoby` (co realnie widzi właściciel).
+            self._werdykt_osoby.setText(_tekst_pusty)
+            self._pusty_osoby.ustaw(
+                STAN_INFORMACJA,
+                "pusty-dokumenty",
+                naglowek="Brak profili ubezpieczeniowych",
+                opis=(
+                    "Program nie zna kodu tytułu ubezpieczenia ani okresu "
+                    "podlegania i odmówi wyliczenia składki, dopóki nie "
+                    "dodasz profilu."
+                ),
+            )
+            self._stos_osoby.setCurrentWidget(self._pusty_osoby)
+        else:
+            self._werdykt_osoby.setText("")
+            self._stos_osoby.setCurrentWidget(self._tabela_osoby)
+
+        self._odswiez_kafelki(profile)
+
+        # Zaznaczenie odtwarzane WPROST, nie przez sygnał `selectionChanged`
+        # — `QTableWidget.selectRow` na wierszu, który już był zaznaczony
+        # (typowy przypadek: „Dodaj okres…”/„Dodaj ulgę…” dla TEJ SAMEJ
+        # osoby, gdzie indeks 0 zostaje indeksem 0), nie emituje sygnału,
+        # bo Qt pomija emisję, gdy nowe zaznaczenie jest identyczne ze
+        # starym. Poleganie na samym sygnale zostawiłoby `_tabela_okresy`/
+        # `_tabela_ulgi` z DANYMI SPRZED odświeżenia mimo poprawnego
+        # `self._profile` — mutacja, która by to złapała: przywrócenie
+        # samego `selectRow` bez jawnego wywołania niżej zostawiłoby
+        # dane sprzed odświeżenia, mimo poprawnego zapisu w bazie.
+        wiersz_osoby = None
+        if zaznaczona_osoba_id is not None:
+            for wiersz, osoba in enumerate(profile):
+                if osoba.id == zaznaczona_osoba_id:
+                    wiersz_osoby = wiersz
+                    break
+
+        if wiersz_osoby is not None:
+            self._tabela_osoby.blockSignals(True)
+            self._tabela_osoby.selectRow(wiersz_osoby)
+            self._tabela_osoby.blockSignals(False)
+            self._przycisk_historia.setEnabled(True)
+            self._wypelnij_okresy(profile[wiersz_osoby], zaznacz_okres_id=zaznaczony_okres_id)
+        else:
+            self._tabela_osoby.clearSelection()
+            self._przycisk_historia.setEnabled(False)
+            self._wypelnij_okresy(None)
+
+    def _odswiez_kafelki(self, profile: tuple[ProfilUbezpieczonego, ...]) -> None:
+        aktywni = sum(1 for o in profile if o.aktywny)
+        bez_okresu = sum(1 for o in profile if not o.okresy)
+        okresy_otwarte = sum(
+            1 for o in profile for okres in o.okresy if okres.obowiazuje_do is None
+        )
+        self._kafelek_osoby.ustaw(str(len(profile)))
+        self._kafelek_aktywni.ustaw(str(aktywni))
+        self._kafelek_bez_okresu.ustaw(str(bez_okresu))
+        self._kafelek_okresy_otwarte.ustaw(str(okresy_otwarte))
+
+    def _pokaz_historie_wynik(self, historia: tuple[WpisHistorii, ...]) -> None:
+        if not historia:
+            QMessageBox.information(
+                self, "Historia profilu", "Brak wpisów historii dla tej osoby."
+            )
+            return
+        tresc = []
+        for wpis in historia:
+            linia = f"{wpis.ts}  {wpis.operacja}"
+            if wpis.dane_po:
+                linia += f"\n    {wpis.dane_po}"
+            tresc.append(linia)
+        QMessageBox.information(self, "Historia profilu", "\n\n".join(tresc))
+
+    def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        #: `_wynik_gotowy` wyżej ma tę zapadkę, `_blad` jej nie
+        # miała — błąd zaległego zlecenia (z podmiotu, który właściciel
+        # już opuścił) pokazywałby okno komunikatu opisujące podmiot,
+        # który nie jest już na ekranie.
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        self._ustaw_zajety(False)
+        pokaz_blad_domenowy(self, wyjatek)
+
+    # --- selekcja i stan przycisków ---
+
+    def _zaznaczona_osoba(self) -> ProfilUbezpieczonego | None:
+        indeksy = self._tabela_osoby.selectionModel().selectedRows()
+        if not indeksy:
+            return None
+        wiersz = indeksy[0].row()
+        return self._profile[wiersz] if wiersz < len(self._profile) else None
+
+    def _zaznaczony_okres(self) -> OkresUbezpieczenia | None:
+        osoba = self._zaznaczona_osoba()
+        if osoba is None:
+            return None
+        indeksy = self._tabela_okresy.selectionModel().selectedRows()
+        if not indeksy:
+            return None
+        wiersz = indeksy[0].row()
+        return osoba.okresy[wiersz] if wiersz < len(osoba.okresy) else None
+
+    def _selekcja_osoby_zmieniona(self) -> None:
+        """Podłączone pod sygnał `selectionChanged` tabeli osób — klik
+        właściciela, nie odświeżenie po mutacji (to idzie przez
+        `_pokaz_dane` -> `_wypelnij_okresy` WPROST, patrz tamten
+        docstring)."""
+        osoba = self._zaznaczona_osoba()
+        self._przycisk_historia.setEnabled(osoba is not None)
+        self._wypelnij_okresy(osoba)
+
+    def _selekcja_okresu_zmieniona(self) -> None:
+        """Podłączone pod sygnał `selectionChanged` tabeli okresów —
+        klik właściciela, ten sam podział co `_selekcja_osoby_zmieniona`
+        wyżej."""
+        self._wypelnij_ulgi(self._zaznaczony_okres())
+
+    def _wypelnij_okresy(
+        self, osoba: ProfilUbezpieczonego | None, *, zaznacz_okres_id: int | None = None
+    ) -> None:
+        """Przemalowanie tabeli okresów dla `osoba` — wołane WPROST
+        (z `_pokaz_dane` po odświeżeniu i z `_selekcja_osoby_zmieniona`
+        po kliku), nigdy pośrednio przez sam sygnał `selectRow`, bo Qt
+        nie emituje `selectionChanged`, gdy nowe zaznaczenie jest
+        identyczne ze starym (patrz `_pokaz_dane`)."""
+        self._przycisk_dodaj_okres.setEnabled(osoba is not None)
+        self._tabela_okresy.setRowCount(0)
+        if osoba is None:
+            self._werdykt_okresy.setText(_ZDANIE_OKRESY_BEZ_ZAZNACZENIA)
+            self._wypelnij_ulgi(None)
+            return
+        self._tabela_okresy.setRowCount(len(osoba.okresy))
+        for wiersz, okres in enumerate(osoba.okresy):
+            self._tabela_okresy.setItem(wiersz, 0, QTableWidgetItem(okres.kod_tytulu))
+            self._tabela_okresy.setItem(wiersz, 1, QTableWidgetItem(okres.kod_tytulu_opis))
+            self._tabela_okresy.setItem(
+                wiersz, 2, QTableWidgetItem(", ".join(okres.zakres_skladek))
+            )
+            self._tabela_okresy.setItem(
+                wiersz, 3, QTableWidgetItem(okres.podstawa_zdrowotnej)
+            )
+            self._tabela_okresy.setItem(
+                wiersz, 4, QTableWidgetItem(okres.obowiazuje_od.isoformat())
+            )
+            self._tabela_okresy.setItem(
+                wiersz,
+                5,
+                QTableWidgetItem(okres.obowiazuje_do.isoformat() if okres.obowiazuje_do else "nadal"),
+            )
+            self._tabela_okresy.setItem(
+                wiersz, 6, QTableWidgetItem("Bieżący" if okres.biezacy else "")
+            )
+
+        if not osoba.okresy:
+            # Stan 3 z zaznaczoną osobą — inna przyczyna pustki niż brak
+            # zaznaczenia wyżej, więc inne zdanie, i takie, które PROWADZI
+            # DO AKCJI (`32_` rozdz. 3: „zdanie prowadzące do akcji, nie
+            # «0 wyników»"). Skutek nazwany wprost, bo jest dotkliwy:
+            # bez okresu `podatki.ubezpieczenie.obowiazujacy_okres` nie ma
+            # czego zwrócić i wyliczenie składki odmawia.
+            self._werdykt_okresy.setText(
+                "Ta osoba nie ma jeszcze żadnego okresu ubezpieczenia — dodaj go "
+                "przyciskiem „+ Dodaj okres ubezpieczenia…”, inaczej program nie zna "
+                "kodu tytułu i odmówi wyliczenia składki za ten miesiąc."
+            )
+        else:
+            self._werdykt_okresy.setText("")
+
+        wiersz_okresu = None
+        if zaznacz_okres_id is not None:
+            for wiersz, okres in enumerate(osoba.okresy):
+                if okres.id == zaznacz_okres_id:
+                    wiersz_okresu = wiersz
+                    break
+
+        if wiersz_okresu is not None:
+            self._tabela_okresy.blockSignals(True)
+            self._tabela_okresy.selectRow(wiersz_okresu)
+            self._tabela_okresy.blockSignals(False)
+            self._wypelnij_ulgi(osoba.okresy[wiersz_okresu])
+        else:
+            self._tabela_okresy.clearSelection()
+            self._wypelnij_ulgi(None)
+
+    def _wypelnij_ulgi(self, okres: OkresUbezpieczenia | None) -> None:
+        """Przemalowanie tabeli ulg dla `okres` — sam liść hierarchii,
+        nie ma czego dalej odtwarzać po nim."""
+        self._przycisk_dodaj_ulge.setEnabled(okres is not None)
+        self._tabela_ulgi.setRowCount(0)
+        if okres is None:
+            self._werdykt_ulgi.setText(_ZDANIE_ULGI_BEZ_ZAZNACZENIA)
+            return
+        self._tabela_ulgi.setRowCount(len(okres.ulgi))
+        for wiersz, ulga in enumerate(okres.ulgi):
+            for kolumna, wartosc in enumerate(
+                (
+                    ulga.rodzaj,
+                    ulga.obowiazuje_od.isoformat(),
+                    ulga.obowiazuje_do.isoformat() if ulga.obowiazuje_do else "nadal",
+                    ulga.podstawa_prawna,
+                )
+            ):
+                self._tabela_ulgi.setItem(wiersz, kolumna, QTableWidgetItem(wartosc))
+        if not okres.ulgi:
+            self._werdykt_ulgi.setText(
+                "Ten okres nie ma jeszcze żadnej ulgi ani preferencji."
+            )
+        else:
+            self._werdykt_ulgi.setText("")
+
+    def _ustaw_stan_przyciskow(self, zajety: bool = False) -> None:
+        # CELOWO nie woła `_selekcja_osoby_zmieniona`/`_wypelnij_okresy`
+        # — te przemalowują tabele OD ZERA z `self._profile`, które w
+        # chwili `_ustaw_zajety(False)` (wołane TUŻ PRZED `_pokaz_dane`
+        # w `_wynik_gotowy`) jest jeszcze STARE. Pełne przemalowanie tu
+        # kasowałoby zaznaczenie okresu, które `_pokaz_dane` ma za
+        # moment odtworzyć z NOWYCH danych — mutacja, która by to
+        # złapała: przywrócenie wołania `_selekcja_osoby_zmieniona`
+        # tutaj powoduje zniknięcie właśnie dodanej ulgi z tabeli mimo
+        # poprawnego zapisu w bazie. Tu WYŁĄCZNIE stan przycisków,
+        # nigdy zawartość ani zaznaczenie tabel.
+        self._przycisk_pokaz.setEnabled(not zajety)
+        self._pole_na_dzien.setEnabled(not zajety)
+        self._przycisk_dodaj_profil.setEnabled(not zajety)
+        if zajety:
+            self._przycisk_historia.setEnabled(False)
+            self._przycisk_dodaj_okres.setEnabled(False)
+            self._przycisk_dodaj_ulge.setEnabled(False)
+        else:
+            osoba = self._zaznaczona_osoba()
+            self._przycisk_historia.setEnabled(osoba is not None)
+            self._przycisk_dodaj_okres.setEnabled(osoba is not None)
+            self._przycisk_dodaj_ulge.setEnabled(self._zaznaczony_okres() is not None)
+
+    def _ustaw_zajety(self, zajety: bool) -> None:
+        self._ustaw_stan_przyciskow(zajety)
+        if zajety:
+            self._zaslona.pokaz("Wczytywanie danych…")
+        else:
+            self._zaslona.ukryj()
+
+    # --- akcje ---
+
+    def _dodaj_profil(self) -> None:
+        dialog = _ProfilUbezpieczonegoDialog(parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_DODAJ_PROFIL,
+            polecenia.zapisz_profil_ubezpieczonego,
+            opis=f"Założenie profilu ubezpieczonego {dialog.imie()} {dialog.nazwisko()}.",
+            imie=dialog.imie(),
+            nazwisko=dialog.nazwisko(),
+            pesel=dialog.pesel(),
+            rola=dialog.rola(),
+        )
+
+    def _dodaj_okres(self) -> None:
+        osoba = self._zaznaczona_osoba()
+        if osoba is None:
+            return
+        dialog = _OkresUbezpieczeniaDialog(f"{osoba.imie} {osoba.nazwisko}", parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_DODAJ_OKRES,
+            polecenia.zapisz_okres_ubezpieczenia,
+            opis=f"Dodanie okresu ubezpieczenia dla {osoba.imie} {osoba.nazwisko}.",
+            ubezpieczony_id=osoba.id,
+            kod_tytulu=dialog.kod_tytulu(),
+            obowiazuje_od_tekst=dialog.obowiazuje_od_tekst(),
+            obowiazuje_do_tekst=dialog.obowiazuje_do_tekst(),
+            zakres_skladek=dialog.zakres_skladek(),
+            podstawa_zdrowotnej=dialog.podstawa_zdrowotnej(),
+        )
+
+    def _dodaj_ulge(self) -> None:
+        okres = self._zaznaczony_okres()
+        if okres is None:
+            return
+        dialog = _UlgaDialog(okres.kod_tytulu, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_DODAJ_ULGE,
+            polecenia.zapisz_ulge_skladkowa,
+            opis=f"Dodanie ulgi składkowej do okresu #{okres.id}.",
+            okres_ubezpieczenia_id=okres.id,
+            rodzaj=dialog.rodzaj(),
+            obowiazuje_od_tekst=dialog.obowiazuje_od_tekst(),
+            obowiazuje_do_tekst=dialog.obowiazuje_do_tekst(),
+            podstawa_prawna=dialog.podstawa_prawna(),
+        )
+
+    def _pokaz_historie(self) -> None:
+        osoba = self._zaznaczona_osoba()
+        if osoba is None:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_HISTORIA,
+            polecenia.pobierz_historie_ubezpieczenia,
+            osoba.id,
+        )

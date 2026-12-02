@@ -1,0 +1,524 @@
+"""Zamknięcie roku KPIR — zadanie: remanent końcowy na 31.12,
+walidacja kompletności (wszystkie miesiące zamknięte, oba remanenty
+obecne), blokada edycji roku, eksport, suma kontrolna, dochód roczny.
+
+Osobny plik obok `zamkniecie.py` (który obsługuje zamknięcie
+MIESIĄCA i jedyny wyjątek edycyjny — uzupełnienie kol. 3 — i którego
+AGENTS.md każe nie przepisywać). Ten moduł operuje o
+poziom wyżej: na całym ROKU, wymagając, żeby wszystkie jego miesiące
+były już zamknięte przez `zamkniecie.zamknij_miesiac`.
+
+Kierunek zależności: `kpir` NIE WOLNO zależeć od
+`podatki` ani `jpk` — dlatego `dochod_roczny` liczy dochód WYŁĄCZNIE
+z danych własnych KPIR (kol. 9-16 + remanenty), bez stawek podatkowych
+ani limitów odliczeń (to należy do `podatki`, który CZYTA ten moduł —
+`podatki/pit36l_roczny.py` — a nie odwrotnie). `jpk/pkpir.py` też czyta
+ten moduł (jpk zależy od kpir, odczyt) — dzięki temu P_4 w JPK_PKPiR i
+dochód roczny w PIT-36L pochodzą z JEDNEGO wspólnego źródła prawdy
+(`dochod_roczny` niżej), zamiast dwóch osobnych, potencjalnie
+rozjeżdżających się wyliczeń tego samego wzoru.
+
+USTALENIE ZNAKU KOREKTY REMANENTOWEJ (nie z pamięci — wprost z art. 24
+ust. 2 ustawy o PIT): "dochodem [...] jest różnica pomiędzy przychodem
+[...] a kosztami uzyskania, powiększona o różnicę pomiędzy wartością
+remanentu końcowego i początkowego towarów [...], jeżeli wartość
+remanentu końcowego jest wyższa niż wartość remanentu początkowego, lub
+pomniejszona o różnicę pomiędzy wartością remanentu początkowego i
+końcowego, jeżeli wartość remanentu początkowego jest wyższa". Oba
+przypadki opisane w przepisie sprowadzają się do JEDNEGO wzoru:
+
+    dochod = przychod - koszty + (remanent_koncowy - remanent_poczatkowy)
+
+— gdy `koncowy > poczatkowy`, różnica jest dodatnia i dochód rośnie
+("powiększona o różnicę"); gdy `poczatkowy > koncowy`, różnica jest
+ujemna i dochód maleje o dokładnie tyle, o ile przepis każe go
+pomniejszyć ("pomniejszona o różnicę"). Test `test_kpir_zamkniecie_
+roku.py` sprawdza oba znaki wprost.
+"""
+
+from __future__ import annotations
+
+import csv
+import hashlib
+import json
+import sqlite3
+from dataclasses import dataclass
+from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
+from pathlib import Path
+from typing import Any
+
+from eliczydlo.core import db, dziennik
+from eliczydlo.core.transakcja import transakcja
+from eliczydlo.kpir import kolumny
+from eliczydlo.kpir import model as kpir_model
+
+_TYPY_REMANENTU = ("poczatkowy", "koncowy")
+
+
+class RokJuzZamknietyError(RuntimeError):
+    """Rok jest już zamknięty — `zamknij_rok` jest jednorazowe, tak jak
+    `zamkniecie.zamknij_miesiac` dla pojedynczego miesiąca."""
+
+
+class RokNiekompletnyError(RuntimeError):
+    """Brak remanentu początkowego/końcowego albo są niezamknięte
+    miesiące — zamknięcie roku (i wyliczenie dochodu rocznego) wymaga
+    kompletu danych."""
+
+
+def czy_rok_zamkniety(conn: sqlite3.Connection, rok: int) -> bool:
+    row = conn.execute("SELECT 1 FROM zamkniecie_roku WHERE rok = ?", (rok,)).fetchone()
+    return row is not None
+
+
+def wartosc_remanentu(conn: sqlite3.Connection, rok: int, typ: str) -> Decimal | None:
+    """Zwraca wartość remanentu danego typu ('poczatkowy'/'koncowy') dla
+    `rok`, albo `None`, jeśli jeszcze nie zapisany.
+
+    Deleguje do `kpir.model.wartosc_remanentu` — ta funkcja
+    istniała tu osobno i czytała tę samą kolumnę niezależnie; dwa
+    odczyty tej samej rzeczy to dokładnie ta klasa ryzyka, przed którą
+    broni `kpir.model.sprawdz_ciaglosc_remanentow`, więc zamiast dopisać
+    trzeci, ten deleguje do jedynego źródła prawdy."""
+    if typ not in _TYPY_REMANENTU:
+        raise ValueError(f"Nieprawidłowy typ remanentu: {typ!r}")
+    return kpir_model.wartosc_remanentu(conn, rok, typ)
+
+
+def zapisz_remanent_koncowy(
+    conn: sqlite3.Connection,
+    rok: int,
+    data_spisu: date,
+    wartosc: Decimal,
+    sciezka_dokumentu: str | None = None,
+    *,
+    pierwszy_rok_dzialalnosci: int | None = None,
+    pozycje: list[kpir_model.PozycjaRemanentu] | None = None,
+) -> int:
+    """Zapisuje remanent końcowy roku podatkowego — zawsze na 31.12
+    (i plan "remanent końcowy
+    na 31.12"; podstawa: spis z natury na koniec roku podatkowego, który
+    dla podatnika PIT rozliczającego się rocznie kalendarzowo pokrywa
+    się z 31 grudnia). Zwraca id wiersza `remanent` (w odróżnieniu od
+    `zapisz_remanent_poczatkowy` NIE tworzy wpisu w `kpir_wpis` — wartość
+    remanentu końcowego koryguje dochód roczny bezpośrednio (art. 24 ust.
+    2 ustawy o PIT), nie jest kwotą żadnej z kolumn 9-16 księgi).
+
+    Wymaga istniejącego remanentu początkowego dla `rok` (rok musi być
+    już "otwarty" księgowo) i braku już zapisanego remanentu końcowego
+    (jeden na rok — `UNIQUE (rok, typ)` w tabeli `remanent`).
+
+    `pierwszy_rok_dzialalnosci` (opcjonalny, jak w `kpir.model
+    .zapisz_remanent_poczatkowy` — `None` pomija sprawdzenie): po zapisie
+    sprawdza, czy remanent POCZĄTKOWY roku `rok + 1`, jeśli już istnieje
+    (rzadkie — wpisanie przyszłego roku przed zamknięciem tego — ale
+    możliwe), zgadza się z wartością właśnie zapisaną tutaj. To jest ta
+    sama tożsamość co przy zapisie początkowego, sprawdzana z DRUGIEJ
+    strony, bo remanenty można wpisać w dowolnej kolejności.
+
+    `pozycje` (wymagane — patrz `kpir.model.zapisz_remanent_
+    poczatkowy` dla pełnego wyjaśnienia): muszą sumować się do
+    `wartosc`, którą i tylko którą dalej czyta `dochod_roczny`, pieczęć
+    roku i JPK_PKPiR P_2."""
+    if data_spisu != date(rok, 12, 31):
+        raise ValueError(
+            f"Remanent końcowy musi być sporządzony na 31.12.{rok} "
+            f"(spis z natury na koniec roku podatkowego), a podano {data_spisu.isoformat()}."
+        )
+    # Obecność remanentu początkowego i brak końcowego czytają stan bazy —
+    # poza transakcją dwa równoległe wywołania przeszłyby kontrolę „już
+    # istnieje" jednocześnie i o duplikat rozbiłby się dopiero `UNIQUE`.
+    with transakcja(conn):
+        if not kpir_model.czy_remanent_istnieje(conn, rok, "poczatkowy"):
+            raise RokNiekompletnyError(
+                f"Brak remanentu początkowego dla roku {rok} — nie można zapisać "
+                "remanentu końcowego roku, który nie ma zapisanego początku."
+            )
+        if kpir_model.czy_remanent_istnieje(conn, rok, "koncowy"):
+            raise ValueError(f"Remanent końcowy dla roku {rok} już istnieje.")
+        if wartosc < 0:
+            raise ValueError("Wartość remanentu nie może być ujemna.")
+
+        cur = conn.execute(
+            """
+            INSERT INTO remanent (rok, typ, data, wartosc, sciezka_dokumentu, kpir_wpis_id)
+            VALUES (?, 'koncowy', ?, ?, ?, NULL)
+            """,
+            (rok, data_spisu.isoformat(), str(wartosc), sciezka_dokumentu),
+        )
+        remanent_id = db.wymagany_lastrowid(cur)
+        kpir_model.zapisz_pozycje_remanentu(
+            conn, remanent_id, pozycje, oczekiwana_wartosc=wartosc
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="remanent_koncowy",
+            encja="remanent",
+            dane_po={"rok": rok, "data": data_spisu.isoformat(), "wartosc": str(wartosc)},
+        )
+        if pierwszy_rok_dzialalnosci is not None:
+            kpir_model.sprawdz_i_odnotuj_ciaglosc_remanentow(
+                conn, rok + 1, pierwszy_rok_dzialalnosci=pierwszy_rok_dzialalnosci
+            )
+    return remanent_id
+
+
+def miesiac_startowy_roku(conn: sqlite3.Connection, rok: int) -> str:
+    """Najwcześniejszy miesiąc z wpisami KPIR danego roku (zwykle miesiąc
+    remanentu początkowego, wpisu nr 1 księgi tego roku)."""
+    row = conn.execute(
+        "SELECT MIN(miesiac) FROM kpir_wpis WHERE rok = ?", (rok,)
+    ).fetchone()
+    if row is None or row[0] is None:
+        raise RokNiekompletnyError(f"Rok {rok} nie ma żadnych wpisów KPIR.")
+    return row[0]
+
+
+def miesiace_roku(conn: sqlite3.Connection, rok: int) -> list[str]:
+    """Lista 'YYYY-MM' od miesiąca startowego roku do grudnia tego roku,
+    włącznie, chronologicznie."""
+    startowy = miesiac_startowy_roku(conn, rok)
+    _, mies_od = (int(x) for x in startowy.split("-"))
+    return [f"{rok:04d}-{m:02d}" for m in range(mies_od, 13)]
+
+
+def suma_przychodu_rok(conn: sqlite3.Connection, rok: int) -> Decimal:
+    rows = conn.execute(
+        "SELECT kol11_razem_przychod FROM kpir_wpis WHERE rok = ?", (rok,)
+    ).fetchall()
+    return sum((Decimal(r[0]) for r in rows), Decimal("0"))
+
+
+def suma_kosztow_rok(conn: sqlite3.Connection, rok: int) -> Decimal:
+    """Koszty do wyliczenia dochodu = kol. 12 + kol. 13 + kol. 16 (PUŁAPKA
+    kol. 16, `kpir.kolumny.koszty_do_dochodu` — pkt 14
+    objaśnień do Dz.U. 2025 poz. 1299: kol. 16 sumuje TYLKO kol. 14+15,
+    ale kol. 12 i 13 mimo to wchodzą osobno do kosztów przy liczeniu
+    dochodu)."""
+    rows = conn.execute(
+        "SELECT kol12_zakup_towarow, kol13_koszty_uboczne_zakupu, kol16_razem_wydatki "
+        "FROM kpir_wpis WHERE rok = ?",
+        (rok,),
+    ).fetchall()
+    return sum(
+        (
+            kolumny.koszty_do_dochodu(Decimal(r[0]), Decimal(r[1]), Decimal(r[2]))
+            for r in rows
+        ),
+        Decimal("0"),
+    )
+
+
+def dochod_roczny(conn: sqlite3.Connection, rok: int) -> Decimal:
+    """Dochód roczny wg art. 24 ust. 2 ustawy o PIT — patrz USTALENIE w
+    docstringu modułu. Wymaga zapisanych obu remanentów (poczatkowy i
+    koncowy) dla `rok`."""
+    remanent_poczatkowy = wartosc_remanentu(conn, rok, "poczatkowy")
+    remanent_koncowy = wartosc_remanentu(conn, rok, "koncowy")
+    if remanent_poczatkowy is None or remanent_koncowy is None:
+        raise RokNiekompletnyError(
+            f"Brak remanentu początkowego i/lub końcowego dla roku {rok} — "
+            "dochód roczny wymaga obu."
+        )
+    przychod = suma_przychodu_rok(conn, rok)
+    koszty = suma_kosztow_rok(conn, rok)
+    korekta_remanentowa = remanent_koncowy - remanent_poczatkowy
+    return przychod - koszty + korekta_remanentowa
+
+
+def waliduj_kompletnosc_roku(conn: sqlite3.Connection, rok: int) -> None:
+    """Rzuca `RokNiekompletnyError`, jeśli brakuje któregoś z remanentów
+    albo istnieje choćby jeden niezamknięty miesiąc w zakresie roku."""
+    if wartosc_remanentu(conn, rok, "poczatkowy") is None:
+        raise RokNiekompletnyError(f"Brak remanentu początkowego dla roku {rok}.")
+    if wartosc_remanentu(conn, rok, "koncowy") is None:
+        raise RokNiekompletnyError(
+            f"Brak remanentu końcowego dla roku {rok} (spis na 31.12)."
+        )
+    brakujace = [
+        m for m in miesiace_roku(conn, rok) if not kpir_model.czy_miesiac_zamkniety(conn, m)
+    ]
+    if brakujace:
+        raise RokNiekompletnyError(
+            f"Rok {rok} ma niezamknięte miesiące: {', '.join(brakujace)}. "
+            "Zamknij je najpierw przez kpir.zamkniecie.zamknij_miesiac."
+        )
+
+
+#: Grosz — wspólna precyzja normalizacji kwot przed zahaszowaniem
+#: (patrz `_norm_kwota`), spójna z `core.kwoty` i `_zaokr` w innych
+#: modułach.
+_GROSZ = Decimal("0.01")
+
+#: Kolumny `kpir_wpis` wchodzące do pieczęci zamknięcia roku, w STAŁEJ
+# kolejności.
+#: Celowo BEZ `id` (autoincrement, techniczny) i `utworzono_ts`
+#: (znacznik zapisu, nie treść zdarzenia gospodarczego) — pieczęć ma
+#: wykrywać zmianę TREŚCI wpisu, nie artefaktów przechowywania.
+_KOLUMNY_KPIR_DO_PIECZECI: tuple[str, ...] = (
+    "rok", "lp", "miesiac", "data_zdarzenia",
+    "kol3_nr_ksef", "kol4_nr_dowodu", "kol5_id_podatkowy_kraj",
+    "kol6_nazwa", "kol7_adres", "kol8_opis",
+    "kol9_wartosc_sprzedanych_towarow", "kol10_pozostale_przychody",
+    "kol11_razem_przychod", "kol12_zakup_towarow",
+    "kol13_koszty_uboczne_zakupu", "kol14_wynagrodzenia",
+    "kol15_pozostale_wydatki", "kol16_razem_wydatki",
+    "kol17_wolna", "kol18_koszty_br", "kol19_uwagi",
+    "zrodlo_typ", "zrodlo_id", "miesiac_zamkniety",
+)
+
+#: Podzbiór powyższych, który jest kwotą (Decimal-w-TEXT) i wymaga
+#: normalizacji reprezentacji przed hashowaniem — patrz `_norm_kwota`.
+_KOLUMNY_KWOTOWE_KPIR: frozenset[str] = frozenset(
+    {
+        "kol9_wartosc_sprzedanych_towarow",
+        "kol10_pozostale_przychody",
+        "kol11_razem_przychod",
+        "kol12_zakup_towarow",
+        "kol13_koszty_uboczne_zakupu",
+        "kol14_wynagrodzenia",
+        "kol15_pozostale_wydatki",
+        "kol16_razem_wydatki",
+        "kol18_koszty_br",
+    }
+)
+
+_KOLUMNY_REMANENT_DO_PIECZECI: tuple[str, ...] = ("rok", "typ", "data", "wartosc", "sciezka_dokumentu")
+
+_KOLUMNY_ODPIS_DO_PIECZECI: tuple[str, ...] = ("srodek_trwaly_id", "miesiac", "kwota")
+
+#: Wyłączenia z podstawy składki zdrowotnej (migracja 0023). Wchodzą do
+#: pieczęci z tego samego powodu co odpisy: nie są wpisem w księdze, ale
+#: rozstrzygają o kwocie daniny za ten rok. Podmiana kwoty wyłączenia po
+#: zamknięciu roku zmieniłaby składkę roczną, nie ruszając ani jednego
+#: wiersza KPiR.
+_KOLUMNY_WYLACZENIA_DO_PIECZECI: tuple[str, ...] = (
+    "miesiac", "przychod", "koszt", "podstawa_prawna", "opis",
+    "srodek_trwaly_id", "kpir_wpis_id",
+)
+
+_KOLUMNY_KWOTOWE_WYLACZENIA: frozenset[str] = frozenset({"przychod", "koszt"})
+
+
+def _norm_kwota(tekst: str) -> str:
+    """Reprezentacja kwoty ustalona na potrzeby pieczęci: `Decimal`
+    zaokrąglony do grosza (`ROUND_HALF_UP`, spójnie z `core.kwoty`).
+    Sprowadza "0" i "0.00" (oba realnie występują w `kpir_wpis` — kolumny
+    mają `DEFAULT '0'`) do JEDNEJ reprezentacji, żeby ta sama wartość
+    pieniężna zapisana dwoma różnymi napisami nie dawała dwóch różnych
+    skrótów tej samej księgi."""
+    return str(Decimal(tekst).quantize(_GROSZ, rounding=ROUND_HALF_UP))
+
+
+def _wiersz_do_pieczeci(nazwy_kolumn: tuple[str, ...], kwotowe: frozenset[str], wiersz: sqlite3.Row) -> list[Any]:
+    wynik: list[Any] = []
+    for nazwa in nazwy_kolumn:
+        wartosc = wiersz[nazwa]
+        if wartosc is not None and nazwa in kwotowe:
+            wartosc = _norm_kwota(wartosc)
+        wynik.append(wartosc)
+    return wynik
+
+
+def _wiersze_kpir_do_pieczeci(conn: sqlite3.Connection, rok: int) -> list[list[Any]]:
+    conn.row_factory = sqlite3.Row
+    wiersze = conn.execute(
+        f"SELECT {', '.join(_KOLUMNY_KPIR_DO_PIECZECI)} FROM kpir_wpis "
+        "WHERE rok = ? ORDER BY lp",
+        (rok,),
+    ).fetchall()
+    return [
+        _wiersz_do_pieczeci(_KOLUMNY_KPIR_DO_PIECZECI, _KOLUMNY_KWOTOWE_KPIR, w) for w in wiersze
+    ]
+
+
+def _remanenty_do_pieczeci(conn: sqlite3.Connection, rok: int) -> list[list[Any]]:
+    conn.row_factory = sqlite3.Row
+    wiersze = conn.execute(
+        f"SELECT {', '.join(_KOLUMNY_REMANENT_DO_PIECZECI)} FROM remanent "
+        "WHERE rok = ? ORDER BY typ",
+        (rok,),
+    ).fetchall()
+    return [
+        _wiersz_do_pieczeci(_KOLUMNY_REMANENT_DO_PIECZECI, frozenset({"wartosc"}), w) for w in wiersze
+    ]
+
+
+def _odpisy_amortyzacyjne_do_pieczeci(conn: sqlite3.Connection, rok: int) -> list[list[Any]]:
+    """Odpisy amortyzacyjne zaksięgowane w danym ROKU (`miesiac` w
+    zakresie `{rok}-01`..`{rok}-12`) — tabela `odpis_amortyzacyjny` jest
+    źródłem osobnym od `kpir_wpis` ("środki trwałe NIE
+    wchodzą do spisu z natury"), więc każdy odpis wchodzi do pieczęci
+    tu, niezależnie od tego, że jego kwota jest TAKŻE widoczna jako
+    część odpowiadającego wiersza `kpir_wpis` (kol.15/16)."""
+    conn.row_factory = sqlite3.Row
+    wiersze = conn.execute(
+        f"SELECT {', '.join(_KOLUMNY_ODPIS_DO_PIECZECI)} FROM odpis_amortyzacyjny "
+        "WHERE miesiac LIKE ? ORDER BY srodek_trwaly_id, miesiac",
+        (f"{rok:04d}-%",),
+    ).fetchall()
+    return [
+        _wiersz_do_pieczeci(_KOLUMNY_ODPIS_DO_PIECZECI, frozenset({"kwota"}), w) for w in wiersze
+    ]
+
+
+def _wylaczenia_ze_skladki_do_pieczeci(conn: sqlite3.Connection, rok: int) -> list[list[Any]]:
+    """Wyłączenia z podstawy składki zdrowotnej za dany rok (migracja
+    0023) — patrz `_KOLUMNY_WYLACZENIA_DO_PIECZECI`."""
+    conn.row_factory = sqlite3.Row
+    wiersze = conn.execute(
+        f"SELECT {', '.join(_KOLUMNY_WYLACZENIA_DO_PIECZECI)} FROM wylaczenie_ze_skladki "
+        "WHERE rok = ? ORDER BY miesiac, id",
+        (rok,),
+    ).fetchall()
+    return [
+        _wiersz_do_pieczeci(
+            _KOLUMNY_WYLACZENIA_DO_PIECZECI, _KOLUMNY_KWOTOWE_WYLACZENIA, w
+        )
+        for w in wiersze
+    ]
+
+
+def tresc_ksiegi_do_hashowania(conn: sqlite3.Connection, rok: int) -> str:
+    """Kanoniczna, deterministyczna serializacja treści księgi za `rok`,
+    wejście do `hash_tresci_roku`. Listy (nie słowniki) w STAŁEJ
+    kolejności kolumn i wierszy (`ORDER BY` w każdym zapytaniu) —
+    dwa uruchomienia na tej samej księdze i przeniesienie bazy na inną
+    maszynę dają identyczny wynik. `ensure_ascii=True` gwarantuje czyste
+    ASCII niezależnie od kodowania systemu, na którym Python akurat
+    działa."""
+    dane = {
+        "rok": rok,
+        "kpir_wpis": _wiersze_kpir_do_pieczeci(conn, rok),
+        "remanenty": _remanenty_do_pieczeci(conn, rok),
+        "odpisy_amortyzacyjne": _odpisy_amortyzacyjne_do_pieczeci(conn, rok),
+        "wylaczenia_ze_skladki": _wylaczenia_ze_skladki_do_pieczeci(conn, rok),
+    }
+    return json.dumps(dane, ensure_ascii=True, separators=(",", ":"))
+
+
+def hash_tresci_roku(conn: sqlite3.Connection, rok: int) -> str:
+    """SHA-256 (hex) treści księgi za `rok` — WŁAŚCIWA pieczęć
+    zamknięcia roku.
+    W odróżnieniu od starej `suma_kontrolna` (konkatenacja `dochod`,
+    `remanent_poczatkowy`, `remanent_koncowy` — trzy zagregowane liczby),
+    ten skrót zależy od TREŚCI każdego wpisu KPIR, obu remanentów i
+    każdego odpisu amortyzacyjnego roku — zmiana daty, kontrahenta,
+    opisu, przesunięcie kwoty między kolumnami, ALBO dopisanie jednego
+    wpisu i odjęcie innego o identycznej kwocie (przypadek, który starą
+    sumę kontrolną zostawiał bez zmian, bo dochód wychodził ten sam) —
+    każde z tych zmienia ten skrót."""
+    tresc = tresc_ksiegi_do_hashowania(conn, rok)
+    return hashlib.sha256(tresc.encode("utf-8")).hexdigest()
+
+
+@dataclass(frozen=True)
+class WynikZamknieciaRoku:
+    rok: int
+    dochod_roczny: Decimal
+    suma_kontrolna: str
+    remanent_poczatkowy: Decimal
+    remanent_koncowy: Decimal
+
+
+def zamknij_rok(conn: sqlite3.Connection, rok: int) -> WynikZamknieciaRoku:
+    """Zamyka rok: wymaga pełnej kompletności (`waliduj_kompletnosc_roku`),
+    liczy dochód roczny i zapisuje sumę kontrolną w `zamkniecie_roku`.
+    Jednorazowe — `RokJuzZamknietyError` przy powtórnym wywołaniu.
+
+    Blokada edycji roku wynika ze SKŁADU warunku kompletności: żeby
+    zamknąć rok, KAŻDY jego miesiąc musi być już zamknięty (`zamkniecie.
+    zamknij_miesiac`), a to JUŻ blokuje edycję wpisów KPIR tych miesięcy
+    (`kpir.model.MiesiacZamknietyError`) — `zamknij_rok` nie duplikuje
+    tego mechanizmu, tylko go wymusza jako warunek wstępny i pieczętuje
+    wynik (dochód roczny, remanenty) sumą kontrolną."""
+    # Kontrola „rok już zamknięty", walidacja kompletności i policzenie
+    # pieczęci czytają stan bazy. Muszą być w tej samej transakcji co zapis:
+    # inaczej równoległy pisarz mógłby dopisać wpis KPIR między policzeniem
+    # skrótu a INSERT-em i pieczęć od pierwszej chwili nie zgadzałaby się
+    # z treścią księgi, którą rzekomo pieczętuje.
+    with transakcja(conn):
+        if czy_rok_zamkniety(conn, rok):
+            raise RokJuzZamknietyError(f"Rok {rok} jest już zamknięty.")
+        waliduj_kompletnosc_roku(conn, rok)
+
+        remanent_poczatkowy = wartosc_remanentu(conn, rok, "poczatkowy")
+        remanent_koncowy = wartosc_remanentu(conn, rok, "koncowy")
+        assert remanent_poczatkowy is not None and remanent_koncowy is not None  # kompletnosc już sprawdzona
+        dochod = dochod_roczny(conn, rok)
+        skrot = hash_tresci_roku(conn, rok)
+        # Pieczęcią jest `sha256=...` (patrz `hash_tresci_roku`) — dochód i
+        # remanenty dopisane obok WYŁĄCZNIE jako czytelny kontekst dla
+        # człowieka, nie jako część mechanizmu wykrywania zmian.
+        suma_kontrolna = (
+            f"sha256={skrot};dochod={dochod};remanent_poczatkowy={remanent_poczatkowy};"
+            f"remanent_koncowy={remanent_koncowy}"
+        )
+
+        conn.execute(
+            """
+            INSERT INTO zamkniecie_roku (
+                rok, suma_kontrolna, dochod_roczny, remanent_poczatkowy, remanent_koncowy
+            ) VALUES (?, ?, ?, ?, ?)
+            """,
+            (rok, suma_kontrolna, str(dochod), str(remanent_poczatkowy), str(remanent_koncowy)),
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="zamkniecie_roku",
+            encja="zamkniecie_roku",
+            dane_po={
+                "rok": rok,
+                "dochod_roczny": str(dochod),
+                "suma_kontrolna": suma_kontrolna,
+            },
+        )
+    return WynikZamknieciaRoku(
+        rok=rok,
+        dochod_roczny=dochod,
+        suma_kontrolna=suma_kontrolna,
+        remanent_poczatkowy=remanent_poczatkowy,
+        remanent_koncowy=remanent_koncowy,
+    )
+
+
+def eksportuj_zamkniecie_roku(conn: sqlite3.Connection, sciezka: Path) -> Path:
+    """Eksport deterministyczny `zamkniecie_roku` do CSV — ten sam
+    wzorzec co `kpir/eksport.py` (ORDER BY, `lineterminator=\"\\n\"`, bez
+    znacznika czasu generacji w treści poza samą kolumną `zamknieto_ts`,
+    która jest DANĄ zdarzenia zamknięcia, nie czasem eksportu)."""
+    conn.row_factory = sqlite3.Row
+    wiersze = conn.execute(
+        """
+        SELECT rok, zamknieto_ts, suma_kontrolna, dochod_roczny,
+               remanent_poczatkowy, remanent_koncowy
+        FROM zamkniecie_roku ORDER BY rok
+        """
+    ).fetchall()
+
+    sciezka.parent.mkdir(parents=True, exist_ok=True)
+    with sciezka.open("w", encoding="utf-8", newline="") as f:
+        writer = csv.writer(f, lineterminator="\n")
+        writer.writerow(
+            [
+                "rok",
+                "zamknieto_ts",
+                "suma_kontrolna",
+                "dochod_roczny",
+                "remanent_poczatkowy",
+                "remanent_koncowy",
+            ]
+        )
+        for w in wiersze:
+            writer.writerow(
+                [
+                    w["rok"],
+                    w["zamknieto_ts"],
+                    w["suma_kontrolna"],
+                    w["dochod_roczny"],
+                    w["remanent_poczatkowy"],
+                    w["remanent_koncowy"],
+                ]
+            )
+    return sciezka

@@ -1,0 +1,495 @@
+"""Warstwa usług ekranu „Podatki i deklaracje > Rozliczenie roczne”
+(kontrakt sekcja
+18) — `uslugi.podatki.rozliczenie_roczne_skladki`,
+`uslugi.podatki.dane_rozliczenia_rocznego` i
+`uslugi.dokumenty.zalaczniki_roku`.
+
+Bez Qt: te trzy funkcje są czystym odczytem i nie mają nic wspólnego z
+oknem. Testy ekranu (przez wątek roboczy) są w
+`test_gui_rozliczenie_roczne.py`.
+
+Oś tego pliku to jeden wymóg kontraktu, stan 5: „Częściowa lista jest
+tu NIEDOPUSZCZALNA: pozycja pokazana jako ✓Gotowe, gdy jej sprawdzenie
+padło, jest gorsza niż brak listy.” Dlatego sprawdzane jest nie tylko
+to, co funkcja zwraca, kiedy wszystko działa, ale przede wszystkim to,
+czego NIE zwraca, kiedy coś padło."""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja, KonfiguracjaError
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
+from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
+from eliczydlo.kpir import zamkniecie_roku
+from eliczydlo.podatki import skladka_roczna
+from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
+from eliczydlo.uslugi import podatki as uslugi_podatki
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+
+ROK = 2026
+#: Rok bez modułu stawek (`podatki/stawki_2026.py` jest jedyny) — nośnik
+#: stanu 9 kontraktu.
+ROK_BEZ_STAWEK = 2027
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+def _cfg(tmp_path, *, data_rozpoczecia: date = date(ROK, 1, 1)) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa Firma", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
+            "podatnik": {"imie": "Jan", "nazwisko": "Testowy"},
+            "dzialalnosc": {"data_rozpoczecia": data_rozpoczecia},
+            "sciezki": {"eksport": "eksport", "baza_danych": "test.db"},
+            "ksef": {"srodowisko_domyslne": "test"},
+            "podatki": {},
+            "jpk": {},
+        },
+    )
+
+
+def _cfg_bez_daty_rozpoczecia(tmp_path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa Firma", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
+            "podatnik": {"imie": "Jan", "nazwisko": "Testowy"},
+            "dzialalnosc": {},
+            "sciezki": {"eksport": "eksport", "baza_danych": "test.db"},
+            "ksef": {"srodowisko_domyslne": "test"},
+            "podatki": {},
+            "jpk": {},
+        },
+    )
+
+
+def _dodaj_wpis_zakupu(
+    conn: sqlite3.Connection, miesiac: str, nr_ksef: str, netto: str = "100.0"
+) -> int:
+    """Jeden koszt w księdze — wzorem `tests/test_kpir_zamkniecie_roku.py`,
+    żeby `kpir.stan.stan_ksiegi` zobaczył miesiąc z wpisami."""
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml
+        ) VALUES (?, 'F/1', '1112223344', 'Dostawca', ?, ?, ?, ?, ?, ?, 0.0, ?, 'PLN', 'x.xml')
+        """,
+        (
+            nr_ksef,
+            NIP_TESTOWY,
+            f"{miesiac}-15",
+            f"{miesiac}-15",
+            f"{miesiac}-15",
+            f"{miesiac}-15",
+            netto,
+            netto,
+        ),
+    )
+    conn.commit()
+    faktura_id = db.wymagany_lastrowid(cur)
+    wpis_id = kpir_model.zaksieguj_fakture_zakupu(
+        conn, faktura_id, miesiac=miesiac, kolumna_kosztu="15"
+    )
+    assert wpis_id is not None
+    return wpis_id
+
+
+def _rok_z_wpisami(conn: sqlite3.Connection, rok: int) -> None:
+    """Rok z remanentem początkowym i jednym wpisem kosztowym w styczniu —
+    księga NIE jest domknięta: brak remanentu końcowego, grudzień otwarty.
+    To jest stan 7 kontraktu (blokada regulaminowa), czyli jedyny stan
+    narysowany na makiecie `18`."""
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=rok, data_spisu=date(rok, 1, 1), wartosc=Decimal("0")
+    )
+    _dodaj_wpis_zakupu(conn, f"{rok}-01", f"ROK-{rok}-1")
+
+
+def _plik(tmp_path: Path, nazwa: str, tresc: bytes) -> Path:
+    sciezka = tmp_path / nazwa
+    sciezka.write_bytes(tresc)
+    return sciezka
+
+
+def _zarejestruj(
+    conn: sqlite3.Connection,
+    sciezka: Path,
+    *,
+    rodzaj: str = "inny",
+    data_dokumentu: str | None,
+) -> int:
+    wynik = uslugi_dokumenty.zarejestruj_plik(
+        conn,
+        sciezka,
+        rodzaj=rodzaj,
+        kontekst=kontekst_testowy(),
+        data_dokumentu=data_dokumentu,
+    )
+    return wynik.dokument_id
+
+
+def _pozycja(dane: uslugi_podatki.DaneRozliczeniaRocznego, nazwa: str):
+    trafienia = [p for p in dane.pozycje if p.nazwa == nazwa]
+    assert len(trafienia) == 1, f"pozycja {nazwa!r} nie występuje dokładnie raz"
+    return trafienia[0]
+
+
+# --- rozliczenie_roczne_skladki ---------------------------------------
+
+
+def test_rozliczenie_roczne_skladki_odmawia_gdy_rok_skladkowy_jeszcze_trwa(
+    tmp_path, conn
+):
+    """Rok składkowy 2026 to 01.02.2026 – 31.01.2027; w trakcie roku
+    , więc `skladka_roczna.wylicz` odmawia i pośrednik przepuszcza tę
+    odmowę BEZ zmiany typu — ekran ma z czego zrobić status „Niedostępne
+    przed końcem roku” z powodem."""
+    cfg = _cfg(tmp_path)
+
+    with pytest.raises(skladka_roczna.RozliczenieNiemozliweError) as odmowa:
+        uslugi_podatki.rozliczenie_roczne_skladki(
+            cfg, conn, rok_skladkowy=ROK, dzis=date(2026, 8, 29)
+        )
+
+    assert "jeszcze trwa" in str(odmowa.value)
+
+
+def test_rozliczenie_roczne_skladki_bierze_miesiac_startowy_z_konfiguracji(
+    tmp_path, conn
+):
+    """MUTACJA-DOWOD: zastąpienie `cfg.data_rozpoczecia.strftime
+    ("%Y-%m")` w `uslugi.podatki.rozliczenie_roczne_skladki` stałą (np.
+    `f"{rok_skladkowy}-01"`) albo `zamkniecie_roku.miesiac_startowy_roku`
+    — komunikat odmowy przestaje wtedy nieść „2027-06”, bo miesiąc
+    startowy przestaje pochodzić z konfiguracji.
+
+    Działalność zaczyna się PO końcu roku składkowego 2026, więc
+    `skladka_roczna.skladki_miesieczne` nie ma ani jednego miesiąca do
+    policzenia i domena odmawia, nazywając w komunikacie dokładnie ten
+    miesiąc startowy, który dostała."""
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2027, 6, 1))
+
+    with pytest.raises(skladka_roczna.RozliczenieNiemozliweError) as odmowa:
+        uslugi_podatki.rozliczenie_roczne_skladki(
+            cfg, conn, rok_skladkowy=ROK, dzis=date(2027, 3, 1)
+        )
+
+    assert "2027-06" in str(odmowa.value)
+
+
+def test_rozliczenie_roczne_skladki_bez_daty_rozpoczecia_odmawia_czytelnie(
+    tmp_path, conn
+):
+    """Stan 9 kontraktu, druga połowa: brak `cfg.data_rozpoczecia` ma
+    dać odmowę pod odbiorcę w oknie, nie surowy `KeyError` z nazwą
+    klucza TOML."""
+    cfg = _cfg_bez_daty_rozpoczecia(tmp_path)
+
+    with pytest.raises(KonfiguracjaError, match="data_rozpoczecia"):
+        uslugi_podatki.rozliczenie_roczne_skladki(
+            cfg, conn, rok_skladkowy=ROK, dzis=date(2027, 3, 1)
+        )
+
+
+# --- zalaczniki_roku ---------------------------------------------------
+
+
+def test_zalaczniki_roku_filtruje_po_roku_daty_dokumentu(tmp_path, conn):
+    w_roku = _zarejestruj(
+        conn, _plik(tmp_path, "zestawienie-2026.pdf", b"A"), data_dokumentu="2026-07-31"
+    )
+    _zarejestruj(
+        conn, _plik(tmp_path, "zestawienie-2025.pdf", b"B"), data_dokumentu="2025-12-31"
+    )
+
+    znalezione = uslugi_dokumenty.zalaczniki_roku(conn, ROK)
+
+    assert [d.id for d in znalezione] == [w_roku]
+
+
+def test_zalaczniki_roku_pomija_dokument_bez_daty(tmp_path, conn):
+    """MUTACJA-DOWOD: dopisanie `OR data_dokumentu IS NULL` do
+    warunku `zalaczniki_roku` (kopiuj-wklej z
+    `_KANDYDACI_NA_DUPLIKAT_OKRESU`, gdzie ta gałąź jest POPRAWNA) —
+    dokument bez daty wpadłby wtedy do listy KAŻDEGO roku naraz, czyli
+    program twierdziłby „to jest załącznik roku 2026”, nie mając na to
+    danych.
+
+    To jest dokładnie ten dokument, który powstaje z `gui.polecenia
+    .zarejestruj_zalacznik_roczny` (rejestruje bez `data_dokumentu`)."""
+    _zarejestruj(conn, _plik(tmp_path, "bez-daty.pdf", b"C"), data_dokumentu=None)
+
+    assert uslugi_dokumenty.zalaczniki_roku(conn, ROK) == []
+    assert uslugi_dokumenty.zalaczniki_roku(conn, 2025) == []
+    assert uslugi_dokumenty.zalaczniki_roku(conn, 2027) == []
+
+
+def test_zalaczniki_roku_filtruje_po_rodzaju(tmp_path, conn):
+    _zarejestruj(
+        conn,
+        _plik(tmp_path, "zestawienie.pdf", b"D"),
+        rodzaj="inny",
+        data_dokumentu="2026-07-31",
+    )
+    upo = _zarejestruj(
+        conn,
+        _plik(tmp_path, "upo.xml", b"E"),
+        rodzaj="upo",
+        data_dokumentu="2026-07-31",
+    )
+
+    znalezione = uslugi_dokumenty.zalaczniki_roku(conn, ROK, rodzaj="upo")
+
+    assert [d.id for d in znalezione] == [upo]
+
+
+# --- dane_rozliczenia_rocznego ----------------------------------------
+
+
+def test_dane_rok_pusty_daje_szesc_pozycji_wymaga_uzupelnienia(tmp_path, conn):
+    """Stan 3 kontraktu — rok bez ani jednego wpisu w księdze. Wszystkie
+    sześć pozycji ma status „Wymaga uzupełnienia”, ŻADNA „Gotowe”."""
+    cfg = _cfg(tmp_path)
+
+    dane = uslugi_podatki.dane_rozliczenia_rocznego(
+        cfg, conn, ROK, dzis=date(2027, 3, 1)
+    )
+
+    assert dane.pusty is True
+    assert dane.poza_zakresem is False
+    assert len(dane.pozycje) == len(uslugi_podatki.NAZWY_POZYCJI_LISTY_KONTROLNEJ)
+    assert {p.status for p in dane.pozycje} == {
+        uslugi_podatki.STATUS_WYMAGA_UZUPELNIENIA
+    }
+    assert all("nie ma z czego powstać" in p.powod for p in dane.pozycje)
+    assert dane.brama != ""
+
+
+def test_dane_rok_przed_rozpoczeciem_dzialalnosci_jest_poza_zakresem(tmp_path, conn):
+    """Stan 4 kontraktu — „pusty po filtrze”, osobne zdanie od stanu 3."""
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2026, 7, 14))
+
+    dane = uslugi_podatki.dane_rozliczenia_rocznego(
+        cfg, conn, 2025, dzis=date(2027, 3, 1)
+    )
+
+    assert dane.poza_zakresem is True
+    assert dane.pusty is False
+    assert dane.pozycje == ()
+    assert "Działalność nie istniała w 2025" in dane.brama
+
+
+def test_dane_rok_z_wpisami_ma_bramke_z_powodem_i_brakujace_elementy(tmp_path, conn):
+    """Stan 7 kontraktu (blokada regulaminowa), jedyny narysowany na
+    makiecie: grudzień niezamknięty i brak remanentu końcowego. Brama
+    NIESIE POWÓD (nie jest samym `False`), a karta „Brakujące elementy”
+    wymienia obie drogi wyjścia."""
+    cfg = _cfg(tmp_path)
+    _rok_z_wpisami(conn, ROK)
+
+    dane = uslugi_podatki.dane_rozliczenia_rocznego(
+        cfg, conn, ROK, dzis=date(2027, 3, 1)
+    )
+
+    assert dane.pusty is False
+    assert dane.rok_zamkniety is False
+    assert dane.suma_kontrolna == ""
+    assert "grudzień 2026" in dane.brama
+
+    remanent = _pozycja(dane, uslugi_podatki.POZYCJA_REMANENT_KONCOWY)
+    assert remanent.status == uslugi_podatki.STATUS_WYMAGA_UZUPELNIENIA
+    assert "31.12.2026" in remanent.powod
+
+    zaliczki = _pozycja(dane, uslugi_podatki.POZYCJA_ZAPLACONE_ZALICZKI)
+    assert zaliczki.status == uslugi_podatki.STATUS_DO_WERYFIKACJI
+
+    tytuly = [element.tytul for element in dane.brakujace]
+    assert uslugi_podatki.POZYCJA_REMANENT_KONCOWY in tytuly
+    assert "Dokumenty grudniowe" in tytuly
+    etykiety = [element.etykieta_akcji for element in dane.brakujace]
+    assert "Dodaj remanent końcowy" in etykiety
+
+
+def test_dane_rok_trwajacy_daje_kompletnosc_niedostepna_przed_koncem_roku(
+    tmp_path, conn
+):
+    """Wiersz makiety: `Kompletność dokumentów` — ⊖ „Niedostępne przed
+    końcem roku”, dopóki rok nie minął. Nigdy „Gotowe”: grudniowe
+    dokumenty jeszcze nie przyszły."""
+    cfg = _cfg(tmp_path)
+    _rok_z_wpisami(conn, ROK)
+
+    dane = uslugi_podatki.dane_rozliczenia_rocznego(
+        cfg, conn, ROK, dzis=date(2026, 8, 29)
+    )
+
+    kompletnosc = _pozycja(dane, uslugi_podatki.POZYCJA_KOMPLETNOSC_DOKUMENTOW)
+    assert kompletnosc.status == uslugi_podatki.STATUS_NIEDOSTEPNE_PRZED_KONCEM_ROKU
+    assert kompletnosc.powod != ""
+    assert "jeszcze trwa" in dane.brama
+
+
+def test_dane_rok_bez_stawek_odmawia_obu_pozycjom_podatkowym(tmp_path, conn):
+    """MUTACJA-DOWOD: usunięcie gałęzi `if not stawki_dostepne`
+    z `_pozycja_pit36l`/`_pozycja_skladka_roczna` w `uslugi.podatki` —
+    pozycje dostałyby wtedy status z komunikatu technicznego zamiast
+    zdania kontraktu, a przy roku kompletnym mogłyby dojść do „Gotowe”
+    na stawkach INNEGO roku.
+
+    Stan 9 kontraktu, pierwsza połowa: `podatki.stawki.czy_dostepne(2027)`
+    jest `False`, więc `PIT-36L` i `Roczna składka zdrowotna` odmawiają
+    z brzmieniem „Brak zakodowanych stawek podatkowych dla roku 2027.” —
+    NIGDY ✓Gotowe."""
+    cfg = _cfg(tmp_path)
+    _rok_z_wpisami(conn, ROK_BEZ_STAWEK)
+
+    dane = uslugi_podatki.dane_rozliczenia_rocznego(
+        cfg, conn, ROK_BEZ_STAWEK, dzis=date(2028, 3, 1)
+    )
+
+    oczekiwany_powod = f"Brak zakodowanych stawek podatkowych dla roku {ROK_BEZ_STAWEK}."
+    for nazwa in (
+        uslugi_podatki.POZYCJA_PIT36L,
+        uslugi_podatki.POZYCJA_SKLADKA_ROCZNA,
+    ):
+        pozycja = _pozycja(dane, nazwa)
+        assert pozycja.status != uslugi_podatki.STATUS_GOTOWE
+        assert pozycja.powod == oczekiwany_powod
+
+
+def test_nieoczekiwany_blad_sprawdzenia_leci_w_gore_zamiast_dac_czesciowa_liste(
+    tmp_path, conn, monkeypatch
+):
+    """MUTACJA-DOWOD: dopisanie w `dane_rozliczenia_rocznego` (albo
+    w którymkolwiek `_pozycja_*`) szerokiego `except Exception`, który
+    podstawia status zamiast przepuścić wyjątek — funkcja zwróciłaby
+    wtedy listę sześciu pozycji, w której pięć niesie prawdziwe wyniki, a
+    szósta wygląda tak samo jak one, choć jej sprawdzenie w ogóle nie
+    doszło do skutku.
+
+    Kontrakt, stan 5, dosłownie: „Częściowa lista jest tu
+    NIEDOPUSZCZALNA: pozycja pokazana jako ✓Gotowe, gdy jej sprawdzenie
+    padło, jest gorsza niż brak listy.” Ekran ma dostać WYJĄTEK i
+    wyczyścić całą listę — nie listę z jedną dziurą zamalowaną."""
+    cfg = _cfg(tmp_path)
+    _rok_z_wpisami(conn, ROK)
+
+    def _wybuchnij(_conn):
+        raise RuntimeError("ewidencja środków trwałych zwróciła błąd")
+
+    monkeypatch.setattr(
+        kpir_srodki_trwale, "wszystkie_srodki_trwale", _wybuchnij
+    )
+
+    with pytest.raises(RuntimeError, match="ewidencja środków trwałych"):
+        uslugi_podatki.dane_rozliczenia_rocznego(
+            cfg, conn, ROK, dzis=date(2027, 3, 1)
+        )
+
+
+def test_dane_roku_zamknietego_niosa_sume_kontrolna_i_bramke_odmowy(tmp_path, conn):
+    """Stan 8 kontraktu — rok zamknięty. Plakietka ekranu bierze
+    `suma_kontrolna` z UTRWALONEJ pieczęci (`zamkniecie_roku
+    .suma_kontrolna`), a brama odmawia powtórnego przygotowania."""
+    cfg = _cfg(tmp_path)
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0")
+    )
+    _dodaj_wpis_zakupu(conn, f"{ROK}-01", "ZAMK-1")
+    for miesiac_nr in range(1, 13):
+        kpir_zamkniecie.zamknij_miesiac(conn, f"{ROK}-{miesiac_nr:02d}")
+    zamkniecie_roku.zapisz_remanent_koncowy(
+        conn, rok=ROK, data_spisu=date(ROK, 12, 31), wartosc=Decimal("0")
+    )
+    wynik = zamkniecie_roku.zamknij_rok(conn, ROK)
+
+    dane = uslugi_podatki.dane_rozliczenia_rocznego(
+        cfg, conn, ROK, dzis=date(2027, 3, 1)
+    )
+
+    assert dane.rok_zamkniety is True
+    assert dane.suma_kontrolna == wynik.suma_kontrolna
+    assert dane.suma_kontrolna != ""
+    assert "już zamknięty" in dane.brama
+    # Dochód roczny da się podać — oba remanenty są na miejscu.
+    assert dane.dochod != ""
+
+
+def test_dochod_bez_obu_remanentow_jest_pusty_a_nie_zerowy(tmp_path, conn):
+    """MUTACJA-DOWOD: zastąpienie w `dane_rozliczenia_rocznego`
+    gałęzi `except RokNiekompletnyError: dochod = ""` podstawieniem
+    `formatuj_kwote(przychod - koszty)` — kafel „Dochód” pokazywałby
+    wtedy liczbę BEZ korekty remanentowej (art. 24 ust. 2 ustawy o PIT)
+    jako dochód roczny, czyli twierdzenie o kwocie zamiast przyznania
+    się do braku danych."""
+    cfg = _cfg(tmp_path)
+    _rok_z_wpisami(conn, ROK)
+
+    dane = uslugi_podatki.dane_rozliczenia_rocznego(
+        cfg, conn, ROK, dzis=date(2027, 3, 1)
+    )
+
+    assert dane.dochod == ""
+    assert dane.przychody.endswith("zł")
+    assert dane.koszty.endswith("zł")
+
+
+def test_zalaczniki_wchodza_do_modelu_widoku_z_formatem_i_rozmiarem(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+    _rok_z_wpisami(conn, ROK)
+    sciezka = _plik(tmp_path, "zestawienie-kosztow.pdf", b"x" * 2048)
+    dokument_id = _zarejestruj(conn, sciezka, data_dokumentu="2026-07-31")
+
+    dane = uslugi_podatki.dane_rozliczenia_rocznego(
+        cfg, conn, ROK, dzis=date(2027, 3, 1)
+    )
+
+    assert len(dane.zalaczniki) == 1
+    zalacznik = dane.zalaczniki[0]
+    assert zalacznik.dokument_id == dokument_id
+    assert zalacznik.nazwa == "zestawienie-kosztow.pdf"
+    assert zalacznik.data == "2026-07-31"
+    assert zalacznik.format == "PDF"
+    assert zalacznik.rozmiar == "2 KB"
+
+
+def test_rozmiar_zalacznika_pusty_gdy_pliku_nie_ma_na_dysku(tmp_path, conn):
+    """MUTACJA-DOWOD: zastąpienie w `_rozmiar_pliku` gałęzi
+    `except OSError: return ""` czymkolwiek, co zwraca liczbę (np.
+    `"0 B"` albo odczyt kolumny `dokument.rozmiar_bajtow`) — panel
+    twierdziłby wtedy, że plik ma rozmiar, choć nie ma go pod ścieżką, z
+    której rejestr go zna."""
+    cfg = _cfg(tmp_path)
+    _rok_z_wpisami(conn, ROK)
+    sciezka = _plik(tmp_path, "znikajacy.pdf", b"y" * 100)
+    _zarejestruj(conn, sciezka, data_dokumentu="2026-07-31")
+    sciezka.unlink()
+
+    dane = uslugi_podatki.dane_rozliczenia_rocznego(
+        cfg, conn, ROK, dzis=date(2027, 3, 1)
+    )
+
+    assert len(dane.zalaczniki) == 1
+    assert dane.zalaczniki[0].rozmiar == ""

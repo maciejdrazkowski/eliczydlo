@@ -1,0 +1,227 @@
+"""Ekran `kontrahenci` na stronie: odczyt równy adapterom okna, a dwie
+operacje sieciowe (biała lista MF) wyłącznie przez kolejkę workera.
+
+Strona nie wykonuje sieci (gniazda zablokowane w `conftest`), więc dowodem
+ jest wiersz w `kolejka_zadan` z parametrami z DANYCH (NIP dostawcy i
+kwota z faktury, nie z formularza) i wpis w `dziennik_zdarzen`; a dowodem
+całej drogi — worker (`petla.obsluz_jedno`) wykonujący to zadanie z
+podstawionym adapterem i strona pokazująca wynik, w tym zdanie domeny z
+instrukcją ZAW-NR.
+
+MUTACJA-DOWOD: w `trasy/kontrahenci.py::sprawdz_rachunek`
+`"nip": faktura.sprzedawca_nip` zamienione na `"nip": nip` z formularza →
+czerwony `test_rachunek_bierze_nip_i_kwote_z_faktury_nie_z_formularza`; po
+cofnięciu zielono.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import date
+
+import pytest
+
+from eliczydlo.kontrahenci import cache as cache_kontrahentow
+from eliczydlo.kontrahenci.bialalista import WynikRachunku, WynikWeryfikacji
+from eliczydlo.klienci import polecenia
+from eliczydlo.web import formaty
+from eliczydlo.worker import petla
+from tests.conftest import kontekst_testowy
+from tests.web.dane_faktur import TOKEN, liczba, wiersz, wiersze, wstaw_fakture_zakupu
+from tests.web.mapa_pokrycia import pokrywa_mutacje
+
+DWA_TORY = pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
+
+
+def _zasiej(baza) -> None:
+    cache_kontrahentow.zapisz(
+        baza, nip="1112223344", adres="ul. Dostawcza 1", nazwa="Dostawca Testowy", na_dzien=date(2026, 7, 1),
+        status_vat="Czynny",
+    )
+    wstaw_fakture_zakupu(baza, faktura_id=7, numer="FV/ZAKUP/DUZA", netto="20000.00", vat="4600.00", brutto="24600.00")
+    baza.execute(
+        "INSERT INTO weryfikacja_rachunku (nip, rachunek, rachunek_znormalizowany, data_sprawdzenia, przypisany, request_id) "
+        "VALUES ('1112223344', '61 1090 1014 0000 0712 1981 2874', '61109010140000071219812874', '2026-09-20', 0, 'RID-HIST-1')"
+    )
+    baza.commit()
+
+
+@DWA_TORY
+def test_odczyt_zgodny_z_adapterami_okna(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+    _zasiej(baza_ksiegowa)
+    odp = klient.get("/kontrahenci")
+    assert odp.status_code == 200, odp.text
+    kontekst = kontekst_testowy("odczyt kontrahentów")
+
+    for k in polecenia.pobierz_kontrahentow(ustawienia.cfg, baza_ksiegowa, kontekst=kontekst):
+        assert f'<td data-label="NIP">{k.nip}</td>' in odp.text
+        assert k.nazwa in odp.text and (k.status_vat or "(nieznany)") in odp.text
+
+    do_zaplaty = polecenia.pobierz_faktury_do_sprawdzenia_rachunku(ustawienia.cfg, baza_ksiegowa, kontekst=kontekst)
+    assert [f.numer_faktury for f in do_zaplaty] == ["FV/ZAKUP/DUZA"]
+    for f in do_zaplaty:
+        assert f'<td data-label="Brutto" class="liczba">{formaty.kwota(f.brutto)}</td>' in odp.text
+        assert f'name="faktura_zakupu_id" value="{f.faktura_zakupu_id}"' in odp.text
+
+    audyt = polecenia.pobierz_wiersze_kontrahentow(ustawienia.cfg, baza_ksiegowa, kontekst=kontekst)
+    rachunki = [r for w in audyt for r in w.rachunki]
+    assert len(rachunki) == 1 and "Poza wykazem" in odp.text
+    assert f'<td data-label="Data sprawdzenia">{rachunki[0].data_sprawdzenia}</td>' in odp.text
+
+    sprawdzone, ostrzezenie, niesprawdzone = polecenia.pobierz_liczniki_bialej_listy(
+        ustawienia.cfg, baza_ksiegowa, kontekst=kontekst, okres="2026-10"
+    )
+    assert f'id="kafel-sprawdzone">{sprawdzone}<' in odp.text
+    assert f'id="kafel-niesprawdzone">{niesprawdzone}<' in odp.text
+
+
+def test_stary_zapis_kontrahenta_jest_oznaczony_jako_przestarzaly(klient, csrf_sesji, baza_ksiegowa):
+    _zasiej(baza_ksiegowa)
+    odp = klient.get("/kontrahenci")
+    # zapis z 2026-07-01 przy zegarze strony 2026-10-01 = 92 dni, ponad progiem 30
+    assert "2026-07-01 (92 dni temu)" in odp.text and "zweryfikowany dawno" in odp.text
+
+
+def test_historia_weryfikacji_to_wynik_tego_samego_adaptera(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    _zasiej(baza_ksiegowa)
+    odp = klient.get("/kontrahenci/historia", params={"nip": "1112223344", "rachunek": "61 1090 1014 0000 0712 1981 2874"})
+    assert odp.status_code == 200, odp.text
+    historia = polecenia.pobierz_historie_weryfikacji_rachunku(
+        ustawienia.cfg, baza_ksiegowa, kontekst=kontekst_testowy(), nip="1112223344", rachunek="61 1090 1014 0000 0712 1981 2874"
+    )
+    assert len(historia) == 1
+    assert historia[0].request_id in odp.text and "POZA wykazem" in odp.text
+    assert klient.get("/kontrahenci/historia", params={"nip": "1"}).status_code == 400
+
+
+@pokrywa_mutacje("sprawdz_kontrahenta")
+@DWA_TORY
+def test_sprawdz_nip_zleca_zadanie_jeden_raz_na_token(klient, csrf_sesji, ustawienia, forma_prawna):
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "nip": " 1122003046 "}
+    przed = liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'kolejka_zlecono'")
+
+    pierwszy = klient.post("/kontrahenci/sprawdz-nip", data=dane)
+    drugi = klient.post("/kontrahenci/sprawdz-nip", data=dane)
+
+    assert pierwszy.status_code == drugi.status_code == 200, pierwszy.text
+    assert f'hx-get="/zadania/{TOKEN}"' in pierwszy.text
+    zadania = wiersze(ustawienia, "SELECT token_operacji, rodzaj, stan, parametry FROM kolejka_zadan")
+    assert [(t, r, s) for t, r, s, _ in zadania] == [(TOKEN, "kontrahent_sprawdz", "oczekuje")]
+    assert json.loads(zadania[0][3]) == {"nip": "1122003046", "na_dzien": "2026-10-01"}
+    assert liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'kolejka_zlecono'") == przed + 1
+
+
+def test_sprawdz_nip_bez_nip_to_400_i_nic_w_kolejce(klient, csrf_sesji, ustawienia):
+    odp = klient.post("/kontrahenci/sprawdz-nip", data={"csrf": csrf_sesji, "token_operacji": TOKEN, "nip": "  "})
+    assert odp.status_code == 400
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
+
+
+@pokrywa_mutacje("sprawdz_rachunek_dostawcy")
+@DWA_TORY
+def test_rachunek_bierze_nip_i_kwote_z_faktury_nie_z_formularza(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    _zasiej(baza_ksiegowa)
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN,
+        "faktura_zakupu_id": "7",
+        "rachunek": "61 1090 1014 0000 0712 1981 2874",
+        # próba podrobienia danych: trasa ma je zignorować
+        "nip": "9999999999",
+        "kwota": "1,00",
+    }
+    pierwszy = klient.post("/kontrahenci/sprawdz-rachunek", data=dane)
+    drugi = klient.post("/kontrahenci/sprawdz-rachunek", data=dane)
+
+    assert pierwszy.status_code == drugi.status_code == 200, pierwszy.text
+    zadania = wiersze(ustawienia, "SELECT rodzaj, stan, parametry FROM kolejka_zadan")
+    assert [(r, s) for r, s, _ in zadania] == [("rachunek_dostawcy_sprawdz", "oczekuje")]
+    assert json.loads(zadania[0][2]) == {
+        "nip": "1112223344",
+        "rachunek": "61 1090 1014 0000 0712 1981 2874",
+        "faktura_zakupu_id": 7,
+        "kwota": "24600.00",
+    }
+
+
+def test_rachunek_nieznana_faktura_pusty_numer_i_zly_identyfikator(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    _zasiej(baza_ksiegowa)
+    baza = {"csrf": csrf_sesji, "token_operacji": TOKEN}
+    assert klient.post("/kontrahenci/sprawdz-rachunek", data={**baza, "faktura_zakupu_id": "999", "rachunek": "1"}).status_code == 404
+    assert klient.post("/kontrahenci/sprawdz-rachunek", data={**baza, "faktura_zakupu_id": "7", "rachunek": " "}).status_code == 400
+    assert klient.post("/kontrahenci/sprawdz-rachunek", data={**baza, "faktura_zakupu_id": "x", "rachunek": "1"}).status_code == 400
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
+
+
+def test_cala_droga_strona_kolejka_worker_i_wynik_ze_zdaniem_domeny(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, monkeypatch
+):
+    _zasiej(baza_ksiegowa)
+    wynik = WynikRachunku(
+        nip="1112223344",
+        rachunek="61109010140000071219812874",
+        data_sprawdzenia=date(2026, 10, 1),
+        przypisany=False,
+        request_id="RID-WORKER-1",
+    )
+    wywolania: list[dict] = []
+
+    def adapter(cfg, conn, nip, rachunek, *, kontekst, **reszta):
+        wywolania.append({"nip": nip, "rachunek": rachunek, **reszta})
+        return wynik
+
+    monkeypatch.setattr(polecenia, "sprawdz_rachunek_dostawcy", adapter)
+    klient.post(
+        "/kontrahenci/sprawdz-rachunek",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "faktura_zakupu_id": "7", "rachunek": "61109010140000071219812874"},
+    )
+    zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    assert zadanie is not None and zadanie.stan == "zakonczone", zadanie
+
+    # worker wywołał adapter z danymi z kolejki, a kwota dotarła jako kwota (nie napis)
+    assert wywolania == [
+        {
+            "nip": "1112223344",
+            "rachunek": "61109010140000071219812874",
+            "faktura_zakupu_id": 7,
+            "kwota": wywolania[0]["kwota"],
+        }
+    ]
+    assert str(wywolania[0]["kwota"]) == "24600.00"
+
+    odp = klient.get(f"/zadania/{TOKEN}")
+    assert odp.status_code == 200
+    assert "zakonczone" in odp.text and "ZAW-NR" in odp.text and "RID-WORKER-1" in odp.text
+
+
+def test_cala_droga_sprawdzenia_nip_pokazuje_wynik_po_polsku(klient, csrf_sesji, baza_ksiegowa, ustawienia, monkeypatch):
+    wynik = WynikWeryfikacji(
+        nip="1122003046",
+        data_sprawdzenia=date(2026, 10, 1),
+        znaleziony=True,
+        status_vat="Czynny",
+        nazwa="Firma Testowa",
+        adres="ul. Testowa 1",
+        rachunki=("61109010140000071219812874",),
+    )
+    monkeypatch.setattr(polecenia, "sprawdz_kontrahenta", lambda *a, **k: wynik)
+    klient.post("/kontrahenci/sprawdz-nip", data={"csrf": csrf_sesji, "token_operacji": TOKEN, "nip": "1122003046"})
+    zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    assert zadanie is not None and zadanie.stan == "zakonczone"
+    odp = klient.get(f"/zadania/{TOKEN}")
+    assert "NIP 1122003046: Firma Testowa — status VAT: Czynny (sprawdzono 2026-10-01)" in odp.text
+
+    awaria = WynikWeryfikacji(
+        nip="1122003046", data_sprawdzenia=date(2026, 10, 1), znaleziony=False, status_vat=None, nazwa=None,
+        adres=None, rachunki=(), blad="MF nie odpowiada",
+    )
+    monkeypatch.setattr(polecenia, "sprawdz_kontrahenta", lambda *a, **k: awaria)
+    token2 = TOKEN + "b"
+    klient.post("/kontrahenci/sprawdz-nip", data={"csrf": csrf_sesji, "token_operacji": token2, "nip": "1122003046"})
+    petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    tekst = klient.get(f"/zadania/{token2}").text
+    assert "NIE SPRAWDZONO" in tekst and "NIEZNALEZIONY" not in tekst
+    # stan awarii MF nie zasłania reszty ekranu (lokalna baza)
+    assert klient.get("/kontrahenci").status_code == 200

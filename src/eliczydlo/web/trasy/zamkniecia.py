@@ -1,0 +1,260 @@
+"""Ekran „Zamknięcia” — zamknięcie miesiąca i roku (odpowiednik
+`gui/screens/zamkniecia.py`).
+
+Strona tylko pokazuje bramki (`polecenia.pobierz_stan_rozliczenia_miesiaca`,
+`pobierz_gotowosc_roku`) i woła TE SAME funkcje co okno i CLI
+(`zamknij_miesiac`, `zamknij_rok`); niczego nie liczy i nie rozstrzyga
+gotowości sama. Obie operacje są NIEODWRACALNE, więc idą przez
+pisemne potwierdzenie (`ZAMKNIJ RRRR-MM`, `ZAMKNIJ ROK RRRR`) i
+jednorazowy token operacji. Frazę buduje trasa, nie formularz.
+
+Tor: pieczęć miesiąca i roku to operacja toru KPiR. Dla podmiotu
+prowadzącego księgi handlowe ekran pokazuje tylko wskazówkę (miękkie
+domknięcie miesiąca spółki to krok 7 „Rozliczenie miesiąca”, etap);
+akcje odpowiadają tam 404. Rozstrzyga `ekrany.dostepny` (jeden predykat,
+reguła 6/13).
+
+Remanenty wpisuje się na ekranie „Remanenty” (`/remanenty`) — okno miało
+ten sam formularz w dwóch miejscach, strona ma jedno.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+from urllib.parse import urlencode
+
+from fastapi import APIRouter, Form, HTTPException, Request
+from fastapi.responses import Response
+
+from eliczydlo.klienci import polecenia
+from eliczydlo.web import ekrany_gui, operacje
+from eliczydlo.web.ekrany import (
+    Ekran,
+    Kolumna,
+    KontekstEkranu,
+    dostepny,
+    otworz,
+    rok_z_napisu,
+    sprawdz_potwierdzenie,
+    strona_ekranu,
+)
+from eliczydlo.web.formaty import tekst
+from eliczydlo.web.okres import okres_z_napisu
+from eliczydlo.web.okres_miesiaca import etykieta_miesiaca, nazwa_miesiaca
+from eliczydlo.web.wynik_strony import widok_wyniku
+
+router = APIRouter()
+EKRAN = Ekran(klucz="zamkniecia", sciezka="/zamkniecia")
+
+_KOLUMNY_KROKOW = (Kolumna("krok", "Krok"), Kolumna("stan", "Stan"), Kolumna("powod", "Powód blokady"))
+_KOLUMNY_ROKU = (Kolumna("warunek", "Warunek"), Kolumna("stan", "Stan"))
+
+
+def _nazwy(sciezki: Any) -> str:
+    return ", ".join(p.name for p in sciezki)
+
+
+def _widok(
+    kon: KontekstEkranu, rok: int, okres_zapytania: str | None, *, wynik: dict[str, str] | None = None
+) -> dict[str, Any]:
+    kpir = dostepny(ekrany_gui.TOR_KPIR, kon.cfg)
+    widok: dict[str, Any] = {
+        "rok": str(rok),
+        "lata": [str(r) for r in range(kon.rok_biezacy - 5, kon.rok_biezacy + 1)],
+        "kpir": kpir,
+        "wynik": wynik,
+        "kolumny_krokow": _KOLUMNY_KROKOW,
+        "kolumny_roku": _KOLUMNY_ROKU,
+        "miesiace": [],
+        "miesiace_wybor": [],
+        "okres": "",
+        "kroki": [],
+        "werdykt": "",
+        "mozna_zamknac_miesiac": False,
+        "furtka": False,
+        "problemy_obchodzalne": [],
+        "fraza_miesiac": "",
+        "token_miesiac": operacje.nowy_token(),
+        "token_mimo": operacje.nowy_token(),
+        "token_rok": operacje.nowy_token(),
+        "warunki_roku": [],
+        "werdykt_roku": "",
+        "mozna_zamknac_rok": False,
+        "fraza_rok": "",
+    }
+    if not kpir:
+        return widok
+    kontekst = kon.kontekst("zamknięcia: odczyt")
+    miesiace = polecenia.pobierz_miesiace_roku(kon.cfg, kon.conn, rok, kontekst=kontekst)
+    widok["miesiace"] = miesiace
+    okres = okres_zapytania or (miesiace[-1] if miesiace else "")
+    if okres:
+        okres = okres_z_napisu(okres)
+        stan = polecenia.pobierz_stan_rozliczenia_miesiaca(kon.cfg, kon.conn, okres, kontekst=kontekst)
+        blokujace = [p for p in stan.problemy if p.blokuje_zamkniecie]
+        widok["okres"] = okres
+        widok["miesiace_wybor"] = [
+            {
+                "adres": "?" + urlencode({"rok": rok, "okres": m}),
+                "etykieta": etykieta_miesiaca(m),
+                "nazwa": nazwa_miesiaca(m),
+                "aktywna": m == okres,
+            }
+            for m in miesiace
+        ]
+        widok["kroki"] = [
+            {"krok": f"{k.numer}. {k.nazwa}", "stan": tekst(k.status), "powod": tekst(k.powod_blokady)}
+            for k in stan.kroki
+        ]
+        if stan.zamkniety:
+            widok["werdykt"] = f"Miesiąc {stan.okres} jest już zamknięty."
+        elif stan.poza_zakresem_ksiegi:
+            widok["werdykt"] = "Miesiąc poza zakresem prowadzonej księgi — zamknięcie nie dotyczy tego okresu."
+        elif stan.mozna_zamknac:
+            widok["werdykt"] = "Wszystkie warunki spełnione."
+        else:
+            widok["werdykt"] = stan.powod_odmowy_zamkniecia
+        widok["mozna_zamknac_miesiac"] = (
+            stan.mozna_zamknac and not stan.zamkniety and not stan.poza_zakresem_ksiegi
+        )
+        widok["furtka"] = (
+            not stan.zamkniety
+            and not stan.poza_zakresem_ksiegi
+            and not stan.mozna_zamknac
+            and bool(blokujace)
+            and all(p.obchodzalna for p in blokujace)
+        )
+        widok["problemy_obchodzalne"] = [p.opis for p in blokujace] if widok["furtka"] else []
+        widok["fraza_miesiac"] = f"ZAMKNIJ {stan.okres}"
+    gotowosc = polecenia.pobierz_gotowosc_roku(kon.cfg, kon.conn, rok, kontekst=kontekst)
+    widok["warunki_roku"] = [
+        {
+            "warunek": "Remanent początkowy",
+            "stan": f"{gotowosc.remanent_poczatkowy_tekst} zł" if gotowosc.remanent_poczatkowy_obecny else "Brak",
+        },
+        {
+            "warunek": "Remanent końcowy",
+            "stan": f"{gotowosc.remanent_koncowy_tekst} zł" if gotowosc.remanent_koncowy_obecny else "Brak",
+        },
+        *(
+            {"warunek": f"Miesiąc {o}", "stan": "Zamknięty" if z else "Otwarty"}
+            for o, z in gotowosc.miesiace
+        ),
+    ]
+    if gotowosc.zamkniety:
+        widok["werdykt_roku"] = f"Rok {gotowosc.rok} jest już zamknięty."
+    else:
+        widok["werdykt_roku"] = (
+            gotowosc.powod_niekompletnosci
+            or gotowosc.powod_niegotowosci
+            or ("Wszystkie warunki spełnione." if gotowosc.mozna_zamknac else "")
+        )
+    widok["mozna_zamknac_rok"] = gotowosc.mozna_zamknac
+    widok["fraza_rok"] = f"ZAMKNIJ ROK {gotowosc.rok}"
+    return widok
+
+
+def _strona(
+    request: Request,
+    kon: KontekstEkranu,
+    rok: int,
+    okres: str | None,
+    *,
+    wynik: dict[str, str] | None = None,
+    status: int = 200,
+) -> Response:
+    return strona_ekranu(request, kon, "zamkniecia/strona.html", _widok(kon, rok, okres, wynik=wynik), status=status)
+
+
+def _tylko_kpir(kon: KontekstEkranu) -> None:
+    if not dostepny(ekrany_gui.TOR_KPIR, kon.cfg):
+        raise HTTPException(status_code=404, detail="Pieczęć miesiąca i roku dotyczy toru KPiR.")
+
+
+@router.get(EKRAN.sciezka)
+def zamkniecia(request: Request) -> Response:
+    with otworz(request, EKRAN) as kon:
+        rok = rok_z_napisu(request.query_params.get("rok"), kon.rok_biezacy)
+        return _strona(request, kon, rok, request.query_params.get("okres"))
+
+
+@router.post("/zamkniecia/miesiac")
+def zamknij_miesiac(
+    request: Request,
+    token_operacji: str = Form(""),
+    okres: str = Form(""),
+    rok: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    with otworz(request, EKRAN) as kon:
+        _tylko_kpir(kon)
+        okres = okres_z_napisu(okres)
+        rok_i = rok_z_napisu(rok, kon.rok_biezacy)
+        sprawdz_potwierdzenie(potwierdzenie, f"ZAMKNIJ {okres}")
+
+        def wykonaj() -> dict[str, Any]:
+            pliki = polecenia.zamknij_miesiac(
+                kon.cfg, kon.conn, okres, kontekst=kon.kontekst(f"strona: zamknięcie miesiąca {okres}")
+            )
+            return {"tekst": f"Miesiąc {okres} zamknięty. Eksporty: {_nazwy(pliki)}."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "zamknij_miesiac", token_operacji, wykonaj)
+        opis, kod = widok_wyniku(wynik, stan, f"Zamknięcie miesiąca {okres}")
+        return _strona(request, kon, rok_i, okres, wynik=opis, status=kod)
+
+
+@router.post("/zamkniecia/miesiac-mimo-ostrzezen")
+def zamknij_miesiac_mimo(
+    request: Request,
+    token_operacji: str = Form(""),
+    okres: str = Form(""),
+    rok: str = Form(""),
+    potwierdzenie: str = Form(""),
+    uzasadnienie: str = Form(""),
+) -> Response:
+    with otworz(request, EKRAN) as kon:
+        _tylko_kpir(kon)
+        okres = okres_z_napisu(okres)
+        rok_i = rok_z_napisu(rok, kon.rok_biezacy)
+        sprawdz_potwierdzenie(potwierdzenie, f"ZAMKNIJ {okres}")
+        powod = uzasadnienie.strip()
+        if not powod:
+            raise HTTPException(status_code=400, detail="Uzasadnienie jest obowiązkowe przy zamknięciu mimo ostrzeżeń.")
+
+        def wykonaj() -> dict[str, Any]:
+            pliki = polecenia.zamknij_miesiac(
+                kon.cfg,
+                kon.conn,
+                okres,
+                kontekst=kon.kontekst(f"strona: zamknięcie miesiąca {okres} mimo ostrzeżeń"),
+                mimo_ostrzezen=True,
+                uzasadnienie=powod,
+            )
+            return {"tekst": f"Miesiąc {okres} zamknięty mimo ostrzeżeń. Eksporty: {_nazwy(pliki)}."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "zamknij_miesiac_mimo", token_operacji, wykonaj)
+        opis, kod = widok_wyniku(wynik, stan, f"Zamknięcie miesiąca {okres} mimo ostrzeżeń")
+        return _strona(request, kon, rok_i, okres, wynik=opis, status=kod)
+
+
+@router.post("/zamkniecia/rok")
+def zamknij_rok(
+    request: Request,
+    token_operacji: str = Form(""),
+    rok: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    with otworz(request, EKRAN) as kon:
+        _tylko_kpir(kon)
+        rok_i = rok_z_napisu(rok, kon.rok_biezacy)
+        sprawdz_potwierdzenie(potwierdzenie, f"ZAMKNIJ ROK {rok_i}")
+
+        def wykonaj() -> dict[str, Any]:
+            wynik = polecenia.zamknij_rok(
+                kon.cfg, kon.conn, rok_i, kontekst=kon.kontekst(f"strona: zamknięcie roku {rok_i}")
+            )
+            return {"tekst": f"Rok {wynik.rok} zamknięty, suma kontrolna {wynik.suma_kontrolna}. Eksporty: {_nazwy(wynik.eksport)}."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "zamknij_rok", token_operacji, wykonaj)
+        opis, kod = widok_wyniku(wynik, stan, f"Zamknięcie roku {rok_i}")
+        return _strona(request, kon, rok_i, None, wynik=opis, status=kod)

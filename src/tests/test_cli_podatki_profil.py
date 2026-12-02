@@ -1,0 +1,323 @@
+"""`podatki profil zapisz`/`zaplanuj-zmiane`/`pokaz`/`historia` z wiersza
+poleceń.
+
+Do tej zmiany `uslugi.podatki.zapisz_profil_podatkowy`/
+`zaplanuj_zmiane_profilu` istniały wyłącznie w warstwie usług, wołane
+jedynie z testów (`test_uslugi_podatki_kartoteki.py`) — właściciel nie
+miał JAK założyć profilu podatkowego, ani przez GUI (ekran 21 nigdy nie
+powstał), ani przez CLI (rozpoznanie, że usunięcie
+`Konfiguracja.status_vat`/`.kod_urzedu_skarbowego` jest niemożliwe,
+dopóki nie ma czym zasilić profilu). `podatki.profil.status_vat_biezacy`/
+`kod_urzedu_dla_okresu` (/) już umiały czytać profil z
+pierwszeństwem nad `config.toml` — ale sprawne były i nieosiągalne
+naraz, bo tabela `profil_podatkowy` była zawsze pusta.
+
+Dowód jest od strony ODBIORCY (`status_vat_biezacy`/
+`kod_urzedu_dla_okresu`), nie od strony samego zapisu — reguła
+obowiązująca w zespole od — i najmocniejszy, gdy `config.toml` i
+profil mówią co innego: wtedy sama zgodność wyniku nie jest przypadkiem.
+
+Testy jadą przez `main(argv)`, tą samą drogą co właściciel."""
+
+from __future__ import annotations
+
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.__main__ import main
+from eliczydlo.core import config as core_config
+from eliczydlo.core import db
+from eliczydlo.podatki import profil as podatki_profil
+from tests.conftest import NIP_TESTOWY
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    (tmp_path / "dane").mkdir()
+    (tmp_path / "config.toml").write_text(
+        f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\nforma_prawna = "jdg"\n'
+        "[podatnik]\n"
+        'imie = "Jan"\nnazwisko = "Kowalski"\n'
+        'data_urodzenia = "1990-01-01"\nemail = "test@example.com"\n'
+        "[dzialalnosc]\ndata_rozpoczecia = 2026-01-01\n"
+        # `status_vat`/`kod_urzedu_skarbowego` CELOWO ustawione na wartości
+        # RÓŻNE od tych, które testy niżej zapiszą w profilu — dowód
+        # pierwszeństwa jest mocny tylko wtedy, gdy oba źródła NIE
+        # zgadzają się same z siebie.
+        'status_vat = "niezarejestrowany"\n'
+        '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
+        'biezace = "biezace"\n'
+        '[jpk]\nkod_urzedu_skarbowego = "0202"\n',
+        encoding="utf-8",
+    )
+    return tmp_path
+
+
+def _uruchom(repo: Path, *argv: str) -> int:
+    return main(["--config", str(repo / "config.toml"), *argv])
+
+
+def _polacz(repo: Path):
+    cfg = core_config.wczytaj(sciezka_config=repo / "config.toml")
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    return cfg, conn
+
+
+_ZAPISZ_LINIOWY = (
+    "podatki", "profil", "zapisz",
+    "--od", "2026-01-01",
+    "--forma-opodatkowania", "liniowy",
+    "--status-vat", "czynny",
+    "--czestotliwosc-jpk", "miesieczna",
+    "--kod-urzedu-skarbowego", "1435",
+    "--nazwa-urzedu", "US Test",
+    "--adres-urzedu", "ul. Testowa 1",
+)
+
+
+def test_zapisz_status_vat_biezacy_czyta_z_profilu_nie_config(repo, capsys):
+    kod = _uruchom(repo, *_ZAPISZ_LINIOWY)
+
+    assert kod == 0
+    assert "Zapisano profil podatkowy nr 1" in capsys.readouterr().out
+
+    cfg, conn = _polacz(repo)
+    try:
+        # `config.toml` mówi "niezarejestrowany" (patrz fixture `repo`) —
+        # gdyby ta funkcja czytała stamtąd, dostalibyśmy właśnie to.
+        assert cfg.status_vat == "niezarejestrowany"
+        assert podatki_profil.status_vat_biezacy(cfg, conn, date(2026, 6, 1)) == "czynny"
+    finally:
+        conn.close()
+
+
+def test_zapisz_kod_urzedu_dla_okresu_czyta_z_profilu_nie_config(repo):
+    kod = _uruchom(repo, *_ZAPISZ_LINIOWY)
+    assert kod == 0
+
+    cfg, conn = _polacz(repo)
+    try:
+        # `config.toml` mówi "0202" (patrz fixture `repo`) — profil "1435".
+        assert cfg.kod_urzedu_skarbowego == "0202"
+        wynik = podatki_profil.kod_urzedu_dla_okresu(
+            cfg,
+            conn,
+            pierwszy_dzien_okresu=date(2026, 6, 1),
+            ostatni_dzien_okresu=date(2026, 6, 30),
+            data_wytworzenia=date(2026, 7, 5),
+        )
+        assert wynik == "1435"
+    finally:
+        conn.close()
+
+
+def test_zapisz_brakujacego_pola_argparse_nazywa_dokladnie_ten_flag(repo, capsys):
+    argv = list(_ZAPISZ_LINIOWY)
+    # Usuń "--adres-urzedu" i jego wartość — jedyne brakujące pole.
+    idx = argv.index("--adres-urzedu")
+    del argv[idx:idx + 2]
+
+    with pytest.raises(SystemExit) as wyjatek:
+        _uruchom(repo, *argv)
+
+    assert wyjatek.value.code == 2
+    blad = capsys.readouterr().err
+    # Ostatnia linia to konkretny błąd argparse, nie baner "usage:" wyżej
+    # (ten wymienia WSZYSTKIE flagi zawsze, niezależnie od tego, co
+    # brakuje — sprawdzanie go dałoby fałszywy alarm).
+    linia_bledu = blad.strip().splitlines()[-1]
+    assert "error: the following arguments are required: --adres-urzedu" in linia_bledu
+    # Żadnego INNEGO wymaganego pola nie brakuje w tym wywołaniu — komunikat
+    # ma wskazać TYLKO to jedno, nie generyczne "profil niepełny".
+    assert "--forma-opodatkowania" not in linia_bledu
+    assert "--kod-urzedu-skarbowego" not in linia_bledu
+
+
+def test_zapisz_puste_pole_wolnotekstowe_wskazuje_ktore_po_nazwie(repo, capsys):
+    argv = list(_ZAPISZ_LINIOWY)
+    idx = argv.index("--nazwa-urzedu")
+    argv[idx + 1] = "   "  # same białe znaki — `.strip` w `_sprawdz_pola` je odrzuca
+
+    kod = _uruchom(repo, *argv)
+
+    assert kod == 1
+    blad = capsys.readouterr().out
+    assert "BŁĄD" in blad
+    assert "Nazwa urzędu skarbowego nie może być pusta" in blad
+
+
+def test_zapisz_drugi_raz_bez_zaplanuj_zmiane_odmawia(repo, capsys):
+    assert _uruchom(repo, *_ZAPISZ_LINIOWY) == 0
+    capsys.readouterr()
+
+    kod = _uruchom(
+        repo,
+        "podatki", "profil", "zapisz",
+        "--od", "2026-08-01",
+        "--forma-opodatkowania", "skala",
+        "--status-vat", "czynny",
+        "--czestotliwosc-jpk", "miesieczna",
+        "--kod-urzedu-skarbowego", "1435",
+        "--nazwa-urzedu", "US Test",
+        "--adres-urzedu", "ul. Testowa 1",
+    )
+
+    assert kod == 1
+    assert "BŁĄD" in capsys.readouterr().out
+
+
+def test_zaplanuj_zmiane_domyka_poprzedni_profil_bez_wplywu_na_przeszlosc(repo):
+    """Sedno, nie dodatek: zmiana formy opodatkowania od nowej daty
+    nie ma nadpisywać stanu bieżącego ani cofać się do zamkniętych
+    miesięcy."""
+    assert _uruchom(repo, *_ZAPISZ_LINIOWY) == 0
+    kod = _uruchom(
+        repo,
+        "podatki", "profil", "zaplanuj-zmiane",
+        "--od", "2026-07-01",
+        "--forma-opodatkowania", "skala",
+        "--status-vat", "czynny",
+        "--czestotliwosc-jpk", "miesieczna",
+        "--kod-urzedu-skarbowego", "1435",
+        "--nazwa-urzedu", "US Test",
+        "--adres-urzedu", "ul. Testowa 1",
+    )
+    assert kod == 0
+
+    cfg, conn = _polacz(repo)
+    try:
+        # Marzec należy jeszcze do profilu liniowego sprzed zmiany.
+        profil_marzec = podatki_profil.obowiazujacy(conn, date(2026, 3, 1))
+        assert profil_marzec.forma_opodatkowania == "liniowy"
+        # Sierpień już do nowego, zaplanowanego profilu.
+        profil_sierpien = podatki_profil.obowiazujacy(conn, date(2026, 8, 1))
+        assert profil_sierpien.forma_opodatkowania == "skala"
+    finally:
+        conn.close()
+
+
+def test_pokaz_pusty_gdy_brak_profilu(repo, capsys):
+    kod = _uruchom(repo, "podatki", "profil", "pokaz", "--na-dzien", "2026-06-01")
+
+    assert kod == 0
+    assert "tabela jest pusta" in capsys.readouterr().out
+
+
+def test_pokaz_wskazuje_biezacy_po_zapisie(repo, capsys):
+    assert _uruchom(repo, *_ZAPISZ_LINIOWY) == 0
+    capsys.readouterr()
+
+    kod = _uruchom(repo, "podatki", "profil", "pokaz", "--na-dzien", "2026-06-01")
+
+    assert kod == 0
+    wyjscie = capsys.readouterr().out
+    assert "BIEŻĄCY" in wyjscie
+    assert "PIT liniowy" in wyjscie
+
+
+def test_historia_pokazuje_wpis_po_zapisie(repo, capsys):
+    assert _uruchom(repo, *_ZAPISZ_LINIOWY) == 0
+    capsys.readouterr()
+
+    kod = _uruchom(repo, "podatki", "profil", "historia", "--id", "1")
+
+    assert kod == 0
+    wyjscie = capsys.readouterr().out
+    assert "profil_podatkowy_zapisany" in wyjscie
+
+
+def test_historia_pustego_profilu_nie_udaje_bledu(repo, capsys):
+    kod = _uruchom(repo, "podatki", "profil", "historia", "--id", "999")
+
+    assert kod == 0
+    assert "Brak wpisów historii" in capsys.readouterr().out
+
+
+# --- Ostrzeżenie o niezgodności nazwy urzędu z wykazem, dowód od
+# strony ODBIORCY: CLI drukuje wynik warstwy usług, nie sam fakt, że
+# funkcja liczy `ostrzezenia` wewnętrznie (dokładnie lekcja z — `print`
+# w warstwie usług nikt by nie zobaczył, więc `WynikZapisuProfilu.
+# ostrzezenia` musi trafić do CLI, a CLI musi je wypisać). WYKAZ obowiązuje
+# od daty wykazu (`podatki.urzedy._DATA_WYKAZU`), więc `--od` niżej jest
+# celowo we wrześniu, nie w styczniu jak `_ZAPISZ_LINIOWY` wyżej.
+
+
+def test_zapisz_kod_w_wykazie_nazwa_niezgodna_drukuje_ostrzezenie(repo, capsys):
+    kod = _uruchom(
+        repo,
+        "podatki", "profil", "zapisz",
+        "--od", "2026-09-01",
+        "--forma-opodatkowania", "liniowy",
+        "--status-vat", "czynny",
+        "--czestotliwosc-jpk", "miesieczna",
+        "--kod-urzedu-skarbowego", "1435",
+        "--nazwa-urzedu", "US Zupełnie Inny",
+        "--adres-urzedu", "ul. Testowa 1",
+    )
+
+    assert kod == 0
+    wyjscie = capsys.readouterr().out
+    assert "OSTRZEŻENIE" in wyjscie
+    assert "1435" in wyjscie
+    assert "PIERWSZY URZĄD SKARBOWY WARSZAWA-ŚRÓDMIEŚCIE" in wyjscie
+
+
+def test_zapisz_kod_w_wykazie_nazwa_zgodna_bez_ostrzezenia(repo, capsys):
+    kod = _uruchom(
+        repo,
+        "podatki", "profil", "zapisz",
+        "--od", "2026-09-01",
+        "--forma-opodatkowania", "liniowy",
+        "--status-vat", "czynny",
+        "--czestotliwosc-jpk", "miesieczna",
+        "--kod-urzedu-skarbowego", "1435",
+        "--nazwa-urzedu", "Pierwszy Urząd Skarbowy Warszawa-Śródmieście",
+        "--adres-urzedu", "ul. Testowa 1",
+    )
+
+    assert kod == 0
+    assert "OSTRZEŻENIE" not in capsys.readouterr().out
+
+
+def test_zapisz_kod_spoza_wykazu_bez_ostrzezenia_bo_nie_bylo_czego_sprawdzic(repo, capsys):
+    """Odróżnij od testu wyżej (nazwa zgodna): tu kodu 9999 wcale nie ma
+    w wykazie, więc nie ma z czym porównać podanej nazwy."""
+    kod = _uruchom(
+        repo,
+        "podatki", "profil", "zapisz",
+        "--od", "2026-09-01",
+        "--forma-opodatkowania", "liniowy",
+        "--status-vat", "czynny",
+        "--czestotliwosc-jpk", "miesieczna",
+        "--kod-urzedu-skarbowego", "9999",
+        "--nazwa-urzedu", "Cokolwiek Zupełnie Innego",
+        "--adres-urzedu", "ul. Testowa 1",
+    )
+
+    assert kod == 0
+    assert "OSTRZEŻENIE" not in capsys.readouterr().out
+
+
+def test_zaplanuj_zmiane_kod_w_wykazie_nazwa_niezgodna_drukuje_ostrzezenie(repo, capsys):
+    assert _uruchom(repo, *_ZAPISZ_LINIOWY) == 0
+    capsys.readouterr()
+
+    kod = _uruchom(
+        repo,
+        "podatki", "profil", "zaplanuj-zmiane",
+        "--od", "2026-09-01",
+        "--forma-opodatkowania", "skala",
+        "--status-vat", "czynny",
+        "--czestotliwosc-jpk", "miesieczna",
+        "--kod-urzedu-skarbowego", "0202",
+        "--nazwa-urzedu", "Zupełnie Inny Urząd",
+        "--adres-urzedu", "ul. Testowa 1",
+    )
+
+    assert kod == 0
+    wyjscie = capsys.readouterr().out
+    assert "OSTRZEŻENIE" in wyjscie
+    assert "0202" in wyjscie
+    assert "URZĄD SKARBOWY W BOLESŁAWCU" in wyjscie

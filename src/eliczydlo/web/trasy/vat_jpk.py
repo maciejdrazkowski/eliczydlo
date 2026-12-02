@@ -1,0 +1,293 @@
+"""Ekran „VAT i JPK” + dialogi JPK (odpowiednik
+`gui/screens/vat_jpk.py` i `gui/dialogi_jpk.py`).
+
+Rejestry VAT i sumy P_37–P_62 za okres (`polecenia.pobierz_dane_okresu_jpk`:
+to dokładnie to, co trafia do JPK_V7M), generowanie JPK_V7M, JPK_PKPiR i
+JPK_ST (plik XML jako załącznik, ten sam co z CLI; walidacja XSD dzieje się
+w generatorze), uzgodnienie KPiR↔JPK i wysyłka JPK_V7M.
+
+WYSYŁKA: firma nie jest dziś czynnym podatnikiem VAT (brak VAT-R), więc
+wysyłka JPK_V7M jej nie dotyczy. Strona pokazuje to wprost i bez formularza;
+trasa wysyłki istnieje wyłącznie jako zlecenie do kolejki workera
+(`jpk_wyslij_v7m`, sieć nie wychodzi z procesu strony) i odmawia (409), dopóki
+status VAT nie jest „czynny”. Wysyłka jest NIEODWRACALNA: pisemne
+potwierdzenie `WYSLIJ JPK RRRR-MM` i jednorazowy token (`UNIQUE` w kolejce).
+Dopóki nie ma decyzji VAT-R, żaden test nie wysyła niczego; test sprawdza
+wyłącznie wiersz zlecenia w kolejce.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Form, HTTPException, Request
+from fastapi.responses import Response
+
+from eliczydlo.klienci import polecenia
+from eliczydlo.uslugi import kolejka
+from eliczydlo.web import ekrany_gui, operacje
+from eliczydlo.web.ekrany import (
+    Ekran,
+    Kolumna,
+    KontekstEkranu,
+    dostepny,
+    otworz,
+    rok_z_napisu,
+    sprawdz_potwierdzenie,
+    strona_ekranu,
+)
+from eliczydlo.web.formaty import kwota, opis_odmowy
+from eliczydlo.web.okres import okres_z_napisu
+from eliczydlo.web.okres_miesiaca import nawigacja_okresu, nazwa_miesiaca, poprzedni_miesiac
+from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
+from eliczydlo.web.srodowisko_ksef import srodowisko_ksef
+from eliczydlo.web.trasy.zadania import fragment_zadania
+
+router = APIRouter()
+EKRAN = Ekran(klucz="vat_jpk", sciezka="/vat-jpk", pokrywa=("dialogi_jpk",))
+
+_KOLUMNY_SPRZEDAZY = (
+    Kolumna("lp", "Lp", liczba=True),
+    Kolumna("kontrahent", "Kontrahent"),
+    Kolumna("nip", "NIP"),
+    Kolumna("dokument", "Dokument"),
+    Kolumna("data", "Data"),
+    Kolumna("ksef", "Nr KSeF"),
+    Kolumna("kwoty", "Kwoty wg stawek"),
+)
+_KOLUMNY_ZAKUPU = (
+    Kolumna("lp", "Lp", liczba=True),
+    Kolumna("kontrahent", "Dostawca"),
+    Kolumna("nip", "NIP"),
+    Kolumna("dokument", "Dokument"),
+    Kolumna("data", "Data zakupu"),
+    Kolumna("ksef", "Nr KSeF"),
+    Kolumna("kwoty", "Kwoty wg stawek"),
+)
+
+_BANER_VAT = {
+    "czynny": "Firma jest zarejestrowana jako czynny podatnik VAT.",
+    "zwolniony": (
+        "Firma korzysta ze zwolnienia podmiotowego z VAT — VAT nie jest naliczany. Rejestry poniżej są puste "
+        "dlatego, że VAT nie jest naliczany — nie dlatego, że nie było sprzedaży."
+    ),
+}
+_BANER_VAT_INNY = (
+    "Firma NIE jest zarejestrowana jako czynny podatnik VAT (wykreślona z rejestru VAT 01.12.2023, VAT-R "
+    "niezłożony). Rejestry poniżej są puste dlatego, że VAT nie jest naliczany — nie dlatego, że nie było sprzedaży."
+)
+NIE_DOTYCZY_WYSYLKI = (
+    "Wysyłka JPK_V7M nie dotyczy tej firmy: nie jest czynnym podatnikiem VAT (brak VAT-R). "
+    "Generowanie pliku i uzgodnienie działają; wysyłka pojawi się po decyzji VAT-R."
+)
+
+
+def _kwoty_wg_stawek(kwoty: dict[str, Any]) -> str:
+    if not kwoty:
+        return "(brak)"
+    return ", ".join(f"{kod.upper()}={kwota(wartosc)}" for kod, wartosc in sorted(kwoty.items()))
+
+
+def _widok(
+    kon: KontekstEkranu, okres: str | None, rok: int, *, blad: str = "", uzgodnienie: bool = False
+) -> dict[str, Any]:
+    kontekst = kon.kontekst("VAT i JPK: odczyt")
+    status = polecenia.pobierz_status_vat_biezacy(kon.cfg, kon.conn, kontekst=kontekst)
+    widok: dict[str, Any] = {
+        "rok": str(rok),
+        "okres": okres or "",
+        "okres_nazwa": nazwa_miesiaca(okres) if okres else "",
+        # Zakładki miesięcy: bez wybranego okresu pokazują rok poprzedniego miesiąca, bez zaznaczenia.
+        "okres_nawigacji": okres or poprzedni_miesiac(kon.teraz),
+        "nawigacja_miesiaca": nawigacja_okresu(okres or poprzedni_miesiac(kon.teraz), zaznacz=bool(okres)),
+        "blad": blad,
+        "status_vat": status,
+        "baner": _BANER_VAT.get(status, _BANER_VAT_INNY),
+        "wysylka_dotyczy": status == "czynny",
+        "nie_dotyczy_wysylki": NIE_DOTYCZY_WYSYLKI,
+        "pkpir": dostepny(ekrany_gui.TOR_KPIR, kon.cfg),
+        "kolumny_sprzedazy": _KOLUMNY_SPRZEDAZY,
+        "kolumny_zakupu": _KOLUMNY_ZAKUPU,
+        "sprzedaz": [],
+        "zakup": [],
+        "sumy": [],
+        "raport": "",
+        "raport_zgodne": True,
+        "token_v7m": operacje.nowy_token(),
+        "token_pkpir": operacje.nowy_token(),
+        "token_st": operacje.nowy_token(),
+        "token_wysylki": operacje.nowy_token(),
+    }
+    if okres:
+        dane = polecenia.pobierz_dane_okresu_jpk(kon.cfg, kon.conn, okres, kontekst=kontekst)
+        widok["sprzedaz"] = [
+            {
+                "lp": str(w.lp),
+                "kontrahent": w.nazwa_kontrahenta,
+                "nip": w.nr_kontrahenta or "",
+                "dokument": w.dowod_sprzedazy,
+                "data": w.data_wystawienia,
+                "ksef": w.nr_ksef or "(OFF)",
+                "kwoty": _kwoty_wg_stawek(w.kwoty),
+            }
+            for w in dane.sprzedaz
+        ]
+        widok["zakup"] = [
+            {
+                "lp": str(w.lp),
+                "kontrahent": w.nazwa_dostawcy,
+                "nip": w.nr_dostawcy or "",
+                "dokument": w.dowod_zakupu,
+                "data": w.data_zakupu,
+                "ksef": w.nr_ksef or "(OFF)",
+                "kwoty": _kwoty_wg_stawek(w.kwoty),
+            }
+            for w in dane.zakup
+        ]
+        widok["sumy"] = [
+            ("P_37 (podstawa)", kwota(dane.p_37_suma_podstaw)),
+            ("P_38 (należny)", kwota(dane.p_38_podatek_nalezny)),
+            ("P_48 (naliczony)", kwota(dane.p_48_podatek_naliczony)),
+            ("P_51 (do zapłaty)", kwota(dane.p_51_do_zaplaty)),
+            ("P_53 (nadwyżka naliczonego)", kwota(dane.p_53_nadwyzka_naliczonego)),
+            ("P_62 (do przeniesienia)", kwota(dane.p_62_do_przeniesienia)),
+        ]
+        widok["fraza_wysylki"] = f"WYSLIJ JPK {okres}"
+        if widok["wysylka_dotyczy"]:
+            widok["srodowisko"] = srodowisko_ksef(kon.sesja, kon.cfg)
+        if uzgodnienie:
+            raport = polecenia.uzgodnij_kpir_jpk(kon.cfg, kon.conn, okres, kontekst=kontekst)
+            widok["raport"] = raport.tekst_raportu()
+            widok["raport_zgodne"] = raport.zgodne
+    return widok
+
+
+def _strona(
+    request: Request,
+    kon: KontekstEkranu,
+    okres: str | None,
+    rok: int,
+    *,
+    blad: str = "",
+    uzgodnienie: bool = False,
+    status: int = 200,
+) -> Response:
+    return strona_ekranu(
+        request,
+        kon,
+        "vat_jpk/strona.html",
+        _widok(kon, okres, rok, blad=blad, uzgodnienie=uzgodnienie),
+        status=status,
+    )
+
+
+@router.get(EKRAN.sciezka)
+def vat_jpk(request: Request) -> Response:
+    with otworz(request, EKRAN) as kon:
+        napis = request.query_params.get("okres")
+        okres = okres_z_napisu(napis) if napis and napis.strip() else None
+        rok = rok_z_napisu(request.query_params.get("rok"), kon.rok_biezacy)
+        return _strona(request, kon, okres, rok, uzgodnienie=request.query_params.get("uzgodnij") == "1")
+
+
+def _plik_albo_blad(request: Request, kon: KontekstEkranu, okres: str | None, rok: int, wygeneruj: Any) -> Response:
+    """Generuje plik adapterem i oddaje go jako załącznik; odmowa generatora
+    (brak konfiguracji, walidacja XSD) to strona z komunikatem (409)."""
+    try:
+        sciezka = wygeneruj()
+    except HTTPException:
+        raise
+    except Exception as blad:  # noqa: BLE001 — odmowa generatora jest wynikiem, nie awarią strony
+        return _strona(request, kon, okres, rok, blad=opis_odmowy(blad), status=409)
+    return odpowiedz_plikiem(sciezka, korzenie=dozwolone_korzenie(kon.cfg))
+
+
+@router.post("/vat-jpk/generuj-v7m")
+def generuj_v7m(request: Request, token_operacji: str = Form(""), okres: str = Form("")) -> Response:
+    operacje.sprawdz_token(token_operacji)
+    napis = okres_z_napisu(okres)
+    with otworz(request, EKRAN) as kon:
+        return _plik_albo_blad(
+            request,
+            kon,
+            napis,
+            kon.rok_biezacy,
+            lambda: polecenia.generuj_jpk_v7m(
+                kon.cfg, kon.conn, napis, kontekst=kon.kontekst(f"strona: JPK_V7M za {napis}")
+            ).sciezka_xml,
+        )
+
+
+@router.post("/vat-jpk/generuj-pkpir")
+def generuj_pkpir(request: Request, token_operacji: str = Form(""), rok: str = Form("")) -> Response:
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+        if not dostepny(ekrany_gui.TOR_KPIR, kon.cfg):
+            raise HTTPException(status_code=404, detail="JPK_PKPiR dotyczy toru KPiR.")
+        rok_i = rok_z_napisu(rok, kon.rok_biezacy)
+        return _plik_albo_blad(
+            request,
+            kon,
+            None,
+            rok_i,
+            lambda: polecenia.generuj_jpk_pkpir(
+                kon.cfg, kon.conn, rok_i, kontekst=kon.kontekst(f"strona: JPK_PKPiR za rok {rok_i}")
+            ).sciezka_xml,
+        )
+
+
+@router.post("/vat-jpk/generuj-st")
+def generuj_st(request: Request, token_operacji: str = Form(""), rok: str = Form("")) -> Response:
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+        rok_i = rok_z_napisu(rok, kon.rok_biezacy)
+        return _plik_albo_blad(
+            request,
+            kon,
+            None,
+            rok_i,
+            lambda: polecenia.generuj_jpk_st(
+                kon.cfg, kon.conn, rok_i, kontekst=kon.kontekst(f"strona: JPK_ST za rok {rok_i}")
+            ).sciezka_xml,
+        )
+
+
+TRYBY_AUTORYZACJI = ("token_eus", "dane_autoryzujace")
+
+
+@router.post("/vat-jpk/wyslij")
+def wyslij(
+    request: Request,
+    token_operacji: str = Form(""),
+    okres: str = Form(""),
+    potwierdzenie: str = Form(""),
+    tryb: str = Form("token_eus"),
+) -> Response:
+    """Zlecenie wysyłki JPK_V7M do kolejki workera (sieć nie wychodzi ze strony).
+
+    Odmowa (409), dopóki firma nie jest czynnym podatnikiem VAT. Wysyłka
+    jest nieodwracalna: pisemne potwierdzenie i jednorazowy token (przez
+    `UNIQUE(token_operacji)` w kolejce). Środowisko KSeF bierze trasa z sesji
+    w chwili zlecenia i zapisuje je w zadaniu."""
+    token = operacje.sprawdz_token(token_operacji)
+    napis = okres_z_napisu(okres)
+    if tryb not in TRYBY_AUTORYZACJI:
+        raise HTTPException(status_code=400, detail="Nieznany tryb autoryzacji wysyłki.")
+    with otworz(request, EKRAN) as kon:
+        status = polecenia.pobierz_status_vat_biezacy(kon.cfg, kon.conn, kontekst=kon.kontekst("VAT i JPK: status przed wysyłką"))
+        if status != "czynny":
+            return fragment_zadania(request, None, blad=NIE_DOTYCZY_WYSYLKI, status=409)
+        sprawdz_potwierdzenie(potwierdzenie, f"WYSLIJ JPK {napis}")
+        try:
+            zadanie = kolejka.zlec(
+                kon.conn,
+                token,
+                "jpk_wyslij_v7m",
+                {"okres": napis, "srodowisko": srodowisko_ksef(kon.sesja, kon.cfg), "tryb_autoryzacji": tryb},
+                kontekst=kon.kontekst(f"strona: wysyłka JPK_V7M za {napis}"),
+            )
+        except kolejka.KonfliktTokenuError as blad:
+            return fragment_zadania(request, None, blad=str(blad), status=409)
+        except kolejka.KolejkaError as blad:
+            return fragment_zadania(request, None, blad=str(blad), status=400)
+    return fragment_zadania(request, zadanie)

@@ -1,0 +1,33 @@
+{#- Krok 1 wpisu remanentu: spis z natury. Kontekst: `f` (rodzaj, data_spisu, wiersze), `rok`, `csrf`. -#}
+<form method="post" action="/remanenty/podglad" class="spis-remanentu">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="rodzaj" value="{{ f.rodzaj }}">
+  <input type="hidden" name="rok" value="{{ rok }}">
+  <p class="przytlumiony">Wpis jest NIEODWRACALNY. Spis z natury wymienia towary, nie samą sumę (art. 24 ust. 2 ustawy o PIT). Wiersz bez nazwy jest pomijany; w następnym kroku zobaczysz, co zostanie zapisane.</p>
+  {% if f.rodzaj == "poczatkowy" %}
+  <p class="pole"><label for="data-spisu-{{ f.rodzaj }}">Data spisu</label>
+  <input type="date" id="data-spisu-{{ f.rodzaj }}" name="data_spisu" value="{{ f.data_spisu }}" required></p>
+  {% else %}
+  <p>Data spisu: 31.12.{{ rok }} (ustala program).</p>
+  {% endif %}
+  {% for w in f.wiersze %}
+  <fieldset class="pozycja-spisu">
+    <legend>Pozycja {{ loop.index }}</legend>
+    <div class="pozycja-spisu-pola">
+      <div class="pole pole-towar"><label for="nazwa-{{ f.rodzaj }}-{{ loop.index }}">Towar</label>
+      <input type="text" id="nazwa-{{ f.rodzaj }}-{{ loop.index }}" name="nazwa" value="{{ w.nazwa }}" autocomplete="off"></div>
+      <div class="pole"><label for="ilosc-{{ f.rodzaj }}-{{ loop.index }}">Ilość</label>
+      <input type="text" id="ilosc-{{ f.rodzaj }}-{{ loop.index }}" name="ilosc" value="{{ w.ilosc }}" inputmode="decimal" autocomplete="off"></div>
+      <div class="pole"><label for="jm-{{ f.rodzaj }}-{{ loop.index }}">J.m. (puste = szt.)</label>
+      <input type="text" id="jm-{{ f.rodzaj }}-{{ loop.index }}" name="jm" value="{{ w.jm }}" autocomplete="off"></div>
+      <div class="pole"><label for="cena-{{ f.rodzaj }}-{{ loop.index }}">Cena jednostkowa</label>
+      <input type="text" id="cena-{{ f.rodzaj }}-{{ loop.index }}" name="cena" value="{{ w.cena }}" inputmode="decimal" autocomplete="off"></div>
+      <div class="pole"><label for="arkusz-{{ f.rodzaj }}-{{ loop.index }}">Arkusz (kontrola)</label>
+      <input type="text" id="arkusz-{{ f.rodzaj }}-{{ loop.index }}" name="arkusz" value="{{ w.arkusz }}" inputmode="decimal" autocomplete="off"></div>
+    </div>
+  </fieldset>
+  {% endfor %}
+  {% if wiecej_wierszy %}<p><a href="/remanenty?rok={{ rok }}&amp;wiersze=50">Więcej wierszy (do 50)</a> — przed wpisywaniem.</p>{% endif %}
+  <p class="pole"><label class="zaznacz"><input type="checkbox" name="spis_pusty" value="tak"> Spis wykonany — nic nie było do wymienienia</label></p>
+  <button type="submit">Dalej: sprawdź spis</button>
+</form>

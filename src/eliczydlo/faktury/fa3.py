@@ -1,0 +1,258 @@
+"""Generator XML FA(3) z `DaneFaktury`.
+
+Budowany drzewem `lxml.etree` (nie string-formatowaniem jak w
+`scripts/spike_seed_test_invoice.py` — tam bezpieczne, bo dane
+syntetyczne i stałe; tu dane pochodzą od kontrahenta, więc nazwy/adresy
+muszą przejść przez prawidłowe escapowanie XML, nie interpolację
+łańcuchów).
+
+Kolejność i nazwy elementów zweryfikowane wprost ze schemą
+(`eliczydlo/core/schematy_xsd/schemat_FA(3)_v1-0E.xsd`) — sekcje: Podmiot2/JST/GV
+(zawsze wymagane, "2"=Nie), grupy P_13_x/P_14_x per stawka VAT (opcjonalne
+sekwencje, emitowane tylko dla stawek faktycznie użytych), Zwolnienie
+(xsd:choice: P_19+P_19A gdy zwolniony_113, P_19N gdy nie), Adnotacje
+(P_16..P_23, PMarzy — wszystkie "Nie" dla zwykłej krajowej sprzedaży
+B2B/B2G), RodzajFaktury="VAT" (faktura podstawowa)
+albo "KOR" (faktura korygująca, `DaneFaktury.korekta` — opis wyboru
+struktury wierszy przy `_korekta` niżej). Faktury zaliczkowej program nie
+wystawia."""
+
+from __future__ import annotations
+
+from datetime import datetime
+
+from lxml import etree
+
+from eliczydlo.faktury.model import _GRUPA_STAWKI, DaneFaktury
+
+_NS_MAIN = "http://crd.gov.pl/wzor/2025/06/25/13775/"
+_NS_ETD = "http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/01/05/eD/DefinicjeTypy/"
+_NS_XSI = "http://www.w3.org/2001/XMLSchema-instance"
+
+
+def _el(parent: etree._Element, tag: str, text: object = None, **attrib: str) -> etree._Element:
+    e = etree.SubElement(parent, tag, **attrib)
+    if text is not None:
+        e.text = str(text)
+    return e
+
+
+def _kod_stawki_linii(stawka: str) -> str:
+    """P_12 (stawka na wierszu) używa "0 KR" dla 0% krajowego —
+    TStawkaPodatku nie dopuszcza gołego "0"."""
+    return "0 KR" if stawka == "0" else stawka
+
+
+def _numer_rachunku_do_xml(iban: str) -> str:
+    """`TNrRB` (schema `Fa/Platnosc/RachunekBankowy/NrRB`) nie narzuca
+    formatu poza długością (10-34 znaki) — ale `rachunek_bankowy.iban`
+    (migracja 0026) trzyma numer W POSTACI, W JAKIEJ PODAŁ GO CZŁOWIEK,
+    czyli czasem ze spacjami/myślnikami (ta sama zasada co
+    `weryfikacja_rachunku.rachunek`, migracja 0018). KSeF ma dostać
+    czysty numer, nie jego wizualne formatowanie z kartoteki.
+
+    CELOWO różni się od `rachunek_bankowy.iban_znormalizowany`
+    (kolumna generowana w migracji 0026): tamta dodatkowo ZDEJMUJE
+    prefiks kraju „PL", bo służy do porównań rachunku krajowego
+    zapisanego z prefiksem i bez niego. Tu chodzi o PEŁNY, prawdziwy
+    numer do wysłania — zdjęcie prefiksu kraju byłoby błędem, nie
+    normalizacją.
+
+    Funkcja jest idempotentna (wywołanie na już znormalizowanym numerze
+    nic nie zmienia) — warunek, od którego zależy round-trip
+    `faktury.odtworz.sprawdz_odtworzenie`: `dane.rachunek_iban`
+    odtworzony z bazy (`faktura_sprzedazy.rachunek_bankowy_iban`, ten
+    sam surowy zapis co przy pierwszym wystawieniu) i przepuszczony
+    przez tę funkcję drugi raz musi dać BAJT W BAJT to samo, co dała
+    pierwsza budowa XML."""
+    return "".join(znak for znak in iban if not znak.isspace()).replace("-", "").upper()
+
+
+def _korekta(fa: etree._Element, dane: DaneFaktury) -> None:
+    """Sekwencja korekty w `Fa`, zaraz po `RodzajFaktury` — kolejność
+    wprost z `xsd:sequence` elementu `Fa` w `schemat_FA(3)_v1-0E.xsd`:
+    `RodzajFaktury`, potem opcjonalna sekwencja `PrzyczynaKorekty`,
+    `TypKorekty`, `DaneFaKorygowanej` (1..50000), `OkresFaKorygowanej`,
+    `NrFaKorygowany`, `Podmiot1K`, `Podmiot2K`, `P_15ZK`. Program używa
+    trzech pierwszych: `OkresFaKorygowanej` dotyczy opustu za okres (art.
+    106j ust. 3), `NrFaKorygowany` — błędnego numeru, `Podmiot1K`/
+    `Podmiot2K` — błędnych danych stron, `P_15ZK` — faktury zaliczkowej.
+
+    `DaneFaKorygowanej`: `DataWystFaKorygowanej`, `NrFaKorygowanej`, potem
+    `xsd:choice` — `NrKSeF`=1 z `NrKSeFFaKorygowanej` (faktura korygowana
+    jest w KSeF) albo `NrKSeFN`=1 (wystawiona poza KSeF). Program koryguje
+    wyłącznie faktury przyjęte w KSeF (`uslugi.faktury.koryguj_i_zaksieguj`
+    odmawia innym), więc zawsze pierwsza gałąź.
+
+    STRUKTURA WIERSZY (`FaWiersz`) — metoda „przed i po" (broszura MF o
+    FA(3); wiążąca jest tu dokumentacja schemy cytowana niżej): korygowana pozycja występuje DWA
+    razy, jako osobne wiersze z odrębną numeracją `NrWierszaFa` — najpierw
+    stan przed korektą ze znacznikiem `StanPrzed`=1, potem stan po korekcie
+    bez znacznika. To jest dokładnie przypadek z dokumentacji elementu
+    `FaWiersz/StanPrzed` w schemie („korekta dotyczy danych wykazanych w
+    pozycjach faktury i jest dokonywana w sposób polegający na wykazaniu
+    danych przed korektą i po korekcie jako osobnych wierszy z odrębną
+    numeracją"). Wybrana zamiast jednego wiersza z różnicą w P_11, bo
+    wiersz różnicy wymaga ujemnych albo „ułamkowych"
+    ilości i cen, których nabywca nie odczyta, a wiersze przed/po pokazują
+    wprost, co się zmieniło. Kwoty w nagłówku (`P_13_x`, `P_14_x`, `P_15`)
+    to RÓŻNICE — dokumentacja `P_13_1` w schemie: „W przypadku faktur
+    korygujących — kwota różnicy, o której mowa w art. 106j ust. 2 pkt 5
+    ustawy", `P_15`: „korekta kwoty wynikającej z faktury korygowanej".
+    Liczy je `DaneFaktury.sumy_per_stawka` — wiersz `stan_przed` wchodzi
+    do sum ze znakiem minus (`faktury.model.podsumuj_pozycje`).
+
+    `TP` (`Fa/TP`, opcjonalny) NIE jest emitowany — tak samo jak w fakturze
+    podstawowej: znacznik powiązań TP program trzyma w rejestrze VAT i JPK
+    (`rejestr_vat_sprzedaz.tp`), nie w XML faktury. Korekta
+    przejmuje go z wiersza rejestru faktury korygowanej."""
+    korekta = dane.korekta
+    assert korekta is not None
+    _el(fa, "PrzyczynaKorekty", korekta.przyczyna)
+    _el(fa, "TypKorekty", str(korekta.typ))
+    dane_kor = etree.SubElement(fa, "DaneFaKorygowanej")
+    _el(dane_kor, "DataWystFaKorygowanej", korekta.data_wystawienia_korygowanej.isoformat())
+    _el(dane_kor, "NrFaKorygowanej", korekta.numer_korygowanej)
+    _el(dane_kor, "NrKSeF", "1")
+    _el(dane_kor, "NrKSeFFaKorygowanej", korekta.nr_ksef_korygowanej)
+
+
+def buduj_fa3(dane: DaneFaktury, data_wytworzenia: datetime | None = None) -> bytes:
+    """Zwraca gotowe do walidacji/wysyłki bajty XML (UTF-8, z deklaracją)."""
+    wytworzenie = data_wytworzenia or datetime.now()
+
+    nsmap = {None: _NS_MAIN, "etd": _NS_ETD, "xsi": _NS_XSI}
+    root = etree.Element("Faktura", nsmap=nsmap)
+
+    naglowek = etree.SubElement(root, "Naglowek")
+    _el(naglowek, "KodFormularza", "FA", kodSystemowy="FA (3)", wersjaSchemy="1-0E")
+    _el(naglowek, "WariantFormularza", "3")
+    _el(naglowek, "DataWytworzeniaFa", wytworzenie.strftime("%Y-%m-%dT%H:%M:%SZ"))
+    _el(naglowek, "SystemInfo", "Eliczydlo")
+
+    podmiot1 = etree.SubElement(root, "Podmiot1")
+    dane_id1 = etree.SubElement(podmiot1, "DaneIdentyfikacyjne")
+    _el(dane_id1, "NIP", dane.sprzedawca.nip)
+    _el(dane_id1, "Nazwa", dane.sprzedawca.nazwa)
+    adres1 = etree.SubElement(podmiot1, "Adres")
+    _el(adres1, "KodKraju", dane.sprzedawca.kod_kraju)
+    _el(adres1, "AdresL1", dane.sprzedawca.adres_l1)
+    _el(adres1, "AdresL2", dane.sprzedawca.adres_l2)
+
+    podmiot2 = etree.SubElement(root, "Podmiot2")
+    dane_id2 = etree.SubElement(podmiot2, "DaneIdentyfikacyjne")
+    _el(dane_id2, "NIP", dane.nabywca.nip)
+    _el(dane_id2, "Nazwa", dane.nabywca.nazwa)
+    adres2 = etree.SubElement(podmiot2, "Adres")
+    _el(adres2, "KodKraju", dane.nabywca.kod_kraju)
+    _el(adres2, "AdresL1", dane.nabywca.adres_l1)
+    _el(adres2, "AdresL2", dane.nabywca.adres_l2)
+    _el(podmiot2, "JST", "2")  # faktura nie dotyczy jednostki podrzędnej JST
+    _el(podmiot2, "GV", "2")  # faktura nie dotyczy członka grupy VAT
+
+    fa = etree.SubElement(root, "Fa")
+    _el(fa, "KodWaluty", "PLN")
+    _el(fa, "P_1", dane.data_wystawienia.isoformat())
+    _el(fa, "P_1M", dane.miejsce_wystawienia)
+    _el(fa, "P_2", dane.numer)
+    if dane.data_sprzedazy != dane.data_wystawienia:
+        _el(fa, "P_6", dane.data_sprzedazy.isoformat())
+
+    # Grupy P_13_x/P_14_x to w schemie FA(3) `xsd:sequence` o STAŁEJ
+    # kolejności (P_13_1 23%, P_13_2 8%, P_13_3 5%, ..., P_13_6_1 0%,
+    # P_13_7 zw), więc idą w kolejności `_GRUPA_STAWKI`, nie w kolejności
+    # napisów stawek — `sorted` dawał "0" przed "23" i "5" przed "8",
+    # czyli XML niezgodny z XSD dla faktury wielostawkowej.
+    sumy = dane.sumy_per_stawka()
+    for stawka, (grupa, ma_p14) in _GRUPA_STAWKI.items():
+        if stawka not in sumy:
+            continue
+        netto, vat = sumy[stawka]
+        _el(fa, f"P_13_{grupa}", str(netto))
+        if ma_p14:
+            _el(fa, f"P_14_{grupa}", str(vat))
+
+    _el(fa, "P_15", str(dane.brutto))
+
+    adnotacje = etree.SubElement(fa, "Adnotacje")
+    _el(adnotacje, "P_16", "2")  # metoda kasowa: nie
+    _el(adnotacje, "P_17", "2")  # samofakturowanie: nie
+    _el(adnotacje, "P_18", "2")  # odwrotne obciążenie: nie
+    # Obowiązkowy MPP (zadanie, art. 106e ust. 1 pkt 18a
+    # ustawy o VAT): "1" gdy jakakolwiek pozycja jest z załącznika nr 15
+    # ORAZ wartość brutto CAŁEJ faktury przekracza próg — patrz
+    # DaneFaktury.czy_mpp_obowiazkowy / PROG_MPP_OBOWIAZKOWY_BRUTTO.
+    _el(adnotacje, "P_18A", "1" if dane.czy_mpp_obowiazkowy else "2")
+
+    zwolnienie = etree.SubElement(adnotacje, "Zwolnienie")
+    if dane.tryb_vat == "zwolniony_113":
+        _el(zwolnienie, "P_19", "1")
+        _el(zwolnienie, "P_19A", "art. 113 ust. 1 ustawy o podatku od towarów i usług")
+    else:
+        _el(zwolnienie, "P_19N", "1")
+
+    nowe_srodki = etree.SubElement(adnotacje, "NoweSrodkiTransportu")
+    _el(nowe_srodki, "P_22N", "1")  # brak dostawy nowych środków transportu
+    _el(adnotacje, "P_23", "2")  # jednostka transportowa (paliwa): nie dotyczy
+    pmarzy = etree.SubElement(adnotacje, "PMarzy")
+    _el(pmarzy, "P_PMarzyN", "1")  # procedura marży: nie
+
+    if dane.korekta is None:
+        _el(fa, "RodzajFaktury", "VAT")  # faktura podstawowa
+    else:
+        _el(fa, "RodzajFaktury", "KOR")  # faktura korygująca
+        _korekta(fa, dane)
+
+    for lp, pozycja in enumerate(dane.pozycje, start=1):
+        wiersz = etree.SubElement(fa, "FaWiersz")
+        _el(wiersz, "NrWierszaFa", str(lp))
+        _el(wiersz, "P_7", pozycja.nazwa)
+        _el(wiersz, "P_8A", pozycja.jm)
+        _el(wiersz, "P_8B", str(pozycja.ilosc))
+        _el(wiersz, "P_9A", str(pozycja.cena_netto))
+        _el(wiersz, "P_11", str(pozycja.wartosc_netto))
+        _el(wiersz, "P_12", _kod_stawki_linii(pozycja.stawka_vat))
+        if pozycja.stan_przed:
+            # Ostatni element sekwencji `FaWiersz` w schemie (po `P_12`,
+            # `P_12_XII`, `P_12_Zal_15`, `KwotaAkcyzy`, `GTU`, `Procedura`,
+            # `KursWaluty` — wszystkie pomijane w tym generatorze).
+            _el(wiersz, "StanPrzed", "1")
+
+    # `Platnosc` (opcjonalny, kolejność zweryfikowana wprost w schemie:
+    # `Fa/Platnosc` jest umieszczony PO `Fa/FaWiersz` i `Fa/Rozliczenie`,
+    # oba pomijane w tym generatorze — dopisanie `Platnosc` jako ostatni
+    # emitowany element `Fa` jest więc zgodne z `xsd:sequence`, bez
+    # ryzyka złamania kolejności).: kreator zbiera
+    # termin płatności, `None` (domyślne, dotychczasowe wywołania) nie
+    # dodaje niczego — XML bez zmian dla wszystkich wywołań sprzed.
+    #
+    # `RachunekBankowy` — DRUGI, NIEZALEŻNY powód, żeby
+    # `Platnosc` w ogóle powstał: `Platnosc/RachunekBankowy` istnieje w
+    # schemie od zawsze (`minOccurs="0" maxOccurs="100"`, zweryfikowane
+    # wprost w XSD — żadna dotąd wysłana faktura nie jest przez to
+    # niewalidująca), ale generator go nie emitował, więc nabywca
+    # pobierający fakturę Z KSeF (główna droga od 2026 r.) nie widział
+    # rachunku, który widnieje na PDF-ie. Wewnątrz
+    # `Platnosc` schema wymaga KOLEJNOŚCI `TerminPlatnosci` PRZED
+    # `RachunekBankowy` — stąd `if` niżej jest w tej samej kolejności.
+    #
+    # `dane.rachunek_iban is None` NIGDY nie dostaje wartości zastępczej
+    # (dzisiejszego rachunku domyślnego) — to jest NULL faktury sprzed
+    # migracji 0027 (`faktury.odtworz.odtworz_z_bazy` przenosi go
+    # wiernie) albo faktury zbudowanej bez przejścia przez
+    # `faktury.wystaw.wystaw` (np. część testów `test_faktury_fa3.py`
+    # sprzed zadania /) — w obu przypadkach sekcja ma być
+    # POMINIĘTA, nie wymyślona (ten sam powód co pusta linijka na PDF-ie,
+    # patrz `faktury.wizualizacja.generuj_pdf`).
+    if dane.termin_platnosci is not None or dane.rachunek_iban is not None:
+        platnosc = etree.SubElement(fa, "Platnosc")
+        if dane.termin_platnosci is not None:
+            termin_platnosci = etree.SubElement(platnosc, "TerminPlatnosci")
+            _el(termin_platnosci, "Termin", dane.termin_platnosci.isoformat())
+        if dane.rachunek_iban is not None:
+            rachunek_bankowy = etree.SubElement(platnosc, "RachunekBankowy")
+            _el(rachunek_bankowy, "NrRB", _numer_rachunku_do_xml(dane.rachunek_iban))
+            if dane.rachunek_bank:
+                _el(rachunek_bankowy, "NazwaBanku", dane.rachunek_bank)
+
+    return etree.tostring(root, xml_declaration=True, encoding="UTF-8")

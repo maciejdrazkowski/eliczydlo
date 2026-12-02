@@ -1,0 +1,77 @@
+"""`podatki.mikrorachunek` — numer mikrorachunku podatkowego
+wyliczany deterministycznie z NIP.
+
+Dwa przypadki regresyjne (`test_numer_nip_same_jedynki_zweryfikowane_na_zywo`,
+`test_numer_nip_mieszany_zweryfikowany_na_zywo`) to NIE wymyślone dane —
+to dosłowne wyniki dwóch zapytań do oficjalnego generatora Ministerstwa
+Finansów (https://www.podatki.gov.pl/generator-mikrorachunku-podatkowego,
+patrz docstring modułu `podatki/mikrorachunek.py`). Rozjazd
+między opisami algorytmu w internecie dotyczył jednego konkretnego
+szczegółu — czy NIP wewnątrz 12-cyfrowej strefy jest dopełniany zerami
+z przodu czy z tyłu — i te dwa przykłady rozstrzygają to pytanie
+empirycznie, nie przez wybór jednego z dwóch sprzecznych opisów."""
+
+from __future__ import annotations
+
+import pytest
+
+from eliczydlo.podatki import mikrorachunek
+
+
+def test_numer_nip_same_jedynki_zweryfikowane_na_zywo():
+    """NIP 1111111111 -> PL74 1010 0071 2222 1111 1111 1100, dosłowny
+    wynik oficjalnego generatora MF."""
+    assert mikrorachunek.numer_z_odstepami("1111111111") == (
+        "PL74 1010 0071 2222 1111 1111 1100"
+    )
+
+
+def test_numer_nip_mieszany_zweryfikowany_na_zywo():
+    """NIP 2134567890 -> PL77 1010 0071 2222 2134 5678 9000, drugi
+    niezależny wynik tego samego generatora — dowodzi, że dopełnienie
+    zerami jest NA KOŃCU (2134567890 + "00"), nie z przodu: gdyby zera
+    szły z przodu, korpus kończyłby się na "...567890", a kończy się na
+    "...789000"."""
+    assert mikrorachunek.numer_z_odstepami("2134567890") == (
+        "PL77 1010 0071 2222 2134 5678 9000"
+    )
+
+
+def test_numer_bez_odstepow_ma_28_znakow():
+    surowy = mikrorachunek.numer("1111111111")
+    assert surowy == "PL74101000712222111111111100"
+    assert len(surowy) == 28  # "PL" + 26-znakowy NRB
+
+
+def test_numer_akceptuje_nip_z_myslnikami_i_spacjami():
+    """Wpisany NIP bywa sformatowany („112-200-30-17") — czyszczenie
+    idzie tą samą granicą co `core.kwoty.parsuj_kwote`: przyjmij, co
+    wpisał człowiek, zwróć czysty wynik."""
+    assert mikrorachunek.numer("112-200-30-17") == mikrorachunek.numer("1122003017")
+    assert mikrorachunek.numer(" 1122003017 ") == mikrorachunek.numer("1122003017")
+
+
+def test_numer_odrzuca_nip_o_zlej_dlugosci():
+    with pytest.raises(mikrorachunek.NieprawidlowyNipError, match="10 cyfr"):
+        mikrorachunek.numer("123456789")  # 9 cyfr
+
+
+def test_numer_odrzuca_nip_z_literami():
+    with pytest.raises(mikrorachunek.NieprawidlowyNipError):
+        mikrorachunek.numer("58920046AB")
+
+
+def test_numer_deterministyczny():
+    """Ten sam NIP zawsze daje ten sam numer — tak jak generator MF
+   ."""
+    assert mikrorachunek.numer("1122003017") == mikrorachunek.numer("1122003017")
+
+
+def test_cyfra_kontrolna_zalezy_od_tresci_nip():
+    """Sanity check algorytmu: dwa różne NIP-y muszą (w tych dwóch
+    zweryfikowanych przypadkach) dać różne cyfry kontrolne — cyfra
+    kontrolna faktycznie zależy od treści NIP-u, nie jest stałą omyłkowo
+    wpisaną na sztywno."""
+    a = mikrorachunek.numer("1111111111")
+    b = mikrorachunek.numer("2134567890")
+    assert a[:4] != b[:4]  # "PL" + dwucyfrowa liczba kontrolna

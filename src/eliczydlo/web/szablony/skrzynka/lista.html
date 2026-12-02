@@ -1,0 +1,29 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import komunikat, plakietka with context %}
+{% from "rozliczenie/_wspolne.html" import wybor_okresu %}
+{% block tytul %}Skrzynka pracy{% endblock %}
+{% block naglowek_tytul %}Skrzynka pracy — {{ okres }}{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/rozliczenie.css') }}"><link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
+{% block podtytul %}<p class="podtytul" id="zdanie-stanu">{{ zdanie }}</p>{% endblock %}
+{% block akcje %}{{ wybor_okresu(okres, nawigacja_miesiaca) }}{% endblock %}
+{% block tresc %}
+<nav class="zakladki kategorie" aria-label="Kategorie">
+  {% for l in liczniki %}<a href="?okres={{ okres_pole }}&amp;kategoria={{ l.nazwa }}"{% if l.wybrana %} aria-current="page" class="aktywna"{% endif %}>{{ l.nazwa }} ({{ l.ile }})</a>{% endfor %}
+</nav>
+{% if ostrzezenie %}<p class="komunikat komunikat-uwaga" role="alert" id="ostrzezenie-zrodel">{{ ostrzezenie }}</p>{% endif %}
+{% if pozycje %}
+<ul class="zadania">
+  {% for p in pozycje %}
+  <li class="zadanie-pozycja">
+    <div class="zadanie-glowa"><strong>{{ p.tytul }}</strong>{{ plakietka(p.waga_rodzaj, p.waga) }}</div>
+    <span class="zadanie-meta">{{ p.termin }} · {{ p.zrodlo }} · {{ p.kategoria }}</span>
+    <p>{{ p.zdanie }}</p>
+    {% if p.naprawa %}<p>Czym to zdjąć: <code class="polecenie">{{ p.naprawa }}</code></p>{% endif %}
+    {% if p.cel_adres %}<a class="przycisk" href="{{ p.cel_adres }}">Przejdź do ekranu: {{ p.cel }}<svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#w-prawo"/></svg></a>{% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="pusty-stan"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#ok"/></svg>Nic nie czeka w tej kategorii.</p>
+{% endif %}
+{% endblock %}

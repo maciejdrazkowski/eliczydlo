@@ -1,0 +1,18 @@
+/* Ekran „KPiR”: tabela księgi na pełną szerokość, daty bez łamania, kwoty do prawej. CSP: bez stylów inline. */
+@media (min-width: 1024px) {
+  main { max-width: none; }
+}
+.kafelki-ksiegi { margin-bottom: var(--o4); }
+.filtr-miesiaca { margin-bottom: var(--o3); }
+table.tabela td.data { white-space: nowrap; }
+table.tabela#ksiega thead th { white-space: normal; vertical-align: bottom; }
+table.tabela#ksiega th, table.tabela#ksiega td { padding-left: var(--o2); padding-right: var(--o2); }
+dl.dane-wiersza { margin: var(--o1) 0; }
+dl.dane-wiersza dd { overflow-wrap: anywhere; }
+@media (min-width: 1280px) {
+  dl.dane-wiersza { grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr); column-gap: var(--o6); }
+}
+tfoot tr.suma-miesiaca td { background: var(--powierzchnia-2); font-weight: 650; }
+@media (max-width: 767.98px) {
+  table.tabela tfoot { display: block; }
+}

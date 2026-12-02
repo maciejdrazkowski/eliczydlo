@@ -1,0 +1,273 @@
+"""Sprawdzenie rachunku w wykazie MF przy zapłacie ≥ 15 000 zł.
+
+Stawka jest realna: zapłata na rachunek spoza wykazu wyklucza wydatek z
+kosztów uzyskania przychodu (art. 22p ust. 1 ustawy o PIT), czyli
+zamienia się w podatek do dopłaty liczony od pełnej kwoty faktury.
+Ratunkiem jest zawiadomienie ZAW-NR w ciągu 7 dni od zlecenia przelewu.
+
+Testy nie dotykają prawdziwego API — `httpx.MockTransport` odgrywa
+odpowiedzi Ministerstwa Finansów, w tym te niewygodne: odmowną,
+nieznaną i awarię sieci."""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import httpx
+import pytest
+
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.kontrahenci.bialalista import (
+    PROG_WERYFIKACJI_RACHUNKU,
+    sprawdz_rachunek,
+)
+from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+
+_NIP_DOSTAWCY = "1111111111"
+_RACHUNEK = "PL 61 1090 1014 0000 0712 1981 2874"
+_RACHUNEK_CYFRY = "61109010140000071219812874"
+_REQUEST_ID = "MF-ZAPYTANIE-0001"
+
+
+def _mock(odpowiedz: str):
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert _RACHUNEK_CYFRY in request.url.path, (
+            "numer rachunku ma iść do API bez spacji i bez przedrostka PL"
+        )
+        return httpx.Response(
+            200,
+            json={
+                "result": {
+                    "accountAssigned": odpowiedz,
+                    "requestId": _REQUEST_ID,
+                    "requestDateTime": "27-08-2026 09:15:00",
+                }
+            },
+        )
+
+    return httpx.MockTransport(handler)
+
+
+def _mock_awaria():
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectTimeout("brak łączności z wl-api.mf.gov.pl", request=request)
+
+    return httpx.MockTransport(handler)
+
+
+@pytest.fixture
+def conn(tmp_path: Path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+@pytest.fixture
+def cfg(tmp_path: Path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": NIP_TESTOWY, "nazwa": "Testowa"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "sciezki": {"biezace": "biezace", "eksport": "eksport"},
+        },
+    )
+
+
+def test_prog_to_15000_zlotych():
+    """Wartość z ustawy, nie z wyczucia — gdyby ktoś ją kiedyś zmienił
+    „na okrągło", ten test o tym powie."""
+    assert PROG_WERYFIKACJI_RACHUNKU == Decimal("15000")
+
+
+def test_rachunek_w_wykazie_pozwala_zaplacic():
+    with httpx.Client(transport=_mock("TAK")) as client:
+        wynik = sprawdz_rachunek(
+            _NIP_DOSTAWCY, _RACHUNEK, date(2026, 8, 27), client=client
+        )
+
+    assert wynik.przypisany is True
+    assert wynik.wolno_placic is True
+    assert wynik.request_id == _REQUEST_ID
+    assert "figuruje w wykazie" in wynik.komunikat
+
+
+def test_rachunek_spoza_wykazu_prowadzi_przez_zaw_nr():
+    """Komunikat musi dawać wykonalny krok. Sama informacja „nie ma go w
+    wykazie" zostawia właściciela z fakturą do zapłacenia i bez decyzji."""
+    with httpx.Client(transport=_mock("NIE")) as client:
+        wynik = sprawdz_rachunek(
+            _NIP_DOSTAWCY, _RACHUNEK, date(2026, 8, 27), client=client
+        )
+
+    assert wynik.przypisany is False
+    assert wynik.wolno_placic is False
+    tresc = wynik.komunikat
+    assert "ZAW-NR" in tresc
+    assert "7 dni" in tresc
+    assert "art. 22p" in tresc
+    assert _REQUEST_ID in tresc
+
+
+def test_nieznana_odpowiedz_api_nie_jest_zgoda_na_zaplate():
+    """Domyślne „tak" przy nierozpoznanej odpowiedzi kosztowałoby
+    podatek. Każda wartość inna niż TAK znaczy: nie płać bez ZAW-NR."""
+    with httpx.Client(transport=_mock("NIEZNANE")) as client:
+        wynik = sprawdz_rachunek(
+            _NIP_DOSTAWCY, _RACHUNEK, date(2026, 8, 27), client=client
+        )
+    assert wynik.wolno_placic is False
+
+
+def test_awaria_sieci_to_nie_to_samo_co_odmowa():
+    """Trzeci stan istnieje po to, żeby dało się je rozróżnić: awaria
+    wymaga ponowienia, odmowa — decyzji o ZAW-NR."""
+    with httpx.Client(transport=_mock_awaria()) as client:
+        wynik = sprawdz_rachunek(
+            _NIP_DOSTAWCY, _RACHUNEK, date(2026, 8, 27), client=client
+        )
+
+    assert wynik.przypisany is None
+    assert wynik.wolno_placic is False
+    assert "NIE UDAŁO SIĘ" in wynik.komunikat
+    assert "ZAW-NR" not in wynik.komunikat, (
+        "przy awarii sieci ZAW-NR jest przedwczesne — najpierw trzeba "
+        "wiedzieć, czy rachunek jest w wykazie"
+    )
+
+
+def test_dowod_sprawdzenia_zostaje_w_bazie(conn, cfg):
+    """Za rok jedynym dowodem należytej staranności będzie `request_id`
+    z zapisaną datą — nie pamięć właściciela."""
+    with httpx.Client(transport=_mock("TAK")) as client:
+        uslugi_kontrahenci.sprawdz_rachunek_i_zapisz(
+            cfg,
+            conn,
+            _NIP_DOSTAWCY,
+            _RACHUNEK,
+            na_dzien=date(2026, 8, 27),
+            kwota=Decimal("18450.00"),
+            client=client,
+            kontekst=kontekst_testowy("kontrahenci sprawdź rachunek"),
+        )
+
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute("SELECT * FROM weryfikacja_rachunku").fetchone()
+    assert wiersz["request_id"] == _REQUEST_ID
+    assert wiersz["rachunek_znormalizowany"] == _RACHUNEK_CYFRY
+    assert wiersz["rachunek"] == _RACHUNEK, "zapisany też numer tak, jak podał człowiek"
+    assert wiersz["przypisany"] == 1
+    assert wiersz["data_sprawdzenia"] == "2026-08-27"
+    assert wiersz["kwota_transakcji"] == "18450.00"
+
+
+def test_odmowa_i_awaria_tez_zostawiaja_slad(conn, cfg):
+    """Historia sprawdzeń ma pokazywać, co program naprawdę wiedział w
+    dniu przelewu — także wtedy, gdy wiedział źle albo nic."""
+    with httpx.Client(transport=_mock("NIE")) as client:
+        uslugi_kontrahenci.sprawdz_rachunek_i_zapisz(
+            cfg, conn, _NIP_DOSTAWCY, _RACHUNEK,
+            na_dzien=date(2026, 8, 27), client=client,
+            kontekst=kontekst_testowy("odmowa"),
+        )
+    with httpx.Client(transport=_mock_awaria()) as client:
+        uslugi_kontrahenci.sprawdz_rachunek_i_zapisz(
+            cfg, conn, _NIP_DOSTAWCY, _RACHUNEK,
+            na_dzien=date(2026, 8, 28), client=client,
+            kontekst=kontekst_testowy("awaria"),
+        )
+
+    conn.row_factory = sqlite3.Row
+    wiersze = conn.execute(
+        "SELECT przypisany, blad FROM weryfikacja_rachunku ORDER BY id"
+    ).fetchall()
+    assert [w["przypisany"] for w in wiersze] == [0, None]
+    assert wiersze[1]["blad"]
+
+
+def _zasiej_fakture_zakupu(conn, brutto: str, numer: str = "FZ/1") -> int:
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_zakupu
+            (nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa,
+             nabywca_nip, data_wystawienia, data_przyjecia_ksef,
+             data_nadania_numeru, data_trwalego_zapisu, waluta,
+             netto, vat, brutto,
+             sciezka_xml, hash_sha256_ksef, status_walidacji_xsd)
+        VALUES (?, ?, ?, 'Dostawca sp. z o.o.', ?, '2026-08-20',
+                '2026-08-20T10:00:00Z', '2026-08-20T10:00:00Z',
+                '2026-08-20T10:00:00Z', 'PLN', ?, '0.00', ?,
+                'x.xml', 'hash', 'ok')
+        """,
+        (
+            f"KSEF-{numer}",
+            numer,
+            _NIP_DOSTAWCY,
+            NIP_TESTOWY,
+            brutto,
+            brutto,
+        ),
+    )
+    conn.commit()
+    return int(cur.lastrowid)
+
+
+def test_lista_faktur_do_sprawdzenia_pilnuje_progu(conn):
+    duza = _zasiej_fakture_zakupu(conn, "18450.00", "FZ/1")
+    _zasiej_fakture_zakupu(conn, "14999.99", "FZ/2")
+
+    do_sprawdzenia = uslugi_kontrahenci.faktury_wymagajace_sprawdzenia(conn)
+    assert [f.faktura_zakupu_id for f in do_sprawdzenia] == [duza]
+    assert do_sprawdzenia[0].brutto == Decimal("18450.00")
+
+
+def test_rowno_prog_juz_wymaga_sprawdzenia(conn):
+    """Ustawa mówi „przekracza 15 000 zł" o wartości TRANSAKCJI, a próg
+    jest tu domknięty od dołu świadomie: faktura równo na 15 000 zł
+    trafia na listę do sprawdzenia. Kosztuje to jedno zapytanie, a
+    pomyłka w drugą stronę kosztuje cały koszt."""
+    rowno = _zasiej_fakture_zakupu(conn, "15000.00", "FZ/3")
+    assert [
+        f.faktura_zakupu_id
+        for f in uslugi_kontrahenci.faktury_wymagajace_sprawdzenia(conn)
+    ] == [rowno]
+
+
+def test_pozytywne_sprawdzenie_zdejmuje_fakture_z_listy(conn, cfg):
+    faktura_id = _zasiej_fakture_zakupu(conn, "18450.00", "FZ/1")
+
+    with httpx.Client(transport=_mock("TAK")) as client:
+        uslugi_kontrahenci.sprawdz_rachunek_i_zapisz(
+            cfg, conn, _NIP_DOSTAWCY, _RACHUNEK,
+            na_dzien=date(2026, 8, 27), faktura_zakupu_id=faktura_id,
+            client=client, kontekst=kontekst_testowy("sprawdzenie"),
+        )
+
+    assert uslugi_kontrahenci.faktury_wymagajace_sprawdzenia(conn) == []
+
+
+def test_odmowa_nie_zdejmuje_faktury_z_listy(conn, cfg):
+    """Sprawdzenie zakończone „nie ma go w wykazie" jest powodem, żeby o
+    fakturze pamiętać — nie żeby ją odhaczyć."""
+    faktura_id = _zasiej_fakture_zakupu(conn, "18450.00", "FZ/1")
+
+    with httpx.Client(transport=_mock("NIE")) as client:
+        uslugi_kontrahenci.sprawdz_rachunek_i_zapisz(
+            cfg, conn, _NIP_DOSTAWCY, _RACHUNEK,
+            na_dzien=date(2026, 8, 27), faktura_zakupu_id=faktura_id,
+            client=client, kontekst=kontekst_testowy("odmowa"),
+        )
+
+    assert [
+        f.faktura_zakupu_id
+        for f in uslugi_kontrahenci.faktury_wymagajace_sprawdzenia(conn)
+    ] == [faktura_id]

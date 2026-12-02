@@ -1,0 +1,259 @@
+"""Plik DRA w KEDU 5.7 na stronie.
+
+`POST /podatki/dra-kedu` woła ten sam adapter co okno i CLI
+(`zapisz_dra_kedu`), zapisuje plik w `20_BIEZACE/<rok>/zus/` i pokazuje
+wydruk kontrolny z SHA-256; `POST /podatki/dra-kedu/pobierz` oddaje plik (409
+przy innym SHA-256); `POST /podatki/dra-kedu/odnotuj` zapisuje złożenie w
+rejestrze ze skrótem liczonym z pliku na dysku. PESEL płatnika jest zmyślony
+(dane testowe ZUS) i nie może trafić na stronę, do `web.db` ani do logu.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+import re
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.klienci import polecenia
+from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
+from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.pomocnicze_miesiaca import TOKEN, tekst_strony, uruchom_cli
+
+PESEL_TESTOWY = "44051401458"
+OKRES = "2026-09"
+TOKEN_2 = "b" * 32
+
+
+@pytest.fixture(autouse=True)
+def _data_urodzenia_z_peselu(podmiot_web: Path) -> None:
+    """Data urodzenia zgodna z PESEL-em testowym (generator sprawdza je razem).
+    Osobna nazwa zamiast nadpisania `podmiot_web`: drugie nadpisanie w module
+    obok `test_web_podatki_pit36l_xml.py` psuje tam parametryzację fikstury."""
+    tekst = podmiot_web.read_bytes().decode("utf-8")
+    tekst, ile = re.subn(r'(?m)^data_urodzenia = "[^"]*"', 'data_urodzenia = "1944-05-14"', tekst)
+    assert ile == 1
+    podmiot_web.write_bytes(tekst.encode("utf-8"))
+
+
+def _platnik(conn, *, kod_tytulu: str = "05 10 00") -> None:
+    uid = podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Platnikowy", pesel=PESEL_TESTOWY, rola="wlasciciel"
+    )
+    podatki_ubezpieczenie.zapisz_okres(
+        conn,
+        ubezpieczony_id=uid,
+        kod_tytulu=kod_tytulu,
+        obowiazuje_od=date(2026, 7, 14),
+        obowiazuje_do=None,
+        podstawa_zdrowotnej="dochod",
+        zakres_skladek=("zdrowotne",),
+    )
+    conn.commit()
+
+
+def _plik(cfg):
+    return cfg.sciezka("biezace") / "2026" / "zus" / f"{OKRES}-dra-01-kedu.xml"
+
+
+def _post(klient, csrf, sciezka, token=TOKEN, **pola):
+    return klient.post(sciezka, data={"csrf": csrf, "token_operacji": token, **pola})
+
+
+def _bez_danych_osobowych(tekst: str) -> None:
+    assert PESEL_TESTOWY not in tekst and "Platnikowy" not in tekst
+
+
+@pokrywa_mutacje("zapisz_dra_kedu")
+def test_plik_dra_jest_taki_jak_z_cli_a_strona_pokazuje_wydruk_i_sha256_bez_peselu(
+    klient, csrf_sesji, ustawienia, podmiot_web, baza_ksiegowa, capsys, web_db
+):
+    _platnik(baza_ksiegowa)
+    przed = "\n".join(web_db.iterdump())
+
+    odp = _post(klient, csrf_sesji, "/podatki/dra-kedu", okres=OKRES)
+
+    assert odp.status_code == 200, odp.text
+    plik = _plik(ustawienia.cfg)
+    sha = hashlib.sha256(plik.read_bytes()).hexdigest()
+    tekst = tekst_strony(odp)
+    assert sha in tekst and str(plik) in tekst
+    assert "05 10" in tekst and "Plik zapisany i zwalidowany schematem XSD KEDU 5.7" in tekst
+    assert polecenia.ZDANIE_IMPORT_DRA_KEDU in tekst
+    _bez_danych_osobowych(odp.text)
+    po = "\n".join(web_db.iterdump())
+    assert po == przed or (PESEL_TESTOWY not in po and "Platnikowy" not in po)
+
+    # Ten sam plik co w wierszu poleceń.
+    plik.unlink()
+    kod, wyjscie = uruchom_cli(podmiot_web, capsys, "zus", "dra-kedu", "--okres", OKRES)
+    assert kod == 0, wyjscie
+    assert hashlib.sha256(plik.read_bytes()).hexdigest() == sha
+    assert f"SHA-256: {sha}" in wyjscie
+
+
+def test_pobranie_oddaje_plik_i_odmawia_przy_innym_sha256(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    _platnik(baza_ksiegowa)
+    assert _post(klient, csrf_sesji, "/podatki/dra-kedu", okres=OKRES).status_code == 200
+    plik = _plik(ustawienia.cfg)
+    sha = hashlib.sha256(plik.read_bytes()).hexdigest()
+
+    odp = _post(klient, csrf_sesji, "/podatki/dra-kedu/pobierz", okres=OKRES, sha256=sha)
+    assert odp.status_code == 200
+    assert "attachment" in odp.headers["content-disposition"]
+    assert f"{OKRES}-dra-01-kedu.xml" in odp.headers["content-disposition"]
+    assert odp.content == plik.read_bytes()
+
+    inny = _post(klient, csrf_sesji, "/podatki/dra-kedu/pobierz", okres=OKRES, sha256="0" * 64)
+    assert inny.status_code == 409
+    assert "inny SHA-256" in tekst_strony(inny) and sha in tekst_strony(inny)
+    assert inny.headers["content-type"].startswith("text/html")
+
+
+def test_odmowa_innego_kodu_tytulu_to_409_bez_pliku_i_bez_danych_osobowych(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, web_db, caplog
+):
+    _platnik(baza_ksiegowa, kod_tytulu="05 70 00")
+    przed = "\n".join(web_db.iterdump())
+
+    with caplog.at_level(logging.DEBUG):
+        odp = _post(klient, csrf_sesji, "/podatki/dra-kedu", okres=OKRES)
+
+    assert odp.status_code == 409
+    tekst = tekst_strony(odp)
+    assert "Plik DRA nie powstał" in tekst and "05 10" in tekst
+    assert polecenia.ZDANIE_IMPORT_DRA_KEDU in tekst
+    assert "Pobierz plik KEDU" not in tekst and "Odnotuj złożenie DRA" not in tekst
+    assert not _plik(ustawienia.cfg).exists()
+    _bez_danych_osobowych(odp.text)
+    _bez_danych_osobowych(caplog.text)
+    assert "\n".join(web_db.iterdump()) == przed
+
+
+def test_brak_platnika_to_409_z_powodem(klient, csrf_sesji, ustawienia):
+    odp = _post(klient, csrf_sesji, "/podatki/dra-kedu", okres=OKRES)
+
+    assert odp.status_code == 409
+    assert "Plik DRA nie powstał" in tekst_strony(odp)
+    assert not _plik(ustawienia.cfg).exists()
+
+
+@pokrywa_mutacje("odnotuj_zlozenie_dra_kedu")
+def test_odnotowanie_zapisuje_wpis_z_sha256_pliku_raz_na_token(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, web_db
+):
+    _platnik(baza_ksiegowa)
+    assert _post(klient, csrf_sesji, "/podatki/dra-kedu", okres=OKRES).status_code == 200
+    sha = hashlib.sha256(_plik(ustawienia.cfg).read_bytes()).hexdigest()
+    pola = {"okres": OKRES, "sha256": sha, "zlozono": "2026-10-15", "identyfikator": "ePlatnik-1"}
+
+    odp = _post(klient, csrf_sesji, "/podatki/dra-kedu/odnotuj", token=TOKEN_2, **pola)
+    powtorka = _post(klient, csrf_sesji, "/podatki/dra-kedu/odnotuj", token=TOKEN_2, **pola)
+
+    assert odp.status_code == 200, odp.text
+    assert "Odnotowano złożenie ZUS DRA za 2026-09" in tekst_strony(odp)
+    assert powtorka.status_code == 200
+    wiersze = baza_ksiegowa.execute(
+        "SELECT kanal, rodzaj, okres, zrodlo, sha256_pliku, identyfikator FROM zlozenie"
+    ).fetchall()
+    assert [tuple(w) for w in wiersze] == [("zus_dra", "ZUS DRA", OKRES, "recznie", sha, "ePlatnik-1")]
+    zrzut = "\n".join(web_db.iterdump())
+    assert PESEL_TESTOWY not in zrzut and "Platnikowy" not in zrzut
+
+
+def test_odnotowanie_pliku_zmienionego_po_wydruku_to_odmowa_bez_wpisu(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    _platnik(baza_ksiegowa)
+    assert _post(klient, csrf_sesji, "/podatki/dra-kedu", okres=OKRES).status_code == 200
+
+    odp = _post(
+        klient, csrf_sesji, "/podatki/dra-kedu/odnotuj", token=TOKEN_2, okres=OKRES, sha256="1" * 64, zlozono="2026-10-15"
+    )
+
+    assert "inny SHA-256" in tekst_strony(odp) and "Wpis nie powstał" in tekst_strony(odp)
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM zlozenie").fetchone()[0] == 0
+
+
+def test_zle_wejscie_i_tylko_post(klient, csrf_sesji):
+    assert _post(klient, csrf_sesji, "/podatki/dra-kedu", okres="").status_code == 400
+    assert _post(klient, csrf_sesji, "/podatki/dra-kedu", okres="2026-13").status_code == 400
+    assert _post(klient, csrf_sesji, "/podatki/dra-kedu", okres="../x").status_code == 400
+    assert _post(klient, csrf_sesji, "/podatki/dra-kedu", token="krotki", okres=OKRES).status_code == 400
+    assert _post(klient, csrf_sesji, "/podatki/dra-kedu/pobierz", okres=OKRES, sha256="abc").status_code == 400
+    assert (
+        _post(klient, csrf_sesji, "/podatki/dra-kedu/odnotuj", okres=OKRES, sha256="0" * 64, zlozono="").status_code
+        == 400
+    )
+    assert klient.get("/podatki/dra-kedu").status_code == 405
+
+
+def test_bez_csrf_odmowa(klient, csrf_sesji):
+    odp = klient.post("/podatki/dra-kedu", data={"token_operacji": TOKEN, "okres": OKRES})
+    assert odp.status_code in (400, 403)
+
+
+@pytest.mark.parametrize("karta", ["skladka"])
+def test_przycisk_jest_na_ekranie_podatki_w_karcie_skladki(klient, csrf_sesji, karta):
+    odp = klient.get(f"/podatki?okres={OKRES}&rok=2026&karta={karta}")
+
+    assert odp.status_code == 200
+    assert 'action="/podatki/dra-kedu"' in odp.text
+    assert f"Plik DRA (KEDU) za {OKRES}" in tekst_strony(odp)
+    assert polecenia.ZDANIE_IMPORT_DRA_KEDU in tekst_strony(odp)
+
+
+# --- odmowy ---
+
+
+def test_dra_juz_zlozona_z_innym_plikiem_to_409_a_plik_zostaje(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
+    from tests.conftest import kontekst_testowy
+
+    _platnik(baza_ksiegowa)
+    uslugi_zlozenia.odnotuj(
+        baza_ksiegowa,
+        kontekst=kontekst_testowy(),
+        kanal="zus_dra",
+        rodzaj="ZUS DRA",
+        okres=OKRES,
+        zlozono="2026-10-15",
+        sha256_pliku="0" * 64,
+    )
+
+    odp = _post(klient, csrf_sesji, "/podatki/dra-kedu", okres=OKRES)
+
+    assert odp.status_code == 409
+    tekst = tekst_strony(odp)
+    assert "Plik DRA nie powstał" in tekst and "już złożona" in tekst
+    assert "Pobierz plik KEDU" not in tekst
+    _bez_danych_osobowych(odp.text)
+
+
+def test_zly_pesel_platnika_to_409_bez_wartosci_peselu(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    zly = "44051401459"  # PESEL testowy z zepsutą cyfrą kontrolną
+    uid = podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        baza_ksiegowa, imie="Jan", nazwisko="Platnikowy", pesel=zly, rola="wlasciciel"
+    )
+    podatki_ubezpieczenie.zapisz_okres(
+        baza_ksiegowa,
+        ubezpieczony_id=uid,
+        kod_tytulu="05 10 00",
+        obowiazuje_od=date(2026, 7, 14),
+        obowiazuje_do=None,
+        podstawa_zdrowotnej="dochod",
+        zakres_skladek=("zdrowotne",),
+    )
+    baza_ksiegowa.commit()
+
+    odp = _post(klient, csrf_sesji, "/podatki/dra-kedu", okres=OKRES)
+
+    assert odp.status_code == 409
+    assert "Plik DRA nie powstał" in tekst_strony(odp) and "PESEL" in tekst_strony(odp)
+    assert zly not in odp.text
+    assert not _plik(ustawienia.cfg).exists()

@@ -1,0 +1,68 @@
+# Księgowość - fragment Caddy. Instaluje konfiguracja Caddy jako
+# /etc/caddy/sites/eliczydlo.caddy; wspólny /etc/caddy/Caddyfile ma już `import /etc/caddy/sites/*.caddy`
+# i NIE jest edytowany. Rekord DNS bez proxy Cloudflare, certyfikat Let's Encrypt.
+#
+# Do włączenia strony odpowiada 503 „przerwa techniczna”. Po `systemctl enable --now eliczydlo-web`
+# podmienia `respond` na zakomentowany niżej `reverse_proxy` i robi reload Caddy (reload
+# wystarcza, bo grupa eliczydlo-sock działa w Caddy od restartu).
+eliczydlo.kowalski.example {
+	encode gzip
+
+	# Nagłówki bezpieczeństwa + CSP `default-src 'self'` (HTMX z pliku lokalnego, bez stylów i skryptów
+	# inline: `includeIndicatorStyles:false`, `allowEval:false`, A0).
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Frame-Options "DENY"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "same-origin"
+		# `?` = tylko gdy aplikacja nie wysłała własnej (pełniejszej: frame-ancestors, base-uri, form-action);
+		# bez `?` odroczony blok (przez -Server) nadpisałby politykę aplikacji.
+		?Content-Security-Policy "default-src 'self'"
+		-Server
+	}
+
+	# Limity treści żądań. Limit musi stać wewnątrz `handle`: request_body na poziomie strony owija treść
+	# drugim limitem i podniesienie go w handle nic by nie dało. Caddy przepuszcza
+	# trochę więcej niż aplikacja (narzut multipart); dokładny limit pliku sprawdza aplikacja.
+	# Trasy uploadu powstają razem z ekranami i wtedy dochodzą tu jako osobne handle:
+	#   wyciąg MT940 (limit aplikacji 1 MiB) -> `request_body { max_size 2MiB }`
+	#   załącznik roczny (limit aplikacji 10 MiB) -> `request_body { max_size 12MiB }`
+	# wgrywanie załącznika rocznego (rozliczenie_roczne). Ten `handle` musi stać PRZED ogólnym niżej
+	# (pierwszy pasujący wygrywa), a `respond`/`reverse_proxy` przełącza lider razem z ogólnym blokiem.
+	handle /rozliczenie-roczne/zalacznik {
+		request_body {
+			max_size 12MiB
+		}
+		reverse_proxy unix//run/eliczydlo-sock/web.sock {
+			header_up X-Real-IP {remote_host}
+		}
+	}
+
+	# Reszta (formularze, HTMX): 1 MiB.
+	# upload wyciągu MT940 (limit aplikacji 1 MiB, `Ekran.limity_wgrywania` w web/trasy/bank.py).
+	# Blok stoi PRZED ogólnym `handle` (Caddy dopasowuje `handle` w kolejności). Po włączeniu strony trzeba podmienić
+	# `respond` na `reverse_proxy` w OBU blokach tak samo.
+	handle /bank/mt940 {
+		request_body {
+			max_size 2MiB
+		}
+		# Po włączeniu strony: zamiast `respond` wyżej — to samo `reverse_proxy` co w ogólnym `handle` niżej.
+		reverse_proxy unix//run/eliczydlo-sock/web.sock {
+			header_up X-Real-IP {remote_host}
+		}
+	}
+	handle {
+		request_body {
+			max_size 1MiB
+		}
+		# Po `systemctl enable --now eliczydlo-web`: zamiast `respond` wyżej.
+		# Strona ufa WYŁĄCZNIE X-Real-IP (dławienie haseł na IPv4 i /64, dziennik logowań); `header_up` nadpisuje
+		# wartość przysłaną przez klienta adresem połączenia z Caddy, a X-Forwarded-For strona ignoruje.
+		# Strona sama wysyła CSP (z frame-ancestors/form-action); `header` wyżej, odroczony przez `-Server`,
+		# przypuszczalnie nadpisze ją polityką `default-src 'self'` (z wiedzy, niesprawdzone — `curl -sI`).
+		# Obie bez unsafe-inline.
+		reverse_proxy unix//run/eliczydlo-sock/web.sock {
+			header_up X-Real-IP {remote_host}
+		}
+	}
+}

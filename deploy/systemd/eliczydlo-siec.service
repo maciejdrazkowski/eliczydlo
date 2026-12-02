@@ -1,0 +1,33 @@
+# Księgowość - prywatna przestrzeń sieciowa /run/netns/eliczydlo.
+#
+# Wspólna przestrzeń sieciowa workera, eliczydlo-cli@, timerów ksef-pull/backup i wrappera eliczydlo
+# (NetworkNamespacePath= w ich unitach). W środku jest wyłącznie interfejs lo: porty loopbacku HOSTA
+# (proxy 3128 bez hasła, grafana 3000, redis 6379 i każdy następny) są z niej nieosiągalne, a jedyną
+# drogą na zewnątrz jest 127.0.0.1:3129 = eliczydlo-proxy-most.socket (mostek do gniazda unix proxy).
+#
+# Dlaczego nazwana przestrzeń z `ip netns`, a nie PrivateNetwork= + JoinsNamespaceOf= (wariant z decyzji (b)):
+# - JoinsNamespaceOf= łączy też /tmp jednostek z PrivateTmp=yes, a wszystkie te jednostki trzymają w /tmp
+#   kopię roboczą rclone.conf; współdzielony /tmp mieszałby kopie równoległych przebiegów;
+# - przestrzeń z JoinsNamespaceOf= żyje tylko, dopóki działa któraś z jednostek, a przy kilku działających
+#   „nie jest określone, którą przestrzeń się dołącza” (systemd.unit(5)); tu przestrzeń istnieje do restartu;
+# - wrapper /usr/local/bin/eliczydlo to jednostka przejściowa (systemd-run): NetworkNamespacePath= jest zwykłą
+#   właściwością wykonania, JoinsNamespaceOf= jest zależnością pliku jednostki.
+# Skutek ten sam: osobne loopback bez portów hosta, mostek 3129 w środku, proxy poza nim na gnieździe unix.
+#
+# Bez piaskownicy montowań (ProtectSystem=, PrivateTmp= itd.): `ip netns add` montuje plik przestrzeni w
+# /run/netns na hoście, a prywatna przestrzeń montowań jednostki ukryłaby go przed resztą systemu.
+# Przestrzeni nie kasuje ExecStop: gniazdo mostka i działające procesy zostałyby w starej. Znika z rebootem.
+#
+# bez `enable` i bez [Install]; ciągnie ją eliczydlo-proxy-most.socket (Requires=).
+[Unit]
+Description=Księgowość - prywatna przestrzeń sieciowa procesów eliczydlo (sam loopback)
+DefaultDependencies=no
+Conflicts=shutdown.target
+Before=shutdown.target
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c '[ -e /run/netns/eliczydlo ] || exec /usr/bin/ip netns add eliczydlo'
+ExecStart=/usr/bin/ip -n eliczydlo link set lo up

@@ -1,0 +1,448 @@
+"""Ekran „Kartoteki — Profile podatkowe" (kontrakt 
+) — pierwsza droga GUI do `uslugi.podatki.zapisz_profil_
+podatkowy`/`zaplanuj_zmiane_profilu`/`dane_profili_podatkowych`/
+`pobierz_historie_profili` (zbudowało warstwę usług, CLI ją
+udowodniło; do dziś była nieosiągalna z okna).
+
+Rzecz najmocniej pilnowana w tych testach: „Zaplanuj zmianę profilu" jest
+OSOBNĄ akcją, wołającą OSOBNY adapter (`polecenia.
+zaplanuj_zmiane_profilu_podatkowego`), nigdy trybem edycji zaznaczonego
+wiersza — `test_zaplanuj_zmiane_z_ekranu_domyka_poprzedni_i_zaklada_nowy`
+dowodzi tego wprost: PO zaplanowaniu zmiany w tabeli są DWA wiersze
+(stary domknięty + nowy otwarty), nie jeden nadpisany."""
+
+from __future__ import annotations
+
+import pytest
+
+pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
+pytestmark = pytest.mark.gui
+
+import sqlite3
+from datetime import date
+
+import pytest
+from PySide6.QtWidgets import QDialog, QMessageBox
+
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.gui import polecenia
+from eliczydlo.gui.screens.profile_podatkowe import EkranProfilePodatkowe, _ProfilDialog
+from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.podatki import profil as podatki_profil
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+
+ROK = 2026
+
+
+def _cfg(tmp_path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa Firma", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
+            "podatnik": {"imie": "Jan", "nazwisko": "Testowy"},
+            "dzialalnosc": {"data_rozpoczecia": date(ROK, 1, 1)},
+            "sciezki": {"eksport": "eksport", "baza_danych": "test.db"},
+            "ksef": {"srodowisko_domyslne": "test"},
+            "podatki": {},
+            "jpk": {},
+        },
+    )
+
+
+def _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj=None):
+    cfg = _cfg(tmp_path)
+    sciezka_bazy = tmp_path / "test.db"
+
+    conn_setup = db.polacz(sciezka_bazy)
+    db.migruj(conn_setup)
+    oznacz_podmiot(conn_setup)
+    if przygotuj is not None:
+        przygotuj(conn_setup)
+    conn_setup.close()
+
+    watek = WatekBazy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    return cfg, watek, sciezka_bazy
+
+
+@pytest.fixture
+def watek_gotowy(qtbot, tmp_path, pomost_zadan):
+    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    yield cfg, watek, sciezka_bazy
+    watek.zatrzymaj()
+    watek.wait()
+
+
+def _zapisz_profil_wprost(
+    conn: sqlite3.Connection,
+    *,
+    obowiazuje_od: date,
+    obowiazuje_do: date | None = None,
+    forma_opodatkowania: str = "liniowy",
+    status_vat: str = "czynny",
+    czestotliwosc_jpk: str = "miesieczna",
+    kod_urzedu_skarbowego: str = "1435",
+    nazwa_urzedu: str = "US Warszawa-Śródmieście",
+    adres_urzedu: str = "ul. Marszałkowska 100/102, 00-017 Warszawa",
+) -> int:
+    """Seed bezpośrednio przez `podatki.profil.zapisz` (nie przez adapter
+    GUI) — dokładnie ten sam wzorzec co `_dodaj_fakture_sprzedazy` w
+    `test_bank_dopasowanie.py`: przygotowanie stanu wyjściowego nie jest
+    przedmiotem dowodu, więc idzie najkrótszą drogą."""
+    return podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=obowiazuje_od,
+        obowiazuje_do=obowiazuje_do,
+        forma_opodatkowania=forma_opodatkowania,
+        status_vat=status_vat,
+        czestotliwosc_jpk=czestotliwosc_jpk,
+        kod_urzedu_skarbowego=kod_urzedu_skarbowego,
+        nazwa_urzedu=nazwa_urzedu,
+        adres_urzedu=adres_urzedu,
+    )
+
+
+def _pokaz_i_czekaj(qtbot, ekran: EkranProfilePodatkowe) -> None:
+    qtbot.waitUntil(lambda: ekran._dane is not None, timeout=5000)
+
+
+def _monkeypatch_dialog(monkeypatch, *, wynik: QDialog.DialogCode, **pola):
+    """Podmienia `_ProfilDialog.exec`/gettery, tak samo jak `bank.py`/
+    `dokumenty.py` podmieniają swoje dialogi w testach GUI —
+    okno modalne nie ma jak zostać obsłużone przez `qtbot` bez realnego
+    klikania, a klikanie prawdziwego `QDialog` w testach headless
+    (`QT_QPA_PLATFORM=offscreen`) jest kruche i nic nie dowodzi ponad to,
+    co dowodzi podmiana getterów."""
+    monkeypatch.setattr(_ProfilDialog, "exec", lambda self: wynik)
+    for nazwa, wartosc in pola.items():
+        monkeypatch.setattr(_ProfilDialog, nazwa, lambda self, w=wartosc: w)
+
+
+# --- adaptery `polecenia.py` (mutacja + odczyt wprost, bez ekranu) ---
+
+
+def test_adapter_zapisz_profil_podatkowy_mutuje(watek_gotowy):
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    wynik = polecenia.zapisz_profil_podatkowy(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy(),
+        obowiazuje_od_tekst="2026-01-01",
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="US Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102, 00-017 Warszawa",
+    )
+    assert wynik.profil_id > 0
+
+    dane = polecenia.pobierz_dane_profili_podatkowych(
+        cfg, conn, kontekst=kontekst_testowy(), na_dzien=date(2026, 6, 1)
+    )
+    assert len(dane.profile) == 1
+    assert dane.biezacy_id == wynik.profil_id
+    conn.close()
+
+
+def test_adapter_zapisz_profil_podatkowy_nakladajacego_sie_przechodzi_przez_wrapper_bez_zmian(
+    watek_gotowy,
+):
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    _zapisz_profil_wprost(conn, obowiazuje_od=date(2026, 1, 1))
+
+    with pytest.raises(podatki_profil.NakladanieOkresowProfiluError):
+        polecenia.zapisz_profil_podatkowy(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy(),
+            obowiazuje_od_tekst="2026-03-01",
+            forma_opodatkowania="skala",
+            status_vat="czynny",
+            czestotliwosc_jpk="miesieczna",
+            kod_urzedu_skarbowego="1435",
+            nazwa_urzedu="US Warszawa-Śródmieście",
+            adres_urzedu="ul. Marszałkowska 100/102, 00-017 Warszawa",
+        )
+    conn.close()
+
+
+def test_adapter_zaplanuj_zmiane_profilu_podatkowego_domyka_i_zaklada_nowy(watek_gotowy):
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    id_pierwszy = _zapisz_profil_wprost(conn, obowiazuje_od=date(2026, 1, 1))
+
+    wynik = polecenia.zaplanuj_zmiane_profilu_podatkowego(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy(),
+        obowiazuje_od_tekst="2027-01-01",
+        forma_opodatkowania="skala",
+        status_vat="zwolniony",
+        czestotliwosc_jpk="kwartalna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="US Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102, 00-017 Warszawa",
+    )
+    assert wynik.profil_id != id_pierwszy
+
+    dane = polecenia.pobierz_dane_profili_podatkowych(
+        cfg, conn, kontekst=kontekst_testowy(), na_dzien=date(2026, 6, 1)
+    )
+    assert len(dane.profile) == 2
+    stary = next(p for p in dane.profile if p.id == id_pierwszy)
+    assert stary.obowiazuje_do == date(2026, 12, 31)
+    conn.close()
+
+
+def test_adapter_pobierz_historie_profilu_podatkowego(watek_gotowy):
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    id_profilu = polecenia.zapisz_profil_podatkowy(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy(),
+        obowiazuje_od_tekst="2026-01-01",
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="US Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102, 00-017 Warszawa",
+    ).profil_id
+
+    historia = polecenia.pobierz_historie_profilu_podatkowego(
+        cfg, conn, id_profilu, kontekst=kontekst_testowy()
+    )
+    assert len(historia) == 1
+    assert historia[0].operacja == "profil_podatkowy_zapisany"
+    conn.close()
+
+
+# --- ekran ---
+
+
+def test_ekran_pusty_pokazuje_werdykt_i_ostrzezenie(qtbot, watek_gotowy):
+    cfg, watek, _ = watek_gotowy
+    ekran = EkranProfilePodatkowe(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    _pokaz_i_czekaj(qtbot, ekran)
+
+    assert ekran._tabela_profili.rowCount() == 0
+    assert ekran._stos_profile.currentWidget() is ekran._pusty_stan
+    assert "Brak zapisanych profili podatkowych" in ekran._pusty_stan.naglowek()
+    assert ekran._etykieta_ostrzezenia.text()
+    assert not ekran._przycisk_historia.isEnabled()
+
+
+def test_ekran_pokazuje_profil_i_oznacza_biezacy(qtbot, watek_gotowy):
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    _zapisz_profil_wprost(conn, obowiazuje_od=date(2026, 1, 1))
+    conn.close()
+
+    ekran = EkranProfilePodatkowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+
+    assert ekran._tabela_profili.rowCount() == 1
+    assert ekran._tabela_profili.item(0, 0).text() == "Bieżący"
+    assert ekran._tabela_profili.item(0, 1).text() == "2026-01-01"
+    assert ekran._tabela_profili.item(0, 3).text() == "PIT liniowy 19,00%"
+    assert ekran._stos_profile.currentWidget() is ekran._tabela_profili
+
+
+def test_dodaj_profil_z_ekranu_mutuje_i_odswieza(qtbot, watek_gotowy, monkeypatch):
+    cfg, watek, sciezka_bazy = watek_gotowy
+    ekran = EkranProfilePodatkowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+    assert ekran._tabela_profili.rowCount() == 0
+
+    _monkeypatch_dialog(
+        monkeypatch,
+        wynik=QDialog.DialogCode.Accepted,
+        obowiazuje_od_tekst="2026-01-01",
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="US Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102, 00-017 Warszawa",
+        nip_urzedu=None,
+    )
+
+    ekran._dodaj_profil()
+    qtbot.waitUntil(lambda: ekran._tabela_profili.rowCount() == 1, timeout=5000)
+
+    conn = db.polacz(sciezka_bazy)
+    dane = polecenia.pobierz_dane_profili_podatkowych(
+        cfg, conn, kontekst=kontekst_testowy(), na_dzien=date(2026, 6, 1)
+    )
+    assert len(dane.profile) == 1
+    assert dane.profile[0].forma_opodatkowania == "liniowy"
+    conn.close()
+
+
+def _zaplanuj_zmiane_z_dialogiem(qtbot, watek, cfg, sciezka_bazy, monkeypatch):
+    """Rdzeń współdzielony przez dwa testy niżej — rozdzielone z dawnego
+    `..._domyka_poprzedni_i_zaklada_nowy`:
+    koniunkcja
+    w nazwie dowodziła TYLKO domknięcia starego wiersza — `rowCount ==
+    2` udowadnia, że coś przybyło, nigdy że NOWY wiersz niesie wartości
+    z dialogu, nie dowolne/złe. Zwraca `(dane, id_pierwszy)` gotowe do
+    sprawdzenia z obu stron."""
+    conn_setup = db.polacz(sciezka_bazy)
+    id_pierwszy = _zapisz_profil_wprost(conn_setup, obowiazuje_od=date(2026, 1, 1))
+    conn_setup.close()
+
+    ekran = EkranProfilePodatkowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+    assert ekran._tabela_profili.rowCount() == 1
+
+    _monkeypatch_dialog(
+        monkeypatch,
+        wynik=QDialog.DialogCode.Accepted,
+        obowiazuje_od_tekst="2027-01-01",
+        forma_opodatkowania="skala",
+        status_vat="zwolniony",
+        czestotliwosc_jpk="kwartalna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="US Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102, 00-017 Warszawa",
+        nip_urzedu=None,
+    )
+
+    ekran._zaplanuj_zmiane()
+    qtbot.waitUntil(lambda: ekran._tabela_profili.rowCount() == 2, timeout=5000)
+
+    conn = db.polacz(sciezka_bazy)
+    dane = polecenia.pobierz_dane_profili_podatkowych(
+        cfg, conn, kontekst=kontekst_testowy(), na_dzien=date(2026, 6, 1)
+    )
+    conn.close()
+    return dane, id_pierwszy
+
+
+def test_zaplanuj_zmiane_z_ekranu_domyka_poprzedni(qtbot, watek_gotowy, monkeypatch):
+    """Połowa pierwsza: DOWÓD DOMKNIĘCIA
+    starego wiersza — `obowiazuje_do` wypełnione, forma NIE nadpisana
+    nowymi wartościami. Dowód założenia nowego profilu jest w
+    `test_zaplanuj_zmiane_z_ekranu_zaklada_nowy` niżej."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    dane, id_pierwszy = _zaplanuj_zmiane_z_dialogiem(qtbot, watek, cfg, sciezka_bazy, monkeypatch)
+
+    assert len(dane.profile) == 2
+    stary = next(p for p in dane.profile if p.id == id_pierwszy)
+    assert stary.obowiazuje_do == date(2026, 12, 31)
+    assert stary.forma_opodatkowania == "liniowy"  # NIE nadpisany nowymi wartościami
+
+
+def test_zaplanuj_zmiane_z_ekranu_zaklada_nowy(qtbot, watek_gotowy, monkeypatch):
+    """Połowa druga: DOWÓD ZAŁOŻENIA
+    NOWEGO wiersza Z WARTOŚCIAMI Z DIALOGU. Dawny test kończył się na
+    `rowCount == 2` — błąd, który zapisałby nowy profil z dowolną
+    formą opodatkowania, dowolnym urzędem albo dowolną datą, przeszedłby
+    tamten test bez żadnego czerwonego śladu. Sprawdzamy KAŻDE pole,
+    które dialog przekazał, nie tylko jedno reprezentatywne."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    dane, id_pierwszy = _zaplanuj_zmiane_z_dialogiem(qtbot, watek, cfg, sciezka_bazy, monkeypatch)
+
+    assert len(dane.profile) == 2
+    nowy = next(p for p in dane.profile if p.id != id_pierwszy)
+    assert nowy.obowiazuje_od == date(2027, 1, 1)
+    assert nowy.obowiazuje_do is None
+    assert nowy.forma_opodatkowania == "skala"
+    assert nowy.status_vat == "zwolniony"
+    assert nowy.czestotliwosc_jpk == "kwartalna"
+    assert nowy.kod_urzedu_skarbowego == "1435"
+    assert nowy.nazwa_urzedu == "US Warszawa-Śródmieście"
+    assert nowy.adres_urzedu == "ul. Marszałkowska 100/102, 00-017 Warszawa"
+    assert nowy.nip_urzedu is None
+
+
+def test_zaplanuj_zmiane_nakladajacej_sie_pokazuje_komunikat_a_nie_wywala_okna(
+    qtbot, watek_gotowy, monkeypatch
+):
+    """`zaplanuj_zmiane_profilu` sam nie sprawdza nakładania z okresami
+    ZAMKNIĘTYMI w przeszłości — ale data wcześniejsza niż istniejący
+    otwarty profil wciąż nachodzi (`trg_profil_podatkowy_nakladanie_*`),
+    więc baza odmówi tak samo jak przy zwykłym `zapisz`. Wyjątek ma
+    przejść przez adapter i zostać złapany przez `router_bledow`, nie
+    wywalić okna."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn_setup = db.polacz(sciezka_bazy)
+    _zapisz_profil_wprost(conn_setup, obowiazuje_od=date(2026, 1, 1))
+    conn_setup.close()
+
+    ekran = EkranProfilePodatkowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+
+    # `pokaz_blad_domenowy` buduje WŁASNY `QMessageBox` i woła `.exec`
+    # instancyjnie — nie klasową `.warning` — dokładnie ten sam
+    # wzorzec przechwytywania co `test_gui_bank.py::test_rozstrzygniecie_
+    # pozycji_juz_rozstrzygnietej_pokazuje_komunikat_a_nie_wywala_okna`.
+    pokazane: list[str] = []
+    monkeypatch.setattr(
+        QMessageBox,
+        "exec",
+        lambda self: pokazane.append(self.text()) or QMessageBox.StandardButton.Ok,
+    )
+
+    _monkeypatch_dialog(
+        monkeypatch,
+        wynik=QDialog.DialogCode.Accepted,
+        # Data WCZEŚNIEJSZA niż `obowiazuje_od` istniejącego otwartego
+        # profilu (2026-01-01) — `zaplanuj_zmiane` domyka go dniem
+        # POPRZEDZAJĄCYM tę datę, czyli 2025-12-31, co jest PRZED jego
+        # własnym początkiem: baza to odrzuca.
+        obowiazuje_od_tekst="2025-06-01",
+        forma_opodatkowania="skala",
+        status_vat="zwolniony",
+        czestotliwosc_jpk="kwartalna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="US Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102, 00-017 Warszawa",
+        nip_urzedu=None,
+    )
+
+    ekran._zaplanuj_zmiane()
+    qtbot.waitUntil(lambda: len(pokazane) == 1, timeout=5000)
+    assert ekran._tabela_profili.rowCount() == 1  # bez zmian
+
+
+def test_historia_profilu_z_ekranu(qtbot, watek_gotowy, monkeypatch):
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    _zapisz_profil_wprost(conn, obowiazuje_od=date(2026, 1, 1))
+    conn.close()
+
+    ekran = EkranProfilePodatkowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+
+    ekran._tabela_profili.selectRow(0)
+    assert ekran._przycisk_historia.isEnabled()
+
+    pokazane: list[str] = []
+    monkeypatch.setattr(
+        QMessageBox,
+        "information",
+        lambda parent, tytul, tekst, *a, **kw: pokazane.append(tekst),
+    )
+    ekran._pokaz_historie()
+    qtbot.waitUntil(lambda: len(pokazane) == 1, timeout=5000)
+    # Wpis siany wprost przez `podatki_profil.zapisz` (nie przez adapter
+    # `zapisz_profil_podatkowy`), więc `core.dziennik` nie ma o nim wpisu
+    # — historia jest pusta, i TO jest dowodzone tutaj.
+    assert "Brak wpisów historii" in pokazane[0]

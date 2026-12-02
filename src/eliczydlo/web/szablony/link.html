@@ -1,0 +1,20 @@
+{% extends "baza.html" %}
+{% block tytul %}Rejestracja drugiego składnika{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
+{% block tresc %}
+<section class="karta-auth" aria-labelledby="naglowek-link">
+  <p class="krok-auth"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#klucz"/></svg>Rejestracja</p>
+  <h2 id="naglowek-link">Rejestracja drugiego składnika</h2>
+  <p class="podtytul">Link jest jednorazowy i ważny 15 minut od wydania przez <code>eliczydlo web</code> na serwerze.
+     Potwierdź go hasłem konta.</p>
+  {% if blad %}<p class="komunikat komunikat-blad" role="alert">{{ blad }}</p>{% endif %}
+  <form method="post" action="/logowanie/link/{{ token }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="login">Login</label>
+    <input type="text" id="login" name="login" value="{{ login }}" autocomplete="username" autocapitalize="none" required>
+    <label for="haslo">Hasło</label>
+    <input type="password" id="haslo" name="haslo" autocomplete="current-password" required>
+    <button type="submit">Dalej</button>
+  </form>
+</section>
+{% endblock %}

@@ -1,0 +1,145 @@
+"""Skrzynka pracy (ekran `skrzynka`): wszystko, co czeka na decyzję.
+
+Jedno wywołanie `klienci.polecenia.pobierz_skrzynke_pracy` (ten sam adapter
+co okno) daje pozycje, liczniki kategorii i błędy źródeł; strona filtruje
+po kategorii i opisuje stan zdaniami z okna. Pozycje odsyłają do ekranu
+naprawy (`CELE_SKRZYNKI`) — tylko wtedy, gdy ekran jest już na stronie i
+istnieje dla toru podmiotu; w przeciwnym razie zostaje „czym to zdjąć”
+(polecenie wiersza poleceń, `deploy/CLI-NA-SERWERZE.md`).
+
+Pusta skrzynka z błędem źródła NIE jest „spokojem” — strona mówi to wprost
+(jak okno), bo to ten sam błąd odczytu zamieniony w „nic nie czeka”.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import Response
+
+from eliczydlo.klienci import polecenia
+from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
+from eliczydlo.uslugi.skrzynka import KATEGORIE
+from eliczydlo.web.ekrany import Ekran, otworz, sciezka_ekranu, strona_ekranu
+from eliczydlo.web.okres_miesiaca import nawigacja_okresu
+
+router = APIRouter()
+EKRAN = Ekran(klucz="skrzynka", sciezka="/skrzynka")
+
+#: Rodzaj plakietki wagi pozycji (`PozycjaSkrzynki.waga`).
+RODZAJE_WAGI = {"Wysoki": "blad", "Średni": "uwaga", "Niski": "neutralny"}
+
+WSZYSTKIE = "Wszystkie"
+BRAK = "—"
+_OKRES = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
+
+#: `PozycjaSkrzynki.cel_nawigacji` (etykieta z warstwy usług) → klucz
+#: ekranu z `ekrany_gui`. Lustro `okno_glowne._CELE_SKRZYNKI` (zgodność
+#: pilnuje test AST), bo klucze ekranów zna tylko klient.
+CELE_SKRZYNKI: dict[str, str] = {
+    "Bank": "bank",
+    "Centrum systemu": "centrum_diagnostyka",
+    "Dokumenty": "dokumenty",
+    "Faktury sprzedaży": "faktury_sprzedaz",
+    "Faktury zakupu": "faktury_zakup",
+    "Historia": "historia",
+    "Podatki i deklaracje": "podatki",
+    "Rozliczenie roczne": "rozliczenie_roczne",
+    "Ustawienia firmy": "centrum_ustawienia_firmy",
+    "Wysyłki": "wysylki_miesiaca",
+    "Zamknięcia": "zamkniecia",
+}
+#: Nadpisania dla ksiąg handlowych (lustro `_CELE_SKRZYNKI_KSIEGI_HANDLOWE`);
+#: `None` = cel nie prowadzi nigdzie.
+CELE_SKRZYNKI_KSIEGI_HANDLOWE: dict[str, str | None] = {
+    "Podatki i deklaracje": "vat_jpk",
+    "Rozliczenie roczne": None,
+}
+
+
+def klucz_celu(etykieta: str, handlowe: bool) -> str | None:
+    if handlowe and etykieta in CELE_SKRZYNKI_KSIEGI_HANDLOWE:
+        return CELE_SKRZYNKI_KSIEGI_HANDLOWE[etykieta]
+    return CELE_SKRZYNKI.get(etykieta)
+
+
+def zdanie_stanu(skrzynka: Any, wybrana: str, widoczne: int) -> str:
+    """Zdanie nad listą — te same cztery przypadki co okno."""
+    if widoczne:
+        if wybrana != WSZYSTKIE:
+            return f"{widoczne} z {len(skrzynka.pozycje)} pozycji w kategorii „{wybrana}”."
+        return f"{len(skrzynka.pozycje)} pozycji czeka na decyzję."
+    if skrzynka.pozycje:
+        return (
+            f"W kategorii „{wybrana}” nie ma dziś nic. W pozostałych czeka {len(skrzynka.pozycje)} "
+            f"pozycji — „{WSZYSTKIE}” pokazuje wszystkie."
+        )
+    if skrzynka.bledy_zrodel:
+        return (
+            "Skrzynka jest pusta, ale NIE jest to potwierdzenie spokoju: część źródeł nie policzyła się "
+            "(patrz ostrzeżenie wyżej), więc program nie wie, czy coś czeka."
+        )
+    return f"Nic nie czeka na decyzję w okresie {skrzynka.okres}. Sprawdzono wszystkie źródła i żadne nic nie zgłasza."
+
+
+def ostrzezenie_zrodel(skrzynka: Any) -> str:
+    if not skrzynka.bledy_zrodel:
+        return ""
+    powody = "; ".join(f"{nazwa}: {powod}" for nazwa, powod in skrzynka.bledy_zrodel)
+    ile = len(skrzynka.bledy_zrodel)
+    nazwa_ile = "źródło się nie policzyło" if ile == 1 else "źródeł się nie policzyło"
+    return (
+        f"Lista jest NIEPEŁNA — {ile} {nazwa_ile} ({powody}). To, co widać niżej, jest prawdziwe; "
+        "nie widać natomiast tego, co miały wnieść wymienione źródła."
+    )
+
+
+@router.get(EKRAN.sciezka)
+def skrzynka(request: Request) -> Response:
+    okres = request.query_params.get("okres", "").strip()
+    kategoria = request.query_params.get("kategoria", WSZYSTKIE).strip() or WSZYSTKIE
+    if okres and not _OKRES.fullmatch(okres):
+        raise HTTPException(status_code=400, detail=f"Zły okres: {okres!r} (oczekiwano RRRR-MM).")
+    if kategoria not in (WSZYSTKIE, *KATEGORIE):
+        raise HTTPException(status_code=400, detail=f"Nieznana kategoria: {kategoria!r}.")
+    with otworz(request, EKRAN) as kon:
+        try:
+            dane = polecenia.pobierz_skrzynke_pracy(kon.cfg, kon.conn, okres, kontekst=kon.kontekst("skrzynka"))
+        except ValueError as blad:
+            raise HTTPException(status_code=400, detail=str(blad)) from blad
+        handlowe = prowadzi_ksiegi_handlowe(kon.cfg)
+        pozycje = [p for p in dane.pozycje if kategoria == WSZYSTKIE or p.kategoria == kategoria]
+        widoki = []
+        for p in pozycje:
+            klucz = klucz_celu(p.cel_nawigacji, handlowe) if p.cel_nawigacji else None
+            widoki.append(
+                {
+                    "termin": p.termin_tekst or BRAK,
+                    "tytul": p.tytul,
+                    "zdanie": p.zdanie,
+                    "zrodlo": p.zrodlo,
+                    "kategoria": p.kategoria,
+                    "waga": p.waga,
+                    "waga_rodzaj": RODZAJE_WAGI.get(p.waga, "neutralny"),
+                    "naprawa": p.naprawa,
+                    "cel": p.cel_nawigacji,
+                    "cel_adres": sciezka_ekranu(request, klucz, kon.cfg) if klucz else None,
+                }
+            )
+    return strona_ekranu(
+        request,
+        kon,
+        "skrzynka/lista.html",
+        {
+            "okres": dane.okres,
+            "okres_pole": okres,
+            "nawigacja_miesiaca": nawigacja_okresu(dane.okres, {"kategoria": kategoria}),
+            "kategoria": kategoria,
+            "liczniki": [{"nazwa": nazwa, "ile": str(ile), "wybrana": nazwa == kategoria} for nazwa, ile in dane.liczniki],
+            "ostrzezenie": ostrzezenie_zrodel(dane),
+            "zdanie": zdanie_stanu(dane, kategoria, len(pozycje)),
+            "pozycje": widoki,
+        },
+    )

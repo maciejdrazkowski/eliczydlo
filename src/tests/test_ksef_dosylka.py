@@ -1,0 +1,521 @@
+"""Testy `ksef.dosylka` — bez dosyłki tryb offline24 jest ślepą uliczką
+.
+Dowód: faktura wystawiona w trybie offline (XML już na dysku, status
+'offline' w bazie) zostaje odnaleziona i wysłana, dostaje numer KSeF,
+status w bazie się zmienia, UPO trafia na dysk — bez ponownego budowania
+XML (dosyłka wysyła DOKŁADNIE ten sam plik)."""
+
+from __future__ import annotations
+
+import base64
+import sqlite3
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+
+import httpx
+import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.serialization import Encoding, pkcs12
+from cryptography.x509.oid import NameOID
+
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.faktury import wystaw as faktury_wystaw
+from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
+from eliczydlo.ksef import dosylka as ksef_dosylka
+from tests.conftest import wstaw_rachunek_wlasny_domyslny
+
+_SESSREF = "DOSYLKA-SESJA-1"
+_UPOREF = "DOSYLKA-UPO-1"
+_KSEF_NUMBER = "DOSYLKA-KSEF-0001"
+_BL_REQUEST_ID = "DOSYLKA-BL-REQUEST-1"
+
+
+def _cert_mf_b64der() -> str:
+    klucz = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    nazwa = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Mock MF")])
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(nazwa)
+        .issuer_name(nazwa)
+        .public_key(klucz.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(datetime.now(timezone.utc) - timedelta(days=1))
+        .not_valid_after(datetime.now(timezone.utc) + timedelta(days=1))
+        .sign(klucz, hashes.SHA256())
+    )
+    return base64.b64encode(cert.public_bytes(Encoding.DER)).decode()
+
+
+def _mock_handler(request: httpx.Request) -> httpx.Response:
+    path = request.url.path
+    future = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+
+    if path.endswith("/auth/challenge"):
+        return httpx.Response(200, json={"challenge": "MOCK"})
+    if path.endswith("/auth/xades-signature"):
+        return httpx.Response(200, json={"referenceNumber": "AUTHREF", "authenticationToken": {"token": "TOK"}})
+    if path.endswith("/auth/token/redeem"):
+        return httpx.Response(
+            200,
+            json={
+                "accessToken": {"token": "ACCESS", "validUntil": future},
+                "refreshToken": {"token": "REFRESH", "validUntil": future},
+            },
+        )
+    if path.endswith("/auth/AUTHREF"):
+        return httpx.Response(200, json={"status": {"code": 200}})
+    if path.endswith("/security/public-key-certificates"):
+        return httpx.Response(
+            200,
+            json=[{"usage": ["SymmetricKeyEncryption"], "validFrom": "2026-01-01T00:00:00Z", "certificate": _cert_mf_b64der()}],
+        )
+    if path.endswith("/sessions/online"):
+        return httpx.Response(200, json={"referenceNumber": _SESSREF})
+    if path.endswith(f"/sessions/online/{_SESSREF}/invoices"):
+        return httpx.Response(200, json={})
+    if path.endswith(f"/sessions/online/{_SESSREF}/close"):
+        return httpx.Response(200, json={})
+    if path.endswith(f"/sessions/{_SESSREF}/invoices"):
+        return httpx.Response(200, json={"invoices": [{"ksefNumber": _KSEF_NUMBER}]})
+    if path.endswith(f"/sessions/{_SESSREF}"):
+        return httpx.Response(
+            200, json={"status": {"code": 200, "description": "ok"}, "upo": {"pages": [{"referenceNumber": _UPOREF}]}}
+        )
+    if path.endswith(f"/sessions/{_SESSREF}/upo/{_UPOREF}"):
+        return httpx.Response(200, content=b"<UPO xmlns='mock'>ok</UPO>", headers={"Content-Type": "application/xml"})
+    if "/api/search/nip/" in path:
+        # Biała lista VAT — `faktury.wystaw` woła ją ZAWSZE, niezależnie
+        # od trybu (`online`/`offline`), więc ten sam `http=` mock musi ją
+        # obsłużyć, inaczej trafia w prawdziwą sieć zablokowaną w testach.
+        return httpx.Response(
+            200,
+            json={
+                "result": {
+                    "requestId": _BL_REQUEST_ID,
+                    "requestDateTime": "2026-08-25T09:00:00",
+                    "subject": {
+                        "name": "Gmina Testowa",
+                        "statusVat": "Czynny",
+                        "workingAddress": "ul. Urzędowa 5, 00-002 Testowo",
+                        "accountNumbers": [],
+                    },
+                }
+            },
+        )
+    raise AssertionError(f"Nieoczekiwane zapytanie w mocku: {request.method} {path}")
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    wstaw_rachunek_wlasny_domyslny(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+@pytest.fixture
+def cfg(tmp_path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": "1122003017", "nazwa": "kowalski.example Jan Kowalski"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            # BEZ "xsd": Konfiguracja.sciezka("xsd") ma domyślną
+            # wartość (spakowany katalog schem), a ten test jej nie nadpisuje.
+            "sciezki": {"biezace": "biezace"},
+            "sekrety": {"zrodlo": "dpapi", "katalog": str(tmp_path / "sekrety-nieistniejace")},
+            "ksef": {
+                "srodowisko_domyslne": "test",
+                "srodowiska": {"test": {"base_url": "https://mock-ksef.test/api/v2"}},
+            },
+            "podatki": {"nip_pracodawcow": []},
+        },
+    )
+
+
+def _zbuduj_dane(numer: str) -> DaneFaktury:
+    return DaneFaktury(
+        numer=numer,
+        data_wystawienia=date(2026, 8, 25),
+        data_sprzedazy=date(2026, 8, 25),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=Podmiot(nip="1122003017", nazwa="kowalski.example", adres_l1="ul. Testowa 1", adres_l2="00-001 Warszawa"),
+        nabywca=Podmiot(nip="1111111111", nazwa="Gmina Testowa", adres_l1="ul. Urzędowa 5", adres_l2="00-002 Testowo"),
+        tryb_vat="zwolniony_113",
+        pozycje=(
+            PozycjaFaktury(nazwa="Usługa offline", ilosc=Decimal("1"), jm="szt", cena_netto=Decimal("500.00"), stawka_vat="zw"),
+        ),
+    )
+
+
+def test_dosylka_bez_faktur_offline_zwraca_pusta_liste(conn, cfg):
+    assert ksef_dosylka.dosylka(cfg, conn, srodowisko="test") == []
+
+
+def test_dosylka_bez_faktur_offline_nie_uwierzytelnia(conn, cfg, monkeypatch):
+    """: inwariant, na którym stoi kolejność w `WynikDosylkiFaktury.
+    ostrzezenia_bezpieczenstwa` (pierwszy element listy niesie ostrzeżenie
+    CAŁEJ partii — patrz komentarz przy tym polu) — gwarancja "pierwszy
+    element jest obecny, gdy uwierzytelnienie w ogóle zaszło" trzyma się
+    WYŁĄCZNIE tego, że `dosylka` wraca pustą listą PRZED wywołaniem
+    `uwierzytelnij`, kiedy nie ma nic do wysłania, nigdy po nim. Nic poza
+    kolejnością dwóch linii w `dosylka` tego nie pilnuje — komentarz nie
+    jest strażnikiem.
+
+    `test_dosylka_bez_faktur_offline_zwraca_pusta_liste` dowodzi tylko
+    wyniku (`== []`), który zostałby taki sam nawet gdyby ta kolejność się
+    odwróciła. Ten test dowodzi wprost samej przyczyny, od strony
+    odbiorcy, bez zaglądania do wnętrza `dosylka`: przy braku faktur
+    offline `uwierzytelnij` w ogóle nie zostaje wywołane."""
+
+    def _nie_wolno_uwierzytelniac(*args, **kwargs):
+        raise AssertionError(
+            "uwierzytelnij() wywołane mimo braku faktur offline do wysłania — "
+            "inwariant „pierwszy element listy niesie ostrzeżenie” jest złamany."
+        )
+
+    monkeypatch.setattr(ksef_dosylka.ksef_auth, "uwierzytelnij", _nie_wolno_uwierzytelniac)
+
+    assert ksef_dosylka.dosylka(cfg, conn, srodowisko="test") == []
+
+
+def test_dosylka_wysyla_fakture_offline_i_aktualizuje_status(conn, cfg):
+    # Wystawienie w trybie offline nie dotyka KSeF — ale `bialalista.sprawdz`
+    # jest krokiem 3 orkiestracji NIEZALEŻNIE od trybu (patrz docstring
+    # modułu `faktury/wystaw.py`), więc wciąż trzeba podstawić `http`,
+    # inaczej biała lista łączy się naprawdę i łapie blokadę sieci z testów.
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as klient_wystawienia:
+        wynik = faktury_wystaw.wystaw(
+            cfg,
+            conn,
+            zbuduj_dane=_zbuduj_dane,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="offline",
+            http=klient_wystawienia,
+        )
+    assert wynik.status == "offline"
+    assert wynik.nr_ksef is None
+    xml_przed_dosylka = wynik.sciezka_xml.read_bytes()
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        wyniki = ksef_dosylka.dosylka(cfg, conn, srodowisko="test", http=client)
+
+    assert len(wyniki) == 1
+    assert wyniki[0].faktura_id == wynik.faktura_id
+    assert wyniki[0].nr_ksef == _KSEF_NUMBER
+    assert wyniki[0].status == "przyjeta"
+
+    # XML wysłany w dosyłce to DOKŁADNIE ten sam plik co przy wystawieniu
+    # — dosyłka nie buduje faktury od nowa.
+    assert wynik.sciezka_xml.read_bytes() == xml_przed_dosylka
+
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute("SELECT * FROM faktura_sprzedazy WHERE id = ?", (wynik.faktura_id,)).fetchone()
+    assert wiersz["status"] == "przyjeta"
+    assert wiersz["nr_ksef"] == _KSEF_NUMBER
+    assert wiersz["sciezka_upo"] is not None
+    from pathlib import Path
+
+    assert Path(wiersz["sciezka_upo"]).is_file()
+
+
+def _wygeneruj_p12(haslo: bytes | None) -> bytes:
+    """Duplikat `test_core_sekrety.py::_wygeneruj_p12`/`test_ksef_auth.py
+    ::_wygeneruj_p12` — trzeci plik, trzecia warstwa (`ksef.dosylka`),
+    własna mała kopia zamiast importu między plikami testów."""
+    klucz = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    nazwa = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Test")])
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(nazwa)
+        .issuer_name(nazwa)
+        .public_key(klucz.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(datetime.now(timezone.utc) - timedelta(days=1))
+        .not_valid_after(datetime.now(timezone.utc) + timedelta(days=1))
+        .sign(klucz, hashes.SHA256())
+    )
+    return pkcs12.serialize_key_and_certificates(
+        name=b"test",
+        key=klucz,
+        cert=cert,
+        cas=None,
+        encryption_algorithm=(
+            serialization.BestAvailableEncryption(haslo) if haslo else serialization.NoEncryption()
+        ),
+    )
+
+
+def test_dosylka_niesie_ostrzezenie_bezpieczenstwa_na_pierwszej_pozycji(conn, tmp_path):
+    """: `uwierzytelnij` w `dosylka` biegnie RAZ, przed pętlą po
+    fakturach offline — ostrzeżenie o haśle `.p12` jawnym tekstem musi
+    więc dotrzeć do wołającego przez WYNIK, nie `print` (bliźniak
+    ). Dowód od strony odbiorcy: prawdziwy `ksef-test.p12` zaszyfrowany
+    hasłem jawnym w `secrets.toml`, tak jak właściciel naprawdę by go
+    zostawił — nie zmockowana sesja."""
+    sekrety_dir = tmp_path / "sekrety"
+    sekrety_dir.mkdir()
+    (sekrety_dir / "ksef-test.p12").write_bytes(_wygeneruj_p12(b"tajne-haslo"))
+    (sekrety_dir / "secrets.toml").write_text(
+        '[ksef]\nhaslo_p12_test = "tajne-haslo"\n', encoding="utf-8"
+    )
+    cfg = Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": "1122003017", "nazwa": "kowalski.example Jan Kowalski"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "sciezki": {"biezace": "biezace"},
+            "sekrety": {"zrodlo": "dpapi", "katalog": str(sekrety_dir)},
+            "ksef": {
+                "srodowisko_domyslne": "test",
+                "srodowiska": {"test": {"base_url": "https://mock-ksef.test/api/v2"}},
+            },
+            "podatki": {"nip_pracodawcow": []},
+        },
+    )
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as klient_wystawienia:
+        faktury_wystaw.wystaw(
+            cfg,
+            conn,
+            zbuduj_dane=_zbuduj_dane,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="offline",
+            http=klient_wystawienia,
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        wyniki = ksef_dosylka.dosylka(cfg, conn, srodowisko="test", http=client)
+
+    assert len(wyniki) == 1
+    ostrzezenia = wyniki[0].ostrzezenia_bezpieczenstwa
+    assert len(ostrzezenia) == 1
+    assert "jawnym tekstem" in ostrzezenia[0]
+    assert "tajne-haslo" not in ostrzezenia[0]
+
+
+def test_dosylka_bez_wczesniejszego_numeru_dziala_jak_dotad(conn, cfg):
+    # Kontrola pozytywna dla testu poniżej: faktura BEZ zapisanego numeru
+    # KSeF przechodzi dosyłkę normalnie i dostaje numer z odpowiedzi KSeF.
+    # Bez tego testu test_dosylka_z_juz_nadanym_numerem_odmawia przechodziłby
+    # też dla funkcji, która odmawia BEZWARUNKOWO — czyli niczego by nie
+    # dowodził o straży, tylko o istnieniu jakiegokolwiek wyjątku.
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as klient_wystawienia:
+        wynik = faktury_wystaw.wystaw(
+            cfg,
+            conn,
+            zbuduj_dane=_zbuduj_dane,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="offline",
+            http=klient_wystawienia,
+        )
+    assert wynik.nr_ksef is None
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        wyniki = ksef_dosylka.dosylka(cfg, conn, srodowisko="test", http=client)
+
+    assert len(wyniki) == 1
+    assert wyniki[0].nr_ksef == _KSEF_NUMBER
+
+
+def test_dosylka_z_juz_nadanym_numerem_odmawia_i_nie_nadpisuje(conn, cfg):
+    # Zmierzony błąd: faktura ze statusem 'offline', która JUŻ ma zapisany
+    # numer KSeF (np. z wcześniejszej wysyłki do innego środowiska, po
+    # której status w bazie nie został zaktualizowany) — dosyłka NIE może
+    # po cichu nadpisać go nowym numerem. Numer KSeF jest identyfikatorem
+    # dokumentu w rejestrze państwowym, jego cicha podmiana to utrata
+    # dowodu, nie kosmetyka.
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as klient_wystawienia:
+        wynik = faktury_wystaw.wystaw(
+            cfg,
+            conn,
+            zbuduj_dane=_zbuduj_dane,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="offline",
+            http=klient_wystawienia,
+        )
+    assert wynik.nr_ksef is None
+
+    stary_numer = "TEST-KSEF-STARY-0001"
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET nr_ksef = ? WHERE id = ?",
+        (stary_numer, wynik.faktura_id),
+    )
+    conn.commit()
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        with pytest.raises(ksef_dosylka.NumerKsefJuzNadanyError, match=stary_numer):
+            ksef_dosylka.dosylka(cfg, conn, srodowisko="test", http=client)
+
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT nr_ksef, status FROM faktura_sprzedazy WHERE id = ?", (wynik.faktura_id,)
+    ).fetchone()
+    assert wiersz["nr_ksef"] == stary_numer
+    assert wiersz["status"] == "offline"
+
+
+class _WynikOdrzuconyDosylka:
+    """Stub `WynikWysylki` — trzeci koniec wysyłki (patrz `WynikWysylki
+    .odrzucona` w ksef/wyslij.py), duplikat `_WynikOdrzucony` z
+    `test_faktury_odrzucenie.py` (jest tam nie tu — dosyłka monkeypatchuje
+    `ksef_dosylka.ksef_wyslij.wyslij_fakture`, faktury.wystaw monkeypatchuje
+    `faktury_wystaw.ksef_wyslij.wyslij_fakture`, dwa różne moduły)."""
+
+    session_ref = "DOSYLKA-SESJA-ODRZUCONA"
+    nr_ksef = None
+    upo_ref = None
+    upo_xml = None
+    status_kod = 415
+    status_opis = "Niepoprawna struktura dokumentu"
+    przyjeta = False
+    odrzucona = True
+    powod_odrzucenia = "KSeF 415 — Niepoprawna struktura dokumentu — pole P_15"
+
+
+class _WynikPrzyjetyDosylka:
+    session_ref = "DOSYLKA-SESJA-PRZYJETA"
+    nr_ksef = "DOSYLKA-KSEF-PO-ODRZUCENIU"
+    upo_ref = None
+    upo_xml = None
+    status_kod = 200
+    status_opis = "ok"
+    przyjeta = True
+    odrzucona = False
+    powod_odrzucenia = None
+
+
+def test_dosylka_odrzucenie_jednej_faktury_nie_przerywa_partii(conn, cfg, monkeypatch):
+    """: `dosylka.py` czytał tylko `wynik_wysylki.przyjeta` — pole
+    `odrzucona`/`powod_odrzucenia` (`WynikWysylki`, trzeci koniec wysyłki,
+    osobny od „przyjęto" i „nie wiadomo") nie było czytane WCALE, więc
+    odrzucona w dosyłce faktura lądowała jako status='wyslana',
+    nr_ksef=NULL — nie do odróżnienia od faktury, która wciąż czeka.
+
+    Dowód: partia dwóch faktur offline, pierwsza odrzucona przez KSeF,
+    druga przyjęta. Pierwsza dostaje status='odrzucona' i zapisany powód
+    (ten sam wzorzec co `faktury/wystaw.py`), DRUGA MIMO TO zostaje
+    wysłana i przyjęta — jedna odmowa nie przerywa cicho reszty partii
+   ."""
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as klient_wystawienia:
+        pierwsza = faktury_wystaw.wystaw(
+            cfg, conn, zbuduj_dane=_zbuduj_dane, rok=2026,
+            nabywca_nip="1111111111", tryb="offline", http=klient_wystawienia,
+        )
+        druga = faktury_wystaw.wystaw(
+            cfg, conn, zbuduj_dane=_zbuduj_dane, rok=2026,
+            nabywca_nip="1111111111", tryb="offline", http=klient_wystawienia,
+        )
+    assert pierwsza.status == "offline"
+    assert druga.status == "offline"
+
+    kolejka = [_WynikOdrzuconyDosylka(), _WynikPrzyjetyDosylka()]
+
+    def _wyslij_z_kolejki(base_url, sesja, xml, client=None):
+        return kolejka.pop(0)
+
+    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", _wyslij_z_kolejki)
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        wyniki = ksef_dosylka.dosylka(cfg, conn, srodowisko="test", http=client)
+
+    assert len(wyniki) == 2, "obie faktury partii muszą dojść do wyniku — żadna nie może zniknąć po cichu"
+
+    odrzucona, przyjeta = wyniki
+    assert odrzucona.faktura_id == pierwsza.faktura_id
+    assert odrzucona.status == "odrzucona"
+    assert odrzucona.nr_ksef is None
+    assert odrzucona.powod_odrzucenia == _WynikOdrzuconyDosylka.powod_odrzucenia
+
+    assert przyjeta.faktura_id == druga.faktura_id
+    assert przyjeta.status == "przyjeta"
+    assert przyjeta.nr_ksef == _WynikPrzyjetyDosylka.nr_ksef
+    assert przyjeta.powod_odrzucenia is None
+
+    conn.row_factory = sqlite3.Row
+    wiersz_odrzucona = conn.execute(
+        "SELECT * FROM faktura_sprzedazy WHERE id = ?", (pierwsza.faktura_id,)
+    ).fetchone()
+    assert wiersz_odrzucona["status"] == "odrzucona"
+    assert wiersz_odrzucona["nr_ksef"] is None
+    assert "P_15" in wiersz_odrzucona["powod_odrzucenia"]
+
+    wiersz_przyjeta = conn.execute(
+        "SELECT * FROM faktura_sprzedazy WHERE id = ?", (druga.faktura_id,)
+    ).fetchone()
+    assert wiersz_przyjeta["status"] == "przyjeta"
+    assert wiersz_przyjeta["nr_ksef"] == _WynikPrzyjetyDosylka.nr_ksef
+
+    proba_odrzucona = conn.execute(
+        "SELECT * FROM proba_wysylki_ksef WHERE faktura_id = ?", (pierwsza.faktura_id,)
+    ).fetchone()
+    assert proba_odrzucona["zakonczono_ts"] is not None
+    assert proba_odrzucona["wynik"] == "odrzucona"
+
+    wpis_dziennika = conn.execute(
+        "SELECT * FROM dziennik_zdarzen WHERE operacja = 'faktura_odrzucona_ksef'"
+    ).fetchone()
+    assert wpis_dziennika is not None, "odrzucenie w dosyłce musi mieć ten sam typ wpisu dziennika co online"
+
+
+def test_dosylka_faktura_odrzucona_jest_osiagalna_dla_zastepczej(conn, cfg, monkeypatch):
+    """Warunek `faktury/wystaw.py:174` (`_sprawdz_zastepowana`) przepuszcza
+    tylko fakturę ze statusem 'odrzucona'. Zanim to zostało naprawione,
+    dosyłka zapisywała status='wyslana' dla faktury odrzuconej przez
+    KSeF — `--zastepuje-fakture-id` odmawiałby jej zastąpienia."""
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as klient_wystawienia:
+        odrzucana = faktury_wystaw.wystaw(
+            cfg, conn, zbuduj_dane=_zbuduj_dane, rok=2026,
+            nabywca_nip="1111111111", tryb="offline", http=klient_wystawienia,
+        )
+
+    monkeypatch.setattr(
+        ksef_dosylka.ksef_wyslij, "wyslij_fakture",
+        lambda base_url, sesja, xml, client=None: _WynikOdrzuconyDosylka(),
+    )
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        wyniki = ksef_dosylka.dosylka(cfg, conn, srodowisko="test", http=client)
+    assert wyniki[0].status == "odrzucona"
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as klient_zastepczej:
+        zastepcza = faktury_wystaw.wystaw(
+            cfg, conn, zbuduj_dane=_zbuduj_dane, rok=2026,
+            nabywca_nip="1111111111", tryb="offline",
+            zastepuje_fakture_id=odrzucana.faktura_id, http=klient_zastepczej,
+        )
+
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT zastepuje_fakture_id FROM faktura_sprzedazy WHERE id = ?", (zastepcza.faktura_id,)
+    ).fetchone()
+    assert wiersz["zastepuje_fakture_id"] == odrzucana.faktura_id
+
+
+def test_dosylka_brak_pliku_xml_rzuca_czytelny_blad(conn, cfg):
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as klient_wystawienia:
+        wynik = faktury_wystaw.wystaw(
+            cfg,
+            conn,
+            zbuduj_dane=_zbuduj_dane,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="offline",
+            http=klient_wystawienia,
+        )
+    wynik.sciezka_xml.unlink()
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        with pytest.raises(ksef_dosylka.DosylkaError, match=wynik.numer.replace("/", r"\/")):
+            ksef_dosylka.dosylka(cfg, conn, srodowisko="test", http=client)

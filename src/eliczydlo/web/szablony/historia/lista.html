@@ -1,0 +1,65 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import plakietka with context %}
+{% block tytul %}Historia{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
+{% block podtytul %}<p class="podtytul przytlumiony" id="zdanie-stanu">{{ zdanie }}</p>{% endblock %}
+{% block tresc %}
+<section aria-labelledby="naglowek-filtry">
+  <div class="karta-naglowek"><h2 id="naglowek-filtry"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#suwaki"/></svg>Filtry</h2></div>
+  <form method="get" id="filtry" class="filtry">
+    {% for f in filtry %}
+    {% if f.opcje|length <= 5 %}
+    <fieldset class="pole wybor-segmenty"><legend>{{ f.nazwa|capitalize }}</legend>
+      <div class="segmenty-radio">
+        <label><input type="radio" name="{{ f.nazwa }}" value=""{% if not f.wartosc %} checked{% endif %}><span>wszystkie</span></label>
+        {% for o in f.opcje %}<label><input type="radio" name="{{ f.nazwa }}" value="{{ o }}"{% if o == f.wartosc %} checked{% endif %}><span>{{ o }}</span></label>{% endfor %}
+      </div>
+    </fieldset>
+    {% else %}
+    <div class="pole"><label for="f-{{ f.nazwa }}">{{ f.nazwa|capitalize }}</label>
+    <select id="f-{{ f.nazwa }}" name="{{ f.nazwa }}">
+      <option value="">(wszystkie)</option>
+      {% for o in f.opcje %}<option value="{{ o }}"{% if o == f.wartosc %} selected{% endif %}>{{ o }}</option>{% endfor %}
+    </select></div>
+    {% endif %}
+    {% endfor %}
+    <fieldset class="pole wybor-segmenty"><legend>Status</legend>
+      <div class="segmenty-radio">
+        {% for klucz, nazwa in statusy %}<label><input type="radio" name="status" value="{{ klucz }}"{% if klucz == status %} checked{% endif %}><span>{{ nazwa }}</span></label>{% endfor %}
+      </div>
+    </fieldset>
+    <div class="filtry-akcje">
+      <button type="submit">Filtruj</button>
+      <a class="przycisk" href="/historia">Wyczyść filtry</a>
+    </div>
+  </form>
+</section>
+<section aria-labelledby="naglowek-zdarzenia">
+  <div class="karta-naglowek"><h2 id="naglowek-zdarzenia"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#historia"/></svg>Zdarzenia</h2></div>
+  {% if wiersze %}
+  <div class="tabela-przewijana">
+    <table class="tabela" id="historia">
+      <thead><tr>{% for k in kolumny %}<th scope="col">{{ k.naglowek }}</th>{% endfor %}</tr></thead>
+      <tbody>
+      {% for w in wiersze %}
+        <tr>
+          <td data-label="Data">{{ w.data }}</td>
+          <td data-label="Operacja"><a href="/historia/{{ w.id }}">{{ w.operacja }}</a></td>
+          <td data-label="Encja">{{ w.encja }}</td>
+          <td data-label="Status">{{ plakietka(w.status_rodzaj, w.status) }}</td>
+          <td data-label="Źródło">{{ w.zrodlo }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="pusty-stan"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#historia"/></svg>Brak zdarzeń do pokazania.</p>
+  {% endif %}
+  <div class="pasek-stronicowania">
+    {% if poprzednia %}<a class="przycisk" href="{{ poprzednia }}">‹ Poprzednia</a>{% endif %}
+    <span>Strona {{ strona_nr }} z {{ stron }}</span>
+    {% if nastepna %}<a class="przycisk" href="{{ nastepna }}">Następna ›</a>{% endif %}
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,191 @@
+"""Profile podatkowe (kartoteka KPiR) — odpowiednik `gui/screens/profile_podatkowe.py`.
+
+Odczyt: `polecenia.pobierz_dane_profili_podatkowych` (ta sama funkcja co
+CLI `podatki profil pokaz`). Dwie OSOBNE czynności, jak w oknie:
+„Dodaj profil” (`zapisz_profil_podatkowy`, zakłada profil otwarty) i
+„Zaplanuj zmianę profilu” (`zaplanuj_zmiane_profilu_podatkowego`, domyka
+bieżący dniem poprzedzającym i zakłada nowy) — nigdy jedna pod etykietą
+drugiej. Walidację wartości i dat robi usługa; strona przekazuje napisy.
+Tor KPiR (spółka dostaje 404).
+"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Form, Request
+from fastapi.responses import Response
+
+from eliczydlo.klienci import polecenia
+from eliczydlo.web import operacje
+from eliczydlo.web.akcje import data_z_napisu, fragment_historii, uruchom, uzupelnij
+from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
+from eliczydlo.web.formaty import tekst
+
+router = APIRouter()
+EKRAN = Ekran(klucz="profile_podatkowe", sciezka="/profile-podatkowe")
+
+FORMY = (("liniowy", "PIT liniowy"), ("skala", "Skala podatkowa"), ("ryczalt", "Ryczałt"))
+STATUSY_VAT = (("czynny", "Czynny"), ("zwolniony", "Zwolniony"), ("niezarejestrowany", "Niezarejestrowany"))
+CZESTOTLIWOSCI_JPK = (("miesieczna", "Miesięczna"), ("kwartalna", "Kwartalna"))
+
+KOLUMNY = (
+    Kolumna("biezacy", "Bieżący"),
+    Kolumna("od", "Obowiązuje od"),
+    Kolumna("do", "Obowiązuje do"),
+    Kolumna("forma", "Forma"),
+    Kolumna("vat", "VAT"),
+    Kolumna("jpk", "JPK"),
+    Kolumna("urzad", "Urząd"),
+)
+
+
+@router.get(EKRAN.sciezka)
+def profile_podatkowe(request: Request) -> Response:
+    with otworz(request, EKRAN) as kon:
+        dzisiaj = kon.teraz.date()
+        na_dzien = data_z_napisu(request.query_params.get("na_dzien"), dzisiaj, "na dzień")
+        dane = polecenia.pobierz_dane_profili_podatkowych(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("profile podatkowe"), na_dzien=na_dzien
+        )
+        wiersze = [
+            {
+                "biezacy": "Bieżący" if p.id == dane.biezacy_id else "",
+                "od": p.obowiazuje_od.isoformat(),
+                "do": p.obowiazuje_do.isoformat() if p.obowiazuje_do else "nadal",
+                "forma": p.etykieta_formy,
+                "vat": p.status_vat,
+                "jpk": p.czestotliwosc_jpk,
+                "urzad": f"{p.kod_urzedu_skarbowego} — {p.nazwa_urzedu}",
+            }
+            for p in dane.profile
+        ]
+        profile_do_historii = [(str(p.id), f"{p.obowiazuje_od.isoformat()} — {p.etykieta_formy}") for p in dane.profile]
+        otwarte = sum(1 for p in dane.profile if p.obowiazuje_do is None)
+        kafelki = (
+            ("Profili", str(len(dane.profile))),
+            ("Bieżący na ten dzień", "TAK" if dane.biezacy_id is not None else "BRAK"),
+            ("Otwarte", str(otwarte)),
+            ("Zamknięte", str(len(dane.profile) - otwarte)),
+        )
+        ostrzezenie = tekst(dane.ostrzezenie_silnika)
+    return strona_ekranu(
+        request,
+        kon,
+        "profile_podatkowe/lista.html",
+        {
+            "kolumny": KOLUMNY,
+            "wiersze": wiersze,
+            "kafelki": kafelki,
+            "ostrzezenie": ostrzezenie,
+            "na_dzien": na_dzien.isoformat(),
+            "dzisiaj": dzisiaj.isoformat(),
+            "profile_do_historii": profile_do_historii,
+            "formy": FORMY,
+            "statusy_vat": STATUSY_VAT,
+            "czestotliwosci_jpk": CZESTOTLIWOSCI_JPK,
+            "token_dodaj": operacje.nowy_token(),
+            "token_zaplanuj": operacje.nowy_token(),
+        },
+    )
+
+
+@router.get(f"{EKRAN.sciezka}/historia")
+def historia(request: Request, profil_id: int) -> Response:
+    with otworz(request, EKRAN) as kon:
+        wpisy = polecenia.pobierz_historie_profilu_podatkowego(
+            kon.cfg, kon.conn, profil_id, kontekst=kon.kontekst("historia profilu podatkowego")
+        )
+    return fragment_historii(request, wpisy, "Brak wpisów historii dla tego profilu.")
+
+
+@router.post(f"{EKRAN.sciezka}/dodaj")
+def dodaj(
+    request: Request,
+    token_operacji: str = Form(""),
+    obowiazuje_od: str = Form(""),
+    forma_opodatkowania: str = Form(""),
+    status_vat: str = Form(""),
+    czestotliwosc_jpk: str = Form(""),
+    kod_urzedu_skarbowego: str = Form(""),
+    nazwa_urzedu: str = Form(""),
+    adres_urzedu: str = Form(""),
+    nip_urzedu: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        uzupelnij(
+            {
+                "kod urzędu skarbowego": kod_urzedu_skarbowego,
+                "nazwa urzędu": nazwa_urzedu,
+                "adres urzędu": adres_urzedu,
+            }
+        )
+        wynik = polecenia.zapisz_profil_podatkowy(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: założenie profilu podatkowego od {obowiazuje_od.strip()}"),
+            obowiazuje_od_tekst=obowiazuje_od,
+            forma_opodatkowania=forma_opodatkowania,
+            status_vat=status_vat,
+            czestotliwosc_jpk=czestotliwosc_jpk,
+            kod_urzedu_skarbowego=kod_urzedu_skarbowego.strip(),
+            nazwa_urzedu=nazwa_urzedu.strip(),
+            adres_urzedu=adres_urzedu.strip(),
+            nip_urzedu=nip_urzedu.strip() or None,
+        )
+        return [f"Zapisano profil podatkowy nr {wynik.profil_id}.", *wynik.ostrzezenia]
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="profil_podatkowy_dodaj",
+        tytul="Dodanie profilu podatkowego",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/zaplanuj")
+def zaplanuj(
+    request: Request,
+    token_operacji: str = Form(""),
+    obowiazuje_od: str = Form(""),
+    forma_opodatkowania: str = Form(""),
+    status_vat: str = Form(""),
+    czestotliwosc_jpk: str = Form(""),
+    kod_urzedu_skarbowego: str = Form(""),
+    nazwa_urzedu: str = Form(""),
+    adres_urzedu: str = Form(""),
+    nip_urzedu: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        uzupelnij(
+            {
+                "kod urzędu skarbowego": kod_urzedu_skarbowego,
+                "nazwa urzędu": nazwa_urzedu,
+                "adres urzędu": adres_urzedu,
+            }
+        )
+        wynik = polecenia.zaplanuj_zmiane_profilu_podatkowego(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: zaplanowanie zmiany profilu podatkowego od {obowiazuje_od.strip()}"),
+            obowiazuje_od_tekst=obowiazuje_od,
+            forma_opodatkowania=forma_opodatkowania,
+            status_vat=status_vat,
+            czestotliwosc_jpk=czestotliwosc_jpk,
+            kod_urzedu_skarbowego=kod_urzedu_skarbowego.strip(),
+            nazwa_urzedu=nazwa_urzedu.strip(),
+            adres_urzedu=adres_urzedu.strip(),
+            nip_urzedu=nip_urzedu.strip() or None,
+        )
+        return [f"Zaplanowano zmianę profilu: nowy profil nr {wynik.profil_id}.", *wynik.ostrzezenia]
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="profil_podatkowy_zaplanuj",
+        tytul="Zmiana profilu podatkowego",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )

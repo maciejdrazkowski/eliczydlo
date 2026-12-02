@@ -1,0 +1,335 @@
+"""Ekran „Rozliczenie miesiąca — Płatności".
+
+Dowód od strony ODBIORCY, nie od strony funkcji: `uslugi.rozliczenie
+.platnosci_miesiaca` miała już komplet zielonych testów WŁASNEGO
+kontraktu (`test_uslugi_rozliczenie_platnosci_odbiorca.py`,
+`test_uslugi_rozliczenie_procesy.py`) — i to właśnie NIE wystarczyło
+: funkcja nie miała żadnego wołającego poza tymi testami, więc
+właściciel nie miał jak zobaczyć wyniku. Testy tutaj jadą przez PRAWDZIWY
+ekran (`EkranPlatnosciMiesiaca`), wątek roboczy i realną bazę — sprawdzają,
+że okno POKAZUJE nazwę urzędu z rozstrzygnięcia (`podatki.urzedy
+.WYKAZ`, kod „0202" -> „URZĄD SKARBOWY W BOLESŁAWCU"), nie że funkcja
+usługowa ją zwraca."""
+
+from __future__ import annotations
+
+import pytest
+
+pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
+pytestmark = pytest.mark.gui
+
+from datetime import date
+
+import pytest
+
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.gui import polecenia
+from eliczydlo.gui.screens.platnosci_miesiaca import (
+    _ETYKIETY_STATUSU,
+    _INDEKS_NAZWA,
+    _INDEKS_ODBIORCA,
+    _POL_PLATNOSCI,
+    EkranPlatnosciMiesiaca,
+)
+from eliczydlo.gui.watek_bazy import WatekBazy
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+
+ROK = 2026
+OKRES = f"{ROK}-08"
+#: „0202" jest w `podatki.urzedy.WYKAZ` jako „URZĄD SKARBOWY W
+#: BOLESŁAWCU" — ten sam kod użyty w /, więc rozstrzygnięcie 
+#: (`odbiorca_urzedu_skarbowego`, brak profilu -> kod z `config.toml`
+#: przez `podatki.urzedy.znajdz`) daje TU prawdziwą nazwę, nie odmowę.
+KOD_URZEDU_W_WYKAZIE = "0202"
+NAZWA_URZEDU_W_WYKAZIE = "URZĄD SKARBOWY W BOLESŁAWCU"
+
+
+def _cfg(tmp_path, *, kod_urzedu_skarbowego: str | None = KOD_URZEDU_W_WYKAZIE) -> Konfiguracja:
+    jpk: dict[str, object] = {}
+    if kod_urzedu_skarbowego is not None:
+        jpk["kod_urzedu_skarbowego"] = kod_urzedu_skarbowego
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa Firma", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
+            "podatnik": {
+                "imie": "Jan",
+                "nazwisko": "Testowy",
+                "data_urodzenia": "1990-01-01",
+                "email": "test@example.com",
+            },
+            "dzialalnosc": {"data_rozpoczecia": date(ROK, 7, 14)},
+            "sciezki": {"eksport": "eksport", "baza_danych": "test.db"},
+            "ksef": {"srodowisko_domyslne": "test"},
+            "podatki": {},
+            "jpk": jpk,
+        },
+    )
+
+
+# --- Adapter (bez Qt) ----------------------------------------------------
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+@pytest.fixture
+def kontekst() -> Kontekst:
+    return kontekst_testowy()
+
+
+def test_adapter_pobierz_platnosci_miesiaca_przepuszcza_wynik_bez_zmian(tmp_path, conn, kontekst):
+    """Sprawdza WYŁĄCZNIE, że `gui.polecenia.pobierz_platnosci_miesiaca`
+    nie gubi/nie licząc niczego drugi raz — dowód, że okno naprawdę
+    pokazuje ten wynik, jest niżej, przez prawdziwy ekran."""
+    cfg = _cfg(tmp_path)
+
+    platnosci = polecenia.pobierz_platnosci_miesiaca(cfg, conn, OKRES, kontekst=kontekst)
+
+    assert [p.nazwa for p in platnosci.pozycje] == ["PIT-36L", "Składka zdrowotna", "VAT"]
+
+
+# --- Ekran (przez wątek roboczy) ------------------------------------------
+
+
+def _uruchom_watek(qtbot, pomost_zadan, tmp_path, *, kod_urzedu_skarbowego=KOD_URZEDU_W_WYKAZIE):
+    cfg = _cfg(tmp_path, kod_urzedu_skarbowego=kod_urzedu_skarbowego)
+    sciezka_bazy = tmp_path / "test.db"
+
+    conn_setup = db.polacz(sciezka_bazy)
+    db.migruj(conn_setup)
+    oznacz_podmiot(conn_setup)
+    conn_setup.close()
+
+    watek = WatekBazy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    return cfg, watek, sciezka_bazy
+
+
+def _pokaz_i_czekaj(qtbot, ekran) -> None:
+    ekran._pole_okres.setText(OKRES)
+    ekran._pokaz()
+    qtbot.waitUntil(lambda: ekran._platnosci is not None, timeout=5000)
+
+
+def test_okno_pokazuje_komu_i_ile_wlasciciel_jest_winien_za_miesiac(
+    qtbot, tmp_path, pomost_zadan
+):
+    """Dowód sedna: właściciel otwiera okno i widzi TRZY wiersze
+    (PIT-36L, Składka zdrowotna, VAT), każdy z nazwą urzędu tam, gdzie
+     potrafi ją rozstrzygnąć — kolumna „Odbiorca" pokazuje PRAWDZIWĄ
+    nazwę z wykazu, nie sam kod, nie pustkę, nie wyjątek."""
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    try:
+        ekran = EkranPlatnosciMiesiaca(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_czekaj(qtbot, ekran)
+
+        assert ekran._tabela.rowCount() == 3
+        nazwy = [
+            ekran._tabela.item(w, _INDEKS_NAZWA).text() for w in range(ekran._tabela.rowCount())
+        ]
+        assert nazwy == ["PIT-36L", "Składka zdrowotna", "VAT"]
+
+        odbiorcy = [
+            ekran._tabela.item(w, _INDEKS_ODBIORCA).text() for w in range(ekran._tabela.rowCount())
+        ]
+        # PIT-36L (wiersz 0) i VAT (wiersz 2) idą do urzędu skarbowego —
+        # rozstrzyga PRAWDZIWĄ nazwę z wykazu, nie kod „0202".
+        assert odbiorcy[0] == NAZWA_URZEDU_W_WYKAZIE
+        assert odbiorcy[2] == NAZWA_URZEDU_W_WYKAZIE
+        # Składka zdrowotna (wiersz 1) NIE idzie do urzędu skarbowego —
+        # `platnosci_miesiaca` zostawia jej odbiorcę pustym CELOWO
+        # (docstring: „liczenie/nazywanie ich byłoby dokładnie tym
+        # zgadywaniem, przed którym ostrzega kontrakt"), ekran pokazuje
+        # to jako „—", nie jako fałszywie puste pole.
+        assert odbiorcy[1] == "—"
+
+        # „Ile" — sumy dotarły do okna jako prawdziwe, sformatowane
+        # kwoty, nie jako „—" (czyli funkcja usługowa NAPRAWDĘ została
+        # wywołana, a wynik naprawdę wylądował w etykietach).
+        assert "zł" in ekran._etykieta_razem.text()
+        assert "zł" in ekran._etykieta_zarejestrowano.text()
+        assert "zł" in ekran._etykieta_pozostalo.text()
+        assert "—" not in ekran._etykieta_razem.text()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_okno_bez_kodu_urzedu_pokazuje_odmowe_nie_pustke(qtbot, tmp_path, pomost_zadan):
+    """Przypadek odwrotny do testu wyżej: `config.toml` bez `kod_urzedu
+    _skarbowego` -> `odbiorca_urzedu_skarbowego` NIE rzuca wyjątku (ten
+    sam zasada co: odmowa jest tekstem WYNIKU, nie wyjątkiem
+    przerywającym) — łapie własny `KonfiguracjaError` i zwraca zdanie
+    „brak konfiguracji: ...” wprost jako `odbiorca`. Ekran ma to zdanie
+    POKAZAĆ w kolumnie, nie ukryć za pustym polem — to dowodzi, że
+    kolumna „Odbiorca” w teście wyżej naprawdę NIESIE wynik, a nie
+    jest zawsze tym samym stałym napisem niezależnie od konfiguracji."""
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path, kod_urzedu_skarbowego=None)
+    try:
+        ekran = EkranPlatnosciMiesiaca(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_czekaj(qtbot, ekran)
+
+        odbiorcy = [
+            ekran._tabela.item(w, _INDEKS_ODBIORCA).text() for w in range(ekran._tabela.rowCount())
+        ]
+        assert "brak konfiguracji" in odbiorcy[0]
+        assert "brak konfiguracji" in odbiorcy[2]
+        assert odbiorcy[1] == "—"
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_etykiety_statusu_sa_po_polsku_nie_surowym_literalem() -> None:
+    assert _ETYKIETY_STATUSU == {
+        "nieoplacone": "Nieopłacone",
+        "czesciowo": "Częściowo opłacone",
+        "oplacone": "Opłacone",
+    }
+
+
+# --- Stany: ładowanie i błąd odczytu ------
+
+
+def test_baner_startuje_ze_zdaniem_prowadzacym_do_akcji_nie_pustka(
+    qtbot, tmp_path, pomost_zadan
+):
+    """Stan 3 (pusty pierwotny): zanim właściciel cokolwiek wpisze, baner
+    ma zdanie „co zrobić", nie pusty `QLabel` nie do odróżnienia od
+    stanu 5 (błąd, patrz test niżej)."""
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    try:
+        ekran = EkranPlatnosciMiesiaca(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        assert ekran._baner.text() != ""
+        assert "okres" in ekran._baner.text().lower()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_blad_czysci_stary_wynik_i_pisze_nie_wiadomo_nie_stare_liczby(
+    qtbot, tmp_path, pomost_zadan
+):
+    """: `_blad` woływane PO udanym pokazaniu okresu A nie miał
+    prawa zostawić na ekranie tabeli/kwot okresu A — właściciel widziałby
+    liczby, które nie opisują okresu, który właśnie wpisał i który się
+    nie wczytał. Wołane bezpośrednio (jak `test_gui_powloka.py::
+    test_zalegly_blad_nie_pokazuje_okna_komunikatu`), żeby sprawdzić
+    samo renderowanie błędu bez inscenizowania prawdziwej awarii sieci
+    (której ten ekran i tak nigdy nie robi — patrz docstring modułu,
+    „Stan 6 NIE DOTYCZY")."""
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    try:
+        ekran = EkranPlatnosciMiesiaca(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_czekaj(qtbot, ekran)
+        assert ekran._tabela.rowCount() == 3  # kontrola pozytywna sprzed błędu
+
+        wywolania: list[BaseException] = []
+        import eliczydlo.gui.screens.platnosci_miesiaca as modul
+
+        pierwotny = modul.pokaz_blad_domenowy
+        try:
+            modul.pokaz_blad_domenowy = lambda *a, **k: wywolania.append(a[-1])
+            ekran._blad(_POL_PLATNOSCI, RuntimeError("awaria testowa"))
+        finally:
+            modul.pokaz_blad_domenowy = pierwotny
+
+        assert len(wywolania) == 1
+        assert ekran._tabela.rowCount() == 0, "stara tabela została na ekranie po błędzie"
+        assert ekran._platnosci is None
+        assert "NIE WIADOMO" in ekran._etykieta_razem.text()
+        assert "NIE WIADOMO" in ekran._etykieta_zarejestrowano.text()
+        assert "NIE WIADOMO" in ekran._etykieta_pozostalo.text()
+        assert "Błąd" in ekran._baner.text()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_blad_zaleglego_zlecenia_nie_nadpisuje_ekranu(qtbot, tmp_path, pomost_zadan):
+    """Zapadka `_blad` musi przepuszczać przez `self._kontekst.
+    przyjmij` tak samo jak `_wynik_gotowy` — błąd zlecenia sprzed
+    przełączenia podmiotu (tu: symulowany wprost, jak w `test_gui_powloka
+    .py::test_zalegly_blad_nie_pokazuje_okna_komunikatu`) nie ma prawa
+    pokazać okna komunikatu ani wyczyścić bieżącego ekranu."""
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    try:
+        ekran = EkranPlatnosciMiesiaca(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_czekaj(qtbot, ekran)
+        assert ekran._tabela.rowCount() == 3
+
+        wywolania: list[BaseException] = []
+        import eliczydlo.gui.screens.platnosci_miesiaca as modul
+
+        pierwotny = modul.pokaz_blad_domenowy
+        try:
+            modul.pokaz_blad_domenowy = lambda *a, **k: wywolania.append(a[-1])
+            ekran._kontekst.przyjmij = lambda _id: False  # type: ignore[method-assign]
+            ekran._blad(_POL_PLATNOSCI, RuntimeError("błąd zaległego zlecenia"))
+        finally:
+            modul.pokaz_blad_domenowy = pierwotny
+
+        assert wywolania == [], "zaległy błąd pokazał okno komunikatu"
+        assert ekran._tabela.rowCount() == 3, "zaległy błąd wyczyścił aktualne dane"
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_podmiot_zmieniony_w_trakcie_ladowania_zdejmuje_zaslone(qtbot, tmp_path, pomost_zadan):
+    """Naprawa: zmiana podmiotu W TRAKCIE odczytu (zasłona już
+    widoczna, odpowiedź jeszcze nie wróciła) nie mogła liczyć na to, że
+    `_wynik_gotowy` kiedyś zdejmie zasłonę — `PowlokaEkranu.przyjmij`
+    odrzuca odpowiedź jako przeterminowaną (inna rewizja po zmianie
+    podmiotu), więc te linie NIGDY się nie wykonują dla TEGO żądania.
+    Bez jawnego `_ustaw_zajety(False)` w `_podmiot_zmieniony` zasłona
+    zostawała na ekranie NA STAŁE — sprawdzone zrzutem, nie testem.
+
+    Brak `qtbot.wait*`/`processEvents` między `_pokaz` a
+    `_podmiot_zmieniony` jest tu celowy: kolejkowany sygnał wątku
+    roboczego dostarcza się dopiero, gdy pętla zdarzeń dostanie
+    sterowanie z powrotem, więc odpowiedź NIE MOŻE wrócić w tej luce —
+    scenariusz jest deterministyczny, nie wyścigiem."""
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    try:
+        ekran = EkranPlatnosciMiesiaca(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        ekran._pole_okres.setText(OKRES)
+        ekran._pokaz()
+        # `isHidden`, nie `isVisible`: `ekran` sam nigdy nie dostaje
+        # `show` w tym teście (`qtbot.addWidget` go nie woła), więc
+        # `isVisible` byłoby fałszywe niezależnie od stanu zasłony —
+        # `isHidden` czyta WYŁĄCZNIE własną flagę `_zajetosc`, ignorując
+        # widoczność przodków.
+        assert not ekran._zajetosc.isHidden()
+
+        ekran._podmiot_zmieniony(NIP_TESTOWY)
+
+        assert ekran._zajetosc.isHidden()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()

@@ -1,0 +1,141 @@
+"""Centrum systemu — Ustawienia firmy — odpowiednik
+`gui/screens/centrum_ustawienia_firmy.py`.
+
+STRONA NIE ZAPISUJE config.toml (ani żadnego pliku konfiguracji). Tak jak
+w oknie: `polecenia.zapisz_ustawienia_firmy` waliduje datę obowiązywania
+(zamknięty miesiąc to odmowa), zostawia wpis w dzienniku zdarzeń i zwraca
+GOTOWY TEKST do ręcznego wklejenia; plik zostaje nietknięty.
+
+Wejście jest ścisłą listą dozwolonych pól (`POLA`: osiem kluczy
+`sekcja.pole`, te same co w oknie). Trasa czyta WYŁĄCZNIE te pola formularza
+po nazwie — każde inne pole (np. `rclone_exe`, `*_exe`, ścieżki) w ogóle
+nie jest odczytywane, więc nie ma jak dotrzeć do adaptera. Wartości z
+cudzysłowem, ukośnikiem odwrotnym i znakami sterującymi odrzuca także
+usługa (tekst do wklejenia nie może dopisać obcego klucza). Puste pole nie
+zastępuje wartości (program nie wklei pustego `nip = ""`).
+"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Form, Request
+from fastapi.responses import Response
+
+from eliczydlo.klienci import polecenia
+from eliczydlo.uslugi.ustawienia import ZmianaUstawienia
+from eliczydlo.web import ekrany_gui, operacje
+from eliczydlo.web.akcje import Wynik, uruchom
+from eliczydlo.web.ekrany import Ekran, KontekstEkranu, dostepny, otworz, strona_ekranu
+
+router = APIRouter()
+EKRAN = Ekran(klucz="centrum_ustawienia_firmy", sciezka="/centrum/ustawienia-firmy")
+
+#: (nazwa pola formularza, etykieta, klucz `sekcja.pole` w config.toml, pole `DaneFirmy`)
+#: — jedyna lista kluczy, które ta strona w ogóle przyjmuje.
+POLA: tuple[tuple[str, str, str, str], ...] = (
+    ("firma_nazwa", "Nazwa firmy", "firma.nazwa", "nazwa"),
+    ("firma_nip", "NIP", "firma.nip", "nip"),
+    ("firma_regon", "REGON", "firma.regon", "regon"),
+    ("firma_adres", "Adres siedziby", "firma.adres", "adres"),
+    ("dzialalnosc_status_vat", "Status podatnika VAT", "dzialalnosc.status_vat", "status_vat"),
+    ("jpk_kod_urzedu_skarbowego", "Kod urzędu skarbowego", "jpk.kod_urzedu_skarbowego", "kod_urzedu_skarbowego"),
+    ("podatnik_email", "E-mail kontaktowy", "podatnik.email", "email"),
+    ("firma_pkd", "PKD", "firma.pkd", "pkd"),
+)
+
+ZAKRES_KPIR = (
+    "Pokazane są wyłącznie pola mające dziś odpowiednik w config.toml — forma prawna, KRS, numeracja "
+    "dokumentów i powiadomienia z makiety nie dotyczą tej firmy (JDG na PIT-36L)."
+)
+ZAKRES_HANDLOWE = (
+    "Pokazane są wyłącznie pola, które ten ekran umie dziś zapisać. Spółki DOTYCZĄ też KRS, kapitał "
+    "zakładowy i organ zatwierdzający — te siedzą w sekcji [spolka] w config.toml i zmienia się je tam "
+    "ręcznie. Numeracja dokumentów i powiadomienia z makiety nie mają odpowiednika w config.toml w ogóle."
+)
+
+
+@router.get(EKRAN.sciezka)
+def ustawienia_firmy(request: Request) -> Response:
+    with otworz(request, EKRAN) as kon:
+        dane = polecenia.pobierz_dane_firmy(kon.cfg, kon.conn, kontekst=kon.kontekst("ustawienia firmy"))
+        pola = [(nazwa, etykieta, getattr(dane, atrybut)) for nazwa, etykieta, _klucz, atrybut in POLA]
+        zakres = ZAKRES_HANDLOWE if dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg) else ZAKRES_KPIR
+        dzisiaj = kon.teraz.date().isoformat()
+    return strona_ekranu(
+        request,
+        kon,
+        "centrum/ustawienia_firmy.html",
+        {"pola": pola, "zakres": zakres, "dzisiaj": dzisiaj, "token_zapisu": operacje.nowy_token()},
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/zapisz")
+def zapisz(
+    request: Request,
+    token_operacji: str = Form(""),
+    obowiazuje_od: str = Form(""),
+    potwierdzam: str = Form(""),
+    firma_nazwa: str = Form(""),
+    firma_nip: str = Form(""),
+    firma_regon: str = Form(""),
+    firma_adres: str = Form(""),
+    dzialalnosc_status_vat: str = Form(""),
+    jpk_kod_urzedu_skarbowego: str = Form(""),
+    podatnik_email: str = Form(""),
+    firma_pkd: str = Form(""),
+) -> Response:
+    nowe = {
+        "firma_nazwa": firma_nazwa,
+        "firma_nip": firma_nip,
+        "firma_regon": firma_regon,
+        "firma_adres": firma_adres,
+        "dzialalnosc_status_vat": dzialalnosc_status_vat,
+        "jpk_kod_urzedu_skarbowego": jpk_kod_urzedu_skarbowego,
+        "podatnik_email": podatnik_email,
+        "firma_pkd": firma_pkd,
+    }
+
+    def wykonaj(kon: KontekstEkranu) -> Wynik:
+        if not potwierdzam:
+            raise ValueError(
+                "Zaznacz potwierdzenie: zmiana wpływa na treść PRZYSZŁYCH faktur i deklaracji, a program nie zapisze config.toml sam."
+            )
+        data = obowiazuje_od.strip()
+        if not data:
+            raise ValueError("Uzupełnij: obowiązuje od.")
+        biezace = polecenia.pobierz_dane_firmy(kon.cfg, kon.conn, kontekst=kon.kontekst("ustawienia firmy: stan przed zapisem"))
+        zmiany: list[ZmianaUstawienia] = []
+        for nazwa, etykieta, klucz, atrybut in POLA:
+            obecna = getattr(biezace, atrybut)
+            nowa = nowe[nazwa].strip()
+            if nowa == obecna:
+                continue
+            if not nowa:
+                raise ValueError(f"Pole „{etykieta}” nie może zostać puste — program nie wkleja pustych wartości.")
+            zmiany.append(ZmianaUstawienia(klucz=klucz, z_wartosci=obecna, na_wartosc=nowa, obowiazuje_od=data))
+        if not zmiany:
+            return Wynik(("Nie wprowadzono żadnych zmian.",))
+        wynik = polecenia.zapisz_ustawienia_firmy(
+            kon.cfg,
+            kon.conn,
+            tuple(zmiany),
+            kontekst=kon.kontekst(f"strona: zmiana danych firmy obowiązująca od {data}"),
+            obowiazuje_od_tekst=data,
+        )
+        opis = [f"{z.klucz}: „{z.z_wartosci or 'nie ustawiono'}” → „{z.na_wartosc}”" for z in wynik.zastosowane]
+        return Wynik(
+            (
+                f"Program NIE zapisał pliku {wynik.sciezka_pliku}. Skopiuj poniższy tekst i wklej go ręcznie "
+                "do właściwych sekcji config.toml. Zmiana została odnotowana w dzienniku zdarzeń.",
+                *opis,
+            ),
+            blok=wynik.do_recznego_wklejenia,
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="ustawienia_firmy_zapisz",
+        tytul="Zmiana danych firmy",
+        token=token_operacji,
+        wykonaj=wykonaj,
+    )

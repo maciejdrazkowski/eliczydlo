@@ -1,0 +1,244 @@
+"""Ekrany `pulpit` (pełny) i `centrum_diagnostyka`:
+widok równa się wynikowi `polecenia.pobierz_dane_pulpitu` /
+`pobierz_diagnostyke`, oba tory księgowe. Operacje szkieletu 1c (integralność
+bazy, biała lista) mają własne testy w `test_web_operacje.py`."""
+
+from __future__ import annotations
+
+import ast
+import dataclasses
+from datetime import date
+
+import pytest
+
+from eliczydlo.klienci import polecenia
+from eliczydlo.web import ekrany, ekrany_gui
+from eliczydlo.web.formaty import kwota
+from eliczydlo.uslugi.zaleglosci import Nieustalone, Zaleglosc, Zaleglosci
+from eliczydlo.web.trasy import centrum_diagnostyka, pulpit
+from tests.conftest import kontekst_testowy
+from tests.test_architektura import PACKAGE_ROOT, _parsuj
+from tests.web import dane_testowe
+from tests.web.narzedzia_html import tabele, tekst_widoczny
+
+TORY = pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
+
+
+def _zwin(napis: str) -> str:
+    return " ".join(napis.split())
+
+
+# --- pulpit -------------------------------------------------------------------
+
+
+@TORY
+def test_pulpit_rowna_sie_adapterowi(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    if forma_prawna == "jdg":
+        dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+    # Strona liczy z zegara strony (`kon.teraz`), więc adapter dostaje TEN
+    # SAM dzień; bez `dzisiaj` liczył z zegara komputera i lista terminów
+    # (okno 30 dni od „dziś”) rozjeżdżała się ze stroną.
+    dane = polecenia.pobierz_dane_pulpitu(
+        ustawienia.cfg,
+        baza_ksiegowa,
+        2026,
+        kontekst=kontekst_testowy(),
+        dzisiaj=ustawienia.zegar().date(),
+    )
+
+    odp = klient.get("/?rok=2026")
+
+    assert odp.status_code == 200
+    tekst = tekst_widoczny(odp.text)
+    assert f"Pulpit — rok {dane.rok}" in tekst
+    assert dane.zaleglosci is not None
+    for zaleglosc in dane.zaleglosci.pozycje:
+        assert _zwin(zaleglosc.zdanie) in tekst
+    for zdanie in dane.zaleglosci_nie_ustalono:
+        assert _zwin(zdanie) in tekst
+    for termin in dane.terminy:
+        assert f"{termin.data.isoformat()} — {_zwin(termin.opis)}" in tekst
+    for miesiac in dane.miesiace_bez_wpisow:
+        assert miesiac in tekst
+    for blokada in dane.blokady:
+        assert _zwin(blokada) in tekst
+    if dane.automat_pobierania:
+        assert _zwin(f"⚠ {dane.automat_pobierania}") in tekst
+    assert f"{len(dane.blokady) + len(dane.miesiace_bez_wpisow) + (1 if dane.automat_pobierania else 0)} do sprawdzenia" in tekst
+    if forma_prawna == "jdg":
+        assert "Miesiące bez wpisów" in tekst and "Miesiące bez dekretów" not in tekst
+        assert "Remanent początkowy: TAK" in tekst
+        # wyglądu: lista miesięcy „RRRR-MM: status — przychód …, koszty …”
+        # stała się tabelą (miesiąc, plakietka statusu, przychód ze słupkiem,
+        # koszty); porównanie przeniesione z napisu na wiersze tabeli.
+        tabela = next(t for t in tabele(odp.text) if t and t[0] == ["Miesiąc", "Status", "Przychód", "Koszty"])
+        assert tabela[1:] == [
+            [m.miesiac, "ZAMKNIĘTY" if m.zamkniety else "otwarty", kwota(m.przychod), kwota(m.koszty)]
+            for m in dane.stan.miesiace
+        ]
+        ostatni = dane.stan.miesiace[-1]
+        assert f"Przychód, miesiąc {ostatni.miesiac} {kwota(ostatni.przychod)}" in tekst
+        assert f"Miesiące z wpisami {len(dane.stan.miesiace)} z {len(dane.stan.miesiace) + len(dane.miesiace_bez_wpisow)}" in tekst
+    else:
+        assert dane.stan.miesiace == ()
+        assert "Miesiące bez dekretów" in tekst and "Miesiące bez wpisów" not in tekst
+        assert "Stan księgi" not in tekst and "Remanent początkowy" not in tekst
+
+
+def test_pulpit_pokazuje_zaleglosci_i_okresy_nieustalone(
+    klient, csrf_sesji, ustawienia, monkeypatch
+):
+    """Zaległość i okres, którego program nie umiał rozstrzygnąć
+    (`Zaleglosci.nie_sprawdzono`), są widoczne na stronie — milczenie
+    wyglądałoby jak „nic nie zalega”."""
+    oryginal = polecenia.dane_pulpitu
+    zaleglosc = Zaleglosc(
+        obowiazek="ZUS DRA",
+        czego_brak="złożenie",
+        okres="2026-08",
+        termin=date(2026, 9, 21),
+        termin_ustawowy=date(2026, 9, 20),
+        dni_po_terminie=10,
+        brakuje=None,
+        zdanie="ZUS DRA za 2026-08: brak złożenia w bazie.",
+        naprawa="zlozenia dodaj",
+    )
+
+    def podstawiony(cfg, conn, rok, *, dzisiaj=None):
+        return dataclasses.replace(
+            oryginal(cfg, conn, rok, dzisiaj=dzisiaj),
+            zaleglosci=Zaleglosci(
+                na_dzien=date(2026, 10, 1),
+                pozycje=(zaleglosc,),
+                nie_sprawdzono=(
+                    Nieustalone(
+                        "2026-07", "JPK_V7M", "JPK_V7M: brak profilu podatkowego"
+                    ),
+                ),
+            ),
+        )
+
+    monkeypatch.setattr(polecenia, "dane_pulpitu", podstawiony)
+
+    tekst = tekst_widoczny(klient.get("/?rok=2026").text)
+
+    assert "2026-09-21 — ZUS DRA za 2026-08: brak złożenia w bazie." in tekst
+    assert "Po terminie od 10 dni" in tekst
+    assert "Nie ustalono za 2026-07: JPK_V7M: brak profilu podatkowego" in tekst
+
+
+def test_pulpit_inny_rok_nie_liczy_luk_do_dzis(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    dane = polecenia.pobierz_dane_pulpitu(ustawienia.cfg, baza_ksiegowa, 2025, kontekst=kontekst_testowy())
+    odp = klient.get("/?rok=2025")
+    assert f"Pulpit — rok {dane.rok}" in tekst_widoczny(odp.text)
+    assert dane.miesiace_bez_wpisow == ()
+    assert "Brak luk do dziś." in tekst_widoczny(odp.text)
+    assert klient.get("/?rok=dwa").status_code == 400
+
+
+def test_pulpit_liczy_terminy_z_dnia_zegara_strony_a_nie_z_zegara_komputera(
+    klient, csrf_sesji, ustawienia, zegar, monkeypatch
+):
+    """„Za N dni” i lista terminów mają jedną datę: dzień z zegara strony."""
+    wolane = []
+    oryginal = polecenia.dane_pulpitu
+
+    def podglad(cfg, conn, rok, *, dzisiaj=None):
+        wolane.append(dzisiaj)
+        return oryginal(cfg, conn, rok, dzisiaj=dzisiaj)
+
+    monkeypatch.setattr(polecenia, "dane_pulpitu", podglad)
+
+    assert klient.get("/?rok=2026").status_code == 200
+    assert wolane == [zegar().date()]
+
+
+def test_pulpit_kroki_procesu_to_nawigacja_do_ekranow_ktore_juz_sa(klient, csrf_sesji, ustawienia):
+    """Krok jest linkiem wtedy i tylko wtedy, gdy jego ekran jest zarejestrowany
+    na stronie dla toru podmiotu; inaczej to napis „wkrótce na stronie”."""
+    html = klient.get("/").text
+    tekst = tekst_widoczny(html)
+    zarejestrowane = {wpis.ekran.klucz: wpis.ekran.sciezka for wpis in klient.app.state.rejestr}
+    for etykieta, klucz in pulpit.KROKI:
+        if klucz in zarejestrowane and ekrany.dostepny(ekrany_gui.ekran(klucz).tor, ustawienia.cfg):
+            assert f'href="{zarejestrowane[klucz]}"' in html
+            assert f"{etykieta} (wkrótce na stronie)" not in tekst
+        else:
+            assert f'href="/{klucz}"' not in html
+            assert f"{etykieta} (wkrótce na stronie)" in tekst
+
+
+def test_kroki_pulpitu_zgadzaja_sie_z_oknem():
+    """Etykiety i kolejność kroków = `gui/screens/pulpit.py::KROKI`; klucze
+    ekranów istnieją w tabeli (klucz nawigacji okna → klucz tabeli)."""
+    drzewo = _parsuj(PACKAGE_ROOT / "gui" / "screens" / "pulpit.py")
+    kroki_okna = next(
+        ast.literal_eval(w.value)
+        for w in drzewo.body
+        if isinstance(w, ast.AnnAssign) and isinstance(w.target, ast.Name) and w.target.id == "KROKI"
+    )
+    nawigacja_na_klucz = {e.klucz_nawigacji: e.klucz for e in ekrany_gui.EKRANY}
+    oczekiwane = tuple((etykieta, nawigacja_na_klucz[klucz_nawigacji]) for _, klucz_nawigacji, etykieta, _ in kroki_okna)
+    assert pulpit.KROKI == oczekiwane
+
+
+# --- diagnostyka --------------------------------------------------------------
+
+
+def test_diagnostyka_nie_twierdzi_nic_przed_uruchomieniem_testu(klient, csrf_sesji):
+    odp = klient.get("/centrum/diagnostyka")
+    assert odp.status_code == 200
+    assert "nie był jeszcze uruchomiony" in tekst_widoczny(odp.text)
+    assert not tabele(odp.text)
+    assert "Brak zdarzeń w dzienniku." not in tekst_widoczny(odp.text)
+
+
+@TORY
+def test_diagnostyka_rowna_sie_adapterowi(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    stan = polecenia.pobierz_diagnostyke(ustawienia.cfg, baza_ksiegowa, kontekst=kontekst_testowy())
+
+    odp = klient.get("/centrum/diagnostyka?uruchom=1")
+
+    assert odp.status_code == 200
+    (tabela,) = tabele(odp.text)
+    etykiety = centrum_diagnostyka.ETYKIETA_STATUSU
+    oczekiwane = [[p.obszar, etykiety.get(p.status, p.status), _zwin(p.szczegoly)] for p in stan.pozycje]
+    # Ostatnia kolumna to minuta sprawdzenia — porównujemy resztę.
+    assert [w[:3] for w in tabela[1:]] == oczekiwane
+    tekst = tekst_widoczny(odp.text)
+    assert "nie był jeszcze uruchomiony" not in tekst
+    assert _zwin(f"Automat pobierania KSeF: {stan.automat.komunikat}") in tekst
+    assert f"Zdarzenia (24h): {stan.zdarzenia_24h}." in tekst or "brak zdarzeń" in tekst
+    assert "Certyfikat KSeF" in tekst and "Token e-US" in tekst
+    for incydent in stan.nieudane_operacje or ("Brak zdarzeń w dzienniku.",):
+        assert _zwin(incydent) in tekst
+
+
+def test_diagnostyka_adapter_czyta_automat_z_dziennika(ustawienia, baza_ksiegowa):
+    """Regresja z dnia P: adapter podawał `datetime.now` bez
+    strefy, a znacznik `ksef_pull_koniec` w dzienniku jest w UTC z `Z`."""
+    baza_ksiegowa.execute(
+        "INSERT INTO dziennik_zdarzen (operacja, encja, source) VALUES ('ksef_pull_koniec', 'ksef', 'test')"
+    )
+    baza_ksiegowa.commit()
+
+    stan = polecenia.pobierz_diagnostyke(ustawienia.cfg, baza_ksiegowa, kontekst=kontekst_testowy())
+
+    assert stan.automat_blad == ""
+    assert stan.automat.ostatni_udany_pull is not None
+    automat = next(p for p in stan.pozycje if p.obszar == "Automat KSeF")
+    assert "Nie udało się sprawdzić" not in automat.szczegoly
+
+
+def test_diagnostyka_pokazuje_incydenty_z_dziennika(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    baza_ksiegowa.execute(
+        "INSERT INTO dziennik_zdarzen (operacja, encja, source, reason) "
+        "VALUES ('kpir.zaksieguj.nieudana', 'kpir_wpis', 'web', 'zly NIP')"
+    )
+    baza_ksiegowa.commit()
+    stan = polecenia.pobierz_diagnostyke(ustawienia.cfg, baza_ksiegowa, kontekst=kontekst_testowy())
+    assert stan.nieudane_operacje
+    tekst = tekst_widoczny(klient.get("/centrum/diagnostyka?uruchom=1").text)
+    for incydent in stan.nieudane_operacje:
+        assert _zwin(incydent) in tekst
+    assert "kpir.zaksieguj.nieudana" in tekst

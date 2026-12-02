@@ -1,0 +1,96 @@
+"""Fikstury golden z pola: świeża baza i config firmy kowalski.example.
+
+Dane są przykładowe: NIP, nazwa, data rozpoczęcia działalności i dane
+podatnika pochodzą ze śledzonego `config.toml`. Sekcje środowiskowe (ścieżki, sekrety, KSeF) wskazują
+katalog tymczasowy testu, więc żaden golden nie czyta i nie pisze poza
+nim.
+
+Każdy test buduje własną bazę i własny config: wynik nie zależy od
+kolejności plików ani od tego, co zostawił inny test.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Generator
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.core import config as core_config
+from eliczydlo.core import db
+from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE as XSD_DIR
+from tests.conftest import oznacz_podmiot
+from tests.golden_pole.przypadki_pola import (
+    DATA_ROZPOCZECIA,
+    NAZWA_FIRMY,
+    NIP_FIRMY,
+)
+
+
+def _tresc_configu(tmp: Path) -> str:
+    """Config firmy kowalski.example z sekcjami środowiskowymi pod katalog
+    tymczasowy. Kod urzędu 0202: trafia do `Naglowek/KodUrzedu` deklaracji JPK."""
+    return f"""
+[baza]
+migracja_przy_starcie = true
+
+[harmonogram]
+system = "schtasks"
+
+[firma]
+nazwa = "{NAZWA_FIRMY}"
+nip = "{NIP_FIRMY}"
+forma_prawna = "jdg"
+
+[podatnik]
+imie = "Jan"
+nazwisko = "Kowalski"
+data_urodzenia = "1990-01-01"
+email = "jan@kowalski.example"
+
+[dzialalnosc]
+data_rozpoczecia = {DATA_ROZPOCZECIA}
+
+[podatki]
+nip_pracodawcow = []
+
+[sciezki]
+baza_danych = "dane/eliczydlo.db"
+eksport = "dane/eksport"
+biezace = "20_BIEZACE"
+xsd = "{XSD_DIR.as_posix()}"
+
+[sekrety]
+zrodlo = "dpapi"
+katalog = "{(tmp / "sekrety").as_posix()}"
+
+[ksef]
+srodowisko_domyslne = "test"
+
+[ksef.srodowiska.test]
+base_url = "https://api-test.ksef.mf.gov.pl/api/v2"
+
+[jpk]
+kod_urzedu_skarbowego = "0202"
+"""
+
+
+@pytest.fixture
+def cfg_pole(tmp_path: Path) -> core_config.Konfiguracja:
+    """Config firmy kowalski.example, zapisany w katalogu tymczasowym testu."""
+    plik = tmp_path / "config.toml"
+    plik.write_text(_tresc_configu(tmp_path), encoding="utf-8", newline="\n")
+    return core_config.wczytaj(sciezka_config=plik)
+
+
+@pytest.fixture
+def baza(tmp_path: Path) -> Generator[sqlite3.Connection, None, None]:
+    """Świeżo zmigrowana baza z zapisanym podmiotem: warstwa usług odmawia
+    pracy na bazie bez podmiotu. Księga jest pusta, jak na serwerze
+    produkcyjnym przed pierwszą fakturą."""
+    conn = db.polacz(tmp_path / "eliczydlo.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn, nip=NIP_FIRMY, nazwa=NAZWA_FIRMY)
+    yield conn
+    conn.close()

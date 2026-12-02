@@ -1,0 +1,195 @@
+# Schemy XSD — źródła i daty pobrania
+
+ Pobranie i zapisanie aktualnych schem z datą i źródłem:
+zmiana schem w trakcie roku. Wszystkie cztery poniżej **skompilowały się bez błędu** przez
+`xmlschema.XMLSchema(...)` w dniu pobrania (test: `src/tests/test_core_xsd_realne.py`,
+uruchamiane ręcznie — patrz uwaga na końcu).
+
+| Plik | Struktura / wariant | Obowiązuje od | Pobrano | Źródło |
+|---|---|---|---|---|
+| `schemat_FA(3)_v1-0E.xsd` | FA(3) v1-0E, faktura ustrukturyzowana KSeF 2.0 | 01.02.2026 | 25.08.2026 | [`CIRFMF/ksef-api`](https://github.com/CIRFMF/ksef-api/blob/main/faktury/schemy/FA/schemat_FA(3)_v1-0E.xsd) (raw.githubusercontent.com), zwierciadło oficjalnej publikacji z `ksef.podatki.gov.pl` |
+| `upo-v4-3.xsd` | UPO KSeF v4-3 (Urzędowe Poświadczenie Odbioru faktury) | — | 25.08.2026 | [`CIRFMF/ksef-api`](https://github.com/CIRFMF/ksef-api/blob/main/faktury/upo/schemy/upo-v4-3.xsd) |
+| `JPK_V7M(3)_schemat.xsd` | JPK_V7M(3), `kodSystemowy="JPK_V7M (3)"`, `wersjaSchemy="1-0E"` | 01.02.2026 (najwcześniejszy dopuszczalny okres: 2026-02) | 25.08.2026 | `crd.gov.pl/wzor/2025/12/19/14090/schemat.xsd` — Centralne Repozytorium Wzorów Dokumentów Elektronicznych (CRWDE), publikacja 19.12.2025; strona źródłowa: [podatki.gov.pl → JPK_VAT z deklaracją → pliki do pobrania](https://www.podatki.gov.pl/podatki-firmowe/jednolity-plik-kontrolny/jpk_vat-z-deklaracja/pliki-do-pobrania) |
+| `JPK_PKPiR(3).xsd` | JPK_PKPiR(3) v1-0 | 01.01.2026 | 25.08.2026 | [gov.pl/attachment/70b78fa0-9183-400d-a967-eeacdcb87e57](https://www.gov.pl/attachment/70b78fa0-9183-400d-a967-eeacdcb87e57) — strona źródłowa: [gov.pl/web/kas/struktury-jpk-w-podatkach-dochodowych](https://www.gov.pl/web/kas/struktury-jpk-w-podatkach-dochodowych) |
+| `JPK_ST(1)_v1-2.xsd` | JPK_ST(1) v1-2, `kodSystemowy="JPK_ST (1)"`, `wersjaSchemy="1-2"` | 01.01.2026 | 27.08.2026 | [gov.pl/attachment/aa2ea22c-afdf-42bb-a607-8907afd321a6](https://www.gov.pl/attachment/aa2ea22c-afdf-42bb-a607-8907afd321a6) — strona źródłowa: [gov.pl/web/kas/struktury-jpk-w-podatkach-dochodowych](https://www.gov.pl/web/kas/struktury-jpk-w-podatkach-dochodowych) |
+
+## Ustalenie wariantu — zamyka pytanie otwarte
+
+Pytanie otwarte "Bieżący wariant schemy JPK_V7M na 2026 (...) oraz wariant JPK_PKPiR" —
+**ustalone**:
+
+- **JPK_V7M(3)** wchodzi 01.02.2026 i zastępuje JPK_V7M(2). Najwcześniejszy dopuszczalny okres w
+  wariancie (3) to 2026-02 — więc **pierwszy realny JPK_V7M tego programu ( po rejestracji
+  VAT) musi używać wariantu (3)**, nie (2).
+- **JPK_PKPiR ma dwie różne rodziny, łatwo je pomylić:**
+  - `JPK_PKPIR(2)` z 2017 r. — stara struktura "na żądanie" (kontrola/czynności sprawdzające),
+    strona `gov.pl/web/kas/struktury-jpk`. **Nie ta.**
+  - `JPK_PKPiR(3)` v1-0, obowiązuje od 01.01.2026 r. — nowa struktura dla **obowiązkowego**
+    elektronicznego prowadzenia ksiąg PIT wprowadzonego od 2026 r. (wraz z `JPK_EWP(4)` i
+    `JPK_ST(1)`, strona `gov.pl/web/kas/struktury-jpk-w-podatkach-dochodowych`). **Ta jest
+    właściwa dla ** (JPK_PKPiR za 2026, termin 30.04.2027) — pobrana powyżej.
+
+### Brak nowszego wariantu JPK_PKPiR
+
+Sprawdzono, czy MF wydał wariant JPK_PKPiR dostosowany do nowego 19-kolumnowego wzoru
+KPIR (rozporządzenie MFiG z 06.09.2025, Dz.U. 2025 poz. 1299), który mógłby usuwać konflikt
+K_5A/K_5B (wymagane bezwarunkowo, mimo że reguła 5-7 każe je zostawiać puste, gdy NIP
+kontrahenta jest w kolumnie 5). Źródła (fetch bezpośredni):
+
+- [`https://www.gov.pl/web/kas/struktury-jpk-w-podatkach-dochodowych`](https://www.gov.pl/web/kas/struktury-jpk-w-podatkach-dochodowych) —
+  publikuje wyłącznie `JPK_PKPIR(3) v1-0`, XSD pod `/attachment/70b78fa0-9183-400d-a967-
+  eeacdcb87e57` (ten sam plik/URL co w tabeli wyżej).
+- [`https://www.podatki.gov.pl/jednolity-plik-kontrolny/jpk_pd/pliki-do-pobrania`](https://www.podatki.gov.pl/jednolity-plik-kontrolny/jpk_pd/pliki-do-pobrania) —
+  ta sama wersja `JPK_PKPiR(3)`, brak wzmianki o wariancie (4) ani o aktualizacji związanej z
+  Dz.U. 2025 poz. 1299.
+- Wyszukiwanie po `crd.gov.pl` i ogólne (frazy: "JPK_PKPiR wariant 4", "aktualizacja schemy JPK
+  PKPiR 2026") — brak wyniku wskazującego na nowszy wariant lub zapowiedź jego publikacji.
+
+**Wynik: wariantu nowszego niż `JPK_PKPiR(3)` v1-0 (ten w repo) NIE MA.** Konflikt
+K_5A/K_5B nie jest więc kwestią "poczekać na aktualizację
+schemy" — schema, wobec której trzeba walidować, to ta w repo.
+
+## JPK_ST(1) — ustalenie obowiązku
+
+Piąta schema w tabeli wyżej doszła razem z generatorem `eliczydlo/jpk/st.py`. Zanim powstał, sprawdzono u źródła, czy ten podatnik w ogóle podlega
+obowiązkowi — bo `JPK_ST` bywa opisywany jako struktura „na żądanie", co jest
+prawdą dla starszych struktur JPK i nieprawdą dla tej.
+
+Sprawdzone bezpośrednio (fetch): [`podatki.gov.pl` → JPK_PD → pliki
+do pobrania](https://www.podatki.gov.pl/jednolity-plik-kontrolny/jpk_pd/pliki-do-pobrania)
+oraz [`gov.pl/web/kas/struktury-jpk-w-podatkach-dochodowych`](https://www.gov.pl/web/kas/struktury-jpk-w-podatkach-dochodowych).
+
+**Wynik:** obowiązek prowadzenia ewidencji środków trwałych przy użyciu
+programów komputerowych i przesyłania jej strukturą logiczną wchodzi
+**1 stycznia 2026 r. dla podatników obowiązanych przesyłać JPK_V7M** — czyli
+dla takiego podatnika już w pierwszym roku. Plik składa się **po zakończeniu roku
+podatkowego, w terminie do dnia upływu terminu złożenia zeznania**, a więc
+razem z JPK_PKPiR i PIT-36L za 2026 r. (30.04.2027).
+
+`ZnacznikST` rozstrzyga, którą z dwóch gałęzi schemy wypełnia plik: `1` to
+wykaz dla ryczałtu (`EWP`), `2` to ewidencja dla PKPiR (`PKPIR`). Ten program
+wypełnia wyłącznie `2` — patrz `jpk/st.py`.
+
+Schema importuje dokładnie te same dwie schemy pomocnicze co `JPK_PKPiR(3)`
+(`StrukturyDanych_v10-0E.xsd`, `KodyUrzedowSkarbowych_v8-0E.xsd`), które leżą
+już w tym katalogu — nie trzeba pobierać niczego więcej, a
+rezolucja offline działa od pierwszego uruchomienia (dowód:
+`test_core_xsd_offline.py::test_st_laduje_sie_offline`).
+
+## Uwaga o teście `ksef_test` / walidacji realnymi schemami
+
+Test jednostkowy walidatora XSD (`src/tests/test_core_xsd.py`) używa **własnej minimalnej
+fixture'owej schemy** (`src/tests/fixtures/test_schema.xsd`), nie tych czterech plików — to
+świadomy wybór: kryterium akceptacji ("walidator XSD odrzuca celowo zepsuty XML i
+przyjmuje przykładowy poprawny") ma być deterministyczne i niezależne od tego, czy akurat mamy
+pod ręką poprawny/niepoprawny przykładowy dokument FA(3)/JPK — te przyjdą jako złote pliki.
+Kompilowalność tych czterech plików sama w sobie jest zweryfikowana ręcznie (patrz
+tabela wyżej — wszystkie cztery `xmlschema.XMLSchema(...)` bez wyjątku w dniu pobrania) i
+automatycznie w `test_core_xsd_realne.py`.
+
+## Importy i include'y schem nie idą przez sieć
+
+Wszystkie cztery pliki wyżej deklarują `xsd:import` (a jeden z zaimportowanych — `xsd:include`)
+na adresy `http://crd.gov.pl/...`. Domyślnie `xmlschema.XMLSchema(...)`
+(a więc i `WalidatorXSD`) przy KAŻDEJ walidacji faktycznie łączy się z siecią, żeby ściągnąć te
+zależne schemy — bez internetu walidacja nie działa wcale, a awaria serwera MF zapala cały
+zestaw testów XSD na czerwono. Dlatego `eliczydlo/core/xsd.py` rozwiązuje te importy
+WYŁĄCZNIE lokalnie (patrz sekcja "Wybór `uri_mapper=`" niżej) — dowód działania offline jest w
+`src/tests/test_core_xsd_offline.py` (sieć tam jest jawnie i deterministycznie zablokowana).
+
+### Graf zależności (zbadany rekurencyjnie — domknięty do zera zdalnych odwołań)
+
+```
+JPK_V7M(3)_schemat.xsd
+├─ import → KodyKrajow_v13-0E.xsd                    (bez dalszych importów/include'ów)
+├─ import → KodyUrzedowSkarbowych_v8-0E.xsd           (bez dalszych importów/include'ów)
+└─ import → StrukturyDanych_v12-0E.xsd                (bez dalszych importów/include'ów)
+
+JPK_PKPiR(3).xsd
+├─ import → StrukturyDanych_v10-0E.xsd
+│           └─ include → ElementarneTypyDanych_v10-0E.xsd
+│                        └─ include → KodyKrajow_v10-0E.xsd   (bez dalszych)
+└─ import → KodyUrzedowSkarbowych_v8-0E.xsd           (ten sam plik co wyżej)
+
+schemat_FA(3)_v1-0E.xsd
+└─ import → StrukturyDanych_v10-0E.xsd                (ten sam plik/poddrzewo co wyżej)
+
+upo-v4-3.xsd
+└─ (zero importów/include'ów — samowystarczalna)
+```
+
+Zweryfikowano: `grep -c schemaLocation` na każdym z czterech plików źródłowych daje dokładnie
+tyle wystąpień, ile `xsd:import`/`xsd:include` znaleziono ręcznie (V7M: 3, PKPiR: 2, FA(3): 1,
+UPO: 0) — graf jest kompletny, nic nie zostało pominięte.
+
+### Nowo pobrane pliki zależne
+
+Każdy plik zweryfikowany PRZED zapisem: pobrany bajt w bajt (`curl`, bez przeformatowania),
+sparsowany jako XML i sprawdzony pod kątem `targetNamespace` zgodnego z atrybutem `namespace`
+w importującym `xsd:import` (dla `xsd:include` — zgodnego z namespace'em dokumentu włączającego,
+bo `xsd:include` z definicji nie zmienia przestrzeni nazw). `crd.gov.pl` przekierowuje `http://`
+na swój portal WPS (`PA_E2_PI/zalacznik_oi/...`) i finalnie zwraca 200 z treścią XSD — dla
+każdego pliku ręcznie sprawdzono, że to rzeczywiście XSD (nie strona błędu w przebraniu 200).
+
+| Plik | `targetNamespace` (sprawdzony) | Pobrano z | Data | Powód obecności |
+|---|---|---|---|---|
+| `KodyKrajow_v13-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2023/09/06/eD/KodyKrajow/` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2023/09/06/eD/KodyKrajow/KodyKrajow_v13-0E.xsd` | 26.08.2026 | `xsd:import` w `JPK_V7M(3)_schemat.xsd` |
+| `KodyUrzedowSkarbowych_v8-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/01/05/eD/KodyUrzedowSkarbowych/` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/01/05/eD/KodyUrzedowSkarbowych/KodyUrzedowSkarbowych_v8-0E.xsd` | 26.08.2026 | `xsd:import` w `JPK_V7M(3)_schemat.xsd` **i** w `JPK_PKPiR(3).xsd` |
+| `StrukturyDanych_v12-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/09/13/eD/DefinicjeTypy/` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/09/13/eD/DefinicjeTypy/StrukturyDanych_v12-0E.xsd` | 26.08.2026 | `xsd:import` w `JPK_V7M(3)_schemat.xsd` |
+| `StrukturyDanych_v10-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/01/05/eD/DefinicjeTypy/` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/01/05/eD/DefinicjeTypy/StrukturyDanych_v10-0E.xsd` | 26.08.2026 | `xsd:import` w `JPK_PKPiR(3).xsd` **i** w `schemat_FA(3)_v1-0E.xsd` |
+| `ElementarneTypyDanych_v10-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/01/05/eD/DefinicjeTypy/` (ta sama — `xsd:include`) | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/01/05/eD/DefinicjeTypy/ElementarneTypyDanych_v10-0E.xsd` | 26.08.2026 | `xsd:include` wewnątrz `StrukturyDanych_v10-0E.xsd` (odkryte dopiero rekurencyjnie) |
+| `KodyKrajow_v10-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/01/05/eD/DefinicjeTypy/` (ta sama — `xsd:include`) | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/01/05/eD/DefinicjeTypy/KodyKrajow_v10-0E.xsd` | 26.08.2026 | `xsd:include` wewnątrz `ElementarneTypyDanych_v10-0E.xsd` (drugi poziom rekursji) |
+
+Uwaga terminologiczna: `KodyKrajow_v10-0E.xsd` (namespace `.../DefinicjeTypy/`, dołączony przez
+`xsd:include`) to INNY plik niż `KodyKrajow_v13-0E.xsd` (namespace `.../KodyKrajow/`, dociągany
+przez `xsd:import` do V7M) — obie nazwy zaczynają się tak samo, ale to niezależne schemy z
+różnych rodzin (różne `targetNamespace`, różne wersje słownika krajów). Nie mylić przy
+aktualizacji.
+
+### Wybór `uri_mapper=` zamiast `locations=`/`base_url=`
+
+`xmlschema` daje kilka sposobów podania alternatywnej lokalizacji zasobu. Zbadano kod źródłowy
+biblioteki (`xmlschema/loaders.py`, `xmlschema/resources/xml_resource.py`, wersja 4.3.2 — patrz
+`site-packages`) zamiast zgadywać z dokumentacji, bo dwa z trzech mechanizmów NIE działają
+poprawnie na tym konkretnym układzie plików:
+
+- **`base_url=`** — odrzucone. Zmienia tylko sposób rozwiązywania WZGLĘDNYCH adresów w
+  `schemaLocation`. Każdy `schemaLocation` w naszych czterech plikach jest adresem
+  BEZWZGLĘDNYM (`http://crd.gov.pl/...`) — `base_url` nigdy nie wchodzi do gry, `xmlschema` i tak
+  próbuje otworzyć dosłowny adres z pliku. Zero efektu.
+
+- **`locations=`** (mapowanie namespace → URL, przekazywane do `XMLSchema(..., locations=[...])`)
+  — odrzucone, mimo że na pierwszy rzut oka wygląda jak dokładnie ten mechanizm. Zmierzone wprost
+  (`SchemaLoader.import_namespace` w `loaders.py`): przy `xsd:import` biblioteka i tak PRÓBUJE
+  najpierw oryginalnego `schemaLocation` z pliku, a lokalizację z `locations=` traktuje jako
+  zapasową — czyli nadal wychodzi w sieć przy każdym imporcie (nie jest to "offline" w sensie
+  "nigdy nie dotknij sieci", tylko "sieć może zawieść i wtedy spróbuj czegoś innego"). Gorzej:
+  **`locations=` w ogóle nie obejmuje `xsd:include`** — `SchemaLoader.load_declared_schemas`
+  wywołuje `include_schema(schema, location, ...)` wprost z literalnym `schemaLocation`,
+  całkowicie z pominięciem mapy `locations`. Zmierzone empirycznie: załadowanie
+  `JPK_PKPiR(3).xsd` z `locations=[(namespace_etd, sciezka_lokalna_StrukturyDanych_v10)]` przy
+  zablokowanej sieci (`urlopen` podmieniony na funkcję rzucającą `URLError`) kończy się
+  `XMLSchemaParseError: unknown type 'etd:TNaturalny'` — bo `xsd:include` schemy
+  `ElementarneTypyDanych_v10-0E.xsd` (wywoływany WEWNĄTRZ `StrukturyDanych_v10-0E.xsd` na
+  literalny adres `http://...`) nie ma szans się rozwiązać, `xmlschema` po cichu zamienia to w
+  ostrzeżenie (`XMLSchemaIncludeWarning`) zamiast błędu i buduje niekompletną schemę, która potem
+  wybucha przy pierwszym użyciu brakującego typu. Dla naszego układu (import → include → include)
+  ta luka jest krytyczna, nie kosmetyczna.
+
+- **`uri_mapper=`** (przyjęte) — funkcja/słownik przechwytujący KAŻDY adres zasobu w
+  `XMLResource.get_url` (`xml_resource.py`), PRZED jakąkolwiek próbą otwarcia połączenia, i to
+  jest ten sam mechanizm dla `xsd:import` I `xsd:include` (get_url jest wywoływane przy
+  ładowaniu każdego zasobu, niezależnie od tego, co go zażądało). `WalidatorXSD` buduje
+  `uri_mapper` jako funkcję: jeśli adres zaczyna się od `http://`/`https://` i plik o TEJ SAMEJ
+  NAZWIE (basename z URL-a) istnieje w katalogu obok głównej schemy — podmień na
+  `Path(...).resolve().as_uri()` (lokalny `file://`); w przeciwnym wypadku zostaw bez zmian
+  (zachowanie identyczne jak przed naprawą — nie psuje żadnego innego katalogu XSD w produkcji,
+  który akurat nie ma tych plików obok siebie). Efekt zmierzony: przy pełnej blokadzie sieci
+  (patrz `test_core_xsd_offline.py`) wszystkie cztery schemy ładują się BEZ JEDNEJ próby
+  wyjścia w sieć i bez ostrzeżeń (`schema.warnings == []`) — nie "próbuje sieci i ma zapasowy
+  plan", tylko nigdy nie próbuje.
+
+Interfejs `WalidatorXSD.__init__(self, sciezka_xsd: Path)` pozostał identyczny — wywołania w
+`jpk/v7m.py`, `faktury/wystaw.py`, `ksef/pull.py` i istniejących testach nie wymagały żadnej
+zmiany. Dodano tylko publiczną właściwość `target_namespace` (używaną w
+`test_core_xsd_realne.py`) — reszta API bez zmian.

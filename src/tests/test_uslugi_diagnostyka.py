@@ -1,0 +1,490 @@
+"""Testy `uslugi.diagnostyka` — ODCZYT stanu systemu, dla
+widoku „Centrum systemu > Diagnostyka"
+.
+
+Dwa tematy dostają szczególną uwagę, bo to one uzasadniają istnienie
+tego modułu jako osobnej bramy:
+
+1. **Sekrety.** `stan_sekretow` ma prawo dotknąć `core.sekrety`, ale
+   `StanSekretow` jest ubogi Z ZAŁOŻENIA — testy sprawdzają, że pola z
+   wartością sekretu (`cert_pem`, `klucz`, `token`) w ogóle nie istnieją
+   na zwróconym obiekcie, nie tylko że są puste.
+2. **Zero mutacji.** Diagnostyka, która przy okazji coś naprawia, jest
+   gorsza niż jej brak. `test_stan_systemu_nie_mutuje_bazy` porównuje
+   `conn.total_changes` przed i po — dowód, nie deklaracja."""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import UTC, date, datetime, time, timedelta, timezone
+from pathlib import Path
+
+import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.serialization import pkcs12
+from cryptography.x509.oid import NameOID
+
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.uslugi import diagnostyka, harmonogram
+from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+
+
+def _wygeneruj_p12(*, not_valid_after: datetime, haslo: bytes | None = None) -> bytes:
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Test KSeF")])
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(datetime.now(UTC) - timedelta(days=1))
+        .not_valid_after(not_valid_after)
+        .sign(key, hashes.SHA256())
+    )
+    return pkcs12.serialize_key_and_certificates(
+        name=b"test",
+        key=key,
+        cert=cert,
+        cas=None,
+        encryption_algorithm=(
+            serialization.BestAvailableEncryption(haslo) if haslo else serialization.NoEncryption()
+        ),
+    )
+
+
+@pytest.fixture
+def cfg(tmp_path: Path) -> Konfiguracja:
+    sekrety_dir = tmp_path / "sekrety"
+    # Katalog PODMIOTU — `cfg.sekrety_katalog` dokleja segment NIP-u.
+    (sekrety_dir / NIP_TESTOWY).mkdir(parents=True)
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": NIP_TESTOWY, "nazwa": "Testowa"},
+            "sciezki": {
+                "biezace": "biezace",
+                "eksport": "eksport",
+                "baza_danych": "dane/eliczydlo.db",
+            },
+            "sekrety": {"zrodlo": "dpapi", "katalog": str(sekrety_dir)},
+            "ksef": {
+                "srodowisko_domyslne": "test",
+                "srodowiska": {"test": {"base_url": "https://ksef-test.mf.gov.pl/api"}},
+            },
+        },
+    )
+
+
+@pytest.fixture
+def conn(cfg: Konfiguracja):
+    sciezka = cfg.sciezka("baza_danych")
+    sciezka.parent.mkdir(parents=True, exist_ok=True)
+    polaczenie = db.polacz(sciezka)
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+# --- stan_sekretow: ubogi z założenia ---------------------------------------
+
+
+def test_stan_sekretow_brak_wszystkiego(cfg: Konfiguracja):
+    stan = diagnostyka.stan_sekretow(cfg, "test")
+
+    assert stan.certyfikat_obecny is False
+    assert stan.certyfikat_srodowisko == "test"
+    assert stan.certyfikat_wygasa_tekst == ""
+    assert stan.certyfikat_dni_do_wygasniecia is None
+    assert stan.haslo_p12_zaszyfrowane is None
+    assert stan.token_eus_obecny is False
+    assert stan.token_eus_wygenerowano_tekst == ""
+
+
+def test_stan_sekretow_nie_niesie_pol_z_wartoscia_sekretu(cfg: Konfiguracja):
+    """Kontrakt: „ŻADNEGO pola z wartością sekretu — to jest kontrakt,
+    nie przeoczenie." Sprawdzone strukturalnie, nie tylko „jest puste"."""
+    (cfg.sekrety_katalog / "ksef-test.p12").write_bytes(
+        _wygeneruj_p12(not_valid_after=datetime.now(UTC) + timedelta(days=10))
+    )
+
+    stan = diagnostyka.stan_sekretow(cfg, "test")
+
+    nazwy_pol = {pole for pole in stan.__dataclass_fields__}
+    assert "cert_pem" not in nazwy_pol
+    assert "klucz" not in nazwy_pol
+    assert "token" not in nazwy_pol
+
+
+def test_stan_sekretow_liczy_dni_do_wygasniecia(cfg: Konfiguracja):
+    za_45_dni = datetime.combine(date.today() + timedelta(days=45), time(12, 0), tzinfo=UTC)
+    (cfg.sekrety_katalog / "ksef-test.p12").write_bytes(
+        _wygeneruj_p12(not_valid_after=za_45_dni)
+    )
+
+    stan = diagnostyka.stan_sekretow(cfg, "test")
+
+    assert stan.certyfikat_obecny is True
+    assert stan.certyfikat_dni_do_wygasniecia == 45
+    assert stan.certyfikat_wygasa_tekst == za_45_dni.strftime("%Y-%m-%d")
+
+
+def test_stan_sekretow_haslo_dpapi_daje_true(cfg: Konfiguracja):
+    (cfg.sekrety_katalog / "secrets.toml").write_text(
+        '[ksef]\nhaslo_p12_test_dpapi = "cokolwiek-zaszyfrowanego"\n', encoding="utf-8"
+    )
+    stan = diagnostyka.stan_sekretow(cfg, "test")
+    assert stan.haslo_p12_zaszyfrowane is True
+
+
+def test_stan_sekretow_haslo_jawne_daje_false(cfg: Konfiguracja):
+    (cfg.sekrety_katalog / "secrets.toml").write_text(
+        '[ksef]\nhaslo_p12_test = "jawne-haslo"\n', encoding="utf-8"
+    )
+    stan = diagnostyka.stan_sekretow(cfg, "test")
+    assert stan.haslo_p12_zaszyfrowane is False
+
+
+def test_stan_sekretow_token_eus_obecny(cfg: Konfiguracja):
+    (cfg.sekrety_katalog / "secrets.toml").write_text(
+        '[jpk]\ntoken_eus = "TOKEN-TAJNY"\ntoken_eus_wygenerowano = "2026-08-01"\n',
+        encoding="utf-8",
+    )
+    stan = diagnostyka.stan_sekretow(cfg, "test")
+    assert stan.token_eus_obecny is True
+    assert stan.token_eus_wygenerowano_tekst == "2026-08-01"
+
+
+# --- zdarzenia_od / nieudane_operacje / wersje_regul_zamknietych -----------
+
+
+def _wstaw_zdarzenie(conn: sqlite3.Connection, ts: str, operacja: str = "cokolwiek") -> None:
+    conn.execute(
+        "INSERT INTO dziennik_zdarzen (ts, operacja, encja) VALUES (?, ?, 'test')",
+        (ts, operacja),
+    )
+    conn.commit()
+
+
+def test_zdarzenia_od_liczy_wylacznie_te_od_granicy(conn: sqlite3.Connection):
+    _wstaw_zdarzenie(conn, "2026-08-27T09:00:00.000Z")
+    _wstaw_zdarzenie(conn, "2026-08-27T10:00:00.000Z")
+    _wstaw_zdarzenie(conn, "2026-08-26T23:00:00.000Z")  # przed granicą
+
+    liczba = diagnostyka.zdarzenia_od(conn, od=datetime(2026, 8, 27, 0, 0, 0, tzinfo=UTC))
+    assert liczba == 2
+
+
+def test_zdarzenia_od_granica_w_innej_strefie_liczy_jak_utc(conn: sqlite3.Connection):
+    """Granica 02:00 czasu polskiego (CEST) to 00:00 UTC: wynik jak wyżej,
+    nie przesunięty o 2 h (czas lokalny bez strefy szedł
+    do SQLite jak UTC)."""
+    _wstaw_zdarzenie(conn, "2026-08-27T01:00:00.000Z")  # po granicy, przed 02:00 UTC
+    _wstaw_zdarzenie(conn, "2026-08-26T23:00:00.000Z")  # przed granicą
+    cest = timezone(timedelta(hours=2))
+
+    assert diagnostyka.zdarzenia_od(conn, od=datetime(2026, 8, 27, 2, 0, tzinfo=cest)) == 1
+
+
+def test_zdarzenia_od_odmawia_czasu_bez_strefy(conn: sqlite3.Connection):
+    with pytest.raises(ValueError, match="strefę"):
+        diagnostyka.zdarzenia_od(conn, od=datetime(2026, 8, 27))
+
+
+def test_zdarzenia_od_pusty_dziennik_daje_zero(conn: sqlite3.Connection):
+    assert diagnostyka.zdarzenia_od(conn, od=datetime(2026, 1, 1, tzinfo=UTC)) == 0
+
+
+def test_nieudane_operacje_filtruje_tylko_sufiks(conn: sqlite3.Connection):
+    _wstaw_zdarzenie(conn, "2026-08-27T09:00:00.000Z", "backup_zrzut")
+    _wstaw_zdarzenie(conn, "2026-08-27T09:01:00.000Z", "backup_wyslij.nieudana")
+    _wstaw_zdarzenie(conn, "2026-08-27T09:02:00.000Z", "ksef_pull_start.nieudana")
+
+    wiersze = diagnostyka.nieudane_operacje(conn)
+    operacje = {w["operacja"] for w in wiersze}
+    assert operacje == {"backup_wyslij.nieudana", "ksef_pull_start.nieudana"}
+
+
+def test_wersje_regul_zamknietych_rozroznia_null(conn: sqlite3.Connection):
+    conn.execute(
+        "INSERT INTO zamkniecie_miesiaca (okres, wersja_regul) VALUES "
+        "('2026-01', 'abc123'), ('2026-02', NULL)"
+    )
+    conn.commit()
+
+    pary = diagnostyka.wersje_regul_zamknietych(conn, 2026)
+
+    assert pary == (("2026-01", "abc123"), ("2026-02", "nie zapisano"))
+
+
+# --- stan_systemu: agregat + zero mutacji + izolacja awarii ----------------
+
+
+def test_stan_systemu_nie_mutuje_bazy(cfg: Konfiguracja, conn: sqlite3.Connection):
+    """Dowód, nie deklaracja: funkcja diagnostyczna, która przy okazji coś
+    zapisuje, jest gorsza niż jej brak."""
+    przed = conn.total_changes
+    diagnostyka.stan_systemu(cfg, conn, teraz=datetime(2026, 8, 28, 12, 0, tzinfo=UTC), pytaj_system=False)
+    assert conn.total_changes == przed
+
+
+def test_stan_systemu_pozycje_w_ustalonej_kolejnosci(cfg: Konfiguracja, conn: sqlite3.Connection):
+    stan = diagnostyka.stan_systemu(
+        cfg, conn, teraz=datetime(2026, 8, 28, 12, 0, tzinfo=UTC), pytaj_system=False
+    )
+    assert [p.obszar for p in stan.pozycje] == [
+        "Migracje",
+        "Automat KSeF",
+        "Certyfikat",
+        "Reguły",
+        "Dysk",
+    ]
+    for pozycja in stan.pozycje:
+        assert pozycja.status in ("ok", "uwaga", "brak")
+
+
+def test_stan_systemu_pusta_baza_pokazuje_braki_nie_ok(
+    cfg: Konfiguracja, conn: sqlite3.Connection
+):
+    """Świeża baza, nic się jeszcze nie działo — kontrakt, stan pusty:
+    nigdy „OK", gdy po prostu nie ma czego sprawdzić."""
+    stan = diagnostyka.stan_systemu(
+        cfg, conn, teraz=datetime(2026, 8, 28, 12, 0, tzinfo=UTC), pytaj_system=False
+    )
+    automat_pozycja = next(p for p in stan.pozycje if p.obszar == "Automat KSeF")
+    certyfikat_pozycja = next(p for p in stan.pozycje if p.obszar == "Certyfikat")
+
+    assert automat_pozycja.status == "brak"
+    assert "NIGDY" in automat_pozycja.szczegoly
+    assert certyfikat_pozycja.status == "brak"
+    assert "Nie znaleziono certyfikatu" in certyfikat_pozycja.szczegoly
+    assert stan.zdarzenia_24h == 0
+    assert stan.nieudane_operacje == ()
+
+
+def test_stan_systemu_zlicza_zdarzenia_i_formatuje_nieudane(
+    cfg: Konfiguracja, conn: sqlite3.Connection
+):
+    teraz = datetime(2026, 8, 28, 12, 0, tzinfo=UTC)
+    _wstaw_zdarzenie(conn, "2026-08-28T09:00:00.000Z", "backup_zrzut")
+    _wstaw_zdarzenie(conn, "2026-08-28T09:01:00.000Z", "backup_wyslij.nieudana")
+    _wstaw_zdarzenie(conn, "2026-08-01T09:00:00.000Z", "cos_dawnego")  # poza 24h
+
+    stan = diagnostyka.stan_systemu(cfg, conn, teraz=teraz, pytaj_system=False)
+
+    assert stan.zdarzenia_24h == 2
+    assert len(stan.nieudane_operacje) == 1
+    assert "backup_wyslij.nieudana" in stan.nieudane_operacje[0]
+
+
+def test_stan_systemu_automat_z_wpisem_dziennika_bez_bledu_stref(
+    cfg: Konfiguracja, conn: sqlite3.Connection
+):
+    """Regresja z dnia P: wpis `ksef_pull_koniec` ma znacznik
+    UTC z `Z`, a wołający podawał `datetime.now` bez strefy, więc
+    „Automat KSeF” kończył się „can't subtract offset-naive and
+    offset-aware datetimes”."""
+    _wstaw_zdarzenie(conn, "2026-08-28T07:00:00.000Z", "ksef_pull_koniec")
+
+    stan = diagnostyka.stan_systemu(
+        cfg, conn, teraz=datetime(2026, 8, 28, 12, 0, tzinfo=UTC), pytaj_system=False
+    )
+
+    assert stan.automat_blad == ""
+    assert stan.automat.ostatni_udany_pull == datetime(2026, 8, 28, 7, 0, tzinfo=UTC)
+    assert stan.automat.dni_bez_pobrania == 0
+
+
+def test_stan_systemu_odmawia_czasu_bez_strefy(cfg: Konfiguracja, conn: sqlite3.Connection):
+    with pytest.raises(ValueError, match="strefę"):
+        diagnostyka.stan_systemu(cfg, conn, teraz=datetime(2026, 8, 28, 12, 0), pytaj_system=False)
+
+
+def test_stan_systemu_izoluje_awarie_jednego_obszaru(
+    cfg: Konfiguracja, conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+):
+    """Kontrakt, dziewięć stanów, stan 5: awaria jednego obszaru nie gasi
+    pozostałych."""
+
+    def _wybuchnij(*args, **kwargs):
+        raise RuntimeError("automat padł")
+
+    monkeypatch.setattr(harmonogram, "stan_automatu", _wybuchnij)
+
+    stan = diagnostyka.stan_systemu(
+        cfg, conn, teraz=datetime(2026, 8, 28, 12, 0, tzinfo=UTC), pytaj_system=False
+    )
+
+    automat_pozycja = next(p for p in stan.pozycje if p.obszar == "Automat KSeF")
+    assert automat_pozycja.status == "brak"
+    assert "Nie udało się sprawdzić" in automat_pozycja.szczegoly
+
+    # Pozostałe obszary zostały policzone mimo awarii "Automat KSeF".
+    migracje_pozycja = next(p for p in stan.pozycje if p.obszar == "Migracje")
+    assert migracje_pozycja.status == "ok"
+    dysk_pozycja = next(p for p in stan.pozycje if p.obszar == "Dysk")
+    assert dysk_pozycja.status == "ok"
+
+
+def test_stan_systemu_izoluje_awarie_pozycji_liczonej_przez_pozycja_bezpiecznie(
+    cfg: Konfiguracja, conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+):
+    """`_pozycja_bezpiecznie` obsługuje "Migracje", "Reguły" i "Dysk" —
+    osobna ścieżka kodu od "Automat KSeF"/"Certyfikat" (te mają własny
+    try/except, bo ich wynik jest też wystawiony jako osobne pole
+    `StanSystemu`). Ten test psuje `shutil.disk_usage`, więc gryzie
+    wyłącznie na tej drugiej ścieżce."""
+
+    def _wybuchnij(*args, **kwargs):
+        raise OSError("dysk nieosiągalny")
+
+    monkeypatch.setattr(diagnostyka.shutil, "disk_usage", _wybuchnij)
+
+    stan = diagnostyka.stan_systemu(
+        cfg, conn, teraz=datetime(2026, 8, 28, 12, 0, tzinfo=UTC), pytaj_system=False
+    )
+
+    dysk_pozycja = next(p for p in stan.pozycje if p.obszar == "Dysk")
+    assert dysk_pozycja.status == "brak"
+    assert "Nie udało się sprawdzić" in dysk_pozycja.szczegoly
+
+    # Reszta liczona jak zwykle mimo awarii "Dysk".
+    migracje_pozycja = next(p for p in stan.pozycje if p.obszar == "Migracje")
+    assert migracje_pozycja.status == "ok"
+    reguly_pozycja = next(p for p in stan.pozycje if p.obszar == "Reguły")
+    assert reguly_pozycja.status in ("ok", "uwaga")
+
+
+def test_stan_systemu_automat_blad_niesie_powod_gdy_automat_pada(
+    cfg: Konfiguracja, conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+):
+    """`stan.automat` samo w sobie NIE odróżnia „nigdy się nie pobrało" od
+    „nie udało się sprawdzić" — po awarii to ten sam pusty wypełniacz
+    (same `None`/`False`) co po świeżej instalacji, która faktycznie
+    nigdy niczego nie pobrała. `automat_blad` jest jedynym miejscem, gdzie
+    ta różnica przeżywa POZA `pozycje` — bez niego `centrum_diagnostyka
+    .py` czytające `stan.automat.komunikat` wprost pokazałoby zmyśloną,
+    ale gotowo brzmiącą diagnozę „zarejestruj zadanie"."""
+
+    def _wybuchnij(*args, **kwargs):
+        raise RuntimeError("automat padł")
+
+    monkeypatch.setattr(harmonogram, "stan_automatu", _wybuchnij)
+
+    stan = diagnostyka.stan_systemu(
+        cfg, conn, teraz=datetime(2026, 8, 28, 12, 0, tzinfo=UTC), pytaj_system=False
+    )
+
+    assert stan.automat_blad == "automat padł"
+    assert stan.automat.ostatni_udany_pull is None  # pusty wypełniacz, nie fakt
+
+
+def test_stan_systemu_sekrety_blad_niesie_powod_gdy_sekrety_padaja(
+    cfg: Konfiguracja, conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+):
+    """Analogicznie do `automat_blad`: `stan.sekrety` po awarii
+    `stan_sekretow` to `_sekrety_puste` — nieodróżnialne od
+    prawdziwego „nic nie znaleziono" bez `sekrety_blad` osobno."""
+
+    def _wybuchnij(*args, **kwargs):
+        raise RuntimeError("sekrety padły")
+
+    monkeypatch.setattr(diagnostyka, "stan_sekretow", _wybuchnij)
+
+    stan = diagnostyka.stan_systemu(
+        cfg, conn, teraz=datetime(2026, 8, 28, 12, 0, tzinfo=UTC), pytaj_system=False
+    )
+
+    assert stan.sekrety_blad == "sekrety padły"
+    assert stan.sekrety.certyfikat_obecny is False  # pusty wypełniacz, nie fakt
+
+
+def test_stan_systemu_bez_awarii_pola_bledow_puste(
+    cfg: Konfiguracja, conn: sqlite3.Connection
+):
+    """Dowód od strony przeciwnej: w normalnym biegu (bez awarii) wszystkie
+    cztery pola zostają puste, więc gałąź błędu w GUI nigdy nie odpala się
+    bez powodu."""
+    stan = diagnostyka.stan_systemu(
+        cfg, conn, teraz=datetime(2026, 8, 28, 12, 0, tzinfo=UTC), pytaj_system=False
+    )
+    assert stan.automat_blad == ""
+    assert stan.sekrety_blad == ""
+    assert stan.zdarzenia_blad == ""
+    assert stan.nieudane_operacje_blad == ""
+
+
+def test_stan_systemu_izoluje_awarie_zdarzen_od(
+    cfg: Konfiguracja, conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+):
+    """: `zdarzenia_od` czyta `dziennik_zdarzen` na tym samym `conn`
+    co „Migracje" czyta `schema_migrations` — awaria tej samej klasy
+    (jedna tabela, jedno zapytanie), więc izolowana tak samo. Dowód od
+    strony właściciela: pięć kafli `pozycje` I `nieudane_operacje`
+    (inne zapytanie, ta sama tabela) zostają policzone mimo awarii —
+    ekran nie gaśnie w całości."""
+
+    def _wybuchnij(*args, **kwargs):
+        raise sqlite3.OperationalError("no such table: dziennik_zdarzen")
+
+    monkeypatch.setattr(diagnostyka, "zdarzenia_od", _wybuchnij)
+    _wstaw_zdarzenie(conn, "2026-08-28T09:00:00.000Z", "backup_wyslij.nieudana")
+
+    stan = diagnostyka.stan_systemu(
+        cfg, conn, teraz=datetime(2026, 8, 28, 12, 0, tzinfo=UTC), pytaj_system=False
+    )
+
+    assert stan.zdarzenia_blad == "no such table: dziennik_zdarzen"
+    assert stan.zdarzenia_24h == 0  # pusty wypełniacz, nie fakt „zero zdarzeń"
+
+    # Właściciel, który otworzył ten ekran szukając awarii, wciąż widzi
+    # wszystkie pięć kafli i listę incydentów — tylko licznik zdarzeń
+    # doby milczy.
+    assert [p.obszar for p in stan.pozycje] == [
+        "Migracje",
+        "Automat KSeF",
+        "Certyfikat",
+        "Reguły",
+        "Dysk",
+    ]
+    migracje_pozycja = next(p for p in stan.pozycje if p.obszar == "Migracje")
+    assert migracje_pozycja.status == "ok"
+    dysk_pozycja = next(p for p in stan.pozycje if p.obszar == "Dysk")
+    assert dysk_pozycja.status == "ok"
+    assert stan.nieudane_operacje_blad == ""
+    assert len(stan.nieudane_operacje) == 1
+
+
+def test_stan_systemu_izoluje_awarie_nieudanych_operacji(
+    cfg: Konfiguracja, conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+):
+    """Lustrzane odbicie testu wyżej: `nieudane_operacje` pada, reszta
+    (pięć kafli I `zdarzenia_24h`, inne zapytanie na tej samej tabeli)
+    liczy się jak zwykle — obie awarie są niezależne, jedna nie ciągnie
+    drugiej."""
+
+    def _wybuchnij(*args, **kwargs):
+        raise sqlite3.OperationalError("database disk image is malformed")
+
+    monkeypatch.setattr(diagnostyka, "nieudane_operacje", _wybuchnij)
+    _wstaw_zdarzenie(conn, "2026-08-28T09:00:00.000Z", "backup_zrzut")
+
+    stan = diagnostyka.stan_systemu(
+        cfg, conn, teraz=datetime(2026, 8, 28, 12, 0, tzinfo=UTC), pytaj_system=False
+    )
+
+    assert stan.nieudane_operacje_blad == "database disk image is malformed"
+    assert stan.nieudane_operacje == ()  # pusty wypełniacz, nie fakt „brak incydentów"
+
+    migracje_pozycja = next(p for p in stan.pozycje if p.obszar == "Migracje")
+    assert migracje_pozycja.status == "ok"
+    reguly_pozycja = next(p for p in stan.pozycje if p.obszar == "Reguły")
+    assert reguly_pozycja.status in ("ok", "uwaga")
+    assert stan.zdarzenia_blad == ""
+    assert stan.zdarzenia_24h == 1

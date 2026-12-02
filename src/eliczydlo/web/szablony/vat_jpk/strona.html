@@ -1,0 +1,83 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import tabela, komunikat, przycisk_pobrania with context %}
+{% from "rozliczenie/_wspolne.html" import wybor_okresu %}
+{% block tytul %}VAT i JPK{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/rozliczenie.css') }}"><link rel="stylesheet" href="{{ statyka('ekrany/vat_jpk.css') }}">{% endblock %}
+{% block podtytul %}<p class="podtytul">{% if okres %}Rejestry i JPK za {{ okres_nazwa }}{% else %}Wybierz miesiąc, aby zobaczyć rejestry VAT i JPK_V7M{% endif %}</p>{% endblock %}
+{% block akcje %}{{ wybor_okresu(okres_nawigacji, nawigacja_miesiaca) }}{% endblock %}
+{% block tresc %}
+{{ komunikat("uwaga" if status_vat != "czynny" else "ok", baner) }}
+{% if blad %}{{ komunikat("blad", blad) }}{% endif %}
+
+{% if okres %}
+<section aria-labelledby="naglowek-sprzedazy">
+  <div class="karta-naglowek"><h2 id="naglowek-sprzedazy"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#faktura-sprzedaz"/></svg>Rejestr sprzedaży {{ okres }}</h2></div>
+  {{ tabela(kolumny_sprzedazy, sprzedaz, "Brak wpisów w rejestrze sprzedaży.", "rejestr-sprzedazy") }}
+</section>
+<section aria-labelledby="naglowek-zakupow">
+  <div class="karta-naglowek"><h2 id="naglowek-zakupow"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#faktura-zakup"/></svg>Rejestr zakupów {{ okres }}</h2></div>
+  {{ tabela(kolumny_zakupu, zakup, "Brak wpisów w rejestrze zakupów.", "rejestr-zakupow") }}
+</section>
+<section aria-labelledby="naglowek-sum">
+  <div class="karta-naglowek"><h2 id="naglowek-sum">Sumy do JPK_V7M</h2></div>
+  <div class="kafelki kafelki-wyliczen" id="sumy-jpk">
+    {% for etykieta, wartosc in sumy %}
+    <div class="kafelek">
+      <div class="podpis">{{ etykieta }}</div>
+      <div class="wartosc">{{ wartosc }}</div>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+
+<div class="siatka-2">
+  <section aria-labelledby="naglowek-v7m">
+    <div class="karta-naglowek"><h2 id="naglowek-v7m"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plik"/></svg>JPK_V7M za {{ okres }}</h2></div>
+    <div class="wiersz-przyciskow">
+      {{ przycisk_pobrania("/vat-jpk/generuj-v7m", token_v7m, "Wygeneruj JPK_V7M i pobierz", [("okres", okres)]) }}
+      <a class="przycisk" href="/vat-jpk?okres={{ okres }}&amp;uzgodnij=1">Uzgodnij KPiR z JPK</a>
+    </div>
+    {% if raport %}
+    {{ komunikat("ok" if raport_zgodne else "uwaga", "Uzgodnienie KPIR ↔ JPK") }}
+    <pre class="raport">{{ raport }}</pre>
+    {% endif %}
+  </section>
+
+  <section aria-labelledby="naglowek-wysylki">
+    <div class="karta-naglowek"><h2 id="naglowek-wysylki"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#wysylka"/></svg>Wysyłka JPK_V7M do e-bramki</h2></div>
+    {% if not wysylka_dotyczy %}
+    {{ komunikat("uwaga", nie_dotyczy_wysylki) }}
+    {% else %}
+    {% include "vat_jpk/_wysylka.html" %}
+    {% endif %}
+  </section>
+</div>
+{% else %}
+<p class="pusty-stan">Wybierz miesiąc u góry strony, aby zobaczyć rejestry VAT, sumy i JPK_V7M.</p>
+{% endif %}
+
+<div class="siatka-2">
+  {% if pkpir %}
+  <section aria-labelledby="naglowek-pkpir">
+    <div class="karta-naglowek"><h2 id="naglowek-pkpir"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#ksiega"/></svg>JPK_PKPiR za rok</h2></div>
+    <form method="post" action="/vat-jpk/generuj-pkpir">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ token_pkpir }}">
+      <label for="rok-pkpir">Rok</label>
+      <input type="text" id="rok-pkpir" name="rok" value="{{ rok }}" pattern="[0-9]{4}" inputmode="numeric" required>
+      <button type="submit">Wygeneruj JPK_PKPiR i pobierz</button>
+    </form>
+  </section>
+  {% endif %}
+  <section aria-labelledby="naglowek-st">
+    <div class="karta-naglowek"><h2 id="naglowek-st"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#paczka"/></svg>JPK_ST za rok</h2></div>
+    <form method="post" action="/vat-jpk/generuj-st">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ token_st }}">
+      <label for="rok-st">Rok</label>
+      <input type="text" id="rok-st" name="rok" value="{{ rok }}" pattern="[0-9]{4}" inputmode="numeric" required>
+      <button type="submit">Wygeneruj JPK_ST i pobierz</button>
+    </form>
+  </section>
+</div>
+{% endblock %}

@@ -1,0 +1,124 @@
+/* Wspólny styl ekranów: kartoteki, ustawienia, centrum, księgi, dokumenty, zamknięcia i reszta.
+   Tylko to, czego nie ma w styl.css; zero stylów inline (CSP). */
+
+/* Formularz w jednym wierszu: pole + przycisk (np. sprawdzenie NIP, filtr okresu) */
+form.w-wierszu { margin: var(--o2) 0; }
+form.w-wierszu .pole { flex: 1 1 240px; margin: 0; }
+form.w-wierszu .pole input { margin-top: 0; }
+form.w-wierszu label { margin-top: 0; }
+form.w-wierszu > button, form.w-wierszu > a.przycisk { margin-top: 0; flex: none; }
+td form.w-wierszu { margin: 0; flex-wrap: nowrap; }
+td form.w-wierszu .pole { flex: 1 1 180px; min-width: 150px; }
+td form.w-wierszu input[type="text"] { min-height: 36px; padding: 5px var(--o3); }
+td form.w-wierszu button { min-height: 36px; padding: 5px var(--o3); }
+@media (max-width: 767.98px) { td form.w-wierszu { flex-wrap: wrap; width: 100%; } }
+
+/* Formularz filtra w nagłówku strony (data, okres): pola nie rozciągają się na całą szerokość */
+.naglowek-akcje form.w-wierszu { flex-wrap: nowrap; margin: 0; align-items: center; }
+.naglowek-akcje form.w-wierszu input { width: auto; }
+.naglowek-akcje form.w-wierszu button { margin-top: 0; min-height: 40px; }
+
+/* Kafle KPI z ikoną w kolorze stanu (korzystają z .kafelek-ikona ze styl.css) */
+.kafelki-wiersz { margin: 0 0 var(--o4); }
+.kafelek-ok .kafelek-ikona { background: var(--sukces-tlo); color: var(--sukces); }
+.kafelek-uwaga .kafelek-ikona { background: var(--uwaga-tlo); color: var(--uwaga); }
+.kafelek-blad .kafelek-ikona { background: var(--blad-tlo); color: var(--blad); }
+.kafelek-info .kafelek-ikona { background: var(--info-tlo); color: var(--info); }
+.kafelek .wartosc.slowna { font-size: var(--t-l); }
+.kafelki-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+/* Rozwijane sekcje formularzy */
+details.sekcja { margin: 0 0 var(--o3); }
+details.sekcja > summary { padding: var(--o2) 0; }
+details.sekcja[open] > summary { margin-bottom: var(--o2); border-bottom: 1px solid var(--ramka); }
+details.sekcja > .przytlumiony { font-size: var(--t-m); }
+.ostrzezenie { margin: 0 0 var(--o3); font-size: var(--t-m); }
+
+/* Zaznaczane pola wielokrotnego wyboru jako „żetony” */
+fieldset.pole.zaznaczane { border: 0; padding: 0; margin: var(--o3) 0 var(--o2); }
+fieldset.pole.zaznaczane > legend { padding: 0; margin-bottom: 6px; }
+fieldset.pole.zaznaczane .zaznaczane-lista { display: flex; flex-wrap: wrap; gap: var(--o2); }
+fieldset.pole.zaznaczane label.zaznacz {
+  display: inline-flex; align-items: center; margin: 0; padding: 6px var(--o3);
+  border: 1px solid var(--ramka-mocna); border-radius: var(--r-pelny); background: var(--powierzchnia);
+  font-size: var(--t-m); font-weight: 500;
+}
+fieldset.pole.zaznaczane label.zaznacz:has(input:checked) { background: var(--akcent-tlo); border-color: var(--akcent); color: var(--akcent-tekst); }
+
+/* Lista podmiotów / elementów z akcją po prawej */
+ul.lista-podmiotow { list-style: none; padding: 0; margin: 0; }
+ul.lista-podmiotow > li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--o2) var(--o3); padding: var(--o3) 0; border-bottom: 1px solid var(--ramka); }
+ul.lista-podmiotow > li:last-child { border-bottom: 0; }
+ul.lista-podmiotow > li .nazwa { flex: 1 1 240px; min-width: 0; font-weight: 600; }
+ul.lista-podmiotow > li .nazwa small { display: block; font-weight: 400; color: var(--tekst-3); font-size: var(--t-s); }
+ul.lista-podmiotow form { margin: 0 0 0 auto; }
+ul.lista-podmiotow form button { margin-top: 0; }
+
+/* Pozycje skrzynki, nagłówki rekordów */
+ul.zadania { display: grid; gap: var(--o3); }
+li.zadanie-pozycja { display: grid; gap: var(--o1); margin: 0; background: var(--powierzchnia); box-shadow: var(--cien-1); padding: var(--o4); }
+li.zadanie-pozycja .zadanie-glowa { display: flex; flex-wrap: wrap; align-items: center; gap: var(--o2); }
+li.zadanie-pozycja .zadanie-glowa strong { flex: 1 1 auto; min-width: 0; }
+li.zadanie-pozycja p { margin: 0; }
+li.zadanie-pozycja .zadanie-meta { color: var(--tekst-3); font-size: var(--t-s); }
+li.zadanie-pozycja a.przycisk { justify-self: start; margin-top: var(--o2); }
+
+/* Filtry (historia): kolumny pól + przyciski */
+form.filtry { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--o2) var(--o4); align-items: end; }
+form.filtry .pole { margin: 0; }
+form.filtry .filtry-akcje { display: flex; flex-wrap: wrap; gap: var(--o2); align-items: center; grid-column: 1 / -1; }
+form.filtry .filtry-akcje button { margin-top: 0; }
+
+/* Zrzuty stanu, bloki JSON */
+pre.kod-blok { max-height: 360px; overflow: auto; }
+
+/* Ewidencja środków trwałych: dziesięć kolumn mieści się w karcie przy 1440 px, gdy nagłówki
+   i nazwa składnika łamią się jak w KPiR (ksiega.css); węższe okno dalej przewija .tabela-przewijana. */
+table.tabela#ewidencja thead th { white-space: normal; vertical-align: bottom; }
+table.tabela#ewidencja td:first-child { white-space: normal; }
+
+/* Stopka karty: akcje pod tabelą */
+.karta-stopka { display: flex; flex-wrap: wrap; align-items: center; gap: var(--o2) var(--o3); margin-top: var(--o3); }
+.karta-stopka a.przycisk, .karta-stopka button { margin-top: 0; }
+
+/* Strony logowania i błędów (układ prosty) */
+main.prosty .karta-auth { padding: var(--o6); box-shadow: var(--cien-2); }
+main.prosty .karta-auth h2 { font-size: var(--t-l); margin-bottom: var(--o1); }
+main.prosty .karta-auth .podtytul { color: var(--tekst-2); font-size: var(--t-m); margin: 0 0 var(--o4); }
+main.prosty .karta-auth button[type="submit"], main.prosty .karta-auth button[data-passkey] { width: 100%; margin-top: var(--o4); }
+main.prosty .karta-auth button.drugorzedny { margin-top: var(--o2); }
+main.prosty .karta-auth ul.kody { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--o2); list-style: none; margin: var(--o3) 0; padding: 0; }
+main.prosty .karta-auth ul.kody li { padding: var(--o2) var(--o3); border: 1px solid var(--ramka); border-radius: var(--r1); background: var(--powierzchnia-2); text-align: center; }
+main.prosty .karta-auth svg.segno { margin: var(--o3) auto; }
+main.prosty .karta-auth .podpowiedz-hasla { margin: var(--o4) 0 0; color: var(--tekst-3); font-size: var(--t-s); }
+.krok-auth { display: flex; align-items: center; gap: var(--o2); margin: 0 0 var(--o2); color: var(--tekst-3); font-size: var(--t-s); font-weight: 600; letter-spacing: 0.03em; text-transform: uppercase; }
+
+/* Siatka kart: 1 kolumna na telefonie, 3 / 2 kolumny na szerokim ekranie */
+.siatka-3, .siatka-2-rowne { display: grid; gap: var(--o4); grid-template-columns: minmax(0, 1fr); margin-bottom: var(--o4); }
+.siatka-3 > section, .siatka-2-rowne > section { margin: 0; }
+@media (min-width: 1024px) {
+  .siatka-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .siatka-2-rowne { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.zakladki.kategorie { flex-wrap: wrap; overflow: visible; }
+
+/* Pozycje spisu z natury (remanent): jeden wiersz pól na pozycję */
+fieldset.pozycja-spisu { margin: 0 0 var(--o2); padding: var(--o2) var(--o3) var(--o1); }
+.pozycja-spisu-pola { display: grid; gap: 0 var(--o3); grid-template-columns: minmax(0, 1fr); }
+.pozycja-spisu-pola .pole { margin: 0 0 var(--o2); }
+.pozycja-spisu-pola label { margin: 0 0 4px; font-size: var(--t-s); }
+@media (min-width: 1024px) { .pozycja-spisu-pola { grid-template-columns: minmax(0, 3fr) repeat(4, minmax(0, 1.2fr)); } }
+@media (min-width: 560px) and (max-width: 1023.98px) { .pozycja-spisu-pola { grid-template-columns: repeat(2, minmax(0, 1fr)); } .pozycja-spisu-pola .pole-towar { grid-column: 1 / -1; } }
+
+/* Prosta lista faktów (diagnostyka) */
+ul.lista-prosta { list-style: none; margin: 0; padding: 0; }
+ul.lista-prosta > li { padding: var(--o2) 0; border-bottom: 1px solid var(--ramka); font-size: var(--t-m); }
+ul.lista-prosta > li:last-child { border-bottom: 0; }
+
+form.filtry fieldset.pole, form.filtry .pole { margin: 0; }
+form.filtry select { margin-top: 0; }
+.naglowek-akcje form.w-wierszu input[type="text"] { width: 12rem; }
+
+@media (max-width: 479.98px) { .kafelki-3 { gap: var(--o2); } .kafelki-3 .kafelek { padding: var(--o3); } .kafelki-3 .kafelek > .podpis:first-of-type { padding-right: 0; } .kafelki-3 .kafelek .wartosc.slowna { font-size: var(--t-m); } }
+
+body.uklad-prosty .prosty-naglowek { max-width: 560px; }

@@ -1,0 +1,352 @@
+"""`[harmonogram] system`: `schtasks` (laptop) albo timer systemd (serwer).
+
+`systemctl` nie jest tu
+wołany naprawdę: `subprocess.run` jest podmieniony na atrapę zwracającą
+bajty w formacie `systemctl show` (bloki `KLUCZ=wartość` rozdzielone pustą
+linią), więc testy biegną tak samo na Windows i na Linuksie.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+import subprocess
+from collections.abc import Sequence
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.core.config import Konfiguracja, KonfiguracjaError
+from eliczydlo.uslugi import diagnostyka, harmonogram
+from tests.conftest import NIP_TESTOWY
+
+
+def _cfg(tmp_path: Path, system: str | None) -> Konfiguracja:
+    dane: dict[str, object] = {
+        "firma": {"nip": NIP_TESTOWY, "nazwa": "Testowa"},
+        "ksef": {"srodowisko_domyslne": "test"},
+    }
+    if system is not None:
+        dane["harmonogram"] = {"system": system}
+    return Konfiguracja(katalog_glowny=tmp_path, dane_surowe=dane)
+
+
+class _AtrapaSystemctl:
+    def __init__(self, stdout: bytes, returncode: int = 0) -> None:
+        self.stdout = stdout
+        self.returncode = returncode
+        self.wywolania: list[Sequence[str]] = []
+
+    def __call__(self, argv: Sequence[str], **_kw: object) -> subprocess.CompletedProcess[bytes]:
+        self.wywolania.append(argv)
+        return subprocess.CompletedProcess(argv, self.returncode, stdout=self.stdout, stderr=b"")
+
+
+def _wyjscie(timer: dict[str, str], usluga: dict[str, str]) -> bytes:
+    def blok(d: dict[str, str]) -> str:
+        return "".join(f"{k}={v}\n" for k, v in d.items())
+
+    return (blok(timer) + "\n" + blok(usluga)).encode("utf-8")
+
+
+# --- reguła 5 --------------------------------------------------------------
+
+
+def test_brak_klucza_system_to_odmowa(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path, None)
+    with pytest.raises(KonfiguracjaError, match=r"\[harmonogram\] system"):
+        harmonogram.nazwa_zadania(cfg)
+    with pytest.raises(KonfiguracjaError, match=r"\[harmonogram\] system"):
+        harmonogram.polecenie_rejestracji(cfg)
+    with pytest.raises(KonfiguracjaError, match=r"\[harmonogram\] system"):
+        harmonogram.zapytaj_szczegoly_zadania(cfg, "cokolwiek")
+
+
+def test_nieznany_system_to_odmowa(tmp_path: Path) -> None:
+    with pytest.raises(KonfiguracjaError, match="cron"):
+        harmonogram.nazwa_zadania(_cfg(tmp_path, "cron"))
+
+
+# --- nazwy i unity -----------------------------------------------------------
+
+
+def test_nazwy_jednostek_systemd_niosa_nip_i_sa_rozne(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path, harmonogram.SYSTEM_SYSTEMD)
+    assert harmonogram.nazwa_zadania(cfg) == f"eliczydlo-ksef-pull-{NIP_TESTOWY}"
+    assert harmonogram.nazwa_zadania_backupu(cfg) == f"eliczydlo-backup-{NIP_TESTOWY}"
+
+
+def test_schtasks_zostawia_dotychczasowe_nazwy(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path, harmonogram.SYSTEM_SCHTASKS)
+    assert harmonogram.nazwa_zadania(cfg) == f"EliczydloKsefPull-{NIP_TESTOWY}"
+    assert "Register-ScheduledTask" in harmonogram.polecenie_rejestracji(cfg)
+
+
+def test_polecenie_rejestracji_systemd_to_unity_a_nie_powershell(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path, harmonogram.SYSTEM_SYSTEMD)
+    python = Path("/usr/local/lib/eliczydlo/venv/bin/python")
+
+    tekst = harmonogram.polecenie_rejestracji(cfg, godzina="07:00", python=python)
+
+    nazwa = f"eliczydlo-ksef-pull-{NIP_TESTOWY}"
+    assert "Register-ScheduledTask" not in tekst
+    assert f"/etc/systemd/system/{nazwa}.service" in tekst
+    assert f"/etc/systemd/system/{nazwa}.timer" in tekst
+    assert "OnCalendar=*-*-* 07:00:00" in tekst
+    assert f"Unit={nazwa}.service" in tekst
+    assert f'ExecStart={python} -m eliczydlo --config "{cfg.plik_config}" ksef pull --raport' in tekst
+    assert f"Environment=ELICZYDLO_CONFIG={cfg.plik_config}" in tekst
+    # Poświadczenia środowiska domyślnego z configu (tu: test), z NIP-em.
+    assert (
+        f"LoadCredentialEncrypted={NIP_TESTOWY}.ksef-test.p12:"
+        f"/etc/eliczydlo/creds/{NIP_TESTOWY}.ksef-test.p12.cred"
+    ) in tekst
+    assert f"LoadCredentialEncrypted={NIP_TESTOWY}.haslo_p12_test:" in tekst
+    assert "prod" not in tekst
+
+
+def test_polecenie_rejestracji_systemd_bierze_wskazane_srodowisko(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path, harmonogram.SYSTEM_SYSTEMD)
+    tekst = harmonogram.polecenie_rejestracji(cfg, srodowisko="prod")
+    assert f"LoadCredentialEncrypted={NIP_TESTOWY}.ksef-prod.p12:" in tekst
+    assert "--srodowisko prod" in tekst
+
+
+def test_polecenie_backupu_systemd_bez_poswiadczen_ksef(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path, harmonogram.SYSTEM_SYSTEMD)
+    tekst = harmonogram.polecenie_rejestracji_backupu(cfg, godzina="03:00")
+    assert f"eliczydlo-backup-{NIP_TESTOWY}.timer" in tekst
+    assert "backup zrzut --wyslij" in tekst
+    assert "OnCalendar=*-*-* 03:00:00" in tekst
+    assert "LoadCredentialEncrypted" not in tekst
+
+
+# --- systemctl show ------------------------------------------------------
+
+
+def test_timer_po_udanym_biegu_to_istnieje_i_wynik_zero(monkeypatch: pytest.MonkeyPatch) -> None:
+    atrapa = _AtrapaSystemctl(
+        _wyjscie(
+            {"LoadState": "loaded", "LastTriggerUSec": "Wed 2026-09-30 07:00:01 CEST"},
+            {"LoadState": "loaded", "Result": "success", "ExecMainStatus": "0"},
+        )
+    )
+    monkeypatch.setattr(harmonogram.subprocess, "run", atrapa)
+
+    wynik = harmonogram.zapytaj_systemd_szczegoly("eliczydlo-ksef-pull-1")
+
+    assert (wynik.istnieje, wynik.ostatni_wynik, wynik.system) == (True, 0, "systemd")
+    argv = list(atrapa.wywolania[0])
+    assert argv[:4] == [
+        "systemctl",
+        "show",
+        "eliczydlo-ksef-pull-1.timer",
+        "eliczydlo-ksef-pull-1.service",
+    ]
+
+
+def test_brak_timera_to_nie_ma(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        harmonogram.subprocess,
+        "run",
+        _AtrapaSystemctl(_wyjscie({"LoadState": "not-found"}, {"LoadState": "not-found"})),
+    )
+    wynik = harmonogram.zapytaj_systemd_szczegoly("x")
+    assert wynik.istnieje is False
+    assert wynik.ostatni_wynik is None
+
+
+def test_timer_nigdy_nie_uruchomiony_to_wynik_nieznany(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        harmonogram.subprocess,
+        "run",
+        _AtrapaSystemctl(
+            _wyjscie(
+                {"LoadState": "loaded", "LastTriggerUSec": "n/a"},
+                {"Result": "success", "ExecMainStatus": "0"},
+            )
+        ),
+    )
+    wynik = harmonogram.zapytaj_systemd_szczegoly("x")
+    assert (wynik.istnieje, wynik.ostatni_wynik) == (True, None)
+
+
+def test_bieg_z_bledem_niesie_kod(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        harmonogram.subprocess,
+        "run",
+        _AtrapaSystemctl(
+            _wyjscie(
+                {"LoadState": "loaded", "LastTriggerUSec": "Wed 2026-09-30 07:00:01 CEST"},
+                {"Result": "exit-code", "ExecMainStatus": "2"},
+            )
+        ),
+    )
+    assert harmonogram.zapytaj_systemd_szczegoly("x").ostatni_wynik == 2
+
+
+def test_porazka_bez_kodu_nie_udaje_sukcesu(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        harmonogram.subprocess,
+        "run",
+        _AtrapaSystemctl(
+            _wyjscie(
+                {"LoadState": "loaded", "LastTriggerUSec": "Wed 2026-09-30 07:00:01 CEST"},
+                {"Result": "timeout", "ExecMainStatus": "0"},
+            )
+        ),
+    )
+    assert harmonogram.zapytaj_systemd_szczegoly("x").ostatni_wynik is None
+
+
+def test_brak_systemctl_to_nie_wiem(monkeypatch: pytest.MonkeyPatch) -> None:
+    def brak(*_a: object, **_k: object) -> subprocess.CompletedProcess[bytes]:
+        raise FileNotFoundError("systemctl")
+
+    monkeypatch.setattr(harmonogram.subprocess, "run", brak)
+    assert harmonogram.zapytaj_systemd_szczegoly("x").istnieje is None
+
+
+def test_niezerowy_kod_systemctl_to_nie_wiem(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        harmonogram.subprocess, "run", _AtrapaSystemctl(b"Failed to connect to bus\n", 1)
+    )
+    assert harmonogram.zapytaj_systemd_szczegoly("x").istnieje is None
+
+
+# --- od strony odbiorcy: komunikat i Diagnostyka -------------------------
+
+
+@pytest.fixture
+def conn() -> sqlite3.Connection:
+    polaczenie = sqlite3.connect(":memory:")
+    polaczenie.execute("CREATE TABLE dziennik_zdarzen (ts TEXT, operacja TEXT)")
+    return polaczenie
+
+
+def test_komunikat_systemd_nie_mowi_o_harmonogramie_windows(conn: sqlite3.Connection) -> None:
+    stan = harmonogram.stan_automatu(
+        conn,
+        teraz=datetime.now(UTC),
+        nazwa_zadania_podmiotu="eliczydlo-ksef-pull-1",
+        zapytaj_szczegoly=lambda _n: harmonogram.WynikZadaniaSystemu(
+            istnieje=False, system=harmonogram.SYSTEM_SYSTEMD
+        ),
+    )
+    assert "timerach systemd" in stan.komunikat
+    assert "Windows" not in stan.komunikat
+
+
+def test_diagnostyka_przy_systemd_pyta_systemctl(
+    tmp_path: Path, conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytane: list[str] = []
+
+    def systemctl(nazwa: str) -> harmonogram.WynikZadaniaSystemu:
+        pytane.append(nazwa)
+        return harmonogram.WynikZadaniaSystemu(
+            istnieje=True, ostatni_wynik=0, system=harmonogram.SYSTEM_SYSTEMD
+        )
+
+    def schtasks(_nazwa: str) -> bool | None:
+        raise AssertionError("serwer nie może pytać schtasks")
+
+    monkeypatch.setattr(harmonogram, "zapytaj_systemd_szczegoly", systemctl)
+    monkeypatch.setattr(harmonogram, "zapytaj_schtasks", schtasks)
+    cfg = _cfg(tmp_path, harmonogram.SYSTEM_SYSTEMD)
+
+    stan = diagnostyka.stan_systemu(cfg, conn, teraz=datetime.now(UTC), pytaj_system=True)
+
+    assert pytane == [f"eliczydlo-ksef-pull-{NIP_TESTOWY}"]
+    assert stan.automat.zadanie_w_systemie is True
+    assert stan.automat_blad == ""
+
+
+def test_diagnostyka_bez_klucza_harmonogramu_izoluje_odmowe(
+    tmp_path: Path, conn: sqlite3.Connection
+) -> None:
+    cfg = _cfg(tmp_path, None)
+
+    stan = diagnostyka.stan_systemu(cfg, conn, teraz=datetime.now(UTC), pytaj_system=True)
+
+    assert "[harmonogram] system" in stan.automat_blad
+
+
+# --- CLI: `harmonogram pokaz` ---------------------------------------------
+
+
+def _config_na_dysku(tmp_path: Path, system: str | None) -> Path:
+    linia_systemu = f'[harmonogram]\nsystem = "{system}"\n' if system else ""
+    plik = tmp_path / "config.toml"
+    plik.write_text(
+        f'[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\n\n'
+        '[ksef]\nsrodowisko_domyslne = "test"\n\n' + linia_systemu,
+        encoding="utf-8",
+    )
+    return plik
+
+
+def test_cli_pokaz_systemd_drukuje_unity(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from eliczydlo.__main__ import main
+
+    kod = main(["--config", str(_config_na_dysku(tmp_path, "systemd")), "harmonogram", "pokaz"])
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 0
+    assert "/etc/systemd/system/" in wyjscie
+    assert f"eliczydlo-ksef-pull-{NIP_TESTOWY}.timer" in wyjscie
+    assert f"eliczydlo-backup-{NIP_TESTOWY}.timer" in wyjscie
+    assert "PowerShell" not in wyjscie
+    assert "Register-ScheduledTask" not in wyjscie
+
+
+def test_cli_pokaz_bez_klucza_odmawia(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from eliczydlo.__main__ import main
+
+    kod = main(["--config", str(_config_na_dysku(tmp_path, None)), "harmonogram", "pokaz"])
+
+    assert kod == 1
+    assert "[harmonogram] system" in capsys.readouterr().out
+
+
+def test_cli_sprawdz_przy_systemd_pyta_systemctl_nie_schtasks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Od strony odbiorcy: `harmonogram sprawdz` na serwerze woła
+    dyspozytor, a nie `schtasks` na sztywno."""
+    from eliczydlo.__main__ import main
+
+    (tmp_path / "dane").mkdir()
+    plik = tmp_path / "config.toml"
+    plik.write_text(
+        f'[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\n'
+        "[dzialalnosc]\ndata_rozpoczecia = 2026-07-14\n"
+        '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
+        'biezace = "biezace"\n'
+        '[harmonogram]\nsystem = "systemd"\n'
+        "[baza]\nmigracja_przy_starcie = true\n",
+        encoding="utf-8",
+    )
+    pytane: list[str] = []
+
+    def systemctl(nazwa: str) -> harmonogram.WynikZadaniaSystemu:
+        pytane.append(nazwa)
+        return harmonogram.WynikZadaniaSystemu(istnieje=False, system=harmonogram.SYSTEM_SYSTEMD)
+
+    def schtasks(_nazwa: str) -> harmonogram.WynikZadaniaSystemu:
+        raise AssertionError("serwer nie może pytać schtasks")
+
+    monkeypatch.setattr(harmonogram, "zapytaj_systemd_szczegoly", systemctl)
+    monkeypatch.setattr(harmonogram, "zapytaj_schtasks_szczegoly", schtasks)
+
+    kod = main(["--config", str(plik), "harmonogram", "sprawdz"])
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 1
+    assert pytane == [
+        f"eliczydlo-ksef-pull-{NIP_TESTOWY}",
+        f"eliczydlo-backup-{NIP_TESTOWY}",
+    ]
+    assert "timerach systemd" in wyjscie

@@ -1,0 +1,416 @@
+"""Odrzucenie faktury przez KSeF i faktura zastępcza.
+
+Program znał dotąd dwa końce wysyłki: przyjęto (jest numer KSeF) albo
+nie wiadomo (próba otwarta). Trzeci koniec — KSeF powiedział WPROST
+„nie" — kończył się statusem `wyslana`, nie do odróżnienia od faktury,
+która czeka. Faktura odrzucona NIE ISTNIEJE w KSeF, więc zaksięgowanie
+jej to przychód z dokumentu, którego nie ma.
+
+Testy trzymają się rozdziału, który jest tu najważniejszy: twarde „nie"
+wolno zapisać, a każdą wątpliwość trzeba zostawić otwartą. Błędne „nie
+doszło" kończy się ponowną wysyłką faktury, która w KSeF już jest —
+czyli duplikatem w rejestrze krajowym."""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+from pathlib import Path
+
+import httpx
+import pytest
+
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.faktury import wystaw as faktury_wystaw
+from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
+from eliczydlo.ksef import wyslij as ksef_wyslij
+from eliczydlo.ksef.auth import SesjaKSeF, TokenSesyjny
+from eliczydlo.uslugi import faktury as uslugi_faktury
+from tests.conftest import kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+_NIP_NABYWCY = "1111111111"
+
+
+@pytest.fixture
+def conn(tmp_path: Path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie, "1122003017")
+    wstaw_rachunek_wlasny_domyslny(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+@pytest.fixture
+def cfg(tmp_path: Path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": "1122003017", "nazwa": "kowalski.example Jan Kowalski", "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "sciezki": {
+                "biezace": "biezace",
+                "eksport": "eksport",
+                # BEZ "xsd": Konfiguracja.sciezka("xsd") ma domyślną wartość (spakowany katalog schem), a ten test jej nie nadpisuje.
+            },
+            "sekrety": {"zrodlo": "dpapi", "katalog": str(tmp_path / "sekrety-nieistniejace")},
+            "ksef": {
+                "srodowisko_domyslne": "test",
+                "srodowiska": {"test": {"base_url": "https://mock-ksef.test/api/v2"}},
+            },
+            "podatki": {"nip_pracodawcow": []},
+        },
+    )
+
+
+def _zbuduj_dane(numer: str) -> DaneFaktury:
+    return DaneFaktury(
+        numer=numer,
+        data_wystawienia=date(2026, 8, 25),
+        data_sprzedazy=date(2026, 8, 25),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=Podmiot(
+            nip="1122003017",
+            nazwa="kowalski.example Jan Kowalski",
+            adres_l1="ul. Testowa 1",
+            adres_l2="00-001 Warszawa",
+        ),
+        nabywca=Podmiot(
+            nip=_NIP_NABYWCY,
+            nazwa="Gmina Testowa",
+            adres_l1="ul. Urzędowa 2",
+            adres_l2="00-002 Warszawa",
+        ),
+        tryb_vat="vat",
+        pozycje=[
+            PozycjaFaktury(
+                nazwa="Usługa testowa",
+                ilosc=Decimal("1"),
+                jm="usł.",
+                cena_netto=Decimal("100.00"),
+                stawka_vat="23",
+            )
+        ],
+    )
+
+
+class _WynikOdrzucony:
+    session_ref = "SESJA-1"
+    nr_ksef = None
+    upo_ref = None
+    upo_xml = None
+    status_kod = 415
+    status_opis = "Niepoprawna struktura dokumentu"
+    przyjeta = False
+    odrzucona = True
+    powod_odrzucenia = "KSeF 415 — Niepoprawna struktura dokumentu — pole P_15"
+
+
+class _WynikPrzyjety:
+    session_ref = "SESJA-2"
+    nr_ksef = "KSEF-PO-POPRAWCE-1"
+    upo_ref = None
+    upo_xml = None
+    status_kod = 200
+    status_opis = "ok"
+    przyjeta = True
+    odrzucona = False
+    powod_odrzucenia = None
+
+
+def _sesja_ksef_prawdziwa() -> SesjaKSeF:
+    """: `uwierzytelnij` deklaruje `-> SesjaKSeF`, a `wystaw` czyta
+    `sesja.ostrzezenia_bezpieczenstwa` na ścieżce sukcesu — goły
+    string tutaj przechodził dziś TYLKO dlatego, że nic w tym module nie
+    sprawdza typu `sesja` przed użyciem atrybutu; `monkeypatch.setattr` jest
+    niewidoczny dla mypy, więc kłamstwo o typie wybucha dopiero na realnym
+    biegu, na dodatek dopiero przy KOLEJNYM polu, które ktoś doda do
+    `SesjaKSeF`. Zwracamy prawdziwą instancję zamiast łatać miejsce użycia."""
+    przyszlosc = datetime.now(timezone.utc) + timedelta(hours=1)
+    return SesjaKSeF(
+        access_token=TokenSesyjny(token="TEST-ACCESS", wazny_do=przyszlosc),
+        refresh_token=TokenSesyjny(token="TEST-REFRESH", wazny_do=przyszlosc),
+    )
+
+
+def _podmien_wysylke(monkeypatch, wyniki: list) -> None:
+    kolejka = list(wyniki)
+
+    def wyslij(base, sesja, xml, client=None):
+        return kolejka.pop(0)
+
+    monkeypatch.setattr(
+        faktury_wystaw.ksef_auth, "uwierzytelnij", lambda *a, **k: _sesja_ksef_prawdziwa()
+    )
+    monkeypatch.setattr(faktury_wystaw.ksef_wyslij, "wyslij_fakture", wyslij)
+    monkeypatch.setattr(
+        faktury_wystaw.bialalista,
+        "sprawdz",
+        lambda *a, **k: type("W", (), {"ostrzezenia": [], "znaleziony": True, "status_vat": "Czynny", "blad": None})(),
+    )
+
+
+def test_odrzucenie_zapisuje_status_i_nie_ksieguje(conn, cfg, monkeypatch):
+    """Wyjątek, a nie zwykły wynik — bo inaczej każdy wołający musiałby
+    PAMIĘTAĆ o sprawdzeniu statusu przed księgowaniem."""
+    _podmien_wysylke(monkeypatch, [_WynikOdrzucony()])
+
+    with pytest.raises(faktury_wystaw.FakturaOdrzuconaError) as blad:
+        uslugi_faktury.wystaw_i_zaksieguj(
+            cfg, conn, _zbuduj_dane,
+            kontekst=kontekst_testowy("wystawienie", nip="1122003017"),
+            rok=2026, nabywca_nip=_NIP_NABYWCY, tryb="online", srodowisko="test",
+        )
+
+    assert blad.value.numer == "FV/2026/1"
+    assert "P_15" in str(blad.value), "powód odmowy ma iść do człowieka dosłownie"
+
+    conn.row_factory = sqlite3.Row
+    faktura = conn.execute("SELECT * FROM faktura_sprzedazy WHERE numer = 'FV/2026/1'").fetchone()
+    assert faktura["status"] == "odrzucona"
+    assert "P_15" in faktura["powod_odrzucenia"]
+
+    assert conn.execute("SELECT count(*) FROM kpir_wpis").fetchone()[0] == 0, (
+        "faktura odrzucona nie istnieje w KSeF — jej zaksięgowanie byłoby "
+        "przychodem z dokumentu, którego nie ma"
+    )
+    assert conn.execute("SELECT count(*) FROM rejestr_vat_sprzedaz").fetchone()[0] == 0
+
+
+def test_odrzucenie_zamyka_probe_i_nie_blokuje_numeracji(conn, cfg, monkeypatch):
+    """Otwarta próba blokuje KAŻDE następne wystawienie (`odmow_gdy_otwarta`).
+    Gdyby odmowa zostawiała ją otwartą, jedna odrzucona faktura zatrzymałaby
+    całą sprzedaż do czasu ręcznej interwencji w bazie."""
+    _podmien_wysylke(monkeypatch, [_WynikOdrzucony(), _WynikPrzyjety()])
+
+    with pytest.raises(faktury_wystaw.FakturaOdrzuconaError):
+        faktury_wystaw.wystaw(
+            cfg, conn, _zbuduj_dane, rok=2026, nabywca_nip=_NIP_NABYWCY,
+            tryb="online", srodowisko="test",
+        )
+
+    conn.row_factory = sqlite3.Row
+    proba = conn.execute("SELECT * FROM proba_wysylki_ksef").fetchone()
+    assert proba["zakonczono_ts"] is not None
+    assert proba["wynik"] == "odrzucona"
+
+    odrzucona_id = conn.execute(
+        "SELECT id FROM faktura_sprzedazy WHERE numer = 'FV/2026/1'"
+    ).fetchone()[0]
+    nastepna = faktury_wystaw.wystaw(
+        cfg, conn, _zbuduj_dane, rok=2026, nabywca_nip=_NIP_NABYWCY,
+        tryb="online", srodowisko="test", zastepuje_fakture_id=odrzucona_id,
+    )
+    assert nastepna.numer == "FV/2026/2", "numer odrzuconej nie wraca do puli"
+    assert nastepna.nr_ksef == "KSEF-PO-POPRAWCE-1"
+
+
+def test_zastepcza_wskazuje_odrzucona_i_wchodzi_w_lancuch_wersji(conn, cfg, monkeypatch):
+    _podmien_wysylke(monkeypatch, [_WynikOdrzucony(), _WynikPrzyjety()])
+
+    with pytest.raises(faktury_wystaw.FakturaOdrzuconaError):
+        faktury_wystaw.wystaw(
+            cfg, conn, _zbuduj_dane, rok=2026, nabywca_nip=_NIP_NABYWCY,
+            tryb="online", srodowisko="test",
+        )
+    odrzucona_id = conn.execute(
+        "SELECT id FROM faktura_sprzedazy WHERE numer = 'FV/2026/1'"
+    ).fetchone()[0]
+
+    zastepcza = faktury_wystaw.wystaw(
+        cfg, conn, _zbuduj_dane, rok=2026, nabywca_nip=_NIP_NABYWCY,
+        tryb="online", srodowisko="test", zastepuje_fakture_id=odrzucona_id,
+    )
+
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT zastepuje_fakture_id FROM faktura_sprzedazy WHERE id = ?",
+        (zastepcza.faktura_id,),
+    ).fetchone()
+    assert wiersz["zastepuje_fakture_id"] == odrzucona_id
+
+    # W rejestrze dokumentów to kolejna WERSJA, nie osobny byt — inaczej
+    # leżą tam obok siebie dwa dokumenty na jedną sprzedaż i nic nie mówi,
+    # że jeden unieważnia drugi.
+    dokumenty = conn.execute(
+        "SELECT id, encja_id, wersja, poprzednia_wersja_id FROM dokument "
+        "WHERE encja_typ = 'faktura_sprzedazy' ORDER BY id"
+    ).fetchall()
+    assert [d["wersja"] for d in dokumenty] == [1, 2]
+    assert dokumenty[0]["encja_id"] == odrzucona_id
+    assert dokumenty[1]["poprzednia_wersja_id"] == dokumenty[0]["id"]
+
+
+def test_nie_wolno_zastapic_faktury_przyjetej(conn, cfg, monkeypatch):
+    """Bez tego warunku dałoby się „zastąpić" fakturę, która w KSeF jest —
+    czyli wystawić drugą fakturę na tę samą sprzedaż."""
+    _podmien_wysylke(monkeypatch, [_WynikPrzyjety()])
+    przyjeta = faktury_wystaw.wystaw(
+        cfg, conn, _zbuduj_dane, rok=2026, nabywca_nip=_NIP_NABYWCY,
+        tryb="online", srodowisko="test",
+    )
+
+    with pytest.raises(faktury_wystaw.WystawFakturyError, match="nie 'odrzucona'"):
+        faktury_wystaw.wystaw(
+            cfg, conn, _zbuduj_dane, rok=2026, nabywca_nip=_NIP_NABYWCY,
+            tryb="online", srodowisko="test", zastepuje_fakture_id=przyjeta.faktura_id,
+        )
+
+
+def test_jedna_odrzucona_ma_najwyzej_jedna_zastepcza(conn, cfg, monkeypatch):
+    """Dwie faktury zastępcze to dwa przychody z jednej sprzedaży."""
+    _podmien_wysylke(monkeypatch, [_WynikOdrzucony(), _WynikPrzyjety(), _WynikPrzyjety()])
+
+    with pytest.raises(faktury_wystaw.FakturaOdrzuconaError):
+        faktury_wystaw.wystaw(
+            cfg, conn, _zbuduj_dane, rok=2026, nabywca_nip=_NIP_NABYWCY,
+            tryb="online", srodowisko="test",
+        )
+    odrzucona_id = conn.execute(
+        "SELECT id FROM faktura_sprzedazy WHERE numer = 'FV/2026/1'"
+    ).fetchone()[0]
+
+    faktury_wystaw.wystaw(
+        cfg, conn, _zbuduj_dane, rok=2026, nabywca_nip=_NIP_NABYWCY,
+        tryb="online", srodowisko="test", zastepuje_fakture_id=odrzucona_id,
+    )
+
+    with pytest.raises(faktury_wystaw.WystawFakturyError, match="ma już fakturę zastępczą"):
+        faktury_wystaw.wystaw(
+            cfg, conn, _zbuduj_dane, rok=2026, nabywca_nip=_NIP_NABYWCY,
+            tryb="online", srodowisko="test", zastepuje_fakture_id=odrzucona_id,
+        )
+
+
+def test_lista_odrzuconych_pokazuje_stan_zalatwienia(conn, cfg, monkeypatch):
+    _podmien_wysylke(monkeypatch, [_WynikOdrzucony(), _WynikPrzyjety()])
+
+    with pytest.raises(faktury_wystaw.FakturaOdrzuconaError):
+        faktury_wystaw.wystaw(
+            cfg, conn, _zbuduj_dane, rok=2026, nabywca_nip=_NIP_NABYWCY,
+            tryb="online", srodowisko="test",
+        )
+
+    lista = uslugi_faktury.odrzucone(conn)
+    assert [f.numer for f in lista] == ["FV/2026/1"]
+    assert lista[0].do_zalatwienia is True
+    assert "P_15" in (lista[0].powod or "")
+
+    faktury_wystaw.wystaw(
+        cfg, conn, _zbuduj_dane, rok=2026, nabywca_nip=_NIP_NABYWCY,
+        tryb="online", srodowisko="test",
+        zastepuje_fakture_id=lista[0].faktura_id,
+    )
+
+    po = uslugi_faktury.odrzucone(conn)
+    assert po[0].zastapiona_przez == "FV/2026/2"
+    assert po[0].do_zalatwienia is False, (
+        "odrzucona faktura z wystawioną zastępczą jest domknięta — ale "
+        "nie znika z listy, bo dziura w numeracji zostaje na zawsze"
+    )
+
+
+def _sesja_stub():
+    class S:
+        naglowek_autoryzacji = {"Authorization": "Bearer X"}
+
+    return S()
+
+
+def test_wyslij_uznaje_odrzucenie_tylko_gdy_ksef_mowi_o_TEJ_fakturze():
+    """Sesja zakończona niepowodzeniem znaczy dwie różne rzeczy. Gdy KSeF
+    podaje odmowny status TEJ faktury — mamy twarde „nie". Gdy nie mówi o
+    niej nic, jest „nie wiadomo" i wynikiem musi być wyjątek."""
+    def handler_z_odmowa(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={"invoices": [{"status": {"code": 415, "description": "Zła struktura", "details": ["pole P_15"]}}]},
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler_z_odmowa)) as client:
+        powod = ksef_wyslij._powod_odrzucenia_faktury(
+            client, "https://ksef.test", _sesja_stub(), "SESJA-1"
+        )
+    assert powod is not None
+    assert "415" in powod and "P_15" in powod
+
+    def handler_bez_faktur(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"invoices": []})
+
+    with httpx.Client(transport=httpx.MockTransport(handler_bez_faktur)) as client:
+        assert (
+            ksef_wyslij._powod_odrzucenia_faktury(
+                client, "https://ksef.test", _sesja_stub(), "SESJA-1"
+            )
+            is None
+        ), "brak informacji o fakturze znaczy NIE WIADOMO, a nie ODRZUCONA"
+
+
+def test_faktura_z_numerem_ksef_nie_jest_odrzucona_mimo_bledu_sesji():
+    """Sesja mogła paść po przyjęciu faktury. Uznanie takiej za odrzuconą
+    prowadziłoby wprost do wystawienia zastępczej dla faktury, która w
+    KSeF jest."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={"invoices": [{"ksefNumber": "KSEF-1", "status": {"code": 500, "description": "Błąd sesji"}}]},
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        assert (
+            ksef_wyslij._powod_odrzucenia_faktury(
+                client, "https://ksef.test", _sesja_stub(), "SESJA-1"
+            )
+            is None
+        )
+
+
+def _repo_z_odrzucona(tmp_path: Path) -> Path:
+    """Odrzucona faktura wprost w bazie — ten test sprawdza powłokę, nie
+    drogę, którą faktura doszła do tego stanu."""
+    (tmp_path / "dane").mkdir()
+    (tmp_path / "config.toml").write_text(
+        '[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnip = "1122003017"\nnazwa = "Testowa"\nforma_prawna = "jdg"\n'
+        "[dzialalnosc]\ndata_rozpoczecia = 2026-07-14\n"
+        '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
+        'biezace = "biezace"\n',
+        encoding="utf-8",
+    )
+    polaczenie = db.polacz(tmp_path / "dane" / "k.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie, "1122003017")
+    polaczenie.execute(
+        """
+        INSERT INTO faktura_sprzedazy
+            (numer, rok, nr_w_roku, status, data_wystawienia, nabywca_nip,
+             nabywca_nazwa, brutto, powod_odrzucenia)
+        VALUES ('FV/2026/1', 2026, 1, 'odrzucona', '2026-08-25', ?,
+                'Gmina Testowa', '123.00', 'KSeF 415 — Zła struktura — pole P_15')
+        """,
+        (_NIP_NABYWCY,),
+    )
+    polaczenie.commit()
+    polaczenie.close()
+    return tmp_path
+
+
+def test_cli_odrzucone_konczy_sie_jedynka_i_podaje_wyjscie(tmp_path, capsys):
+    """Kod wyjścia ma nadawać się na przypomnienie, a komunikat — na
+    działanie. „Faktura odrzucona" bez wskazania, co zrobić, zostawia
+    właściciela z numerem, którego nie ma w KSeF, i bez pomysłu."""
+    from eliczydlo.__main__ import main
+
+    repo = _repo_z_odrzucona(tmp_path)
+    kod = main(["--config", str(repo / "config.toml"), "faktury", "odrzucone"])
+    wyjscie = capsys.readouterr().out
+
+    assert kod == 1
+    assert "FV/2026/1" in wyjscie
+    assert "P_15" in wyjscie
+    assert "--zastepuje FV/2026/1" in wyjscie

@@ -1,0 +1,1251 @@
+"""Ekran „Zamknięcia" (b): zamknięcie miesiąca i zamknięcie
+roku — dwie NIEODWRACALNE operacje księgowe, dziś w `uslugi.kpir`
+(`zamknij_miesiac_i_eksportuj`, `zamknij_rok_i_eksportuj`), osiągalne
+przed tym zadaniem WYŁĄCZNIE z `__main__.py`. Kontrakt (
+) już je opisywał — funkcja, o której czytał tylko CLI,
+dla właściciela jednoosobowej działalności bez terminala nie istniała.
+
+## Czego ten ekran NIE jest
+
+Nie jest pełną realizacją makiety `13` (rejestr zamknięć z manifestem,
+hashem per miesiąc, panelem kopii zapasowej i punktu kontrolnego audytu)
+ani pięcioekranowego kreatora „Rozliczenie miesiąca" (makiety `28`-`32`,
+kroki 1-6). Obie wymagają funkcji i kolumn schematu, których dziś nie ma
+(`dane_zamkniec`, `podsumowanie_zamkniecia`, `hash_tresci_miesiaca`,
+historia backupów — wszystko `DO DOPISANIA`/`BRAK NA POZIOMIE SCHEMATU`
+w kontrakcie, poza zakresem tego zadania i poza uprawnieniami tego
+ekranu do `uslugi/`). Ten ekran jest BRAMĄ: lista warunków ze stanem
+każdego z osobna, widoczna PRZED kliknięciem, i przycisk, który mutuje
+przez adaptery `gui.polecenia.zamknij_miesiac`/`zamknij_rok` — dokładnie
+to, czego dziś brakowało, nie więcej.
+
+## Furtka "--mimo-ostrzezen" / "--uzasadnienie"
+
+CLI ma ją (`__main__.py`, `uslugi.rozliczenie.waliduj_gotowosc_miesiaca`).
+Okno dostaje ją też, bo blokady OBCHODZALNE (miękkie sygnały typu
+„możliwy duplikat dokumentu") nie mają w bazie miejsca na „obejrzałem,
+w porządku" — bez furtki taki miesiąc byłby nie do zamknięcia na zawsze
+(patrz docstring `waliduj_gotowosc_miesiaca`, rozdział „Furtka"). Furtka
+pokazuje się WYŁĄCZNIE wtedy, gdy WSZYSTKIE blokujące problemy są
+obchodzalne — ani jednej nieobchodzalnej (`Problem.obchodzalna is
+False`) obok. Uzasadnienie jest polem WYMAGANYM
+(`_ZamknijMimoOstrzezenDialog._sprobuj_zatwierdzic`, wzorem
+`dialogi_proby_ksef.ZapiszStanRecznieDialog`) — furtka bez zapisanego
+powodu byłaby wyłączoną bramką, nie furtką.
+
+Zamknięcie ROKU furtki nie ma — `uslugi.rozliczenie.waliduj_gotowosc_
+roku` pyta wyłącznie o blokady NIEOBCHODZALNE (te już raz obchodzone
+zostały rozstrzygnięte przy zamknięciu miesiąca, ślad leży w dzienniku)."""
+
+from __future__ import annotations
+
+from datetime import date
+from pathlib import Path
+
+from PySide6.QtCore import QDate, Qt
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QCheckBox,
+    QComboBox,
+    QDateEdit,
+    QDialog,
+    QDialogButtonBox,
+    QFormLayout,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPlainTextEdit,
+    QPushButton,
+    QScrollArea,
+    QStackedWidget,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kwoty import NieprawidlowaKwotaError, formatuj_kwote, parsuj_kwote
+from eliczydlo.gui import polecenia
+from eliczydlo.gui.dialogi import OknoPotwierdzenia, PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.polecenia import GotowoscRoku
+from eliczydlo.gui.powloka import (
+    STAN_INFORMACJA,
+    NakladkaZajetosci,
+    PustyStan,
+    naglowek_ekranu,
+    zastosuj_wyglad_tabeli,
+)
+from eliczydlo.gui.stan_aplikacji import StanAplikacji
+from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.klienci.formularze_remanentu import (
+    BrakPozycjiSpisuError,
+    NiezgodnoscZArkuszemError,
+    zbierz_spis,
+)
+from eliczydlo.kpir.model import PozycjaRemanentu
+from eliczydlo.uslugi.kpir import (
+    WynikRemanentu,
+    WynikRemanentuKoncowego,
+    WynikZamknieciaRokuIEksportu,
+)
+from eliczydlo.uslugi.rozliczenie import Problem, StanRozliczenia
+
+_POL_MIESIACE_ROKU = "zamkniecia_miesiace_roku"
+_POL_STAN_MIESIACA = "zamkniecia_stan_miesiaca"
+_POL_ZAMKNIJ_MIESIAC = "zamkniecia_zamknij_miesiac"
+_POL_GOTOWOSC_ROKU = "zamkniecia_gotowosc_roku"
+_POL_ZAMKNIJ_ROK = "zamkniecia_zamknij_rok"
+_POL_REMANENT_POCZATKOWY = "zamkniecia_remanent_poczatkowy"
+_POL_REMANENT_KONCOWY = "zamkniecia_remanent_koncowy"
+
+_KOLUMNY_MIESIAC = ("Krok", "Stan", "Powód blokady")
+_KOLUMNY_ROK = ("Warunek", "Stan")
+
+
+class _PotwierdzZamkniecieMiesiacaDialog(OknoPotwierdzenia):
+    """: była własną `QDialog` z
+    `QDialogButtonBox` — omijała `OknoPotwierdzenia` i czerwony przycisk
+    (`destructive_action_requires_danger_confirmation`). Cienka podklasa
+    `dialogi.OknoPotwierdzenia`, wzorem `zamkniecie_krok7.
+    _PotwierdzZamkniecieKroku7Dialog` — nazwa klasy zostaje ta sama, którą
+    testy monkeypatchują wprost (`ekran_modul.
+    _PotwierdzZamkniecieMiesiacaDialog.exec`), więc `.exec` pozostaje
+    podmienialne dokładnie tak samo jak wcześniej. Treść jak w oryginale:
+    kontrakt (makieta `32`, „Akcje") wymaga dialogu, który „musi podać
+    okres... i to, że cofnięcie nie jest przewidziane" — sumy kontrolnej
+    dialog NIE pokazuje, bo `hash_tresci_miesiaca` nie istnieje (kontrakt,
+    „Brakujące funkcje warstwy usług")."""
+
+    def __init__(self, okres: str, parent: QWidget | None = None) -> None:
+        super().__init__(
+            parent,
+            f"Zamknij miesiąc {okres}",
+            f"Zamknięcie miesiąca {okres} jest NIEODWRACALNE.",
+            (
+                "Pieczętuje treść księgi tego miesiąca i blokuje dalszą "
+                "edycję jego wpisów. Program nie ma funkcji cofającej "
+                "zamknięcie miesiąca — poprawka po zamknięciu wymaga "
+                "storna, nie edycji wpisu."
+            ),
+            "Zamknij miesiąc",
+        )
+
+
+class _PotwierdzZamkniecieRokuDialog(OknoPotwierdzenia):
+    """ten sam powód i ten sam wzorzec co miesiąc wyżej.
+    Zamknięcie roku jest nieodwracalne o poziom głębiej: wymaga WSZYSTKICH
+    dwunastu miesięcy już zamkniętych, więc cofnięcie oznaczałoby otwarcie
+    z powrotem całego roku, czego program w ogóle nie umie."""
+
+    def __init__(self, rok: int, parent: QWidget | None = None) -> None:
+        super().__init__(
+            parent,
+            f"Zamknij rok {rok}",
+            f"Zamknięcie roku {rok} jest NIEODWRACALNE.",
+            (
+                "Pieczętuje dochód roczny i oba remanenty. Program nie ma "
+                "funkcji cofającej zamknięcie roku ani otwierającej z "
+                "powrotem żaden z jego miesięcy."
+            ),
+            "Zamknij rok",
+        )
+
+
+class _ZamknijMimoOstrzezenDialog(QDialog):
+    """Furtka na blokady WYŁĄCZNIE obchodzalne (patrz docstring modułu).
+    Uzasadnienie jest polem WYMAGANYM — `_sprobuj_zatwierdzic` odmawia
+    zamknięcia dialogu przez OK, dopóki pole jest puste, wzorem
+    `dialogi_proby_ksef.ZapiszStanRecznieDialog`. Zwraca tekst przez
+    `uzasadnienie` po `exec == Accepted`."""
+
+    def __init__(
+        self, okres: str, problemy: tuple[Problem, ...], parent: QWidget | None = None
+    ) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(f"Zamknij miesiąc {okres} mimo ostrzeżeń")
+
+        ostrzezenie = QLabel(
+            "<b>Ten miesiąc ma sygnały, których program tylko PODEJRZEWA, "
+            "nie WIE — i nie ma gdzie zapisać „obejrzałem, w porządku”.</b><br>"
+            "Zamknięcie mimo ostrzeżeń zapisze w dzienniku, wbrew czemu "
+            "poszło. Podaj, co dokładnie sprawdziłeś."
+        )
+        ostrzezenie.setWordWrap(True)
+
+        lista_problemow = QLabel(
+            "<br>".join(f"- {p.opis}" for p in problemy)
+        )
+        lista_problemow.setWordWrap(True)
+
+        self._pole_uzasadnienie = QPlainTextEdit()
+        self._pole_uzasadnienie.setPlaceholderText(
+            "Co sprawdziłeś i dlaczego to nie są duplikaty — trafi do "
+            "dziennika zdarzeń"
+        )
+        self._pole_uzasadnienie.setFixedHeight(80)
+
+        self._przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok
+        )
+        self._przyciski.button(QDialogButtonBox.StandardButton.Ok).setText(
+            "Zamknij mimo ostrzeżeń"
+        )
+        self._przyciski.button(QDialogButtonBox.StandardButton.Cancel).setText("Anuluj")
+        self._przyciski.button(QDialogButtonBox.StandardButton.Cancel).setDefault(True)
+        self._przyciski.button(QDialogButtonBox.StandardButton.Cancel).setFocus()
+        self._przyciski.accepted.connect(self._sprobuj_zatwierdzic)
+        self._przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(ostrzezenie)
+        uklad.addWidget(lista_problemow)
+        uklad.addWidget(QLabel("Uzasadnienie (wymagane):"))
+        uklad.addWidget(self._pole_uzasadnienie)
+        uklad.addWidget(self._przyciski)
+
+    def _sprobuj_zatwierdzic(self) -> None:
+        if not self.uzasadnienie():
+            QMessageBox.warning(
+                self,
+                "Brak uzasadnienia",
+                "Uzasadnienie jest obowiązkowe — puste pole oznacza odmowę "
+                "zamknięcia mimo ostrzeżeń. Bez niego ślad w dzienniku nie "
+                "mówi, co sprawdziłeś.",
+            )
+            return
+        self.accept()
+
+    def uzasadnienie(self) -> str:
+        return self._pole_uzasadnienie.toPlainText().strip()
+
+
+#: Reguły spisu z natury (w tym odmowa przy niezgodności z arkuszem) mieszkają
+#: w `klienci/formularze_remanentu.py` — wspólne dla okna i strony.
+_NiezgodnoscZArkuszemError = NiezgodnoscZArkuszemError
+
+
+_KOLUMNY_POZYCJI_REMANENTU = (
+    "Nazwa",
+    "Ilość",
+    "J.m.",
+    "Cena jednostkowa",
+    "Wartość (obliczona)",
+    "Wartość z arkusza (opcjonalnie)",
+)
+(
+    _INDEKS_REM_NAZWA,
+    _INDEKS_REM_ILOSC,
+    _INDEKS_REM_JM,
+    _INDEKS_REM_CENA,
+    _INDEKS_REM_WARTOSC_OBLICZONA,
+    _INDEKS_REM_WARTOSC_ARKUSZA,
+) = range(6)
+
+
+def _nowa_tabela_pozycji_remanentu() -> QTableWidget:
+    """Tabela pozycji spisu, wspólny kształt dla remanentu początkowego
+    i końcowego — wzorem `kreator_faktury._tabela_pozycji`/`_dodaj_
+    pozycje`/`_zbierz_pozycje` (ten sam problem, już raz rozwiązany w
+    tym repo). Kolumna „Wartość (obliczona)” jest tylko podglądem —
+    liczy się na bieżąco (`_odswiez_wartosc_obliczona` niżej), nie da
+    się jej ręcznie wpisać."""
+    tabela = QTableWidget(0, len(_KOLUMNY_POZYCJI_REMANENTU))
+    tabela.setHorizontalHeaderLabels(_KOLUMNY_POZYCJI_REMANENTU)
+    # `zastosuj_wyglad_tabeli` PRZED trybem per kolumna —
+    # ustawia `Interactive` na WSZYSTKICH sekcjach nagłówka na raz (wzorzec
+    # wspólny każdej tabeli programu, `powloka.zastosuj_wyglad_tabeli`), więc
+    # wołane PO jawnym `Stretch` dla kolumny „Nazwa” cofnęłoby go z powrotem
+    # na `Interactive`. Ta tabela w ogóle nie miała tego wywołania — bez
+    # niego traciła elidowanie nagłówka, wysokość wiersza i resztę wspólnego
+    # wyglądu, które dostają wszystkie inne tabele w programie.
+    zastosuj_wyglad_tabeli(tabela)
+    # `zastosuj_wyglad_tabeli` zakłada tabelę TYLKO DO ODCZYTU (jej własny
+    # docstring: „widok tabeli nie ma prawa oferować edycji w miejscu") i
+    # gasi `EditTriggers` na WSZYSTKICH — ale TA tabela jest formularzem
+    # wpisu pozycji spisu (nazwa/ilość/cena wpisywane ręcznie, patrz
+    # `_dodaj_wiersz_pozycji_remanentu`), nie widokiem. Bez przywrócenia
+    # triggerów użytkownik straciłby możliwość kliknięcia w komórkę i
+    # wpisania wartości — testy by tego NIE złapały (wypełniają komórki
+    # programowo, `item.setText`, z pominięciem trybu edycji), więc
+    # przywracamy jawnie domyślne zachowanie Qt.
+    tabela.setEditTriggers(QAbstractItemView.EditTrigger.AllEditTriggers)
+    tabela.horizontalHeader().setSectionResizeMode(
+        _INDEKS_REM_NAZWA, QHeaderView.ResizeMode.Stretch
+    )
+    return tabela
+
+
+def _dodaj_wiersz_pozycji_remanentu(tabela: QTableWidget) -> None:
+    wiersz = tabela.rowCount()
+    tabela.insertRow(wiersz)
+    tabela.setItem(wiersz, _INDEKS_REM_NAZWA, QTableWidgetItem(""))
+    tabela.setItem(wiersz, _INDEKS_REM_ILOSC, QTableWidgetItem("1"))
+    tabela.setItem(wiersz, _INDEKS_REM_JM, QTableWidgetItem("szt."))
+    tabela.setItem(wiersz, _INDEKS_REM_CENA, QTableWidgetItem("0,00"))
+    item_wartosc = QTableWidgetItem("0,00 zł")
+    item_wartosc.setFlags(item_wartosc.flags() & ~Qt.ItemFlag.ItemIsEditable)
+    tabela.setItem(wiersz, _INDEKS_REM_WARTOSC_OBLICZONA, item_wartosc)
+    tabela.setItem(wiersz, _INDEKS_REM_WARTOSC_ARKUSZA, QTableWidgetItem(""))
+
+
+def _usun_zaznaczony_wiersz(tabela: QTableWidget) -> None:
+    wiersz = tabela.currentRow()
+    if wiersz >= 0:
+        tabela.removeRow(wiersz)
+
+
+def _odswiez_wartosc_obliczona(tabela: QTableWidget, wiersz: int) -> None:
+    """Pokazuje `ilość × cena` na bieżąco w kolumnie „Wartość
+    (obliczona)”, żeby właściciel widział obie liczby (obliczoną i tę
+    przepisaną z arkusza) obok siebie PRZED kliknięciem zapisz, nie
+    dopiero po odmowie. Czysty podgląd — walidacja przy zapisie
+    (`_zbierz_pozycje_remanentu`) i tak liczy niezależnie."""
+    item_wartosc = tabela.item(wiersz, _INDEKS_REM_WARTOSC_OBLICZONA)
+    item_ilosc = tabela.item(wiersz, _INDEKS_REM_ILOSC)
+    item_cena = tabela.item(wiersz, _INDEKS_REM_CENA)
+    if item_wartosc is None or item_ilosc is None or item_cena is None:
+        return
+    try:
+        ilosc = parsuj_kwote(item_ilosc.text())
+        cena = parsuj_kwote(item_cena.text())
+    except NieprawidlowaKwotaError:
+        item_wartosc.setText("—")
+        return
+    item_wartosc.setText(f"{formatuj_kwote(ilosc * cena)} zł")
+
+
+def _zbierz_pozycje_remanentu(tabela: QTableWidget) -> list[PozycjaRemanentu]:
+    """Czyta wiersze tabeli i oddaje je `klienci.formularze_remanentu.zbierz_spis`
+    (parsowanie przez `core.kwoty.parsuj_kwote`, sprawdzenie „wartości z
+    arkusza”, pominięcie wierszy bez nazwy). Brak pozycji to pusta lista —
+    odmowę z komunikatem ma dialog (`_sprobuj_zatwierdzic`)."""
+    wiersze: list[tuple[str, str, str, str, str]] = []
+    for wiersz in range(tabela.rowCount()):
+        teksty = []
+        for kolumna in (
+            _INDEKS_REM_NAZWA,
+            _INDEKS_REM_ILOSC,
+            _INDEKS_REM_JM,
+            _INDEKS_REM_CENA,
+            _INDEKS_REM_WARTOSC_ARKUSZA,
+        ):
+            item = tabela.item(wiersz, kolumna)
+            assert item is not None
+            teksty.append(item.text())
+        wiersze.append((teksty[0], teksty[1], teksty[2], teksty[3], teksty[4]))
+    try:
+        return zbierz_spis(wiersze, spis_pusty=False).pozycje
+    except BrakPozycjiSpisuError:
+        return []
+
+
+class _PotwierdzRemanentDialog(QDialog):
+    """Potwierdzenie zapisu remanentu (druga tura) — ten sam
+    wzorzec co `_PotwierdzZamkniecieMiesiacaDialog`/`_PotwierdzZamkniecie
+    RokuDialog` wyżej: ostrzeżenie widoczne cały czas, przycisk nazwany
+    czynnością, domyślny fokus na „Anuluj”. Remanent (początkowy LUB
+    końcowy) jest NIEODWRACALNY dokładnie tak samo jak zamknięcie
+    miesiąca/roku — `kpir.model`/`kpir.zamkniecie_roku` nie mają
+    funkcji cofającej.
+
+    Treść NAZYWA to, co się zapisuje — dla spisu pustego dosłownie
+    „SPIS WYKONANY, NIC NIE BYŁO DO WYMIENIENIA”, nie pustą listę czy
+    liczbę zero bez kontekstu: właściciel potwierdza TWIERDZENIE o
+    świecie (nic nie było na stanie), nie klika przez pusty formularz."""
+
+    def __init__(
+        self,
+        tytul: str,
+        pozycje: list[PozycjaRemanentu],
+        wartosc,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(tytul)
+
+        if pozycje:
+            slowo = "pozycja" if len(pozycje) == 1 else "pozycje" if len(pozycje) < 5 else "pozycji"
+            tresc = f"<b>{len(pozycje)} {slowo}, łączna wartość {formatuj_kwote(wartosc)} zł.</b>"
+        else:
+            tresc = (
+                "<b>SPIS WYKONANY, NIC NIE BYŁO DO WYMIENIENIA</b> "
+                f"(wartość {formatuj_kwote(wartosc)} zł)."
+            )
+
+        ostrzezenie = QLabel(
+            f"{tresc}<br>Zapis jest NIEODWRACALNY — program nie ma funkcji "
+            "cofającej zapisany remanent."
+        )
+        ostrzezenie.setWordWrap(True)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok
+        )
+        przyciski.button(QDialogButtonBox.StandardButton.Ok).setText("Zapisz remanent")
+        przyciski.button(QDialogButtonBox.StandardButton.Cancel).setText("Anuluj")
+        przyciski.button(QDialogButtonBox.StandardButton.Cancel).setDefault(True)
+        przyciski.button(QDialogButtonBox.StandardButton.Cancel).setFocus()
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(ostrzezenie)
+        uklad.addWidget(przyciski)
+
+
+class _RemanentPoczatkowyDialog(QDialog):
+    """Formularz remanentu początkowego —
+    data spisu + POZYCJE spisu z natury, wzorem `kreator_faktury`.
+    Trzy stany, te same co domena (`kpir.model.zapisz_pozycje_
+    remanentu`) i CLI (`__main__._polecenie_kpir_remanent`) — ekran nie
+    wolno mówić mniej niż CLI, tak samo jak CLI nie wolno mówić mniej
+    niż domena:
+
+    * pozycje wpisane w tabeli — itemised;
+    * checkbox „Spis wykonany — nic nie było do wymienienia” zaznaczony
+      — jawna deklaracja pustego spisu (`[]`), NIGDY domyślna: zaczyna
+      odznaczony, a zaznaczenie wyłącza tabelę pozycji (`_synchronizuj_
+      stan_pozycji`), więc obu stanów naraz nie da się wpisać;
+    * żadne z powyższych — odmowa (`_sprobuj_zatwierdzic`) z sentencją
+      nazywającą brak, zamiast cichego zapisu pustego formularza.
+
+    Nie proponuje wartości z remanentu końcowego roku poprzedniego —
+    jak dawniej: dwa niezależne spisy, właściciel wpisuje własne dane."""
+
+    def __init__(self, rok: int, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(f"Remanent początkowy {rok}")
+        self._pozycje_wynik: list[PozycjaRemanentu] = []
+
+        self._data_spisu = QDateEdit(QDate(rok, 1, 1))
+        self._data_spisu.setCalendarPopup(True)
+
+        formularz = QFormLayout()
+        formularz.addRow("Data spisu:", self._data_spisu)
+
+        self._tabela_pozycji = _nowa_tabela_pozycji_remanentu()
+        self._przycisk_dodaj_pozycje = QPushButton("Dodaj pozycję")
+        self._przycisk_usun_pozycje = QPushButton("Usuń zaznaczoną pozycję")
+        pasek_pozycji = QHBoxLayout()
+        pasek_pozycji.addWidget(self._przycisk_dodaj_pozycje)
+        pasek_pozycji.addWidget(self._przycisk_usun_pozycje)
+        pasek_pozycji.addStretch()
+
+        self._pole_spis_pusty = QCheckBox(
+            "Spis wykonany — nic nie było do wymienienia"
+        )
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok
+        )
+        przyciski.button(QDialogButtonBox.StandardButton.Ok).setText("Zapisz remanent")
+        przyciski.button(QDialogButtonBox.StandardButton.Cancel).setText("Anuluj")
+        przyciski.accepted.connect(self._sprobuj_zatwierdzic)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(
+            QLabel(
+                "Remanent początkowy staje się pozycją nr 1 księgi tego roku — "
+                "nieodwracalną tak samo jak zamknięcie miesiąca. Spis z natury "
+                "wymienia towary, nie samą sumę (art. 24 ust. 2 ustawy o PIT)."
+            )
+        )
+        uklad.addLayout(formularz)
+        uklad.addLayout(pasek_pozycji)
+        uklad.addWidget(self._tabela_pozycji)
+        uklad.addWidget(self._pole_spis_pusty)
+        uklad.addWidget(przyciski)
+
+        self._przycisk_dodaj_pozycje.clicked.connect(
+            lambda: _dodaj_wiersz_pozycji_remanentu(self._tabela_pozycji)
+        )
+        self._przycisk_usun_pozycje.clicked.connect(
+            lambda: _usun_zaznaczony_wiersz(self._tabela_pozycji)
+        )
+        self._tabela_pozycji.itemChanged.connect(self._pozycja_zmieniona)
+        self._pole_spis_pusty.toggled.connect(self._synchronizuj_stan_pozycji)
+
+        _dodaj_wiersz_pozycji_remanentu(self._tabela_pozycji)  # pierwsza pozycja od razu
+
+    def _pozycja_zmieniona(self, item: QTableWidgetItem) -> None:
+        if item.column() in (_INDEKS_REM_ILOSC, _INDEKS_REM_CENA):
+            _odswiez_wartosc_obliczona(self._tabela_pozycji, item.row())
+
+    def _synchronizuj_stan_pozycji(self, zaznaczone: bool) -> None:
+        """Zaznaczenie „spis pusty” wyłącza tabelę pozycji (nie tylko
+        WALIDUJE ich brak, żeby ekran STRUKTURALNIE nie pozwolił na
+        oba stany naraz — sprzeczność, którą CLI musi dopiero
+        odrzucić, tu w ogóle się nie da wpisać)."""
+        self._tabela_pozycji.setEnabled(not zaznaczone)
+        self._przycisk_dodaj_pozycje.setEnabled(not zaznaczone)
+        self._przycisk_usun_pozycje.setEnabled(not zaznaczone)
+
+    def _sprobuj_zatwierdzic(self) -> None:
+        if self._pole_spis_pusty.isChecked():
+            self._pozycje_wynik = []
+            self.accept()
+            return
+        try:
+            pozycje = _zbierz_pozycje_remanentu(self._tabela_pozycji)
+        except NieprawidlowaKwotaError as e:
+            QMessageBox.warning(self, "Nieprawidłowa wartość", str(e))
+            return
+        except _NiezgodnoscZArkuszemError as e:
+            QMessageBox.warning(self, "Niezgodność z arkuszem", str(e))
+            return
+        if not pozycje:
+            QMessageBox.warning(
+                self,
+                "Brak pozycji",
+                "Podaj co najmniej jedną pozycję spisu albo zaznacz „Spis "
+                "wykonany — nic nie było do wymienienia”. Spis z natury "
+                "wymienia towary, nie samą sumę (art. 24 ust. 2 ustawy o "
+                "PIT) — remanent bez żadnego z nich nie jest sporządzonym "
+                "spisem.",
+            )
+            return
+        self._pozycje_wynik = pozycje
+        self.accept()
+
+    def data_spisu(self):
+        return self._data_spisu.date().toPython()
+
+    def pozycje(self) -> list[PozycjaRemanentu]:
+        """Puste `[]` dla „spis pusty” (jawnie, nie `None` — patrz
+        `kpir.model.zapisz_pozycje_remanentu`, trzy stany), niepusta
+        lista dla spisu z pozycjami. Wołane WYŁĄCZNIE po `exec ==
+        Accepted`, więc `_sprobuj_zatwierdzic` już ustawiła wynik."""
+        return self._pozycje_wynik
+
+    def wartosc(self):
+        """Suma `PozycjaRemanentu.wartosc` (policzona w dataclassie —
+        patrz jej docstring) dla spisu z pozycjami; `parsuj_kwote("0")`
+        dla „spis pusty” (ten sam parser co reszta ekranu, bez
+        konstruowania `Decimal` wprost — reguła 3)."""
+        if self._pole_spis_pusty.isChecked():
+            return parsuj_kwote("0")
+        return sum(pozycja.wartosc for pozycja in self._pozycje_wynik)
+
+
+class _RemanentKoncowyDialog(QDialog):
+    """Formularz remanentu końcowego — POZYCJE
+    spisu z natury na 31.12, wzorem `_RemanentPoczatkowyDialog` wyżej
+    (ten sam trzystanowy wzorzec, patrz jej docstring). Data nie jest
+    polem: `kpir.zamkniecie_roku.zapisz_remanent_koncowy` odmawia
+    wszystkiego poza 31.12 tego roku, więc pole wyboru daty byłoby
+    ozdobą, która w 364 dniach na 365 kończy się błędem po kliknięciu.
+
+    Odmowa (brak pozycji i brak „spis pusty”) dodatkowo nazywa to, czego
+    remanentu początkowego nie musi: spisu na 31.12 nie da się sporządzić
+    wstecz, więc brak wyboru dziś nie jest czymś do uzupełnienia jutro
+    na TĘ samą datę."""
+
+    def __init__(self, rok: int, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(f"Remanent końcowy {rok}")
+        self._pozycje_wynik: list[PozycjaRemanentu] = []
+
+        formularz = QFormLayout()
+        formularz.addRow("Data spisu:", QLabel(f"31.12.{rok} (jedyna dopuszczalna)"))
+
+        self._tabela_pozycji = _nowa_tabela_pozycji_remanentu()
+        self._przycisk_dodaj_pozycje = QPushButton("Dodaj pozycję")
+        self._przycisk_usun_pozycje = QPushButton("Usuń zaznaczoną pozycję")
+        pasek_pozycji = QHBoxLayout()
+        pasek_pozycji.addWidget(self._przycisk_dodaj_pozycje)
+        pasek_pozycji.addWidget(self._przycisk_usun_pozycje)
+        pasek_pozycji.addStretch()
+
+        self._pole_spis_pusty = QCheckBox(
+            "Spis wykonany — nic nie było do wymienienia"
+        )
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok
+        )
+        przyciski.button(QDialogButtonBox.StandardButton.Ok).setText("Zapisz remanent")
+        przyciski.button(QDialogButtonBox.StandardButton.Cancel).setText("Anuluj")
+        przyciski.accepted.connect(self._sprobuj_zatwierdzic)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(
+            QLabel(
+                "Remanent końcowy koryguje dochód roczny (art. 24 ust. 2 "
+                "ustawy o PIT) i jest warunkiem zamknięcia roku. Spis z "
+                "natury wymienia towary, nie samą sumę."
+            )
+        )
+        uklad.addLayout(formularz)
+        uklad.addLayout(pasek_pozycji)
+        uklad.addWidget(self._tabela_pozycji)
+        uklad.addWidget(self._pole_spis_pusty)
+        uklad.addWidget(przyciski)
+
+        self._przycisk_dodaj_pozycje.clicked.connect(
+            lambda: _dodaj_wiersz_pozycji_remanentu(self._tabela_pozycji)
+        )
+        self._przycisk_usun_pozycje.clicked.connect(
+            lambda: _usun_zaznaczony_wiersz(self._tabela_pozycji)
+        )
+        self._tabela_pozycji.itemChanged.connect(self._pozycja_zmieniona)
+        self._pole_spis_pusty.toggled.connect(self._synchronizuj_stan_pozycji)
+
+        _dodaj_wiersz_pozycji_remanentu(self._tabela_pozycji)
+
+    def _pozycja_zmieniona(self, item: QTableWidgetItem) -> None:
+        """Patrz `_RemanentPoczatkowyDialog._pozycja_zmieniona` — ten sam wzorzec."""
+        if item.column() in (_INDEKS_REM_ILOSC, _INDEKS_REM_CENA):
+            _odswiez_wartosc_obliczona(self._tabela_pozycji, item.row())
+
+    def _synchronizuj_stan_pozycji(self, zaznaczone: bool) -> None:
+        """Patrz `_RemanentPoczatkowyDialog._synchronizuj_stan_pozycji` — ten sam wzorzec."""
+        self._tabela_pozycji.setEnabled(not zaznaczone)
+        self._przycisk_dodaj_pozycje.setEnabled(not zaznaczone)
+        self._przycisk_usun_pozycje.setEnabled(not zaznaczone)
+
+    def _sprobuj_zatwierdzic(self) -> None:
+        if self._pole_spis_pusty.isChecked():
+            self._pozycje_wynik = []
+            self.accept()
+            return
+        try:
+            pozycje = _zbierz_pozycje_remanentu(self._tabela_pozycji)
+        except NieprawidlowaKwotaError as e:
+            QMessageBox.warning(self, "Nieprawidłowa wartość", str(e))
+            return
+        except _NiezgodnoscZArkuszemError as e:
+            QMessageBox.warning(self, "Niezgodność z arkuszem", str(e))
+            return
+        if not pozycje:
+            QMessageBox.warning(
+                self,
+                "Brak pozycji",
+                "Podaj co najmniej jedną pozycję spisu albo zaznacz „Spis "
+                "wykonany — nic nie było do wymienienia”. Spis na 31.12 nie "
+                "da się sporządzić wstecz — remanent bez żadnego z nich nie "
+                "jest spisem sporządzonym na tę datę (art. 24 ust. 2 ustawy "
+                "o PIT: spis wymienia towary, nie samą sumę).",
+            )
+            return
+        self._pozycje_wynik = pozycje
+        self.accept()
+
+    def pozycje(self) -> list[PozycjaRemanentu]:
+        """Patrz `_RemanentPoczatkowyDialog.pozycje` — ten sam wzorzec."""
+        return self._pozycje_wynik
+
+    def wartosc(self):
+        """Patrz `_RemanentPoczatkowyDialog.wartosc` — ten sam wzorzec."""
+        if self._pole_spis_pusty.isChecked():
+            return parsuj_kwote("0")
+        return sum(pozycja.wartosc for pozycja in self._pozycje_wynik)
+
+
+class EkranZamkniecia(QWidget):
+    def __init__(
+        self, cfg: Konfiguracja, watek: WatekBazy, stan: StanAplikacji, parent=None
+    ) -> None:
+        super().__init__(parent)
+        self._cfg = cfg
+        self._watek = watek
+        self._stan = stan
+        self._kontekst = PowlokaEkranu(
+            self, watek, cfg.firma_nip, self._podmiot_zmieniony
+        )
+        self._stan_miesiaca: StanRozliczenia | None = None
+        self._gotowosc_roku: GotowoscRoku | None = None
+
+        # `naglowek_ekranu` zamiast `<h2>`.
+        self._naglowek = naglowek_ekranu("Zamknięcia")
+
+        # --- Sekcja: zamknięcie miesiąca ---
+        # rola `naglowek-karty` zamiast surowego
+        # `<b>...</b>` — ten sam wzorzec podtytułu sekcji co reszta
+        # programu (`powloka.py`, `pulpit.py`...), dostaje kolor i rozmiar
+        # z arkusza, nie tylko domyślne pogrubienie Qt.
+        self._etykieta_miesiac = QLabel("Zamknięcie miesiąca")
+        self._etykieta_miesiac.setProperty("rola", "naglowek-karty")
+        self._selektor_miesiaca = QComboBox()
+        self._selektor_miesiaca.currentTextChanged.connect(self._miesiac_wybrany)
+
+        self._tabela_miesiac = QTableWidget(0, len(_KOLUMNY_MIESIAC))
+        self._tabela_miesiac.setHorizontalHeaderLabels(_KOLUMNY_MIESIAC)
+        zastosuj_wyglad_tabeli(self._tabela_miesiac)
+        # Ta tabela jest listą kroków do PRZECZYTANIA, nie do wybrania —
+        # `zastosuj_wyglad_tabeli` włącza zaznaczenie wiersza jako wygląd
+        # wspólny, tu wracamy do braku zaznaczenia, jak przed
+        # ujednoliceniem wyglądu.
+        self._tabela_miesiac.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
+        naglowek_miesiac = self._tabela_miesiac.horizontalHeader()
+        naglowek_miesiac.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        naglowek_miesiac.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        naglowek_miesiac.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+
+        # Weryfikacja bram: rok bez żadnego wpisu KPIR (`_pokaz_miesiace`
+        # z pustą listą) pokazywał szare zdanie NAD
+        # wielką pustą tabelą. Teraz ten jeden,
+        # PRAWDZIWIE potwierdzony pusty stan dostaje `PustyStan` zamiast
+        # tabeli. Stan neutralny/ładowanie/przełączenie podmiotu zawsze
+        # wraca do tabeli — `PustyStan` tylko gdy backend faktycznie
+        # potwierdził brak miesięcy.
+        self._pusty_stan_miesiac = PustyStan(stan=STAN_INFORMACJA, ilustracja="pusty-dokumenty")
+        self._stos_miesiac = QStackedWidget()
+        self._stos_miesiac.addWidget(self._tabela_miesiac)
+        self._stos_miesiac.addWidget(self._pusty_stan_miesiac)
+
+        self._werdykt_miesiac = QLabel()
+        self._werdykt_miesiac.setWordWrap(True)
+
+        self._przycisk_zamknij_miesiac = QPushButton("Zamknij miesiąc")
+        self._przycisk_zamknij_miesiac.setEnabled(False)
+        self._przycisk_zamknij_miesiac.clicked.connect(self._zamknij_miesiac)
+
+        self._przycisk_mimo_ostrzezen = QPushButton("Zamknij mimo ostrzeżeń…")
+        self._przycisk_mimo_ostrzezen.setVisible(False)
+        self._przycisk_mimo_ostrzezen.clicked.connect(self._zamknij_miesiac_mimo_ostrzezen)
+
+        pasek_miesiac = QHBoxLayout()
+        pasek_miesiac.addWidget(QLabel("Miesiąc:"))
+        pasek_miesiac.addWidget(self._selektor_miesiaca)
+        pasek_miesiac.addStretch()
+        pasek_miesiac.addWidget(self._przycisk_mimo_ostrzezen)
+        pasek_miesiac.addWidget(self._przycisk_zamknij_miesiac)
+
+        # --- Sekcja: zamknięcie roku ---
+        # jak wyżej — rola zamiast surowego `<b>`.
+        self._etykieta_rok = QLabel("Zamknięcie roku")
+        self._etykieta_rok.setProperty("rola", "naglowek-karty")
+        self._tabela_rok = QTableWidget(0, len(_KOLUMNY_ROK))
+        self._tabela_rok.setHorizontalHeaderLabels(_KOLUMNY_ROK)
+        zastosuj_wyglad_tabeli(self._tabela_rok)
+        self._tabela_rok.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
+        naglowek_rok = self._tabela_rok.horizontalHeader()
+        naglowek_rok.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        naglowek_rok.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+
+        self._werdykt_rok = QLabel()
+        self._werdykt_rok.setWordWrap(True)
+
+        self._przycisk_remanent_poczatkowy = QPushButton("Wpisz remanent początkowy…")
+        self._przycisk_remanent_poczatkowy.setEnabled(False)
+        self._przycisk_remanent_poczatkowy.clicked.connect(
+            self._wpisz_remanent_poczatkowy
+        )
+
+        self._przycisk_remanent_koncowy = QPushButton("Wpisz remanent końcowy…")
+        self._przycisk_remanent_koncowy.setEnabled(False)
+        self._przycisk_remanent_koncowy.clicked.connect(self._wpisz_remanent_koncowy)
+
+        self._przycisk_zamknij_rok = QPushButton("Zamknij rok")
+        self._przycisk_zamknij_rok.setEnabled(False)
+        self._przycisk_zamknij_rok.clicked.connect(self._zamknij_rok)
+        # JEDEN przycisk pierwszorzędny na ekran —
+        # zamknięcie roku jest celem końcowym całego ekranu (zamykanie
+        # kolejnych miesięcy prowadzi właśnie do niego), więc to on, nie
+        # „Zamknij miesiąc" (krok pośredni, powtarzalny dwanaście razy).
+        self._przycisk_zamknij_rok.setProperty("rola", "glowny")
+
+        pasek_rok = QHBoxLayout()
+        pasek_rok.addWidget(self._przycisk_remanent_poczatkowy)
+        pasek_rok.addWidget(self._przycisk_remanent_koncowy)
+        pasek_rok.addStretch()
+        pasek_rok.addWidget(self._przycisk_zamknij_rok)
+
+        self._przycisk_odswiez = QPushButton("Odśwież")
+        self._przycisk_odswiez.clicked.connect(self.odswiez)
+
+        # (dług wysokości z pomiaru fundamentu): przy oknie
+        # 1180x820 stos ekranów dostaje ~681 px, a suma sekcji tego
+        # ekranu mierzy
+        # więcej. Zawartość idzie więc w `QScrollArea`, tym samym wzorcem
+        # co `podatki.py` (komentarz tamże: "Bez przewijania QFormLayout
+        # zgniata rubryki... Zawartość idzie więc w QScrollArea, a nie
+        # wprost w widget") — TREŚĆ zostaje w całości, tylko dostępna
+        # przewijaniem, gdy okno jest niższe niż suma sekcji.
+        uklad_zewnetrzny = QVBoxLayout(self)
+        uklad_zewnetrzny.setContentsMargins(0, 0, 0, 0)
+        przewijanie = QScrollArea()
+        przewijanie.setWidgetResizable(True)
+        przewijanie.setFrameShape(QScrollArea.Shape.NoFrame)
+        wnetrze = QWidget()
+        przewijanie.setWidget(wnetrze)
+        uklad_zewnetrzny.addWidget(przewijanie)
+
+        uklad = QVBoxLayout(wnetrze)
+        uklad.addWidget(self._naglowek)
+        uklad.addWidget(self._etykieta_miesiac)
+        uklad.addLayout(pasek_miesiac)
+        uklad.addWidget(self._stos_miesiac)
+        uklad.addWidget(self._werdykt_miesiac)
+        uklad.addWidget(self._etykieta_rok)
+        uklad.addWidget(self._tabela_rok)
+        uklad.addWidget(self._werdykt_rok)
+        uklad.addLayout(pasek_rok)
+        uklad.addWidget(self._przycisk_odswiez)
+        uklad.addStretch()
+
+        # wzorem `bank.py`. Rodzic jest `self` (żyje tak
+        # długo, jak ekran) — patrz pułapka opisana przy `NakladkaZajetosci`
+        # w `powloka.py`.
+        self._zaslona = NakladkaZajetosci(self)
+
+        self._watek.wynik_gotowy.connect(self._wynik_gotowy)
+        router = self._watek.router_bledow
+        router.zarejestruj(_POL_MIESIACE_ROKU, self._blad)
+        router.zarejestruj(_POL_STAN_MIESIACA, self._blad)
+        router.zarejestruj(_POL_ZAMKNIJ_MIESIAC, self._blad)
+        router.zarejestruj(_POL_GOTOWOSC_ROKU, self._blad)
+        router.zarejestruj(_POL_ZAMKNIJ_ROK, self._blad)
+        router.zarejestruj(_POL_REMANENT_POCZATKOWY, self._blad)
+        router.zarejestruj(_POL_REMANENT_KONCOWY, self._blad)
+
+    # --- pobieranie danych ---
+
+    def odswiez(self) -> None:
+        self._ustaw_zajety(True)
+        rok = self._stan.rok_podatkowy
+        self._kontekst.wyslij(
+            self._watek, _POL_MIESIACE_ROKU, polecenia.pobierz_miesiace_roku, rok
+        )
+        self._kontekst.wyslij(
+            self._watek, _POL_GOTOWOSC_ROKU, polecenia.pobierz_gotowosc_roku, rok
+        )
+
+    def _zaladuj_stan_miesiaca(self, okres: str) -> None:
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_STAN_MIESIACA,
+            polecenia.pobierz_stan_rozliczenia_miesiaca,
+            okres,
+        )
+
+    def _miesiac_wybrany(self, okres: str) -> None:
+        if not okres:
+            return
+        self._zaladuj_stan_miesiaca(okres)
+
+    def _podmiot_zmieniony(self, entity_id: str) -> None:
+        """Przełączenie podmiotu czyści widok NATYCHMIAST — inaczej pod
+        nazwą nowego podmiotu leżałyby przez chwilę zamknięcia
+        poprzedniego.
+
+        zlecenie w locie porzucone przez zmianę podmiotu
+        NIE dostanie już własnej odpowiedzi — bez jawnego zdjęcia tu,
+        zasłona zostałaby zawieszona na zawsze (innych ekranów,
+        świadomie NIE powielony)."""
+        self._zaslona.ukryj()
+        self._stan_miesiaca = None
+        self._gotowosc_roku = None
+        self._tabela_miesiac.setRowCount(0)
+        self._tabela_rok.setRowCount(0)
+        self._werdykt_miesiac.setText("")
+        self._werdykt_rok.setText("")
+        # Przełączenie podmiotu to stan NEUTRALNY, nie potwierdzony pusty —
+        # zawsze wraca do tabeli, nigdy do `PustyStan`.
+        self._stos_miesiac.setCurrentWidget(self._tabela_miesiac)
+        self._selektor_miesiaca.blockSignals(True)
+        self._selektor_miesiaca.clear()
+        self._selektor_miesiaca.blockSignals(False)
+        self._ustaw_stan_przyciskow()
+
+    # --- routing wyników ---
+
+    def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        if id_polecenia == _POL_MIESIACE_ROKU:
+            self._pokaz_miesiace(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_STAN_MIESIACA:
+            self._ustaw_zajety(False)
+            self._pokaz_stan_miesiaca(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_ZAMKNIJ_MIESIAC:
+            self._ustaw_zajety(False)
+            self._pokaz_wynik_zamkniecia_miesiaca(wynik)  # type: ignore[arg-type]
+            self.odswiez()
+        elif id_polecenia == _POL_GOTOWOSC_ROKU:
+            self._ustaw_zajety(False)
+            self._pokaz_gotowosc_roku(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_ZAMKNIJ_ROK:
+            self._ustaw_zajety(False)
+            self._pokaz_wynik_zamkniecia_roku(wynik)  # type: ignore[arg-type]
+            self.odswiez()
+        elif id_polecenia == _POL_REMANENT_POCZATKOWY:
+            self._ustaw_zajety(False)
+            self._pokaz_wynik_remanentu_poczatkowego(wynik)  # type: ignore[arg-type]
+            self.odswiez()
+        elif id_polecenia == _POL_REMANENT_KONCOWY:
+            self._ustaw_zajety(False)
+            self._pokaz_wynik_remanentu_koncowego(wynik)  # type: ignore[arg-type]
+            self.odswiez()
+
+    def _pokaz_wynik_zamkniecia_miesiaca(self, sciezki: list[Path]) -> None:
+        QMessageBox.information(
+            self,
+            "Miesiąc zamknięty",
+            "Zamknięcie zapisane. Wyeksportowano: " + ", ".join(str(p) for p in sciezki),
+        )
+
+    def _pokaz_wynik_zamkniecia_roku(self, wynik: WynikZamknieciaRokuIEksportu) -> None:
+        QMessageBox.information(
+            self, "Rok zamknięty", f"Zamknięcie zapisane: rok {wynik.rok}."
+        )
+
+    def _pokaz_wynik_remanentu_poczatkowego(self, wynik: WynikRemanentu) -> None:
+        QMessageBox.information(
+            self,
+            "Remanent zapisany",
+            "Remanent początkowy zapisany jako pozycja nr 1 księgi. "
+            "Wyeksportowano: " + ", ".join(str(p) for p in wynik.eksport),
+        )
+
+    def _pokaz_wynik_remanentu_koncowego(self, wynik: WynikRemanentuKoncowego) -> None:
+        QMessageBox.information(
+            self,
+            "Remanent zapisany",
+            "Remanent końcowy zapisany. Wyeksportowano: "
+            + ", ".join(str(p) for p in wynik.eksport),
+        )
+
+    def _pokaz_miesiace(self, miesiace: list[str]) -> None:
+        self._ustaw_zajety(False)
+        biezacy = self._selektor_miesiaca.currentText()
+        self._selektor_miesiaca.blockSignals(True)
+        self._selektor_miesiaca.clear()
+        self._selektor_miesiaca.addItems(miesiace)
+        self._selektor_miesiaca.blockSignals(False)
+        if not miesiace:
+            # Stan „pusty pierwotny" — rok nie ma
+            # JESZCZE żadnego wpisu KPIR, nie jest to błąd odczytu. Backend
+            # POTWIERDZIŁ brak miesięcy, więc to prawdziwy `PustyStan`, nie
+            # tylko zdanie nad wielką pustą tabelą.
+            self._stan_miesiaca = None
+            self._tabela_miesiac.setRowCount(0)
+            self._werdykt_miesiac.setText("")
+            self._pusty_stan_miesiac.ustaw(
+                STAN_INFORMACJA,
+                "pusty-dokumenty",
+                naglowek=(
+                    f"Rok {self._stan.rok_podatkowy} nie ma jeszcze żadnych "
+                    "wpisów KPIR — nie ma czego zamykać."
+                ),
+            )
+            self._stos_miesiac.setCurrentWidget(self._pusty_stan_miesiac)
+            self._ustaw_stan_przyciskow()
+            return
+        self._stos_miesiac.setCurrentWidget(self._tabela_miesiac)
+        # Domyślnie ostatni miesiąc księgi — to on jest zwykle otwarty i
+        # to jego zamknięcie właściciel sprawdza najczęściej (kontrakt,
+        # makieta `13`: „Sierpień" — jedyny otwarty — jest tym z akcją).
+        docelowy = biezacy if biezacy in miesiace else miesiace[-1]
+        indeks = self._selektor_miesiaca.findText(docelowy)
+        if indeks >= 0:
+            self._selektor_miesiaca.setCurrentIndex(indeks)
+        self._zaladuj_stan_miesiaca(docelowy)
+
+    def _pokaz_stan_miesiaca(self, stan: StanRozliczenia) -> None:
+        self._stan_miesiaca = stan
+        self._tabela_miesiac.setRowCount(len(stan.kroki))
+        for wiersz, krok in enumerate(stan.kroki):
+            self._tabela_miesiac.setItem(
+                wiersz, 0, QTableWidgetItem(f"{krok.numer}. {krok.nazwa}")
+            )
+            self._tabela_miesiac.setItem(wiersz, 1, QTableWidgetItem(krok.status))
+            self._tabela_miesiac.setItem(
+                wiersz, 2, QTableWidgetItem(krok.powod_blokady)
+            )
+
+        if stan.zamkniety:
+            self._werdykt_miesiac.setText(f"Miesiąc {stan.okres} jest już zamknięty.")
+        elif stan.poza_zakresem_ksiegi:
+            self._werdykt_miesiac.setText(
+                "Miesiąc poza zakresem prowadzonej księgi — zamknięcie nie "
+                "dotyczy tego okresu."
+            )
+        elif stan.mozna_zamknac:
+            self._werdykt_miesiac.setText("Wszystkie warunki spełnione.")
+        else:
+            self._werdykt_miesiac.setText(stan.powod_odmowy_zamkniecia)
+
+        self._ustaw_stan_przyciskow()
+
+    def _pokaz_gotowosc_roku(self, gotowosc: GotowoscRoku) -> None:
+        self._gotowosc_roku = gotowosc
+        wiersze = [
+            (
+                "Remanent początkowy",
+                f"{gotowosc.remanent_poczatkowy_tekst} zł"
+                if gotowosc.remanent_poczatkowy_obecny
+                else "Brak",
+            ),
+            (
+                "Remanent końcowy",
+                f"{gotowosc.remanent_koncowy_tekst} zł"
+                if gotowosc.remanent_koncowy_obecny
+                else "Brak",
+            ),
+        ] + [
+            (f"Miesiąc {okres}", "Zamknięty" if zamkniety else "Otwarty")
+            for okres, zamkniety in gotowosc.miesiace
+        ]
+        self._tabela_rok.setRowCount(len(wiersze))
+        for wiersz, (warunek, stan_tekst) in enumerate(wiersze):
+            self._tabela_rok.setItem(wiersz, 0, QTableWidgetItem(warunek))
+            self._tabela_rok.setItem(wiersz, 1, QTableWidgetItem(stan_tekst))
+
+        if gotowosc.zamkniety:
+            self._werdykt_rok.setText(f"Rok {gotowosc.rok} jest już zamknięty.")
+        elif gotowosc.powod_niekompletnosci:
+            self._werdykt_rok.setText(gotowosc.powod_niekompletnosci)
+        elif gotowosc.powod_niegotowosci:
+            self._werdykt_rok.setText(gotowosc.powod_niegotowosci)
+        elif gotowosc.mozna_zamknac:
+            self._werdykt_rok.setText("Wszystkie warunki spełnione.")
+
+        self._ustaw_stan_przyciskow()
+
+    def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        #: `_wynik_gotowy` wyżej ma tę zapadkę, `_blad` jej nie
+        # miała — błąd zaległego zlecenia (z podmiotu, który właściciel
+        # już opuścił) pokazywałby okno komunikatu opisujące podmiot,
+        # który nie jest już na ekranie.
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        self._ustaw_zajety(False)
+        pokaz_blad_domenowy(self, wyjatek)
+
+    # --- stan przycisków ---
+
+    def _ustaw_stan_przyciskow(self, zajety: bool = False) -> None:
+        stan = self._stan_miesiaca
+        mozna_miesiac = (
+            not zajety
+            and stan is not None
+            and not stan.zamkniety
+            and not stan.poza_zakresem_ksiegi
+            and stan.mozna_zamknac
+        )
+        self._przycisk_zamknij_miesiac.setEnabled(mozna_miesiac)
+        self._przycisk_zamknij_miesiac.setToolTip(
+            "" if mozna_miesiac or stan is None else stan.powod_odmowy_zamkniecia
+        )
+
+        # Furtka pokazuje się WYŁĄCZNIE, gdy WSZYSTKIE blokujące problemy
+        # są obchodzalne — patrz docstring modułu.
+        blokujace = (
+            tuple(p for p in stan.problemy if p.blokuje_zamkniecie) if stan else ()
+        )
+        furtka_widoczna = (
+            not zajety
+            and stan is not None
+            and not stan.zamkniety
+            and not stan.poza_zakresem_ksiegi
+            and not stan.mozna_zamknac
+            and bool(blokujace)
+            and all(p.obchodzalna for p in blokujace)
+        )
+        self._przycisk_mimo_ostrzezen.setVisible(furtka_widoczna)
+        self._przycisk_mimo_ostrzezen.setEnabled(furtka_widoczna)
+
+        gotowosc = self._gotowosc_roku
+        mozna_rok = not zajety and gotowosc is not None and gotowosc.mozna_zamknac
+        self._przycisk_zamknij_rok.setEnabled(mozna_rok)
+        powod_rok = ""
+        if gotowosc is not None and not mozna_rok:
+            powod_rok = (
+                gotowosc.powod_niekompletnosci
+                or gotowosc.powod_niegotowosci
+                or ("Rok jest już zamknięty." if gotowosc.zamkniety else "")
+            )
+        self._przycisk_zamknij_rok.setToolTip(powod_rok)
+
+        # Bramka na formularz remanentu — widoczna PRZED kliknięciem, ta
+        # sama zasada co reszta ekranu. Rok zamknięty
+        # ma OBA remanenty z definicji (`waliduj_kompletnosc_roku`
+        # sprawdza je jako warunek zamknięcia), więc gałąź „już jest" niżej
+        # pokrywa też przypadek zamkniętego roku bez osobnego sprawdzenia —
+        # nie ma stanu „zamknięty, a remanentu brak".
+        mozna_poczatkowy = (
+            not zajety
+            and gotowosc is not None
+            and not gotowosc.remanent_poczatkowy_obecny
+            and not gotowosc.remanent_poczatkowy_blokada
+        )
+        self._przycisk_remanent_poczatkowy.setEnabled(mozna_poczatkowy)
+        powod_poczatkowy = ""
+        if gotowosc is not None and not mozna_poczatkowy:
+            if gotowosc.remanent_poczatkowy_obecny:
+                powod_poczatkowy = (
+                    f"Remanent początkowy dla roku {gotowosc.rok} już jest zapisany "
+                    "— zmiana wymaga storna, nie edycji."
+                )
+            else:
+                powod_poczatkowy = gotowosc.remanent_poczatkowy_blokada
+        self._przycisk_remanent_poczatkowy.setToolTip(powod_poczatkowy)
+
+        mozna_koncowy = (
+            not zajety
+            and gotowosc is not None
+            and gotowosc.remanent_poczatkowy_obecny
+            and not gotowosc.remanent_koncowy_obecny
+        )
+        self._przycisk_remanent_koncowy.setEnabled(mozna_koncowy)
+        powod_koncowy = ""
+        if gotowosc is not None and not mozna_koncowy:
+            if gotowosc.remanent_koncowy_obecny:
+                powod_koncowy = (
+                    f"Remanent końcowy dla roku {gotowosc.rok} już jest zapisany "
+                    "— zmiana wymaga storna, nie edycji."
+                )
+            elif not gotowosc.remanent_poczatkowy_obecny:
+                powod_koncowy = (
+                    "Brak remanentu początkowego — musi być wpisany jako pierwszy."
+                )
+        self._przycisk_remanent_koncowy.setToolTip(powod_koncowy)
+
+        self._przycisk_odswiez.setEnabled(not zajety)
+        self._selektor_miesiaca.setEnabled(not zajety)
+
+    def _ustaw_zajety(self, zajety: bool) -> None:
+        self._ustaw_stan_przyciskow(zajety)
+        if zajety:
+            self._zaslona.pokaz("Wczytywanie danych…")
+        else:
+            self._zaslona.ukryj()
+
+    # --- akcje ---
+
+    def _stan_zgodny_z_selektorem(self, stan: StanRozliczenia) -> bool:
+        """`self._stan_miesiaca` bywa przez chwilę nieaktualny względem
+        selektora — odpowiedź wciąż w drodze może dotyczyć innego
+        miesiąca niż ten, który właściciel już wybrał. Zamknięcie
+        jest nieodwracalne, więc przy niezgodności program odmawia,
+        zamiast zgadywać, który miesiąc był naprawdę zamierzony."""
+        wybrany = self._selektor_miesiaca.currentText()
+        if stan.okres == wybrany:
+            return True
+        QMessageBox.warning(
+            self,
+            "Dane nieaktualne",
+            f"Wybrany jest miesiąc {wybrany}, ale wczytane dane dotyczą "
+            f"jeszcze miesiąca {stan.okres}. Odczekaj na odświeżenie "
+            "danych i spróbuj ponownie.",
+        )
+        return False
+
+    def _zamknij_miesiac(self) -> None:
+        stan = self._stan_miesiaca
+        if stan is None:
+            return
+        if not self._stan_zgodny_z_selektorem(stan):
+            return
+        dialog = _PotwierdzZamkniecieMiesiacaDialog(stan.okres, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZAMKNIJ_MIESIAC,
+            polecenia.zamknij_miesiac,
+            stan.okres,
+            opis=f"Zamknięcie miesiąca {stan.okres}.",
+        )
+
+    def _zamknij_miesiac_mimo_ostrzezen(self) -> None:
+        stan = self._stan_miesiaca
+        if stan is None:
+            return
+        if not self._stan_zgodny_z_selektorem(stan):
+            return
+        blokujace = tuple(p for p in stan.problemy if p.blokuje_zamkniecie)
+        dialog = _ZamknijMimoOstrzezenDialog(stan.okres, blokujace, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        uzasadnienie = dialog.uzasadnienie()
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZAMKNIJ_MIESIAC,
+            polecenia.zamknij_miesiac,
+            stan.okres,
+            mimo_ostrzezen=True,
+            uzasadnienie=uzasadnienie,
+            opis=f"Zamknięcie miesiąca {stan.okres} mimo ostrzeżeń.",
+        )
+
+    def _zamknij_rok(self) -> None:
+        gotowosc = self._gotowosc_roku
+        if gotowosc is None:
+            return
+        dialog = _PotwierdzZamkniecieRokuDialog(gotowosc.rok, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZAMKNIJ_ROK,
+            polecenia.zamknij_rok,
+            gotowosc.rok,
+            opis=f"Zamknięcie roku {gotowosc.rok}.",
+        )
+
+    def _wpisz_remanent_poczatkowy(self) -> None:
+        gotowosc = self._gotowosc_roku
+        if gotowosc is None:
+            return
+        dialog = _RemanentPoczatkowyDialog(gotowosc.rok, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        # `dialog.wartosc` nie parsuje już tekstu wprost (patrz jej
+        # docstring) — po `Accepted` jest bezpieczna do wywołania bez
+        # `try`, `_sprobuj_zatwierdzic` dialogu już przepuściła tylko
+        # poprawne dane.
+        pozycje = dialog.pozycje()
+        wartosc = dialog.wartosc()
+        potwierdzenie = _PotwierdzRemanentDialog(
+            f"Zapisz remanent początkowy {gotowosc.rok}", pozycje, wartosc, parent=self
+        )
+        if potwierdzenie.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_REMANENT_POCZATKOWY,
+            polecenia.zapisz_remanent_poczatkowy,
+            gotowosc.rok,
+            dialog.data_spisu(),
+            wartosc,
+            pozycje=pozycje,
+            opis=f"Remanent początkowy roku {gotowosc.rok}.",
+        )
+
+    def _wpisz_remanent_koncowy(self) -> None:
+        gotowosc = self._gotowosc_roku
+        if gotowosc is None:
+            return
+        dialog = _RemanentKoncowyDialog(gotowosc.rok, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        pozycje = dialog.pozycje()
+        wartosc = dialog.wartosc()
+        potwierdzenie = _PotwierdzRemanentDialog(
+            f"Zapisz remanent końcowy {gotowosc.rok}", pozycje, wartosc, parent=self
+        )
+        if potwierdzenie.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_REMANENT_KONCOWY,
+            polecenia.zapisz_remanent_koncowy,
+            gotowosc.rok,
+            date(gotowosc.rok, 12, 31),
+            wartosc,
+            pozycje=pozycje,
+            opis=f"Remanent końcowy roku {gotowosc.rok}.",
+        )

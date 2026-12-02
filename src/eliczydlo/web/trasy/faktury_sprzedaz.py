@@ -1,0 +1,749 @@
+"""Faktury sprzedaży (ekran `faktury_sprzedaz`): lista roku, szczegóły z
+akcjami księgowymi, PDF i przerwane wysyłki do KSeF.
+
+Lista pochodzi z `klienci.polecenia.pobierz_faktury_sprzedazy` —
+ten sam adapter co okno; WYBÓR toru (KPiR albo księgi handlowe liczące braki
+księgowania) robi adapter, strona go tylko woła. Kreator wystawienia
+faktury (trzy kroki: formularz, podsumowanie, wysłanie) jest niżej w tym
+samym pliku; pola żądania układa `web.formularz_faktury`.
+
+- „Dokończ księgowanie” (`dokoncz_ksiegowanie`) jest lokalne. Tor ksiąg
+  handlowych zakłada rozrachunek z odbiorcą, więc wymaga terminu płatności
+  z formularza, bez wartości domyślnej (reguła 5); tor KPiR terminu nie ma
+  gdzie zapisać i formularz go nie pokazuje.
+- „Zadekretuj” (`zadekretuj_fakture_sprzedazy`) to tor ksiąg handlowych:
+  konto przychodu i termin z formularza.
+- „Przerwane wysyłki”: próba wysyłki bez zakończenia blokuje fakturę, bo
+  program nie wie, czy dokument doszedł do KSeF. „Zapytaj KSeF”
+  (`rozstrzygnij_probe_ksef`) wymaga sieci, więc idzie WYŁĄCZNIE przez
+  kolejkę workera (rodzaj `ksef_rozstrzygnij_probe`; środowisko bierze
+  usługa z wiersza próby, nie z sesji). „Zapisz stan z aplikacji KSeF”
+  (`rozstrzygnij_probe_ksef_recznie`) jest lokalne i nieodwracalne: z
+  pisemnym potwierdzeniem, obowiązkowym uzasadnieniem i numerem KSeF
+  przy „doszła”.
+- PDF to GET z `pobieranie.odpowiedz_plikiem`; ścieżka z listy adaptera.
+- Kreator: (1) `GET /faktury-sprzedaz/nowa` — formularz, z jawnym
+  wznowieniem przerwanego szkicu (`pobierz_szkic_do_wznowienia`);
+  (2) `POST .../nowa/podsumowanie` — `podsumuj_fakture_z_formularza`
+  (sumy z modelu faktury, P_18A, ostrzeżenie art. 9a), bez rezerwacji
+  numeru i bez zapisu; (3) `POST .../nowa/wystaw` — pisemne potwierdzenie
+  (`WYSLIJ <ŚRODOWISKO> <NIP>`), zaznaczone potwierdzenie art. 9a, gdy
+  dotyczy, i ZLECENIE `faktura_wystaw` workerowi. Wysyłka do KSeF idzie
+  wyłącznie przez kolejkę; środowisko bierze trasa z sesji, nie z
+  formularza. Walidacja formularza (pola, daty, liczby) jest w
+  `klienci.formularze_faktury` i wychodzi w kroku 2 i 3, PRZED kolejką.
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import date
+from pathlib import Path
+from uuid import uuid4
+from typing import Any
+
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
+from fastapi.responses import Response
+from markupsafe import Markup
+
+from eliczydlo.faktury.model import STAWKI_DOPUSZCZONE
+from eliczydlo.klienci import polecenia
+from eliczydlo.klienci.formularze_faktury import BladFormularzaFakturyError
+from eliczydlo.rejestr_vat.model import OPISY_GTU
+from eliczydlo.uslugi import kolejka
+from eliczydlo.web import operacje
+from eliczydlo.web.ekrany import (
+    Ekran,
+    Kolumna,
+    dostepny,
+    lata_do_wyboru,
+    otworz,
+    rok_z_napisu,
+    sprawdz_potwierdzenie,
+    strona_ekranu,
+)
+from eliczydlo.web.ekrany_gui import TOR_KSIEGI_HANDLOWE
+from eliczydlo.web.komponenty import (
+    miesiac_z_zapytania,
+    nr_ksef_html,
+    plakietka_ksiegowania,
+    plakietka_statusu_sprzedazy,
+    w_miesiacu,
+    zakladki_miesiecy,
+)
+from eliczydlo.web.formularz_faktury import (
+    ETYKIETY_STAWEK,
+    ETYKIETY_TRYBOW,
+    TRYBY_VAT,
+    FormularzFaktury,
+    formularz_faktury,
+)
+from eliczydlo.web.formaty import kwota, tekst
+from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
+from eliczydlo.web.srodowisko_ksef import srodowisko_ksef
+from eliczydlo.web.strony import SZABLONY
+from eliczydlo.web.trasy.zadania import fragment_zadania
+from eliczydlo.web.wynik_operacji import data_iso, odpowiedz_operacji
+
+router = APIRouter()
+EKRAN = Ekran(
+    klucz="faktury_sprzedaz",
+    sciezka="/faktury-sprzedaz",
+    pokrywa=("kreator_faktury", "dialogi_faktury", "dialogi_ksef", "dialogi_proby_ksef"),
+)
+
+KOLUMNY = (
+    Kolumna("numer", "Numer"),
+    Kolumna("data", "Data wystawienia"),
+    Kolumna("kontrahent", "Kontrahent"),
+    Kolumna("nip", "NIP"),
+    Kolumna("brutto", "Brutto", liczba=True),
+    Kolumna("status", "Status"),
+    Kolumna("nr_ksef", "Nr KSeF"),
+    Kolumna("ksiegi", "Księgi"),
+)
+
+
+def widok_wiersza(w: Any, rok: str) -> dict[str, Any]:
+    """Wiersz listy jak w modelu okna (`gui/model_faktur.py`); numer jest
+    odnośnikiem do szczegółów (tekst komórki bez zmian)."""
+    return {
+        "numer": Markup('<a href="/faktury-sprzedaz/{}?rok={}">{}</a>').format(w.id, rok, w.numer),
+        "data": tekst(w.data_wystawienia),
+        "kontrahent": tekst(w.nabywca_nazwa),
+        "nip": tekst(w.nabywca_nip),
+        "brutto": kwota(w.brutto),
+        "status": plakietka_statusu_sprzedazy(w.status, w.status_opis),
+        "nr_ksef": nr_ksef_html(w.nr_ksef) if w.nr_ksef else tekst(w.nr_ksef),
+        "ksiegi": plakietka_ksiegowania(w.braki_ksiegowania),
+    }
+
+
+def _wiersz_faktury(kon: Any, faktura_id: int, rok: int | None = None) -> Any:
+    """Wiersz faktury z adaptera (lista roku); 404, gdy jej nie ma."""
+    lata = [rok] if rok is not None else [kon.rok_biezacy - i for i in range(5)]
+    for r in lata:
+        for w in polecenia.pobierz_faktury_sprzedazy(
+            kon.cfg, kon.conn, r, kontekst=kon.kontekst(f"faktura sprzedaży {faktura_id}")
+        ):
+            if w.id == faktura_id:
+                return w
+    raise HTTPException(status_code=404, detail="Nie ma takiej faktury sprzedaży.")
+
+
+def _rok_z_zapytania(request: Request, domyslny: int) -> int | None:
+    napis = request.query_params.get("rok")
+    return rok_z_napisu(napis, domyslny) if napis else None
+
+
+@router.get(EKRAN.sciezka)
+def faktury_sprzedaz(request: Request) -> Response:
+    with otworz(request, EKRAN) as kon:
+        rok = rok_z_napisu(request.query_params.get("rok"), kon.rok_biezacy)
+        miesiac = miesiac_z_zapytania(request.query_params.get("miesiac"))
+        wiersze = polecenia.pobierz_faktury_sprzedazy(
+            kon.cfg, kon.conn, rok, kontekst=kon.kontekst("faktury sprzedaży")
+        )
+        proby = polecenia.pobierz_otwarte_proby_ksef(kon.cfg, kon.conn, kontekst=kon.kontekst("przerwane wysyłki KSeF"))
+        widok = [widok_wiersza(w, str(rok)) for w in wiersze if w_miesiacu(w.data_wystawienia, miesiac)]
+        zakladki = zakladki_miesiecy([w.data_wystawienia for w in wiersze], EKRAN.sciezka, str(rok), miesiac)
+    return strona_ekranu(
+        request,
+        kon,
+        "faktury/sprzedaz.html",
+        {
+            "rok": str(rok),
+            "lata": lata_do_wyboru(kon.rok_biezacy, rok),
+            "kolumny": KOLUMNY,
+            "wiersze": widok,
+            "zakladki_miesiecy": zakladki,
+            "pusty": "Brak faktur sprzedaży w tym miesiącu." if miesiac else "Brak faktur sprzedaży w tym roku.",
+            "liczba": str(len(wiersze)),
+            "liczba_prob": str(len(proby)),
+        },
+    )
+
+
+@router.get("/faktury-sprzedaz/proby")
+def przerwane_wysylki(request: Request) -> Response:
+    with otworz(request, EKRAN) as kon:
+        proby = polecenia.pobierz_otwarte_proby_ksef(kon.cfg, kon.conn, kontekst=kon.kontekst("przerwane wysyłki KSeF"))
+        widok = [
+            {
+                "id": str(p["proba_id"]),
+                "faktura": f"{p['numer']} (status: {p['status_faktury']})",
+                "numer": p["numer"],
+                "srodowisko": p["srodowisko"],
+                "rozpoczeto": p["rozpoczeto_ts"],
+                "szczegoly": p["szczegoly"] or "",
+                "token_zapytaj": operacje.nowy_token(),
+                "token_zapisz": operacje.nowy_token(),
+                "fraza": fraza_stanu_recznego(p["numer"]),
+            }
+            for p in proby
+        ]
+    return strona_ekranu(request, kon, "faktury/proby.html", {"proby": widok})
+
+
+def fraza_stanu_recznego(numer: str) -> str:
+    """Pisemne potwierdzenie zapisu stanu z aplikacji KSeF (budowane z
+    numeru faktury po stronie serwera, nie z formularza)."""
+    return f"ZAPISZ STAN {numer}"
+
+
+def _proba(kon: Any, proba_id: int) -> Any | None:
+    """Otwarta próba o tym id albo `None` (nie ma jej albo została już
+    rozstrzygnięta). Powtórzony POST z tym samym tokenem trafia tu po
+    rozstrzygnięciu próby i ma dostać wynik pierwszego, a nie 404."""
+    for p in polecenia.pobierz_otwarte_proby_ksef(kon.cfg, kon.conn, kontekst=kon.kontekst("próba wysyłki KSeF")):
+        if p["proba_id"] == proba_id:
+            return p
+    return None
+
+
+_BRAK_PROBY = "Nie ma takiej otwartej próby wysyłki (może została już rozstrzygnięta)."
+
+
+@router.post("/faktury-sprzedaz/proby/{proba_id}/zapytaj")
+def zapytaj_ksef(request: Request, proba_id: int, token_operacji: str = Form("")) -> Response:
+    """Pytanie do KSeF o stan przerwanej wysyłki — wyłącznie przez worker."""
+    token = operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+        proba = _proba(kon, proba_id)
+        if proba is None:
+            istniejace = kolejka.stan(kon.conn, token)
+            if istniejace is None:
+                raise HTTPException(status_code=404, detail=_BRAK_PROBY)
+            return fragment_zadania(request, istniejace)
+        try:
+            zadanie = kolejka.zlec(
+                kon.conn,
+                token,
+                "ksef_rozstrzygnij_probe",
+                {"proba_id": proba_id},
+                kontekst=kon.kontekst(f"strona: zapytanie KSeF o przerwaną wysyłkę faktury {proba['numer']}"),
+            )
+        except kolejka.KolejkaError as blad:
+            status = 409 if isinstance(blad, kolejka.KonfliktTokenuError) else 400
+            return fragment_zadania(request, None, blad=str(blad), status=status)
+    return fragment_zadania(request, zadanie)
+
+
+@router.post("/faktury-sprzedaz/proby/{proba_id}/zapisz")
+def zapisz_stan_recznie(
+    request: Request,
+    proba_id: int,
+    token_operacji: str = Form(""),
+    stan: str = Form(""),
+    nr_ksef: str = Form(""),
+    uzasadnienie: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    if stan not in ("doszla", "nie_doszla"):
+        raise HTTPException(status_code=400, detail="Wybierz, czy faktura doszła do KSeF, czy nie.")
+    uzasadnienie = uzasadnienie.strip()
+    if not uzasadnienie:
+        raise HTTPException(
+            status_code=400, detail="Uzasadnienie jest obowiązkowe — puste pole oznacza odmowę zapisu."
+        )
+    numer_ksef = nr_ksef.strip() or None
+    if stan == "doszla" and numer_ksef is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Uznanie faktury za doszłą wymaga numeru KSeF widocznego w aplikacji KSeF.",
+        )
+    with otworz(request, EKRAN) as kon:
+        proba = _proba(kon, proba_id)
+        if proba is not None:
+            sprawdz_potwierdzenie(potwierdzenie, fraza_stanu_recznego(proba["numer"]))
+
+        def wykonaj() -> dict[str, Any]:
+            if proba is None:
+                raise LookupError(_BRAK_PROBY)
+            wynik = polecenia.rozstrzygnij_probe_ksef_recznie(
+                kon.cfg,
+                kon.conn,
+                proba_id,
+                kontekst=kon.kontekst(f"strona: ręczne rozstrzygnięcie przerwanej wysyłki faktury {proba['numer']}"),
+                doszla=stan == "doszla",
+                uzasadnienie=uzasadnienie,
+                nr_ksef=numer_ksef,
+            )
+            zdanie = (
+                f"Zapisano: faktura {proba['numer']} "
+                + ("DOSZŁA do KSeF" if stan == "doszla" else "NIE DOSZŁA do KSeF")
+                + ". Próba zamknięta."
+            )
+            ostrzezenia = list(wynik.rozstrzygniecie.ostrzezenia_bezpieczenstwa)
+            if ostrzezenia:
+                zdanie += " OSTRZEŻENIE o sekretach: " + "; ".join(ostrzezenia)
+            if wynik.wizualizacja.powod_odmowy:
+                zdanie += f" UWAGA — PDF NIE ZOSTAŁ ODŚWIEŻONY: {wynik.wizualizacja.powod_odmowy}"
+            return {"wynik": zdanie}
+
+        wynik, stan_operacji = operacje.jednorazowo(kon.ust, "ksef_zapisz_stan_recznie", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Zapis stanu z aplikacji KSeF", wynik, stan_operacji)
+
+
+# --- kreator wystawienia faktury ------------------------------------------
+
+
+def _wiersz_startowy() -> dict[str, str]:
+    """Wartości startowe wiersza jak w oknie: ilość 1, j.m. „szt”, stawka „zw”;
+    nazwa i cena puste (wiersz z tych wartości jest „nietknięty”)."""
+    return {"nazwa": "", "ilosc": "1", "jm": "szt", "cena_netto": "", "stawka_vat": "zw", "zalacznik_15": "nie"}
+
+
+def _ctx_kreatora(
+    kon: Any,
+    *,
+    rok: int,
+    nip: str,
+    termin: str,
+    pola: dict[str, str],
+    wiersze: list[dict[str, str]],
+    kontrahenci: Any = (),
+    znaczniki: dict[str, Any] | None = None,
+    baner_wznowienia: str = "",
+    blad: str = "",
+) -> dict[str, Any]:
+    # Jeden pusty wiersz na start; kolejne dokłada „Dodaj pozycję” (fragment z serwera).
+    # Wiersz całkiem nietknięty kreator pomija, tak jak okno (`pomijaj_puste`).
+    uzupelnione = [
+        {**w, "id": f"r{numer}", "numer": str(numer)} for numer, w in enumerate(wiersze or [_wiersz_startowy()], start=1)
+    ]
+    return {
+        "rok": str(rok),
+        "nip": nip,
+        "termin": termin,
+        "p": pola,
+        # TP i GTU startowo „nie” i puste — jak „usługa budowlana”, jawny wybór w formularzu.
+        "z": znaczniki or {"tp": "nie", "gtu": ()},
+        "kody_gtu": [{"kod": kod, "opis": opis} for kod, opis in OPISY_GTU.items()],
+        "wiersze": uzupelnione,
+        "stawki": _stawki_widoku(),
+        "tryby_vat": [{"wartosc": t, "etykieta": ETYKIETY_TRYBOW.get(t, t)} for t in TRYBY_VAT],
+        "kontrahenci": [{"nip": k.nip, "nazwa": k.nazwa or ""} for k in kontrahenci],
+        "tor_ksiegi": dostepny(TOR_KSIEGI_HANDLOWE, kon.cfg),
+        "baner_wznowienia": baner_wznowienia,
+        "blad": blad,
+        "token_nip": operacje.nowy_token(),
+    }
+
+
+def _stawki_widoku() -> list[dict[str, str]]:
+    return [{"wartosc": s, "etykieta": ETYKIETY_STAWEK.get(s, s)} for s in STAWKI_DOPUSZCZONE]
+
+
+def _kontrahenci_do_podpowiedzi(kon: Any) -> Any:
+    return polecenia.pobierz_kontrahentow(kon.cfg, kon.conn, kontekst=kon.kontekst("kreator faktury: podpowiedzi nabywcy"))
+
+
+def _pola_startowe(kon: Any) -> dict[str, str]:
+    dzis = kon.teraz.date().isoformat()
+    return {
+        "nabywca_nazwa": "",
+        "nabywca_adres_l1": "",
+        "nabywca_adres_l2": "",
+        "miejsce_wystawienia": "",
+        "data_wystawienia": dzis,
+        "data_sprzedazy": dzis,
+        "tryb_vat": TRYBY_VAT[0],
+        "usluga_budowlana": "nie",
+        "sprzedawca_adres_l1": "",
+        "sprzedawca_adres_l2": "",
+    }
+
+
+@router.get("/faktury-sprzedaz/nowa")
+def kreator_formularz(request: Request) -> Response:
+    with otworz(request, EKRAN) as kon:
+        rok = rok_z_napisu(request.query_params.get("rok"), kon.rok_biezacy)
+        szkic = polecenia.pobierz_szkic_do_wznowienia(
+            kon.cfg, kon.conn, rok, kontekst=kon.kontekst("kreator faktury: szkic do wznowienia")
+        )
+        pola = _pola_startowe(kon)
+        wiersze: list[dict[str, str]] = []
+        nip, baner = "", ""
+        if szkic is not None:
+            nip = szkic.nabywca_nip or ""
+            pola["nabywca_nazwa"] = szkic.nabywca_nazwa or ""
+            pola["nabywca_adres_l1"] = szkic.nabywca_adres_l1
+            pola["nabywca_adres_l2"] = szkic.nabywca_adres_l2
+            if szkic.tryb_vat:
+                pola["tryb_vat"] = szkic.tryb_vat
+            wiersze = [
+                {
+                    "nazwa": p.nazwa,
+                    "ilosc": str(p.ilosc).replace(".", ","),
+                    "jm": p.jm,
+                    "cena_netto": str(p.cena_netto).replace(".", ","),
+                    "stawka_vat": p.stawka_vat,
+                    "zalacznik_15": "tak" if p.zalacznik_15 else "nie",
+                }
+                for p in szkic.pozycje
+            ]
+            baner = (
+                f"WZNOWIENIE: istnieje przerwana faktura {szkic.numer} — poprzednia próba wystawienia nie "
+                "została dokończona. Numer zostanie zachowany, gdy wystawisz fakturę teraz. Dane poniżej "
+                "wypełniono treścią przerwanego szkicu — sprawdź je przed wysyłką, w szczególności znaczniki "
+                "„Zał. 15”, które nigdy nie są domyślne."
+            )
+        termin = "" if dostepny(TOR_KSIEGI_HANDLOWE, kon.cfg) else kon.teraz.date().isoformat()
+        kontekst = _ctx_kreatora(
+            kon,
+            rok=rok,
+            nip=nip,
+            termin=termin,
+            pola=pola,
+            wiersze=wiersze,
+            kontrahenci=_kontrahenci_do_podpowiedzi(kon),
+            baner_wznowienia=baner,
+        )
+    return strona_ekranu(request, kon, "faktury/kreator.html", kontekst)
+
+
+#: Numer wiersza w jego identyfikatorze (`r3`, `n4x9f3a1b2`): nowy wiersz dostaje
+#: największy numer z formularza + 1, więc po usunięciu wiersza etykiety się nie powtarzają.
+_NUMER_W_ID = re.compile(r"[a-z](\d{1,6})")
+
+
+def _numer_nowej_pozycji(poz_id: list[str]) -> int:
+    numery = [int(m.group(1)) for m in map(_NUMER_W_ID.match, poz_id) if m is not None]
+    return max(numery, default=0) + 1
+
+
+@router.get("/faktury-sprzedaz/nowa/pozycja")
+def kreator_nowa_pozycja(request: Request, poz_id: list[str] = Query([])) -> Response:
+    """Fragment HTMX: jeden pusty wiersz pozycji („Dodaj pozycję”). Identyfikator
+    wiersza jest losowy (wiersze można usuwać, więc numer by się powtarzał);
+    numer do podpisów to największy numer w formularzu + 1."""
+    with otworz(request, EKRAN):
+        pass
+    numer = _numer_nowej_pozycji(poz_id)
+    wiersz = {**_wiersz_startowy(), "id": f"n{numer}x{uuid4().hex[:8]}", "numer": str(numer)}
+    return SZABLONY.TemplateResponse(request, "faktury/_pozycja.html", {"w": wiersz, "stawki": _stawki_widoku()})
+
+
+@router.get("/faktury-sprzedaz/nowa/pozycja/usun")
+def kreator_usun_pozycje(request: Request) -> Response:
+    """Fragment HTMX: pusta odpowiedź zastępuje (usuwa) wiersz pozycji."""
+    with otworz(request, EKRAN):
+        pass
+    return Response(content="", media_type="text/html")
+
+
+def _kontekst_po_zmianie_wierszy(
+    kon: Any,
+    f: FormularzFaktury,
+    wiersze: list[dict[str, str]],
+    kontrahenci: Any,
+) -> dict[str, Any]:
+    """Kontekst tego samego formularza z wpisanymi wartościami i zmienioną listą
+    wierszy. To odpowiednik „Dodaj pozycję” i „Usuń” BEZ JavaScriptu: przycisk
+    wysyła formularz (POST, bez walidacji przeglądarki) i dostaje stronę z nowym
+    układem wierszy; nic nie jest zapisywane, nic nie jest wysyłane."""
+    return _ctx_kreatora(
+        kon,
+        rok=rok_z_napisu(f.rok, kon.rok_biezacy),
+        nip=f.nabywca_nip,
+        termin=f.termin,
+        pola=f.pola_widoku,
+        wiersze=wiersze,
+        kontrahenci=kontrahenci,
+        znaczniki=f.znaczniki_widoku,
+    )
+
+
+@router.post("/faktury-sprzedaz/nowa/dodaj-pozycje")
+def kreator_dodaj_pozycje_bez_js(request: Request, f: FormularzFaktury = Depends(formularz_faktury)) -> Response:
+    with otworz(request, EKRAN) as kon:
+        kontrahenci = polecenia.pobierz_kontrahentow(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("kreator faktury: podpowiedzi nabywcy")
+        )
+        kontekst = _kontekst_po_zmianie_wierszy(kon, f, [*f.wiersze_widoku, _wiersz_startowy()], kontrahenci)
+    return strona_ekranu(request, kon, "faktury/kreator.html", kontekst)
+
+
+@router.post("/faktury-sprzedaz/nowa/usun-pozycje")
+def kreator_usun_pozycje_bez_js(
+    request: Request,
+    f: FormularzFaktury = Depends(formularz_faktury),
+    usun: str = Form(""),
+    poz_id: list[str] = Form([]),
+) -> Response:
+    if usun not in poz_id:
+        raise HTTPException(status_code=400, detail="Wskaż pozycję do usunięcia.")
+    numer = poz_id.index(usun)
+    pozostale = [w for i, w in enumerate(f.wiersze_widoku) if i != numer]
+    with otworz(request, EKRAN) as kon:
+        kontrahenci = polecenia.pobierz_kontrahentow(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("kreator faktury: podpowiedzi nabywcy")
+        )
+        kontekst = _kontekst_po_zmianie_wierszy(kon, f, pozostale, kontrahenci)
+    return strona_ekranu(request, kon, "faktury/kreator.html", kontekst)
+
+
+def fraza_wysylki(srodowisko: str, nip: str) -> str:
+    """Pisemne potwierdzenie wysyłki do KSeF: środowisko i NIP nabywcy, budowane
+    po stronie serwera (wysyłka na produkcję jest nieodwracalna)."""
+    return f"WYSLIJ {srodowisko.upper()} {nip}"
+
+
+def _termin_formularza(f: FormularzFaktury, tor_ksiegi: bool) -> date | None:
+    """Termin płatności z formularza. Tor ksiąg handlowych wymaga go (dekret
+    zakłada rozrachunek z odbiorcą, a program go nie zgaduje); tor KPiR
+    przyjmuje pusty. Zły zapis daty to odmowa z 400."""
+    if not f.termin:
+        if tor_ksiegi:
+            raise BladFormularzaFakturyError(
+                "termin płatności",
+                "faktura sprzedaży w księgach rachunkowych wymaga terminu płatności — to on wyznacza "
+                "wymagalność rozrachunku z odbiorcą, a program go nie zgaduje.",
+            )
+        return None
+    return date.fromisoformat(data_iso(f.termin, "termin płatności"))
+
+
+def _argumenty_podsumowania(kon: Any, f: FormularzFaktury) -> tuple[dict[str, Any], date | None]:
+    """Argumenty adaptera `podsumuj_fakture_z_formularza` i termin płatności;
+    odmowa terminu (tor ksiąg) wychodzi tu, zanim cokolwiek zostanie wołane."""
+    termin = _termin_formularza(f, dostepny(TOR_KSIEGI_HANDLOWE, kon.cfg))
+    return {
+        "kontekst": kon.kontekst("kreator faktury: podsumowanie przed wysyłką"),
+        "nabywca_nip": f.nabywca_nip,
+        "pola": f.pola,
+        "pozycje": f.pozycje,
+        "termin": termin,
+    }, termin
+
+
+@router.post("/faktury-sprzedaz/nowa/podsumowanie")
+def kreator_podsumowanie(request: Request, f: FormularzFaktury = Depends(formularz_faktury)) -> Response:
+    with otworz(request, EKRAN) as kon:
+        rok = rok_z_napisu(f.rok, kon.rok_biezacy)
+        srodowisko = srodowisko_ksef(kon.sesja, kon.cfg)
+        try:
+            argumenty, _ = _argumenty_podsumowania(kon, f)
+            podsumowanie = polecenia.podsumuj_fakture_z_formularza(kon.cfg, kon.conn, **argumenty)
+        except (ValueError, HTTPException) as blad:
+            # BladFormularzaFakturyError jest ValueError; HTTPException to zły zapis daty terminu
+            komunikat = str(blad.detail) if isinstance(blad, HTTPException) else str(blad)
+            kontekst = _ctx_kreatora(
+                kon,
+                rok=rok,
+                nip=f.nabywca_nip,
+                termin=f.termin,
+                pola=f.pola_widoku,
+                wiersze=f.wiersze_widoku,
+                kontrahenci=_kontrahenci_do_podpowiedzi(kon),
+                znaczniki=f.znaczniki_widoku,
+                blad=komunikat,
+            )
+            return strona_ekranu(request, kon, "faktury/kreator.html", kontekst, status=400)
+        widok = {
+            "per_stawka": [
+                {"stawka": stawka, "netto": kwota(n), "vat": kwota(v), "brutto": kwota(b)}
+                for stawka, n, v, b in podsumowanie.per_stawka
+            ],
+            "netto": kwota(podsumowanie.netto),
+            "vat": kwota(podsumowanie.vat),
+            "brutto": kwota(podsumowanie.brutto),
+            "p18a": podsumowanie.mpp_obowiazkowy_opis,
+            "ostrzezenie_9a": podsumowanie.ostrzezenie_9a or "",
+            "tp": "tak" if f.tp else "nie",
+            "gtu": ", ".join(f"GTU_{k}" for k in f.gtu) or "brak",
+        }
+        # Pola ukryte kroku 3: dokładnie to, co przyszło (strona nie zmienia ani znaku).
+        ukryte = [("rok", str(rok)), ("nabywca_nip", f.nabywca_nip), ("termin", f.termin)]
+        ukryte += [(k, v) for k, v in f.pola_widoku.items()]
+        ukryte += [("tp", "tak" if f.tp else "nie")] + [("gtu", k) for k in f.gtu]
+        for w in f.wiersze_widoku:
+            ukryte += [
+                ("poz_nazwa", w["nazwa"]),
+                ("poz_ilosc", w["ilosc"]),
+                ("poz_jm", w["jm"]),
+                ("poz_cena_netto", w["cena_netto"]),
+                ("poz_stawka_vat", w["stawka_vat"]),
+                ("poz_zalacznik_15", w["zalacznik_15"]),
+            ]
+        kontekst = {
+            "s": widok,
+            "nabywca": f"{f.pola['nabywca_nazwa'].strip()} (NIP {f.nabywca_nip})",
+            "srodowisko": srodowisko.upper(),
+            "ukryte": ukryte,
+            "fraza": fraza_wysylki(srodowisko, f.nabywca_nip),
+            "token_wystawienia": operacje.nowy_token(),
+            "rok": str(rok),
+        }
+    return strona_ekranu(request, kon, "faktury/kreator_podsumowanie.html", kontekst)
+
+
+@router.post("/faktury-sprzedaz/nowa/wystaw")
+def kreator_wystaw(
+    request: Request,
+    f: FormularzFaktury = Depends(formularz_faktury),
+    token_operacji: str = Form(""),
+    potwierdzenie: str = Form(""),
+    potwierdzam_9a: str = Form(""),
+) -> Response:
+    """Krok 3: zlecenie wystawienia faktury workerowi. Każda odmowa (formularz,
+    potwierdzenie, art. 9a) wychodzi PRZED kolejką i nie zużywa tokenu."""
+    token = operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+        rok = rok_z_napisu(f.rok, kon.rok_biezacy)
+        srodowisko = srodowisko_ksef(kon.sesja, kon.cfg)
+        try:
+            argumenty, termin = _argumenty_podsumowania(kon, f)
+            podsumowanie = polecenia.podsumuj_fakture_z_formularza(kon.cfg, kon.conn, **argumenty)
+        except ValueError as blad:
+            raise HTTPException(status_code=400, detail=str(blad)) from blad
+        sprawdz_potwierdzenie(potwierdzenie, fraza_wysylki(srodowisko, f.nabywca_nip))
+        if podsumowanie.ostrzezenie_9a and potwierdzam_9a != "tak":
+            raise HTTPException(
+                status_code=400,
+                detail="Nabywca jest na liście pracodawców (art. 9a ust. 3 ustawy o PIT): zaznacz świadome "
+                "potwierdzenie ryzyka utraty podatku liniowego albo nie wystawiaj faktury.",
+            )
+        parametry: dict[str, Any] = {
+            "rok": rok,
+            "nabywca_nip": f.nabywca_nip,
+            "srodowisko": srodowisko,
+            "pola": f.pola,
+            "pozycje": f.pozycje,
+            "potwierdzono_9a": bool(podsumowanie.ostrzezenie_9a),
+            "tp": f.tp,
+        }
+        if termin is not None:
+            parametry["termin"] = termin.isoformat()
+        if f.gtu:
+            parametry["gtu"] = ",".join(f.gtu)
+        try:
+            zadanie = kolejka.zlec(
+                kon.conn,
+                token,
+                "faktura_wystaw",
+                parametry,
+                kontekst=kon.kontekst(f"strona: wystawienie faktury sprzedaży dla NIP {f.nabywca_nip} ({srodowisko})"),
+            )
+        except kolejka.KolejkaError as blad:
+            status = 409 if isinstance(blad, kolejka.KonfliktTokenuError) else 400
+            return fragment_zadania(request, None, blad=str(blad), status=status)
+    return fragment_zadania(request, zadanie)
+
+
+@router.get("/faktury-sprzedaz/{faktura_id}")
+def szczegoly(request: Request, faktura_id: int) -> Response:
+    with otworz(request, EKRAN) as kon:
+        rok = _rok_z_zapytania(request, kon.rok_biezacy)
+        w = _wiersz_faktury(kon, faktura_id, rok)
+        widok = {
+            "id": str(w.id),
+            "numer": w.numer,
+            "data": tekst(w.data_wystawienia),
+            "kontrahent": tekst(w.nabywca_nazwa),
+            "nip": tekst(w.nabywca_nip),
+            "brutto": kwota(w.brutto),
+            "status": w.status_opis,
+            "nr_ksef": tekst(w.nr_ksef),
+            "ksiegi": f"BRAK: {w.braki_ksiegowania}" if w.braki_ksiegowania else "komplet",
+            "ma_pdf": bool(w.sciezka_pdf),
+            "braki": bool(w.braki_ksiegowania),
+        }
+        tor_ksiegi = dostepny(TOR_KSIEGI_HANDLOWE, kon.cfg)
+        rok_widoku = str(rok) if rok is not None else str(kon.rok_biezacy)
+    return strona_ekranu(
+        request,
+        kon,
+        "faktury/sprzedaz_szczegoly.html",
+        {
+            "f": widok,
+            "rok": rok_widoku,
+            "tor_ksiegi": tor_ksiegi,
+            "token_dokoncz": operacje.nowy_token(),
+            "token_zadekretuj": operacje.nowy_token(),
+        },
+    )
+
+
+@router.get("/faktury-sprzedaz/{faktura_id}/pdf")
+def pobierz_pdf(request: Request, faktura_id: int) -> Response:
+    with otworz(request, EKRAN) as kon:
+        w = _wiersz_faktury(kon, faktura_id)
+        if not w.sciezka_pdf:
+            raise HTTPException(status_code=404, detail="Ta faktura nie ma pliku PDF.")
+        return odpowiedz_plikiem(Path(w.sciezka_pdf), korzenie=dozwolone_korzenie(kon.cfg))
+
+
+def _opis_dokonczenia(wynik: Any) -> str:
+    czesci = []
+    if getattr(wynik, "kpir_wpis_id", None) is not None:
+        czesci.append(f"wpis KPiR id={wynik.kpir_wpis_id}")
+    if getattr(wynik, "dekret_id", None) is not None:
+        czesci.append(f"dekret {wynik.dekret_id}")
+    if wynik.rejestr_vat_id is not None:
+        czesci.append(f"rejestr VAT id={wynik.rejestr_vat_id}")
+    return "Dokończono księgowanie: " + (", ".join(czesci) if czesci else "nic nie wymagało dopisania") + "."
+
+
+@router.post("/faktury-sprzedaz/{faktura_id}/dokoncz")
+def dokoncz_ksiegowanie(
+    request: Request, faktura_id: int, token_operacji: str = Form(""), termin: str = Form("")
+) -> Response:
+    with otworz(request, EKRAN) as kon:
+        termin_iso: str | None = None
+        if dostepny(TOR_KSIEGI_HANDLOWE, kon.cfg):
+            if not termin.strip():
+                raise HTTPException(
+                    status_code=400,
+                    detail="Podaj termin płatności — dekret zakłada rozrachunek z odbiorcą.",
+                )
+            termin_iso = data_iso(termin, "termin płatności")
+
+        def wykonaj() -> dict[str, Any]:
+            wynik = polecenia.dokoncz_ksiegowanie(
+                kon.cfg,
+                kon.conn,
+                faktura_id,
+                kontekst=kon.kontekst(f"strona: dokończenie księgowania faktury sprzedaży id {faktura_id}"),
+                termin=date.fromisoformat(termin_iso) if termin_iso else None,
+            )
+            return {"wynik": _opis_dokonczenia(wynik)}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "sprzedaz_dokoncz", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Dokończenie księgowania", wynik, stan)
+
+
+@router.post("/faktury-sprzedaz/{faktura_id}/zadekretuj")
+def zadekretuj(
+    request: Request,
+    faktura_id: int,
+    token_operacji: str = Form(""),
+    konto_przychodu: str = Form(""),
+    termin: str = Form(""),
+) -> Response:
+    konto = konto_przychodu.strip()
+    if not konto:
+        raise HTTPException(status_code=400, detail="Podaj konto przychodu.")
+    if not termin.strip():
+        raise HTTPException(
+            status_code=400, detail="Podaj termin płatności — dekret zakłada rozrachunek z odbiorcą."
+        )
+    termin_iso = data_iso(termin, "termin płatności")
+    with otworz(request, EKRAN) as kon:
+        if not dostepny(TOR_KSIEGI_HANDLOWE, kon.cfg):
+            raise HTTPException(status_code=404, detail="Dekretacja nie istnieje dla księgi tego podmiotu.")
+
+        def wykonaj() -> dict[str, Any]:
+            wynik = polecenia.zadekretuj_fakture_sprzedazy(
+                kon.cfg,
+                kon.conn,
+                faktura_id,
+                kontekst=kon.kontekst(f"strona: zadekretowanie faktury sprzedaży id {faktura_id}"),
+                konto_przychodu=konto,
+                termin=date.fromisoformat(termin_iso),
+            )
+            return {"wynik": f"Zadekretowano: dekret {wynik.dekret_id}."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "sprzedaz_zadekretuj", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Zadekretowanie faktury sprzedaży", wynik, stan)

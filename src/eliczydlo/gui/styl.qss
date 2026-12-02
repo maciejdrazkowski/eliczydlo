@@ -1,0 +1,1017 @@
+QWidget {
+    background-color: {TLO};
+    color: {TEKST};
+    font-family: {KROJ};
+    font-size: {ROZMIAR_BAZOWY}px;
+}
+
+QLabel {
+    background-color: transparent;
+}
+
+QLabel[drugorzedny="true"] {
+    color: {TEKST_DRUGORZEDNY};
+    font-size: {ROZMIAR_DROBNY}px;
+}
+
+QLabel[blad="true"] {
+    color: {BLAD};
+}
+
+QLabel[ostrzezenie="true"] {
+    color: {OSTRZEZENIE};
+}
+
+QLabel[sukces="true"] {
+    color: {SUKCES};
+}
+
+/* Przycisk drugorzędny stoi na BIELI z obramowaniem, nie na szarym
+   wypełnieniu. To zmiana wobec wersji sprzed 30.08.2026 i pochodzi wprost
+   z arkusza makiet (`.btn { background: var(--surface) }`): szare
+   wypełnienie czytało się jak przycisk WYŁĄCZONY, a wyłączony ma dziś
+   własną, wyraźnie inną regułę niżej. */
+
+QPushButton {
+    background-color: {POWIERZCHNIA_BIALA};
+    color: {TEKST};
+    border: 1px solid {OBRAMOWANIE_MOCNE};
+    border-radius: {PROMIEN_PRZYCISKU}px;
+    min-height: {WYSOKOSC_PRZYCISKU}px;
+    padding: {ODSTEP_XS}px {ODSTEP_L}px;
+    font-weight: bold;
+}
+
+QPushButton:hover {
+    background-color: {AKCENT_TLO};
+    border-color: {AKCENT};
+}
+
+QPushButton:pressed {
+    background-color: {AKCENT_TLO_MOCNE};
+}
+
+QPushButton:disabled {
+    color: {TEKST_WYGASZONY};
+    background-color: {POWIERZCHNIA};
+    border-color: {OBRAMOWANIE};
+}
+
+QPushButton[rola="glowny"] {
+    background-color: {AKCENT};
+    color: {TLO};
+    border-color: {AKCENT};
+    font-weight: bold;
+}
+
+QPushButton[rola="glowny"]:hover {
+    background-color: {AKCENT_MOCNY};
+}
+
+QPushButton[rola="glowny"]:pressed {
+    background-color: {AKCENT};
+}
+
+QPushButton[rola="glowny"]:disabled {
+    background-color: {POWIERZCHNIA};
+    color: {TEKST_WYGASZONY};
+    border-color: {OBRAMOWANIE};
+}
+
+QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QDateEdit {
+    background-color: {POWIERZCHNIA_BIALA};
+    color: {TEKST};
+    border: 1px solid {OBRAMOWANIE};
+    border-radius: {PROMIEN_KONTROLKI}px;
+    min-height: {WYSOKOSC_KONTROLKI}px;
+    padding: {ODSTEP_XS}px {ODSTEP_M}px;
+}
+
+/* Miejsce po prawej na szewron `QComboBox` i na strzałki `QSpinBox` —
+   bez tego napis wchodzi pod nie (patrz komentarz przy regułach
+   `::up-button` niżej).
+
+   Dwie różne wartości, bo to dwie różne szerokości: szewron listy
+   rozwijanej ma {ODSTEP_XL}px, strzałki krokowe {ODSTEP_L}px. Jedna
+   wspólna wartość {ODSTEP_XL} stała tu do 30.08.2026 wieczorem i
+   kosztowała `QSpinBox` roku 8 px minimalnej szerokości, których pasek
+   górny nie miał (pomiar: pasek 1189 px przy celu 1180). */
+
+QComboBox, QDateEdit {
+    padding-right: {ODSTEP_XL}px;
+}
+
+QSpinBox, QDoubleSpinBox {
+    padding-right: {ODSTEP_L}px;
+}
+
+QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QDateEdit:focus {
+    border: 2px solid {AKCENT};
+}
+
+QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled {
+    color: {TEKST_WYGASZONY};
+    background-color: {POWIERZCHNIA};
+    border-color: {OBRAMOWANIE};
+}
+
+QComboBox::drop-down {
+    border: none;
+    width: {ODSTEP_XL}px;
+}
+
+/* Strzałki `QSpinBox` — reguła DOPISANA po obejrzeniu zrzutu.
+
+   ZNALEZISKO (30.08.2026, `ekran-11-kpir.png`): z chwilą, gdy pole
+   dostało własne `border` i `border-radius` z tokenów, Qt przestało
+   rysować przyciski krokowe swoim stylem natywnym i wystawiło je jako
+   dwie czarne, kanciaste kreski STERCZĄCE poza zaokrągloną ramką
+   selektora roku — najbardziej rzucający się w oczy element paska
+   górnego wyglądał jak uszkodzony. To ta sama rodzina usterki, co przy
+   `QListWidget::item:selected` opisana niżej: reguła QSS nadpisuje
+   część rysowania kontrolki i trzeba dokończyć resztę, bo Qt nie
+   dopowiada za nas.
+
+   Droga do naprawy miała trzy przystanki i warto je znać, bo dwa
+   pierwsze wyglądały na skończone:
+
+   1. Samo przesunięcie przycisków do środka ramki
+      (`subcontrol-origin: padding` + marginesy) przy szerokim polu
+      wyglądało dobrze. Po zwężeniu selektora roku do
+      `SZEROKOSC_SELEKTORA_OKRESU` czarny nawias wrócił: to nie strzałki
+      sterczały, tylko WŁASNA RAMKA przycisku, rysowana prostokątem,
+      który nie zna promienia pola.
+   2. Zdjęcie przyciskom `border` i tła nawias usuwało — razem z GROTAMI.
+      `QStyleSheetStyle` uznaje wtedy podkontrolkę za w pełni ostylowaną
+      i przestaje rysować prymityw systemowy, a selektor roku zostaje
+      polem bez żadnej afordancji krokowania.
+   3. Groty rysowane W ARKUSZU zbiegającymi się obramowaniami (klasyczny
+      trójkąt CSS: dwa boki przezroczyste, trzeci kolorowy). ODRZUCONE po
+      obejrzeniu zrzutu: Qt nie zwija pudełka o zerowym rozmiarze tak jak
+      przeglądarka, więc zamiast grotów wychodzą dwie małe KRESKI.
+      Wygląda to na usterkę i nią jest.
+
+   Zostaje przystanek 1 dla spinboksów w formularzach, gdzie pole jest
+   szerokie i przycisk nie dochodzi do łuku rogu. Selektor roku w pasku
+   górnym — najciaśniejszy spinbox w programie — dostaje osobne
+   rozwiązanie w kodzie: `ButtonSymbols.NoButtons`
+   (`powloka.NaglowekAplikacji`), czyli brak przycisków w ogóle. To nie
+   jest ustępstwo, tylko wierność makiecie: `.context.period` nie rysuje
+   żadnych strzałek krokowych.
+
+   Prawy padding pola wyżej robi strzałkom miejsce, żeby wartość nie
+   wchodziła pod nie. */
+
+QSpinBox::up-button, QSpinBox::down-button,
+QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {
+    subcontrol-origin: padding;
+    width: {ODSTEP_L}px;
+}
+
+QSpinBox::up-button, QDoubleSpinBox::up-button {
+    subcontrol-position: top right;
+    margin: 1px {ODSTEP_XS}px 0 0;
+}
+
+QSpinBox::down-button, QDoubleSpinBox::down-button {
+    subcontrol-position: bottom right;
+    margin: 0 {ODSTEP_XS}px 1px 0;
+}
+
+QSpinBox::up-button:hover, QSpinBox::down-button:hover,
+QDoubleSpinBox::up-button:hover, QDoubleSpinBox::down-button:hover {
+    background-color: {AKCENT_TLO};
+    border-radius: {ODSTEP_XS}px;
+}
+
+/* Tabela. Wiersz ma {WYSOKOSC_WIERSZA_TABELI}px, nagłówek
+   {WYSOKOSC_NAGLOWKA_TABELI}px — nagłówek jest NIŻSZY od wiersza danych i
+   to jest celowe (patrz komentarz przy obu tokenach w `styl.py`).
+
+   Wysokość wiersza podaje TU arkusz, a nie `QTableView.verticalHeader()
+   .setDefaultSectionSize()` w kodzie ekranu, żeby dwadzieścia ekranów nie
+   ustawiało jej dwadzieścia razy z pamięci. Treść wiersza jest
+   `TEKST_TRESCI`, nie `TEKST`: dwadzieścia wierszy w kolorze nagłówka
+   krzyczy tak samo mocno jak nagłówek. */
+
+QTableView {
+    background-color: {POWIERZCHNIA_BIALA};
+    color: {TEKST_TRESCI};
+    gridline-color: {OBRAMOWANIE};
+    selection-background-color: {AKCENT_TLO};
+    selection-color: {TEKST};
+    border: 1px solid {OBRAMOWANIE};
+    border-radius: {PROMIEN_KONTROLKI}px;
+}
+
+QTableView::item {
+    padding: 0 {ODSTEP_M}px;
+    border-bottom: 1px solid {OBRAMOWANIE};
+    min-height: {WYSOKOSC_WIERSZA_TABELI}px;
+}
+
+QHeaderView::section {
+    background-color: {POWIERZCHNIA_SUBTELNA};
+    color: {TEKST_DRUGORZEDNY};
+    font-size: {ROZMIAR_DROBNY}px;
+    font-weight: bold;
+    min-height: {WYSOKOSC_NAGLOWKA_TABELI}px;
+    padding: 0 {ODSTEP_M}px;
+    border: none;
+    border-right: 1px solid {OBRAMOWANIE};
+    border-bottom: 1px solid {OBRAMOWANIE};
+}
+
+QGroupBox {
+    border: 1px solid {OBRAMOWANIE};
+    border-radius: {PROMIEN_KONTROLKI}px;
+    margin-top: {ODSTEP_L}px;
+    padding-top: {ODSTEP_M}px;
+    font-weight: bold;
+}
+
+QGroupBox::title {
+    subcontrol-origin: margin;
+    left: {ODSTEP_S}px;
+    padding: 0 {ODSTEP_XS}px;
+    color: {TEKST};
+}
+
+/* Zakładki. Arkusz makiet nie rysuje ich jako pudełek z ramką, tylko
+   jako napisy nad wspólną kreską, z grubym podkreśleniem pod aktywnym
+   (`.tabs`, `.tab.active::after`). Ramka wokół zakładki i ramka wokół
+   panelu pod nią dawały dwie linie tam, gdzie ma być jedna. */
+
+QTabWidget::pane {
+    border: none;
+    border-top: 1px solid {OBRAMOWANIE};
+    background-color: transparent;
+}
+
+QTabBar::tab {
+    background-color: transparent;
+    color: {TEKST_DRUGORZEDNY};
+    border: none;
+    border-bottom: 2px solid transparent;
+    padding: {ODSTEP_S}px {ODSTEP_L}px;
+    font-weight: bold;
+}
+
+QTabBar::tab:selected {
+    color: {AKCENT_MOCNY};
+    border-bottom: 2px solid {AKCENT};
+}
+
+QTabBar::tab:hover:!selected {
+    background-color: {AKCENT_TLO};
+}
+
+/* Nawigacja główna okna (`okno_glowne._nawigacja`) i każda inna lista.
+
+   ZNALEZISKO ze zrzutów 28.08.2026: bez tych reguł zaznaczona pozycja
+   nawigacji była malowana kolorem zaznaczenia SYSTEMU — zmierzone na
+   zrzucie: jasny błękit spoza palety, nie token AKCENT. Najbardziej
+   rzucający się w oczy element okna był więc jedynym, którego design
+   system nie obejmował. QSS nie dziedziczy zaznaczenia z reguły
+   QTableView, więc listę trzeba opisać osobno.
+
+   (Zmierzonej wartości nie wpisuję tutaj nawet w komentarzu — zapadka
+   `test_qss_nie_zawiera_literalu_hex` zabrania hexów w tym pliku i ma
+   rację: komentarz z hexem to pierwszy krok do reguły z hexem.) */
+
+QListWidget {
+    background-color: {POWIERZCHNIA_BIALA};
+    border: 1px solid {OBRAMOWANIE};
+    border-radius: {PROMIEN_KONTROLKI}px;
+}
+
+QListWidget::item {
+    padding: {ODSTEP_XS}px {ODSTEP_S}px;
+    border-radius: {PROMIEN_KONTROLKI}px;
+}
+
+QListWidget::item:selected {
+    background-color: {AKCENT};
+    color: {TLO};
+}
+
+QListWidget::item:hover:!selected {
+    background-color: {AKCENT_TLO};
+}
+
+/* Reguły powłoki okna — widżety w `gui/powloka.py`.
+   Właściwości "rola" i "stan" ustawia tamten moduł; wartości "stan"
+   pochodzą wprost ze stałych `powloka.STANY`, więc zmiana nazwy stanu
+   po jednej stronie bez drugiej rozjeżdża kolor po cichu. Pilnuje tego
+   test `tests/test_gui_powloka.py`. */
+
+QWidget[rola="naglowek"] {
+    background-color: {POWIERZCHNIA_BIALA};
+    border-bottom: 1px solid {OBRAMOWANIE};
+}
+
+/* Nazwa firmy w pasku górnym — jedyny napis w programie o wadze
+   „marki". Podmiot, który się przełącza, nosi listę rozwijana obok
+   (`QComboBox[rola="podmiot"]`), a nie ten napis. */
+
+QLabel[rola="marka"] {
+    font-size: {ROZMIAR_MARKI}px;
+    font-weight: bold;
+    color: {TEKST};
+}
+
+/* Kafelek znaku aplikacji. Sam rysunek (kobaltowy kwadrat z literą)
+   powstaje w `zasoby.znak_aplikacji` przez QPainter, więc arkusz nie ma
+   tu czego malować — reguła istnieje po to, żeby etykieta z piksmapą nie
+   dostała tła ani ramki od reguł ogólniejszych. */
+
+QLabel[rola="znak"] {
+    background-color: transparent;
+    border: none;
+}
+
+QSpinBox[rola="okres"] {
+    min-width: {SZEROKOSC_SELEKTORA_OKRESU}px;
+    font-weight: bold;
+}
+
+QLabel[rola="tytul-ekranu"] {
+    font-size: {ROZMIAR_TYTUL}px;
+    font-weight: bold;
+    color: {TEKST};
+}
+
+/* Szara linia pod tytułem ekranu — zdanie, które mówi, CO ten ekran
+   obejmuje („Remanenty — spisy z natury na otwarcie i zamknięcie roku").
+
+   Usunięta rano 30.08.2026 jako rola martwa i przywrócona tego samego
+   dnia: martwa była tylko w arkuszu, bo ekrany nosiły te podtytuły w
+   zwykłych etykietach bez roli. Kolejność bywa więc odwrotna, niż
+   sugeruje audyt „rola bez ustawienia w kodzie" — czasem to KOD nie
+   dorósł jeszcze do arkusza, a nie arkusz do kodu. Nadaje ją
+   `powloka.podtytul_ekranu`.
+
+   Stopień BAZOWY, nie drobny: podtytuł jest zdaniem do przeczytania,
+   a nie metryczką pod nim. Kolor drugorzędny odsuwa go od tytułu, żeby
+   27-pikselowy tytuł i to zdanie nie konkurowały o pierwsze spojrzenie. */
+
+QLabel[rola="podtytul-ekranu"] {
+    font-size: {ROZMIAR_BAZOWY}px;
+    color: {TEKST_DRUGORZEDNY};
+}
+
+/* Status synchronizacji jest PIGUŁKĄ, nie gołym napisem.
+
+   Zmiana wobec wersji sprzed 30.08.2026: dotąd stan niósł wyłącznie
+   kolor liter na tle paska. Makiety `powloka-status-*.png` rysują go jako
+   plakietkę z własnym, barwionym tłem — i to jest różnica funkcjonalna,
+   nie ozdobna: barwiony napis o wysokości 12 px w pasku pełnym innych
+   napisów ginie, a plakietka o wysokości {WYSOKOSC_PIGULKI}px nie ginie.
+   Stan `bezczynny` bierze regułę bazową (neutralne wypełnienie) i to jest
+   zamierzone — bezczynność nie jest zdarzeniem. */
+
+QLabel[rola="status"] {
+    font-size: {ROZMIAR_DROBNY}px;
+    font-weight: bold;
+    color: {TEKST_DRUGORZEDNY};
+    background-color: {POWIERZCHNIA};
+    border-radius: {PROMIEN_PIGULKI}px;
+    min-height: {WYSOKOSC_PIGULKI}px;
+    padding: 0 {ODSTEP_M}px;
+}
+
+QLabel[rola="status"][stan="pracuje"] {
+    color: {AKCENT_MOCNY};
+    background-color: {AKCENT_TLO};
+}
+
+QLabel[rola="status"][stan="gotowe"] {
+    color: {SUKCES};
+    background-color: {SUKCES_TLO};
+}
+
+QLabel[rola="status"][stan="blad"] {
+    color: {BLAD};
+    background-color: {BLAD_TLO};
+}
+
+QComboBox[rola="podmiot"] {
+    min-width: {SZEROKOSC_SELEKTORA_PODMIOTU}px;
+}
+
+/* Awatar z menu w prawym rogu paska górnego (`powloka.MenuUzytkownika`).
+   Wypełnienie `POWIERZCHNIA`, nie `AKCENT_TLO`: awatar nie jest akcją do
+   wykonania, tylko wejściem do menu — na makiecie `10` jest szary, a nie
+   niebieski. Napis to inicjały, więc `font-weight: bold` przy
+   `ROZMIAR_DROBNY` — dwie litery mają być czytelne w kółku 36 px. */
+
+QToolButton[rola="awatar"] {
+    min-width: {SREDNICA_AWATARA}px;
+    min-height: {SREDNICA_AWATARA}px;
+    border: 1px solid {OBRAMOWANIE};
+    border-radius: {PROMIEN_AWATARA}px;
+    background-color: {POWIERZCHNIA};
+    color: {TEKST};
+    font-size: {ROZMIAR_DROBNY}px;
+    font-weight: bold;
+    padding-left: {ODSTEP_S}px;
+    padding-right: {ODSTEP_L}px;
+}
+
+/* Szewron ma stać po PRAWEJ i w połowie wysokości, tak jak na makiecie
+   `10`. Bez tej reguły Qt rysuje go w prawym DOLNYM rogu, czyli dokładnie
+   tam, gdzie zaokrąglenie `PROMIEN_AWATARA` zjada mu miejsce — na zrzucie
+   z pierwszej wersji trójkąt wychodził poza krawędź kółka. Prawy padding
+   wyżej jest po to, żeby inicjały nie wchodziły pod ten szewron. */
+
+QToolButton[rola="awatar"]::menu-indicator {
+    subcontrol-origin: padding;
+    subcontrol-position: right center;
+    right: {ODSTEP_XS}px;
+    width: {ODSTEP_M}px;
+}
+
+QToolButton[rola="awatar"]:hover {
+    background-color: {AKCENT_TLO};
+    border-color: {AKCENT};
+}
+
+/* Pasek stanu na dole okna (`powloka.StopkaOkna`) i jego jedyne pole.
+
+   Rozróżnienie stanów niesie tu przede wszystkim IKONA (`WYGLAD_KROKU`),
+   a kolorem odznacza się wyłącznie stan błędu. Powód: na makiecie
+   `01-pulpit.png` stopka jest jednolicie szara, a jedyne, co ma w niej
+   krzyczeć, to informacja, że pokazane dane są nieaktualne. `nieznany`
+   i `zakonczono` biorą regułę bazową i to jest zamierzone — nie brak
+   reguły. */
+
+QWidget[rola="stopka"] {
+    background-color: {POWIERZCHNIA_BIALA};
+    border-top: 1px solid {OBRAMOWANIE};
+}
+
+QLabel[rola="stopka-pole"] {
+    font-size: {ROZMIAR_DROBNY}px;
+    color: {TEKST_DRUGORZEDNY};
+}
+
+QLabel[rola="stopka-pole"][stan="zablokowane"] {
+    color: {BLAD};
+}
+
+/* Sam `QStatusBar` jest wyłącznie oprawą dla `StopkaOkna` — bez tej
+   reguły Qt rysuje pod nim własną kreskę i własne tło, czyli drugą
+   stopkę pod pierwszą. */
+
+QStatusBar {
+    background-color: {POWIERZCHNIA_BIALA};
+    border: none;
+}
+
+QStatusBar::item {
+    border: none;
+}
+
+/* =====================================================================
+   Słownik układu z makiet (`docs/`)
+
+   Poniższe role są WSPÓLNE dla całego programu, mimo że dziś używa ich
+   tylko powłoka i Pulpit. Taka jest cała stawka tej przebudowy: karta,
+   pigułka, nagłówek sekcji i węzeł kroku mają zostać ustalone RAZ, na
+   dwóch ekranach, zanim dwadzieścia pozostałych zacznie je kopiować.
+
+   Ustalenie z pomiaru `01-pulpit.png`, które ustawia całą tę sekcję:
+   płótno, karta, pasek boczny, pasek górny i stopka mają na makiecie
+   wypełnienia różniące się o 5/255 na kanał, a rozdziela je krawędź
+   1 px. Dlatego niżej prawie nie ma `background-color`, a jest dużo
+   `border`. Szczegóły w komentarzu przy skali struktury w `styl.py`.
+   ===================================================================== */
+
+QFrame[rola="separator"] {
+    background-color: {OBRAMOWANIE};
+    border: none;
+}
+
+/* --- pasek boczny --------------------------------------------------- */
+
+QWidget[rola="nawigacja"] {
+    background-color: {POWIERZCHNIA_BIALA};
+    border-right: 1px solid {OBRAMOWANIE};
+}
+
+QTreeWidget[rola="nawigacja-drzewo"] {
+    background-color: {POWIERZCHNIA_BIALA};
+    border: none;
+    outline: none;
+}
+
+/* Rynna wcięcia (`::branch`) malowana jawnie na kolor tła.
+
+   ZNALEZISKO ze zrzutu: bez tej reguły Qt malował rynnę zaznaczonego
+   DZIECKA kolorem zaznaczenia, więc obok pigułki pozycji świecił drugi,
+   osobny niebieski prostokąt przy samej krawędzi okna — wyglądający jak
+   druga, przycięta pozycja. Wysokość pozycji NIE jest tu ustawiana:
+   podaje ją `QTreeWidgetItem.setSizeHint`, bo grupa i ekran mają różną
+   (patrz `WYSOKOSC_POZYCJI_NAWIGACJI` i `WYSOKOSC_POZYCJI_PODRZEDNEJ`), a
+   jedna reguła `height` w arkuszu nie umie ich rozróżnić. */
+
+QTreeWidget[rola="nawigacja-drzewo"]::branch,
+QTreeWidget[rola="nawigacja-drzewo"]::branch:selected,
+QTreeWidget[rola="nawigacja-drzewo"]::branch:hover {
+    background-color: {POWIERZCHNIA_BIALA};
+    border-image: none;
+    image: none;
+}
+
+QTreeWidget[rola="nawigacja-drzewo"]::item {
+    padding-left: {ODSTEP_M}px;
+    margin: 0 {ODSTEP_M}px;
+    border-radius: {PROMIEN_KONTROLKI}px;
+    color: {TEKST_TRESCI};
+}
+
+QTreeWidget[rola="nawigacja-drzewo"]::item:hover {
+    background-color: {AKCENT_TLO};
+}
+
+/* Zaznaczona pozycja nawigacji: kobalt + biały napis ZAWSZE, także gdy
+   drzewo nie ma fokusu.
+
+   ZNALEZISKO ze zrzutów 30.08.2026: reguła bez `:!active` obowiązywała
+   wyłącznie drzewo AKTYWNE. Po kliknięciu w treść ekranu fokus schodził
+   z nawigacji i Qt malowało zaznaczenie swoją paletą „nieaktywną" —
+   jasnoniebieskie tło z NIEBIESKIM napisem, czyli inny kolor niż na
+   sąsiednim ekranie i przy okazji najsłabszy kontrast w całym oknie.
+   Najbardziej rzucający się w oczy element interfejsu zmieniał wygląd w
+   zależności od tego, gdzie ostatnio kliknięto.
+
+   `:active` i `:!active` wypisane OSOBNO, a nie jedną regułą bez tego
+   stanu: Qt rozstrzyga selektory po liczbie warunków, a reguła paletowa
+   dla nieaktywnego okna wygrywa z regułą ogólną. */
+
+QTreeWidget[rola="nawigacja-drzewo"]::item:selected,
+QTreeWidget[rola="nawigacja-drzewo"]::item:selected:active,
+QTreeWidget[rola="nawigacja-drzewo"]::item:selected:!active {
+    background-color: {AKCENT};
+    color: {TLO};
+}
+
+/* Gałąź grupy (pozycja z dziećmi) nie jest ekranem — ma być czytelna
+   jako nagłówek, nie jako klikalna pozycja równorzędna z liśćmi. */
+
+QTreeWidget[rola="nawigacja-drzewo"]::item:!enabled {
+    color: {TEKST_DRUGORZEDNY};
+    font-weight: bold;
+}
+
+/* --- karta ---------------------------------------------------------- */
+
+QWidget[rola="karta"] {
+    background-color: {POWIERZCHNIA_BIALA};
+    border: 1px solid {OBRAMOWANIE};
+    border-radius: {PROMIEN_KARTY}px;
+}
+
+QLabel[rola="naglowek-karty"] {
+    font-size: {ROZMIAR_NAGLOWEK}px;
+    font-weight: bold;
+    color: {TEKST};
+}
+
+QLabel[rola="podpis"] {
+    color: {TEKST_DRUGORZEDNY};
+    font-size: {ROZMIAR_DROBNY}px;
+}
+
+/* Lista WEWNĄTRZ karty nie ma własnego obramowania — karta ma już swoje,
+   a dwie ramki jedna w drugiej to najczęstszy sposób, w jaki układ z
+   kart robi się ciasny. Wiersze rozdziela cienka kreska, nie ramka. */
+
+QListWidget[rola="lista-karty"] {
+    background-color: {POWIERZCHNIA_BIALA};
+    border: none;
+    border-radius: 0;
+}
+
+QListWidget[rola="lista-karty"]::item {
+    padding: {ODSTEP_S}px {ODSTEP_XS}px;
+    border-bottom: 1px solid {OBRAMOWANIE};
+    border-radius: 0;
+    color: {TEKST_TRESCI};
+}
+
+QListWidget[rola="lista-karty"]::item:hover {
+    background-color: {POWIERZCHNIA_BIALA};
+}
+
+/* --- pigułka statusu ------------------------------------------------ */
+
+QWidget[rola="pigulka"] {
+    border-radius: {PROMIEN_PIGULKI}px;
+    min-height: {WYSOKOSC_PIGULKI}px;
+    max-height: {WYSOKOSC_PIGULKI}px;
+    background-color: {POWIERZCHNIA};
+}
+
+QWidget[rola="pigulka"][stan="zakonczono"] { background-color: {SUKCES_TLO}; }
+QWidget[rola="pigulka"][stan="wymaga-uwagi"] { background-color: {OSTRZEZENIE_TLO}; }
+QWidget[rola="pigulka"][stan="zablokowane"] { background-color: {BLAD_TLO}; }
+QWidget[rola="pigulka"][stan="oczekuje"] { background-color: {POWIERZCHNIA}; }
+QWidget[rola="pigulka"][stan="nieznany"] { background-color: {POWIERZCHNIA}; }
+
+QLabel[rola="pigulka-tekst"] {
+    font-size: {ROZMIAR_DROBNY}px;
+    font-weight: bold;
+    color: {TEKST_DRUGORZEDNY};
+}
+
+QLabel[rola="pigulka-tekst"][stan="zakonczono"] { color: {SUKCES}; }
+QLabel[rola="pigulka-tekst"][stan="wymaga-uwagi"] { color: {OSTRZEZENIE}; }
+QLabel[rola="pigulka-tekst"][stan="zablokowane"] { color: {BLAD}; }
+QLabel[rola="pigulka-tekst"][stan="oczekuje"] { color: {TEKST_DRUGORZEDNY}; }
+QLabel[rola="pigulka-tekst"][stan="nieznany"] { color: {TEKST_DRUGORZEDNY}; }
+QWidget[rola="pigulka"][stan="informacja"] { background-color: {AKCENT_TLO}; }
+QLabel[rola="pigulka-tekst"][stan="informacja"] { color: {AKCENT_MOCNY}; }
+
+/* =====================================================================
+   Komponenty wspólne (30.08.2026)
+
+   Banner, panel szczegółów, pusty stan, zasłona zajętości i modal
+   potwierdzenia. Wszystkie pięć mają w programie po JEDNEJ definicji, i
+   to jest cała stawka tej sekcji: dwadzieścia siedem ekranów ma je
+   KOPIOWAĆ, nie wymyślać. Każdy z nich rozróżnia stany tym samym
+   słownikiem, co pigułka i krok procesu (`powloka.STANY_KROKU`) — jeden
+   program nie ma prawa mieć dwóch nazw na to samo znaczenie.
+   ===================================================================== */
+
+/* --- banner --------------------------------------------------------- */
+
+QWidget[rola="banner"] {
+    border: 1px solid {OBRAMOWANIE};
+    border-radius: {PROMIEN_KONTROLKI}px;
+    background-color: {POWIERZCHNIA_SUBTELNA};
+}
+
+QWidget[rola="banner"][stan="informacja"] { background-color: {AKCENT_TLO}; border-color: {AKCENT_TLO_MOCNE}; }
+QWidget[rola="banner"][stan="zakonczono"] { background-color: {SUKCES_TLO}; border-color: {SUKCES}; }
+QWidget[rola="banner"][stan="wymaga-uwagi"] { background-color: {OSTRZEZENIE_TLO}; border-color: {OSTRZEZENIE_WYPELNIENIE}; }
+QWidget[rola="banner"][stan="zablokowane"] { background-color: {BLAD_TLO}; border-color: {BLAD_WYPELNIENIE}; }
+
+QLabel[rola="banner-tytul"] {
+    font-weight: bold;
+    color: {TEKST};
+}
+
+QLabel[rola="banner-tresc"] {
+    color: {TEKST_TRESCI};
+}
+
+/* Tekst bannera bierze kolor semantyczny WYŁĄCZNIE tam, gdzie stan jest
+   ostrzeżeniem albo blokadą. Banner informacyjny i banner powodzenia
+   zostają przy zwykłym kolorze treści: barwiony napis na barwionym tle
+   czyta się gorzej, a te dwa stany niosą tło i ikonę, czyli dwa kanały,
+   które w zupełności wystarczą. */
+
+QLabel[rola="banner-tytul"][stan="wymaga-uwagi"] { color: {OSTRZEZENIE}; }
+QLabel[rola="banner-tytul"][stan="zablokowane"] { color: {BLAD}; }
+
+/* --- panel szczegółów ----------------------------------------------- */
+
+QLabel[rola="szczegol-etykieta"] {
+    color: {TEKST_DRUGORZEDNY};
+    padding: {ODSTEP_S}px 0;
+    border-bottom: 1px solid {OBRAMOWANIE};
+}
+
+QLabel[rola="szczegol-wartosc"] {
+    color: {TEKST};
+    font-weight: bold;
+    padding: {ODSTEP_S}px 0;
+    border-bottom: 1px solid {OBRAMOWANIE};
+}
+
+/* --- pusty stan ----------------------------------------------------- */
+
+QLabel[rola="pusty-stan-naglowek"] {
+    font-size: {ROZMIAR_TYTUL}px;
+    font-weight: bold;
+    color: {TEKST};
+}
+
+QLabel[rola="pusty-stan-opis"] {
+    font-size: {ROZMIAR_NAGLOWEK}px;
+    color: {TEKST_DRUGORZEDNY};
+}
+
+QLabel[rola="pusty-stan-punkty"] {
+    color: {TEKST_TRESCI};
+}
+
+/* --- zasłona zajętości ---------------------------------------------- */
+
+/* Zasłona jest PÓŁPRZEZROCZYSTA, nie nieprzezroczysta: pod nią ma być
+   widać, na którym ekranie stoimy i co się za chwilę odsłoni. Arkusz
+   makiet daje `rgba(253,253,252,.78)`, czyli `TLO` z alfą — QSS Qt
+   przyjmuje `rgba()` wyłącznie z liczbami, a tokenem jest hex, więc
+   przezroczystość idzie tu przez `opacity`-podobny efekt niedostępny w
+   QSS. Zamiast udawać, zasłona jest PEŁNA, a informację „to jest tylko
+   na chwilę" niesie pudełko z komunikatem. Alternatywą było wpisanie
+   `rgba(253, 253, 252, 0.78)` wprost — czyli koloru poza `styl.py`, a
+   tego ten arkusz nie robi nigdzie. */
+
+QWidget[rola="zaslona"] {
+    background-color: {TLO};
+}
+
+QWidget[rola="zaslona-pudelko"] {
+    border: 1px solid {OBRAMOWANIE};
+    border-radius: {PROMIEN_MODALA}px;
+    background-color: {POWIERZCHNIA_BIALA};
+}
+
+QLabel[rola="zaslona-tytul"] {
+    font-size: {ROZMIAR_NAGLOWEK}px;
+    font-weight: bold;
+    color: {TEKST};
+}
+
+QLabel[rola="zaslona-uwaga"] {
+    font-size: {ROZMIAR_DROBNY}px;
+    color: {TEKST_DRUGORZEDNY};
+}
+
+QProgressBar[rola="zaslona-postep"] {
+    min-height: {WYSOKOSC_PASKA_POSTEPU}px;
+    max-height: {WYSOKOSC_PASKA_POSTEPU}px;
+    background-color: {AKCENT_TLO};
+    border: none;
+    border-radius: 2px;
+}
+
+QProgressBar[rola="zaslona-postep"]::chunk {
+    background-color: {AKCENT};
+    border-radius: 2px;
+}
+
+/* --- modal ---------------------------------------------------------- */
+
+QDialog {
+    background-color: {POWIERZCHNIA_BIALA};
+}
+
+QLabel[rola="tytul-modala"] {
+    font-size: {ROZMIAR_MARKI}px;
+    font-weight: bold;
+    color: {TEKST};
+}
+
+QLabel[rola="podtytul-modala"] {
+    color: {TEKST_DRUGORZEDNY};
+}
+
+/* --- przycisk operacji NIEODWRACALNEJ -------------------------------- */
+
+/* Jedyna pełna czerwień wśród przycisków w całym programie.
+
+   `TOKENS.json` stawia to jako regułę
+   (`destructive_action_requires_danger_confirmation`), a makiety
+   pokazują ją od drugiej strony: `komunikat-05-blad-krytyczny.png` jest
+   oknem BŁĘDU — czerwony symbol, czerwony banner — a jego przycisk
+   zatwierdzający jest mimo to KOBALTOWY, bo „Zapisz i kontynuuj" niczego
+   nie niszczy. Czerwony przycisk stoi wyłącznie tam, gdzie stoi na
+   `komunikat-80-zamkniecie-miesiaca.png`: pod pytaniem o operację, której
+   nie da się cofnąć.
+
+   Stąd osobna rola, a nie `[rola="glowny"]` z inną barwą: gdyby to był
+   wariant przycisku głównego, każdy ekran mógłby go użyć „dla podkreślenia
+   wagi" i czerwień przestałaby cokolwiek znaczyć. */
+
+QPushButton[rola="nieodwracalny"] {
+    background-color: {BLAD_WYPELNIENIE};
+    color: {TLO};
+    border-color: {BLAD_WYPELNIENIE};
+    font-weight: bold;
+}
+
+QPushButton[rola="nieodwracalny"]:hover {
+    background-color: {BLAD};
+    border-color: {BLAD};
+}
+
+QPushButton[rola="nieodwracalny"]:pressed {
+    background-color: {BLAD};
+}
+
+QPushButton[rola="nieodwracalny"]:disabled {
+    background-color: {POWIERZCHNIA};
+    color: {TEKST_WYGASZONY};
+    border-color: {OBRAMOWANIE};
+}
+
+/* --- pasek procesu rozliczenia (siedem kroków) ---------------------- */
+
+/* Węzeł z numerem kroku: kwadrat o boku {SREDNICA_WEZLA} zaokrąglony
+   promieniem dokładnie połowy boku, czyli koło. QSS nie umie dzielić,
+   więc obie liczby są osobnymi tokenami — a zapadka w
+   `test_gui_styl_arkusz.py` pilnuje, żeby zostały połową i całością. */
+
+QLabel[rola="wezel-kroku"] {
+    min-width: {SREDNICA_WEZLA}px;
+    max-width: {SREDNICA_WEZLA}px;
+    min-height: {SREDNICA_WEZLA}px;
+    max-height: {SREDNICA_WEZLA}px;
+    border-radius: {PROMIEN_WEZLA}px;
+    border: 2px solid {OBRAMOWANIE_MOCNE};
+    background-color: {POWIERZCHNIA_BIALA};
+    color: {TEKST_DRUGORZEDNY};
+    font-weight: bold;
+}
+
+QLabel[rola="wezel-kroku"][stan="zakonczono"] { border-color: {SUKCES}; color: {SUKCES}; }
+QLabel[rola="wezel-kroku"][stan="wymaga-uwagi"] { border-color: {OSTRZEZENIE}; color: {OSTRZEZENIE}; }
+QLabel[rola="wezel-kroku"][stan="zablokowane"] { border-color: {BLAD}; color: {BLAD}; }
+
+QLabel[rola="wezel-ikony"] {
+    min-width: {SREDNICA_WEZLA_IKONY}px;
+    max-width: {SREDNICA_WEZLA_IKONY}px;
+    min-height: {SREDNICA_WEZLA_IKONY}px;
+    max-height: {SREDNICA_WEZLA_IKONY}px;
+    border-radius: {PROMIEN_WEZLA_IKONY}px;
+    border: 1px solid {OBRAMOWANIE};
+    background-color: {POWIERZCHNIA_BIALA};
+}
+
+QLabel[rola="wezel-ikony"][stan="zakonczono"] { border-color: {SUKCES}; background-color: {SUKCES_TLO}; }
+QLabel[rola="wezel-ikony"][stan="wymaga-uwagi"] { border-color: {OSTRZEZENIE}; background-color: {OSTRZEZENIE_TLO}; }
+QLabel[rola="wezel-ikony"][stan="zablokowane"] { border-color: {BLAD}; background-color: {BLAD_TLO}; }
+
+QLabel[rola="etykieta-kroku"] {
+    font-weight: bold;
+    color: {TEKST};
+}
+
+QLabel[rola="status-kroku"] {
+    font-size: {ROZMIAR_DROBNY}px;
+    color: {TEKST_DRUGORZEDNY};
+}
+
+QLabel[rola="status-kroku"][stan="zakonczono"] { color: {SUKCES}; }
+QLabel[rola="status-kroku"][stan="wymaga-uwagi"] { color: {OSTRZEZENIE}; }
+QLabel[rola="status-kroku"][stan="zablokowane"] { color: {BLAD}; }
+
+/* Łącznik między krokami. Ciągły dla kroku przebytego, szary dla
+   reszty — ta sama informacja co kolor węzła, podana drugi raz na
+   długim elemencie, bo linia jest widoczna kątem oka, a kółko nie. */
+
+QFrame[rola="lacznik"] {
+    background-color: {OBRAMOWANIE_MOCNE};
+    border: none;
+}
+
+QFrame[rola="lacznik"][stan="zakonczono"] { background-color: {SUKCES}; }
+
+/* --- kafelek KPI ---------------------------------------------------- */
+
+QLabel[rola="etykieta-kafelka"] {
+    font-weight: bold;
+    color: {TEKST_DRUGORZEDNY};
+}
+
+QLabel[rola="kwota"] {
+    font-size: {ROZMIAR_KWOTA}px;
+    font-weight: bold;
+    color: {TEKST};
+}
+
+/* Kwota, której program NIE ZNA, ma wyglądać inaczej niż kwota zero —
+   to jest w tym programie różnica między „sprawdzone, nic nie ma" a
+   „nie udało się policzyć" (stan 3 vs stan 5 kontraktu ekranów). */
+
+QLabel[rola="kwota"][stan="nieznany"] {
+    font-size: {ROZMIAR_NAGLOWEK}px;
+    color: {TEKST_DRUGORZEDNY};
+}
+
+QProgressBar[rola="postep"] {
+    min-height: {WYSOKOSC_PASKA_POSTEPU}px;
+    max-height: {WYSOKOSC_PASKA_POSTEPU}px;
+    background-color: {POWIERZCHNIA};
+    border: none;
+    border-radius: 2px;
+}
+
+QProgressBar[rola="postep"]::chunk {
+    background-color: {AKCENT};
+    border-radius: 2px;
+}
+
+QProgressBar[rola="postep"][stan="zakonczono"]::chunk { background-color: {SUKCES_WYPELNIENIE}; }
+QProgressBar[rola="postep"][stan="wymaga-uwagi"]::chunk { background-color: {OSTRZEZENIE_WYPELNIENIE}; }
+QProgressBar[rola="postep"][stan="zablokowane"]::chunk { background-color: {BLAD}; }
+
+/* --- pasek środowiska KSeF ------------------------------------------ */
+
+/* Kolory tego paska są gwarancją, nie ozdobą (patrz docstring
+   `gui/pasek_srodowiska.py`). Wartość właściwości `srodowisko` pochodzi
+   wprost ze stałych `SRODOWISKO_TEST`/`SRODOWISKO_PROD` tamtego modułu. */
+
+QLabel[rola="pasek-srodowiska"] {
+    color: {TLO};
+    font-size: {ROZMIAR_BAZOWY}px;
+    font-weight: bold;
+    min-height: {WYSOKOSC_PASKA_SRODOWISKA}px;
+    max-height: {WYSOKOSC_PASKA_SRODOWISKA}px;
+    padding: 0 {ODSTEP_S}px;
+    background-color: {BLAD};
+}
+
+/* Pasek bierze odcienie CIEMNIEJSZE z każdej pary (`SUKCES`, `BLAD`), a
+   nie ich warianty wypełnieniowe — i to jest wybór policzony, nie
+   estetyczny. Na tym pasku stoi biały napis, więc mierzy się kontrast
+   BIELI na wypełnieniu, a nie wypełnienia na bieli:
+
+       SUKCES              5,58:1
+       SUKCES_WYPELNIENIE  3,96:1   <- poniżej progu AA
+       BLAD                6,47:1
+       BLAD_WYPELNIENIE    4,83:1
+
+   (Same wartości hex stoją w `styl.py` i tylko tam — zapadka
+   `test_qss_nie_zawiera_literalu_hex` zabrania ich w tym pliku nawet w
+   komentarzu i ma rację: komentarz z hexem to pierwszy krok do reguły
+   z hexem.)
+
+   Jaśniejszy zielony arkusza nie przechodzi progu z białym napisem, a
+   ten pasek jest gwarancją, nie ozdobą (patrz docstring
+   `pasek_srodowiska.py`) — czytelność wygrywa tu z wiernością odcienia.
+   Reguła bazowa maluje na czerwono, bo nieznane środowisko ma wyglądać
+   jak produkcja, nie jak test. */
+
+QLabel[rola="pasek-srodowiska"][srodowisko="test"] { background-color: {SUKCES}; }
+QLabel[rola="pasek-srodowiska"][srodowisko="prod"] { background-color: {BLAD}; }
+
+/* --- paski przewijania ---------------------------------------------- */
+
+/* Bez tych reguł Qt rysuje paski przewijania stylem SYSTEMU: szare,
+   kanciaste, w odcieniu, którego nie ma nigdzie indziej w tym programie.
+   Reguły stoją BEZ selektora `rola`, bo dotyczą każdego paska w oknie —
+   tabel, `QScrollArea` ekranów i list rozwijanych naraz.
+
+   Ścieżka jest przezroczysta, nie biała: paski leżą na trzech różnych
+   powierzchniach (biała karta, subtelna, tło okna) i biała ścieżka
+   rysowałaby na dwóch z nich jasny rowek. Przezroczysta bierze
+   powierzchnię, na której akurat stoi. */
+
+QScrollBar:vertical {
+    width: {SZEROKOSC_PASKA_PRZEWIJANIA}px;
+    background: transparent;
+    border: none;
+    margin: 0;
+}
+
+QScrollBar:horizontal {
+    height: {SZEROKOSC_PASKA_PRZEWIJANIA}px;
+    background: transparent;
+    border: none;
+    margin: 0;
+}
+
+QScrollBar::handle:vertical,
+QScrollBar::handle:horizontal {
+    background-color: {OBRAMOWANIE_MOCNE};
+    border-radius: {PROMIEN_UCHWYTU_PRZEWIJANIA}px;
+}
+
+QScrollBar::handle:vertical { min-height: {ODSTEP_XL}px; margin: 2px; }
+QScrollBar::handle:horizontal { min-width: {ODSTEP_XL}px; margin: 2px; }
+
+QScrollBar::handle:vertical:hover,
+QScrollBar::handle:horizontal:hover {
+    background-color: {TEKST_WYGASZONY};
+}
+
+/* Strzałki na końcach ZDJĘTE. Nie jest to sama oszczędność miejsca:
+   domyślne strzałki Qt rysują się własnym stylem systemu i to one
+   najbardziej odstawały od reszty okna. Przewijanie kółkiem, klawiaturą
+   i przeciąganiem uchwytu działa bez nich tak samo — znika cel do
+   klikania wielkości 12 px, nie sposób przewijania. To ta sama decyzja,
+   co `ButtonSymbols.NoButtons` na selektorze roku w pasku górnym. */
+
+QScrollBar::add-line:vertical,
+QScrollBar::sub-line:vertical,
+QScrollBar::add-line:horizontal,
+QScrollBar::sub-line:horizontal {
+    width: 0;
+    height: 0;
+    border: none;
+    background: transparent;
+}
+
+/* Tło POZA uchwytem — bez tej reguły Qt maluje tam jasny prostokąt
+   stylem systemu, mimo przezroczystej ścieżki wyżej. */
+
+QScrollBar::add-page:vertical,
+QScrollBar::sub-page:vertical,
+QScrollBar::add-page:horizontal,
+QScrollBar::sub-page:horizontal {
+    background: transparent;
+}

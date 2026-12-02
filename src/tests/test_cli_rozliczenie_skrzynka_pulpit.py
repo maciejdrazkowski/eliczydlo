@@ -1,0 +1,239 @@
+"""`rozliczenie skrzynka` i `rozliczenie pulpit` z wiersza poleceń —
+kryteria odbioru paczek i.
+
+Oba kryteria brzmiały „`python -m eliczydlo rozliczenie skrzynka
+--na-dzien … > plik`, potem `grep -c`", a POLECEŃ NIE BYŁO:
+`uslugi.skrzynka.skrzynka_pracy` i `uslugi.pulpit.dane_pulpitu` miały
+dwóch wołających — okno i pytest. Test składał napis sam i
+sam zapisywał plik, czyli mierzył WYTWÓR TESTU, a nie wyjście programu
+.
+
+Tutaj dowodem jest to, co program wypisał na wyjście po przejściu przez
+`main(argv)` — tą samą drogą, którą uruchamia właściciel. Każde
+kryterium ma PARĘ: spółka i jednoosobowa działalność. Bez pary „spółka
+nie widzi PIT-36L" dowodziłoby wyłącznie tego, że coś zniknęło, a nie
+tego, że zniknęło właściwej formie prawnej.
+
+Rok jest ROKIEM BIEŻĄCYM, a dekret nosi datę DZISIEJSZĄ: `dane_pulpitu`
+liczy miesiące bez wpisów wyłącznie względem „dziś" i dla innego roku
+zwraca pustą krotkę (`uslugi/pulpit.py`), więc zaszyty rok 2027 dałby
+tu test, który przechodzi nic nie mierząc.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.__main__ import main
+from eliczydlo.uslugi import inicjacja
+from tests.conftest import NIP_TESTOWY, kontekst_testowy
+
+_DZIS = date.today()
+_ROK = _DZIS.year
+_MIESIAC = _DZIS.strftime("%Y-%m")
+_START = date(_ROK, 1, 1)
+_KONIEC = date(_ROK, 12, 31)
+
+
+def _podmiot(katalog: Path, forma: str) -> Path:
+    wynik = inicjacja.zaloz_podmiot(
+        katalog,
+        kontekst=kontekst_testowy(f"założenie podmiotu {forma}"),
+        nip=NIP_TESTOWY,
+        nazwa="Testowy Podmiot",
+        data_rozpoczecia=_START,
+        forma_prawna=forma,
+    )
+    return wynik.plik_config
+
+
+@pytest.fixture
+def spolka(tmp_path: Path) -> Path:
+    """Spółka z okresem obrotowym, planem kont, kartoteką CIT i JEDNYM
+    dekretem sprzedaży pod dzisiejszą datą — wszystko przez CLI, żeby
+    droga polecenia była pełna.
+
+    Kartoteka CIT jest częścią stanu wyjściowego, a nie ozdobą: to ona
+    odpowiada na pytanie, za które miesiące spółka płaci zaliczkę
+    (`uslugi.cit.miesiace_zaliczek`), więc bez niej „Zaliczka CIT" w
+    Skrzynce byłaby datą z kalendarza, nie zobowiązaniem tej spółki."""
+    plik = _podmiot(tmp_path / "spolka", "sp_zoo")
+    assert main(["--config", str(plik), "ksiegi", "okres", "otworz",
+                 "--nazwa", str(_ROK), "--od", _START.isoformat(),
+                 "--do", _KONIEC.isoformat()]) == 0
+    assert main(["--config", str(plik), "ksiegi", "konto", "zasiej",
+                 "--od", _START.isoformat()]) == 0
+    assert main(["--config", str(plik), "cit", "profil", "ustal",
+                 "--od", _START.isoformat(), "--status", "maly",
+                 "--zaliczki", "miesieczna",
+                 "--podstawa", "przychód roku poprzedniego poniżej limitu"]) == 0
+    assert main(["--config", str(plik), "ksiegi", "dekret", "ksieguj",
+                 "--data-operacji", _DZIS.isoformat(),
+                 "--data-ksiegowania", _DZIS.isoformat(),
+                 "--opis", "Faktura sprzedaży 1",
+                 "--pozycja", "200:Wn:1230,00",
+                 "--pozycja", "700:Ma:1000,00",
+                 "--pozycja", "221:Ma:230,00"]) == 0
+    return plik
+
+
+@pytest.fixture
+def jdg(tmp_path: Path) -> Path:
+    return _podmiot(tmp_path / "jdg", "jdg")
+
+
+def _wyjscie(
+    plik: Path, polecenie: list[str], capsys: pytest.CaptureFixture[str]
+) -> str:
+    assert main(["--config", str(plik), *polecenie]) == 0
+    return capsys.readouterr().out
+
+
+# ---------------------------------------------------------------------
+# — Skrzynka pracy
+# ---------------------------------------------------------------------
+
+
+def test_skrzynka_spolki_bez_pit_zus_i_jpk_pkpir(
+    spolka: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Kryterium odbioru, pierwsze dwa `grep -c`: zero wystąpień
+    `PIT-36L`, `ZUS` i `JPK_PKPiR`, co najmniej jedno `Zaliczka CIT`.
+
+    To są zobowiązania OSOBY FIZYCZNEJ prowadzącej działalność.
+    Pokazane spółce nie są drobną pomyłką napisu: właściciel widzi
+    wtedy termin zapłaty czegoś, czego ta spółka nie ma prawa zapłacić."""
+    wyjscie = _wyjscie(
+        spolka, ["rozliczenie", "skrzynka", "--na-dzien", _DZIS.isoformat()], capsys
+    )
+
+    assert "PIT-36L" not in wyjscie
+    assert "ZUS" not in wyjscie
+    assert "JPK_PKPiR" not in wyjscie
+    assert "Zaliczka CIT" in wyjscie
+    assert wyjscie.count("zlozenia dodaj") >= 2
+
+
+def test_skrzynka_jednoosobowej_dzialalnosci_bez_zmiany(
+    jdg: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Para poprzedniego: liczby odwrotne. Bez niej „spółka nie widzi
+    PIT-36L" mogłoby znaczyć, że terminarz przestał liczyć KOMUKOLWIEK."""
+    wyjscie = _wyjscie(
+        jdg, ["rozliczenie", "skrzynka", "--na-dzien", _DZIS.isoformat()], capsys
+    )
+
+    assert "PIT-36L" in wyjscie
+    assert "JPK_PKPiR" in wyjscie
+    assert "Zaliczka CIT" not in wyjscie
+
+
+def _zdarzen(plik: Path) -> int:
+    """Wierszy w `dziennik_zdarzen` — dowód „czysty odczyt" bierze się
+    stąd, a nie ze zdania w docstringu usługi."""
+    from eliczydlo.core import db
+
+    conn = db.polacz(plik.parent / "dane" / "eliczydlo.db")
+    try:
+        return int(
+            conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen").fetchone()[0]
+        )
+    finally:
+        conn.close()
+
+
+def test_skrzynka_wypisuje_liczniki_i_nie_dopisuje_do_dziennika(
+    spolka: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Czysty odczyt: po poleceniu w `dziennik_zdarzen` ma być tyle samo
+    wierszy, co przed nim.
+
+    Kontrakt `skrzynka_pracy` mówi „NIC nie mutuje" — zdanie w
+    docstringu nie jest dowodem (reguła twarda 3), więc dowodem jest tu
+    SELECT przed i po."""
+    przed = _zdarzen(spolka)
+
+    wyjscie = _wyjscie(
+        spolka, ["rozliczenie", "skrzynka", "--na-dzien", _DZIS.isoformat()], capsys
+    )
+
+    assert "Skrzynka pracy — okres" in wyjscie
+    assert "Liczniki: Wszystkie" in wyjscie
+    assert _zdarzen(spolka) == przed
+
+
+# ---------------------------------------------------------------------
+# — Pulpit
+# ---------------------------------------------------------------------
+
+
+def test_pulpit_spolki_nie_wykazuje_miesiaca_z_dekretem_jako_pustego(
+    spolka: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Kryterium odbioru: miesiąc, w którym dekret ISTNIEJE, nie może
+    być wykazany jako miesiąc bez wpisów.
+
+    Do Pulpit spółki liczył luki po tabeli `kpir_wpis`, której
+    spółka nie zapełnia — więc każdy miesiąc roku był tam „pusty",
+    także ten z dekretem."""
+    wyjscie = _wyjscie(spolka, ["rozliczenie", "pulpit", "--rok", str(_ROK)], capsys)
+
+    assert "Miesiące bez dekretów" in wyjscie
+    assert _MIESIAC not in _sekcja_bez_wpisow(wyjscie)
+    assert "PIT-36L" not in wyjscie
+
+
+def test_pulpit_jednoosobowej_dzialalnosci_liczy_wpisy_nie_dekrety(
+    jdg: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Para poprzedniego: ten sam Pulpit na torze podatkowej księgi.
+
+    Bez wpisu w KPiR bieżący miesiąc JEST luką — i ma nią zostać, bo
+    zmiana dotyczyła spółki, a nie jednoosobowej działalności."""
+    wyjscie = _wyjscie(jdg, ["rozliczenie", "pulpit", "--rok", str(_ROK)], capsys)
+
+    assert "Miesiące bez wpisów" in wyjscie
+    assert _MIESIAC in _sekcja_bez_wpisow(wyjscie)
+    assert "PIT-36L" in wyjscie
+
+
+def _sekcja_bez_wpisow(wyjscie: str) -> str:
+    """Sam blok miesięcy — od nagłówka „Miesiące bez …" do następnego
+    nagłówka. Szukanie miesiąca w CAŁYM wydruku trafiałoby też w listę
+    terminów, czyli mierzyłoby co innego niż kryterium."""
+    linie = wyjscie.splitlines()
+    poczatek = next(
+        i for i, linia in enumerate(linie) if linia.startswith("Miesiące bez ")
+    )
+    koniec = next(
+        (
+            i
+            for i in range(poczatek + 1, len(linie))
+            if linie[i] and not linie[i].startswith(" ")
+        ),
+        len(linie),
+    )
+    return "\n".join(linie[poczatek:koniec])
+
+
+def test_pulpit_spolki_bez_okresu_wypisuje_powod_niepelnych_terminow(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Reguła twarda 4: okno pokazuje pod kartą terminów pigułkę z
+    `DanePulpitu.terminy_uwaga` (dlaczego lista jest niepełna — brak
+    okresu obrotowego, brak kartoteki CIT); terminal ma wypisać to samo
+    zdanie, inaczej pusta lista czyta się jak „nic nie czeka".
+
+    Odbiór zmierzył, że `rozliczenie pulpit` tego pola nie drukował
+    (`__main__.py::_polecenie_rozliczenie_pulpit`). Mutacja: usunięcie
+    `print` uwagi czerwieni ten test."""
+    plik = _podmiot(tmp_path / "spolka-bez-okresu", "sp_zoo")
+
+    wyjscie = _wyjscie(plik, ["rozliczenie", "pulpit", "--rok", str(_ROK)], capsys)
+
+    assert "Uwaga:" in wyjscie
+    assert "okres" in wyjscie.lower()
+    assert "Traceback" not in wyjscie

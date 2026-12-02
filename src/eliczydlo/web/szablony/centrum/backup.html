@@ -1,0 +1,87 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import tabela, komunikat, dane with context %}
+{% from "kartoteki/_pola.html" import formularz, wybor with context %}
+{% block tytul %}Backup{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
+{% block tresc %}
+{% if brak_konfiguracji %}
+<section aria-labelledby="naglowek-brak">
+  <div class="karta-naglowek"><h2 id="naglowek-brak"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#archiwum"/></svg>Kopie zapasowe nie są skonfigurowane</h2></div>
+  {{ komunikat("blad", brak_konfiguracji) }}
+  <p class="przytlumiony">Uzupełnij sekcję [backup] w config.toml podmiotu (strona nie zapisuje konfiguracji).</p>
+</section>
+{% else %}
+<div class="kafelki kafelki-3 kafelki-wiersz">
+  <div class="kafelek kafelek-info">
+    <span class="kafelek-ikona" aria-hidden="true"><svg class="ikona"><use href="{{ statyka('ikony.svg') }}#archiwum"/></svg></span>
+    <div class="podpis">Kopie lokalne</div><div class="wartosc">{{ zrzuty|length|string }}</div>
+  </div>
+  <div class="kafelek kafelek-info">
+    <span class="kafelek-ikona" aria-hidden="true"><svg class="ikona"><use href="{{ statyka('ikony.svg') }}#wysylka"/></svg></span>
+    <div class="podpis">Cele wysyłki (aktywne)</div><div class="wartosc">{{ aktywnych_celow|string }}</div>
+  </div>
+  <div class="kafelek kafelek-ok">
+    <span class="kafelek-ikona" aria-hidden="true"><svg class="ikona"><use href="{{ statyka('ikony.svg') }}#ok"/></svg></span>
+    <div class="podpis">Ostatnie udane próbne odtworzenie</div><div class="wartosc slowna">{{ ostatnie_odtworzenie }}</div>
+  </div>
+</div>
+<p class="przytlumiony">Gotowość szyfrowania celów sprawdza worker przy wysyłce; ta strona jej nie bada i nie podaje jej jako werdyktu.</p>
+
+<div class="siatka-2-rowne">
+  <section aria-labelledby="naglowek-kopie">
+    <div class="karta-naglowek"><h2 id="naglowek-kopie"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#archiwum"/></svg>Kopie lokalne</h2></div>
+    {{ tabela(kolumny_zrzutow, zrzuty, "Brak kopii lokalnych.") }}
+  </section>
+  <section aria-labelledby="naglowek-cele">
+    <div class="karta-naglowek"><h2 id="naglowek-cele"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#wysylka"/></svg>Cele wysyłki</h2></div>
+    {{ tabela(kolumny_celow, cele, "Nie skonfigurowano żadnego celu — kopie zostają tylko na tej maszynie.") }}
+  </section>
+</div>
+
+<div class="siatka-3">
+  <section aria-labelledby="naglowek-utworz">
+    <div class="karta-naglowek"><h2 id="naglowek-utworz">Utwórz kopię</h2></div>
+    <p class="przytlumiony">Retencja usuwa najstarsze kopie ponad limit; nazwy usuniętych zobaczysz w wyniku.</p>
+    {% call formularz("/centrum/backup/kopia", "wynik-kopii", tokeny.kopia, "Utwórz kopię") %}{% endcall %}
+  </section>
+  <section aria-labelledby="naglowek-integralnosc">
+    <div class="karta-naglowek"><h2 id="naglowek-integralnosc">Sprawdź integralność bazy</h2></div>
+    <p class="przytlumiony">Uruchamia kontrolę spójności żywej bazy; baza nie jest zmieniana.</p>
+    {% call formularz("/centrum/backup/integralnosc", "wynik-integralnosci", tokeny.integralnosc, "Sprawdź integralność") %}{% endcall %}
+  </section>
+  <section aria-labelledby="naglowek-odtworzenie">
+    <div class="karta-naglowek"><h2 id="naglowek-odtworzenie">Próbne odtworzenie</h2></div>
+    <p class="przytlumiony">Tworzy świeży zrzut i odtwarza go do katalogu próbnego pod dane/; żywa baza nie jest ruszana.</p>
+    {% call formularz("/centrum/backup/odtworzenie", "wynik-odtworzenia", tokeny.odtworzenie, "Testuj odtworzenie") %}
+      <p class="pole"><label for="potwierdzenie-odtworzenia">Aby potwierdzić, wpisz: <code>{{ fraza_odtworzenie }}</code></label>
+      <input type="text" id="potwierdzenie-odtworzenia" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false"></p>
+    {% endcall %}
+  </section>
+</div>
+
+<section aria-labelledby="naglowek-wysylka">
+  <div class="karta-naglowek"><h2 id="naglowek-wysylka"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#wysylka"/></svg>Wysyłka poza tę maszynę</h2></div>
+  {{ komunikat("uwaga", "Dane księgowe opuszczą tę maszynę. Strona tylko zleca zadanie; wysyła worker, a wynik pojawi się w polu poniżej formularza.") }}
+  <div class="siatka-2-rowne">
+    {% if zrzuty %}
+    <div>
+      <h3>Wyślij kopię do celów</h3>
+      {% call formularz("/centrum/backup/wyslij", "wynik-wysylki", tokeny.wysylka, "Wyślij kopię") %}
+        {{ wybor("zrzut", "Kopia do wysłania", opcje_zrzutow, prefiks="wysylka-") }}
+        <p class="pole"><label for="potwierdzenie-wysylki">Aby potwierdzić, wpisz: <code>{{ fraza_wysylka }}</code></label>
+        <input type="text" id="potwierdzenie-wysylki" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false"></p>
+      {% endcall %}
+    </div>
+    {% endif %}
+    <div>
+      <h3>Wyślij pliki do celów</h3>
+      <p class="przytlumiony">Kopia plików (20_BIEZACE, dane/eksport) do aktywnych celów.</p>
+      {% call formularz("/centrum/backup/pliki", "wynik-plikow", tokeny.pliki, "Wyślij pliki") %}
+        <p class="pole"><label for="potwierdzenie-plikow">Aby potwierdzić, wpisz: <code>{{ fraza_pliki }}</code></label>
+        <input type="text" id="potwierdzenie-plikow" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false"></p>
+      {% endcall %}
+    </div>
+  </div>
+</section>
+{% endif %}
+{% endblock %}

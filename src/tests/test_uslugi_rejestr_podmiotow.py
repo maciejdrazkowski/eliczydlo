@@ -1,0 +1,214 @@
+"""Rejestr podmiotów — spis, który musi żyć POZA bazami (
+punkt 1).
+
+Powód istnienia tego pliku w jednym zdaniu: baza podmiotu wie wyłącznie
+o sobie i odmawia otwarcia, gdy trafi na cudzy NIP, więc pytanie „jakie
+podmioty w ogóle istnieją" nie ma w niej odpowiedzi. Testy niżej mierzą
+trzy rzeczy: że rejestr rzeczywiście leży poza katalogami podmiotów, że
+odmawia wpisów sprzecznych i że nie milczy, gdy nie umie się odczytać.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.uslugi import rejestr_podmiotow
+
+NIP_A = "1122003017"
+NIP_B = "1132988884"
+
+
+def _rejestr(tmp_path: Path) -> Path:
+    return tmp_path / "rejestr" / "podmioty.toml"
+
+
+def test_nieistniejacy_rejestr_to_pusty_spis_a_nie_blad(tmp_path: Path) -> None:
+    """Instalacja sprzed rejestru jest stanem NORMALNYM — właściciel ma
+    dziś jeden podmiot i żadnego pliku rejestru. Odmowa w tym miejscu
+    zablokowałaby program czemuś, co działa."""
+    assert rejestr_podmiotow.wczytaj(_rejestr(tmp_path)) == ()
+
+
+def test_uszkodzony_rejestr_konczy_sie_odmowa_z_instrukcja(tmp_path: Path) -> None:
+    """Pusta lista z uszkodzonego pliku znaczyłaby „nie masz podmiotów"
+    tam, gdzie prawdą jest „nie umiem odczytać, jakie masz" — a to jest
+    różnica między instrukcją a przemilczeniem."""
+    plik = _rejestr(tmp_path)
+    plik.parent.mkdir(parents=True)
+    plik.write_text("to nie jest [[ TOML", encoding="utf-8")
+
+    with pytest.raises(rejestr_podmiotow.RejestrError) as e:
+        rejestr_podmiotow.wczytaj(plik)
+
+    assert "podmiot zarejestruj" in str(e.value), (
+        "odmowa ma powiedzieć, czym rejestr odbudować"
+    )
+
+
+def test_wpis_bez_wymaganych_pol_konczy_sie_odmowa(tmp_path: Path) -> None:
+    plik = _rejestr(tmp_path)
+    plik.parent.mkdir(parents=True)
+    plik.write_text('[[podmiot]]\nentity_id = "1122003017"\n', encoding="utf-8")
+
+    with pytest.raises(rejestr_podmiotow.RejestrError) as e:
+        rejestr_podmiotow.wczytaj(plik)
+
+    assert "nazwa" in str(e.value)
+    assert "config" in str(e.value)
+
+
+def test_dopisany_podmiot_wraca_z_bezwzgledna_sciezka_configu(tmp_path: Path) -> None:
+    """Ścieżka względna byłaby względem czegoś — a rejestr czyta się z
+    katalogu roboczego, którego nie kontroluje (zadanie Harmonogramu
+    Windows startuje w jeszcze innym)."""
+    plik = _rejestr(tmp_path)
+    katalog_a = tmp_path / "firma-a"
+    katalog_a.mkdir()
+    (katalog_a / "config.toml").write_text("", encoding="utf-8")
+
+    poprzedni = Path.cwd()
+    os.chdir(katalog_a)
+    try:
+        rejestr_podmiotow.dopisz(NIP_A, "Firma A", Path("config.toml"), sciezka=plik)
+    finally:
+        os.chdir(poprzedni)
+
+    (wpis,) = rejestr_podmiotow.wczytaj(plik)
+    assert wpis.plik_config.is_absolute()
+    assert wpis.plik_config == (katalog_a / "config.toml").resolve()
+
+
+def test_dwa_podmioty_zyja_w_jednym_rejestrze(tmp_path: Path) -> None:
+    plik = _rejestr(tmp_path)
+    rejestr_podmiotow.dopisz(
+        NIP_A, "Firma A", tmp_path / "firma-a" / "config.toml", sciezka=plik
+    )
+    rejestr_podmiotow.dopisz(
+        NIP_B, "Firma B", tmp_path / "firma-b" / "config.toml", sciezka=plik
+    )
+
+    wpisy = rejestr_podmiotow.wczytaj(plik)
+
+    assert [w.entity_id for w in wpisy] == [NIP_A, NIP_B]
+    assert len({w.plik_config for w in wpisy}) == 2
+
+
+def test_rejestr_lezy_poza_katalogami_podmiotow(tmp_path: Path) -> None:
+    """Sedno: spis, który leży w katalogu jednej z firm, znika
+    razem z nią i zakłada, że ta firma jest w jakimś sensie pierwsza."""
+    plik = _rejestr(tmp_path)
+    katalog_a = tmp_path / "firma-a"
+    katalog_b = tmp_path / "firma-b"
+    rejestr_podmiotow.dopisz(NIP_A, "A", katalog_a / "config.toml", sciezka=plik)
+    rejestr_podmiotow.dopisz(NIP_B, "B", katalog_b / "config.toml", sciezka=plik)
+
+    assert katalog_a not in plik.parents
+    assert katalog_b not in plik.parents
+
+
+def test_drugi_wpis_na_ten_sam_nip_konczy_sie_odmowa(tmp_path: Path) -> None:
+    """Jeden NIP to jedna baza (`CHECK (id = 1)` w migracji 0016). Dwa
+    wpisy na jeden NIP dałyby przełącznikowi podmiotu dwie
+    pozycje prowadzące do dwóch RÓŻNYCH baz tej samej firmy.
+
+    MUTACJA-DOWOD: celem jest gałąź `if wpis.entity_id ==
+    entity_id: raise` w `uslugi.rejestr_podmiotow.dopisz` — jej usunięcie
+    czerwieni ten test i tylko jego."""
+    plik = _rejestr(tmp_path)
+    rejestr_podmiotow.dopisz(NIP_A, "Firma A", tmp_path / "a" / "config.toml", sciezka=plik)
+
+    with pytest.raises(rejestr_podmiotow.RejestrError) as e:
+        rejestr_podmiotow.dopisz(
+            NIP_A, "Firma A bis", tmp_path / "a-bis" / "config.toml", sciezka=plik
+        )
+
+    assert NIP_A in str(e.value)
+    assert str(tmp_path / "a" / "config.toml") in str(e.value), (
+        "odmowa ma powiedzieć, GDZIE leży już zarejestrowany podmiot"
+    )
+    assert len(rejestr_podmiotow.wczytaj(plik)) == 1
+
+
+def test_drugi_wpis_na_ten_sam_config_konczy_sie_odmowa(tmp_path: Path) -> None:
+    """Druga strona tego samego błędu: jeden `config.toml` opisuje
+    dokładnie jeden podmiot, więc dwa NIP-y na jeden plik to spis, który
+    pokazuje dwie firmy tam, gdzie jest jedna baza."""
+    plik = _rejestr(tmp_path)
+    config = tmp_path / "a" / "config.toml"
+    rejestr_podmiotow.dopisz(NIP_A, "Firma A", config, sciezka=plik)
+
+    with pytest.raises(rejestr_podmiotow.RejestrError) as e:
+        rejestr_podmiotow.dopisz(NIP_B, "Firma B", config, sciezka=plik)
+
+    assert NIP_A in str(e.value)
+    assert len(rejestr_podmiotow.wczytaj(plik)) == 1
+
+
+def test_sciezka_z_odwrotnymi_ukosnikami_wraca_bez_uszkodzenia(tmp_path: Path) -> None:
+    """`C:\\firma\\config.toml` zapisane dosłownie w cudzysłowie TOML-a
+    daje `\\f` — poprawny escape o zupełnie innym znaczeniu. Ten test
+    jest o tym, że ścieżka wraca ta sama, którą weszła."""
+    plik = _rejestr(tmp_path)
+    config = tmp_path / "firma z nazwą" / "config.toml"
+    rejestr_podmiotow.dopisz(NIP_A, 'Firma "A" \\ sp. z o.o.', config, sciezka=plik)
+
+    (wpis,) = rejestr_podmiotow.wczytaj(plik)
+
+    assert wpis.plik_config == config.resolve()
+    assert wpis.nazwa == 'Firma "A" \\ sp. z o.o.'
+
+
+def test_wpis_dla_configu_wskazuje_biezacy_podmiot(tmp_path: Path) -> None:
+    """Okno i `podmiot lista` muszą umieć powiedzieć, KTÓRY z
+    wypisanych podmiotów jest tym otwartym — bez porównywania napisów po
+    stronie widoku."""
+    plik = _rejestr(tmp_path)
+    config_a = tmp_path / "a" / "config.toml"
+    rejestr_podmiotow.dopisz(NIP_A, "Firma A", config_a, sciezka=plik)
+    rejestr_podmiotow.dopisz(NIP_B, "Firma B", tmp_path / "b" / "config.toml", sciezka=plik)
+
+    trafiony = rejestr_podmiotow.wpis_dla_configu(config_a, sciezka=plik)
+    nietrafiony = rejestr_podmiotow.wpis_dla_configu(tmp_path / "c" / "config.toml", sciezka=plik)
+
+    assert trafiony is not None and trafiony.entity_id == NIP_A
+    assert nietrafiony is None
+
+
+def test_domyslna_sciezka_rejestru_idzie_za_zmienna_srodowiskowa(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Ten sam wzorzec pierwszeństwa co `ELICZYDLO_CONFIG`: jawne
+    wskazanie przebija wartość domyślną. Bez tego druga instalacja na tej
+    samej maszynie (i każdy test przechodzący przez CLI) pisałaby do
+    rejestru właściciela."""
+    wskazany = tmp_path / "gdzie-indziej" / "podmioty.toml"
+    monkeypatch.setenv(rejestr_podmiotow.ZMIENNA_REJESTR, str(wskazany))
+
+    assert rejestr_podmiotow.sciezka_rejestru() == wskazany
+
+    monkeypatch.delenv(rejestr_podmiotow.ZMIENNA_REJESTR)
+    monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
+
+    domyslna = rejestr_podmiotow.sciezka_rejestru()
+    assert domyslna == tmp_path / "appdata" / "eliczydlo" / "podmioty.toml"
+    assert domyslna.name == "podmioty.toml"
+
+
+def test_zapis_poza_katalog_tymczasowy_jest_pod_pytest_odmowiony(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Bezpiecznik bliźniaczy do `core.db._czy_bezpiecznie_pod_pytest`
+    (zob. `core.db`). Test, który zapomni wskazać
+    `ELICZYDLO_REJESTR`, dopisałby podmiot do PRAWDZIWEGO rejestru
+    właściciela — i zrobiłby to po cichu, bo zapis by się udał."""
+    monkeypatch.setattr(
+        rejestr_podmiotow, "sciezka_rejestru", lambda: Path.home() / "podmioty.toml"
+    )
+
+    with pytest.raises(rejestr_podmiotow.RejestrError) as e:
+        rejestr_podmiotow.dopisz(NIP_A, "Firma A", tmp_path / "a" / "config.toml")
+
+    assert rejestr_podmiotow.ZMIENNA_REJESTR in str(e.value)

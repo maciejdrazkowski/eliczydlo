@@ -1,0 +1,756 @@
+"""Ekran „Skrzynka pracy".
+
+Widok WYŁĄCZNIE odczytowy nad `uslugi.skrzynka.skrzynka_pracy`. Nie ma
+tu ani jednej operacji mutującej i nie będzie — pozycja skrzynki znika
+wtedy i tylko wtedy, gdy przestaje istnieć STAN, który ją powołał
+(docstring warstwy usług, sekcja „Czysta funkcja stanu bazy"). Nie ma
+więc czego „odhaczać": przycisk „Zrobione" nad wyliczaną listą byłby
+obietnicą, że da się zdjąć wiersz, nie ruszając księgi.
+
+## Czego z makiety `02` tu nie ma — i dlaczego
+
+1. **Zakładka `Nowe` i kropka „nieprzeczytane".** Warstwa usług nie ma
+   takiego stanu i to jest jej rozstrzygnięcie, nie brak: „widziałem to
+   zadanie" wymagałoby TABELI, a tabeli nikt nie zamówił. `KATEGORIE`
+   ma cztery pozycje, `Skrzynka.liczniki` pięć par razem z `Wszystkie` —
+   ten ekran układa zakładki WPROST z `liczniki` i nie dokłada piątej.
+   Gdyby `Nowe` kiedyś powstało, pojawi się tu samo, bez zmiany w tym
+   pliku; dopisanie go dziś byłoby zakładką, która nigdy niczego nie
+   zawęża.
+2. **Panel „Propozycja klasyfikacji (AI)" z pewnością w procentach,
+   kontem księgowym i listą dowodów.** Program nie ma klasyfikatora i
+   nie ma pola, w którym taka propozycja mogłaby przyjechać —
+   `PozycjaSkrzynki` ma tytuł, zdanie, wagę, termin, źródło, cel
+   nawigacji i naprawę. Panel szczegółów pokazuje dokładnie te pola.
+3. **Przyciski „Zatwierdź i zaksięguj" / „Popraw propozycję" /
+   „Odrzuć".** Wszystkie trzy są mutacjami dokumentu, a ten ekran nie
+   mutuje niczego. Zamiast nich stoi jeden przycisk, który prowadzi do
+   EKRANU naprawy (`PozycjaSkrzynki.cel_nawigacji`) — tam mutacja ma
+   swoje miejsce, swoje bramki i swój dziennik.
+4. **Panel „Źródłowy dokument" z numerem faktury, kwotami netto/VAT/
+   brutto i adresem dostawcy.** `PozycjaSkrzynki` niesie o dokumencie
+   dokładnie tyle, ile zmieściło się w `tytul` i `zdanie`. Trzy puste
+   rubryki „Netto/VAT/Brutto" udawałyby, że ekran zna kwoty tej faktury.
+5. **Osobny rząd sześciu kafli licznikowych NAD zakładkami.** Makieta
+   rysuje te same pięć nazw (bez `Nowe`) i te same pięć liczb DWA RAZY:
+   raz jako zakładki, raz jako kafle. Liczby są tu wpisane w zakładki,
+   bo dwie kontrolki na jeden wybór to dwa miejsca, w których licznik
+   może się rozjechać z listą pod nim.
+
+## Trzy różne zera
+
+Pusta tabela na tym ekranie może znaczyć trzy różne rzeczy i każda ma
+tu własne zdanie:
+
+* **stan 3** — policzono siedem źródeł, żadne nic nie zgłasza. To jest
+  twierdzenie i wolno je postawić WYŁĄCZNIE przy pustym `bledy_zrodel`.
+* **stan degradacji** — lista jest pusta albo krótsza, bo któreś źródło
+  padło (`Skrzynka.bledy_zrodel`, ten sam wzorzec co `StanSystemu
+  .automat_blad`). Pas nad tabelą wymienia źródła Z POWODEM; bez niego
+  pusta skrzynka po awarii wygląda jak spokojny dzień.
+* **stan 5** — nie udało się w ogóle odczytać. „NIE WIADOMO", nie „nic
+  nie czeka".
+
+Czwarte zero jest węższe i też ma swoje zdanie: wybrana ZAKŁADKA jest
+pusta, choć skrzynka pusta nie jest."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QTabBar,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.gui import polecenia, styl
+from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.powloka import (
+    STAN_INFORMACJA,
+    STAN_NIEZNANY,
+    STAN_OCZEKUJE,
+    STAN_WYMAGA_UWAGI,
+    STAN_ZABLOKOWANE,
+    Karta,
+    NakladkaZajetosci,
+    PigulkaStanu,
+    PustyStan,
+    naglowek_ekranu,
+    separator,
+    zastosuj_wyglad_tabeli,
+)
+from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.uslugi.skrzynka import KATEGORIE, PozycjaSkrzynki, Skrzynka
+
+_POL_SKRZYNKA = "skrzynka_pracy"
+
+#: Etykieta zakładki „bez zawężania". Ta sama, którą `Skrzynka.liczniki`
+#: stawia jako parę pierwszą — trzymana tu jako stała, bo ekran filtruje
+#: po niej i porównanie z literałem w trzech miejscach rozjechałoby się
+#: przy pierwszej zmianie napisu.
+WSZYSTKIE = "Wszystkie"
+
+_KOLUMNY = ("Termin", "Zadanie", "Źródło", "Kategoria", "Waga")
+
+#: Szerokości stałe dla WSZYSTKICH pięciu kolumn, „Zadanie" WŁĄCZNIE.
+#: Kolumny 0/2/3/4 są CIASNE — dobrane pod NAJDŁUŻSZĄ realną wartość
+#: (patrz `uslugi.skrzynka`), bez zapasu chromu nagłówka, który dawał
+#: stary `ResizeToContents`. „Zadanie" dostaje jawną, hojną szerokość
+#: zamiast `Stretch` — patrz uzasadnienie niżej.
+#:
+#: ## Dwie ślepe uliczki, zanim to zadziałało
+#:
+#: 1. **`Stretch` na „Zadanie" + `ResizeToContents` na Terminie/Źródle**
+#: (pierwsza wersja,): zmierzone na GOŁYM widżecie (pełne 1180 px)
+#:    wychodziło zielone, ale w REALNYM oknie tabela żyje w lewej
+#:    kolumnie „3 z 5" obok panelu szczegółów, w środku obok nawigacji
+#:    bocznej (`styl.SZEROKOSC_NAWIGACJI`) — realna szerokość jest o
+#:    kilkaset pikseli węższa. Tam `ResizeToContents` rozpychał Źródło
+#:    do ~137 px pod nagłówek + dopełnienie sortowania, zostawiając dla
+#:    „Zadanie" (Stretch, bierze WYŁĄCZNIE resztę) ~75 px: „Skład…”.
+#: 2. **`Stretch` + `QHeaderView.setMinimumSectionSize`** (druga próba,
+#: w tym samym): `setMinimumSectionSize` jest WSPÓLNY dla CAŁEGO
+#:    nagłówka — podbił też moje CIASNE stałe szerokości kolumn 0/2/3/4
+#:    w górę do tej samej wartości, `_tabela` zażądała nierealnie
+#:    szerokiego minimum, które przez `_lewa` popsuło podział 3:2 w
+#:    `srodek` (zmierzone: `_lewa`/`_prawa` wyszły PO RÓWNO, 640/640,
+#:    zamiast 3:2) — i mimo to „Zadanie" i tak dostała tylko 100 px,
+#:    bo po wyczerpaniu miejsca przez podbite kolumny stałe Qt przydzieliła
+#:    Stretch to, co zostało, ignorując WŁASNY globalny próg.
+#:
+#: Jawna szerokość na WSZYSTKICH kolumnach (żadnej `Stretch`, żadnego
+#: `setMinimumSectionSize`) omija oba mechanizmy: każda kolumna dostaje
+#: DOKŁADNIE tyle, ile ma dostać, niezależnie od tego, ile miejsca ma
+#: tabela. Gdy suma przerasta realną szerokość widoku, `QTableWidget`
+#: dostaje poziomy suwak (domyślne zachowanie) — to jest kompromis
+#: ŚWIADOMY: lepszy suwak niż ucięte zdanie zadania, jedyna kolumna,
+#: którą właściciel MUSI przeczytać w całości, żeby wiedzieć, co robić.
+#:
+# ## Trzecia poprawka: Termin też się ucinał
+#:
+#: 88 px miało w komentarzu deklarację „mieści
+#: pełną datę" — nigdy nie zmierzoną, tylko zgadniętą.
+#: Na oko widać, że nie: „21.03.2026” ucinało się do „21.03.20…", a
+#: rok jest tu daną ROZSTRZYGAJĄCĄ (30.04.2026 i 30.04.2027 to dwa różne
+#: obowiązki, nie kosmetyczna różnica). W `tests/conftest.py` nie
+#: miał jeszcze `QT_QPA_FONTDIR` — offscreen QPA nie znajdował żadnego
+#: prawdziwego pliku fontu i podstawiał font zapasowy Qt (KAŻDY znak =
+#: `pixelSize`), więc pomiar pod pytestem wychodził 130 px SAMEJ treści
+#: (154 z paddingiem) zamiast realnych ~60 px — kolumna dostała wtedy
+#: 160 px, żeby bramka została zielona na TYM środowisku.
+#:
+# ## Czwarta poprawka: kalibracja na realnym foncie
+#:
+#: Fundament dodał `QT_QPA_FONTDIR` + `tests.conftest.KROJ_TESTOW_GUI`/
+#: `STOPIEN_TESTOW_GUI` (jawne `app.setFont(QFont("Segoe UI", 9))`, bo
+#: sama zmienna środowiskowa nie wystarczyła — offscreen QPA i tak
+#: sięgał po krój zastępczy bez wymuszonego `setFont`). Progi niżej są
+#: PONOWNIE zmierzone `QFontMetrics.horizontalAdvance` NA REALNYM foncie
+#: i arkuszu (`styl.arkusz` naniesiony PRZED pomiarem, jak w
+#: produkcji) plus padding komórki `2×styl.ODSTEP_M`
+#: (`QTableView::item` w `styl.qss`) — krojem „Segoe UI” 9pt, po
+#: kaskadzie stylu 13px (`styl.KROJ`/`styl.ROZMIAR_BAZOWY`):
+#:
+#: - Termin: „21.03.2026”=60 px, „30.04.2027”=62 px treści, +24 px
+#:   padding = 84-86 px potrzebne → 110 px, zapas na inny krój
+#:   zastępczy na maszynie bez Segoe UI (fixture w `conftest.py` NIE
+#:   wywraca wtedy bramki, tylko cicho zostawia krój systemu — może być
+#:   szerszy niż Segoe UI).
+#: - Waga: „Wysoki” (najszersza z trzech wartości) = 41 px treści,
+#:   +24 px padding = 65 px potrzebne → 85 px, ten sam zapas.
+#: - Kategoria: „Do zatwierdzenia” = 100 px treści, +24 px padding =
+#:   124 px potrzebne → 140 px (było 130 — WYSTARCZAŁO liczbowo, ale
+# bez marginesu i bez ŻADNEJ asercji w teście, patrz 
+#:   w `tests/test_gui_skrzynka.py`: komentarz przy tej kolumnie
+#:   TWIERDZIŁ, że mieści najdłuższą wartość, ale nic tego nigdy nie
+#:   sprawdzało — mutacja 130→20 przechodziła 12/12).
+#:
+#: Poziomy suwak (patrz akapit o priorytecie wyżej) jest zaakceptowanym
+#: kompromisem właśnie po to, żeby dało się dać każdej kolumnie zapas,
+#: nie tylko Zadaniu.
+_SZEROKOSC_KOLUMNY: dict[int, int] = {
+    0: 110,  # Termin — „21.03.2026”/„30.04.2027” w całości, z zapasem
+    1: 280,  # Zadanie — priorytet szerokości
+    2: 95,  # Źródło — „Terminarz”/„Zamknięcia”/„Dziennik”/„KSeF”/„JPK”;
+    # „Rozliczenie miesiąca”/„Rozliczenie roczne” (najdłuższe realne
+    # wartości, `uslugi.skrzynka`) elidują się do „Rozliczenie…” — z
+    # rozmysłem, patrz akapit o priorytecie wyżej.
+    3: 140,  # Kategoria — mieści „Do zatwierdzenia" (najdłuższa wartość,
+    # zmierzone i zasercowane w patrz akapit wyżej)
+    4: 85,  # Waga — „Wysoki”/„Średni”/„Niski” w całości, zmierzone
+    # krojem testów GUI (patrz akapit „Czwarta poprawka” wyżej)
+}
+
+#: Kategoria -> stan pigułki (`powloka.STANY_KROKU`).
+#:
+#: `Do zatwierdzenia` dostaje `oczekuje`, a NIE `zakonczono`, mimo że
+#: makieta rysuje przy niej zielony ptaszek. Ptaszek na makiecie znaczy
+#: „przeszło wszystkie sprawdzenia"; pigułka `zakonczono` w tym programie
+#: znaczy „zrobione" i czytałaby się jako „miesiąc zamknięty" nad
+#: wierszem, który mówi coś dokładnie odwrotnego — że zamknięcia wciąż
+#: brakuje. `Terminy` z tego samego powodu: termin, który jeszcze nie
+#: minął, na nic nie czeka poza upływem czasu.
+_STAN_KATEGORII: dict[str, str] = {
+    "Zablokowane": STAN_ZABLOKOWANE,
+    "Do decyzji": STAN_WYMAGA_UWAGI,
+    "Do zatwierdzenia": STAN_OCZEKUJE,
+    "Terminy": STAN_OCZEKUJE,
+}
+
+_TEKST_LADOWANIA = "Ładowanie…"
+
+#: Stan 5 (błąd odczytu). Osobna stała, bo test porównuje z nią wprost —
+#: zdanie o „NIE WIADOMO" ma być JEDNO, a nie trzy podobne.
+POWOD_BLAD_ODCZYTU = (
+    "NIE WIADOMO — nie udało się policzyć skrzynki. To NIE znaczy „nic nie "
+    "czeka”: znaczy, że program w tej chwili nie wie. Napraw przyczynę błędu "
+    "i naciśnij „Pokaż” ponownie."
+)
+
+
+class EkranSkrzynka(QWidget):
+    """Kolejka WYJĄTKÓW wymagających."""
+
+    #: (`PozycjaSkrzynki.cel_nawigacji`) — właściciel chce iść do ekranu
+    #: naprawy tej pozycji. Ładunkiem jest ETYKIETA celu z warstwy usług
+    #: („Wysyłki", „Zamknięcia"), nie klucz ekranu: ten ekran nie wie i
+    #: nie ma prawa wiedzieć, jak `okno_glowne` nazywa swoje strony.
+    #: Tłumaczenie etykiety na klucz jest w `okno_glowne._CELE_SKRZYNKI`
+    #: i pilnuje go asercja przy budowie okna.
+    zadano_ekran = Signal(str)
+
+    def __init__(self, cfg: Konfiguracja, watek: WatekBazy, parent=None) -> None:
+        super().__init__(parent)
+        self._cfg = cfg
+        self._watek = watek
+        self._kontekst = PowlokaEkranu(
+            self, watek, cfg.firma_nip, self._podmiot_zmieniony
+        )
+        self._skrzynka: Skrzynka | None = None
+        #: Pozycje POKAZANE w tabeli, w kolejności wierszy — po zawężeniu
+        #: zakładką. Wiersz tabeli nie może szukać swojej pozycji po
+        #: numerze w `Skrzynka.pozycje`, bo to są dwie różne numeracje,
+        #: gdy zakładka zawęża.
+        self._widoczne: tuple[PozycjaSkrzynki, ...] = ()
+        #: Pozycja pokazana w panelu szczegółów. Trzymana OSOBNO od
+        #: zaznaczenia tabeli, bo panel bywa pusty przy niepustej tabeli
+        #: (chwila po przefiltrowaniu) i przycisk „Przejdź" pyta o TO
+        #: pole, nie o `currentRow`.
+        self._zaznaczona: PozycjaSkrzynki | None = None
+
+        # `naglowek_ekranu` (rola `tytul-ekranu`) zamiast
+        # gołego `QLabel` + `<h2>` — stopień/grubość/kolor mają brać się
+        # ze `styl.qss`, nie z domyślnej skali HTML Qt.
+        self._naglowek = naglowek_ekranu("Skrzynka pracy")
+
+        self._pole_okres = QLineEdit()
+        self._pole_okres.setPlaceholderText("RRRR-MM (puste = miesiąc bieżący)")
+        self._pole_okres.setMaximumWidth(240)
+        self._przycisk_pokaz = QPushButton("Pokaż")
+        self._przycisk_pokaz.clicked.connect(self.odswiez)
+
+        self._zakladki = QTabBar()
+        self._zakladki.setExpanding(False)
+        self._zakladki.setDrawBase(False)
+        for nazwa in (WSZYSTKIE, *KATEGORIE):
+            self._zakladki.addTab(nazwa)
+        self._zakladki.currentChanged.connect(self._zakladka_zmieniona)
+
+        # Pas degradacji — patrz docstring modułu, „stan degradacji".
+        # Ukryty, dopóki `bledy_zrodel` jest puste; NIGDY nie zastępuje
+        # tabeli, bo pozostałe źródła policzyły się normalnie i ich
+        # pozycje są prawdziwe.
+        self._pas_zrodel = QLabel()
+        self._pas_zrodel.setObjectName("skrzynka_bledy_zrodel")
+        self._pas_zrodel.setWordWrap(True)
+        self._pas_zrodel.setVisible(False)
+
+        self._tabela = QTableWidget(0, len(_KOLUMNY))
+        self._tabela.setHorizontalHeaderLabels(_KOLUMNY)
+        # Wygląd wspólny dla KAŻDEJ tabeli programu (wysokość wiersza z
+        # tokenów, brak edycji w miejscu, zaznaczenie całych wierszy) —
+        # patrz `powloka.zastosuj_wyglad_tabeli`. Wołane PRZED pętlą
+        # niżej, bo ustawia domyślny tryb zmiany szerokości kolumn dla
+        # CAŁEGO nagłówka; pętla niżej nadpisuje go dla wszystkich pięciu
+        # kolumn jawnymi, stałymi szerokościami (patrz
+        # `_SZEROKOSC_KOLUMNY`).
+        zastosuj_wyglad_tabeli(self._tabela)
+        naglowek_tabeli = self._tabela.horizontalHeader()
+        # WSZYSTKIE pięć kolumn dostają szerokość STAŁĄ —
+        # ani `ResizeToContents`, ani `Stretch` — patrz uzasadnienie i
+        # historia dwóch nieudanych prób przy `_SZEROKOSC_KOLUMNY`.
+        for numer, szerokosc in _SZEROKOSC_KOLUMNY.items():
+            naglowek_tabeli.setSectionResizeMode(
+                numer, QHeaderView.ResizeMode.Interactive
+            )
+            naglowek_tabeli.resizeSection(numer, szerokosc)
+        # domyślny `ScrollPerItem` liczy
+        # zasięg poziomego paska w CAŁYCH kolumnach, nie w pikselach — przy
+        # 5 kolumnach i wąskim viewpoincie dawało to `maximum` rzędu
+        # 1-2, co jest podejrzane (72 px
+        # realnego nadmiaru zgubione w zaokrągleniu do kroku kolumny).
+        # `ScrollPerPixel` liczy zasięg WPROST z nadmiaru w pikselach —
+        # płynny, przewidywalny, i to on właściwie odzwierciedla to, co
+        # naprawdę wystaje poza kadr.
+        self._tabela.setHorizontalScrollMode(
+            QAbstractItemView.ScrollMode.ScrollPerPixel
+        )
+        self._tabela.itemSelectionChanged.connect(self._zaznaczenie_zmienione)
+        self._tabela.itemDoubleClicked.connect(lambda _element: self._przejdz())
+
+        self._zdanie_stanu = QLabel(_TEKST_LADOWANIA)
+        self._zdanie_stanu.setWordWrap(True)
+
+        self._szczegoly = self._zbuduj_szczegoly()
+
+        self._zbuduj_uklad()
+
+        # Rodzic jest `self`, czyli TEN ekran — trzymany żywy tak długo,
+        # jak długo żyje ekran. Rodzic-tymczasowy (np. lokalna zmienna w
+        # tej metodzie) kończy się „C++ object already deleted" przy
+        # pierwszym `pokaz` wołanym z sygnału, bo Qt zdąży już go
+        # skasować.
+        self._zaslona = NakladkaZajetosci(self)
+
+        self._watek.wynik_gotowy.connect(self._wynik_gotowy)
+        self._watek.router_bledow.zarejestruj(_POL_SKRZYNKA, self._blad)
+
+        self._ustaw_szczegoly(None)
+        self._ustaw_zajety(False)
+        self._pokazano_wyniki(False)
+
+    # ------------------------------------------------------------------
+    # Budowa układu
+    # ------------------------------------------------------------------
+
+    def _zbuduj_szczegoly(self) -> Karta:
+        karta = Karta("Szczegóły pozycji")
+
+        self._szczegoly_tytul = QLabel()
+        self._szczegoly_tytul.setProperty("rola", "naglowek-karty")
+        self._szczegoly_tytul.setWordWrap(True)
+
+        self._pigulka_kategorii = PigulkaStanu(STAN_NIEZNANY, "—")
+
+        gora = QHBoxLayout()
+        gora.setSpacing(styl.ODSTEP_S)
+        gora.addWidget(self._szczegoly_tytul, 1)
+        gora.addWidget(self._pigulka_kategorii, 0, Qt.AlignmentFlag.AlignTop)
+
+        self._szczegoly_zdanie = QLabel()
+        self._szczegoly_zdanie.setWordWrap(True)
+
+        self._szczegoly_fakty = QLabel()
+        self._szczegoly_fakty.setWordWrap(True)
+        self._szczegoly_fakty.setProperty("rola", "podpis")
+
+        self._szczegoly_naprawa = QLabel()
+        self._szczegoly_naprawa.setObjectName("skrzynka_naprawa")
+        self._szczegoly_naprawa.setWordWrap(True)
+        # Polecenie wiersza poleceń ma się dać ZAZNACZYĆ i skopiować —
+        # inaczej właściciel przepisuje `python -m eliczydlo ksef
+        # rozstrzygnij --proba 17` ręcznie, razem z literówką.
+        self._szczegoly_naprawa.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+        )
+
+        self._przycisk_przejdz = QPushButton("Przejdź do ekranu")
+        self._przycisk_przejdz.setEnabled(False)
+        self._przycisk_przejdz.clicked.connect(self._przejdz)
+        # rola `glowny` — „Przejdź do
+        # ekranu: …" jest pierwszorzędną czynnością TEGO panelu (naprawa
+        # pozycji, nie samo jej wczytanie), makieta maluje ją na
+        # niebiesko.  przywróciło `glowny` TAKŻE na
+        # CTA pustego stanu niżej („Odśwież") — stany są rozłączne (ten
+        # przycisk znika razem z `_prawa`, gdy `_pusty_stan` jest na
+        # wierzchu), więc reguła jeden-glowny-na-WIDOCZNY-stan trzyma
+        # mimo dwóch przycisków z tą rolą w całym drzewie widżetów.
+        self._przycisk_przejdz.setProperty("rola", "glowny")
+
+        karta.uklad.addLayout(gora)
+        karta.dodaj(self._szczegoly_zdanie)
+        karta.dodaj(separator())
+        karta.dodaj(self._szczegoly_fakty)
+        karta.dodaj(self._szczegoly_naprawa)
+        karta.dodaj(self._przycisk_przejdz)
+        karta.uklad.addStretch(1)
+        return karta
+
+    def _zbuduj_uklad(self) -> None:
+        pasek_okres = QHBoxLayout()
+        pasek_okres.setSpacing(styl.ODSTEP_S)
+        pasek_okres.addWidget(QLabel("Okres:"))
+        pasek_okres.addWidget(self._pole_okres)
+        pasek_okres.addWidget(self._przycisk_pokaz)
+        pasek_okres.addStretch(1)
+
+        self._lewa = QWidget()
+        kolumna_lewa = QVBoxLayout(self._lewa)
+        kolumna_lewa.setContentsMargins(0, 0, 0, 0)
+        kolumna_lewa.setSpacing(styl.ODSTEP_S)
+        kolumna_lewa.addWidget(self._zdanie_stanu)
+        kolumna_lewa.addWidget(self._tabela, 1)
+
+        self._prawa = QScrollArea()
+        self._prawa.setWidget(self._szczegoly)
+        self._prawa.setWidgetResizable(True)
+        self._prawa.setFrameShape(QScrollArea.Shape.NoFrame)
+        self._prawa.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
+
+        srodek = QHBoxLayout()
+        srodek.setSpacing(styl.ODSTEP_L)
+        srodek.addWidget(self._lewa, 3)
+        srodek.addWidget(self._prawa, 2)
+
+        # Stan 3: SIEDEM źródeł
+        # policzonych, ŻADNE nic nie zgłasza — jedyne z „czterech zer"
+        # docstringu modułu, które dostaje pełny `PustyStan` (ilustracja +
+        # plakietka + zdanie + CTA, wzorzec `platnosci_miesiaca.py`).
+        # Pozostałe trzy zera (degradacja, pusta zakładka, błąd) MÓWIĄ COŚ
+        # INNEGO niż „nic do zrobienia" i nie dostają tego traktowania —
+        # patrz `_ustaw_pusty_stan`.
+        self._pusty_stan = PustyStan(STAN_INFORMACJA, "pusty-dokumenty")
+        przycisk_pusty_cta = QPushButton("Odśwież")
+        przycisk_pusty_cta.clicked.connect(self.odswiez)
+        # Zdjęto stąd `glowny=True`,
+        # zostawiając to jedyne z 14 wywołań `dodaj_przycisk` w GUI bez
+        # roli — makieta ekran-01 stan-3 maluje to CTA na niebiesko, a
+        # skutkiem ubocznym był szary przycisk. Decyzja (ten
+        # sam wzorzec co faktury_zakup.py): stany są ROZŁĄCZNE (0
+        # wierszy → `_przycisk_przejdz` niewidoczny razem z `_prawa`;
+        # dane → to CTA niewidoczne razem z `_pusty_stan`), więc OBA
+        # przyciski mogą nosić `glowny` — reguła „jeden glowny na
+        # WIDOCZNY stan" i tak trzyma, bo nigdy nie są widoczne razem.
+        self._pusty_stan.dodaj_przycisk(przycisk_pusty_cta, glowny=True)
+
+        uklad = QVBoxLayout(self)
+        uklad.setContentsMargins(
+            styl.ODSTEP_XL, styl.ODSTEP_XL, styl.ODSTEP_XL, styl.ODSTEP_XL
+        )
+        uklad.setSpacing(styl.ODSTEP_M)
+        uklad.addWidget(self._naglowek)
+        uklad.addLayout(pasek_okres)
+        # Zakładki i pas źródeł na CAŁĄ szerokość treści, nad podziałem na
+        # listę i szczegóły — tak jak rysuje makieta `02`. Zmierzone na
+        # zrzucie: pięć zakładek z licznikami wewnątrz lewej kolumny
+        # (3/5 szerokości okna 1238 px) nie mieści się i `QTabBar` wystawia
+        # strzałki przewijania, chowając ostatnią zakładkę „Terminy".
+        # Zakładka, do której trzeba doprzewijać, przestaje być widocznym
+        # licznikiem, a licznik jest tu całym powodem jej istnienia.
+        uklad.addWidget(self._zakladki)
+        uklad.addWidget(self._pas_zrodel)
+        uklad.addWidget(self._pusty_stan)
+        uklad.addLayout(srodek, 1)
+
+    def _pokazano_wyniki(self, pokazano: bool) -> None:
+        self._pusty_stan.setVisible(not pokazano)
+        self._lewa.setVisible(pokazano)
+        self._prawa.setVisible(pokazano)
+
+    # ------------------------------------------------------------------
+    # Pobieranie danych
+    # ------------------------------------------------------------------
+
+    def odswiez(self) -> None:
+        """Zleca przeliczenie skrzynki. Wołane z `OknoGlowne
+        ._odswiez_dane` (start programu, zmiana roku, zmiana podmiotu)
+        i z przycisku „Pokaż"."""
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_SKRZYNKA,
+            polecenia.pobierz_skrzynke_pracy,
+            self._pole_okres.text(),
+        )
+
+    def _podmiot_zmieniony(self, entity_id: str) -> None:
+        """Przełączenie podmiotu czyści widok NATYCHMIAST — wzorzec z pozostałych ekranów.
+
+        Cudza skrzynka pokazana pod nazwą nowej firmy byłaby tu
+        szczególnie kosztowna: to jest lista rzeczy, które właściciel ma
+        POJECHAĆ ZROBIĆ, więc pomyłka kosztuje nie tylko zmyłkę, ale i
+        wykonaną robotę w niewłaściwej księdze."""
+        self._skrzynka = None
+        self._wyczysc_widok()
+        self._zdanie_stanu.setText(_TEKST_LADOWANIA)
+        self._pokazano_wyniki(False)
+
+    def _wyczysc_widok(self) -> None:
+        self._widoczne = ()
+        self._tabela.setRowCount(0)
+        self._pas_zrodel.clear()
+        self._pas_zrodel.setVisible(False)
+        self._ustaw_szczegoly(None)
+
+    # ------------------------------------------------------------------
+    # Routing wyników
+    # ------------------------------------------------------------------
+
+    def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        if id_polecenia != _POL_SKRZYNKA:
+            return
+        self._ustaw_zajety(False)
+        self._pokaz_skrzynke(wynik)  # type: ignore[arg-type]
+
+    def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        self._ustaw_zajety(False)
+        if id_polecenia == _POL_SKRZYNKA:
+            # Stan 5. Lista sprzed błędu NIE MOŻE zostać: pozycja, która
+            # zniknęła, znaczy „stan naprawiony", a tu nic naprawione nie
+            # zostało — program po prostu nie policzył.
+            self._skrzynka = None
+            self._wyczysc_widok()
+            self._zdanie_stanu.setText(POWOD_BLAD_ODCZYTU)
+            # Stan 5 NIGDY nie chowa się za `PustyStan` — inaczej ekran,
+            # który jeszcze nie pokazał żadnego wyniku i akurat oberwał
+            # błędem odczytu, twierdziłby wizualnie „pierwsze uruchomienie,
+            # nic do zrobienia" nad zdaniem „NIE WIADOMO" schowanym pod
+            # spodem (patrz „Trzy różne zera" w docstringu modułu — stan 5
+            # ma zostać widoczny, nie mylony ze stanem 3).
+            self._pokazano_wyniki(True)
+        pokaz_blad_domenowy(self, wyjatek)
+
+    # ------------------------------------------------------------------
+    # Widok
+    # ------------------------------------------------------------------
+
+    def _pokaz_skrzynke(self, skrzynka: Skrzynka) -> None:
+        self._skrzynka = skrzynka
+        self._naglowek.setText(f"Skrzynka pracy — {skrzynka.okres}")
+        self._ustaw_etykiety_zakladek(skrzynka)
+        self._ustaw_pas_zrodel(skrzynka)
+        self._ustaw_pusty_stan(skrzynka)
+        self._przefiltruj()
+
+    def _ustaw_pusty_stan(self, skrzynka: Skrzynka) -> None:
+        """Wyłącznie stan 3 (SIEDEM źródeł policzonych, ŻADNE nic nie
+        zgłasza) dostaje `PustyStan` — dokładnie ten sam warunek, którego
+        BRAK odróżnia ostatnią gałąź `_zdanie_dla` od pozostałych trzech.
+        `_zdanie_stanu` (w `_lewa`, więc chowany razem z tabelą) i tak
+        dostaje to samo zdanie z `_zdanie_dla` — `PustyStan` je powtarza
+        na widoku, nie zastępuje jedynego źródła prawdy o jego treści."""
+        calkiem_pusto = not skrzynka.pozycje and not skrzynka.bledy_zrodel
+        if calkiem_pusto:
+            self._pusty_stan.ustaw(
+                STAN_INFORMACJA,
+                "pusty-dokumenty",
+                "Pierwsze uruchomienie",
+                f"Nic nie czeka na decyzję w okresie {skrzynka.okres}.",
+                "Sprawdzono wszystkie źródła i żadne nic nie zgłasza. To NIE "
+                "jest pusta tabela — program naprawdę nic nie znalazł.",
+            )
+        self._pokazano_wyniki(not calkiem_pusto)
+
+    def _ustaw_etykiety_zakladek(self, skrzynka: Skrzynka) -> None:
+        """Napisy zakładek WPROST z `Skrzynka.liczniki` — pięć par w
+        kolejności, którą warstwa usług nazywa częścią kontraktu.
+
+        Asercja zamiast cichego dopasowania: rozjazd długości znaczy, że
+        `KATEGORIE` się zmieniło, a zakładki nie, i lepiej wywrócić to
+        przy pierwszym odświeżeniu niż pokazywać licznik `Terminy` przy
+        zakładce `Zablokowane`."""
+        assert len(skrzynka.liczniki) == self._zakladki.count(), (
+            f"rozjazd zakładek z licznikami usługi: {self._zakladki.count()} "
+            f"zakładek, {len(skrzynka.liczniki)} par — porównaj "
+            "`uslugi.skrzynka.KATEGORIE` z listą zakładek tego ekranu"
+        )
+        for numer, (nazwa, ile) in enumerate(skrzynka.liczniki):
+            self._zakladki.setTabText(numer, f"{nazwa} ({ile})")
+
+    def _ustaw_pas_zrodel(self, skrzynka: Skrzynka) -> None:
+        if not skrzynka.bledy_zrodel:
+            self._pas_zrodel.clear()
+            self._pas_zrodel.setVisible(False)
+            return
+        powody = "; ".join(
+            f"{nazwa}: {powod}" for nazwa, powod in skrzynka.bledy_zrodel
+        )
+        ile = len(skrzynka.bledy_zrodel)
+        self._pas_zrodel.setText(
+            f"⚠ Lista jest NIEPEŁNA — {ile} "
+            + ("źródło się nie policzyło" if ile == 1 else "źródeł się nie policzyło")
+            + f" ({powody}). To, co widać niżej, jest prawdziwe; nie widać "
+            "natomiast tego, co miały wnieść wymienione źródła."
+        )
+        self._pas_zrodel.setVisible(True)
+
+    def _zakladka_zmieniona(self, _numer: int) -> None:
+        self._przefiltruj()
+
+    def _nazwa_zakladki(self) -> str:
+        """Nazwa BEZ dopisanego licznika. Zakładki noszą napis „Terminy
+        (3)", a `PozycjaSkrzynki.kategoria` brzmi „Terminy" — porównanie
+        napisów z ekranu z danymi z usługi wymaga zdjęcia licznika, i to
+        jest jedyne miejsce, w którym się to robi."""
+        numer = self._zakladki.currentIndex()
+        skrzynka = self._skrzynka
+        if skrzynka is not None and 0 <= numer < len(skrzynka.liczniki):
+            return skrzynka.liczniki[numer][0]
+        return WSZYSTKIE if numer <= 0 else KATEGORIE[numer - 1]
+
+    def _przefiltruj(self) -> None:
+        skrzynka = self._skrzynka
+        if skrzynka is None:
+            return
+        wybrana = self._nazwa_zakladki()
+        if wybrana == WSZYSTKIE:
+            self._widoczne = skrzynka.pozycje
+        else:
+            self._widoczne = tuple(
+                p for p in skrzynka.pozycje if p.kategoria == wybrana
+            )
+
+        self._tabela.setRowCount(len(self._widoczne))
+        for wiersz, pozycja in enumerate(self._widoczne):
+            for kolumna, tekst in enumerate(
+                (
+                    pozycja.termin_tekst or "—",
+                    pozycja.tytul,
+                    pozycja.zrodlo,
+                    pozycja.kategoria,
+                    pozycja.waga,
+                )
+            ):
+                element = QTableWidgetItem(tekst)
+                element.setToolTip(pozycja.zdanie)
+                self._tabela.setItem(wiersz, kolumna, element)
+
+        self._zdanie_stanu.setText(self._zdanie_dla(skrzynka, wybrana))
+        # Panel szczegółów przeliczany WPROST, a nie zostawiony sygnałowi
+        # `itemSelectionChanged`. Zmierzone: przy przejściu z zakładki
+        # `Wszystkie` (12 wierszy, zaznaczony pierwszy) na zakładkę o
+        # jednym wierszu `setRowCount(1)` zostawia zaznaczenie na wierszu
+        # 0, więc `selectRow(0)` niczego nie ZMIENIA i sygnał nie leci —
+        # panel zostawał pusty nad zaznaczonym wierszem. Wywołanie wprost
+        # nie zależy od tego, czy zaznaczenie się zmieniło.
+        if self._widoczne:
+            self._tabela.selectRow(0)
+        else:
+            self._tabela.clearSelection()
+        self._zaznaczenie_zmienione()
+
+    def _zdanie_dla(self, skrzynka: Skrzynka, wybrana: str) -> str:
+        """Cztery różne zera, cztery różne zdania — patrz docstring
+        modułu. Kolejność gałęzi jest istotna: awaria źródeł unieważnia
+        twierdzenie „sprawdzono i nic nie ma", więc musi być sprawdzana
+        PRZED nim."""
+        if self._widoczne:
+            return (
+                f"{len(self._widoczne)} z {len(skrzynka.pozycje)} pozycji — "
+                "zaznacz wiersz, żeby zobaczyć szczegóły."
+                if wybrana != WSZYSTKIE
+                else f"{len(skrzynka.pozycje)} pozycji czeka na decyzję."
+            )
+        if skrzynka.pozycje:
+            return (
+                f"W kategorii „{wybrana}” nie ma dziś nic. W pozostałych czeka "
+                f"{len(skrzynka.pozycje)} pozycji — zakładka „{WSZYSTKIE}” "
+                "pokazuje wszystkie."
+            )
+        if skrzynka.bledy_zrodel:
+            return (
+                "Skrzynka jest pusta, ale NIE jest to potwierdzenie spokoju: "
+                "część źródeł nie policzyła się (patrz pas wyżej), więc "
+                "program nie wie, czy coś czeka."
+            )
+        return (
+            f"Nic nie czeka na decyzję w okresie {skrzynka.okres}. Sprawdzono "
+            "wszystkie źródła i żadne nic nie zgłasza."
+        )
+
+    # ------------------------------------------------------------------
+    # Panel szczegółów
+    # ------------------------------------------------------------------
+
+    def _zaznaczenie_zmienione(self) -> None:
+        wiersz = self._tabela.currentRow()
+        if 0 <= wiersz < len(self._widoczne) and self._tabela.selectionModel() is not None:
+            if self._tabela.selectionModel().hasSelection():
+                self._ustaw_szczegoly(self._widoczne[wiersz])
+                return
+        self._ustaw_szczegoly(None)
+
+    def zaznaczona_pozycja(self) -> PozycjaSkrzynki | None:
+        """Pozycja pokazana w panelu szczegółów albo `None`."""
+        return self._zaznaczona
+
+    def _ustaw_szczegoly(self, pozycja: PozycjaSkrzynki | None) -> None:
+        self._zaznaczona = pozycja
+        if pozycja is None:
+            self._szczegoly_tytul.setText("")
+            self._pigulka_kategorii.ustaw(STAN_NIEZNANY, "—")
+            self._szczegoly_zdanie.setText(
+                "Zaznacz wiersz listy, żeby zobaczyć, co dokładnie czeka i "
+                "czym to zdjąć."
+            )
+            self._szczegoly_fakty.setText("")
+            self._szczegoly_naprawa.setText("")
+            self._przycisk_przejdz.setText("Przejdź do ekranu")
+            self._przycisk_przejdz.setEnabled(False)
+            self._przycisk_przejdz.setToolTip("")
+            return
+
+        self._szczegoly_tytul.setText(pozycja.tytul)
+        self._pigulka_kategorii.ustaw(
+            _STAN_KATEGORII.get(pozycja.kategoria, STAN_NIEZNANY), pozycja.kategoria
+        )
+        self._szczegoly_zdanie.setText(pozycja.zdanie)
+        self._szczegoly_fakty.setText(
+            f"Źródło: {pozycja.zrodlo} · Waga: {pozycja.waga} · Termin: "
+            + (pozycja.termin_tekst or "bez terminu")
+        )
+        self._szczegoly_naprawa.setText(
+            f"Czym to zdjąć: {pozycja.naprawa}" if pozycja.naprawa else ""
+        )
+
+        cel = pozycja.cel_nawigacji
+        if cel:
+            self._przycisk_przejdz.setText(f"Przejdź do ekranu: {cel}")
+            self._przycisk_przejdz.setEnabled(True)
+            self._przycisk_przejdz.setToolTip("")
+        else:
+            # Pusty `cel_nawigacji` znaczy „tej pozycji nie da się
+            # UCZCIWIE przypiąć do ekranu" (docstring `PozycjaSkrzynki`).
+            # Przycisk zostaje widoczny i wyłączony z powodem — zniknięcie
+            # kontrolki między jednym wierszem a drugim czyta się jak
+            # usterka, a nie jak wypowiedź.
+            self._przycisk_przejdz.setText("Przejdź do ekranu")
+            self._przycisk_przejdz.setEnabled(False)
+            self._przycisk_przejdz.setToolTip(
+                "Ta pozycja nie wskazuje ekranu — zdejmij ją poleceniem "
+                "opisanym wyżej."
+            )
+
+    def _przejdz(self) -> None:
+        pozycja = self._zaznaczona
+        if pozycja is None or not pozycja.cel_nawigacji:
+            return
+        self.zadano_ekran.emit(pozycja.cel_nawigacji)
+
+    # ------------------------------------------------------------------
+    # Stan kontrolek
+    # ------------------------------------------------------------------
+
+    def _ustaw_zajety(self, zajety: bool) -> None:
+        self._przycisk_pokaz.setEnabled(not zajety)
+        self._pole_okres.setEnabled(not zajety)
+        if zajety:
+            self._zdanie_stanu.setText(_TEKST_LADOWANIA)
+            self._zaslona.pokaz("Wczytywanie danych…")
+        else:
+            self._zaslona.ukryj()

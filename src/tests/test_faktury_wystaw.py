@@ -1,0 +1,703 @@
+"""Testy `faktury.wystaw` — sklejenie numeracji, stopu 9a, białej listy,
+budowy FA(3)+XSD i wysyłki KSeF. Wysyłka do prawdziwego `api-test` jest
+w `tests/test_faktury_wystaw_e2e_ksef_test.py` (`ksef_test`, osobny,
+ręczny przebieg) — tutaj `httpx.MockTransport` z ustalonymi
+odpowiedziami, żeby sprawdzić SAMĄ ORKIESTRACJĘ (kolejność kroków,
+aktualizacje bazy, zapis plików) bez zależności od sieci."""
+
+from __future__ import annotations
+
+import base64
+import json
+import sqlite3
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+from pathlib import Path
+
+import httpx
+import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.serialization import Encoding
+from cryptography.x509.oid import NameOID
+
+from eliczydlo.core import db, stop_9a
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.faktury import numeracja, wystaw
+from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
+from eliczydlo.ksef.auth import SesjaKSeF, TokenSesyjny
+from eliczydlo.ksef.wyslij import KSeFWyslijError
+from tests.conftest import wstaw_rachunek_wlasny_domyslny
+
+_SESSREF = "MOCK-SESSION-REF-1"
+_AUTHREF = "MOCK-AUTH-REF-1"
+_UPOREF = "MOCK-UPO-REF-1"
+_KSEF_NUMBER = "MOCK-KSEF-0000000001"
+_BL_REQUEST_ID = "MOCK-BL-REQUEST-1"
+
+
+def _cert_mf_b64der() -> str:
+    """Certyfikat samopodpisany wyłącznie po to, żeby szyfrowanie
+    RSA-OAEP klucza symetrycznego sesji miało prawdziwy klucz publiczny
+    do zaszyfrowania — treść certyfikatu nie jest weryfikowana przez
+    kod pod testem (`ksef.wyslij` tylko wybiera i używa klucza
+    publicznego), więc self-signed jest wystarczające."""
+    klucz = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    nazwa = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Mock MF")])
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(nazwa)
+        .issuer_name(nazwa)
+        .public_key(klucz.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(datetime.now(timezone.utc) - timedelta(days=1))
+        .not_valid_after(datetime.now(timezone.utc) + timedelta(days=1))
+        .sign(klucz, hashes.SHA256())
+    )
+    return base64.b64encode(cert.public_bytes(Encoding.DER)).decode()
+
+
+def _mock_handler(request: httpx.Request) -> httpx.Response:
+    path = request.url.path
+    future = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+
+    if path.endswith("/auth/challenge"):
+        return httpx.Response(200, json={"challenge": "MOCK-CHALLENGE"})
+    if path.endswith("/auth/xades-signature"):
+        return httpx.Response(
+            200,
+            json={
+                "referenceNumber": _AUTHREF,
+                "authenticationToken": {"token": "MOCK-AUTH-TOKEN"},
+            },
+        )
+    if path.endswith("/auth/token/redeem"):
+        return httpx.Response(
+            200,
+            json={
+                "accessToken": {"token": "MOCK-ACCESS", "validUntil": future},
+                "refreshToken": {"token": "MOCK-REFRESH", "validUntil": future},
+            },
+        )
+    if path.endswith(f"/auth/{_AUTHREF}"):
+        return httpx.Response(200, json={"status": {"code": 200}})
+    if path.endswith("/security/public-key-certificates"):
+        return httpx.Response(
+            200,
+            json=[
+                {
+                    "usage": ["SymmetricKeyEncryption"],
+                    "validFrom": "2026-01-01T00:00:00Z",
+                    "certificate": _cert_mf_b64der(),
+                }
+            ],
+        )
+    if path.endswith("/sessions/online"):
+        return httpx.Response(200, json={"referenceNumber": _SESSREF})
+    if path.endswith(f"/sessions/online/{_SESSREF}/invoices"):
+        return httpx.Response(200, json={})
+    if path.endswith(f"/sessions/online/{_SESSREF}/close"):
+        return httpx.Response(200, json={})
+    if path.endswith(f"/sessions/{_SESSREF}/invoices"):
+        return httpx.Response(200, json={"invoices": [{"ksefNumber": _KSEF_NUMBER}]})
+    if path.endswith(f"/sessions/{_SESSREF}"):
+        return httpx.Response(
+            200,
+            json={
+                "status": {"code": 200, "description": "ok"},
+                "upo": {"pages": [{"referenceNumber": _UPOREF}]},
+            },
+        )
+    if path.endswith(f"/sessions/{_SESSREF}/upo/{_UPOREF}"):
+        return httpx.Response(
+            200,
+            content=b"<UPO xmlns='mock'>przyjeto</UPO>",
+            headers={"Content-Type": "application/xml"},
+        )
+    if "/api/search/nip/" in path:
+        # Biała lista VAT — ten sam `httpx.Client` (`http=`) obsługuje
+        # teraz i KSeF, i `bialalista.sprawdz` (patrz `faktury/wystaw.py`),
+        # więc żądanie do wl-api.mf.gov.pl trafia w ten sam mock. Domyślnie
+        # odpowiedź "Czynny", żeby testy niezainteresowane białą listą nie
+        # dostawały niespodziewanych ostrzeżeń.
+        return httpx.Response(
+            200,
+            json={
+                "result": {
+                    "requestId": _BL_REQUEST_ID,
+                    "requestDateTime": "2026-08-25T09:00:00",
+                    "subject": {
+                        "name": "Gmina Testowa",
+                        "statusVat": "Czynny",
+                        "workingAddress": "ul. Urzędowa 5, 00-002 Testowo",
+                        "accountNumbers": [],
+                    },
+                }
+            },
+        )
+    raise AssertionError(f"Nieoczekiwane zapytanie w mocku KSeF: {request.method} {path}")
+
+
+@pytest.fixture
+def mock_ksef_client():
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        yield client
+
+
+def _klient_offline_bez_sesji_ksef() -> httpx.Client:
+    """Mock KSeF, który odpowiada WYŁĄCZNIE na białą listę VAT — krok 3
+    orkiestracji NIEZALEŻNIE od trybu (patrz docstring `faktury/wystaw.py`),
+    więc nawet tryb offline go potrzebuje. Każde inne żądanie — a więc
+    KAŻDA próba dotknięcia sesji KSeF (`/auth/...`, `/security/...`,
+    `/sessions/...`) — wywala test. To jest właśnie dowód, że tryb offline
+    niczego nie wysyła, nie sam komentarz przy teście.
+
+: `_mock_handler` w tym pliku odpowiada też na `/sessions/...`,
+    bo potrzebują tego testy trybu online w TYM SAMYM module — podłączenie
+    go tutaj (`mock_ksef_client`) zamockowałoby przypadkową sesję KSeF
+    zamiast ją złapać. Wzorzec: `_klient_metadanych` w
+    `test_ksef_rozstrzygnij.py`."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if "/api/search/nip/" in path:
+            return httpx.Response(
+                200,
+                json={
+                    "result": {
+                        "requestId": _BL_REQUEST_ID,
+                        "requestDateTime": "2026-08-25T09:00:00",
+                        "subject": {
+                            "name": "Gmina Testowa",
+                            "statusVat": "Czynny",
+                            "workingAddress": "ul. Urzędowa 5, 00-002 Testowo",
+                            "accountNumbers": [],
+                        },
+                    }
+                },
+            )
+        raise AssertionError(
+            f"Tryb offline nie miał prawa dotknąć KSeF: {request.method} {path}"
+        )
+
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    wstaw_rachunek_wlasny_domyslny(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+@pytest.fixture
+def cfg(tmp_path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": "1122003017", "nazwa": "kowalski.example Jan Kowalski"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "sciezki": {
+                "biezace": "biezace",
+                # BEZ "xsd": Konfiguracja.sciezka("xsd") ma
+                # domyślną wartość — spakowany katalog schem, ten sam
+                # jedyny prawdziwy plik, na który wcześniej wskazywała ta
+                # jawna ścieżka (uniknięcie duplikatu XSD w testach nadal
+                # obowiązuje — po prostu załatwia to teraz sam domyślny
+                # katalog, bez potrzeby podawania go tutaj).
+            },
+            "sekrety": {"zrodlo": "dpapi", "katalog": str(tmp_path / "sekrety-nieistniejace")},
+            "ksef": {
+                "srodowisko_domyslne": "test",
+                "srodowiska": {"test": {"base_url": "https://mock-ksef.test/api/v2"}},
+            },
+            "podatki": {"nip_pracodawcow": []},
+        },
+    )
+
+
+_SPRZEDAWCA = Podmiot(
+    nip="1122003017",
+    nazwa="kowalski.example Jan Kowalski",
+    adres_l1="ul. Testowa 1",
+    adres_l2="00-001 Warszawa",
+)
+
+
+def _zbuduj_dane(numer: str, nabywca_nip: str = "1111111111") -> DaneFaktury:
+    return DaneFaktury(
+        numer=numer,
+        data_wystawienia=date(2026, 8, 25),
+        data_sprzedazy=date(2026, 8, 25),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=_SPRZEDAWCA,
+        nabywca=Podmiot(
+            nip=nabywca_nip,
+            nazwa="Gmina Testowa",
+            adres_l1="ul. Urzędowa 5",
+            adres_l2="00-002 Testowo",
+        ),
+        tryb_vat="zwolniony_113",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Usługa testowa",
+                ilosc=Decimal("1"),
+                jm="szt",
+                cena_netto=Decimal("1000.00"),
+                stawka_vat="zw",
+            ),
+        ),
+    )
+
+
+def test_wystawienie_online_pelny_lancuch_z_mockiem_ksef(conn, cfg, mock_ksef_client):
+    wynik = wystaw.wystaw(
+        cfg,
+        conn,
+        zbuduj_dane=_zbuduj_dane,
+        rok=2026,
+        nabywca_nip="1111111111",
+        tryb="online",
+        srodowisko="test",
+        http=mock_ksef_client,
+    )
+
+    assert wynik.numer == "FV/2026/1"
+    assert wynik.status == "przyjeta"
+    assert wynik.nr_ksef == _KSEF_NUMBER
+    assert wynik.sciezka_xml.is_file()
+    assert wynik.sciezka_upo is not None
+    assert wynik.sciezka_upo.is_file()
+    assert wynik.sciezka_upo.read_bytes() == b"<UPO xmlns='mock'>przyjeto</UPO>"
+
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT * FROM faktura_sprzedazy WHERE numer = 'FV/2026/1'"
+    ).fetchone()
+    assert wiersz["status"] == "przyjeta"
+    assert wiersz["nr_ksef"] == _KSEF_NUMBER
+    assert wiersz["ksef_session_ref"] == _SESSREF
+    assert wiersz["tryb_wystawienia"] == "online"
+    assert wiersz["netto"] == "1000.00"
+
+
+def test_wystaw_zapisuje_znacznik_zalacznik_15_per_pozycja(conn, cfg, mock_ksef_client):
+    """Migracja 0011: `zalacznik_15` musi przetrwać zapis do
+    `pozycja_faktury_sprzedazy` — bez tego wznowienie przerwanego szkicu
+    w kreatorze GUI traciłoby tę decyzję podatnika (patrz
+    `faktury.widok.szkic_do_wznowienia`)."""
+
+    def zbuduj_dane_z_zalacznikiem(numer: str) -> DaneFaktury:
+        return DaneFaktury(
+            numer=numer,
+            data_wystawienia=date(2026, 8, 25),
+            data_sprzedazy=date(2026, 8, 25),
+            miejsce_wystawienia="Warszawa",
+            sprzedawca=_SPRZEDAWCA,
+            nabywca=Podmiot(
+                nip="1111111111", nazwa="Gmina Testowa",
+                adres_l1="ul. Urzędowa 5", adres_l2="00-002 Testowo",
+            ),
+            tryb_vat="zwolniony_113",
+            pozycje=(
+                PozycjaFaktury(
+                    nazwa="Roboty budowlane",
+                    ilosc=Decimal("1"),
+                    jm="szt",
+                    cena_netto=Decimal("1000.00"),
+                    stawka_vat="zw",
+                    zalacznik_15=True,
+                ),
+                PozycjaFaktury(
+                    nazwa="Materiały",
+                    ilosc=Decimal("1"),
+                    jm="szt",
+                    cena_netto=Decimal("500.00"),
+                    stawka_vat="zw",
+                    zalacznik_15=False,
+                ),
+            ),
+        )
+
+    wynik = wystaw.wystaw(
+        cfg,
+        conn,
+        zbuduj_dane=zbuduj_dane_z_zalacznikiem,
+        rok=2026,
+        nabywca_nip="1111111111",
+        tryb="online",
+        srodowisko="test",
+        http=mock_ksef_client,
+    )
+
+    conn.row_factory = sqlite3.Row
+    wiersze = conn.execute(
+        "SELECT nazwa, zalacznik_15 FROM pozycja_faktury_sprzedazy "
+        "WHERE faktura_id = ? ORDER BY lp",
+        (wynik.faktura_id,),
+    ).fetchall()
+    assert wiersze[0]["nazwa"] == "Roboty budowlane"
+    assert wiersze[0]["zalacznik_15"] == 1
+    assert wiersze[1]["nazwa"] == "Materiały"
+    assert wiersze[1]["zalacznik_15"] == 0
+
+
+def test_stop_9a_blokuje_przed_rezerwacja_numeru_zaden_numer_nie_ginie(conn, cfg):
+    cfg_z_pracodawca = Konfiguracja(
+        katalog_glowny=cfg.katalog_glowny,
+        dane_surowe={**cfg.dane_surowe, "podatki": {"nip_pracodawcow": ["1111111111"]}},
+    )
+
+    with pytest.raises(stop_9a.RyzykoUtratyLiniowegoError):
+        wystaw.wystaw(
+            cfg_z_pracodawca,
+            conn,
+            zbuduj_dane=_zbuduj_dane,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="online",
+            srodowisko="test",
+        )
+
+    # Kluczowy dowód: stop 9a zablokował PRZED rezerwacją numeru — baza
+    # nie ma żadnego wiersza 'robocza' osieroconego przez blokadę, a
+    # kolejna, dozwolona faktura i tak dostaje numer 1 (nic nie zostało
+    # zmarnowane).
+    assert numeracja.niedokonczony_szkic(conn, rok=2026) is None
+    conn.row_factory = sqlite3.Row
+    assert conn.execute("SELECT COUNT(*) AS n FROM faktura_sprzedazy").fetchone()["n"] == 0
+
+    wynik = wystaw.wystaw(
+        cfg,
+        conn,
+        zbuduj_dane=_zbuduj_dane,
+        rok=2026,
+        nabywca_nip="1111111111",
+        tryb="online",
+        srodowisko="test",
+        http=httpx.Client(transport=httpx.MockTransport(_mock_handler)),
+    )
+    assert wynik.numer == "FV/2026/1"
+
+
+def test_tryb_offline_nie_dotyka_sieci_i_ustawia_status_offline(conn, cfg):
+    # Tryb offline nigdy nie dotyka KSeF — ale `bialalista.sprawdz` jest
+    # krokiem 3 orkiestracji NIEZALEŻNIE od trybu (patrz docstring modułu
+    # `faktury/wystaw.py`), więc `http` wciąż jest potrzebny: bez niego
+    # biała lista łączyłaby się naprawdę, blokowana dopiero przez
+    # `tests/conftest.py::_zablokuj_siec_httpx`.
+    #
+    #: dowodem jest KLIENT, nie ten komentarz. `mock_ksef_client`
+    # (współdzielony `_mock_handler`) odpowiada też na `/sessions/...`, bo
+    # potrzebują tego testy trybu online w tym samym module — przypadkowe
+    # dotknięcie sesji KSeF z trybu offline dostałoby więc od niego
+    # POPRAWNĄ odpowiedź i test przeszedłby mimo regresji.
+    # `_klient_offline_bez_sesji_ksef` odpowiada WYŁĄCZNIE na białą listę,
+    # każde inne żądanie wywala test.
+    with _klient_offline_bez_sesji_ksef() as klient:
+        wynik = wystaw.wystaw(
+            cfg,
+            conn,
+            zbuduj_dane=_zbuduj_dane,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="offline",
+            http=klient,
+        )
+    assert wynik.status == "offline"
+    assert wynik.nr_ksef is None
+    assert wynik.sciezka_upo is None
+    assert wynik.sciezka_xml.is_file()
+
+
+def test_niezgodny_nip_nabywcy_z_dane_faktury_jest_bledem_budowniczego(conn, cfg):
+    with pytest.raises(wystaw.WystawFakturyError, match="NIP nabywcy"):
+        wystaw.wystaw(
+            cfg,
+            conn,
+            zbuduj_dane=lambda numer: _zbuduj_dane(numer, nabywca_nip="9999999999"),
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="offline",
+        )
+
+
+def test_przerwana_wysylka_blokuje_ponowna_zamiast_wyslac_duplikat(
+    conn, cfg, monkeypatch, mock_ksef_client
+):
+    """Kontrakt zadanie: wysyłki do KSeF nie da się wycofać.
+
+    Proces zabity w trakcie żądania HTTP zostawia stan, w którym program
+    NIE WIE, czy faktura w KSeF jest. Wznowienie musi wtedy odmówić —
+    ponowna wysyłka na ślepo dałaby duplikat w rejestrze krajowym.
+    """
+
+    def padnij_w_trakcie_wysylki(*a, **k):
+        raise httpx.ReadTimeout("połączenie zerwane w trakcie żądania")
+
+    #: goły string tu przechodził tylko dlatego, że wysyłka pada
+    # wcześniej (`padnij_w_trakcie_wysylki` niżej) — `wystaw` nigdy nie
+    # dochodzi do linii, która czyta `sesja.ostrzezenia_bezpieczenstwa`
+    # `uwierzytelnij` deklaruje `-> SesjaKSeF`; `monkeypatch`
+    # jest niewidoczny dla mypy, więc stub kłamiący o typie wybuchłby
+    # dopiero na realnym biegu, przy następnej zmianie kolejności w
+    # `wystaw` albo kolejnym polu na `SesjaKSeF` — zwracamy prawdziwą
+    # instancję zamiast zostawiać to na potem.
+    przyszlosc = datetime.now(timezone.utc) + timedelta(hours=1)
+    sesja_prawdziwa = SesjaKSeF(
+        access_token=TokenSesyjny(token="TEST-ACCESS", wazny_do=przyszlosc),
+        refresh_token=TokenSesyjny(token="TEST-REFRESH", wazny_do=przyszlosc),
+    )
+    monkeypatch.setattr(wystaw.ksef_auth, "uwierzytelnij", lambda *a, **k: sesja_prawdziwa)
+    monkeypatch.setattr(wystaw.ksef_wyslij, "wyslij_fakture", padnij_w_trakcie_wysylki)
+
+    with pytest.raises(httpx.ReadTimeout):
+        wystaw.wystaw(
+            cfg,
+            conn,
+            zbuduj_dane=_zbuduj_dane,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="online",
+            srodowisko="test",
+            # `ksef_auth.uwierzytelnij`/`ksef_wyslij.wyslij_fakture` są
+            # podmienione wyżej, ale `bialalista.sprawdz` biegnie PRZED
+            # nimi i nadal woła prawdziwy HTTP bez tego mocka.
+            http=mock_ksef_client,
+        )
+
+    # Znacznik zamiaru wysyłki przeżył awarię — to on odróżnia
+    # "nie wysłano" od "wysłano i nie wiadomo, co się stało".
+    conn.row_factory = sqlite3.Row
+    proby = conn.execute("SELECT * FROM proba_wysylki_ksef").fetchall()
+    assert len(proby) == 1
+    assert proby[0]["zakonczono_ts"] is None
+    assert "ReadTimeout" in proby[0]["szczegoly"]
+
+    # Druga próba nie może ruszyć do sieci.
+    monkeypatch.setattr(
+        wystaw.ksef_wyslij,
+        "wyslij_fakture",
+        lambda *a, **k: pytest.fail("wysyłka nie miała prawa się powtórzyć"),
+    )
+    with pytest.raises(wystaw.NierozstrzygnietaWysylkaError) as e:
+        wystaw.wystaw(
+            cfg,
+            conn,
+            zbuduj_dane=_zbuduj_dane,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="online",
+            srodowisko="test",
+        )
+    assert "FV/2026/1" in str(e.value)
+    assert "duplikat" in str(e.value)
+
+
+def test_udana_wysylka_zamyka_probe(conn, cfg, mock_ksef_client):
+    """Zamknięta próba nie blokuje niczego — kolejna faktura idzie
+    normalnie."""
+    wystaw.wystaw(
+        cfg,
+        conn,
+        zbuduj_dane=_zbuduj_dane,
+        rok=2026,
+        nabywca_nip="1111111111",
+        tryb="online",
+        srodowisko="test",
+        http=mock_ksef_client,
+    )
+    conn.row_factory = sqlite3.Row
+    proba = conn.execute("SELECT * FROM proba_wysylki_ksef").fetchone()
+    assert proba["zakonczono_ts"] is not None
+    assert proba["wynik"] == "przyjeta"
+    assert proba["nr_ksef"] == _KSEF_NUMBER
+
+    drugi = wystaw.wystaw(
+        cfg,
+        conn,
+        zbuduj_dane=lambda numer: _zbuduj_dane(numer),
+        rok=2026,
+        nabywca_nip="1111111111",
+        tryb="online",
+        srodowisko="test",
+        http=mock_ksef_client,
+    )
+    assert drugi.numer == "FV/2026/2"
+
+
+def test_wycofanie_zapisu_szkicu_nie_zostawia_xml_na_dysku(
+    conn, cfg, monkeypatch, mock_ksef_client
+):
+    """zasada programu: rollback bazy nie może zostawiać sierot na dysku.
+
+    Regresja: `po_zatwierdzeniu` wołane POZA blokiem transakcji wykonuje
+    akcję natychmiast (tak jest udokumentowane), więc rejestracja zapisu
+    pliku o jedną linię za wcześnie po cichu wraca do starego zachowania —
+    plik na dysku, wiersza w bazie nie ma.
+    """
+    prawdziwy_zapisz = wystaw.dziennik.zapisz
+
+    def padnij_na_wpisie_zbudowania(polaczenie, *, operacja, **k):
+        if operacja == "faktura_zbudowana":
+            raise sqlite3.OperationalError("symulowana awaria tuz przed commitem")
+        return prawdziwy_zapisz(polaczenie, operacja=operacja, **k)
+
+    monkeypatch.setattr(wystaw.dziennik, "zapisz", padnij_na_wpisie_zbudowania)
+
+    with pytest.raises(sqlite3.OperationalError):
+        wystaw.wystaw(
+            cfg,
+            conn,
+            zbuduj_dane=_zbuduj_dane,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="offline",
+            http=mock_ksef_client,
+        )
+
+    monkeypatch.undo()
+    katalog = cfg.sciezka("biezace") / "2026" / "sprzedaz"
+    assert list(katalog.glob("*.xml")) == [], "XML nie ma prawa przeżyć wycofania"
+
+    # Wiersz szkicu został (numer jest przydzielony na zawsze — 
+    # zadanie), ale bez danych faktury: sciezka_xml musi być pusta.
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute("SELECT * FROM faktura_sprzedazy").fetchone()
+    assert wiersz["status"] == "robocza"
+    assert wiersz["sciezka_xml"] is None
+
+
+def test_wystawiona_faktura_trafia_do_rejestru_dokumentow(conn, cfg, mock_ksef_client):
+    """. Ekran „Dokumenty" ma pokazywać wszystko, co przeszło przez
+    firmę — także to, co firma sama wystawiła. Rejestr obejmujący
+    wyłącznie dokumenty przychodzące byłby rejestrem połowy prawdy."""
+    from eliczydlo.dokumenty import model as dokumenty_model
+
+    wynik = wystaw.wystaw(
+        cfg,
+        conn,
+        zbuduj_dane=_zbuduj_dane,
+        rok=2026,
+        nabywca_nip="1111111111",
+        tryb="online",
+        srodowisko="test",
+        http=mock_ksef_client,
+    )
+
+    conn.row_factory = sqlite3.Row
+    dokument = conn.execute(
+        "SELECT * FROM dokument WHERE encja_typ = 'faktura_sprzedazy'"
+    ).fetchone()
+    assert dokument is not None
+    assert dokument["numer_dokumentu"] == wynik.numer
+    assert dokument["zrodlo"] == "wystawienie"
+    assert dokument["sciezka"] == str(wynik.sciezka_xml)
+    assert dokument["hash_sha256"] == dokumenty_model.skrot(
+        wynik.sciezka_xml.read_bytes()
+    ), "skrót ma opisywać plik, który naprawdę leży na dysku"
+    assert dokument["nr_ksef"] == _KSEF_NUMBER, (
+        "numer KSeF dochodzi dopiero po przyjęciu faktury i musi trafić "
+        "do rejestru — inaczej dokument zostaje bez identyfikatora, po "
+        "którym jedynie da się go zestawić z tym, co ma Ministerstwo"
+    )
+
+
+def test_wznowiony_szkic_nie_mnozy_wpisow_w_rejestrze(conn, cfg, mock_ksef_client):
+    """Przerwane wystawianie zostawia szkic z już przydzielonym numerem, a
+    wznowienie buduje XML od nowa. Rejestr ma po tym pokazywać JEDEN
+    dokument, bo jedna faktura to jeden dokument — niezależnie od tego,
+    ile razy program do niej wracał.
+
+    Sam `zapomnij_o_encji` w `faktury/wystaw.py` jest tu zabezpieczeniem
+    z wyprzedzeniem: dziś żadna znana ścieżka nie zapisuje XML-a dwa razy
+    dla tego samego szkicu (przerwana wysyłka kończy się odmową, nie
+    ponowieniem). Ten test pilnuje wyniku, nie mechanizmu."""
+    from eliczydlo.faktury.numeracja import zarezerwuj_numer
+
+    zarezerwuj_numer(conn, rok=2026)
+
+    wystaw.wystaw(
+        cfg,
+        conn,
+        zbuduj_dane=_zbuduj_dane,
+        rok=2026,
+        nabywca_nip="1111111111",
+        tryb="online",
+        srodowisko="test",
+        http=mock_ksef_client,
+    )
+
+    ile = conn.execute(
+        "SELECT count(*) FROM dokument WHERE encja_typ = 'faktura_sprzedazy'"
+    ).fetchone()[0]
+    assert ile == 1
+
+
+def _mock_handler_bl_status_zwolniony(request: httpx.Request) -> httpx.Response:
+    """Jak `_mock_handler`, ale biała lista odpowiada realnym statusem
+    VAT innym niż 'Czynny'. Dotąd żaden test tego pliku nie sprawdzał tej
+    gałęzi: `http=mock_ksef_client` daje biały liście milczące 'Czynny',
+    a testy bez `http` łapały zablokowaną sieć jako `blad` — obie ścieżki
+    to ODPOWIEDŹ AWARYJNA, nie odpowiedź wykazu MF."""
+    path = request.url.path
+    if "/api/search/nip/" in path:
+        return httpx.Response(
+            200,
+            json={
+                "result": {
+                    "requestId": "MOCK-BL-REQUEST-ZWOLNIONY",
+                    "requestDateTime": "2026-08-25T09:00:00",
+                    "subject": {
+                        "name": "Gmina Testowa",
+                        "statusVat": "Zwolniony",
+                        "workingAddress": "ul. Urzędowa 5, 00-002 Testowo",
+                        "accountNumbers": [],
+                    },
+                }
+            },
+        )
+    return _mock_handler(request)
+
+
+def test_biala_lista_odpowiedz_ze_statusem_innym_niz_czynny_trafia_do_wyniku_i_bazy(
+    conn, cfg
+):
+    """Sedno: `faktury.wystaw` wołał
+    `bialalista.sprawdz` BEZ `client=`, więc na biegu testów z
+    zablokowaną siecią biała lista zawsze kończyła się `blad` — ścieżką
+    AWARII, nigdy ścieżką ODPOWIEDZI. Ten test podstawia `MockTransport`
+    zwracający realistyczną odpowiedź wykazu MF ze statusem innym niż
+    'Czynny' i sprawdza, że ostrzeżenie i zapisany JSON pochodzą z TEJ
+    odpowiedzi, a nie z komunikatu o awarii sieci."""
+    with httpx.Client(
+        transport=httpx.MockTransport(_mock_handler_bl_status_zwolniony)
+    ) as client:
+        wynik = wystaw.wystaw(
+            cfg,
+            conn,
+            zbuduj_dane=_zbuduj_dane,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="offline",
+            http=client,
+        )
+
+    assert wynik.ostrzezenia_bialej_listy == [
+        "Kontrahent NIP 1111111111 ma status VAT 'Zwolniony' "
+        "(nie 'Czynny') na dzień sprawdzenia."
+    ]
+
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT weryfikacja_bialej_listy FROM faktura_sprzedazy WHERE numer = ?",
+        (wynik.numer,),
+    ).fetchone()
+    zapisane = json.loads(wiersz["weryfikacja_bialej_listy"])
+    assert zapisane == {"znaleziony": True, "status_vat": "Zwolniony", "blad": None}

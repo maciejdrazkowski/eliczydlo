@@ -1,0 +1,11 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import dane with context %}
+{% block tytul %}Porównanie dokumentów{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
+{% block akcje %}<a class="przycisk" href="/dokumenty{% if okres %}?okres={{ okres }}{% endif %}"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#w-lewo"/></svg>Wróć do dokumentów</a>{% endblock %}
+{% block tresc %}
+<section aria-labelledby="naglowek-porownanie">
+  <div class="karta-naglowek"><h2 id="naglowek-porownanie">Dokument A i dokument B</h2></div>
+  {{ dane([("Dokument A", p.a), ("Dokument B", p.b), ("Zgodne pola", p.zgodne), ("Różne pola", p.roznice)]) }}
+</section>
+{% endblock %}

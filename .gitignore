@@ -1,0 +1,58 @@
+# Bezpieczeństwo danych: repozytorium nie zawiera skanów, PDF-ów, obrazów
+# ani dokumentów biurowych z danymi. Wersjonowany jest wyłącznie kod,
+# schematy urzędowe i deterministyczne pliki tekstowe.
+*.pdf
+*.PDF
+*.jpg
+*.jpeg
+*.JPG
+*.JPEG
+*.png
+*.PNG
+*.doc
+*.docx
+*.DOC
+*.DOCX
+*.xls
+*.xlsx
+*.XLS
+*.XLSX
+
+# Jedyny wyjątek: ilustracje samego programu. `gui/zasoby.py` wczytuje je po
+# nazwie, a `pyproject.toml` pakuje do koła. Wyjątek jest zawężony do jednego
+# katalogu wewnątrz pakietu i do rozszerzenia `.png`.
+!src/eliczydlo/gui/zasoby/
+!src/eliczydlo/gui/zasoby/*.png
+
+# Sekrety: nigdy w repo. Wzorce na konkretne nazwy, bez *secret* i *token*,
+# które chowałyby zwykłe pliki.
+.env
+.env.*
+secrets.toml
+*.p12
+*.pfx
+*.pem
+*.key
+
+# Dane robocze: baza, eksporty, kopie, logi, załączniki.
+dane/*.db
+dane/*.db-wal
+dane/*.db-shm
+dane/backup/
+dane/zalaczniki/
+dane/logi/
+dane/eksport/
+20_BIEZACE/
+marka/
+
+# Środowiska i artefakty narzędzi.
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/

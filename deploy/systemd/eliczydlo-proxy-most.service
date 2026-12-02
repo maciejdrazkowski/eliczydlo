@@ -1,0 +1,54 @@
+# Księgowość - mostek 127.0.0.1:3129 (przestrzeń eliczydlo) -> /run/eliczydlo-proxy/proxy.sock.
+#
+# systemd-socket-proxyd z pakietu systemd: przyjmuje połączenia z eliczydlo-proxy-most.socket i otwiera dla
+# każdego połączenie z gniazdem unix proxy. Nie zna hasła ani listy domen (sprawdza je proxy). Użytkownik
+# dynamiczny z jedyną grupą uprawnioną do gniazda proxy; własna pusta przestrzeń sieciowa i wyłącznie AF_UNIX:
+# gniazdo nasłuchu dostaje od systemd, a samo otwiera tylko połączenia unix.
+#
+# bez `enable` i bez [Install]; startuje na żądanie z eliczydlo-proxy-most.socket.
+[Unit]
+Description=Księgowość - mostek 127.0.0.1:3129 do gniazda unix proxy wyjścia
+Requires=eliczydlo-proxy-most.socket eliczydlo-proxy.socket
+After=eliczydlo-proxy-most.socket eliczydlo-proxy.socket
+
+[Service]
+Type=notify
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd /run/eliczydlo-proxy/proxy.sock
+DynamicUser=yes
+SupplementaryGroups=eliczydlo-proxy-sock
+
+MemoryMax=32M
+MemorySwapMax=0
+TasksMax=16
+CPUWeight=20
+LimitNOFILE=1024
+LimitCORE=0
+
+# Bez IPAddressDeny=: filtr IP cgroup objąłby też przyjęte połączenia z 127.0.0.1:3129 i zerwałby mostek.
+# Własne gniazda IP i tak są wykluczone (RestrictAddressFamilies=AF_UNIX, pusta PrivateNetwork=).
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+InaccessiblePaths=/opt /srv /root -/var/lib/eliczydlo -/var/lib/eliczydlo-ci -/etc/eliczydlo
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProcSubset=pid
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RemoveIPC=yes
+KeyringMode=private

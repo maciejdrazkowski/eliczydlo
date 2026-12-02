@@ -1,0 +1,7 @@
+{#-: akcja „Plik DRA (KEDU) za miesiąc” na karcie „Składka zdrowotna” ekranu Podatki.
+    Zapis pliku to POST (token operacji), wynik na osobnej stronie. -#}
+{% from "wspolne/makra.html" import przycisk_pobrania with context %}
+<div class="plik-dra-kedu">
+  {{ przycisk_pobrania("/podatki/dra-kedu", token_dra_kedu, "Plik DRA (KEDU) za " ~ miesiac, [("okres", miesiac)]) }}
+  <p class="przytlumiony">Program zapisuje plik KEDU 5.7 z deklaracją ZUS DRA i pokazuje wydruk kontrolny. {{ zdanie_importu_dra }}</p>
+</div>

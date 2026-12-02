@@ -1,0 +1,522 @@
+"""Parytet CLI.
+
+Każda funkcja domenowa, którą woła moduł adapterów okna, ma być wołana
+także z `__main__.py`. Furtka „czego nie ma na stronie, to przez CLI”
+(D-) działa tylko wtedy, gdy wiersz poleceń umie wszystko, co okno.
+Wcześniej tak nie było: dziesięć funkcji mutujących miało
+drogę wyłącznie przez okno.
+
+Test jest statyczny (AST obu plików) z rozwiązywaniem nazw w czasie
+wykonania: wywołanie `uslugi_podatki.zapisz_x` w adapterze i
+`from eliczydlo.uslugi import podatki as p; p.zapisz_x` w CLI
+rozwiązują się do TEGO SAMEGO obiektu funkcji, więc porównanie nie
+zależy od aliasów importu. Liczą się tylko funkcje (nie klasy
+i nie konstruktory dataclass), z modułów pakietu `eliczydlo`.
+
+Wyjątki (`_TYLKO_OKNO`) są imienne, z powodem, i wolno w nich trzymać
+WYŁĄCZNIE funkcje tylko do odczytu. „Tylko do odczytu” jest liczone
+mechanicznie (`_mutuje`): funkcja, która sama albo przez dowolną
+wołaną funkcję pakietu otwiera `transakcja`, zapisuje plik albo
+wykonuje INSERT/UPDATE/DELETE, jest mutująca i musi mieć podpolecenie.
+
+MUTACJA-DOWOD: podmiana wywołania
+`uslugi_dokumenty.oznacz_duplikat` w `_polecenie_dokumenty_duplikat`
+(`__main__.py`) na `oznacz_nie_duplikat` czerwieni
+`test_kazda_funkcja_domenowa_adaptera_ma_droge_z_cli` dokładnie o parę
+`uslugi.dokumenty.oznacz_duplikat` (MUTUJĄCA). Dopisanie
+`oznacz_duplikat` do `_TYLKO_OKNO` czerwieni
+`test_wyjatki_tylko_dla_funkcji_tylko_do_odczytu` (ze ścieżką
+`oznacz_duplikat -> _zapisz_rozstrzygniecie`) i
+`test_wyjatki_nie_sa_nieaktualne`.
+"""
+
+from __future__ import annotations
+
+import ast
+import importlib
+import inspect
+import textwrap
+import types
+from functools import cache
+from pathlib import Path
+from typing import Any
+
+SRC_ROOT = Path(__file__).resolve().parents[1]
+PACKAGE_ROOT = SRC_ROOT / "eliczydlo"
+
+#: Moduł adapterów, który wołają okno i strona.
+#: `gui/polecenia.py` jest tylko reeksportem tego pliku.
+ADAPTER = PACKAGE_ROOT / "klienci" / "polecenia.py"
+CLI = PACKAGE_ROOT / "__main__.py"
+
+Klucz = tuple[str, str]
+
+
+def _klucz(funkcja: types.FunctionType) -> Klucz:
+    return (funkcja.__module__, funkcja.__qualname__)
+
+
+#: Funkcje domenowe wołane przez okno, które świadomie NIE mają
+#: wywołania w `__main__.py`. Tylko funkcje tylko do odczytu
+#: (`test_wyjatki_tylko_dla_funkcji_tylko_do_odczytu`), każda z powodem.
+_WIDOK = (
+    "odczyt do tabeli lub kafla ekranu; nic nie zmienia, a wynik, którego "
+    "potrzebuje właściciel, CLI podaje w swoim poleceniu zbiorczym tej grupy"
+)
+_POMOCNIK = (
+    "pomocniczy odczyt okna (lista wyboru, formatowanie, stan przycisku), "
+    "bez własnego znaczenia poza ekranem"
+)
+_HISTORIA = (
+    "przeglądarka dziennika zdarzeń (ekran Historia); dziennik czyta się z "
+    "`dane/eksport/dziennik-zdarzen.jsonl` albo z bazy"
+)
+_TYLKO_OKNO: dict[Klucz, str] = {
+    ("eliczydlo.core.kwoty", "formatuj_procent"): _POMOCNIK,
+    ("eliczydlo.core.stop_9a", "sprawdz"): (
+        "ostrzeżenie art. 9a w ekranie potwierdzenia faktury; `faktury wystaw` "
+        "woła ten sam test przy wystawieniu (`uslugi.faktury`) i odmawia bez "
+        "`--potwierdz-9a`"
+    ),
+    ("eliczydlo.faktury.model", "podsumuj_pozycje"): (
+        "sumy na ekranie potwierdzenia faktury przed wysyłką; CLI wystawia "
+        "fakturę od razu, a te same sumy liczy `faktury.model` przy budowie XML"
+    ),
+    ("eliczydlo.faktury.widok", "szkic_do_wznowienia"): (
+        "wznowienie szkicu faktury w formularzu okna; CLI wystawia fakturę "
+        "od razu z argumentów (`faktury wystaw`)"
+    ),
+    ("eliczydlo.jpk.dane", "zbierz"): (
+        "podgląd danych JPK przed generacją; `jpk v7m` zbiera je sam w "
+        "funkcji generującej"
+    ),
+    ("eliczydlo.kontrahenci.cache", "wszyscy"): _WIDOK,
+    ("eliczydlo.kpir.model", "czy_miesiac_zamkniety"): _POMOCNIK,
+    ("eliczydlo.kpir.srodki_trwale", "plan_odpisow"): (
+        "tabela planu odpisów w oknie; CLI ma `srodki-trwale` i eksport "
+        "`kpir eksportuj srodki-trwale`"
+    ),
+    ("eliczydlo.kpir.widok", "miesiace_dostepne"): _POMOCNIK,
+    ("eliczydlo.kpir.widok", "pozycje_remanentu"): _WIDOK,
+    ("eliczydlo.kpir.widok", "remanenty_roku"): _WIDOK,
+    ("eliczydlo.kpir.widok", "wiersze_roku"): (
+        "tabela księgi w oknie; CLI daje `kpir status` i pełny CSV przez "
+        "`kpir eksportuj ksiega`"
+    ),
+    ("eliczydlo.kpir.zamkniecie_roku", "czy_rok_zamkniety"): _POMOCNIK,
+    ("eliczydlo.kpir.zamkniecie_roku", "miesiace_roku"): _POMOCNIK,
+    ("eliczydlo.kpir.zamkniecie_roku", "waliduj_kompletnosc_roku"): (
+        "podgląd kompletności roku przed przyciskiem; rozliczenia roczne CLI "
+        "(`podatki pit36l`, `podatki pit36`) przechodzą przez tę samą walidację "
+        "w `uslugi.podatki._brama_rozliczenia_rocznego`"
+    ),
+    ("eliczydlo.kpir.zamkniecie_roku", "wartosc_remanentu"): _POMOCNIK,
+    ("eliczydlo.ksef.widok", "faktury_zakupu_roku"): (
+        "tabela faktur zakupu w oknie; CLI daje `rejestr-vat eksportuj-zakup`"
+    ),
+    ("eliczydlo.ksiegi.model", "okres_dla_daty"): _POMOCNIK,
+    ("eliczydlo.podatki.profil", "status_vat_biezacy"): _POMOCNIK,
+    ("eliczydlo.uslugi.backup", "stan_kopii"): (
+        "kafle ekranu Backup; stan kopii sprawdza `backup sprawdz`, a "
+        "gotowość crypt `backup zrzut --wyslij`"
+    ),
+    ("eliczydlo.uslugi.bank", "nierozliczone_pozycje"): (
+        "lista do ręcznego dopasowania w oknie; CLI ma `bank dopasuj` i "
+        "`bank rozrachunki`"
+    ),
+    ("eliczydlo.uslugi.cit", "historia_profili"): (
+        "tabela historii profilu CIT; bieżący profil pokazuje `cit profil pokaz`"
+    ),
+    ("eliczydlo.uslugi.dokumenty", "nierozstrzygniete_duplikaty_okresu"): (
+        "lista par do rozstrzygnięcia; w CLI te same pary zgłasza "
+        "`rozliczenie status` (krok 1)"
+    ),
+    ("eliczydlo.uslugi.dokumenty", "porownaj_duplikat"): (
+        "panel porównania dwóch dokumentów obok siebie; tylko widok"
+    ),
+    ("eliczydlo.uslugi.edeklaracje", "sciezka_upo"): (
+        "lista wyboru pliku zeznania na stronie (czy UPO testowe już leży obok); "
+        "CLI drukuje ścieżkę UPO w `edeklaracje wyslij` i `edeklaracje status`"
+    ),
+    ("eliczydlo.uslugi.faktury", "wiersze_roku_z_brakami"): (
+        "tabela faktur z brakami; CLI daje `faktury niezaksiegowane`"
+    ),
+    ("eliczydlo.uslugi.historia", "dostepne_encje"): _HISTORIA,
+    ("eliczydlo.uslugi.historia", "dostepne_okresy"): _HISTORIA,
+    ("eliczydlo.uslugi.historia", "dostepne_operacje"): _HISTORIA,
+    ("eliczydlo.uslugi.historia", "dostepne_zrodla"): _HISTORIA,
+    ("eliczydlo.uslugi.historia", "strona"): _HISTORIA,
+    ("eliczydlo.uslugi.historia", "wpis"): _HISTORIA,
+    ("eliczydlo.uslugi.kontrahenci", "historia_weryfikacji_rachunku"): _WIDOK,
+    ("eliczydlo.uslugi.kontrahenci", "liczniki_bialej_listy"): _WIDOK,
+    ("eliczydlo.uslugi.kontrahenci", "wiersze_kontrahentow"): _WIDOK,
+    ("eliczydlo.uslugi.ksiegi_dokumenty", "wiersze_roku_z_brakami_w_ksiegach"): (
+        "tabela faktur z brakami (tor ksiąg); CLI daje `faktury niezaksiegowane`"
+    ),
+    ("eliczydlo.uslugi.podatki", "dane_ewidencji_wplat"): (
+        "tabela wpłat; CLI daje `podatki wplata lista`"
+    ),
+    ("eliczydlo.uslugi.podatki", "dane_platnosci"): _WIDOK,
+    ("eliczydlo.uslugi.podatki", "dane_profili_ubezpieczeniowych"): _WIDOK,
+    ("eliczydlo.uslugi.podatki", "dane_rozliczenia_rocznego"): (
+        "ekran rozliczenia rocznego; CLI daje `podatki pit36l`, `podatki "
+        "pit36` i `podatki skladka-roczna`"
+    ),
+    ("eliczydlo.uslugi.podatki", "dane_skladki_zdrowotnej"): (
+        "zakładka składki; plik z tą tabelą daje `podatki wydruk-skladki`"
+    ),
+    ("eliczydlo.uslugi.podatki", "dane_zaliczki"): (
+        "zakładka zaliczki; CLI daje `podatki zaliczka`"
+    ),
+    ("eliczydlo.uslugi.podatki", "pobierz_historie_ubezpieczenia"): _WIDOK,
+    ("eliczydlo.uslugi.podatki", "zrodla_reguly"): (
+        "przypis źródeł prawnych pod wyliczeniem; CLI daje `podatki reguly`"
+    ),
+    ("eliczydlo.uslugi.podmiot", "opis_srodowiska"): (
+        "opis środowiska podmiotu na ekranie Podmioty; CLI daje `podmiot lista`"
+    ),
+    ("eliczydlo.uslugi.rozliczenie", "platnosci_miesiaca"): (
+        "krok płatności procesu miesięcznego; CLI daje `rozliczenie status`"
+    ),
+    ("eliczydlo.uslugi.rozliczenie", "podsumowanie_zamkniecia"): (
+        "podsumowanie przed domknięciem; CLI daje `rozliczenie status`"
+    ),
+    ("eliczydlo.uslugi.rozliczenie", "waliduj_gotowosc_roku"): (
+        "podgląd gotowości roku; `kpir zamknij-rok` woła tę samą funkcję w "
+        "`uslugi.kpir` i odmawia z jej komunikatem"
+    ),
+    ("eliczydlo.uslugi.rozliczenie", "wysylki_miesiaca"): (
+        "krok wysyłek procesu miesięcznego; CLI daje `rozliczenie status`"
+    ),
+    ("eliczydlo.uslugi.zus", "sciezka_pliku"): (
+        "miejsce pliku DRA do odnotowania złożenia; CLI "
+        "wypisuje tę ścieżkę w `zus dra-kedu` i przyjmuje ją w `zlozenia "
+        "dodaj --plik-zlozony`"
+    ),
+}
+
+
+# ---------------------------------------------------------------------
+# Rozwiązywanie wywołań
+# ---------------------------------------------------------------------
+
+
+@cache
+def _jest_modulem(nazwa: str) -> bool:
+    try:
+        importlib.import_module(nazwa)
+    except ImportError:
+        return False
+    return True
+
+
+def _importy(drzewo: ast.AST) -> dict[str, set[tuple[str, ...]]]:
+    """Nazwa -> kandydaci: ("mod", M) albo ("obj", M, atrybut).
+
+    Zbiera importy z CAŁEGO drzewa, także odroczone wewnątrz funkcji (tak
+    importuje `__main__.py`). Ta sama nazwa bywa aliasem dwóch modułów w
+    dwóch funkcjach, więc wartość to zbiór, a wywołanie rozwiązuje się do
+    każdego kandydata."""
+    mapa: dict[str, set[tuple[str, ...]]] = {}
+    for wezel in ast.walk(drzewo):
+        if isinstance(wezel, ast.ImportFrom) and (wezel.module or "").startswith(
+            "eliczydlo"
+        ):
+            modul = str(wezel.module)
+            for alias in wezel.names:
+                nazwa = alias.asname or alias.name
+                pelna = f"{modul}.{alias.name}"
+                if _jest_modulem(pelna):
+                    mapa.setdefault(nazwa, set()).add(("mod", pelna))
+                else:
+                    mapa.setdefault(nazwa, set()).add(("obj", modul, alias.name))
+        elif isinstance(wezel, ast.Import):
+            for alias in wezel.names:
+                if alias.name.startswith("eliczydlo") and alias.asname:
+                    mapa.setdefault(alias.asname, set()).add(("mod", alias.name))
+    return mapa
+
+
+def _obiekty_wywolania(
+    wywolanie: ast.Call,
+    importy: dict[str, set[tuple[str, ...]]],
+    przestrzen: dict[str, Any] | None = None,
+) -> list[object]:
+    """Obiekty, do których może się rozwiązać `wywolanie`.
+
+    `przestrzen` to globalne nazwy modułu wołającego (przy analizie
+    ciała funkcji); przy analizie całego pliku wystarczają `importy`."""
+    cel = wywolanie.func
+    obiekty: list[object] = []
+    if isinstance(cel, ast.Name):
+        for kandydat in importy.get(cel.id, ()):
+            if kandydat[0] == "obj":
+                obiekty.append(getattr(importlib.import_module(kandydat[1]), kandydat[2], None))
+        if przestrzen is not None and cel.id in przestrzen:
+            obiekty.append(przestrzen[cel.id])
+    elif isinstance(cel, ast.Attribute) and isinstance(cel.value, ast.Name):
+        for kandydat in importy.get(cel.value.id, ()):
+            if kandydat[0] == "mod":
+                obiekty.append(getattr(importlib.import_module(kandydat[1]), cel.attr, None))
+        if przestrzen is not None:
+            wartosc = przestrzen.get(cel.value.id)
+            if isinstance(wartosc, types.ModuleType):
+                obiekty.append(getattr(wartosc, cel.attr, None))
+    return obiekty
+
+
+def _funkcja_pakietu(obiekt: object) -> types.FunctionType | None:
+    if isinstance(obiekt, types.FunctionType) and obiekt.__module__.startswith(
+        "eliczydlo"
+    ):
+        return obiekt
+    return None
+
+
+def _wolane_w_pliku(sciezka: Path) -> dict[Klucz, int]:
+    """Funkcje pakietu wołane w pliku -> linia pierwszego wywołania."""
+    drzewo = ast.parse(sciezka.read_bytes().decode("utf-8"))
+    importy = _importy(drzewo)
+    wynik: dict[Klucz, int] = {}
+    for wezel in ast.walk(drzewo):
+        if not isinstance(wezel, ast.Call):
+            continue
+        for obiekt in _obiekty_wywolania(wezel, importy):
+            funkcja = _funkcja_pakietu(obiekt)
+            if funkcja is not None:
+                wynik.setdefault(_klucz(funkcja), wezel.lineno)
+    return wynik
+
+
+@cache
+def _obiekt(klucz: Klucz) -> types.FunctionType:
+    modul = importlib.import_module(klucz[0])
+    obiekt: Any = modul
+    for czesc in klucz[1].split("."):
+        obiekt = getattr(obiekt, czesc)
+    assert isinstance(obiekt, types.FunctionType), klucz
+    return obiekt
+
+
+# ---------------------------------------------------------------------
+# Mutacja: domknięcie przechodnie po funkcjach pakietu
+# ---------------------------------------------------------------------
+
+_SQL_MUTUJACY = ("INSERT", "UPDATE", "DELETE", "REPLACE")
+
+
+def _znacznik_mutacji(drzewo: ast.AST) -> str | None:
+    for wezel in ast.walk(drzewo):
+        if isinstance(wezel, ast.With):
+            for pozycja in wezel.items:
+                wyrazenie = pozycja.context_expr
+                if isinstance(wyrazenie, ast.Call):
+                    cel = wyrazenie.func
+                    nazwa = cel.attr if isinstance(cel, ast.Attribute) else getattr(cel, "id", "")
+                    if nazwa == "transakcja":
+                        return "transakcja()"
+        if not isinstance(wezel, ast.Call):
+            continue
+        cel = wezel.func
+        if isinstance(cel, ast.Attribute) and cel.attr in ("write_bytes", "write_text"):
+            return cel.attr
+        nazwa = cel.attr if isinstance(cel, ast.Attribute) else getattr(cel, "id", "")
+        if nazwa == "open":
+            tryby = [a for a in wezel.args if isinstance(a, ast.Constant)]
+            tryby += [
+                s.value for s in wezel.keywords if s.arg == "mode" and isinstance(s.value, ast.Constant)
+            ]
+            for tryb in tryby:
+                if isinstance(tryb, ast.Constant) and isinstance(tryb.value, str) and (
+                    set(tryb.value) & set("wax+")
+                ):
+                    return f"open({tryb.value!r})"
+        if nazwa in ("execute", "executemany", "executescript") and wezel.args:
+            pierwszy = wezel.args[0]
+            if isinstance(pierwszy, ast.Constant) and isinstance(pierwszy.value, str):
+                if pierwszy.value.lstrip().upper().startswith(_SQL_MUTUJACY):
+                    return "SQL mutujący"
+    return None
+
+
+@cache
+def _drzewo_funkcji(klucz: Klucz) -> ast.AST | None:
+    try:
+        zrodlo = inspect.getsource(_obiekt(klucz))
+    except (OSError, TypeError):
+        return None
+    return ast.parse(textwrap.dedent(zrodlo))
+
+
+@cache
+def _wolane_w_funkcji(klucz: Klucz) -> frozenset[Klucz]:
+    drzewo = _drzewo_funkcji(klucz)
+    if drzewo is None:
+        return frozenset()
+    funkcja = _obiekt(klucz)
+    importy = _importy(drzewo)
+    wynik: set[Klucz] = set()
+    for wezel in ast.walk(drzewo):
+        if isinstance(wezel, ast.Call):
+            for obiekt in _obiekty_wywolania(wezel, importy, funkcja.__globals__):
+                wolana = _funkcja_pakietu(obiekt)
+                if wolana is not None:
+                    wynik.add(_klucz(wolana))
+    return frozenset(wynik)
+
+
+@cache
+def _mutuje(klucz: Klucz) -> tuple[Klucz, ...] | None:
+    """Ścieżka wywołań do pierwszej funkcji ze znacznikiem mutacji albo
+    `None`, gdy funkcja jest tylko do odczytu.
+
+    Przeszukanie wszerz po funkcjach pakietu; ścieżka idzie do
+    komunikatu testu, żeby było widać, DLACZEGO funkcja jest mutująca."""
+    poprzednik: dict[Klucz, Klucz | None] = {klucz: None}
+    kolejka = [klucz]
+    while kolejka:
+        biezacy = kolejka.pop(0)
+        drzewo = _drzewo_funkcji(biezacy)
+        if drzewo is not None and _znacznik_mutacji(drzewo) is not None:
+            sciezka = [biezacy]
+            while (wstecz := poprzednik[sciezka[-1]]) is not None:
+                sciezka.append(wstecz)
+            return tuple(reversed(sciezka))
+        for nastepny in sorted(_wolane_w_funkcji(biezacy)):
+            if nastepny not in poprzednik:
+                poprzednik[nastepny] = biezacy
+                kolejka.append(nastepny)
+    return None
+
+
+# ---------------------------------------------------------------------
+# Testy
+# ---------------------------------------------------------------------
+
+
+def _moduly_handlerow_cli() -> list[Path]:
+    """Moduły handlerów CLI (`klienci/*_cli.py`), które `__main__.py`
+    importuje. Od ścieżki trzymają parser i dyspozytor w
+    `__main__.py` (reguła 9), a ciało polecenia w swoim module (np.
+    `klienci/edeklaracje_cli.py`); wywołanie z takiego modułu jest drogą z
+    wiersza poleceń tak samo jak wywołanie w `__main__.py`. Liczą się tylko
+    moduły, które `__main__.py` naprawdę importuje: plik `*_cli.py` bez
+    importu nie jest osiągalny z wiersza poleceń i parytetu nie daje."""
+    drzewo = ast.parse(CLI.read_bytes().decode("utf-8"))
+    moduly: set[str] = set()
+    for kandydaci in _importy(drzewo).values():
+        for kandydat in kandydaci:
+            if kandydat[0] == "mod" and kandydat[1].startswith("eliczydlo.klienci."):
+                moduly.add(kandydat[1])
+    pliki = []
+    for modul in sorted(moduly):
+        sciezka = SRC_ROOT.joinpath(*modul.split(".")).with_suffix(".py")
+        if sciezka.name.endswith("_cli.py") and sciezka.is_file():
+            pliki.append(sciezka)
+    return pliki
+
+
+def _wolane_w_cli() -> dict[Klucz, int]:
+    z_cli = _wolane_w_pliku(CLI)
+    for sciezka in _moduly_handlerow_cli():
+        for klucz, linia in _wolane_w_pliku(sciezka).items():
+            z_cli.setdefault(klucz, linia)
+    return z_cli
+
+
+def _brakujace_w_cli() -> dict[Klucz, int]:
+    z_adaptera = _wolane_w_pliku(ADAPTER)
+    z_cli = _wolane_w_cli()
+    return {k: linia for k, linia in z_adaptera.items() if k not in z_cli}
+
+
+def test_analiza_widzi_wywolania_obu_plikow():
+    """Zabezpieczenie przed cichym zepsuciem analizy: gdyby
+    rozwiązywanie nazw przestało działać, oba zbiory byłyby puste, a test
+    parytetu przechodziłby na pusto."""
+    z_adaptera = _wolane_w_pliku(ADAPTER)
+    z_cli = _wolane_w_pliku(CLI)
+    assert len(z_adaptera) > 100, len(z_adaptera)
+    assert len(z_cli) > 100, len(z_cli)
+    assert ("eliczydlo.uslugi.kpir", "zamknij_miesiac_i_eksportuj") in z_cli
+
+
+def test_modul_handlerow_cli_liczy_sie_jako_droga_z_cli():
+    """`edeklaracje wyslij|status` mają ciało w `klienci/edeklaracje_cli.py`
+    (parser i dyspozytor w `__main__.py`). Wysyłka i status wołane z okna
+    mają w tym module drogę z CLI; sam `__main__.py` ich nie woła, więc bez
+    modułów handlerów parytet byłby fałszywie czerwony. Moduł spoza
+    importów `__main__.py` (np. `klienci/polecenia.py`) się nie liczy."""
+    pliki = {p.name for p in _moduly_handlerow_cli()}
+    assert "edeklaracje_cli.py" in pliki
+    assert "polecenia.py" not in pliki
+    z_cli = _wolane_w_cli()
+    assert ("eliczydlo.uslugi.edeklaracje", "wyslij_zeznanie") in z_cli
+    assert ("eliczydlo.uslugi.edeklaracje", "sprawdz_status_zeznania") in z_cli
+    assert ("eliczydlo.uslugi.edeklaracje", "wyslij_zeznanie") not in _wolane_w_pliku(CLI)
+
+
+def test_kazda_funkcja_domenowa_adaptera_ma_droge_z_cli():
+    brak = {k: linia for k, linia in _brakujace_w_cli().items() if k not in _TYLKO_OKNO}
+    assert not brak, (
+        f"{len(brak)} funkcji domenowych woła okno (`{ADAPTER.name}`), a "
+        "`__main__.py` nie woła ich wcale. Dopisz podpolecenie (reguła 9: z "
+        "gałęzią w dyspozytorze) albo, TYLKO dla funkcji tylko do odczytu, "
+        "wpis z powodem w `_TYLKO_OKNO`:\n  "
+        + "\n  ".join(
+            f"{modul}.{nazwa}  (adapter :{linia}"
+            + (", MUTUJĄCA" if _mutuje((modul, nazwa)) else "")
+            + ")"
+            for (modul, nazwa), linia in sorted(brak.items())
+        )
+    )
+
+
+def test_wyjatki_tylko_dla_funkcji_tylko_do_odczytu():
+    mutujace = {k: _mutuje(k) for k in _TYLKO_OKNO if _mutuje(k)}
+    assert not mutujace, (
+        "W `_TYLKO_OKNO` są funkcje mutujące; każda musi mieć podpolecenie:\n  "
+        + "\n  ".join(
+            " -> ".join(f"{m}.{n}" for m, n in sciezka or ())
+            for sciezka in mutujace.values()
+        )
+    )
+
+
+def test_wyjatki_nie_sa_nieaktualne():
+    """Wpis w `_TYLKO_OKNO` dla funkcji, którą CLI już woła albo której
+    okno już nie woła, to martwy wyjątek: lista ma nie kłamać."""
+    brak = _brakujace_w_cli()
+    nieaktualne = sorted(k for k in _TYLKO_OKNO if k not in brak)
+    assert not nieaktualne, nieaktualne
+    assert all(powod.strip() for powod in _TYLKO_OKNO.values())
+
+
+def test_detektor_mutacji_rozroznia_zapis_od_odczytu():
+    """Kotwica detektora na funkcjach, których charakter jest znany."""
+    assert _mutuje(("eliczydlo.uslugi.dokumenty", "oznacz_duplikat"))
+    assert _mutuje(("eliczydlo.kpir.eksport", "eksportuj_kpir"))
+    assert _mutuje(("eliczydlo.uslugi.diagnostyka", "stan_systemu")) is None
+    assert _mutuje(("eliczydlo.kpir.widok", "wiersze_roku")) is None
+
+
+def test_pola_ustawien_firmy_cli_takie_same_jak_w_oknie():
+    """`ustawienia firma` przyjmuje te same klucze co formularz okna i
+    bierze wartość „przed” z tego samego pola `DaneFirmy`. Ekran czytany
+    przez AST, bo import `gui/**` wymaga PySide6, którego serwer nie ma."""
+    from eliczydlo.__main__ import _POLA_USTAWIEN_FIRMY
+
+    ekran = PACKAGE_ROOT / "gui" / "screens" / "centrum_ustawienia_firmy.py"
+    drzewo = ast.parse(ekran.read_bytes().decode("utf-8"))
+    pola: dict[str, str] | None = None
+    for wezel in drzewo.body:
+        if (
+            isinstance(wezel, ast.AnnAssign)
+            and isinstance(wezel.target, ast.Name)
+            and wezel.target.id == "_POLA"
+            and wezel.value is not None
+        ):
+            krotka = ast.literal_eval(wezel.value)
+            pola = {klucz: atrybut for _etykieta, klucz, atrybut in krotka}
+    assert pola is not None, "nie znaleziono `_POLA` w ekranie Ustawienia firmy"
+    assert _POLA_USTAWIEN_FIRMY == pola

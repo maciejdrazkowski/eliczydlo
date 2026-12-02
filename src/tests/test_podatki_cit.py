@@ -1,0 +1,847 @@
+"""CIT: dochód podatkowy z ewidencji różnic, zaliczki, dane do CIT-8.
+
+Podmiot jest SYNTETYCZNĄ
+SPÓŁKĄ założoną procedurą startu — ten sam wzorzec, co w
+`test_ksiegi_zamkniecie.py` i `test_ksiegi_amortyzacja.py`.
+
+Pięć rzeczy, których pilnują testy tego pliku, i po zdaniu, dlaczego
+każda jest osobna:
+
+* **KOTWICA: dochód podatkowy różni się od wyniku rachunkowego o
+  DOKŁADNIE sumę korekt.** Mierzone na scenariuszu, w którym obie
+  liczby są różne i obie da się policzyć w głowie. Test na samej
+  równości `sprawdz` przeszedłby także wtedy, gdyby program nie
+  policzył żadnej korekty — dlatego oczekiwana różnica jest wpisana
+  liczbą, a nie wyprowadzona z tego samego kodu, który liczy.
+* **Różnica amortyzacyjna jest DANĄ, nie wpisem i nie gałęzią kodu.**
+  Powstaje z dwóch liczb w dwóch kolumnach kartoteki środka trwałego —
+  scenariusz jej rozjazdu nie włącza żadnego `if`-a, tylko wpisuje
+  inną stawkę bilansową.
+* **Zaokrąglenie ODMAWIA, a nie zaokrągla po cichu.** Korekta
+  drobniejsza niż grosz odbija się o `ksiegi.model.na_grosze` —
+  zaokrąglona rozbiłaby kotwicę, a rozbiłaby ją tak, że wszystkie
+  liczby na wydruku dalej wyglądałyby rozsądnie.
+* **Wynik rachunkowy po zamknięciu okresu bierze się z PIECZĘCI.** Po
+  przeksięgowaniu na 860 salda wynikowe są zerowe; funkcja czytająca
+  wyłącznie salda zwracałaby ZERO — liczbę fałszywą, wyglądającą jak
+  spółka bez obrotów.
+* **Stemple reguł PIT nie zmieniły się od dołożenia reguł CIT.**
+  Zapadka na `ZAKRES_CIT`: nowa reguła wpuszczona do skrótu
+  miesięcznego zmieniłaby stempel każdego zamknięcia miesiąca
+  jednoosobowej działalności — i twierdziłaby, że policzono nią PIT.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.core import db
+from eliczydlo.podatki import cit as podatki_cit
+from eliczydlo.podatki import rejestr_regul, wplaty
+from eliczydlo.uslugi import cit as uslugi_cit
+from eliczydlo.uslugi import inicjacja
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.uslugi.ksiegi import PozycjaBilansuOtwarcia, PozycjaDekretu
+from tests.conftest import NIP_TESTOWY, kontekst_testowy
+
+_START = date(2027, 1, 1)
+_KONIEC = date(2027, 12, 31)
+
+_KAPITAL = Decimal("20000.00")
+
+#: Scenariusz jest tak dobrany, żeby KAŻDA liczba dała się policzyć w
+#: głowie i żeby wynik rachunkowy różnił się od podatkowego — inaczej
+#: cały ten plik mierzyłby dwie równe liczby i nie zauważyłby, że
+#: ewidencja różnic w ogóle nie zadziałała.
+_SPRZEDAZ_NETTO = Decimal("10000.00")
+_SPRZEDAZ_VAT = Decimal("2300.00")
+_SPRZEDAZ_BRUTTO = Decimal("12300.00")
+_USLUGA_NETTO = Decimal("2000.00")
+_USLUGA_VAT = Decimal("460.00")
+_USLUGA_BRUTTO = Decimal("2460.00")
+#: Koszt niestanowiący kosztu uzyskania przychodu — w księgach jest,
+#: podatkowo go nie ma.
+_NKUP = Decimal("500.00")
+#: Przychód ujęty w księgach, niebędący przychodem podatkowym.
+_PRZYCHOD_NIEPODATKOWY = Decimal("300.00")
+
+_WARTOSC_ST = Decimal("12000.00")
+_STAWKA_PODATKOWA = Decimal("0.20")  # 200,00 zł miesięcznie
+_STAWKA_BILANSOWA = Decimal("0.30")  # 300,00 zł miesięcznie
+_RATA_PODATKOWA = Decimal("200.00")
+_RATA_BILANSOWA = Decimal("300.00")
+_MIESIACE_ODPISOW = ("2027-04", "2027-05", "2027-06")
+_AMORTYZACJA_BILANSOWA = _RATA_BILANSOWA * len(_MIESIACE_ODPISOW)  # 900,00
+_ROZNICA_AMORTYZACJI = (
+    _RATA_BILANSOWA - _RATA_PODATKOWA
+) * len(_MIESIACE_ODPISOW)  # 300,00
+
+#: 10 000 − 2 000 − 500 + 300 − 900 = 6 900,00
+_WYNIK_RACHUNKOWY = (
+    _SPRZEDAZ_NETTO
+    - _USLUGA_NETTO
+    - _NKUP
+    + _PRZYCHOD_NIEPODATKOWY
+    - _AMORTYZACJA_BILANSOWA
+)
+#: +500 − 300 + 300 = +500,00
+_SUMA_KOREKT = _NKUP - _PRZYCHOD_NIEPODATKOWY + _ROZNICA_AMORTYZACJI
+#: 6 900 + 500 = 7 400,00
+_DOCHOD_PODATKOWY = _WYNIK_RACHUNKOWY + _SUMA_KOREKT
+#: 7 400 × 9% = 666,00 zł
+_PODATEK_9 = Decimal("666.00")
+
+
+def _ustal_polityke(conn: sqlite3.Connection) -> None:
+    uslugi_ksiegi.ustal_polityke_rachunkowosci(
+        conn,
+        kontekst=kontekst_testowy("polityka rachunkowości"),
+        obowiazuje_od=_START,
+        uchwala_data=date(2026, 12, 15),
+        uchwala_oznaczenie="Uchwała nr 1/2026 Zgromadzenia Wspólników",
+        zalacznik_sprawozdania="5",
+        wariant_rzis="porownawczy",
+        # Uproszczenie („bilansowa = podatkowa”) NIE jest tu przyjęte:
+        # ten plik mierzy właśnie rozjazd obu stawek, a polityka
+        # deklarująca ich równość opisywałaby coś innego niż kartoteka.
+        odroczony_podatek="pominiety",
+        amortyzacja_bilansowa="wlasna",
+        prog_istotnosci_rmk=Decimal("500.00"),
+        leasing="podatkowy",
+        rachunek_przeplywow="pominiety",
+    )
+
+
+def _przyjmij_skladnik(conn: sqlite3.Connection) -> int:
+    """Wiersz `srodek_trwaly` wstawiony wprost — ta sama decyzja, co w
+    `test_ksiegi_amortyzacja._przyjmij_skladnik`: przedmiotem pomiaru
+    jest RÓŻNICA obu amortyzacji, nie droga, którą składnik trafił do
+    kartoteki."""
+    cur = conn.execute(
+        """
+        INSERT INTO srodek_trwaly (
+            nazwa, kst, data_przyjecia, wartosc_poczatkowa,
+            stawka_amortyzacji_roczna, rodzaj_skladnika
+        ) VALUES ('Serwer', '491', '2027-01-15', ?, ?, 'srodek_trwaly')
+        """,
+        (str(_WARTOSC_ST), str(_STAWKA_PODATKOWA)),
+    )
+    conn.commit()
+    return int(cur.lastrowid or 0)
+
+
+@pytest.fixture
+def spolka(tmp_path: Path):
+    """Spółka z rokiem 2027: przychód, koszt, NKUP, przychód
+    niepodatkowy i trzy zaksięgowane odpisy o rozjeżdżających się
+    stawkach. Kartoteka podatkowa CIT: mały podatnik, zaliczki
+    miesięczne."""
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "spolka",
+        kontekst=kontekst_testowy("założenie spółki"),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa sp. z o.o.",
+        data_rozpoczecia=_START,
+        forma_prawna="sp_zoo",
+    )
+    conn = db.polacz(wynik.sciezka_bazy)
+    kontekst = kontekst_testowy("przygotowanie ksiąg")
+    okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2027", data_od=_START, data_do=_KONIEC
+    )
+    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START)
+    _ustal_polityke(conn)
+    uslugi_ksiegi.wprowadz_bilans_otwarcia(
+        conn,
+        kontekst=kontekst,
+        okres_id=okres_id,
+        pozycje=[
+            PozycjaBilansuOtwarcia(konto_numer="130", strona="Wn", kwota=_KAPITAL),
+            PozycjaBilansuOtwarcia(konto_numer="800", strona="Ma", kwota=_KAPITAL),
+        ],
+    )
+    uslugi_ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst,
+        data_operacji=date(2027, 3, 10),
+        data_zaksiegowania=date(2027, 3, 10),
+        opis="Faktura sprzedaży 1/2027",
+        pozycje=[
+            PozycjaDekretu(konto_numer="200", strona="Wn", kwota=_SPRZEDAZ_BRUTTO),
+            PozycjaDekretu(konto_numer="700", strona="Ma", kwota=_SPRZEDAZ_NETTO),
+            PozycjaDekretu(konto_numer="221", strona="Ma", kwota=_SPRZEDAZ_VAT),
+        ],
+    )
+    uslugi_ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst,
+        data_operacji=date(2027, 4, 5),
+        data_zaksiegowania=date(2027, 4, 5),
+        opis="Faktura zakupu — usługa obca",
+        pozycje=[
+            PozycjaDekretu(konto_numer="402", strona="Wn", kwota=_USLUGA_NETTO),
+            PozycjaDekretu(konto_numer="222", strona="Wn", kwota=_USLUGA_VAT),
+            PozycjaDekretu(konto_numer="210", strona="Ma", kwota=_USLUGA_BRUTTO),
+        ],
+    )
+    uslugi_ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst,
+        data_operacji=date(2027, 5, 12),
+        data_zaksiegowania=date(2027, 5, 12),
+        opis="Reprezentacja — poczęstunek dla kontrahenta",
+        pozycje=[
+            PozycjaDekretu(konto_numer="765", strona="Wn", kwota=_NKUP),
+            PozycjaDekretu(konto_numer="130", strona="Ma", kwota=_NKUP),
+        ],
+    )
+    uslugi_ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst,
+        data_operacji=date(2027, 6, 20),
+        data_zaksiegowania=date(2027, 6, 20),
+        opis="Umorzona pożyczka — przychód księgowy bez skutku podatkowego",
+        pozycje=[
+            PozycjaDekretu(
+                konto_numer="130", strona="Wn", kwota=_PRZYCHOD_NIEPODATKOWY
+            ),
+            PozycjaDekretu(
+                konto_numer="760", strona="Ma", kwota=_PRZYCHOD_NIEPODATKOWY
+            ),
+        ],
+    )
+
+    srodek_id = _przyjmij_skladnik(conn)
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        conn,
+        kontekst=kontekst,
+        srodek_trwaly_id=srodek_id,
+        stawka=_STAWKA_BILANSOWA,
+    )
+    for miesiac in _MIESIACE_ODPISOW:
+        uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+            conn, kontekst=kontekst, srodek_trwaly_id=srodek_id, miesiac=miesiac
+        )
+
+    uslugi_cit.ustal_profil(
+        conn,
+        kontekst=kontekst_testowy("kartoteka CIT"),
+        obowiazuje_od=_START,
+        status_podatnika="maly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="przychód 2026 poniżej limitu — protokół ZW nr 3/2027",
+    )
+    yield conn, okres_id, srodek_id
+    conn.close()
+
+
+def _wpisz_roznice(conn: sqlite3.Connection, okres_id: int) -> tuple[int, int]:
+    """Dwie korekty ewidencyjne — NKUP i przychód niepodatkowy."""
+    nkup_id = uslugi_cit.zapisz_roznice(
+        conn,
+        kontekst=kontekst_testowy("korekta NKUP"),
+        okres_id=okres_id,
+        data_ujecia=date(2027, 5, 12),
+        rodzaj="nkup",
+        kwota=_NKUP,
+        opis="Reprezentacja — poczęstunek dla kontrahenta",
+        podstawa_prawna="art. 16 ust. 1 pkt 28 ustawy o CIT",
+    )
+    przychod_id = uslugi_cit.zapisz_roznice(
+        conn,
+        kontekst=kontekst_testowy("korekta przychodu"),
+        okres_id=okres_id,
+        data_ujecia=date(2027, 6, 20),
+        rodzaj="przychod_niepodatkowy",
+        kwota=_PRZYCHOD_NIEPODATKOWY,
+        opis="Umorzona pożyczka od wspólnika",
+        podstawa_prawna="art. 12 ust. 4 ustawy o CIT",
+    )
+    return nkup_id, przychod_id
+
+
+# ---------------------------------------------------------------------
+# Kotwica
+# ---------------------------------------------------------------------
+
+
+def test_dochod_podatkowy_rozni_sie_od_rachunkowego_o_dokladnie_sume_korekt(
+    spolka,
+) -> None:
+    """SEDNO i KOTWICA całego toru CIT.
+
+    Trzy asercje, bo trzy różne błędy:
+
+    1. Wynik rachunkowy jest tą liczbą, którą księgi naprawdę dają —
+       bez tego reszta mierzyłaby korekty doliczone do czegokolwiek.
+    2. Dochód podatkowy RÓŻNI SIĘ od wyniku rachunkowego. Bez tej
+       asercji test przechodziłby także wtedy, gdyby ewidencja różnic
+       nie policzyła ani jednej korekty — a to jest dokładnie ten tryb
+       awarii, po którym podatek wychodzi zaniżony.
+    3. Różnica równa się sumie korekt CO DO GROSZA, a suma korekt jest
+       wpisana liczbą policzoną ręcznie (500,00 = +500 NKUP − 300
+       przychód niepodatkowy + 300 amortyzacja), a nie wzięta z tego
+       samego kodu, który liczy dochód."""
+    conn, okres_id, _ = spolka
+    _wpisz_roznice(conn, okres_id)
+
+    dochod = uslugi_cit.dochod_podatkowy(conn, okres_id=okres_id)
+
+    assert dochod.wynik_rachunkowy == _WYNIK_RACHUNKOWY
+    assert dochod.dochod != dochod.wynik_rachunkowy, (
+        "wynik rachunkowy i podatkowy wyszły równe — ewidencja różnic nie "
+        "policzyła ani jednej korekty i test mierzyłby dwie te same liczby"
+    )
+    assert dochod.suma_korekt == _SUMA_KOREKT
+    assert dochod.dochod - dochod.wynik_rachunkowy == _SUMA_KOREKT
+    assert dochod.dochod == _DOCHOD_PODATKOWY
+    dochod.sprawdz()
+
+
+def test_sprawdz_lapie_wpis_policzony_dwa_razy_i_odwrocony_kierunek(spolka) -> None:
+    """`sprawdz` nie jest tautologią i ten test tego dowodzi.
+
+    Metoda, która przechodzi ZAWSZE, wygląda dokładnie tak samo jak
+    metoda, która przechodzi słusznie — dlatego oba stany sprzeczne są
+    tu zbudowane ręcznie i oba muszą się wywalić. Program takiego stanu
+    dziś sam nie wytworzy i o to właśnie chodzi: zapadka pilnuje
+    przyszłej zmiany zakresu `roznice`/`korekty_amortyzacji`, po
+    której te same pozycje mogłyby wejść dwa razy.
+
+    Równości „dochód − wynik = suma korekt" ta metoda NIE sprawdza (to
+    tożsamość z konstrukcji); jej kotwicą jest test wyżej, w którym
+    spodziewana różnica jest wpisana liczbą policzoną ręcznie."""
+    conn, okres_id, _ = spolka
+    _wpisz_roznice(conn, okres_id)
+    dochod = uslugi_cit.dochod_podatkowy(conn, okres_id=okres_id)
+    wpis = next(k for k in dochod.korekty if k.roznica_id is not None)
+
+    zdublowany = podatki_cit.DochodPodatkowy(
+        okres=dochod.okres,
+        na_dzien=dochod.na_dzien,
+        wynik_rachunkowy=dochod.wynik_rachunkowy,
+        korekty=dochod.korekty + (wpis,),
+    )
+    with pytest.raises(AssertionError) as blad:
+        zdublowany.sprawdz()
+    assert "dwa razy" in str(blad.value)
+
+    odwrocony = podatki_cit.DochodPodatkowy(
+        okres=dochod.okres,
+        na_dzien=dochod.na_dzien,
+        wynik_rachunkowy=dochod.wynik_rachunkowy,
+        korekty=tuple(
+            k
+            if k is not wpis
+            else podatki_cit.KorektaDochodu(
+                rodzaj=k.rodzaj,
+                kierunek="zmniejsza" if k.kierunek == "zwieksza" else "zwieksza",
+                kwota_grosze=k.kwota_grosze,
+                opis=k.opis,
+                podstawa_prawna=k.podstawa_prawna,
+                roznica_id=k.roznica_id,
+            )
+            for k in dochod.korekty
+        ),
+    )
+    with pytest.raises(AssertionError):
+        odwrocony.sprawdz()
+
+
+# ---------------------------------------------------------------------
+# Różnica amortyzacyjna jako dana
+# ---------------------------------------------------------------------
+
+
+def test_roznica_amortyzacyjna_bierze_sie_z_kartoteki_a_nie_z_wpisu(spolka) -> None:
+    """Rozjazd stawek jest scenariuszem DANYCH: dwie liczby w dwóch
+    kolumnach, zero wpisów w ewidencji różnic, zero gałęzi w kodzie.
+
+    Test sprawdza też, że korekta NIE MA `roznica_id` — bo to jest
+    jedyne, co odróżnia ją od wpisu, a kontrola pyta o dowód innego
+    rodzaju dla jednego i drugiego (kartoteka kontra dokument)."""
+    conn, okres_id, srodek_id = spolka
+
+    dochod = uslugi_cit.dochod_podatkowy(conn, okres_id=okres_id)
+    amortyzacyjne = [
+        k for k in dochod.korekty if k.rodzaj == podatki_cit.RODZAJ_AMORTYZACJA
+    ]
+
+    assert len(amortyzacyjne) == 1
+    korekta = amortyzacyjne[0]
+    assert korekta.kwota == _ROZNICA_AMORTYZACJI
+    assert korekta.kierunek == "zwieksza", (
+        "amortyzacja bilansowa jest wyższa od podatkowej, więc w księgach "
+        "siedzi koszt większy niż podatkowy — dochód podatkowy musi być "
+        "WYŻSZY od wyniku rachunkowego"
+    )
+    assert korekta.roznica_id is None
+    assert uslugi_cit.roznice(conn, okres_id=okres_id) == [], (
+        "różnica amortyzacyjna nie ma prawa powstać jako wiersz ewidencji — "
+        "byłaby drugim źródłem prawdy obok kartoteki"
+    )
+    assert str(srodek_id) in korekta.opis
+
+
+def test_rata_niezaksiegowana_nie_daje_korekty(spolka) -> None:
+    """Odpis zaplanowany, lecz niezaksięgowany, nie obniżył wyniku
+    rachunkowego o nic — więc nie ma czego prostować.
+
+    Program NIE podstawia go za księgowego: brak odpisu w księgach jest
+    luką W KSIĘGACH, a cicha korekta podatkowa sprawiłaby, że nikt tej
+    luki nigdy nie zobaczy. Plan ma dwanaście rat roku 2027, w księgach
+    są trzy — korekta ma odpowiadać trzem."""
+    conn, okres_id, srodek_id = spolka
+    plan = uslugi_ksiegi.plan_amortyzacji(conn, srodek_id)
+    raty_2027 = [r for r in plan if r.miesiac.startswith("2027")]
+    zaksiegowane = [r for r in raty_2027 if r.zaksiegowany]
+
+    assert len(zaksiegowane) == len(_MIESIACE_ODPISOW)
+    assert len(raty_2027) > len(zaksiegowane), (
+        "scenariusz ma mieć raty NIEzaksięgowane — inaczej ten test niczego "
+        "nie odróżnia"
+    )
+
+    korekty = podatki_cit.korekty_amortyzacji(
+        conn,
+        okres=uslugi_cit.okres_po_id(conn, okres_id),
+        na_dzien=_KONIEC,
+    )
+    assert korekty[0].kwota == _ROZNICA_AMORTYZACJI
+
+
+# ---------------------------------------------------------------------
+# Zaokrąglenia i odmowy
+# ---------------------------------------------------------------------
+
+
+def test_korekta_drobniejsza_niz_grosz_konczy_sie_odmowa(spolka) -> None:
+    """Zaokrąglenie w tym miejscu rozbiłoby kotwicę tak, że wszystkie
+    liczby na wydruku dalej wyglądałyby rozsądnie — dlatego program
+    ODMAWIA zamiast zaokrąglić (`ksiegi.model.na_grosze`)."""
+    from eliczydlo.ksiegi.model import KwotaPozaGroszemError
+
+    conn, okres_id, _ = spolka
+    with pytest.raises(KwotaPozaGroszemError):
+        uslugi_cit.zapisz_roznice(
+            conn,
+            kontekst=kontekst_testowy("korekta z ułamkiem grosza"),
+            okres_id=okres_id,
+            data_ujecia=date(2027, 5, 12),
+            rodzaj="nkup",
+            kwota=Decimal("100.005"),
+            opis="Kwota drobniejsza niż grosz",
+            podstawa_prawna="art. 16 ust. 1 ustawy o CIT",
+        )
+
+
+def test_kwota_ujemna_konczy_sie_odmowa_bo_kierunek_jest_wlasnoscia_rodzaju(
+    spolka,
+) -> None:
+    """Minus przy kwocie odwróciłby korektę po cichu. Kierunek bierze
+    się z RODZAJU i nie ma innej drogi, żeby go zmienić."""
+    conn, okres_id, _ = spolka
+    with pytest.raises(podatki_cit.NieprawidlowaRoznicaError) as blad:
+        uslugi_cit.zapisz_roznice(
+            conn,
+            kontekst=kontekst_testowy("korekta ujemna"),
+            okres_id=okres_id,
+            data_ujecia=date(2027, 5, 12),
+            rodzaj="nkup",
+            kwota=Decimal("-500.00"),
+            opis="NKUP na minusie",
+            podstawa_prawna="art. 16 ust. 1 pkt 28 ustawy o CIT",
+        )
+    assert "dodatnia" in str(blad.value)
+
+
+def test_korekta_bez_podstawy_prawnej_konczy_sie_odmowa(spolka) -> None:
+    """Wpis bez podstawy prawnej jest liczbą dopisaną do dochodu bez
+    powodu — a to jest pierwszy wiersz, o który zapyta kontrola."""
+    conn, okres_id, _ = spolka
+    with pytest.raises(podatki_cit.NieprawidlowaRoznicaError):
+        uslugi_cit.zapisz_roznice(
+            conn,
+            kontekst=kontekst_testowy("korekta bez podstawy"),
+            okres_id=okres_id,
+            data_ujecia=date(2027, 5, 12),
+            rodzaj="nkup",
+            kwota=_NKUP,
+            opis="Bez podstawy prawnej",
+            podstawa_prawna="   ",
+        )
+
+
+def test_bez_kartoteki_podatkowej_program_odmawia_zamiast_wybrac_stawke(
+    tmp_path: Path,
+) -> None:
+    """9% i 19% różnią się o ponad połowę podatku, a wybór zależy od
+    faktu, którego program nie zna. Stawka domyślna byłaby zgadywaniem
+    tego faktu — i w jedną, tańszą stronę."""
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "spolka",
+        kontekst=kontekst_testowy("założenie spółki"),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa sp. z o.o.",
+        data_rozpoczecia=_START,
+        forma_prawna="sp_zoo",
+    )
+    conn = db.polacz(wynik.sciezka_bazy)
+    kontekst = kontekst_testowy("przygotowanie ksiąg")
+    okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2027", data_od=_START, data_do=_KONIEC
+    )
+    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START)
+
+    assert uslugi_cit.profil_lub_brak(conn, na_dzien=_KONIEC) is None
+    with pytest.raises(podatki_cit.ProfilCitNieustalonyError) as blad:
+        uslugi_cit.zaliczka(conn, okres_id=okres_id, miesiac="2027-06")
+    assert "cit profil ustal" in str(blad.value)
+    conn.close()
+
+
+def test_dzien_spoza_okresu_konczy_sie_odmowa(spolka) -> None:
+    """Dochód narastająco „do dnia spoza okresu" albo pomija część roku,
+    albo wciąga rok następny — obie odpowiedzi wyglądają jak liczba."""
+    conn, okres_id, _ = spolka
+    with pytest.raises(podatki_cit.DzienPozaOkresemError):
+        uslugi_cit.dochod_podatkowy(
+            conn, okres_id=okres_id, na_dzien=date(2028, 3, 31)
+        )
+
+
+# ---------------------------------------------------------------------
+# Zaliczki
+# ---------------------------------------------------------------------
+
+
+def test_zaliczka_liczy_dziewiec_procent_i_zaokragla_do_pelnych_zlotych(
+    spolka,
+) -> None:
+    """Mały podatnik: 9% podstawy, podstawa i podatek do pełnych złotych
+    (`[WIEDZA]` art. 63 Ordynacji podatkowej — ten sam wzorzec, co w
+    `podatki.pit36l_roczny`)."""
+    conn, okres_id, _ = spolka
+    _wpisz_roznice(conn, okres_id)
+
+    wynik = uslugi_cit.zaliczka(conn, okres_id=okres_id, miesiac="2027-12")
+
+    assert wynik.stawka == Decimal("0.09")
+    assert wynik.status_podatnika == "maly"
+    assert wynik.dochod.dochod == _DOCHOD_PODATKOWY
+    assert wynik.podstawa == Decimal("7400")
+    assert wynik.podatek_narastajaco == _PODATEK_9
+    assert wynik.do_zaplaty == _PODATEK_9
+
+
+def test_zaliczka_odejmuje_wplaty_faktyczne_a_pusty_rejestr_znaczy_nie_zaplacono(
+    spolka,
+) -> None:
+    """Ta sama zasada obowiązuje w torze CIT.
+
+    Odjęcie zaliczek NALEŻNYCH schowałoby zaległość: program
+    pokazywałby zaliczkę jako rozliczoną, mimo że pieniądze nie
+    wyszły."""
+    conn, okres_id, _ = spolka
+    _wpisz_roznice(conn, okres_id)
+
+    przed = uslugi_cit.zaliczka(conn, okres_id=okres_id, miesiac="2027-12")
+    assert przed.zaplacono == Decimal("0")
+    assert przed.do_zaplaty == _PODATEK_9
+
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_CIT,
+        data_wplaty=date(2027, 8, 20),
+        okres="2027-07",
+        kwota=Decimal("400.00"),
+    )
+    po = uslugi_cit.zaliczka(conn, okres_id=okres_id, miesiac="2027-12")
+    assert po.zaplacono == Decimal("400.00")
+    assert po.do_zaplaty == _PODATEK_9 - Decimal("400.00")
+
+
+def test_zaliczka_narastajaco_widzi_tylko_korekty_do_tego_miesiaca(spolka) -> None:
+    """Zaliczka za maj liczy dochód narastająco DO maja — korekta z
+    czerwca nie ma prawa do niej wejść. Inaczej suma miesięcy nie
+    zgadzałaby się z rokiem i nikt by nie wiedział dlaczego."""
+    conn, okres_id, _ = spolka
+    _wpisz_roznice(conn, okres_id)
+
+    maj = uslugi_cit.zaliczka(conn, okres_id=okres_id, miesiac="2027-05")
+    rodzaje_maja = {k.rodzaj for k in maj.dochod.korekty}
+
+    assert "nkup" in rodzaje_maja, "korekta z 12 maja ma wejść do maja"
+    assert "przychod_niepodatkowy" not in rodzaje_maja, (
+        "korekta z 20 czerwca nie ma prawa wejść do zaliczki za maj"
+    )
+
+
+def test_status_pozostaly_daje_stawke_podstawowa(spolka) -> None:
+    """Kartoteka jest DANĄ: zmiana statusu zmienia stawkę bez zmiany ani
+    jednej linii kodu, a rok już policzony zostaje przy stawce, która
+    wtedy obowiązywała (poprzednia kartoteka jest DOMYKANA, nie
+    nadpisywana)."""
+    conn, okres_id, _ = spolka
+    _wpisz_roznice(conn, okres_id)
+
+    uslugi_cit.ustal_profil(
+        conn,
+        kontekst=kontekst_testowy("utrata statusu małego podatnika"),
+        obowiazuje_od=date(2027, 7, 1),
+        status_podatnika="pozostaly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="przekroczenie limitu — protokół ZW nr 8/2027",
+    )
+
+    czerwiec = uslugi_cit.zaliczka(conn, okres_id=okres_id, miesiac="2027-06")
+    grudzien = uslugi_cit.zaliczka(conn, okres_id=okres_id, miesiac="2027-12")
+
+    assert czerwiec.stawka == Decimal("0.09")
+    assert grudzien.stawka == Decimal("0.19")
+    historia = uslugi_cit.historia_profili(conn)
+    assert len(historia) == 2
+    assert historia[0].obowiazuje_do == date(2027, 6, 30), (
+        "poprzednia kartoteka ma być DOMKNIĘTA, nie nadpisana"
+    )
+
+
+def test_miesiace_zaliczek_kwartalnych_licza_sie_od_poczatku_okresu(spolka) -> None:
+    """Kwartał przybity do miesięcy 3/6/9/12 opisywałby wyłącznie rok
+    kalendarzowy — a rok podatkowy spółki jest PARĄ DAT.
+
+    Mierzone na okresie ZACZYNAJĄCYM SIĘ W LIPCU, bo dla roku
+    kalendarzowego obie reguły dają ten sam wynik i test niczego by nie
+    odróżnił."""
+    conn, _okres_id, _ = spolka
+    kontekst = kontekst_testowy("okres łamany")
+    lamany_id = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn,
+        kontekst=kontekst,
+        nazwa="2028/2029",
+        data_od=date(2028, 7, 1),
+        data_do=date(2029, 6, 30),
+    )
+    lamany = uslugi_cit.okres_po_id(conn, lamany_id)
+
+    kwartalne = podatki_cit.miesiace_zaliczek(lamany, "kwartalna")
+    assert kwartalne == ("2028-09", "2028-12", "2029-03", "2029-06")
+
+    miesieczne = podatki_cit.miesiace_zaliczek(lamany, "miesieczna")
+    assert len(miesieczne) == 12
+    assert miesieczne[0] == "2028-07"
+
+
+# ---------------------------------------------------------------------
+# Zamknięcie okresu
+# ---------------------------------------------------------------------
+
+
+def test_wynik_rachunkowy_po_zamknieciu_bierze_sie_z_pieczeci(spolka) -> None:
+    """PUŁAPKA, którą ten test przybija: zamknięcie przeksięgowuje konta
+    wynikowe na 860 dekretem datowanym ostatnim dniem okresu, więc od
+    tego dnia salda wynikowe są ZEROWE.
+
+    Funkcja czytająca wyłącznie salda zwracałaby po zamknięciu zero —
+    liczbę fałszywą, wyglądającą jak spółka bez obrotów, i podatek
+    wyszedłby zerowy. Dlatego po zamknięciu wynik bierze się z
+    PIECZĘCI."""
+    conn, okres_id, _ = spolka
+    _wpisz_roznice(conn, okres_id)
+
+    zamkniecie = uslugi_ksiegi.zamknij_okres(
+        conn, kontekst=kontekst_testowy("zamknięcie 2027"), okres_id=okres_id
+    )
+    assert zamkniecie.wynik_finansowy == _WYNIK_RACHUNKOWY
+
+    from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
+
+    assert ksiegi_zamkniecie.salda_wynikowe(conn, na_dzien=_KONIEC) == [], (
+        "po zamknięciu salda wynikowe MAJĄ być zerowe — bez tego ten test "
+        "nie mierzy pułapki, o której mówi"
+    )
+
+    dochod = uslugi_cit.dochod_podatkowy(conn, okres_id=okres_id)
+    assert dochod.wynik_rachunkowy == _WYNIK_RACHUNKOWY
+    assert dochod.dochod == _DOCHOD_PODATKOWY
+    dochod.sprawdz()
+
+
+def test_zamkniety_okres_nie_przyjmuje_nowej_korekty(spolka) -> None:
+    """Dochód roku zamkniętego wszedł do zeznania; korekta dopisana po
+    fakcie zmieniałaby liczbę już złożoną. Pilnuje tego WYZWALACZ
+    migracji 0037, nie warstwa usług — więc test wchodzi też surowym
+    SQL-em, którego Python nie widzi."""
+    conn, okres_id, _ = spolka
+    nkup_id, _ = _wpisz_roznice(conn, okres_id)
+    uslugi_ksiegi.zamknij_okres(
+        conn, kontekst=kontekst_testowy("zamknięcie 2027"), okres_id=okres_id
+    )
+
+    with pytest.raises(sqlite3.IntegrityError):
+        uslugi_cit.zapisz_roznice(
+            conn,
+            kontekst=kontekst_testowy("korekta po zamknięciu"),
+            okres_id=okres_id,
+            data_ujecia=date(2027, 11, 30),
+            rodzaj="nkup",
+            kwota=Decimal("100.00"),
+            opis="Dopisana po zamknięciu",
+            podstawa_prawna="art. 16 ust. 1 ustawy o CIT",
+        )
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("DELETE FROM roznica_podatkowa WHERE id = ?", (nkup_id,))
+    conn.rollback()
+
+
+def test_data_ujecia_musi_lezec_w_okresie(spolka) -> None:
+    """Korekta z grudnia 2028 przypisana do okresu 2027 weszłaby do
+    dochodu roku, w którym się nie zdarzyła — a zaliczki liczone
+    narastająco „do miesiąca" po prostu by jej nie zobaczyły."""
+    conn, okres_id, _ = spolka
+    with pytest.raises(sqlite3.IntegrityError):
+        uslugi_cit.zapisz_roznice(
+            conn,
+            kontekst=kontekst_testowy("korekta z innego roku"),
+            okres_id=okres_id,
+            data_ujecia=date(2028, 12, 1),
+            rodzaj="nkup",
+            kwota=Decimal("100.00"),
+            opis="Poza okresem",
+            podstawa_prawna="art. 16 ust. 1 ustawy o CIT",
+        )
+    conn.rollback()
+
+
+# ---------------------------------------------------------------------
+# Zestawienie roczne
+# ---------------------------------------------------------------------
+
+
+def test_ewidencja_roczna_wypisuje_kazda_korekte_osobnym_wierszem(spolka) -> None:
+    """Zestawienie z samą sumą korekt byłoby zestawieniem, którego nie
+    da się sprawdzić — a cała jego wartość polega na tym, że da się
+    przejść od wyniku ksiąg do dochodu podatkowego pozycja po pozycji."""
+    conn, okres_id, _ = spolka
+    _wpisz_roznice(conn, okres_id)
+
+    ewidencja = uslugi_cit.ewidencja_roczna(conn, okres_id=okres_id)
+    wiersze = {p: (t, k) for p, t, k in uslugi_cit.wiersze_ewidencji(ewidencja)}
+
+    assert wiersze["WYNIK_RACHUNKOWY"][1] == "6900.00"
+    assert wiersze["SUMA_KOREKT"][1] == "500.00"
+    assert wiersze["DOCHOD"][1] == "7400.00"
+    assert wiersze["PODSTAWA"][1] == "7400.00"
+    assert wiersze["PODATEK"][1] == "666.00"
+    assert wiersze["DO_ZAPLATY"][1] == "666.00"
+    assert wiersze["NADPLATA"][1] == "0.00"
+
+    korekty = [p for p in wiersze if p.startswith("KOREKTA_")]
+    assert len(korekty) == 3, "dwa wpisy plus jedna różnica amortyzacyjna"
+    assert wiersze["STRATA"][1] == "0.00"
+    assert "NIE prowadzi" in wiersze["STRATA"][0], (
+        "brak odliczenia straty ma być powiedziany wprost, bo milczenie o "
+        "nim czyta się jak „liczy”"
+    )
+
+
+def test_strata_daje_podstawe_zero_i_zostaje_wykazana(spolka) -> None:
+    """Podatek od ujemnej podstawy byłby zwrotem, którego ustawa nie
+    przewiduje — ale sama strata jest liczbą, którą trzeba wykazać."""
+    conn, okres_id, _ = spolka
+    uslugi_cit.zapisz_roznice(
+        conn,
+        kontekst=kontekst_testowy("wielka korekta zmniejszająca"),
+        okres_id=okres_id,
+        data_ujecia=date(2027, 6, 20),
+        rodzaj="koszt_podatkowy_spoza_ksiag",
+        kwota=Decimal("10000.00"),
+        opis="Koszt podatkowy nieujęty w księgach tego okresu",
+        podstawa_prawna="art. 15 ust. 1 ustawy o CIT",
+    )
+
+    ewidencja = uslugi_cit.ewidencja_roczna(conn, okres_id=okres_id)
+
+    assert ewidencja.dochod.dochod < 0
+    assert ewidencja.podstawa_opodatkowania == Decimal("0")
+    assert ewidencja.podatek_nalezny == Decimal("0")
+    assert ewidencja.strata_podatkowa == -ewidencja.dochod.dochod
+
+
+def test_wydruk_lezy_w_20_biezace(spolka, tmp_path: Path) -> None:
+    """`20_BIEZACE/`, a nie `dane/eksport/` — to samo rozstrzygnięcie, co
+    przy sprawozdaniu finansowym: zestawienie, z którego wypełnia się
+    CIT-8, jest dokumentem roku, a nie zrzutem roboczym."""
+    from eliczydlo.core import config as core_config
+
+    conn, okres_id, _ = spolka
+    _wpisz_roznice(conn, okres_id)
+    cfg = core_config.wczytaj(sciezka_config=tmp_path / "spolka" / "config.toml")
+
+    ewidencja = uslugi_cit.ewidencja_roczna(conn, okres_id=okres_id)
+    sciezka = uslugi_cit.eksportuj_ewidencje_roczna(cfg, ewidencja)
+
+    assert sciezka.exists()
+    assert sciezka.parent.name == "cit"
+    assert sciezka.parent.parent.name == "2027"
+    tresc = sciezka.read_text(encoding="utf-8")
+    assert tresc.startswith("pozycja,tytul,kwota\n")
+    assert "7400.00" in tresc
+
+
+# ---------------------------------------------------------------------
+# Rejestr reguł
+# ---------------------------------------------------------------------
+
+
+def test_stemple_regul_pit_nie_zmienily_sie_po_dolozeniu_regul_cit() -> None:
+    """ZAPADKA na `ZAKRES_CIT`.
+
+    Reguła CIT wpuszczona do skrótu miesięcznego zmieniłaby stempel
+    KAŻDEGO zamknięcia miesiąca jednoosobowej działalności — i
+    twierdziłaby, że policzono nią PIT. Wartości niżej są policzone na
+    gałęzi `main` przed dołożeniem reguł CIT; ich zmiana znaczy, że
+    filtr zakresu przestał działać, a nie że stemple się „odświeżyły".
+    """
+    zakresy = {r.zakres for r in rejestr_regul.REGULY}
+    assert rejestr_regul.ZAKRES_CIT in zakresy
+
+    klucze_cit = {
+        r.klucz for r in rejestr_regul.REGULY if r.zakres == rejestr_regul.ZAKRES_CIT
+    }
+    assert klucze_cit == {
+        rejestr_regul.CIT_STAWKA_PODSTAWOWA,
+        rejestr_regul.CIT_STAWKA_OBNIZONA,
+    }
+
+    dzien = date(2026, 8, 31)
+    stempel_pit = rejestr_regul.wersja_regul(dzien)
+    stempel_cit = rejestr_regul.wersja_regul_cit(dzien)
+
+    assert stempel_pit != stempel_cit, "dwa tory, dwa różne stemple"
+    tresc_pit = "|".join(
+        f"{r.klucz}={r.wartosc}@{r.obowiazuje_od.isoformat()}"
+        for r in rejestr_regul.obowiazujace(dzien)
+        if r.zakres == rejestr_regul.ZAKRES_MIESIECZNY
+    )
+    assert all(k not in tresc_pit for k in klucze_cit), (
+        "żadna reguła CIT nie ma prawa wejść do treści stempla miesięcznego"
+    )
+
+
+def test_stawka_obnizona_nie_siega_przed_2019(spolka) -> None:
+    """`[WIEDZA]` 9% obowiązuje od 1.01.2019; w latach 2017–2018 stawka
+    obniżona wynosiła 15%. Reguła NIE sięga wstecz i program odmawia
+    zamiast policzyć rok 2018 dziewięcioma procentami."""
+    assert rejestr_regul.wartosc(
+        rejestr_regul.CIT_STAWKA_OBNIZONA, date(2019, 1, 1)
+    ) == Decimal("0.09")
+    with pytest.raises(rejestr_regul.BrakRegulyError):
+        rejestr_regul.wartosc(
+            rejestr_regul.CIT_STAWKA_OBNIZONA, date(2018, 12, 31)
+        )

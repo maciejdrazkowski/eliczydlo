@@ -1,0 +1,938 @@
+"""Rozrachunki: analityka po NIP-ie, rozliczanie częściowe, wiekowanie
+i powiązanie z pozycją wyciągu bankowego.
+
+Zakres brzmi: „konta
+rozrachunkowe z analityką po NIP-ie kontrahenta, rozliczanie częściowe,
+wiekowanie, powiązanie pozycji wyciągu z rozrachunkiem".
+
+## Trzy rzeczy, które ten moduł trzyma osobno
+
+1. **Kwota, strona, konto i data rozrachunku NIE SĄ tu przechowywane.**
+   Czyta się je z `zapis` i `dekret`. Rozrachunek jest w tym modelu
+   NAZWANIEM istniejącego zapisu, a nie jego kopią — z tego samego
+   powodu, dla którego księga główna jest widokiem nad dziennikiem
+   druga kopia kwoty rozjeżdża się przy pierwszym stornie.
+   Tabela `rozrachunek` niesie jeden fakt, którego dziennik nie zna:
+   TERMIN PŁATNOŚCI.
+
+2. **Kierunek zdejmowania długu liczy się wkładem, nie stroną.**
+   `wkład = Wn na plus, Ma na minus` — dokładnie to samo wyrażenie, na
+   którym stoi równość Wn = Ma. Porównanie samych stron byłoby błędem,
+   bo storno czerwone zdejmuje należność kwotą UJEMNĄ po TEJ SAMEJ
+   stronie i jest rozliczeniem w pełni prawidłowym.
+
+3. **Kotwica arytmetyczna: suma otwartych rozrachunków = saldo konta.**
+   `zgodnosc_z_ksiega` liczy jedno i drugie niezależnie i porównuje.
+   To jest dla rozrachunków to, czym zestawienie obrotów i sald jest dla
+   całej księgi: kontrola, której dane syntetyczne nie oszukują. Różnica
+   NIE jest tu awarią programu — jest nazwaniem kwoty zaksięgowanej na
+   koncie rozrachunkowym, do której żaden rozrachunek się nie przyznaje
+   (najczęściej: nadpłata jeszcze nierozdysponowana albo dekret, przy
+   którym zapomniano otworzyć rozrachunku).
+
+## To NIE jest `bank.rozrachunki`
+
+Moduł o tej samej nazwie istnieje w torze KPiR (`bank/rozrachunki.py`) i
+odpowiada na inne pytanie: które FAKTURY nie mają wpłaty, licząc termin
+jako „data wystawienia + N dni". Tam rozrachunek jest pochodną faktury i
+domyślnego terminu; tu jest pozycją KSIĘGI z terminem umówionym. Oba
+zostają — zakaz `if spółka` znaczy właśnie tyle, że tor KPiR nie dowiaduje
+się o istnieniu tego pliku.
+
+## Czego tu nie ma i dlaczego
+
+Automatycznego domknięcia rozrachunku po dopasowaniu bankowym. Moduł
+`bank.dopasowanie` wiąże pozycję wyciągu z FAKTURĄ; żeby zamienić to na
+rozrachunek, trzeba mostu „faktura -> dekret", który należy do modułu
+dekretacji dokumentów. Do tego czasu `pozycje_wyciagu_bez_rozliczenia`
+pokazuje robotę do wykonania, a `rozlicz` przyjmuje pozycję wyciągu
+jako dowód — czyli powiązanie istnieje, tylko wskazuje je człowiek.
+Zgadywanie, który dekret opisuje którą fakturę, byłoby tu wartością
+zastępczą wstawioną za brakujący most.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+from typing import Literal
+
+from eliczydlo.core import db, dziennik as core_dziennik
+from eliczydlo.core.transakcja import transakcja
+from eliczydlo.ksiegi import plan_kont
+from eliczydlo.ksiegi.ksiega_glowna import saldo_konta
+from eliczydlo.ksiegi.model import STATUSY_W_KSIEGACH, na_grosze, z_groszy
+
+# Konta rozrachunkowe seeda wzorcowego. Stałe są tu po to,
+#: żeby wołający nie wklejał numeru w każdym miejscu osobno — a NIE po
+#: to, żeby je narzucić: seed planu kont jest plikiem edytowalnym, więc
+#: każda funkcja tego modułu przyjmuje numer konta syntetycznego
+#: argumentem i te stałe są tylko jego domyślną wartością tam, gdzie
+#: domyślna wartość ma sens.
+KONTO_ODBIORCY = "200"
+KONTO_DOSTAWCY = "210"
+
+#: Zespół, w którym mieszkają rozrachunki. Ta sama liczba stoi w
+#: wyzwalaczu `trg_rozrachunek_tylko_konto_rozrachunkowe` (migracja
+#: 0034); rozjazd między nimi znaczyłby, że kod przepuszcza konto, które
+#: schemat odrzuci — czyli odmowę bez czytelnego komunikatu.
+ZESPOL_ROZRACHUNKOW = 2
+
+RodzajRozrachunku = Literal["naleznosc", "zobowiazanie"]
+
+_STATUSY_SQL = ", ".join("?" for _ in STATUSY_W_KSIEGACH)
+
+#: Granice przedziałów wiekowania w dniach po terminie. Ostatni przedział
+#: jest otwarty. Wartości są zwyczajowe, nie ustawowe — wiekowanie jest
+#: narzędziem windykacji, a nie obowiązkiem sprawozdawczym, więc próg da
+#: się zmienić argumentem bez konsekwencji dla ksiąg.
+PROGI_WIEKOWANIA: tuple[int, ...] = (30, 60, 90)
+
+
+class ZapisNieznanyError(RuntimeError):
+    """Nie ma zapisu o tym identyfikatorze."""
+
+
+class ZapisNieRozrachunkowyError(RuntimeError):
+    """Zapis nie stoi na koncie analitycznym zespołu 2.
+
+    Rozrachunek bez wskazania kontrahenta nie da się ani rozliczyć, ani
+    zawiekować — numer analityczny jest jedynym miejscem, w którym stoi
+    NIP dłużnika."""
+
+
+class ZapisPozaKsiegamiError(RuntimeError):
+    """Zapis należy do dekretu roboczego, więc księgi go jeszcze nie
+    widzą."""
+
+
+class RozrachunekJuzOtwartyError(RuntimeError):
+    """Na tym zapisie jest już rozrachunek. Dwa rozrachunki na jednym
+    zapisie znaczyłyby, że ta sama kwota jest winna dwa razy."""
+
+
+class RozrachunekNieznanyError(RuntimeError):
+    """Nie ma rozrachunku o tym identyfikatorze."""
+
+
+class RozliczenieNadmiaroweError(RuntimeError):
+    """Rozliczenie przekroczyłoby kwotę rozrachunku albo kwotę zapisu,
+    który je wnosi."""
+
+
+class RozliczenieNiespojneError(RuntimeError):
+    """Zapis rozliczający stoi na innym koncie albo działa w tę samą
+    stronę co zapis otwierający — nie zdejmuje długu, tylko go podwaja."""
+
+
+class RozliczenieNieznaneError(RuntimeError):
+    """Nie ma rozliczenia o tym identyfikatorze."""
+
+
+class RozrachunkiNiezgodneZKsiegaError(RuntimeError):
+    """Suma otwartych rozrachunków nie zgadza się z saldem konta."""
+
+
+def _ustaw_row_factory(conn: sqlite3.Connection) -> None:
+    conn.row_factory = sqlite3.Row
+
+
+def _wklad(strona: str, kwota_grosze: int) -> int:
+    """Wkład zapisu do salda konta: `Wn` na plus, `Ma` na minus.
+
+    To samo wyrażenie, którym liczona jest równość Wn = Ma i saldo konta
+    w księdze głównej. Jedna definicja, bo kierunek rozliczenia i
+    kierunek salda MUSZĄ znaczyć to samo — inaczej rozrachunek zdjęty w
+    tym module nie zszedłby z salda w księdze."""
+    return kwota_grosze if strona == "Wn" else -kwota_grosze
+
+
+# ---------------------------------------------------------------------
+# Konta rozrachunkowe z analityką po NIP-ie
+# ---------------------------------------------------------------------
+
+
+def numer_analityczny(konto_syntetyczne: str, nip: str) -> str:
+    """Numer konta analitycznego kontrahenta: `200.1122003017`.
+
+    NIP jest brany DOSŁOWNIE, po odcięciu białych znaków, myślników i
+    prefiksu kraju — bo dokładnie tym kluczem jest kluczowany
+    `kontrahenci_cache` (migracja 0010). Gdyby ten moduł normalizował
+    NIP inaczej niż kartoteka kontrahentów, analityka rozrachunków
+    przestałaby się z nią schodzić i ten sam kontrahent miałby dwa konta.
+    """
+    oczyszczony = "".join(znak for znak in nip.strip() if znak.isdigit())
+    if not oczyszczony:
+        raise ValueError(
+            f"„{nip}” nie zawiera ani jednej cyfry, więc nie jest NIP-em. "
+            "Analityka rozrachunków jest kluczowana NIP-em kontrahenta — bez "
+            "niego konto nie wskazuje, kto jest dłużnikiem."
+        )
+    return f"{konto_syntetyczne.strip()}.{oczyszczony}"
+
+
+def zapewnij_konto_rozrachunkowe(
+    conn: sqlite3.Connection,
+    *,
+    nip: str,
+    obowiazuje_od: date,
+    konto_syntetyczne: str = KONTO_ODBIORCY,
+    nazwa: str | None = None,
+) -> str:
+    """Zwraca numer konta analitycznego kontrahenta, zakładając je, gdy
+    go jeszcze nie ma. Idempotentna.
+
+    Nazwę bierze z argumentu, a gdy go nie ma — z kartoteki kontrahentów
+    (`kontrahenci_cache`). Gdy i tam pusto, nazwą zostaje sam NIP: konto
+    bez nazwy jest w tym schemacie niedopuszczalne, a nazwa zmyślona
+    („Kontrahent nr 7") byłaby wartością zastępczą wstawioną za dane,
+    których program nie ma.
+
+    Rodzaj i typ salda konta analitycznego dziedziczy po syntetycznym —
+    analityka pod kontem rozrachunkowym jest tym samym rodzajem konta co
+    ono, a wybór inny niż dziedziczenie byłby wyborem bez przesłanki.
+    """
+    _ustaw_row_factory(conn)
+    nadrzedne = plan_kont.konto(conn, konto_syntetyczne.strip())
+    if nadrzedne is None:
+        raise plan_kont.KontoNieznaneError(
+            f"W planie kont nie ma konta syntetycznego „{konto_syntetyczne}”. "
+            "Analityka rozrachunków wisi pod kontem syntetycznym — załóż je "
+            "albo zasiej wzorcowy plan kont."
+        )
+    if nadrzedne.zespol != ZESPOL_ROZRACHUNKOW:
+        raise ZapisNieRozrachunkowyError(
+            f"Konto „{nadrzedne.numer}” należy do zespołu {nadrzedne.zespol}, "
+            f"a rozrachunki mieszkają w zespole {ZESPOL_ROZRACHUNKOW}. "
+            "Analityka po NIP-ie pod kontem kosztowym albo bankowym nie jest "
+            "rozrachunkiem."
+        )
+
+    numer = numer_analityczny(nadrzedne.numer, nip)
+    istniejace = plan_kont.konto(conn, numer)
+    if istniejace is not None:
+        return numer
+
+    if nazwa is None:
+        wiersz = conn.execute(
+            "SELECT nazwa FROM kontrahenci_cache WHERE nip = ?",
+            (numer.rpartition(".")[2],),
+        ).fetchone()
+        if wiersz is not None and wiersz["nazwa"]:
+            nazwa = str(wiersz["nazwa"])
+    etykieta = (nazwa or "").strip() or numer.rpartition(".")[2]
+
+    plan_kont.dodaj_konto(
+        conn,
+        numer=numer,
+        nazwa=etykieta,
+        rodzaj=nadrzedne.rodzaj,
+        typ_salda=nadrzedne.typ_salda,
+        obowiazuje_od=obowiazuje_od,
+    )
+    return numer
+
+
+# ---------------------------------------------------------------------
+# Rozrachunek: otwarcie i odczyt
+# ---------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Rozrachunek:
+    """Jedna pozycja rozrachunkowa — jeden zapis, który ją otworzył.
+
+    `kwota` i `rozliczono` są WIELKOŚCIAMI (bez znaku); kierunek niesie
+    `rodzaj`. Znak byłby tu trzecią, zbędną reprezentacją tej samej
+    informacji — a przy stornie czerwonym rozjechałby się z rodzajem."""
+
+    id: int
+    zapis_id: int
+    dekret_id: int
+    numer_dekretu: int
+    konto_numer: str
+    kontrahent_nip: str
+    rodzaj: RodzajRozrachunku
+    data_operacji: date
+    termin: date
+    kwota: Decimal
+    rozliczono: Decimal
+    opis: str
+
+    @property
+    def pozostalo(self) -> Decimal:
+        return self.kwota - self.rozliczono
+
+    @property
+    def rozliczony(self) -> bool:
+        return self.pozostalo == 0
+
+    def dni_po_terminie(self, na_dzien: date) -> int:
+        """Dni po terminie na wskazany dzień. Zero dla rozrachunku
+        nieprzeterminowanego — liczba UJEMNA byłaby „dniami do terminu",
+        czyli inną wielkością pod tą samą nazwą."""
+        return max((na_dzien - self.termin).days, 0)
+
+
+def _zapis(conn: sqlite3.Connection, zapis_id: int) -> sqlite3.Row:
+    _ustaw_row_factory(conn)
+    wiersz = conn.execute(
+        """
+        SELECT z.*, d.status AS status_dekretu, d.data_operacji AS data_operacji
+          FROM zapis AS z
+          JOIN dekret AS d ON d.id = z.dekret_id
+         WHERE z.id = ?
+        """,
+        (zapis_id,),
+    ).fetchone()
+    if wiersz is None:
+        raise ZapisNieznanyError(f"Nie ma zapisu o identyfikatorze {zapis_id}.")
+    return wiersz
+
+
+def _wymagaj_zapis_rozrachunkowy(conn: sqlite3.Connection, zapis_id: int) -> sqlite3.Row:
+    """Zapis zdatny do rozrachunku: konto analityczne zespołu 2, dekret w
+    księgach. Oba warunki mają OSOBNE komunikaty, bo naprawia się je
+    zupełnie inaczej."""
+    wiersz = _zapis(conn, zapis_id)
+    numer = str(wiersz["konto_numer"])
+    konto = plan_kont.konto(conn, numer)
+    if konto is None or konto.zespol != ZESPOL_ROZRACHUNKOW or "." not in numer:
+        raise ZapisNieRozrachunkowyError(
+            f"Zapis {zapis_id} stoi na koncie „{numer}”, a rozrachunek otwiera "
+            f"się wyłącznie na koncie analitycznym zespołu "
+            f"{ZESPOL_ROZRACHUNKOW} (np. „200.1122003017”). Konto syntetyczne "
+            "bez analityki nie wskazuje kontrahenta, a konto spoza zespołu 2 "
+            "nie jest kontem rozrachunkowym."
+        )
+    if str(wiersz["status_dekretu"]) not in STATUSY_W_KSIEGACH:
+        raise ZapisPozaKsiegamiError(
+            f"Zapis {zapis_id} należy do dekretu o statusie "
+            f"„{wiersz['status_dekretu']}”. Dekret roboczy wolno poprawić i "
+            "skasować, więc rozrachunek na nim byłby należnością, której "
+            "księgi jeszcze nie widzą — zatwierdź dekret najpierw."
+        )
+    return wiersz
+
+
+def otworz_rozrachunek(
+    conn: sqlite3.Connection, *, zapis_id: int, termin: date
+) -> int:
+    """Nazywa zapis rozrachunkiem i dopisuje mu termin płatności.
+
+    Nie tworzy ŻADNEGO zapisu w księgach i nie zmienia ani jednej kwoty —
+    kwota, konto, strona i data operacji rozrachunku są kwotą, kontem,
+    stroną i datą tego zapisu. Jedyny nowy fakt to termin.
+    """
+    with transakcja(conn):
+        wiersz = _wymagaj_zapis_rozrachunkowy(conn, zapis_id)
+        data_operacji = date.fromisoformat(str(wiersz["data_operacji"]))
+        if termin < data_operacji:
+            raise ValueError(
+                f"Termin płatności ({termin.isoformat()}) jest wcześniejszy niż "
+                f"data operacji ({data_operacji.isoformat()}) — dług byłby "
+                "wymagalny, zanim powstał. Przy zapłacie z góry termin równa "
+                "się dacie operacji."
+            )
+        istniejacy = conn.execute(
+            "SELECT id FROM rozrachunek WHERE zapis_id = ?", (zapis_id,)
+        ).fetchone()
+        if istniejacy is not None:
+            raise RozrachunekJuzOtwartyError(
+                f"Na zapisie {zapis_id} jest już rozrachunek "
+                f"(id={istniejacy['id']}). Dwa rozrachunki na jednym zapisie "
+                "znaczyłyby, że ta sama kwota jest winna dwa razy."
+            )
+        cur = conn.execute(
+            "INSERT INTO rozrachunek (zapis_id, termin) VALUES (?, ?)",
+            (zapis_id, termin.isoformat()),
+        )
+        rozrachunek_id = db.wymagany_lastrowid(cur)
+        core_dziennik.zapisz(
+            conn,
+            operacja="otwarcie_rozrachunku",
+            encja="rozrachunek",
+            encja_id=rozrachunek_id,
+            dane_po={
+                "zapis_id": zapis_id,
+                "konto_numer": str(wiersz["konto_numer"]),
+                "termin": termin.isoformat(),
+                "kwota": str(z_groszy(abs(int(wiersz["kwota_grosze"])))),
+            },
+        )
+    return rozrachunek_id
+
+
+_SQL_ROZRACHUNKI = f"""
+    SELECT
+        r.id                AS id,
+        r.zapis_id          AS zapis_id,
+        r.termin            AS termin,
+        z.konto_numer       AS konto_numer,
+        z.strona            AS strona,
+        z.kwota_grosze      AS kwota_grosze,
+        z.opis              AS opis_zapisu,
+        d.id                AS dekret_id,
+        d.numer             AS numer_dekretu,
+        d.data_operacji     AS data_operacji,
+        d.opis              AS opis_dekretu,
+        COALESCE((
+            SELECT SUM(rr.kwota_grosze)
+              FROM rozliczenie_rozrachunku AS rr
+             WHERE rr.rozrachunek_id = r.id
+        ), 0)               AS rozliczono_g
+      FROM rozrachunek AS r
+      JOIN zapis AS z  ON z.id = r.zapis_id
+      JOIN dekret AS d ON d.id = z.dekret_id
+     WHERE d.status IN ({_STATUSY_SQL})
+"""
+
+
+def _rozrachunek_z_wiersza(wiersz: sqlite3.Row) -> Rozrachunek:
+    kwota_grosze = int(wiersz["kwota_grosze"])
+    wklad = _wklad(str(wiersz["strona"]), kwota_grosze)
+    rodzaj: RodzajRozrachunku = "naleznosc" if wklad > 0 else "zobowiazanie"
+    opis = wiersz["opis_zapisu"] or wiersz["opis_dekretu"]
+    return Rozrachunek(
+        id=int(wiersz["id"]),
+        zapis_id=int(wiersz["zapis_id"]),
+        dekret_id=int(wiersz["dekret_id"]),
+        numer_dekretu=int(wiersz["numer_dekretu"]),
+        konto_numer=str(wiersz["konto_numer"]),
+        kontrahent_nip=str(wiersz["konto_numer"]).rpartition(".")[2],
+        rodzaj=rodzaj,
+        data_operacji=date.fromisoformat(str(wiersz["data_operacji"])),
+        termin=date.fromisoformat(str(wiersz["termin"])),
+        kwota=z_groszy(abs(kwota_grosze)),
+        rozliczono=z_groszy(int(wiersz["rozliczono_g"])),
+        opis=str(opis),
+    )
+
+
+def rozrachunki(
+    conn: sqlite3.Connection,
+    *,
+    na_dzien: date | None = None,
+    nip: str | None = None,
+    rodzaj: RodzajRozrachunku | None = None,
+    konto_syntetyczne: str | None = None,
+    tylko_otwarte: bool = False,
+) -> list[Rozrachunek]:
+    """Rozrachunki spełniające filtry, w porządku terminów.
+
+    `na_dzien` obcina po DACIE OPERACJI, nie po terminie: pytanie „jakie
+    rozrachunki mam na dzień X" dotyczy tego, co do dnia X zaksięgowano,
+    a nie tego, co do dnia X było wymagalne. Rozrachunek z terminem w
+    przyszłości jest na ten dzień otwarty i musi być widoczny, bo inaczej
+    suma otwartych rozrachunków przestałaby się zgadzać z saldem konta.
+
+    `tylko_otwarte` filtruje po ROZLICZENIU, a nie po terminie —
+    rozrachunek zapłacony w terminie jest zamknięty, a niezapłacony po
+    terminie wciąż otwarty.
+    """
+    _ustaw_row_factory(conn)
+    sql = _SQL_ROZRACHUNKI
+    parametry: list[object] = [*STATUSY_W_KSIEGACH]
+    if na_dzien is not None:
+        sql += " AND d.data_operacji <= ?"
+        parametry.append(na_dzien.isoformat())
+    if nip is not None:
+        oczyszczony = "".join(znak for znak in nip.strip() if znak.isdigit())
+        sql += " AND z.konto_numer LIKE ?"
+        parametry.append(f"%.{oczyszczony}")
+    if konto_syntetyczne is not None:
+        sql += " AND (z.konto_numer = ? OR z.konto_numer LIKE ?)"
+        parametry.append(konto_syntetyczne)
+        parametry.append(f"{konto_syntetyczne}.%")
+    sql += " ORDER BY r.termin, r.id"
+
+    wynik = [
+        _rozrachunek_z_wiersza(w) for w in conn.execute(sql, tuple(parametry)).fetchall()
+    ]
+    if rodzaj is not None:
+        wynik = [r for r in wynik if r.rodzaj == rodzaj]
+    if tylko_otwarte:
+        wynik = [r for r in wynik if not r.rozliczony]
+    return wynik
+
+
+def rozrachunek(conn: sqlite3.Connection, rozrachunek_id: int) -> Rozrachunek:
+    """Rozrachunek wskazany identyfikatorem — albo odmowa.
+
+    Odmowa, a nie `None`, z tego samego powodu, co w `model.okres_po_id`:
+    każdy wołający i tak musiałby odmówić, a `None` odracza tę odmowę do
+    miejsca, w którym gorzej widać, o który rozrachunek chodziło."""
+    _ustaw_row_factory(conn)
+    wiersz = conn.execute(
+        _SQL_ROZRACHUNKI + " AND r.id = ?", (*STATUSY_W_KSIEGACH, rozrachunek_id)
+    ).fetchone()
+    if wiersz is None:
+        raise RozrachunekNieznanyError(
+            f"Nie ma rozrachunku o identyfikatorze {rozrachunek_id}."
+        )
+    return _rozrachunek_z_wiersza(wiersz)
+
+
+# ---------------------------------------------------------------------
+# Rozliczanie częściowe
+# ---------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Rozliczenie:
+    """Ile którego rozrachunku zdjął który zapis — i czym to udowodniono.
+
+    `wyciag_pozycja_id` jest DOWODEM zapłaty, nie jej warunkiem: `None`
+    znaczy kompensatę, wpłatę gotówkową albo storno, czyli stan
+    prawdziwy, a nie brak danych."""
+
+    id: int
+    rozrachunek_id: int
+    zapis_id: int
+    kwota: Decimal
+    wyciag_pozycja_id: int | None
+
+
+def _rozliczono_groszy(conn: sqlite3.Connection, rozrachunek_id: int) -> int:
+    wiersz = conn.execute(
+        """
+        SELECT COALESCE(SUM(kwota_grosze), 0) AS suma
+          FROM rozliczenie_rozrachunku
+         WHERE rozrachunek_id = ?
+        """,
+        (rozrachunek_id,),
+    ).fetchone()
+    return int(wiersz[0])
+
+
+def _wykorzystano_z_zapisu(conn: sqlite3.Connection, zapis_id: int) -> int:
+    wiersz = conn.execute(
+        """
+        SELECT COALESCE(SUM(kwota_grosze), 0) AS suma
+          FROM rozliczenie_rozrachunku
+         WHERE zapis_id = ?
+        """,
+        (zapis_id,),
+    ).fetchone()
+    return int(wiersz[0])
+
+
+def rozlicz(
+    conn: sqlite3.Connection,
+    *,
+    rozrachunek_id: int,
+    zapis_id: int,
+    kwota: Decimal | None = None,
+    wyciag_pozycja_id: int | None = None,
+) -> int:
+    """Zdejmuje z rozrachunku część albo całość jego kwoty.
+
+    `kwota=None` znaczy „ile się da": mniejszą z dwóch wielkości —
+    tego, co z rozrachunku pozostało, i tego, co z zapisu rozliczającego
+    jeszcze niewykorzystane. To jest domyślnik BEZPIECZNY, bo nie zgaduje
+    intencji, tylko liczy jedyną kwotę, która nie łamie żadnej z dwóch
+    nierówności; przy wpłacie równej fakturze daje rozliczenie pełne,
+    przy wpłacie częściowej — częściowe.
+
+    Odmowa pada TUTAJ, przed jakimkolwiek `INSERT`-em, z komunikatem
+    mówiącym ILE brakuje. Te same dwie nierówności pilnują wyzwalacze
+    migracji 0034 — i to nie jest duplikat, tylko drugi poziom: wyzwalacz
+    widzi ręczny SQL, ale mówi jednym zdaniem.
+    """
+    with transakcja(conn):
+        docelowy = rozrachunek(conn, rozrachunek_id)
+        wiersz_zapisu = _zapis(conn, zapis_id)
+        if str(wiersz_zapisu["status_dekretu"]) not in STATUSY_W_KSIEGACH:
+            raise ZapisPozaKsiegamiError(
+                f"Zapis {zapis_id} należy do dekretu o statusie "
+                f"„{wiersz_zapisu['status_dekretu']}”. Wpłata zaksięgowana "
+                "dekretem roboczym jeszcze nie weszła do ksiąg, więc nie może "
+                "niczego z nich zdjąć."
+            )
+
+        wiersz_otwarcia = _zapis(conn, docelowy.zapis_id)
+        wklad_otwarcia = _wklad(
+            str(wiersz_otwarcia["strona"]), int(wiersz_otwarcia["kwota_grosze"])
+        )
+        wklad_zapisu = _wklad(
+            str(wiersz_zapisu["strona"]), int(wiersz_zapisu["kwota_grosze"])
+        )
+        if str(wiersz_zapisu["konto_numer"]) != docelowy.konto_numer:
+            raise RozliczenieNiespojneError(
+                f"Zapis {zapis_id} stoi na koncie "
+                f"„{wiersz_zapisu['konto_numer']}”, a rozrachunek "
+                f"{rozrachunek_id} na „{docelowy.konto_numer}”. Zapis z innego "
+                "konta nie zdejmuje tego długu — zdejmuje inny."
+            )
+        if wklad_otwarcia * wklad_zapisu >= 0:
+            raise RozliczenieNiespojneError(
+                f"Zapis {zapis_id} działa w tę samą stronę co zapis "
+                f"otwierający rozrachunek {rozrachunek_id} — nie zdejmuje "
+                "długu, tylko go podwaja. Rozliczeniem jest wpłata po "
+                "przeciwnej stronie albo storno czerwone (kwota ujemna po tej "
+                "samej stronie)."
+            )
+
+        pozostalo_g = abs(wklad_otwarcia) - _rozliczono_groszy(conn, rozrachunek_id)
+        wolne_z_zapisu_g = abs(wklad_zapisu) - _wykorzystano_z_zapisu(conn, zapis_id)
+        kwota_g = (
+            min(pozostalo_g, wolne_z_zapisu_g) if kwota is None else na_grosze(kwota)
+        )
+
+        if kwota_g <= 0:
+            raise RozliczenieNadmiaroweError(
+                f"Nie ma czego rozliczyć: z rozrachunku {rozrachunek_id} "
+                f"pozostało {z_groszy(pozostalo_g)}, a z zapisu {zapis_id} "
+                f"niewykorzystane {z_groszy(wolne_z_zapisu_g)}. Kwota "
+                "rozliczenia musi być dodatnia — kierunek zdejmowania długu "
+                "wynika ze stron obu zapisów, nie ze znaku tej liczby."
+            )
+        if kwota_g > pozostalo_g:
+            raise RozliczenieNadmiaroweError(
+                f"Rozliczenie {z_groszy(kwota_g)} przekracza to, co z "
+                f"rozrachunku {rozrachunek_id} pozostało "
+                f"({z_groszy(pozostalo_g)}) o "
+                f"{z_groszy(kwota_g - pozostalo_g)}. Rozrachunek rozliczony "
+                "ponad swoją kwotę pokazałby ujemne „pozostało”; nadwyżkę "
+                "wpłaty księguje się jako osobny rozrachunek (nadpłata)."
+            )
+        if kwota_g > wolne_z_zapisu_g:
+            raise RozliczenieNadmiaroweError(
+                f"Rozliczenie {z_groszy(kwota_g)} przekracza to, co z zapisu "
+                f"{zapis_id} zostało niewykorzystane "
+                f"({z_groszy(wolne_z_zapisu_g)}) o "
+                f"{z_groszy(kwota_g - wolne_z_zapisu_g)}. Jedna wpłata nie "
+                "domyka kilku faktur po tyle samo każda — suma otwartych "
+                "rozrachunków przestałaby się zgadzać z saldem konta."
+            )
+
+        cur = conn.execute(
+            """
+            INSERT INTO rozliczenie_rozrachunku
+                (rozrachunek_id, zapis_id, kwota_grosze, wyciag_pozycja_id)
+            VALUES (?, ?, ?, ?)
+            """,
+            (rozrachunek_id, zapis_id, kwota_g, wyciag_pozycja_id),
+        )
+        rozliczenie_id = db.wymagany_lastrowid(cur)
+        core_dziennik.zapisz(
+            conn,
+            operacja="rozliczenie_rozrachunku",
+            encja="rozliczenie_rozrachunku",
+            encja_id=rozliczenie_id,
+            dane_po={
+                "rozrachunek_id": rozrachunek_id,
+                "zapis_id": zapis_id,
+                "kwota": str(z_groszy(kwota_g)),
+                "wyciag_pozycja_id": wyciag_pozycja_id,
+                "pozostalo_po": str(z_groszy(pozostalo_g - kwota_g)),
+            },
+        )
+    return rozliczenie_id
+
+
+def cofnij_rozliczenie(conn: sqlite3.Connection, *, rozliczenie_id: int) -> None:
+    """Usuwa POWIĄZANIE rozliczenia. Nie rusza ani jednego zapisu.
+
+    Wolno to zrobić — i to jest różnica wobec zapisu w księgach, którego
+    usunąć nie wolno. Rozliczenie nie zmienia ani obrotów, ani sald, ani
+    bilansu; zmienia wyłącznie odpowiedź na pytanie, która faktura jest
+    jeszcze otwarta. Błędne powiązanie bez tej funkcji byłoby nie do
+    naprawienia inaczej niż ręcznym SQL-em."""
+    with transakcja(conn):
+        _ustaw_row_factory(conn)
+        wiersz = conn.execute(
+            "SELECT * FROM rozliczenie_rozrachunku WHERE id = ?", (rozliczenie_id,)
+        ).fetchone()
+        if wiersz is None:
+            raise RozliczenieNieznaneError(
+                f"Nie ma rozliczenia o identyfikatorze {rozliczenie_id}."
+            )
+        conn.execute(
+            "DELETE FROM rozliczenie_rozrachunku WHERE id = ?", (rozliczenie_id,)
+        )
+        core_dziennik.zapisz(
+            conn,
+            operacja="cofniecie_rozliczenia",
+            encja="rozliczenie_rozrachunku",
+            encja_id=rozliczenie_id,
+            dane_przed={
+                "rozrachunek_id": int(wiersz["rozrachunek_id"]),
+                "zapis_id": int(wiersz["zapis_id"]),
+                "kwota": str(z_groszy(int(wiersz["kwota_grosze"]))),
+            },
+        )
+
+
+def rozliczenia(conn: sqlite3.Connection, rozrachunek_id: int) -> list[Rozliczenie]:
+    """Rozliczenia jednego rozrachunku, w kolejności powstania."""
+    _ustaw_row_factory(conn)
+    return [
+        Rozliczenie(
+            id=int(w["id"]),
+            rozrachunek_id=int(w["rozrachunek_id"]),
+            zapis_id=int(w["zapis_id"]),
+            kwota=z_groszy(int(w["kwota_grosze"])),
+            wyciag_pozycja_id=(
+                None if w["wyciag_pozycja_id"] is None else int(w["wyciag_pozycja_id"])
+            ),
+        )
+        for w in conn.execute(
+            "SELECT * FROM rozliczenie_rozrachunku WHERE rozrachunek_id = ? ORDER BY id",
+            (rozrachunek_id,),
+        ).fetchall()
+    ]
+
+
+# ---------------------------------------------------------------------
+# Wiekowanie
+# ---------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class PrzedzialWiekowania:
+    """Jeden przedział wiekowania. `do_dni=None` znaczy przedział
+    otwarty — „powyżej", a nie „nieznany"."""
+
+    etykieta: str
+    od_dni: int
+    do_dni: int | None
+    kwota: Decimal
+    pozycji: int
+
+
+@dataclass(frozen=True)
+class Wiekowanie:
+    rodzaj: RodzajRozrachunku
+    na_dzien: date
+    przedzialy: tuple[PrzedzialWiekowania, ...]
+
+    @property
+    def razem(self) -> Decimal:
+        return sum((p.kwota for p in self.przedzialy), start=Decimal("0"))
+
+    @property
+    def po_terminie(self) -> Decimal:
+        """Kwota przeterminowana — wszystko poza pierwszym przedziałem.
+
+        Pierwszy przedział („w terminie") jest tym jedynym, który NIE
+        jest długiem spóźnionym, i dlatego stoi osobno: suma bez tego
+        rozróżnienia nazywałaby windykacją całość należności."""
+        return sum((p.kwota for p in self.przedzialy[1:]), start=Decimal("0"))
+
+
+def wiekowanie(
+    conn: sqlite3.Connection,
+    *,
+    na_dzien: date,
+    rodzaj: RodzajRozrachunku,
+    progi: tuple[int, ...] = PROGI_WIEKOWANIA,
+    konto_syntetyczne: str | None = None,
+) -> Wiekowanie:
+    """Otwarte rozrachunki rozłożone na przedziały dni po terminie.
+
+    Do przedziałów wchodzi WYŁĄCZNIE to, co pozostało — rozrachunek
+    zapłacony w połowie wisi w wiekowaniu połową, a nie całością. Suma
+    przedziałów jest więc tą samą liczbą, którą pokazuje
+    `zgodnosc_z_ksiega`, i to jest zamierzone: dwa różne odczyty
+    rozrachunków, które nie dają tej samej sumy, nie mierzą tego samego.
+    """
+    if any(a >= b for a, b in zip(progi, progi[1:])):
+        raise ValueError(
+            f"Progi wiekowania {progi} nie rosną. Przedziały budowane z progów "
+            "nierosnących nachodziłyby na siebie, a wtedy ta sama kwota "
+            "wpadłaby do dwóch przedziałów naraz."
+        )
+
+    granice: list[tuple[str, int, int | None]] = [("w terminie", 0, 0)]
+    poprzedni = 0
+    for prog in progi:
+        granice.append((f"{poprzedni + 1}–{prog} dni", poprzedni + 1, prog))
+        poprzedni = prog
+    granice.append((f"powyżej {poprzedni} dni", poprzedni + 1, None))
+
+    otwarte = rozrachunki(
+        conn,
+        na_dzien=na_dzien,
+        rodzaj=rodzaj,
+        konto_syntetyczne=konto_syntetyczne,
+        tylko_otwarte=True,
+    )
+
+    przedzialy: list[PrzedzialWiekowania] = []
+    for etykieta, od_dni, do_dni in granice:
+        pasujace = [
+            r
+            for r in otwarte
+            if r.dni_po_terminie(na_dzien) >= od_dni
+            and (do_dni is None or r.dni_po_terminie(na_dzien) <= do_dni)
+        ]
+        przedzialy.append(
+            PrzedzialWiekowania(
+                etykieta=etykieta,
+                od_dni=od_dni,
+                do_dni=do_dni,
+                kwota=sum((r.pozostalo for r in pasujace), start=Decimal("0")),
+                pozycji=len(pasujace),
+            )
+        )
+    return Wiekowanie(
+        rodzaj=rodzaj, na_dzien=na_dzien, przedzialy=tuple(przedzialy)
+    )
+
+
+# ---------------------------------------------------------------------
+# Kotwica: suma otwartych rozrachunków = saldo konta rozrachunkowego
+# ---------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ZgodnoscZKsiega:
+    """Wynik porównania rozrachunków z saldem konta rozrachunkowego.
+
+    Obie liczby są ZE ZNAKIEM w konwencji salda: dodatnia = Wn
+    (należność), ujemna = Ma (zobowiązanie). Rozrachunki przeliczane są
+    na tę samą konwencję właśnie po to, żeby porównanie było odejmowaniem,
+    a nie tłumaczeniem jednej reprezentacji na drugą."""
+
+    konto_numer: str
+    na_dzien: date
+    saldo_ksiegi: Decimal
+    suma_rozrachunkow: Decimal
+
+    @property
+    def roznica(self) -> Decimal:
+        return self.saldo_ksiegi - self.suma_rozrachunkow
+
+    @property
+    def zgodne(self) -> bool:
+        return self.roznica == 0
+
+    def sprawdz(self) -> None:
+        """Odmawia, gdy niezgodne. Wołanie jest DECYZJĄ wołającego, tak
+        jak przy zestawieniu obrotów i sald: różnica bywa tym, co chce
+        się zobaczyć, a nie tym, co ma przerwać pracę."""
+        if self.zgodne:
+            return
+        raise RozrachunkiNiezgodneZKsiegaError(
+            f"Rozrachunki nie schodzą się z księgą na koncie "
+            f"„{self.konto_numer}” dnia {self.na_dzien.isoformat()}: saldo "
+            f"konta {self.saldo_ksiegi}, suma otwartych rozrachunków "
+            f"{self.suma_rozrachunkow}, różnica {self.roznica}. Ta różnica "
+            "jest kwotą zaksięgowaną na koncie rozrachunkowym, do której "
+            "żaden rozrachunek się nie przyznaje — najczęściej nadpłatą "
+            "jeszcze nierozdysponowaną albo dekretem, przy którym zapomniano "
+            "otworzyć rozrachunku."
+        )
+
+
+def zgodnosc_z_ksiega(
+    conn: sqlite3.Connection,
+    *,
+    na_dzien: date,
+    konto_syntetyczne: str = KONTO_ODBIORCY,
+) -> ZgodnoscZKsiega:
+    """Liczy obie strony kotwicy NIEZALEŻNIE i porównuje.
+
+    Saldo idzie przez `ksiega_glowna.saldo_konta` — czyli przez ten sam
+    odczyt, którym liczy je zestawienie obrotów i sald. Suma rozrachunków
+    idzie przez `rozrachunki`. Gdyby ta funkcja liczyła obie strony tym
+    samym zapytaniem, zgadzałyby się zawsze i nie dowodziłyby niczego.
+    """
+    saldo = saldo_konta(
+        conn, konto_numer=konto_syntetyczne, na_dzien=na_dzien, z_analityka=True
+    )
+    otwarte = rozrachunki(
+        conn,
+        na_dzien=na_dzien,
+        konto_syntetyczne=konto_syntetyczne,
+        tylko_otwarte=True,
+    )
+    suma = sum(
+        (
+            r.pozostalo if r.rodzaj == "naleznosc" else -r.pozostalo
+            for r in otwarte
+        ),
+        start=Decimal("0"),
+    )
+    return ZgodnoscZKsiega(
+        konto_numer=konto_syntetyczne,
+        na_dzien=na_dzien,
+        saldo_ksiegi=saldo,
+        suma_rozrachunkow=suma,
+    )
+
+
+# ---------------------------------------------------------------------
+# Powiązanie z bankiem — CZYTELNIK `bank.dopasowanie`, bez zmian w banku
+# ---------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class PozycjaWyciaguDoRozliczenia:
+    """Pozycja wyciągu, którą bank już dopasował do faktury, a której
+    żadne rozliczenie rozrachunku jeszcze nie użyło."""
+
+    pozycja_id: int
+    data_waluty: date
+    kwota: Decimal
+    opis: str
+    faktura_sprzedazy_id: int | None
+    faktura_zakupu_id: int | None
+    pewnosc_dopasowania: str
+
+
+def pozycje_wyciagu_bez_rozliczenia(
+    conn: sqlite3.Connection, *, od: date | None = None, do: date | None = None
+) -> list[PozycjaWyciaguDoRozliczenia]:
+    """Robota do wykonania: bank dopasował, księgi jeszcze nie zdjęły.
+
+    Ta funkcja jest CZYTELNIKIEM `bank.dopasowanie` i niczym więcej —
+    czyta `wyciag_pozycja` zapytaniem, nie importem, i nie pisze do niej
+    ani jednej kolumny. Macierz nazywa rozrachunki „rozszerzeniem
+    odbiorcy istniejącego mechanizmu, nie nowym mechanizmem dopasowania";
+    reguła 6 architektury pilnuje tej granicy od strony banku, a ten
+    komentarz od strony ksiąg.
+    """
+    _ustaw_row_factory(conn)
+    sql = """
+        SELECT w.id, w.data_waluty, w.kwota, w.opis,
+               w.faktura_sprzedazy_id, w.faktura_zakupu_id,
+               w.pewnosc_dopasowania
+          FROM wyciag_pozycja AS w
+         WHERE (w.faktura_sprzedazy_id IS NOT NULL
+                OR w.faktura_zakupu_id IS NOT NULL)
+           AND NOT EXISTS (
+                SELECT 1 FROM rozliczenie_rozrachunku AS r
+                 WHERE r.wyciag_pozycja_id = w.id
+           )
+    """
+    parametry: list[object] = []
+    if od is not None:
+        sql += " AND w.data_waluty >= ?"
+        parametry.append(od.isoformat())
+    if do is not None:
+        sql += " AND w.data_waluty <= ?"
+        parametry.append(do.isoformat())
+    sql += " ORDER BY w.data_waluty, w.id"
+
+    return [
+        PozycjaWyciaguDoRozliczenia(
+            pozycja_id=int(w["id"]),
+            data_waluty=date.fromisoformat(str(w["data_waluty"])),
+            kwota=Decimal(str(w["kwota"])),
+            opis=str(w["opis"]),
+            faktura_sprzedazy_id=(
+                None
+                if w["faktura_sprzedazy_id"] is None
+                else int(w["faktura_sprzedazy_id"])
+            ),
+            faktura_zakupu_id=(
+                None if w["faktura_zakupu_id"] is None else int(w["faktura_zakupu_id"])
+            ),
+            pewnosc_dopasowania=str(w["pewnosc_dopasowania"] or ""),
+        )
+        for w in conn.execute(sql, tuple(parametry)).fetchall()
+    ]

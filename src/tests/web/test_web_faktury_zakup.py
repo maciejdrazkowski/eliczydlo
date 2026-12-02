@@ -1,0 +1,425 @@
+"""Ekran `faktury_zakup` na stronie: pobranie z KSeF przez kolejkę
+workera, księgowanie (KPiR), dekretacja (księgi handlowe), pominięcie i
+cofnięcie pominięcia, pobranie XML. Każda operacja mutująca ma dowód
+skutku w bazie i jeden skutek na token.
+
+Lista ma własny test w `test_web_faktury.py`; tu sprawdzamy to, co
+ dołożyła: akcje zależne od toru księgowego i od stanu faktury.
+
+MUTACJA-DOWOD: w `trasy/faktury_zakup.py::zadekretuj` usunięcie
+wiersza `if not termin.strip: raise HTTPException` → czerwony
+`test_zadekretuj_wymaga_wszystkich_pol_bez_wartosci_domyslnych` (dekret
+powstaje z terminem, którego nikt nie podał); po cofnięciu zielono.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import date, datetime, timezone
+
+import pytest
+
+from eliczydlo.klienci import polecenia
+from eliczydlo.ksef.pull import WynikPull
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.worker import petla
+from tests.conftest import kontekst_testowy
+from tests.web import dane_testowe
+from tests.web.dane_faktur import TOKEN, liczba, wiersz, wiersze, wstaw_fakture_zakupu
+from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.narzedzia_html import tekst_widoczny
+
+DWA_TORY = pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
+JDG = pytest.mark.parametrize("forma_prawna", ["jdg"])
+SPOLKA = pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+
+
+def _podstawa(csrf: str, token: str = TOKEN) -> dict[str, str]:
+    return {"csrf": csrf, "token_operacji": token}
+
+
+def _zasiej_zakup(baza, **zmiany) -> int:
+    return wstaw_fakture_zakupu(baza, **zmiany)
+
+
+def _zasiej_zakup_z_dowodem(baza) -> None:
+    """Dekretacja wymaga okresu obrotowego, planu kont i dowodu w rejestrze
+    dokumentów (`dokument`)."""
+    kontekst = kontekst_testowy("przygotowanie ksiąg")
+    uslugi_ksiegi.otworz_okres_obrotowy(baza, kontekst=kontekst, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31))
+    uslugi_ksiegi.zasiej_plan_kont(baza, kontekst=kontekst, obowiazuje_od=date(2026, 1, 1))
+    wstaw_fakture_zakupu(baza)
+    baza.execute(
+        "INSERT INTO dokument (rodzaj, numer_dokumentu, sciezka, zrodlo, encja_typ, encja_id) "
+        "VALUES ('faktura_zakupu', 'FV/ZAKUP/1', 'zakup-1.xml', 'ksef', 'faktura_zakupu', 1)"
+    )
+    baza.commit()
+
+
+def _zasiej_zakup_w_kpir(ustawienia, baza) -> None:
+    """Księgowanie do KPiR wymaga remanentu początkowego roku (pozycja nr 1)."""
+    dane_testowe.zasiej_kpir(ustawienia.cfg, baza)
+    wstaw_fakture_zakupu(baza)
+
+
+@DWA_TORY
+def test_szczegoly_pokazuja_akcje_wlasciwe_dla_toru_i_stanu(klient, csrf_sesji, baza_ksiegowa, forma_prawna):
+    _zasiej_zakup(baza_ksiegowa)
+    odp = klient.get("/faktury-zakup/1?rok=2026")
+    assert odp.status_code == 200, odp.text
+    tekst = tekst_widoczny(odp.text)
+    assert "Nie księguję tej faktury" in tekst and "Pobierz XML" in tekst
+    if forma_prawna == "jdg":
+        assert "Zaksięguj do KPiR" in tekst and "Zadekretuj" not in tekst
+    else:
+        assert "Zadekretuj" in tekst and "Zaksięguj do KPiR" not in tekst
+
+
+@DWA_TORY
+def test_kwarantanna_xsd_nie_ma_ksiegowania_ani_pominiecia_bez_decyzji(klient, csrf_sesji, baza_ksiegowa, forma_prawna):
+    _zasiej_zakup(baza_ksiegowa, status_xsd="blad")
+    tekst = tekst_widoczny(klient.get("/faktury-zakup/1?rok=2026").text)
+    assert "Zaksięguj do KPiR" not in tekst and "Zadekretuj" not in tekst
+    assert "kwarantanna" in tekst
+
+
+def test_nieznana_faktura_to_404(klient, csrf_sesji):
+    assert klient.get("/faktury-zakup/999?rok=2026").status_code == 404
+
+
+@pokrywa_mutacje("wykonaj_ksef_pull")
+@DWA_TORY
+def test_pobranie_zleca_pull_ze_srodowiskiem_sesji_jeden_raz_na_token(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    dane = {**_podstawa(csrf_sesji), "od_daty": "2026-09-01"}
+    pierwszy = klient.post("/faktury-zakup/pobierz", data=dane)
+    drugi = klient.post("/faktury-zakup/pobierz", data=dane)
+
+    assert pierwszy.status_code == drugi.status_code == 200, pierwszy.text
+    zadania = wiersze(ustawienia, "SELECT rodzaj, stan, parametry FROM kolejka_zadan")
+    assert [(r, s) for r, s, _ in zadania] == [("ksef_pull", "oczekuje")]
+    parametry = json.loads(zadania[0][2])
+    assert parametry["srodowisko"] in ("test", "prod") and parametry["od_daty"] == "2026-09-01"
+
+
+def test_pobranie_bez_daty_nie_wysyla_daty_a_zla_data_to_400(klient, csrf_sesji, ustawienia):
+    assert klient.post("/faktury-zakup/pobierz", data={**_podstawa(csrf_sesji), "od_daty": "wczoraj"}).status_code == 400
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
+    assert klient.post("/faktury-zakup/pobierz", data={**_podstawa(csrf_sesji), "od_daty": ""}).status_code == 200
+    (parametry,) = wiersz(ustawienia, "SELECT parametry FROM kolejka_zadan")
+    assert "od_daty" not in json.loads(parametry)
+
+
+def test_pobranie_bez_tokenu_to_400(klient, csrf_sesji, ustawienia):
+    assert klient.post("/faktury-zakup/pobierz", data={"csrf": csrf_sesji, "od_daty": ""}).status_code == 400
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
+
+
+def test_cala_droga_pull_strona_kolejka_worker_i_zdania_wyniku(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
+):
+    wywolania: list[dict] = []
+
+    def adapter(cfg, conn, *, kontekst, srodowisko, od_daty=None, client=None):
+        wywolania.append({"srodowisko": srodowisko, "od_daty": od_daty})
+        return WynikPull(
+            srodowisko=srodowisko,
+            okno_od=datetime(2026, 9, 1, tzinfo=timezone.utc),
+            okno_do=datetime(2026, 10, 1, tzinfo=timezone.utc),
+            nowe=["KSEF-NOWA-1"],
+            kwarantanna=["KSEF-ZLA-1"],
+            juz_znane_pominiete=3,
+        )
+
+    monkeypatch.setattr(polecenia, "wykonaj_ksef_pull", adapter)
+    odp = klient.post("/faktury-zakup/pobierz", data={**_podstawa(csrf_sesji), "od_daty": "2026-09-01"})
+    zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    assert zadanie is not None and zadanie.stan == "zakonczone", zadanie
+    assert wywolania[0]["od_daty"].isoformat() == "2026-09-01"
+
+    token = odp.text.split("/zadania/")[1].split('"')[0]
+    tekst = tekst_widoczny(klient.get(f"/zadania/{token}").text)
+    assert "Nowe faktury: 1" in tekst and "Kwarantanna (błąd XSD): 1" in tekst
+    assert "NOWA KSEF-NOWA-1" in tekst and "KWARANTANNA KSEF-ZLA-1" in tekst
+
+
+# --- księgowanie KPiR ---------------------------------------------------
+
+
+def _dane_zaksiegowania(csrf: str, **zmiany: str) -> dict[str, str]:
+    dane = {
+        **_podstawa(csrf),
+        "miesiac": "2026-08",
+        "kolumna_kosztu": "15",
+        "odliczenie": "pelne",
+        "proporcja": "",
+        "srodek_trwaly": "nie",
+    }
+    dane.update(zmiany)
+    return dane
+
+
+@pokrywa_mutacje("zaksieguj_fakture_zakupu")
+@JDG
+def test_zaksiegowanie_zostawia_wpis_kpir_status_i_dziennik_jeden_raz_na_token(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    _zasiej_zakup_w_kpir(ustawienia, baza_ksiegowa)
+    przed = liczba(ustawienia, "SELECT count(*) FROM kpir_wpis")
+    dane = _dane_zaksiegowania(csrf_sesji)
+
+    pierwszy = klient.post("/faktury-zakup/1/zaksieguj", data=dane)
+    drugi = klient.post("/faktury-zakup/1/zaksieguj", data=dane)
+
+    assert pierwszy.status_code == drugi.status_code == 200, pierwszy.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis") == przed + 1
+    assert wiersz(ustawienia, "SELECT status_ksiegowania FROM faktura_zakupu WHERE id = 1") == ("zaksiegowana",)
+    assert liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja LIKE '%zakup%' OR operacja LIKE '%kpir%'") > 0
+    assert "Zaksięgowano jako kpir_wpis" in pierwszy.text
+    assert "nie została wykonana drugi raz" in drugi.text
+
+
+@JDG
+def test_zaksiegowanie_bez_wymaganych_pol_to_400_i_nic_nie_zapisuje(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    _zasiej_zakup_w_kpir(ustawienia, baza_ksiegowa)
+    przed = liczba(ustawienia, "SELECT count(*) FROM kpir_wpis")
+    for zmiana in (
+        {"miesiac": ""},
+        {"miesiac": "sierpien"},
+        {"kolumna_kosztu": "99"},
+        {"odliczenie": ""},
+        {"odliczenie": "czesciowe", "proporcja": ""},
+        {"odliczenie": "czesciowe", "proporcja": "dużo"},
+        {"srodek_trwaly": ""},
+    ):
+        odp = klient.post("/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(csrf_sesji, **zmiana))
+        assert odp.status_code == 400, (zmiana, odp.text)
+    assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis") == przed
+    assert wiersz(ustawienia, "SELECT status_ksiegowania FROM faktura_zakupu WHERE id = 1") == ("niezaksiegowana",)
+
+
+@JDG
+def test_proporcja_czesciowa_jest_ulamkiem_z_parsera_domeny(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+    _zasiej_zakup_w_kpir(ustawienia, baza_ksiegowa)
+    odp = klient.post(
+        "/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(csrf_sesji, odliczenie="czesciowe", proporcja="86")
+    )
+    assert odp.status_code == 200, odp.text
+    (vat_odliczony,) = wiersz(ustawienia, "SELECT k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = 1") or (None,)
+    assert vat_odliczony is not None
+
+
+@JDG
+def test_ponowne_zaksiegowanie_tej_samej_faktury_to_odmowa_uslugi(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    _zasiej_zakup_w_kpir(ustawienia, baza_ksiegowa)
+    assert klient.post("/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(csrf_sesji)).status_code == 200
+    po_pierwszym = liczba(ustawienia, "SELECT count(*) FROM kpir_wpis")
+    odp = klient.post(
+        "/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(csrf_sesji, token_operacji="token-inny-0123456789abcdef")
+    )
+    assert odp.status_code == 400, odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis") == po_pierwszym
+
+
+@SPOLKA
+def test_spolka_nie_ma_ksiegowania_do_kpir(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+    _zasiej_zakup(baza_ksiegowa)
+    assert klient.post("/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(csrf_sesji)).status_code == 404
+    assert wiersz(ustawienia, "SELECT status_ksiegowania FROM faktura_zakupu WHERE id = 1") == ("niezaksiegowana",)
+
+
+# --- faktura zagraniczna spoza KSeF (import usług) -----------------------
+
+
+def _dane_zagraniczne(csrf: str, **zmiany: str) -> dict[str, str]:
+    dane = {
+        **_podstawa(csrf),
+        "numer_faktury": "DA-0001",
+        "nazwa_dostawcy": "Dostawca Alfa Ireland, Limited",
+        "kraj_dostawcy": "IE",
+        "nr_vat_dostawcy": "IE1234567FA",
+        "data_wystawienia": "2026-09-08",
+        "data_zaplaty": "2026-09-08",
+        "waluta": "EUR",
+        "kwota_netto": "180,00",
+        "kwota_vat": "",
+        "kurs_nbp": "4,3100",
+        "tabela_nbp": "173/A/NBP/2026",
+        "vat_do_kosztow": "",
+        "kolumna_kosztu": "15",
+        "opis": "",
+    }
+    dane.update(zmiany)
+    return dane
+
+
+@pokrywa_mutacje("dodaj_zakup_zagraniczny")
+@JDG
+def test_faktura_zagraniczna_zostawia_koszt_w_zlotych_i_vat_po_obu_stronach_jeden_raz_na_token(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+    dane = _dane_zagraniczne(csrf_sesji)
+
+    pierwszy = klient.post("/faktury-zakup/zagraniczna", data=dane)
+    drugi = klient.post("/faktury-zakup/zagraniczna", data=dane)
+
+    assert pierwszy.status_code == drugi.status_code == 200, pierwszy.text
+    assert "K_29/K_30" in pierwszy.text and "775.80" in pierwszy.text
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu WHERE zrodlo = 'poza_ksef'") == 1
+    assert wiersz(ustawienia, "SELECT k_29, k_30 FROM rejestr_vat_import_uslug") == ("775.80", "178.43")
+    assert wiersz(ustawienia, "SELECT k_42, k_43 FROM rejestr_vat_zakup WHERE dowod_zakupu = 'DA-0001'") == (
+        "775.80",
+        "178.43",
+    )
+
+
+@JDG
+def test_faktura_zagraniczna_bez_kursu_to_odmowa_i_brak_zapisu(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+
+    odp = klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji, kurs_nbp="", tabela_nbp=""))
+
+    assert odp.status_code == 400, odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu WHERE zrodlo = 'poza_ksef'") == 0
+
+
+@SPOLKA
+def test_spolka_nie_ma_faktury_zagranicznej(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+    assert klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji)).status_code == 404
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu WHERE zrodlo = 'poza_ksef'") == 0
+
+
+# --- dekretacja (księgi handlowe) ---------------------------------------
+
+
+def _dane_dekretu(csrf: str, **zmiany: str) -> dict[str, str]:
+    dane = {
+        **_podstawa(csrf),
+        "konto_kosztu": "402",
+        "termin": "2026-09-04",
+        "odliczenie": "pelne",
+        "proporcja": "",
+        "srodek_trwaly": "nie",
+    }
+    dane.update(zmiany)
+    return dane
+
+
+@pokrywa_mutacje("zadekretuj_fakture_zakupu")
+@SPOLKA
+def test_dekretacja_zostawia_dekret_i_rejestr_vat_jeden_raz_na_token(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    _zasiej_zakup_z_dowodem(baza_ksiegowa)
+    dane = _dane_dekretu(csrf_sesji)
+
+    pierwszy = klient.post("/faktury-zakup/1/zadekretuj", data=dane)
+    drugi = klient.post("/faktury-zakup/1/zadekretuj", data=dane)
+
+    assert pierwszy.status_code == drugi.status_code == 200, pierwszy.text
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_zakup WHERE faktura_zakupu_id = 1") == 1
+    assert liczba(ustawienia, "SELECT count(*) FROM dekret") == 1
+    assert "Zadekretowano: dekret" in pierwszy.text
+    assert "nie została wykonana drugi raz" in drugi.text
+
+
+@SPOLKA
+def test_zadekretuj_wymaga_wszystkich_pol_bez_wartosci_domyslnych(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Odmowa ma wyjść z TRASY (jej zdanie), nie dopiero z usługi: dowód
+    dokumentu jest w bazie, więc usługa przyjęłaby poprawne pola."""
+    _zasiej_zakup_z_dowodem(baza_ksiegowa)
+    for zmiana, zdanie in (
+        ({"konto_kosztu": " "}, "Podaj konto kosztu"),
+        ({"termin": ""}, "Podaj termin płatności"),
+        ({"termin": "jutro"}, "RRRR-MM-DD"),
+        ({"odliczenie": ""}, "Wybierz prawo do odliczenia"),
+        ({"odliczenie": "czesciowe", "proporcja": ""}, "Proporcja odliczenia"),
+        ({"srodek_trwaly": ""}, "wybierz tak albo nie"),
+    ):
+        odp = klient.post("/faktury-zakup/1/zadekretuj", data=_dane_dekretu(csrf_sesji, **zmiana))
+        assert odp.status_code == 400 and zdanie in odp.text, (zmiana, odp.text)
+    assert liczba(ustawienia, "SELECT count(*) FROM dekret") == 0
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_zakup") == 0
+    # te same pola kompletne przechodzą — odmowy były z powodu pól, nie dokumentu
+    assert klient.post("/faktury-zakup/1/zadekretuj", data=_dane_dekretu(csrf_sesji)).status_code == 200
+
+
+@JDG
+def test_jdg_nie_ma_dekretacji(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+    _zasiej_zakup(baza_ksiegowa)
+    assert klient.post("/faktury-zakup/1/zadekretuj", data=_dane_dekretu(csrf_sesji)).status_code == 404
+
+
+# --- pominięcie ---------------------------------------------------------
+
+
+@pokrywa_mutacje("pomin_fakture_zakupu", "cofnij_pominiecie_faktury_zakupu")
+@DWA_TORY
+def test_pominiecie_i_cofniecie_zapisuja_decyzje_z_powodem_w_bazie_i_dzienniku(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    _zasiej_zakup(baza_ksiegowa)
+    dane = {**_podstawa(csrf_sesji), "powod": "wydatek prywatny"}
+
+    pierwszy = klient.post("/faktury-zakup/1/pomin", data=dane)
+    drugi = klient.post("/faktury-zakup/1/pomin", data=dane)
+
+    assert pierwszy.status_code == drugi.status_code == 200, pierwszy.text
+    assert wiersze(ustawienia, "SELECT faktura_zakupu_id, powod FROM pominiecie_faktury_zakupu") == [
+        (1, "wydatek prywatny")
+    ]
+    assert "nie została wykonana drugi raz" in drugi.text
+    szczegoly = tekst_widoczny(klient.get("/faktury-zakup/1?rok=2026").text)
+    assert "Jednak księguję" in szczegoly and "Zaksięguj do KPiR" not in szczegoly and "Zadekretuj" not in szczegoly
+
+    cofniecie = klient.post(
+        "/faktury-zakup/1/cofnij-pominiecie", data=_podstawa(csrf_sesji, "token-cofnij-0123456789abcdef")
+    )
+    assert cofniecie.status_code == 200, cofniecie.text
+    assert liczba(ustawienia, "SELECT count(*) FROM pominiecie_faktury_zakupu") == 0
+
+
+@DWA_TORY
+def test_pominiecie_bez_powodu_to_400_i_nic_nie_zapisuje(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+    _zasiej_zakup(baza_ksiegowa)
+    odp = klient.post("/faktury-zakup/1/pomin", data={**_podstawa(csrf_sesji), "powod": "   "})
+    assert odp.status_code == 400
+    assert liczba(ustawienia, "SELECT count(*) FROM pominiecie_faktury_zakupu") == 0
+
+
+# --- XML ----------------------------------------------------------------
+
+
+def test_xml_faktury_idzie_jako_zalacznik_z_katalogu_danych(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    biezace = ustawienia.cfg.sciezka("biezace") / "2026" / "koszty"
+    biezace.mkdir(parents=True, exist_ok=True)
+    xml = biezace / "zakup-1.xml"
+    xml.write_text("<Faktura/>", encoding="utf-8")
+    _zasiej_zakup(baza_ksiegowa)
+    baza_ksiegowa.execute("UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = 1", (str(xml),))
+    baza_ksiegowa.commit()
+
+    odp = klient.get("/faktury-zakup/1/xml")
+
+    assert odp.status_code == 200, odp.text
+    assert odp.headers["content-disposition"].startswith("attachment")
+    assert odp.content == b"<Faktura/>"
+
+
+def test_xml_spoza_katalogow_danych_to_403(klient, csrf_sesji, baza_ksiegowa, ustawienia, tmp_path_factory):
+    obcy = tmp_path_factory.mktemp("obcy") / "cudze.xml"
+    obcy.write_text("<x/>", encoding="utf-8")
+    _zasiej_zakup(baza_ksiegowa)
+    baza_ksiegowa.execute("UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = 1", (str(obcy),))
+    baza_ksiegowa.commit()
+    assert klient.get("/faktury-zakup/1/xml").status_code == 403

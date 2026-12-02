@@ -1,0 +1,586 @@
+"""Dopasowanie pozycji wyciągu do faktur.
+
+Zasada nadrzędna zadania: **program proponuje, nie rozstrzyga**.
+Automatyczny zapis do `wyciag_pozycja.faktura_sprzedazy_id` /
+`faktura_zakupu_id` następuje WYŁĄCZNIE, gdy pewność dopasowania jest
+`'pewne'`. Wszystko poniżej tego progu zostaje z FK `NULL` (co najwyżej
+`pewnosc_dopasowania='niepewne'` jako informacja) i trafia na listę do
+ręcznego przejrzenia (`dopasuj_wszystkie.do_przejrzenia`) — z
+podpowiedzią najlepszego kandydata, ale bez automatycznego przypisania.
+
+## Próg pewności — świadomie konserwatywny
+
+Fałszywe automatyczne dopasowanie jest gorsze niż jego brak: raz
+oznaczone jako dopasowane, znika z listy do przejrzenia i błąd (np.
+przypisanie wpłaty do NIEWŁAŚCIWEJ faktury o identycznej kwocie) może
+zostać zauważony dopiero przy rozbieżności rozrachunków miesiące
+później. Dlatego `'pewne'` wymaga PODWÓJNEGO potwierdzenia jednocześnie
+— nigdy jednego kryterium z osobna:
+
+- **Sprzedaż** (wpłata od kontrahenta, `kwota > 0`): numer faktury
+  (`FV/{rok}/{nr}` albo korekty `FK/{rok}/{nr}`, dowolna popularna forma
+  zapisu w tytule przelewu — patrz `_RE_NUMER_FAKTURY`) wystąpił w opisie
+  operacji **ORAZ** kwota operacji zgadza się co do grosza z `brutto`
+  DOKŁADNIE JEDNEJ faktury o tym numerze. Wpłata równa sumie faktury i jej
+  korekty jest `'niepewne'` z takim uzasadnieniem — pozycja wyciągu
+  wskazuje jedną fakturę, a scalenie należności czeka na decyzję
+  właściciela.
+- **Zakup** (zapłata dostawcy, `kwota < 0`): numer faktury dostawcy
+  (`faktura_zakupu.numer_faktury`, tekst dowolny — pole dostawcy, nie
+  nasza numeracja) **LUB** NIP dostawcy wystąpił w opisie operacji
+  **ORAZ** kwota operacji zgadza się co do grosza z `brutto` DOKŁADNIE
+  JEDNEJ takiej faktury.
+
+Rachunek kontrahenta (IBAN) **NIE jest** używany jako samodzielne
+kryterium — obecny model danych (`faktura_sprzedazy`/`faktura_zakupu`,
+migracje 0002/0004) nie przechowuje numeru rachunku kontrahenta per
+faktura (tylko NIP), więc nie ma z czym porównać `kontrahent_rachunek`
+odczytanego z wyciągu. Pole jest mimo to zapisywane na pozycji wyciągu
+(przydatne, gdy w przyszłości powstanie rejestr kontrahentów z ich
+rachunkami —, tabela `kontrahent`, jeszcze
+niezaimplementowana).
+
+Każdy inny przypadek (sama zgodność kwoty bez potwierdzenia
+tekstowego; kilka faktur pasujących kwotą naraz; numer w opisie przy
+niezgodnej kwocie) jest `'niepewne'` — i **nigdy** nie jest zapisywany
+jako dopasowanie, tylko zgłaszany do przejrzenia z uzasadnieniem
+(`Kandydat.powod`), żeby człowiek widział DLACZEGO program się waha."""
+
+from __future__ import annotations
+
+import re
+import sqlite3
+from dataclasses import dataclass
+from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
+
+from eliczydlo.core import dziennik
+from eliczydlo.core.transakcja import transakcja
+
+_GROSZ = Decimal("0.01")
+
+#: Dopasowuje "FV/2026/1", "FV 2026/12", "FV-2026-3", "fv/2026/007" itd.
+#: — tolerancyjne na separator między serią a rokiem i między rokiem a
+#: numerem w roku, bo to WŁASNY tytuł przelewu wpisywany ręcznie przez
+#: kontrahenta (przepisujący numer z faktury), nie ustandaryzowane pole.
+#: Seria FK to faktury korygujące (migracja 0041, `faktury koryguj`) —
+#: ta sama tolerancja zapisu: "FK/2026/1", "fk 2026-1". Lewa granica
+#: odrzuca serię sklejoną z poprzedzającym znakiem ("XFV/2026/1").
+_RE_NUMER_FAKTURY_SPRZEDAZY = re.compile(r"(?<![A-Za-z0-9])(FV|FK)[\s/._-]*(\d{4})[\s/._-]+(\d+)", re.IGNORECASE)
+
+_STATUSY_FAKTURY_WYSTAWIONEJ = ("przyjeta", "wyslana", "offline")
+
+
+class NieznanaPozycjaWyciaguError(RuntimeError):
+    pass
+
+
+class PozycjaJuzRozstrzygnietaError(RuntimeError):
+    """`zatwierdz_dopasowanie`/`oznacz_bez_dopasowania`
+    wołane na pozycji, która ma już dopasowanie (FK ustawione) albo już
+    ma zapisane rozstrzygnięcie „brak dopasowania" — pozycja nie jest
+    (już) do przejrzenia, więc nie ma czego rozstrzygać po raz drugi."""
+
+
+@dataclass(frozen=True)
+class Kandydat:
+    faktura_id: int
+    typ: str  # 'sprzedaz' | 'zakup'
+    numer: str
+    pewnosc: str  # 'pewne' | 'niepewne'
+    powod: str
+
+
+@dataclass(frozen=True)
+class WierszDoPrzejrzenia:
+    pozycja_id: int
+    kwota: Decimal
+    opis: str
+    kandydat: Kandydat | None  # None = program nie ma ŻADNEJ propozycji
+
+
+@dataclass(frozen=True)
+class RaportDopasowania:
+    dopasowane_automatycznie: tuple[int, ...]  # id pozycji wyciag_pozycja
+    do_przejrzenia: tuple[WierszDoPrzejrzenia, ...]
+
+
+@dataclass(frozen=True)
+class PozycjaNierozliczona:
+    pozycja_id: int
+    data_waluty: date
+    kwota: Decimal  # dodatnia = wpłata, ujemna = wypłata
+    opis: str
+
+
+def _dec(wartosc: object) -> Decimal:
+    return wartosc if isinstance(wartosc, Decimal) else Decimal(str(wartosc))
+
+
+def _zaokr(wartosc: Decimal) -> Decimal:
+    return wartosc.quantize(_GROSZ, rounding=ROUND_HALF_UP)
+
+
+def _numery_faktur_sprzedazy_w_opisie(opis: str) -> list[str]:
+    wyniki = []
+    for m in _RE_NUMER_FAKTURY_SPRZEDAZY.finditer(opis):
+        seria, rok, nr = m.group(1).upper(), m.group(2), m.group(3)
+        wyniki.append(f"{seria}/{rok}/{int(nr)}")
+    return wyniki
+
+
+def _faktura_z_korekta(conn: sqlite3.Connection, faktura_id: int) -> list[sqlite3.Row]:
+    """Faktura podstawowa i jej korekta (FK) jako lista wierszy, podstawowa
+    pierwsza — niezależnie od tego, czy `faktura_id` wskazuje fakturę czy
+    korektę. Dokument przypisany już do pozycji wyciągu (opłacony osobno)
+    do grupy nie wchodzi. Pusta lista, gdy zostaje mniej niż dwa dokumenty:
+    wtedy nie ma czego sumować. Korekty korekty ani drugiej korekty tej samej faktury program
+    nie wystawia (`uslugi.faktury.koryguj_i_zaksieguj`), więc grupa ma
+    najwyżej dwa dokumenty."""
+    placeholders = ",".join("?" for _ in _STATUSY_FAKTURY_WYSTAWIONEJ)
+    wiersz = conn.execute(
+        "SELECT id, koryguje_fakture_id FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+    ).fetchone()
+    podstawowa_id = wiersz["koryguje_fakture_id"] or wiersz["id"]
+    grupa = conn.execute(
+        f"SELECT id, numer, brutto FROM faktura_sprzedazy "
+        f"WHERE (id = ? OR koryguje_fakture_id = ?) AND status IN ({placeholders}) "
+        f"AND id NOT IN (SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE faktura_sprzedazy_id IS NOT NULL) "
+        f"ORDER BY koryguje_fakture_id IS NOT NULL, id",
+        (podstawowa_id, podstawowa_id, *_STATUSY_FAKTURY_WYSTAWIONEJ),
+    ).fetchall()
+    return grupa if len(grupa) > 1 else []
+
+
+def _podpowiedz_z_numeru(
+    conn: sqlite3.Connection, kwota_abs: Decimal, numery_w_opisie: list[str]
+) -> Kandydat | None:
+    """Podpowiedź `niepewne` z numeru w opisie, gdy żadna faktura z opisu
+    nie pasuje kwotą. Idzie PRZED podpowiedzią samą kwotą: wpłata z
+    numerem FV/2026/2 na sumę faktury i korekty ma wskazać tę fakturę, a
+    nie obcą fakturę, która przypadkiem ma brutto równe tej sumie."""
+    placeholders = ",".join("?" for _ in _STATUSY_FAKTURY_WYSTAWIONEJ)
+    # Numer w opisie, ale żadna faktura FAKTYCZNIE WYSTAWIONA i JESZCZE
+    # NIEPRZYPISANA nie ma pasującej kwoty — nadal warto zgłosić jako
+    # podpowiedź do ręcznego przejrzenia, jeśli numer odpowiada
+    # wystawionej fakturze (`_STATUSY_FAKTURY_WYSTAWIONEJ` — szkic 'robocza'/
+    # 'odrzucona' to NIE jest faktura, więc nie jest nawet kandydatem
+    # "niepewnym", tylko brakiem kandydata). Rozróżniamy DWA powody
+    # braku dopasowania kwotą, żeby komunikat dla człowieka był
+    # trafny: kwota faktycznie inna, ALBO faktura już przypisana gdzie
+    # indziej (a to jest istotna informacja, nie szum).
+    for numer in numery_w_opisie:
+        wiersz = conn.execute(
+            f"SELECT id, numer, brutto FROM faktura_sprzedazy "
+            f"WHERE numer = ? AND status IN ({placeholders})",
+            (numer, *_STATUSY_FAKTURY_WYSTAWIONEJ),
+        ).fetchone()
+        if wiersz is None:
+            continue
+        juz_przypisana = conn.execute(
+            "SELECT id FROM wyciag_pozycja WHERE faktura_sprzedazy_id = ?", (wiersz["id"],)
+        ).fetchone()
+        grupa = _faktura_z_korekta(conn, wiersz["id"])
+        if juz_przypisana is not None:
+            powod = (
+                f"numer {numer} znaleziony w opisie, ale ta faktura jest już przypisana "
+                f"do innej pozycji wyciągu (id={juz_przypisana['id']}) — możliwa podwójna zapłata"
+            )
+        elif grupa and _zaokr(sum((_dec(g["brutto"]) for g in grupa), Decimal("0"))) == _zaokr(kwota_abs):
+            # Jedna wpłata za fakturę i jej korektę. Pozycja wyciągu
+            # wskazuje jedną fakturę (`faktura_sprzedazy_id`), a
+            # rozrachunki liczą fakturę i korektę osobno — automat jej
+            # nie przypisuje, dopóki właściciel nie rozstrzygnie, czy to
+            # jedna należność.
+            skladniki = " + ".join(f"{g['numer']} ({g['brutto']})" for g in grupa)
+            wiersz = grupa[0]
+            powod = (
+                f"numer {numer} znaleziony w opisie, kwota wyciągu ({kwota_abs}) równa sumie "
+                f"faktury i korekty: {skladniki} — jedna wpłata za oba dokumenty, "
+                f"przypisanie do rozstrzygnięcia ręcznie"
+            )
+        else:
+            powod = (
+                f"numer {numer} znaleziony w opisie, ale kwota wyciągu ({kwota_abs}) "
+                f"nie zgadza się z brutto faktury ({wiersz['brutto']})"
+            )
+        return Kandydat(faktura_id=wiersz["id"], typ="sprzedaz", numer=wiersz["numer"], pewnosc="niepewne", powod=powod)
+    return None
+
+
+def _dopasuj_sprzedaz(conn: sqlite3.Connection, kwota_abs: Decimal, opis: str) -> Kandydat | None:
+    conn.row_factory = sqlite3.Row
+    placeholders = ",".join("?" for _ in _STATUSY_FAKTURY_WYSTAWIONEJ)
+    # Faktura już przypisana do INNEJ pozycji wyciągu (`faktura_sprzedazy_id
+    # IS NOT NULL` gdziekolwiek indziej) nie jest kandydatem na KOLEJNE
+    # automatyczne dopasowanie — inaczej dwie różne wpłaty o tym samym
+    # tytule/kwocie (np. omyłkowa podwójna zapłata) obie zaklaimowałyby tę
+    # samą fakturę jako 'pewne'. Drugi taki przypadek ma trafić do ręcznego
+    # przejrzenia, nie zniknąć jako rzekomo rozstrzygnięty.
+    kandydaci_kwota = conn.execute(
+        f"SELECT id, numer, brutto FROM faktura_sprzedazy "
+        f"WHERE status IN ({placeholders}) AND brutto = ? "
+        f"AND id NOT IN (SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE faktura_sprzedazy_id IS NOT NULL)",
+        (*_STATUSY_FAKTURY_WYSTAWIONEJ, str(_zaokr(kwota_abs))),
+    ).fetchall()
+
+    numery_w_opisie = _numery_faktur_sprzedazy_w_opisie(opis)
+
+    dopasowane_numerem = [w for w in kandydaci_kwota if w["numer"] in numery_w_opisie]
+    if len(dopasowane_numerem) == 1:
+        w = dopasowane_numerem[0]
+        return Kandydat(
+            faktura_id=w["id"],
+            typ="sprzedaz",
+            numer=w["numer"],
+            pewnosc="pewne",
+            powod=f"numer {w['numer']} w opisie ORAZ kwota {kwota_abs} zgodne z brutto faktury",
+        )
+    if len(dopasowane_numerem) > 1:
+        # Np. FV i jej korekta z tytułu przelewu o tym samym brutto.
+        w = dopasowane_numerem[0]
+        numery = ", ".join(d["numer"] for d in dopasowane_numerem)
+        return Kandydat(
+            faktura_id=w["id"],
+            typ="sprzedaz",
+            numer=w["numer"],
+            pewnosc="niepewne",
+            powod=f"więcej niż jedna faktura z opisu pasuje kwotą: {numery}",
+        )
+
+    if numery_w_opisie:
+        z_numeru = _podpowiedz_z_numeru(conn, kwota_abs, numery_w_opisie)
+        if z_numeru is not None:
+            return z_numeru
+
+    if not kandydaci_kwota:
+        return None
+
+    if len(kandydaci_kwota) == 1:
+        w = kandydaci_kwota[0]
+        return Kandydat(
+            faktura_id=w["id"],
+            typ="sprzedaz",
+            numer=w["numer"],
+            pewnosc="niepewne",
+            powod=f"jedyna faktura z pasującą kwotą {kwota_abs}, ale jej numer nie wystąpił w opisie operacji",
+        )
+
+    w = kandydaci_kwota[0]
+    return Kandydat(
+        faktura_id=w["id"],
+        typ="sprzedaz",
+        numer=w["numer"],
+        pewnosc="niepewne",
+        powod=f"{len(kandydaci_kwota)} faktur sprzedaży pasuje kwotą {kwota_abs} — opis nie rozstrzyga jednoznacznie",
+    )
+
+
+def _dopasuj_zakup(conn: sqlite3.Connection, kwota_abs: Decimal, opis: str) -> Kandydat | None:
+    conn.row_factory = sqlite3.Row
+    # faktura_zakupu.brutto to TEXT (Decimal, migracja 0009 — wcześniej
+    # REAL) — filtr SQL z tolerancją na jawnym CAST do
+    # REAL (spójnie z `bank/rozrachunki.py`, ten sam wzorzec dla kolumn
+    # Decimal-w-TEXT), ostateczna zgodność co do grosza sprawdzana w
+    # Pythonie przez Decimal, żeby uniknąć fałszywych (nie)dopasowań z
+    # powodu reprezentacji zmiennoprzecinkowej.
+    # Wykluczenie już przypisanych faktur — patrz analogiczny komentarz w
+    # `_dopasuj_sprzedaz` (druga zapłata o tej samej kwocie/opisie ma
+    # trafić do ręcznego przejrzenia, nie zaklaimować tę samą fakturę ponownie).
+    surowi = conn.execute(
+        "SELECT id, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, brutto "
+        "FROM faktura_zakupu WHERE ABS(CAST(brutto AS REAL) - ?) < 0.005 "
+        "AND id NOT IN (SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE faktura_zakupu_id IS NOT NULL)",
+        (float(kwota_abs),),
+    ).fetchall()
+    kandydaci = [w for w in surowi if _zaokr(_dec(w["brutto"])) == _zaokr(kwota_abs)]
+    if not kandydaci:
+        return None
+
+    opis_fold = opis.casefold()
+    silne: list[tuple[sqlite3.Row, bool, bool]] = []
+    for w in kandydaci:
+        numer_ok = bool(w["numer_faktury"]) and w["numer_faktury"].casefold() in opis_fold
+        nip_ok = bool(w["sprzedawca_nip"]) and w["sprzedawca_nip"] in opis
+        if numer_ok or nip_ok:
+            silne.append((w, numer_ok, nip_ok))
+
+    if len(silne) == 1:
+        w, numer_ok, nip_ok = silne[0]
+        powody = []
+        if numer_ok:
+            powody.append(f"numer faktury dostawcy {w['numer_faktury']!r} w opisie")
+        if nip_ok:
+            powody.append(f"NIP dostawcy {w['sprzedawca_nip']} w opisie")
+        return Kandydat(
+            faktura_id=w["id"],
+            typ="zakup",
+            numer=w["numer_faktury"] or f"id={w['id']}",
+            pewnosc="pewne",
+            powod=" oraz ".join(powody) + f"; kwota {kwota_abs} zgodna z brutto faktury",
+        )
+    if len(silne) > 1:
+        w = silne[0][0]
+        return Kandydat(
+            faktura_id=w["id"],
+            typ="zakup",
+            numer=w["numer_faktury"] or f"id={w['id']}",
+            pewnosc="niepewne",
+            powod=f"{len(silne)} faktur zakupu pasuje kwotą I mają potwierdzenie tekstowe w opisie — niejednoznaczne",
+        )
+
+    if len(kandydaci) == 1:
+        w = kandydaci[0]
+        return Kandydat(
+            faktura_id=w["id"],
+            typ="zakup",
+            numer=w["numer_faktury"] or f"id={w['id']}",
+            pewnosc="niepewne",
+            powod=f"jedyna faktura zakupu z pasującą kwotą {kwota_abs}, brak potwierdzenia numerem/NIP w opisie",
+        )
+
+    w = kandydaci[0]
+    return Kandydat(
+        faktura_id=w["id"],
+        typ="zakup",
+        numer=w["numer_faktury"] or f"id={w['id']}",
+        pewnosc="niepewne",
+        powod=f"{len(kandydaci)} faktur zakupu pasuje kwotą {kwota_abs} — brak jednoznacznego potwierdzenia tekstowego",
+    )
+
+
+def dopasuj_pozycje(conn: sqlite3.Connection, pozycja_id: int) -> Kandydat | None:
+    """Zwraca propozycję dopasowania dla jednej pozycji wyciągu — albo
+    `None`, gdy program nie ma żadnego kandydata. NIE zapisuje niczego do
+    bazy (patrz `dopasuj_wszystkie` dla wersji zapisującej "pewne")."""
+    conn.row_factory = sqlite3.Row
+    pozycja = conn.execute("SELECT * FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()
+    if pozycja is None:
+        raise NieznanaPozycjaWyciaguError(f"Brak pozycji wyciągu id={pozycja_id}")
+
+    kwota = _dec(pozycja["kwota"])
+    opis = pozycja["opis"] or ""
+    if kwota > 0:
+        return _dopasuj_sprzedaz(conn, kwota, opis)
+    if kwota < 0:
+        return _dopasuj_zakup(conn, -kwota, opis)
+    return None  # kwota == 0 — nic do dopasowania (patrz README, sekcja idempotencji)
+
+
+def _wiersze_nierozliczone(conn: sqlite3.Connection, *, okres: str | None = None) -> list[sqlite3.Row]:
+    """Surowe wiersze `wyciag_pozycja` bez przypisanej faktury (obie FK
+    `NULL`) I bez ręcznego rozstrzygnięcia „brak dopasowania",
+    opcjonalnie ograniczone do miesiąca `okres` ('RRRR-MM', filtr po
+    `data_waluty`). Współdzielone przez `dopasuj_wszystkie` (mutujący
+    dopasowywacz, patrz jego docstring) i `pozycje_nierozliczone`
+    (czysty odczyt niżej) — obie liczą DOKŁADNIE ten sam zbiór "co jest
+    nierozliczone", więc nie mają osobnych kopii tego WHERE.
+
+    Drugi warunek jest tu i tylko tu — nie osobnym filtrem w każdym
+    wołającym z osobna — dokładnie po to, żeby `dopasuj_wszystkie`
+    NIE mogło przypadkiem ponownie zaproponować (i nadpisać) pozycji,
+    którą właściciel już ręcznie rozstrzygnął jako „bez dopasowania".
+    Rozstrzygnięcie na konkretnego kandydata (`zatwierdz_dopasowanie`)
+    nie potrzebuje osobnego wykluczenia — ustawia FK, więc pierwszy
+    warunek już je wyklucza, tak samo jak dopasowanie automatyczne."""
+    conn.row_factory = sqlite3.Row
+    warunki = [
+        "faktura_sprzedazy_id IS NULL",
+        "faktura_zakupu_id IS NULL",
+        "id NOT IN (SELECT pozycja_id FROM wyciag_pozycja_bez_dopasowania)",
+    ]
+    parametry: list[object] = []
+    if okres is not None:
+        warunki.append("substr(data_waluty, 1, 7) = ?")
+        parametry.append(okres)
+    sql = (
+        "SELECT id, data_waluty, kwota, opis FROM wyciag_pozycja "
+        f"WHERE {' AND '.join(warunki)} ORDER BY id"
+    )
+    return conn.execute(sql, parametry).fetchall()
+
+
+def pozycje_nierozliczone(conn: sqlite3.Connection, *, okres: str | None = None) -> tuple[PozycjaNierozliczona, ...]:
+    """Czysty ODCZYT: pozycje wyciągu bez przypisanej faktury (obie FK
+    `NULL`), opcjonalnie ograniczone do miesiąca `okres` ('RRRR-MM').
+    NIC nie zapisuje do bazy — w przeciwieństwie do `dopasuj_wszystkie`,
+    które przy liczeniu TEGO SAMEGO zbioru od razu zapisuje 'pewne'
+    dopasowania i wpis do dziennika zdarzeń.
+
+    Do użycia przez ekrany, które mają tylko POKAZAĆ liczbę/nierozliczone
+    pozycje (np. krok "Bank" procesu rozliczenia miesiąca) — wywołanie
+    tej funkcji nigdy nie zmienia ksiąg, więc bezpiecznie wołać ją przy
+    samym rysowaniu ekranu, bez transakcji zapisu."""
+    wiersze = _wiersze_nierozliczone(conn, okres=okres)
+    return tuple(
+        PozycjaNierozliczona(
+            pozycja_id=w["id"],
+            data_waluty=date.fromisoformat(w["data_waluty"]),
+            kwota=_dec(w["kwota"]),
+            opis=w["opis"] or "",
+        )
+        for w in wiersze
+    )
+
+
+def dopasuj_wszystkie(conn: sqlite3.Connection) -> RaportDopasowania:
+    """MUTUJE bazę (patrz `pozycje_nierozliczone` wyżej, jeśli chodzi
+    wyłącznie o odczyt liczby/listy nierozliczonych pozycji — ta funkcja
+    NIE nadaje się do rysowania ekranu, bo przy okazji zapisuje 'pewne'
+    dopasowania).
+
+    Przechodzi po wszystkich niedopasowanych pozycjach wyciągu
+    (`faktura_sprzedazy_id IS NULL AND faktura_zakupu_id IS NULL`),
+    zapisuje automatycznie WYŁĄCZNIE kandydatów `pewne`, resztę zwraca
+    jako listę do ręcznego przejrzenia (i oznacza w bazie
+    `pewnosc_dopasowania='niepewne'`, żeby dało się je odpytać wprost,
+    bez ponownego przeliczania).
+
+    Wybór niedopasowanych pozycji, liczenie kandydatów i zapis wyniku są
+    w JEDNEJ transakcji. To nie jest kosmetyka: kryterium `'pewne'` opiera
+    się na tym, że faktura NIE jest jeszcze przypisana do żadnej innej
+    pozycji wyciągu (`id NOT IN (SELECT ...)` w `_dopasuj_sprzedaz` /
+    `_dopasuj_zakup`). Do to sprawdzenie leżało poza transakcją,
+    a commit szedł po każdym UPDATE — dwa równoległe dopasowania mogły
+    więc jednocześnie zobaczyć tę samą fakturę jako wolną i obie uznać
+    swoją pozycję za 'pewną'. `BEGIN IMMEDIATE` na całym przebiegu
+    domyka tę szczelinę."""
+    conn.row_factory = sqlite3.Row
+    dopasowane: list[int] = []
+    do_przejrzenia: list[WierszDoPrzejrzenia] = []
+
+    with transakcja(conn):
+        pozycje = _wiersze_nierozliczone(conn)
+
+        for p in pozycje:
+            kwota = _dec(p["kwota"])
+            if kwota == 0:
+                continue
+            kandydat = dopasuj_pozycje(conn, p["id"])
+            if kandydat is not None and kandydat.pewnosc == "pewne":
+                kolumna = "faktura_sprzedazy_id" if kandydat.typ == "sprzedaz" else "faktura_zakupu_id"
+                conn.execute(
+                    f"UPDATE wyciag_pozycja SET {kolumna} = ?, pewnosc_dopasowania = 'pewne' WHERE id = ?",
+                    (kandydat.faktura_id, p["id"]),
+                )
+                dziennik.zapisz(
+                    conn,
+                    operacja="dopasowanie_platnosci",
+                    encja="wyciag_pozycja",
+                    dane_po={"id": p["id"], "typ": kandydat.typ, "faktura_id": kandydat.faktura_id, "powod": kandydat.powod},
+                )
+                dopasowane.append(p["id"])
+            else:
+                if kandydat is not None:
+                    conn.execute(
+                        "UPDATE wyciag_pozycja SET pewnosc_dopasowania = 'niepewne' WHERE id = ?",
+                        (p["id"],),
+                    )
+                do_przejrzenia.append(
+                    WierszDoPrzejrzenia(pozycja_id=p["id"], kwota=kwota, opis=p["opis"] or "", kandydat=kandydat)
+                )
+
+    return RaportDopasowania(dopasowane_automatycznie=tuple(dopasowane), do_przejrzenia=tuple(do_przejrzenia))
+
+
+def _pobierz_pozycje_do_rozstrzygniecia(conn: sqlite3.Connection, pozycja_id: int) -> sqlite3.Row:
+    """Wspólna walidacja `zatwierdz_dopasowanie`/`oznacz_bez_dopasowania`
+    pozycja musi istnieć I musi być NADAL do przejrzenia
+    — ani FK ustawione (już dopasowana), ani wcześniejszy wpis w
+    `wyciag_pozycja_bez_dopasowania` (już rozstrzygnięta jako „brak
+    dopasowania"). Podwójne rozstrzygnięcie tej samej pozycji jest
+    błędem programisty/UI (przycisk powinien zniknąć z listy po
+    pierwszym rozstrzygnięciu — patrz `_wiersze_nierozliczone`), nie
+    czymś, co ma się cicho powieść po raz drugi."""
+    conn.row_factory = sqlite3.Row
+    pozycja = conn.execute("SELECT * FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()
+    if pozycja is None:
+        raise NieznanaPozycjaWyciaguError(f"Brak pozycji wyciągu id={pozycja_id}")
+    if pozycja["faktura_sprzedazy_id"] is not None or pozycja["faktura_zakupu_id"] is not None:
+        raise PozycjaJuzRozstrzygnietaError(
+            f"Pozycja wyciągu id={pozycja_id} jest już dopasowana do faktury — nie jest do przejrzenia."
+        )
+    juz_bez_dopasowania = conn.execute(
+        "SELECT 1 FROM wyciag_pozycja_bez_dopasowania WHERE pozycja_id = ?", (pozycja_id,)
+    ).fetchone()
+    if juz_bez_dopasowania is not None:
+        raise PozycjaJuzRozstrzygnietaError(
+            f"Pozycja wyciągu id={pozycja_id} ma już zapisane rozstrzygnięcie „brak dopasowania”."
+        )
+    return pozycja
+
+
+def zatwierdz_dopasowanie(
+    conn: sqlite3.Connection, pozycja_id: int, *, faktura_id: int, typ: str
+) -> None:
+    """Pierwsza z dwóch czynności rozstrzygnięcia NIEPEWNEJ pozycji
+    właściciel
+    wskazuje KONKRETNEGO kandydata. Niekoniecznie tego samego, którego
+    zaproponował `dopasuj_pozycje` — podpowiedź (`WierszDoPrzejrzenia.
+    kandydat`) jest podpowiedzią, nie jedyną dopuszczalną odpowiedzią;
+    ta funkcja przyjmuje `faktura_id`/`typ` wprost od wołającego.
+
+    Zapisuje FK dokładnie tak, jak `dopasuj_wszystkie` robi to dla
+    kandydata `'pewne'` — ręczne potwierdzenie właściciela jest
+    przynajmniej tak pewne jak automat, więc `pewnosc_dopasowania`
+    idzie na `'pewne'`, nie na nową, trzecią wartość: to wciąż jest
+    fakt „ta pozycja odpowiada tej fakturze", tylko stwierdzony przez
+    człowieka zamiast reguły.
+
+    `typ` musi być `'sprzedaz'` albo `'zakup'` (jak `Kandydat.typ`) —
+    inna wartość to błąd programisty (`ValueError`), sprawdzony tu
+    wprost, bo żadna kolumna bazy tego nie pilnuje. `faktura_id`
+    nieistniejące w tabeli docelowej złapie sam klucz obcy bazy
+    (`PRAGMA foreign_keys = ON`, `core.db.polacz`) — `IntegrityError`
+    zamiast cichego zapisu śmieciowej wartości."""
+    if typ not in ("sprzedaz", "zakup"):
+        raise ValueError(f"typ musi być 'sprzedaz' albo 'zakup', dostano {typ!r}")
+
+    with transakcja(conn):
+        _pobierz_pozycje_do_rozstrzygniecia(conn, pozycja_id)
+        kolumna = "faktura_sprzedazy_id" if typ == "sprzedaz" else "faktura_zakupu_id"
+        conn.execute(
+            f"UPDATE wyciag_pozycja SET {kolumna} = ?, pewnosc_dopasowania = 'pewne' WHERE id = ?",
+            (faktura_id, pozycja_id),
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="dopasowanie_platnosci_reczne",
+            encja="wyciag_pozycja",
+            encja_id=pozycja_id,
+            dane_po={"id": pozycja_id, "typ": typ, "faktura_id": faktura_id, "recznie": True},
+        )
+
+
+def oznacz_bez_dopasowania(conn: sqlite3.Connection, pozycja_id: int) -> None:
+    """Druga z dwóch czynności rozstrzygnięcia (obok
+    `zatwierdz_dopasowanie` wyżej): właściciel stwierdza, że ŻADEN
+    kandydat nie pasuje tej pozycji. To NIE jest „nic nie rób" — bez
+    trwałego zapisu ta sama pozycja wracałaby na listę do przejrzenia
+    przy każdym kolejnym `dopasuj_wszystkie`/`pozycje_nierozliczone`
+    w nieskończoność, mimo że właściciel już ją obejrzał i uznał za
+    niedopasowywalną (np. zwrot bankowy, pomyłkowy przelew od obcej
+    osoby, opłata bankowa — pozycja, dla której faktura po prostu nie
+    istnieje).
+
+    Zapisuje wiersz w `wyciag_pozycja_bez_dopasowania` (migracja 0031)
+    — osobna tabela, NIE trzecia wartość `pewnosc_dopasowania`, bo
+    „brak dopasowania" nie jest stopniem pewności żadnego dopasowania,
+    jest faktem o tym, że dopasowania nie ma wcale (pełne uzasadnienie
+    w migracji). `_wiersze_nierozliczone` czyta tę tabelę, więc
+    zarówno automat jak i czysty odczyt (`pozycje_nierozliczone`)
+    pomijają pozycję od razu po tym wywołaniu — rozstrzygnięcie nie
+    jest nadpisywane przy kolejnym przebiegu automatu."""
+    with transakcja(conn):
+        _pobierz_pozycje_do_rozstrzygniecia(conn, pozycja_id)
+        conn.execute(
+            "INSERT INTO wyciag_pozycja_bez_dopasowania (pozycja_id) VALUES (?)",
+            (pozycja_id,),
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="dopasowanie_platnosci_brak",
+            encja="wyciag_pozycja",
+            encja_id=pozycja_id,
+            dane_po={"id": pozycja_id, "rozstrzygniecie": "brak_dopasowania"},
+        )

@@ -1,0 +1,84 @@
+"""Wspólne drobiazgi tras (faktury, KSeF, dokumenty, kontrahenci).
+
+Moduł nie zawiera logiki księgowej: składa odpowiedź z wyniku operacji
+lokalnej (`operacje.jednorazowo`) i zamienia napisy z formularza na liczby
+całkowite albo odmowę 400. Trasy POST wołają adapter (`klienci.polecenia`)
+albo kolejkę same (reguła 14), więc tu ich nie ma.
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import date
+from typing import Any
+
+from fastapi import HTTPException, Request
+from fastapi.responses import Response
+
+from eliczydlo.web.formaty import tekst
+from eliczydlo.web.operacje import StanOperacji
+from eliczydlo.web.strony import SZABLONY
+
+_MIESIAC = re.compile(r"(\d{4})-(0[1-9]|1[0-2])")
+
+
+def liczba_calkowita(napis: str, pole: str) -> int:
+    """Identyfikator z formularza (`"12"` → 12) albo 400 z nazwą pola."""
+    napis = napis.strip()
+    if not napis.isascii() or not napis.isdigit():
+        raise HTTPException(status_code=400, detail=f"Pole „{pole}” musi być liczbą całkowitą.")
+    return int(napis)
+
+
+def data_iso(napis: str, pole: str) -> str:
+    """Data `RRRR-MM-DD` z pola formularza albo 400 z nazwą pola. Odmowa u
+    źródła stoi w usłudze (`ustaw_date`); strona sprawdza zapis wcześniej,
+    żeby zły napis nie kosztował rezerwacji tokenu operacji."""
+    napis = napis.strip()
+    try:
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", napis):
+            raise ValueError
+        return date.fromisoformat(napis).isoformat()
+    except ValueError:
+        raise HTTPException(
+            status_code=400, detail=f"Pole „{pole}”: {napis!r} nie jest datą w zapisie RRRR-MM-DD."
+        ) from None
+
+
+def okres_z_napisu(napis: str | None, domyslny: str) -> str:
+    """Miesiąc `RRRR-MM` z zapytania albo pola; brak = `domyslny`. Zły zapis
+    to 400, nie zgadywanie."""
+    if napis is None or not napis.strip():
+        return domyslny
+    napis = napis.strip()
+    if not _MIESIAC.fullmatch(napis):
+        raise HTTPException(status_code=400, detail=f"Zły miesiąc: {napis!r} (oczekiwano RRRR-MM).")
+    return napis
+
+
+def odpowiedz_operacji(
+    request: Request,
+    tytul: str,
+    wynik: dict[str, Any],
+    stan: StanOperacji,
+    *,
+    klucz_tekstu: str = "wynik",
+) -> Response:
+    """Fragment `_wynik.html` z wyniku `operacje.jednorazowo`: odmowa
+    operacji (`blad`) to 400, operacja z formularza jeszcze trwająca 409."""
+    blad = "blad" in wynik
+    if stan == "w_toku":
+        status = 409
+    else:
+        status = 400 if blad else 200
+    return SZABLONY.TemplateResponse(
+        request,
+        "_wynik.html",
+        {
+            "tytul": tytul,
+            "tekst": tekst(wynik["blad"] if blad else wynik.get(klucz_tekstu, "")),
+            "blad": blad,
+            "powtorka": stan == "powtorka",
+        },
+        status_code=status,
+    )

@@ -1,0 +1,47 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import dane with context %}
+{% block tytul %}Faktura sprzedaży {{ f.numer }}{% endblock %}
+{% block akcje %}<a class="przycisk" href="/faktury-sprzedaz?rok={{ rok }}"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#w-lewo"/></svg>Faktury sprzedaży {{ rok }}</a>{% endblock %}
+{% block tresc %}
+<section>
+  {{ dane([("Data wystawienia", f.data), ("Kontrahent", f.kontrahent), ("NIP", f.nip), ("Brutto", f.brutto), ("Status", f.status), ("Nr KSeF", f.nr_ksef), ("Księgi", f.ksiegi)]) }}
+  {% if f.ma_pdf %}
+  <form method="get" action="/faktury-sprzedaz/{{ f.id }}/pdf">
+    <button type="submit" class="drugorzedny">Pobierz PDF</button>
+  </form>
+  {% endif %}
+</section>
+
+{% if f.braki %}
+<section>
+  <h3>Dokończ księgowanie</h3>
+  <p class="przytlumiony">Faktura jest już w KSeF, ale w księgach brakuje: {{ f.ksiegi }}. Dokończenie dopisuje tylko to, czego brakuje.</p>
+  <form method="post" action="/faktury-sprzedaz/{{ f.id }}/dokoncz" hx-post="/faktury-sprzedaz/{{ f.id }}/dokoncz" hx-target="#wynik-dokoncz">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_dokoncz }}">
+    {% if tor_ksiegi %}
+    <label for="termin_dokoncz">Termin płatności (dekret zakłada rozrachunek z odbiorcą)</label>
+    <input type="date" id="termin_dokoncz" name="termin" required>
+    {% endif %}
+    <button type="submit">Dokończ księgowanie</button>
+  </form>
+  <div id="wynik-dokoncz" aria-live="polite"></div>
+</section>
+{% endif %}
+
+{% if tor_ksiegi %}
+<section>
+  <h3>Zadekretuj</h3>
+  <form method="post" action="/faktury-sprzedaz/{{ f.id }}/zadekretuj" hx-post="/faktury-sprzedaz/{{ f.id }}/zadekretuj" hx-target="#wynik-zadekretuj">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_zadekretuj }}">
+    <label for="konto_przychodu">Konto przychodu</label>
+    <input type="text" id="konto_przychodu" name="konto_przychodu" placeholder="np. 700" required>
+    <label for="termin_zadekretuj">Termin płatności</label>
+    <input type="date" id="termin_zadekretuj" name="termin" required>
+    <button type="submit">Zadekretuj</button>
+  </form>
+  <div id="wynik-zadekretuj" aria-live="polite"></div>
+</section>
+{% endif %}
+{% endblock %}

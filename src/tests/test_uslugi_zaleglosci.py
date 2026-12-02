@@ -1,0 +1,1258 @@
+"""Zaległości:
+`terminarz.model.wystapienia` i `uslugi.zaleglosci.zaleglosci` na bazie
+tymczasowej — każdy test zapisuje wiersze i sprawdza, co z nich wychodzi."""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from decimal import Decimal
+from types import SimpleNamespace
+
+import pytest
+
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import wplaty
+from eliczydlo.terminarz import model as terminarz_model
+from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
+from eliczydlo.zlozenia import model as zlozenia_model
+
+DZIS = date(2026, 10, 27)
+
+
+def _cfg(tmp_path) -> Konfiguracja:
+    return Konfiguracja(katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa Firma", "nip": "1122003017", "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "sciezki": {"eksport": "eksport", "biezace": "biezace"},
+            "jpk": {},
+        },
+    )
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+def _profile_vat_od_wrzesnia(conn: sqlite3.Connection) -> None:
+    wspolne = dict(forma_opodatkowania="liniowy",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    podatki_profil.zapisz(conn,
+        obowiazuje_od=date(2026, 7, 14),
+        obowiazuje_do=date(2026, 8, 31),
+        status_vat="niezarejestrowany",
+        **wspolne,
+    )
+    podatki_profil.zapisz(conn, obowiazuje_od=date(2026, 9, 1), status_vat="czynny", **wspolne
+    )
+
+
+def _dra(conn: sqlite3.Connection, okres: str, status: str = "przyjete") -> None:
+    zlozenia_model.zapisz(conn,
+        kanal="zus_dra",
+        rodzaj="ZUS DRA",
+        zlozono=f"{okres}-28 10:00",
+        status=status,
+        zrodlo="recznie",
+        okres=okres,
+    )
+
+
+def _jpk_wyslany(conn: sqlite3.Connection,
+    okres: str,
+    status: str = "przetworzone",
+    srodowisko: str = "prod",
+) -> None:
+    conn.execute("INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, "
+        "p_38_podatek_nalezny, p_48_podatek_naliczony, p_51_do_zaplaty, "
+        "p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+        "VALUES (?, 'v7m.xml', '0', '0', '0', '0', '0', '0')",
+        (okres,),
+    )
+    conn.execute("INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status) "
+        "VALUES (?, 'dane_autoryzujace', ?, ?)",
+        (okres, srodowisko, status),
+    )
+    conn.commit()
+
+
+def _oplac_wszystko(cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okresy: list[str],
+    data_wplaty: date = date(2026, 10, 1),
+) -> None:
+    for okres in okresy:
+        wynik = uslugi_podatki.dane_zaliczki(cfg, conn, okres).wynik
+        for rodzaj, kwota in ((wplaty.RODZAJ_SKLADKA_ZDROWOTNA, wynik.skladka_zdrowotna),
+            (wplaty.RODZAJ_ZALICZKA_PIT, wynik.zaliczka_biezaca),
+        ):
+            if kwota > 0:
+                wplaty.zapisz(conn, rodzaj=rodzaj, data_wplaty=data_wplaty, okres=okres, kwota=kwota
+                )
+
+
+def _klucze(wynik: uslugi_zaleglosci.Zaleglosci, czego_brak: str) -> list[tuple[str, str]]:
+    return [(z.obowiazek, z.okres) for z in wynik.pozycje if z.czego_brak == czego_brak]
+
+
+# --- 1.1 wystapienia ---------------------------------------------------------
+
+
+def test_wystapienia_reguly_20_od_lipca_do_konca_pazdziernika():
+    wynik = terminarz_model.wystapienia(date(2026, 7, 1), date(2026, 10, 31), terminarz_model.REGULA_DRA
+    )
+
+    assert [(okres, t.data) for okres, t in wynik] == [
+        ("2026-07", date(2026, 8, 20)),
+        ("2026-08", date(2026, 9, 21)),  # 20.09.2026 to niedziela
+        ("2026-09", date(2026, 10, 20)),
+    ]
+    assert wynik[1][1].data_ustawowa == date(2026, 9, 20)
+
+
+def test_wystapienia_puste_gdy_pierwszy_termin_pozniej_niz_do():
+    assert terminarz_model.wystapienia(date(2026, 7, 14), date(2026, 8, 19), terminarz_model.REGULA_DRA
+    ) == []
+
+
+# --- 1.2 zaleglosci ----------------------------------------------------------
+
+
+def test_samo_dra_08_daje_zalegle_dra_07_i_09_oraz_jpk_09(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+    _profile_vat_od_wrzesnia(conn)
+    _dra(conn, "2026-08")
+    _oplac_wszystko(cfg, conn, ["2026-07", "2026-08", "2026-09"])
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS)
+
+    assert _klucze(wynik, "złożenie") == [
+        ("ZUS DRA", "2026-07"),
+        ("ZUS DRA", "2026-09"),
+        ("JPK_V7M", "2026-09"),
+    ]
+    assert _klucze(wynik, "wpłata") == []
+    assert wynik.nie_sprawdzono == ()
+    dra_07 = wynik.pozycje[0]
+    assert dra_07.termin == date(2026, 8, 20)
+    assert dra_07.dni_po_terminie == (DZIS - date(2026, 8, 20)).days
+    assert "po terminie" not in dra_07.zdanie or dra_07.dni_po_terminie > 0
+
+
+def test_po_dopisaniu_dra_i_jpk_lista_pusta(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+    _profile_vat_od_wrzesnia(conn)
+    for okres in ("2026-07", "2026-08", "2026-09"):
+        _dra(conn, okres)
+    _jpk_wyslany(conn, "2026-09")
+    _oplac_wszystko(cfg, conn, ["2026-07", "2026-08", "2026-09"])
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS)
+
+    assert wynik.pozycje == ()
+    assert wynik.nie_sprawdzono == ()
+
+
+def test_odrzucone_nie_jest_zlozeniem(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+    _profile_vat_od_wrzesnia(conn)
+    for okres in ("2026-07", "2026-08"):
+        _dra(conn, okres)
+    _dra(conn, "2026-09", status="odrzucone")
+    _jpk_wyslany(conn, "2026-09", status="odrzucone")
+    _oplac_wszystko(cfg, conn, ["2026-07", "2026-08", "2026-09"])
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS)
+
+    assert _klucze(wynik, "złożenie") == [("ZUS DRA", "2026-09"), ("JPK_V7M", "2026-09")]
+
+
+def test_brak_wplaty_skladki_zdrowotnej_jest_zaleglosc_z_kwota(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+    _profile_vat_od_wrzesnia(conn)
+    for okres in ("2026-07", "2026-08", "2026-09"):
+        _dra(conn, okres)
+    _jpk_wyslany(conn, "2026-09")
+    _oplac_wszystko(cfg, conn, ["2026-07", "2026-09"])
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS)
+
+    assert _klucze(wynik, "wpłata") == [("Składka zdrowotna", "2026-08")]
+    pozycja = wynik.pozycje[0]
+    nalezna = uslugi_podatki.dane_zaliczki(cfg, conn, "2026-08").wynik.skladka_zdrowotna
+    assert pozycja.brakuje == nalezna
+    assert "wplata dodaj --rodzaj skladka_zdrowotna --okres 2026-08" in pozycja.naprawa
+
+
+def test_termin_dzisiejszy_nie_jest_zalegly(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+    _profile_vat_od_wrzesnia(conn)
+    for okres in ("2026-07", "2026-08"):
+        _dra(conn, okres)
+    _oplac_wszystko(cfg, conn, ["2026-07", "2026-08", "2026-09"])
+
+    # 20.10.2026 to wtorek — termin DRA za wrzesień jest dziś.
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 10, 20))
+
+    assert wynik.pozycje == ()
+
+
+def test_przed_wrzesniem_brak_jpk_v7m(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+    _profile_vat_od_wrzesnia(conn)
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 9, 30))
+
+    assert all(z.obowiazek != "JPK_V7M" for z in wynik.pozycje)
+    assert uslugi_zaleglosci.jpk_dotyczy_okresu(conn, "2026-08", date(2026, 7, 14)) is False
+    assert uslugi_zaleglosci.jpk_dotyczy_okresu(conn, "2026-09", date(2026, 7, 14)) is True
+
+
+def test_brak_profilu_to_nie_sprawdzono_a_nie_brak_obowiazku(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS)
+
+    assert all(z.obowiazek != "JPK_V7M" for z in wynik.pozycje)
+    assert [n.okres for n in wynik.nie_sprawdzono] == ["2026-07", "2026-08", "2026-09"]
+    assert all(n.obowiazek == "JPK_V7M" and "JPK_V7M" in n.powod for n in wynik.nie_sprawdzono)
+
+
+def test_czysty_odczyt_nie_mutuje_bazy(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+    _profile_vat_od_wrzesnia(conn)
+    przed = conn.total_changes
+
+    uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS)
+
+    assert conn.total_changes == przed
+
+
+def test_kwoty_brakujace_sa_decimal(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+    _profile_vat_od_wrzesnia(conn)
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS)
+
+    assert all(isinstance(z.brakuje, Decimal) for z in wynik.pozycje if z.czego_brak == "wpłata"
+    )
+
+
+
+
+def _profil_vat(conn: sqlite3.Connection, *, od: date, do: date | None, status_vat: str
+) -> None:
+    podatki_profil.zapisz(conn,
+        obowiazuje_od=od,
+        obowiazuje_do=do,
+        status_vat=status_vat,
+        forma_opodatkowania="liniowy",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+
+
+def test_wysylka_jpk_na_bramke_testowa_nie_zdejmuje_zaleglosci(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+    _profile_vat_od_wrzesnia(conn)
+    for okres in ("2026-07", "2026-08", "2026-09"):
+        _dra(conn, okres)
+    _oplac_wszystko(cfg, conn, ["2026-07", "2026-08", "2026-09"])
+    _jpk_wyslany(conn, "2026-09", srodowisko="test")
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS)
+
+    assert _klucze(wynik, "złożenie") == [("JPK_V7M", "2026-09")]
+    assert not zlozenia_model.czy_zlozono(conn, kanal="inny", rodzaj="JPK_V7M", okres="2026-09"
+    )
+    jpk_w_rejestrze = [
+        p for p in zlozenia_model.zestawienie(conn, okres="2026-09") if p.kanal == "jpk_v7m"
+    ]
+    assert jpk_w_rejestrze == []
+
+
+def test_wysylka_jpk_na_produkcje_zdejmuje_zaleglosc(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+    _profile_vat_od_wrzesnia(conn)
+    for okres in ("2026-07", "2026-08", "2026-09"):
+        _dra(conn, okres)
+    _oplac_wszystko(cfg, conn, ["2026-07", "2026-08", "2026-09"])
+    _jpk_wyslany(conn, "2026-09", srodowisko="prod")
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS)
+
+    assert wynik.pozycje == ()
+    kanaly = {p.kanal for p in zlozenia_model.zestawienie(conn, okres="2026-09")}
+    assert "jpk_v7m" in kanaly
+
+
+def test_granica_roku_okres_2026_12_ma_termin_w_styczniu_2027(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+    _profile_vat_od_wrzesnia(conn)
+    dzis = date(2027, 1, 21)
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=dzis)
+
+    dra_12 = next(z for z in wynik.pozycje if (z.obowiazek, z.okres) == ("ZUS DRA", "2026-12"))
+    assert dra_12.termin == date(2027, 1, 20)
+    assert dra_12.dni_po_terminie == 1
+    assert ("Składka zdrowotna", "2026-12") in _klucze(wynik, "wpłata")
+    assert not any(z.okres == "2027-01" for z in wynik.pozycje)
+
+    # Wpłata ZA 2026-12 zapisana w styczniu 2027 (sumy liczone po roku okresu).
+    _dra(conn, "2026-12")
+    _oplac_wszystko(cfg, conn, ["2026-12"], data_wplaty=date(2027, 1, 15))
+
+    po = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=dzis)
+
+    assert not any(z.okres == "2026-12" for z in po.pozycje)
+
+
+def test_jpk_za_listopad_przesuniety_przez_swieto_na_28_grudnia(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+    _profile_vat_od_wrzesnia(conn)
+
+    w_terminie = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 12, 28))
+    po = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 12, 29))
+
+    assert ("JPK_V7M", "2026-11") not in _klucze(w_terminie, "złożenie")
+    jpk = next(z for z in po.pozycje if (z.obowiazek, z.okres) == ("JPK_V7M", "2026-11"))
+    assert jpk.termin_ustawowy == date(2026, 12, 25)
+    assert jpk.termin == date(2026, 12, 28)
+    assert jpk.dni_po_terminie == 1
+
+
+def test_data_rozpoczecia_w_polowie_miesiaca_jpk_dotyczy_pierwszego_okresu(tmp_path, conn):
+    cfg = _cfg(tmp_path)  # działalność od 2026-07-14
+    _profil_vat(conn, od=date(2026, 7, 14), do=None, status_vat="czynny")
+
+    assert uslugi_zaleglosci.jpk_dotyczy_okresu(conn, "2026-07", date(2026, 7, 14)) is True
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 8, 26))
+
+    assert ("JPK_V7M", "2026-07") in _klucze(wynik, "złożenie")
+    assert wynik.nie_sprawdzono == ()
+
+
+def test_profil_zmieniony_w_trakcie_miesiaca_liczy_sie_po_pierwszym_i_ostatnim_dniu(conn):
+    start = date(2026, 7, 14)
+    # Rejestracja 15.09: pierwszy dzień września niezarejestrowany, ostatni czynny.
+    _profil_vat(conn, od=start, do=date(2026, 9, 14), status_vat="niezarejestrowany")
+    _profil_vat(conn, od=date(2026, 9, 15), do=date(2026, 10, 14), status_vat="czynny")
+    # Wyrejestrowanie 15.10: pierwszy dzień października czynny, ostatni nie.
+    _profil_vat(conn, od=date(2026, 10, 15), do=None, status_vat="niezarejestrowany")
+
+    assert uslugi_zaleglosci.jpk_dotyczy_okresu(conn, "2026-08", start) is False
+    assert uslugi_zaleglosci.jpk_dotyczy_okresu(conn, "2026-09", start) is True
+    assert uslugi_zaleglosci.jpk_dotyczy_okresu(conn, "2026-10", start) is True
+    assert uslugi_zaleglosci.jpk_dotyczy_okresu(conn, "2026-11", start) is False
+
+
+def test_vat_nalezny_bez_wplaty_to_zaleglosc_z_kwota_a_wplata_ja_zdejmuje(tmp_path, conn, monkeypatch
+):
+    cfg = _cfg(tmp_path)
+    _profile_vat_od_wrzesnia(conn)
+    for okres in ("2026-07", "2026-08", "2026-09"):
+        _dra(conn, okres)
+    _jpk_wyslany(conn, "2026-09")
+    _oplac_wszystko(cfg, conn, ["2026-07", "2026-08", "2026-09"])
+    monkeypatch.setattr(uslugi_zaleglosci.jpk_dane,
+        "zbierz",
+        lambda conn, okres: SimpleNamespace(p_51_do_zaplaty=Decimal("230")),
+    )
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS)
+
+    assert _klucze(wynik, "wpłata") == [("VAT", "2026-09")]
+    vat = wynik.pozycje[0]
+    assert vat.brakuje == Decimal("230")
+    assert vat.termin == date(2026, 10, 26)
+    assert "wplata dodaj --rodzaj vat --okres 2026-09" in vat.naprawa
+
+    wplaty.zapisz(conn,
+        rodzaj=wplaty.RODZAJ_VAT,
+        data_wplaty=date(2026, 10, 20),
+        okres="2026-09",
+        kwota=Decimal("100"),
+    )
+    assert uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS).pozycje[0].brakuje == Decimal("130"
+    )
+
+    wplaty.zapisz(conn,
+        rodzaj=wplaty.RODZAJ_VAT,
+        data_wplaty=date(2026, 10, 21),
+        okres="2026-09",
+        kwota=Decimal("130"),
+    )
+    assert uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS).pozycje == ()
+
+
+def test_wyjatek_z_dane_zaliczki_to_nie_sprawdzono_z_typem_wyjatku(tmp_path, conn, monkeypatch):
+    cfg = _cfg(tmp_path)
+    _profile_vat_od_wrzesnia(conn)
+
+    def odmowa(cfg, conn, okres):
+        raise RuntimeError(f"brak stawek dla {okres}")
+
+    monkeypatch.setattr(uslugi_podatki, "dane_zaliczki", odmowa)
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS)
+
+    assert [n.okres for n in wynik.nie_sprawdzono] == ["2026-07", "2026-08", "2026-09"]
+    assert all("RuntimeError: brak stawek dla" in n.powod for n in wynik.nie_sprawdzono)
+    # Złożenia DRA i JPK są sprawdzane niezależnie od wyliczenia kwot.
+    assert all(z.czego_brak == "złożenie" for z in wynik.pozycje)
+    assert ("ZUS DRA", "2026-07") in _klucze(wynik, "złożenie")
+
+
+def test_wyjatek_z_jpk_zbierz_to_nie_sprawdzono_a_nie_zaleglosc_vat(tmp_path, conn, monkeypatch):
+    cfg = _cfg(tmp_path)
+    _profile_vat_od_wrzesnia(conn)
+    for okres in ("2026-07", "2026-08", "2026-09"):
+        _dra(conn, okres)
+    _oplac_wszystko(cfg, conn, ["2026-07", "2026-08", "2026-09"])
+
+    def awaria(conn, okres):
+        raise ValueError("rejestr VAT niespójny")
+
+    monkeypatch.setattr(uslugi_zaleglosci.jpk_dane, "zbierz", awaria)
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS)
+
+    assert wynik.nie_sprawdzono == (uslugi_zaleglosci.Nieustalone("2026-09", "wpłata VAT", "wpłata VAT: ValueError: rejestr VAT niespójny"
+        ),
+    )
+    assert _klucze(wynik, "wpłata") == []
+    assert _klucze(wynik, "złożenie") == [("JPK_V7M", "2026-09")]
+
+
+def test_dra_zlozone_bez_wplat_daje_pelna_liste_na_27_10_2026(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+    _profile_vat_od_wrzesnia(conn)
+    for okres in ("2026-07", "2026-08", "2026-09"):
+        _dra(conn, okres)
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS)
+
+    assert [(z.obowiazek, z.czego_brak, z.okres, z.termin) for z in wynik.pozycje] == [
+        ("Składka zdrowotna", "wpłata", "2026-07", date(2026, 8, 20)),
+        ("Składka zdrowotna", "wpłata", "2026-08", date(2026, 9, 21)),
+        ("Składka zdrowotna", "wpłata", "2026-09", date(2026, 10, 20)),
+        ("JPK_V7M", "złożenie", "2026-09", date(2026, 10, 26)),
+    ]
+    assert wynik.nie_sprawdzono == ()
+
+
+# --- 1.3 Skrzynka, Pulpit, CLI: jedna funkcja --------------------------------
+
+
+def test_skrzynka_i_pulpit_pokazuja_te_same_zaleglosci(tmp_path, conn):
+    from eliczydlo.uslugi import pulpit as uslugi_pulpit
+    from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
+
+    cfg = _cfg(tmp_path)
+    _profile_vat_od_wrzesnia(conn)
+    _dra(conn, "2026-08")
+    _oplac_wszystko(cfg, conn, ["2026-07", "2026-08", "2026-09"])
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS)
+    skrzynka = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=DZIS)
+    pulpit = uslugi_pulpit.dane_pulpitu(cfg, conn, 2026, dzisiaj=DZIS)
+
+    zalegle = [p for p in skrzynka.pozycje if p.identyfikator.startswith("zalegle:")]
+    assert [p.tytul for p in zalegle] == [
+        "Po terminie: ZUS DRA za 2026-07",
+        "Po terminie: ZUS DRA za 2026-09",
+        "Po terminie: JPK_V7M za 2026-09",
+    ]
+    assert all(p.waga == "Wysoki" and p.kategoria == "Terminy" for p in zalegle)
+    assert zalegle[0].termin_tekst == "Po terminie od 68 dni"
+    assert pulpit.zaleglosci == wynik
+    assert [p.zdanie for p in zalegle] == [z.zdanie for z in wynik.pozycje]
+
+
+def test_cli_zaleglosci_wypisuje_to_samo_co_usluga(tmp_path, capsys):
+    from eliczydlo.__main__ import main
+    from eliczydlo.uslugi import inicjacja
+    from tests.conftest import kontekst_testowy
+
+    plik = inicjacja.zaloz_podmiot(tmp_path / "jdg",
+        kontekst=kontekst_testowy("założenie podmiotu"),
+        nip="1122003017",
+        nazwa="Testowy Podmiot",
+        data_rozpoczecia=date(2026, 7, 14),
+        forma_prawna="jdg",
+    ).plik_config
+
+    assert main(["--config", str(plik), "rozliczenie", "zaleglosci", "--na-dzien", "2026-10-27"]) == 0
+    wyjscie = capsys.readouterr().out
+
+    assert "ZUS DRA za 2026-07: czego brakuje: złożenie, po terminie 68 dni" in wyjscie
+    assert "ZUS DRA za 2026-09: czego brakuje: złożenie, po terminie 7 dni" in wyjscie
+
+    assert main(["--config", str(plik), "rozliczenie", "skrzynka", "--na-dzien", "2026-10-27"]) == 0
+    skrzynka = capsys.readouterr().out
+    assert "Po terminie: ZUS DRA za 2026-07" in skrzynka
+
+
+def test_cli_zaleglosci_zla_data_to_czytelny_blad(tmp_path, capsys):
+    from eliczydlo.__main__ import main
+    from eliczydlo.uslugi import inicjacja
+    from tests.conftest import kontekst_testowy
+
+    plik = inicjacja.zaloz_podmiot(tmp_path / "jdg",
+        kontekst=kontekst_testowy("założenie podmiotu"),
+        nip="1122003017",
+        nazwa="Testowy Podmiot",
+        data_rozpoczecia=date(2026, 7, 14),
+        forma_prawna="jdg",
+    ).plik_config
+
+    assert main(["--config", str(plik), "rozliczenie", "zaleglosci", "--na-dzien", "27.10.2026"]) == 1
+
+    assert "Niepoprawna data w --na-dzien: '27.10.2026'" in capsys.readouterr().err
+
+
+# --- 1.4 / 1.5 terminy roczne i status VAT -----------------------------------
+
+
+def test_roczne_terminy_kpir_maja_daty_z_przepisow():
+    przesuwane, nieprzesuwane = terminarz_model.roczne_kpir(date(2026, 10, 27))
+
+    assert [d for d, _ in przesuwane] == [date(2027, 4, 30), date(2027, 5, 20)]
+    assert [d for d, _ in nieprzesuwane] == [date(2026, 12, 31), date(2027, 1, 14)]
+    assert "PIT-36L za 2026" in przesuwane[0][1]
+    assert "w ZUS DRA za kwiecień 2027" in przesuwane[1][1]
+
+
+def test_roczne_terminy_po_30_kwietnia_ida_na_nastepny_rok():
+    przesuwane, _ = terminarz_model.roczne_kpir(date(2027, 5, 1))
+
+    assert [d for d, _ in przesuwane] == [date(2028, 4, 30), date(2027, 5, 20)]
+
+
+def test_terminarz_jdg_ma_osobne_dra_pit_i_roczne(tmp_path, conn):
+    from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
+
+    cfg = _cfg(tmp_path)
+    _profile_vat_od_wrzesnia(conn)
+
+    opisy = [t.opis for t in uslugi_skrzynka.terminy_podmiotu(cfg, conn, DZIS)]
+
+    assert any(o.startswith("ZUS DRA i składka zdrowotna") for o in opisy)
+    assert any(o.startswith("Zaliczka PIT-36L") for o in opisy)
+    assert any(o.startswith("Zeznanie PIT-36L za 2026") for o in opisy)
+    assert any(o.startswith("Roczne rozliczenie składki zdrowotnej") for o in opisy)
+    assert any(o.startswith("Spis z natury") for o in opisy)
+    assert any(o.startswith("Wycena spisu z natury") for o in opisy)
+    assert any(o.startswith("JPK_V7") for o in opisy)
+
+
+def test_przed_wrzesniem_terminarz_nie_ma_jpk_v7m(tmp_path, conn):
+    from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
+
+    cfg = _cfg(tmp_path)
+    _profile_vat_od_wrzesnia(conn)
+
+    # 2026-08-10: najbliższy JPK dotyczyłby okresu 2026-07 (niezarejestrowany).
+    przed = [t.opis for t in uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2026, 8, 10))]
+    # 2026-09-10: najbliższy termin 25.09 dotyczy okresu 2026-08 (jeszcze nie czynny).
+    sierpien = [t.opis for t in uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2026, 9, 10))]
+    # 2026-10-10: termin 26.10 (25.10 to niedziela) dotyczy okresu 2026-09 (czynny).
+    po = [t.opis for t in uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2026, 10, 10))]
+
+    assert not any(o.startswith("JPK_V7") for o in przed)
+    assert not any(o.startswith("JPK_V7") for o in sierpien)
+    assert any(o.startswith("JPK_V7") for o in po)
+
+
+def test_terminarz_podmiotu_ma_tpr_tylko_przy_sprzedazy_tp(tmp_path, conn, monkeypatch):
+    from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
+    from eliczydlo.uslugi import tpr as uslugi_tpr
+
+    cfg = _cfg(tmp_path)
+    dzien = date(2027, 11, 1)
+
+    bez_tp = [t.opis for t in uslugi_skrzynka.terminy_podmiotu(cfg, conn, dzien)]
+    monkeypatch.setattr(uslugi_tpr, "lata_ze_znacznikiem_tp", lambda _conn: [2026])
+    z_tp = uslugi_skrzynka.terminy_podmiotu(cfg, conn, dzien)
+
+    assert not any(o.startswith("Informacja TPR") for o in bez_tp)
+    tpr = [t for t in z_tp if t.opis.startswith("Informacja TPR za 2026")]
+    assert len(tpr) == 1
+    assert tpr[0].data == date(2027, 11, 30)
+
+
+# --- 1.6 składka zdrowotna po terminie ---------------------------------------
+
+
+def test_skladka_nieoplacona_po_terminie_ma_flage(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+
+    po = uslugi_podatki.dane_skladki_zdrowotnej(cfg, conn, "2026-08", dzisiaj=date(2026, 9, 25))
+    w_terminie = uslugi_podatki.dane_skladki_zdrowotnej(cfg, conn, "2026-08", dzisiaj=date(2026, 9, 21))
+    przed = uslugi_podatki.dane_skladki_zdrowotnej(cfg, conn, "2026-08", dzisiaj=date(2026, 9, 1))
+
+    assert po.status_platnosci == "Nieopłacone"
+    # termin 21.09.2026 (20.09 to niedziela)
+    assert po.status_z_flaga == "Nieopłacone — po terminie od 4 dni"
+    assert w_terminie.status_z_flaga == "Nieopłacone"
+    assert przed.status_z_flaga == "Nieopłacone"
+    assert po.miesiace[0].status_z_flaga == "Nieopłacone — po terminie od 4 dni"
+
+
+def test_skladka_oplacona_nie_jest_po_terminie(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+    wplaty.zapisz(conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=date(2026, 9, 15),
+        okres="2026-08",
+        kwota=Decimal("432.54"),
+    )
+
+    dane = uslugi_podatki.dane_skladki_zdrowotnej(cfg, conn, "2026-08", dzisiaj=date(2026, 10, 27))
+
+    assert dane.status_platnosci == "Opłacone"
+    assert dane.status_z_flaga == "Opłacone"
+
+
+def _profil_kwartalny(conn: sqlite3.Connection) -> None:
+    podatki_profil.zapisz(conn,
+        obowiazuje_od=date(2026, 7, 14),
+        status_vat="czynny",
+        forma_opodatkowania="liniowy",
+        czestotliwosc_jpk="kwartalna",
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+
+
+def test_profil_kwartalny_vat_i_jpk_to_nie_sprawdzono_a_nie_zaleglosc(tmp_path, conn, monkeypatch
+):
+    cfg = _cfg(tmp_path)
+    _profil_kwartalny(conn)
+    for okres in ("2026-07", "2026-08", "2026-09"):
+        _dra(conn, okres)
+    _oplac_wszystko(cfg, conn, ["2026-07", "2026-08", "2026-09"])
+    # Gdyby moduł liczył VAT miesięcznie, ta kwota dałaby fałszywą zaległość.
+    monkeypatch.setattr(uslugi_zaleglosci.jpk_dane,
+        "zbierz",
+        lambda conn, okres: SimpleNamespace(p_51_do_zaplaty=Decimal("230")),
+    )
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS)
+
+    assert wynik.pozycje == ()
+    assert [(n.okres, n.obowiazek) for n in wynik.nie_sprawdzono] == [
+        ("2026-07", "JPK_V7M"),
+        ("2026-07", "wpłata VAT"),
+        ("2026-08", "JPK_V7M"),
+        ("2026-08", "wpłata VAT"),
+        ("2026-09", "JPK_V7M"),
+        ("2026-09", "wpłata VAT"),
+    ]
+    assert all("kwartaln" in n.powod for n in wynik.nie_sprawdzono)
+    assert all(n.powod.startswith(n.obowiazek) for n in wynik.nie_sprawdzono)
+
+
+def test_profil_kwartalny_nie_wylacza_miesiecznych_obowiazkow_kpir(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+    _profil_kwartalny(conn)
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS)
+
+    # DRA i składka zdrowotna to cykl miesięczny niezależnie od częstotliwości JPK.
+    assert ("ZUS DRA", "2026-08") in _klucze(wynik, "złożenie")
+    assert ("Składka zdrowotna", "2026-08") in _klucze(wynik, "wpłata")
+
+
+def _zaliczka_narastajaco(monkeypatch, tabela: dict[str, str]) -> None:
+    """Podstawia podatek narastająco z `tabela` (okres -> kwota, brak = 0).
+    Wpłaty i próg liczy prawdziwa usługa na prawdziwej ewidencji."""
+
+    def dane(cfg, conn, okres):
+        return SimpleNamespace(wynik=SimpleNamespace(skladka_zdrowotna=Decimal("0"),
+                zaliczka_narastajaco=Decimal(tabela.get(okres, "0")),
+            )
+        )
+
+    monkeypatch.setattr(uslugi_zaleglosci.uslugi_podatki, "dane_zaliczki", dane)
+
+
+def _pozycje_zaliczki(wynik: uslugi_zaleglosci.Zaleglosci) -> list[uslugi_zaleglosci.Zaleglosc]:
+    return [z for z in wynik.pozycje if z.obowiazek == "Zaliczka PIT-36L"]
+
+
+def _pozycje_zaliczki_wszystkie(wynik: uslugi_zaleglosci.Zaleglosci,
+) -> list[uslugi_zaleglosci.Zaleglosc]:
+    """Pozycje zaliczki PIT niezależnie od nazwy (bez profilu: „Zaliczka PIT”)."""
+    return [z for z in wynik.pozycje if z.obowiazek.startswith("Zaliczka PIT")]
+
+
+# Art. 44 ust. 15 ustawy o PIT: różnica (podatek narastająco minus zaliczki
+# wpłacone od początku roku) do 1000 zł włącznie nie podlega wpłacie, powyżej
+# — cała różnica. Jedna pozycja na rok, bez podwójnego liczenia.
+DZIS_PO_DWOCH = date(2026, 10, 1)  # po terminie tylko zaliczki za 07 i 08
+
+
+def test_zaliczka_do_1000_zl_narastajaco_nie_jest_zalegla(tmp_path, conn, monkeypatch):
+    cfg = _cfg(tmp_path)
+    _profile_vat_od_wrzesnia(conn)
+    _zaliczka_narastajaco(monkeypatch, {"2026-07": "300", "2026-08": "600", "2026-09": "900"})
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS)
+
+    assert _pozycje_zaliczki(wynik) == []
+
+
+def test_zaliczka_powyzej_1000_zl_narastajaco_to_cala_roznica(tmp_path, conn, monkeypatch):
+    cfg = _cfg(tmp_path)
+    _profile_vat_od_wrzesnia(conn)
+    # 1000 zł w sierpniu to jeszcze brak zaległości (próg włącznie).
+    _zaliczka_narastajaco(monkeypatch, {"2026-07": "500", "2026-08": "1000", "2026-09": "1500"})
+
+    pozycje = _pozycje_zaliczki(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS))
+
+    assert [(z.okres, z.brakuje, z.czego_brak) for z in pozycje] == [
+        ("2026-09", Decimal("1500"), "wpłata")
+    ]
+    assert pozycje[0].termin == date(2026, 10, 20)
+    assert "wplata dodaj --rodzaj zaliczka_pit --okres 2026-09" in pozycje[0].naprawa
+
+
+def test_zaliczka_dwa_miesiace_po_800_to_jedna_pozycja_1600(tmp_path, conn, monkeypatch):
+    cfg = _cfg(tmp_path)
+    _profile_vat_od_wrzesnia(conn)
+    _zaliczka_narastajaco(monkeypatch, {"2026-07": "800", "2026-08": "1600"})
+
+    pozycje = _pozycje_zaliczki(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS_PO_DWOCH))
+
+    assert [(z.okres, z.brakuje) for z in pozycje] == [("2026-08", Decimal("1600"))]
+
+
+def test_zaliczka_ciag_nie_liczy_tej_samej_zlotowki_dwa_razy(tmp_path, conn, monkeypatch):
+    cfg = _cfg(tmp_path)
+    _profile_vat_od_wrzesnia(conn)
+    _zaliczka_narastajaco(monkeypatch, {"2026-07": "800", "2026-08": "1600", "2026-09": "2400"})
+
+    pozycje = _pozycje_zaliczki(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS))
+
+    # Jedna pozycja: okres = początek ciągu, kwota = różnica na ostatni miesiąc.
+    assert [(z.okres, z.brakuje) for z in pozycje] == [("2026-08", Decimal("2400"))]
+    assert pozycje[0].termin == date(2026, 9, 21)
+
+
+def _wplata_zaliczki(conn, dzien: date, okres: str, kwota: str) -> None:
+    wplaty.zapisz(conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+        data_wplaty=dzien,
+        okres=okres,
+        kwota=Decimal(kwota),
+    )
+
+
+def test_zaliczka_wplata_po_terminie_zmniejsza_zaleglosc_ale_jej_nie_zdejmuje(tmp_path, conn, monkeypatch
+):
+    # 21.09 mija termin sierpnia: wpłacie podlegało 1600 zł. Wpłata 700 zł
+    # 25.09 nie cofa obowiązku — zalega 900 zł, mimo że 900 <= 1000.
+    cfg = _cfg(tmp_path)
+    _profile_vat_od_wrzesnia(conn)
+    _zaliczka_narastajaco(monkeypatch, {"2026-07": "800", "2026-08": "1600"})
+    assert _pozycje_zaliczki(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS_PO_DWOCH))
+
+    _wplata_zaliczki(conn, date(2026, 9, 25), "2026-08", "700")
+
+    pozycje = _pozycje_zaliczki(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS_PO_DWOCH))
+    assert [(z.okres, z.brakuje) for z in pozycje] == [("2026-08", Decimal("900"))]
+
+    _wplata_zaliczki(conn, date(2026, 9, 26), "2026-08", "900")
+    assert _pozycje_zaliczki(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS_PO_DWOCH)) == []
+
+
+def test_zaliczka_wplata_przed_terminem_obnizajaca_do_progu_nie_daje_zaleglosci(tmp_path, conn, monkeypatch
+):
+    cfg = _cfg(tmp_path)
+    _profile_vat_od_wrzesnia(conn)
+    _zaliczka_narastajaco(monkeypatch, {"2026-07": "800", "2026-08": "1600"})
+    # Termin sierpnia: 21.09. Wpłata 20.09: na dzień terminu 1600 - 700 = 900.
+    _wplata_zaliczki(conn, date(2026, 9, 20), "2026-08", "700")
+
+    assert _pozycje_zaliczki(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS_PO_DWOCH)) == []
+
+
+def test_zaliczka_strata_w_kolejnym_miesiacu_nie_zdejmuje_wczesniejszej_zaleglosci(tmp_path, conn, monkeypatch
+):
+    # Lipiec: 1500 zł po terminie. W sierpniu strata obniża podatek
+    # narastająco do 800 zł (obowiązku za sierpień nie ma), a zaległość za
+    # lipiec zostaje. Wrzesień znów powyżej progu: dług narastający obejmuje
+    # lipcowy, więc kwota to największa z niewpłaconych, nie ich suma.
+    cfg = _cfg(tmp_path)
+    _profile_vat_od_wrzesnia(conn)
+    _zaliczka_narastajaco(monkeypatch, {"2026-07": "1500", "2026-08": "800", "2026-09": "800"})
+
+    pozycje = _pozycje_zaliczki(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS))
+    assert [(z.okres, z.brakuje, z.termin) for z in pozycje] == [
+        ("2026-07", Decimal("1500"), date(2026, 8, 20))
+    ]
+
+    _zaliczka_narastajaco(monkeypatch, {"2026-07": "1500", "2026-08": "800", "2026-09": "2000"})
+    pozycje = _pozycje_zaliczki(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS))
+    assert [(z.okres, z.brakuje) for z in pozycje] == [("2026-07", Decimal("2000"))]
+
+
+def test_zaliczka_nazwa_zalezy_od_formy_opodatkowania(tmp_path, conn, monkeypatch):
+    cfg = _cfg(tmp_path)
+    _zaliczka_narastajaco(monkeypatch, {"2026-07": "2000"})
+
+    # Bez profilu program nie zgaduje formy.
+    pozycje = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS_PO_DWOCH).pozycje
+    assert [z.obowiazek for z in pozycje if z.okres == "2026-07" and z.brakuje == 2000] == [
+        "Zaliczka PIT"
+    ]
+
+    podatki_profil.zapisz(conn,
+        obowiazuje_od=date(2026, 7, 14),
+        status_vat="niezarejestrowany",
+        forma_opodatkowania="skala",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    pozycje = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS_PO_DWOCH).pozycje
+    assert [z.obowiazek for z in pozycje if z.okres == "2026-07" and z.brakuje == 2000] == [
+        "Zaliczka PIT-36"
+    ]
+
+
+def test_zaliczka_za_grudzien_jest_zalegla_mimo_zlozonego_pit_36l(tmp_path, conn, monkeypatch):
+    # Art. 44 ust. 6 ustawy o PIT: zaliczka za grudzień do 20 stycznia —
+    # złożenie zeznania (art. 45) nie zwalnia z jej wpłaty. Próg z ust. 15
+    # obowiązuje tak samo jak w innych miesiącach.
+    cfg = _cfg(tmp_path)
+    _profile_vat_od_wrzesnia(conn)
+    zlozenia_model.zapisz(conn,
+        kanal="inny",
+        rodzaj="PIT-36L",
+        zlozono="2027-01-15 10:00",
+        status="przyjete",
+        zrodlo="recznie",
+        okres="2026",
+    )
+    _zaliczka_narastajaco(monkeypatch, {"2026-12": "1500"})
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 1, 21))
+
+    pozycja = next(z for z in wynik.pozycje if (z.obowiazek, z.okres) == ("Zaliczka PIT-36L", "2026-12")
+    )
+    assert pozycja.termin == date(2027, 1, 20)
+    assert pozycja.brakuje == Decimal("1500")
+
+    _zaliczka_narastajaco(monkeypatch, {"2026-12": "1000"})
+    assert _pozycje_zaliczki(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 1, 21))
+    ) == []
+
+
+def test_zaliczka_w_roku_po_rozpoczeciu_liczy_sie_jak_w_pierwszym_roku(tmp_path, conn, monkeypatch
+):
+    # `dane_zaliczki` przycina start do stycznia roku okresu (art. 44 ust. 3f
+    # ustawy o PIT), więc bramki roku nie ma: dla 2027 działa ten sam próg
+    # z ust. 15 co dla 2026, jedna pozycja na rok (okres = pierwszy
+    # niewpłacony miesiąc, kwota = największa niewpłacona).
+    cfg = _cfg(tmp_path)
+    _profile_vat_od_wrzesnia(conn)
+    _zaliczka_narastajaco(monkeypatch, {"2027-01": "5000", "2027-02": "6000"})
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 3, 25))
+
+    pozycje = _pozycje_zaliczki(wynik)
+    assert [(z.okres, z.brakuje) for z in pozycje] == [("2027-01", Decimal("6000"))]
+    assert [n for n in wynik.nie_sprawdzono if n.obowiazek == "zaliczka PIT"] == []
+
+
+def test_zaliczka_za_okres_2027_prawdziwy_silnik_liczy_od_stycznia_2027_bez_dochodu_2026(tmp_path, conn, atrapa_2027
+):
+    # Bez monkeypatch `dane_zaliczki`, atrapa stawek 2027 (stawka 20%, składki
+    # społeczne 100 zł/mies., limit odliczenia 250 zł). Przychód 10000 w
+    # 2026-08 i 6000 w 2027-01, żadnych wpłat. Ręcznie:
+    #   2026: dochód 10000 (składki społeczne 2026 = 0), zaliczka 1900 -> pozycja
+    #     2026-08 na 1900 (kontrola, że 2026 liczy się nadal modułem 2026);
+    #   2027-01: dochód od stycznia 6000 - 100 = 5900, zaliczka round(5900 * 0,20)
+    #     = 1180 (bez 2026; z modułem 2026 byłoby 1140, z dochodem 2026 więcej);
+    #   2027-02: dochód 6000 - 200 = 5800, zaliczka 1160 < 1180.
+    # Jedna pozycja na rok: okres = pierwszy niewpłacony miesiąc, kwota =
+    # największa niewpłacona, więc 2027-01 / 1180.
+    cfg = _cfg(tmp_path)
+    _profile_vat_od_wrzesnia(conn)
+    for rok in (2026, 2027):
+        kpir_model.zapisz_remanent_poczatkowy(conn, rok=rok, data_spisu=date(rok, 1, 1), wartosc=Decimal("0")
+        )
+    for miesiac, kwota in (("2026-08", "10000"), ("2027-01", "6000")):
+        kpir_model.zaksieguj_przychod(conn,
+            rok=int(miesiac[:4]),
+            miesiac=miesiac,
+            data_zdarzenia=date.fromisoformat(f"{miesiac}-10"),
+            nip_kontrahenta="1111111111",
+            nazwa_kontrahenta="Gmina Testowa",
+            opis="Faktura testowa",
+            kwota_netto=Decimal(kwota),
+            nip_pracodawcow=[],
+        )
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 3, 25))
+
+    assert [(z.okres, z.brakuje) for z in _pozycje_zaliczki(wynik)] == [
+        ("2026-08", Decimal("1900")),
+        ("2027-01", Decimal("1180")),
+    ]
+    assert [n for n in wynik.nie_sprawdzono if n.obowiazek.endswith("zaliczka PIT")] == []
+
+
+def test_rok_bez_modulu_stawek_to_jedno_nie_sprawdzono_na_rok_a_nie_na_miesiac(tmp_path, conn):
+    # Bez atrapy: modułu `stawki_2027` nie ma, więc zaliczki i składki za
+    # 2027-01..2027-03 nie da się policzyć. Powód jest jeden (brak stawek na
+    # rok), więc jedna pozycja na rok, z pierwszym okresem roku.
+    cfg = _cfg(tmp_path)
+    _profile_vat_od_wrzesnia(conn)
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 4, 25))
+
+    brak = [n for n in wynik.nie_sprawdzono if "BrakStawekDlaRokuError" in n.powod]
+    assert [n.okres for n in brak] == ["2027-01"]
+
+
+# --- brzegi wykrywania zaległej zaliczki PIT -----------
+
+
+def test_zaliczka_wplata_w_dniu_terminu_liczy_sie_w_terminie(tmp_path, conn, monkeypatch):
+    # Termin sierpnia: 21.09.2026. Wpłata 700 zł DOKŁADNIE 21.09 obniża
+    # kwotę na dzień terminu do 900 zł (próg włącznie), więc zaległości nie
+    # ma. Przy `<` zamiast `<=` wpłata liczyłaby się jako spóźniona.
+    cfg = _cfg(tmp_path)
+    _profile_vat_od_wrzesnia(conn)
+    _zaliczka_narastajaco(monkeypatch, {"2026-07": "800", "2026-08": "1600"})
+    _wplata_zaliczki(conn, date(2026, 9, 21), "2026-08", "700")
+
+    assert _pozycje_zaliczki(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS_PO_DWOCH)) == []
+
+
+def test_zaliczka_za_grudzien_wplacona_20_stycznia_jest_w_terminie(tmp_path, conn, monkeypatch):
+    # Termin zaliczki za grudzień 2026: 20.01.2027 (środa). Wpłata 700 zł
+    # tego dnia obniża 1500 zł do 800 zł (próg włącznie) — bez zaległości.
+    cfg = _cfg(tmp_path)
+    _profile_vat_od_wrzesnia(conn)
+    _zaliczka_narastajaco(monkeypatch, {"2026-12": "1500"})
+    _wplata_zaliczki(conn, date(2027, 1, 20), "2026-12", "700")
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 1, 21))
+
+    assert _pozycje_zaliczki(wynik) == []
+
+
+def test_zaliczka_wplata_za_pozniejszy_okres_nie_zmniejsza_zaleglosci_za_wczesniejszy(tmp_path, conn, monkeypatch
+):
+    # Lipiec: 1500 zł po terminie (20.08). Wpłata 1500 zł ZA sierpień nie
+    # jest wpłatą za lipiec, nawet gdy jej data jest wcześniejsza niż termin.
+    cfg = _cfg(tmp_path)
+    _profile_vat_od_wrzesnia(conn)
+    _zaliczka_narastajaco(monkeypatch, {"2026-07": "1500"})
+    _wplata_zaliczki(conn, date(2026, 8, 15), "2026-08", "1500")
+
+    pozycje = _pozycje_zaliczki(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS))
+
+    assert [(z.okres, z.brakuje) for z in pozycje] == [("2026-07", Decimal("1500"))]
+
+
+def test_zaliczka_czesciowa_doplata_przy_dwoch_zaleglych_miesiacach(tmp_path, conn, monkeypatch):
+    # Lipiec 1500 zł, sierpień i wrzesień 3000 zł narastająco, nic nie
+    # wpłacono. Dopłata 500 zł ZA lipiec zmniejsza każdy dług o 500 zł:
+    # pozycja zostaje przy lipcu, a jej kwota to największy dług (2500 zł).
+    cfg = _cfg(tmp_path)
+    _profile_vat_od_wrzesnia(conn)
+    _zaliczka_narastajaco(monkeypatch, {"2026-07": "1500", "2026-08": "3000", "2026-09": "3000"}
+    )
+    assert [
+        (z.okres, z.brakuje)
+        for z in _pozycje_zaliczki(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS))
+    ] == [("2026-07", Decimal("3000"))]
+
+    _wplata_zaliczki(conn, date(2026, 10, 1), "2026-07", "500")
+
+    pozycje = _pozycje_zaliczki(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS))
+    assert [(z.okres, z.brakuje, z.termin) for z in pozycje] == [
+        ("2026-07", Decimal("2500"), date(2026, 8, 20))
+    ]
+
+    # Dopłata reszty lipca zdejmuje lipiec: okres przechodzi na sierpień.
+    _wplata_zaliczki(conn, date(2026, 10, 2), "2026-07", "1000")
+
+    pozycje = _pozycje_zaliczki(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS))
+    assert [(z.okres, z.brakuje, z.termin) for z in pozycje] == [
+        ("2026-08", Decimal("1500"), date(2026, 9, 21))
+    ]
+
+
+def test_zaliczka_prawdziwy_silnik_bez_wplat_jest_pozycja_a_wplaty_z_silnika_ja_zdejmuja(tmp_path, conn
+):
+    # Bez monkeypatch `dane_zaliczki`: prawdziwe dokumenty KPiR i wpłaty w
+    # wysokości `zaliczka_biezaca` z silnika, miesiąc po miesiącu.
+    cfg = _cfg(tmp_path)
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    for miesiac, dzien in (("2026-08", date(2026, 8, 20)), ("2026-09", date(2026, 9, 15))):
+        kpir_model.zaksieguj_przychod(conn,
+            rok=2026,
+            miesiac=miesiac,
+            data_zdarzenia=dzien,
+            nip_kontrahenta="1111111111",
+            nazwa_kontrahenta="Gmina Testowa",
+            opis="Faktura testowa",
+            kwota_netto=Decimal("10000.33"),
+            nip_pracodawcow=[],
+        )
+    narastajaco_wrzesien = uslugi_podatki.dane_zaliczki(cfg, conn, "2026-09").wynik.zaliczka_narastajaco
+    assert narastajaco_wrzesien > Decimal("1000")
+
+    przed = _pozycje_zaliczki_wszystkie(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS))
+
+    # Sierpień: na dzień terminu (21.09) podatek narastająco > 1000 zł.
+    assert [(z.okres, z.brakuje) for z in przed] == [("2026-08", narastajaco_wrzesien)]
+
+    for okres, dzien in (("2026-07", date(2026, 8, 15)),
+        ("2026-08", date(2026, 9, 15)),
+        ("2026-09", date(2026, 10, 15)),
+    ):
+        biezaca = uslugi_podatki.dane_zaliczki(cfg, conn, okres).wynik.zaliczka_biezaca
+        if biezaca > 0:
+            _wplata_zaliczki(conn, dzien, okres, str(biezaca))
+
+    po = _pozycje_zaliczki_wszystkie(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS))
+    assert po == []
+
+
+# --- zeznanie roczne PIT-36L ---------------------------
+
+
+def _zeznania_pit36l(wynik: uslugi_zaleglosci.Zaleglosci) -> list[uslugi_zaleglosci.Zaleglosc]:
+    return [z for z in wynik.pozycje if z.obowiazek == "Zeznanie PIT-36L"]
+
+
+def _profil_skala_od_poczatku(conn: sqlite3.Connection) -> None:
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 7, 14),
+        status_vat="niezarejestrowany",
+        forma_opodatkowania="skala",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+
+
+def test_zeznanie_pit36l_za_2026_po_30_kwietnia_jest_zalegle_a_zlozenie_je_zdejmuje(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+    _profile_vat_od_wrzesnia(conn)  # forma „liniowy”
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 5, 1))
+
+    pozycje = _zeznania_pit36l(wynik)
+    assert [(z.okres, z.czego_brak, z.termin, z.brakuje) for z in pozycje] == [
+        ("2026", "złożenie", date(2027, 4, 30), None)
+    ]
+    assert "zlozenia dodaj" in pozycje[0].naprawa and "--rodzaj PIT-36L" in pozycje[0].naprawa
+
+    zlozenia_model.zapisz(
+        conn,
+        kanal="inny",
+        rodzaj="PIT-36L",
+        zlozono="2027-04-20 10:00",
+        status="przyjete",
+        zrodlo="recznie",
+        okres="2026",
+    )
+    assert _zeznania_pit36l(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 5, 1))) == []
+
+
+def test_zeznanie_pit36l_odrzucone_nie_zdejmuje_zaleglosci(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+    _profile_vat_od_wrzesnia(conn)
+    zlozenia_model.zapisz(
+        conn,
+        kanal="edeklaracje",
+        rodzaj="PIT-36L",
+        zlozono="2027-04-20 10:00",
+        status="odrzucone",
+        zrodlo="program",
+        okres="2026",
+    )
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 5, 1))
+
+    assert [z.okres for z in _zeznania_pit36l(wynik)] == ["2026"]
+
+
+def test_zeznanie_pit36l_w_dniu_terminu_nie_jest_zalegle(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+    _profile_vat_od_wrzesnia(conn)
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 4, 30))
+
+    assert _zeznania_pit36l(wynik) == []
+
+
+def test_zeznanie_pit36l_skala_podatkowa_nie_daje_pozycji(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+    _profil_skala_od_poczatku(conn)
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 5, 1))
+
+    assert _zeznania_pit36l(wynik) == []
+    assert [n for n in wynik.nie_sprawdzono if n.obowiazek == "zeznanie PIT-36L"] == []
+
+
+def test_zeznanie_pit36l_bez_profilu_to_nie_sprawdzono_a_nie_zaleglosc(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 5, 1))
+
+    assert _zeznania_pit36l(wynik) == []
+    assert [(n.okres, n.obowiazek) for n in wynik.nie_sprawdzono if n.obowiazek == "zeznanie PIT-36L"] == [
+        ("2026", "zeznanie PIT-36L")
+    ]
+
+
+def test_zeznanie_pit36l_za_2025_nie_daje_pozycji(tmp_path, conn):
+    # Działalność od 2025, forma liniowa: pierwszy rok zeznania to 2026, więc
+    # za 2025 (termin 30.04.2026) program niczego nie zgłasza.
+    cfg = _cfg(tmp_path)
+    cfg.dane_surowe["dzialalnosc"]["data_rozpoczecia"] = date(2025, 3, 1)
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2025, 3, 1),
+        status_vat="niezarejestrowany",
+        forma_opodatkowania="liniowy",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 6, 1))
+
+    assert _zeznania_pit36l(wynik) == []
+    assert [n for n in wynik.nie_sprawdzono if n.obowiazek == "zeznanie PIT-36L"] == []
+
+
+def test_zeznanie_pit36l_termin_w_niedziele_przesuwa_sie_na_dzien_roboczy(tmp_path, conn):
+    # 30.04.2028 to niedziela, 1.05 to święto, więc termin efektywny to wtorek
+    # 02.05.2028.
+    cfg = _cfg(tmp_path)
+    _profile_vat_od_wrzesnia(conn)
+    zlozenia_model.zapisz(
+        conn,
+        kanal="inny",
+        rodzaj="PIT-36L",
+        zlozono="2027-04-10 10:00",
+        status="przyjete",
+        zrodlo="recznie",
+        okres="2026",
+    )
+
+    po_dniu_ustawowym = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2028, 5, 1))
+    assert _zeznania_pit36l(po_dniu_ustawowym) == []
+    po_terminie = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2028, 5, 3))
+    pozycje = _zeznania_pit36l(po_terminie)
+    assert [(z.okres, z.termin, z.termin_ustawowy) for z in pozycje] == [
+        ("2027", date(2028, 5, 2), date(2028, 4, 30))
+    ]
+
+
+def test_zeznanie_pit36l_status_wyslane_zdejmuje_zaleglosc(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+    _profile_vat_od_wrzesnia(conn)
+    zlozenia_model.zapisz(
+        conn,
+        kanal="inny",
+        rodzaj="PIT-36L",
+        zlozono="2027-04-20 10:00",
+        status="wyslane",
+        zrodlo="recznie",
+        okres="2026",
+    )
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 5, 1))
+
+    assert _zeznania_pit36l(wynik) == []
+
+
+@pytest.mark.parametrize("rodzaj", ["pit-36l", "PIT 36L", " Pit36L "])
+def test_zeznanie_pit36l_rodzaj_w_innej_pisowni_zdejmuje_zaleglosc(tmp_path, conn, rodzaj):
+    cfg = _cfg(tmp_path)
+    _profile_vat_od_wrzesnia(conn)
+    zlozenia_model.zapisz(
+        conn,
+        kanal="inny",
+        rodzaj=rodzaj,
+        zlozono="2027-04-20 10:00",
+        status="przyjete",
+        zrodlo="recznie",
+        okres="2026",
+    )
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 5, 1))
+
+    assert _zeznania_pit36l(wynik) == []
+
+
+def test_zeznanie_pit36l_liniowy_2026_a_skala_od_2027_daje_zaleglosc_tylko_za_2026(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+    wspolne = dict(
+        status_vat="niezarejestrowany",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 7, 14),
+        obowiazuje_do=date(2026, 12, 31),
+        forma_opodatkowania="liniowy",
+        **wspolne,
+    )
+    podatki_profil.zapisz(
+        conn, obowiazuje_od=date(2027, 1, 1), forma_opodatkowania="skala", **wspolne
+    )
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2028, 5, 15))
+
+    assert [z.okres for z in _zeznania_pit36l(wynik)] == ["2026"]
+
+
+def test_zeznanie_pit36l_start_w_trakcie_roku_podaje_date_w_nie_sprawdzono(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 5, 1))
+
+    tresc = [n.powod for n in wynik.nie_sprawdzono if n.obowiazek == "zeznanie PIT-36L"]
+    assert len(tresc) == 1 and "14.07.2026" in tresc[0]
+    assert "pierwszego dnia roku albo działalności" in tresc[0]

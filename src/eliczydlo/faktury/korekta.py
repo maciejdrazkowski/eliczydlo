@@ -1,0 +1,159 @@
+"""Treść faktury korygującej sprzedaży FA(3) (`RodzajFaktury=KOR`).
+
+Budowa `DaneFaktury` korekty z faktury korygowanej należy do `faktury/**`
+(reguła 19 testu architektury: dane faktury konstruuje wyłącznie
+`faktury/**` i `klienci/formularze_faktury.py`). Warstwa usług
+(`uslugi.faktury.koryguj_i_zaksieguj`) dokłada sprawdzenia, które
+wymagają bazy — status w KSeF, wcześniejsze korekty, zamknięty miesiąc,
+wysłany JPK — i woła tę funkcję przed rezerwacją numeru (reguła 8).
+
+Zakres: korekta WARTOŚCI pozycji (nowa wartość netto przy tej samej
+ilości, jednostce, nazwie i stawce) — przypadek błędnej ceny. Wiersze
+metodą „przed i po" (`faktury.fa3._korekta`).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import replace
+from datetime import date
+from decimal import Decimal
+from typing import Callable
+
+from eliczydlo.faktury.model import DaneFaktury, DaneKorekty, PozycjaFaktury, TypKorekty
+
+_GROSZ = Decimal("0.01")
+#: `P_9A` (cena jednostkowa netto) to `TKwotowy2` — 8 miejsc po przecinku.
+_DOKLADNOSC_CENY = Decimal("0.00000001")
+
+
+class KorektaNiedozwolonaError(RuntimeError):
+    """Faktury korygującej nie wolno wystawić — odmowa PRZED rezerwacją
+    numeru FK i przed wysyłką do KSeF (reguła twarda 8).
+
+    Każdy powód tej odmowy jest stanem, który po wysyłce zostawiłby w
+    KSeF korektę bez wpisu w księdze albo korektę policzoną od czegoś
+    innego niż dokument w rejestrze krajowym."""
+
+
+def _pozycje(korygowana: DaneFaktury, nowe_netto: Mapping[int, Decimal]) -> tuple[PozycjaFaktury, ...]:
+    if any(p.zalacznik_15 for p in korygowana.pozycje):
+        raise KorektaNiedozwolonaError(
+            f"Faktura {korygowana.numer} ma pozycje z załącznika nr 15 (MPP). Korekty "
+            "takiej faktury program jeszcze nie wystawia — próg MPP dla korekty "
+            "(P_18A) wymaga osobnej decyzji."
+        )
+    if not nowe_netto:
+        raise KorektaNiedozwolonaError("Podaj co najmniej jedną pozycję do korekty (LP:NETTO).")
+    pozycje: list[PozycjaFaktury] = []
+    for lp in sorted(nowe_netto):
+        if not 1 <= lp <= len(korygowana.pozycje):
+            raise KorektaNiedozwolonaError(
+                f"Faktura {korygowana.numer} nie ma pozycji {lp} "
+                f"(ma {len(korygowana.pozycje)})."
+            )
+        przed = korygowana.pozycje[lp - 1]
+        netto = nowe_netto[lp]
+        if netto < 0 or netto != netto.quantize(_GROSZ):
+            raise KorektaNiedozwolonaError(
+                f"Nowa wartość netto pozycji {lp} ({netto}) musi być nieujemną kwotą "
+                "z co najwyżej dwoma miejscami po przecinku."
+            )
+        if netto == przed.wartosc_netto:
+            raise KorektaNiedozwolonaError(
+                f"Pozycja {lp} ma już wartość netto {netto} — nie ma czego korygować."
+            )
+        cena = netto / przed.ilosc
+        po = replace(przed, cena_netto=cena)
+        if cena != cena.quantize(_DOKLADNOSC_CENY) or po.wartosc_netto != netto:
+            raise KorektaNiedozwolonaError(
+                f"Wartości netto {netto} pozycji {lp} nie da się zapisać ceną jednostkową "
+                f"przy ilości {przed.ilosc} (cena musi mieć najwyżej 8 miejsc po "
+                "przecinku i dać dokładnie tę wartość). Podaj inną wartość."
+            )
+        pozycje.extend((replace(przed, stan_przed=True), po))
+    return tuple(pozycje)
+
+
+def przygotuj_korekte(
+    korygowana: DaneFaktury,
+    *,
+    nr_ksef_korygowanej: str,
+    nowe_netto: Mapping[int, Decimal],
+    przyczyna: str,
+    typ_korekty: int,
+    data_wystawienia: date,
+    termin_platnosci: date | None,
+) -> Callable[[str], DaneFaktury]:
+    """Sprawdza treść korekty i zwraca `zbuduj_dane(numer)` dla
+    `faktury.wystaw.wystaw(..., seria="FK")`.
+
+    `korygowana` — treść faktury korygowanej odtworzona z jej XML i
+    potwierdzona bajt w bajt (`faktury.odtworz`). Strony, miejsce
+    wystawienia, data sprzedaży, tryb VAT i znacznik usługi budowlanej
+    przechodzą z niej bez zmian: korekta dotyczy tej samej transakcji.
+    `nowe_netto` — nowa wartość netto pozycji po numerze `NrWierszaFa`.
+
+    Typ korekty: 1 albo 2. Dla 3 („data inna") FA(3) nie niesie daty, a
+    program nie zgaduje (reguła 5)."""
+    if korygowana.korekta is not None:
+        raise KorektaNiedozwolonaError(
+            f"{korygowana.numer} jest fakturą korygującą. Korekty korekty program nie "
+            "wystawia — koryguje się fakturę podstawową."
+        )
+    if not przyczyna.strip():
+        raise KorektaNiedozwolonaError("Podaj przyczynę korekty (PrzyczynaKorekty w FA(3)).")
+    if typ_korekty not in (1, 2):
+        raise KorektaNiedozwolonaError(
+            f"TypKorekty={typ_korekty} nie jest obsługiwany — dopuszczone: 1 (w dacie "
+            "ujęcia faktury pierwotnej) i 2 (w dacie wystawienia korekty)."
+        )
+    typ: TypKorekty = 1 if typ_korekty == 1 else 2
+    if data_wystawienia < korygowana.data_wystawienia:
+        raise KorektaNiedozwolonaError(
+            f"Data wystawienia korekty {data_wystawienia.isoformat()} jest wcześniejsza "
+            f"niż data wystawienia faktury korygowanej "
+            f"{korygowana.data_wystawienia.isoformat()}."
+        )
+    if termin_platnosci is not None and termin_platnosci < data_wystawienia:
+        raise KorektaNiedozwolonaError(
+            f"Termin płatności {termin_platnosci.isoformat()} jest wcześniejszy niż data "
+            f"wystawienia korekty {data_wystawienia.isoformat()}."
+        )
+    pozycje = _pozycje(korygowana, nowe_netto)
+    if typ == 1 and any(
+        nowe_netto[lp] < korygowana.pozycje[lp - 1].wartosc_netto for lp in nowe_netto
+    ):
+        raise KorektaNiedozwolonaError(
+            "Korekta obniżająca wartość pozycji nie może mieć TypKorekty=1 (skutek w "
+            "dacie faktury pierwotnej): obniżenie podstawy rozlicza się za okres "
+            "przesłania korekty do KSeF (art. 29a ust. 13 ustawy o VAT). Użyj "
+            "TypKorekty=2."
+        )
+    try:
+        korekta = DaneKorekty(
+            przyczyna=przyczyna.strip(),
+            typ=typ,
+            data_wystawienia_korygowanej=korygowana.data_wystawienia,
+            numer_korygowanej=korygowana.numer,
+            nr_ksef_korygowanej=nr_ksef_korygowanej,
+        )
+    except ValueError as blad:
+        raise KorektaNiedozwolonaError(str(blad)) from blad
+
+    def zbuduj_dane(numer: str) -> DaneFaktury:
+        return DaneFaktury(
+            numer=numer,
+            data_wystawienia=data_wystawienia,
+            data_sprzedazy=korygowana.data_sprzedazy,
+            miejsce_wystawienia=korygowana.miejsce_wystawienia,
+            sprzedawca=korygowana.sprzedawca,
+            nabywca=korygowana.nabywca,
+            tryb_vat=korygowana.tryb_vat,
+            pozycje=pozycje,
+            termin_platnosci=termin_platnosci,
+            usluga_budowlana=korygowana.usluga_budowlana,
+            korekta=korekta,
+        )
+
+    return zbuduj_dane

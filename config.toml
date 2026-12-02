@@ -1,0 +1,161 @@
+# Przykładowa konfiguracja programu księgowego (dane fikcyjne).
+# Nic tu nie jest sekretem — ścieżki i identyfikatory publiczne.
+# Sekrety (certyfikaty, tokeny) leżą poza repo — patrz sekcja [sekrety].
+
+[firma]
+nazwa = "kowalski.example Jan Kowalski"
+nip = "1122003017"
+regon = "112200301"
+pkd = "43.12.Z"
+# Forma prawna podmiotu — "jdg" albo "sp_zoo".
+# Od niej zależy, czy podmiot prowadzi KPiR czy pełne księgi rachunkowe.
+# Wartość jest tożsamością podmiotu, nie ustawieniem: nowa forma prawna to
+# nowy podmiot, nowa baza i nowy wpis w rejestrze. Brak wartości to odmowa
+# z instrukcją, nie domyślne "jdg" — patrz core.config.forma_prawna.
+forma_prawna = "jdg"
+# Adres siedziby działalności — używany w JPK_PKPiR (K_5B) dla wierszy
+# księgi BEZ kontrahenta: remanent, odpis amortyzacyjny, koszty B+R
+# DO
+# UZUPEŁNIENIA — core.config odmawia zwrócić wartość dopóki puste.
+adres = "ul. Przykładowa 1, 00-001 Warszawa"
+
+[faktura]
+# Szata graficzna PDF faktury (faktury.wizualizacja.marka_z_konfiguracji).
+# Ścieżki względem katalogu tego pliku; obrazy NIE są w gicie
+# (.gitignore: *.png) — leżą w marka/ obok configu, na serwerze w /var/lib/eliczydlo/marka/.
+logo = "marka/logo.png"               # logo firmy
+znak_wodny = "marka/znak-wodny.png"   # blady znak wodny
+kolory = ["#1F4E79", "#2E86C1"]       # gradient paska i pola „Do zapłaty”
+kontakt = ["tel. 500 100 200", "kontakt@kowalski.example", "www.kowalski.example"]
+
+[podatnik]
+# Dane osoby fizycznej prowadzącej działalność — wymagane w Podmiot1/
+# OsobaFizyczna JPK_V7M (schemat.xsd:
+# etd:TIdentyfikatorOsobyFizycznej2 + TPodmiotDowolnyBezAdresu). Imię i
+# nazwisko znane wprost z [firma] nazwa powyżej — NIE są placeholderem.
+imie = "Jan"
+nazwisko = "Kowalski"
+# DO UZUPEŁNIENIA — dane osobowe, których program nie zgaduje (analogicznie
+# do [jpk] kwota_przychodu_2024 niżej). core.config odmawia zwrócić wartość
+# dopóki pole jest puste.
+data_urodzenia = 1990-01-01
+email = "jan@kowalski.example"
+# Adres zamieszkania: adres podatnika w PIT-36L i płatnika w DRA. core.config odmawia, dopóki puste.
+adres_zamieszkania = "ul. Przykładowa 1, 00-001 Warszawa"
+
+[dzialalnosc]
+# Data rozpoczęcia działalności (CEIDG). Wyznacza datę remanentu początkowego (pozycja 1 KPiR)
+# i początek okresu pobierania faktur zakupowych z KSeF.
+data_rozpoczecia = 2026-07-14
+# Czy wystawiono już pierwszą fakturę sprzedaży (numeracja FV/rok/nn).
+pierwsza_sprzedaz_wystawiona = false
+# Klienci wyłącznie firmy i instytucje publiczne. Bez kasy fiskalnej, bez oznaczeń RO/FP w JPK_V7M.
+# Pierwsza sprzedaż do osoby prywatnej wymaga decyzji PRZED wykonaniem usługi
+# (patrz src/eliczydlo/faktury/README.md).
+model_sprzedazy = "B2B_B2G"
+# Status VAT podmiotu: "niezarejestrowany" albo "czynny". Zmień na "czynny" dopiero po faktycznym
+# przyjęciu zgłoszenia VAT-R przez urząd.
+status_vat = "czynny"
+
+[sciezki]
+# Wszystkie ścieżki względne wobec katalogu głównego repo.
+baza_danych = "dane/eliczydlo.db"
+eksport = "dane/eksport"
+biezace = "20_BIEZACE"
+# NADPISANIE, nie wymóg: bez tego wpisu `core.config.
+# Konfiguracja.sciezka("xsd")` i tak zwróciłaby działający katalog —
+# spakowane schemy wewnątrz pakietu, `eliczydlo/core/schematy_xsd/`
+# (`core.config.SCHEMATY_XSD_DOMYSLNE`). Wpis tu obecny ZAWSZE wygrywa
+# nad tą wartością domyślną — celowo, żeby ten sam mechanizm, którego
+# właściciel użyje za rok do podstawienia nowszego schematu od
+# Ministerstwa Finansów (bez czekania na nową wersję programu), był
+# ćwiczony już dziś, w repo źródłowym, a nie tylko udokumentowany.
+xsd = "src/eliczydlo/core/schematy_xsd"
+
+[baza]
+# Czy okno i CLI migrują bazę przy otwarciu (wymagany klucz,
+# brak = odmowa). Laptop: `true`. Serwer: `false`, migruje tylko
+# `eliczydlo serwis migruj`.
+migracja_przy_starcie = true
+
+[sekrety]
+# Katalog poza repozytorium (sekrety nigdy w repo).
+katalog = "C:\\Users\\uzytkownik\\.eliczydlo"
+# Źródło sekretów, klucz wymagany (brak = odmowa). "dpapi" to Windows
+# (hasło .p12 zaszyfrowane DPAPI), serwer ma "systemd-credentials".
+zrodlo = "dpapi"
+
+[harmonogram]
+# System zadań okresowych, klucz wymagany (brak = odmowa). "schtasks" to
+# Harmonogram zadań Windows na Windows, serwer ma "systemd".
+system = "schtasks"
+
+[ksef]
+# Domyślnie środowisko testowe — przełącznik jawny w każdej komendzie.
+srodowisko_domyslne = "test"
+
+[ksef.srodowiska.test]
+# "ksef-test.mf.gov.pl" jest nazwą środowiska (dokumentacja), NIE hostem
+# API — host zweryfikowany pomiarem i dokumentacją `CIRFMF/ksef-api/srodowiska.md`.
+base_url = "https://api-test.ksef.mf.gov.pl/api/v2"
+
+[ksef.srodowiska.prod]
+# Analogicznie: host produkcyjny wg CIRFMF/ksef-api/srodowiska.md.
+# NIEPRZETESTOWANY — produkcja jest zablokowana do czasu certyfikatu KSeF.
+base_url = "https://api.ksef.mf.gov.pl/api/v2"
+
+[backup]
+# Backup, trzy zasady nienegocjowalne:
+# 1. Żywy plik dane/eliczydlo.db NIGDY nie jest synchronizowany bezpośrednio przez klienta chmury.
+#    Do celu idą wyłącznie zrzuty zrobione `VACUUM INTO`/`.backup` (core/backup.py) oraz eksporty
+#    tekstowe z dane/eksport/ — nigdy plik otwarty przez program.
+# 2. Zrzut jest szyfrowany po stronie klienta PRZED wysłaniem do celu (dane finansowe i osobowe).
+#    Transport: rclone. Szyfrowanie: remote rclone typu `crypt` nałożony na `sciezka` poniżej. Remote
+#    nie jest tworzony automatycznie (hasło crypt nie przechodzi przez ten program) — patrz
+#    src/eliczydlo/core/README.md, sekcja "Konfiguracja crypt". Dopóki `rclone_remote_crypt` nie
+#    istnieje w `rclone listremotes`, core.backup.wyslij_do_celow odmawia wysyłki.
+# 3. `cele` to lista — dołożenie drugiego celu (drugi dysk, inna chmura) jest zmianą konfiguracji, nie kodu.
+zrzuty_katalog_lokalny = "dane/backup"  # poza gitem (.gitignore: dane/backup/)
+rclone_exe = "rclone"  # w PATH
+rclone_remote_crypt = "gdrive-crypt"  # remote crypt nakładany na gdrive:Firma/Eliczydlo-backup — zakładany ręcznie, patrz core/README.md
+
+[[backup.cele]]
+nazwa = "google-drive"
+typ = "cloud"
+sciezka = "gdrive-crypt:"  # root remote'u crypt — realny katalog docelowy jest ukryty w konfiguracji remote'u crypt (utworzonej ręcznie), nie tutaj
+szyfrowanie_wymagane = true
+aktywny = true  # wysyłka zablokowana, dopóki rclone_remote_crypt nie istnieje (core.backup._upewnij_remote_crypt_gotowy)
+
+[podatki]
+# Art. 9a ust. 3 ustawy o PIT: przychód ze świadczenia usług na rzecz obecnego lub byłego pracodawcy,
+# pokrywających się z czynnościami z umowy o pracę, odbiera prawo do liniowego za cały rok wstecz.
+# Lista NIP-ów obecnego i byłych (z tego samego roku) pracodawców podatnika: core.stop_9a wymaga jej
+# sprawdzenia i wymuszonego potwierdzenia przy księgowaniu faktury sprzedaży na taki NIP.
+nip_pracodawcow = []
+
+[jpk]
+# Kwota przychodu z zeznania PIT za 2024 r. — dane autoryzujące do bramki JPK_V7M (autoryzacja bez
+# profilu zaufanego i certyfikatu). Pusty string = jawnie nieustalona; core.config odmawia zwrócić
+# wartość, dopóki pole nie zostanie wypełnione. Wartość poniżej jest fikcyjna.
+kwota_przychodu_2024 = "24500.00"
+# Kod właściwego urzędu skarbowego (Naglowek/KodUrzedu w JPK_V7M); lista w KodyUrzedowSkarbowych_v8-0E.xsd.
+# core.config odmawia zwrócić wartość, dopóki pole jest puste.
+kod_urzedu_skarbowego = "0202"
+# Token dostępowy do e-bramki JPK_VAT (e-Urząd Skarbowy) — SEKRET, NIE
+# wpisywać tutaj. Żyje w `secrets.toml` w katalogu [sekrety].katalog
+# Ważność tokenu
+# ograniczona (rzędu 90 dni) — data wygenerowania obok
+# tokenu w secrets.toml.
+
+[jpk.bramka]
+# Adres e-bramki JPK_VAT — NIEZWERYFIKOWANY wprost z dokumentacją MF
+# (klient budowany i testowany na atrapie transportu,
+# nie na produkcji — patrz src/eliczydlo/jpk/bramka.py, docstring
+# `wyslij()`). DO POTWIERDZENIA przed pierwszą realną wysyłką — ten sam
+# rodzaj bramki decyzyjnej co spike XAdES w.
+base_url_test = "https://bramka-test.jpk.mf.gov.pl/api"  # NIEZWERYFIKOWANY
+base_url_prod = "https://bramka.jpk.mf.gov.pl/api"  # NIEZWERYFIKOWANY
+
+[tryb]
+# Baza pracuje na serwerze (adres fikcyjny).
+przeniesiono_na = "https://eliczydlo.kowalski.example"

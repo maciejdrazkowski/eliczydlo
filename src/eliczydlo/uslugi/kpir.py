@@ -1,0 +1,879 @@
+"""Kompozycje KPIR + eksport audytowy (przeniesione z
+`eliczydlo/__main__.py`) — cztery z sześciu miejsc, które dotąd
+wołały `_eksportuj_po_zmianie` bezpośrednio z funkcji CLI.
+
+Każda funkcja tego modułu robi DOKŁADNIE to, co robiła odpowiadająca
+funkcja CLI przed: woła funkcję domenową (`kpir.model`,
+`kpir.zamkniecie`, `rejestr_vat.model`), a po udanej mutacji —
+`uslugi.eksport.eksportuj_po_zmianie`. Wyjątki domenowe (np.
+`RemanentWymaganyError`, `MiesiacZamknietyError`, `stop_9a.
+RyzykoUtratyLiniowegoError`) propagują się bez zmiany typu — CLI (i
+przyszłe GUI) łapie je i decyduje, jak pokazać."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+from eliczydlo.core import dziennik
+from eliczydlo.core.config import Konfiguracja, KonfiguracjaError
+from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.transakcja import transakcja
+from eliczydlo.kpir import eksport as kpir_eksport
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
+from eliczydlo.kpir import stan as kpir_stan
+from eliczydlo.kpir import wydruk as kpir_wydruk
+from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
+from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
+from eliczydlo.rejestr_vat import model as rv_model
+from eliczydlo.rejestr_vat.model import PrawoDoOdliczenia
+from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
+from eliczydlo.uslugi.wejscie import operacja
+
+#: Rodzaj księgi, o którym mówi CAŁY ten moduł. Pytanie idzie o
+#: `cfg.rodzaj_ksiegi`, nie o `cfg.forma_prawna` — czyli o odpowiedź
+#: WYPROWADZONĄ z formy prawnej (`core.config.RODZAJ_KSIEGI`), dokładnie
+#: tak jak w lustrzanym `uslugi.ksiegi_dokumenty
+#: .RODZAJ_KSIEGI_DEKRETOWANEJ`. Dzięki temu dopisanie trzeciej formy
+#: prawnej prowadzącej KPiR nie wymaga zmiany ani jednej linii tutaj.
+RODZAJ_KSIEGI_PODATKOWEJ = "kpir"
+
+
+class FormaPrawnaBezKpirError(KonfiguracjaError):
+    """Podmiot nie prowadzi KPiR — nie ma księgi, do której miałby trafić
+    wpis, ani dochodu, od którego liczyłoby się PIT."""
+
+
+def wymagaj_kpir(cfg: Konfiguracja) -> None:
+    """Odmawia toru KPiR podmiotowi, który prowadzi księgi rachunkowe.
+
+    Lustro `uslugi.ksiegi_dokumenty.wymagaj_ksiegi_handlowe` — ta sama
+    para: tam odmowa dekretacji podmiotowi bez ksiąg, tu odmowa KPiR
+    (i podatku dochodowego osoby fizycznej) podmiotowi bez KPiR.
+
+    To jest CAŁE rozgałęzienie po formie prawnej w tym torze. Nie ma go
+    w `kpir/**` ani w `podatki/**`: granicy pilnuje
+    `tests/test_uslugi_ksiegi_dokumenty.test_moduly_domenowe_nie_pytaja_
+    o_forme_prawna`, który czyta TEKST tych plików i czerwieni się od
+    samego napisu `rodzaj_ksiegi`. Wołającym jest punkt wejścia —
+    dyspozytor `__main__.py` — bo to on wie, które polecenie należy do
+    którego toru, a moduł domenowy nie ma prawa tego wiedzieć.
+
+    Odmowa pada PRZED otwarciem bazy (patrz `__main__._brama_rodzaju_
+    ksiegi`), więc podmiot na księgach handlowych nie dostaje ani
+    migracji, ani wpisu KPiR — błąd brzmiał dokładnie
+    odwrotnie: `kpir remanent --spis-pusty` na spółce kończyło się kodem
+    0 i pozycją 1 KPiR w bazie sp. z o.o."""
+    if cfg.rodzaj_ksiegi == RODZAJ_KSIEGI_PODATKOWEJ:
+        return
+    raise FormaPrawnaBezKpirError(
+        f"Podmiot o forma_prawna = {cfg.forma_prawna!r} prowadzi "
+        f"{cfg.rodzaj_ksiegi!r}, a nie podatkową księgę przychodów i "
+        "rozchodów — nie ma księgi, w której miałby powstać ten wpis, ani "
+        "dochodu osoby fizycznej, od którego liczyłoby się PIT.\n"
+        "CO ZROBIĆ: fakturę spółki dekretuje `ksiegi dekret sprzedaz` albo "
+        "`ksiegi dekret zakup` (w oknie: przycisk „Zadekretuj”), dekret "
+        "ręczny zapisuje `ksiegi dekret ksieguj`, a stan ksiąg czyta "
+        "`ksiegi obroty` i `ksiegi ksiega`. Forma prawna jest tożsamością "
+        "podmiotu i nie zmienia się przełącznikiem — jednoosobowa "
+        "działalność to osobny podmiot, założony `podmiot zaloz --forma jdg`."
+    )
+
+
+class BladRejestruVATError(ValueError):
+    """Owija `ValueError` zgłoszony przez `rejestr_vat.model.zasilanie_zakup`
+    — pozwala CLI odróżnić błąd zasilenia rejestru VAT od błędu
+    księgowania w KPIR bez zgadywania
+    po treści wyjątku."""
+
+
+@dataclass(frozen=True)
+class WynikRemanentu:
+    wpis_id: int
+    eksport: list[Path]
+    #: — zgodność z `remanent(rok-1, 'koncowy')`. Nigdy nie blokuje
+    #: zapisu (patrz `kpir.model.CiaglaoscRemanentow`); wołający (CLI,
+    #: przyszłe GUI) decyduje, czy i jak pokazać `stan == 'niezgodne'`.
+    ciaglosc: kpir_model.CiaglaoscRemanentow
+
+
+def zapisz_remanent_i_eksportuj(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    data_spisu: date,
+    wartosc: Decimal,
+    sciezka_dokumentu: str | None = None,
+    #: `None` (domyślne) — wołający nie podał pozycji przy tym
+    # wywołaniu, `kpir.model.zapisz_pozycje_remanentu` nic nie sprawdza.
+    # Odmowa zapisu remanentu BEZ pozycji jest zadaniem PUNKTU WEJŚCIA
+    # (ekran, CLI), nie tej funkcji — patrz docstring `zapisz_pozycje_
+    # remanentu`.
+    pozycje: list[kpir_model.PozycjaRemanentu] | None = None,
+) -> WynikRemanentu:
+    wymagaj_kpir(cfg)
+    with operacja(conn, kontekst):
+        wpis_id = kpir_model.zapisz_remanent_poczatkowy(
+            conn,
+            rok=rok,
+            data_spisu=data_spisu,
+            wartosc=wartosc,
+            sciezka_dokumentu=sciezka_dokumentu,
+            pierwszy_rok_dzialalnosci=cfg.data_rozpoczecia.year,
+            pozycje=pozycje,
+        )
+        # Zapisany wyżej wpis mógł już zostawić ślad w dzienniku (,
+        # wewnątrz `zapisz_remanent_poczatkowy`) — to drugie wywołanie
+        # jest czystym odczytem (bez efektów ubocznych), tylko po to, żeby
+        # CLI/GUI dostały ten sam wynik bez ponownego odpytywania bazy.
+        ciaglosc = kpir_model.sprawdz_ciaglosc_remanentow(
+            conn, rok, pierwszy_rok_dzialalnosci=cfg.data_rozpoczecia.year
+        )
+        eksport = eksportuj_po_zmianie(cfg, conn, rok)
+        return WynikRemanentu(wpis_id=wpis_id, eksport=eksport, ciaglosc=ciaglosc)
+
+
+@dataclass(frozen=True)
+class WynikZaksiegowaniaZakupu:
+    #: `None`, jeśli faktura została odfiltrowana (sprzedawca testowy
+    #: api-test) — wtedy `rejestr_vat_id` i `eksport` też puste, bo
+    #: żadna mutacja się nie wydarzyła.
+    wpis_id: int | None
+    rejestr_vat_id: int | None
+    eksport: list[Path]
+
+
+def zaksieguj_zakup_i_eksportuj(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_zakupu_id: int,
+    *,
+    kontekst: Kontekst,
+    miesiac: str,
+    kolumna_kosztu: str = "15",
+    # Zawężone do `Literal` z `rejestr_vat.model`, bo wartość leci wprost
+    # do `zasilanie_zakup(prawo_do_odliczenia=...)`. `str` tylko udawał, że
+    # ta funkcja przyjmuje dowolny tekst — nie przyjmuje.
+    odliczenie: PrawoDoOdliczenia = "pelne",
+    proporcja: Decimal | None = None,
+    srodek_trwaly: bool = False,
+) -> WynikZaksiegowaniaZakupu:
+    # Koszt w księdze i podatek naliczony w rejestrze VAT muszą powstać
+    # razem albo wcale. Osobno: koszt w KPIR bez wpisu w rejestrze daje
+    # deklarację niezgodną z księgą, a program nie ma czym takiej
+    # rozbieżności wykryć.
+    wymagaj_kpir(cfg)
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            wpis_id = kpir_model.zaksieguj_fakture_zakupu(
+                conn, faktura_zakupu_id, miesiac=miesiac, kolumna_kosztu=kolumna_kosztu
+            )
+            if wpis_id is None:
+                return WynikZaksiegowaniaZakupu(
+                    wpis_id=None, rejestr_vat_id=None, eksport=[]
+                )
+
+            # Zasilenie rejestru VAT — rejestr_vat CZYTA
+            # faktura_zakupu, nie zależy od kpir_wpis.
+            try:
+                rv_id = rv_model.zasilanie_zakup(
+                    conn,
+                    faktura_zakupu_id,
+                    prawo_do_odliczenia=odliczenie,
+                    proporcja=proporcja,
+                    srodek_trwaly=srodek_trwaly,
+                )
+            except ValueError as e:
+                raise BladRejestruVATError(str(e)) from e
+
+        eksport = eksportuj_po_zmianie(cfg, conn, int(miesiac[:4]))
+        return WynikZaksiegowaniaZakupu(
+            wpis_id=wpis_id, rejestr_vat_id=rv_id, eksport=eksport
+        )
+
+
+@dataclass(frozen=True)
+class WynikZaksiegowaniaPrzychodu:
+    wpis_id: int
+    eksport: list[Path]
+
+
+def zaksieguj_przychod_i_eksportuj(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    miesiac: str,
+    data_zdarzenia: date,
+    nip_kontrahenta: str,
+    nazwa_kontrahenta: str,
+    opis: str,
+    kwota_netto: Decimal,
+    nip_pracodawcow: list[str],
+    nr_ksef: str | None = None,
+    potwierdzono_9a: bool = False,
+    zrodlo_id: int | None = None,
+) -> WynikZaksiegowaniaPrzychodu:
+    """Kompozycja polecenia `kpir zaksieguj przychod` — NIE ta sama
+    ścieżka co `uslugi.faktury.wystaw_i_zaksieguj` (tam eksport następuje
+    RAZ, po zasileniu rejestru VAT sprzedaży, nie zaraz po księgowaniu
+    przychodu — patrz docstring tamtego modułu).
+
+    `zrodlo_id` (opcjonalny — `None` dla księgowania bez faktury,
+    np. sprzedaż niedokumentowaną fakturą): przekazany do
+    `kpir.model.zaksieguj_przychod`, wiąże powstały wpis z konkretną
+    `faktura_sprzedazy.id`. Bez tego wpis powstaje OSIEROCONY — JOIN w
+    `uslugi.faktury.niezaksiegowane` (po którym bramka
+    `rozliczenie.waliduj_gotowosc_wysylki` rozpoznaje fakturę bez
+    księgowania) patrzy na `kpir_wpis.zrodlo_typ`/`zrodlo_id`, nie na
+    samo istnienie jakiegoś wpisu w danym miesiącu — więc bramka
+    odmawiałaby dalej tym samym komunikatem, mimo że właściciel zrobił
+    dokładnie to, o co go poproszono. `__main__.py` (`kpir zaksieguj
+    przychod --faktura-id N`) podaje ten argument, kiedy odsyła tu z
+    bramki."""
+    wymagaj_kpir(cfg)
+    with operacja(conn, kontekst):
+        wpis_id = kpir_model.zaksieguj_przychod(
+            conn,
+            rok=rok,
+            miesiac=miesiac,
+            data_zdarzenia=data_zdarzenia,
+            nip_kontrahenta=nip_kontrahenta,
+            nazwa_kontrahenta=nazwa_kontrahenta,
+            opis=opis,
+            kwota_netto=kwota_netto,
+            nip_pracodawcow=nip_pracodawcow,
+            nr_ksef=nr_ksef,
+            potwierdzono_9a=potwierdzono_9a,
+            zrodlo_id=zrodlo_id,
+        )
+        eksport = eksportuj_po_zmianie(cfg, conn, rok)
+        return WynikZaksiegowaniaPrzychodu(wpis_id=wpis_id, eksport=eksport)
+
+
+def _zapisz_obejscie_blokad(
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    uzasadnienie: str | None,
+    obchodzone: tuple[uslugi_rozliczenie.Problem, ...],
+) -> None:
+    """Ślad w dzienniku: co właściciel pominął, zamykając miesiąc, i
+    dlaczego.
+
+    Osobna funkcja, a nie kawałek walidatora, bo walidator
+    (`uslugi.rozliczenie.waliduj_gotowosc_miesiaca`) jest CICHY — czyta
+    stan i nic nie zapisuje, dzięki czemu ekran może go zawołać, żeby
+    wyszarzyć przycisk, bez mutowania bazy od patrzenia. Pisanie należy
+    do operacji, nie do sprawdzenia.
+
+    Wołane w tej samej transakcji co pieczęć: albo zamknięcie i notatka
+    „wbrew czemu" są w księdze razem, albo nie ma żadnego z nich.
+
+    W `dane_po` idzie `kod` obok `opis`, bo zdanie dla człowieka wolno
+    kiedyś przeredagować, a wpis w dzienniku ma świadczyć przez pięć lat
+    i musi zostać rozpoznawalny maszynowo."""
+    dziennik.zapisz(
+        conn,
+        operacja="zamkniecie_miesiaca.mimo_ostrzezen",
+        encja="zamkniecie_miesiaca",
+        dane_po={
+            "okres": okres,
+            "uzasadnienie": uzasadnienie,
+            "pominiete_blokady": [
+                {"kod": p.kod, "opis": p.opis} for p in obchodzone
+            ],
+        },
+    )
+
+
+def zamknij_miesiac_i_eksportuj(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    kontekst: Kontekst,
+    mimo_ostrzezen: bool = False,
+    uzasadnienie: str | None = None,
+) -> list[Path]:
+    """Zamknięcie miesiąca — jedyna droga, którą wolno je robić z CLI i
+    z okna.
+
+    Bramka (`uslugi.rozliczenie.waliduj_gotowosc_miesiaca`) siedzi TUTAJ,
+    a nie w `kpir.zamkniecie.zamknij_miesiac`, bo jej warunki czytają
+    `dokument` i `proba_wysylki_ksef`, a pakietowi `kpir` nie wolno
+    zależeć od `ksef` ani od `dokumenty` (kierunek zależności modułów).
+    Sprawdzenie i zamknięcie są jednak w JEDNEJ transakcji:
+    między nimi równoległy pisarz mógłby otworzyć próbę wysyłki i pieczęć
+    opisywałaby miesiąc, o którym program już nie wie wszystkiego.
+
+    Własna bramka tego modułu (`odmow_gdy_niepewny`), obok tamtej i
+    częściowo z nią zbieżna, dawałaby dwa różne komunikaty na ten sam
+    stan i furtkę osiągalną tylko wtedy, gdy druga brama zdążyła
+    pierwsza. Dlatego jest jedna brama, a furtka i ślad w dzienniku są w niej."""
+    wymagaj_kpir(cfg)
+    with operacja(conn, kontekst), transakcja(conn):
+        obchodzone = uslugi_rozliczenie.waliduj_gotowosc_miesiaca(
+            cfg, conn, okres, mimo_ostrzezen=mimo_ostrzezen, uzasadnienie=uzasadnienie
+        )
+        if obchodzone:
+            # Ślad idzie do dziennika PRZED zamknięciem i w tej samej
+            # transakcji: albo zamknięcie i notatka „wbrew czemu" są w
+            # księdze razem, albo nie ma żadnego z nich.
+            _zapisz_obejscie_blokad(
+                conn, okres, uzasadnienie=uzasadnienie, obchodzone=obchodzone
+            )
+        kpir_zamkniecie.zamknij_miesiac(conn, okres)
+        return eksportuj_po_zmianie(cfg, conn, int(okres[:4]))
+
+
+@dataclass(frozen=True)
+class WynikOdpisu:
+    kpir_wpis_id: int
+    eksport: list[Path]
+
+
+def zaksieguj_odpis_i_eksportuj(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    srodek_trwaly_id: int,
+    miesiac: str,
+    *,
+    kontekst: Kontekst,
+) -> WynikOdpisu:
+    """Kompozycja brakująca do (zakres zadania, sekcja
+    "Zasady, które są tu istotne": "Odpis amortyzacyjny jest wpisem w
+    księdze [...] więc idzie przez `uslugi`, podlega inwariantowi eksportu
+    i blokadzie zamkniętego miesiąca"). Przed  `kpir.srodki_trwale.
+    zaksieguj_odpis` zapisywał wpis wprost do `kpir_wpis` (patrz ten
+    moduł) BEZ następującego eksportu audytowego — jedyna mutacja księgi
+    w całym programie omijająca `uslugi.eksport.eksportuj_po_zmianie`
+    (CLI nigdy nie miało polecenia wołającego `zaksieguj_odpis`, więc
+    luka była niewidoczna). Ta funkcja jest teraz JEDYNYM
+    sposobem księgowania odpisu z GUI (i, docelowo, z CLI) — analogicznie
+    do `zaksieguj_zakup_i_eksportuj` i `zaksieguj_przychod_i_eksportuj`
+    wyżej. Blokada zamkniętego miesiąca (`kpir_model.MiesiacZamknietyError`)
+    i wymóg remanentu (`kpir_model.RemanentWymaganyError`) są już
+    wymuszone WEWNĄTRZ `srodki_trwale.zaksieguj_odpis` — ta funkcja
+    dokłada wyłącznie brakujący eksport."""
+    wymagaj_kpir(cfg)
+    with operacja(conn, kontekst):
+        wpis_id = kpir_srodki_trwale.zaksieguj_odpis(conn, srodek_trwaly_id, miesiac)
+        eksport = eksportuj_po_zmianie(cfg, conn, int(miesiac[:4]))
+        return WynikOdpisu(kpir_wpis_id=wpis_id, eksport=eksport)
+
+
+@dataclass(frozen=True)
+class WynikZbyciaSkladnika:
+    zbycie: kpir_srodki_trwale.WynikZbycia
+    eksport: list[Path]
+
+
+def zbadz_skladnik_i_eksportuj(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    srodek_trwaly_id: int,
+    *,
+    kontekst: Kontekst,
+    data_zbycia: date,
+    przyczyna: str,
+    dokument: str,
+    przychod: Decimal = Decimal("0"),
+    przychod_z_kpir_wpisu_id: int | None = None,
+) -> WynikZbyciaSkladnika:
+    """Zbycie składnika majątku razem z eksportem audytowym — ten sam
+    wzorzec co `zaksieguj_odpis_i_eksportuj` wyżej. Zbycie dopisuje wiersz
+    do księgi, więc nie wolno mu ominąć eksportu."""
+    wymagaj_kpir(cfg)
+    with operacja(conn, kontekst):
+        wynik = kpir_srodki_trwale.zbadz_skladnik(
+            conn,
+            srodek_trwaly_id,
+            data_zbycia=data_zbycia,
+            przyczyna=przyczyna,
+            dokument=dokument,
+            przychod=przychod,
+            przychod_z_kpir_wpisu_id=przychod_z_kpir_wpisu_id,
+        )
+        eksport = eksportuj_po_zmianie(cfg, conn, data_zbycia.year)
+        return WynikZbyciaSkladnika(zbycie=wynik, eksport=eksport)
+
+
+@dataclass(frozen=True)
+class WynikRemanentuKoncowego:
+    remanent_id: int
+    eksport: list[Path]
+    #: — zgodność remanentu POCZĄTKOWEGO roku `rok + 1` (jeśli już
+    #: zapisany — rzadkie, ale dozwolone) z wartością zapisaną tu przed
+    #: chwilą. `stan == 'brak_danych'` jest tu normalnym, oczekiwanym
+    #: wynikiem: rok następny zwykle jeszcze nie ma swojego remanentu
+    #: początkowego w chwili zamykania roku bieżącego.
+    ciaglosc: kpir_model.CiaglaoscRemanentow
+
+
+def zapisz_remanent_koncowy_i_eksportuj(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    data_spisu: date,
+    wartosc: Decimal,
+    sciezka_dokumentu: str | None = None,
+    # — patrz `zapisz_remanent_i_eksportuj` wyżej dla pełnego
+    # wyjaśnienia `None`/odmowy na punkcie wejścia.
+    pozycje: list[kpir_model.PozycjaRemanentu] | None = None,
+) -> WynikRemanentuKoncowego:
+    """Remanent końcowy na 31.12 + eksport audytowy.
+
+    Remanent końcowy jest daną księgową — koryguje dochód roczny (art. 24
+    ust. 2 ustawy o PIT) — więc jego zapis podlega temu samemu
+    inwariantowi co każda inna mutacja księgi: po nim powstaje eksport."""
+    wymagaj_kpir(cfg)
+    from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
+
+    with operacja(conn, kontekst):
+        remanent_id = kpir_zamkniecie_roku.zapisz_remanent_koncowy(
+            conn,
+            rok=rok,
+            data_spisu=data_spisu,
+            wartosc=wartosc,
+            sciezka_dokumentu=sciezka_dokumentu,
+            pierwszy_rok_dzialalnosci=cfg.data_rozpoczecia.year,
+            pozycje=pozycje,
+        )
+        # Jw. `zapisz_remanent_i_eksportuj` — czysty odczyt, ślad (jeśli
+        # jest) zostawiony już wewnątrz `zapisz_remanent_koncowy`.
+        ciaglosc = kpir_model.sprawdz_ciaglosc_remanentow(
+            conn, rok + 1, pierwszy_rok_dzialalnosci=cfg.data_rozpoczecia.year
+        )
+        return WynikRemanentuKoncowego(
+            remanent_id=remanent_id,
+            eksport=eksportuj_po_zmianie(cfg, conn, rok),
+            ciaglosc=ciaglosc,
+        )
+
+
+def sprawdz_ciaglosc_remanentow(
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int
+) -> kpir_model.CiaglaoscRemanentow:
+    """Brama do `kpir.model.sprawdz_ciaglosc_remanentow` — czysty
+    odczyt, bezpieczny do wołania wielokrotnie (np. przy każdym
+    odświeżeniu ekranu, bez zostawiania śladu w dzienniku za każdym
+    razem). Jedyna różnica względem wołania modułu domenowego wprost:
+    ta funkcja zna `cfg.data_rozpoczecia.year`, więc wołający (CLI,
+    przyszłe GUI) nie musi go sam wyliczać."""
+    return kpir_model.sprawdz_ciaglosc_remanentow(
+        conn, rok, pierwszy_rok_dzialalnosci=cfg.data_rozpoczecia.year
+    )
+
+
+@dataclass(frozen=True)
+class WynikZamknieciaRokuIEksportu:
+    rok: int
+    dochod_roczny: Decimal
+    suma_kontrolna: str
+    remanent_poczatkowy: Decimal
+    remanent_koncowy: Decimal
+    eksport: list[Path]
+
+
+def zamknij_rok_i_eksportuj(
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst
+) -> WynikZamknieciaRokuIEksportu:
+    """Zamknięcie roku + eksport audytowy księgi
+    ORAZ `dane/eksport/zamkniecia-roczne.csv`.
+
+    Osobny plik od `zamkniecia.csv` (zamknięcia miesięczne, eksportowane
+    przez `kpir.eksport.eksportuj_wszystko`) — inna tabela, inne kolumny,
+    inny rytm powstawania. Eksporty mają pokrywać
+    **wszystkie** tabele, bo to one, a nie baza, są prawdą odtworzeniową.
+
+    Bramka `uslugi.rozliczenie.waliduj_gotowosc_roku` siedzi TUTAJ z tego
+    samego powodu, co miesięczna: czyta `proba_wysylki_ksef` i `dokument`,
+    a pakietowi `kpir` nie wolno od nich zależeć.
+    `kpir.zamkniecie_roku.waliduj_kompletnosc_roku` sprawdza co innego —
+    że niczego NIE BRAKUJE (remanenty, zamknięte miesiące). Ta pyta, czy
+    to, co jest, jest pewne. Bez niej próba wysyłki otwarta
+    PO zamknięciu miesiąca przechodziłaby przez zamknięcie roku bez słowa,
+    bo miesięcznej bramki nikt już wtedy nie woła."""
+    wymagaj_kpir(cfg)
+    from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
+
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            uslugi_rozliczenie.waliduj_gotowosc_roku(cfg, conn, rok)
+            wynik = kpir_zamkniecie_roku.zamknij_rok(conn, rok)
+        eksport = eksportuj_po_zmianie(cfg, conn, rok)
+        eksport.append(
+            kpir_zamkniecie_roku.eksportuj_zamkniecie_roku(
+                conn, cfg.sciezka("eksport") / "zamkniecia-roczne.csv"
+            )
+        )
+        return WynikZamknieciaRokuIEksportu(
+            rok=wynik.rok,
+            dochod_roczny=wynik.dochod_roczny,
+            suma_kontrolna=wynik.suma_kontrolna,
+            remanent_poczatkowy=wynik.remanent_poczatkowy,
+            remanent_koncowy=wynik.remanent_koncowy,
+            eksport=eksport,
+        )
+
+
+@dataclass(frozen=True)
+class WynikPrzyjeciaSrodkaTrwalego:
+    srodek_trwaly_id: int
+    eksport: list[Path]
+
+
+def przyjmij_srodek_trwaly_i_eksportuj(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    nazwa: str,
+    kst: str,
+    data_przyjecia: date,
+    wartosc_poczatkowa: Decimal,
+    stawka_amortyzacji_roczna: Decimal,
+    rodzaj_skladnika: str | None = None,
+    data_nabycia: date | None = None,
+    sposob_nabycia: str | None = None,
+    dokument_przyjecia: str | None = None,
+) -> WynikPrzyjeciaSrodkaTrwalego:
+    """Przyjęcie środka trwałego do ewidencji + eksport audytowy.
+
+    Samo przyjęcie NIE jest wpisem w księdze (do KPiR trafiają dopiero
+    odpisy — `zaksieguj_odpis_i_eksportuj`), ale JEST mutacją, która
+    zmienia zawartość eksportu: `kpir.eksport.eksportuj_srodki_trwale`
+    zapisuje `srodki-trwale.csv` do katalogu commitowanego w gicie. Bez
+    tego wywołania plik zostawał nieaktualny aż do najbliższego
+    księgowania — ewidencja w bazie rozjeżdżała się ze śladem na dysku.
+
+    BEZ bramy `wymagaj_kpir`: ewidencja środków
+    trwałych jest JEDNA dla obu form prawnych i spółka wprowadza do niej
+    majątek dokładnie tą drogą, żeby mieć co amortyzować bilansowo — to
+    samo mówi wyjątek `__main__._SRODEK_TRWALY_POZA_BRAMA` i domyślne
+    `OBIE_KSIEGI` pozycji `Środki trwałe` w nawigacji okna. Granica
+    biegnie WEWNĄTRZ tej grupy: bramę mają `zaksieguj_odpis_i_eksportuj`
+    i `zbadz_skladnik_i_eksportuj`, bo one KSIĘGUJĄ w KPiR.
+    """
+    with operacja(conn, kontekst):
+        srodek_id = kpir_srodki_trwale.przyjmij_srodek_trwaly(
+            conn,
+            nazwa,
+            kst,
+            data_przyjecia,
+            wartosc_poczatkowa,
+            stawka_amortyzacji_roczna,
+            rodzaj_skladnika=rodzaj_skladnika,
+            data_nabycia=data_nabycia,
+            sposob_nabycia=sposob_nabycia,
+            dokument_przyjecia=dokument_przyjecia,
+        )
+        eksport = eksportuj_po_zmianie(cfg, conn, data_przyjecia.year)
+        return WynikPrzyjeciaSrodkaTrwalego(srodek_trwaly_id=srodek_id, eksport=eksport)
+
+
+def uzupelnij_dane_jpk_st_i_eksportuj(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    srodek_trwaly_id: int,
+    rok_eksportu: int,
+    rodzaj_skladnika: str | None = None,
+    data_nabycia: date | None = None,
+    sposob_nabycia: str | None = None,
+    dokument_przyjecia: str | None = None,
+) -> list[Path]:
+    """Uzupełnia dane wymagane przez JPK_ST(1) dla środka już przyjętego
+    (migracja 0022) i odświeża eksport audytowy.
+
+    `rok_eksportu` jest osobnym parametrem, a nie rokiem przyjęcia
+    środka: uzupełnienie robi się zwykle przy generowaniu JPK_ST za rok
+    bieżący, a to katalog tego roku ma zawierać aktualny
+    `srodki-trwale.csv`.
+
+    BEZ bramy `wymagaj_kpir` z tego samego powodu co
+    `przyjmij_srodek_trwaly_i_eksportuj` wyżej — uzupełnienie kartoteki
+    nie jest księgowaniem."""
+    with operacja(conn, kontekst):
+        kpir_srodki_trwale.uzupelnij_dane_jpk_st(
+            conn,
+            srodek_trwaly_id,
+            rodzaj_skladnika=rodzaj_skladnika,
+            data_nabycia=data_nabycia,
+            sposob_nabycia=sposob_nabycia,
+            dokument_przyjecia=dokument_przyjecia,
+        )
+        return eksportuj_po_zmianie(cfg, conn, rok_eksportu)
+
+
+def eksportuj_srodki_trwale(cfg: Konfiguracja, conn: sqlite3.Connection) -> Path | None:
+    """Re-eksport na żądanie ``dane/eksport/srodki-trwale.csv`` — bez
+    mutacji, bez ``operacja``/``kontekst``, dokładnie jak
+    ``uslugi.bank.eksportuj_wyciagi``: zdeterminowane odtworzenie pliku z
+    już zaksięgowanego stanu tabeli ``srodek_trwaly``, nie nowe zdarzenie
+    księgowe — więc nie zostawia wpisu w dzienniku (ten sam wzorzec, ta
+    sama funkcja domenowa dostaje już wpis przy każdej mutacji przez
+    ``eksportuj_po_zmianie``; to wywołanie tylko odświeża plik na życzenie,
+    np. do przekazania kontroli skarbowej bez robienia nowej operacji
+    księgowej).
+
+    Zwraca ``None``, gdy ``srodek_trwaly`` jest pusta. Pusty plik CSV z
+    samym nagłówkiem wyglądałby dla kontroli jak potwierdzenie „firma nie
+    ma środków trwałych" — a to twierdzenie, nie brak danych, i program
+    nie ma prawa go wystawić milcząco."""
+    if conn.execute("SELECT 1 FROM srodek_trwaly LIMIT 1").fetchone() is None:
+        return None
+    eksport_dir = cfg.sciezka("eksport")
+    return kpir_eksport.eksportuj_srodki_trwale(conn, eksport_dir / "srodki-trwale.csv")
+
+
+def eksportuj_remanenty(cfg: Konfiguracja, conn: sqlite3.Connection) -> Path | None:
+    """Jw. dla ``dane/eksport/remanenty.csv`` (tabela ``remanent``) — sam
+    wzorzec, sam powód: re-eksport na żądanie, bez wpisu w dzienniku,
+    ``None`` zamiast pustego pliku, gdy nie ma czego eksportować."""
+    if conn.execute("SELECT 1 FROM remanent LIMIT 1").fetchone() is None:
+        return None
+    eksport_dir = cfg.sciezka("eksport")
+    return kpir_eksport.eksportuj_remanenty(conn, eksport_dir / "remanenty.csv")
+
+
+def eksportuj_zamkniecia(cfg: Konfiguracja, conn: sqlite3.Connection) -> Path | None:
+    """Jw. dla ``dane/eksport/zamkniecia.csv`` (tabela
+    ``zamkniecie_miesiaca``) — sam wzorzec, sam powód."""
+    if conn.execute("SELECT 1 FROM zamkniecie_miesiaca LIMIT 1").fetchone() is None:
+        return None
+    eksport_dir = cfg.sciezka("eksport")
+    return kpir_eksport.eksportuj_zamkniecia(conn, eksport_dir / "zamkniecia.csv")
+
+
+def drukuj_ksiege(
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, sciezka: Path | None = None
+) -> Path | None:
+    """Wydruk PDF księgi KPiR za `rok` (`kpir wydruk`) — te same wiersze i
+    te same sumy kolumn, co w ``dane/eksport/kpir-{rok}.csv``
+    (``kpir.wydruk`` bierze komórki z tej samej funkcji, co CSV).
+
+    Bez ``sciezka`` plik idzie do ``20_BIEZACE/{rok}/kpir/kpir-{rok}.pdf``
+    (dokumenty roku, poza gitem: reguła 1 README, ``*.pdf`` w
+    ``.gitignore``), nie do ``dane/eksport/``, które trzyma zrzuty
+    deterministyczne wchodzące do historii.
+
+    Pod księgą idzie „Podsumowanie miesięczne” (suma miesiąca i narastająco
+    od początku roku, objaśnienia do wzoru KPiR pkt 19), a w nagłówku stan
+    zamknięcia miesięcy z ``zamkniecie_miesiaca``. Zapis atomowy (plik
+    tymczasowy + ``replace``); ``OSError`` wychodzi do wołającego.
+
+    Re-wydruk na żądanie, bez wpisu w dzienniku (jak ``eksportuj_*``).
+    Zwraca ``None``, gdy księga roku nie ma wpisów: PDF z samym nagłówkiem
+    i zerami wyglądałby jak twierdzenie „w tym roku nic nie zaksięgowano”,
+    a program nie ma prawa go wystawić milcząco."""
+    wymagaj_kpir(cfg)
+    dane = kpir_wydruk.przygotuj_dane(
+        conn, rok, podmiot=f"{cfg.firma_nazwa}, NIP {cfg.firma_nip}"
+    )
+    if not dane.wiersze:
+        return None
+    cel = sciezka or cfg.sciezka("biezace") / str(rok) / "kpir" / f"kpir-{rok}.pdf"
+    return kpir_wydruk.zbuduj_pdf(dane, cel)
+
+
+def blokady_zamkniecia_miesiaca(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
+) -> tuple[str, ...]:
+    """Zdania do bursztynowej ramki „{okres}: N problemów blokuje
+    zamknięcie” (makieta 13) —.
+
+    Widok, nie druga bramka: `uslugi.rozliczenie.waliduj_gotowosc_miesiaca`
+    już jest tą bramką (rzuca `MiesiacNiegotowyError`, wołana wewnątrz
+    `zamknij_miesiac_i_eksportuj`) i już zna te same blokady przez
+    `stan_miesiaca.problemy`. Ta funkcja niczego nie liczy od nowa —
+    tylko wybiera z gotowego `stan_miesiaca` te problemy, które
+    `blokuje_zamkniecie`, i zwraca ich `opis` jako zdania. Druga funkcja
+    licząca te same blokady niezależnie rozjechałaby się z bramką
+    dokładnie tak, jak status VAT rozjechał się kiedyś w dwóch
+    źródłach (patrz `uslugi-podatki`, ten sam dzień) — stąd samo
+    delegowanie do `uslugi.rozliczenie.stan_miesiaca`, nie osobne
+    zapytania do `uslugi.dokumenty`/`bank.rozrachunki`/`uslugi.faktury`/
+    `uslugi.ksef`/`uslugi.jpk`, które kontrakt wymienia jako składniki
+    (te składniki są już wewnątrz `stan_miesiaca` — patrz
+    `_problemy_dokumenty`, `_problemy_kontrola`, `_problemy_wysylki`).
+
+    Uwaga o kolejności: `bank.rozrachunki.zbuduj_raport` (nieuzgodnione
+    wyciągi) NIE wchodzi tu, bo wyciąg bankowy nigdy nie blokuje
+    zamknięcia (`Problem` — priorytet wysoki, ale `blokuje_zamkniecie=
+    False`, `uslugi/rozliczenie.py` — wyciąg nie jest dowodem
+    księgowym). Makieta pokazuje „Niezgodności bankowe” w tej samej
+    ramce jako informację OBOK trzech prawdziwych blokad, nie jako
+    czwartą — ta funkcja zwraca wyłącznie to, co naprawdę blokuje.
+
+    Czysty odczyt: bez `kontekst`, bez wpisu w dzienniku — ta sama
+    granica co `uslugi.bank.eksportuj_wyciagi`/`uslugi.rejestr_vat.
+    eksportuj_sprzedaz`."""
+    stan = uslugi_rozliczenie.stan_miesiaca(cfg, conn, okres)
+    return tuple(p.opis for p in stan.problemy if p.blokuje_zamkniecie)
+
+
+@dataclass(frozen=True)
+class WierszZamkniecia:
+    """Jeden wiersz tabeli „Zamknięcia” (makieta 13) — miesiąc albo rok.
+
+    `wersja_regul` jest `None` dla wiersza roku NIE dlatego, że nikt nie
+    zapytał, tylko dlatego, że `zamkniecie_roku` (migracja 0008) nie ma
+    takiej kolumny — liczenie jej NA ŻYWO z dzisiejszą datą pokazywałoby
+    regułę dzisiejszą, nie tę z chwili pieczęci roku, czyli fałszywą
+    pewność zamiast braku danych."""
+
+    okres: str
+    poziom: str
+    zamkniety: bool
+    zamknieto_ts: str | None
+    przychody: Decimal | None
+    koszty: Decimal | None
+    suma_kontrolna: str | None
+    wersja_regul: str | None
+    liczba_wpisow: int | None
+
+
+@dataclass(frozen=True)
+class DaneZamkniec:
+    """Model widoku ekranu „Rozliczenia > Zamknięcia” (makieta 13) —
+. `miesiace` obejmuje WSZYSTKIE miesiące roku od
+    `cfg.data_rozpoczecia` (albo styczeń, dla lat późniejszych), nie
+    tylko te z wpisami KPiR — inaczej zamknięty miesiąc bez wpisów
+    znikałby z tabeli (dokładnie luka, którą kontrakt zarzuca
+    `kpir.stan.stan_ksiegi`). Filtrowanie do miesięcy „już minionych”
+    (mockup: „wrzesień–grudzień na pasku nie występują”) jest decyzją
+    ekranu, nie tej funkcji — usługa nie wie, co dziś jest za dzień."""
+
+    rok: int
+    miesiace: tuple[WierszZamkniecia, ...]
+    rok_zamkniecie: WierszZamkniecia
+    blokady_biezacego_miesiaca: tuple[str, ...]
+
+
+def _liczba_wpisow_zamkniec_miesiaca(conn: sqlite3.Connection) -> dict[str, int | None]:
+    """`zamkniecie_miesiaca` nie ma kolumny na liczbę wpisów — jedyny
+    zapis jest w `dziennik_zdarzen.dane_po['liczba_wpisow']`, przy
+    operacji `zamkniecie_miesiaca` (`kpir.zamkniecie.zamknij_miesiac`).
+    Jeden przebieg dziennika, nie zapytanie na miesiąc — dwanaście
+    miesięcy nie potrzebuje dwunastu skanów tej samej tabeli."""
+    wynik: dict[str, int | None] = {}
+    for wpis in dziennik.wpisy(conn, encja="zamkniecie_miesiaca"):
+        if not wpis["dane_po"]:
+            continue
+        dane = json.loads(wpis["dane_po"])
+        okres = dane.get("okres")
+        if okres:
+            wynik[okres] = dane.get("liczba_wpisow")
+    return wynik
+
+
+def _wiersz_miesiaca(
+    conn: sqlite3.Connection,
+    okres: str,
+    stan_miesiecy: dict[str, kpir_stan.StanMiesiaca],
+    liczba_wpisow_wg_okresu: dict[str, int | None],
+) -> WierszZamkniecia:
+    zamkniety = kpir_zamkniecie.czy_zamkniety(conn, okres)
+    wiersz_db = conn.execute(
+        "SELECT zamknieto_ts, suma_kontrolna_kpir, wersja_regul "
+        "FROM zamkniecie_miesiaca WHERE okres = ?",
+        (okres,),
+    ).fetchone()
+    if wiersz_db is None:
+        zamknieto_ts, suma_kontrolna, wersja_regul = None, None, None
+    else:
+        zamknieto_ts, suma_kontrolna, wersja_regul = tuple(wiersz_db)
+
+    stan_m = stan_miesiecy.get(okres)
+    przychody = stan_m.przychod if stan_m is not None else Decimal("0")
+    koszty = stan_m.koszty if stan_m is not None else Decimal("0")
+
+    return WierszZamkniecia(
+        okres=okres,
+        poziom="miesiac",
+        zamkniety=zamkniety,
+        zamknieto_ts=zamknieto_ts,
+        przychody=przychody,
+        koszty=koszty,
+        suma_kontrolna=suma_kontrolna,
+        wersja_regul=wersja_regul,
+        liczba_wpisow=liczba_wpisow_wg_okresu.get(okres),
+    )
+
+
+def dane_zamkniec(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> DaneZamkniec:
+    """Komplet wierszy zamknięć `rok` — wszystkie miesiące od
+    `cfg.data_rozpoczecia` (albo styczeń) plus wiersz roku —.
+
+    Nic nie mutuje. Dotąd najbliższe były trzy osobne rzeczy, żadna
+    niewystarczająca: `kpir.stan.stan_ksiegi`
+    (miesiące tylko z wpisami, bez daty zamknięcia i pieczęci),
+    `kpir.zamkniecie.czy_zamkniety` (jedno `bool` na wywołanie),
+    `kpir.zamkniecie_roku.czy_rok_zamkniety` (jedno `bool`). Ta funkcja
+    składa je razem z bezpośrednim odczytem kolumn `zamkniecie_miesiaca`/
+    `zamkniecie_roku`, których żadna istniejąca funkcja nie odsłaniała
+    (`zamknieto_ts`, `suma_kontrolna_kpir`, `wersja_regul` — SQL w tym
+    module, nie w `kpir.zamkniecie`, tym samym wzorcem tymczasowego
+    odczytu w `uslugi/`, co `uslugi.dokumenty.ustaw_date` przy polu
+    poza właściwym modułem)."""
+    stan_rok = kpir_stan.stan_ksiegi(conn, rok)
+    stan_miesiecy = {m.miesiac: m for m in stan_rok.miesiace}
+    liczba_wpisow_wg_okresu = _liczba_wpisow_zamkniec_miesiaca(conn)
+
+    if rok < cfg.data_rozpoczecia.year:
+        miesiace: tuple[WierszZamkniecia, ...] = ()
+    else:
+        start_miesiac = cfg.data_rozpoczecia.month if rok == cfg.data_rozpoczecia.year else 1
+        miesiace = tuple(
+            _wiersz_miesiaca(conn, f"{rok}-{m:02d}", stan_miesiecy, liczba_wpisow_wg_okresu)
+            for m in range(start_miesiac, 13)
+        )
+
+    wiersz_rok_db = conn.execute(
+        "SELECT zamknieto_ts, suma_kontrolna FROM zamkniecie_roku WHERE rok = ?",
+        (rok,),
+    ).fetchone()
+    if wiersz_rok_db is None:
+        zamknieto_ts_rok, suma_kontrolna_rok = None, None
+    else:
+        zamknieto_ts_rok, suma_kontrolna_rok = tuple(wiersz_rok_db)
+
+    rok_zamkniecie = WierszZamkniecia(
+        okres=str(rok),
+        poziom="rok",
+        zamkniety=kpir_zamkniecie_roku.czy_rok_zamkniety(conn, rok),
+        zamknieto_ts=zamknieto_ts_rok,
+        przychody=kpir_zamkniecie_roku.suma_przychodu_rok(conn, rok),
+        koszty=kpir_zamkniecie_roku.suma_kosztow_rok(conn, rok),
+        suma_kontrolna=suma_kontrolna_rok,
+        wersja_regul=None,
+        liczba_wpisow=None,
+    )
+
+    biezacy_okres = date.today().strftime("%Y-%m")
+    blokady_biezacego = (
+        blokady_zamkniecia_miesiaca(cfg, conn, biezacy_okres)
+        if biezacy_okres[:4] == str(rok)
+        else ()
+    )
+
+    return DaneZamkniec(
+        rok=rok,
+        miesiace=miesiace,
+        rok_zamkniecie=rok_zamkniecie,
+        blokady_biezacego_miesiaca=blokady_biezacego,
+    )

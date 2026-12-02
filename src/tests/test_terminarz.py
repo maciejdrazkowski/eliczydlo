@@ -1,0 +1,139 @@
+"""Testy `eliczydlo.terminarz`: Wielkanoc
+liczona algorytmem Meeusa/Butchera, święta ustawowe, przesunięcie
+terminu wypadającego w sobotę/niedzielę/święto na najbliższy dzień
+roboczy, katalog terminów cyklicznych
+i jednorazowych."""
+
+from __future__ import annotations
+
+from datetime import date
+
+import pytest
+
+from eliczydlo.terminarz import Termin, najblizsze, przesun_na_dzien_roboczy, swieta_ustawowe, wielkanoc
+
+
+@pytest.mark.parametrize(
+    "rok, oczekiwana",
+    [
+        (2024, date(2024, 3, 31)),
+        (2025, date(2025, 4, 20)),
+        (2026, date(2026, 4, 5)),
+        (2027, date(2027, 3, 28)),
+        (2028, date(2028, 4, 16)),
+        (2029, date(2029, 4, 1)),
+        (2030, date(2030, 4, 21)),
+    ],
+)
+def test_wielkanoc_znane_daty(rok, oczekiwana):
+    assert wielkanoc(rok) == oczekiwana
+
+
+def test_swieta_ustawowe_zawiera_stale_daty_2027():
+    swieta = swieta_ustawowe(2027)
+    for oczekiwane in (
+        date(2027, 1, 1),
+        date(2027, 1, 6),
+        date(2027, 5, 1),
+        date(2027, 5, 3),
+        date(2027, 8, 15),
+        date(2027, 11, 1),
+        date(2027, 11, 11),
+        date(2027, 12, 25),
+        date(2027, 12, 26),
+    ):
+        assert oczekiwane in swieta
+
+
+def test_swieta_ustawowe_zawiera_ruchome_2026():
+    # Wielkanoc 2026: 5.04 (niedziela) -> Poniedziałek Wielkanocny 6.04,
+    # Zielone Świątki (+49 dni) 24.05, Boże Ciało (+60 dni) 4.06.
+    swieta = swieta_ustawowe(2026)
+    assert date(2026, 4, 5) in swieta
+    assert date(2026, 4, 6) in swieta
+    assert date(2026, 5, 24) in swieta
+    assert date(2026, 6, 4) in swieta
+
+
+def test_swieta_ustawowe_nie_zawiera_zwyklego_dnia_roboczego():
+    assert date(2026, 8, 26) not in swieta_ustawowe(2026)
+
+
+def test_przesun_na_dzien_roboczy_dzien_roboczy_bez_zmiany():
+    dzien = date(2026, 8, 26)  # środa, brak święta
+    assert przesun_na_dzien_roboczy(dzien) == dzien
+
+
+def test_przesun_na_dzien_roboczy_niedziela_wrzesien_2026_obowiazkowy_przypadek():
+    # Kryterium obowiązkowe z zadania: termin 20.09.2026 (niedziela)
+    # wypada faktycznie 21.09.2026 (poniedziałek, nie jest świętem).
+    assert przesun_na_dzien_roboczy(date(2026, 9, 20)) == date(2026, 9, 21)
+
+
+def test_przesun_na_dzien_roboczy_sobota_przesuwa_przez_niedziele():
+    # 19.09.2026 to sobota, 20.09.2026 niedziela, 21.09.2026 poniedziałek
+    # (dzień roboczy, nie święto) -> przesunięcie o dwa dni.
+    assert przesun_na_dzien_roboczy(date(2026, 9, 19)) == date(2026, 9, 21)
+
+
+def test_przesun_na_dzien_roboczy_swieto_w_dzien_roboczy_ruchome():
+    # Poniedziałek Wielkanocny 2026 jest dniem roboczego
+    # tygodnia (poniedziałek), ale jest świętem ustawowym -> przesunięcie
+    # na wtorek 7.04.2026 (nie jest świętem).
+    assert przesun_na_dzien_roboczy(date(2026, 4, 6)) == date(2026, 4, 7)
+
+
+def test_przesun_na_dzien_roboczy_lancuch_swiat_i_weekendu():
+    # Boże Narodzenie 2026: 25.12 (piątek, święto), 26.12 (sobota,
+    # ZARÓWNO święto jak i weekend), 27.12 (niedziela, weekend) ->
+    # pierwszy dzień roboczy to poniedziałek 28.12.2026.
+    assert przesun_na_dzien_roboczy(date(2026, 12, 25)) == date(2026, 12, 28)
+
+
+def test_przesun_na_dzien_roboczy_rok_2027():
+    # Boże Narodzenie 2027 wypada w sobotę (25.12.2027) -> 26.12 (święto
+    # i niedziela) -> pierwszy dzień roboczy: poniedziałek 27.12.2027.
+    assert przesun_na_dzien_roboczy(date(2027, 12, 25)) == date(2027, 12, 27)
+
+
+def test_najblizsze_od_niedzieli_20_09_2026_zwraca_przesuniety_termin():
+    terminy = najblizsze(date(2026, 9, 20))
+    termin_20 = next(t for t in terminy if t.data_ustawowa == date(2026, 9, 20))
+    assert termin_20.data == date(2026, 9, 21)
+    assert isinstance(termin_20, Termin)
+
+
+def test_najblizsze_posortowane_i_zawiera_oba_terminy_cykliczne():
+    terminy = najblizsze(date(2026, 8, 26))
+    daty = [t.data for t in terminy]
+    assert daty == sorted(daty)
+    # co najmniej dwie reguły cykliczne (20. i 25. dnia miesiąca) muszą
+    # być obecne.
+    assert len(terminy) >= 2
+
+
+def test_najblizsze_rok_2027_zawiera_termin_jednorazowy_jpk_pkpir():
+    # 2027 — rok, w którym program musi działać.
+    # Termin jednorazowy JPK_PKPiR za 2026 (30.04.2027, piątek, bez
+    # przesunięcia) powinien być widoczny z odpowiednim wyprzedzeniem.
+    terminy = najblizsze(date(2027, 4, 1))
+    opisy = [t.opis for t in terminy]
+    assert any("JPK_PKPiR" in opis for opis in opisy)
+    termin_jpk = next(t for t in terminy if "JPK_PKPiR" in t.opis)
+    assert termin_jpk.data == date(2027, 4, 30)
+
+
+def test_najblizsze_termin_jednorazowy_znika_po_terminie():
+    # Po minięciu terminu jednorazowego (1.05.2027 > 30.04.2027) nie ma
+    # go już na liście najbliższych terminów.
+    terminy = najblizsze(date(2027, 5, 1))
+    opisy = [t.opis for t in terminy]
+    assert not any("JPK_PKPiR" in opis for opis in opisy)
+
+
+def test_najblizsze_grudzien_2027_przesuwa_termin_25_dnia_przez_swieta():
+    # Grudniowy termin 25. dnia miesiąca to dosłownie Boże Narodzenie —
+    # musi się przesunąć na pierwszy dzień roboczy po świętach.
+    terminy = najblizsze(date(2027, 12, 15))
+    termin_25 = next(t for t in terminy if t.data_ustawowa == date(2027, 12, 25))
+    assert termin_25.data == date(2027, 12, 27)

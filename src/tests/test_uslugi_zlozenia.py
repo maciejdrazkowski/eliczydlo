@@ -1,0 +1,87 @@
+"""Warstwa usług rejestru złożeń — koperta, transakcja, dziennik.
+
+Model umie tylko wstawić wiersz. Odpowiedź na pytanie „kto i kiedy
+odhaczył to złożenie" mieszka w `dziennik_zdarzen`, a nie w samym
+rejestrze — i musi powstawać w TEJ SAMEJ transakcji co wpis. Wpis
+w dzienniku bez wiersza w rejestrze opisywałby zdarzenie, do którego
+nie doszło.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+
+import pytest
+
+from eliczydlo.core import db
+from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
+from tests.conftest import kontekst_testowy, oznacz_podmiot
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+def test_odnotowanie_zostawia_wpis_w_dzienniku(conn: sqlite3.Connection) -> None:
+    id_wpisu = uslugi_zlozenia.odnotuj(
+        conn,
+        kontekst=kontekst_testowy("test złożeń"),
+        kanal="zus_dra",
+        rodzaj="ZUS DRA",
+        okres="2026-08",
+        identyfikator="01 08-2026",
+        kwota="432.54",
+        zlozono="2026-09-01 11:03",
+        status="przyjete",
+    )
+
+    wiersz = conn.execute(
+        "SELECT operacja, encja, encja_id FROM dziennik_zdarzen "
+        "WHERE operacja = 'zlozenie_odnotowane'"
+    ).fetchone()
+    assert wiersz == ("zlozenie_odnotowane", "zlozenie", id_wpisu)
+
+
+def test_odmowa_nie_zostawia_ani_wpisu_ani_sladu(conn: sqlite3.Connection) -> None:
+    """Zła data ma zatrzymać operację w całości.
+
+    Gdyby wpis dziennika powstawał przed walidacją, rejestr byłby pusty,
+    a dziennik twierdziłby, że złożenie odnotowano."""
+    with pytest.raises(uslugi_zlozenia.ZlozenieError):
+        uslugi_zlozenia.odnotuj(
+            conn,
+            kontekst=kontekst_testowy("test złożeń"),
+            kanal="zus_dra",
+            rodzaj="ZUS DRA",
+            zlozono="01.09.2026",
+        )
+
+    assert conn.execute("SELECT COUNT(*) FROM zlozenie").fetchone()[0] == 0
+    assert (
+        conn.execute(
+            "SELECT COUNT(*) FROM dziennik_zdarzen "
+            "WHERE operacja = 'zlozenie_odnotowane'"
+        ).fetchone()[0]
+        == 0
+    )
+
+
+def test_odczyt_widzi_wpis_zapisany_przez_usluge(conn: sqlite3.Connection) -> None:
+    uslugi_zlozenia.odnotuj(
+        conn,
+        kontekst=kontekst_testowy("test złożeń"),
+        kanal="zus_dra",
+        rodzaj="ZUS DRA",
+        okres="2026-07",
+        zlozono="2026-08-31 13:14",
+        status="przyjete",
+    )
+    assert uslugi_zlozenia.czy_zlozono(
+        conn, kanal="zus_dra", rodzaj="ZUS DRA", okres="2026-07"
+    )
+    assert len(uslugi_zlozenia.zestawienie(conn, okres="2026-07")) == 1

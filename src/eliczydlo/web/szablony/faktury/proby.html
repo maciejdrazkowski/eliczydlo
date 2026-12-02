@@ -1,0 +1,60 @@
+{% extends "baza.html" %}
+{% block tytul %}Przerwane wysyłki do KSeF{% endblock %}
+{% block akcje %}<a class="przycisk" href="/faktury-sprzedaz"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#w-lewo"/></svg>Faktury sprzedaży</a>{% endblock %}
+{% block tresc %}
+<section>
+  <p>Każda z tych prób blokuje wysyłkę swojej faktury — program nie wie, czy tamta wysyłka doszła.</p>
+  {% if proby %}
+  <div class="tabela-przewijana">
+    <table class="tabela" id="proby">
+      <thead><tr><th scope="col">Faktura</th><th scope="col">Środowisko</th><th scope="col">Rozpoczęto</th><th scope="col">Szczegóły błędu</th></tr></thead>
+      <tbody>
+      {% for p in proby %}
+        <tr>
+          <td data-label="Faktura">{{ p.faktura }}</td>
+          <td data-label="Środowisko">{{ p.srodowisko }}</td>
+          <td data-label="Rozpoczęto">{{ p.rozpoczeto }}</td>
+          <td data-label="Szczegóły błędu">{{ p.szczegoly }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% for p in proby %}
+  <section id="proba-{{ p.id }}">
+    <h3>Faktura {{ p.numer }}</h3>
+    <h4>Zapytaj KSeF</h4>
+    <p class="przytlumiony">Pyta KSeF, czy faktura z tej próby u niego jest (przez worker). Gdy KSeF nie odpowie jednoznacznie, próba zostaje otwarta — nic nie jest zapisywane.</p>
+    <form method="post" action="/faktury-sprzedaz/proby/{{ p.id }}/zapytaj" hx-post="/faktury-sprzedaz/proby/{{ p.id }}/zapytaj" hx-target="#zapytanie-{{ p.id }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ p.token_zapytaj }}">
+      <button type="submit">Zapytaj KSeF</button>
+    </form>
+    <div id="zapytanie-{{ p.id }}" aria-live="polite"></div>
+
+    <form method="post" action="/faktury-sprzedaz/proby/{{ p.id }}/zapisz" hx-post="/faktury-sprzedaz/proby/{{ p.id }}/zapisz" hx-target="#zapis-{{ p.id }}" class="nieodwracalne">
+      <h4>Zapisz stan z aplikacji KSeF</h4>
+      <p><strong>UWAGA:</strong> ten zapis wpisuje stan faktury do księgi NA PODSTAWIE TEGO, CO ZASTAŁEŚ W APLIKACJI KSeF — nie na podstawie odpowiedzi KSeF. Użyj tylko wtedy, gdy faktycznie sprawdziłeś fakturę samodzielnie po stronie KSeF. Uzasadnienie jest obowiązkowe — to jedyny ślad, na jakim ktoś kiedyś odtworzy tę decyzję.</p>
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ p.token_zapisz }}">
+      <fieldset>
+        <legend>Stan faktury</legend>
+        <label><input type="radio" name="stan" value="doszla" required> Faktura DOSZŁA do KSeF</label>
+        <label for="nr_ksef-{{ p.id }}">Numer KSeF (wymagany przy „doszła”)</label>
+        <input type="text" id="nr_ksef-{{ p.id }}" name="nr_ksef" autocomplete="off">
+        <label><input type="radio" name="stan" value="nie_doszla" required> Faktury NIE MA w KSeF</label>
+      </fieldset>
+      <label for="uzasadnienie-{{ p.id }}">Uzasadnienie (co dokładnie sprawdziłeś i gdzie — trafi do dziennika zdarzeń)</label>
+      <input type="text" id="uzasadnienie-{{ p.id }}" name="uzasadnienie" required>
+      <label for="potwierdzenie-{{ p.id }}">Aby potwierdzić, wpisz: <code>{{ p.fraza }}</code></label>
+      <input type="text" id="potwierdzenie-{{ p.id }}" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button type="submit" class="nieodwracalny">Zapisz stan</button>
+    </form>
+    <div id="zapis-{{ p.id }}" aria-live="polite"></div>
+  </section>
+  {% endfor %}
+  {% else %}
+  <p class="przytlumiony">Brak przerwanych wysyłek.</p>
+  {% endif %}
+</section>
+{% endblock %}

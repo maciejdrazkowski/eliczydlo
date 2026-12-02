@@ -1,0 +1,301 @@
+"""Kompozycja danych Pulpitu GUI ("Pulpit —
+Stan księgi, najbliższe terminy, co niewpisane a powinno być, lista
+blokad po stronie użytkownika"). Jedno wywołanie, `dane_pulpitu`,
+zbiera wszystkie cztery — GUI (`gui/`) tylko wyświetla to, co ta funkcja
+zwraca; żadnej z tych rzeczy nie liczy samo."""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
+
+from eliczydlo.core.config import RODZAJ_KSIEGI, Konfiguracja
+from eliczydlo.kpir.stan import StanKsiegi, stan_ksiegi
+from eliczydlo.ksiegi.model import OkresObrotowy
+from eliczydlo.terminarz.model import Termin
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
+from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
+from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
+from eliczydlo.uslugi.harmonogram import ostrzezenie_dla_pulpitu
+from eliczydlo.uslugi.rozliczenie import _blokady_uzytkownika, _miesiace_okresu_obrotowego
+
+#: Napisy `Konfiguracja.rodzaj_ksiegi` — brane z `core.config
+#: .RODZAJ_KSIEGI`, czyli z tego samego słownika, który tłumaczy formę
+# prawną na rodzaj księgi w całym programie.
+#:
+#: Potrzebne WYŁĄCZNIE do wypełnienia `DanePulpitu.rodzaj_ksiegi`, które
+#: GUI czyta do wyboru napisu etykiety. O TOR pyta się predykatem
+#: `uslugi.ksiegi_dokumenty.prowadzi_ksiegi_handlowe`, nie porównaniem do
+#: tych stałych: właściwość `cfg.rodzaj_ksiegi` ODMAWIA na configu sprzed
+#: pola `[firma] forma_prawna`, a predykat na tym samym configu spokojnie
+# odpowiada „nie".
+_KSIEGI_HANDLOWE = RODZAJ_KSIEGI["sp_zoo"]
+_KPIR = RODZAJ_KSIEGI["jdg"]
+
+
+@dataclass(frozen=True)
+class DanePulpitu:
+    rok: int
+    stan: StanKsiegi
+    terminy: tuple[Termin, ...]
+    #: Miesiące 'YYYY-MM' od początku roku wybranego (albo od
+    #: `data_rozpoczecia`, jeśli późniejsza) do dziś, w których księga
+    #: NIE ma żadnego wpisu — puste, jeśli `rok` różni się od bieżącego
+    #: roku kalendarzowego.
+    miesiace_bez_wpisow: tuple[str, ...]
+    #: Opisy "DO UZUPEŁNIENIA" pól config.toml blokujących kolejne etapy
+    #: (JPK, deklaracje) — puste, jeśli wszystko uzupełnione.
+    blokady: tuple[str, ...]
+    #: Jedno zdanie o automacie pobierania faktur z KSeF, gdy ten milczy
+    # — `None`, gdy pobrania idą. Niepobrana faktura kosztowa nie
+    #: zgłasza się sama: nie ma jej ani w KPiR, ani w rejestrze VAT, więc
+    #: żadna inna sekcja pulpitu o niej nie wie.
+    automat_pobierania: str | None
+    #: `cfg.rodzaj_ksiegi` podmiotu, dla którego dane policzono
+    #: (`"kpir"` albo `"ksiegi_handlowe"`). GUI (`gui/screens/pulpit.py`)
+    #: czyta to pole WYŁĄCZNIE do wyboru napisu etykiety ("wpisy" kontra
+    #: "dekrety") — rozgałęzienie LICZĄCE zostaje tutaj, w usłudze
+    # (reguła 4),  
+    rodzaj_ksiegi: str
+    #: Jedno zdanie o tym, dlaczego lista `terminy` jest NIEPEŁNA —
+    #: puste, gdy jest pełna. Dziś jedyny powód: spółka bez ani jednego
+    #: okresu obrotowego, dla której terminu CIT-8 ani terminu
+    #: sprawozdania finansowego nie ma z czego policzyć (liczą się od
+    #: `okres_obrotowy.data_do`, nie z kalendarza).
+    #:
+    # Pole powstało z: `terminy_podmiotu` gubiła pozycję
+    #: ostrzegawczą Skrzynki, więc Pulpit spółki bez okresu wyglądał
+    #: dokładnie jak „nic nie czeka". Brak wiedzy ma być widoczny.
+    #:
+    #: JEDYNE pole tej struktury z wartością domyślną. Domyślnik nie jest
+    #: wygodą wołającego (produkcyjny jest jeden — `dane_pulpitu` niżej —
+    #: i wypełnia je zawsze), tylko odpowiedzią PRAWDZIWĄ: pusty napis
+    #: znaczy „lista terminów jest pełna", a nie „nie wiem". Dzięki temu
+    #: struktura zbudowana bez tego argumentu nie kłamie.
+    terminy_uwaga: str = ""
+    # Obowiązki PO TERMINIE od `data_rozpoczecia`
+    #: — ta sama funkcja, co Skrzynka i `rozliczenie zaleglosci`. `None`
+    #: znaczy „nie liczono” (struktura zbudowana ręcznie), nie „nic nie
+    #: zalega”; `dane_pulpitu` wypełnia zawsze.
+    zaleglosci: uslugi_zaleglosci.Zaleglosci | None = None
+
+    @property
+    def zaleglosci_nie_ustalono(self) -> tuple[str, ...]:
+        """Zdania o okresach, dla których program nie umiał rozstrzygnąć,
+        czy coś zalega (`Zaleglosci.nie_sprawdzono`) — ekran MUSI je
+        pokazać, bo milczenie wyglądałoby jak „nic nie zalega”."""
+        if self.zaleglosci is None:
+            return ()
+        return tuple(
+            f"Nie ustalono za {n.okres}: {n.powod}"
+            for n in self.zaleglosci.nie_sprawdzono
+        )
+
+
+def _zaleglosci_izolowane(
+    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
+) -> uslugi_zaleglosci.Zaleglosci:
+    """Zaległości z izolacją awarii jak w Skrzynce (`skrzynka_pracy`):
+    wyjątek źródła NIE kładzie Pulpitu i nie zamienia się w cichy brak
+    zaległości, tylko trafia do `nie_sprawdzono` z powodem (reguła
+    twarda 5). Okres w takiej pozycji to cały zakres, którego nie
+    policzono."""
+    try:
+        return uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=dzisiaj)
+    except Exception as blad:  # noqa: BLE001 — izolacja awarii per źródło
+        zakres = f"{cfg.data_rozpoczecia:%Y-%m}–{dzisiaj:%Y-%m}"
+        return uslugi_zaleglosci.Zaleglosci(
+            na_dzien=dzisiaj,
+            pozycje=(),
+            nie_sprawdzono=(
+                uslugi_zaleglosci.Nieustalone(
+                    zakres, "zaległości", f"zaległości nie zostały policzone: {blad}"
+                ),
+            ),
+        )
+
+
+def _terminy_izolowane(
+    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
+) -> tuple[tuple[Termin, ...], str]:
+    """Terminy z izolacją awarii jak w Skrzynce (`skrzynka_pracy`):
+    `terminy_podmiotu` czyta bazę, więc jej wyjątek NIE kładzie Pulpitu
+    i nie zamienia się w cichą pustą listę — idzie do `terminy_uwaga`
+    z powodem (reguła twarda 5)."""
+    try:
+        return (
+            tuple(uslugi_skrzynka.terminy_podmiotu(cfg, conn, dzisiaj)),
+            uslugi_skrzynka.uwaga_terminow(cfg, conn, dzisiaj),
+        )
+    except Exception as blad:  # noqa: BLE001 — izolacja awarii per źródło
+        return (), f"Terminów nie policzono: {type(blad).__name__}: {blad}"
+
+
+def _miesiace_bez_wpisow(
+    obecne: frozenset[str], od_miesiaca: str, do_miesiaca: str
+) -> tuple[str, ...]:
+    """Czysta arytmetyka dat na już wyliczonym zbiorze `obecne` (etykiety
+    'YYYY-MM' miesięcy, które MAJĄ wpis albo dekret) — bez żadnej reguły
+    podatkowej, tylko wyliczenie brakujących etykiet w przedziale
+    [od_miesiaca, do_miesiaca].
+
+    Używa jej WYŁĄCZNIE tor KPiR (`obecne` = `{m.miesiac for m in stan
+    .miesiace}`). Tor ksiąg rachunkowych liczy inaczej i nie może inaczej:
+    jego kandydatami są miesiące okresów obrotowych, nie każdy miesiąc
+    przedziału — patrz `dane_pulpitu` i."""
+    if od_miesiaca > do_miesiaca:
+        return ()
+    wynik: list[str] = []
+    rok, miesiac = (int(x) for x in od_miesiaca.split("-"))
+    rok_do, miesiac_do = (int(x) for x in do_miesiaca.split("-"))
+    while (rok, miesiac) <= (rok_do, miesiac_do):
+        etykieta = f"{rok:04d}-{miesiac:02d}"
+        if etykieta not in obecne:
+            wynik.append(etykieta)
+        if miesiac == 12:
+            rok, miesiac = rok + 1, 1
+        else:
+            miesiac += 1
+    return tuple(wynik)
+
+
+def _okresy_roku(conn: sqlite3.Connection, rok: int) -> list[OkresObrotowy]:
+    """Okresy obrotowe nachodzące na rok kalendarzowy `rok`.
+
+    Pulpit pyta o ROK (bo taki jest jego przełącznik u góry ekranu), a
+    spółka księguje w OKRESACH — i te dwie skale nie muszą się pokrywać
+    Lista bywa dłuższa niż jednoelementowa:
+    okres kończący się w połowie roku i następny po nim nachodzą na ten
+    sam rok kalendarzowy."""
+    return [
+        okres
+        for okres in uslugi_ksiegi.okresy(conn)
+        if okres.data_od.year <= rok <= okres.data_do.year
+    ]
+
+
+def _miesiace_okresow(okresy: list[OkresObrotowy]) -> frozenset[str]:
+    """Miesiące ('RRRR-MM') należące do któregokolwiek z `okresow`.
+
+    Wyliczane `uslugi.rozliczenie._miesiace_okresu_obrotowego` — tą samą
+    arytmetyką, którą `waliduj_gotowosc_roku` wybiera miesiące do
+    sprawdzenia przy zamykaniu roku spółki. Druga kopia tej pętli
+    rozjechałaby Pulpit z bramą zamknięcia przy pierwszym okresie
+    dłuższym niż dwanaście miesięcy."""
+    miesiace: set[str] = set()
+    for okres in okresy:
+        miesiace.update(_miesiace_okresu_obrotowego(okres))
+    return frozenset(miesiace)
+
+
+def _miesiace_z_dekretow(
+    conn: sqlite3.Connection, okresy: list[OkresObrotowy]
+) -> frozenset[str]:
+    """Miesiące, w których dziennik księgowań `okresow` ma choć jeden
+    dekret — z DOWOLNYM statusem (dekret roboczy też się liczy: skoro
+    istnieje, miesiąc nie jest "bez wpisu"; to, że czeka na zatwierdzenie,
+    jest osobnym problemem, zgłaszanym w kroku 3 procesu miesięcznego
+    (`uslugi.rozliczenie._problemy_ksiag`), nie na Pulpicie).
+
+    Liczone z `uslugi.ksiegi.dekrety_okresu` (dziennik księgowań) —
+    CELOWO nie z `kpir_wpis`, którego spółka nie ma i mieć nie powinna
+: kartoteka podatkowej księgi
+    przychodów i rozchodów jest pusta dla podmiotu, który jej nie
+    prowadzi, więc licząc z niej dla ksiąg rachunkowych dostalibyśmy
+    "wszystkie miesiące bez wpisu" zawsze, niezależnie od stanu
+    dziennika).
+
+    Bez filtra po roku kalendarzowym: zbiór porównywany jest z
+    `_miesiace_okresow`, a ten sam trzyma się granic okresu."""
+    miesiace: set[str] = set()
+    for okres in okresy:
+        for wiersz in uslugi_ksiegi.dekrety_okresu(conn, okres.id):
+            miesiace.add(str(wiersz["data_operacji"])[:7])
+    return frozenset(miesiace)
+
+
+def _stan_ksiag(rok: int) -> StanKsiegi:
+    """Analog `kpir.stan.stan_ksiegi` dla ksiąg rachunkowych.
+
+    CELOWO nie liczy przychodu ani kosztu miesiąca: przypisanie kont
+    planu kont do "przychodu" albo "kosztu" (zespoły 4/5/7 ustawy o
+    rachunkowości) jest decyzją, której nie
+    podejmuje i żaden test tego pakietu jej nie wymaga — zmyślona kwota
+    na ekranie, który właściciel widzi pierwszy, byłaby dokładnie tym
+    samym błędem, który zamyka (reguła twarda 5: program nie
+    zgaduje). `remanent_istnieje=True`: remanent (art. 24 ust. 2 ustawy
+    o PIT) NIE DOTYCZY ksiąg rachunkowych, więc `True` czyta się tu jako
+    "nic z tego tytułu nie brakuje", nigdy jako "remanent spisano".
+    Karta "Stan księgi" w oknie zostaje więc pusta dla spółki
+    (`miesiace=`) do czasu osobnej decyzji o źródle kwot."""
+    return StanKsiegi(rok=rok, remanent_istnieje=True, miesiace=())
+
+
+def dane_pulpitu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    rok: int,
+    *,
+    dzisiaj: date | None = None,
+) -> DanePulpitu:
+    dzisiaj = dzisiaj or date.today()
+    # O TOR pyta ten sam predykat, co reszta usług — nie `cfg.rodzaj_
+    # ksiegi`, która ODMAWIA (`KonfiguracjaError`) na configu sprzed pola
+    # `[firma] forma_prawna`. Do stały tu oba naraz: właściwość
+    # trzy linie wyżej niż `terminy_podmiotu` pytające predykatem, więc
+    # Pulpit przestawał się otwierać dokładnie tam, gdzie reszta programu
+    # spokojnie szła torem KPiR.
+    ksiegi_handlowe = uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
+    rodzaj_ksiegi = _KSIEGI_HANDLOWE if ksiegi_handlowe else _KPIR
+
+    # Ten sam zestaw terminów, co Skrzynka pracy: KTÓRE terminy
+    # dotyczą podmiotu, rozstrzyga `uslugi.skrzynka.terminy_podmiotu`,
+    # nie filtr po napisie w tym module — dwa ekrany, jedno źródło.
+    terminy, terminy_uwaga = _terminy_izolowane(cfg, conn, dzisiaj)
+    stan = _stan_ksiag(rok) if ksiegi_handlowe else stan_ksiegi(conn, rok)
+
+    if rok != dzisiaj.year:
+        miesiace_bez: tuple[str, ...] = ()
+    else:
+        od_miesiaca = cfg.data_rozpoczecia.strftime("%Y-%m")
+        if od_miesiaca[:4] != str(rok):
+            od_miesiaca = f"{rok}-01"
+        do_miesiaca = dzisiaj.strftime("%Y-%m")
+        if ksiegi_handlowe:
+            # Kandydatami są WYŁĄCZNIE miesiące okresów obrotowych
+            # Do zakres szedł od `data_
+            # rozpoczecia` do dziś bez granic okresu, więc spółka, która
+            # okresu jeszcze nie otworzyła — albo otworzyła krótszy niż
+            # rok — dostawała listę miesięcy, w których nie ma czego
+            # księgować, jako listę zaniedbań.
+            okresy_roku = _okresy_roku(conn, rok)
+            obecne = _miesiace_z_dekretow(conn, okresy_roku)
+            miesiace_bez = tuple(
+                sorted(
+                    m
+                    for m in _miesiace_okresow(okresy_roku)
+                    if od_miesiaca <= m <= do_miesiaca and m not in obecne
+                )
+            )
+        else:
+            miesiace_bez = _miesiace_bez_wpisow(
+                frozenset(m.miesiac for m in stan.miesiace), od_miesiaca, do_miesiaca
+            )
+
+    blokady = _blokady_uzytkownika(cfg)
+
+    return DanePulpitu(
+        rok=rok,
+        stan=stan,
+        terminy=terminy,
+        miesiace_bez_wpisow=miesiace_bez,
+        blokady=blokady,
+        automat_pobierania=ostrzezenie_dla_pulpitu(
+            conn, teraz=datetime.now(UTC)
+        ),
+        rodzaj_ksiegi=rodzaj_ksiegi,
+        terminy_uwaga=terminy_uwaga,
+        zaleglosci=_zaleglosci_izolowane(cfg, conn, dzisiaj),
+    )

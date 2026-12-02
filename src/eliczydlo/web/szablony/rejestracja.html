@@ -1,0 +1,45 @@
+{% extends "baza.html" %}
+{% block tytul %}Rejestracja drugiego składnika{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
+{% block skrypty %}<script src="{{ statyka('passkey.js') }}" defer></script>{% endblock %}
+{% block tresc %}
+{% if kody %}
+<section class="karta-auth" aria-labelledby="naglowek-kody">
+  <h2 id="naglowek-kody">Kody zapasowe — zapisz je teraz</h2>
+  <p class="komunikat komunikat-uwaga">Każdy kod działa raz, zamiast kodu z aplikacji. Strona pokazuje je tylko ten jeden raz.</p>
+  <ul class="kody">
+    {% for kod in kody %}<li>{{ kod }}</li>{% endfor %}
+  </ul>
+</section>
+{% endif %}
+<section class="karta-auth" aria-labelledby="naglowek-zarejestrowane">
+  <h2 id="naglowek-zarejestrowane">Zarejestrowane składniki</h2>
+  <p>Aplikacja TOTP: {{ liczba_totp }}. Klucze dostępu (passkey): {{ liczba_passkey }}.</p>
+</section>
+<section class="karta-auth" aria-labelledby="naglowek-passkey">
+  <h2 id="naglowek-passkey">Klucz dostępu (passkey)</h2>
+  <button type="button" data-passkey="rejestracja" data-opcje="/logowanie/rejestracja/passkey/opcje"
+          data-weryfikuj="/logowanie/rejestracja/passkey" data-komunikat="komunikat-passkey">Dodaj klucz dostępu na tym urządzeniu</button>
+  <p id="komunikat-passkey" class="przytlumiony" aria-live="polite"></p>
+</section>
+<section class="karta-auth" aria-labelledby="naglowek-totp">
+  <h2 id="naglowek-totp">Aplikacja z kodami (TOTP)</h2>
+  {% if blad %}<p class="komunikat komunikat-blad" role="alert">{{ blad }}</p>{% endif %}
+  <p>Zeskanuj kod QR w aplikacji uwierzytelniającej albo na telefonie otwórz
+     <a href="{{ uri }}">ten link</a>. Klucz do wpisania ręcznie: <code>{{ sekret }}</code></p>
+  {{ qr }}
+  <form method="post" action="/logowanie/rejestracja/totp">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="kod">Kod z aplikacji (6 cyfr)</label>
+    <input type="text" id="kod" name="kod" inputmode="numeric" autocomplete="one-time-code" required>
+    <button type="submit">Potwierdź aplikację</button>
+  </form>
+</section>
+<section class="karta-auth" aria-labelledby="naglowek-koniec">
+  <h2 id="naglowek-koniec" class="wizualnie-ukryty">Zakończenie rejestracji</h2>
+  <form method="post" action="/logowanie/rejestracja/koniec">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button type="submit" class="drugorzedny">Gotowe — przejdź do logowania</button>
+  </form>
+</section>
+{% endblock %}

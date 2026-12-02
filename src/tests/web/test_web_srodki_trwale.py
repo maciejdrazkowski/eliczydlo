@@ -1,0 +1,243 @@
+"""Ekran „Środki trwałe” i dialogi środków trwałych na stronie.
+
+Dowody: ewidencja i plan odpisów = wynik tych samych funkcji `polecenia.*`;
+po POST wiersz w `srodek_trwaly` / `odpis_amortyzacyjny`, wpis KPiR, wpis w
+dzienniku i bajty w `dane/eksport/`; odpis i zbycie wymagają pisemnego
+potwierdzenia, wszystkie operacje jednorazowego tokenu. Tor odpisu
+wybiera adapter: KPiR dostaje wpis w kolumnie 15, spółka dekret (bez wpisu w
+KPiR) — strona nazywa ślad, który powstał.
+
+MUTACJA-DOWOD: w `web/trasy/srodki_trwale.py::zaksieguj_odpis`
+`sprawdz_potwierdzenie` zamienione na `pass` → czerwony
+`test_odpis_wymaga_pisemnego_potwierdzenia`; w `zbadz_skladnik` pominięty
+`PRZYCZYNY_ZBYCIA` → czerwony `test_zbycie_walidacja_i_jedno_zbycie`; w
+`_slad_odpisu` zawsze `kpir_wpis_id` → czerwony test odpisu spółki. Po cofnięciu zielono.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from eliczydlo.core.kwoty import formatuj_procent, parsuj_kwote, parsuj_procent
+from eliczydlo.klienci import polecenia
+from eliczydlo.klienci import sesja as sesja_bazy
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.kpir import model as kpir_model
+from tests.web.dane_ekranow import ROK, liczba
+from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.pomocnicze import zaloguj
+
+TOKEN = "token-srodka-0123456789abcdef"
+
+
+def _kontekst(ustawienia):
+    return sesja_bazy.nowy_kontekst(ustawienia.cfg.firma_nip, zrodlo="test", powod="test")
+
+
+def _przyjmij(ustawienia, conn, nazwa="Laptop", kst="491", wartosc="6000,00", stawka="20"):
+    return polecenia.przyjmij_srodek_trwaly(
+        ustawienia.cfg,
+        conn,
+        kontekst=_kontekst(ustawienia),
+        nazwa=nazwa,
+        kst=kst,
+        data_przyjecia=date(ROK, 1, 10),
+        wartosc_poczatkowa=parsuj_kwote(wartosc),
+        stawka_amortyzacji_roczna=parsuj_procent(stawka),
+    )
+
+
+def _remanent_poczatkowy(conn):
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0"))
+
+
+def _dane(csrf, token=TOKEN, **reszta):
+    return {"csrf": csrf, "token_operacji": token, **reszta}
+
+
+def test_widok_zgadza_sie_z_adapterem(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    srodek = _przyjmij(ustawienia, baza_ksiegowa)
+    zaloguj(klient, zegar)
+    odp = klient.get("/srodki-trwale")
+    assert odp.status_code == 200
+    (wiersz,) = polecenia.pobierz_srodki_trwale(ustawienia.cfg, baza_ksiegowa, kontekst=_kontekst(ustawienia))
+    assert wiersz.id == srodek
+    for napis in (wiersz.nazwa, wiersz.kst, wiersz.data_przyjecia, formatuj_procent(wiersz.stawka_amortyzacji_roczna)):
+        assert napis in odp.text
+    szczegoly = klient.get(f"/srodki-trwale?id={srodek}")
+    plan = polecenia.pobierz_plan_odpisow(ustawienia.cfg, baza_ksiegowa, srodek, kontekst=_kontekst(ustawienia))
+    assert plan and plan[0].miesiac in szczegoly.text
+    assert "zaplanowany" in szczegoly.text
+    assert klient.get("/srodki-trwale?id=999").status_code == 404
+    assert klient.get("/srodki-trwale?id=x").status_code == 400
+
+
+@pokrywa_mutacje("przyjmij_srodek_trwaly")
+def test_przyjecie_srodka_zostawia_wiersz_dziennik_i_eksport(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    przed = liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen")
+    dane = _dane(
+        csrf, nazwa="Drukarka", kst="491", data_przyjecia=f"{ROK}-03-01", wartosc_poczatkowa="3 000,00", stawka="20"
+    )
+    odp = klient.post("/srodki-trwale/przyjmij", data=dane)
+    assert odp.status_code == 200, odp.text
+    wiersz = baza_ksiegowa.execute("SELECT nazwa, kst, data_przyjecia, wartosc_poczatkowa, stawka_amortyzacji_roczna FROM srodek_trwaly").fetchone()
+    assert wiersz[:3] == ("Drukarka", "491", f"{ROK}-03-01")
+    assert Decimal(wiersz[3]) == Decimal("3000.00") and Decimal(wiersz[4]) == Decimal("0.20")
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen") > przed
+    assert list(ustawienia.cfg.sciezka("eksport").glob("*"))
+    #: ten sam token = jeden środek.
+    klient.post("/srodki-trwale/przyjmij", data=dane)
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM srodek_trwaly") == 1
+
+
+@pytest.mark.parametrize(
+    "zle",
+    [
+        {"nazwa": ""},
+        {"kst": " "},
+        {"data_przyjecia": "wczoraj"},
+        {"wartosc_poczatkowa": "dużo"},
+        {"stawka": "0"},
+        {"stawka": "250"},
+    ],
+)
+def test_przyjecie_zlych_danych_to_400_i_nic_nie_powstaje(klient, konto, zegar, ustawienia, baza_ksiegowa, zle):
+    csrf = zaloguj(klient, zegar)
+    dane = _dane(csrf, nazwa="X", kst="491", data_przyjecia=f"{ROK}-03-01", wartosc_poczatkowa="100", stawka="20")
+    odp = klient.post("/srodki-trwale/przyjmij", data={**dane, **zle})
+    assert odp.status_code in (400, 409), odp.text[:200]
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM srodek_trwaly") == 0
+
+
+@pokrywa_mutacje("zaksieguj_odpis")
+def test_odpis_kpir_zostawia_wpis_w_kolumnie_15_i_dziennik(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    srodek = _przyjmij(ustawienia, baza_ksiegowa)
+    _remanent_poczatkowy(baza_ksiegowa)
+    csrf = zaloguj(klient, zegar)
+    przed = liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen")
+    dane = _dane(csrf, id=str(srodek), miesiac=f"{ROK}-02", potwierdzenie=f"ODPIS {ROK}-02")
+    odp = klient.post("/srodki-trwale/odpis", data=dane)
+    assert odp.status_code == 200, odp.text
+    assert "kpir_wpis id=" in odp.text
+    wiersz = baza_ksiegowa.execute("SELECT srodek_trwaly_id, miesiac, kwota, kpir_wpis_id FROM odpis_amortyzacyjny").fetchone()
+    assert wiersz[:2] == (srodek, f"{ROK}-02") and Decimal(wiersz[2]) == Decimal("100.00") and wiersz[3] is not None
+    assert baza_ksiegowa.execute("SELECT count(*) FROM kpir_wpis WHERE id = ?", (wiersz[3],)).fetchone()[0] == 1
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen") > przed
+    assert list(ustawienia.cfg.sciezka("eksport").glob("*"))
+    # i druga próba tego samego miesiąca z nowym tokenem: odmowa, bez drugiego odpisu.
+    assert "nie została wykonana drugi raz" in klient.post("/srodki-trwale/odpis", data=dane).text
+    nowy = klient.post("/srodki-trwale/odpis", data={**dane, "token_operacji": TOKEN + "x"})
+    assert nowy.status_code == 409
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM odpis_amortyzacyjny") == 1
+
+
+def test_odpis_wymaga_pisemnego_potwierdzenia(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    srodek = _przyjmij(ustawienia, baza_ksiegowa)
+    csrf = zaloguj(klient, zegar)
+    for zle in ("", "ODPIS", f"odpis {ROK}-02", f"ODPIS {ROK}-03"):
+        odp = klient.post(
+            "/srodki-trwale/odpis", data=_dane(csrf, id=str(srodek), miesiac=f"{ROK}-02", potwierdzenie=zle)
+        )
+        assert odp.status_code == 400
+    for zly_miesiac in ("2026-13", "luty", ""):
+        odp = klient.post(
+            "/srodki-trwale/odpis", data=_dane(csrf, id=str(srodek), miesiac=zly_miesiac, potwierdzenie="ODPIS x")
+        )
+        assert odp.status_code == 400
+    assert klient.post("/srodki-trwale/odpis", data=_dane(csrf, id="", miesiac=f"{ROK}-02", potwierdzenie=f"ODPIS {ROK}-02")).status_code == 400
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM odpis_amortyzacyjny") == 0
+
+
+@pokrywa_mutacje("zbadz_skladnik")
+def test_zbycie_zapisuje_date_zbycia_wpis_i_eksport_a_drugie_zbycie_odmawia(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    srodek = _przyjmij(ustawienia, baza_ksiegowa)
+    _remanent_poczatkowy(baza_ksiegowa)
+    polecenia.zaksieguj_odpis(ustawienia.cfg, baza_ksiegowa, srodek, f"{ROK}-02", kontekst=_kontekst(ustawienia))
+    csrf = zaloguj(klient, zegar)
+    strona = klient.get(f"/srodki-trwale?id={srodek}")
+    assert f"ZBYCIE SKLADNIKA {srodek}" in strona.text
+    dane = _dane(
+        csrf,
+        id=str(srodek),
+        data_zbycia=f"{ROK}-02-28",
+        przyczyna="S",
+        dokument="Faktura sprzedaży nr 12/2026",
+        przychod="1 500,00",
+        potwierdzenie=f"ZBYCIE SKLADNIKA {srodek}",
+    )
+    przed = liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen")
+    odp = klient.post("/srodki-trwale/zbycie", data=dane)
+    assert odp.status_code == 200, odp.text
+    assert tuple(baza_ksiegowa.execute("SELECT data_zbycia, przyczyna_zbycia FROM srodek_trwaly WHERE id = ?", (srodek,)).fetchone()) == (f"{ROK}-02-28", "S")
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen") > przed
+    assert list(ustawienia.cfg.sciezka("eksport").glob("*"))
+    assert "już zbyty" in klient.get(f"/srodki-trwale?id={srodek}").text  # formularz zastąpiony powodem
+    drugie = klient.post("/srodki-trwale/zbycie", data={**dane, "token_operacji": TOKEN + "x"})
+    assert drugie.status_code == 409
+
+
+def test_zbycie_walidacja_i_jedno_zbycie(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    srodek = _przyjmij(ustawienia, baza_ksiegowa)
+    csrf = zaloguj(klient, zegar)
+    dobre = _dane(
+        csrf, id=str(srodek), data_zbycia=f"{ROK}-06-30", przyczyna="S", dokument="FV 1", przychod="0,00",
+        potwierdzenie=f"ZBYCIE SKLADNIKA {srodek}",
+    )
+    for zle in (
+        {"potwierdzenie": "zbycie"},
+        {"przyczyna": "ZZ"},
+        {"dokument": " "},
+        {"data_zbycia": "jutro"},
+        {"przychod": "dużo"},
+        {"id": "abc"},
+    ):
+        assert klient.post("/srodki-trwale/zbycie", data={**dobre, **zle}).status_code == 400
+    assert baza_ksiegowa.execute("SELECT data_zbycia FROM srodek_trwaly").fetchone()[0] is None
+
+
+@pokrywa_mutacje("uzupelnij_dane_jpk_st")
+def test_metadane_jpk_st_zapisuja_wiersz_i_eksport(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    srodek = _przyjmij(ustawienia, baza_ksiegowa)
+    csrf = zaloguj(klient, zegar)
+    dane = _dane(csrf, id=str(srodek), rodzaj="srodek_trwaly", sposob="F", data_nabycia=f"{ROK}-01-05", dokument_przyjecia="FV 5/2026")
+    przed = liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen")
+    odp = klient.post("/srodki-trwale/jpk-st-dane", data=dane)
+    assert odp.status_code == 200, odp.text
+    wiersz = baza_ksiegowa.execute(
+        "SELECT rodzaj_skladnika, sposob_nabycia, data_nabycia, dokument_przyjecia FROM srodek_trwaly WHERE id = ?", (srodek,)
+    ).fetchone()
+    assert tuple(wiersz) == ("srodek_trwaly", "F", f"{ROK}-01-05", "FV 5/2026")
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen") > przed
+    assert list(ustawienia.cfg.sciezka("eksport").glob("*"))
+    # Puste pola = „nie zmieniaj”; całkiem puste = odmowa.
+    assert klient.post("/srodki-trwale/jpk-st-dane", data=_dane(csrf, token=TOKEN + "p", id=str(srodek))).status_code == 400
+    assert klient.post("/srodki-trwale/jpk-st-dane", data=_dane(csrf, token=TOKEN + "q", id=str(srodek), rodzaj="zly")).status_code == 400
+    assert klient.post("/srodki-trwale/jpk-st-dane", data=_dane(csrf, token=TOKEN + "r", id=str(srodek), sposob="Z")).status_code == 400
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_odpis_spolki_idzie_dekretem_a_nie_wpisem_kpir(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    srodek = _przyjmij(ustawienia, baza_ksiegowa)
+    csrf = zaloguj(klient, zegar)
+    assert klient.get("/srodki-trwale").status_code == 200  # ekran dla obu torów
+    dane = _dane(csrf, id=str(srodek), miesiac=f"{ROK}-02", potwierdzenie=f"ODPIS {ROK}-02")
+    brak = klient.post("/srodki-trwale/odpis", data=dane)  # reguła 5: bez stawki bilansowej odmowa, nie domyślna
+    assert brak.status_code == 409 and "ustalonej stawki amortyzacji bilansowej" in brak.text
+    assert "StawkaBilansowaNieustalonaError" not in brak.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM odpis_amortyzacyjny") == 0
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        baza_ksiegowa, kontekst=_kontekst(ustawienia), nazwa=str(ROK), data_od=date(ROK, 1, 1), data_do=date(ROK, 12, 31)
+    )
+    uslugi_ksiegi.zasiej_plan_kont(baza_ksiegowa, kontekst=_kontekst(ustawienia), obowiazuje_od=date(ROK, 1, 1))
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        baza_ksiegowa, kontekst=_kontekst(ustawienia), srodek_trwaly_id=srodek, stawka=Decimal("0.20")
+    )
+    odp = klient.post("/srodki-trwale/odpis", data={**dane, "token_operacji": TOKEN + "2"})
+    assert odp.status_code == 200, odp.text[odp.text.find("<main"):][:900]
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM kpir_wpis") == 0  # tor spółki nigdy nie pisze do KPiR
+    assert "Dekret" in odp.text and "Bez wpisu w KPiR" in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dekret") == 1

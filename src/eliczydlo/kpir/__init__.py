@@ -1,0 +1,1 @@
+"""kpir: moduł domenowy."""

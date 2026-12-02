@@ -1,0 +1,232 @@
+"""Stempel reguł ma nie kłamać o tym, czego program nie wiedział.
+
+`wersja_regul` odpowiada na pytanie „czym to policzono", a odpowiedź
+ląduje w bazie przy zamknięciu miesiąca i ma tam przeleżeć pięć lat do
+ewentualnej kontroli. Wcześniej odpowiadała nieuczciwie: skrót
+liczony był z reguł, które akurat się znalazły, a milczenie o
+brakujących wyglądało dokładnie jak komplet. 15 lutego 2027 r. —
+pierwszy dzień, którego program NIE umie policzyć — dostawał stempel
+nieodróżnialny formą od stempla dnia w pełni znanego.
+
+Ten plik pilnuje trzech rzeczy naraz, bo każda z osobna daje się
+spełnić rozwiązaniem fałszywym:
+
+1. dzień z nieznanymi przepisami ma stempel WIDOCZNIE niepełny;
+2. dzień pełny ma stempel DOKŁADNIE taki jak przed zmianą — inaczej
+   stemple leżące już w bazie przestałyby się odtwarzać i każde
+   porównanie po latach wszczynałoby fałszywy alarm;
+3. brak, który jest decyzją, a nie niewiedzą, NIE podważa stempla.
+
+Trzeci punkt jest tym, o który najłatwiej się rozbić. W rejestrze są
+legalne stany częściowe: 15 stycznia 2026 r. nie ma
+`podstawa_minimalna_skladki_zdrowotnej`, bo rok składkowy 2025/2026
+program bierze gotową kwotą minimum prosto z komunikatu ZUS i podstawy
+do niczego nie potrzebuje. Rozwiązanie, które oznaczałoby ten dzień jako
+niepełny, byłoby równie fałszywe co poprzednie milczenie — tyle że w
+drugą stronę."""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from decimal import Decimal
+from hashlib import sha256
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.core import db
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import zamkniecie
+from eliczydlo.podatki import rejestr_regul
+
+#: Dzień w pełni znany — środek roku składkowego 2026/2027.
+DZIEN_PELNY = date(2026, 7, 1)
+
+#: Pierwszy dzień, którego program nie umie policzyć: kwoty ZUS na rok
+#: składkowy 2027/2028 nie są ogłoszone.
+DZIEN_ZA_HORYZONTEM = date(2027, 2, 15)
+
+#: Dzień z brakiem ZAMIERZONYM — patrz akapit 3 w nagłówku pliku.
+DZIEN_SPRZED_REJESTRU = date(2026, 1, 15)
+
+
+def test_stempel_dnia_bez_przepisow_jest_widocznie_inny_niz_stempel_dnia_pelnego():
+    """Sedno całej sprawy — jedno zdanie, jeden test.
+
+    Nie chodzi o to, żeby skróty się różniły (różniły się i wcześniej,
+    bo zestawy reguł są inne). Chodzi o to, żeby po samym stemplu dało
+    się powiedzieć, że wiedza była niepełna — bez rejestru pod ręką,
+    bez daty, bez tego pliku."""
+    pelny = rejestr_regul.wersja_regul(DZIEN_PELNY)
+    niepelny = rejestr_regul.wersja_regul(DZIEN_ZA_HORYZONTEM)
+
+    assert rejestr_regul.czy_stempel_niepelny(pelny) is False
+    assert rejestr_regul.czy_stempel_niepelny(niepelny) is True
+    assert niepelny.startswith("niepelne-"), (
+        "znacznik ma być czytelny dla człowieka, który po latach ogląda "
+        "wydruk z bazy i nie ma dostępu do kodu"
+    )
+
+
+def test_nieznajomosc_przepisow_wchodzi_do_skrotu_a_nie_tylko_na_jego_poczatek():
+    """Sam przedrostek nie wystarcza.
+
+    Gdyby braki tylko doklejały napis, dwa dni różniące się WYŁĄCZNIE
+    tym, których przepisów nie znamy, dostawałyby ten sam skrót — a to
+    znaczy inne wyliczenie pod tą samą pieczęcią."""
+    goly_skrot = sha256(
+        "|".join(
+            f"{r.klucz}={r.wartosc}@{r.obowiazuje_od.isoformat()}"
+            for r in rejestr_regul.obowiazujace(DZIEN_ZA_HORYZONTEM)
+        ).encode("utf-8")
+    ).hexdigest()[:16]
+
+    stempel = rejestr_regul.wersja_regul(DZIEN_ZA_HORYZONTEM)
+    assert stempel.removeprefix("niepelne-") != goly_skrot, (
+        "zestaw nieznanych przepisów ma być częścią treści skrótu, nie "
+        "ozdobą doklejoną z przodu"
+    )
+
+
+def test_stemple_juz_lezace_w_bazie_daja_sie_nadal_odtworzyc():
+    """Zgodność wstecz, i to nie deklarowana, tylko przybita liczbami.
+
+    Te dwa skróty program wypisywał wcześniej i tyle samo mogą
+    leżeć w kolumnie `zamkniecie_miesiaca.wersja_regul` u właściciela.
+    Stempel, którego nie da się odtworzyć, nie jest już stemplem —
+    każde porównanie po latach kończy się alarmem bez powodu.
+
+    Jeżeli ten test kiedyś padnie, to NIE znaczy „popraw oczekiwaną
+    wartość". Znaczy: ktoś ruszył reguły obowiązujące w tych dniach, a
+    więc wynik policzony wtedy różni się od tego, co program policzyłby
+    dziś — i dokładnie po to ten skrót istnieje, żeby to było widać.
+
+    ZAKTUALIZOWANO (świadomie, nie przepisaniem tego, co
+    wypluł przebieg): dołożył do rejestru cztery reguły skali
+    podatkowej (`PIT_SKALA_STAWKA_I`, `PIT_SKALA_STAWKA_II`,
+    `PIT_SKALA_PROG`, `PIT_SKALA_KWOTA_ZMNIEJSZAJACA_ROCZNA`,
+    `obowiazuje_od` 2022-01-01), a dołożył
+    `ULGA_NA_START_LIMIT_MIESIECY` (`obowiazuje_od` 2018-04-30). Obie
+    daty testowe (2026-07-01 i 2026-01-15) są PO obu tych progach — więc
+    zestaw reguł obowiązujących na nie realnie się powiększył, a stare
+    skróty przestały się zgadzać. To nie jest cofnięcie wstecznej
+    zgodności KODU (kod liczy dziś dokładnie to, czego reguły
+    wymagają) — to nowa TREŚĆ rejestru, którą ten test ma właśnie
+    wychwycić (patrz docstring pliku, pkt 2). Nowe wartości policzone
+    wprost `rejestr_regul.wersja_regul` na tym stosie, nie
+    przepisane z czerwonego przebiegu bez sprawdzenia przyczyny."""
+    assert rejestr_regul.wersja_regul(DZIEN_PELNY) == "8cec10fb5477e14b"
+    assert rejestr_regul.wersja_regul(DZIEN_SPRZED_REJESTRU) == "42ab0989c9a128cf"
+
+
+def test_brak_zamierzony_nie_podwaza_stempla():
+    """„Reguła nie dotyczy okresu" to nie to samo co „nie znamy przepisów".
+
+    Styczeń 2026 nie ma podstawy minimalnej i mieć jej nie miał. Ten
+    brak jest domknięty — żaden Dziennik Ustaw już go nie wypełni — więc
+    wynik policzony wtedy nie może się od cudzej decyzji zmienić. Ten
+    dzień jest w `brakujace`, bo program faktycznie odmówiłby podania
+    tej jednej kwoty, ale poza `nieznane_przepisy`, bo nie ma tu
+    żadnej niewiedzy do nadrobienia."""
+    assert rejestr_regul.brakujace(DZIEN_SPRZED_REJESTRU) == (
+        rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ,
+    )
+    assert rejestr_regul.nieznane_przepisy(DZIEN_SPRZED_REJESTRU) == ()
+    assert (
+        rejestr_regul.czy_stempel_niepelny(
+            rejestr_regul.wersja_regul(DZIEN_SPRZED_REJESTRU)
+        )
+        is False
+    )
+
+    # A za horyzontem odwrotnie: każdy brak jest brakiem wiedzy.
+    assert set(rejestr_regul.nieznane_przepisy(DZIEN_ZA_HORYZONTEM)) == set(
+        rejestr_regul.brakujace(DZIEN_ZA_HORYZONTEM)
+    )
+
+
+def test_nieznane_przepisy_sa_zawsze_podzbiorem_brakow():
+    """Bezpiecznik na przyszłe zmiany rejestru.
+
+    Klucz „nieznany", a jednocześnie policzalny, byłby sprzecznością:
+    stempel wołałby o braki, a wyliczenie szłoby gładko."""
+    for rok in range(2024, 2031):
+        for miesiac in (1, 2, 7, 12):
+            dzien = date(rok, miesiac, 15)
+            assert set(rejestr_regul.nieznane_przepisy(dzien)) <= set(
+                rejestr_regul.brakujace(dzien)
+            ), dzien
+
+
+def test_stempel_jest_niepelny_dokladnie_wtedy_gdy_czegos_nie_znamy():
+    """Znacznik ma być funkcją stanu wiedzy, a nie ozdobą stawianą
+    przy wybranych datach. Przemiatanie kilkunastu lat kosztuje
+    milisekundy, a wyłapie każdą przyszłą rozbieżność między tym, co
+    stempel obiecuje, a tym, co rejestr wie."""
+    for rok in range(2020, 2036):
+        for miesiac in range(1, 13):
+            dzien = date(rok, miesiac, 1)
+            stempel = rejestr_regul.wersja_regul(dzien)
+            assert rejestr_regul.czy_stempel_niepelny(stempel) is bool(
+                rejestr_regul.nieznane_przepisy(dzien)
+            ), dzien
+
+
+@pytest.fixture
+def conn(tmp_path: Path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    kpir_model.zapisz_remanent_poczatkowy(
+        polaczenie, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    yield polaczenie
+    polaczenie.close()
+
+
+def _stempel_zamkniecia(conn: sqlite3.Connection, okres: str) -> str | None:
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT wersja_regul FROM zamkniecie_miesiaca WHERE okres = ?", (okres,)
+    ).fetchone()
+    assert wiersz is not None, f"miesiąc {okres} nie został zamknięty"
+    wartosc: str | None = wiersz["wersja_regul"]
+    return wartosc
+
+
+def test_zamkniecie_miesiaca_bez_przepisow_stempluje_niepelna_wiedze(
+    conn: sqlite3.Connection,
+):
+    """Miejsce, w którym kłamstwo trafiało do danych na pięć lat.
+
+    Stała tu kiedyś obsługa `BrakRegulyError`, która nie mogła się
+    odpalić nigdy, bo `wersja_regul` łykało brak w środku. Marzec 2027
+    zamykał się więc stemplem wyglądającym na porządny.
+
+    Zamknięcie ma nadal przechodzić — zamknięcie księgi to czynność
+    księgowa i nie ma powodu wstrzymywać jej dlatego, że ZUS nie ogłosił
+    jeszcze kwot — ale stempel ma mówić prawdę."""
+    zamkniecie.zamknij_miesiac(conn, "2027-03")
+
+    stempel = _stempel_zamkniecia(conn, "2027-03")
+    assert stempel is not None, (
+        "brak stempla byłby cofnięciem się do NULL-a: zapisem, z którego "
+        "nie wynika, czy nie było czego stemplować, czy ktoś zapomniał"
+    )
+    assert rejestr_regul.czy_stempel_niepelny(stempel) is True
+    assert stempel == rejestr_regul.wersja_regul(date(2027, 3, 1))
+
+
+def test_zamkniecie_miesiaca_znanego_stempluje_bez_znacznika(conn: sqlite3.Connection):
+    """Druga połowa tej samej pary. Gdyby znacznik pojawiał się zawsze,
+    przestałby cokolwiek znaczyć.
+
+    Wartość zaktualizowana z tego samego powodu i tym samym
+    trybem co w `test_stemple_juz_lezace_w_bazie_daja_sie_nadal_odtworzyc`
+    wyżej — patrz tamten komentarz (dołożyły reguły skali i limit
+    ulgi na start do rejestru, oba progi wcześniejsze niż 2026-07)."""
+    zamkniecie.zamknij_miesiac(conn, "2026-07")
+
+    stempel = _stempel_zamkniecia(conn, "2026-07")
+    assert stempel == "8cec10fb5477e14b"
+    assert rejestr_regul.czy_stempel_niepelny(stempel) is False

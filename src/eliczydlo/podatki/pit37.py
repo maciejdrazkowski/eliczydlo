@@ -1,0 +1,325 @@
+"""Informacje od płatników i zestawienie pozycji PIT-37.
+
+Ewidencja dokumentów, które osoba fizyczna dostaje od płatników za rok
+podatkowy: od pracodawcy (PIT-11), od organu rentowego (PIT-11A,
+PIT-40A — także za zasiłek chorobowy wypłacony przez ZUS). Z tych
+wierszy powstaje zestawienie pozycji zeznania ze skali, zsumowanych per
+źródło przychodu.
+
+**Wynik działalności tu nie wchodzi.** Dochód z KPiR opodatkowany
+liniowo idzie do odrębnego zeznania (PIT-36L) i nie łączy się z
+dochodami ze skali (podstawa sprawdzona w ELI, zapis w
+akapit „Wynik ELI").
+Ten moduł nie importuje `kpir` i nie czyta żadnej tabeli poza
+`informacja_pit` — zestawienie nie ma skąd wziąć dochodu firmy.
+
+**Program niczego tu nie wylicza.** Przychód, koszty uzyskania, dochód,
+zaliczka i składki społeczne pochodzą z dokumentu płatnika i wpisuje je
+człowiek. Brak którejkolwiek kwoty jest odmową zapisu, a nie zerem:
+koszty „zryczałtowane” albo zaliczka „wg stawki” byłyby wartością
+domyślną w polu idącym do urzędu (reguła 5 README). Zestawienie jest
+wyłącznie sumą wpisanych kwot.
+
+Tak jak `wplaty`, ten rejestr nie jest księgą: pomyłkę w przepisanej
+kwocie usuwa się i wpisuje od nowa (ślad zostaje w dzienniku zdarzeń,
+pisanym przez warstwę usług)."""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+
+from eliczydlo.core.db import wymagany_lastrowid
+from eliczydlo.core.transakcja import transakcja
+
+#: Rodzaje informacji od płatnika — nazwy formularzy, pod którymi
+#: dokument przychodzi. Nazwy NIE zostały sprawdzone w źródle
+#:; są etykietą
+#: dokumentu, a program nie wyprowadza z nich żadnej kwoty.
+RODZAJE_INFORMACJI = ("PIT-11", "PIT-11A", "PIT-40A")
+
+#: Źródło przychodu, pod którym pozycja wchodzi do zestawienia. Zasiłek
+#: chorobowy wypłacony przez ZUS przedsiębiorcy to `inne_zrodla`, nie
+#: `stosunek_pracy` (ELI: art. 10 ust. 1 pkt 9, art. 20 ust.
+#: 1–2 ustawy o PIT). Program o tym nie rozstrzyga sam — źródło wybiera
+#: człowiek z dokumentu, tak jak kwoty.
+ZRODLO_STOSUNEK_PRACY = "stosunek_pracy"
+ZRODLO_EMERYTURA_RENTA = "emerytura_renta"
+ZRODLO_INNE = "inne_zrodla"
+ZRODLA = (ZRODLO_STOSUNEK_PRACY, ZRODLO_EMERYTURA_RENTA, ZRODLO_INNE)
+
+NAZWY_ZRODEL = {
+    ZRODLO_STOSUNEK_PRACY: "stosunek pracy",
+    ZRODLO_EMERYTURA_RENTA: "emerytury i renty",
+    ZRODLO_INNE: "inne źródła (np. zasiłek z ZUS)",
+}
+
+
+class NieprawidlowaInformacjaPitError(ValueError):
+    """Informacji nie da się zapisać — komunikat pod człowieka, który
+    przepisuje dokument od płatnika."""
+
+
+@dataclass(frozen=True)
+class InformacjaPit:
+    id: int
+    rok: int
+    rodzaj_informacji: str
+    platnik_nazwa: str
+    platnik_nip: str
+    zrodlo: str
+    przychod: Decimal
+    koszty_uzyskania: Decimal
+    dochod: Decimal
+    zaliczka: Decimal
+    skladki_spoleczne: Decimal
+    uwagi: str | None
+
+    @property
+    def zrodlo_nazwa(self) -> str:
+        return NAZWY_ZRODEL[self.zrodlo]
+
+
+@dataclass(frozen=True)
+class PozycjaZestawienia:
+    """Suma informacji z jednego źródła przychodu za rok."""
+
+    zrodlo: str
+    liczba_informacji: int
+    przychod: Decimal
+    koszty_uzyskania: Decimal
+    dochod: Decimal
+    zaliczka: Decimal
+    skladki_spoleczne: Decimal
+
+    @property
+    def zrodlo_nazwa(self) -> str:
+        return NAZWY_ZRODEL[self.zrodlo]
+
+
+@dataclass(frozen=True)
+class ZestawieniePit37:
+    """Pozycje per źródło (tylko źródła z co najmniej jedną informacją,
+    w kolejności `ZRODLA`) i ich sumy.
+
+    `razem_dochody` to suma dochodów dodatnich pozycji, `razem_straty` —
+    suma strat (wartości bezwzględne ujemnych dochodów, liczba nieujemna). Dochodu
+    jednego źródła nie kompensuje się stratą innego: strata ze źródła
+    obniża dochód z TEGO źródła w kolejnych latach (art. 9 ust. 3
+    ustawy o PIT, ELI Dz.U. 2026 poz. 592), a nie dochód z innego źródła
+    w tym samym roku. Dlatego nie ma jednej „sumy dochodów” ze znakiem."""
+
+    rok: int
+    pozycje: tuple[PozycjaZestawienia, ...]
+    razem_przychod: Decimal
+    razem_koszty_uzyskania: Decimal
+    razem_dochody: Decimal
+    razem_straty: Decimal
+    razem_zaliczka: Decimal
+    razem_skladki_spoleczne: Decimal
+
+
+def sprawdz_rok(rok: int, dzisiaj: date) -> None:
+    """Rok podatkowy: od 2000 do roku `dzisiaj` włącznie. Informacje od
+    płatników dotyczą lat zakończonych albo trwającego; rok przyszły to
+    literówka (np. `20226`), nie dokument. Datę podaje wołający (usługa) —
+    model nie czyta zegara."""
+    if rok < 2000:
+        raise NieprawidlowaInformacjaPitError(f"Rok {rok} jest sprzed 2000.")
+    biezacy = dzisiaj.year
+    if rok > biezacy:
+        raise NieprawidlowaInformacjaPitError(
+            f"Rok {rok} jest późniejszy niż bieżący ({biezacy}). Podaj rok podatkowy, "
+            "którego dotyczy informacja od płatnika."
+        )
+
+
+def normalizuj_nip(nip: str) -> str:
+    """NIP płatnika bez kresek i spacji; odmowa, gdy nie zostaje 10 cyfr."""
+    oczyszczony = nip.replace("-", "").replace(" ", "").strip()
+    if len(oczyszczony) != 10 or not oczyszczony.isdigit():
+        raise NieprawidlowaInformacjaPitError(
+            f"NIP płatnika „{nip}” nie ma 10 cyfr. Przepisz go z informacji od płatnika."
+        )
+    return oczyszczony
+
+
+def zapisz(
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    rodzaj_informacji: str,
+    platnik_nazwa: str,
+    platnik_nip: str,
+    zrodlo: str,
+    przychod: Decimal,
+    koszty_uzyskania: Decimal,
+    dochod: Decimal,
+    zaliczka: Decimal,
+    skladki_spoleczne: Decimal,
+    dzisiaj: date,
+    uwagi: str | None = None,
+) -> int:
+    """Zapisuje jedną informację od płatnika i zwraca jej `id`.
+
+    Każda kwota jest wymagana (bez wartości domyślnych). Ujemny może
+    być wyłącznie dochód — gdy koszty przekraczają przychód (strata,
+    art. 9 ust. 2 ustawy o PIT); pozostałe kwoty są nieujemne. Dochód
+    musi być równy przychodowi pomniejszonemu o koszty uzyskania —
+    rozbieżność to odmowa, nie zapis „jak w dokumencie” (patrz niżej)."""
+    sprawdz_rok(rok, dzisiaj)
+    if rodzaj_informacji not in RODZAJE_INFORMACJI:
+        raise NieprawidlowaInformacjaPitError(
+            f"Nieznany rodzaj informacji „{rodzaj_informacji}”. Dopuszczalne: "
+            + ", ".join(RODZAJE_INFORMACJI)
+            + "."
+        )
+    if zrodlo not in ZRODLA:
+        raise NieprawidlowaInformacjaPitError(
+            f"Nieznane źródło przychodu „{zrodlo}”. Dopuszczalne: " + ", ".join(ZRODLA) + "."
+        )
+    nazwa = platnik_nazwa.strip()
+    if not nazwa:
+        raise NieprawidlowaInformacjaPitError("Podaj nazwę płatnika z informacji.")
+    nip = normalizuj_nip(platnik_nip)
+    for pole, kwota in (
+        ("przychód", przychod),
+        ("koszty uzyskania", koszty_uzyskania),
+        ("zaliczka", zaliczka),
+        ("składki społeczne", skladki_spoleczne),
+    ):
+        if kwota < 0:
+            raise NieprawidlowaInformacjaPitError(
+                f"Kwota „{pole}” nie może być ujemna, podano {kwota} zł."
+            )
+
+    # Art. 9 ust. 2 ustawy o PIT (ELI Dz.U. 2026 poz. 592): dochód ze źródła
+    # to nadwyżka przychodów nad kosztami, a przy odwrotnej relacji różnica
+    # jest stratą. Każda z trzech kwot jest przepisana z dokumentu, więc
+    # rozbieżność znaczy pomyłkę w przepisywaniu (albo dokument, którego ten
+    # rejestr nie obsługuje) — nie wolno jej zapisać po cichu, bo zestawienie
+    # sumuje dochód, a nie liczy go z przychodu i kosztów.
+    if dochod != przychod - koszty_uzyskania:
+        raise NieprawidlowaInformacjaPitError(
+            f"Dochód {dochod} zł nie zgadza się z przychodem i kosztami: "
+            f"przychód {przychod} zł − koszty uzyskania {koszty_uzyskania} zł "
+            f"= {przychod - koszty_uzyskania} zł. Sprawdź trzy kwoty z informacji "
+            "od płatnika i wpisz je ponownie. Gdy koszty są wyższe od przychodu, "
+            "dochód wpisuje się jako przychód − koszty, czyli liczbę ujemną "
+            "(strata, np. „-500,00”, nie „0”); zestawienie PIT-37 wykazuje "
+            "straty osobno od dochodów."
+        )
+
+    with transakcja(conn):
+        kursor = conn.execute(
+            "INSERT INTO informacja_pit (rok, rodzaj_informacji, platnik_nazwa, "
+            "platnik_nip, zrodlo, przychod, koszty_uzyskania, dochod, zaliczka, "
+            "skladki_spoleczne, uwagi) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                rok,
+                rodzaj_informacji,
+                nazwa,
+                nip,
+                zrodlo,
+                f"{przychod:.2f}",
+                f"{koszty_uzyskania:.2f}",
+                f"{dochod:.2f}",
+                f"{zaliczka:.2f}",
+                f"{skladki_spoleczne:.2f}",
+                uwagi,
+            ),
+        )
+        id_nowej = wymagany_lastrowid(kursor)
+    return id_nowej
+
+
+def usun(conn: sqlite3.Connection, id_informacji: int) -> InformacjaPit:
+    """Usuwa wpis i zwraca go (do śladu w dzienniku). Brak wiersza o tym
+    `id` jest błędem — literówka w numerze nie może wyglądać jak udane
+    usunięcie."""
+    with transakcja(conn):
+        wiersz = conn.execute(
+            f"SELECT {_KOLUMNY} FROM informacja_pit WHERE id = ?", (id_informacji,)
+        ).fetchone()
+        if wiersz is None:
+            raise NieprawidlowaInformacjaPitError(
+                f"Nie ma informacji od płatnika o numerze {id_informacji} — nic nie usunięto."
+            )
+        conn.execute("DELETE FROM informacja_pit WHERE id = ?", (id_informacji,))
+    return _z_wiersza(wiersz)
+
+
+_KOLUMNY = (
+    "id, rok, rodzaj_informacji, platnik_nazwa, platnik_nip, zrodlo, przychod, "
+    "koszty_uzyskania, dochod, zaliczka, skladki_spoleczne, uwagi"
+)
+
+
+def _z_wiersza(r) -> InformacjaPit:
+    return InformacjaPit(
+        id=int(r[0]),
+        rok=int(r[1]),
+        rodzaj_informacji=r[2],
+        platnik_nazwa=r[3],
+        platnik_nip=r[4],
+        zrodlo=r[5],
+        przychod=Decimal(r[6]),
+        koszty_uzyskania=Decimal(r[7]),
+        dochod=Decimal(r[8]),
+        zaliczka=Decimal(r[9]),
+        skladki_spoleczne=Decimal(r[10]),
+        uwagi=r[11],
+    )
+
+
+def lista(
+    conn: sqlite3.Connection, *, dzisiaj: date, rok: int | None = None
+) -> list[InformacjaPit]:
+    """Informacje posortowane po roku, źródle i numerze."""
+    sql = f"SELECT {_KOLUMNY} FROM informacja_pit"
+    parametry: list[object] = []
+    if rok is not None:
+        sprawdz_rok(rok, dzisiaj)
+        sql += " WHERE rok = ?"
+        parametry.append(rok)
+    sql += " ORDER BY rok, zrodlo, id"
+    return [_z_wiersza(r) for r in conn.execute(sql, parametry).fetchall()]
+
+
+def zestawienie(conn: sqlite3.Connection, rok: int, *, dzisiaj: date) -> ZestawieniePit37:
+    """Sumy informacji od płatników za `rok`, per źródło przychodu.
+
+    Dochód i strata są sumowane osobno (`razem_dochody`, `razem_straty`),
+    bez kompensaty między pozycjami. Czyta wyłącznie `informacja_pit`.
+    Pusty rok daje zestawienie bez pozycji i z zerowymi sumami — program
+    nie dopisuje źródła, którego nikt nie wpisał."""
+    informacje = lista(conn, rok=rok, dzisiaj=dzisiaj)
+    zero = Decimal("0")
+    pozycje: list[PozycjaZestawienia] = []
+    for zrodlo in ZRODLA:
+        z_tego = [i for i in informacje if i.zrodlo == zrodlo]
+        if not z_tego:
+            continue
+        pozycje.append(
+            PozycjaZestawienia(
+                zrodlo=zrodlo,
+                liczba_informacji=len(z_tego),
+                przychod=sum((i.przychod for i in z_tego), zero),
+                koszty_uzyskania=sum((i.koszty_uzyskania for i in z_tego), zero),
+                dochod=sum((i.dochod for i in z_tego), zero),
+                zaliczka=sum((i.zaliczka for i in z_tego), zero),
+                skladki_spoleczne=sum((i.skladki_spoleczne for i in z_tego), zero),
+            )
+        )
+    return ZestawieniePit37(
+        rok=rok,
+        pozycje=tuple(pozycje),
+        razem_przychod=sum((p.przychod for p in pozycje), zero),
+        razem_koszty_uzyskania=sum((p.koszty_uzyskania for p in pozycje), zero),
+        razem_dochody=sum((p.dochod for p in pozycje if p.dochod > 0), zero),
+        razem_straty=sum((-p.dochod for p in pozycje if p.dochod < 0), zero),
+        razem_zaliczka=sum((p.zaliczka for p in pozycje), zero),
+        razem_skladki_spoleczne=sum((p.skladki_spoleczne for p in pozycje), zero),
+    )

@@ -1,0 +1,233 @@
+"""Testy kpir.srodki_trwale: amortyzacja liniowa, odpis do KPIR kol. 15,
+ewidencja osobna od remanentu."""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from eliczydlo.core import db
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import srodki_trwale
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    kpir_model.zapisz_remanent_poczatkowy(
+        polaczenie, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    yield polaczenie
+    polaczenie.close()
+
+
+def test_odpis_miesieczny_liniowy_reczne_wyliczenie():
+    # Ręcznie: wartość początkowa 12 000 zł, stawka roczna 20% (KŚT
+    # typowa dla sprzętu) -> odpis roczny = 12000 * 0.20 = 2400,00 zł;
+    # odpis miesięczny = 2400 / 12 = 200,00 zł dokładnie.
+    wynik = srodki_trwale.odpis_miesieczny(Decimal("12000"), Decimal("0.20"))
+    assert wynik == Decimal("200.00")
+
+
+def test_odpis_miesieczny_zaokragla_do_pelnych_groszy():
+    # Ręcznie: 1000 * 0.14 = 140,00; 140,00 / 12 = 11,6666... ->
+    # zaokrąglenie ROUND_HALF_UP do grosza = 11,67.
+    wynik = srodki_trwale.odpis_miesieczny(Decimal("1000"), Decimal("0.14"))
+    assert wynik == Decimal("11.67")
+
+
+def test_przyjecie_i_zaksiegowanie_odpisu(conn: sqlite3.Connection):
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Laptop roboczy",
+        kst="491",
+        data_przyjecia=date(2026, 7, 15),
+        wartosc_poczatkowa=Decimal("12000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+    wpis_id = srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-08")
+
+    conn.row_factory = sqlite3.Row
+    wpis = conn.execute("SELECT * FROM kpir_wpis WHERE id = ?", (wpis_id,)).fetchone()
+    assert Decimal(wpis["kol15_pozostale_wydatki"]) == Decimal("200.00")
+    assert Decimal(wpis["kol16_razem_wydatki"]) == Decimal("200.00")
+    assert wpis["zrodlo_typ"] == "odpis_amortyzacyjny"
+
+
+def test_podwojny_odpis_za_ten_sam_miesiac_zablokowany(conn: sqlite3.Connection):
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Laptop roboczy",
+        kst="491",
+        data_przyjecia=date(2026, 7, 15),
+        wartosc_poczatkowa=Decimal("12000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+    srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-08")
+    with pytest.raises(srodki_trwale.OdpisJuzIstniejeError):
+        srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-08")
+
+
+def test_srodek_trwaly_nie_wchodzi_do_remanentu(conn: sqlite3.Connection):
+    # Przyjęcie środka trwałego NIE tworzy wpisu w tabeli remanent —
+    # to dwie osobne ewidencje.
+    srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Wiertarka",
+        kst="465",
+        data_przyjecia=date(2026, 7, 20),
+        wartosc_poczatkowa=Decimal("3000"),
+        stawka_amortyzacji_roczna=Decimal("0.30"),
+    )
+    liczba_remanentow = conn.execute("SELECT COUNT(*) FROM remanent").fetchone()[0]
+    assert liczba_remanentow == 1  # tylko remanent początkowy z fixture
+
+
+# --- widok (ekran Środki trwałe) ---
+
+
+def test_wszystkie_srodki_trwale_pusta_ewidencja(conn: sqlite3.Connection):
+    assert srodki_trwale.wszystkie_srodki_trwale(conn) == ()
+
+
+def test_wszystkie_srodki_trwale_liczy_dotychczasowe_odpisy_i_netto(conn: sqlite3.Connection):
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Laptop roboczy",
+        kst="491",
+        data_przyjecia=date(2026, 7, 15),
+        wartosc_poczatkowa=Decimal("12000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+    srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-08")
+
+    wiersze = srodki_trwale.wszystkie_srodki_trwale(conn)
+
+    assert len(wiersze) == 1
+    w = wiersze[0]
+    assert w.id == srodek_id
+    assert w.nazwa == "Laptop roboczy"
+    assert w.odpis_miesieczny == Decimal("200.00")
+    assert w.dotychczasowe_odpisy == Decimal("200.00")
+    assert w.wartosc_netto == Decimal("11800.00")
+
+
+def test_liczba_rat_pelny_podzial_bez_reszty():
+    # 12000 * 0.20 / 12 = 200,00 dokładnie; 12000 / 200 = 60 rat.
+    assert srodki_trwale.liczba_rat(Decimal("12000"), Decimal("0.20")) == 60
+
+
+def test_liczba_rat_z_niepelna_ostatnia_rata():
+    # 1000 * 0.14 = 140,00; rata = 11,67 (zaokrąglenie w górę o grosz
+    # w każdej racie) -> 85 pełnych rat (85*11,67=991,95) + jedna
+    # niepełna reszta (8,05) = 86 rat.
+    liczba = srodki_trwale.liczba_rat(Decimal("1000"), Decimal("0.14"))
+    assert liczba == 86
+
+
+def test_plan_odpisow_brak_srodka_rzuca_value_error(conn: sqlite3.Connection):
+    with pytest.raises(ValueError):
+        srodki_trwale.plan_odpisow(conn, 999)
+
+
+def test_plan_odpisow_oznacza_zaksiegowane_i_planowane(conn: sqlite3.Connection):
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Laptop roboczy",
+        kst="491",
+        data_przyjecia=date(2026, 7, 15),
+        wartosc_poczatkowa=Decimal("12000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+    wpis_id = srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-08")
+
+    plan = srodki_trwale.plan_odpisow(conn, srodek_id)
+
+    assert len(plan) == 60
+    # Środek przyjęty 2026-07-15, więc plan zaczyna się od SIERPNIA:
+    # amortyzacja idzie od pierwszego miesiąca następującego po miesiącu
+    # wprowadzenia do ewidencji (art. 22h ust. 1 pkt 1 ustawy o PIT).
+    # Miesiąca przyjęcia w planie nie ma wcale.
+    assert plan[0].miesiac == "2026-08"
+    assert plan[-1].miesiac == "2031-07"
+
+    pozycja_sierpien = next(p for p in plan if p.miesiac == "2026-08")
+    assert pozycja_sierpien.zaksiegowany is True
+    assert pozycja_sierpien.kpir_wpis_id == wpis_id
+    assert pozycja_sierpien.kwota == Decimal("200.00")
+
+    # Suma wszystkich rat planu (zaksięgowanych i planowanych) równa się
+    # dokładnie wartości początkowej — ostatnia rata jest resztą, nie
+    # nadwyżką.
+    suma = sum((p.kwota for p in plan), Decimal("0"))
+    assert suma == Decimal("12000.00")
+
+
+def test_odpis_za_miesiac_przyjecia_jest_odmowa(conn: sqlite3.Connection):
+    # Art. 22h ust. 1 pkt 1 ustawy o PIT: odpisów dokonuje się "począwszy
+    # od pierwszego miesiąca następującego po miesiącu, w którym ten
+    # środek [...] wprowadzono do ewidencji". Miesiąc przyjęcia raty nie
+    # ma, choćby przyjęcie wypadło pierwszego dnia miesiąca.
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Laptop roboczy",
+        kst="491",
+        data_przyjecia=date(2026, 7, 1),
+        wartosc_poczatkowa=Decimal("12000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+    with pytest.raises(srodki_trwale.OdpisPozaPlanemError):
+        srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-07")
+
+    # A miesiąc później już wolno.
+    assert srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-08") > 0
+
+
+def test_odpis_po_ostatniej_racie_jest_odmowa(conn: sqlite3.Connection):
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Laptop roboczy",
+        kst="491",
+        data_przyjecia=date(2026, 7, 15),
+        wartosc_poczatkowa=Decimal("12000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+    plan = srodki_trwale.plan_odpisow(conn, srodek_id)
+    assert plan[-1].miesiac == "2031-07"
+
+    with pytest.raises(srodki_trwale.OdpisPozaPlanemError):
+        srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2031-08")
+
+
+def test_ostatnia_rata_jest_reszta_a_nie_pelnym_odpisem(conn: sqlite3.Connection):
+    # 500 * 1.00 / 12 = 41,666... -> rata 41,67. Dwanaście pełnych rat
+    # dałoby 500,04 zł, czyli o 4 grosze więcej niż wartość początkowa.
+    # Plan musi zamknąć się dokładnie na 500,00, a `zaksieguj_odpis` musi
+    # zaksięgować RATĘ Z PLANU, nie ratę ze stawki.
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Drukarka",
+        kst="491",
+        data_przyjecia=date(2026, 1, 20),
+        wartosc_poczatkowa=Decimal("500"),
+        stawka_amortyzacji_roczna=Decimal("1.00"),
+    )
+    plan = srodki_trwale.plan_odpisow(conn, srodek_id)
+    assert plan[0].miesiac == "2026-02"
+    assert plan[-1].miesiac == "2027-01"
+    assert plan[-1].kwota == Decimal("41.63")
+    assert sum((p.kwota for p in plan), Decimal("0")) == Decimal("500.00")
+
+    # Ostatnia rata wypada w 2027 r., więc do jej zaksięgowania potrzeba
+    # remanentu tamtego roku — tu chodzi o kwotę, nie o kompletność ksiąg.
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0")
+    )
+    wpis_id = srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2027-01")
+    conn.row_factory = sqlite3.Row
+    wpis = conn.execute("SELECT * FROM kpir_wpis WHERE id = ?", (wpis_id,)).fetchone()
+    assert Decimal(wpis["kol15_pozostale_wydatki"]) == Decimal("41.63")

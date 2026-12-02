@@ -1,0 +1,27 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import tabela, komunikat, plakietka with context %}
+{% block tytul %}Obroty i salda{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
+{% block podtytul %}{% if okres %}<p class="podtytul">Okres obrotowy: {{ okres }}{% if liczba_kont %} · kont w zestawieniu: {{ liczba_kont }}{% endif %}</p>{% endif %}{% endblock %}
+{% block tresc %}
+<section aria-labelledby="naglowek-obroty">
+  <div class="karta-naglowek">
+    <h2 id="naglowek-obroty"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#waga"/></svg>Zestawienie obrotów i sald</h2>
+    {% if okres and liczba_kont %}{% if zgadza_sie %}{{ plakietka("ok", "Wn = Ma") }}{% else %}{{ plakietka("blad", "nie domyka się") }}{% endif %}{% endif %}
+  </div>
+  {% if not okres %}
+  {{ komunikat("uwaga", "Nie ma żadnego okresu obrotowego, więc nie ma czego zestawić. Okres zakłada polecenie `ksiegi okres otworz` (wiersz poleceń programu, poza stroną).") }}
+  {% else %}
+  {% if liczba_kont %}
+  {{ tabela(kolumny, wiersze, "", "obroty-salda") }}
+  {% if zgadza_sie %}
+  {{ komunikat("ok", "Wn = Ma — zestawienie się domyka.") }}
+  {% else %}
+  {{ komunikat("blad", "Zestawienie SIĘ NIE DOMYKA. To nie jest stan do poprawienia wpisem: każdy zatwierdzony dekret ma sumę Wn równą sumie Ma, więc różnica znaczy, że kwota trafiła do bazy z pominięciem zatwierdzenia dekretu albo że odczyt liczy źle. Więcej szczegółów pokaże wiersz poleceń programu.") }}
+  {% endif %}
+  {% else %}
+  {{ komunikat("uwaga", "W tym okresie nie ma jeszcze żadnego konta z zapisami ani bilansem otwarcia.") }}
+  {% endif %}
+  {% endif %}
+</section>
+{% endblock %}

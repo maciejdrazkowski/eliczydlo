@@ -1,0 +1,867 @@
+"""Kreator wystawiania faktury sprzedaży (
+wiersz 3 / zakres zadania punkt 2, 3, 6, 7).
+
+Sekwencja (żaden krok nie liczy ani nie zapisuje nic samodzielnie —
+, GUI jest cienkim klientem):
+
+1. Otwarcie kreatora sprawdza (wątek roboczy) niedokończony szkic tego
+   roku (`faktury.widok.szkic_do_wznowienia`) — jeśli istnieje, banner
+   pokazuje to JAWNIE i pola formularza wypełniają się treścią szkicu
+   (zakres zadania punkt 6: "Kreator ma pokazać wznowienie jawnie").
+2. "Sprawdź NIP" woła (wątek roboczy) `uslugi.kontrahenci.sprawdz_i_zapisz_cache`
+   — biała lista NA DZIEŃ dzisiejszy, wynik trafia do cache (zakres
+   zadania punkt 3). Niezweryfikowany kontrahent to WIDOCZNE, twarde
+   ostrzeżenie w oknie, nie cicha zgoda.
+3. "Wystaw fakturę" liczy sumy WYŁĄCZNIE przez `faktury.model.podsumuj_pozycje`
+   i pokazuje `PotwierdzenieWysylkiDialog` PRZED jakimkolwiek
+   wywołaniem wystawiającego (wysyłka do
+   KSeF jest nieodwracalna).
+4. Po potwierdzeniu — `wystaw_fakture` na wątku roboczym. Wyjątek
+   `RyzykoUtratyLiniowegoError` (art. 9a) pokazuje `Modal9aDialog`
+   zamiast zwykłego okna błędu; potwierdzenie w tym modalu ponawia
+   wywołanie z `potwierdzono_9a=True` — dziennik zdarzeń zapisuje to
+   sam `faktury.wystaw.wystaw`.
+
+## Stan 6 (usługa zewnętrzna niedostępna) — dwie ścieżki, dwa zdania
+
+Zasada: dane lokalne
+zostają widoczne, wyszarza się WYŁĄCZNIE to, co wymaga sieci. Ten dialog
+rozmawia z siecią w DWÓCH niezależnych miejscach i **awaria każdego z nich
+znaczy co innego**, więc dostają osobne komunikaty, a nie jeden wspólny:
+
+- **Biała lista VAT** (`_POL_SPRAWDZ_NIP`) — sprawdzenie POMOCNICZE.
+  Jego brak nie przeszkadza wystawić faktury (art. nie wymaga, a właściciel
+  ma prawo wystawić mimo braku wpisu — patrz `_pokaz_sukces`). Awaria łącza
+  wpisuje zdanie do `_etykieta_weryfikacji` i **nie blokuje niczego**.
+
+- **Wysyłka do KSeF** (`_POL_WYSTAW`) — nieodwracalny zapis w rejestrze
+  urzędowym. Tu `httpx.TransportError` **NIE znaczy „nic się nie stało"**:
+  `faktury/wystaw.py` (przy `otworz_probe`) dokumentuje to wprost —
+  „timeout i zerwane połączenie wyglądają tak samo po stronie klienta
+  niezależnie od tego, co zdążył zrobić serwer", więc próba zostaje
+  OTWARTA. Dlatego komunikat stanu 6 tutaj **nie wolno**, żeby brzmiał
+  „faktura nie została wysłana" — to byłoby policzenie warunku
+  niepotwierdzonego jako niespełniony i wprost zaproszenie do wystawienia
+  duplikatu w rejestrze urzędowym. Zdanie mówi, czego NIE WIADOMO, i
+  odsyła do „Przerwane wysyłki" (`dialogi_proby_ksef.py`), czyli do
+  jedynej ścieżki, która ten stan rozstrzyga po stronie KSeF.
+  Przycisk „Wystaw fakturę" zostaje wyłączony Z POWODEM — nie dlatego, że
+  brak sieci, tylko dlatego, że ponowienie na ślepo jest tu operacją
+  niebezpieczną. Formularz (dane lokalne) zostaje w całości widoczny i
+  edytowalny."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import date
+from typing import cast
+
+import httpx
+from PySide6.QtCore import QDate, Qt, Signal
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QDateEdit,
+    QDialog,
+    QFormLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kwoty import NieprawidlowaKwotaError
+from eliczydlo.core.stop_9a import RyzykoUtratyLiniowegoError
+from eliczydlo.faktury.model import (
+    STAWKI_DOPUSZCZONE,
+    DaneFaktury,
+    PozycjaFaktury,
+    podsumuj_pozycje,
+)
+from eliczydlo.faktury.wystaw import WystawFakturyError
+from eliczydlo.gui import polecenia, powloka
+from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.dialogi_faktury import Modal9aDialog, PotwierdzenieWysylkiDialog
+from eliczydlo.gui.pole_daty import PoleDatyBezWartosciPoczatkowej
+from eliczydlo.gui.stan_aplikacji import StanAplikacji
+from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.klienci.formularze_faktury import (
+    BladFormularzaFakturyError,
+    PolaFaktury,
+    WierszPozycji,
+    pozycje_z_wierszy,
+    przygotuj_dane_faktury,
+    sprzedawca_z_konfiguracji,
+)
+from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
+
+_POL_SZKIC = "kreator_szkic"
+_POL_SPRAWDZ_NIP = "kreator_sprawdz_nip"
+_POL_WYSTAW = "kreator_wystaw"
+
+_KOLUMNY_POZYCJI = ("Nazwa", "Ilość", "J.m.", "Cena netto", "Stawka VAT", "Zał. 15")
+_INDEKS_NAZWA, _INDEKS_ILOSC, _INDEKS_JM, _INDEKS_CENA, _INDEKS_STAWKA, _INDEKS_ZAL15 = range(6)
+
+
+class _OpakowanieZaznaczenia(QWidget):
+    """Komórka tabeli pozycji z checkboxem "Zał. 15", wyśrodkowanym w layoucie.
+
+    Podklasa QWidget z typowanym polem `checkbox`, zamiast zwykłego QWidget
+    z dynamicznie doczepionym atrybutem — stuby PySide6 nie znają
+    dynamicznych atrybutów, więc odczyt `.checkbox` na gołym QWidget
+    wymagałby `# type: ignore[attr-defined]` przy każdym użyciu. Tu
+    wystarczy zwężenie typu zwróconego przez `cellWidget` (patrz
+    `cast` w miejscach użycia)."""
+
+    def __init__(self, checkbox: QCheckBox) -> None:
+        super().__init__()
+        self.checkbox = checkbox
+
+
+def _data_z_pola(pole: QDateEdit) -> date:
+    """`QDateEdit.date.toPython` w praktyce zawsze zwraca `datetime.date`
+    (dla `QDate`), ale stuby PySide6 typują `toPython` jako zwykłe
+    `object` — ta sama sygnatura obsługuje `QDate`, `QDateTime` i `QTime`
+    naraz. To ograniczenie stubów, nie błąd tego kodu; `assert` niżej
+    zamienia to w prawdziwe, sprawdzone w runtime zawężenie typu."""
+    wynik = pole.date().toPython()
+    assert isinstance(wynik, date)
+    return wynik
+
+
+class _BannerWznowienia(powloka.Banner):
+    """`powloka.Banner` w stanie `STAN_WYMAGA_UWAGI`, z `setText`/`text`
+    zamiast `ustaw`/`tresc` — WYŁĄCZNIE po to, żeby `_pokaz_wznowienie`
+    (jedyny produkcyjny wołający) i istniejący test
+    (`test_gui_faktury_sprzedaz.py`, sprawdza `dialog._banner_wznowienie
+    .text`) mogły zostać przy dokładnie tym samym wywołaniu co przy
+    zwykłym `QLabel`, który tu stał wcześniej. Ta zmiana usuwa jedyny w
+    całym GUI inline `setStyleSheet` (ręczny banner z paddingiem 6px, poza
+    skalą odstępów `styl.ODSTEP_*`) na rzecz jedynego miejsca stylu
+    banera."""
+
+    def setText(self, tekst: str) -> None:
+        self.ustaw(powloka.STAN_WYMAGA_UWAGI, "", tekst)
+
+    def text(self) -> str:
+        return self.tresc()
+
+
+class KreatorFakturyDialog(QDialog):
+    #: Emitowany po udanym wystawieniu — ekran listy odświeża dane.
+    faktura_wystawiona = Signal()
+
+    def __init__(
+        self,
+        cfg: Konfiguracja,
+        watek: WatekBazy,
+        stan: StanAplikacji,
+        rok: int,
+        parent: QWidget | None = None,
+        *,
+        http_klient_testowy: object | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._cfg = cfg
+        self._watek = watek
+        #: Powłoka okna — wiązana LENIWIE, przy pierwszym
+        #: zleceniu (patrz `dialogi.PowlokaEkranu`). Od tej pory każde
+        #: zlecenie idzie przez `self._kontekst.wyslij(self._watek, ...)`
+        #: zamiast `self._watek.wykonaj`, a każda odpowiedź jest
+        #: sprawdzana `przyjmij` — inaczej wynik zlecony dla podmiotu A
+        #: wpadałby do dialogu otwartego nad podmiotem B. Czwarty argument
+        #: (`na_zmiane_podmiotu`) jest tu celowo pominięty — ten dialog
+        #: jest MODALNY (`exec`), więc dopóki jest otwarty, użytkownik
+        #: nie ma jak sięgnąć do listy podmiotów w nagłówku okna; nie ma
+        #: czego czyścić, a podłączanie sygnału do dialogu, który zaraz
+        #: dostanie `deleteLater`, dokładałoby połączenie do sprzątania.
+        self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip)
+        self._stan = stan
+        self._rok = rok
+        self._numer_wznawiany: str | None = None
+        # Punkt wstrzyknięcia klienta HTTP dla testów (`httpx.Client` z
+        # mockiem) — ten sam wzorzec co `faktury.wystaw.wystaw(..., http=None)`
+        # i `kontrahenci.bialalista.sprawdz(..., client=None)`: `None`
+        # (domyślne, produkcyjne) oznacza prawdziwą sieć.
+        self._http = http_klient_testowy
+        #: Stan 6 (usługa zewnętrzna niedostępna) dla ŚCIEŻKI WYSYŁKI —
+        #: patrz docstring modułu. Podnoszone WYŁĄCZNIE przez
+        #: `_ustaw_ksef_niedostepny`, nigdy przez awarię białej listy:
+        #: tamta jest pomocnicza i niczego nie blokuje. Raz podniesiona
+        #: NIE jest tu zdejmowana żadnym gestem w tym dialogu — w
+        #: odróżnieniu od `screens/faktury_zakup.py`, gdzie „Odśwież"
+        #: ponawia nieszkodliwy odczyt. Ponowienie wysyłki tej samej
+        #: faktury bez rozstrzygnięcia otwartej próby jest ryzykiem
+        #: duplikatu w rejestrze urzędowym, więc wyjściem jest zamknięcie
+        #: kreatora i „Przerwane wysyłki", a nie przycisk tutaj.
+        self._siec_niedostepna = False
+
+        self.setWindowTitle(f"Nowa faktura sprzedaży — rok {rok}")
+        self.resize(760, 640)
+
+        self._banner_wznowienie = _BannerWznowienia(powloka.STAN_WYMAGA_UWAGI)
+        self._banner_wznowienie.setObjectName("kreator_banner_wznowienie")
+        self._banner_wznowienie.setVisible(False)
+
+        # --- kontrahent ---
+        self._pole_nip = QLineEdit()
+        self._przycisk_sprawdz_nip = QPushButton("Sprawdź NIP")
+        self._przycisk_sprawdz_nip.setToolTip(
+            "Sprawdza kontrahenta na białej liście VAT na dzień dzisiejszy "
+            "i zapisuje wynik do cache."
+        )
+        self._etykieta_weryfikacji = QLabel("Kontrahent jeszcze niesprawdzony w tej sesji.")
+        self._etykieta_weryfikacji.setWordWrap(True)
+        self._etykieta_weryfikacji.setObjectName("kreator_wynik_weryfikacji")
+        self._pole_nazwa = QLineEdit()
+        self._pole_adres_l1 = QLineEdit()
+        self._pole_adres_l2 = QLineEdit()
+
+        pasek_nip = QHBoxLayout()
+        pasek_nip.addWidget(self._pole_nip)
+        pasek_nip.addWidget(self._przycisk_sprawdz_nip)
+
+        formularz_kontrahent = QFormLayout()
+        formularz_kontrahent.addRow("NIP nabywcy:", pasek_nip)
+        formularz_kontrahent.addRow("", self._etykieta_weryfikacji)
+        formularz_kontrahent.addRow("Nazwa:", self._pole_nazwa)
+        formularz_kontrahent.addRow("Adres, linia 1:", self._pole_adres_l1)
+        formularz_kontrahent.addRow("Adres, linia 2:", self._pole_adres_l2)
+        grupa_kontrahent = QGroupBox("Kontrahent")
+        grupa_kontrahent.setLayout(formularz_kontrahent)
+
+        # --- nagłówek faktury ---
+        self._pole_miejsce = QLineEdit()
+        self._data_wystawienia = QDateEdit(QDate.currentDate())
+        self._data_wystawienia.setCalendarPopup(True)
+        self._data_sprzedazy = QDateEdit(QDate.currentDate())
+        self._data_sprzedazy.setCalendarPopup(True)
+        # Tor ksiąg rachunkowych: termin płatności jedzie do DEKRETU jako
+        # data wymagalności rozrachunku z odbiorcą, a wiersz poleceń
+        # (`faktury wystaw --termin`) go WYMAGA. Pole startujące
+        # dzisiejszą datą podstawiało za właściciela odpowiedź, której
+        # nie podał — okno wystawiało to, czego CLI odmawiał (reguła 5).
+        #
+        # Tor KPiR zostaje BEZ ZMIAN:
+        # `uslugi.faktury.wystaw_i_zaksieguj` nie zakłada
+        # rozrachunku, a termin na fakturze JDG jest zachowaniem
+        # zastanym — jego zmiana to osobna decyzja produktowa.
+        self._ksiegi_handlowe = prowadzi_ksiegi_handlowe(cfg)
+        self._termin_platnosci: QDateEdit
+        if self._ksiegi_handlowe:
+            self._termin_platnosci = PoleDatyBezWartosciPoczatkowej()
+        else:
+            self._termin_platnosci = QDateEdit(QDate.currentDate())
+            self._termin_platnosci.setCalendarPopup(True)
+        self._combo_tryb_vat = QComboBox()
+        self._combo_tryb_vat.addItems(["zwolniony_113", "vat"])
+        # Decyduje o miesiącu, w którym faktura trafi do JPK_V7M
+        # — dlatego stoi w nagłówku obok dat, a nie przy
+        # pozycjach: dotyczy całej faktury, tak jak moment powstania
+        # obowiązku podatkowego.
+        self._checkbox_usluga_budowlana = QCheckBox(
+            "Usługa budowlana lub budowlano-montażowa"
+        )
+        self._checkbox_usluga_budowlana.setToolTip(
+            "Obowiązek podatkowy w VAT powstaje wtedy z chwilą WYSTAWIENIA faktury\n"
+            "(art. 19a ust. 5 pkt 3 lit. a ustawy o VAT), a nie z chwilą wykonania.\n"
+            "Przy przełomie miesiąca faktura trafia do innego JPK_V7M niż do księgi.\n"
+            "To NIE jest to samo co załącznik nr 15 przy pozycji (podzielona płatność)."
+        )
+        self._pole_sprzedawca_adres_l1 = QLineEdit()
+        self._pole_sprzedawca_adres_l2 = QLineEdit()
+
+        formularz_naglowek = QFormLayout()
+        formularz_naglowek.addRow("Miejsce wystawienia:", self._pole_miejsce)
+        formularz_naglowek.addRow("Data wystawienia:", self._data_wystawienia)
+        formularz_naglowek.addRow("Data sprzedaży:", self._data_sprzedazy)
+        formularz_naglowek.addRow("Termin płatności:", self._termin_platnosci)
+        formularz_naglowek.addRow("Tryb VAT:", self._combo_tryb_vat)
+        formularz_naglowek.addRow("", self._checkbox_usluga_budowlana)
+        formularz_naglowek.addRow("Adres sprzedawcy, linia 1:", self._pole_sprzedawca_adres_l1)
+        formularz_naglowek.addRow("Adres sprzedawcy, linia 2:", self._pole_sprzedawca_adres_l2)
+        grupa_naglowek = QGroupBox("Dane faktury")
+        grupa_naglowek.setLayout(formularz_naglowek)
+
+        # --- pozycje ---
+        self._tabela_pozycji = QTableWidget(0, len(_KOLUMNY_POZYCJI))
+        self._tabela_pozycji.setHorizontalHeaderLabels(_KOLUMNY_POZYCJI)
+        # PRZED trybem per kolumna niżej — `zastosuj_wyglad_tabeli`
+        # ustawia tryb WSZYSTKICH sekcji nagłówka na `Interactive`
+        # (`powloka.py`), więc wołane po nadpisałoby "Nazwa" z powrotem
+        # z `Stretch` na `Interactive`.
+        powloka.zastosuj_wyglad_tabeli(self._tabela_pozycji)
+        self._tabela_pozycji.horizontalHeader().setSectionResizeMode(
+            _INDEKS_NAZWA, QHeaderView.ResizeMode.Stretch
+        )
+        self._przycisk_dodaj_pozycje = QPushButton("Dodaj pozycję")
+        self._przycisk_usun_pozycje = QPushButton("Usuń zaznaczoną pozycję")
+
+        pasek_pozycji = QHBoxLayout()
+        pasek_pozycji.addWidget(self._przycisk_dodaj_pozycje)
+        pasek_pozycji.addWidget(self._przycisk_usun_pozycje)
+        pasek_pozycji.addStretch()
+
+        grupa_pozycje = QGroupBox("Pozycje faktury")
+        uklad_pozycji = QVBoxLayout()
+        uklad_pozycji.addLayout(pasek_pozycji)
+        uklad_pozycji.addWidget(self._tabela_pozycji)
+        grupa_pozycje.setLayout(uklad_pozycji)
+
+        # --- przyciski akcji ---
+        # Stan 6 ścieżki wysyłki — zdanie zamiast okna błędu, patrz
+        # `_ustaw_ksef_niedostepny` i docstring modułu. Puste na starcie i
+        # przez cały czas, gdy połączenie z KSeF działa. Osobne od
+        # `_etykieta_status` (ta niesie ulotne „Wysyłanie faktury do KSeF…",
+        # kasowane przy każdym `_ustaw_zajety`) — komunikat o nierozstrzygniętej
+        # wysyłce MUSI zostać na ekranie, bo mówi właścicielowi o otwartej
+        # próbie w rejestrze urzędowym.
+        self._etykieta_siec = QLabel()
+        self._etykieta_siec.setWordWrap(True)
+        self._etykieta_siec.setObjectName("kreator_ksef_niedostepny")
+        self._etykieta_status = QLabel()
+        self._etykieta_status.setObjectName("kreator_status")
+        self._przycisk_wystaw = QPushButton("Wystaw fakturę")
+        self._przycisk_wystaw.setDefault(True)
+        self._przycisk_wystaw.setProperty("rola", "glowny")
+        self._przycisk_anuluj = QPushButton("Anuluj")
+
+        pasek_akcji = QHBoxLayout()
+        pasek_akcji.addWidget(self._etykieta_status)
+        pasek_akcji.addStretch()
+        pasek_akcji.addWidget(self._przycisk_anuluj)
+        pasek_akcji.addWidget(self._przycisk_wystaw)
+
+        # Formularz (kontrahent + nagłówek + tabela pozycji) idzie w
+        # `QScrollArea`, a przyciski akcji zostają POZA nim — zawsze
+        # widoczne, niezależnie od tego, ile treści jest wyżej (wzorzec
+        # `screens/podatki.py`: bez przewijania formularz zgniata się
+        # do nieczytelnej kaszy, gdy okno jest niższe niż suma sekcji;
+        # zmierzone tu wprost — `minimumSizeHint` bez przewijania wymuszał
+        # 920×1014 przy `resize(760, 640)`/`resize(920, 640)`, więc na
+        # ekranie ≤820 px wysokości przyciski „Anuluj"/„Wystaw fakturę"
+        # wychodziły poza okno, a ostatni wiersz tabeli pozycji był ucięty).
+        przewijanie = QScrollArea()
+        przewijanie.setWidgetResizable(True)
+        przewijanie.setFrameShape(QScrollArea.Shape.NoFrame)
+        # `QScrollArea` z `widgetResizable=True` bierze swój `sizeHint` z
+        # zawartości — im więcej pozycji faktury, tym wyższy `sizeHint`
+        # przewijania, i ten wzrost ciągnąłby za sobą minimalny rozmiar
+        # CAŁEGO dialogu (dokładnie ten sam mechanizm co). `Ignored` w
+        # pionie każe layoutowi liczyć rozmiar wg `minimumSizeHint` (mały,
+        # stały), nie wg zawartości — przewijanie ma sens tylko wtedy.
+        przewijanie.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Ignored)
+        wnetrze = QWidget()
+        uklad_wnetrza = QVBoxLayout(wnetrze)
+        uklad_wnetrza.setContentsMargins(0, 0, 0, 0)
+        uklad_wnetrza.addWidget(self._banner_wznowienie)
+        uklad_wnetrza.addWidget(grupa_kontrahent)
+        uklad_wnetrza.addWidget(grupa_naglowek)
+        uklad_wnetrza.addWidget(grupa_pozycje)
+        uklad_wnetrza.addWidget(self._etykieta_siec)
+        przewijanie.setWidget(wnetrze)
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(przewijanie)
+        uklad.addLayout(pasek_akcji)
+
+        self._przycisk_sprawdz_nip.clicked.connect(self._sprawdz_nip)
+        self._przycisk_dodaj_pozycje.clicked.connect(self._dodaj_pozycje)
+        self._przycisk_usun_pozycje.clicked.connect(self._usun_pozycje)
+        self._przycisk_wystaw.clicked.connect(self._wystaw)
+        self._przycisk_anuluj.clicked.connect(self.reject)
+
+        self._watek.wynik_gotowy.connect(self._wynik_gotowy)
+        router = self._watek.router_bledow
+        router.zarejestruj(_POL_SZKIC, self._blad)
+        router.zarejestruj(_POL_SPRAWDZ_NIP, self._blad)
+        router.zarejestruj(_POL_WYSTAW, self._blad)
+        # Kreator to dialog o życiu krótszym niż aplikacja — otwierany i
+        # zamykany wielokrotnie w tej samej sesji
+        # (`EkranFakturySprzedazy._otworz_kreator`) z tymi samymi trzema
+        # stałymi `_POL_*`. Bez wyrejestrowania przy zamknięciu ponowne
+        # otwarcie próbowałoby zarejestrować te same id drugi raz
+        # (`RouterBledow.zarejestruj` rzuciłby `ValueError`), a spóźniony
+        # wynik polecenia sprzed zamknięcia trafiłby do usuniętego już
+        # dialogu zamiast do odbiorcy domyślnego.
+        self.finished.connect(self._wyrejestruj_bledy)
+
+        self._dodaj_pozycje()  # pierwsza pozycja od razu, żeby formularz nie był pusty
+        self._pole_nip.setFocus()
+
+        self._kontekst.wyslij(
+            self._watek, _POL_SZKIC, polecenia.pobierz_szkic_do_wznowienia, self._rok
+        )
+
+    # --- pozycje: budowa wiersza tabeli ---
+
+    def _dodaj_pozycje(self) -> None:
+        wiersz = self._tabela_pozycji.rowCount()
+        self._tabela_pozycji.insertRow(wiersz)
+        self._tabela_pozycji.setItem(wiersz, _INDEKS_NAZWA, QTableWidgetItem(""))
+        self._tabela_pozycji.setItem(wiersz, _INDEKS_ILOSC, QTableWidgetItem("1"))
+        self._tabela_pozycji.setItem(wiersz, _INDEKS_JM, QTableWidgetItem("szt"))
+        self._tabela_pozycji.setItem(wiersz, _INDEKS_CENA, QTableWidgetItem("0,00"))
+
+        combo_stawka = QComboBox()
+        combo_stawka.addItems(list(STAWKI_DOPUSZCZONE))
+        # Domyślna stawka nowego wiersza to "zw" — zgodna z domyślnym
+        # trybem VAT kreatora (`_combo_tryb_vat`, "zwolniony_113") i z
+        # RZECZYWISTYM trybem firmy na dziś (`faktury.model` docstring:
+        # niezarejestrowana jako VAT czynny). Bez tego pierwszy wiersz
+        # miałby "23" (pierwszy element `STAWKI_DOPUSZCZONE`), co
+        # `DaneFaktury.__post_init__` odrzuca dla trybu zwolnionego —
+        # użytkownik musiałby zgadnąć, że trzeba zmienić stawkę zanim w
+        # ogóle wpisze nazwę pozycji.
+        if "zw" in STAWKI_DOPUSZCZONE:
+            combo_stawka.setCurrentText("zw")
+        self._tabela_pozycji.setCellWidget(wiersz, _INDEKS_STAWKA, combo_stawka)
+
+        checkbox_zal15 = QCheckBox()
+        opakowanie = _OpakowanieZaznaczenia(checkbox_zal15)
+        uklad_checkbox = QHBoxLayout(opakowanie)
+        uklad_checkbox.addWidget(checkbox_zal15)
+        uklad_checkbox.setAlignment(checkbox_zal15, Qt.AlignmentFlag.AlignCenter)
+        uklad_checkbox.setContentsMargins(0, 0, 0, 0)
+        self._tabela_pozycji.setCellWidget(wiersz, _INDEKS_ZAL15, opakowanie)
+
+    def _usun_pozycje(self) -> None:
+        wiersz = self._tabela_pozycji.currentRow()
+        if wiersz >= 0:
+            self._tabela_pozycji.removeRow(wiersz)
+
+    def _wstaw_wiersz_pozycji(
+        self, nazwa: str, ilosc: str, jm: str, cena_netto: str, stawka_vat: str, zalacznik_15: bool
+    ) -> None:
+        self._dodaj_pozycje()
+        wiersz = self._tabela_pozycji.rowCount() - 1
+        # `_dodaj_pozycje` wyżej ustawia QTableWidgetItem dla wszystkich
+        # czterech kolumn tekstowych TEGO wiersza w tym samym wywołaniu —
+        # `.item` nie może tu zwrócić None, mimo że stuby PySide6 widzą
+        # ogólny zwracany typ `QTableWidgetItem | None` (bo komórka MOGŁABY
+        # być pusta — tu akurat nigdy nie jest).
+        item_nazwa = self._tabela_pozycji.item(wiersz, _INDEKS_NAZWA)
+        item_ilosc = self._tabela_pozycji.item(wiersz, _INDEKS_ILOSC)
+        item_jm = self._tabela_pozycji.item(wiersz, _INDEKS_JM)
+        item_cena = self._tabela_pozycji.item(wiersz, _INDEKS_CENA)
+        assert item_nazwa is not None
+        assert item_ilosc is not None
+        assert item_jm is not None
+        assert item_cena is not None
+        item_nazwa.setText(nazwa)
+        item_ilosc.setText(ilosc)
+        item_jm.setText(jm)
+        item_cena.setText(cena_netto)
+        # `cellWidget` zwraca w stubach gołe `QWidget` niezależnie od tego,
+        # co naprawdę ustawiono przez `setCellWidget` — zwężenie do
+        # rzeczywistego typu widgetu wstawionego w `_dodaj_pozycje`.
+        combo = cast(QComboBox, self._tabela_pozycji.cellWidget(wiersz, _INDEKS_STAWKA))
+        combo.setCurrentText(stawka_vat)
+        opakowanie = cast(
+            _OpakowanieZaznaczenia, self._tabela_pozycji.cellWidget(wiersz, _INDEKS_ZAL15)
+        )
+        opakowanie.checkbox.setChecked(zalacznik_15)
+
+    def _zbierz_pozycje(self) -> tuple[PozycjaFaktury, ...]:
+        """Wiersze tabeli jako napisy -> pozycje, przez funkcję wspólną
+        (`klienci.formularze_faktury`): okno niczego nie parsuje ani
+        nie konstruuje samo. Wiersze całkiem nietknięte są pomijane;
+        wiersz z ceną i bez nazwy jest odmową. Odmowa:
+        `BladFormularzaFakturyError`."""
+        wiersze: list[WierszPozycji] = []
+        for wiersz in range(self._tabela_pozycji.rowCount()):
+            # Jedyne miejsce dodające wiersze to `_dodaj_pozycje` (wołane
+            # też przez `_wstaw_wiersz_pozycji`) — ustawia QTableWidgetItem
+            # dla wszystkich czterech kolumn tekstowych od razu przy
+            # wstawieniu wiersza, więc żaden z poniższych `.item` nie
+            # zwraca tu None.
+            item_nazwa = self._tabela_pozycji.item(wiersz, _INDEKS_NAZWA)
+            item_ilosc = self._tabela_pozycji.item(wiersz, _INDEKS_ILOSC)
+            item_jm = self._tabela_pozycji.item(wiersz, _INDEKS_JM)
+            item_cena = self._tabela_pozycji.item(wiersz, _INDEKS_CENA)
+            assert item_nazwa is not None
+            assert item_ilosc is not None
+            assert item_jm is not None
+            assert item_cena is not None
+            # Zwężenie z gołego `QWidget` zwracanego przez stuby `cellWidget`
+            # do rzeczywistego typu widgetu wstawionego w `_dodaj_pozycje`.
+            combo = cast(QComboBox, self._tabela_pozycji.cellWidget(wiersz, _INDEKS_STAWKA))
+            opakowanie = cast(
+                _OpakowanieZaznaczenia, self._tabela_pozycji.cellWidget(wiersz, _INDEKS_ZAL15)
+            )
+            wiersze.append(
+                WierszPozycji(
+                    nazwa=item_nazwa.text(),
+                    ilosc=item_ilosc.text(),
+                    jm=item_jm.text(),
+                    cena_netto=item_cena.text(),
+                    stawka_vat=combo.currentText(),
+                    zalacznik_15=opakowanie.checkbox.isChecked(),
+                )
+            )
+        return pozycje_z_wierszy(wiersze, pomijaj_puste=True)
+
+    def _przygotuj_dane(
+        self, nip: str, pozycje: tuple[PozycjaFaktury, ...]
+    ) -> Callable[[str], DaneFaktury]:
+        """Nagłówek formularza -> `zbuduj_dane(numer)` przez funkcję wspólną.
+        Rzuca `BladFormularzaFakturyError` PRZED rezerwacją numeru."""
+        sprzedawca_nip, sprzedawca_nazwa = sprzedawca_z_konfiguracji(self._cfg)
+        return przygotuj_dane_faktury(
+            PolaFaktury(
+                data_wystawienia=_data_z_pola(self._data_wystawienia),
+                data_sprzedazy=_data_z_pola(self._data_sprzedazy),
+                miejsce_wystawienia=self._pole_miejsce.text(),
+                sprzedawca_nip=sprzedawca_nip,
+                sprzedawca_nazwa=sprzedawca_nazwa,
+                sprzedawca_adres_l1=self._pole_sprzedawca_adres_l1.text(),
+                sprzedawca_adres_l2=self._pole_sprzedawca_adres_l2.text(),
+                nabywca_nip=nip,
+                nabywca_nazwa=self._pole_nazwa.text(),
+                nabywca_adres_l1=self._pole_adres_l1.text(),
+                nabywca_adres_l2=self._pole_adres_l2.text(),
+                tryb_vat=self._combo_tryb_vat.currentText(),
+                usluga_budowlana=self._checkbox_usluga_budowlana.isChecked(),
+                termin_platnosci=self._termin_wybrany(),
+            ),
+            pozycje,
+        )
+
+    # --- wznowienie szkicu ---
+
+    def _pokaz_wznowienie(self, szkic) -> None:
+        if szkic is None:
+            return
+        self._numer_wznawiany = szkic.numer
+        self._banner_wznowienie.setText(
+            f"WZNOWIENIE: istnieje przerwana faktura {szkic.numer} — poprzednia próba "
+            "wystawienia nie została dokończona. Numer zostanie zachowany, gdy wystawisz "
+            "fakturę teraz. Dane poniżej wypełniono treścią przerwanego szkicu — sprawdź "
+            "je przed wysyłką, w szczególności znaczniki „Zał. 15”, które nigdy nie są "
+            "domyślne."
+        )
+        self._banner_wznowienie.setVisible(True)
+
+        if szkic.nabywca_nip:
+            self._pole_nip.setText(szkic.nabywca_nip)
+        if szkic.nabywca_nazwa:
+            self._pole_nazwa.setText(szkic.nabywca_nazwa)
+        self._pole_adres_l1.setText(szkic.nabywca_adres_l1)
+        self._pole_adres_l2.setText(szkic.nabywca_adres_l2)
+        if szkic.tryb_vat:
+            self._combo_tryb_vat.setCurrentText(szkic.tryb_vat)
+
+        if szkic.pozycje:
+            self._tabela_pozycji.setRowCount(0)
+            for pozycja in szkic.pozycje:
+                self._wstaw_wiersz_pozycji(
+                    pozycja.nazwa,
+                    str(pozycja.ilosc).replace(".", ","),
+                    pozycja.jm,
+                    str(pozycja.cena_netto).replace(".", ","),
+                    pozycja.stawka_vat,
+                    pozycja.zalacznik_15,
+                )
+
+    # --- sprawdzenie NIP ---
+
+    def _sprawdz_nip(self) -> None:
+        nip = self._pole_nip.text().strip()
+        if not nip:
+            self._etykieta_weryfikacji.setText("Podaj NIP przed sprawdzeniem.")
+            return
+        self._ustaw_zajety(True, "Sprawdzanie kontrahenta na białej liście VAT…")
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_SPRAWDZ_NIP,
+            polecenia.sprawdz_kontrahenta,
+            nip,
+            date.today(),
+            opis=f"Sprawdzenie kontrahenta {nip} na białej liście VAT",
+            client=self._http,
+        )
+
+    # --- wystawienie ---
+
+    def _termin_wybrany(self) -> date | None:
+        """Termin płatności z formularza albo `None`, gdy pole toru ksiąg
+        jeszcze nie ma daty. W torze KPiR pole jest zwykłym `QDateEdit`
+        z dzisiejszą datą (zachowanie zastane) i `None` nie wystąpi."""
+        pole = self._termin_platnosci
+        if isinstance(pole, PoleDatyBezWartosciPoczatkowej):
+            return pole.wartosc()
+        return _data_z_pola(pole)
+
+    def _wystaw(self) -> None:
+        nip = self._pole_nip.text().strip()
+        if not nip:
+            QMessageBox.warning(self, "Brak danych", "Podaj NIP nabywcy.")
+            return
+        if not self._pole_nazwa.text().strip():
+            QMessageBox.warning(self, "Brak danych", "Podaj nazwę nabywcy.")
+            return
+        if not self._pole_miejsce.text().strip():
+            QMessageBox.warning(self, "Brak danych", "Podaj miejsce wystawienia.")
+            return
+        if self._ksiegi_handlowe and self._termin_wybrany() is None:
+            # Blokada wysyłki, nie podstawienie daty: kompozycja toru
+            # ksiąg (`wystaw_zadekretuj_i_zasil_rejestr`) zakłada
+            # rozrachunek z odbiorcą i bez terminu ODMÓWI
+            # (`BrakTerminuPlatnosciError`) — ale dopiero PO wysłaniu
+            # faktury do KSeF, czego się nie cofa. Pytanie musi paść
+            # przed wysyłką, tak samo jak `--termin` w wierszu poleceń
+            # jest sprawdzany przed otwarciem połączenia.
+            QMessageBox.warning(
+                self,
+                "Brak terminu płatności",
+                "Faktura sprzedaży w księgach rachunkowych wymaga TERMINU "
+                "PŁATNOŚCI — to on wyznacza wymagalność rozrachunku "
+                "z odbiorcą, a program go nie zgaduje.\n"
+                "Wypełnij pole „Termin płatności” w danych faktury.",
+            )
+            return
+
+        try:
+            pozycje = self._zbierz_pozycje()
+            # Sprawdzenie nagłówka PRZED oknem potwierdzenia i przed
+            # rezerwacją numeru (wynik niepotrzebny, liczy się odmowa).
+            self._przygotuj_dane(nip, pozycje)
+        except BladFormularzaFakturyError as e:
+            if e.pole == "pozycje":
+                QMessageBox.warning(self, "Brak pozycji", e.komunikat)
+            else:
+                QMessageBox.warning(self, "Nieprawidłowe dane faktury", str(e))
+            return
+
+        try:
+            sumy = podsumuj_pozycje(pozycje)
+        except ValueError as e:
+            QMessageBox.warning(self, "Błąd pozycji", str(e))
+            return
+
+        srodowisko = self._stan.ksef_srodowisko
+        dialog = PotwierdzenieWysylkiDialog(
+            self._pole_nazwa.text().strip(), nip, sumy, srodowisko, parent=self
+        )
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+
+        self._wyslij(nip, pozycje, potwierdzono_9a=False)
+
+    def _wyslij(self, nip: str, pozycje: tuple[PozycjaFaktury, ...], *, potwierdzono_9a: bool) -> None:
+        termin_platnosci = self._termin_wybrany()
+        try:
+            zbuduj_dane = self._przygotuj_dane(nip, pozycje)
+        except BladFormularzaFakturyError as e:
+            QMessageBox.warning(self, "Nieprawidłowe dane faktury", str(e))
+            return
+
+        # Trzymane na wypadek modalu 9a (ponowienie z potwierdzono_9a=True).
+        self._ostatnie_zbuduj_dane = zbuduj_dane
+        self._ostatni_nip = nip
+
+        self._ustaw_zajety(True, "Wysyłanie faktury do KSeF…")
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_WYSTAW,
+            polecenia.wystaw_fakture,
+            zbuduj_dane,
+            opis=f"Wystawienie faktury sprzedaży dla nabywcy o NIP {nip}",
+            rok=self._rok,
+            nabywca_nip=nip,
+            srodowisko=self._stan.ksef_srodowisko,
+            potwierdzono_9a=potwierdzono_9a,
+            # Podmiot na księgach rachunkowych dostaje
+            # kompozycję z dekretem i ROZRACHUNKIEM, a rozrachunek ma
+            # datę wymagalności — to pole formularza (`Termin
+            # płatności`), które i tak już jedzie na fakturę
+            # (`DaneFaktury.termin_platnosci`). Tor KPiR ten argument
+            # ignoruje; bez niego okno spółki dostałoby odmowę
+            # `BrakTerminuPlatnosciError`.
+            termin=termin_platnosci,
+            http=self._http,
+        )
+
+    def _ustaw_zajety(self, zajety: bool, komunikat: str = "") -> None:
+        # `_siec_niedostepna` (stan 6 ścieżki wysyłki) trzyma „Wystaw
+        # fakturę" wyłączony NIEZALEŻNIE od tego, czy akurat trwa jakieś
+        # zlecenie — inaczej `_ustaw_zajety(False)` z gałęzi błędu sam
+        # odblokowałby przycisk tuż po tym, jak stan 6 go wyłączył.
+        # „Sprawdź NIP" celowo NIE jest tym objęty: biała lista to inna
+        # usługa i jej dostępność nie zależy od dostępności KSeF.
+        self._przycisk_wystaw.setEnabled(not zajety and not self._siec_niedostepna)
+        self._przycisk_sprawdz_nip.setEnabled(not zajety)
+        self._etykieta_status.setText(komunikat)
+
+    def _ustaw_ksef_niedostepny(self, powod: str) -> None:
+        self._siec_niedostepna = True
+        self._etykieta_siec.setText(powod)
+        self._przycisk_wystaw.setToolTip(powod)
+        self._ustaw_zajety(False)
+
+    # --- routing wyników wątku roboczego ---
+
+    def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
+        # Zapadka na zaległe odpowiedzi — pierwsza instrukcja metody,
+        # przed jakimkolwiek wpisem do interfejsu (patrz `kontekst_powloki.py`).
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        if id_polecenia == _POL_SZKIC:
+            self._pokaz_wznowienie(wynik)
+        elif id_polecenia == _POL_SPRAWDZ_NIP:
+            self._ustaw_zajety(False)
+            self._pokaz_wynik_weryfikacji(wynik)
+        elif id_polecenia == _POL_WYSTAW:
+            self._ustaw_zajety(False)
+            self._pokaz_sukces(wynik)
+
+    def _pokaz_wynik_weryfikacji(self, wynik) -> None:
+        # Stan 6 ścieżki pomocniczej. MUSI stać przed gałęzią
+        # `znaleziony`, bo przy awarii zapytania `znaleziony` jest
+        # `False` — a to jest wtedy brak odpowiedzi, nie odpowiedź
+        # odmowna. Bez tej gałęzi zerwane łącze wypisywało „Kontrahent
+        # NIEZNALEZIONY na białej liście VAT", czyli twierdzenie O
+        # KONTRAHENCIE, którego nikt nie sprawdził — i to twierdzenie
+        # fałszywe, prowadzące właściciela do wniosku, że ma do czynienia
+        # z podmiotem spoza wykazu.
+        #
+        # Ta sama trójstanowość, którą `kontrahenci.bialalista.WynikRachunku`
+        # nazywa u siebie wprost („awarii sieci nie da się pomylić z
+        # odpowiedzią odmowną"): tak / nie / nie wiadomo.
+        if wynik.blad:
+            self._etykieta_weryfikacji.setText(
+                "Nie udało się sprawdzić kontrahenta w wykazie podatników VAT — "
+                "pozostaje NIESPRAWDZONY. To NIE znaczy „nieznaleziony”: wykaz nie "
+                "odpowiedział, więc o tym kontrahencie nadal nic nie wiadomo. "
+                "Fakturę można wystawić mimo to; ponów sprawdzenie przyciskiem "
+                f"„Sprawdź NIP”, gdy połączenie wróci.\n\nSzczegóły: {wynik.blad}"
+            )
+            return
+        if wynik.znaleziony:
+            self._etykieta_weryfikacji.setText(
+                f"Znaleziono: {wynik.nazwa} — status VAT: {wynik.status_vat} "
+                f"(sprawdzono {wynik.data_sprawdzenia.isoformat()})"
+            )
+            if wynik.nazwa and not self._pole_nazwa.text().strip():
+                self._pole_nazwa.setText(wynik.nazwa)
+            if wynik.adres and not self._pole_adres_l1.text().strip():
+                self._pole_adres_l1.setText(wynik.adres)
+        else:
+            self._etykieta_weryfikacji.setText("Kontrahent NIEZNALEZIONY na białej liście VAT.")
+
+        for ostrzezenie in wynik.ostrzezenia:
+            self._etykieta_weryfikacji.setText(
+                self._etykieta_weryfikacji.text() + f"\nOSTRZEŻENIE: {ostrzezenie}"
+            )
+
+    def _pokaz_sukces(self, wynik) -> None:
+        wystawienie = wynik.wystawienie
+        tresc = (
+            f"Wystawiono fakturę {wystawienie.numer} — status: {wystawienie.status}.\n"
+            f"Numer KSeF: {wystawienie.nr_ksef or '(brak — tryb offline)'}"
+        )
+        QMessageBox.information(self, "Faktura wystawiona", tresc)
+        #: `ostrzezenia_bialej_listy` jedzie w `WynikWystawienia` od
+        # (usunięty stamtąd `print` — domenowa warstwa nie ma
+        # odbiorcy na stdout, patrz `faktury/wystaw.py`), a CLI je już
+        # wypisuje (`__main__.py::_polecenie_faktury_wystaw`). To okno do
+        # dziś było jedynym odbiorcą, który je gubił — faktura już
+        # POWSTAŁA (ta metoda jest wołana PO udanym wystawieniu), więc to
+        # OSTRZEŻENIE, nigdy blokada: właściciel ma prawo wystawić
+        # fakturę mimo wpisu spoza białej listy, dokładnie jak przy
+        # urzędzie skarbowym w.
+        if wystawienie.ostrzezenia_bialej_listy:
+            QMessageBox.warning(
+                self,
+                "Faktura wystawiona — sprawdź białą listę VAT",
+                "\n\n".join(wystawienie.ostrzezenia_bialej_listy),
+            )
+        #: bliźniak /, ten sam mechanizm dla innego ostrzeżenia —
+        # `ostrzezenia_bezpieczenstwa` jedzie w `WynikWystawienia` od 
+        # (usunięty stamtąd `print` w `core/sekrety.py` — plaintext hasło do
+        # .p12 nie ma odbiorcy na stdout), a CLI je już wypisuje
+        # (`__main__.py::_polecenie_faktury_wystaw`). Faktura już POWSTAŁA,
+        # więc to OSTRZEŻENIE, nigdy blokada — właściciel ma prawo trzymać
+        # jawne hasło, jeśli świadomie tak wybrał.
+        if wystawienie.ostrzezenia_bezpieczenstwa:
+            QMessageBox.warning(
+                self,
+                "Faktura wystawiona — ostrzeżenie o sekretach",
+                "\n\n".join(wystawienie.ostrzezenia_bezpieczenstwa),
+            )
+        self.faktura_wystawiona.emit()
+        self.accept()
+
+    def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        if id_polecenia != _POL_WYSTAW:
+            self._ustaw_zajety(False)
+            # Stan 6 ścieżki POMOCNICZEJ (biała lista) NIE przychodzi tędy:
+            # `kontrahenci.bialalista.sprawdz` łapie `httpx.HTTPError` u
+            # siebie i zwraca `WynikWeryfikacji` z ustawionym polem `blad`,
+            # zamiast rzucać. Obsługa siedzi w `_pokaz_wynik_weryfikacji`.
+            pokaz_blad_domenowy(self, wyjatek)
+            return
+
+        self._ustaw_zajety(False)
+        # Stan 6 ścieżki WYSYŁKI — musi stać PRZED gałęziami domenowymi,
+        # bo `httpx.TransportError` nie jest błędem domenowym i nie niesie
+        # odpowiedzi KSeF. Świadomie ŻADNEGO `pokaz_blad_domenowy`:
+        # kontrakt stanu 6 każe zostawić dane lokalne widoczne, a modalne
+        # okno przesłoniłoby formularz, którego treść jest w tym momencie
+        # jedynym zapisem tego, co właściciel wpisał. Treść zdania — patrz
+        # docstring modułu: mówi, czego NIE WIADOMO, i odsyła do jedynej
+        # ścieżki, która to rozstrzyga.
+        #
+        # Zmierzone, że tu NIE MA drugiego źródła tego wyjątku, które
+        # kazałoby napisać łagodniejsze zdanie: krok białej listy
+        # (`kontrahenci.bialalista.sprawdz`, wcześniejszy w orkiestracji)
+        # łapie `httpx.HTTPError` u siebie i zwraca wynik z polem `blad`
+        # zamiast rzucać. Każdy `TransportError`, który dolatuje tutaj,
+        # pochodzi więc z odcinka PO `otworz_probe` (uwierzytelnienie albo
+        # sama wysyłka) — czyli próba jest już otwarta i zdanie niżej
+        # opisuje prawdę, a nie najgorszy przypadek na wszelki wypadek.
+        if isinstance(wyjatek, httpx.TransportError):
+            self._ustaw_ksef_niedostepny(
+                "Połączenie z KSeF zerwane w trakcie wysyłki — NIE WIADOMO, czy "
+                "faktura została przyjęta. Zerwane połączenie wygląda po tej "
+                "stronie tak samo niezależnie od tego, co zdążył zrobić serwer, "
+                "więc próba wysyłki pozostaje OTWARTA. Nie wystawiaj tej faktury "
+                "drugi raz — to grozi duplikatem w rejestrze KSeF. Zamknij kreator "
+                "i użyj „Przerwane wysyłki” na ekranie Faktury sprzedaży: tamten "
+                "przycisk zapyta KSeF o stan tej próby i rozstrzygnie go."
+            )
+            return
+
+        if isinstance(wyjatek, RyzykoUtratyLiniowegoError):
+            modal = Modal9aDialog(str(wyjatek), parent=self)
+            if modal.exec() == QDialog.DialogCode.Accepted:
+                self._wyslij(self._ostatni_nip, self._zbierz_pozycje_bezpiecznie(), potwierdzono_9a=True)
+            return
+
+        if isinstance(wyjatek, (WystawFakturyError, NieprawidlowaKwotaError)):
+            pokaz_blad_domenowy(self, wyjatek)
+            return
+
+        pokaz_blad_domenowy(self, wyjatek)
+
+    def _wyrejestruj_bledy(self) -> None:
+        router = self._watek.router_bledow
+        router.wyrejestruj(_POL_SZKIC)
+        router.wyrejestruj(_POL_SPRAWDZ_NIP)
+        router.wyrejestruj(_POL_WYSTAW)
+
+    def _zbierz_pozycje_bezpiecznie(self) -> tuple[PozycjaFaktury, ...]:
+        try:
+            return self._zbierz_pozycje()
+        except BladFormularzaFakturyError:
+            return ()

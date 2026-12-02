@@ -1,0 +1,558 @@
+"""Ekran „Kartoteki — Profile ubezpieczeniowe" (kontrakt
+) — pierwsza droga GUI (i w ogóle: żadnej innej
+powłoki, `grep ubezpiecz eliczydlo/__main__.py` — zero) do `uslugi.
+podatki.zapisz_profil_ubezpieczonego`/`zapisz_okres_ubezpieczenia`/
+`zapisz_ulge_skladkowa`/`dane_profili_ubezpieczeniowych`/`pobierz_
+historie_ubezpieczenia`.
+
+Rzecz najmocniej pilnowana: TRZY osobne czynności (osoba -> okres ->
+ulga), nigdy jedna pod etykietą drugiej. `test_hierarchia_trzech_akcji_
+z_ekranu_mutuje_i_odswieza_na_kazdym_poziomie` dowodzi tego wprost —
+każdy poziom tabeli napełnia się PO SWOJEJ WŁASNEJ akcji, nie po
+akcji poziomu sąsiedniego."""
+
+from __future__ import annotations
+
+import pytest
+
+pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
+pytestmark = pytest.mark.gui
+
+from datetime import date
+
+import pytest
+from PySide6.QtWidgets import QDialog, QMessageBox
+
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.gui import polecenia
+from eliczydlo.gui.screens.profile_ubezpieczeniowe import (
+    _ZDANIE_OKRESY_BEZ_ZAZNACZENIA,
+    _ZDANIE_PO_ZMIANIE_PODMIOTU,
+    _ZDANIE_ULGI_BEZ_ZAZNACZENIA,
+    EkranProfileUbezpieczeniowe,
+    _OkresUbezpieczeniaDialog,
+    _ProfilUbezpieczonegoDialog,
+    _UlgaDialog,
+)
+from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+
+ROK = 2026
+
+
+def _cfg(tmp_path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa Firma", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
+            "podatnik": {"imie": "Jan", "nazwisko": "Testowy"},
+            "dzialalnosc": {"data_rozpoczecia": date(ROK, 1, 1)},
+            "sciezki": {"eksport": "eksport", "baza_danych": "test.db"},
+            "ksef": {"srodowisko_domyslne": "test"},
+            "podatki": {},
+            "jpk": {},
+        },
+    )
+
+
+def _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj=None):
+    cfg = _cfg(tmp_path)
+    sciezka_bazy = tmp_path / "test.db"
+
+    conn_setup = db.polacz(sciezka_bazy)
+    db.migruj(conn_setup)
+    oznacz_podmiot(conn_setup)
+    if przygotuj is not None:
+        przygotuj(conn_setup)
+    conn_setup.close()
+
+    watek = WatekBazy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    return cfg, watek, sciezka_bazy
+
+
+@pytest.fixture
+def watek_gotowy(qtbot, tmp_path, pomost_zadan):
+    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    yield cfg, watek, sciezka_bazy
+    watek.zatrzymaj()
+    watek.wait()
+
+
+def _zapisz_osobe_wprost(
+    conn,
+    *,
+    imie: str = "Anna",
+    nazwisko: str = "Testowa",
+    pesel: str = "87010112345",
+    rola: str = "wlasciciel",
+) -> int:
+    return podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie=imie, nazwisko=nazwisko, pesel=pesel, rola=rola
+    )
+
+
+def _zapisz_okres_wprost(
+    conn,
+    *,
+    ubezpieczony_id: int,
+    kod_tytulu: str = "051100",
+    obowiazuje_od: date = date(2026, 1, 1),
+    obowiazuje_do: date | None = None,
+    podstawa_zdrowotnej: str = "dochod",
+    zakres_skladek: tuple[str, ...] = ("emerytalne", "zdrowotne"),
+) -> int:
+    return podatki_ubezpieczenie.zapisz_okres(
+        conn,
+        ubezpieczony_id=ubezpieczony_id,
+        kod_tytulu=kod_tytulu,
+        obowiazuje_od=obowiazuje_od,
+        obowiazuje_do=obowiazuje_do,
+        podstawa_zdrowotnej=podstawa_zdrowotnej,
+        zakres_skladek=zakres_skladek,
+    )
+
+
+def _pokaz_i_czekaj(qtbot, ekran: EkranProfileUbezpieczeniowe) -> None:
+    qtbot.waitUntil(lambda: ekran._profile != () or ekran._werdykt_osoby.text() != "", timeout=5000)
+
+
+# --- adaptery `polecenia.py` (mutacja + odczyt wprost, bez ekranu) ---
+
+
+def test_adapter_zapisz_profil_ubezpieczonego_mutuje(watek_gotowy):
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    id_osoby = polecenia.zapisz_profil_ubezpieczonego(
+        cfg, conn, kontekst=kontekst_testowy(), imie="Anna", nazwisko="Testowa",
+        pesel="87010112345", rola="wlasciciel",
+    )
+    assert id_osoby > 0
+
+    profile = polecenia.pobierz_dane_profili_ubezpieczeniowych(
+        cfg, conn, kontekst=kontekst_testowy(), na_dzien=date(2026, 6, 1)
+    )
+    assert len(profile) == 1
+    assert profile[0].imie == "Anna"
+    assert profile[0].pesel_zamaskowany == "870101•••••"
+    assert profile[0].okresy == ()
+    conn.close()
+
+
+def test_adapter_zapisz_profil_ubezpieczonego_pesel_zduplikowany_przechodzi_przez_wrapper_bez_zmian(
+    watek_gotowy,
+):
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    _zapisz_osobe_wprost(conn, pesel="87010112345")
+
+    with pytest.raises(podatki_ubezpieczenie.ZdublowanyPeselError):
+        polecenia.zapisz_profil_ubezpieczonego(
+            cfg, conn, kontekst=kontekst_testowy(), imie="Inna", nazwisko="Osoba",
+            pesel="87010112345", rola="pracownik",
+        )
+    conn.close()
+
+
+def test_adapter_zapisz_okres_ubezpieczenia_mutuje(watek_gotowy):
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    id_osoby = _zapisz_osobe_wprost(conn)
+
+    id_okresu = polecenia.zapisz_okres_ubezpieczenia(
+        cfg, conn, kontekst=kontekst_testowy(), ubezpieczony_id=id_osoby,
+        kod_tytulu="05 11 00", obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None, zakres_skladek=("emerytalne", "zdrowotne"),
+        podstawa_zdrowotnej="dochod",
+    )
+    assert id_okresu > 0
+
+    profile = polecenia.pobierz_dane_profili_ubezpieczeniowych(
+        cfg, conn, kontekst=kontekst_testowy(), na_dzien=date(2026, 6, 1)
+    )
+    assert len(profile[0].okresy) == 1
+    okres = profile[0].okresy[0]
+    assert okres.kod_tytulu == "05 11 00"  # sformatowany do czytania
+    assert okres.kod_tytulu_opis == "Osoba prowadząca pozarolniczą działalność gospodarczą"
+    assert okres.biezacy is True
+    conn.close()
+
+
+def test_adapter_zapisz_okres_ubezpieczenia_nakladajacego_sie_przechodzi_przez_wrapper_bez_zmian(
+    watek_gotowy,
+):
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    id_osoby = _zapisz_osobe_wprost(conn)
+    _zapisz_okres_wprost(conn, ubezpieczony_id=id_osoby, obowiazuje_od=date(2026, 1, 1))
+
+    with pytest.raises(podatki_ubezpieczenie.NakladanieOkresowUbezpieczeniaError):
+        polecenia.zapisz_okres_ubezpieczenia(
+            cfg, conn, kontekst=kontekst_testowy(), ubezpieczony_id=id_osoby,
+            kod_tytulu="051100", obowiazuje_od_tekst="2026-03-01",
+            obowiazuje_do_tekst=None, zakres_skladek=("emerytalne",),
+            podstawa_zdrowotnej="dochod",
+        )
+    conn.close()
+
+
+def test_adapter_zapisz_ulge_skladkowa_mutuje(watek_gotowy):
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    id_osoby = _zapisz_osobe_wprost(conn)
+    id_okresu = _zapisz_okres_wprost(conn, ubezpieczony_id=id_osoby)
+
+    id_ulgi = polecenia.zapisz_ulge_skladkowa(
+        cfg, conn, kontekst=kontekst_testowy(), okres_ubezpieczenia_id=id_okresu,
+        rodzaj="maly_zus_plus", obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst="2026-12-31", podstawa_prawna="art. 18c ustawy o systemie ubezpieczeń",
+    )
+    assert id_ulgi > 0
+
+    profile = polecenia.pobierz_dane_profili_ubezpieczeniowych(
+        cfg, conn, kontekst=kontekst_testowy(), na_dzien=date(2026, 6, 1)
+    )
+    ulgi = profile[0].okresy[0].ulgi
+    assert len(ulgi) == 1
+    assert ulgi[0].rodzaj == "maly_zus_plus"
+    conn.close()
+
+
+def test_adapter_zapisz_ulge_skladkowa_na_start_bez_daty_konca_przechodzi_przez_wrapper_bez_zmian(
+    watek_gotowy,
+):
+    """`rodzaj='ulga_na_start'` bez `obowiazuje_do` odmawia — ulga nie
+    może być otwarta bezterminowo (art. 18 ust. 1 ustawy — Prawo
+    przedsiębiorców). Wybrany specjalnie, bo NIE wymaga znajomości
+    aktualnej reguły `ULGA_NA_START_LIMIT_MIESIECY` — odmowa zapada
+    zanim silnik w ogóle po nią sięgnie."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    id_osoby = _zapisz_osobe_wprost(conn)
+    id_okresu = _zapisz_okres_wprost(conn, ubezpieczony_id=id_osoby)
+
+    with pytest.raises(podatki_ubezpieczenie.UlgaPrzekraczaLimitError):
+        polecenia.zapisz_ulge_skladkowa(
+            cfg, conn, kontekst=kontekst_testowy(), okres_ubezpieczenia_id=id_okresu,
+            rodzaj="ulga_na_start", obowiazuje_od_tekst="2026-01-01",
+            obowiazuje_do_tekst=None, podstawa_prawna="art. 18 ust. 1 ustawy",
+        )
+    conn.close()
+
+
+def test_adapter_pobierz_historie_ubezpieczenia(watek_gotowy):
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    id_osoby = polecenia.zapisz_profil_ubezpieczonego(
+        cfg, conn, kontekst=kontekst_testowy(), imie="Anna", nazwisko="Testowa",
+        pesel="87010112345", rola="wlasciciel",
+    )
+
+    historia = polecenia.pobierz_historie_ubezpieczenia(
+        cfg, conn, id_osoby, kontekst=kontekst_testowy()
+    )
+    assert len(historia) == 1
+    assert historia[0].operacja == "ubezpieczony_zapisany"
+    conn.close()
+
+
+# --- ekran ---
+
+
+def test_ekran_pusty_pokazuje_werdykt(qtbot, watek_gotowy):
+    cfg, watek, _ = watek_gotowy
+    ekran = EkranProfileUbezpieczeniowe(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    _pokaz_i_czekaj(qtbot, ekran)
+
+    assert ekran._tabela_osoby.rowCount() == 0
+    assert "Brak profili ubezpieczeniowych" in ekran._werdykt_osoby.text()
+    assert not ekran._przycisk_historia.isEnabled()
+    assert not ekran._przycisk_dodaj_okres.isEnabled()
+    assert not ekran._przycisk_dodaj_ulge.isEnabled()
+
+
+def _monkeypatch_dialog(monkeypatch, klasa, *, wynik: QDialog.DialogCode, **pola):
+    monkeypatch.setattr(klasa, "exec", lambda self: wynik)
+    for nazwa, wartosc in pola.items():
+        monkeypatch.setattr(klasa, nazwa, lambda self, w=wartosc: w)
+
+
+def test_hierarchia_trzech_akcji_z_ekranu_mutuje_i_odswieza_na_kazdym_poziomie(
+    qtbot, watek_gotowy, monkeypatch
+):
+    """Dowód sedna: trzy przyciski, trzy adaptery, każdy odświeża
+    dokładnie swój poziom tabeli — „Dodaj okres" nigdy nie tworzy osoby,
+    „Dodaj ulgę" nigdy nie tworzy okresu. Gdyby ekran mieszał te trzy
+    czynności (np. „Dodaj okres" cicho zakładał drugą osobę), tabela
+    „Ubezpieczeni" urosłaby do dwóch wierszy zamiast zostać przy jednym —
+    ten test by tego nie przepuścił."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    ekran = EkranProfileUbezpieczeniowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+    assert ekran._tabela_osoby.rowCount() == 0
+
+    # 1) Dodaj profil ubezpieczonego
+    _monkeypatch_dialog(
+        monkeypatch, _ProfilUbezpieczonegoDialog,
+        wynik=QDialog.DialogCode.Accepted,
+        imie="Anna", nazwisko="Testowa", pesel="87010112345", rola="wlasciciel",
+    )
+    ekran._dodaj_profil()
+    qtbot.waitUntil(lambda: ekran._tabela_osoby.rowCount() == 1, timeout=5000)
+    assert ekran._tabela_okresy.rowCount() == 0  # osoba bez okresu — poziom 2 wciąż pusty
+    # nic jeszcze nie zaznaczone — NIE „ta osoba nie ma okresu"
+    # (to twierdzenie o KONKRETNEJ osobie, którą trzeba najpierw
+    # zaznaczyć, żeby miało sens). Ekran domyka to do końca: nie
+    # puste zdanie (goła ramka nie do odróżnienia od „sprawdzone i
+    # puste"), tylko TRZECIE zdanie — o braku zaznaczenia.
+    assert ekran._werdykt_okresy.text() == _ZDANIE_OKRESY_BEZ_ZAZNACZENIA
+
+    ekran._tabela_osoby.selectRow(0)
+    qtbot.waitUntil(lambda: ekran._przycisk_dodaj_okres.isEnabled(), timeout=5000)
+    assert not ekran._przycisk_dodaj_ulge.isEnabled()  # brak okresu -> brak ulgi
+    # Teraz
+    # osoba JEST zaznaczona i JEST potwierdzone bez okresu — dowód od
+    # strony zdania widocznego w widoku, nie liczby wierszy (wzorzec
+    # `test_gui_dokumenty.py::test_panele_lezace_i_duplikaty_puste_
+    # pokazuja_zdanie_nie_pusta_tabele`).
+    assert "nie ma jeszcze żadnego okresu" in ekran._werdykt_okresy.text()
+
+    # 2) Dodaj okres ubezpieczenia (dla TEJ osoby, nie nowej)
+    _monkeypatch_dialog(
+        monkeypatch, _OkresUbezpieczeniaDialog,
+        wynik=QDialog.DialogCode.Accepted,
+        kod_tytulu="05 11 00", obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None, zakres_skladek=("emerytalne", "zdrowotne"),
+        podstawa_zdrowotnej="dochod",
+    )
+    ekran._dodaj_okres()
+    qtbot.waitUntil(lambda: ekran._tabela_okresy.rowCount() == 1, timeout=5000)
+    # Poziom 1 (osoby) NIETKNIĘTY przez akcję poziomu 2:
+    assert ekran._tabela_osoby.rowCount() == 1
+    assert ekran._tabela_ulgi.rowCount() == 0  # okres bez ulgi — poziom 3 wciąż pusty
+    # okres właśnie przybył — zdanie „ta osoba nie ma okresu"
+    # ma ZNIKNĄĆ (osoba.okresy niepuste). Poziom 3 nie ma jeszcze
+    # zaznaczenia, więc od mówi o BRAKU ZAZNACZENIA zamiast milczeć.
+    assert ekran._werdykt_okresy.text() == ""
+    assert ekran._werdykt_ulgi.text() == _ZDANIE_ULGI_BEZ_ZAZNACZENIA
+
+    ekran._tabela_okresy.selectRow(0)
+    qtbot.waitUntil(lambda: ekran._przycisk_dodaj_ulge.isEnabled(), timeout=5000)
+    # Okres zaznaczony, potwierdzony bez ulgi.
+    assert "nie ma jeszcze żadnej ulgi" in ekran._werdykt_ulgi.text()
+
+    # 3) Dodaj ulgę (dla TEGO okresu, nie nowego)
+    _monkeypatch_dialog(
+        monkeypatch, _UlgaDialog,
+        wynik=QDialog.DialogCode.Accepted,
+        rodzaj="maly_zus_plus", obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst="2026-12-31", podstawa_prawna="art. 18c ustawy o systemie ubezpieczeń",
+    )
+    ekran._dodaj_ulge()
+    qtbot.waitUntil(lambda: ekran._tabela_ulgi.rowCount() == 1, timeout=5000)
+    # Poziomy 1 i 2 NIETKNIĘTE przez akcję poziomu 3:
+    assert ekran._tabela_osoby.rowCount() == 1
+    assert ekran._tabela_okresy.rowCount() == 1
+    assert ekran._tabela_ulgi.item(0, 0).text() == "maly_zus_plus"
+    # ulga właśnie przybyła — zdanie „ten okres nie ma ulgi"
+    # ma ZNIKNĄĆ.
+    assert ekran._werdykt_ulgi.text() == ""
+
+    conn = db.polacz(sciezka_bazy)
+    profile = polecenia.pobierz_dane_profili_ubezpieczeniowych(
+        cfg, conn, kontekst=kontekst_testowy(), na_dzien=date(2026, 6, 1)
+    )
+    assert len(profile) == 1
+    assert len(profile[0].okresy) == 1
+    assert len(profile[0].okresy[0].ulgi) == 1
+    conn.close()
+
+
+def test_historia_profilu_z_ekranu(qtbot, watek_gotowy, monkeypatch):
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    _zapisz_osobe_wprost(conn)
+    conn.close()
+
+    ekran = EkranProfileUbezpieczeniowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+
+    ekran._tabela_osoby.selectRow(0)
+    qtbot.waitUntil(lambda: ekran._przycisk_historia.isEnabled(), timeout=5000)
+
+    pokazane: list[str] = []
+    monkeypatch.setattr(
+        QMessageBox,
+        "information",
+        lambda parent, tytul, tekst, *a, **kw: pokazane.append(tekst),
+    )
+    ekran._pokaz_historie()
+    qtbot.waitUntil(lambda: len(pokazane) == 1, timeout=5000)
+    # Osoba zasiana wprost przez `podatki_ubezpieczenie.zapisz_ubezpieczonego`
+    # (nie przez adapter `zapisz_profil_ubezpieczonego`), więc `core.dziennik`
+    # nie ma o niej wpisu — historia jest pusta, i TO jest dowodzone tutaj.
+    assert "Brak wpisów historii" in pokazane[0]
+
+
+def test_podmiot_zmieniony_czysci_widok(qtbot, watek_gotowy):
+    """Zmiana podmiotu:
+    przełączenie podmiotu ma czyścić WSZYSTKIE trzy poziomy — tabele I
+    zdania-werdykt — do stanu „jeszcze nic nie wiadomo", nigdy do
+    gotowego zdania „ta osoba nie ma okresu"/„ten okres nie ma ulgi".
+    Ten sam wzorzec co `test_gui_dokumenty.py::
+    test_podmiot_zmieniony_czysci_widok`.
+
+    Zmieniono tu KSZTAŁT stanu „jeszcze nic nie wiadomo":
+     wyrażało go pustym napisem, a pusty napis nad pustą tabelą jest
+    nie do odróżnienia od „sprawdzone i puste" — dokładnie ta luka, którą
+     domyka: „zdanie
+    prowadzące do akcji, nie «0 wyników»"). Trzy poziomy dostają trzy
+    RÓŻNE zdania, bo mają trzy różne przyczyny pustki, i żadne z nich
+    nadal nie twierdzi niczego o danych nowego podmiotu.
+
+    MUTACJA-DOWOD: cele to trzy `setText` w
+    `EkranProfileUbezpieczeniowe._podmiot_zmieniony`."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    osoba_id = _zapisz_osobe_wprost(conn)
+    okres_id = _zapisz_okres_wprost(conn, ubezpieczony_id=osoba_id)
+    podatki_ubezpieczenie.zapisz_ulge(
+        conn,
+        okres_ubezpieczenia_id=okres_id,
+        rodzaj="maly_zus_plus",
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=date(2026, 12, 31),
+        podstawa_prawna="art. 18c ustawy o systemie ubezpieczeń",
+    )
+    conn.close()
+
+    ekran = EkranProfileUbezpieczeniowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+    assert ekran._tabela_osoby.rowCount() == 1
+
+    ekran._tabela_osoby.selectRow(0)
+    qtbot.waitUntil(lambda: ekran._tabela_okresy.rowCount() == 1, timeout=5000)
+    ekran._tabela_okresy.selectRow(0)
+    qtbot.waitUntil(lambda: ekran._tabela_ulgi.rowCount() == 1, timeout=5000)
+    assert ekran._werdykt_okresy.text() == ""
+    assert ekran._werdykt_ulgi.text() == ""
+
+    ekran._podmiot_zmieniony(NIP_TESTOWY)
+
+    assert ekran._tabela_osoby.rowCount() == 0
+    assert ekran._werdykt_osoby.text() == _ZDANIE_PO_ZMIANIE_PODMIOTU
+    assert ekran._tabela_okresy.rowCount() == 0
+    assert ekran._werdykt_okresy.text() == _ZDANIE_OKRESY_BEZ_ZAZNACZENIA
+    assert ekran._tabela_ulgi.rowCount() == 0
+    assert ekran._werdykt_ulgi.text() == _ZDANIE_ULGI_BEZ_ZAZNACZENIA
+    # Żadne z trzech zdań nie ma prawa twierdzić czegokolwiek o DANYCH
+    # nowego podmiotu — pułapka. Trzy negatywne asercje na frazy,
+    # które by to robiły.
+    for werdykt in (ekran._werdykt_osoby, ekran._werdykt_okresy, ekran._werdykt_ulgi):
+        assert "Brak profili ubezpieczeniowych" not in werdykt.text()
+        assert "nie ma jeszcze żadnego okresu" not in werdykt.text()
+        assert "nie ma jeszcze żadnej ulgi" not in werdykt.text()
+    assert not ekran._przycisk_historia.isEnabled()
+    assert not ekran._przycisk_dodaj_okres.isEnabled()
+    assert not ekran._przycisk_dodaj_ulge.isEnabled()
+
+
+# --- Stan 3 (pusty pierwotny) na tabelach zależnych ---------
+
+
+def test_tabele_zalezne_bez_zaznaczenia_maja_zdanie_nie_gola_ramke(qtbot, watek_gotowy):
+    """Stan 3 na dwóch
+    tabelach ZALEŻNYCH od zaznaczenia wyżej.
+
+    Ekran ma hierarchię osoba -> okres -> ulga.
+    Zaraz po wczytaniu profili nic nie jest zaznaczone, więc obie niższe
+    tabele stoją puste — i przed stały puste MILCZĄC, nie do
+    odróżnienia od „sprawdzone: ta osoba nie ma okresów". Dowód od strony
+    właściciela: dane W BAZIE SĄ (osoba, okres i ulga zasiane niżej), a
+    mimo to obie tabele są puste — jedyne, co je tłumaczy, to zdanie.
+
+    MUTACJA-DOWOD: cele to `_werdykt_okresy.setText` w gałęzi
+    `osoba is None` metody `_wypelnij_okresy` i `_werdykt_ulgi.setText
+    ` w gałęzi `okres is None` metody `_wypelnij_ulgi`."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    osoba_id = _zapisz_osobe_wprost(conn)
+    okres_id = _zapisz_okres_wprost(conn, ubezpieczony_id=osoba_id)
+    podatki_ubezpieczenie.zapisz_ulge(
+        conn,
+        okres_ubezpieczenia_id=okres_id,
+        rodzaj="maly_zus_plus",
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=date(2026, 12, 31),
+        podstawa_prawna="art. 18c ustawy o systemie ubezpieczeń",
+    )
+    conn.close()
+
+    ekran = EkranProfileUbezpieczeniowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+
+    assert ekran._tabela_osoby.rowCount() == 1, "kontrola pozytywna: dane w bazie SĄ"
+    assert ekran._tabela_okresy.rowCount() == 0
+    assert ekran._tabela_ulgi.rowCount() == 0
+    assert ekran._werdykt_okresy.text() == _ZDANIE_OKRESY_BEZ_ZAZNACZENIA
+    assert ekran._werdykt_ulgi.text() == _ZDANIE_ULGI_BEZ_ZAZNACZENIA
+    # Zdania mają PROWADZIĆ DO AKCJI: nazwać, co zrobić, i w której
+    # tabeli — nie orzekać o danych, których właściciel nie wybrał.
+    assert "Zaznacz osobę" in ekran._werdykt_okresy.text()
+    assert "Zaznacz okres" in ekran._werdykt_ulgi.text()
+
+    # I znikają dokładnie wtedy, gdy zaznaczenie się pojawia — poziom po
+    # poziomie, nie oba naraz.
+    ekran._tabela_osoby.selectRow(0)
+    qtbot.waitUntil(lambda: ekran._tabela_okresy.rowCount() == 1, timeout=5000)
+    assert ekran._werdykt_okresy.text() == ""
+    assert ekran._werdykt_ulgi.text() == _ZDANIE_ULGI_BEZ_ZAZNACZENIA
+
+    ekran._tabela_okresy.selectRow(0)
+    qtbot.waitUntil(lambda: ekran._tabela_ulgi.rowCount() == 1, timeout=5000)
+    assert ekran._werdykt_ulgi.text() == ""
+
+
+def test_osoba_bez_okresu_dostaje_zdanie_prowadzace_do_akcji_ze_skutkiem(
+    qtbot, watek_gotowy
+):
+    """Stan 3 z ZAZNACZONĄ osobą — inna przyczyna pustki niż brak
+    zaznaczenia, więc inne zdanie. Kontrakt rozdz. 3 żąda zdania
+    „prowadzącego do akcji", a nie samego stwierdzenia faktu: zdanie ma
+    nazwać przycisk ORAZ skutek zaniechania (bez okresu program nie zna
+    kodu tytułu i odmówi wyliczenia składki — `33_`, stan 9
+    nazywa to „stanem pierwszoplanowym tego ekranu").
+
+    MUTACJA-DOWOD: cel to treść `_werdykt_okresy.setText` w
+    gałęzi `not osoba.okresy` metody `_wypelnij_okresy`."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    _zapisz_osobe_wprost(conn)  # osoba BEZ okresu
+    conn.close()
+
+    ekran = EkranProfileUbezpieczeniowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+    assert ekran._tabela_osoby.rowCount() == 1
+
+    ekran._tabela_osoby.selectRow(0)
+    qtbot.waitUntil(lambda: ekran._przycisk_dodaj_okres.isEnabled(), timeout=5000)
+
+    tekst = ekran._werdykt_okresy.text()
+    assert "nie ma jeszcze żadnego okresu" in tekst
+    assert "Dodaj okres ubezpieczenia" in tekst, "zdanie nie prowadzi do akcji"
+    assert "odmówi wyliczenia składki" in tekst, "zdanie nie nazywa skutku"
+    # I nie jest zdaniem o braku zaznaczenia — osoba JEST zaznaczona.
+    assert tekst != _ZDANIE_OKRESY_BEZ_ZAZNACZENIA

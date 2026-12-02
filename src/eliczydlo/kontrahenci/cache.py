@@ -1,0 +1,120 @@
+"""Cache adresów kontrahentów (tabela `kontrahenci_cache`, migracja
+`0010_kontrahenci_cache.sql`) — 
+(wpis "DECYZJA OTWARTA: skąd wziąć adres
+kontrahenta (K_5B) dla JPK_PKPiR").
+
+Zasilana przez CLI `kontrahenci sprawdz {nip}` (dane z białej listy VAT
+— docelowo też GUS BIR1, gdy ten klient powstanie; na dziś jedyne
+realne źródło to `kontrahenci.bialalista`). Odczytywana przez
+`jpk.pkpir` przy generowaniu K_5B — krawędź `jpk -> kontrahenci` jest
+jednostronna i WYŁĄCZNIE do odczytu: nic w tym module nie importuje
+`eliczydlo.jpk`.
+
+Program nigdy nie zgaduje adresu — brak wpisu w cache dla danego NIP-u
+oznacza, że `jpk.pkpir` ma podnieść błąd i odmówić generowania pliku,
+nie wstawiać treści zastępczej."""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass
+from datetime import date
+
+from eliczydlo.core.transakcja import transakcja
+
+
+@dataclass(frozen=True)
+class KontrahentCache:
+    nip: str
+    nazwa: str | None
+    adres: str
+    data_zapisu: str
+    #: Status VAT z białej listy na dzień zapisu (`WynikWeryfikacji.status_vat`,
+    #: np. "Czynny", "Zwolniony") — kolumna dodana migracją 0012 (
+    #:, ekran Kontrahenci). `None` dla wpisów zapisanych PRZED tą
+    #: migracją, dla których program nie ma skąd odtworzyć tej wartości.
+    status_vat: str | None = None
+
+
+def zapisz(
+    conn: sqlite3.Connection,
+    *,
+    nip: str,
+    adres: str,
+    nazwa: str | None = None,
+    na_dzien: date | None = None,
+    status_vat: str | None = None,
+) -> None:
+    """Zapisuje (UPSERT) adres i status VAT kontrahenta pod jego
+    NIP-em — najnowszy zapis wypiera poprzedni, `kontrahenci_cache`
+    trzyma jeden aktualny stan na NIP, nie historię.
+
+    Ten zapis NIE jest niezależny od otaczającej transakcji, choć cache
+    kusi, żeby taki był ("odpytanie białej listy nie powinno przepaść,
+    gdy faktura się wycofa"). Rozważone i odrzucone z dwóch powodów:
+
+    1. Niezależność musiałaby iść przez `conn.commit`, a ten kasuje
+       savepointy SQLite — wołający, który trzyma otwarty blok
+       `core.transakcja.transakcja`, straciłby możliwość wycofania
+       CAŁEJ swojej operacji (`SavepointZniszczonyError`). Cena za
+       zachowanie jednego wiersza cache to porzucone w połowie
+       księgowanie faktury.
+    2. Drugie połączenie też nie: `BEGIN IMMEDIATE` wołającego trzyma
+       blokadę pisarza przez całą transakcję, więc taki zapis kończy się
+       `database is locked` (pomiar w docstringu `core.transakcja`).
+
+    W praktyce nic nie ginie: jedyny produkcyjny wołający —
+    `uslugi.kontrahenci.sprawdz_i_zapisz_cache` — robi zapytanie do
+    białej listy i zapis cache jako samodzielną operację, poza
+    jakąkolwiek transakcją faktury. Blok poniżej jest wtedy blokiem
+    zewnętrznym i commituje od razu.
+    """
+    dzien = (na_dzien or date.today()).isoformat()
+    with transakcja(conn):
+        conn.execute(
+            """
+            INSERT INTO kontrahenci_cache (nip, nazwa, adres, data_zapisu, status_vat)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(nip) DO UPDATE SET
+                nazwa = excluded.nazwa,
+                adres = excluded.adres,
+                data_zapisu = excluded.data_zapisu,
+                status_vat = excluded.status_vat
+            """,
+            (nip, nazwa, adres, dzien, status_vat),
+        )
+
+
+def _z_wiersza(row: sqlite3.Row) -> KontrahentCache:
+    return KontrahentCache(
+        nip=row["nip"],
+        nazwa=row["nazwa"],
+        adres=row["adres"],
+        data_zapisu=row["data_zapisu"],
+        status_vat=row["status_vat"],
+    )
+
+
+def pobierz(conn: sqlite3.Connection, nip: str) -> KontrahentCache | None:
+    """Zwraca wpis cache dla `nip` albo `None`, gdy kontrahent nie był
+    jeszcze sprawdzony (`kontrahenci sprawdz {nip}`)."""
+    conn.row_factory = sqlite3.Row
+    row = conn.execute(
+        "SELECT nip, nazwa, adres, data_zapisu, status_vat FROM kontrahenci_cache WHERE nip = ?",
+        (nip,),
+    ).fetchone()
+    if row is None:
+        return None
+    return _z_wiersza(row)
+
+
+def wszyscy(conn: sqlite3.Connection) -> tuple[KontrahentCache, ...]:
+    """Wszyscy kontrahenci w cache, posortowani po NIP-ie — ekran
+    Kontrahenci GUI (wiersz 5). Ten moduł
+    trzyma jeden wiersz na NIP (najnowszy stan, patrz `zapisz`), więc
+    to jest zarazem pełna lista i pełna historia, jaką program ma."""
+    conn.row_factory = sqlite3.Row
+    wiersze = conn.execute(
+        "SELECT nip, nazwa, adres, data_zapisu, status_vat FROM kontrahenci_cache ORDER BY nip"
+    ).fetchall()
+    return tuple(_z_wiersza(w) for w in wiersze)

@@ -1,0 +1,41 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import tabela, komunikat with context %}
+{% from "rozliczenie/_wspolne.html" import wybor_okresu, kroki_procesu %}
+{% block tytul %}Wyliczenia miesiąca{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/rozliczenie.css') }}">{% endblock %}
+{% block podtytul %}<p class="podtytul">Krok 4 z 7 — {{ okres_nazwa }}</p>{% endblock %}
+{% block akcje %}{{ wybor_okresu(okres) }}{% endblock %}
+{% block tresc %}
+<section aria-labelledby="naglowek-proces">
+  <div class="karta-naglowek"><h2 id="naglowek-proces">Proces miesiąca</h2></div>
+  {% if odmowa %}
+    {{ komunikat("blad", "Błąd odczytu — wyliczenia są nieznane, nie zerowe. " ~ odmowa) }}
+  {% else %}
+    {{ kroki_procesu(kroki, "4") }}
+    {% if baner %}{{ komunikat("uwaga" if not pokaz else "ok", baner) }}{% endif %}
+  {% endif %}
+</section>
+{% if pokaz %}
+<section aria-labelledby="naglowek-wyliczen">
+  <div class="karta-naglowek"><h2 id="naglowek-wyliczen">Wyliczenia za {{ okres }}</h2></div>
+  <div class="kafelki kafelki-wyliczen">
+    {% for p in pozycje %}
+    <div class="kafelek">
+      <div class="podpis">{{ p.nazwa }}</div>
+      <div class="wartosc">{{ p.kwota }}</div>
+      <div class="podpis-maly">Podstawa: {{ p.podstawa }}</div>
+      <div class="podpis-maly">Odliczenia: {{ p.odliczenia }}</div>
+      {% if p.zastrzezenie %}<p class="przypis">{{ p.zastrzezenie }}</p>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% for zdanie in nie_dotyczy %}<p class="przytlumiony">{{ zdanie }}</p>{% endfor %}
+  <p class="kwota-duza">Razem do zapłaty: {{ razem }}</p>
+  <p class="przypis">Zasady podatkowe (skrót): {{ wersja_regul }}</p>
+</section>
+<section aria-labelledby="naglowek-zrodel">
+  <div class="karta-naglowek"><h2 id="naglowek-zrodel">Źródła wyliczenia — wpisy księgi z {{ okres }}</h2></div>
+  {{ tabela(kolumny, zrodla, "Brak wpisów księgi w tym okresie.", "zrodla-wyliczenia") }}
+</section>
+{% endif %}
+{% endblock %}

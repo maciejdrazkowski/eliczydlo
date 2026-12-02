@@ -1,0 +1,664 @@
+"""Orkiestracja wystawienia i wysyłki faktury sprzedaży.
+Klei razem `numeracja`, `core.stop_9a`, `kontrahenci.bialalista`,
+`fa3`, `core.xsd` i `ksef.wyslij` — świadomie NA POZIOMIE `faktury`, nie
+`kpir`: `faktury` nie zależy od `kpir`.
+Ewentualne zaksięgowanie przychodu w
+KPIR po udanym wystawieniu to sklejka na poziomie CLI
+(`eliczydlo/__main__.py`), analogicznie do wzorca `podatki`/`kpir`.
+
+Kolejność kroków (w tej właśnie kolejności, żaden nie jest przestawialny
+bez złamania gwarancji):
+
+1. `core.stop_9a.sprawdz` — TWARDY stop (wyjątek), jedyny blokujący
+   krok w tym module. Świadomie PRZED rezerwacją numeru: gdyby numer był
+   rezerwowany najpierw, faktura zablokowana stopem 9a zostawiałaby
+   trwały wiersz 'robocza' z przypisanym numerem, którego nikt nie
+   dokończy — to jest dokładnie ten rodzaj "zmarnowanego numeru", przed
+   którym ma chronić `faktury.numeracja`.
+   Kontrahent (`nabywca_nip`) jest więc parametrem jawnym tej
+   funkcji, nie czymś wyciąganym dopiero z `DaneFaktury` po zbudowaniu.
+1a. Odczyt domyślnego aktywnego rachunku bankowego firmy (kartoteka
+   `rachunek_bankowy`, migracja 0026) — TWARDY stop, z
+   tego samego powodu co art. 9a: PRZED rezerwacją numeru, żeby brak
+   skonfigurowanego rachunku nie zostawiał osieroconego szkicu z
+   zajętym numerem.
+2. Rezerwacja/wznowienie numeru (`faktury.numeracja`).
+3. `kontrahenci.bialalista.sprawdz` — WYŁĄCZNIE ostrzeżenia, nigdy
+   nie blokuje.
+4. Budowa FA(3) (`faktury.fa3`) + walidacja XSD
+   (`core.xsd.waliduj_lub_wyjatek` — XML niewalidujący się nigdy nie
+   wychodzi z programu).
+5. Zapis XML na dysk, aktualizacja wiersza `faktura_sprzedazy` (razem z
+   numerem rachunku bankowego z kroku — snapshot, nie wskaźnik na
+   kartotekę, patrz migracja 0027).
+6. Tryb 'online': wysyłka do KSeF (`ksef.wyslij`), zapis UPO, status
+   'przyjeta'/'wyslana'. Tryb 'offline': status 'offline' — dosłanie do
+   KSeF jest osobnym poleceniem (`ksef dosylka`, poza zakresem tego
+   pliku), a wizualizacja PDF (KOD I + KOD II) jest budowana przez
+   `faktury.wizualizacja`, nie tutaj.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from typing import Callable, Literal
+
+import httpx
+
+from eliczydlo.core import dziennik
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.stop_9a import sprawdz as stop_9a_sprawdz
+from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
+from eliczydlo.core.xsd import WalidatorXSD
+from eliczydlo.dokumenty import model as dokumenty_model
+from eliczydlo.faktury import numeracja
+from eliczydlo.faktury.fa3 import buduj_fa3
+from eliczydlo.faktury.model import DaneFaktury
+from eliczydlo.kontrahenci import bialalista
+from eliczydlo.ksef import auth as ksef_auth
+from eliczydlo.ksef import wyslij as ksef_wyslij
+from eliczydlo.ksef.proba import (
+    NierozstrzygnietaWysylkaError,
+    odmow_gdy_otwarta,
+    otworz_probe,
+)
+
+#: Re-eksport dla wołających, którzy przechwytują ten wyjątek po nazwie
+#: modułu `faktury.wystaw` (GUI, CLI, testy). Definicja i straż mieszkają
+#: w `ksef.proba` — patrz docstring tamtego modułu.
+__all__ = [
+    "BrakDomyslnegoRachunkuError",
+    "FakturaOdrzuconaError",
+    "NierozstrzygnietaWysylkaError",
+    "TrybWystawienia",
+    "WynikWystawienia",
+    "WystawFakturyError",
+    "wystaw",
+]
+
+TrybWystawienia = Literal["online", "offline"]
+
+
+class WystawFakturyError(RuntimeError):
+    """Wystawienie faktury nieudane na etapie innym niż numeracja albo
+    art. 9a — np. numer zarezerwowanego szkicu nie zgadza się z numerem
+    w `DaneFaktury` dostarczonych przez wołającego (błąd budowniczego
+    faktury, nie stan bazy)."""
+
+
+class BrakDomyslnegoRachunkuError(RuntimeError):
+    """Nie ma skonfigurowanego domyślnego, aktywnego rachunku bankowego
+    firmy — faktury nie da się wystawić.
+
+    Faktura sprzedaży bez numeru rachunku nie jest wezwaniem do zapłaty:
+    nabywca musi dzwonić i pytać albo zgadywać z poprzedniej faktury.
+    Program nie drukuje pustego pola i nie zgaduje numeru — odmawia
+    wystawienia, zanim zarezerwuje numer, żeby brak rachunku nie
+    zostawił osieroconego szkicu.
+
+    Odmowa jest TWARDA, bo warunek nie jest potwierdzony: kartoteka
+    `rachunek_bankowy` (migracja 0026) albo nie ma żadnego wiersza
+    `wlasciciel_typ='wlasny'`, albo żaden taki wiersz nie jest oznaczony
+    jako `domyslny` i `aktywny` naraz. Program nie zgaduje, KTÓRY
+    rachunek jest tym właściwym, gdy jest ich więcej niż jeden bez
+    wskazanego domyślnego — to samo zasada co przy stawkach VAT na
+    2027 r. i przy statusie białej listy: nierozstrzygnięte nie liczy
+    się jako potwierdzone."""
+
+
+class FakturaOdrzuconaError(RuntimeError):
+    """KSeF odmówił przyjęcia tej faktury.
+
+    Wyjątek, a nie zwykły wynik, celowo: faktura odrzucona NIE ISTNIEJE w
+    KSeF, więc nie wolno jej zaksięgować w KPiR ani wpuścić do rejestru
+    VAT. Zwrócenie jej jako „wyniku wystawienia" znaczyłoby, że każdy
+    wołający musi PAMIĘTAĆ o sprawdzeniu statusu przed księgowaniem —
+    a pamiętanie zawodzi dokładnie tam, gdzie kosztuje najwięcej.
+
+    Odmowa jest już ZAPISANA w bazie w chwili podniesienia wyjątku:
+    faktura ma status `odrzucona` z powodem, próba wysyłki jest zamknięta.
+    Wyjątek przerywa księgowanie, nie zapis odmowy."""
+
+    def __init__(self, komunikat: str, *, faktura_id: int, numer: str, powod: str | None) -> None:
+        super().__init__(komunikat)
+        self.faktura_id = faktura_id
+        self.numer = numer
+        self.powod = powod
+
+
+@dataclass(frozen=True)
+class WynikWystawienia:
+    faktura_id: int
+    numer: str
+    status: str
+    tryb_wystawienia: TrybWystawienia
+    nr_ksef: str | None
+    sciezka_xml: Path
+    sciezka_upo: Path | None
+    ostrzezenia_bialej_listy: list[str]
+    # Rachunek zapisany na fakturze — DOKŁADNIE ten, który
+    #: `wystaw` odczytał z kartoteki `rachunek_bankowy` i zapisał do
+    #: `faktura_sprzedazy` w tym wywołaniu. `str`, nie `str | None`: ta
+    #: klasa powstaje wyłącznie PO udanym odczycie rachunku (patrz
+    #: `_rachunek_wlasny_domyslny` — bez niego funkcja kończy się
+    #: `BrakDomyslnegoRachunkuError` wcześniej). Wołający, którzy budują
+    #: `DaneFaktury` do PDF/eksportu z tego wyniku (np.
+    #: `uslugi.faktury.wystaw_i_zaksieguj`), doklejają te pola przez
+    #: `dataclasses.replace`.
+    rachunek_iban: str
+    rachunek_bank: str | None
+    #: Ostrzeżenia o stanie SEKRETU KSeF użytego przy TEJ wysyłce (,
+    #: bliźniak `ostrzezenia_bialej_listy` powyżej — inny temat, osobne
+    #: pole) — np. hasło do `.p12` jawnym tekstem. Puste w trybie
+    #: `offline` (brak uwierzytelnienia w ogóle) i w normalnym przebiegu
+    #: online (DPAPI/self-signed testowy).
+    ostrzezenia_bezpieczenstwa: list[str] = field(default_factory=list)
+
+
+def _sprawdz_zastepowana(conn: sqlite3.Connection, faktura_id: int) -> None:
+    """Zastępować wolno WYŁĄCZNIE fakturę odrzuconą i tylko raz.
+
+    Bez pierwszego warunku dałoby się „zastąpić" fakturę przyjętą przez
+    KSeF, czyli wystawić drugą fakturę na tę samą sprzedaż. Bez drugiego —
+    jedna odrzucona faktura rodziłaby dwie zastępcze, każdą z własnym
+    numerem i własnym przychodem."""
+    wiersz = conn.execute(
+        "SELECT numer, status FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+    ).fetchone()
+    if wiersz is None:
+        raise WystawFakturyError(f"Nie ma faktury #{faktura_id} do zastąpienia.")
+    numer, status = wiersz[0], wiersz[1]
+    if status != "odrzucona":
+        raise WystawFakturyError(
+            f"Faktura {numer} ma status '{status}', nie 'odrzucona'. Zastępcza "
+            "faktura jest wyjściem po odmowie KSeF — nie sposobem na "
+            "poprawienie faktury, która w KSeF jest."
+        )
+    juz = conn.execute(
+        "SELECT numer FROM faktura_sprzedazy WHERE zastepuje_fakture_id = ?",
+        (faktura_id,),
+    ).fetchone()
+    if juz is not None:
+        raise WystawFakturyError(
+            f"Faktura {numer} ma już fakturę zastępczą ({juz[0]}). Druga "
+            "oznaczałaby dwa przychody z jednej sprzedaży."
+        )
+
+
+def _rachunek_wlasny_domyslny(conn: sqlite3.Connection) -> tuple[str, str | None]:
+    """Odczytuje JEDYNY dopuszczalny rachunek do wydrukowania na nowej
+    fakturze: wiersz kartoteki `rachunek_bankowy`
+    (migracja 0026) z `wlasciciel_typ = 'wlasny'`, `aktywny = 1` i
+    `domyslny = 1` naraz. Indeks częściowy `uq_rachunek_bankowy_domyslny`
+    gwarantuje, że takich wierszy jest co najwyżej jeden — zapytanie
+    dostaje więc zero albo jeden wynik, nigdy więcej.
+
+    Zero wyników — czy to dlatego, że kartoteka jest pusta, czy dlatego,
+    że żaden z wpisanych rachunków nie został oznaczony jako domyślny —
+    kończy się TWARDĄ odmową. Program nie zgaduje: ani nie bierze
+    "jedynego rachunku, jaki jest" (właściciel mógł go wpisać z myślą o
+    czymś innym niż wystawianie faktur), ani nie miesza pól z kilku
+    wierszy."""
+    wiersz = conn.execute(
+        "SELECT iban, nazwa_banku FROM rachunek_bankowy "
+        "WHERE wlasciciel_typ = 'wlasny' AND aktywny = 1 AND domyslny = 1"
+    ).fetchone()
+    if wiersz is None:
+        raise BrakDomyslnegoRachunkuError(
+            "Nie ma domyślnego, aktywnego rachunku bankowego firmy — faktury "
+            "sprzedaży nie da się wystawić bez numeru rachunku do zapłaty.\n"
+            "CO ZROBIĆ: w kartotece rachunków bankowych (tabela "
+            "`rachunek_bankowy`, migracja 0026) dodaj własny rachunek firmy "
+            "(wlasciciel_typ='wlasny') i oznacz go jako domyślny "
+            "(domyslny=1) oraz aktywny (aktywny=1) — dokładnie jeden taki "
+            "wiersz naraz. Ekran kartoteki rachunków (nr 20) i polecenie "
+            "CLI do jej wypełniania są poza zakresem tej zmiany."
+        )
+    return wiersz[0], wiersz[1]
+
+
+def wystaw(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    zbuduj_dane: Callable[[str], DaneFaktury],
+    *,
+    rok: int,
+    nabywca_nip: str,
+    tryb: TrybWystawienia = "online",
+    srodowisko: str | None = None,
+    potwierdzono_9a: bool = False,
+    zastepuje_fakture_id: int | None = None,
+    seria: numeracja.Seria = "FV",
+    koryguje_fakture_id: int | None = None,
+    typ_korekty: int | None = None,
+    http: httpx.Client | None = None,
+) -> WynikWystawienia:
+    """Wystawia (i w trybie online — wysyła) fakturę sprzedaży.
+
+    `nabywca_nip` MUSI być przekazany jawnie i PRZED zbudowaniem
+    `DaneFaktury`, żeby `core.stop_9a.sprawdz` mógł zablokować operację
+    ZANIM numer zostanie zarezerwowany (patrz uzasadnienie w docstringu
+    modułu, punkt 1).
+
+    `zbuduj_dane(numer)` jest wywoływane PO zarezerwowaniu/wznowieniu
+    numeru, żeby `DaneFaktury.numer` (pole `P_2` w FA(3)) zawsze zgadzało
+    się z numerem faktycznie przypisanym w bazie — wołający nie może
+    "zgadnąć" numeru z wyprzedzeniem, bo przy wznowieniu przerwanego
+    szkicu numer nie jest znany z góry (to właśnie numer szkicu do
+    wznowienia, nie nowy). Zwrócone `DaneFaktury.nabywca.nip` MUSI
+    zgadzać się z `nabywca_nip` — niezgodność jest błędem budowniczego
+    faktury, nie stanem bazy.
+
+    `zastepuje_fakture_id` wskazuje fakturę ODRZUCONĄ przez KSeF, w
+    miejsce której powstaje ta. Odrzucona faktura nie istnieje w
+    KSeF, ale jej numer został zużyty i nie wraca do puli (migracja
+    0004), więc zastępcza dostaje kolejny numer i wskazanie na tamtą.
+    Bez tego wskazania w numeracji zostaje dziura, której po latach nikt
+    nie wytłumaczy.
+
+    `seria="FK"` wystawia fakturę KORYGUJĄCĄ (migracja 0041): numer z
+    osobnej serii `FK/{rok}/{nr}`, wskazanie `koryguje_fakture_id` i
+    `typ_korekty` zapisane przy szkicu i przy budowie treści, a
+    `zbuduj_dane` ma zwrócić `DaneFaktury` z `korekta`. Sprawdzenie, CZY
+    daną fakturę wolno skorygować (status, numer KSeF, otwarty miesiąc),
+    należy do wołającego — `uslugi.faktury.koryguj_i_zaksieguj` — i
+    biegnie przed tym wywołaniem, czyli przed rezerwacją numeru."""
+    if (seria == "FK") != (koryguje_fakture_id is not None):
+        raise WystawFakturyError(
+            "Faktura serii FK musi wskazywać fakturę korygowaną, a faktura "
+            "serii FV nie może jej wskazywać."
+        )
+    stop_9a_sprawdz(nabywca_nip, cfg.nip_pracodawcow, potwierdzono=potwierdzono_9a)
+    rachunek_iban, rachunek_bank = _rachunek_wlasny_domyslny(conn)
+
+    if zastepuje_fakture_id is not None:
+        _sprawdz_zastepowana(conn, zastepuje_fakture_id)
+
+    with transakcja(conn):
+        szkic = numeracja.niedokonczony_szkic(conn, rok, seria)
+        if szkic is None:
+            szkic = numeracja.zarezerwuj_numer(
+                conn,
+                rok,
+                seria,
+                koryguje_fakture_id=koryguje_fakture_id,
+                typ_korekty=typ_korekty,
+            )
+
+        # Wznawiamy szkic, który mógł już wyjść do KSeF. Sprawdzenie musi
+        # być tutaj, przed jakąkolwiek pracą — jeżeli poprzednia próba nie
+        # ma wyniku, jedyne bezpieczne wyjście to odmówić.
+        odmow_gdy_otwarta(conn, szkic.id, szkic.numer)
+
+        if potwierdzono_9a:
+            dziennik.zapisz(
+                conn,
+                operacja="faktura_potwierdzenie_9a",
+                encja="faktura_sprzedazy",
+                dane_po={"faktura_id": szkic.id, "nabywca_nip": nabywca_nip},
+            )
+
+    dane = zbuduj_dane(szkic.numer)
+    if dane.numer != szkic.numer:
+        raise WystawFakturyError(
+            f"Numer w DaneFaktury ({dane.numer!r}) nie zgadza się z numerem "
+            f"zarezerwowanego/wznawianego szkicu ({szkic.numer!r})."
+        )
+    if dane.nabywca.nip != nabywca_nip:
+        raise WystawFakturyError(
+            f"NIP nabywcy w DaneFaktury ({dane.nabywca.nip!r}) nie zgadza się z "
+            f"nabywca_nip przekazanym do sprawdzenia art. 9a ({nabywca_nip!r})."
+        )
+    if (dane.korekta is not None) != (seria == "FK") or (
+        dane.korekta is not None and dane.korekta.typ != typ_korekty
+    ):
+        raise WystawFakturyError(
+            f"DaneFaktury {dane.numer!r} nie pasują do serii {seria}: faktura "
+            "korygująca (seria FK) ma treść korekty z tym samym typem korekty, "
+            "faktura podstawowa (seria FV) — nie."
+        )
+
+    # `dane` z `zbuduj_dane(numer)` NIE niesie rachunku bankowego —
+    # wołający (CLI/GUI) nie ma go skąd wziąć, bo `wystaw` dopiero co
+    # go rozstrzygnął wyżej.
+    # Bez tego doklejenia XML wysłany do KSeF nie miałby
+    # rachunku — dokładnie ta niespójność, którą miało usunąć.
+    #
+    # DRUGIE, POZORNIE zduplikowane doklejenie stoi w
+    # `uslugi.faktury.wystaw_i_zaksieguj` (przed `wizualizacja.generuj_pdf`)
+    # — i OBA są niezbędne, nie duplikat do wywalenia: ten tutaj woła
+    # `zbuduj_dane` PIERWSZY raz, budując `DaneFaktury`, z których liczy się
+    # XML; `wystaw_i_zaksieguj` woła `zbuduj_dane` DRUGI raz (osobna
+    # instancja), a ten callback wołającego nie ma jak poznać rachunku
+    # rozwiązanego tutaj, bo nie dostaje `wynik`. Zmierzone mutacją: wyłączenie
+    # DRUGIEGO doklejenia czerwieni `test_wystaw_i_zaksieguj_przenosi_rachunek_do_pdf_nie_tylko_do_wystaw`
+    # (`tests/test_integracja_faktury_kpir.py`) bez ruszania żadnego testu w tym pliku.
+    dane = replace(dane, rachunek_iban=rachunek_iban, rachunek_bank=rachunek_bank)
+
+    #: NIE `print` tutaj — funkcja domenowa nie ma odbiorcy na
+    # stdout (GUI nigdy go nie widzi), a `weryfikacja.ostrzezenia` już
+    # jedzie do wołającego jako pole wyniku (`WynikWystawienia
+    # .ostrzezenia_bialej_listy` niżej) — CLI je stamtąd wypisuje
+    # (`__main__.py::_polecenie_faktury_wystaw`), GUI stamtąd może.
+    # Wypisanie TU byłoby drugim, cichszym kanałem tej samej informacji,
+    # widocznym wyłącznie temu, kto akurat patrzy w terminal.
+    weryfikacja = bialalista.sprawdz(
+        dane.nabywca.nip, na_dzien=dane.data_wystawienia, client=http
+    )
+
+    xml_bytes = buduj_fa3(dane)
+    xsd_sciezka = cfg.sciezka("xsd") / "schemat_FA(3)_v1-0E.xsd"
+    WalidatorXSD(xsd_sciezka).waliduj_lub_wyjatek(xml_bytes)
+
+    katalog_xml = cfg.sciezka("biezace") / str(rok) / "sprzedaz"
+    katalog_xml.mkdir(parents=True, exist_ok=True)
+    sciezka_xml = katalog_xml / f"{szkic.numer.replace('/', '_')}.xml"
+    # Plik powstaje dopiero po zatwierdzeniu wiersza, który trzyma jego
+    # ścieżkę — inaczej wycofanie zostawiałoby na dysku XML faktury, o
+    # której baza nic nie wie.
+    with transakcja(conn):
+        po_zatwierdzeniu(conn, lambda: sciezka_xml.write_bytes(xml_bytes))
+        conn.execute(
+            """
+            UPDATE faktura_sprzedazy SET
+                data_wystawienia = ?, data_sprzedazy = ?, sprzedawca_nip = ?,
+                nabywca_nip = ?, nabywca_nazwa = ?, nabywca_adres = ?, tryb_vat = ?,
+                netto = ?, vat = ?, brutto = ?, sciezka_xml = ?,
+                weryfikacja_bialej_listy = ?, tryb_wystawienia = ?,
+                potwierdzono_9a = ?, usluga_budowlana = ?,
+                zastepuje_fakture_id = ?,
+                rachunek_bankowy_iban = ?, rachunek_bankowy_bank = ?,
+                koryguje_fakture_id = ?, typ_korekty = ?,
+                zaktualizowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+            WHERE id = ?
+            """,
+            (
+                dane.data_wystawienia.isoformat(),
+                dane.data_sprzedazy.isoformat(),
+                dane.sprzedawca.nip,
+                dane.nabywca.nip,
+                dane.nabywca.nazwa,
+                f"{dane.nabywca.adres_l1}, {dane.nabywca.adres_l2}",
+                dane.tryb_vat,
+                str(dane.netto),
+                str(dane.vat),
+                str(dane.brutto),
+                str(sciezka_xml),
+                json.dumps(
+                    {
+                        "znaleziony": weryfikacja.znaleziony,
+                        "status_vat": weryfikacja.status_vat,
+                        "blad": weryfikacja.blad,
+                    },
+                    ensure_ascii=False,
+                ),
+                tryb,
+                1 if potwierdzono_9a else 0,
+                1 if dane.usluga_budowlana else 0,
+                zastepuje_fakture_id,
+                rachunek_iban,
+                rachunek_bank,
+                koryguje_fakture_id,
+                typ_korekty,
+                szkic.id,
+            ),
+        )
+        # Pozycje faktury (tabela `pozycja_faktury_sprzedazy`, migracja 0004) —
+        # źródło dla `rejestr_vat` (zadanie: rozbicie sprzedaży per
+        # stawka VAT bez ponownego parsowania XML). DELETE+INSERT zamiast
+        # UPDATE: idempotentne na wznowieniu przerwanego szkicu (ten sam
+        # numer/faktura_id, treść mogła się zmienić między próbami) — to
+        # WŁASNE dane robocze tej faktury, nie zaksięgowany zapis KPIR, więc
+        # nadpisanie przed ostatecznym wysłaniem nie łamie zasady audytu z
+        # (ta dotyczy zaksięgowanych wpisów KPIR/dziennika).
+        # Rejestr dokumentów: własna faktura wchodzi tam w chwili,
+        # gdy powstaje jej XML. DELETE+INSERT z tego samego powodu, co
+        # przy pozycjach faktury — wznowienie przerwanego szkicu buduje
+        # XML na nowo i ma on inne bajty, a to wciąż dane robocze przed
+        # wysłaniem, nie zaksięgowany zapis. Wiersz z nadanym numerem
+        # KSeF nie daje się skasować (`zapomnij_o_encji`).
+        dokumenty_model.zapomnij_o_encji(
+            conn, encja_typ="faktura_sprzedazy", encja_id=szkic.id
+        )
+        # Faktura zastępcza jest kolejną WERSJĄ dokumentu, nie osobnym
+        # bytem — inaczej w rejestrze leżą obok siebie dwa dokumenty na
+        # jedną sprzedaż i nic nie mówi, że jeden unieważnia drugi.
+        poprzedni_dokument = None
+        wersja_dokumentu = 1
+        if zastepuje_fakture_id is not None:
+            poprzedni = conn.execute(
+                "SELECT id, wersja FROM dokument "
+                "WHERE encja_typ = 'faktura_sprzedazy' AND encja_id = ?",
+                (zastepuje_fakture_id,),
+            ).fetchone()
+            if poprzedni is not None:
+                poprzedni_dokument = poprzedni[0]
+                wersja_dokumentu = poprzedni[1] + 1
+
+        dokumenty_model.zapisz_dokument(
+            conn,
+            rodzaj="faktura_sprzedazy",
+            sciezka=str(sciezka_xml),
+            zrodlo="wystawienie",
+            numer_dokumentu=szkic.numer,
+            kontrahent_nip=dane.nabywca.nip,
+            data_dokumentu=dane.data_wystawienia.isoformat(),
+            kwota_brutto=str(dane.brutto),
+            hash_sha256=dokumenty_model.skrot(xml_bytes),
+            rozmiar_bajtow=len(xml_bytes),
+            wersja=wersja_dokumentu,
+            poprzednia_wersja_id=poprzedni_dokument,
+            encja_typ="faktura_sprzedazy",
+            encja_id=szkic.id,
+        )
+        conn.execute("DELETE FROM pozycja_faktury_sprzedazy WHERE faktura_id = ?", (szkic.id,))
+        for lp, pozycja in enumerate(dane.pozycje, start=1):
+            conn.execute(
+                """
+                INSERT INTO pozycja_faktury_sprzedazy (
+                    faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto,
+                    stawka_vat, kwota_vat, wartosc_brutto, zalacznik_15, stan_przed
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    szkic.id,
+                    lp,
+                    pozycja.nazwa,
+                    str(pozycja.ilosc),
+                    pozycja.jm,
+                    str(pozycja.cena_netto),
+                    str(pozycja.wartosc_netto),
+                    pozycja.stawka_vat,
+                    str(pozycja.kwota_vat),
+                    str(pozycja.wartosc_brutto),
+                    1 if pozycja.zalacznik_15 else 0,
+                    1 if pozycja.stan_przed else 0,
+                ),
+            )
+        dziennik.zapisz(
+            conn,
+            operacja="faktura_zbudowana",
+            encja="faktura_sprzedazy",
+            dane_po={"faktura_id": szkic.id, "numer": szkic.numer, "tryb": tryb},
+        )
+
+    if tryb == "offline":
+        with transakcja(conn):
+            conn.execute(
+                "UPDATE faktura_sprzedazy SET status = 'offline' WHERE id = ?", (szkic.id,)
+            )
+            dziennik.zapisz(
+                conn,
+                operacja="faktura_offline",
+                encja="faktura_sprzedazy",
+                dane_po={"faktura_id": szkic.id, "numer": szkic.numer},
+            )
+        return WynikWystawienia(
+            faktura_id=szkic.id,
+            numer=szkic.numer,
+            status="offline",
+            tryb_wystawienia="offline",
+            nr_ksef=None,
+            sciezka_xml=sciezka_xml,
+            sciezka_upo=None,
+            ostrzezenia_bialej_listy=weryfikacja.ostrzezenia,
+            rachunek_iban=rachunek_iban,
+            rachunek_bank=rachunek_bank,
+        )
+
+    srodowisko = srodowisko or cfg.ksef_srodowisko_domyslne
+
+    # Zamiar wysyłki zatwierdzamy PRZED żądaniem HTTP, w osobnej krótkiej
+    # transakcji. Wysyłki do KSeF nie da się wycofać, więc program musi
+    # umieć odróżnić „nie wysłano" od „wysłano i nie wiadomo, co się
+    # stało". Bez tego wiersza proces zabity w trakcie żądania zostawiałby
+    # stan nieodróżnialny od faktury, która nigdy nie ruszyła — a wtedy
+    # wznowienie wysyłałoby ją drugi raz.
+    #
+    # `odmow_gdy_otwarta` wyżej sprawdziło, że otwartej próby nie ma, ale
+    # od tamtego sprawdzenia minęła budowa XML i walidacja XSD — drugi
+    # pisarz (GUI, zadanie Harmonogramu) mógł w tym oknie przejść to samo
+    # sprawdzenie. Dlatego zapis idzie przez `otworz_probe`: kolizję
+    # wyłapuje indeks w bazie (migracja 0025), a nie sprawdzenie w kodzie.
+    with transakcja(conn):
+        proba_id = otworz_probe(conn, szkic.id, szkic.numer, srodowisko)
+
+    try:
+        sesja = ksef_auth.uwierzytelnij(cfg, srodowisko=srodowisko, client=http)
+        base_url = cfg.ksef_base_url(srodowisko)
+        wynik_wysylki = ksef_wyslij.wyslij_fakture(
+            base_url, sesja, xml_bytes, client=http
+        )
+    except Exception as blad_wysylki:
+        # Wyjątek z warstwy HTTP nie rozstrzyga, czy żądanie doszło do
+        # KSeF: timeout i zerwane połączenie wyglądają tak samo po stronie
+        # klienta niezależnie od tego, co zdążył zrobić serwer. Próba
+        # zostaje więc OTWARTA — zamknie ją dopiero sprawdzenie stanu po
+        # stronie KSeF. Zapisujemy tylko treść błędu, do diagnozy.
+        with transakcja(conn):
+            conn.execute(
+                "UPDATE proba_wysylki_ksef SET szczegoly = ? WHERE id = ?",
+                (f"{type(blad_wysylki).__name__}: {blad_wysylki}", proba_id),
+            )
+        raise
+
+    if wynik_wysylki.odrzucona:
+        # Twarde „nie" od KSeF. Zapis odmowy i zamknięcie próby idą w
+        # JEDNEJ transakcji, przed wyjątkiem — inaczej faktura zostałaby
+        # ze statusem nie do odróżnienia od czekającej, a przy następnym
+        # wystawieniu `odmow_gdy_otwarta` zablokowałby całą numerację.
+        with transakcja(conn):
+            conn.execute(
+                """
+                UPDATE faktura_sprzedazy SET
+                    status = 'odrzucona', powod_odrzucenia = ?,
+                    ksef_session_ref = ?,
+                    zaktualizowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+                WHERE id = ?
+                """,
+                (wynik_wysylki.powod_odrzucenia, wynik_wysylki.session_ref, szkic.id),
+            )
+            conn.execute(
+                """
+                UPDATE proba_wysylki_ksef SET
+                    zakonczono_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+                    wynik = 'odrzucona', szczegoly = ?
+                WHERE id = ?
+                """,
+                (wynik_wysylki.powod_odrzucenia, proba_id),
+            )
+            dziennik.zapisz(
+                conn,
+                operacja="faktura_odrzucona_ksef",
+                encja="faktura_sprzedazy",
+                dane_po={
+                    "faktura_id": szkic.id,
+                    "numer": szkic.numer,
+                    "powod": wynik_wysylki.powod_odrzucenia,
+                },
+            )
+        raise FakturaOdrzuconaError(
+            f"KSeF odrzucił fakturę {szkic.numer}: "
+            f"{wynik_wysylki.powod_odrzucenia or 'bez podanego powodu'}. "
+            "Faktura NIE istnieje w KSeF i nie została zaksięgowana. Popraw "
+            "dane i wystaw fakturę zastępczą — numer odrzuconej nie wraca "
+            "do puli (`faktury zastap`).",
+            faktura_id=szkic.id,
+            numer=szkic.numer,
+            powod=wynik_wysylki.powod_odrzucenia,
+        )
+
+    status_koncowy = "przyjeta" if wynik_wysylki.przyjeta else "wyslana"
+
+    sciezka_upo: Path | None = None
+    if wynik_wysylki.upo_xml is not None:
+        sciezka_upo = katalog_xml / f"{szkic.numer.replace('/', '_')}-UPO.xml"
+
+    with transakcja(conn):
+        if sciezka_upo is not None and wynik_wysylki.upo_xml is not None:
+            # Rejestracja MUSI być w środku bloku: poza transakcją
+            # `po_zatwierdzeniu` wykonuje akcję natychmiast, więc UPO
+            # trafiłoby na dysk przed commitem wiersza, który trzyma jego
+            # ścieżkę.
+            docelowa, bajty = sciezka_upo, wynik_wysylki.upo_xml
+            po_zatwierdzeniu(conn, lambda: docelowa.write_bytes(bajty))
+        conn.execute(
+            """
+            UPDATE faktura_sprzedazy SET
+                status = ?, nr_ksef = ?, ksef_session_ref = ?, upo_ref = ?,
+                sciezka_upo = ?, zaktualizowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+            WHERE id = ?
+            """,
+            (
+                status_koncowy,
+                wynik_wysylki.nr_ksef,
+                wynik_wysylki.session_ref,
+                wynik_wysylki.upo_ref,
+                str(sciezka_upo) if sciezka_upo else None,
+                szkic.id,
+            ),
+        )
+        conn.execute(
+            """
+            UPDATE proba_wysylki_ksef SET
+                zakonczono_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+                wynik = ?, nr_ksef = ?
+            WHERE id = ?
+            """,
+            (status_koncowy, wynik_wysylki.nr_ksef, proba_id),
+        )
+        dokumenty_model.ustaw_nr_ksef(
+            conn,
+            encja_typ="faktura_sprzedazy",
+            encja_id=szkic.id,
+            nr_ksef=wynik_wysylki.nr_ksef,
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="faktura_wyslana_ksef",
+            encja="faktura_sprzedazy",
+            dane_po={
+                "faktura_id": szkic.id,
+                "numer": szkic.numer,
+                "nr_ksef": wynik_wysylki.nr_ksef,
+                "session_ref": wynik_wysylki.session_ref,
+                "status": status_koncowy,
+            },
+        )
+
+    return WynikWystawienia(
+        faktura_id=szkic.id,
+        numer=szkic.numer,
+        status=status_koncowy,
+        tryb_wystawienia="online",
+        nr_ksef=wynik_wysylki.nr_ksef,
+        sciezka_xml=sciezka_xml,
+        sciezka_upo=sciezka_upo,
+        ostrzezenia_bialej_listy=weryfikacja.ostrzezenia,
+        rachunek_iban=rachunek_iban,
+        rachunek_bank=rachunek_bank,
+        ostrzezenia_bezpieczenstwa=list(sesja.ostrzezenia_bezpieczenstwa),
+    )

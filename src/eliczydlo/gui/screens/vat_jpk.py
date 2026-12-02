@@ -1,0 +1,729 @@
+"""Ekran "VAT i JPK" (wiersz 8): rejestry
+VAT sprzedaży/zakupu za okres, generowanie JPK_V7M i JPK_PKPiR (z
+walidacją wobec schemy — dzieje się WEWNĄTRZ `jpk.v7m.generuj`/`jpk.pkpir
+.generuj`, ten ekran tylko woła i pokazuje wynik albo błąd), uzgodnienie
+KPIR<->JPK, wysyłka do e-bramki z potwierdzeniem i odbiór UPO.
+
+Wątek interfejsu (ten moduł) NIGDY nie dotyka bazy i NIGDY nie liczy
+żadnej kwoty samo — wszystkie sumy (P_37..P_62,
+kwoty K_xx per wiersz rejestru) pochodzą gotowe z `jpk.dane.DaneOkresuJPK`
+(przez `gui.polecenia`), ten ekran wyłącznie formatuje je przez
+`core.kwoty.formatuj_kwote` i układa w tabelach/etykietach.
+
+Status VAT jest faktem domenowym, nie wyliczeniem — 
+-potrzebuje.md, firma wykreślona z rejestru
+VAT 01.12.2023, VAT-R niezłożony. Zakres zadania: "Ekran VAT ma to mówić
+wprost, zamiast pokazywać puste rejestry sugerujące, że nie było
+sprzedaży" — stąd baner u góry ekranu, ZANIM użytkownik zdąży zapytać,
+dlaczego rejestry są puste. Wyjątek od reguły `empty_table_replaced_by_
+guidance` (`TOKENS.json`) dla `_tabela_sprzedaz`/`_tabela_zakup`
+rozstrzygnięty świadomie — ten baner JEST już
+odpowiedzią "czemu pusto", więc `PustyStan` per tabela powtarzałby to
+samo zdanie drugi raz.
+
+## Skąd baner bierze status VAT
+
+Do ten baner czytał `cfg.status_vat` WPROST — jedyny pozostały taki
+czytelnik w programie po (`podatki/profil.py`, komentarz przy
+`status_vat_biezacy`, nazywał ten dług po numerze zanim powstał). Od 
+baner idzie przez `polecenia.pobierz_status_vat_biezacy`
+(`podatki.profil.status_vat_biezacy` — profil podatkowy PIERWSZEŃSTWEM
+nad `config.toml`, `config.toml` tylko jako źródło zapasowe, gdy żaden
+profil jeszcze nie obejmuje dzisiejszego dnia) — jak KAŻDE inne czytanie
+tego ekranu, przez wątek roboczy, nie synchronicznie w konstruktorze.
+`config.toml` pozostaje dziś jedynym źródłem w praktyce (tabela
+`profil_podatkowy` jest pusta, dopóki nie istnieje ekran kartoteki
+„Profile podatkowe" —), ale ekran o tym już nie zakłada sam.
+
+## Stan 6 — bramka JPK niedostępna (
+   rozdz. 3, rozdz. 2a)
+
+Jedyne wywołanie sieciowe na tym ekranie to `_wyslij` (wysyłka JPK_V7M do
+e-bramki MF) — rejestry, generacja plików i uzgodnienie czytają wyłącznie
+bazę lokalną. Gdy bramka nie odpowiada (`httpx.RequestError` — zerwane
+połączenie, timeout, DNS), `uslugi.jpk.wyslij_v7m_i_zapisz` zostawia próbę
+OTWARTĄ (`proba_wysylki_jpk.zakonczono_ts IS NULL`) zamiast zapisać wynik —
+program nie wie, czy żądanie dotarło do urzędu (komentarz w
+`uslugi/jpk.py`: timeout i zerwane połączenie wyglądają po stronie klienta
+identycznie). `_blad` odróżnia to od zwykłego `jpk.bramka.BramkaJPKError`
+(bramka ODPOWIEDZIAŁA odrzuceniem — zawsze zapisuje rozstrzygnięty wiersz
+'odrzucone', to zwykły błąd domenowy, stan 5): dla `httpx.RequestError`
+ekran NIE pokazuje modalnego okna, tylko trwałe zdanie przy przycisku
+`Wyślij do e-bramki` i wyłącza go, żeby nie dać wysłać na ślepo drugi raz.
+Rejestry i wygenerowany plik XML zostają na ekranie bez zmian — to dane
+lokalne, nieznane bramce nic o nich nie ubywa."""
+
+from __future__ import annotations
+
+import httpx
+from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPersistentModelIndex, Qt
+from PySide6.QtWidgets import (
+    QFormLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QSpinBox,
+    QTableView,
+    QVBoxLayout,
+    QWidget,
+)
+
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kwoty import formatuj_kwote
+from eliczydlo.gui import polecenia
+from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.dialogi_jpk import PotwierdzenieWysylkiJPKDialog
+from eliczydlo.gui.powloka import naglowek_ekranu, zastosuj_wyglad_tabeli
+from eliczydlo.gui.stan_aplikacji import StanAplikacji
+from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.jpk.dane import DaneOkresuJPK
+from eliczydlo.jpk.pkpir import WynikGeneracjiPKPIR
+from eliczydlo.jpk.st import WynikGeneracjiST
+from eliczydlo.jpk.uzgodnienie import RaportUzgodnienia
+from eliczydlo.jpk.v7m import WynikGeneracji
+from eliczydlo.uslugi.jpk import WynikWysylkiIZapisu
+
+_POL_STATUS_VAT = "vat_jpk_status_vat"
+_POL_REJESTRY = "vat_jpk_rejestry"
+_POL_GENERUJ_V7M = "vat_jpk_generuj_v7m"
+_POL_GENERUJ_PKPIR = "vat_jpk_generuj_pkpir"
+_POL_GENERUJ_ST = "vat_jpk_generuj_st"
+_POL_UZGODNIJ = "vat_jpk_uzgodnij"
+_POL_WYSLIJ = "vat_jpk_wyslij"
+
+_NAGLOWKI_SPRZEDAZ = ("Lp", "Kontrahent", "NIP", "Dokument", "Data", "Nr KSeF", "Kwoty wg stawek")
+_NAGLOWKI_ZAKUP = ("Lp", "Dostawca", "NIP", "Dokument", "Data zakupu", "Nr KSeF", "Kwoty wg stawek")
+
+#: Kolumna z opisem kwot (ostatnia) jest jedyną o nieprzewidywalnie
+#: długiej treści — rozciąga się, reszta dopasowuje szerokość do
+#: zawartości (ten sam wzorzec naprawy nagłówków co pozostałe ekrany
+#: tabelaryczne, raport wizualny: "nagłówki kolumn ucinane w
+#: połowie słowa").
+_KOLUMNA_ROZCIAGANA = 6
+
+
+def _kwoty_wg_stawek(kwoty: dict) -> str:
+    """Renderuje słownik K_xx -> Decimal (już policzony przez domenę,
+    `jpk.dane.WierszSprzedazy`/`WierszZakupu`) jako jeden napis — WYŁĄCZNIE
+    formatowanie (`formatuj_kwote` per pojedyncza wartość), zero sumowania
+    czy innej arytmetyki po stronie GUI."""
+    if not kwoty:
+        return "(brak)"
+    return ", ".join(f"{kod.upper()}={formatuj_kwote(wartosc)}" for kod, wartosc in sorted(kwoty.items()))
+
+
+class _ModelRejestruSprzedaz(QAbstractTableModel):
+    def __init__(self, wiersze: tuple = (), parent=None) -> None:
+        super().__init__(parent)
+        self._wiersze = wiersze
+
+    def ustaw_wiersze(self, wiersze: tuple) -> None:
+        self.beginResetModel()
+        self._wiersze = wiersze
+        self.endResetModel()
+
+    def rowCount(self, parent=QModelIndex()) -> int:  # noqa: N802
+        return 0 if parent.isValid() else len(self._wiersze)
+
+    def columnCount(self, parent=QModelIndex()) -> int:  # noqa: N802
+        return 0 if parent.isValid() else len(_NAGLOWKI_SPRZEDAZ)
+
+    def headerData(self, sekcja, orientacja, rola=Qt.ItemDataRole.DisplayRole):  # noqa: N802
+        if orientacja == Qt.Orientation.Horizontal and rola == Qt.ItemDataRole.DisplayRole:
+            return _NAGLOWKI_SPRZEDAZ[sekcja]
+        return None
+
+    def flags(self, index: QModelIndex | QPersistentModelIndex):  # noqa: N802
+        if not index.isValid():
+            return Qt.ItemFlag.NoItemFlags
+        return Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
+
+    def data(self, index: QModelIndex | QPersistentModelIndex, rola=Qt.ItemDataRole.DisplayRole):  # noqa: N802
+        if not index.isValid() or rola != Qt.ItemDataRole.DisplayRole:
+            return None
+        w = self._wiersze[index.row()]
+        mapowanie = (
+            str(w.lp),
+            w.nazwa_kontrahenta,
+            w.nr_kontrahenta or "",
+            w.dowod_sprzedazy,
+            w.data_wystawienia,
+            w.nr_ksef or "(OFF)",
+            _kwoty_wg_stawek(w.kwoty),
+        )
+        return mapowanie[index.column()]
+
+
+class _ModelRejestruZakup(QAbstractTableModel):
+    def __init__(self, wiersze: tuple = (), parent=None) -> None:
+        super().__init__(parent)
+        self._wiersze = wiersze
+
+    def ustaw_wiersze(self, wiersze: tuple) -> None:
+        self.beginResetModel()
+        self._wiersze = wiersze
+        self.endResetModel()
+
+    def rowCount(self, parent=QModelIndex()) -> int:  # noqa: N802
+        return 0 if parent.isValid() else len(self._wiersze)
+
+    def columnCount(self, parent=QModelIndex()) -> int:  # noqa: N802
+        return 0 if parent.isValid() else len(_NAGLOWKI_ZAKUP)
+
+    def headerData(self, sekcja, orientacja, rola=Qt.ItemDataRole.DisplayRole):  # noqa: N802
+        if orientacja == Qt.Orientation.Horizontal and rola == Qt.ItemDataRole.DisplayRole:
+            return _NAGLOWKI_ZAKUP[sekcja]
+        return None
+
+    def flags(self, index: QModelIndex | QPersistentModelIndex):  # noqa: N802
+        if not index.isValid():
+            return Qt.ItemFlag.NoItemFlags
+        return Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
+
+    def data(self, index: QModelIndex | QPersistentModelIndex, rola=Qt.ItemDataRole.DisplayRole):  # noqa: N802
+        if not index.isValid() or rola != Qt.ItemDataRole.DisplayRole:
+            return None
+        w = self._wiersze[index.row()]
+        mapowanie = (
+            str(w.lp),
+            w.nazwa_dostawcy,
+            w.nr_dostawcy or "",
+            w.dowod_zakupu,
+            w.data_zakupu,
+            w.nr_ksef or "(OFF)",
+            _kwoty_wg_stawek(w.kwoty),
+        )
+        return mapowanie[index.column()]
+
+
+class EkranVatJpk(QWidget):
+    def __init__(
+        self,
+        cfg: Konfiguracja,
+        watek: WatekBazy,
+        stan: StanAplikacji,
+        parent=None,
+        *,
+        http_klient_testowy: object | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._cfg = cfg
+        self._watek = watek
+        #: Powłoka okna — wiązana LENIWIE, przy pierwszym
+        #: zleceniu (patrz `dialogi.PowlokaEkranu`). Od tej pory każde
+        #: zlecenie idzie przez `self._kontekst.wyslij(self._watek, ...)`
+        #: zamiast `self._watek.wykonaj`, a każda odpowiedź jest
+        #: sprawdzana `przyjmij` — inaczej wynik zlecony dla podmiotu A
+        #: wpadałby na ekran opisany podmiotem B.
+        self._kontekst = PowlokaEkranu(
+            self, watek, cfg.firma_nip, self._podmiot_zmieniony
+        )
+        self._stan = stan
+        self._http_klient_testowy = http_klient_testowy
+        self._ostatni_wynik_v7m: WynikGeneracji | None = None
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(naglowek_ekranu("VAT i JPK"))
+
+        self._etykieta_status_vat = QLabel("Sprawdzanie statusu VAT…")
+        self._etykieta_status_vat.setWordWrap(True)
+        self._etykieta_status_vat.setObjectName("vat_jpk_status_vat")
+        uklad.addWidget(self._etykieta_status_vat)
+
+        # --- Rejestry VAT + JPK_V7M za okres ---
+
+        self._pole_okres = QLineEdit()
+        self._pole_okres.setPlaceholderText("RRRR-MM")
+        self._przycisk_pokaz = QPushButton("Pokaż rejestry")
+        self._przycisk_generuj_v7m = QPushButton("Generuj JPK_V7M")
+        self._przycisk_uzgodnij = QPushButton("Uzgodnij KPIR ↔ JPK")
+        self._przycisk_wyslij = QPushButton("Wyślij do e-bramki")
+        self._przycisk_wyslij.setEnabled(False)
+        self._przycisk_wyslij.setToolTip(
+            "Wymaga najpierw wygenerowania JPK_V7M dla tego samego okresu."
+        )
+        # JEDEN przycisk pierwszorzędny na ekran — wysyłka
+        # do e-bramki jest celem końcowym całego ekranu (generowanie i
+        # uzgadnianie prowadzą właśnie do niej), nie krokiem pośrednim.
+        self._przycisk_wyslij.setProperty("rola", "glowny")
+
+        pasek_okres = QHBoxLayout()
+        pasek_okres.addWidget(QLabel("Okres (RRRR-MM):"))
+        pasek_okres.addWidget(self._pole_okres)
+        pasek_okres.addWidget(self._przycisk_pokaz)
+        pasek_okres.addWidget(self._przycisk_generuj_v7m)
+        pasek_okres.addWidget(self._przycisk_uzgodnij)
+        pasek_okres.addStretch()
+        pasek_okres.addWidget(self._przycisk_wyslij)
+
+        #: Stan 6 — bramka JPK nie odpowiedziała, wysyłka nie ma
+        #: rozstrzygnięcia (patrz docstring modułu, sekcja „Stan 6").
+        #: Ukryta, dopóki taki przypadek naprawdę nie zajdzie — nie jest
+        #: to miejsce na komunikat „wszystko OK".
+        self._etykieta_stan_wysylki = QLabel()
+        self._etykieta_stan_wysylki.setWordWrap(True)
+        self._etykieta_stan_wysylki.setObjectName("vat_jpk_stan_wysylki")
+        self._etykieta_stan_wysylki.setVisible(False)
+
+        self._etykieta_sumy = QLabel()
+        self._etykieta_sumy.setWordWrap(True)
+        self._etykieta_sumy.setObjectName("vat_jpk_sumy")
+
+        self._model_sprzedaz = _ModelRejestruSprzedaz()
+        self._tabela_sprzedaz = QTableView()
+        self._tabela_sprzedaz.setModel(self._model_sprzedaz)
+        self._tabela_sprzedaz.setEditTriggers(QTableView.EditTrigger.NoEditTriggers)
+        self._dopasuj_naglowki(self._tabela_sprzedaz, len(_NAGLOWKI_SPRZEDAZ))
+
+        self._model_zakup = _ModelRejestruZakup()
+        self._tabela_zakup = QTableView()
+        self._tabela_zakup.setModel(self._model_zakup)
+        self._tabela_zakup.setEditTriggers(QTableView.EditTrigger.NoEditTriggers)
+        self._dopasuj_naglowki(self._tabela_zakup, len(_NAGLOWKI_ZAKUP))
+
+        grupa_okres = QGroupBox("Rejestry VAT i JPK_V7M za okres")
+        uklad_grupy_okres = QVBoxLayout(grupa_okres)
+        uklad_grupy_okres.addLayout(pasek_okres)
+        uklad_grupy_okres.addWidget(self._etykieta_stan_wysylki)
+        uklad_grupy_okres.addWidget(self._etykieta_sumy)
+        uklad_grupy_okres.addWidget(QLabel("Rejestr sprzedaży:"))
+        uklad_grupy_okres.addWidget(self._tabela_sprzedaz)
+        uklad_grupy_okres.addWidget(QLabel("Rejestr zakupu:"))
+        uklad_grupy_okres.addWidget(self._tabela_zakup)
+        uklad.addWidget(grupa_okres)
+
+        # --- JPK_PKPiR za rok ---
+
+        self._selektor_rok_pkpir = QSpinBox()
+        self._selektor_rok_pkpir.setRange(2020, 2100)
+        self._selektor_rok_pkpir.setValue(stan.rok_podatkowy)
+        self._przycisk_generuj_pkpir = QPushButton("Generuj JPK_PKPiR")
+        self._etykieta_pkpir = QLabel()
+        self._etykieta_pkpir.setWordWrap(True)
+        self._etykieta_pkpir.setObjectName("vat_jpk_pkpir_wynik")
+
+        pasek_pkpir = QHBoxLayout()
+        pasek_pkpir.addWidget(QLabel("Rok:"))
+        pasek_pkpir.addWidget(self._selektor_rok_pkpir)
+        pasek_pkpir.addWidget(self._przycisk_generuj_pkpir)
+        pasek_pkpir.addStretch()
+
+        formularz_pkpir = QFormLayout()
+        formularz_pkpir.addRow(pasek_pkpir)
+        formularz_pkpir.addRow("Wynik:", self._etykieta_pkpir)
+
+        grupa_pkpir = QGroupBox("JPK_PKPiR za rok (roczny)")
+        uklad_grupy_pkpir = QVBoxLayout(grupa_pkpir)
+        uklad_grupy_pkpir.addLayout(formularz_pkpir)
+        uklad.addWidget(grupa_pkpir)
+
+        # --- JPK_ST za rok ---
+        # Trzeci przycisk generacji obok `generuj_v7m`/`generuj_pkpir` —
+        # bez niego brak JPK_ST czyta się jako „program się nie da",
+        # nie „jeszcze nie podpięte".
+        # Środki bez wymaganych metadanych
+        # (rodzaj składnika, data i sposób nabycia — migracja 0022) i tak
+        # odrzucą generację przez `jpk.st._wymagaj_dane`; okno pokazuje to
+        # jako zwykły błąd domenowy, a naprawa idzie przez „Uzupełnij
+        # metadane JPK_ST…" na ekranie Środki trwałe.
+        self._selektor_rok_st = QSpinBox()
+        self._selektor_rok_st.setRange(2020, 2100)
+        self._selektor_rok_st.setValue(stan.rok_podatkowy)
+        self._przycisk_generuj_st = QPushButton("Generuj JPK_ST")
+        self._etykieta_st = QLabel()
+        self._etykieta_st.setWordWrap(True)
+        self._etykieta_st.setObjectName("vat_jpk_st_wynik")
+
+        pasek_st = QHBoxLayout()
+        pasek_st.addWidget(QLabel("Rok:"))
+        pasek_st.addWidget(self._selektor_rok_st)
+        pasek_st.addWidget(self._przycisk_generuj_st)
+        pasek_st.addStretch()
+
+        formularz_st = QFormLayout()
+        formularz_st.addRow(pasek_st)
+        formularz_st.addRow("Wynik:", self._etykieta_st)
+
+        grupa_st = QGroupBox("JPK_ST za rok (ewidencja środków trwałych)")
+        uklad_grupy_st = QVBoxLayout(grupa_st)
+        uklad_grupy_st.addLayout(formularz_st)
+        uklad.addWidget(grupa_st)
+
+        self._przycisk_pokaz.clicked.connect(self._pokaz_rejestry)
+        self._przycisk_generuj_v7m.clicked.connect(self._generuj_v7m)
+        self._przycisk_uzgodnij.clicked.connect(self._uzgodnij)
+        self._przycisk_wyslij.clicked.connect(self._wyslij)
+        self._przycisk_generuj_pkpir.clicked.connect(self._generuj_pkpir)
+        self._przycisk_generuj_st.clicked.connect(self._generuj_st)
+
+        self._watek.wynik_gotowy.connect(self._wynik_gotowy)
+        router = self._watek.router_bledow
+        router.zarejestruj(_POL_STATUS_VAT, self._blad)
+        router.zarejestruj(_POL_REJESTRY, self._blad)
+        router.zarejestruj(_POL_GENERUJ_V7M, self._blad)
+        router.zarejestruj(_POL_UZGODNIJ, self._blad)
+        router.zarejestruj(_POL_WYSLIJ, self._blad)
+        router.zarejestruj(_POL_GENERUJ_PKPIR, self._blad)
+        router.zarejestruj(_POL_GENERUJ_ST, self._blad)
+
+        # Dopiero TERAZ, po podłączeniu `wynik_gotowy`/routera błędów —
+        # zlecenie wysłane wcześniej (jak przy pierwszym podejściu do
+        #) wygrywało czasem wyścig z wątkiem roboczym: zapytanie o
+        # status VAT jest tanie (jedno zapytanie SQL, żadnego I/O na
+        # sieć), więc odpowiedź potrafiła wrócić i wyemitować się w
+        # próżnię, ZANIM `self._watek.wynik_gotowy.connect` wyżej
+        # zdążyło się wykonać — sygnał bez podłączonego slotu ginie, nie
+        # czeka na późniejsze podłączenie. Zmierzone bezpośrednio na tym
+        # stosie (manualna pętla `QApplication.processEvents` plus
+        # pytest — oba pokazywały identyczny objaw: baner trwale
+        # utknięty na „Sprawdzanie statusu VAT…").
+        self._zapytaj_o_status_vat()
+
+    @staticmethod
+    def _dopasuj_naglowki(tabela: QTableView, liczba_kolumn: int) -> None:
+        # Wygląd wspólny dla wszystkich tabel programu (wiersz 44 px,
+        # wyraźny nagłówek, zaznaczenie całego wiersza) — patrz
+        # `gui.powloka.zastosuj_wyglad_tabeli`. Wołane PRZED pętlą niżej,
+        # bo ta pętla nadpisuje tryb rozciągania POJEDYNCZYCH kolumn nad
+        # wspólnym ustawieniem `Interactive` na całym nagłówku.
+        zastosuj_wyglad_tabeli(tabela)
+        naglowek = tabela.horizontalHeader()
+        for kolumna in range(liczba_kolumn):
+            naglowek.setSectionResizeMode(
+                kolumna,
+                QHeaderView.ResizeMode.Stretch
+                if kolumna == _KOLUMNA_ROZCIAGANA
+                else QHeaderView.ResizeMode.ResizeToContents,
+            )
+
+    def _zapytaj_o_status_vat(self) -> None:
+        self._kontekst.wyslij(
+            self._watek, _POL_STATUS_VAT, polecenia.pobierz_status_vat_biezacy
+        )
+
+    def _ustaw_status_vat(self, status: str) -> None:
+        if status == "czynny":
+            self._etykieta_status_vat.setText("Firma jest zarejestrowana jako czynny podatnik VAT.")
+        elif status == "zwolniony":
+            self._etykieta_status_vat.setText(
+                "<b>Firma korzysta ze zwolnienia podmiotowego z VAT</b> — VAT nie "
+                "jest naliczany. Rejestry poniżej są puste dlatego, że VAT nie jest "
+                "naliczany — nie dlatego, że nie było sprzedaży."
+            )
+        else:
+            self._etykieta_status_vat.setText(
+                "<b>Firma NIE jest zarejestrowana jako czynny podatnik VAT</b> "
+                "(wykreślona z rejestru VAT 01.12.2023, VAT-R niezłożony). Rejestry "
+                "poniżej są puste dlatego, że VAT nie jest naliczany — nie dlatego, "
+                "że nie było sprzedaży."
+            )
+
+    # --- okres: rejestry / generacja / uzgodnienie / wysyłka ---
+
+    def _okres(self) -> str | None:
+        okres = self._pole_okres.text().strip()
+        if not okres:
+            QMessageBox.warning(self, "Brak danych", "Podaj okres (RRRR-MM).")
+            return None
+        return okres
+
+    def _pokaz_rejestry(self) -> None:
+        okres = self._okres()
+        if okres is None:
+            return
+        self._kontekst.wyslij(
+            self._watek, _POL_REJESTRY, polecenia.pobierz_dane_okresu_jpk, okres
+        )
+
+    def _generuj_v7m(self) -> None:
+        okres = self._okres()
+        if okres is None:
+            return
+        self._przycisk_generuj_v7m.setEnabled(False)
+        self._przycisk_wyslij.setEnabled(False)
+        # Nowa generacja jest naturalnym momentem, żeby zdjąć ślad
+        # poprzedniej nierozstrzygniętej wysyłki (stan 6) — plik i tak
+        # zaraz się odświeży, więc trzymanie starego ostrzeżenia na
+        # ekranie byłoby mylące.
+        self._wyczysc_stan_wysylki()
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_GENERUJ_V7M,
+            polecenia.generuj_jpk_v7m,
+            okres,
+            opis=f"Wygenerowanie JPK_V7M za okres {okres}",
+        )
+
+    def _uzgodnij(self) -> None:
+        okres = self._okres()
+        if okres is None:
+            return
+        self._przycisk_uzgodnij.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek, _POL_UZGODNIJ, polecenia.uzgodnij_kpir_jpk, okres
+        )
+
+    def _wyslij(self) -> None:
+        if self._ostatni_wynik_v7m is None:
+            return
+        okres = self._ostatni_wynik_v7m.okres
+        srodowisko = self._stan.ksef_srodowisko
+        dialog = PotwierdzenieWysylkiJPKDialog(
+            okres,
+            self._ostatni_wynik_v7m.dane,
+            srodowisko,
+            parent=self,
+            forma_prawna=self._cfg.forma_prawna,
+        )
+        if dialog.exec() != PotwierdzenieWysylkiJPKDialog.DialogCode.Accepted:
+            return
+        self._przycisk_wyslij.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_WYSLIJ,
+            polecenia.wyslij_jpk_v7m,
+            okres,
+            opis=f"Wysyłka JPK_V7M za okres {okres} do bramki Ministerstwa Finansów",
+            srodowisko=srodowisko,
+            tryb_autoryzacji=dialog.tryb_autoryzacji(),
+            client=self._http_klient_testowy,
+        )
+
+    def _generuj_pkpir(self) -> None:
+        rok = self._selektor_rok_pkpir.value()
+        self._przycisk_generuj_pkpir.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_GENERUJ_PKPIR,
+            polecenia.generuj_jpk_pkpir,
+            rok,
+            opis=f"Wygenerowanie JPK_PKPiR za rok {rok}",
+        )
+
+    def _generuj_st(self) -> None:
+        rok = self._selektor_rok_st.value()
+        self._przycisk_generuj_st.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_GENERUJ_ST,
+            polecenia.generuj_jpk_st,
+            rok,
+            opis=f"Wygenerowanie JPK_ST za rok {rok}",
+        )
+
+    # --- reakcja na zmianę podmiotu ---
+
+    def _podmiot_zmieniony(self, entity_id: str) -> None:
+        """Ten ekran, jako jedyny, NIE jest odświeżany przez
+        `OknoGlowne._odswiez_dane` po przełączeniu podmiotu (patrz
+        `okno_glowne.py`) — to jest jedyne miejsce, które czyści go po
+        przełączeniu. Bez tego rejestry, sumy i wynik JPK_PKPiR
+        poprzedniego podmiotu zostawałyby na ekranie opisanym już nazwą
+        nowego. Stan doprowadzony do tego samego, co zaraz po zbudowaniu
+        ekranu (`__init__`).
+
+        Przyciski generujące/odczytujące są tu WŁĄCZANE, a nie tylko
+        czyszczone dane — patrz `_ustaw_przyciski_generowania`. Każdy
+        z nich wyłącza się na czas liczenia i wraca do życia dopiero w
+        `_wynik_gotowy` — a `_wynik_gotowy` odrzuca zaległą odpowiedź
+        (`przyjmij`) ZANIM dojdzie do linii włączającej. Bez tego
+        przywrócenia użytkownik, który przełączył podmiot w trakcie
+        liczenia, dostawał trwale martwy przycisk i ZERO komunikatu: ani
+        wyniku, ani błędu, ani zmiany stanu. Na ekranie generującym pliki
+        dla urzędu skarbowego cisza jest gorsza niż błąd — użytkownik
+        może uznać, że JPK powstał (pomiar: `tests/test_verify_v4_sygnal.py`)."""
+        self._model_sprzedaz.ustaw_wiersze(())
+        self._model_zakup.ustaw_wiersze(())
+        self._etykieta_sumy.setText("")
+        self._wyczysc_stan_wysylki()
+        self._ostatni_wynik_v7m = None
+        self._przycisk_wyslij.setEnabled(False)
+        self._ustaw_przyciski_generowania()
+        self._etykieta_pkpir.setText("")
+        self._etykieta_status_vat.setText("Sprawdzanie statusu VAT…")
+        self._zapytaj_o_status_vat()
+
+    def _ustaw_przyciski_generowania(self) -> None:
+        """Jedyne miejsce, które wylicza dostępność czterech przycisków
+        odczytu/generowania w stanie „nic nie liczy się w tle" —
+        `_przycisk_wyslij` NIE jest tu, bo jego dostępność zależy od
+        czegoś więcej niż braku pracy w locie (patrz `_podmiot_zmieniony`
+        wyżej).
+
+        Wprowadzone przy:
+        `_przycisk_generuj_st` był POMINIĘTY we wcześniejszej łacie
+        (#9649aa5) właśnie dlatego, że te przywrócenia były przepisane
+        osobno w trzech miejscach — `_podmiot_zmieniony` miał tu trzy
+        odrębne linie `setEnabled(True)`, o czwartej ktoś zapomniał, kiedy
+        dodał czwarty przycisk. Jedno źródło prawdy zamiast listy, którą
+        trzeba pamiętać rozszerzać przy każdym nowym przycisku tego
+        rodzaju."""
+        self._przycisk_generuj_v7m.setEnabled(True)
+        self._przycisk_uzgodnij.setEnabled(True)
+        self._przycisk_generuj_pkpir.setEnabled(True)
+        self._przycisk_generuj_st.setEnabled(True)
+
+    # --- wyniki / błędy ---
+
+    def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
+        # Zapadka na zaległe odpowiedzi — pierwsza instrukcja metody,
+        # przed jakimkolwiek wpisem na ekran (patrz `kontekst_powloki.py`).
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        if id_polecenia == _POL_STATUS_VAT:
+            if not isinstance(wynik, str):
+                return
+            self._ustaw_status_vat(wynik)
+        elif id_polecenia == _POL_REJESTRY:
+            if not isinstance(wynik, DaneOkresuJPK):
+                return
+            self._pokaz_dane_okresu(wynik)
+        elif id_polecenia == _POL_GENERUJ_V7M:
+            self._przycisk_generuj_v7m.setEnabled(True)
+            if not isinstance(wynik, WynikGeneracji):
+                return
+            self._ostatni_wynik_v7m = wynik
+            self._przycisk_wyslij.setEnabled(True)
+            self._pokaz_dane_okresu(wynik.dane)
+            QMessageBox.information(
+                self,
+                "JPK_V7M wygenerowany",
+                f"Zapisano: {wynik.sciezka_xml}\nP_38 (należny): "
+                f"{formatuj_kwote(wynik.dane.p_38_podatek_nalezny)} zł\nP_48 (naliczony): "
+                f"{formatuj_kwote(wynik.dane.p_48_podatek_naliczony)} zł\nP_51 (do zapłaty): "
+                f"{formatuj_kwote(wynik.dane.p_51_do_zaplaty)} zł",
+            )
+        elif id_polecenia == _POL_UZGODNIJ:
+            self._przycisk_uzgodnij.setEnabled(True)
+            if not isinstance(wynik, RaportUzgodnienia):
+                return
+            okno = QMessageBox(self)
+            okno.setIcon(
+                QMessageBox.Icon.Information if wynik.zgodne else QMessageBox.Icon.Warning
+            )
+            okno.setWindowTitle("Uzgodnienie KPIR ↔ JPK")
+            okno.setTextFormat(Qt.TextFormat.PlainText)
+            okno.setText(wynik.tekst_raportu())
+            okno.setStandardButtons(QMessageBox.StandardButton.Ok)
+            okno.exec()
+        elif id_polecenia == _POL_WYSLIJ:
+            self._przycisk_wyslij.setEnabled(True)
+            self._wyczysc_stan_wysylki()
+            if not isinstance(wynik, WynikWysylkiIZapisu):
+                return
+            tekst = (
+                f"Wysłano JPK_V7M za {wynik.okres} — numer referencyjny: "
+                f"{wynik.wynik.numer_referencyjny}, status: {wynik.status}"
+            )
+            if wynik.sciezka_upo:
+                tekst += f"\nUPO: {wynik.sciezka_upo}"
+            QMessageBox.information(self, "Wysłano do e-bramki", tekst)
+        elif id_polecenia == _POL_GENERUJ_PKPIR:
+            self._przycisk_generuj_pkpir.setEnabled(True)
+            if not isinstance(wynik, WynikGeneracjiPKPIR):
+                return
+            self._etykieta_pkpir.setText(
+                f"Zapisano: {wynik.sciezka_xml} — P_4 (dochód roczny): "
+                f"{formatuj_kwote(wynik.dane.dochod)} zł"
+            )
+        elif id_polecenia == _POL_GENERUJ_ST:
+            self._przycisk_generuj_st.setEnabled(True)
+            if not isinstance(wynik, WynikGeneracjiST):
+                return
+            self._etykieta_st.setText(
+                f"Zapisano: {wynik.sciezka_xml} — {len(wynik.dane.wiersze)} "
+                "składników w ewidencji."
+            )
+
+    def _pokaz_dane_okresu(self, dane) -> None:
+        self._model_sprzedaz.ustaw_wiersze(dane.sprzedaz)
+        self._model_zakup.ustaw_wiersze(dane.zakup)
+        self._etykieta_sumy.setText(
+            f"P_37 (podstawa): {formatuj_kwote(dane.p_37_suma_podstaw)} zł — "
+            f"P_38 (należny): {formatuj_kwote(dane.p_38_podatek_nalezny)} zł — "
+            f"P_48 (naliczony): {formatuj_kwote(dane.p_48_podatek_naliczony)} zł — "
+            f"P_51 (do zapłaty): {formatuj_kwote(dane.p_51_do_zaplaty)} zł — "
+            f"P_53 (nadwyżka naliczonego): {formatuj_kwote(dane.p_53_nadwyzka_naliczonego)} zł — "
+            f"P_62 (do przeniesienia): {formatuj_kwote(dane.p_62_do_przeniesienia)} zł"
+        )
+
+    def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        #: `_wynik_gotowy`
+        # wyżej ma tę zapadkę, `_blad` jej nie miała — błąd zaległego
+        # zlecenia (z podmiotu, który właściciel już opuścił) pokazywałby
+        # okno komunikatu albo wpisywał stan 6 opisujące podmiot, który
+        # nie jest już na ekranie.
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        if id_polecenia == _POL_STATUS_VAT:
+            self._etykieta_status_vat.setText(
+                "Nie udało się ustalić statusu VAT — patrz okno komunikatu."
+            )
+        elif id_polecenia == _POL_REJESTRY:
+            pass
+        elif id_polecenia == _POL_GENERUJ_V7M:
+            self._przycisk_generuj_v7m.setEnabled(True)
+        elif id_polecenia == _POL_UZGODNIJ:
+            self._przycisk_uzgodnij.setEnabled(True)
+        elif id_polecenia == _POL_WYSLIJ:
+            # Stan 6 (docstring modułu): bramka nie ODPOWIEDZIAŁA wcale —
+            # `httpx.RequestError` i jego podklasy (`ConnectError`,
+            # `TimeoutException`, ...) — odróżnione od `BramkaJPKError`,
+            # które opisuje ODPOWIEDŹ bramki (odrzucenie), zawsze już
+            # rozstrzygniętą i zapisaną. Tylko ten pierwszy przypadek
+            # dostaje trwałe zdanie na ekranie zamiast modalnego okna —
+            # to sytuacja bez rozstrzygnięcia, nie jednorazowy błąd.
+            if isinstance(wyjatek, httpx.RequestError):
+                self._pokaz_wysylke_nierozstrzygnieta(wyjatek)
+                return
+            self._przycisk_wyslij.setEnabled(True)
+        elif id_polecenia == _POL_GENERUJ_PKPIR:
+            self._przycisk_generuj_pkpir.setEnabled(True)
+        elif id_polecenia == _POL_GENERUJ_ST:
+            self._przycisk_generuj_st.setEnabled(True)
+        else:
+            return
+        pokaz_blad_domenowy(self, wyjatek)
+
+    def _pokaz_wysylke_nierozstrzygnieta(self, wyjatek: BaseException) -> None:
+        """Stan 6 — usługa zewnętrzna niedostępna.
+
+        Dane lokalne (rejestry powyżej, plik XML już zapisany na dysku)
+        zostają na ekranie bez zmian — ta metoda dotyka WYŁĄCZNIE
+        przycisku wysyłki i zdania obok niego. Wysyłka zostaje wyłączona
+        ŚWIADOMIE, nie przez zapomnienie: ponowna próba na ślepo grozi
+        drugą deklaracją za ten sam okres w urzędzie, gdy tamta pierwsza
+        jednak doszła — dokładnie to, przed czym broni domenowy
+        `uslugi.jpk.NierozstrzygnietaWysylkaJPKError` przy kolejnej
+        próbie wysłania."""
+        okres = self._ostatni_wynik_v7m.okres if self._ostatni_wynik_v7m is not None else "ten okres"
+        self._etykieta_stan_wysylki.setText(
+            f"<b>Wysyłka JPK_V7M za {okres} nie ma rozstrzygnięcia</b> — bramka "
+            "Ministerstwa Finansów nie odpowiedziała (połączenie zerwane albo "
+            f"przekroczony czas oczekiwania: {type(wyjatek).__name__}: {wyjatek}). "
+            "Program NIE WIE, czy deklaracja dotarła do urzędu, więc wysyłka "
+            "jest zablokowana, dopóki to się nie wyjaśni — ponowna próba na "
+            "ślepo grozi drugą deklaracją za ten sam okres. Sprawdź w "
+            f"e-Urzędzie Skarbowym, czy deklaracja za {okres} jest "
+            "zarejestrowana, zanim spróbujesz ponownie. Rejestry i "
+            "wygenerowany plik JPK_V7M powyżej pozostają bez zmian — to dane "
+            "lokalne, niezależne od tego, czy bramka odpowiada."
+        )
+        self._etykieta_stan_wysylki.setVisible(True)
+        self._przycisk_wyslij.setEnabled(False)
+        self._przycisk_wyslij.setToolTip(
+            "Zablokowane: poprzednia wysyłka za ten okres nie ma rozstrzygnięcia "
+            "(bramka nie odpowiedziała). Sprawdź w e-Urzędzie Skarbowym, czy "
+            "deklaracja jest zarejestrowana, zanim spróbujesz ponownie."
+        )
+
+    def _wyczysc_stan_wysylki(self) -> None:
+        self._etykieta_stan_wysylki.setVisible(False)
+        self._etykieta_stan_wysylki.setText("")
+        self._przycisk_wyslij.setToolTip(
+            "Wymaga najpierw wygenerowania JPK_V7M dla tego samego okresu."
+        )

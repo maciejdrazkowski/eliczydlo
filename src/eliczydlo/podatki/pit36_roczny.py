@@ -1,0 +1,283 @@
+"""Dane do PIT-36 za rok podatkowy dla podatku wg SKALI — mirror
+`podatki.pit36l_roczny` (podatek liniowy), ale z dwiema różnicami, obie
+są przepisem, nie wyborem implementacyjnym:
+
+1. **Podstawą jest dochód roczny WPROST, bez odliczenia składki
+   zdrowotnej.** Od 2022 r. (Polski Ład) składka zdrowotna NIE
+   pomniejsza podstawy opodatkowania na skali — dokładnie ten sam fakt,
+   który `podatki.obliczenia.zaliczka_narastajaco_calkowita_skala` już
+   dokumentuje dla zaliczki miesięcznej. Ten moduł liczy podatek roczny
+   TĄ SAMĄ funkcją (`obliczenia.zaliczka_narastajaco_calkowita_skala`),
+   tylko karmioną dochodem ROCZNYM (po korekcie remanentowej, art. 24
+   ust. 2 ustawy o PIT) zamiast dochodem narastająco miesiąc po
+   miesiącu — jedno źródło wzoru skali, nie druga kopia progów i kwoty
+   zmniejszającej.
+2. **Rok musi być jednolicie 'skala'.** `podatki.skladka_roczna.wylicz`
+   już odmawia rocznego rozliczenia SKŁADKI dla roku o mieszanej formie
+   (/) — ten moduł stosuje TĘ SAMĄ regułę do PODATKU, żeby nie
+   wymyślać drugiej reguły dla tego samego zjawiska (jedna forma na
+   miesiąc jest dziś rozstrzygalna, ALE zeznanie roczne opisuje CAŁY rok
+   jednym formularzem; rok, w którym forma się zmieniła, wymaga PIT-36
+   za część 'skala' i PIT-36L za część 'liniowy' — to jest złożenie
+   dwóch zeznań, którego ten program dziś nie umie policzyć, więc
+   odmawia zamiast zgadywać, które miesiące gdzie wrzucić).
+
+`podatki` jest czystym konsumentem — ten moduł woła
+WYŁĄCZNIE funkcje odczytowe `kpir.zamkniecie_roku` i
+`podatki.deklaracja` (`forma_na_dzien`, `wylicz_narastajaco`), nigdy nie
+księguje ani nie zamyka niczego samodzielnie — ten sam podział jak
+`pit36l_roczny`.
+
+## Kompletność roku — "nieznane nigdy nie liczy się jako spełnione"
+
+`wylicz` woła `kpir_zamkniecie_roku.waliduj_kompletnosc_roku` PRZED
+czymkolwiek innym: wymaga OBU remanentów I każdego miesiąca roku
+FORMALNIE ZAMKNIĘTEGO (`kpir.model.czy_miesiac_zamkniety`), nie tylko
+"ma jakieś wpisy". Miesiąc bez wpisów, jeszcze nieprzejrzany i
+niezamknięty, nie jest miesiącem z zerowym dochodem — jest miesiącem, o
+którym program niczego nie wie. Policzenie podatku od takiej "zerowej"
+podstawy byłoby cichym zaniżeniem, nieodróżnialnym od prawdziwego zera.
+`pit36l_roczny.wylicz` ma dziś DOKŁADNIE TĘ SAMĄ bramkę — tę samą
+funkcję `waliduj_kompletnosc_roku`, wołaną w tym samym miejscu, PRZED
+jakimkolwiek liczeniem — ale trafiła tam później: ten moduł miał ją od
+początku, `pit36l_roczny` dostał ją dopiero później, gdy
+się okazało, że starszy, już używany moduł sprawdzał wyłącznie oba
+remanenty i cicho liczył podatek od roku z zapomnianym, niezamkniętym
+miesiącem. Oba moduły mają dziś po jednym teście tego samego wzorca,
+o tej samej nazwie: `test_odmawia_dla_roku_z_niezamknietym_miesiacem`."""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass
+from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
+
+from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
+from eliczydlo.podatki import deklaracja, obliczenia, rejestr_regul, stawki
+
+_ZLOTY = Decimal("1")
+
+
+class RokOFormieNiejednolitejError(RuntimeError):
+    """Rok obejmuje więcej niż jedną formę opodatkowania (albo formę inną
+    niż 'skala') — PIT-36 dla takiego roku wymagałby złożenia go z
+    fragmentu 'skala' i fragmentu innej deklaracji (np. PIT-36L), czego
+    ten silnik jeszcze nie liczy. Ta sama zasada, którą `podatki.
+    skladka_roczna.wylicz` już stosuje do rozliczenia rocznego składki
+    (/) — nie druga reguła dla tego samego zjawiska."""
+
+
+@dataclass(frozen=True)
+class DaneRoczneP36:
+    rok: int
+    przychod_roczny: Decimal
+    koszty_roczne: Decimal
+    remanent_poczatkowy: Decimal
+    remanent_koncowy: Decimal
+    korekta_remanentowa: Decimal
+    dochod_roczny: Decimal
+    #: Podstawa opodatkowania = dochód roczny, zaokrąglony do pełnych
+    # złotych. BEZ odliczenia składki
+    #: zdrowotnej — na skali, od 2022 r., składka zdrowotna nie
+    #: pomniejsza podstawy (patrz docstring modułu, punkt 1). Pole nadal
+    #: nazwane tak samo jak w `DaneRoczneP36L`, żeby GUI mogło czytać obie
+    #: struktury tym samym kluczem, gdyby kiedyś chciało.
+    podstawa_opodatkowania: Decimal
+    podatek_nalezny_roczny: Decimal
+    #: Zaliczki NALEŻNE za rok, narastająco z księgi (wg wzoru skali —
+    # `deklaracja.wylicz_narastajaco` jest już świadome formy od).
+    zaliczki_nalezne_rocznie: Decimal
+    #: Zaliczki faktycznie ZAPŁACONE za okresy tego roku (rejestr
+    #: `podatki.wplaty`, per OKRES — zaliczka za grudzień, płatna do 20
+    #: stycznia, należy do rozliczenia roku, którego dotyczy).
+    zaliczki_zaplacone_rocznie: Decimal
+    kwota_do_doplaty: Decimal  # > 0: dopłata do US; < 0: nadpłata (zwrot)
+
+    @property
+    def kierunek_rozliczenia(self) -> str:
+        """"DOPŁATA" / "NADPŁATA (zwrot)" — ta sama właściwość, tym samym
+        podziałem znaku, co `DaneRoczneP36L.kierunek_rozliczenia`."""
+        return "DOPŁATA" if self.kwota_do_doplaty >= 0 else "NADPŁATA (zwrot)"
+
+    @property
+    def kwota_rozliczenia(self) -> Decimal:
+        """Wartość bezwzględna `kwota_do_doplaty` — patrz `DaneRoczneP36L
+        .kwota_rozliczenia`."""
+        return abs(self.kwota_do_doplaty)
+
+
+def formy_wystepujace_w_roku(conn: sqlite3.Connection, rok: int) -> set[str]:
+    """Zbiór form opodatkowania obowiązujących w którymkolwiek miesiącu
+    `rok` (od miesiąca startowego księgi do grudnia) — jeden odczyt na
+    miesiąc przez `deklaracja.forma_na_dzien` (pierwszy dzień miesiąca),
+    ten sam wzorzec co `skladka_roczna.wylicz`'s `formy_wystepujace`,
+    tylko po miesiącach roku KALENDARZOWEGO zamiast roku SKŁADKOWEGO.
+
+    Publiczna (bez `_`) od: `podatki.danina_solidarnosciowa` potrzebuje
+    DOKŁADNIE tego samego rozstrzygnięcia — „jaka forma/formy obowiązywały
+    ten rok" — a danina musi zaakceptować zarówno czystą 'skala', jak i
+    czystą 'liniowy' (art. 30h ustawy o PIT liczy podstawę od sumy obu),
+    więc nie może użyć gotowego refuzu `wylicz` niżej (ten akceptuje
+    WYŁĄCZNIE 'skala'). Druga niezależna kopia tej samej pętli po
+    miesiącach byłaby trzecim miejscem liczącym to samo pytanie — stąd
+    ta funkcja, nie nowa."""
+    return {
+        deklaracja.forma_na_dzien(conn, date(int(m[:4]), int(m[5:7]), 1))
+        for m in kpir_zamkniecie_roku.miesiace_roku(conn, rok)
+    }
+
+
+def wylicz(conn: sqlite3.Connection, rok: int) -> DaneRoczneP36:
+    """Liczy komplet danych do PIT-36 za `rok` — WYŁĄCZNIE dla roku, w
+    którym CAŁY okres (od miesiąca startowego księgi do grudnia) ma formę
+    'skala'. Wymaga:
+
+    1. modułu stawek dla `rok` (`podatki.stawki.pobierz_modul_stawek`,
+       rozstrzygane PRZED czymkolwiek innym — `BrakStawekDlaRokuError`
+       zanim ruszy choćby odczyt remanentów);
+    2. KOMPLETNEGO roku (`kpir_zamkniecie_roku.waliduj_kompletnosc_roku`
+       — oba remanenty I każdy miesiąc formalnie zamknięty; patrz
+       docstring modułu, sekcja "Kompletność roku");
+    3. jednolitej formy 'skala' przez cały rok (`RokOFormieNiejednolitej
+       Error` inaczej — patrz docstring modułu, punkt 2)."""
+    modul = stawki.pobierz_modul_stawek(rok)
+    kpir_zamkniecie_roku.waliduj_kompletnosc_roku(conn, rok)
+
+    formy = formy_wystepujace_w_roku(conn, rok)
+    if formy != {"skala"}:
+        raise RokOFormieNiejednolitejError(
+            f"Rok {rok} obejmuje formę/formy opodatkowania {sorted(formy)!r}, "
+            "nie wyłącznie 'skala' — PIT-36 dla roku o mieszanej formie (albo "
+            "formie innej niż skala) wymagałby złożenia go z zeznań za "
+            "poszczególne fragmenty roku, czego ten silnik jeszcze nie liczy."
+        )
+
+    remanent_poczatkowy = kpir_zamkniecie_roku.wartosc_remanentu(conn, rok, "poczatkowy")
+    remanent_koncowy = kpir_zamkniecie_roku.wartosc_remanentu(conn, rok, "koncowy")
+    assert remanent_poczatkowy is not None and remanent_koncowy is not None, (
+        "waliduj_kompletnosc_roku wyżej już to zagwarantował"
+    )
+
+    przychod_roczny = kpir_zamkniecie_roku.suma_przychodu_rok(conn, rok)
+    koszty_roczne = kpir_zamkniecie_roku.suma_kosztow_rok(conn, rok)
+    korekta_remanentowa = remanent_koncowy - remanent_poczatkowy
+    dochod_roczny = kpir_zamkniecie_roku.dochod_roczny(conn, rok)
+
+    miesiac_startowy = kpir_zamkniecie_roku.miesiac_startowy_roku(conn, rok)
+    wynik_grudzien = deklaracja.wylicz_narastajaco(conn, miesiac_startowy, f"{rok}-12", rok=rok)
+
+    # Sanity (nie test — asercja architektoniczna, ten sam wzorzec co
+    # `pit36l_roczny.wylicz`): baza dochodu BEZ korekty remanentowej,
+    # policzona jednym strzałem SQL (kpir.zamkniecie_roku), musi się
+    # zgadzać z akumulacją miesiąc po miesiącu (podatki.deklaracja).
+    dochod_bez_korekty = przychod_roczny - koszty_roczne
+    assert dochod_bez_korekty == wynik_grudzien.dochod_narastajaco, (
+        f"Rozjazd sum: kpir.zamkniecie_roku={dochod_bez_korekty} vs "
+        f"podatki.deklaracja narastająco={wynik_grudzien.dochod_narastajaco}"
+    )
+
+    # Progi skali czytane na ten sam dzień, na który `wylicz_narastajaco`
+    # czyta je dla grudnia tego roku (`pierwszy_dzien_docelowy` wewnątrz
+    # tamtej funkcji = 1. dzień grudnia) — inny dzień odczytu dałby dwie
+    # różne wersje tych samych reguł w jednym zeznaniu, gdyby akurat na
+    # przełomie roku obowiązywała zmiana progów.
+    dzien_odczytu_progow = date(rok, 12, 1)
+    stawka_i = rejestr_regul.wartosc(rejestr_regul.PIT_SKALA_STAWKA_I, dzien_odczytu_progow)
+    stawka_ii = rejestr_regul.wartosc(rejestr_regul.PIT_SKALA_STAWKA_II, dzien_odczytu_progow)
+    prog = rejestr_regul.wartosc(rejestr_regul.PIT_SKALA_PROG, dzien_odczytu_progow)
+    kwota_zmniejszajaca = rejestr_regul.wartosc(
+        rejestr_regul.PIT_SKALA_KWOTA_ZMNIEJSZAJACA_ROCZNA, dzien_odczytu_progow
+    )
+
+    # Zaokrąglenie do pełnych złotych PRZED zastosowaniem progów (art. 63
+    # Ordynacji podatkowej: "podstawy opodatkowania [...] zaokrągla się
+    # do pełnych złotych") — ten sam moment zaokrąglenia co w
+    # `pit36l_roczny.wylicz`. BEZ odliczenia składki zdrowotnej (punkt 1
+    # docstringu modułu — Polski Ład, od 2022 r., dotyczy skali).
+    podstawa_opodatkowania = max(dochod_roczny, Decimal("0")).quantize(
+        _ZLOTY, rounding=ROUND_HALF_UP
+    )
+    # Ta sama funkcja, którą `wylicz_narastajaco` woła dla zaliczki
+    # miesiąc po miesiącu — tu wywołana RAZ, na podstawie już
+    # skorygowanej remanentowo, zamiast na dochodzie narastająco
+    # nieskorygowanym. Jedno źródło wzoru skali, nie druga kopia progów.
+    podatek_nalezny_roczny = obliczenia.zaliczka_narastajaco_calkowita_skala(
+        podstawa_opodatkowania,
+        stawka_i=stawka_i,
+        stawka_ii=stawka_ii,
+        prog=prog,
+        kwota_zmniejszajaca_roczna=kwota_zmniejszajaca,
+    )
+
+    zaliczki_nalezne_rocznie = wynik_grudzien.zaliczka_narastajaco
+    zaliczki_zaplacone_rocznie = wynik_grudzien.zaliczki_zaplacone_narastajaco
+    kwota_do_doplaty = podatek_nalezny_roczny - zaliczki_zaplacone_rocznie
+
+    return DaneRoczneP36(
+        rok=rok,
+        przychod_roczny=przychod_roczny,
+        koszty_roczne=koszty_roczne,
+        remanent_poczatkowy=remanent_poczatkowy,
+        remanent_koncowy=remanent_koncowy,
+        korekta_remanentowa=korekta_remanentowa,
+        dochod_roczny=dochod_roczny,
+        podstawa_opodatkowania=podstawa_opodatkowania,
+        podatek_nalezny_roczny=podatek_nalezny_roczny,
+        zaliczki_nalezne_rocznie=zaliczki_nalezne_rocznie,
+        zaliczki_zaplacone_rocznie=zaliczki_zaplacone_rocznie,
+        kwota_do_doplaty=kwota_do_doplaty,
+    )
+
+
+def formatuj_wydruk(dane: DaneRoczneP36) -> str:
+    """Wydruk czytelny dla człowieka — dane do PRZEPISANIA do PIT-36 +
+    PIT/B w e-Deklaracje/e-US (program NIE wysyła zeznania samodzielnie —
+    ten sam zastrzeżony wzorzec co `pit36l_roczny.formatuj_wydruk`).
+    Formatowanie osobno od wyliczenia, zgodnie z tą samą zasadą."""
+    kierunek = "DOPŁATA do urzędu" if dane.kwota_do_doplaty >= 0 else "NADPŁATA (zwrot)"
+    kwota_kierunku = abs(dane.kwota_do_doplaty)
+
+    return f"""# Dane do PIT-36 + PIT/B za rok {dane.rok}
+
+Dokument roboczy wygenerowany programem. Program NIE wysyła zeznania do
+urzędu — poniższe kwoty służą do ręcznego przepisania w e-Deklaracje
+albo e-Urzędzie Skarbowym.
+
+## Ustalenie dochodu rocznego (PIT/B)
+
+| Pozycja | Kwota |
+|---|---|
+| Przychód roczny | {dane.przychod_roczny} zł |
+| Koszty uzyskania przychodu roczne (kol. 12+13+16 KPIR) | {dane.koszty_roczne} zł |
+| Remanent początkowy roku | {dane.remanent_poczatkowy} zł |
+| Remanent końcowy roku (spis na 31.12) | {dane.remanent_koncowy} zł |
+| Korekta remanentowa (art. 24 ust. 2 ustawy o PIT) | {dane.korekta_remanentowa:+} zł |
+| **Dochód roczny (po korekcie remanentowej)** | **{dane.dochod_roczny} zł** |
+
+## Podatek (PIT-36, skala podatkowa)
+
+Składka zdrowotna NIE pomniejsza tej podstawy — od 2022 r. (Polski Ład)
+odliczenie składki zdrowotnej dotyczy wyłącznie podatku liniowego (art.
+30c ust. 2 ustawy o PIT), nie skali.
+
+| Pozycja | Kwota |
+|---|---|
+| Podstawa opodatkowania (zaokrąglona do pełnych zł) | {dane.podstawa_opodatkowania} zł |
+| **Podatek należny roczny** | **{dane.podatek_nalezny_roczny} zł** |
+| Zaliczki należne za rok (narastająco) | {dane.zaliczki_nalezne_rocznie} zł |
+| Zaliczki ZAPŁACONE za okresy roku (ewidencja wpłat) | {dane.zaliczki_zaplacone_rocznie} zł |
+| **{kierunek}** | **{kwota_kierunku} zł** |
+
+## Zastrzeżenie
+
+Kwoty policzone z zapisów KPIR zamkniętych do dnia wygenerowania tego
+pliku i z remanentu końcowego zapisanego dla roku {dane.rok}. Zaliczki
+zapłacone pochodzą z ewidencji wpłat (`podatki wplata`) — program zna
+wyłącznie wpłaty tam wpisane, nie pobiera salda z e-US ani stanu
+mikrorachunku podatkowego.
+
+Zaliczki liczą się PER OKRES, nie kasowo: zaliczka za grudzień, płatna
+do 20 stycznia, należy do TEGO roku — tak samo jak w rozliczeniu
+liniowca (PIT-36L).
+"""

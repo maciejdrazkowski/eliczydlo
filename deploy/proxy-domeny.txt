@@ -1,0 +1,22 @@
+# Lista hostów, do których proxy księgowości (eliczydlo-proxy.service, 127.0.0.1:3129) wpuszcza CONNECT.
+# Instaluje deploy/instaluj.sh jako /etc/eliczydlo/proxy-domeny.txt (root:root 0644). Zmiana listy: commit,
+# instalacja, `systemctl restart eliczydlo-proxy`. Format: host[:port[,port...]], bez portu 443, bez `*.`.
+# Pilnuje tego src/tests/test_proxy.py (lista = hosty z kodu) i test_deploy.py (hosty z configów).
+
+# KSeF API 2.0 (config.toml [ksef.srodowiska.*] base_url; ksef/auth.py, pull.py, wyslij.py, rozstrzygnij.py)
+api.ksef.mf.gov.pl
+api-test.ksef.mf.gov.pl
+
+# e-bramka JPK (config.toml [jpk.bramka] base_url_*, oba z dopiskiem NIEZWERYFIKOWANY; jpk/bramka.py)
+bramka.jpk.mf.gov.pl
+bramka-test.jpk.mf.gov.pl
+
+# Biała lista podatników VAT (kontrahenci/bialalista.py _BASE_URL, _BASE_URL_RACHUNEK)
+wl-api.mf.gov.pl
+
+# Google Drive przez rclone
+oauth2.googleapis.com
+www.googleapis.com
+
+# Celowo BEZ qr.ksef.mf.gov.pl / qr-test.ksef.mf.gov.pl: kod tylko wpisuje ten adres w kod QR na wydruku
+# (faktury/wizualizacja.py), nie łączy się z nim.

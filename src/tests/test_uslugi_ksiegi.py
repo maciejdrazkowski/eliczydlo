@@ -1,0 +1,459 @@
+"""Warstwa usług ksiąg i droga z wiersza poleceń.
+
+Trzy rzeczy, których nie sprawdzają testy modułów domenowych:
+
+* koperta kontekstu — `uslugi.ksiegi` wchodzi przez
+  `uslugi.wejscie.operacja`, więc praca na CUDZEJ bazie kończy się
+  odmową, a każda mutacja zostawia ślad w dzienniku zdarzeń ze wspólnym
+  `command_id`;
+* znacznik podmiotu — nowe tabele ksiąg mają dostać `entity_id` z
+  wyzwalacza, bez udziału kodu aplikacji (to samo, czego pilnuje
+  `test_core_podmiot.test_kazda_tabela_biznesowa_ma_znacznik_podmiotu`,
+  tu sprawdzone na konkretnych wierszach);
+* CLI — właściciel przechodzi tę samą drogę: `ksiegi okres`,
+  `ksiegi konto`, `ksiegi dekret`.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.__main__ import main
+from eliczydlo.core import db
+from eliczydlo.core.podmiot import NiezgodnyPodmiotError
+from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
+from eliczydlo.ksiegi.dziennik import DekretNiezbilansowanyError, PozycjaDekretu
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+
+_START = date(2027, 1, 1)
+_KONIEC = date(2027, 12, 31)
+_OPERACJA = date(2027, 3, 1)
+
+
+@pytest.fixture
+def conn(tmp_path: Path):
+    polaczenie = db.polacz(tmp_path / "ksiegi.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+@pytest.fixture
+def gotowa(conn: sqlite3.Connection) -> sqlite3.Connection:
+    kontekst = kontekst_testowy("przygotowanie")
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2027", data_od=_START, data_do=_KONIEC
+    )
+    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START)
+    return conn
+
+
+def _sprzedaz() -> list[PozycjaDekretu]:
+    return [
+        PozycjaDekretu("200", "Wn", Decimal("1230.00")),
+        PozycjaDekretu("700", "Ma", Decimal("1000.00")),
+        PozycjaDekretu("221", "Ma", Decimal("230.00")),
+    ]
+
+
+# --- koperta kontekstu ---
+
+
+def test_ksiegowanie_na_cudzej_bazie_odmawia(gotowa: sqlite3.Connection):
+    """`uslugi.wejscie.operacja` sprawdza podmiot ZANIM cokolwiek
+    zapisze."""
+    obcy = kontekst_testowy("cudza baza", nip="1111111111")
+    with pytest.raises(NiezgodnyPodmiotError):
+        uslugi_ksiegi.zaksieguj_dekret(
+            gotowa,
+            kontekst=obcy,
+            data_operacji=_OPERACJA,
+            data_zaksiegowania=_OPERACJA,
+            opis="nie ta baza",
+            pozycje=_sprzedaz(),
+        )
+    assert gotowa.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+
+
+def test_mutacja_zostawia_slad_w_dzienniku_zdarzen(gotowa: sqlite3.Connection):
+    kontekst = kontekst_testowy("ksiegowanie FV 1/2027")
+    uslugi_ksiegi.zaksieguj_dekret(
+        gotowa,
+        kontekst=kontekst,
+        data_operacji=_OPERACJA,
+        data_zaksiegowania=_OPERACJA,
+        opis="FV 1/2027",
+        pozycje=_sprzedaz(),
+    )
+    gotowa.row_factory = sqlite3.Row
+    wpisy = gotowa.execute(
+        "SELECT operacja, command_id, reason FROM dziennik_zdarzen"
+        " WHERE encja = 'dekret' ORDER BY id"
+    ).fetchall()
+    assert [w["operacja"] for w in wpisy] == [
+        "utworzenie_dekretu",
+        "zatwierdzenie_dekretu",
+    ]
+    assert {w["command_id"] for w in wpisy} == {kontekst.command_id}, (
+        "jedno polecenie użytkownika to jeden command_id — bez tego dziennik "
+        "rozpada się na nieporównywalne kawałki"
+    )
+    assert all(w["reason"] == "ksiegowanie FV 1/2027" for w in wpisy)
+
+
+def test_odmowa_niezbilansowana_nie_zostawia_sladu_zmiany(gotowa: sqlite3.Connection):
+    """Ślad o zdarzeniu, do którego NIE DOSZŁO, byłby gorszy niż brak
+    śladu — cała transakcja się wycofuje."""
+    przed = gotowa.execute("SELECT COUNT(*) FROM dziennik_zdarzen").fetchone()[0]
+    with pytest.raises(DekretNiezbilansowanyError):
+        uslugi_ksiegi.zaksieguj_dekret(
+            gotowa,
+            kontekst=kontekst_testowy(),
+            data_operacji=_OPERACJA,
+            data_zaksiegowania=_OPERACJA,
+            opis="niezbilansowany",
+            pozycje=[
+                PozycjaDekretu("200", "Wn", Decimal("100.00")),
+                PozycjaDekretu("700", "Ma", Decimal("90.00")),
+            ],
+        )
+    assert gotowa.execute("SELECT COUNT(*) FROM dziennik_zdarzen").fetchone()[0] == przed
+
+
+def test_wiersze_ksiag_dostaja_znacznik_podmiotu_z_wyzwalacza(
+    gotowa: sqlite3.Connection,
+):
+    """Kod aplikacji nie wymienia `entity_id` w żadnym INSERT-cie ksiąg."""
+    uslugi_ksiegi.zaksieguj_dekret(
+        gotowa,
+        kontekst=kontekst_testowy(),
+        data_operacji=_OPERACJA,
+        data_zaksiegowania=_OPERACJA,
+        opis="FV 1/2027",
+        pozycje=_sprzedaz(),
+    )
+    for tabela in ("okres_obrotowy", "konto", "dekret", "zapis"):
+        znaczniki = {
+            w[0] for w in gotowa.execute(f"SELECT DISTINCT entity_id FROM {tabela}")
+        }
+        assert znaczniki == {NIP_TESTOWY}, f"tabela {tabela} bez znacznika podmiotu"
+
+
+def test_storno_przez_warstwe_uslug(gotowa: sqlite3.Connection):
+    kontekst = kontekst_testowy()
+    dekret_id = uslugi_ksiegi.zaksieguj_dekret(
+        gotowa,
+        kontekst=kontekst,
+        data_operacji=_OPERACJA,
+        data_zaksiegowania=_OPERACJA,
+        opis="FV 1/2027",
+        pozycje=_sprzedaz(),
+    )
+    storno_id = uslugi_ksiegi.stornuj_dekret(
+        gotowa,
+        kontekst=kontekst_testowy("storno"),
+        dekret_id=dekret_id,
+        data_zaksiegowania=date(2027, 4, 1),
+        opis="storno FV 1/2027",
+    )
+    pozycje = ksiegi_dziennik.pozycje_dekretu(gotowa, storno_id)
+    assert [p.kwota for p in pozycje] == [
+        Decimal("-1230.00"),
+        Decimal("-1000.00"),
+        Decimal("-230.00"),
+    ]
+
+
+# --- droga z wiersza poleceń ---
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    (tmp_path / "dane").mkdir()
+    (tmp_path / "config.toml").write_text(
+        f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\nforma_prawna = "sp_zoo"\n'
+        "[podatnik]\n"
+        'imie = "Jan"\nnazwisko = "Kowalski"\n'
+        'data_urodzenia = "1990-01-01"\nemail = "test@example.com"\n'
+        "[dzialalnosc]\ndata_rozpoczecia = 2026-07-14\n"
+        '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
+        'biezace = "biezace"\n'
+        '[jpk]\nkod_urzedu_skarbowego = "0202"\n',
+        encoding="utf-8",
+    )
+    return tmp_path
+
+
+def _uruchom(repo: Path, *argv: str) -> int:
+    return main(["--config", str(repo / "config.toml"), *argv])
+
+
+def _baza(repo: Path) -> sqlite3.Connection:
+    conn = db.polacz(repo / "dane" / "k.db")
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def test_cli_zaklada_okres_plan_kont_i_ksieguje(repo: Path, capsys):
+    assert (
+        _uruchom(
+            repo, "ksiegi", "okres", "otworz", "--nazwa", "2027",
+            "--od", "2027-01-01", "--do", "2027-12-31",
+        )
+        == 0
+    )
+    assert _uruchom(repo, "ksiegi", "konto", "zasiej", "--od", "2027-01-01") == 0
+    capsys.readouterr()
+
+    assert (
+        _uruchom(
+            repo, "ksiegi", "dekret", "ksieguj",
+            "--data-operacji", "2027-03-01",
+            "--data-ksiegowania", "2027-03-02",
+            "--opis", "FV 1/2027",
+            "--pozycja", "200:Wn:1 230,00:odbiorca",
+            "--pozycja", "700:Ma:1000.00",
+            "--pozycja", "221:Ma:230,00",
+        )
+        == 0
+    )
+    assert "zaksięgowany" in capsys.readouterr().out
+
+    conn = _baza(repo)
+    try:
+        wiersz = conn.execute("SELECT * FROM dekret").fetchone()
+        assert wiersz["status"] == "zatwierdzony"
+        assert wiersz["numer"] == 1
+        kwoty = [
+            w["kwota_grosze"]
+            for w in conn.execute("SELECT kwota_grosze FROM zapis ORDER BY lp")
+        ]
+        assert kwoty == [123000, 100000, 23000]
+    finally:
+        conn.close()
+
+
+def test_cli_odmawia_dekretu_niezbilansowanego(repo: Path):
+    _uruchom(
+        repo, "ksiegi", "okres", "otworz", "--nazwa", "2027",
+        "--od", "2027-01-01", "--do", "2027-12-31",
+    )
+    _uruchom(repo, "ksiegi", "konto", "zasiej", "--od", "2027-01-01")
+
+    with pytest.raises(DekretNiezbilansowanyError):
+        _uruchom(
+            repo, "ksiegi", "dekret", "ksieguj",
+            "--data-operacji", "2027-03-01",
+            "--data-ksiegowania", "2027-03-01",
+            "--opis", "zła",
+            "--pozycja", "200:Wn:100,00",
+            "--pozycja", "700:Ma:90,00",
+        )
+    conn = _baza(repo)
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+    finally:
+        conn.close()
+
+
+def test_cli_odmawia_pozycji_o_nieznanej_stronie(repo: Path):
+    _uruchom(
+        repo, "ksiegi", "okres", "otworz", "--nazwa", "2027",
+        "--od", "2027-01-01", "--do", "2027-12-31",
+    )
+    _uruchom(repo, "ksiegi", "konto", "zasiej", "--od", "2027-01-01")
+    with pytest.raises(ValueError, match="stronę"):
+        _uruchom(
+            repo, "ksiegi", "dekret", "ksieguj",
+            "--data-operacji", "2027-03-01",
+            "--data-ksiegowania", "2027-03-01",
+            "--opis", "zła strona",
+            "--pozycja", "200:Debet:100,00",
+            "--pozycja", "700:Ma:100,00",
+        )
+
+
+def test_cli_storno_i_lista(repo: Path, capsys):
+    _uruchom(
+        repo, "ksiegi", "okres", "otworz", "--nazwa", "2027",
+        "--od", "2027-01-01", "--do", "2027-12-31",
+    )
+    _uruchom(repo, "ksiegi", "konto", "zasiej", "--od", "2027-01-01")
+    _uruchom(
+        repo, "ksiegi", "dekret", "ksieguj",
+        "--data-operacji", "2027-03-01",
+        "--data-ksiegowania", "2027-03-01",
+        "--opis", "FV 1/2027",
+        "--pozycja", "200:Wn:1230,00",
+        "--pozycja", "700:Ma:1000,00",
+        "--pozycja", "221:Ma:230,00",
+    )
+    capsys.readouterr()
+
+    assert (
+        _uruchom(
+            repo, "ksiegi", "dekret", "storno",
+            "--dekret", "1", "--data-ksiegowania", "2027-04-01",
+            "--opis", "storno FV 1/2027",
+        )
+        == 0
+    )
+    assert "Storno czerwone" in capsys.readouterr().out
+
+    assert _uruchom(repo, "ksiegi", "dekret", "lista", "--okres", "1") == 0
+    wyjscie = capsys.readouterr().out
+    assert "stornowany" in wyjscie
+    assert "storno FV 1/2027" in wyjscie
+
+
+def test_cli_konto_lista_pokazuje_zasiany_plan(repo: Path, capsys):
+    _uruchom(repo, "ksiegi", "konto", "zasiej", "--od", "2027-01-01")
+    capsys.readouterr()
+    assert _uruchom(repo, "ksiegi", "konto", "lista") == 0
+    wyjscie = capsys.readouterr().out
+    assert "Kasa" in wyjscie
+    assert "Przychody ze sprzedaży usług" in wyjscie
+
+
+def test_cli_okres_dluzszy_niz_rok_jest_dopuszczalny(repo: Path, capsys):
+    assert (
+        _uruchom(
+            repo, "ksiegi", "okres", "otworz",
+            "--nazwa", "pierwszy",
+            "--od", "2026-07-14", "--do", "2027-12-31",
+        )
+        == 0
+    )
+    wyjscie = capsys.readouterr().out
+    assert "536 dni" in wyjscie
+    assert "dopuszczalne" in wyjscie
+
+
+# ---------------------------------------------------------------------
+# Rozrachunki przez warstwę usług
+#
+# Moduł domenowy ma własny plik testów (`test_ksiegi_rozrachunki.py`).
+# Tutaj sprawdzane jest wyłącznie to, czego tamten nie widzi: koperta
+# kontekstu i znacznik podmiotu na nowych tabelach.
+# ---------------------------------------------------------------------
+
+
+def _zapis_faktury(conn: sqlite3.Connection, kontekst) -> tuple[str, int]:
+    """Faktura sprzedaży na koncie analitycznym kontrahenta. Zwraca parę
+    (numer konta, id zapisu rozrachunkowego)."""
+    konto = uslugi_ksiegi.konto_rozrachunkowe_kontrahenta(
+        conn, kontekst=kontekst, nip="1111111111", obowiazuje_od=_START
+    )
+    dekret_id = uslugi_ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst,
+        data_operacji=_OPERACJA,
+        data_zaksiegowania=_OPERACJA,
+        opis="FV 1/2027",
+        pozycje=[
+            PozycjaDekretu(konto, "Wn", Decimal("1230.00")),
+            PozycjaDekretu("700", "Ma", Decimal("1000.00")),
+            PozycjaDekretu("221", "Ma", Decimal("230.00")),
+        ],
+    )
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT id FROM zapis WHERE dekret_id = ? AND konto_numer = ?",
+        (dekret_id, konto),
+    ).fetchone()
+    return konto, int(wiersz["id"])
+
+
+def test_rozrachunek_na_cudzej_bazie_odmawia(gotowa: sqlite3.Connection):
+    _, zapis_id = _zapis_faktury(gotowa, kontekst_testowy("przygotowanie"))
+    obcy = kontekst_testowy("cudza baza", nip="1111111111")
+    with pytest.raises(NiezgodnyPodmiotError):
+        uslugi_ksiegi.otworz_rozrachunek(
+            gotowa, kontekst=obcy, zapis_id=zapis_id, termin=date(2027, 3, 15)
+        )
+    assert gotowa.execute("SELECT COUNT(*) FROM rozrachunek").fetchone()[0] == 0
+
+
+def test_rozrachunek_i_rozliczenie_dostaja_znacznik_podmiotu(
+    gotowa: sqlite3.Connection,
+):
+    """Nowe tabele stemplowane są wyzwalaczem, nie kodem —
+    `uslugi.ksiegi` nie wymienia `entity_id` w żadnym INSERT-cie."""
+    kontekst = kontekst_testowy("rozrachunki")
+    konto, zapis_faktury = _zapis_faktury(gotowa, kontekst)
+    rozrachunek_id = uslugi_ksiegi.otworz_rozrachunek(
+        gotowa, kontekst=kontekst, zapis_id=zapis_faktury, termin=date(2027, 3, 15)
+    )
+    dekret_wplaty = uslugi_ksiegi.zaksieguj_dekret(
+        gotowa,
+        kontekst=kontekst,
+        data_operacji=date(2027, 3, 20),
+        data_zaksiegowania=date(2027, 3, 20),
+        opis="Wpłata za FV 1/2027",
+        pozycje=[
+            PozycjaDekretu("130", "Wn", Decimal("500.00")),
+            PozycjaDekretu(konto, "Ma", Decimal("500.00")),
+        ],
+    )
+    gotowa.row_factory = sqlite3.Row
+    zapis_wplaty = int(
+        gotowa.execute(
+            "SELECT id FROM zapis WHERE dekret_id = ? AND konto_numer = ?",
+            (dekret_wplaty, konto),
+        ).fetchone()["id"]
+    )
+    uslugi_ksiegi.rozlicz_rozrachunek(
+        gotowa,
+        kontekst=kontekst,
+        rozrachunek_id=rozrachunek_id,
+        zapis_id=zapis_wplaty,
+    )
+
+    for tabela in ("rozrachunek", "rozliczenie_rozrachunku"):
+        znaczniki = {
+            w[0] for w in gotowa.execute(f"SELECT entity_id FROM {tabela}")
+        }
+        assert znaczniki == {NIP_TESTOWY}, tabela
+
+    assert uslugi_ksiegi.rozrachunek(gotowa, rozrachunek_id).pozostalo == Decimal(
+        "730.00"
+    )
+
+
+def test_rozliczenie_zostawia_slad_w_dzienniku_zdarzen(gotowa: sqlite3.Connection):
+    kontekst = kontekst_testowy("otwarcie rozrachunku")
+    _, zapis_id = _zapis_faktury(gotowa, kontekst)
+    uslugi_ksiegi.otworz_rozrachunek(
+        gotowa, kontekst=kontekst, zapis_id=zapis_id, termin=date(2027, 3, 15)
+    )
+    gotowa.row_factory = sqlite3.Row
+    wpisy = gotowa.execute(
+        "SELECT operacja, reason FROM dziennik_zdarzen WHERE encja = 'rozrachunek'"
+    ).fetchall()
+    assert [w["operacja"] for w in wpisy] == ["otwarcie_rozrachunku"]
+    assert wpisy[0]["reason"] == "otwarcie rozrachunku"
+
+
+def test_kotwica_rozrachunkow_dostepna_przez_uslugi(gotowa: sqlite3.Connection):
+    kontekst = kontekst_testowy("kotwica")
+    _, zapis_id = _zapis_faktury(gotowa, kontekst)
+    uslugi_ksiegi.otworz_rozrachunek(
+        gotowa, kontekst=kontekst, zapis_id=zapis_id, termin=date(2027, 3, 15)
+    )
+    wynik = uslugi_ksiegi.zgodnosc_rozrachunkow_z_ksiega(
+        gotowa, na_dzien=_KONIEC, konto_syntetyczne="200"
+    )
+    wynik.sprawdz()
+    assert wynik.suma_rozrachunkow == Decimal("1230.00")
+
+    wiek = uslugi_ksiegi.wiekowanie(
+        gotowa, na_dzien=date(2027, 4, 30), rodzaj="naleznosc"
+    )
+    assert wiek.po_terminie == Decimal("1230.00")

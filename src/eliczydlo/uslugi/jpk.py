@@ -1,0 +1,413 @@
+"""Kompozycja "wyślij JPK_V7M już wygenerowany + zapisz wynik/UPO".
+Wysyłka JPK jest
+nieodwracalna i idzie do urzędu. Bramka nie ma dziś tokenu, więc
+ścieżkę testujesz na atrapie transportu.
+
+Przed  ta orkiestracja (odczyt `sciezka_xml` z `jpk_v7m_deklaracja`,
+wywołanie `jpk.bramka.wyslij`, zapisanie UPO na dysk, zapis wiersza
+`jpk_v7m_wysylka` — także przy odrzuceniu) mieszkała WYŁĄCZNIE w
+`eliczydlo.__main__._polecenie_jpk_wyslij` — dokładnie ten sam rodzaj
+luki, jaką  zamykało dla siedmiu miejsc `_eksportuj_po_zmianie` (sekcja
+0: "GUI powtarzające te kompozycje byłoby drugą implementacją
+tej samej logiki"). Ten moduł jest teraz JEDYNYM miejscem tej
+kompozycji — CLI jest w tym samym kroku przepięte na wołanie tej funkcji
+."""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+
+import httpx
+
+from eliczydlo.core import dziennik
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
+from eliczydlo.jpk import bramka as jpk_bramka
+from eliczydlo.jpk import pkpir as jpk_pkpir
+from eliczydlo.jpk import st as jpk_st
+from eliczydlo.jpk import v7m as jpk_v7m
+from eliczydlo.jpk.bramka import TrybAutoryzacji, WynikWysylkiJPK
+from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+from eliczydlo.uslugi.wejscie import operacja
+
+
+class BrakWygenerowanegoJPKError(RuntimeError):
+    """Brak wiersza `jpk_v7m_deklaracja` dla żądanego okresu — nie ma co
+    wysłać. Komunikat pisany pod odbiorcę w oknie/terminalu: wskazuje
+    dokładnie, co uruchomić najpierw."""
+
+
+class NierozstrzygnietaWysylkaJPKError(RuntimeError):
+    """Poprzednia próba wysyłki deklaracji za ten okres nie ma zapisanego
+    wyniku — program nie wie, czy deklaracja w urzędzie jest, czy jej nie
+    ma.
+
+    Nie wolno wtedy ani wysłać ponownie (ryzyko drugiej deklaracji za ten
+    sam okres), ani uznać okresu za niezłożony. Rozstrzyga sprawdzenie
+    stanu po stronie urzędu."""
+
+
+def nierozstrzygnieta_proba(
+    conn: sqlite3.Connection, okres: str, srodowisko: str
+) -> sqlite3.Row | None:
+    """Zwraca ostatnią próbę wysyłki bez zapisanego wyniku na bramce
+    `srodowisko` ('test' albo 'prod'), albo `None`.
+
+    Środowisko jest obowiązkowe i bez wartości domyślnej: próba przerwana na
+    bramce testowej nic nie mówi o deklaracji w urzędzie, więc nie może
+    blokować wysyłki produkcyjnej ani zamknięcia miesiąca (i odwrotnie).
+
+    Wiersz bez `zakonczono_ts` powstaje, gdy proces przerwał się między
+    zatwierdzeniem zamiaru wysyłki a powrotem z bramki — patrz migracja
+    `0015_proba_wysylki_jpk.sql`."""
+    conn.row_factory = sqlite3.Row
+    wiersz: sqlite3.Row | None = conn.execute(
+        """
+        SELECT * FROM proba_wysylki_jpk
+        WHERE okres = ? AND srodowisko = ? AND zakonczono_ts IS NULL
+        ORDER BY id DESC LIMIT 1
+        """,
+        (okres, srodowisko),
+    ).fetchone()
+    return wiersz
+
+
+# `vat_do_zaplaty(conn, okres) -> str` (kontrakt 
+#) była budowana pod ekran, który w chwili powstania jeszcze nie
+# istniał. Ekran w końcu powstał — `uslugi.rozliczenie.wyliczenia_miesiaca`
+# i `.platnosci_miesiaca` — ale ŻADEN z jego trzech miejsc użycia kwoty VAT
+# (rozliczenie.py: karta VAT, suma „razem”, suma „pozostało do zapłaty";
+# podatki.py: `_pozycja_kwotowa`) nie mógł wołać funkcji zwracającej gotowy
+# napis: każde z nich potrzebuje surowego `Decimal` do dalszej arytmetyki
+# (sumowania, porównania `status`), a nie tylko do wyświetlenia. Wszystkie
+# trzy formatują `dane_jpk.p_51_do_zaplaty` tym samym jednowierszowym
+# wzorcem `f"{formatuj_kwote(x)} zł"`, którym formatują też PIT, składkę i
+# wpłaty — czyli identycznie jak wszystkie sąsiednie pola, bez wyjątku dla
+# VAT-u. Funkcja została usunięta (razem z dedykowanym testem w
+# `test_uslugi_jpk.py`): nie brakowało jej wołającego przez przeoczenie —
+# każdy realny wołający, gdy już powstał, potrzebował innego kształtu niż
+# ten, pod który ją zbudowano.
+
+
+@dataclass(frozen=True)
+class WynikWysylkiIZapisu:
+    okres: str
+    wynik: WynikWysylkiJPK
+    status: str
+    sciezka_upo: Path | None
+
+
+def wyslij_v7m_i_zapisz(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    kontekst: Kontekst,
+    srodowisko: str,
+    tryb_autoryzacji: TrybAutoryzacji = "token_eus",
+    client: httpx.Client | None = None,
+) -> WynikWysylkiIZapisu:
+    """Wysyła do e-bramki JPK_VAT XML już wygenerowany przez `jpk.v7m
+    .generuj` dla `okres` i zapisuje wynik (`jpk_v7m_wysylka`, UPO na
+    dysk gdy dostępne) — WYŁĄCZNIE po zewnętrznym, świadomym potwierdzeniu
+    (operacja nieodwracalna, idzie do urzędu). Odrzucenie przez bramkę
+    (`jpk.bramka.BramkaJPKError`) jest też zapisywane jako wiersz
+    'odrzucone' (audyt próby), po czym wyjątek propaguje się dalej BEZ
+    zmiany typu.
+
+    ## Dlaczego wysyłka leży POZA transakcją
+
+    Wysyłki do urzędu nie da się wycofać. Gdyby siedziała wewnątrz bloku
+    `core.transakcja.transakcja`, awaria PO wysłaniu (padnięty zapis
+    UPO, przerwany proces, wyjątek przy zapisie wiersza) wycofałaby bazę
+    do stanu sprzed próby — i program nie wiedziałby, że deklaracja
+    poszła do urzędu. Dokładnie ta luka („wysłane do KSeF, nieujęte w
+    księdze") jest powodem powstania `core.transakcja`.
+
+    Układ jest więc trzyczęściowy:
+
+    1. KRÓTKA transakcja — odczyt ścieżki XML, odmowa środowiska
+       produkcyjnego, sprawdzenie nierozstrzygniętej próby i zapis wiersza
+       `proba_wysylki_jpk` (migracja 0015). Zatwierdzony ZANIM cokolwiek
+       poleci do urzędu, więc proces zabity w locie zostawia wiersz bez
+       `zakonczono_ts` — czyli jawne „wyszliśmy i nie wiemy".
+    2. Poza jakąkolwiek transakcją — odczyt pliku i wywołanie bramki.
+    3. KRÓTKA transakcja — zapis wyniku ('wyslane'/'przetworzone') i
+       zamknięcie próby. UPO trafia na dysk przez `po_zatwierdzeniu`, czyli
+       dopiero po commicie: plik UPO bez wiersza w bazie byłby
+       dokumentem urzędowym, o którym program nic nie wie."""
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            conn.row_factory = sqlite3.Row
+            wiersz = conn.execute(
+                "SELECT sciezka_xml FROM jpk_v7m_deklaracja WHERE okres = ?", (okres,)
+            ).fetchone()
+            if wiersz is None:
+                raise BrakWygenerowanegoJPKError(
+                    f"Brak wygenerowanego JPK_V7M za {okres} — wygeneruj go najpierw "
+                    "(ekran „VAT i JPK”, przycisk „Generuj JPK_V7M”, albo `jpk v7m "
+                    f"--okres {okres}` w CLI)."
+                )
+            sciezka_xml = Path(wiersz["sciezka_xml"])
+
+            # Odmowa środowiska produkcyjnego PRZED wierszem próby: odmowa nie
+            # jest nierozstrzygniętą wysyłką — nic nie wyszło, więc nie wolno
+            # zostawić po niej śladu blokującego kolejne podejście.
+            jpk_bramka.sprawdz_czy_wolno_wyslac(srodowisko, sciezka_xml=sciezka_xml)
+
+            # Odmowa trybu autoryzacji niedostępnego dla tej formy prawnej
+            # — w tym samym miejscu i z tego samego powodu, co
+            # odmowa środowiska linijkę wyżej: nic nie wyszło, więc nie
+            # wolno zostawić po tym wiersza próby, który zablokuje kolejne
+            # podejście poprawnym trybem. Ta sama funkcja stoi jeszcze raz
+            # na wejściu do `bramka.wyslij` (w `_naglowki_autoryzacji`),
+            # żeby żadna inna droga do bramki nie omijała odmowy — dokładnie
+            # jak `sprawdz_czy_wolno_wyslac`.
+            jpk_bramka.sprawdz_tryb_autoryzacji(cfg, tryb_autoryzacji)
+
+            wiszaca = nierozstrzygnieta_proba(conn, okres, srodowisko)
+            if wiszaca is not None:
+                raise NierozstrzygnietaWysylkaJPKError(
+                    f"Deklaracja JPK_V7M za {okres} była już wysyłana "
+                    f"({wiszaca['srodowisko']}, {wiszaca['rozpoczeto_ts']}) i program nie "
+                    "zna wyniku tej próby — proces przerwał się w trakcie żądania.\n"
+                    "NIE WOLNO wysłać jej ponownie na ślepo: jeżeli tamta wysyłka doszła, "
+                    "w urzędzie powstałaby druga deklaracja za ten sam okres.\n"
+                    "CO ZROBIĆ: sprawdź w e-Urzędzie Skarbowym, czy deklaracja za "
+                    f"{okres} jest zarejestrowana. Ślad próby (z treścią błędu, jeżeli "
+                    f"jakiś wrócił) to wiersz id={wiszaca['id']} w tabeli "
+                    "`proba_wysylki_jpk`; dopóki nie ma w nim `zakonczono_ts`, program "
+                    "nie wyśle deklaracji drugi raz."
+                )
+
+            # Bramka na TREŚĆ księgi (V-9): deklaracja złożona z księgi, do
+            # której nie wszedł jeszcze dowód tego miesiąca, byłaby
+            # nieprawdziwa wobec urzędu. Świadomie PRZED wierszem próby —
+            # odmowa nie jest nierozstrzygniętą wysyłką, nic jeszcze nie
+            # wyszło. `WysylkaZablokowanaError` propaguje się bez zmiany
+            # typu, tak jak `NierozstrzygnietaWysylkaJPKError` wyżej.
+            uslugi_rozliczenie.waliduj_gotowosc_wysylki(cfg, conn, okres)
+
+            kursor_proby = conn.execute(
+                "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji) "
+                "VALUES (?, ?, ?)",
+                (okres, srodowisko, tryb_autoryzacji),
+            )
+            proba_id = kursor_proby.lastrowid
+
+        xml_bytes = sciezka_xml.read_bytes()
+        base_url = cfg.jpk_bramka_base_url(srodowisko)
+
+        try:
+            wynik = jpk_bramka.wyslij(
+                base_url,
+                xml_bytes,
+                cfg=cfg,
+                srodowisko=srodowisko,
+                tryb_autoryzacji=tryb_autoryzacji,
+                client=client,
+                sciezka_xml=sciezka_xml,
+            )
+        except Exception as blad_wysylki:
+            # Wyjątek z warstwy HTTP nie rozstrzyga, czy żądanie doszło do
+            # urzędu: timeout i zerwane połączenie wyglądają po stronie klienta
+            # tak samo niezależnie od tego, co zdążył zrobić serwer. Dotyczy to
+            # także `BramkaJPKError` — ta sama klasa opisuje i odpowiedź 400
+            # („nie przyjęto"), i przekroczenie limitu czasu pollingu, gdy numer
+            # referencyjny został już nadany. Próba zostaje więc OTWARTA;
+            # zapisujemy wyłącznie treść błędu, do diagnozy.
+            with transakcja(conn):
+                conn.execute(
+                    "UPDATE proba_wysylki_jpk SET szczegoly = ? WHERE id = ?",
+                    (f"{type(blad_wysylki).__name__}: {blad_wysylki}", proba_id),
+                )
+                if isinstance(blad_wysylki, jpk_bramka.BramkaJPKError):
+                    # Rejestr złożeń dostaje wiersz 'odrzucone' — bramka
+                    # odpowiedziała, więc jest co pokazać w historii okresu.
+                    conn.execute(
+                        "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status, komunikat_bledu) "
+                        "VALUES (?, ?, ?, 'odrzucone', ?)",
+                        (okres, tryb_autoryzacji, srodowisko, str(blad_wysylki)),
+                    )
+                    dziennik.zapisz(
+                        conn,
+                        operacja="wysylka_jpk_v7m.odrzucona",
+                        encja="jpk_v7m_wysylka",
+                        dane_po={
+                            "okres": okres,
+                            "srodowisko": srodowisko,
+                            "blad": str(blad_wysylki),
+                        },
+                    )
+            raise
+
+        sciezka_upo: Path | None = None
+        upo_xml = wynik.upo_xml
+        if upo_xml is not None:
+            katalog = cfg.sciezka("biezace") / str(int(okres[:4])) / "jpk"
+            sciezka_upo = katalog / f"JPK_V7M_{okres}-UPO.xml"
+
+        status = "przetworzone" if wynik.przetworzone else "wyslane"
+        with transakcja(conn):
+            if upo_xml is not None and sciezka_upo is not None:
+                docelowa_upo = sciezka_upo
+
+                def zapisz_upo() -> None:
+                    docelowa_upo.parent.mkdir(parents=True, exist_ok=True)
+                    docelowa_upo.write_bytes(upo_xml)
+
+                po_zatwierdzeniu(conn, zapisz_upo)
+
+            conn.execute(
+                "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status, numer_referencyjny, upo_ref, sciezka_upo) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (
+                    okres,
+                    tryb_autoryzacji,
+                    srodowisko,
+                    status,
+                    wynik.numer_referencyjny,
+                    wynik.upo_ref,
+                    str(sciezka_upo) if sciezka_upo else None,
+                ),
+            )
+            conn.execute(
+                """
+                UPDATE proba_wysylki_jpk SET
+                    zakonczono_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+                    wynik = ?, numer_referencyjny = ?
+                WHERE id = ?
+                """,
+                (status, wynik.numer_referencyjny, proba_id),
+            )
+            dziennik.zapisz(
+                conn,
+                operacja="wysylka_jpk_v7m",
+                encja="jpk_v7m_wysylka",
+                dane_po={
+                    "okres": okres,
+                    "status": status,
+                    "numer_referencyjny": wynik.numer_referencyjny,
+                },
+            )
+
+        return WynikWysylkiIZapisu(okres=okres, wynik=wynik, status=status, sciezka_upo=sciezka_upo)
+
+
+def generuj_v7m(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    kontekst: Kontekst,
+    data_wytworzenia: datetime | None = None,
+) -> jpk_v7m.WynikGeneracji:
+    """Brama do generowania JPK_V7M.
+
+    Sama generacja mieszka w `jpk.v7m.generuj` i to się nie zmienia —
+    ta funkcja istnieje po to, żeby okno i wiersz poleceń miały JEDNO
+    wejście do operacji, która MUTUJE bazę (UPSERT do
+    `jpk_v7m_deklaracja`). Do obie strony wołały moduł domenowy
+    wprost i była to jedyna droga do bazy omijająca `uslugi/` — reguła 1
+    testu architektury pilnuje teraz, żeby nie wróciła.
+    """
+    with operacja(conn, kontekst):
+        return jpk_v7m.generuj(conn, cfg, okres, data_wytworzenia=data_wytworzenia)
+
+
+def generuj_pkpir(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    rok: int,
+    *,
+    kontekst: Kontekst,
+    data_wytworzenia: datetime | None = None,
+) -> jpk_pkpir.WynikGeneracjiPKPIR:
+    """Brama do generowania JPK_PKPiR — odpowiednik `generuj_v7m` wyżej.
+
+    Sama generacja zostaje w `jpk.pkpir.generuj` i to się nie zmienia.
+    Ta funkcja istnieje z dwóch powodów, i drugi jest ważniejszy:
+
+    1. Okno ma jedno wejście do operacji — tak jak przy JPK_V7M. Do tej
+       pory `gui.polecenia.generuj_jpk_pkpir` wołało moduł domenowy
+       wprost. CLI (`eliczydlo.__main__._polecenie_jpk_pkpir`, `jpk
+       pkpir --rok`) było drugimi drzwiami do tej samej luki — przepięte
+       na tę funkcję później, gdy `__main__.py` przestał być edytowany
+       równolegle przez kogoś innego (patrz `test_cli_jpk_pkpir_dziennik
+       .py`). Obie drogi prowadzą dziś tutaj.
+    2. `jpk.pkpir.generuj` NIE dotyka bazy — zapisuje wyłącznie plik XML
+       na dysk. Nie otwiera więc `core.transakcja.transakcja`, czyli
+       jest niewidoczne dla reguły 1 testu architektury (ta rozpoznaje
+       mutację po tym bloku) i nie zostawia po sobie ŻADNEGO śladu w
+       bazie — inaczej niż `jpk.v7m.generuj`, które przynajmniej
+       UPSERT-uje wiersz `jpk_v7m_deklaracja`. Plik JPK_PKPiR idzie na
+       żądanie do urzędu skarbowego; po latach musi dać się odtworzyć, że
+       i kiedy powstał oraz kto go zamówił. Wpis do dziennika zdarzeń
+       robimy zatem TUTAJ, bo nie ma go gdzie zrobić niżej.
+
+    Kolejność jest celowa: najpierw generacja, potem wpis. Plik na dysku
+    jest faktem, którego transakcja bazy nie cofnie (`jpk.pkpir.generuj`
+    pisze go od razu, nie przez `po_zatwierdzeniu`), więc wpis ma opisywać
+    plik, który NAPRAWDĘ powstał. Odwrotna kolejność dawałaby wpis o
+    dokumencie, którego nie ma — dokładnie ten rodzaj kłamstwa w
+    dzienniku, przed którym broni się `core.dziennik.zapisz`."""
+    with operacja(conn, kontekst):
+        wynik = jpk_pkpir.generuj(conn, cfg, rok, data_wytworzenia=data_wytworzenia)
+        with transakcja(conn):
+            dziennik.zapisz(
+                conn,
+                operacja="generacja_jpk_pkpir",
+                encja="jpk_pkpir",
+                dane_po={
+                    "rok": rok,
+                    "sciezka_xml": str(wynik.sciezka_xml),
+                    "liczba_wierszy": len(wynik.dane.wiersze),
+                    "dochod": str(wynik.dane.dochod),
+                },
+            )
+        return wynik
+
+
+def generuj_st(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    rok: int,
+    *,
+    kontekst: Kontekst,
+    data_wytworzenia: datetime | None = None,
+) -> jpk_st.WynikGeneracjiST:
+    """Brama do generowania JPK_ST(1) — odpowiednik `generuj_pkpir` wyżej,
+    ten sam wzorzec z tego samego powodu.
+
+    Sama generacja zostaje w `jpk.st.generuj` i to się nie zmienia. Tak
+    jak `jpk.pkpir.generuj`, `jpk.st.generuj` NIE dotyka bazy — zapisuje
+    wyłącznie plik XML na dysk (`sciezka_xml.write_bytes`), więc nie
+    otwiera `core.transakcja.transakcja` i jest niewidoczne dla reguły
+    1 testu architektury opartej wyłącznie na tym bloku. Plik JPK_ST(1)
+    idzie na żądanie do urzędu skarbowego razem z zeznaniem rocznym; wpis
+    do dziennika zdarzeń robimy TUTAJ, bo nie ma go gdzie zrobić niżej.
+
+    CLI (`jpk st --rok`) nie woła `jpk.st.generuj` bezpośrednio: plik
+    wygenerowany z terminala nie zostawiłby ŻADNEGO wpisu w dzienniku (ta
+    sama klasa luki co przy JPK_PKPiR).
+
+    Kolejność jest celowa: najpierw generacja, potem wpis — patrz
+    uzasadnienie w `generuj_pkpir` wyżej, dotyczy tu słowo w słowo."""
+    with operacja(conn, kontekst):
+        wynik = jpk_st.generuj(conn, cfg, rok, data_wytworzenia=data_wytworzenia)
+        with transakcja(conn):
+            dziennik.zapisz(
+                conn,
+                operacja="generacja_jpk_st",
+                encja="jpk_st",
+                dane_po={
+                    "rok": rok,
+                    "sciezka_xml": str(wynik.sciezka_xml),
+                    "liczba_wierszy": len(wynik.dane.wiersze),
+                },
+            )
+        return wynik

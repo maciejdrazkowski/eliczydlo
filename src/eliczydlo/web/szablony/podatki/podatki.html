@@ -1,0 +1,271 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import tabela, komunikat, przycisk_pobrania, dane with context %}
+{% from "rozliczenie/_wspolne.html" import wybor_okresu %}
+{% block tytul %}Podatki{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/rozliczenie.css') }}">{% endblock %}
+{% block podtytul %}<p class="podtytul">Miesiąc rozliczeniowy: {{ miesiac_nazwa }} · rok podatkowy {{ rok }}</p>{% endblock %}
+{% block akcje %}{{ wybor_okresu(miesiac, nawigacja_miesiaca) }}{% endblock %}
+{% block tresc %}
+<nav class="zakladki" aria-label="Sekcje podatków">
+  {% for z in zakladki %}<a href="{{ z.adres }}"{% if z.aktywna %} aria-current="page" class="aktywna"{% endif %}>{{ z.etykieta }}</a>{% endfor %}
+</nav>
+
+<div class="panel-karty" id="karta-zaliczki"{% if karta != "zaliczki" %} hidden{% endif %}>
+  <section id="zaliczka" aria-labelledby="naglowek-zaliczki">
+    <div class="karta-naglowek"><h2 id="naglowek-zaliczki"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#podatek"/></svg>Zaliczka PIT-36L narastająco</h2></div>
+    {% if odm_zaliczki %}
+      {{ komunikat("blad", "Zaliczka nie została policzona. " ~ odm_zaliczki) }}
+    {% elif zaliczka %}
+      <p class="kwota-duza">Zaliczka do zapłaty za {{ miesiac }}: {{ zaliczka.do_zaplaty }}</p>
+      <div class="dane-podatkowe">{{ dane(zaliczka.pary) }}</div>
+      <p>{{ zaliczka.mikrorachunek }}</p>
+      <p>{{ zaliczka.dra }}</p>
+      <details class="podstawa-prawna">
+        <summary>Podstawa prawna i zastrzeżenia</summary>
+        <p>{{ zaliczka.zastrzezenie_zaliczki }}</p>
+        <p>{{ zaliczka.skladki_spoleczne }}</p>
+        <p>{{ zaliczka.zastrzezenie_skladka }}</p>
+      </details>
+      {{ przycisk_pobrania("/podatki/wydruk-zaliczki", tokeny_wydrukow.zaliczka, "Zapisz i pobierz wydruk zaliczki", [("miesiac", miesiac)]) }}
+    {% endif %}
+  </section>
+
+  <section id="platnosci" aria-labelledby="naglowek-platnosci">
+    <div class="karta-naglowek"><h2 id="naglowek-platnosci"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#portfel"/></svg>Płatności</h2></div>
+    {% if odm_platnosci %}
+      {{ komunikat("blad", "Płatności nie zostały wczytane. " ~ odm_platnosci) }}
+    {% elif platnosci %}
+      <div class="kafelki kafelki-wyliczen">
+        <div class="kafelek">
+          <div class="podpis">Do zapłaty razem<span class="wizualnie-ukryty">: </span></div>
+          <div class="wartosc">{{ platnosci.do_zaplaty_razem }}</div>
+        </div>
+        <div class="kafelek">
+          <div class="podpis">Po terminie<span class="wizualnie-ukryty">: </span></div>
+          <div class="wartosc">{{ platnosci.po_terminie_razem }}</div>
+        </div>
+        <div class="kafelek">
+          <div class="podpis">Uzgodnione w banku<span class="wizualnie-ukryty">: </span></div>
+          <div class="wartosc">{{ platnosci.uzgodnione }}</div>
+        </div>
+      </div>
+      {{ tabela(kolumny_platnosci, platnosci.wiersze, "Brak zobowiązań.", "platnosci-podatki") }}
+    {% endif %}
+  </section>
+</div>
+
+<div class="panel-karty" id="karta-skladka"{% if karta != "skladka" %} hidden{% endif %}>
+  <section id="skladka" aria-labelledby="naglowek-skladki">
+    <div class="karta-naglowek"><h2 id="naglowek-skladki"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#tarcza"/></svg>Składka zdrowotna i ZUS</h2></div>
+    {% if odm_skladki %}
+      {{ komunikat("blad", "Składka nie została policzona. " ~ odm_skladki) }}
+    {% elif skladka %}
+      <div class="kafelki kafelki-wyliczen">
+        <div class="kafelek">
+          <div class="podpis">Składka do zapłaty<span class="wizualnie-ukryty">: </span></div>
+          <div class="wartosc">{{ skladka.do_zaplaty }}</div>
+        </div>
+        <div class="kafelek">
+          <div class="podpis">Termin płatności<span class="wizualnie-ukryty">: </span></div>
+          <div class="wartosc">{{ skladka.termin }}</div>
+        </div>
+        <div class="kafelek">
+          <div class="podpis">Status<span class="wizualnie-ukryty">: </span></div>
+          <div class="wartosc">{{ skladka.status }}</div>
+        </div>
+      </div>
+      <h3>Jak obliczono składkę?</h3>
+      <div class="tabela-przewijana">
+        <table class="tabela" id="wyliczenie-skladki">
+          <thead><tr><th scope="col">Rubryka</th><th scope="col" class="liczba">Wartość</th><th scope="col">Podstawa</th></tr></thead>
+          <tbody>
+          {% for r in skladka.rubryki %}
+            <tr>
+              <td data-label="Rubryka">{{ r.etykieta }}</td>
+              <td data-label="Wartość" class="liczba">{{ r.wartosc }}</td>
+              <td data-label="Podstawa">
+                {% if r.zrodlo or r.reguly %}
+                <details class="podstawa-prawna">
+                  <summary>Podstawa prawna</summary>
+                  {% if r.zrodlo %}<p>{{ r.zrodlo }}</p>{% endif %}
+                  {% for g in r.reguly %}<p>{{ g.zrodlo }}<br><span class="przytlumiony">Obowiązuje: {{ g.okres }}</span></p>{% endfor %}
+                </details>
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p>{{ skladka.dra }}</p>
+      <h3>Miesiące roku składkowego</h3>
+      {{ tabela(kolumny_miesiecy, skladka.miesiace, "Brak miesięcy podlegania składce zdrowotnej w tym roku składkowym.", "miesiace-skladki") }}
+      {{ przycisk_pobrania("/podatki/wydruk-skladki", tokeny_wydrukow.skladka, "Zapisz i pobierz podsumowanie składki", [("miesiac", miesiac)]) }}
+    {% endif %}
+    {% include "podatki/_dra_kedu_akcja.html" %}
+  </section>
+</div>
+
+<div class="panel-karty" id="karta-roczne"{% if karta != "roczne" %} hidden{% endif %}>
+  <nav class="segmenty wybor-roku wybor-roku-podatki" aria-label="Rok podatkowy">
+    {% for l in lata %}<a href="{{ l.adres }}"{% if l.aktywna %} aria-current="page" class="aktywna"{% endif %}>{{ l.rok }}</a>{% endfor %}
+  </nav>
+
+  <section id="wplaty" aria-labelledby="naglowek-wplat">
+    <div class="karta-naglowek"><h2 id="naglowek-wplat"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#spis"/></svg>Ewidencja wpłat {{ rok }}</h2></div>
+    {% if odm_wplat %}
+      {{ komunikat("blad", "Ewidencja nie została wczytana. " ~ odm_wplat) }}
+    {% elif wplaty %}
+      {% if wplaty.wiersze %}
+        <div class="tabela-przewijana">
+          <table class="tabela" id="ewidencja-wplat">
+            <thead><tr><th scope="col">Data wpłaty</th><th scope="col">Okres</th><th scope="col" class="liczba">Kwota</th><th scope="col">Rodzaj</th><th scope="col">Uwagi</th><th scope="col"><span class="wizualnie-ukryty">Działanie</span></th></tr></thead>
+            <tbody>
+            {% for w in wplaty.wiersze %}
+              <tr>
+                <td data-label="Data wpłaty">{{ w.data }}</td>
+                <td data-label="Okres">{{ w.okres }}</td>
+                <td data-label="Kwota" class="liczba">{{ w.kwota }}</td>
+                <td data-label="Rodzaj">{{ w.rodzaj }}</td>
+                <td data-label="Uwagi">{{ w.uwagi }}</td>
+                <td>
+                  <form method="post" action="/podatki/wplata/usun" hx-post="/podatki/wplata/usun" hx-target="#wynik-usuniecia-{{ w.id }}">
+                    <input type="hidden" name="csrf" value="{{ csrf }}">
+                    <input type="hidden" name="token_operacji" value="{{ w.token }}">
+                    <input type="hidden" name="id_wplaty" value="{{ w.id }}">
+                    <button type="submit" class="drugorzedny">Usuń</button>
+                  </form>
+                  <div id="wynik-usuniecia-{{ w.id }}" aria-live="polite"></div>
+                </td>
+              </tr>
+            {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <p>{{ wplaty.podsumowanie }}</p>
+        <p class="przytlumiony">Usunięcie wpisu zmieni odliczenie składki zdrowotnej i kwotę zaliczki do zapłaty.</p>
+      {% else %}
+        {{ komunikat("uwaga", "Ewidencja wpłat za ten rok jest pusta. Program liczy odliczenie składki zdrowotnej od zera i wykazuje pełną zaliczkę do zapłaty, dopóki nie zapiszesz tu pierwszej wpłaty.") }}
+      {% endif %}
+      <h3>Zapisz wpłatę</h3>
+      <form method="post" action="/podatki/wplata" hx-post="/podatki/wplata" hx-target="#wynik-wplaty">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="token_operacji" value="{{ token_wplaty }}">
+        <fieldset class="pole wybor-segmenty">
+          <legend>Rodzaj</legend>
+          <div class="segmenty-radio">
+            {% for kod, nazwa in wplaty.rodzaje %}<label><input type="radio" name="rodzaj" value="{{ kod }}"{% if loop.first %} checked{% endif %} required><span>{{ nazwa }}</span></label>{% endfor %}
+          </div>
+        </fieldset>
+        <div class="pola-wplaty">
+          <div class="pole">
+            <label for="data-wplaty">Data wpłaty</label>
+            <input type="date" id="data-wplaty" name="data_wplaty" required>
+          </div>
+          <div class="pole">
+            <label for="okres-wplaty">Okres, którego dotyczy wpłata</label>
+            <input type="month" id="okres-wplaty" name="okres" value="{{ miesiac }}" required>
+          </div>
+          <div class="pole">
+            <label for="kwota-wplaty">Kwota (zł)</label>
+            <input type="text" id="kwota-wplaty" name="kwota_wplaty" inputmode="decimal" required autocomplete="off">
+          </div>
+          <div class="pole">
+            <label for="uwagi-wplaty">Uwagi</label>
+            <input type="text" id="uwagi-wplaty" name="uwagi" autocomplete="off">
+          </div>
+        </div>
+        <button type="submit">Zapisz wpłatę</button>
+      </form>
+      <div id="wynik-wplaty" aria-live="polite"></div>
+    {% endif %}
+  </section>
+
+  <section id="pit36l" aria-labelledby="naglowek-pit36l">
+    <div class="karta-naglowek"><h2 id="naglowek-pit36l"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#raport"/></svg>PIT-36L roczny {{ rok }}</h2></div>
+    {% if odm_pit36l %}
+      {{ komunikat("blad", "PIT-36L nie został policzony. " ~ odm_pit36l) }}
+    {% elif pit36l %}
+      <p class="kwota-duza">{{ pit36l.rozliczenie }}</p>
+      <div class="dane-podatkowe">{{ dane(pit36l.pary) }}</div>
+      {{ przycisk_pobrania("/podatki/wydruk-pit36l", tokeny_wydrukow.pit36l, "Zapisz i pobierz wydruk PIT-36L", [("rok", rok)]) }}
+    {% endif %}
+    {# --- XML PIT-36L (poza if: odmowa też ma się pokazać) --- #}
+    {% include "podatki/_pit36l_xml_akcja.html" %}
+  </section>
+
+  <section id="edeklaracje" aria-labelledby="naglowek-edeklaracji">
+    <div class="karta-naglowek"><h2 id="naglowek-edeklaracji"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#raport"/></svg>Bramka e-Deklaracji: środowisko TESTOWE</h2></div>
+    {{ komunikat("uwaga", edeklaracje.nie_jest_zlozeniem) }}
+    <p>{{ edeklaracje.kwota_z_konfiguracji }}</p>
+    {% if edeklaracje.odmowa %}
+      {{ komunikat("blad", "Lista plików zeznań nie została wczytana. " ~ edeklaracje.odmowa) }}
+    {% elif edeklaracje.pliki %}
+      <div class="tabela-przewijana">
+        <table class="tabela" id="pliki-zeznan">
+          <thead><tr><th scope="col">Plik zeznania ({{ edeklaracje.katalog }})</th><th scope="col">UPO testowe</th></tr></thead>
+          <tbody>
+          {% for p in edeklaracje.pliki %}
+            <tr>
+              <td data-label="Plik zeznania">{{ p.nazwa }}</td>
+              <td data-label="UPO testowe">
+                {% if p.upo %}{{ przycisk_pobrania("/podatki/edeklaracje/upo", p.token, "Pobierz UPO testowe", [("rok", rok), ("plik", p.nazwa)]) }}{% else %}brak{% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <h3>Wyślij do bramki testowej</h3>
+      <form method="post" action="/podatki/edeklaracje/wyslij" hx-post="/podatki/edeklaracje/wyslij" hx-target="#wynik-edeklaracji">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="token_operacji" value="{{ edeklaracje.token_wysylki }}">
+        <input type="hidden" name="rok" value="{{ rok }}">
+        <div class="pole">
+          <label for="plik-wysylki">Plik zeznania</label>
+          <select id="plik-wysylki" name="plik" required>
+            {% for p in edeklaracje.pliki %}<option value="{{ p.nazwa }}">{{ p.nazwa }}</option>{% endfor %}
+          </select>
+        </div>
+        <button type="submit">Wyślij do bramki testowej</button>
+      </form>
+      <h3>Sprawdź status w bramce testowej</h3>
+      <form method="post" action="/podatki/edeklaracje/status" hx-post="/podatki/edeklaracje/status" hx-target="#wynik-edeklaracji">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="token_operacji" value="{{ edeklaracje.token_statusu }}">
+        <input type="hidden" name="rok" value="{{ rok }}">
+        <div class="pola-wplaty">
+          <div class="pole">
+            <label for="plik-zeznania">Plik zeznania</label>
+            <select id="plik-zeznania" name="plik" required>
+              {% for p in edeklaracje.pliki %}<option value="{{ p.nazwa }}">{{ p.nazwa }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="pole">
+            <label for="numer-referencyjny">Numer referencyjny z wysyłki</label>
+            <input type="text" id="numer-referencyjny" name="numer" required autocomplete="off" maxlength="64">
+          </div>
+        </div>
+        <button type="submit">Sprawdź status</button>
+      </form>
+      <div id="wynik-edeklaracji" aria-live="polite"></div>
+    {% else %}
+      {{ komunikat("uwaga", "W katalogu " ~ edeklaracje.katalog ~ " nie ma pliku XML zeznania.") }}
+    {% endif %}
+    {% if not edeklaracje.odmowa %}
+    <h3>Dodaj plik XML zeznania</h3>
+    <form method="post" action="/podatki/edeklaracje/plik" hx-post="/podatki/edeklaracje/plik" hx-encoding="multipart/form-data" hx-target="#wynik-edeklaracji-plik" enctype="multipart/form-data">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ edeklaracje.token_wgrania }}">
+      <input type="hidden" name="rok" value="{{ rok }}">
+      <div class="pole">
+        <label for="plik-zeznania-xml">Plik XML (do {{ edeklaracje.limit_pliku }})</label>
+        <input type="file" id="plik-zeznania-xml" name="plik" accept=".xml,application/xml,text/xml" required>
+      </div>
+      <button type="submit">Dodaj plik</button>
+    </form>
+    <div id="wynik-edeklaracji-plik" aria-live="polite"></div>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

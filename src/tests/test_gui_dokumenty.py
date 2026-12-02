@@ -1,0 +1,711 @@
+"""Ekran „Rozliczenie miesiąca — Dokumenty" (b /, krok 1 z
+7) — drugi z pięciu ekranów procesu, zbudowany po Kontroli. Trzy sekcje,
+patrz docstring `gui/screens/dokumenty.py`:
+
+1. Bramka kroku 1 (`stan.kroki[0].problemy`) — informacyjna, bez mutacji,
+   ten sam wzorzec co Kontrola. Od: dokumenty rodzaju `wyciag_
+   bankowy`/`upo`/`inny` NIE generują tu problemu — sprawdzone poniżej,
+   nie założone.
+2. „Dokumenty leżące" — DWIE akcje rzeczywiste, każda dla jednego z dwóch
+   wzajemnie wykluczających się stanów (kolumna „Stan"): `ustaw_date`
+   (Brak daty) i `powiaz_dokument_z_encja`.
+3. „Możliwe duplikaty (nierozstrzygnięte)" — dwie akcje rzeczywiste:
+   `oznacz_duplikat`/`oznacz_nie_duplikat`, każda dowiedziona mutacyjnie
+   PRZEZ ZNIKNIĘCIE pary z listy po odświeżeniu (`gui.polecenia.
+   pobierz_nierozstrzygniete_duplikaty_okresu` czyta `uslugi.dokumenty.
+   nierozstrzygniete_duplikaty_okresu`, nie `mozliwe_duplikaty_okresu` —
+   patrz docstring adaptera w `gui/polecenia.py`)."""
+
+from __future__ import annotations
+
+import pytest
+
+pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
+pytestmark = pytest.mark.gui
+
+import sqlite3
+from datetime import date
+from decimal import Decimal
+
+import pytest
+from PySide6.QtWidgets import QDialog, QMessageBox
+
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.gui import polecenia
+from eliczydlo.gui.screens import dokumenty as ekran_modul
+from eliczydlo.gui.screens.dokumenty import EkranDokumenty
+from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.kpir import srodki_trwale
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+
+ROK = 2026
+OKRES = f"{ROK}-01"
+
+
+def _cfg(tmp_path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa Firma", "nip": NIP_TESTOWY},
+            "podatnik": {"imie": "Jan", "nazwisko": "Testowy"},
+            "dzialalnosc": {"data_rozpoczecia": date(ROK, 1, 1)},
+            "sciezki": {"eksport": "eksport", "baza_danych": "test.db"},
+            "ksef": {"srodowisko_domyslne": "test"},
+            "podatki": {},
+            "jpk": {},
+        },
+    )
+
+
+def _dodaj_lezacy_dokument(
+    conn: sqlite3.Connection,
+    *,
+    sciezka: str,
+    data_dokumentu: str | None = None,
+    rodzaj: str = "faktura_zakupu",
+) -> int:
+    """Dokument zarejestrowany, `encja_typ IS NULL` — leżący. `sciezka` i
+    `hash_sha256` różnicują wiersz (potrzebne, gdy test wstawia więcej niż
+    jeden, żeby drugi nie był bajt w bajt kopią pierwszego). `rodzaj`
+    domyślnie `faktura_zakupu` (jedna z dwóch wartości `_RODZAJE_
+    WYMAGAJACE_KSIEGOWANIA`) — testy dla `wyciag_bankowy`/`upo`/
+    `inny` podają go jawnie."""
+    kursor = conn.execute(
+        """
+        INSERT INTO dokument (rodzaj, numer_dokumentu, kontrahent_nip,
+                              data_dokumentu, hash_sha256, sciezka, zrodlo)
+        VALUES (?, 'FZ/2026/0001', '1111111111', ?, ?, ?, 'recznie')
+        """,
+        (rodzaj, data_dokumentu, f"hash-{sciezka}", sciezka),
+    )
+    conn.commit()
+    return int(kursor.lastrowid or 0)
+
+
+def _dodaj_srodek_trwaly(conn: sqlite3.Connection) -> int:
+    """Wiersz PRAWDZIWY w `srodek_trwaly` — od `powiaz_z_encja`
+    sprawdza istnienie encji naprawdę (`EncjaNieIstniejeError`,
+    `_TABELA_ENCJI["srodek_trwaly"] == "srodek_trwaly"`), więc testy
+    „Powiąż…" tej encji nie mogą już dłużej wskazywać zmyślonego id — to
+    właśnie złapała kontrola po: dwa testy niżej wołały
+    `encja_id=42`/`encja_id=7` bez zasianego wiersza. Zwraca RZECZYWISTY
+    `id` zamiast hardkodować liczbę — ten sam powód co `_dodaj_lezacy_
+    dokument` wyżej zwraca `lastrowid`, nie zakłada go."""
+    return srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Testowy środek trwały",
+        kst="491",
+        data_przyjecia=date(2026, 1, 1),
+        wartosc_poczatkowa=Decimal("1000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+
+
+def _dodaj_pare_duplikatu(
+    conn: sqlite3.Connection, *, data_dokumentu: str
+) -> tuple[int, int]:
+    """Dwa dokumenty leżące, TEN SAM numer i kontrahent (warunek
+    `mozliwe_duplikaty_okresu`), ale z RÓŻNĄ `kwota_brutto` — jednym z
+    siedmiu pól, które `porownaj_duplikat` naprawdę porównuje
+    (`_POLA_POROWNANIA_DUPLIKATU`). `sciezka`/`hash_sha256` też się
+    różnią (dwa realne wiersze, nie jeden wstawiony dwa razy), ale
+    `porownaj_duplikat` ich nie ogląda — fixture musi różnicować na
+    polu, które test faktycznie sprawdza, inaczej `roznice` wyszłoby
+    puste niezależnie od tego, czy porównanie działa."""
+    identyfikatory = []
+    for i, kwota in enumerate(("100.00", "150.00"), start=1):
+        kursor = conn.execute(
+            """
+            INSERT INTO dokument (rodzaj, numer_dokumentu, kontrahent_nip,
+                                  data_dokumentu, kwota_brutto, hash_sha256,
+                                  sciezka, zrodlo)
+            VALUES ('faktura_zakupu', 'FV/DUP/2026', '2222222222', ?, ?, ?, ?, 'recznie')
+            """,
+            (data_dokumentu, kwota, f"hash-dup-{i}", f"dup{i}.pdf"),
+        )
+        identyfikatory.append(int(kursor.lastrowid or 0))
+    conn.commit()
+    return identyfikatory[0], identyfikatory[1]
+
+
+# --- Adaptery (bez Qt) --------------------------------------------------
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+@pytest.fixture
+def kontekst() -> Kontekst:
+    return kontekst_testowy()
+
+
+def test_pobierz_dokumenty_lezace_zwraca_lezacy(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    _dodaj_lezacy_dokument(conn, sciezka="a.pdf", data_dokumentu=f"{OKRES}-10")
+
+    lezace = polecenia.pobierz_dokumenty_lezace(cfg, conn, kontekst=kontekst)
+
+    assert len(lezace) == 1
+    assert lezace[0].sciezka == "a.pdf"
+
+
+def test_pobierz_nierozstrzygniete_duplikaty_okresu_widzi_pare(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    _dodaj_pare_duplikatu(conn, data_dokumentu=f"{OKRES}-05")
+
+    duplikaty = polecenia.pobierz_nierozstrzygniete_duplikaty_okresu(
+        cfg, conn, OKRES, kontekst=kontekst
+    )
+
+    assert len(duplikaty) == 1
+
+
+def test_para_znika_po_oznaczeniu_duplikatu(tmp_path, conn, kontekst):
+    """Dowód mutacyjny na poziomie adaptera — dokładnie to, co uzasadnia
+    użycie `nierozstrzygniete_duplikaty_okresu` zamiast `mozliwe_
+    duplikaty_okresu`: para znika z listy PO rozstrzygnięciu, nie tylko
+    zapisuje się gdzieś niewidocznie."""
+    cfg = _cfg(tmp_path)
+    a_id, b_id = _dodaj_pare_duplikatu(conn, data_dokumentu=f"{OKRES}-05")
+    przed = polecenia.pobierz_nierozstrzygniete_duplikaty_okresu(
+        cfg, conn, OKRES, kontekst=kontekst
+    )
+    assert len(przed) == 1
+
+    polecenia.oznacz_dokument_duplikatem(cfg, conn, a_id, b_id, kontekst=kontekst)
+
+    po = polecenia.pobierz_nierozstrzygniete_duplikaty_okresu(
+        cfg, conn, OKRES, kontekst=kontekst
+    )
+    assert po == []
+
+
+def test_para_znika_po_oznaczeniu_roznych_dokumentow(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    a_id, b_id = _dodaj_pare_duplikatu(conn, data_dokumentu=f"{OKRES}-05")
+
+    polecenia.oznacz_dokumenty_rozne(cfg, conn, a_id, b_id, kontekst=kontekst)
+
+    po = polecenia.pobierz_nierozstrzygniete_duplikaty_okresu(
+        cfg, conn, OKRES, kontekst=kontekst
+    )
+    assert po == []
+
+
+def test_ustaw_date_dokumentu_ustawia_date(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    dokument_id = _dodaj_lezacy_dokument(conn, sciezka="b.pdf", data_dokumentu=None)
+
+    polecenia.ustaw_date_dokumentu(
+        cfg, conn, dokument_id, f"{OKRES}-12", kontekst=kontekst
+    )
+
+    lezace = polecenia.pobierz_dokumenty_lezace(cfg, conn, kontekst=kontekst)
+    assert lezace[0].data_dokumentu == f"{OKRES}-12"
+
+
+def test_porownaj_duplikat_dokumentow_pokazuje_roznice(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    a_id, b_id = _dodaj_pare_duplikatu(conn, data_dokumentu=f"{OKRES}-05")
+
+    porownanie = polecenia.porownaj_duplikat_dokumentow(cfg, conn, a_id, b_id, kontekst=kontekst)
+
+    assert "kwota_brutto" in porownanie.roznice
+    assert "numer_dokumentu" in porownanie.zgodne_pola
+
+
+# --- Ekran (przez wątek roboczy) ----------------------------------------
+
+
+def _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj=None):
+    cfg = _cfg(tmp_path)
+    sciezka_bazy = tmp_path / "test.db"
+
+    conn_setup = db.polacz(sciezka_bazy)
+    db.migruj(conn_setup)
+    oznacz_podmiot(conn_setup)
+    if przygotuj is not None:
+        przygotuj(conn_setup)
+    conn_setup.close()
+
+    watek = WatekBazy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    return cfg, watek, sciezka_bazy
+
+
+@pytest.fixture
+def watek_gotowy(qtbot, tmp_path, pomost_zadan):
+    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    yield cfg, watek, sciezka_bazy
+    watek.zatrzymaj()
+    watek.wait()
+
+
+def _pokaz_i_czekaj(qtbot, ekran) -> None:
+    ekran._pole_okres.setText(OKRES)
+    ekran._pokaz()
+    qtbot.waitUntil(lambda: ekran._stan is not None, timeout=5000)
+
+
+def test_bramka_krok1_pusta_gdy_brak_lezacych(qtbot, watek_gotowy, pomost_zadan):
+    cfg, watek, _ = watek_gotowy
+    ekran = EkranDokumenty(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    _pokaz_i_czekaj(qtbot, ekran)
+
+    assert ekran._tabela_problemow.rowCount() == 0
+    assert "nie znalazł" in ekran._werdykt.text().lower()
+
+
+def test_panele_lezace_i_duplikaty_puste_pokazuja_zdanie_nie_pusta_tabele(
+    qtbot, watek_gotowy, pomost_zadan
+):
+    """: pusta tabela wygląda tak samo w „nic do zrobienia" i
+    „coś nie działa" — dowód od strony właściciela czyta ZDANIE widoczne
+    w widoku, nie liczbę wierszy."""
+    cfg, watek, _ = watek_gotowy
+    ekran = EkranDokumenty(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    _pokaz_i_czekaj(qtbot, ekran)
+    qtbot.waitUntil(lambda: ekran._tabela_lezace.rowCount() == 0, timeout=5000)
+    qtbot.waitUntil(lambda: ekran._tabela_duplikaty.rowCount() == 0, timeout=5000)
+
+    tekst_lezace = ekran._etykieta_lezace.text()
+    assert tekst_lezace != ""
+    assert "brak" in tekst_lezace.lower()
+
+    tekst_duplikaty = ekran._etykieta_duplikaty.text()
+    assert tekst_duplikaty != ""
+    assert "brak" in tekst_duplikaty.lower()
+    assert OKRES in tekst_duplikaty
+
+
+def test_bramka_krok1_pokazuje_lezacy_dokument(qtbot, tmp_path, pomost_zadan):
+    cfg, watek, _ = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        lambda conn: _dodaj_lezacy_dokument(conn, sciezka="c.pdf", data_dokumentu=f"{OKRES}-10"),
+    )
+    try:
+        ekran = EkranDokumenty(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_czekaj(qtbot, ekran)
+
+        assert ekran._tabela_problemow.rowCount() == 1
+        assert "Dokumenty" in ekran._tabela_problemow.item(0, 3).text()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_panel_lezace_pokazuje_dokument_niezaleznie_od_okresu(
+    qtbot, tmp_path, pomost_zadan
+):
+    """`pobierz_dokumenty_lezace` nie przyjmuje okresu — dokument z INNEGO
+    miesiąca niż `OKRES` wciąż ma się pojawić w panelu „Leżące"."""
+    cfg, watek, _ = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        lambda conn: _dodaj_lezacy_dokument(conn, sciezka="d.pdf", data_dokumentu="2025-03-01"),
+    )
+    try:
+        ekran = EkranDokumenty(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_lezace.rowCount() == 1, timeout=5000)
+
+        assert ekran._tabela_lezace.item(0, 4).text() == "2025-03-01"
+        #: nie tylko pusty stan ma zdanie — niepusty też, żeby "1
+        # dokument" dało się odróżnić od "5 dokumentów" bez liczenia wierszy.
+        assert "1 dokument" in ekran._etykieta_lezace.text()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_ustawienie_daty_z_ekranu_mutuje_i_odswieza(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    cfg, watek, _ = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        lambda conn: _dodaj_lezacy_dokument(conn, sciezka="e.pdf", data_dokumentu=None),
+    )
+    try:
+        ekran = EkranDokumenty(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_lezace.rowCount() == 1, timeout=5000)
+        assert ekran._tabela_lezace.item(0, 4).text() == "brak daty"
+        assert ekran._tabela_lezace.item(0, 0).text() == "Brak daty"
+
+        ekran._tabela_lezace.selectRow(0)
+        qtbot.waitUntil(lambda: ekran._przycisk_ustaw_date.isEnabled(), timeout=5000)
+        # Dwa stany, dwie osobne bramki — dokument BEZ daty nie
+        # dostaje „Powiąż…", dopóki daty nie ma:
+        assert not ekran._przycisk_powiaz.isEnabled()
+
+        nowa_data = f"{OKRES}-20"
+        monkeypatch.setattr(
+            ekran_modul._UstawDateDialog,
+            "exec",
+            lambda self: QDialog.DialogCode.Accepted,
+        )
+        monkeypatch.setattr(
+            ekran_modul._UstawDateDialog, "data_dokumentu", lambda self: nowa_data
+        )
+
+        ekran._ustaw_date()
+        qtbot.waitUntil(
+            lambda: ekran._tabela_lezace.rowCount() == 1
+            and ekran._tabela_lezace.item(0, 4).text() == nowa_data,
+            timeout=5000,
+        )
+        # Dokument przeniósł się do DRUGIEGO stanu — dokładnie to, co
+        # pilnuje pokazać: ustawienie daty nie odblokowało niczego,
+        # tylko zmieniło, KTÓRY problem dokument teraz ma.
+        assert ekran._tabela_lezace.item(0, 0).text() == "Brak powiązania"
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_oznaczenie_duplikatu_z_ekranu_usuwa_pare_z_panelu(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """Dowód mutacyjny na poziomie ekranu, wzorem `_ustawienie_daty...`:
+    klik „To duplikat" -> po odświeżeniu para znika z tabeli (nie tylko
+    zapis w bazie, którego ekran by nie pokazał). Od `_oznacz_
+    duplikat` pyta o potwierdzenie — dialog
+    stubowany na Accepted, tak jak `_UstawDateDialog`/`_PowiazDialog`
+    wyżej w tym pliku."""
+    monkeypatch.setattr(
+        ekran_modul._PotwierdzDuplikatDialog,
+        "exec",
+        lambda self: QDialog.DialogCode.Accepted,
+    )
+    cfg, watek, _ = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        lambda conn: _dodaj_pare_duplikatu(conn, data_dokumentu=f"{OKRES}-05"),
+    )
+    try:
+        ekran = EkranDokumenty(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_duplikaty.rowCount() == 1, timeout=5000)
+        #: niepusty stan ma zdanie tak samo jak pusty.
+        assert "1 możliwy duplikat" in ekran._etykieta_duplikaty.text()
+
+        ekran._tabela_duplikaty.selectRow(0)
+        qtbot.waitUntil(lambda: ekran._przycisk_to_duplikat.isEnabled(), timeout=5000)
+
+        ekran._oznacz_duplikat()
+        qtbot.waitUntil(lambda: ekran._tabela_duplikaty.rowCount() == 0, timeout=5000)
+        # Zdanie odświeżyło się razem z tabelą — nie zostało po staremu.
+        assert "brak" in ekran._etykieta_duplikaty.text().lower()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_oznaczenie_duplikatu_odrzucone_w_dialogu_nie_zmienia_bazy(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """: samo pokazanie się dialogu nic nie mówi o tym, czy Anuluj
+    naprawdę zatrzymuje trwałe rozstrzygnięcie — sprawdzone od strony
+    właściciela wprost w bazie (`rozstrzygniecie_duplikatu` pusta) i na
+    panelu (para nadal widoczna), nie tylko brakiem wyjątku."""
+    monkeypatch.setattr(
+        ekran_modul._PotwierdzDuplikatDialog,
+        "exec",
+        lambda self: QDialog.DialogCode.Rejected,
+    )
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        lambda conn: _dodaj_pare_duplikatu(conn, data_dokumentu=f"{OKRES}-05"),
+    )
+    try:
+        ekran = EkranDokumenty(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_duplikaty.rowCount() == 1, timeout=5000)
+
+        ekran._tabela_duplikaty.selectRow(0)
+        qtbot.waitUntil(lambda: ekran._przycisk_to_duplikat.isEnabled(), timeout=5000)
+
+        ekran._oznacz_duplikat()
+        # Brak zlecenia do wątku, jeśli Anuluj naprawdę zatrzymuje
+        # mutację — nie ma na co czekać sygnałem; qtbot.wait daje czas
+        # ewentualnemu (błędnemu) zleceniu, które przeszłoby mimo odmowy.
+        qtbot.wait(200)
+
+        assert ekran._tabela_duplikaty.rowCount() == 1
+
+        polaczenie = db.polacz(sciezka_bazy)
+        try:
+            (liczba,) = polaczenie.execute(
+                "SELECT count(*) FROM rozstrzygniecie_duplikatu"
+            ).fetchone()
+        finally:
+            polaczenie.close()
+        assert liczba == 0
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_porownaj_z_ekranu_pokazuje_okno_z_roznicami(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    cfg, watek, _ = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        lambda conn: _dodaj_pare_duplikatu(conn, data_dokumentu=f"{OKRES}-05"),
+    )
+    try:
+        ekran = EkranDokumenty(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_duplikaty.rowCount() == 1, timeout=5000)
+
+        ekran._tabela_duplikaty.selectRow(0)
+        qtbot.waitUntil(lambda: ekran._przycisk_porownaj.isEnabled(), timeout=5000)
+
+        wolania = []
+        monkeypatch.setattr(
+            QMessageBox,
+            "information",
+            lambda *a, **k: wolania.append(a) or QMessageBox.StandardButton.Ok,
+        )
+        ekran._porownaj()
+        qtbot.waitUntil(lambda: len(wolania) == 1, timeout=5000)
+        assert "kwota_brutto" in wolania[0][2]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_podmiot_zmieniony_czysci_widok(qtbot, tmp_path, pomost_zadan):
+    cfg, watek, _ = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        lambda conn: _dodaj_lezacy_dokument(conn, sciezka="f.pdf", data_dokumentu=f"{OKRES}-10"),
+    )
+    try:
+        ekran = EkranDokumenty(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_lezace.rowCount() == 1, timeout=5000)
+
+        ekran._podmiot_zmieniony(NIP_TESTOWY)
+
+        assert ekran._stan is None
+        assert ekran._tabela_problemow.rowCount() == 0
+        assert ekran._tabela_lezace.rowCount() == 0
+        assert ekran._tabela_duplikaty.rowCount() == 0
+        assert ekran._werdykt.text() == ""
+        assert not ekran._przycisk_ustaw_date.isEnabled()
+        assert not ekran._przycisk_powiaz.isEnabled()
+        #: zdanie stanu pustego wolno pokazać wyłącznie o danych, które
+        # NAPRAWDĘ wróciły puste — przy zmianie podmiotu dane jeszcze nie
+        # przyszły, więc obie etykiety mają być puste, nie „Brak dokumentów
+        # leżących"/„Brak możliwych duplikatów".
+        assert ekran._etykieta_lezace.text() == ""
+        assert ekran._etykieta_duplikaty.text() == ""
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_podmiot_zmieniony_w_trakcie_zlecenia_zdejmuje_zaslone(
+    qtbot, watek_gotowy, pomost_zadan
+):
+    """`_pokaz` podnosi `_zaslona` SYNCHRONICZNIE
+    (`_ustaw_zajety(True)`), zanim odpowiedź wątku bazy w ogóle wróci.
+    Gdy właściciel przełączy podmiot W TEJ CHWILI, zlecenie w locie
+    NIGDY nie trafi z powrotem do tego ekranu — `_kontekst.przyjmij`
+    odrzuci je jako zaległe z opuszczonego podmiotu — więc
+    `_ustaw_zajety(False)` z `_wynik_gotowy`/`_blad` się nie wykona. Bez
+    jawnego zdjęcia zasłony w `_podmiot_zmieniony` ekran zostaje
+    zablokowany „Wczytywaniem danych…” NA STAŁE. Ten sam wzorzec i ta
+    sama naprawa co `EkranBank` (`test_gui_bank.py`).
+
+    MUTACJA-DOWOD: usunięcie `self._zaslona.ukryj` z
+    `EkranDokumenty._podmiot_zmieniony` czerwieni ostatnią asercję —
+    zasłona zostaje widoczna."""
+    cfg, watek, _ = watek_gotowy
+    ekran = EkranDokumenty(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    ekran._pole_okres.setText(OKRES)
+    ekran._pokaz()
+    assert ekran._zaslona.isVisibleTo(ekran), (
+        "zlecenie w locie ma podnieść zasłonę"
+    )
+
+    ekran._podmiot_zmieniony(NIP_TESTOWY)
+
+    assert not ekran._zaslona.isVisibleTo(ekran), (
+        "przełączenie podmiotu w trakcie zlecenia zostawiło zasłonę na "
+        "stałe — zaległa odpowiedź nigdy nie wróci do tego ekranu"
+    )
+
+
+# --- Powiązanie z encją ---------------------------
+
+
+def test_powiaz_dokument_z_encja_zapisuje_powiazanie(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    dokument_id = _dodaj_lezacy_dokument(
+        conn, sciezka="g.pdf", data_dokumentu=f"{OKRES}-10"
+    )
+    #: encja MUSI istnieć naprawdę od (`EncjaNieIstniejeError`) —
+    # id zmyślony (dawniej 42) odpada, zasiewamy prawdziwy wiersz.
+    srodek_id = _dodaj_srodek_trwaly(conn)
+
+    polecenia.powiaz_dokument_z_encja(
+        cfg, conn, dokument_id, encja_typ="srodek_trwaly", encja_id=srodek_id, kontekst=kontekst
+    )
+
+    wiersz = conn.execute(
+        "SELECT encja_typ, encja_id FROM dokument WHERE id = ?", (dokument_id,)
+    ).fetchone()
+    assert wiersz[0] == "srodek_trwaly"
+    assert wiersz[1] == srodek_id
+    # Dokument powiązany znika z leżących, bez powtórnego wołania:
+    lezace = polecenia.pobierz_dokumenty_lezace(cfg, conn, kontekst=kontekst)
+    assert lezace == []
+
+
+def test_powiaz_dokument_z_encja_nieznanego_dokumentu_przechodzi_przez_wrapper_bez_zmian(
+    tmp_path, conn, kontekst
+):
+    """`ValueError` przechodzi przez
+    `polecenia.powiaz_dokument_z_encja` NIEZMIENIONY."""
+    cfg = _cfg(tmp_path)
+    with pytest.raises(ValueError, match="Nie ma dokumentu"):
+        polecenia.powiaz_dokument_z_encja(
+            cfg, conn, 999999, encja_typ="faktura_zakupu", encja_id=1, kontekst=kontekst
+        )
+
+
+@pytest.mark.parametrize("rodzaj", ["wyciag_bankowy", "upo", "inny"])
+def test_bramka_krok1_pomija_dokument_rodzaju_niewymagajacego_ksiegowania(
+    qtbot, tmp_path, pomost_zadan, rodzaj
+):
+    """ (za `test_uslugi_rozliczenie.py::test_dokument_rodzaju_bez_
+    ksiegowania_nie_blokuje_zamkniecia`, ta sama sprawa zmierzona z
+    poziomu TEGO ekranu, nie tylko warstwy usług): dokument rodzaju spoza
+    `{'faktura_sprzedazy', 'faktura_zakupu'}` leży bez księgowania, ale
+    sekcja „Kontrola kroku 1" o nim milczy — bo `_RODZAJE_WYMAGAJACE_
+    KSIEGOWANIA` w `uslugi.rozliczenie` go nie obejmuje. Dokument nadal
+    widoczny w sekcji „Leżące" (rejestr, nie bramka) — to NIE jest
+    dokument znikający po cichu, tylko dokument, który nigdy nie blokował."""
+    cfg, watek, _ = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        lambda conn: _dodaj_lezacy_dokument(
+            conn, sciezka=f"h-{rodzaj}.pdf", data_dokumentu=f"{OKRES}-10", rodzaj=rodzaj
+        ),
+    )
+    try:
+        ekran = EkranDokumenty(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_lezace.rowCount() == 1, timeout=5000)
+
+        assert ekran._tabela_problemow.rowCount() == 0
+        assert "nie znalazł" in ekran._werdykt.text().lower()
+        assert ekran._tabela_lezace.item(0, 1).text() == rodzaj
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_powiazanie_z_ekranu_mutuje_i_odswieza(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """Dowód mutacyjny na poziomie ekranu, druga akcja
+    klik „Powiąż…" na dokumencie z datą (stan „Brak powiązania")
+    -> ekran woła `polecenia.powiaz_dokument_z_encja` przez wątek
+    roboczy -> dokument znika z „Leżących" po odświeżeniu."""
+    #: `encja_id` MUSI wskazywać wiersz, który naprawdę istnieje od
+    # (`EncjaNieIstniejeError`) — id zmyślony (dawniej 7) odpada.
+    # `przygotuj` biegnie na wątku roboczym PRZED jego startem, więc
+    # rzeczywisty `id` łapiemy przez zamknięcie (`_srodek_id_pojemnik`),
+    # nie zgadujemy go z kolejności autoinkrementu.
+    _srodek_id_pojemnik: list[int] = []
+
+    def _przygotuj(conn: sqlite3.Connection) -> None:
+        _dodaj_lezacy_dokument(conn, sciezka="i.pdf", data_dokumentu=f"{OKRES}-10")
+        _srodek_id_pojemnik.append(_dodaj_srodek_trwaly(conn))
+
+    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path, _przygotuj)
+    srodek_id = _srodek_id_pojemnik[0]
+    try:
+        ekran = EkranDokumenty(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_lezace.rowCount() == 1, timeout=5000)
+        assert ekran._tabela_lezace.item(0, 0).text() == "Brak powiązania"
+
+        ekran._tabela_lezace.selectRow(0)
+        qtbot.waitUntil(lambda: ekran._przycisk_powiaz.isEnabled(), timeout=5000)
+        # Dwa stany, dwie osobne bramki — dokument Z datą nie dostaje
+        # „Ustaw datę…":
+        assert not ekran._przycisk_ustaw_date.isEnabled()
+
+        monkeypatch.setattr(
+            ekran_modul._PowiazDialog, "exec", lambda self: QDialog.DialogCode.Accepted
+        )
+        monkeypatch.setattr(
+            ekran_modul._PowiazDialog, "encja_typ", lambda self: "srodek_trwaly"
+        )
+        monkeypatch.setattr(ekran_modul._PowiazDialog, "encja_id", lambda self: srodek_id)
+
+        ekran._powiaz()
+        qtbot.waitUntil(lambda: ekran._tabela_lezace.rowCount() == 0, timeout=5000)
+
+        conn_sprawdz = db.polacz(sciezka_bazy)
+        wiersz = conn_sprawdz.execute(
+            "SELECT encja_typ, encja_id FROM dokument WHERE sciezka = ?", ("i.pdf",)
+        ).fetchone()
+        conn_sprawdz.close()
+        assert wiersz[0] == "srodek_trwaly"
+        assert wiersz[1] == srodek_id
+    finally:
+        watek.zatrzymaj()
+        watek.wait()

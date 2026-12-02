@@ -1,0 +1,102 @@
+"""`rozliczenie status` z wiersza poleceń (V-11).
+
+Jedyna droga, żeby PRZED kliknięciem w oknie zobaczyć powód, dla którego
+`uslugi.rozliczenie.waliduj_gotowosc_miesiaca` / `waliduj_gotowosc_wysylki`
+odmówi zamknięcia miesiąca albo wysyłki JPK_V7M. Polecenie jest czystym
+ODCZYTEM — testy pilnują też, że nie zostawia śladu w dzienniku zdarzeń
+(`uslugi.rozliczenie` nie otwiera `core.transakcja.transakcja`).
+
+Testy jadą przez `main(argv)`, tą samą drogą co właściciel — wzorzec z
+`test_cli_jpk_st.py`."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.__main__ import main
+from eliczydlo.core import db
+from tests.conftest import NIP_TESTOWY
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    (tmp_path / "dane").mkdir()
+    (tmp_path / "config.toml").write_text(
+        f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\nforma_prawna = "jdg"\n'
+        "[podatnik]\n"
+        'imie = "Jan"\nnazwisko = "Kowalski"\n'
+        'data_urodzenia = "1990-01-01"\nemail = "test@example.com"\n'
+        "[dzialalnosc]\ndata_rozpoczecia = 2026-07-14\n"
+        '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
+        'biezace = "biezace"\n'
+        # BEZ "xsd": Konfiguracja.sciezka("xsd") ma domyślną wartość (spakowany katalog schem), a ten test jej nie nadpisuje.
+        '[jpk]\nkod_urzedu_skarbowego = "0202"\n',
+        encoding="utf-8",
+    )
+    return tmp_path
+
+
+def _uruchom(repo: Path, *argv: str) -> int:
+    return main(["--config", str(repo / "config.toml"), *argv])
+
+
+def _liczba_wpisow_dziennika(repo: Path) -> int:
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        return conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen").fetchone()[0]
+    finally:
+        conn.close()
+
+
+def test_miesiac_bez_problemow_konczy_sie_zerem(repo, capsys):
+    """Baza świeżo zmigrowana (przez samo polecenie) nie ma żadnego
+    dokumentu ani faktury — nic nie może blokować."""
+    assert _uruchom(repo, "rozliczenie", "status", "--okres", "2026-08") == 0
+
+    wydruk = capsys.readouterr().out
+    assert "Stan rozliczenia miesiąca 2026-08" in wydruk
+    assert "Blokują zamknięcie miesiąca (0)" in wydruk
+    assert "Blokują wysyłkę deklaracji (0)" in wydruk
+    assert "Można zamknąć miesiąc: TAK" in wydruk
+
+
+def test_dokument_leżący_bez_ksiegowania_blokuje_obie_kategorie(repo, capsys):
+    """Dowód zarejestrowany, a nigdzie niezaksięgowany, blokuje I
+    zamknięcie miesiąca, I wysyłkę JPK_V7M — `uslugi.rozliczenie
+    ._problemy_dokumenty` ustawia `blokuje_zamkniecie=blokuje_wysylke=True`
+    dla tej kategorii. Wydruk ma pokazać go w OBU listach, nie tylko w
+    jednej."""
+    dowod = repo / "dowod.pdf"
+    dowod.write_bytes(b"tresc-dowodu")
+    assert (
+        _uruchom(
+            repo,
+            "dokumenty",
+            "dodaj",
+            str(dowod),
+            "--rodzaj",
+            "faktura_zakupu",
+            "--data",
+            "2026-08-15",
+        )
+        == 0
+    )
+    capsys.readouterr()  # wyczyść wydruk polecenia `dokumenty dodaj`
+
+    assert _uruchom(repo, "rozliczenie", "status", "--okres", "2026-08") == 1
+
+    wydruk = capsys.readouterr().out
+    assert "Blokują zamknięcie miesiąca (1)" in wydruk
+    assert "Blokują wysyłkę deklaracji (1)" in wydruk
+    assert "niezaksięgowany" in wydruk
+    assert "Można zamknąć miesiąc: NIE" in wydruk
+
+
+def test_status_nie_zostawia_wpisu_w_dzienniku(repo):
+    """`rozliczenie status` jest czystym odczytem (docstring modułu
+    `uslugi.rozliczenie`, rozdział „Czego tu NIE ma") — nie wolno mu
+    zaśmiecać dziennika zdarzeń wpisem „obejrzano stan miesiąca"."""
+    _uruchom(repo, "rozliczenie", "status", "--okres", "2026-08")
+    assert _liczba_wpisow_dziennika(repo) == 0

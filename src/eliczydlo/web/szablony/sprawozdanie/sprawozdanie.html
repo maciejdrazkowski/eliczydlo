@@ -1,0 +1,45 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import tabela, komunikat, przycisk_pobrania, plakietka with context %}
+{% block tytul %}Sprawozdanie finansowe{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
+{% block podtytul %}<p class="podtytul">Bilans i rachunek zysków i strat na podstawie ksiąg{% if okres %} — okres obrotowy: {{ okres }}{% endif %}.</p>{% endblock %}
+{% block tresc %}
+{{ komunikat("info", "To NIE jest e-Sprawozdanie w strukturze logicznej Ministerstwa Finansów — takiego pliku program nie wytwarza.") }}
+{% if not okres %}
+<section aria-labelledby="naglowek-brak">
+  <div class="karta-naglowek"><h2 id="naglowek-brak">Brak okresu obrotowego</h2></div>
+  {{ komunikat("uwaga", "Nie ma żadnego okresu obrotowego, więc nie ma czego sporządzić. Okres zakłada polecenie `ksiegi okres otworz` (wiersz poleceń programu, poza stroną).") }}
+</section>
+{% else %}
+<p class="przytlumiony">{{ polityka }}</p>
+<div class="siatka-2-rowne">
+  <section aria-labelledby="naglowek-aktywa">
+    <div class="karta-naglowek"><h2 id="naglowek-aktywa">Aktywa</h2></div>
+    {{ tabela(kolumny, aktywa, "Brak pozycji.") }}
+  </section>
+  <section aria-labelledby="naglowek-pasywa">
+    <div class="karta-naglowek"><h2 id="naglowek-pasywa">Pasywa</h2></div>
+    {{ tabela(kolumny, pasywa, "Brak pozycji.") }}
+  </section>
+</div>
+<section aria-labelledby="naglowek-rzis">
+  <div class="karta-naglowek">
+    <h2 id="naglowek-rzis">Rachunek zysków i strat</h2>
+    {% if zgadza_sie %}{{ plakietka("ok", "aktywa = pasywa") }}{% else %}{{ plakietka("blad", "nie domyka się") }}{% endif %}
+  </div>
+  {{ tabela(kolumny, rzis, "Brak pozycji.") }}
+  <p class="kwota-duza">{{ wynik }}</p>
+  <p>{{ sumy }}</p>
+  {% if zgadza_sie %}
+  {{ komunikat("ok", "Aktywa = pasywa — sprawozdanie się domyka.") }}
+  {% else %}
+  {{ komunikat("blad", "Sprawozdanie SIĘ NIE DOMYKA. To nie jest stan do poprawienia wpisem: albo kwota trafiła do ksiąg z pominięciem zatwierdzenia dekretu, albo plik mapowania konto → pozycja jest niepełny. Więcej szczegółów pokaże wiersz poleceń programu.") }}
+  {% endif %}
+</section>
+<section aria-labelledby="naglowek-wydruk">
+  <div class="karta-naglowek"><h2 id="naglowek-wydruk"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plik"/></svg>Wydruk</h2></div>
+  <p class="przytlumiony">Wydruk liczy sprawozdanie od nowa, zapisuje plik w dokumentach bieżących roku (nadpisuje poprzedni wydruk tego okresu, ślad w dzienniku zdarzeń) i pobiera go.</p>
+  {{ przycisk_pobrania("/sprawozdanie/eksport", token_eksportu, "Eksportuj sprawozdanie") }}
+</section>
+{% endif %}
+{% endblock %}

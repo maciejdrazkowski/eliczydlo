@@ -1,0 +1,399 @@
+"""Brama rodzaju księgi w wierszu poleceń.
+
+Błąd wyglądał tak: `eliczydlo --config <spółka> kpir
+remanent --spis-pusty` kończyło się kodem 0 i pisało pozycję 1 KPiR do
+bazy spółki z o.o. Program pisał do księgi, której ten podmiot nie
+prowadzi, i meldował sukces — a okno takiej pozycji w
+nawigacji spółce w ogóle nie pokazuje (`gui.okno_glowne.grupy_nawigacji`,
+tabela).
+
+Testy jadą przez `main(argv)`, czyli tą samą drogą, którą uruchamia
+właściciel, i mierzą trzy rzeczy naraz: kod wyjścia niezerowy, zdanie z
+instrukcją (zasada programu) zamiast traceback, i BAZĘ — po odmowie ma w
+niej nie być ani jednego wiersza, bo odmowa pada przed `_otworz_baze`.
+
+MUTACJA-DOWOD — cel: gałąź `else: pod_brama = args
+.kpir_polecenie is not None` w dyspozytorze `eliczydlo/__main__.py`,
+zwężona do `args.kpir_polecenie not in (None, "remanent")`, czyli
+zdjęcie bramki z JEDNEGO polecenia — tego z opisanego błędu. Mutacja
+zastosowana: czerwieni się
+`test_znalezisko_23_remanent_na_spolce_odmawia_i_nie_pisze_do_bazy`
+(kod 0 i wiersz w `kpir_wpis`) i przypadek `[kpir remanent --rok]`
+listy `_POLECENIA_KPIR`; reszta pliku zostaje zielona — pozostałe
+polecenia toru KPiR, cały tor `ksiegi` (osobna bramka) i polecenia
+świadomie poza bramą. Mutacja cofnięta: bieg zielony.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.__main__ import main
+from eliczydlo.core import db
+from eliczydlo.uslugi import inicjacja
+from tests.conftest import NIP_TESTOWY, kontekst_testowy
+
+_START = date(2027, 1, 1)
+
+#: Polecenia toru KPiR — spółka ma dostać na każdym odmowę. Lista jest
+#: PEŁNA listą podpoleceń pod bramą; polecenia świadomie poza bramą
+#: mierzy `test_poza_brama_*` niżej.
+_POLECENIA_KPIR: tuple[tuple[str, ...], ...] = (
+    ("kpir", "remanent", "--rok", "2027", "--data", "2027-01-01",
+     "--wartosc", "0", "--spis-pusty"),
+    ("kpir", "zaksieguj", "przychod", "--rok", "2027", "--miesiac", "2027-01",
+     "--data", "2027-01-10", "--nip", "1111111111", "--nazwa", "Kontrahent",
+     "--opis", "usługa", "--kwota", "1000.00"),
+    ("kpir", "zaksieguj", "zakup-zagraniczny", "--numer", "DA-0010",
+     "--dostawca", "Dostawca Alfa Ireland", "--kraj", "IE", "--nr-vat", "IE1234567FA",
+     "--data-wystawienia", "2027-01-10", "--data-zaplaty", "2027-01-10",
+     "--waluta", "PLN", "--netto", "100.00"),
+    ("kpir", "zamknij", "--okres", "2027-01"),
+    ("kpir", "status", "--rok", "2027"),
+    ("kpir", "remanent-koncowy", "--rok", "2027", "--data", "2027-12-31",
+     "--wartosc", "0", "--spis-pusty"),
+    ("kpir", "zamknij-rok", "--rok", "2027"),
+    ("kpir", "eksportuj", "remanenty"),
+    ("kpir", "eksportuj", "zamkniecia"),
+    ("kpir", "wydruk", "--rok", "2027"),
+    # Granica biegnie WEWNĄTRZ `srodek-trwaly` (i wewnątrz grupy
+    # `srodki-trwale`, która od jest tą samą drogą — decyzja
+    #). Zbycie zapisuje skutki w KPiR i wyłącza je z podstawy składki
+    # zdrowotnej PRZEDSIĘBIORCY, a tor bilansowy nie ma odpowiednika tej
+    # czynności — nie ma czego zawołać, więc odmowa jest tu jedyną
+    # prawdziwą odpowiedzią.
+    #
+    # `odpis` z tej listy WYSZEDŁ w paczce: nie jest już odmową, tylko
+    # rozgałęzieniem (spółka księguje ratę bilansową dekretem). Dowodzi
+    # tego para testów w `test_cli_srodki_trwale.py` — spółka dostaje
+    # dekret i ZERO wierszy KPiR, jednoosobowa działalność odwrotnie.
+    ("kpir", "srodek-trwaly", "zbycie", "--id", "1", "--data", "2027-06-30",
+     "--przyczyna", "S", "--dokument", "FV/2027/9"),
+    ("srodki-trwale", "zbycie", "--id", "1", "--data", "2027-06-30",
+     "--przyczyna", "S", "--dokument", "FV/2027/9"),
+    ("podatki", "zaliczka", "--miesiac", "2027-01"),
+    ("podatki", "pit36l", "--rok", "2027"),
+    ("podatki", "pit36", "--rok", "2027"),
+    ("podatki", "danina-solidarnosciowa", "--rok", "2027"),
+    ("podatki", "skladka-roczna", "--rok-skladkowy", "2027"),
+    ("podatki", "profil", "pokaz"),
+    ("podatki", "profil", "zapisz", "--od", "2027-01-01",
+     "--forma-opodatkowania", "liniowy", "--status-vat", "czynny",
+     "--czestotliwosc-jpk", "miesieczna", "--kod-urzedu-skarbowego", "0202",
+     "--nazwa-urzedu", "US", "--adres-urzedu", "ul. Testowa 1"),
+    ("jpk", "pkpir", "--rok", "2027"),
+)
+
+#: Polecenia toru ksiąg rachunkowych — jednoosobowa działalność ma
+#: dostać na każdym odmowę. Cała grupa `ksiegi` jest pod bramą, bez
+#: wyjątku, więc lista wymienia po jednym podpoleceniu z każdej gałęzi
+#: dyspozytora.
+_POLECENIA_KSIEGI: tuple[tuple[str, ...], ...] = (
+    ("ksiegi", "okres", "otworz", "--nazwa", "2027",
+     "--od", "2027-01-01", "--do", "2027-12-31"),
+    ("ksiegi", "okres", "lista"),
+    ("ksiegi", "konto", "zasiej", "--od", "2027-01-01"),
+    ("ksiegi", "konto", "lista"),
+    ("ksiegi", "dekret", "lista", "--okres", "1"),
+    ("ksiegi", "bilans-otwarcia", "--okres", "1",
+     "--pozycja", "130:Wn:5000,00", "--pozycja", "800:Ma:5000,00"),
+    ("ksiegi", "amortyzacja", "plan", "--srodek", "1"),
+    ("ksiegi", "obroty", "--okres", "1"),
+    ("ksiegi", "ksiega", "--okres", "1", "--konto", "130"),
+)
+
+
+def _podmiot(katalog: Path, forma: str) -> inicjacja.WynikZalozenia:
+    """Podmiot założony PROCEDURĄ startu, nie ręcznie sklejonym
+    `config.toml`: brama pyta `cfg.rodzaj_ksiegi`, a ten wyprowadza się z
+    `forma_prawna`, którą wpisuje właśnie procedura."""
+    return inicjacja.zaloz_podmiot(
+        katalog,
+        kontekst=kontekst_testowy(f"założenie podmiotu {forma}"),
+        nip=NIP_TESTOWY,
+        nazwa="Testowy Podmiot",
+        data_rozpoczecia=_START,
+        forma_prawna=forma,
+    )
+
+
+@pytest.fixture
+def spolka(tmp_path: Path) -> inicjacja.WynikZalozenia:
+    return _podmiot(tmp_path / "spolka", "sp_zoo")
+
+
+@pytest.fixture
+def jdg(tmp_path: Path) -> inicjacja.WynikZalozenia:
+    return _podmiot(tmp_path / "jdg", "jdg")
+
+
+def _licz(sciezka_bazy: Path, tabela: str) -> int:
+    """Wierszy w tabeli — bez migracji, na bazie taką, jaką zostawiło
+    polecenie. `sqlite3.connect` sam by plik STWORZYŁ, więc brak pliku
+    jest tu odpowiedzią, a nie awarią odczytu."""
+    if not sciezka_bazy.exists():
+        return 0
+    conn: sqlite3.Connection = db.polacz(sciezka_bazy)
+    try:
+        return int(conn.execute(f"SELECT COUNT(*) FROM {tabela}").fetchone()[0])
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------------
+# Polecenie z opisanego błędu
+# ---------------------------------------------------------------------
+
+
+def test_znalezisko_23_remanent_na_spolce_odmawia_i_nie_pisze_do_bazy(
+    spolka: inicjacja.WynikZalozenia, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Dokładnie to polecenie, które opisany błąd wymienia z nazwy.
+
+    Sam kod wyjścia nie wystarcza: usterką było, że w bazie spółki
+    POWSTAWAŁA pozycja 1 KPiR. Test pyta więc bazę, a nie tylko wydruk —
+    bramka, która odmawia PO zapisie, przeszłaby asercję kodu wyjścia i
+    zostawiła usterkę na miejscu."""
+    przed = _licz(spolka.sciezka_bazy, "kpir_wpis")
+    assert przed == 0
+
+    kod = main([
+        "--config", str(spolka.plik_config),
+        "kpir", "remanent", "--rok", "2027", "--data", "2027-01-01",
+        "--wartosc", "0", "--spis-pusty",
+    ])
+
+    assert kod != 0
+    assert _licz(spolka.sciezka_bazy, "kpir_wpis") == 0
+    wydruk = capsys.readouterr().out
+    assert "ksiegi_handlowe" in wydruk
+    assert "CO ZROBIĆ" in wydruk
+    assert "Traceback" not in wydruk
+
+
+def test_odmowa_ksiag_na_jdg_nie_otwiera_okresu_obrotowego(
+    jdg: inicjacja.WynikZalozenia, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Lustro tego błędu po drugiej stronie: polecenie ZAPISUJĄCE z toru
+    ksiąg rachunkowych na jednoosobowej działalności. Ta strona nie była
+    zepsuta w bazie (dekretacja miała już `wymagaj_ksiegi_handlowe`), ale
+    okres obrotowy zakładało `uslugi.ksiegi` bez żadnego pytania o formę
+    — i to jest ten wiersz, którego po odmowie ma nie być."""
+    kod = main([
+        "--config", str(jdg.plik_config),
+        "ksiegi", "okres", "otworz", "--nazwa", "2027",
+        "--od", "2027-01-01", "--do", "2027-12-31",
+    ])
+
+    assert kod != 0
+    assert _licz(jdg.sciezka_bazy, "okres_obrotowy") == 0
+    wydruk = capsys.readouterr().out
+    assert "kpir" in wydruk
+    assert "CO ZROBIĆ" in wydruk
+    assert "Traceback" not in wydruk
+
+
+# ---------------------------------------------------------------------
+# Para na każdą zbramkowaną grupę
+# ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("polecenie", _POLECENIA_KPIR, ids=lambda p: " ".join(p[:3]))
+def test_spolka_dostaje_odmowe_na_torze_kpir(
+    spolka: inicjacja.WynikZalozenia,
+    polecenie: tuple[str, ...],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Każde podpolecenie toru KPiR odmawia spółce — kodem niezerowym i
+    zdaniem, które mówi CZYM ten podmiot jest i co zrobić zamiast."""
+    kod = main(["--config", str(spolka.plik_config), *polecenie])
+
+    assert kod != 0
+    wydruk = capsys.readouterr().out
+    assert "sp_zoo" in wydruk
+    assert "CO ZROBIĆ" in wydruk
+    assert "Traceback" not in wydruk
+
+
+@pytest.mark.parametrize("polecenie", _POLECENIA_KSIEGI, ids=lambda p: " ".join(p[:3]))
+def test_jdg_dostaje_odmowe_na_torze_ksiag(
+    jdg: inicjacja.WynikZalozenia,
+    polecenie: tuple[str, ...],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    kod = main(["--config", str(jdg.plik_config), *polecenie])
+
+    assert kod != 0
+    wydruk = capsys.readouterr().out
+    assert "jdg" in wydruk
+    assert "CO ZROBIĆ" in wydruk
+    assert "Traceback" not in wydruk
+
+
+# ---------------------------------------------------------------------
+# Świadomie POZA bramą
+# ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "polecenie",
+    [
+        # Ewidencja środków trwałych jest JEDNA dla obu form — spółka
+        # wprowadza do niej majątek tym poleceniem, żeby mieć co
+        # amortyzować bilansowo (`test_cli_ksiegi_amortyzacja.py`).
+        ("kpir", "srodek-trwaly", "lista"),
+        ("kpir", "srodek-trwaly", "przyjmij", "--nazwa", "Serwer",
+         "--kst", "491", "--data", "2027-01-15", "--wartosc", "12000.00",
+         "--stawka", "0.20"),
+        ("kpir", "eksportuj", "srodki-trwale"),
+        # Grupa `srodki-trwale` — ta sama ewidencja pod
+        # nazwą, która nie mówi spółce nieprawdy o jej księdze.
+        ("srodki-trwale", "lista"),
+        ("srodki-trwale", "przyjmij", "--nazwa", "Serwer",
+         "--kst", "491", "--data", "2027-01-15", "--wartosc", "12000.00",
+         "--stawka", "0.20"),
+        ("srodki-trwale", "eksportuj"),
+        # Wpłaty obejmują VAT (`podatki.wplaty.RODZAJE`), a VAT płacą obie
+        # formy.
+        ("podatki", "wplata", "lista"),
+        # Almanach przepisów — nie mówi nic o TYM podmiocie.
+        ("podatki", "reguly"),
+        # Proces miesięczny jest JEDEN dla obu form od 
+        #: `uslugi.rozliczenie.stan_miesiaca` rozgałęzia
+        # się w środku i liczy spółce jej własne siedem kroków, a nie
+        # PIT-36L ze składką zdrowotną przedsiębiorcy. Wcześniej
+        # stała tu odmowa i to ona była defektem:
+        # odpowiadała o kroku 6 z siedmiu, milcząc o pozostałych
+        # sześciu.
+        ("rozliczenie", "status", "--okres", "2027-01"),
+    ],
+    ids=lambda p: " ".join(p),
+)
+def test_poza_brama_spolka_przechodzi(
+    spolka: inicjacja.WynikZalozenia,
+    polecenie: tuple[str, ...],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Brama nie wolno jej rozlać na polecenia wspólne obu formom.
+
+    Asercja idzie po TREŚCI odmowy, nie po samym kodzie wyjścia:
+    `podatki reguly` kończy się jedynką, gdy zestaw reguł na dziś jest
+    niepełny, i to jest jego normalna odpowiedź, nie bramka."""
+    main(["--config", str(spolka.plik_config), *polecenie])
+
+    wydruk = capsys.readouterr().out
+    assert "a nie podatkową księgę przychodów i rozchodów" not in wydruk
+
+
+def test_sama_grupa_bez_podpolecenia_wypisuje_pomoc(
+    spolka: inicjacja.WynikZalozenia, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`eliczydlo kpir` bez podpolecenia nie jest poleceniem, więc nie
+    ma czego odmawiać — dyspozytor spada na `parser.print_help` i
+    kończy zerem. Bramka zwracająca tu odmowę zamieniłaby pomoc w błąd."""
+    assert main(["--config", str(spolka.plik_config), "kpir"]) == 0
+    assert "usage: eliczydlo" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------------
+# Literówka w `forma_prawna` — cztery polecenia PO otwarciu bazy
+# ---------------------------------------------------------------------
+#
+# `uslugi.ksiegi_dokumenty
+# .prowadzi_ksiegi_handlowe` PODNOSI `KonfiguracjaError`, gdy wartość
+# `forma_prawna` jest nieznana — i tak ma być, bo tor księgowy wzięty za
+# podmiot, którego formy program nie zna, byłby zgadywaniem tożsamości
+# podatnika (reguła twarda 5). Cztery polecenia wołały ją JUŻ PO
+# `_otworz_baze`, poza bramą CLI, a `main` łapie wyłącznie trzy
+# wyjątki bazy — literówka `spzoo` kończyła się więc śladem stosu i
+# połączeniem zostawionym otwartym.
+#
+# Te cztery polecenia nie mogą stać pod bramą: żadne z nich spółce nie
+# ODMAWIA, każde liczy jej co innego. Odmowa musi więc paść w nich
+# samych, i to jest dokładnie ta jedna gałąź, którą mierzy ten test.
+
+#: Cztery polecenia rozgałęziające się po `prowadzi_ksiegi_handlowe`
+#: wewnątrz funkcji polecenia — kolejność jak w `__main__.py`.
+_POLECENIA_PO_OTWARCIU_BAZY: tuple[tuple[str, ...], ...] = (
+    ("faktury", "niezaksiegowane"),
+    ("faktury", "dokoncz-ksiegowanie", "--faktura", "1", "--termin", "2027-03-24"),
+    ("rozliczenie", "status", "--okres", "2027-01"),
+    ("srodki-trwale", "odpis", "--id", "1", "--miesiac", "2027-01"),
+)
+
+
+@pytest.fixture
+def podmiot_z_literowka(tmp_path: Path) -> Path:
+    """Podmiot założony procedurą startu, któremu POTEM zepsuto wartość
+    `forma_prawna` w `config.toml` — tak, jak zepsułby ją człowiek
+    poprawiający plik ręcznie.
+
+    `zaloz_podmiot` literówki nie przepuszcza, więc podmiot powstaje
+    poprawny i psuty jest sam plik. Zapis binarny, żeby nie przepisać
+    końców linii pliku (`test_konce_linii.py`)."""
+    wynik = _podmiot(tmp_path / "literowka", "sp_zoo")
+    plik = wynik.plik_config
+    tresc = plik.read_bytes()
+    zepsuta = tresc.replace(b'forma_prawna = "sp_zoo"', b'forma_prawna = "spzoo"')
+    assert zepsuta != tresc, "szablon config.toml zmienił kształt wiersza forma_prawna"
+    plik.write_bytes(zepsuta)
+    return plik
+
+
+@pytest.mark.parametrize(
+    "polecenie", _POLECENIA_PO_OTWARCIU_BAZY, ids=lambda p: " ".join(p)
+)
+def test_literowka_w_formie_prawnej_konczy_sie_zdaniem_a_nie_sladem_stosu(
+    podmiot_z_literowka: Path,
+    polecenie: tuple[str, ...],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Kod 1 i zdanie z drogą wyjścia — bez `Traceback`.
+
+    Wyjątek, który wyszedłby z `main`, byłby awarią programu; to jest
+    odpowiedź dla właściciela: wartość w `config.toml` jest nie do
+    odczytania i program nie wybiera toru za niego."""
+    assert main(["--config", str(podmiot_z_literowka), *polecenie]) == 1
+
+    wydruk = capsys.readouterr().out
+    assert "BŁĄD: config.toml [firma] forma_prawna='spzoo' nieznana" in wydruk
+    assert "CO ZROBIĆ" in wydruk
+    assert "Traceback" not in wydruk
+
+
+# ---------------------------------------------------------------------
+# Granica architektury
+# ---------------------------------------------------------------------
+
+
+def test_moduly_kpir_nie_pytaja_o_rodzaj_ksiegi() -> None:
+    """Lustro `test_uslugi_ksiegi_dokumenty
+    .test_moduly_domenowe_nie_pytaja_o_forme_prawna` dla drugiej strony
+    pary: rozgałęzienie po formie prawnej mieszka w warstwie usług
+    (`uslugi.kpir.wymagaj_kpir`) i w dyspozytorze CLI, a `kpir/**` i
+    `podatki/**` nie wiedzą o formach prawnych nic.
+
+    Sprawdzane na TEKŚCIE plików, bo to jest granica, którą łamie się
+    dopisaniem jednej linii — a wtedy nic się nie czerwieni."""
+    from eliczydlo import kpir as pakiet_kpir
+    from eliczydlo import podatki as pakiet_podatki
+
+    korzenie = [
+        Path(pakiet_kpir.__file__).parent,
+        Path(pakiet_podatki.__file__).parent,
+    ]
+    winne = [
+        str(plik)
+        for korzen in korzenie
+        for plik in korzen.rglob("*.py")
+        if "cfg.forma_prawna" in plik.read_text(encoding="utf-8")
+        or "rodzaj_ksiegi" in plik.read_text(encoding="utf-8")
+    ]
+    assert winne == [], (
+        "rodzaj księgi rozstrzyga wyłącznie w warstwie usług "
+        f"(`uslugi.kpir.wymagaj_kpir`); te pliki pytają o niego same: {winne}"
+    )

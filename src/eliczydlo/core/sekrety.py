@@ -1,0 +1,456 @@
+"""Sekrety poza repo: na razie wyłącznie certyfikat KSeF.
+
+Jedyny punkt dostępu do katalogu sekretów z `config.toml [sekrety].katalog`
+(`C:\\Users\\uzytkownik\\.eliczydlo\\`, nigdy w repo). Ten pierwszy
+wycinek obsługuje parę cert+klucz KSeF z pliku `.p12`
+ oraz `secrets.toml` obok
+niego. Tokeny GUS/CEIDG dochodzą razem z modułami, które ich potrzebują.
+
+Materiał leży w katalogu PODMIOTU (`{[sekrety].katalog}/{NIP}/`), nie
+wprost w katalogu wspólnym: certyfikat KSeF jest wydawany na NIP, a nazwy
+plików są kluczowane samym środowiskiem, więc bez tego segmentu dwa
+podmioty wskazujące ten sam katalog dzieliłyby jeden `ksef-prod.p12`.
+Rozstrzyga to `sciezka_sekretu` niżej — razem z łagodną migracją starego,
+płaskiego układu jednopodmiotowego.
+
+Źródło sekretów wybiera wymagany klucz `[sekrety] zrodlo`:
+`dpapi` to opisany wyżej katalog na laptopie, a
+`systemd-credentials` to poświadczenia systemd na serwerze
+(`$CREDENTIALS_DIRECTORY/<NIP>.<nazwa>`, patrz `nazwa_poswiadczenia`).
+Brak klucza to odmowa, nie wartość domyślna.
+
+Dwie zasady, obie z zadanie:
+
+- **Hasło do `.p12` nie leży jawnym tekstem.** Idzie przez DPAPI
+  (`core.dpapi`), czyli jest czytelne wyłącznie z konta Windows, które je
+  zapisało. Stary wpis jawny nadal działa, ale głośno ostrzega — plik
+  sekretów należy do właściciela i program nie ma prawa unieruchomić mu
+  konfiguracji jednostronną zmianą formatu.
+- **Klucz prywatny nie jest serializowany.** Wychodzi z tego modułu jako
+  obiekt `cryptography`, nie jako PEM w `str` — patrz `CertyfikatKSeF`.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import tomllib
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+
+from cryptography.hazmat.primitives.asymmetric.dsa import DSAPrivateKey
+from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePrivateKey
+from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, pkcs12
+
+from eliczydlo.core import dpapi
+from eliczydlo.core.config import Konfiguracja, KonfiguracjaError
+
+#: Typy klucza prywatnego, którymi `signxml` potrafi podpisać XAdES.
+#: `.p12` może zawierać klucz innego typu (Ed25519, DH, ML-DSA) — taki
+#: plik jest wykrywany przy wczytaniu, a nie dopiero we wnętrzu signxml.
+KluczPodpisu = RSAPrivateKey | DSAPrivateKey | EllipticCurvePrivateKey
+
+
+class SekretyError(RuntimeError):
+    """Sekret nieczytelny albo niepoprawny (nie: sekret nieobecny — to
+    zwykły `None`, wołający decyduje, czy to błąd)."""
+
+
+@dataclass(frozen=True)
+class CertyfikatKSeF:
+    """Para certyfikat + klucz prywatny do podpisu XAdES.
+
+    Certyfikat jest publiczny, więc trzymamy go jako PEM. Klucz prywatny
+    trzymamy jako OBIEKT `cryptography`, a nie jako PEM.
+
+    Do klucz był serializowany do PEM-u bez hasła
+    (`NoEncryption`) i przekazywany dalej jako `str`. Materiał klucza
+    lądował więc w pamięci procesu jako zwykły napis — a napisy w Pythonie
+    są niemutowalne, więc nie da się ich wyzerować, mogą przeżyć w cache'u
+    interpretera i trafiają do zrzutu pamięci przy każdej awarii.
+    Serializacja nie była do niczego potrzebna: `signxml.XAdESSigner.sign`
+    przyjmuje obiekt klucza wprost — sprawdzone, wynik podpisu bajt w bajt
+    tej samej długości co przy PEM-ie."""
+
+    cert_pem: str
+    klucz: KluczPodpisu
+    #: Ostrzeżenie o stanie SEKRETU (nie: o stanie sieci/KSeF), np. hasło
+    #: do `.p12` zapisane jawnym tekstem — `None`, gdy nic nie ma do
+    #: zgłoszenia. Płynie stąd do `ksef.auth.SesjaKSeF.ostrzezenia_
+    #: bezpieczenstwa`, tą samą drogą co ostrzeżenie białej listy
+    #: VAT: pole wyniku, nie `print` w warstwie domenowej, żeby
+    #: GUI miało ten sam dostęp co CLI. Wyłącznie NAZWA ryzyka i ścieżka
+    #: pliku — samo hasło nigdy tu nie trafia.
+    ostrzezenie_bezpieczenstwa: str | None = None
+
+
+@dataclass(frozen=True)
+class TokenEUS:
+    """Token dostępowy do e-bramki JPK_VAT. Ważność
+    ograniczona — rzędu 90 dni — stąd `wygenerowano`
+    obok samego tokenu, żeby `kpir status` (przyszłe rozszerzenie) mogło
+    ostrzec przed wygaśnięciem, analogicznie do certyfikatu KSeF."""
+
+    token: str
+    wygenerowano: date
+
+
+#: Dopuszczalne wartości `[sekrety] zrodlo`.
+#: `dpapi` to laptop: pliki w `[sekrety] katalog`, hasło do `.p12`
+#: zaszyfrowane DPAPI w `secrets.toml`. `systemd-credentials` to serwer:
+#: każdy sekret jest osobnym poświadczeniem systemd (`LoadCredentialEncrypted=`)
+#: w katalogu `$CREDENTIALS_DIRECTORY`, a jego nazwa niesie NIP podmiotu.
+ZRODLO_DPAPI = "dpapi"
+ZRODLO_SYSTEMD = "systemd-credentials"
+ZRODLA_SEKRETOW = (ZRODLO_DPAPI, ZRODLO_SYSTEMD)
+
+#: Zmienna, w której systemd podaje usłudze katalog odszyfrowanych
+#: poświadczeń (`man systemd.exec`, „Credentials”).
+ZMIENNA_KATALOGU_POSWIADCZEN = "CREDENTIALS_DIRECTORY"
+
+
+def zrodlo_sekretow(cfg: Konfiguracja) -> str:
+    """Źródło sekretów z `config.toml [sekrety] zrodlo`.
+
+    Klucz jest WYMAGANY, bez wartości domyślnej (reguła 5 „program nie
+    zgaduje”). Domyślne `dpapi` na serwerze szukałoby certyfikatu w
+    katalogu, którego tam nie ma, a domyślne `systemd-credentials` na
+    laptopie zgubiłoby certyfikat właściciela. W obu przypadkach wynik
+    wyglądałby jak „nie ma certyfikatu”, a prawdziwa przyczyna to
+    brak jednej linii w configu."""
+    sekcja = cfg.dane_surowe.get("sekrety", {})
+    zrodlo = sekcja.get("zrodlo")
+    if zrodlo is None:
+        raise KonfiguracjaError(
+            f"{cfg.plik_config}: brak klucza [sekrety] zrodlo. Wpisz "
+            f'zrodlo = "{ZRODLO_DPAPI}" (laptop z Windows, hasło .p12 przez '
+            f'DPAPI) albo zrodlo = "{ZRODLO_SYSTEMD}" (serwer, poświadczenia '
+            "systemd). Program nie wybiera źródła sekretów sam."
+        )
+    if zrodlo not in ZRODLA_SEKRETOW:
+        raise KonfiguracjaError(
+            f"{cfg.plik_config}: [sekrety] zrodlo={zrodlo!r} nieznane — "
+            f"dozwolone: {', '.join(repr(z) for z in ZRODLA_SEKRETOW)}."
+        )
+    return str(zrodlo)
+
+
+def nazwa_poswiadczenia(cfg: Konfiguracja, nazwa: str) -> str:
+    """Nazwa poświadczenia systemd dla sekretu `nazwa` podmiotu z `cfg`:
+    `<NIP>.<nazwa>`, np. `1122003017.ksef-prod.p12`,
+    `1122003017.haslo_p12_prod`, `1122003017.secrets.toml`.
+
+    NIP w nazwie z tego samego powodu co podkatalog NIP-u w układzie
+    `dpapi` (`sciezka_sekretu`): certyfikat KSeF jest wydawany na NIP, a
+    spółka po założeniu dostaje własne poświadczenia bez kolizji z JDG."""
+    return f"{cfg.firma_nip}.{nazwa}"
+
+
+def _katalog_poswiadczen() -> Path:
+    """Katalog `$CREDENTIALS_DIRECTORY`. Brak zmiennej to odmowa: proces
+    nie został uruchomiony przez unit z `LoadCredentialEncrypted=` (albo
+    przez wrapper `systemd-run`), więc żadnego sekretu nie ma skąd wziąć,
+    a zwykłe „nie ma certyfikatu” ukryłoby tę przyczynę."""
+    surowa = os.environ.get(ZMIENNA_KATALOGU_POSWIADCZEN, "")
+    if not surowa:
+        raise SekretyError(
+            f"[sekrety] zrodlo = \"{ZRODLO_SYSTEMD}\", ale proces nie ma zmiennej "
+            f"{ZMIENNA_KATALOGU_POSWIADCZEN}. Uruchom polecenie przez usługę "
+            "systemd z LoadCredentialEncrypted= albo przez wrapper "
+            "/usr/local/bin/eliczydlo, nie wprost."
+        )
+    return Path(surowa)
+
+
+#: Nazwa katalogu, którą wolno uznać za segment podmiotu w katalogu
+#: sekretów. NIP jest dziesięciocyfrowy — katalog `stare-kopie` obok
+#: `1122003017` nie może udawać drugiego podmiotu.
+_KATALOG_PODMIOTU = re.compile(r"\d{10}")
+
+
+def _uklad_jednopodmiotowy_wolno_przyjac(cfg: Konfiguracja) -> bool:
+    """Czy płaski (przedpodmiotowy) układ katalogu sekretów wolno uznać
+    za należący do BIEŻĄCEGO podmiotu — patrz `sciezka_sekretu`.
+
+    Wolno dokładnie wtedy, gdy w katalogu wspólnym nie ma podkatalogu
+    INNEGO podmiotu. Dopóki go nie ma, instalacja jest jednopodmiotowa i
+    płaski materiał nie ma innego właściciela niż ten jeden. Gdy się
+    pojawi, materiał leżący płasko przestaje mieć jednoznacznego
+    właściciela i program NIE zgaduje, czyj jest — wtedy `sciezka_
+    sekretu` wskazuje już wyłącznie katalog własny podmiotu, a wołający
+    dostaje swoją zwykłą odmowę z instrukcją (`ksef.auth`, `jpk.bramka`),
+    zamiast po cichu podpisać fakturę cudzym certyfikatem."""
+    try:
+        wspolny = cfg.sekrety_katalog_wspolny
+        moj = cfg.firma_nip
+    except KeyError:
+        return False
+    if not wspolny.is_dir():
+        return False
+    return not any(
+        wpis.is_dir() and wpis.name != moj and _KATALOG_PODMIOTU.fullmatch(wpis.name)
+        for wpis in wspolny.iterdir()
+    )
+
+
+def sciezka_sekretu(cfg: Konfiguracja, nazwa: str) -> Path:
+    """Gdzie leży plik sekretu `nazwa` dla podmiotu z `cfg`.
+
+    Jedyne miejsce, które rozstrzyga układ katalogu sekretów — reszta
+    modułu (i `uslugi.diagnostyka`) woła wyłącznie to, żeby odczyt i
+    komunikat „wklej tutaj" nie rozjechały się na dwie różne ścieżki.
+
+    Kolejność, jawnie:
+
+    1. `cfg.sekrety_katalog` — katalog TEGO podmiotu (`{wspólny}/{NIP}`).
+       Docelowy układ; jeśli plik tam jest, nic więcej się nie dzieje.
+    2. `cfg.sekrety_katalog_wspolny` — płaski układ sprzed podziału na
+       podmioty, przyjmowany ZA WŁASNY, gdy plik tam leży, a katalog
+       wspólny nie zawiera podkatalogu żadnego innego podmiotu
+       (`_uklad_jednopodmiotowy_wolno_przyjac`).
+    3. inaczej: ścieżka z punktu 1, nieistniejąca — czyli zwykłe „nie ma
+       sekretu", które wołający już umie obsłużyć.
+
+    **Decyzja o migracji łagodnej.** Wariant przyjęty to
+    AUTOMATYCZNE PRZYJĘCIE STAREGO POŁOŻENIA dla bieżącego podmiotu, a
+    nie żądanie ręcznej przeprowadzki. Powód jest ten sam, który każe
+    temu modułowi nie zapisywać `secrets.toml` (patrz docstring modułu):
+    plik sekretów należy do właściciela, więc program nie ma prawa
+    unieruchomić mu konfiguracji jednostronną zmianą układu katalogu.
+    Program też niczego tu nie PRZENOSI — przeniesienie pliku z kluczem
+    prywatnym to operacja właściciela, nie skutek uboczny odczytu.
+
+    Cena tego wariantu jest nazwana wprost: dopóki instalacja jest
+    jednopodmiotowa, config wskazujący cudzy katalog wspólny przeczyta
+    leżący tam płasko materiał. Domknięcie tego przypadku wymagałoby
+    sprawdzenia NIP-u W CERTYFIKACIE, czyli hasła do `.p12` przy każdym
+    rozstrzyganiu ścieżki — a to jest droższe i bardziej awaryjne niż
+    problem, który rozwiązuje. Krok 2 gaśnie w momencie, w którym pojawia
+    się drugi podmiot, czyli dokładnie wtedy, gdy dwuznaczność zaczyna
+    być realna.
+
+    **Źródło `systemd-credentials`.** Gdy `[sekrety]
+    zrodlo` wskazuje poświadczenia systemd, powyższy układ nie
+    obowiązuje: plik to `$CREDENTIALS_DIRECTORY/<NIP>.<nazwa>`
+    (`nazwa_poswiadczenia`), bez kroku 2, bo na serwerze nie ma starego
+    układu do przyjęcia. Brak klucza `zrodlo` to odmowa
+    (`zrodlo_sekretow`)."""
+    if zrodlo_sekretow(cfg) == ZRODLO_SYSTEMD:
+        return _katalog_poswiadczen() / nazwa_poswiadczenia(cfg, nazwa)
+    wlasna = cfg.sekrety_katalog / nazwa
+    if wlasna.exists():
+        return wlasna
+    stara = cfg.sekrety_katalog_wspolny / nazwa
+    if stara.is_file() and _uklad_jednopodmiotowy_wolno_przyjac(cfg):
+        return stara
+    return wlasna
+
+
+def ostrzezenie_ukladu_sekretow(cfg: Konfiguracja, *nazwy: str) -> str | None:
+    """Świadomy komunikat o tym, że któryś z `nazwy` został wzięty ze
+    STAREGO, płaskiego układu katalogu sekretów (krok 2 w
+    `sciezka_sekretu`). `None`, gdy wszystko idzie z katalogu podmiotu.
+
+    Płynie tą samą drogą co ostrzeżenie o jawnym haśle do `.p12`:
+    jako WARTOŚĆ w `CertyfikatKSeF.ostrzezenie_bezpieczenstwa`, nie jako
+    `print` — warstwa domenowa nie wie, czy woła ją CLI czy wątek
+    roboczy GUI. Milcząca migracja byłaby gorsza od żadnej: właściciel
+    dowiedziałby się o rozdzieleniu sekretów dopiero przy drugim
+    podmiocie, na komunikacie „nie ma certyfikatu".
+
+    Przy źródle `systemd-credentials` starego układu nie ma, więc nie ma
+    też czego zgłaszać."""
+    if zrodlo_sekretow(cfg) == ZRODLO_SYSTEMD:
+        return None
+    wspolny = cfg.sekrety_katalog_wspolny
+    przyjete = [n for n in nazwy if sciezka_sekretu(cfg, n).parent == wspolny]
+    if not przyjete:
+        return None
+    return (
+        f"sekrety {', '.join(sorted(przyjete))} leżą jeszcze w starym, "
+        f"wspólnym katalogu {wspolny} — program przyjął je za materiał "
+        f"podmiotu {cfg.firma_nip}. Przenieś je do {cfg.sekrety_katalog}, "
+        "zanim ta instalacja zacznie obsługiwać drugi podmiot: certyfikat "
+        "KSeF jest wydawany na NIP i dwa podmioty nie mogą dzielić jednej "
+        "nazwy pliku."
+    )
+
+
+def _haslo_p12(cfg: Konfiguracja, srodowisko: str) -> tuple[bytes | None, str | None]:
+    """Hasło do pliku .p12 z `secrets.toml` obok niego w katalogu
+    sekretów, razem z ostrzeżeniem o jego stanie. Hasło jest `None`,
+    jeśli go nie ma (np. .p12 nieszyfrowany hasłem, tylko dostępem do
+    katalogu) — ostrzeżenie jest wtedy też `None`.
+
+    Preferowany klucz to `haslo_p12_{srodowisko}_dpapi` — szyfrogram
+    DPAPI w base64, czytelny wyłącznie z konta Windows, które go zapisało
+    (patrz `core.dpapi`). Zapisać go można poleceniem
+    `eliczydlo sekrety zaszyfruj-haslo-p12`.
+
+    Stary klucz `haslo_p12_{srodowisko}` z hasłem jawnym tekstem jest
+    nadal czytany — plik sekretów należy do właściciela i nie wolno mu go
+    unieruchomić zmianą w programie — ale użycie jest głośno ostrzegane.
+    Wpis DPAPI ma pierwszeństwo, jeśli oba istnieją.
+
+: ostrzeżenie wraca jako WARTOŚĆ, nie `print` — funkcja
+    domenowa nie wie, czy woła ją CLI czy wątek roboczy GUI (ten sam
+    powód co dla białej listy VAT). `wczytaj_certyfikat_ksef` niżej
+    niesie je dalej w `CertyfikatKSeF.ostrzezenie_bezpieczenstwa`.
+
+    Przy źródle `systemd-credentials` hasło jest osobnym poświadczeniem
+    `<NIP>.haslo_p12_{srodowisko}`, zaszyfrowanym przez `systemd-creds`
+    (żadnego wpisu w `secrets.toml`, żadnego ostrzeżenia o jawnym tekście,
+    bo plik jawny istnieje tylko w pamięci usługi)."""
+    if zrodlo_sekretow(cfg) == ZRODLO_SYSTEMD:
+        return _haslo_p12_z_poswiadczenia(cfg, srodowisko), None
+    plik = sciezka_sekretu(cfg, "secrets.toml")
+    if not plik.is_file():
+        return None, None
+    with plik.open("rb") as f:
+        dane = tomllib.load(f)
+    sekcja = dane.get("ksef", {})
+
+    szyfrogram = sekcja.get(f"haslo_p12_{srodowisko}_dpapi")
+    if szyfrogram:
+        try:
+            return dpapi.odszyfruj(str(szyfrogram)), None
+        except dpapi.DpapiError as blad:
+            raise SekretyError(
+                f"{plik}: [ksef] haslo_p12_{srodowisko}_dpapi nie daje się "
+                f"odszyfrować.\n{blad}"
+            ) from blad
+
+    haslo = sekcja.get(f"haslo_p12_{srodowisko}")
+    if not haslo:
+        return None, None
+    ostrzezenie = (
+        f"hasło do ksef-{srodowisko}.p12 leży w {plik} jawnym tekstem. "
+        "Zaszyfruj je poleceniem `eliczydlo sekrety zaszyfruj-haslo-p12` "
+        "i usuń jawny wpis."
+    )
+    return str(haslo).encode("utf-8"), ostrzezenie
+
+
+def _haslo_p12_z_poswiadczenia(cfg: Konfiguracja, srodowisko: str) -> bytes | None:
+    """Hasło do `.p12` z poświadczenia `<NIP>.haslo_p12_{srodowisko}`.
+    `None`, gdy poświadczenia nie ma (ten sam kontrakt co wpis w
+    `secrets.toml`: `.p12` bez hasła).
+
+    Bajty są brane dosłownie. Znak nowej linii na końcu to odmowa, nie
+    obcięcie: `echo haslo | systemd-creds encrypt` dokleja `\\n`, a
+    program nie zgaduje, czy należy on do hasła. Zamiast mylącego „złe
+    hasło” z `pkcs12` właściciel dostaje przyczynę i poprawne polecenie."""
+    plik = sciezka_sekretu(cfg, f"haslo_p12_{srodowisko}")
+    if not plik.is_file():
+        return None
+    haslo = plik.read_bytes()
+    if haslo.endswith(b"\n"):
+        raise SekretyError(
+            f"poświadczenie {plik.name} kończy się znakiem nowej linii. "
+            "Zaszyfruj hasło bez niego: printf '%s' 'HASLO' | systemd-creds "
+            f"encrypt --with-key=host --name={plik.name} - {plik.name}.cred"
+        )
+    return haslo
+
+
+def wymagaj_zrodla_dpapi(cfg: Konfiguracja, srodowisko: str) -> None:
+    """Odmowa (`SekretyError` z gotowym poleceniem `systemd-creds`), gdy
+    źródłem sekretów nie jest DPAPI. Osobno od `zaszyfruj_haslo_p12`, żeby
+    CLI mogło odmówić ZANIM poprosi o hasło."""
+    if zrodlo_sekretow(cfg) == ZRODLO_SYSTEMD:
+        nazwa = nazwa_poswiadczenia(cfg, f"haslo_p12_{srodowisko}")
+        raise SekretyError(
+            f'[sekrety] zrodlo = "{ZRODLO_SYSTEMD}": hasła nie szyfruje się '
+            "DPAPI. Na serwerze: printf '%s' 'HASLO' | systemd-creds encrypt "
+            f"--with-key=host --name={nazwa} - /etc/eliczydlo/creds/{nazwa}.cred"
+        )
+
+
+def zaszyfruj_haslo_p12(cfg: Konfiguracja, srodowisko: str, haslo: str) -> str:
+    """Zwraca wpis do wklejenia do `secrets.toml` w sekcji `[ksef]`.
+
+    Program celowo NIE zapisuje `secrets.toml` sam: plik należy do
+    właściciela, bywa edytowany ręcznie i zawiera sekrety niezwiązane z tym
+    programem. Nadpisywanie go automatycznie znaczyłoby, że awaria w
+    połowie zapisu kasuje cudze wpisy.
+
+    Tylko dla źródła `dpapi`. Przy `systemd-credentials` hasło szyfruje
+    `systemd-creds` na serwerze; wpis DPAPI byłby tam nieczytelny, więc
+    zamiast niego funkcja odmawia i podaje polecenie."""
+    wymagaj_zrodla_dpapi(cfg, srodowisko)
+    return f'haslo_p12_{srodowisko}_dpapi = "{dpapi.zaszyfruj(haslo.encode("utf-8"))}"'
+
+
+def wczytaj_certyfikat_ksef(cfg: Konfiguracja, srodowisko: str) -> CertyfikatKSeF | None:
+    """Wczytuje `ksef-{srodowisko}.p12` z katalogu sekretów.
+
+    Zwraca `None`, jeśli pliku nie ma — to NIE jest błąd tego modułu:
+    wołający (`ksef.auth`) decyduje, czy brak certyfikatu produkcyjnego
+    ma zatrzymać program (środowisko prod) czy sięgnąć po fallback
+    (środowisko test).
+    """
+    nazwa_p12 = f"ksef-{srodowisko}.p12"
+    plik = sciezka_sekretu(cfg, nazwa_p12)
+    if not plik.is_file():
+        return None
+
+    haslo, ostrzezenie_hasla = _haslo_p12(cfg, srodowisko)
+    ostrzezenie = "\n".join(
+        tekst
+        for tekst in (
+            ostrzezenie_hasla,
+            ostrzezenie_ukladu_sekretow(cfg, nazwa_p12, "secrets.toml"),
+        )
+        if tekst
+    ) or None
+    dane = plik.read_bytes()
+    try:
+        klucz, cert, _dodatkowe = pkcs12.load_key_and_certificates(dane, haslo)
+    except Exception as exc:  # cryptography rzuca różne typy zależnie od wady pliku
+        raise SekretyError(f"Nie udało się odczytać {plik}: {exc}") from exc
+
+    if klucz is None or cert is None:
+        raise SekretyError(f"{plik} nie zawiera kompletnej pary klucz+certyfikat")
+
+    if not isinstance(klucz, (RSAPrivateKey, DSAPrivateKey, EllipticCurvePrivateKey)):
+        raise SekretyError(
+            f"{plik} zawiera klucz typu {type(klucz).__name__}, którym nie da się "
+            "podpisać XAdES. KSeF wymaga certyfikatu z kluczem RSA."
+        )
+
+    cert_pem = cert.public_bytes(Encoding.PEM).decode("ascii")
+    return CertyfikatKSeF(
+        cert_pem=cert_pem, klucz=klucz, ostrzezenie_bezpieczenstwa=ostrzezenie
+    )
+
+
+def wczytaj_token_eus(cfg: Konfiguracja) -> TokenEUS | None:
+    """Wczytuje token e-bramki JPK_VAT z `secrets.toml [jpk] token_eus` +
+    `token_eus_wygenerowano`.
+
+    Zwraca `None`, jeśli plik `secrets.toml` nie istnieje albo któreś z
+    obu pól jest puste/brakujące — to NIE jest błąd TEGO modułu (patrz
+    `wczytaj_certyfikat_ksef`, ten sam wzorzec): wołający (`jpk.bramka`)
+    decyduje, czy brak tokenu ma zatrzymać program z czytelnym
+    `KonfiguracjaError` (domyślny tryb autoryzacji) czy sięgnąć po
+    fallback (dane autoryzujące)."""
+    plik = sciezka_sekretu(cfg, "secrets.toml")
+    if not plik.is_file():
+        return None
+    with plik.open("rb") as f:
+        dane = tomllib.load(f)
+    sekcja = dane.get("jpk", {})
+    token = sekcja.get("token_eus")
+    wygenerowano_str = sekcja.get("token_eus_wygenerowano")
+    if not token or not wygenerowano_str:
+        return None
+    try:
+        wygenerowano = date.fromisoformat(str(wygenerowano_str))
+    except ValueError as exc:
+        raise SekretyError(
+            f"{plik}: [jpk] token_eus_wygenerowano={wygenerowano_str!r} nie jest "
+            "poprawną datą ISO (YYYY-MM-DD)."
+        ) from exc
+    return TokenEUS(token=token, wygenerowano=wygenerowano)

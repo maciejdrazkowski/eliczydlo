@@ -1,0 +1,188 @@
+"""KPiR (ekran `ksiega`, tor KPiR): odczyt księgi i eksport do CSV.
+
+Odczyt idzie przez `klienci.polecenia.pobierz_wiersze_ksiegi`, ten sam
+adapter co okno (`okno_glowne` → `EkranKsiega`); strona zamienia wynik na
+napisy tymi samymi funkcjami (`web.formaty` → `core.kwoty.formatuj_kwote`)
+i niczego nie liczy: kafle „narastająco” to pola OSTATNIEGO wiersza księgi,
+tak jak w oknie. Księga jest tylko do odczytu — wpisy powstają z
+zaksięgowanych dokumentów.
+
+Akcja „Eksportuj do CSV” (`okno_glowne._eksportuj_ksiege`,
+`polecenia.eksportuj_ksiege`) zapisuje `dane/eksport/kpir-<rok>.csv` i
+oddaje plik jako załącznik; ścieżka pochodzi z adaptera i przechodzi przez
+sprawdzenie korzeni danych (`pobieranie.odpowiedz_plikiem`). Jednorazowy
+token operacji daje jeden eksport na formularz, a powtórzenie
+oddaje ten sam plik.
+
+Podmiot na księgach handlowych dostaje 404 (ekran istnieje tylko dla KPiR).
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, Form, HTTPException, Request
+from fastapi.responses import Response
+
+from eliczydlo.klienci import polecenia
+from eliczydlo.web import operacje
+from eliczydlo.web.ekrany import Ekran, KontekstEkranu, lata_do_wyboru, otworz, rok_z_napisu, strona_ekranu
+from eliczydlo.web.formaty import kwota, tekst
+from eliczydlo.web.okres_miesiaca import etykieta_miesiaca, nazwa_miesiaca
+from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
+from eliczydlo.web.strony import SZABLONY
+
+log = logging.getLogger(__name__)
+
+router = APIRouter()
+EKRAN = Ekran(klucz="ksiega", sciezka="/ksiega", pokrywa=("eksport_ksiegi",))
+
+BRAK = "—"
+WSZYSTKIE_MIESIACE = ""
+_MIESIAC = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
+
+
+def szczegoly_wiersza(wiersz: Any) -> list[tuple[str, str]]:
+    """Wszystkie 19 kolumn wzoru księgi i sumy narastająco — te same
+    etykiety i kolejność co panel szczegółów okna."""
+    return [
+        ("Lp.", str(wiersz.lp)),
+        ("Miesiąc", wiersz.miesiac),
+        ("Zamknięty", "Tak" if wiersz.zamkniety else "Nie"),
+        ("Data zdarzenia", wiersz.data_zdarzenia),
+        ("Nr KSeF", wiersz.kol3_nr_ksef or BRAK),
+        ("Nr dowodu", wiersz.kol4_nr_dowodu or BRAK),
+        ("Kraj/NIP kontrahenta", wiersz.kol5_id_podatkowy_kraj or BRAK),
+        ("Kontrahent", wiersz.kol6_nazwa or BRAK),
+        ("Adres kontrahenta", wiersz.kol7_adres or BRAK),
+        ("Opis zdarzenia", wiersz.kol8_opis),
+        ("Wartość sprzedanych towarów", kwota(wiersz.kol9_wartosc_sprzedanych_towarow)),
+        ("Pozostałe przychody", kwota(wiersz.kol10_pozostale_przychody)),
+        ("Razem przychód", kwota(wiersz.kol11_razem_przychod)),
+        ("Zakup towarów", kwota(wiersz.kol12_zakup_towarow)),
+        ("Koszty uboczne zakupu", kwota(wiersz.kol13_koszty_uboczne_zakupu)),
+        ("Wynagrodzenia", kwota(wiersz.kol14_wynagrodzenia)),
+        ("Pozostałe wydatki", kwota(wiersz.kol15_pozostale_wydatki)),
+        ("Razem wydatki", kwota(wiersz.kol16_razem_wydatki)),
+        ("Koszty B+R", kwota(wiersz.kol18_koszty_br)),
+        ("Uwagi", wiersz.kol19_uwagi or BRAK),
+        ("Przychód narastająco", kwota(wiersz.przychod_narastajaco)),
+        ("Koszty narastająco", kwota(wiersz.koszty_narastajaco)),
+    ]
+
+
+def widok_wiersza(wiersz: Any) -> dict[str, Any]:
+    return {
+        "lp": str(wiersz.lp),
+        "data": wiersz.data_zdarzenia,
+        "opis": wiersz.kol8_opis,
+        "przychod": kwota(wiersz.kol11_razem_przychod),
+        "wydatki": kwota(wiersz.kol16_razem_wydatki),
+        "przychod_narastajaco": kwota(wiersz.przychod_narastajaco),
+        "koszty_narastajaco": kwota(wiersz.koszty_narastajaco),
+        "zamkniety": "zamknięty" if wiersz.zamkniety else "",
+        "szczegoly": szczegoly_wiersza(wiersz),
+    }
+
+
+def kafle(wiersze: tuple[Any, ...]) -> dict[str, str]:
+    """Trzy kafle roku: liczba zapisów oraz sumy narastająco z OSTATNIEGO
+    wiersza (pola gotowe w danych, bez dodawania)."""
+    if not wiersze:
+        return {"zapisy": "0", "przychod": BRAK, "koszty": BRAK}
+    ostatni = max(wiersze, key=lambda w: w.lp)
+    return {
+        "zapisy": str(len(wiersze)),
+        "przychod": kwota(ostatni.przychod_narastajaco),
+        "koszty": kwota(ostatni.koszty_narastajaco),
+    }
+
+
+def zakladki_miesiecy(rok: int, miesiace: list[str], wybrany: str) -> list[dict[str, Any]]:
+    """„Wszystkie” i miesiące roku z wpisami jako odsyłacze `?rok=&miesiac=`
+    (zamiast listy rozwijanej z przyciskiem „Filtruj”)."""
+    zakladki: list[dict[str, Any]] = [
+        {"etykieta": "Wszystkie", "nazwa": "", "adres": f"?rok={rok}", "aktywna": not wybrany}
+    ]
+    zakladki.extend(
+        {
+            "etykieta": etykieta_miesiaca(m),
+            "nazwa": nazwa_miesiaca(m),
+            "adres": f"?rok={rok}&miesiac={m}",
+            "aktywna": m == wybrany,
+        }
+        for m in miesiace
+    )
+    return zakladki
+
+
+def suma_miesiaca(kon: KontekstEkranu, rok: int, miesiac: str) -> dict[str, str] | None:
+    """Przychód i koszty wybranego miesiąca ze stanu księgi (`kpir status`,
+    sam stan księgi, bez reszty pulpitu). Stopka jest dodatkiem do listy
+    wpisów: gdy jej policzenie się nie uda z jakiegokolwiek powodu, znika
+    tylko stopka (błąd idzie do logu), a strona z wpisami się otwiera."""
+    try:
+        stan = polecenia.pobierz_stan_ksiegi(kon.cfg, kon.conn, rok, kontekst=kon.kontekst("ksiega: suma miesiąca"))
+        for m in stan.miesiace:
+            if m.miesiac == miesiac:
+                return {
+                    "etykieta": f"Razem — {nazwa_miesiaca(miesiac)}",
+                    "przychod": kwota(m.przychod),
+                    "koszty": kwota(m.koszty),
+                }
+    except Exception:  # noqa: BLE001 — stopka jest dodatkiem, strona z wpisami ma się otworzyć
+        log.exception("Księga %s: nie udało się policzyć sumy miesiąca %s", rok, miesiac)
+    return None
+
+
+@router.get("/ksiega")
+def ksiega(request: Request) -> Response:
+    miesiac = request.query_params.get("miesiac", WSZYSTKIE_MIESIACE).strip()
+    if miesiac and not _MIESIAC.fullmatch(miesiac):
+        raise HTTPException(status_code=400, detail=f"Zły miesiąc: {miesiac!r}.")
+    with otworz(request, EKRAN) as kon:
+        rok = rok_z_napisu(request.query_params.get("rok"), kon.rok_biezacy)
+        wiersze = polecenia.pobierz_wiersze_ksiegi(kon.cfg, kon.conn, rok, kontekst=kon.kontekst("ksiega"))
+        suma = suma_miesiaca(kon, rok, miesiac) if miesiac and wiersze else None
+    miesiace = sorted({w.miesiac for w in wiersze})
+    widoczne = [w for w in wiersze if not miesiac or w.miesiac == miesiac]
+    return strona_ekranu(
+        request,
+        kon,
+        "ksiega/lista.html",
+        {
+            "rok": str(rok),
+            "lata": lata_do_wyboru(kon.rok_biezacy, rok),
+            "zakladki_miesiecy": zakladki_miesiecy(rok, miesiace, miesiac),
+            "suma_miesiaca": suma,
+            "kafle": kafle(wiersze),
+            "wiersze": [widok_wiersza(w) for w in widoczne],
+            "pusty": not wiersze,
+            "token_eksportu": operacje.nowy_token(),
+        },
+    )
+
+
+@router.post("/ksiega/eksport")
+def eksportuj(request: Request, token_operacji: str = Form(""), rok: str = Form("")) -> Response:
+    with otworz(request, EKRAN) as kon:
+        rok_eksportu = rok_z_napisu(rok, kon.rok_biezacy)
+
+        def wykonaj() -> dict[str, Any]:
+            sciezka = polecenia.eksportuj_ksiege(
+                kon.cfg, kon.conn, rok_eksportu, kontekst=kon.kontekst(f"strona: eksport księgi za rok {rok_eksportu}")
+            )
+            return {"plik": str(sciezka)}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "eksport_ksiegi", token_operacji, wykonaj)
+        if "blad" in wynik:
+            return SZABLONY.TemplateResponse(
+                request,
+                "_wynik.html",
+                {"tytul": "Eksport księgi", "tekst": tekst(wynik["blad"]), "blad": True, "powtorka": stan == "powtorka"},
+                status_code=409 if stan == "w_toku" else 400,
+            )
+        return odpowiedz_plikiem(Path(wynik["plik"]), korzenie=dozwolone_korzenie(kon.cfg))

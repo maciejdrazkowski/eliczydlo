@@ -1,0 +1,172 @@
+"""Testy `faktury.widok` — lista faktur sprzedaży i wznowienie
+przerwanego szkicu dla ekranu GUI (wiersz
+3 i zakres zadania punkt 6: "obsługa przerwanego szkicu").
+
+Fixture buduje wiersze BEZPOŚREDNIO przez SQL (nie przez pełny
+`faktury.wystaw.wystaw` z mockiem KSeF) — `widok.py` jest czysto
+odczytowe i nie obchodzi go, jak dane trafiły do bazy; to jest dokładnie
+stan, w jakim `wystaw` zostawia bazę PO zapisaniu nagłówka i pozycji,
+a PRZED (albo zamiast) wysyłką do KSeF (patrz `faktury/wystaw.py`,
+kolejność kroków w docstringu modułu, krok przed krokiem 6) —
+symulacja przerwania w tym dokładnie miejscu."""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from eliczydlo.core import db
+from eliczydlo.faktury import numeracja
+from eliczydlo.faktury.widok import faktury_roku, szkic_do_wznowienia
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+def _zapisz_naglowek_i_pozycje(
+    conn: sqlite3.Connection,
+    faktura_id: int,
+    *,
+    nabywca_nip: str,
+    nabywca_nazwa: str,
+    nabywca_adres_l1: str,
+    nabywca_adres_l2: str,
+    brutto: str,
+    status: str = "robocza",
+    nr_ksef: str | None = None,
+) -> None:
+    conn.execute(
+        """
+        UPDATE faktura_sprzedazy SET
+            data_wystawienia = ?, nabywca_nip = ?, nabywca_nazwa = ?,
+            nabywca_adres = ?, tryb_vat = 'zwolniony_113',
+            netto = ?, vat = '0.00', brutto = ?, status = ?, nr_ksef = ?
+        WHERE id = ?
+        """,
+        (
+            date(2026, 8, 20).isoformat(),
+            nabywca_nip,
+            nabywca_nazwa,
+            f"{nabywca_adres_l1}, {nabywca_adres_l2}",
+            brutto,
+            brutto,
+            status,
+            nr_ksef,
+            faktura_id,
+        ),
+    )
+    conn.execute(
+        """
+        INSERT INTO pozycja_faktury_sprzedazy (
+            faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto,
+            stawka_vat, kwota_vat, wartosc_brutto, zalacznik_15
+        ) VALUES (?, 1, 'Roboty budowlane', '1', 'szt', ?, ?, 'zw', '0.00', ?, 1)
+        """,
+        (faktura_id, brutto, brutto, brutto),
+    )
+    conn.commit()
+
+
+def test_faktury_roku_pokazuje_szkic_jako_przerwana(conn):
+    szkic = numeracja.zarezerwuj_numer(conn, 2026)
+    _zapisz_naglowek_i_pozycje(
+        conn,
+        szkic.id,
+        nabywca_nip="1111111111",
+        nabywca_nazwa="Gmina Testowa",
+        nabywca_adres_l1="ul. Urzędowa 5",
+        nabywca_adres_l2="00-002 Testowo",
+        brutto="20000.00",
+    )
+
+    wiersze = faktury_roku(conn, 2026)
+    assert len(wiersze) == 1
+    (wiersz,) = wiersze
+    assert wiersz.numer == szkic.numer
+    assert wiersz.status == "robocza"
+    assert wiersz.status_opis == "przerwana — do dokończenia"
+    assert wiersz.nabywca_nazwa == "Gmina Testowa"
+    assert wiersz.brutto == Decimal("20000.00")
+    assert wiersz.nr_ksef is None
+
+
+@pytest.mark.parametrize(
+    "status,opis_oczekiwany",
+    [
+        ("wyslana", "wysłana"),
+        ("przyjeta", "przyjęta"),
+        # Status odrzucenia ma mówić, co dalej: samo słowo
+        # „odrzucona" zostawia właściciela bez następnego kroku.
+        ("odrzucona", "odrzucona przez KSeF — wymaga faktury zastępczej"),
+        ("offline", "offline"),
+    ],
+)
+def test_faktury_roku_mapuje_pozostale_statusy(conn, status, opis_oczekiwany):
+    szkic = numeracja.zarezerwuj_numer(conn, 2026)
+    _zapisz_naglowek_i_pozycje(
+        conn,
+        szkic.id,
+        nabywca_nip="1111111111",
+        nabywca_nazwa="Gmina Testowa",
+        nabywca_adres_l1="ul. Urzędowa 5",
+        nabywca_adres_l2="00-002 Testowo",
+        brutto="1000.00",
+        status=status,
+        nr_ksef="KSEF-1" if status in ("wyslana", "przyjeta") else None,
+    )
+
+    (wiersz,) = faktury_roku(conn, 2026)
+    assert wiersz.status_opis == opis_oczekiwany
+
+
+def test_szkic_do_wznowienia_brak_gdy_wszystko_dokonczone(conn):
+    szkic = numeracja.zarezerwuj_numer(conn, 2026)
+    _zapisz_naglowek_i_pozycje(
+        conn,
+        szkic.id,
+        nabywca_nip="1111111111",
+        nabywca_nazwa="Gmina Testowa",
+        nabywca_adres_l1="ul. Urzędowa 5",
+        nabywca_adres_l2="00-002 Testowo",
+        brutto="1000.00",
+        status="przyjeta",
+        nr_ksef="KSEF-1",
+    )
+
+    assert szkic_do_wznowienia(conn, 2026) is None
+
+
+def test_szkic_do_wznowienia_odtwarza_naglowek_i_pozycje_z_zalacznikiem_15(conn):
+    szkic = numeracja.zarezerwuj_numer(conn, 2026)
+    _zapisz_naglowek_i_pozycje(
+        conn,
+        szkic.id,
+        nabywca_nip="1111111111",
+        nabywca_nazwa="Gmina Testowa",
+        nabywca_adres_l1="ul. Urzędowa 5",
+        nabywca_adres_l2="00-002 Testowo",
+        brutto="20000.00",
+    )
+
+    wznowienie = szkic_do_wznowienia(conn, 2026)
+    assert wznowienie is not None
+    assert wznowienie.numer == szkic.numer
+    assert wznowienie.nabywca_nip == "1111111111"
+    assert wznowienie.nabywca_nazwa == "Gmina Testowa"
+    assert wznowienie.nabywca_adres_l1 == "ul. Urzędowa 5"
+    assert wznowienie.nabywca_adres_l2 == "00-002 Testowo"
+    assert wznowienie.tryb_vat == "zwolniony_113"
+    assert len(wznowienie.pozycje) == 1
+    (pozycja,) = wznowienie.pozycje
+    assert pozycja.nazwa == "Roboty budowlane"
+    assert pozycja.ilosc == Decimal("1")
+    assert pozycja.cena_netto == Decimal("20000.00")
+    assert pozycja.zalacznik_15 is True  # migracja 0011 — znacznik przetrwał zapis/odczyt

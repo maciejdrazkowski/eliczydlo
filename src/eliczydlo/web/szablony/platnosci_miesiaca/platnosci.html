@@ -1,0 +1,61 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import komunikat with context %}
+{% from "rozliczenie/_wspolne.html" import wybor_okresu %}
+{% block tytul %}Płatności miesiąca{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/rozliczenie.css') }}">{% endblock %}
+{% block podtytul %}<p class="podtytul">Krok 6 z 7 — {{ okres_nazwa }}</p>{% endblock %}
+{% block akcje %}{{ wybor_okresu(okres) }}{% endblock %}
+{% block tresc %}
+{% if odmowa %}
+<section>
+  {{ komunikat("blad", "Nie udało się wczytać płatności za ten okres. " ~ odmowa) }}
+</section>
+{% elif dane %}
+<div class="kafelki kafelki-wyliczen" id="kafle-platnosci">
+  <div class="kafelek">
+    <span class="kafelek-ikona" aria-hidden="true"><svg class="ikona"><use href="{{ statyka('ikony.svg') }}#portfel"/></svg></span>
+    <div class="podpis">Razem do zapłaty<span class="wizualnie-ukryty">: </span></div>
+    <div class="wartosc">{{ dane.razem }}</div>
+  </div>
+  <div class="kafelek kafelek-ok">
+    <span class="kafelek-ikona" aria-hidden="true"><svg class="ikona"><use href="{{ statyka('ikony.svg') }}#ok"/></svg></span>
+    <div class="podpis">Zarejestrowano<span class="wizualnie-ukryty">: </span></div>
+    <div class="wartosc">{{ dane.zarejestrowano }}</div>
+  </div>
+  <div class="kafelek kafelek-uwaga">
+    <span class="kafelek-ikona" aria-hidden="true"><svg class="ikona"><use href="{{ statyka('ikony.svg') }}#zegar"/></svg></span>
+    <div class="podpis">Pozostało do rozliczenia<span class="wizualnie-ukryty">: </span></div>
+    <div class="wartosc">{{ dane.pozostalo }}</div>
+  </div>
+</div>
+<section aria-labelledby="naglowek-zobowiazan">
+  <div class="karta-naglowek"><h2 id="naglowek-zobowiazan">Zobowiązania za {{ okres }}</h2></div>
+  {% if not dane.wiersze %}
+    {{ komunikat("uwaga", "Brak zobowiązań za " ~ okres ~ ".") }}
+  {% else %}
+    {% if dane.zablokowane %}
+      {{ komunikat("uwaga", "Płatności są zablokowane do czasu akceptacji wysyłek: " ~ dane.powod_blokady ~ ". Wpłatę mimo to wolno zarejestrować już teraz (ekran „Podatki”).") }}
+    {% endif %}
+    <div class="tabela-przewijana">
+      <table class="tabela" id="platnosci-miesiaca">
+        <thead><tr><th scope="col">Podatek / składka</th><th scope="col" class="liczba">Kwota do zapłaty</th><th scope="col" class="liczba">Zapłacono</th><th scope="col">Termin płatności</th><th scope="col">Odbiorca</th><th scope="col">Rachunek / mikrorachunek</th><th scope="col">Tytuł przelewu</th><th scope="col">Status</th></tr></thead>
+        <tbody>
+        {% for w in dane.wiersze %}
+          <tr>
+            <td data-label="Podatek / składka">{{ w.nazwa }}</td>
+            <td data-label="Kwota do zapłaty" class="liczba">{{ w.kwota }}</td>
+            <td data-label="Zapłacono" class="liczba">{{ w.zaplacono }}</td>
+            <td data-label="Termin płatności">{{ w.termin }}</td>
+            <td data-label="Odbiorca">{{ w.odbiorca }}</td>
+            <td data-label="Rachunek / mikrorachunek">{{ w.rachunek }}</td>
+            <td data-label="Tytuł przelewu">{{ w.tytul }}</td>
+            <td data-label="Status"><span class="plakietka plakietka-{{ w.status_rodzaj }}">{{ w.status }}</span></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

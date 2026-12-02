@@ -1,0 +1,578 @@
+"""`ksiegi dekret sprzedaz|zakup` i `ksiegi rozrachunki domknij` z wiersza
+poleceń.
+
+Zamyka lukę opisaną w: pięć funkcji usługowych
+`uslugi.ksiegi_dokumenty` (dekretacja sprzedaży i zakupu, storno, domknięcie
+rozrachunków, kompozycja wystawienia) miało dotąd JEDNEGO wołającego —
+pytest. Te testy jadą przez `main(argv)`, czyli tą samą drogą, którą
+uruchamia właściciel — nie wołają usługi bezpośrednio.
+
+Wymaganie: `--odliczenie` i `--srodek-trwaly`
+w `ksiegi dekret zakup` są OBOWIĄZKOWE, bez wartości domyślnej w żadnej
+warstwie — żadnej z tych odpowiedzi nie da się wyprowadzić z faktury ani
+z numeru konta kosztu."""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.__main__ import main
+from eliczydlo.core import db
+from eliczydlo.kpir.model import NAZWA_SPRZEDAWCY_TESTOWEGO
+from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
+from eliczydlo.uslugi import inicjacja
+from tests.conftest import NIP_TESTOWY, kontekst_testowy
+
+_START = date(2027, 1, 1)
+_KONIEC = date(2027, 12, 31)
+_SPRZEDAZ = date(2027, 3, 10)
+_TERMIN = date(2027, 3, 24)
+_NIP_ODBIORCY = "1111111111"
+
+
+@pytest.fixture
+def spolka(tmp_path: Path) -> Path:
+    """Spółka z o.o. założona procedurą startu, z okresem obrotowym i
+    planem kont zasianym przez CLI — jak w `test_cli_ksiegi_amortyzacja.py`,
+    żeby ścieżka polecenia była pełna, nie tylko usługowa."""
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "spolka",
+        kontekst=kontekst_testowy("założenie spółki"),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa sp. z o.o.",
+        data_rozpoczecia=_START,
+        forma_prawna="sp_zoo",
+    )
+    plik = wynik.plik_config
+    assert main(["--config", str(plik), "ksiegi", "okres", "otworz",
+                 "--nazwa", "2027", "--od", _START.isoformat(),
+                 "--do", _KONIEC.isoformat()]) == 0
+    assert main(["--config", str(plik), "ksiegi", "konto", "zasiej",
+                 "--od", _START.isoformat()]) == 0
+    return plik
+
+
+def _baza(plik: Path) -> Path:
+    return plik.parent / "dane" / "eliczydlo.db"
+
+
+def _wstaw_fakture_zakupu(plik: Path) -> int:
+    """Faktura zakupu z dowodem w rejestrze dokumentów — netto 1000,00,
+    VAT 230,00, brutto 1230,00. Wzorowana na `_wstaw_fakture_zakupu` z
+    `test_uslugi_ksiegi_dokumenty.py`."""
+    conn = db.polacz(_baza(plik))
+    try:
+        cur = conn.execute(
+            """
+            INSERT INTO faktura_zakupu (
+                nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa,
+                nabywca_nip, data_wystawienia, data_przyjecia_ksef,
+                data_nadania_numeru, data_trwalego_zapisu, netto, vat,
+                brutto, waluta, sciezka_xml, hash_sha256_ksef
+            ) VALUES ('KSEF-1', 'FZ 7/2027', ?, 'Dostawca sp. j.', ?, ?, ?,
+                      ?, ?, '1000.00', '230.00', '1230.00', 'PLN',
+                      'zakup.xml', 'hash-zakup')
+            """,
+            (
+                _NIP_ODBIORCY,
+                NIP_TESTOWY,
+                _SPRZEDAZ.isoformat(),
+                _SPRZEDAZ.isoformat(),
+                _SPRZEDAZ.isoformat(),
+                _SPRZEDAZ.isoformat(),
+            ),
+        )
+        faktura_id = int(cur.lastrowid or 0)
+        conn.execute(
+            """
+            INSERT INTO dokument (rodzaj, numer_dokumentu, sciezka, zrodlo,
+                                  encja_typ, encja_id)
+            VALUES ('faktura_zakupu', 'FZ 7/2027', 'zakup.xml', 'ksef',
+                    'faktura_zakupu', ?)
+            """,
+            (faktura_id,),
+        )
+        conn.commit()
+        return faktura_id
+    finally:
+        conn.close()
+
+
+def _wstaw_fakture_sprzedazy(plik: Path) -> int:
+    """Wystawiona faktura sprzedaży wraz z pozycją i dowodem — jak
+    `_wstaw_fakture_sprzedazy` z `test_uslugi_ksiegi_dokumenty.py`."""
+    conn = db.polacz(_baza(plik))
+    try:
+        numer = "FV/2027/1"
+        cur = conn.execute(
+            """
+            INSERT INTO faktura_sprzedazy (
+                numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy,
+                sprzedawca_nip, nabywca_nip, nabywca_nazwa, tryb_vat,
+                netto, vat, brutto, status, tryb_wystawienia, sciezka_xml
+            ) VALUES (?, 2027, 1, ?, ?, ?, ?, ?, 'vat', '1000.00', '230.00',
+                      '1230.00', 'przyjeta', 'online', ?)
+            """,
+            (
+                numer,
+                _SPRZEDAZ.isoformat(),
+                _SPRZEDAZ.isoformat(),
+                NIP_TESTOWY,
+                _NIP_ODBIORCY,
+                "Gmina Testowa",
+                f"20_BIEZACE/2027/sprzedaz/{numer.replace('/', '_')}.xml",
+            ),
+        )
+        faktura_id = int(cur.lastrowid or 0)
+        conn.execute(
+            """
+            INSERT INTO pozycja_faktury_sprzedazy (
+                faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto,
+                stawka_vat, kwota_vat, wartosc_brutto
+            ) VALUES (?, 1, 'Usługa testowa', '1', 'szt', '1000.00',
+                      '1000.00', '23', '230.00', '1230.00')
+            """,
+            (faktura_id,),
+        )
+        conn.execute(
+            """
+            INSERT INTO dokument (
+                rodzaj, numer_dokumentu, kontrahent_nip, data_dokumentu,
+                kwota_brutto, sciezka, zrodlo, encja_typ, encja_id
+            ) VALUES ('faktura_sprzedazy', ?, ?, ?, '1230.00', ?,
+                      'wystawienie', 'faktura_sprzedazy', ?)
+            """,
+            (
+                numer,
+                _NIP_ODBIORCY,
+                _SPRZEDAZ.isoformat(),
+                f"20_BIEZACE/2027/sprzedaz/{numer.replace('/', '_')}.xml",
+                faktura_id,
+            ),
+        )
+        conn.commit()
+        return faktura_id
+    finally:
+        conn.close()
+
+
+def _liczba(plik: Path, zapytanie: str, *params: object) -> int:
+    conn = db.polacz(_baza(plik))
+    try:
+        return int(conn.execute(zapytanie, params).fetchone()[0])
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------------
+# MUTACJA-DOWOD 1: --srodek-trwaly obowiązkowy, bez wartości domyślnej
+# ---------------------------------------------------------------------
+
+
+def test_zakup_bez_srodka_trwalego_konczy_sie_bledem_argparse(
+    spolka: Path,
+) -> None:
+    """Mutacja-dowód: przywrócenie domyślnika `srodek_trwaly: bool = False`
+    w `ksiegi_dokumenty.py:305` czerwieni DOKŁADNIE ten jeden test — bez
+    domyślnika argparse odmawia PRZED parsowaniem reszty polecenia, więc
+    w bazie nie powstaje ani jeden wiersz."""
+    faktura_id = _wstaw_fakture_zakupu(spolka)
+
+    with pytest.raises(SystemExit) as exc:
+        main([
+            "--config", str(spolka), "ksiegi", "dekret", "zakup",
+            "--faktura-id", str(faktura_id), "--konto-kosztu", "402",
+            "--termin", _TERMIN.isoformat(), "--odliczenie", "pelne",
+        ])
+    assert exc.value.code != 0
+
+    assert _liczba(spolka, "SELECT COUNT(*) FROM dekret") == 0
+    assert _liczba(spolka, "SELECT COUNT(*) FROM rejestr_vat_zakup") == 0
+
+
+# ---------------------------------------------------------------------
+# MUTACJA-DOWOD 2: proporcja obowiązkowa przy odliczeniu częściowym
+# ---------------------------------------------------------------------
+
+
+def test_zakup_odliczenie_czesciowe_bez_proporcji_odmawia_przed_zapisem(
+    spolka: Path,
+) -> None:
+    """`rejestr_vat.model.zasilanie_zakup` waliduje `proporcja` PRZED
+    swoją własną transakcją (dokumentacja funkcji) — awaria propaguje się
+    bez zmiany typu przez zewnętrzną transakcję `zadekretuj_fakture_zakupu`,
+    więc wycofuje też już utworzony dekret. Zero wierszy w obu tabelach."""
+    faktura_id = _wstaw_fakture_zakupu(spolka)
+
+    with pytest.raises(ValueError):
+        main([
+            "--config", str(spolka), "ksiegi", "dekret", "zakup",
+            "--faktura-id", str(faktura_id), "--konto-kosztu", "402",
+            "--termin", _TERMIN.isoformat(), "--odliczenie", "czesciowe",
+            "--srodek-trwaly", "nie",
+        ])
+
+    assert _liczba(spolka, "SELECT COUNT(*) FROM dekret") == 0
+    assert _liczba(spolka, "SELECT COUNT(*) FROM rejestr_vat_zakup") == 0
+
+
+# ---------------------------------------------------------------------
+# MUTACJA-DOWOD 3: srodek_trwaly rozstrzyga K_40/K_41 kontra K_42/K_43
+# ---------------------------------------------------------------------
+
+
+def test_zakup_srodek_trwaly_tak_idzie_do_k40_k41(spolka: Path) -> None:
+    faktura_id = _wstaw_fakture_zakupu(spolka)
+
+    assert main([
+        "--config", str(spolka), "ksiegi", "dekret", "zakup",
+        "--faktura-id", str(faktura_id), "--konto-kosztu", "010",
+        "--termin", _TERMIN.isoformat(), "--odliczenie", "pelne",
+        "--srodek-trwaly", "tak",
+    ]) == 0
+
+    conn = db.polacz(_baza(spolka))
+    try:
+        conn.row_factory = sqlite3.Row
+        wiersz = conn.execute(
+            "SELECT srodek_trwaly, k_40, k_41, k_42, k_43 FROM rejestr_vat_zakup"
+            " WHERE faktura_zakupu_id = ?",
+            (faktura_id,),
+        ).fetchone()
+    finally:
+        conn.close()
+    assert wiersz["srodek_trwaly"] == 1
+    assert wiersz["k_40"] is not None and wiersz["k_41"] is not None
+    assert wiersz["k_42"] is None and wiersz["k_43"] is None
+
+
+def test_zakup_srodek_trwaly_nie_idzie_do_k42_k43(spolka: Path) -> None:
+    faktura_id = _wstaw_fakture_zakupu(spolka)
+
+    assert main([
+        "--config", str(spolka), "ksiegi", "dekret", "zakup",
+        "--faktura-id", str(faktura_id), "--konto-kosztu", "402",
+        "--termin", _TERMIN.isoformat(), "--odliczenie", "pelne",
+        "--srodek-trwaly", "nie",
+    ]) == 0
+
+    conn = db.polacz(_baza(spolka))
+    try:
+        conn.row_factory = sqlite3.Row
+        wiersz = conn.execute(
+            "SELECT srodek_trwaly, k_40, k_41, k_42, k_43 FROM rejestr_vat_zakup"
+            " WHERE faktura_zakupu_id = ?",
+            (faktura_id,),
+        ).fetchone()
+    finally:
+        conn.close()
+    assert wiersz["srodek_trwaly"] == 0
+    assert wiersz["k_42"] is not None and wiersz["k_43"] is not None
+    assert wiersz["k_40"] is None and wiersz["k_41"] is None
+
+
+# ---------------------------------------------------------------------
+# MUTACJA-DOWOD 4: suma Wn = suma Ma dla dekretu powstałego z CLI
+# ---------------------------------------------------------------------
+
+
+def test_zakup_dekret_ma_zbilansowane_zapisy(spolka: Path) -> None:
+    faktura_id = _wstaw_fakture_zakupu(spolka)
+
+    assert main([
+        "--config", str(spolka), "ksiegi", "dekret", "zakup",
+        "--faktura-id", str(faktura_id), "--konto-kosztu", "402",
+        "--termin", _TERMIN.isoformat(), "--odliczenie", "pelne",
+        "--srodek-trwaly", "nie",
+    ]) == 0
+
+    conn = db.polacz(_baza(spolka))
+    try:
+        dekret_id = conn.execute(
+            "SELECT id FROM dekret ORDER BY id DESC LIMIT 1"
+        ).fetchone()[0]
+        wn, ma = conn.execute(
+            "SELECT SUM(CASE strona WHEN 'Wn' THEN kwota_grosze ELSE 0 END),"
+            "       SUM(CASE strona WHEN 'Ma' THEN kwota_grosze ELSE 0 END)"
+            "  FROM zapis WHERE dekret_id = ?",
+            (dekret_id,),
+        ).fetchone()
+    finally:
+        conn.close()
+    assert wn == ma
+    assert wn > 0
+
+
+# ---------------------------------------------------------------------
+# Droga sprzedaży i domknięcia rozrachunków
+# ---------------------------------------------------------------------
+
+
+def test_dekret_sprzedaz_z_cli(spolka: Path, capsys) -> None:
+    faktura_id = _wstaw_fakture_sprzedazy(spolka)
+
+    assert main([
+        "--config", str(spolka), "ksiegi", "dekret", "sprzedaz",
+        "--faktura-id", str(faktura_id), "--konto-przychodu", "700",
+        "--termin", _TERMIN.isoformat(),
+    ]) == 0
+    wyjscie = capsys.readouterr().out
+    assert "zadekretowana" in wyjscie
+
+    assert _liczba(spolka, "SELECT COUNT(*) FROM dekret") == 1
+    assert _liczba(spolka, "SELECT COUNT(*) FROM rozrachunek") == 1
+
+
+def test_rozrachunki_domknij_bez_pozycji_wypisuje_komunikat(
+    spolka: Path, capsys
+) -> None:
+    """Brak pozycji wyciągu do domknięcia — polecenie działa (kod 0) i
+    mówi to wprost, zamiast milczeć."""
+    assert main(["--config", str(spolka), "ksiegi", "rozrachunki", "domknij"]) == 0
+    assert "Brak pozycji" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------------
+# `ksiegi rozrachunki domknij` — dekret
+# wpłaty i rozliczenie rozrachunku RAZEM ALBO WCALE
+#
+# Jedyny test tego polecenia mierzył dotąd komunikat „Brak pozycji" na
+# PUSTYM wejściu — czyli ścieżkę, na której polecenie nic nie robi. Te
+# dwa testy mierzą ścieżkę, na której robi wszystko, i tę, na której
+# pada w środku.
+# ---------------------------------------------------------------------
+
+_ZAPLATA = date(2027, 3, 20)
+_RACHUNEK_WLASNY = "PL61109010140000071219812874"
+
+
+class _AwariaAtrapy(RuntimeError):
+    """Awaria wstrzyknięta między dekret wpłaty a rozliczenie."""
+
+
+def _wstaw_pozycje_wyciagu(plik: Path, *, faktura_id: int) -> int:
+    """Pozycja wyciągu, którą `bank.dopasowanie` już związał z fakturą —
+    wstawiona wprost, bo przedmiotem pomiaru jest DOMKNIĘCIE, nie
+    dopasowanie bankowe (ma własne testy w `test_bank_*`)."""
+    conn = db.polacz(_baza(plik))
+    try:
+        cur = conn.execute(
+            """
+            INSERT INTO wyciag_pozycja (
+                rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku,
+                typ_zrodla, hash_pozycji, faktura_sprzedazy_id,
+                pewnosc_dopasowania
+            ) VALUES (?, ?, '1230.00', 'Zapłata FV/2027/1', 'wyciag.mt940',
+                      'mt940', ?, ?, 'pewne')
+            """,
+            (
+                _RACHUNEK_WLASNY,
+                _ZAPLATA.isoformat(),
+                f"hash-{faktura_id}",
+                faktura_id,
+            ),
+        )
+        conn.commit()
+        return int(cur.lastrowid or 0)
+    finally:
+        conn.close()
+
+
+def _stan_ksiag(plik: Path) -> dict[str, int]:
+    """Liczby wierszy w tabelach, które domknięcie rozrachunku tyka."""
+    return {
+        tabela: _liczba(plik, f"SELECT COUNT(*) FROM {tabela}")  # noqa: S608
+        for tabela in ("dekret", "zapis", "rozliczenie_rozrachunku", "rozrachunek")
+    }
+
+
+def test_rozrachunki_domknij_z_cli_domyka_dopasowana_pozycje(
+    spolka: Path, capsys
+) -> None:
+    """Droga pełna, przez `main(argv)`: faktura → dekret sprzedaży →
+    pozycja wyciągu → `ksiegi rozrachunki domknij`.
+
+    Dowodem NIE jest komunikat, tylko cztery SELECT-y: powstał drugi
+    dekret (wpłaty), doszły jego zapisy, powstał dokładnie jeden wiersz
+    `rozliczenie_rozrachunku` i wskazuje TĘ pozycję wyciągu."""
+    faktura_id = _wstaw_fakture_sprzedazy(spolka)
+    assert main([
+        "--config", str(spolka), "ksiegi", "dekret", "sprzedaz",
+        "--faktura-id", str(faktura_id), "--konto-przychodu", "700",
+        "--termin", _TERMIN.isoformat(),
+    ]) == 0
+    pozycja_id = _wstaw_pozycje_wyciagu(spolka, faktura_id=faktura_id)
+    przed = _stan_ksiag(spolka)
+
+    assert main([
+        "--config", str(spolka), "ksiegi", "rozrachunki", "domknij"
+    ]) == 0
+
+    po = _stan_ksiag(spolka)
+    assert po["dekret"] == przed["dekret"] + 1, "nie powstał dekret wpłaty"
+    assert po["zapis"] > przed["zapis"], "dekret wpłaty nie ma zapisów"
+    assert po["rozliczenie_rozrachunku"] == przed["rozliczenie_rozrachunku"] + 1
+    assert po["rozrachunek"] == przed["rozrachunek"], (
+        "domknięcie nie ma prawa otwierać nowego rozrachunku"
+    )
+
+    assert _liczba(
+        spolka,
+        "SELECT COUNT(*) FROM rozliczenie_rozrachunku WHERE wyciag_pozycja_id = ?",
+        pozycja_id,
+    ) == 1, "rozliczenie nie wskazuje pozycji wyciągu jako dowodu zapłaty"
+
+    wyjscie = capsys.readouterr().out
+    assert "Brak pozycji" not in wyjscie
+
+
+def test_domkniecie_awarii_miedzy_dekretem_a_rozliczeniem_nie_zostawia_niczego(
+    spolka: Path, monkeypatch
+) -> None:
+    """Awaria PO dekrecie wpłaty, a PRZED
+    rozliczeniem rozrachunku, nie ma prawa zostawić w księgach ani
+    jednego wiersza.
+
+    Bez `with transakcja(conn)` w ciele pętli `domknij_rozrachunki_z_
+    wyciagu` obie funkcje domenowe otwierały własne transakcje
+    ZEWNĘTRZNE, więc dekret wpłaty commitował się przed rozliczeniem —
+    ten test wtedy czerwieni się na `po == przed`, pokazując dekret i
+    dwa zapisy zdejmujące należność, o której rozrachunek nic nie wie.
+
+    Awaria jest wstrzyknięta w `ksiegi.rozrachunki.rozlicz`, czyli w
+    ostatnim ogniwie pary — nie w kodzie usługi, żeby test nie mierzył
+    własnej atrapy zamiast atomowości."""
+    faktura_id = _wstaw_fakture_sprzedazy(spolka)
+    assert main([
+        "--config", str(spolka), "ksiegi", "dekret", "sprzedaz",
+        "--faktura-id", str(faktura_id), "--konto-przychodu", "700",
+        "--termin", _TERMIN.isoformat(),
+    ]) == 0
+    _wstaw_pozycje_wyciagu(spolka, faktura_id=faktura_id)
+    przed = _stan_ksiag(spolka)
+
+    def _atrapa(*args, **kwargs):
+        raise _AwariaAtrapy("atrapa: rozliczenie nie przechodzi")
+
+    monkeypatch.setattr(ksiegi_rozrachunki, "rozlicz", _atrapa)
+
+    with pytest.raises(_AwariaAtrapy):
+        main(["--config", str(spolka), "ksiegi", "rozrachunki", "domknij"])
+
+    assert _stan_ksiag(spolka) == przed, (
+        "awaria między dekretem wpłaty a rozliczeniem zostawiła ślad w "
+        "księgach — dekret wpłaty bez rozliczenia zdejmuje należność, o "
+        "której rozrachunek nic nie wie"
+    )
+
+
+# ---------------------------------------------------------------------
+# Faktura od sprzedawcy testowego KSeF —
+# ODMOWA z kodem 1, nie ślad stosu
+# ---------------------------------------------------------------------
+
+
+def _wstaw_fakture_zakupu_testowa(plik: Path) -> int:
+    """Faktura zakupu od sprzedawcy syntetycznego środowiska testowego
+    KSeF — ta sama droga wstawienia, co `_wstaw_fakture_zakupu`, z jedną
+    zmienioną kolumną: `sprzedawca_nazwa`."""
+    conn = db.polacz(_baza(plik))
+    try:
+        cur = conn.execute(
+            """
+            INSERT INTO faktura_zakupu (
+                nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa,
+                nabywca_nip, data_wystawienia, data_przyjecia_ksef,
+                data_nadania_numeru, data_trwalego_zapisu, netto, vat,
+                brutto, waluta, sciezka_xml, hash_sha256_ksef
+            ) VALUES ('KSEF-T', 'FZ T/2027', ?, ?, ?, ?, ?, ?, ?,
+                      '1000.00', '230.00', '1230.00', 'PLN',
+                      'zakup-testowy.xml', 'hash-testowy')
+            """,
+            (
+                _NIP_ODBIORCY,
+                NAZWA_SPRZEDAWCY_TESTOWEGO,
+                NIP_TESTOWY,
+                _SPRZEDAZ.isoformat(),
+                _SPRZEDAZ.isoformat(),
+                _SPRZEDAZ.isoformat(),
+                _SPRZEDAZ.isoformat(),
+            ),
+        )
+        faktura_id = int(cur.lastrowid or 0)
+        conn.execute(
+            """
+            INSERT INTO dokument (rodzaj, numer_dokumentu, sciezka, zrodlo,
+                                  encja_typ, encja_id)
+            VALUES ('faktura_zakupu', 'FZ T/2027', 'zakup-testowy.xml',
+                    'ksef', 'faktura_zakupu', ?)
+            """,
+            (faktura_id,),
+        )
+        conn.commit()
+        return faktura_id
+    finally:
+        conn.close()
+
+
+def test_dekret_zakup_faktury_testowej_odmawia_kodem_1_z_droga_wyjscia(
+    spolka: Path, capsys
+) -> None:
+    """Bez `except FakturaTestowaError` w
+    handlerze `ksiegi dekret zakup` polecenie kończyło się ŚLADEM STOSU
+    (`main` łapie wyłącznie trzy wyjątki bazy), a nie odmową — ten test
+    czerwieni się wtedy na `pytest.raises` zamiast kodu 1.
+
+    Mierzone są trzy rzeczy naraz, bo są jedną odpowiedzią: kod wyjścia
+    1, komunikat z DROGĄ WYJŚCIA (`ksef pomin`) i brak jakiegokolwiek
+    śladu w bazie."""
+    faktura_id = _wstaw_fakture_zakupu_testowa(spolka)
+    wpisy_przed = _liczba(spolka, "SELECT COUNT(*) FROM dziennik_zdarzen")
+
+    kod = main([
+        "--config", str(spolka), "ksiegi", "dekret", "zakup",
+        "--faktura-id", str(faktura_id), "--konto-kosztu", "402",
+        "--termin", _TERMIN.isoformat(), "--odliczenie", "pelne",
+        "--srodek-trwaly", "nie",
+    ])
+
+    assert kod == 1
+    wyjscie = capsys.readouterr().out
+    assert "BŁĄD:" in wyjscie
+    assert "CO ZROBIĆ" in wyjscie
+    assert "ksef pomin" in wyjscie
+
+    assert _liczba(spolka, "SELECT COUNT(*) FROM dekret") == 0
+    assert _liczba(spolka, "SELECT COUNT(*) FROM rejestr_vat_zakup") == 0
+    # Odmowa PRZED transakcją jest NIEMA:
+    # program nic nie zmienił, więc nie ma o czym świadczyć w dzienniku.
+    assert _liczba(spolka, "SELECT COUNT(*) FROM dziennik_zdarzen") == wpisy_przed
+
+
+def test_dekret_zakup_zwyklej_faktury_wypisuje_rejestr_vat(
+    spolka: Path, capsys
+) -> None:
+    """Druga strona tej samej decyzji: skoro faktura testowa nie wchodzi
+    do ksiąg, to każdy dekret zakupu, który POWSTAŁ, ma wiersz rejestru
+    VAT — i polecenie mówi jego id.
+
+    Ten test pilnuje usuniętej gałęzi `else` z komunikatem „rejestr VAT
+    NIE zasilony": była martwa i mówiła nieprawdę o dokumencie, którego
+    program już nie tworzy."""
+    faktura_id = _wstaw_fakture_zakupu(spolka)
+
+    assert main([
+        "--config", str(spolka), "ksiegi", "dekret", "zakup",
+        "--faktura-id", str(faktura_id), "--konto-kosztu", "402",
+        "--termin", _TERMIN.isoformat(), "--odliczenie", "pelne",
+        "--srodek-trwaly", "nie",
+    ]) == 0
+
+    wyjscie = capsys.readouterr().out
+    assert "zasilono rejestr VAT (zakup)" in wyjscie
+    assert "NIE zasilony" not in wyjscie
+    assert _liczba(spolka, "SELECT COUNT(*) FROM rejestr_vat_zakup") == 1

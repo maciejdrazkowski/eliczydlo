@@ -1,0 +1,176 @@
+"""Widok listy faktur sprzedaży i wznowienia przerwanego szkicu — ekran
+Faktury sprzedaży GUI (wiersz 3: "Lista ze
+statusem [...] Obsługa przerwanego szkicu").
+
+Ten moduł NIE zapisuje niczego (funkcje czysto odczytowe) — analogicznie
+do `kpir.widok`: GUI odbiera gotowe struktury, nigdy
+samo nie interpretuje statusu ani nie liczy sum.
+
+`szkic_do_wznowienia` odtwarza pełną treść niedokończonego szkicu
+(nagłówek + pozycje, wraz ze znacznikiem załącznika 15 — migracja 0011)
+z bazy: `faktury.wystaw.wystaw` zapisuje nagłówek i pozycje faktury
+PRZED próbą wysyłki do KSeF (patrz docstring modułu `faktury.wystaw`,
+krok przed krokiem 6), więc przerwanie w trakcie/po wysyłce zostawia
+te dane kompletne i wiarygodne do odtworzenia w kreatorze — nie zgadywanie."""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass
+from decimal import Decimal
+
+from eliczydlo.faktury import numeracja
+
+#: status w `faktura_sprzedazy` -> opis dla użytkownika,
+#: zakres zadania punkt 1: "robocza / przerwana — do dokończenia /
+#: wysłana / przyjęta / offline"). Jedyne miejsce tłumaczące status na
+#: tekst — GUI wyświetla wyłącznie `status_opis`, nigdy nie interpretuje
+#: kodu statusu samo.
+_OPIS_STATUSU: dict[str, str] = {
+    "robocza": "przerwana — do dokończenia",
+    "wyslana": "wysłana",
+    "przyjeta": "przyjęta",
+    # Odrzucona przez KSeF — faktura nie istnieje w rejestrze
+    # krajowym i nie jest zaksięgowana. Powód odmowy trzyma kolumna
+    # `powod_odrzucenia`. Samo słowo „odrzucona" nie mówi, co zrobić, a
+    # ten status ZAWSZE czegoś wymaga.
+    "odrzucona": "odrzucona przez KSeF — wymaga faktury zastępczej",
+    "offline": "offline",
+}
+
+
+def _opis_statusu(status: str) -> str:
+    return _OPIS_STATUSU.get(status, status)
+
+
+@dataclass(frozen=True)
+class WierszFaktury:
+    id: int
+    numer: str
+    data_wystawienia: str | None
+    nabywca_nazwa: str | None
+    nabywca_nip: str | None
+    brutto: Decimal | None
+    status: str
+    status_opis: str
+    nr_ksef: str | None
+    sciezka_pdf: str | None
+    #: Opis tego, czego tej fakturze brakuje w księgach — pusty
+    #: napis znaczy „komplet". `faktury_roku` zostawia go pustym,
+    #: bo ten moduł celowo nie zagląda do KPiR ani do rejestru VAT
+    #: (`faktury` nie zależy od `kpir`); wypełnia go dopiero
+    #: `uslugi.faktury.wiersze_roku_z_brakami`, czyli warstwa,
+    #: której wolno sklejać oba obszary.
+    braki_ksiegowania: str = ""
+
+
+def faktury_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktury, ...]:
+    """Wszystkie faktury sprzedaży `rok`, najnowsza (najwyższy nr_w_roku)
+    pierwsza — kolejność naturalna dla listy w GUI (świeże wystawienia na
+    górze, w tym ewentualny przerwany szkic, który wymaga uwagi)."""
+    conn.row_factory = sqlite3.Row
+    wiersze = conn.execute(
+        "SELECT * FROM faktura_sprzedazy WHERE rok = ? ORDER BY nr_w_roku DESC",
+        (rok,),
+    ).fetchall()
+    return tuple(
+        WierszFaktury(
+            id=w["id"],
+            numer=w["numer"],
+            data_wystawienia=w["data_wystawienia"],
+            nabywca_nazwa=w["nabywca_nazwa"],
+            nabywca_nip=w["nabywca_nip"],
+            brutto=Decimal(w["brutto"]) if w["brutto"] is not None else None,
+            status=w["status"],
+            status_opis=_opis_statusu(w["status"]),
+            nr_ksef=w["nr_ksef"],
+            sciezka_pdf=w["sciezka_pdf"],
+        )
+        for w in wiersze
+    )
+
+
+@dataclass(frozen=True)
+class PozycjaSzkicu:
+    lp: int
+    nazwa: str
+    ilosc: Decimal
+    jm: str
+    cena_netto: Decimal
+    stawka_vat: str
+    zalacznik_15: bool
+
+
+@dataclass(frozen=True)
+class SzkicDoWznowienia:
+    """Treść niedokończonego szkicu gotowa do wstępnego wypełnienia
+    kreatora — `faktury.numeracja.SzkicFaktury` niesie tylko numer/id;
+    to jest jego rozszerzenie o resztę nagłówka i pozycje."""
+
+    id: int
+    numer: str
+    rok: int
+    nabywca_nip: str | None
+    nabywca_nazwa: str | None
+    #: `nabywca_adres` w `faktura_sprzedazy` jest zapisywany jako
+    #: `f"{adres_l1}, {adres_l2}"` (patrz `faktury.wystaw.wystaw`) —
+    #: rozdzielenie z powrotem na dwie linie jest więc odwrotnością TEGO
+    #: SAMEGO formatu, nie zgadywaniem. Gdy pole jest puste (szkic bez
+    #: jeszcze zbudowanych danych nagłówka), obie linie są puste.
+    nabywca_adres_l1: str
+    nabywca_adres_l2: str
+    tryb_vat: str | None
+    pozycje: tuple[PozycjaSzkicu, ...]
+
+
+def szkic_do_wznowienia(conn: sqlite3.Connection, rok: int) -> SzkicDoWznowienia | None:
+    """`None`, gdy nie ma niedokończonego szkicu dla `rok` — kreator
+    wystawia wtedy nową fakturę normalnie. W przeciwnym razie zwraca
+    pełną treść do jawnego pokazania w kreatorze, zakres
+    zadania punkt 6: "Kreator ma pokazać wznowienie jawnie")."""
+    szkic = numeracja.niedokonczony_szkic(conn, rok)
+    if szkic is None:
+        return None
+
+    conn.row_factory = sqlite3.Row
+    naglowek = conn.execute(
+        "SELECT nabywca_nip, nabywca_nazwa, nabywca_adres, tryb_vat "
+        "FROM faktura_sprzedazy WHERE id = ?",
+        (szkic.id,),
+    ).fetchone()
+
+    adres_l1, adres_l2 = "", ""
+    if naglowek["nabywca_adres"]:
+        czesci = naglowek["nabywca_adres"].split(", ", 1)
+        adres_l1 = czesci[0]
+        adres_l2 = czesci[1] if len(czesci) > 1 else ""
+
+    wiersze_pozycji = conn.execute(
+        "SELECT lp, nazwa, ilosc, jm, cena_netto, stawka_vat, zalacznik_15 "
+        "FROM pozycja_faktury_sprzedazy WHERE faktura_id = ? ORDER BY lp",
+        (szkic.id,),
+    ).fetchall()
+    pozycje = tuple(
+        PozycjaSzkicu(
+            lp=p["lp"],
+            nazwa=p["nazwa"],
+            ilosc=Decimal(p["ilosc"]),
+            jm=p["jm"],
+            cena_netto=Decimal(p["cena_netto"]),
+            stawka_vat=p["stawka_vat"],
+            zalacznik_15=bool(p["zalacznik_15"]),
+        )
+        for p in wiersze_pozycji
+    )
+
+    return SzkicDoWznowienia(
+        id=szkic.id,
+        numer=szkic.numer,
+        rok=szkic.rok,
+        nabywca_nip=naglowek["nabywca_nip"],
+        nabywca_nazwa=naglowek["nabywca_nazwa"],
+        nabywca_adres_l1=adres_l1,
+        nabywca_adres_l2=adres_l2,
+        tryb_vat=naglowek["tryb_vat"],
+        pozycje=pozycje,
+    )

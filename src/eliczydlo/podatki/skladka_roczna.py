@@ -1,0 +1,616 @@
+"""Roczne rozliczenie składki zdrowotnej — liniowiec, ZUS DRA.
+
+To NIE jest to samo co roczne rozliczenie PIT (`podatki.pit36l_roczny`) i
+nie wolno tego mylić, bo obie liczby nazywają się „rozliczenie roczne", a
+mają inny okres, inną podstawę i inny dokument:
+
+| | PIT-36L (`pit36l_roczny`) | składka zdrowotna (ten moduł) |
+|---|---|---|
+| okres | rok kalendarzowy | rok SKŁADKOWY 1.02 – 31.01 |
+| dokument | zeznanie do US, do 30.04 | ZUS DRA za KWIECIEŃ, do 20.05 |
+| porównuje | podatek należny vs zaliczki | składkę roczną vs sumę składek miesięcznych |
+
+## Skąd biorą się liczby
+
+**Suma składek miesięcznych** — składki należne za każdy miesiąc roku
+składkowego, po jednej na miesiąc podlegania (art. 81 ust. 2i/2j). Liczone
+przez `deklaracja.skladka_za_miesiac_wg_profilu` — tej samej
+funkcji, która rozstrzyga formę opodatkowania NA TEN miesiąc i dopiero
+wtedy woła `skladka_za_miesiac`/`skladka_za_miesiac_skala` — więc ten sam
+miesiąc nie może mieć w programie dwóch różnych kwot ANI dwóch różnych
+stóp (ekran 14 czytał stopę osobno, zawsze liniową — 4,9% niezależnie od
+profilu — dokładnie ta niespójność, którą zamyka). Rok składkowy
+przechodzi przez granicę roku kalendarzowego — styczeń następnego roku
+należy JESZCZE do rozliczanego roku składkowego i wchodzi do sumy. Kto
+zsumuje tylko luty–grudzień, zaniży sumę i wyliczy dopłatę, której nie ma.
+
+UWAGA — to dotyczy WYŁĄCZNIE `skladki_miesieczne` (poszczególne miesiące,
+funkcja wyżej). `wylicz` niżej — rozliczenie ROCZNE (`skladka_roczna =
+max(4,9%×podstawa; 9%×minimum)`, art. 79a ust. 1 pkt 2) — jest nadal
+NAPISANE POD LINIOWCA WYŁĄCZNIE, świadomie nietknięte w: ten wzór
+sam w sobie jest specyficzny dla liniowego rozliczenia rocznego, a
+odpowiednik dla skali to osobne zadanie, nie refaktor tego.
+
+**Składka roczna** — `max(4,9% × roczna podstawa; 9% × minimalna roczna
+podstawa)` (art. 79a ust. 1 pkt 2). Dwie różne stawki w jednym wzorze i to
+jest miejsce, w którym najłatwiej się pomylić: progu minimalnego NIE liczy
+się stawką 4,9%.
+
+**Roczna podstawa** to dochód za rok KALENDARZOWY (art. 81 ust. 2), nie za
+rok składkowy. Dla roku składkowego 02.2026–01.2027 jest to dochód
+01.01–31.12.2026. Dochód stycznia 2027 do tej podstawy nie wchodzi — on
+zasili składkę za luty 2027, czyli następny rok składkowy.
+
+**Minimalna roczna podstawa** — liczba miesięcy podlegania w tym roku
+KALENDARZOWYM razy minimalne wynagrodzenie z pierwszego dnia roku
+składkowego (art. 81 ust. 2b).
+
+## Sporny punkt, którego program nie rozstrzyga po cichu
+
+Przy pierwszym, niepełnym roku składkowym liczba składek miesięcznych i
+liczba miesięcy w minimum rocznym mogą się różnić. Działalność od
+14.07.2026 (przykład) daje SIEDEM składek w roku składkowym (VII.2026 – I.2027) i
+SZEŚĆ miesięcy podlegania w roku kalendarzowym 2026 (VII–XII). Ustawa w
+art. 81 ust. 2b mówi „w roku kalendarzowym, za który ustalany był dochód",
+a poradnik ZUS w tym samym miejscu pisze „w danym roku składkowym" —
+i te dwa brzmienia dają różne minimum.
+
+Program liczy wg USTAWY i podaje wynik wariantu z poradnika obok, ale
+tylko wtedy, gdy oba warianty faktycznie dają różną składkę roczną
+(minimum wiąże jedynie przy niskim dochodzie — przy wysokim obie drogi
+prowadzą do tej samej kwoty i wypisywanie „rozbieżności", która niczego
+nie zmienia, byłoby hałasem). Rozstrzygnięcie należy do właściciela;
+kalkulator ZUS i interpretacja indywidualna to droga do niego.
+
+## Czego ten moduł NIE robi
+
+Nie wysyła niczego do ZUS i nie zna stanu konta płatnika. Nie decyduje o
+zwrocie nadpłaty: zwrot nie jest automatyczny, wymaga wniosku RZS-R
+złożonego w terminie (art. 81 ust. 2m–2o), a zaległości składkowe
+pochłaniają go w pierwszej kolejności (ust. 2q).
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass
+from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
+
+from eliczydlo.kpir import zamkniecie_roku
+from eliczydlo.podatki import deklaracja, rejestr_regul, stawki, wplaty
+
+#: Rok składkowy zaczyna się 1 lutego i kończy 31 stycznia roku
+#: następnego — art. 81 ust. 2 ustawy o świadczeniach opieki zdrowotnej.
+MIESIAC_POCZATKU_ROKU_SKLADKOWEGO = 2
+
+# Grosze, zaokrąglenie w górę od połowy — ust. 2 rozporządzenia
+#: Ministra Rodziny, Pracy i Polityki Społecznej (Dz.U. 2017 poz. 1831).
+#: Podstawy wymiaru NIE zaokrągla się do pełnych złotych: to reguła z
+#: ustawy o PIT i do składki zdrowotnej się nie stosuje.
+_GROSZE = Decimal("0.01")
+
+
+class RozliczenieNiemozliweError(RuntimeError):
+    """Danych nie ma albo okres jeszcze trwa — liczenie byłoby zmyślaniem."""
+
+
+@dataclass(frozen=True)
+class SkladkaMiesieczna:
+    #: Miesiąc, ZA który składka jest należna ('YYYY-MM').
+    miesiac: str
+    #: Miesiąc, z którego pochodzi dochód będący podstawą (art. 81 ust. 2c).
+    miesiac_podstawy: str
+    dochod_podstawy: Decimal
+    skladka: Decimal
+    #: Stopa, którą FAKTYCZNIE policzono `skladka` (4,9% liniowy / 9%
+    # skala —). Niesiona jawnie razem z kwotą, żeby żaden wołający
+    #: nie musiał jej odczytywać osobno: dwa niezależne odczyty tej samej
+    #: rzeczy — jeden dla liczby, drugi dla etykiety — to dokładnie ten
+    # defekt, który zamyka (`uslugi.podatki.dane_skladki_zdrowotnej`
+    #: miała własny, niezależny odczyt stopy, zawsze liniowy).
+    stopa: Decimal
+    #: Klucz `rejestr_regul`, którym FAKTYCZNIE policzono `stopa` — patrz
+    #: `deklaracja.SkladkaZaMiesiacWgProfilu.stopa_klucz`. Niesiony do
+    #: ekranu 14, żeby karta „Jak obliczono składkę?” mogła pokazać
+    #: źródło stawki (link „Pokaż źródła”) bez samodzielnego rozstrzygania
+    #: formy po raz kolejny.
+    stopa_klucz: str
+    #: Forma opodatkowania, dla której `skladka`/`stopa` zostały policzone
+    # — niesiona, żeby `wylicz` niżej mogła odmówić rozliczenia
+    #: ROCZNEGO, zamiast po cichu zmieszać sumę miesięczną liczoną wg
+    #: profilu ze wzorem rocznym, który jest dziś WYŁĄCZNIE liniowy
+    #: (art. 79a ust. 1 pkt 2, patrz docstring modułu).
+    forma: str
+    #: True, gdy ten miesiąc jeszcze nie minął. Kwota jest wtedy
+    #: PROJEKCJĄ przy założeniu zerowego dochodu — nie faktem.
+    projekcja: bool
+
+
+@dataclass(frozen=True)
+class RozliczenieRoczneSkladki:
+    #: Rok, w którym rok składkowy się ZACZYNA: 2026 znaczy 02.2026–01.2027.
+    rok_skladkowy: int
+    okres_od: date
+    okres_do: date
+    miesiace: tuple[SkladkaMiesieczna, ...]
+    suma_skladek_naleznych: Decimal
+    #: Z ewidencji `podatki.wplaty`, po OKRESIE którego dotyczy wpłata.
+    #: Nie wchodzi do rozliczenia — służy do pokazania zaległości.
+    suma_skladek_zaplaconych: Decimal
+    #: Rok kalendarzowy, z którego bierze się roczna podstawa wymiaru.
+    rok_dochodu: int
+    roczna_podstawa: Decimal
+    #: Przychód ze zbycia składników majątku za rok dochodu — art. 14
+    #: ust. 2 pkt 1 i 19 ustawy o PIT. Wyłączony z `roczna_podstawa`,
+    #: chyba że `zbycie_wliczone`.
+    przychod_zbycia_majatku: Decimal
+    #: Odpowiadający mu koszt (wartość niezamortyzowana, art. 23 ust. 1
+    #: pkt 1 ustawy o PIT) — wyłączony tak samo jak przychód.
+    koszt_zbycia_majatku: Decimal
+    #: `True`, gdy właściciel ŚWIADOMIE doliczył zbycie do podstawy
+    #: rocznej na podstawie art. 81 ust. 2ze. Wymaga oświadczenia w
+    #: dokumencie rozliczeniowym — patrz `formatuj_wydruk`.
+    zbycie_wliczone: bool
+    miesiecy_podlegania_w_roku_dochodu: int
+    minimalna_roczna_podstawa: Decimal
+    skladka_od_dochodu: Decimal
+    skladka_od_minimum: Decimal
+    skladka_roczna: Decimal
+    #: Suma składek miesięcznych minus składka roczna. Dodatnia to
+    #: NADPŁATA (art. 81 ust. 2i), ujemna to DOPŁATA (ust. 2j).
+    roznica: Decimal
+    #: Wariant sporny: minimum liczone z miesięcy roku SKŁADKOWEGO,
+    #: jak pisze poradnik ZUS. Patrz docstring modułu.
+    miesiecy_podlegania_w_roku_skladkowym: int
+    skladka_roczna_wariant_zus: Decimal
+    wersja_regul: str
+
+    @property
+    def rozbieznosc_interpretacyjna(self) -> bool:
+        """Czy spór o liczbę miesięcy zmienia tu cokolwiek w pieniądzach."""
+        return self.skladka_roczna != self.skladka_roczna_wariant_zus
+
+    @property
+    def kierunek(self) -> str:
+        if self.roznica > 0:
+            return "nadpłata"
+        if self.roznica < 0:
+            return "dopłata"
+        return "zero"
+
+    @property
+    def kwota(self) -> Decimal:
+        return abs(self.roznica)
+
+    @property
+    def termin_rozliczenia(self) -> date:
+        """20 maja roku następującego po roku dochodu.
+
+        Rozliczenie roczne wykazuje się w dokumencie za miesiąc, w którym
+        upływa termin złożenia zeznania — czyli za KWIECIEŃ, składanym do
+        20 maja (art. 81 ust. 2k u.ś.o.z. w związku z art. 47 ust. 1 pkt 4
+        u.s.u.s.). Nie za grudzień. Przesunięcia z dnia wolnego program
+        nie liczy — to reguła terminów, nie reguła składkowa."""
+        return date(self.rok_dochodu + 1, 5, 20)
+
+
+def granice_roku_skladkowego(rok_skladkowy: int) -> tuple[date, date]:
+    """Pierwszy i ostatni dzień roku składkowego zaczynającego się w
+    lutym `rok_skladkowy`."""
+    return (
+        date(rok_skladkowy, MIESIAC_POCZATKU_ROKU_SKLADKOWEGO, 1),
+        date(rok_skladkowy + 1, 1, 31),
+    )
+
+
+def miesiace_roku_skladkowego(rok_skladkowy: int) -> tuple[str, ...]:
+    """Dwanaście miesięcy 'YYYY-MM' od lutego do stycznia włącznie."""
+    luty_grudzien = tuple(f"{rok_skladkowy:04d}-{m:02d}" for m in range(2, 13))
+    return luty_grudzien + (f"{rok_skladkowy + 1:04d}-01",)
+
+
+def rok_skladkowy_dla(miesiac: str) -> int:
+    """Rok składkowy, do którego należy miesiąc 'YYYY-MM'.
+
+    Styczeń należy do roku składkowego zaczętego w POPRZEDNIM roku
+    kalendarzowym — to jest cała pułapka tego pojęcia."""
+    rok, mies = (int(x) for x in miesiac.split("-"))
+    return rok - 1 if mies < MIESIAC_POCZATKU_ROKU_SKLADKOWEGO else rok
+
+
+def skladki_miesieczne(
+    conn: sqlite3.Connection,
+    *,
+    rok_skladkowy: int,
+    miesiac_startowy: str,
+    dzis: date,
+) -> tuple[SkladkaMiesieczna, ...]:
+    """Składki należne za miesiące roku składkowego, od `miesiac_startowy`.
+
+    Miesiące roku składkowego wcześniejsze niż `miesiac_startowy` są
+    pomijane — przed rozpoczęciem działalności nie było tytułu do
+    ubezpieczenia, więc nie ma za nie składki (a nie: jest zerowa).
+
+    `dzis` jest parametrem, a nie odczytem zegara w środku: wynik ma być
+    powtarzalny w teście i ma dać się policzyć „na dzień", a nie tylko na
+    teraz. Miesiące późniejsze niż `dzis` dostają `projekcja=True`."""
+    objete = [m for m in miesiace_roku_skladkowego(rok_skladkowy) if m >= miesiac_startowy]
+    if not objete:
+        # Rok składkowy w całości przed rozpoczęciem działalności. Wyjście
+        # PRZED odczytem stawek: modułu stawek na tamten rok może nie być,
+        # a brak stawek to zupełnie inna wiadomość niż „nie było wtedy
+        # jeszcze firmy" i nie wolno jej tu podstawić.
+        return ()
+
+    biezacy_miesiac = dzis.strftime("%Y-%m")
+    skladki_spoleczne = _skladki_spoleczne_z_dzialalnosci(rok_skladkowy)
+
+    wynik: list[SkladkaMiesieczna] = []
+    for miesiac in objete:
+        w = deklaracja.skladka_za_miesiac_wg_profilu(
+            conn, miesiac, skladki_spoleczne=skladki_spoleczne
+        )
+        wynik.append(
+            SkladkaMiesieczna(
+                miesiac=miesiac,
+                miesiac_podstawy=w.miesiac_podstawy,
+                dochod_podstawy=w.dochod_podstawy,
+                skladka=w.skladka,
+                stopa=w.stopa,
+                stopa_klucz=w.stopa_klucz,
+                forma=w.forma,
+                projekcja=miesiac > biezacy_miesiac,
+            )
+        )
+    return tuple(wynik)
+
+
+def _skladki_spoleczne_z_dzialalnosci(rok_skladkowy: int) -> Decimal:
+    """Składki społeczne pomniejszające dochód dla celów zdrowotnej.
+
+    Zbieg tytułów: właściciel jest na etacie, więc z działalności opłaca
+    wyłącznie zdrowotną i ta kwota jest zerowa. Wydzielone
+    jako funkcja, żeby miejsce do zmiany było jedno, gdy zbieg się skończy.
+
+    Czytane z modułu stawek roku, w którym rok składkowy się ZACZYNA —
+    tego samego, którego używa wydruk miesięczny."""
+    modul = stawki.pobierz_modul_stawek(rok_skladkowy)
+    wartosc: Decimal = modul.SKLADKI_SPOLECZNE_Z_DZIALALNOSCI
+    return wartosc
+
+
+def _sumy_zbycia_majatku_roku(
+    conn: sqlite3.Connection, rok: int
+) -> tuple[Decimal, Decimal]:
+    """`(przychód, koszt)` ze zbycia składników majątku za CAŁY rok
+    kalendarzowy — te same kwoty, które `podatki.deklaracja` odejmuje od
+    podstawy miesięcznej, tylko zsumowane rocznie."""
+    rows = conn.execute(
+        "SELECT przychod, koszt FROM wylaczenie_ze_skladki WHERE rok = ?",
+        (rok,),
+    ).fetchall()
+    return (
+        sum((Decimal(r[0]) for r in rows), Decimal("0")),
+        sum((Decimal(r[1]) for r in rows), Decimal("0")),
+    )
+
+
+def wylicz(
+    conn: sqlite3.Connection,
+    *,
+    rok_skladkowy: int,
+    miesiac_startowy: str,
+    dzis: date,
+    wlicz_zbycie_majatku: bool = False,
+) -> RozliczenieRoczneSkladki:
+    """Rozliczenie roczne składki zdrowotnej za rok składkowy.
+
+    `rok_skladkowy` to rok, w którym rok składkowy się ZACZYNA: 2026
+    znaczy okres 01.02.2026 – 31.01.2027.
+
+    Odmawia, gdy okres jeszcze trwa albo gdy rok dochodu nie jest domknięty
+    remanentami. Wyliczenie rozliczenia rocznego z niedokończonego roku nie
+    jest „przybliżeniem" — jest liczbą, która wygląda jak dopłata do
+    zapłacenia, a nią nie jest."""
+    okres_od, okres_do = granice_roku_skladkowego(rok_skladkowy)
+    if dzis <= okres_do:
+        raise RozliczenieNiemozliweError(
+            f"Rok składkowy {okres_od.isoformat()} – {okres_do.isoformat()} "
+            f"jeszcze trwa (dziś {dzis.isoformat()}). Rozliczenie roczne "
+            "składki liczy się po jego zakończeniu; podgląd składek "
+            "miesięcznych jest dostępny osobno."
+        )
+
+    miesiace = skladki_miesieczne(
+        conn, rok_skladkowy=rok_skladkowy, miesiac_startowy=miesiac_startowy, dzis=dzis
+    )
+    if not miesiace:
+        raise RozliczenieNiemozliweError(
+            f"Działalność zaczyna się w {miesiac_startowy}, czyli po końcu "
+            f"roku składkowego {rok_skladkowy}/{rok_skladkowy + 1} — nie ma "
+            "czego rozliczać."
+        )
+
+    #: `miesiace` (wyżej) jest już świadome formy per miesiąc, ale wzór
+    # rozliczenia ROCZNEGO niżej (`skladka_roczna = max(4,9%×podstawa;
+    # 9%×minimum)`, art. 79a ust. 1 pkt 2) jest specyficzny dla LINIOWCA —
+    # to osobny wzór dla skali to, świadomie nie tu. Gdyby ten wzór po
+    # cichu policzył dalej, zmieszałby sumę miesięczną wg profilu (teraz
+    # poprawną dla skali) ze wzorem rocznym wciąż liniowym — dając liczbę
+    # WYGLĄDAJĄCĄ jak dopłata/nadpłata, będącą w rzeczywistości szumem z
+    # dwóch niezgodnych wzorów. Odmowa tu jest bezpośrednią konsekwencją
+    # naprawy w `skladki_miesieczne` — nie rozszerzeniem zadania.
+    formy_wystepujace = {m.forma for m in miesiace}
+    if formy_wystepujace != {"liniowy"}:
+        raise deklaracja.FormaOpodatkowaniaNieobslugiwanaError(
+            f"Rok składkowy {rok_skladkowy}/{rok_skladkowy + 1} obejmuje "
+            f"formę/formy opodatkowania {sorted(formy_wystepujace)!r}, dla "
+            "których roczne rozliczenie składki (art. 79a ust. 1 pkt 2) nie "
+            "jest jeszcze policzone — ten wzór istnieje dziś WYŁĄCZNIE dla "
+            "podatku liniowego. Rozliczenie roczne dla skali to osobne, "
+            "nieukończone zadanie."
+        )
+
+    # Roczna podstawa to dochód za rok KALENDARZOWY, w którym rok składkowy
+    # się zaczął (art. 81 ust. 2). `waliduj_kompletnosc_roku` (— ten
+    # sam defekt, który /`pit36_roczny` już unikał od początku, a 
+    # wcześniej zamknął w `pit36l_roczny`) wymaga OBU remanentów I każdego
+    # miesiąca roku FORMALNIE ZAMKNIĘTEGO — wcześniej sprawdzano tu
+    # wyłącznie oba remanenty (`dochod_roczny` sam), więc rok z zapomnianym,
+    # niezamkniętym miesiącem przechodził jako kompletny i liczył roczną
+    # podstawę od niepełnego dochodu, cicho. Jeden `except` łapie oba
+    # źródła `RokNiekompletnyError`, bo obie funkcje rzucają ten sam typ.
+    rok_dochodu = rok_skladkowy
+    try:
+        zamkniecie_roku.waliduj_kompletnosc_roku(conn, rok_dochodu)
+        roczna_podstawa = zamkniecie_roku.dochod_roczny(conn, rok_dochodu)
+    except zamkniecie_roku.RokNiekompletnyError as blad:
+        raise RozliczenieNiemozliweError(
+            f"Rok {rok_dochodu} nie jest domknięty, a roczna podstawa wymiaru "
+            f"bierze się z jego dochodu: {blad}"
+        ) from blad
+
+    # Zbycie składników majątku wychodzi z podstawy rocznej tak samo jak z
+    # miesięcznej (art. 81 ust. 2zd pkt 3 — odesłanie obejmuje ust. 2 i 2b
+    # razem z ust. 2c). `dochod_roczny` liczy dochód PODATKOWY, w którym
+    # obie kwoty zostają, więc odejmuje się je tutaj: przychód w dół,
+    # koszt z powrotem w górę.
+    przychod_zbycia, koszt_zbycia = _sumy_zbycia_majatku_roku(conn, rok_dochodu)
+    if not wlicz_zbycie_majatku:
+        roczna_podstawa = roczna_podstawa - przychod_zbycia + koszt_zbycia
+    roczna_podstawa = max(roczna_podstawa, Decimal("0"))
+
+    miesiecy_w_roku_dochodu = sum(1 for m in miesiace if m.miesiac[:4] == str(rok_dochodu))
+    podstawa_minimalna_miesieczna = rejestr_regul.wartosc(
+        rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ, okres_od
+    )
+    stawka_liniowa = rejestr_regul.wartosc(rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA, okres_od)
+    stawka_ogolna = rejestr_regul.wartosc(
+        rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA_OGOLNA, okres_od
+    )
+
+    minimalna_roczna_podstawa = podstawa_minimalna_miesieczna * miesiecy_w_roku_dochodu
+    skladka_od_dochodu = (roczna_podstawa * stawka_liniowa).quantize(
+        _GROSZE, rounding=ROUND_HALF_UP
+    )
+    skladka_od_minimum = (minimalna_roczna_podstawa * stawka_ogolna).quantize(
+        _GROSZE, rounding=ROUND_HALF_UP
+    )
+    skladka_roczna = max(skladka_od_dochodu, skladka_od_minimum)
+
+    # Wariant sporny — minimum z miesięcy roku SKŁADKOWEGO.
+    skladka_wariant_zus = max(
+        skladka_od_dochodu,
+        (podstawa_minimalna_miesieczna * len(miesiace) * stawka_ogolna).quantize(
+            _GROSZE, rounding=ROUND_HALF_UP
+        ),
+    )
+
+    suma_naleznych = sum((m.skladka for m in miesiace), Decimal("0"))
+
+    return RozliczenieRoczneSkladki(
+        rok_skladkowy=rok_skladkowy,
+        okres_od=okres_od,
+        okres_do=okres_do,
+        miesiace=miesiace,
+        suma_skladek_naleznych=suma_naleznych,
+        suma_skladek_zaplaconych=_suma_zaplaconych(conn, miesiace),
+        rok_dochodu=rok_dochodu,
+        roczna_podstawa=roczna_podstawa,
+        przychod_zbycia_majatku=przychod_zbycia,
+        koszt_zbycia_majatku=koszt_zbycia,
+        zbycie_wliczone=wlicz_zbycie_majatku,
+        miesiecy_podlegania_w_roku_dochodu=miesiecy_w_roku_dochodu,
+        minimalna_roczna_podstawa=minimalna_roczna_podstawa,
+        skladka_od_dochodu=skladka_od_dochodu,
+        skladka_od_minimum=skladka_od_minimum,
+        skladka_roczna=skladka_roczna,
+        roznica=suma_naleznych - skladka_roczna,
+        miesiecy_podlegania_w_roku_skladkowym=len(miesiace),
+        skladka_roczna_wariant_zus=skladka_wariant_zus,
+        wersja_regul=rejestr_regul.wersja_regul(okres_od),
+    )
+
+
+def formatuj_wydruk(r: RozliczenieRoczneSkladki) -> str:
+    """Wydruk czytelny dla człowieka — do przepisania do ZUS DRA.
+
+    Program nie wysyła niczego do ZUS, więc to jest artefakt do ręcznego
+    użycia, dokładnie jak wydruk miesięczny."""
+    wiersze_miesiecy = "\n".join(
+        f"| {m.miesiac} | {m.miesiac_podstawy} | {m.dochod_podstawy} zł | {m.skladka} zł |"
+        for m in r.miesiace
+    )
+    zaleglosc = r.suma_skladek_naleznych - r.suma_skladek_zaplaconych
+    sekcja_zaleglosci = (
+        ""
+        if zaleglosc <= 0
+        else (
+            f"\nWedług ewidencji wpłat za ten okres brakuje **{zaleglosc} zł** "
+            "składek miesięcznych. Zaległość nie znika przez rozliczenie roczne "
+            "i pochłania ewentualny zwrot nadpłaty (art. 81 ust. 2q).\n"
+        )
+    )
+    if r.przychod_zbycia_majatku == 0 and r.koszt_zbycia_majatku == 0:
+        sekcja_zbycia = ""
+    elif r.zbycie_wliczone:
+        sekcja_zbycia = f"""
+## Zbycie składników majątku WLICZONE do podstawy rocznej — na Twoje żądanie
+
+Przychód {r.przychod_zbycia_majatku} zł i koszt {r.koszt_zbycia_majatku} zł ze
+zbycia składników majątku zostały doliczone do rocznej podstawy wymiaru.
+Ustawa wyłącza je z niej z urzędu (art. 81 ust. 2zd pkt 3); doliczenie jest
+prawem, nie obowiązkiem — art. 81 ust. 2ze — i **wymaga oświadczenia w
+dokumencie rozliczeniowym**: blok XII ZUS DRA, pole 15 (podatek liniowy).
+Bez tego oświadczenia kwota z tego wydruku nie zgadza się z tym, co ZUS
+policzy sam.
+
+Doliczenie dotyczy WYŁĄCZNIE podstawy rocznej. Składki miesięczne w tabeli
+wyżej są policzone bez zbycia i tak zostaje.
+"""
+    else:
+        sekcja_zbycia = f"""
+## Zbycie składników majątku wyłączone z podstawy (art. 81 ust. 2zd pkt 3)
+
+| Pozycja | Kwota |
+|---|---:|
+| Przychód ze zbycia (art. 14 ust. 2 pkt 1 i 19 ustawy o PIT) | {r.przychod_zbycia_majatku} zł |
+| Koszt — wartość niezamortyzowana (art. 23 ust. 1 pkt 1 ustawy o PIT) | {r.koszt_zbycia_majatku} zł |
+
+Obie kwoty zostają w dochodzie do PODATKU i nie wchodzą do podstawy
+SKŁADKI. Wyłączenie jest obowiązkowe. Jeżeli mimo to chcesz je doliczyć do
+podstawy rocznej — wolno, ale świadomie i z oświadczeniem w bloku XII ZUS
+DRA (art. 81 ust. 2ze): policz to poleceniem z opcją
+`--wlicz-zbycie-majatku`.
+"""
+
+    sekcja_sporu = (
+        ""
+        if not r.rozbieznosc_interpretacyjna
+        else f"""
+## Rozstrzygnięcie należące do właściciela
+
+Liczba miesięcy w minimum rocznym jest sporna dla pierwszego, niepełnego
+roku składkowego:
+
+| Podstawa | Miesięcy | Składka roczna |
+|---|---:|---:|
+| ustawa (art. 81 ust. 2b: „w roku kalendarzowym") | {r.miesiecy_podlegania_w_roku_dochodu} | {r.skladka_roczna} zł |
+| poradnik ZUS („w danym roku składkowym") | {r.miesiecy_podlegania_w_roku_skladkowym} | {r.skladka_roczna_wariant_zus} zł |
+
+Program liczy wg USTAWY. Różnica w wyniku: \
+{abs(r.skladka_roczna - r.skladka_roczna_wariant_zus)} zł. Przed złożeniem
+dokumentu sprawdź kwotę kalkulatorem rocznej składki na zus.pl albo wystąp
+o interpretację indywidualną.
+"""
+    )
+
+    return f"""# Roczne rozliczenie składki zdrowotnej — rok składkowy {r.okres_od.isoformat()} – {r.okres_do.isoformat()}
+
+Dokument roboczy wygenerowany programem. Program NIE wysyła niczego do ZUS
+— poniższe kwoty służą do ręcznego wypełnienia bloku rozliczenia rocznego
+w ZUS DRA.
+
+## Składki miesięczne (art. 81 ust. 2c, 2i)
+
+| Za miesiąc | Podstawa z miesiąca | Dochód podstawy | Składka |
+|---|---|---:|---:|
+{wiersze_miesiecy}
+| | | **razem** | **{r.suma_skladek_naleznych} zł** |
+
+Styczeń {r.okres_do.year} należy jeszcze do TEGO roku składkowego i wchodzi
+do sumy. Zapłacono według ewidencji wpłat: {r.suma_skladek_zaplaconych} zł.
+{sekcja_zaleglosci}
+## Składka roczna (art. 79a ust. 1 pkt 2)
+
+| Pozycja | Kwota |
+|---|---:|
+| Dochód za rok kalendarzowy {r.rok_dochodu} (roczna podstawa wymiaru) | {r.roczna_podstawa} zł |
+| Miesięcy podlegania w {r.rok_dochodu} r. | {r.miesiecy_podlegania_w_roku_dochodu} |
+| Minimalna roczna podstawa | {r.minimalna_roczna_podstawa} zł |
+| Składka od dochodu | {r.skladka_od_dochodu} zł |
+| Składka od minimum | {r.skladka_od_minimum} zł |
+| **Składka roczna (większa z dwóch)** | **{r.skladka_roczna} zł** |
+
+Roczna podstawa bierze dochód za rok KALENDARZOWY, nie za rok składkowy —
+dochód stycznia {r.okres_do.year} tu nie wchodzi, zasili składkę za luty.
+{sekcja_zbycia}
+## Wynik
+
+**{r.kierunek.upper()}: {r.kwota} zł** ({r.suma_skladek_naleznych} zł składek
+miesięcznych minus {r.skladka_roczna} zł składki rocznej).
+
+Rozliczenie wykazuje się w ZUS DRA za **kwiecień {r.termin_rozliczenia.year}**,
+składanym do **{r.termin_rozliczenia.isoformat()}** (art. 81 ust. 2k u.ś.o.z.
+w związku z art. 47 ust. 1 pkt 4 u.s.u.s.) — nie w dokumencie za grudzień.
+
+Przy dopłacie: wpłacić razem ze składką za kwiecień, w tym samym terminie.
+
+Przy nadpłacie: zwrot **nie jest automatyczny**. ZUS wystawia wniosek RZS-R
+na eZUS, trzeba go sprawdzić, podać rachunek, podpisać i odesłać w terminie
+miesiąca od upływu terminu złożenia zeznania (art. 81 ust. 2m–2o). Po
+terminie wniosek zostaje bez rozpoznania, a nadpłata zostaje na koncie
+płatnika. Zaległości składkowe pochłaniają zwrot w pierwszej kolejności
+(ust. 2q).
+{sekcja_sporu}
+## Zastrzeżenie
+
+Kwoty policzone z zapisów KPIR i z ewidencji wpłat (`podatki wplata`).
+Program nie pobiera stanu konta z PUE ZUS — wpłata niewpisana do ewidencji
+zawyża wykazaną zaległość. Wersja reguł użytych do wyliczenia: {r.wersja_regul}.
+"""
+
+
+def formatuj_podglad(
+    miesiace: tuple[SkladkaMiesieczna, ...], *, rok_skladkowy: int, powod: str
+) -> str:
+    """Sama tabela składek miesięcznych, gdy pełnego rozliczenia policzyć
+    się nie da. Miesiące jeszcze nieprzeżyte są oznaczone wprost."""
+    okres_od, okres_do = granice_roku_skladkowego(rok_skladkowy)
+    wiersze = "\n".join(
+        f"| {m.miesiac} | {m.miesiac_podstawy} | {m.dochod_podstawy} zł | {m.skladka} zł |"
+        + (" projekcja przy zerowym dochodzie |" if m.projekcja else " z księgi |")
+        for m in miesiace
+    )
+    pewne = sum((m.skladka for m in miesiace if not m.projekcja), Decimal("0"))
+    # Objaśnienie tylko wtedy, gdy jest co objaśniać. Zdanie o projekcji
+    # pod tabelą, w której żadnej projekcji nie ma, uczy przewijać tekst
+    # wzrokiem — a wtedy przestaje działać w tabeli, w której jest.
+    nota = (
+        ""
+        if not any(m.projekcja for m in miesiace)
+        else (
+            "\nWierszy oznaczonych „projekcja\" nie sumuj z tą kwotą — to "
+            "założenie zerowego dochodu, a nie odczyt z księgi.\n"
+        )
+    )
+    return f"""# Składki miesięczne roku składkowego {okres_od.isoformat()} – {okres_do.isoformat()}
+
+Pełnego rozliczenia rocznego policzyć się nie da: {powod}
+
+| Za miesiąc | Podstawa z miesiąca | Dochód podstawy | Składka | Skąd |
+|---|---|---:|---:|---|
+{wiersze}
+
+Suma składek za miesiące, które już minęły: **{pewne} zł**.
+{nota}"""
+
+
+def _suma_zaplaconych(
+    conn: sqlite3.Connection, miesiace: tuple[SkladkaMiesieczna, ...]
+) -> Decimal:
+    """Wpłaty ZA okresy roku składkowego, po OKRESIE a nie po dniu przelewu.
+
+    Rok składkowy przechodzi przez granicę roku kalendarzowego, a wszystkie
+    funkcje `podatki.wplaty` filtrują w obrębie jednego roku — stąd odczyt
+    po roku kalendarzowym i złożenie wyników, zamiast jednego wywołania."""
+    okresy = {m.miesiac for m in miesiace}
+    suma = Decimal("0")
+    for rok in sorted({int(o[:4]) for o in okresy}):
+        for okres, kwota in wplaty.sumy_po_okresach(
+            conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=rok
+        ).items():
+            if okres in okresy:
+                suma += kwota
+    return suma

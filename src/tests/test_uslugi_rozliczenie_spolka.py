@@ -1,0 +1,858 @@
+"""Proces miesięczny SPÓŁKI w warstwie usług —  
+
+Wcześniej `uslugi.rozliczenie` znało jeden tor: podatkową księgę
+przychodów i rozchodów. Skutek nie był pustym szkieletem, tylko liczbą
+wziętą z cudzego przepisu: przebieg w piaskownicy na świeżej bazie
+spółki (`forma_prawna = "sp_zoo"`) wypisywał kartę **„Składka zdrowotna
+— 432,54 zł"**, czyli minimalną składkę zdrowotną przedsiębiorcy z art.
+81 ustawy o świadczeniach opieki zdrowotnej — zobowiązanie, którego
+spółka z o.o. nie ma w żadnej kwocie. Reguła twarda 5 („program nie
+zgaduje") była tam złamana nie wartością domyślną, tylko policzeniem do
+końca NIE TEGO podatku.
+
+Ten plik mierzy cztery rzeczy i trzy dodatkowe:
+
+1. Krok 4 spółki nie zna PIT-36L ani składki zdrowotnej.
+2. Krok 3 spółki NIE zgłasza `faktura_sprzedazy_niekompletna` dla
+   faktury, która ma zatwierdzony dekret.
+3. Żaden problem spółki nie odsyła do polecenia `kpir zaksieguj` —
+   polecenia, które spółce odmówi (brama `uslugi.kpir.wymagaj_kpir`).
+4. Krok 7 mówi o OKRESIE OBROTOWYM, nie o miesiącu KPiR.
+5. `stan_miesiaca` daje spółce siedem kroków bez wyjątku, tą samą
+   funkcją co jednoosobowej działalności.
+6. Miękkie domknięcie zostawia w `dziennik_zdarzen` wiersz
+   `rozliczenie_miesiac_domkniety` — i to ten wiersz, a nie napis
+   „domknięto", jest dowodem.
+7. Dekret roboczy niezatwierdzony BLOKUJE wysyłkę JPK_V7M.
+
+Podmiot jest SYNTETYCZNĄ SPÓŁKĄ założoną procedurą startu
+(`uslugi.inicjacja.zaloz_podmiot(..., forma_prawna="sp_zoo")`), nie
+ręcznie sklejoną `Konfiguracja` — ten sam powód, co w
+`test_uslugi_ksiegi_dokumenty.py`: gałąź `sp_zoo` szablonu `config.toml`
+nie ma sekcji `[podatnik]`, więc test na ręcznej konfiguracji
+przechodziłby tam, gdzie program się wywraca.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.__main__ import main
+from eliczydlo.core import config as core_config
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.ksiegi.dziennik import PozycjaDekretu
+from eliczydlo.uslugi import cit as uslugi_cit
+from eliczydlo.uslugi import inicjacja
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.uslugi import ksiegi_dokumenty
+from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+from eliczydlo.podatki import wplaty
+from tests.conftest import NIP_TESTOWY, kontekst_testowy
+
+_START = date(2026, 1, 1)
+_KONIEC = date(2026, 12, 31)
+# Miesiąc z kryterium odbioru.
+_OKRES = "2026-08"
+_SPRZEDAZ = date(2026, 8, 10)
+_TERMIN = date(2026, 8, 24)
+_NIP_ODBIORCY = "1111111111"
+
+
+class Spolka:
+    """Komplet uchwytów jednego podmiotu testowego.
+
+    Ścieżka `config.toml` jest tu razem z `cfg` i `conn`, bo część
+    kryteriów odbioru mierzy się przez `main(argv)` — tą samą drogą, którą
+    idzie właściciel — a część przez warstwę usług. Dwa osobne fixture'y
+    na ten sam podmiot rozjechałyby się przy pierwszej zmianie danych."""
+
+    def __init__(
+        self,
+        cfg: Konfiguracja,
+        conn: sqlite3.Connection,
+        plik_config: Path,
+        sciezka_bazy: Path,
+    ) -> None:
+        self.cfg = cfg
+        self.conn = conn
+        self.plik_config = plik_config
+        self.sciezka_bazy = sciezka_bazy
+
+
+@pytest.fixture
+def spolka(tmp_path: Path):
+    """Spółka z o.o. z otwartym okresem obrotowym 2026, zasianym planem
+    kont i kartoteką podatkową — czyli podmiot, któremu program ma już
+    czym odpowiedzieć.
+
+    Kartoteka CIT nie jest ozdobą fixture'a: bez niej `podatki.cit
+    .zaliczka` odmawia (`ProfilCitNieustalonyError`), bo nie wiadomo, czy
+    stawka to 9% czy 19%. Fixture ustawia ją, żeby testy mierzyły
+    ROZGAŁĘZIENIE, a nie brak danych — brak danych ma własny test
+    (`test_brak_kartoteki_cit_nie_daje_zera`)."""
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "spolka",
+        kontekst=kontekst_testowy("założenie spółki"),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa sp. z o.o.",
+        data_rozpoczecia=_START,
+        forma_prawna="sp_zoo",
+    )
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    conn = db.polacz(wynik.sciezka_bazy)
+    kontekst = kontekst_testowy("przygotowanie ksiąg")
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2026", data_od=_START, data_do=_KONIEC
+    )
+    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START)
+    uslugi_cit.ustal_profil(
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od=_START,
+        status_podatnika="maly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="przychód 2025 poniżej limitu — protokół ZW nr 1/2026",
+    )
+    yield Spolka(cfg, conn, wynik.plik_config, wynik.sciezka_bazy)
+    conn.close()
+
+
+@pytest.fixture
+def jdg(tmp_path: Path):
+    """Jednoosobowa działalność — druga gałąź tej samej funkcji."""
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "jdg",
+        kontekst=kontekst_testowy("założenie JDG"),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa działalność",
+        data_rozpoczecia=_START,
+        forma_prawna="jdg",
+    )
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    conn = db.polacz(wynik.sciezka_bazy)
+    yield Spolka(cfg, conn, wynik.plik_config, wynik.sciezka_bazy)
+    conn.close()
+
+
+def _wstaw_fakture_sprzedazy(
+    conn: sqlite3.Connection, *, numer: str = "FV/2026/1"
+) -> int:
+    """Wystawiona faktura sprzedaży razem z dowodem w kartotece — stan,
+    w jakim `faktury.wystaw` zostawia bazę.
+
+    Wstawiona wprost, bo przedmiotem pomiaru jest KROK 3 procesu, a nie
+    droga wystawienia; tę mierzy `test_faktury_wystaw.py`."""
+    kursor = conn.execute(
+        """
+        INSERT INTO faktura_sprzedazy (
+            numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy,
+            sprzedawca_nip, nabywca_nip, nabywca_nazwa, tryb_vat,
+            netto, vat, brutto, status, tryb_wystawienia, sciezka_xml
+        ) VALUES (?, 2026, ?, ?, ?, ?, ?, 'Gmina Testowa', 'vat',
+                  '1000.00', '230.00', '1230.00', 'przyjeta', 'online', ?)
+        """,
+        (
+            numer,
+            int(numer.rsplit("/", 1)[1]),
+            _SPRZEDAZ.isoformat(),
+            _SPRZEDAZ.isoformat(),
+            NIP_TESTOWY,
+            _NIP_ODBIORCY,
+            f"20_BIEZACE/2026/sprzedaz/{numer.replace('/', '_')}.xml",
+        ),
+    )
+    faktura_id = int(kursor.lastrowid or 0)
+    conn.execute(
+        """
+        INSERT INTO pozycja_faktury_sprzedazy (
+            faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto,
+            stawka_vat, kwota_vat, wartosc_brutto
+        ) VALUES (?, 1, 'Usługa testowa', '1', 'szt', '1000.00', '1000.00',
+                  '23', '230.00', '1230.00')
+        """,
+        (faktura_id,),
+    )
+    conn.execute(
+        """
+        INSERT INTO dokument (
+            rodzaj, numer_dokumentu, kontrahent_nip, data_dokumentu,
+            kwota_brutto, sciezka, zrodlo, encja_typ, encja_id
+        ) VALUES ('faktura_sprzedazy', ?, ?, ?, '1230.00', ?, 'wystawienie',
+                  'faktura_sprzedazy', ?)
+        """,
+        (
+            numer,
+            _NIP_ODBIORCY,
+            _SPRZEDAZ.isoformat(),
+            f"20_BIEZACE/2026/sprzedaz/{numer.replace('/', '_')}.xml",
+            faktura_id,
+        ),
+    )
+    conn.commit()
+    return faktura_id
+
+
+def _wstaw_fakture_zakupu_z_ksef(
+    conn: sqlite3.Connection, *, numer: str = "FZ/2026/7"
+) -> int:
+    """Faktura zakupu pobrana z KSeF, jeszcze niezaksięgowana — źródło
+    problemu `zakup_niezaksiegowany` w kroku"""
+    kursor = conn.execute(
+        """
+        INSERT INTO faktura_zakupu
+            (nr_ksef, numer_faktury, data_wystawienia, data_przyjecia_ksef,
+             data_nadania_numeru, data_trwalego_zapisu, netto, vat, brutto,
+             waluta, sciezka_xml, status_walidacji_xsd, status_ksiegowania,
+             sprzedawca_nip, sprzedawca_nazwa)
+        VALUES (?, ?, ?, ?, ?, ?, 100.0, 23.0, 123.0, 'PLN', 'x.xml', 'ok',
+                'niezaksiegowana', '9999999999', 'Dostawca Testowy')
+        """,
+        (
+            f"KSEF-{numer}",
+            numer,
+            _SPRZEDAZ.isoformat(),
+            _SPRZEDAZ.isoformat(),
+            _SPRZEDAZ.isoformat(),
+            _SPRZEDAZ.isoformat(),
+        ),
+    )
+    conn.commit()
+    return int(kursor.lastrowid or 0)
+
+
+def _nazwy_pozycji(wyliczenia) -> tuple[str, ...]:
+    return tuple(pozycja.nazwa for pozycja in wyliczenia.pozycje)
+
+
+def _wpisy_dziennika(sciezka_bazy: Path, operacja: str) -> list[dict[str, object]]:
+    """Wiersze `dziennik_zdarzen` o danej operacji — odczytane NOWYM
+    połączeniem, po zamknięciu tego, które je zapisało.
+
+    To nie jest ostrożność, tylko sedno reguły twardej 3: dowodem jest
+    wiersz w bazie, a nie obiekt, który został w pamięci procesu. Odczyt
+    tym samym połączeniem, którym szedł zapis, pokazałby również wpis
+    niescommitowany."""
+    conn = db.polacz(sciezka_bazy)
+    try:
+        conn.row_factory = sqlite3.Row
+        wiersze = conn.execute(
+            "SELECT ts, operacja, encja, dane_po FROM dziennik_zdarzen "
+            "WHERE operacja = ? ORDER BY id",
+            (operacja,),
+        ).fetchall()
+        return [
+            {
+                "ts": str(w["ts"]),
+                "encja": str(w["encja"]),
+                "dane_po": json.loads(str(w["dane_po"])),
+            }
+            for w in wiersze
+        ]
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------------
+# 1. Krok 4: bez PIT-36L i bez składki zdrowotnej
+# ---------------------------------------------------------------------
+
+
+def test_wyliczenia_spolki_nie_maja_pit_ani_skladki_zdrowotnej(spolka) -> None:
+    """Kryterium odbioru nr 1.
+
+    Mutacja, która to czerwieni: przywrócenie gałęzi PIT w
+    `uslugi.rozliczenie.wyliczenia_miesiaca` (usunięcie `if
+    _prowadzi_ksiegi(cfg): return _wyliczenia_miesiaca_ksiegi`).
+    Wcześniej asercja była czerwona — piaskownica pokazywała
+    „Składka zdrowotna — 432,54 zł"."""
+    wyliczenia = uslugi_rozliczenie.wyliczenia_miesiaca(
+        spolka.cfg, spolka.conn, _OKRES
+    )
+
+    assert _nazwy_pozycji(wyliczenia) == ("Zaliczka CIT", "VAT")
+    assert "Składka zdrowotna" not in _nazwy_pozycji(wyliczenia)
+    assert "PIT-36L" not in _nazwy_pozycji(wyliczenia)
+
+    # „Nie dotyczy" jest ZDANIEM Z POWODEM, nie pustym miejscem
+    #: puste miejsce właściciel przeczytałby jako
+    # „program tego jeszcze nie liczy".
+    wszystkie = " ".join(wyliczenia.nie_dotyczy)
+    assert "Składka zdrowotna" in wszystkie
+    assert "PIT-36L" in wszystkie
+    assert "art. 66 ust. 1" in wszystkie
+
+
+def test_brak_kartoteki_cit_nie_daje_zera(tmp_path: Path) -> None:
+    """Reguła twarda 5 w miejscu, w którym najłatwiej ją złamać.
+
+    Spółka BEZ kartoteki podatkowej nie ma jak policzyć zaliczki (9% czy
+    19% zależy od statusu małego podatnika, którego program nie zna).
+    Karta ma wtedy myślnik i powód, NIGDY „0,00 zł": zero jest
+    twierdzeniem („nic nie należne"), myślnik jest brakiem wiedzy."""
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "spolka-bez-kartoteki",
+        kontekst=kontekst_testowy("założenie spółki"),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa sp. z o.o.",
+        data_rozpoczecia=_START,
+        forma_prawna="sp_zoo",
+    )
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    conn = db.polacz(wynik.sciezka_bazy)
+    try:
+        uslugi_ksiegi.otworz_okres_obrotowy(
+            conn,
+            kontekst=kontekst_testowy("okres"),
+            nazwa="2026",
+            data_od=_START,
+            data_do=_KONIEC,
+        )
+        wyliczenia = uslugi_rozliczenie.wyliczenia_miesiaca(cfg, conn, _OKRES)
+    finally:
+        conn.close()
+
+    cit = wyliczenia.pozycje[0]
+    assert cit.nazwa == "Zaliczka CIT"
+    assert cit.kwota_tekst == "—"
+    assert "0,00" not in cit.kwota_tekst
+    assert "kartoteki podatkowej" in cit.zastrzezenie
+    assert wyliczenia.razem_tekst == "—"
+
+
+# ---------------------------------------------------------------------
+# 2. Krok 3: zatwierdzony dekret zdejmuje blokadę
+# ---------------------------------------------------------------------
+
+
+def test_dekretacja_zdejmuje_fakture_sprzedazy_niekompletna(spolka) -> None:
+    """Kryterium odbioru nr 2, mierzone w dwóch stanach tej
+    samej bazy — bo sama nieobecność problemu po dekretacji nie dowodzi
+    niczego, dopóki nie wiadomo, że przed dekretacją był.
+
+    Mutacja, która to czerwieni: cofnięcie rozgałęzienia w
+    `_problemy_kontrola` (wołanie `uslugi_faktury.niezaksiegowane`
+    zamiast `ksiegi_dokumenty.niezaksiegowane_w_ksiegach`). KAŻDY
+    poprawny dekret spółki wychodziłby wtedy jako
+    `faktura_sprzedazy_niekompletna` z `blokuje_wysylke=True`.
+
+    Dekretacja idzie przez `ksiegi_dokumenty.dokoncz_dekretacje`, a nie
+    przez samo `zadekretuj_fakture_sprzedazy`: kontrakt uznaje fakturę
+    za kompletną dopiero wtedy, gdy ma ORAZ aktywny dekret, ORAZ wiersz
+    w rejestrze VAT sprzedaży — i to `dokoncz_dekretacje` robi oba."""
+    faktura_id = _wstaw_fakture_sprzedazy(spolka.conn)
+
+    przed = uslugi_rozliczenie.stan_miesiaca(spolka.cfg, spolka.conn, _OKRES)
+    assert [p.kod for p in przed.problemy if p.kod == "faktura_sprzedazy_niekompletna"]
+
+    ksiegi_dokumenty.dokoncz_dekretacje(
+        spolka.cfg,
+        spolka.conn,
+        faktura_id,
+        kontekst=kontekst_testowy("dekretacja FV/2026/1"),
+        termin=_TERMIN,
+    )
+
+    po = uslugi_rozliczenie.stan_miesiaca(spolka.cfg, spolka.conn, _OKRES)
+    assert [
+        p.kod for p in po.problemy if p.kod == "faktura_sprzedazy_niekompletna"
+    ] == []
+
+
+# ---------------------------------------------------------------------
+# 3. Żadna podpowiedź nie odsyła do polecenia, które odmówi
+# ---------------------------------------------------------------------
+
+
+def test_zaden_problem_spolki_nie_odsyla_do_kpir_zaksieguj(spolka) -> None:
+    """Kryterium odbioru nr 3 — jedna asercja pokrywająca OBIE
+    podpowiedzi KPiR-owe procesu: krok 1 (`zakup_niezaksiegowany`) i
+    krok 3 (`faktura_sprzedazy_niekompletna`).
+
+    Ryzyko: pominięcie tej drugiej daje spółce
+    ekran, który po naprawie kroku 1 dalej odsyła do odmowy. Dlatego stan
+    bazy zawiera OBA źródła naraz, a test sprawdza, że oba wyszły."""
+    _wstaw_fakture_sprzedazy(spolka.conn)
+    _wstaw_fakture_zakupu_z_ksef(spolka.conn)
+
+    stan = uslugi_rozliczenie.stan_miesiaca(spolka.cfg, spolka.conn, _OKRES)
+    kody = {p.kod for p in stan.problemy}
+    assert "zakup_niezaksiegowany" in kody, "krok 1 nie zgłosił faktury zakupu"
+    assert "faktura_sprzedazy_niekompletna" in kody, "krok 3 nie zgłosił sprzedaży"
+
+    winne = [
+        (p.kod, p.rozwiazanie)
+        for p in stan.problemy
+        if "kpir zaksieguj" in p.rozwiazanie
+    ]
+    assert winne == [], (
+        "podpowiedź naprawy odsyła spółkę do polecenia toru KPiR, które "
+        f"odmówi jej z `uslugi.kpir.wymagaj_kpir`: {winne}"
+    )
+    # Druga strona tej samej asercji: podpowiedź MA wskazywać polecenie,
+    # które dla spółki działa. Sama nieobecność „kpir zaksieguj"
+    # przeszłaby też przy pustym `rozwiazanie`.
+    assert any("ksiegi dekret zakup" in p.rozwiazanie for p in stan.problemy)
+    assert any("ksiegi dekret sprzedaz" in p.rozwiazanie for p in stan.problemy)
+
+
+# ---------------------------------------------------------------------
+# 4. Krok 7 mówi o okresie obrotowym
+# ---------------------------------------------------------------------
+
+
+def test_podsumowanie_zamkniecia_mowi_o_okresie_obrotowym(spolka) -> None:
+    """Kryterium odbioru nr 4.
+
+    Jednostką zamknięcia spółki jest OKRES OBROTOWY (ustawa o
+    rachunkowości, art. 12 ust. 2), nie miesiąc — model widoku kroku 7
+    musi więc nieść jego identyfikator i nazwę, a kwoty podsumowania
+    muszą być kwotami toru CIT."""
+    podsumowanie = uslugi_rozliczenie.podsumowanie_zamkniecia(
+        spolka.cfg, spolka.conn, _OKRES
+    )
+
+    okresy = uslugi_ksiegi.okresy(spolka.conn)
+    assert podsumowanie.okres_obrotowy_id == okresy[0].id
+    assert podsumowanie.okres_obrotowy_nazwa == "2026"
+    assert tuple(nazwa for nazwa, _ in podsumowanie.kwoty) == ("Zaliczka CIT", "VAT")
+
+
+def test_podsumowanie_jdg_zostaje_bez_okresu_obrotowego(jdg) -> None:
+    """Druga gałąź tej samej funkcji: jednoosobowa działalność okresów
+    obrotowych nie ma i pola mają to mówić pustką, a nie liczbą z
+    cudzej tabeli."""
+    podsumowanie = uslugi_rozliczenie.podsumowanie_zamkniecia(
+        jdg.cfg, jdg.conn, _OKRES
+    )
+
+    assert podsumowanie.okres_obrotowy_id is None
+    assert podsumowanie.okres_obrotowy_nazwa == ""
+    assert tuple(nazwa for nazwa, _ in podsumowanie.kwoty) == (
+        "PIT-36L",
+        "Składka zdrowotna",
+        "VAT",
+    )
+
+
+# ---------------------------------------------------------------------
+# 5. Siedem kroków jedną funkcją, także z wiersza poleceń
+# ---------------------------------------------------------------------
+
+
+def test_stan_miesiaca_spolki_daje_siedem_krokow(spolka) -> None:
+    """Wymaganie: `stan_miesiaca` jest JEDNYM wejściem obu form.
+
+    Mutacja, która to czerwieni: przywrócenie `_brama_kpir` przy grupie
+    `rozliczenie` albo dołożenie odmowy do samej funkcji."""
+    stan = uslugi_rozliczenie.stan_miesiaca(spolka.cfg, spolka.conn, _OKRES)
+
+    assert len(stan.kroki) == 7
+    assert [k.nazwa for k in stan.kroki] == list(uslugi_rozliczenie.NAZWY_KROKOW)
+    assert stan.okres == _OKRES
+
+
+def test_krok_6_spolki_pyta_o_tor_cit_a_nie_o_skladke(spolka) -> None:
+    """Krok 6 domyka się po wpłatach TORU CIT (`wplaty.RODZAJE_TORU_CIT`).
+
+    Do pytanie szło `wplaty.RODZAJE` — kompletem czterech
+    rodzajów — więc krok 6 nie mógł się domknąć NIGDY: ani spółce (za
+    składkę zdrowotną przedsiębiorcy), ani jednoosobowej działalności (za
+    zaliczkę CIT). Mutacja: podmiana `RODZAJE_TORU_CIT` z powrotem na
+    `RODZAJE` czerwieni dokładnie ten przypadek."""
+    for rodzaj in wplaty.RODZAJE_TORU_CIT:
+        wplaty.zapisz(
+            spolka.conn,
+            rodzaj=rodzaj,
+            okres=_OKRES,
+            kwota=Decimal("100.00"),
+            data_wplaty=date(2026, 9, 20),
+        )
+
+    stan = uslugi_rozliczenie.stan_miesiaca(spolka.cfg, spolka.conn, _OKRES)
+    assert stan.kroki[5].status == "Zakończone"
+
+
+def test_platnosci_spolki_to_cit_i_vat(spolka) -> None:
+    """Krok 6, model widoku: dwa zobowiązania toru CIT zamiast trzech
+    toru PIT. `RODZAJ_ZALICZKA_CIT` (migracja 0037) dostaje tu swojego
+    PIERWSZEGO konsumenta."""
+    platnosci = uslugi_rozliczenie.platnosci_miesiaca(
+        spolka.cfg, spolka.conn, _OKRES, dzisiaj=date(2026, 9, 1)
+    )
+
+    assert tuple(p.rodzaj for p in platnosci.pozycje) == (
+        wplaty.RODZAJ_ZALICZKA_CIT,
+        wplaty.RODZAJ_VAT,
+    )
+    assert tuple(p.nazwa for p in platnosci.pozycje) == ("Zaliczka CIT", "VAT")
+    # Termin zaliczki CIT: 20. dnia miesiąca NASTĘPUJĄCEGO po okresie
+    # (art. 25 ust. 1a ustawy o CIT), przesunięty na dzień roboczy.
+    assert platnosci.pozycje[0].termin == "2026-09-21"
+
+
+def test_kwartalnik_nie_dostaje_zobowiazania_cit_za_sierpien(spolka) -> None:
+    """Krok 6 po: miesiąc SPOZA kalendarza zaliczek nie
+    dostaje ani zobowiązania, ani terminu.
+
+    Spółka na zaliczkach KWARTALNYCH (art. 25 ust. 1b ustawy o CIT)
+    płaci za marzec, czerwiec, wrzesień i grudzień. Sierpień nie jest jej
+    miesiącem rozliczeniowym, a do dostawał pełne zobowiązanie z
+    terminem 20.09 — datę wymyśloną, przy której krok 6 zostawał
+    „Oczekuje" na zawsze, bo wpłaty za sierpień nigdy nie będzie.
+
+    MUTACJA-DOWOD: usunięcie warunku `okres in miesiace_zaliczek`
+    w `_platnosci_miesiaca_ksiegi` czerwieni ten test na asercji
+    `(wplaty.RODZAJ_VAT,)` — wraca para (CIT, VAT)."""
+    # Kartoteka domyka poprzednią, nie nadpisuje jej (`podatki.cit
+    # .ustal_profil`), więc nowa musi zaczynać się PO tamtej. Kalendarz
+    # zaliczek okresu liczy się z kartoteki obowiązującej w `data_do`,
+    # czyli z tej.
+    uslugi_cit.ustal_profil(
+        spolka.conn,
+        kontekst=kontekst_testowy("kartoteka kwartalna"),
+        obowiazuje_od=date(2026, 2, 1),
+        status_podatnika="maly",
+        czestotliwosc_zaliczek="kwartalna",
+        podstawa="uchwała ZW nr 2/2026 — zaliczki kwartalne",
+    )
+
+    sierpien = uslugi_rozliczenie.platnosci_miesiaca(
+        spolka.cfg, spolka.conn, "2026-08", dzisiaj=date(2026, 9, 1)
+    )
+    wrzesien = uslugi_rozliczenie.platnosci_miesiaca(
+        spolka.cfg, spolka.conn, "2026-09", dzisiaj=date(2026, 10, 1)
+    )
+
+    assert tuple(p.rodzaj for p in sierpien.pozycje) == (wplaty.RODZAJ_VAT,), [
+        p.nazwa for p in sierpien.pozycje
+    ]
+    # Wrzesień KOŃCZY kwartał — zobowiązanie jest, i to jest para
+    # kontrolna: sierpień znika przez kalendarz zaliczek, nie przez to,
+    # że gałąź CIT przestała działać.
+    assert tuple(p.rodzaj for p in wrzesien.pozycje) == (
+        wplaty.RODZAJ_ZALICZKA_CIT,
+        wplaty.RODZAJ_VAT,
+    ), [p.nazwa for p in wrzesien.pozycje]
+    assert wrzesien.pozycje[0].termin == "2026-10-20"
+
+
+def test_status_kroku_4_nie_klamie_wobec_karty_zaliczki(spolka) -> None:
+    """ krok 4 i karta „Zaliczka CIT" mają mówić to samo, bo obie
+    pytają teraz `_zaliczka_cit_lub_powod` — status z DOWODU, nie z
+    istnienia przesłanek.
+
+    Niezmiennik sprawdzany na czterech stanach bazy: „Zakończone" wolno
+    postawić WYŁĄCZNIE wtedy, gdy karta pokazuje kwotę. Odwrotnie:
+    kwota na karcie wyklucza „Zablokowane".
+
+    Uwaga do dowodu mutacyjnego: cofnięcie samego (powrót do
+    `profil_lub_brak` jako przesłanki) NIE czerwieni tego testu i nie
+    powinno — obie drogi pytają dziś o kartotekę tego samego dnia
+    (`min(koniec miesiąca, okres.data_do)`), a `DzienPozaOkresemError`
+    jest z `_okres_obrotowy_miesiaca` nieosiągalny. Ten test jest więc
+    ZAPADKĄ na przyszłość, nie dowodem zmiany zachowania; zmianą jest
+    to, że rozjazd przestał być możliwy z konstrukcji."""
+    stany = []
+    for opis, przygotuj in (
+        (
+            "pełny stan",
+            lambda: uslugi_ksiegi.zaksieguj_dekret(
+                spolka.conn,
+                kontekst=kontekst_testowy("dekret sierpnia"),
+                data_operacji=date(2026, 8, 10),
+                data_zaksiegowania=date(2026, 8, 10),
+                opis="Sprzedaż usługi testowej",
+                pozycje=[
+                    PozycjaDekretu("130", "Wn", Decimal("500.00")),
+                    PozycjaDekretu("700", "Ma", Decimal("500.00")),
+                ],
+            ),
+        ),
+        ("bez kartoteki", lambda: spolka.conn.execute("DELETE FROM profil_cit")),
+    ):
+        przygotuj()
+        spolka.conn.commit()
+        stan = uslugi_rozliczenie.stan_miesiaca(spolka.cfg, spolka.conn, _OKRES)
+        wyliczenia = uslugi_rozliczenie.wyliczenia_miesiaca(
+            spolka.cfg, spolka.conn, _OKRES
+        )
+        cit = [p for p in wyliczenia.pozycje if p.nazwa == "Zaliczka CIT"][0]
+        stany.append((opis, stan.kroki[3].status, cit.kwota_tekst))
+
+    for opis, status, kwota in stany:
+        if status == "Zakończone":
+            assert kwota != "—", (opis, status, kwota)
+        if status == "Zablokowane":
+            assert kwota == "—", (opis, status, kwota)
+    assert [s for _, s, _ in stany] == ["Zakończone", "Zablokowane"], stany
+
+
+def test_bez_kartoteki_zobowiazanie_cit_bez_terminu_i_z_powodem(spolka) -> None:
+    """ od strony braku i reguła twarda 5: bez kartoteki podatkowej
+    program nie zna ani kwoty, ani kalendarza zaliczek — więc nie wpisuje
+    terminu i nie składa tytułu przelewu, tylko mówi, czego brakuje.
+
+    MUTACJA-DOWOD: przywrócenie `termin=termin_cit` (20. dnia
+    następnego miesiąca) w gałęzi `powod_kalendarza` czerwieni ten test
+    na asercji `cit.termin == ""`."""
+    spolka.conn.execute("DELETE FROM profil_cit")
+    spolka.conn.commit()
+
+    platnosci = uslugi_rozliczenie.platnosci_miesiaca(
+        spolka.cfg, spolka.conn, _OKRES, dzisiaj=date(2026, 9, 1)
+    )
+
+    cit = platnosci.pozycje[0]
+    assert cit.rodzaj == wplaty.RODZAJ_ZALICZKA_CIT
+    assert cit.termin == "", cit
+    assert cit.tytul_przelewu == "", cit
+    assert cit.kwota_tekst == "—", cit
+    assert "cit profil ustal" in cit.nazwa, cit.nazwa
+
+
+def test_cli_rozliczenie_status_spolki_konczy_sie_zerem(spolka, capsys) -> None:
+    """Mierzone przez `main` —
+    tą samą drogą, którą idzie właściciel.
+
+    Rozróżnienie w asercjach jest istotne: napisy „PIT-36L" i „Składka
+    zdrowotna" MAJĄ paść w wydruku, ale wyłącznie w zdaniach „nie
+    dotyczy". Test pyta więc o WIERSZ KARTY (`  Nazwa: kwota`), a nie o
+    samo wystąpienie napisu — inaczej przeszedłby też wydruk, który
+    ukrywa te pozycje zamiast je wyjaśniać."""
+    spolka.conn.close()
+    kod = main(
+        ["--config", str(spolka.plik_config), "rozliczenie", "status",
+         "--okres", _OKRES]
+    )
+    wydruk = capsys.readouterr().out
+
+    assert kod == 0, wydruk
+    assert "Traceback" not in wydruk
+    for numer, nazwa in enumerate(uslugi_rozliczenie.NAZWY_KROKOW, start=1):
+        assert f"  {numer}. {nazwa}: " in wydruk
+    assert "  Zaliczka CIT: " in wydruk
+    assert "  PIT-36L: " not in wydruk
+    assert "  Składka zdrowotna: " not in wydruk
+    assert "nie dotyczy spółki z o.o." in wydruk
+    # Spółka miesiąca nie ZAMYKA — domyka go miękko. Napis „można
+    # zamknąć miesiąc" obiecywałby jej czynność, której w jej torze nie ma.
+    assert "Można domknąć miesiąc: TAK" in wydruk
+    assert "Można zamknąć miesiąc" not in wydruk
+
+
+# ---------------------------------------------------------------------
+# 6. Miękkie domknięcie zostawia ślad
+# ---------------------------------------------------------------------
+
+
+def test_domkniecie_zapisuje_wiersz_w_dzienniku_zdarzen(spolka) -> None:
+    """Wymaganie i reguła twarda 3 naraz: dowodem domknięcia jest
+    WIERSZ W BAZIE, nie napis „domknięto".
+
+    Sprawdzane są wszystkie trzy pola, których wymaga: okres, wersja
+    reguł użytych do sprawdzenia i lista spełnionych warunków. Wersja
+    reguł idzie ze stempla CIT (`rejestr_regul.wersja_regul_cit`), nie
+    PIT-owego — stempel PIT-owy przy kwocie CIT-owej byłby napisem
+    poprawnym i fałszywym."""
+    uslugi_rozliczenie.domknij_miesiac(
+        spolka.cfg,
+        spolka.conn,
+        _OKRES,
+        kontekst=kontekst_testowy("domknięcie sierpnia"),
+    )
+    spolka.conn.close()
+
+    wpisy = _wpisy_dziennika(
+        spolka.sciezka_bazy, uslugi_rozliczenie.ZDARZENIE_DOMKNIECIE_MIESIACA
+    )
+    assert len(wpisy) == 1
+    dane_po = wpisy[0]["dane_po"]
+    assert isinstance(dane_po, dict)
+    assert dane_po["okres"] == _OKRES
+    assert dane_po["wersja_regul"]
+    assert len(dane_po["warunki_spelnione"]) == 6
+    assert dane_po["warunki_spelnione"][0].startswith("krok 1 Dokumenty: ")
+    # Domknięcie bez obejścia niczego nie ma „wbrew czemu" — pusta lista,
+    # nie brak klucza: odbiorca ma odróżnić „nic nie obeszliśmy" od
+    # „starszy wpis nie miał jeszcze tego pola".
+    assert dane_po["wbrew_czemu"] == []
+
+
+def test_domkniecie_wbrew_ostrzezeniom_zapisuje_wbrew_czemu(spolka) -> None:
+    """Furtka jest ta sama, co przy zamknięciu miesiąca KPiR — razem z
+    wymogiem uzasadnienia. Ślad ma powiedzieć, WBREW CZEMU miesiąc
+    uznano za domknięty; bez tego wpis mówi tylko „domknięto" i nie da
+    się z niego odtworzyć, co właściciel wtedy sprawdził.
+
+    Blokada obchodzalna programu to miękki duplikat dokumentu — jedyna,
+    o której program „coś podejrzewa" i nie ma gdzie zapisać
+    „obejrzałem, w porządku"."""
+    for numer in ("FV/2026/1", "FV/2026/2"):
+        faktura_id = _wstaw_fakture_sprzedazy(spolka.conn, numer=numer)
+        ksiegi_dokumenty.dokoncz_dekretacje(
+            spolka.cfg,
+            spolka.conn,
+            faktura_id,
+            kontekst=kontekst_testowy(f"dekretacja {numer}"),
+            termin=_TERMIN,
+        )
+    # Dwa dokumenty o tym samym numerze u tego samego kontrahenta —
+    # miękki duplikat, blokada OBCHODZALNA.
+    spolka.conn.execute(
+        "UPDATE dokument SET numer_dokumentu = 'FV/2026/1' WHERE numer_dokumentu = 'FV/2026/2'"
+    )
+    spolka.conn.commit()
+
+    stan = uslugi_rozliczenie.stan_miesiaca(spolka.cfg, spolka.conn, _OKRES)
+    assert any(p.kod == "duplikat_dokumentu" and p.obchodzalna for p in stan.problemy)
+
+    # Bez uzasadnienia furtka jest zamknięta.
+    with pytest.raises(uslugi_rozliczenie.MiesiacNiegotowyError):
+        uslugi_rozliczenie.domknij_miesiac(
+            spolka.cfg,
+            spolka.conn,
+            _OKRES,
+            kontekst=kontekst_testowy("próba bez uzasadnienia"),
+            mimo_ostrzezen=True,
+        )
+
+    uslugi_rozliczenie.domknij_miesiac(
+        spolka.cfg,
+        spolka.conn,
+        _OKRES,
+        kontekst=kontekst_testowy("domknięcie wbrew ostrzeżeniom"),
+        mimo_ostrzezen=True,
+        uzasadnienie="porównałem oba dokumenty — to ta sama faktura w dwóch kopiach",
+    )
+    spolka.conn.close()
+
+    wpisy = _wpisy_dziennika(
+        spolka.sciezka_bazy, uslugi_rozliczenie.ZDARZENIE_DOMKNIECIE_MIESIACA
+    )
+    assert len(wpisy) == 1, "nieudana próba NIE MA zostawiać wpisu"
+    dane_po = wpisy[0]["dane_po"]
+    assert isinstance(dane_po, dict)
+    assert [w["kod"] for w in dane_po["wbrew_czemu"]] == ["duplikat_dokumentu"]
+    assert "ta sama faktura" in dane_po["uzasadnienie"]
+
+
+def test_domkniecie_nie_dotyczy_toru_kpir(jdg) -> None:
+    """Jednoosobowa działalność ma zamknięcie miesiąca PRAWDZIWE — z
+    pieczęcią i sumą kontrolną. Druga, słabsza droga o tej samej nazwie
+    dałaby dwie czynności o różnej mocy, czyli dokładnie ten rozjazd,
+    którego pilnuje reguła twarda 4."""
+    with pytest.raises(uslugi_rozliczenie.DomkniecieNieDotyczyError) as blad:
+        uslugi_rozliczenie.domknij_miesiac(
+            jdg.cfg,
+            jdg.conn,
+            _OKRES,
+            kontekst=kontekst_testowy("próba na JDG"),
+        )
+    assert "kpir zamknij" in str(blad.value)
+
+
+# ---------------------------------------------------------------------
+# 7. Dekret roboczy blokuje wysyłkę JPK_V7M
+# ---------------------------------------------------------------------
+
+
+def test_dekret_roboczy_blokuje_wysylke_jpk_v7m(spolka) -> None:
+    """Wymaganie, mierzone SELECT-em i bramą naraz.
+
+    Niezatwierdzony dekret znaczy, że księgi jeszcze nie widzą operacji,
+    którą deklaracja mogłaby wykazać. Tor KPiR blokuje wysyłkę przy
+    niekompletnej fakturze; tor ksiąg zachowuje tę samą regułę. Blokada
+    jest ODWRACALNA — zatwierdzenie dekretu ją zdejmuje — i test mierzy
+    obie strony tej odwracalności.
+
+    Mutacja, która to czerwieni: `blokuje_wysylke=False` przy problemie
+    `dekret_roboczy` w `uslugi.rozliczenie._problemy_ksiag`."""
+    dekret_id = uslugi_ksiegi.zapisz_dekret_roboczy(
+        spolka.conn,
+        kontekst=kontekst_testowy("dekret roboczy sierpnia"),
+        data_operacji=_SPRZEDAZ,
+        data_zaksiegowania=_SPRZEDAZ,
+        opis="Polecenie księgowania — do sprawdzenia",
+        pozycje=[
+            PozycjaDekretu(konto_numer="130", strona="Wn", kwota=Decimal("500.00")),
+            PozycjaDekretu(konto_numer="700", strona="Ma", kwota=Decimal("500.00")),
+        ],
+    )
+
+    # Dowód z bazy, nie z obiektu: wiersz `dekret` ma status 'roboczy'.
+    status = spolka.conn.execute(
+        "SELECT status FROM dekret WHERE id = ?", (dekret_id,)
+    ).fetchone()[0]
+    assert status == "roboczy"
+
+    with pytest.raises(uslugi_rozliczenie.WysylkaZablokowanaError) as blad:
+        uslugi_rozliczenie.waliduj_gotowosc_wysylki(spolka.cfg, spolka.conn, _OKRES)
+    assert "roboczy" in str(blad.value).lower()
+
+    stan = uslugi_rozliczenie.stan_miesiaca(spolka.cfg, spolka.conn, _OKRES)
+    roboczy = [p for p in stan.problemy if p.kod == "dekret_roboczy"]
+    assert len(roboczy) == 1
+    assert roboczy[0].blokuje_wysylke is True
+    assert roboczy[0].blokuje_zamkniecie is True
+    assert roboczy[0].obchodzalna is False
+
+    # Odwracalność: zatwierdzenie zdejmuje blokadę.
+    uslugi_ksiegi.zatwierdz_dekret(
+        spolka.conn,
+        kontekst=kontekst_testowy("zatwierdzenie dekretu"),
+        dekret_id=dekret_id,
+    )
+    uslugi_rozliczenie.waliduj_gotowosc_wysylki(spolka.cfg, spolka.conn, _OKRES)
+
+
+def test_brak_okresu_obrotowego_jest_zdaniem_a_nie_pusta_lista(
+    tmp_path: Path,
+) -> None:
+    """Spółka bez okresu obrotowego nie ma czego domykać — i ma się tego
+    dowiedzieć zdaniem z poleceniem naprawczym.
+
+    Pusta lista problemów wyglądałaby jak „nic do zrobienia", czyli
+    dokładnie odwrotnie niż stan faktyczny."""
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "spolka-bez-okresu",
+        kontekst=kontekst_testowy("założenie spółki"),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa sp. z o.o.",
+        data_rozpoczecia=_START,
+        forma_prawna="sp_zoo",
+    )
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    conn = db.polacz(wynik.sciezka_bazy)
+    try:
+        stan = uslugi_rozliczenie.stan_miesiaca(cfg, conn, _OKRES)
+    finally:
+        conn.close()
+
+    braki = [p for p in stan.problemy if p.kod == "brak_okresu_obrotowego"]
+    assert len(braki) == 1
+    assert braki[0].blokuje_zamkniecie is True
+    assert braki[0].blokuje_wysylke is True
+    assert "ksiegi okres otworz" in braki[0].rozwiazanie
+    assert stan.kroki[3].status == "Zablokowane"
+
+
+def test_waliduj_gotowosc_roku_spolki_liczy_okresem_obrotowym(spolka) -> None:
+    """Wymaganie: rokiem spółki jest okres obrotowy, nie kalendarz.
+
+    Rok bez okresu obrotowego jest ODMOWĄ z nazwanym brakiem, nie cichym
+    powrotem do dwunastu miesięcy kalendarzowych — te pytałyby o
+    miesiące, których księgi nie obejmują."""
+    # Rok pokryty okresem 2026 przechodzi bez wyjątku.
+    uslugi_rozliczenie.waliduj_gotowosc_roku(spolka.cfg, spolka.conn, 2026)
+
+    with pytest.raises(uslugi_rozliczenie.BrakOkresuObrotowegoError) as blad:
+        uslugi_rozliczenie.waliduj_gotowosc_roku(spolka.cfg, spolka.conn, 2030)
+    assert "okresu obrotowego" in str(blad.value)
+    assert "CO ZROBIĆ" in str(blad.value)

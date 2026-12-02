@@ -1,0 +1,80 @@
+# Księgowość - polecenie CLI w piaskownicy dla podmiotu %i (NIP).
+#
+# Ten szablon to WZORZEC piaskownicy wiersza poleceń: tę samą listę właściwości (-p) przekazuje wrapper
+# /usr/local/bin/eliczydlo (deploy/bin/eliczydlo) i mają ją timery eliczydlo-ksef-pull-<NIP> oraz
+# eliczydlo-backup-<NIP>; zgodność pilnuje src/tests/test_deploy.py. Sam unit uruchomiony ręcznie
+# (`systemctl start eliczydlo-cli@1122003017`) to test dymny: `diagnostyka stan` z poświadczeniami podmiotu,
+# wynik w `journalctl -u eliczydlo-cli@1122003017`. Polecenia właściciela idą przez wrapper, nie przez ten unit.
+#
+# instalowany bez `enable` (szablon i tak nie ma [Install]); bez bazy `diagnostyka stan` odmawia.
+# Config: ELICZYDLO_CONFIG (dziś jeden podmiot). Poświadczenia <NIP>.* w drop-inie
+# eliczydlo-cli@<NIP>.service.d/20-poswiadczenia.conf generowanym przez deploy/instaluj.sh z istniejących plików.
+[Unit]
+Description=Księgowość - CLI w piaskownicy (podmiot %i): diagnostyka stan
+Requires=eliczydlo-proxy-most.socket
+After=eliczydlo-proxy-most.socket
+
+[Service]
+Type=oneshot
+User=eliczydlo
+Group=eliczydlo
+WorkingDirectory=/var/lib/eliczydlo
+Environment=PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+Environment=ELICZYDLO_CONFIG=/var/lib/eliczydlo/config.toml ELICZYDLO_REJESTR=/var/lib/eliczydlo/rejestr.toml
+Environment=RCLONE_CONFIG=/tmp/rclone.conf
+LoadCredentialEncrypted=proxy_haslo:/etc/eliczydlo/creds/proxy_haslo.cred
+ExecStartPre=-/usr/bin/install -m 0600 /etc/eliczydlo/rclone.conf /tmp/rclone.conf
+ExecStart=/usr/local/lib/eliczydlo/venv/bin/python -m eliczydlo diagnostyka stan
+TimeoutStartSec=10min
+UMask=0007
+
+MemoryMax=512M
+MemorySwapMax=0
+TasksMax=64
+CPUWeight=20
+IOWeight=20
+Nice=10
+LimitNOFILE=1024
+LimitCORE=0
+OOMScoreAdjust=500
+
+# Piaskownica wspólna dla procesów użytkownika eliczydlo (worker, eliczydlo-cli@, timery, wrapper
+# /usr/local/bin/eliczydlo). Zgodność pilnuje src/tests/test_deploy.py.
+# Sieć: wspólna prywatna przestrzeń sieciowa /run/netns/eliczydlo (eliczydlo-siec.service), w niej sam
+# loopback BEZ portów hosta.
+# Jedyna droga na zewnątrz: 127.0.0.1:3129 tej przestrzeni = mostek eliczydlo-proxy-most -> gniazdo unix proxy.
+NetworkNamespacePath=/run/netns/eliczydlo
+IPAddressDeny=any
+IPAddressAllow=localhost
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+TemporaryFileSystem=/etc:ro
+BindReadOnlyPaths=/etc/localtime /etc/passwd /etc/group /etc/nsswitch.conf /etc/ld.so.cache
+BindReadOnlyPaths=/etc/resolv.conf /etc/hosts /etc/ssl /etc/ca-certificates
+BindReadOnlyPaths=-/etc/eliczydlo/rclone.conf
+InaccessiblePaths=/opt /srv /root -/var/lib/eliczydlo-ci
+ReadWritePaths=/var/lib/eliczydlo
+# Dane nie są wykonywalne: podmieniony plik w /var/lib/eliczydlo nie uruchomi się
+NoExecPaths=/var/lib/eliczydlo
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProcSubset=pid
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RemoveIPC=yes
+KeyringMode=private

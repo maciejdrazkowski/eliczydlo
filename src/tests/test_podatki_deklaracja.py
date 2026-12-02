@@ -1,0 +1,546 @@
+"""Testy podatki.deklaracja: wyliczenie narastająco czytane wprost z
+KPIR, z uwzględnieniem miesięcy BEZ żadnych wpisów (minimum składki
+zdrowotnej należy się co miesiąc niezależnie od przychodu — 
+scenariusz lipiec-sierpień 2026: sprzedaży nie
+było). Oczekiwane kwoty policzone RĘCZNIE, nie testowaną funkcją."""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from eliczydlo.core import db
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.podatki import deklaracja, profil as podatki_profil, stawki, wplaty
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+def test_zakres_miesiecy_obejmuje_granice_roku():
+    assert deklaracja._zakres_miesiecy("2026-11", "2027-02") == [
+        "2026-11",
+        "2026-12",
+        "2027-01",
+        "2027-02",
+    ]
+
+
+def test_zakres_miesiecy_odwrocony_to_blad():
+    with pytest.raises(ValueError):
+        deklaracja._zakres_miesiecy("2026-08", "2026-07")
+
+
+def test_lipiec_sierpien_bez_sprzedazy_zaliczka_zero_skladka_minimum(
+    conn: sqlite3.Connection,
+):
+    # Scenariusz: remanent zerowy na 14.07.2026, ZERO wpisów
+    # przychodowych/kosztowych w lipcu i sierpniu (sprzedaży nie było).
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+
+    wynik_lipiec = deklaracja.wylicz_narastajaco(conn, "2026-07", "2026-07")
+    # Ręcznie: dochód lipca = 0; składka = max(0, 432.54) = 432.54;
+    # podstawa zaliczki = max(0 - min(432.54,14100), 0) = 0; zaliczka = 0.
+    assert wynik_lipiec.przychod == Decimal("0")
+    assert wynik_lipiec.dochod == Decimal("0")
+    assert wynik_lipiec.skladka_zdrowotna == Decimal("432.54")
+    assert wynik_lipiec.zaliczka_biezaca == Decimal("0")
+
+    wynik_sierpien = deklaracja.wylicz_narastajaco(conn, "2026-07", "2026-08")
+    # Ręcznie: sierpień to DRUGI miesiąc BEZ ŻADNEGO wpisu w KPIR (nie ma
+    # nawet pustego wiersza — miesiąc nie istnieje w kpir_wpis w ogóle),
+    # a mimo to składka minimum 432.54 MUSI się doliczyć (inaczej program
+    # zaniżyłby zobowiązanie wobec ZUS o miesiąc bez ruchu w księdze).
+    # dochód narastająco = 0 + 0 = 0
+    # składka narastająco = 432.54 + 432.54 = 865.08
+    # zaliczka narastająco = round(max(0 - min(865.08,14100),0)*0.19) = 0
+    # zaliczka bieżąca (sierpień) = 0 - 0 (lipiec) = 0
+    assert wynik_sierpien.dochod == Decimal("0")
+    assert wynik_sierpien.skladka_zdrowotna == Decimal("432.54")
+    assert wynik_sierpien.dochod_narastajaco == Decimal("0")
+    assert wynik_sierpien.skladka_zdrowotna_narastajaco == Decimal("865.08")
+    assert wynik_sierpien.zaliczka_narastajaco == Decimal("0")
+    assert wynik_sierpien.zaliczka_biezaca == Decimal("0")
+
+
+def test_narastajaco_z_przychodem_w_drugim_miesiacu(conn: sqlite3.Connection):
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    # Lipiec: brak przychodu (jak w rzeczywistości). Sierpień: przychód
+    # 5000 zł netto, zero kosztów — dokładnie scenariusz B z
+    # test_podatki_obliczenia.py, żeby wynik dało się zweryfikować
+    # krzyżowo z już zweryfikowanymi tam liczbami.
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2026,
+        miesiac="2026-08",
+        data_zdarzenia=date(2026, 8, 15),
+        nip_kontrahenta="1111111111",
+        nazwa_kontrahenta="Kontrahent Testowy",
+        opis="Usługa budowlana",
+        kwota_netto=Decimal("5000"),
+        nip_pracodawcow=[],
+    )
+
+    wynik = deklaracja.wylicz_narastajaco(conn, "2026-07", "2026-08")
+
+    # Ręcznie, przy PUSTEJ ewidencji wpłat (rejestr `podatki.wplaty` nic
+    # nie zawiera, więc składka zapłacona = 0,00 zł):
+    #   lipiec:   dochód=0, składka NALEŻNA=432.54, zaliczka narastająco=0
+    #   sierpień: przychód=5000, koszty=0, dochód=5000,
+    #             składka należna = max(5000*0.049, 432.54) = 432.54
+    #             dochód narastająco = 0 + 5000 = 5000
+    #             składka NALEŻNA narastająco = 432.54 + 432.54 = 865.08
+    #             składka ZAPŁACONA narastająco = 0.00  <- nic nie wpłacono
+    #             podstawa = 5000 - 0 = 5000
+    #             zaliczka narastająco = round(5000 * 0.19) = 950
+    #
+    # Odliczyć wolno wyłącznie składkę faktycznie zapłaconą (art. 30c ust.
+    # 2 ustawy o PIT). Wcześniej program odliczał tu 865,08 zł mimo
+    # zerowych wpłat i wychodziło 786 zł — o 164 zł za mało do wpłaty.
+    assert wynik.przychod == Decimal("5000")
+    assert wynik.dochod == Decimal("5000")
+    assert wynik.skladka_zdrowotna == Decimal("432.54")
+    assert wynik.dochod_narastajaco == Decimal("5000")
+    assert wynik.skladka_zdrowotna_narastajaco == Decimal("865.08")
+    assert wynik.skladka_zdrowotna_zaplacona_narastajaco == Decimal("0")
+    assert wynik.zaliczka_narastajaco == Decimal("950")
+    assert wynik.zaliczka_biezaca == Decimal("950")
+    # Lipiec był wymagalny (termin 20.08) i nieopłacony — 432,54 zł
+    # zaległości. Sierpniowa składka jeszcze nie jest zaległa.
+    assert wynik.zaleglosc_skladki_zdrowotnej == Decimal("432.54")
+    assert wynik.zaleglosc_zaliczek == Decimal("0")
+
+
+def test_wplacona_skladka_wchodzi_do_odliczenia_i_obniza_zaliczke(
+    conn: sqlite3.Connection,
+):
+    """Ten sam scenariusz co wyżej, ale obie składki są zapłacone.
+
+    Wynik ma wrócić do 786 zł — tej samej liczby, jaką program pokazywał
+    PRZED wprowadzeniem ewidencji wpłat. To jest dowód, że ewidencja nie
+    zmieniła reguły podatkowej, tylko przestała zakładać zapłatę: przy
+    faktycznej zapłacie odliczenie jest identyczne jak dawniej."""
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2026,
+        miesiac="2026-08",
+        data_zdarzenia=date(2026, 8, 15),
+        nip_kontrahenta="1111111111",
+        nazwa_kontrahenta="Kontrahent Testowy",
+        opis="Usługa budowlana",
+        kwota_netto=Decimal("5000"),
+        nip_pracodawcow=[],
+    )
+    # Składka za lipiec zapłacona 20.08, za sierpień 15.09 — obie w tym
+    # samym roku podatkowym, obie przed końcem miesiąca docelowego? NIE:
+    # wrześniowy przelew jest PO sierpniu, więc kasowo do sierpniowego
+    # wyliczenia wchodzi tylko lipcowa. Druga wpłata jest tu po to, żeby
+    # test pilnował właśnie tego odcięcia.
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=date(2026, 8, 20),
+        okres="2026-07",
+        kwota=Decimal("432.54"),
+    )
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=date(2026, 9, 15),
+        okres="2026-08",
+        kwota=Decimal("432.54"),
+    )
+
+    wynik = deklaracja.wylicz_narastajaco(conn, "2026-07", "2026-08")
+
+    # Kasowo do sierpnia weszła tylko wpłata z 20.08:
+    #   podstawa = 5000 - 432.54 = 4567.46
+    #   zaliczka = round(4567.46 * 0.19) = round(867.8174) = 868
+    assert wynik.skladka_zdrowotna_zaplacona_narastajaco == Decimal("432.54")
+    assert wynik.zaliczka_narastajaco == Decimal("868")
+    # Lipiec opłacony w terminie — zero zaległości.
+    assert wynik.zaleglosc_skladki_zdrowotnej == Decimal("0")
+
+    # A za wrzesień, gdy druga wpłata jest już kasowo „w kasie",
+    # odliczenie obejmuje obie składki i wynik wraca do dawnych 786 zł.
+    wynik_wrzesien = deklaracja.wylicz_narastajaco(conn, "2026-07", "2026-09")
+    assert wynik_wrzesien.skladka_zdrowotna_zaplacona_narastajaco == Decimal("865.08")
+    assert wynik_wrzesien.zaliczka_narastajaco == Decimal("786")
+
+
+def test_wylicz_narastajaco_rok_bez_stawek_rzuca_blad_czytelny(conn: sqlite3.Connection):
+    # Defekt naprawiony: silnik NIE może po cichu policzyć
+    # zaliczki roku 2027 stawkami 2026 — brak stawki_2027.py ma dawać
+    # twardy, czytelny błąd, zanim cokolwiek się policzy.
+    with pytest.raises(stawki.BrakStawekDlaRokuError, match="2027"):
+        deklaracja.wylicz_narastajaco(conn, "2027-01", "2027-01")
+
+
+def test_generuj_wydruk_zawiera_kluczowe_kwoty(conn: sqlite3.Connection):
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    tresc = deklaracja.generuj_wydruk(
+        conn,
+        miesiac_startowy="2026-07",
+        miesiac_docelowy="2026-08",
+        nip_firmy="1122003017",
+    )
+    assert "Zaliczka do zapłaty za 2026-08" in tresc
+    assert "432.54 zł" in tresc
+    assert "05 10" in tresc
+    assert "1122003017" in tresc
+    assert "nie wpłacasz i nie informujesz" in tresc
+
+
+def test_wydruk_nie_nazywa_skladki_zaplacona_i_ostrzega_o_odliczeniu(
+    conn: sqlite3.Connection,
+):
+    # Defekt: wydruk pisał "Zapłacona składka zdrowotna narastająco", choć
+    # program NIE ma źródła danych o wpłatach do ZUS — liczy wyłącznie
+    # składkę należną. Przy dodatnim dochodzie i niezapłaconej składce
+    # zawyżało to odliczenie (art. 30c ust. 2 ustawy o PIT) i zaniżało
+    # zaliczkę do wpłaty. Wydruk roczny miał na to zastrzeżenie od
+    # początku, miesięczny nie miał żadnego.
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    tresc = deklaracja.generuj_wydruk(
+        conn,
+        miesiac_startowy="2026-07",
+        miesiac_docelowy="2026-08",
+        nip_firmy="1122003017",
+    )
+    assert "Zapłacona składka zdrowotna" not in tresc
+    assert "Składka zdrowotna należna narastająco" in tresc
+    # Wydruk łamie akapit na szerokość pliku (stała jest jednym
+    # wierszem, bo trafia też do QLabel), więc porównujemy po
+    # znormalizowaniu białych znaków — inaczej test przechodziłby albo
+    # padał w zależności od tego, gdzie akurat wypadnie zawinięcie.
+    def _plask(t: str) -> str:
+        return " ".join(t.split())
+
+    assert (
+        _plask(deklaracja.ZASTRZEZENIE_SKLADKA_NALEZNA_NIE_ZAPLACONA)
+        in _plask(tresc)
+    )
+    # Ostrzeżenie ma nazywać oba skutki, nie tylko jeden — inaczej czytelnik
+    # nie wie, w którą stronę pomyli się kwota do wpłaty. Po wprowadzeniu
+    # ewidencji wpłat kierunek błędu się ODWRÓCIŁ i to jest celowe:
+    # zapomniany wpis zaniża odliczenie i każe zapłacić za dużo (błąd
+    # widoczny od razu), zamiast zawyżać odliczenie i po cichu zaniżać
+    # zaliczkę (błąd wychodzący dopiero przy kontroli).
+    assert "zaniża odliczenie" in deklaracja.ZASTRZEZENIE_SKLADKA_NALEZNA_NIE_ZAPLACONA
+    assert "zawyża zaliczkę" in deklaracja.ZASTRZEZENIE_SKLADKA_NALEZNA_NIE_ZAPLACONA
+    # Kasowy charakter odliczenia musi być powiedziany wprost — to jest
+    # pułapka przełomu roku, nie szczegół redakcyjny.
+    assert "w roku następnym" in deklaracja.ZASTRZEZENIE_SKLADKA_NALEZNA_NIE_ZAPLACONA
+
+
+def test_wydruk_nie_nazywa_zaliczek_zaplaconymi(conn: sqlite3.Connection):
+    # Bliźniak defektu ze składką: rubryka "Zaliczka zapłacona w
+    # poprzednich miesiącach" była wynikiem przeliczenia księgi, nie
+    # odczytem wpłat na mikrorachunek (program nie zna jego stanu).
+    # Niewpłacona wcześniejsza zaliczka zaniżała kwotę do zapłaty za
+    # bieżący miesiąc.
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    tresc = deklaracja.generuj_wydruk(
+        conn,
+        miesiac_startowy="2026-07",
+        miesiac_docelowy="2026-08",
+        nip_firmy="1122003017",
+    )
+
+    def _plask(t: str) -> str:
+        return " ".join(t.split())
+
+    assert "Zaliczka zapłacona w poprzednich miesiącach" not in tresc
+    assert "Zaliczka należna za poprzednie miesiące" in tresc
+    assert (
+        _plask(deklaracja.ZASTRZEZENIE_ZALICZKI_NALEZNE_NIE_ZAPLACONE)
+        in _plask(tresc)
+    )
+
+
+def test_miesiac_poprzedni_przechodzi_przez_granice_roku():
+    assert deklaracja._miesiac_poprzedni("2027-01") == "2026-12"
+    assert deklaracja._miesiac_poprzedni("2026-09") == "2026-08"
+    assert deklaracja._miesiac_poprzedni("2026-03") == "2026-02"
+
+
+def _przychod(conn: sqlite3.Connection, miesiac: str, kwota: str, dzien: int = 15) -> None:
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=int(miesiac[:4]),
+        miesiac=miesiac,
+        data_zdarzenia=date(int(miesiac[:4]), int(miesiac[5:7]), dzien),
+        nip_kontrahenta="1111111111",
+        nazwa_kontrahenta="Kontrahent Testowy",
+        opis="Usługa budowlana",
+        kwota_netto=Decimal(kwota),
+        nip_pracodawcow=[],
+    )
+
+
+def test_skladka_idzie_od_dochodu_miesiaca_poprzedniego(conn: sqlite3.Connection):
+    """Art. 81 ust. 2c: podstawą składki za dany miesiąc jest dochód
+    miesiąca BEZPOŚREDNIO POPRZEDZAJĄCEGO.
+
+    Kwoty dobrane tak, żeby obie reguły dawały różne liczby — przy dochodzie
+    poniżej progu minimum (poniżej 8 827,35 zł) jedna i druga wychodzą na to
+    samo 432,54 zł i test niczego by nie dowodził."""
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    # Wrzesień z dużym przychodem, październik pusty.
+    _przychod(conn, "2026-09", "40000")
+
+    wynik_wrzesien = deklaracja.wylicz_narastajaco(conn, "2026-07", "2026-09")
+    # Ręcznie: podstawą składki za wrzesień jest dochód SIERPNIA = 0 zł,
+    # więc obowiązuje minimum. Dochód września (40 000 zł) do tej składki
+    # NIE wchodzi — wejdzie do składki za październik.
+    assert wynik_wrzesien.dochod == Decimal("40000")
+    assert wynik_wrzesien.miesiac_podstawy_skladki == "2026-08"
+    assert wynik_wrzesien.dochod_podstawy_skladki == Decimal("0")
+    assert wynik_wrzesien.skladka_zdrowotna == Decimal("432.54")
+
+    wynik_pazdziernik = deklaracja.wylicz_narastajaco(conn, "2026-07", "2026-10")
+    # Ręcznie: podstawą składki za październik jest dochód WRZEŚNIA
+    # = 40 000 zł; 4,9% * 40 000 = 1 960,00 > 432,54, więc minimum nie gra.
+    # Sam październik jest w księdze pusty — gdyby program liczył składkę od
+    # dochodu tego samego miesiąca, wyszłoby minimum.
+    assert wynik_pazdziernik.dochod == Decimal("0")
+    assert wynik_pazdziernik.miesiac_podstawy_skladki == "2026-09"
+    assert wynik_pazdziernik.dochod_podstawy_skladki == Decimal("40000")
+    assert wynik_pazdziernik.skladka_zdrowotna == Decimal("1960.00")
+    # Narastająco: lipiec–wrzesień po minimum + październik 1 960,00.
+    assert wynik_pazdziernik.skladka_zdrowotna_narastajaco == Decimal("432.54") * 3 + Decimal(
+        "1960.00"
+    )
+
+
+def test_pierwszy_miesiac_dzialalnosci_idzie_z_minimum(conn: sqlite3.Connection):
+    """Poprzednika w księdze nie ma, bo działalności jeszcze nie było —
+    podstawa zerowa, składka z minimum. Tak liczy to ZUS i tak samo wyjdzie
+    tu nawet przy wysokim przychodzie pierwszego miesiąca."""
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    _przychod(conn, "2026-07", "40000", dzien=20)
+
+    wynik = deklaracja.wylicz_narastajaco(conn, "2026-07", "2026-07")
+
+    assert wynik.dochod == Decimal("40000")
+    assert wynik.miesiac_podstawy_skladki == "2026-06"
+    assert wynik.dochod_podstawy_skladki == Decimal("0")
+    assert wynik.skladka_zdrowotna == Decimal("432.54")
+
+
+def test_styczen_bierze_podstawe_z_grudnia_a_minimum_ze_swojego_roku_skladkowego(
+    conn: sqlite3.Connection,
+):
+    """Dwie osie naraz i żadna nie może przykryć drugiej.
+
+    Styczeń 2026 należy jeszcze do roku składkowego 2025/2026 (minimum
+    314,96 zł), a podstawę bierze z grudnia 2025 — czyli z miesiąca, którego
+    w tej księdze nie ma. Reguła minimum rozstrzyga się po miesiącu, ZA
+    który składka jest należna, a nie po miesiącu, z którego pochodzi
+    dochód."""
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0")
+    )
+    # Wysoki dochód SAMEGO stycznia — po to, żeby obie reguły dawały tu
+    # różne liczby: liczenie od dochodu bieżącego miesiąca dałoby
+    # 4,9% * 40 000 = 1 960,00 zł zamiast minimum.
+    _przychod(conn, "2026-01", "40000", dzien=20)
+
+    wynik = deklaracja.wylicz_narastajaco(conn, "2026-01", "2026-01", rok=2026)
+
+    assert wynik.dochod == Decimal("40000")
+    assert wynik.miesiac_podstawy_skladki == "2025-12"
+    assert wynik.dochod_podstawy_skladki == Decimal("0")
+    assert wynik.skladka_zdrowotna == Decimal("314.96")
+
+
+def test_wydruk_nazywa_miesiac_podstawy_skladki(conn: sqlite3.Connection):
+    """Wydruk pokazywał „Dochód za {miesiąc} (podstawa naliczenia)" z
+    dochodem miesiąca bieżącego — czytelnik dostawał kwotę składki, której
+    nie dało się odtworzyć z żadnej liczby w tej samej tabeli."""
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    _przychod(conn, "2026-09", "40000")
+
+    tresc = deklaracja.generuj_wydruk(
+        conn,
+        miesiac_startowy="2026-07",
+        miesiac_docelowy="2026-10",
+        nip_firmy="1122003017",
+    )
+
+    assert "| Dochód za 2026-09 (podstawa naliczenia) | 40000.00 zł |" in tresc
+    assert "**Składka zdrowotna za 2026-10** | **1960.00 zł**" in tresc
+    assert "art. 81 ust. 2c" in tresc
+
+
+def test_styczen_liczy_sie_od_niezerowego_grudnia(conn: sqlite3.Connection):
+    """Ścieżka, na której stoi rozliczenie roczne: rok składkowy przechodzi
+    przez granicę roku kalendarzowego, więc składka za styczeń bierze
+    podstawę z grudnia POPRZEDNIEGO roku.
+
+    Test na niezerowej kwocie świadomie: przy pustym grudniu przechodzi
+    także implementacja, która nigdy nie sięga do księgi wstecz i po prostu
+    podstawia zero dla pierwszego miesiąca zakresu."""
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    _przychod(conn, "2026-12", "40000")
+
+    wynik = deklaracja.wylicz_narastajaco(conn, "2027-01", "2027-01", rok=2026)
+
+    assert wynik.miesiac_podstawy_skladki == "2026-12"
+    assert wynik.dochod_podstawy_skladki == Decimal("40000")
+    # Ręcznie: 40 000 * 4,9% = 1 960,00 — a styczeń 2027 należy jeszcze do
+    # roku składkowego 2026/2027, więc minimum wynosi tam 432,54 zł i nie
+    # wiąże. Sam styczeń 2027 jest w księdze pusty.
+    assert wynik.dochod == Decimal("0")
+    assert wynik.skladka_zdrowotna == Decimal("1960.00")
+
+
+def test_wydruk_bierze_minimum_z_miesiaca_a_nie_ze_stalej_roku(conn: sqlite3.Connection):
+    """Styczeń należy do roku składkowego, który zaczął się rok wcześniej.
+
+    Wydruk za 2026-01 pokazywał „nie mniej niż 432,54 zł" przy składce
+    policzonej z minimum 314,96 zł — dwa odczyty tego samego przepisu w
+    jednej tabeli."""
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0")
+    )
+
+    tresc = deklaracja.generuj_wydruk(
+        conn,
+        miesiac_startowy="2026-01",
+        miesiac_docelowy="2026-01",
+        nip_firmy="1122003017",
+    )
+
+    assert "nie mniej niż 314.96 zł" in tresc
+    assert "432.54" not in tresc
+    assert "**Składka zdrowotna za 2026-01** | **314.96 zł**" in tresc
+
+
+def test_wydruk_nie_udaje_ze_miesiac_przed_startem_mial_zerowy_dochod(
+    conn: sqlite3.Connection,
+):
+    """Czerwiec 2026 nie jest miesiącem o zerowym dochodzie, tylko
+    miesiącem, w którym firmy nie było."""
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+
+    tresc = deklaracja.generuj_wydruk(
+        conn,
+        miesiac_startowy="2026-07",
+        miesiac_docelowy="2026-07",
+        nip_firmy="1122003017",
+    )
+
+    assert "Dochód za 2026-06" not in tresc
+    assert "działalności jeszcze nie było" in tresc
+
+
+def test_odmawia_gdy_forma_zmienia_sie_w_srodku_przebiegu(conn: sqlite3.Connection):
+    """ZNALEZISKO /: forma wyżej jest rozstrzygana WYŁĄCZNIE na
+    `miesiac_docelowy` — samą tą kontrolą nie wykryto by, że forma
+    zmieniła się GDZIEŚ W ŚRODKU przebiegu, nie na jego końcu. Tu:
+    profil 'skala' styczeń–luty, `zaplanuj_zmiane` na 'liniowy' od marca
+    — PRAWDZIWY mechanizm profilu (nie stub odczytu formy), data zmiany
+    WEWNĄTRZ przebiegu styczeń–kwiecień. Cel = kwiecień ('liniowy') byłby
+    sam w sobie zgodny ze starą kontrolą — dopiero sprawdzenie CAŁEGO
+    zakresu łapie styczeń–luty jako 'skala'."""
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0")
+    )
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        forma_opodatkowania="skala",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102",
+    )
+    podatki_profil.zaplanuj_zmiane(
+        conn,
+        obowiazuje_od=date(2026, 3, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102",
+    )
+
+    with pytest.raises(deklaracja.FormaOpodatkowaniaNieobslugiwanaError) as wyjatek:
+        deklaracja.wylicz_narastajaco(conn, "2026-01", "2026-04")
+    assert "skala" in str(wyjatek.value)
+    assert "liniowy" in str(wyjatek.value)
+
+
+def test_liczy_normalnie_gdy_forma_jednolita_w_calym_przebiegu(conn: sqlite3.Connection):
+    """Kontrapunkt do testu wyżej: bramka nie ma być bezwarunkowym
+    `raise`. Profil zapisany WPROST jako jednolicie 'liniowy' (nie
+    domyślny fallback bez profilu, którego używają inne testy w tym
+    pliku) nadal liczy się normalnie — te same liczby co
+    `test_narastajaco_z_przychodem_w_drugim_miesiacu` wyżej, bo forma
+    rozstrzygnięta JAWNIE przez profil daje ten sam wynik co fallback,
+    którego używała ta funkcja przed."""
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102",
+    )
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2026,
+        miesiac="2026-08",
+        data_zdarzenia=date(2026, 8, 15),
+        nip_kontrahenta="1111111111",
+        nazwa_kontrahenta="Kontrahent Testowy",
+        opis="Usługa budowlana",
+        kwota_netto=Decimal("5000"),
+        nip_pracodawcow=[],
+    )
+
+    wynik = deklaracja.wylicz_narastajaco(conn, "2026-07", "2026-08")
+
+    assert wynik.dochod_narastajaco == Decimal("5000")
+    assert wynik.zaliczka_narastajaco == Decimal("950")

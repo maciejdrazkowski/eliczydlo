@@ -1,0 +1,289 @@
+"""Usługa pliku KEDU z deklaracją ZUS DRA.
+
+Jedna funkcja dla trzech powłok: dziś woła ją CLI `zus dra-kedu`; okno i
+strona (ścieżka F-D) mają wołać `dra_kedu` tak samo. Program tworzy plik i niczego nie wysyła: import do ePłatnika
+i wysyłkę robi właściciel. Przyjęcie pliku KEDU 5.7 przez ePłatnik nie
+jest jeszcze sprawdzone na prawdziwym imporcie."""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import os
+import sqlite3
+from dataclasses import dataclass
+from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
+from pathlib import Path
+
+from eliczydlo import __version__
+from eliczydlo.core.config import Konfiguracja, KonfiguracjaError
+from eliczydlo.core.pliki import oznacz_plik_nieaktualny
+from eliczydlo.podatki import deklaracja, rejestr_regul, skladka_roczna, stawki
+from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
+from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
+from eliczydlo.uslugi.okres_dzialalnosci import sprawdz_okres_w_zakresie_dzialalnosci
+from eliczydlo.zus import kedu
+from eliczydlo.zus.kedu import DaneDRA, DraKeduError
+
+PRODUCENT_PROGRAMU = "kowalski.example"
+SYMBOL_PROGRAMU = "eliczydlo"
+
+#: Kanał i rodzaj wpisu rejestru złożeń dla zaimportowanego pliku DRA —
+#: te same, które właściciel podaje w CLI `zlozenia dodaj --kanal zus_dra
+# --rodzaj "ZUS DRA" --plik-zlozony …`.
+KANAL_ZLOZENIA = "zus_dra"
+RODZAJ_ZLOZENIA = "ZUS DRA"
+
+#: Zdanie pod wynikiem i pod odmową w konsoli, oknie i na stronie.
+ZDANIE_IMPORT_EPLATNIKA = (
+    "Program pliku nie wysyła: import do ePłatnika i wysyłkę robi "
+    "właściciel. Przyjęcie KEDU 5.7 przez ePłatnik nie jest jeszcze sprawdzone."
+)
+
+
+@dataclass(frozen=True)
+class PlikDraKedu:
+    """Wynik `dra_kedu`: zapisany plik, jego SHA-256 i kwoty z deklaracji."""
+
+    okres: str
+    sciezka: Path
+    sha256: str
+    xml: bytes
+    forma: str
+    dochod_podstawy: Decimal
+    podstawa: Decimal
+    skladka: Decimal
+    #: Sześć cyfr bez spacji (np. '051000'), z okresu ubezpieczenia płatnika.
+    kod_tytulu: str = ""
+
+
+def sciezka_pliku(cfg: Konfiguracja, okres: str) -> Path:
+    """Miejsce pliku DRA za `okres`; okres spoza RRRR-MM to odmowa, zanim
+    trafi do ścieżki (strona podaje go z formularza)."""
+    kedu.sprawdz_okres(okres)
+    return cfg.sciezka("biezace") / okres[:4] / "zus" / f"{okres}-dra-01-kedu.xml"
+
+
+def dra_kedu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, dzis: date
+) -> PlikDraKedu:
+    """Plik KEDU 5.7 z deklaracją ZUS DRA nr 01 za `okres` ('RRRR-MM'),
+    zwalidowany XSD przed zapisem (AGENTS.md, reguła twarda 8).
+
+    Kwoty: składka zdrowotna z `deklaracja.skladka_za_miesiac_wg_profilu`
+    (jedno źródło), podstawa = dochód miesiąca poprzedzającego, nie mniej
+    niż `PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ` z rejestru reguł; składki
+    społeczne zerowe (kod 05 10). Płatnik: `[firma] nip`, `regon`,
+    `[podatnik] imie`, `nazwisko`, `data_urodzenia`, PESEL z kartoteki
+    ubezpieczonych (rola 'wlasciciel'), kod tytułu z okresu ubezpieczenia
+    obowiązującego pierwszego dnia `okres`.
+
+    Odmawia bez zapisu pliku: format okresu i kwiecień
+    (`kedu.BrakWzoruKEDUError`), okres przed startem działalności
+    (`OkresPozaDzialalnosciaError`), brak reguł na okres
+    (`rejestr_regul.BrakRegulyError` z nazwą reguły), brak danych płatnika
+    (`DraKeduError`, `KonfiguracjaError`, `BrakOkresuUbezpieczeniaError`),
+    niezgodność z XSD. Po odmowie wcześniejszy plik tego okresu dostaje
+    nazwę `….nieaktualny`, żeby stare kwoty nie leżały pod nazwą bieżącej
+    deklaracji.
+
+    Plik złożony (wiersz `zlozenie` z kanałem `zus_dra`, okresem i
+    `sha256_pliku`) jest nietykalny: gdy nowe kwoty dałyby inne bajty,
+    odmowa („korekty poza zakresem”), a złożony plik zostaje pod swoją
+    nazwą. Wcześniejszy `….nieaktualny` nie jest nadpisywany (kolejny dostaje
+    `.2`, `.3`, …). Strata w miesiącu poprzedzającym to odmowa z nazwaną
+    stratą: źródła ZUS nie mówią, co wpisać w XI, więc składkę wpisuje się
+    ręcznie w ePłatniku."""
+    kedu.sprawdz_okres(okres)
+    uslugi_kpir.wymagaj_kpir(cfg)
+    sciezka = sciezka_pliku(cfg, okres)
+    try:
+        return _dra_kedu_zapisz(cfg, conn, okres, dzis, sciezka)
+    except BaseException as e:
+        if _plik_jest_zlozony(conn, okres, sciezka):
+            raise
+        try:
+            nieaktualny = oznacz_plik_nieaktualny(sciezka, nadpisz_poprzedni=False)
+        except OSError as blad_nazwy:
+            e.add_note(
+                f"Nie udało się zmienić nazwy {sciezka}: {blad_nazwy} — plik ma "
+                "stare kwoty, nie importuj go."
+            )
+        else:
+            if nieaktualny is not None:
+                e.add_note(
+                    f"Poprzedni plik DRA za {okres} dostał nazwę {nieaktualny} — nie "
+                    "importuj go."
+                )
+        raise
+
+
+def _skroty_zlozone(conn: sqlite3.Connection, okres: str) -> set[str]:
+    return {
+        z.sha256_pliku
+        for z in uslugi_zlozenia.lista(conn, kanal="zus_dra", okres=okres)
+        if z.sha256_pliku
+    }
+
+
+def _plik_jest_zlozony(conn: sqlite3.Connection, okres: str, sciezka: Path) -> bool:
+    """Plik na dysku ma skrót zapisany w rejestrze złożeń dla tego okresu."""
+    skroty = _skroty_zlozone(conn, okres)
+    if not skroty or not sciezka.is_file():
+        return False
+    with sciezka.open("rb") as strumien:
+        return hashlib.file_digest(strumien, "sha256").hexdigest() in skroty
+
+
+def _platnik(conn: sqlite3.Connection) -> podatki_ubezpieczenie.Ubezpieczony:
+    wlasciciele = [
+        u
+        for u in podatki_ubezpieczenie.lista_ubezpieczonych(conn, tylko_aktywni=True)
+        if u.rola == "wlasciciel"
+    ]
+    if not wlasciciele:
+        raise DraKeduError(
+            "Brak PESEL płatnika: kartoteka ubezpieczonych nie ma aktywnej osoby "
+            "w roli 'wlasciciel'. Dodaj ją w profilu ubezpieczeniowym."
+        )
+    if len(wlasciciele) > 1:
+        raise DraKeduError(
+            "Kartoteka ubezpieczonych ma więcej niż jedną aktywną osobę w roli "
+            "'wlasciciel' — program nie wie, czyj PESEL wpisać do DRA."
+        )
+    return wlasciciele[0]
+
+
+def _dra_kedu_zapisz(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    dzis: date,
+    sciezka: Path,
+) -> PlikDraKedu:
+    sprawdz_okres_w_zakresie_dzialalnosci(cfg, okres)
+    pierwszy_dzien = date(int(okres[:4]), int(okres[5:7]), 1)
+    # Reguły przed modułem stawek: brak przepisów na okres ma wyjść jako
+    # `BrakRegulyError` z nazwą reguły, nie jako brak pliku stawek.
+    podstawa_minimalna = rejestr_regul.wartosc(
+        rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ, pierwszy_dzien
+    )
+
+    imie = cfg.podatnik_imie.strip()
+    nazwisko = cfg.podatnik_nazwisko.strip()
+    if not imie or not nazwisko:
+        raise DraKeduError(
+            "config.toml [podatnik] imie i nazwisko muszą być wypełnione — "
+            "DRA identyfikuje płatnika nazwiskiem i imieniem."
+        )
+    try:
+        data_urodzenia = date.fromisoformat(str(cfg.podatnik_data_urodzenia))
+    except ValueError:
+        # Bez wartości w komunikacie: to dana osobowa, a komunikat idzie na stronę.
+        raise KonfiguracjaError(
+            "config.toml [podatnik] data_urodzenia: zły format RRRR-MM-DD."
+        ) from None
+    platnik = _platnik(conn)
+    if not platnik.pesel:
+        raise DraKeduError("Brak PESEL płatnika w kartotece ubezpieczonych.")
+    kedu.sprawdz_pesel(platnik.pesel, data_urodzenia)
+    okres_ubezpieczenia = podatki_ubezpieczenie.obowiazujacy_okres(
+        conn, ubezpieczony_id=platnik.id, na_dzien=pierwszy_dzien
+    )
+
+    skladki_spoleczne = stawki.pobierz_modul_stawek(
+        skladka_roczna.rok_skladkowy_dla(okres)
+    ).SKLADKI_SPOLECZNE_Z_DZIALALNOSCI
+    if skladki_spoleczne != 0:
+        raise DraKeduError(
+            "Moduł stawek podaje niezerowe składki społeczne z działalności, a "
+            "generator buduje DRA tylko ze składką zdrowotną (kod 05 10)."
+        )
+    wynik = deklaracja.skladka_za_miesiac_wg_profilu(
+        conn, okres, skladki_spoleczne=skladki_spoleczne
+    )
+    podstawa = max(wynik.dochod_podstawy, podstawa_minimalna)
+    # Kontrola niezależna od `deklaracja`: składka = stopa × podstawa, nie
+    # mniej niż minimum, HALF_UP do grosza. Rozjazd podstawy i składki
+    # ma zaczerwienić, nie trafić do pliku.
+    oczekiwana = max(
+        (podstawa * wynik.stopa).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+        rejestr_regul.wartosc(rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM, pierwszy_dzien),
+    )
+    if wynik.skladka != oczekiwana:
+        raise DraKeduError(
+            f"Składka {wynik.skladka} zł z modułu deklaracji nie zgadza się z "
+            f"podstawą {podstawa} zł × {wynik.stopa} (oczekiwano {oczekiwana} zł)."
+        )
+
+    dane = DaneDRA(
+        okres=okres,
+        nip=cfg.firma_nip,
+        regon=cfg.firma_regon,
+        pesel=platnik.pesel,
+        nazwisko=nazwisko,
+        imie=imie,
+        data_urodzenia=data_urodzenia,
+        kod_tytulu=okres_ubezpieczenia.kod_tytulu,
+        forma=wynik.forma,
+        # Strata nie jest zerowana: `kedu` odmówi z nazwaną stratą, bo
+        # Załącznik 1 nie mówi, jak ją wpisać w XI.
+        dochod_podstawy=wynik.dochod_podstawy,
+        podstawa=podstawa,
+        skladka=wynik.skladka,
+        data_wypelnienia=dzis,
+        producent=PRODUCENT_PROGRAMU,
+        symbol=SYMBOL_PROGRAMU,
+        wersja=__version__,
+    )
+    xml = kedu.buduj_xml(dane, katalog_xsd=cfg.sciezka("xsd"))
+    skrot = hashlib.sha256(xml).hexdigest()
+    zlozone = _skroty_zlozone(conn, okres)
+    if zlozone and skrot not in zlozone:
+        raise DraKeduError(
+            f"DRA za {okres} jest już złożona (rejestr złożeń ma jej SHA-256), a "
+            "z obecnych danych wychodzi inny plik. Korekty DRA (numer 02 i "
+            "dalej) są poza zakresem generatora; plik złożony zostaje bez zmian."
+        )
+
+    sciezka.parent.mkdir(parents=True, exist_ok=True)
+    tymczasowy = sciezka.with_name(sciezka.name + ".tmp")
+    try:
+        tymczasowy.write_bytes(xml)
+        os.replace(tymczasowy, sciezka)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            tymczasowy.unlink(missing_ok=True)
+        raise
+    return PlikDraKedu(
+        okres=okres,
+        sciezka=sciezka,
+        sha256=skrot,
+        xml=xml,
+        forma=wynik.forma,
+        dochod_podstawy=dane.dochod_podstawy,
+        podstawa=podstawa,
+        skladka=wynik.skladka,
+        kod_tytulu=okres_ubezpieczenia.kod_tytulu,
+    )
+
+
+def _kod_z_spacjami(kod: str) -> str:
+    return f"{kod[:2]} {kod[2:4]} {kod[4:]}" if len(kod) == 6 else kod
+
+
+def opis_wyniku(wynik: PlikDraKedu) -> str:
+    """Tekst po zapisie — ten sam dla konsoli, okna i strony."""
+    return "\n".join(
+        (
+            f"ZUS DRA 01 za {wynik.okres} (KEDU 5.7), kod tytułu {_kod_z_spacjami(wynik.kod_tytulu)}, forma: {wynik.forma}",
+            f"Dochód miesiąca poprzedzającego: {wynik.dochod_podstawy:.2f} zł",
+            f"Podstawa składki zdrowotnej: {wynik.podstawa:.2f} zł",
+            f"Składka zdrowotna (do zapłaty, IX.02): {wynik.skladka:.2f} zł",
+            f"Zapisano: {wynik.sciezka}",
+            f"SHA-256: {wynik.sha256}",
+            ZDANIE_IMPORT_EPLATNIKA,
+        )
+    )

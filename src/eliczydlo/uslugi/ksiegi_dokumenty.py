@@ -1,0 +1,1210 @@
+"""Dokument spółki w księgach: dekretacja faktury, kompozycja
+„wystaw → KSeF → zadekretuj → zasil rejestr VAT", storno przy korekcie i
+domknięcie rozrachunku po dopasowaniu bankowym.
+
+
+
+## Dlaczego to jest OSOBNY moduł, a nie gałąź w `uslugi.faktury`
+
+Macierz mówi wprost: kompozycja dla spółki ma być „osobną funkcją,
+wybieraną po formie prawnej w warstwie usług". Gałąź w
+`uslugi.faktury.wystaw_i_zaksieguj` znaczyłaby `if spółka` w module,
+który obsługuje jednoosobową działalność — a granica, której ten moduł
+pilnuje, brzmi: `uslugi/faktury.py` i `kpir/**` nie dostają ani jednego
+warunku o formie prawnej. Osobny plik czyni tę granicę widoczną:
+`uslugi.faktury` nie importuje tego modułu i nie ma powodu, żeby kiedyś
+zaczął.
+
+Rozgałęzienie mieszka TUTAJ, w jednej funkcji `wymagaj_ksiegi_handlowe`,
+i pyta o `cfg.rodzaj_ksiegi` — czyli o odpowiedź WYPROWADZONĄ z formy
+prawnej (`core.config.RODZAJ_KSIEGI`), nie o samą formę. Dzięki temu
+dopisanie trzeciej formy prawnej prowadzącej pełne księgi nie wymaga
+zmiany ani jednej linii tego pliku.
+
+## Co robi kompozycja i czego NIE robi
+
+Robi to samo, co `uslugi.faktury.wystaw_i_zaksieguj` dla KPiR, z jedną
+podmianą w środku: zamiast wpisu KPiR powstaje DEKRET. Wszystko inne —
+wystawienie, wysyłka do KSeF, PDF, rejestr VAT, eksport audytowy —
+zostaje bez zmian, bo to są te same czynności niezależnie od formy
+prawnej podmiotu.
+
+## Zakup: dekret i rejestr VAT razem albo wcale
+
+`zadekretuj_fakture_zakupu` robi DWIE rzeczy jednym wywołaniem, w JEDNEJ
+transakcji: dekret w dzienniku (Wn koszt, Wn 222, Ma dostawca) i wiersz w
+rejestrze VAT zakupu. Zasada jest przepisana z toru KPiR
+(`uslugi.kpir.zaksieguj_zakup_i_eksportuj`), gdzie brzmi: „Koszt w
+księdze i podatek naliczony w rejestrze VAT muszą powstać razem albo
+wcale. Osobno: koszt w KPIR bez wpisu w rejestrze daje deklarację
+niezgodną z księgą, a program nie ma czym takiej rozbieżności wykryć."
+
+W księgach rachunkowych ta rozbieżność jest tym samym defektem pod inną
+nazwą: konto 222 obciążone kwotą, której deklaracja VAT nie wykaże.
+Dlatego przepisana jest ZASADA, nie kod — tor KPiR pisze do `kpir_wpis`,
+ten pisze do `dekret`/`zapis`, a wspólne mają wyłącznie to, że drugim
+skutkiem obu jest ten sam wiersz `rejestr_vat_zakup`.
+
+NIE robi bilansu otwarcia, amortyzacji bilansowej ani ewidencji CIT.
+Wszystkie trzy powstały gdzie indziej i tak zostaje: bilans otwarcia i
+druga stawka amortyzacji w `ksiegi`, CIT w `podatki/cit.py` i
+`uslugi/cit.py`. Dołożenie ich tutaj byłoby drugą drogą do tych
+samych tabel.
+
+## Domknięcie rozrachunku po dopasowaniu bankowym
+
+To jest punkt, który migracja 0034 odłożyła jawnie: „nie automatyzuje
+domknięcia rozrachunku po dopasowaniu bankowym; most «faktura → dekret»
+jest przedmiotem osobnej zmiany o dekretacji". Most powstał (`ksiegi.dekretacja`),
+więc automat da się zbudować bez zgadywania: `bank.dopasowanie` wiąże
+pozycję wyciągu z FAKTURĄ, `dokument` wiąże fakturę z dowodem, a
+`dekret.dokument_id` wiąże dowód z dekretem — łańcuch jest pełny i w
+żadnym ogniwie nie ma dopasowania po kwocie ani po dacie.
+
+`bank/**` nie dostaje ani jednej zmiany: ten moduł CZYTA `wyciag_pozycja`
+przez `ksiegi.rozrachunki.pozycje_wyciagu_bez_rozliczenia` i pisze
+wyłącznie do ksiąg. Reguła 6 architektury z drugiej strony.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass, replace
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+from typing import Callable, Mapping
+
+import httpx
+
+from eliczydlo.core import dziennik as core_dziennik
+from eliczydlo.core.config import (
+    FORMY_PRAWNE,
+    RODZAJ_KSIEGI,
+    Konfiguracja,
+    KonfiguracjaError,
+)
+from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
+from eliczydlo.faktury import wystaw as faktury_wystaw
+from eliczydlo.faktury import wizualizacja
+from eliczydlo.faktury.model import DaneFaktury
+from eliczydlo.faktury.widok import WierszFaktury, faktury_roku
+from eliczydlo.faktury.wystaw import TrybWystawienia, WynikWystawienia
+from eliczydlo.kpir.model import NAZWA_SPRZEDAWCY_TESTOWEGO
+from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
+from eliczydlo.ksiegi import model as ksiegi_model
+from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
+from eliczydlo.ksiegi.dekretacja import KwotyDokumentu, SchematDekretu
+from eliczydlo.rejestr_vat import model as rv_model
+from eliczydlo.rejestr_vat.model import PrawoDoOdliczenia
+from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
+from eliczydlo.uslugi.faktury import FakturaNiezaksiegowana
+from eliczydlo.uslugi.wejscie import operacja
+
+__all__ = [
+    "BrakNiedokonczonejDekretacjiError",
+    "BrakTerminuPlatnosciError",
+    "DomkniecieRozrachunku",
+    "FakturaBezDowoduError",
+    "FakturaNieznanaError",
+    "FakturaTestowaError",
+    "FormaPrawnaBezKsiagError",
+    "PominietaPozycja",
+    "WynikDekretacjiFaktury",
+    "WynikDekretacjiZakupu",
+    "WynikDokonczeniaDekretacji",
+    "WynikDomkniecia",
+    "WynikWystawieniaIZadekretowania",
+    "dokoncz_dekretacje",
+    "domknij_rozrachunki_z_wyciagu",
+    "niezaksiegowane_w_ksiegach",
+    "prowadzi_ksiegi_handlowe",
+    "stornuj_dekret_faktury",
+    "wiersze_roku_z_brakami_w_ksiegach",
+    "wymagaj_ksiegi_handlowe",
+    "wymagaj_terminu_platnosci",
+    "wystaw_zadekretuj_i_zasil_rejestr",
+    "zadekretuj_fakture_sprzedazy",
+    "zadekretuj_fakture_zakupu",
+]
+
+#: Rodzaj księgi, dla którego dekretacja ma sens. Pytanie idzie o
+#: `cfg.rodzaj_ksiegi`, nie o `cfg.forma_prawna` — patrz docstring modułu.
+RODZAJ_KSIEGI_DEKRETOWANEJ = "ksiegi_handlowe"
+
+
+class FormaPrawnaBezKsiagError(KonfiguracjaError):
+    """Podmiot nie prowadzi ksiąg rachunkowych — nie ma czego dekretować."""
+
+
+class FakturaNieznanaError(RuntimeError):
+    """Nie ma faktury o tym identyfikatorze."""
+
+
+class FakturaBezDowoduError(RuntimeError):
+    """Faktura nie ma wiersza w rejestrze dokumentów.
+
+    Bez niego nie ma mostu do dekretu: `dekret.dokument_id` wskazuje
+    DOWÓD, a nie fakturę, i to on odpowiada na pytanie „czy ten dokument
+    jest już zaksięgowany". Faktura wystawiona przez ten program dostaje
+    dowód w chwili powstania XML-a (`faktury.wystaw`), a faktura zakupu —
+    przy pobraniu z KSeF (`ksef.pull`); brak dowodu znaczy wiersz
+    dopisany do bazy z pominięciem obu tych dróg."""
+
+
+class FakturaTestowaError(RuntimeError):
+    """Faktura pochodzi od sprzedawcy syntetycznego środowiska testowego
+    KSeF (`NAZWA_SPRZEDAWCY_TESTOWEGO`, `kpir.model`) i nie ma prawa wejść
+    do ksiąg.
+
+    Rozstrzygnięcie dekret bez wiersza
+    rejestru VAT zakupu dałby księgę, w której JPK_V7M pokazuje mniej
+    podatku, niż widzą księgi — dokładnie ta rozbieżność, której szuka
+    diagnostyka programu. Sprawdzenie biegnie PRZED `with
+    operacja`, więc odmowa nie zostawia w bazie żadnego śladu — ani
+    wiersza w `dekret`, ani w rejestrze VAT.
+
+    Ta odmowa jest NIEMA i taka ma zostać: nie pisze wiersza także do
+    `dziennik_zdarzen`. Reguła 8 architektury (`tests/
+    test_architektura.py`) mierzy odmowę jako „ani jednego nowego
+    wiersza w ŻADNEJ tabeli, w tym w dzienniku zdarzeń” — i to nie jest
+    sprzeczność z tamtą regułą, tylko ta sama zasada: dziennik zdarzeń
+    świadczy o tym, CO PROGRAM ZROBIŁ z księgami, a tutaj program nie
+    zrobił nic — nie otworzył nawet transakcji. Ślad po nieudanej
+    PRÓBIE zostawiają odmowy padające PO jej otwarciu
+    (`core.transakcja.po_wycofaniu`); ta pada przed nią."""
+
+
+class BrakNiedokonczonejDekretacjiError(RuntimeError):
+    """Wskazana faktura nie ma nic do dokończenia w torze ksiąg
+    rachunkowych — lustro `uslugi.faktury.
+    BrakNiedokonczonegoKsiegowaniaError` dla dekretu zamiast wpisu KPiR."""
+
+
+def wymagaj_ksiegi_handlowe(cfg: Konfiguracja) -> None:
+    """Odmawia dekretacji podmiotowi, który nie prowadzi ksiąg.
+
+    To jest CAŁE rozgałęzienie po formie prawnej w tym torze. Nie ma go
+    ani w `ksiegi/**` (moduły domenowe nie wiedzą o formach prawnych),
+    ani w `uslugi/faktury.py`, ani w `kpir/**`."""
+    if cfg.rodzaj_ksiegi == RODZAJ_KSIEGI_DEKRETOWANEJ:
+        return
+    raise FormaPrawnaBezKsiagError(
+        f"Podmiot o forma_prawna = {cfg.forma_prawna!r} prowadzi "
+        f"{cfg.rodzaj_ksiegi!r}, a nie księgi rachunkowe — nie ma dziennika "
+        "księgowań, w którym miałby powstać dekret.\n"
+        "CO ZROBIĆ: fakturę jednoosobowej działalności księguje "
+        "`uslugi.faktury.wystaw_i_zaksieguj` (wpis KPiR). Forma prawna jest "
+        "tożsamością podmiotu i nie zmienia się przełącznikiem — spółka to "
+        "osobny podmiot, założony `podmiot zaloz --forma sp_zoo`."
+    )
+
+
+def prowadzi_ksiegi_handlowe(cfg: Konfiguracja) -> bool:
+    """Czy podmiot prowadzi księgi rachunkowe — do WYBORU GAŁĘZI w
+    miejscach wołających (krok 3 procesu, lista
+    kontrolna zamknięcia roku, CLI `faktury niezaksiegowane`/
+    `dokoncz-ksiegowanie`), BEZ podnoszenia wyjątku.
+
+    Różnica względem `cfg.rodzaj_ksiegi == RODZAJ_KSIEGI_DEKRETOWANEJ`:
+    ta funkcja czyta `[firma] forma_prawna` przez SUROWY słownik
+    `cfg.dane_surowe` (ten sam wzorzec, którym `uslugi.ustawienia` i
+    `gui.okno_glowne` już czytają sekcję `[firma]`), nie przez
+    `cfg.forma_prawna` — bo TA właściwość odmawia (`KonfiguracjaError`),
+    gdy pole nie jest ustawione, a miejsca wołające stąd muszą działać
+    także na konfiguracji SPRZED tego pola, gdzie istniał wyłącznie tor
+    KPiR (`cfg.forma_prawna.__doc__`). Brak pola daje więc `False` —
+    dokładnie to zachowanie, jakie te miejsca miały wcześniej —
+    a nie odmowę i nie zgadywanie wartości `forma_prawna` samego
+    podmiotu: `wymagaj_ksiegi_handlowe` (odmowa dekretacji) i ta
+    funkcja (wybór, którą listę pokazać) odpowiadają na różne pytania.
+
+    BRAK pola daje `False`, ale wartość NIEZNANA (literówka `sp_zo`,
+    `spzoo`) daje ODMOWĘ, nie `False`. To są dwie różne sytuacje i
+    program nie ma prawa zlewać ich w jedną: brak pola to konfiguracja
+    SPRZED tego pola, czyli podmiot z czasów, gdy istniał wyłącznie tor
+    KPiR — odpowiedź „nie prowadzi ksiąg” jest wtedy prawdziwa.
+    Literówka to podmiot, którego formy prawnej program NIE ZNA, a
+    wybranie za niego toru KPiR byłoby zgadywaniem tożsamości podatnika
+    (reguła twarda 5): spółka dostałaby ekran KPiR i wpis do księgi,
+    której nie prowadzi."""
+    firma = cfg.dane_surowe.get("firma", {})
+    if "forma_prawna" not in firma:
+        return False
+    wartosc = firma["forma_prawna"]
+    if wartosc not in FORMY_PRAWNE:
+        raise KonfiguracjaError(
+            f"config.toml [firma] forma_prawna={wartosc!r} nieznana — "
+            f"dozwolone: {', '.join(repr(f) for f in FORMY_PRAWNE)}.\n"
+            "CO ZROBIĆ: popraw wartość w config.toml. Program nie wybiera "
+            "toru księgowego za podmiot, którego formy prawnej nie zna — "
+            "tor KPiR wzięty „na wszelki wypadek” dałby spółce ekran i "
+            "wpis do księgi, której ona nie prowadzi."
+        )
+    return RODZAJ_KSIEGI[wartosc] == RODZAJ_KSIEGI_DEKRETOWANEJ
+
+
+class BrakTerminuPlatnosciError(KonfiguracjaError):
+    """Wystawienie faktury w torze ksiąg bez podanego terminu płatności.
+
+    Termin nie jest ozdobą faktury, tylko datą wymagalności rozrachunku
+    z odbiorcą (`ksiegi.rozrachunki`) — bez niego dekret powstałby z
+    należnością, o której nie wiadomo, kiedy staje się przeterminowana.
+    Wyprowadzić go z niczego się nie da (14 dni to zwyczaj, nie przepis),
+    więc program ODMAWIA zamiast podstawić wypełniacz — reguła twarda 5.
+
+    Tor KPiR tego pytania nie zadaje, bo `uslugi.faktury.wystaw_i_
+    zaksieguj` nie zakłada rozrachunku."""
+
+
+def wymagaj_terminu_platnosci(termin: date | None) -> date:
+    """Termin płatności albo odmowa — jedna funkcja dla wiersza poleceń
+    i dla okna (reguła twarda 4: obie powłoki wołają to samo, więc obie
+    odmawiają tym samym zdaniem)."""
+    if termin is not None:
+        return termin
+    raise BrakTerminuPlatnosciError(
+        "Faktura sprzedaży w księgach rachunkowych wymaga TERMINU "
+        "PŁATNOŚCI — to on wyznacza wymagalność rozrachunku z odbiorcą, "
+        "a program go nie zgaduje.\n"
+        "CO ZROBIĆ: powtórz polecenie z `--termin RRRR-MM-DD` "
+        "(w oknie: wypełnij pole `Termin płatności`)."
+    )
+
+
+def _dowod_faktury(conn: sqlite3.Connection, *, encja_typ: str, encja_id: int) -> int:
+    """Identyfikator dowodu (`dokument`) tej faktury — albo odmowa.
+
+    Przy fakturze zastępczej dowód jest kolejną WERSJĄ tego samego
+    dokumentu, więc bierzemy najwyższą wersję: to ona opisuje fakturę,
+    która faktycznie poszła do KSeF."""
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        """
+        SELECT id FROM dokument
+         WHERE encja_typ = ? AND encja_id = ?
+         ORDER BY wersja DESC, id DESC
+         LIMIT 1
+        """,
+        (encja_typ, encja_id),
+    ).fetchone()
+    if wiersz is None:
+        raise FakturaBezDowoduError(
+            f"Faktura {encja_typ} #{encja_id} nie ma wiersza w rejestrze "
+            "dokumentów, więc nie ma dowodu, na który dekret mógłby wskazać. "
+            "Bez tego wskazania program nie odpowie później na pytanie, czy ta "
+            "faktura jest już zaksięgowana — a druga dekretacja zaksięgowałaby "
+            "ją po raz drugi."
+        )
+    return int(wiersz["id"])
+
+
+@dataclass(frozen=True)
+class WynikDekretacjiFaktury:
+    """Co powstało z zadekretowania jednej faktury."""
+
+    faktura_id: int
+    dokument_id: int
+    dekret_id: int
+    rozrachunek_id: int | None
+    konto_rozrachunkowe: str | None
+
+
+@dataclass(frozen=True)
+class WynikDekretacjiZakupu(WynikDekretacjiFaktury):
+    """Dekret zakupu WRAZ z wierszem rejestru VAT zakupu.
+
+    Osobny typ, a nie pole dołożone do `WynikDekretacjiFaktury`, bo
+    dekretacja SPRZEDAŻY rejestru VAT nie zasila (robi to kompozycja
+    `wystaw_zadekretuj_i_zasil_rejestr`, w innym momencie i z innych
+    danych) — wspólne pole zawsze puste udawałoby, że tamta funkcja też
+    miała szansę coś tu wpisać."""
+
+    # Typ zostaje `int | None` z ostrożności, ale od w praktyce ZAWSZE
+    #: `int`: jedyna droga do `None` była faktura syntetyczna z
+    #: api-test.ksef.mf.gov.pl (`NAZWA_SPRZEDAWCY_TESTOWEGO`), a tę
+    #: `zadekretuj_fakture_zakupu` odcina wcześniej — sprawdzeniem PRZED
+    #: `with operacja`, które podnosi `FakturaTestowaError` i nie
+    #: tworzy dekretu. `rv_model.zasilanie_zakup` nie jest wtedy w ogóle
+    #: wołany.
+    rejestr_vat_id: int | None
+
+
+def _wiersz_faktury(
+    conn: sqlite3.Connection, *, tabela: str, faktura_id: int
+) -> sqlite3.Row:
+    conn.row_factory = sqlite3.Row
+    wiersz: sqlite3.Row | None = conn.execute(
+        f"SELECT * FROM {tabela} WHERE id = ?", (faktura_id,)  # noqa: S608 — nazwa tabeli ze stałej
+    ).fetchone()
+    if wiersz is None:
+        raise FakturaNieznanaError(f"Nie ma faktury w `{tabela}` o id={faktura_id}.")
+    return wiersz
+
+
+def _dec(wartosc: object) -> Decimal:
+    return Decimal(str(wartosc or "0"))
+
+
+def _data(wartosc: object) -> date:
+    return date.fromisoformat(str(wartosc)[:10])
+
+
+def zadekretuj_fakture_sprzedazy(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    faktura_id: int,
+    termin: date,
+    konta: Mapping[str, str] | None = None,
+) -> WynikDekretacjiFaktury:
+    """Sklejka `faktury` -> `ksiegi`, lustro
+    `uslugi.faktury.zaksieguj_przychod_z_faktury` (tam: wpis KPiR).
+
+    DATĄ OPERACJI jest data sprzedaży, nie data wystawienia: operacja
+    gospodarcza należy do okresu, w którym zaszła. Datą zaksięgowania
+    jest późniejsza z dwóch dat — schemat wymaga
+    `data_zaksiegowania >= data_operacji` (migracja 0033), a faktura
+    zaliczkowa bywa wystawiona przed sprzedażą.
+
+    `konta` podmienia numery ze schematu (np. `{"przychod": "701"}` dla
+    sprzedaży towarów zamiast usług)."""
+    wymagaj_ksiegi_handlowe(cfg)
+    with operacja(conn, kontekst):
+        faktura = _wiersz_faktury(
+            conn, tabela="faktura_sprzedazy", faktura_id=faktura_id
+        )
+        dokument_id = _dowod_faktury(
+            conn, encja_typ="faktura_sprzedazy", encja_id=faktura_id
+        )
+        data_sprzedazy = _data(faktura["data_sprzedazy"] or faktura["data_wystawienia"])
+        data_wystawienia = _data(faktura["data_wystawienia"] or faktura["data_sprzedazy"])
+        wynik = ksiegi_dekretacja.zadekretuj(
+            conn,
+            wzor=ksiegi_dekretacja.schemat("sprzedaz_krajowa"),
+            kwoty=KwotyDokumentu(
+                netto=_dec(faktura["netto"]),
+                vat=_dec(faktura["vat"]),
+                brutto=_dec(faktura["brutto"]),
+            ),
+            data_operacji=data_sprzedazy,
+            data_zaksiegowania=max(data_sprzedazy, data_wystawienia),
+            opis=f"Faktura {faktura['numer']}",
+            nip=str(faktura["nabywca_nip"] or ""),
+            nazwa_kontrahenta=(
+                None if faktura["nabywca_nazwa"] is None else str(faktura["nabywca_nazwa"])
+            ),
+            dokument_id=dokument_id,
+            termin=termin,
+            konta=konta,
+        )
+    return WynikDekretacjiFaktury(
+        faktura_id=faktura_id,
+        dokument_id=dokument_id,
+        dekret_id=wynik.dekret_id,
+        rozrachunek_id=wynik.rozrachunek_id,
+        konto_rozrachunkowe=wynik.konto_rozrachunkowe,
+    )
+
+
+# ---------------------------------------------------------------------
+# Tryb awarii nr 2 w torze ksiąg: faktura wyszła z programu, ale dekret
+# nie doszedł do końca
+# ---------------------------------------------------------------------
+
+#: Lustro `uslugi.faktury._ZAPYTANIE_NIEZAKSIEGOWANE` dla toru ksiąg
+#: rachunkowych: to samo pytanie („faktura wyszła do KSeF/offline24, ale
+#: księgowanie nie doszło do końca"), ale odpowiednikiem wpisu KPiR jest
+#: tu AKTYWNY DEKRET tego dokumentu — dokładnie ta sama definicja
+#: „aktywny", której już używa `dekret_dokumentu`
+#: (`ksiegi.dekretacja`): nie storno (`storno_do_dekretu_id IS NULL`) i
+#: status `roboczy` albo `zatwierdzony`. `EXISTS` zamiast `LEFT JOIN`
+# przez `dekret`, bo faktura zastąpiona ma więcej niż jeden
+#: wiersz `dokument` — zwykły `LEFT JOIN` rozmnożyłby wiersz wyniku.
+_ZAPYTANIE_NIEZAKSIEGOWANE_W_KSIEGACH = """
+SELECT
+    f.id                AS faktura_id,
+    f.numer             AS numer,
+    f.rok               AS rok,
+    f.data_wystawienia  AS data_wystawienia,
+    f.status            AS status,
+    f.nr_ksef           AS nr_ksef,
+    f.netto             AS netto,
+    f.nabywca_nip       AS nabywca_nip,
+    f.nabywca_nazwa     AS nabywca_nazwa,
+    f.potwierdzono_9a   AS potwierdzono_9a,
+    NOT EXISTS (
+        SELECT 1
+          FROM dokument AS dok
+          JOIN dekret AS d ON d.dokument_id = dok.id
+         WHERE dok.encja_typ = 'faktura_sprzedazy'
+           AND dok.encja_id = f.id
+           AND d.storno_do_dekretu_id IS NULL
+           AND d.status IN ('roboczy', 'zatwierdzony')
+    )                   AS brak_dekretu,
+    (r.id IS NULL)      AS brak_rejestru_vat
+FROM faktura_sprzedazy AS f
+LEFT JOIN rejestr_vat_sprzedaz AS r
+       ON r.faktura_sprzedazy_id = f.id
+WHERE f.status IN ('wyslana', 'przyjeta', 'offline')
+  AND (
+    NOT EXISTS (
+        SELECT 1
+          FROM dokument AS dok
+          JOIN dekret AS d ON d.dokument_id = dok.id
+         WHERE dok.encja_typ = 'faktura_sprzedazy'
+           AND dok.encja_id = f.id
+           AND d.storno_do_dekretu_id IS NULL
+           AND d.status IN ('roboczy', 'zatwierdzony')
+    )
+    OR r.id IS NULL
+  )
+ORDER BY f.rok, f.nr_w_roku
+"""
+
+
+def niezaksiegowane_w_ksiegach(conn: sqlite3.Connection) -> list[FakturaNiezaksiegowana]:
+    """Lustro `uslugi.faktury.niezaksiegowane` dla toru ksiąg
+    rachunkowych.
+
+    Zwraca DOKŁADNIE ten sam typ `FakturaNiezaksiegowana`, co tor KPiR,
+    bo oba tory karmią te same pięć miejsc wołających (kontrola kroku 3,
+    lista kontrolna zamknięcia roku, CLI, GUI). Pole `brak_kpir` w
+    obiektach zwracanych stąd mówi w rzeczywistości „brak aktywnego
+    dekretu" — nazwa pola zostaje po stronie KPiR, bo typ jest
+    współdzielony; treść właściwości `czego_brakuje` („wpisu w KPiR")
+    jest w tym torze myląca i wołający NIE powinien brać jej wprost do
+    komunikatu użytkownika (patrz `czego_brakuje` w `uslugi.faktury`)."""
+    poprzednie_row_factory = conn.row_factory
+    conn.row_factory = sqlite3.Row
+    try:
+        wiersze = conn.execute(_ZAPYTANIE_NIEZAKSIEGOWANE_W_KSIEGACH).fetchall()
+    finally:
+        conn.row_factory = poprzednie_row_factory
+
+    wynik = []
+    for w in wiersze:
+        # Ta sama decyzja co w `uslugi.faktury.niezaksiegowane`: faktura
+        # bez daty wystawienia ZOSTAJE na liście z `miesiac = None` —
+        # znika jej wypadnięcie stąd byłoby gorsze niż `miesiac = None`.
+        surowa_data = w["data_wystawienia"]
+        data_wystawienia = (
+            date.fromisoformat(surowa_data) if surowa_data is not None else None
+        )
+        miesiac = data_wystawienia.strftime("%Y-%m") if data_wystawienia else None
+        okres = (
+            ksiegi_model.okres_dla_daty(conn, data_wystawienia)
+            if data_wystawienia is not None
+            else None
+        )
+        wynik.append(
+            FakturaNiezaksiegowana(
+                faktura_id=w["faktura_id"],
+                numer=w["numer"],
+                rok=w["rok"],
+                data_wystawienia=data_wystawienia,
+                miesiac=miesiac,
+                status=w["status"],
+                nr_ksef=w["nr_ksef"],
+                netto=Decimal(w["netto"] or "0"),
+                nabywca_nip=w["nabywca_nip"] or "",
+                nabywca_nazwa=w["nabywca_nazwa"] or "",
+                potwierdzono_9a=bool(w["potwierdzono_9a"]),
+                brak_kpir=bool(w["brak_dekretu"]),
+                brak_rejestru_vat=bool(w["brak_rejestru_vat"]),
+                brak_daty_wystawienia=miesiac is None,
+                # `False` znaczy „nie twierdzę, że zamknięty" (patrz
+                # `uslugi.faktury.niezaksiegowane`) — okres, którego
+                # jeszcze nie otwarto, nie jest tu ogłaszany zamknięty.
+                miesiac_zamkniety=(
+                    okres is not None and okres.status == "zamkniety"
+                ),
+            )
+        )
+    return wynik
+
+
+@dataclass(frozen=True)
+class WynikDokonczeniaDekretacji:
+    """Co powstało z dokończenia dekretacji faktury w torze ksiąg —
+    lustro `uslugi.faktury.WynikDokonczenia` bez pól `eksport` i
+    `wizualizacja`.
+
+    Eksport JEST wołany (patrz `dokoncz_dekretacje` niżej)
+    — nie ma go tylko w tym wyniku: listę zapisanych plików
+    pokazuje wołającemu tor KPiR, a tor ksiąg nie ma dziś ekranu ani
+    polecenia, które by ją czytało. Wizualizacji nie ma, bo dokończenie
+    dekretacji nie dotyka PDF-a faktury."""
+
+    faktura: FakturaNiezaksiegowana
+    dekret_id: int | None
+    rejestr_vat_id: int | None
+
+
+def dokoncz_dekretacje(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_id: int,
+    *,
+    kontekst: Kontekst,
+    termin: date,
+    gtu: frozenset[str] = frozenset(),
+    tp: bool = False,
+) -> WynikDokonczeniaDekretacji:
+    """Domknięcie trybu awarii nr 2 w torze ksiąg rachunkowych — BEZ
+    ponownej wysyłki. Lustro `uslugi.faktury.dokoncz_ksiegowanie`, nad
+    `zadekretuj_fakture_sprzedazy`: zamiast wpisu KPiR powstaje DEKRET.
+
+    `termin` jest argumentem OBOWIĄZKOWYM z tego samego powodu, co w
+    `zadekretuj_fakture_sprzedazy`: nie jest faktem księgowym, więc
+    program go nie zgaduje (reguła 5).
+
+    Okres zamknięty kończy się `ksiegi.model.OkresZamknietyError` z
+    wnętrza `zadekretuj_fakture_sprzedazy` — bez własnego tłumaczenia
+    na inny typ, dokładnie jak w `wystaw_zadekretuj_i_zasil_rejestr`."""
+    wymagaj_ksiegi_handlowe(cfg)
+    with operacja(conn, kontekst):
+        do_zrobienia = [
+            f for f in niezaksiegowane_w_ksiegach(conn) if f.faktura_id == faktura_id
+        ]
+        if not do_zrobienia:
+            raise BrakNiedokonczonejDekretacjiError(
+                f"Faktura id={faktura_id} nie ma niedokończonej dekretacji w "
+                "księgach. Listę faktur do domknięcia pokazuje "
+                "`faktury niezaksiegowane`."
+            )
+        faktura = do_zrobienia[0]
+
+        dekret_id: int | None = None
+        rejestr_vat_id: int | None = None
+        with transakcja(conn):
+            # Ślad próby i ślad skutku — komplet, jak w lustrze
+            # `uslugi.faktury.dokoncz_ksiegowanie`. Do ta
+            # funkcja nie zostawiała w `dziennik_zdarzen` ANI JEDNEGO
+            # wpisu: udane domknięcie było w księgach nie do odróżnienia
+            # od pierwszego zaksięgowania, a nieudane nie zostawiało po
+            # sobie nic (reguła twarda 3 — dowodem jest wiersz, nie
+            # komunikat na ekranie).
+            core_dziennik.zapisz_probe(
+                conn,
+                operacja="faktura_dokonczenie_dekretacji",
+                encja="faktura_sprzedazy",
+                dane_przed={
+                    "faktura_id": faktura.faktura_id,
+                    "numer": faktura.numer,
+                    "nr_ksef": faktura.nr_ksef,
+                    "brak_dekretu": faktura.brak_kpir,
+                    "brak_rejestru_vat": faktura.brak_rejestru_vat,
+                },
+                encja_id=faktura.faktura_id,
+            )
+            if faktura.brak_kpir:  # w tym torze: brak aktywnego dekretu
+                wynik_dekretacji = zadekretuj_fakture_sprzedazy(
+                    cfg,
+                    conn,
+                    kontekst=kontekst,
+                    faktura_id=faktura_id,
+                    termin=termin,
+                )
+                dekret_id = wynik_dekretacji.dekret_id
+            if faktura.brak_rejestru_vat:
+                rejestr_vat_id = rv_model.zasilanie_sprzedaz(
+                    conn, faktura_id, gtu=gtu, tp=tp
+                )
+            core_dziennik.zapisz(
+                conn,
+                operacja="faktura_dokonczenie_dekretacji",
+                encja="faktura_sprzedazy",
+                dane_przed={"faktura_id": faktura.faktura_id},
+                dane_po={
+                    "dekret_id": dekret_id,
+                    "rejestr_vat_id": rejestr_vat_id,
+                },
+                encja_id=faktura.faktura_id,
+            )
+
+        eksportuj_po_zmianie(cfg, conn, faktura.rok)
+
+    return WynikDokonczeniaDekretacji(
+        faktura=faktura, dekret_id=dekret_id, rejestr_vat_id=rejestr_vat_id
+    )
+
+
+#: Nazwa brakującego ogniwa PO STRONIE KSIĄG. Tor KPiR mówi w tym miejscu
+#: „wpisu w KPiR" (`uslugi.faktury.FakturaNiezaksiegowana.czego_brakuje`),
+#: bo typ wyniku jest współdzielony przez oba tory — a spółce zdanie
+#: o KPiR nic nie mówi i wskazuje księgę, której ona nie prowadzi.
+_BRAK_DEKRETU = "dekretu w dzienniku"
+_BRAK_REJESTRU_VAT = "wiersza w rejestrze VAT sprzedaży"
+_BRAK_DATY = "daty wystawienia"
+
+
+def _czego_brakuje_w_ksiegach(faktura: FakturaNiezaksiegowana) -> str:
+    """`czego_brakuje` w słowniku toru ksiąg — pole nazwy ogniwa należy
+    do TEJ funkcji, nie do podmiany napisu u wołającego.
+
+    `FakturaNiezaksiegowana` jest współdzielona z torem KPiR i jej
+    `brak_kpir` znaczy tutaj „brak aktywnego dekretu" (patrz
+    `niezaksiegowane_w_ksiegach`). Tłumaczenie tej nazwy na zdanie dla
+    właściciela stoi po stronie toru, który ją zna."""
+    braki = []
+    if faktura.brak_daty_wystawienia:
+        braki.append(_BRAK_DATY)
+    if faktura.brak_kpir:
+        braki.append(_BRAK_DEKRETU)
+    if faktura.brak_rejestru_vat:
+        braki.append(_BRAK_REJESTRU_VAT)
+    return " i ".join(braki)
+
+
+def wiersze_roku_z_brakami_w_ksiegach(
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int
+) -> tuple[WierszFaktury, ...]:
+    """Lustro `uslugi.faktury.wiersze_roku_z_brakami` dla toru ksiąg
+    rachunkowych — jedno wywołanie dla ekranu „Faktury sprzedaży" spółki.
+
+    POWSTAŁA Z DEFEKTU, nie z nowej potrzeby: ekran „Faktury sprzedaży"
+    jest w nawigacji OBU form prawnych, a jego adapter wołał wyłącznie
+    wersję KPiR-ową — od bramkowaną `wymagaj_kpir`. Spółce
+    lista nie wstawała wcale (odmowa zamiast wierszy), więc przycisk
+    „Zadekretuj" z był nieosiągalny.
+
+    Kształt zwracany bez zmian (`WierszFaktury`), bo model tabeli jest
+    ten sam dla obu form — różni się WYŁĄCZNIE to, względem czego liczony
+    jest brak: aktywny dekret zamiast wpisu KPiR.
+
+    `cfg` jest tu z tego samego powodu, co w lustrze: żeby zapytać bramę
+    `wymagaj_ksiegi_handlowe`. Podmiotowi na KPiR ta kolumna mówiłaby
+    o dekrecie w księgach, których on nie prowadzi."""
+    wymagaj_ksiegi_handlowe(cfg)
+    braki = {
+        f.faktura_id: _czego_brakuje_w_ksiegach(f)
+        for f in niezaksiegowane_w_ksiegach(conn)
+    }
+    return tuple(
+        replace(w, braki_ksiegowania=braki.get(w.id, ""))
+        for w in faktury_roku(conn, rok)
+    )
+
+
+def zadekretuj_fakture_zakupu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    faktura_id: int,
+    konto_kosztu: str,
+    termin: date,
+    konta: Mapping[str, str] | None = None,
+    # Zawężone do `Literal` z `rejestr_vat.model`, bo wartość leci wprost
+    # do `zasilanie_zakup(prawo_do_odliczenia=...)` — dokładnie tak samo
+    # jak w lustrzanym `uslugi.kpir.zaksieguj_zakup_i_eksportuj`.
+    #
+    # BEZ wartości domyślnych:
+    # żadnej z tych trzech odpowiedzi nie da się wyprowadzić z faktury ani
+    # z `konto_kosztu` — patrz akapit niżej. Wołający musi podać wszystkie
+    # trzy jawnie, także `proporcja=None`, gdy nie dotyczy.
+    odliczenie: PrawoDoOdliczenia,
+    proporcja: Decimal | None,
+    srodek_trwaly: bool,
+) -> WynikDekretacjiZakupu:
+    """Dekretuje fakturę zakupu pobraną z KSeF I ZASILA REJESTR VAT
+    ZAKUPU — jedno wywołanie, jedna transakcja.
+
+    `konto_kosztu` jest argumentem OBOWIĄZKOWYM i nie ma wartości
+    domyślnej: faktura zakupu nie niesie w sobie informacji, czy kupiono
+    usługę obcą, materiał czy paliwo. Konto podstawione „na wszelki
+    wypadek" trafiłoby do księgi bez wiedzy właściciela i odwróciłoby się
+    dopiero przy rachunku zysków i strat.
+
+    `odliczenie`, `proporcja` i `srodek_trwaly` idą wprost do
+    `rejestr_vat.model.zasilanie_zakup` i mają tam te same znaczenia, co
+    w torze KPiR — ale WARTOŚCI DOMYŚLNEJ nie ma tu żadna z nich i to
+    jest świadoma różnica względem tamtego toru, nie przeoczenie
+: wołający podaje wszystkie
+    trzy jawnie, także `proporcja=None`. Powód jest ten sam, co przy
+    `konto_kosztu`: faktura nie mówi, czy prawo do odliczenia jest pełne,
+    ani czy kupionym dobrem jest środek trwały (to rozstrzyga o K_40/K_41
+    kontra K_42/K_43). ŻADNA z tych odpowiedzi NIE JEST wyprowadzana z
+    `konto_kosztu`: numer konta należy do planu kont podmiotu, a
+    przypisanie „konto 010 znaczy środek trwały w rejestrze VAT" byłoby
+    regułą podatkową ukrytą w planie kont, którą właściciel zmieniłby
+    nieświadomie, przenumerowując plan.
+
+    Rejestr VAT zakupu jest zasilany W TEJ SAMEJ TRANSAKCJI, co dekret —
+    patrz sekcja „Zakup: dekret i rejestr VAT razem albo wcale" w
+    docstringu modułu. Wyjątek z `zasilanie_zakup` propaguje się BEZ
+    zmiany typu (`ValueError` przy sprzecznej `proporcja`), bo ten moduł
+    z zasady nie tłumaczy cudzych odmów na własne — inaczej nie byłoby
+    widać, która księga odmówiła.
+
+    Sprzedawcę testowego (`NAZWA_SPRZEDAWCY_TESTOWEGO`) sprawdza PRZED
+    `with operacja` i odmawia przez `FakturaTestowaError` (
+    wariant A) — dekret dla takiej faktury NIE POWSTAJE, w tej funkcji
+    ani w `rv_model.zasilanie_zakup`, do którego wywołanie w ogóle nie
+    dochodzi."""
+    wymagaj_ksiegi_handlowe(cfg)
+    faktura = _wiersz_faktury(conn, tabela="faktura_zakupu", faktura_id=faktura_id)
+    if faktura["sprzedawca_nazwa"] == NAZWA_SPRZEDAWCY_TESTOWEGO:
+        raise FakturaTestowaError(
+            f"Faktura zakupu id={faktura_id} pochodzi od sprzedawcy "
+            f"{NAZWA_SPRZEDAWCY_TESTOWEGO!r} — syntetycznej faktury testowej "
+            "ze środowiska api-test.ksef.mf.gov.pl. Faktura testowa ze "
+            "środowiska testowego KSeF nie ma prawa wejść do ksiąg: dekret "
+            "bez wiersza rejestru VAT pokazałby w JPK_V7M mniej podatku, niż "
+            "widzą księgi. Dekret NIE POWSTAŁ.\n"
+            "CO ZROBIĆ: jeśli ta faktura ma przestać czekać na "
+            "zaksięgowanie, zapisz decyzję poleceniem "
+            f"`ksef pomin --faktura-id {faktura_id} --powod '…'`. "
+            "Jeśli chodzi o PRAWDZIWĄ fakturę zakupu, pobierz ją na "
+            "środowisku produkcyjnym (`ksef pull --srodowisko prod "
+            "--potwierdzam-srodowisko`) — dokument ze środowiska "
+            "testowego nie stanie się prawdziwy przez zadekretowanie."
+        )
+    podstawienia = dict(konta or {})
+    podstawienia["koszt"] = konto_kosztu
+    with operacja(conn, kontekst):
+        dokument_id = _dowod_faktury(
+            conn, encja_typ="faktura_zakupu", encja_id=faktura_id
+        )
+        data_wystawienia = _data(faktura["data_wystawienia"])
+        with transakcja(conn):
+            wynik = ksiegi_dekretacja.zadekretuj(
+                conn,
+                wzor=ksiegi_dekretacja.schemat("zakup_krajowy"),
+                kwoty=KwotyDokumentu(
+                    netto=_dec(faktura["netto"]),
+                    vat=_dec(faktura["vat"]),
+                    brutto=_dec(faktura["brutto"]),
+                ),
+                data_operacji=data_wystawienia,
+                data_zaksiegowania=data_wystawienia,
+                opis=f"Faktura zakupu {faktura['numer_faktury']}",
+                nip=str(faktura["sprzedawca_nip"] or ""),
+                nazwa_kontrahenta=(
+                    None
+                    if faktura["sprzedawca_nazwa"] is None
+                    else str(faktura["sprzedawca_nazwa"])
+                ),
+                dokument_id=dokument_id,
+                termin=termin,
+                konta=podstawienia,
+            )
+            rejestr_vat_id = rv_model.zasilanie_zakup(
+                conn,
+                faktura_id,
+                prawo_do_odliczenia=odliczenie,
+                proporcja=proporcja,
+                srodek_trwaly=srodek_trwaly,
+            )
+    return WynikDekretacjiZakupu(
+        faktura_id=faktura_id,
+        dokument_id=dokument_id,
+        dekret_id=wynik.dekret_id,
+        rozrachunek_id=wynik.rozrachunek_id,
+        konto_rozrachunkowe=wynik.konto_rozrachunkowe,
+        rejestr_vat_id=rejestr_vat_id,
+    )
+
+
+def stornuj_dekret_faktury(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    encja_typ: str,
+    faktura_id: int,
+    data_zaksiegowania: date,
+    opis: str,
+) -> int:
+    """Storno czerwone dekretu faktury — jedyna droga korekty.
+
+    Domyka też rozrachunki, które stornowany dekret otworzył: bez tego
+    zostałaby należność na kwotę, której na koncie już nie ma. Po stornie
+    tę samą fakturę wolno zadekretować od nowa."""
+    wymagaj_ksiegi_handlowe(cfg)
+    with operacja(conn, kontekst):
+        dokument_id = _dowod_faktury(conn, encja_typ=encja_typ, encja_id=faktura_id)
+        return ksiegi_dekretacja.stornuj_dokument(
+            conn,
+            dokument_id=dokument_id,
+            data_zaksiegowania=data_zaksiegowania,
+            opis=opis,
+        )
+
+
+# ---------------------------------------------------------------------
+# Kompozycja: wystaw -> KSeF -> zadekretuj -> zasil rejestr VAT
+# ---------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class WynikWystawieniaIZadekretowania:
+    wystawienie: WynikWystawienia
+    dane: DaneFaktury
+    sciezka_pdf: Path
+    dekret_id: int
+    rozrachunek_id: int | None
+    konto_rozrachunkowe: str | None
+    rejestr_vat_id: int
+
+
+def wystaw_zadekretuj_i_zasil_rejestr(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    zbuduj_dane: Callable[[str], DaneFaktury],
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    nabywca_nip: str,
+    termin: date,
+    tryb: TrybWystawienia = "online",
+    srodowisko: str | None = None,
+    zastepuje_fakture_id: int | None = None,
+    gtu: frozenset[str] = frozenset(),
+    tp: bool = False,
+    konta: Mapping[str, str] | None = None,
+    http: httpx.Client | None = None,
+) -> WynikWystawieniaIZadekretowania:
+    """Wystawienie faktury, wysyłka (albo tryb offline24), zapis PDF,
+    DEKRET w dzienniku księgowań, rozrachunek z odbiorcą, zasilenie
+    rejestru VAT sprzedaży — jedna kompozycja, jedno wywołanie.
+
+    Lustro `uslugi.faktury.wystaw_i_zaksieguj` z jedną podmianą: zamiast
+    wpisu KPiR powstaje dekret. Różnice, których lustro celowo NIE
+    powtarza:
+
+    * `potwierdzono_9a` NIE JEST tu argumentem. Art. 9a ust. 3 ustawy o
+      PIT dotyczy osoby fizycznej świadczącej usługi na rzecz byłego
+      pracodawcy — spółka nie ma pracodawcy i pojęcie nie ma desygnatu.
+      `faktury.wystaw` dostaje `potwierdzono_9a=False`, a blokada i tak
+      nie zadziała, bo `cfg.nip_pracodawcow` spółki jest pusty (gałąź
+      `sp_zoo` szablonu `config.toml` tej sekcji nie ma).
+    * Nie ma odpowiednika `FakturaWZamknietymMiesiacuError`. Księgi
+      rachunkowe odmawiają księgowania w ZAMKNIĘTYM OKRESIE
+      (`model.OkresZamknietyError`), a nie w zamkniętym miesiącu, i mówią
+      to własnym komunikatem — tłumaczenie go na wyjątek KPiR
+      zaciemniałoby, która księga odmówiła.
+
+    `eksportuj_po_zmianie` na końcu jest natomiast BEZ podmiany: od
+    ta funkcja rozgałęzia się po `prowadzi_ksiegi_handlowe`
+    (`uslugi/eksport.py`) i dla spółki zapisuje dziennik księgowań oraz
+    zestawienie obrotów i sald zamiast czterech plików toru KPiR. Do
+    stało tu zdanie, że wołać jej nie wolno, bo wiedziała
+    tylko o KPiR — po było nieprawdą, a `dane/eksport/` spółki
+    zostawał pusty po `faktury wystaw`."""
+    wymagaj_ksiegi_handlowe(cfg)
+    # Szata graficzna PDF czytana PRZED wysyłką do KSeF: zły wpis [faktura]
+    # w config.toml ma odmówić, zanim faktura trafi do rejestru krajowego,
+    # a nie zostawić jej tam bez wizualizacji.
+    marka = wizualizacja.marka_z_konfiguracji(cfg)
+    with operacja(conn, kontekst):
+        wynik = faktury_wystaw.wystaw(
+            cfg,
+            conn,
+            zbuduj_dane,
+            rok=rok,
+            nabywca_nip=nabywca_nip,
+            tryb=tryb,
+            srodowisko=srodowisko,
+            potwierdzono_9a=False,
+            zastepuje_fakture_id=zastepuje_fakture_id,
+            http=http,
+        )
+
+        # Drugie wywołanie `zbuduj_dane` i doklejenie rachunku — z tego
+        # samego powodu, co w `uslugi.faktury.wystaw_i_zaksieguj`:
+        # `wystaw` rozstrzyga rachunek własny dopiero po stronie bazy,
+        # a wołający nie ma jak go wpisać z góry. Bez tego PDF pokazywałby
+        # pustą linijkę mimo zapisanego wiersza i mimo XML-a w KSeF.
+        dane = replace(
+            zbuduj_dane(wynik.numer),
+            rachunek_iban=wynik.rachunek_iban,
+            rachunek_bank=wynik.rachunek_bank,
+        )
+        srodowisko_pdf = srodowisko or cfg.ksef_srodowisko_domyslne
+        sciezka_pdf = wynik.sciezka_xml.with_suffix(".pdf")
+
+        # Ścieżka PDF, dekret i rejestr VAT w JEDNEJ transakcji — z tego
+        # samego powodu, dla którego zrobiła to dla KPiR:
+        # awaria po dekrecie zostawiłaby fakturę zaksięgowaną w księgach i
+        # poza rejestrem VAT, czyli deklarację niezgodną z księgą, bez
+        # żadnego sygnału, że tak się stało.
+        with transakcja(conn):
+            core_dziennik.zapisz_probe(
+                conn,
+                operacja="faktura_dekretacja",
+                encja="faktura_sprzedazy",
+                dane_przed={
+                    "faktura_id": wynik.faktura_id,
+                    "numer": wynik.numer,
+                    "nr_ksef": wynik.nr_ksef,
+                    "status_ksef": wynik.status,
+                },
+                encja_id=wynik.faktura_id,
+            )
+            conn.execute(
+                "UPDATE faktura_sprzedazy SET sciezka_pdf = ? WHERE id = ?",
+                (str(sciezka_pdf), wynik.faktura_id),
+            )
+            dokument_id = _dowod_faktury(
+                conn, encja_typ="faktura_sprzedazy", encja_id=wynik.faktura_id
+            )
+            dekret = ksiegi_dekretacja.zadekretuj(
+                conn,
+                wzor=ksiegi_dekretacja.schemat("sprzedaz_krajowa"),
+                kwoty=KwotyDokumentu(
+                    netto=dane.netto, vat=dane.vat, brutto=dane.brutto
+                ),
+                data_operacji=dane.data_sprzedazy,
+                data_zaksiegowania=max(dane.data_sprzedazy, dane.data_wystawienia),
+                opis=f"Faktura {wynik.numer}",
+                nip=dane.nabywca.nip,
+                nazwa_kontrahenta=dane.nabywca.nazwa,
+                dokument_id=dokument_id,
+                termin=termin,
+                konta=konta,
+            )
+            rejestr_vat_id = rv_model.zasilanie_sprzedaz(
+                conn, wynik.faktura_id, gtu=gtu, tp=tp
+            )
+            po_zatwierdzeniu(
+                conn,
+                lambda: wizualizacja.generuj_pdf(
+                    dane,
+                    wynik.sciezka_xml.read_bytes(),
+                    srodowisko=srodowisko_pdf,
+                    nr_ksef=wynik.nr_ksef,
+                    sciezka_wyjsciowa=sciezka_pdf,
+                    marka=marka,
+                ),
+            )
+
+        eksportuj_po_zmianie(cfg, conn, rok)
+
+        return WynikWystawieniaIZadekretowania(
+            wystawienie=wynik,
+            dane=dane,
+            sciezka_pdf=sciezka_pdf,
+            dekret_id=dekret.dekret_id,
+            rozrachunek_id=dekret.rozrachunek_id,
+            konto_rozrachunkowe=dekret.konto_rozrachunkowe,
+            rejestr_vat_id=rejestr_vat_id,
+        )
+
+
+# ---------------------------------------------------------------------
+# Domknięcie rozrachunku po dopasowaniu bankowym
+# ---------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class DomkniecieRozrachunku:
+    """Jedna pozycja wyciągu zamieniona na dekret wpłaty i rozliczenie."""
+
+    pozycja_id: int
+    faktura_id: int
+    rozrachunek_id: int
+    dekret_id: int
+    rozliczenie_id: int
+    kwota: Decimal
+
+
+@dataclass(frozen=True)
+class PominietaPozycja:
+    """Pozycja, której automat nie tknął — z powodem, nie po cichu."""
+
+    pozycja_id: int
+    powod: str
+
+
+@dataclass(frozen=True)
+class WynikDomkniecia:
+    domkniete: tuple[DomkniecieRozrachunku, ...]
+    pominiete: tuple[PominietaPozycja, ...]
+
+
+def _rozrachunek_faktury(
+    conn: sqlite3.Connection, *, encja_typ: str, faktura_id: int
+) -> tuple[int, str] | None:
+    """(identyfikator rozrachunku, numer konta) dla czynnego dekretu tej
+    faktury — albo `None`, gdy faktury nikt jeszcze nie zadekretował."""
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        """
+        SELECT r.id AS rozrachunek_id, z.konto_numer AS konto_numer
+          FROM dokument AS dok
+          JOIN dekret AS d
+            ON d.dokument_id = dok.id
+           AND d.storno_do_dekretu_id IS NULL
+           AND d.status = 'zatwierdzony'
+          JOIN zapis AS z ON z.dekret_id = d.id
+          JOIN rozrachunek AS r ON r.zapis_id = z.id
+         WHERE dok.encja_typ = ? AND dok.encja_id = ?
+         ORDER BY r.id DESC
+         LIMIT 1
+        """,
+        (encja_typ, faktura_id),
+    ).fetchone()
+    if wiersz is None:
+        return None
+    return int(wiersz["rozrachunek_id"]), str(wiersz["konto_numer"])
+
+
+def _nip_faktury(
+    conn: sqlite3.Connection, *, tabela: str, kolumna: str, faktura_id: int
+) -> str:
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        f"SELECT {kolumna} AS nip FROM {tabela} WHERE id = ?",  # noqa: S608 — nazwy ze stałych
+        (faktura_id,),
+    ).fetchone()
+    return "" if wiersz is None else str(wiersz["nip"] or "")
+
+
+def domknij_rozrachunki_z_wyciagu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    od: date | None = None,
+    do: date | None = None,
+    konta: Mapping[str, str] | None = None,
+) -> WynikDomkniecia:
+    """Zamienia dopasowania bankowe na dekrety wpłat i rozliczenia
+    rozrachunków — punkt odłożony przez migrację 0034 do chwili, w której
+    powstanie most „dokument → dekret".
+
+    Dla każdej pozycji wyciągu, którą `bank.dopasowanie` związał z
+    fakturą i której żadne rozliczenie jeszcze nie użyło, powstaje:
+    dekret wpłaty (schemat `wplata_od_odbiorcy` albo `zaplata_dostawcy`)
+    i rozliczenie rozrachunku ze wskazaniem TEJ pozycji wyciągu jako
+    dowodu.
+
+    Kwota rozliczenia to `kwota=None` z `rozrachunki.rozlicz`, czyli
+    „ile się da": przy wpłacie równej fakturze rozliczenie jest pełne,
+    przy częściowej — częściowe, a nadwyżka nie zostaje dopisana do
+    zamkniętego rozrachunku (odmówiłby wyzwalacz, i słusznie).
+
+    Pozycja, której faktury nikt nie zadekretował, jest POMIJANA z
+    powodem, a nie księgowana na siłę: dekret wpłaty zdejmujący dług,
+    którego księgi nie widziały, postawiłby saldo konta rozrachunkowego
+    po niewłaściwej stronie.
+
+    Każda pozycja jest domykana ATOMOWO: dekret wpłaty i rozliczenie
+    rozrachunku powstają w jednej transakcji albo nie powstaje żadne z
+    nich (uzasadnienie przy samym bloku). Pozycje są od siebie
+    niezależne, więc awaria jednej nie wycofuje wcześniejszych.
+    """
+    wymagaj_ksiegi_handlowe(cfg)
+    domkniete: list[DomkniecieRozrachunku] = []
+    pominiete: list[PominietaPozycja] = []
+    with operacja(conn, kontekst):
+        for pozycja in ksiegi_rozrachunki.pozycje_wyciagu_bez_rozliczenia(
+            conn, od=od, do=do
+        ):
+            if pozycja.faktura_sprzedazy_id is not None:
+                encja_typ = "faktura_sprzedazy"
+                faktura_id = pozycja.faktura_sprzedazy_id
+                wzor: SchematDekretu = ksiegi_dekretacja.schemat("wplata_od_odbiorcy")
+                nip = _nip_faktury(
+                    conn,
+                    tabela="faktura_sprzedazy",
+                    kolumna="nabywca_nip",
+                    faktura_id=faktura_id,
+                )
+            elif pozycja.faktura_zakupu_id is not None:
+                encja_typ = "faktura_zakupu"
+                faktura_id = pozycja.faktura_zakupu_id
+                wzor = ksiegi_dekretacja.schemat("zaplata_dostawcy")
+                nip = _nip_faktury(
+                    conn,
+                    tabela="faktura_zakupu",
+                    kolumna="sprzedawca_nip",
+                    faktura_id=faktura_id,
+                )
+            else:  # pragma: no cover — odczyt filtruje pozycje bez dopasowania
+                continue
+
+            znaleziony = _rozrachunek_faktury(
+                conn, encja_typ=encja_typ, faktura_id=faktura_id
+            )
+            if znaleziony is None:
+                pominiete.append(
+                    PominietaPozycja(
+                        pozycja_id=pozycja.pozycja_id,
+                        powod=(
+                            f"Faktura {encja_typ} #{faktura_id} nie ma "
+                            "zatwierdzonego dekretu z rozrachunkiem — zadekretuj "
+                            "ją, zanim wpłata zdejmie dług, którego księgi "
+                            "jeszcze nie widzą."
+                        ),
+                    )
+                )
+                continue
+            rozrachunek_id, _konto = znaleziony
+
+            kwota = abs(pozycja.kwota)
+            # Dekret wpłaty i rozliczenie rozrachunku POWSTAJĄ RAZEM
+            # ALBO WCALE. Bez tego bloku każda z tych dwóch funkcji
+            # otwierała WŁASNĄ transakcję zewnętrzną (`ksiegi.dekretacja
+            # .zadekretuj` i `ksiegi.rozrachunki.rozlicz` obie zaczynają
+            # się od `with transakcja(conn)`), więc dekret wpłaty
+            # commitował się PRZED rozliczeniem — a awaria pomiędzy
+            # zostawiała w księgach zapis zdejmujący należność z konta
+            # rozrachunkowego, o którym rozrachunek nic nie wie:
+            # `rozrachunki.zgodnosc_z_ksiega` pokazałaby różnicę, a
+            # wiekowanie liczyłoby dług, którego na koncie już nie ma.
+            # `with operacja` wyżej transakcji NIE otwiera (patrz
+            # `uslugi.wejscie`).
+            #
+            # Blok obejmuje JEDNĄ pozycję, nie całą pętlę: pozycje
+            # wyciągu są od siebie niezależne i awaria na dziesiątej nie
+            # ma powodu wycofywać dziewięciu domkniętych wcześniej.
+            with transakcja(conn):
+                wplata = ksiegi_dekretacja.zadekretuj(
+                    conn,
+                    wzor=wzor,
+                    kwoty=KwotyDokumentu(
+                        netto=Decimal("0"), vat=Decimal("0"), brutto=kwota
+                    ),
+                    data_operacji=pozycja.data_waluty,
+                    data_zaksiegowania=pozycja.data_waluty,
+                    opis=f"Wyciąg: {pozycja.opis}".strip(),
+                    nip=nip,
+                    dokument_id=None,
+                    konta=konta,
+                )
+                if wplata.zapis_rozrachunkowy_id is None:  # pragma: no cover
+                    # Odmowa, nie `continue`: schemat wpłaty BEZ wiersza
+                    # rozrachunkowego zostawiłby sam dekret, czyli
+                    # dokładnie połowę operacji, której ten blok pilnuje.
+                    raise RuntimeError(
+                        f"Schemat {wzor.nazwa!r} nie dał zapisu "
+                        "rozrachunkowego, więc nie ma czym rozliczyć "
+                        f"rozrachunku {rozrachunek_id}. Dekret wpłaty dla "
+                        f"pozycji wyciągu {pozycja.pozycja_id} został "
+                        "wycofany."
+                    )
+                rozliczenie_id = ksiegi_rozrachunki.rozlicz(
+                    conn,
+                    rozrachunek_id=rozrachunek_id,
+                    zapis_id=wplata.zapis_rozrachunkowy_id,
+                    kwota=None,
+                    wyciag_pozycja_id=pozycja.pozycja_id,
+                )
+            domkniete.append(
+                DomkniecieRozrachunku(
+                    pozycja_id=pozycja.pozycja_id,
+                    faktura_id=faktura_id,
+                    rozrachunek_id=rozrachunek_id,
+                    dekret_id=wplata.dekret_id,
+                    rozliczenie_id=rozliczenie_id,
+                    kwota=kwota,
+                )
+            )
+    return WynikDomkniecia(
+        domkniete=tuple(domkniete), pominiete=tuple(pominiete)
+    )

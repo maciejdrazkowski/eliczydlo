@@ -1,0 +1,130 @@
+"""Log plikowy z rotacją + `sys.excepthook` (:
+"`pythonw` zjada wyjścia" — przy starcie bez konsoli `sys.stdout` jest
+`None`, więc ostrzeżenia drukowane w domenie znikają bezgłośnie, a
+nieobsłużony wyjątek znika CAŁKOWICIE, bez śladu. "Aplikacja nie może
+istnieć wcześniej niż jej diagnostyka" — dlatego to jest wywoływane jako
+zupełnie pierwsza rzecz w `gui/__main__.py`, przed importem czegokolwiek
+domenowego (żeby awaria samego `core.config.wczytaj` też trafiła do
+logu, nie zniknęła).
+
+Lokalizacja pliku log jest infrastrukturą GUI, nie regułą księgową —
+`znajdz_katalog_logow` sprawdza zmienną środowiskową
+`ELICZYDLO_CONFIG` (ta sama, którą priorytetyzuje `core.config.wczytaj`),
+a dopiero potem `core.config.znajdz_katalog_glowny` (funkcja narzędziowa
+bez logiki domenowej: szuka `config.toml` w górę od ścieżki), z
+awaryjnym fallbackiem do katalogu tymczasowego systemu, gdyby repo nie
+dało się zlokalizować."""
+
+from __future__ import annotations
+
+import logging
+import os
+import sys
+import tempfile
+import traceback
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
+from types import TracebackType
+
+_NAZWA_PLIKU_LOG = "gui.log"
+_MAX_BYTES = 2 * 1024 * 1024
+_LICZBA_KOPII = 5
+
+LOGGER_NAZWA = "eliczydlo.gui"
+
+
+def znajdz_katalog_logow() -> Path:
+    """`<katalog_glowny_repo>/dane/logi`, z fallbackiem do katalogu
+    tymczasowego systemu, jeśli repo nie da się zlokalizować (np.
+    `config.toml` usunięty/przeniesiony — log MUSI powstać mimo to).
+
+    Log jest konfigurowany PRZED `core.config.wczytaj` (docstring
+    modułu: diagnostyka nie może istnieć później niż reszta aplikacji),
+    więc nie ma jeszcze wczytanej `Konfiguracja` ani jej jawnej
+    `sciezka_config`/`katalog_glowny` — ale zmienna środowiskowa
+    `ELICZYDLO_CONFIG` (`core.config.ZMIENNA_SRODOWISKOWA_CONFIG`) JEST
+    dostępna bez wczytywania czegokolwiek, więc sprawdzana jest tu w tej
+    samej kolejności pierwszeństwa co w `wczytaj` — inaczej log
+    izolowanego uruchomienia (np. z jawnie wskazanym `config.toml` w
+    katalogu tymczasowym) trafiałby do PRAWDZIWEGO repo, znalezionego
+    przez samo przeszukiwanie w górę od lokalizacji pakietu (dokładnie
+    ten sam rodzaj pomyłki, który opisuje
+    `core.db.ZapisDoProdukcjiWTestachError`)."""
+    from eliczydlo.core import config as core_config
+
+    if core_config.ZMIENNA_SRODOWISKOWA_CONFIG in os.environ:
+        sciezka_config = Path(os.environ[core_config.ZMIENNA_SRODOWISKOWA_CONFIG])
+        if sciezka_config.is_file():
+            return sciezka_config.parent / "dane" / "logi"
+
+    try:
+        root = core_config.znajdz_katalog_glowny()
+    except core_config.KonfiguracjaError:
+        return Path(tempfile.gettempdir()) / "eliczydlo-gui-logi"
+    return root / "dane" / "logi"
+
+
+def skonfiguruj_logowanie(katalog: Path | None = None) -> Path:
+    """Instaluje `RotatingFileHandler` na loggerze `eliczydlo.gui` (i
+    na root loggerze, żeby ostrzeżenia z modułów domenowych też trafiały
+    do pliku, nie tylko na `stdout`, którego pod `pythonw` nie ma).
+    Zwraca ścieżkę do pliku log. Idempotentne — wywołanie drugi raz nie
+    dokłada drugiego handlera."""
+    katalog = katalog or znajdz_katalog_logow()
+    katalog.mkdir(parents=True, exist_ok=True)
+    sciezka = katalog / _NAZWA_PLIKU_LOG
+
+    root_logger = logging.getLogger()
+    for handler in root_logger.handlers:
+        if isinstance(handler, RotatingFileHandler) and Path(handler.baseFilename) == sciezka:
+            return sciezka  # już skonfigurowane
+
+    handler = RotatingFileHandler(
+        sciezka, maxBytes=_MAX_BYTES, backupCount=_LICZBA_KOPII, encoding="utf-8"
+    )
+    handler.setFormatter(
+        logging.Formatter("%(asctime)s %(levelname)-8s %(name)s: %(message)s")
+    )
+    root_logger.addHandler(handler)
+    root_logger.setLevel(logging.INFO)
+    return sciezka
+
+
+def zainstaluj_excepthook(pokaz_okno_bledu=None) -> None:
+    """Instaluje `sys.excepthook`, który loguje KAŻDY nieobsłużony
+    wyjątek do pliku PRZED jakąkolwiek próbą pokazania okna — pod
+    `pythonw` to jedyny ślad, jaki po takim wyjątku zostaje.
+
+    `pokaz_okno_bledu`: opcjonalny callable(typ, wartość, traceback)
+    wołany PO zalogowaniu — `gui.aplikacja` podłącza tu okno błędu Qt.
+    Sam ten moduł nie importuje Qt, żeby dało się go przetestować (i
+    użyć w `__main__.py`, patrz docstring modułu) bez `QApplication`."""
+    poprzedni_hook = sys.excepthook
+
+    def _hook(
+        typ: type[BaseException],
+        wartosc: BaseException,
+        tb: TracebackType | None,
+    ) -> None:
+        logger = logging.getLogger(LOGGER_NAZWA)
+        try:
+            logger.critical(
+                "Nieobsłużony wyjątek: %s",
+                "".join(traceback.format_exception(typ, wartosc, tb)),
+            )
+        except Exception:
+            pass  # logowanie NIE może samo wywrócić obsługi wyjątku
+
+        if pokaz_okno_bledu is not None:
+            try:
+                pokaz_okno_bledu(typ, wartosc, tb)
+            except Exception:
+                logging.getLogger(LOGGER_NAZWA).critical(
+                    "Okno błędu samo rzuciło wyjątkiem podczas obsługi "
+                    "nieobsłużonego wyjątku powyżej.",
+                    exc_info=True,
+                )
+
+        poprzedni_hook(typ, wartosc, tb)
+
+    sys.excepthook = _hook

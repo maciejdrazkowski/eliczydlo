@@ -1,0 +1,78 @@
+"""Ekrany „Wyliczenia” (krok 4) i „Płatności” (krok 6): widok = te same
+funkcje adaptera co okno oraz `rozliczenie status` w CLI (liczby nie są
+wpisane w teście), oba tory księgowe, tor obcy w menu bez zmian.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from eliczydlo.klienci import polecenia
+from eliczydlo.web.formaty import WALUTA, kwota_do_przelewu, kwota_lub_tekst
+from eliczydlo.web.trasy.platnosci_miesiaca import ETYKIETY_STATUSU
+from tests.web.pomocnicze_miesiaca import OKRES, kontekst, tekst_strony, uruchom_cli, zasiej_przychod
+
+
+@pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
+def test_wyliczenia_zgodne_z_adapterem_i_cli(klient, csrf_sesji, ustawienia, podmiot_web, baza_ksiegowa, capsys, forma_prawna):
+    if forma_prawna == "jdg":
+        zasiej_przychod(ustawienia.cfg, baza_ksiegowa)
+    stan = polecenia.pobierz_stan_rozliczenia_miesiaca(ustawienia.cfg, baza_ksiegowa, OKRES, kontekst=kontekst())
+    odp = klient.get(f"/wyliczenia?okres={OKRES}")
+    assert odp.status_code == 200
+    tekst = tekst_strony(odp)
+    krok = stan.kroki[3]
+    _, wyjscie = uruchom_cli(podmiot_web, capsys, "rozliczenie", "status", "--okres", OKRES)
+    if krok.status == "Zablokowane":
+        assert krok.powod_blokady in tekst
+        assert "Wyliczenia (krok 4):" not in wyjscie
+        return
+    dane = polecenia.pobierz_wyliczenia_miesiaca(ustawienia.cfg, baza_ksiegowa, OKRES, kontekst=kontekst())
+    assert dane.pozycje
+    for pozycja in dane.pozycje:
+        # Strona pokazuje kwotę sformatowaną z liczby usługi (separator tysięcy); CLI zostaje przy napisie usługi.
+        assert pozycja.nazwa in tekst and kwota_lub_tekst(pozycja.kwota, pozycja.kwota_tekst) in tekst
+        assert f"{pozycja.nazwa}: {pozycja.kwota_tekst}" in wyjscie
+    assert f"Razem do zapłaty: {kwota_lub_tekst(dane.razem, dane.razem_tekst)}" in tekst
+    assert f"Razem: {dane.razem_tekst}" in wyjscie
+    for zdanie in dane.nie_dotyczy:
+        assert zdanie in tekst
+    assert dane.wersja_regul in tekst
+
+
+def test_wyliczenia_jdg_pokazuja_zrodla_z_ksiegi(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    zasiej_przychod(ustawienia.cfg, baza_ksiegowa)
+    tekst = tekst_strony(klient.get(f"/wyliczenia?okres={OKRES}"))
+    assert "Usługa testowa" in tekst
+    assert "1 234,56" in tekst  # separator tysięcy U+202F (web.formaty.kwota)
+
+
+@pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
+def test_platnosci_zgodne_z_adapterem(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    if forma_prawna == "jdg":
+        zasiej_przychod(ustawienia.cfg, baza_ksiegowa)
+    dane = polecenia.pobierz_platnosci_miesiaca(ustawienia.cfg, baza_ksiegowa, OKRES, kontekst=kontekst())
+    odp = klient.get(f"/platnosci?okres={OKRES}")
+    assert odp.status_code == 200
+    tekst = tekst_strony(odp)
+    assert dane.pozycje
+    for p in dane.pozycje:
+        # Kolumna „Kwota do zapłaty” idzie do przelewu: kwota bez separatora tysięcy.
+        plain = p.kwota_tekst if p.kwota is None else f"{kwota_do_przelewu(p.kwota)} {WALUTA}"
+        assert p.nazwa in tekst and plain in tekst
+        assert ETYKIETY_STATUSU[p.status] in tekst
+        if p.rachunek:
+            assert p.rachunek in tekst
+        assert p.tytul_przelewu in tekst
+    assert f"Razem do zapłaty: {kwota_lub_tekst(dane.razem, dane.razem_tekst)}" in tekst
+    assert f"Zarejestrowano: {kwota_lub_tekst(dane.zarejestrowano, dane.zarejestrowano_tekst)}" in tekst
+    assert f"Pozostało do rozliczenia: {kwota_lub_tekst(dane.pozostalo, dane.pozostalo_tekst)}" in tekst
+
+
+def test_okres_domyslny_to_poprzedni_miesiac_wedlug_zegara_strony(klient, csrf_sesji):
+    # Zegar testów stoi, więc domyślny okres to 2026-09.
+    for sciezka in ("/kontrola", "/wyliczenia", "/platnosci", "/wysylki", "/zamkniecie", "/bank"):
+        odp = klient.get(sciezka)
+        assert odp.status_code == 200, sciezka
+        # Wybór miesiąca to zakładki-odsyłacze (bez pola i przycisku „Pokaż”); zaznaczony jest wrzesień.
+        assert 'title="wrzesień 2026" aria-label="wrzesień 2026" aria-current="page"' in odp.text, sciezka

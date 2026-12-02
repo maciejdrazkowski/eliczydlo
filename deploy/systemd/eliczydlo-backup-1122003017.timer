@@ -1,0 +1,14 @@
+# Nocna kopia zapasowa o 03:00 (`uslugi.harmonogram.GODZINA_BACKUPU_DOMYSLNA`), z rozrzutem do 15 min,
+# żeby nie startować równo z innymi kopiami (02:40) i innych zadań.
+# bez `enable`; włączenie (`systemctl enable --now eliczydlo-backup-1122003017.timer`).
+[Unit]
+Description=Księgowość - timer kopii zapasowej (1122003017)
+
+[Timer]
+OnCalendar=*-*-* 03:00:00
+RandomizedDelaySec=15min
+Persistent=true
+Unit=eliczydlo-backup-1122003017.service
+
+[Install]
+WantedBy=timers.target

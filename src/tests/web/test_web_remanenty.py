@@ -1,0 +1,248 @@
+"""Ekran „Remanenty” na stronie: katalog, pozycje spisu, eksport CSV i
+wpis remanentu w dwóch krokach (podgląd bez zapisu, potem zapis po pisemnym
+potwierdzeniu i z jednorazowym tokenem).
+
+Dowody: dane widoku = wynik `polecenia.pobierz_remanenty_roku`; spis składa TA
+SAMA funkcja co okno (`klienci.formularze_remanentu.zbierz_spis`); po zapisie
+wiersz w `remanent`, pozycje w `pozycja_remanentu`, wpis KPiR nr 1,
+`dziennik_zdarzen` i `dane/eksport/remanenty.csv`; eksport bajt w bajt jak
+`uslugi.kpir.eksportuj_remanenty` (CLI).
+
+MUTACJA-DOWOD: w `web/trasy/remanenty.py::zapisz` wywołanie
+`sprawdz_potwierdzenie` zamienione na `pass` → czerwony
+`test_zapis_wymaga_pisemnego_potwierdzenia`; w `formularze_remanentu.zbierz_spis`
+warunek `z_arkusza != pozycja.wartosc` zamieniony na `False` → czerwony
+`test_niezgodnosc_z_arkuszem_odmawia_i_odsyla_formularz`; w
+`web/trasy/remanenty.py::podglad` doklejone wywołanie `polecenia.zapisz_remanent_poczatkowy`
+→ czerwony `test_podglad_niczego_nie_zapisuje`. Po cofnięciu zielono.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from eliczydlo.klienci import polecenia
+from eliczydlo.klienci import sesja as sesja_bazy
+from eliczydlo.klienci.formularze_remanentu import (
+    BrakPozycjiSpisuError,
+    NiezgodnoscZArkuszemError,
+    zbierz_spis,
+)
+from eliczydlo.core.kwoty import NieprawidlowaKwotaError, parsuj_kwote
+from eliczydlo.uslugi import kpir as uslugi_kpir
+from tests.web.dane_ekranow import ROK, liczba
+from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.pomocnicze import zaloguj
+
+TOKEN = "token-remanentu-0123456789abcdef"
+SPIS = [
+    ("Mąka", "10", "kg", "2,50", ""),
+    ("Cukier", "4,5", "kg", "3,00", "13,50"),
+]
+
+
+def _kontekst(ustawienia):
+    return sesja_bazy.nowy_kontekst(ustawienia.cfg.firma_nip, zrodlo="test", powod="test")
+
+
+def _pola(wiersze, *, rodzaj="poczatkowy", rok=ROK, **dodatkowe):
+    """Dane formularza: powtarzalne pola jako listy (tak wysyła je przeglądarka)."""
+    pola = {
+        "rodzaj": rodzaj,
+        "rok": str(rok),
+        "data_spisu": f"{rok}-01-01",
+        "nazwa": [w[0] for w in wiersze],
+        "ilosc": [w[1] for w in wiersze],
+        "jm": [w[2] for w in wiersze],
+        "cena": [w[3] for w in wiersze],
+        "arkusz": [w[4] for w in wiersze],
+    }
+    pola.update(dodatkowe)
+    return pola
+
+
+def _zapisz(klient, csrf, wiersze, *, rodzaj="poczatkowy", token=TOKEN, potwierdzenie=None, **dodatkowe):
+    fraza = potwierdzenie if potwierdzenie is not None else f"ZAPISZ REMANENT {rodzaj.upper()} {ROK}"
+    return klient.post(
+        "/remanenty/zapisz",
+        data={**_pola(wiersze, rodzaj=rodzaj, **dodatkowe), "csrf": csrf, "token_operacji": token, "potwierdzenie": fraza},
+    )
+
+
+def _remanenty(conn):
+    return [tuple(w) for w in conn.execute("SELECT typ, rok, wartosc FROM remanent ORDER BY id")]
+
+
+def test_formularz_zbierz_spis_to_ta_sama_funkcja_co_okno():
+    spis = zbierz_spis(SPIS, spis_pusty=False)
+    assert [p.nazwa for p in spis.pozycje] == ["Mąka", "Cukier"]
+    assert spis.wartosc == parsuj_kwote("38,50")  # 10 × 2,50 + 4,5 × 3,00
+    assert zbierz_spis([("", "", "", "", "")], spis_pusty=True).pozycje == []
+    with pytest.raises(BrakPozycjiSpisuError):
+        zbierz_spis([("", "", "", "", "")], spis_pusty=False)
+    with pytest.raises(NiezgodnoscZArkuszemError):
+        zbierz_spis([("Mąka", "10", "kg", "2,50", "26,00")], spis_pusty=False)
+    with pytest.raises(NieprawidlowaKwotaError):
+        zbierz_spis([("Mąka", "dużo", "kg", "2,50", "")], spis_pusty=False)
+    with pytest.raises(BrakPozycjiSpisuError):
+        zbierz_spis([("Mąka", "1", "kg", "1", "")], spis_pusty=True)
+
+
+def test_widok_zgadza_sie_z_adapterem(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    spis = zbierz_spis(SPIS, spis_pusty=False)
+    polecenia.zapisz_remanent_poczatkowy(
+        ustawienia.cfg, baza_ksiegowa, ROK, date(ROK, 1, 1), spis.wartosc, kontekst=_kontekst(ustawienia), pozycje=spis.pozycje
+    )
+    zaloguj(klient, zegar)
+    odp = klient.get(f"/remanenty?rok={ROK}")
+    assert odp.status_code == 200
+    dane = polecenia.pobierz_remanenty_roku(ustawienia.cfg, baza_ksiegowa, ROK, kontekst=_kontekst(ustawienia))
+    assert dane.kafel_poczatkowy_tekst and f"{dane.kafel_poczatkowy_tekst} zł" in odp.text
+    for wiersz in dane.wiersze:
+        assert wiersz.typ_tekst in odp.text and wiersz.data in odp.text
+        szczegoly = klient.get(f"/remanenty?rok={ROK}&remanent={wiersz.id}")
+        assert szczegoly.status_code == 200
+        for pozycja in polecenia.pobierz_pozycje_remanentu(ustawienia.cfg, baza_ksiegowa, wiersz.id, kontekst=_kontekst(ustawienia)):
+            assert pozycja.nazwa in szczegoly.text
+            assert f"{pozycja.wartosc_tekst} zł" in szczegoly.text
+    assert dane.blokada_poczatkowy  # remanent początkowy już istnieje: formularz zastąpiony powodem
+    assert dane.blokada_poczatkowy in odp.text
+    assert klient.get(f"/remanenty?rok={ROK}&remanent=abc").status_code == 400
+    assert klient.get(f"/remanenty?rok={ROK}&wiersze=999").status_code == 400
+
+
+def test_podglad_niczego_nie_zapisuje(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post("/remanenty/podglad", data={**_pola(SPIS), "csrf": csrf})
+    assert odp.status_code == 200, odp.text
+    spis = zbierz_spis(SPIS, spis_pusty=False)
+    assert "Mąka" in odp.text and "Cukier" in odp.text
+    assert "38,50" in odp.text  # suma z funkcji wspólnej, nie z szablonu
+    assert f"ZAPISZ REMANENT POCZATKOWY {ROK}" in odp.text
+    assert spis.wartosc == parsuj_kwote("38,50") and [p.nazwa for p in spis.pozycje] == ["Mąka", "Cukier"]
+    assert _remanenty(baza_ksiegowa) == []
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM pozycja_remanentu") == 0
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM kpir_wpis") == 0
+
+
+@pokrywa_mutacje("zapisz_remanent_poczatkowy")
+def test_zapis_remanentu_poczatkowego_zostawia_wiersze_dziennik_i_eksport(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    przed = liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen")
+    odp = _zapisz(klient, csrf, SPIS)
+    assert odp.status_code == 200, odp.text
+    assert "zapisany (2 pozycji, 38,50 zł)" in odp.text
+    assert [(t, r, str(w)) for t, r, w in _remanenty(baza_ksiegowa)] == [("poczatkowy", ROK, "38.50")]
+    pozycje = [tuple(w) for w in baza_ksiegowa.execute("SELECT lp, nazwa, ilosc, jm FROM pozycja_remanentu ORDER BY lp")]
+    assert [(lp, nazwa, jm) for lp, nazwa, _, jm in pozycje] == [(1, "Mąka", "kg"), (2, "Cukier", "kg")]
+    assert baza_ksiegowa.execute("SELECT lp FROM kpir_wpis WHERE rok = ? ORDER BY lp", (ROK,)).fetchone()[0] == 1
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen") > przed
+    plik = ustawienia.cfg.sciezka("eksport") / "remanenty.csv"
+    assert plik.is_file() and plik.stat().st_size > 0
+    # Katalog po zapisie: blokada zamiast formularza.
+    assert "już istnieje" in klient.get(f"/remanenty?rok={ROK}").text
+
+
+def test_zapis_jeden_wiersz(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    pierwszy = _zapisz(klient, csrf, SPIS)
+    drugi = _zapisz(klient, csrf, SPIS)
+    assert pierwszy.status_code == drugi.status_code == 200
+    assert "nie została wykonana drugi raz" in drugi.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM remanent") == 1
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM pozycja_remanentu") == 2
+    # Nowy token na już zapisany remanent: odmowa domeny, nic się nie dubluje.
+    trzeci = _zapisz(klient, csrf, SPIS, token=TOKEN + "x")
+    assert trzeci.status_code == 409
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM remanent") == 1
+
+
+def test_zapis_wymaga_pisemnego_potwierdzenia(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    for zle in ("", "zapisz", f"ZAPISZ REMANENT KONCOWY {ROK}", f"zapisz remanent poczatkowy {ROK}"):
+        assert _zapisz(klient, csrf, SPIS, potwierdzenie=zle).status_code == 400
+    assert _remanenty(baza_ksiegowa) == []
+
+
+def test_niezgodnosc_z_arkuszem_odmawia_i_odsyla_formularz(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    zle = [("Mąka", "10", "kg", "2,50", "26,00")]
+    odp = klient.post("/remanenty/podglad", data={**_pola(zle), "csrf": csrf})
+    assert odp.status_code == 400
+    assert "ilość × cena daje 25,00 zł" in odp.text and "26,00 zł" in odp.text
+    assert 'value="Mąka"' in odp.text  # wpisane dane wracają do formularza
+    assert _zapisz(klient, csrf, zle).status_code == 400
+    assert _remanenty(baza_ksiegowa) == []
+
+
+def test_brak_pozycji_bez_deklaracji_pustego_spisu_odmawia(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    puste = [("", "", "", "", "")] * 3
+    odp = klient.post("/remanenty/podglad", data={**_pola(puste), "csrf": csrf})
+    assert odp.status_code == 400 and "co najmniej jedną pozycję" in odp.text
+    assert _zapisz(klient, csrf, puste).status_code == 400
+    assert _remanenty(baza_ksiegowa) == []
+
+
+def test_jawnie_pusty_spis_zapisuje_remanent_zerowy_bez_pozycji(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    puste = [("", "", "", "", "")] * 2
+    podglad = klient.post("/remanenty/podglad", data={**_pola(puste, spis_pusty="tak"), "csrf": csrf})
+    assert podglad.status_code == 200 and "NIC NIE BYŁO DO WYMIENIENIA" in podglad.text
+    assert _zapisz(klient, csrf, puste, spis_pusty="tak").status_code == 200
+    assert [(t, Decimal(str(w))) for t, _, w in _remanenty(baza_ksiegowa)] == [("poczatkowy", Decimal("0"))]
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM pozycja_remanentu") == 0
+    # Sprzeczność: spis pusty i wpisane pozycje naraz.
+    assert klient.post("/remanenty/podglad", data={**_pola(SPIS, spis_pusty="tak"), "csrf": csrf}).status_code == 400
+
+
+@pokrywa_mutacje("zapisz_remanent_koncowy")
+def test_zapis_remanentu_koncowego_z_data_ustalona_przez_program(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    assert _zapisz(klient, csrf, SPIS, token=TOKEN + "p").status_code == 200  # początkowy: warunek końcowego
+    przed = liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen")
+    odp = _zapisz(klient, csrf, SPIS[:1], rodzaj="koncowy", data_spisu="1999-05-05")  # data z formularza ignorowana
+    assert odp.status_code == 200, odp.text
+    wiersze = _remanenty(baza_ksiegowa)
+    assert [(t, str(w)) for t, _, w in wiersze] == [("poczatkowy", "38.50"), ("koncowy", "25.00")]
+    assert baza_ksiegowa.execute("SELECT data FROM remanent WHERE typ = 'koncowy'").fetchone()[0] == f"{ROK}-12-31"
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen") > przed
+
+
+def test_zle_dane_formularza_to_400(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    assert _zapisz(klient, csrf, SPIS, rodzaj="okresowy").status_code == 400
+    assert _zapisz(klient, csrf, SPIS, data_spisu="wczoraj").status_code == 400
+    assert _zapisz(klient, csrf, SPIS, rok="abc").status_code == 400
+    nierowne = {**_pola(SPIS), "csrf": csrf, "token_operacji": TOKEN, "potwierdzenie": f"ZAPISZ REMANENT POCZATKOWY {ROK}"}
+    nierowne["cena"] = nierowne["cena"][:1]
+    assert klient.post("/remanenty/zapisz", data=nierowne).status_code == 400
+    za_duzo = [("T", "1", "szt.", "1", "")] * 51
+    assert klient.post("/remanenty/podglad", data={**_pola(za_duzo), "csrf": csrf}).status_code == 400
+    assert _remanenty(baza_ksiegowa) == []
+
+
+@pokrywa_mutacje("eksportuj_remanenty")
+def test_eksport_to_ten_sam_plik_co_cli(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    brak = klient.post("/remanenty/eksport", data={"csrf": csrf, "token_operacji": TOKEN})
+    assert brak.status_code == 404  # nic do wyeksportowania
+    assert _zapisz(klient, csrf, SPIS, token=TOKEN + "p").status_code == 200
+    odp = klient.post("/remanenty/eksport", data={"csrf": csrf, "token_operacji": TOKEN + "e"})
+    assert odp.status_code == 200
+    assert odp.headers["content-disposition"].startswith("attachment;")
+    plik = ustawienia.cfg.sciezka("eksport") / "remanenty.csv"
+    assert odp.content == plik.read_bytes()  # bajt w bajt jak plik w dane/eksport
+    cli = uslugi_kpir.eksportuj_remanenty(ustawienia.cfg, baza_ksiegowa)  # funkcja, którą woła CLI
+    assert cli == plik and odp.content == cli.read_bytes()
+    assert b"\r\n" not in odp.content or plik.read_bytes().count(b"\r\n") == odp.content.count(b"\r\n")
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_tor_spolki_nie_ma_remanentow(klient, konto, zegar, ustawienia, forma_prawna):
+    csrf = zaloguj(klient, zegar)
+    assert klient.get(f"/remanenty?rok={ROK}").status_code == 404
+    assert klient.post("/remanenty/eksport", data={"csrf": csrf, "token_operacji": TOKEN}).status_code == 404

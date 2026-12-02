@@ -1,0 +1,489 @@
+"""Test inwariantu z: PO KAŻDEJ mutacji księgi
+powstaje eksport audytowy. Wcześniej pilnowała tego wyłącznie
+dyscyplina wywołań w `eliczydlo/__main__.py` (`_eksportuj_po_zmianie`
+wołane osobno z każdego polecenia CLI) — po  pilnuje tego warstwa
+`eliczydlo.uslugi`: każda funkcja przypadku użycia sama kończy się
+eksportem, więc wywołujący (CLI, przyszłe GUI) nie może o tym zapomnieć.
+
+Każdy test woła WYŁĄCZNIE funkcję przypadku użycia z `eliczydlo.uslugi`
+(nigdy CLI/`main`) i weryfikuje, że plik eksportu na dysku FAKTYCZNIE
+się zmienił — treść przed i po, na bazie i katalogu eksportu w
+`tmp_path` (nigdy `dane/eliczydlo.db` ani `dane/eksport/`)."""
+
+from __future__ import annotations
+
+import base64
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+from pathlib import Path
+
+import httpx
+import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.serialization import Encoding
+from cryptography.x509.oid import NameOID
+
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
+from eliczydlo.uslugi import faktury as uslugi_faktury
+from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi import ksef as uslugi_ksef
+from tests.conftest import oznacz_podmiot, REPO_ROOT, wstaw_rachunek_wlasny_domyslny
+
+_SESSREF = "USLUGI-SESJA-1"
+_UPOREF = "USLUGI-UPO-1"
+_KSEF_NUMBER = "USLUGI-KSEF-0001"
+_BL_REQUEST_ID = "USLUGI-BL-REQUEST-1"
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    wstaw_rachunek_wlasny_domyslny(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+@pytest.fixture
+def cfg(tmp_path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": "1122003017", "nazwa": "kowalski.example Jan Kowalski", "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "sciezki": {
+                "biezace": "biezace",
+                "eksport": "eksport",
+                # BEZ "xsd": Konfiguracja.sciezka("xsd") ma domyślną wartość (spakowany katalog schem), a ten test jej nie nadpisuje.
+            },
+            "sekrety": {"zrodlo": "dpapi", "katalog": str(tmp_path / "sekrety-nieistniejace")},
+            "ksef": {
+                "srodowisko_domyslne": "test",
+                "srodowiska": {"test": {"base_url": "https://mock-ksef.test/api/v2"}},
+            },
+            "podatki": {"nip_pracodawcow": []},
+        },
+    )
+
+
+def _wstaw_fakture_zakupu(conn, *, faktura_id: int = 1) -> None:
+    conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            id, nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml
+        ) VALUES (?, 'NR-KSEF-ZAKUP-1', 'FV/ZAKUP/1', '1112223344', 'Dostawca Testowy',
+                  '1122003017', '2026-08-05', '2026-08-05', '2026-08-05', '2026-08-05',
+                  1000.00, 230.00, 1230.00, 'PLN', 'zakup.xml')
+        """,
+        (faktura_id,),
+    )
+    conn.commit()
+
+
+def _zbuduj_dane_offline(numer: str) -> DaneFaktury:
+    return DaneFaktury(
+        numer=numer,
+        data_wystawienia=date(2026, 8, 25),
+        data_sprzedazy=date(2026, 8, 25),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=Podmiot(
+            nip="1122003017",
+            nazwa="kowalski.example Jan Kowalski",
+            adres_l1="ul. Testowa 1",
+            adres_l2="00-001 Warszawa",
+        ),
+        nabywca=Podmiot(
+            nip="1111111111", nazwa="Gmina Testowa", adres_l1="ul. Urzędowa 5", adres_l2="00-002 Testowo"
+        ),
+        tryb_vat="zwolniony_113",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Usługa offline", ilosc=Decimal("1"), jm="szt", cena_netto=Decimal("500.00"), stawka_vat="zw"
+            ),
+        ),
+    )
+
+
+def _cert_mf_b64der() -> str:
+    klucz = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    nazwa = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Mock MF")])
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(nazwa)
+        .issuer_name(nazwa)
+        .public_key(klucz.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(datetime.now(timezone.utc) - timedelta(days=1))
+        .not_valid_after(datetime.now(timezone.utc) + timedelta(days=1))
+        .sign(klucz, hashes.SHA256())
+    )
+    return base64.b64encode(cert.public_bytes(Encoding.DER)).decode()
+
+
+def _mock_handler(request: httpx.Request) -> httpx.Response:
+    path = request.url.path
+    future = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+
+    if path.endswith("/auth/challenge"):
+        return httpx.Response(200, json={"challenge": "MOCK"})
+    if path.endswith("/auth/xades-signature"):
+        return httpx.Response(200, json={"referenceNumber": "AUTHREF", "authenticationToken": {"token": "TOK"}})
+    if path.endswith("/auth/token/redeem"):
+        return httpx.Response(
+            200,
+            json={
+                "accessToken": {"token": "ACCESS", "validUntil": future},
+                "refreshToken": {"token": "REFRESH", "validUntil": future},
+            },
+        )
+    if path.endswith("/auth/AUTHREF"):
+        return httpx.Response(200, json={"status": {"code": 200}})
+    if path.endswith("/security/public-key-certificates"):
+        return httpx.Response(
+            200,
+            json=[{"usage": ["SymmetricKeyEncryption"], "validFrom": "2026-01-01T00:00:00Z", "certificate": _cert_mf_b64der()}],
+        )
+    if path.endswith("/sessions/online"):
+        return httpx.Response(200, json={"referenceNumber": _SESSREF})
+    if path.endswith(f"/sessions/online/{_SESSREF}/invoices"):
+        return httpx.Response(200, json={})
+    if path.endswith(f"/sessions/online/{_SESSREF}/close"):
+        return httpx.Response(200, json={})
+    if path.endswith(f"/sessions/{_SESSREF}/invoices"):
+        return httpx.Response(200, json={"invoices": [{"ksefNumber": _KSEF_NUMBER}]})
+    if path.endswith(f"/sessions/{_SESSREF}"):
+        return httpx.Response(
+            200, json={"status": {"code": 200, "description": "ok"}, "upo": {"pages": [{"referenceNumber": _UPOREF}]}}
+        )
+    if path.endswith(f"/sessions/{_SESSREF}/upo/{_UPOREF}"):
+        return httpx.Response(200, content=b"<UPO xmlns='mock'>ok</UPO>", headers={"Content-Type": "application/xml"})
+    if "/api/search/nip/" in path:
+        # Biała lista VAT — `faktury.wystaw` woła ją ZAWSZE, niezależnie
+        # od trybu (`online`/`offline`), więc ten sam `http=` mock musi ją
+        # obsłużyć, inaczej trafia w prawdziwą sieć zablokowaną w testach.
+        return httpx.Response(
+            200,
+            json={
+                "result": {
+                    "requestId": _BL_REQUEST_ID,
+                    "requestDateTime": "2026-08-25T09:00:00",
+                    "subject": {
+                        "name": "Gmina Testowa",
+                        "statusVat": "Czynny",
+                        "workingAddress": "ul. Urzędowa 5, 00-002 Testowo",
+                        "accountNumbers": [],
+                    },
+                }
+            },
+        )
+    raise AssertionError(f"Nieoczekiwane zapytanie w mocku: {request.method} {path}")
+
+
+def test_zapisz_remanent_i_eksportuj_tworzy_plik_eksportu(cfg, conn, tmp_path, kontekst):
+    plik = tmp_path / "eksport" / "kpir-2026.csv"
+    assert not plik.exists()
+
+    wynik = uslugi_kpir.zapisz_remanent_i_eksportuj(
+        cfg, conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"), kontekst=kontekst
+    )
+
+    assert plik.is_file()
+    assert plik in wynik.eksport
+    assert wynik.wpis_id is not None
+
+
+def test_zaksieguj_zakup_i_eksportuj_zmienia_plik_eksportu(cfg, conn, tmp_path, kontekst):
+    uslugi_kpir.zapisz_remanent_i_eksportuj(
+        cfg, conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"), kontekst=kontekst
+    )
+    plik = tmp_path / "eksport" / "kpir-2026.csv"
+    tresc_przed = plik.read_bytes()
+    mtime_przed = plik.stat().st_mtime_ns
+
+    _wstaw_fakture_zakupu(conn)
+    wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg, conn, 1, miesiac="2026-08", kolumna_kosztu="15", kontekst=kontekst
+    )
+
+    tresc_po = plik.read_bytes()
+    assert wynik.wpis_id is not None
+    assert wynik.rejestr_vat_id is not None
+    assert tresc_po != tresc_przed
+    assert plik.stat().st_mtime_ns >= mtime_przed
+    assert plik in wynik.eksport
+
+
+def test_zaksieguj_przychod_i_eksportuj_zmienia_plik_eksportu(cfg, conn, tmp_path, kontekst):
+    uslugi_kpir.zapisz_remanent_i_eksportuj(
+        cfg, conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"), kontekst=kontekst
+    )
+    plik = tmp_path / "eksport" / "kpir-2026.csv"
+    tresc_przed = plik.read_bytes()
+
+    wynik = uslugi_kpir.zaksieguj_przychod_i_eksportuj(
+        cfg,
+        conn,
+        rok=2026,
+        miesiac="2026-08",
+        data_zdarzenia=date(2026, 8, 20),
+        nip_kontrahenta="1111111111",
+        nazwa_kontrahenta="Gmina Testowa",
+        opis="Test przychodu",
+        kwota_netto=Decimal("1000.00"),
+        nip_pracodawcow=[],
+        kontekst=kontekst,
+    )
+
+    tresc_po = plik.read_bytes()
+    assert wynik.wpis_id is not None
+    assert tresc_po != tresc_przed
+    assert plik in wynik.eksport
+
+
+def test_zamknij_miesiac_i_eksportuj_zmienia_plik_eksportu(cfg, conn, tmp_path, kontekst):
+    uslugi_kpir.zapisz_remanent_i_eksportuj(
+        cfg, conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"), kontekst=kontekst
+    )
+    uslugi_kpir.zaksieguj_przychod_i_eksportuj(
+        cfg,
+        conn,
+        rok=2026,
+        miesiac="2026-08",
+        data_zdarzenia=date(2026, 8, 20),
+        nip_kontrahenta="1111111111",
+        nazwa_kontrahenta="Gmina Testowa",
+        opis="Test przychodu",
+        kwota_netto=Decimal("1000.00"),
+        nip_pracodawcow=[],
+        kontekst=kontekst,
+    )
+
+    plik = tmp_path / "eksport" / "zamkniecia.csv"
+    assert plik.is_file()
+    tresc_przed = plik.read_bytes()
+
+    eksport = uslugi_kpir.zamknij_miesiac_i_eksportuj(cfg, conn, "2026-08", kontekst=kontekst)
+
+    tresc_po = plik.read_bytes()
+    assert tresc_po != tresc_przed
+    assert plik in eksport
+
+
+def test_wystaw_i_zaksieguj_offline_zmienia_plik_eksportu(cfg, conn, tmp_path, kontekst):
+    # Tryb offline nie dotyka KSeF, ale `bialalista.sprawdz` jest krokiem
+    # 3 orkiestracji NIEZALEŻNIE od trybu (patrz docstring modułu
+    # `faktury/wystaw.py`), więc wciąż trzeba podstawić `http`.
+    uslugi_kpir.zapisz_remanent_i_eksportuj(
+        cfg, conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"), kontekst=kontekst
+    )
+    plik = tmp_path / "eksport" / "kpir-2026.csv"
+    tresc_przed = plik.read_bytes()
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        wynik = uslugi_faktury.wystaw_i_zaksieguj(
+            cfg,
+            conn,
+            _zbuduj_dane_offline,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="offline",
+            kontekst=kontekst,
+            http=client,
+        )
+
+    tresc_po = plik.read_bytes()
+    assert wynik.wystawienie.status == "offline"
+    assert wynik.kpir_wpis_id is not None
+    assert wynik.rejestr_vat_id is not None
+    assert tresc_po != tresc_przed
+    assert plik in wynik.eksport
+
+
+def test_dosylka_i_eksportuj_zmienia_plik_eksportu_po_uzupelnieniu_kolumny3(cfg, conn, tmp_path, kontekst):
+    uslugi_kpir.zapisz_remanent_i_eksportuj(
+        cfg, conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"), kontekst=kontekst
+    )
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as klient_wystawienia:
+        wynik_wystawienia = uslugi_faktury.wystaw_i_zaksieguj(
+            cfg,
+            conn,
+            _zbuduj_dane_offline,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="offline",
+            kontekst=kontekst,
+            http=klient_wystawienia,
+        )
+    assert wynik_wystawienia.wystawienie.nr_ksef is None
+
+    plik = tmp_path / "eksport" / "kpir-2026.csv"
+    tresc_przed = plik.read_bytes()
+    assert b"USLUGI-KSEF" not in tresc_przed
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        pozycje = uslugi_ksef.dosylka_i_eksportuj(cfg, conn, srodowisko="test", http=client, kontekst=kontekst)
+
+    assert len(pozycje) == 1
+    assert pozycje[0].uzupelniono_teraz is True
+    assert pozycje[0].dosylka.nr_ksef == _KSEF_NUMBER
+
+    tresc_po = plik.read_bytes()
+    assert tresc_po != tresc_przed
+    assert _KSEF_NUMBER.encode() in tresc_po
+    assert plik in pozycje[0].eksport
+
+
+# --- ten sam inwariant dla kompozycji dołożonych później ---
+
+
+def test_zapisz_remanent_koncowy_i_eksportuj_zmienia_plik_eksportu(cfg, conn, tmp_path, kontekst):
+    uslugi_kpir.zapisz_remanent_i_eksportuj(
+        cfg, conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"), kontekst=kontekst
+    )
+    plik = tmp_path / "eksport" / "remanenty.csv"
+    tresc_przed = plik.read_bytes()
+
+    wynik = uslugi_kpir.zapisz_remanent_koncowy_i_eksportuj(
+        cfg, conn, rok=2026, data_spisu=date(2026, 12, 31), wartosc=Decimal("800.00"), kontekst=kontekst
+    )
+
+    assert plik.read_bytes() != tresc_przed
+    assert plik in wynik.eksport
+    assert wynik.remanent_id is not None
+
+
+def test_zamknij_rok_i_eksportuj_tworzy_eksport_zamkniec_rocznych(cfg, conn, tmp_path, kontekst):
+    from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
+
+    uslugi_kpir.zapisz_remanent_i_eksportuj(
+        cfg, conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"), kontekst=kontekst
+    )
+    uslugi_kpir.zapisz_remanent_koncowy_i_eksportuj(
+        cfg, conn, rok=2026, data_spisu=date(2026, 12, 31), wartosc=Decimal("800.00"), kontekst=kontekst
+    )
+    for miesiac_nr in range(7, 13):
+        kpir_zamkniecie.zamknij_miesiac(conn, f"2026-{miesiac_nr:02d}")
+
+    plik_roczny = tmp_path / "eksport" / "zamkniecia-roczne.csv"
+    assert not plik_roczny.exists()
+
+    wynik = uslugi_kpir.zamknij_rok_i_eksportuj(cfg, conn, 2026, kontekst=kontekst)
+
+    assert plik_roczny.is_file()
+    assert plik_roczny in wynik.eksport
+    # Osobny plik od zamknięć miesięcznych — obydwa muszą istnieć.
+    assert (tmp_path / "eksport" / "zamkniecia.csv").is_file()
+    # Znak korekty remanentowej (art. 24 ust. 2 ustawy o PIT): nadwyżka
+    # remanentu końcowego nad początkowym POWIĘKSZA dochód.
+    assert wynik.dochod_roczny == Decimal("800.00")
+
+
+def test_zaksieguj_odpis_i_eksportuj_zmienia_plik_eksportu(cfg, conn, tmp_path, kontekst):
+    """ `srodki_trwale.zaksieguj_odpis` pisał wprost do
+    `kpir_wpis` BEZ eksportu audytowego (patrz docstring
+    `uslugi.kpir.zaksieguj_odpis_i_eksportuj`) — jedyna mutacja księgi w
+    programie, która łamała ten inwariant, dopóki CLI nie miała żadnego
+    polecenia jej wołającego. Ta kompozycja zamyka lukę."""
+    from eliczydlo.kpir import srodki_trwale
+
+    uslugi_kpir.zapisz_remanent_i_eksportuj(
+        cfg, conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"), kontekst=kontekst
+    )
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Laptop roboczy",
+        kst="491",
+        data_przyjecia=date(2026, 7, 15),
+        wartosc_poczatkowa=Decimal("12000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+
+    plik = tmp_path / "eksport" / "kpir-2026.csv"
+    tresc_przed = plik.read_bytes()
+
+    wynik = uslugi_kpir.zaksieguj_odpis_i_eksportuj(cfg, conn, srodek_id, "2026-08", kontekst=kontekst)
+
+    tresc_po = plik.read_bytes()
+    assert wynik.kpir_wpis_id is not None
+    assert tresc_po != tresc_przed
+    assert plik in wynik.eksport
+
+
+def test_importuj_mt940_i_eksportuj_tworzy_plik_wyciagow(cfg, conn, tmp_path, kontekst):
+    from eliczydlo.uslugi import bank as uslugi_bank
+
+    zrodlo = REPO_ROOT / "src" / "tests" / "fixtures" / "wyciag_syntetyczny_20.sta"
+    plik = tmp_path / "eksport" / "wyciagi-2026.csv"
+    assert not plik.exists()
+
+    wynik = uslugi_bank.importuj_mt940_i_eksportuj(cfg, conn, zrodlo, kontekst=kontekst)
+
+    assert plik.is_file()
+    assert plik in wynik.eksport
+    assert len(wynik.zaimportowane) == wynik.liczba_pozycji
+
+    # Import wyciągu NIE jest mutacją księgi — `kpir-2026.csv` nie
+    # powstaje, bo `bank` nigdy nie pisze do KPIR.
+    assert not (tmp_path / "eksport" / "kpir-2026.csv").exists()
+
+
+def test_dopasuj_i_eksportuj_regeneruje_plik_wyciagow(cfg, conn, tmp_path, kontekst):
+    from eliczydlo.uslugi import bank as uslugi_bank
+
+    zrodlo = REPO_ROOT / "src" / "tests" / "fixtures" / "wyciag_syntetyczny_20.sta"
+    uslugi_bank.importuj_mt940_i_eksportuj(cfg, conn, zrodlo, kontekst=kontekst)
+
+    plik = tmp_path / "eksport" / "wyciagi-2026.csv"
+    wynik = uslugi_bank.dopasuj_i_eksportuj(cfg, conn, kontekst=kontekst)
+
+    assert plik in wynik.eksport
+    assert plik.is_file()
+
+
+def test_zbadz_skladnik_i_eksportuj_zmienia_plik_eksportu(cfg, conn, tmp_path, kontekst):
+    """Zbycie składnika dopisuje wiersz do księgi, więc podlega temu
+    samemu inwariantowi co odpis: po mutacji księgi MUSI powstać eksport
+    audytowy. Bez tego testu usunięcie eksportu z
+    `uslugi.kpir.zbadz_skladnik_i_eksportuj` przechodziło całą suitę."""
+    from eliczydlo.kpir import srodki_trwale
+
+    uslugi_kpir.zapisz_remanent_i_eksportuj(
+        cfg, conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"), kontekst=kontekst
+    )
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Laptop roboczy",
+        kst="491",
+        data_przyjecia=date(2026, 7, 15),
+        wartosc_poczatkowa=Decimal("12000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+    uslugi_kpir.zaksieguj_odpis_i_eksportuj(cfg, conn, srodek_id, "2026-08", kontekst=kontekst)
+
+    plik = tmp_path / "eksport" / "kpir-2026.csv"
+    tresc_przed = plik.read_bytes()
+
+    wynik = uslugi_kpir.zbadz_skladnik_i_eksportuj(
+        cfg,
+        conn,
+        srodek_id,
+        kontekst=kontekst,
+        data_zbycia=date(2026, 8, 20),
+        przyczyna="S",
+        dokument="Umowa sprzedaży z 20.08.2026",
+        przychod=Decimal("9000"),
+    )
+
+    tresc_po = plik.read_bytes()
+    assert wynik.zbycie.kpir_wpis_id is not None
+    assert tresc_po != tresc_przed
+    assert plik in wynik.eksport

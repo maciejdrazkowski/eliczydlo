@@ -1,0 +1,104 @@
+#!/bin/bash
+# /usr/local/bin/eliczydlo — wiersz poleceń księgowości na serwerze.
+# Instaluje deploy/instaluj.sh (root:root 0755). Użycie jak na laptopie, bez --config:
+#   eliczydlo kpir status
+#   eliczydlo serwis migruj
+#
+# Polecenie NIE biegnie jako root ani w powłoce właściciela: systemd-run startuje jednostkę przejściową jako
+# użytkownik eliczydlo w tej samej piaskownicy co eliczydlo-cli@.service (lista -p niżej; zgodność z unitem
+# pilnuje src/tests/test_deploy.py). Sieć: przestrzeń /run/netns/eliczydlo bez portów loopbacku hosta, na
+# zewnątrz wyłącznie 127.0.0.1:3129 = mostek do proxy. Poświadczenia: proxy_haslo i wszystkie <NIP>.*.cred obecne w
+# /etc/eliczydlo/creds (brak pliku = brak poświadczenia, nie błąd startu). HTTPS_PROXY z hasłem składa sam
+# program (`klienci.sesja.ustaw_proxy_jesli_jest_poswiadczenie`), więc hasła nie ma w `systemctl show`.
+# Terminal na wejściu i wyjściu -> --pty (getpass działa: `web konto-zaloz`, hasła), inaczej --pipe (potoki).
+# Kod wyjścia = kod wyjścia programu (--wait).
+set -euo pipefail
+
+if [ "$(id -u)" -ne 0 ]; then
+	echo "eliczydlo: uruchom jako root (systemd-run zakłada jednostkę systemową jako użytkownik eliczydlo)" >&2
+	exit 1
+fi
+
+PYTHON=/usr/local/lib/eliczydlo/venv/bin/python
+CREDS=/etc/eliczydlo/creds
+
+# --- piaskownica: to samo co [Service] eliczydlo-cli@.service (bez Type/ExecStart/Description) ---
+WLASCIWOSCI=(
+	-p User=eliczydlo
+	-p Group=eliczydlo
+	-p WorkingDirectory=/var/lib/eliczydlo
+	-p "Environment=PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1"
+	-p "Environment=ELICZYDLO_CONFIG=/var/lib/eliczydlo/config.toml ELICZYDLO_REJESTR=/var/lib/eliczydlo/rejestr.toml"
+	-p "Environment=RCLONE_CONFIG=/tmp/rclone.conf"
+	-p UMask=0007
+	-p MemoryMax=512M
+	-p MemorySwapMax=0
+	-p TasksMax=64
+	-p CPUWeight=20
+	-p IOWeight=20
+	-p Nice=10
+	-p LimitNOFILE=1024
+	-p LimitCORE=0
+	-p OOMScoreAdjust=500
+	-p NetworkNamespacePath=/run/netns/eliczydlo
+	-p IPAddressDeny=any
+	-p IPAddressAllow=localhost
+	-p "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6"
+	-p TemporaryFileSystem=/etc:ro
+	-p "BindReadOnlyPaths=/etc/localtime /etc/passwd /etc/group /etc/nsswitch.conf /etc/ld.so.cache"
+	-p "BindReadOnlyPaths=/etc/resolv.conf /etc/hosts /etc/ssl /etc/ca-certificates"
+	-p BindReadOnlyPaths=-/etc/eliczydlo/rclone.conf
+	-p "InaccessiblePaths=/opt /srv /root -/var/lib/eliczydlo-ci"
+	-p ReadWritePaths=/var/lib/eliczydlo
+	-p NoExecPaths=/var/lib/eliczydlo
+	-p NoNewPrivileges=yes
+	-p ProtectSystem=strict
+	-p ProtectHome=yes
+	-p PrivateTmp=yes
+	-p PrivateDevices=yes
+	-p ProtectProc=invisible
+	-p ProcSubset=pid
+	-p CapabilityBoundingSet=
+	-p AmbientCapabilities=
+	-p SystemCallFilter=@system-service
+	-p SystemCallArchitectures=native
+	-p ProtectKernelTunables=yes
+	-p ProtectKernelModules=yes
+	-p ProtectKernelLogs=yes
+	-p ProtectControlGroups=yes
+	-p ProtectClock=yes
+	-p ProtectHostname=yes
+	-p RestrictNamespaces=yes
+	-p RestrictRealtime=yes
+	-p RestrictSUIDSGID=yes
+	-p LockPersonality=yes
+	-p RemoveIPC=yes
+	-p KeyringMode=private
+)
+# --- koniec piaskownicy ---
+
+# --- zależności: to samo co [Unit] eliczydlo-cli@.service (przestrzeń sieciowa i mostek do proxy) ---
+ZALEZNOSCI=(
+	-p Requires=eliczydlo-proxy-most.socket
+	-p After=eliczydlo-proxy-most.socket
+)
+
+for plik in "$CREDS"/proxy_haslo.cred "$CREDS"/[0-9]*.cred; do
+	[ -f "$plik" ] || continue
+	nazwa="$(basename "$plik" .cred)"
+	WLASCIWOSCI+=(-p "LoadCredentialEncrypted=$nazwa:$plik")
+done
+
+if [ -t 0 ] && [ -t 1 ]; then
+	TRYB=--pty
+else
+	TRYB=--pipe
+fi
+
+# Kopia robocza rclone.conf (jak ExecStartPre unitów) i dopiero potem program; argumenty idą bez powłoki
+# i bez rozwijania zmiennych przez systemd (--expand-environment=no).
+# shellcheck disable=SC2016  # $0 i $@ rozwija /bin/sh W jednostce, nie ta powłoka
+exec systemd-run --quiet --wait --collect --service-type=exec --expand-environment=no "$TRYB" \
+	"${ZALEZNOSCI[@]}" "${WLASCIWOSCI[@]}" \
+	/bin/sh -c 'if [ -r /etc/eliczydlo/rclone.conf ]; then install -m 0600 /etc/eliczydlo/rclone.conf /tmp/rclone.conf; fi; exec "$0" -m eliczydlo "$@"' \
+	"$PYTHON" "$@"

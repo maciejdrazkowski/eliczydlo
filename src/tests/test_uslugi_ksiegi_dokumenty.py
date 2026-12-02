@@ -1,0 +1,1098 @@
+"""Dokument spółki w księgach — warstwa usług.
+
+Podmiot jest tu SYNTETYCZNĄ SPÓŁKĄ założoną procedurą startu
+(`uslugi.inicjacja.zaloz_podmiot(..., forma_prawna="sp_zoo")`), a nie
+ręcznie zbudowaną `Konfiguracja`. To jest różnica mierzalna: gałąź
+`sp_zoo` szablonu `config.toml` nie ma sekcji `[podatnik]` ani
+`[podatki] nip_pracodawcow`, więc kompozycja zbudowana na ręcznej
+konfiguracji przeszłaby test, a na prawdziwym configu spółki wywróciłaby
+się na pierwszym odczycie.
+
+Cztery rzeczy pod pomiarem:
+
+* **Droga faktura → dekret → rejestr VAT → rozrachunek** przechodzi w
+  całości, a kwoty na jej końcu są kwotami z faktury.
+* **Rozgałęzienie po formie prawnej mieszka w warstwie usług.** Podmiot
+  prowadzący KPiR dostaje ODMOWĘ z tego modułu; `uslugi/faktury.py` i
+  `kpir/**` nie mają o formie prawnej ani jednego warunku.
+* **Koperta kontekstu** obowiązuje tu tak samo, jak w `uslugi.ksiegi`:
+  cudza baza kończy się odmową, a mutacja zostawia ślad ze wspólnym
+  `command_id`.
+* **Domknięcie rozrachunku po dopasowaniu bankowym** — punkt odłożony
+  przez migrację 0034 do chwili, w której powstanie most „dokument →
+  dekret". `bank/**` nie dostaje przy tym ani jednej zmiany.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.core import config as core_config
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.podmiot import NiezgodnyPodmiotError
+from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
+from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
+from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
+from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
+from eliczydlo.uslugi import inicjacja
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.uslugi import ksiegi_dokumenty
+from tests.conftest import (
+    NIP_TESTOWY,
+    kontekst_testowy,
+    wstaw_rachunek_wlasny_domyslny,
+)
+
+_START = date(2027, 1, 1)
+_KONIEC = date(2027, 12, 31)
+_SPRZEDAZ = date(2027, 3, 10)
+_TERMIN = date(2027, 3, 24)
+_ZAPLATA = date(2027, 3, 20)
+_NIP_ODBIORCY = "1111111111"
+_KONTO_ODBIORCY = f"200.{_NIP_ODBIORCY}"
+
+
+@pytest.fixture
+def spolka(tmp_path: Path) -> tuple[Konfiguracja, sqlite3.Connection]:
+    """Spółka z o.o. założona procedurą startu, z otwartym okresem
+    obrotowym i zasianym planem kont."""
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "spolka",
+        kontekst=kontekst_testowy("założenie spółki"),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa sp. z o.o.",
+        data_rozpoczecia=_START,
+        forma_prawna="sp_zoo",
+    )
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    conn = db.polacz(wynik.sciezka_bazy)
+    kontekst = kontekst_testowy("przygotowanie ksiąg")
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2027", data_od=_START, data_do=_KONIEC
+    )
+    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START)
+    yield cfg, conn
+    conn.close()
+
+
+@pytest.fixture
+def jdg(tmp_path: Path) -> tuple[Konfiguracja, sqlite3.Connection]:
+    """Jednoosobowa działalność — ten sam start, druga gałąź szablonu."""
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "jdg",
+        kontekst=kontekst_testowy("założenie JDG"),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa Jan Kowalski",
+        data_rozpoczecia=_START,
+        forma_prawna="jdg",
+    )
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    conn = db.polacz(wynik.sciezka_bazy)
+    yield cfg, conn
+    conn.close()
+
+
+def _wstaw_fakture_sprzedazy(
+    conn: sqlite3.Connection,
+    *,
+    numer: str = "FV/2027/1",
+    netto: str = "1000.00",
+    vat: str = "230.00",
+    brutto: str = "1230.00",
+    z_dowodem: bool = True,
+) -> int:
+    """Wystawiona faktura sprzedaży wraz z pozycją i dowodem w rejestrze
+    dokumentów — czyli stan, w jakim `faktury.wystaw` zostawia bazę.
+
+    Wstawiona wprost, bo przedmiotem pomiaru jest DEKRETACJA; drogę
+    wystawienia mierzy osobno `test_kompozycja_*` niżej."""
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_sprzedazy (
+            numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy,
+            sprzedawca_nip, nabywca_nip, nabywca_nazwa, tryb_vat,
+            netto, vat, brutto, status, tryb_wystawienia, sciezka_xml
+        ) VALUES (?, 2027, ?, ?, ?, ?, ?, ?, 'vat', ?, ?, ?, 'przyjeta', 'online', ?)
+        """,
+        (
+            numer,
+            int(numer.rsplit("/", 1)[1]),
+            _SPRZEDAZ.isoformat(),
+            _SPRZEDAZ.isoformat(),
+            NIP_TESTOWY,
+            _NIP_ODBIORCY,
+            "Gmina Testowa",
+            netto,
+            vat,
+            brutto,
+            f"20_BIEZACE/2027/sprzedaz/{numer.replace('/', '_')}.xml",
+        ),
+    )
+    faktura_id = int(cur.lastrowid or 0)
+    conn.execute(
+        """
+        INSERT INTO pozycja_faktury_sprzedazy (
+            faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto,
+            stawka_vat, kwota_vat, wartosc_brutto
+        ) VALUES (?, 1, 'Usługa testowa', '1', 'szt', ?, ?, '23', ?, ?)
+        """,
+        (faktura_id, netto, netto, vat, brutto),
+    )
+    if z_dowodem:
+        conn.execute(
+            """
+            INSERT INTO dokument (
+                rodzaj, numer_dokumentu, kontrahent_nip, data_dokumentu,
+                kwota_brutto, sciezka, zrodlo, encja_typ, encja_id
+            ) VALUES ('faktura_sprzedazy', ?, ?, ?, ?, ?, 'wystawienie',
+                      'faktura_sprzedazy', ?)
+            """,
+            (
+                numer,
+                _NIP_ODBIORCY,
+                _SPRZEDAZ.isoformat(),
+                brutto,
+                f"20_BIEZACE/2027/sprzedaz/{numer.replace('/', '_')}.xml",
+                faktura_id,
+            ),
+        )
+    conn.commit()
+    return faktura_id
+
+
+def _wstaw_pozycje_wyciagu(
+    conn: sqlite3.Connection, *, faktura_id: int, kwota: str = "1230.00"
+) -> int:
+    """Pozycja wyciągu, którą `bank.dopasowanie` już związał z fakturą.
+
+    Wstawiona wprost z tego samego powodu, co faktura wyżej: przedmiotem
+    pomiaru jest DOMKNIĘCIE rozrachunku, nie dopasowanie bankowe — to
+    drugie ma własne testy w `test_bank_*` i ten plik go nie dotyka."""
+    cur = conn.execute(
+        """
+        INSERT INTO wyciag_pozycja (
+            rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku,
+            typ_zrodla, hash_pozycji, faktura_sprzedazy_id, pewnosc_dopasowania
+        ) VALUES ('PL61109010140000071219812874', ?, ?, 'Zapłata FV/2027/1',
+                  'wyciag.mt940', 'mt940', ?, ?, 'pewne')
+        """,
+        (_ZAPLATA.isoformat(), kwota, f"hash-{faktura_id}-{kwota}", faktura_id),
+    )
+    conn.commit()
+    return int(cur.lastrowid or 0)
+
+
+# ---------------------------------------------------------------------
+# Faktura -> dekret -> rejestr VAT -> rozrachunek
+# ---------------------------------------------------------------------
+
+
+def test_faktura_spolki_dochodzi_do_dekretu_rejestru_vat_i_rozrachunku(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Cztery kotwice w jednym przebiegu:
+    dekret zbilansowany, kwoty zapisów równe kwotom faktury, VAT należny
+    na koncie 221 z zasianego planu kont, rozrachunek otwarty na
+    `200.<NIP>` kontrahenta."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_sprzedazy(conn)
+
+    wynik = ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("dekretacja FV/2027/1"),
+        faktura_id=faktura_id,
+        termin=_TERMIN,
+    )
+
+    # 1. Dekret zbilansowany i zatwierdzony.
+    naglowek = ksiegi_dziennik.dekret(conn, wynik.dekret_id)
+    assert naglowek is not None and naglowek["status"] == "zatwierdzony"
+    saldo = conn.execute(
+        "SELECT SUM(CASE strona WHEN 'Wn' THEN kwota_grosze ELSE -kwota_grosze END)"
+        " FROM zapis WHERE dekret_id = ?",
+        (wynik.dekret_id,),
+    ).fetchone()[0]
+    assert saldo == 0
+
+    # 2. Kwoty zapisów = kwoty faktury, 3. VAT na koncie 221 z seedu.
+    zapisy = ksiegi_dziennik.pozycje_dekretu(conn, wynik.dekret_id)
+    assert [(p.konto_numer, p.strona, p.kwota) for p in zapisy] == [
+        (_KONTO_ODBIORCY, "Wn", Decimal("1230.00")),
+        ("700", "Ma", Decimal("1000.00")),
+        ("221", "Ma", Decimal("230.00")),
+    ]
+
+    # 4. Rozrachunek otwarty na koncie analitycznym kontrahenta.
+    assert wynik.konto_rozrachunkowe == _KONTO_ODBIORCY
+    assert wynik.rozrachunek_id is not None
+    otwarty = ksiegi_rozrachunki.rozrachunek(conn, wynik.rozrachunek_id)
+    assert otwarty.rodzaj == "naleznosc"
+    assert otwarty.pozostalo == Decimal("1230.00")
+    assert otwarty.termin == _TERMIN
+
+    # Rejestr VAT dostaje TĘ SAMĄ fakturę i te same kwoty.
+    from eliczydlo.rejestr_vat import model as rv_model
+
+    rejestr_id = rv_model.zasilanie_sprzedaz(conn, faktura_id)
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT * FROM rejestr_vat_sprzedaz WHERE id = ?", (rejestr_id,)
+    ).fetchone()
+    assert Decimal(str(wiersz["k_19"])) == Decimal("1000.00")
+    assert Decimal(str(wiersz["k_20"])) == Decimal("230.00")
+
+    # Kotwica arytmetyczna rozrachunków: suma otwartych = saldo konta.
+    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC).sprawdz()
+
+
+def test_zestawienie_obrotow_i_sald_domyka_sie_po_dekretacji(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Jedyna kontrola, na której stoi odbiór całego toru ksiąg. Gdyby
+    dekretacja gubiła grosz albo myliła stronę, bilans próbny by się nie
+    domknął."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_sprzedazy(conn)
+    ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy(),
+        faktura_id=faktura_id,
+        termin=_TERMIN,
+    )
+    okres = uslugi_ksiegi.okresy(conn)[0]
+    uslugi_ksiegi.obroty_i_salda(conn, okres_id=okres.id).sprawdz()
+
+
+def _wstaw_fakture_zakupu(
+    conn: sqlite3.Connection,
+    *,
+    sprzedawca_nazwa: str = "Dostawca sp. j.",
+) -> int:
+    """Faktura zakupu z dowodem w rejestrze dokumentów — netto 1000,00,
+    VAT 230,00, brutto 1230,00.
+
+    Wstawiona wprost, z tego samego powodu, co
+    `_wstaw_fakture_sprzedazy`: pobranie z KSeF ma własne testy, a
+    przedmiotem tych jest droga faktury zakupu przez księgi.
+
+    `sprzedawca_nazwa` domyślnie jest zwykłym dostawcą — parametr
+    istnieje, żeby test odmowy sprzedawcy testowego mógł podstawić
+    `NAZWA_SPRZEDAWCY_TESTOWEGO` bez własnego INSERT-u."""
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml,
+            hash_sha256_ksef
+        ) VALUES ('KSEF-1', 'FZ 7/2027', ?, ?, ?, ?, ?, ?, ?,
+                  '1000.00', '230.00', '1230.00', 'PLN', 'zakup.xml', 'hash-zakup')
+        """,
+        (
+            _NIP_ODBIORCY,
+            sprzedawca_nazwa,
+            NIP_TESTOWY,
+            _SPRZEDAZ.isoformat(),
+            _SPRZEDAZ.isoformat(),
+            _SPRZEDAZ.isoformat(),
+            _SPRZEDAZ.isoformat(),
+        ),
+    )
+    faktura_id = int(cur.lastrowid or 0)
+    conn.execute(
+        """
+        INSERT INTO dokument (rodzaj, numer_dokumentu, sciezka, zrodlo,
+                              encja_typ, encja_id)
+        VALUES ('faktura_zakupu', 'FZ 7/2027', 'zakup.xml', 'ksef',
+                'faktura_zakupu', ?)
+        """,
+        (faktura_id,),
+    )
+    conn.commit()
+    return faktura_id
+
+
+def test_faktura_zakupu_dostaje_konto_kosztu_od_wolajacego(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn)
+
+    wynik = ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("dekretacja zakupu"),
+        faktura_id=faktura_id,
+        konto_kosztu="402",
+        termin=_TERMIN,
+        odliczenie="pelne",
+        proporcja=None,
+        srodek_trwaly=False,
+    )
+    zapisy = ksiegi_dziennik.pozycje_dekretu(conn, wynik.dekret_id)
+    assert [(p.konto_numer, p.strona) for p in zapisy] == [
+        ("402", "Wn"),
+        ("222", "Wn"),
+        (f"210.{_NIP_ODBIORCY}", "Ma"),
+    ]
+
+
+# ---------------------------------------------------------------------
+# Zakup: dekret i rejestr VAT zakupu razem albo wcale
+# ---------------------------------------------------------------------
+
+
+def test_zakup_daje_dekret_i_wiersz_rejestru_vat_jednym_wywolaniem(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Konto 222 (VAT naliczony) obciążone dekretem i kwota tego samego
+    podatku w rejestrze VAT zakupu — dwa skutki JEDNEGO wywołania.
+
+    Zanim to ogniwo powstało, `rejestr_vat.model.zasilanie_zakup` miał w
+    całym pakiecie jednego wołającego (`uslugi.kpir.
+    zaksieguj_zakup_i_eksportuj`), za bramą `wymagaj_kpir` — czyli spółka
+    nie miała ŻADNEJ drogi, którą faktura zakupu trafia do rejestru.
+    Skutkiem była deklaracja VAT bez podatku, który księgi już widzą.
+
+    MUTACJA-DOWOD: celem jest ogniwo „→ rejestr VAT" gałęzi
+    ZAKUPU, czyli wywołanie `rv_model.zasilanie_zakup` w
+    `uslugi.ksiegi_dokumenty.zadekretuj_fakture_zakupu`. Rozbrojenie go
+    (`rejestr_vat_id = None` zamiast wywołania) ma zaczerwienić DOKŁADNIE
+    trzy testy zakupu tego pliku plus `test_krok4_zakup_zasila_rejestr_
+    vat_zakupu` odbioru — i nic poza nimi. Zmierzone na
+    `fix/vat-zakup-spolki`: przed mutacją 31 zielonych (12 odbioru + 19
+    tutaj), po mutacji 27 zielonych i 4 czerwone — ten test, sąsiedni
+    test środka trwałego, test wycofania po awarii i krok 4 odbioru.
+    Dekret zakupu, rozrachunek dostawcy, wyciąg, amortyzacja, bilans,
+    zamknięcie, CIT i JPK zostały zielone, więc żaden z nich rejestru
+    VAT zakupu nie mierzy — mierzą go tylko te cztery."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn)
+
+    wynik = ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("dekretacja zakupu"),
+        faktura_id=faktura_id,
+        konto_kosztu="402",
+        termin=_TERMIN,
+        odliczenie="pelne",
+        proporcja=None,
+        srodek_trwaly=False,
+    )
+
+    zapisy = ksiegi_dziennik.pozycje_dekretu(conn, wynik.dekret_id)
+    assert (("222", "Wn"), Decimal("230.00")) == (
+        (zapisy[1].konto_numer, zapisy[1].strona),
+        zapisy[1].kwota,
+    )
+
+    assert wynik.rejestr_vat_id is not None
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT * FROM rejestr_vat_zakup WHERE id = ?", (wynik.rejestr_vat_id,)
+    ).fetchone()
+    assert wiersz is not None
+    assert wiersz["faktura_zakupu_id"] == faktura_id
+    # Domyślnie zakup NIE jest środkiem trwałym — pozostałe nabycia idą
+    # do K_42/K_43, a K_40/K_41 zostają puste.
+    assert Decimal(str(wiersz["k_42"])) == Decimal("1000.00")
+    assert Decimal(str(wiersz["k_43"])) == Decimal("230.00")
+    assert wiersz["k_40"] is None and wiersz["k_41"] is None
+
+
+def test_zakup_srodka_trwalego_idzie_do_k40_k41_bo_wolajacy_tak_powiedzial(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """`srodek_trwaly` jest ODPOWIEDZIĄ WOŁAJĄCEGO, tak samo jak
+    `konto_kosztu`, i przechodzi wprost do `zasilanie_zakup`.
+
+    Faktura nie niesie tej informacji, a wyprowadzenie jej z numeru konta
+    kosztu („010 znaczy środek trwały") byłoby regułą podatkową ukrytą w
+    planie kont — właściciel złamałby ją, przenumerowując plan, i nic by
+    się nie zaczerwieniło."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn)
+
+    wynik = ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("dekretacja zakupu"),
+        faktura_id=faktura_id,
+        konto_kosztu="010",
+        termin=_TERMIN,
+        odliczenie="pelne",
+        proporcja=None,
+        srodek_trwaly=True,
+    )
+
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT * FROM rejestr_vat_zakup WHERE id = ?", (wynik.rejestr_vat_id,)
+    ).fetchone()
+    assert Decimal(str(wiersz["k_40"])) == Decimal("1000.00")
+    assert Decimal(str(wiersz["k_41"])) == Decimal("230.00")
+    assert wiersz["k_42"] is None and wiersz["k_43"] is None
+
+
+def test_awaria_rejestru_vat_wycofuje_takze_dekret_zakupu(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Awaria PO zapisie dekretu, ale W TRAKCIE zasilenia rejestru VAT.
+
+    Ten sam pomiar, co `test_zaksieguj_zakup_i_eksportuj_wycofuje_koszt_i_
+    rejestr_vat_razem_gdy_rejestr_vat_pada` robi dla toru KPiR — bo to
+    ten sam inwariant pod inną księgą: „Koszt w księdze i podatek
+    naliczony w rejestrze VAT muszą powstać razem albo wcale."
+
+    Gdyby dekret i rejestr stały w dwóch transakcjach, po tej awarii
+    zostałby dekret obciążający konto 222 kwotą, której deklaracja VAT
+    nie wykaże — i program nie miałby czym tej rozbieżności wykryć."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn)
+
+    def wybuchnij(*_a: object, **_k: object) -> int:
+        raise ValueError("symulacja awarii rejestru VAT")
+
+    monkeypatch.setattr(ksiegi_dokumenty.rv_model, "zasilanie_zakup", wybuchnij)
+
+    with pytest.raises(ValueError, match="symulacja awarii rejestru VAT"):
+        ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("dekretacja zakupu"),
+            faktura_id=faktura_id,
+            konto_kosztu="402",
+            termin=_TERMIN,
+            odliczenie="pelne",
+            proporcja=None,
+            srodek_trwaly=False,
+        )
+
+    conn.row_factory = None
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM zapis").fetchone()[0] == 0
+    assert (
+        conn.execute(
+            "SELECT COUNT(*) FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+            (faktura_id,),
+        ).fetchone()[0]
+        == 0
+    )
+
+
+def test_zakup_od_sprzedawcy_testowego_odmawia_i_nie_tworzy_dekretu(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """ faktura od sprzedawcy
+    syntetycznego środowiska testowego KSeF
+    (`NAZWA_SPRZEDAWCY_TESTOWEGO`, ta sama stała co `kpir.model`) nie ma
+    prawa wejść do ksiąg. Dekret bez wiersza rejestru VAT pokazałby w
+    JPK_V7M mniej podatku, niż widzą księgi — ten sam inwariant, co
+    awaria transakcji wyżej, tyle że wykryty PRZED, a nie W TRAKCIE
+    zapisu.
+
+    MUTACJA-DOWOD: sprawdzenie sprzedawcy biegnie PRZED
+    `with operacja`, więc odmowa nie zapisuje NIC. Przeniesienie
+    tego sprawdzenia do wnętrza transakcji (np. tuż przed `return`, już
+    PO `with transakcja(conn):`) zaczerwieniłoby asercję o pustej
+    tabeli `dekret` poniżej, a nie asercję o wyjątku — to jest różnica
+    między „odmówiło" a „odmówiło, nie zapisawszy"."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(
+        conn, sprzedawca_nazwa=ksiegi_dokumenty.NAZWA_SPRZEDAWCY_TESTOWEGO
+    )
+
+    with pytest.raises(ksiegi_dokumenty.FakturaTestowaError):
+        ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("dekretacja zakupu testowego"),
+            faktura_id=faktura_id,
+            konto_kosztu="402",
+            termin=_TERMIN,
+            odliczenie="pelne",
+            proporcja=None,
+            srodek_trwaly=False,
+        )
+
+    conn.row_factory = None
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM zapis").fetchone()[0] == 0
+    assert (
+        conn.execute(
+            "SELECT COUNT(*) FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+            (faktura_id,),
+        ).fetchone()[0]
+        == 0
+    )
+
+
+def test_faktura_bez_dowodu_odmawia_zamiast_dekretowac_bez_mostu(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Dekret bez wskazania dowodu nie odpowiedziałby później na pytanie
+    „czy ta faktura jest już zaksięgowana" — a druga dekretacja
+    zaksięgowałaby ją po raz drugi."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_sprzedazy(conn, z_dowodem=False)
+    with pytest.raises(ksiegi_dokumenty.FakturaBezDowoduError):
+        ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy(),
+            faktura_id=faktura_id,
+            termin=_TERMIN,
+        )
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+
+
+# ---------------------------------------------------------------------
+# Rozgałęzienie po formie prawnej — w warstwie usług i nigdzie indziej
+# ---------------------------------------------------------------------
+
+
+def test_jednoosobowa_dzialalnosc_dostaje_odmowe_z_instrukcja(
+    jdg: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Cały `if` po formie prawnej tego toru stoi w
+    `wymagaj_ksiegi_handlowe` — i to on odmawia, zanim powstanie
+    jakikolwiek wiersz."""
+    cfg, conn = jdg
+    faktura_id = _wstaw_fakture_sprzedazy(conn)
+    with pytest.raises(ksiegi_dokumenty.FormaPrawnaBezKsiagError) as blad:
+        ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy(),
+            faktura_id=faktura_id,
+            termin=_TERMIN,
+        )
+    assert "kpir" in str(blad.value).lower()
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+
+
+def test_zadekretuj_zakupu_wymaga_odliczenia_proporcji_i_srodka_trwalego(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Wymaganie: `odliczenie`, `proporcja`
+    i `srodek_trwaly` są argumentami OBOWIĄZKOWYMI `zadekretuj_fakture_
+    zakupu` — bez wartości domyślnej w SAMEJ USŁUDZE, niezależnie od
+    tego, co wymusza CLI (`__main__.py`) czy okno.
+
+    MUTACJA-DOWOD: przywrócenie `= "pelne"` / `= None` / `= False`
+    przy `odliczenie`/`proporcja`/`srodek_trwaly` w
+    `ksiegi_dokumenty.py:308-310` sprawia, że wywołanie bez tych trzech
+    argumentów PRZESTAJE rzucać `TypeError` — ten test jest jedynym w
+    pakiecie, który mierzy sygnaturę usługi wprost (testy CLI mierzą
+    NIEZALEŻNĄ bramę `argparse`, która zostaje nawet po tej mutacji)."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn)
+
+    # `match=` NIE jest ozdobą: bez niego ten test przechodzi na KAŻDYM
+    # `TypeError` — także na literówce w nazwie argumentu, która nie ma
+    # nic wspólnego z mierzonym brakiem wartości domyślnych.
+    with pytest.raises(TypeError, match="odliczenie|proporcja|srodek_trwaly"):
+        ksiegi_dokumenty.zadekretuj_fakture_zakupu(  # type: ignore[call-arg]
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("dekretacja zakupu"),
+            faktura_id=faktura_id,
+            konto_kosztu="402",
+            termin=_TERMIN,
+        )
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+
+
+def test_moduly_domenowe_nie_pytaja_o_forme_prawna() -> None:
+    """Reguła architektury: `ksiegi/**`, `kpir/**` i
+    `uslugi/faktury.py` nie mają ani jednego warunku o formie prawnej.
+    Sprawdzane na TEKŚCIE plików, bo to jest granica, którą łamie się
+    dopisaniem jednej linii — a wtedy nic się nie czerwieni."""
+    from eliczydlo import kpir as pakiet_kpir
+    from eliczydlo import ksiegi as pakiet_ksiegi
+    from eliczydlo.uslugi import faktury as uslugi_faktury
+
+    korzenie = [
+        Path(pakiet_ksiegi.__file__).parent,
+        Path(pakiet_kpir.__file__).parent,
+    ]
+    pliki = [p for korzen in korzenie for p in korzen.rglob("*.py")]
+    pliki.append(Path(uslugi_faktury.__file__))
+
+    winne = [
+        str(plik)
+        for plik in pliki
+        if "cfg.forma_prawna" in plik.read_text(encoding="utf-8")
+        or "rodzaj_ksiegi" in plik.read_text(encoding="utf-8")
+    ]
+    assert winne == [], (
+        "forma prawna rozstrzyga wyłącznie w warstwie usług "
+        "(`uslugi.ksiegi_dokumenty.wymagaj_ksiegi_handlowe`); te pliki pytają o "
+        f"nią same: {winne}"
+    )
+
+
+# ---------------------------------------------------------------------
+# Koperta kontekstu
+# ---------------------------------------------------------------------
+
+
+def test_dekretacja_na_cudzej_bazie_odmawia(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_sprzedazy(conn)
+    with pytest.raises(NiezgodnyPodmiotError):
+        ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("cudza baza", nip="9999999999"),
+            faktura_id=faktura_id,
+            termin=_TERMIN,
+        )
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+
+
+def test_dekretacja_zostawia_slad_z_jednym_command_id(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_sprzedazy(conn)
+    kontekst = kontekst_testowy("dekretacja FV/2027/1")
+    ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+        cfg, conn, kontekst=kontekst, faktura_id=faktura_id, termin=_TERMIN
+    )
+    conn.row_factory = sqlite3.Row
+    wpisy = conn.execute(
+        "SELECT operacja, command_id FROM dziennik_zdarzen"
+        " WHERE encja IN ('dekret', 'rozrachunek') ORDER BY id"
+    ).fetchall()
+    assert [w["operacja"] for w in wpisy] == [
+        "utworzenie_dekretu",
+        "zatwierdzenie_dekretu",
+        "otwarcie_rozrachunku",
+    ]
+    assert {w["command_id"] for w in wpisy} == {kontekst.command_id}
+
+
+# ---------------------------------------------------------------------
+# Storno przy korekcie
+# ---------------------------------------------------------------------
+
+
+def test_storno_faktury_zdejmuje_naleznosc_i_pozwala_zadekretowac_od_nowa(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_sprzedazy(conn)
+    pierwszy = ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_id=faktura_id, termin=_TERMIN
+    )
+    ksiegi_dokumenty.stornuj_dekret_faktury(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta"),
+        encja_typ="faktura_sprzedazy",
+        faktura_id=faktura_id,
+        data_zaksiegowania=date(2027, 4, 1),
+        opis="Storno FV/2027/1",
+    )
+    assert pierwszy.rozrachunek_id is not None
+    assert ksiegi_rozrachunki.rozrachunek(conn, pierwszy.rozrachunek_id).rozliczony
+    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC).sprawdz()
+
+    drugi = ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_id=faktura_id, termin=_TERMIN
+    )
+    assert drugi.dekret_id != pierwszy.dekret_id
+
+
+# ---------------------------------------------------------------------
+# Domknięcie rozrachunku po dopasowaniu bankowym
+# ---------------------------------------------------------------------
+
+
+def test_dopasowanie_bankowe_domyka_rozrachunek_bez_udzialu_czlowieka(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Punkt, który migracja 0034 odłożyła jawnie do chwili powstania
+    mostu „dokument → dekret". Automat nie zgaduje: idzie łańcuchem
+    pozycja wyciągu → faktura → dowód → dekret → rozrachunek, bez
+    dopasowania po kwocie ani po dacie."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_sprzedazy(conn)
+    zadekretowana = ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_id=faktura_id, termin=_TERMIN
+    )
+    pozycja_id = _wstaw_pozycje_wyciagu(conn, faktura_id=faktura_id)
+
+    wynik = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(
+        cfg, conn, kontekst=kontekst_testowy("domknięcie z wyciągu")
+    )
+
+    assert len(wynik.domkniete) == 1
+    assert wynik.pominiete == ()
+    domkniecie = wynik.domkniete[0]
+    assert domkniecie.pozycja_id == pozycja_id
+    assert domkniecie.rozrachunek_id == zadekretowana.rozrachunek_id
+    assert domkniecie.kwota == Decimal("1230.00")
+
+    assert zadekretowana.rozrachunek_id is not None
+    rozrachunek = ksiegi_rozrachunki.rozrachunek(conn, zadekretowana.rozrachunek_id)
+    assert rozrachunek.rozliczony
+
+    # Dekret wpłaty: pieniądze na rachunku bieżącym, należność zdjęta.
+    wplata = ksiegi_dziennik.pozycje_dekretu(conn, domkniecie.dekret_id)
+    assert [(p.konto_numer, p.strona, p.kwota) for p in wplata] == [
+        ("130", "Wn", Decimal("1230.00")),
+        (_KONTO_ODBIORCY, "Ma", Decimal("1230.00")),
+    ]
+
+    # Pozycja wyciągu jest DOWODEM zapłaty zapisanym po stronie ksiąg.
+    conn.row_factory = sqlite3.Row
+    rozliczenia = ksiegi_rozrachunki.rozliczenia(conn, zadekretowana.rozrachunek_id)
+    assert [r.wyciag_pozycja_id for r in rozliczenia] == [pozycja_id]
+
+    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC).sprawdz()
+
+
+def test_domkniecie_nie_pisze_ani_jednej_kolumny_do_wyciagu(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Reguła 6 architektury z drugiej strony: powiązanie z bankiem
+    mieszka w `rozliczenie_rozrachunku.wyciag_pozycja_id`, a moduł
+    `bank/**` nie musi wiedzieć, że księgi istnieją."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_sprzedazy(conn)
+    ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_id=faktura_id, termin=_TERMIN
+    )
+    pozycja_id = _wstaw_pozycje_wyciagu(conn, faktura_id=faktura_id)
+    conn.row_factory = sqlite3.Row
+    przed = dict(
+        conn.execute(
+            "SELECT * FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)
+        ).fetchone()
+    )
+
+    ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(
+        cfg, conn, kontekst=kontekst_testowy()
+    )
+
+    po = dict(
+        conn.execute(
+            "SELECT * FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)
+        ).fetchone()
+    )
+    assert po == przed
+
+
+def test_wplata_czesciowa_zostawia_rozrachunek_otwarty_na_reszte(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """`kwota=None` znaczy „ile się da", a nie „całość": przy wpłacie
+    mniejszej od faktury rozliczenie jest częściowe i reszta zostaje
+    widoczna."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_sprzedazy(conn)
+    zadekretowana = ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_id=faktura_id, termin=_TERMIN
+    )
+    _wstaw_pozycje_wyciagu(conn, faktura_id=faktura_id, kwota="500.00")
+
+    ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(
+        cfg, conn, kontekst=kontekst_testowy()
+    )
+
+    assert zadekretowana.rozrachunek_id is not None
+    rozrachunek = ksiegi_rozrachunki.rozrachunek(conn, zadekretowana.rozrachunek_id)
+    assert rozrachunek.rozliczono == Decimal("500.00")
+    assert rozrachunek.pozostalo == Decimal("730.00")
+    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC).sprawdz()
+
+
+def test_pozycja_faktury_niezadekretowanej_jest_pomijana_z_powodem(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Dekret wpłaty zdejmujący dług, którego księgi nie widziały,
+    postawiłby saldo konta rozrachunkowego po niewłaściwej stronie —
+    pominięcie ma być NAZWANE, nie ciche."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_sprzedazy(conn)
+    pozycja_id = _wstaw_pozycje_wyciagu(conn, faktura_id=faktura_id)
+
+    wynik = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(
+        cfg, conn, kontekst=kontekst_testowy()
+    )
+
+    assert wynik.domkniete == ()
+    assert [p.pozycja_id for p in wynik.pominiete] == [pozycja_id]
+    assert "zadekretuj" in wynik.pominiete[0].powod
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+
+
+def test_drugi_przebieg_domkniecia_niczego_nie_powtarza(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Pozycja z rozliczeniem wypada z odczytu `pozycje_wyciagu_bez_
+    rozliczenia`, więc powtórzone wywołanie nie księguje wpłaty po raz
+    drugi."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_sprzedazy(conn)
+    ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_id=faktura_id, termin=_TERMIN
+    )
+    _wstaw_pozycje_wyciagu(conn, faktura_id=faktura_id)
+
+    pierwszy = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(
+        cfg, conn, kontekst=kontekst_testowy()
+    )
+    drugi = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(
+        cfg, conn, kontekst=kontekst_testowy()
+    )
+    assert len(pierwszy.domkniete) == 1
+    assert drugi.domkniete == () and drugi.pominiete == ()
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 2
+
+
+# ---------------------------------------------------------------------
+# Kompozycja: wystaw -> KSeF -> zadekretuj -> zasil rejestr VAT
+# ---------------------------------------------------------------------
+
+
+_SPRZEDAWCA = Podmiot(
+    nip=NIP_TESTOWY,
+    nazwa="Testowa sp. z o.o.",
+    adres_l1="ul. Testowa 1",
+    adres_l2="00-001 Warszawa",
+)
+_NABYWCA = Podmiot(
+    nip=_NIP_ODBIORCY,
+    nazwa="Gmina Testowa",
+    adres_l1="ul. Urzędowa 5",
+    adres_l2="00-002 Testowo",
+)
+
+
+def _zbuduj_dane(numer: str) -> DaneFaktury:
+    return DaneFaktury(
+        numer=numer,
+        data_wystawienia=_SPRZEDAZ,
+        data_sprzedazy=_SPRZEDAZ,
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=_SPRZEDAWCA,
+        nabywca=_NABYWCA,
+        tryb_vat="vat",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Usługa testowa",
+                ilosc=Decimal("1"),
+                jm="szt",
+                cena_netto=Decimal("1000.00"),
+                stawka_vat="23",
+            ),
+        ),
+    )
+
+
+def test_kompozycja_wystawia_dekretuje_i_zasila_rejestr_vat(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Lustro `uslugi.faktury.wystaw_i_zaksieguj` dla spółki: w miejscu,
+    w którym tamta kompozycja robi wpis KPiR, ta robi DEKRET. Reszta
+    drogi — wystawienie, PDF, rejestr VAT — jest ta sama, bo nie zależy
+    od formy prawnej.
+
+    Tryb `offline` zamiast `online`, żeby pomiar nie zależał od atrapy
+    KSeF: przedmiotem tego testu jest szew między wystawieniem a
+    księgami, nie protokół wysyłki (ten ma własne testy)."""
+    cfg, conn = spolka
+    wstaw_rachunek_wlasny_domyslny(
+        conn, iban="PL27114020040000300201355387", nazwa_banku="mBank",
+        wlasciciel_nazwa="Testowa sp. z o.o.",
+    )
+
+    wynik = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        _zbuduj_dane,
+        kontekst=kontekst_testowy("wystawienie FV/2027/1"),
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        termin=_TERMIN,
+        tryb="offline",
+    )
+
+    zapisy = ksiegi_dziennik.pozycje_dekretu(conn, wynik.dekret_id)
+    assert [(p.konto_numer, p.strona, p.kwota) for p in zapisy] == [
+        (_KONTO_ODBIORCY, "Wn", Decimal("1230.00")),
+        ("700", "Ma", Decimal("1000.00")),
+        ("221", "Ma", Decimal("230.00")),
+    ]
+    assert wynik.rozrachunek_id is not None
+    assert wynik.rejestr_vat_id > 0
+    assert wynik.sciezka_pdf.is_file()
+
+    # Most dokument -> dekret zamknięty tą samą drogą, którą chodzi
+    # dopasowanie bankowe.
+    conn.row_factory = sqlite3.Row
+    dokument = conn.execute(
+        "SELECT id FROM dokument WHERE encja_typ = 'faktura_sprzedazy' AND encja_id = ?",
+        (wynik.wystawienie.faktura_id,),
+    ).fetchone()
+    znaleziony = ksiegi_dekretacja.dekret_dokumentu(conn, int(dokument["id"]))
+    assert znaleziony is not None and int(znaleziony["id"]) == wynik.dekret_id
+
+    okres = uslugi_ksiegi.okresy(conn)[0]
+    uslugi_ksiegi.obroty_i_salda(conn, okres_id=okres.id).sprawdz()
+
+
+def test_kompozycja_zostawia_zrzut_ksiag_w_katalogu_eksportu(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Eksport `dane/eksport/` spółki po `faktury wystaw`.
+
+    Do tej pory ta kompozycja jako jedyna droga wystawienia faktury spółki
+    NIE wołała `eksportuj_po_zmianie` — uzasadniał to akapit docstringu,
+    że tamta funkcja zna wyłącznie tor KPiR. Po paczce to przestało
+    być prawdą (`uslugi/eksport.py` rozgałęzia się po `prowadzi_ksiegi_
+    handlowe`), a katalog eksportu spółki zostawał pusty: kryterium
+    odbioru („`ls dane/eksport/` zawiera dziennik i obroty spółki")
+    nie zachodziło na żadnej drodze, którą chodzi właściciel.
+
+    Dowodem są PLIKI NA DYSKU, nie lista zwrócona przez funkcję
+    (reguła twarda 3) — kompozycja wyniku eksportu nie zwraca.
+
+    MUTACJA-DOWOD: usunięcie `eksportuj_po_zmianie(cfg, conn, rok)`
+    z końca `wystaw_zadekretuj_i_zasil_rejestr` czerwieni ten test na
+    asercji `dziennik`, bo katalog eksportu w ogóle nie powstaje."""
+    cfg, conn = spolka
+    wstaw_rachunek_wlasny_domyslny(
+        conn, iban="PL27114020040000300201355387", nazwa_banku="mBank",
+        wlasciciel_nazwa="Testowa sp. z o.o.",
+    )
+    katalog = cfg.sciezka("eksport")
+
+    ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        _zbuduj_dane,
+        kontekst=kontekst_testowy("wystawienie FV/2027/1"),
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        termin=_TERMIN,
+        tryb="offline",
+    )
+
+    # `is_dir` przed `iterdir`: bez eksportu katalog w ogóle nie
+    # powstaje, a `FileNotFoundError` byłby dowodem mniej czytelnym niż
+    # pusta lista pod asercją, która mówi, czego brakuje.
+    nazwy = sorted(p.name for p in katalog.iterdir()) if katalog.is_dir() else []
+    dziennik = [n for n in nazwy if n.startswith("dziennik-") and n.endswith(".csv")]
+    obroty = [n for n in nazwy if n.startswith("obroty-salda-")]
+    assert dziennik, nazwy
+    assert obroty, nazwy
+    assert "rejestr-vat-sprzedaz-2027.csv" in nazwy, nazwy
+
+    # Cudzej księgi w katalogu spółki nie ma — gałąź zostaje
+    # nienaruszona przez dołożenie wywołania.
+    for cudzy in ("kpir-2027.csv", "remanenty.csv", "srodki-trwale.csv", "zamkniecia.csv"):
+        assert cudzy not in nazwy, (cudzy, nazwy)
+
+
+def test_kompozycja_odmawia_jednoosobowej_dzialalnosci(
+    jdg: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Odmowa PRZED wystawieniem: żaden numer faktury nie ma prawa zginąć
+    na tym, że ktoś zawołał kompozycję spółki dla JDG."""
+    cfg, conn = jdg
+    with pytest.raises(ksiegi_dokumenty.FormaPrawnaBezKsiagError):
+        ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+            cfg,
+            conn,
+            _zbuduj_dane,
+            kontekst=kontekst_testowy(),
+            rok=2027,
+            nabywca_nip=_NIP_ODBIORCY,
+            termin=_TERMIN,
+            tryb="offline",
+        )
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 0
+
+
+# ---------------------------------------------------------------------
+# `prowadzi_ksiegi_handlowe`: brak pola to NIE to samo, co literówka
+#
+# ---------------------------------------------------------------------
+
+
+def _config_firmy(tmp_path: Path, *, forma: str | None) -> core_config.Konfiguracja:
+    """Najmniejszy config, jaki wczytuje `core.config` — z polem
+    `forma_prawna`, bez niego albo z wartością nieznaną.
+
+    Tu ręczna `Konfiguracja` jest na miejscu (inaczej niż w reszcie
+    pliku): przedmiotem pomiaru jest ODCZYT SUROWEGO SŁOWNIKA `[firma]`,
+    czyli dokładnie to, czego procedura startu nigdy nie wytworzy —
+    `zaloz_podmiot` przyjmuje wyłącznie wartości z `FORMY_PRAWNE`.
+    """
+    linia_formy = "" if forma is None else f'forma_prawna = "{forma}"\n'
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    plik = tmp_path / "config.toml"
+    plik.write_text(
+        f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\n{linia_formy}'
+        "[dzialalnosc]\ndata_rozpoczecia = 2027-01-01\n"
+        '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
+        'biezace = "biezace"\n',
+        encoding="utf-8",
+    )
+    return core_config.wczytaj(sciezka_config=plik)
+
+
+def test_prowadzi_ksiegi_handlowe_bez_pola_daje_false(tmp_path: Path) -> None:
+    """Konfiguracja SPRZED pola `forma_prawna` — czyli podmiot z czasów,
+    gdy istniał wyłącznie tor KPiR. Odpowiedź „nie prowadzi ksiąg” jest
+    dla niego prawdziwa i musi paść BEZ wyjątku: inaczej okno i CLI
+    przestałyby działać każdemu, kto nie tknął config.toml."""
+    cfg = _config_firmy(tmp_path, forma=None)
+
+    assert ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg) is False
+
+
+def test_prowadzi_ksiegi_handlowe_literowka_odmawia(tmp_path: Path) -> None:
+    """Wartość spoza `FORMY_PRAWNE` to NIE jest „nie prowadzi ksiąg".
+
+    MUTACJA-DOWOD: powrót do jednej linii `RODZAJ_KSIEGI.get(wartosc) ==
+    ...` sprawia, że literówka `sp_zo` cicho daje `False`, czyli spółka
+    dostaje ekran i tor KPiR — wpis do księgi, której nie prowadzi. Ten
+    test jest jedynym miejscem, które tę różnicę mierzy."""
+    cfg = _config_firmy(tmp_path, forma="sp_zo")
+
+    with pytest.raises(core_config.KonfiguracjaError, match="sp_zo"):
+        ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
+
+
+def test_prowadzi_ksiegi_handlowe_zna_obie_znane_formy(tmp_path: Path) -> None:
+    """Dwie znane formy prawne dają dwie różne odpowiedzi — bez tego
+    poprzedni test spełniłaby funkcja, która odmawia zawsze."""
+    assert (
+        ksiegi_dokumenty.prowadzi_ksiegi_handlowe(
+            _config_firmy(tmp_path / "spolka", forma="sp_zoo")
+        )
+        is True
+    )
+    assert (
+        ksiegi_dokumenty.prowadzi_ksiegi_handlowe(
+            _config_firmy(tmp_path / "jdg", forma="jdg")
+        )
+        is False
+    )

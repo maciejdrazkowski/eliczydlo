@@ -1,0 +1,363 @@
+"""Ekran „Księgowość > Sprawozdanie finansowe".
+`QT_QPA_PLATFORM=offscreen` domyślnie
+w `conftest.py`.
+
+Dwa kryteria odbioru:
+1. Ekran NIE LICZY sam — `screens/sprawozdanie.py` nie importuje
+   `decimal` (test_regula_3 w `test_architektura.py` pilnuje tego dla
+   całego `gui/**`; `test_ekran_nie_importuje_decimal` niżej mierzy to
+   samo lokalnie, na tym jednym pliku, żeby dowód mutacyjny
+   nie zależał wyłącznie od tego, gdzie kiedyś stanie reguła 3).
+2. Ekran istnieje WYŁĄCZNIE dla podmiotu na księgach handlowych — pięć
+   asercji zupełności nawigacji w `OknoGlowne.__init__` (`okno_glowne.py`,
+   ok. :694-738) przechodzi przy budowie okna dla obu form; testy niżej
+   budują okno dla obu i sprawdzają, gdzie ekran jest, a gdzie go nie ma.
+
+Scenariusz księgowy (`_zasiej_sprawozdanie`) jest DOKŁADNIE tym samym
+zestawem kont, dat i kwot, co fixture `spolka` w
+`test_ksiegi_sprawozdanie.py` — nie osobno wymyślonym: to jest
+znany, dowiedziony tam sposób na bilans, który się domyka, więc ten
+plik nie ryzykuje własnej pomyłki w liczbach.
+
+MUTACJA-DOWOD — dwa cele, każdy zmierzony (mutacja, bieg czerwony,
+cofnięcie, bieg zielony):
+  1. Dopisanie `from decimal import Decimal` do `screens/sprawozdanie.py`
+     — czerwieni `test_ekran_nie_importuje_decimal` w tym pliku ORAZ
+     `test_regula_3_gui_nie_importuje_decimal_ani_stawek_podatkowych` w
+     `test_architektura.py`.
+  2. `okno_glowne.OknoGlowne.__init__` — `EkranSprawozdanie(cfg, watek)`
+     budowany bezwarunkowo (bez `if ksiegi_handlowe`) — czerwieni asercję
+     „okno zbudowało ekrany spoza nawigacji" przy budowie okna JDG w
+     `test_okno_jdg_nie_buduje_ekranu_sprawozdania`.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
+pytestmark = pytest.mark.gui
+
+import ast
+import inspect
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.core import config as core_config
+from eliczydlo.core import db
+from eliczydlo.gui.okno_glowne import OknoGlowne
+from eliczydlo.gui.screens import sprawozdanie as sprawozdanie_modul
+from eliczydlo.gui.screens.sprawozdanie import EkranSprawozdanie
+from eliczydlo.gui.stan_aplikacji import StanAplikacji
+from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.ksiegi.dziennik import PozycjaDekretu
+from eliczydlo.uslugi import inicjacja
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from tests.conftest import NIP_TESTOWY, kontekst_testowy
+
+NIP_SPOLKA = "1132986013"
+ROK = 2027
+_START = date(ROK, 1, 1)
+_KONIEC = date(ROK, 12, 31)
+
+_KAPITAL = Decimal("5000.00")
+_SPRZEDAZ_NETTO = Decimal("1000.00")
+_SPRZEDAZ_VAT = Decimal("230.00")
+_SPRZEDAZ_BRUTTO = Decimal("1230.00")
+_USLUGA_NETTO = Decimal("400.00")
+_USLUGA_VAT = Decimal("92.00")
+_USLUGA_BRUTTO = Decimal("492.00")
+
+
+# --- reguła architektury, zmierzona lokalnie na tym jednym pliku -------
+
+
+def test_ekran_nie_importuje_decimal():
+    """Kontrakt ekranu:
+    `Sprawozdanie.zgadza_sie` jest policzone w warstwie ksiąg, ekran
+    tylko pokazuje wynik jako napis z `gui.polecenia.DaneSprawozdania`.
+    Import `decimal` tutaj byłby dowodem, że ekran zaczął liczyć sam."""
+    sciezka = Path(inspect.getfile(EkranSprawozdanie))
+    drzewo = ast.parse(sciezka.read_text(encoding="utf-8"), filename=str(sciezka))
+    naruszenia = []
+    for node in ast.walk(drzewo):
+        if isinstance(node, ast.Import):
+            naruszenia.extend(
+                a.name for a in node.names if a.name.startswith("decimal")
+            )
+        elif isinstance(node, ast.ImportFrom) and node.module == "decimal":
+            naruszenia.append("decimal")
+    assert not naruszenia, f"{sciezka} importuje decimal: {naruszenia}"
+
+
+# --- dwa podmioty, dwie formy prawne, jeden rejestr --------------------
+
+
+def _zaloz(katalog: Path, nip: str, nazwa: str, rejestr: Path, forma: str):
+    return inicjacja.zaloz_podmiot(
+        katalog,
+        kontekst=kontekst_testowy(reason="test ekranu sprawozdania", nip=nip),
+        nip=nip,
+        nazwa=nazwa,
+        data_rozpoczecia=_START,
+        rejestr=rejestr,
+        forma_prawna=forma,
+    )
+
+
+@pytest.fixture
+def dwie_formy(tmp_path, _rejestr_podmiotow_pod_tmp):
+    rejestr = _rejestr_podmiotow_pod_tmp
+    jdg = _zaloz(tmp_path / "firma-jdg", NIP_TESTOWY, "Firma JDG", rejestr, "jdg")
+    spolka = _zaloz(
+        tmp_path / "firma-spzoo", NIP_SPOLKA, "Firma sp. z o.o.", rejestr, "sp_zoo"
+    )
+    return jdg, spolka
+
+
+def _zasiej_sprawozdanie(sciezka_bazy: Path) -> None:
+    """Ten sam scenariusz, co fixture `spolka` w
+    `test_ksiegi_sprawozdanie.py`: okres, wzorcowy plan kont, polityka
+    (załącznik nr 5, wariant porównawczy), bilans otwarcia i trzy
+    dekrety — bilans, który się domyka, z niezerowym wynikiem."""
+    conn = db.polacz(sciezka_bazy)
+    try:
+        kontekst = kontekst_testowy(reason="zasiew sprawozdania", nip=NIP_SPOLKA)
+        okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
+            conn, kontekst=kontekst, nazwa=str(ROK), data_od=_START, data_do=_KONIEC
+        )
+        uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START)
+        uslugi_ksiegi.ustal_polityke_rachunkowosci(
+            conn,
+            kontekst=kontekst,
+            obowiazuje_od=_START,
+            uchwala_data=date(ROK - 1, 12, 15),
+            uchwala_oznaczenie="Uchwała nr 1 Zgromadzenia Wspólników",
+            zalacznik_sprawozdania="5",
+            wariant_rzis="porownawczy",
+            odroczony_podatek="pominiety",
+            amortyzacja_bilansowa="rowna_podatkowej",
+            prog_istotnosci_rmk=Decimal("500.00"),
+            leasing="podatkowy",
+            rachunek_przeplywow="pominiety",
+        )
+        uslugi_ksiegi.wprowadz_bilans_otwarcia(
+            conn,
+            kontekst=kontekst,
+            okres_id=okres_id,
+            pozycje=[
+                uslugi_ksiegi.PozycjaBilansuOtwarcia(
+                    konto_numer="130", strona="Wn", kwota=_KAPITAL
+                ),
+                uslugi_ksiegi.PozycjaBilansuOtwarcia(
+                    konto_numer="800", strona="Ma", kwota=_KAPITAL
+                ),
+            ],
+        )
+        uslugi_ksiegi.zaksieguj_dekret(
+            conn,
+            kontekst=kontekst,
+            data_operacji=date(ROK, 3, 10),
+            data_zaksiegowania=date(ROK, 3, 10),
+            opis="Faktura sprzedaży 1",
+            pozycje=[
+                PozycjaDekretu(konto_numer="200", strona="Wn", kwota=_SPRZEDAZ_BRUTTO),
+                PozycjaDekretu(konto_numer="700", strona="Ma", kwota=_SPRZEDAZ_NETTO),
+                PozycjaDekretu(konto_numer="221", strona="Ma", kwota=_SPRZEDAZ_VAT),
+            ],
+        )
+        uslugi_ksiegi.zaksieguj_dekret(
+            conn,
+            kontekst=kontekst,
+            data_operacji=date(ROK, 4, 5),
+            data_zaksiegowania=date(ROK, 4, 5),
+            opis="Faktura zakupu — usługa obca",
+            pozycje=[
+                PozycjaDekretu(konto_numer="402", strona="Wn", kwota=_USLUGA_NETTO),
+                PozycjaDekretu(konto_numer="222", strona="Wn", kwota=_USLUGA_VAT),
+                PozycjaDekretu(konto_numer="210", strona="Ma", kwota=_USLUGA_BRUTTO),
+            ],
+        )
+        uslugi_ksiegi.zaksieguj_dekret(
+            conn,
+            kontekst=kontekst,
+            data_operacji=date(ROK, 5, 20),
+            data_zaksiegowania=date(ROK, 5, 20),
+            opis="Wpłata odbiorcy",
+            pozycje=[
+                PozycjaDekretu(konto_numer="130", strona="Wn", kwota=_SPRZEDAZ_BRUTTO),
+                PozycjaDekretu(konto_numer="200", strona="Ma", kwota=_SPRZEDAZ_BRUTTO),
+            ],
+        )
+    finally:
+        conn.close()
+
+
+def _okno(qtbot, pomost_zadan, wynik) -> tuple[OknoGlowne, WatekBazy]:
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    watek = WatekBazy(cfg, cfg.sciezka("baza_danych"))
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+    okno = OknoGlowne(cfg, watek, stan)
+    qtbot.addWidget(okno)
+    return okno, watek
+
+
+def _wynik_zlecenia(id_polecenia: str):
+    """Warunek dla `waitSignal(pomost_zadan.wynik_gotowy, check_params_cb=
+    ...)`: przepuszcza WYŁĄCZNIE odpowiedź na dane zlecenie ekranu.
+
+    `OknoGlowne.__init__` kończy się `_odswiez_dane`, które zleca
+    wątkowi bazy kilkanaście odczytów (pulpit, faktury, plan kont, ...).
+    Ich odpowiedzi czekają w kolejce zdarzeń wątku interfejsu i wychodzą
+    dopiero w pętli `waitSignal` — gołe `waitSignal` kończy się więc na
+    PIERWSZEJ z nich, cudzej. Gdy wątek bazy zdążył już policzyć także
+    sprawozdanie, jego odpowiedź przelatywała w tej samej porcji zdarzeń
+    i test przechodził (Windows); gdy nie zdążył (Linux, serwer i WSL),
+    asercja czytała ekran sprzed odpowiedzi i przycisk
+    „Eksportuj” był jeszcze wyłączony."""
+    return lambda id_p, _wynik: id_p == id_polecenia
+
+
+def _etykiety(okno: OknoGlowne) -> list[str]:
+    return [okno._nawigacja.item(i).text() for i in range(okno._nawigacja.count())]
+
+
+# --- zupełność nawigacji: ekran istnieje TYLKO dla ksiąg handlowych ----
+
+
+def test_okno_jdg_nie_buduje_ekranu_sprawozdania(qtbot, dwie_formy, pomost_zadan):
+    """Świeża JDG nie ma pozycji „Sprawozdanie finansowe" i okno w ogóle
+    nie zbudowało dla niej tego ekranu — asercje zupełności nawigacji w
+    `OknoGlowne.__init__` (ok. :694-738) przechodzą milcząco, ten test
+    mierzy ich SKUTEK."""
+    jdg, _spolka = dwie_formy
+    okno, watek = _okno(qtbot, pomost_zadan, jdg)
+    try:
+        assert okno._ekran_sprawozdanie is None
+        assert "sprawozdanie" not in okno._numer_ekranu
+        assert "Sprawozdanie finansowe" not in _etykiety(okno)
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_okno_spolki_buduje_i_pokazuje_ekran_sprawozdania(qtbot, dwie_formy, pomost_zadan):
+    """Odwrotna strona tej samej reguły: spółka MA pozycję i ekran, i
+    ekran jest osiągalny przez stos widoków pod swoim kluczem."""
+    _jdg, spolka = dwie_formy
+    okno, watek = _okno(qtbot, pomost_zadan, spolka)
+    try:
+        assert isinstance(okno._ekran_sprawozdanie, EkranSprawozdanie)
+        assert "Sprawozdanie finansowe" in _etykiety(okno)
+        okno._stos_ekranow.setCurrentIndex(okno._numer_ekranu["sprawozdanie"])
+        assert isinstance(okno._stos_ekranow.currentWidget(), EkranSprawozdanie)
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+# --- ekran pokazuje to, co jest w bazie ---------------------------------
+
+
+def test_ekran_pokazuje_bilans_ktory_sie_domyka(qtbot, dwie_formy, pomost_zadan):
+    _jdg, spolka = dwie_formy
+    _zasiej_sprawozdanie(spolka.sciezka_bazy)
+
+    okno, watek = _okno(qtbot, pomost_zadan, spolka)
+    try:
+        ekran = okno._ekran_sprawozdanie
+        assert ekran is not None
+        with qtbot.waitSignal(
+            pomost_zadan.wynik_gotowy,
+            timeout=10000,
+            check_params_cb=_wynik_zlecenia(sprawozdanie_modul._POL_SPRAWOZDANIE),
+        ):
+            ekran.odswiez()
+
+        assert str(ROK) in ekran._etykieta_okres.text()
+        assert "Załącznik nr 5" in ekran._etykieta_polityka.text()
+        assert ekran._tabela_aktywa.rowCount() > 0
+        assert ekran._tabela_pasywa.rowCount() > 0
+        assert ekran._tabela_rzis.rowCount() > 0
+        assert ekran._etykieta_werdykt.text().startswith("Aktywa = pasywa")
+        assert ekran._przycisk_eksport.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_ekran_bez_okresu_mowi_co_zrobic(qtbot, dwie_formy, pomost_zadan):
+    """Świeża spółka nie ma okresu obrotowego. Ekran ma o tym powiedzieć
+    zdaniem z czynnością do wykonania, a nie pustymi tabelami — a
+    przycisk „Eksportuj” ma zostać wyłączony, bo nie ma czego zapisać."""
+    _jdg, spolka = dwie_formy
+    okno, watek = _okno(qtbot, pomost_zadan, spolka)
+    try:
+        ekran = okno._ekran_sprawozdanie
+        assert ekran is not None
+        with qtbot.waitSignal(
+            pomost_zadan.wynik_gotowy,
+            timeout=10000,
+            check_params_cb=_wynik_zlecenia(sprawozdanie_modul._POL_SPRAWOZDANIE),
+        ):
+            ekran.odswiez()
+
+        assert "ksiegi okres otworz" in ekran._etykieta_stan.text()
+        assert not ekran._przycisk_eksport.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_eksport_zapisuje_plik_w_biezacych_nie_w_eksporcie(
+    qtbot, dwie_formy, pomost_zadan
+):
+    """Kryterium odbioru: eksport trafia do `20_BIEZACE/{rok}/
+    sprawozdanie/`, NIE do `dane/eksport/` (`uslugi.ksiegi
+    .eksportuj_sprawozdanie`, docstring uzasadnia dlaczego)."""
+    _jdg, spolka = dwie_formy
+    _zasiej_sprawozdanie(spolka.sciezka_bazy)
+
+    okno, watek = _okno(qtbot, pomost_zadan, spolka)
+    try:
+        ekran = okno._ekran_sprawozdanie
+        assert ekran is not None
+        with qtbot.waitSignal(
+            pomost_zadan.wynik_gotowy,
+            timeout=10000,
+            check_params_cb=_wynik_zlecenia(sprawozdanie_modul._POL_SPRAWOZDANIE),
+        ):
+            ekran.odswiez()
+        assert ekran._przycisk_eksport.isEnabled()
+
+        katalog_biezace = okno._cfg.sciezka("biezace") / str(ROK) / "sprawozdanie"
+        with qtbot.waitSignal(
+            pomost_zadan.wynik_gotowy,
+            timeout=10000,
+            check_params_cb=_wynik_zlecenia(sprawozdanie_modul._POL_EKSPORT),
+        ):
+            ekran._eksportuj()
+
+        # Czekanie na PLIK, nie na sygnał. `wynik_gotowy` mówi tylko, że
+        # JAKIEŚ zadanie wątku bazy się skończyło, a ekran zleca ich w tym
+        # teście kilka — zmierzone: po dołożeniu wpisu `sprawozdanie_
+        # eksport` do dziennika zdarzeń blocker zaczął
+        # wracać na cudzym sygnale i asercja czytała katalog, zanim wydruk
+        # zdążył powstać. Plik jest dowodem, sygnał był tylko poszlaką.
+        qtbot.waitUntil(lambda: bool(list(katalog_biezace.glob("*"))), timeout=10000)
+        pliki = list(katalog_biezace.glob("*"))
+        assert pliki, f"brak pliku w {katalog_biezace}"
+
+        katalog_eksport = okno._cfg.sciezka("eksport")
+        assert not any(
+            "sprawozdanie" in p.name.lower() for p in katalog_eksport.glob("*")
+        ), "eksport sprawozdania trafił do dane/eksport/, ma iść do 20_BIEZACE/"
+    finally:
+        watek.zatrzymaj()
+        watek.wait()

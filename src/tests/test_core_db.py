@@ -1,0 +1,222 @@
+"""Testy migracji SQLite i dziennika zdarzeń (core.db, core.dziennik)."""
+
+from __future__ import annotations
+
+import shutil
+import sqlite3
+
+import pytest
+
+from eliczydlo.core import db, dziennik
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    yield polaczenie
+    polaczenie.close()
+
+
+def test_migruj_tworzy_tabele_dziennika(conn: sqlite3.Connection):
+    zastosowane = db.migruj(conn)
+    assert "0001_init" in zastosowane
+
+    tabele = {
+        row[0]
+        for row in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'"
+        ).fetchall()
+    }
+    assert "dziennik_zdarzen" in tabele
+    assert "schema_migrations" in tabele
+
+
+def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
+    pierwsza_runda = db.migruj(conn)
+    druga_runda = db.migruj(conn)
+
+    assert pierwsza_runda == [
+        "0001_init",
+        "0002_ksef_faktury_zakupu",
+        "0003_kpir",
+        "0004_faktury_sprzedazy",
+        "0005_rejestr_vat",
+        "0006_jpk",
+        "0007_bank_wyciagi",
+        "0008_zamkniecie_roku",
+        "0009_faktura_zakupu_kwoty_decimal",
+        "0010_kontrahenci_cache",
+        "0011_pozycja_faktury_zalacznik15",
+        "0012_kontrahenci_cache_status_vat",
+        "0013_wplaty_skladki_i_zaliczki",
+        "0014_proba_wysylki_ksef",
+        "0015_proba_wysylki_jpk",
+        "0016_znacznik_podmiotu",
+        "0017_usluga_budowlana",
+        "0018_weryfikacja_rachunku",
+        "0019_dokument",
+        "0020_faktura_odrzucona",
+        "0021_wersja_regul",
+        "0022_srodek_trwaly_jpk_st",
+        "0023_wylaczenie_zbycia_z_podstawy_skladki",
+        "0024_zbycie_skladnika_majatku",
+        "0025_jedna_otwarta_proba_ksef",
+        "0026_kartoteki_i_historie",
+        "0027_faktura_rachunek_bankowy",
+        "0028_zakres_skladek_okresu_entity_id",
+        "0029_wplata_vat",
+        "0030_rozstrzygniecie_duplikatu",
+        "0031_wyciag_pozycja_bez_dopasowania",
+        "0032_pozycje_remanentu",
+        "0033_ksiegi_handlowe",
+        "0034_rozrachunki",
+        "0035_amortyzacja_bilansowa_i_bilans_otwarcia",
+        "0036_zamkniecie_okresu_i_polityka_rachunkowosci",
+        "0037_cit_profil_i_roznice_podatkowe",
+        "0038_rejestr_zlozen",
+        "0039_pominiecie_faktury_zakupu",
+        "0040_kolejka_zadan",
+        "0041_faktura_korygujaca",
+        "0042_v_zlozenie_tylko_prod",
+        "0043_wyposazenie",
+        "0044_umowy_polisy",
+        "0045_wplata_plik",
+        "0046_informacje_pit",
+        "0047_dokument_encja_wplata_umowa",
+        "0048_umowa_zamknieta",
+        "0049_zlozenie_sha256",
+        "0050_zakup_poza_ksef",
+        "0051_data_wplywu_dzien",
+    ]
+    assert druga_runda == []  # nic nowego do zastosowania
+
+
+def test_dziennik_zapisz_i_odczytaj(conn: sqlite3.Connection):
+    db.migruj(conn)
+
+    id_wpisu = dziennik.zapisz(
+        conn,
+        operacja="utworzenie",
+        encja="test_encja",
+        dane_przed=None,
+        dane_po={"pole": "wartosc"},
+    )
+    assert id_wpisu == 1
+
+    wpisy = dziennik.wpisy(conn, encja="test_encja")
+    assert len(wpisy) == 1
+    assert wpisy[0]["operacja"] == "utworzenie"
+    assert wpisy[0]["dane_po"] == '{"pole": "wartosc"}'
+
+
+def test_migracja_0009_konwertuje_kwoty_faktury_zakupu_real_na_text_bezstratnie(tmp_path):
+    """Do migracji
+    0009 `faktura_zakupu.netto/vat/brutto` były REAL. Ten test odtwarza
+    stan sprzed naprawy (migracje 0001-0008 na starym schemacie, wiersz
+    wstawiony jako float — dokładnie to, co produkowałby stary kod), a
+    potem sprawdza, że migracja 0009 przepisuje kolumny na TEXT z
+    reprezentacją do grosza — bezstratnie: "1000.0" (i binarne artefakty
+    REAL w rodzaju "19.99" zapisanego jako 19.989999999999998...) stają
+    się "1000.00"/"19.99", nigdy z artefaktem w rodzaju "...0000001"."""
+    migracje_do_0008 = tmp_path / "migracje_0001_0008"
+    migracje_do_0008.mkdir()
+    for plik in sorted(db.MIGRACJE_DIR.glob("*.sql")):
+        if plik.stem <= "0008_zamkniecie_roku":
+            shutil.copy(plik, migracje_do_0008 / plik.name)
+
+    baza = tmp_path / "legacy.db"
+    conn = db.polacz(baza)
+    zastosowane = db.migruj(conn, katalog=migracje_do_0008)
+    assert "0009_faktura_zakupu_kwoty_decimal" not in zastosowane
+
+    # Wstawione jak stary kod (ksef.pull sprzed naprawy) wstawiał
+    # bezpośrednio wartości float z JSON API KSeF do kolumny REAL.
+    conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml
+        ) VALUES ('KSEF-1', 'F/1', '1112223344', 'Dostawca', '1122003017',
+                  '2026-01-01', '2026-01-01', '2026-01-01', '2026-01-01',
+                  1000.0, 0.19, 1000.19, 'PLN', 'x.xml')
+        """
+    )
+    conn.commit()
+    typ_przed = conn.execute(
+        "SELECT typeof(netto), typeof(vat), typeof(brutto) FROM faktura_zakupu"
+    ).fetchone()
+    assert typ_przed == ("real", "real", "real")
+
+    # Teraz zastosuj PEŁNY katalog migracji (0009 włącznie, na tym samym
+    # połączeniu/tej samej bazie — dokładnie ścieżka produkcyjna).
+    nowo_zastosowane = db.migruj(conn)
+    assert "0009_faktura_zakupu_kwoty_decimal" in nowo_zastosowane
+
+    wiersz = conn.execute(
+        "SELECT netto, vat, brutto, typeof(netto), typeof(vat), typeof(brutto) "
+        "FROM faktura_zakupu WHERE nr_ksef = 'KSEF-1'"
+    ).fetchone()
+    assert wiersz[:3] == ("1000.00", "0.19", "1000.19")
+    assert wiersz[3:] == ("text", "text", "text")
+
+    # Idempotencja migracji i integralność FK (id niezmienione, więc
+    # rejestr_vat_zakup/wyciag_pozycja dalej wskazują poprawne wiersze)
+    # sprawdzone niżej pośrednio: druga migracja nie ma nic do zrobienia.
+    assert db.migruj(conn) == []
+    conn.close()
+
+
+def test_dziennik_jest_append_only_brak_update_delete_w_api():
+    """core.dziennik nie eksportuje żadnej funkcji update/delete —
+    zasada audytu wymuszona na poziomie API modułu."""
+    publiczne_nazwy = {n for n in dir(dziennik) if not n.startswith("_")}
+    zakazane = {"aktualizuj", "usun", "update", "delete"}
+    assert publiczne_nazwy.isdisjoint(zakazane)
+
+
+def test_wpis_migracji_owija_skrypt_z_pragma_tylko_w_komentarzu():
+    """Fraza `PRAGMA foreign_keys` w komentarzu (jak w 0026, 0033, 0035, 0039)
+    nie wyłącza owinięcia w `BEGIN... COMMIT;`."""
+    sql = "-- BEZ `PRAGMA foreign_keys = OFF`, choć tak radzi podręcznik\nCREATE TABLE t (a);\n"
+
+    wynik = db._z_wpisem_migracji(sql, "0100_test")
+
+    assert wynik.startswith("BEGIN;\n")
+    assert wynik.endswith("COMMIT;\n")
+    assert "INSERT INTO schema_migrations (wersja) VALUES ('0100_test');" in wynik
+
+
+@pytest.mark.parametrize("pragma", ["PRAGMA foreign_keys = OFF;", "  pragma foreign_keys=OFF;"])
+def test_wpis_migracji_nie_owija_skryptu_z_prawdziwym_pragma(pragma):
+    """Prawdziwe przełączenie `PRAGMA foreign_keys` zostaje poza transakcją:
+    wpis dopisany na końcu, bez `BEGIN`/`COMMIT`."""
+    sql = f"{pragma}\nCREATE TABLE t (a);\n"
+
+    wynik = db._z_wpisem_migracji(sql, "0100_test")
+
+    assert wynik.startswith(sql)
+    assert "BEGIN" not in wynik
+    assert "COMMIT" not in wynik
+    assert wynik.endswith("VALUES ('0100_test');\n")
+
+
+@pytest.mark.parametrize("wersja", ["0100_test", "0047_dokument_encja_wplata_umowa"])
+def test_wpis_migracji_przyjmuje_poprawna_nazwe(wersja):
+    assert f"('{wersja}')" in db._z_wpisem_migracji("SELECT 1;\n", wersja)
+
+
+@pytest.mark.parametrize(
+    "wersja", ["0100_x'); DROP TABLE t; --", "100_test", "0100_Test", "0100_", ""]
+)
+def test_wpis_migracji_odmawia_nazwy_spoza_wzorca(wersja):
+    """Wersja trafia do literału SQL, więc nazwa pliku spoza `NNNN_nazwa` to
+    błąd, nie wstawka."""
+    with pytest.raises(ValueError, match="NNNN_nazwa"):
+        db._z_wpisem_migracji("SELECT 1;\n", wersja)
+
+
+def test_wszystkie_pliki_migracji_maja_poprawna_nazwe():
+    """Asercja nie może odrzucić żadnej migracji z repo."""
+    for plik in db.dostepne_migracje():
+        assert db._WERSJA_MIGRACJI.fullmatch(plik.stem), plik.name

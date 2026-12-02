@@ -1,0 +1,34 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import komunikat, formularz_operacji with context %}
+{% from "rozliczenie/_wspolne.html" import wybor_okresu, kroki_procesu, tabela_problemow %}
+{% block tytul %}Kontrola miesiąca{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/rozliczenie.css') }}">{% endblock %}
+{% block podtytul %}<p class="podtytul">Krok 3 z 7 — {{ okres_nazwa }}</p>{% endblock %}
+{% block akcje %}{{ wybor_okresu(okres) }}{% endblock %}
+{% block tresc %}
+{% if odmowa %}
+<section>
+  {{ komunikat("blad", "Błąd odczytu — stan kontroli miesiąca jest nieznany, nie potwierdzony jako czysty. " ~ odmowa) }}
+</section>
+{% elif stan %}
+<section aria-labelledby="naglowek-proces">
+  <div class="karta-naglowek"><h2 id="naglowek-proces">Proces miesiąca</h2></div>
+  {% if stan.poza_zakresem %}{{ komunikat("uwaga", "Miesiąc poza zakresem prowadzonej księgi.") }}{% endif %}
+  {{ kroki_procesu(stan.kroki, "3") }}
+</section>
+<section aria-labelledby="naglowek-kontroli">
+  <div class="karta-naglowek"><h2 id="naglowek-kontroli">Kontrola miesiąca</h2></div>
+  {% if stan.problemy %}
+    {{ komunikat("uwaga", "Rozwiąż " ~ stan.liczba_problemow ~ " problemów, aby zakończyć kontrolę.") }}
+    {{ tabela_problemow(stan.problemy, "problemy-kontroli") }}
+  {% else %}
+    {{ komunikat("ok", "Kontrola nie znalazła nieprawidłowości w " ~ okres ~ ".") }}
+  {% endif %}
+  {% if stan.mozna_zakonczyc %}
+    {{ formularz_operacji("/kontrola/zakoncz", "wynik-kontroli", token, "Oznacz kontrolę jako zakończoną", [("okres", okres)]) }}
+  {% else %}
+    <p class="przytlumiony">Przycisk „Oznacz kontrolę jako zakończoną” włączy się, gdy krok 3 nie będzie miał problemów.</p>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

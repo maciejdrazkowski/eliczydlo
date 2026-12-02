@@ -1,0 +1,172 @@
+"""Testy `bank.csv_import`.
+
+Bank nieznany (brak realnego wyciągu CSV) — format
+kolumn jest więc parametryzowalny (`ProfilCSV`); testy sprawdzają zarówno
+profil domyślny, jak i błędy jawne przy nierozpoznanym nagłówku/wierszu."""
+
+from __future__ import annotations
+
+from decimal import Decimal
+
+import pytest
+
+from eliczydlo.bank import csv_import as bcsv
+
+CSV_DOMYSLNY = (
+    "Data operacji;Data księgowania;Opis operacji;Kwota;Saldo po operacji;"
+    "Nazwa kontrahenta;Rachunek kontrahenta;Nr referencyjny\n"
+    "2026-09-01;2026-09-01;Zaplata FV/2026/1;1230,00;11230,00;"
+    "Kontrahent Sp. z o.o.;PL61109010140000071219812874;REF001\n"
+    "2026-09-03;2026-09-03;Czynsz za biuro;-500,00;10730,00;"
+    "Wynajmujacy;PL00000000000000000000000000;REF002\n"
+)
+
+
+def test_parsuje_profil_domyslny_dwa_wiersze():
+    pozycje = bcsv.parsuj(CSV_DOMYSLNY, "wyciag.csv", rachunek_wlasny_domyslny="PL0")
+    assert len(pozycje) == 2
+    assert pozycje[0].kwota == Decimal("1230.00")
+    assert pozycje[0].saldo_po == Decimal("11230.00")
+    assert pozycje[0].kontrahent_nazwa == "Kontrahent Sp. z o.o."
+    assert pozycje[0].nr_referencyjny_banku == "REF001"
+    assert pozycje[1].kwota == Decimal("-500.00")
+
+
+def test_typ_zrodla_ustawiony_na_csv():
+    pozycje = bcsv.parsuj(CSV_DOMYSLNY, "wyciag.csv", rachunek_wlasny_domyslny="PL0")
+    assert all(p.typ_zrodla == "csv" for p in pozycje)
+
+
+def test_rachunek_wlasny_domyslny_gdy_brak_kolumny_w_pliku():
+    pozycje = bcsv.parsuj(CSV_DOMYSLNY, "wyciag.csv", rachunek_wlasny_domyslny="PL99999999999999999999999999")
+    assert all(p.rachunek_wlasny == "PL99999999999999999999999999" for p in pozycje)
+
+
+def test_brak_rachunku_wlasnego_rzuca_blad_jawny():
+    with pytest.raises(bcsv.BladWierszaCSVError, match="rachunku własnego"):
+        bcsv.parsuj(CSV_DOMYSLNY, "wyciag.csv")
+
+
+def test_nieznany_naglowek_rzuca_wyjatek_z_lista_brakujacych_kolumn():
+    zly_naglowek = "Kolumna A;Kolumna B\nx;y\n"
+    with pytest.raises(bcsv.NieznanyNaglowekCSVError) as exc_info:
+        bcsv.parsuj(zly_naglowek, "wyciag.csv")
+    komunikat = str(exc_info.value)
+    assert "Data operacji" in komunikat
+    assert "Kolumna A" in komunikat  # kolumny faktycznie znalezione wymienione też
+
+
+def test_blad_kwoty_w_wierszu_ma_numer_wiersza_i_tresc():
+    zly_wiersz = CSV_DOMYSLNY.replace("1230,00", "NIE-LICZBA")
+    with pytest.raises(bcsv.BladWierszaCSVError) as exc_info:
+        bcsv.parsuj(zly_wiersz, "wyciag.csv", rachunek_wlasny_domyslny="PL00000000000000000000000000")
+    komunikat = str(exc_info.value)
+    assert "Wiersz 2" in komunikat
+    assert "NIE-LICZBA" in komunikat
+
+
+def test_blad_daty_w_wierszu_jest_jawny():
+    zly_wiersz = CSV_DOMYSLNY.replace("2026-09-01;2026-09-01", "31-13-2026;31-13-2026")
+    with pytest.raises(bcsv.BladWierszaCSVError, match="Wiersz 2"):
+        bcsv.parsuj(zly_wiersz, "wyciag.csv", rachunek_wlasny_domyslny="PL00000000000000000000000000")
+
+
+def test_wariant_dwukolumnowy_wplyw_wyplyw():
+    profil = bcsv.ProfilCSV(
+        nazwa="dwukolumnowy",
+        kolumna_data_waluty="Data",
+        kolumna_opis="Opis",
+        kolumna_kwota_wplyw="Uznanie",
+        kolumna_kwota_wyplyw="Obciazenie",
+        separator=";",
+    )
+    tresc = "Data;Opis;Uznanie;Obciazenie\n2026-09-01;Wplata;1000,00;\n2026-09-02;Wyplata;;250,00\n"
+    pozycje = bcsv.parsuj(tresc, "wyciag.csv", profil=profil, rachunek_wlasny_domyslny="PL0")
+    assert pozycje[0].kwota == Decimal("1000.00")
+    assert pozycje[1].kwota == Decimal("-250.00")
+
+
+def test_profil_z_obiema_kwotami_i_jedna_kwota_rzuca_blad_konfiguracji():
+    with pytest.raises(ValueError, match="ALBO"):
+        bcsv.ProfilCSV(
+            nazwa="zle",
+            kolumna_data_waluty="Data",
+            kolumna_opis="Opis",
+            kolumna_kwota="Kwota",
+            kolumna_kwota_wplyw="Uznanie",
+        )
+
+
+def test_profil_bez_zadnej_kwoty_rzuca_blad_konfiguracji():
+    with pytest.raises(ValueError, match="ALBO"):
+        bcsv.ProfilCSV(nazwa="zle", kolumna_data_waluty="Data", kolumna_opis="Opis")
+
+
+def test_wiersz_z_obiema_kwotami_naraz_jest_niejednoznaczny():
+    profil = bcsv.ProfilCSV(
+        nazwa="dwukolumnowy",
+        kolumna_data_waluty="Data",
+        kolumna_opis="Opis",
+        kolumna_kwota_wplyw="Uznanie",
+        kolumna_kwota_wyplyw="Obciazenie",
+    )
+    tresc = "Data;Opis;Uznanie;Obciazenie\n2026-09-01;Cos;100,00;50,00\n"
+    with pytest.raises(bcsv.BladWierszaCSVError, match="niejednoznaczne"):
+        bcsv.parsuj(tresc, "wyciag.csv", profil=profil, rachunek_wlasny_domyslny="PL0")
+
+
+def test_kodowanie_utf8_bom():
+    tresc_bom = CSV_DOMYSLNY.encode("utf-8-sig")
+    pozycje = bcsv.parsuj(tresc_bom, "wyciag.csv", rachunek_wlasny_domyslny="PL0")
+    assert len(pozycje) == 2
+
+
+def test_kwota_anglosaska_przy_formacie_przecinkowym_jest_odmowa():
+    # "1,234.56" (przecinek jako separator tysięcy, kropka jako dziesiętny —
+    # konwencja anglosaska) przy zadeklarowanym `format_kwoty_przecinek=True`
+    # (PL: przecinek dziesiętny) kiedyś dawało CICHO błędny wynik
+    # (Decimal("1.23456") — mniej o trzy rzędy wielkości). Ma być odmowa
+    # jawna, wskazująca wiersz i wartość.
+    zly_wiersz = CSV_DOMYSLNY.replace("1230,00", "1,234.56")
+    with pytest.raises(bcsv.BladWierszaCSVError) as exc_info:
+        bcsv.parsuj(zly_wiersz, "wyciag.csv", rachunek_wlasny_domyslny="PL00000000000000000000000000")
+    komunikat = str(exc_info.value)
+    assert "Wiersz 2" in komunikat
+    assert "1,234.56" in komunikat
+
+
+def test_kwota_z_kropka_bez_przecinka_przy_formacie_przecinkowym_jest_odmowa():
+    # Sama kropka bez żadnego przecinka, przy zadeklarowanym formacie
+    # przecinkowym, jest niejednoznaczna (separator tysięcy czy dziesiętny?)
+    # — odmowa, nie zgadywanie.
+    zly_wiersz = CSV_DOMYSLNY.replace("1230,00", "1234.56")
+    with pytest.raises(bcsv.BladWierszaCSVError) as exc_info:
+        bcsv.parsuj(zly_wiersz, "wyciag.csv", rachunek_wlasny_domyslny="PL00000000000000000000000000")
+    komunikat = str(exc_info.value)
+    assert "Wiersz 2" in komunikat
+    assert "1234.56" in komunikat
+
+
+def test_kwota_z_wieloma_przecinkami_przy_formacie_przecinkowym_jest_odmowa():
+    zly_wiersz = CSV_DOMYSLNY.replace("1230,00", "1,23,456")
+    with pytest.raises(bcsv.BladWierszaCSVError) as exc_info:
+        bcsv.parsuj(zly_wiersz, "wyciag.csv", rachunek_wlasny_domyslny="PL00000000000000000000000000")
+    assert "Wiersz 2" in str(exc_info.value)
+
+
+def test_kwota_z_separatorem_tysiecy_kropka_i_przecinkiem_dziesietnym_nadal_dziala():
+    # Regresja: legalna wartość formatu przecinkowego z separatorem tysięcy
+    # (kropka PRZED przecinkiem) ma przechodzić bez zmian.
+    z_separatorem_tysiecy = CSV_DOMYSLNY.replace("1230,00", "1.234,56")
+    pozycje = bcsv.parsuj(z_separatorem_tysiecy, "wyciag.csv", rachunek_wlasny_domyslny="PL0")
+    assert pozycje[0].kwota == Decimal("1234.56")
+
+
+def test_kwota_prostego_formatu_przecinkowego_bez_separatora_tysiecy_nadal_dziala():
+    # Regresja podstawowa: "1230,00" (bez separatora tysięcy) — dokładnie
+    # to, co już sprawdza `test_parsuje_profil_domyslny_dwa_wiersze`, ale
+    # wprost obok nowych testów odmowy, żeby posiadanie ich razem było
+    # oczywiste na pierwszy rzut oka.
+    pozycje = bcsv.parsuj(CSV_DOMYSLNY, "wyciag.csv", rachunek_wlasny_domyslny="PL0")
+    assert pozycje[0].kwota == Decimal("1230.00")
+    assert pozycje[1].kwota == Decimal("-500.00")

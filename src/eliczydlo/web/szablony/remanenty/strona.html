@@ -1,0 +1,45 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import tabela, komunikat, wybor_roku, dane, przycisk_pobrania with context %}
+{% block tytul %}Remanenty{% endblock %}
+{% block naglowek_tytul %}Remanenty {{ rok }}{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
+{% block podtytul %}<p class="podtytul">Remanent początkowy i końcowy roku z pozycjami spisu z natury.</p>{% endblock %}
+{% block akcje %}{{ wybor_roku(rok, lata) }}{% endblock %}
+{% block tresc %}
+{% include "operacje/_wynik_strony.html" %}
+<div class="kafelki kafelki-wiersz">
+  {% for etykieta, wartosc in kafle %}<div class="kafelek"><div class="podpis">{{ etykieta }}</div><div class="wartosc">{{ wartosc }}</div></div>{% endfor %}
+</div>
+<section aria-labelledby="naglowek-remanenty">
+  <div class="karta-naglowek"><h2 id="naglowek-remanenty"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#spis"/></svg>Remanenty roku</h2></div>
+  {{ tabela(kolumny, wiersze, "Brak remanentów dla tego roku.", "remanenty") }}
+  {% if szczegoly %}
+  <p class="karta-stopka">Pozycje spisu:
+    {% for s in szczegoly %}<a href="{{ s.adres }}">{{ s.etykieta }}</a>{% if not loop.last %} · {% endif %}{% endfor %}
+  </p>
+  {% endif %}
+  {% if wybrany %}
+  <h3>Pozycje remanentu</h3>
+  {{ tabela(kolumny_pozycji, pozycje, "Ten remanent nie ma pozycji (spis pusty).", "pozycje-remanentu") }}
+  {% endif %}
+</section>
+
+<section aria-labelledby="naglowek-eksport">
+  <div class="karta-naglowek"><h2 id="naglowek-eksport"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plik"/></svg>Eksport</h2></div>
+  {% if brak_eksportu %}{{ komunikat("uwaga", brak_eksportu) }}{% else %}
+  {{ przycisk_pobrania("/remanenty/eksport", token_eksportu, "Eksportuj remanenty (CSV)") }}
+  {% endif %}
+</section>
+
+{% for f in formularze %}
+<section aria-labelledby="naglowek-spis-{{ f.rodzaj }}">
+  <div class="karta-naglowek"><h2 id="naglowek-spis-{{ f.rodzaj }}"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plus"/></svg>{{ f.naglowek }}</h2></div>
+  {% if f.blokada %}
+  {{ komunikat("uwaga", f.blokada) }}
+  {% else %}
+  {% if blad_formularza and blad_formularza.rodzaj == f.rodzaj %}{{ komunikat("blad", blad_formularza.tekst) }}{% endif %}
+  {% include "remanenty/_formularz_spisu.html" %}
+  {% endif %}
+</section>
+{% endfor %}
+{% endblock %}

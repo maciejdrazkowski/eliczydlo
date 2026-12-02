@@ -1,0 +1,655 @@
+"""Dekretacja dokumentów: schemat jako DANE, most dokument → dekret,
+storno przy korekcie.
+
+Zakres brzmi: „reguły
+dekretacji jako **dane** (dokument → schemat dekretu → konta), nie jako
+`if`-y".
+
+## Dlaczego schemat jest tabelą, a nie funkcją z rozgałęzieniem
+
+Dekretacja pisana `if`-ami rośnie o jedną gałąź na każdy nowy rodzaj
+dokumentu i po roku nikt nie odpowie na pytanie „na jakie konta idzie
+faktura sprzedaży", nie czytając całej funkcji. Tutaj odpowiedź jest
+jednym wierszem `SCHEMATY` — czyta się ją tak, jak księgowa czyta
+polecenie księgowania: rola, konto, strona, która kwota dokumentu.
+
+Rodzaj dokumentu WYBIERA schemat kluczem w słowniku. To jest jedyne
+miejsce, w którym „rodzaj dokumentu" cokolwiek rozstrzyga, i nie jest to
+`if`: dopisanie schematu dla nowego rodzaju nie zmienia ani jednej linii
+kodu wykonywalnego.
+
+## Dlaczego to NIE jest plik CSV obok planu kont
+
+`plan_kont_wzorcowy.csv` jest plikiem, bo właściciel ma prawo dopisać
+sobie konto — a konto jest dla programu przezroczyste: numer, nazwa,
+rodzaj. Wiersz schematu dekretacji przezroczysty nie jest: pole `zrodlo`
+mówi, KTÓRĄ kwotę dokumentu wziąć, a lista tych kwot jest skończona i
+zapisana w kodzie (`KwotyDokumentu`). Plik pozwoliłby napisać `zrodlo =
+"marza"` — schemat składniowo poprawny, którego program nie ma czym
+wypełnić, i odmowa padłaby dopiero przy pierwszej dekretacji, na
+dokumencie właściciela.
+
+Co JEST wymienne bez zmiany kodu: numery kont. `konto = None` w wierszu
+schematu znaczy „to konto wskazuje wołający" i jest ODMOWĄ, a nie
+wartością domyślną — faktura zakupu nie niesie w sobie informacji, czy
+kupiono usługę obcą, materiał czy paliwo, więc konto kosztowe wybiera
+człowiek. Podstawienie tu 402 „na wszelki wypadek" byłoby wartością
+zastępczą wstawioną za decyzję, której program nie ma prawa podjąć.
+
+## Most dokument → dekret
+
+Wskazanie jest już w schemacie od migracji 0033: `dekret.dokument_id`.
+Nowej tabeli ani nowej kolumny ten moduł NIE zakłada i to jest pomiar, a
+nie oszczędność — `faktury.wystaw` (`dokumenty_model.zapisz_dokument`) i
+`ksef.pull` obie zakładają wiersz `dokument` z `encja_typ`/`encja_id`
+wskazującym fakturę, więc łańcuch faktura → dokument → dekret jest pełny
+bez ani jednego nowego wiersza. Migracja 0034 odłożyła automatyczne
+domknięcie rozrachunku po dopasowaniu bankowym właśnie do chwili, w
+której ten most powstanie.
+
+Dekret storna dziedziczy `dokument_id` po dekrecie pierwotnym
+(`dziennik.stornuj_czerwonym`), więc „który dekret księguje ten
+dokument" musi pytać także o `storno_do_dekretu_id IS NULL` — inaczej po
+pierwszej korekcie dokument miałby dwa dekrety i żaden nie byłby
+odpowiedzią.
+
+## Storno przy korekcie zdejmuje też rozrachunek
+
+Storno czerwone zeruje saldo konta rozrachunkowego, ale samo z siebie
+nie zamyka rozrachunku otwartego przez dekret pierwotny — a wtedy
+`rozrachunki.zgodnosc_z_ksiega` pokazuje różnicę: rozrachunek otwarty
+na kwotę, której na koncie już nie ma. Dlatego `stornuj_dokument`
+domyka rozrachunki zapisem storna. Jest to rozliczenie w pełni
+prawidłowe: kwota ujemna po tej samej stronie ma przeciwny wkład, czego
+pilnuje `trg_rozliczenie_konto_i_kierunek` (migracja 0034).
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+from typing import Literal, Mapping
+
+from eliczydlo.core.transakcja import transakcja
+from eliczydlo.ksiegi import dziennik, rozrachunki
+from eliczydlo.ksiegi.dziennik import PozycjaDekretu
+from eliczydlo.ksiegi.model import Strona, na_grosze, z_groszy
+
+#: Rola wiersza w dekrecie. Nazwa księgowa, nie numer konta — numer bywa
+#: wymienny (`konto = None`), rola nie: to ona mówi, po co ten wiersz w
+#: dekrecie stoi, i to po niej wołający podstawia konto.
+Rola = Literal[
+    "naleznosc",
+    "zobowiazanie",
+    "przychod",
+    "koszt",
+    "vat_nalezny",
+    "vat_naliczony",
+    "srodki_pieniezne",
+    # `koszt` by tu nie wystarczył i to nie jest
+    # rozdrabnianie nazw: konto kosztowe faktury zakupu wskazuje
+    # CZŁOWIEK (`konto=None`), bo dokument nie niesie informacji, czy
+    # kupiono usługę, materiał czy paliwo. Konto amortyzacji nie jest
+    # wyborem — odpis amortyzacyjny idzie na 400 „Amortyzacja" i na
+    # nic innego. Wspólna rola zmusiłaby jeden ze schematów do
+    # kłamstwa o tym, kto tu decyduje.
+    "amortyzacja",
+    "umorzenie",
+]
+
+#: Która kwota dokumentu wypełnia wiersz. Lista skończona i zamknięta —
+#: uzasadnienie w docstringu modułu.
+ZrodloKwoty = Literal["netto", "vat", "brutto"]
+
+#: Co wiersz robi z rozrachunkiem. `otwiera` — zapis staje się nową
+#: należnością albo zobowiązaniem; `rozlicza` — zapis zdejmuje kwotę z
+#: rozrachunku otwartego wcześniej (wpłata, zapłata); `nie` — wiersz nie
+#: ma z rozrachunkami nic wspólnego.
+RolaRozrachunku = Literal["nie", "otwiera", "rozlicza"]
+
+
+class SchematNieznanyError(KeyError):
+    """Nie ma schematu dekretacji o tej nazwie."""
+
+
+class KontoRoliNiewskazaneError(RuntimeError):
+    """Schemat zostawia konto do wskazania, a wołający go nie podał.
+
+    To NIE jest brak wartości domyślnej do uzupełnienia — patrz docstring
+    modułu: faktura zakupu nie niesie informacji, na jakie konto kosztowe
+    idzie, i program nie ma prawa jej zmyślić."""
+
+
+class KontrahentNiewskazanyError(RuntimeError):
+    """Schemat prowadzi analitykę po NIP-ie, a NIP-u nie podano.
+
+    Konto rozrachunkowe bez analityki (`200` zamiast `200.1122003017`)
+    nie wskazuje kontrahenta, więc rozrachunku na nim nie da się ani
+    rozliczyć, ani zawiekować (`trg_rozrachunek_tylko_konto_
+    rozrachunkowe`, migracja 0034)."""
+
+
+class TerminNiewskazanyError(RuntimeError):
+    """Schemat otwiera rozrachunek, a terminu płatności nie podano.
+
+    Termin nie jest faktem księgowym i dziennik go nie zna — bez niego
+    nie ma wiekowania, bo „po terminie" nie ma miary."""
+
+
+class DokumentNiespojnyError(RuntimeError):
+    """Kwoty dokumentu nie składają się na dekret zbilansowany.
+
+    Odmowa pada TU, z komunikatem o DOKUMENCIE (netto, VAT, brutto), a
+    nie dopiero przy zatwierdzeniu dekretu, gdzie komunikat mówiłby o
+    sumach Wn i Ma — a to nie jest ta sama informacja dla kogoś, kto
+    trzyma w ręku fakturę."""
+
+
+class DokumentJuzZadekretowanyError(RuntimeError):
+    """Ten dokument ma już czynny dekret.
+
+    Drugi dekret na ten sam dokument zaksięgowałby tę samą sprzedaż
+    dwa razy. Poprawkę wprowadza się stornem (`stornuj_dokument`), a
+    dokument, którego dekret został stornowany, wolno zadekretować
+    ponownie."""
+
+
+class DokumentBezDekretuError(RuntimeError):
+    """Ten dokument nie ma czynnego dekretu — nie ma czego stornować."""
+
+
+@dataclass(frozen=True)
+class WierszSchematu:
+    """Jeden wiersz polecenia księgowania, zapisany jako dane.
+
+    `konto=None` znaczy „wskazuje wołający" (patrz
+    `KontoRoliNiewskazaneError`), a nie „jeszcze nie wiemy"."""
+
+    rola: Rola
+    strona: Strona
+    zrodlo: ZrodloKwoty
+    konto: str | None = None
+    analityka_nip: bool = False
+    rozrachunek: RolaRozrachunku = "nie"
+
+
+@dataclass(frozen=True)
+class SchematDekretu:
+    """Schemat dekretu dla jednego rodzaju dokumentu."""
+
+    nazwa: str
+    opis: str
+    wiersze: tuple[WierszSchematu, ...]
+
+    @property
+    def role_do_wskazania(self) -> tuple[Rola, ...]:
+        """Role, których konta schemat zostawia wołającemu."""
+        return tuple(w.rola for w in self.wiersze if w.konto is None)
+
+    @property
+    def wiersz_rozrachunku(self) -> WierszSchematu | None:
+        for wiersz in self.wiersze:
+            if wiersz.rozrachunek != "nie":
+                return wiersz
+        return None
+
+
+#: Konta wzięte wprost z `plan_kont_wzorcowy.csv` — 200 (odbiorcy), 210
+#: (dostawcy), 221 (VAT należny), 222 (VAT naliczony), 130 (rachunek
+#: bieżący), 700 (przychody ze sprzedaży usług). Ich zmiana jest zmianą
+#: JEDNEJ litery w tym pliku i nie dotyka żadnej funkcji.
+#:
+#: Cztery schematy dokumentowe i pieniężne: dwa dokumentowe (faktura
+#: sprzedaży, faktura zakupu) i dwa pieniężne (wpłata od odbiorcy,
+#: zapłata dostawcy). Te dwa ostatnie są tu dlatego, że bez nich most
+#: „dokument → dekret" nie domyka rozrachunku: dopasowanie bankowe
+#: wskazuje POZYCJĘ WYCIĄGU, a rozrachunek zdejmuje ZAPIS — a zapisu
+#: wpłaty nie ma, dopóki ktoś jej nie zaksięguje.
+#:
+# Piąty schemat — `amortyzacja_miesieczna` — nie ma za
+#: sobą dokumentu z kartoteki i to jest jedyne, czym się od tamtych
+#: różni. Dowodem odpisu jest polecenie księgowania, a nie faktura, więc
+#: `zadekretuj(..., dokument_id=None)` — i dlatego właśnie schemat jest
+#: DANYMI, a nie funkcją w `ksiegi.amortyzacja`: odpowiedź na pytanie
+#: „na jakie konta idzie odpis amortyzacyjny" ma stać w tej samej
+#: tabeli, co odpowiedź o fakturze sprzedaży, a nie w drugim miejscu,
+#: którego trzeba się domyślić.
+#:
+#: BILANSU OTWARCIA NIE MA W TEJ TABELI i to jest pomiar, nie
+#: przeoczenie. Schemat dekretu jest listą wierszy USTALONĄ z góry,
+#: którą kwoty dokumentu tylko wypełniają; bilans otwarcia ma za każdym
+#: razem inne konta i inną ich liczbę, bo jest bilansem konkretnej
+#: spółki. Wpisany tutaj byłby schematem, którego lista wierszy jest
+#: argumentem — czyli nie schematem. Buduje go `ksiegi.bilans_otwarcia`.
+SCHEMATY: Mapping[str, SchematDekretu] = {
+    "sprzedaz_krajowa": SchematDekretu(
+        nazwa="sprzedaz_krajowa",
+        opis="Faktura sprzedaży krajowej",
+        wiersze=(
+            WierszSchematu(
+                rola="naleznosc",
+                strona="Wn",
+                zrodlo="brutto",
+                konto=rozrachunki.KONTO_ODBIORCY,
+                analityka_nip=True,
+                rozrachunek="otwiera",
+            ),
+            WierszSchematu(rola="przychod", strona="Ma", zrodlo="netto", konto="700"),
+            WierszSchematu(rola="vat_nalezny", strona="Ma", zrodlo="vat", konto="221"),
+        ),
+    ),
+    "zakup_krajowy": SchematDekretu(
+        nazwa="zakup_krajowy",
+        opis="Faktura zakupu krajowego",
+        wiersze=(
+            # Konto kosztowe wskazuje człowiek — patrz docstring modułu.
+            WierszSchematu(rola="koszt", strona="Wn", zrodlo="netto", konto=None),
+            WierszSchematu(rola="vat_naliczony", strona="Wn", zrodlo="vat", konto="222"),
+            WierszSchematu(
+                rola="zobowiazanie",
+                strona="Ma",
+                zrodlo="brutto",
+                konto=rozrachunki.KONTO_DOSTAWCY,
+                analityka_nip=True,
+                rozrachunek="otwiera",
+            ),
+        ),
+    ),
+    "wplata_od_odbiorcy": SchematDekretu(
+        nazwa="wplata_od_odbiorcy",
+        opis="Wpłata odbiorcy na rachunek bieżący",
+        wiersze=(
+            WierszSchematu(
+                rola="srodki_pieniezne", strona="Wn", zrodlo="brutto", konto="130"
+            ),
+            WierszSchematu(
+                rola="naleznosc",
+                strona="Ma",
+                zrodlo="brutto",
+                konto=rozrachunki.KONTO_ODBIORCY,
+                analityka_nip=True,
+                rozrachunek="rozlicza",
+            ),
+        ),
+    ),
+    "zaplata_dostawcy": SchematDekretu(
+        nazwa="zaplata_dostawcy",
+        opis="Zapłata dostawcy z rachunku bieżącego",
+        wiersze=(
+            WierszSchematu(
+                rola="zobowiazanie",
+                strona="Wn",
+                zrodlo="brutto",
+                konto=rozrachunki.KONTO_DOSTAWCY,
+                analityka_nip=True,
+                rozrachunek="rozlicza",
+            ),
+            WierszSchematu(
+                rola="srodki_pieniezne", strona="Ma", zrodlo="brutto", konto="130"
+            ),
+        ),
+    ),
+    "amortyzacja_miesieczna": SchematDekretu(
+        nazwa="amortyzacja_miesieczna",
+        opis="Miesięczny odpis amortyzacyjny (amortyzacja bilansowa)",
+        wiersze=(
+            # `zrodlo="netto"` po obu stronach: rata amortyzacji nie ma
+            # ani VAT-u, ani brutta — odpis nie jest zakupem. Wołający
+            # (`ksiegi.amortyzacja`) podaje `KwotyDokumentu(netto=rata,
+            # vat=0, brutto=rata)`; wiersz VAT-u w tym schemacie nie
+            # występuje, więc nie ma czego wypadać.
+            WierszSchematu(rola="amortyzacja", strona="Wn", zrodlo="netto", konto="400"),
+            # 070 „Umorzenie środków trwałych" domyślnie; dla wartości
+            # niematerialnej i prawnej wołający podstawia 075. Umorzenie
+            # jest KOREKTĄ WARTOŚCI składnika, więc stoi po Ma konta
+            # umorzeń, a nie po Ma konta 010 — wartość początkowa w
+            # księdze zostaje nietknięta i widać obie liczby naraz.
+            WierszSchematu(rola="umorzenie", strona="Ma", zrodlo="netto", konto="070"),
+        ),
+    ),
+}
+
+
+def schemat(nazwa: str) -> SchematDekretu:
+    """Schemat po nazwie — albo odmowa wymieniająca znane nazwy."""
+    try:
+        return SCHEMATY[nazwa]
+    except KeyError:
+        raise SchematNieznanyError(
+            f"Nie ma schematu dekretacji „{nazwa}”. Znane schematy: "
+            + ", ".join(sorted(SCHEMATY))
+            + "."
+        ) from None
+
+
+@dataclass(frozen=True)
+class KwotyDokumentu:
+    """Kwoty jednego dokumentu, w rozbiciu, którego używają schematy.
+
+    Rozbicie na stawki VAT tu NIE WCHODZI i to jest granica, nie brak:
+    dekret księguje VAT należny jedną kwotą na jedno konto, a rozbicie na
+    stawki jest przedmiotem rejestru VAT (`rejestr_vat.model`), który
+    czyta pozycje faktury osobno. Dwie ewidencje tego samego rozbicia
+    rozjechałyby się przy pierwszej korekcie."""
+
+    netto: Decimal
+    vat: Decimal
+    brutto: Decimal
+
+    def kwota(self, zrodlo: ZrodloKwoty) -> Decimal:
+        if zrodlo == "netto":
+            return self.netto
+        if zrodlo == "vat":
+            return self.vat
+        return self.brutto
+
+
+def _numer_konta(wiersz: WierszSchematu, konta: Mapping[str, str], nip: str | None) -> str:
+    """Numer konta dla wiersza schematu.
+
+    Podstawienie z `konta` WYGRYWA nad numerem ze schematu. To jest ta
+    sama kolejność, co przy `Konfiguracja.sciezka('xsd')`: wartość
+    wpisana przez właściciela zawsze bije wartość dostarczoną z
+    programem, bo inaczej spółka z własnym planem kont musiałaby czekać
+    na nową wersję programu, żeby zaksięgować przychód na 701 zamiast
+    700."""
+    numer = konta.get(wiersz.rola, wiersz.konto)
+    if numer is None:
+        raise KontoRoliNiewskazaneError(
+            f"Schemat zostawia konto dla roli „{wiersz.rola}” do wskazania, a "
+            "wołający go nie podał. Program nie podstawia tu konta domyślnego: "
+            "dokument nie niesie w sobie informacji, na które konto ma pójść ta "
+            "kwota, a konto wybrane za człowieka trafiłoby do księgi bez jego "
+            "wiedzy."
+        )
+    if not wiersz.analityka_nip:
+        return numer
+    if not (nip or "").strip():
+        raise KontrahentNiewskazanyError(
+            f"Wiersz roli „{wiersz.rola}” prowadzi analitykę po NIP-ie "
+            f"kontrahenta (konto „{numer}”), a NIP-u nie podano. Konto "
+            "syntetyczne bez analityki nie wskazuje kontrahenta, więc "
+            "rozrachunku na nim nie da się ani rozliczyć, ani zawiekować."
+        )
+    return rozrachunki.numer_analityczny(numer, str(nip))
+
+
+def zbuduj_pozycje(
+    wzor: SchematDekretu,
+    kwoty: KwotyDokumentu,
+    *,
+    konta: Mapping[str, str] | None = None,
+    nip: str | None = None,
+) -> list[PozycjaDekretu]:
+    """Zamienia schemat i kwoty dokumentu na pozycje dekretu. CZYSTA —
+    nie dotyka bazy, więc wolno ją zawołać, żeby zobaczyć dekret ZANIM
+    cokolwiek powstanie.
+
+    Wiersze o kwocie ZEROWEJ wypadają. To nie jest uproszczenie, tylko
+    reguła schematu: faktura zwolniona z VAT ma `vat = 0,00`, a
+    `CHECK (kwota_grosze <> 0)` w migracji 0033 odmawia zapisu na zero —
+    zapis na zero nie jest ani operacją, ani korektą, tylko wierszem bez
+    treści. Wypadnięcie wiersza VAT nie rozbija bilansu, bo brutto
+    równa się wtedy netto.
+    """
+    podstawienia: Mapping[str, str] = konta or {}
+    pozycje = [
+        PozycjaDekretu(
+            konto_numer=_numer_konta(wiersz, podstawienia, nip),
+            strona=wiersz.strona,
+            kwota=kwoty.kwota(wiersz.zrodlo),
+            opis=wiersz.rola,
+        )
+        for wiersz in wzor.wiersze
+        if kwoty.kwota(wiersz.zrodlo) != Decimal("0")
+    ]
+    _wymagaj_spojne_kwoty(wzor, kwoty, pozycje)
+    return pozycje
+
+
+def _wymagaj_spojne_kwoty(
+    wzor: SchematDekretu, kwoty: KwotyDokumentu, pozycje: list[PozycjaDekretu]
+) -> None:
+    """Drugi poziom równości Wn = Ma, liczony na KWOTACH DOKUMENTU.
+
+    `dziennik._wymagaj_zbilansowany` liczy to samo raz jeszcze i to nie
+    jest duplikat: tamten mówi o sumach Wn i Ma, ten mówi o netto, VAT i
+    brutto z faktury — a dla kogoś, kto trzyma fakturę w ręku, to są dwie
+    różne informacje. Bez tego komunikatu odmowa przy fakturze z błędnym
+    brutto brzmiałaby „różnica 0,01", bez wskazania, gdzie ten grosz
+    zgubiono."""
+    saldo = sum(
+        na_grosze(p.kwota) if p.strona == "Wn" else -na_grosze(p.kwota) for p in pozycje
+    )
+    if saldo == 0:
+        return
+    raise DokumentNiespojnyError(
+        f"Kwoty dokumentu nie składają się na dekret zbilansowany według "
+        f"schematu „{wzor.nazwa}”: netto {kwoty.netto}, VAT {kwoty.vat}, "
+        f"brutto {kwoty.brutto}, różnica {z_groszy(saldo)}. Sprawdź, czy "
+        "brutto dokumentu równa się sumie netto i VAT — dekret z takiej "
+        "faktury byłby niezbilansowany, a żaden wiersz nie powstał."
+    )
+
+
+@dataclass(frozen=True)
+class WynikDekretacji:
+    """Co powstało z dekretacji jednego dokumentu."""
+
+    dekret_id: int
+    pozycje: tuple[PozycjaDekretu, ...]
+    #: Zapis stojący na koncie rozrachunkowym — ten, który rozrachunek
+    #: otwiera albo ten, którym rozrachunek zostanie zdjęty. `None`, gdy
+    #: schemat rozrachunków nie dotyka.
+    zapis_rozrachunkowy_id: int | None
+    #: Wypełnione wyłącznie dla schematu, który rozrachunek OTWIERA.
+    rozrachunek_id: int | None
+    konto_rozrachunkowe: str | None
+
+
+def dekret_dokumentu(conn: sqlite3.Connection, dokument_id: int) -> sqlite3.Row | None:
+    """Czynny dekret tego dokumentu — albo `None`.
+
+    „Czynny" znaczy: nie jest stornem (`storno_do_dekretu_id IS NULL`) i
+    sam nie został stornowany. Oba warunki są potrzebne osobno, bo dekret
+    storna DZIEDZICZY `dokument_id` po pierwotnym — pytanie „który dekret
+    księguje ten dokument" musi mieć jedną odpowiedź, także po korekcie.
+    """
+    conn.row_factory = sqlite3.Row
+    return conn.execute(
+        """
+        SELECT * FROM dekret
+         WHERE dokument_id = ?
+           AND storno_do_dekretu_id IS NULL
+           AND status IN ('roboczy', 'zatwierdzony')
+         ORDER BY id DESC
+         LIMIT 1
+        """,
+        (dokument_id,),
+    ).fetchone()
+
+
+def _zapis_konta(
+    conn: sqlite3.Connection, dekret_id: int, konto_numer: str
+) -> int | None:
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT id FROM zapis WHERE dekret_id = ? AND konto_numer = ? ORDER BY lp LIMIT 1",
+        (dekret_id, konto_numer),
+    ).fetchone()
+    return None if wiersz is None else int(wiersz["id"])
+
+
+def zadekretuj(
+    conn: sqlite3.Connection,
+    *,
+    wzor: SchematDekretu,
+    kwoty: KwotyDokumentu,
+    data_operacji: date,
+    data_zaksiegowania: date,
+    opis: str,
+    nip: str | None = None,
+    nazwa_kontrahenta: str | None = None,
+    dokument_id: int | None = None,
+    termin: date | None = None,
+    konta: Mapping[str, str] | None = None,
+) -> WynikDekretacji:
+    """Buduje dekret ze schematu, zatwierdza go i — gdy schemat tak mówi
+    — otwiera rozrachunek na zapisie rozrachunkowym.
+
+    Wszystko w JEDNEJ transakcji. Dekret bez rozrachunku byłby kwotą na
+    koncie rozrachunkowym, do której żaden rozrachunek się nie przyznaje
+    (`rozrachunki.zgodnosc_z_ksiega` pokazałaby różnicę), a rozrachunek
+    bez dekretu jest niemożliwy — wyzwalacz `trg_rozrachunek_tylko_z_
+    ksiag` odmawia rozrachunku na zapisie spoza ksiąg.
+
+    `dokument_id` jest mostem do dowodu źródłowego. Podany dwa razy dla
+    tego samego dokumentu kończy się odmową — patrz
+    `DokumentJuzZadekretowanyError`.
+    """
+    wiersz_rozrachunku = wzor.wiersz_rozrachunku
+    if wiersz_rozrachunku is not None and wiersz_rozrachunku.rozrachunek == "otwiera":
+        if termin is None:
+            raise TerminNiewskazanyError(
+                f"Schemat „{wzor.nazwa}” otwiera rozrachunek, a terminu "
+                "płatności nie podano. Termin nie jest faktem księgowym — "
+                "dziennik zna datę operacji i datę zaksięgowania, dnia umówionej "
+                "zapłaty nie zna ani on, ani plan kont. Bez terminu nie ma "
+                "wiekowania, bo „po terminie” nie ma miary."
+            )
+
+    with transakcja(conn):
+        if dokument_id is not None:
+            istniejacy = dekret_dokumentu(conn, dokument_id)
+            if istniejacy is not None:
+                raise DokumentJuzZadekretowanyError(
+                    f"Dokument {dokument_id} jest już zadekretowany dekretem "
+                    f"{istniejacy['id']} (nr {istniejacy['numer']}). Drugi dekret "
+                    "zaksięgowałby tę samą operację po raz drugi. Poprawkę "
+                    "wprowadza się stornem; po stornie ten sam dokument wolno "
+                    "zadekretować ponownie."
+                )
+
+        # Konto analityczne kontrahenta musi ISTNIEĆ, zanim powstanie na
+        # nim zapis — `dziennik.utworz_dekret_roboczy` odmawia księgowania
+        # na koncie spoza planu i robi to słusznie. Zakładanie idzie przez
+        # `rozrachunki`, żeby analityka miała jedno źródło numeru.
+        for wiersz in wzor.wiersze:
+            if not (wiersz.analityka_nip and wiersz.konto is not None):
+                continue
+            if not (nip or "").strip():
+                # Odmowa należy do `_numer_konta` (niżej, w
+                # `zbuduj_pozycje`) — mówi ona, KTÓREJ roli brakuje NIP-u.
+                continue
+            rozrachunki.zapewnij_konto_rozrachunkowe(
+                conn,
+                nip=str(nip),
+                obowiazuje_od=data_operacji,
+                konto_syntetyczne=wiersz.konto,
+                nazwa=nazwa_kontrahenta,
+            )
+
+        pozycje = zbuduj_pozycje(wzor, kwoty, konta=konta, nip=nip)
+        dekret_id = dziennik.zaksieguj(
+            conn,
+            data_operacji=data_operacji,
+            data_zaksiegowania=data_zaksiegowania,
+            opis=opis,
+            pozycje=pozycje,
+            dokument_id=dokument_id,
+        )
+
+        konto_rozrachunkowe: str | None = None
+        zapis_rozrachunkowy_id: int | None = None
+        rozrachunek_id: int | None = None
+        if wiersz_rozrachunku is not None:
+            konto_rozrachunkowe = _numer_konta(
+                wiersz_rozrachunku, konta or {}, nip
+            )
+            zapis_rozrachunkowy_id = _zapis_konta(conn, dekret_id, konto_rozrachunkowe)
+            if (
+                wiersz_rozrachunku.rozrachunek == "otwiera"
+                and zapis_rozrachunkowy_id is not None
+                and termin is not None
+            ):
+                rozrachunek_id = rozrachunki.otworz_rozrachunek(
+                    conn, zapis_id=zapis_rozrachunkowy_id, termin=termin
+                )
+
+    return WynikDekretacji(
+        dekret_id=dekret_id,
+        pozycje=tuple(pozycje),
+        zapis_rozrachunkowy_id=zapis_rozrachunkowy_id,
+        rozrachunek_id=rozrachunek_id,
+        konto_rozrachunkowe=konto_rozrachunkowe,
+    )
+
+
+def stornuj_dokument(
+    conn: sqlite3.Connection,
+    *,
+    dokument_id: int,
+    data_zaksiegowania: date,
+    opis: str,
+) -> int:
+    """Storno czerwone dekretu tego dokumentu wraz z domknięciem
+    rozrachunków, które ten dekret otworzył.
+
+    Zwraca identyfikator dekretu storna.
+
+    Domknięcie rozrachunku jest tu CZĘŚCIĄ storna, a nie osobną
+    uprzejmością: bez niego rozrachunek zostaje otwarty na kwotę, której
+    na koncie już nie ma, i `rozrachunki.zgodnosc_z_ksiega` — jedyna
+    kontrola rozrachunków — zaczyna pokazywać różnicę bez błędu w
+    księgach.
+    """
+    with transakcja(conn):
+        pierwotny = dekret_dokumentu(conn, dokument_id)
+        if pierwotny is None:
+            raise DokumentBezDekretuError(
+                f"Dokument {dokument_id} nie ma czynnego dekretu — nie ma czego "
+                "stornować. Dokument, którego dekret już stornowano, wolno "
+                "zadekretować od nowa."
+            )
+        dekret_id = int(pierwotny["id"])
+        otwarte = _rozrachunki_dekretu(conn, dekret_id)
+
+        storno_id = dziennik.stornuj_czerwonym(
+            conn,
+            dekret_id=dekret_id,
+            data_zaksiegowania=data_zaksiegowania,
+            opis=opis,
+        )
+
+        for rozrachunek_id, konto_numer in otwarte:
+            zapis_storna = _zapis_konta(conn, storno_id, konto_numer)
+            if zapis_storna is None:
+                continue
+            rozrachunki.rozlicz(
+                conn, rozrachunek_id=rozrachunek_id, zapis_id=zapis_storna, kwota=None
+            )
+    return storno_id
+
+
+def _rozrachunki_dekretu(
+    conn: sqlite3.Connection, dekret_id: int
+) -> list[tuple[int, str]]:
+    """Rozrachunki otwarte zapisami tego dekretu, jako pary
+    (identyfikator, numer konta) — konto potrzebne, żeby odnaleźć w
+    stornie zapis stojący po tej samej stronie tego samego konta."""
+    conn.row_factory = sqlite3.Row
+    return [
+        (int(w["id"]), str(w["konto_numer"]))
+        for w in conn.execute(
+            """
+            SELECT r.id, z.konto_numer
+              FROM rozrachunek AS r
+              JOIN zapis AS z ON z.id = r.zapis_id
+             WHERE z.dekret_id = ?
+             ORDER BY r.id
+            """,
+            (dekret_id,),
+        ).fetchall()
+    ]

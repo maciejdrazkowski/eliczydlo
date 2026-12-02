@@ -1,0 +1,455 @@
+"""Testy warstwy usług dla kartotek „Profile podatkowe" (ekran 21) i
+„Profile ubezpieczeniowe" (ekran 22) — 
+-szczegoly.md`, zbudowane na migracji `0026_kartoteki_i_historie.sql`."""
+
+from __future__ import annotations
+
+from datetime import date
+
+import pytest
+
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
+from eliczydlo.uslugi import podatki as uslugi_podatki
+from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+
+
+def _cfg(tmp_path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa Firma", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1)},
+            "sciezki": {"eksport": "eksport", "biezace": "biezace"},
+        },
+    )
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+# --- Profile podatkowe ---
+
+
+def test_dane_profili_pustych_ma_ostrzezenie_silnika_i_pusta_liste(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+
+    dane = uslugi_podatki.dane_profili_podatkowych(cfg, conn, na_dzien=date(2026, 6, 1))
+
+    assert dane.profile == ()
+    assert dane.biezacy_id is None
+    assert "NIEPOKRYTE" in dane.ostrzezenie_silnika
+
+
+def test_ostrzezenie_silnika_zawsze_obecne_takze_gdy_profil_jest_liniowy(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    uslugi_podatki.zapisz_profil_podatkowy(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od_tekst="2026-01-01",
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="US Test",
+        adres_urzedu="ul. Testowa 1",
+    )
+
+    dane = uslugi_podatki.dane_profili_podatkowych(cfg, conn, na_dzien=date(2026, 6, 1))
+
+    # Po silnik NAPRAWDĘ czyta profil dla liniowego — to nie jest już
+    # przypadkowa zgodność. Ostrzeżenie mimo to zostaje bezwarunkowe
+    # bo opisuje inne, wciąż realne luki (ryczałt, wydruk PIT-36,
+    # ekran „Składka zdrowotna"), które dotyczą KAŻDEGO profilu, nie tylko
+    # tego, co akurat zapisano.
+    assert "NIEPOKRYTE" in dane.ostrzezenie_silnika
+
+
+def test_zapisz_profil_podatkowy_etykieta_formy_liniowy_ma_stawke(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    uslugi_podatki.zapisz_profil_podatkowy(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od_tekst="2026-01-01",
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="US Test",
+        adres_urzedu="ul. Testowa 1",
+    )
+
+    dane = uslugi_podatki.dane_profili_podatkowych(cfg, conn, na_dzien=date(2026, 6, 1))
+
+    assert len(dane.profile) == 1
+    assert "19" in dane.profile[0].etykieta_formy
+    assert dane.profile[0].biezacy is True
+    assert dane.biezacy_id == dane.profile[0].id
+
+
+def test_zapisz_profil_podatkowy_etykieta_formy_skala_bez_liczby(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    uslugi_podatki.zapisz_profil_podatkowy(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od_tekst="2026-01-01",
+        forma_opodatkowania="skala",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="US Test",
+        adres_urzedu="ul. Testowa 1",
+    )
+
+    dane = uslugi_podatki.dane_profili_podatkowych(cfg, conn, na_dzien=date(2026, 6, 1))
+
+    assert dane.profile[0].etykieta_formy == "PIT skala podatkowa"
+    assert not any(ch.isdigit() for ch in dane.profile[0].etykieta_formy)
+
+
+def test_zapisz_profil_podatkowy_zle_sformatowana_data_odmawia(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    with pytest.raises(podatki_profil.NieprawidlowyProfilError, match="poprawną datą"):
+        uslugi_podatki.zapisz_profil_podatkowy(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            obowiazuje_od_tekst="01.01.2026",
+            forma_opodatkowania="liniowy",
+            status_vat="czynny",
+            czestotliwosc_jpk="miesieczna",
+            kod_urzedu_skarbowego="1435",
+            nazwa_urzedu="US Test",
+            adres_urzedu="ul. Testowa 1",
+        )
+
+
+def test_zaplanuj_zmiane_profilu_domyka_poprzedni(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    uslugi_podatki.zapisz_profil_podatkowy(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od_tekst="2026-01-01",
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="US Test",
+        adres_urzedu="ul. Testowa 1",
+    )
+    uslugi_podatki.zaplanuj_zmiane_profilu(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od_tekst="2026-07-01",
+        forma_opodatkowania="skala",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="US Test",
+        adres_urzedu="ul. Testowa 1",
+    )
+
+    dane_przed = uslugi_podatki.dane_profili_podatkowych(cfg, conn, na_dzien=date(2026, 3, 1))
+    dane_po = uslugi_podatki.dane_profili_podatkowych(cfg, conn, na_dzien=date(2026, 8, 1))
+
+    assert len(dane_przed.profile) == 2
+    assert dane_przed.profile[0].forma_opodatkowania in ("liniowy", "skala")
+    # Marzec należy jeszcze do profilu liniowego (zamknięcie 30.06).
+    biezacy_przed = next(p for p in dane_przed.profile if p.biezacy)
+    assert biezacy_przed.forma_opodatkowania == "liniowy"
+    biezacy_po = next(p for p in dane_po.profile if p.biezacy)
+    assert biezacy_po.forma_opodatkowania == "skala"
+
+
+def test_pobierz_historie_profili_ma_wpis_po_zapisaniu(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    wynik = uslugi_podatki.zapisz_profil_podatkowy(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od_tekst="2026-01-01",
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="US Test",
+        adres_urzedu="ul. Testowa 1",
+    )
+
+    historia = uslugi_podatki.pobierz_historie_profili(cfg, conn, wynik.profil_id)
+
+    assert len(historia) == 1
+    assert historia[0].operacja == "profil_podatkowy_zapisany"
+    assert "liniowy" in (historia[0].dane_po or "")
+
+
+# --- Profile ubezpieczeniowe ---
+
+
+def test_dane_profili_ubezpieczeniowych_pustych(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    assert uslugi_podatki.dane_profili_ubezpieczeniowych(cfg, conn, na_dzien=date(2026, 6, 1)) == ()
+
+
+def test_zapisz_profil_ubezpieczonego_pesel_nigdy_nie_wraca_pelny(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    uslugi_podatki.zapisz_profil_ubezpieczonego(
+        cfg, conn, kontekst=kontekst, imie="Jan", nazwisko="Kowalski",
+        pesel="87010112345", rola="wlasciciel",
+    )
+
+    dane = uslugi_podatki.dane_profili_ubezpieczeniowych(cfg, conn, na_dzien=date(2026, 6, 1))
+
+    assert len(dane) == 1
+    assert dane[0].pesel_zamaskowany == "870101•••••"
+    assert "87010112345" not in dane[0].pesel_zamaskowany
+
+
+def test_zapisz_profil_ubezpieczonego_pesel_nie_trafia_do_dziennika(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    osoba_id = uslugi_podatki.zapisz_profil_ubezpieczonego(
+        cfg, conn, kontekst=kontekst, imie="Jan", nazwisko="Kowalski",
+        pesel="87010112345", rola="wlasciciel",
+    )
+
+    historia = uslugi_podatki.pobierz_historie_ubezpieczenia(cfg, conn, osoba_id)
+
+    assert len(historia) == 1
+    assert "87010112345" not in (historia[0].dane_po or "")
+
+
+def test_zapisz_okres_ubezpieczenia_z_kodem_i_zakresem(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    osoba_id = uslugi_podatki.zapisz_profil_ubezpieczonego(
+        cfg, conn, kontekst=kontekst, imie="Jan", nazwisko="Kowalski",
+        pesel="87010112345", rola="wlasciciel",
+    )
+    uslugi_podatki.zapisz_okres_ubezpieczenia(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        ubezpieczony_id=osoba_id,
+        kod_tytulu="05 11 00",
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        zakres_skladek=("zdrowotne", "emerytalne"),
+        podstawa_zdrowotnej="dochod",
+    )
+
+    dane = uslugi_podatki.dane_profili_ubezpieczeniowych(cfg, conn, na_dzien=date(2026, 6, 1))
+
+    assert len(dane[0].okresy) == 1
+    okres = dane[0].okresy[0]
+    assert okres.kod_tytulu == "05 11 00"
+    assert okres.kod_tytulu_opis == "Osoba prowadząca pozarolniczą działalność gospodarczą"
+    assert set(okres.zakres_skladek) == {"zdrowotne", "emerytalne"}
+    assert okres.biezacy is True
+
+
+def test_zapisz_okres_ubezpieczenia_nakladajacy_sie_odmawia(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    osoba_id = uslugi_podatki.zapisz_profil_ubezpieczonego(
+        cfg, conn, kontekst=kontekst, imie="Jan", nazwisko="Kowalski",
+        pesel="87010112345", rola="wlasciciel",
+    )
+    uslugi_podatki.zapisz_okres_ubezpieczenia(
+        cfg, conn, kontekst=kontekst, ubezpieczony_id=osoba_id, kod_tytulu="05 11 00",
+        obowiazuje_od_tekst="2026-01-01", obowiazuje_do_tekst="2026-06-30",
+        zakres_skladek=("zdrowotne",), podstawa_zdrowotnej="dochod",
+    )
+
+    with pytest.raises(podatki_ubezpieczenie.NakladanieOkresowUbezpieczeniaError):
+        uslugi_podatki.zapisz_okres_ubezpieczenia(
+            cfg, conn, kontekst=kontekst, ubezpieczony_id=osoba_id, kod_tytulu="05 10 00",
+            obowiazuje_od_tekst="2026-03-01", obowiazuje_do_tekst=None,
+            zakres_skladek=("zdrowotne",), podstawa_zdrowotnej="dochod",
+        )
+
+
+def test_zapisz_ulge_skladkowa_na_start_przekracza_limit_odmawia(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    osoba_id = uslugi_podatki.zapisz_profil_ubezpieczonego(
+        cfg, conn, kontekst=kontekst, imie="Jan", nazwisko="Kowalski",
+        pesel="87010112345", rola="wlasciciel",
+    )
+    uslugi_podatki.zapisz_okres_ubezpieczenia(
+        cfg, conn, kontekst=kontekst, ubezpieczony_id=osoba_id, kod_tytulu="05 11 00",
+        obowiazuje_od_tekst="2026-01-01", obowiazuje_do_tekst=None,
+        zakres_skladek=("zdrowotne",), podstawa_zdrowotnej="dochod",
+    )
+    dane = uslugi_podatki.dane_profili_ubezpieczeniowych(cfg, conn, na_dzien=date(2026, 6, 1))
+    okres_id = dane[0].okresy[0].id
+
+    with pytest.raises(podatki_ubezpieczenie.UlgaPrzekraczaLimitError):
+        uslugi_podatki.zapisz_ulge_skladkowa(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            okres_ubezpieczenia_id=okres_id,
+            rodzaj="ulga_na_start",
+            obowiazuje_od_tekst="2026-01-01",
+            obowiazuje_do_tekst="2026-12-31",
+            podstawa_prawna="art. 18 ust. 1",
+        )
+
+
+def test_zapisz_ulge_skladkowa_w_granicy_widoczna_w_odczycie(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    osoba_id = uslugi_podatki.zapisz_profil_ubezpieczonego(
+        cfg, conn, kontekst=kontekst, imie="Jan", nazwisko="Kowalski",
+        pesel="87010112345", rola="wlasciciel",
+    )
+    uslugi_podatki.zapisz_okres_ubezpieczenia(
+        cfg, conn, kontekst=kontekst, ubezpieczony_id=osoba_id, kod_tytulu="05 11 00",
+        obowiazuje_od_tekst="2026-01-01", obowiazuje_do_tekst=None,
+        zakres_skladek=("zdrowotne",), podstawa_zdrowotnej="dochod",
+    )
+    dane = uslugi_podatki.dane_profili_ubezpieczeniowych(cfg, conn, na_dzien=date(2026, 6, 1))
+    okres_id = dane[0].okresy[0].id
+
+    uslugi_podatki.zapisz_ulge_skladkowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        okres_ubezpieczenia_id=okres_id,
+        rodzaj="ulga_na_start",
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst="2026-06-30",
+        podstawa_prawna="art. 18 ust. 1",
+    )
+
+    dane_po = uslugi_podatki.dane_profili_ubezpieczeniowych(cfg, conn, na_dzien=date(2026, 3, 1))
+    assert len(dane_po[0].okresy[0].ulgi) == 1
+    assert dane_po[0].okresy[0].ulgi[0].rodzaj == "ulga_na_start"
+
+
+# --- Ostrzeżenie o niezgodności nazwy urzędu z wykazem ---
+#
+# Trzy stany, nie dwa — patrz `uslugi.podatki._ostrzezenia_urzedu_profilu`:
+#   1) kod W wykazie, nazwa NIEZGODNA -> ostrzeżenie,
+#   2) kod W wykazie, nazwa ZGODNA    -> brak ostrzeżenia ("sprawdzone i zgodne"),
+#   3) kod SPOZA wykazu               -> brak ostrzeżenia ("nie było czego sprawdzić").
+# (2) i (3) dają ten sam pusty wynik z zupełnie różnego powodu — dlatego
+# są tu jako dwa odrębne testy, nie jeden.
+#
+# WYKAZ obowiązuje od daty z `podatki.urzedy._DATA_WYKAZU`) — daty
+# `obowiazuje_od_tekst` poniżej muszą leżeć na/po tej dacie, inaczej
+# `znajdz` nie znajdzie wpisu niezależnie od kodu.
+
+
+def test_zapisz_profil_kod_w_wykazie_nazwa_niezgodna_ma_ostrzezenie(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+
+    wynik = uslugi_podatki.zapisz_profil_podatkowy(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od_tekst="2026-09-01",
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="US w Bolesławcu",
+        adres_urzedu="ul. Testowa 1",
+    )
+
+    assert len(wynik.ostrzezenia) == 1
+    assert "1435" in wynik.ostrzezenia[0]
+    assert "PIERWSZY URZĄD SKARBOWY WARSZAWA-ŚRÓDMIEŚCIE" in wynik.ostrzezenia[0]
+    assert "US w Bolesławcu" in wynik.ostrzezenia[0]
+
+
+def test_zapisz_profil_kod_w_wykazie_nazwa_zgodna_bez_wzgledu_na_wielkosc_liter_brak_ostrzezenia(
+    tmp_path, conn, kontekst
+):
+    cfg = _cfg(tmp_path)
+
+    wynik = uslugi_podatki.zapisz_profil_podatkowy(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od_tekst="2026-09-01",
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="urząd skarbowy w bolesławcu",
+        adres_urzedu="ul. Testowa 1",
+    )
+
+    assert wynik.ostrzezenia == ()
+
+
+def test_zapisz_profil_kod_spoza_wykazu_brak_ostrzezenia_bo_nie_bylo_czego_sprawdzic(
+    tmp_path, conn, kontekst
+):
+    """Odróżnij od testu wyżej (nazwa zgodna): tu WYKAZ nie ma kodu 9999
+    wcale, więc nie ma z czym porównać podanej nazwy — to nie jest to samo
+    „brak ostrzeżenia" co „sprawdzone i zgodne"."""
+    cfg = _cfg(tmp_path)
+
+    wynik = uslugi_podatki.zapisz_profil_podatkowy(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od_tekst="2026-09-01",
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="9999",
+        nazwa_urzedu="Cokolwiek Zupełnie Innego",
+        adres_urzedu="ul. Testowa 1",
+    )
+
+    assert wynik.ostrzezenia == ()
+
+
+def test_zaplanuj_zmiane_profilu_kod_w_wykazie_nazwa_niezgodna_ma_ostrzezenie(tmp_path, conn, kontekst):
+    """Ta sama logika musi działać przez `zaplanuj_zmiane_profilu`, nie
+    tylko przez `zapisz_profil_podatkowy` — oba wywołują wspólny
+    `_ostrzezenia_urzedu_profilu`."""
+    cfg = _cfg(tmp_path)
+    uslugi_podatki.zapisz_profil_podatkowy(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od_tekst="2026-01-01",
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="US Test",
+        adres_urzedu="ul. Testowa 1",
+    )
+
+    wynik = uslugi_podatki.zaplanuj_zmiane_profilu(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od_tekst="2026-09-01",
+        forma_opodatkowania="skala",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Zupełnie Inny Urząd",
+        adres_urzedu="ul. Testowa 1",
+    )
+
+    assert len(wynik.ostrzezenia) == 1
+    assert "0202" in wynik.ostrzezenia[0]
+    assert "URZĄD SKARBOWY W BOLESŁAWCU" in wynik.ostrzezenia[0]

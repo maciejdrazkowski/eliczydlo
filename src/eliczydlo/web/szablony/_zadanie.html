@@ -1,0 +1,10 @@
+{% if z %}
+<div class="zadanie"{% if not z.zakonczone %} hx-get="/zadania/{{ z.token }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+  <p>Zadanie <code>{{ z.rodzaj }}</code> zlecone {{ z.zlecono }}: <strong>{{ z.stan }}</strong></p>
+  {% if z.blad_zadania %}<p class="blad">{{ z.blad_zadania }}</p>{% endif %}
+  {% for linia in z.podsumowanie %}<p>{{ linia }}</p>{% endfor %}
+  {% if z.wynik %}<details><summary>Surowy wynik zadania</summary><pre>{{ z.wynik }}</pre></details>{% endif %}
+</div>
+{% else %}
+<div class="zadanie"><p class="blad">{{ blad }}</p></div>
+{% endif %}

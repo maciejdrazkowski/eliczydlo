@@ -1,0 +1,18 @@
+# Bez konwersji końców linii — nigdzie, w żadną stronę.
+#
+# Powód jest merytoryczny, nie estetyczny. To repozytorium opiera się na
+# bajt-w-bajt dwóch klas plików:
+#   * schemy XSD pobrane z crd.gov.pl / gov.pl — dokumenty urzędowe, mają
+#     leżeć dokładnie w takiej postaci, w jakiej wydał je organ;
+#   * złote pliki i deterministyczne eksporty (`src/tests/golden/`,
+#     `dane/eksport/`) — testy porównują je bajt w bajt, bo determinizm
+#     generatorów JPK i FA(3) jest wymaganiem, nie wygodą.
+#
+# `core.autocrlf=true` (domyślne na Windows) zamieniało LF na CRLF przy
+# każdym checkoucie i CRLF na LF przy commicie. Świeżo scalony złoty plik JPK_PKPiR miał CRLF, generator
+# produkuje LF, test determinizmu padał. Ten sam mechanizm zmieniał bajty
+# pobranej schemy `KodyKrajow_v13-0E.xsd` (40927 B z CRLF -> 39640 B z LF).
+#
+# `-text` wyłącza konwersję: git zapisuje i wydaje dokładnie te bajty,
+# które dostał.
+* -text

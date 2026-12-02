@@ -1,0 +1,216 @@
+# `gui`
+
+Aplikacja okienkowa (PySide6/Qt) — cienki klient nad tym samym rdzeniem domenowym co CLI (sekcja
+3 planu: żadna reguła księgowa nie mieszka tutaj). CLI zostaje w pełni
+funkcjonalne niezależnie od GUI.
+
+## Jak uruchomić
+
+**Skrót na Pulpicie** — `Księgowość kowalski.example.lnk`, utworzony (i odtwarzalny) przez:
+
+```powershell
+pwsh -File src\scripts\utworz_skrot_pulpit.ps1
+```
+
+Skrót woła `src\.venv\Scripts\pythonw.exe -m eliczydlo.gui` — **`pythonw`, nie `python`**, więc
+aplikacja startuje bez okna konsoli w tle. Działa niezależnie od katalogu, z którego zostanie
+kliknięty: interpreter jest wskazany ścieżką bezwzględną, a pakiet `eliczydlo` jest zainstalowany
+w tym `.venv` w trybie edytowalnym (`pip install -e src`), więc `-m eliczydlo.gui` znajduje moduł
+bez względu na cwd. `[Environment]::GetFolderPath("Desktop")` w skrypcie respektuje przeniesiony
+folder Pulpitu (przeniesiony, nie domyślny `C:\Users\<user>\Desktop`) — nie jest to
+zahardkodowane.
+
+Uruchomienie skryptu drugi raz **nadpisuje** istniejący skrót — przydatne, gdyby repozytorium albo
+`.venv` zostały przeniesione.
+
+Ikona skrótu to domyślna ikona `pythonw.exe` — świadomie, żeby nie dokładać zależności (własna
+ikona `.ico` wymagałaby narzędzia do konwersji obrazu, którego repo dziś nie ma).
+
+**Bez PyInstallera i bez pakowania do pojedynczego `.exe`** — na
+Windowsie ściąga to fałszywe alarmy antywirusowe i wymaga podpisu kodu, żeby ich uniknąć. Program
+działa na jednej maszynie i jednym koncie właściciela — skrót wystarcza.
+
+## Gdy aplikacja się nie uruchamia (albo wygląda, jakby się nie uruchomiła)
+
+`pythonw` nie ma konsoli — nic nie da się "zobaczyć" w oknie terminala, nawet gdyby coś poszło nie
+tak zanim jakiekolwiek okno zdążyło się pokazać. Dlatego **pierwsza rzecz**, jaką ten pakiet robi
+przy starcie (`gui/__main__.py` → `gui/aplikacja.py::uruchom()`), to skonfigurowanie logu
+plikowego z rotacją i instalacja `sys.excepthook` (`gui/logowanie.py`) — zanim zaimportowana
+zostanie choćby jedna linijka kodu domenowego.
+
+**Plik logu:** `<katalog_główny_repo>/dane/logi/gui.log` (z rotacją: do 5 kopii po 2 MB,
+`gui.log.1`…`gui.log.5`). Na tej maszynie:
+
+```
+<katalog-danych>\logi\gui.log
+```
+
+Jeżeli aplikacja uruchomiona ze zmienną środowiskową `ELICZYDLO_CONFIG` wskazującą inny
+`config.toml` (np. konfiguracja testowa) — log ląduje w `dane/logi` obok TEGO pliku config, nie w
+repozytorium (ta sama zasada pierwszeństwa co w `core.config.wczytaj()` — patrz docstring
+`logowanie.znajdz_katalog_logow`).
+
+**Co trafia do logu:**
+
+- Każdy nieobsłużony wyjątek w dowolnym miejscu aplikacji (`sys.excepthook`) — z pełnym
+  tracebackiem, poziom `CRITICAL`.
+- Awaria startu (baza uszkodzona/nieobecna, `config.toml` nieznaleziony) — te są ZŁAPANE przez
+  `WatekBazy`/`aplikacja.uruchom()` zanim trafią do `sys.excepthook`, więc logowane są jawnie w
+  `aplikacja._zaloguj_i_zbuduj_ekran_awaryjny()` (poziom `CRITICAL`), obok pokazania ekranu
+  awaryjnego z rozpoznaną przyczyną i krokami odtworzenia z `dane/eksport/`.
+
+Oba przypadki kończą się też oknem na ekranie (oknem błędu krytycznego albo ekranem awaryjnym z
+opisem przyczyny) — **log i okno idą razem**, nigdy samo jedno. To był świadomy warunek 
+dowód uruchomienia przez `pythonw` (z uszkodzoną bazą, z katalogu POZA repozytorium) musiał pokazać
+oba, zanim skrót został uznany za gotowy.
+
+**Jeżeli okno w ogóle się nie pojawia** (proces `pythonw.exe` widoczny w Menedżerze zadań, ale nic
+na ekranie): sprawdź `gui.log` — coś rzuciło wyjątkiem, zanim `QApplication` zdążył pokazać
+cokolwiek (np. sam import PySide6 się nie powiódł). Log i tak powstanie, bo `sys.excepthook` jest
+instalowany zaraz po utworzeniu `QApplication`, przed czymkolwiek domenowym.
+
+## Wzorzec błędów: `RouterBledow`
+
+`WatekBazy.blad` (`(id_polecenia, wyjątek)`) ma **dokładnie jednego** odbiorcę w
+całej aplikacji: `watek.router_bledow` (`router_bledow.py`), zbudowany i podłączony raz w
+`WatekBazy.__init__`. **Żaden ekran ani dialog nie łączy się z `watek.blad` bezpośrednio** —
+zamiast `watek.blad.connect(self._blad)` każdy ekran/dialog, który wysyła polecenie przez
+`watek.wykonaj(id, ...)`, rejestruje się jako jego właściciel:
+
+```python
+self._watek.wynik_gotowy.connect(self._wynik_gotowy)
+router = self._watek.router_bledow
+router.zarejestruj(_POL_MOJE_POLECENIE, self._blad)
+```
+
+**Dlaczego nie wystarczy, żeby każdy ekran sam filtrował `id_polecenia`:** to była pierwsza,
+"naiwna" naprawa błędu ("jeden błąd domenowy pokazywał cztery-pięć identycznych okien,
+bo `OknoGlowne`, `EkranSrodkiTrwale`, `EkranFakturyZakupu`, `EkranKontrahenci` i
+`KreatorFakturyDialog` łączyły się z `blad` naraz i bezwarunkowo"). Zdecentralizowane filtrowanie
+naprawia duplikaty, ale zamienia je w coś gorszego: błąd polecenia, którego akurat żaden żywy
+ekran nie rozpozna (literówka w `_POL_*`, ekran zamknięty zanim wynik wrócił, refaktor zapomniał
+dopisać filtr), **znika bez śladu**. Router rozwiązuje oba naraz:
+
+- **Jeden błąd = jedno okno.** Router woła WYŁĄCZNIE zarejestrowanego właściciela `id_polecenia`
+  — nigdy więcej niż jeden slot.
+- **Żaden błąd nie znika po cichu.** `OknoGlowne` (żyje przez cały czas działania aplikacji)
+  ustawia się jako odbiorca ostatniej instancji (`router.ustaw_domyslnego(self._blad)`) — każde
+  `id_polecenia` bez zarejestrowanego właściciela trafia tam, więc zawsze pokazuje się dokładnie
+  jedno okno, nawet dla błędu, którego nikt nie przewidział.
+- **Nie da się przypadkiem zdublować okna.** `zarejestruj()` dla `id_polecenia`, które już ma
+  właściciela, rzuca `ValueError` NATYCHMIAST (przy konstrukcji ekranu/`OknoGlowne`, czyli w
+  praktyce przy starcie aplikacji albo w pierwszym teście, który tę konstrukcję wykonuje) — nie
+  cicho nadpisuje poprzedniego właściciela. Dwa ekrany przez pomyłkę dzielące jedną stałą `_POL_*`
+  wywalają się głośno, zanim ktokolwiek zobaczy podwójne okno w produkcji.
+
+**Kiedy trzeba wyrejestrować:** ekran/dialog o życiu krótszym niż aplikacja (na razie wyłącznie
+`KreatorFakturyDialog`, otwierany i zamykany wielokrotnie w tej samej sesji z tymi samymi trzema
+stałymi `_POL_*`) MUSI wywołać `router.wyrejestruj(id_polecenia)` przy zamknięciu (`self.finished`
+w przypadku kreatora) — inaczej ponowne otwarcie rzuci `ValueError` przy próbie ponownej
+rejestracji tych samych id. Ekrany, które żyją tak długo jak `OknoGlowne` (wszystkie pozostałe —
+konstruowane raz, chowane/pokazywane przez `QStackedWidget`, nigdy nie niszczone), nie wyrejestrowują
+się nigdy.
+
+**Nowy ekran, który wysyła polecenie do `watek.wykonaj(id, ...)`, MUSI zarejestrować `id` w
+`router_bledow` w swoim konstruktorze** — inaczej błąd tego polecenia trafi do `OknoGlowne` jako
+odbiorcy ostatniej instancji zamiast do tego ekranu (nadal dokładnie jedno okno, ale bez lokalnej
+reakcji ekranu — np. odblokowania przycisku). Testy tego wzorca (trzy scenariusze: błąd na
+otwartym ekranie, błąd bez właściciela, błąd ekranu A gdy widoczny jest ekran B — w każdym
+dokładnie jedno okno, liczone przez podmianę `QMessageBox.exec`) — `src/tests/test_gui_router_bledow.py`.
+
+## Powłoka i podmiot: `kontekst_powloki`
+
+Program pracuje w imieniu podmiotu (`entity_id`, czyli NIP z `config.toml [firma] nip`).
+Podmiot jest dziś jeden, więc lista w nagłówku ma jedną pozycję — i to jest jedyna rzecz, która
+w niej dziś jest tymczasowa.
+
+**Zasada: nic w oknie nie odczytuje podmiotu z `cfg.firma_nip` na własną rękę.** Aktualny
+podmiot podaje `OknoGlowne.kontekst_powloki`. Powód jest wątkowy, nie estetyczny: `cfg.firma_nip`
+mówi, co stoi w pliku konfiguracji, a nie co użytkownik ma przed oczami w tej sekundzie — a te
+dwie rzeczy przestają być tym samym w chwili, w której da się przełączyć podmiot.
+
+**Zlecenia do wątku bazy wysyłaj przez `kontekst_powloki.wyslij(watek, id, polecenie, ...)`,
+nie przez `watek.wykonaj(...)`.** Różnica jest jedna: `wyslij` zapamiętuje rewizję kontekstu.
+Odbiorca odpowiedzi zaczyna od `if not self.kontekst_powloki.przyjmij(id_polecenia): return` i
+dzięki temu odpowiedź zlecona przed przełączeniem podmiotu nie wpada na ekran, który pokazuje
+już kogo innego. Bez tego program pokazałby liczby jednej firmy pod nazwą drugiej — Qt nie ma na
+to żadnego mechanizmu, bo `disconnect()` nie usuwa zdarzeń już stojących w kolejce wątku
+interfejsu (ten sam mechanizm opisuje `PomostZadan` w `src/tests/conftest.py`).
+
+`przyjmij()` **zużywa** jedną pozycję z kolejki zleceń danego `id_polecenia`, więc wołaj je
+dokładnie raz na jedną odebraną odpowiedź — nie dwa razy „dla pewności". Pod identyfikatorem
+leży kolejka rewizji, a nie jedna liczba, bo `id_polecenia` jest stałą (`"ksiega"`), a to samo
+polecenie potrafi być w locie dwa razy naraz: przełączenie podmiotu odświeża dane synchronicznie
+i zleca je ponownie, zanim poprzednia odpowiedź wróci.
+
+`RouterBledow` zostaje bez zmian i `id_polecenia` NIE niesie numeru rewizji — gdyby niósł, po
+pierwszym przełączeniu podmiotu żaden błąd nie trafiłby już do właściciela ekranu. Rewizja
+mieszka w mapie wewnątrz `KontekstPowloki`, nie w identyfikatorze.
+
+Komunikaty o pracy idą do JEDNEGO komponentu — `OknoGlowne._naglowek.status`
+(`powloka.StatusSynchronizacji`, cztery stany: bezczynny / pracuje / gotowe / błąd), nie do
+`statusBar()` i nie do własnego `QLabel` na ekranie.
+
+## Przemalowanie widgetu zależnego od zaznaczenia
+
+`QTableWidget`/`QComboBox` w Qt **nie emitują** `selectionChanged`/`currentIndexChanged`, gdy
+nowe zaznaczenie jest IDENTYCZNE ze starym — wywołanie `tabela.selectRow(0)` na wierszu, który
+już był zaznaczony (np. indeks 0 zostaje indeksem 0 po odświeżeniu tej samej listy), jest cichym
+no-opem, nie ponownym zdarzeniem. To sam Qt, nie błąd w tym repo — ale konsekwencja jest błędem,
+jeżeli ekran polega WYŁĄCZNIE na tym sygnale, żeby przemalować coś po zapisie do bazy.
+
+**Kiedy ta reguła ma zastosowanie.** Wyłącznie tam, gdzie zaznaczenie w jednej tabeli steruje
+ZAWARTOŚCIĄ innego widgetu (druga tabela, etykieta z tekstem zależnym od wybranego wiersza) — NIE
+tam, gdzie handler zaznaczenia wyłącznie przełącza `enabled` przycisku. Przełączenie `enabled` jest
+zawsze poprawne przy następnym wywołaniu niezależnie od tego, czy sygnał w międzyczasie się
+uruchomił, bo nie ma tam nic do "zdezaktualizowania" — samo `enabled` jest przeliczane na nowo z
+bieżącego zaznaczenia, nie cache'owane. Ryzykowna jest wyłącznie KASKADA: zaznacz wiersz w tabeli A
+→ auto-wypełnij tabelę/etykietę B treścią WYPROWADZONĄ z tego wiersza. Z ekranów
+dotyczy to dziś wyłącznie `gui/screens/profile_ubezpieczeniowe.py` (hierarchia osoba → okres →
+ulga) — pozostałe siedem sprawdzonych (Dokumenty, Bank, Kontrola, Wyliczenia,
+Wysyłki, Profile podatkowe, Kontrahenci, Zamknięcia) albo nie ma takiej kaskady wcale, albo
+kaskada steruje wyłącznie `enabled`, albo mutacja i zaznaczenie wzajemnie się wykluczają).
+
+**Objaw, po którym się to poznaje: zapis do bazy jest POPRAWNY, ale ekran pokazuje stan SPRZED
+zapisu — mimo że dane pod spodem już się zmieniły.** Nic nie wygląda na zepsute: nie ma wyjątku,
+nie ma czerwonego komunikatu, przycisk działa, okres/wiersz nadal jest zaznaczony. Właściciel
+dodający DRUGI okres/ulgę/pozycję TEJ SAMEJ, wciąż zaznaczonej encji zobaczy tabelę zależną taką,
+jaka była PRZED kliknięciem — dopóki nie zmieni zaznaczenia na coś innego i z powrotem, co
+wymusza pełne przeliczenie. Dowód od strony testu: sprawdzać stan WIDGETU po mutacji (`ekran.
+_tabela_x.rowCount()`), nie tylko stan BAZY przez osobne połączenie — test kończący się na
+asercji o bazie przepuściłby oba błędy znalezione w jako zielone.
+
+**Naprawa (patrz `gui/screens/profile_ubezpieczeniowe.py`, `_pokaz_dane`/`_wypelnij_okresy`/
+`_wypelnij_ulgi`):**
+
+1. Funkcja przemalowująca widget zależny (np. `_wypelnij_okresy(osoba, ...)`) ma być wołana
+   WPROST po każdym odświeżeniu danych z bazy — nigdy wyłącznie pośrednio, przez nadzieję, że
+   `selectRow()` wywoła sygnał.
+2. `_ustaw_zajety`/`_ustaw_stan_przyciskow` (wołane w `_wynik_gotowy` TUŻ PRZED przetworzeniem
+   świeżej odpowiedzi) ma przełączać WYŁĄCZNIE `enabled` przycisków — nigdy nie ma wołać
+   handlera, który przy okazji przemalowuje tabelę zależną z `self._profile`/`self._dane`, bo w
+   tym momencie te pola są jeszcze STARE. Zrobienie tego przedwcześnie kasuje zaznaczenie, które
+   właściwa funkcja odświeżająca miała za chwilę odtworzyć z NOWYCH danych.
+3. Jeżeli zaznaczenie ma przetrwać odświeżenie (żeby "Dodaj kolejny…" dla tej samej encji nie
+   wymagało ponownego klikania), przywracaj je PO id encji, nie po indeksie wiersza — kolejność
+   z zapytania SQL potrafi się zmienić między odświeżeniami.
+
+## Struktura modułu
+
+| Plik | Rola |
+|---|---|
+| `__main__.py` | Entrypoint `python -m eliczydlo.gui` / `pythonw.exe -m eliczydlo.gui` |
+| `aplikacja.py` | Bootstrap: log + excepthook, wczytanie configu, wątek bazy, okno główne/ekran awaryjny |
+| `logowanie.py` | Log plikowy z rotacją + `sys.excepthook` |
+| `dialogi.py` | Okna komunikatów — błąd domenowy i błąd krytyczny |
+| `ekran_awaryjny.py` | Ekran "baza niedostępna" z rozpoznaną przyczyną i krokami odtworzenia |
+| `watek_bazy.py` | Jedyny wątek dotykający bazy SQLite |
+| `router_bledow.py` | Jedyny odbiorca `watek_bazy.WatekBazy.blad` — patrz "Wzorzec błędów" wyżej |
+| `okno_glowne.py`, `pasek_srodowiska.py`, `stan_aplikacji.py` | Szkielet i nawigacja |
+| `styl.py` + `styl.qss` | Design system: `styl.py` trzyma WARTOŚCI tokenów, `.qss` — STRUKTURĘ arkusza. Jedyne miejsce, gdzie wolno napisać kolor |
+| `powloka.py` | Nagłówek: `WyborPodmiotu`, `StatusSynchronizacji`, `NaglowekAplikacji` |
+| `kontekst_powloki.py` | Aktualny podmiot + rewizja unieważniająca zaległe odpowiedzi — patrz "Powłoka i podmiot" wyżej |
+| `model_ksiegi.py` | Model tabeli księgi |
+| `dialogi_faktury.py`, `kreator_faktury.py`, `model_faktur.py`, `polecenia.py` | Ekran faktur sprzedaży |
+
+Test architektury (kierunek zależności `gui` → domena, nigdy odwrotnie) — patrz `src/tests/`.

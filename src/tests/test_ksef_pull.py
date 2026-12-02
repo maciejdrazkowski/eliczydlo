@@ -1,0 +1,729 @@
+"""Testy ksef.pull: idempotencja, kwarantanna XSD, ciągłość pobierania
+(HWM), eksport CSV — na zmockowanym transporcie httpx (żadnego
+prawdziwego ruchu; E2E prawdziwe w test_ksef_e2e.py)."""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import sqlite3
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import httpx
+import pytest
+
+from eliczydlo.core import config, db
+from eliczydlo.ksef import pull as ksef_pull
+
+
+def _pull(cfg, **kwargs):
+    """`ksef.pull.pull` dostaje połączenie od wołającego
+    test otwiera je tak jak klient: zmigrowana baza pod `cfg`."""
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        db.migruj(conn)
+        return ksef_pull.pull(cfg, conn, **kwargs)
+    finally:
+        conn.close()
+
+
+CONFIG_TOML = """
+[baza]
+migracja_przy_starcie = true
+
+[harmonogram]
+system = 'schtasks'
+
+[firma]
+nazwa = "test"
+nip = "1122003017"
+regon = "0"
+pkd = "0"
+
+[dzialalnosc]
+data_rozpoczecia = 2026-07-14
+pierwsza_sprzedaz_wystawiona = false
+model_sprzedazy = "B2B_B2G"
+
+[sciezki]
+baza_danych = "dane/eliczydlo.db"
+eksport = "dane/eksport"
+biezace = "20_BIEZACE"
+# BEZ "xsd": Konfiguracja.sciezka("xsd") ma domyślną wartość
+# (spakowany katalog schem) — ten sam katalog, wobec którego walidowała
+# kwarantanna XSD niżej, więc jawne podawanie było zbędne.
+
+[sekrety]
+zrodlo = 'dpapi'
+katalog = "C:\\\\brak-takiego-katalogu-testy"
+
+[ksef]
+srodowisko_domyslne = "test"
+
+[ksef.srodowiska.test]
+base_url = "https://mock-ksef-test/api/v2"
+
+[ksef.srodowiska.prod]
+base_url = "https://mock-ksef-prod/api/v2"
+"""
+
+FAKTURA_FA3_SZABLON = """<?xml version="1.0" encoding="UTF-8"?>
+<Faktura xmlns:etd="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/01/05/eD/DefinicjeTypy/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+xmlns="http://crd.gov.pl/wzor/2025/06/25/13775/">
+\t<Naglowek>
+\t\t<KodFormularza kodSystemowy="FA (3)" wersjaSchemy="1-0E">FA</KodFormularza>
+\t\t<WariantFormularza>3</WariantFormularza>
+\t\t<DataWytworzeniaFa>2026-08-01T00:00:00Z</DataWytworzeniaFa>
+\t\t<SystemInfo>TestSuite</SystemInfo>
+\t</Naglowek>
+\t<Podmiot1>
+\t\t<DaneIdentyfikacyjne>
+\t\t\t<NIP>{nip_sprzedawcy}</NIP>
+\t\t\t<Nazwa>Testowy Sprzedawca</Nazwa>
+\t\t</DaneIdentyfikacyjne>
+\t\t<Adres>
+\t\t\t<KodKraju>PL</KodKraju>
+\t\t\t<AdresL1>ul. Testowa 1</AdresL1>
+\t\t\t<AdresL2>00-001 Warszawa</AdresL2>
+\t\t</Adres>
+\t</Podmiot1>
+\t<Podmiot2>
+\t\t<DaneIdentyfikacyjne>
+\t\t\t<NIP>1122003017</NIP>
+\t\t\t<Nazwa>kowalski.example</Nazwa>
+\t\t</DaneIdentyfikacyjne>
+\t\t<Adres>
+\t\t\t<KodKraju>PL</KodKraju>
+\t\t\t<AdresL1>ul. Nabywcy 1</AdresL1>
+\t\t\t<AdresL2>00-002 Gdańsk</AdresL2>
+\t\t</Adres>
+\t\t<JST>2</JST>
+\t\t<GV>2</GV>
+\t</Podmiot2>
+\t<Fa>
+\t\t<KodWaluty>PLN</KodWaluty>
+\t\t<P_1>2026-08-01</P_1>
+\t\t<P_1M>Warszawa</P_1M>
+\t\t<P_2>{numer_faktury}</P_2>
+\t\t<P_13_1>100.00</P_13_1>
+\t\t<P_14_1>23.00</P_14_1>
+\t\t<P_15>123.00</P_15>
+\t\t<Adnotacje>
+\t\t\t<P_16>2</P_16>
+\t\t\t<P_17>2</P_17>
+\t\t\t<P_18>2</P_18>
+\t\t\t<P_18A>2</P_18A>
+\t\t\t<Zwolnienie>
+\t\t\t\t<P_19N>1</P_19N>
+\t\t\t</Zwolnienie>
+\t\t\t<NoweSrodkiTransportu>
+\t\t\t\t<P_22N>1</P_22N>
+\t\t\t</NoweSrodkiTransportu>
+\t\t\t<P_23>2</P_23>
+\t\t\t<PMarzy>
+\t\t\t\t<P_PMarzyN>1</P_PMarzyN>
+\t\t\t</PMarzy>
+\t\t</Adnotacje>
+\t\t<RodzajFaktury>VAT</RodzajFaktury>
+\t\t<FaWiersz>
+\t\t\t<NrWierszaFa>1</NrWierszaFa>
+\t\t\t<P_7>Usługa testowa</P_7>
+\t\t\t<P_8A>szt</P_8A>
+\t\t\t<P_8B>1.00</P_8B>
+\t\t\t<P_9A>100.00</P_9A>
+\t\t\t<P_11>100.00</P_11>
+\t\t\t<P_12>23</P_12>
+\t\t</FaWiersz>
+\t</Fa>
+</Faktura>
+"""
+
+XML_ZLAMANY = b"<?xml version='1.0'?><NieFaktura>brak wymaganych elementow</NieFaktura>"
+
+
+def _fa3_xml(nip_sprzedawcy: str, numer_faktury: str) -> bytes:
+    return FAKTURA_FA3_SZABLON.format(
+        nip_sprzedawcy=nip_sprzedawcy, numer_faktury=numer_faktury
+    ).encode("utf-8")
+
+
+def _meta(ksef_number: str, invoice_number: str, seller_nip: str, permanent_storage_date: str) -> dict:
+    return {
+        "ksefNumber": ksef_number,
+        "invoiceNumber": invoice_number,
+        "issueDate": "2026-08-01",
+        "invoicingDate": "2026-08-01T10:00:00+00:00",
+        "acquisitionDate": "2026-08-01T10:00:05+00:00",
+        "permanentStorageDate": permanent_storage_date,
+        "seller": {"nip": seller_nip, "name": "Testowy Sprzedawca"},
+        "buyer": {"identifier": {"type": "Nip", "value": "1122003017"}, "name": "kowalski.example"},
+        "netAmount": 100.0,
+        "vatAmount": 23.0,
+        "grossAmount": 123.0,
+        "currency": "PLN",
+        "invoicingMode": "Online",
+        "invoiceType": "Vat",
+    }
+
+
+@pytest.fixture(autouse=True)
+def _staly_zegar_pull(monkeypatch):
+    """„Teraz" pull-u przypięte do ustalonej chwili.
+
+    `pull` sprawdza zakres `[data_rozpoczecia albo HWM, teraz]` w oknach po
+    `_OKNO_MAX_DNI` (85) dni. Z prawdziwym zegarem liczba okien rośnie z
+    datą biegu: po 85 dniach od `data_rozpoczecia` zakres od niej
+    dzieli się na dwa okna i asercje o liczbie zapytań padały, choć program
+    liczył dobrze. Zegar tylko w module `ksef.pull` — certyfikat i tokeny
+    atrapy dalej liczą się od prawdziwego czasu."""
+
+    class _StalyZegar(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 8, 26, 12, 0, 0, tzinfo=timezone.utc).astimezone(tz)
+
+    monkeypatch.setattr(ksef_pull, "datetime", _StalyZegar)
+
+
+@pytest.fixture
+def cfg(tmp_path):
+    (tmp_path / "config.toml").write_text(CONFIG_TOML, encoding="utf-8")
+    return config.wczytaj(tmp_path)
+
+
+def _wygeneruj_p12(haslo: bytes | None):
+    """Duplikat `test_core_sekrety.py::_wygeneruj_p12` — czwarty plik,
+    czwarta warstwa (`ksef.pull`), własna mała kopia."""
+    from cryptography import x509 as _x509
+    from cryptography.hazmat.primitives import hashes as _hashes
+    from cryptography.hazmat.primitives import serialization as _serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa as _rsa
+    from cryptography.hazmat.primitives.serialization import pkcs12 as _pkcs12
+    from cryptography.x509.oid import NameOID as _NameOID
+
+    klucz = _rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    nazwa = _x509.Name([_x509.NameAttribute(_NameOID.COMMON_NAME, "Test")])
+    cert = (
+        _x509.CertificateBuilder()
+        .subject_name(nazwa)
+        .issuer_name(nazwa)
+        .public_key(klucz.public_key())
+        .serial_number(_x509.random_serial_number())
+        .not_valid_before(datetime.now(timezone.utc) - timedelta(days=1))
+        .not_valid_after(datetime.now(timezone.utc) + timedelta(days=1))
+        .sign(klucz, _hashes.SHA256())
+    )
+    return _pkcs12.serialize_key_and_certificates(
+        name=b"test",
+        key=klucz,
+        cert=cert,
+        cas=None,
+        encryption_algorithm=(
+            _serialization.BestAvailableEncryption(haslo) if haslo else _serialization.NoEncryption()
+        ),
+    )
+
+
+@pytest.fixture
+def cfg_z_jawnym_haslem_p12(tmp_path):
+    """Wariant `cfg` z PRAWDZIWYM katalogiem sekretów i realnym
+    `ksef-test.p12` zaszyfrowanym hasłem jawnym w `secrets.toml` — jedyny
+    sposób, żeby `pull` w ogóle dotarł do `core.sekrety.wczytaj_
+    certyfikat_ksef` (bez pliku pada na fallback self-signed)."""
+    sekrety_dir = tmp_path / "sekrety"
+    sekrety_dir.mkdir()
+    (sekrety_dir / "ksef-test.p12").write_bytes(_wygeneruj_p12(b"tajne-haslo"))
+    (sekrety_dir / "secrets.toml").write_text(
+        '[ksef]\nhaslo_p12_test = "tajne-haslo"\n', encoding="utf-8"
+    )
+    toml = f"""
+[baza]
+migracja_przy_starcie = true
+
+[harmonogram]
+system = 'schtasks'
+
+[firma]
+nazwa = "test"
+nip = "1122003017"
+regon = "0"
+pkd = "0"
+
+[dzialalnosc]
+data_rozpoczecia = 2026-07-14
+pierwsza_sprzedaz_wystawiona = false
+model_sprzedazy = "B2B_B2G"
+
+[sciezki]
+baza_danych = "dane/eliczydlo.db"
+eksport = "dane/eksport"
+biezace = "20_BIEZACE"
+
+[sekrety]
+zrodlo = 'dpapi'
+katalog = "{sekrety_dir.as_posix()}"
+
+[ksef]
+srodowisko_domyslne = "test"
+
+[ksef.srodowiska.test]
+base_url = "https://mock-ksef-test/api/v2"
+"""
+    (tmp_path / "config.toml").write_text(toml, encoding="utf-8")
+    return config.wczytaj(tmp_path)
+
+
+def _auth_handlers(request: httpx.Request) -> httpx.Response | None:
+    """Zwraca odpowiedź dla wywołań łańcucha auth, albo None, jeśli to
+    nie jest wywołanie auth (wołający obsługuje resztę)."""
+    przyszlosc = (datetime.now(timezone.utc) + timedelta(minutes=15)).isoformat()
+    if request.url.path.endswith("/auth/challenge"):
+        return httpx.Response(200, json={"challenge": "x", "timestamp": "2026-01-01T00:00:00Z"})
+    if request.url.path.endswith("/auth/xades-signature"):
+        return httpx.Response(
+            200, json={"referenceNumber": "REF-1", "authenticationToken": {"token": "auth-tok"}}
+        )
+    if request.url.path.endswith("/auth/REF-1"):
+        return httpx.Response(200, json={"status": {"code": 200}})
+    if request.url.path.endswith("/auth/token/redeem"):
+        return httpx.Response(
+            200,
+            json={
+                "accessToken": {"token": "access-tok", "validUntil": przyszlosc},
+                "refreshToken": {
+                    "token": "refresh-tok",
+                    "validUntil": (datetime.now(timezone.utc) + timedelta(days=7)).isoformat(),
+                },
+            },
+        )
+    return None
+
+
+@pytest.mark.parametrize(
+    "wartosc, oczekiwany",
+    [
+        (100.0, "100.00"),
+        (0.0, "0.00"),
+        (1234.5, "1234.50"),
+        (19.99, "19.99"),  # klasyczny artefakt IEEE-754 (19.9899999...) — bez drift
+        (1000.10, "1000.10"),
+    ],
+)
+def test_kwota_z_json_bez_dryfu_precyzji(wartosc: float, oczekiwany: str):
+    """`float` z `httpx.Response.json` musi wylądować
+    jako `Decimal` do grosza, bezstratnie — nigdy z artefaktem typu
+    "19.990000000000002" (patrz `ksef.pull._kwota_z_json`)."""
+    assert ksef_pull._kwota_z_json(wartosc) == oczekiwany
+
+
+def test_pull_pobiera_nowa_fakture_i_jest_idempotentny(cfg):
+    xml_bytes = _fa3_xml("1111111111", "FV/1/08/2026")
+    meta = _meta("1111111111-20260801-010080615740-A1", "FV/1/08/2026", "1111111111", "2026-08-02T00:00:00+00:00")
+
+    zapytania_metadanych = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal zapytania_metadanych
+        odp = _auth_handlers(request)
+        if odp is not None:
+            return odp
+        if request.url.path.endswith("/invoices/query/metadata"):
+            zapytania_metadanych += 1
+            return httpx.Response(
+                200,
+                json={"hasMore": False, "isTruncated": False, "permanentStorageHwmDate": "2026-08-02T00:00:00+00:00", "invoices": [meta]},
+            )
+        if request.url.path.endswith(f"/invoices/ksef/{meta['ksefNumber']}"):
+            hash_b64 = base64.b64encode(hashlib.sha256(xml_bytes).digest()).decode()
+            return httpx.Response(
+                200, content=xml_bytes, headers={"content-type": "application/xml", "x-ms-meta-hash": hash_b64}
+            )
+        raise AssertionError(f"nieoczekiwane wywołanie: {request.method} {request.url}")
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+
+    wynik1 = _pull(cfg, srodowisko="test", client=client)
+    assert wynik1.nowe == [meta["ksefNumber"]]
+    assert wynik1.kwarantanna == []
+    assert wynik1.juz_znane_pominiete == 0
+
+    sciezka_xml = cfg.katalog_glowny / "20_BIEZACE" / "2026" / "koszty" / f"{meta['ksefNumber']}.xml"
+    assert sciezka_xml.exists()
+    assert sciezka_xml.read_bytes() == xml_bytes
+
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    conn.row_factory = sqlite3.Row
+    row = conn.execute("SELECT * FROM faktura_zakupu WHERE nr_ksef = ?", (meta["ksefNumber"],)).fetchone()
+    assert row["status_walidacji_xsd"] == "ok"
+    assert row["hash_sha256_zgodny"] == 1
+    assert row["sprzedawca_nip"] == "1111111111"
+    # Netto/vat/brutto
+    # wchodzą tu jako `float` z `httpx.Response.json` (meta["netAmount"]
+    # itd.) — muszą wylądować w bazie jako TEXT/Decimal do grosza
+    # ("100.00", nie "100.0"), nie jako REAL.
+    typy = conn.execute(
+        "SELECT typeof(netto), typeof(vat), typeof(brutto) FROM faktura_zakupu WHERE nr_ksef = ?",
+        (meta["ksefNumber"],),
+    ).fetchone()
+    assert tuple(typy) == ("text", "text", "text")
+    assert (row["netto"], row["vat"], row["brutto"]) == ("100.00", "23.00", "123.00")
+
+    # Ta sama faktura ma równolegle wejść do rejestru dokumentów.
+    # Rejestr, który omija najczęstszą drogę wejścia dokumentu, nie
+    # wykryje duplikatu wtedy, kiedy to jedyny moment, gdy się to liczy:
+    # gdy ta sama faktura przyjdzie jeszcze raz PDF-em na maila.
+    dokument = conn.execute(
+        "SELECT * FROM dokument WHERE nr_ksef = ?", (meta["ksefNumber"],)
+    ).fetchone()
+    assert dokument is not None, "pobrana faktura nie trafiła do rejestru dokumentów"
+    assert dokument["encja_typ"] == "faktura_zakupu"
+    assert dokument["encja_id"] == row["id"]
+    assert dokument["zrodlo"] == "ksef"
+    assert dokument["rozmiar_bajtow"] == len(xml_bytes)
+    # Skrót LOKALNY, policzony z pliku — nie przepisany z nagłówka KSeF.
+    assert dokument["hash_sha256"] == base64.b64encode(
+        hashlib.sha256(xml_bytes).digest()
+    ).decode()
+    conn.close()
+
+    eksport_csv = cfg.sciezka("eksport") / "faktury-zakup.csv"
+    assert eksport_csv.exists()
+    assert meta["ksefNumber"] in eksport_csv.read_text(encoding="utf-8")
+
+    # Drugi pull: ta sama faktura NIE jest pobierana ponownie (idempotencja) —
+    # metadane query wciąż wywoływane (żeby zobaczyć co nowe), ale GET XML nie.
+    wynik2 = _pull(cfg, srodowisko="test", client=client)
+    assert wynik2.nowe == []
+    assert wynik2.juz_znane_pominiete == 1
+    assert zapytania_metadanych == 2  # jedno na pull
+
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    ile_dokumentow = conn.execute(
+        "SELECT count(*) FROM dokument WHERE nr_ksef = ?", (meta["ksefNumber"],)
+    ).fetchone()[0]
+    conn.close()
+    assert ile_dokumentow == 1, "drugi pull nie może dołożyć drugiego wiersza rejestru"
+
+
+def test_pull_niesie_ostrzezenie_bezpieczenstwa_z_sesji(cfg_z_jawnym_haslem_p12, capsys):
+    """: `uwierzytelnij` w `pull` biegnie RAZ, przed pętlą po
+    oknach czasowych — ostrzeżenie o haśle `.p12` jawnym tekstem musi
+    dotrzeć do wołającego przez `WynikPull.ostrzezenia_bezpieczenstwa`,
+    nie `print` (bliźniak / tej samej rodziny co test_ksef_
+    dosylka.py::test_dosylka_niesie_ostrzezenie_bezpieczenstwa_na_
+    pierwszej_pozycji — tu nie ma listy do rozdzielania, `WynikPull`
+    jest jeden na całe wywołanie)."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        odp = _auth_handlers(request)
+        if odp is not None:
+            return odp
+        if request.url.path.endswith("/invoices/query/metadata"):
+            return httpx.Response(
+                200,
+                json={"hasMore": False, "isTruncated": False, "permanentStorageHwmDate": None, "invoices": []},
+            )
+        raise AssertionError(f"nieoczekiwane wywołanie: {request.method} {request.url}")
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+
+    wynik = _pull(cfg_z_jawnym_haslem_p12, srodowisko="test", client=client)
+
+    assert wynik.ostrzezenia_bezpieczenstwa
+    assert len(wynik.ostrzezenia_bezpieczenstwa) == 1
+    ostrzezenie = wynik.ostrzezenia_bezpieczenstwa[0]
+    assert "jawnym tekstem" in ostrzezenie
+    assert "tajne-haslo" not in ostrzezenie
+    assert capsys.readouterr().out == ""
+
+
+def test_pull_niezgodna_ze_schema_trafia_do_kwarantanny_nie_przerywa(cfg):
+    meta_zla = _meta("2222222222-20260801-010080615740-B2", "FV/ZLA", "2222222222", "2026-08-02T00:00:00+00:00")
+    xml_dobrej = _fa3_xml("3333333333", "FV/DOBRA")
+    meta_dobra = _meta("3333333333-20260801-010080615740-C3", "FV/DOBRA", "3333333333", "2026-08-02T00:00:00+00:00")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        odp = _auth_handlers(request)
+        if odp is not None:
+            return odp
+        if request.url.path.endswith("/invoices/query/metadata"):
+            return httpx.Response(
+                200,
+                json={"hasMore": False, "isTruncated": False, "permanentStorageHwmDate": None, "invoices": [meta_zla, meta_dobra]},
+            )
+        if request.url.path.endswith(f"/invoices/ksef/{meta_zla['ksefNumber']}"):
+            return httpx.Response(200, content=XML_ZLAMANY, headers={"content-type": "application/xml"})
+        if request.url.path.endswith(f"/invoices/ksef/{meta_dobra['ksefNumber']}"):
+            return httpx.Response(200, content=xml_dobrej, headers={"content-type": "application/xml"})
+        raise AssertionError(request.url)
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    wynik = _pull(cfg, srodowisko="test", client=client)
+
+    assert wynik.kwarantanna == [meta_zla["ksefNumber"]]
+    assert wynik.nowe == [meta_dobra["ksefNumber"]]  # zła faktura nie zablokowała dobrej
+
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    conn.row_factory = sqlite3.Row
+    zla = conn.execute(
+        "SELECT status_walidacji_xsd, bledy_walidacji_xsd FROM faktura_zakupu WHERE nr_ksef = ?",
+        (meta_zla["ksefNumber"],),
+    ).fetchone()
+    assert zla["status_walidacji_xsd"] == "blad"
+    assert zla["bledy_walidacji_xsd"]  # niepuste — jest co raportować
+    conn.close()
+
+    # oryginał zapisany mimo błędu walidacji — dowód nienaruszony
+    sciezka = cfg.katalog_glowny / "20_BIEZACE" / "2026" / "koszty" / f"{meta_zla['ksefNumber']}.xml"
+    assert sciezka.read_bytes() == XML_ZLAMANY
+
+
+def test_pull_zapisuje_i_wznawia_od_punktu_ciaglosci(cfg):
+    """Drugi pull startuje od `permanentStorageHwmDate` zapisanego przy
+    pierwszym, nie od `data_rozpoczecia` z configu."""
+    okna_od: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        odp = _auth_handlers(request)
+        if odp is not None:
+            return odp
+        if request.url.path.endswith("/invoices/query/metadata"):
+            import json
+
+            body = json.loads(request.content)
+            okna_od.append(body["dateRange"]["from"])
+            return httpx.Response(
+                200,
+                json={"hasMore": False, "isTruncated": False, "permanentStorageHwmDate": "2026-08-10T00:00:00+00:00", "invoices": []},
+            )
+        raise AssertionError(request.url)
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    _pull(cfg, srodowisko="test", client=client)
+    _pull(cfg, srodowisko="test", client=client)
+
+    assert len(okna_od) == 2
+    assert okna_od[0].startswith("2026-07-14")  # data_rozpoczecia z configu
+    assert okna_od[1].startswith("2026-08-10")  # HWM zapisany po pierwszym pull-u
+
+
+def test_pull_scala_faktury_z_wielu_stron_odpowiedzi(cfg):
+    """`hasMore` przy zapytaniu o metadane: KSeF potrafi zwrócić więcej
+    faktur niż mieści jedna strona (`_STRONA_ROZMIAR`). Pull musi przejść
+    WSZYSTKIE strony jednego okna, nie tylko pierwszą — inaczej faktura
+    widoczna dopiero na drugiej stronie zostałaby po cichu pominięta w
+    tym przebiegu (i to bez błędu — `wynik.nowe` po prostu byłby krótszy,
+    niż powinien)."""
+    xml_a = _fa3_xml("1111111111", "FV/A/08/2026")
+    meta_a = _meta("1111111111-20260801-010080615740-A1", "FV/A/08/2026", "1111111111", "2026-08-02T00:00:00+00:00")
+    xml_b = _fa3_xml("2222222222", "FV/B/08/2026")
+    meta_b = _meta("2222222222-20260801-010080615740-B2", "FV/B/08/2026", "2222222222", "2026-08-03T00:00:00+00:00")
+
+    oglądane_offsety: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        odp = _auth_handlers(request)
+        if odp is not None:
+            return odp
+        if request.url.path.endswith("/invoices/query/metadata"):
+            offset = int(request.url.params["pageOffset"])
+            oglądane_offsety.append(offset)
+            if offset == 0:
+                # Strona 1: jedna faktura, `hasMore=True` — jest jeszcze
+                # druga strona do pobrania w TYM SAMYM oknie.
+                return httpx.Response(
+                    200,
+                    json={
+                        "hasMore": True,
+                        "isTruncated": False,
+                        "permanentStorageHwmDate": "2026-08-02T00:00:00+00:00",
+                        "invoices": [meta_a],
+                    },
+                )
+            return httpx.Response(
+                200,
+                json={
+                    "hasMore": False,
+                    "isTruncated": False,
+                    "permanentStorageHwmDate": "2026-08-03T00:00:00+00:00",
+                    "invoices": [meta_b],
+                },
+            )
+        if request.url.path.endswith(f"/invoices/ksef/{meta_a['ksefNumber']}"):
+            return httpx.Response(200, content=xml_a, headers={"content-type": "application/xml"})
+        if request.url.path.endswith(f"/invoices/ksef/{meta_b['ksefNumber']}"):
+            return httpx.Response(200, content=xml_b, headers={"content-type": "application/xml"})
+        raise AssertionError(f"nieoczekiwane wywołanie: {request.method} {request.url}")
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    wynik = _pull(cfg, srodowisko="test", client=client)
+
+    assert oglądane_offsety == [0, 1], "druga strona nie została w ogóle poproszona"
+    assert sorted(wynik.nowe) == sorted([meta_a["ksefNumber"], meta_b["ksefNumber"]])
+    assert wynik.kwarantanna == []
+
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    conn.row_factory = sqlite3.Row
+    zapisane = conn.execute(
+        "SELECT nr_ksef FROM faktura_zakupu ORDER BY nr_ksef"
+    ).fetchall()
+    conn.close()
+    assert {w["nr_ksef"] for w in zapisane} == {meta_a["ksefNumber"], meta_b["ksefNumber"]}
+
+    # Punkt ciągłości na następny pull to HWM z OSTATNIEJ strony
+    # (`hasMore=False`), nie z pierwszej — inaczej kolejny pull cofnąłby
+    # się i pobierał drugą stronę od nowa.
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    conn.row_factory = sqlite3.Row
+    stan = conn.execute(
+        "SELECT ostatnia_data_do FROM ksef_stan_pobierania WHERE srodowisko = 'test'"
+    ).fetchone()
+    conn.close()
+    assert stan["ostatnia_data_do"].startswith("2026-08-03")
+
+
+def test_pull_od_daty_nadpisuje_punkt_ciaglosci(cfg):
+    zapytane_od = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        odp = _auth_handlers(request)
+        if odp is not None:
+            return odp
+        if request.url.path.endswith("/invoices/query/metadata"):
+            import json
+
+            zapytane_od.append(json.loads(request.content)["dateRange"]["from"])
+            return httpx.Response(200, json={"hasMore": False, "isTruncated": False, "invoices": []})
+        raise AssertionError(request.url)
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    from datetime import date
+
+    _pull(cfg, srodowisko="test", od_daty=date(2026, 8, 1), client=client)
+    assert zapytane_od[0].startswith("2026-08-01")
+
+
+def test_eksport_csv_ma_sciezke_wzgledna_nie_dyskowa(cfg):
+    r"""CSV idzie do gita, więc `sciezka_xml` nie może nieść układu dysku.
+
+    Regresja: `dane/eksport/faktury-zakup.csv` był jedynym
+    z pięciu eksportów, który zawierał ścieżkę bezwzględną
+. Docstring
+    `eksportuj_csv` obiecywał zrzut deterministyczny, a ta jedna kolumna
+    tę obietnicę łamała: ten sam stan bazy dawał na innej maszynie inny
+    plik. W BAZIE ścieżka bezwzględna zostaje — `faktury.odtworz` po niej
+    czyta — więc test pilnuje granicy: baza bezwzględna, eksport względny.
+    """
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    # Te testy nie wołają `pull`, a to on zwykle stawia schemat.
+    db.migruj(conn)
+    sciezka_bezwzgledna = (
+        cfg.sciezka("biezace") / "2026" / "koszty" / "TEST-1.xml"
+    )
+    conn.execute(
+        """
+        INSERT INTO faktura_zakupu
+            (nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa,
+             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+             data_trwalego_zapisu,
+             netto, vat, brutto, waluta, status_walidacji_xsd,
+             status_ksiegowania, sciezka_xml)
+        VALUES ('TEST-1', 'FV/1', '1122003069', 'Dostawca',
+                '2026-08-01', '2026-08-01T09:00:00Z',
+                '2026-08-01T10:00:00Z', '2026-08-01T10:00:01Z',
+                '100.00', '23.00', '123.00', 'PLN', 'ok',
+                'niezaksiegowana', ?)
+        """,
+        (str(sciezka_bezwzgledna),),
+    )
+    conn.commit()
+
+    sciezka_csv = ksef_pull.eksportuj_csv(cfg, conn)
+    conn.close()
+
+    tresc = sciezka_csv.read_text(encoding="utf-8")
+    assert "20_BIEZACE/2026/koszty/TEST-1.xml" in tresc
+    assert str(cfg.katalog_glowny) not in tresc, (
+        "eksport wyniósł do gita katalog główny tej maszyny"
+    )
+
+
+def test_eksport_csv_zostawia_sciezke_spoza_katalogu_glownego(cfg, tmp_path):
+    """Plik spoza drzewa projektu nie wywraca całego zrzutu.
+
+    `relative_to` rzuca wtedy `ValueError`. Wybór jest świadomy: taka
+    faktura ma być WIDOCZNA w eksporcie ze swoją prawdziwą ścieżką, a nie
+    przemilczana ani zamieniona w wyjątek, który zabiera pozostałe
+    wiersze."""
+    # NAPRAWDĘ poza katalogiem głównym: `cfg` stoi na `tmp_path`, więc
+    # `tmp_path / cokolwiek` byłoby wewnątrz drzewa i test niczego by
+    # nie dowiódł — sprawdzałby gałąź `relative_to`, nie fallback.
+    obca = tmp_path.parent / f"poza-{tmp_path.name}" / "OBCA-1.xml"
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    db.migruj(conn)
+    conn.execute(
+        """
+        INSERT INTO faktura_zakupu
+            (nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa,
+             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+             data_trwalego_zapisu,
+             netto, vat, brutto, waluta, status_walidacji_xsd,
+             status_ksiegowania, sciezka_xml)
+        VALUES ('OBCA-1', 'FV/2', '1122003069', 'Dostawca',
+                '2026-08-01', '2026-08-01T09:00:00Z',
+                '2026-08-01T10:00:00Z', '2026-08-01T10:00:02Z',
+                '100.00', '23.00', '123.00', 'PLN', 'ok',
+                'niezaksiegowana', ?)
+        """,
+        (str(obca),),
+    )
+    conn.commit()
+
+    sciezka_csv = ksef_pull.eksportuj_csv(cfg, conn)
+    conn.close()
+
+    assert str(obca) in sciezka_csv.read_text(encoding="utf-8")
+
+
+def test_eksport_csv_dziala_przy_wzglednym_katalogu_glownym(tmp_path, monkeypatch):
+    r"""Korzeń podany względnie (`config.wczytaj(Path(".."))`) też ma dać
+    ścieżkę względną w CSV.
+
+    Regresja złapana dopiero na prawdziwym uruchomieniu:
+    `cfg.katalog_glowny` był wtedy dosłownym `..`, `relative_to` nie
+    dopasowało absolutnej ścieżki z bazy, fallback zwrócił pełne
+    `E:\...` i CSV wyszedł taki sam jak przed poprawką. Pozostałe testy
+    tego nie widzą, bo `tmp_path` jest zawsze absolutny — dlatego ten
+    jeden świadomie wchodzi do katalogu przez ścieżkę względną."""
+    (tmp_path / "config.toml").write_text(CONFIG_TOML, encoding="utf-8")
+    monkeypatch.chdir(tmp_path / "..")
+    cfg_wzgledny = config.wczytaj(Path(tmp_path.name))
+
+    conn = db.polacz(cfg_wzgledny.sciezka("baza_danych"))
+    db.migruj(conn)
+    sciezka = cfg_wzgledny.sciezka("biezace") / "2026" / "koszty" / "WZGL-1.xml"
+    conn.execute(
+        """
+        INSERT INTO faktura_zakupu
+            (nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa,
+             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+             data_trwalego_zapisu,
+             netto, vat, brutto, waluta, status_walidacji_xsd,
+             status_ksiegowania, sciezka_xml)
+        VALUES ('WZGL-1', 'FV/3', '1122003069', 'Dostawca',
+                '2026-08-01', '2026-08-01T09:00:00Z',
+                '2026-08-01T10:00:00Z', '2026-08-01T10:00:03Z',
+                '100.00', '23.00', '123.00', 'PLN', 'ok',
+                'niezaksiegowana', ?)
+        """,
+        (str(sciezka.resolve()),),
+    )
+    conn.commit()
+
+    sciezka_csv = ksef_pull.eksportuj_csv(cfg_wzgledny, conn)
+    conn.close()
+
+    tresc = sciezka_csv.read_text(encoding="utf-8")
+    assert "20_BIEZACE/2026/koszty/WZGL-1.xml" in tresc
+    assert str(tmp_path.resolve()) not in tresc

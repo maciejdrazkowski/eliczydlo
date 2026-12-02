@@ -1,0 +1,546 @@
+"""Profil podatkowy — stan podatnika w czasie (ekran 21 kartotek,
+migracja `0026_kartoteki_i_historie.sql`, tabela `profil_podatkowy`).
+
+## To NIE jest silnik — ale silnik już go czyta, ostrożnie przeczytaj to zdanie
+
+Sprawdzone: ten akapit i docstring `obowiazujacy` niżej
+opisywały stan SPRZED — silnik dziś ten profil CZYTA, nie zgaduje.
+`podatki/deklaracja.py::forma_na_dzien` (jedyne miejsce tamtego modułu
+rozstrzygające formę, patrz jej docstring) woła `obowiazujacy` wprost,
+a przez nią `wylicz_narastajaco`/`skladka_za_miesiac_wg_profilu` liczą
+zaliczkę PIT i składkę zdrowotną MIESIĘCZNĄ wzorem właściwym zapisanej
+formie — liniowym ALBO skali, nie zawsze liniowym. `podatki/
+obliczenia.py` niesie formuły OBU form (dodał skalę obok liniowego)
+i samo nie zakłada żadnej — wybiera ją wołający. `podatki/
+pit36l_roczny.py` naprawdę liczy wyłącznie liniowca, ale to nie jest
+zaniedbanie: to cały zakres tego modułu z definicji nazwy (odpowiednik
+dla skali to `podatki/pit36_roczny.py`, osobny plik, od). `podatki/
+skladka_roczna.py` sprawdza formę WPROST (`formy_wystepujace`) i
+odmawia dla roku obejmującego cokolwiek poza liniowym, zamiast po cichu
+założyć — to jest świadoma odmowa, nie zgadywanie.
+
+Zostaje jedna rzecz NAPRAWDĘ nierozstrzygnięta, i to jest dziś jedyny
+powód, dla którego ten moduł ostrzega ekran, który go czyta: zapisanie
+profilu nie jest potwierdzeniem, że wybrana forma jest w ogóle
+SKUTECZNIE wybrana („czy podatek liniowy jest w
+ogóle skutecznie wybrany" — oznaczone jako blokujące twardo,
+„nieustalone, nie wolno zakładać"; dokument w ręku: oświadczenie w
+CEIDG). To jest — nie coś, co ten moduł, ani silnik,
+który go dziś czyta, umie albo próbuje rozstrzygnąć.
+
+Ten moduł zapisuje i odczytuje to, co podatnik ZADEKLAROWAŁ. Ekran
+korzystający z niego MUSI mimo to pokazać zastrzeżenie wprost —
+patrz `uslugi/podatki.py::OSTRZEZENIE_PROFIL_NIE_STERUJE_SILNIKIEM` (ta
+sama kartoteka, ten sam ekran) — inaczej kartoteka „PIT skala
+podatkowa" obok POPRAWNIE policzonej zaliczki skali wyglądałaby jak coś
+więcej niż zapis deklaracji, którym naprawdę jest.
+
+## Effective dating — ten sam rozjazd, który już raz wywrócił dwie funkcje
+
+`obowiazuje_do IS NULL` w tabeli znaczy „obowiązuje nadal" — profil
+NALEŻY do każdego dnia od `obowiazuje_od` w przód, nigdy „nie ten
+okres". Każde porównanie z tą kolumną idzie przez
+`COALESCE(obowiazuje_do, '9999-12-31')`, dokładnie jak w wyzwalaczach
+nakładania (migracja 0026) i jak w `uslugi.rozliczenie._nalezy_do_okresu`.
+
+## Blokady mieszkają w schemacie, nie tutaj
+
+Nakładanie się okresów (`trg_profil_podatkowy_nakladanie_insert/_update`),
+brak dwóch profili zaczynających się tego samego dnia
+(`uq_profil_podatkowy_od`) i najwyżej jeden otwarty profil
+(`uq_profil_podatkowy_otwarty`) pilnuje baza. Ten moduł ich NIE powiela w
+Pythonie — łapie `sqlite3.IntegrityError` z sygnaturą wyzwalacza i
+zamienia na czytelny wyjątek domenowy, tak samo jak `ksef.proba
+.otworz_probe` robi to dla `uq_proba_wysylki_ksef_otwarta`."""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass
+from datetime import date, timedelta
+
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.db import wymagany_lastrowid
+from eliczydlo.core.transakcja import transakcja
+
+FORMY_OPODATKOWANIA: tuple[str, ...] = ("liniowy", "skala", "ryczalt")
+STATUSY_VAT: tuple[str, ...] = ("czynny", "zwolniony", "niezarejestrowany")
+CZESTOTLIWOSCI_JPK: tuple[str, ...] = ("miesieczna", "kwartalna")
+
+#: Fragment obu komunikatów `RAISE(ABORT, ...)` wyzwalaczy nakładania
+#: (`trg_profil_podatkowy_nakladanie_insert`/`_update`, migracja 0026) —
+#: zmierzone bezpośrednio na tym stosie (SQLite 3.50, `sqlite3.IntegrityError`
+#: z triggera niesie treść `RAISE`, nie generyczny „constraint failed").
+#: Rozpoznawanie po TREŚCI, nie po nazwie wyzwalacza, bo `IntegrityError`
+#: żadnej nazwy nie podaje.
+_PODPIS_NAKLADANIE = "nachodzi na istniejący profil"
+
+
+class NieprawidlowyProfilError(ValueError):
+    """Dane profilu się nie zgadzają — komunikat pod odbiorcę w oknie,
+    zanim cokolwiek trafi do bazy."""
+
+
+class NakladanieOkresowProfiluError(RuntimeError):
+    """Nowy albo zmieniony okres profilu nachodzi na inny profil —
+    tłumaczenie `sqlite3.IntegrityError` z wyzwalacza bazy
+    (`trg_profil_podatkowy_nakladanie_*`) na czytelny wyjątek domenowy."""
+
+
+class BrakProfiluError(RuntimeError):
+    """Żaden profil podatkowy nie obejmuje żądanego dnia.
+
+    To NIE jest błąd techniczny — znaczy, że program nie zna formy
+    opodatkowania ani statusu VAT na ten dzień i odmawia zamiast zgadywać,
+    tak samo jak `podatki.rejestr_regul.BrakRegulyError` dla stawek."""
+
+
+@dataclass(frozen=True)
+class ProfilPodatkowy:
+    id: int
+    obowiazuje_od: date
+    #: `None` = obowiązuje nadal — patrz docstring modułu.
+    obowiazuje_do: date | None
+    forma_opodatkowania: str
+    status_vat: str
+    czestotliwosc_jpk: str
+    kod_urzedu_skarbowego: str
+    nazwa_urzedu: str
+    adres_urzedu: str
+    nip_urzedu: str | None
+
+    def obowiazuje(self, dzien: date) -> bool:
+        if dzien < self.obowiazuje_od:
+            return False
+        return self.obowiazuje_do is None or dzien <= self.obowiazuje_do
+
+    @property
+    def biezacy(self) -> bool:
+        """`True`, gdy profil jest OTWARTY (`obowiazuje_do IS NULL`) —
+        nie: „obejmuje dzisiaj". Baza dopuszcza najwyżej jeden taki
+        wiersz (`uq_profil_podatkowy_otwarty`), więc to pytanie ma zawsze
+        jednoznaczną odpowiedź."""
+        return self.obowiazuje_do is None
+
+
+def _z_wiersza(r: sqlite3.Row) -> ProfilPodatkowy:
+    return ProfilPodatkowy(
+        id=int(r["id"]),
+        obowiazuje_od=date.fromisoformat(r["obowiazuje_od"]),
+        obowiazuje_do=date.fromisoformat(r["obowiazuje_do"]) if r["obowiazuje_do"] else None,
+        forma_opodatkowania=r["forma_opodatkowania"],
+        status_vat=r["status_vat"],
+        czestotliwosc_jpk=r["czestotliwosc_jpk"],
+        kod_urzedu_skarbowego=r["kod_urzedu_skarbowego"],
+        nazwa_urzedu=r["nazwa_urzedu"],
+        adres_urzedu=r["adres_urzedu"],
+        nip_urzedu=r["nip_urzedu"],
+    )
+
+
+def _sprawdz_pola(
+    *,
+    forma_opodatkowania: str,
+    status_vat: str,
+    czestotliwosc_jpk: str,
+    kod_urzedu_skarbowego: str,
+    nazwa_urzedu: str,
+    adres_urzedu: str,
+) -> None:
+    if forma_opodatkowania not in FORMY_OPODATKOWANIA:
+        raise NieprawidlowyProfilError(
+            f"Forma opodatkowania „{forma_opodatkowania}” jest nieznana. Dopuszczalne: "
+            + ", ".join(FORMY_OPODATKOWANIA) + "."
+        )
+    if status_vat not in STATUSY_VAT:
+        raise NieprawidlowyProfilError(
+            f"Status VAT „{status_vat}” jest nieznany. Dopuszczalne: "
+            + ", ".join(STATUSY_VAT) + "."
+        )
+    if czestotliwosc_jpk not in CZESTOTLIWOSCI_JPK:
+        raise NieprawidlowyProfilError(
+            f"Częstotliwość JPK „{czestotliwosc_jpk}” jest nieznana. Dopuszczalne: "
+            + ", ".join(CZESTOTLIWOSCI_JPK) + "."
+        )
+    if not kod_urzedu_skarbowego.strip():
+        raise NieprawidlowyProfilError("Kod urzędu skarbowego nie może być pusty.")
+    if not nazwa_urzedu.strip():
+        raise NieprawidlowyProfilError("Nazwa urzędu skarbowego nie może być pusta.")
+    if not adres_urzedu.strip():
+        raise NieprawidlowyProfilError("Adres urzędu skarbowego nie może być pusty.")
+
+
+def _wstaw(
+    conn: sqlite3.Connection,
+    *,
+    obowiazuje_od: date,
+    obowiazuje_do: date | None,
+    forma_opodatkowania: str,
+    status_vat: str,
+    czestotliwosc_jpk: str,
+    kod_urzedu_skarbowego: str,
+    nazwa_urzedu: str,
+    adres_urzedu: str,
+    nip_urzedu: str | None,
+) -> int:
+    """INSERT jednego profilu — bez otwierania własnej transakcji, bo
+    wołający czasem musi połączyć go z
+    wcześniejszym `UPDATE` w jednym bloku."""
+    _sprawdz_pola(
+        forma_opodatkowania=forma_opodatkowania,
+        status_vat=status_vat,
+        czestotliwosc_jpk=czestotliwosc_jpk,
+        kod_urzedu_skarbowego=kod_urzedu_skarbowego,
+        nazwa_urzedu=nazwa_urzedu,
+        adres_urzedu=adres_urzedu,
+    )
+    if obowiazuje_do is not None and obowiazuje_do < obowiazuje_od:
+        raise NieprawidlowyProfilError(
+            f"Data końca {obowiazuje_do.isoformat()} jest wcześniejsza niż data "
+            f"początku {obowiazuje_od.isoformat()}."
+        )
+    try:
+        kursor = conn.execute(
+            "INSERT INTO profil_podatkowy "
+            "(obowiazuje_od, obowiazuje_do, forma_opodatkowania, status_vat, "
+            "czestotliwosc_jpk, kod_urzedu_skarbowego, nazwa_urzedu, adres_urzedu, "
+            "nip_urzedu) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                obowiazuje_od.isoformat(),
+                obowiazuje_do.isoformat() if obowiazuje_do else None,
+                forma_opodatkowania,
+                status_vat,
+                czestotliwosc_jpk,
+                kod_urzedu_skarbowego.strip(),
+                nazwa_urzedu.strip(),
+                adres_urzedu.strip(),
+                (nip_urzedu or "").strip() or None,
+            ),
+        )
+    except sqlite3.IntegrityError as kolizja:
+        if _PODPIS_NAKLADANIE not in str(kolizja):
+            raise
+        raise NakladanieOkresowProfiluError(str(kolizja)) from kolizja
+    return wymagany_lastrowid(kursor)
+
+
+def zapisz(
+    conn: sqlite3.Connection,
+    *,
+    obowiazuje_od: date,
+    obowiazuje_do: date | None = None,
+    forma_opodatkowania: str,
+    status_vat: str,
+    czestotliwosc_jpk: str,
+    kod_urzedu_skarbowego: str,
+    nazwa_urzedu: str,
+    adres_urzedu: str,
+    nip_urzedu: str | None = None,
+) -> int:
+    """Zapisuje jeden profil podatkowy i zwraca jego `id`.
+
+    Nie sprawdza, czy istnieje już otwarty profil — jeżeli tak, baza
+    odmówi przez `uq_profil_podatkowy_otwarty` (nakładanie z otwartym
+    profilem trafia zresztą już w wyzwalacz `trg_..._nakladanie_insert`,
+    bo dwa otwarte okresy zawsze się nakładają). Do zamykania bieżącego i
+    otwierania nowego jedną operacją służy `zaplanuj_zmiane`."""
+    with transakcja(conn):
+        return _wstaw(
+            conn,
+            obowiazuje_od=obowiazuje_od,
+            obowiazuje_do=obowiazuje_do,
+            forma_opodatkowania=forma_opodatkowania,
+            status_vat=status_vat,
+            czestotliwosc_jpk=czestotliwosc_jpk,
+            kod_urzedu_skarbowego=kod_urzedu_skarbowego,
+            nazwa_urzedu=nazwa_urzedu,
+            adres_urzedu=adres_urzedu,
+            nip_urzedu=nip_urzedu,
+        )
+
+
+def zaplanuj_zmiane(
+    conn: sqlite3.Connection,
+    *,
+    obowiazuje_od: date,
+    forma_opodatkowania: str,
+    status_vat: str,
+    czestotliwosc_jpk: str,
+    kod_urzedu_skarbowego: str,
+    nazwa_urzedu: str,
+    adres_urzedu: str,
+    nip_urzedu: str | None = None,
+) -> int:
+    """Domyka bieżący OTWARTY profil dniem POPRZEDZAJĄCYM `obowiazuje_od`
+    i zakłada nowy, otwarty — jedna operacja, jedna transakcja (`core
+    .transakcja` zagnieżdża się przez `SAVEPOINT`, więc `_wstaw` niżej
+    dzieli blok z `UPDATE`).
+
+    Gdy nie ma dziś żadnego otwartego profilu, po prostu zakłada nowy —
+    „zaplanuj zmianę" bez czego zmienić jest zwykłym założeniem
+    pierwszego profilu.
+
+    Nie przelicza wstecz zamkniętych okresów i nie ma po co: zamyka
+    poprzedni profil dniem PRZED nowym początkiem, więc miesiące sprzed
+    `obowiazuje_od` zostają objęte starym profilem, dokładnie jak mówi
+    kontrakt ekranu („zmiana nie wpływa na dane i rozliczenia zakończonych
+    miesięcy")."""
+    with transakcja(conn):
+        conn.row_factory = sqlite3.Row
+        otwarty = conn.execute(
+            "SELECT id, obowiazuje_od FROM profil_podatkowy WHERE obowiazuje_do IS NULL"
+        ).fetchone()
+        if otwarty is not None:
+            dzien_domkniecia = obowiazuje_od - timedelta(days=1)
+            poczatek_otwartego = date.fromisoformat(otwarty["obowiazuje_od"])
+            if dzien_domkniecia < poczatek_otwartego:
+                raise NieprawidlowyProfilError(
+                    f"Nowy profil od {obowiazuje_od.isoformat()} zaczynałby się przed "
+                    f"albo w dniu rozpoczęcia bieżącego profilu "
+                    f"({poczatek_otwartego.isoformat()}) — data początku nowego profilu "
+                    "musi być późniejsza."
+                )
+            conn.execute(
+                "UPDATE profil_podatkowy SET obowiazuje_do = ? WHERE id = ?",
+                (dzien_domkniecia.isoformat(), otwarty["id"]),
+            )
+        return _wstaw(
+            conn,
+            obowiazuje_od=obowiazuje_od,
+            obowiazuje_do=None,
+            forma_opodatkowania=forma_opodatkowania,
+            status_vat=status_vat,
+            czestotliwosc_jpk=czestotliwosc_jpk,
+            kod_urzedu_skarbowego=kod_urzedu_skarbowego,
+            nazwa_urzedu=nazwa_urzedu,
+            adres_urzedu=adres_urzedu,
+            nip_urzedu=nip_urzedu,
+        )
+
+
+def lista(conn: sqlite3.Connection) -> tuple[ProfilPodatkowy, ...]:
+    """Wszystkie profile, malejąco po dacie początku — najnowszy (zwykle
+    bieżący, otwarty) pierwszy, zgodnie z kolejnością kafelków na
+    makiecie `21`."""
+    conn.row_factory = sqlite3.Row
+    wiersze = conn.execute(
+        "SELECT * FROM profil_podatkowy ORDER BY obowiazuje_od DESC"
+    ).fetchall()
+    return tuple(_z_wiersza(w) for w in wiersze)
+
+
+def obowiazujacy(conn: sqlite3.Connection, na_dzien: date) -> ProfilPodatkowy:
+    """Profil obowiązujący `na_dzien` — odpowiednik `rejestr_regul
+    .obowiazujaca`, tyle że dla stanu podatnika, nie dla przepisu.
+
+    Sprawdzone: WOŁANA od przez `podatki/
+    deklaracja.py::forma_na_dzien` (jedyne miejsce tamtego modułu
+    rozstrzygające formę — patrz jej docstring) i wprost przez
+    `uslugi/podatki.py::dane_profili_podatkowych` (ustalenie, który
+    profil jest „bieżący" na ekranie kartoteki 21). Ten akapit sam
+    kiedyś twierdził odwrotnie („NIE jest przez nic dziś wołana poza
+    tym plikiem") — zdanie prawdziwe do, nieaktualne od integracji
+    silnika, którą samo zapowiadało jako przyszłość. Nie pisz tu znowu
+    „niewołana", dopóki oba czytelniki istnieją. Osobną, wciąż
+    nierozstrzygniętą decyzją pozostaje TYLKO to, czy zapisana
+    forma jest w ogóle skutecznie wybrana — patrz docstring modułu.
+
+    Podnosi `BrakProfiluError` zamiast zwrócić `None` albo profil
+    domyślny — warunku niepotwierdzonego (istnienie profilu na ten dzień)
+    nie wolno policzyć jako spełniony."""
+    conn.row_factory = sqlite3.Row
+    dzien = na_dzien.isoformat()
+    wiersz = conn.execute(
+        "SELECT * FROM profil_podatkowy "
+        "WHERE obowiazuje_od <= ? AND COALESCE(obowiazuje_do, '9999-12-31') >= ? "
+        "ORDER BY obowiazuje_od DESC LIMIT 1",
+        (dzien, dzien),
+    ).fetchone()
+    if wiersz is None:
+        raise BrakProfiluError(
+            f"Żaden profil podatkowy nie obejmuje dnia {na_dzien.isoformat()} — "
+            "program nie zna formy opodatkowania ani statusu VAT na ten dzień."
+        )
+    return _z_wiersza(wiersz)
+
+
+def obowiazujacy_dla_okresu(
+    conn: sqlite3.Connection,
+    pierwszy_dzien_okresu: date,
+    ostatni_dzien_okresu: date,
+    data_wytworzenia: date,
+) -> ProfilPodatkowy:
+    """Profil właściwy dla CAŁEGO okresu rozliczeniowego (miesiąc —
+    JPK_V7M; rok — JPK_PKPIR/JPK_ST), a nie dla jednego dnia — bo
+    właściwość miejscowa urzędu skarbowego nie jest wyznaczana punktowo,
+    tylko regułą dwupoziomową z Ordynacji podatkowej (ustawa z 29.08.1997
+    r., Dz.U. z 2025 r. poz. 111 z późn. zm.; przepisy sprawdzone na żywo,
+    treść ustawy — nie streszczenie):
+
+    Art. 18: „Jeżeli w trakcie roku podatkowego lub określonego w
+    odrębnych przepisach innego okresu rozliczeniowego nastąpi zdarzenie
+    powodujące zmianę właściwości miejscowej organu podatkowego, organem
+    podatkowym właściwym miejscowo za ten okres rozliczeniowy pozostaje
+    ten organ podatkowy, który był właściwy w pierwszym dniu roku
+    podatkowego lub okresu rozliczeniowego.”
+
+    Art. 18a: „Jeżeli po zakończeniu roku podatkowego lub innego
+    okresu rozliczeniowego nastąpi zdarzenie powodujące zmianę
+    właściwości miejscowej organu podatkowego, organem podatkowym
+    właściwym miejscowo w sprawach dotyczących poprzednich lat
+    podatkowych lub innych okresów rozliczeniowych jest organ właściwy po
+    zaistnieniu tych zdarzeń, z zastrzeżeniem art. 18b.”
+
+    Razem: przeprowadzka W TRAKCIE okresu nie dzieli go między dwa
+    urzędy — dla całego okresu, także przy generowaniu dokumentu PO jego
+    zakończeniu, liczy się urząd z PIERWSZEGO DNIA okresu (art. 18).
+    Przeprowadzka PO zakończeniu okresu, a PRZED wygenerowaniem dokumentu
+    za ten okres, nadpisuje to na urząd bieżący (art. 18a) — dlatego
+    rozstrzygnięcie musi znać `data_wytworzenia`, nie tylko granice
+    okresu. Przy dwóch zmianach (jednej w trakcie okresu, drugiej po jego
+    końcu) wygrywa ta bliżej `data_wytworzenia`, bo art. 18a patrzy na
+    organ właściwy PO zaistnieniu zdarzenia, nie na organ z pierwszego
+    dnia okresu, gdy takie zdarzenie w ogóle zaszło po jego końcu.
+
+    `data_wytworzenia` MUSI być TĄ SAMĄ wartością, która trafia do
+    `DataWytworzeniaJPK` w nagłówku wygenerowanego pliku — wołający nie
+    wolno mu liczyć jej tu drugi raz (np. kolejnym `datetime.now`),
+    bo plik wygenerowany o północy dostałby wtedy dwie wzajemnie sprzeczne
+    daty w jednym dokumencie, niewykrywalne inaczej niż porównaniem pól.
+
+    ZNANE OGRANICZENIE: art. 18a stosuje się „z zastrzeżeniem art. 18b” —
+    urząd, który już wszczął postępowanie lub kontrolę dotyczącą danego
+    okresu, zostaje przy sprawie mimo późniejszej przeprowadzki. Ta
+    funkcja o toczących się postępowaniach nic nie wie i wiedzieć nie
+    może (program nie ma dostępu do rejestru spraw urzędu) — art. 18b NIE
+    jest tu uwzględniony. Dotyczy to wyłącznie podatnika już objętego
+    kontrolą/postępowaniem za dany okres w chwili przeprowadzki.
+
+    Podnosi `BrakProfiluError`, gdy pierwszy dzień okresu albo dzień
+    wytworzenia nie jest objęty żadnym profilem — ten sam wyjątek co
+    `obowiazujacy`, bo znaczenie jest identyczne: program nie zna stanu
+    podatnika na dzień, który musi znać."""
+    urzad_bazowy = obowiazujacy(conn, pierwszy_dzien_okresu)
+    profil_generacji = obowiazujacy(conn, data_wytworzenia)
+    if profil_generacji.id == urzad_bazowy.id:
+        return urzad_bazowy
+    if profil_generacji.obowiazuje_od > ostatni_dzien_okresu:
+        # Zmiana ustanawiająca `profil_generacji` zaszła PO zakończeniu
+        # okresu — art. 18a wygrywa nad art. 18.
+        return profil_generacji
+    # Zmiana zaszła W TRAKCIE okresu (`profil_generacji` zaczyna się
+    # najpóźniej ostatniego dnia okresu) — art. 18 każe trzymać się
+    # urzędu z pierwszego dnia okresu mimo to.
+    return urzad_bazowy
+
+
+# ---: pierwszeństwo tego modułu nad `core.config.Konfiguracja` ---
+#
+# `Konfiguracja.status_vat`/`.kod_urzedu_skarbowego` (`config.toml`) i ten
+# moduł (ekran 21, kartoteka „Profile podatkowe”,) opisywały do DWA
+# NIEZALEŻNE miejsca dla tych samych dwóch faktów, bez ustalonego
+# pierwszeństwa — kartoteka i generator JPK mogły pokazać dwie różne
+# odpowiedzi na to samo pytanie, i nic nie mówiło, która kłamie.
+#
+# Docelowo (zadanie osobne, założone dopiero gdy ekran 21 będzie
+# ZAWSZE osiągalny) `Konfiguracja.status_vat`/`.kod_urzedu_skarbowego` mają
+# zniknąć — ale TERAZ nie mogą, bo wiersz tej tabeli wymaga jednocześnie
+# sześciu niepustych pól (`_sprawdz_pola` wyżej: forma_opodatkowania,
+# status_vat, czestotliwosc_jpk, kod_urzedu_skarbowego, nazwa_urzedu,
+# adres_urzedu), z których `config.toml` zna dziś dwa — i jedno z tych
+# dwóch (`kod_urzedu_skarbowego`) jest dziś puste. `forma_opodatkowania`,
+# `czestotliwosc_jpk`, `nazwa_urzedu`, `adres_urzedu` nie istnieją NIGDZIE w
+# programie poza kreatorem ekranu 21 — nie da się ich „zasiać” z
+# `config.toml`, bo tam ich po prostu nie ma, a wymyślenie wartości byłoby
+# dokładnie tym zgadywaniem, którego program gdzie indziej odmawia. Dopóki
+# właściciel nie założy profilu ręcznie przez ekran 21, ta tabela może być
+# pusta — to ZWYCZAJNY, osiągalny stan programu, nie awaria.
+#
+# Zamiast usuwania właściwości `Konfiguracja`: DWIE funkcje niżej są
+# CELOWYM miejscem w programie do czytania `cfg.status_vat`/
+# `cfg.kod_urzedu_skarbowego` — każdy NOWY kod, który potrzebuje jednej z
+# tych dwóch wartości, ma wołać TĘ funkcję, nie właściwość `Konfiguracja`
+# wprost. Profil wygrywa ZAWSZE, gdy istnieje dla żądanego dnia/okresu;
+# `config.toml` jest źródłem ZAPASOWYM wyłącznie wtedy, gdy profilu
+# jeszcze nie ma. `cfg` jest tu wyjątkiem od reguły „ten moduł jest
+# conn-only” z docstringu na górze pliku — wyjątkiem celowym i jedynym.
+#
+# UWAGA — „jedyny czytelnik” NIE jest dziś prawdą dla `status_vat`: patrz
+# zastrzeżenie w docstringu `status_vat_biezacy` niżej. Nie pisz tu
+# ponownie „jedyne miejsce”, dopóki ten drugi czytelnik istnieje — fałszywe
+# zdanie w komentarzu jest gorsze niż jego brak.
+def status_vat_biezacy(cfg: Konfiguracja, conn: sqlite3.Connection, na_dzien: date) -> str:
+    """Status VAT na `na_dzien`, z pierwszeństwem profilu nad
+    `config.toml` (— patrz komentarz sekcji wyżej).
+
+    `config.toml` [dzialalnosc].status_vat zna tylko DWIE wartości
+    (`"niezarejestrowany"|"czynny"`) — `STATUSY_VAT` (ten moduł) zna TRZY,
+    `"zwolniony"` na dodatek (zwolnienie podmiotowe do limitu obrotu —
+    zwyczajny, nie egzotyczny stan jednoosobowej działalności). Gałąź
+    zapasowa NIE potrafi zwrócić `"zwolniony"`, bo `config.toml` nie umie
+    go wyrazić — to ŚWIADOMIE nienaprawione tutaj: rozszerzanie
+    `Konfiguracja` o trzecią wartość byłoby inwestowaniem w źródło, które
+    ma zniknąć. Rozbieżność znika razem z właściwością, nie
+    wcześniej.
+
+    NIE jest to jeszcze jedyny czytelnik `cfg.status_vat` w programie:
+    `gui/screens/vat_jpk.py:297` dalej czyta właściwość WPROST, z
+    pominięciem tej funkcji — ten ekran działa synchronicznie na wątku
+    GUI, bez `conn`, więc podmiana wymaga przeprowadzenia przez wzorzec
+    poleceń (`gui.polecenia`/`gui.watek_bazy`), nie samej zamiany
+    wywołania. Przepięcie jest zadaniem **** (nieukończone na dzień
+    zapisu tego zdania — sprawdź, czy nadal aktualne, zanim uwierzysz mu
+    na słowo). Gdy zejdzie, to zdanie i to w komentarzu sekcji wyżej
+    wracają do pełnej postaci „jedyny czytelnik”."""
+    try:
+        return obowiazujacy(conn, na_dzien).status_vat
+    except BrakProfiluError:
+        return cfg.status_vat
+
+
+def kod_urzedu_dla_okresu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    pierwszy_dzien_okresu: date,
+    ostatni_dzien_okresu: date,
+    data_wytworzenia: date,
+) -> str:
+    """Kod urzędu skarbowego właściwego dla CAŁEGO okresu (miesiąc —
+    JPK_V7M i zakładka „Płatności”; rok — JPK_PKPIR/JPK_ST), z
+    pierwszeństwem profilu nad `config.toml` (— patrz komentarz sekcji
+    wyżej).
+
+    Rozstrzygnięcie profilu idzie przez `obowiazujacy_dla_okresu` wyżej —
+    reguła dwupoziomowa art. 18/18a Ordynacji podatkowej, patrz jej
+    docstring dla źródeł i uzasadnienia. `data_wytworzenia` MUSI być tą
+    samą wartością, która trafia do `DataWytworzeniaJPK` nagłówka
+    generowanego pliku — wołający przekazuje ją dalej, nie liczy drugi
+    raz.
+
+    Gdy profil nie istnieje jeszcze dla żadnego z rozstrzygających dni,
+    spada na `cfg.kod_urzedu_skarbowego` — który, jak PRZED, podnosi
+    `KonfiguracjaError`, gdy `config.toml` [jpk].kod_urzedu_skarbowego też
+    jest puste. Zachowanie sprzed (czytelny wyjątek, nigdy cichy pusty
+    string) jest tu ZACHOWANE, nie zamienione w nic nowego.
+
+    UWAGA — wcześniej ten akapit twierdził, że to jedyne miejsce
+    w programie czytające `cfg.kod_urzedu_skarbowego` wprost; to zdanie
+    było prawdziwe do chwili, gdy `uslugi.podatki.odbiorca_urzedu_
+    skarbowego` powstało. `jpk/pkpir.py`, `jpk/st.py` i `jpk/v7m.py`
+    nadal wołają WYŁĄCZNIE tę funkcję — ale `uslugi.podatki
+    .odbiorca_urzedu_skarbowego` (i przez nią `dane_platnosci`,
+    `uslugi.rozliczenie.platnosci_miesiaca`) czyta `cfg.kod_urzedu_
+    skarbowego` DRUGI RAZ, WPROST, jako trzeci poziom WŁASNEJ precedencji
+    (profil pełny z nazwą i adresem -> ten kod przez `podatki.urzedy
+    .znajdz` -> odmowa) — bo potrzebuje surowego kodu do przekazania
+    dalej do `urzedy.znajdz`, nie samego rozstrzygnięcia „jaki kod
+    obowiązuje”, które ta funkcja już daje. Ten sam kształt zastrzeżenia
+    co przy `status_vat_biezacy` wyżej — nie pisz tu znowu „jedyne
+    miejsce”, dopóki oba czytelniki istnieją."""
+    try:
+        return obowiazujacy_dla_okresu(
+            conn, pierwszy_dzien_okresu, ostatni_dzien_okresu, data_wytworzenia
+        ).kod_urzedu_skarbowego
+    except BrakProfiluError:
+        return cfg.kod_urzedu_skarbowego

@@ -1,0 +1,38 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import komunikat, przycisk_pobrania with context %}
+{% block tytul %}Plik XML PIT-36L{% endblock %}
+{% block naglowek_tytul %}Plik XML PIT-36L za {{ rok }}{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/rozliczenie.css') }}">{% endblock %}
+{% block tresc %}
+<section id="plik-xml-pit36l" aria-labelledby="naglowek-plik-xml">
+  <div class="karta-naglowek"><h2 id="naglowek-plik-xml">Zeznanie PIT-36L za {{ rok }} (plik XML)</h2></div>
+  {% if blad %}
+    {{ komunikat("blad", blad) }}
+  {% endif %}
+  {% if wydruk %}
+    {% if not blad %}{{ komunikat("ok", "Plik zapisany i zwalidowany schematem XSD.") }}{% endif %}
+    <dl class="dane">
+      <dt>Plik</dt><dd>{{ sciezka }}</dd>
+      <dt>SHA-256</dt><dd><code>{{ sha256 }}</code></dd>
+    </dl>
+    <h3>Wydruk kontrolny</h3>
+    <pre class="wydruk-kontrolny">{{ wydruk }}</pre>
+    {{ przycisk_pobrania("/podatki/pit36l-xml/pobierz", token_pobrania, "Pobierz plik XML", [("rok", rok), ("sha256", sha256)]) }}
+    <h3>Wyślij do bramki testowej</h3>
+    {{ komunikat("uwaga", nie_jest_zlozeniem) }}
+    <p>{{ kwota_z_konfiguracji }}</p>
+    <form method="post" action="/podatki/edeklaracje/wyslij" hx-post="/podatki/edeklaracje/wyslij" hx-target="#wynik-wysylki-xml">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ token_wysylki }}">
+      <input type="hidden" name="rok" value="{{ rok }}">
+      <input type="hidden" name="plik" value="{{ nazwa_pliku }}">
+      <input type="hidden" name="sha256" value="{{ sha256 }}">
+      <button type="submit">Wyślij ten plik do bramki testowej</button>
+    </form>
+    {# data-pokaz-odmowe: ui.js wstawia też odpowiedzi 400/409 (htmx domyślnie ich nie podmienia), np. „inny SHA-256”. #}
+    <div id="wynik-wysylki-xml" data-pokaz-odmowe aria-live="polite"></div>
+  {% endif %}
+  <p class="przytlumiony">{{ zdanie_wysylki }}</p>
+  <p><a href="{{ powrot }}">Wróć do ekranu Podatki</a></p>
+</section>
+{% endblock %}

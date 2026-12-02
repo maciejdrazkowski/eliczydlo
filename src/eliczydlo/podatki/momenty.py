@@ -1,0 +1,131 @@
+"""Kiedy powstaje przychód w PIT, a kiedy obowiązek podatkowy w VAT
+.
+
+Te dwie daty NIE są tą samą datą i przy usługach budowlanych potrafią
+wypaść w różnych miesiącach. Usługa wykonana 28.09 i zafakturowana 20.10
+należy do JPK_V7M za październik, ale do przychodu PIT za wrzesień. Przy
+kwotach z jednostek faktur budowlanych to nie jest zaokrąglenie — to
+różnica w dwóch osobnych deklaracjach.
+
+Do program księgował przychód po dacie WYSTAWIENIA, a rejestr
+VAT zasilał po dacie SPRZEDAŻY. Obie te reguły są odwrotnością tego, co
+mówią przepisy dla usług budowlanych, więc przełom miesiąca rozjeżdżał
+księgę i deklarację jednocześnie, i to w przeciwne strony.
+
+Podstawy prawne:
+
+* PIT — art. 14 ust. 1c ustawy o podatku dochodowym od osób fizycznych:
+  przychód powstaje w dniu wykonania usługi (albo częściowego
+  wykonania), NIE PÓŹNIEJ niż w dniu wystawienia faktury albo
+  uregulowania należności. Czyli: najwcześniejsza z tych trzech dat.
+* VAT, zasada ogólna — art. 19a ust. 1: obowiązek powstaje z chwilą
+  wykonania usługi.
+* VAT, usługi budowlane i budowlano-montażowe na rzecz podatnika —
+  art. 19a ust. 5 pkt 3 lit. a: obowiązek powstaje z chwilą WYSTAWIENIA
+  faktury.
+* VAT, faktura budowlana niewystawiona albo wystawiona po terminie —
+  art. 19a ust. 7 w związku z art. 106i ust. 3 pkt 1: obowiązek powstaje
+  z upływem terminu na wystawienie faktury, czyli 30. dnia od wykonania
+  usługi. Bez tej reguły spóźnione fakturowanie przesuwałoby obowiązek
+  podatkowy w nieskończoność, co byłoby zbyt piękne, żeby było prawdziwe.
+
+Moduł jest CZYSTĄ ARYTMETYKĄ DAT — bez bazy, bez konfiguracji, bez
+wyjątków domenowych. Dzięki temu każdą z tych reguł da się sprawdzić
+testem na samych datach, a nie przez postawienie całej faktury."""
+
+from __future__ import annotations
+
+from datetime import UTC, date, datetime, time, timedelta
+
+#: Termin na wystawienie faktury za usługę budowlaną — art. 106i ust. 3
+#: pkt 1 ustawy o VAT: 30 dni od dnia wykonania usługi.
+TERMIN_FAKTURY_BUDOWLANEJ = timedelta(days=30)
+
+
+def data_przychodu_pit(
+    data_wykonania: date,
+    data_wystawienia: date,
+    data_zaplaty: date | None = None,
+) -> date:
+    """Dzień powstania przychodu w PIT — art. 14 ust. 1c ustawy o PIT.
+
+    Najwcześniejsza z dat: wykonania usługi, wystawienia faktury,
+    uregulowania należności. `data_zaplaty` jest opcjonalna, bo w chwili
+    wystawiania faktury sprzedaży zapłaty zwykle jeszcze nie ma — a gdy
+    jest (przedpłata), to ona wyznacza moment.
+
+    Typowa faktura, gdzie wykonanie i wystawienie wypadają tego samego
+    dnia, daje ten sam wynik co poprzednia reguła. Różnica pojawia się
+    wyłącznie przy rozjeździe dat — czyli tam, gdzie poprzednia reguła
+    była po prostu błędna."""
+    kandydaci = [data_wykonania, data_wystawienia]
+    if data_zaplaty is not None:
+        kandydaci.append(data_zaplaty)
+    return min(kandydaci)
+
+
+def data_obowiazku_vat(
+    data_wykonania: date,
+    data_wystawienia: date,
+    *,
+    usluga_budowlana: bool,
+    data_zaplaty: date | None = None,
+) -> date:
+    """Dzień powstania obowiązku podatkowego w VAT.
+
+    Dla usług budowlanych na rzecz podatnika liczy się data
+    WYSTAWIENIA faktury (art. 19a ust. 5 pkt 3 lit. a), ale nie później
+    niż 30. dzień od wykonania usługi (art. 19a ust. 7 w zw. z art. 106i
+    ust. 3 pkt 1). Dla pozostałych usług obowiązuje zasada ogólna z art.
+    19a ust. 1 — chwila wykonania.
+
+    Zapłata otrzymana PRZED wykonaniem usługi (zaliczka, przedpłata,
+    zadatek — art. 19a ust. 8) wyprzedza obie reguły w zakresie
+    otrzymanej kwoty. Program nie rozbija dziś faktury na część
+    zaliczkową i resztę, więc argument jest przyjmowany i uwzględniany
+    tylko wtedy, gdy zapłata poprzedza wykonanie — świadomie
+    upraszczające, ale w bezpieczną stronę: obowiązek wypada wcześniej,
+    nie później.
+
+    Uwaga: ta funkcja NIE rozstrzyga, czy dana usługa jest budowlana.
+    To jest decyzja podatnika o treści konkretnej faktury i przychodzi
+    tu gotowa, znacznikiem."""
+    if data_zaplaty is not None and data_zaplaty < data_wykonania:
+        return data_zaplaty
+    if not usluga_budowlana:
+        return data_wykonania
+    return min(data_wystawienia, data_wykonania + TERMIN_FAKTURY_BUDOWLANEJ)
+
+
+def _ostatnia_niedziela(rok: int, miesiac: int) -> date:
+    """Ostatnia niedziela miesiąca 31-dniowego (marzec, październik)."""
+    ostatni = date(rok, miesiac, 31)
+    return ostatni - timedelta(days=(ostatni.weekday() + 1) % 7)
+
+
+def dzien_w_polsce(znacznik: str) -> date:
+    """Dzień kalendarzowy w Polsce dla chwili zapisanej przez KSeF.
+
+    KSeF podaje chwilę ze strefą (`2026-11-04T06:57:34.088427+00:00`, przykładowa
+    faktura zakupu), a `DataWplywu` w JPK_V7M (typ `TDataT`) i okres
+    rejestru zakupu to dzień w Polsce. Czas letni według dyrektywy 2000/84/WE:
+    od ostatniej niedzieli marca do ostatniej niedzieli października, zmiana o
+    01:00 UTC. Bez `zoneinfo`, bo na Windows wymaga pakietu `tzdata`, którego
+    program nie ma. Sam dzień (`2026-03-10`) wraca bez zmian; chwila bez strefy
+    to odmowa, bo nie wiadomo, w jakim czasie ją zapisano (reguła 5)."""
+    if len(znacznik) == 10:
+        return date.fromisoformat(znacznik)
+    chwila = datetime.fromisoformat(znacznik)
+    if chwila.tzinfo is None:
+        raise ValueError(f"Chwila bez strefy czasowej: {znacznik!r}")
+    utc = chwila.astimezone(UTC)
+    poczatek_lata = datetime.combine(_ostatnia_niedziela(utc.year, 3), time(1), tzinfo=UTC)
+    koniec_lata = datetime.combine(_ostatnia_niedziela(utc.year, 10), time(1), tzinfo=UTC)
+    przesuniecie = timedelta(hours=2 if poczatek_lata <= utc < koniec_lata else 1)
+    return (utc + przesuniecie).date()
+
+
+def okres_miesieczny(dzien: date) -> str:
+    """Etykieta okresu 'YYYY-MM' — jedyne miejsce zamieniające datę
+    momentu podatkowego na okres deklaracji i wpisu w księdze."""
+    return dzien.strftime("%Y-%m")

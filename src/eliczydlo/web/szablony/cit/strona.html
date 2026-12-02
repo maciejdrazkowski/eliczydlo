@@ -1,0 +1,70 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import tabela, komunikat, dane %}
+{% block tytul %}Podatek CIT{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
+{% block podtytul %}<p class="podtytul">Kartoteka podatkowa, ewidencja różnic, zaliczka narastająco i zestawienie danych do CIT-8.</p>{% endblock %}
+{% block tresc %}
+{{ komunikat("info", "To NIE jest deklaracja CIT-8 — program nie generuje pliku deklaracji, tylko zestawienie, z którego właściciel ją wypełnia.") }}
+{% if blad %}{{ komunikat("blad", blad) }}{% endif %}
+
+<div class="siatka-2-rowne">
+  <section aria-labelledby="naglowek-kartoteka">
+    <div class="karta-naglowek"><h2 id="naglowek-kartoteka"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#teczka"/></svg>Kartoteka podatkowa (dziś)</h2></div>
+    {% if profil %}{{ dane(profil) }}{% else %}{{ komunikat("uwaga", brak_profilu) }}{% endif %}
+    <h3>Historia kartotek</h3>
+    {{ tabela(kolumny_historii, historia, "Brak zapisanych kartotek.", "historia-kartotek") }}
+  </section>
+
+  <section aria-labelledby="naglowek-roznice">
+    <div class="karta-naglowek"><h2 id="naglowek-roznice"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#waga"/></svg>Ewidencja różnic</h2></div>
+    {% if okres_roznic %}
+    <p class="przytlumiony">Okres obrotowy: {{ okres_roznic }}</p>
+    {{ tabela(kolumny_roznic, roznice, roznice_puste, "roznice") }}
+    {% else %}
+    {{ komunikat("uwaga", brak_okresu) }}
+    {% endif %}
+  </section>
+</div>
+
+<section aria-labelledby="naglowek-zaliczka">
+  <div class="karta-naglowek"><h2 id="naglowek-zaliczka"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#kalkulator"/></svg>Zaliczka narastająco</h2></div>
+  {% if profil %}
+  <form method="get" class="w-wierszu">
+    <div class="pole"><label for="miesiac">Miesiąc (RRRR-MM)</label>
+    <input type="text" id="miesiac" name="miesiac" value="{{ miesiac }}" pattern="[0-9]{4}-[0-9]{2}" placeholder="RRRR-MM" required autocomplete="off"></div>
+    <button type="submit">Policz zaliczkę</button>
+  </form>
+  {% if zaliczka %}{{ dane(zaliczka) }}{% endif %}
+  {% else %}
+  {{ komunikat("uwaga", brak_profilu) }}
+  {% endif %}
+</section>
+
+<section aria-labelledby="naglowek-roczne">
+  <div class="karta-naglowek"><h2 id="naglowek-roczne"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#raport"/></svg>Zestawienie roczne (dane do CIT-8)</h2></div>
+  {% if profil %}
+  <form method="get" class="w-wierszu">
+    {% if okresy|length <= 6 %}
+    <fieldset class="pole wybor-segmenty"><legend>Okres obrotowy</legend>
+      <div class="segmenty-radio">
+        {% for o in okresy %}<label><input type="radio" name="okres_id" value="{{ o.id }}"{% if o.id == okres_id %} checked{% endif %} required><span>{{ o.etykieta }}</span></label>{% endfor %}
+      </div>
+    </fieldset>
+    {% else %}
+    <div class="pole"><label for="okres_id">Okres obrotowy</label>
+    <select id="okres_id" name="okres_id" required>
+      <option value="">— wybierz okres obrotowy —</option>
+      {% for o in okresy %}<option value="{{ o.id }}"{% if o.id == okres_id %} selected{% endif %}>{{ o.etykieta }}</option>{% endfor %}
+    </select></div>
+    {% endif %}
+    <button type="submit">Pobierz zestawienie roczne</button>
+  </form>
+  {% if roczne %}
+  {{ dane(roczne) }}
+  {{ tabela(kolumny_rocznych, wiersze_roczne, "Brak wierszy.", "zestawienie-roczne") }}
+  {% endif %}
+  {% else %}
+  {{ komunikat("uwaga", brak_profilu) }}
+  {% endif %}
+</section>
+{% endblock %}

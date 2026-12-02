@@ -1,0 +1,323 @@
+"""Szkielet ekranów strony: rejestr, menu, dostęp do bazy w żądaniu.
+
+Kontrakt dodawania ekranów:
+
+* ekran = moduł `web/trasy/<klucz>.py` z dwoma nazwami na poziomie
+  modułu: `router` (`APIRouter`) i `EKRAN = Ekran(klucz=…, sciezka=…)`;
+* `klucz` to nazwa pliku ekranu okna z tabeli `web/ekrany_gui.py` i
+  jednocześnie nazwa modułu — rejestr sam znajduje moduł, więc
+  dopisanie ekranu NIE dotyka `aplikacja.py` ani układu strony;
+* etykieta, grupa, kolejność i tor pozycji menu pochodzą z tabeli
+  `ekrany_gui`, nie z modułu (jedno źródło, zgodność z oknem pilnuje testów);
+* tor (KPiR albo księgi handlowe) rozstrzyga wyłącznie
+  `uslugi.ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)` (reguły 6 i 13):
+  pozycja innego toru znika z menu (`menu_dla`), a trasa odpowiada 404
+  (`otworz(request, EKRAN)`).
+
+Moduły `logowanie` i `zadania` to infrastruktura strony (nie ekrany) i są
+włączane w `aplikacja.py` jawnie.
+"""
+
+from __future__ import annotations
+
+import importlib
+import pkgutil
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import TYPE_CHECKING, Any
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import Response
+
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.klienci import sesja as sesja_bazy
+from eliczydlo.konta import magazyn
+from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
+from eliczydlo.web import ekrany_gui, trasy, uklad
+from eliczydlo.web.srodowisko_ksef import srodowisko_ksef
+from eliczydlo.web.strony import SZABLONY
+from eliczydlo.web.ustawienia import UstawieniaWeb
+from eliczydlo.web.zaleznosci import baza_podmiotu, sesja_zalogowana, ustawienia
+
+if TYPE_CHECKING:
+    import sqlite3
+
+MODULY_INFRASTRUKTURY = frozenset({"logowanie", "zadania"})
+
+# Domyślny limit treści żądania.
+LIMIT_FORMULARZA = 1024 * 1024
+#: Limity plików z założeń: wyciąg MT940 i załącznik roczny.
+LIMIT_MT940 = 1024 * 1024
+LIMIT_ZALACZNIK_ROCZNY = 10 * 1024 * 1024
+
+_ROK_MIN = 2000
+_ROK_MAX = 2100
+
+
+@dataclass(frozen=True)
+class Ekran:
+    """Deklaracja ekranu w jego module (`EKRAN = Ekran`)."""
+
+    #: Klucz z `ekrany_gui.EKRANY` = nazwa modułu `web/trasy/<klucz>.py`.
+    klucz: str
+    #: Adres pozycji menu (strona główna ekranu), np. `/ksiega`.
+    sciezka: str
+    #: Klucze elementów `ekrany_gui.ELEMENTY` (kreator, dialogi, akcje
+    #: menu, powłoka), których odpowiednik jest na stronach tego ekranu.
+    pokrywa: tuple[str, ...] = ()
+    #: Limity plików (bajty) dla tras wgrywających: `{"/bank/mt940":
+    #: LIMIT_MT940}`. Aplikacja liczy je do limitu treści żądania; reszta
+    #: tras ma `LIMIT_FORMULARZA`.
+    limity_wgrywania: Mapping[str, int] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Zarejestrowany:
+    ekran: Ekran
+    router: APIRouter
+    modul: str
+
+
+class RejestrEkranowError(RuntimeError):
+    """Moduł ekranu łamie kontrakt rejestru — odmowa startu strony."""
+
+
+def zaladuj() -> tuple[Zarejestrowany, ...]:
+    """Znajduje moduły ekranów w `web/trasy/` i sprawdza ich kontrakt.
+
+    Moduł bez `EKRAN`, który nie jest infrastrukturą, to błąd (a nie
+    cicho pominięta trasa): ekran, który nie trafił do rejestru, nie
+    miałby ani menu, ani sprawdzenia/."""
+    wynik: list[Zarejestrowany] = []
+    klucze_gui = {e.klucz for e in ekrany_gui.EKRANY}
+    elementy = ekrany_gui.klucze_elementow()
+    for info in sorted(pkgutil.iter_modules(trasy.__path__), key=lambda i: i.name):
+        if info.name in MODULY_INFRASTRUKTURY:
+            continue
+        modul = importlib.import_module(f"{trasy.__name__}.{info.name}")
+        ekran = getattr(modul, "EKRAN", None)
+        router = getattr(modul, "router", None)
+        if not isinstance(ekran, Ekran) or not isinstance(router, APIRouter):
+            raise RejestrEkranowError(
+                f"web/trasy/{info.name}.py nie deklaruje `EKRAN = Ekran(...)` i `router = APIRouter()` "
+                "(moduł infrastruktury dopisuje się do `MODULY_INFRASTRUKTURY`)."
+            )
+        if ekran.klucz != info.name:
+            raise RejestrEkranowError(f"web/trasy/{info.name}.py: EKRAN.klucz={ekran.klucz!r}, oczekiwano {info.name!r}.")
+        if ekran.klucz not in klucze_gui:
+            raise RejestrEkranowError(f"Ekranu {ekran.klucz!r} nie ma w tabeli web/ekrany_gui.py.")
+        if not ekran.sciezka.startswith("/"):
+            raise RejestrEkranowError(f"{ekran.klucz}: sciezka {ekran.sciezka!r} musi zaczynać się od '/'.")
+        brak = [k for k in ekran.pokrywa if k not in elementy]
+        if brak:
+            raise RejestrEkranowError(f"{ekran.klucz}: `pokrywa` wskazuje nieznane elementy {brak}.")
+        for sciezka, limit in ekran.limity_wgrywania.items():
+            if not sciezka.startswith("/") or limit <= 0:
+                raise RejestrEkranowError(f"{ekran.klucz}: zły limit wgrywania {sciezka!r}={limit!r}.")
+        wynik.append(Zarejestrowany(ekran=ekran, router=router, modul=info.name))
+    return tuple(wynik)
+
+
+def limity_wgrywania(rejestr: tuple[Zarejestrowany, ...]) -> dict[str, int]:
+    limity: dict[str, int] = {}
+    for wpis in rejestr:
+        for sciezka, limit in wpis.ekran.limity_wgrywania.items():
+            if sciezka in limity:
+                raise RejestrEkranowError(f"Limit wgrywania dla {sciezka!r} zadeklarowany dwa razy.")
+            limity[sciezka] = limit
+    return limity
+
+
+# --- menu ---------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class PozycjaMenu:
+    etykieta: str
+    sciezka: str
+    aktywna: bool
+    #: Klucz ekranu (`ekrany_gui`) i nazwa ikony z `static/ikony.svg`
+    #: (`web/uklad.py`) — tylko do wyświetlenia menu i dolnego paska.
+    klucz: str = ""
+    ikona: str = ""
+
+
+@dataclass(frozen=True)
+class GrupaMenu:
+    #: Pusty napis = pozycja najwyższego poziomu (bez nagłówka grupy).
+    etykieta: str
+    pozycje: tuple[PozycjaMenu, ...]
+
+
+def dostepny(tor: str, cfg: Konfiguracja) -> bool:
+    """Czy pozycja o danym torze istnieje dla podmiotu (jedyny predykat
+    toru strony)."""
+    if tor == ekrany_gui.TOR_OBA:
+        return True
+    handlowe = prowadzi_ksiegi_handlowe(cfg)
+    return handlowe if tor == ekrany_gui.TOR_KSIEGI_HANDLOWE else not handlowe
+
+
+def _aktywna(sciezka_pozycji: str, sciezka_biezaca: str) -> bool:
+    if sciezka_pozycji == "/":
+        return sciezka_biezaca == "/"
+    return sciezka_biezaca == sciezka_pozycji or sciezka_biezaca.startswith(f"{sciezka_pozycji}/")
+
+
+def menu_dla(cfg: Konfiguracja, sciezka_biezaca: str, rejestr: tuple[Zarejestrowany, ...]) -> tuple[GrupaMenu, ...]:
+    """Menu podmiotu: tylko ekrany zarejestrowane na stronie i tylko tego
+    toru księgowego, w kolejności okna."""
+    zarejestrowane = {w.ekran.klucz: w.ekran for w in rejestr}
+    grupy: list[GrupaMenu] = []
+    for wpis in ekrany_gui.EKRANY:
+        ekran = zarejestrowane.get(wpis.klucz)
+        if ekran is None or not dostepny(wpis.tor, cfg):
+            continue
+        pozycja = PozycjaMenu(
+            wpis.etykieta,
+            ekran.sciezka,
+            _aktywna(ekran.sciezka, sciezka_biezaca),
+            klucz=wpis.klucz,
+            ikona=uklad.ikona(wpis.klucz),
+        )
+        if wpis.grupa and grupy and grupy[-1].etykieta == wpis.grupa:
+            grupy[-1] = GrupaMenu(wpis.grupa, (*grupy[-1].pozycje, pozycja))
+        else:
+            grupy.append(GrupaMenu(wpis.grupa, (pozycja,)))
+    return tuple(grupy)
+
+
+# --- dostęp w żądaniu -----------------------------------------------------
+
+
+@dataclass(frozen=True)
+class KontekstEkranu:
+    """Wszystko, czego trasa ekranu potrzebuje w jednym żądaniu: config
+    podmiotu sesji, połączenie z jego bazą (zamykane przez `otworz`),
+    sesja i zegar strony."""
+
+    cfg: Konfiguracja
+    conn: sqlite3.Connection
+    sesja: magazyn.Sesja
+    ust: UstawieniaWeb
+    teraz: datetime
+
+    @property
+    def csrf(self) -> str:
+        return self.sesja.csrf
+
+    @property
+    def rok_biezacy(self) -> int:
+        return self.teraz.year
+
+    def kontekst(self, powod: str) -> Kontekst:
+        """Koperta polecenia do adaptera (`klienci.polecenia.*`)."""
+        return sesja_bazy.nowy_kontekst(self.sesja.entity_id, zrodlo="web", powod=powod)
+
+
+def sprawdz_tor(ekran: Ekran, cfg: Konfiguracja) -> None:
+    wpis = ekrany_gui.ekran(ekran.klucz)
+    if not dostepny(wpis.tor, cfg):
+        raise HTTPException(status_code=404, detail="Tego ekranu nie ma dla księgi tego podmiotu.")
+
+
+@contextmanager
+def otworz(request: Request, ekran: Ekran | None = None) -> Iterator[KontekstEkranu]:
+    """Baza podmiotu sesji na czas żądania. Z `ekran` sprawdza tor
+    księgowy (404 dla ekranu drugiego toru)."""
+    ust = ustawienia(request)
+    sesja = sesja_zalogowana(request)
+    with baza_podmiotu(ust, sesja.entity_id) as (cfg, conn):
+        if ekran is not None:
+            sprawdz_tor(ekran, cfg)
+        yield KontekstEkranu(cfg=cfg, conn=conn, sesja=sesja, ust=ust, teraz=ust.zegar().astimezone())
+
+
+def sciezka_ekranu(request: Request, klucz: str, cfg: Konfiguracja) -> str | None:
+    """Adres zarejestrowanego na stronie ekranu `klucz`, jeśli istnieje dla
+    toru księgowego podmiotu; `None`, gdy ekranu jeszcze nie ma na stronie
+    (kolejny etap) albo należy do drugiego toru. Do odnośników między
+    ekranami (kroki pulpitu, cele skrzynki) — odnośnik do ekranu, którego
+    nie ma, byłby przyciskiem, który nic nie robi."""
+    wpis = ekrany_gui.ekran(klucz)
+    if not dostepny(wpis.tor, cfg):
+        return None
+    for zarejestrowany in request.app.state.rejestr:
+        if zarejestrowany.ekran.klucz == klucz:
+            return str(zarejestrowany.ekran.sciezka)
+    return None
+
+
+def strona_ekranu(
+    request: Request, kon: KontekstEkranu, szablon: str, kontekst: dict[str, Any], *, status: int = 200
+) -> Response:
+    """Pełna strona zalogowanego użytkownika z menu podmiotu (tor z
+    `kon.cfg`), tokenem CSRF sesji i paskiem środowiska (NIP podmiotu i
+    środowisko KSeF tej sesji; brak `[ksef] srodowisko_domyslne` to napis
+    „nieustawione”, nie wartość zgadnięta)."""
+    try:
+        srodowisko = srodowisko_ksef(kon.sesja, kon.cfg)
+    except HTTPException:
+        srodowisko = ""
+    menu = menu_dla(kon.cfg, request.url.path, request.app.state.rejestr)
+    skroty, wiecej_aktywne = uklad.dolny_pasek(menu)
+    return SZABLONY.TemplateResponse(
+        request,
+        szablon,
+        {
+            "csrf": kon.csrf,
+            "zalogowany": True,
+            "nawigacja": menu,
+            "klucz_stopki_menu": uklad.KLUCZ_STOPKI,
+            "dolny_pasek": skroty,
+            "wiecej_aktywne": wiecej_aktywne,
+            "pasek_srodowiska": {
+                "nip": kon.cfg.firma_nip,
+                "nazwa": str(kon.cfg.dane_surowe.get("firma", {}).get("nazwa", "")).strip(),
+                "ksef": srodowisko,
+            },
+            **kontekst,
+        },
+        status_code=status,
+    )
+
+
+# --- drobne wspólne reguły wejścia ----------------------------------------
+
+
+def rok_z_napisu(tekst: str | None, domyslny: int) -> int:
+    """Rok z zapytania (`?rok=`) albo pola formularza; brak = `domyslny`.
+    Spoza czterocyfrowego zakresu to 400, nie zgadywanie."""
+    if tekst is None or not tekst.strip():
+        return domyslny
+    tekst = tekst.strip()
+    if not (len(tekst) == 4 and tekst.isdigit()) or not (_ROK_MIN <= int(tekst) <= _ROK_MAX):
+        raise HTTPException(status_code=400, detail=f"Zły rok: {tekst!r}.")
+    return int(tekst)
+
+
+def lata_do_wyboru(rok_biezacy: int, wybrany: int) -> list[str]:
+    """Lata do makra `wybor_roku`: cztery ostatnie i wybrany (gdy spoza
+    nich), od najnowszego."""
+    lata = {rok_biezacy - i for i in range(4)} | {wybrany}
+    return [str(rok) for rok in sorted(lata, reverse=True)]
+
+
+def sprawdz_potwierdzenie(wpisane: str, wymagane: str) -> None:
+    """Pisemne potwierdzenie operacji nieodwracalnej: wpisany napis ma być
+    DOKŁADNIE taki, jak wymagany przez trasę (np. `ZAMKNIJ 2026-09`).
+    Frazę podaje trasa (z danych adaptera), nigdy formularz."""
+    if wpisane.strip() != wymagane:
+        raise HTTPException(status_code=400, detail="Potwierdzenie nie zgadza się z wymaganym napisem.")
+
+
+@dataclass(frozen=True)
+class Kolumna:
+    """Kolumna wspólnej tabeli (`wspolne/makra.html: tabela`)."""
+
+    klucz: str
+    naglowek: str
+    liczba: bool = False

@@ -1,0 +1,658 @@
+"""Ekran „Rozliczenie miesiąca — Bank", trzeci
+zbudowany po Kontroli i Dokumentach — `_problemy_bank` w `uslugi.
+rozliczenie` zakłada `cel_nawigacji="Bank"` od dawna, zanim ten ekran
+istniał.
+
+## Rozstrzyganie pojedynczej pozycji
+
+Pierwsza wersja tego ekranu świadomie NIE dorobiła przycisku
+„Rozstrzygnij" dla `do_przejrzenia` — `bank.dopasowanie` umiało wtedy
+tylko POLICZYĆ nierozliczone (`pozycje_nierozliczone`, czysty odczyt) i
+dopasować WSZYSTKO naraz (`dopasuj_wszystkie`), bez żadnej funkcji do
+ręcznego rozstrzygnięcia JEDNEJ niepewnej pozycji. Wymyślenie przycisku
+bez funkcji pod spodem byłoby blokadą z drogą donikąd (ten sam błąd,
+któremu poświęcone jest dla dokumentów) — więc zgłoszone
+jako zamiast obejścia w GUI.
+
+Warstwa usług ma to dziś: `uslugi.bank.zatwierdz_dopasowanie` (dopasuj
+do KONKRETNEJ, wskazanej przez właściciela faktury sprzedaży albo
+zakupu) i `uslugi.bank.oznacz_bez_dopasowania` (żaden kandydat nie
+pasuje). Ekran dostaje więc DRUGĄ mutację obok „Dopasuj automatycznie":
+tabela „Do ręcznego rozstrzygnięcia" (wynik ostatniego automatycznego
+dopasowania, ten sam `WierszDoPrzejrzenia`, który wcześniej ginął w
+oknie komunikatu) plus przycisk „Rozstrzygnij…" otwierający okno z
+TRZEMA równoprawnymi opcjami — dopasuj do sprzedaży, dopasuj do zakupu,
+brak dopasowania. Trzecia opcja NIE jest schowana pod „więcej" ani
+rezygnacją z okna: to jest pełnoprawna (patrz
+docstring `uslugi.bank.oznacz_bez_dopasowania` — bez zapisu pozycja
+wracałaby do przejrzenia w nieskończoność), więc ma dokładnie tyle samo
+miejsca na ekranie co pozostałe dwie.
+
+`PozycjaJuzRozstrzygnietaError`/`NieznanaPozycjaWyciaguError`
+(`eliczydlo.bank.dopasowanie`) przechodzą przez adaptery w
+`gui.polecenia` bez zmian — ten ekran łapie je tak samo jak każdy inny
+błąd domenowy, przez `router_bledow`/`_blad`/`pokaz_blad_domenowy`.
+Pierwsza pozycja rozstrzygnięta w dwóch oknach naraz (albo z CLI w
+międzyczasie) jest sytuacją normalną, nie awarią — komunikat, nie
+wywrotka.
+
+Lista „Do ręcznego rozstrzygnięcia" pochodzi WYŁĄCZNIE z ostatniego
+przebiegu „Dopasuj automatycznie" — `bank.dopasowanie` nie ma dziś
+osobnego czystego odczytu samych `do_przejrzenia` (tylko mutujące
+`dopasuj_wszystkie` je liczy), więc ekran nie zgaduje tej listy z
+niczego innego. Po rozstrzygnięciu jednej pozycji ekran odświeża stan i
+listę nierozliczonych (`_pokaz`) oraz zdejmuje wiersz z lokalnej listy
+do przejrzenia — nie woła ponownie „Dopasuj automatycznie" tylko po to,
+żeby odświeżyć widok (druga mutacja bez powodu).
+
+## Import wyciągów
+
+Import wyciągów (MT940/CSV, `uslugi.bank.importuj_*_i_eksportuj`) NIE
+wchodzi w ten ekran — to osobna zdolność (wczytanie NOWYCH danych), nie
+rozwiązanie problemu, który krok 2 zgłasza (`bank_nierozliczona_
+pozycja`, którego `rozwiazanie` mówi „bank dopasuj", nie „zaimportuj
+wyciąg"). Gotowe do użycia w usłudze; naturalny następny krok, gdyby
+ekran „Bank" miał trafić do nawigacji głównej (poza samym procesem
+rozliczenia); nie zbudowany tutaj, żeby nie rozdmuchać zakresu
+tego ekranu."""
+
+from __future__ import annotations
+
+from PySide6.QtWidgets import (
+    QButtonGroup,
+    QDialog,
+    QDialogButtonBox,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QRadioButton,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from eliczydlo.bank.dopasowanie import PozycjaNierozliczona, WierszDoPrzejrzenia
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kwoty import formatuj_kwote
+from eliczydlo.gui import polecenia
+from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.powloka import (
+    STAN_INFORMACJA,
+    Karta,
+    NakladkaZajetosci,
+    PustyStan,
+    naglowek_ekranu,
+    zastosuj_wyglad_tabeli,
+)
+from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.uslugi.bank import WynikDopasowania
+from eliczydlo.uslugi.ksiegi_dokumenty import WynikDomkniecia, prowadzi_ksiegi_handlowe
+from eliczydlo.uslugi.rozliczenie import Problem, StanRozliczenia
+
+_POL_STAN = "bank_stan"
+_POL_NIEROZLICZONE = "bank_nierozliczone"
+_POL_DOPASUJ = "bank_dopasuj"
+_POL_ROZSTRZYGNIJ = "bank_rozstrzygnij"
+_POL_DOMKNIJ = "bank_domknij_rozrachunki"
+
+_KOLUMNY_PROBLEMOW = ("Priorytet", "Nr dokumentu", "Problem", "Działanie")
+_KOLUMNY_NIEROZLICZONE = ("Data waluty", "Kwota", "Opis")
+_KOLUMNY_DO_PRZEJRZENIA = ("Kwota", "Opis", "Podpowiedź programu")
+
+
+def _opis_kandydata(wiersz: WierszDoPrzejrzenia) -> str:
+    kandydat = wiersz.kandydat
+    if kandydat is None:
+        return "brak propozycji"
+    return f"faktura {kandydat.typ} {kandydat.numer} ({kandydat.pewnosc}, {kandydat.powod})"
+
+
+class _DialogRozstrzygniecia(QDialog):
+    """Trzy stany wzajemnie wykluczające się, jak `bank rozstrzygnij` w
+    CLI: dopasuj do faktury sprzedaży, dopasuj do faktury zakupu, brak
+    dopasowania. Trzecia opcja jest w tym oknie RÓWNOPRAWNA z pierwszymi
+    dwiema — ten sam rozmiar przycisku, ta sama pozycja w układzie, bez
+    dodatkowego kliknięcia „więcej" — bo to jest 
+    rezygnacja z decyzji."""
+
+    def __init__(self, wiersz: WierszDoPrzejrzenia, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(f"Rozstrzygnij pozycję wyciągu #{wiersz.pozycja_id}")
+        self._wybor: tuple[str, int | None] | None = None
+
+        opis = QLabel(f"{formatuj_kwote(wiersz.kwota)} zł — {wiersz.opis}")
+        opis.setWordWrap(True)
+
+        etykieta_kandydata = QLabel(
+            "Podpowiedź programu: " + _opis_kandydata(wiersz)
+            if wiersz.kandydat is not None
+            else "Program nie ma żadnej propozycji dla tej pozycji."
+        )
+        etykieta_kandydata.setWordWrap(True)
+
+        self._rb_sprzedaz = QRadioButton("Dopasuj do faktury SPRZEDAŻY, id:")
+        self._pole_sprzedaz = QLineEdit()
+        self._pole_sprzedaz.setPlaceholderText("id faktury")
+
+        self._rb_zakup = QRadioButton("Dopasuj do faktury ZAKUPU, id:")
+        self._pole_zakup = QLineEdit()
+        self._pole_zakup.setPlaceholderText("id faktury")
+
+        self._rb_brak = QRadioButton(
+            "Brak dopasowania — żadna faktura nie pasuje tej pozycji"
+        )
+
+        grupa = QButtonGroup(self)
+        grupa.addButton(self._rb_sprzedaz)
+        grupa.addButton(self._rb_zakup)
+        grupa.addButton(self._rb_brak)
+
+        kandydat = wiersz.kandydat
+        if kandydat is not None and kandydat.typ == "sprzedaz":
+            self._rb_sprzedaz.setChecked(True)
+            self._pole_sprzedaz.setText(str(kandydat.faktura_id))
+        elif kandydat is not None and kandydat.typ == "zakup":
+            self._rb_zakup.setChecked(True)
+            self._pole_zakup.setText(str(kandydat.faktura_id))
+
+        wiersz_sprzedaz = QHBoxLayout()
+        wiersz_sprzedaz.addWidget(self._rb_sprzedaz)
+        wiersz_sprzedaz.addWidget(self._pole_sprzedaz)
+
+        wiersz_zakup = QHBoxLayout()
+        wiersz_zakup.addWidget(self._rb_zakup)
+        wiersz_zakup.addWidget(self._pole_zakup)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self._sprobuj_zaakceptowac)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(opis)
+        uklad.addWidget(etykieta_kandydata)
+        uklad.addLayout(wiersz_sprzedaz)
+        uklad.addLayout(wiersz_zakup)
+        uklad.addWidget(self._rb_brak)
+        uklad.addWidget(przyciski)
+
+    def _wymagaj_id(self, pole: QLineEdit) -> int | None:
+        tekst = pole.text().strip()
+        if not tekst.isdigit():
+            QMessageBox.warning(
+                self, "Nieprawidłowy id", "Podaj dodatnią liczbę całkowitą — id faktury."
+            )
+            return None
+        return int(tekst)
+
+    def _sprobuj_zaakceptowac(self) -> None:
+        if self._rb_sprzedaz.isChecked():
+            faktura_id = self._wymagaj_id(self._pole_sprzedaz)
+            if faktura_id is None:
+                return
+            self._wybor = ("sprzedaz", faktura_id)
+        elif self._rb_zakup.isChecked():
+            faktura_id = self._wymagaj_id(self._pole_zakup)
+            if faktura_id is None:
+                return
+            self._wybor = ("zakup", faktura_id)
+        elif self._rb_brak.isChecked():
+            self._wybor = ("brak", None)
+        else:
+            QMessageBox.warning(self, "Brak wyboru", "Wybierz jedną z trzech opcji.")
+            return
+        self.accept()
+
+    def wybor(self) -> tuple[str, int | None]:
+        assert self._wybor is not None
+        return self._wybor
+
+
+class EkranBank(QWidget):
+    def __init__(self, cfg: Konfiguracja, watek: WatekBazy, parent=None) -> None:
+        super().__init__(parent)
+        self._cfg = cfg
+        self._watek = watek
+        self._kontekst = PowlokaEkranu(
+            self, watek, cfg.firma_nip, self._podmiot_zmieniony
+        )
+        self._stan: StanRozliczenia | None = None
+        self._do_przejrzenia: tuple[WierszDoPrzejrzenia, ...] = ()
+        self._pozycja_w_trakcie_rozstrzygania: int | None = None
+
+        # `naglowek_ekranu` (rola `tytul-ekranu`) zamiast
+        # gołego `QLabel` + `<h2>` — stopień/grubość/kolor mają brać się
+        # ze `styl.qss`, nie z domyślnej skali HTML Qt.
+        self._naglowek = naglowek_ekranu("Rozliczenie miesiąca — Bank (krok 2 z 7)")
+
+        self._pole_okres = QLineEdit()
+        self._pole_okres.setPlaceholderText("RRRR-MM")
+        self._przycisk_pokaz = QPushButton("Pokaż")
+        self._przycisk_pokaz.clicked.connect(self._pokaz)
+
+        pasek_okres = QHBoxLayout()
+        pasek_okres.addWidget(QLabel("Okres:"))
+        pasek_okres.addWidget(self._pole_okres)
+        pasek_okres.addWidget(self._przycisk_pokaz)
+        pasek_okres.addStretch()
+
+        # ---: bramka kroku 2 (informacyjna, bez mutacji) ---
+        self._tabela_problemow = QTableWidget(0, len(_KOLUMNY_PROBLEMOW))
+        self._tabela_problemow.setHorizontalHeaderLabels(_KOLUMNY_PROBLEMOW)
+        # Wygląd wspólny dla KAŻDEJ tabeli programu — patrz
+        # `powloka.zastosuj_wyglad_tabeli`. Wołane PRZED nadaniem trybów
+        # zmiany szerokości poszczególnym kolumnom, bo ustawia domyślny
+        # tryb dla całego nagłówka; kolumny niżej go nadpisują.
+        zastosuj_wyglad_tabeli(self._tabela_problemow)
+        self._tabela_problemow.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
+        naglowek_problemow = self._tabela_problemow.horizontalHeader()
+        naglowek_problemow.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        naglowek_problemow.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        naglowek_problemow.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        naglowek_problemow.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+        self._werdykt = QLabel()
+        self._werdykt.setWordWrap(True)
+
+        karta_bramka = Karta("Kontrola kroku 2")
+        karta_bramka.dodaj(self._tabela_problemow)
+        karta_bramka.dodaj(self._werdykt)
+
+        # ---: pozycje nierozliczone + dopasowanie automatyczne ---
+        self._tabela_nierozliczone = QTableWidget(0, len(_KOLUMNY_NIEROZLICZONE))
+        self._tabela_nierozliczone.setHorizontalHeaderLabels(_KOLUMNY_NIEROZLICZONE)
+        zastosuj_wyglad_tabeli(self._tabela_nierozliczone)
+        self._tabela_nierozliczone.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
+        naglowek_nierozliczone = self._tabela_nierozliczone.horizontalHeader()
+        naglowek_nierozliczone.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        naglowek_nierozliczone.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        naglowek_nierozliczone.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+
+        self._przycisk_dopasuj = QPushButton("Dopasuj automatycznie")
+        self._przycisk_dopasuj.clicked.connect(self._dopasuj)
+        # Tor ksiąg handlowych: zamienia dopasowania
+        # bankowe na dekrety wpłat i rozliczenia rozrachunków
+        # (`uslugi.ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu`, które
+        # `wymagaj_ksiegi_handlowe` odmówi jednoosobowej działalności) —
+        # widoczny WYŁĄCZNIE dla spółki, tak jak przyciski „Zadekretuj" na
+        # ekranach faktur (reguła 4).
+        self._ksiegi_handlowe = prowadzi_ksiegi_handlowe(cfg)
+        self._przycisk_domknij = QPushButton("Domknij rozrachunki")
+        self._przycisk_domknij.clicked.connect(self._domknij_rozrachunki)
+        self._przycisk_domknij.setVisible(self._ksiegi_handlowe)
+        self._etykieta_nierozliczone = QLabel()
+        self._etykieta_nierozliczone.setWordWrap(True)
+
+        karta_nierozliczone = Karta("Nierozliczone pozycje wyciągu (ten okres)")
+        karta_nierozliczone.dodaj(self._tabela_nierozliczone)
+        karta_nierozliczone.dodaj(self._etykieta_nierozliczone)
+        pasek_nierozliczone = QHBoxLayout()
+        pasek_nierozliczone.addWidget(self._przycisk_dopasuj)
+        pasek_nierozliczone.addWidget(self._przycisk_domknij)
+        pasek_nierozliczone.addStretch()
+        karta_nierozliczone.uklad.addLayout(pasek_nierozliczone)
+
+        # ---: do ręcznego rozstrzygnięcia ---
+        self._tabela_do_przejrzenia = QTableWidget(0, len(_KOLUMNY_DO_PRZEJRZENIA))
+        self._tabela_do_przejrzenia.setHorizontalHeaderLabels(_KOLUMNY_DO_PRZEJRZENIA)
+        zastosuj_wyglad_tabeli(self._tabela_do_przejrzenia)
+        naglowek_do_przejrzenia = self._tabela_do_przejrzenia.horizontalHeader()
+        naglowek_do_przejrzenia.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        naglowek_do_przejrzenia.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        naglowek_do_przejrzenia.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        self._tabela_do_przejrzenia.selectionModel().selectionChanged.connect(
+            self._selekcja_do_przejrzenia_zmieniona
+        )
+
+        self._przycisk_rozstrzygnij = QPushButton("Rozstrzygnij…")
+        self._przycisk_rozstrzygnij.setEnabled(False)
+        self._przycisk_rozstrzygnij.clicked.connect(self._rozstrzygnij)
+
+        self._etykieta_do_przejrzenia = QLabel(
+            "Uruchom „Dopasuj automatycznie” powyżej, żeby zobaczyć pozycje "
+            "do ręcznego rozstrzygnięcia."
+        )
+        self._etykieta_do_przejrzenia.setWordWrap(True)
+
+        karta_do_przejrzenia = Karta("Do ręcznego rozstrzygnięcia")
+        karta_do_przejrzenia.dodaj(self._etykieta_do_przejrzenia)
+        karta_do_przejrzenia.dodaj(self._tabela_do_przejrzenia)
+        pasek_do_przejrzenia = QHBoxLayout()
+        pasek_do_przejrzenia.addWidget(self._przycisk_rozstrzygnij)
+        pasek_do_przejrzenia.addStretch()
+        karta_do_przejrzenia.uklad.addLayout(pasek_do_przejrzenia)
+
+        # --- stan 3: pusto, dopóki właściciel nie poda okresu i nie
+        # kliknie „Pokaż" — wzorzec
+        # 1:1 z `platnosci_miesiaca.py`, jedynym ekranem, który już
+        # przeszedł tę bramkę.
+        self._pusty_stan = PustyStan(
+            STAN_INFORMACJA,
+            "pusty-bank",
+            "Pierwsze uruchomienie",
+            "Brak danych na ekranie „Bank”.",
+            "To nie jest pusta tabela. Wpisz okres (RRRR-MM) powyżej i "
+            "naciśnij „Pokaż”, żeby zobaczyć kontrolę kroku 2, nierozliczone "
+            "pozycje wyciągu i pozycje do ręcznego rozstrzygnięcia.",
+        )
+        przycisk_pusty_cta = QPushButton("Wpisz okres, aby zacząć")
+        przycisk_pusty_cta.clicked.connect(self._pole_okres.setFocus)
+        self._pusty_stan.dodaj_przycisk(przycisk_pusty_cta, glowny=True)
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(self._naglowek)
+        uklad.addLayout(pasek_okres)
+        uklad.addWidget(self._pusty_stan)
+        uklad.addWidget(karta_bramka)
+        uklad.addWidget(karta_nierozliczone)
+        uklad.addWidget(karta_do_przejrzenia)
+
+        # Rodzic jest `self` (żyje tak długo, jak ekran) — patrz pułapka
+        # opisana przy `NakladkaZajetosci` w `powloka.py`.
+        self._zaslona = NakladkaZajetosci(self)
+
+        self._watek.wynik_gotowy.connect(self._wynik_gotowy)
+        router = self._watek.router_bledow
+        for id_polecenia in (
+            _POL_STAN,
+            _POL_NIEROZLICZONE,
+            _POL_DOPASUJ,
+            _POL_ROZSTRZYGNIJ,
+            _POL_DOMKNIJ,
+        ):
+            router.zarejestruj(id_polecenia, self._blad)
+
+        self._karty_wynikow = (karta_bramka, karta_nierozliczone, karta_do_przejrzenia)
+        self._pokazano_wyniki(False)
+
+    def _pokazano_wyniki(self, pokazano: bool) -> None:
+        self._pusty_stan.setVisible(not pokazano)
+        for karta in self._karty_wynikow:
+            karta.setVisible(pokazano)
+
+    # --- pobieranie danych ---
+
+    def _okres(self) -> str | None:
+        okres = self._pole_okres.text().strip()
+        if not okres:
+            QMessageBox.warning(self, "Brak danych", "Podaj okres (RRRR-MM).")
+            return None
+        return okres
+
+    def _pokaz(self) -> None:
+        okres = self._okres()
+        if okres is None:
+            return
+        self._pokazano_wyniki(True)
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek, _POL_STAN, polecenia.pobierz_stan_rozliczenia_miesiaca, okres
+        )
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_NIEROZLICZONE,
+            polecenia.pobierz_nierozliczone_pozycje_wyciagu,
+            okres,
+        )
+
+    def _podmiot_zmieniony(self, entity_id: str) -> None:
+        self._stan = None
+        self._do_przejrzenia = ()
+        self._pozycja_w_trakcie_rozstrzygania = None
+        self._tabela_problemow.setRowCount(0)
+        self._tabela_nierozliczone.setRowCount(0)
+        self._tabela_do_przejrzenia.setRowCount(0)
+        self._werdykt.setText("")
+        self._etykieta_nierozliczone.setText("")
+        self._etykieta_do_przejrzenia.setText(
+            "Uruchom „Dopasuj automatycznie” powyżej, żeby zobaczyć pozycje "
+            "do ręcznego rozstrzygnięcia."
+        )
+        self._pokazano_wyniki(False)
+        # zlecenie w locie w chwili przełączenia podmiotu
+        # (`_ustaw_zajety(True)` podniosła `_zaslona`) nigdy nie wróci do
+        # TEGO ekranu — `_kontekst.przyjmij` odrzuci jego wynik jako
+        # zaległy z opuszczonego podmiotu, więc `_ustaw_zajety(False)` z
+        # `_wynik_gotowy`/`_blad` się nie wykona. Bez jawnego `ukryj`
+        # tutaj zasłona zostaje NA STAŁE — właściciel widzi „Wczytywanie
+        # danych…” nad ekranem, który już dawno przestał czekać. Wzorzec:
+        # `ksiegi_dziennik.py._podmiot_zmieniony`.
+        self._zaslona.ukryj()
+        self._ustaw_stan_przyciskow()
+
+    # --- routing wyników ---
+
+    def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        if id_polecenia == _POL_STAN:
+            self._ustaw_zajety(False)
+            self._pokaz_stan(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_NIEROZLICZONE:
+            self._ustaw_zajety(False)
+            self._pokaz_nierozliczone(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_DOPASUJ:
+            self._ustaw_zajety(False)
+            self._pokaz_wynik_dopasowania(wynik)  # type: ignore[arg-type]
+            self._pokaz()
+        elif id_polecenia == _POL_ROZSTRZYGNIJ:
+            self._ustaw_zajety(False)
+            self._po_rozstrzygnieciu()
+        elif id_polecenia == _POL_DOMKNIJ:
+            self._ustaw_zajety(False)
+            self._pokaz_wynik_domkniecia(wynik)  # type: ignore[arg-type]
+            self._pokaz()
+
+    def _pokaz_stan(self, stan: StanRozliczenia) -> None:
+        self._stan = stan
+        problemy: tuple[Problem, ...] = stan.kroki[1].problemy
+        self._tabela_problemow.setRowCount(len(problemy))
+        for wiersz, problem in enumerate(problemy):
+            self._tabela_problemow.setItem(
+                wiersz, 0, QTableWidgetItem(problem.priorytet)
+            )
+            self._tabela_problemow.setItem(
+                wiersz, 1, QTableWidgetItem(problem.numer_dokumentu)
+            )
+            self._tabela_problemow.setItem(wiersz, 2, QTableWidgetItem(problem.opis))
+            self._tabela_problemow.setItem(
+                wiersz,
+                3,
+                QTableWidgetItem(f"{problem.etykieta_akcji} ({problem.cel_nawigacji})"),
+            )
+
+        if not problemy:
+            self._werdykt.setText(f"Krok 2 nie znalazł nieprawidłowości w {stan.okres}.")
+        else:
+            self._werdykt.setText(
+                f"Rozwiąż {len(problemy)} "
+                + ("problem" if len(problemy) == 1 else "problemy" if len(problemy) < 5 else "problemów")
+                + f" kroku 2 — nie blokują zamknięcia {stan.okres}, ale wpłata bez "
+                "faktury albo faktura bez wpłaty zostają nierozliczone."
+            )
+
+    def _pokaz_nierozliczone(self, pozycje: tuple[PozycjaNierozliczona, ...]) -> None:
+        self._tabela_nierozliczone.setRowCount(len(pozycje))
+        for wiersz, pozycja in enumerate(pozycje):
+            self._tabela_nierozliczone.setItem(
+                wiersz, 0, QTableWidgetItem(pozycja.data_waluty.isoformat())
+            )
+            self._tabela_nierozliczone.setItem(
+                wiersz, 1, QTableWidgetItem(f"{formatuj_kwote(pozycja.kwota)} zł")
+            )
+            self._tabela_nierozliczone.setItem(wiersz, 2, QTableWidgetItem(pozycja.opis))
+        okres = self._pole_okres.text().strip()
+        if not pozycje:
+            self._etykieta_nierozliczone.setText(
+                f"Wszystkie pozycje wyciągu {okres} są rozliczone."
+                if okres
+                else "Wszystkie pozycje wyciągu są rozliczone."
+            )
+        else:
+            self._etykieta_nierozliczone.setText(
+                f"{len(pozycje)} "
+                + (
+                    "pozycja nierozliczona"
+                    if len(pozycje) == 1
+                    else "pozycje nierozliczone"
+                    if len(pozycje) < 5
+                    else "pozycji nierozliczonych"
+                )
+                + " — wpłata albo wydatek bez dopasowanej faktury."
+            )
+
+    def _pokaz_wynik_dopasowania(self, wynik: WynikDopasowania) -> None:
+        self._ustaw_do_przejrzenia(tuple(wynik.do_przejrzenia))
+        QMessageBox.information(
+            self,
+            "Dopasowanie wyciągu",
+            f"Dopasowano automatycznie: {len(wynik.dopasowane_automatycznie)}.\n"
+            f"Zostało do ręcznego rozstrzygnięcia: {len(wynik.do_przejrzenia)} "
+            "— lista niżej, na ekranie.",
+        )
+
+    def _ustaw_do_przejrzenia(self, wiersze: tuple[WierszDoPrzejrzenia, ...]) -> None:
+        self._do_przejrzenia = wiersze
+        self._tabela_do_przejrzenia.setRowCount(len(wiersze))
+        for w, wiersz in enumerate(wiersze):
+            self._tabela_do_przejrzenia.setItem(
+                w, 0, QTableWidgetItem(f"{formatuj_kwote(wiersz.kwota)} zł")
+            )
+            self._tabela_do_przejrzenia.setItem(w, 1, QTableWidgetItem(wiersz.opis))
+            self._tabela_do_przejrzenia.setItem(
+                w, 2, QTableWidgetItem(_opis_kandydata(wiersz))
+            )
+        if wiersze:
+            self._etykieta_do_przejrzenia.setText(
+                f"{len(wiersze)} "
+                + ("pozycja czeka" if len(wiersze) == 1 else "pozycje czekają" if len(wiersze) < 5 else "pozycji czeka")
+                + " na ręczne rozstrzygnięcie. Zaznacz wiersz i kliknij „Rozstrzygnij…”."
+            )
+        else:
+            self._etykieta_do_przejrzenia.setText(
+                "Brak pozycji do ręcznego rozstrzygnięcia z ostatniego przebiegu "
+                "„Dopasuj automatycznie”."
+            )
+        self._selekcja_do_przejrzenia_zmieniona()
+
+    def _selekcja_do_przejrzenia_zmieniona(self) -> None:
+        indeksy = self._tabela_do_przejrzenia.selectionModel().selectedRows()
+        self._przycisk_rozstrzygnij.setEnabled(
+            bool(indeksy) and indeksy[0].row() < len(self._do_przejrzenia)
+        )
+
+    def _po_rozstrzygnieciu(self) -> None:
+        # Zdejmij rozstrzygniętą pozycję z LOKALNEJ listy „do
+        # przejrzenia" (nie ma osobnego czystego odczytu tej listy —
+        # patrz docstring modułu) i odśwież stan/nierozliczone (pozycja
+        # właśnie przestała nimi być). Bez ponownego „Dopasuj
+        # automatycznie": to byłaby druga mutacja bez powodu, tylko po
+        # to, żeby odświeżyć widok.
+        pozycja_id = self._pozycja_w_trakcie_rozstrzygania
+        self._pozycja_w_trakcie_rozstrzygania = None
+        if pozycja_id is not None:
+            self._ustaw_do_przejrzenia(
+                tuple(w for w in self._do_przejrzenia if w.pozycja_id != pozycja_id)
+            )
+        self._pokaz()
+
+    def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        #: `_wynik_gotowy` wyżej ma tę zapadkę, `_blad` jej nie
+        # miała — błąd zaległego zlecenia (z podmiotu, który właściciel
+        # już opuścił) pokazywałby okno komunikatu opisujące podmiot,
+        # który nie jest już na ekranie.
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        self._ustaw_zajety(False)
+        pokaz_blad_domenowy(self, wyjatek)
+
+    # --- stan przycisków ---
+
+    def _ustaw_stan_przyciskow(self, zajety: bool = False) -> None:
+        self._przycisk_pokaz.setEnabled(not zajety)
+        self._pole_okres.setEnabled(not zajety)
+        self._przycisk_dopasuj.setEnabled(not zajety)
+        self._przycisk_domknij.setEnabled(not zajety)
+        if zajety:
+            self._przycisk_rozstrzygnij.setEnabled(False)
+        else:
+            self._selekcja_do_przejrzenia_zmieniona()
+
+    def _ustaw_zajety(self, zajety: bool) -> None:
+        self._ustaw_stan_przyciskow(zajety)
+        if zajety:
+            self._zaslona.pokaz("Wczytywanie danych…")
+        else:
+            self._zaslona.ukryj()
+
+    # --- akcje ---
+
+    def _dopasuj(self) -> None:
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_DOPASUJ,
+            polecenia.dopasuj_wyciag_i_eksportuj,
+            opis="Dopasowanie automatyczne wyciągu bankowego do faktur.",
+        )
+
+    def _domknij_rozrachunki(self) -> None:
+        """Tor ksiąg handlowych: zamienia dopasowania bankowe na dekrety
+        wpłat i rozliczenia rozrachunków (`polecenia
+        .domknij_rozrachunki_z_wyciagu` → `uslugi.ksiegi_dokumenty
+        .domknij_rozrachunki_z_wyciagu`). Bez zakresu dat —
+        jak `ksiegi rozrachunki domknij` w wierszu poleceń, obejmuje CAŁY
+        wyciąg, tak samo jak `bank dopasuj` obok."""
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_DOMKNIJ,
+            polecenia.domknij_rozrachunki_z_wyciagu,
+            opis="Domknięcie rozrachunków po dopasowaniu bankowym.",
+        )
+
+    def _pokaz_wynik_domkniecia(self, wynik: WynikDomkniecia) -> None:
+        tresc = f"Domknięto rozrachunków: {len(wynik.domkniete)}."
+        if wynik.pominiete:
+            tresc += f"\nPominięto: {len(wynik.pominiete)} (faktura bez dekretu)."
+        QMessageBox.information(self, "Domknięcie rozrachunków", tresc)
+
+    def _rozstrzygnij(self) -> None:
+        indeksy = self._tabela_do_przejrzenia.selectionModel().selectedRows()
+        if not indeksy or indeksy[0].row() >= len(self._do_przejrzenia):
+            return
+        wiersz = self._do_przejrzenia[indeksy[0].row()]
+
+        dialog = _DialogRozstrzygniecia(wiersz, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        typ, faktura_id = dialog.wybor()
+
+        self._pozycja_w_trakcie_rozstrzygania = wiersz.pozycja_id
+        self._ustaw_zajety(True)
+        if typ == "brak":
+            self._kontekst.wyslij(
+                self._watek,
+                _POL_ROZSTRZYGNIJ,
+                polecenia.oznacz_bez_dopasowania,
+                wiersz.pozycja_id,
+                opis=f"Rozstrzygnięcie pozycji wyciągu #{wiersz.pozycja_id}: brak dopasowania.",
+            )
+        else:
+            assert faktura_id is not None
+            self._kontekst.wyslij(
+                self._watek,
+                _POL_ROZSTRZYGNIJ,
+                polecenia.zatwierdz_dopasowanie,
+                wiersz.pozycja_id,
+                opis=(
+                    f"Rozstrzygnięcie pozycji wyciągu #{wiersz.pozycja_id}: "
+                    f"dopasowanie ręczne do faktury {typ} id={faktura_id}."
+                ),
+                faktura_id=faktura_id,
+                typ=typ,
+            )

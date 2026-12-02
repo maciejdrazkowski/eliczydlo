@@ -1,0 +1,90 @@
+# Księgowość - worker kolejki.
+#
+# instalowany BEZ `enable` i BEZ startu (włączenie po wdrożeniu strony). Kod: `eliczydlo.worker`,
+# ale bez bazy na serwerze worker odmawia (`[baza] migracja_przy_starcie = false`, brak pliku bazy).
+#
+# Sieć: prywatna przestrzeń sieciowa (sam loopback, bez portów hosta). Do KSeF, JPK, białej listy i Drive worker
+# wychodzi przez 127.0.0.1:3129 tej przestrzeni: mostek eliczydlo-proxy-most -> gniazdo unix eliczydlo-proxy
+# (lista domen, hasło). HTTPS_PROXY z hasłem składa proces z $CREDENTIALS_DIRECTORY/proxy_haslo
+# (`klienci.sesja.ustaw_proxy_z_poswiadczen`); w unicie hasła nie ma, bo `systemctl show` pokazuje Environment=.
+#
+# Poświadczenia KSeF/JPK podmiotów (<NIP>.ksef-prod.p12, <NIP>.haslo_p12_prod, <NIP>.ksef-test.p12,
+# <NIP>.haslo_p12_test, <NIP>.secrets.toml) NIE są tu wpisane: deploy/instaluj.sh generuje drop-in
+# eliczydlo-worker.service.d/20-poswiadczenia.conf z plików istniejących w /etc/eliczydlo/creds/
+# (brak pliku z LoadCredentialEncrypted= zatrzymałby start, a worker chodzi na bazie demo bez KSeF).
+[Unit]
+Description=Księgowość - worker kolejki (KSeF, JPK, biała lista, kopie; sieć tylko przez proxy)
+Requires=eliczydlo-proxy-most.socket
+After=eliczydlo-proxy-most.socket
+
+[Service]
+Type=simple
+User=eliczydlo
+Group=eliczydlo
+WorkingDirectory=/var/lib/eliczydlo
+Environment=PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+Environment=ELICZYDLO_CONFIG=/var/lib/eliczydlo/config.toml ELICZYDLO_REJESTR=/var/lib/eliczydlo/rejestr.toml
+# rclone dostaje zapisywalną KOPIĘ configu w prywatnym /tmp (A0 a: rclone nadpisuje plik przy odświeżeniu
+# tokenu, atrybut read-only nie chroni). Oryginał /etc/eliczydlo/rclone.conf (root:eliczydlo 0640) zostaje
+# nietknięty; brak oryginału = brak kopii, a `backup` odmawia z komunikatem o braku remote'u crypt.
+Environment=RCLONE_CONFIG=/tmp/rclone.conf
+LoadCredentialEncrypted=proxy_haslo:/etc/eliczydlo/creds/proxy_haslo.cred
+ExecStartPre=-/usr/bin/install -m 0600 /etc/eliczydlo/rclone.conf /tmp/rclone.conf
+ExecStart=/usr/local/lib/eliczydlo/venv/bin/python -m eliczydlo.worker
+Restart=on-failure
+RestartSec=10
+UMask=0007
+
+MemoryMax=512M
+MemorySwapMax=0
+TasksMax=64
+CPUWeight=20
+IOWeight=20
+Nice=10
+LimitNOFILE=1024
+LimitCORE=0
+OOMScoreAdjust=500
+
+# Piaskownica wspólna dla procesów użytkownika eliczydlo (worker, eliczydlo-cli@, timery, wrapper
+# /usr/local/bin/eliczydlo). Zgodność pilnuje src/tests/test_deploy.py.
+# Sieć: wspólna prywatna przestrzeń sieciowa /run/netns/eliczydlo (eliczydlo-siec.service), w niej sam
+# loopback BEZ portów hosta.
+# Jedyna droga na zewnątrz: 127.0.0.1:3129 tej przestrzeni = mostek eliczydlo-proxy-most -> gniazdo unix proxy.
+NetworkNamespacePath=/run/netns/eliczydlo
+IPAddressDeny=any
+IPAddressAllow=localhost
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+TemporaryFileSystem=/etc:ro
+BindReadOnlyPaths=/etc/localtime /etc/passwd /etc/group /etc/nsswitch.conf /etc/ld.so.cache
+BindReadOnlyPaths=/etc/resolv.conf /etc/hosts /etc/ssl /etc/ca-certificates
+BindReadOnlyPaths=-/etc/eliczydlo/rclone.conf
+InaccessiblePaths=/opt /srv /root -/var/lib/eliczydlo-ci
+ReadWritePaths=/var/lib/eliczydlo
+# Dane nie są wykonywalne: podmieniony plik w /var/lib/eliczydlo nie uruchomi się
+NoExecPaths=/var/lib/eliczydlo
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProcSubset=pid
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RemoveIPC=yes
+KeyringMode=private
+
+[Install]
+WantedBy=multi-user.target

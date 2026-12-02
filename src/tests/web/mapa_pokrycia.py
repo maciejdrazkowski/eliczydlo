@@ -1,0 +1,142 @@
+"""Mapa: funkcja mutująca adaptera → ekran i etap, w którym trafia
+na stronę.
+
+Zbiór funkcji liczy MECHANICZNIE `test_web_pokrycie.py` (a nie ta lista):
+każda publiczna funkcja `klienci/polecenia.py`, która woła funkcję
+domenową otwierającą `transakcja`/`operacja`, piszącą plik
+(`write_text`/`write_bytes`/`open("w")`) albo sama pisze plik. Ta mapa
+jest deklaracją „która funkcja należy do którego ekranu i etapu" — test
+żąda, by była KOMPLETNA (nowa funkcja mutująca adaptera bez wpisu czerwieni
+bramkę) i by nie wskazywała funkcji, których adapter nie ma.
+
+Test HTTP funkcji oznacza się dekoratorem `@pokrywa_mutacje("nazwa", …)`
+(ten plik) na funkcji testowej w `tests/web/test_*.py`; test ma po POST
+sprawdzić SKUTEK (wiersz w bazie, wpis `dziennik_zdarzen`, bajt w
+`dane/eksport/`, wiersz `kolejka_zadan` dla operacji sieciowej), nie sam
+kod 200 — harness sprawdza, że ciało testu w ogóle zagląda do jednego z
+tych miejsc.
+
+Autor ekranu dopisuje swoje funkcje tylko, gdy ekran okaże się inny niż tu
+zapisano (zmiana jednej linii); testy wołające funkcje dodaje do własnych
+plików `tests/web/test_web_<ekran>.py`.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any, NamedTuple, TypeVar
+
+_F = TypeVar("_F", bound=Callable[..., Any])
+
+
+def pokrywa_mutacje(*funkcje: str) -> Callable[[_F], _F]:
+    """Znacznik testu HTTP funkcji mutujących adaptera (czytany przez AST
+    w `test_web_pokrycie.py`; w czasie działania nic nie robi)."""
+
+    def dekorator(test: _F) -> _F:
+        return test
+
+    return dekorator
+
+
+class Wpis(NamedTuple):
+    ekran: str  # klucz z `web/ekrany_gui.py`
+    etap: str  # etap, w którym funkcja trafia na stronę
+
+
+MAPA: dict[str, Wpis] = {
+    # --- etap ---
+    "eksportuj_ksiege": Wpis("ksiega", "1e"),
+    # Pulpit: „Sprawdź integralność bazy” (docelowo także Centrum → Backup).
+    "sprawdz_integralnosc_bazy": Wpis("pulpit", "1e"),
+    # --- etap: KSeF i faktury ---
+    "dokoncz_ksiegowanie": Wpis("faktury_sprzedaz", "2"),
+    "wystaw_fakture": Wpis("faktury_sprzedaz", "2"),
+    # Odpowiednik z napisami formularza (rodzaj kolejki `faktura_wystaw`): woła `wystaw_fakture`.
+    "wystaw_fakture_z_formularza": Wpis("faktury_sprzedaz", "2"),
+    "zadekretuj_fakture_sprzedazy": Wpis("faktury_sprzedaz", "2"),
+    "rozstrzygnij_probe_ksef": Wpis("faktury_sprzedaz", "2"),
+    "rozstrzygnij_probe_ksef_recznie": Wpis("faktury_sprzedaz", "2"),
+    "wykonaj_ksef_pull": Wpis("faktury_zakup", "2"),
+    "zaksieguj_fakture_zakupu": Wpis("faktury_zakup", "2"),
+    "dodaj_zakup_zagraniczny": Wpis("faktury_zakup", "2"),
+    "pomin_fakture_zakupu": Wpis("faktury_zakup", "2"),
+    "cofnij_pominiecie_faktury_zakupu": Wpis("faktury_zakup", "2"),
+    "zadekretuj_fakture_zakupu": Wpis("faktury_zakup", "2"),
+    "sprawdz_kontrahenta": Wpis("kontrahenci", "2"),
+    "sprawdz_rachunek_dostawcy": Wpis("kontrahenci", "2"),
+    "oznacz_dokument_duplikatem": Wpis("dokumenty", "2"),
+    "oznacz_dokumenty_rozne": Wpis("dokumenty", "2"),
+    "ustaw_date_dokumentu": Wpis("dokumenty", "2"),
+    "powiaz_dokument_z_encja": Wpis("dokumenty", "2"),
+    # --- etap: rozliczenie miesiąca i podatki miesięczne ---
+    "zapisz_wplate": Wpis("podatki", "3"),
+    "usun_wplate": Wpis("podatki", "3"),
+    "zapisz_wydruk_zaliczki": Wpis("podatki", "3"),
+    "zapisz_wydruk_pit36l": Wpis("podatki", "3"),
+    "zapisz_wydruk_skladki": Wpis("podatki", "3"),
+    # --- plik XML zeznania PIT-36L ---
+    "zapisz_xml_pit36l": Wpis("podatki", "3"),
+    # --- plik DRA w KEDU 5.7 i odnotowanie jego złożenia ---
+    "zapisz_dra_kedu": Wpis("podatki", "3"),
+    "odnotuj_zlozenie_dra_kedu": Wpis("podatki", "3"),
+    "oznacz_kontrole_zakonczona": Wpis("kontrola_miesiaca", "3"),
+    "dopasuj_wyciag_i_eksportuj": Wpis("bank", "3"),
+    "importuj_mt940_i_eksportuj": Wpis("bank", "3"),
+    "zatwierdz_dopasowanie": Wpis("bank", "3"),
+    "oznacz_bez_dopasowania": Wpis("bank", "3"),
+    "domknij_rozrachunki_z_wyciagu": Wpis("bank", "3"),
+    "odnotuj_zlozenie": Wpis("wysylki_miesiaca", "3"),
+    "domknij_miesiac": Wpis("zamkniecie_krok7", "3"),
+    # --- etap: zamknięcia, rok, środki trwałe, VAT/JPK ---
+    "zamknij_miesiac": Wpis("zamkniecia", "4"),
+    "zamknij_rok": Wpis("zamkniecia", "4"),
+    "zapisz_remanent_poczatkowy": Wpis("remanenty", "4"),
+    "zapisz_remanent_koncowy": Wpis("remanenty", "4"),
+    "eksportuj_remanenty": Wpis("remanenty", "4"),
+    "zarejestruj_zalacznik_roczny": Wpis("rozliczenie_roczne", "4"),
+    # Wersja dla strony (bajty z przeglądarki zamiast ścieżki z QFileDialog).
+    "zarejestruj_zalacznik_roczny_z_bajtow": Wpis("rozliczenie_roczne", "4"),
+    "przyjmij_srodek_trwaly": Wpis("srodki_trwale", "4"),
+    "zaksieguj_odpis": Wpis("srodki_trwale", "4"),
+    "zbadz_skladnik": Wpis("srodki_trwale", "4"),
+    "uzupelnij_dane_jpk_st": Wpis("srodki_trwale", "4"),
+    "generuj_jpk_v7m": Wpis("vat_jpk", "4"),
+    "generuj_jpk_pkpir": Wpis("vat_jpk", "4"),
+    "generuj_jpk_st": Wpis("vat_jpk", "4"),
+    "wyslij_jpk_v7m": Wpis("vat_jpk", "4"),
+    # --- etap w3: bramka TESTOWA e-Deklaracji ---
+    # Wysyłka ze strony idzie rodzajem `edeklaracje_wyslij_test_z_konfiguracji`: kwotę
+    # autoryzującą czyta worker z config.toml [jpk], nie przechodzi przez żądanie ani kolejkę.
+    "wyslij_zeznanie_testowo_edeklaracje": Wpis("podatki", "w3"),
+    "wyslij_zeznanie_testowo_edeklaracje_z_konfiguracji": Wpis("podatki", "w3"),
+    "sprawdz_status_zeznania_testowo_edeklaracje": Wpis("podatki", "w3"),
+    "zapisz_plik_zeznania_z_bajtow": Wpis("podatki", "w3"),
+    # --- etap: kartoteki, księgi handlowe, centrum ---
+    "zapisz_profil_podatkowy": Wpis("profile_podatkowe", "5"),
+    "zaplanuj_zmiane_profilu_podatkowego": Wpis("profile_podatkowe", "5"),
+    "zapisz_profil_ubezpieczonego": Wpis("profile_ubezpieczeniowe", "5"),
+    "zapisz_okres_ubezpieczenia": Wpis("profile_ubezpieczeniowe", "5"),
+    "zapisz_ulge_skladkowa": Wpis("profile_ubezpieczeniowe", "5"),
+    "dodaj_rachunek": Wpis("rachunki_bankowe", "5"),
+    "ustaw_rachunek_domyslny": Wpis("rachunki_bankowe", "5"),
+    "dezaktywuj_rachunek": Wpis("rachunki_bankowe", "5"),
+    "eksportuj_sprawozdanie": Wpis("sprawozdanie", "5"),
+    "zrob_kopie_zapasowa": Wpis("centrum_backup", "5"),
+    "testuj_odtworzenie_kopii": Wpis("centrum_backup", "5"),
+    "wyslij_kopie_do_celow": Wpis("centrum_backup", "5"),
+    "wyslij_pliki_do_celow": Wpis("centrum_backup", "5"),
+    "zapisz_ustawienia_firmy": Wpis("centrum_ustawienia_firmy", "5"),
+    "zmien_srodowisko_ksef": Wpis("ustawienia", "5"),
+}
+
+#: Funkcje, które heurystyka nie wykrywa, a mutują (powód obowiązkowy).
+#: Dziś pusty: heurystyka łapie wszystkie zapisy plików i transakcje.
+DODATKOWE_MUTUJACE: dict[str, str] = {}
+
+#: Funkcja adaptera, której wariantu na stronie nie ma pod tą nazwą: zastępca jest
+#: osobną funkcją adaptera (np. bajty z przeglądarki zamiast ścieżki z okna). Test
+#: zamknięcia ekranu żąda wtedy wpięcia i testu ZASTĘPCY, nie oryginału.
+ZASTAPIONE_NA_STRONIE: dict[str, str] = {
+    "zarejestruj_zalacznik_roczny": "zarejestruj_zalacznik_roczny_z_bajtow",
+}

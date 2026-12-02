@@ -1,0 +1,469 @@
+"""Testy nowych funkcji `uslugi.podatki` zbudowanych wg kontraktów
+ (Składka
+zdrowotna i ZUS) i 17 (Płatności): `dane_skladki_zdrowotnej`,
+`zrodla_reguly`, `zapisz_wydruk_skladki`, `dane_platnosci`."""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import rejestr_regul, skladka_roczna, stawki, wplaty
+from eliczydlo.terminarz import model as terminarz_model
+from eliczydlo.uslugi import podatki as uslugi_podatki
+
+
+def _cfg(tmp_path, *, kod_urzedu: str | None = None) -> Konfiguracja:
+    jpk: dict[str, str] = {}
+    if kod_urzedu is not None:
+        jpk["kod_urzedu_skarbowego"] = kod_urzedu
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa Firma", "nip": "1122003017", "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "sciezki": {"eksport": "eksport", "biezace": "biezace"},
+            "jpk": jpk,
+        },
+    )
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+# --- dane_skladki_zdrowotnej ---
+
+
+def test_dane_skladki_zdrowotnej_skladka_do_zaplaty_zgadza_sie_z_dane_zaliczki(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+
+    dane_zalicz = uslugi_podatki.dane_zaliczki(cfg, conn, "2026-08")
+    dane = uslugi_podatki.dane_skladki_zdrowotnej(cfg, conn, "2026-08")
+
+    assert dane.miesiac == "2026-08"
+    assert dane.skladka_do_zaplaty == f"{dane_zalicz.wynik.skladka_zdrowotna:.2f}".replace(
+        ".", ","
+    ) + " zł"
+    # Pierwszy miesiąc działalności bez żadnego dochodu -> minimum roku
+    # składkowego 2026/2027 (rejestr_regul: 432,54 zł).
+    assert dane.skladka_do_zaplaty == "432,54 zł"
+
+
+def test_dane_skladki_zdrowotnej_status_nieoplacone_bez_wplaty(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+
+    dane = uslugi_podatki.dane_skladki_zdrowotnej(cfg, conn, "2026-08")
+
+    assert dane.status_platnosci == "Nieopłacone"
+
+
+def test_dane_skladki_zdrowotnej_status_oplacone_po_pelnej_wplacie(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=date(2026, 9, 15),
+        okres="2026-08",
+        kwota=Decimal("432.54"),
+    )
+
+    dane = uslugi_podatki.dane_skladki_zdrowotnej(cfg, conn, "2026-08")
+
+    assert dane.status_platnosci == "Opłacone"
+
+
+def test_dane_skladki_zdrowotnej_termin_platnosci_20_wrzesnia_przesuniety(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+
+    dane = uslugi_podatki.dane_skladki_zdrowotnej(cfg, conn, "2026-08")
+
+    oczekiwany = terminarz_model.przesun_na_dzien_roboczy(date(2026, 9, 20))
+    assert dane.termin_platnosci == oczekiwany.isoformat()
+    assert dane.dra_termin_zlozenia == oczekiwany.isoformat()
+    assert dane.dra_okres == "2026-08"
+
+
+def test_dane_skladki_zdrowotnej_wyliczenie_ma_szesc_rubryk_trzy_ze_zrodlem(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+
+    dane = uslugi_podatki.dane_skladki_zdrowotnej(cfg, conn, "2026-08")
+
+    assert len(dane.wyliczenie) == 6
+    ze_zrodlem = [r for r in dane.wyliczenie if r.zrodlo]
+    bez_zrodla = [r for r in dane.wyliczenie if not r.zrodlo]
+    assert len(ze_zrodlem) == 3
+    assert len(bez_zrodla) == 3
+
+
+def test_dane_skladki_zdrowotnej_stopa_karty_i_tabeli_spojne_dla_skali(tmp_path, conn):
+    """: przed tym zadaniem karta „Stopa składki” i kolumna „Stopa” w
+    tabeli miesiąc po miesiącu czytały stawkę NIEZALEŻNIE od profilu —
+    zawsze 4,9% (liniowiec), nawet gdy profil wskazywał skalę, a kwota
+    „Składka należna”/„do zapłaty” (przez `dane_zaliczki` ->
+    `wylicz_narastajaco`, już naprawione w) faktycznie liczyła 9%.
+    Karta pokazywałaby błędną etykietę nad poprawną liczbą."""
+    cfg = _cfg(tmp_path)
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2026,
+        miesiac="2026-07",
+        data_zdarzenia=date(2026, 7, 15),
+        nip_kontrahenta="1111111111",
+        nazwa_kontrahenta="Kontrahent Testowy",
+        opis="Usługa",
+        kwota_netto=Decimal("40000"),
+        nip_pracodawcow=[],
+    )
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        forma_opodatkowania="skala",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102",
+    )
+
+    dane = uslugi_podatki.dane_skladki_zdrowotnej(cfg, conn, "2026-08")
+
+    karta_stopa = next(r for r in dane.wyliczenie if r.etykieta == "Stopa składki")
+    wiersz_sierpien = next(w for w in dane.miesiace if w.miesiac == "2026-08")
+
+    # 9%, nie 4,9% — i karta zgadza się z wierszem tabeli dla TEGO SAMEGO
+    # miesiąca, bo obie czytają teraz to samo źródło.
+    assert karta_stopa.wartosc == "9,00%"
+    assert wiersz_sierpien.stopa == "9,00%"
+    assert karta_stopa.zrodlo  # link „Pokaż źródła” dalej dostępny (nie fałszywie pusty)
+
+    # Kwota faktycznie policzona 9% z podstawy 40 000 zł — nie 4,9%
+    # (1960,00 zł), co karta pokazywałaby przed mimo etykiety „9,00%”
+    # w tabeli, gdyby ktoś naprawił tylko jedno z dwóch miejsc.
+    assert dane.skladka_do_zaplaty == "3600,00 zł"
+    assert wiersz_sierpien.skladka_nalezna == "3600,00 zł"
+
+
+def test_dane_skladki_zdrowotnej_miesiace_maleja_i_koncza_sie_na_docelowym(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+
+    dane = uslugi_podatki.dane_skladki_zdrowotnej(cfg, conn, "2026-08")
+
+    # Działalność od 2026-07-14 -> pierwszy miesiąc podlegania to 2026-07;
+    # do sierpnia włącznie to dokładnie dwa wiersze, malejąco.
+    assert [w.miesiac for w in dane.miesiace] == ["2026-08", "2026-07"]
+
+
+def test_dane_skladki_zdrowotnej_wplaty_filtrowane_do_rodzaju_skladka(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=date(2026, 9, 15),
+        okres="2026-08",
+        kwota=Decimal("432.54"),
+    )
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+        data_wplaty=date(2026, 9, 15),
+        okres="2026-08",
+        kwota=Decimal("100.00"),
+    )
+
+    dane = uslugi_podatki.dane_skladki_zdrowotnej(cfg, conn, "2026-08")
+
+    assert len(dane.wplaty) == 1
+    assert dane.wplaty[0].kwota == "432,54 zł"
+
+
+def test_dane_skladki_zdrowotnej_okres_przed_dzialalnoscia_odmawia(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+
+    with pytest.raises(uslugi_podatki.OkresPozaDzialalnosciaError, match="2026-01"):
+        uslugi_podatki.dane_skladki_zdrowotnej(cfg, conn, "2026-01")
+
+
+def test_dane_skladki_zdrowotnej_brak_stawek_rzuca_blad_czytelny(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+
+    with pytest.raises(stawki.BrakStawekDlaRokuError, match="2027"):
+        uslugi_podatki.dane_skladki_zdrowotnej(cfg, conn, "2027-01")
+
+
+# --- zrodla_reguly ---
+
+
+def test_zrodla_reguly_zwraca_regule_obowiazujaca_na_dzien(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+
+    wynik = uslugi_podatki.zrodla_reguly(
+        cfg, conn, rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM, date(2026, 8, 1)
+    )
+
+    assert len(wynik) == 1
+    assert wynik[0].wartosc == Decimal("432.54")
+    assert wynik[0] == rejestr_regul.obowiazujaca(
+        rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM, date(2026, 8, 1)
+    )
+
+
+def test_zrodla_reguly_brak_reguly_na_dzien_rzuca_wyjatek(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+
+    with pytest.raises(rejestr_regul.BrakRegulyError):
+        uslugi_podatki.zrodla_reguly(
+            cfg, conn, rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM, date(2028, 1, 1)
+        )
+
+
+# --- zapisz_wydruk_skladki ---
+
+
+def test_zapisz_wydruk_skladki_zapisuje_plik_z_tabela_miesieczna(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+
+    sciezka = uslugi_podatki.zapisz_wydruk_skladki(
+        cfg, conn, rok_skladkowy=2026, dzis=date(2026, 8, 20)
+    )
+
+    assert sciezka.exists()
+    assert sciezka.name == "2026-skladka-zdrowotna-podglad.md"
+    tresc = sciezka.read_text(encoding="utf-8")
+    assert "Składki miesięczne roku składkowego" in tresc
+    assert "2026-07" in tresc
+    # To NIE jest pełne rozliczenie roczne (dopłata/nadpłata) — kontrakt
+    # ekranu 14 wprost tego zabrania.
+    assert "NADPŁATA" not in tresc.upper() or "Rozstrzygnięcie" not in tresc
+
+
+def test_zapisz_wydruk_skladki_bez_miesiecy_odmawia(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+
+    # Rok składkowy 2024/2025 kończy się 31.01.2025 — cały przed
+    # rozpoczęciem działalności (2026-07-14) -> nie ma czego wydrukować.
+    with pytest.raises(skladka_roczna.RozliczenieNiemozliweError):
+        uslugi_podatki.zapisz_wydruk_skladki(cfg, conn, rok_skladkowy=2024, dzis=date(2026, 8, 20))
+
+
+# --- dane_platnosci ---
+
+
+def test_dane_platnosci_trzy_zobowiazania_w_kolejnosci_pit_skladka_vat(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+
+    dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 8, 25))
+
+    assert [z.nazwa for z in dane.zobowiazania] == ["PIT-36L", "Składka zdrowotna", "VAT"]
+    assert dane.liczba_uzgodnionych_w_banku == "niedostępne"
+
+
+def test_dane_platnosci_vat_zero_pokazuje_nie_dotyczy(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+
+    dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 8, 25))
+
+    vat = dane.zobowiazania[2]
+    assert vat.kwota == "0,00 zł"
+    assert vat.termin_platnosci == "Nie dotyczy"
+    assert vat.status == "Nie dotyczy"
+
+
+def test_dane_platnosci_do_zaplaty_razem_sumuje_pit_i_skladke(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+
+    dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 8, 25))
+
+    pit = dane.zobowiazania[0]
+    skladka = dane.zobowiazania[1]
+    suma_oczekiwana = Decimal(pit.do_zaplaty.replace(" zł", "").replace(",", ".")) + Decimal(
+        skladka.do_zaplaty.replace(" zł", "").replace(",", ".")
+    )
+    suma_faktyczna = Decimal(dane.do_zaplaty_razem.replace(" zł", "").replace(",", "."))
+    assert suma_faktyczna == suma_oczekiwana
+
+
+def test_dane_platnosci_po_terminie_zero_przed_terminem(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+
+    dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 8, 25))
+
+    assert dane.po_terminie_razem == "0,00 zł"
+
+
+def test_dane_platnosci_po_terminie_dodatnie_po_terminie(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+
+    dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 12, 1))
+
+    assert dane.po_terminie_razem != "0,00 zł"
+
+
+def test_dane_platnosci_odbiorca_urzad_brak_kodu_pokazuje_odmowe(tmp_path, conn):
+    cfg = _cfg(tmp_path)  # bez [jpk] kod_urzedu_skarbowego
+
+    dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 8, 25))
+
+    pit = dane.zobowiazania[0]
+    vat = dane.zobowiazania[2]
+    skladka = dane.zobowiazania[1]
+    assert "kod_urzedu_skarbowego" in pit.odbiorca
+    assert "kod_urzedu_skarbowego" in vat.odbiorca
+    assert skladka.odbiorca == "Zakład Ubezpieczeń Społecznych"
+
+
+def test_dane_platnosci_odbiorca_urzad_z_kodem(tmp_path, conn):
+    """: bez profilu (ten test go nie zakłada) odbiorca spada na kod z
+    `config.toml` i prawdziwą nazwę z `podatki.urzedy.znajdz` — nie na
+    stały napis "Urząd Skarbowy", który wcześniej pokazywał się dla
+    KAŻDEGO ustawionego kodu, prawdziwego czy nie."""
+    cfg = _cfg(tmp_path, kod_urzedu="1435")
+
+    dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 8, 25))
+
+    assert dane.zobowiazania[0].odbiorca == "PIERWSZY URZĄD SKARBOWY WARSZAWA-ŚRÓDMIEŚCIE"
+
+
+def test_dane_platnosci_odbiorca_z_profilu_niesie_nazwe_i_adres(tmp_path, conn):
+    """, poziom 1 precedencji: gdy profil istnieje dla okresu, odbiorca
+    niesie PEŁNE dane wpisane ręcznie przez właściciela (nazwa + adres),
+    nie tylko nazwę z wykazu kodowego — i wygrywa nad kodem z
+    `config.toml`, nawet gdy ten też jest ustawiony."""
+    cfg = _cfg(tmp_path, kod_urzedu="0202")
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Pierwszy Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Jagiellońska 15, 03-719 Warszawa",
+    )
+
+    dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 8, 25))
+
+    assert dane.zobowiazania[0].odbiorca == (
+        "Pierwszy Urząd Skarbowy Warszawa-Śródmieście, "
+        "ul. Jagiellońska 15, 03-719 Warszawa"
+    )
+
+
+def test_dane_platnosci_brak_stawek_pokazuje_myslnik_nie_zero(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+
+    dane = uslugi_podatki.dane_platnosci(cfg, conn, "2027-01", dzisiaj=date(2027, 1, 25))
+
+    pit = dane.zobowiazania[0]
+    skladka = dane.zobowiazania[1]
+    assert pit.kwota == "—"
+    assert pit.status == "—"
+    assert skladka.kwota == "—"
+    assert skladka.status == "—"
+
+
+def test_dane_platnosci_okres_przed_dzialalnoscia_odmawia(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+
+    with pytest.raises(uslugi_podatki.OkresPozaDzialalnosciaError):
+        uslugi_podatki.dane_platnosci(cfg, conn, "2026-01", dzisiaj=date(2026, 1, 25))
+
+
+def test_dane_platnosci_wplata_vat_widoczna_i_zmniejsza_do_zaplaty(tmp_path, conn):
+    """: `wplacono_vat` był zaszytym `Decimal("0")` z komentarzem
+    twierdzącym, że `wplata.rodzaj` dopuszcza tylko dwie wartości i że
+    `zapisz_wplate` odmówi rodzaju 'vat' — oba twierdzenia fałszywe od
+    migracji 0029 (`rodzaj IN (..., 'vat')`), co dowodzi
+    `test_uslugi_podatki_zapisz_wplate_vat.py`. Skutek zaszytego zera:
+    zarejestrowana wpłata VAT była niewidoczna na ekranie Płatności —
+    `wplacono` zostawał zerem, status "Nieopłacone", a cała kwota VAT
+    wchodziła do `do_zaplaty_razem` mimo faktycznej zapłaty."""
+    from eliczydlo.rejestr_vat import model as rv
+    from tests.conftest import kontekst_testowy, oznacz_podmiot
+    from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
+
+    cfg = _cfg(tmp_path)
+    oznacz_podmiot(conn)
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/1", data="2026-08-05", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+
+    dane_przed = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 8, 25))
+    vat_przed = dane_przed.zobowiazania[2]
+    assert vat_przed.kwota == "230,00 zł"
+    assert vat_przed.wplacono == "0,00 zł"
+    assert vat_przed.status == "Nieopłacone"
+
+    uslugi_podatki.zapisz_wplate(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy(),
+        rodzaj=wplaty.RODZAJ_VAT,
+        data_tekst="2026-09-25",
+        okres="2026-08",
+        kwota_tekst="230",
+        uwagi="",
+    )
+
+    dane_po = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 8, 25))
+    vat_po = dane_po.zobowiazania[2]
+    assert vat_po.wplacono == "230,00 zł"
+    assert vat_po.status == "Opłacone"
+
+    do_zaplaty_przed = Decimal(dane_przed.do_zaplaty_razem.replace(" zł", "").replace(",", "."))
+    do_zaplaty_po = Decimal(dane_po.do_zaplaty_razem.replace(" zł", "").replace(",", "."))
+    assert do_zaplaty_przed - do_zaplaty_po == Decimal("230.00")
+
+
+def test_status_z_flaga_dopisuje_dni_po_terminie_tylko_gdy_termin_minal(tmp_path, conn):
+    """Napis „po terminie od N dni” składa usługa (okno i strona go tylko
+    pokazują). Termin 2026-08 to 2026-09-21 (20.09 to niedziela); termin
+    płatny DZIŚ nie jest zaległy."""
+    cfg = _cfg(tmp_path)
+
+    w_dniu_terminu = uslugi_podatki.dane_skladki_zdrowotnej(
+        cfg, conn, "2026-08", dzisiaj=date(2026, 9, 21)
+    )
+    po_terminie = uslugi_podatki.dane_skladki_zdrowotnej(
+        cfg, conn, "2026-08", dzisiaj=date(2026, 10, 1)
+    )
+
+    assert w_dniu_terminu.status_z_flaga == "Nieopłacone"
+    assert po_terminie.status_z_flaga == "Nieopłacone — po terminie od 10 dni"
+    # Status bez flagi zostaje czystym stanem makiet.
+    assert po_terminie.status_platnosci == "Nieopłacone"
+    wiersz = next(m for m in po_terminie.miesiace if m.miesiac == "2026-08")
+    assert wiersz.status_z_flaga == "Nieopłacone — po terminie od 10 dni"
+
+
+def test_status_z_flaga_oplacona_skladka_nie_jest_po_terminie(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=date(2026, 9, 15),
+        okres="2026-08",
+        kwota=Decimal("432.54"),
+    )
+
+    dane = uslugi_podatki.dane_skladki_zdrowotnej(cfg, conn, "2026-08", dzisiaj=date(2026, 10, 1))
+
+    assert dane.status_z_flaga == "Opłacone"

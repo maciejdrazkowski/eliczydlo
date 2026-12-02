@@ -1,0 +1,345 @@
+"""Środki trwałe z wiersza poleceń.
+
+Wcześniej środki trwałe dało się obsłużyć WYŁĄCZNIE z okna — CLI nie
+miało ich wcale, a `kpir.srodki_trwale.przyjmij_srodek_trwaly` było
+wołane z GUI wprost, z pominięciem `uslugi/`. Skutek był podwójny:
+przyjęcia nie dało się zrobić ani sprawdzić bez okna, a `srodki-trwale.csv`
+w katalogu eksportu zostawał nieaktualny aż do najbliższego księgowania.
+
+Te testy jadą przez `main(argv)`, czyli dokładnie tę drogę, którą
+uruchamia właściciel — nie przez funkcje domenowe.
+
+Program ma grupę NAJWYŻSZEGO poziomu `srodki-trwale` i zostawia
+`kpir srodek-trwaly` aliasem bezterminowo. Testy niżej jadą
+więc parami po obu nazwach: alias, który z czasem zaczyna zachowywać się
+inaczej niż polecenie właściwe, unieważnia po cichu każdą notatkę
+właściciela sprzed zmiany — i to jest dokładnie ta usterka, której para
+w parametryzacji nie pozwala przeoczyć."""
+
+from __future__ import annotations
+
+import csv
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.__main__ import main
+from eliczydlo.core import db
+from eliczydlo.uslugi import inicjacja
+from tests.conftest import NIP_TESTOWY, kontekst_testowy
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    (tmp_path / "dane").mkdir()
+    (tmp_path / "config.toml").write_text(
+        '[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnip = "1122003017"\nnazwa = "Testowa"\nforma_prawna = "jdg"\n'
+        "[dzialalnosc]\ndata_rozpoczecia = 2026-07-14\n"
+        '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
+        'biezace = "biezace"\n',
+        encoding="utf-8",
+    )
+    return tmp_path
+
+
+def _uruchom(repo: Path, *argv: str) -> int:
+    return main(["--config", str(repo / "config.toml"), *argv])
+
+
+def _remanent(repo: Path) -> None:
+    assert (
+        _uruchom(
+            repo, "kpir", "remanent", "--rok", "2026", "--data", "2026-07-14",
+            "--wartosc", "0", "--spis-pusty",
+        )
+        == 0
+    )
+
+
+def _wiersze_csv(sciezka: Path) -> list[dict[str, str]]:
+    with sciezka.open(encoding="utf-8", newline="") as f:
+        return list(csv.DictReader(f))
+
+
+def test_pusta_ewidencja_mowi_o_tym_wprost(repo, capsys):
+    _remanent(repo)
+    assert _uruchom(repo, "kpir", "srodek-trwaly", "lista") == 0
+    assert "pusta" in capsys.readouterr().out
+
+
+def test_przyjecie_trafia_do_ewidencji_i_do_eksportu(repo, capsys):
+    """Sedno luki: przyjęcie MUSI od razu odświeżyć `srodki-trwale.csv`,
+    bo to on jest śladem commitowanym do repozytorium."""
+    _remanent(repo)
+    kod = _uruchom(
+        repo, "kpir", "srodek-trwaly", "przyjmij",
+        "--nazwa", "Laptop", "--kst", "487", "--data", "2026-08-01",
+        "--wartosc", "6000", "--stawka", "0.30",
+    )
+    assert kod == 0
+    wyjscie = capsys.readouterr().out
+    assert "Przyjęto środek trwały id=1" in wyjscie
+    # Przyjęcie nie jest kosztem — właściciel musi to zobaczyć, żeby nie
+    # szukał 6000 zł w księdze. Od zdanie mówi „w księdze", a
+    # nie „w KPiR": to samo polecenie widzi teraz spółka, która żadnej
+    # księgi przychodów i rozchodów nie prowadzi.
+    assert "NIE jest wpisem w księdze" in wyjscie
+
+    wiersze = _wiersze_csv(repo / "dane/eksport/srodki-trwale.csv")
+    assert [w["nazwa"] for w in wiersze] == ["Laptop"]
+    assert wiersze[0]["kst"] == "487"
+
+
+def test_odpis_trafia_do_ksiegi_i_zmienia_wartosc_netto(repo, capsys):
+    _remanent(repo)
+    _uruchom(
+        repo, "kpir", "srodek-trwaly", "przyjmij",
+        "--nazwa", "Laptop", "--kst", "487", "--data", "2026-08-01",
+        "--wartosc", "6000", "--stawka", "0.30",
+    )
+    capsys.readouterr()
+
+    # Środek przyjęty 2026-08-01, więc pierwszy odpis należy się za
+    # WRZESIEŃ — art. 22h ust. 1 pkt 1 ustawy o PIT liczy od pierwszego
+    # miesiąca NASTĘPUJĄCEGO po miesiącu wprowadzenia do ewidencji.
+    assert _uruchom(repo, "kpir", "srodek-trwaly", "odpis", "--id", "1", "--miesiac", "2026-09") == 0
+    assert "kolumna 15" in capsys.readouterr().out
+
+    # 6000 * 0.30 / 12 = 150,00
+    kpir = _wiersze_csv(repo / "dane/eksport/kpir-2026.csv")
+    odpisy = [w for w in kpir if w["Pozostałe wydatki"] == "150.00"]
+    assert len(odpisy) == 1
+
+    assert _uruchom(repo, "kpir", "srodek-trwaly", "lista") == 0
+    lista = capsys.readouterr().out
+    assert "dotychczasowe odpisy 150,00 zł" in lista
+    assert "wartość netto 5850,00 zł" in lista
+
+
+def test_ujemna_wartosc_jest_odmowa_a_nie_wpisem(repo, capsys):
+    _remanent(repo)
+    kod = _uruchom(
+        repo, "kpir", "srodek-trwaly", "przyjmij",
+        "--nazwa", "Laptop", "--kst", "487", "--data", "2026-08-01",
+        "--wartosc", "-1", "--stawka", "0.30",
+    )
+    assert kod == 1
+    assert "BŁĄD" in capsys.readouterr().out
+    assert not (repo / "dane/eksport/srodki-trwale.csv").exists() or not _wiersze_csv(
+        repo / "dane/eksport/srodki-trwale.csv"
+    )
+
+
+def test_odpis_za_miesiac_przyjecia_konczy_sie_bledem_bez_tracebacku(repo, capsys):
+    _remanent(repo)
+    _uruchom(
+        repo, "kpir", "srodek-trwaly", "przyjmij",
+        "--nazwa", "Laptop", "--kst", "487", "--data", "2026-08-01",
+        "--wartosc", "6000", "--stawka", "0.30",
+    )
+    capsys.readouterr()
+
+    # Amortyzacja zaczyna się miesiąc po przyjęciu (art. 22h ust. 1 pkt 1),
+    # więc odpis za sierpień musi zostać odrzucony — ale jako komunikat i
+    # kod wyjścia 1, nie jako ślad stosu wyrzucony właścicielowi na ekran.
+    kod = _uruchom(repo, "kpir", "srodek-trwaly", "odpis", "--id", "1", "--miesiac", "2026-08")
+
+    assert kod == 1
+    wyjscie = capsys.readouterr().out
+    assert "BŁĄD:" in wyjscie
+    assert "poza planem amortyzacji" in wyjscie
+
+
+def test_zbycie_widac_na_liscie_i_w_eksporcie(repo, capsys):
+    _remanent(repo)
+    _uruchom(
+        repo, "kpir", "srodek-trwaly", "przyjmij",
+        "--nazwa", "Laptop", "--kst", "487", "--data", "2026-08-01",
+        "--wartosc", "6000", "--stawka", "0.30",
+    )
+    assert _uruchom(repo, "kpir", "srodek-trwaly", "odpis", "--id", "1", "--miesiac", "2026-09") == 0
+    capsys.readouterr()
+
+    kod = _uruchom(
+        repo, "kpir", "srodek-trwaly", "zbycie",
+        "--id", "1", "--data", "2026-09-20", "--przyczyna", "S",
+        "--dokument", "UM/1/2026", "--przychod", "4000",
+    )
+    assert kod == 0
+    wyjscie = capsys.readouterr().out
+    # 6000 - 150 (jeden odpis) = 5850,00 zł wartości niezamortyzowanej.
+    assert "5850.00 zł" in wyjscie
+    assert "WYŁĄCZONE z podstawy składki zdrowotnej" in wyjscie
+
+    assert _uruchom(repo, "kpir", "srodek-trwaly", "lista") == 0
+    lista = capsys.readouterr().out
+    # Bez tej linii składnik sprzedany wygląda na liście dokładnie jak
+    # składnik nadal w firmie, razem z odpisem miesięcznym.
+    assert "ZBYTY 2026-09-20 — S" in lista
+
+    wiersze = _wiersze_csv(repo / "dane/eksport/srodki-trwale.csv")
+    assert wiersze[0]["data_zbycia"] == "2026-09-20"
+    assert wiersze[0]["przyczyna_zbycia"] == "S"
+    assert wiersze[0]["dokument_zbycia"] == "UM/1/2026"
+
+
+# ---------------------------------------------------------------------
+# Grupa `srodki-trwale` i rozgałęzienie odpisu po rodzaju
+# księgi
+# ---------------------------------------------------------------------
+
+#: Dwie nazwy tej samej drogi. Nowa grupa i alias `kpir srodek-trwaly`
+# wołają jeden dyspozytor — parametryzacja jest tego
+#: dowodem od strony właściciela, a nie od strony kodu.
+_SCIEZKI_GRUPY: tuple[tuple[str, ...], ...] = (
+    ("srodki-trwale",),
+    ("kpir", "srodek-trwaly"),
+)
+
+_START_SPOLKI = date(2027, 1, 1)
+
+
+def _licz(baza: Path, tabela: str) -> int:
+    """Wierszy w tabeli — dowód z bazy, nie z napisu na ekranie
+    (reguła twarda 3)."""
+    conn = db.polacz(baza)
+    try:
+        return int(conn.execute(f"SELECT COUNT(*) FROM {tabela}").fetchone()[0])
+    finally:
+        conn.close()
+
+
+@pytest.fixture
+def spolka(tmp_path: Path) -> Path:
+    """Piaskownica spółki: podmiot założony PROCEDURĄ startu, otwarty
+    okres obrotowy i zasiany plan kont — minimum, w którym dekret ma
+    gdzie powstać. Ręcznie sklejony `config.toml` by tu nie wystarczył:
+    gałąź `sp_zoo` szablonu nie ma sekcji `[podatnik]`."""
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "spolka",
+        kontekst=kontekst_testowy("założenie spółki"),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa sp. z o.o.",
+        data_rozpoczecia=_START_SPOLKI,
+        forma_prawna="sp_zoo",
+    )
+    plik = wynik.plik_config
+    assert main([
+        "--config", str(plik), "ksiegi", "okres", "otworz", "--nazwa", "2027",
+        "--od", "2027-01-01", "--do", "2027-12-31",
+    ]) == 0
+    assert main([
+        "--config", str(plik), "ksiegi", "konto", "zasiej", "--od", "2027-01-01",
+    ]) == 0
+    return plik
+
+
+def _przyjmij_i_ustaw_stawke_bilansowa(plik_config: Path, droga: tuple[str, ...]) -> None:
+    assert main([
+        "--config", str(plik_config), *droga, "przyjmij",
+        "--nazwa", "Serwer", "--kst", "491", "--data", "2027-01-15",
+        "--wartosc", "12000.00", "--stawka", "0.20",
+    ]) == 0
+    # Stawka BILANSOWA jest decyzją jednostki, a nie kopią stawki
+    # podatkowej — `ksiegi/amortyzacja.py` odmawia jej podstawienia i ma
+    # rację (reguła twarda 5). Bez tego kroku odpis spółki nie powstanie.
+    assert main([
+        "--config", str(plik_config), "ksiegi", "amortyzacja", "stawka",
+        "--srodek", "1", "--stawka", "0.20",
+    ]) == 0
+
+
+@pytest.mark.parametrize("droga", _SCIEZKI_GRUPY, ids=lambda d: " ".join(d))
+def test_odpis_spolki_daje_dekret_i_zero_wpisow_kpir(
+    spolka: Path, droga: tuple[str, ...], capsys
+) -> None:
+    """Kryterium odbioru wprost: po odpisie spółki `COUNT(*) FROM
+    kpir_wpis` MA BYĆ ZERO, a `dekret` — co najmniej jeden.
+
+    Ta pierwsza liczba jest dowodem, którego wcześniej nie było: dawniej
+    `kpir srodek-trwaly odpis` (i przycisk „Zaksięguj odpis" w
+    oknie) prowadziły do `kpir.srodki_trwale.zaksieguj_odpis`, które
+    pisze wprost do `kpir_wpis` — także w bazie spółki, która żadnej
+    księgi przychodów i rozchodów nie prowadzi.
+
+    Mutacja, która to czerwieni: cofnięcie rozgałęzienia w
+    `__main__._polecenie_srodek_odpis` (bezwarunkowe wołanie gałęzi
+    KPiR-owej)."""
+    baza = spolka.parent / "dane" / "eliczydlo.db"
+    _przyjmij_i_ustaw_stawke_bilansowa(spolka, droga)
+    capsys.readouterr()
+
+    kod = main([
+        "--config", str(spolka), *droga, "odpis", "--id", "1", "--miesiac", "2027-02",
+    ])
+
+    assert kod == 0
+    wyjscie = capsys.readouterr().out
+    # 12000 * 0,20 / 12 = 200,00 zł miesięcznie.
+    assert "200.00" in wyjscie
+    assert "Ma 070" in wyjscie
+    assert "NIE jest wpisem w KPiR" in wyjscie
+    assert "Traceback" not in wyjscie
+
+    assert _licz(baza, "kpir_wpis") == 0
+    assert _licz(baza, "dekret") == 1
+    assert _licz(baza, "odpis_amortyzacyjny") == 1
+
+
+@pytest.mark.parametrize("droga", _SCIEZKI_GRUPY, ids=lambda d: " ".join(d))
+def test_odpis_jdg_daje_wpis_kpir_i_zadnego_dekretu(
+    repo: Path, droga: tuple[str, ...], capsys
+) -> None:
+    """Druga połowa pary. Bez niej test spółki dowodziłby wyłącznie
+    tego, że „nic się nie dzieje": zero wierszy w `kpir_wpis` daje
+    równie dobrze polecenie, które nie robi NICZEGO.
+
+    Mutacja, która to czerwieni: odwrócenie warunku w
+    `__main__._polecenie_srodek_odpis` — jednoosobowa działalność
+    dostałaby wtedy dekret zamiast wpisu w kolumnie 15."""
+    _remanent(repo)
+    assert _uruchom(
+        repo, *droga, "przyjmij",
+        "--nazwa", "Laptop", "--kst", "487", "--data", "2026-08-01",
+        "--wartosc", "6000", "--stawka", "0.30",
+    ) == 0
+    capsys.readouterr()
+    baza = repo / "dane/k.db"
+    # PRZYROST, nie liczba bezwzględna: remanent początkowy roku jest
+    # wpisem KPiR i stoi w bazie, zanim padnie polecenie odpisu.
+    wpisy_przed = _licz(baza, "kpir_wpis")
+
+    kod = _uruchom(repo, *droga, "odpis", "--id", "1", "--miesiac", "2026-09")
+
+    assert kod == 0
+    wyjscie = capsys.readouterr().out
+    assert "kolumna 15" in wyjscie
+    assert "Traceback" not in wyjscie
+
+    assert _licz(baza, "kpir_wpis") == wpisy_przed + 1
+    assert _licz(baza, "dekret") == 0
+
+
+def test_eksport_z_nowej_grupy_odswieza_ten_sam_plik(repo: Path, capsys) -> None:
+    """Szóste podpolecenie nowej grupy. Pod `kpir` ten sam eksport stoi
+    jako `kpir eksportuj srodki-trwale` i tam zostaje — alias go NIE
+    dostaje, bo drugie wejście pod starą nazwą byłoby nową ścieżką, a
+    nie zachowaniem starej."""
+    _remanent(repo)
+    assert _uruchom(
+        repo, "srodki-trwale", "przyjmij",
+        "--nazwa", "Laptop", "--kst", "487", "--data", "2026-08-01",
+        "--wartosc", "6000", "--stawka", "0.30",
+    ) == 0
+    csv_ewidencji = repo / "dane/eksport/srodki-trwale.csv"
+    csv_ewidencji.unlink()
+    capsys.readouterr()
+
+    assert _uruchom(repo, "srodki-trwale", "eksportuj") == 0
+
+    assert [w["nazwa"] for w in _wiersze_csv(csv_ewidencji)] == ["Laptop"]
+    # Alias nie ma tego podpolecenia — argparse kończy kodem 2, zanim
+    # cokolwiek dotknie bazy.
+    with pytest.raises(SystemExit):
+        _uruchom(repo, "kpir", "srodek-trwaly", "eksportuj")

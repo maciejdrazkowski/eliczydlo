@@ -1,0 +1,144 @@
+"""Ekran „Podatek CIT” na stronie.
+
+Ekran tylko do odczytu: dowodem jest zgodność z adapterem (`polecenia.pobierz_*_cit`,
+`policz_zaliczke_cit`, `pobierz_ewidencje_roczna_cit`) i brak jakiegokolwiek
+zapisu przy GET (liczba wpisów w dzienniku bez zmian). JDG nie ma tego ekranu
+(404). Brak kartoteki podatkowej to komunikat i odmowa liczenia (reguła 5),
+nie stawka domyślna.
+
+MUTACJA-DOWOD: w `web/trasy/cit.py::_widok` zamiana `z.do_zaplaty`
+na `z.podatek_narastajaco` → czerwony `test_zaliczka_i_zestawienie_roczne_to_wynik_adaptera`;
+usunięty warunek `profil is None and ` → czerwony
+`test_bez_kartoteki_nie_liczy_tylko_komunikat`. Po cofnięciu zielono.
+"""
+
+from __future__ import annotations
+
+import html
+from datetime import date
+
+import pytest
+
+from eliczydlo.klienci import polecenia
+from eliczydlo.klienci import sesja as sesja_bazy
+from eliczydlo.uslugi import cit as uslugi_cit
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from tests.web.dane_ekranow import ROK, liczba
+from tests.web.pomocnicze import zaloguj
+
+SPOLKA = pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+
+
+def _kontekst(ustawienia):
+    return sesja_bazy.nowy_kontekst(ustawienia.cfg.firma_nip, zrodlo="test", powod="test")
+
+
+def _okres_i_kartoteka(ustawienia, conn) -> int:
+    kontekst = _kontekst(ustawienia)
+    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=date(ROK, 1, 1))
+    okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa=str(ROK), data_od=date(ROK, 1, 1), data_do=date(ROK, 12, 31)
+    )
+    uslugi_cit.ustal_profil(
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od=date(ROK, 1, 1),
+        status_podatnika="maly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="uchwała wspólników 2026-01-02",
+    )
+    return okres_id
+
+
+def test_jdg_nie_ma_ekranu_cit(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    zaloguj(klient, zegar)
+    assert klient.get("/cit").status_code == 404
+
+
+@SPOLKA
+def test_bez_kartoteki_nie_liczy_tylko_komunikat(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    zaloguj(klient, zegar)
+    przed = liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen")
+    odp = klient.get("/cit")
+    assert odp.status_code == 200
+    assert polecenia.pobierz_profil_cit(ustawienia.cfg, baza_ksiegowa, kontekst=_kontekst(ustawienia)) is None
+    assert "nie ma jeszcze zapisanej kartoteki podatkowej" in odp.text
+    assert klient.get("/cit?miesiac=2026-09").status_code == 409
+    assert klient.get("/cit?okres_id=1").status_code == 409
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen") == przed
+
+
+@SPOLKA
+def test_kartoteka_historia_i_roznice_to_wynik_adaptera(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    zaloguj(klient, zegar)
+    kontekst = _kontekst(ustawienia)
+    profil = polecenia.pobierz_profil_cit(ustawienia.cfg, baza_ksiegowa, kontekst=kontekst)
+    assert profil is not None
+    odp = klient.get("/cit")
+    assert odp.status_code == 200
+    for napis in (profil.status_podatnika, profil.czestotliwosc_zaliczek, profil.podstawa, profil.obowiazuje_od):
+        assert html.escape(napis) in odp.text
+    historia = polecenia.pobierz_historie_cit(ustawienia.cfg, baza_ksiegowa, kontekst=kontekst)
+    assert len(historia) == 1
+    assert "Ewidencja różnic tego okresu jest pusta" in odp.text
+
+
+@SPOLKA
+def test_zaliczka_i_zestawienie_roczne_to_wynik_adaptera(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    okres_id = _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    zaloguj(klient, zegar)
+    kontekst = _kontekst(ustawienia)
+    przed = liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen")
+    z = polecenia.policz_zaliczke_cit(ustawienia.cfg, baza_ksiegowa, kontekst=kontekst, miesiac="2026-09")
+    odp = klient.get("/cit?miesiac=2026-09")
+    assert odp.status_code == 200
+    for napis in (z.stawka, z.dochod, z.podatek_narastajaco, z.do_zaplaty, z.wersja_regul):
+        assert html.escape(napis) in odp.text
+    e = polecenia.pobierz_ewidencje_roczna_cit(ustawienia.cfg, baza_ksiegowa, kontekst=kontekst, okres_id=okres_id)
+    odp = klient.get(f"/cit?okres_id={okres_id}")
+    assert odp.status_code == 200
+    for napis in (e.okres_nazwa, e.stawka, e.podatek_nalezny, e.do_zaplaty, e.nadplata):
+        assert html.escape(napis) in odp.text
+    for w in e.wiersze:
+        assert html.escape(w.tytul) in odp.text
+    # Ekran tylko do odczytu: dziennik rośnie wyłącznie o odczyty wykonane przez sam test (adapter nie dopisuje).
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen") == przed
+
+
+@SPOLKA
+@pytest.mark.parametrize("zle", ["2026-13", "wrzesien", "2026", "1999-05"])
+def test_zly_miesiac_to_400(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna, zle):
+    zaloguj(klient, zegar)
+    assert klient.get(f"/cit?miesiac={zle}").status_code == 400
+
+
+@SPOLKA
+def test_zly_okres_id_to_400_a_nieistniejacy_to_409(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    zaloguj(klient, zegar)
+    assert klient.get("/cit?okres_id=abc").status_code == 400
+    assert klient.get("/cit?okres_id=999").status_code == 409
+    assert klient.get("/cit?miesiac=2031-01").status_code == 409  # miesiąc spoza okresów: odmowa usługi, nie wartość domyślna
+
+
+@SPOLKA
+def test_odmowa_uslugi_to_zdanie_bez_nazwy_wyjatku(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna, monkeypatch
+):
+    _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    zaloguj(klient, zegar)
+
+    class MiesiacPozaOkresemError(RuntimeError):
+        pass
+
+    def odmow(*args, **kwargs):
+        raise MiesiacPozaOkresemError("Miesiąc 2031-01 leży poza okresami obrotowymi")
+
+    monkeypatch.setattr(polecenia, "policz_zaliczke_cit", odmow)
+    odp = klient.get("/cit?miesiac=2026-09")
+
+    assert odp.status_code == 409
+    tekst = html.unescape(odp.text)
+    assert "Miesiąc 2031-01 leży poza okresami obrotowymi." in tekst
+    assert "MiesiacPozaOkresemError" not in tekst and "Error:" not in tekst

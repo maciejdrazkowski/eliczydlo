@@ -1,0 +1,421 @@
+"""Spójność katalogu `deploy/` z kodem programu i sama ze sobą.
+
+`systemd-analyze verify` (deploy/sprawdz_unity.sh) sprawdza składnię jednostek, ale nie to, czy:
+- piaskownica wrappera `/usr/local/bin/eliczydlo`, timerów i workera jest tą samą piaskownicą co
+  `eliczydlo-cli@.service` (rozjazd = polecenie właściciela z innymi prawami niż timer);
+- `RuntimeDirectory=eliczydlo-sock` jest wyłącznie w unicie web (R2-N1: inaczej koniec biegu timera kasuje
+  gniazdo strony);
+- nazwy timerów to te, które program czyta;
+- config serwera ma klucze z p. 11, a pola firmy są przepisane z configu laptopa, nie zgadnięte (reguła 5),
+  z wyjątkiem 6 pól uzupełnianych na serwerze: te mają we wzorze zostać puste i być oznaczone;
+- lista domen proxy obejmuje każdy host, z którym łączy się kod.
+"""
+
+from __future__ import annotations
+
+import re
+import shlex
+from collections import Counter
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import pytest
+
+from eliczydlo.core import config as core_config
+from eliczydlo.core import sekrety
+from eliczydlo.klienci import sesja
+from eliczydlo.kontrahenci import bialalista
+from eliczydlo.proxy.serwer import wczytaj_liste_domen
+from eliczydlo.uslugi import harmonogram
+from eliczydlo.worker import petla
+
+REPO = Path(__file__).resolve().parents[2]
+DEPLOY = REPO / "deploy"
+SYSTEMD = DEPLOY / "systemd"
+NIP_JDG = "1122003017"
+PYTHON_VENV = "/usr/local/lib/eliczydlo/venv/bin/python"
+
+#: Klucze, którymi jednostki CLI wolno się różnić od wzorca `eliczydlo-cli@.service`: polecenie, czas i
+#: priorytet zadania. Poświadczenia porównuje osobny test (wrapper bierze je z katalogu w czasie działania).
+_KLUCZE_POLECENIA = {"Type", "ExecStart", "ExecStartPre", "TimeoutStartSec", "LoadCredentialEncrypted"}
+_KLUCZE_PRIORYTETU = {"CPUWeight", "IOWeight", "Nice"}
+
+
+def _sekcje(sciezka: Path) -> dict[str, list[tuple[str, str]]]:
+    sekcje: dict[str, list[tuple[str, str]]] = {}
+    biezaca = ""
+    for surowa in sciezka.read_bytes().decode("utf-8").splitlines():
+        linia = surowa.strip()
+        if not linia or linia.startswith("#"):
+            continue
+        if linia.startswith("[") and linia.endswith("]"):
+            biezaca = linia[1:-1]
+            sekcje.setdefault(biezaca, [])
+            continue
+        klucz, _, wartosc = linia.partition("=")
+        sekcje[biezaca].append((klucz.strip(), wartosc.strip()))
+    return sekcje
+
+
+def _service(nazwa: str) -> list[tuple[str, str]]:
+    return _sekcje(SYSTEMD / nazwa)["Service"]
+
+
+def _wrapper() -> list[tuple[str, str]]:
+    tekst = (DEPLOY / "bin" / "eliczydlo").read_bytes().decode("utf-8")
+    blok = re.search(r"^WLASCIWOSCI=\(\n(.*?)^\)", tekst, re.S | re.M)
+    assert blok, "deploy/bin/eliczydlo: brak tablicy WLASCIWOSCI=( ... )"
+    slowa = shlex.split(blok.group(1), comments=True)
+    assert slowa[::2] == ["-p"] * (len(slowa) // 2), slowa
+    return [tuple(w.split("=", 1)) for w in slowa[1::2]]  # type: ignore[misc]
+
+
+def _bez(pary: list[tuple[str, str]], klucze: set[str]) -> Counter[tuple[str, str]]:
+    return Counter(p for p in pary if p[0] not in klucze)
+
+
+JEDNOSTKI_CLI = [
+    "eliczydlo-worker.service",
+    f"eliczydlo-ksef-pull-{NIP_JDG}.service",
+    f"eliczydlo-backup-{NIP_JDG}.service",
+]
+#: Usługi bez kodu programu i bez configu: proxy (sam pakiet `eliczydlo.proxy`), przestrzeń sieciowa, mostek.
+JEDNOSTKI_BEZ_PROGRAMU = {"eliczydlo-proxy.service", "eliczydlo-siec.service", "eliczydlo-proxy-most.service"}
+
+
+@pytest.mark.parametrize("nazwa", JEDNOSTKI_CLI)
+def test_piaskownica_jak_cli(nazwa):
+    wzorzec = _bez(_service("eliczydlo-cli@.service"), _KLUCZE_POLECENIA | _KLUCZE_PRIORYTETU | {"Restart", "RestartSec"})
+    jednostka = _bez(_service(nazwa), _KLUCZE_POLECENIA | _KLUCZE_PRIORYTETU | {"Restart", "RestartSec"})
+    assert jednostka == wzorzec, (nazwa, jednostka - wzorzec, wzorzec - jednostka)
+
+
+def test_wrapper_ma_piaskownice_cli():
+    wzorzec = _bez(_service("eliczydlo-cli@.service"), _KLUCZE_POLECENIA)
+    wrapper = _bez(_wrapper(), set())
+    assert wrapper == wzorzec, (wrapper - wzorzec, wzorzec - wrapper)
+
+
+def test_runtime_directory_tylko_w_web():
+    for plik in sorted(SYSTEMD.iterdir()):
+        klucze = {k for k, _ in _sekcje(plik).get("Service", [])}
+        if plik.name == "eliczydlo-web.service":
+            assert ("RuntimeDirectory", "eliczydlo-sock") in _service(plik.name)
+        else:
+            assert not klucze & {"RuntimeDirectory", "RuntimeDirectoryMode"}, plik.name
+    assert "RuntimeDirectory" not in (DEPLOY / "bin" / "eliczydlo").read_bytes().decode("utf-8")
+
+
+def test_web_bez_sieci_i_bez_poswiadczen_ksef():
+    web = dict(_service("eliczydlo-web.service"))
+    assert web["PrivateNetwork"] == "yes"
+    assert web["IPAddressDeny"] == "any"
+    assert web["RestrictAddressFamilies"] == "AF_UNIX"
+    poswiadczenia = [v.split(":", 1)[0] for k, v in _service("eliczydlo-web.service") if k == "LoadCredentialEncrypted"]
+    assert poswiadczenia == ["totp_klucz", "sesja_klucz"]
+
+
+def test_kazdy_unit_programu_ma_jawny_config_i_rejestr():
+    oczekiwane = (
+        "Environment",
+        "ELICZYDLO_CONFIG=/var/lib/eliczydlo/config.toml ELICZYDLO_REJESTR=/var/lib/eliczydlo/rejestr.toml",
+    )
+    for plik in sorted(SYSTEMD.glob("*.service")):
+        if plik.name in JEDNOSTKI_BEZ_PROGRAMU:
+            assert not any("ELICZYDLO_CONFIG" in v for _, v in _service(plik.name))  # nie czytają configu
+            continue
+        assert oczekiwane in _service(plik.name), plik.name
+        for klucz, wartosc in _service(plik.name):
+            if klucz == "ExecStart":
+                assert wartosc.startswith(PYTHON_VENV + " -m "), (plik.name, wartosc)
+
+
+def test_proxy_i_worker_wskazuja_istniejace_moduly():
+    import importlib.util
+
+    assert "-m eliczydlo.proxy " in dict(_service("eliczydlo-proxy.service"))["ExecStart"]
+    assert dict(_service("eliczydlo-worker.service"))["ExecStart"].endswith("-m eliczydlo.worker")
+    for modul in ("eliczydlo.proxy.__main__", "eliczydlo.worker.__main__"):
+        assert importlib.util.find_spec(modul) is not None, modul
+
+
+# --- sieć: prywatna przestrzeń, mostek, proxy na gnieździe unix --------------------
+
+NETNS = "/run/netns/eliczydlo"
+MOSTEK = "eliczydlo-proxy-most.socket"
+
+
+def _wartosci(nazwa: str, sekcja: str, klucz: str) -> list[str]:
+    return [v for k, v in _sekcje(SYSTEMD / nazwa).get(sekcja, []) if k == klucz]
+
+
+def _wlasciwosci_z_bloku(plik: Path, poczatek: str) -> list[tuple[str, str]]:
+    """Pary `-p Klucz=Wartość` z polecenia `systemd-run` zaczynającego się od `poczatek` (do linii bez `\\`)."""
+    tekst = plik.read_bytes().decode("utf-8")
+    start = tekst.index(poczatek)
+    koniec = start
+    while True:
+        koniec = tekst.index("\n", koniec + 1)
+        if not tekst[:koniec].endswith("\\"):
+            break
+    slowa = shlex.split(tekst[start:koniec].replace("\\\n", " "))
+    return [tuple(slowa[i + 1].split("=", 1)) for i, s in enumerate(slowa) if s == "-p"]  # type: ignore[misc]
+
+
+def _zaleznosci_wrappera() -> list[tuple[str, str]]:
+    tekst = (DEPLOY / "bin" / "eliczydlo").read_bytes().decode("utf-8")
+    blok = re.search(r"^ZALEZNOSCI=\(\n(.*?)^\)", tekst, re.S | re.M)
+    assert blok, "deploy/bin/eliczydlo: brak tablicy ZALEZNOSCI=( ... )"
+    slowa = shlex.split(blok.group(1))
+    return [tuple(w.split("=", 1)) for w in slowa[1::2]]  # type: ignore[misc]
+
+
+@pytest.mark.parametrize("nazwa", ["eliczydlo-cli@.service", *JEDNOSTKI_CLI])
+def test_procesy_eliczydlo_w_prywatnej_przestrzeni_z_mostkiem(nazwa):
+    """IPAddressAllow=localhost bez własnej przestrzeni = dostęp do KAŻDEGO portu loopbacku hosta
+    (proxy 3128 bez hasła, grafana, redis): defekt wykryty na serwerze."""
+    assert dict(_service(nazwa))["NetworkNamespacePath"] == NETNS
+    assert _wartosci(nazwa, "Unit", "Requires") == [MOSTEK]
+    assert MOSTEK in " ".join(_wartosci(nazwa, "Unit", "After")).split()
+
+
+def test_wrapper_ma_zaleznosci_cli():
+    wzorzec = [(k, v) for k, v in _sekcje(SYSTEMD / "eliczydlo-cli@.service")["Unit"] if k in {"Requires", "After"}]
+    assert _zaleznosci_wrappera() == wzorzec
+
+
+def test_localhost_tylko_we_wlasnej_przestrzeni_sieciowej():
+    """Każdy, kto ma IPAddressAllow=localhost, ma też własną przestrzeń sieciową (unity, wrapper, bramka)."""
+    for plik in sorted(SYSTEMD.glob("*.service")):
+        uslugi = dict(_service(plik.name))
+        if uslugi.get("IPAddressAllow") == "localhost":
+            assert uslugi.get("NetworkNamespacePath") == NETNS or uslugi.get("PrivateNetwork") == "yes", plik.name
+    wrapper = dict(_wrapper())
+    assert wrapper["IPAddressAllow"] == "localhost" and wrapper["NetworkNamespacePath"] == NETNS
+    bramka = dict(_wlasciwosci_z_bloku(DEPLOY / "bramka_serwer.sh", "\nsystemd-run "))
+    assert bramka["IPAddressAllow"] == "localhost" and bramka["PrivateNetwork"] == "yes"
+
+
+def test_mostek_w_przestrzeni_na_adresie_z_sesji_do_gniazda_proxy():
+    gniazdo_mostka = dict(_sekcje(SYSTEMD / MOSTEK)["Socket"])
+    assert gniazdo_mostka["ListenStream"] == sesja.PROXY_HOST_PORT  # ten adres składa HTTPS_PROXY
+    assert gniazdo_mostka["NetworkNamespacePath"] == NETNS
+    assert _wartosci(MOSTEK, "Unit", "Requires") == ["eliczydlo-siec.service"]
+    assert "ip netns add eliczydlo" in " ".join(_wartosci("eliczydlo-siec.service", "Service", "ExecStart"))
+    assert f"[ -e {NETNS} ]" in " ".join(_wartosci("eliczydlo-siec.service", "Service", "ExecStart"))
+
+    gniazdo_proxy = dict(_sekcje(SYSTEMD / "eliczydlo-proxy.socket")["Socket"])
+    most = dict(_service("eliczydlo-proxy-most.service"))
+    assert most["ExecStart"] == f"/usr/lib/systemd/systemd-socket-proxyd {gniazdo_proxy['ListenStream']}"
+    assert most["PrivateNetwork"] == "yes"
+    assert most["RestrictAddressFamilies"] == "AF_UNIX"
+    assert most["DynamicUser"] == "yes"
+    assert most["SupplementaryGroups"] == gniazdo_proxy["SocketGroup"]
+
+
+def test_proxy_tylko_na_gniezdzie_unix_dla_grupy_mostka():
+    gniazdo_proxy = dict(_sekcje(SYSTEMD / "eliczydlo-proxy.socket")["Socket"])
+    assert gniazdo_proxy["ListenStream"] == "/run/eliczydlo-proxy/proxy.sock"
+    assert (gniazdo_proxy["SocketUser"], gniazdo_proxy["SocketMode"]) == ("root", "0660")
+    grupa = gniazdo_proxy["SocketGroup"]
+    instaluj = (DEPLOY / "instaluj.sh").read_bytes().decode("utf-8")
+    assert f"groupadd --system {grupa}\n" in instaluj
+    assert not re.search(rf"(useradd|usermod|gpasswd)[^\n]*{grupa}", instaluj)  # bez stałych członków
+    proxy = dict(_service("eliczydlo-proxy.service"))
+    assert proxy["ExecStart"].endswith("-m eliczydlo.proxy --domeny /etc/eliczydlo/proxy-domeny.txt")
+    assert "127.0.0.0/8" in " ".join(v for k, v in _service("eliczydlo-proxy.service") if k == "IPAddressDeny")
+    # Port TCP ma wyłącznie mostek, i to w przestrzeni eliczydlo, nie na hoście.
+    for plik in sorted(SYSTEMD.glob("*.socket")):
+        for adres in _wartosci(plik.name, "Socket", "ListenStream"):
+            assert adres.startswith("/") or plik.name == MOSTEK, (plik.name, adres)
+
+
+def test_sprawdz_siec_ma_siec_workera():
+    """Test kontraktowy biegnie w tej samej sieci co worker, inaczej niczego nie dowodzi."""
+    klucze = {"User", "Group", "NetworkNamespacePath", "IPAddressDeny", "IPAddressAllow", "RestrictAddressFamilies"}
+    test = _wlasciwosci_z_bloku(DEPLOY / "sprawdz_siec.sh", "\nif systemd-run ")
+    worker = _service("eliczydlo-worker.service")
+    assert sorted(p for p in test if p[0] in klucze) == sorted(p for p in worker if p[0] in klucze)
+    zaleznosci = [(k, v) for k, v in _sekcje(SYSTEMD / "eliczydlo-worker.service")["Unit"] if k in {"Requires", "After"}]
+    assert [p for p in test if p[0] in {"Requires", "After"}] == zaleznosci
+    kontrakt = (DEPLOY / "sprawdz_siec.py").read_bytes().decode("utf-8")
+    for port in ("3128", "3000", "6379"):
+        assert f'("127.0.0.1", {port},' in kontrakt
+    host, port = sesja.PROXY_HOST_PORT.split(":")
+    assert f'PROXY = ("{host}", {port})' in kontrakt
+
+
+# --- config serwera ------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def cfg_serwera() -> core_config.Konfiguracja:
+    return core_config.wczytaj(sciezka_config=DEPLOY / "config-serwer.toml")
+
+
+def test_config_serwera_ma_klucze_z_15_p11(cfg_serwera):
+    assert sesja.migracja_przy_starcie(cfg_serwera) is False
+    assert sekrety.zrodlo_sekretow(cfg_serwera) == sekrety.ZRODLO_SYSTEMD
+    assert harmonogram.system_harmonogramu(cfg_serwera) == "systemd"
+    assert petla.ustawienia(cfg_serwera) == petla.UstawieniaWorkera(limit_porzucenia_s=3600, odstep_s=2.0)
+    assert "xsd" not in cfg_serwera.dane_surowe["sciezki"]  # schemy z koła, nie ze ścieżki laptopa
+    assert "katalog" not in cfg_serwera.dane_surowe["sekrety"]
+    assert cfg_serwera.firma_nip == NIP_JDG
+
+
+def test_timery_maja_nazwy_ktore_czyta_program(cfg_serwera):
+    for nazwa, polecenie in (
+        (harmonogram.nazwa_zadania(cfg_serwera), "ksef pull"),
+        (harmonogram.nazwa_zadania_backupu(cfg_serwera), "backup zrzut"),
+    ):
+        assert (SYSTEMD / f"{nazwa}.timer").is_file(), nazwa
+        assert (SYSTEMD / f"{nazwa}.service").is_file(), nazwa
+        assert dict(_sekcje(SYSTEMD / f"{nazwa}.timer")["Timer"])["Unit"] == f"{nazwa}.service"
+        assert any(polecenie in v for k, v in _service(f"{nazwa}.service") if k == "ExecStart")
+
+
+#: Pola wzoru celowo puste: uzupełnia się je na serwerze, w configu powstałym z tego wzoru
+#: (`README.md`). Wzór jest plikiem wdrożeniowym w repo i nie nosi tych danych z configu
+#: laptopa, więc jako jedyne z tych sekcji nie są porównywane z `config.toml`. Każde z nich musi we wzorze
+#: istnieć, mieć pustą wartość i znacznik `ZNACZNIK_UZUPELNIENIA` obok (`test_pola_uzupelniane_na_serwerze_…`).
+POLA_UZUPELNIANE_NA_SERWERZE = frozenset(
+    {
+        ("firma", "adres"),
+        ("podatnik", "data_urodzenia"),
+        ("podatnik", "email"),
+        ("podatnik", "adres_zamieszkania"),
+        ("jpk", "kwota_przychodu_2024"),
+        ("jpk", "kod_urzedu_skarbowego"),
+    }
+)
+#: Znacznik w komentarzu bezpośrednio nad polem albo nad grupą następujących po sobie pól, do której ono należy.
+ZNACZNIK_UZUPELNIENIA = "DO UZUPEŁNIENIA"
+_LINIA_POLA = re.compile(r"^([A-Za-z0-9_-]+)\s*=")
+
+
+def _pola_ze_znacznikiem(tekst: str) -> set[tuple[str, str]]:
+    """`(sekcja, klucz)` pól wzoru z `ZNACZNIK_UZUPELNIENIA` w komentarzu bezpośrednio nad sobą.
+
+    Komentarz nad pierwszym polem obejmuje całą grupę pól następujących bezpośrednio po sobie (komentarz nad
+    `data_urodzenia` znacznikuje też `email`). Pusta linia, nagłówek sekcji i linia niebędąca polem kończą
+    grupę; komentarz bez znacznika nad polem odbiera mu znacznik poprzedniej grupy.
+    """
+    znaczniki: set[tuple[str, str]] = set()
+    sekcja = ""
+    komentarze: list[str] = []  # blok komentarzy bezpośrednio nad bieżącą linią
+    grupa_ze_znacznikiem = False
+    for surowa in tekst.splitlines():
+        linia = surowa.strip()
+        if linia.startswith("#"):
+            komentarze.append(linia)
+            continue
+        pole = _LINIA_POLA.match(linia) if linia else None
+        if pole:
+            if komentarze:  # własny blok komentarza otwiera nową grupę pól
+                grupa_ze_znacznikiem = any(ZNACZNIK_UZUPELNIENIA in k for k in komentarze)
+            if grupa_ze_znacznikiem:
+                znaczniki.add((sekcja, pole.group(1)))
+        else:
+            grupa_ze_znacznikiem = False
+            if linia.startswith("["):
+                sekcja = linia.strip("[]")
+        komentarze = []
+    return znaczniki
+
+
+@pytest.mark.parametrize(
+    "sekcja", ["firma", "faktura", "podatnik", "dzialalnosc", "ksef", "podatki", "jpk"]
+)
+def test_pola_firmy_przepisane_z_configu_laptopa(cfg_serwera, sekcja):
+    laptop = core_config.wczytaj(sciezka_config=REPO / "config.toml")
+    serwer = dict(cfg_serwera.dane_surowe[sekcja])
+    wzor = dict(laptop.dane_surowe[sekcja])
+    if sekcja == "ksef":
+        # Świadome odstępstwo od laptopa: środowisko domyślne serwera to "prod"
+        # sprawdzane osobno niżej,
+        # reszta sekcji jak na laptopie.
+        serwer.pop("srodowisko_domyslne")
+        wzor.pop("srodowisko_domyslne")
+    # Pól uzupełnianych na serwerze nie porównujemy z laptopem (ich kontrakt pilnuje
+    # test_pola_uzupelniane_na_serwerze_sa_puste_ze_znacznikiem). Każde inne pole sekcji, także
+    # nowo dodane do któregokolwiek pliku, nadal musi być w obu takie samo.
+    uzupelniane = {k for s, k in POLA_UZUPELNIANE_NA_SERWERZE if s == sekcja}
+    serwer_bez = {k: v for k, v in serwer.items() if k not in uzupelniane}
+    wzor_bez = {k: v for k, v in wzor.items() if k not in uzupelniane}
+    assert serwer_bez == wzor_bez
+
+
+@pytest.mark.parametrize("sekcja, klucz", sorted(POLA_UZUPELNIANE_NA_SERWERZE))
+def test_pola_uzupelniane_na_serwerze_sa_puste_ze_znacznikiem(cfg_serwera, sekcja, klucz):
+    wzor = (DEPLOY / "config-serwer.toml").read_bytes().decode("utf-8")
+    pole = f"deploy/config-serwer.toml: {sekcja}.{klucz}"
+    assert klucz in cfg_serwera.dane_surowe.get(sekcja, {}), f"{pole}: brak klucza we wzorze"
+    # Porównanie przez zmienną: przy nieudanym teście pytest nie wypisze wartości z pliku.
+    puste = cfg_serwera.dane_surowe[sekcja][klucz] == ""
+    assert puste, f"{pole}: pole uzupelniane na serwerze ma we wzorze zostać puste"
+    assert (sekcja, klucz) in _pola_ze_znacznikiem(wzor), (
+        f'{pole}: nad polem (albo nad jego grupą pól) brak komentarza "{ZNACZNIK_UZUPELNIENIA}"'
+    )
+
+
+def test_serwer_pobiera_z_ksef_prod(cfg_serwera):
+    assert cfg_serwera.ksef_srodowisko_domyslne == "prod"
+
+
+def test_cele_backupu_jak_na_laptopie(cfg_serwera):
+    laptop = core_config.wczytaj(sciezka_config=REPO / "config.toml")
+    assert cfg_serwera.dane_surowe["backup"]["cele"] == laptop.dane_surowe["backup"]["cele"]
+    assert cfg_serwera.dane_surowe["backup"]["rclone_remote_crypt"] == laptop.dane_surowe["backup"]["rclone_remote_crypt"]
+
+
+# --- proxy ---------------------------------------------------------------------------------------
+
+
+def _hosty_z_configu(dane: dict) -> set[str]:
+    hosty = {urlsplit(s["base_url"]).hostname for s in dane["ksef"]["srodowiska"].values()}
+    hosty |= {urlsplit(u).hostname for u in dane["jpk"]["bramka"].values()}
+    return {h for h in hosty if h}
+
+
+def test_lista_domen_obejmuje_hosty_z_kodu_i_configow(cfg_serwera):
+    domeny = wczytaj_liste_domen((DEPLOY / "proxy-domeny.txt").read_bytes().decode("utf-8"))
+    laptop = core_config.wczytaj(sciezka_config=REPO / "config.toml")
+    hosty = _hosty_z_configu(laptop.dane_surowe) | _hosty_z_configu(cfg_serwera.dane_surowe)
+    hosty |= {urlsplit(bialalista._BASE_URL).hostname, urlsplit(bialalista._BASE_URL_RACHUNEK).hostname}
+    assert hosty <= set(domeny), hosty - set(domeny)
+
+
+# --- pliki wykonywane na serwerze ------------------------------------------------------------------
+
+SKRYPTY = sorted([*DEPLOY.glob("*.sh"), DEPLOY / "bin" / "eliczydlo"])
+
+
+@pytest.mark.parametrize("skrypt", SKRYPTY, ids=lambda p: p.name)
+def test_skrypty_lf_bash_i_set_euo(skrypt):
+    """CRLF w skrypcie bash = `$'\\r': command not found` dopiero na serwerze (`* -text`, git nie konwertuje)."""
+    tresc = skrypt.read_bytes()
+    assert b"\r" not in tresc
+    assert tresc.startswith(b"#!/bin/bash\n")
+    assert b"\nset -euo pipefail\n" in tresc
+
+
+def test_jednostki_i_caddy_bez_crlf():
+    for plik in [*SYSTEMD.iterdir(), DEPLOY / "caddy" / "eliczydlo.caddy", DEPLOY / "tmpfiles.d" / "eliczydlo.conf", DEPLOY / "sprawdz_siec.py"]:
+        assert b"\r" not in plik.read_bytes(), plik.name
+
+
+def test_caddy_przekazuje_do_gniazda_web_z_csp():
+    """Każdy `handle` (ogólny i trasy wgrywania) przekazuje do
+    gniazda web z X-Real-IP od Caddy; żaden nie odpowiada już 503."""
+    tekst = (DEPLOY / "caddy" / "eliczydlo.caddy").read_bytes().decode("utf-8")
+    aktywne = [l.strip() for l in tekst.splitlines() if l.strip() and not l.strip().startswith("#")]
+    assert aktywne[0] == "eliczydlo.kowalski.example {"
+    assert not any(l.startswith("respond") for l in aktywne)
+    assert aktywne.count("handle {") + sum(l.startswith("handle /") for l in aktywne) == aktywne.count(
+        "reverse_proxy unix//run/eliczydlo-sock/web.sock {"
+    )
+    assert aktywne.count("header_up X-Real-IP {remote_host}") == aktywne.count(
+        "reverse_proxy unix//run/eliczydlo-sock/web.sock {"
+    )
+    # `?`: Caddy dokłada CSP tylko, gdy aplikacja nie wysłała własnej
+    assert "?Content-Security-Policy \"default-src 'self'\"" in aktywne

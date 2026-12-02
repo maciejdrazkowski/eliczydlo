@@ -1,0 +1,123 @@
+{% extends "baza.html" %}
+{% block tytul %}Nowa faktura sprzedaży{% endblock %}
+{% block podtytul %}<p class="podtytul">Faktura za rok {{ rok }}. Wysyłka do KSeF dopiero po podsumowaniu i pisemnym potwierdzeniu.</p>{% endblock %}
+{% block akcje %}<a class="przycisk" href="/faktury-sprzedaz?rok={{ rok }}"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#w-lewo"/></svg>Faktury sprzedaży {{ rok }}</a>{% endblock %}
+{% block tresc %}
+{% if baner_wznowienia %}<p class="komunikat komunikat-uwaga" role="status" id="baner-wznowienia">{{ baner_wznowienia }}</p>{% endif %}
+{% if blad %}<p class="komunikat komunikat-blad" role="alert" id="blad-formularza">{{ blad }}</p>{% endif %}
+
+<details class="sekcja">
+  <summary>Sprawdź NIP nabywcy na białej liście VAT</summary>
+  <p class="przytlumiony">Sprawdzenie idzie przez worker; nie blokuje wystawienia faktury, ale niezweryfikowany kontrahent to ostrzeżenie, nie zgoda.</p>
+  <form method="post" action="/kontrahenci/sprawdz-nip" hx-post="/kontrahenci/sprawdz-nip" hx-target="#zadanie-nip" class="w-wierszu">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_nip }}">
+    <div class="pole">
+      <label for="sprawdz_nip">NIP</label>
+      <input type="text" id="sprawdz_nip" name="nip" inputmode="numeric" value="{{ nip }}" required>
+    </div>
+    <button type="submit" class="drugorzedny">Sprawdź NIP</button>
+  </form>
+  <div id="zadanie-nip" aria-live="polite"></div>
+</details>
+
+<form method="post" action="/faktury-sprzedaz/nowa/podsumowanie" id="formularz-faktury">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="rok" value="{{ rok }}">
+  {#- Pierwszy przycisk formularza jest „domyślny” (Enter w polu): musi to być „Dalej”,
+      a nie „Dodaj pozycję” ani „Usuń” z wierszy. Ukryty duplikat dalej-przycisku. -#}
+  <button type="submit" class="wizualnie-ukryty" tabindex="-1" aria-hidden="true">Dalej</button>
+  <section aria-labelledby="h-nabywca">
+    <div class="karta-naglowek"><h2 id="h-nabywca">Nabywca</h2></div>
+    <div class="formularz-kolumny">
+      <div class="pole">
+        <label for="nabywca_nip">NIP nabywcy</label>
+        <input type="text" id="nabywca_nip" name="nabywca_nip" inputmode="numeric" value="{{ nip }}" list="lista-kontrahentow" autocomplete="off" data-wypelnij="nabywca_nazwa" required>
+        <datalist id="lista-kontrahentow">
+          {% for k in kontrahenci %}<option value="{{ k.nip }}" label="{{ k.nazwa }}" data-nazwa="{{ k.nazwa }}"></option>{% endfor %}
+        </datalist>
+      </div>
+      <div class="pole">
+        <label for="nabywca_nazwa">Nazwa</label>
+        <input type="text" id="nabywca_nazwa" name="nabywca_nazwa" value="{{ p.nabywca_nazwa }}" required>
+      </div>
+      <div class="pole">
+        <label for="nabywca_adres_l1">Adres, linia 1</label>
+        <input type="text" id="nabywca_adres_l1" name="nabywca_adres_l1" value="{{ p.nabywca_adres_l1 }}" required>
+      </div>
+      <div class="pole">
+        <label for="nabywca_adres_l2">Adres, linia 2</label>
+        <input type="text" id="nabywca_adres_l2" name="nabywca_adres_l2" value="{{ p.nabywca_adres_l2 }}" required>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-dane">
+    <div class="karta-naglowek"><h2 id="h-dane">Dane faktury</h2></div>
+    <div class="formularz-kolumny">
+      <div class="pole">
+        <label for="miejsce_wystawienia">Miejsce wystawienia</label>
+        <input type="text" id="miejsce_wystawienia" name="miejsce_wystawienia" value="{{ p.miejsce_wystawienia }}" required>
+      </div>
+      <div class="pole">
+        <label for="termin">Termin płatności{% if tor_ksiegi %} (wymagany: dekret zakłada rozrachunek z odbiorcą){% endif %}</label>
+        <input type="date" id="termin" name="termin" value="{{ termin }}"{% if tor_ksiegi %} required{% endif %}>
+      </div>
+      <div class="pole">
+        <label for="data_wystawienia">Data wystawienia</label>
+        <input type="date" id="data_wystawienia" name="data_wystawienia" value="{{ p.data_wystawienia }}" required>
+      </div>
+      <div class="pole">
+        <label for="data_sprzedazy">Data sprzedaży</label>
+        <input type="date" id="data_sprzedazy" name="data_sprzedazy" value="{{ p.data_sprzedazy }}" required>
+      </div>
+      <fieldset class="pole wybor-segmenty">
+        <legend>Status VAT sprzedawcy</legend>
+        <div class="segmenty-radio">
+          {% for t in tryby_vat %}<label><input type="radio" name="tryb_vat" value="{{ t.wartosc }}"{% if t.wartosc == p.tryb_vat %} checked{% endif %} required><span>{{ t.etykieta }}</span></label>{% endfor %}
+        </div>
+      </fieldset>
+      <fieldset class="pole wybor-segmenty">
+        <legend>Usługa budowlana lub budowlano-montażowa</legend>
+        <div class="segmenty-radio">
+          <label><input type="radio" name="usluga_budowlana" value="nie"{% if p.usluga_budowlana != "tak" %} checked{% endif %}><span>Nie</span></label>
+          <label><input type="radio" name="usluga_budowlana" value="tak"{% if p.usluga_budowlana == "tak" %} checked{% endif %}><span>Tak</span></label>
+        </div>
+        <details class="dlaczego"><summary>Dlaczego?</summary><p>Przy usłudze budowlanej lub budowlano-montażowej obowiązek podatkowy w VAT powstaje z chwilą wystawienia faktury (art. 19a ust. 5 pkt 3 lit. a ustawy o VAT). To NIE jest to samo co załącznik 15 przy pozycji.</p></details>
+      </fieldset>
+      <fieldset class="pole wybor-segmenty">
+        <legend>Nabywca to podmiot powiązany (TP)</legend>
+        <div class="segmenty-radio">
+          <label><input type="radio" name="tp" value="nie"{% if z.tp != "tak" %} checked{% endif %}><span>Nie</span></label>
+          <label><input type="radio" name="tp" value="tak"{% if z.tp == "tak" %} checked{% endif %}><span>Tak</span></label>
+        </div>
+        <details class="dlaczego"><summary>Dlaczego?</summary><p>Znacznik TP w JPK_V7M: powiązania z nabywcą z art. 32 ust. 2 pkt 1 ustawy o VAT, w tym rodzinne do drugiego stopnia. Brak znacznika przy takim powiązaniu to błąd w ewidencji.</p></details>
+      </fieldset>
+      <fieldset class="pole">
+        <legend>Kody GTU (zaznacz tylko te, które dotyczą faktury)</legend>
+        {% for g in kody_gtu %}<label class="zaznacz"><input type="checkbox" name="gtu" value="{{ g.kod }}"{% if g.kod in z.gtu %} checked{% endif %}> GTU_{{ g.kod }}: {{ g.opis }}</label>{% endfor %}
+        <details class="dlaczego"><summary>Dlaczego?</summary><p>Kody GTU trafiają do ewidencji JPK_V7M. Usługi budowlane zwykle nie mają żadnego GTU; GTU_10 dotyczy dostawy budynków i gruntów, nie usługi.</p></details>
+      </fieldset>
+      <div class="pole">
+        <label for="sprzedawca_adres_l1">Adres sprzedawcy, linia 1</label>
+        <input type="text" id="sprzedawca_adres_l1" name="sprzedawca_adres_l1" value="{{ p.sprzedawca_adres_l1 }}" required>
+      </div>
+      <div class="pole">
+        <label for="sprzedawca_adres_l2">Adres sprzedawcy, linia 2</label>
+        <input type="text" id="sprzedawca_adres_l2" name="sprzedawca_adres_l2" value="{{ p.sprzedawca_adres_l2 }}" required>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-pozycje">
+    <div class="karta-naglowek"><h2 id="h-pozycje">Pozycje faktury</h2></div>
+    <details class="dlaczego"><summary>Dlaczego znacznik „Załącznik 15” jest przy każdej pozycji?</summary><p>Znacznik „Zał. 15” (podzielona płatność) jest Twoją decyzją przy każdej pozycji; program nigdy nie zaznacza go sam. Pozycja bez nazwy i ceny jest pomijana.</p></details>
+    <div class="kreator-wiersze" id="pozycje-lista">
+      {% for w in wiersze %}{% include "faktury/_pozycja.html" %}{% endfor %}
+    </div>
+    <button type="submit" class="drugorzedny dodaj-pozycje" formaction="/faktury-sprzedaz/nowa/dodaj-pozycje" formnovalidate hx-get="/faktury-sprzedaz/nowa/pozycja" hx-include="#pozycje-lista [name='poz_id']" hx-target="#pozycje-lista" hx-swap="beforeend"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plus"/></svg>Dodaj pozycję</button>
+  </section>
+
+  <button type="submit">Dalej: podsumowanie</button>
+</form>
+{% endblock %}

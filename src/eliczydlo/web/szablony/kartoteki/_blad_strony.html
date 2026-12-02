@@ -1,0 +1,9 @@
+{% extends "baza.html" %}
+{% block tytul %}{{ tytul }}{% endblock %}
+{% block tresc %}
+<section>
+  <h2>{{ tytul }}</h2>
+  <p class="komunikat komunikat-blad" role="alert">{{ blad }}</p>
+  <p><a class="przycisk" href="{{ wroc }}">Wróć</a></p>
+</section>
+{% endblock %}

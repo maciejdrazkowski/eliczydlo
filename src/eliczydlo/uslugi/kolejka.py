@@ -1,0 +1,442 @@
+"""Kolejka zadań sieciowych.
+
+Strona nie ma sieci, więc operację sieciową tylko ZLECA
+(`zlec`), a wykonuje ją proces workera (`eliczydlo.worker`): bierze
+zadanie (`pobierz_nastepne`), woła ten sam adapter co wiersz poleceń i
+zapisuje wynik (`zakoncz`). Ekran odpytuje `stan` do stanu końcowego.
+
+Każda zmiana wiersza idzie przez ten moduł (reguła 1) w `transakcja`,
+czyli w `BEGIN IMMEDIATE`: dwóch workerów nie weźmie tego samego zadania,
+a dwa POST-y z tym samym tokenem nie założą dwóch wierszy.
+
+Zadanie porzucone (`w_toku` dłużej niż limit, bo worker padł) wraca jako
+`blad` z opisem, NIGDY do `oczekuje`: ponowienie wysyłki do KSeF albo
+bramki JPK mogłoby wysłać dokument drugi raz. Stan próby rozstrzyga tam
+istniejący mechanizm prób (`uslugi/ksef.py`).
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+from eliczydlo.core import dziennik
+from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.kwoty import NieprawidlowaKwotaError, parsuj_kwote
+from eliczydlo.core.transakcja import transakcja
+from eliczydlo.uslugi.wejscie import operacja
+
+__all__ = [
+    "RODZAJE",
+    "RODZAJE_BEZ_DEKODERA",
+    "STANY_KONCOWE",
+    "KolejkaError",
+    "KonfliktTokenuError",
+    "NieznanyRodzajError",
+    "BrakDekoderaError",
+    "ParametryError",
+    "PARAMETRY",
+    "Zadanie",
+    "argumenty",
+    "zlec",
+    "pobierz_nastepne",
+    "zakoncz",
+    "stan",
+    "porzuc_przeterminowane",
+]
+
+# Zamknięta lista rodzajów zadań. Odpowiadają operacjom sieciowym z 
+#: planu; mapa rodzaj -> adapter mieszka w `eliczydlo.worker.rodzaje`
+#: (warstwa usług nie importuje klientów, reguła 2), a zgodność obu list
+#: i ich zupełność wobec adapterów sieciowych pilnuje
+#: `tests/test_kolejka_zupelnosc.py`.
+RODZAJE: frozenset[str] = frozenset(
+    {
+        "ksef_pull",
+        "faktura_wystaw",
+        "ksef_rozstrzygnij_probe",
+        "jpk_wyslij_v7m",
+        "kontrahent_sprawdz",
+        "rachunek_dostawcy_sprawdz",
+        "backup_wyslij",
+        "backup_pliki",
+        "edeklaracje_wyslij_test",
+        "edeklaracje_wyslij_test_z_konfiguracji",
+        "edeklaracje_status_test",
+    }
+)
+
+#: Rodzaje na liście, których parametrów nie da się przyjąć z JSON (rodzaj
+#: -> powód odmowy w `zlec`; worker odmawia drugi raz, gdyby wiersz trafił
+#: do kolejki inną drogą). Pusty od i: `faktura_wystaw`
+#: przyjmuje napisy formularza (`pola`, `pozycje`), a dane faktury buduje
+#: dopiero adapter `wystaw_fakture_z_formularza` przez
+#: `klienci.formularze_faktury`. Mechanizm zostaje na przyszły rodzaj.
+#:
+# `edeklaracje_wyslij_test`: adapter wysyłki zeznania jest
+#: sieciowy, więc ma rodzaj (`tests/test_kolejka_zupelnosc.py`), ale jego
+#: argumentem jest kwota przychodu z danych autoryzujących, a `zlec` pisze
+#: parametry do wiersza kolejki i do dziennika zdarzeń. Kwota nie może tam
+#: trafić. Odmowa pada przed
+#: jakimkolwiek zapisem. Strona wysyła rodzajem
+#: `edeklaracje_wyslij_test_z_konfiguracji` (plik i okres; kwotę bierze
+# worker z `[jpk] kwota_przychodu_{rok}`).
+RODZAJE_BEZ_DEKODERA: dict[str, str] = {
+    "edeklaracje_wyslij_test": (
+        "dane autoryzujące (kwota przychodu z zeznania) nie przechodzą przez kolejkę "
+        "ani dziennik zdarzeń; zleć `edeklaracje_wyslij_test_z_konfiguracji` (kwota z "
+        "config.toml [jpk]) albo wyślij z okna lub poleceniem `edeklaracje wyslij`"
+    ),
+}
+
+#: Parametry każdego rodzaju: nazwa argumentu adaptera -> typ w JSON.
+#: `str`, `int`, `bool`, `data` (tekst ISO RRRR-MM-DD, adapter dostaje
+#: `date`), `sciezka` (tekst, adapter dostaje `Path`), `kwota` (napis
+#: rozumiany przez `core.kwoty.parsuj_kwote`, adapter dostaje `Decimal`;
+#: liczba JSON jest odrzucana, bo `float` nie jest kwotą), `obiekt`
+#: (słownik napisów, wartości logicznych i `null`) i `lista_obiektow`
+#: (lista takich słowników) — dwa ostatnie to napisy formularza faktury,
+#: które zamienia dopiero adapter. `?` na końcu = pole wolno pominąć albo
+#: podać `null`. Nazwy to dokładnie argumenty adaptera z
+#: `klienci/polecenia.py` poza `cfg`, `conn` i `kontekst`, co sprawdza
+#: `tests/test_kolejka_zupelnosc.py`. Argumentów wstrzykiwanych w testach
+#: (`client`, `http`) kolejka nie przyjmuje.
+PARAMETRY: dict[str, dict[str, str]] = {
+    "ksef_pull": {"srodowisko": "str", "od_daty": "data?"},
+    "faktura_wystaw": {
+        "rok": "int",
+        "nabywca_nip": "str",
+        "srodowisko": "str",
+        "pola": "obiekt",
+        "pozycje": "lista_obiektow",
+        "potwierdzono_9a": "bool?",
+        "tryb": "str?",
+        "termin": "data?",
+        "gtu": "str?",
+        "tp": "bool?",
+    },
+    "ksef_rozstrzygnij_probe": {"proba_id": "int"},
+    "jpk_wyslij_v7m": {"okres": "str", "srodowisko": "str", "tryb_autoryzacji": "str?"},
+    "kontrahent_sprawdz": {"nip": "str", "na_dzien": "data"},
+    "rachunek_dostawcy_sprawdz": {
+        "nip": "str",
+        "rachunek": "str",
+        "na_dzien": "data?",
+        "faktura_zakupu_id": "int?",
+        "kwota": "kwota?",
+    },
+    "backup_wyslij": {"zrzut": "sciezka"},
+    "backup_pliki": {},
+    # Bez `kwota_przychodu`: tego rodzaju `zlec` nie przyjmuje (RODZAJE_BEZ_DEKODERA).
+    "edeklaracje_wyslij_test": {"sciezka_xml": "sciezka", "okres": "str?"},
+    "edeklaracje_wyslij_test_z_konfiguracji": {"sciezka_xml": "sciezka", "okres": "str?", "sha256": "str?"},
+    "edeklaracje_status_test": {"ref_id": "str", "sciezka_xml": "sciezka", "okres": "str?"},
+}
+
+STANY_KONCOWE: frozenset[str] = frozenset({"zakonczone", "blad"})
+
+_ENCJA = "kolejka_zadan"
+
+
+class KolejkaError(RuntimeError):
+    """Odmowa kolejki: zły rodzaj, token albo przejście stanu."""
+
+
+class NieznanyRodzajError(KolejkaError):
+    pass
+
+
+class BrakDekoderaError(KolejkaError):
+    pass
+
+
+class ParametryError(KolejkaError):
+    """Parametry zadania nie pasują do `PARAMETRY` jego rodzaju."""
+
+
+class KonfliktTokenuError(KolejkaError):
+    """Ten sam token z innym rodzajem albo innymi parametrami: to nie jest
+    powtórzony POST, tylko błąd strony, i nie wolno go zamaskować wynikiem
+    cudzego zadania."""
+
+
+@dataclass(frozen=True)
+class Zadanie:
+    id: int
+    token_operacji: str
+    rodzaj: str
+    parametry: dict[str, Any]
+    stan: str
+    wynik: dict[str, Any] | None
+    zlecono_ts: str
+    rozpoczeto_ts: str | None
+    zakonczono_ts: str | None
+    command_id: str | None
+
+    @property
+    def zakonczone(self) -> bool:
+        return self.stan in STANY_KONCOWE
+
+
+_KOLUMNY = (
+    "id, token_operacji, rodzaj, parametry, stan, wynik, zlecono_ts, "
+    "rozpoczeto_ts, zakonczono_ts, command_id"
+)
+
+
+def _zadanie(wiersz: sqlite3.Row | tuple[Any, ...]) -> Zadanie:
+    return Zadanie(
+        id=int(wiersz[0]),
+        token_operacji=str(wiersz[1]),
+        rodzaj=str(wiersz[2]),
+        parametry=json.loads(wiersz[3]),
+        stan=str(wiersz[4]),
+        wynik=None if wiersz[5] is None else json.loads(wiersz[5]),
+        zlecono_ts=str(wiersz[6]),
+        rozpoczeto_ts=wiersz[7],
+        zakonczono_ts=wiersz[8],
+        command_id=wiersz[9],
+    )
+
+
+def _json(wartosc: dict[str, Any]) -> str:
+    return json.dumps(wartosc, ensure_ascii=False, sort_keys=True)
+
+
+def _obiekt_napisow(wartosc: Any) -> bool:
+    """Słownik o kluczach tekstowych i wartościach tekstowych, logicznych
+    albo `null` (liczba JSON to `float`, a kwoty i ilości są napisami)."""
+    return isinstance(wartosc, dict) and all(
+        isinstance(klucz, str) and (v is None or isinstance(v, (str, bool)))
+        for klucz, v in wartosc.items()
+    )
+
+
+def argumenty(rodzaj: str, parametry: dict[str, Any]) -> dict[str, Any]:
+    """Parametry z JSON jako argumenty adaptera (daty jako `date`,
+    ścieżki jako `Path`). `ParametryError` przy nieznanym albo brakującym
+    polu i przy złym typie. Woła to `zlec` (odmowa przy przyjęciu, zanim
+    strona potwierdzi zlecenie) i worker (wiersz mógł trafić do tabeli
+    inną drogą)."""
+    if rodzaj not in PARAMETRY:
+        raise NieznanyRodzajError(f"Rodzaj zadania {rodzaj!r} nie ma opisu parametrów.")
+    opis = PARAMETRY[rodzaj]
+    nieznane = sorted(set(parametry) - set(opis))
+    if nieznane:
+        raise ParametryError(f"Zadanie {rodzaj!r} nie przyjmuje pól: {', '.join(nieznane)}.")
+    wynik: dict[str, Any] = {}
+    for nazwa, typ in opis.items():
+        opcjonalne = typ.endswith("?")
+        typ = typ.rstrip("?")
+        wartosc = parametry.get(nazwa)
+        if wartosc is None:
+            if not opcjonalne:
+                raise ParametryError(f"Zadanie {rodzaj!r} wymaga pola {nazwa!r}.")
+            continue
+        if typ == "int" and isinstance(wartosc, int) and not isinstance(wartosc, bool):
+            wynik[nazwa] = wartosc
+        elif typ == "bool" and isinstance(wartosc, bool):
+            wynik[nazwa] = wartosc
+        elif typ == "obiekt" and _obiekt_napisow(wartosc):
+            wynik[nazwa] = wartosc
+        elif (
+            typ == "lista_obiektow"
+            and isinstance(wartosc, list)
+            and wartosc
+            and all(_obiekt_napisow(element) for element in wartosc)
+        ):
+            wynik[nazwa] = wartosc
+        elif typ in ("str", "data", "sciezka", "kwota") and isinstance(wartosc, str) and wartosc:
+            if typ == "data":
+                try:
+                    wynik[nazwa] = date.fromisoformat(wartosc)
+                except ValueError as blad:
+                    raise ParametryError(
+                        f"Pole {nazwa!r} zadania {rodzaj!r}: {wartosc!r} nie jest datą RRRR-MM-DD."
+                    ) from blad
+            elif typ == "kwota":
+                try:
+                    wynik[nazwa] = parsuj_kwote(wartosc)
+                except NieprawidlowaKwotaError as blad:
+                    raise ParametryError(
+                        f"Pole {nazwa!r} zadania {rodzaj!r}: {wartosc!r} nie jest kwotą."
+                    ) from blad
+            elif typ == "sciezka":
+                wynik[nazwa] = Path(wartosc)
+            else:
+                wynik[nazwa] = wartosc
+        else:
+            raise ParametryError(
+                f"Pole {nazwa!r} zadania {rodzaj!r} ma mieć typ {typ}, a ma {wartosc!r}."
+            )
+    return wynik
+
+
+def stan(conn: sqlite3.Connection, token_operacji: str) -> Zadanie | None:
+    """Zadanie o tym tokenie albo `None`. Czysty odczyt (ekran odpytuje go
+    co kilka sekund do stanu końcowego)."""
+    wiersz = conn.execute(
+        f"SELECT {_KOLUMNY} FROM kolejka_zadan WHERE token_operacji = ?",
+        (token_operacji,),
+    ).fetchone()
+    return None if wiersz is None else _zadanie(wiersz)
+
+
+def _po_id(conn: sqlite3.Connection, zadanie_id: int) -> Zadanie:
+    wiersz = conn.execute(
+        f"SELECT {_KOLUMNY} FROM kolejka_zadan WHERE id = ?", (zadanie_id,)
+    ).fetchone()
+    if wiersz is None:
+        raise KolejkaError(f"Nie ma zadania nr {zadanie_id} w kolejce.")
+    return _zadanie(wiersz)
+
+
+def zlec(
+    conn: sqlite3.Connection,
+    token_operacji: str,
+    rodzaj: str,
+    parametry: dict[str, Any],
+    *,
+    kontekst: Kontekst,
+) -> Zadanie:
+    """Przyjmuje zadanie albo zwraca to, które już przyjęto z tym tokenem.
+
+    Drugi POST z tym samym tokenem, rodzajem i parametrami dostaje PIERWSZE
+    zadanie: bez drugiego wiersza i bez drugiego wpisu w dzienniku.
+    Ten sam token z czymś innym to `KonfliktTokenuError`."""
+    if rodzaj not in RODZAJE:
+        raise NieznanyRodzajError(
+            f"Rodzaj zadania {rodzaj!r} nie jest na zamkniętej liście kolejki: "
+            + ", ".join(sorted(RODZAJE))
+        )
+    if rodzaj in RODZAJE_BEZ_DEKODERA:
+        raise BrakDekoderaError(
+            f"Kolejka nie przyjmuje zadania {rodzaj!r}: {RODZAJE_BEZ_DEKODERA[rodzaj]}."
+        )
+    argumenty(rodzaj, parametry)
+    if len(token_operacji) < 16:
+        raise KolejkaError("Token operacji jest za krótki (co najmniej 16 znaków).")
+    parametry_json = _json(parametry)
+
+    with operacja(conn, kontekst), transakcja(conn):
+        istniejace = stan(conn, token_operacji)
+        if istniejace is not None:
+            if istniejace.rodzaj != rodzaj or _json(istniejace.parametry) != parametry_json:
+                raise KonfliktTokenuError(
+                    f"Token operacji użyty już dla zadania nr {istniejace.id} "
+                    f"({istniejace.rodzaj}) z innymi danymi."
+                )
+            return istniejace
+        kursor = conn.execute(
+            "INSERT INTO kolejka_zadan (token_operacji, rodzaj, parametry, command_id) "
+            "VALUES (?, ?, ?, ?)",
+            (token_operacji, rodzaj, parametry_json, kontekst.command_id),
+        )
+        zadanie_id = int(kursor.lastrowid or 0)
+        dziennik.zapisz(
+            conn,
+            "kolejka_zlecono",
+            _ENCJA,
+            dane_po={"rodzaj": rodzaj, "parametry": parametry},
+            encja_id=zadanie_id,
+        )
+        return _po_id(conn, zadanie_id)
+
+
+def pobierz_nastepne(conn: sqlite3.Connection, *, kontekst: Kontekst) -> Zadanie | None:
+    """Najstarsze zadanie `oczekuje`, przestawione na `w_toku` w tej samej
+    transakcji `BEGIN IMMEDIATE`. `None`, gdy kolejka jest pusta."""
+    with operacja(conn, kontekst), transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT id FROM kolejka_zadan WHERE stan = 'oczekuje' ORDER BY id LIMIT 1"
+        ).fetchone()
+        if wiersz is None:
+            return None
+        conn.execute(
+            "UPDATE kolejka_zadan SET stan = 'w_toku', "
+            "rozpoczeto_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?",
+            (wiersz[0],),
+        )
+        return _po_id(conn, int(wiersz[0]))
+
+
+def zakoncz(
+    conn: sqlite3.Connection,
+    zadanie_id: int,
+    *,
+    wynik: dict[str, Any] | None = None,
+    blad: str | None = None,
+    kontekst: Kontekst,
+) -> Zadanie:
+    """Zapisuje wynik zadania `w_toku`: `zakonczone` z `wynik` albo `blad`
+    z opisem. Zadanie w innym stanie to odmowa: zakończenie dwa razy
+    nadpisałoby pierwszy, prawdziwy wynik."""
+    if (wynik is None) == (blad is None):
+        raise KolejkaError("Podaj dokładnie jedno: wynik albo opis błędu.")
+    nowy_stan = "zakonczone" if blad is None else "blad"
+    tresc = wynik if blad is None else {"blad": blad}
+    assert tresc is not None
+    with operacja(conn, kontekst), transakcja(conn):
+        biezace = _po_id(conn, zadanie_id)
+        if biezace.stan != "w_toku":
+            raise KolejkaError(
+                f"Zadanie nr {zadanie_id} ma stan {biezace.stan!r}, a zakończyć "
+                "można tylko zadanie w toku."
+            )
+        conn.execute(
+            "UPDATE kolejka_zadan SET stan = ?, wynik = ?, "
+            "zakonczono_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?",
+            (nowy_stan, _json(tresc), zadanie_id),
+        )
+        dziennik.zapisz(
+            conn,
+            "kolejka_zakonczono" if blad is None else "kolejka_blad",
+            _ENCJA,
+            dane_przed={"stan": "w_toku"},
+            dane_po={"stan": nowy_stan, "rodzaj": biezace.rodzaj, "wynik": tresc},
+            encja_id=zadanie_id,
+        )
+        return _po_id(conn, zadanie_id)
+
+
+def porzuc_przeterminowane(
+    conn: sqlite3.Connection, *, limit_sekund: int, kontekst: Kontekst
+) -> tuple[int, ...]:
+    """Zadania `w_toku` starsze niż `limit_sekund` przechodzą w `blad` z
+    opisem porzucenia. Bez ponawiania (docstring modułu). Zwraca numery
+    porzuconych zadań."""
+    if limit_sekund <= 0:
+        raise KolejkaError("Limit porzucenia musi być dodatni.")
+    with operacja(conn, kontekst), transakcja(conn):
+        ids = tuple(
+            int(w[0])
+            for w in conn.execute(
+                "SELECT id FROM kolejka_zadan WHERE stan = 'w_toku' AND rozpoczeto_ts < "
+                "strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?) ORDER BY id",
+                (f"-{int(limit_sekund)} seconds",),
+            )
+        )
+        for zadanie_id in ids:
+            opis = (
+                f"Zadanie porzucone: w toku dłużej niż {limit_sekund} s (worker przerwał "
+                "pracę). Nie jest ponawiane; sprawdź stan operacji przed zleceniem jej "
+                "jeszcze raz."
+            )
+            conn.execute(
+                "UPDATE kolejka_zadan SET stan = 'blad', wynik = ?, "
+                "zakonczono_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?",
+                (_json({"blad": opis}), zadanie_id),
+            )
+            dziennik.zapisz(
+                conn,
+                "kolejka_porzucono",
+                _ENCJA,
+                dane_przed={"stan": "w_toku"},
+                dane_po={"stan": "blad", "blad": opis},
+                encja_id=zadanie_id,
+            )
+        return ids

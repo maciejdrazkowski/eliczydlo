@@ -1,0 +1,161 @@
+"""Ekran „Zamknięcie” (krok 7) na stronie: widok = `pobierz_podsumowanie_
+zamkniecia`; `domknij_miesiac` wymaga pisemnej frazy (`ZAMKNIJ RRRR-MM`,
+księgi handlowe `DOMKNIJ RRRR-MM`) i tokenu, a skutek to wiersz w
+`zamkniecie_miesiaca` i bajty w `dane/eksport/zamkniecia.csv` (KPiR) albo
+wpis `rozliczenie_miesiac_domkniety` w dzienniku (księgi handlowe) — tor
+wybiera adapter, nie strona.
+
+MUTACJA-DOWOD: w `web/trasy/zamkniecie_krok7.py` usunięte
+`sprawdz_potwierdzenie` → czerwone
+`test_zamkniecie_bez_poprawnej_frazy_to_400_i_nic_sie_nie_zmienia`; po
+cofnięciu zielone. Druga mutacja: trasa zamiast `polecenia.domknij_miesiac`
+zwraca sam komunikat → czerwony
+`test_zamkniecie_miesiaca_kpir_zostawia_wiersz_i_zamkniecia_csv` (komunikat
+sukcesu bez wiersza w `zamkniecie_miesiaca` i bez `zamkniecia.csv`).
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from eliczydlo.klienci import polecenia
+from eliczydlo.web.formaty import kwota, kwota_lub_tekst
+from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.pomocnicze_miesiaca import OKRES, TOKEN, kontekst, liczba_dziennika, tekst_strony, uruchom_cli, wiersze, zasiej_przychod
+
+
+def _zamknij(klient, csrf, fraza, token=TOKEN, okres=OKRES):
+    return klient.post(
+        "/zamkniecie/zamknij",
+        data={"csrf": csrf, "token_operacji": token, "okres": okres, "potwierdzenie": fraza},
+    )
+
+
+@pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
+def test_widok_zamkniecia_zgodny_z_adapterem(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    if forma_prawna == "jdg":
+        zasiej_przychod(ustawienia.cfg, baza_ksiegowa)
+    pods = polecenia.pobierz_podsumowanie_zamkniecia(ustawienia.cfg, baza_ksiegowa, OKRES, kontekst=kontekst())
+    odp = klient.get(f"/zamkniecie?okres={OKRES}")
+    assert odp.status_code == 200
+    tekst = tekst_strony(odp)
+    for krok in pods.lista_kontrolna:
+        assert krok.nazwa in tekst and krok.status in tekst
+    assert len(pods.kwoty_dec) == len(pods.kwoty)
+    for (nazwa, kwota_tekst), liczba in zip(pods.kwoty, pods.kwoty_dec, strict=True):
+        assert nazwa in tekst and kwota_lub_tekst(liczba, kwota_tekst) in tekst
+    assert f"Razem: {kwota_lub_tekst(pods.razem, pods.razem_tekst)}" in tekst
+    if forma_prawna == "jdg":
+        # Kwota znana jest sformatowana przez stronę (separator tysięcy, `zł`), nie surowym napisem usługi.
+        assert pods.razem is not None and kwota(pods.razem) in tekst
+    for artefakt in pods.artefakty:
+        assert artefakt.nazwa in tekst
+    fraza = "DOMKNIJ" if forma_prawna == "sp_zoo" else "ZAMKNIJ"
+    assert (f"{fraza} {OKRES}" in tekst) == pods.mozna_zamknac
+    if not pods.mozna_zamknac:
+        assert pods.powod_odmowy in tekst
+
+
+def test_nieznane_kwoty_zamkniecia_zostaja_napisem_uslugi_a_nie_zerem(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    okres = "2000-01"  # przed początkiem księgi: kwot nie ma, usługa daje „—”
+    pods = polecenia.pobierz_podsumowanie_zamkniecia(ustawienia.cfg, baza_ksiegowa, okres, kontekst=kontekst())
+    assert pods.poza_zakresem_ksiegi and pods.razem is None and set(pods.kwoty_dec) == {None}
+    tekst = tekst_strony(klient.get(f"/zamkniecie?okres={okres}"))
+    assert f"Razem: {pods.razem_tekst}" in tekst
+    assert "0,00" not in tekst.split("Razem:", 1)[1].split("Zasady", 1)[0]
+
+
+@pokrywa_mutacje("domknij_miesiac")
+def test_zamkniecie_miesiaca_kpir_zostawia_wiersz_i_zamkniecia_csv(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    zasiej_przychod(ustawienia.cfg, baza_ksiegowa)
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zamkniecie_miesiaca WHERE okres = ?", OKRES) == [(0,)]
+    pierwszy = _zamknij(klient, csrf_sesji, f"ZAMKNIJ {OKRES}")
+    drugi = _zamknij(klient, csrf_sesji, f"ZAMKNIJ {OKRES}")
+    assert pierwszy.status_code == drugi.status_code == 200
+    assert f"Miesiąc {OKRES} został zamknięty" in tekst_strony(pierwszy)
+    assert "nie została wykonana drugi raz" in drugi.text
+    zamkniecia = wiersze(baza_ksiegowa, "SELECT okres, suma_kontrolna_kpir FROM zamkniecie_miesiaca")
+    assert [z[0] for z in zamkniecia] == [OKRES] and "przychod=" in zamkniecia[0][1]
+    eksport = (ustawienia.cfg.sciezka("eksport") / "zamkniecia.csv").read_text(encoding="utf-8")
+    assert OKRES in eksport and zamkniecia[0][1] in eksport
+    # Po zamknięciu ekran pokazuje stan, a ponowne zamknięcie innym tokenem to odmowa usługi bez drugiego wiersza.
+    assert "zamknięty" in tekst_strony(klient.get(f"/zamkniecie?okres={OKRES}"))
+    ponowne = _zamknij(klient, csrf_sesji, f"ZAMKNIJ {OKRES}", token=TOKEN + "x")
+    assert ponowne.status_code == 200 and "jest już zamknięty" in ponowne.text
+    assert "MiesiacJuzZamknietyError" not in ponowne.text
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zamkniecie_miesiaca") == [(1,)]
+
+
+@pokrywa_mutacje("domknij_miesiac")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_domkniecie_miesiaca_ksiegi_handlowe_zostawia_wpis_w_dzienniku(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, podmiot_web, capsys
+):
+    kod, wyjscie = uruchom_cli(
+        podmiot_web, capsys, "ksiegi", "okres", "otworz", "--nazwa", "2026", "--od", "2026-01-01", "--do", "2026-12-31"
+    )
+    assert kod == 0, wyjscie
+    przed = liczba_dziennika(baza_ksiegowa, "rozliczenie_miesiac_domkniety")
+    # Fraza KPiR nie pasuje do toru ksiąg handlowych.
+    assert _zamknij(klient, csrf_sesji, f"ZAMKNIJ {OKRES}").status_code == 400
+    odp = _zamknij(klient, csrf_sesji, f"DOMKNIJ {OKRES}")
+    assert odp.status_code == 200
+    assert "To NIE jest pieczęć" in tekst_strony(odp)
+    assert liczba_dziennika(baza_ksiegowa, "rozliczenie_miesiac_domkniety") == przed + 1
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zamkniecie_miesiaca") == [(0,)]
+    assert not (ustawienia.cfg.sciezka("eksport") / "zamkniecia.csv").exists()
+
+
+@pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
+def test_zamkniecie_bez_poprawnej_frazy_to_400_i_nic_sie_nie_zmienia(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    przed = liczba_dziennika(baza_ksiegowa, "zamkniecie_miesiaca")
+    for fraza in ("", "zamknij", f"ZAMKNIJ {OKRES} ", "ZAMKNIJ 2026-08", "OK"):
+        if forma_prawna == "jdg" and fraza == f"ZAMKNIJ {OKRES} ":
+            continue  # białe znaki na brzegach są obcinane przez `sprawdz_potwierdzenie`
+        assert _zamknij(klient, csrf_sesji, fraza).status_code == 400, fraza
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zamkniecie_miesiaca") == [(0,)]
+    assert liczba_dziennika(baza_ksiegowa, "zamkniecie_miesiaca") == przed
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_zamkniecie_niegotowego_miesiaca_pokazuje_odmowe_bramki_i_nic_nie_zapisuje(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    # Spółka bez otwartego okresu obrotowego: bramka kroku 7 odmawia, zanim cokolwiek się zapisze.
+    pods = polecenia.pobierz_podsumowanie_zamkniecia(ustawienia.cfg, baza_ksiegowa, OKRES, kontekst=kontekst())
+    assert not pods.mozna_zamknac and pods.powod_odmowy
+    przed = liczba_dziennika(baza_ksiegowa, "rozliczenie_miesiac_domkniety")
+    odp = _zamknij(klient, csrf_sesji, f"DOMKNIJ {OKRES}")
+    assert odp.status_code == 200
+    assert "Nie można zamknąć miesiąca" in odp.text and "MiesiacNiegotowyError" not in odp.text
+    assert liczba_dziennika(baza_ksiegowa, "rozliczenie_miesiac_domkniety") == przed
+
+
+def test_zly_okres_albo_token_zamkniecia_to_400(klient, csrf_sesji):
+    assert _zamknij(klient, csrf_sesji, "ZAMKNIJ x", okres="x").status_code == 400
+    assert _zamknij(klient, csrf_sesji, f"ZAMKNIJ {OKRES}", token="krotki").status_code == 400
+    assert klient.post("/zamkniecie/zamknij", data={"csrf": csrf_sesji, "token_operacji": TOKEN}).status_code == 400
+
+
+def test_pobranie_artefaktu_oddaje_plik_z_adaptera_a_nie_z_formularza(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    zasiej_przychod(ustawienia.cfg, baza_ksiegowa)
+    pods = polecenia.pobierz_podsumowanie_zamkniecia(ustawienia.cfg, baza_ksiegowa, OKRES, kontekst=kontekst())
+    gotowe = [(i, a) for i, a in enumerate(pods.artefakty) if a.gotowy]
+    assert gotowe, "po zasianiu księgi eksport KPiR powinien istnieć"
+    indeks, artefakt = gotowe[0]
+    from pathlib import Path
+
+    odp = klient.post(
+        "/zamkniecie/pobierz",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "okres": OKRES, "indeks": str(indeks)},
+    )
+    assert odp.status_code == 200
+    assert odp.content == Path(artefakt.sciezka).read_bytes()
+    assert "attachment" in odp.headers["content-disposition"]
+    poza = klient.post(
+        "/zamkniecie/pobierz",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "okres": OKRES, "indeks": "999"},
+    )
+    assert poza.status_code == 404
+    assert klient.post(
+        "/zamkniecie/pobierz",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "okres": OKRES, "indeks": "../../etc/passwd"},
+    ).status_code == 400

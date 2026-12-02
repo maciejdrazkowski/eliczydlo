@@ -1,0 +1,155 @@
+"""Testy eksportów deterministycznych (core.eksport, kpir.eksport).
+
+Dowód determinizmu: ten sam stan bazy
+eksportowany DWA RAZY musi dać pliki identyczne bajt w bajt (sha256
+równe, nie tylko "wyglądają podobnie"). Sprawdzone tu wprost przez
+dwukrotne wywołanie eksportu i porównanie hashy oraz surowych bajtów."""
+
+from __future__ import annotations
+
+import hashlib
+import sqlite3
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from eliczydlo.core import db
+from eliczydlo.core import eksport as core_eksport
+from eliczydlo.kpir import eksport as kpir_eksport
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import srodki_trwale
+from eliczydlo.kpir import zamkniecie
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+def _sha256(sciezka) -> str:
+    return hashlib.sha256(sciezka.read_bytes()).hexdigest()
+
+
+def _przygotuj_dane(conn: sqlite3.Connection) -> None:
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2026,
+        miesiac="2026-08",
+        data_zdarzenia=date(2026, 8, 5),
+        nip_kontrahenta="1111111111",
+        nazwa_kontrahenta="Kontrahent A",
+        opis="Usługa 1",
+        kwota_netto=Decimal("5000"),
+        nip_pracodawcow=[],
+    )
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Laptop roboczy",
+        kst="491",
+        data_przyjecia=date(2026, 7, 15),
+        wartosc_poczatkowa=Decimal("12000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+    srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-08")
+    zamkniecie.zamknij_miesiac(conn, "2026-07")
+
+
+# --- Determinizm: dwa eksporty tego samego stanu = bajt w bajt ten sam plik ---
+
+
+def test_eksport_kpir_deterministyczny(conn: sqlite3.Connection, tmp_path):
+    _przygotuj_dane(conn)
+    p1 = kpir_eksport.eksportuj_kpir(conn, 2026, tmp_path / "run1" / "kpir-2026.csv")
+    p2 = kpir_eksport.eksportuj_kpir(conn, 2026, tmp_path / "run2" / "kpir-2026.csv")
+    assert _sha256(p1) == _sha256(p2)
+    assert p1.read_bytes() == p2.read_bytes()
+
+
+def test_eksport_remanenty_deterministyczny(conn: sqlite3.Connection, tmp_path):
+    _przygotuj_dane(conn)
+    p1 = kpir_eksport.eksportuj_remanenty(conn, tmp_path / "run1" / "remanenty.csv")
+    p2 = kpir_eksport.eksportuj_remanenty(conn, tmp_path / "run2" / "remanenty.csv")
+    assert _sha256(p1) == _sha256(p2)
+
+
+def test_eksport_srodki_trwale_deterministyczny(conn: sqlite3.Connection, tmp_path):
+    _przygotuj_dane(conn)
+    p1 = kpir_eksport.eksportuj_srodki_trwale(conn, tmp_path / "run1" / "srodki-trwale.csv")
+    p2 = kpir_eksport.eksportuj_srodki_trwale(conn, tmp_path / "run2" / "srodki-trwale.csv")
+    assert _sha256(p1) == _sha256(p2)
+
+
+def test_eksport_zamkniecia_deterministyczny(conn: sqlite3.Connection, tmp_path):
+    _przygotuj_dane(conn)
+    p1 = kpir_eksport.eksportuj_zamkniecia(conn, tmp_path / "run1" / "zamkniecia.csv")
+    p2 = kpir_eksport.eksportuj_zamkniecia(conn, tmp_path / "run2" / "zamkniecia.csv")
+    assert _sha256(p1) == _sha256(p2)
+
+
+def test_eksport_dziennik_zdarzen_deterministyczny(conn: sqlite3.Connection, tmp_path):
+    _przygotuj_dane(conn)
+    p1 = core_eksport.eksportuj_dziennik_zdarzen(conn, tmp_path / "run1" / "dziennik-zdarzen.jsonl")
+    p2 = core_eksport.eksportuj_dziennik_zdarzen(conn, tmp_path / "run2" / "dziennik-zdarzen.jsonl")
+    assert _sha256(p1) == _sha256(p2)
+
+
+def test_kolejny_eksport_po_nowym_wpisie_daje_inny_hash_ale_wciaz_deterministyczny(
+    conn: sqlite3.Connection, tmp_path
+):
+    # Dowód, że determinizm NIE oznacza "eksport zawsze taki sam" —
+    # oznacza "ten sam stan bazy -> ten sam plik". Zmiana stanu bazy
+    # MUSI zmienić hash, powtórzenie na NOWYM stanie musi znów być
+    # stabilne.
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    p_przed = kpir_eksport.eksportuj_kpir(conn, 2026, tmp_path / "przed" / "kpir-2026.csv")
+    hash_przed = _sha256(p_przed)
+
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2026,
+        miesiac="2026-08",
+        data_zdarzenia=date(2026, 8, 5),
+        nip_kontrahenta="2222222222",
+        nazwa_kontrahenta="Kontrahent B",
+        opis="Usługa 2",
+        kwota_netto=Decimal("1000"),
+        nip_pracodawcow=[],
+    )
+    p_po_1 = kpir_eksport.eksportuj_kpir(conn, 2026, tmp_path / "po1" / "kpir-2026.csv")
+    p_po_2 = kpir_eksport.eksportuj_kpir(conn, 2026, tmp_path / "po2" / "kpir-2026.csv")
+
+    assert hash_przed != _sha256(p_po_1)  # stan się zmienił -> hash się zmienił
+    assert _sha256(p_po_1) == _sha256(p_po_2)  # ten sam nowy stan -> ten sam plik
+
+
+# --- Poprawność treści (nie tylko determinizm) ---
+
+
+def test_eksport_kpir_naglowek_i_tresc(conn: sqlite3.Connection, tmp_path):
+    _przygotuj_dane(conn)
+    sciezka = kpir_eksport.eksportuj_kpir(conn, 2026, tmp_path / "kpir-2026.csv")
+    tresc = sciezka.read_text(encoding="utf-8")
+    linie = tresc.split("\n")
+    assert linie[0].startswith("Lp.,Data zdarzenia gospodarczego")
+    assert "\r" not in tresc  # lineterminator="\n" wymuszony, nie \r\n
+    # 3 wiersze danych: remanent (Lp.1), przychód (Lp.2), odpis (Lp.3).
+    wiersze_danych = [w for w in linie if w and not w.startswith("Lp.")]
+    assert len(wiersze_danych) == 3
+    assert wiersze_danych[0].startswith("1,")  # remanent = pozycja 1
+
+
+def test_eksport_wszystko_tworzy_cztery_pliki(conn: sqlite3.Connection, tmp_path):
+    _przygotuj_dane(conn)
+    pliki = kpir_eksport.eksportuj_wszystko(conn, tmp_path / "eksport", 2026)
+    assert len(pliki) == 4
+    for p in pliki:
+        assert p.exists()

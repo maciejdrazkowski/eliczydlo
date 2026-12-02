@@ -1,0 +1,756 @@
+"""Rejestr reguł przepisowych z datami obowiązywania.
+
+Do tej pory kwoty z przepisów mieszkały w plikach `stawki_{rok}.py` —
+jeden plik na rok kalendarzowy. To wystarcza tylko dopóki każda reguła
+zaczyna się 1 stycznia i kończy 31 grudnia, a właśnie tak NIE jest:
+
+* minimalna składka zdrowotna obowiązuje przez **rok składkowy**, czyli
+  od 1 lutego do 31 stycznia roku następnego (komunikat ZUS o podstawie
+  wymiaru składki),
+* stawka PIT liniowego nie zmienia się od lat i przepisywanie jej do
+  kolejnego pliku co roku to kopiowanie bez powodu,
+* limit odliczenia składki zdrowotnej jest ogłaszany osobno i bywa
+  waloryzowany w trakcie.
+
+Skutek starego układu jest konkretny, nie estetyczny: składka za
+**styczeń 2027** liczy się kwotą z roku składkowego 2026/2027 (432,54
+zł), a nie kwotą z `stawki_2027.py`. Plik-na-rok kalendarzowy albo
+trzymałby tę samą liczbę w dwóch miejscach — i rozjechałby się przy
+pierwszej poprawce — albo liczyłby styczeń nową kwotą, czyli źle.
+
+Dlatego reguła ma tu DATY, nie rok. Pytanie brzmi „co obowiązywało tego
+dnia", bo dokładnie takie pytanie zadaje się przy liczeniu zaliczki i
+przy kontroli po latach.
+
+Każda reguła nosi źródło z datą sprawdzenia (zasada programu). Reguła bez
+źródła jest cudzą pamięcią, nie przepisem."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+from hashlib import sha256
+
+
+class BrakRegulyError(RuntimeError):
+    """Dla tego dnia nie ma zakodowanej reguły o takim kluczu.
+
+    To NIE jest awaria techniczna: znaczy dokładnie tyle, że przepisów na
+    ten okres jeszcze nikt nie wprowadził do programu. Wyliczenie na
+    takim dniu byłoby liczeniem stawką, o której nie wiadomo, czy
+    obowiązuje — więc program odmawia zamiast zgadywać."""
+
+
+#: Do czego reguła jest w ogóle brana pod uwagę. `wersja_regul`
+#: odpowiada na pytanie „czym POLICZONO TEN MIESIĄC" — reguła, która w
+#: miesięcznym wyliczeniu nigdy nie bierze udziału, nie ma prawa zmieniać
+#: jego stempla, choćby i tak realnie „obowiązywała" tego dnia.
+#:
+#: `MIESIECZNY` jest wartością domyślną i obejmuje każdą regułę sprzed
+#: bez wyjątku — łącznie z tymi, które mają „roczny" w samej nazwie
+#: klucza (np. `SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY`,
+#: `PIT_SKALA_KWOTA_ZMNIEJSZAJACA_ROCZNA`): obie naprawdę wchodzą do
+#: liczenia miesięcznej zaliczki (`podatki/obliczenia.py`,
+#: `podatki/deklaracja.py`), „roczny" opisuje tam tylko okres, do którego
+#: odnosi się KWOTA limitu, nie zakres jej UŻYCIA. Nazwa klucza to za
+#: mało, żeby o zakresie wyrokować — trzeba sprawdzić realnych wołających.
+#:
+#: `ROCZNY` dostała na razie wyłącznie danina solidarnościowa: to
+#: rozliczenie z art. 30h liczone od PODSTAWY ROCZNEJ
+#: (`podatki/danina_solidarnosciowa.py`), do którego żaden miesięczny
+#: moduł (`obliczenia.py`, `deklaracja.py`, `uslugi/rozliczenie.py`) się
+#: nie odwołuje — sprawdzone grepem po całym drzewie `eliczydlo/`, nie
+#: założone z nazwy.
+# `CIT` — reguła toru podatku dochodowego od osób prawnych (
+# i macierzy). Trzeci zakres, a nie `MIESIECZNY`, i to
+#: jest rozstrzygnięcie, nie porządkowanie: `wersja_regul` odpowiada
+#: na pytanie „czym policzono TEN MIESIĄC" i jest stemplem zamknięcia
+#: miesiąca KPiR (`kpir/zamkniecie.py`) oraz okresu obrotowego
+#: (`ksiegi/zamkniecie.py`). Ani jedno, ani drugie zamknięcie nie liczy
+#: CIT-u — zamknięcie okresu przeksięgowuje wynik RACHUNKOWY, a dochód
+#: podatkowy powstaje dopiero z niego, osobno. Stawka CIT wpuszczona do
+#: tamtego skrótu zmieniłaby stempel każdego miesiąca jednoosobowej
+#: działalności, twierdząc, że policzono nią PIT — czyli dokładnie to
+#: fałszywe zdanie, przed którym broni filtr zakresu.
+#:
+#: Własny stempel toru CIT liczy `wersja_regul_cit` niżej — z tych i
+#: tylko tych reguł.
+ZAKRES_MIESIECZNY = "miesieczny"
+ZAKRES_ROCZNY = "roczny"
+ZAKRES_CIT = "cit"
+
+
+@dataclass(frozen=True)
+class Regula:
+    """Jedna kwota albo stawka z przepisu, ważna w konkretnym oknie dat."""
+
+    klucz: str
+    wartosc: Decimal
+    obowiazuje_od: date
+    #: `None` znaczy „do odwołania" — reguła nie ma jeszcze końca.
+    #: To NIE to samo co „na pewno nigdy się nie skończy".
+    obowiazuje_do: date | None
+    zrodlo: str
+    #: Czy reguła bierze udział w miesięcznym stemplu `wersja_regul`.
+    #: Domyślnie TAK dla każdej reguły — patrz komentarz przy
+    #: `ZAKRES_MIESIECZNY`/`ZAKRES_ROCZNY` wyżej, gdzie jest uzasadnienie.
+    zakres: str = ZAKRES_MIESIECZNY
+
+    def obowiazuje(self, dzien: date) -> bool:
+        if dzien < self.obowiazuje_od:
+            return False
+        return self.obowiazuje_do is None or dzien <= self.obowiazuje_do
+
+    @property
+    def opis_okresu(self) -> str:
+        koniec = self.obowiazuje_do.isoformat() if self.obowiazuje_do else "do odwołania"
+        return f"{self.obowiazuje_od.isoformat()} – {koniec}"
+
+
+#: Klucze reguł. Stałe, nie napisy w wywołaniach — literówka w kluczu ma
+#: się kończyć błędem importu, a nie cichym `BrakRegulyError` w dniu
+#: liczenia zaliczki.
+PIT_LINIOWY_STAWKA = "pit_liniowy_stawka"
+SKLADKA_ZDROWOTNA_STAWKA = "skladka_zdrowotna_stawka"
+SKLADKA_ZDROWOTNA_STAWKA_OGOLNA = "skladka_zdrowotna_stawka_ogolna"
+SKLADKA_ZDROWOTNA_MINIMUM = "skladka_zdrowotna_minimum"
+PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ = "podstawa_minimalna_skladki_zdrowotnej"
+SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY = "skladka_zdrowotna_limit_odliczenia_roczny"
+ULGA_NA_START_LIMIT_MIESIECY = "ulga_na_start_limit_miesiecy"
+# Skala podatkowa (12%/32%) —. Cztery klucze, nie jeden, bo próg,
+#: obie stawki i kwota zmniejszająca to cztery niezależne liczby, które
+#: ustawa może w przyszłości zmienić osobno (tak jak już raz zmieniła
+#: samą kwotę zmniejszającą, zostawiając próg i stawki bez zmian).
+PIT_SKALA_STAWKA_I = "pit_skala_stawka_i"
+PIT_SKALA_STAWKA_II = "pit_skala_stawka_ii"
+PIT_SKALA_PROG = "pit_skala_prog"
+PIT_SKALA_KWOTA_ZMNIEJSZAJACA_ROCZNA = "pit_skala_kwota_zmniejszajaca_roczna"
+#: Danina solidarnościowa — art. 30h ustawy o PIT. Dwa klucze, nie
+#: jeden, z tego samego powodu co skala wyżej: próg i stawka to dwie
+#: niezależne liczby, które ustawa mogłaby kiedyś zmienić osobno.
+PIT_DANINA_SOLIDARNOSCIOWA_PROG = "pit_danina_solidarnosciowa_prog"
+PIT_DANINA_SOLIDARNOSCIOWA_STAWKA = "pit_danina_solidarnosciowa_stawka"
+# CIT klasyczny (decyzja budujemy CIT
+#: klasyczny, estońskiego nie). Dwie stawki, dwa klucze — to są dwie
+#: niezależne liczby z dwóch punktów tego samego ustępu i ustawa
+#: zmieniała już jedną bez drugiej (15% → 9% w 2019 r., przy
+#: niezmienionych 19%).
+#:
+#: LIMITU MAŁEGO PODATNIKA W REJESTRZE NIE MA — świadomie.
+#: `[WIEDZA]` limit jest wyrażony w EURO i przeliczany kursem NBP z
+#: pierwszego dnia roboczego października roku poprzedniego, więc
+#: reguła „2 000 000 EUR" bez tego kursu nie odpowiada na żadne
+#: pytanie, a z kursem byłaby regułą, której program i tak nie umie
+#: zweryfikować (nie zna przychodu spółki za rok poprzedni — pierwszy
+#: rok nie ma poprzednika, a lata dalsze mogą mieć księgi prowadzone
+#: gdzie indziej). Status podatnika wpisuje więc CZŁOWIEK do
+#: `profil_cit` i podaje w kolumnie `podstawa`, skąd go ma. Klucz
+#: zakodowany „na wszelki wypadek" trafiłby do `inwentarz` i
+#: `raport_gotowosci` jako pozycja do zdobycia co roku — czyli praca
+#: zlecona właścicielowi dla reguły, której nikt nie czyta.
+CIT_STAWKA_PODSTAWOWA = "cit_stawka_podstawowa"
+CIT_STAWKA_OBNIZONA = "cit_stawka_obnizona"
+
+REGULY: tuple[Regula, ...] = (
+    Regula(
+        klucz=PIT_LINIOWY_STAWKA,
+        wartosc=Decimal("0.19"),
+        obowiazuje_od=date(2004, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 30c ustawy o PIT — stawka 19% niezmieniona od wprowadzenia "
+            "podatku liniowego (sprawdzone 27.08.2026)"
+        ),
+    ),
+    Regula(
+        klucz=SKLADKA_ZDROWOTNA_STAWKA,
+        wartosc=Decimal("0.049"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 81 ust. 2 ustawy o świadczeniach opieki zdrowotnej "
+            "finansowanych ze środków publicznych — 4,9% dochodu przy "
+            "podatku liniowym (sprawdzone 27.08.2026)"
+        ),
+    ),
+    # Stawka OGÓLNA, nie liniowa. Nie służy do liczenia składki
+    # miesięcznej liniowca (od tego jest 4,9% wyżej) — wchodzi w dwóch
+    # miejscach: przy progu minimalnym (9% podstawy minimalnej daje kwotę
+    # minimalnej składki) i przy MINIMALNEJ SKŁADCE ROCZNEJ w rozliczeniu
+    # rocznym (art. 79a ust. 1 pkt 2: nie mniej niż 9% iloczynu liczby
+    # miesięcy i minimalnego wynagrodzenia). Pomylenie jej z 4,9% zaniża
+    # próg o niemal połowę.
+    Regula(
+        klucz=SKLADKA_ZDROWOTNA_STAWKA_OGOLNA,
+        wartosc=Decimal("0.09"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 79 ust. 1 ustawy o świadczeniach opieki zdrowotnej "
+            "finansowanych ze środków publicznych (tekst jednolity Dz.U. "
+            "2025 poz. 1461) — składka wynosi 9% podstawy wymiaru. "
+            "Sprawdzone 28.08.2026"
+        ),
+    ),
+    # Rok składkowy, nie kalendarzowy — to jest ta reguła, dla której
+    # cały ten rejestr powstał. Poprzedni rok składkowy jest tu ujęty
+    # nie dlatego, że program liczy tamte miesiące (działalność ruszyła
+    # w lipcu 2026), tylko dlatego, że rozliczenie ROCZNE przechodzi
+    # pętlą po wszystkich miesiącach roku — łącznie ze styczniem, który
+    # należy jeszcze do poprzedniego roku składkowego. Bez tej reguły
+    # zeznanie za 2026 r. wywracałoby się na pierwszym miesiącu.
+    Regula(
+        klucz=SKLADKA_ZDROWOTNA_MINIMUM,
+        wartosc=Decimal("314.96"),
+        obowiazuje_od=date(2025, 2, 1),
+        obowiazuje_do=date(2026, 1, 31),
+        zrodlo=(
+            "rok składkowy 01.02.2025–31.01.2026: 9% z 3 499,50 zł, czyli z "
+            "75% minimalnego wynagrodzenia (4 666,00 zł — Dz.U. 2024 poz. "
+            "1362 § 1). Obniżenie do 75% było przepisem JEDNORAZOWYM na ten "
+            "jeden rok składkowy: art. 4 ustawy z 6.12.2024 (Dz.U. 2024 poz. "
+            "1915); od 01.02.2026 wraca 100%. Kwotę potwierdza ZUS wprost "
+            "(„314,96 zł za styczeń 2026 — ostatni miesiąc roku "
+            "składkowego\"). POTWIERDZONE U ŹRÓDŁA 28.08.2026 — wcześniej "
+            "reguła była tu oznaczona jako niepotwierdzona"
+        ),
+    ),
+    Regula(
+        klucz=SKLADKA_ZDROWOTNA_MINIMUM,
+        wartosc=Decimal("432.54"),
+        obowiazuje_od=date(2026, 2, 1),
+        obowiazuje_do=date(2027, 1, 31),
+        zrodlo=(
+            "ZUS, komunikat „Informacja w sprawie podstawy wymiaru składki "
+            "oraz kwoty składki na ubezpieczenie zdrowotne w 2026 r.\" — "
+            "9% z 4 806,00 zł za miesiące od lutego 2026 do stycznia 2027; "
+            "pobrane ze strony zus.pl 25.08.2026"
+        ),
+    ),
+    Regula(
+        klucz=PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ,
+        wartosc=Decimal("4806.00"),
+        obowiazuje_od=date(2026, 2, 1),
+        obowiazuje_do=date(2027, 1, 31),
+        zrodlo=(
+            "ZUS, ten sam komunikat — 100% minimalnego wynagrodzenia "
+            "obowiązującego w pierwszym dniu roku składkowego (4 806,00 zł "
+            "od 01.01.2026, rozporządzenie Dz.U. 2025 poz. 1242 § 1); "
+            "podstawa ustawowa: art. 79a ust. 1 pkt 1 i art. 81 ust. 2d "
+            "u.ś.o.z. Pobrane 25.08.2026, podstawa prawna sprawdzona "
+            "28.08.2026"
+        ),
+    ),
+    Regula(
+        klucz=SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
+        wartosc=Decimal("14100.00"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=date(2026, 12, 31),
+        zrodlo=(
+            "Obwieszczenie Ministra Finansów i Gospodarki z 12.12.2025 r. w "
+            "sprawie wysokości kwoty składki na ubezpieczenie zdrowotne "
+            "zaliczanej do kosztów uzyskania przychodów lub odliczanej od "
+            "dochodu, w roku 2026 (M.P. 2025 poz. 1274). Kwota ogłaszana "
+            "co roku osobnym obwieszczeniem, więc na 2027 r. będzie inna. "
+            "Sprawdzone 27.08.2026"
+        ),
+    ),
+    # Nie kwota, tylko LICZBA MIESIĘCY — ale to jest przepis dokładnie w
+    # tym samym sensie co stawka: ma źródło, ma datę początku i może
+    # kiedyś dostać datę końca, gdyby ustawa się zmieniła. Wartość
+    # przeniesiona tu z `podatki/ubezpieczenie.py`, gdzie mieszkała
+    # tymczasowo jako zaszyta stała — właściwe miejsce od początku.
+    Regula(
+        klucz=ULGA_NA_START_LIMIT_MIESIECY,
+        wartosc=Decimal("6"),
+        obowiazuje_od=date(2018, 4, 30),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 18 ust. 1 ustawy z 6.03.2018 r. — Prawo przedsiębiorców "
+            "(Dz.U. 2018 poz. 646, w życie od 30.04.2018 wraz z całym "
+            "pakietem „Konstytucji Biznesu\") — zwolnienie z obowiązkowych "
+            "ubezpieczeń społecznych trwa 6 miesięcy od dnia podjęcia "
+            "działalności. Sprawdzone 29.08.2026 (sip.lex.pl, art. 18 "
+            "Prawa przedsiębiorców)"
+        ),
+    ),
+    # Skala podatkowa — cztery liczby jednego przepisu. Obowiązują
+    # od 1.01.2022 mocą przepisów przejściowych ustawy z 9.06.2022 r. o
+    # zmianie ustawy o PIT (Dz.U. 2022 poz. 1265, „Polski Ład 2.0",
+    # ogłoszona 15.06.2022, ale stosowana do całego roku 2022 wstecz) —
+    # data 2022-01-01 tu nie jest datą ogłoszenia, tylko datą, od której
+    # ustawa każe te wartości stosować.
+    Regula(
+        klucz=PIT_SKALA_STAWKA_I,
+        wartosc=Decimal("0.12"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 27 ust. 1 ustawy o PIT w brzmieniu nadanym ustawą z "
+            "9.06.2022 (Dz.U. 2022 poz. 1265, „Polski Ład 2.0\") — stawka "
+            "pierwszego progu skali obniżona z 17% do 12%, stosowana od "
+            "1.01.2022 mocą przepisów przejściowych. Sprawdzone 29.08.2026"
+        ),
+    ),
+    Regula(
+        klucz=PIT_SKALA_STAWKA_II,
+        wartosc=Decimal("0.32"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 27 ust. 1 ustawy o PIT — stawka drugiego progu skali, "
+            "32%, niezmieniona przez „Polski Ład 2.0\" (zmieniła się tylko "
+            "pierwsza stawka). Sprawdzone 29.08.2026"
+        ),
+    ),
+    Regula(
+        klucz=PIT_SKALA_PROG,
+        wartosc=Decimal("120000"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 27 ust. 1 ustawy o PIT — próg dochodu (podstawy "
+            "opodatkowania) narastająco, powyżej którego nadwyżka jest "
+            "opodatkowana drugą stawką. 120 000 zł od 1.01.2022, "
+            "niezmieniony do dziś. Sprawdzone 29.08.2026"
+        ),
+    ),
+    Regula(
+        klucz=PIT_SKALA_KWOTA_ZMNIEJSZAJACA_ROCZNA,
+        wartosc=Decimal("3600"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 27 ust. 1b w zw. z ust. 1 ustawy o PIT — kwota "
+            "zmniejszająca podatek, roczna, wynikająca z kwoty wolnej "
+            "30 000 zł × 12%. Obniżona ustawą z 9.06.2022 (Dz.U. 2022 "
+            "poz. 1265) z 5 100 zł do 3 600 zł, stosowana od 1.01.2022. "
+            "Dla podatnika liczącego zaliczki SAMODZIELNIE (art. 44 ust. "
+            "3 pkt 1 ustawy o PIT — nie zakład pracy z PIT-2) potrącana "
+            "w PEŁNEJ rocznej wysokości od podatku narastająco od "
+            "pierwszego miesiąca, w którym podstawa jest dodatnia — nie "
+            "w ratach 1/12 miesięcznie (ten rozkład na raty dotyczy "
+            "wyłącznie poboru przez zakład pracy, art. 32 ust. 3). "
+            "Sprawdzone 29.08.2026 (poradnikprzedsiebiorcy.pl, wzór "
+            "zaliczki dla przedsiębiorcy: „podstawa × 12% - 3600 zł\")"
+        ),
+    ),
+    # Danina solidarnościowa — rozdział 6a ustawy o PIT (art. 30h),
+    # dodany ustawą z 23.10.2018 r. o Solidarnościowym Funduszu Wsparcia
+    # Osób Niepełnosprawnych (Dz.U. 2018 poz. 2192), art. 8. Stosuje się
+    # do dochodów osiąganych od 1.01.2019 r. — data niżej jest datą, od
+    # której przepis dotyczy dochodu, nie datą ogłoszenia ustawy (tak
+    # samo jak przy progach skali wyżej).
+    Regula(
+        klucz=PIT_DANINA_SOLIDARNOSCIOWA_PROG,
+        wartosc=Decimal("1000000"),
+        obowiazuje_od=date(2019, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 30h ust. 1 i 2 ustawy o PIT — danina solidarnościowa "
+            "liczona jest od nadwyżki podstawy ponad 1 000 000 zł, próg "
+            "niezmieniony od wprowadzenia przepisu (dochody od 1.01.2019 "
+            "r.). Sprawdzone na żywo 29.08.2026 (arslege.pl, treść art. "
+            "30h; potwierdzenie daty wejścia w życie i Dz.U. 2018 poz. "
+            "2192 — poradnikprzedsiebiorcy.pl, orka.sejm.gov.pl)"
+        ),
+        #: rozliczenie roczne z podstawy rocznej, żaden miesięczny
+        # moduł jej nie liczy — patrz komentarz przy ZAKRES_ROCZNY wyżej.
+        zakres=ZAKRES_ROCZNY,
+    ),
+    Regula(
+        klucz=PIT_DANINA_SOLIDARNOSCIOWA_STAWKA,
+        wartosc=Decimal("0.04"),
+        obowiazuje_od=date(2019, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 30h ust. 1 ustawy o PIT — stawka 4% podstawy obliczenia "
+            "daniny solidarnościowej, niezmieniona od wprowadzenia "
+            "przepisu (dochody od 1.01.2019 r.). Sprawdzone na żywo "
+            "29.08.2026 (arslege.pl)"
+        ),
+        zakres=ZAKRES_ROCZNY,
+    ),
+    Regula(
+        klucz=CIT_STAWKA_PODSTAWOWA,
+        wartosc=Decimal("0.19"),
+        obowiazuje_od=date(2004, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 19 ust. 1 pkt 1 ustawy o podatku dochodowym od osób "
+            "prawnych — 19% podstawy opodatkowania, stawka podstawowa, "
+            "niezmieniona od 2004 r. `[WIEDZA]` (29.08.2026)"
+        ),
+        zakres=ZAKRES_CIT,
+    ),
+    Regula(
+        klucz=CIT_STAWKA_OBNIZONA,
+        wartosc=Decimal("0.09"),
+        obowiazuje_od=date(2019, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 19 ust. 1 pkt 2 ustawy o podatku dochodowym od osób "
+            "prawnych — 9% podstawy opodatkowania od przychodów innych "
+            "niż z zysków kapitałowych, dla małego podatnika oraz "
+            "podatnika rozpoczynającego działalność w roku jej "
+            "rozpoczęcia. Obowiązuje od 1.01.2019 r.; w latach 2017–2018 "
+            "stawka obniżona wynosiła 15%, dlatego reguła NIE sięga "
+            "wstecz poza 2019 r. `[WIEDZA]` (29.08.2026)"
+        ),
+        zakres=ZAKRES_CIT,
+    ),
+)
+
+
+def obowiazujaca(klucz: str, na_dzien: date) -> Regula:
+    """Reguła obowiązująca danego dnia.
+
+    Gdyby okna dat kiedykolwiek na siebie zachodziły, wygrywa ta o
+    późniejszym początku — nowsza zmiana przepisu wypiera starszą. Nie
+    jest to jednak sposób na poprawianie rejestru: zachodzące okna
+    znaczą, że ktoś nie domknął poprzedniej reguły datą końca."""
+    pasujace = [r for r in REGULY if r.klucz == klucz and r.obowiazuje(na_dzien)]
+    if not pasujace:
+        znane = sorted({r.klucz for r in REGULY})
+        if klucz not in znane:
+            raise BrakRegulyError(
+                f"Nie ma reguły o kluczu {klucz!r}. Znane klucze: "
+                f"{', '.join(znane)}."
+            )
+        raise BrakRegulyError(
+            f"Reguła {klucz!r} nie ma zakodowanej wartości na dzień "
+            f"{na_dzien.isoformat()}. Przepisy na ten okres nie zostały "
+            "jeszcze wprowadzone do programu — wyliczenie byłoby liczeniem "
+            "stawką, o której nie wiadomo, czy obowiązuje."
+        )
+    return max(pasujace, key=lambda r: r.obowiazuje_od)
+
+
+def wartosc(klucz: str, na_dzien: date) -> Decimal:
+    return obowiazujaca(klucz, na_dzien).wartosc
+
+
+def obowiazujace(na_dzien: date) -> tuple[Regula, ...]:
+    """Wszystkie reguły obowiązujące danego dnia, po jednej na klucz.
+
+    UWAGA — ta funkcja MILCZY o brakach z rozmysłem, i to jest jej
+    jedyna niebezpieczna właściwość. Klucz bez reguły na ten dzień
+    zwyczajnie w wyniku nie występuje; 15.02.2027 zwraca trzy reguły
+    zamiast sześciu i niczym tego nie sygnalizuje. Wolno tak, bo to jest
+    funkcja WIDOKU (wypisanie listy, skrót zestawu) — nigdy nie stoi na
+    ścieżce liczenia kwoty. Kwotę pobiera się przez `wartosc`, które
+    na braku podnosi `BrakRegulyError` zamiast zwrócić cokolwiek.
+
+    „Tylko widok" broniło się jednak gorzej, niż tu napisano, i warto
+    wiedzieć czym: `wersja_regul` też jest widokiem, ale jej wynik szedł
+    do bazy jako stempel zamknięcia miesiąca. Milczenie tej funkcji
+    zamieniało się tam w twierdzenie o kompletności, którego nikt nie
+    wypowiedział. Widok wolno budować na przemilczeniu tylko dopóki
+    nikt go nie utrwala — i to jest cena, którą płaci teraz
+    `wersja_regul`, nie ta funkcja.
+
+    Kto pyta „czego brakuje", ma do tego `brakujace` i `inwentarz`, a
+    kto pyta „czy to brak z niewiedzy" — `nieznane_przepisy`; czytanie
+    tego z długości wyniku byłoby zgadywaniem."""
+    klucze = sorted({r.klucz for r in REGULY})
+    wynik: list[Regula] = []
+    for klucz in klucze:
+        try:
+            wynik.append(obowiazujaca(klucz, na_dzien))
+        except BrakRegulyError:
+            continue
+    return tuple(wynik)
+
+
+def klucze_regul() -> tuple[str, ...]:
+    """Wszystkie klucze występujące w rejestrze, alfabetycznie."""
+    return tuple(sorted({r.klucz for r in REGULY}))
+
+
+@dataclass(frozen=True)
+class StanKlucza:
+    """Co program wie o JEDNYM kluczu reguły na zadany dzień.
+
+    Odpowiada na dwa pytania naraz, bo osobno żadne z nich nie wystarcza:
+    „czy umiem policzyć TEN dzień" (`znana`) oraz „dokąd w ogóle sięgają
+    zakodowane przepisy dla tego klucza" (`koniec_zakodowanego_okresu`).
+    Drugie pytanie jest tym, które zadaje się w sierpniu, żeby wiedzieć,
+    co zdobyć przed styczniem."""
+
+    klucz: str
+    #: Reguła obowiązująca pytanego dnia albo `None`, gdy jej nie ma.
+    obowiazujaca_na_dzien: Regula | None
+    #: Reguła o NAJPÓŹNIEJSZYM początku dla tego klucza. Zawsze istnieje —
+    #: klucz bierze się z rejestru, więc ma co najmniej jedną regułę.
+    #: To ona wyznacza koniec zakodowanej wiedzy programu.
+    ostatnia_zakodowana: Regula
+    #: Reguła o NAJWCZEŚNIEJSZYM początku. Wyznacza dolny brzeg rejestru —
+    #: dzień wcześniejszy leży poza tym, po co ten klucz w ogóle powstał.
+    pierwsza_zakodowana: Regula
+
+    @property
+    def znana(self) -> bool:
+        return self.obowiazujaca_na_dzien is not None
+
+    @property
+    def bezterminowa(self) -> bool:
+        """Reguła bez daty końca — nie wymaga następczyni na nowy rok.
+
+        Nie znaczy „na pewno nigdy się nie zmieni", tylko „przepis nie
+        ma wpisanego terminu wygaśnięcia": stawka 19% PIT liniowego stoi
+        tak od 2004 r. Zmiana ustawy i tak wymaga ręcznego domknięcia
+        reguły datą — bezterminowość nie zwalnia z czytania Dziennika
+        Ustaw, zdejmuje tylko coroczny obowiązek."""
+        return self.ostatnia_zakodowana.obowiazuje_do is None
+
+    @property
+    def koniec_zakodowanego_okresu(self) -> date | None:
+        """Ostatni dzień, na który program zna wartość. `None` = bezterminowa."""
+        return self.ostatnia_zakodowana.obowiazuje_do
+
+    def przepisow_jeszcze_nie_znamy(self, na_dzien: date) -> bool:
+        """Czy brak reguły znaczy NIEWIEDZĘ, a nie decyzję.
+
+        To rozróżnienie jest sednem, bo w rejestrze są legalne stany
+        częściowe i mylenie ich z niewiedzą wszczyna fałszywy alarm.
+
+        Dzień WCZEŚNIEJSZY niż pierwsza zakodowana reguła klucza —
+        „reguła nie dotyczy tego okresu". Rejestr zaczyna się tam, gdzie
+        zaczyna, i to jest decyzja: `podstawa_minimalna_skladki_zdrowotnej`
+        rusza dopiero 01.02.2026, bo rok składkowy 2025/2026 program bierze
+        gotową kwotą minimum (314,96 zł) prosto z komunikatu ZUS i podstawy
+        do niczego nie potrzebuje. Przeszłość jest przy tym zamknięta:
+        żaden nowy Dziennik Ustaw już tych miesięcy nie zmieni, więc brak
+        nie jest luką, którą trzeba domknąć przed terminem.
+
+        Dzień PÓŹNIEJSZY niż koniec ostatniej zakodowanej reguły —
+        „przepisów na ten okres jeszcze nie znamy". Kwot ZUS na rok
+        składkowy 2027/2028 nikt nie ogłosił; program nie tyle nie chce,
+        co nie może ich mieć. Tylko ten brak jest ruchomy — zniknie w dniu,
+        w którym ktoś dopisze regułę — i tylko on może po cichu zmienić
+        wynik już policzony.
+
+        Dzień w DZIURZE między regułami traktowany jest jak niewiedza,
+        i to celowo surowo: rejestr twierdzi, że sięga po obu stronach, a
+        środka nie zna. Nikt takiej dziury nie planuje."""
+        if self.znana:
+            return False
+        return na_dzien >= self.pierwsza_zakodowana.obowiazuje_od
+
+
+def inwentarz(na_dzien: date) -> tuple[StanKlucza, ...]:
+    """Stan wszystkich kluczy rejestru na zadany dzień, klucz po kluczu.
+
+    Istnieje po to, żeby pytanie „czego programowi brakuje na 2027 r."
+    dało się zadać MASZYNIE, a nie czytelnikowi pliku. Akapit w
+    dokumencie starzeje się po cichu w dniu, w którym ktoś dopisze
+    regułę; ta funkcja czyta ten sam `REGULY`, którym program liczy, więc
+    zestarzeć się nie może."""
+    wynik: list[StanKlucza] = []
+    for klucz in klucze_regul():
+        wszystkie = [r for r in REGULY if r.klucz == klucz]
+        try:
+            biezaca: Regula | None = obowiazujaca(klucz, na_dzien)
+        except BrakRegulyError:
+            biezaca = None
+        wynik.append(
+            StanKlucza(
+                klucz=klucz,
+                obowiazujaca_na_dzien=biezaca,
+                ostatnia_zakodowana=max(wszystkie, key=lambda r: r.obowiazuje_od),
+                pierwsza_zakodowana=min(wszystkie, key=lambda r: r.obowiazuje_od),
+            )
+        )
+    return tuple(wynik)
+
+
+def brakujace(na_dzien: date) -> tuple[str, ...]:
+    """Klucze, dla których program NIE zna wartości na ten dzień.
+
+    Pusta krotka znaczy „na ten dzień program policzy"; niepusta znaczy
+    „odmówi, i to są brakujące przepisy"."""
+    return tuple(s.klucz for s in inwentarz(na_dzien) if not s.znana)
+
+
+def nieznane_przepisy(na_dzien: date) -> tuple[str, ...]:
+    """Klucze, których brak bierze się z NIEWIEDZY, nie z decyzji.
+
+    Podzbiór `brakujace` — węższy o te braki, które są zamierzone
+    (patrz `StanKlucza.przepisow_jeszcze_nie_znamy`). Rozdział wygląda na
+    włos dzielony, a nie jest: `brakujace` odpowiada na pytanie „czy
+    program policzy TEN dzień" i słusznie liczy oba rodzaje braku, bo
+    jedno i drugie kończy się odmową. To pytanie zadaje się PRZED
+    liczeniem.
+
+    Tu pytanie jest inne i zadaje się je PO: „czy wynik, który już mam,
+    może się jeszcze zmienić od cudzej decyzji". Brak sprzed rejestru nie
+    może — przeszłość jest domknięta. Brak zza horyzontu może, bo czeka na
+    Dziennik Ustaw. Tylko ten drugi ma prawo podważać stempel."""
+    return tuple(
+        s.klucz for s in inwentarz(na_dzien) if s.przepisow_jeszcze_nie_znamy(na_dzien)
+    )
+
+
+def raport_gotowosci(na_dzien: date) -> tuple[str, ...]:
+    """Inwentarz jako gotowe wiersze do wypisania — dla CLI i dla okna.
+
+    Rendering trzymany tutaj, a nie w `__main__`, świadomie: wiersz o
+    braku reguły to komunikat pod odbiorcę, który ma czas jeszcze coś z
+    tym brakiem zrobić, i chce się go dać przetestować bez odpalania
+    całego CLI."""
+    stany = inwentarz(na_dzien)
+    braki = [s for s in stany if not s.znana]
+
+    wiersze: list[str] = [
+        f"Gotowość reguł przepisowych na dzień {na_dzien.isoformat()}",
+    ]
+    if braki:
+        wiersze.append(
+            f"BRAKUJE {len(braki)} z {len(stany)} kluczy — na ten dzień program "
+            "ODMÓWI wyliczenia zamiast policzyć starą stawką."
+        )
+    else:
+        wiersze.append(
+            f"Wszystkie {len(stany)} kluczy mają zakodowaną wartość na ten dzień."
+        )
+
+    for stan in stany:
+        biezaca = stan.obowiazujaca_na_dzien
+        if biezaca is not None:
+            wiersze.append(f"\n  ZNANA  {stan.klucz} = {biezaca.wartosc}")
+            wiersze.append(f"         okres: {biezaca.opis_okresu}")
+        else:
+            wiersze.append(f"\n  BRAK   {stan.klucz}")
+            # Bez tej linijki oba rodzaje braku wyglądają identycznie, a
+            # tylko jeden z nich jest zadaniem do wykonania. Właściciel ma
+            # z wydruku wiedzieć, czy ma czegoś szukać, czy nie.
+            if stan.przepisow_jeszcze_nie_znamy(na_dzien):
+                wiersze.append(
+                    "         przyczyna: przepisów na ten okres jeszcze nie "
+                    "ogłoszono albo nikt ich nie wprowadził — DO ZDOBYCIA"
+                )
+            else:
+                wiersze.append(
+                    "         przyczyna: ta reguła nie sięga tak wstecz i nie "
+                    "miała sięgać — nie ma czego szukać"
+                )
+            wiersze.append(
+                "         ostatnia znana wartość: "
+                f"{stan.ostatnia_zakodowana.wartosc} "
+                f"({stan.ostatnia_zakodowana.opis_okresu})"
+            )
+        koniec = stan.koniec_zakodowanego_okresu
+        wiersze.append(
+            "         zakodowane do: "
+            + (koniec.isoformat() if koniec else "bez terminu (nie wymaga następczyni)")
+        )
+        wiersze.append(f"         źródło ostatniej reguły: {stan.ostatnia_zakodowana.zrodlo}")
+
+    return tuple(wiersze)
+
+
+#: Przedrostek stempla policzonego przy NIEPEŁNEJ wiedzy o przepisach.
+#: Napis, nie flaga w osobnej kolumnie, bo stempel wędruje do bazy, na
+#: wydruk i do dziennika zdarzeń jako jeden ciąg — a czyta go po latach
+#: kontrola, która nie ma pod ręką ani schematu bazy, ani tego pliku.
+#: Ma mówić sam za siebie w miejscu, w którym się go zobaczy.
+ZNACZNIK_NIEPELNEGO_STEMPLA = "niepelne-"
+
+
+def czy_stempel_niepelny(stempel: str) -> bool:
+    """Czy ten stempel powstał przy niepełnej znajomości przepisów.
+
+    Działa też na stemplach zapisanych w bazie WCZEŚNIEJ, przed
+    wprowadzeniem znacznika: tamte są gołym skrótem, więc wychodzi
+    „pełny". To nie jest przeoczenie, tylko jedyna prawda, jaką da się o
+    nich orzec — dopisywanie im wątpliwości po fakcie byłoby zmyślaniem
+    równie mocnym jak dawne przemilczenie."""
+    return stempel.startswith(ZNACZNIK_NIEPELNEGO_STEMPLA)
+
+
+def wersja_regul(na_dzien: date) -> str:
+    """Skrót zestawu reguł obowiązujących danego dnia.
+
+    Zapisywany przy WYNIKU (zamknięcie miesiąca), żeby dało się
+    odpowiedzieć na pytanie, które przy kontroli po latach pada zawsze:
+    „czym to było policzone". Sama data nie wystarcza — poprawka kwoty
+    wprowadzona do programu później zmienia wynik dla tego samego dnia, a
+    skrót się wtedy rozjedzie i to widać.
+
+    Krótki (16 znaków) świadomie: ma się mieścić w komunikacie i w
+    kolumnie, a nie służyć kryptografii — przed podmianą treści chroni
+    pieczęć roku (`kpir/zamkniecie_roku.py`), nie ten skrót.
+
+    NIEPEŁNA WIEDZA JEST CZĘŚCIĄ ODPOWIEDZI. Wcześniej nie była:
+    funkcja liczyła skrót z tego, co akurat znalazła, więc dzień z trzema
+    nieznanymi przepisami stemplowała tak samo porządnie jak dzień w pełni
+    znany — a stempel dla 15.02.2027 wychodził identyczny jak dla 2099 r.,
+    o którym program nie wie kompletnie nic. To było kłamstwo zapisywane
+    do bazy na pięć lat: „policzone wedle przepisów", bez wzmianki, że
+    trzech z nich nie znano. Dlatego brak wchodzi teraz do skrótu (żeby
+    zmiana zestawu braków zmieniała stempel) i na jego przód (żeby brak
+    było widać bez liczenia czegokolwiek).
+
+    Liczy się przy tym wyłącznie brak z NIEWIEDZY (`nieznane_przepisy`),
+    nie każdy brak. Styczeń 2026 nie zna podstawy minimalnej i nigdy
+    poznać nie miał — stempluje się więc dalej gołym skrótem, tym samym
+    co przed tą zmianą. To warunek, żeby stemple już leżące w bazie dały
+    się nadal odtworzyć i porównać, a nie tylko odczytać.
+
+    TYLKO ZAKRES MIESIĘCZNY WCHODZI DO TREŚCI. Reguła o
+    `zakres=ZAKRES_ROCZNY` (dziś: danina solidarnościowa,) realnie
+    „obowiązuje" tego dnia — `obowiazujace` ją zwróci, `wartosc` ją
+    poda — ale żaden miesięczny moduł jej nie używa, więc jej wejście do
+    TEGO skrótu byłoby fałszywym twierdzeniem „tym policzono ten
+    miesiąc". Filtr działa identycznie na treść skrótu i na listę
+    nieznanych: reguła roczna, której jeszcze nie znamy, nie ma prawa
+    oznaczać miesięcznego stempla jako niepełny — bo miesiąc i tak by jej
+    nie potrzebował. Uwaga: to NIE jest ochrona przed każdą przyszłą
+    zmianą rejestru — reguła NAPRAWDĘ miesięczna (nowa stawka, nowy próg
+    używany w `obliczenia.py`/`deklaracja.py`) ma pełne prawo zmienić ten
+    skrót, także dla dni już zamkniętych, dokładnie tak jak dziś (patrz
+    `test_stemple_juz_lezace_w_bazie_daja_sie_nadal_odtworzyc` w
+    `tests/test_stempel_regul_niepelna_wiedza.py`, akapit o) —
+    zakres chroni tylko przed regułą, która w miesięcznym wyliczeniu
+    nigdy nie brała udziału."""
+    return _stempel(na_dzien, ZAKRES_MIESIECZNY)
+
+
+def wersja_regul_cit(na_dzien: date) -> str:
+    """Skrót zestawu reguł CIT obowiązujących danego dnia.
+
+    Ta sama odpowiedź na to samo pytanie („czym to policzono"), tylko o
+    innym torze: wchodzą wyłącznie reguły o `zakres=ZAKRES_CIT`.
+    Osobna funkcja, a nie parametr `wersja_regul`, bo wołający nie ma
+    tu nic do wyboru — zestawienie CIT stempluje się regułami CIT, a
+    zamknięcie okresu regułami miesięcznymi, i możliwość pomylenia
+    jednego z drugim nie ma żadnego zastosowania, dla którego warto by
+    ją zostawić.
+
+    Znacznik niepełnej wiedzy działa identycznie: gdy któraś reguła CIT
+    zostanie kiedyś domknięta datą i nie dostanie następczyni, stempel
+    dostanie przedrostek `niepelne-` zamiast udawać, że przepisy tego
+    dnia są znane."""
+    return _stempel(na_dzien, ZAKRES_CIT)
+
+
+def _stempel(na_dzien: date, zakres: str) -> str:
+    """Wspólny mechanizm stempla dla jednego zakresu reguł.
+
+    Wydzielone z `wersja_regul` przy dołożeniu toru CIT, BEZ zmiany
+    treści skrótu: dla `ZAKRES_MIESIECZNY` liczy dokładnie ten sam
+    napis, co przed wydzieleniem, więc stemple leżące w bazie od
+    zamknięć sprzed tej zmiany dają się nadal odtworzyć i porównać —
+    tego pilnuje `tests/test_stempel_regul_niepelna_wiedza.py`."""
+    reguly = [r for r in obowiazujace(na_dzien) if r.zakres == zakres]
+    tresc = "|".join(
+        f"{r.klucz}={r.wartosc}@{r.obowiazuje_od.isoformat()}" for r in reguly
+    )
+    klucze_zakresu = {r.klucz for r in REGULY if r.zakres == zakres}
+    nieznane = tuple(k for k in nieznane_przepisy(na_dzien) if k in klucze_zakresu)
+    if not nieznane:
+        return sha256(tresc.encode("utf-8")).hexdigest()[:16]
+    tresc += "|nieznane:" + ",".join(nieznane)
+    skrot = sha256(tresc.encode("utf-8")).hexdigest()[:16]
+    return ZNACZNIK_NIEPELNEGO_STEMPLA + skrot

@@ -1,0 +1,120 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import tabela, komunikat, plakietka with context %}
+{% block tytul %}Kontrahenci{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
+{% block podtytul %}<p class="podtytul">Biała lista VAT ({{ okres }}, faktury od progu ustawowego).</p>{% endblock %}
+{% block tresc %}
+<div class="kafelki kafelki-3 kafelki-wiersz">
+  <div class="kafelek kafelek-ok">
+    <span class="kafelek-ikona" aria-hidden="true"><svg class="ikona"><use href="{{ statyka('ikony.svg') }}#ok"/></svg></span>
+    <div class="podpis">Sprawdzone</div><div class="wartosc" id="kafel-sprawdzone">{{ liczniki.sprawdzone }}</div>
+  </div>
+  <div class="kafelek kafelek-uwaga">
+    <span class="kafelek-ikona" aria-hidden="true"><svg class="ikona"><use href="{{ statyka('ikony.svg') }}#uwaga"/></svg></span>
+    <div class="podpis">Ostrzeżenie</div><div class="wartosc" id="kafel-ostrzezenie">{{ liczniki.ostrzezenie }}</div>
+  </div>
+  <div class="kafelek kafelek-blad">
+    <span class="kafelek-ikona" aria-hidden="true"><svg class="ikona"><use href="{{ statyka('ikony.svg') }}#zamknij"/></svg></span>
+    <div class="podpis">Niesprawdzone</div><div class="wartosc" id="kafel-niesprawdzone">{{ liczniki.niesprawdzone }}</div>
+  </div>
+</div>
+
+<section aria-labelledby="naglowek-nip">
+  <div class="karta-naglowek"><h2 id="naglowek-nip">Sprawdź NIP</h2></div>
+  <p class="przytlumiony">Sprawdzenie idzie przez worker (strona nie ma łączności z Ministerstwem Finansów); wynik pojawi się poniżej. Pozostałe dane tego ekranu pochodzą z lokalnej bazy i nie zależą od MF.</p>
+  <form method="post" action="/kontrahenci/sprawdz-nip" hx-post="/kontrahenci/sprawdz-nip" hx-target="#zadanie-nip" class="w-wierszu">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_nip }}">
+    <div class="pole"><label for="nip">NIP</label>
+    <input type="text" id="nip" name="nip" inputmode="numeric" placeholder="10 cyfr" required></div>
+    <button type="submit">Sprawdź NIP</button>
+  </form>
+  <div id="zadanie-nip" aria-live="polite"></div>
+</section>
+
+<section aria-labelledby="naglowek-zapisani">
+  <div class="karta-naglowek"><h2 id="naglowek-zapisani"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#ludzie"/></svg>Zapisani kontrahenci</h2></div>
+  {% if kontrahenci %}
+  {% if sa_przestarzale %}{{ komunikat("uwaga", "Część wpisów była weryfikowana dawno: biała lista jest wiążąca na dzień transakcji, więc sprawdź ponownie przed kolejną fakturą.") }}{% endif %}
+  <div class="tabela-przewijana">
+    <table class="tabela" id="kontrahenci">
+      <thead><tr><th scope="col">NIP</th><th scope="col">Nazwa</th><th scope="col">Adres</th><th scope="col">Status VAT</th><th scope="col">Data weryfikacji</th></tr></thead>
+      <tbody>
+      {% for k in kontrahenci %}
+        <tr>
+          <td data-label="NIP">{{ k.nip }}</td>
+          <td data-label="Nazwa">{{ k.nazwa }}</td>
+          <td data-label="Adres">{{ k.adres }}</td>
+          <td data-label="Status VAT">{{ plakietka(k.status_rodzaj, k.status_vat) }}</td>
+          <td data-label="Data weryfikacji">{{ k.data }}{% if k.przestarzaly %} {{ plakietka("uwaga", "zweryfikowany dawno") }}{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="pusty-stan"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#ludzie"/></svg>Brak zapisanych kontrahentów. Sprawdź NIP powyżej, żeby dodać pierwszego.</p>
+  {% endif %}
+</section>
+
+<section aria-labelledby="naglowek-do-zaplaty">
+  <div class="karta-naglowek"><h2 id="naglowek-do-zaplaty"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#karta"/></svg>Do zapłaty — rachunki do sprawdzenia</h2></div>
+  <p class="przytlumiony">Faktury od 15 000 zł, dla których nie ma jeszcze potwierdzenia rachunku w wykazie MF. Zapłata na rachunek spoza wykazu wyklucza wydatek z kosztów uzyskania przychodu.</p>
+  {% if do_zaplaty %}
+  <div class="tabela-przewijana">
+    <table class="tabela" id="do-zaplaty">
+      <thead><tr><th scope="col">Faktura</th><th scope="col">Dostawca</th><th scope="col">NIP</th><th scope="col" class="liczba">Brutto</th><th scope="col">Wystawiona</th><th scope="col">Sprawdź rachunek</th></tr></thead>
+      <tbody>
+      {% for f in do_zaplaty %}
+        <tr>
+          <td data-label="Faktura">{{ f.faktura }}</td>
+          <td data-label="Dostawca">{{ f.dostawca }}</td>
+          <td data-label="NIP">{{ f.nip }}</td>
+          <td data-label="Brutto" class="liczba">{{ f.brutto }}</td>
+          <td data-label="Wystawiona">{{ f.wystawiona }}</td>
+          <td data-label="Sprawdź rachunek">
+            <form method="post" action="/kontrahenci/sprawdz-rachunek" hx-post="/kontrahenci/sprawdz-rachunek" hx-target="#zadanie-rachunek-{{ f.id }}" class="w-wierszu">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="token_operacji" value="{{ f.token }}">
+              <input type="hidden" name="faktura_zakupu_id" value="{{ f.id }}">
+              <div class="pole"><label for="rachunek-{{ f.id }}" class="wizualnie-ukryty">Numer rachunku z faktury {{ f.faktura }}</label>
+              <input type="text" id="rachunek-{{ f.id }}" name="rachunek" inputmode="numeric" autocomplete="off" placeholder="Numer rachunku z faktury" required></div>
+              <button type="submit">Sprawdź rachunek</button>
+            </form>
+            <div id="zadanie-rachunek-{{ f.id }}" aria-live="polite"></div>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="pusty-stan"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#ok"/></svg>Brak faktur czekających na sprawdzenie rachunku.</p>
+  {% endif %}
+</section>
+
+<section aria-labelledby="naglowek-rachunki">
+  <div class="karta-naglowek"><h2 id="naglowek-rachunki"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#tarcza"/></svg>Rachunki i biała lista VAT</h2></div>
+  {% if rachunki %}
+  <div class="tabela-przewijana">
+    <table class="tabela" id="rachunki">
+      <thead><tr><th scope="col">NIP</th><th scope="col">Nazwa</th><th scope="col">Rachunek</th><th scope="col">Biała lista VAT</th><th scope="col">Data sprawdzenia</th><th scope="col">Historia</th></tr></thead>
+      <tbody>
+      {% for r in rachunki %}
+        <tr>
+          <td data-label="NIP">{{ r.nip }}</td>
+          <td data-label="Nazwa">{{ r.nazwa }}</td>
+          <td data-label="Rachunek">{{ r.rachunek }}</td>
+          <td data-label="Biała lista VAT">{{ plakietka(r.stan_rodzaj, r.stan) }}</td>
+          <td data-label="Data sprawdzenia">{{ r.data }}</td>
+          <td data-label="Historia"><a class="przycisk" href="/kontrahenci/historia?nip={{ r.nip|urlencode }}&amp;rachunek={{ r.rachunek|urlencode }}">Pokaż historię weryfikacji</a></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="pusty-stan"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#tarcza"/></svg>Żaden rachunek żadnego kontrahenta nie został jeszcze sprawdzony na białej liście VAT.</p>
+  {% endif %}
+</section>
+{% endblock %}

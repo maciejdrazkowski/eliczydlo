@@ -1,0 +1,31 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import dane with context %}
+{% block tytul %}Podmioty{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
+{% block podtytul %}<p class="podtytul">Przełączenie dotyczy tylko tej sesji; strona pokazuje wtedy wyłącznie dane wybranego podmiotu. Środowisko KSeF jest wybierane osobno dla każdego podmiotu.</p>{% endblock %}
+{% block tresc %}
+<div class="siatka-2">
+  <section aria-labelledby="naglowek-podmioty">
+    <div class="karta-naglowek"><h2 id="naglowek-podmioty"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#budynek"/></svg>Podmioty strony</h2></div>
+    <ul class="lista-podmiotow">
+    {% for p in podmioty %}
+      <li>
+        <span class="nazwa">{{ p.nazwa }}<small>NIP {{ p.entity_id }}</small></span>
+        {% if p.biezacy %}<span class="plakietka plakietka-ok">bieżący</span>
+        {% else %}
+        <form method="post" action="/centrum/podmioty/przelacz">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="entity_id" value="{{ p.entity_id }}">
+          <button type="submit" class="drugorzedny">Przełącz na {{ p.nazwa }}</button>
+        </form>
+        {% endif %}
+      </li>
+    {% endfor %}
+    </ul>
+  </section>
+  <section aria-labelledby="naglowek-sesja">
+    <div class="karta-naglowek"><h2 id="naglowek-sesja"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#baza"/></svg>Podmiot tej sesji</h2></div>
+    {{ dane(opis_bazy) }}
+  </section>
+</div>
+{% endblock %}

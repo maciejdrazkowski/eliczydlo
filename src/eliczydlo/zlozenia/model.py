@@ -1,0 +1,299 @@
+"""Rejestr złożeń dokumentów do urzędów — zapis, odczyt, zestawienie.
+
+## Po co to istnieje
+
+Zapłata i złożenie deklaracji to DWA osobne obowiązki, z osobnymi
+sankcjami. Program dowodził dotąd tylko tego, co wysyłał sam:
+`jpk_v7m_wysylka` i `proba_wysylki_ksef`. ZUS DRA składana przez
+ePłatnik nie zostawiała w bazie śladu, więc na pytanie „czy deklaracja
+za lipiec poszła" program odpowiadał wyłącznie kwotą z `wplata` — czyli
+odpowiadał na inne pytanie.
+
+## Dlaczego wpis bywa ręczny
+
+ZUS nie udostępnia publicznego API dla płatnika składek
+a e-Deklaracje wymagają podpisu
+kwalifikowanego albo danych autoryzujących. Plik KEDU z DRA program
+tworzy sam (`zus dra-kedu`), ale import do ePłatnika i wysyłkę robi
+właściciel. Tych torów program nie wykona za człowieka i nie udaje, że
+wykona. Kolumna `zrodlo`
+rozstrzyga, kto złożył: `'program'` czy `'recznie'`. Bez niej rejestr
+sugerowałby wysyłkę, której nie było.
+
+## Co ten moduł mierzy, a czego nie
+
+`zapisz` przyjmuje to, co widnieje na POTWIERDZENIU urzędu — datę,
+identyfikator, status. Nie wylicza ich i nie zgaduje. Wyjątkiem jest
+`sha256_pliku` (migracja 0049): skrót złożonego pliku liczy warstwa
+usług z samego pliku, nigdy nie przepisuje go z ręki człowieka. `zestawienie`
+czyta widok `v_zlozenie`, który scala tę tabelę z dwoma istniejącymi
+torami wysyłki; próba KSeF nierozstrzygnięta nie jest złożeniem i widok
+jej nie pokazuje."""
+
+from __future__ import annotations
+
+import re
+import sqlite3
+from dataclasses import dataclass
+
+#: Kanały, którymi dokument trafia do urzędu poza torami JPK i KSeF.
+KANALY: tuple[str, ...] = ("zus_dra", "edeklaracje", "ceidg", "inny")
+
+#: Stany złożenia. `wyslane` znaczy „poszło i czeka", `przyjete` —
+#: „urząd potwierdził", `odrzucone` — „wróciło z błędem".
+STATUSY: tuple[str, ...] = ("wyslane", "przyjete", "odrzucone")
+
+ZRODLA: tuple[str, ...] = ("program", "recznie")
+
+_OKRES_MIESIAC = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
+_OKRES_ROK = re.compile(r"\d{4}")
+#: Ten sam warunek co CHECK kolumny `zlozenie.sha256_pliku` (migracja 0049).
+_SHA256 = re.compile(r"[0-9a-f]{64}")
+
+#: Dokumenty roczne (rodzaj po normalizacji: wielkie litery, bez spacji i
+#: myślników) → nazwa w komunikacie. Okres miesiąca albo brak okresu przy
+#: nich zrywa dopasowanie złożenia do roku (zaległość PIT-36L).
+_RODZAJE_ROCZNE: dict[str, str] = {"PIT36L": "PIT-36L", "PIT11": "PIT-11"}
+
+
+class ZlozenieError(ValueError):
+    """Dane złożenia nie nadają się do zapisu."""
+
+
+@dataclass(frozen=True)
+class Zlozenie:
+    """Jeden fakt złożenia dokumentu w urzędzie."""
+
+    id: int | None
+    kanal: str
+    rodzaj: str
+    okres: str | None
+    identyfikator: str | None
+    kwota: str | None
+    zlozono: str
+    status: str
+    zrodlo: str
+    sciezka_potwierdzenia: str | None
+    uwagi: str | None
+    sha256_pliku: str | None = None
+
+
+def _sprawdz_ze_zbioru(nazwa: str, wartosc: str, dozwolone: tuple[str, ...]) -> None:
+    if wartosc not in dozwolone:
+        raise ZlozenieError(
+            f"Nieznana wartość pola „{nazwa}”: {wartosc!r}.\n"
+            f"CO ZROBIĆ: użyj jednej z: {', '.join(dozwolone)}."
+        )
+
+
+def _sprawdz_okres(okres: str | None) -> None:
+    """Okres to 'YYYY-MM', 'YYYY' albo nic.
+
+    Dokumenty bezokresowe (CEIDG-1, VAT-R) okresu nie mają i wymuszanie
+    go byłoby wpisaniem wartości, której na dokumencie nie ma."""
+    if okres is None:
+        return
+    if not (_OKRES_MIESIAC.fullmatch(okres) or _OKRES_ROK.fullmatch(okres)):
+        raise ZlozenieError(
+            f"Okres {okres!r} nie jest ani miesiącem 'YYYY-MM', ani rokiem "
+            "'YYYY'.\nCO ZROBIĆ: podaj np. '2026-08' albo '2026', albo "
+            "pomiń okres dla dokumentu bezokresowego."
+        )
+
+
+def _sprawdz_okres_roczny(rodzaj: str, okres: str | None) -> None:
+    """Dokument roczny (PIT-36L, PIT-11) wymaga okresu 'YYYY'."""
+    nazwa = _RODZAJE_ROCZNE.get(rodzaj.replace(" ", "").replace("-", "").upper())
+    if nazwa is not None and (okres is None or not _OKRES_ROK.fullmatch(okres)):
+        raise ZlozenieError(
+            f"{nazwa} wymaga okresu RRRR (podano {okres!r}).\n"
+            "CO ZROBIĆ: wpisz rok, którego dotyczy dokument, np. '2026'."
+        )
+
+
+def _sprawdz_zlozono(zlozono: str) -> None:
+    """Data albo znacznik czasu z potwierdzenia urzędu.
+
+    Minimum to 'YYYY-MM-DD'; dłuższy zapis (np. '2026-03-02 11:03')
+    zostaje w takiej postaci, w jakiej wystawił go urząd — obcinanie
+    godziny gubiłoby część dowodu."""
+    if len(zlozono) < 10 or not re.match(r"^\d{4}-\d{2}-\d{2}", zlozono):
+        raise ZlozenieError(
+            f"Data złożenia {zlozono!r} musi zaczynać się od 'YYYY-MM-DD'.\n"
+            "CO ZROBIĆ: przepisz datę z potwierdzenia urzędu, np. "
+            "'2026-09-01' albo '2026-09-01 11:03'."
+        )
+
+
+def zapisz(
+    conn: sqlite3.Connection,
+    *,
+    kanal: str,
+    rodzaj: str,
+    zlozono: str,
+    status: str = "wyslane",
+    zrodlo: str = "recznie",
+    okres: str | None = None,
+    identyfikator: str | None = None,
+    kwota: str | None = None,
+    sciezka_potwierdzenia: str | None = None,
+    uwagi: str | None = None,
+    sha256_pliku: str | None = None,
+) -> int:
+    """Zapisuje fakt złożenia i zwraca `id` wiersza."""
+    _sprawdz_ze_zbioru("kanal", kanal, KANALY)
+    _sprawdz_ze_zbioru("status", status, STATUSY)
+    _sprawdz_ze_zbioru("zrodlo", zrodlo, ZRODLA)
+    _sprawdz_okres(okres)
+    _sprawdz_okres_roczny(rodzaj, okres)
+    _sprawdz_zlozono(zlozono)
+    if not rodzaj.strip():
+        raise ZlozenieError(
+            "Pole „rodzaj” jest puste.\nCO ZROBIĆ: podaj nazwę dokumentu "
+            "tak, jak nazywa go urząd, np. 'ZUS DRA' albo 'PIT-36L'."
+        )
+    if sha256_pliku is not None and not _SHA256.fullmatch(sha256_pliku):
+        raise ZlozenieError(
+            f"Skrót pliku {sha256_pliku!r} nie jest SHA-256 (64 znaki 0-9a-f)."
+        )
+
+    kursor = conn.execute(
+        """
+        INSERT INTO zlozenie (
+            kanal, rodzaj, okres, identyfikator, kwota, zlozono,
+            status, zrodlo, sciezka_potwierdzenia, uwagi, sha256_pliku
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            kanal,
+            rodzaj.strip(),
+            okres,
+            identyfikator,
+            kwota,
+            zlozono,
+            status,
+            zrodlo,
+            sciezka_potwierdzenia,
+            uwagi,
+            sha256_pliku,
+        ),
+    )
+    id_wiersza = kursor.lastrowid
+    assert id_wiersza is not None
+    return id_wiersza
+
+
+def _z_wiersza(r: sqlite3.Row | tuple) -> Zlozenie:
+    return Zlozenie(
+        id=r[0],
+        kanal=r[1],
+        rodzaj=r[2],
+        okres=r[3],
+        identyfikator=r[4],
+        kwota=r[5],
+        zlozono=r[6],
+        status=r[7],
+        zrodlo=r[8],
+        sciezka_potwierdzenia=r[9],
+        uwagi=r[10],
+        sha256_pliku=r[11],
+    )
+
+
+def lista(
+    conn: sqlite3.Connection,
+    *,
+    kanal: str | None = None,
+    okres: str | None = None,
+) -> tuple[Zlozenie, ...]:
+    """Zwraca wpisy z tabeli `zlozenie`, najnowsze pierwsze."""
+    warunki: list[str] = []
+    parametry: list[str] = []
+    if kanal is not None:
+        _sprawdz_ze_zbioru("kanal", kanal, KANALY)
+        warunki.append("kanal = ?")
+        parametry.append(kanal)
+    if okres is not None:
+        _sprawdz_okres(okres)
+        warunki.append("okres = ?")
+        parametry.append(okres)
+
+    gdzie = f" WHERE {' AND '.join(warunki)}" if warunki else ""
+    wiersze = conn.execute(
+        "SELECT id, kanal, rodzaj, okres, identyfikator, kwota, zlozono, "
+        "status, zrodlo, sciezka_potwierdzenia, uwagi, sha256_pliku FROM zlozenie"
+        f"{gdzie} ORDER BY zlozono DESC, id DESC",
+        tuple(parametry),
+    ).fetchall()
+    return tuple(_z_wiersza(r) for r in wiersze)
+
+
+@dataclass(frozen=True)
+class PozycjaZestawienia:
+    """Wiersz wspólnego rejestru — z tabeli `zlozenie` albo z toru
+    wysyłki, który program obsługuje sam."""
+
+    zrodlo_wiersza: str
+    kanal: str
+    rodzaj: str
+    okres: str | None
+    identyfikator: str | None
+    kwota: str | None
+    zlozono: str
+    status: str
+    zrodlo: str
+    sciezka_potwierdzenia: str | None
+    #: NULL w gałęziach JPK i KSeF widoku (migracja 0049).
+    sha256_pliku: str | None = None
+
+
+def zestawienie(
+    conn: sqlite3.Connection, *, okres: str | None = None
+) -> tuple[PozycjaZestawienia, ...]:
+    """Wspólny rejestr: ZUS i pozostałe kanały plus JPK i KSeF.
+
+    Czyta widok `v_zlozenie` (migracja 0038). Filtr po okresie pomija
+    wiersze bezokresowe — faktura KSeF okresu nie ma i pytanie „co
+    złożono za 2026-08" jej nie dotyczy."""
+    _sprawdz_okres(okres)
+    gdzie = " WHERE okres = ?" if okres is not None else ""
+    parametry = (okres,) if okres is not None else ()
+    wiersze = conn.execute(
+        "SELECT zrodlo_wiersza, kanal, rodzaj, okres, identyfikator, kwota, "
+        "zlozono, status, zrodlo, sciezka_potwierdzenia, sha256_pliku FROM v_zlozenie"
+        f"{gdzie} ORDER BY zlozono DESC",
+        parametry,
+    ).fetchall()
+    return tuple(
+        PozycjaZestawienia(
+            zrodlo_wiersza=r[0],
+            kanal=r[1],
+            rodzaj=r[2],
+            okres=r[3],
+            identyfikator=r[4],
+            kwota=r[5],
+            zlozono=r[6],
+            status=r[7],
+            zrodlo=r[8],
+            sciezka_potwierdzenia=r[9],
+            sha256_pliku=r[10],
+        )
+        for r in wiersze
+    )
+
+
+def czy_zlozono(
+    conn: sqlite3.Connection, *, kanal: str, rodzaj: str, okres: str
+) -> bool:
+    """Czy za dany okres jest złożenie NIEODRZUCONE.
+
+    Odrzucone nie liczy się jako złożenie — dokument wrócił i obowiązek
+    trwa. To jest ta różnica, dla której `status` w ogóle istnieje."""
+    _sprawdz_ze_zbioru("kanal", kanal, KANALY)
+    _sprawdz_okres(okres)
+    wiersz = conn.execute(
+        "SELECT 1 FROM zlozenie WHERE kanal = ? AND rodzaj = ? "
+        "AND okres = ? AND status <> 'odrzucone' LIMIT 1",
+        (kanal, rodzaj.strip(), okres),
+    ).fetchone()
+    return wiersz is not None

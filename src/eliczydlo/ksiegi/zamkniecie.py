@@ -1,0 +1,506 @@
+"""Zamknięcie okresu obrotowego: przeksięgowanie wyniku, pieczęć,
+twardość.
+
+Zakres: (wiersz „
+Zamknięcie okresu i roku, bilans + RZiS"):
+
+    `ksiegi/zamkniecie.py` — pieczęć okresu zestawieniem obrotów i sald
+    plus wersją reguł (wzorzec: `kpir/zamkniecie.py:79-104`,
+    **kopiowany jako wzorzec, nie importowany**). Przeksięgowanie wyniku
+    na koniec roku. Mapowanie konto → pozycja sprawozdania jako dane.
+    Bilans i RZiS z kontrolą aktywa = pasywa. Wydruk do `20_BIEZACE/`.
+
+Mapowanie, bilans i RZiS mieszkają w `ksiegi.sprawozdanie`; tutaj jest
+sama czynność zamknięcia.
+
+## Trzy rzeczy, które robi zamknięcie, i dlaczego w tej kolejności
+
+1. **Przeksięgowanie wyniku.** Konta wynikowe (zespoły 4, 7 i 8-owe
+   „Podatek dochodowy") schodzą do zera, a ich netto ląduje na koncie
+   860 „Wynik finansowy". Bez tego rok następny zaczynałby się z
+   przychodami i kosztami roku poprzedniego w saldach — a bilans
+   otwarcia drugiego okresu jest w tym programie NETTEM RUCHÓW sprzed
+   granicy (`obroty_salda`), więc przeniósłby je co do grosza.
+2. **Pieczęć.** Skrót z zestawienia obrotów i sald PO przeksięgowaniu,
+   wersja reguł na ostatni dzień okresu i wskazanie polityki
+   rachunkowości, którą liczono.
+3. **Status okresu.** Dopiero na końcu, bo od tej chwili w okresie nie
+   powstanie już żaden dekret — pilnują tego wyzwalacze migracji 0036,
+   nie ten moduł. Zamiana kolejności nie da się przeoczyć: dekret
+   przeksięgowania odbiłby się od wyzwalacza w tej samej transakcji.
+
+## Bilans otwarcia drugiego okresu NIE JEST WPISEM
+
+To jest zdanie, które trzeba tu zapisać, bo brak kodu jest tu treścią, a
+nie przeoczeniem. `bilans_otwarcia.wprowadz_bilans_otwarcia` odmawia dla
+każdego okresu poza pierwszym (`OkresNiePierwszyError`), a bilans
+otwarcia okresu drugiego powstaje sam: `obroty_salda` liczy kolumnę BO
+jako netto ruchów sprzed `okres.data_od`. Zamknięcie okresu pierwszego
+nie kopiuje więc żadnych sald do okresu drugiego i nie ma prawa —
+kopia byłaby drugim źródłem tej samej liczby i rozjechałaby się przy
+pierwszym stornie w roku poprzednim.
+
+Kotwicą, na której to stoi, jest równość: bilans otwarcia okresu 2 =
+salda zamknięcia okresu 1, dla każdego konta osobno. Sprawdza ją test
+`test_ksiegi_zamkniecie.py`.
+
+## Wzorzec skopiowany, nie zaimportowany
+
+`kpir/zamkniecie.py` i `kpir/zamkniecie_roku.py` robią to samo dla
+księgi przychodów i rozchodów: suma kontrolna z treści okresu plus
+`wersja_regul`. Kod jest tu napisany od nowa, bo `ksiegi` nie wolno
+zależeć od `kpir` (rozłączność torów, `ksiegi/__init__.py`), a i tak
+pieczętuje co innego: tam sumy kolumn KPiR, tu zestawienie obrotów i
+sald — jedyną kontrolę, na której stoi odbiór całego toru ksiąg.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import sqlite3
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+
+from eliczydlo.core import db, dziennik as core_dziennik
+from eliczydlo.core.transakcja import transakcja
+from eliczydlo.ksiegi import dziennik, model, obroty_salda, polityka
+from eliczydlo.ksiegi.bilans_otwarcia import (
+    KONTO_ROZLICZENIE_WYNIKU,
+    KONTO_WYNIK_FINANSOWY,
+)
+from eliczydlo.ksiegi.dziennik import PozycjaDekretu
+from eliczydlo.ksiegi.model import STATUSY_W_KSIEGACH, Strona, z_groszy
+from eliczydlo.podatki import rejestr_regul
+
+_STATUSY_SQL = ", ".join("?" for _ in STATUSY_W_KSIEGACH)
+
+
+class OkresJuzZamknietyError(RuntimeError):
+    """Okres obrotowy jest już zamknięty.
+
+    Zamknięcie jest jednorazowe — tak samo jak `zamknij_miesiac` w
+    KPiR. Drugie zamknięcie musiałoby albo nadpisać pieczęć (czyli
+    unieważnić ją jako pieczęć), albo dołożyć drugi dekret
+    przeksięgowania wyniku, który zdjąłby z kont wynikowych kwoty,
+    których tam już nie ma."""
+
+
+class OkresPoprzedniOtwartyError(RuntimeError):
+    """Wcześniejszy okres obrotowy jest jeszcze otwarty.
+
+    Nie da się zamknąć roku, którego poprzednik może się jeszcze
+    zmienić: bilans otwarcia tego okresu jest netto ruchów sprzed jego
+    granicy, więc każdy dekret dopisany wstecz przesunąłby salda już
+    zapieczętowane."""
+
+
+class OkresZDekretamiRoboczymiError(RuntimeError):
+    """W okresie są dekrety robocze.
+
+    Dekret roboczy w zamkniętym okresie byłby zapisem, którego nie da
+    się już ani zatwierdzić, ani usunąć (wyzwalacze migracji 0036) —
+    czyli wierszem, który zostaje w księdze na zawsze poza księgami.
+    Zatwierdź go albo usuń przed zamknięciem."""
+
+
+class OkresNiezamknietyError(RuntimeError):
+    """Okres nie ma pieczęci zamknięcia."""
+
+
+class BrakWynikuDoRozliczeniaError(RuntimeError):
+    """Konto 860 „Wynik finansowy" ma saldo zerowe — nie ma czego
+    przenieść. Dekret na zero nie jest operacją, jest wierszem bez
+    treści."""
+
+
+@dataclass(frozen=True)
+class WynikZamknieciaOkresu:
+    okres: model.OkresObrotowy
+    #: Wynik finansowy okresu: dodatni = zysk, ujemny = strata.
+    wynik_finansowy: Decimal
+    #: Dekret przeksięgowania wyniku. `None` znaczy okres bez ani
+    #: jednego obrotu na koncie wynikowym — stan prawdziwy (spółka
+    #: zarejestrowana w grudniu, pierwszy okres bez sprzedaży), nie brak
+    #: danych.
+    dekret_wyniku_id: int | None
+    suma_kontrolna: str
+    wersja_regul: str
+    polityka_id: int
+
+
+def pieczec(conn: sqlite3.Connection, okres_id: int) -> sqlite3.Row | None:
+    """Wiersz `zamkniecie_okresu` tego okresu albo `None`."""
+    conn.row_factory = sqlite3.Row
+    return conn.execute(
+        "SELECT * FROM zamkniecie_okresu WHERE okres_id = ?", (okres_id,)
+    ).fetchone()
+
+
+def czy_zamkniety(conn: sqlite3.Connection, okres_id: int) -> bool:
+    return pieczec(conn, okres_id) is not None
+
+
+def salda_wynikowe(
+    conn: sqlite3.Connection, *, na_dzien: date
+) -> list[tuple[str, int]]:
+    """Salda kont wynikowych w groszach ZE ZNAKIEM (Wn dodatnie), do dnia
+    włącznie, z pominięciem sald zerowych.
+
+    Narastająco od początku ksiąg, a nie od początku okresu — bo celem
+    przeksięgowania jest wyzerowanie konta, a nie zdjęcie z niego kwoty
+    okresu. Rozbieżności między tymi dwiema liczbami nie ma, dopóki
+    okresy zamyka się po kolei, i właśnie tego pilnuje
+    `OkresPoprzedniOtwartyError`."""
+    conn.row_factory = sqlite3.Row
+    wiersze = conn.execute(
+        f"""
+        SELECT z.konto_numer AS numer,
+               COALESCE(SUM(CASE z.strona WHEN 'Wn' THEN z.kwota_grosze
+                                          ELSE -z.kwota_grosze END), 0) AS saldo_g
+          FROM zapis AS z
+          JOIN dekret AS d ON d.id = z.dekret_id
+          JOIN konto AS k ON k.numer = z.konto_numer
+         WHERE k.rodzaj = 'wynikowe'
+           AND d.status IN ({_STATUSY_SQL})
+           AND d.data_operacji <= ?
+         GROUP BY z.konto_numer
+        HAVING saldo_g <> 0
+         ORDER BY z.konto_numer
+        """,
+        (*STATUSY_W_KSIEGACH, na_dzien.isoformat()),
+    ).fetchall()
+    return [(str(w["numer"]), int(w["saldo_g"])) for w in wiersze]
+
+
+def _saldo_konta_groszy(
+    conn: sqlite3.Connection, *, konto_numer: str, na_dzien: date
+) -> int:
+    """Saldo jednego konta w groszach ze znakiem (Wn dodatnie)."""
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        f"""
+        SELECT COALESCE(SUM(CASE z.strona WHEN 'Wn' THEN z.kwota_grosze
+                                          ELSE -z.kwota_grosze END), 0) AS saldo_g
+          FROM zapis AS z
+          JOIN dekret AS d ON d.id = z.dekret_id
+         WHERE z.konto_numer = ?
+           AND d.status IN ({_STATUSY_SQL})
+           AND d.data_operacji <= ?
+        """,
+        (konto_numer, *STATUSY_W_KSIEGACH, na_dzien.isoformat()),
+    ).fetchone()
+    return int(wiersz["saldo_g"])
+
+
+def _strona_zdejmujaca(saldo_groszy: int) -> Strona:
+    """Strona, po której trzeba zaksięgować, żeby saldo zeszło do zera.
+
+    Saldo Wn (dodatnie) zdejmuje się zapisem po Ma i odwrotnie. Kwota
+    idzie zawsze DODATNIA — kwota ujemna po stronie przeciwnej byłaby
+    stornem, czyli twierdzeniem, że pierwotny zapis był błędny.
+    Przeksięgowanie wyniku niczego nie prostuje."""
+    return "Ma" if saldo_groszy > 0 else "Wn"
+
+
+def hash_tresci_okresu(
+    conn: sqlite3.Connection, okres: model.OkresObrotowy
+) -> str:
+    """Skrót SHA-256 z zestawienia obrotów i sald okresu.
+
+    Skrót z ZESTAWIENIA, nie z listy dekretów, i to jest wybór: dekrety
+    są wejściem, a pieczętuje się wynik. Dwie księgi o tych samych
+    dekretach, ale różnych granicach okresu, mają różne zestawienia i
+    mają dostać różne pieczęcie; skrót z wejścia dałby im tę samą.
+
+    Postać kanoniczna jest ta sama co w eksporcie CSV (kropka
+    dziesiętna, dwa miejsca, porządek po numerze konta), żeby dało się
+    ją odtworzyć ręcznie z pliku, który i tak wchodzi do gita."""
+    zestawienie = obroty_salda.zestawienie(conn, okres=okres)
+    linie = [
+        ";".join(
+            (
+                w.konto_numer,
+                f"{w.bo_wn:.2f}",
+                f"{w.bo_ma:.2f}",
+                f"{w.obroty_wn:.2f}",
+                f"{w.obroty_ma:.2f}",
+                f"{w.saldo_wn:.2f}",
+                f"{w.saldo_ma:.2f}",
+            )
+        )
+        for w in zestawienie.wiersze
+    ]
+    tresc = "\n".join(linie)
+    return hashlib.sha256(tresc.encode("utf-8")).hexdigest()
+
+
+def _wymagaj_brak_dekretow_roboczych(
+    conn: sqlite3.Connection, okres: model.OkresObrotowy
+) -> None:
+    conn.row_factory = sqlite3.Row
+    robocze = conn.execute(
+        "SELECT numer FROM dekret WHERE okres_id = ? AND status = 'roboczy' "
+        "ORDER BY numer",
+        (okres.id,),
+    ).fetchall()
+    if robocze:
+        numery = ", ".join(str(w["numer"]) for w in robocze)
+        raise OkresZDekretamiRoboczymiError(
+            f"Okres „{okres.nazwa}” ma dekrety robocze (nr {numery}). Po "
+            "zamknięciu nie dałoby się ich ani zatwierdzić, ani usunąć — "
+            "zostałyby w bazie na zawsze poza księgami. Zatwierdź je albo "
+            "usuń przed zamknięciem."
+        )
+
+
+def _wymagaj_poprzednie_zamkniete(
+    conn: sqlite3.Connection, okres: model.OkresObrotowy
+) -> None:
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT nazwa FROM okres_obrotowy WHERE data_od < ? AND status = 'otwarty' "
+        "ORDER BY data_od LIMIT 1",
+        (okres.data_od.isoformat(),),
+    ).fetchone()
+    if wiersz is not None:
+        raise OkresPoprzedniOtwartyError(
+            f"Wcześniejszy okres obrotowy „{wiersz['nazwa']}” jest jeszcze "
+            f"otwarty — nie da się zamknąć okresu „{okres.nazwa}” przed nim. "
+            "Bilans otwarcia tego okresu jest netto ruchów sprzed jego "
+            "granicy, więc dekret dopisany wstecz przesunąłby salda, które "
+            "pieczęć właśnie opisała."
+        )
+
+
+def przeksieguj_wynik(
+    conn: sqlite3.Connection, *, okres: model.OkresObrotowy
+) -> tuple[int | None, Decimal]:
+    """Sprowadza konta wynikowe do zera, przenosząc ich netto na 860.
+
+    Zwraca `(dekret_id, wynik)`; `dekret_id` jest `None`, gdy nie było
+    ani jednego niezerowego konta wynikowego. Wynik DODATNI to zysk.
+
+    Dekret jest datowany OSTATNIM DNIEM OKRESU i to nie jest szczegół:
+    przeksięgowanie wykonane pod inną datą wpadłoby albo do okresu
+    następnego (gdzie zdjęłoby koszty, których ten okres nie poniósł),
+    albo w środek okresu (gdzie zestawienie na dzień pokazywałoby wynik
+    dwa razy — raz na kontach wynikowych, raz na 860).
+    """
+    salda = salda_wynikowe(conn, na_dzien=okres.data_do)
+    if not salda:
+        return None, Decimal("0")
+
+    razem_groszy = sum(saldo for _, saldo in salda)
+    # `razem` to koszty minus przychody; wynik jest jego przeciwieństwem.
+    wynik = z_groszy(-razem_groszy)
+
+    pozycje = [
+        PozycjaDekretu(
+            konto_numer=numer,
+            strona=_strona_zdejmujaca(saldo),
+            kwota=z_groszy(abs(saldo)),
+            opis=None,
+        )
+        for numer, saldo in salda
+    ]
+    if razem_groszy != 0:
+        # Przeciwwaga na 860. Zysk (wynik > 0) staje po stronie Ma —
+        # wynik dodatni jest źródłem finansowania, jak każdy kapitał.
+        pozycje.append(
+            PozycjaDekretu(
+                konto_numer=KONTO_WYNIK_FINANSOWY,
+                strona="Ma" if wynik > 0 else "Wn",
+                kwota=abs(wynik),
+                opis=None,
+            )
+        )
+    # Gdy `razem_groszy == 0`, przychody i koszty równoważą się co do
+    # grosza: konta wynikowe trzeba wyzerować, ale na 860 nie ma czego
+    # zaksięgować, a zapis na zero jest wierszem bez treści
+    # (`zapis.kwota_grosze <> 0`, migracja 0033). Dekret bez pozycji 860
+    # jest wtedy zbilansowany sam z siebie.
+
+    dekret_id = dziennik.zaksieguj(
+        conn,
+        data_operacji=okres.data_do,
+        data_zaksiegowania=okres.data_do,
+        opis=f"Przeksięgowanie wyniku finansowego — okres „{okres.nazwa}”",
+        pozycje=pozycje,
+    )
+    return dekret_id, wynik
+
+
+def zamknij_okres(
+    conn: sqlite3.Connection, *, okres_id: int
+) -> WynikZamknieciaOkresu:
+    """Zamyka okres obrotowy: przeksięgowuje wynik, pieczętuje, blokuje.
+
+    Wszystko w JEDNEJ transakcji, i to nie jest ostrożność na wyrost:
+    między policzeniem skrótu a zapisem pieczęci równoległy pisarz
+    mógłby dopisać dekret, a pieczęć od pierwszej chwili opisywałaby
+    księgę, której nie ma. Ta sama uwaga stoi przy `kpir.zamkniecie.
+    zamknij_miesiac` i z tego samego powodu.
+
+    Warunki wstępne są cztery i każdy odmawia osobno: okres jeszcze nie
+    zamknięty, poprzedni okres zamknięty, brak dekretów roboczych,
+    ustalona polityka rachunkowości na ostatni dzień okresu. Piąty —
+    domknięcie zestawienia obrotów i sald — jest sprawdzany DWA RAZY:
+    przed przeksięgowaniem i po nim. Przed, bo zamykanie ksiąg, które
+    się nie domykają, jest pieczętowaniem awarii; po, bo dekret
+    przeksięgowania sam musi tę równość zachować.
+    """
+    with transakcja(conn):
+        okres = model.okres_po_id(conn, okres_id)
+        if czy_zamkniety(conn, okres_id) or okres.status == "zamkniety":
+            raise OkresJuzZamknietyError(
+                f"Okres obrotowy „{okres.nazwa}” jest już zamknięty. "
+                "Zamknięcie jest jednorazowe: drugie przeksięgowanie wyniku "
+                "zdjęłoby z kont wynikowych kwoty, których tam już nie ma."
+            )
+        _wymagaj_poprzednie_zamkniete(conn, okres)
+        _wymagaj_brak_dekretow_roboczych(conn, okres)
+        polityka_okresu = polityka.obowiazujaca(conn, okres.data_do)
+
+        obroty_salda.zestawienie(conn, okres=okres).sprawdz()
+        dekret_wyniku_id, wynik = przeksieguj_wynik(conn, okres=okres)
+        obroty_salda.zestawienie(conn, okres=okres).sprawdz()
+
+        skrot = hash_tresci_okresu(conn, okres)
+        wersja = rejestr_regul.wersja_regul(okres.data_do)
+        # Pieczęcią jest `sha256=...`; wynik i liczba dekretów stoją obok
+        # jako czytelny kontekst dla człowieka, nie jako część mechanizmu
+        # wykrywania zmian (wzorzec `kpir.zamkniecie_roku.zamknij_rok`).
+        liczba_dekretow = len(dziennik.dekrety_okresu(conn, okres_id))
+        suma_kontrolna = (
+            f"sha256={skrot};wynik={wynik};dekretow={liczba_dekretow}"
+        )
+
+        cur = conn.execute(
+            """
+            INSERT INTO zamkniecie_okresu (
+                okres_id, suma_kontrolna, wersja_regul, polityka_id,
+                dekret_wyniku_id, wynik_finansowy
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                okres_id,
+                suma_kontrolna,
+                wersja,
+                polityka_okresu.id,
+                dekret_wyniku_id,
+                str(wynik),
+            ),
+        )
+        db.wymagany_lastrowid(cur)
+        # Status na końcu: po tej instrukcji w okresie nie powstanie już
+        # żaden dekret (wyzwalacze migracji 0036), więc przeksięgowanie
+        # musiało się odbyć wcześniej.
+        conn.execute(
+            "UPDATE okres_obrotowy SET status = 'zamkniety' WHERE id = ?",
+            (okres_id,),
+        )
+        core_dziennik.zapisz(
+            conn,
+            operacja="zamkniecie_okresu_obrotowego",
+            encja="okres_obrotowy",
+            encja_id=okres_id,
+            dane_przed={"status": "otwarty"},
+            dane_po={
+                "status": "zamkniety",
+                "wynik_finansowy": str(wynik),
+                "suma_kontrolna": suma_kontrolna,
+                "wersja_regul": wersja,
+                "polityka_id": polityka_okresu.id,
+                "dekret_wyniku_id": dekret_wyniku_id,
+            },
+        )
+    return WynikZamknieciaOkresu(
+        okres=okres,
+        wynik_finansowy=wynik,
+        dekret_wyniku_id=dekret_wyniku_id,
+        suma_kontrolna=suma_kontrolna,
+        wersja_regul=wersja,
+        polityka_id=polityka_okresu.id,
+    )
+
+
+def rozlicz_wynik(
+    conn: sqlite3.Connection,
+    *,
+    data_operacji: date,
+    konto_docelowe: str,
+    opis: str,
+) -> int:
+    """Przenosi saldo konta 860 na wskazane konto (820 albo 801).
+
+    `konto_docelowe` NIE MA WARTOŚCI DOMYŚLNEJ i to jest ta sama
+    zasada, co przy `profil_podatkowy.forma_opodatkowania` (migracja
+    0026): podział wyniku jest decyzją organu zatwierdzającego, a
+    domyślne 820 albo 801 byłoby uchwałą napisaną przez program.
+    Wołający podaje 820 „Rozliczenie wyniku finansowego", gdy uchwały
+    jeszcze nie ma, albo wprost 801 „Kapitał zapasowy", gdy uchwała
+    przeznaczyła zysk na kapitał.
+
+    Data operacji jest ARGUMENTEM, a nie datą zamknięcia roku, bo
+    podział wyniku jest zdarzeniem roku NASTĘPNEGO — dzieje się pod datą
+    uchwały, w okresie wtedy otwartym. Zaksięgowany w roku zamkniętym
+    odbiłby się od wyzwalaczy migracji 0036 i słusznie: rok zamknięty
+    jest zamknięty także dla podziału swojego własnego wyniku.
+    """
+    with transakcja(conn):
+        saldo_g = _saldo_konta_groszy(
+            conn, konto_numer=KONTO_WYNIK_FINANSOWY, na_dzien=data_operacji
+        )
+        if saldo_g == 0:
+            raise BrakWynikuDoRozliczeniaError(
+                f"Konto {KONTO_WYNIK_FINANSOWY} „Wynik finansowy” ma na dzień "
+                f"{data_operacji.isoformat()} saldo zerowe — nie ma czego "
+                "przenieść. Wynik przeksięgowuje się na to konto przy "
+                "zamknięciu okresu (`ksiegi zamknij`); jeżeli okres nie "
+                "został zamknięty, przenosić nie ma jeszcze czego."
+            )
+        kwota = z_groszy(abs(saldo_g))
+        zdejmujaca = _strona_zdejmujaca(saldo_g)
+        return dziennik.zaksieguj(
+            conn,
+            data_operacji=data_operacji,
+            data_zaksiegowania=data_operacji,
+            opis=opis,
+            pozycje=[
+                PozycjaDekretu(
+                    konto_numer=KONTO_WYNIK_FINANSOWY,
+                    strona=zdejmujaca,
+                    kwota=kwota,
+                    opis=None,
+                ),
+                PozycjaDekretu(
+                    konto_numer=konto_docelowe,
+                    strona="Wn" if zdejmujaca == "Ma" else "Ma",
+                    kwota=kwota,
+                    opis=None,
+                ),
+            ],
+        )
+
+
+#: Konto, na które trafia wynik przy zamknięciu, i konto, na które
+#: przenosi go uchwała o podziale — wymienione tu, żeby wołający miał je
+#: skąd wziąć bez sięgania do `bilans_otwarcia`.
+__all__ = [
+    "KONTO_ROZLICZENIE_WYNIKU",
+    "KONTO_WYNIK_FINANSOWY",
+    "BrakWynikuDoRozliczeniaError",
+    "OkresJuzZamknietyError",
+    "OkresNiezamknietyError",
+    "OkresPoprzedniOtwartyError",
+    "OkresZDekretamiRoboczymiError",
+    "WynikZamknieciaOkresu",
+    "czy_zamkniety",
+    "hash_tresci_okresu",
+    "pieczec",
+    "przeksieguj_wynik",
+    "rozlicz_wynik",
+    "salda_wynikowe",
+    "zamknij_okres",
+]

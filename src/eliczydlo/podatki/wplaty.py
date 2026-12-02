@@ -1,0 +1,368 @@
+"""Ewidencja FAKTYCZNYCH wpłat podatków i składki zdrowotnej.
+
+Rodzaje: składka zdrowotna, zaliczka PIT-36L, VAT (migracja 0029) i —
+od migracja 0037 — zaliczka CIT. Moduł nie wie, która forma
+prawna płaci który rodzaj i wiedzieć nie ma; pyta o to warstwa usług.
+
+
+Powód istnienia tego modułu: do
+czasu jego powstania program liczył składkę i zaliczki NALEŻNE z księgi i
+traktował je jak zapłacone. Od podstawy zaliczki wolno odliczyć wyłącznie
+składkę faktycznie ZAPŁACONĄ (art. 30c ust. 2 ustawy o PIT), więc przy
+niezapłaconej składce i dodatnim dochodzie odliczenie było zawyżone, a
+zaliczka do wpłaty zaniżona.
+
+**Odliczenie działa kasowo.** Rozstrzyga dzień, w którym pieniądze wyszły
+z rachunku (`data_wplaty`), a nie miesiąc, za który składka się należy
+(`okres`). Składka za grudzień zapłacona w styczniu odlicza się w roku
+NASTĘPNYM. Dlatego `suma_zaplacona_do_miesiaca` filtruje po `data_wplaty`,
+a `sumy_po_okresach` (uzgodnienie „za co nie zapłacono") po `okres` — to
+są dwa różne pytania i mylenie ich kosztuje pieniądze.
+
+**Ten rejestr nie jest księgą.** Składka zdrowotna liniowca nie jest
+kosztem uzyskania przychodu i nie wchodzi do KPIR; zaliczka na PIT tym
+bardziej. Stąd — inaczej niż w `kpir` — wolno tu wiersz USUNĄĆ zamiast
+stornować: pomyłka w kwocie przelewu jest błędem zapisu w rejestrze
+pomocniczym, nie zdarzeniem gospodarczym, które trzeba zachować w
+historii. Sama księga pozostaje dopisywalna.
+
+**Program zna wyłącznie wpłaty tutaj wpisane.** Nie pobiera salda z PUE
+ZUS ani stanu mikrorachunku podatkowego. Pusty rejestr znaczy „nic nie
+zapłacono" i tak jest interpretowany — świadomie, bo błąd w tę stronę
+(program każe zapłacić drugi raz) jest widoczny od razu, a błąd w drugą
+stronę (program milcząco zaniża zaliczkę) wychodzi dopiero przy kontroli.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+
+from eliczydlo.core.db import wymagany_lastrowid
+from eliczydlo.core.transakcja import transakcja
+
+#: Składka na ubezpieczenie zdrowotne z działalności (ZUS, rachunek
+#: składkowy). Jedyna składka, jaką ta działalność płaci — zbieg tytułów
+# z etatem, 
+RODZAJ_SKLADKA_ZDROWOTNA = "skladka_zdrowotna"
+
+#: Zaliczka na podatek dochodowy PIT-36L (mikrorachunek podatkowy).
+RODZAJ_ZALICZKA_PIT = "zaliczka_pit"
+
+#: VAT z deklaracji JPK_V7M (mikrorachunek podatkowy) —, migracja
+#: 0029. Do tej migracji CHECK tabeli `wplata` tej wartości nie
+#: dopuszczał; program NIE odczytuje stąd kwoty należnego VAT (to robi
+#: `jpk.dane.zbierz`, patrz `uslugi/rozliczenie.py` —: `uslugi.jpk.
+#: vat_do_zaplaty` usunięta, żaden realny wołający nie potrzebował
+#: gotowego napisu zamiast `Decimal`) — ten rodzaj wyłącznie pozwala
+#: zaewidencjonować FAKT wpłaty.
+RODZAJ_VAT = "vat"
+
+#: Zaliczka na podatek dochodowy od osób prawnych (mikrorachunek
+# podatkowy) — migracja 0037. `[WIEDZA]` mikrorachunek
+#: podatkowy obsługuje także CIT, więc rachunek docelowy jest ten sam,
+#: co dla zaliczki PIT; różny jest podatnik i symbol formularza.
+#:
+#: Ten rodzaj płaci WYŁĄCZNIE spółka, ale ten moduł o formach prawnych
+#: nie wie i wiedzieć nie ma — rozgałęzienie mieszka w warstwie usług
+#: Tabela `wplata` jest jedna dla obu
+#: torów, tak jak jeden jest `RODZAJ_VAT`, który płacą obie formy.
+#:
+#: Ta sama zasada obowiązuje tu, co dla
+#: PIT: PUSTY REJESTR ZNACZY „NIE ZAPŁACONO". Program nie pobiera
+#: stanu mikrorachunku i nie zgaduje, że zaliczkę zapłacono w terminie.
+RODZAJ_ZALICZKA_CIT = "zaliczka_cit"
+
+RODZAJE = (
+    RODZAJ_SKLADKA_ZDROWOTNA,
+    RODZAJ_ZALICZKA_PIT,
+    RODZAJ_VAT,
+    RODZAJ_ZALICZKA_CIT,
+)
+
+#: Rodzaje należące do TORU PIT — czyli te, o które w ogóle może
+#: zapytać ekran i wyliczenie podatku dochodowego osoby fizycznej.
+#: VAT jest w obu torach, bo płacą go obie formy prawne.
+#:
+#: To NIE JEST podział po formie prawnej i ten moduł o formach prawnych
+#: nie wie: zaliczka PIT-36L jest pojęciem podatku dochodowego OSOBY
+#: FIZYCZNEJ, a zaliczka CIT — osoby prawnej, niezależnie od tego, kto
+#: akurat prowadzi którą księgę. `RODZAJE` (komplet) zostaje jedynym
+#: zbiorem, którym waliduje się ZAPIS: tabela `wplata` jest jedna i
+#: przyjmuje każdy rodzaj, a zawężenie dotyczy wyłącznie tego, co dany
+#: ekran POKAZUJE.
+RODZAJE_TORU_PIT = (RODZAJ_SKLADKA_ZDROWOTNA, RODZAJ_ZALICZKA_PIT, RODZAJ_VAT)
+
+#: To samo dla toru CIT. Składki zdrowotnej przedsiębiorcy tu nie ma —
+#: spółka jej nie płaci, płaci ją osoba fizyczna prowadząca działalność.
+RODZAJE_TORU_CIT = (RODZAJ_VAT, RODZAJ_ZALICZKA_CIT)
+
+#: Nazwy pod odbiorcę w oknie i w wydruku — GUI nie ma tłumaczyć kodów
+#: technicznych na polszczyznę własnym słownikiem.
+NAZWY_RODZAJOW = {
+    RODZAJ_SKLADKA_ZDROWOTNA: "składka zdrowotna (ZUS)",
+    RODZAJ_ZALICZKA_PIT: "zaliczka PIT-36L (mikrorachunek)",
+    RODZAJ_VAT: "VAT (JPK_V7M, mikrorachunek)",
+    RODZAJ_ZALICZKA_CIT: "zaliczka CIT (mikrorachunek)",
+}
+
+
+class NieprawidlowaWplataError(ValueError):
+    """Wpłata nie da się zapisać — komunikat jest pisany pod odbiorcę w
+    oknie/terminalu (co jest nie tak z WPISANĄ WARTOŚCIĄ), nie pod
+    programistę."""
+
+
+@dataclass(frozen=True)
+class Wplata:
+    id: int
+    rodzaj: str
+    #: Dzień obciążenia rachunku — rozstrzyga o roku odliczenia.
+    data_wplaty: date
+    #: Miesiąc 'YYYY-MM', ZA KTÓRY zapłacono — rozstrzyga o tym, czy
+    #: któryś okres jest nieopłacony. To NIE jest to samo co rok
+    #: `data_wplaty`.
+    okres: str
+    kwota: Decimal
+    uwagi: str | None
+    #: Wiersz `dokument` z kopią potwierdzenia przelewu (migracja 0045);
+    #: `None` — wpłata wpisana bez pliku.
+    dokument_id: int | None = None
+
+    @property
+    def rodzaj_nazwa(self) -> str:
+        return NAZWY_RODZAJOW[self.rodzaj]
+
+
+def _sprawdz_rodzaj(rodzaj: str) -> None:
+    if rodzaj not in RODZAJE:
+        raise NieprawidlowaWplataError(
+            f"Nieznany rodzaj wpłaty „{rodzaj}”. Dopuszczalne: "
+            + ", ".join(RODZAJE)
+            + "."
+        )
+
+
+def _sprawdz_okres(okres: str) -> None:
+    czesci = okres.split("-")
+    if len(czesci) != 2 or len(czesci[0]) != 4 or len(czesci[1]) != 2:
+        raise NieprawidlowaWplataError(
+            f"Okres „{okres}” ma zły format. Wpisz miesiąc jako RRRR-MM, np. 2026-07."
+        )
+    try:
+        rok, miesiac = int(czesci[0]), int(czesci[1])
+    except ValueError:
+        raise NieprawidlowaWplataError(
+            f"Okres „{okres}” ma zły format. Wpisz miesiąc jako RRRR-MM, np. 2026-07."
+        )
+    if not 1 <= miesiac <= 12:
+        raise NieprawidlowaWplataError(
+            f"Okres „{okres}” wskazuje miesiąc {miesiac} — musi być od 01 do 12."
+        )
+    if rok < 2000:
+        raise NieprawidlowaWplataError(f"Okres „{okres}” wskazuje rok sprzed 2000.")
+
+
+def parsuj_date_wplaty(tekst: str) -> date:
+    """Napis z okna/wiersza poleceń na `date`, z komunikatem pod odbiorcę.
+
+    `date.fromisoformat` rzuca `ValueError: Invalid isoformat string` —
+    komunikat pod programistę, nie pod właściciela firmy wpisującego datę
+    przelewu. Granica cienkiego klienta przebiega tu tak samo jak w
+    `core.kwoty.parsuj_kwote`: okno podaje napis i dostaje gotowy typ."""
+    try:
+        return date.fromisoformat(tekst.strip())
+    except (ValueError, AttributeError):
+        raise NieprawidlowaWplataError(
+            f"„{tekst}” nie jest poprawną datą. Wpisz dzień przelewu jako "
+            "RRRR-MM-DD, np. 2026-08-20."
+        )
+
+
+def zapisz(
+    conn: sqlite3.Connection,
+    *,
+    rodzaj: str,
+    data_wplaty: date,
+    okres: str,
+    kwota: Decimal,
+    uwagi: str | None = None,
+    dokument_id: int | None = None,
+) -> int:
+    """Zapisuje jedną wpłatę i zwraca jej `id`.
+
+    Kwota musi być dodatnia. Zwrot nadpłaty z ZUS albo z urzędu NIE jest
+    wpłatą ujemną — gdyby kiedyś trzeba go było ewidencjonować, będzie to
+    osobny rodzaj z własną regułą, a nie minus w tej kolumnie, bo ujemna
+    „wpłata” cicho weszłaby do odliczenia i je zaniżyła."""
+    _sprawdz_rodzaj(rodzaj)
+    _sprawdz_okres(okres)
+    if kwota <= 0:
+        raise NieprawidlowaWplataError(
+            f"Kwota wpłaty musi być dodatnia, podano {kwota} zł."
+        )
+
+    with transakcja(conn):
+        kursor = conn.execute(
+            "INSERT INTO wplata (rodzaj, data_wplaty, okres, kwota, uwagi, dokument_id) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (rodzaj, data_wplaty.isoformat(), okres, str(kwota), uwagi, dokument_id),
+        )
+        id_nowej = wymagany_lastrowid(kursor)
+    return id_nowej
+
+
+def usun(conn: sqlite3.Connection, id_wplaty: int) -> None:
+    """Usuwa wpis z rejestru wpłat — patrz docstring modułu: to rejestr
+    pomocniczy, nie księga. Brak wiersza o tym `id` jest błędem, nie
+    cichym powodzeniem: inaczej literówka w numerze wyglądałaby jak
+    udane usunięcie i użytkownik zostałby z niepoprawionym wpisem.
+
+    Sprawdzenie `rowcount` jest wewnątrz transakcji, bo pyta o stan bazy:
+    czy wiersz o tym `id` w ogóle istniał. Wyjątek podniesiony w bloku
+    wycofuje operację — dokładnie to, co robił tu wcześniej jawny
+    `conn.rollback`."""
+    with transakcja(conn):
+        kursor = conn.execute("DELETE FROM wplata WHERE id = ?", (id_wplaty,))
+        if kursor.rowcount == 0:
+            raise NieprawidlowaWplataError(
+                f"Nie ma wpłaty o numerze {id_wplaty} — nic nie usunięto."
+            )
+
+
+def _z_wiersza(r) -> Wplata:
+    return Wplata(
+        id=int(r[0]),
+        rodzaj=r[1],
+        data_wplaty=date.fromisoformat(r[2]),
+        okres=r[3],
+        kwota=Decimal(r[4]),
+        uwagi=r[5],
+        dokument_id=None if r[6] is None else int(r[6]),
+    )
+
+
+def lista(
+    conn: sqlite3.Connection,
+    *,
+    rodzaj: str | None = None,
+    rok: int | None = None,
+) -> list[Wplata]:
+    """Wpłaty posortowane chronologicznie po dacie wpłaty.
+
+    `rok`, jeśli podany, filtruje po ROKU WPŁATY (`data_wplaty`), nie po
+    roku okresu — bo tak samo filtruje odliczenie i lista ma pokazywać
+    dokładnie to, co weszło do wyliczenia."""
+    warunki = []
+    parametry: list[object] = []
+    if rodzaj is not None:
+        _sprawdz_rodzaj(rodzaj)
+        warunki.append("rodzaj = ?")
+        parametry.append(rodzaj)
+    if rok is not None:
+        warunki.append("data_wplaty >= ? AND data_wplaty <= ?")
+        parametry.extend([f"{rok:04d}-01-01", f"{rok:04d}-12-31"])
+
+    sql = "SELECT id, rodzaj, data_wplaty, okres, kwota, uwagi, dokument_id FROM wplata"
+    if warunki:
+        sql += " WHERE " + " AND ".join(warunki)
+    sql += " ORDER BY data_wplaty, id"
+
+    return [_z_wiersza(r) for r in conn.execute(sql, parametry).fetchall()]
+
+
+def _ostatni_dzien_miesiaca(miesiac: str) -> str:
+    rok, mies = (int(x) for x in miesiac.split("-"))
+    if mies == 12:
+        nastepny = date(rok + 1, 1, 1)
+    else:
+        nastepny = date(rok, mies + 1, 1)
+    return (nastepny - date.resolution).isoformat()
+
+
+def suma_zaplacona_do_miesiaca(
+    conn: sqlite3.Connection, *, rodzaj: str, rok: int, do_miesiaca: str
+) -> Decimal:
+    """Suma wpłat danego rodzaju, których DZIEŃ WPŁATY mieści się w roku
+    `rok` i nie jest późniejszy niż ostatni dzień `do_miesiaca`.
+
+    To jest wielkość, która wchodzi do odliczenia (art. 30c ust. 2 ustawy
+    o PIT — składka zapłacona w roku podatkowym) i do rozliczenia zaliczek.
+    Filtr po roku jest tu istotny, nie kosmetyczny: składka za grudzień
+    zapłacona w styczniu należy do odliczenia roku NASTĘPNEGO, a nie tego,
+    którego okresu dotyczy.
+
+    `do_miesiaca` bywa spoza `rok` (np. wyliczenie za 2026-08 z wpłatami
+    filtrowanymi do roku 2026) — granica roku i tak przycina wynik, więc
+    późniejszy `do_miesiaca` nie wciągnie wpłat z następnego roku."""
+    _sprawdz_rodzaj(rodzaj)
+    _sprawdz_okres(do_miesiaca)
+    granica_gorna = min(_ostatni_dzien_miesiaca(do_miesiaca), f"{rok:04d}-12-31")
+    rows = conn.execute(
+        "SELECT kwota FROM wplata "
+        "WHERE rodzaj = ? AND data_wplaty >= ? AND data_wplaty <= ?",
+        (rodzaj, f"{rok:04d}-01-01", granica_gorna),
+    ).fetchall()
+    return sum((Decimal(r[0]) for r in rows), Decimal("0"))
+
+
+def sumy_po_okresach(
+    conn: sqlite3.Connection, *, rodzaj: str, rok: int
+) -> dict[str, Decimal]:
+    """Ile zapłacono ZA każdy miesiąc roku `rok` — klucz to `okres`, nie
+    miesiąc wpłaty. Do uzgodnienia „za które miesiące nie zapłacono";
+    NIE do odliczenia (do tego służy `suma_zaplacona_do_miesiaca`)."""
+    _sprawdz_rodzaj(rodzaj)
+    rows = conn.execute(
+        "SELECT okres, kwota FROM wplata WHERE rodzaj = ? AND okres LIKE ? ORDER BY okres",
+        (rodzaj, f"{rok:04d}-%"),
+    ).fetchall()
+    wynik: dict[str, Decimal] = {}
+    for okres, kwota in rows:
+        wynik[okres] = wynik.get(okres, Decimal("0")) + Decimal(kwota)
+    return wynik
+
+
+def suma_zaplacona_za_okresy_do(
+    conn: sqlite3.Connection,
+    *,
+    rodzaj: str,
+    rok: int,
+    do_miesiaca: str,
+    do_dnia: date | None = None,
+) -> Decimal:
+    """Suma wpłat ZA okresy od stycznia `rok` do `do_miesiaca` włącznie —
+    niezależnie od tego, kiedy pieniądze wyszły z rachunku.
+
+    To NIE jest zamiennik `suma_zaplacona_do_miesiaca`, tylko odpowiedź na
+    inne pytanie. Dwie reguły obowiązują naraz i mylenie ich kosztuje
+    pieniądze:
+
+    * **Odliczenie składki zdrowotnej działa KASOWO** (art. 30c ust. 2
+      ustawy o PIT — składka zapłacona w roku podatkowym). Składka za
+      grudzień zapłacona w styczniu odlicza się w roku NASTĘPNYM. Do tego
+      służy `suma_zaplacona_do_miesiaca`, filtrująca po `data_wplaty`.
+    * **Rozliczenie zaliczek działa PER OKRES.** Zaliczka za grudzień jest
+      płatna do 20 stycznia roku następnego i mimo to należy do rozliczenia
+      roku, którego dotyczy — inaczej każde zeznanie roczne pokazywałoby
+      jedenaście zaliczek zamiast dwunastu. Do tego służy ta funkcja.
+
+    Ta sama funkcja odpowiada też na pytanie „za które miesiące jeszcze nie
+    zapłacono" dla składki zdrowotnej — bo to również pytanie o okres, nie
+    o dzień przelewu.
+
+    `do_dnia` (opcjonalnie) zawęża do wpłat z datą nie późniejszą niż ten
+    dzień (włącznie): „ile było wpłacone na dzień terminu” — obowiązek
+    ustala się na dzień terminu, a wpłata po terminie go nie cofa. Bez
+    `do_dnia` liczą się wszystkie wpłaty ZA te okresy."""
+    _sprawdz_rodzaj(rodzaj)
+    _sprawdz_okres(do_miesiaca)
+    zapytanie = "SELECT kwota FROM wplata WHERE rodzaj = ? AND okres >= ? AND okres <= ?"
+    parametry: list[str] = [rodzaj, f"{rok:04d}-01", do_miesiaca]
+    if do_dnia is not None:
+        zapytanie += " AND data_wplaty <= ?"
+        parametry.append(do_dnia.isoformat())
+    rows = conn.execute(zapytanie, parametry).fetchall()
+    return sum((Decimal(r[0]) for r in rows), Decimal("0"))

@@ -1,0 +1,684 @@
+"""Backup: zrzuty bazy bezpieczne do wysłania do chmury, przez rclone.
+
+Projekt — trzy zasady:
+
+1. Żywy `dane/eliczydlo.db` NIGDY nie jest synchronizowany bezpośrednio
+   przez klienta chmury. Do celu idą wyłącznie zrzuty zrobione
+   `VACUUM INTO` (bezpieczne przy otwartej bazie, SQLite ≥3.27) plus
+   eksporty tekstowe z `dane/eksport/`.
+2. Zrzut jest szyfrowany po stronie klienta PRZED wysłaniem — transport
+   to rclone, szyfrowanie to remote rclone typu `crypt` nałożony na cel
+   docelowy. Ten program NIE zakłada tego remote'u i NIE zna hasła
+   crypt — użytkownik zakłada go raz, ręcznie, komendą `rclone config`
+   opisaną w `src/eliczydlo/core/README.md`. Dopóki remote crypt z
+   `[backup].rclone_remote_crypt` nie istnieje, `wyslij_do_celow`
+   odmawia wysyłki z czytelnym komunikatem — nigdy nie wysyła
+   niezaszyfrowanych danych finansowych do chmury po cichu.
+3. Cele są listą w konfiguracji (`[[backup.cele]]`) — dodanie drugiego
+   celu to zmiana config.toml, nie tego modułu.
+
+Po każdej wysyłce wynik jest weryfikowany `rclone check` — niezgodność
+(albo błąd samego rclone) to `BackupError`, nie cichy sukces.
+"""
+
+from __future__ import annotations
+
+import re
+import shutil
+import sqlite3
+import subprocess
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+
+from eliczydlo.core import db as core_db
+from eliczydlo.core.config import Konfiguracja
+
+# Wywołania rclone bijące w sieć (listremotes, copy, check) — hojny,
+# ale skończony timeout, żeby awaria sieci/Drive nie zawiesiła programu.
+_RCLONE_TIMEOUT_S = 300
+
+#: Kod wyjścia rclone „Temporary error (one that more retries might fix)"
+#: — dokumentacja rclone, sekcja „Exit Code". To jedyny kod, który rclone
+#: rezerwuje dla awarii PRZEJŚCIOWEJ (sieć, chwilowo niedostępny zdalny
+#: nośnik, wyczerpane ponowienia), w odróżnieniu od 1 (błąd składni), 3/4
+#: (nie ma katalogu/pliku) i 7 (błąd krytyczny), które opisują trwały błąd
+#: po naszej stronie i mają zostać zwykłym `BackupError`.
+_RCLONE_KOD_BLAD_PRZEJSCIOWY = 5
+
+
+class BackupError(RuntimeError):
+    """Backup nieudany albo niezweryfikowany: rclone niedostępny, remote
+    crypt nieskonfigurowany, albo `rclone check` wykrył niezgodność."""
+
+
+class CelNiedostepnyError(BackupError):
+    """Zdalny cel backupu był NIEOSIĄGALNY — awaria przejściowa, nie błąd
+    konfiguracji ani niezgodność danych.
+
+    Istnieje wyłącznie po to, żeby warstwa interfejsu miała czym odróżnić
+    stan 6 (usługa zewnętrzna niedostępna) od stanu 5 (błąd).
+    Bez tego rozróżnienia zerwane łącze
+    do Drive'a wygląda na ekranie Backupu dokładnie tak samo jak źle
+    skonfigurowany remote crypt albo wykryta przez `rclone check`
+    niezgodność kopii, a to są trzy różne sytuacje z trzema różnymi
+    wnioskami dla właściciela: „poczekaj", „popraw config", „kopia jest
+    podejrzana".
+
+    Podklasa `BackupError`, a nie osobny typ, celowo: każdy dotychczasowy
+    `except BackupError` łapie ją dalej i nic w wołających się nie psuje.
+    Rozszerzenie jest ADDYTYWNE — kod, który tego rozróżnienia nie
+    potrzebuje, nie musi o nim wiedzieć.
+
+    Podnoszona w DWÓCH miejscach, oba w `_rclone_uruchom`/`_rclone_*`
+    niżej: przekroczony `_RCLONE_TIMEOUT_S` (proces rclone nie zdążył —
+    czyli po naszej stronie nie wiadomo nic ponad to, że nie odpowiedział)
+    oraz kod wyjścia 5 (rclone SAM nazywa to błędem przejściowym).
+
+    UWAGA na granicę interpretacji: timeout przy `copy` nie dowodzi, że
+    nic nie zostało wysłane — dowodzi tylko, że nie zostało to
+    ZWERYFIKOWANE. Dlatego komunikat na ekranie mówi „kopia nie jest
+    potwierdzona", nie „kopia nie powstała"; ta sama zasada, co przy
+    otwartej próbie wysyłki w `faktury/wystaw.py`."""
+
+
+class KonfiguracjaBackupuError(BackupError):
+    """`[backup].zrzuty_katalog_lokalny` nie istnieje w config.toml —
+    WYMAGANY klucz, bez wartości domyślnej, w odróżnieniu od `cele` i
+    `rclone_remote_crypt` (oba już chronione `.get(..., [])`/
+    `.get(..., None)` niżej w tym module): pusta lista celów uczciwie
+    znaczy „nie ma dokąd wysyłać", i program to pokazuje wprost
+. Ścieżka
+    katalogu zrzutów LOKALNYCH nie ma takiego bezpiecznego odpowiednika —
+    podstawiona wartość domyślna (np. `dane/backup`) byłaby programem,
+    który zaczyna zapisywać kopie tam, gdzie nikt mu nie kazał: wyglądałoby
+    to na działający backup, a właściciel dowiedziałby się, gdzie kopie
+    NAPRAWDĘ leżą, dopiero przy próbie odtworzenia. Backup w nieznanym
+    miejscu jest gorszy niż jego brak — daje spokój bez pokrycia. Dlatego
+    ten przypadek zatrzymuje operację (`katalog_zrzutow_lokalny` niżej)
+    zamiast zgadywać, symetrycznie do reguły „warunku niepotwierdzonego
+    nie wolno policzyć jako spełniony"."""
+
+
+@dataclass(frozen=True)
+class CelBackupu:
+    nazwa: str
+    typ: str
+    sciezka: str
+    szyfrowanie_wymagane: bool
+    aktywny: bool
+
+
+def cele_backupu(cfg: Konfiguracja) -> list[CelBackupu]:
+    wpisy = cfg.dane_surowe.get("backup", {}).get("cele", [])
+    return [
+        CelBackupu(
+            nazwa=w["nazwa"],
+            typ=w["typ"],
+            sciezka=w["sciezka"],
+            szyfrowanie_wymagane=w["szyfrowanie_wymagane"],
+            aktywny=w["aktywny"],
+        )
+        for w in wpisy
+    ]
+
+
+def katalog_zrzutow_lokalny(cfg: Konfiguracja) -> str:
+    """`[backup].zrzuty_katalog_lokalny` — jedyne miejsce, które go czyta;
+    `zrob_snapshot` (niżej) i `uslugi.backup.lista_zrzutow` wołają WYŁĄCZNIE
+    to, żeby komunikat błędu nie rozjechał się między dwoma modułami. Rzuca
+    `KonfiguracjaBackupuError` zamiast pozwolić na goły `KeyError`, gdy
+    sekcja `[backup]` (albo sam ten klucz w niej) nie istnieje — stan
+    świeżej instalacji, ZANIM ktokolwiek skonfigurował lokalizację zrzutów
+    (patrz docstring `KonfiguracjaBackupuError` — dlaczego to NIE dostaje
+    wartości domyślnej)."""
+    sekcja = cfg.dane_surowe.get("backup")
+    if not isinstance(sekcja, dict) or "zrzuty_katalog_lokalny" not in sekcja:
+        raise KonfiguracjaBackupuError(
+            'Brak sekcji [backup] (albo klucza "zrzuty_katalog_lokalny" w '
+            "niej) w config.toml. Dopisz przed pierwszą kopią zapasową, "
+            "np.:\n\n[backup]\nzrzuty_katalog_lokalny = \"dane/backup\"\n\n"
+            "Program NIE zgaduje tej ścieżki — kopia zapisana w miejscu, "
+            "którego nikt nie wskazał, wyglądałaby na działający backup, "
+            "a naprawdę nim nie jest."
+        )
+    wartosc: str = sekcja["zrzuty_katalog_lokalny"]
+    return wartosc
+
+
+#: Segment podmiotu w nazwie zrzutu: `eliczydlo-{NIP}-{znacznik}.db`.
+#: Znacznik czasu to `%Y%m%dT%H%M%SZ`, czyli osiem cyfr i litera `T` —
+#: nie da się go pomylić z dziesięciocyfrowym NIP-em przed myślnikiem,
+#: więc stara nazwa `eliczydlo-{znacznik}.db` rozpoznaje się jako
+#: „bez segmentu", a nie jako cudza.
+_ZRZUT_Z_PODMIOTEM = re.compile(r"^eliczydlo-(\d{10})-")
+
+
+def zrzut_nalezy_do(nazwa_pliku: str, nip: str) -> bool:
+    """Czy zrzut o tej nazwie wolno pokazać podmiotowi `nip`.
+
+    Zrzut BEZ segmentu podmiotu (stara nazwa, sprzed) należy do
+    tego podmiotu — kopie leżące już w `dane/backup/` właściciela nie
+    mogą zniknąć z listy przez zmianę konwencji nazw. Zrzut z segmentem
+    CUDZYM nie należy: to jedyny przypadek, w którym odpowiedź brzmi
+    „nie"."""
+    trafienie = _ZRZUT_Z_PODMIOTEM.match(nazwa_pliku)
+    return trafienie is None or trafienie.group(1) == nip
+
+
+def segment_podmiotu(cfg: Konfiguracja) -> str:
+    """NIP podmiotu — segment nazwy zrzutu i ścieżki zdalnej.
+
+    Katalog zrzutów LOKALNYCH jest względny wobec `config.toml`, więc już
+    dziś rozdziela podmioty. Cel w chmurze nie: `[[backup.cele]] sciezka`
+    kopiuje się razem z resztą pliku, a `{root}/db` nie ma segmentu
+    podmiotu i nazwa zrzutu to sam czas UTC. Dwa podmioty wskazujące ten
+    sam remote crypt mieszały tam swoje zrzuty i eksporty,
+    nierozróżnialne po nazwie — a `rclone check` pokazywał drugiemu
+    niezgodność, której nie spowodował.
+
+    Brak NIP-u to odmowa z instrukcją, nie zrzut bez segmentu: kopia,
+    o której nie wiadomo, czyjej księgi dotyczy, jest gorsza niż jej brak
+    — daje spokój bez pokrycia (ten sam powód, dla którego katalog
+    zrzutów nie ma wartości domyślnej, patrz `KonfiguracjaBackupuError`)."""
+    try:
+        return cfg.firma_nip
+    except KeyError as blad:
+        raise KonfiguracjaBackupuError(
+            "config.toml [firma] nip nie jest ustawiony — backup nie ma czym "
+            "oznaczyć kopii. Bez segmentu podmiotu dwa podmioty wskazujące ten "
+            "sam cel w chmurze nadpisują sobie zrzuty, a nazwa pliku nie mówi, "
+            "czyjej księgi dotyczy. Uzupełnij NIP przed pierwszą kopią zapasową."
+        ) from blad
+
+
+def zrob_snapshot(cfg: Konfiguracja, sciezka_bazy: Path | None = None) -> Path:
+    """Robi bezpieczny zrzut bazy `VACUUM INTO` — działa nawet przy
+    otwartym połączeniu, nie blokuje programu. Zwraca ścieżkę zrzutu.
+
+    Zrzut ląduje w katalogu lokalnym z config.toml (`dane/backup/`,
+    poza gitem i — świadomie — poza katalogiem synchronizowanym przez
+    klienta chmury), NIGDY bezpośrednio w katalogu celu backupu.
+
+    `katalog_zrzutow_lokalny(cfg)` woła się PIERWSZA instrukcją funkcji,
+    PRZED `cfg.sciezka("baza_danych")` i przed jakimkolwiek dotknięciem
+    dysku (`mkdir`) czy bazy (`sqlite3.connect`) — odmowa musi paść zanim
+    cokolwiek spróbuje się zapisać, nie w trakcie."""
+    podkatalog = katalog_zrzutow_lokalny(cfg)
+    zrodlo = sciezka_bazy or cfg.sciezka("baza_danych")
+    katalog_zrzutow = cfg.katalog_glowny / podkatalog
+    katalog_zrzutow.mkdir(parents=True, exist_ok=True)
+
+    nip = segment_podmiotu(cfg)
+    znacznik = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    cel = katalog_zrzutow / f"eliczydlo-{nip}-{znacznik}.db"
+    # Znacznik ma rozdzielczość sekundy, a `VACUUM INTO` ODMAWIA zapisu do
+    # istniejącego pliku. Dwa zrzuty w tej samej sekundzie to nie teoria:
+    # dokładnie tak wychodzi `backup zrzut` wywołany tuż przed `backup
+    # sprawdz`. Zmierzone — pierwsza wersja tej ścieżki wywracała się na
+    # `output file already exists`.
+    numer = 2
+    while cel.exists():
+        cel = katalog_zrzutow / f"eliczydlo-{nip}-{znacznik}-{numer}.db"
+        numer += 1
+
+    conn = sqlite3.connect(zrodlo)
+    try:
+        conn.execute(f"VACUUM INTO '{cel.as_posix()}'")
+    finally:
+        conn.close()
+    return cel
+
+
+def _rclone_exe(cfg: Konfiguracja) -> str:
+    exe: str = cfg.dane_surowe.get("backup", {}).get("rclone_exe", "rclone")
+    return exe
+
+
+def _rclone_remote_crypt(cfg: Konfiguracja) -> str | None:
+    remote: str | None = cfg.dane_surowe.get("backup", {}).get("rclone_remote_crypt")
+    return remote
+
+
+def _rclone_uruchom(cfg: Konfiguracja, argumenty: list[str]) -> subprocess.CompletedProcess[str]:
+    exe = _rclone_exe(cfg)
+    try:
+        return subprocess.run(
+            [exe, *argumenty],
+            capture_output=True,
+            text=True,
+            timeout=_RCLONE_TIMEOUT_S,
+        )
+    except FileNotFoundError as exc:
+        raise BackupError(
+            f"Nie znaleziono programu rclone ('{exe}') — sprawdź "
+            "'rclone_exe' w config.toml [backup] albo czy rclone jest w PATH."
+        ) from exc
+    except subprocess.TimeoutExpired as exc:
+        # Do dziś ten wyjątek szedł SUROWY, obok `BackupError` — czyli
+        # awaria łącza wychodziła z modułu backupu jako wyjątek
+        # `subprocess`, którego żaden wołający nie spodziewa się łapać.
+        # Na ekranie kończyło się to oknem błędu z nazwą klasy z biblioteki
+        # standardowej: komunikatem o programie, nie o sieci.
+        raise CelNiedostepnyError(
+            f"rclone nie odpowiedział w ciągu {_RCLONE_TIMEOUT_S} s "
+            f"(polecenie: {' '.join(argumenty[:1])}) — zdalny cel backupu jest "
+            "nieosiągalny albo łącze jest zerwane."
+        ) from exc
+
+
+def _blad_rclone(kod: int, komunikat: str) -> BackupError:
+    """Wybiera KLASĘ wyjątku po kodzie wyjścia rclone — treść komunikatu
+    zostaje ta sama, żeby zmiana była czysto typowa i nie ruszała ani
+    jednego zdania, które właściciel już zna z ekranu."""
+    if kod == _RCLONE_KOD_BLAD_PRZEJSCIOWY:
+        return CelNiedostepnyError(komunikat)
+    return BackupError(komunikat)
+
+
+def _rclone_remotes(cfg: Konfiguracja) -> set[str]:
+    """Nazwy remote'ów skonfigurowanych w rclone.conf (bez końcowego ':')."""
+    wynik = _rclone_uruchom(cfg, ["listremotes"])
+    if wynik.returncode != 0:
+        raise _blad_rclone(
+            wynik.returncode,
+            f"rclone listremotes nie powiodło się (kod {wynik.returncode}): "
+            f"{wynik.stderr.strip()}",
+        )
+    return {
+        linia.strip().rstrip(":")
+        for linia in wynik.stdout.splitlines()
+        if linia.strip()
+    }
+
+
+def _upewnij_remote_crypt_gotowy(cfg: Konfiguracja) -> str:
+    """Sprawdza, że remote rclone typu crypt istnieje. Rzuca `BackupError`
+    z instrukcją, jeśli nie — wysyłka niezaszyfrowanych danych finansowych
+    do chmury nigdy nie jest opcją domyślną (zasada 2 modułu)."""
+    remote = _rclone_remote_crypt(cfg)
+    if not remote:
+        raise BackupError(
+            "Brak 'rclone_remote_crypt' w config.toml [backup] — backup "
+            "wymaga szyfrowania po stronie klienta i nie "
+            "wiadomo, jakiego remote'u crypt użyć."
+        )
+    if remote not in _rclone_remotes(cfg):
+        raise BackupError(
+            f"Remote rclone '{remote}' (typ crypt) nie jest skonfigurowany — "
+            "wysyłka wstrzymana, bo backup MUSI być szyfrowany po stronie "
+            "klienta przed wysłaniem do chmury (zasada 2). "
+            "Uruchom JEDNORAZOWO, ręcznie, w terminalu na tej maszynie "
+            "polecenie „rclone config” i utwórz nim nowy remote typu crypt — "
+            "krok po kroku opisuje to dokumentacja backupu, rozdział "
+            "„Konfiguracja crypt”. Hasło crypt wpisujesz tam interaktywnie — "
+            "nigdy w pliku, nigdy w tym programie, nigdy w transkrypcie."
+        )
+    return remote
+
+
+def _rclone_wyslij_i_zweryfikuj(
+    cfg: Konfiguracja,
+    lokalny_katalog: Path,
+    zdalna_sciezka: str,
+    include: str | None = None,
+) -> None:
+    """Kopiuje `lokalny_katalog` (opcjonalnie tylko plik `include`) do
+    `zdalna_sciezka` przez `rclone copy`, po czym weryfikuje wynik
+    `rclone check`. Niezgodność albo błąd rclone = `BackupError` — cicha
+    "wysyłka" bez weryfikacji nie jest backupem."""
+    filtr = ["--include", include] if include else []
+
+    kopiuj = _rclone_uruchom(
+        cfg, ["copy", str(lokalny_katalog), zdalna_sciezka, *filtr]
+    )
+    if kopiuj.returncode != 0:
+        raise _blad_rclone(
+            kopiuj.returncode,
+            f"rclone copy do '{zdalna_sciezka}' nie powiodło się "
+            f"(kod {kopiuj.returncode}): {kopiuj.stderr.strip()}",
+        )
+
+    # `--one-way`: sprawdza, że każdy plik lokalny jest w celu i się
+    # zgadza, ale NIE zgłasza plików, które są tylko w celu. Kopia
+    # zapasowa ma zatrzymać plik usunięty lokalnie;
+    # bez tej flagi jeden skasowany
+    # skan w 20_BIEZACE czerwieniłby każdy kolejny `backup pliki`.
+    sprawdz = _rclone_uruchom(
+        cfg, ["check", "--one-way", str(lokalny_katalog), zdalna_sciezka, *filtr]
+    )
+    if sprawdz.returncode == _RCLONE_KOD_BLAD_PRZEJSCIOWY:
+        # Osobne zdanie, nie tylko osobna klasa: kod 5 znaczy, że
+        # weryfikacja NIE DOSZŁA DO SKUTKU, a nie że wykryła różnicę
+        # (różnicę rclone zgłasza kodem 1). Powiedzenie właścicielowi
+        # „wykrył niezgodność", gdy prawdą jest „nie dało się sprawdzić",
+        # kazałoby mu podejrzewać kopię, która może być całkiem dobra —
+        # i odwrotnie: uspokojenie go byłoby policzeniem warunku
+        # niepotwierdzonego jako spełniony. Oba wnioski są fałszywe, więc
+        # zdanie mówi dokładnie tyle, ile wiadomo.
+        raise CelNiedostepnyError(
+            f"rclone check dla '{zdalna_sciezka}' nie doszedł do skutku "
+            f"(kod {sprawdz.returncode}, błąd przejściowy) — kopia mogła zostać "
+            "wysłana, ale NIE jest zweryfikowana: "
+            f"{sprawdz.stderr.strip() or sprawdz.stdout.strip()}"
+        )
+    if sprawdz.returncode != 0:
+        raise BackupError(
+            f"rclone check dla '{zdalna_sciezka}' wykrył niezgodność "
+            f"(kod {sprawdz.returncode}) — backup NIE jest zweryfikowany: "
+            f"{sprawdz.stderr.strip() or sprawdz.stdout.strip()}"
+        )
+
+
+def wyslij_do_celow(
+    cfg: Konfiguracja,
+    zrzut: Path,
+    katalog_eksportu: Path | None = None,
+) -> list[str]:
+    """Wysyła zrzut bazy (`zrzut`), eksporty tekstowe (`dane/eksport/`
+    domyślnie) i kopie załączników (`dane/zalaczniki/`, gdy są) do aktywnych celów z config.toml przez rclone, z
+    weryfikacją `rclone check` po każdej wysyłce.
+
+    Cel z `szyfrowanie_wymagane = true` (domyślne i jedyne obsługiwane
+    ustawienie na razie) odmawia wysyłki, dopóki remote rclone typu
+    crypt nie jest skonfigurowany — patrz `_upewnij_remote_crypt_gotowy`.
+
+    Ścieżka zdalna niesie segment podmiotu: `{cel}/{NIP}/db` i
+    `{cel}/{NIP}/eksport`. Wariant „osobny remote crypt
+    na podmiot" został odrzucony: hasło crypt nie przechodzi przez ten
+    program (zasada 2 modułu), więc kosztowałby właściciela drugie ręczne
+    `rclone config` przy każdym nowym podmiocie, a segment daje tę samą
+    rozłączność katalogów przy jednej konfiguracji rclone.
+
+    Zwraca listę zdalnych ścieżek, do których faktycznie coś wysłano.
+    """
+    eksport = katalog_eksportu or cfg.sciezka("eksport")
+    wyslane: list[str] = []
+
+    for cel in cele_backupu(cfg):
+        if not cel.aktywny:
+            continue
+        if cel.szyfrowanie_wymagane:
+            _upewnij_remote_crypt_gotowy(cfg)
+
+        root = cel.sciezka.rstrip("/")
+        # Segment podmiotu MIĘDZY korzeniem celu a `db`/`eksport`:
+        # `[[backup.cele]] sciezka` kopiuje się razem z resztą config.toml,
+        # więc bez tego dwa podmioty piszą w jeden katalog. `rclone check`
+        # niżej dostaje tę samą ścieżkę, więc weryfikacja też jest per
+        # podmiot — inaczej drugi podmiot zbierałby niezgodności, których
+        # nie spowodował.
+        gniazdo = f"{root}/{segment_podmiotu(cfg)}"
+
+        _rclone_wyslij_i_zweryfikuj(
+            cfg, zrzut.parent, f"{gniazdo}/db", include=zrzut.name
+        )
+        wyslane.append(f"{gniazdo}/db/{zrzut.name}")
+
+        if eksport.is_dir() and any(eksport.iterdir()):
+            _rclone_wyslij_i_zweryfikuj(cfg, eksport, f"{gniazdo}/eksport")
+            wyslane.append(f"{gniazdo}/eksport")
+
+        # Pliki, na które wskazują wiersze zrzutu (potwierdzenia przelewów,
+        # skany umów i polis): zrzut bez nich odtworzyłby bazę wskazującą
+        # dokumenty, których nie ma. Katalog nie istnieje, dopóki nikt nie
+        # przyjął pliku — wtedy nie ma czego wysyłać.
+        zalaczniki = cfg.katalog_zalacznikow
+        if zalaczniki.is_dir() and any(zalaczniki.iterdir()):
+            _rclone_wyslij_i_zweryfikuj(cfg, zalaczniki, f"{gniazdo}/zalaczniki")
+            wyslane.append(f"{gniazdo}/zalaczniki")
+
+    return wyslane
+
+
+@dataclass(frozen=True)
+class WynikProbnegoOdtworzenia:
+    """Co wyszło z próbnego odtworzenia zrzutu na czystym katalogu."""
+
+    sciezka_zrzutu: Path
+    katalog_probny: Path
+    integralnosc: str
+    migracje: int
+    liczby_wierszy: dict[str, int]
+    rozbieznosci: tuple[str, ...]
+    #: Migracje ZASTOSOWANE w zrzucie, których TA instalacja programu nie
+    #: zna (— patrz `probne_odtworzenie` niżej). Puste = zrzut nie
+    #: wyprzedza tej instalacji. Niepuste = zrzut jest NOWSZY niż program,
+    #: który go właśnie sprawdził — dokładnie ten sygnał, który `db.
+    #: zapewnij_baze_nie_wyprzedzila_programu` rzuciłby po
+    #: odtworzeniu, tyle że ZANIM ktokolwiek zdążył `copy` na żywą bazę,
+    #: nie po.
+    migracje_nieznane_tej_instalacji: tuple[str, ...] = ()
+
+    @property
+    def udane(self) -> bool:
+        return self.integralnosc == "ok" and not self.rozbieznosci
+
+    @property
+    def zrzut_nowszy_niz_program(self) -> bool:
+        """Ten zrzut niesie migracje, których plików nie ma w `core/
+        migrations/` TEJ instalacji — otwarcie go tą wersją programu (nie
+        próbne odtworzenie do osobnego katalogu, tylko podmiana żywej
+        bazy) skończyłoby się odmową. Niezależne od `udane`: zrzut
+        potrafi być jednocześnie w pełni odtwarzalny (integralny, z
+        kompletem wierszy) I nowszy niż ta instalacja — to dwa różne
+        fakty, nie jeden."""
+        return bool(self.migracje_nieznane_tej_instalacji)
+
+    @property
+    def komunikat(self) -> str:
+        ostrzezenie_wersji = ""
+        if self.zrzut_nowszy_niz_program:
+            ostrzezenie_wersji = (
+                "\nUWAGA — TEN ZRZUT JEST NOWSZY NIŻ TA INSTALACJA PROGRAMU: "
+                f"{len(self.migracje_nieznane_tej_instalacji)} zastosowanych "
+                "migracji nie ma wśród migracji, które zna ta wersja:\n"
+                + "".join(f"  * {m}\n" for m in self.migracje_nieznane_tej_instalacji)
+                + "Odtworzenie GO NA ŻYWO (podmiana żywej bazy tym plikiem) tą "
+                "instalacją zakończy się odmową otwarcia — zainstaluj najpierw "
+                "wersję programu zawierającą migracje wypisane wyżej. To "
+                "sprawdzenie mówi to PRZED odtworzeniem, właśnie po to, żeby "
+                "nie trzeba było się tego dowiadywać PO, na podmienionej już "
+                "bazie.\n"
+            )
+        if self.udane:
+            return (
+                f"Zrzut {self.sciezka_zrzutu.name} odtworzony poprawnie.\n"
+                f"  integralność SQLite: {self.integralnosc}\n"
+                f"  zastosowanych migracji: {self.migracje}\n"
+                + "".join(
+                    f"  {tabela}: {ile} wierszy\n"
+                    for tabela, ile in sorted(self.liczby_wierszy.items())
+                )
+                + "Backup jest odtwarzalny — sprawdzone, nie założone."
+                + ostrzezenie_wersji
+            )
+        return (
+            f"PRÓBNE ODTWORZENIE NIEUDANE dla zrzutu {self.sciezka_zrzutu.name}.\n"
+            f"  integralność SQLite: {self.integralnosc}\n"
+            + "".join(f"  ROZBIEŻNOŚĆ: {r}\n" for r in self.rozbieznosci)
+            + "Ten zrzut NIE nadaje się do odtworzenia księgi. Zrób nowy "
+            "(`backup zrzut`) i powtórz sprawdzenie; jeżeli powtórzy się na "
+            "nowym zrzucie, problem jest w bazie źródłowej, nie w kopii."
+            + ostrzezenie_wersji
+        )
+
+
+#: Tabele porównywane po liczbie wierszy między bazą źródłową a
+#: odtworzonym zrzutem. Nie wszystkie — te, których pusty stan po
+#: odtworzeniu znaczyłby utratę księgi, a nie utratę danych roboczych.
+_TABELE_KONTROLNE = (
+    "kpir_wpis",
+    "faktura_sprzedazy",
+    "faktura_zakupu",
+    "rejestr_vat_sprzedaz",
+    "rejestr_vat_zakup",
+    "srodek_trwaly",
+    "wplata",
+    "zamkniecie_miesiaca",
+)
+
+
+def _podmiot_zrzutu(conn: sqlite3.Connection) -> str:
+    """`entity_id` właściciela zapisany w zrzucie (migracja 0016), albo
+    `""`, gdy zrzut jest sprzed tabeli `podmiot` lub sprzed pierwszego
+    `zapewnij_podmiot`.
+
+    Osobne zapytanie o `sqlite_master` zamiast `try/except
+    OperationalError`, bo `probne_odtworzenie` wyżej łapie
+    `sqlite3.DatabaseError` (nadklasa `OperationalError`) jako „plik nie
+    otwiera się jako baza" — brak jednej tabeli zameldowałby się wtedy
+    jako uszkodzony zrzut, czyli fakt zupełnie inny od prawdziwego."""
+    istnieje = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'podmiot'"
+    ).fetchone()
+    if not istnieje:
+        return ""
+    wiersz = conn.execute("SELECT entity_id FROM podmiot WHERE id = 1").fetchone()
+    return "" if wiersz is None else str(wiersz[0])
+
+
+def _policz_wiersze(conn: sqlite3.Connection) -> dict[str, int]:
+    istniejace = {
+        w[0]
+        for w in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+    }
+    return {
+        tabela: conn.execute(f"SELECT count(*) FROM {tabela}").fetchone()[0]
+        for tabela in _TABELE_KONTROLNE
+        if tabela in istniejace
+    }
+
+
+def probne_odtworzenie(
+    cfg: Konfiguracja,
+    sciezka_zrzutu: Path,
+    katalog_probny: Path,
+    sciezka_bazy: Path | None = None,
+    *,
+    katalog_migracji_znanych: Path = core_db.MIGRACJE_DIR,
+) -> WynikProbnegoOdtworzenia:
+    """Odtwarza zrzut na CZYSTYM katalogu i sprawdza, czy da się z niego
+    czytać księgę.
+
+    Powód istnienia jest jeden: backup, którego nikt nigdy nie odtworzył,
+    nie jest backupem, tylko plikiem o uspokajającej nazwie. `rclone
+    check` po wysyłce dowodzi, że bajty doszły — nie dowodzi, że plik da
+    się otworzyć jako baza i że są w nim wpisy księgi.
+
+    Katalog próbny musi być pusty albo nie istnieć. Odtwarzanie do
+    katalogu z danymi byłoby operacją nieodwracalną, a to jest ćwiczenie,
+    nie awaria.
+
+    Porównanie z bazą źródłową jest po liczbie wierszy, ale rozstrzyga
+    wyłącznie ZERO: tabela pusta w zrzucie, gdy w bazie coś jest, znaczy
+    księgę nie do odtworzenia. Mniejsza liczba wierszy nie jest błędem —
+    zrzut powstaje na żywej bazie i od tego czasu mogły dojść nowe wpisy.
+    Próba pilnowania równości kończyłaby się alarmem przy każdej
+    pracującej firmie, czyli alarmem, który się wyłącza.
+
+: obok integralności i wierszy, wynik niesie też `migracje_
+    nieznane_tej_instalacji` — migracje zastosowane w zrzucie, których
+    plików nie ma w `core.db.MIGRACJE_DIR` TEJ instalacji programu.
+    Niepusty zbiór znaczy: ten zrzut jest NOWSZY niż program, który go
+    sprawdza — dokładnie ten sam sygnał, na którym stoi (`db.
+    zapewnij_baze_nie_wyprzedzila_programu`), tylko przeczytany TU,
+    PRZED odtworzeniem na żywo, zamiast PO nim, kiedy poprzedniej bazy
+    może już nie być. Ten check nie podmienia niczego i nie woła —
+    to wciąż ta sama, próbna operacja na osobnym pliku.
+
+    `katalog_migracji_znanych` (domyślnie `core.db.MIGRACJE_DIR`, czyli
+    naprawdę zainstalowane migracje TEJ instalacji) jest wstrzykiwany
+    parametrem z tego samego powodu co `sprawdz_crypt` w `uslugi.backup
+    .stan_kopii` i `zapytaj_system` w `uslugi.harmonogram.stan_automatu`:
+    testy mają móc symulować „starszą instalację" katalogiem z podzbiorem
+    plików, bez dotykania prawdziwego `core/migrations/`."""
+    if katalog_probny.exists() and any(katalog_probny.iterdir()):
+        raise BackupError(
+            f"Katalog próbny {katalog_probny} nie jest pusty. Odtworzenie do "
+            "katalogu z danymi mogłoby je nadpisać — wskaż pusty katalog."
+        )
+    katalog_probny.mkdir(parents=True, exist_ok=True)
+
+    cel = katalog_probny / "eliczydlo-odtworzona.db"
+    shutil.copy2(sciezka_zrzutu, cel)
+
+    # Zrzut ucięty w pół albo z uszkodzonym nagłówkiem nie zwraca złego
+    # wyniku `integrity_check` — SQLite podnosi wtedy wyjątek już przy
+    # odczycie. To jest DOKŁADNIE przypadek, dla którego ten mechanizm
+    # istnieje, więc ma się kończyć raportem, a nie wywróceniem programu
+    # sprawdzającego backup.
+    odtworzona = sqlite3.connect(cel)
+    try:
+        integralnosc = odtworzona.execute("PRAGMA integrity_check").fetchone()[0]
+        zastosowane_w_zrzucie = {
+            r[0] for r in odtworzona.execute("SELECT wersja FROM schema_migrations")
+        }
+        migracje = len(zastosowane_w_zrzucie)
+        liczby = _policz_wiersze(odtworzona)
+        podmiot_zrzutu = _podmiot_zrzutu(odtworzona)
+    except sqlite3.DatabaseError as blad:
+        integralnosc = f"plik nie otwiera się jako baza SQLite: {blad}"
+        zastosowane_w_zrzucie = set()
+        migracje = 0
+        liczby = {}
+        podmiot_zrzutu = ""
+    finally:
+        odtworzona.close()
+
+    #: te same nazwy migracji, ten sam katalog (`core.db.MIGRACJE_DIR`),
+    # które (`db.zapewnij_baze_nie_wyprzedzila_programu`) już uznał za
+    # jedyny wiarygodny znacznik „czym to jest policzone" — `__version__`
+    # (`eliczydlo/__init__.py`) NIE nadaje się do tego porównania: to
+    # ręcznie wpisany napis, niepodbijany od commitu szkieletu 
+    # dziś wciąż "0.1.0" mimo 31 zastosowanych migracji (zmierzone `git
+    # log`, nie założone). Migracje na dysku tej instalacji, nie ta stała,
+    # są prawdą o tym, co program NAPRAWDĘ zna.
+    znane_tej_instalacji = {
+        plik.stem for plik in core_db.dostepne_migracje(katalog_migracji_znanych)
+    }
+    migracje_nieznane_tej_instalacji = tuple(
+        sorted(zastosowane_w_zrzucie - znane_tej_instalacji)
+    )
+
+    zrodlo = sciezka_bazy or cfg.sciezka("baza_danych")
+    rozbieznosci: list[str] = []
+
+    # Zrzut CUDZEGO podmiotu: przy wspólnym celu w chmurze i przy
+    # wspólnym katalogu zrzutów pomyłka o jeden plik jest tania do
+    # popełnienia, a jej skutkiem byłoby odtworzenie księgi innej firmy.
+    # `podmiot` w zrzucie to ten sam znacznik, na którym stoi odmowa
+    # otwarcia cudzej bazy (`core.podmiot.wymagaj_zgodny`) — tu czytany
+    # PRZED odtworzeniem na żywo, nie po. Zrzut bez wiersza `podmiot`
+    # (baza sprzed pierwszego `zapewnij_podmiot`) nie jest rozbieżnością:
+    # nie ma z czym porównywać, a to inny fakt niż „należy do kogoś innego".
+    moj_podmiot = segment_podmiotu(cfg)
+    if podmiot_zrzutu and podmiot_zrzutu != moj_podmiot:
+        rozbieznosci.append(
+            f"ten zrzut należy do podmiotu {podmiot_zrzutu}, a config.toml "
+            f"opisuje podmiot {moj_podmiot} — to kopia CUDZEJ księgi"
+        )
+
+    if Path(zrodlo).exists():
+        polaczenie_zrodla = sqlite3.connect(zrodlo)
+        try:
+            liczby_zrodla = _policz_wiersze(polaczenie_zrodla)
+        finally:
+            polaczenie_zrodla.close()
+        for tabela, ile_zrodlo in liczby_zrodla.items():
+            ile_kopia = liczby.get(tabela, 0)
+            if ile_zrodlo > 0 and ile_kopia == 0:
+                rozbieznosci.append(
+                    f"{tabela}: w bazie {ile_zrodlo} wierszy, w odtworzonym "
+                    f"zrzucie ANI JEDNEGO"
+                )
+
+    return WynikProbnegoOdtworzenia(
+        sciezka_zrzutu=sciezka_zrzutu,
+        katalog_probny=katalog_probny,
+        integralnosc=integralnosc,
+        migracje=migracje,
+        liczby_wierszy=liczby,
+        rozbieznosci=tuple(rozbieznosci),
+        migracje_nieznane_tej_instalacji=migracje_nieznane_tej_instalacji,
+    )

@@ -1,0 +1,71 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import tabela, wybor_roku, wybor_segmentow, zakladki with context %}
+{% block tytul %}Faktury zakupu {{ rok }}{% endblock %}
+{% block podtytul %}<p class="podtytul">Faktur w roku: <span id="liczba">{{ liczba }}</span>. Numer faktury prowadzi do szczegółów: księgowanie, pominięcie i plik XML.</p>{% endblock %}
+{% block tresc %}
+<section>
+  <div class="pasek-filtrow">
+    {{ zakladki(zakladki_miesiecy, "Miesiąc") }}
+    {{ wybor_roku(rok, lata) }}
+  </div>
+  {{ tabela(kolumny, wiersze, pusty, "faktury") }}
+</section>
+
+{% if tor_kpir %}
+<section>
+  <h2>Dodaj fakturę zagraniczną (poza KSeF)</h2>
+  <p>Import usług od zagranicznego usługodawcy: koszt w KPiR w złotych po kursie NBP, podatek należny i naliczony (23%) w rejestrze VAT i JPK_V7M. Data zapłaty musi być równa dacie wystawienia. Żadne pole nie ma wartości domyślnej poza kolumną kosztu.</p>
+  <form method="post" action="/faktury-zakup/zagraniczna" hx-post="/faktury-zakup/zagraniczna" hx-target="#wynik-zagraniczna">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_zagraniczna }}">
+    <label for="z_numer">Numer faktury</label>
+    <input type="text" id="z_numer" name="numer_faktury" required>
+    <label for="z_dostawca">Usługodawca</label>
+    <input type="text" id="z_dostawca" name="nazwa_dostawcy" required>
+    <label for="z_kraj">Kraj (kod, np. IE, US)</label>
+    <input type="text" id="z_kraj" name="kraj_dostawcy" required>
+    <label for="z_nr_vat">Numer VAT usługodawcy</label>
+    <input type="text" id="z_nr_vat" name="nr_vat_dostawcy" placeholder="np. IE1234567T" required>
+    <label for="z_wystawienia">Data wystawienia</label>
+    <input type="date" id="z_wystawienia" name="data_wystawienia" required>
+    <label for="z_zaplaty">Data zapłaty</label>
+    <input type="date" id="z_zaplaty" name="data_zaplaty" required>
+    <label for="z_waluta">Waluta</label>
+    <input type="text" id="z_waluta" name="waluta" placeholder="EUR, USD, PLN" required>
+    <label for="z_netto">Netto w walucie faktury</label>
+    <input type="text" id="z_netto" name="kwota_netto" inputmode="decimal" required>
+    <label for="z_vat">Polski VAT z faktury (opcjonalnie)</label>
+    <input type="text" id="z_vat" name="kwota_vat" inputmode="decimal">
+    <label for="z_kurs">Kurs NBP (puste dla PLN)</label>
+    <input type="text" id="z_kurs" name="kurs_nbp" inputmode="decimal" placeholder="np. 4,3100">
+    <label for="z_tabela">Numer tabeli NBP</label>
+    <input type="text" id="z_tabela" name="tabela_nbp" placeholder="np. 123/A/NBP/2026">
+    <label for="z_vat_koszty">Wliczyć obcy VAT do kosztów (tylko gdy podano polski VAT)</label>
+    <select id="z_vat_koszty" name="vat_do_kosztow">
+      <option value="" selected>— wybierz —</option>
+      <option value="tak">Tak</option>
+      <option value="nie">Nie</option>
+    </select>
+    {{ wybor_segmentow("kolumna_kosztu", "Kolumna kosztu", kolumny_kosztu, "15") }}
+    <label for="z_opis">Opis (opcjonalnie)</label>
+    <input type="text" id="z_opis" name="opis">
+    <button type="submit">Dodaj i zaksięguj</button>
+  </form>
+  <div id="wynik-zagraniczna" aria-live="polite"></div>
+</section>
+{% endif %}
+
+<section>
+  <div class="karta-naglowek"><h2>Pobierz z KSeF</h2><span class="plakietka plakietka-neutralny">Środowisko: <strong id="pull-srodowisko">{{ srodowisko }}</strong></span></div>
+  <p>Pobieranie idzie przez worker (strona nie ma łączności z KSeF); wynik pojawi się poniżej.</p>
+  <form method="post" action="/faktury-zakup/pobierz" hx-post="/faktury-zakup/pobierz" hx-target="#zadanie-pull">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_pull }}">
+    <label for="od_daty">Data początkowa (opcjonalnie)</label>
+    <input type="date" id="od_daty" name="od_daty">
+    <details class="dlaczego"><summary>Co to znaczy, gdy zostawię puste?</summary><p>Bez daty pobieranie zaczyna się od punktu ciągłości zapamiętanego po poprzednim pobraniu (albo od początku działalności, jeśli to pierwsze pobranie).</p></details>
+    <button type="submit">Pobierz z KSeF</button>
+  </form>
+  <div id="zadanie-pull" aria-live="polite"></div>
+</section>
+{% endblock %}

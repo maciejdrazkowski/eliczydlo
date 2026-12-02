@@ -1,0 +1,250 @@
+"""ODBIÓR SPÓŁKI PRZEZ OKNO — ta sama baza, którą przeszedł wiersz poleceń.
+
+Mierzy to,  
+czego nie pokrywa NA PRZEBIEGU przez wejście
+właściciela.
+
+## Dlaczego osobny plik, a nie kolejne testy obok tamtych
+
+Przebieg przez wiersz poleceń (`test_odbior_spolki_end_to_end.py`) jest
+offline i trwa kilkanaście sekund; przebieg przez okno podnosi Qt, wątek
+bazy i pętlę zdarzeń. Zlepienie ich w jeden plik kazałoby każdemu
+biegowi tamtych asercji płacić za start okna — a rozdzielenie kosztuje
+tylko jedno: bazę trzeba zbudować drugi raz.
+
+I to jest dokładnie ta cena, której NIE zapłacono: baza budowana jest tą
+samą funkcją (`zbuduj_spolke_przez_wiersz_polecen`), tymi samymi
+poleceniami, w tej samej kolejności. Gdyby okno dostało bazę zbudowaną
+własnym kodem testu, dowodziłoby, że działa na bazie zrobionej pod okno
+— a pytanie odbioru brzmi, czy okno widzi to samo, co zobaczył wiersz
+poleceń.
+
+## Co jest tu dowodem
+
+Reguła twarda 3: `zapadka_okien_bledu` (ZERO okien komunikatu) i treść
+odczytana z widgetów, a nie z usługi wołanej obok okna. Reguła twarda 4:
+okno woła `gui.polecenia`, czyli te same funkcje `uslugi/**`, co
+polecenia — więc terminy Pulpitu porównane są z terminami, które
+wypisała Skrzynka W WIERSZU POLECEŃ. Rozjazd między nimi jest gorszy niż
+brak jednego z ekranów: właściciel dostaje dwie odpowiedzi na jedno
+pytanie i nie ma jak rozstrzygnąć, która jest prawdziwa.
+
+MUTACJA-DOWOD (cele, każdy do zmierzenia osobno):
+  1. `gui/screens/wyliczenia_miesiaca.py::_pokaz_wyliczenia` —
+     przywrócenie rozpakowania trzech pozycji z dwuelementowej krotki
+     spółki (`pit, skladka, vat = wyliczenia.pozycje`) czerwieni
+     `test_okno_spolki_po_obiegu_pokazuje_zaliczke_cit_bez_okna_bledu`.
+  2. `gui/screens/pulpit.py::pokaz_dane` — zaszycie napisu „Miesiące bez
+     wpisów" zamiast rozgałęzienia czerwieni
+     `test_pulpit_spolki_po_obiegu_nazywa_ksiege_i_widzi_miesiac_z_dekretem`.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
+pytestmark = pytest.mark.gui
+
+import re
+from datetime import date
+
+import pytest
+
+from eliczydlo.core import config as core_config
+from eliczydlo.gui import polecenia
+from eliczydlo.gui.okno_glowne import OknoGlowne
+from eliczydlo.gui.screens.pulpit import EkranPulpit
+from eliczydlo.gui.screens.wyliczenia_miesiaca import EkranWyliczeniaMiesiaca
+from eliczydlo.gui.stan_aplikacji import StanAplikacji
+from eliczydlo.gui.watek_bazy import KontekstPowloki, WatekBazy
+from tests.test_odbior_spolki_end_to_end import (
+    PrzebiegCli,
+    zbuduj_spolke_przez_wiersz_polecen,
+)
+
+
+@pytest.fixture(scope="module")
+def spolka_po_obiegu(tmp_path_factory: pytest.TempPathFactory) -> PrzebiegCli:
+    """Baza odbiorcza zbudowana TYMI SAMYMI poleceniami, co w przebiegu
+    przez wiersz poleceń — jedna na cały moduł, bo żaden test tutaj jej
+    nie zmienia."""
+    return zbuduj_spolke_przez_wiersz_polecen(tmp_path_factory.mktemp("odbior-okno"))
+
+
+def _watek(przebieg: PrzebiegCli) -> WatekBazy:
+    cfg = core_config.wczytaj(sciezka_config=przebieg.plik_config)
+    return WatekBazy(cfg, przebieg.sciezka_bazy)
+
+
+def test_okno_spolki_po_obiegu_pokazuje_zaliczke_cit_bez_okna_bledu(
+    qtbot, pomost_zadan, zapadka_okien_bledu, spolka_po_obiegu: PrzebiegCli
+) -> None:
+    """Punkt 5 „Listy dla ": `OknoGlowne(cfg_spolki)` → ekran
+    Wyliczenia z OTWARTYM okresem → „Pokaż".
+
+    Blocker: `_wyliczenia_miesiaca_ksiegi` zwraca
+    spółce DWIE pozycje (CIT, VAT), a ekran rozpakowywał TRZY, więc każde
+    dojście spółki do kroku 4 innego niż „Zablokowane" kończyło się
+    `ValueError` w oknie. Fix rozgałęził `_pokaz_wyliczenia`, a
+    test tamtej gałęzi stoi na bazie MINIMALNEJ (okres, plan kont,
+    kartoteka, jeden dekret ręczny —
+    `test_gui_odmowa_spolki.py::test_okno_spolki_z_okresem_pokazuje_zaliczke_cit_bez_okna_bledu`).
+
+    Tutaj ta sama droga mierzona jest na bazie PO PEŁNYM OBIEGU: z
+    fakturą sprzedaży wystawioną przez `faktury wystaw`, dekretem zakupu,
+    odpisem amortyzacyjnym i domkniętym miesiącem. To jest różnica, którą
+    wnosi: krok 4 liczy się tu z ksiąg, które przeszły cały łańcuch,
+    a nie z jednego dekretu wstawionego pod test."""
+    watek = _watek(spolka_po_obiegu)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    try:
+        cfg = core_config.wczytaj(sciezka_config=spolka_po_obiegu.plik_config)
+        stan = StanAplikacji(
+            rok_domyslny=spolka_po_obiegu.rok, srodowisko_domyslne="test"
+        )
+        okno = OknoGlowne(cfg, watek, stan)
+        qtbot.addWidget(okno)
+        ekran = okno._ekran_wyliczenia_miesiaca
+        assert isinstance(ekran, EkranWyliczeniaMiesiaca)
+
+        ekran._pole_okres.setText(spolka_po_obiegu.okres)
+        # Dwa zlecenia idą po sobie przez jedną, kolejkowaną FIFO obsługę
+        # wątku bazy — czekamy NAZWANE na drugie, żeby asercje nie
+        # czytały ekranu w połowie.
+        with qtbot.waitSignal(
+            pomost_zadan.wynik_gotowy,
+            timeout=10000,
+            check_params_cb=lambda id_p, _w: id_p == "wyliczenia_dane",
+        ):
+            ekran._przycisk_pokaz.click()
+
+        assert not list(zapadka_okien_bledu), (
+            "ekran Wyliczenia spółki po pełnym obiegu ma się policzyć BEZ "
+            f"ani jednego okna komunikatu — zapadka złapała: "
+            f"{list(zapadka_okien_bledu)}"
+        )
+        assert not zapadka_okien_bledu.statyczne, (
+            f"i bez okien statycznych: {zapadka_okien_bledu.statyczne}"
+        )
+
+        wyliczenia = ekran._wyliczenia
+        assert wyliczenia is not None
+        assert [p.nazwa for p in wyliczenia.pozycje] == ["Zaliczka CIT", "VAT"]
+        assert [k.title() for k in ekran._karty[:2]] == ["Zaliczka CIT", "VAT"]
+        assert all(k.isVisibleTo(ekran) for k in ekran._karty[:2])
+        # Trzeci slot SCHOWANY, nie pusty: puste miejsce po składce
+        # zdrowotnej czytałoby się jak „program tego jeszcze nie policzył".
+        assert not ekran._karty[2].isVisibleTo(ekran)
+        assert "Składka zdrowotna" not in [k.title() for k in ekran._karty[:2]]
+
+        nie_dotyczy = ekran._etykieta_nie_dotyczy.text()
+        assert ekran._etykieta_nie_dotyczy.isVisibleTo(ekran)
+        assert "Składka zdrowotna — nie dotyczy spółki z o.o." in nie_dotyczy
+        assert "PIT-36L — nie dotyczy spółki z o.o." in nie_dotyczy
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def _dane_pulpitu(qtbot, pomost_zadan, przebieg: PrzebiegCli):
+    """Dane Pulpitu przez ADAPTER OKNA i wątek bazy, nie przez usługę
+    wołaną wprost — inaczej test omijałby dokładnie tę warstwę, w której
+    mieszkał (`dane_pulpitu` pytające o `rodzaj_ksiegi`
+    configu zamiast o `prowadzi_ksiegi_handlowe`)."""
+    watek = _watek(przebieg)
+    pomost_zadan.sledz(watek)
+    cfg = core_config.wczytaj(sciezka_config=przebieg.plik_config)
+    watek.ustaw_powloke(KontekstPowloki(cfg.firma_nip))
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    try:
+        with pomost_zadan.czekaj_na(qtbot, "pulpit", timeout=10000) as blok:
+            watek.wykonaj("pulpit", polecenia.pobierz_dane_pulpitu, przebieg.rok)
+        _id, dane = blok.args
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+    return dane
+
+
+def test_pulpit_spolki_po_obiegu_nazywa_ksiege_i_widzi_miesiac_z_dekretem(
+    qtbot, pomost_zadan, zapadka_okien_bledu, spolka_po_obiegu: PrzebiegCli
+) -> None:
+    """Punkt 6 „Listy dla ", pierwsza połowa: Pulpit spółki PO obiegu.
+
+    Dwie rzeczy naraz, bo każda z osobna przechodziłaby z błędnego
+    powodu. Nagłówek „Miesiące bez dekretów" mierzony na bazie, w której
+    lista luk jest NIEPUSTA — na pustej liście napis nagłówka nikogo nie
+    myli, bo nie ma nad czym stać. A miesiąc z dekretem sprawdzany jest
+    przez NIEOBECNOŚĆ na liście luk: gdyby `uslugi.pulpit` liczyła
+    spółce miesiące z `kpir_wpis` (tabeli, do której tor ksiąg nie pisze
+    i pisać nie ma), miesiąc pełen dekretów wyszedłby jako luka."""
+    dane = _dane_pulpitu(qtbot, pomost_zadan, spolka_po_obiegu)
+
+    ekran = EkranPulpit()
+    qtbot.addWidget(ekran)
+    ekran.pokaz_dane(dane)
+
+    assert ekran._naglowek_bez_wpisow.text() == "Miesiące bez dekretów"
+    luki = [
+        ekran._lista_luki.item(i).text() for i in range(ekran._lista_luki.count())
+    ]
+    assert luki, (
+        "Pulpit spółki po obiegu ma pokazać niepustą listę luk (miesiące "
+        "roku, w których nie ma dekretu) — inaczej nagłówek nad nią nie "
+        "ma czego nazywać."
+    )
+    assert spolka_po_obiegu.okres not in luki, (
+        f"miesiąc {spolka_po_obiegu.okres} ma dekret faktury sprzedaży, a "
+        f"Pulpit wymienia go wśród miesięcy bez dekretów: {luki}"
+    )
+    assert not list(zapadka_okien_bledu)
+
+
+def test_pulpit_spolki_niesie_te_same_terminy_co_skrzynka_z_wiersza_polecen(
+    qtbot, pomost_zadan, spolka_po_obiegu: PrzebiegCli
+) -> None:
+    """Punkt 6 „Listy dla ", druga połowa: terminy Pulpitu = terminy
+    Skrzynki.
+
+    Porównanie idzie między DWIEMA DROGAMI — Pulpit czytany z widgetu
+    okna, Skrzynka z wydruku `rozliczenie skrzynka` na tej samej bazie —
+    a nie między dwoma wywołaniami tej samej funkcji. To jest reguła
+    twarda 4 zmierzona od strony skutku: obie drogi mają jedno źródło
+    terminów,
+    więc rozjazd jest defektem okna albo powłoki, nie „dwiema
+    interpretacjami".
+
+    Porównywane są DATY, nie napisy: Pulpit pisze je w ISO, Skrzynka w
+    `DD.MM.RRRR`, więc równość napisów nie dałaby się zapisać, a równość
+    długości list przechodziłaby dla dwóch różnych terminów."""
+    dane = _dane_pulpitu(qtbot, pomost_zadan, spolka_po_obiegu)
+
+    ekran = EkranPulpit()
+    qtbot.addWidget(ekran)
+    ekran.pokaz_dane(dane)
+
+    terminy_okna = {
+        date.fromisoformat(
+            ekran._lista_terminy.item(i).text().split(" — ", 1)[0]
+        )
+        for i in range(ekran._lista_terminy.count())
+    }
+    skrzynka = spolka_po_obiegu.ogniwo("rozliczenie skrzynka").wyjscie
+    terminy_skrzynki = {
+        date(int(r), int(m), int(d))
+        for d, m, r in re.findall(
+            r"^    termin:  (\d{2})\.(\d{2})\.(\d{4})\s*$",
+            skrzynka,
+            flags=re.MULTILINE,
+        )
+    }
+
+    assert terminy_okna, "Pulpit spółki w oknie nie pokazał ani jednego terminu"
+    assert terminy_okna == terminy_skrzynki, (
+        "Pulpit w oknie i Skrzynka w wierszu poleceń pokazują RÓŻNE terminy "
+        f"— okno {sorted(terminy_okna)}, Skrzynka {sorted(terminy_skrzynki)}"
+    )

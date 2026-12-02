@@ -1,0 +1,1231 @@
+"""Skrzynka pracy: WYLICZANA lista tego, co czeka na użytkownika.
+
+## Kolejka WYJĄTKÓW, nie kolejka zadań
+
+Zawężenie jest wiążące i jest najważniejszą decyzją tego pliku.
+Kontrakt ekranu
+mówi to samo: *„dla jednej osoby bez pracowników kolejka zadań
+zespołu jest ceremonią, ale kolejka WYJĄTKÓW WYMAGAJĄCYCH DECYZJI ma
+sens"*, a zawężenie „ma być utrwalone w kontrakcie ekranu, żeby nie
+wróciło szersze przy budowie". Utrwalenie jest tutaj, w kodzie: pozycja
+wchodzi do skrzynki wtedy i tylko wtedy, gdy program CZEGOŚ NIE WIE albo
+CZEGOŚ ODMAWIA i potrzebuje człowieka. Rzecz, którą program umie zrobić
+sam, nie jest pozycją skrzynki — jest jego robotą.
+
+## Czysta funkcja stanu bazy
+
+`skrzynka_pracy` niczego nie zapisuje i nie ma własnej tabeli. Nie ma
+w szczególności stanu „przeczytane"/„nowe", mimo że makieta rysuje
+zakładkę `Nowe` i kropkę przy pozycji: taki stan wymagałby TABELI, a
+tabeli nikt nie zamówił — ani plan, ani rewizja, ani decyzja
+właściciela. Wpis „widziałem to zadanie" nie jest zdarzeniem księgowym i
+nie ma prawa powstać jako produkt uboczny otwarcia ekranu (ten sam powód,
+dla którego `uslugi.diagnostyka` nic nie mutuje). Kategorie skrzynki są
+więc czterema z pięciu zakładek makiety — bez `Nowe`.
+
+Skutek uboczny jest zamierzony: dwa wywołania na niezmienionej bazie
+zwracają wynik identyczny co do porządku i treści, a pozycja znika
+dokładnie wtedy, gdy stan, który ją powołał, przestaje istnieć. Nie ma
+czego „odhaczać" i nie ma jak zgubić pozycji przez przypadkowe
+odhaczenie.
+
+## Skąd biorą się pozycje
+
+Siedem źródeł, każde już istniejące — ten moduł niczego nie liczy sam,
+tylko AGREGUJE (wzorzec: `uslugi.diagnostyka.stan_systemu`):
+
+| źródło | funkcja | co wnosi |
+|---|---|---|
+| Rozliczenie miesiąca | `uslugi.rozliczenie.stan_miesiaca` | `problemy` (blokady zamknięcia i wysyłki, duplikaty, brakujące wpisy) i `braki_konfiguracji` (pola `config.toml` blokujące JPK) |
+| Zamknięcia | `uslugi.kpir.dane_zamkniec` + `stan_miesiaca` (KPiR) albo `ksiegi.model.okres_dla_daty` + `uslugi.ksiegi.dekrety_okresu` (księgi rachunkowe) | miesiące gotowe do zamknięcia albo do miękkiego domknięcia, a niezamknięte |
+| Terminarz | `terminarz.model.najblizsze` z zestawem złożonym TUTAJ | nadchodzące terminy skarbowe TEGO podmiotu |
+| KSeF | `uslugi.ksef.otwarte_proby` | przerwane wysyłki bez znanego wyniku |
+| Dziennik | `uslugi.diagnostyka.nieudane_operacje` | nieudane biegi backupu, eksportu, pobrań |
+| Automat KSeF | `uslugi.harmonogram.ostrzezenie_dla_pulpitu` | milczący albo przerwany automat pobierania |
+| Rozliczenie roczne | `uslugi.podatki.dane_rozliczenia_rocznego` | karta „Brakujące elementy" |
+
+Awaria JEDNEGO źródła nie gasi skrzynki — każde jest w osobnym
+`try/except`, a powód trafia do `Skrzynka.bledy_zrodel` (ten sam wzorzec
+i ten sam powód co `StanSystemu.automat_blad`: puste źródło po awarii
+jest nieodróżnialne od źródła, które naprawdę nic nie zgłasza, i bez
+osobnego pola ekran pokazałby „nic nie czeka" tam, gdzie prawda brzmi
+„nie udało się sprawdzić").
+
+## Rodzaj księgi rozstrzyga TUTAJ
+
+Trzy źródła mają dwie
+gałęzie — `Terminarz`, `Zamknięcia` i `Rozliczenie roczne` — i wszystkie
+trzy pytają o rodzaj księgi w TYM module, przez
+`uslugi.ksiegi_dokumenty.prowadzi_ksiegi_handlowe`. `terminarz.model`
+zostaje katalogiem dat bez wiedzy o formie prawnej, a ekran
+Skrzynki nie filtruje niczego sam (reguła twarda 4: okno woła tę samą
+funkcję co wiersz poleceń).
+
+Spółka nie dostaje tu terminów toru KPiR (składka ZUS, zaliczka PIT-36L,
+JPK_PKPiR), podpowiedzi `kpir zamknij` ani karty rozliczenia rocznego osoby
+fizycznej."""
+
+from __future__ import annotations
+
+import hashlib
+import sqlite3
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
+from typing import Literal
+
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.ksiegi import model as ksiegi_model
+from eliczydlo.kpir.stan import stan_ksiegi
+from eliczydlo.terminarz import model as terminarz_model
+from eliczydlo.terminarz.model import najblizsze
+from eliczydlo.uslugi import cit as uslugi_cit
+from eliczydlo.uslugi import diagnostyka as uslugi_diagnostyka
+from eliczydlo.uslugi import harmonogram as uslugi_harmonogram
+from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi import ksef as uslugi_ksef
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
+from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+from eliczydlo.uslugi import tpr as uslugi_tpr
+from eliczydlo.uslugi import umowy as uslugi_umowy
+from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
+
+__all__ = [
+    "Kategoria",
+    "Waga",
+    "KATEGORIE",
+    "PozycjaSkrzynki",
+    "Skrzynka",
+    "skrzynka_pracy",
+    "terminy_podmiotu",
+]
+
+#: Cztery zakładki makiety `02` MINUS `Nowe` — patrz docstring modułu.
+#: Kolejność jest częścią kontraktu: ekran układa kafle licznikowe wprost
+#: z `Skrzynka.liczniki` i nie ma ich po czym posortować sam.
+Kategoria = Literal["Zablokowane", "Do decyzji", "Do zatwierdzenia", "Terminy"]
+
+KATEGORIE: tuple[Kategoria, ...] = (
+    "Zablokowane",
+    "Do decyzji",
+    "Do zatwierdzenia",
+    "Terminy",
+)
+
+#: Ta sama skala co `uslugi.rozliczenie.Priorytet` — celowo TA SAMA, bo
+#: większość pozycji skrzynki to `rozliczenie.Problem` przepisany na
+#: wiersz listy, a dwie skale wagi w jednym oknie znaczyłyby, że kolor
+#: przy pozycji zależy od tego, skąd przyszła.
+Waga = Literal["Wysoki", "Średni", "Niski"]
+
+_PORZADEK_WAGI: dict[str, int] = {"Wysoki": 0, "Średni": 1, "Niski": 2}
+
+#: Ile dni przed terminem ustawowym termin przestaje być „w tle" i staje
+#: się pozycją o wadze `Wysoki`. Siedem, bo tyle wynosi odstęp między
+#: dwoma cyklicznymi terminami miesiąca (20. i 25.) — próg krótszy
+#: kazałby zdążyć z JPK w pięć dni, dłuższy trzymałby w skrzynce oba
+#: terminy przez cały miesiąc i zamieniłby ją w kalendarz.
+DNI_TERMIN_PILNY = 7
+
+
+def _skrot(tekst: str) -> str:
+    """Osiem znaków skrótu tekstu — do sklejania stabilnych
+    identyfikatorów z pozycji, które własnego klucza nie mają (termin,
+    brak konfiguracji, brakujący element roczny). Skrót zamiast surowego
+    tekstu, bo identyfikator wędruje do ekranu jako klucz wiersza, a
+    zdanie po polsku z przecinkami i cudzysłowami kluczem być nie
+    powinno. Deterministyczny: to samo zdanie zawsze daje ten sam
+    identyfikator, także między uruchomieniami programu (`hash`
+    Pythona jest solony i tego NIE gwarantuje)."""
+    return hashlib.sha256(tekst.encode("utf-8")).hexdigest()[:8]
+
+
+@dataclass(frozen=True)
+class PozycjaSkrzynki:
+    """Jeden wiersz listy „Zadania" makiety `02`."""
+
+    #: Stabilny klucz wiersza: ta sama sytuacja daje ten sam
+    #: identyfikator przy każdym wywołaniu, także po restarcie programu.
+    #: Ekran trzyma po nim zaznaczenie i pozycję przewijania przy
+    #: odświeżeniu. Kształt `rodzaj:…` — patrz funkcje `_pozycje_*`.
+    identyfikator: str
+    kategoria: Kategoria
+    waga: Waga
+    #: Nagłówek wiersza — krótkie nazwanie sytuacji („Faktura z KSeF
+    #: wymaga klasyfikacji").
+    tytul: str
+    #: JEDNO zdanie po polsku, gotowe do pokazania bez obróbki: co jest
+    #: nie tak i dlaczego to czeka na człowieka.
+    zdanie: str
+    #: Termin, po którym lista się sortuje. `None` znaczy „nie ma daty",
+    #: nie „na już" — takie pozycje idą na koniec, nie na początek.
+    termin: date | None
+    #: 'Dziś' / 'Jutro' / 'Po terminie od 3 dni' / '25.03.2026' — postać
+    #: z makiety. Pusty, gdy `termin` jest `None`.
+    termin_tekst: str
+    #: Skąd pozycja przyszła: 'KSeF', 'Bank', 'JPK', 'Terminarz',
+    #: 'Zamknięcia', 'Dziennik', 'Rozliczenie roczne', 'Konfiguracja'.
+    #: Pigułka przy wierszu na makiecie.
+    zrodlo: str
+    #: Nazwa ekranu, do którego odsyła wiersz — ta sama konwencja co
+    #: `rozliczenie.Problem.cel_nawigacji` („Dokumenty", „Wysyłki").
+    #: Pusty, gdy pozycji nie da się uczciwie przypiąć do ekranu.
+    cel_nawigacji: str
+    #: Czym to zdjąć: polecenie wiersza poleceń albo nazwana czynność.
+    #: Odróżnia się od `cel_nawigacji`, które mówi GDZIE kliknąć —
+    #: `naprawa` działa też bez okna (ten sam podział co
+    #: `Problem.rozwiazanie` a `Problem.etykieta_akcji`).
+    naprawa: str
+
+
+@dataclass(frozen=True)
+class Skrzynka:
+    #: Okres, dla którego liczono problemy miesiąca — 'RRRR-MM'.
+    okres: str
+    rok: int
+    #: Posortowane: najpierw termin (bez terminu na końcu), potem waga,
+    #: na końcu identyfikator. Porządek jest CAŁKOWITY, więc dwa
+    #: wywołania na niezmienionej bazie dają tę samą listę.
+    pozycje: tuple[PozycjaSkrzynki, ...]
+    #: (kategoria, liczba) w kolejności `KATEGORIE`, poprzedzone parą
+    #: ('Wszystkie', suma) — sześć kafli makiety minus `Nowe`.
+    liczniki: tuple[tuple[str, int], ...]
+    #: (nazwa źródła, komunikat) dla źródeł, które padły. Puste, gdy
+    #: wszystkie policzyły się do końca. Ekran MUSI to pokazać: bez tego
+    #: pusta skrzynka po awarii wygląda jak spokojny dzień.
+    bledy_zrodel: tuple[tuple[str, str], ...]
+
+
+def _termin_tekst(termin: date, dzisiaj: date) -> str:
+    dni = (termin - dzisiaj).days
+    if dni < 0:
+        return f"Po terminie od {-dni} dni" if dni < -1 else "Po terminie od wczoraj"
+    if dni == 0:
+        return "Dziś"
+    if dni == 1:
+        return "Jutro"
+    return termin.strftime("%d.%m.%Y")
+
+
+def _okres_z_daty(dzien: date) -> str:
+    return f"{dzien.year:04d}-{dzien.month:02d}"
+
+
+# --- źródło 1: problemy i braki konfiguracji bieżącego miesiąca -------------
+
+
+#: Kody `rozliczenie.Problem`, których do skrzynki NIE przepisujemy, bo
+#: ten sam FAKT wnosi inne, węższe źródło. Dziś jeden: otwarta próba
+#: wysyłki KSeF jest jednocześnie `Problem(kod='ksef_otwarta_proba')`
+#: bieżącego miesiąca i wierszem `uslugi.ksef.otwarte_proby`.
+#:
+#: Jedna sytuacja ma dawać JEDEN wiersz — dwa wiersze o tej samej
+#: fakturze, różniące się tylko sformułowaniem, uczą właściciela, że
+#: skrzynkę można przewijać bez czytania, i to jest dokładny sposób, w
+#: jaki kolejka wyjątków zamienia się w kolejkę zadań. Wygrywa źródło
+#: węższe (`_pozycje_ksef`), bo zna identyfikator próby i potrafi podać
+#: gotowe polecenie rozstrzygające; `Problem` zna wyłącznie numer
+#: faktury. Wygrywa też DLATEGO, że działa poza wybranym okresem:
+#: `stan_miesiaca` widzi tylko `okres`, a przerwana wysyłka sprzed
+#: dwóch miesięcy blokuje księgę tak samo.
+_KODY_POKRYTE_INDZIEJ = frozenset({"ksef_otwarta_proba"})
+
+
+def _pozycje_rozliczenia(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
+) -> tuple[PozycjaSkrzynki, ...]:
+    """`rozliczenie.Problem` przepisany na wiersz skrzynki. Podział na
+    `Zablokowane` i `Do decyzji` idzie po `blokuje_*`, NIE po
+    `priorytet` — to jest ten sam rozdział, który `Problem` opisuje w
+    swoim docstringu („priorytet mówi, na co patrzeć najpierw; blokada
+    mówi, czy program ma odmówić"). Nieuzgodniona pozycja wyciągu ma
+    priorytet wysoki i blokady nie ma; wpadnie więc na górę listy w
+    kategorii `Do decyzji`, nie do `Zablokowane`."""
+    stan = uslugi_rozliczenie.stan_miesiaca(cfg, conn, okres)
+    if stan.poza_zakresem_ksiegi:
+        return ()
+
+    pozycje: list[PozycjaSkrzynki] = []
+    for problem in stan.problemy:
+        if problem.kod in _KODY_POKRYTE_INDZIEJ:
+            continue
+        blokuje = problem.blokuje_zamkniecie or problem.blokuje_wysylke
+        pozycje.append(
+            PozycjaSkrzynki(
+                identyfikator=(
+                    f"problem:{okres}:{problem.kod}:{_skrot(problem.numer_dokumentu)}"
+                ),
+                kategoria="Zablokowane" if blokuje else "Do decyzji",
+                waga=problem.priorytet,
+                tytul=(
+                    f"{problem.etykieta_akcji}: {problem.numer_dokumentu}"
+                    if problem.numer_dokumentu
+                    else problem.etykieta_akcji
+                ),
+                zdanie=problem.opis,
+                termin=None,
+                termin_tekst="",
+                zrodlo=problem.cel_nawigacji or "Rozliczenie miesiąca",
+                cel_nawigacji=problem.cel_nawigacji,
+                naprawa=problem.rozwiazanie,
+            )
+        )
+
+    for brak in stan.braki_konfiguracji:
+        pozycje.append(
+            PozycjaSkrzynki(
+                identyfikator=f"konfiguracja:{_skrot(brak)}",
+                kategoria="Zablokowane",
+                waga="Wysoki",
+                tytul="Brakuje danych w config.toml",
+                zdanie=brak,
+                termin=None,
+                termin_tekst="",
+                zrodlo="JPK",
+                cel_nawigacji="Ustawienia firmy",
+                naprawa="Uzupełnij pole w config.toml i uruchom program ponownie.",
+            )
+        )
+    return tuple(pozycje)
+
+
+# --- źródło 2: miesiące gotowe do zamknięcia, a niezamknięte ---------------
+
+
+def _miesiace_z_dekretami(conn: sqlite3.Connection, okres_id: int) -> tuple[str, ...]:
+    """Miesiące 'RRRR-MM', w których okres obrotowy ma choć jeden dekret
+    — liczone po dacie OPERACJI, tak samo jak `rozliczenie
+    ._dekrety_miesiaca`. Miesiąc bez dekretu nie jest kandydatem do
+    domknięcia z tego samego powodu, dla którego miesiąc bez wpisów nie
+    jest kandydatem do zamknięcia KPiR."""
+    return tuple(
+        sorted(
+            {
+                str(w["data_operacji"])[:7]
+                for w in uslugi_ksiegi.dekrety_okresu(conn, okres_id)
+            }
+        )
+    )
+
+
+def _pozycje_domkniec_spolki(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres_biezacy: str
+) -> tuple[PozycjaSkrzynki, ...]:
+    """Miesiąc ksiąg rachunkowych gotowy do MIĘKKIEGO DOMKNIĘCIA.
+
+    Odpowiednik `_pozycje_zamkniec` po stronie spółki, a nie jego kopia:
+    ksiąg rachunkowych nie zamyka się co miesiąc. Pieczęć obejmuje cały
+    okres obrotowy (`ksiegi zamknij`, art. 12 ust. 2 ustawy o
+    rachunkowości), a miesiąc zostawia wyłącznie ŚLAD w dzienniku
+    zdarzeń — dlatego naprawa wskazuje `rozliczenie domknij`, a nie
+    `kpir zamknij` (skrzynka podpowiadała polecenie, które
+    spółce odmówi) ani `ksiegi zamknij` (to zamknęłoby cały rok).
+
+    Miesiąc już domknięty odpada: `stan_miesiaca` stawia wtedy krok 7 na
+    „Zakończone" (czyta ślad `rozliczenie_miesiac_domkniety`), a pozycja,
+    która nie znika po wykonaniu czynności, uczy przewijania skrzynki bez
+    czytania."""
+    pierwszy_dzien = date.fromisoformat(f"{okres_biezacy}-01")
+    okres_obrotowy = ksiegi_model.okres_dla_daty(conn, pierwszy_dzien)
+    if okres_obrotowy is None or okres_obrotowy.status != "otwarty":
+        return ()
+
+    pozycje: list[PozycjaSkrzynki] = []
+    for miesiac in _miesiace_z_dekretami(conn, okres_obrotowy.id):
+        if miesiac >= okres_biezacy:
+            continue
+        stan = uslugi_rozliczenie.stan_miesiaca(cfg, conn, miesiac)
+        if stan.poza_zakresem_ksiegi or not stan.mozna_zamknac:
+            continue
+        if any(k.numer == 7 and k.status == "Zakończone" for k in stan.kroki):
+            continue
+        pozycje.append(
+            PozycjaSkrzynki(
+                identyfikator=f"domkniecie:{miesiac}",
+                kategoria="Do zatwierdzenia",
+                waga="Wysoki",
+                tytul=f"Miesiąc {miesiac} gotowy do domknięcia",
+                zdanie=(
+                    f"Miesiąc {miesiac} ma dekrety w okresie obrotowym "
+                    f"{okres_obrotowy.nazwa}, przeszedł wszystkie sprawdzenia i "
+                    "nie ma jeszcze śladu domknięcia — zostaje decyzja. "
+                    "Domknięcie NIE jest pieczęcią: dopisanie dekretu do tego "
+                    "miesiąca pozostaje dozwolone."
+                ),
+                termin=None,
+                termin_tekst="",
+                zrodlo="Rozliczenie miesiąca",
+                cel_nawigacji="Rozliczenie miesiąca",
+                naprawa=f"python -m eliczydlo rozliczenie domknij --okres {miesiac}",
+            )
+        )
+    return tuple(pozycje)
+
+
+def _pozycje_zamkniec(
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, okres_biezacy: str
+) -> tuple[PozycjaSkrzynki, ...]:
+    """Miesiąc, który ma wpisy, nie jest zamknięty, już się skończył i
+    `stan_miesiaca` mówi `mozna_zamknac` — czyli wszystko jest gotowe i
+    brakuje wyłącznie decyzji. To jedyna kategoria `Do zatwierdzenia`.
+
+    Miesiąc BIEŻĄCY jest pomijany świadomie: jeszcze trwa, więc
+    „gotowy do zamknięcia" znaczyłoby tylko tyle, że nic dotąd nie
+    zepsuto. Miesiąc bez wpisów też — zamykanie pustego miesiąca jest
+    czynnością, ale nie jest wyjątkiem wymagającym decyzji.
+
+    „Ma wpisy" liczy się z `kpir.stan.stan_ksiegi`, NIE z
+    `WierszZamkniecia.liczba_wpisow`. To drugie pole wygląda na
+    odpowiedź na to pytanie, a nią nie jest: `uslugi.kpir
+    ._liczba_wpisow_zamkniec_miesiaca` czyta je z wpisu dziennika
+    operacji `zamkniecie_miesiaca`, więc miesiąc NIEZAMKNIĘTY ma tam
+    zawsze `None` — a tu interesują nas wyłącznie miesiące
+    niezamknięte. Warunek zbudowany na tym polu odrzucałby komplet
+    kandydatów i kategoria `Do zatwierdzenia` byłaby pusta zawsze.
+
+    Podmiot na księgach rachunkowych idzie GAŁĘZIĄ OBOK
+    (`_pozycje_domkniec_spolki`), a nie tędy: `uslugi.kpir.dane_zamkniec`
+    i `kpir.stan.stan_ksiegi` czytają wyłącznie tor podatkowej księgi,
+    więc na bazie spółki dawały pustkę nie do odróżnienia od „nic nie
+    czeka"."""
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        return _pozycje_domkniec_spolki(cfg, conn, okres_biezacy)
+
+    dane = uslugi_kpir.dane_zamkniec(cfg, conn, rok)
+    miesiace_z_wpisami = {m.miesiac for m in stan_ksiegi(conn, rok).miesiace}
+    pozycje: list[PozycjaSkrzynki] = []
+    for wiersz in dane.miesiace:
+        if wiersz.zamkniety or wiersz.okres >= okres_biezacy:
+            continue
+        if wiersz.okres not in miesiace_z_wpisami:
+            continue
+        stan = uslugi_rozliczenie.stan_miesiaca(cfg, conn, wiersz.okres)
+        if stan.poza_zakresem_ksiegi or not stan.mozna_zamknac:
+            continue
+        pozycje.append(
+            PozycjaSkrzynki(
+                identyfikator=f"zamkniecie:{wiersz.okres}",
+                kategoria="Do zatwierdzenia",
+                waga="Wysoki",
+                tytul=f"Miesiąc {wiersz.okres} gotowy do zamknięcia",
+                zdanie=(
+                    f"Miesiąc {wiersz.okres} ma wpisy, przeszedł wszystkie "
+                    "sprawdzenia i nie jest zamknięty — zostaje decyzja o "
+                    "zapieczętowaniu księgi."
+                ),
+                termin=None,
+                termin_tekst="",
+                zrodlo="Zamknięcia",
+                cel_nawigacji="Zamknięcia",
+                naprawa=f"python -m eliczydlo kpir zamknij --okres {wiersz.okres}",
+            )
+        )
+    return tuple(pozycje)
+
+
+# --- źródło 3: terminy skarbowe --------------------------------------------
+
+
+#: Dopisek do terminów, których plik program W OGÓLE NIE WYTWARZA
+#: (CIT-8, sprawozdanie finansowe, JPK_KR_PD
+#: dla spółki). Bez tego zdania pozycja w skrzynce brzmiałaby jak
+#: przypomnienie o kliknięciu w programie, a właściciel musi zrobić ten
+#: dokument POZA nim i wrócić z potwierdzeniem.
+_DOPISEK_BRAK_GENERATORA = (
+    "Program nie wytwarza tego pliku — po złożeniu odnotuj je poleceniem "
+    "`zlozenia dodaj`."
+)
+
+
+def _koniec_miesiaca(rok: int, miesiac: int) -> date:
+    """Ostatni dzień wskazanego miesiąca — bez `calendar`, bo jedyne, co
+    z niego było potrzebne, to ta jedna arytmetyka."""
+    if miesiac == 12:
+        return date(rok, 12, 31)
+    return date(rok, miesiac + 1, 1) - timedelta(days=1)
+
+
+def _termin_cit8(dzien_bilansowy: date) -> date:
+    """Termin złożenia CIT-8 — KONIEC trzeciego miesiąca po dniu
+    bilansowym, art. 27 ust. 1 ustawy o CIT („do końca trzeciego miesiąca
+    roku następnego").
+
+    Liczony od `okres_obrotowy.data_do`, NIE od 31 grudnia: rok podatkowy
+    spółki wolno przesunąć względem kalendarza (migracja 0033, decyzja
+    ), a wtedy kalendarzowe 30 kwietnia jest cudzą datą."""
+    rok = dzien_bilansowy.year + (1 if dzien_bilansowy.month > 9 else 0)
+    miesiac = (dzien_bilansowy.month + 3 - 1) % 12 + 1
+    return _koniec_miesiaca(rok, miesiac)
+
+
+def _termin_sprawozdania(dzien_bilansowy: date) -> date:
+    """Termin sporządzenia sprawozdania finansowego — dzień bilansowy
+    PLUS TRZY MIESIĄCE arytmetycznie, art. 52 ust. 1 ustawy o
+    rachunkowości („nie później niż w ciągu 3 miesięcy od dnia
+    bilansowego").
+
+    To NIE JEST ta sama data co `_termin_cit8` i do była
+    dla roku obrotowego kończącego się 30.09 CIT-8
+    przypada 31.12 (koniec trzeciego miesiąca), a sprawozdanie 30.12
+    (trzy miesiące od dnia bilansowego). Zbieżność przy 31 grudnia jest
+    przypadkiem arytmetyki, nie wspólną regułą — dwie podstawy prawne,
+    dwie funkcje.
+
+    Dzień miesiąca przycinany do długości miesiąca docelowego (30.11 +
+    3 miesiące = 28 albo 29 lutego), bo inaczej data nie istnieje."""
+    rok = dzien_bilansowy.year + (1 if dzien_bilansowy.month > 9 else 0)
+    miesiac = (dzien_bilansowy.month + 3 - 1) % 12 + 1
+    koniec = _koniec_miesiaca(rok, miesiac)
+    return min(date(rok, miesiac, 1) + timedelta(days=dzien_bilansowy.day - 1), koniec)
+
+
+def _pozycja_terminu(termin: terminarz_model.Termin, dzisiaj: date) -> PozycjaSkrzynki:
+    dni = (termin.data - dzisiaj).days
+    brak_generatora = _DOPISEK_BRAK_GENERATORA in termin.opis
+    tytul, _, dopisek = termin.opis.partition("\n")
+    return PozycjaSkrzynki(
+        identyfikator=(
+            f"termin:{termin.data_ustawowa.isoformat()}:{_skrot(termin.opis)}"
+        ),
+        kategoria="Terminy",
+        waga="Wysoki" if dni <= DNI_TERMIN_PILNY else "Niski",
+        tytul=tytul,
+        zdanie=(
+            f"Termin {termin.data.strftime('%d.%m.%Y')}"
+            + (
+                " (przesunięty z "
+                f"{termin.data_ustawowa.strftime('%d.%m.%Y')}, bo termin "
+                "ustawowy przypadał w dzień wolny)"
+                if termin.data != termin.data_ustawowa
+                else ""
+            )
+            + f": {tytul}."
+            + (f" {dopisek}" if dopisek else "")
+        ),
+        termin=termin.data,
+        termin_tekst=_termin_tekst(termin.data, dzisiaj),
+        zrodlo="Terminarz",
+        cel_nawigacji="Podatki i deklaracje",
+        naprawa=(
+            "python -m eliczydlo zlozenia dodaj --kanal inny --rodzaj "
+            f"'{tytul}' --zlozono <data z potwierdzenia>"
+            if brak_generatora
+            else "Sprawdź kwotę i termin na ekranie Podatki i deklaracje."
+        ),
+    )
+
+
+@dataclass(frozen=True)
+class _BrakTerminu:
+    """Termin, którego program POLICZYĆ NIE UMIE, razem z powodem.
+
+    Jeden opis braku obsługuje dwa ekrany: Skrzynka robi z niego kartę
+    (`_pozycje_towarzyszace`), Pulpit — jedno zdanie pod listą
+    terminów. Bez tego typu
+    powód istniałby tylko w Skrzynce, a Pulpit spółki bez okresu
+    obrotowego wyglądałby dokładnie jak „nic nie czeka"."""
+
+    identyfikator: str
+    tytul: str
+    zdanie: str
+    cel_nawigacji: str
+    naprawa: str
+
+
+#: Baza bez ani jednego okresu obrotowego — jedyny powód, dla którego po
+# termin CIT-8 i termin sprawozdania są niepoliczalne.
+#: Okres OTWARTY, ale jeszcze niezakończony, powodem NIE JEST: obowiązek
+#: roczny wtedy jeszcze nie powstał, więc jego brak na liście nie jest
+#: brakiem wiedzy.
+_BRAK_OKRESU = _BrakTerminu(
+    identyfikator="termin:brak-okresu-obrotowego",
+    tytul="Brak okresu obrotowego — terminy CIT-8 i sprawozdania niepoliczalne",
+    zdanie=(
+        "Baza nie ma ani jednego okresu obrotowego, a termin CIT-8 i termin "
+        "sprawozdania finansowego liczą się od ostatniego dnia okresu "
+        "(art. 27 ust. 1 ustawy o CIT, art. 52 ust. 1 ustawy o "
+        "rachunkowości) — program nie podstawia tu 31 grudnia ani żadnej "
+        "innej daty z kalendarza."
+    ),
+    cel_nawigacji="Księgi rachunkowe",
+    naprawa=(
+        "python -m eliczydlo ksiegi okres otworz --nazwa <nazwa> "
+        "--od <RRRR-MM-DD> --do <RRRR-MM-DD>"
+    ),
+)
+
+#: Bez kartoteki podatkowej program nie wie, czy spółka płaci zaliczki
+#: miesięcznie, czy kwartalnie (`podatki.cit.miesiace_zaliczek`).
+#: Wpisanie 20. dnia KAŻDEGO miesiąca byłoby dla spółki kwartalnej datą
+# wymyśloną —, reguła twarda 5.
+_BRAK_KARTOTEKI_CIT = _BrakTerminu(
+    identyfikator="termin:brak-kartoteki-cit",
+    tytul="Brak kartoteki podatkowej — termin zaliczki CIT niepoliczalny",
+    zdanie=(
+        "Nie wiadomo, za które miesiące spółka płaci zaliczkę CIT — "
+        "miesięcznie czy kwartalnie (art. 25 ust. 1a i ust. 1b ustawy o "
+        "CIT). Program nie wpisuje tu 20. dnia każdego miesiąca: dla spółki "
+        "na zaliczkach kwartalnych byłaby to data wymyślona."
+    ),
+    cel_nawigacji="Podatki i deklaracje",
+    # Nazwy przełączników przepisane z parsera (`__main__.py`, `cit
+    # profil ustal`), nie z pamięci: podpowiedź naprawy, której program
+    # nie zna, jest gorsza od jej braku.
+    naprawa=(
+        "python -m eliczydlo cit profil ustal --od <RRRR-MM-DD> "
+        "--status <maly|rozpoczynajacy|pozostaly> "
+        "--zaliczki <miesieczna|kwartalna> --podstawa '<skąd wiadomo>'"
+    ),
+)
+
+
+def _brak_okresu_na_dzis(dzisiaj: date) -> _BrakTerminu:
+    """Okresy w bazie SĄ, ale dzisiejszy dzień do żadnego nie należy —
+    luka między okresami albo dzień sprzed pierwszego z nich. Zaliczka
+    CIT liczy się narastająco w okresie, więc bez okresu obejmującego
+    dziś nie ma za co jej policzyć."""
+    return _BrakTerminu(
+        identyfikator="termin:dzis-poza-okresami",
+        tytul="Dzisiejszy dzień poza okresami obrotowymi — zaliczka CIT niepoliczalna",
+        zdanie=(
+            f"Dzień {dzisiaj.isoformat()} nie należy do żadnego okresu "
+            "obrotowego w tej bazie, a zaliczka CIT liczy się narastająco w "
+            "okresie (art. 25 ust. 1 ustawy o CIT) — nie ma okresu, za który "
+            "miałaby się policzyć."
+        ),
+        cel_nawigacji="Księgi rachunkowe",
+        naprawa=(
+            "python -m eliczydlo ksiegi okres otworz --nazwa <nazwa> "
+            "--od <RRRR-MM-DD> --do <RRRR-MM-DD>"
+        ),
+    )
+
+
+def _brak_dalszych_zaliczek(nazwa_okresu: str) -> _BrakTerminu:
+    """Okres ma kartotekę i miesiące zaliczek, ale termin każdej z nich
+    już minął — zostaje rozliczenie roczne. Zdanie, nie polecenie: nie
+    ma tu czego naprawiać."""
+    return _BrakTerminu(
+        identyfikator="termin:zaliczki-cit-po-terminie",
+        tytul="Brak kolejnej zaliczki CIT w tym okresie obrotowym",
+        zdanie=(
+            f"Okres obrotowy {nazwa_okresu} nie ma już zaliczki CIT, której "
+            "termin by nie minął — rozliczenie okresu zamyka CIT-8."
+        ),
+        cel_nawigacji="Podatki i deklaracje",
+        naprawa="Sprawdź zapłacone zaliczki na ekranie Podatki i deklaracje.",
+    )
+
+
+def _termin_zaliczki_cit(
+    conn: sqlite3.Connection, dzisiaj: date
+) -> tuple[tuple[date, str] | None, _BrakTerminu | None]:
+    """`(termin, None)` albo `(None, brak)` dla najbliższej zaliczki CIT.
+
+    KTÓRE miesiące spółka rozlicza zaliczką, rozstrzyga wyłącznie
+    `uslugi.cit.miesiace_zaliczek` — czyli `ProfilCit.czestotliwosc_
+    zaliczek` z kartoteki podatkowej. Do zaliczka szła tędy jako
+    reguła CYKLICZNA co miesiąc i spółka na zaliczkach kwartalnych
+    dostawała termin 20. dnia każdego miesiąca, czyli datę wymyśloną
+.
+
+    Zwracana jest data USTAWOWA (20. dzień miesiąca po miesiącu
+    rozliczeniowym); przesunięcie na dzień roboczy robi `najblizsze`,
+    bo to termin podatkowy i art. 12 Ordynacji go dotyczy."""
+    okres = ksiegi_model.okres_dla_daty(conn, dzisiaj)
+    if okres is None:
+        return None, (
+            _BRAK_OKRESU
+            if not ksiegi_model.okresy(conn)
+            else _brak_okresu_na_dzis(dzisiaj)
+        )
+    try:
+        miesiace = uslugi_cit.miesiace_zaliczek(conn, okres_id=okres.id)
+    except uslugi_cit.ProfilCitNieustalonyError:
+        return None, _BRAK_KARTOTEKI_CIT
+
+    dzien_terminu, opis = terminarz_model.REGULA_ZALICZKA_CIT
+    for miesiac in miesiace:
+        rok_m, numer_m = int(miesiac[:4]), int(miesiac[5:7])
+        rok_t, numer_t = (rok_m + 1, 1) if numer_m == 12 else (rok_m, numer_m + 1)
+        ustawowa = date(rok_t, numer_t, dzien_terminu)
+        if terminarz_model.przesun_na_dzien_roboczy(ustawowa) >= dzisiaj:
+            return (ustawowa, f"{opis} za {miesiac} (narastająco)"), None
+    return None, _brak_dalszych_zaliczek(okres.nazwa)
+
+
+def _ostatni_zakonczony_okres(
+    conn: sqlite3.Connection, dzisiaj: date
+) -> ksiegi_model.OkresObrotowy | None:
+    """Okres obrotowy o najpóźniejszym `data_do` spośród tych, które JUŻ
+    SIĘ SKOŃCZYŁY — niezależnie od statusu.
+
+    Status („otwarty"/„zamknięty") mówi o pieczęci księgowej, a termin
+    złożenia CIT-8 i sporządzenia sprawozdania biegnie od DNIA
+    BILANSOWEGO, nie od pieczęci. Do oba terminy liczyły się
+    wyłącznie z okresu OTWARTEGO zawierającego dziś, więc znikały
+    dokładnie w chwili, w której obowiązek stawał się realny: rok
+    zapieczętowany w styczniu zabierał z ekranu termin z 31 marca
+    ."""
+    zakonczone = [o for o in ksiegi_model.okresy(conn) if o.data_do < dzisiaj]
+    if not zakonczone:
+        return None
+    return max(zakonczone, key=lambda o: o.data_do)
+
+
+def _terminy_spolki(
+    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
+) -> tuple[list[terminarz_model.Termin], tuple[_BrakTerminu, ...]]:
+    """`(terminy, braki)` — terminy spółki i opisy tego, czego z tej
+    bazy policzyć się NIE DA.
+
+    JPK_V7 liczy się z kalendarza. Zaliczka CIT liczy się z kartoteki
+    podatkowej (`_termin_zaliczki_cit`). CIT-8 i sprawozdanie finansowe
+    liczą się z dnia bilansowego ostatniego ZAKOŃCZONEGO okresu
+    (`_ostatni_zakonczony_okres`) — a gdy okresu nie ma w ogóle, nie
+    liczą się wcale i wraca powód. Pusta lista bez powodu byłaby tu
+    gorsza od ostrzeżenia, bo wygląda dokładnie jak „nic nie czeka"
+    ."""
+    braki: list[_BrakTerminu] = []
+    zaliczka, brak_zaliczki = _termin_zaliczki_cit(conn, dzisiaj)
+    if brak_zaliczki is not None:
+        braki.append(brak_zaliczki)
+
+    przesuwane: list[tuple[date, str]] = []
+    nieprzesuwane: list[tuple[date, str]] = []
+    if zaliczka is not None:
+        przesuwane.append(zaliczka)
+
+    zakonczony = _ostatni_zakonczony_okres(conn, dzisiaj)
+    if zakonczony is None:
+        if not ksiegi_model.okresy(conn) and _BRAK_OKRESU not in braki:
+            braki.append(_BRAK_OKRESU)
+    else:
+        przesuwane.append(
+            (
+                _termin_cit8(zakonczony.data_do),
+                f"CIT-8 za okres obrotowy {zakonczony.nazwa} — złożenie do "
+                f"urzędu skarbowego\n{_DOPISEK_BRAK_GENERATORA}",
+            )
+        )
+        nieprzesuwane.append(
+            (
+                _termin_sprawozdania(zakonczony.data_do),
+                f"Sprawozdanie finansowe za okres obrotowy {zakonczony.nazwa} — "
+                f"sporządzenie i podpisanie\n{_DOPISEK_BRAK_GENERATORA}",
+            )
+        )
+
+    terminy = najblizsze(
+        dzisiaj,
+        reguly_cykliczne=_reguly_jpk(cfg, conn, dzisiaj),
+        terminy_jednorazowe=tuple(przesuwane),
+        terminy_jednorazowe_nieprzesuwane=tuple(nieprzesuwane),
+    )
+    return terminy, tuple(braki)
+
+
+def _reguly_jpk(
+    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
+) -> tuple[tuple[int, str], ...]:
+    """Reguła JPK_V7M/VAT albo nic — wg statusu VAT z profilu podatkowego
+    (`podatki.profil`) dla okresu, którego dotyczy NAJBLIŻSZY termin.
+    Firma niezarejestrowana albo zwolniona w tym okresie nie ma terminu
+    JPK_V7M (przed datą rejestracji jako czynny podatnik VAT go nie ma). Gdy profilu brak i statusu nie da się ustalić, reguła zostaje
+    z zastrzeżeniem z opisu — ukrycie obowiązku byłoby gorsze od
+    pokazania go ostrożnie (reguła twarda 5)."""
+    termin = najblizsze(
+        dzisiaj, reguly_cykliczne=(terminarz_model.REGULA_JPK_VAT,), terminy_jednorazowe=()
+    )[0]
+    pierwszy = termin.data_ustawowa.replace(day=1)
+    okres = _okres_z_daty(pierwszy - timedelta(days=1))
+    dotyczy = uslugi_zaleglosci.jpk_dotyczy_okresu(conn, okres, cfg.data_rozpoczecia)
+    return () if dotyczy is False else (terminarz_model.REGULA_JPK_VAT,)
+
+
+def terminy_podmiotu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
+) -> list[terminarz_model.Termin]:
+    """Zestaw terminów podmiotu — JEDNO źródło dla Skrzynki i Pulpitu.
+
+    Pulpit (`uslugi.pulpit`) woła tę funkcję zamiast filtrować katalog
+    `terminarz.najblizsze` po napisie („PIT-36L", „PKPiR"): dwa filtry
+    dla dwóch ekranów jednego podmiotu rozjeżdżałyby się. POWÓD niepełnej listy bierze z
+    `uwaga_terminow` niżej: sama lista dat milczy o tym, czego na niej
+    brakuje i dlaczego."""
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        return _terminy_spolki(cfg, conn, dzisiaj)[0]
+    # Tor KPiR: DRA i zaliczka PIT-36L jako OSOBNE pozycje, JPK tylko gdy
+    # dotyczy okresu, plus roczne terminy z `terminarz.model.roczne_kpir`.
+    przesuwane, nieprzesuwane = terminarz_model.roczne_kpir(dzisiaj)
+    return najblizsze(
+        dzisiaj,
+        reguly_cykliczne=(
+            terminarz_model.REGULA_DRA,
+            terminarz_model.REGULA_ZALICZKA_PIT,
+            *_reguly_jpk(cfg, conn, dzisiaj),
+        ),
+        terminy_jednorazowe=(
+            terminarz_model.TERMIN_JPK_PKPIR_2026,
+            *przesuwane,
+            *uslugi_tpr.terminy_tpr(cfg, conn),
+        ),
+        terminy_jednorazowe_nieprzesuwane=tuple(nieprzesuwane),
+    )
+
+
+def uwaga_terminow(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -> str:
+    """Jedno zdanie (albo kilka sklejonych) o tym, dlaczego lista
+    `terminy_podmiotu` jest NIEPEŁNA — puste, gdy jest pełna.
+
+    Tor KPiR nigdy nie ma powodu: jego terminy liczą się z kalendarza i
+    z niczego więcej. Spółce brakuje terminów, gdy nie ma okresu
+    obrotowego albo kartoteki podatkowej — i to jest brak wiedzy
+    programu, który ma być widoczny na ekranie, a nie zamilczany pustym
+    miejscem (reguła twarda 5)."""
+    if not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        return ""
+    return " ".join(brak.zdanie for brak in _terminy_spolki(cfg, conn, dzisiaj)[1])
+
+
+def _pozycja_jpk_kr_pd() -> PozycjaSkrzynki:
+    """ — struktura JPK_KR_PD, której program nie wytwarza.
+
+    Pozycja BEZ daty i to jest w niej najważniejsze: podstawa terminu
+    (art. 9 ust. 1c ustawy o CIT) jest w planie CYTOWANA, nie
+    zweryfikowana, a data wpisana na podstawie
+    niesprawdzonego przepisu byłaby dokładnie tym zgadywaniem, którego
+    zakazuje reguła twarda 5. Brak generatora jest natomiast faktem
+    zmierzonym: w `eliczydlo/jpk/` nie ma `kr.py`, a plan kont nosi już
+    kolumnę `znacznik_jpk_kr`."""
+    return PozycjaSkrzynki(
+        identyfikator="brak-funkcji:jpk-kr-pd",
+        kategoria="Do decyzji",
+        waga="Średni",
+        tytul="JPK_KR_PD — program nie wytwarza tego pliku",
+        zdanie=(
+            "Plan kont pozwala oznaczyć konto znacznikiem struktury JPK_KR "
+            "(`ksiegi konto znacznik`), ale program nie ma generatora tej "
+            "struktury i nie zna terminu jej złożenia — podstawa (art. 9 "
+            "ust. 1c ustawy o CIT) nie została jeszcze zweryfikowana. "
+            f"{_DOPISEK_BRAK_GENERATORA}"
+        ),
+        termin=None,
+        termin_tekst="",
+        zrodlo="Terminarz",
+        cel_nawigacji="",
+        naprawa=(
+            "python -m eliczydlo zlozenia dodaj --kanal inny --rodzaj "
+            "'JPK_KR_PD' --zlozono <data z potwierdzenia>"
+        ),
+    )
+
+
+def _pozycje_terminow(
+    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
+) -> tuple[PozycjaSkrzynki, ...]:
+    """`terminarz.najblizsze` zwraca dla każdej reguły cyklicznej
+    najbliższe NIEMINIONE wystąpienie, więc terminu przekroczonego nie
+    ma tam z czego wziąć — i to jest prawda o programie, nie
+    przeoczenie tego modułu. Waga rośnie, gdy do terminu zostaje mniej
+    niż `DNI_TERMIN_PILNY` dni.
+
+    KTÓRE terminy policzyć, rozstrzyga się TUTAJ, w warstwie usług
+    `terminarz.model` jest
+    katalogiem dat i nie wie, jaką księgę prowadzi podmiot. Wcześniej
+    ta funkcja brała cały katalog i spółka dostawała trzy cudze terminy —
+    składkę ZUS, zaliczkę PIT-36L i JPK_PKPiR — a żadnego swojego.
+
+    Listę terminów bierze z `terminy_podmiotu`, czyli z DOKŁADNIE tej
+    samej funkcji, co Pulpit; pozycje towarzyszące — z osobnej nazwanej
+    funkcji niżej. Do warunek toru stał tu drugi raz i dwa ekrany
+    pytały o formę prawną osobno."""
+    terminy = terminy_podmiotu(cfg, conn, dzisiaj)
+    return tuple(_pozycja_terminu(t, dzisiaj) for t in terminy) + _pozycje_towarzyszace(
+        cfg, conn, dzisiaj
+    )
+
+
+def _pozycja_braku_terminu(brak: _BrakTerminu) -> PozycjaSkrzynki:
+    """Karta „czegoś nie umiem policzyć i dlatego" — pozycja BEZ daty.
+
+    `Zablokowane`/`Wysoki`, bo brak terminu, który ustawa przewiduje, nie
+    jest drobiazgiem: właściciel nie zobaczy na tym ekranie dnia, w
+    którym coś ma złożyć, i musi wiedzieć, czego programowi brakuje."""
+    return PozycjaSkrzynki(
+        identyfikator=brak.identyfikator,
+        kategoria="Zablokowane",
+        waga="Wysoki",
+        tytul=brak.tytul,
+        zdanie=brak.zdanie,
+        termin=None,
+        termin_tekst="",
+        zrodlo="Terminarz",
+        cel_nawigacji=brak.cel_nawigacji,
+        naprawa=brak.naprawa,
+    )
+
+
+def _pozycje_towarzyszace(
+    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
+) -> tuple[PozycjaSkrzynki, ...]:
+    """Pozycje spółki, które NIE SĄ terminami: opisy braków (`_Brak
+    Terminu`) i struktura JPK_KR_PD, której program nie wytwarza.
+
+    Zostają w Skrzynce, a nie w `terminy_podmiotu`, bo Pulpit pokazuje
+    DATY — powód niepełnej listy dostaje osobno, jednym zdaniem z
+    `uwaga_terminow`."""
+    if not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        return ()
+    braki = _terminy_spolki(cfg, conn, dzisiaj)[1]
+    return tuple(_pozycja_braku_terminu(b) for b in braki) + (_pozycja_jpk_kr_pd(),)
+
+
+def _pozycje_zaleglosci(
+    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
+) -> tuple[PozycjaSkrzynki, ...]:
+    """Obowiązki PO TERMINIE — z tej
+    samej funkcji, co polecenie `rozliczenie zaleglosci` i karta Pulpitu
+    (`uslugi.zaleglosci.zaleglosci`, reguła twarda 4). Zawsze `Wysoki`:
+    termin minął, a w bazie nie ma śladu wykonania.
+
+    Okres, dla którego program nie umiał rozstrzygnąć, czy obowiązek
+    istnieje (`nie_sprawdzono`), idzie jako pozycja `Do decyzji` BEZ
+    daty — milczenie wyglądałoby jak „nic nie zalega” (reguła 5)."""
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=dzisiaj)
+    pozycje = [
+        PozycjaSkrzynki(
+            identyfikator=f"zalegle:{z.obowiazek}:{z.okres}:{z.czego_brak}",
+            kategoria="Terminy",
+            waga="Wysoki",
+            tytul=f"Po terminie: {z.obowiazek} za {z.okres}",
+            zdanie=z.zdanie,
+            termin=z.termin,
+            termin_tekst=_termin_tekst(z.termin, dzisiaj),
+            zrodlo="Terminarz",
+            cel_nawigacji="Podatki i deklaracje",
+            naprawa=z.naprawa,
+        )
+        for z in wynik.pozycje
+    ]
+    pozycje.extend(
+        PozycjaSkrzynki(
+            # Obowiązek, nie powód: treść wyjątku w powodzie zmienia się
+            # między biegami, a z nią zmieniałby się identyfikator.
+            identyfikator=f"zalegle-nieustalone:{n.okres}:{n.obowiazek}",
+            kategoria="Do decyzji",
+            waga="Średni",
+            tytul=f"Nie ustalono zaległości za {n.okres}",
+            zdanie=f"Program nie umie sprawdzić, czy za {n.okres} coś zalega: {n.powod}.",
+            termin=None,
+            termin_tekst="",
+            zrodlo="Terminarz",
+            cel_nawigacji="",
+            naprawa="Uzupełnij brakujące dane okresu (profil podatkowy, ewidencje).",
+        )
+        for n in wynik.nie_sprawdzono
+    )
+    return tuple(pozycje)
+
+
+# --- źródło 4: przerwane wysyłki KSeF --------------------------------------
+
+
+def _pozycje_ksef(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
+    """Próba wysyłki bez znanego wyniku. Zawsze `Zablokowane` i zawsze
+    `Wysoki`: dopóki program nie wie, czy tamta wysyłka doszła,
+    ponowienie na ślepo grozi duplikatem w rejestrze krajowym, a
+    zamknięcie miesiąca jest odmawiane (`rozliczenie
+    .waliduj_gotowosc_miesiaca`)."""
+    pozycje: list[PozycjaSkrzynki] = []
+    for proba in uslugi_ksef.otwarte_proby(conn):
+        proba_id = int(proba["proba_id"])
+        numer = str(proba["numer"] or f"id={proba['faktura_id']}")
+        pozycje.append(
+            PozycjaSkrzynki(
+                identyfikator=f"ksef-proba:{proba_id}",
+                kategoria="Zablokowane",
+                waga="Wysoki",
+                tytul=f"Przerwana wysyłka faktury {numer}",
+                zdanie=(
+                    f"Faktura {numer} była wysyłana do KSeF "
+                    f"({proba['srodowisko']}, {proba['rozpoczeto_ts']}) i program "
+                    "nie zna wyniku tej próby — nie wolno wysłać jej ponownie na "
+                    "ślepo, bo powstałby duplikat w rejestrze krajowym."
+                ),
+                termin=None,
+                termin_tekst="",
+                zrodlo="KSeF",
+                cel_nawigacji="Wysyłki",
+                naprawa=(
+                    f"python -m eliczydlo ksef rozstrzygnij --proba {proba_id}"
+                ),
+            )
+        )
+    return tuple(pozycje)
+
+
+# --- źródło 5: nieudane biegi z dziennika ----------------------------------
+
+
+def _pozycje_nieudanych(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
+    """Wpisy `*.nieudana` z dziennika — nieudany zrzut kopii, nieudana
+    wysyłka do celu zdalnego, przerwane pobranie. Kategoria `Do decyzji`,
+    nie `Zablokowane`: nieudany backup niczego w programie nie blokuje,
+    ale nikt się o nim nie dowie, jeżeli nie stanie w kolejce."""
+    pozycje: list[PozycjaSkrzynki] = []
+    for wiersz in uslugi_diagnostyka.nieudane_operacje(conn):
+        powod = str(wiersz["reason"] or "")
+        pozycje.append(
+            PozycjaSkrzynki(
+                identyfikator=f"nieudana:{int(wiersz['id'])}",
+                kategoria="Do decyzji",
+                waga="Średni",
+                tytul=f"Nieudana operacja: {wiersz['operacja']}",
+                zdanie=(
+                    f"{wiersz['ts']} — operacja {wiersz['operacja']} na "
+                    f"{wiersz['encja']} nie powiodła się"
+                    + (f": {powod}." if powod else ".")
+                ),
+                termin=None,
+                termin_tekst="",
+                zrodlo="Dziennik",
+                cel_nawigacji="Historia",
+                naprawa=(
+                    "Sprawdź szczegóły wpisu w Historii i powtórz operację, "
+                    "gdy powód ustanie."
+                ),
+            )
+        )
+    return tuple(pozycje)
+
+
+# --- źródło 6: automat pobierania KSeF -------------------------------------
+
+
+def _pozycje_automatu(
+    conn: sqlite3.Connection, *, teraz: datetime
+) -> tuple[PozycjaSkrzynki, ...]:
+    ostrzezenie = uslugi_harmonogram.ostrzezenie_dla_pulpitu(conn, teraz=teraz)
+    if ostrzezenie is None:
+        return ()
+    return (
+        PozycjaSkrzynki(
+            identyfikator="automat:ksef-pull",
+            kategoria="Do decyzji",
+            waga="Wysoki",
+            tytul="Automat pobierania faktur z KSeF milczy",
+            zdanie=ostrzezenie,
+            termin=None,
+            termin_tekst="",
+            zrodlo="KSeF",
+            cel_nawigacji="Centrum systemu",
+            naprawa="python -m eliczydlo ksef pull",
+        ),
+    )
+
+
+# --- źródło 7: brakujące elementy rozliczenia rocznego ---------------------
+
+
+def _pozycje_roczne(
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, dzisiaj: date
+) -> tuple[PozycjaSkrzynki, ...]:
+    """Karta „Brakujące elementy" rozliczenia rocznego OSOBY FIZYCZNEJ —
+.
+
+    `dane_rozliczenia_rocznego` liczy PIT-36L i składkę zdrowotną
+    przedsiębiorcy; spółce nie odpowiada na żadne pytanie, a od 
+    wprost jej odmawia. Warunek stoi więc PRZED wywołaniem, nie po nim:
+    inaczej odmowa jednego z siedmiu źródeł wywracałaby całą Skrzynkę
+    spółki, a rocznym terminom spółki (CIT-8, sprawozdanie) odpowiada
+    źródło `Terminarz`.
+
+    Pytanie zadaje `prowadzi_ksiegi_handlowe`, a nie `cfg.rodzaj_ksiegi`:
+    ta druga właściwość ODMAWIA na konfiguracji sprzed pola
+    `forma_prawna` (a taka konfiguracja jest jednoosobową działalnością i
+    ma dostać swoją listę roczną tak samo jak dotąd)."""
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        return ()
+    dane = uslugi_podatki.dane_rozliczenia_rocznego(cfg, conn, rok, dzis=dzisiaj)
+    if dane.poza_zakresem or dane.pusty:
+        return ()
+    return tuple(
+        PozycjaSkrzynki(
+            identyfikator=f"roczne:{rok}:{_skrot(element.tytul)}",
+            kategoria="Do decyzji",
+            waga="Średni",
+            tytul=element.tytul,
+            zdanie=element.opis,
+            termin=None,
+            termin_tekst="",
+            zrodlo="Rozliczenie roczne",
+            cel_nawigacji="Rozliczenie roczne",
+            naprawa=element.etykieta_akcji,
+        )
+        for element in dane.brakujace
+    )
+
+
+# --- źródło 8: umowy i polisy przed wygaśnięciem ---------------------------
+
+
+def _pozycje_umow(
+    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
+) -> tuple[PozycjaSkrzynki, ...]:
+    """Umowy i polisy wygasające za mniej niż próg dni z config.toml
+    albo już wygasłe i niezamknięte (`uslugi.umowy.wygasajace`,
+    migracja 0048).
+
+    Progu nie ma i w rejestrze jest choć jedna umowa z datą — JEDNA
+    pozycja „nie ustawiono progu”, nie lista policzona z wymyślonej
+    liczby dni (reguła twarda 5). Pusty rejestr nie daje nic."""
+    stan = uslugi_umowy.wygasajace(cfg, conn, dzisiaj)
+    sekcja, klucz = uslugi_umowy.KLUCZ_PROGU
+    if stan.prog is None:
+        if not stan.sa_umowy_z_data:
+            return ()
+        return (
+            PozycjaSkrzynki(
+                identyfikator="umowy:brak-progu",
+                kategoria="Do decyzji",
+                waga="Średni",
+                tytul="Nie ustawiono progu ostrzeżenia o wygaśnięciu umów",
+                zdanie=(
+                    "Nie ustawiono progu ostrzeżenia o wygaśnięciu umów — program "
+                    "nie wie, ile dni wcześniej pokazać umowę albo polisę, która wygasa."
+                ),
+                termin=None,
+                termin_tekst="",
+                zrodlo="Konfiguracja",
+                cel_nawigacji="",
+                naprawa=f"Wpisz w config.toml: [{sekcja}] {klucz} = <liczba dni>.",
+            ),
+        )
+    # Umowa już wygasła (dni < 0) zostaje w Skrzynce, dopóki właściciel
+    # jej nie zamknie — dzień po terminie pozycja nie znika.
+    return tuple(
+        PozycjaSkrzynki(
+            identyfikator=f"umowa-wygasa:{umowa.id}",
+            kategoria="Terminy",
+            waga="Wysoki",
+            tytul=(
+                f"{'Polisa' if umowa.rodzaj == 'polisa' else 'Umowa'} "
+                f"{'wygasła' if dni < 0 else 'wygasa'}: {umowa.nazwa}"
+            ),
+            zdanie=(
+                f"{umowa.nazwa}"
+                + (f" ({umowa.kontrahent})" if umowa.kontrahent else "")
+                + (f", nr {umowa.numer}" if umowa.numer else "")
+                + (
+                    f" obowiązywała do {umowa.data_wygasniecia:%d.%m.%Y}"
+                    f" — wygasła {-dni} dni temu i nie jest zamknięta."
+                    if dni < 0
+                    else f" obowiązuje do {umowa.data_wygasniecia:%d.%m.%Y}"
+                    f" — zostało {dni} dni, próg ostrzeżenia {stan.prog} dni."
+                )
+            ),
+            termin=umowa.data_wygasniecia,
+            termin_tekst=(
+                _termin_tekst(umowa.data_wygasniecia, dzisiaj)
+                if umowa.data_wygasniecia is not None
+                else ""
+            ),
+            zrodlo="Umowy",
+            cel_nawigacji="",
+            naprawa=(
+                "Odnów albo wypowiedz; nową umowę zapisz: python -m eliczydlo umowy dodaj, "
+                f"a tę zamknij: python -m eliczydlo umowy zamknij --id {umowa.id}"
+            ),
+        )
+        for umowa, dni in stan.umowy
+    )
+
+
+# --- agregat ---------------------------------------------------------------
+
+
+def _klucz_sortowania(pozycja: PozycjaSkrzynki) -> tuple[int, str, int, str]:
+    """Porządek CAŁKOWITY — determinizm dwóch wywołań jest kontraktem
+    tego modułu, a `sorted` po kluczu niepełnym zostawiłby kolejność
+    pozycji równych zależną od kolejności wejścia (czyli od tego, które
+    źródło padło).
+
+    `None` w `termin` idzie na KONIEC, nie na początek: „bez daty" nie
+    znaczy „na już". Data pusta jako napis (`""`) posortowałaby się przed
+    każdą prawdziwą — stąd osobny stopień `0/1` przed nią."""
+    if pozycja.termin is None:
+        return (1, "", _PORZADEK_WAGI[pozycja.waga], pozycja.identyfikator)
+    return (
+        0,
+        pozycja.termin.isoformat(),
+        _PORZADEK_WAGI[pozycja.waga],
+        pozycja.identyfikator,
+    )
+
+
+def skrzynka_pracy(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    dzisiaj: date | None = None,
+    okres: str | None = None,
+    rok: int | None = None,
+) -> Skrzynka:
+    """Wszystko, co czeka na — jedno wywołanie.
+
+    NIC nie mutuje: ani bazy, ani plików, ani konfiguracji. Dowód jest w
+    `test_uslugi_skrzynka.py` (`conn.total_changes` przed i po), nie w
+    tym zdaniu.
+
+    `okres` domyślnie jest miesiącem `dzisiaj`, `rok` — jego rokiem.
+    Oba są jawne, bo ekran ma u góry przełącznik okresu (makieta `02`,
+    „Sierpień 2026") i skrzynka musi umieć pokazać miesiąc inny niż
+    bieżący, nie ruszając zegara systemowego.
+
+    Awaria pojedynczego źródła zostaje w `bledy_zrodel` i nie przerywa
+    pozostałych — patrz docstring modułu."""
+    dzisiaj = dzisiaj or date.today()
+    okres = okres or _okres_z_daty(dzisiaj)
+    rok = rok if rok is not None else dzisiaj.year
+    teraz = datetime.now(UTC)
+
+    pozycje: list[PozycjaSkrzynki] = []
+    bledy: list[tuple[str, str]] = []
+
+    zrodla: tuple[tuple[str, Callable[[], tuple[PozycjaSkrzynki, ...]]], ...] = (
+        ("Rozliczenie miesiąca", lambda: _pozycje_rozliczenia(cfg, conn, okres)),
+        ("Zamknięcia", lambda: _pozycje_zamkniec(cfg, conn, rok, okres)),
+        ("Terminarz", lambda: _pozycje_terminow(cfg, conn, dzisiaj)),
+        ("Zaległości", lambda: _pozycje_zaleglosci(cfg, conn, dzisiaj)),
+        ("KSeF", lambda: _pozycje_ksef(conn)),
+        ("Dziennik", lambda: _pozycje_nieudanych(conn)),
+        ("Automat KSeF", lambda: _pozycje_automatu(conn, teraz=teraz)),
+        ("Rozliczenie roczne", lambda: _pozycje_roczne(cfg, conn, rok, dzisiaj)),
+        ("Umowy i polisy", lambda: _pozycje_umow(cfg, conn, dzisiaj)),
+    )
+
+    for nazwa, policz in zrodla:
+        try:
+            pozycje.extend(policz())
+        except Exception as blad:  # noqa: BLE001 — izolacja awarii per źródło
+            bledy.append((nazwa, str(blad)))
+
+    pozycje.sort(key=_klucz_sortowania)
+    posortowane = tuple(pozycje)
+
+    liczniki: list[tuple[str, int]] = [("Wszystkie", len(posortowane))]
+    for kategoria in KATEGORIE:
+        liczniki.append(
+            (kategoria, sum(1 for p in posortowane if p.kategoria == kategoria))
+        )
+
+    return Skrzynka(
+        okres=okres,
+        rok=rok,
+        pozycje=posortowane,
+        liczniki=tuple(liczniki),
+        bledy_zrodel=tuple(bledy),
+    )

@@ -1,0 +1,160 @@
+"""Eksport audytowy po każdej mutacji księgi (przeniesione z
+`eliczydlo/__main__.py::_eksportuj_po_zmianie`).
+
+`eksportuj_po_zmianie` jest JEDYNYM miejscem składającym eksporty
+w jedną operację — wołana z każdej kompozycji w `uslugi.kpir`,
+`uslugi.faktury` i `uslugi.ksef`, więc żadna z nich nie może „zapomnieć"
+eksportu ani złożyć go inną kolejnością. Rejestr VAT i dziennik zdarzeń
+są WSPÓLNE dla obu torów. Tor podatkowy (KPiR albo księgi
+rachunkowe) rozgałęzia się po `prowadzi_ksiegi_handlowe(cfg)` (
+spółka nie ma `kpir_wpis`, `remanent` ani
+`srodek_trwaly` w rozumieniu KPiR, więc `kpir-{rok}.csv`,
+`remanenty.csv`, `srodki-trwale.csv` i `zamkniecia.csv` byłyby dla niej
+cudzą księgą — dostaje w zamian dziennik księgowań i zestawienie
+obrotów i sald swoich okresów obrotowych obejmujących `rok`."""
+
+from __future__ import annotations
+
+import csv
+import sqlite3
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from eliczydlo.core.config import Konfiguracja
+
+if TYPE_CHECKING:
+    from eliczydlo.ksiegi.model import OkresObrotowy
+    from eliczydlo.ksiegi.obroty_salda import ZestawienieObrotowISald
+
+
+def zestawienie_okresu_do_eksportu(
+    conn: sqlite3.Connection, okres: "OkresObrotowy", *, eksport_dir: Path
+) -> tuple["ZestawienieObrotowISald", Path]:
+    """Zrzut obrotów i sald okresu w tej postaci, w jakiej trafia do
+    `dane/eksport/`, RAZEM ze ścieżką, pod którą leży — jedyne miejsce,
+    w którym stoją oba parametry rozstrzygające o nazwie pliku.
+
+    `na_dzien=None` (czyli `okres.data_do`) i `syntetycznie=True`: zrzut
+    audytowy do gita obejmuje CAŁY okres obrotowy i zwija analitykę tą
+    samą zasadą co `sprawozdanie`. Nazwę liczy `ksiegi.eksport
+    .nazwa_pliku_zestawienia` — nie druga kopia konwencji.
+
+    Zestawienie i ścieżka wychodzą PARĄ, bo `nazwa_pliku_zestawienia`
+    niesie oba parametry (`{od}_{na_dzien}`, przyrostek
+    `-syntetycznie`): rozdzielenie ich na dwie funkcje pozwoliłoby
+    zapisać plik pod nazwą policzoną z innego zestawienia niż zapisane.
+
+    Powstała z: `uslugi.rozliczenie.artefakty_miesiaca`
+    przewidywała ścieżkę z WŁASNEJ pary parametrów (`na_dzien` = koniec
+    miesiąca, `syntetycznie=False`), więc przewidziana ścieżka nie
+    trafiała w zapisany plik NIGDY i krok 7 spółki zawsze mówił „brak
+    pliku". Obie strony pytają teraz tę samą funkcję."""
+    from eliczydlo.ksiegi import obroty_salda as ksiegi_obroty_salda
+    from eliczydlo.ksiegi.eksport import nazwa_pliku_zestawienia
+
+    zestawienie = ksiegi_obroty_salda.zestawienie(
+        conn, okres=okres, na_dzien=None, syntetycznie=True
+    )
+    return zestawienie, eksport_dir / nazwa_pliku_zestawienia(zestawienie)
+
+
+def eksportuj_po_zmianie(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> list[Path]:
+    """Eksport deterministyczny do `dane/eksport/`, gotowy do commita w
+    gicie. Zwraca listę zapisanych plików (wołający — CLI albo GUI —
+    decyduje, jak je pokazać użytkownikowi; ta funkcja nic nie drukuje)."""
+    from eliczydlo.core import eksport as core_eksport
+    from eliczydlo.rejestr_vat import eksport as rv_eksport
+    from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
+
+    eksport_dir = cfg.sciezka("eksport")
+    if prowadzi_ksiegi_handlowe(cfg):
+        pliki = _eksportuj_tor_ksiag_handlowych(conn, eksport_dir, rok)
+    else:
+        from eliczydlo.kpir import eksport as kpir_eksport
+
+        pliki = kpir_eksport.eksportuj_wszystko(conn, eksport_dir, rok)
+    pliki.extend(rv_eksport.eksportuj_wszystko(conn, eksport_dir, rok))
+    pliki.append(
+        core_eksport.eksportuj_dziennik_zdarzen(conn, eksport_dir / "dziennik-zdarzen.jsonl")
+    )
+    return pliki
+
+
+def _eksportuj_tor_ksiag_handlowych(
+    conn: sqlite3.Connection, eksport_dir: Path, rok: int
+) -> list[Path]:
+    """Dziennik księgowań i zestawienie obrotów i sald każdego okresu
+    obrotowego, który obejmuje choćby jeden dzień roku `rok` — odpowiednik
+    `kpir_eksport.eksportuj_wszystko` dla toru ksiąg rachunkowych. Okres
+    rozliczeniowy spółki nie musi pokrywać się z rokiem kalendarzowym
+    (pierwszy okres wolno połączyć z rokiem następnym), więc dopasowanie
+    idzie po ZAKRESIE dat okresu, nie po polu `rok` — którego `okres_
+    obrotowy` w ogóle nie ma."""
+    from eliczydlo.ksiegi import model as ksiegi_model
+    from eliczydlo.ksiegi.eksport import eksportuj_zestawienie
+
+    pliki: list[Path] = []
+    for okres in ksiegi_model.okresy(conn):
+        if not (okres.data_od.year <= rok <= okres.data_do.year):
+            continue
+        pliki.append(
+            _eksportuj_dziennik_okresu(
+                conn,
+                okres,
+                eksport_dir
+                / f"dziennik-{okres.data_od.isoformat()}_{okres.data_do.isoformat()}.csv",
+            )
+        )
+        zestawienie, sciezka_zestawienia = zestawienie_okresu_do_eksportu(
+            conn, okres, eksport_dir=eksport_dir
+        )
+        pliki.append(eksportuj_zestawienie(zestawienie, sciezka_zestawienia))
+    return pliki
+
+
+_POLA_DZIENNIKA: tuple[str, ...] = (
+    "numer_dekretu",
+    "data_operacji",
+    "status",
+    "konto",
+    "strona",
+    "kwota",
+    "opis_dekretu",
+    "opis_zapisu",
+)
+
+
+def _eksportuj_dziennik_okresu(
+    conn: sqlite3.Connection, okres: "OkresObrotowy", sciezka: Path
+) -> Path:
+    """`dziennik-{od}_{do}.csv` — zapisy wszystkich dekretów okresu w
+    kolejności numeru dekretu i pozycji (`ORDER BY` z bazy, bez sortowania
+    tutaj) — chronologiczny dziennik księgowań, odpowiednik `kpir-
+    {rok}.csv` dla toru ksiąg rachunkowych. Ten sam `lineterminator="\\n"`
+    i ta sama kropka dziesiętna co reszta `dane/eksport/`, bo plik stoi w
+    tym samym katalogu i ma być czytany tą samą konwencją."""
+    from decimal import Decimal
+
+    from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
+    from eliczydlo.ksiegi.model import z_groszy
+
+    grosz = Decimal("0.01")
+    sciezka.parent.mkdir(parents=True, exist_ok=True)
+    with sciezka.open("w", encoding="utf-8", newline="") as f:
+        writer = csv.writer(f, lineterminator="\n")
+        writer.writerow(_POLA_DZIENNIKA)
+        for dekret in ksiegi_dziennik.dekrety_okresu(conn, okres.id):
+            for zapis in ksiegi_dziennik.zapisy(conn, dekret["id"]):
+                writer.writerow(
+                    [
+                        dekret["numer"],
+                        dekret["data_operacji"],
+                        dekret["status"],
+                        zapis["konto_numer"],
+                        zapis["strona"],
+                        str(z_groszy(int(zapis["kwota_grosze"])).quantize(grosz)),
+                        dekret["opis"],
+                        "" if zapis["opis"] is None else zapis["opis"],
+                    ]
+                )
+    return sciezka

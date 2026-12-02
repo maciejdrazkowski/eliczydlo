@@ -1,0 +1,164 @@
+"""Czytelne podsumowanie wyniku zadania kolejki dla fragmentu stanu zadania.
+
+Worker zapisuje wynik adaptera jako JSON (`worker.petla._do_json`: pola
+dataclassy i jej publiczne właściwości, np. `WynikRachunku.komunikat`).
+Okno pokazywało ten sam wynik zdaniami (`QMessageBox`); strona układa je tu
+z TYCH SAMYCH pól, bez liczenia i bez własnych reguł: sformułowania, które
+domena podaje gotowe (`komunikat`, `ostrzezenia`, `powod`), idą dosłownie.
+
+Rodzaj bez funkcji tutaj nie ma podsumowania — fragment pokazuje wtedy sam
+stan i surowy wynik. Każdy ekran dopisuje własne rodzaje do `PODSUMOWANIA`.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+from eliczydlo.web.formaty import tekst
+
+Podsumowanie = Callable[[dict[str, Any]], list[str]]
+
+
+def _lista(wartosc: Any) -> list[Any]:
+    return wartosc if isinstance(wartosc, list) else []
+
+
+def _kontrahent_sprawdz(wynik: dict[str, Any]) -> list[str]:
+    nip = tekst(wynik.get("nip"))
+    if wynik.get("blad"):
+        # Stan „usługa MF niedostępna”: program nie wie NIC o tym NIP-ie, więc
+        # nie wolno napisać „nieznaleziony” (to byłoby twierdzenie bez odpowiedzi).
+        linie = [f"NIP {nip}: NIE SPRAWDZONO — biała lista VAT jest niedostępna."]
+    elif wynik.get("znaleziony"):
+        linie = [
+            f"NIP {nip}: {tekst(wynik.get('nazwa'))} — status VAT: {tekst(wynik.get('status_vat'))} "
+            f"(sprawdzono {tekst(wynik.get('data_sprawdzenia'))})"
+        ]
+    else:
+        linie = [f"NIP {nip}: NIEZNALEZIONY na białej liście VAT."]
+    linie += [f"OSTRZEŻENIE: {o}" for o in _lista(wynik.get("ostrzezenia"))]
+    return linie
+
+
+def _rachunek_dostawcy_sprawdz(wynik: dict[str, Any]) -> list[str]:
+    # `komunikat` niesie instrukcję ZAW-NR i identyfikator zapytania — jedyny
+    # dowód sprawdzenia za rok; idzie w całości, tak jak w oknie.
+    return [tekst(wynik.get("komunikat"))]
+
+
+def _ksef_pull(wynik: dict[str, Any]) -> list[str]:
+    linie = [f"Środowisko: {tekst(wynik.get('srodowisko'))}. Okno: {tekst(wynik.get('okno_od'))} → {tekst(wynik.get('okno_do'))}"]
+    nowe, kwarantanna = _lista(wynik.get("nowe")), _lista(wynik.get("kwarantanna"))
+    if wynik.get("bez_zmian"):
+        linie.append("Brak nowych faktur od ostatniego uruchomienia.")
+    else:
+        linie.append(f"Nowe faktury: {len(nowe)}. Kwarantanna (błąd XSD): {len(kwarantanna)}.")
+    linie.append(f"Pominięte (już znane): {tekst(wynik.get('juz_znane_pominiete'))}.")
+    linie += [f"NOWA {numer}" for numer in nowe]
+    linie += [f"KWARANTANNA {numer}" for numer in kwarantanna]
+    linie += [f"OSTRZEŻENIE (sekrety): {o}" for o in _lista(wynik.get("ostrzezenia_bezpieczenstwa"))]
+    return linie
+
+
+def _akapit_wizualizacji(wynik: dict[str, Any]) -> list[str]:
+    wizualizacja = wynik.get("wizualizacja") or {}
+    if wizualizacja.get("zapisano"):
+        return [f"PDF odświeżony numerem KSeF: {tekst(wizualizacja.get('sciezka'))}"]
+    if wizualizacja.get("powod_odmowy"):
+        # Odmowa odświeżenia musi być widoczna: ten plik idzie do kontrahenta.
+        return [f"UWAGA — PDF NIE ZOSTAŁ ODŚWIEŻONY: {tekst(wizualizacja.get('powod_odmowy'))}"]
+    return []
+
+
+def _ksef_rozstrzygnij_probe(wynik: dict[str, Any]) -> list[str]:
+    r = wynik.get("rozstrzygniecie") or {}
+    numer, powod = tekst(r.get("numer")), tekst(r.get("powod"))
+    linie = [f"OSTRZEŻENIE o sekretach: {o}" for o in _lista(r.get("ostrzezenia_bezpieczenstwa"))]
+    if r.get("wynik") == "doszla":
+        linie += [
+            f"Faktura {numer} JEST w KSeF — numer {tekst(r.get('nr_ksef'))}. {powod}",
+            "Próba zamknięta, faktura oznaczona jako przyjęta.",
+            *_akapit_wizualizacji(wynik),
+        ]
+    elif r.get("wynik") == "nie_doszla":
+        linie += [
+            f"Faktury {numer} NIE MA w KSeF. {powod}",
+            "Próba zamknięta — fakturę można wysłać ponownie.",
+        ]
+    elif r.get("usluga_nieosiagalna"):
+        linie += [
+            f"KSeF nie odpowiada — nie udało się zapytać o stan faktury {numer}. Nic NIE zostało "
+            "zmienione: próba nadal jest otwarta, a faktura nadal zablokowana. Spróbuj ponownie, gdy "
+            "wróci połączenie, albo sprawdź fakturę w aplikacji KSeF i zapisz jej stan ręcznie "
+            "(działa bez sieci).",
+            f"Szczegóły: {powod}",
+        ]
+    else:
+        linie += [
+            f"NIE ROZSTRZYGNIĘTO stanu faktury {numer}. {powod}",
+            "Nic nie zostało zmienione: próba nadal jest otwarta, a faktura nadal zablokowana. "
+            "Spróbuj ponownie za chwilę albo sprawdź fakturę w aplikacji KSeF i zapisz jej stan ręcznie.",
+        ]
+    return linie
+
+
+def _faktura_wystaw(wynik: dict[str, Any]) -> list[str]:
+    w = wynik.get("wystawienie") or {}
+    linie = [
+        f"Faktura {tekst(w.get('numer'))}: status {tekst(w.get('status'))}, "
+        f"numer KSeF: {tekst(w.get('nr_ksef')) or '(brak — tryb offline)'}."
+    ]
+    linie += [f"Biała lista: {o}" for o in _lista(w.get("ostrzezenia_bialej_listy"))]
+    linie += [f"OSTRZEŻENIE (sekrety): {o}" for o in _lista(w.get("ostrzezenia_bezpieczenstwa"))]
+    if wynik.get("kpir_wpis_id") is not None:
+        linie.append(f"Zaksięgowano jako kpir_wpis id={tekst(wynik.get('kpir_wpis_id'))}.")
+    if wynik.get("dekret_id") is not None:
+        linie.append(f"Zadekretowano: dekret {tekst(wynik.get('dekret_id'))}.")
+    if wynik.get("rejestr_vat_id") is not None:
+        linie.append(f"Zasilono rejestr VAT: id={tekst(wynik.get('rejestr_vat_id'))}.")
+    return linie
+
+
+#: Zdanie stałe pod każdym wynikiem bramki testowej e-Deklaracji: UPO testowe
+#: wygląda jak prawdziwe, a złożeniem nie jest.
+NIE_JEST_ZLOZENIEM = (
+    "ŚRODOWISKO TESTOWE: to NIE jest złożenie zeznania w urzędzie i nie ma wpisu w rejestrze złożeń."
+)
+
+
+def _edeklaracje_status_test(wynik: dict[str, Any]) -> list[str]:
+    ref = tekst(wynik.get("ref_id"))
+    kod = f"{tekst(wynik.get('status'))} — {tekst(wynik.get('status_opis'))}"
+    if wynik.get("przyjete"):
+        linie = [f"Bramka testowa przyjęła dokument (numer referencyjny {ref}).", f"UPO testowe zapisane: {tekst(wynik.get('sciezka_upo'))}"]
+    elif wynik.get("odrzucone"):
+        linie = [f"Bramka testowa ODRZUCIŁA dokument: kod {kod}.", f"Numer referencyjny: {ref}."]
+    else:
+        linie = [
+            f"Dokument jest jeszcze przetwarzany: kod {kod}.",
+            f"Numer referencyjny: {ref}. Sprawdź status ponownie za chwilę.",
+        ]
+    return [*linie, NIE_JEST_ZLOZENIEM]
+
+
+PODSUMOWANIA: dict[str, Podsumowanie] = {
+    "edeklaracje_status_test": _edeklaracje_status_test,
+    "edeklaracje_wyslij_test_z_konfiguracji": _edeklaracje_status_test,
+    "kontrahent_sprawdz": _kontrahent_sprawdz,
+    "rachunek_dostawcy_sprawdz": _rachunek_dostawcy_sprawdz,
+    "ksef_pull": _ksef_pull,
+    "ksef_rozstrzygnij_probe": _ksef_rozstrzygnij_probe,
+    "faktura_wystaw": _faktura_wystaw,
+}
+
+
+def podsumuj(rodzaj: str, wynik: dict[str, Any] | None) -> list[str]:
+    """Zdania do pokazania pod stanem zadania. Pusta lista: brak funkcji dla
+    rodzaju, zadanie jeszcze trwa albo zakończyło się błędem (wtedy fragment
+    pokazuje `blad`)."""
+    funkcja = PODSUMOWANIA.get(rodzaj)
+    if funkcja is None or not isinstance(wynik, dict) or "wynik" not in wynik:
+        return []
+    zawartosc = wynik["wynik"]
+    return funkcja(zawartosc) if isinstance(zawartosc, dict) else []

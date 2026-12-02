@@ -1,0 +1,750 @@
+"""Procedura startu nowego podmiotu.
+
+Do tej pory baza podmiotu powstawała PRZEZ SKUTEK UBOCZNY: `sqlite3.
+connect` tworzy plik przy samym otwarciu, więc pierwsze uruchomienie
+CLI albo okna zakładało bazę, migrowało ją i zapisywało właściciela — a
+katalogu, `config.toml` i decyzji o tym, gdzie to wszystko ma stać, nie
+robił nikt. Dla jednego podmiotu było to niewidoczne, bo stało się raz.
+(„podpięcie zarejestrowanej spółki ma
+być czynnością konfiguracyjną, nie projektem") czyni z tego rdzeń toru.
+
+Co ta procedura robi, w kolejności: sprawdza, że wolno (NIP, wolny
+katalog, brak configu NADRZĘDNEGO), zakłada katalog, pisze `config.toml`
+z szablonu, otwiera i migruje świeżą bazę, zapisuje w niej właściciela,
+zostawia w jej dzienniku zdarzeń ślad założenia i dopisuje podmiot do
+rejestru (`uslugi.rejestr_podmiotow`).
+
+Czego NIE robi i robić nie będzie: nie składa wniosku o certyfikat KSeF,
+nie składa VAT-R, nie rejestruje zadania w Harmonogramie Windows, nie
+zgaduje adresu siedziby ani kodu urzędu skarbowego. To są czynności
+właściciela wobec urzędów i systemu — program je WYPISUJE
+(`WynikZalozenia.czynnosci_wlasciciela`), z gotowymi ścieżkami i
+poleceniami, i na tym kończy swoją rolę. Wypisanie listy, której nikt nie
+wykonał, jest uczciwe; wykonanie połowy z nich po cichu nie jest.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+
+from eliczydlo.core import config as core_config
+from eliczydlo.core import db, dziennik
+from eliczydlo.core.config import Konfiguracja, KonfiguracjaError
+from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.transakcja import transakcja
+from eliczydlo.uslugi import harmonogram, podmiot as uslugi_podmiot, wejscie
+from eliczydlo.uslugi import rejestr_podmiotow
+
+__all__ = [
+    "InicjacjaError",
+    "WynikZalozenia",
+    "SZABLON_CONFIG",
+    "braki_konfiguracji",
+    "normalizuj_nip",
+    "zaloz_podmiot",
+    "zbuduj_config",
+]
+
+
+class InicjacjaError(RuntimeError):
+    """Nie wolno założyć podmiotu w tym miejscu albo z tymi danymi.
+
+    Zawsze PRZED jakimkolwiek zapisem na dysk — procedura, która odmawia
+    w połowie, zostawia katalog z configiem i bez bazy, czyli dokładnie
+    ten stan pośredni, którego istnienie było powodem."""
+
+
+#: Szablon `config.toml` nowego podmiotu.
+#:
+#: Trzy rzeczy są tu decyzjami, nie kopią pliku właściciela:
+# 1. `[sekrety] katalog` jest WZGLĘDNY. Po katalog sekretów jest
+#:    rozwijany wobec katalogu z `config.toml`, więc ścieżka względna daje
+#:    nowemu podmiotowi własne sekrety bez żadnej dodatkowej decyzji.
+#:    Właściciel może wskazać katalog wspólny (`--sekrety`) — dostanie w
+#:    nim podkatalog swojego NIP-u, też bez kolizji.
+#: 2. Pola, których program nie ma prawa zgadnąć, są PUSTE i opisane jako
+#:    DO UZUPEŁNIENIA — `core.config` odmawia je zwrócić, dopóki takie
+#:    zostaną (pryncypium: brak danych to odmowa z instrukcją, nie zero).
+#: 3. Backup jest NIEAKTYWNY. Cel w chmurze wymaga ręcznie założonego
+#:    remote'u crypt (hasło crypt nie przechodzi przez ten program), więc
+#:    „aktywny = true" w świeżym pliku obiecywałby kopie, których nie ma.
+#: 4. Szablon ma DWIE GAŁĘZIE, sterowane `[firma] forma_prawna`. Osoba
+#:    fizyczna ma cztery miejsca własne (`[podatnik]`, komentarz przy
+#:    `[dzialalnosc] data_rozpoczecia`, `[podatki] nip_pracodawcow`, `[jpk]
+#:    kwota_przychodu_2024`) — a spółka nie ma imienia, daty urodzenia,
+#:    pozycji 1 KPiR ani danych autoryzujących osoby fizycznej. Miejsca,
+#:    które się różnią, są tu PLACEHOLDERAMI `{{blok_*}}`, a nie `if`-ami
+#:    rozsypanymi po funkcji zapisującej plik: dzięki temu widać w jednym
+#:    miejscu, czym dokładnie różnią się dwa podmioty w chwili powstania.
+SZABLON_CONFIG = """\
+# Konfiguracja jawna podmiotu — wygenerowana przez `eliczydlo podmiot zaloz`.
+# Nic tu nie jest sekretem: ścieżki i identyfikatory publiczne.
+# Pola oznaczone DO UZUPEŁNIENIA są puste ŚWIADOMIE — program odmawia ich
+# użycia (core.config), zamiast zgadywać wartość.
+
+[firma]
+nazwa = "{nazwa}"
+nip = "{nip}"
+# Forma prawna podmiotu — ustalona przy zakładaniu i
+# NIEZMIENNA: nowa forma prawna to nowy podmiot, nowa baza, nowy wpis w
+# rejestrze. Od niej zależy, czy podmiot prowadzi KPiR czy pełne księgi.
+forma_prawna = "{forma_prawna}"
+# Adres siedziby — używany w JPK_PKPiR (K_5B) dla wierszy księgi BEZ
+# kontrahenta. DO UZUPEŁNIENIA.
+adres = ""
+
+{blok_tozsamosc}
+[dzialalnosc]
+{opis_daty_rozpoczecia}
+data_rozpoczecia = {data_rozpoczecia}
+pierwsza_sprzedaz_wystawiona = false
+model_sprzedazy = "B2B_B2G"
+# Status VAT NA DZIŚ, nie docelowy. Zmień na "czynny" dopiero PO
+# faktycznym złożeniu i przyjęciu VAT-R przez urząd.
+status_vat = "niezarejestrowany"  # "niezarejestrowany" | "czynny"
+
+{blok_rok_obrotowy}
+[sciezki]
+# Wszystkie ścieżki względne wobec katalogu z tym plikiem — dzięki temu
+# drugi podmiot ma własne dane/, dane/eksport i 20_BIEZACE bez zmiany
+# jednej linii kodu.
+baza_danych = "dane/eliczydlo.db"
+eksport = "dane/eksport"
+biezace = "20_BIEZACE"
+
+[baza]
+# Czy okno i CLI migrują bazę przy otwarciu. `true` na komputerze
+# właściciela; `false` na serwerze, gdzie migruje tylko
+# `eliczydlo serwis migruj` (klucz wymagany, brak = odmowa).
+migracja_przy_starcie = true
+
+[harmonogram]
+# Jaki system uruchamia zadania w tle: "schtasks" (Windows) | "systemd".
+system = "schtasks"
+
+[sekrety]
+# Skąd program czyta sekrety: "dpapi" (Windows) | "systemd-credentials".
+zrodlo = "dpapi"
+# Certyfikat KSeF jest wydawany NA NIP, a token e-US należy do
+# konkretnego podatnika. Ścieżka względna trzyma je w katalogu tego
+# podmiotu; ścieżka bezwzględna (katalog wspólny) dostaje podkatalog NIP-u.
+katalog = "{sekrety}"
+
+[ksef]
+srodowisko_domyslne = "test"
+
+[ksef.srodowiska.test]
+base_url = "https://api-test.ksef.mf.gov.pl/api/v2"
+
+[ksef.srodowiska.prod]
+base_url = "https://api.ksef.mf.gov.pl/api/v2"
+
+[backup]
+zrzuty_katalog_lokalny = "dane/backup"
+rclone_exe = "rclone"
+# Remote rclone typu `crypt` zakładany RĘCZNIE (`rclone config`) — hasło
+# crypt nie przechodzi przez ten program. DO UZUPEŁNIENIA.
+rclone_remote_crypt = ""
+
+[[backup.cele]]
+nazwa = "chmura"
+typ = "cloud"
+# Zrzuty i eksporty tego podmiotu trafiają pod segment jego NIP-u w tej
+# ścieżce, więc jeden remote crypt obsługuje kilka firm bez mieszania.
+sciezka = ""
+szyfrowanie_wymagane = true
+aktywny = false  # DO UZUPEŁNIENIA: włączyć po skonfigurowaniu remote'u crypt
+
+{blok_podatki}
+[jpk]
+{blok_jpk_autoryzacja}
+# Kod właściwego urzędu skarbowego (Naglowek/KodUrzedu) — zależy od adresu
+# siedziby. DO UZUPEŁNIENIA (podatki.gov.pl/urzedy-skarbowe/).
+kod_urzedu_skarbowego = ""
+
+[jpk.bramka]
+base_url_test = "https://bramka-test.jpk.mf.gov.pl/api"  # NIEZWERYFIKOWANY
+base_url_prod = "https://bramka.jpk.mf.gov.pl/api"  # NIEZWERYFIKOWANY
+"""
+
+
+#: Cztery miejsca, w których `config.toml` osoby fizycznej i spółki mówią o
+#: czym innym — jedno obok drugiego, żeby różnicę dało się przeczytać, a nie
+#: wyśledzić. Klucze odpowiadają placeholderom w `SZABLON_CONFIG`.
+#:
+#: Spółka NIE DOSTAJE sekcji, których nie ma czym wypełnić: `[podatnik]`
+#: (nie ma imienia ani daty urodzenia), `[podatki] nip_pracodawcow` (art. 9a
+#: ust. 3 ustawy o PIT — dla spółki pojęcie bez desygnatu) i `[jpk]
+#: kwota_przychodu_2024` (dane autoryzujące osoby fizycznej). Pusta sekcja
+#: byłaby gorsza niż jej brak: wyglądałaby na pole do uzupełnienia.
+#:
+#: JDG nie dostaje `[spolka]` ani `[rok_obrotowy]` z tego samego powodu.
+_BLOKI_SZABLONU: dict[str, dict[str, str]] = {
+    "jdg": {
+        "blok_tozsamosc": (
+            "[podatnik]\n"
+            "# Dane osoby fizycznej prowadzącej działalność — wymagane w Podmiot1/\n"
+            "# OsobaFizyczna JPK_V7M. DO UZUPEŁNIENIA.\n"
+            'imie = ""\n'
+            'nazwisko = ""\n'
+            'data_urodzenia = ""  # format YYYY-MM-DD\n'
+            'email = ""\n'
+        ),
+        "opis_daty_rozpoczecia": (
+            "# Data rozpoczęcia działalności — podana przy zakładaniu podmiotu.\n"
+            "# Wyznacza datę remanentu początkowego (pozycja 1 KPIR) i początek\n"
+            "# okresu pobierania faktur zakupowych z KSeF."
+        ),
+        "blok_rok_obrotowy": "",
+        "blok_podatki": (
+            "[podatki]\n"
+            "# NIP-y obecnego i byłych pracodawców — art. 9a ust. 3 ustawy o PIT.\n"
+            '# Pusta lista znaczy "żaden NIP nie jest jeszcze rozpoznany", nie "stop\n'
+            '# wyłączony".\n'
+            "nip_pracodawcow = []\n"
+        ),
+        "blok_jpk_autoryzacja": (
+            "# Kwota przychodu z zeznania PIT za rok poprzedni — dane autoryzujące do\n"
+            "# bramki JPK_V7M. DO UZUPEŁNIENIA (e-Urząd Skarbowy).\n"
+            'kwota_przychodu_2024 = ""'
+        ),
+    },
+    "sp_zoo": {
+        "blok_tozsamosc": (
+            "[spolka]\n"
+            "# Numer KRS z postanowienia sądu rejestrowego. DO UZUPEŁNIENIA.\n"
+            'krs = ""\n'
+            "# Kapitał zakładowy z umowy spółki — pierwsza pozycja bilansu\n"
+            "# otwarcia. DO UZUPEŁNIENIA.\n"
+            'kapital_zakladowy = ""\n'
+            "# Organ zatwierdzający sprawozdanie finansowe (zgromadzenie\n"
+            "# wspólników). Program odnotowuje uchwałę, nie zastępuje jej.\n"
+            'organ_zatwierdzajacy = "zgromadzenie wspólników"\n'
+            "# Adres kontaktowy SPÓŁKI — wymagany w JPK_V7M (Podmiot1/\n"
+            "# OsobaNiefizyczna/Email). Odpowiednik [podatnik] email z gałęzi\n"
+            "# JDG: to on trafia do urzędu razem z deklaracją, więc nie wpisuj\n"
+            "# tu prywatnego adresu wspólnika. DO UZUPEŁNIENIA.\n"
+            'email = ""\n'
+        ),
+        "opis_daty_rozpoczecia": (
+            "# Data rozpoczęcia działalności — podana przy zakładaniu podmiotu.\n"
+            "# Wyznacza początek okresu pobierania faktur zakupowych z KSeF.\n"
+            "# NIE wyznacza remanentu początkowego: spółka nie ma pozycji 1 KPIR,\n"
+            "# tylko bilans otwarcia (sekcja [rok_obrotowy] niżej)."
+        ),
+        "blok_rok_obrotowy": (
+            "[rok_obrotowy]\n"
+            "# Rok obrotowy jako PARA DAT, nie liczba: pierwszy rok\n"
+            "# obrotowy spółki zarejestrowanej w drugiej połowie roku wolno\n"
+            "# połączyć z następnym, więc bywa dłuższy niż dwanaście miesięcy.\n"
+            "# Program nie podejmuje tego wyboru za właściciela.\n"
+            "poczatek = {data_rozpoczecia}\n"
+            '# Koniec PIERWSZEGO roku obrotowego. DO UZUPEŁNIENIA — decyzja\n'
+            "# właściciela, nie wyliczenie.\n"
+            'koniec = ""  # format YYYY-MM-DD\n'
+        ),
+        "blok_podatki": (
+            "# [podatki] nip_pracodawcow celowo NIE MA: art. 9a ust. 3 ustawy o PIT\n"
+            "# dotyczy osoby fizycznej. Spółka rozlicza CIT — jego ewidencja\n"
+            "# powstaje osobno, nie w tym pliku.\n"
+        ),
+        "blok_jpk_autoryzacja": (
+            "# [jpk] kwota_przychodu_2024 celowo NIE MA: to są dane autoryzujące\n"
+            "# OSOBY FIZYCZNEJ do bramki JPK_V7M. Spółka autoryzuje się podpisem\n"
+            "# kwalifikowanym albo pieczęcią, nie kwotą przychodu z PIT."
+        ),
+    },
+}
+
+
+def zbuduj_config(
+    *,
+    forma_prawna: str,
+    nazwa: str,
+    nip: str,
+    data_rozpoczecia: date,
+    sekrety_katalog: str,
+) -> str:
+    """Treść `config.toml` nowego podmiotu — gałąź wybrana formą prawną.
+
+    Odmowa przy nieznanej formie pada TUTAJ, a nie przy pierwszym odczycie
+    gotowego pliku: plik z `forma_prawna = "spzoo"` byłby poprawnym TOML-em
+    i niepoprawnym podmiotem, a stan pośredni „katalog jest, config jest,
+    program go nie przyjmuje" jest dokładnie tym, czego procedura startu ma
+    nie produkować."""
+    if forma_prawna not in _BLOKI_SZABLONU:
+        raise InicjacjaError(
+            f"Forma prawna {forma_prawna!r} nieznana — dozwolone: "
+            f"{', '.join(repr(f) for f in core_config.FORMY_PRAWNE)}.\n"
+            '"jdg" to jednoosobowa działalność gospodarcza (KPiR), "sp_zoo" '
+            "to spółka z ograniczoną odpowiedzialnością (pełne księgi "
+            "rachunkowe)."
+        )
+    bloki = {
+        klucz: wartosc.format(data_rozpoczecia=data_rozpoczecia.isoformat())
+        for klucz, wartosc in _BLOKI_SZABLONU[forma_prawna].items()
+    }
+    tekst = SZABLON_CONFIG.format(
+        nazwa=nazwa,
+        nip=nip,
+        forma_prawna=forma_prawna,
+        data_rozpoczecia=data_rozpoczecia.isoformat(),
+        sekrety=sekrety_katalog.replace("\\", "\\\\"),
+        **bloki,
+    )
+    # Blok pusty w jednej z gałęzi (np. `[rok_obrotowy]` dla JDG) zostawia po
+    # sobie potrójny odstęp. Zwinięcie go tutaj jest tańsze niż utrzymywanie
+    # odstępów w każdym bloku z osobna — i sprawia, że oba pliki wyglądają na
+    # napisane ręcznie, a nie złożone z kawałków.
+    while "\n\n\n" in tekst:
+        tekst = tekst.replace("\n\n\n", "\n\n")
+    return tekst
+
+
+@dataclass(frozen=True)
+class WynikZalozenia:
+    """Co powstało i co zostało do zrobienia człowiekowi.
+
+    Osobne pola na nazwę zadania Harmonogramu i katalog sekretów nie są
+    ozdobą raportu: to są dokładnie te trzy przestrzenie nazw, które
+    leżą POZA katalogiem podmiotu i po..
+    rozdzielają się same. Wypisanie ich tutaj jest dowodem, że nowy
+    podmiot dostał je rozdzielone od pierwszej sekundy, a nie dopiero
+    przy pierwszym użyciu."""
+
+    entity_id: str
+    nazwa: str
+    #: `"jdg"` albo `"sp_zoo"` — i `rodzaj_ksiegi` wyprowadzony z niej przez
+    #: `core.config.RODZAJ_KSIEGI`. Oba są tu po to, żeby polecenie mogło
+    #: powiedzieć wprost, jaki podmiot właśnie powstał: procedura, która
+    #: milczy o tym, którą księgę założyła, zostawia właścicielowi
+    #: sprawdzanie tego w pliku.
+    forma_prawna: str
+    rodzaj_ksiegi: str
+    katalog: Path
+    plik_config: Path
+    sciezka_bazy: Path
+    sekrety_katalog: Path
+    nazwa_zadania_harmonogramu: str
+    segment_backupu: str
+    migracje: tuple[str, ...]
+    braki_konfiguracji: tuple[str, ...]
+    czynnosci_wlasciciela: tuple[str, ...]
+
+
+#: Pola, których `core.config` odmawia zwrócić, dopóki są puste — razem z
+#: nazwą, pod jaką występują w `config.toml`. Lista jest sprawdzana
+#: WYWOŁANIEM właściwości, nie porównaniem napisów: pytamy tym samym
+#: mechanizmem, którym zapyta potem generator JPK, więc pole, które
+#: przestanie być wymagane, wypada stąd samo.
+_POLA_WYMAGANE: tuple[tuple[str, str], ...] = (
+    ("[firma] adres", "firma_adres"),
+    ("[jpk] kod_urzedu_skarbowego", "kod_urzedu_skarbowego"),
+)
+
+#: Pola wymagane TYLKO od podmiotu danej formy prawnej. Rozdzielenie ich od
+#: `_POLA_WYMAGANE` nie jest kosmetyką: `[podatnik] data_urodzenia` w liście
+#: braków spółki byłoby poleceniem uzupełnienia pola, którego spółka nie ma
+#: czym wypełnić — czyli listą czynności właściciela, której nie da się
+#: wykonać. Lista, która każe zrobić rzecz niemożliwą, uczy ignorować całą
+#: listę.
+_POLA_WYMAGANE_FORMY: dict[str, tuple[tuple[str, str], ...]] = {
+    "jdg": (
+        ("[podatnik] data_urodzenia", "podatnik_data_urodzenia"),
+        ("[podatnik] email", "podatnik_email"),
+        ("[jpk] kwota_przychodu_2024", "kwota_przychodu_2024"),
+    ),
+    "sp_zoo": (
+        ("[spolka] krs", "spolka_krs"),
+        ("[spolka] kapital_zakladowy", "spolka_kapital_zakladowy"),
+        # Odpowiednik `[podatnik] email` z gałęzi JDG: bez niego
+        # `Podmiot1/OsobaNiefizyczna` nie ma obowiązkowego elementu `Email`,
+        # czyli JPK_V7M spółki nie powstanie. `[firma] nazwa` NIE jest tu
+        # wypisana, bo `zaloz_podmiot` odmawia pustej nazwy — jest wypełniona
+        # od pierwszej sekundy życia pliku, więc brakiem być nie może.
+        ("[spolka] email", "spolka_email"),
+    ),
+}
+
+
+def braki_konfiguracji(cfg: Konfiguracja) -> tuple[str, ...]:
+    """Które pola `config.toml` są jeszcze puste.
+
+    Wołane przy zakładaniu podmiotu (żeby lista czynności właściciela
+    była prawdziwa dla TEGO pliku, a nie przepisana z szablonu) i
+    nadające się do wywołania w dowolnej chwili później — po uzupełnieniu
+    połowy pól odpowiedź ma się zmienić.
+
+    Forma prawna jest tu pytana PIERWSZA i sama jest brakiem, kiedy jej
+    nie ma. Konfiguracja sprzed decyzji (albo napisana ręcznie) nie
+    dostaje wtedy zgadniętej gałęzi JDG — dostaje odpowiedź „nie wiem, dla
+    kogo jest ten plik", i to jest jedyny brak, który ma sens wypisać,
+    dopóki nie zostanie uzupełniony."""
+    braki: list[str] = []
+    try:
+        wlasciwe_dla_formy = _POLA_WYMAGANE_FORMY[cfg.forma_prawna]
+    except KonfiguracjaError:
+        return ("[firma] forma_prawna",)
+    for etykieta, wlasciwosc in (*_POLA_WYMAGANE, *wlasciwe_dla_formy):
+        try:
+            getattr(cfg, wlasciwosc)
+        except KonfiguracjaError:
+            braki.append(etykieta)
+    return tuple(braki)
+
+
+def normalizuj_nip(nip: str) -> str:
+    """NIP bez separatorów. Odmawia, gdy nie zostaje dokładnie dziesięć
+    cyfr — NIP jest tu identyfikatorem podmiotu w `entity_id`, segmentem
+    katalogu sekretów, segmentem ścieżki backupu i częścią nazwy zadania
+    Harmonogramu. Literówka w nim rozjeżdża wszystkie cztery naraz i
+    ujawnia się dopiero przy pierwszej wysyłce."""
+    cyfry = "".join(znak for znak in nip if znak.isdigit())
+    if len(cyfry) != 10:
+        raise InicjacjaError(
+            f"NIP {nip!r} nie ma dziesięciu cyfr. Podaj NIP podmiotu — to on "
+            "jest identyfikatorem bazy (entity_id), segmentem katalogu "
+            "sekretów, segmentem ścieżki kopii zapasowych i częścią nazwy "
+            "zadania w Harmonogramie Windows."
+        )
+    return cyfry
+
+
+def _zapewnij_wolny_katalog(katalog: Path) -> None:
+    """Katalog nowego podmiotu ma być pusty albo nie istnieć.
+
+    Odruchowa droga na skróty — skopiuj katalog istniejącej firmy, zmień
+    `config.toml`, skasuj bazę — kończy się ekranem awaryjnym
+    `BazaZnikNietaError`: plik bazy nie istnieje, a
+    `dane/eksport` przyszedł razem z kopią, więc program słusznie widzi
+    UTRATĘ bazy, nie pierwsze uruchomienie. Odmowa TUTAJ mówi o tym
+    zawczasu, zamiast zostawiać właścicielowi ekran awaryjny na dzień
+    dobry i furtkę `ELICZYDLO_ZALOZ_NOWA_BAZE_MIMO_SLADOW`, o której
+    nikt mu nie powiedział."""
+    if not katalog.exists():
+        return
+    if not katalog.is_dir():
+        raise InicjacjaError(
+            f"{katalog} istnieje i nie jest katalogiem. Wskaż katalog, w "
+            "którym ma zamieszkać nowy podmiot."
+        )
+    zawartosc = sorted(p.name for p in katalog.iterdir())
+    if zawartosc:
+        raise InicjacjaError(
+            f"Katalog {katalog} nie jest pusty (jest w nim m.in. "
+            f"{', '.join(zawartosc[:3])}).\n"
+            "Nowy podmiot zakłada się w PUSTYM katalogu, nie na kopii "
+            "istniejącej firmy. Skopiowany katalog przynosi ze sobą "
+            "dane/eksport, a wtedy brak pliku bazy wygląda dla programu jak "
+            "jej UTRATA (ekran awaryjny) — i słusznie, bo tak samo wygląda "
+            "awaria dysku.\n"
+            "CO ZROBIĆ: wskaż nowy, pusty katalog."
+        )
+
+
+def _zapewnij_brak_configu_nadrzednego(katalog: Path) -> None:
+    """Odmowa założenia podmiotu WEWNĄTRZ katalogu, który ma już własny
+    `config.toml` — łącznie z tym repozytorium.
+
+    `core.config.znajdz_katalog_glowny` idzie w GÓRĘ od lokalizacji
+    pakietu i zatrzymuje się na pierwszym `config.toml`. Podmiot
+    postawiony pod cudzym configiem daje układ, w którym uruchomienie bez
+    `--config` i bez `ELICZYDLO_CONFIG` trafia w NIE TEN podmiot —
+    dokładnie ta pomyłka zdarzyła się (`core.config.wczytaj`,
+    docstring): izolowany katalog testowy i tak trafił w prawdziwe repo.
+
+    To NIE jest rozstrzygnięcie decyzji (gdzie katalogi
+    podmiotów mają stać) — to wykluczenie jednego, zmierzonego miejsca, w
+    którym stać nie mogą."""
+    try:
+        nadrzedny = core_config.znajdz_katalog_glowny(start=katalog)
+    except KonfiguracjaError:
+        return
+    raise InicjacjaError(
+        f"{katalog} leży wewnątrz katalogu, który ma już własny config.toml "
+        f"({nadrzedny / 'config.toml'}).\n"
+        "ZAŁOŻENIE ODMÓWIONE — program szuka config.toml IDĄC W GÓRĘ, więc "
+        "uruchomienie bez `--config` i bez zmiennej ELICZYDLO_CONFIG "
+        "trafiłoby w tamten podmiot, nie w nowy.\n"
+        "CO ZROBIĆ: wskaż katalog poza tamtym drzewem."
+    )
+
+
+def _czynnosci_wlasciciela(
+    cfg: Konfiguracja,
+    *,
+    braki: tuple[str, ...],
+    sciezka_bazy: Path,
+) -> tuple[str, ...]:
+    """Czynności, których program nie wykona za właściciela — z gotowymi
+    ścieżkami i poleceniami.
+
+    Każda pozycja jest albo wnioskiem do urzędu, albo decyzją, albo
+    czynnością wymagającą hasła, które przez ten program nie przechodzi.
+    Kolejność jest kolejnością wykonania, nie ważności."""
+    plik = cfg.plik_config
+    czynnosci: list[str] = []
+
+    if braki:
+        czynnosci.append(
+            f"Uzupełnij w {plik} pola: {', '.join(braki)}. "
+            "Program odmawia ich użycia, dopóki są puste — JPK i faktury "
+            "zatrzymają się na komunikacie, nie na domyślnej wartości."
+        )
+
+    czynnosci.append(
+        f"Złóż wniosek o certyfikat KSeF na NIP {cfg.firma_nip} i połóż plik "
+        f"jako {cfg.sekrety_katalog / 'ksef-prod.p12'} "
+        f"(środowisko testowe: {cfg.sekrety_katalog / 'ksef-test.p12'}). "
+        "Katalog niesie segment NIP-u, więc certyfikat tego podmiotu nie "
+        "przykryje certyfikatu żadnego innego."
+    )
+    czynnosci.append(
+        f'Zaszyfruj hasło do p12: eliczydlo --config "{plik}" sekrety '
+        "zaszyfruj-haslo-p12 --srodowisko prod"
+    )
+    czynnosci.append(
+        "Złóż VAT-R, jeżeli podmiot ma być czynnym podatnikiem VAT. Po "
+        f"przyjęciu zgłoszenia przez urząd zmień w {plik} "
+        '[dzialalnosc] status_vat na "czynny" — nie wcześniej.'
+    )
+    czynnosci.append(
+        "Wygeneruj token e-US do bramki JPK_VAT i wpisz go do "
+        f"{cfg.sekrety_katalog / 'secrets.toml'}, sekcja [jpk]. Ważność "
+        "tokenu jest ograniczona — data wygenerowania leży obok niego."
+    )
+    czynnosci.append(
+        "Zarejestruj automatyczne pobieranie faktur z KSeF. Zadanie tego "
+        f"podmiotu nazywa się {harmonogram.nazwa_zadania(cfg)}; gotowe "
+        f'polecenie wypisze: eliczydlo --config "{plik}" harmonogram pokaz'
+    )
+    czynnosci.append(
+        f"Skonfiguruj kopie zapasowe: w {plik} sekcja [backup] czeka na "
+        "nazwę ręcznie założonego remote'u crypt (rclone config — hasło "
+        "crypt nie przechodzi przez program) i na ścieżkę celu. Zrzuty tego "
+        f"podmiotu niosą segment {cfg.firma_nip} w nazwie i w ścieżce "
+        "zdalnej, więc jeden cel obsłuży kilka firm bez mieszania."
+    )
+    if cfg.rodzaj_ksiegi == "kpir":
+        czynnosci.append(
+            "Wprowadź spis z natury na dzień otwarcia (remanent początkowy, "
+            f'pozycja 1 KPIR): eliczydlo --config "{plik}" kpir remanent '
+            f"--data {cfg.data_rozpoczecia.isoformat()} --kwota <wartość>. "
+            "Remanent zerowy też jest remanentem — ma być wpisany świadomie."
+        )
+        czynnosci.append(
+            f'Otwórz podmiot: eliczydlo --config "{plik}" kpir status '
+            f"(baza: {sciezka_bazy}). Okno programu: ustaw zmienną "
+            f"ELICZYDLO_CONFIG na tę ścieżkę."
+        )
+    else:
+        czynnosci.append(
+            f"Ustal koniec pierwszego roku obrotowego i wpisz go w {plik}, "
+            "sekcja [rok_obrotowy] koniec. Rok obrotowy spółki "
+            f"zarejestrowanej {cfg.data_rozpoczecia.isoformat()} wolno "
+            "połączyć z rokiem następnym — program tego wyboru nie "
+            "podejmuje, bo to decyzja właściciela, nie wyliczenie."
+        )
+        czynnosci.append(
+            "Wprowadź bilans otwarcia jako pierwszy dekret spółki (kapitał "
+            f'zakładowy po stronie Ma): eliczydlo --config "{plik}" ksiegi '
+            "bilans-otwarcia --okres <id> --pozycja 130:Wn:<kwota> "
+            "--pozycja 800:Ma:<kwota>. Spółka nie ma remanentu początkowego "
+            "ani pozycji 1 KPIR — otwiera się bilansem, nie spisem z natury. "
+            "Osobne polecenie, bo bilans otwarcia stoi w zestawieniu obrotów "
+            "i sald w kolumnie bilansu otwarcia, a nie w obrotach okresu."
+        )
+        czynnosci.append(
+            f'Otwórz podmiot: eliczydlo --config "{plik}" ksiegi konto '
+            f"(baza: {sciezka_bazy}). Okno programu: ustaw zmienną "
+            f"ELICZYDLO_CONFIG na tę ścieżkę."
+        )
+    czynnosci.append(_zdanie_o_granicy(cfg))
+    return tuple(czynnosci)
+
+
+#: Zdanie o granicy programu — jedno na formę prawną.
+#:
+#: Granica biegnie przy DOKUMENTACH składanych na
+#: zewnątrz: program przygotowuje dane, ale nie produkuje ani deklaracji
+#: CIT-8, ani e-Sprawozdania, ani JPK_KR.
+_GRANICE: dict[str, str] = {
+    "kpir": (
+        "GRANICA: program prowadzi KPiR osoby fizycznej — to jest księga "
+        "tego podmiotu i jest kompletna. Pełne księgi rachunkowe program "
+        "też umie, ale zakłada się je jako ODDZIELNY podmiot "
+        "(`podmiot zaloz --forma sp_zoo`), nie przełącznikiem tutaj."
+    ),
+    "ksiegi_handlowe": (
+        "GRANICA: ten podmiot prowadzi pełne księgi rachunkowe. Program ma "
+        "plan kont, dziennik i zapis dwustronny z kontrolą Wn = Ma, "
+        "dekretację faktur, rozrachunki, amortyzację bilansową, zamknięcie "
+        "okresu, bilans i rachunek zysków i strat oraz ewidencję różnic do "
+        "CIT-8. NIE MA jeszcze: samej deklaracji CIT-8, sprawozdania w "
+        "formacie e-Sprawozdania Finansowego ani JPK_KR — program "
+        "przygotowuje DANE, a te trzy dokumenty składa się poza nim. Nie "
+        "prowadzi też odliczenia straty podatkowej z lat ubiegłych."
+    ),
+}
+
+
+def _zdanie_o_granicy(cfg: Konfiguracja) -> str:
+    """Co program o tym podmiocie UMIE, a czego jeszcze nie."""
+    return _GRANICE[cfg.rodzaj_ksiegi]
+
+
+def zaloz_podmiot(
+    katalog: Path,
+    *,
+    kontekst: Kontekst,
+    nip: str,
+    nazwa: str,
+    data_rozpoczecia: date,
+    sekrety_katalog: str = "sekrety",
+    rejestr: Path | None = None,
+    forma_prawna: str | None = None,
+) -> WynikZalozenia:
+    """Zakłada nowy podmiot: katalog, `config.toml`, świeża zmigrowana
+    baza z zapisanym właścicielem, ślad w dzienniku zdarzeń, wpis w
+    rejestrze.
+
+    `kontekst` jest tu z tego samego powodu, co w każdej innej mutującej
+    funkcji `uslugi/`: operacja zostawia ślad w dzienniku zdarzeń nowej
+    bazy, a ślad bez `command_id`/`source`/`reason` nie mówi, kto i po co
+    założył podmiot. Koperta musi mówić w imieniu ZAKŁADANEGO podmiotu —
+    kontekst z cudzym `entity_id` jest odmawiany, zanim cokolwiek
+    powstanie. To jest odpowiednik `wymagaj_zgodny` dla chwili, w której
+    bazy jeszcze nie ma i nie ma czego z czym porównać.
+
+    `forma_prawna` ma domyślnik `None` wyłącznie po to, żeby wywołanie bez
+    niej dało ODMOWĘ Z INSTRUKCJĄ zamiast `TypeError` — nie po to, żeby
+    jakaś forma była domyślna.
+    Wywołanie bez formy jest błędem, a błąd, który mówi „podaj --forma jdg
+    albo --forma sp_zoo", jest wart więcej niż ślad stosu o brakującym
+    argumencie.
+
+    Wszystkie odmowy padają PRZED pierwszym zapisem na dysk. Kolejność
+    sprawdzeń jest częścią kontraktu: forma prawna, NIP, koperta, rejestr,
+    katalog, config nadrzędny — dopiero potem `mkdir`. Forma stoi na
+    początku, bo od niej zależy CAŁA reszta pliku: procedura, która
+    odmówiłaby jej dopiero po zapisaniu configu, zostawiłaby na dysku
+    podmiot bez rozpoznawalnej księgi."""
+    if forma_prawna is None:
+        raise InicjacjaError(
+            "Forma prawna podmiotu nie została podana.\n"
+            "ZAŁOŻENIE ODMÓWIONE — program nie zgaduje, czy zakłada "
+            "jednoosobową działalność (KPiR) czy spółkę (pełne księgi "
+            "rachunkowe). To nie jest ustawienie, które da się poprawić "
+            "później: forma prawna jest tożsamością podmiotu, a jej zmiana "
+            "znaczy nowy podmiot, nową bazę i nowy wpis w rejestrze.\n"
+            "CO ZROBIĆ: dodaj --forma jdg albo --forma sp_zoo."
+        )
+    # Nieznana forma odrzucona TU, a nie dopiero w `zbuduj_config` niżej:
+    # tamto wołanie jest już po `mkdir`, a odmowa po utworzeniu katalogu
+    # łamie kontrakt „wszystkie odmowy przed pierwszym zapisem".
+    if forma_prawna not in _BLOKI_SZABLONU:
+        raise InicjacjaError(
+            f"Forma prawna {forma_prawna!r} nieznana — dozwolone: "
+            f"{', '.join(repr(f) for f in core_config.FORMY_PRAWNE)}.\n"
+            "ZAŁOŻENIE ODMÓWIONE, zanim cokolwiek powstało na dysku."
+        )
+    nip_znormalizowany = normalizuj_nip(nip)
+
+    if kontekst.entity_id != nip_znormalizowany:
+        raise InicjacjaError(
+            f"Koperta operacji mówi w imieniu podmiotu {kontekst.entity_id}, "
+            f"a zakładany podmiot to {nip_znormalizowany}.\n"
+            "ZAŁOŻENIE ODMÓWIONE — ślad w dzienniku zdarzeń nowej bazy "
+            "wskazywałby na cudzy podmiot."
+        )
+
+    if not nazwa.strip():
+        raise InicjacjaError(
+            "Nazwa podmiotu jest pusta. Nazwa trafia do tabeli `podmiot` i "
+            "to ona pojawia się w komunikacie odmowy przy pomyłce o bazę — "
+            "sam NIP nie mówi człowiekowi, którą firmę właśnie otworzył."
+        )
+
+    katalog = Path(katalog)
+    for wpis in rejestr_podmiotow.wczytaj(rejestr):
+        if wpis.entity_id == nip_znormalizowany:
+            raise InicjacjaError(
+                f"Podmiot {nip_znormalizowany} jest już w rejestrze — jego "
+                f"config.toml to {wpis.plik_config}.\n"
+                "ZAŁOŻENIE ODMÓWIONE, zanim cokolwiek powstało na dysku. "
+                "Jeden NIP to jedna baza."
+            )
+
+    _zapewnij_wolny_katalog(katalog)
+    _zapewnij_brak_configu_nadrzednego(katalog)
+
+    katalog.mkdir(parents=True, exist_ok=True)
+    plik_config = katalog / "config.toml"
+    plik_config.write_text(
+        zbuduj_config(
+            forma_prawna=forma_prawna,
+            nazwa=nazwa,
+            nip=nip_znormalizowany,
+            data_rozpoczecia=data_rozpoczecia,
+            sekrety_katalog=sekrety_katalog,
+        ),
+        encoding="utf-8",
+        newline="\n",
+    )
+
+    cfg = core_config.wczytaj(sciezka_config=plik_config)
+    sciezka_bazy = cfg.sciezka("baza_danych")
+    db.zapewnij_baze_nie_zniknela(cfg, sciezka_bazy)
+    conn = db.polacz(sciezka_bazy)
+    try:
+        migracje = tuple(db.migruj(conn))
+        uslugi_podmiot.zapewnij_podmiot(cfg, conn)
+        # Ślad założenia idzie do dziennika NOWEJ bazy, przez tę samą
+        # bramę co każda inna mutacja (`uslugi.wejscie.operacja` woła
+        # `wymagaj_zgodny`) — czyli od pierwszego otwarcia ta baza jest
+        # już pod strażnikiem tożsamości, a nie dopiero od pierwszego
+        # księgowania.
+        with wejscie.operacja(conn, kontekst), transakcja(conn):
+            dziennik.zapisz(
+                conn,
+                "podmiot.zalozony",
+                "podmiot",
+                dane_po={
+                    "entity_id": nip_znormalizowany,
+                    "nazwa": nazwa,
+                    # Forma prawna w ŚLADZIE, nie tylko w pliku: `config.toml`
+                    # da się później podmienić, dziennik zdarzeń nie — a
+                    # pytanie „jaką księgę ta baza miała prowadzić od
+                    # pierwszej sekundy" musi mieć odpowiedź w bazie.
+                    "forma_prawna": forma_prawna,
+                    "config": str(plik_config),
+                    "migracje": len(migracje),
+                },
+            )
+    finally:
+        conn.close()
+
+    rejestr_podmiotow.dopisz(
+        nip_znormalizowany, nazwa, plik_config, sciezka=rejestr
+    )
+
+    braki = braki_konfiguracji(cfg)
+    return WynikZalozenia(
+        entity_id=nip_znormalizowany,
+        nazwa=nazwa,
+        forma_prawna=cfg.forma_prawna,
+        rodzaj_ksiegi=cfg.rodzaj_ksiegi,
+        katalog=katalog,
+        plik_config=plik_config,
+        sciezka_bazy=sciezka_bazy,
+        sekrety_katalog=cfg.sekrety_katalog,
+        nazwa_zadania_harmonogramu=harmonogram.nazwa_zadania(cfg),
+        segment_backupu=cfg.firma_nip,
+        migracje=migracje,
+        braki_konfiguracji=braki,
+        czynnosci_wlasciciela=_czynnosci_wlasciciela(
+            cfg, braki=braki, sciezka_bazy=sciezka_bazy
+        ),
+    )

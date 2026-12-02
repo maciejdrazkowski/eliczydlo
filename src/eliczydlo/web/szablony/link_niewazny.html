@@ -1,0 +1,11 @@
+{% extends "baza.html" %}
+{% block tytul %}Link nieważny{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
+{% block tresc %}
+<section class="karta-auth" aria-labelledby="naglowek-niewazny">
+  <h2 id="naglowek-niewazny">Link nieważny</h2>
+  <p class="komunikat komunikat-uwaga">Ten link rejestracji wygasł, został już użyty albo nie istnieje.</p>
+  <p class="przytlumiony">Nowy link wydaje na serwerze <code>eliczydlo web konto-resetuj-2fa --login …</code>.</p>
+  <p><a class="przycisk" href="/logowanie">Przejdź do logowania</a></p>
+</section>
+{% endblock %}

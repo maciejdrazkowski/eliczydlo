@@ -1,0 +1,736 @@
+"""Ekran „Podatki i deklaracje > Rozliczenie roczne” —
+, makieta
+`18-podatki-rozliczenie-roczne.png`.
+
+Ekran jest LISTĄ KONTROLNĄ GOTOWOŚCI, nie wynikiem rozliczenia. Cała
+treść przychodzi jednym wywołaniem `polecenia
+.pobierz_dane_rozliczenia_rocznego` jako `uslugi.podatki
+.DaneRozliczeniaRocznego` — gotowymi napisami, statusami i powodami. To
+okno nie liczy niczego samo i nie zna ani jednej reguły księgowej.
+
+## Czego ten ekran NIE robi
+
+* **Nie pokazuje kwot rozliczenia** — ani podatku należnego, ani
+  dopłaty/zwrotu, ani kwoty rocznej składki zdrowotnej. Kwoty PIT-36L
+  rocznego są na zakładce `Podatki` (trzynaście rubryk grupy „PIT-36L
+  roczny”). Trzy kafle u góry to przychody, koszty i dochód KSIĘGI, nie
+  wynik rozliczenia.
+* **Nie zamyka miesięcy.** Zamyka rok — i tylko wtedy, gdy wszystkie
+  miesiące są już zamknięte (`kpir.zamkniecie_roku
+  .waliduj_kompletnosc_roku`). Zamykanie miesięcy jest na ekranie
+  `Księgowość > Zamknięcia`.
+* **Nie wysyła zeznania do urzędu.** PIT-36L składa się przez e-US /
+  e-Deklaracje; program tego nie robi i nie udaje, że robi.
+* **Nie rozstrzyga wariantu rocznej składki zdrowotnej** (ustawa vs
+  poradnik ZUS). `podatki.skladka_roczna` liczy oba i wprost odmawia
+  rozstrzygnięcia — ten ekran pyta ją wyłącznie o to, CZY rozliczenie
+  da się policzyć, i pokazuje odmowę razem z powodem.
+* **Nie decyduje o zwrocie nadpłaty składki** — zwrot wymaga wniosku
+  RZS-R, którego program nie składa.
+
+## DECYZJA PROJEKTOWA: skąd wpisuje się remanent końcowy
+
+Kontrakt (stan 7) chce, żeby akcja `Dodaj remanent końcowy` z karty
+„Brakujące elementy” pozostała AKTYWNA nawet przy zablokowanej bramie —
+„to jest droga wyjścia z blokady”. Ten ekran jej NIE buduje i pokazuje
+w tym miejscu samo zdanie wskazujące ekran `Księgowość > Zamknięcia`.
+
+Powód jest jeden i jest techniczny: dialog wpisu remanentu końcowego
+(z pozycjami spisu z natury, wymaganymi od) istnieje dokładnie raz,
+w `gui/screens/zamkniecia.py`, jako klasa PRYWATNA tamtego modułu.
+Zbudowanie tu drugiego dialogu dałoby DWA formularze tego samego,
+jednorazowego wpisu (`UNIQUE (rok, typ)` w tabeli `remanent`) — dwa
+miejsca do poprawienia przy każdej zmianie reguł spisu i dwa miejsca, w
+których walidacja może się rozejść.
+
+**Otwarta kwestia projektowa:** czy remanent końcowy ma być wpisywalny
+z DWÓCH ekranów naraz — z «Rozliczenia rocznego» i z «Zamknięć» — czy
+wyłącznie z «Zamknięć», które jako jedyne mają dziś ten dialog. Jeżeli
+z dwóch, dialog trzeba wyciągnąć ze `screens/zamkniecia.py` do wspólnego
+modułu (jedna implementacja, dwa wejścia).
+
+## DECYZJA PROJEKTOWA: załącznik dodany tym ekranem nie wraca na listę
+
+Zmierzone, nie przypuszczane: `polecenia.zarejestruj_zalacznik_roczny`
+woła `uslugi.dokumenty.zarejestruj_plik` BEZ `data_dokumentu`, a
+`uslugi.dokumenty.zalaczniki_roku` przypisuje dokument do roku
+WYŁĄCZNIE po `data_dokumentu` (przypisanie po `dodano_ts` byłoby
+zgadywaniem — patrz jej docstring). Skutek: plik dorzucony przyciskiem
+`⊕ Dodaj załącznik` trafia do rejestru dokumentów naprawdę (mutacja jest
+prawdziwa, wpis w dzienniku powstaje), ale w panelu „Załączniki roczne”
+się NIE pojawia.
+
+Ekran tego nie ukrywa i nie obchodzi: po udanej rejestracji pokazuje
+komunikat mówiący wprost, że dokument wszedł do rejestru bez daty i
+dlatego nie wchodzi do listy roku. Naprawa leży poza tym zadaniem —
+`gui/polecenia.py` jest poza jego zakresem plików.
+
+**Otwarta kwestia projektowa:** czy przycisk «Dodaj załącznik» ma pytać
+o datę dokumentu (i wtedy plik wchodzi do listy roku), czy załączniki
+roczne mają być przypisywane do roku wybranego w selektorze, niezależnie
+od tego, co jest w pliku.
+
+## Dziewięć stanów
+
+Każdy stan ma tu nazwany nośnik w kodzie:
+
+1. **Ładowanie** — `_ustaw_ladowanie`: kafle `—`, tabela z sześcioma
+   pozycjami (`uslugi.podatki.NAZWY_POZYCJI_LISTY_KONTROLNEJ`) w stanie
+   `sprawdzam…`, `Przygotuj rozliczenie roczne` wyłączony.
+2. **Dane** — `_pokaz_dane`: kafle, sześć pozycji ze statusem i
+   powodem, panel załączników, karta brakujących elementów.
+3. **Pusty pierwotny** — `DaneRozliczeniaRocznego.pusty`: „Za rok {rok}
+   nie ma jeszcze żadnych wpisów w księdze — rozliczenie roczne nie ma
+   z czego powstać.”; wszystkie sześć pozycji ze statusem „Wymaga
+   uzupełnienia”; przycisk wyłączony.
+4. **Pusty po filtrze** — `DaneRozliczeniaRocznego.poza_zakresem`:
+   „Działalność nie istniała w {rok} — nie ma za ten rok rozliczenia.”
+5. **Błąd odczytu** — `_blad` dla `_POL_DANE`: `_dane = None`, kafle
+   wracają do `—`, KAŻDA pozycja listy kontrolnej wraca do `—`, panel
+   załączników do `—`. Częściowa lista jest tu NIEDOPUSZCZALNA: pozycja
+   pokazana jako „Gotowe”, gdy jej sprawdzenie padło, jest gorsza niż
+   brak listy — dlatego `uslugi.podatki.dane_rozliczenia_rocznego`
+   przepuszcza w górę każdy wyjątek, którego domena nie nazwała, a ten
+   ekran czyści CAŁY widok, nie tylko jego część.
+6. **Usługa zewnętrzna niedostępna — NIE DOTYCZY.** Sprawdzone źródło
+   po źródle, nie przyjęte na słowo: `pit36l_roczny.wylicz`,
+   `skladka_roczna.wylicz`, `zamkniecie_roku.wartosc_remanentu`,
+   `srodki_trwale.wszystkie_srodki_trwale`, `wplaty.lista` i
+   `kpir.stan.stan_ksiegi` czytają WYŁĄCZNIE lokalną bazę SQLite —
+   żadna nie otwiera gniazda ani nie woła `httpx`. Ten ekran nie ma
+   więc czego pokazać w stanie 6, a dorysowanie mu banera „usługa
+   niedostępna” byłoby obietnicą sprawdzenia, którego nikt nie robi.
+   Gdyby któraś z sześciu pozycji zaczęła kiedyś odpytywać KSeF albo
+   białą listę — ten akapit przestaje być prawdziwy i stan 6 trzeba
+   dorobić.
+7. **Blokada regulaminowa** — `DaneRozliczeniaRocznego.brama`: główny i
+   jedyny narysowany na makiecie stan tego ekranu. Zdanie z powodem
+   stoi widoczne przy przycisku, a przycisk jest WYŁĄCZONY z tym samym
+   powodem w podpowiedzi — nigdy ukryty (`_ustaw_stan_przyciskow`).
+8. **Okres zamknięty** — `DaneRozliczeniaRocznego.rok_zamkniety`:
+   plakietka „Rok zamknięty — suma kontrolna {hash}”, `Przygotuj
+   rozliczenie roczne` wyłączony (bramka niesie powód z
+   `RokJuzZamknietyError`). Załączniki nadal można dodawać — to jedyna
+   czynność, która po zamknięciu roku nadal ma sens, bo nie dotyka
+   księgi.
+9. **Brak reguły albo konfiguracji** — brak modułu stawek dla roku daje
+   pozycjom `PIT-36L` i `Roczna składka zdrowotna` status z powodem
+   „Brak zakodowanych stawek podatkowych dla roku {rok}.”, nigdy
+   „Gotowe”; brak `cfg.data_rozpoczecia` odmawia CAŁEMU ekranowi
+   (`KonfiguracjaError` z warstwy usług trafia w stan 5 wyżej).
+
+## Potwierdzenie zamknięcia roku
+
+`_PotwierdzZamkniecieRokuDialog` niżej jest WŁASNY, nie zaimportowany z
+`screens/zamkniecia.py`: tamten (`_PotwierdzZamkniecieRokuDialog`, ta
+sama nazwa) jest prywatny dla tamtego modułu, a jego treść mówi o
+pieczętowaniu dochodu i remanentów.  wymaga innego,
+dosłownego brzmienia — o sumie kontrolnej i o stornie. Import cudzej
+prywatnej nazwy dawałby jedno wiązanie i dwa niezgodne wymagania na
+jeden tekst."""
+
+from __future__ import annotations
+
+from PySide6.QtWidgets import (
+    QDialog,
+    QFileDialog,
+    QGroupBox,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QScrollArea,
+    QStackedWidget,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.gui import polecenia
+from eliczydlo.gui.dialogi import OknoPotwierdzenia, PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.powloka import (
+    STAN_INFORMACJA,
+    NakladkaZajetosci,
+    PustyStan,
+    naglowek_ekranu,
+    zastosuj_wyglad_tabeli,
+)
+from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.uslugi.dokumenty import DuplikatDokumentuError
+from eliczydlo.uslugi.podatki import (
+    NAZWY_POZYCJI_LISTY_KONTROLNEJ,
+    DaneRozliczeniaRocznego,
+)
+
+_POL_DANE = "rozliczenie_roczne_dane"
+_POL_ZAMKNIJ_ROK = "rozliczenie_roczne_zamknij_rok"
+_POL_ZALACZNIK = "rozliczenie_roczne_zalacznik"
+
+_KOLUMNY_POZYCJI = ("Pozycja", "Opis", "Status", "Powód")
+_KOLUMNY_ZALACZNIKOW = ("Nazwa", "Data", "Format", "Rozmiar")
+_KOLUMNY_BRAKUJACYCH = ("Element", "Opis", "Co zrobić")
+
+#: „Nie wiadomo”, nigdy „zero” — kafel z „0,00 zł” przed odpowiedzią z
+#: bazy twierdziłby, że przychody roku wynoszą zero.
+_BRAK_WARTOSCI = "—"
+#: Stan 1: pozycja jest już wymieniona z nazwy, ale odpowiedzi jeszcze nie ma.
+_STATUS_SPRAWDZAM = "sprawdzam…"
+
+_PUSTE_ZALACZNIKI = "Nie dodano żadnego załącznika rocznego."
+
+_WSKAZOWKA_REMANENTU = (
+    "Remanent końcowy wpisuje się dziś wyłącznie na ekranie "
+    "„Księgowość > Zamknięcia” — ten ekran go nie zapisuje."
+)
+
+
+class _PotwierdzZamkniecieRokuDialog(OknoPotwierdzenia):
+    """Potwierdzenie obowiązkowe przed `Przygotuj rozliczenie roczne`.
+
+    Treść jest DOSŁOWNIE ta z kontraktu —
+    nie parafraza: zamknięcie roku wylicza sumę kontrolną treści księgi
+    (`kpir.zamkniecie_roku.hash_tresci_roku`) i jest nieodwracalne.
+
+: była własną `QDialog` z
+    `QDialogButtonBox` — omijała `OknoPotwierdzenia` i czerwony przycisk
+    (`destructive_action_requires_danger_confirmation`). Cienka podklasa
+    `dialogi.OknoPotwierdzenia`, wzorem `zamkniecie_krok7.
+    _PotwierdzZamkniecieKroku7Dialog` — nazwa klasy zostaje ta sama, którą
+    testy monkeypatchują wprost, więc `.exec` pozostaje podmienialne jak
+    wcześniej. `OknoPotwierdzenia` sam stawia domyślny fokus na „Anuluj”
+    (ten sam wymóg  — Enter wciśnięty odruchowo ma
+    ANULOWAĆ, nie zamknąć rok), więc ten dialog już go nie ustawia sam."""
+
+    def __init__(self, rok: int, parent: QWidget | None = None) -> None:
+        super().__init__(
+            parent,
+            f"Przygotuj rozliczenie roczne {rok}",
+            f"Zamknięcie roku {rok} jest NIEODWRACALNE.",
+            (
+                "Utrwala sumę kontrolną treści księgi. Po zamknięciu "
+                "żaden wpis za ten rok nie będzie mógł być zmieniony "
+                "inaczej niż stornem."
+            ),
+            "Zamknij rok",
+        )
+
+
+def _tabela(kolumny: tuple[str, ...], rozciagana: int) -> QTableWidget:
+    """Tabela tylko do odczytu, wzorem `screens/kontrola_miesiaca.py` —
+    `rozciagana` to indeks kolumny, która ma zabrać resztę szerokości."""
+    tabela = QTableWidget(0, len(kolumny))
+    tabela.setHorizontalHeaderLabels(list(kolumny))
+    # Wygląd wspólny dla wszystkich tabel programu (wiersz 44 px, wyraźny
+    # nagłówek) — patrz `gui.powloka.zastosuj_wyglad_tabeli`. Ta tabela
+    # jest listą do PRZECZYTANIA, nie do wybrania, więc zaznaczenie
+    # wiersza (włączone przez wspólny wygląd) jest zaraz potem wyłączane
+    # z powrotem, jak przed ujednoliceniem.
+    zastosuj_wyglad_tabeli(tabela)
+    tabela.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
+    naglowek = tabela.horizontalHeader()
+    for indeks in range(len(kolumny)):
+        naglowek.setSectionResizeMode(
+            indeks,
+            QHeaderView.ResizeMode.Stretch
+            if indeks == rozciagana
+            else QHeaderView.ResizeMode.ResizeToContents,
+        )
+    return tabela
+
+
+class EkranRozliczenieRoczne(QWidget):
+    def __init__(
+        self, cfg: Konfiguracja, watek: WatekBazy, parent: QWidget | None = None
+    ) -> None:
+        super().__init__(parent)
+        self._cfg = cfg
+        self._watek = watek
+        self._kontekst = PowlokaEkranu(
+            self, watek, cfg.firma_nip, self._podmiot_zmieniony
+        )
+        self._dane: DaneRozliczeniaRocznego | None = None
+        #: Rok OSTATNIEGO zlecenia — nie ten wpisany w pole. Odświeżenie
+        #: po mutacji ma dotyczyć roku, który właśnie zamknięto, a nie
+        #: tego, co użytkownik zdążył w międzyczasie wpisać w selektor.
+        self._rok_zlecony: int | None = None
+
+        # `naglowek_ekranu` zamiast `<h2>`.
+        self._naglowek = naglowek_ekranu("Podatki i deklaracje — Rozliczenie roczne")
+
+        self._pole_rok = QLineEdit()
+        self._pole_rok.setPlaceholderText("RRRR")
+        self._przycisk_pokaz = QPushButton("Pokaż")
+        self._przycisk_pokaz.clicked.connect(self._pokaz)
+
+        pasek_rok = QHBoxLayout()
+        pasek_rok.addWidget(QLabel("Rok rozliczeniowy:"))
+        pasek_rok.addWidget(self._pole_rok)
+        pasek_rok.addWidget(self._przycisk_pokaz)
+        pasek_rok.addStretch()
+
+        self._kafel_przychody = QLabel(_BRAK_WARTOSCI)
+        self._kafel_koszty = QLabel(_BRAK_WARTOSCI)
+        self._kafel_dochod = QLabel(_BRAK_WARTOSCI)
+        pasek_kafli = QHBoxLayout()
+        for tytul, kafel in (
+            ("Przychody narastająco", self._kafel_przychody),
+            ("Koszty narastająco", self._kafel_koszty),
+            ("Dochód", self._kafel_dochod),
+        ):
+            grupa = QGroupBox(tytul)
+            uklad_kafla = QVBoxLayout(grupa)
+            uklad_kafla.addWidget(kafel)
+            pasek_kafli.addWidget(grupa)
+
+        #: Stan 8 — plakietka roku zamkniętego. Ukryta, dopóki rok nie
+        #: jest zamknięty; nigdy pusta i widoczna naraz.
+        self._plakietka_zamkniecia = QLabel()
+        self._plakietka_zamkniecia.setWordWrap(True)
+        self._plakietka_zamkniecia.setVisible(False)
+
+        #: Stany 3, 4 i 5 — jedno zdanie o tym, dlaczego nie ma danych.
+        self._komunikat = QLabel()
+        self._komunikat.setWordWrap(True)
+
+        self._tabela_pozycji = _tabela(_KOLUMNY_POZYCJI, rozciagana=3)
+
+        # Weryfikacja bram: stan „poza zakresem” (kontrakt tego ekranu
+        # nazywa go stanem 4 — rok wcześniejszy niż rozpoczęcie
+        # działalności) jest JEDYNYM, w którym `_tabela_pozycji` naprawdę
+        # ma zero wierszy — usługa (`uslugi.podatki
+        # .pobierz_dane_rozliczenia_rocznego`) zwraca wtedy `pozycje=`.
+        # Stan „pusty” ZAWSZE ma
+        # sześć wierszy checklisty ze statusem „Wymaga uzupełnienia" —
+        # nie jest to wielka pusta tabela, więc zostaje bez zmian, tak
+        # jak w `remanenty.py` (nie chowamy realnych wierszy pod
+        # ilustracją). Neutralne stany (ładowanie, błąd, przełączenie
+        # podmiotu) zawsze wracają do tabeli — `PustyStan` tylko gdy
+        # backend faktycznie potwierdził brak roku w zakresie.
+        self._pusty_stan_pozycji = PustyStan(stan=STAN_INFORMACJA, ilustracja="pusty-dokumenty")
+        self._stos_pozycji = QStackedWidget()
+        self._stos_pozycji.addWidget(self._tabela_pozycji)
+        self._stos_pozycji.addWidget(self._pusty_stan_pozycji)
+
+        self._brama = QLabel()
+        self._brama.setWordWrap(True)
+        # Literały kolorów są zakazane w ekranach (`wytyczne interfejsu`) —
+        # kolor idzie przez rolę arkusza (`styl.qss`: `QLabel[drugorzedny="true"]`),
+        # nie przez `setStyleSheet` wprost.
+        self._brama.setProperty("drugorzedny", "true")
+
+        self._przycisk_przygotuj = QPushButton("Przygotuj rozliczenie roczne")
+        self._przycisk_przygotuj.setEnabled(False)
+        self._przycisk_przygotuj.clicked.connect(self._przygotuj_rozliczenie)
+        # JEDEN przycisk pierwszorzędny na ekran — cel
+        # tego ekranu, nie „Dodaj załącznik" (czynność pomocnicza).
+        self._przycisk_przygotuj.setProperty("rola", "glowny")
+
+        self._tabela_brakujacych = _tabela(_KOLUMNY_BRAKUJACYCH, rozciagana=1)
+        self._wskazowka_brakujacych = QLabel(_WSKAZOWKA_REMANENTU)
+        self._wskazowka_brakujacych.setWordWrap(True)
+
+        grupa_lista = QGroupBox("Lista kontrolna rozliczenia rocznego")
+        uklad_listy = QVBoxLayout(grupa_lista)
+        uklad_listy.addWidget(self._stos_pozycji)
+
+        grupa_brama = QGroupBox("Przygotowanie rozliczenia")
+        uklad_bramy = QVBoxLayout(grupa_brama)
+        uklad_bramy.addWidget(self._brama)
+        uklad_bramy.addWidget(self._przycisk_przygotuj)
+
+        grupa_brakujacych = QGroupBox("⚠ Brakujące elementy")
+        uklad_brakujacych = QVBoxLayout(grupa_brakujacych)
+        uklad_brakujacych.addWidget(self._tabela_brakujacych)
+        uklad_brakujacych.addWidget(self._wskazowka_brakujacych)
+
+        kolumna_lewa = QVBoxLayout()
+        kolumna_lewa.addLayout(pasek_kafli)
+        kolumna_lewa.addWidget(self._plakietka_zamkniecia)
+        kolumna_lewa.addWidget(self._komunikat)
+        kolumna_lewa.addWidget(grupa_lista)
+        kolumna_lewa.addWidget(grupa_brama)
+        kolumna_lewa.addWidget(grupa_brakujacych)
+
+        self._tabela_zalacznikow = _tabela(_KOLUMNY_ZALACZNIKOW, rozciagana=0)
+        self._pusty_zalaczniki = QLabel(_PUSTE_ZALACZNIKI)
+        self._pusty_zalaczniki.setWordWrap(True)
+        self._przycisk_zalacznik = QPushButton("⊕ Dodaj załącznik")
+        self._przycisk_zalacznik.setEnabled(False)
+        self._przycisk_zalacznik.clicked.connect(self._dodaj_zalacznik)
+
+        grupa_zalacznikow = QGroupBox("Załączniki roczne")
+        uklad_zalacznikow = QVBoxLayout(grupa_zalacznikow)
+        uklad_zalacznikow.addWidget(self._tabela_zalacznikow)
+        uklad_zalacznikow.addWidget(self._pusty_zalaczniki)
+        uklad_zalacznikow.addWidget(self._przycisk_zalacznik)
+
+        kolumna_prawa = QVBoxLayout()
+        kolumna_prawa.addWidget(grupa_zalacznikow)
+        kolumna_prawa.addStretch()
+
+        korpus = QHBoxLayout()
+        korpus.addLayout(kolumna_lewa, 2)
+        korpus.addLayout(kolumna_prawa, 1)
+
+        # (dług wysokości z pomiaru fundamentu): przy oknie
+        # 1180x820 stos ekranów dostaje ~681 px; ten ekran — trzy tabele
+        # (pozycji, brakujących, załączników) plus kafle i bramę naraz —
+        # sam mierzył 830 px. Zawartość idzie w `QScrollArea`, tym samym
+        # wzorcem co `podatki.py` (patrz komentarz tamże) — TREŚĆ zostaje
+        # w całości, tylko dostępna przewijaniem, gdy okno jest niższe
+        # niż suma sekcji, żadna pozycja checklisty ani wiersz tabeli nie
+        # znika.
+        uklad_zewnetrzny = QVBoxLayout(self)
+        uklad_zewnetrzny.setContentsMargins(0, 0, 0, 0)
+        przewijanie = QScrollArea()
+        przewijanie.setWidgetResizable(True)
+        przewijanie.setFrameShape(QScrollArea.Shape.NoFrame)
+        wnetrze = QWidget()
+        przewijanie.setWidget(wnetrze)
+        uklad_zewnetrzny.addWidget(przewijanie)
+
+        uklad = QVBoxLayout(wnetrze)
+        uklad.addWidget(self._naglowek)
+        uklad.addLayout(pasek_rok)
+        uklad.addLayout(korpus)
+        uklad.addStretch()
+
+        # wzorem `bank.py`. Rodzic jest `self` (żyje tak
+        # długo, jak ekran) — patrz pułapka opisana przy `NakladkaZajetosci`
+        # w `powloka.py`.
+        self._zaslona = NakladkaZajetosci(self)
+
+        self._watek.wynik_gotowy.connect(self._wynik_gotowy)
+        router = self._watek.router_bledow
+        router.zarejestruj(_POL_DANE, self._blad)
+        router.zarejestruj(_POL_ZAMKNIJ_ROK, self._blad)
+        router.zarejestruj(_POL_ZALACZNIK, self._blad)
+
+        self._ustaw_stan_przyciskow()
+
+    # --- pobieranie danych ---
+
+    def _wybrany_rok(self) -> int | None:
+        tekst = self._pole_rok.text().strip()
+        if not tekst:
+            QMessageBox.warning(self, "Brak danych", "Podaj rok rozliczeniowy (RRRR).")
+            return None
+        try:
+            return int(tekst)
+        except ValueError:
+            QMessageBox.warning(
+                self,
+                "Nieprawidłowy rok",
+                f"„{tekst}” nie jest rokiem. Podaj cztery cyfry, np. 2026.",
+            )
+            return None
+
+    def _pokaz(self) -> None:
+        rok = self._wybrany_rok()
+        if rok is None:
+            return
+        self._zlec_dane(rok)
+
+    def _zlec_dane(self, rok: int) -> None:
+        """Jedyne miejsce wysyłające `_POL_DANE` — woła je i „Pokaż”, i
+        odświeżenie po udanej mutacji, żeby obie drogi zostawiały ekran
+        w tym samym stanie 1 przed odpowiedzią."""
+        self._rok_zlecony = rok
+        self._ustaw_ladowanie(rok)
+        self._kontekst.wyslij(
+            self._watek, _POL_DANE, polecenia.pobierz_dane_rozliczenia_rocznego, rok
+        )
+
+    def _podmiot_zmieniony(self, entity_id: str) -> None:
+        """Przełączenie podmiotu czyści widok NATYCHMIAST — wzorzec z pozostałych ekranów,
+        patrz `kontrola_miesiaca.py`/`zamkniecia.py`. Dane poprzedniego
+        podmiotu nie mają prawa zostać na ekranie ani chwili dłużej.
+
+        zlecenie w locie porzucone przez zmianę podmiotu
+        NIE dostanie już własnej odpowiedzi — bez jawnego zdjęcia tu,
+        zasłona zostałaby zawieszona na zawsze (innych ekranów,
+        świadomie NIE powielony)."""
+        self._zaslona.ukryj()
+        self._dane = None
+        self._rok_zlecony = None
+        self._wyczysc_widok()
+        self._komunikat.setText("")
+        self._ustaw_stan_przyciskow()
+
+    # --- rysowanie stanów ---
+
+    def _wyczysc_widok(self) -> None:
+        """Wspólny „czysty ekran” dla stanu 1, stanu 5 i przełączenia
+        podmiotu — kafle i wszystkie trzy tabele wracają do `—`."""
+        self._kafel_przychody.setText(_BRAK_WARTOSCI)
+        self._kafel_koszty.setText(_BRAK_WARTOSCI)
+        self._kafel_dochod.setText(_BRAK_WARTOSCI)
+        self._plakietka_zamkniecia.setVisible(False)
+        self._plakietka_zamkniecia.setText("")
+        self._tabela_pozycji.setRowCount(0)
+        # Neutralny reset — czyszczenie widoku (ładowanie, błąd,
+        # przełączenie podmiotu) NIGDY nie jest samo w sobie potwierdzonym
+        # pustym stanem, więc stos zawsze wraca do tabeli.
+        self._stos_pozycji.setCurrentWidget(self._tabela_pozycji)
+        self._tabela_brakujacych.setRowCount(0)
+        self._tabela_zalacznikow.setRowCount(0)
+        self._pusty_zalaczniki.setText(_BRAK_WARTOSCI)
+        self._brama.setText("")
+
+    def _wypelnij_liste_kontrolna_statusem(self, status: str) -> None:
+        """Sześć pozycji z nazwami i JEDNYM wspólnym statusem — nośnik
+        stanu 1 (`sprawdzam…`) i stanu 5 (`—`).
+
+        Nazwy pochodzą z `uslugi.podatki
+        .NAZWY_POZYCJI_LISTY_KONTROLNEJ`, nie z drugiej kopii w tym
+        pliku: dopisanie siódmej pozycji w warstwie usług ma się tu
+        pokazać samo, a nie rozjechać po cichu."""
+        self._tabela_pozycji.setRowCount(len(NAZWY_POZYCJI_LISTY_KONTROLNEJ))
+        for wiersz, nazwa in enumerate(NAZWY_POZYCJI_LISTY_KONTROLNEJ):
+            self._tabela_pozycji.setItem(wiersz, 0, QTableWidgetItem(nazwa))
+            self._tabela_pozycji.setItem(wiersz, 1, QTableWidgetItem(""))
+            self._tabela_pozycji.setItem(wiersz, 2, QTableWidgetItem(status))
+            self._tabela_pozycji.setItem(wiersz, 3, QTableWidgetItem(""))
+
+    def _ustaw_ladowanie(self, rok: int) -> None:
+        """Stan 1 (ładowanie)."""
+        self._dane = None
+        self._wyczysc_widok()
+        self._wypelnij_liste_kontrolna_statusem(_STATUS_SPRAWDZAM)
+        self._komunikat.setText(f"Sprawdzam gotowość rozliczenia rocznego {rok}…")
+        self._ustaw_zajety(True)
+
+    def _pokaz_dane(self, dane: DaneRozliczeniaRocznego) -> None:
+        """Stany 2, 3, 4, 7, 8 i 9 — wszystkie rysowane z jednej,
+        kompletnej odpowiedzi warstwy usług."""
+        self._dane = dane
+        self._wyczysc_widok()
+
+        self._kafel_przychody.setText(dane.przychody or _BRAK_WARTOSCI)
+        self._kafel_koszty.setText(dane.koszty or _BRAK_WARTOSCI)
+        self._kafel_dochod.setText(dane.dochod or _BRAK_WARTOSCI)
+
+        if dane.rok_zamkniety:
+            self._plakietka_zamkniecia.setText(
+                f"Rok zamknięty — suma kontrolna {dane.suma_kontrolna}"
+            )
+            self._plakietka_zamkniecia.setVisible(True)
+
+        if dane.poza_zakresem:
+            # Prawdziwie pusta tabela (`dane.pozycje == `) — zdanie idzie
+            # do `PustyStan` zamiast wisieć nad wielką pustą tabelą.
+            self._pusty_stan_pozycji.ustaw(
+                STAN_INFORMACJA,
+                "pusty-dokumenty",
+                naglowek=(
+                    f"Działalność nie istniała w {dane.rok} — nie ma za ten "
+                    "rok rozliczenia."
+                ),
+            )
+            self._stos_pozycji.setCurrentWidget(self._pusty_stan_pozycji)
+        elif dane.pusty:
+            self._komunikat.setText(
+                f"Za rok {dane.rok} nie ma jeszcze żadnych wpisów w księdze — "
+                "rozliczenie roczne nie ma z czego powstać."
+            )
+        else:
+            self._komunikat.setText("")
+
+        self._tabela_pozycji.setRowCount(len(dane.pozycje))
+        for wiersz, pozycja in enumerate(dane.pozycje):
+            self._tabela_pozycji.setItem(wiersz, 0, QTableWidgetItem(pozycja.nazwa))
+            self._tabela_pozycji.setItem(wiersz, 1, QTableWidgetItem(pozycja.opis))
+            self._tabela_pozycji.setItem(wiersz, 2, QTableWidgetItem(pozycja.status))
+            self._tabela_pozycji.setItem(wiersz, 3, QTableWidgetItem(pozycja.powod))
+
+        self._brama.setText(dane.brama)
+
+        self._tabela_brakujacych.setRowCount(len(dane.brakujace))
+        for wiersz, element in enumerate(dane.brakujace):
+            self._tabela_brakujacych.setItem(wiersz, 0, QTableWidgetItem(element.tytul))
+            self._tabela_brakujacych.setItem(wiersz, 1, QTableWidgetItem(element.opis))
+            self._tabela_brakujacych.setItem(
+                wiersz, 2, QTableWidgetItem(element.etykieta_akcji)
+            )
+
+        self._tabela_zalacznikow.setRowCount(len(dane.zalaczniki))
+        for wiersz, zalacznik in enumerate(dane.zalaczniki):
+            self._tabela_zalacznikow.setItem(
+                wiersz, 0, QTableWidgetItem(zalacznik.nazwa)
+            )
+            self._tabela_zalacznikow.setItem(wiersz, 1, QTableWidgetItem(zalacznik.data))
+            self._tabela_zalacznikow.setItem(
+                wiersz, 2, QTableWidgetItem(zalacznik.format)
+            )
+            self._tabela_zalacznikow.setItem(
+                wiersz, 3, QTableWidgetItem(zalacznik.rozmiar)
+            )
+        self._pusty_zalaczniki.setText("" if dane.zalaczniki else _PUSTE_ZALACZNIKI)
+
+        self._ustaw_stan_przyciskow()
+
+    # --- routing wyników ---
+
+    def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        if id_polecenia == _POL_DANE:
+            self._ustaw_zajety(False)
+            self._pokaz_dane(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_ZAMKNIJ_ROK:
+            self._ustaw_zajety(False)
+            QMessageBox.information(
+                self,
+                "Rok zamknięty",
+                "Rozliczenie roczne przygotowane — rok zamknięty, suma "
+                "kontrolna księgi utrwalona. Eksporty zapisane na dysku.",
+            )
+            self._odswiez_po_mutacji()
+        elif id_polecenia == _POL_ZALACZNIK:
+            self._ustaw_zajety(False)
+            QMessageBox.information(
+                self,
+                "Załącznik zarejestrowany",
+                "Plik wszedł do rejestru dokumentów. Na liście „Załączniki "
+                "roczne” się NIE pojawi: został zarejestrowany bez daty "
+                "dokumentu, a lista roku przypisuje dokumenty wyłącznie po "
+                "niej.",
+            )
+            self._odswiez_po_mutacji()
+
+    def _odswiez_po_mutacji(self) -> None:
+        """DRUGIE zlecenie `_POL_DANE`, wysłane samo — bez kolejnego
+        kliknięcia „Pokaż”. Bez niego ekran po udanej mutacji pokazywałby
+        stan sprzed niej."""
+        rok = self._rok_zlecony
+        if rok is None:
+            return
+        self._zlec_dane(rok)
+
+    def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        # Zapadka jak w `kontrola_miesiaca._blad`: błąd zaległego
+        # zlecenia z podmiotu, który właściciel już opuścił, nie ma prawa
+        # nadpisać widoku podmiotu widocznego teraz.
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        self._ustaw_zajety(False)
+
+        if id_polecenia == _POL_ZALACZNIK and isinstance(
+            wyjatek, DuplikatDokumentuError
+        ):
+            # Kontrakt, tabela „Akcje”: duplikat załącznika jest
+            # KOMUNIKATEM, nie awarią — plik już jest w rejestrze, więc
+            # stan bazy jest poprawny, a nie zepsuty. Okno błędu
+            # domenowego (ikona ostrzeżenia, tytuł z nazwą klasy
+            # wyjątku) czytałoby się jak usterka programu.
+            QMessageBox.information(
+                self, "Ten plik już jest w rejestrze", str(wyjatek)
+            )
+            return
+
+        if id_polecenia == _POL_DANE:
+            # Stan 5. Widok sprzed błędu MUSI zniknąć w całości: sześć
+            # pozycji z poprzedniego, udanego biegu wyglądałoby jak
+            # odpowiedź na bieżące żądanie, a pozycja świecąca się na
+            # „Gotowe” po padniętym sprawdzeniu jest twierdzeniem
+            # ODWROTNYM od prawdy.
+            self._dane = None
+            self._wyczysc_widok()
+            self._wypelnij_liste_kontrolna_statusem(_BRAK_WARTOSCI)
+            self._komunikat.setText(
+                "Błąd odczytu — stan gotowości rozliczenia rocznego jest "
+                "nieznany. Żadna pozycja listy kontrolnej nie została "
+                "potwierdzona. Napraw przyczynę błędu poniżej i naciśnij "
+                "„Pokaż” ponownie."
+            )
+            self._ustaw_stan_przyciskow()
+
+        pokaz_blad_domenowy(self, wyjatek)
+
+    # --- stan przycisków ---
+
+    def _ustaw_stan_przyciskow(self, zajety: bool = False) -> None:
+        dane = self._dane
+
+        mozna_przygotowac = (
+            not zajety
+            and dane is not None
+            and not dane.poza_zakresem
+            and not dane.pusty
+            and not dane.brama
+        )
+        self._przycisk_przygotuj.setEnabled(mozna_przygotowac)
+        # Stan 7: przycisk WYŁĄCZONY Z PODANYM POWODEM, nigdy ukryty.
+        # Powód stoi w dwóch miejscach naraz — w podpowiedzi i w zdaniu
+        # `self._brama` widocznym obok — bo podpowiedź wymaga najechania
+        # myszą, a właściciel ma zobaczyć powód bez szukania.
+        if mozna_przygotowac:
+            podpowiedz = ""
+        elif dane is None:
+            podpowiedz = "Wskaż rok rozliczeniowy i naciśnij „Pokaż”."
+        elif dane.poza_zakresem or dane.pusty:
+            podpowiedz = self._komunikat.text()
+        else:
+            podpowiedz = dane.brama
+        self._przycisk_przygotuj.setToolTip(podpowiedz)
+
+        # Załączniki wolno dodawać także do roku ZAMKNIĘTEGO (kontrakt,
+        # stan 8) — rejestracja dokumentu nie dotyka księgi, więc pieczęć
+        # roku jej nie zabrania.
+        self._przycisk_zalacznik.setEnabled(
+            not zajety and dane is not None and not dane.poza_zakresem
+        )
+
+        self._przycisk_pokaz.setEnabled(not zajety)
+        self._pole_rok.setEnabled(not zajety)
+
+    def _ustaw_zajety(self, zajety: bool) -> None:
+        self._ustaw_stan_przyciskow(zajety)
+        if zajety:
+            self._zaslona.pokaz("Wczytywanie danych…")
+        else:
+            self._zaslona.ukryj()
+
+    # --- akcje ---
+
+    def _przygotuj_rozliczenie(self) -> None:
+        dane = self._dane
+        if dane is None:
+            return
+        dialog = _PotwierdzZamkniecieRokuDialog(dane.rok, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZAMKNIJ_ROK,
+            polecenia.zamknij_rok,
+            dane.rok,
+            opis=f"Zamknięcie roku {dane.rok} i eksport rozliczenia rocznego.",
+        )
+
+    def _dodaj_zalacznik(self) -> None:
+        dane = self._dane
+        if dane is None:
+            return
+        sciezka, _ = QFileDialog.getOpenFileName(
+            self, f"Wybierz plik załącznika rocznego {dane.rok}"
+        )
+        if not sciezka:
+            return
+        # Bez potwierdzenia: rejestracja pliku
+        # jest odwracalna w tym sensie, że niczego nie zmienia w księdze,
+        # a właściciel właśnie wskazał ten plik w oknie wyboru — drugie
+        # pytanie „na pewno?" byłoby pytaniem o to samo.
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZALACZNIK,
+            polecenia.zarejestruj_zalacznik_roczny,
+            sciezka,
+            opis=f"Rejestracja załącznika rocznego {dane.rok}: {sciezka}",
+        )

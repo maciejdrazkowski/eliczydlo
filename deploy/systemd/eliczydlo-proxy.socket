@@ -1,0 +1,21 @@
+# Księgowość - gniazdo unix proxy wyjścia.
+#
+# Jedyne miejsce nasłuchu eliczydlo-proxy.service (aktywacja: proces dostaje to gniazdo jako deskryptor 3 i bez
+# niego odmawia startu). Prawo połączenia: root i grupa eliczydlo-proxy-sock, do której należy wyłącznie mostek
+# eliczydlo-proxy-most (SupplementaryGroups=). Worker i timery nie łączą się tu bezpośrednio: widzą tylko
+# 127.0.0.1:3129 w swojej przestrzeni sieciowej.
+#
+# bez `enable` (włączenie po wdrożeniu strony: `systemctl enable --now eliczydlo-proxy.socket`).
+[Unit]
+Description=Księgowość - gniazdo unix proxy wyjścia
+
+[Socket]
+ListenStream=/run/eliczydlo-proxy/proxy.sock
+SocketUser=root
+SocketGroup=eliczydlo-proxy-sock
+SocketMode=0660
+DirectoryMode=0755
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

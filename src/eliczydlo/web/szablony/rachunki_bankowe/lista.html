@@ -1,0 +1,52 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import tabela, komunikat with context %}
+{% from "kartoteki/_pola.html" import pole, wybor, formularz with context %}
+{% block tytul %}Rachunki bankowe{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
+{% block podtytul %}<p class="podtytul">Rachunki własne drukowane na fakturach i rachunki kontrahentów z importu wyciągów.</p>{% endblock %}
+{% block tresc %}
+<div class="kafelki kafelki-wiersz">
+  {% for podpis, wartosc in kafelki %}<div class="kafelek"><div class="podpis">{{ podpis }}</div><div class="wartosc">{{ wartosc }}</div></div>{% endfor %}
+</div>
+<section aria-labelledby="naglowek-rachunki">
+  <div class="karta-naglowek"><h2 id="naglowek-rachunki"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#bank"/></svg>Kartoteka rachunków</h2></div>
+  {% if not wiersze %}
+  {{ komunikat("uwaga", "Brak rachunków — program nie wystawi żadnej faktury. Bez własnego rachunku oznaczonego jako domyślny program odmówi wystawienia KAŻDEJ faktury sprzedaży: dodaj rachunek i oznacz go jako domyślny.") }}
+  {% elif not ma_domyslny %}
+  {{ komunikat("uwaga", "Brak domyślnego, aktywnego rachunku własnego. Program odmówi wystawienia faktury sprzedaży, dopóki jeden z rachunków własnych nie zostanie oznaczony jako domyślny.") }}
+  {% endif %}
+  {% if wiersze %}{{ tabela(kolumny, wiersze, "Brak rachunków w kartotece.") }}{% endif %}
+</section>
+
+<section aria-labelledby="naglowek-zmiany">
+  <div class="karta-naglowek"><h2 id="naglowek-zmiany"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plus"/></svg>Dodaj lub zmień rachunek</h2></div>
+  <details class="sekcja">
+    <summary>Dodaj rachunek własny</summary>
+    <p class="przytlumiony">Sumę kontrolną IBAN sprawdza usługa; rachunki kontrahentów powstają z importu wyciągu i sprawdzenia białej listy, nie z tego formularza.</p>
+    {% call formularz("/rachunki-bankowe/dodaj", "wynik-dodaj", token_dodaj, "Dodaj rachunek") %}
+      {{ pole("wlasciciel_nazwa", "Nazwa właściciela", nazwa_firmy) }}
+      {{ pole("iban", "IBAN") }}
+      {{ pole("nazwa_banku", "Nazwa banku", wymagane=False) }}
+      {{ pole("waluta", "Waluta", "PLN") }}
+      <p class="pole"><label class="zaznacz"><input type="checkbox" name="domyslny" value="1"> Ustaw od razu jako rachunek domyślny</label></p>
+    {% endcall %}
+  </details>
+  {% if do_domyslnego %}
+  <details class="sekcja">
+    <summary>Ustaw jako domyślny</summary>
+    <p class="przytlumiony">Zmienia rachunek drukowany na KOLEJNEJ wystawianej fakturze sprzedaży.</p>
+    {% call formularz("/rachunki-bankowe/domyslny", "wynik-domyslny", token_domyslny, "Ustaw jako domyślny") %}
+      {{ wybor("rachunek_id", "Rachunek", do_domyslnego, prefiks="domyslny-") }}
+    {% endcall %}
+  </details>
+  <details class="sekcja">
+    <summary>Dezaktywuj rachunek</summary>
+    <p class="przytlumiony">Rachunek zostaje WYCOFANY Z UŻYCIA, nie usunięty. Rachunku domyślnego nie można dezaktywować — najpierw ustaw inny jako domyślny.</p>
+    {% call formularz("/rachunki-bankowe/dezaktywuj", "wynik-dezaktywuj", token_dezaktywuj, "Dezaktywuj rachunek") %}
+      {{ wybor("rachunek_id", "Rachunek", do_dezaktywacji, prefiks="dezaktywuj-") }}
+      {{ pole("powod", "Powód") }}
+    {% endcall %}
+  </details>
+  {% endif %}
+</section>
+{% endblock %}

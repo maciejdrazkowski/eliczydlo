@@ -1,0 +1,637 @@
+"""Ekran „Rozliczenie miesiąca — Bank" (b /, krok 2 z 7) —
+trzeci z pięciu ekranów procesu, zbudowany po Kontroli i Dokumentach.
+
+Ekran ma dokładnie tyle mocy co `python -m eliczydlo bank
+dopasuj` — lista nierozliczonych + „Dopasuj automatycznie", bo
+`bank.dopasowanie` nie miało wtedy żadnej funkcji do ręcznego
+rozstrzygnięcia jednej niepewnej pozycji (zamiast
+obejścia w GUI). Warstwa usług ma dziś
+`uslugi.bank.zatwierdz_dopasowanie`/`oznacz_bez_dopasowania`, więc ekran
+dostał tabelę „Do ręcznego rozstrzygnięcia" i okno z trzema równoprawnymi
+opcjami (sprzedaż / zakup / brak dopasowania).
+
+Logika dopasowywania i rozstrzygania sama w sobie ma już dedykowane
+testy domenowe (`test_bank_dopasowanie.py`, `test_bank_integracja.py`,
+`test_cli_bank_rozstrzygnij.py`) — ten plik sprawdza tylko, że ekran
+poprawnie woła adaptery `uslugi.bank.*` i pokazuje/odświeża wynik, nie
+powtarza testów logiki dopasowania."""
+
+from __future__ import annotations
+
+import pytest
+
+pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
+pytestmark = pytest.mark.gui
+
+import sqlite3
+from datetime import date
+
+import pytest
+from PySide6.QtWidgets import QDialog, QMessageBox
+
+from decimal import Decimal
+
+from eliczydlo.bank.dopasowanie import (
+    NieznanaPozycjaWyciaguError,
+    PozycjaJuzRozstrzygnietaError,
+)
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.gui import polecenia
+from eliczydlo.gui.screens.bank import EkranBank, _DialogRozstrzygniecia
+from eliczydlo.gui.watek_bazy import WatekBazy
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _dodaj_pozycje
+
+ROK = 2026
+OKRES = f"{ROK}-01"
+
+
+def _cfg(tmp_path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa Firma", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
+            "podatnik": {"imie": "Jan", "nazwisko": "Testowy"},
+            "dzialalnosc": {"data_rozpoczecia": date(ROK, 1, 1)},
+            "sciezki": {"eksport": "eksport", "baza_danych": "test.db"},
+            "ksef": {"srodowisko_domyslne": "test"},
+            "podatki": {},
+            "jpk": {},
+        },
+    )
+
+
+def _dodaj_pozycje_wyciagu(
+    conn: sqlite3.Connection, *, data_waluty: str, kwota: str, opis: str
+) -> int:
+    """Pozycja wyciągu bez powiązania z fakturą — obie FK `NULL`, wzorem
+    `test_uslugi_rozliczenie.py::_dodaj_pozycje_wyciagu`."""
+    kursor = conn.execute(
+        """
+        INSERT INTO wyciag_pozycja
+            (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, typ_zrodla,
+             hash_pozycji)
+        VALUES ('PL00', ?, ?, ?, 'test.csv', 'csv', ?)
+        """,
+        (data_waluty, kwota, opis, f"hash-{data_waluty}-{opis}"),
+    )
+    conn.commit()
+    return int(kursor.lastrowid or 0)
+
+
+# --- Adaptery (bez Qt) --------------------------------------------------
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+@pytest.fixture
+def kontekst() -> Kontekst:
+    return kontekst_testowy()
+
+
+def test_pobierz_nierozliczone_pozycje_wyciagu_widzi_pozycje(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    _dodaj_pozycje_wyciagu(
+        conn, data_waluty=f"{OKRES}-10", kwota="500.00", opis="przelew bez tytułu"
+    )
+
+    pozycje = polecenia.pobierz_nierozliczone_pozycje_wyciagu(
+        cfg, conn, OKRES, kontekst=kontekst
+    )
+
+    assert len(pozycje) == 1
+    assert pozycje[0].opis == "przelew bez tytułu"
+
+
+def test_pobierz_nierozliczone_pozycje_wyciagu_filtruje_po_okresie(
+    tmp_path, conn, kontekst
+):
+    """Fixture różnicująca: dwie pozycje w RÓŻNYCH miesiącach — inaczej
+    filtr po okresie nie byłby czym sprawdzić."""
+    cfg = _cfg(tmp_path)
+    _dodaj_pozycje_wyciagu(
+        conn, data_waluty=f"{OKRES}-10", kwota="500.00", opis="w styczniu"
+    )
+    _dodaj_pozycje_wyciagu(
+        conn, data_waluty=f"{ROK}-02-10", kwota="700.00", opis="w lutym"
+    )
+
+    pozycje = polecenia.pobierz_nierozliczone_pozycje_wyciagu(
+        cfg, conn, OKRES, kontekst=kontekst
+    )
+
+    assert [p.opis for p in pozycje] == ["w styczniu"]
+
+
+def test_dopasuj_wyciag_i_eksportuj_bez_kandydata_zostawia_pozycje(
+    tmp_path, conn, kontekst
+):
+    """Pozycja bez numeru faktury w opisie i bez fatalnej kwoty-dopasowania
+    nie ma żadnego kandydata — `dopasuj_i_eksportuj` ma zwrócić ją w
+    `do_przejrzenia` z `kandydat=None`, nie usunąć po cichu."""
+    cfg = _cfg(tmp_path)
+    _dodaj_pozycje_wyciagu(
+        conn, data_waluty=f"{OKRES}-10", kwota="500.00", opis="przelew bez tytułu"
+    )
+
+    wynik = polecenia.dopasuj_wyciag_i_eksportuj(cfg, conn, kontekst=kontekst)
+
+    assert wynik.dopasowane_automatycznie == ()
+    assert len(wynik.do_przejrzenia) == 1
+    assert wynik.do_przejrzenia[0].kandydat is None
+
+
+# --- Ekran (przez wątek roboczy) ----------------------------------------
+
+
+def _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj=None):
+    cfg = _cfg(tmp_path)
+    sciezka_bazy = tmp_path / "test.db"
+
+    conn_setup = db.polacz(sciezka_bazy)
+    db.migruj(conn_setup)
+    oznacz_podmiot(conn_setup)
+    if przygotuj is not None:
+        przygotuj(conn_setup)
+    conn_setup.close()
+
+    watek = WatekBazy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    return cfg, watek, sciezka_bazy
+
+
+@pytest.fixture
+def watek_gotowy(qtbot, tmp_path, pomost_zadan):
+    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    yield cfg, watek, sciezka_bazy
+    watek.zatrzymaj()
+    watek.wait()
+
+
+def _pokaz_i_czekaj(qtbot, ekran) -> None:
+    ekran._pole_okres.setText(OKRES)
+    ekran._pokaz()
+    qtbot.waitUntil(lambda: ekran._stan is not None, timeout=5000)
+
+
+def test_bramka_krok2_pusta_gdy_brak_nierozliczonych(qtbot, watek_gotowy, pomost_zadan):
+    cfg, watek, _ = watek_gotowy
+    ekran = EkranBank(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    _pokaz_i_czekaj(qtbot, ekran)
+
+    assert ekran._tabela_problemow.rowCount() == 0
+    assert "nie znalazł" in ekran._werdykt.text().lower()
+    assert ekran._tabela_nierozliczone.rowCount() == 0
+    #: pusta tabela wygląda tak samo w „nic do rozliczenia" i „coś nie
+    # działa" — dowód od strony właściciela czyta ZDANIE, nie liczbę wierszy.
+    tekst_nierozliczone = ekran._etykieta_nierozliczone.text()
+    assert tekst_nierozliczone != ""
+    # "nierozliczone" ZAWIERA "rozliczone" jako podciąg — samo sprawdzenie
+    # obecności nie odróżnia zdania „są rozliczone" od „0 nierozliczone".
+    assert "wszystkie" in tekst_nierozliczone.lower()
+    assert "nierozliczon" not in tekst_nierozliczone.lower()
+
+
+def test_bramka_krok2_pokazuje_nierozliczona_pozycje(qtbot, tmp_path, pomost_zadan):
+    cfg, watek, _ = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        lambda conn: _dodaj_pozycje_wyciagu(
+            conn, data_waluty=f"{OKRES}-10", kwota="500.00", opis="wpłata bez faktury"
+        ),
+    )
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_nierozliczone.rowCount() == 1, timeout=5000)
+
+        assert ekran._tabela_problemow.rowCount() == 1
+        assert "Bank" in ekran._tabela_problemow.item(0, 3).text()
+        assert ekran._tabela_nierozliczone.item(0, 2).text() == "wpłata bez faktury"
+        assert "500,00" in ekran._tabela_nierozliczone.item(0, 1).text()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_dopasuj_automatycznie_z_ekranu_pokazuje_wynik_i_odswieza(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """Dowód mutacyjny na poziomie ekranu: klik „Dopasuj automatycznie"
+    -> `WatekBazy` naprawdę wykonuje `dopasuj_i_eksportuj` (ślad w
+    dzienniku) -> ekran pokazuje wynik i odświeża listę."""
+    cfg, watek, _ = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        lambda conn: _dodaj_pozycje_wyciagu(
+            conn, data_waluty=f"{OKRES}-10", kwota="500.00", opis="przelew bez tytułu"
+        ),
+    )
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_nierozliczone.rowCount() == 1, timeout=5000)
+
+        wolania = []
+        monkeypatch.setattr(
+            QMessageBox,
+            "information",
+            lambda *a, **k: wolania.append(a) or QMessageBox.StandardButton.Ok,
+        )
+
+        ekran._dopasuj()
+        qtbot.waitUntil(lambda: len(wolania) == 1, timeout=5000)
+        assert "Dopasowano automatycznie: 0" in wolania[0][2]
+        assert "do ręcznego rozstrzygnięcia: 1" in wolania[0][2]
+
+        # Skutek widoczny: ekran zdążył się odświeżyć po odpowiedzi
+        # `_POL_DOPASUJ` (ta sama pozycja wciąż nierozliczona, bo nikt jej
+        # nie dopasował — nie zniknęła po cichu), a tabela „Do ręcznego
+        # rozstrzygnięcia" pokazuje ten sam wiersz, który wcześniej
+        # ginął wyłącznie w oknie komunikatu.
+        qtbot.waitUntil(lambda: ekran._tabela_nierozliczone.rowCount() == 1, timeout=5000)
+        assert ekran._tabela_do_przejrzenia.rowCount() == 1
+        assert ekran._tabela_do_przejrzenia.item(0, 2).text() == "brak propozycji"
+        assert not ekran._przycisk_rozstrzygnij.isEnabled()
+        ekran._tabela_do_przejrzenia.selectRow(0)
+        assert ekran._przycisk_rozstrzygnij.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_podmiot_zmieniony_czysci_widok(qtbot, tmp_path, pomost_zadan):
+    cfg, watek, _ = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        lambda conn: _dodaj_pozycje_wyciagu(
+            conn, data_waluty=f"{OKRES}-10", kwota="500.00", opis="wpłata"
+        ),
+    )
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_nierozliczone.rowCount() == 1, timeout=5000)
+
+        ekran._podmiot_zmieniony(NIP_TESTOWY)
+
+        assert ekran._stan is None
+        assert ekran._tabela_problemow.rowCount() == 0
+        assert ekran._tabela_nierozliczone.rowCount() == 0
+        assert ekran._werdykt.text() == ""
+        #: zdanie stanu pustego wolno pokazać wyłącznie o danych, które
+        # NAPRAWDĘ wróciły puste — przy zmianie podmiotu dane jeszcze nie
+        # przyszły, więc etykieta ma być pusta (nie „Wszystkie pozycje są
+        # rozliczone"), a etykieta „do przejrzenia" wraca do zachęty do
+        # uruchomienia dopasowania, nie do zdania „brak pozycji".
+        assert ekran._etykieta_nierozliczone.text() == ""
+        assert "Dopasuj automatycznie" in ekran._etykieta_do_przejrzenia.text()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_podmiot_zmieniony_w_trakcie_zlecenia_zdejmuje_zaslone(
+    qtbot, watek_gotowy, pomost_zadan
+):
+    """`_pokaz` podnosi `_zaslona` SYNCHRONICZNIE
+    (`_ustaw_zajety(True)`), zanim odpowiedź wątku bazy w ogóle wróci.
+    Gdy właściciel przełączy podmiot W TEJ CHWILI, zlecenie w locie
+    NIGDY nie trafi z powrotem do tego ekranu — `_kontekst.przyjmij`
+    odrzuci je jako zaległe z opuszczonego podmiotu (inny `id_kontekstu`)
+    — więc `_ustaw_zajety(False)` z `_wynik_gotowy`/`_blad` się nie
+    wykona. Bez jawnego zdjęcia zasłony w `_podmiot_zmieniony` ekran
+    zostaje zablokowany „Wczytywaniem danych…” NA STAŁE, mimo że nikt
+    już na te dane nie czeka.
+
+    MUTACJA-DOWOD: usunięcie `self._zaslona.ukryj` z
+    `EkranBank._podmiot_zmieniony` czerwieni ostatnią asercję — zasłona
+    zostaje widoczna."""
+    cfg, watek, _ = watek_gotowy
+    ekran = EkranBank(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    ekran._pole_okres.setText(OKRES)
+    ekran._pokaz()
+    assert ekran._zaslona.isVisibleTo(ekran), (
+        "zlecenie w locie ma podnieść zasłonę"
+    )
+
+    ekran._podmiot_zmieniony(NIP_TESTOWY)
+
+    assert not ekran._zaslona.isVisibleTo(ekran), (
+        "przełączenie podmiotu w trakcie zlecenia zostawiło zasłonę na "
+        "stałe — zaległa odpowiedź nigdy nie wróci do tego ekranu"
+    )
+
+
+# --- Rozstrzyganie pojedynczej pozycji ------------
+
+
+def test_zatwierdz_dopasowanie_z_adaptera_mutuje_do_bazy(tmp_path, conn, kontekst):
+    """Połowa pierwsza (audyt punkt 1, rozdzielone z
+    dawnego `..._mutuje_i_regeneruje_eksport`): DOWÓD MUTACJI DO BAZY.
+    Plik eksportu ten test celowo NIE dotyka — patrz
+    `test_zatwierdz_dopasowanie_z_adaptera_regeneruje_plik_eksportu`
+    niżej."""
+    cfg = _cfg(tmp_path)
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    pozycja_id = _dodaj_pozycje(
+        conn, data_waluty=f"{OKRES}-10", kwota=Decimal("1230.00"), opis="wpłata bez tytułu"
+    )
+
+    polecenia.zatwierdz_dopasowanie(
+        cfg, conn, pozycja_id, faktura_id=faktura_id, typ="sprzedaz", kontekst=kontekst
+    )
+
+    wiersz = conn.execute(
+        "SELECT faktura_sprzedazy_id, pewnosc_dopasowania FROM wyciag_pozycja WHERE id = ?",
+        (pozycja_id,),
+    ).fetchone()
+    assert wiersz[0] == faktura_id
+    assert wiersz[1] == "pewne"
+
+
+def test_zatwierdz_dopasowanie_z_adaptera_regeneruje_plik_eksportu(tmp_path, conn, kontekst):
+    """Połowa druga: DOWÓD REGENERACJI
+    PLIKU NA DYSKU — wzorzec `tresc_przed`/`tresc_po` przeniesiony z
+    `test_uslugi_eksport_po_mutacji.py` (dwanaście testów tego kształtu
+    tam), nie skopiowany z sąsiada w tym pliku. Dawne `assert pliki`
+    dowodziło wyłącznie, że zwrócona LISTA ścieżek jest niepusta —
+    nigdy, że plik pod tą ścieżką naprawdę zmienił TREŚĆ. Baza
+    `eksportuj_wyciagi` wołana WPROST przed mutacją (nie przez inną
+    mutację), żeby `tresc_przed` odzwierciedlała stan „jeszcze
+    niedopasowane", nie plik przypadkiem sprzed innego zapisu."""
+    cfg = _cfg(tmp_path)
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    pozycja_id = _dodaj_pozycje(
+        conn, data_waluty=f"{OKRES}-10", kwota=Decimal("1230.00"), opis="wpłata bez tytułu"
+    )
+
+    plik = polecenia.uslugi_bank.eksportuj_wyciagi(cfg, conn)[0]
+    tresc_przed = plik.read_bytes()
+    assert b"pewne" not in tresc_przed
+
+    pliki = polecenia.zatwierdz_dopasowanie(
+        cfg, conn, pozycja_id, faktura_id=faktura_id, typ="sprzedaz", kontekst=kontekst
+    )
+
+    assert plik in pliki
+    tresc_po = plik.read_bytes()
+    assert tresc_po != tresc_przed
+    assert b"pewne" in tresc_po
+    # Pozycja rozstrzygnięta znika z nierozliczonych, bez powtórnego wołania:
+    pozostale = polecenia.pobierz_nierozliczone_pozycje_wyciagu(cfg, conn, OKRES, kontekst=kontekst)
+    assert pozostale == ()
+
+
+def test_oznacz_bez_dopasowania_z_adaptera_mutuje_bez_regeneracji_eksportu(
+    tmp_path, conn, kontekst
+):
+    """Fixture RÓŻNICUJE od testu wyżej dokładnie na polu, które ekran
+    pokazuje jako trzecią, równoprawną opcję: żadna faktura sprzedaży
+    ani zakupu nie istnieje w tej bazie w ogóle — `oznacz_bez_dopasowania`
+    nie potrzebuje kandydata, żeby rozstrzygnąć pozycję."""
+    cfg = _cfg(tmp_path)
+    pozycja_id = _dodaj_pozycje(
+        conn, data_waluty=f"{OKRES}-10", kwota=Decimal("500.00"), opis="zwrot bankowy"
+    )
+
+    wynik = polecenia.oznacz_bez_dopasowania(cfg, conn, pozycja_id, kontekst=kontekst)
+
+    assert wynik is None
+    wiersz = conn.execute(
+        "SELECT 1 FROM wyciag_pozycja_bez_dopasowania WHERE pozycja_id = ?", (pozycja_id,)
+    ).fetchone()
+    assert wiersz is not None
+    pozostale = polecenia.pobierz_nierozliczone_pozycje_wyciagu(cfg, conn, OKRES, kontekst=kontekst)
+    assert pozostale == ()
+
+
+def test_zatwierdz_dopasowanie_juz_rozstrzygnietej_pozycji_przechodzi_przez_wrapper_bez_zmian(
+    tmp_path, conn, kontekst
+):
+    """Wyjątek domenowy przechodzi
+    przez `polecenia.zatwierdz_dopasowanie` NIEZMIENIONY — ten sam typ i
+    ta sama treść co z warstwy `bank.dopasowanie`."""
+    cfg = _cfg(tmp_path)
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1")
+    pozycja_id = _dodaj_pozycje(
+        conn, data_waluty=f"{OKRES}-10", kwota=Decimal("1230.00"), opis="wpłata"
+    )
+    polecenia.oznacz_bez_dopasowania(cfg, conn, pozycja_id, kontekst=kontekst)
+
+    with pytest.raises(PozycjaJuzRozstrzygnietaError):
+        polecenia.zatwierdz_dopasowanie(
+            cfg, conn, pozycja_id, faktura_id=faktura_id, typ="sprzedaz", kontekst=kontekst
+        )
+
+
+def test_oznacz_bez_dopasowania_nieznanej_pozycji_przechodzi_przez_wrapper_bez_zmian(
+    tmp_path, conn, kontekst
+):
+    cfg = _cfg(tmp_path)
+    with pytest.raises(NieznanaPozycjaWyciaguError):
+        polecenia.oznacz_bez_dopasowania(cfg, conn, 999999, kontekst=kontekst)
+
+
+def _monkeypatch_dialog_wybor(monkeypatch, wybor: tuple[str, int | None]) -> None:
+    """Omija modalne `exec` (nigdy nie domyka się pod offscreen) i
+    wymusza wybór, jakby właściciel zaznaczył dany radiobutton i
+    zatwierdził okno — wzorzec identyczny z `PotwierdzenieWysylkiJPKDialog`
+    w `test_gui_vat_jpk.py`."""
+    monkeypatch.setattr(
+        _DialogRozstrzygniecia, "exec", lambda self: QDialog.DialogCode.Accepted
+    )
+    monkeypatch.setattr(_DialogRozstrzygniecia, "wybor", lambda self: wybor)
+
+
+def test_rozstrzygniecie_do_faktury_sprzedazy_z_ekranu_mutuje_i_odswieza(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """Dowód mutacyjny na poziomie ekranu, druga mutacja kroku 2
+    klik „Rozstrzygnij…" po wybraniu „sprzedaż" w oknie -> ekran
+    woła `polecenia.zatwierdz_dopasowanie` przez wątek roboczy -> pozycja
+    znika z OBU tabel bez powtórnego „Dopasuj automatycznie”."""
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        lambda conn: _dodaj_pozycje(
+            conn, data_waluty=f"{OKRES}-10", kwota=Decimal("500.00"), opis="przelew bez tytułu"
+        ),
+    )
+    try:
+        conn_setup = db.polacz(sciezka_bazy)
+        faktura_id = _dodaj_fakture_sprzedazy(
+            conn_setup, numer="FV/2026/1", pozycje=(("23", "406.50", "93.50"),)
+        )
+        conn_setup.close()
+
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_nierozliczone.rowCount() == 1, timeout=5000)
+
+        monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: QMessageBox.StandardButton.Ok)
+        ekran._dopasuj()
+        qtbot.waitUntil(lambda: ekran._tabela_do_przejrzenia.rowCount() == 1, timeout=5000)
+
+        _monkeypatch_dialog_wybor(monkeypatch, ("sprzedaz", faktura_id))
+        ekran._tabela_do_przejrzenia.selectRow(0)
+        ekran._rozstrzygnij()
+
+        # Rozstrzygnięcie odświeża obie tabele OSOBNYMI zadaniami; czekanie
+        # tylko na pierwszą i asercja na drugiej to wyścig (czerwone pod
+        # obciążeniem pełnej bramki).
+        qtbot.waitUntil(
+            lambda: ekran._tabela_do_przejrzenia.rowCount() == 0
+            and ekran._tabela_nierozliczone.rowCount() == 0,
+            timeout=5000,
+        )
+
+        conn_sprawdz = db.polacz(sciezka_bazy)
+        wiersz = conn_sprawdz.execute(
+            "SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE opis = ?",
+            ("przelew bez tytułu",),
+        ).fetchone()
+        conn_sprawdz.close()
+        assert wiersz[0] == faktura_id
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_rozstrzygniecie_brak_dopasowania_z_ekranu_mutuje_i_odswieza(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """Trzecia opcja („brak dopasowania") sprawdzona OSOBNO od dopasowania
+    do faktury — nie jako gałąź uboczna tamtego testu — bo
+    ma być tak samo widoczna i tak samo przetestowana jak
+    pozostałe dwie."""
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        lambda conn: _dodaj_pozycje(
+            conn, data_waluty=f"{OKRES}-10", kwota=Decimal("321.00"), opis="opłata bankowa"
+        ),
+    )
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_nierozliczone.rowCount() == 1, timeout=5000)
+
+        monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: QMessageBox.StandardButton.Ok)
+        ekran._dopasuj()
+        qtbot.waitUntil(lambda: ekran._tabela_do_przejrzenia.rowCount() == 1, timeout=5000)
+
+        _monkeypatch_dialog_wybor(monkeypatch, ("brak", None))
+        ekran._tabela_do_przejrzenia.selectRow(0)
+        ekran._rozstrzygnij()
+
+        # Rozstrzygnięcie odświeża obie tabele OSOBNYMI zadaniami; czekanie
+        # tylko na pierwszą i asercja na drugiej to wyścig (czerwone pod
+        # obciążeniem pełnej bramki).
+        qtbot.waitUntil(
+            lambda: ekran._tabela_do_przejrzenia.rowCount() == 0
+            and ekran._tabela_nierozliczone.rowCount() == 0,
+            timeout=5000,
+        )
+
+        conn_sprawdz = db.polacz(sciezka_bazy)
+        wiersz = conn_sprawdz.execute(
+            "SELECT wp.id FROM wyciag_pozycja wp "
+            "JOIN wyciag_pozycja_bez_dopasowania b ON b.pozycja_id = wp.id "
+            "WHERE wp.opis = ?",
+            ("opłata bankowa",),
+        ).fetchone()
+        conn_sprawdz.close()
+        assert wiersz is not None
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_rozstrzygniecie_pozycji_juz_rozstrzygnietej_pokazuje_komunikat_a_nie_wywala_okna(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """Pierwsza pozycja rozstrzygnięta w dwóch oknach naraz jest sytuacją
+    normalną: symulowane tu przez stary, zaległy wiersz „do
+    przejrzenia" wskazujący na pozycję, którą MIĘDZYCZASIE rozstrzygnęło
+    inne okno wprost przez usługę — drugie kliknięcie „Rozstrzygnij…" ma
+    pokazać komunikat, nie wywrócić program."""
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        lambda conn: _dodaj_pozycje(
+            conn, data_waluty=f"{OKRES}-10", kwota=Decimal("111.00"), opis="pozycja sporna"
+        ),
+    )
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_nierozliczone.rowCount() == 1, timeout=5000)
+
+        monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: QMessageBox.StandardButton.Ok)
+        ekran._dopasuj()
+        qtbot.waitUntil(lambda: ekran._tabela_do_przejrzenia.rowCount() == 1, timeout=5000)
+        pozycja_id = ekran._do_przejrzenia[0].pozycja_id
+
+        # „Inne okno" rozstrzyga tę samą pozycję w międzyczasie, wprost
+        # przez usługę — bez przechodzenia przez TEN ekran:
+        conn_inne_okno = db.polacz(sciezka_bazy)
+        polecenia.oznacz_bez_dopasowania(
+            cfg, conn_inne_okno, pozycja_id, kontekst=kontekst_testowy()
+        )
+        conn_inne_okno.close()
+
+        wywolania_bledu = []
+        monkeypatch.setattr(
+            QMessageBox, "exec", lambda self: wywolania_bledu.append(self.text()) or QMessageBox.StandardButton.Ok
+        )
+        _monkeypatch_dialog_wybor(monkeypatch, ("brak", None))
+        ekran._tabela_do_przejrzenia.selectRow(0)
+        ekran._rozstrzygnij()
+
+        qtbot.waitUntil(lambda: len(wywolania_bledu) == 1, timeout=5000)
+        assert "już" in wywolania_bledu[0].lower()
+        # Program nie wywalił się — przycisk wraca do życia:
+        assert ekran._przycisk_pokaz.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()

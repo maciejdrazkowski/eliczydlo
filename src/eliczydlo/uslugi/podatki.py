@@ -1,0 +1,2592 @@
+"""Kompozycja danych ekranu Podatki GUI (
+wiersz 7: "Zaliczka PIT-36L narastająco, składka zdrowotna, kwota do
+przelewu, mikrorachunek, dane do DRA").
+
+`gui/**` nie liczy niczego samo i nie wolno mu
+importować `eliczydlo.podatki.stawki_*` (test architektury, reguła 3) —
+więc wyjaśnienie faktu "składki społeczne = 0,00 zł" (zbieg tytułów z
+etatem) musi powstać PO tej stronie
+granicy, nie w widgecie. Ten moduł woła WYŁĄCZNIE już istniejące funkcje
+domenowe (`podatki.deklaracja.wylicz_narastajaco`, `podatki.obliczenia
+.odliczenie_skladki_zdrowotnej`) — nie wprowadza żadnego NOWEGO
+wyliczenia.
+
+Kryterium przejścia  ("Zaliczka z GUI zgodna co do
+grosza z zaliczką z CLI dla tych samych danych") jest tu spełnione z
+DEFINICJI, nie przez zbieżność: `dane_zaliczki` woła dokładnie
+`podatki.deklaracja.wylicz_narastajaco(conn, miesiac_startowy,
+miesiac_docelowy)` z tym samym `miesiac_startowy` (`cfg.data_rozpoczecia`)
+co `eliczydlo.__main__._polecenie_podatki_zaliczka` — jedna ścieżka
+liczenia dla obu powłok. `wylicz_narastajaco` przycina start do stycznia
+roku miesiąca docelowego (art. 44 ust. 3f ustawy o PIT)."""
+
+from __future__ import annotations
+
+import calendar
+import contextlib
+import hashlib
+import os
+import sqlite3
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+from eliczydlo.core import dziennik
+from eliczydlo.core.config import Konfiguracja, KonfiguracjaError
+from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent, parsuj_kwote
+from eliczydlo.core.pliki import oznacz_plik_nieaktualny
+from eliczydlo.uslugi.okres_dzialalnosci import (
+    OkresPozaDzialalnosciaError,
+    sprawdz_okres_w_zakresie_dzialalnosci,
+)
+from eliczydlo.core.transakcja import transakcja
+from eliczydlo.dokumenty import model as dokumenty_model
+from eliczydlo.dokumenty.model import Dokument
+from eliczydlo.jpk import dane as jpk_dane
+from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
+from eliczydlo.kpir import stan as kpir_stan
+from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
+from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
+from eliczydlo.podatki import (
+    danina_solidarnosciowa,
+    deklaracja,
+    obliczenia,
+    pit36_roczny,
+    pit36l_roczny,
+    pit36l_xml,
+    rejestr_regul,
+    skladka_roczna,
+    stawki,
+    wplaty,
+)
+from eliczydlo.podatki import kody_tytulu as podatki_kody_tytulu
+from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
+from eliczydlo.podatki import urzedy as podatki_urzedy
+from eliczydlo.podatki.deklaracja import WynikMiesiaca
+from eliczydlo.podatki.rejestr_regul import Regula
+from eliczydlo.podatki.wzory_pit36l import WzorPit36L, wzor_dla_roku
+from eliczydlo.terminarz import model as terminarz_model
+from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
+from eliczydlo.uslugi import faktury as uslugi_faktury
+from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
+from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi.wejscie import operacja
+
+#: Wyjaśnienie faktu "składki społeczne z działalności = 0,00 zł" pod
+# odbiorcę w oknie ("zbieg tytułów do
+#: ubezpieczeń") — zakres zadania: "Ekran ma to pokazać jako fakt z
+#: wyjaśnieniem, nie jako pustą rubrykę wyglądającą na błąd."
+WYJASNIENIE_SKLADEK_SPOLECZNYCH_ZEROWYCH = (
+    "Składki społeczne z działalności wynoszą 0,00 zł — to NIE jest błąd "
+    "ani pusta rubryka. Właściciel jest zatrudniony na pełny etat w innej "
+    "firmie (wynagrodzenie co najmniej minimalne); zachodzi zbieg tytułów "
+    "do ubezpieczeń i umowa o pracę „konsumuje” ubezpieczenia społeczne. "
+    "Z działalności opłacana jest WYŁĄCZNIE składka zdrowotna — zgłoszenie "
+    "ZUS ZZA, kod tytułu ubezpieczenia 05 10."
+)
+
+#: Kod tytułu ubezpieczenia do wpisania w DRA (ePłatnik) — patrz
+#: wyjaśnienie wyżej. Stały napis, nie stawka podatkowa — nie podlega
+#: regule 3 testu architektury (zakaz dotyczy `podatki.stawki_*`).
+KOD_TYTULU_UBEZPIECZENIA_DRA = "05 10 (ZUS ZZA — wyłącznie zdrowotne)"
+
+
+def _termin_okresu(miesiac: str, dzien_ustawowy: int) -> date:
+    """`dzien_ustawowy` dzień miesiąca NASTĘPUJĄCEGO po `miesiac`
+    ('YYYY-MM'), przesunięty na najbliższy dzień roboczy (art. 12 
+    Ordynacji podatkowej) — te same dwie reguły cykliczne, jakie zna
+    `terminarz.model` (20. dla ZUS/PIT-36L, 25. dla VAT/JPK_V7), tylko
+    liczone dla KONKRETNEGO okresu zamiast „najbliższego od dziś”, bo
+    ekrany `14` i `17` pokazują termin danego miesiąca, nie najbliższy
+    nadchodzący."""
+    rok, mies = (int(x) for x in miesiac.split("-"))
+    nastepny_rok, nastepny_mies = (rok, mies + 1) if mies < 12 else (rok + 1, 1)
+    return terminarz_model.przesun_na_dzien_roboczy(
+        date(nastepny_rok, nastepny_mies, dzien_ustawowy)
+    )
+
+
+def _status_platnosci(nalezna: Decimal, wplacono: Decimal) -> str:
+    """Cztery stany z modeli widoku `14`/`17` — `wplacono` porównane z
+    `nalezna` z ewidencji `podatki.wplaty`, po OKRESIE (migracja 0013
+    dopuszcza wiele wpłat na ten sam (rodzaj, okres), więc „Częściowo
+    opłacone” jest normalnym, a nie brzegowym przypadkiem)."""
+    if nalezna <= 0:
+        return "Nie dotyczy"
+    if wplacono <= 0:
+        return "Nieopłacone"
+    if wplacono >= nalezna:
+        return "Opłacone"
+    return "Częściowo opłacone"
+
+
+def _status_z_flaga(status: str, termin: date, dzisiaj: date) -> str:
+    """Status płatności z flagą „po terminie od N dni” — jedyne miejsce,
+    które składa ten napis; okno i strona go tylko pokazują."""
+    dni = _dni_po_terminie(status, termin, dzisiaj)
+    return f"{status} — po terminie od {dni} dni" if dni > 0 else status
+
+
+def _dni_po_terminie(status: str, termin: date, dzisiaj: date) -> int:
+    """Ile dni składka jest PO TERMINIE: 0, gdy opłacona (albo nie
+    dotyczy) albo termin jeszcze nie minął. Sam status „Nieopłacone” nie
+    odróżnia składki, której termin dopiero nadejdzie, od zaległej —
+    plan Termin płatny DZIŚ nie jest
+    zaległy."""
+    if status not in ("Nieopłacone", "Częściowo opłacone"):
+        return 0
+    return max((dzisiaj - termin).days, 0)
+
+
+@dataclass(frozen=True)
+class DaneZaliczki:
+    wynik: WynikMiesiaca
+    #: Składki społeczne z działalności PRZYJĘTE do wyliczenia — wartość
+    #: `SKLADKI_SPOLECZNE_Z_DZIALALNOSCI` modułu stawek właściwego roku
+    #: (0,00 zł na 2026 — zbieg tytułów), rozstrzygniętego przez
+    #: `podatki.stawki.pobierz_modul_stawek(rok)` i przekazana jawnie
+    #: zamiast każąc widgetowi zgadywać wartość stałej.
+    skladki_spoleczne_miesiac: Decimal
+    skladki_spoleczne_wyjasnienie: str
+    #: Odliczenie składki zdrowotnej OD PODSTAWY zaliczki, w granicach
+    #: rocznego limitu (`podatki.obliczenia.odliczenie_skladki_zdrowotnej`)
+    #: — ta sama wartość, jaką `zaliczka_narastajaco_calkowita` już
+    #: uwzględnia wewnętrznie, wydzielona tutaj do pokazania osobno w
+    #: oknie (zakres zadania: "odliczenie w granicach rocznego limitu").
+    odliczenie_skladki_zdrowotnej: Decimal
+    kod_tytulu_ubezpieczenia_dra: str
+    #: Ostrzeżenie, że składka zdrowotna w tym zestawieniu jest NALEŻNA, a
+    #: nie zapłacona, i co to znaczy dla odliczenia (art. 30c ust. 2 ustawy
+    #: o PIT). Napis pochodzi z `podatki.deklaracja`, nie jest tu pisany od
+    #: nowa — wydruk CLI i okno mają pokazywać dokładnie to samo zdanie.
+    zastrzezenie_skladka_zdrowotna: str
+    #: Bliźniacze ostrzeżenie o zaliczkach z wcześniejszych miesięcy —
+    #: też należne, nie odczytane z wpłat na mikrorachunek. Osobne pole, a
+    #: nie doklejone do poprzedniego, żeby okno mogło postawić każde przy
+    #: swojej rubryce, zamiast kazać widgetowi sklejać dwa napisy.
+    zastrzezenie_zaliczki: str
+    #: NIP firmy — do wygenerowania mikrorachunku na podatki.gov.pl
+    #: (program NIE generuje samego numeru — to jest usługa urzędu, nie
+    #: dana wyliczalna programem).
+    mikrorachunek_nip: str
+
+
+def dane_zaliczki(cfg: Konfiguracja, conn: sqlite3.Connection, miesiac_docelowy: str) -> DaneZaliczki:
+    """Liczy komplet danych ekranu Podatki dla `miesiac_docelowy`
+    ('YYYY-MM') — narastająco od `cfg.data_rozpoczecia` albo od stycznia
+    roku `miesiac_docelowy`, jeśli ten jest późniejszy, DOKŁADNIE jak
+    `eliczydlo.__main__._polecenie_podatki_zaliczka` (patrz docstring
+    modułu).
+
+    Stawki są rozstrzygane PRZED jakimkolwiek liczeniem przez
+    `podatki.stawki.pobierz_modul_stawek(rok)`, gdzie `rok` to rok
+    `miesiac_docelowy` — brak modułu stawek dla tego roku podnosi
+    `BrakStawekDlaRokuError` tu, zanim `deklaracja.wylicz_narastajaco`
+    (która rozstrzyga ten sam moduł niezależnie, dla tego samego roku)
+    zdąży cokolwiek policzyć. Nigdy cichy powrót do stawek innego roku."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    rok = int(miesiac_docelowy[:4])
+    modul = stawki.pobierz_modul_stawek(rok)
+    miesiac_startowy = cfg.data_rozpoczecia.strftime("%Y-%m")
+    wynik = deklaracja.wylicz_narastajaco(conn, miesiac_startowy, miesiac_docelowy)
+    # Odliczeniu podlega składka ZAPŁACONA (art. 30c ust. 2 ustawy o PIT),
+    # czyli suma z ewidencji wpłat, nie składka należna z księgi — ta sama
+    # wielkość, jaką `deklaracja.wylicz_narastajaco` już wzięła do
+    # wyliczenia zaliczki. Gdyby okno liczyło odliczenie z innej podstawy
+    # niż silnik, pokazywałoby liczbę niezgodną z kwotą do przelewu.
+    odliczenie = obliczenia.odliczenie_skladki_zdrowotnej(
+        wynik.skladka_zdrowotna_zaplacona_narastajaco,
+        limit_roczny=modul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
+    )
+
+    return DaneZaliczki(
+        wynik=wynik,
+        skladki_spoleczne_miesiac=modul.SKLADKI_SPOLECZNE_Z_DZIALALNOSCI,
+        skladki_spoleczne_wyjasnienie=WYJASNIENIE_SKLADEK_SPOLECZNYCH_ZEROWYCH,
+        odliczenie_skladki_zdrowotnej=odliczenie,
+        kod_tytulu_ubezpieczenia_dra=KOD_TYTULU_UBEZPIECZENIA_DRA,
+        zastrzezenie_skladka_zdrowotna=(
+            deklaracja.ZASTRZEZENIE_SKLADKA_NALEZNA_NIE_ZAPLACONA
+        ),
+        zastrzezenie_zaliczki=deklaracja.ZASTRZEZENIE_ZALICZKI_NALEZNE_NIE_ZAPLACONE,
+        mikrorachunek_nip=cfg.firma_nip,
+    )
+
+
+@dataclass(frozen=True)
+class WierszWplaty:
+    """Jeden wiersz ewidencji wpłat, GOTOWY do wstawienia w tabelę okna.
+
+    Wszystko napisami — `gui/**` nie wolno importować `decimal` (test
+    architektury, reguła 3), więc kwota przechodzi granicę już
+    sformatowana przez `core.kwoty.formatuj_kwote`, a nie jako `Decimal`
+    do sformatowania po drugiej stronie."""
+
+    id: int
+    data_wplaty: str
+    okres: str
+    kwota: str
+    rodzaj_nazwa: str
+    uwagi: str
+    #: `kwota` jako `Decimal` — ekran WWW formatuje ją sam; `kwota` (napis) zostaje dla okna.
+    kwota_dec: Decimal | None = None
+
+
+@dataclass(frozen=True)
+class DaneEwidencjiWplat:
+    rok: int
+    pozycje: tuple[WierszWplaty, ...]
+    #: Podsumowanie per rodzaj, gotowy napis. Puste, gdy nic nie wpisano.
+    podsumowanie: str
+    #: (kod, nazwa) do wypełnienia listy wyboru rodzaju — okno nie ma
+    #: powielać słownika kodów technicznych własnym literałem.
+    rodzaje: tuple[tuple[str, str], ...]
+
+
+def dane_ewidencji_wplat(
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, rodzaj: str | None = None
+) -> DaneEwidencjiWplat:
+    """Ewidencja wpłat za `rok` — filtrowana po ROKU PRZELEWU, tak samo jak
+    filtruje ją odliczenie, żeby okno pokazywało dokładnie te wiersze,
+    które weszły do wyliczenia kasowego.
+
+    `rodzaj`, jeśli podany, zawęża ewidencję do JEDNEGO rodzaju wpłaty —
+    obsługa karty „Dowody wpłat” zakładki Składka zdrowotna i ZUS
+    która ma
+    pokazywać WYŁĄCZNIE wpłaty składki zdrowotnej, nie zaliczek PIT-36L.
+    `None` (domyślnie) zachowuje dotychczasowe zachowanie — cała ewidencja
+    roku, jak dziś woła `gui.polecenia.pobierz_dane_ewidencji_wplat`."""
+    pozycje = wplaty.lista(conn, rok=rok, rodzaj=rodzaj)
+    # `RODZAJE_TORU_PIT`, a nie `RODZAJE` (komplet) — od w którym
+    # doszła `zaliczka_cit`. Ten moduł jest torem PIT osoby fizycznej i
+    # jego jedyny czytelnik, ekran „Podatki", też nim jest: lista wyboru
+    # z pozycją „zaliczka CIT" oferowałaby przedsiębiorcy zapis wpłaty
+    # podatku, którego on nie płaci, a podsumowanie roku dopisywałoby
+    # wiersz „zaliczka CIT: 0,00 zł" pod każdą ewidencją jednoosobowej
+    # działalności. Sam ZAPIS waliduje się dalej pełnym `RODZAJE` —
+    # tabela `wplata` jest jedna dla obu torów i tak ma zostać.
+    rodzaje_do_podsumowania = (
+        (rodzaj,) if rodzaj is not None else wplaty.RODZAJE_TORU_PIT
+    )
+
+    czesci = []
+    for r in rodzaje_do_podsumowania:
+        suma = sum((w.kwota for w in pozycje if w.rodzaj == r), Decimal("0"))
+        czesci.append(f"{wplaty.NAZWY_RODZAJOW[r]}: {formatuj_kwote(suma)} zł")
+
+    return DaneEwidencjiWplat(
+        rok=rok,
+        pozycje=tuple(
+            WierszWplaty(
+                id=w.id,
+                data_wplaty=w.data_wplaty.isoformat(),
+                okres=w.okres,
+                kwota=f"{formatuj_kwote(w.kwota)} zł",
+                rodzaj_nazwa=w.rodzaj_nazwa,
+                uwagi=w.uwagi or "",
+                kwota_dec=w.kwota,
+            )
+            for w in pozycje
+        ),
+        podsumowanie=f"Razem w {rok} r. — " + " · ".join(czesci),
+        rodzaje=tuple((kod, wplaty.NAZWY_RODZAJOW[kod]) for kod in rodzaje_do_podsumowania),
+    )
+
+
+def zapisz_wplate(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rodzaj: str,
+    data_tekst: str,
+    okres: str,
+    kwota_tekst: str,
+    uwagi: str | None = None,
+    plik: Path | None = None,
+) -> int:
+    """Zapisuje wpłatę z napisów wpisanych w oknie albo w wierszu poleceń.
+
+    `plik` (opcjonalny) to potwierdzenie przelewu: kopia ląduje w
+    `dane/zalaczniki/` (poza gitem, reguła twarda 1) przez rejestr
+    dokumentów (`uslugi.dokumenty.zarejestruj_kopie`), a wiersz wpłaty
+    wskazuje ją przez `dokument_id`. Kopia i wiersz powstają w jednej
+    transakcji; ten sam plik przyjęty drugi raz to
+    `DuplikatDokumentuError` i wpłaty nie ma.
+
+    Parsowanie napisów siedzi PO TEJ stronie granicy (`core.kwoty
+    .parsuj_kwote`, `wplaty.parsuj_date_wplaty`) — okno podaje to, co
+    wpisał człowiek, i dostaje z powrotem albo `id`, albo wyjątek domenowy
+    z komunikatem gotowym do pokazania.
+
+    To jest MUTACJA (nowy wiersz w `wplata`), więc zostawia wpis w
+    `dziennik_zdarzen` — jak każda inna funkcja `zapisz_*` w tym module.
+    Kontrast z trzema funkcjami eksportu (`zapisz_wydruk_*`), które
+    świadomie NIE piszą do dziennika: tam odtworzenie pliku z już
+    zaksięgowanej tabeli nie jest nowym zdarzeniem księgowym, tu wpłata
+    jest właśnie tym zdarzeniem."""
+    data_wplaty = wplaty.parsuj_date_wplaty(data_tekst)
+    okres_oczyszczony = okres.strip()
+    kwota = parsuj_kwote(kwota_tekst)
+    uwagi_oczyszczone = (uwagi or "").strip() or None
+    with operacja(conn, kontekst), transakcja(conn):
+        dokument_id: int | None = None
+        ponownie_uzyty = False
+        if plik is not None:
+            kopia = uslugi_dokumenty.kopia_dla_wpisu(
+                cfg,
+                conn,
+                plik,
+                kontekst=kontekst,
+                data_dokumentu=data_wplaty.isoformat(),
+            )
+            dokument_id = kopia.dokument_id
+            ponownie_uzyty = kopia.ponownie_uzyty
+        id_nowy = wplaty.zapisz(
+            conn,
+            rodzaj=rodzaj,
+            data_wplaty=data_wplaty,
+            okres=okres_oczyszczony,
+            kwota=kwota,
+            uwagi=uwagi_oczyszczone,
+            dokument_id=dokument_id,
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="wplata_zapisana",
+            encja="wplata",
+            encja_id=id_nowy,
+            dane_po={
+                "rodzaj": rodzaj,
+                "data_wplaty": data_wplaty.isoformat(),
+                "okres": okres_oczyszczony,
+                "kwota": str(kwota),
+                "uwagi": uwagi_oczyszczone,
+                "dokument_id": dokument_id,
+                "dokument_ponownie_uzyty": ponownie_uzyty,
+            },
+        )
+        # Kopia przypięta do wpłaty nie jest dokumentem leżącym bez
+        # księgowania.
+        if dokument_id is not None:
+            uslugi_dokumenty.powiaz_z_encja(
+                conn,
+                dokument_id,
+                encja_typ="wplata",
+                encja_id=id_nowy,
+                kontekst=kontekst,
+                wiazanie_wpisu=True,
+            )
+        return id_nowy
+
+
+def usun_wplate(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    id_wplaty: int,
+    *,
+    kontekst: Kontekst,
+) -> None:
+    """Usuwa wpłatę z rejestru. Usunięcie jest GORSZYM przypadkiem
+    niż zapis, nie lżejszym: po zapisie zostaje wiersz, który widać, po
+    usunięciu nie zostaje nic — wpłata, która zniknęła bez śladu, jest
+    nieodróżnialna od wpłaty, której nigdy nie było. Dlatego `dane_przed`
+    niesie PEŁNY stan sprzed usunięcia — to jedyny egzemplarz tej
+    informacji, jaki przetrwa (`podatki.wplaty.usun` kasuje wiersz bez
+    stornowania, patrz docstring tamtego modułu)."""
+    with operacja(conn, kontekst), transakcja(conn):
+        # Odczyt wewnątrz transakcji: stan, który trafia do `dane_przed`,
+        # to stan z chwili usunięcia, nie sprzed `BEGIN IMMEDIATE`.
+        istniejaca = next((w for w in wplaty.lista(conn) if w.id == id_wplaty), None)
+        wplaty.usun(conn, id_wplaty)
+        # Potwierdzenia przelewu zostają w rejestrze, ale nie wskazują już
+        # wpłaty, której nie ma: wracają do leżących, a ten sam plik przy
+        # ponownym `wplata dodaj --plik` jest użyty ponownie
+        # (`uslugi.dokumenty.kopia_dla_wpisu`). Odwiązujemy KAŻDY dokument
+        # wskazujący tę wpłatę (`encja_typ = 'wplata'`), także powiązany
+        # ręcznie z ekranu Dokumenty — takie powiązanie nie ustawia
+        # `wplata.dokument_id`. Każde odwiązanie zostaje w dzienniku.
+        for dokument in dokumenty_model.po_encji(
+            conn, encja_typ="wplata", encja_id=id_wplaty
+        ):
+            dokumenty_model.odwiaz(conn, dokument.id)
+            dziennik.zapisz(
+                conn,
+                operacja="dokument_odwiazany",
+                encja="dokument",
+                encja_id=dokument.id,
+                dane_przed={"encja_typ": "wplata", "encja_id": id_wplaty},
+            )
+        dziennik.zapisz(
+            conn,
+            operacja="wplata_usunieta",
+            encja="wplata",
+            encja_id=id_wplaty,
+            dane_przed=(
+                {
+                    "rodzaj": istniejaca.rodzaj,
+                    "data_wplaty": istniejaca.data_wplaty.isoformat(),
+                    "okres": istniejaca.okres,
+                    "kwota": str(istniejaca.kwota),
+                    "uwagi": istniejaca.uwagi,
+                    "dokument_id": istniejaca.dokument_id,
+                }
+                if istniejaca is not None
+                else None
+            ),
+        )
+
+
+# --- Zakładka "Składka zdrowotna i ZUS" ---
+
+
+@dataclass(frozen=True)
+class RubrykaWyliczenia:
+    """Jedna rubryka karty „Jak obliczono składkę?” (makieta `14`).
+
+    `zrodlo` jest NIEPUSTE dokładnie wtedy, gdy wartość pochodzi z reguły
+    przepisowej (`podatki.rejestr_regul`) — to ono steruje pokazaniem
+    linku `Pokaż źródła ›` przy rubryce (kontrakt: „przy trzech pierwszych
+    link Pokaż źródła”). Wartości policzone wprost z księgi (dochód
+    podstawy, miesiąc podstawy, sama składka należna) mają `zrodlo`
+    puste — nie są regułą, więc nie mają czego pokazać pod linkiem.
+
+    `klucz` niesie klucz `rejestr_regul`, którym POLICZONO tę
+    rubrykę — puste tam, gdzie `zrodlo` jest puste, z tego samego powodu.
+    Bez tego pola link `Pokaż źródła ›` nie miałby czym zawołać
+    `uslugi.podatki.zrodla_reguly(cfg, conn, klucz, na_dzien)`: klucz
+    pierwszej rubryki („Stopa składki”) NIE jest stałą — zależy od
+    profilu podatkowego miesiąca (`SkladkaMiesieczna.stopa_klucz`, skala
+    kontra liniowy) — więc `gui/**` nie może go odtworzyć sam, nawet
+    znając samą etykietę rubryki."""
+
+    etykieta: str
+    wartosc: str
+    zrodlo: str
+    klucz: str
+    #: `wartosc` jako `Decimal` tam, gdzie rubryka jest kwotą (nie stopą ani miesiącem).
+    wartosc_dec: Decimal | None = None
+
+
+@dataclass(frozen=True)
+class WierszMiesiacaSkladki:
+    miesiac: str
+    podstawa_wymiaru: str
+    stopa: str
+    skladka_nalezna: str
+    wplacono: str
+    do_zaplaty: str
+    termin_platnosci: str
+    status_platnosci: str
+    #: `status_platnosci` z flagą „po terminie od N dni”, gotowy do
+    #: pokazania. Osobne pole, a nie dopisek do `status_platnosci`: status
+    #: zostaje jednym z czterech stanów makiet `14`/`17`.
+    status_z_flaga: str
+    #: Kwoty miesiąca jako `Decimal` (ekran WWW); napisy wyżej zostają dla okna.
+    podstawa_wymiaru_dec: Decimal | None = None
+    skladka_nalezna_dec: Decimal | None = None
+    wplacono_dec: Decimal | None = None
+    do_zaplaty_dec: Decimal | None = None
+
+
+@dataclass(frozen=True)
+class DaneSkladkiZdrowotnej:
+    miesiac: str
+    skladka_do_zaplaty: str
+    termin_platnosci: str
+    status_platnosci: str
+    #: `status_platnosci` z flagą „po terminie od N dni”, gotowy do pokazania.
+    status_z_flaga: str
+    wyliczenie: tuple[RubrykaWyliczenia, ...]
+    wyjasnienie_skladek_spolecznych: str
+    zastrzezenie_skladka_zdrowotna: str
+    kod_tytulu_ubezpieczenia_dra: str
+    dra_okres: str
+    dra_termin_zlozenia: str
+    wplaty: tuple[WierszWplaty, ...]
+    miesiace: tuple[WierszMiesiacaSkladki, ...]
+    #: `skladka_do_zaplaty` jako `Decimal`.
+    skladka_do_zaplaty_dec: Decimal | None = None
+
+
+def dane_skladki_zdrowotnej(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    miesiac: str,
+    *,
+    dzisiaj: date | None = None,
+) -> DaneSkladkiZdrowotnej:
+    """Komplet danych zakładki „Składka zdrowotna i ZUS” (makieta `14`,
+   ) — czysty
+    ODCZYT, nic tutaj nie mutuje bazy ani nie zostawia wpisu w dzienniku.
+
+    Reużywa `dane_zaliczki` zamiast liczyć składkę drugi raz — kafel
+    „Składka zdrowotna do zapłaty” ma pokazać DOKŁADNIE tę samą kwotę, jaką
+    liczy zakładka PIT-36L dla tego samego miesiąca; dwa niezależne
+    wywołania `deklaracja.skladka_za_miesiac_wg_profilu` rozjechałyby się
+    przy pierwszej poprawce przepisu.
+
+    Stopa składki (karta i tabela niżej,) NIE jest czytana tu drugi
+    raz niezależnie — pochodzi z `SkladkaMiesieczna.stopa`/`.stopa_klucz`,
+    tych samych, którymi `podatki.skladka_roczna.skladki_miesieczne`
+    policzyła `skladka`. Osobny odczyt `rejestr_regul.SKLADKA_ZDROWOTNA
+    _STAWKA` (zawsze liniowy, niezależny od kwoty) był dokładnie tym
+    defektem, który zamyka: etykieta „Stopa składki” i kwota
+    „Składka należna” mogły przez to pokazywać dwie NIEZGODNE ze sobą
+    liczby dla podatnika na skali."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    sprawdz_okres_w_zakresie_dzialalnosci(cfg, miesiac)
+    dzisiaj = dzisiaj or date.today()
+    rok = int(miesiac[:4])
+    pierwszy_dzien = date(rok, int(miesiac[5:7]), 1)
+
+    dane_zalicz = dane_zaliczki(cfg, conn, miesiac)
+    wynik = dane_zalicz.wynik
+
+    # Tabela "miesiąc po miesiącu" — miesiące roku składkowego od początku
+    # działalności do `miesiac` włącznie, malejąco (najnowszy pierwszy),
+    # zgodnie z kolejnością na makiecie ("08.2026 … 05.2026"). Policzona
+    # PRZED kartą `wyliczenie` niżej: karta czyta stopę miesiąca
+    # `miesiac` z tej samej tabeli, zamiast odczytywać ją osobno.
+    rok_skladkowy = skladka_roczna.rok_skladkowy_dla(miesiac)
+    miesiac_startowy = cfg.data_rozpoczecia.strftime("%Y-%m")
+    wszystkie_miesiace = skladka_roczna.skladki_miesieczne(
+        conn, rok_skladkowy=rok_skladkowy, miesiac_startowy=miesiac_startowy, dzis=dzisiaj
+    )
+    miesiace_wg_nazwy = {m.miesiac: m for m in wszystkie_miesiace}
+    # `sprawdz_okres_w_zakresie_dzialalnosci` wyżej gwarantuje `miesiac
+    # >= miesiac_startowy`, a `miesiac` z konstrukcji należy do
+    # `rok_skladkowy_dla(miesiac)` — więc wpis dla `miesiac` ZAWSZE tu
+    # jest; `KeyError` tutaj oznaczałby błąd w tym założeniu, nie w danych
+    # właściciela, więc nie łapiemy go w nic czytelniejszego.
+    miesiac_biezacy = miesiace_wg_nazwy[miesiac]
+    stopa = rejestr_regul.obowiazujaca(miesiac_biezacy.stopa_klucz, pierwszy_dzien)
+    minimum = rejestr_regul.obowiazujaca(rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM, pierwszy_dzien)
+    limit_odliczenia = rejestr_regul.obowiazujaca(
+        rejestr_regul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY, pierwszy_dzien
+    )
+
+    termin = _termin_okresu(miesiac, 20)
+    wplacono_miesiac = wplaty.sumy_po_okresach(
+        conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=rok
+    ).get(miesiac, Decimal("0"))
+    status = _status_platnosci(wynik.skladka_zdrowotna, wplacono_miesiac)
+
+    wyliczenie = (
+        RubrykaWyliczenia(
+            etykieta="Stopa składki",
+            wartosc=formatuj_procent(stopa.wartosc),
+            zrodlo=stopa.zrodlo,
+            klucz=miesiac_biezacy.stopa_klucz,
+        ),
+        RubrykaWyliczenia(
+            etykieta="Minimalna podstawa/składka",
+            wartosc=f"{formatuj_kwote(minimum.wartosc)} zł",
+            zrodlo=minimum.zrodlo,
+            klucz=rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM,
+            wartosc_dec=minimum.wartosc,
+        ),
+        RubrykaWyliczenia(
+            etykieta="Limit rocznego odliczenia",
+            wartosc=f"{formatuj_kwote(limit_odliczenia.wartosc)} zł",
+            zrodlo=limit_odliczenia.zrodlo,
+            klucz=rejestr_regul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
+            wartosc_dec=limit_odliczenia.wartosc,
+        ),
+        RubrykaWyliczenia(
+            etykieta="Miesiąc podstawy naliczenia",
+            wartosc=wynik.miesiac_podstawy_skladki,
+            zrodlo="",
+            klucz="",
+        ),
+        RubrykaWyliczenia(
+            etykieta="Dochód podstawy naliczenia",
+            wartosc=f"{formatuj_kwote(wynik.dochod_podstawy_skladki)} zł",
+            zrodlo="",
+            klucz="",
+            wartosc_dec=wynik.dochod_podstawy_skladki,
+        ),
+        RubrykaWyliczenia(
+            etykieta="Składka należna za miesiąc",
+            wartosc=f"{formatuj_kwote(wynik.skladka_zdrowotna)} zł",
+            zrodlo="",
+            klucz="",
+            wartosc_dec=wynik.skladka_zdrowotna,
+        ),
+    )
+
+    wiersze: list[WierszMiesiacaSkladki] = []
+    sumy_po_latach: dict[int, dict[str, Decimal]] = {}
+    for m in wszystkie_miesiace:
+        if m.miesiac > miesiac:
+            continue
+        rok_m = int(m.miesiac[:4])
+        if rok_m not in sumy_po_latach:
+            sumy_po_latach[rok_m] = wplaty.sumy_po_okresach(
+                conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=rok_m
+            )
+        wplacono_m = sumy_po_latach[rok_m].get(m.miesiac, Decimal("0"))
+        wiersze.append(
+            WierszMiesiacaSkladki(
+                miesiac=m.miesiac,
+                podstawa_wymiaru=f"{formatuj_kwote(m.dochod_podstawy)} zł",
+                stopa=formatuj_procent(m.stopa),
+                skladka_nalezna=f"{formatuj_kwote(m.skladka)} zł",
+                wplacono=f"{formatuj_kwote(wplacono_m)} zł",
+                do_zaplaty=f"{formatuj_kwote(max(m.skladka - wplacono_m, Decimal('0')))} zł",
+                termin_platnosci=_termin_okresu(m.miesiac, 20).isoformat(),
+                status_platnosci=_status_platnosci(m.skladka, wplacono_m),
+                status_z_flaga=_status_z_flaga(
+                    _status_platnosci(m.skladka, wplacono_m),
+                    _termin_okresu(m.miesiac, 20),
+                    dzisiaj,
+                ),
+                podstawa_wymiaru_dec=m.dochod_podstawy,
+                skladka_nalezna_dec=m.skladka,
+                wplacono_dec=wplacono_m,
+                do_zaplaty_dec=max(m.skladka - wplacono_m, Decimal("0")),
+            )
+        )
+    wiersze.reverse()
+
+    ewidencja = dane_ewidencji_wplat(cfg, conn, rok, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA)
+
+    return DaneSkladkiZdrowotnej(
+        miesiac=miesiac,
+        skladka_do_zaplaty=f"{formatuj_kwote(wynik.skladka_zdrowotna)} zł",
+        termin_platnosci=termin.isoformat(),
+        status_platnosci=status,
+        wyliczenie=wyliczenie,
+        wyjasnienie_skladek_spolecznych=WYJASNIENIE_SKLADEK_SPOLECZNYCH_ZEROWYCH,
+        zastrzezenie_skladka_zdrowotna=deklaracja.ZASTRZEZENIE_SKLADKA_NALEZNA_NIE_ZAPLACONA,
+        kod_tytulu_ubezpieczenia_dra=KOD_TYTULU_UBEZPIECZENIA_DRA,
+        dra_okres=miesiac,
+        dra_termin_zlozenia=termin.isoformat(),
+        wplaty=ewidencja.pozycje,
+        miesiace=tuple(wiersze),
+        skladka_do_zaplaty_dec=wynik.skladka_zdrowotna,
+        status_z_flaga=_status_z_flaga(status, termin, dzisiaj),
+    )
+
+
+def zrodla_reguly(
+    cfg: Konfiguracja, conn: sqlite3.Connection, klucz: str, na_dzien: date
+) -> tuple[Regula, ...]:
+    """Opakowanie `podatki.rejestr_regul.obowiazujaca` pod link
+    `Pokaż źródła ›` (makieta `14`) — `gui/**` nie ma importować modułu
+    rejestru reguł wprost, tylko wołać ten adapter warstwy usług, tak jak
+    już robi to z modułem stawek rocznych.
+
+    Rzuca `podatki.rejestr_regul.BrakRegulyError`, gdy dla `klucz` nie ma
+    zakodowanej wartości na `na_dzien` — bez cichego podstawienia."""
+    return (rejestr_regul.obowiazujaca(klucz, na_dzien),)
+
+
+def zapisz_wydruk_skladki(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, rok_skladkowy: int, dzis: date
+) -> Path:
+    """Zapisuje tabelę „składki miesiąc po miesiącu” roku składkowego
+    `rok_skladkowy` do pliku — obsługa przycisku `Drukuj podsumowanie`
+    (makieta `14`).
+
+    Wyliczenie i tekst pochodzą z `podatki.skladka_roczna.formatuj_podglad`
+    — TA sama zakładka NIE robi rocznego rozliczenia składki (dopłata /
+    nadpłata to zakładka `Rozliczenie roczne`, `podatki.skladka_roczna
+    .wylicz`/`formatuj_wydruk`) — dlatego tu zawsze `formatuj_podglad`,
+    nigdy `formatuj_wydruk`.
+
+    Ścieżka i nazwa pliku idą wzorem `gui.polecenia.zapisz_wydruk_zaliczki`
+    / `zapisz_wydruk_pit36l`: `cfg.sciezka("biezace") / rok / "deklaracje"` —
+    jedno miejsce na dysku, niezależnie od powłoki, która wygenerowała
+    plik."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    miesiac_startowy = cfg.data_rozpoczecia.strftime("%Y-%m")
+    miesiace = skladka_roczna.skladki_miesieczne(
+        conn, rok_skladkowy=rok_skladkowy, miesiac_startowy=miesiac_startowy, dzis=dzis
+    )
+    if not miesiace:
+        raise skladka_roczna.RozliczenieNiemozliweError(
+            f"Działalność zaczyna się w {miesiac_startowy}, czyli po końcu roku "
+            f"składkowego {rok_skladkowy}/{rok_skladkowy + 1} — nie ma czego "
+            "wydrukować."
+        )
+    powod = (
+        "ten ekran pokazuje wyłącznie składki miesiąc po miesiącu — pełne "
+        "rozliczenie roczne (dopłata albo nadpłata) liczy osobno zakładka "
+        "„Rozliczenie roczne”."
+    )
+    tresc = skladka_roczna.formatuj_podglad(miesiace, rok_skladkowy=rok_skladkowy, powod=powod)
+
+    katalog = cfg.sciezka("biezace") / str(rok_skladkowy) / "deklaracje"
+    katalog.mkdir(parents=True, exist_ok=True)
+    sciezka_pliku = katalog / f"{rok_skladkowy}-skladka-zdrowotna-podglad.md"
+    sciezka_pliku.write_text(tresc, encoding="utf-8", newline="\n")
+    return sciezka_pliku
+
+
+def pobierz_dane_pit36_roczny(
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int
+) -> pit36_roczny.DaneRoczneP36:
+    """Rozliczenie roczne PIT-36 (skala) —, odpowiednik `gui.polecenia
+    .pobierz_dane_pit36l_roczny` dla liniowca, ale w warstwie usług, nie
+    w adapterze GUI: PIT-36L trafił do `gui/polecenia.py` z czasów sprzed
+    tej warstwy i został tam z przyzwyczajenia, nie z wyboru —
+    ten nowy odpowiednik idzie od razu tam, gdzie dziś powinien.
+
+    Bez `kontekst` celowo: `pit36_roczny.wylicz` jest WYŁĄCZNIE odczytem
+    (żadnej mutacji bazy), więc nie potrzebuje koperty operacji — ten sam
+    kształt co `zrodla_reguly` wyżej. `cfg` przyjmuje WYŁĄCZNIE po to,
+    żeby zapytać bramę `uslugi.kpir.wymagaj_kpir`: PIT-36 to
+    podatek osoby fizycznej, a odmowa musi paść w usłudze, nie dopiero
+    w dyspozytorze CLI. Podnosi `stawki.BrakStawekDlaRokuError`, `kpir.
+    zamkniecie_roku.RokNiekompletnyError` i `pit36_roczny.
+    RokOFormieNiejednolitejError` bez zmiany typu — wołający (CLI/GUI)
+    łapie je i pokazuje pod odbiorcę."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    return pit36_roczny.wylicz(conn, rok)
+
+
+def zapisz_wydruk_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> Path:
+    """Zapisuje wydruk PIT-36 (skala) za `rok` —, odpowiednik `gui.
+    polecenia.zapisz_wydruk_pit36l` dla liniowca. Ta sama ścieżka i ten
+    sam wzorzec nazwy pliku (`cfg.sciezka("biezace") / rok / "deklaracje"`,
+    patrz `zapisz_wydruk_skladki` wyżej) — jedno miejsce na dysku,
+    niezależnie od tego, która forma opodatkowania i która powłoka
+    wygenerowała plik."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    dane = pobierz_dane_pit36_roczny(cfg, conn, rok)
+    tresc = pit36_roczny.formatuj_wydruk(dane)
+    katalog = cfg.sciezka("biezace") / str(rok) / "deklaracje"
+    katalog.mkdir(parents=True, exist_ok=True)
+    sciezka_pliku = katalog / f"{rok}-pit36.md"
+    sciezka_pliku.write_text(tresc, encoding="utf-8", newline="\n")
+    return sciezka_pliku
+
+
+def pobierz_dane_danina_solidarnosciowa(
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int
+) -> danina_solidarnosciowa.DaninaSolidarnosciowa:
+    """Danina solidarnościowa za `rok` —, ten sam kształt co `pobierz_
+    dane_pit36_roczny` wyżej: bez `kontekst` celowo, bo
+    `danina_solidarnosciowa.wylicz` jest WYŁĄCZNIE odczytem, a `cfg`
+    wyłącznie dla bramy `uslugi.kpir.wymagaj_kpir`. Podnosi
+    `stawki.BrakStawekDlaRokuError`, `kpir.zamkniecie_roku.
+    RokNiekompletnyError`, `podatki.rejestr_regul.BrakRegulyError` i
+    `podatki.pit36_roczny.RokOFormieNiejednolitejError` bez zmiany typu —
+    wołający (CLI/GUI) łapie je i pokazuje pod odbiorcę. Stan „danina nie
+    jest należna" NIE jest wyjątkiem — to prawdziwa, częsta odpowiedź
+    (`DaninaSolidarnosciowa.czy_nalezna is False`), patrz docstring tamtej
+    funkcji."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    return danina_solidarnosciowa.wylicz(conn, rok)
+
+
+def zapisz_wydruk_danina_solidarnosciowa(
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int
+) -> Path:
+    """Zapisuje wydruk daniny solidarnościowej za `rok` —, ten sam
+    wzorzec ścieżki i nazwy co `zapisz_wydruk_pit36` wyżej (`cfg.
+    sciezka("biezace") / rok / "deklaracje"`) — jedno miejsce na dysku,
+    niezależnie od tego, czy danina wyszła należna, czy nie: wydruk
+    powstaje w OBU przypadkach, bo „nie należy się" jest odpowiedzią wartą
+    zapisania, nie brakiem wyniku."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    dane = pobierz_dane_danina_solidarnosciowa(cfg, conn, rok)
+    tresc = danina_solidarnosciowa.formatuj_wydruk(dane)
+    katalog = cfg.sciezka("biezace") / str(rok) / "deklaracje"
+    katalog.mkdir(parents=True, exist_ok=True)
+    sciezka_pliku = katalog / f"{rok}-danina-solidarnosciowa.md"
+    sciezka_pliku.write_text(tresc, encoding="utf-8", newline="\n")
+    return sciezka_pliku
+
+
+# --- Zakładka "Płatności" ---
+
+_ODBIORCA_ZUS = "Zakład Ubezpieczeń Społecznych"
+
+#: Numeru rachunku (mikrorachunek podatkowy, rachunek składkowy ZUS)
+#: program świadomie NIE generuje — to usługa urzędu/ZUS, nie dana
+# wyliczalna programem („zasada programu: brak
+#: danych = odmowa, nie wartość zastępcza”). Stąd instrukcja zamiast
+#: numeru rachunku.
+_INSTRUKCJA_MIKRORACHUNEK = (
+    "Wygeneruj mikrorachunek podatkowy na podatki.gov.pl, podając NIP {nip} — "
+    "program NIE generuje samego numeru rachunku, to usługa urzędu."
+)
+_INSTRUKCJA_RACHUNEK_SKLADKOWY = (
+    "Sprawdź numer rachunku składkowego w PUE/eZUS — program NIE generuje "
+    "samego numeru rachunku, to usługa ZUS."
+)
+
+
+@dataclass(frozen=True)
+class Zobowiazanie:
+    rodzaj: str
+    nazwa: str
+    kwota: str
+    wplacono: str
+    do_zaplaty: str
+    termin_platnosci: str
+    status: str
+    odbiorca: str
+    nip: str
+    symbol_formularza: str
+    instrukcja_rachunku: str
+    #: Kwoty jako `Decimal` (`None`, gdy stawek na rok jeszcze nie ma i napisy to „—”).
+    kwota_dec: Decimal | None = None
+    wplacono_dec: Decimal | None = None
+    do_zaplaty_dec: Decimal | None = None
+
+
+@dataclass(frozen=True)
+class DanePlatnosci:
+    okres: str
+    do_zaplaty_razem: str
+    po_terminie_razem: str
+    #: 'niedostępne' dopóki `wplata` nie ma wiązania z `wyciag_pozycja` —
+    #: `bank.dopasowanie` dopasowuje pozycje wyciągu do FAKTUR, nie do
+    #: wpłat podatkowych.
+    liczba_uzgodnionych_w_banku: str
+    zobowiazania: tuple[Zobowiazanie, ...]
+    #: `do_zaplaty_razem` i `po_terminie_razem` jako `Decimal`.
+    do_zaplaty_razem_dec: Decimal | None = None
+    po_terminie_razem_dec: Decimal | None = None
+
+
+def _pozycja_kwotowa(
+    kwota: Decimal | None, wplacono: Decimal, termin: date
+) -> tuple[str, str, str, str, str]:
+    """`(kwota, wplacono, do_zaplaty, termin, status)` gotowe do wstawienia
+    w wiersz `Zobowiazanie`.
+
+    `kwota=None` znaczy „stawek na ten rok jeszcze nie ma”
+    (`podatki.stawki.BrakStawekDlaRokuError`) — wtedy WSZYSTKIE kwoty
+    pokazują „—”, nigdy 0,00 zł (pryncypium: brak danych = odmowa, nie
+    wartość zastępcza). Termin zostaje policzony normalnie — to fakt
+    kalendarzowy, niezależny od tego, czy stawki są znane."""
+    if kwota is None:
+        return "—", "—", "—", termin.isoformat(), "—"
+    do_zaplaty = max(kwota - wplacono, Decimal("0"))
+    if kwota <= 0:
+        return (
+            f"{formatuj_kwote(kwota)} zł",
+            f"{formatuj_kwote(wplacono)} zł",
+            f"{formatuj_kwote(do_zaplaty)} zł",
+            "Nie dotyczy",
+            "Nie dotyczy",
+        )
+    return (
+        f"{formatuj_kwote(kwota)} zł",
+        f"{formatuj_kwote(wplacono)} zł",
+        f"{formatuj_kwote(do_zaplaty)} zł",
+        termin.isoformat(),
+        _status_platnosci(kwota, wplacono),
+    )
+
+
+def _kwoty_dec(kwota: Decimal | None, wplacono: Decimal) -> tuple[Decimal | None, Decimal | None, Decimal | None]:
+    """`(kwota, wplacono, do_zaplaty)` jako `Decimal` — te same liczby, które
+    `_pozycja_kwotowa` zamienia na napisy; `None` × 3, gdy kwoty nie znamy."""
+    if kwota is None:
+        return None, None, None
+    return kwota, wplacono, max(kwota - wplacono, Decimal("0"))
+
+
+def odbiorca_urzedu_skarbowego(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    pierwszy_dzien_okresu: date,
+    ostatni_dzien_okresu: date,
+    data_wytworzenia: date,
+) -> str:
+    """Nazwa (i adres, gdy dostępny) urzędu skarbowego, właściwego dla
+    PIT-36L i VAT: jedna funkcja rozstrzygająca z jawną precedencją, wołana
+    z `dane_platnosci` i z `uslugi.rozliczenie._odbiorca_urzedu_skarbowego`.
+    Dwa źródła prawdy o urzędzie dawałyby dwie różne odpowiedzi na to samo
+    pytanie, a profil, gdy istnieje, niesie prawdziwą nazwę i adres, których
+    żaden XSD nigdy nie da.
+
+    Precedencja, TRZY poziomy:
+
+    1. Profil podatkowy właściwy dla CAŁEGO okresu (`podatki.profil.
+       obowiazujacy_dla_okresu` — reguła dwupoziomowa art. 18/18a
+       Ordynacji podatkowej, patrz jej docstring dla uzasadnienia).
+       Istnieje -> niesie PEŁNE dane wpisane ręcznie przez właściciela:
+       `nazwa_urzedu` ORAZ `adres_urzedu` (oba pola NIEPUSTE z
+       konstrukcji — `profil._sprawdz_pola` odmawia zapisu profilu bez
+       nich), czego żaden wykaz kodowy nie niesie.
+    2. Profil nie istnieje dla tego okresu (`BrakProfiluError`) -> kod
+       spada na `cfg.kod_urzedu_skarbowego` (profil ma pierwszeństwo,
+       `config.toml` jest źródłem zapasowym), a nazwę do tego kodu daje
+       `podatki.urzedy.znajdz` — WYŁĄCZNIE nazwa, bez adresu (wykaz go
+       dziś nie niesie).
+    3. Named odmowa, DWA różne komunikaty, nie jeden:
+       * `cfg.kod_urzedu_skarbowego` sam rzuca `KonfiguracjaError`, gdy
+         `config.toml` [jpk] kod_urzedu_skarbowego jest puste — BRAK
+         KONFIGURACJI: nic nie wpisano;
+       * kod jest ustawiony, ale spoza (celowo niepełnego) wykazu
+         `podatki.urzedy.WYKAZ` -> `WynikUrzedu.komunikat` mówi to wprost
+         ("kod XXXX — brak w wykazie...") — BRAK W WYKAZIE: coś wpisano,
+         wykaz tego nie zna.
+       To jest właśnie to rozróżnienie; tu
+       zostaje JEDNO, nie osobno dla każdego wołającego.
+
+    Jedyne miejsce liczące odbiorcę urzędu skarbowego w programie — wołane
+    z `dane_platnosci` niżej i z `uslugi.rozliczenie.platnosci_miesiaca`."""
+    try:
+        profil = podatki_profil.obowiazujacy_dla_okresu(
+            conn, pierwszy_dzien_okresu, ostatni_dzien_okresu, data_wytworzenia
+        )
+    except podatki_profil.BrakProfiluError:
+        pass
+    else:
+        return f"{profil.nazwa_urzedu}, {profil.adres_urzedu}"
+
+    try:
+        kod = cfg.kod_urzedu_skarbowego
+    except KonfiguracjaError:
+        return (
+            "brak konfiguracji: config.toml [jpk] kod_urzedu_skarbowego "
+            "jest puste — wpisz kod właściwego urzędu (podatki.gov.pl/"
+            "urzedy-skarbowe/), zanim ktokolwiek wykona ten przelew"
+        )
+    # `znajdz` BEZ `na_dzien` (domyślnie `date.today`) celowo — pyta o
+    # aktualność WYKAZU (od kiedy dany wpis jest prawdziwy w rzeczywistości),
+    # nie o `data_wytworzenia` dokumentu. To DWIE różne osie czasu: wpis
+    # `WYKAZ` ma własne `obowiazuje_od` zakotwiczone w dniu weryfikacji
+    # źródła (`_DATA_WYKAZU`), niezależne od okresu/dokumentu, którego
+    # dotyczy TO wywołanie — przekazanie tu `data_wytworzenia` dawało błędne
+    # „brak w wykazie” dla każdego `data_wytworzenia` sprzed `_DATA_WYKAZU`,
+    # nawet gdy program woła to NA ŻYWO, dziś.
+    return podatki_urzedy.znajdz(kod).komunikat
+
+
+def dane_platnosci(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, dzisiaj: date
+) -> DanePlatnosci:
+    """Komplet danych zakładki „Płatności” (makieta `17`,
+   ) — trzy
+    zobowiązania miesiąca (PIT-36L, składka zdrowotna, VAT), złożone z
+    trzech już istniejących źródeł (`dane_zaliczki`, `jpk.dane.zbierz`,
+    `podatki.wplaty.sumy_po_okresach`). Czysty ODCZYT.
+
+    Program NIE wykonuje przelewów i nie generuje numerów rachunków —
+    `Zobowiazanie.instrukcja_rachunku` niesie zdanie zastępujące numer,
+    zamiast go zgadywać."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    sprawdz_okres_w_zakresie_dzialalnosci(cfg, okres)
+    rok = int(okres[:4])
+    nip = cfg.firma_nip
+
+    miesiac = int(okres[5:7])
+    pierwszy_dzien_okresu = date(rok, miesiac, 1)
+    ostatni_dzien_okresu = date(rok, miesiac, calendar.monthrange(rok, miesiac)[1])
+    odbiorca_us = odbiorca_urzedu_skarbowego(
+        cfg,
+        conn,
+        pierwszy_dzien_okresu=pierwszy_dzien_okresu,
+        ostatni_dzien_okresu=ostatni_dzien_okresu,
+        data_wytworzenia=dzisiaj,
+    )
+
+    termin_us = _termin_okresu(okres, 20)
+    termin_vat = _termin_okresu(okres, 25)
+
+    kwota_pit: Decimal | None
+    kwota_skladka: Decimal | None
+    try:
+        wynik = dane_zaliczki(cfg, conn, okres).wynik
+        kwota_pit = wynik.zaliczka_biezaca
+        kwota_skladka = wynik.skladka_zdrowotna
+    except stawki.BrakStawekDlaRokuError:
+        kwota_pit = None
+        kwota_skladka = None
+
+    wplacono_pit = wplaty.sumy_po_okresach(
+        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok
+    ).get(okres, Decimal("0"))
+    wplacono_skladka = wplaty.sumy_po_okresach(
+        conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=rok
+    ).get(okres, Decimal("0"))
+    wplacono_vat = wplaty.sumy_po_okresach(
+        conn, rodzaj=wplaty.RODZAJ_VAT, rok=rok
+    ).get(okres, Decimal("0"))
+    kwota_vat: Decimal | None = jpk_dane.zbierz(conn, okres).p_51_do_zaplaty
+
+    kwota_pit_str, wplac_pit_str, do_pit_str, termin_pit_str, status_pit = _pozycja_kwotowa(
+        kwota_pit, wplacono_pit, termin_us
+    )
+    kwota_skl_str, wplac_skl_str, do_skl_str, termin_skl_str, status_skl = _pozycja_kwotowa(
+        kwota_skladka, wplacono_skladka, termin_us
+    )
+    kwota_vat_str, wplac_vat_str, do_vat_str, termin_vat_str, status_vat = _pozycja_kwotowa(
+        kwota_vat, wplacono_vat, termin_vat
+    )
+
+    dec_pit = _kwoty_dec(kwota_pit, wplacono_pit)
+    dec_skl = _kwoty_dec(kwota_skladka, wplacono_skladka)
+    dec_vat = _kwoty_dec(kwota_vat, wplacono_vat)
+
+    zobowiazania = (
+        Zobowiazanie(
+            rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+            nazwa="PIT-36L",
+            kwota=kwota_pit_str,
+            wplacono=wplac_pit_str,
+            do_zaplaty=do_pit_str,
+            termin_platnosci=termin_pit_str,
+            status=status_pit,
+            odbiorca=odbiorca_us,
+            nip=nip,
+            symbol_formularza="PIT-36L",
+            instrukcja_rachunku=_INSTRUKCJA_MIKRORACHUNEK.format(nip=nip),
+            kwota_dec=dec_pit[0],
+            wplacono_dec=dec_pit[1],
+            do_zaplaty_dec=dec_pit[2],
+        ),
+        Zobowiazanie(
+            rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+            nazwa="Składka zdrowotna",
+            kwota=kwota_skl_str,
+            wplacono=wplac_skl_str,
+            do_zaplaty=do_skl_str,
+            termin_platnosci=termin_skl_str,
+            status=status_skl,
+            odbiorca=_ODBIORCA_ZUS,
+            nip=nip,
+            symbol_formularza="DRA",
+            instrukcja_rachunku=_INSTRUKCJA_RACHUNEK_SKLADKOWY,
+            kwota_dec=dec_skl[0],
+            wplacono_dec=dec_skl[1],
+            do_zaplaty_dec=dec_skl[2],
+        ),
+        Zobowiazanie(
+            rodzaj="vat",
+            nazwa="VAT",
+            kwota=kwota_vat_str,
+            wplacono=wplac_vat_str,
+            do_zaplaty=do_vat_str,
+            termin_platnosci=termin_vat_str,
+            status=status_vat,
+            odbiorca=odbiorca_us,
+            nip=nip,
+            symbol_formularza="JPK_V7M",
+            instrukcja_rachunku=_INSTRUKCJA_MIKRORACHUNEK.format(nip=nip),
+            kwota_dec=dec_vat[0],
+            wplacono_dec=dec_vat[1],
+            do_zaplaty_dec=dec_vat[2],
+        ),
+    )
+
+    do_zaplaty_razem = Decimal("0")
+    po_terminie_razem = Decimal("0")
+    for kwota, wplacono, termin in (
+        (kwota_pit, wplacono_pit, termin_us),
+        (kwota_skladka, wplacono_skladka, termin_us),
+        (kwota_vat, wplacono_vat, termin_vat),
+    ):
+        if kwota is None or kwota <= 0:
+            continue
+        do_zaplaty = max(kwota - wplacono, Decimal("0"))
+        do_zaplaty_razem += do_zaplaty
+        if do_zaplaty > 0 and termin < dzisiaj:
+            po_terminie_razem += do_zaplaty
+
+    return DanePlatnosci(
+        okres=okres,
+        do_zaplaty_razem=f"{formatuj_kwote(do_zaplaty_razem)} zł",
+        po_terminie_razem=f"{formatuj_kwote(po_terminie_razem)} zł",
+        liczba_uzgodnionych_w_banku="niedostępne",
+        zobowiazania=zobowiazania,
+        do_zaplaty_razem_dec=do_zaplaty_razem,
+        po_terminie_razem_dec=po_terminie_razem,
+    )
+
+
+# --- Kartoteka "Profile podatkowe" ---
+
+#: `podatki.profil` (migracja 0026) trzyma STAN podatnika. Silnik go
+# CZYTA od — `podatki/deklaracja.py::forma_na_dzien` (JEDYNE
+#: miejsce rozstrzygające formę, patrz jej docstring) i przez nią
+#: `wylicz_narastajaco`/`skladka_za_miesiac_wg_profilu` liczą zaliczkę
+#: PIT i składkę zdrowotną wzorem WŁAŚCIWYM zapisanej formie, nie zawsze
+#: liniowym. Ten napis jest MIMO TO zawsze w wyniku
+#: `dane_profili_podatkowych`, z dwóch niezależnych powodów: (a) pokrycie
+#: nie jest pełne — patrz treść stałej niżej za to, co realnie zostaje
+#: NIEPOKRYTE; (b) zapisanie profilu nie jest potwierdzeniem, że wybrana
+#: forma jest w ogóle SKUTECZNIE wybrana (oświadczenie w CEIDG)
+# — to decyzja podatnika, której program
+#: ani nie próbuje rozstrzygać.
+#:
+# Treść opisuje tylko to, co dziś naprawdę nie jest pokryte: WYDRUK ZALICZKI
+#: MIESIĘCZNEJ jest liniowy-only (roczny PIT-36 dla skali istnieje,
+#: `podatki.pit36_roczny.formatuj_wydruk`), a roczne rozliczenie SKŁADKI
+#: (`podatki.skladka_roczna.wylicz`) jest liniowy-only świadomie (patrz jej
+#: docstring; `dane_skladki_zdrowotnej` rozstrzyga formę). Stała zostaje pod tą
+#: samą nazwą (test na BEZWARUNKOWOŚĆ jej obecności,
+#: `test_ostrzezenie_silnika_zawsze_obecne_takze_gdy_profil_jest_liniowy`,
+# nie zmienia się) — zmienia się treść, tak jak zmieniała się przy,
+#: bo fałszywe ostrzeżenie jest gorsze niż jego brak: uczy właściciela
+#: nie ufać liczbom, które są poprawne.
+OSTRZEZENIE_PROFIL_NIE_STERUJE_SILNIKIEM = (
+    "Program czyta formę opodatkowania zapisaną w tym profilu — dla "
+    "liniowego i dla skali — i tą formą liczy zaliczkę PIT oraz miesięczną "
+    "składkę zdrowotną. Trzy rzeczy zostają NIEPOKRYTE: (1) ryczałt — "
+    "program odmawia policzenia, bo stawka zależy od rodzaju działalności, "
+    "którego ten profil nie przechowuje; (2) wydruk miesięcznej zaliczki "
+    "istnieje wyłącznie dla liniowego — dla skali tę jedną kwotę trzeba na "
+    "razie policzyć ręcznie z ekranu (roczne rozliczenie PIT dla skali ma "
+    "już osobny, własny wydruk — to inny dokument niż ten, o którym mowa "
+    "tutaj); (3) roczne rozliczenie składki zdrowotnej liczy dziś "
+    "wyłącznie dla liniowca — dla roku obejmującego skalę program odmawia "
+    "policzenia, zamiast zrobić to niewłaściwym wzorem. Zapisanie profilu "
+    "nie jest też potwierdzeniem, że wybrana forma jest w ogóle skutecznie "
+    "wybrana w urzędzie — to decyzja właściciela, nie ta kartoteka."
+)
+
+#: Etykiety BEZ liczby dla form, których `podatki.rejestr_regul` nie zna
+#: — rejestr reguł nie ma ŻADNEJ reguły dla skali podatkowej ani ryczałtu
+#:, więc doklejenie tu jakiejkolwiek stawki byłoby
+#: zgadywaniem.
+_ETYKIETY_FORMY_BEZ_STAWKI = {
+    "skala": "PIT skala podatkowa",
+    "ryczalt": "Ryczałt od przychodów ewidencjonowanych",
+}
+
+
+def _etykieta_formy(forma: str, na_dzien: date) -> str:
+    """`'liniowy'` dostaje stawkę z rejestru reguł na dzień początku
+    profilu (przepis, nie wybór podatnika); `'skala'`/`'ryczalt'` dostają
+    etykietę bez liczby."""
+    if forma == "liniowy":
+        try:
+            stawka = rejestr_regul.wartosc(rejestr_regul.PIT_LINIOWY_STAWKA, na_dzien)
+        except rejestr_regul.BrakRegulyError:
+            return "PIT liniowy"
+        return f"PIT liniowy {formatuj_procent(stawka)}"
+    return _ETYKIETY_FORMY_BEZ_STAWKI.get(forma, forma)
+
+
+@dataclass(frozen=True)
+class ProfilPodatkowy:
+    id: int
+    obowiazuje_od: date
+    #: `None` = obowiązuje nadal.
+    obowiazuje_do: date | None
+    forma_opodatkowania: str
+    etykieta_formy: str
+    status_vat: str
+    czestotliwosc_jpk: str
+    kod_urzedu_skarbowego: str
+    nazwa_urzedu: str
+    adres_urzedu: str
+    nip_urzedu: str | None
+    #: Czy ten profil OBEJMUJE dzień, na który liczono
+    #: (`dane_profili_podatkowych(..., na_dzien=...)`) — NIE „czy jest
+    #: otwarty". Dla przeszłego `na_dzien` bieżący jest profil ówczesny,
+    #: nawet zamknięty dziś kolejnym.
+    biezacy: bool
+
+
+@dataclass(frozen=True)
+class DaneProfiliPodatkowych:
+    profile: tuple[ProfilPodatkowy, ...]
+    biezacy_id: int | None
+    ostrzezenie_silnika: str
+
+
+def dane_profili_podatkowych(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, na_dzien: date
+) -> DaneProfiliPodatkowych:
+    """Kartoteka „Profile podatkowe" (makieta `21`). Czysty ODCZYT — nic
+    tutaj nie mutuje bazy ani nie zostawia wpisu w dzienniku."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    profile = tuple(
+        ProfilPodatkowy(
+            id=p.id,
+            obowiazuje_od=p.obowiazuje_od,
+            obowiazuje_do=p.obowiazuje_do,
+            forma_opodatkowania=p.forma_opodatkowania,
+            etykieta_formy=_etykieta_formy(p.forma_opodatkowania, p.obowiazuje_od),
+            status_vat=p.status_vat,
+            czestotliwosc_jpk=p.czestotliwosc_jpk,
+            kod_urzedu_skarbowego=p.kod_urzedu_skarbowego,
+            nazwa_urzedu=p.nazwa_urzedu,
+            adres_urzedu=p.adres_urzedu,
+            nip_urzedu=p.nip_urzedu,
+            biezacy=p.obowiazuje(na_dzien),
+        )
+        for p in podatki_profil.lista(conn)
+    )
+    try:
+        biezacy_id: int | None = podatki_profil.obowiazujacy(conn, na_dzien).id
+    except podatki_profil.BrakProfiluError:
+        biezacy_id = None
+    return DaneProfiliPodatkowych(
+        profile=profile,
+        biezacy_id=biezacy_id,
+        ostrzezenie_silnika=OSTRZEZENIE_PROFIL_NIE_STERUJE_SILNIKIEM,
+    )
+
+
+def _parsuj_date_pola(tekst: str, *, blad: type[Exception], nazwa_pola: str) -> date:
+    """Napis z okna/wiersza poleceń na `date`, z komunikatem pod
+    odbiorcę — ten sam wzorzec co `podatki.wplaty.parsuj_date_wplaty`,
+    tylko z wybieranym typem wyjątku (kartoteki podatkowa i
+    ubezpieczeniowa mają własne, nie jedną wspólną klasę błędu)."""
+    try:
+        return date.fromisoformat(tekst.strip())
+    except (ValueError, AttributeError):
+        raise blad(
+            f"„{tekst}” nie jest poprawną datą dla pola „{nazwa_pola}” — wpisz jako "
+            "RRRR-MM-DD, np. 2026-08-20."
+        )
+
+
+@dataclass(frozen=True)
+class WynikZapisuProfilu:
+    """Wynik `zapisz_profil_podatkowy`/`zaplanuj_zmiane_profilu`.
+    Ostrzeżenie o niezgodności nazwy urzędu z wykazem jest częścią WYNIKU
+    warstwy usług, nie efektem ubocznym (`print`) — dokładnie to, co
+    zamknęliśmy: `print` w warstwie domenowej/usług to komunikat,
+    którego wołający (okno, CLI) nigdy nie zobaczy. Wołający MUSI sam
+    zdecydować, co zrobić z `ostrzezenia` (wypisać, pokazać w oknie
+    dialogowym) — ta klasa niczego nie wypisuje sama."""
+
+    profil_id: int
+    ostrzezenia: tuple[str, ...]
+
+
+def _ostrzezenia_urzedu_profilu(
+    kod_urzedu_skarbowego: str, nazwa_urzedu: str, na_dzien: date
+) -> tuple[str, ...]:
+    """: profil pozwala wpisać nazwę/adres urzędu wolnym tekstem
+     — i to ZOSTAJE źródłem NADRZĘDNYM, bo
+    niesie ADRES, którego `podatki.urzedy` (wykaz z XSD, dwie pozycje na
+    osiemset kodów `TKodUS`) nie ma i mieć nie będzie, a właściciel może
+    mieć urząd nieujęty w tym niepełnym wykazie.
+
+    Ale kod, który program POTRAFI rozwinąć, a wpisana nazwa mu
+    przeczy, jest cichym rozjazdem: profil mówi „US w Bolesławcu", kod
+    mówi `1435` czyli Warszawa-Śródmieście — płatność pokazałaby jedną
+    nazwę, JPK pojechałby do innego urzędu, a program nie miałby o tym
+    nic do powiedzenia. Stąd OSTRZEŻENIE, nigdy ODMOWA: wykaz jest
+    jawnie niepełny, właściciel ma prawo znać swój urząd lepiej niż
+    program, i odmowa zostawiłaby go bez drogi naprzód.
+
+    TRZY stany, nie dwa: kod w wykazie + nazwa niezgodna -> ostrzeżenie;
+    kod w wykazie + nazwa zgodna (porównanie `.strip.casefold`, bo
+    wykaz trzyma same wielkie litery i różnica w wielkości liter nie
+    jest realną niezgodnością) -> brak ostrzeżenia; kod SPOZA wykazu
+    (`WynikUrzedu.znaleziono=False`) -> brak ostrzeżenia, bo nie ma z
+    czym porównać — to jest „nie było czego sprawdzić", nie „sprawdzone
+    i zgodne", i tych dwóch stanów nie wolno pomylić."""
+    wynik = podatki_urzedy.znajdz(kod_urzedu_skarbowego, na_dzien)
+    if not wynik.znaleziono or wynik.nazwa is None:
+        return ()
+    if wynik.nazwa.strip().casefold() == nazwa_urzedu.strip().casefold():
+        return ()
+    return (
+        f"Kod urzędu {kod_urzedu_skarbowego} jest w wykazie jako "
+        f"„{wynik.nazwa}”, ale profil zapisuje nazwę „{nazwa_urzedu}” — "
+        "sprawdź, czy to naprawdę ten sam urząd, zanim wyślesz JPK albo "
+        "zapłacisz podatek pod tym adresem.",
+    )
+
+
+def zapisz_profil_podatkowy(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    obowiazuje_od_tekst: str,
+    forma_opodatkowania: str,
+    status_vat: str,
+    czestotliwosc_jpk: str,
+    kod_urzedu_skarbowego: str,
+    nazwa_urzedu: str,
+    adres_urzedu: str,
+    nip_urzedu: str | None = None,
+) -> WynikZapisuProfilu:
+    """`+ Dodaj profil` (makieta `21`) — zakłada profil OTWARTY
+    (`obowiazuje_do=None`); baza odmówi
+    (`podatki.profil.NakladanieOkresowProfiluError`), jeżeli już jest
+    otwarty profil, bo dwa otwarte okresy zawsze się nakładają.
+
+    Zwraca `WynikZapisuProfilu` — `ostrzezenia` niesie niezgodność
+    nazwy urzędu z wykazem `podatki.urzedy`, gdy kod w wykazie jest,
+    patrz `_ostrzezenia_urzedu_profilu`."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    obowiazuje_od = _parsuj_date_pola(
+        obowiazuje_od_tekst,
+        blad=podatki_profil.NieprawidlowyProfilError,
+        nazwa_pola="Obowiązuje od",
+    )
+    with operacja(conn, kontekst), transakcja(conn):
+        id_nowy = podatki_profil.zapisz(
+            conn,
+            obowiazuje_od=obowiazuje_od,
+            forma_opodatkowania=forma_opodatkowania,
+            status_vat=status_vat,
+            czestotliwosc_jpk=czestotliwosc_jpk,
+            kod_urzedu_skarbowego=kod_urzedu_skarbowego,
+            nazwa_urzedu=nazwa_urzedu,
+            adres_urzedu=adres_urzedu,
+            nip_urzedu=nip_urzedu,
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="profil_podatkowy_zapisany",
+            encja="profil_podatkowy",
+            encja_id=id_nowy,
+            dane_po={
+                "obowiazuje_od": obowiazuje_od.isoformat(),
+                "forma_opodatkowania": forma_opodatkowania,
+                "status_vat": status_vat,
+                "czestotliwosc_jpk": czestotliwosc_jpk,
+            },
+        )
+    ostrzezenia = _ostrzezenia_urzedu_profilu(kod_urzedu_skarbowego, nazwa_urzedu, obowiazuje_od)
+    return WynikZapisuProfilu(profil_id=id_nowy, ostrzezenia=ostrzezenia)
+
+
+def zaplanuj_zmiane_profilu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    obowiazuje_od_tekst: str,
+    forma_opodatkowania: str,
+    status_vat: str,
+    czestotliwosc_jpk: str,
+    kod_urzedu_skarbowego: str,
+    nazwa_urzedu: str,
+    adres_urzedu: str,
+    nip_urzedu: str | None = None,
+) -> WynikZapisuProfilu:
+    """`Zaplanuj zmianę profilu` (makieta `21`) — domyka bieżący otwarty
+    profil dniem POPRZEDZAJĄCYM `obowiazuje_od_tekst` i zakłada nowy
+. Nie przelicza wstecz zamkniętych
+    miesięcy — dokładnie jak mówi żółte ostrzeżenie na makiecie: „Zmiana
+    nie wpływa na dane i rozliczenia zakończonych miesięcy".
+
+    Zwraca `WynikZapisuProfilu` — ten sam kontrakt co
+    `zapisz_profil_podatkowy`, patrz jej docstring i
+    `_ostrzezenia_urzedu_profilu`."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    obowiazuje_od = _parsuj_date_pola(
+        obowiazuje_od_tekst,
+        blad=podatki_profil.NieprawidlowyProfilError,
+        nazwa_pola="Obowiązuje od",
+    )
+    with operacja(conn, kontekst), transakcja(conn):
+        id_nowy = podatki_profil.zaplanuj_zmiane(
+            conn,
+            obowiazuje_od=obowiazuje_od,
+            forma_opodatkowania=forma_opodatkowania,
+            status_vat=status_vat,
+            czestotliwosc_jpk=czestotliwosc_jpk,
+            kod_urzedu_skarbowego=kod_urzedu_skarbowego,
+            nazwa_urzedu=nazwa_urzedu,
+            adres_urzedu=adres_urzedu,
+            nip_urzedu=nip_urzedu,
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="profil_podatkowy_zmiana_zaplanowana",
+            encja="profil_podatkowy",
+            encja_id=id_nowy,
+            dane_po={
+                "obowiazuje_od": obowiazuje_od.isoformat(),
+                "forma_opodatkowania": forma_opodatkowania,
+                "status_vat": status_vat,
+                "czestotliwosc_jpk": czestotliwosc_jpk,
+            },
+        )
+    ostrzezenia = _ostrzezenia_urzedu_profilu(kod_urzedu_skarbowego, nazwa_urzedu, obowiazuje_od)
+    return WynikZapisuProfilu(profil_id=id_nowy, ostrzezenia=ostrzezenia)
+
+
+@dataclass(frozen=True)
+class WpisHistorii:
+    """Jeden wiersz „Pokaż pełną historię zmian"/„Pokaż pełną historię"
+    (makiety `21`, `22`) — prosto z `core.dziennik.wpisy_encji`, bez
+    przetwarzania: `dane_przed`/`dane_po` zostają napisami JSON, bo okno
+    dziś nie rozstrzyga, jak je porządnie wyrenderować, a zgadnięty
+    format byłby gorszy niż surowy napis."""
+
+    id: int
+    ts: str
+    operacja: str
+    dane_przed: str | None
+    dane_po: str | None
+
+
+def pobierz_historie_profili(
+    cfg: Konfiguracja, conn: sqlite3.Connection, profil_id: int
+) -> tuple[WpisHistorii, ...]:
+    """`Pokaż pełną historię zmian` (makieta `21`) — historia jednego
+    profilu z dziennika zdarzeń (`core.dziennik.wpisy_encji`, kolumna
+    `encja_id` z migracji 0026)."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    wiersze = dziennik.wpisy_encji(conn, encja="profil_podatkowy", encja_id=profil_id)
+    return tuple(
+        WpisHistorii(
+            id=w["id"],
+            ts=w["ts"],
+            operacja=w["operacja"],
+            dane_przed=w["dane_przed"],
+            dane_po=w["dane_po"],
+        )
+        for w in wiersze
+    )
+
+
+# --- Kartoteka "Profile ubezpieczeniowe" ---
+
+
+@dataclass(frozen=True)
+class UlgaSkladkowa:
+    rodzaj: str
+    obowiazuje_od: date
+    obowiazuje_do: date | None
+    podstawa_prawna: str
+
+
+@dataclass(frozen=True)
+class OkresUbezpieczenia:
+    id: int
+    #: Postać CZYTELNA (`'05 11 00'`) — `podatki.kody_tytulu
+    #: .sformatuj_do_czytania` na wejściu do widoku; `gui/**` nie ma
+    #: rozbijać kodu na grupy samo.
+    kod_tytulu: str
+    #: Rozwinięcie słowne z `podatki.kody_tytulu.opis` — pusty napis, gdy
+    #: kodu nie ma w (celowo małym) słowniku, nigdy zgadnięty opis.
+    kod_tytulu_opis: str
+    obowiazuje_od: date
+    obowiazuje_do: date | None
+    zakres_skladek: tuple[str, ...]
+    podstawa_zdrowotnej: str
+    #: Czy ten okres OBEJMUJE dzień, na który liczono — jak `ProfilPodatkowy
+    #: .biezacy`, nie „czy jest otwarty".
+    biezacy: bool
+    ulgi: tuple[UlgaSkladkowa, ...]
+
+
+@dataclass(frozen=True)
+class ProfilUbezpieczonego:
+    id: int
+    imie: str
+    nazwisko: str
+    #: NIGDY pełny PESEL — patrz `podatki.ubezpieczenie.maskuj_pesel`.
+    pesel_zamaskowany: str
+    rola: str
+    aktywny: bool
+    okresy: tuple[OkresUbezpieczenia, ...]
+
+
+def _widok_okresu_ubezpieczenia(
+    conn: sqlite3.Connection,
+    okres: podatki_ubezpieczenie.OkresUbezpieczenia,
+    na_dzien: date,
+) -> OkresUbezpieczenia:
+    return OkresUbezpieczenia(
+        id=okres.id,
+        kod_tytulu=podatki_kody_tytulu.sformatuj_do_czytania(okres.kod_tytulu),
+        kod_tytulu_opis=podatki_kody_tytulu.opis(okres.kod_tytulu) or "",
+        obowiazuje_od=okres.obowiazuje_od,
+        obowiazuje_do=okres.obowiazuje_do,
+        zakres_skladek=okres.zakres_skladek,
+        podstawa_zdrowotnej=okres.podstawa_zdrowotnej,
+        biezacy=okres.obowiazuje(na_dzien),
+        ulgi=tuple(
+            UlgaSkladkowa(
+                rodzaj=u.rodzaj,
+                obowiazuje_od=u.obowiazuje_od,
+                obowiazuje_do=u.obowiazuje_do,
+                podstawa_prawna=u.podstawa_prawna,
+            )
+            for u in podatki_ubezpieczenie.ulgi_okresu(conn, okres.id)
+        ),
+    )
+
+
+def dane_profili_ubezpieczeniowych(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, na_dzien: date
+) -> tuple[ProfilUbezpieczonego, ...]:
+    """Kartoteka „Profile ubezpieczeniowe" (makieta `22`). Czysty ODCZYT —
+    zwraca WSZYSTKIE osoby i WSZYSTKIE ich okresy (oś czasu na makiecie
+    pokazuje pełną historię naraz, nie stan jednego dnia); `na_dzien`
+    rozstrzyga wyłącznie, który okres/profil dostaje `biezacy=True`."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    return tuple(
+        ProfilUbezpieczonego(
+            id=osoba.id,
+            imie=osoba.imie,
+            nazwisko=osoba.nazwisko,
+            pesel_zamaskowany=podatki_ubezpieczenie.maskuj_pesel(osoba.pesel),
+            rola=osoba.rola,
+            aktywny=osoba.aktywny,
+            okresy=tuple(
+                _widok_okresu_ubezpieczenia(conn, o, na_dzien)
+                for o in podatki_ubezpieczenie.okresy_osoby(conn, osoba.id)
+            ),
+        )
+        for osoba in podatki_ubezpieczenie.lista_ubezpieczonych(conn)
+    )
+
+
+def zapisz_profil_ubezpieczonego(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    imie: str,
+    nazwisko: str,
+    pesel: str,
+    rola: str,
+) -> int:
+    """`+ Dodaj profil ubezpieczonego` (makieta `22`) — wprowadza dane
+    osobowe (PESEL) do bazy; PESEL nigdy nie wraca stąd do GUI (patrz
+    `ProfilUbezpieczonego.pesel_zamaskowany`) i nie trafia do dziennika
+    zdarzeń — pełny numer w `dane_po` obszedłby maskowanie, które ma
+    chronić."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    with operacja(conn, kontekst), transakcja(conn):
+        id_nowy = podatki_ubezpieczenie.zapisz_ubezpieczonego(
+            conn, imie=imie, nazwisko=nazwisko, pesel=pesel, rola=rola
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="ubezpieczony_zapisany",
+            encja="ubezpieczony",
+            encja_id=id_nowy,
+            dane_po={"imie": imie.strip(), "nazwisko": nazwisko.strip(), "rola": rola},
+        )
+        return id_nowy
+
+
+def zapisz_okres_ubezpieczenia(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    ubezpieczony_id: int,
+    kod_tytulu: str,
+    obowiazuje_od_tekst: str,
+    obowiazuje_do_tekst: str | None,
+    zakres_skladek: tuple[str, ...],
+    podstawa_zdrowotnej: str,
+) -> int:
+    """`+ Dodaj okres ubezpieczenia` (makieta `22`) — `kod_tytulu`
+    przyjmuje dowolny zapis (`'05 11 00'` albo `'051100'`), normalizacja
+    do postaci kanonicznej siedzi w `podatki.ubezpieczenie.zapisz_okres`.
+    Odmawia przy nakładających się okresach tej samej osoby (baza,
+    `podatki.ubezpieczenie.NakladanieOkresowUbezpieczeniaError`)."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    obowiazuje_od = _parsuj_date_pola(
+        obowiazuje_od_tekst,
+        blad=podatki_ubezpieczenie.NieprawidlowyOkresUbezpieczeniaError,
+        nazwa_pola="Obowiązuje od",
+    )
+    obowiazuje_do = (
+        _parsuj_date_pola(
+            obowiazuje_do_tekst,
+            blad=podatki_ubezpieczenie.NieprawidlowyOkresUbezpieczeniaError,
+            nazwa_pola="Obowiązuje do",
+        )
+        if obowiazuje_do_tekst
+        else None
+    )
+    with operacja(conn, kontekst), transakcja(conn):
+        id_nowy = podatki_ubezpieczenie.zapisz_okres(
+            conn,
+            ubezpieczony_id=ubezpieczony_id,
+            kod_tytulu=kod_tytulu,
+            obowiazuje_od=obowiazuje_od,
+            obowiazuje_do=obowiazuje_do,
+            podstawa_zdrowotnej=podstawa_zdrowotnej,
+            zakres_skladek=zakres_skladek,
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="okres_ubezpieczenia_zapisany",
+            encja="okres_ubezpieczenia",
+            encja_id=id_nowy,
+            dane_po={
+                "ubezpieczony_id": ubezpieczony_id,
+                "kod_tytulu": kod_tytulu,
+                "obowiazuje_od": obowiazuje_od.isoformat(),
+                "podstawa_zdrowotnej": podstawa_zdrowotnej,
+                "zakres_skladek": list(zakres_skladek),
+            },
+        )
+        return id_nowy
+
+
+def zapisz_ulge_skladkowa(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_ubezpieczenia_id: int,
+    rodzaj: str,
+    obowiazuje_od_tekst: str,
+    obowiazuje_do_tekst: str | None,
+    podstawa_prawna: str,
+) -> int:
+    """Zapisuje ulgę składkową danego okresu. Dla `rodzaj='ulga_na_start'`
+    odmawia, gdy okres przekracza sześć miesięcy (art. 18 ust. 1 ustawy —
+    Prawo przedsiębiorców) — `podatki.ubezpieczenie.zapisz_ulge`, stan
+    7(b) kontraktu ekranu 22."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    obowiazuje_od = _parsuj_date_pola(
+        obowiazuje_od_tekst,
+        blad=podatki_ubezpieczenie.NieprawidlowaUlgaError,
+        nazwa_pola="Obowiązuje od",
+    )
+    obowiazuje_do = (
+        _parsuj_date_pola(
+            obowiazuje_do_tekst,
+            blad=podatki_ubezpieczenie.NieprawidlowaUlgaError,
+            nazwa_pola="Obowiązuje do",
+        )
+        if obowiazuje_do_tekst
+        else None
+    )
+    with operacja(conn, kontekst), transakcja(conn):
+        id_nowy = podatki_ubezpieczenie.zapisz_ulge(
+            conn,
+            okres_ubezpieczenia_id=okres_ubezpieczenia_id,
+            rodzaj=rodzaj,
+            obowiazuje_od=obowiazuje_od,
+            obowiazuje_do=obowiazuje_do,
+            podstawa_prawna=podstawa_prawna,
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="ulga_skladkowa_zapisana",
+            encja="ulga_skladkowa",
+            encja_id=id_nowy,
+            dane_po={
+                "okres_ubezpieczenia_id": okres_ubezpieczenia_id,
+                "rodzaj": rodzaj,
+                "obowiazuje_od": obowiazuje_od.isoformat(),
+                "podstawa_prawna": podstawa_prawna,
+            },
+        )
+        return id_nowy
+
+
+def pobierz_historie_ubezpieczenia(
+    cfg: Konfiguracja, conn: sqlite3.Connection, ubezpieczony_id: int
+) -> tuple[WpisHistorii, ...]:
+    """`Pokaż pełną historię` (makieta `22`) — historia jednej osoby."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    wiersze = dziennik.wpisy_encji(conn, encja="ubezpieczony", encja_id=ubezpieczony_id)
+    return tuple(
+        WpisHistorii(
+            id=w["id"],
+            ts=w["ts"],
+            operacja=w["operacja"],
+            dane_przed=w["dane_przed"],
+            dane_po=w["dane_po"],
+        )
+        for w in wiersze
+    )
+
+
+# ---: Podatki i deklaracje > Rozliczenie roczne ----
+#
+# Ten ekran nie
+# pokazuje ANI JEDNEJ kwoty rozliczenia — jest listą kontrolną GOTOWOŚCI
+# („czy wolno przygotować rozliczenie roczne i czego jeszcze brakuje”),
+# a nie wynikiem. Kwoty PIT-36L rocznego liczy i pokazuje zbudowany
+# `EkranPodatki` (trzynaście rubryk grupy „PIT-36L roczny”); kwoty
+# rocznej składki zdrowotnej — `rozliczenie_roczne_skladki` niżej, na
+# osobne żądanie.
+#
+# ## Reguła nadrzędna tej sekcji: nigdy „Gotowe” bez sprawdzenia
+#
+# Kontrakt, stan 5: „Częściowa lista jest tu NIEDOPUSZCZALNA: pozycja
+# pokazana jako ✓Gotowe, gdy jej sprawdzenie padło, jest gorsza niż brak
+# listy.” Dlatego `dane_rozliczenia_rocznego` łapie WYŁĄCZNIE wyjątki
+# domenowe, które NAZYWAJĄ powód (`RozliczenieNiemozliweError`,
+# `RokNiekompletnyError`, `BrakStawekDlaRokuError`, `BrakRegulyError`,
+# `RokOFormieNiejednolitejError`, `FormaOpodatkowaniaNieobslugiwanaError`)
+# i zamienia je na `powod` pozycji. Każdy INNY wyjątek — czyli każdy,
+# którego domena nie przewidziała — leci w GÓRĘ nietknięty, a ekran
+# pokazuje stan 5 („stan nieznany”) zamiast listy z jedną dziurą
+# zamalowaną na zielono.
+
+
+def _data_rozpoczecia_dzialalnosci(cfg: Konfiguracja) -> date:
+    """`cfg.data_rozpoczecia` z czytelną odmową zamiast `KeyError`.
+
+    Stan 9 kontraktu („brak reguły albo konfiguracji”) wymienia dwa
+    braki i traktuje je inaczej: brak modułu stawek dla roku odmawia
+    POJEDYNCZYM pozycjom listy, a brak `data_rozpoczecia` odmawia CAŁEMU
+    ekranowi — bo bez niej nie da się ustalić ani miesiąca startowego
+    roku składkowego (`skladka_roczna.wylicz`), ani tego, czy
+    działalność w ogóle istniała w wybranym roku (stan 4). `Konfiguracja
+    .data_rozpoczecia` podnosi surowy `KeyError` z nazwą klucza TOML —
+    tekst nadający się do loga, nie do okna."""
+    try:
+        return cfg.data_rozpoczecia
+    except KeyError as blad:
+        raise KonfiguracjaError(
+            "config.toml [dzialalnosc] data_rozpoczecia nie jest ustawiona. "
+            "Bez niej program nie wie, od kiedy działalność istnieje — nie ma "
+            "jak ustalić miesiąca startowego roku składkowego ani rozstrzygnąć, "
+            "czy za wybrany rok w ogóle jest co rozliczać. Uzupełnij ją przed "
+            "otwarciem rozliczenia rocznego."
+        ) from blad
+
+
+def rozliczenie_roczne_skladki(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rok_skladkowy: int,
+    dzis: date,
+    wlicz_zbycie_majatku: bool = False,
+) -> skladka_roczna.RozliczenieRoczneSkladki:
+    """Rozliczenie roczne składki zdrowotnej za rok składkowy
+    `rok_skladkowy` (2026 znaczy 01.02.2026 – 31.01.2027) — pośrednik
+    warstwy usług nad `podatki.skladka_roczna.wylicz`.
+
+    Odczyt: nic nie mutuje, nie zostawia wpisu w dzienniku i dlatego —
+    tak samo jak `zrodla_reguly` i `pobierz_dane_pit36_roczny` wyżej —
+    nie przyjmuje `Kontekst`.
+
+    Jedyne, co ta funkcja DODAJE, to `miesiac_startowy` z
+    `cfg.data_rozpoczecia` — dokładnie tym samym sposobem, którym liczą
+    go `dane_zaliczki`, `dane_skladki_zdrowotnej` i
+    `zapisz_wydruk_skladki` w tym pliku (`strftime("%Y-%m")`), więc
+    zaliczka, podgląd miesięczny i rozliczenie roczne startują z tego
+    samego miesiąca. Drugi sposób liczenia miesiąca startowego byłby
+    dokładnie tą klasą rozjazdu, przed którą broni docstring modułu
+    („jedna ścieżka liczenia dla obu powłok”).
+
+    Dlaczego pośrednik, skoro `gui.polecenia.pobierz_dane_pit36l_roczny`
+    woła swoją funkcję domenową wprost (precedens z kontraktu, sekcja
+    18): `pit36l_roczny.wylicz` bierze `(conn, rok)` i nic więcej, a
+    `skladka_roczna.wylicz` wymaga `miesiac_startowy` i `dzis`, których
+    adapter GUI nie ma skąd wziąć bez sięgnięcia do `cfg`. Bez tego
+    pośrednika reguła „miesiąc startowy = `cfg.data_rozpoczecia`”
+    wylądowałaby w `gui/**`, gdzie reguł być nie wolno.
+
+    Wyjątki idą w górę BEZ zmiany typu — `skladka_roczna
+    .RozliczenieNiemozliweError` (rok składkowy jeszcze trwa albo rok
+    dochodu nie jest domknięty), `deklaracja
+    .FormaOpodatkowaniaNieobslugiwanaError` (rok obejmuje formę inną niż
+    liniowa) i `stawki.BrakStawekDlaRokuError`. Każdy z nich NAZYWA
+    powód, więc wołający ma co pokazać człowiekowi; zamiana ich tutaj na
+    wspólny typ zabrałaby tę informację i niczego nie dała."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    miesiac_startowy = _data_rozpoczecia_dzialalnosci(cfg).strftime("%Y-%m")
+    return skladka_roczna.wylicz(
+        conn,
+        rok_skladkowy=rok_skladkowy,
+        miesiac_startowy=miesiac_startowy,
+        dzis=dzis,
+        wlicz_zbycie_majatku=wlicz_zbycie_majatku,
+    )
+
+
+#: Cztery statusy pozycji listy kontrolnej.
+#: Napisy, nie `Enum`: przechodzą przez granicę do `gui/**` i lądują
+#: wprost w komórce tabeli — `Enum` kazałby widgetowi tłumaczyć wartość
+#: na tekst, czyli przenosiłby kawałek reguły na drugą stronę granicy.
+STATUS_GOTOWE = "Gotowe"
+STATUS_WYMAGA_UZUPELNIENIA = "Wymaga uzupełnienia"
+STATUS_DO_WERYFIKACJI = "Do weryfikacji"
+STATUS_NIEDOSTEPNE_PRZED_KONCEM_ROKU = "Niedostępne przed końcem roku"
+
+POZYCJA_PIT36L = "PIT-36L"
+POZYCJA_SKLADKA_ROCZNA = "Roczna składka zdrowotna"
+POZYCJA_REMANENT_KONCOWY = "Remanent końcowy"
+POZYCJA_SRODKI_TRWALE = "Środki trwałe"
+POZYCJA_ZAPLACONE_ZALICZKI = "Zapłacone zaliczki"
+POZYCJA_KOMPLETNOSC_DOKUMENTOW = "Kompletność dokumentów"
+
+#: Sześć pozycji listy kontrolnej, w kolejności z makiety `18`. Publiczna
+#: (nie `_`) i eksportowana CELOWO: ekran musi umieć narysować stan 1
+#: („ładowanie”) i stan 5 („błąd odczytu”) — w obu nie ma jeszcze ani
+#: jednej odpowiedzi z bazy, a lista sześciu wierszy ma być widoczna z
+#: nazwami i ze statusem „sprawdzam…”/„—”. Bez tej stałej ekran musiałby
+#: mieć własną, drugą kopię tych nazw i przy dopisaniu siódmej pozycji
+#: rozjechałby się cicho.
+NAZWY_POZYCJI_LISTY_KONTROLNEJ: tuple[str, ...] = (
+    POZYCJA_PIT36L,
+    POZYCJA_SKLADKA_ROCZNA,
+    POZYCJA_REMANENT_KONCOWY,
+    POZYCJA_SRODKI_TRWALE,
+    POZYCJA_ZAPLACONE_ZALICZKI,
+    POZYCJA_KOMPLETNOSC_DOKUMENTOW,
+)
+
+#: Jednozdaniowy opis pozycji — STAŁY, niezależny od stanu. Rozdział
+#: `opis`/`powod` jest tu rozstrzygnięciem: makieta pisze w tym miejscu
+#: raz opis rzeczy („Ewidencja środków trwałych…”), a raz powód odmowy
+#: („Nie dodano remanentu końcowego na 31.12.2026.”). Model widoku ma
+#: OBA pola, więc opis zostaje opisem (czym ta pozycja jest), a zdanie
+#: zmienne idzie do `powod` — inaczej ekran nie miałby jak pokazać
+#: jednego bez drugiego.
+OPISY_POZYCJI: dict[str, str] = {
+    POZYCJA_PIT36L: (
+        "Zeznanie roczne na podstawie podatkowej księgi przychodów i rozchodów."
+    ),
+    POZYCJA_SKLADKA_ROCZNA: (
+        "Podsumowanie i rozliczenie składki zdrowotnej za cały rok."
+    ),
+    POZYCJA_REMANENT_KONCOWY: (
+        "Spis z natury na 31.12 — koryguje dochód roczny (art. 24 ust. 2 "
+        "ustawy o PIT)."
+    ),
+    POZYCJA_SRODKI_TRWALE: (
+        "Ewidencja środków trwałych i wartości niematerialnych i prawnych."
+    ),
+    POZYCJA_ZAPLACONE_ZALICZKI: (
+        "Podsumowanie zaliczek na podatek dochodowy zapłaconych za rok."
+    ),
+    POZYCJA_KOMPLETNOSC_DOKUMENTOW: (
+        "Czy wszystkie dokumenty roku są w księdze, a miesiące zamknięte."
+    ),
+}
+
+
+@dataclass(frozen=True)
+class PozycjaListyKontrolnej:
+    """Jeden wiersz karty „Lista kontrolna rozliczenia rocznego”.
+
+    `powod` jest pusty WYŁĄCZNIE przy `STATUS_GOTOWE` — i to jest
+    niezmiennik, nie konwencja: status inny niż „Gotowe” bez powodu
+    czytałby się jak „program czegoś nie chce, ale nie powie czego”,
+    czyli dokładnie ta klasa komunikatu, którą kontrakt
+    zakazuje pokazywać."""
+
+    nazwa: str
+    opis: str
+    status: str
+    powod: str
+
+
+@dataclass(frozen=True)
+class BrakujacyElement:
+    """Jedna pozycja karty „⚠ Brakujące elementy”.
+
+    `etykieta_akcji` jest NAPISEM, nie identyfikatorem ekranu ani
+    `Callable` — warstwa usług nazywa czynność, a rozstrzygnięcie „czy
+    ta czynność ma tu przycisk, link, czy samo zdanie” należy do ekranu.
+    Zaszycie tu identyfikatora ekranu przeniosłoby mapę nawigacji do
+    warstwy, która o nawigacji nic nie wie."""
+
+    tytul: str
+    opis: str
+    etykieta_akcji: str
+
+
+@dataclass(frozen=True)
+class Zalacznik:
+    """Jeden wiersz panelu „Załączniki roczne” — wszystko napisami,
+    gotowe do wstawienia w komórkę tabeli (`gui/**` nie wolno importować
+    `decimal`, a i tak nie miałoby czego z tym zrobić).
+
+    `rozmiar` jest czytany Z DYSKU (`Path.stat`), nie z kolumny
+    `dokument.rozmiar_bajtow`, i to jest rozstrzygnięcie: kolumna mówi,
+    ile plik ważył W CHWILI REJESTRACJI, a panel odpowiada na pytanie
+    „czy ten załącznik nadal jest tam, gdzie rejestr wskazuje”. Pusty
+    napis znaczy „pliku nie ma pod `sciezka`” — informacja, której
+    kolumna z bazy nigdy nie poda, bo w bazie plik jest zawsze."""
+
+    dokument_id: int
+    nazwa: str
+    data: str
+    format: str
+    rozmiar: str
+    sciezka: str
+
+
+@dataclass(frozen=True)
+class DaneRozliczeniaRocznego:
+    """Komplet ekranu `Rozliczenie roczne` —
+    jedno wywołanie, jedna odpowiedź, żadnego liczenia po stronie okna.
+
+    `pusty` i `poza_zakresem` są ROZŁĄCZNE i osobne, bo to dwa różne
+    zdania: `pusty` znaczy „rok istnieje, ale księga za niego jest
+    pusta” (stan 3 — „nie ma z czego powstać”), `poza_zakresem` znaczy
+    „działalność wtedy nie istniała” (stan 4 — „nie ma za ten rok
+    rozliczenia”). Jedno pole `brak_danych` kazałoby ekranowi zgadywać,
+    które z tych dwóch zdań napisać."""
+
+    rok: int
+    #: Sformatowane napisy z „zł”, albo pusty napis, gdy wielkości nie
+    #: da się podać (dochód roczny bez obu remanentów) — ekran rysuje
+    #: wtedy „—”, czyli „nie wiadomo”, nigdy „0,00 zł”, czyli „zero”.
+    przychody: str
+    koszty: str
+    dochod: str
+    pozycje: tuple[PozycjaListyKontrolnej, ...]
+    #: Pusty napis znaczy „wolno przygotować rozliczenie roczne”. Napis
+    #: niepusty jest ZDANIEM Z POWODEM, gotowym do pokazania przy
+    #: wyłączonym przycisku (kontrakt, stan 7: „wyłączony z podanym
+    #: powodem, nigdy ukryty”).
+    brama: str
+    brakujace: tuple[BrakujacyElement, ...]
+    zalaczniki: tuple[Zalacznik, ...]
+    rok_zamkniety: bool
+    #: Pieczęć `zamkniecie_roku.suma_kontrolna` — niepusta wyłącznie gdy
+    #: `rok_zamkniety`.
+    suma_kontrolna: str
+    pusty: bool
+    poza_zakresem: bool
+
+
+def _suma_kontrolna_roku(conn: sqlite3.Connection, rok: int) -> str:
+    """Pieczęć zamknięcia roku albo pusty napis, gdy rok niezamknięty.
+
+    Bezpośredni odczyt kolumny `zamkniecie_roku.suma_kontrolna` tym
+    samym wzorcem, co `uslugi.kpir.dane_zamkniec` (ekran 13) — żadna
+    funkcja w `kpir/**` tej kolumny nie odsłania, a policzenie jej NA
+    ŻYWO przez `zamkniecie_roku.hash_tresci_roku` dałoby skrót
+    DZISIEJSZEJ treści księgi, nie ten utrwalony w chwili pieczęci.
+    Gdyby ktoś zmienił treść po zamknięciu, wersja „na żywo” pokazałaby
+    zgodność, której nie ma."""
+    wiersz = conn.execute(
+        "SELECT suma_kontrolna FROM zamkniecie_roku WHERE rok = ?", (rok,)
+    ).fetchone()
+    return "" if wiersz is None else str(wiersz[0])
+
+
+def _rozmiar_pliku(sciezka: Path) -> str:
+    """„124 KB” / „1,4 MB” / „512 B”, albo pusty napis, gdy pliku nie ma
+    pod tą ścieżką (rejestr wskazuje na dysk — `uslugi.dokumenty
+    .zarejestruj_plik` niczego nie kopiuje)."""
+    try:
+        bajty = sciezka.stat().st_size
+    except OSError:
+        return ""
+    if bajty >= 1024 * 1024:
+        return f"{bajty / (1024 * 1024):.1f} MB".replace(".", ",")
+    if bajty >= 1024:
+        return f"{round(bajty / 1024)} KB"
+    return f"{bajty} B"
+
+
+def _zalacznik_widok(dokument: Dokument) -> Zalacznik:
+    sciezka = Path(dokument.sciezka)
+    return Zalacznik(
+        dokument_id=dokument.id,
+        # Numer dokumentu, gdy rejestr go zna; inaczej nazwa pliku z
+        # dysku. Nigdy „” — identyfikator wiersza nie jest nazwą
+        # niczego, co właściciel widział na oczy.
+        nazwa=dokument.numer_dokumentu or sciezka.name,
+        data=dokument.data_dokumentu or "",
+        format=sciezka.suffix.lstrip(".").upper(),
+        rozmiar=_rozmiar_pliku(sciezka),
+        sciezka=str(sciezka),
+    )
+
+
+def _powod_braku_stawek(rok: int) -> str:
+    """Stan 9 kontraktu, brzmienie dosłowne."""
+    return f"Brak zakodowanych stawek podatkowych dla roku {rok}."
+
+
+def _pozycja_pit36l(
+    conn: sqlite3.Connection, rok: int, *, stawki_dostepne: bool
+) -> PozycjaListyKontrolnej:
+    """`podatki.pit36l_roczny.wylicz(conn, rok)` — wołane dla WYNIKU
+    logicznego („czy da się policzyć”), nie dla kwot: te pokazuje
+    zakładka `PIT-36L`, a ten ekran jest listą gotowości.
+
+    Brak modułu stawek jest sprawdzany PRZED wywołaniem, nie łapany po
+    fakcie (stan 9: „Nigdy status ✓Gotowe przy braku reguły”) — tak samo
+    jak `dane_zaliczki` rozstrzyga stawki przed jakimkolwiek liczeniem."""
+    opis = OPISY_POZYCJI[POZYCJA_PIT36L]
+    if not stawki_dostepne:
+        return PozycjaListyKontrolnej(
+            nazwa=POZYCJA_PIT36L,
+            opis=opis,
+            status=STATUS_WYMAGA_UZUPELNIENIA,
+            powod=_powod_braku_stawek(rok),
+        )
+    try:
+        pit36l_roczny.wylicz(conn, rok)
+    except (
+        stawki.BrakStawekDlaRokuError,
+        kpir_zamkniecie_roku.RokNiekompletnyError,
+        pit36_roczny.RokOFormieNiejednolitejError,
+        rejestr_regul.BrakRegulyError,
+    ) as blad:
+        return PozycjaListyKontrolnej(
+            nazwa=POZYCJA_PIT36L,
+            opis=opis,
+            status=STATUS_WYMAGA_UZUPELNIENIA,
+            powod=str(blad),
+        )
+    return PozycjaListyKontrolnej(
+        nazwa=POZYCJA_PIT36L, opis=opis, status=STATUS_GOTOWE, powod=""
+    )
+
+
+def _pozycja_skladka_roczna(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    rok: int,
+    *,
+    dzis: date,
+    stawki_dostepne: bool,
+) -> PozycjaListyKontrolnej:
+    """`rozliczenie_roczne_skladki` — z rokiem SKŁADKOWYM równym `rok`
+    (2026 → 01.02.2026–31.01.2027, `skladka_roczna.granice_roku_
+    skladkowego`).
+
+    Rozróżnienie „Niedostępne przed końcem roku” od „Wymaga
+    uzupełnienia” jest liczone z granic roku składkowego, NIE zgadywane
+    z treści komunikatu wyjątku: `RozliczenieNiemozliweError` niesie oba
+    powody („okres jeszcze trwa” i „rok dochodu nie jest domknięty”) i
+    czytanie ich przez `in str(blad)` rozsypałoby się przy pierwszej
+    poprawce brzmienia. Sam `powod` pochodzi zawsze z wyjątku — domena
+    wie o odmowie więcej niż ten moduł."""
+    opis = OPISY_POZYCJI[POZYCJA_SKLADKA_ROCZNA]
+    if not stawki_dostepne:
+        return PozycjaListyKontrolnej(
+            nazwa=POZYCJA_SKLADKA_ROCZNA,
+            opis=opis,
+            status=STATUS_WYMAGA_UZUPELNIENIA,
+            powod=_powod_braku_stawek(rok),
+        )
+    _, ostatni_dzien_roku_skladkowego = skladka_roczna.granice_roku_skladkowego(rok)
+    status_odmowy = (
+        STATUS_NIEDOSTEPNE_PRZED_KONCEM_ROKU
+        if dzis <= ostatni_dzien_roku_skladkowego
+        else STATUS_WYMAGA_UZUPELNIENIA
+    )
+    try:
+        rozliczenie_roczne_skladki(cfg, conn, rok_skladkowy=rok, dzis=dzis)
+    except (
+        skladka_roczna.RozliczenieNiemozliweError,
+        deklaracja.FormaOpodatkowaniaNieobslugiwanaError,
+        stawki.BrakStawekDlaRokuError,
+        rejestr_regul.BrakRegulyError,
+    ) as blad:
+        return PozycjaListyKontrolnej(
+            nazwa=POZYCJA_SKLADKA_ROCZNA,
+            opis=opis,
+            status=status_odmowy,
+            powod=str(blad),
+        )
+    return PozycjaListyKontrolnej(
+        nazwa=POZYCJA_SKLADKA_ROCZNA, opis=opis, status=STATUS_GOTOWE, powod=""
+    )
+
+
+def _pozycja_remanent_koncowy(
+    conn: sqlite3.Connection, rok: int
+) -> PozycjaListyKontrolnej:
+    """`kpir.zamkniecie_roku.wartosc_remanentu(conn, rok, 'koncowy')` —
+    JEDEN odczyt, nie dwa.
+
+    Kontrakt wymienia dwa źródła (`wartosc_remanentu` i `kpir.model
+    .czy_remanent_istnieje`), ale to jest ta sama kolumna czytana na
+    dwóch poziomach: `zamkniecie_roku.wartosc_remanentu` deleguje do
+    `kpir.model.wartosc_remanentu`, a `None` JEST odpowiedzią „nie ma”.
+    Zawołanie obu dałoby dwa niezależne odczyty tej samej rzeczy —
+    jeden dla istnienia, drugi dla wartości — czyli dokładnie ten
+    defekt, który zamknął w `dane_skladki_zdrowotnej`."""
+    opis = OPISY_POZYCJI[POZYCJA_REMANENT_KONCOWY]
+    wartosc = kpir_zamkniecie_roku.wartosc_remanentu(conn, rok, "koncowy")
+    if wartosc is None:
+        return PozycjaListyKontrolnej(
+            nazwa=POZYCJA_REMANENT_KONCOWY,
+            opis=opis,
+            status=STATUS_WYMAGA_UZUPELNIENIA,
+            powod=f"Nie dodano remanentu końcowego na 31.12.{rok}.",
+        )
+    return PozycjaListyKontrolnej(
+        nazwa=POZYCJA_REMANENT_KONCOWY,
+        opis=f"{opis} Wpisany: {formatuj_kwote(wartosc)} zł.",
+        status=STATUS_GOTOWE,
+        powod="",
+    )
+
+
+def _pozycja_srodki_trwale(conn: sqlite3.Connection) -> PozycjaListyKontrolnej:
+    """`kpir.srodki_trwale.wszystkie_srodki_trwale(conn)`.
+
+    Status „Gotowe” znaczy tu dokładnie tyle, ile ten odczyt dowodzi:
+    ewidencja czyta się w całości i bez błędu. Pusta kartoteka NIE jest
+    brakiem — jednoosobowa działalność bez środków trwałych ma poprawnie
+    zero pozycji, a „Wymaga uzupełnienia” kazałoby właścicielowi szukać
+    czegoś, czego nie ma. Liczba pozycji idzie do `opis` celowo: gdyby
+    jej tam nie było, wynik odczytu nie byłby nigdzie widoczny i status
+    „Gotowe” stałby się deklaracją bez pokrycia, dokładnie tego rodzaju,
+    przed którym broni stan 5 kontraktu."""
+    srodki = kpir_srodki_trwale.wszystkie_srodki_trwale(conn)
+    return PozycjaListyKontrolnej(
+        nazwa=POZYCJA_SRODKI_TRWALE,
+        opis=(
+            f"{OPISY_POZYCJI[POZYCJA_SRODKI_TRWALE]} "
+            f"W kartotece: {len(srodki)}."
+        ),
+        status=STATUS_GOTOWE,
+        powod="",
+    )
+
+
+def _pozycja_zaplacone_zaliczki(
+    conn: sqlite3.Connection, rok: int
+) -> PozycjaListyKontrolnej:
+    """`podatki.wplaty.lista(conn, rodzaj='zaliczka_pit', rok=rok)`.
+
+    Status jest ZAWSZE „Do weryfikacji”, nigdy „Gotowe” — i to nie jest
+    ostrożność, tylko granica tego, co program wie. Ewidencja wpłat jest
+    rejestrem WŁASNYM: właściciel wpisuje do niej to, co przelał.
+    Program nie czyta historii mikrorachunku ani nie pyta urzędu, więc
+    nie ma jak potwierdzić, że przelew doszedł i został zaksięgowany na
+    właściwym okresie. „Gotowe” znaczyłoby „urząd ma te pieniądze”, a to
+    jest zdanie, którego program nie ma prawa wypowiedzieć.
+
+    Makieta `18` pokazuje w tym miejscu dokładnie tę samą plakietkę
+    🕐`Do weryfikacji` — to nie jest odstępstwo od kontraktu, tylko jego
+    powód."""
+    lista_wplat = wplaty.lista(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok)
+    suma = sum((wplata.kwota for wplata in lista_wplat), Decimal("0"))
+    return PozycjaListyKontrolnej(
+        nazwa=POZYCJA_ZAPLACONE_ZALICZKI,
+        opis=OPISY_POZYCJI[POZYCJA_ZAPLACONE_ZALICZKI],
+        status=STATUS_DO_WERYFIKACJI,
+        powod=(
+            f"W ewidencji wpłat jest {len(lista_wplat)} wpłat zaliczki PIT z "
+            f"roku {rok}, razem {formatuj_kwote(suma)} zł. Zgodność z historią "
+            "mikrorachunku sprawdza właściciel — program nie czyta rachunku "
+            "urzędu i nie potwierdzi, że urząd te wpłaty zaksięgował."
+        ),
+    )
+
+
+def _pozycja_kompletnosc_dokumentow(
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, dzis: date
+) -> PozycjaListyKontrolnej:
+    """`kpir.stan.stan_ksiegi`, `uslugi.faktury.niezaksiegowane`,
+    `uslugi.dokumenty.lezace_bez_ksiegowania`.
+
+    Wybór gałęzi po `cfg.rodzaj_ksiegi`:
+    tor ksiąg rachunkowych pyta o aktywny DEKRET zamiast
+    wpisu KPiR (`uslugi.ksiegi_dokumenty.niezaksiegowane_w_ksiegach`).
+    Reszta tej funkcji (`kpir.stan.stan_ksiegi`, „niezamknięte miesiące")
+    zostaje KPiR-owa — to jest lista kontrolna rozliczenia rocznego PIT,
+    poza zakresem.
+
+    Dopóki rok trwa, status jest „Niedostępne przed końcem roku” —
+    grudniowe dokumenty jeszcze nie przyszły, więc każda odpowiedź o
+    kompletności byłaby odpowiedzią na pytanie zadane za wcześnie
+    (makieta `18` pokazuje w tym miejscu dokładnie tę plakietkę).
+
+    Oba odczyty zaległości są REJESTREM CAŁYM, nie zawężonym do roku, i
+    to jest świadome — `uslugi.faktury.niezaksiegowane` i `uslugi
+    .dokumenty.lezace_bez_ksiegowania` nie przyjmują okresu, bo dokument
+    bez daty należy do każdego okresu (patrz `polecenia
+    .pobierz_dokumenty_lezace`, ta sama decyzja). Zawężenie ich tutaj po
+    dacie powtórzyłoby regułę okresu trzeci raz, po swojemu. Skutek jest
+    nazwany w `powod`: zaległość z innego roku też trzyma tę pozycję na
+    „Wymaga uzupełnienia” — twierdzenie węższe („rejestr nie jest
+    czysty”) i prawdziwe, zamiast szerszego i niesprawdzonego."""
+    opis = OPISY_POZYCJI[POZYCJA_KOMPLETNOSC_DOKUMENTOW]
+    if dzis <= date(rok, 12, 31):
+        return PozycjaListyKontrolnej(
+            nazwa=POZYCJA_KOMPLETNOSC_DOKUMENTOW,
+            opis=opis,
+            status=STATUS_NIEDOSTEPNE_PRZED_KONCEM_ROKU,
+            powod=(
+                f"Pełna kompletność będzie dostępna po zakończeniu roku {rok} "
+                f"(dziś {dzis.isoformat()})."
+            ),
+        )
+
+    stan_roku = kpir_stan.stan_ksiegi(conn, rok)
+    otwarte = [m.miesiac for m in stan_roku.miesiace if not m.zamkniety]
+    faktury_bez_wpisu = (
+        uslugi_ksiegi_dokumenty.niezaksiegowane_w_ksiegach(conn)
+        if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
+        else uslugi_faktury.niezaksiegowane(conn)
+    )
+    dokumenty_lezace = uslugi_dokumenty.lezace_bez_ksiegowania(conn)
+
+    braki: list[str] = []
+    if otwarte:
+        braki.append(f"niezamknięte miesiące: {', '.join(otwarte)}")
+    if faktury_bez_wpisu:
+        braki.append(
+            f"faktury bez wpisu w księdze: {len(faktury_bez_wpisu)} (cały rejestr)"
+        )
+    if dokumenty_lezace:
+        braki.append(
+            f"dokumenty leżące bez zaksięgowania: {len(dokumenty_lezace)} "
+            "(cały rejestr)"
+        )
+    if braki:
+        return PozycjaListyKontrolnej(
+            nazwa=POZYCJA_KOMPLETNOSC_DOKUMENTOW,
+            opis=opis,
+            status=STATUS_WYMAGA_UZUPELNIENIA,
+            powod="Do uzupełnienia — " + "; ".join(braki) + ".",
+        )
+    return PozycjaListyKontrolnej(
+        nazwa=POZYCJA_KOMPLETNOSC_DOKUMENTOW, opis=opis, status=STATUS_GOTOWE, powod=""
+    )
+
+
+def _brama_rozliczenia_rocznego(
+    conn: sqlite3.Connection,
+    rok: int,
+    *,
+    dzis: date,
+    rok_zamkniety: bool,
+    suma_kontrolna: str,
+) -> str:
+    """Zdanie z powodem, dla którego NIE wolno dziś przygotować
+    rozliczenia rocznego — pusty napis, gdy wolno.
+
+    Kolejność sprawdzeń jest kolejnością z kontraktu (wiersz „Brama «po
+    zamknięciu grudnia»” i stan 8) i nie jest dowolna: rok już
+    zamknięty wyklucza wszystko inne, rok jeszcze trwający wyklucza
+    pytanie o grudzień, a `waliduj_kompletnosc_roku` ma sens dopiero
+    wtedy, gdy grudzień jest domknięty. Każde sprawdzenie to DOKŁADNIE
+    ta bramka, którą i tak zawoła `uslugi.kpir.zamknij_rok_i_eksportuj`
+    — ekran pokazuje ją wcześniej, nie wymyśla własnej."""
+    if rok_zamkniety:
+        return (
+            f"Rok {rok} jest już zamknięty — pieczęć księgi (suma kontrolna "
+            f"{suma_kontrolna}) została utrwalona i program nie ma funkcji "
+            "cofającej zamknięcie roku. Poprawka po zamknięciu wymaga storna, "
+            "nie ponownego przygotowania rozliczenia."
+        )
+    if dzis <= date(rok, 12, 31):
+        return (
+            f"Rok {rok} jeszcze trwa (dziś {dzis.isoformat()}). Rozliczenie "
+            "roczne przygotowuje się po jego zakończeniu — wcześniej byłoby "
+            "liczbą wyglądającą na wynik, a nim niebędącą."
+        )
+    if not kpir_zamkniecie.czy_zamkniety(conn, f"{rok}-12"):
+        return (
+            f"Dostępne po zaksięgowaniu wszystkich dokumentów za grudzień {rok} "
+            "oraz zamknięciu miesiąca."
+        )
+    try:
+        kpir_zamkniecie_roku.waliduj_kompletnosc_roku(conn, rok)
+    except kpir_zamkniecie_roku.RokNiekompletnyError as blad:
+        return str(blad)
+    return ""
+
+
+def _brakujace_elementy(
+    conn: sqlite3.Connection, rok: int
+) -> tuple[BrakujacyElement, ...]:
+    """Karta „⚠ Brakujące elementy” — dwa elementy z makiety `18`, każdy
+    pokazywany wyłącznie wtedy, gdy naprawdę brakuje.
+
+    Lista jest CELOWO krótka i nie powtarza całej listy kontrolnej: to
+    nie jest drugie zestawienie stanu, tylko wykaz czynności, które
+    właściciel może wykonać SAM, żeby zdjąć blokadę."""
+    brakujace: list[BrakujacyElement] = []
+    if kpir_zamkniecie_roku.wartosc_remanentu(conn, rok, "koncowy") is None:
+        brakujace.append(
+            BrakujacyElement(
+                tytul=POZYCJA_REMANENT_KONCOWY,
+                opis=f"Nie dodano remanentu końcowego na 31.12.{rok}.",
+                etykieta_akcji="Dodaj remanent końcowy",
+            )
+        )
+    if not kpir_zamkniecie.czy_zamkniety(conn, f"{rok}-12"):
+        brakujace.append(
+            BrakujacyElement(
+                tytul="Dokumenty grudniowe",
+                opis=(
+                    "Rozliczenie roczne będzie dostępne po zaksięgowaniu "
+                    f"wszystkich dokumentów za grudzień {rok} i zamknięciu "
+                    "tego miesiąca."
+                ),
+                etykieta_akcji="Przejdź do rozliczenia miesiąca",
+            )
+        )
+    return tuple(brakujace)
+
+
+def dane_rozliczenia_rocznego(
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, dzis: date
+) -> DaneRozliczeniaRocznego:
+    """Komplet ekranu `Podatki i deklaracje > Rozliczenie roczne`
+    — czysty ODCZYT, żadnej mutacji, bez
+    `Kontekst`.
+
+    ## Co ta funkcja robi, a czego NIE robi
+
+    Składa listę kontrolną sześciu pozycji ze statusem i powodem, bramę
+    „wolno / nie wolno przygotować” oraz wykaz brakujących elementów.
+    NIE liczy ani jednej kwoty rozliczenia (podatku należnego, dopłaty,
+    zwrotu, rocznej składki) — te są na zakładce `PIT-36L` i w
+    `rozliczenie_roczne_skladki`. NIE rozstrzyga też wariantu rocznej
+    składki zdrowotnej (ustawa vs poradnik ZUS): `skladka_roczna` liczy
+    oba i wprost odmawia rozstrzygnięcia, więc ta funkcja pyta ją
+    wyłącznie o to, CZY rozliczenie da się policzyć.
+
+    ## Wyjątki: co jest łapane, a co leci w górę
+
+    Łapane są wyłącznie wyjątki domenowe NAZYWAJĄCE powód, i wyłącznie
+    w obrębie pozycji, której dotyczą (`_pozycja_*` wyżej). Każdy inny
+    wyjątek leci w górę nietknięty — ekran ma wtedy pokazać stan 5
+    („stan nieznany”), a nie listę, w której jedno sprawdzenie padło, a
+    pozycja i tak świeci się na ✓`Gotowe`. To jest wymóg kontraktu, nie
+    ostrożność: właściciel patrzący na „Gotowe” przy pozycji, której
+    program nie sprawdził, dostaje twierdzenie ODWROTNE od prawdy.
+
+    ## Trzy wyjścia wczesne, w tej kolejności
+
+    1. Brak `cfg.data_rozpoczecia` — odmowa `KonfiguracjaError` dla
+       CAŁEGO ekranu (stan 9, druga połowa).
+    2. `rok` wcześniejszy niż rok rozpoczęcia działalności —
+       `poza_zakresem=True` (stan 4). Nie ma sensu odpytywać sześciu
+       źródeł o rok, w którym firma nie istniała.
+    3. Rok bez ani jednego wpisu KPiR — `pusty=True` i wszystkie sześć
+       pozycji ze statusem „Wymaga uzupełnienia” (stan 3, brzmienie
+       kontraktu). Puszczenie ich przez normalne sprawdzenia dałoby
+       sześć różnych komunikatów technicznych o tej samej, jednej
+       przyczynie."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    data_rozpoczecia = _data_rozpoczecia_dzialalnosci(cfg)
+    if rok < data_rozpoczecia.year:
+        return DaneRozliczeniaRocznego(
+            rok=rok,
+            przychody="",
+            koszty="",
+            dochod="",
+            pozycje=(),
+            brama=(
+                f"Działalność nie istniała w {rok} — zaczyna się dopiero "
+                f"{data_rozpoczecia.isoformat()}. Nie ma za ten rok "
+                "rozliczenia."
+            ),
+            brakujace=(),
+            zalaczniki=(),
+            rok_zamkniety=False,
+            suma_kontrolna="",
+            pusty=False,
+            poza_zakresem=True,
+        )
+
+    rok_zamkniety = kpir_zamkniecie_roku.czy_rok_zamkniety(conn, rok)
+    suma_kontrolna = _suma_kontrolna_roku(conn, rok)
+    zalaczniki = tuple(
+        _zalacznik_widok(dokument)
+        for dokument in uslugi_dokumenty.zalaczniki_roku(conn, rok)
+    )
+
+    przychody = (
+        f"{formatuj_kwote(kpir_zamkniecie_roku.suma_przychodu_rok(conn, rok))} zł"
+    )
+    koszty = f"{formatuj_kwote(kpir_zamkniecie_roku.suma_kosztow_rok(conn, rok))} zł"
+    try:
+        dochod = (
+            f"{formatuj_kwote(kpir_zamkniecie_roku.dochod_roczny(conn, rok))} zł"
+        )
+    except kpir_zamkniecie_roku.RokNiekompletnyError:
+        # Dochód roczny bez OBU remanentów nie jest „przychód minus
+        # koszty” — brakuje korekty remanentowej (art. 24 ust. 2 ustawy
+        # o PIT). Pusty napis (ekran rysuje „—”) mówi „nie wiadomo”;
+        # podstawienie różnicy bez korekty mówiłoby „tyle wynosi”.
+        dochod = ""
+
+    pusty = not kpir_stan.stan_ksiegi(conn, rok).miesiace
+    if pusty:
+        powod_pusty = (
+            f"Za rok {rok} nie ma jeszcze żadnych wpisów w księdze — "
+            "rozliczenie roczne nie ma z czego powstać."
+        )
+        pozycje = tuple(
+            PozycjaListyKontrolnej(
+                nazwa=nazwa,
+                opis=OPISY_POZYCJI[nazwa],
+                status=STATUS_WYMAGA_UZUPELNIENIA,
+                powod=powod_pusty,
+            )
+            for nazwa in NAZWY_POZYCJI_LISTY_KONTROLNEJ
+        )
+    else:
+        stawki_dostepne = stawki.czy_dostepne(rok)
+        pozycje = (
+            _pozycja_pit36l(conn, rok, stawki_dostepne=stawki_dostepne),
+            _pozycja_skladka_roczna(
+                cfg, conn, rok, dzis=dzis, stawki_dostepne=stawki_dostepne
+            ),
+            _pozycja_remanent_koncowy(conn, rok),
+            _pozycja_srodki_trwale(conn),
+            _pozycja_zaplacone_zaliczki(conn, rok),
+            _pozycja_kompletnosc_dokumentow(cfg, conn, rok, dzis=dzis),
+        )
+
+    return DaneRozliczeniaRocznego(
+        rok=rok,
+        przychody=przychody,
+        koszty=koszty,
+        dochod=dochod,
+        pozycje=pozycje,
+        brama=_brama_rozliczenia_rocznego(
+            conn,
+            rok,
+            dzis=dzis,
+            rok_zamkniety=rok_zamkniety,
+            suma_kontrolna=suma_kontrolna,
+        ),
+        brakujace=_brakujace_elementy(conn, rok),
+        zalaczniki=zalaczniki,
+        rok_zamkniety=rok_zamkniety,
+        suma_kontrolna=suma_kontrolna,
+        pusty=pusty,
+        poza_zakresem=False,
+    )
+
+
+# --- zeznanie PIT-36L w XML ---
+
+
+@dataclass(frozen=True)
+class ZeznaniePit36LXml:
+    """Wynik `zeznanie_pit36l_xml`: zapisany plik, jego SHA-256 i dane do
+    wydruku kontrolnego — te same pozycje, z których powstał XML."""
+
+    rok: int
+    sciezka: Path
+    sha256: str
+    xml: bytes
+    wzor: WzorPit36L
+    podatnik: pit36l_xml.DanePodatnika
+    adres_zamieszkania: str
+    pozycje: pit36l_xml.PozycjeZeznania
+
+
+def zeznanie_pit36l_xml(
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, dzis: date
+) -> ZeznaniePit36LXml:
+    """Zeznanie PIT-36L z załącznikiem PIT/B za `rok` jako plik XML wzoru
+    z CRD (`podatki.wzory_pit36l`), zwalidowany XSD PRZED zapisem (README,
+    reguła twarda 8). Program pliku nie wysyła.
+
+    Kwoty: `pit36l_roczny.wylicz` (jedno źródło) i zaliczki miesięczne z
+    silnika zaliczek (`pit36l_xml.zaliczki_miesieczne`). Dane podatnika z
+    config.toml: `[firma] nip`, `[podatnik] imie`, `nazwisko`,
+    `data_urodzenia`, `adres_zamieszkania`; urząd: `podatki.profil
+    .kod_urzedu_dla_okresu` na dzień `dzis` (art. 45 ust. 1b ustawy o PIT
+    — urząd według miejsca zamieszkania w dniu składania zeznania), a bez
+    profilu `[jpk] kod_urzedu_skarbowego`. Wzór PIT-36L(21) identyfikuje
+    podatnika NIP-em; PESEL i adres do pliku nie wchodzą.
+
+    Odmawia bez zapisu pliku: forma prawna bez KPiR (`wymagaj_kpir`), rok
+    bez wzoru (`BrakWzoruDlaRokuError`), brak pola konfiguracji
+    (`KonfiguracjaError` z nazwą klucza), błędy `pit36l_roczny.wylicz`,
+    pozycje nieobsługiwane (`pit36l_xml.ZeznanieNieobslugiwaneError`),
+    niezgodność z XSD (`pit36l_xml.ZeznanieNiezgodneZSchematemError`).
+
+    Plik: `cfg.sciezka("biezace") / rok / "deklaracje" / "{rok}-pit36l.xml"`
+    — ten sam katalog co wydruk `podatki pit36l`; kolejne wywołanie
+    nadpisuje plik tymi samymi bajtami, jeśli dane się nie zmieniły.
+    Zapis idzie przez plik tymczasowy i `os.replace`, więc przerwany zapis
+    nie zostawia uciętego pliku. Po KAŻDEJ odmowie, błędzie i przerwaniu
+    (też `KeyboardInterrupt`) poprzedni plik z tego roku dostaje nazwę `{rok}-pit36l.xml.nieaktualny` (nadpisuje poprzedni
+    o tej nazwie), żeby stare kwoty nie leżały pod nazwą aktualnego
+    zeznania; wyjątek niesie o tym notatkę (`__notes__`)."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    sciezka_pliku = cfg.sciezka("biezace") / str(rok) / "deklaracje" / f"{rok}-pit36l.xml"
+    try:
+        return _zeznanie_pit36l_xml_zapisz(cfg, conn, rok, dzis, sciezka_pliku)
+    except BaseException as e:
+        try:
+            nieaktualny = oznacz_plik_nieaktualny(sciezka_pliku)
+        except OSError as blad_nazwy:
+            e.add_note(
+                f"Nie udało się zmienić nazwy {sciezka_pliku}: {blad_nazwy} — plik ma "
+                "stare kwoty, nie składaj go."
+            )
+        else:
+            if nieaktualny is not None:
+                e.add_note(
+                    f"Poprzedni plik zeznania za {rok} miał dane sprzed tego błędu albo "
+                    f"odmowy, więc zmieniono jego nazwę na {nieaktualny} — nie składaj go."
+                )
+        raise
+
+
+def _zeznanie_pit36l_xml_zapisz(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    rok: int,
+    dzis: date,
+    sciezka_pliku: Path,
+) -> ZeznaniePit36LXml:
+    wzor = wzor_dla_roku(rok)
+
+    nip = cfg.firma_nip
+    imie = cfg.podatnik_imie
+    nazwisko = cfg.podatnik_nazwisko
+    try:
+        data_urodzenia = date.fromisoformat(str(cfg.podatnik_data_urodzenia))
+    except ValueError:
+        # Bez wartości w komunikacie: to dana osobowa, a komunikat idzie na stronę.
+        raise KonfiguracjaError(
+            "config.toml [podatnik] data_urodzenia: zły format RRRR-MM-DD."
+        ) from None
+    adres = cfg.podatnik_adres_zamieszkania
+    kod_urzedu = podatki_profil.kod_urzedu_dla_okresu(
+        cfg,
+        conn,
+        pierwszy_dzien_okresu=dzis,
+        ostatni_dzien_okresu=dzis,
+        data_wytworzenia=dzis,
+    )
+
+    dane = pit36l_roczny.wylicz(conn, rok)
+    if pit36l_xml.zbycie_skladnika_w_roku(conn, rok):
+        raise pit36l_xml.ZeznanieNieobslugiwaneError(
+            f"W {rok} r. zaksięgowano zbycie składnika majątku. PIT/B wymaga wtedy "
+            "wydzielenia przychodów i kosztów zbycia (poz. 36 i 37), a roczny "
+            "silnik programu ich nie rozdziela — złóż zeznanie ręcznie z wydruku "
+            "`podatki pit36l --rok`."
+        )
+    zaliczki = pit36l_xml.zaliczki_miesieczne(conn, rok)
+    pozycje = pit36l_xml.pozycje(
+        dane, zaliczki, stawka_pit=stawki.pobierz_modul_stawek(rok).PIT_LINIOWY_STAWKA
+    )
+    podatnik = pit36l_xml.DanePodatnika(
+        nip=nip,
+        imie=imie,
+        nazwisko=nazwisko,
+        data_urodzenia=data_urodzenia,
+        kod_urzedu=kod_urzedu,
+    )
+    xml = pit36l_xml.buduj_xml(pozycje, podatnik, wzor, katalog_xsd=cfg.sciezka("xsd"))
+
+    sciezka_pliku.parent.mkdir(parents=True, exist_ok=True)
+    tymczasowy = sciezka_pliku.with_name(sciezka_pliku.name + ".tmp")
+    try:
+        tymczasowy.write_bytes(xml)
+        os.replace(tymczasowy, sciezka_pliku)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            tymczasowy.unlink(missing_ok=True)
+        raise
+    return ZeznaniePit36LXml(
+        rok=rok,
+        sciezka=sciezka_pliku,
+        sha256=hashlib.sha256(xml).hexdigest(),
+        xml=xml,
+        wzor=wzor,
+        podatnik=podatnik,
+        adres_zamieszkania=adres,
+        pozycje=pozycje,
+    )

@@ -1,0 +1,329 @@
+"""Ekran „Środki trwałe” + dialogi środków trwałych (odpowiednik
+`gui/screens/srodki_trwale.py` i `gui/dialogi_srodki_trwale.py`).
+
+Ewidencja (`polecenia.pobierz_srodki_trwale`), plan odpisów wybranego
+składnika (`pobierz_plan_odpisow`) i cztery operacje: przyjęcie do
+ewidencji, zaksięgowanie odpisu, zbycie składnika, uzupełnienie metadanych
+JPK_ST. Strona niczego nie liczy: kwoty, odpisy i netto przychodzą z
+adaptera, a tor księgowy odpisu wybiera adapter `zaksieguj_odpis`
+(KPiR: kolumna 15; księgi handlowe: dekret Wn 400 / Ma 070) — wynik ma
+więc jeden z dwóch kształtów i strona nazywa ślad, który naprawdę powstał
+(ta sama zasada co `_slad_odpisu` w oknie).
+
+Odpis i zbycie są NIEODWRACALNE (ewidencja nie zna cofania): pisemne
+potwierdzenie (`ODPIS RRRR-MM`, `ZBYCIE SKLADNIKA <id>`) i jednorazowy
+token operacji. Przyjęcie i metadane JPK_ST: sam token.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from typing import Any
+
+from fastapi import APIRouter, Form, HTTPException, Request
+from fastapi.responses import Response
+
+from eliczydlo.core.kwoty import NieprawidlowaKwotaError, formatuj_procent, parsuj_kwote, parsuj_procent
+from eliczydlo.klienci import polecenia
+from eliczydlo.kpir.srodki_trwale import PRZYCZYNY_ZBYCIA, RODZAJE_SKLADNIKA, SPOSOBY_NABYCIA
+from eliczydlo.web import operacje
+from eliczydlo.web.ekrany import (
+    Ekran,
+    Kolumna,
+    KontekstEkranu,
+    otworz,
+    sprawdz_potwierdzenie,
+    strona_ekranu,
+)
+from eliczydlo.web.formaty import kwota
+from eliczydlo.web.okres import okres_z_napisu
+from eliczydlo.web.wynik_strony import widok_wyniku
+
+router = APIRouter()
+EKRAN = Ekran(klucz="srodki_trwale", sciezka="/srodki-trwale", pokrywa=("dialogi_srodki_trwale",))
+
+_KOLUMNY = (
+    Kolumna("nazwa", "Nazwa"),
+    Kolumna("kst", "KŚT"),
+    Kolumna("data", "Data przyjęcia"),
+    Kolumna("wartosc", "Wartość początkowa", liczba=True),
+    Kolumna("metoda", "Metoda"),
+    Kolumna("stawka", "Stawka roczna", liczba=True),
+    Kolumna("odpis", "Odpis miesięczny", liczba=True),
+    Kolumna("odpisy", "Dotychczasowe odpisy", liczba=True),
+    Kolumna("netto", "Wartość netto", liczba=True),
+    Kolumna("zbycie", "Zbycie"),
+)
+_KOLUMNY_PLANU = (
+    Kolumna("miesiac", "Miesiąc"),
+    Kolumna("kwota", "Odpis", liczba=True),
+    Kolumna("stan", "Księga"),
+)
+
+
+def _id(napis: str | None) -> int | None:
+    if napis is None or not napis.strip():
+        return None
+    if not napis.strip().isdigit():
+        raise HTTPException(status_code=400, detail=f"Zły numer środka trwałego: {napis!r}.")
+    return int(napis)
+
+
+def _data(napis: str, pole: str) -> date:
+    try:
+        return date.fromisoformat(napis.strip())
+    except ValueError as blad:
+        raise HTTPException(status_code=400, detail=f"{pole}: oczekiwano RRRR-MM-DD, jest {napis!r}.") from blad
+
+
+def _kwota(napis: str, pole: str) -> Any:
+    try:
+        return parsuj_kwote(napis)
+    except NieprawidlowaKwotaError as blad:
+        raise HTTPException(status_code=400, detail=f"{pole}: {blad}") from blad
+
+
+def _slad_odpisu(wynik: Any) -> str:
+    """Nazywa ślad, który powstał: wpis KPiR albo dekret księgi (po
+    KSZTAŁCIE wyniku adaptera, nie po torze — tor wybrał adapter)."""
+    wpis_kpir = getattr(wynik, "kpir_wpis_id", None)
+    if wpis_kpir is not None:
+        return f"Wpis w księdze: kpir_wpis id={wpis_kpir}."
+    return (
+        f"Dekret {wynik.dekret_id}: Wn 400, Ma {wynik.konto_umorzenia} — "
+        f"{kwota(wynik.kwota)} za {wynik.miesiac}. Bez wpisu w KPiR."
+    )
+
+
+def _widok(kon: KontekstEkranu, wybrany: int | None, *, wynik: dict[str, str] | None = None) -> dict[str, Any]:
+    kontekst = kon.kontekst("środki trwałe: odczyt")
+    srodki = polecenia.pobierz_srodki_trwale(kon.cfg, kon.conn, kontekst=kontekst)
+    wiersze = [
+        {
+            "nazwa": s.nazwa,
+            "kst": s.kst,
+            "data": s.data_przyjecia,
+            "wartosc": kwota(s.wartosc_poczatkowa),
+            "metoda": s.metoda_amortyzacji,
+            "stawka": formatuj_procent(s.stawka_amortyzacji_roczna),
+            "odpis": kwota(s.odpis_miesieczny),
+            "odpisy": kwota(s.dotychczasowe_odpisy),
+            "netto": kwota(s.wartosc_netto),
+            "zbycie": s.data_zbycia or "",
+        }
+        for s in srodki
+    ]
+    widok: dict[str, Any] = {
+        "wynik": wynik,
+        "kolumny": _KOLUMNY,
+        "wiersze": wiersze,
+        "wybor": [{"id": str(s.id), "etykieta": f"{s.nazwa} ({s.kst}), przyjęty {s.data_przyjecia}"} for s in srodki],
+        "wybrany": None,
+        "plan": [],
+        "kolumny_planu": _KOLUMNY_PLANU,
+        "token_przyjecia": operacje.nowy_token(),
+        "token_odpisu": operacje.nowy_token(),
+        "token_zbycia": operacje.nowy_token(),
+        "token_jpk": operacje.nowy_token(),
+        "przyczyny": [{"kod": k, "opis": o} for k, o in PRZYCZYNY_ZBYCIA.items()],
+        "rodzaje": [{"kod": k, "opis": o} for k, o in RODZAJE_SKLADNIKA.items()],
+        "sposoby": [{"kod": k, "opis": o} for k, o in SPOSOBY_NABYCIA.items()],
+    }
+    cel = next((s for s in srodki if s.id == wybrany), None)
+    if wybrany is not None and cel is None:
+        raise HTTPException(status_code=404, detail="Nie ma takiego środka trwałego.")
+    if cel is not None:
+        plan = polecenia.pobierz_plan_odpisow(kon.cfg, kon.conn, cel.id, kontekst=kontekst)
+        widok["wybrany"] = {
+            "id": str(cel.id),
+            "nazwa": cel.nazwa,
+            "odpis_miesieczny": kwota(cel.odpis_miesieczny),
+            "zbyty": cel.data_zbycia is not None,
+            "data_zbycia": cel.data_zbycia or "",
+            "fraza_zbycia": f"ZBYCIE SKLADNIKA {cel.id}",
+        }
+        widok["plan"] = [
+            {
+                "miesiac": p.miesiac,
+                "kwota": kwota(p.kwota),
+                "stan": "zaksięgowany" if p.zaksiegowany else "zaplanowany",
+            }
+            for p in plan
+        ]
+    return widok
+
+
+def _strona(
+    request: Request,
+    kon: KontekstEkranu,
+    wybrany: int | None,
+    *,
+    wynik: dict[str, str] | None = None,
+    status: int = 200,
+) -> Response:
+    return strona_ekranu(request, kon, "srodki_trwale/strona.html", _widok(kon, wybrany, wynik=wynik), status=status)
+
+
+@router.get(EKRAN.sciezka)
+def srodki_trwale(request: Request) -> Response:
+    with otworz(request, EKRAN) as kon:
+        return _strona(request, kon, _id(request.query_params.get("id")))
+
+
+@router.post("/srodki-trwale/przyjmij")
+def przyjmij(
+    request: Request,
+    token_operacji: str = Form(""),
+    nazwa: str = Form(""),
+    kst: str = Form(""),
+    data_przyjecia: str = Form(""),
+    wartosc_poczatkowa: str = Form(""),
+    stawka: str = Form(""),
+) -> Response:
+    nazwa, kst = nazwa.strip(), kst.strip()
+    if not nazwa:
+        raise HTTPException(status_code=400, detail="Podaj nazwę środka trwałego.")
+    if not kst:
+        raise HTTPException(status_code=400, detail="Podaj symbol KŚT.")
+    data = _data(data_przyjecia, "Data przyjęcia")
+    wartosc = _kwota(wartosc_poczatkowa, "Wartość początkowa")
+    try:
+        ulamek = parsuj_procent(stawka)
+    except NieprawidlowaKwotaError as blad:
+        raise HTTPException(status_code=400, detail=f"Stawka amortyzacji roczna: {blad}") from blad
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            nowy = polecenia.przyjmij_srodek_trwaly(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: przyjęcie środka trwałego {nazwa}"),
+                nazwa=nazwa,
+                kst=kst,
+                data_przyjecia=data,
+                wartosc_poczatkowa=wartosc,
+                stawka_amortyzacji_roczna=ulamek,
+            )
+            return {"tekst": f"Przyjęto do ewidencji: „{nazwa}”, numer {nowy}."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "srodek_przyjmij", token_operacji, wykonaj)
+        opis, kod = widok_wyniku(wynik, stan, "Przyjęcie środka trwałego")
+        return _strona(request, kon, None, wynik=opis, status=kod)
+
+
+@router.post("/srodki-trwale/odpis")
+def zaksieguj_odpis(
+    request: Request,
+    token_operacji: str = Form(""),
+    id: str = Form(""),  # noqa: A002 — nazwa pola formularza
+    miesiac: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    srodek = _id(id)
+    if srodek is None:
+        raise HTTPException(status_code=400, detail="Wskaż środek trwały.")
+    okres = okres_z_napisu(miesiac)
+    sprawdz_potwierdzenie(potwierdzenie, f"ODPIS {okres}")
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            wynik = polecenia.zaksieguj_odpis(
+                kon.cfg,
+                kon.conn,
+                srodek,
+                okres,
+                kontekst=kon.kontekst(f"strona: odpis amortyzacyjny środka {srodek} za {okres}"),
+            )
+            return {"tekst": f"Zaksięgowano odpis za {okres}. {_slad_odpisu(wynik)}"}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "srodek_odpis", token_operacji, wykonaj)
+        opis, kod = widok_wyniku(wynik, stan, f"Odpis amortyzacyjny {okres}")
+        return _strona(request, kon, srodek, wynik=opis, status=kod)
+
+
+@router.post("/srodki-trwale/zbycie")
+def zbadz_skladnik(
+    request: Request,
+    token_operacji: str = Form(""),
+    id: str = Form(""),  # noqa: A002 — nazwa pola formularza
+    data_zbycia: str = Form(""),
+    przyczyna: str = Form(""),
+    dokument: str = Form(""),
+    przychod: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    srodek = _id(id)
+    if srodek is None:
+        raise HTTPException(status_code=400, detail="Wskaż środek trwały.")
+    sprawdz_potwierdzenie(potwierdzenie, f"ZBYCIE SKLADNIKA {srodek}")
+    if przyczyna not in PRZYCZYNY_ZBYCIA:
+        raise HTTPException(status_code=400, detail="Wybierz przyczynę zbycia z listy.")
+    if not dokument.strip():
+        raise HTTPException(status_code=400, detail="Podaj dokument zbycia.")
+    data = _data(data_zbycia, "Data zbycia")
+    kwota_przychodu = _kwota(przychod, "Przychód ze zbycia")
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            wynik = polecenia.zbadz_skladnik(
+                kon.cfg,
+                kon.conn,
+                srodek,
+                kontekst=kon.kontekst(f"strona: zbycie składnika majątku {srodek}"),
+                data_zbycia=data,
+                przyczyna=przyczyna,
+                dokument=dokument.strip(),
+                przychod=kwota_przychodu,
+            )
+            return {
+                "tekst": f"Zbycie zapisane (kpir_wpis id={wynik.zbycie.kpir_wpis_id}). "
+                f"Eksporty: {', '.join(p.name for p in wynik.eksport)}."
+            }
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "srodek_zbycie", token_operacji, wykonaj)
+        opis, kod = widok_wyniku(wynik, stan, "Zbycie składnika")
+        return _strona(request, kon, srodek, wynik=opis, status=kod)
+
+
+@router.post("/srodki-trwale/jpk-st-dane")
+def uzupelnij_dane_jpk_st(
+    request: Request,
+    token_operacji: str = Form(""),
+    id: str = Form(""),  # noqa: A002 — nazwa pola formularza
+    rodzaj: str = Form(""),
+    sposob: str = Form(""),
+    data_nabycia: str = Form(""),
+    dokument_przyjecia: str = Form(""),
+) -> Response:
+    srodek = _id(id)
+    if srodek is None:
+        raise HTTPException(status_code=400, detail="Wskaż środek trwały.")
+    rodzaj_skladnika = rodzaj.strip() or None
+    sposob_nabycia = sposob.strip() or None
+    if rodzaj_skladnika is not None and rodzaj_skladnika not in RODZAJE_SKLADNIKA:
+        raise HTTPException(status_code=400, detail="Wybierz rodzaj składnika z listy.")
+    if sposob_nabycia is not None and sposob_nabycia not in SPOSOBY_NABYCIA:
+        raise HTTPException(status_code=400, detail="Wybierz sposób nabycia z listy.")
+    data = _data(data_nabycia, "Data nabycia") if data_nabycia.strip() else None
+    dokument = dokument_przyjecia.strip() or None
+    if rodzaj_skladnika is None and sposob_nabycia is None and data is None and dokument is None:
+        raise HTTPException(status_code=400, detail="Wypełnij choć jedno pole do uzupełnienia.")
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            pliki = polecenia.uzupelnij_dane_jpk_st(
+                kon.cfg,
+                kon.conn,
+                srodek,
+                kon.rok_biezacy,
+                kontekst=kon.kontekst(f"strona: metadane JPK_ST środka {srodek}"),
+                rodzaj_skladnika=rodzaj_skladnika,
+                data_nabycia=data,
+                sposob_nabycia=sposob_nabycia,
+                dokument_przyjecia=dokument,
+            )
+            return {"tekst": f"Metadane JPK_ST uzupełnione. Eksporty: {', '.join(p.name for p in pliki)}."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "srodek_jpk_st", token_operacji, wykonaj)
+        opis, kod = widok_wyniku(wynik, stan, "Metadane JPK_ST")
+        return _strona(request, kon, srodek, wynik=opis, status=kod)

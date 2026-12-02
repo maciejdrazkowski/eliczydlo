@@ -1,0 +1,7 @@
+{#-: akcja „Plik XML PIT-36L za rok” w sekcji PIT-36L ekranu Podatki.
+    Zapis pliku to POST (token operacji), wynik na osobnej stronie. -#}
+{% from "wspolne/makra.html" import przycisk_pobrania with context %}
+<div class="plik-xml-pit36l">
+  {{ przycisk_pobrania("/podatki/pit36l-xml", token_pit36l_xml, "Plik XML PIT-36L za rok " ~ rok, [("rok", rok)]) }}
+  <p class="przytlumiony">Program zapisuje plik XML zeznania i pokazuje wydruk kontrolny. {{ zdanie_wysylki_xml }}</p>
+</div>

@@ -1,0 +1,175 @@
+"""Formularz kreatora faktury sprzedaży: pola z żądania -> napisy dla
+adaptera (`polecenia.podsumuj_fakture_z_formularza`, `wystaw_fakture_z_formularza`).
+
+Strona niczego tu nie parsuje do liczb ani dat: pola idą do adaptera jako
+napisy (z formularza albo z kolejki), a jedyne miejsce, które zamienia je w
+dane faktury, to `klienci.formularze_faktury` (reguła 19). Ten moduł tylko
+układa żądanie w słowniki tak samo przy każdym kroku kreatora (formularz,
+podsumowanie, wysłanie), żeby trzy trasy nie miały trzech kopii.
+
+Wiersze pozycji przychodzą jako równoległe listy pól `poz_*`; listy o różnej
+długości to zepsute żądanie (400), nie zgadywanie, który wiersz do którego.
+Znaczniki „załącznik 15” i „usługa budowlana” są jawnym wyborem „tak/nie”
+(nigdy domyślnym zaznaczeniem po stronie serwera: brak pola = „nie” tylko
+dlatego, że formularz zawsze wysyła oba pola).
+
+Formularz kreatora rysuje stawkę VAT i „Zał. 15” jako przełączniki
+(przyciski radio), a radio różnych wierszy nie mogą dzielić nazwy. Dlatego
+wiersz niesie ukryte `poz_id`, a jego przełączniki mają nazwy `stawka_<id>`
+i `zal15_<id>`; ta zależność składa z nich listy `poz_stawka_vat` i
+`poz_zalacznik_15` w kolejności wierszy. Żądanie bez `poz_id` (kroki 2 i 3
+kreatora, które przenoszą pola ukryte) niesie listy wprost, jak dawniej.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from fastapi import Form, HTTPException, Request
+
+from eliczydlo.rejestr_vat.model import kody_gtu
+
+#: Pola nagłówka wysyłane jako napisy; kolejność jak w oknie (kontrahent,
+#: potem dane faktury).
+POLA_NAGLOWKA = (
+    "nabywca_nazwa",
+    "nabywca_adres_l1",
+    "nabywca_adres_l2",
+    "miejsce_wystawienia",
+    "data_wystawienia",
+    "data_sprzedazy",
+    "tryb_vat",
+    "sprzedawca_adres_l1",
+    "sprzedawca_adres_l2",
+)
+TRYBY_VAT = ("zwolniony_113", "vat")
+TAK_NIE = ("tak", "nie")
+
+#: Polskie etykiety trybów VAT i stawek dla przełączników (klucze zostają
+#: w żądaniu; użytkownik ich nie widzi).
+ETYKIETY_TRYBOW = {
+    "zwolniony_113": "Zwolnienie podmiotowe (art. 113)",
+    "vat": "Czynny podatnik VAT",
+}
+ETYKIETY_STAWEK = {"23": "23%", "8": "8%", "5": "5%", "0": "0%", "zw": "zw."}
+
+
+@dataclass(frozen=True)
+class FormularzFaktury:
+    rok: str
+    nabywca_nip: str
+    termin: str
+    #: Słownik w formacie adaptera (`wystaw_fakture_z_formularza(pola=...)`).
+    pola: dict[str, Any]
+    #: Lista w formacie adaptera (`pozycje=...`).
+    pozycje: list[dict[str, Any]]
+    #: Znacznik TP (art. 32 ust. 2 pkt 1 ustawy o VAT) i kody GTU — decyzje
+    #: księgowe dla rejestru VAT, nie pola faktury, więc poza `pola`.
+    tp: bool = False
+    gtu: tuple[str, ...] = ()
+
+    @property
+    def znaczniki_widoku(self) -> dict[str, Any]:
+        return {"tp": "tak" if self.tp else "nie", "gtu": self.gtu}
+
+    @property
+    def wiersze_widoku(self) -> list[dict[str, str]]:
+        """Pozycje jako napisy do ponownego narysowania formularza."""
+        return [
+            {
+                "nazwa": str(p["nazwa"]),
+                "ilosc": str(p["ilosc"]),
+                "jm": str(p["jm"]),
+                "cena_netto": str(p["cena_netto"]),
+                "stawka_vat": str(p["stawka_vat"]),
+                "zalacznik_15": "tak" if p["zalacznik_15"] else "nie",
+            }
+            for p in self.pozycje
+        ]
+
+    @property
+    def pola_widoku(self) -> dict[str, str]:
+        widok = {k: str(v) for k, v in self.pola.items() if k != "usluga_budowlana"}
+        widok["usluga_budowlana"] = "tak" if self.pola.get("usluga_budowlana") else "nie"
+        return widok
+
+
+def _tak_nie(napis: str, pole: str) -> bool:
+    if napis not in TAK_NIE:
+        raise HTTPException(status_code=400, detail=f"Pole „{pole}”: wybierz tak albo nie.")
+    return napis == "tak"
+
+
+def _kody_gtu(gtu: list[str]) -> tuple[str, ...]:
+    try:
+        return tuple(sorted(kody_gtu(gtu)))
+    except ValueError as blad:
+        raise HTTPException(status_code=400, detail=f"Pole „GTU”: {blad}") from blad
+
+
+async def formularz_faktury(
+    request: Request,
+    rok: str = Form(""),
+    nabywca_nip: str = Form(""),
+    termin: str = Form(""),
+    nabywca_nazwa: str = Form(""),
+    nabywca_adres_l1: str = Form(""),
+    nabywca_adres_l2: str = Form(""),
+    miejsce_wystawienia: str = Form(""),
+    data_wystawienia: str = Form(""),
+    data_sprzedazy: str = Form(""),
+    tryb_vat: str = Form(""),
+    usluga_budowlana: str = Form("nie"),
+    tp: str = Form("nie"),
+    gtu: list[str] = Form([]),
+    sprzedawca_adres_l1: str = Form(""),
+    sprzedawca_adres_l2: str = Form(""),
+    poz_nazwa: list[str] = Form([]),
+    poz_ilosc: list[str] = Form([]),
+    poz_jm: list[str] = Form([]),
+    poz_cena_netto: list[str] = Form([]),
+    poz_stawka_vat: list[str] = Form([]),
+    poz_zalacznik_15: list[str] = Form([]),
+    poz_id: list[str] = Form([]),
+) -> FormularzFaktury:
+    """Zależność FastAPI: pola formularza kreatora jako `FormularzFaktury`."""
+    if poz_id:
+        pola_formularza = await request.form()
+        poz_stawka_vat = [str(pola_formularza.get(f"stawka_{i}", "")) for i in poz_id]
+        poz_zalacznik_15 = [str(pola_formularza.get(f"zal15_{i}", "")) for i in poz_id]
+    kolumny = (poz_nazwa, poz_ilosc, poz_jm, poz_cena_netto, poz_stawka_vat, poz_zalacznik_15)
+    if len({len(k) for k in kolumny}) != 1:
+        raise HTTPException(status_code=400, detail="Wiersze pozycji są niekompletne (różna liczba pól).")
+    pola: dict[str, Any] = {
+        "nabywca_nazwa": nabywca_nazwa,
+        "nabywca_adres_l1": nabywca_adres_l1,
+        "nabywca_adres_l2": nabywca_adres_l2,
+        "miejsce_wystawienia": miejsce_wystawienia,
+        "data_wystawienia": data_wystawienia,
+        "data_sprzedazy": data_sprzedazy,
+        "tryb_vat": tryb_vat,
+        "sprzedawca_adres_l1": sprzedawca_adres_l1,
+        "sprzedawca_adres_l2": sprzedawca_adres_l2,
+        "usluga_budowlana": _tak_nie(usluga_budowlana, "usługa budowlana"),
+    }
+    pozycje = [
+        {
+            "nazwa": nazwa,
+            "ilosc": ilosc,
+            "jm": jm,
+            "cena_netto": cena,
+            "stawka_vat": stawka,
+            "zalacznik_15": _tak_nie(zal15, "załącznik 15"),
+        }
+        for nazwa, ilosc, jm, cena, stawka, zal15 in zip(*kolumny, strict=True)
+    ]
+    return FormularzFaktury(
+        rok=rok.strip(),
+        nabywca_nip=nabywca_nip.strip(),
+        termin=termin.strip(),
+        pola=pola,
+        pozycje=pozycje,
+        tp=_tak_nie(tp, "podmiot powiązany (TP)"),
+        gtu=_kody_gtu(gtu),
+    )

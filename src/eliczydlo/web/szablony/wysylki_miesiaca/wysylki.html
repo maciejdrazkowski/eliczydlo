@@ -1,0 +1,133 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import komunikat with context %}
+{% from "rozliczenie/_wspolne.html" import wybor_okresu, kroki_procesu, tabela_problemow %}
+{% block tytul %}Wysyłki miesiąca{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/rozliczenie.css') }}">{% endblock %}
+{% block podtytul %}<p class="podtytul">Krok 5 z 7 — {{ okres_nazwa }}</p>{% endblock %}
+{% block akcje %}{{ wybor_okresu(okres) }}{% endblock %}
+{% block tresc %}
+<section aria-labelledby="naglowek-proces">
+  <div class="karta-naglowek"><h2 id="naglowek-proces">Proces miesiąca</h2></div>
+  {% if odmowa %}
+    {{ komunikat("blad", "Błąd odczytu — stan blokad wysyłki jest nieznany, nie „brak blokad”. " ~ odmowa) }}
+  {% else %}
+    {{ kroki_procesu(kroki, "5") }}
+    {% if baner %}{{ komunikat(baner_rodzaj, baner) }}{% endif %}
+    {% if cele_blokad %}
+    <p class="odsylacze-celow"><span>Przejdź do:</span>{% for c in cele_blokad %}{% if c.adres %}<a class="odsylacz" href="{{ c.adres }}">{{ c.nazwa }}<svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#w-prawo"/></svg></a>{% else %}<span>{{ c.nazwa }}</span>{% endif %}{% endfor %}</p>
+    {% endif %}
+  {% endif %}
+</section>
+{% if blokady %}
+<section aria-labelledby="naglowek-blokad">
+  <div class="karta-naglowek"><h2 id="naglowek-blokad">Zablokowane przez</h2></div>
+  {{ tabela_problemow(blokady, "blokady-wysylki") }}
+  {% for r in rozwiazania %}
+    <p class="rozwiazania-opis">Rozwiązanie{% if r.numer %} ({{ r.numer }}){% endif %}:</p>
+    <pre class="rozwiazanie">{{ r.tekst }}</pre>
+  {% endfor %}
+</section>
+{% endif %}
+
+<section aria-labelledby="naglowek-stanu">
+  <div class="karta-naglowek"><h2 id="naglowek-stanu"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#wysylka"/></svg>Stan wysyłek</h2></div>
+  {% if odmowa_wysylek %}
+    {{ komunikat("blad", "Błąd odczytu — stan wysyłek JPK_V7M i KSeF nieznany. " ~ odmowa_wysylek) }}
+  {% else %}
+    <div class="kafelki kafelki-wyliczen">
+      {% for p in pozycje %}
+      <div class="kafelek">
+        <div class="podpis">{{ p.nazwa }}</div>
+        <div class="podpis-maly">{{ p.podpis }}</div>
+        <ul class="etapy">
+          {% for e in p.etapy %}<li><span class="etap-nazwa">{{ e.nazwa }}</span><span class="wizualnie-ukryty">: </span> <span class="plakietka plakietka-{{ e.rodzaj }}">{{ e.status }}</span>{% if e.opis %} <span class="przytlumiony">({{ e.opis }})</span>{% endif %}</li>{% endfor %}
+        </ul>
+        {% if p.powod %}<p class="przypis">{{ p.powod }}</p>{% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    <p class="przypis">Wysyłka JPK_V7M z poziomu strony pojawi się razem z ekranem „VAT i JPK”.</p>
+  {% endif %}
+</section>
+
+<section aria-labelledby="naglowek-zlozen">
+  <div class="karta-naglowek"><h2 id="naglowek-zlozen">Złożone poza programem (ZUS, e-Deklaracje, CEIDG)</h2></div>
+  {% if odmowa_zlozen %}
+    {{ komunikat("blad", "Błąd odczytu — stan rejestru złożeń nieznany. " ~ odmowa_zlozen) }}
+  {% elif zlozenia %}
+    <div class="tabela-przewijana">
+      <table class="tabela" id="zlozenia">
+        <thead><tr><th scope="col">Złożono</th><th scope="col">Dokument</th><th scope="col">Okres</th><th scope="col">Status</th><th scope="col">Identyfikator</th><th scope="col" class="liczba">Kwota</th><th scope="col">Potwierdzenie</th></tr></thead>
+        <tbody>
+        {% for z in zlozenia %}
+          <tr>
+            <td data-label="Złożono">{{ z.zlozono }}</td>
+            <td data-label="Dokument">{{ z.rodzaj }}</td>
+            <td data-label="Okres">{{ z.okres }}</td>
+            <td data-label="Status"><span class="plakietka plakietka-{{ z.status_rodzaj }}">{{ z.status }}</span></td>
+            <td data-label="Identyfikator">{{ z.identyfikator }}</td>
+            <td data-label="Kwota" class="liczba">{{ z.kwota }}</td>
+            <td data-label="Potwierdzenie">{{ z.potwierdzenie }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="pusty-stan">Brak odnotowanych złożeń za ten okres.</p>
+  {% endif %}
+  <details class="sekcja">
+    <summary>Odnotuj złożenie</summary>
+    <form method="post" action="/wysylki/odnotuj" hx-post="/wysylki/odnotuj" hx-target="#wynik-odnotowania" class="nieodwracalne formularz-zlozenia">
+      <h3>Odnotuj złożenie dokumentu</h3>
+      <p>Program tych dokumentów nie wysyła (ZUS nie ma API dla płatnika, e-Deklaracje wymagają podpisu). Wpis oznacza: dokument został złożony poza programem, a pola przepisujesz z potwierdzenia urzędu. Wpisu nie da się cofnąć.</p>
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ token }}">
+      <input type="hidden" name="okres_ekranu" value="{{ okres }}">
+      <fieldset class="pole wybor-segmenty">
+        <legend>Kanał</legend>
+        <div class="segmenty-radio">
+          {% for k in kanaly %}<label><input type="radio" name="kanal" value="{{ k.kod }}"{% if loop.first %} checked{% endif %} required><span>{{ k.etykieta }}</span></label>{% endfor %}
+        </div>
+      </fieldset>
+      <fieldset class="pole wybor-segmenty">
+        <legend>Status</legend>
+        <div class="segmenty-radio">
+          {% for s in statusy %}<label><input type="radio" name="status" value="{{ s.kod }}"{% if loop.first %} checked{% endif %} required><span>{{ s.etykieta }}</span></label>{% endfor %}
+        </div>
+      </fieldset>
+      <div class="siatka-pol">
+        <div class="pole">
+          <label for="rodzaj">Dokument</label>
+          <input type="text" id="rodzaj" name="rodzaj" list="podpowiedzi-rodzaju" required autocomplete="off">
+          <datalist id="podpowiedzi-rodzaju">{% for r in podpowiedzi_rodzaju %}<option value="{{ r }}">{% endfor %}</datalist>
+        </div>
+        <div class="pole">
+          <label for="zlozono">Data złożenia</label>
+          <input type="date" id="zlozono" name="zlozono" required>
+        </div>
+        <div class="pole">
+          <label for="okres-dokumentu">Okres dokumentu (RRRR-MM albo RRRR; PIT-36L i PIT-11 tylko RRRR; puste dla bezokresowego)</label>
+          <input type="text" id="okres-dokumentu" name="okres" value="{{ okres }}" autocomplete="off" placeholder="RRRR-MM">
+        </div>
+        <div class="pole">
+          <label for="identyfikator">Identyfikator nadany przez urząd lub portal</label>
+          <input type="text" id="identyfikator" name="identyfikator" autocomplete="off">
+        </div>
+        <div class="pole">
+          <label for="kwota">Kwota</label>
+          <input type="text" id="kwota" name="kwota" inputmode="decimal" autocomplete="off">
+        </div>
+        <div class="pole">
+          <label for="uwagi">Uwagi</label>
+          <input type="text" id="uwagi" name="uwagi" autocomplete="off">
+        </div>
+      </div>
+      <label for="potwierdzenie-odnotowania">Aby potwierdzić, wpisz: <code>{{ fraza }}</code></label>
+      <input type="text" id="potwierdzenie-odnotowania" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button type="submit" class="nieodwracalny">Odnotuj złożenie</button>
+    </form>
+    <div id="wynik-odnotowania" aria-live="polite"></div>
+  </details>
+</section>
+{% endblock %}

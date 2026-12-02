@@ -1,0 +1,320 @@
+"""Odtworzenie `DaneFaktury` z zapisanego na dysku XML FA(3).
+
+KONTEKST: wizualizacja PDF faktury sprzedaży powstaje DOKŁADNIE RAZ, w
+`uslugi.faktury.wystaw_i_zaksieguj`, z numerem KSeF znanym w tamtej
+chwili. Faktura wystawiona w trybie offline24 dostaje numer KSeF DOPIERO
+PÓŹNIEJ — przy `ksef dosylka` albo `ksef rozstrzygnij`. PDF na dysku
+zostaje wtedy nieaktualny: mówi, że numeru KSeF nie ma, choć faktura go
+ma. Żeby ten PDF dało się odtworzyć z aktualnym numerem, potrzeba
+`DaneFaktury` — a te dotąd istniały tylko w pamięci w chwili wystawiania.
+
+`dane_z_fa3` jest ODWROTNOŚCIĄ `faktury.fa3.buduj_fa3`: czyta z XML
+dokładnie te pola, które `buduj_fa3` do niego zapisuje W POSTACI
+ODWRACALNEJ. Trzy pola `DaneFaktury`/`PozycjaFaktury` — jedno z nich OD
+ZADANIA TEŻ trafia do XML — mimo to przychodzą argumentami tej
+funkcji, nie z parsowania:
+
+* `PozycjaFaktury.zalacznik_15` — wchodzi do XML wyłącznie ZBIORCZO, jako
+  jeden bit `P_18A` (obowiązkowy MPP) policzony dla całej faktury
+  (`DaneFaktury.czy_mpp_obowiazkowy`), więc z samego `P_18A` nie da się
+  odtworzyć, KTÓRA pozycja była z załącznika 15.
+* `DaneFaktury.usluga_budowlana` — nie ma żadnego odpowiednika w schemie
+  FA(3) w ogóle (decyduje wyłącznie o moment powstania obowiązku
+  podatkowego po stronie tego programu, art. 19a ust. 5 pkt 3 lit. a
+  ustawy o VAT — MF nie prosi o ten znacznik w samym XML).
+* `DaneFaktury.rachunek_iban`/`rachunek_bank` — OD ZADANIA
+   WCHODZI do XML (`Fa/Platnosc/RachunekBankowy`, gdy `rachunek_iban`
+  nie jest `None`), ale NIE w postaci bajt-w-bajt odwracalnej: `NrRB`
+  niesie numer PO normalizacji (`faktury.fa3._numer_rachunku_do_xml` —
+  spacje i myślniki zdjęte, wielkie litery), a `rachunek_bankowy.iban`
+  (migracja 0026) trzyma numer W POSTACI, W JAKIEJ PODAŁ GO CZŁOWIEK.
+  Sparsowanie `NrRB` z powrotem dałoby właściwą TREŚĆ, ale mogłoby
+  stracić oryginalne formatowanie źródła — a jedyny konsument poza
+  samym XML (PDF, `faktury.wizualizacja`) i tak czyta ten sam snapshot
+  wprost z bazy, więc parsowanie nie dałoby niczego poza ryzykiem.
+  Snapshot zostaje więc jedynym źródłem: `faktura_sprzedazy.
+  rachunek_bankowy_iban`/`rachunek_bankowy_bank`.
+
+Wszystkie pozostałe pola `PozycjaFaktury`/`DaneFaktury` (nazwa, ilość,
+jm, cena netto, stawka VAT, numer, daty, miejsce wystawienia, strony,
+tryb VAT, termin płatności) mają w XML odpowiednik odwracalny wprost —
+`wartosc_netto`/`kwota_vat`/`wartosc_brutto` to properties liczone z
+ilości i ceny netto (patrz `faktury.model.PozycjaFaktury`), więc nie są
+osobnymi polami do odtworzenia.
+
+`sprawdz_odtworzenie` jest strażą tego modułu, nie dodatkiem: odtworzenie,
+którego nie da się potwierdzić bajt w bajt wobec oryginału, ODMAWIA
+(wyjątek), zamiast zwrócić „prawie to samo" — ten PDF idzie do
+kontrahenta.
+
+Moduł jest CELOWO nigdzie w programie nie podpięty — integracja
+(przebudowanie PDF przy dosłaniu/rozstrzygnięciu KSeF) jest osobnym
+zadaniem."""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Sequence
+from datetime import date, datetime
+from decimal import Decimal
+from pathlib import Path
+
+from lxml import etree
+
+from eliczydlo.faktury.fa3 import _NS_MAIN, buduj_fa3
+from eliczydlo.faktury.model import (
+    TYPY_KOREKTY,
+    DaneFaktury,
+    DaneKorekty,
+    Podmiot,
+    PozycjaFaktury,
+    TrybVAT,
+    TypKorekty,
+)
+
+_NS: dict[str, str] = {"f": _NS_MAIN}
+
+#: Format `Naglowek/DataWytworzeniaFa` — musi zgadzać się dokładnie z
+#: `wytworzenie.strftime` w `faktury.fa3.buduj_fa3`, inaczej
+#: `sprawdz_odtworzenie` nigdy nie potwierdziłby żadnego XML.
+_FORMAT_DATY_WYTWORZENIA = "%Y-%m-%dT%H:%M:%SZ"
+
+
+class OdtworzenieNiepewneError(RuntimeError):
+    """Odtworzone `DaneFaktury` nie odbudowują oryginalnego XML bajt w
+    bajt — `sprawdz_odtworzenie` odmawia, zamiast zwrócić przybliżenie.
+    Komunikat niesie pierwszą różniącą się linię (po sformatowaniu obu
+    dokumentów do czytelnej postaci — sam `buduj_fa3` zwraca XML w jednej
+    linii, patrz komentarz w `faktury.fa3`)."""
+
+
+def _wymagany(element: etree._Element | None, opis: str) -> etree._Element:
+    if element is None:
+        raise ValueError(f"XML FA(3): brakuje elementu {opis} — plik nie wygląda na własny FA(3).")
+    return element
+
+
+def _tekst(rodzic: etree._Element, sciezka: str) -> str:
+    element = rodzic.find(sciezka, _NS)
+    _wymagany(element, sciezka)
+    assert element is not None  # dla mypy — _wymagany już to sprawdził
+    if element.text is None:
+        raise ValueError(f"XML FA(3): element {sciezka} jest pusty.")
+    return element.text
+
+
+def _tekst_opcjonalny(rodzic: etree._Element, sciezka: str) -> str | None:
+    element = rodzic.find(sciezka, _NS)
+    if element is None:
+        return None
+    return element.text
+
+
+def _kod_stawki_z_linii(kod: str) -> str:
+    """Odwrotność `faktury.fa3._kod_stawki_linii`: `"0 KR"` (jedyny kod,
+    jaki `TStawkaPodatku` dopuszcza dla 0% krajowego) wraca do `"0"`,
+    reszta kodów wraca bez zmian."""
+    return "0" if kod == "0 KR" else kod
+
+
+def _podmiot(element: etree._Element) -> Podmiot:
+    dane_id = _wymagany(element.find("f:DaneIdentyfikacyjne", _NS), "DaneIdentyfikacyjne")
+    adres = _wymagany(element.find("f:Adres", _NS), "Adres")
+    return Podmiot(
+        nip=_tekst(dane_id, "f:NIP"),
+        nazwa=_tekst(dane_id, "f:Nazwa"),
+        adres_l1=_tekst(adres, "f:AdresL1"),
+        adres_l2=_tekst(adres, "f:AdresL2"),
+        kod_kraju=_tekst(adres, "f:KodKraju"),
+    )
+
+
+def _korekta_z_fa(fa: etree._Element) -> DaneKorekty | None:
+    """Odwrotność `faktury.fa3._korekta`: `None` dla `RodzajFaktury=VAT`,
+    `DaneKorekty` dla `KOR`. Każdy inny rodzaj to plik, którego ten
+    program nie wystawia — odmowa, nie zgadywanie."""
+    rodzaj = _tekst(fa, "f:RodzajFaktury")
+    if rodzaj == "VAT":
+        return None
+    if rodzaj != "KOR":
+        raise ValueError(f"XML FA(3): RodzajFaktury={rodzaj!r} — program wystawia tylko VAT i KOR.")
+    typ = int(_tekst(fa, "f:TypKorekty"))
+    if typ not in TYPY_KOREKTY:
+        raise ValueError(f"XML FA(3): nieznany TypKorekty={typ}.")
+    typ_korekty: TypKorekty = 1 if typ == 1 else 2 if typ == 2 else 3
+    dane_kor = _wymagany(fa.find("f:DaneFaKorygowanej", _NS), "DaneFaKorygowanej")
+    return DaneKorekty(
+        przyczyna=_tekst(fa, "f:PrzyczynaKorekty"),
+        typ=typ_korekty,
+        data_wystawienia_korygowanej=date.fromisoformat(
+            _tekst(dane_kor, "f:DataWystFaKorygowanej")
+        ),
+        numer_korygowanej=_tekst(dane_kor, "f:NrFaKorygowanej"),
+        nr_ksef_korygowanej=_tekst(dane_kor, "f:NrKSeFFaKorygowanej"),
+    )
+
+
+def dane_z_fa3(
+    xml_bytes: bytes,
+    *,
+    zalacznik_15_wierszy: Sequence[bool],
+    usluga_budowlana: bool,
+    rachunek_iban: str | None = None,
+    rachunek_bank: str | None = None,
+) -> DaneFaktury:
+    """Odtwarza `DaneFaktury` z bajtów XML FA(3) wygenerowanego przez
+    `faktury.fa3.buduj_fa3` dla tej samej faktury.
+
+    `zalacznik_15_wierszy` — flaga `PozycjaFaktury.zalacznik_15` per
+    wiersz, W KOLEJNOŚCI `NrWierszaFa` (1, 2, 3, ...) — XML jej nie niesie
+    per pozycja (patrz docstring modułu). Długość musi się zgadzać z
+    liczbą `FaWiersz` w dokumencie.
+
+    Wywołujący, który nie ma skąd wziąć tych flag inaczej niż z bazy,
+    powinien użyć `odtworz_z_bazy`."""
+    root = etree.fromstring(xml_bytes)
+
+    naglowek = _wymagany(root.find("f:Naglowek", _NS), "Naglowek")
+    fa = _wymagany(root.find("f:Fa", _NS), "Fa")
+
+    podmiot1 = _wymagany(root.find("f:Podmiot1", _NS), "Podmiot1")
+    podmiot2 = _wymagany(root.find("f:Podmiot2", _NS), "Podmiot2")
+
+    data_wystawienia = date.fromisoformat(_tekst(fa, "f:P_1"))
+    p_6 = _tekst_opcjonalny(fa, "f:P_6")
+    # `buduj_fa3` pomija `P_6` całkowicie, gdy `data_sprzedazy ==
+    # data_wystawienia` (patrz warunek `if dane.data_sprzedazy !=
+    # dane.data_wystawienia` w tamtym module) — brak elementu jest więc
+    # ODWRACALNIE równoznaczny z "taka sama data", nie "nieznana".
+    data_sprzedazy = date.fromisoformat(p_6) if p_6 is not None else data_wystawienia
+
+    zwolnienie = _wymagany(fa.find("f:Adnotacje/f:Zwolnienie", _NS), "Adnotacje/Zwolnienie")
+    tryb_vat: TrybVAT
+    if zwolnienie.find("f:P_19", _NS) is not None:
+        tryb_vat = "zwolniony_113"
+    else:
+        _wymagany(zwolnienie.find("f:P_19N", _NS), "Adnotacje/Zwolnienie/P_19N")
+        tryb_vat = "vat"
+
+    termin = _tekst_opcjonalny(fa, "f:Platnosc/f:TerminPlatnosci/f:Termin")
+    termin_platnosci = date.fromisoformat(termin) if termin is not None else None
+
+    wiersze = fa.findall("f:FaWiersz", _NS)
+    wiersze_posortowane = sorted(wiersze, key=lambda w: int(_tekst(w, "f:NrWierszaFa")))
+    if len(wiersze_posortowane) != len(zalacznik_15_wierszy):
+        raise ValueError(
+            f"XML FA(3) ma {len(wiersze_posortowane)} pozycji, ale "
+            f"zalacznik_15_wierszy ma {len(zalacznik_15_wierszy)} elementów — "
+            "muszą się zgadzać 1:1 wg NrWierszaFa."
+        )
+    pozycje = tuple(
+        PozycjaFaktury(
+            nazwa=_tekst(wiersz, "f:P_7"),
+            ilosc=Decimal(_tekst(wiersz, "f:P_8B")),
+            jm=_tekst(wiersz, "f:P_8A"),
+            cena_netto=Decimal(_tekst(wiersz, "f:P_9A")),
+            stawka_vat=_kod_stawki_z_linii(_tekst(wiersz, "f:P_12")),
+            zalacznik_15=zalacznik_15_wierszy[i],
+            stan_przed=_tekst_opcjonalny(wiersz, "f:StanPrzed") == "1",
+        )
+        for i, wiersz in enumerate(wiersze_posortowane)
+    )
+
+    return DaneFaktury(
+        numer=_tekst(fa, "f:P_2"),
+        data_wystawienia=data_wystawienia,
+        data_sprzedazy=data_sprzedazy,
+        miejsce_wystawienia=_tekst(fa, "f:P_1M"),
+        sprzedawca=_podmiot(podmiot1),
+        nabywca=_podmiot(podmiot2),
+        tryb_vat=tryb_vat,
+        pozycje=pozycje,
+        termin_platnosci=termin_platnosci,
+        usluga_budowlana=usluga_budowlana,
+        rachunek_iban=rachunek_iban,
+        rachunek_bank=rachunek_bank,
+        korekta=_korekta_z_fa(fa),
+    )
+
+
+def odtworz_z_bazy(conn: sqlite3.Connection, faktura_id: int) -> DaneFaktury:
+    """Odtwarza `DaneFaktury` faktury `faktura_id`, czytając jej XML z
+    `faktura_sprzedazy.sciezka_xml` i uzupełniając to, czego XML nie
+    niesie (`zalacznik_15` per pozycja — migracja 0011, `usluga_budowlana`
+    — migracja 0017) z bazy."""
+    conn.row_factory = sqlite3.Row
+    naglowek = conn.execute(
+        "SELECT sciezka_xml, usluga_budowlana, rachunek_bankowy_iban, "
+        "rachunek_bankowy_bank FROM faktura_sprzedazy WHERE id = ?",
+        (faktura_id,),
+    ).fetchone()
+    if naglowek is None:
+        raise ValueError(f"Nie ma faktury sprzedaży #{faktura_id}.")
+    if naglowek["sciezka_xml"] is None:
+        raise ValueError(
+            f"Faktura sprzedaży #{faktura_id} nie ma jeszcze zapisanego XML "
+            "(sciezka_xml jest pusta) — nie ma czego odtwarzać."
+        )
+
+    wiersze_pozycji = conn.execute(
+        "SELECT zalacznik_15 FROM pozycja_faktury_sprzedazy "
+        "WHERE faktura_id = ? ORDER BY lp",
+        (faktura_id,),
+    ).fetchall()
+    zalacznik_15_wierszy = tuple(bool(w["zalacznik_15"]) for w in wiersze_pozycji)
+
+    xml_bytes = Path(naglowek["sciezka_xml"]).read_bytes()
+    return dane_z_fa3(
+        xml_bytes,
+        zalacznik_15_wierszy=zalacznik_15_wierszy,
+        usluga_budowlana=bool(naglowek["usluga_budowlana"]),
+        rachunek_iban=naglowek["rachunek_bankowy_iban"],
+        rachunek_bank=naglowek["rachunek_bankowy_bank"],
+    )
+
+
+def _pierwsza_roznica(oryginal: bytes, odtworzony: bytes) -> str:
+    """Pretty-printuje oba dokumenty WYŁĄCZNIE do diagnostyki (porównanie
+    rozstrzygające w `sprawdz_odtworzenie` jest na surowych bajtach) i
+    zwraca opis pierwszej różniącej się linii."""
+
+    def _linie(xml_bytes: bytes) -> list[str]:
+        drzewo = etree.fromstring(xml_bytes)
+        ladny = etree.tostring(drzewo, pretty_print=True, encoding="unicode")
+        return ladny.splitlines()
+
+    linie_oryginalu = _linie(oryginal)
+    linie_odtworzenia = _linie(odtworzony)
+    for numer, (a, b) in enumerate(zip(linie_oryginalu, linie_odtworzenia), start=1):
+        if a != b:
+            return f"linia {numer} — oryginał: {a!r}, odtworzenie: {b!r}"
+    if len(linie_oryginalu) != len(linie_odtworzenia):
+        return (
+            f"liczba linii różna po sformatowaniu — oryginał ma "
+            f"{len(linie_oryginalu)}, odtworzenie {len(linie_odtworzenia)}"
+        )
+    return "dokumenty różnią się bajtowo mimo identycznego sformatowanego tekstu"
+
+
+def sprawdz_odtworzenie(dane: DaneFaktury, xml_bytes: bytes) -> None:
+    """Straż round-trip: serializuje `dane` z powrotem przez `buduj_fa3` i
+    porównuje BAJT W BAJT z `xml_bytes`. Rzuca `OdtworzenieNiepewneError`
+    przy jakiejkolwiek różnicy — wywołujący nie dostaje „prawie
+    identycznego" XML, tylko odmowę.
+
+    `data_wytworzenia` do ponownej budowy jest odczytywana z
+    `Naglowek/DataWytworzeniaFa` oryginału (nie z `datetime.now`) —
+    inaczej porównanie nigdy by nie wyszło, bo `buduj_fa3` bez jawnej
+    `data_wytworzenia` wstawia bieżący czas."""
+    root = etree.fromstring(xml_bytes)
+    tekst_wytworzenia = _tekst(root, "f:Naglowek/f:DataWytworzeniaFa")
+    data_wytworzenia = datetime.strptime(tekst_wytworzenia, _FORMAT_DATY_WYTWORZENIA)
+
+    odtworzony_xml = buduj_fa3(dane, data_wytworzenia=data_wytworzenia)
+    if odtworzony_xml == xml_bytes:
+        return
+
+    raise OdtworzenieNiepewneError(
+        "Odtworzone DaneFaktury nie odbudowują oryginalnego XML bajt w bajt. "
+        f"{_pierwsza_roznica(xml_bytes, odtworzony_xml)}"
+    )

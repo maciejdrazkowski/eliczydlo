@@ -1,0 +1,531 @@
+"""Ekran Faktury zakupu (wiersz 4).
+`QT_QPA_PLATFORM=offscreen` ustawione domyślnie w `conftest.py`.
+
+Pull z KSeF w testach end-to-end idzie przez podmianę
+`polecenia.wykonaj_ksef_pull` (monkeypatch) zamiast przez mock transportu
+HTTP jak `test_ksef_pull.py` — pełny łańcuch uwierzytelnienia KSeF +
+walidacji XSD jest już pokryty tam i w `test_gui_faktury_sprzedaz.py`;
+ten plik sprawdza WYŁĄCZNIE, że ekran poprawnie woła polecenie, pokazuje
+raport i odświeża listę — nie duplikuje testu samego `ksef.pull.pull`."""
+
+from __future__ import annotations
+
+import pytest
+
+pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
+pytestmark = pytest.mark.gui
+
+import sqlite3
+from datetime import date, datetime, timezone
+from decimal import Decimal
+
+import httpx
+import pytest
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QDialog, QListWidget
+
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.gui import polecenia
+from eliczydlo.gui import dialogi_ksef as dialogi_ksef_modul
+from eliczydlo.gui.model_faktur_zakupu import ModelFakturZakupu
+from eliczydlo.gui.screens.faktury_zakup import EkranFakturyZakupu
+from eliczydlo.gui.stan_aplikacji import StanAplikacji
+from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.ksef.pull import WynikPull
+from eliczydlo.ksef.widok import faktury_zakupu_roku
+
+
+def _cfg(tmp_path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa Firma", "nip": "1122003017", "forma_prawna": "jdg"},
+            "podatnik": {"imie": "Jan", "nazwisko": "Testowy"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "sciezki": {"eksport": "eksport"},
+            "ksef": {"srodowisko_domyslne": "test"},
+            "podatki": {},
+            "jpk": {},
+        },
+    )
+
+
+@pytest.fixture
+def watek_gotowy(qtbot, tmp_path, pomost_zadan):
+    cfg = _cfg(tmp_path)
+    sciezka_bazy = tmp_path / "test.db"
+
+    conn_setup = db.polacz(sciezka_bazy)
+    db.migruj(conn_setup)
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn_setup, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    conn_setup.close()
+
+    watek = WatekBazy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    yield cfg, watek
+    watek.zatrzymaj()
+    watek.wait()
+
+
+def _z_dysku(sciezka_bazy, odczyt):
+    """Czyta stan bazy ŚWIEŻYM, krótkotrwałym połączeniem — nigdy przez
+    `watek.conn` w chwili, gdy wątek roboczy może mieć własne zlecenie w
+    locie.
+
+    `WatekBazy.conn` jest wyłączną własnością wątku roboczego, otwartą z
+    `check_same_thread=False` — wyjątek dopuszczający JEDEN dodatkowy
+    wątek, nie dwa naraz. `test_zaksieguj_do_kpir_z_ekranu` niżej czyta
+    wynik PO kliknięciu, którego handler (`_wynik_gotowy` dla
+    `_POL_ZAKSIEGUJ` w `screens/faktury_zakup.py`) sam woła
+    `self.odswiez` — czyli zleca kolejne zadanie (`_POL_LISTA`), na
+    które `qtbot.waitSignal` na pierwszym sygnale NIE czeka (dokładnie
+    ten kształt bomby opisuje docstring `PomostZadan` w `conftest.py`).
+    Ten sam wyścig dawał w `test_gui_zamkniecia.py` ~29 tys. `sqlite3.
+    InterfaceError: bad parameter or other API misuse` w 3 sekundy przy
+    dwóch wątkach na jednym połączeniu (pomiar osobny, poza projektem).
+    Osobne połączenie do tego samego pliku jest bezpieczne — baza chodzi
+    w WAL z `busy_timeout` (`core.db.polacz`), a wyłączone niejawne
+    transakcje (`isolation_level=None`) sprawiają, że każdy odczyt widzi
+    ostatni commit wątku roboczego."""
+    conn = db.polacz(sciezka_bazy)
+    try:
+        return odczyt(conn)
+    finally:
+        conn.close()
+
+
+def _wstaw_fakture_zakupu(
+    conn: sqlite3.Connection, *, nr_ksef: str = "KSEF-ZAKUP-1", faktura_id: int = 1
+) -> None:
+    conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            id, nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml,
+            status_walidacji_xsd
+        ) VALUES (?, ?, 'FV/ZAKUP/1', '1112223344', 'Dostawca Testowy', '1122003017',
+                  '2026-08-05', '2026-08-05', '2026-08-05', '2026-08-05',
+                  '1000.00', '230.00', '1230.00', 'PLN', 'zakup.xml', 'ok')
+        """,
+        (faktura_id, nr_ksef),
+    )
+    conn.commit()
+
+
+def test_lista_pokazuje_faktury_zakupu_i_status(qtbot, watek_gotowy, pomost_zadan):
+    cfg, watek = watek_gotowy
+    _wstaw_fakture_zakupu(watek.conn)
+
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturyZakupu(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        ekran.odswiez()
+
+    assert ekran._model.rowCount() == 1
+    wiersz = ekran._model.wiersz(0)
+    assert wiersz.nr_ksef == "KSEF-ZAKUP-1"
+    assert wiersz.status_opis == "niezaksięgowana"
+    assert wiersz.mozna_zaksiegowac is True
+
+
+def test_model_koloruje_kwarantanne(qtbot):
+    from eliczydlo.ksef.widok import WierszFakturyZakupu
+
+    wiersz = WierszFakturyZakupu(
+        id=1,
+        nr_ksef="KSEF-X",
+        numer_faktury="FV/1",
+        sprzedawca_nip="1112223344",
+        sprzedawca_nazwa="Dostawca",
+        data_wystawienia="2026-08-01",
+        data_trwalego_zapisu="2026-08-01",
+        netto=Decimal("100.00"),
+        vat=Decimal("23.00"),
+        brutto=Decimal("123.00"),
+        status_walidacji_xsd="blad",
+        status_ksiegowania="niezaksiegowana",
+        status_opis="kwarantanna — błąd walidacji XSD",
+        sciezka_xml="x.xml",
+        mozna_zaksiegowac=False,
+    )
+    model = ModelFakturZakupu((wiersz,))
+    tlo = model.data(model.index(0, 0), Qt.ItemDataRole.BackgroundRole)
+    assert tlo is not None
+
+
+def test_zaksieguj_do_kpir_z_ekranu(qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch):
+    # `tmp_path` jest tym samym obiektem, którego `watek_gotowy` użył do
+    # zbudowania `sciezka_bazy` (fixture funkcyjny — jeden `tmp_path` na
+    # test) — odtworzone tu wyłącznie do odczytu przez `_z_dysku`.
+    sciezka_bazy = tmp_path / "test.db"
+    cfg, watek = watek_gotowy
+    _wstaw_fakture_zakupu(watek.conn)
+
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturyZakupu(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        ekran.odswiez()
+
+    # Zaznacz jedyny wiersz.
+    ekran._tabela.selectRow(0)
+    assert ekran._przycisk_zaksieguj.isEnabled()
+
+    # Dialog parametrów zaksięgowania zaakceptowany z domyślnymi polami
+    # (miesiąc wypełniony z data_wystawienia, kolumna '15', pełne
+    # odliczenie) — bez otwierania prawdziwego okna modalnego.
+    monkeypatch.setattr(
+        dialogi_ksef_modul.ZaksiegujZakupDialog, "exec", lambda self: QDialog.DialogCode.Accepted
+    )
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.faktury_zakup.QMessageBox.information", lambda *a, **k: None
+    )
+
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        ekran._przycisk_zaksieguj.click()
+
+    # `_z_dysku`, NIE `watek.conn`: `_POL_ZAKSIEGUJ` (zlecone kliknięciem
+    # wyżej) sam woła w handlerze `self.odswiez` — czyli zleca jeszcze
+    # `_POL_LISTA`, którego `waitSignal` wyżej NIE wyczekuje (patrz
+    # docstring `_z_dysku`).
+    def _odczyt(c):
+        c.row_factory = sqlite3.Row
+        return c.execute(
+            "SELECT status_ksiegowania FROM faktura_zakupu WHERE id = 1"
+        ).fetchone()
+
+    faktura = _z_dysku(sciezka_bazy, _odczyt)
+    assert faktura["status_ksiegowania"] == "zaksiegowana"
+
+
+def _wynik_pull_stub() -> WynikPull:
+    return WynikPull(
+        srodowisko="test",
+        okno_od=datetime(2026, 8, 1, tzinfo=timezone.utc),
+        okno_do=datetime(2026, 8, 20, tzinfo=timezone.utc),
+        nowe=["KSEF-NOWA-1"],
+        kwarantanna=["KSEF-KWAR-1"],
+        juz_znane_pominiete=2,
+    )
+
+
+def test_pobierz_z_ksef_pokazuje_raport(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    """Połowa pierwsza (audyt punkt 2, rozdzielone z
+    dawnego `..._pokazuje_raport_i_odswieza`): DOWÓD POKAZANIA RAPORTU.
+
+    Audyt: `RaportPullDialog.exec` był podmieniony na `lambda self: None`
+    — więc TREŚĆ raportu nigdy nie docierała do żadnej asercji, ani
+    słabo, ani mocno, w OGÓLE. Naprawa NIE pomija `__init__` (jak dawny
+    test) — łapie prawdziwą, skonstruowaną instancję dialogu i czyta z
+    NIEJ (`QListWidget` po `objectName`), tak jak reszta tej sesji
+    czyta stan prawdziwych widgetów zamiast wierzyć sygnałowi. Mockuje
+    się WYŁĄCZNIE `.exec` (pętla modalna zawiesiłaby test), nigdy
+    `__init__`."""
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturyZakupu(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        ekran.odswiez()
+
+    wynik_stub = _wynik_pull_stub()
+    monkeypatch.setattr(polecenia, "wykonaj_ksef_pull", lambda cfg, conn, **kw: wynik_stub)
+    monkeypatch.setattr(
+        dialogi_ksef_modul.PobierzZKSeFDialog, "exec", lambda self: QDialog.DialogCode.Accepted
+    )
+
+    dialogi_raportu: list[dialogi_ksef_modul.RaportPullDialog] = []
+    _oryginalny_init = dialogi_ksef_modul.RaportPullDialog.__init__
+
+    def _zapamietaj_i_zbuduj(self, wynik, parent=None):
+        _oryginalny_init(self, wynik, parent)
+        dialogi_raportu.append(self)
+
+    monkeypatch.setattr(dialogi_ksef_modul.RaportPullDialog, "__init__", _zapamietaj_i_zbuduj)
+    monkeypatch.setattr(dialogi_ksef_modul.RaportPullDialog, "exec", lambda self: None)
+
+    # Czekamy na `faktury_zakupu_pull`, NIE na `faktury_zakupu_lista` —
+    # dialog raportu jest budowany W TEJ SAMEJ gałęzi `_wynik_gotowy`,
+    # która obsługuje `_POL_PULL`, PRZED wywołaniem `self.odswiez`.
+    # Gdyby test czekał na drugie zadanie, mutacja usuwająca WYŁĄCZNIE
+    # `self.odswiez` fałszywie czerwieniłaby też TEN test (przez
+    # timeout), zamiast tylko `test_pobierz_z_ksef_odswieza_liste`.
+    with qtbot.waitSignal(
+        pomost_zadan.wynik_gotowy,
+        timeout=5000,
+        check_params_cb=lambda id_p, _w: id_p == "faktury_zakupu_pull",
+    ):
+        ekran._przycisk_pobierz.click()
+
+    assert len(dialogi_raportu) == 1
+    lista = dialogi_raportu[0].findChild(QListWidget, "pull_raport_lista")
+    assert lista is not None
+    assert lista.count() == 2
+    assert lista.item(0).text() == "NOWA        KSEF-NOWA-1"
+    assert lista.item(1).text() == "KWARANTANNA KSEF-KWAR-1"
+
+
+def test_pobierz_z_ksef_odswieza_liste(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    """Połowa druga: DOWÓD ODŚWIEŻENIA.
+
+    `wykonaj_ksef_pull` jest tu w CAŁOŚCI zaślepiony (żadnej prawdziwej
+    faktury nie przybywa w bazie), więc `ekran._model` przed i po
+    wygląda identycznie — zgodność treści NIE odróżniłaby „ekran
+    naprawdę zlecił drugie pobranie" od „nic nie zlecił, model po prostu
+    nie zmienił się sam z siebie" (ten sam powód, dla którego w
+    `test_gui_kontrola_miesiaca.py` liczy WYWOŁANIA adaptera, nie tylko
+    stan przed/po). Licznik wywołań `polecenia.pobierz_faktury_zakupu`
+    mierzy mechanizm wprost: mutacja, która usunęłaby `self.odswiez`
+    z gałęzi `_POL_PULL`, zostawiłaby licznik na 1 zamiast 2."""
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturyZakupu(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+
+    wywolania_listy: list[int] = []
+    oryginalna_pobierz_liste = polecenia.pobierz_faktury_zakupu
+
+    def _sledz_pobranie_listy(cfg, conn, rok, *, kontekst):
+        wywolania_listy.append(rok)
+        return oryginalna_pobierz_liste(cfg, conn, rok, kontekst=kontekst)
+
+    monkeypatch.setattr(polecenia, "pobierz_faktury_zakupu", _sledz_pobranie_listy)
+
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        ekran.odswiez()
+    assert len(wywolania_listy) == 1
+
+    wynik_stub = _wynik_pull_stub()
+    monkeypatch.setattr(polecenia, "wykonaj_ksef_pull", lambda cfg, conn, **kw: wynik_stub)
+    monkeypatch.setattr(
+        dialogi_ksef_modul.PobierzZKSeFDialog, "exec", lambda self: QDialog.DialogCode.Accepted
+    )
+    monkeypatch.setattr(dialogi_ksef_modul.RaportPullDialog, "exec", lambda self: None)
+
+    with qtbot.waitSignal(
+        pomost_zadan.wynik_gotowy,
+        timeout=5000,
+        check_params_cb=lambda id_p, _w: id_p == "faktury_zakupu_lista",
+    ):
+        ekran._przycisk_pobierz.click()
+
+    assert len(wywolania_listy) == 2
+    assert ekran._przycisk_pobierz.isEnabled()
+
+
+# ---: stan 6 (usługa zewnętrzna niedostępna) i stan 3 (pusta ewidencja) ---
+#
+# p. 2a: zero pokrycia stanu 6 na
+# WSZYSTKICH 22 ekranach, `faktury_zakup.py` (pull) wymieniony wprost jako
+# jeden z ekranów zależnych od sieci. Testy niżej NIE używają współdzielonego
+# `_mock_handler` z `test_faktury_wystaw.py`/`test_gui_faktury_sprzedaz.py`
+# (ten mock ODPOWIADA na trasy sesji KSeF — dobre dla testów online, złe dla
+# dowodu "sieć niedostępna", bo cichym `return` zamieniłby zerwane połączenie
+# w pozorowany sukces). Podmieniają WPROST `polecenia.wykonaj_ksef_pull`, tak
+# jak reszta tego pliku (patrz docstring modułu) — zero mocka transportu HTTP
+# potrzebne, bo to ekran ma się zachować inaczej na DANY WYJĄTEK, nie
+# `ksef.pull.pull` mieć inny przebieg.
+
+
+def _polecenie_rzucajace(wyjatek: BaseException):
+    def _wykonaj(cfg, conn, **kw):
+        raise wyjatek
+
+    return _wykonaj
+
+
+def test_pull_siec_niedostepna_pokazuje_zdanie_i_wylacza_pobierz(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    """`httpx.ConnectError` na PULL -> stan 6, NIE stan 5: zdanie w
+    `_pusty_stan_siec`, przycisk „Pobierz z KSeF" wyłączony Z POWODEM, ZERO
+    generycznych okien błędu (`pokaz_blad_domenowy`), dane lokalne, które
+    ekran już pokazywał, zostają NIETKNIĘTE:
+    "dane lokalne nadal widoczne;
+    wyszarza się tylko to, co wymaga sieci"."""
+    cfg, watek = watek_gotowy
+    _wstaw_fakture_zakupu(watek.conn)
+
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturyZakupu(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        ekran.odswiez()
+    assert ekran._model.rowCount() == 1  # dane lokalne już na ekranie, PRZED próbą pull
+
+    monkeypatch.setattr(
+        polecenia,
+        "wykonaj_ksef_pull",
+        _polecenie_rzucajace(httpx.ConnectError("Połączenie odrzucone")),
+    )
+    monkeypatch.setattr(
+        dialogi_ksef_modul.PobierzZKSeFDialog, "exec", lambda self: QDialog.DialogCode.Accepted
+    )
+
+    with qtbot.waitSignal(pomost_zadan.blad, timeout=5000):
+        ekran._przycisk_pobierz.click()
+
+    assert len(zapadka_okien_bledu) == 0, "stan 6 nie ma pokazywać okna błędu"
+    assert ekran._pusty_stan_siec.isVisibleTo(ekran)
+    assert "KSeF nie odpowiada" in ekran._pusty_stan_siec.naglowek()
+    assert ekran._przycisk_pobierz.isEnabled() is False
+    assert ekran._przycisk_pobierz.toolTip() != ""
+    # Dane lokalne, które ekran pokazywał PRZED nieudaną próbą pull, mają
+    # zostać widoczne — to jest cały sens rozróżnienia stanu 6 od stanu 5.
+    assert ekran._model.rowCount() == 1
+    assert ekran._model.wiersz(0).nr_ksef == "KSEF-ZAKUP-1"
+
+
+def test_pull_siec_niedostepna_ustepuje_po_odswiez(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    """Gest "spróbuj ponownie" wskazany wprost w zdaniu stanu 6 to
+    kliknięcie „Odśwież" — zdejmuje blokadę i wraca przycisk PULL do
+    stanu klikalnego, bez restartu ekranu. Bez tego przycisk zostawałby
+    wyszarzony NA ZAWSZE po pierwszej awarii sieci, co jest gorsze niż
+    stary stan (zwykłe okno błędu dawało chociaż możliwość ponowienia)."""
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturyZakupu(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        ekran.odswiez()
+
+    monkeypatch.setattr(
+        polecenia,
+        "wykonaj_ksef_pull",
+        _polecenie_rzucajace(httpx.ConnectTimeout("Upłynął limit czasu połączenia")),
+    )
+    monkeypatch.setattr(
+        dialogi_ksef_modul.PobierzZKSeFDialog, "exec", lambda self: QDialog.DialogCode.Accepted
+    )
+
+    with qtbot.waitSignal(pomost_zadan.blad, timeout=5000):
+        ekran._przycisk_pobierz.click()
+    assert ekran._przycisk_pobierz.isEnabled() is False
+
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        ekran._przycisk_odswiez.click()
+
+    assert ekran._przycisk_pobierz.isEnabled() is True
+    assert not ekran._pusty_stan_siec.isVisibleTo(ekran)
+    assert ekran._przycisk_pobierz.toolTip() == ""
+    assert len(zapadka_okien_bledu) == 0
+
+
+def test_pull_blad_inny_niz_siec_pokazuje_okno_i_nie_blokuje_przycisku(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    """Kontrola dowodu (mutacja na WARUNKU stanu 6, nie na ścieżce): błąd
+    PULL, w którym KSeF ODPOWIEDZIAŁO — choćby odmownie — NIE jest stanem
+    6 i ma iść starą drogą: generyczne okno `pokaz_blad_domenowy`, bez
+    wyszarzania przycisku (połączenie DZIAŁA, więc nie ma czego blokować).
+    `KSeFPullError` jest dokładnie tym wyjątkiem, którym `ksef.pull.py`
+    sygnalizuje odpowiedź API z kodem >= 400 (patrz `_zapytaj_metadane`),
+    NIE problem transportu."""
+    from eliczydlo.ksef.pull import KSeFPullError
+
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturyZakupu(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        ekran.odswiez()
+
+    monkeypatch.setattr(
+        polecenia,
+        "wykonaj_ksef_pull",
+        _polecenie_rzucajace(KSeFPullError("POST /invoices/query/metadata nieudane (400): zły zakres dat")),
+    )
+    monkeypatch.setattr(
+        dialogi_ksef_modul.PobierzZKSeFDialog, "exec", lambda self: QDialog.DialogCode.Accepted
+    )
+
+    with qtbot.waitSignal(pomost_zadan.blad, timeout=5000):
+        ekran._przycisk_pobierz.click()
+
+    assert len(zapadka_okien_bledu) == 1
+    assert not ekran._pusty_stan_siec.isVisibleTo(ekran)
+    assert ekran._przycisk_pobierz.isEnabled() is True
+
+
+def test_lista_pusta_pokazuje_zdanie_nie_pusta_tabele(qtbot, watek_gotowy, pomost_zadan):
+    """ stan 3 (pusta ewidencja, nie stan 4 — ten ekran nie ma
+    filtru niezależnego od roku): dowód od strony właściciela czyta
+    ZDANIE widoczne w widoku, nie liczbę wierszy — ten sam wzorzec co
+    `test_gui_dokumenty.py::
+    test_panele_lezace_i_duplikaty_puste_pokazuja_zdanie_nie_pusta_tabele`."""
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturyZakupu(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        ekran.odswiez()
+
+    assert ekran._model.rowCount() == 0
+    assert ekran._pusty_stan.isVisibleTo(ekran)
+    assert not ekran._tabela.isVisibleTo(ekran)
+    tekst = ekran._pusty_stan.naglowek()
+    assert tekst != ""
+    assert "brak" in tekst.lower()
+    assert "2026" in tekst
+
+
+def test_lista_niepusta_nie_pokazuje_zdania_pustej_ewidencji(qtbot, watek_gotowy, pomost_zadan):
+    cfg, watek = watek_gotowy
+    _wstaw_fakture_zakupu(watek.conn)
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturyZakupu(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        ekran.odswiez()
+
+    assert ekran._model.rowCount() == 1
+    assert not ekran._pusty_stan.isVisibleTo(ekran)
+    assert ekran._tabela.isVisibleTo(ekran)
+
+
+def test_podmiot_zmieniony_czysci_etykiety_pusto_i_siec(qtbot, watek_gotowy, pomost_zadan):
+    """Pułapka nazwana wprost w zadaniu: `_podmiot_zmieniony` MUSI
+    czyścić zdania stanu 3 i 6, nie tylko liczyć na to, że kolejny wynik
+    je nadpisze — inaczej ekran nowego podmiotu przez chwilę twierdziłby
+    "sprawdzone, puste" / "KSeF nie odpowiada" o danych, których jeszcze
+    nie miał jak sprawdzić dla TEGO podmiotu."""
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturyZakupu(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+
+    ekran._pokaz_pusto_lub_nie(())
+    ekran._ustaw_siec_niedostepna("KSeF nie odpowiada — dane lokalne pozostają widoczne.")
+    assert ekran._przycisk_pobierz.isEnabled() is False
+    # stan 6 i stan 3 naraz nie mają pokazywać DWÓCH pełnych
+    # `PustyStan` jeden pod drugim — stan 6 wygrywa, `_pusty_stan` (stan
+    # 3) schodzi, mimo że lista wciąż jest pusta.
+    assert ekran._pusty_stan_siec.isVisibleTo(ekran)
+    assert not ekran._pusty_stan.isVisibleTo(ekran)
+
+    ekran._podmiot_zmieniony("9999999999")
+
+    assert not ekran._pusty_stan.isVisibleTo(ekran)
+    assert not ekran._pusty_stan_siec.isVisibleTo(ekran)
+    assert ekran._siec_niedostepna is False
+    assert ekran._przycisk_pobierz.isEnabled() is True

@@ -1,0 +1,536 @@
+"""Zaległości: obowiązki okresowe, których termin minął, a w bazie nie ma
+śladu ich wykonania — JEDNO źródło dla Skrzynki, Pulpitu i polecenia
+`rozliczenie zaleglosci` (reguła twarda 4).
+
+## Co jest sprawdzane
+
+Dla każdego miesiąca od `cfg.data_rozpoczecia` do dziś, którego termin
+(po przesunięciu na dzień roboczy, `terminarz.model.wystapienia`) już
+minął:
+
+- tor KPiR: złożenie ZUS DRA (rejestr złożeń, kanał `zus_dra`), wpłata
+  składki zdrowotnej, wpłata zaliczki PIT-36L, od roku 2026 także złożenie
+  rocznego zeznania PIT-36L (niżej);
+- oba tory: złożenie JPK_V7M i wpłata VAT — wyłącznie za okresy, w których
+  profil podatkowy (`podatki.profil`) mówi „czynny”.
+
+Złożenie czyta się z widoku `v_zlozenie`, nie z tabeli `zlozenie`: tylko
+widok widzi JPK wysłane przez program (`jpk_v7m_wysylka`), a
+`zlozenia.model.czy_zlozono` czyta samą tabelę. Status `odrzucone` nie
+jest złożeniem — dokument wrócił i obowiązek trwa.
+
+Wpłata liczy się kwotą: zaległość jest wtedy, gdy suma wpłat ZA okres
+(`podatki.wplaty.sumy_po_okresach`) jest mniejsza od kwoty należnej.
+Kwota należna zero (zaliczka przy stracie, VAT przy nadwyżce naliczonego)
+nie daje zaległości.
+
+Zaliczka PIT (tor KPiR) jest wyjątkiem: liczy się narastająco, z progiem
+(art. 44 ust. 15 ustawy o PIT, t.j. Dz.U. 2026 poz. 592, także dla
+liniowca przez odesłanie do ust. 3f). Obowiązek ustala się NA DZIEŃ
+TERMINU miesiąca m: różnica = podatek należny narastająco od początku
+roku (`zaliczka_narastajaco`) minus zaliczki wpłacone ZA okresy od
+stycznia do m z datą wpłaty nie późniejszą niż termin m. Różnica do 1000
+zł włącznie — brak obowiązku; powyżej — wpłacie podlegała CAŁA różnica,
+nie nadwyżka ponad próg. Wpłata po terminie nie cofa obowiązku, tylko
+zmniejsza zaległość: niewpłacone za m = `zaliczka_narastajaco` minus
+wszystkie wpłaty za okresy do m z datą do dziś. Pozycja trwa, dopóki ta
+kwota jest dodatnia, także gdy w późniejszym miesiącu podatek
+narastająco spadł (strata) i obowiązek w nim już nie występuje.
+Bez podwójnego liczenia: narastająco kolejne miesiące zawierają kwoty
+wcześniejszych, więc na rok przypada JEDNA pozycja. Jej okres to
+pierwszy miesiąc z niewpłaconą zaległością (stabilny identyfikator w
+Skrzynce), kwota to NAJWIĘKSZA niewpłacona kwota spośród miesięcy roku
+(dług z m+1 obejmuje dług z m, więc sumowanie liczyłoby go dwa razy).
+Okres pozycji to pierwszy niewpłacony miesiąc, więc po dopłacie tego
+miesiąca okres i identyfikator pozycji w Skrzynce przechodzą na
+następny.
+Zaliczka za okres w roku późniejszym niż rok rozpoczęcia działalności
+liczy się jak w pierwszym roku: `dane_zaliczki` przycina start do
+stycznia roku okresu (art. 44 ust. 3f ustawy o PIT), więc narastająco
+oznacza „podatek od początku roku”. Nazwa obowiązku zależy od formy
+opodatkowania z profilu (liniowy — PIT-36L, skala — PIT-36); bez profilu
+albo przy innej formie — neutralne „Zaliczka PIT”.
+
+Zeznanie roczne PIT-36L za rok R (art. 45 ust. 1 ustawy o PIT, termin 30
+kwietnia roku R+1, przesuwany na dzień roboczy jak inne terminy): sprawdzane
+od roku 2026, tylko gdy profil na początek roku R mówi „liniowy”. Zaległe
+po terminie, gdy w rejestrze złożeń nie ma wiersza o rodzaju `PIT-36L` i
+okresie `RRRR` (dowolny kanał, status inny niż `odrzucone`). Wysyłka na
+bramkę TESTOWĄ e-Deklaracji nie tworzy wiersza, więc zaległości nie
+zdejmuje. Skala (PIT-36) nie daje pozycji; brak profilu daje wpis w
+`nie_sprawdzono`. Kwoty ani stawek rok nie wymaga, więc brak modułu stawek
+nie zmienia tej pozycji (zaliczki tego roku idą osobno do `nie_sprawdzono`).
+
+## Czego ten moduł nie zgaduje (reguła twarda 5)
+
+Gdy nie da się ustalić, czy obowiązek w ogóle istnieje (brak profilu
+podatkowego na okres, wyliczenie kwoty należnej odmówiło), okres trafia
+do `Zaleglosci.nie_sprawdzono` z powodem — nie do listy zaległości i nie
+do milczenia.
+
+Rozliczenie kwartalne (profil „czynny” z częstotliwością JPK „kwartalna”,
+V7K): JPK i wpłata VAT liczone są tu tylko miesięcznie, więc takie okresy
+trafiają do `nie_sprawdzono` (obowiązki „JPK_V7M” i „wpłata VAT”).
+
+Spółka: sprawdzany jest tylko JPK_V7M i VAT. Zaliczki CIT ten moduł
+jeszcze nie sprawdza (miesiące zaliczek zależą od kartoteki CIT)."""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass, replace
+from datetime import date, timedelta
+from decimal import Decimal
+
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kwoty import formatuj_kwote
+from eliczydlo.jpk import dane as jpk_dane
+from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import wplaty
+from eliczydlo.podatki.stawki import BrakStawekDlaRokuError
+from eliczydlo.terminarz import model as terminarz_model
+from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
+from eliczydlo.uslugi import podatki as uslugi_podatki
+
+__all__ = [
+    "Zaleglosc",
+    "Zaleglosci",
+    "jpk_dotyczy_okresu",
+    "zaleglosci",
+]
+
+
+@dataclass(frozen=True)
+class Zaleglosc:
+    """Jeden obowiązek po terminie."""
+
+    #: 'ZUS DRA', 'Składka zdrowotna', 'Zaliczka PIT-36L' (albo 'Zaliczka PIT-36', 'Zaliczka PIT'), 'Zeznanie PIT-36L', 'JPK_V7M', 'VAT'.
+    obowiazek: str
+    #: 'złożenie' albo 'wpłata' — czego w bazie brakuje.
+    czego_brak: str
+    #: Okres 'RRRR-MM' (dla zeznania rocznego 'RRRR'), ZA który obowiązek przypada.
+    okres: str
+    #: Termin efektywny (po przesunięciu na dzień roboczy).
+    termin: date
+    termin_ustawowy: date
+    dni_po_terminie: int
+    #: Brakująca kwota wpłaty; `None` przy braku złożenia.
+    brakuje: Decimal | None
+    #: Jedno zdanie po polsku, gotowe do pokazania.
+    zdanie: str
+    #: Polecenie, które zdejmuje pozycję, gdy obowiązek wykonano poza
+    #: programem.
+    naprawa: str
+
+
+@dataclass(frozen=True)
+class Nieustalone:
+    """Okres, dla którego program nie umiał rozstrzygnąć, czy obowiązek
+    istnieje."""
+
+    okres: str
+    #: Stała nazwa źródła ('JPK_V7M', 'wpłata VAT', ...) — klucz
+    #: identyfikatora pozycji; w odróżnieniu od `powod` nie zmienia się
+    #: między biegami.
+    obowiazek: str
+    #: Pełne zdanie dla użytkownika (zaczyna się od `obowiazek`).
+    powod: str
+
+
+@dataclass(frozen=True)
+class Zaleglosci:
+    na_dzien: date
+    #: Posortowane: termin rosnąco, potem obowiązek.
+    pozycje: tuple[Zaleglosc, ...]
+    #: Okresy, dla których program nie umiał rozstrzygnąć, czy obowiązek
+    #: istnieje. Ekran MUSI to pokazać.
+    nie_sprawdzono: tuple[Nieustalone, ...]
+
+
+def _dni_okresu(okres: str, od_dzialalnosci: date) -> tuple[date, date]:
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    pierwszy = date(rok, miesiac, 1)
+    rok_n, miesiac_n = (rok + 1, 1) if miesiac == 12 else (rok, miesiac + 1)
+    ostatni = date(rok_n, miesiac_n, 1) - timedelta(days=1)
+    return max(pierwszy, od_dzialalnosci), ostatni
+
+
+def jpk_dotyczy_okresu(
+    conn: sqlite3.Connection, okres: str, od_dzialalnosci: date
+) -> bool | None:
+    """Czy za `okres` trzeba złożyć JPK_V7M: `True`, gdy profil podatkowy
+    mówi „czynny” w pierwszym (od początku działalności) albo w ostatnim
+    dniu okresu — rejestracja w trakcie miesiąca obejmuje cały miesiąc.
+    `None`, gdy profilu brak i statusu nie da się ustalić; wołający NIE
+    zamienia tego na `False` (reguła twarda 5)."""
+    statusy: list[str | None] = []
+    for dzien in _dni_okresu(okres, od_dzialalnosci):
+        try:
+            statusy.append(podatki_profil.obowiazujacy(conn, dzien).status_vat)
+        except podatki_profil.BrakProfiluError:
+            statusy.append(None)
+    if "czynny" in statusy:
+        return True
+    if None in statusy:
+        return None
+    return False
+
+
+def _jpk_kwartalny(conn: sqlite3.Connection, okres: str, od_dzialalnosci: date) -> bool:
+    """Czy w pierwszym albo ostatnim dniu `okres` obowiązuje profil CZYNNY
+    z częstotliwością JPK „kwartalna” (V7K: deklaracja i wpłata VAT za
+    kwartał, nie za miesiąc). Ten moduł liczy tylko cykl miesięczny
+    (V7M); okres kwartalny idzie do `nie_sprawdzono`, nie do zgadywania."""
+    for dzien in _dni_okresu(okres, od_dzialalnosci):
+        try:
+            profil = podatki_profil.obowiazujacy(conn, dzien)
+        except podatki_profil.BrakProfiluError:
+            continue
+        if profil.status_vat == "czynny" and profil.czestotliwosc_jpk == "kwartalna":
+            return True
+    return False
+
+
+def _zlozono(conn: sqlite3.Connection, warunek: str, okres: str) -> bool:
+    wiersz = conn.execute(
+        f"SELECT 1 FROM v_zlozenie WHERE ({warunek}) AND okres = ? "
+        "AND status <> 'odrzucone' LIMIT 1",
+        (okres,),
+    ).fetchone()
+    return wiersz is not None
+
+
+#: Próg wpłaty zaliczki: art. 44 ust. 15 ustawy o PIT (t.j. Dz.U. 2026 poz.
+#: 592) — różnica do 1000 zł włącznie nie musi
+#: być wpłacona, powyżej wpłacie podlega cała różnica.
+_PROG_ZALICZKI_PIT = Decimal("1000")
+
+_WARUNEK_DRA = "kanal = 'zus_dra'"
+_WARUNEK_JPK = "kanal = 'jpk_v7m' OR rodzaj = 'JPK_V7M'"
+_WARUNEK_PIT36L = "upper(replace(replace(rodzaj, ' ', ''), '-', '')) = 'PIT36L'"
+
+#: Pierwszy rok zeznania, za który moduł sprawdza złożenie PIT-36L.
+#: Wcześniej program nie przygotowywał zeznania.
+_PIERWSZY_ROK_ZEZNANIA_PIT36L = 2026
+
+
+def _wplacono(conn: sqlite3.Connection, rodzaj: str, okres: str) -> Decimal:
+    return wplaty.sumy_po_okresach(conn, rodzaj=rodzaj, rok=int(okres[:4])).get(
+        okres, Decimal("0")
+    )
+
+
+def _pozycja(
+    obowiazek: str,
+    czego_brak: str,
+    okres: str,
+    termin: terminarz_model.Termin,
+    dzisiaj: date,
+    naprawa: str,
+    brakuje: Decimal | None = None,
+) -> Zaleglosc:
+    dni = (dzisiaj - termin.data).days
+    if brakuje is None:
+        zdanie = (
+            f"{obowiazek} za {okres}: brak złożenia w rejestrze, termin "
+            f"{termin.data.strftime('%d.%m.%Y')} minął {dni} dni temu."
+        )
+    else:
+        zdanie = (
+            f"{obowiazek} za {okres}: w ewidencji wpłat brakuje "
+            f"{formatuj_kwote(brakuje)} zł, termin "
+            f"{termin.data.strftime('%d.%m.%Y')} minął {dni} dni temu."
+        )
+    return Zaleglosc(
+        obowiazek=obowiazek,
+        czego_brak=czego_brak,
+        okres=okres,
+        termin=termin.data,
+        termin_ustawowy=termin.data_ustawowa,
+        dni_po_terminie=dni,
+        brakuje=brakuje,
+        zdanie=zdanie,
+        naprawa=naprawa,
+    )
+
+
+def _wplacono_zaliczek_do_dnia(conn: sqlite3.Connection, okres: str, do_dnia: date) -> Decimal:
+    """Zaliczki PIT wpłacone ZA okresy od stycznia roku `okres` do `okres`,
+    z datą wpłaty nie późniejszą niż `do_dnia`."""
+    return wplaty.suma_zaplacona_za_okresy_do(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+        rok=int(okres[:4]),
+        do_miesiaca=okres,
+        do_dnia=do_dnia,
+    )
+
+
+def _forma_opodatkowania(
+    conn: sqlite3.Connection, okres: str, od_dzialalnosci: date
+) -> str | None:
+    """Forma opodatkowania z profilu na pierwszy dzień okresu; `None`, gdy
+    profilu brak."""
+    try:
+        return podatki_profil.obowiazujacy(
+            conn, _dni_okresu(okres, od_dzialalnosci)[0]
+        ).forma_opodatkowania
+    except podatki_profil.BrakProfiluError:
+        return None
+
+
+def _nazwa_zaliczki(conn: sqlite3.Connection, okres: str, od_dzialalnosci: date) -> str:
+    """Nazwa obowiązku zaliczki wg formy opodatkowania z profilu na pierwszy
+    dzień okresu: liniowy — PIT-36L, skala — PIT-36. Bez profilu albo przy
+    innej formie program nie zgaduje: neutralne „Zaliczka PIT”."""
+    forma = _forma_opodatkowania(conn, okres, od_dzialalnosci)
+    return {"liniowy": "Zaliczka PIT-36L", "skala": "Zaliczka PIT-36"}.get(
+        forma or "", "Zaliczka PIT"
+    )
+
+
+def _naprawa_wplaty(rodzaj: str, okres: str) -> str:
+    return (
+        f"python -m eliczydlo podatki wplata dodaj --rodzaj {rodzaj} "
+        f"--okres {okres} --data <dzień obciążenia rachunku> --kwota <kwota>"
+    )
+
+
+def zaleglosci(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, dzisiaj: date | None = None
+) -> Zaleglosci:
+    """Wszystkie obowiązki po terminie od `cfg.data_rozpoczecia` do
+    `dzisiaj` (domyślnie dzień z zegara). Czysty odczyt — nic nie mutuje.
+
+    Termin przypadający DZIŚ nie jest zaległy: zaległe jest to, czego
+    termin efektywny jest wcześniejszy niż `dzisiaj`."""
+    dzisiaj = dzisiaj or date.today()
+    start = cfg.data_rozpoczecia
+    wczoraj = dzisiaj - timedelta(days=1)
+    pozycje: list[Zaleglosc] = []
+    nie_sprawdzono: list[Nieustalone] = []
+    # Zaliczka PIT: rok -> (pierwszy okres z niewpłaconą zaległością, jego
+    # termin, największa niewpłacona kwota). Opis w docstringu modułu.
+    dlugi_zaliczki: dict[int, tuple[str, terminarz_model.Termin, Decimal]] = {}
+    # Lata bez modułu stawek: powód jest jeden na rok, więc raz, nie co miesiąc.
+    lata_bez_stawek: set[int] = set()
+
+    if not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        # Termin zaliczki PIT ma własną regułę (nie DRA), choć dziś oba to 20.
+        terminy_zaliczki = dict(
+            terminarz_model.wystapienia(
+                start, wczoraj, terminarz_model.REGULA_ZALICZKA_PIT
+            )
+        )
+        for okres, termin in terminarz_model.wystapienia(
+            start, wczoraj, terminarz_model.REGULA_DRA
+        ):
+            if not _zlozono(conn, _WARUNEK_DRA, okres):
+                pozycje.append(
+                    _pozycja(
+                        "ZUS DRA",
+                        "złożenie",
+                        okres,
+                        termin,
+                        dzisiaj,
+                        "python -m eliczydlo zlozenia dodaj --kanal zus_dra "
+                        f"--rodzaj 'ZUS DRA' --okres {okres} "
+                        "--zlozono <data z potwierdzenia>",
+                    )
+                )
+            try:
+                wynik = uslugi_podatki.dane_zaliczki(cfg, conn, okres).wynik
+            except Exception as blad:  # noqa: BLE001 — szeroko celowo, patrz niżej
+                # Wyliczenie przechodzi przez wiele modułów z własnymi
+                # błędami domenowymi (brak stawek, brak ubezpieczenia,
+                # okres poza działalnością...), więc wąski `except` łatwo
+                # rozjechałby się z nimi. Lista nie ma paść przez jeden
+                # okres, a typ wyjątku w powodzie odróżnia odmowę od błędu
+                # programu.
+                if isinstance(blad, BrakStawekDlaRokuError):
+                    if int(okres[:4]) in lata_bez_stawek:
+                        continue
+                    lata_bez_stawek.add(int(okres[:4]))
+                obowiazek = "składka zdrowotna i zaliczka PIT"
+                nie_sprawdzono.append(
+                    Nieustalone(
+                        okres,
+                        obowiazek,
+                        f"{obowiazek}: {type(blad).__name__}: {blad}",
+                    )
+                )
+                continue
+            # Składka zdrowotna: próg z art. 44 ust. 15 jej nie dotyczy.
+            brakuje_skladki = wynik.skladka_zdrowotna - _wplacono(
+                conn, wplaty.RODZAJ_SKLADKA_ZDROWOTNA, okres
+            )
+            if wynik.skladka_zdrowotna > 0 and brakuje_skladki > 0:
+                pozycje.append(
+                    _pozycja(
+                        "Składka zdrowotna",
+                        "wpłata",
+                        okres,
+                        termin,
+                        dzisiaj,
+                        _naprawa_wplaty(wplaty.RODZAJ_SKLADKA_ZDROWOTNA, okres),
+                        brakuje=brakuje_skladki,
+                    )
+                )
+            # Zaliczka PIT, w tym za grudzień: art. 44 ust. 6 zd. 3 ustawy o
+            # PIT (t.j. Dz.U. 2026 poz. 592) — wpłata do 20 stycznia
+            # następnego roku, także dla liniowca (ust. 1 pkt 1 + ust. 3f).
+            # Formuła „za grudzień — przed upływem terminu na złożenie
+            # zeznania” (ust. 1b, 1f, 3a, 7) dotyczy dochodów BEZ działalności
+            # z art. 14, więc złożenie PIT-36L nie zwalnia z wpłaty. Ten sam
+            # próg co dla innych miesięcy: art. 44 ust. 15 (zaliczki z ust. 3
+            # i 3f–3h; różnica do 1000 zł włącznie nie podlega wpłacie,
+            # powyżej — cała różnica).
+            rok = int(okres[:4])
+            termin_zaliczki = terminy_zaliczki[okres]
+            nalezne_w_terminie = wynik.zaliczka_narastajaco - _wplacono_zaliczek_do_dnia(
+                conn, okres, termin_zaliczki.data
+            )
+            if nalezne_w_terminie > _PROG_ZALICZKI_PIT:
+                niewplacone = wynik.zaliczka_narastajaco - _wplacono_zaliczek_do_dnia(
+                    conn, okres, dzisiaj
+                )
+                if niewplacone > 0:
+                    dotychczasowy = dlugi_zaliczki.get(rok)
+                    dlugi_zaliczki[rok] = (
+                        dotychczasowy[0] if dotychczasowy else okres,
+                        dotychczasowy[1] if dotychczasowy else termin_zaliczki,
+                        max(dotychczasowy[2], niewplacone) if dotychczasowy else niewplacone,
+                    )
+
+        for okres, termin, niewplacone in dlugi_zaliczki.values():
+            obowiazek = _nazwa_zaliczki(conn, okres, start)
+            pozycja = _pozycja(
+                obowiazek,
+                "wpłata",
+                okres,
+                termin,
+                dzisiaj,
+                _naprawa_wplaty(wplaty.RODZAJ_ZALICZKA_PIT, okres),
+                brakuje=niewplacone,
+            )
+            pozycje.append(
+                replace(
+                    pozycja,
+                    zdanie=(
+                        f"{obowiazek} za {okres}: na dzień terminu "
+                        f"{termin.data.strftime('%d.%m.%Y')} podatek narastająco od "
+                        "początku roku przewyższał wpłacone zaliczki o więcej niż "
+                        "1 000 zł, więc wpłacie podlegała cała różnica (art. 44 ust. "
+                        f"15 ustawy o PIT); do dziś brakuje {formatuj_kwote(niewplacone)} "
+                        f"zł, termin minął {pozycja.dni_po_terminie} dni temu."
+                    ),
+                )
+            )
+
+        # Zeznanie roczne PIT-36L za rok R: do 30.04 roku R+1 (art. 45 ust. 1
+        # ustawy o PIT), tylko dla lat od 2026 i formy „liniowy” z profilu na
+        # początek roku R. Złożenie czyta się z rejestru po rodzaju i roku, w
+        # dowolnym kanale: zeznanie składa się też poza programem. Wysyłka na
+        # bramkę testową nie zostawia wiersza w rejestrze, więc zaległości nie
+        # zdejmuje.
+        for rok in range(max(_PIERWSZY_ROK_ZEZNANIA_PIT36L, start.year), wczoraj.year + 1):
+            ustawowy = date(rok + 1, 4, 30)
+            termin_zeznania = terminarz_model.Termin(
+                data=terminarz_model.przesun_na_dzien_roboczy(ustawowy),
+                opis=f"Zeznanie PIT-36L za {rok}",
+                data_ustawowa=ustawowy,
+            )
+            if termin_zeznania.data > wczoraj:
+                continue
+            data_profilu = _dni_okresu(f"{rok}-01", start)[0]
+            forma = _forma_opodatkowania(conn, f"{rok}-01", start)
+            if forma is None:
+                nie_sprawdzono.append(
+                    Nieustalone(
+                        str(rok),
+                        "zeznanie PIT-36L",
+                        "zeznanie PIT-36L: żaden profil podatkowy nie obejmuje "
+                        f"{data_profilu:%d.%m.%Y} (pierwszego dnia roku albo "
+                        "działalności) — program nie wie, czy podatnik "
+                        "rozlicza się liniowo",
+                    )
+                )
+                continue
+            if forma != "liniowy" or _zlozono(conn, _WARUNEK_PIT36L, str(rok)):
+                continue
+            pozycje.append(
+                _pozycja(
+                    "Zeznanie PIT-36L",
+                    "złożenie",
+                    str(rok),
+                    termin_zeznania,
+                    dzisiaj,
+                    "złożone poza programem: python -m eliczydlo zlozenia dodaj "
+                    f"--kanal inny --rodzaj PIT-36L --okres {rok} "
+                    "--zlozono <data z UPO>",
+                )
+            )
+
+    for okres, termin in terminarz_model.wystapienia(
+        start, wczoraj, terminarz_model.REGULA_JPK_VAT
+    ):
+        dotyczy = jpk_dotyczy_okresu(conn, okres, start)
+        if dotyczy is None:
+            nie_sprawdzono.append(
+                Nieustalone(
+                    okres,
+                    "JPK_V7M",
+                    "JPK_V7M: żaden profil podatkowy nie obejmuje tego okresu — "
+                    "program nie wie, czy firma była czynnym podatnikiem VAT",
+                )
+            )
+            continue
+        if not dotyczy:
+            continue
+        if _jpk_kwartalny(conn, okres, start):
+            powod = "rozliczenie kwartalne (JPK_V7K) — program liczy tylko miesięczne"
+            for obowiazek in ("JPK_V7M", "wpłata VAT"):
+                nie_sprawdzono.append(
+                    Nieustalone(okres, obowiazek, f"{obowiazek}: {powod}")
+                )
+            continue
+        if not _zlozono(conn, _WARUNEK_JPK, okres):
+            pozycje.append(
+                _pozycja(
+                    "JPK_V7M",
+                    "złożenie",
+                    okres,
+                    termin,
+                    dzisiaj,
+                    f"python -m eliczydlo jpk v7m --okres {okres}, potem jpk wyslij; "
+                    "złożony poza programem: zlozenia dodaj --kanal inny --rodzaj "
+                    f"JPK_V7M --okres {okres} --zlozono <data z UPO>",
+                )
+            )
+        try:
+            nalezny_vat = jpk_dane.zbierz(conn, okres).p_51_do_zaplaty
+        except Exception as blad:  # noqa: BLE001 — szeroko celowo, jak wyżej
+            nie_sprawdzono.append(
+                Nieustalone(
+                    okres, "wpłata VAT", f"wpłata VAT: {type(blad).__name__}: {blad}"
+                )
+            )
+            continue
+        brakuje_vat = nalezny_vat - _wplacono(conn, wplaty.RODZAJ_VAT, okres)
+        if nalezny_vat > 0 and brakuje_vat > 0:
+            pozycje.append(
+                _pozycja(
+                    "VAT",
+                    "wpłata",
+                    okres,
+                    termin,
+                    dzisiaj,
+                    _naprawa_wplaty(wplaty.RODZAJ_VAT, okres),
+                    brakuje=brakuje_vat,
+                )
+            )
+
+    pozycje.sort(key=lambda z: (z.termin, z.obowiazek, z.okres))
+    return Zaleglosci(
+        na_dzien=dzisiaj, pozycje=tuple(pozycje), nie_sprawdzono=tuple(nie_sprawdzono)
+    )

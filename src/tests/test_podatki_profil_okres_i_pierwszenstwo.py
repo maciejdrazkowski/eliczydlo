@@ -1,0 +1,222 @@
+"""Testy: `podatki.profil.obowiazujacy_dla_okresu` (reguła dwupoziomowa
+art. 18/18a Ordynacji podatkowej) i pierwszeństwo profilu nad
+`core.config.Konfiguracja` (`status_vat_biezacy`, `kod_urzedu_dla_okresu`).
+
+Gałąź po gałęzi: brak zmiany; zmiana W TRAKCIE okresu;
+zmiana PO okresie a PRZED wygenerowaniem; dwie zmiany po obu stronach
+granicy okresu — ten ostatni jest tym, który odróżnia regułę dwupoziomową
+od obu jej uproszczeń ("zawsze pierwszy dzień okresu" i "zawsze dzień
+wytworzenia"), więc jest tu wprost, nie domyślony z pozostałych."""
+
+from __future__ import annotations
+
+from datetime import date
+
+import pytest
+
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja, KonfiguracjaError
+from eliczydlo.podatki import profil
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+def _zapisz(conn, **nadpisz):
+    pola = dict(
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102",
+    )
+    pola.update(nadpisz)
+    return profil.zapisz(conn, **pola)
+
+
+def _cfg(tmp_path, *, status_vat: str = "niezarejestrowany", kod_urzedu: str = "") -> Konfiguracja:
+    dane_surowe: dict = {"dzialalnosc": {"status_vat": status_vat}}
+    if kod_urzedu:
+        dane_surowe["jpk"] = {"kod_urzedu_skarbowego": kod_urzedu}
+    return Konfiguracja(katalog_glowny=tmp_path, dane_surowe=dane_surowe)
+
+
+# --- obowiazujacy_dla_okresu: gałąź po gałęzi ---
+
+# Okres testowy: styczeń 2026 (pierwszy=01-01, ostatni=01-31).
+_PIERWSZY = date(2026, 1, 1)
+_OSTATNI = date(2026, 1, 31)
+
+
+def test_brak_zmiany_zwraca_jedyny_profil(conn):
+    pid = _zapisz(conn, obowiazuje_od=_PIERWSZY, kod_urzedu_skarbowego="1435")
+
+    wynik = profil.obowiazujacy_dla_okresu(conn, _PIERWSZY, _OSTATNI, date(2026, 2, 20))
+
+    assert wynik.id == pid
+    assert wynik.kod_urzedu_skarbowego == "1435"
+
+
+def test_zmiana_w_trakcie_okresu_trzyma_urzad_z_pierwszego_dnia(conn):
+    """Art. 18: przeprowadzka W TRAKCIE okresu nie dzieli go — dla
+    całego okresu (także po jego końcu) liczy się urząd sprzed
+    przeprowadzki."""
+    id_a = _zapisz(conn, obowiazuje_od=_PIERWSZY, kod_urzedu_skarbowego="1435")
+    profil.zaplanuj_zmiane(
+        conn,
+        obowiazuje_od=date(2026, 1, 15),  # W TRAKCIE stycznia
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="9999",
+        nazwa_urzedu="Urząd Skarbowy Nowy",
+        adres_urzedu="ul. Nowa 1",
+    )
+
+    # Generowanie DEKLARACJI za styczeń dzieje się w lutym — a mimo to
+    # obowiązuje urząd sprzed przeprowadzki (id_a), bo zdarzenie zaszło
+    # W TRAKCIE okresu, nie po jego końcu.
+    wynik = profil.obowiazujacy_dla_okresu(conn, _PIERWSZY, _OSTATNI, date(2026, 2, 20))
+
+    assert wynik.id == id_a
+    assert wynik.kod_urzedu_skarbowego == "1435"
+
+
+def test_zmiana_po_okresie_a_przed_wytworzeniem_uzywa_nowego(conn):
+    """Art. 18a: przeprowadzka PO zakończeniu okresu, a PRZED
+    wygenerowaniem dokumentu za ten okres, nadpisuje urząd na bieżący."""
+    _zapisz(conn, obowiazuje_od=_PIERWSZY, kod_urzedu_skarbowego="1435")
+    id_b = profil.zaplanuj_zmiane(
+        conn,
+        obowiazuje_od=date(2026, 2, 10),  # PO zakończeniu stycznia
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="9999",
+        nazwa_urzedu="Urząd Skarbowy Nowy",
+        adres_urzedu="ul. Nowa 1",
+    )
+
+    wynik = profil.obowiazujacy_dla_okresu(conn, _PIERWSZY, _OSTATNI, date(2026, 2, 20))
+
+    assert wynik.id == id_b
+    assert wynik.kod_urzedu_skarbowego == "9999"
+
+
+def test_dwie_zmiany_po_obu_stronach_granicy_zwraca_najnowsza(conn):
+    """Test rozstrzygający: odróżnia regułę dwupoziomową od obu jej
+    uproszczeń. "Zawsze pierwszy dzień okresu" zwróciłby A. "Zawsze dzień
+    wytworzenia" zgadłby C przypadkiem, ale z niewłaściwego powodu (nie
+    sprawdzając, KIEDY zaszła zmiana) — dopiero profil B, gdyby reguła była
+    "czy cokolwiek się zmieniło w trakcie okresu", pokazałby różnicę: B
+    zaczyna się W TRAKCIE okresu (art. 18, nieistotne), C zaczyna się PO
+    okresie (art. 18a, rozstrzygające)."""
+    id_a = _zapisz(conn, obowiazuje_od=_PIERWSZY, kod_urzedu_skarbowego="1111")
+    profil.zaplanuj_zmiane(
+        conn,
+        obowiazuje_od=date(2026, 1, 15),  # W TRAKCIE stycznia — B
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="2222",
+        nazwa_urzedu="Urząd B",
+        adres_urzedu="ul. B 1",
+    )
+    id_c = profil.zaplanuj_zmiane(
+        conn,
+        obowiazuje_od=date(2026, 2, 10),  # PO zakończeniu stycznia — C
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="3333",
+        nazwa_urzedu="Urząd C",
+        adres_urzedu="ul. C 1",
+    )
+
+    wynik = profil.obowiazujacy_dla_okresu(conn, _PIERWSZY, _OSTATNI, date(2026, 2, 20))
+
+    assert wynik.id == id_c
+    assert wynik.id != id_a
+    assert wynik.kod_urzedu_skarbowego == "3333"
+
+
+def test_brak_profilu_na_pierwszy_dzien_okresu_rzuca(conn):
+    _zapisz(conn, obowiazuje_od=date(2026, 3, 1), kod_urzedu_skarbowego="1435")
+
+    with pytest.raises(profil.BrakProfiluError):
+        profil.obowiazujacy_dla_okresu(conn, _PIERWSZY, _OSTATNI, date(2026, 2, 20))
+
+
+def test_brak_profilu_na_dzien_wytworzenia_rzuca(conn):
+    _zapisz(
+        conn,
+        obowiazuje_od=_PIERWSZY,
+        obowiazuje_do=date(2026, 1, 31),
+        kod_urzedu_skarbowego="1435",
+    )
+    # Profil zamknięty 2026-01-31, nic nie obejmuje dnia wytworzenia.
+
+    with pytest.raises(profil.BrakProfiluError):
+        profil.obowiazujacy_dla_okresu(conn, _PIERWSZY, _OSTATNI, date(2026, 2, 20))
+
+
+# --- Pierwszeństwo profilu nad `Konfiguracja` ---
+
+
+def test_status_vat_biezacy_profil_wygrywa_nad_config(tmp_path, conn):
+    # "zwolniony" to trzecia wartość, której `config.toml`/`Konfiguracja`
+    # w ogóle nie umie wyrazić — dowód, że to NAPRAWDĘ profil odpowiada,
+    # nie przypadkowa zgodność dwóch dwuwartościowych pól.
+    _zapisz(conn, status_vat="zwolniony")
+    cfg = _cfg(tmp_path, status_vat="czynny")
+
+    assert profil.status_vat_biezacy(cfg, conn, date(2026, 6, 1)) == "zwolniony"
+
+
+def test_status_vat_biezacy_spada_na_config_gdy_brak_profilu(tmp_path, conn):
+    cfg = _cfg(tmp_path, status_vat="czynny")
+
+    assert profil.status_vat_biezacy(cfg, conn, date(2026, 6, 1)) == "czynny"
+
+
+def test_kod_urzedu_dla_okresu_profil_wygrywa_nad_config(tmp_path, conn):
+    _zapisz(conn, kod_urzedu_skarbowego="9999")
+    cfg = _cfg(tmp_path, kod_urzedu="1435")
+
+    wynik = profil.kod_urzedu_dla_okresu(
+        cfg, conn, pierwszy_dzien_okresu=_PIERWSZY, ostatni_dzien_okresu=_OSTATNI,
+        data_wytworzenia=date(2026, 2, 20),
+    )
+
+    assert wynik == "9999"
+
+
+def test_kod_urzedu_dla_okresu_spada_na_config_gdy_brak_profilu(tmp_path, conn):
+    cfg = _cfg(tmp_path, kod_urzedu="1435")
+
+    wynik = profil.kod_urzedu_dla_okresu(
+        cfg, conn, pierwszy_dzien_okresu=_PIERWSZY, ostatni_dzien_okresu=_OSTATNI,
+        data_wytworzenia=date(2026, 2, 20),
+    )
+
+    assert wynik == "1435"
+
+
+def test_kod_urzedu_dla_okresu_config_pusty_i_brak_profilu_rzuca_konfiguracjaerror(tmp_path, conn):
+    """Zachowanie sprzed zachowane: profil nieosiągalny + config.toml
+    puste = czytelny wyjątek, nigdy cichy pusty string."""
+    cfg = _cfg(tmp_path, kod_urzedu="")
+
+    with pytest.raises(KonfiguracjaError):
+        profil.kod_urzedu_dla_okresu(
+            cfg, conn, pierwszy_dzien_okresu=_PIERWSZY, ostatni_dzien_okresu=_OSTATNI,
+            data_wytworzenia=date(2026, 2, 20),
+        )

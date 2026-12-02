@@ -1,0 +1,9 @@
+{% extends "baza.html" %}
+{% block tytul %}Baza niedostępna{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
+{% block tresc %}
+<section class="karta-auth" aria-labelledby="naglowek-blad">
+  <h2 id="naglowek-blad">Baza niedostępna</h2>
+  <p class="komunikat komunikat-blad" role="alert">{{ blad }}</p>
+</section>
+{% endblock %}

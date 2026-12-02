@@ -1,0 +1,156 @@
+# jpk
+
+Generatory JPK (`jpk.v7m` — `jpk.pkpir` — `jpk.st` —
+), klient e-bramki (`jpk.bramka`), uzgodnienie KPIR<->JPK
+(`jpk.uzgodnienie`). Czysty konsument: czyta
+`rejestr_vat`/`kpir`/`kontrahenci` (ten ostatni — patrz
+niżej), nigdy nie księguje ani nie zapisuje do cudzych tabel.
+
+## JPK_PKPIR(3) — `jpk.pkpir`
+
+Ten sam wzorzec co `jpk.v7m`: `buduj_xml()` (czysta funkcja, bez sieci,
+`data_wytworzenia` wstrzykiwana) i `generuj()` (orkiestracja pełna: zbiera
+z `kpir_wpis` + `kpir.zamkniecie_roku`, buduje XML, waliduje wobec
+`eliczydlo/core/schematy_xsd/JPK_PKPiR(3).xsd`, zapisuje do `20_BIEZACE/{rok}/jpk/`).
+
+**Sieć nie jest potrzebna do niczego w tym module.** `JPK_PKPiR(3).xsd`
+faktycznie deklaruje importy podschematów (`etd:DefinicjeTypy`,
+`kus:KodyUrzedowSkarbowych`) adresami `http://crd.gov.pl/...`, ale
+`core.xsd.WalidatorXSD` rozwiązuje te adresy lokalnie — podschematy leżą
+w `eliczydlo/core/schematy_xsd/` obok schemy głównej (patrz
+`eliczydlo/core/schematy_xsd/README.md`, sekcja o `uri_mapper`). Testy walidujące wobec realnej schemy
+nie wymagają sieci i nie noszą markera `@pytest.mark.siec_test`, bo walidacja wobec urzędowej schemy ma się dziać przy
+każdym `pytest -q`, a nie tylko wtedy, gdy ktoś o niej pamięta.
+
+**Uwaga merytoryczna**: numeracja kolumn `K_xx` w tej wersji schemy
+to STARA numeracja 17-kolumnowa (schema z 2024-10-30, sprzed wejścia w
+życie Dz.U. 2025 poz. 1299 od 01.01.2026), różna od nowej 19-kolumnowej
+numeracji, której używa `kpir.kolumny`/`kpir_wpis` w tym programie.
+Dodatkowo pola `K_3A` (nr dowodu), `K_5A`/`K_5B` (kontrahent: nazwa,
+adres) są w schemie WYMAGANE (brak `minOccurs="0"`), mimo że model KPIR
+zostawia odpowiadające
+kolumny puste dla wpisów z kontrahentem identyfikowanym przez NIP.
+`K_3A`/`K_5A` dostają uczciwy fallback na realne dane z księgi
+(`_nr_dowodu`, `_kontrahent_nazwa` w `pkpir.py`).
+
+`K_5B` (adres) NIE dostaje żadnej wartości zastępczej — decyzja
+`zbierz` ustala
+K_5B (`_ustal_adres`) z dwóch źródeł zależnie od tego, czy wiersz ma
+kontrahenta (kolumna 5 = NIP): Z kontrahentem — adres z
+`kontrahenci.cache` (nowa zależność `jpk -> kontrahenci`, wyłącznie do
+odczytu; cache zasilany przez CLI `kontrahenci sprawdz {nip}`), brak
+wpisu w cache = odmowa (`BrakAdresuKontrahentaError`, treść wskazuje
+NIP i komendę do uzupełnienia). BEZ kontrahenta (remanent, odpis
+amortyzacyjny, koszty B+R) — adres własnej firmy z `config.toml [firma]
+adres` (`Konfiguracja.firma_adres`), puste pole = `KonfiguracjaError`.
+Model KPIR (`kpir_wpis`) sam w sobie nie jest zmieniany — adres istnieje
+wyłącznie w pamięci, na poziomie generowania XML.
+
+## JPK_ST(1) — `jpk.st`
+
+Ewidencja środków trwałych i WNiP. Ten sam wzorzec co `jpk.pkpir`
+(`buduj_xml()` czysta, `data_wytworzenia` wstrzykiwana, `generuj()`
+waliduje wobec `eliczydlo/core/schematy_xsd/JPK_ST(1)_v1-2.xsd` i zapisuje do
+`20_BIEZACE/{rok}/jpk/`). Schema importuje dokładnie te same dwie schemy
+pomocnicze co `JPK_PKPiR(3)`, więc rezolucja offline działała od
+pierwszego uruchomienia — nic nie trzeba było dopobierać.
+
+**Obowiązek ustalony u źródła** (szczegóły i linki:
+`eliczydlo/core/schematy_xsd/README.md`): prowadzenie ewidencji środków trwałych
+programem komputerowym i przesyłanie jej strukturą `JPK_ST(1)` wchodzi
+1 stycznia 2026 r. dla podatników obowiązanych przesyłać JPK_V7M, z
+terminem złożenia równym terminowi zeznania rocznego. `ZnacznikST=2`
+(ewidencja dla PKPiR); wariant `EWP` (`ZnacznikST=1`, ryczałt) nie jest
+obsługiwany.
+
+**Uwaga: schema chce trzech danych, których ewidencja nie miała.**
+`G_2`/`G_3` (data nabycia — INNA niż data przyjęcia do używania z `G_4`),
+`G_6` (sposób nabycia, słownik `TNabycia`: S/D/N/W/F/I) i rozstrzygnięcie
+środek trwały vs WNiP (`xsd:choice` między `G_2` a `G_3`). Migracja 0022
+dodała odpowiednie kolumny do `srodek_trwaly` jako NULL-owalne; środek
+bez tych danych powoduje `BrakDanychSrodkaTrwalegoError` — generator
+ODMAWIA i wskazuje, którego środka to dotyczy oraz jak go uzupełnić
+Ta sama zasada, co przy `K_5B` w
+`jpk.pkpir`: żadnej treści zastępczej w polu deklaracji.
+
+**Pułapka `G_10`:** to `etd:TProcentowy`, czyli wartość W PROCENTACH,
+a `srodek_trwaly.stawka_amortyzacji_roczna` trzyma UŁAMEK (`0.20` = 20%).
+Wpisanie ułamka wprost deklaruje stawkę 0,20% i przechodzi walidację XSD
+bez błędu — osobny test tego pilnuje.
+
+Pola opcjonalne, których program świadomie nie wypełnia: `G_11`, `G_13`,
+`G_16`, `G_17` (aktualizacje wyceny i korekty stawki — program nie zna
+aktualizacji wyceny ani korekt stawki).
+
+Sekwencja `G_18`–`G_20` (wykreślenie z ewidencji: data zbycia, przyczyna,
+numer dokumentu) JEST wypełniana od migracji 0024 — nieaktualne od tego
+momentu twierdzenie, że program nie prowadzi ewidencji zbycia ani
+likwidacji środka trwałego, stało tu dłużej, niż powinno.
+`kpir.srodki_trwale.zbadz_skladnik` zapisuje `data_zbycia`/
+`przyczyna_zbycia`/`dokument_zbycia` w `srodek_trwaly`, a generator
+(`st.py:426-429`) wypełnia nimi trójkę G_18/G_19/G_20 dla środków, które
+mają wypełnione `data_zbycia` — sekwencja jest w schemie „wszystko albo
+nic", więc dla środków bez zbycia jest w XML-u nieobecna, nie pusta.
+Tylko `G_21` (numer KSeF dokumentu zbycia) zostaje pominięty świadomie:
+`srodek_trwaly` nie trzyma numeru KSeF zbycia, tylko odsyłacz do wpisu
+KPiR (`kpir_wpis_zbycia_id`) — dociągnięcie numeru wymagałoby joina przez
+fakturowanie i wysyłki KSeF, poza zakresem tego generatora. Szczegóły i
+uzasadnienie: sekcja „G_18–G_20" w docstringu `jpk/st.py`.
+
+### Polecenia CLI (zarejestrowane w `__main__.py`)
+
+```
+python -m eliczydlo jpk pkpir --rok 2026
+    Generuje JPK_PKPIR(3) za cały rok podatkowy 2026 z tabeli kpir_wpis
+    (wymaga zapisanego remanentu początkowego i końcowego dla roku —
+    kpir.zamkniecie_roku.zapisz_remanent_koncowy). Waliduje wobec XSD,
+    zapisuje do 20_BIEZACE/2026/jpk/JPK_PKPiR_2026.xml. Kod wyjścia != 0
+    i brak zapisanego pliku, jeśli walidacja XSD się nie powiedzie.
+
+python -m eliczydlo jpk pkpir --rok 2026 --podglad
+    Jak wyżej, ale bez zapisu pliku i bez walidacji XSD — tylko wypisuje
+    P_1-P_4 (remanenty, koszty, dochód) na stdout do szybkiego podglądu
+    przed formalnym zamknięciem roku.
+
+python -m eliczydlo jpk st --rok 2026 [--podglad]
+    Generuje JPK_ST(1) — ewidencję środków trwałych i WNiP za rok
+    podatkowy. Do pliku wchodzą środki
+    przyjęte do używania najpóźniej 31.12 danego roku; ewidencja jest
+    narastająca. Odmawia (kod 1), gdy któremuś środkowi brakuje daty
+    nabycia, sposobu nabycia albo rodzaju składnika. `--podglad` nie
+    zapisuje pliku i nie waliduje wobec XSD, ale ZBIERA dane — czyli
+    odpowiada na pytanie, czy czegoś brakuje, zanim przyjdzie termin.
+
+python -m eliczydlo srodki-trwale przyjmij ... [--rodzaj srodek_trwaly|wnip] [--data-nabycia YYYY-MM-DD] [--sposob-nabycia S|D|N|W|F|I] [--dokument OT/1/2026]
+    Cztery ostatnie opcje to dane wymagane przez JPK_ST (poza
+    --dokument, który jest w schemie opcjonalny). Bez nich przyjęcie
+    NADAL SIĘ UDA — sprzęt trzeba dać się przyjąć i amortyzować, gdy
+    dokument nabycia jest jeszcze w drodze — ale polecenie od razu
+    wypisze, czego zabraknie w deklaracji.
+
+python -m eliczydlo srodki-trwale uzupelnij --id 1 --rok-eksportu 2026 [--rodzaj ...] [--data-nabycia ...] [--sposob-nabycia ...] [--dokument ...]
+    Uzupełnia te dane dla środka już przyjętego (środki sprzed migracji
+    0022 mają je puste). Zmienia wyłącznie podane pola; każda zmiana
+    idzie do dziennika ze stanem przed i po. Nie da się tym poleceniem
+    ruszyć wartości początkowej, stawki ani daty przyjęcia — na nich
+    stoją już zaksięgowane odpisy.
+
+python -m eliczydlo kpir zamknij-rok --rok 2026
+    Woła kpir.zamkniecie_roku.zamknij_rok — wymaga uprzedniego zapisania
+    remanentu końcowego (patrz niżej) i zamknięcia WSZYSTKICH miesięcy
+    roku (kpir zamknij-miesiac). Blokuje po fakcie: żadnych dalszych
+    zmian w miesiącach tego roku. Zwraca dochód roczny i sumę kontrolną.
+
+python -m eliczydlo kpir remanent-koncowy --rok 2026 --data 2026-12-31 --wartosc 800.00 [--dokument ŚCIEŻKA]
+    Zapisuje remanent końcowy (spis z natury na 31.12) — wymagany przed
+    kpir zamknij-rok i jpk pkpir. Data musi być dokładnie 31.12 danego
+    roku (art. 24 ust. 2 ustawy o PIT — spis na koniec roku podatkowego).
+
+python -m eliczydlo podatki pit36l --rok 2026
+    Wypisuje (i zapisuje do 20_BIEZACE/2026/podatki/PIT-36L_2026.md)
+    dane do ręcznego przepisania w PIT-36L + PIT/B: dochód roczny po
+    korekcie remanentowej, składka zdrowotna zapłacona, zaliczki
+    zapłacone narastająco, kwota do dopłaty/zwrotu
+    (podatki.pit36l_roczny.wylicz + formatuj_wydruk). Program NIE
+    wysyła zeznania — wyłącznie liczy i formatuje dane do przepisania.
+```

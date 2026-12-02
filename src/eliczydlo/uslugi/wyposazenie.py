@@ -1,0 +1,79 @@
+"""Ewidencja wyposażenia — warstwa usług dla wiersza poleceń.
+
+Model (`eliczydlo.wyposazenie.model`) zna tabelę i walidację. Tutaj
+dochodzi to, czego wymaga każda zmiana stanu w tym programie: koperta
+kontekstu, transakcja i wpis w dzienniku zdarzeń w tej samej transakcji.
+Polecenie `wyposazenie dodaj` i każdy przyszły ekran wołają JEDNĄ funkcję.
+
+Odczyt (`lista`) idzie prosto z modelu i nie zakłada koperty — czytanie
+niczego nie zmienia."""
+
+from __future__ import annotations
+
+import sqlite3
+
+from eliczydlo.core import dziennik
+from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.transakcja import transakcja
+from eliczydlo.uslugi.wejscie import operacja
+from eliczydlo.wyposazenie import model
+from eliczydlo.wyposazenie.model import Wyposazenie, WyposazenieError
+
+__all__ = [
+    "Wyposazenie",
+    "WyposazenieError",
+    "dodaj",
+    "lista",
+]
+
+
+def dodaj(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    data_nabycia: str | None,
+    data_przyjecia: str | None,
+    numer_dowodu_zakupu: str | None,
+    nazwa: str | None,
+    cena_nabycia: str | None,
+    uwagi: str | None = None,
+) -> Wyposazenie:
+    """Dopisuje pozycję do ewidencji wyposażenia i zwraca ją z nadaną
+    liczbą porządkową.
+
+    Brak któregokolwiek z pięciu pól obowiązkowych to
+    `WyposazenieError` z nazwą pola i flagą, którą je podać — PRZED
+    jakimkolwiek zapisem, więc po odmowie nie zostaje ani wiersz, ani
+    wpis dziennika."""
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            id_wiersza = model.zapisz(
+                conn,
+                data_nabycia=data_nabycia,
+                data_przyjecia=data_przyjecia,
+                numer_dowodu_zakupu=numer_dowodu_zakupu,
+                nazwa=nazwa,
+                cena_nabycia=cena_nabycia,
+                uwagi=uwagi,
+            )
+            pozycja = next(p for p in model.lista(conn) if p.id == id_wiersza)
+            dziennik.zapisz(
+                conn,
+                "wyposazenie_dodane",
+                "wyposazenie",
+                dane_po={
+                    "lp": pozycja.lp,
+                    "data_nabycia": pozycja.data_nabycia,
+                    "data_przyjecia": pozycja.data_przyjecia,
+                    "numer_dowodu_zakupu": pozycja.numer_dowodu_zakupu,
+                    "nazwa": pozycja.nazwa,
+                    "cena_nabycia": pozycja.cena_nabycia,
+                },
+                encja_id=id_wiersza,
+            )
+            return pozycja
+
+
+def lista(conn: sqlite3.Connection) -> tuple[Wyposazenie, ...]:
+    """Ewidencja wyposażenia w kolejności liczby porządkowej."""
+    return model.lista(conn)

@@ -1,0 +1,500 @@
+"""Ekran „Podatki i deklaracje > Podatek CIT".
+`QT_QPA_PLATFORM=offscreen` domyślnie
+w `conftest.py`.
+
+Dwa kryteria odbioru:
+1. Kliknięcie „Policz zaliczkę" woła `uslugi.cit.zaliczka` — podwójny
+   `polecenia`-spy: pierwszy owija `polecenia.policz_zaliczke_cit` (dowód,
+   że ekran woła WŁAŚNIE ten adapter), drugi podmienia
+   `uslugi.cit.zaliczka` (dowód, że adapter faktycznie woła usługę, a nie
+   liczy sam) — a ekran (`screens/cit.py`) NIE importuje `decimal` (test
+   lokalny niżej ORAZ reguła 3 w `test_architektura.py`).
+2. Budowa okna dla `rodzaj_ksiegi = "kpir"` NIE tworzy `EkranCit` — pięć
+   asercji zupełności nawigacji w `OknoGlowne.__init__` (ok. :694-738)
+   pilnuje, żeby pozycja i zbudowany ekran nigdy się nie rozjechały.
+
+MUTACJA-DOWOD — dwa cele, każdy do zmierzenia (mutacja, bieg czerwony,
+cofnięcie, bieg zielony):
+  1. Dopisanie `from decimal import Decimal` do `screens/cit.py` —
+     czerwieni `test_ekran_nie_importuje_decimal` w tym pliku ORAZ
+     `test_regula_3_gui_nie_importuje_decimal_ani_stawek_podatkowych` w
+     `test_architektura.py`.
+  2. `okno_glowne.OknoGlowne.__init__` — `EkranCit(cfg, watek)` budowany
+     bezwarunkowo (bez `if ksiegi_handlowe`) — czerwieni asercję „okno
+     zbudowało ekrany spoza nawigacji" przy budowie okna JDG w
+     `test_okno_jdg_nie_buduje_ekranu_cit`.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
+pytestmark = pytest.mark.gui
+
+import ast
+import inspect
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from eliczydlo.core import db
+from eliczydlo.gui import polecenia
+from eliczydlo.gui.okno_glowne import OknoGlowne
+from eliczydlo.gui.screens import cit as cit_modul
+from eliczydlo.gui.screens.cit import EkranCit
+from eliczydlo.gui.stan_aplikacji import StanAplikacji
+from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from tests.conftest import kontekst_testowy
+
+
+# --- reguła architektury, zmierzona lokalnie na tym jednym pliku -------
+
+
+def test_ekran_nie_importuje_decimal():
+    """Kontrakt ekranu:
+    stawka, dochód i kwoty przychodzą już sformatowane napisami z
+    `gui.polecenia`, ekran tylko je pokazuje. Import `decimal` tutaj
+    byłby dowodem, że ekran zaczął liczyć sam."""
+    sciezka = Path(inspect.getfile(EkranCit))
+    drzewo = ast.parse(sciezka.read_text(encoding="utf-8"), filename=str(sciezka))
+    naruszenia = []
+    for node in ast.walk(drzewo):
+        if isinstance(node, ast.Import):
+            naruszenia.extend(
+                a.name for a in node.names if a.name.startswith("decimal")
+            )
+        elif isinstance(node, ast.ImportFrom) and node.module == "decimal":
+            naruszenia.append("decimal")
+    assert not naruszenia, f"{sciezka} importuje decimal: {naruszenia}"
+
+
+# --- budowa okna: fixture dwóch podmiotów istnieje już w conftest -----
+
+
+def _okno(qtbot, pomost_zadan, wynik) -> tuple[OknoGlowne, WatekBazy]:
+    from eliczydlo.core import config as core_config
+
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    watek = WatekBazy(cfg, cfg.sciezka("baza_danych"))
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    stan = StanAplikacji(rok_domyslny=2027, srodowisko_domyslne="test")
+    okno = OknoGlowne(cfg, watek, stan)
+    qtbot.addWidget(okno)
+    return okno, watek
+
+
+def _etykiety(okno: OknoGlowne) -> list[str]:
+    return [okno._nawigacja.item(i).text() for i in range(okno._nawigacja.count())]
+
+
+def _otworz_okres(sciezka_bazy: Path, nip: str) -> None:
+    """Jeden okres obrotowy 2027 — bez niego adaptery zaliczki i
+    zestawienia rocznego odmawiają (`_okres_ostatni` zwraca `None`)."""
+    conn = db.polacz(sciezka_bazy)
+    try:
+        uslugi_ksiegi.otworz_okres_obrotowy(
+            conn,
+            kontekst=kontekst_testowy(reason="test ekranu CIT", nip=nip),
+            nazwa="2027",
+            data_od=date(2027, 1, 1),
+            data_do=date(2027, 12, 31),
+        )
+    finally:
+        conn.close()
+
+
+# --- zupełność nawigacji: ekran istnieje TYLKO dla ksiąg handlowych ----
+
+
+def test_okno_jdg_nie_buduje_ekranu_cit(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
+    """Świeża JDG nie ma pozycji „Podatek CIT" i okno w ogóle nie
+    zbudowało dla niej tego ekranu — asercje zupełności nawigacji w
+    `OknoGlowne.__init__` (ok. :694-738) przechodzą milcząco, ten test
+    mierzy ich SKUTEK."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.jdg)
+    try:
+        assert okno._ekran_cit is None
+        assert "cit" not in okno._numer_ekranu
+        assert "Podatek CIT" not in _etykiety(okno)
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_okno_spolki_buduje_i_pokazuje_ekran_cit(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
+    """Odwrotna strona tej samej reguły: spółka MA pozycję i ekran, i
+    ekran jest osiągalny przez stos widoków pod swoim kluczem."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        assert isinstance(okno._ekran_cit, EkranCit)
+        assert "Podatek CIT" in _etykiety(okno)
+        okno._stos_ekranow.setCurrentIndex(okno._numer_ekranu["cit"])
+        assert isinstance(okno._stos_ekranow.currentWidget(), EkranCit)
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+# --- profil: brak kartoteki mówi, co zrobić, nie pustą ramkę -----------
+
+
+def test_profil_pusty_mowi_co_zrobic(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
+    dwa = dwa_podmioty_jdg_i_spolka
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+        # `odswiez_profil` wysyła DWA polecenia (profil + historia) do
+        # jednej, kolejkowanej FIFO obsługi wątku bazy — `cit_historia`
+        # jest zlecone jako drugie, więc jego odpowiedź gwarantuje, że
+        # odpowiedź `cit_profil` już przyszła.
+        with qtbot.waitSignal(
+            pomost_zadan.wynik_gotowy,
+            timeout=10000,
+            check_params_cb=lambda id_p, _w: id_p == "cit_historia",
+        ):
+            ekran.odswiez_profil()
+
+        assert ekran._stos_profil.currentWidget() is ekran._pusty_profil
+        assert "cit profil ustal" in ekran._pusty_profil.opis()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_roznice_bez_okresu_mowi_co_zrobic(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
+    dwa = dwa_podmioty_jdg_i_spolka
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+        # Po identyfikatorze: okno w konstruktorze zleca własne zadania
+        # startowe, a gołe `waitSignal` puszcza na pierwszym z nich.
+        with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_ROZNICE, timeout=10000):
+            ekran.odswiez_roznice()
+
+        assert ekran._stos_roznice.currentWidget() is ekran._pusty_roznice
+        assert "ksiegi okres otworz" in ekran._pusty_roznice.opis()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+# --- mutacja: klik "Policz zaliczkę" dochodzi do uslugi.cit.zaliczka -
+
+
+def test_klikniecie_policz_zaliczke_wola_usluge_cit(
+    qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch
+):
+    """Kryterium odbioru, punkt 1 z docstringu modułu: podwójny
+    `polecenia`-spy dowodzi, że przycisk woła NAZWANY adapter, a adapter
+    faktycznie woła `uslugi.cit.zaliczka` — nie liczy zaliczki sam."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+
+        wolania_adaptera: list[str] = []
+        oryginalny_adapter = polecenia.policz_zaliczke_cit
+
+        def _spy_adapter(cfg, conn, *, kontekst, miesiac):
+            wolania_adaptera.append(miesiac)
+            return oryginalny_adapter(cfg, conn, kontekst=kontekst, miesiac=miesiac)
+
+        monkeypatch.setattr(polecenia, "policz_zaliczke_cit", _spy_adapter)
+
+        wolania_uslugi: list[tuple[int, str]] = []
+        falszywy_dochod = SimpleNamespace(
+            wynik_rachunkowy=Decimal("0.00"),
+            suma_korekt=Decimal("0.00"),
+            dochod=Decimal("0.00"),
+        )
+        falszywa_zaliczka = SimpleNamespace(
+            miesiac="2027-01",
+            dochod=falszywy_dochod,
+            stawka=Decimal("0.19"),
+            status_podatnika="pozostaly",
+            podatek_narastajaco=Decimal("0.00"),
+            zaplacono=Decimal("0.00"),
+            do_zaplaty=Decimal("0.00"),
+            podstawa=Decimal("0.00"),
+            wersja_regul="v-test",
+        )
+
+        def _spy_usluga(conn, *, okres_id, miesiac):
+            wolania_uslugi.append((okres_id, miesiac))
+            return falszywa_zaliczka
+
+        monkeypatch.setattr(polecenia.uslugi_cit, "zaliczka", _spy_usluga)
+
+        ekran._pole_miesiac.setText("2027-01")
+        assert ekran._przycisk_zaliczka.isEnabled()
+
+        with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_ZALICZKA, timeout=10000):
+            ekran._przycisk_zaliczka.click()
+
+        assert wolania_adaptera == ["2027-01"]
+        assert len(wolania_uslugi) == 1
+        assert wolania_uslugi[0][1] == "2027-01"
+        assert ekran._panel_zaliczka.liczba_wierszy() > 0
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+# --- okres obrotowy: rozwiązywany Z MIESIĄCA, nie „ostatni otwarty" ----
+#
+
+
+def _otworz_drugi_okres(sciezka_bazy: Path, nip: str) -> None:
+    """Drugi okres obrotowy (2028) — późniejszy niż 2027, więc to on
+    jest „ostatni" w rozumieniu dawnego `_okres_ostatni`."""
+    conn = db.polacz(sciezka_bazy)
+    try:
+        uslugi_ksiegi.otworz_okres_obrotowy(
+            conn,
+            kontekst=kontekst_testowy(reason="drugi okres", nip=nip),
+            nazwa="2028",
+            data_od=date(2028, 1, 1),
+            data_do=date(2028, 12, 31),
+        )
+    finally:
+        conn.close()
+
+
+def test_zaliczka_bierze_okres_miesiaca_a_nie_ostatni(
+    dwa_podmioty_jdg_i_spolka, monkeypatch
+):
+    """Adapter `policz_zaliczke_cit` rozwiązuje okres obrotowy Z
+    MIESIĄCA, tak jak robi to `uslugi.rozliczenie`.
+
+    Przy DWÓCH okresach dawny `_okres_ostatni` (`max` po `data_od`)
+    zwracał 2028 także dla miesiąca roku 2027 — zaliczka szła do urzędu
+    policzona w cudzym roku podatkowym. Test mierzy `okres_id` przekazany
+    do `uslugi.cit.zaliczka`, bo to jedyne miejsce, w którym ta pomyłka
+    jest widoczna.
+
+    MUTACJA-DOWOD: przywróć `okres = _okres_ostatni(conn)` w
+    `gui/polecenia.py::policz_zaliczke_cit` — `okres_id` przestaje być
+    identyfikatorem okresu 2027 i asercja czerwienieje."""
+    from eliczydlo.core import config as core_config
+
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    _otworz_drugi_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+
+    cfg = core_config.wczytaj(sciezka_config=dwa.spolka.plik_config)
+    conn = db.polacz(dwa.spolka.sciezka_bazy)
+    try:
+        okresy = {o.nazwa: o.id for o in uslugi_ksiegi.okresy(conn)}
+        assert set(okresy) == {"2027", "2028"}
+
+        wolania: list[int] = []
+
+        def _spy_usluga(conn_, *, okres_id, miesiac):
+            wolania.append(okres_id)
+            return SimpleNamespace(
+                miesiac=miesiac,
+                dochod=SimpleNamespace(
+                    wynik_rachunkowy=Decimal("0.00"),
+                    suma_korekt=Decimal("0.00"),
+                    dochod=Decimal("0.00"),
+                ),
+                stawka=Decimal("0.09"),
+                status_podatnika="maly",
+                podatek_narastajaco=Decimal("0.00"),
+                zaplacono=Decimal("0.00"),
+                do_zaplaty=Decimal("0.00"),
+                podstawa=Decimal("0.00"),
+                wersja_regul="v-test",
+            )
+
+        monkeypatch.setattr(polecenia.uslugi_cit, "zaliczka", _spy_usluga)
+
+        polecenia.policz_zaliczke_cit(
+            cfg, conn, kontekst=kontekst_testowy("zaliczka 2027"), miesiac="2027-05"
+        )
+        polecenia.policz_zaliczke_cit(
+            cfg, conn, kontekst=kontekst_testowy("zaliczka 2028"), miesiac="2028-05"
+        )
+
+        assert wolania == [okresy["2027"], okresy["2028"]]
+    finally:
+        conn.close()
+
+
+def test_zaliczka_za_miesiac_poza_okresami_odmawia_z_powodem(
+    dwa_podmioty_jdg_i_spolka,
+):
+    """Miesiąc spoza wszystkich okresów to ODMOWA ze zdaniem naprawczym,
+    nigdy podstawienie okresu najbliższego (reguła 5)."""
+    from eliczydlo.core import config as core_config
+
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+
+    cfg = core_config.wczytaj(sciezka_config=dwa.spolka.plik_config)
+    conn = db.polacz(dwa.spolka.sciezka_bazy)
+    try:
+        with pytest.raises(RuntimeError) as blad:
+            polecenia.policz_zaliczke_cit(
+                cfg,
+                conn,
+                kontekst=kontekst_testowy("zaliczka poza okresem"),
+                miesiac="2030-05",
+            )
+    finally:
+        conn.close()
+
+    assert "2030-05" in str(blad.value)
+    assert "ksiegi okres otworz" in str(blad.value)
+
+
+# --- zestawienie roczne: lista okresów BEZ wartości początkowej --------
+
+
+def _ustal_kartoteke(sciezka_bazy: Path, nip: str) -> None:
+    """Kartoteka podatkowa spółki — bez niej `uslugi.cit.ewidencja_roczna`
+    odmawia, bo nie wiadomo, czy stawka to 9% czy 19%."""
+    from eliczydlo.uslugi import cit as uslugi_cit
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        uslugi_cit.ustal_profil(
+            conn,
+            kontekst=kontekst_testowy(reason="kartoteka CIT", nip=nip),
+            obowiazuje_od=date(2027, 1, 1),
+            status_podatnika="maly",
+            czestotliwosc_zaliczek="miesieczna",
+            podstawa="przychód 2026 poniżej limitu — protokół ZW nr 1/2027",
+        )
+    finally:
+        conn.close()
+
+
+def test_zestawienie_roczne_czeka_na_wybor_okresu(
+    qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan
+):
+    """Kryterium odbioru: rok podatkowy CIT-8
+    wybiera właściciel, nie okno.
+
+    Lista startuje na pozycji „— wybierz okres obrotowy —" z `userData`
+    `None`, przycisk jest wyłączony, a po wyborze adapter dostaje
+    DOKŁADNIE ten `okres_id`, który stoi na liście.
+
+    MUTACJA-DOWOD: przywróć `okres = _okres_ostatni(conn)` w
+    `gui/polecenia.py::pobierz_ewidencje_roczna_cit` i usuń parametr
+    `okres_id` — wywołanie z ekranu kończy się `TypeError`, a wcześniej
+    czerwienieje asercja o wyłączonym przycisku, jeśli usunie się samą
+    listę."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    _otworz_drugi_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    _ustal_kartoteke(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+
+        # Stan początkowy: jedna pozycja (pusta), przycisk wyłączony.
+        assert ekran._lista_okresow.count() == 1
+        assert ekran._lista_okresow.currentData() is None
+        assert not ekran._przycisk_roczne.isEnabled()
+
+        with qtbot.waitSignal(
+            pomost_zadan.wynik_gotowy,
+            timeout=10000,
+            check_params_cb=lambda id_p, _w: id_p == "cit_okresy",
+        ):
+            ekran.odswiez_okresy()
+
+        assert ekran._lista_okresow.count() == 3
+        # Wciąż nikt nie wybrał — lista nie ustawia się sama na żaden
+        # okres, więc przycisk nadal jest wyłączony.
+        assert ekran._lista_okresow.currentIndex() == 0
+        assert ekran._lista_okresow.currentData() is None
+        assert not ekran._przycisk_roczne.isEnabled()
+
+        # Najnowszy okres stoi na górze listy, ale jako POZYCJA, nie jako
+        # wartość początkowa.
+        assert "2028" in ekran._lista_okresow.itemText(1)
+        assert "2027" in ekran._lista_okresow.itemText(2)
+
+        ekran._lista_okresow.setCurrentIndex(2)
+        okres_id = ekran._lista_okresow.currentData()
+        assert isinstance(okres_id, int)
+        assert ekran._przycisk_roczne.isEnabled()
+
+        with qtbot.waitSignal(
+            pomost_zadan.wynik_gotowy,
+            timeout=10000,
+            check_params_cb=lambda id_p, _w: id_p == "cit_roczne",
+        ) as blok:
+            ekran._przycisk_roczne.click()
+
+        _id, dane = blok.args
+        assert dane.okres_nazwa == "2027", (
+            "zestawienie ma dotyczyć okresu WYBRANEGO, nie ostatniego"
+        )
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_brak_kartoteki_wyszarza_akcje_zaliczki_z_powodem(
+    qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan
+):
+    """ spółka bez kartoteki podatkowej dostaje
+    ZDANIE z dosłownym poleceniem naprawczym, nie wyjątek po kliknięciu.
+
+    Kartoteki ta spółka nie ma (fixture jej nie zakłada), więc po
+    odczycie profilu obie akcje zakładki „Zaliczka" są wyłączone, a
+    powód stoi w podpowiedzi i w widocznej etykiecie.
+
+    MUTACJA-DOWOD: usuń `self._profil_obecny = dane is not None` z
+    `_pokaz_profil` — przyciski zostają włączone i test czerwienieje."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+        # `isHidden`, nie `isVisibleTo`: etykieta siedzi w zakładce
+        # „Zaliczka", a niebieżąca strona `QTabWidget` jest ukryta jako
+        # całość — `isVisibleTo` mierzyłoby wtedy stan ZAKŁADKI, nie
+        # własną flagę widoczności etykiety.
+        assert ekran._etykieta_brak_profilu.isHidden()
+
+        with qtbot.waitSignal(
+            pomost_zadan.wynik_gotowy,
+            timeout=10000,
+            check_params_cb=lambda id_p, _w: id_p == "cit_historia",
+        ):
+            ekran.odswiez_profil()
+
+        assert ekran._profil_obecny is False
+        assert not ekran._etykieta_brak_profilu.isHidden()
+        assert "cit profil ustal" in ekran._etykieta_brak_profilu.text()
+
+        ekran._pole_miesiac.setText("2027-01")
+        assert not ekran._przycisk_zaliczka.isEnabled()
+        assert "cit profil ustal" in ekran._przycisk_zaliczka.toolTip()
+        assert not ekran._przycisk_roczne.isEnabled()
+        assert "cit profil ustal" in ekran._przycisk_roczne.toolTip()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()

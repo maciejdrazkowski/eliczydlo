@@ -1,0 +1,35 @@
+/* Tabela z wierszami rozwijanymi (bank: pozycje wyciągu, KPiR: szczegóły wpisu).
+   Każdy wpis to osobny <tbody class="wiersz-rozwijany">: wiersz danych + wiersz „szczegoly-wiersza”.
+   Przełącznik to <details class="przelacznik-wiersza"> bez treści w ostatniej komórce wiersza danych;
+   wiersz szczegółów pokazuje się, gdy jest otwarty (:has). Bez :has szczegóły są zawsze widoczne.
+   CSP: bez stylów inline. */
+table.tabela-rozwijana tbody.wiersz-rozwijany { border-bottom: 1px solid var(--ramka); }
+table.tabela-rozwijana tbody.wiersz-rozwijany:last-child { border-bottom: 0; }
+table.tabela-rozwijana tbody.wiersz-rozwijany > tr:first-child > td { border-bottom: 0; }
+table.tabela-rozwijana tbody.wiersz-rozwijany:hover > tr > td { background: var(--powierzchnia-2); }
+table.tabela-rozwijana td.kolumna-akcji { text-align: right; white-space: nowrap; }
+table.tabela-rozwijana td:first-child { white-space: nowrap; }
+
+details.przelacznik-wiersza { margin: 0; }
+details.przelacznik-wiersza > summary {
+  display: inline-flex; align-items: center; min-height: 32px; padding: 3px var(--o3);
+  border: 1px solid var(--ramka-mocna); border-radius: var(--r2); background: var(--powierzchnia);
+  color: var(--tekst); font-weight: 600; font-size: var(--t-m); cursor: pointer; list-style: none;
+}
+details.przelacznik-wiersza > summary::-webkit-details-marker { display: none; }
+details.przelacznik-wiersza > summary:hover { background: var(--powierzchnia-2); border-color: var(--tekst-3); }
+details.przelacznik-wiersza[open] > summary { background: var(--akcent-tlo); color: var(--akcent-tekst); border-color: var(--akcent); }
+
+table.tabela-rozwijana tr.szczegoly-wiersza { display: none; }
+table.tabela-rozwijana tbody.wiersz-rozwijany:has(details[open]) tr.szczegoly-wiersza { display: table-row; }
+@supports not selector(:has(*)) { table.tabela-rozwijana tr.szczegoly-wiersza { display: table-row; } }
+tr.szczegoly-wiersza > td { white-space: normal; background: var(--powierzchnia-2); }
+
+@media (max-width: 767.98px) {
+  table.tabela-rozwijana tbody.wiersz-rozwijany { display: block; border: 1px solid var(--ramka); border-radius: var(--r2); margin-bottom: var(--o2); background: var(--powierzchnia); padding: var(--o2) var(--o3); }
+  table.tabela-rozwijana tbody.wiersz-rozwijany > tr { border: 0; padding: 0; margin: 0; background: transparent; }
+  table.tabela-rozwijana tbody.wiersz-rozwijany:has(details[open]) tr.szczegoly-wiersza { display: block; }
+  @supports not selector(:has(*)) { table.tabela-rozwijana tr.szczegoly-wiersza { display: block; } }
+  table.tabela-rozwijana td.kolumna-akcji { justify-content: flex-end; }
+  tr.szczegoly-wiersza > td { display: block; background: transparent; }
+}

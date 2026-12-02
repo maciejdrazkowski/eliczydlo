@@ -1,0 +1,75 @@
+"""Jednorazowe tokeny operacji.
+
+Każdy formularz mutujący niesie token wygenerowany przy renderowaniu
+strony. Operacja lokalna rezerwuje go w `web.db` (`konta.magazyn`): drugi
+POST z tym samym tokenem dostaje wynik pierwszego zamiast drugiego
+skutku. Operacja sieciowa przekazuje token do `uslugi.kolejka.zlec`,
+gdzie `UNIQUE(token_operacji)` daje to samo bez `web.db`.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import secrets
+from collections.abc import Callable
+from typing import Any, Literal
+
+from fastapi import HTTPException
+
+from eliczydlo.konta import magazyn
+from eliczydlo.web.formaty import BLAD_PROGRAMU, ODMOWY_DOMENOWE, opis_odmowy
+from eliczydlo.web.ustawienia import UstawieniaWeb
+from eliczydlo.web.zaleznosci import baza_kont
+
+log = logging.getLogger(__name__)
+
+_TOKEN = re.compile(r"[A-Za-z0-9_-]{16,64}")
+
+StanOperacji = Literal["wykonano", "powtorka", "w_toku"]
+
+
+def nowy_token() -> str:
+    return secrets.token_urlsafe(24)
+
+
+def sprawdz_token(token: str) -> str:
+    if not _TOKEN.fullmatch(token):
+        raise HTTPException(status_code=400, detail="Brak albo zły token operacji.")
+    return token
+
+
+def jednorazowo(
+    ust: UstawieniaWeb, operacja: str, token: str, wykonaj: Callable[[], dict[str, Any]]
+) -> tuple[dict[str, Any], StanOperacji]:
+    """Wykonuje operację lokalną najwyżej raz na token.
+
+    Klucz w `web.db` to `operacja:token`, więc token jednej operacji nie
+    zwróci wyniku innej. Odmowa operacji (wyjątek) też jest wynikiem i
+    powtórka dostaje tę samą odmowę. Treść odmowy pokazuje tylko wyjątek
+    domenowy (`ODMOWY_DOMENOWE`); inny wyjątek to „Błąd programu”, a jego
+    ślad trafia do logu."""
+    klucz = f"{operacja}:{sprawdz_token(token)}"
+    with baza_kont(ust) as web:
+        stan = magazyn.zarezerwuj_token(web, klucz)
+    if stan.stan == "zakonczony":
+        assert stan.wynik is not None
+        return stan.wynik, "powtorka"
+    if stan.stan == "w_toku":
+        return (
+            {
+                "blad": "Ta operacja z tego formularza jeszcze trwa albo przerwała się. "
+                "Odśwież stronę i sprawdź jej skutek, zanim spróbujesz ponownie."
+            },
+            "w_toku",
+        )
+    try:
+        wynik = wykonaj()
+    except ODMOWY_DOMENOWE as blad:  # odmowa domeny też jest wynikiem tokenu
+        wynik = {"blad": opis_odmowy(blad)}
+    except Exception:  # noqa: BLE001 — błąd programu też zamyka token, ale bez treści wyjątku na ekranie
+        log.exception("Operacja %s: błąd programu", klucz.partition(":")[0])
+        wynik = {"blad": BLAD_PROGRAMU}
+    with baza_kont(ust) as web:
+        magazyn.zakoncz_token(web, klucz, wynik)
+    return wynik, "wykonano"

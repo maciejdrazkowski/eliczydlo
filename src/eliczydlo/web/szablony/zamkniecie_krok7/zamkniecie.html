@@ -1,0 +1,94 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import tabela, komunikat, potwierdzenie_nieodwracalne, plakietka with context %}
+{% from "rozliczenie/_wspolne.html" import wybor_okresu, kroki_procesu %}
+{% block tytul %}Zamknięcie miesiąca{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/rozliczenie.css') }}"><link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
+{% block podtytul %}<p class="podtytul">Krok 7 z 7 — {{ okres_nazwa }}</p>{% endblock %}
+{% block akcje %}{{ wybor_okresu(okres) }}{% endblock %}
+{% block tresc %}
+{% if kroki %}
+<section aria-labelledby="naglowek-proces">
+  <div class="karta-naglowek"><h2 id="naglowek-proces">Proces miesiąca</h2></div>
+  {{ kroki_procesu(kroki, "7") }}
+</section>
+{% endif %}
+{% if wynik %}
+  {{ komunikat("blad" if wynik.blad else "ok", wynik.tekst) }}
+  {% if wynik.powtorka %}<p class="przytlumiony">To wynik wcześniejszego wysłania tego samego formularza — operacja nie została wykonana drugi raz.</p>{% endif %}
+{% endif %}
+{% if odmowa %}
+<section aria-labelledby="naglowek-odmowa">
+  <div class="karta-naglowek"><h2 id="naglowek-odmowa">Zamknięcie (krok 7 z 7)</h2></div>
+  {{ komunikat("blad", "Błąd odczytu — stan zamknięcia jest nieznany, nie „nic nie blokuje”. " ~ odmowa) }}
+</section>
+{% elif pods %}
+{% if pods.ostrzezenie_regul %}{{ komunikat("uwaga", pods.ostrzezenie_regul) }}{% endif %}
+{% if pods.poza_zakresem %}
+  {{ komunikat("uwaga", "Miesiąc poza zakresem prowadzonej księgi — zamknięcie nie dotyczy tego okresu.") }}
+{% elif pods.pusty %}
+  {{ komunikat("uwaga", "Brak wpisów księgi w " ~ okres ~ " — nie ma czego zamykać.") }}
+{% endif %}
+
+<div class="siatka-2-rowne">
+  <section aria-labelledby="naglowek-lista">
+    <div class="karta-naglowek"><h2 id="naglowek-lista"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#kontrola"/></svg>Lista kontrolna</h2></div>
+    {{ tabela(kolumny_listy, pods.lista, "Brak danych.", "lista-kontrolna") }}
+  </section>
+  <section aria-labelledby="naglowek-kwoty">
+    <div class="karta-naglowek"><h2 id="naglowek-kwoty"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#kalkulator"/></svg>Kwoty miesiąca</h2></div>
+    {{ tabela(kolumny_kwot, pods.kwoty, "Brak danych.", "kwoty-zamkniecia") }}
+    <p class="kwota-duza">Razem: {{ pods.razem }}</p>
+    <p class="przypis">Zasady podatkowe (skrót): {{ pods.wersja_regul }}{% if pods.okres_obrotowy %} · okres obrotowy: {{ pods.okres_obrotowy }}{% endif %}</p>
+  </section>
+</div>
+
+<section aria-labelledby="naglowek-artefakty">
+  <div class="karta-naglowek"><h2 id="naglowek-artefakty"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#paczka"/></svg>Artefakty</h2></div>
+  {% if pods.artefakty %}
+  <ul class="lista-podmiotow">
+    {% for a in pods.artefakty %}
+    <li>
+      <span class="nazwa">{{ a.nazwa }} ({{ a.format }}) — {{ a.stan }}</span>
+      {% if a.pobierz %}
+      <form method="post" action="/zamkniecie/pobierz">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="token_operacji" value="{{ token_pobrania }}-{{ a.indeks }}">
+        <input type="hidden" name="okres" value="{{ okres }}">
+        <input type="hidden" name="indeks" value="{{ a.indeks }}">
+        <button type="submit" class="drugorzedny">Pobierz</button>
+      </form>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="pusty-stan"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#paczka"/></svg>Brak artefaktów.</p>{% endif %}
+</section>
+
+<section aria-labelledby="naglowek-zamkniecie">
+  <div class="karta-naglowek">
+    <h2 id="naglowek-zamkniecie"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#klodka"/></svg>Zamknięcie</h2>
+    {% if pods.zamkniety %}{{ plakietka("ok", "zamknięty") }}{% endif %}
+  </div>
+  {% if pods.zamkniety %}
+    {{ komunikat("ok", okres ~ " zamknięty " ~ pods.zamknieto_ts ~ ". Suma kontrolna: " ~ pods.suma_kontrolna) }}
+  {% elif pods.poza_zakresem %}
+    <p class="przytlumiony">Zamknięcie niedostępne: miesiąc poza zakresem księgi.</p>
+  {% elif not pods.mozna_zamknac %}
+    {{ komunikat("uwaga", pods.powod_odmowy) }}
+  {% else %}
+    {% if ksiegi_handlowe %}
+      {{ potwierdzenie_nieodwracalne("/zamkniecie/zamknij", token, "Domknij miesiąc " ~ okres,
+          ["Zostawia ślad domknięcia miesiąca w dzienniku zdarzeń.",
+           "To NIE jest pieczęć: dekret do tego miesiąca nadal wolno dopisać, bo księgi zamyka się za okres obrotowy."],
+          fraza, "Domknij miesiąc", [("okres", okres)]) }}
+    {% else %}
+      {{ potwierdzenie_nieodwracalne("/zamkniecie/zamknij", token, "Zamknij miesiąc " ~ okres,
+          ["Zamknięcie miesiąca " ~ okres ~ " jest NIEODWRACALNE.",
+           "Pieczętuje treść księgi tego miesiąca i blokuje dalszą edycję jego wpisów. Cofnięcie zamknięcia nie jest przewidziane — poprawka po zamknięciu wymaga storna, nie edycji wpisu.",
+           "Suma kontrolna powstanie dopiero przy zapisie i będzie widoczna na tym ekranie po zamknięciu."],
+          fraza, "Zamknij miesiąc", [("okres", okres)]) }}
+    {% endif %}
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

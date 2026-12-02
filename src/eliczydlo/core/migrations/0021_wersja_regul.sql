@@ -1,0 +1,21 @@
+-- Migracja 0021: czym to było policzone.
+--
+-- Zamknięcie miesiąca zapisuje sumę kontrolną KPiR, czyli odpowiedź na
+-- pytanie „co było w księdze". Nie zapisywało odpowiedzi na drugie
+-- pytanie, które przy kontroli po latach pada tak samo często: „jakimi
+-- stawkami to policzono".
+--
+-- Sama data zamknięcia nie wystarcza. Poprawka kwoty wprowadzona do
+-- programu później zmienia wynik dla tego samego dnia i nie zostawia po
+-- sobie żadnego śladu — a różnica między starą a nową kwotą minimalnej
+-- składki to różnica w podatku.
+--
+-- `wersja_regul` to skrót zestawu reguł obowiązujących w dniu zamknięcia
+-- (`podatki/rejestr_regul.py`). Nie służy do niczego automatycznie: jest
+-- dowodem, po którym widać, że zestaw reguł się zmienił.
+--
+-- Kolumna jest opcjonalna, bo miesiące zamknięte przed tą migracją mają
+-- tu NULL. Zmyślenie im wersji byłoby wpisaniem do księgi czegoś, czego
+-- w chwili zamknięcia nie było.
+
+ALTER TABLE zamkniecie_miesiaca ADD COLUMN wersja_regul TEXT;

@@ -1,0 +1,98 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import komunikat, formularz_operacji, formularz_wgrywania with context %}
+{% from "rozliczenie/_wspolne.html" import wybor_okresu, kroki_procesu, tabela_problemow %}
+{% block tytul %}Bank{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/rozliczenie.css') }}"><link rel="stylesheet" href="{{ statyka('ekrany/tabela_rozwijana.css') }}"><link rel="stylesheet" href="{{ statyka('ekrany/bank.css') }}">{% endblock %}
+{% block podtytul %}<p class="podtytul">Krok 2 z 7 — {{ okres_nazwa }}</p>{% endblock %}
+{% block akcje %}<a class="przycisk" href="#wgraj-wyciag"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plus"/></svg>Wgraj wyciąg MT940</a>{{ wybor_okresu(okres) }}{% endblock %}
+{% block tresc %}
+<section aria-labelledby="naglowek-proces">
+  <div class="karta-naglowek"><h2 id="naglowek-proces">Proces miesiąca</h2></div>
+  {% if odmowa %}
+    {{ komunikat("blad", "Błąd odczytu — stan banku jest nieznany. " ~ odmowa) }}
+  {% elif stan %}
+    {{ kroki_procesu(stan.kroki, "2") }}
+    {% if stan.problemy %}
+      {{ komunikat("uwaga", "Rozwiąż " ~ stan.liczba_problemow ~ " problemów kroku 2 — nie blokują zamknięcia " ~ okres ~ ", ale wpłata bez faktury albo faktura bez wpłaty zostają nierozliczone.") }}
+      {{ tabela_problemow(stan.problemy, "problemy-banku") }}
+    {% else %}
+      {{ komunikat("ok", "Krok 2 nie znalazł nieprawidłowości w " ~ okres ~ ".") }}
+    {% endif %}
+  {% endif %}
+</section>
+
+<section aria-labelledby="naglowek-pozycji">
+  <div class="karta-naglowek">
+    <h2 id="naglowek-pozycji"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#bank"/></svg>Pozycje wyciągu ({{ okres }})</h2>
+    {% if pozycje %}<span class="plakietka plakietka-uwaga" id="liczba-pozycji">{{ liczba_pozycji }} do wyjaśnienia</span>{% else %}<span class="plakietka plakietka-ok" id="liczba-pozycji">wszystko dopasowane</span>{% endif %}
+  </div>
+  {% if pozycje %}
+    <p class="przytlumiony">Wpłata albo wydatek bez dopasowanej faktury. Rozstrzygnij każdą pozycję osobno albo dopasuj automatycznie cały wyciąg.</p>
+    <div class="tabela-przewijana">
+      <table class="tabela tabela-rozwijana" id="pozycje-wyciagu">
+        <thead><tr><th scope="col">Data</th><th scope="col">Opis</th><th scope="col" class="liczba">Kwota</th><th scope="col">Status</th><th scope="col"><span class="wizualnie-ukryty">Działanie</span></th></tr></thead>
+        {% for p in pozycje %}
+        <tbody class="wiersz-rozwijany">
+          <tr>
+            <td data-label="Data">{{ p.data }}</td>
+            <td data-label="Opis">{{ p.opis }}</td>
+            <td data-label="Kwota" class="liczba">{{ p.kwota }}</td>
+            <td data-label="Status"><span class="plakietka plakietka-uwaga">do wyjaśnienia</span></td>
+            <td class="kolumna-akcji"><details class="przelacznik-wiersza"><summary>Rozstrzygnij<span class="wizualnie-ukryty"> pozycję {{ p.data }} {{ p.opis }}</span></summary></details></td>
+          </tr>
+          <tr class="szczegoly-wiersza">
+            <td colspan="5">
+              <form method="post" action="/bank/rozstrzygnij" hx-post="/bank/rozstrzygnij" hx-target="#wynik-pozycji-{{ p.id }}" class="rozstrzygniecie">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <input type="hidden" name="token_operacji" value="{{ p.token }}">
+                <input type="hidden" name="pozycja_id" value="{{ p.id }}">
+                <fieldset class="pole wybor-segmenty">
+                  <legend>Dopasuj pozycję do</legend>
+                  <div class="segmenty-radio">
+                    <label><input type="radio" id="w-sp-{{ p.id }}" name="wybor" value="sprzedaz"><span>Faktury sprzedaży</span></label>
+                    <label><input type="radio" id="w-za-{{ p.id }}" name="wybor" value="zakup"><span>Faktury zakupu</span></label>
+                    <label><input type="radio" id="w-br-{{ p.id }}" name="wybor" value="brak"><span>Brak dopasowania</span></label>
+                  </div>
+                </fieldset>
+                <div class="pole">
+                  <label for="f-{{ p.id }}">Id faktury (nie dotyczy przy braku dopasowania)</label>
+                  <input type="number" id="f-{{ p.id }}" name="faktura_id" min="1" inputmode="numeric">
+                </div>
+                <button type="submit">Rozstrzygnij</button>
+              </form>
+              <p class="przypis">„Brak dopasowania” znaczy: żadna faktura nie pasuje do tej pozycji.</p>
+              <div id="wynik-pozycji-{{ p.id }}" aria-live="polite"></div>
+            </td>
+          </tr>
+        </tbody>
+        {% endfor %}
+      </table>
+    </div>
+  {% else %}
+    <p class="pusty-stan">Wszystkie pozycje wyciągu {{ okres }} są rozliczone.</p>
+  {% endif %}
+</section>
+
+<div class="siatka-2">
+  <section id="wgraj-wyciag" aria-labelledby="naglowek-mt940">
+    <div class="karta-naglowek"><h2 id="naglowek-mt940"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plik"/></svg>Wgraj wyciąg MT940</h2></div>
+    <p class="przytlumiony">Import jest idempotentny: ponowne wgranie tego samego pliku nie dubluje pozycji. Oryginał zostaje w katalogu bieżących dokumentów firmy.</p>
+    {% if wynik_importu %}
+      {{ komunikat("blad" if wynik_importu.blad else "ok", wynik_importu.tekst) }}
+      {% if wynik_importu.powtorka %}<p class="przytlumiony">To wynik wcześniejszego wysłania tego samego formularza — import nie został wykonany drugi raz.</p>{% endif %}
+    {% endif %}
+    {{ formularz_wgrywania("/bank/mt940", token_mt940, "plik", ".mt940,.sta", limit_mt940, "Wgraj wyciąg", [("okres", okres)]) }}
+  </section>
+
+  <section aria-labelledby="naglowek-dopasowania">
+    <div class="karta-naglowek"><h2 id="naglowek-dopasowania"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#kontrola"/></svg>Dopasowanie</h2></div>
+    <p>Dopasowuje płatności do faktur w CAŁYM wyciągu (nie tylko w wybranym miesiącu), jak <code>bank dopasuj</code>.</p>
+    {{ formularz_operacji("/bank/dopasuj", "wynik-dopasowania", token_dopasuj, "Dopasuj automatycznie") }}
+    {% if ksiegi_handlowe %}
+      <h3>Domknięcie rozrachunków</h3>
+      <p>Zamienia dopasowania bankowe na dekrety wpłat i rozliczenia rozrachunków (księgi rachunkowe).</p>
+      {{ formularz_operacji("/bank/domknij-rozrachunki", "wynik-rozrachunkow", token_domknij, "Domknij rozrachunki") }}
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

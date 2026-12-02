@@ -1,0 +1,714 @@
+"""Okna dialogowe ekranu Faktury zakupu (
+wiersz 4: "Pobranie z KSeF na żądanie [...], z datą początkową i
+raportem 'co nowego od ostatniego uruchomienia'. Zaksięgowanie faktury do
+KPIR przez warstwę uslugi").
+
+- `PobierzZKSeFDialog` — zbiera opcjonalną datę początkową PRZED
+  wywołaniem `polecenia.wykonaj_ksef_pull` (wątek roboczy). Data
+  domyślnie WYŁĄCZONA (checkbox) — wyłączona oznacza "użyj punktu
+  ciągłości zapisanego przez poprzedni pull" (`ksef.pull._punkt_startowy`),
+  nie "od początku działalności"; ten dialog niczego nie zgaduje ani nie
+  liczy, tylko przekazuje `None` albo wybraną datę.
+
+- `RaportPullDialog` — "co nowego od ostatniego uruchomienia" (zakres
+  zadania): pokazuje `ksef.pull.WynikPull` gotowy z wątku roboczego
+  (okno dat, liczby nowych/kwarantanna/pominiętych) — nie liczy niczego
+  samodzielnie, tylko układa gotowe pola w widocznych etykietach.
+
+- `ZaksiegujZakupDialog` — zbiera parametry księgowania (miesiąc,
+  kolumna kosztu, prawo do odliczenia VAT, proporcja, środek trwały)
+  PRZED wywołaniem `polecenia.zaksieguj_fakture_zakupu`
+  (`uslugi.kpir.zaksieguj_zakup_i_eksportuj` pod spodem — inwariant
+  eksportu audytowego). Proporcja odliczenia wpisywana jako procent i
+  zamieniana na ułamek WYŁĄCZNIE przez `core.kwoty.parsuj_procent`
+  (domena) — ten dialog sam nie dzieli przez 100.
+
+- `TerminDokonczeniaDekretacjiDialog` — pyta o termin płatności PRZED
+  `polecenia.dokoncz_ksiegowanie` w torze ksiąg rachunkowych, bo dekret
+  zakłada rozrachunek z odbiorcą (to samo pytanie, co `--termin` w
+  wierszu poleceń; reguła 4). Pole startuje puste — reguła 5.
+
+- `PotwierdzenieZmianySrodowiskaDialog` — ekran Ustawienia: pyta o
+  świadome potwierdzenie PRZED przełączeniem środowiska KSeF `test`/
+  `prod` w pasku. Podklasa `dialogi.OknoPotwierdzenia` (ten sam wzorzec
+  co `dialogi_jpk.PotwierdzenieWysylkiJPKDialog` — patrz jego docstring
+  „Dlaczego osobne okno"), zamiast wymyślać drugi dialog potwierdzenia.
+  Zdanie w bannerze pochodzi WYŁĄCZNIE z `uslugi.ustawienia
+  .ostrzezenie_zmiany_srodowiska` (czysty predykat/opis) — ten dialog
+  sam nie decyduje, czym straszyć, tak samo jak nie decyduje o tym CLI
+  (`ksef pull`, `ksef dosylka`, `faktury wystaw`, `jpk wyslij` z jawnym
+  `--srodowisko` — cztery polecenia, nie dwa),
+  które woła tę samą funkcję (reguła 4)."""
+
+from __future__ import annotations
+
+from datetime import date
+from typing import TypedDict
+
+from PySide6.QtCore import QDate
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QDateEdit,
+    QDialog,
+    QDialogButtonBox,
+    QFormLayout,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from eliczydlo.core.kwoty import formatuj_kwote, parsuj_procent
+from eliczydlo.gui.dialogi import OknoPotwierdzenia
+from eliczydlo.gui.pole_daty import PoleDatyBezWartosciPoczatkowej
+from eliczydlo.ksef.pull import WynikPull
+from eliczydlo.ksef.widok import WierszFakturyZakupu
+from eliczydlo.uslugi.ustawienia import ostrzezenie_zmiany_srodowiska
+
+#: (kod kolumny KPIR, etykieta) — te same cztery kody co
+#: `kpir.model.zaksieguj_fakture_zakupu(kolumna_kosztu=...)` dopuszcza
+#: (`_KOLOMNY_KOSZTU` domenowe); wybór kolumny jest decyzją księgową
+#: użytkownika (docstring domenowy: "program nie zastępuje osądu"), ten
+#: dialog tylko nazywa opcje, nie decyduje za nikogo.
+_KOLUMNY_KOSZTU: tuple[tuple[str, str], ...] = (
+    ("12", "12 — towary/materiały"),
+    ("13", "13 — koszty uboczne zakupu"),
+    ("14", "14 — wynagrodzenia"),
+    ("15", "15 — pozostałe wydatki"),
+)
+
+#: (kod, etykieta) — trzy wartości `PrawoDoOdliczenia` z
+#: `rejestr_vat.model.zasilanie_zakup`.
+_ODLICZENIA: tuple[tuple[str, str], ...] = (
+    ("pelne", "pełne"),
+    ("czesciowe", "częściowe (proporcja)"),
+    ("brak", "brak prawa do odliczenia"),
+)
+
+
+class PobierzZKSeFDialog(QDialog):
+    def __init__(self, srodowisko: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Pobierz faktury zakupu z KSeF")
+
+        etykieta_srodowisko = QLabel(f"Środowisko: {srodowisko.upper()}")
+        etykieta_srodowisko.setObjectName("pull_srodowisko")
+
+        self._checkbox_od_daty = QCheckBox("Ustaw datę początkową ręcznie")
+        self._data_od = QDateEdit(QDate.currentDate())
+        self._data_od.setCalendarPopup(True)
+        self._data_od.setEnabled(False)
+        self._checkbox_od_daty.toggled.connect(self._data_od.setEnabled)
+
+        opis = QLabel(
+            "Bez zaznaczenia pobieranie zaczyna się od punktu ciągłości "
+            "zapamiętanego po poprzednim pobraniu (albo od początku "
+            "działalności, jeśli to pierwsze pobranie)."
+        )
+        opis.setWordWrap(True)
+
+        formularz = QFormLayout()
+        formularz.addRow(etykieta_srodowisko)
+        formularz.addRow(self._checkbox_od_daty, self._data_od)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok
+        )
+        przycisk_pobierz = przyciski.button(QDialogButtonBox.StandardButton.Ok)
+        przycisk_pobierz.setText("Pobierz")
+        przycisk_pobierz.setProperty("rola", "glowny")
+        przyciski.button(QDialogButtonBox.StandardButton.Cancel).setText("Anuluj")
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(opis)
+        uklad.addLayout(formularz)
+        uklad.addWidget(przyciski)
+
+    def od_daty(self):
+        """`None`, jeśli checkbox nie zaznaczony — `polecenia.wykonaj_ksef_pull`
+        interpretuje `None` jako "użyj punktu ciągłości", tak samo jak
+        `ksef.pull.pull(od_daty=None)`."""
+        if not self._checkbox_od_daty.isChecked():
+            return None
+        return self._data_od.date().toPython()
+
+
+class RaportPullDialog(QDialog):
+    """"Co nowego od ostatniego uruchomienia" — karmiony
+    WYŁĄCZNIE gotowym `WynikPull` z wątku roboczego, nic tu nie jest
+    liczone."""
+
+    def __init__(self, wynik: WynikPull, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Pobrano z KSeF")
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(
+            QLabel(f"Okno: {wynik.okno_od.isoformat()} → {wynik.okno_do.isoformat()}")
+        )
+
+        if wynik.bez_zmian:
+            uklad.addWidget(QLabel("<b>Brak nowych faktur od ostatniego uruchomienia.</b>"))
+        else:
+            uklad.addWidget(QLabel(f"<b>Nowe faktury: {len(wynik.nowe)}</b>"))
+            uklad.addWidget(QLabel(f"<b>Kwarantanna (błąd XSD): {len(wynik.kwarantanna)}</b>"))
+
+        uklad.addWidget(QLabel(f"Pominięte (już znane): {wynik.juz_znane_pominiete}"))
+
+        #: bliźniak /, ten sam mechanizm — `ostrzezenia_bezpieczenstwa`
+        # jedzie w `WynikPull` od (usunięty stamtąd `print` w
+        # `core/sekrety.py`), a CLI je już wypisuje
+        # (`__main__.py::_polecenie_ksef_pull`). Pull już się WYKONAŁ, więc to
+        # OSTRZEŻENIE, nigdy blokada.
+        for ostrzezenie in wynik.ostrzezenia_bezpieczenstwa:
+            etykieta = QLabel(f"⚠ OSTRZEŻENIE (sekrety): {ostrzezenie}")
+            etykieta.setWordWrap(True)
+            uklad.addWidget(etykieta)
+
+        if wynik.nowe or wynik.kwarantanna:
+            lista = QListWidget()
+            lista.setObjectName("pull_raport_lista")
+            for nr in wynik.nowe:
+                lista.addItem(f"NOWA        {nr}")
+            for nr in wynik.kwarantanna:
+                lista.addItem(f"KWARANTANNA {nr}")
+            uklad.addWidget(lista)
+
+        przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok)
+        przyciski.button(QDialogButtonBox.StandardButton.Ok).setProperty("rola", "glowny")
+        przyciski.accepted.connect(self.accept)
+        uklad.addWidget(przyciski)
+
+
+class ZaksiegujZakupDialog(QDialog):
+    def __init__(self, wiersz: WierszFakturyZakupu, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(f"Zaksięguj fakturę zakupu {wiersz.numer_faktury}")
+
+        self._pole_miesiac = QLineEdit(wiersz.data_wystawienia[:7])
+        self._pole_miesiac.setToolTip("Format RRRR-MM — miesiąc księgi, do którego trafi wpis.")
+
+        self._combo_kolumna = QComboBox()
+        for kod, etykieta in _KOLUMNY_KOSZTU:
+            self._combo_kolumna.addItem(etykieta, kod)
+        self._combo_kolumna.setCurrentIndex(3)  # domyślnie '15' — pozostałe wydatki
+
+        self._combo_odliczenie = QComboBox()
+        for kod, etykieta in _ODLICZENIA:
+            self._combo_odliczenie.addItem(etykieta, kod)
+
+        self._pole_proporcja = QLineEdit()
+        self._pole_proporcja.setPlaceholderText("np. 86 (%) — tylko dla odliczenia częściowego")
+        self._pole_proporcja.setEnabled(False)
+        self._combo_odliczenie.currentIndexChanged.connect(self._odliczenie_zmienione)
+
+        self._checkbox_srodek_trwaly = QCheckBox("Faktura dotyczy środka trwałego")
+
+        formularz = QFormLayout()
+        formularz.addRow("Miesiąc księgi (RRRR-MM):", self._pole_miesiac)
+        formularz.addRow("Kolumna kosztu:", self._combo_kolumna)
+        formularz.addRow("Prawo do odliczenia VAT:", self._combo_odliczenie)
+        formularz.addRow("Proporcja odliczenia:", self._pole_proporcja)
+        formularz.addRow("", self._checkbox_srodek_trwaly)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok
+        )
+        przycisk_zaksieguj = przyciski.button(QDialogButtonBox.StandardButton.Ok)
+        przycisk_zaksieguj.setText("Zaksięguj")
+        przycisk_zaksieguj.setProperty("rola", "glowny")
+        przyciski.button(QDialogButtonBox.StandardButton.Cancel).setText("Anuluj")
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(
+            QLabel(
+                f"Sprzedawca: {wiersz.sprzedawca_nazwa or '(brak)'} — "
+                f"brutto {formatuj_kwote(wiersz.brutto)} zł"
+            )
+        )
+        uklad.addLayout(formularz)
+        uklad.addWidget(przyciski)
+
+    def _odliczenie_zmienione(self, indeks: int) -> None:
+        self._pole_proporcja.setEnabled(self._combo_odliczenie.currentData() == "czesciowe")
+
+    def miesiac(self) -> str:
+        return self._pole_miesiac.text().strip()
+
+    def kolumna_kosztu(self) -> str:
+        return self._combo_kolumna.currentData()
+
+    def odliczenie(self) -> str:
+        return self._combo_odliczenie.currentData()
+
+    def proporcja(self):
+        """`None`, gdy prawo do odliczenia nie jest 'czesciowe' — inaczej
+        `Decimal` gotowy z `core.kwoty.parsuj_procent` (ułamek 0-1).
+        Rzuca `NieprawidlowaKwotaError` (komunikat już pisany pod
+        użytkownika w `core.kwoty`) na nieparsowalny tekst — wołający
+        (ekran) łapie ten wyjątek i pokazuje go w oknie ostrzeżenia,
+        zamiast wysyłać niepoprawną wartość na wątek roboczy."""
+        if self._combo_odliczenie.currentData() != "czesciowe":
+            return None
+        return parsuj_procent(self._pole_proporcja.text())
+
+    def srodek_trwaly(self) -> bool:
+        return self._checkbox_srodek_trwaly.isChecked()
+
+
+class PotwierdzenieZmianySrodowiskaDialog(OknoPotwierdzenia):
+    """Potwierdzenie przełączenia środowiska KSeF `test`/`prod` —
+    wołane z `gui.screens.ustawienia.EkranUstawienia._srodowisko_zmienione`
+    PRZED zapisaniem wyboru do `StanAplikacji` i PRZED śladem w
+    dzienniku (`uslugi.ustawienia.zmien_srodowisko_ksef`).
+
+    Konstruktor przyjmuje wprost `stare`/`nowe`, nie gotowe zdanie —
+    tekst bannera liczy `ostrzezenie_zmiany_srodowiska` (domena), ten
+    dialog go tylko pokazuje."""
+
+    def __init__(self, stare: str, nowe: str, parent: QWidget | None = None) -> None:
+        super().__init__(
+            parent,
+            f"Zmienić środowisko KSeF na {nowe.upper()}?",
+            skutki=ostrzezenie_zmiany_srodowiska(stare, nowe) or "",
+            napis_potwierdzenia="Zmień środowisko",
+        )
+
+
+class PominFaktureZakupuDialog(QDialog):
+    """Powód decyzji „nie księguję tej faktury" PRZED wywołaniem
+    `polecenia.pomin_fakture_zakupu` (migracja 0039).
+
+    Pusty powód NIE POZWALA zatwierdzić — przycisk „Zapisz decyzję" jest
+    wyłączony, dopóki pole nie ma niepustej treści. To ta sama reguła co
+    `required=True` przy `ksef pomin --powod` w wierszu poleceń i ten sam
+    `CHECK (trim(powod) <> '')` w bazie; okno nie łagodzi jej po swojemu
+    (reguła 5). Sprawdzenie w oknie nie ZASTĘPUJE tamtych dwóch — jest
+    trzecim, najwcześniejszym, żeby właściciel dowiedział się o braku
+    przed kliknięciem, a nie z komunikatu błędu po nim."""
+
+    def __init__(self, wiersz: WierszFakturyZakupu, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Nie księguję tej faktury")
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(
+            QLabel(
+                f"Faktura {wiersz.numer_faktury} od "
+                f"{wiersz.sprzedawca_nazwa or wiersz.sprzedawca_nip or 'nieznany'}\n"
+                f"na {formatuj_kwote(wiersz.brutto)} zł brutto."
+            )
+        )
+        uklad.addWidget(
+            QLabel(
+                "Faktura ZOSTANIE w bazie jako pobrana i dalej istnieje w KSeF.\n"
+                "Przestanie blokować zamknięcie miesiąca i wysyłkę deklaracji.\n"
+                "Powód trafia do dziennika zdarzeń i do eksportu audytowego —\n"
+                "to jest odpowiedź na pytanie urzędu, jeśli kiedyś padnie."
+            )
+        )
+
+        formularz = QFormLayout()
+        self._pole_powod = QLineEdit()
+        self._pole_powod.setPlaceholderText("np. wydatek prywatny, faktura do korekty")
+        formularz.addRow("Powód:", self._pole_powod)
+        uklad.addLayout(formularz)
+
+        self._przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        self._przyciski.button(QDialogButtonBox.StandardButton.Ok).setText(
+            "Zapisz decyzję"
+        )
+        self._przyciski.accepted.connect(self.accept)
+        self._przyciski.rejected.connect(self.reject)
+        uklad.addWidget(self._przyciski)
+
+        self._pole_powod.textChanged.connect(self._powod_zmieniony)
+        self._powod_zmieniony("")
+
+    def _powod_zmieniony(self, _tekst: str) -> None:
+        self._przyciski.button(QDialogButtonBox.StandardButton.Ok).setEnabled(
+            bool(self.powod())
+        )
+
+    def powod(self) -> str:
+        return self._pole_powod.text().strip()
+
+
+class ParametryZakupuZagranicznego(TypedDict):
+    """Argumenty `polecenia.dodaj_zakup_zagraniczny` z formularza (poza
+    `cfg`, `conn`, `kontekst` i `kolumna_kosztu`), z typami tej funkcji."""
+
+    numer_faktury: str
+    nazwa_dostawcy: str
+    kraj_dostawcy: str
+    nr_vat_dostawcy: str
+    data_wystawienia: str
+    data_zaplaty: str
+    waluta: str
+    kwota_netto: str
+    kwota_vat: str | None
+    kurs_nbp: str | None
+    tabela_nbp: str | None
+    vat_do_kosztow: bool | None
+    opis: str | None
+
+
+class ZakupZagranicznyDialog(QDialog):
+    """Zbiera dane faktury zagranicznego usługodawcy spoza KSeF PRZED
+    wywołaniem `polecenia.dodaj_zakup_zagraniczny` (`uslugi
+    .zakupy_zagraniczne`, ta sama funkcja co `kpir zaksieguj
+    zakup-zagraniczny` i strona; reguła 4).
+
+    Żadne pole nie ma wartości zgadywanej: kurs NBP i numer tabeli wpisuje
+    użytkownik z tabeli NBP z dnia roboczego poprzedzającego dzień
+    wystawienia (art. 11a ustawy o PIT); „wliczyć obcy VAT do kosztów" to
+    lista z pozycją „— wybierz —", bo `bool` nie ma stanu „nie wybrano".
+    Kwoty idą do usługi jako napisy — parsuje je `core.kwoty`."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Dodaj fakturę zagraniczną (poza KSeF)")
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(
+            QLabel(
+                "Import usług: koszt w KPIR w złotych po kursie NBP, a w rejestrze\n"
+                "VAT i JPK_V7M podatek należny i naliczony (23%) po obu stronach.\n"
+                "Data zapłaty musi być równa dacie wystawienia."
+            )
+        )
+
+        formularz = QFormLayout()
+        self._numer = QLineEdit()
+        self._dostawca = QLineEdit()
+        self._kraj = QLineEdit()
+        self._kraj.setPlaceholderText("np. IE, US")
+        self._nr_vat = QLineEdit()
+        self._nr_vat.setPlaceholderText("np. IE1234567T")
+        self._data_wystawienia = PoleDatyBezWartosciPoczatkowej()
+        self._data_zaplaty = PoleDatyBezWartosciPoczatkowej()
+        self._waluta = QLineEdit()
+        self._waluta.setPlaceholderText("np. EUR, USD, PLN")
+        self._netto = QLineEdit()
+        self._netto.setPlaceholderText("netto w walucie faktury")
+        self._vat = QLineEdit()
+        self._vat.setPlaceholderText("polski VAT z faktury, jeśli jest")
+        self._kurs = QLineEdit()
+        self._kurs.setPlaceholderText("np. 4,3100 (puste dla PLN)")
+        self._tabela = QLineEdit()
+        self._tabela.setPlaceholderText("np. 123/A/NBP/2026")
+        self._vat_do_kosztow = QComboBox()
+        for wartosc, etykieta in _TAK_NIE_BEZ_WYBORU:
+            self._vat_do_kosztow.addItem(etykieta, wartosc)
+        self._kolumna = QComboBox()
+        for kod, etykieta in _KOLUMNY_KOSZTU:
+            self._kolumna.addItem(etykieta, kod)
+        self._kolumna.setCurrentIndex(self._kolumna.findData("15"))
+        self._opis = QLineEdit()
+        formularz.addRow("Numer faktury:", self._numer)
+        formularz.addRow("Usługodawca:", self._dostawca)
+        formularz.addRow("Kraj (kod):", self._kraj)
+        formularz.addRow("Numer VAT:", self._nr_vat)
+        formularz.addRow("Data wystawienia:", self._data_wystawienia)
+        formularz.addRow("Data zapłaty:", self._data_zaplaty)
+        formularz.addRow("Waluta:", self._waluta)
+        formularz.addRow("Netto:", self._netto)
+        formularz.addRow("Polski VAT (opcjonalnie):", self._vat)
+        formularz.addRow("Kurs NBP:", self._kurs)
+        formularz.addRow("Tabela NBP:", self._tabela)
+        formularz.addRow("Wliczyć obcy VAT do kosztów:", self._vat_do_kosztow)
+        formularz.addRow("Kolumna kosztu:", self._kolumna)
+        formularz.addRow("Opis (opcjonalnie):", self._opis)
+        uklad.addLayout(formularz)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.button(QDialogButtonBox.StandardButton.Ok).setText("Dodaj i zaksięguj")
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+        uklad.addWidget(przyciski)
+
+    def parametry(self) -> ParametryZakupuZagranicznego:
+        """Argumenty `polecenia.dodaj_zakup_zagraniczny` (poza `cfg`,
+        `conn`, `kontekst`). Puste pola opcjonalne to `None`; walidacja
+        należy do usługi."""
+        wystawienia = self._data_wystawienia.wartosc()
+        zaplaty = self._data_zaplaty.wartosc()
+        return {
+            "numer_faktury": self._numer.text().strip(),
+            "nazwa_dostawcy": self._dostawca.text().strip(),
+            "kraj_dostawcy": self._kraj.text().strip(),
+            "nr_vat_dostawcy": self._nr_vat.text().strip(),
+            "data_wystawienia": wystawienia.isoformat() if wystawienia else "",
+            "data_zaplaty": zaplaty.isoformat() if zaplaty else "",
+            "waluta": self._waluta.text().strip(),
+            "kwota_netto": self._netto.text().strip(),
+            "kwota_vat": self._vat.text().strip() or None,
+            "kurs_nbp": self._kurs.text().strip() or None,
+            "tabela_nbp": self._tabela.text().strip() or None,
+            "vat_do_kosztow": self._vat_do_kosztow.currentData(),
+            "opis": self._opis.text().strip() or None,
+        }
+
+    def kolumna_kosztu(self) -> str:
+        return str(self._kolumna.currentData())
+
+
+#: (kod, etykieta) — jak `_ODLICZENIA`, ale z placeholderem NA PIERWSZYM
+#: MIEJSCU: `ZadekretujFaktureZakupuDialog` (tor ksiąg handlowych) nie
+#: może wystartować z żadną z trzech wartości wybraną automatycznie —
+# inaczej niż
+#: `ZaksiegujZakupDialog` (tor KPIR), którego domyślnik nie dotyczy.
+_ODLICZENIA_BEZ_WYBORU: tuple[tuple[str | None, str], ...] = (
+    (None, "— wybierz —"),
+    *_ODLICZENIA,
+)
+
+#: To samo dla środka trwałego: `bool` nie ma stanu „nie wybrano", więc
+#: pole jest listą trzech pozycji zamiast checkboxa — checkbox
+#: odznaczony wygląda identycznie jak checkbox, którego nikt nie
+# dotknął, i podstawiłby `False` po cichu.
+_TAK_NIE_BEZ_WYBORU: tuple[tuple[bool | None, str], ...] = (
+    (None, "— wybierz —"),
+    (True, "Tak"),
+    (False, "Nie"),
+)
+
+
+class ZadekretujFaktureZakupuDialog(QDialog):
+    """Zbiera parametry dekretacji (konto kosztu, prawo do odliczenia
+    VAT, proporcja, środek trwały) PRZED wywołaniem `polecenia
+    .zadekretuj_fakture_zakupu` (`uslugi.ksiegi_dokumenty
+    .zadekretuj_fakture_zakupu` pod spodem, tor ksiąg handlowych
+    ).
+
+    ŻADNE z trzech pól podatkowych nie ma wartości początkowej — przycisk
+    „Zadekretuj" jest wyłączony, dopóki wszystkie trzy nie mają
+    jednoznacznej odpowiedzi (ten sam wzorzec co pusty powód w
+    `PominFaktureZakupuDialog` wyżej). Program nie zgaduje (reguła 5):
+    numer konta kosztu nie mówi, czy prawo do odliczenia jest pełne, ani
+    czy zakup jest środkiem trwałym.
+
+    Od dotyczy to RÓWNIEŻ terminu płatności
+    (`PoleDatyBezWartosciPoczatkowej`): startował dzisiejszą datą, więc
+    okno wysyłało do dekretu termin, którego nikt nie podał — a wiersz
+    poleceń w tym samym miejscu odmawia (`--termin` wymagany)."""
+
+    def __init__(self, wiersz: WierszFakturyZakupu, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(f"Zadekretuj fakturę zakupu {wiersz.numer_faktury}")
+
+        self._pole_konto_kosztu = QLineEdit()
+        self._pole_konto_kosztu.setPlaceholderText("np. 402")
+
+        self._data_termin = PoleDatyBezWartosciPoczatkowej()
+
+        self._combo_odliczenie = QComboBox()
+        for kod, etykieta in _ODLICZENIA_BEZ_WYBORU:
+            self._combo_odliczenie.addItem(etykieta, kod)
+
+        self._pole_proporcja = QLineEdit()
+        self._pole_proporcja.setPlaceholderText("np. 86 (%) — tylko dla odliczenia częściowego")
+        self._pole_proporcja.setEnabled(False)
+        self._combo_odliczenie.currentIndexChanged.connect(self._odliczenie_zmienione)
+
+        self._combo_srodek_trwaly = QComboBox()
+        for wartosc, etykieta in _TAK_NIE_BEZ_WYBORU:
+            self._combo_srodek_trwaly.addItem(etykieta, wartosc)
+
+        formularz = QFormLayout()
+        formularz.addRow("Konto kosztu:", self._pole_konto_kosztu)
+        formularz.addRow("Termin płatności:", self._data_termin)
+        formularz.addRow("Prawo do odliczenia VAT:", self._combo_odliczenie)
+        formularz.addRow("Proporcja odliczenia:", self._pole_proporcja)
+        formularz.addRow("Środek trwały:", self._combo_srodek_trwaly)
+
+        self._przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok
+        )
+        przycisk_zadekretuj = self._przyciski.button(QDialogButtonBox.StandardButton.Ok)
+        przycisk_zadekretuj.setText("Zadekretuj")
+        przycisk_zadekretuj.setProperty("rola", "glowny")
+        self._przyciski.button(QDialogButtonBox.StandardButton.Cancel).setText("Anuluj")
+        self._przyciski.accepted.connect(self.accept)
+        self._przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(
+            QLabel(
+                f"Sprzedawca: {wiersz.sprzedawca_nazwa or '(brak)'} — "
+                f"brutto {formatuj_kwote(wiersz.brutto)} zł"
+            )
+        )
+        uklad.addLayout(formularz)
+        uklad.addWidget(self._przyciski)
+
+        self._pole_konto_kosztu.textChanged.connect(self._sprawdz_kompletnosc)
+        self._data_termin.dateChanged.connect(self._sprawdz_kompletnosc)
+        self._combo_odliczenie.currentIndexChanged.connect(self._sprawdz_kompletnosc)
+        self._combo_srodek_trwaly.currentIndexChanged.connect(self._sprawdz_kompletnosc)
+        self._sprawdz_kompletnosc()
+
+    def _odliczenie_zmienione(self, _indeks: int) -> None:
+        self._pole_proporcja.setEnabled(self._combo_odliczenie.currentData() == "czesciowe")
+
+    def _sprawdz_kompletnosc(self, *_a: object) -> None:
+        kompletne = (
+            bool(self._pole_konto_kosztu.text().strip())
+            and self._data_termin.wybrano()
+            and self._combo_odliczenie.currentData() is not None
+            and self._combo_srodek_trwaly.currentData() is not None
+        )
+        self._przyciski.button(QDialogButtonBox.StandardButton.Ok).setEnabled(kompletne)
+
+    def konto_kosztu(self) -> str:
+        return self._pole_konto_kosztu.text().strip()
+
+    def termin(self) -> date:
+        wybrany = self._data_termin.wartosc()
+        # Nieosiągalne przez interfejs: „Zadekretuj" włącza się dopiero,
+        # gdy termin jest wybrany (`_sprawdz_kompletnosc`). Zawężenie
+        # typu, nie kontrola — odmowa należy do warstwy usług.
+        assert wybrany is not None
+        return wybrany
+
+    def odliczenie(self) -> str:
+        return self._combo_odliczenie.currentData()
+
+    def proporcja(self):
+        """`None`, gdy prawo do odliczenia nie jest 'czesciowe' — inaczej
+        `Decimal` z `core.kwoty.parsuj_procent` (ułamek 0-1). Rzuca
+        `NieprawidlowaKwotaError` na nieparsowalny tekst, tak samo jak
+        `ZaksiegujZakupDialog.proporcja` wyżej."""
+        if self._combo_odliczenie.currentData() != "czesciowe":
+            return None
+        return parsuj_procent(self._pole_proporcja.text())
+
+    def srodek_trwaly(self) -> bool:
+        return bool(self._combo_srodek_trwaly.currentData())
+
+
+class ZadekretujFaktureSprzedazyDialog(QDialog):
+    """Zbiera konto przychodu i termin płatności PRZED wywołaniem
+    `polecenia.zadekretuj_fakture_sprzedazy` (tor ksiąg handlowych,
+    Konto przychodu bez wartości początkowej — jak
+    `konto_kosztu` w `ZadekretujFaktureZakupuDialog` wyżej, symetrycznie
+    dla obu ekranów faktur — i tak samo TERMIN PŁATNOŚCI
+    to data
+    wymagalności rozrachunku z odbiorcą, a nie fakt wynikający
+    z faktury."""
+
+    def __init__(self, numer_faktury: str, brutto: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(f"Zadekretuj fakturę sprzedaży {numer_faktury}")
+
+        self._pole_konto_przychodu = QLineEdit()
+        self._pole_konto_przychodu.setPlaceholderText("np. 700")
+
+        self._data_termin = PoleDatyBezWartosciPoczatkowej()
+
+        formularz = QFormLayout()
+        formularz.addRow("Konto przychodu:", self._pole_konto_przychodu)
+        formularz.addRow("Termin płatności:", self._data_termin)
+
+        self._przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok
+        )
+        przycisk_zadekretuj = self._przyciski.button(QDialogButtonBox.StandardButton.Ok)
+        przycisk_zadekretuj.setText("Zadekretuj")
+        przycisk_zadekretuj.setProperty("rola", "glowny")
+        self._przyciski.button(QDialogButtonBox.StandardButton.Cancel).setText("Anuluj")
+        self._przyciski.accepted.connect(self.accept)
+        self._przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(QLabel(f"Faktura {numer_faktury} — brutto {brutto} zł"))
+        uklad.addLayout(formularz)
+        uklad.addWidget(self._przyciski)
+
+        self._pole_konto_przychodu.textChanged.connect(self._sprawdz_kompletnosc)
+        self._data_termin.dateChanged.connect(self._sprawdz_kompletnosc)
+        self._sprawdz_kompletnosc()
+
+    def _sprawdz_kompletnosc(self, *_a: object) -> None:
+        self._przyciski.button(QDialogButtonBox.StandardButton.Ok).setEnabled(
+            bool(self._pole_konto_przychodu.text().strip())
+            and self._data_termin.wybrano()
+        )
+
+    def konto_przychodu(self) -> str:
+        return self._pole_konto_przychodu.text().strip()
+
+    def termin(self) -> date:
+        wybrany = self._data_termin.wartosc()
+        # Jak w `ZadekretujFaktureZakupuDialog.termin` — zawężenie typu,
+        # nie kontrola: bez wybranej daty „Zadekretuj" jest wyłączony.
+        assert wybrany is not None
+        return wybrany
+
+
+class TerminDokonczeniaDekretacjiDialog(QDialog):
+    """Pyta o TERMIN PŁATNOŚCI przed dokończeniem dekretacji faktury,
+    która wyszła do KSeF przed awarią (tor ksiąg rachunkowych).
+
+    Ten dialog istnieje, bo `uslugi.ksiegi_dokumenty.dokoncz_dekretacje`
+    zakłada rozrachunek z odbiorcą, a rozrachunek ma datę wymagalności —
+    tak samo, jak `faktury dokoncz-ksiegowanie --termin` w wierszu
+    poleceń (reguła 4: to samo pytanie w obu powłokach). Pole startuje
+    PUSTE (reguła 5): faktura sprzed awarii nie niesie ze sobą terminu,
+    z którego dałoby się go odczytać.
+
+    Tor KPiR tego dialogu nie widzi: `uslugi.faktury.dokoncz_ksiegowanie`
+    nie zakłada rozrachunku i nie ma gdzie zapisać terminu."""
+
+    def __init__(self, numer_faktury: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(f"Dokończ księgowanie faktury {numer_faktury}")
+
+        self._data_termin = PoleDatyBezWartosciPoczatkowej()
+
+        formularz = QFormLayout()
+        formularz.addRow("Termin płatności:", self._data_termin)
+
+        self._przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok
+        )
+        przycisk_ok = self._przyciski.button(QDialogButtonBox.StandardButton.Ok)
+        przycisk_ok.setText("Dokończ księgowanie")
+        przycisk_ok.setProperty("rola", "glowny")
+        self._przyciski.button(QDialogButtonBox.StandardButton.Cancel).setText("Anuluj")
+        self._przyciski.accepted.connect(self.accept)
+        self._przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(
+            QLabel(
+                f"Faktura {numer_faktury} jest już w KSeF — dokończenie dopisuje "
+                "wyłącznie DEKRET i wiersz rejestru VAT.\nDekret zakłada "
+                "rozrachunek z odbiorcą, więc potrzebuje terminu płatności."
+            )
+        )
+        uklad.addLayout(formularz)
+        uklad.addWidget(self._przyciski)
+
+        self._data_termin.dateChanged.connect(self._sprawdz_kompletnosc)
+        self._sprawdz_kompletnosc()
+
+    def _sprawdz_kompletnosc(self, *_a: object) -> None:
+        self._przyciski.button(QDialogButtonBox.StandardButton.Ok).setEnabled(
+            self._data_termin.wybrano()
+        )
+
+    def termin(self) -> date:
+        wybrany = self._data_termin.wartosc()
+        assert wybrany is not None
+        return wybrany

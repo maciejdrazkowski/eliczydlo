@@ -1,0 +1,163 @@
+"""Tabela: wszystkie ekrany okna, kreator, dialogi i akcje menu z
+etapem, w którym mają pojawić się na stronie.
+
+To JEDYNE źródło etykiet, grup, kolejności i toru pozycji menu strony:
+moduł ekranu (`web/trasy/<klucz>.py`) deklaruje tylko `Ekran(klucz=…,
+sciezka=…)`, a menu składa się stąd (`web.ekrany.menu_dla`). Dzięki temu
+dodanie ekranu nie dotyka tego pliku i nie ma
+jak rozjechać etykiety z oknem: zgodność tabeli z `gui/okno_glowne.py`
+i z plikami `gui/screens/` sprawdza `tests/web/test_web_ekrany_tabela.py`.
+
+Kolejność `EKRANY` to kolejność nawigacji okna (grupa po grupie, liść po
+liściu). `tor` rozstrzyga WYŁĄCZNIE `web.ekrany.dostepny` przez
+`uslugi.ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)` (reguły 6 i 13) —
+napisy poniżej nie są porównywane z `cfg.rodzaj_ksiegi`.
+
+`etap` = etap wdrożenia, w którym ekran POJAWIA SIĘ na stronie ("1e", "2" …
+"5"). Ekrany z listą w 1e (`faktury_*`) dostają akcje w etapie — to
+rozstrzygają mapy (`tests/web/mapa_pokrycia.py`), nie ta tabela.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+TOR_OBA = "oba"
+TOR_KPIR = "kpir"
+TOR_KSIEGI_HANDLOWE = "ksiegi_handlowe"
+
+# "w3": bramka TESTOWA e-Deklaracji na
+#: karcie Podatki (wysyłka, status, UPO). Etap otwarty: nie jest w
+# ETAPY_ZAMKNIETE, bo jeszcze nie jest domknięty.
+ETAPY = ("1e", "2", "3", "4", "5", "w3")
+
+#: Etapy, w których WSZYSTKIE elementy tabeli mają już odpowiednik na
+# stronie; test egzekwuje to dla każdego etapu z tego zbioru (ekran
+#: zarejestrowany, a kreator/dialogi/akcje wymienione w `Ekran.pokrywa`).
+#: Ekran odkomentowuje WYŁĄCZNIE swój wiersz, gdy jego kontrakt jest
+#: zielony — wiersze są rozdzielone, żeby równoległe zmiany nie
+#: konfliktowały przy scalaniu.
+ETAPY_ZAMKNIETE: set[str] = set()
+# --- e (szkielet + ekrany tylko do odczytu): zamknięta ---
+ETAPY_ZAMKNIETE.add("1e")
+# --- (KSeF i faktury): zamknięta ---
+ETAPY_ZAMKNIETE.add("2")
+# --- (rozliczenie miesiąca i podatki miesięczne) ---
+ETAPY_ZAMKNIETE.add("3")
+# --- (zamknięcia, rok, środki trwałe, VAT/JPK) ---
+ETAPY_ZAMKNIETE.add("4")
+# --- (kartoteki, księgi handlowe, centrum) ---
+ETAPY_ZAMKNIETE.add("5")
+
+
+@dataclass(frozen=True)
+class EkranGui:
+    #: Nazwa pliku `gui/screens/<klucz>.py` — ten sam napis jest nazwą
+    #: modułu `web/trasy/<klucz>.py` i kluczem `Ekran.klucz`.
+    klucz: str
+    #: Klucz pozycji w `okno_glowne._GRUPY` (bywa inny niż nazwa pliku).
+    klucz_nawigacji: str
+    etykieta: str
+    #: Etykieta grupy nawigacji; pusty napis = pozycja najwyższego poziomu.
+    grupa: str
+    tor: str
+    etap: str
+    uwagi: str = ""
+
+    @property
+    def plik(self) -> str:
+        return f"gui/screens/{self.klucz}.py"
+
+
+@dataclass(frozen=True)
+class ElementGui:
+    """Element okna bez własnej pozycji menu: kreator, plik dialogów,
+    akcja menu albo element powłoki. Odpowiednik na stronie wskazuje
+    `Ekran.pokrywa` któregoś zarejestrowanego ekranu."""
+
+    klucz: str
+    rodzaj: str
+    plik: str
+    opis: str
+    etap: str
+
+
+EKRANY: tuple[EkranGui, ...] = (
+    EkranGui("pulpit", "pulpit", "Pulpit", "", TOR_OBA, "1e"),
+    EkranGui("skrzynka", "skrzynka", "Skrzynka pracy", "", TOR_OBA, "1e"),
+    EkranGui("dokumenty", "dokumenty", "Dokumenty miesiąca", "Dokumenty", TOR_OBA, "2"),
+    EkranGui("faktury_sprzedaz", "faktury_sprzedaz", "Faktury sprzedaży", "Dokumenty", TOR_OBA, "1e",
+             "lista w 1e; wystawianie, księgowanie i próby KSeF w etapie 2"),
+    EkranGui("faktury_zakup", "faktury_zakup", "Faktury zakupu", "Dokumenty", TOR_OBA, "1e",
+             "lista w 1e; pobranie z KSeF i księgowanie w etapie 2"),
+    EkranGui("bank", "bank", "Bank", "", TOR_OBA, "3"),
+    EkranGui("kontrola_miesiaca", "kontrola", "Kontrola", "Rozliczenie miesiąca", TOR_OBA, "3"),
+    EkranGui("wyliczenia_miesiaca", "wyliczenia", "Wyliczenia", "Rozliczenie miesiąca", TOR_OBA, "3"),
+    EkranGui("wysylki_miesiaca", "wysylki", "Wysyłki", "Rozliczenie miesiąca", TOR_OBA, "3"),
+    EkranGui("platnosci_miesiaca", "platnosci", "Płatności", "Rozliczenie miesiąca", TOR_OBA, "3"),
+    EkranGui("zamkniecie_krok7", "zamkniecie_krok7", "Zamknięcie", "Rozliczenie miesiąca", TOR_OBA, "3"),
+    EkranGui("ksiega", "ksiega", "KPiR", "Księgowość", TOR_KPIR, "1e"),
+    EkranGui("srodki_trwale", "srodki_trwale", "Środki trwałe", "Księgowość", TOR_OBA, "4"),
+    EkranGui("remanenty", "remanenty", "Remanenty", "Księgowość", TOR_KPIR, "4"),
+    EkranGui("ksiegi_plan_kont", "plan_kont", "Plan kont", "Księgowość", TOR_KSIEGI_HANDLOWE, "5"),
+    EkranGui("ksiegi_dziennik", "dziennik", "Dziennik", "Księgowość", TOR_KSIEGI_HANDLOWE, "5"),
+    EkranGui("ksiegi_obroty_salda", "obroty_salda", "Obroty i salda", "Księgowość", TOR_KSIEGI_HANDLOWE, "5"),
+    EkranGui("sprawozdanie", "sprawozdanie", "Sprawozdanie finansowe", "Księgowość", TOR_KSIEGI_HANDLOWE, "5"),
+    EkranGui("zamkniecia", "zamkniecia", "Zamknięcia", "Księgowość", TOR_OBA, "4"),
+    EkranGui("podatki", "podatki", "Podatki", "Podatki i deklaracje", TOR_KPIR, "3"),
+    EkranGui("cit", "cit", "Podatek CIT", "Podatki i deklaracje", TOR_KSIEGI_HANDLOWE, "4"),
+    EkranGui("vat_jpk", "vat_jpk", "VAT i JPK", "Podatki i deklaracje", TOR_OBA, "4"),
+    EkranGui("rozliczenie_roczne", "rozliczenie_roczne", "Rozliczenie roczne", "Podatki i deklaracje", TOR_KPIR, "4"),
+    EkranGui("kontrahenci", "kontrahenci", "Kontrahenci", "Kartoteki", TOR_OBA, "2"),
+    EkranGui("rachunki_bankowe", "rachunki_bankowe", "Rachunki bankowe", "Kartoteki", TOR_OBA, "5"),
+    EkranGui("profile_podatkowe", "profile_podatkowe", "Profile podatkowe", "Kartoteki", TOR_KPIR, "5"),
+    EkranGui("profile_ubezpieczeniowe", "profile_ubezpieczeniowe", "Profile ubezpieczeniowe", "Kartoteki", TOR_KPIR, "5"),
+    EkranGui("historia", "historia", "Historia", "", TOR_OBA, "1e"),
+    EkranGui("centrum_podmioty", "centrum_podmioty", "Podmioty", "Centrum systemu", TOR_OBA, "5"),
+    EkranGui("centrum_ustawienia_firmy", "centrum_ustawienia_firmy", "Ustawienia firmy", "Centrum systemu", TOR_OBA, "5"),
+    EkranGui("centrum_backup", "centrum_backup", "Backup", "Centrum systemu", TOR_OBA, "5"),
+    EkranGui("centrum_diagnostyka", "centrum_diagnostyka", "Diagnostyka", "Centrum systemu", TOR_OBA, "1e"),
+    EkranGui("ustawienia", "ustawienia", "Ustawienia", "Centrum systemu", TOR_OBA, "5"),
+)
+
+ELEMENTY: tuple[ElementGui, ...] = (
+    ElementGui("kreator_faktury", "kreator", "gui/kreator_faktury.py", "Kreator wystawienia faktury", "2"),
+    ElementGui("dialogi", "dialogi", "gui/dialogi.py", "Wspólne potwierdzenia operacji nieodwracalnych", "3"),
+    ElementGui("dialogi_faktury", "dialogi", "gui/dialogi_faktury.py", "Dialogi faktur sprzedaży", "2"),
+    ElementGui("dialogi_ksef", "dialogi", "gui/dialogi_ksef.py", "Dialogi KSeF (pobranie, księgowanie, środowisko)", "2"),
+    ElementGui("dialogi_proby_ksef", "dialogi", "gui/dialogi_proby_ksef.py", "Rozstrzyganie prób wysyłki do KSeF", "2"),
+    ElementGui("dialogi_jpk", "dialogi", "gui/dialogi_jpk.py", "Dialogi JPK", "4"),
+    ElementGui(
+        "dialogi_edeklaracje", "dialogi", "gui/dialogi_edeklaracje.py", "Wysyłka zeznania do bramki testowej e-Deklaracji", "w3"
+    ),
+    ElementGui(
+        "dialogi_pit36l_xml", "dialogi", "gui/dialogi_pit36l_xml.py", "Zapis zeznania PIT-36L za rok jako XML", "w3"
+    ),
+    ElementGui(
+        "dialogi_dra_kedu", "dialogi", "gui/dialogi_dra_kedu.py", "Zapis DRA za miesiąc w KEDU 5.7 i odnotowanie złożenia", "w3"
+    ),
+    ElementGui("dialogi_srodki_trwale", "dialogi", "gui/dialogi_srodki_trwale.py", "Dialogi środków trwałych", "4"),
+    ElementGui("eksport_ksiegi", "akcja_menu", "gui/okno_glowne.py", "Akcja „Eksportuj księgę” (okno_glowne._eksportuj_ksiege)", "1e"),
+    ElementGui("menu_diagnostyka", "akcja_menu", "gui/okno_glowne.py", "Menu pod awatarem: Diagnostyka", "1e"),
+    ElementGui("menu_ustawienia", "akcja_menu", "gui/okno_glowne.py", "Menu pod awatarem: Ustawienia", "5"),
+    ElementGui("menu_o_programie", "akcja_menu", "gui/okno_glowne.py", "Menu pod awatarem: O programie…", "5"),
+    ElementGui("wybor_roku", "powloka", "gui/powloka.py", "Wybór roku podatkowego w nagłówku", "1e"),
+    ElementGui("pasek_srodowiska", "powloka", "gui/pasek_srodowiska.py", "Pasek środowiska KSeF (test/produkcja)", "5"),
+    ElementGui("ekran_awaryjny", "powloka", "gui/ekran_awaryjny.py", "Ekran awaryjny (baza niedostępna)", "1e"),
+)
+
+# „tylko CLI" (klucz ekranu albo elementu → powód).
+#: Pusty, dopóki właściciel żadnej nie podjął; wpis zastępuje odpowiednik
+# na stronie w teście.
+TYLKO_CLI: dict[str, str] = {}
+
+
+def ekran(klucz: str) -> EkranGui:
+    for wpis in EKRANY:
+        if wpis.klucz == klucz:
+            return wpis
+    raise KeyError(f"Ekranu {klucz!r} nie ma w tabeli web/ekrany_gui.py.")
+
+
+def klucze_elementow() -> frozenset[str]:
+    return frozenset(e.klucz for e in ELEMENTY)

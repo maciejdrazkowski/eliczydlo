@@ -1,0 +1,52 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import tabela, komunikat, wybor_roku, dane, potwierdzenie_nieodwracalne, formularz_wgrywania, plakietka with context %}
+{% block tytul %}Rozliczenie roczne{% endblock %}
+{% block naglowek_tytul %}Rozliczenie roczne {{ rok }}{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
+{% block podtytul %}{% if rok_zamkniety %}<p class="podtytul">{{ plakietka("ok", "rok zamknięty") }}</p>{% endif %}{% endblock %}
+{% block akcje %}{{ wybor_roku(rok, lata) }}{% endblock %}
+{% block tresc %}
+{% include "operacje/_wynik_strony.html" %}
+<div class="kafelki kafelki-wiersz">
+  {% for etykieta, wartosc in kafle %}<div class="kafelek"><div class="podpis">{{ etykieta }}</div><div class="wartosc slowna">{{ wartosc }}</div></div>{% endfor %}
+</div>
+{% if rok_zamkniety %}{{ komunikat("ok", "Rok zamknięty — suma kontrolna " ~ suma_kontrolna) }}{% endif %}
+{% if komunikat_stanu %}{{ komunikat("uwaga", komunikat_stanu) }}{% endif %}
+
+<section aria-labelledby="naglowek-lista">
+  <div class="karta-naglowek"><h2 id="naglowek-lista"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#kontrola"/></svg>Lista kontrolna rozliczenia rocznego</h2></div>
+  {{ tabela(kolumny_pozycji, pozycje, "Brak pozycji dla tego roku.", "lista-kontrolna") }}
+</section>
+
+<div class="siatka-2-rowne">
+  <section aria-labelledby="naglowek-przygotowanie">
+    <div class="karta-naglowek"><h2 id="naglowek-przygotowanie"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#klodka"/></svg>Przygotowanie rozliczenia</h2></div>
+    {% if brama %}{{ komunikat("uwaga", brama) }}{% endif %}
+    {% if mozna_przygotowac %}
+    {{ potwierdzenie_nieodwracalne(
+        "/rozliczenie-roczne/zamknij", token_zamkniecia, "Przygotuj rozliczenie roczne " ~ rok,
+        ["Zamknięcie roku " ~ rok ~ " jest NIEODWRACALNE.",
+         "Utrwala sumę kontrolną treści księgi. Po zamknięciu żaden wpis za ten rok nie będzie mógł być zmieniony inaczej niż stornem."],
+        fraza, "Zamknij rok", [("rok", rok)]) }}
+    {% else %}
+    <p class="przytlumiony">Przygotowanie rozliczenia jest wyłączone — powód powyżej.</p>
+    {% endif %}
+  </section>
+
+  {% if brakujace %}
+  <section aria-labelledby="naglowek-brakujace">
+    <div class="karta-naglowek"><h2 id="naglowek-brakujace"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#uwaga"/></svg>Brakujące elementy</h2></div>
+    {{ tabela(kolumny_brakujacych, brakujace, "", "brakujace") }}
+    <p>Remanent końcowy wpisuje się na ekranie <a href="/remanenty?rok={{ rok }}">Remanenty</a>.</p>
+  </section>
+  {% endif %}
+</div>
+
+<section aria-labelledby="naglowek-zalaczniki">
+  <div class="karta-naglowek"><h2 id="naglowek-zalaczniki"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#paczka"/></svg>Załączniki roczne</h2></div>
+  {{ tabela(kolumny_zalacznikow, zalaczniki, "Nie dodano żadnego załącznika rocznego.", "zalaczniki") }}
+  {% if mozna_dodac_zalacznik %}
+  {{ formularz_wgrywania("/rozliczenie-roczne/zalacznik", token_zalacznika, "plik", akceptuj, limit_tekst, "Dodaj załącznik", [("rok", rok)]) }}
+  {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,85 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import tabela, komunikat with context %}
+{% from "kartoteki/_pola.html" import pole, wybor, zaznaczane, formularz with context %}
+{% block tytul %}Profile ubezpieczeniowe{% endblock %}
+{% block podtytul %}<p class="podtytul">Osoby ubezpieczone, ich okresy podlegania i ulgi w składkach.</p>{% endblock %}
+{% block akcje %}
+<form method="get" class="w-wierszu" data-auto>
+  <label for="na_dzien" class="wizualnie-ukryty">Widok na dzień</label>
+  <input type="date" id="na_dzien" name="na_dzien" value="{{ na_dzien }}" title="Widok na dzień">
+  <button type="submit" class="drugorzedny">Pokaż</button>
+</form>
+{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
+{% macro bez_konca(prefiks) %}
+  {{ pole("obowiazuje_do", "Obowiązuje do", wymagane=False, typ="date", prefiks=prefiks) }}
+  <p class="pole"><label class="zaznacz"><input type="checkbox" name="bez_konca" value="1"> Bez daty końca (okres otwarty)</label></p>
+{% endmacro %}
+{% block tresc %}
+<div class="kafelki kafelki-wiersz">
+  {% for podpis, wartosc in kafelki %}<div class="kafelek"><div class="podpis">{{ podpis }}</div><div class="wartosc">{{ wartosc }}</div></div>{% endfor %}
+</div>
+{% if not osoby %}{{ komunikat("uwaga", "Brak profili ubezpieczeniowych. Program nie zna kodu tytułu ubezpieczenia ani okresu podlegania i odmówi wyliczenia składki, dopóki nie dodasz profilu.") }}{% endif %}
+{% for osoba in osoby %}
+<section aria-labelledby="osoba-{{ loop.index }}">
+  <div class="karta-naglowek"><h2 id="osoba-{{ loop.index }}"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#ludzie"/></svg>{{ osoba.naglowek }}</h2></div>
+  {{ tabela(kolumny_okresow, osoba.okresy, "Ta osoba nie ma jeszcze okresów ubezpieczenia.") }}
+  {% for okres in osoba.okresy %}{% if okres.ulgi %}
+  <h3>Ulgi okresu {{ okres.kod }} (od {{ okres.od }})</h3>
+  {{ tabela(kolumny_ulg, okres.ulgi) }}
+  {% endif %}{% endfor %}
+</section>
+{% endfor %}
+
+{% if osoby_do_wyboru %}
+<section aria-labelledby="naglowek-historia">
+  <div class="karta-naglowek"><h2 id="naglowek-historia"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#historia"/></svg>Historia osoby</h2></div>
+  <form hx-get="/profile-ubezpieczeniowe/historia" hx-target="#historia-osoby" method="get" action="/profile-ubezpieczeniowe/historia">
+    {{ wybor("ubezpieczony_id", "Osoba", osoby_do_wyboru) }}
+    <button type="submit" class="drugorzedny">Pokaż pełną historię</button>
+  </form>
+  <div id="historia-osoby" aria-live="polite"></div>
+</section>
+{% endif %}
+
+<section aria-labelledby="naglowek-dodaj">
+  <div class="karta-naglowek"><h2 id="naglowek-dodaj"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plus"/></svg>Dodaj dane</h2></div>
+  <details class="sekcja">
+    <summary>Dodaj profil ubezpieczonego</summary>
+    <p class="przytlumiony">Zakłada samą osobę, bez okresu. PESEL nie wraca na stronę (widać go tylko zamaskowany) i nie trafia do dziennika zdarzeń.</p>
+    {% call formularz("/profile-ubezpieczeniowe/osoba", "wynik-osoba", token_osoba, "Dodaj profil ubezpieczonego") %}
+      {{ pole("imie", "Imię") }}
+      {{ pole("nazwisko", "Nazwisko") }}
+      {{ pole("pesel", "PESEL", podpowiedz="11 cyfr") }}
+      {{ wybor("rola", "Rola", role) }}
+    {% endcall %}
+  </details>
+  {% if osoby_do_wyboru %}
+  <details class="sekcja">
+    <summary>Dodaj okres ubezpieczenia</summary>
+    <p class="przytlumiony">Zakłada okres dla istniejącej osoby; nie tworzy osoby przy okazji.</p>
+    {% call formularz("/profile-ubezpieczeniowe/okres", "wynik-okres", token_okres, "Dodaj okres ubezpieczenia") %}
+      {{ wybor("ubezpieczony_id", "Osoba", osoby_do_wyboru, prefiks="okres-") }}
+      {{ pole("kod_tytulu", "Kod tytułu ubezpieczenia", podpowiedz="np. 05 11 00") }}
+      {{ zaznaczane("zakres_skladek", "Zakres składek", skladki) }}
+      {{ wybor("podstawa_zdrowotnej", "Podstawa składki zdrowotnej", podstawy) }}
+      {{ pole("obowiazuje_od", "Obowiązuje od", dzisiaj, typ="date", prefiks="okres-") }}
+      {{ bez_konca("okres-") }}
+    {% endcall %}
+  </details>
+  {% endif %}
+  {% if okresy_do_ulg %}
+  <details class="sekcja">
+    <summary>Dodaj ulgę</summary>
+    <p class="przytlumiony">Ulga dotyczy istniejącego okresu ubezpieczenia.</p>
+    {% call formularz("/profile-ubezpieczeniowe/ulga", "wynik-ulga", token_ulga, "Dodaj ulgę") %}
+      {{ wybor("okres_id", "Okres ubezpieczenia", okresy_do_ulg) }}
+      {{ wybor("rodzaj", "Rodzaj", rodzaje_ulg) }}
+      {{ pole("obowiazuje_od", "Obowiązuje od", dzisiaj, typ="date", prefiks="ulga-") }}
+      {{ bez_konca("ulga-") }}
+      {{ pole("podstawa_prawna", "Podstawa prawna", podpowiedz="np. art. 18 ust. 1 ustawy — Prawo przedsiębiorców") }}
+    {% endcall %}
+  </details>
+  {% endif %}
+</section>
+{% endblock %}

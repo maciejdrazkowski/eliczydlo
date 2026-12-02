@@ -1,0 +1,510 @@
+"""Ekran Środki trwałe (wiersz 6):
+ewidencja, przyjęcie środka trwałego, plan odpisów i informacja, które
+odpisy trafiły już do księgi.
+
+Zasada z zakresu zadania  ("Zasady, które są tu istotne"):
+"Ewidencja środków trwałych nie wchodzi do remanentu. To dwie różne
+rzeczy i program już to rozróżnia — nie zacieraj tego w interfejsie." —
+ten ekran pokazuje WYŁĄCZNIE `kpir.srodki_trwale.wszystkie_srodki_trwale`,
+nigdy nic z remanentu, i nie oferuje żadnej akcji remanentowej.
+
+"Odpis amortyzacyjny jest wpisem w księdze [...] więc idzie przez
+`uslugi`" — przycisk "Zaksięguj odpis" woła WYŁĄCZNIE
+`polecenia.zaksieguj_odpis`, nigdy `kpir.srodki_trwale.zaksieguj_odpis`
+wprost. Od tamten adapter rozgałęzia się po rodzaju księgi:
+KPiR dostaje `uslugi.kpir.zaksieguj_odpis_i_eksportuj` (wpis w kolumnie
+15), księgi rachunkowe — `uslugi.ksiegi.zaksieguj_odpis_amortyzacyjny`
+(dekret). Ekran o tym wyborze nie decyduje i nie ma prawa decydować;
+zmienia się tylko to, jaki ślad nazywa jego komunikat
+(`_slad_odpisu`)."""
+
+from __future__ import annotations
+
+from PySide6.QtWidgets import (
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QMessageBox,
+    QPushButton,
+    QStackedWidget,
+    QTableView,
+    QVBoxLayout,
+    QWidget,
+)
+
+from datetime import date
+from pathlib import Path
+
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kwoty import NieprawidlowaKwotaError
+from eliczydlo.gui import polecenia
+from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.dialogi_srodki_trwale import (
+    PlanOdpisowDialog,
+    PrzyjmijSrodekDialog,
+    UzupelnijDaneJpkStDialog,
+    ZaksiegujOdpisDialog,
+    ZbadzSkladnikDialog,
+)
+from eliczydlo.gui.model_srodki_trwale import ModelSrodkiTrwale
+from eliczydlo.gui.powloka import (
+    STAN_INFORMACJA,
+    NakladkaZajetosci,
+    PustyStan,
+    naglowek_ekranu,
+    zastosuj_wyglad_tabeli,
+)
+from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.uslugi.kpir import WynikZbyciaSkladnika
+
+_POL_LISTA = "srodki_trwale_lista"
+_POL_PLAN = "srodki_trwale_plan"
+_POL_PRZYJMIJ = "srodki_trwale_przyjmij"
+_POL_ZAKSIEGUJ_ODPIS = "srodki_trwale_zaksieguj_odpis"
+_POL_ZBADZ = "srodki_trwale_zbadz"
+_POL_JPK_ST = "srodki_trwale_jpk_st"
+
+
+def _slad_odpisu(wynik) -> str:
+    """Komunikat nazywający ślad, który NAPRAWDĘ powstał.
+
+    Adapter `polecenia.zaksieguj_odpis` rozgałęzia się po rodzaju
+    księgi, więc wynik ma jeden z dwóch kształtów: `WynikOdpisu` toru
+    KPiR (pole `kpir_wpis_id`) albo toru ksiąg (`dekret_id`,
+    `konto_umorzenia`). Okno pytające bezwarunkowo o `kpir_wpis_id`
+    obiecywałoby spółce wiersz w tabeli, której ta operacja nie
+    dotknęła — a reguła twarda 3 mówi, że dowodem jest wiersz w bazie,
+    więc komunikat ma wskazywać TEN wiersz, który powstał.
+
+    Rozpoznanie idzie po KSZTAŁCIE wyniku, nie po `cfg`: ekran nie ma
+    prawa drugi raz rozstrzygać wyboru, który zapadł w powłoce —
+    dwa rozstrzygnięcia to dwa miejsca, w których mogą się rozjechać."""
+    wpis_kpir = getattr(wynik, "kpir_wpis_id", None)
+    if wpis_kpir is not None:
+        return f"Wpis w księdze: kpir_wpis id={wpis_kpir}."
+    return (
+        f"Dekret {wynik.dekret_id}: Wn 400, Ma {wynik.konto_umorzenia} — "
+        f"{wynik.kwota} zł za {wynik.miesiac}. Bez wpisu w KPiR."
+    )
+
+
+#: Kolumna "Nazwa" (indeks 0) jest jedyną o nieprzewidywalnie długiej
+#: treści; reszta dopasowuje szerokość do zawartości (ten sam wzorzec
+#: naprawy nagłówków co pozostałe ekrany tabelaryczne).
+_KOLUMNA_ROZCIAGANA = 0
+
+# (dług wysokości/szerokości z pomiaru fundamentu): przy
+#: realnym budżecie stosu (~900 px przy oknie 1180x820) osiem kolumn na
+#: `ResizeMode.Stretch`+`ResizeToContents` liczyło swoją NATURALNĄ
+#: szerokość z pełnej, NIEskróconej etykiety nagłówka („Dotychczasowe
+#: odpisy" = 172 px, „Wartość początkowa" = 158 px) — etykieta, nie
+#: treść komórki (liczba w PLN rzadko przekracza 12 znaków), więc suma
+#: ośmiu kolumn regularnie przebijała budżet o kilka pikseli, dając
+#: poziomy scroll. `ElideRight` na nagłówku (`zastosuj_wyglad_tabeli`)
+#: już bezpiecznie skraca WIDOK etykiety — ale nie zmniejsza, ile miejsca
+#: `ResizeToContents` sobie ZARIA na starcie. Stałe szerokości niżej są
+#: dobrane pod TREŚĆ komórki (kwota, data, procent), z zapasem — nagłówek
+#: dłuższy niż kolumna dostaje "…", dane nigdy nie są ucinane.
+_SZEROKOSC_KOLUMNY: dict[int, int] = {
+    1: 55,   # KŚT
+    2: 105,  # Data przyjęcia
+    3: 115,  # Wartość początkowa
+    4: 90,   # Metoda
+    5: 85,   # Stawka roczna
+    6: 105,  # Odpis miesięczny
+    7: 115,  # Dotychczasowe odpisy
+    8: 115,  # Wartość netto
+}
+
+
+class EkranSrodkiTrwale(QWidget):
+    def __init__(self, cfg: Konfiguracja, watek: WatekBazy, parent=None) -> None:
+        super().__init__(parent)
+        self._cfg = cfg
+        self._watek = watek
+        #: Powłoka okna — wiązana LENIWIE, przy pierwszym
+        #: zleceniu (patrz `dialogi.PowlokaEkranu`). Od tej pory każde
+        #: zlecenie idzie przez `self._kontekst.wyslij(self._watek, ...)`
+        #: zamiast `self._watek.wykonaj`, a każda odpowiedź jest
+        #: sprawdzana `przyjmij` — inaczej wynik zlecony dla podmiotu A
+        #: wpadałby na ekran opisany podmiotem B.
+        self._kontekst = PowlokaEkranu(
+            self, watek, cfg.firma_nip, self._podmiot_zmieniony
+        )
+
+        # `naglowek_ekranu` zamiast `<h2>`.
+        self._naglowek = naglowek_ekranu("Środki trwałe")
+        self._model = ModelSrodkiTrwale()
+        self._tabela = QTableView()
+        self._tabela.setModel(self._model)
+        # Wygląd wspólny dla wszystkich tabel programu (wiersz 44 px,
+        # wyraźny nagłówek, zaznaczenie całego wiersza) — patrz
+        # `gui.powloka.zastosuj_wyglad_tabeli`. Ustawia też
+        # `EditTrigger.NoEditTriggers`/`SelectRows`/`SingleSelection`,
+        # więc trzy linie, które to robiły ręcznie, są zbędne.
+        zastosuj_wyglad_tabeli(self._tabela)
+        naglowek_tabeli = self._tabela.horizontalHeader()
+        for kolumna in range(self._model.columnCount()):
+            if kolumna == _KOLUMNA_ROZCIAGANA:
+                naglowek_tabeli.setSectionResizeMode(
+                    kolumna, QHeaderView.ResizeMode.Stretch
+                )
+            else:
+                # `Interactive`, nie `ResizeToContents` — patrz komentarz
+                # przy `_SZEROKOSC_KOLUMNY`. Właściciel może dalej ręcznie
+                # poszerzyć kolumnę myszą, ale start jest pod treść
+                # komórki, nie pod pełną etykietę nagłówka.
+                naglowek_tabeli.setSectionResizeMode(
+                    kolumna, QHeaderView.ResizeMode.Interactive
+                )
+                naglowek_tabeli.resizeSection(
+                    kolumna, _SZEROKOSC_KOLUMNY[kolumna]
+                )
+
+        self._przycisk_przyjmij = QPushButton("Przyjmij środek trwały")
+        # JEDEN przycisk pierwszorzędny na ekran — jedyny
+        # zawsze dostępny (reszta wymaga zaznaczonego wiersza), więc to
+        # naturalny punkt startowy tego ekranu.
+        self._przycisk_przyjmij.setProperty("rola", "glowny")
+        self._przycisk_plan = QPushButton("Plan odpisów")
+        self._przycisk_plan.setEnabled(False)
+        self._przycisk_zaksieguj = QPushButton("Zaksięguj odpis")
+        self._przycisk_zaksieguj.setEnabled(False)
+        self._przycisk_zbadz = QPushButton("Zbądź składnik…")
+        self._przycisk_zbadz.setEnabled(False)
+        self._przycisk_jpk_st = QPushButton("Uzupełnij metadane JPK_ST…")
+        self._przycisk_jpk_st.setEnabled(False)
+        self._przycisk_odswiez = QPushButton("Odśwież")
+
+        pasek = QHBoxLayout()
+        pasek.addWidget(self._przycisk_przyjmij)
+        pasek.addWidget(self._przycisk_plan)
+        pasek.addWidget(self._przycisk_zaksieguj)
+        pasek.addWidget(self._przycisk_zbadz)
+        pasek.addWidget(self._przycisk_jpk_st)
+        pasek.addStretch()
+        pasek.addWidget(self._przycisk_odswiez)
+
+        # Stan 3 —
+        #: pusta ewidencja może znaczyć wyłącznie „nic jeszcze nie
+        #: przyjęto": ten ekran nie ma żadnego filtra na tabeli (patrz
+        #: docstring modułu — WYŁĄCZNIE `wszystkie_srodki_trwale`), więc
+        #: stanu 4 (pusty PO filtrze) tu w ogóle nie ma. Stan 6 też nie —
+        #: ekran nie odpytuje żadnej usługi zewnętrznej (wszystkie
+        #: polecenia z `polecenia.py` wołane stąd czytają/piszą wyłącznie
+        #: lokalną bazę; zmierzone przez grep za `httpx`/klientem sieciowym
+        #: w tym pliku — zero trafień).
+        #:
+        #: Redesign (weryfikacja bram): tabela jest ZASTĘPOWANA
+        #: ilustrowanym `PustyStan` (`self._stos`, `QStackedWidget`),
+        #: wzorem `screens/ksiegi_dziennik.py` — nie tylko opisana obok
+        #: gołą etykietą. `_stos` zostaje na `_tabela` (nie na
+        #: `_pusty_stan`) dopóki odpowiedź z bazy nie POTWIERDZI pustej
+        #: ewidencji — przełączenie podmiotu samo w sobie nie jest takim
+        #: potwierdzeniem (patrz `_podmiot_zmieniony`).
+        self._pusty_stan = PustyStan(stan=STAN_INFORMACJA, ilustracja="pusty-dokumenty")
+        self._stos = QStackedWidget()
+        self._stos.addWidget(self._tabela)
+        self._stos.addWidget(self._pusty_stan)
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(self._naglowek)
+        uklad.addLayout(pasek)
+        uklad.addWidget(self._stos, 1)
+
+        self._przycisk_przyjmij.clicked.connect(self._przyjmij_srodek)
+        self._przycisk_plan.clicked.connect(self._pokaz_plan)
+        self._przycisk_zaksieguj.clicked.connect(self._zaksieguj_odpis)
+        self._przycisk_zbadz.clicked.connect(self._zbadz_skladnik)
+        self._przycisk_jpk_st.clicked.connect(self._uzupelnij_jpk_st)
+        self._przycisk_odswiez.clicked.connect(self.odswiez)
+        self._tabela.selectionModel().selectionChanged.connect(self._selekcja_zmieniona)
+
+        # wzorem `bank.py`. Rodzic jest `self` (żyje tak
+        # długo, jak ekran) — patrz pułapka opisana przy `NakladkaZajetosci`
+        # w `powloka.py`.
+        self._zaslona = NakladkaZajetosci(self)
+
+        self._watek.wynik_gotowy.connect(self._wynik_gotowy)
+        router = self._watek.router_bledow
+        router.zarejestruj(_POL_LISTA, self._blad)
+        router.zarejestruj(_POL_PLAN, self._blad)
+        router.zarejestruj(_POL_PRZYJMIJ, self._blad)
+        router.zarejestruj(_POL_ZAKSIEGUJ_ODPIS, self._blad)
+        router.zarejestruj(_POL_ZBADZ, self._blad)
+        router.zarejestruj(_POL_JPK_ST, self._blad)
+
+    def odswiez(self) -> None:
+        self._kontekst.wyslij(self._watek, _POL_LISTA, polecenia.pobierz_srodki_trwale)
+
+    def _zaznaczony_wiersz(self):
+        indeksy = self._tabela.selectionModel().selectedRows()
+        if not indeksy:
+            return None
+        return self._model.wiersz(indeksy[0].row())
+
+    def _selekcja_zmieniona(self) -> None:
+        wiersz = self._zaznaczony_wiersz()
+        self._przycisk_plan.setEnabled(wiersz is not None)
+        self._przycisk_zaksieguj.setEnabled(wiersz is not None)
+        # „Zbądź" wyłączony Z POWODEM, gdy składnik jest już zbyty —
+        # `zbadz_skladnik` i tak by odmówił (`ZbycieNiemozliweError`,
+        # ewidencja nie zna cofania), ale bramka widoczna PRZED
+        # kliknięciem jest tańsza niż okno błędu po nim (punkt
+        # 1 — ta sama zasada zastosowana tu). Metadane JPK_ST wolno
+        # uzupełniać niezależnie od zbycia — opisują NABYCIE, nie los
+        # składnika dziś.
+        mozna_zbyc = wiersz is not None and wiersz.data_zbycia is None
+        self._przycisk_zbadz.setEnabled(mozna_zbyc)
+        self._przycisk_zbadz.setToolTip(
+            ""
+            if mozna_zbyc or wiersz is None
+            else f"Składnik jest już zbyty ({wiersz.data_zbycia})."
+        )
+        self._przycisk_jpk_st.setEnabled(wiersz is not None)
+
+    def _podmiot_zmieniony(self, entity_id: str) -> None:
+        """Przełączenie podmiotu czyści ewidencję NATYCHMIAST. Odświeżenie
+        zleca `OknoGlowne`, ale odpowiedź przyjdzie dopiero za chwilę —
+        przez tę chwilę pod nazwą nowego podmiotu leżałyby środki trwałe
+        poprzedniego."""
+        self._model.ustaw_wiersze(())
+        self._stos.setCurrentWidget(self._tabela)
+        #: `_ustaw_zajety(False)` zamiast `_selekcja_zmieniona` —
+        # ta pierwsza WOŁA drugą (patrz jej ciało niżej), a dokłada do
+        # tego odblokowanie `_przycisk_przyjmij`/`_przycisk_odswiez`.
+        # Te dwa są bramkowane WYŁĄCZNIE stanem „zajęty", nie
+        # zaznaczeniem — samo `_selekcja_zmieniona` nigdy ich nie
+        # dotyka, więc zlecenie w locie w chwili przełączenia zostawiało
+        # je wyłączone NA ZAWSZE (zaległa odpowiedź ginie w `przyjmij`
+        # niżej, nic już ich nie odblokuje).
+        self._ustaw_zajety(False)
+
+    def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
+        # Zapadka na zaległe odpowiedzi — pierwsza instrukcja metody,
+        # przed jakimkolwiek wpisem na ekran (patrz `kontekst_powloki.py`).
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        if id_polecenia == _POL_LISTA:
+            self._model.ustaw_wiersze(wynik)  # type: ignore[arg-type]
+            if wynik:
+                self._stos.setCurrentWidget(self._tabela)
+            else:
+                self._pusty_stan.ustaw(
+                    STAN_INFORMACJA,
+                    "pusty-dokumenty",
+                    naglowek="Brak środków trwałych w ewidencji — użyj „Przyjmij "
+                    "środek trwały”, żeby dodać pierwszy.",
+                )
+                self._stos.setCurrentWidget(self._pusty_stan)
+        elif id_polecenia == _POL_PLAN:
+            self._ustaw_zajety(False)
+            wiersz = self._zaznaczony_wiersz()
+            if wiersz is not None:
+                dialog = PlanOdpisowDialog(wiersz, wynik, parent=self)  # type: ignore[arg-type]
+                dialog.exec()
+        elif id_polecenia == _POL_PRZYJMIJ:
+            self._ustaw_zajety(False)
+            QMessageBox.information(
+                self, "Przyjęto do ewidencji", f"Nowy środek trwały: id={wynik}."
+            )
+            self.odswiez()
+        elif id_polecenia == _POL_ZAKSIEGUJ_ODPIS:
+            self._ustaw_zajety(False)
+            QMessageBox.information(self, "Zaksięgowano odpis", _slad_odpisu(wynik))
+            self.odswiez()
+        elif id_polecenia == _POL_ZBADZ:
+            self._ustaw_zajety(False)
+            self._pokaz_wynik_zbycia(wynik)  # type: ignore[arg-type]
+            self.odswiez()
+        elif id_polecenia == _POL_JPK_ST:
+            self._ustaw_zajety(False)
+            self._pokaz_wynik_jpk_st(wynik)  # type: ignore[arg-type]
+            self.odswiez()
+
+    def _pokaz_wynik_zbycia(self, wynik: WynikZbyciaSkladnika) -> None:
+        QMessageBox.information(
+            self,
+            "Składnik zbyty",
+            f"Zbycie zapisane (kpir_wpis id={wynik.zbycie.kpir_wpis_id}). "
+            "Wyeksportowano: " + ", ".join(str(p) for p in wynik.eksport),
+        )
+
+    def _pokaz_wynik_jpk_st(self, eksport: list[Path]) -> None:
+        QMessageBox.information(
+            self,
+            "Metadane zapisane",
+            "Metadane JPK_ST uzupełnione. Wyeksportowano: "
+            + ", ".join(str(p) for p in eksport),
+        )
+
+    def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        #: `_wynik_gotowy` wyżej ma tę zapadkę, `_blad` jej nie
+        # miała — błąd zaległego zlecenia (z podmiotu, który właściciel
+        # już opuścił) pokazywałby okno komunikatu opisujące podmiot,
+        # który nie jest już na ekranie.
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        if id_polecenia in (
+            _POL_PLAN,
+            _POL_PRZYJMIJ,
+            _POL_ZAKSIEGUJ_ODPIS,
+            _POL_ZBADZ,
+            _POL_JPK_ST,
+        ):
+            self._ustaw_zajety(False)
+        pokaz_blad_domenowy(self, wyjatek)
+
+    def _ustaw_zajety(self, zajety: bool) -> None:
+        wiersz = self._zaznaczony_wiersz()
+        wiersz_zaznaczony = wiersz is not None
+        self._przycisk_przyjmij.setEnabled(not zajety)
+        self._przycisk_plan.setEnabled(not zajety and wiersz_zaznaczony)
+        self._przycisk_zaksieguj.setEnabled(not zajety and wiersz_zaznaczony)
+        self._przycisk_zbadz.setEnabled(
+            not zajety and wiersz is not None and wiersz.data_zbycia is None
+        )
+        self._przycisk_jpk_st.setEnabled(not zajety and wiersz_zaznaczony)
+        self._przycisk_odswiez.setEnabled(not zajety)
+        # `_podmiot_zmieniony` woła `_ustaw_zajety(False)`
+        # wprost (patrz wyżej) — zasłona schodzi tą samą drogą, bez
+        # osobnego wywołania, więc innych ekranów (zasłona
+        # zawieszona po zmianie podmiotu) tu się nie powtarza.
+        if zajety:
+            self._zaslona.pokaz("Wczytywanie danych…")
+        else:
+            self._zaslona.ukryj()
+
+    def _przyjmij_srodek(self) -> None:
+        dialog = PrzyjmijSrodekDialog(parent=self)
+        if dialog.exec() != PrzyjmijSrodekDialog.DialogCode.Accepted:
+            return
+        if not dialog.nazwa():
+            QMessageBox.warning(self, "Brak danych", "Podaj nazwę środka trwałego.")
+            return
+        if not dialog.kst():
+            QMessageBox.warning(self, "Brak danych", "Podaj symbol KŚT.")
+            return
+        try:
+            wartosc = dialog.wartosc_poczatkowa()
+            stawka = dialog.stawka_amortyzacji_roczna()
+        except NieprawidlowaKwotaError as e:
+            QMessageBox.warning(self, "Nieprawidłowa wartość", str(e))
+            return
+
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_PRZYJMIJ,
+            polecenia.przyjmij_srodek_trwaly,
+            opis=f"Przyjęcie środka trwałego: {dialog.nazwa()}",
+            nazwa=dialog.nazwa(),
+            kst=dialog.kst(),
+            data_przyjecia=dialog.data_przyjecia(),
+            wartosc_poczatkowa=wartosc,
+            stawka_amortyzacji_roczna=stawka,
+        )
+
+    def _pokaz_plan(self) -> None:
+        wiersz = self._zaznaczony_wiersz()
+        if wiersz is None:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek, _POL_PLAN, polecenia.pobierz_plan_odpisow, wiersz.id
+        )
+
+    def _zaksieguj_odpis(self) -> None:
+        wiersz = self._zaznaczony_wiersz()
+        if wiersz is None:
+            return
+        dialog = ZaksiegujOdpisDialog(wiersz, parent=self)
+        if dialog.exec() != ZaksiegujOdpisDialog.DialogCode.Accepted:
+            return
+        if not dialog.miesiac():
+            QMessageBox.warning(self, "Brak danych", "Podaj miesiąc (RRRR-MM).")
+            return
+
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZAKSIEGUJ_ODPIS,
+            polecenia.zaksieguj_odpis,
+            wiersz.id,
+            dialog.miesiac(),
+            opis=(
+                f"Zaksięgowanie odpisu amortyzacyjnego środka (id {wiersz.id}) "
+                f"za {dialog.miesiac()}"
+            ),
+        )
+
+    def _zbadz_skladnik(self) -> None:
+        wiersz = self._zaznaczony_wiersz()
+        if wiersz is None or wiersz.data_zbycia is not None:
+            return
+        dialog = ZbadzSkladnikDialog(wiersz, parent=self)
+        if dialog.exec() != ZbadzSkladnikDialog.DialogCode.Accepted:
+            return
+        if not dialog.dokument():
+            QMessageBox.warning(self, "Brak danych", "Podaj dokument zbycia.")
+            return
+        try:
+            przychod = dialog.przychod()
+        except NieprawidlowaKwotaError as e:
+            QMessageBox.warning(self, "Nieprawidłowa wartość", str(e))
+            return
+
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZBADZ,
+            polecenia.zbadz_skladnik,
+            wiersz.id,
+            data_zbycia=dialog.data_zbycia(),
+            przyczyna=dialog.przyczyna(),
+            dokument=dialog.dokument(),
+            przychod=przychod,
+            opis=f"Zbycie składnika majątku (id {wiersz.id}): {wiersz.nazwa}.",
+        )
+
+    def _uzupelnij_jpk_st(self) -> None:
+        wiersz = self._zaznaczony_wiersz()
+        if wiersz is None:
+            return
+        dialog = UzupelnijDaneJpkStDialog(wiersz, parent=self)
+        if dialog.exec() != UzupelnijDaneJpkStDialog.DialogCode.Accepted:
+            return
+
+        rodzaj = dialog.rodzaj_skladnika()
+        sposob = dialog.sposob_nabycia()
+        dokument = dialog.dokument_przyjecia() or None
+        tekst_daty = dialog.data_nabycia_tekst()
+        data_nabycia: date | None = None
+        if tekst_daty:
+            try:
+                data_nabycia = date.fromisoformat(tekst_daty)
+            except ValueError:
+                QMessageBox.warning(
+                    self, "Nieprawidłowa data", "Data nabycia musi być w formacie RRRR-MM-DD."
+                )
+                return
+
+        if rodzaj is None and sposob is None and dokument is None and data_nabycia is None:
+            QMessageBox.warning(
+                self, "Brak danych", "Wypełnij choć jedno pole do uzupełnienia."
+            )
+            return
+
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_JPK_ST,
+            polecenia.uzupelnij_dane_jpk_st,
+            wiersz.id,
+            date.today().year,
+            rodzaj_skladnika=rodzaj,
+            data_nabycia=data_nabycia,
+            sposob_nabycia=sposob,
+            dokument_przyjecia=dokument,
+            opis=f"Uzupełnienie metadanych JPK_ST środka (id {wiersz.id}): {wiersz.nazwa}.",
+        )

@@ -1,0 +1,88 @@
+# Księgowość - proces web.
+#
+# unit jest instalowany BEZ `enable` i BEZ startu. Moduł `eliczydlo.web` jest fabryką aplikacji
+# (fabryka `eliczydlo.web.aplikacja:utworz_aplikacje` bez argumentów, config z ELICZYDLO_CONFIG);
+# Włączenie po zainstalowaniu pozostałych jednostek
+# (`systemctl enable --now eliczydlo-proxy eliczydlo-worker eliczydlo-web`).
+#
+# TYLKO ten unit deklaruje RuntimeDirectory=eliczydlo-sock: zatrzymanie jednostki z RuntimeDirectory
+# usuwa katalog, a z nim web.sock, więc żaden inny unit, timer ani wrapper go nie deklaruje.
+[Unit]
+Description=Księgowość - proces web (HTML przez gniazdo unix, bez sieci, bez certyfikatu KSeF)
+After=network.target
+Wants=eliczydlo-worker.service
+
+[Service]
+Type=simple
+User=eliczydlo-web
+# Grupa główna eliczydlo-sock daje gniazdu grupę, którą ma Caddy; dane zapisuje jako eliczydlo
+# (SupplementaryGroups + setgid katalogu /var/lib/eliczydlo).
+Group=eliczydlo-sock
+SupplementaryGroups=eliczydlo
+WorkingDirectory=/var/lib/eliczydlo
+Environment=PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+Environment=ELICZYDLO_CONFIG=/var/lib/eliczydlo/config.toml ELICZYDLO_REJESTR=/var/lib/eliczydlo/rejestr.toml
+# Wyłącznie klucze własne strony (generuje deploy/instaluj.sh). BEZ .p12, BEZ hasła p12, BEZ proxy_haslo.
+LoadCredentialEncrypted=totp_klucz:/etc/eliczydlo/creds/totp_klucz.cred
+LoadCredentialEncrypted=sesja_klucz:/etc/eliczydlo/creds/sesja_klucz.cred
+ExecStart=/usr/local/lib/eliczydlo/venv/bin/python -m uvicorn --factory eliczydlo.web.aplikacja:utworz_aplikacje --uds /run/eliczydlo-sock/web.sock --workers 1 --no-server-header --no-access-log --timeout-graceful-shutdown 5
+Restart=on-failure
+RestartSec=5
+# Gniazdo 0660 (UMask 0007) w /run/eliczydlo-sock (0750, właściciel eliczydlo-web, grupa eliczydlo-sock):
+# Caddy wchodzi przez grupę eliczydlo-sock (konfiguracja Caddy), nikt inny.
+UMask=0007
+RuntimeDirectory=eliczydlo-sock
+RuntimeDirectoryMode=0750
+
+# Limity
+MemoryMax=256M
+MemorySwapMax=0
+TasksMax=64
+CPUWeight=50
+IOWeight=50
+LimitNOFILE=1024
+OOMScoreAdjust=300
+
+# Piaskownica: brak sieci (PrivateNetwork: tylko loopback w pustej przestrzeni nazw; do Caddy
+# idzie gniazdo unix w systemie plików), brak /opt /srv /root, /etc pusty poza plikami potrzebnymi
+# interpreterowi, /run pusty poza gniazdem i poświadczeniami (InaccessiblePaths=/run kończy się 226/NAMESPACE
+# na systemd 257).
+PrivateNetwork=yes
+IPAddressDeny=any
+RestrictAddressFamilies=AF_UNIX
+TemporaryFileSystem=/etc:ro
+BindReadOnlyPaths=/etc/localtime /etc/passwd /etc/group /etc/nsswitch.conf /etc/ld.so.cache
+BindReadOnlyPaths=-/etc/mime.types -/etc/ld.so.conf -/etc/ld.so.conf.d
+TemporaryFileSystem=/run:ro
+BindPaths=/run/eliczydlo-sock
+BindReadOnlyPaths=-/run/credentials/eliczydlo-web.service
+InaccessiblePaths=/opt /srv /root -/var/lib/eliczydlo-ci
+ReadWritePaths=/var/lib/eliczydlo
+# Dane nie są wykonywalne: podmieniony plik w /var/lib/eliczydlo nie uruchomi się
+NoExecPaths=/var/lib/eliczydlo
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProcSubset=pid
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RemoveIPC=yes
+KeyringMode=private
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,26 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import tabela, komunikat, plakietka with context %}
+{% block tytul %}Historia weryfikacji rachunku{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
+{% block podtytul %}<p class="podtytul">NIP {{ nip }}, rachunek {{ rachunek }}.</p>{% endblock %}
+{% block akcje %}<a class="przycisk" href="/kontrahenci"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#w-lewo"/></svg>Wróć do kontrahentów</a>{% endblock %}
+{% block tresc %}
+<section aria-labelledby="naglowek-historia">
+  <div class="karta-naglowek"><h2 id="naglowek-historia"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#historia"/></svg>Wyniki sprawdzeń</h2></div>
+  {{ komunikat("info", "To jedyne miejsce, które mówi, czy rachunek był na białej liście W DNIU ZAPŁATY, nie dziś.") }}
+  {% if wpisy %}
+  <div class="tabela-przewijana">
+    <table class="tabela" id="historia-weryfikacji">
+      <thead><tr><th scope="col">Data sprawdzenia</th><th scope="col">Wynik</th><th scope="col">Identyfikator zapytania</th></tr></thead>
+      <tbody>
+      {% for w in wpisy %}
+        <tr><td data-label="Data sprawdzenia">{{ w.data }}</td><td data-label="Wynik">{{ plakietka(w.stan_rodzaj, w.stan) }}</td><td data-label="Identyfikator zapytania">{{ w.request_id }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="pusty-stan"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#historia"/></svg>Brak wpisów historii dla tego rachunku.</p>
+  {% endif %}
+</section>
+{% endblock %}

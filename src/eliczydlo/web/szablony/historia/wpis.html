@@ -1,0 +1,22 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import dane, plakietka with context %}
+{% block tytul %}Historia: zdarzenie{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
+{% block podtytul %}<p class="podtytul">{{ plakietka(status_rodzaj, status) }}</p>{% endblock %}
+{% block akcje %}<a class="przycisk" href="/historia"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#w-lewo"/></svg>Wróć do historii</a>{% endblock %}
+{% block tresc %}
+<section aria-labelledby="naglowek-wpis">
+  <div class="karta-naglowek"><h2 id="naglowek-wpis">{{ tytul_wpisu }}</h2></div>
+  {{ dane(fakty) }}
+</section>
+<div class="siatka-2-rowne">
+  <section aria-labelledby="naglowek-przed">
+    <div class="karta-naglowek"><h2 id="naglowek-przed">Stan przed</h2></div>
+    <pre id="dane-przed" class="kod-blok">{{ dane_przed }}</pre>
+  </section>
+  <section aria-labelledby="naglowek-po">
+    <div class="karta-naglowek"><h2 id="naglowek-po">Stan po</h2></div>
+    <pre id="dane-po" class="kod-blok">{{ dane_po }}</pre>
+  </section>
+</div>
+{% endblock %}

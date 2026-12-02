@@ -1,0 +1,446 @@
+"""Testy `uslugi.backup` — brama warstwy usług nad
+`core.backup`, dla widoku „Centrum systemu > Backup"
+.
+
+Zero prawdziwego rclone (reguła 4 zadania): `wyslij` jest testowana
+przez podmianę `core.backup.wyslij_do_celow` atrapą (`monkeypatch`);
+`stan_kopii` dostaje atrapę `sprawdz_crypt` wprost jako parametr — ten
+sam wzorzec wstrzykiwania co `zapytaj_system` w
+`uslugi.harmonogram.stan_automatu`."""
+
+from __future__ import annotations
+
+import hashlib
+import sqlite3
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.core import backup as core_backup
+from eliczydlo.core import db
+from eliczydlo.core.backup import BackupError
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.uslugi import backup as uslugi_backup
+from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+
+
+@pytest.fixture
+def cfg(tmp_path: Path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": NIP_TESTOWY, "nazwa": "Testowa"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "sciezki": {
+                "biezace": "biezace",
+                "eksport": "eksport",
+                "baza_danych": "dane/eliczydlo.db",
+            },
+            "backup": {
+                "zrzuty_katalog_lokalny": "dane/backup",
+                "rclone_exe": "rclone",
+                "rclone_remote_crypt": "gdrive-crypt",
+                "cele": [
+                    {
+                        "nazwa": "google-drive",
+                        "typ": "cloud",
+                        "sciezka": "gdrive-crypt:",
+                        "szyfrowanie_wymagane": True,
+                        "aktywny": True,
+                    }
+                ],
+            },
+        },
+    )
+
+
+@pytest.fixture
+def cfg_bez_celow(tmp_path: Path) -> Konfiguracja:
+    """Backup skonfigurowany bez żadnego celu chmurowego — `stan_kopii`
+    nie ma wtedy żadnego powodu pytać o gotowość crypt."""
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": NIP_TESTOWY, "nazwa": "Testowa"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "sciezki": {
+                "biezace": "biezace",
+                "eksport": "eksport",
+                "baza_danych": "dane/eliczydlo.db",
+            },
+            "backup": {"zrzuty_katalog_lokalny": "dane/backup", "cele": []},
+        },
+    )
+
+
+@pytest.fixture
+def cfg_bez_backupu(tmp_path: Path) -> Konfiguracja:
+    """Cała sekcja `[backup]` NIEOBECNA w config.toml — stan świeżej
+    instalacji (`[backup].zrzuty_katalog_lokalny` nie ma wartości
+    domyślnej, w odróżnieniu od `cele` w `cfg_bez_celow` wyżej — patrz
+    `core.backup.KonfiguracjaBackupuError`), NIE sztuczna sytuacja
+    testowa. `sciezki.baza_danych` wskazuje ten sam plik co fixture
+    `cfg` (dzielą `tmp_path`), więc fixture `conn` (zbudowana na `cfg`)
+    pasuje też do testów wołanych z tym cfg."""
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": NIP_TESTOWY, "nazwa": "Testowa"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "sciezki": {
+                "biezace": "biezace",
+                "eksport": "eksport",
+                "baza_danych": "dane/eliczydlo.db",
+            },
+        },
+    )
+
+
+@pytest.fixture
+def conn(cfg: Konfiguracja):
+    sciezka = cfg.sciezka("baza_danych")
+    sciezka.parent.mkdir(parents=True, exist_ok=True)
+    polaczenie = db.polacz(sciezka)
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+@pytest.fixture
+def kontekst() -> Kontekst:
+    return Kontekst.nowy(NIP_TESTOWY, "test", reason="test uslugi.backup")
+
+
+def _wpisy_dziennika(conn: sqlite3.Connection, operacja: str) -> list[sqlite3.Row]:
+    conn.row_factory = sqlite3.Row
+    return conn.execute(
+        "SELECT * FROM dziennik_zdarzen WHERE operacja = ? ORDER BY id", (operacja,)
+    ).fetchall()
+
+
+# --- lista_zrzutow / stan_kopii (odczyt) -----------------------------------
+
+
+def test_lista_zrzutow_pusty_katalog_daje_pusta_krotke(cfg: Konfiguracja):
+    assert uslugi_backup.lista_zrzutow(cfg) == ()
+
+
+def test_lista_zrzutow_bez_sekcji_backup_rzuca_nazwana_odmowe(
+    cfg_bez_backupu: Konfiguracja,
+):
+    """`lista_zrzutow` (przez `core_backup.katalog_zrzutow_
+    lokalny`) rzuca `KonfiguracjaBackupuError` nazwaną, nie goły
+    `KeyError('backup')` — `gui.screens.centrum_backup._blad` łapie ten
+    konkretny typ i pokazuje stan 9 zamiast okna błędu."""
+    with pytest.raises(core_backup.KonfiguracjaBackupuError, match="zrzuty_katalog_lokalny"):
+        uslugi_backup.lista_zrzutow(cfg_bez_backupu)
+
+
+def test_stan_kopii_bez_sekcji_backup_rzuca_ta_sama_odmowe(
+    cfg_bez_backupu: Konfiguracja, conn: sqlite3.Connection
+):
+    """`stan_kopii` woła `lista_zrzutow` bez owijania w nic innego — ta
+    sama nazwana odmowa dociera aż do ekranu, nie ginie po drodze jako
+    coś ogólniejszego."""
+    with pytest.raises(core_backup.KonfiguracjaBackupuError):
+        uslugi_backup.stan_kopii(cfg_bez_backupu, conn)
+
+
+def test_lista_zrzutow_liczy_prawdziwy_sha256_i_rozmiar(cfg: Konfiguracja):
+    katalog = cfg.katalog_glowny / "dane" / "backup"
+    katalog.mkdir(parents=True)
+    tresc = b"tresc-testowego-zrzutu-bazy"
+    (katalog / "eliczydlo-20260101T000000Z.db").write_bytes(tresc)
+
+    zrzuty = uslugi_backup.lista_zrzutow(cfg)
+
+    assert len(zrzuty) == 1
+    zrzut = zrzuty[0]
+    assert zrzut.nazwa_pliku == "eliczydlo-20260101T000000Z.db"
+    assert zrzut.sha256 == hashlib.sha256(tresc).hexdigest()
+    assert str(len(tresc)) in zrzut.rozmiar_tekst or "B" in zrzut.rozmiar_tekst
+    assert zrzut.wyslany_do == ()
+
+
+def test_lista_zrzutow_najnowszy_pierwszy(cfg: Konfiguracja):
+    katalog = cfg.katalog_glowny / "dane" / "backup"
+    katalog.mkdir(parents=True)
+    (katalog / "eliczydlo-20260101T000000Z.db").write_bytes(b"stary")
+    (katalog / "eliczydlo-20260815T120000Z.db").write_bytes(b"nowy")
+
+    zrzuty = uslugi_backup.lista_zrzutow(cfg)
+
+    assert [z.nazwa_pliku for z in zrzuty] == [
+        "eliczydlo-20260815T120000Z.db",
+        "eliczydlo-20260101T000000Z.db",
+    ]
+
+
+def test_stan_kopii_bez_celow_wymagajacych_szyfrowania_nie_pyta_o_crypt(
+    cfg_bez_celow: Konfiguracja, conn: sqlite3.Connection
+):
+    """Dowód, że `sprawdz_crypt` jest wołane wyłącznie wtedy, gdy jest
+    czego pilnować — atrapa, która rzuca, jeśli w ogóle ją wywołać."""
+
+    def _nigdy_nie_wolaj(_cfg: Konfiguracja) -> str:
+        raise AssertionError("sprawdz_crypt nie powinno być wołane bez celów")
+
+    stan = uslugi_backup.stan_kopii(cfg_bez_celow, conn, sprawdz_crypt=_nigdy_nie_wolaj)
+
+    assert stan.crypt_gotowy is True
+    assert stan.powod_blokady_wysylki == ""
+    assert stan.cele == ()
+
+
+def test_stan_kopii_crypt_gotowy(cfg: Konfiguracja, conn: sqlite3.Connection):
+    stan = uslugi_backup.stan_kopii(cfg, conn, sprawdz_crypt=lambda _cfg: "")
+
+    assert stan.crypt_gotowy is True
+    assert stan.powod_blokady_wysylki == ""
+    assert len(stan.cele) == 1
+    assert stan.cele[0].nazwa == "google-drive"
+
+
+def test_stan_kopii_crypt_niegotowy_niesie_powod(cfg: Konfiguracja, conn: sqlite3.Connection):
+    powod = "Remote rclone 'gdrive-crypt' (typ crypt) nie jest skonfigurowany"
+    stan = uslugi_backup.stan_kopii(cfg, conn, sprawdz_crypt=lambda _cfg: powod)
+
+    assert stan.crypt_gotowy is False
+    assert stan.powod_blokady_wysylki == powod
+
+
+def test_stan_kopii_ostatnie_odtworzenie_puste_gdy_nigdy(
+    cfg: Konfiguracja, conn: sqlite3.Connection
+):
+    stan = uslugi_backup.stan_kopii(cfg, conn, sprawdz_crypt=lambda _cfg: "")
+    assert stan.ostatnie_odtworzenie == ""
+
+
+def test_stan_kopii_ostatnie_odtworzenie_ignoruje_proby_nieudane(
+    cfg: Konfiguracja, conn: sqlite3.Connection
+):
+    """Wpis `.nieudana` NIE jest udanym odtworzeniem — kafel „Ostatnie
+    pełne odtworzenie" nie wolno mu podstawić."""
+    conn.execute(
+        "INSERT INTO dziennik_zdarzen (operacja, encja) VALUES "
+        "('backup_testuj_odtworzenie.nieudana', 'backup')"
+    )
+    conn.commit()
+
+    stan = uslugi_backup.stan_kopii(cfg, conn, sprawdz_crypt=lambda _cfg: "")
+    assert stan.ostatnie_odtworzenie == ""
+
+
+def test_stan_kopii_ostatnie_odtworzenie_ignoruje_wpis_bez_sufiksu_ale_nieudany(
+    cfg: Konfiguracja, conn: sqlite3.Connection
+):
+    """Dziennik jest append-only: wpis zapisany BUGIEM sprzed poprawki
+    `testuj_odtworzenie` (szedł gałęzią sukcesu mimo `wynik.udane is
+    False`) niesie operację BEZ sufiksu `.nieudana`, ale prawdziwy wynik
+    ("udane": false) w `dane_po`. Nie da się takiego wpisu przepisać —
+    `_ostatnie_udane_odtworzenie` musi go rozpoznać i odrzucić mimo
+    pasującej nazwy operacji."""
+    conn.execute(
+        "INSERT INTO dziennik_zdarzen (operacja, encja, dane_po) VALUES "
+        "('backup_testuj_odtworzenie', 'backup', "
+        "'{\"sciezka_zrzutu\": \"x.db\", \"udane\": false, \"integralnosc\": \"zle\"}')"
+    )
+    conn.commit()
+
+    stan = uslugi_backup.stan_kopii(cfg, conn, sprawdz_crypt=lambda _cfg: "")
+    assert stan.ostatnie_odtworzenie == ""
+
+
+# --- zrob_kopie (mutacja) ---------------------------------------------------
+
+
+def test_zrob_kopie_tworzy_plik_i_wpis_w_dzienniku(
+    cfg: Konfiguracja, conn: sqlite3.Connection, kontekst: Kontekst
+):
+    zrzut = uslugi_backup.zrob_kopie(cfg, conn, kontekst=kontekst)
+
+    sciezka = cfg.katalog_glowny / "dane" / "backup" / zrzut.nazwa_pliku
+    assert sciezka.is_file()
+    assert zrzut.sha256 == hashlib.sha256(sciezka.read_bytes()).hexdigest()
+
+    wpisy = _wpisy_dziennika(conn, "backup_zrzut")
+    assert len(wpisy) == 1
+    assert wpisy[0]["command_id"] == kontekst.command_id
+    assert wpisy[0]["source"] == "test"
+
+
+def test_zrob_kopie_odmawia_bez_zgodnego_podmiotu(
+    cfg: Konfiguracja, conn: sqlite3.Connection
+):
+    inny = Kontekst.nowy("0000000000", "test")
+    with pytest.raises(Exception):
+        uslugi_backup.zrob_kopie(cfg, conn, kontekst=inny)
+
+
+# --- sprawdz_integralnosc (mutacja: dziennik) -------------------------------
+
+
+def test_sprawdz_integralnosc_zdrowej_bazy_daje_ok_i_zapisuje_dziennik(
+    cfg: Konfiguracja, conn: sqlite3.Connection, kontekst: Kontekst
+):
+    wynik = uslugi_backup.sprawdz_integralnosc(cfg, conn, kontekst=kontekst)
+
+    assert wynik == "ok"
+    wpisy = _wpisy_dziennika(conn, "backup_sprawdz_integralnosc")
+    assert len(wpisy) == 1
+    assert '"ok"' in (wpisy[0]["dane_po"] or "")
+
+
+# --- testuj_odtworzenie (mutacja: katalog + dziennik) -----------------------
+
+
+def test_testuj_odtworzenie_sukces_zapisuje_dziennik_i_widoczny_w_stan_kopii(
+    cfg: Konfiguracja, conn: sqlite3.Connection, kontekst: Kontekst, tmp_path: Path
+):
+    katalog_probny = tmp_path / "probny"
+
+    wynik = uslugi_backup.testuj_odtworzenie(cfg, conn, katalog_probny, kontekst=kontekst)
+
+    assert wynik.udane is True
+    wpisy = _wpisy_dziennika(conn, "backup_testuj_odtworzenie")
+    assert len(wpisy) == 1
+    assert _wpisy_dziennika(conn, "backup_testuj_odtworzenie.nieudana") == []
+
+    stan = uslugi_backup.stan_kopii(cfg, conn, sprawdz_crypt=lambda _cfg: "")
+    assert stan.ostatnie_odtworzenie != ""
+
+
+def test_testuj_odtworzenie_porazka_zapisuje_nieudana_i_rzuca(
+    cfg: Konfiguracja, conn: sqlite3.Connection, kontekst: Kontekst, tmp_path: Path
+):
+    """Katalog próbny NIEPUSTY — `core.backup.probne_odtworzenie` odmawia
+    (`BackupError`, patrz `core/backup.py`). Ślad musi zostać, mimo że
+    operacja się nie powiodła (kontrakt: „wpis do dziennika (także przy
+    niepowodzeniu)")."""
+    katalog_probny = tmp_path / "zajety"
+    katalog_probny.mkdir()
+    (katalog_probny / "cos.txt").write_bytes(b"nie kasuj")
+
+    with pytest.raises(BackupError, match="nie jest pusty"):
+        uslugi_backup.testuj_odtworzenie(cfg, conn, katalog_probny, kontekst=kontekst)
+
+    wpisy = _wpisy_dziennika(conn, "backup_testuj_odtworzenie.nieudana")
+    assert len(wpisy) == 1
+    assert "BackupError" in (wpisy[0]["dane_po"] or "")
+    assert _wpisy_dziennika(conn, "backup_testuj_odtworzenie") == []
+    # Katalog zajęty nie został naruszony przez próbę.
+    assert (katalog_probny / "cos.txt").read_bytes() == b"nie kasuj"
+
+
+def test_testuj_odtworzenie_wynik_nieudany_bez_wyjatku_zapisuje_nieudana(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    kontekst: Kontekst,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """`core.backup.probne_odtworzenie` CELOWO nie rzuca dla zrzutu
+    uszkodzonego (patrz jego docstring: „ma się kończyć raportem, a nie
+    wywróceniem programu") — zwraca `WynikProbnegoOdtworzenia` z
+    `udane=False`, BEZ wyjątku. To jest droga, którą `testuj_odtworzenie`
+    kiedyś mylił z sukcesem: wpis lądował bez sufiksu `.nieudana`, więc
+    `_ostatnie_udane_odtworzenie` (i kafel „Ostatnie udane odtworzenie"
+    na ekranie) pokazywał nieudaną próbę jako udaną.
+
+    `testuj_odtworzenie` sam robi swój zrzut (`core_backup.zrob_snapshot`
+    wewnątrz), więc nie da się podsunąć mu z góry uszkodzonego pliku —
+    podmieniamy `zrob_snapshot`, żeby zrobił PRAWDZIWY zrzut i dopiero
+    go uciął w pół (dokładnie jak `test_uszkodzony_zrzut_nie_przechodzi_
+    sprawdzenia` w `test_core_backup_odtworzenie.py`: SQLite nie liczy
+    sum kontrolnych stron, więc tylko ucięcie, nie przestawienie bajtów,
+    bije naprawdę). `core.backup.probne_odtworzenie` sam NIE jest
+    podmieniony — wynik `udane=False` jest tu prawdziwym wynikiem
+    prawdziwej funkcji na prawdziwie uszkodzonym pliku, nie atrapą."""
+
+    oryginalny_zrob_snapshot = core_backup.zrob_snapshot
+
+    def _zrzut_ale_uciety(cfg_arg: Konfiguracja) -> Path:
+        sciezka = oryginalny_zrob_snapshot(cfg_arg)
+        bajty = sciezka.read_bytes()
+        sciezka.write_bytes(bajty[: len(bajty) // 2])
+        return sciezka
+
+    monkeypatch.setattr(core_backup, "zrob_snapshot", _zrzut_ale_uciety)
+
+    katalog_probny = tmp_path / "probny"
+
+    wynik = uslugi_backup.testuj_odtworzenie(cfg, conn, katalog_probny, kontekst=kontekst)
+
+    assert wynik.udane is False
+
+    assert _wpisy_dziennika(conn, "backup_testuj_odtworzenie") == []
+    wpisy_nieudane = _wpisy_dziennika(conn, "backup_testuj_odtworzenie.nieudana")
+    assert len(wpisy_nieudane) == 1
+    dane_po = wpisy_nieudane[0]["dane_po"] or ""
+    assert '"udane": false' in dane_po
+
+    stan = uslugi_backup.stan_kopii(cfg, conn, sprawdz_crypt=lambda _cfg: "")
+    assert stan.ostatnie_odtworzenie == ""
+
+
+# --- wyslij (mutacja: cele zdalne + dziennik; ZERO prawdziwego rclone) -----
+
+
+def test_wyslij_sukces_zapisuje_dziennik(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    kontekst: Kontekst,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    zrzut = tmp_path / "eliczydlo-20260101T000000Z.db"
+    zrzut.write_bytes(b"atrapa-zrzutu")
+
+    wywolania: list[Path] = []
+
+    def _atrapa_wyslij_do_celow(cfg_arg: Konfiguracja, zrzut_arg: Path, katalog_eksportu=None):
+        wywolania.append(zrzut_arg)
+        return [f"gdrive-crypt:db/{zrzut_arg.name}"]
+
+    monkeypatch.setattr(core_backup, "wyslij_do_celow", _atrapa_wyslij_do_celow)
+
+    wynik = uslugi_backup.wyslij(cfg, conn, zrzut, kontekst=kontekst)
+
+    assert wynik == (f"gdrive-crypt:db/{zrzut.name}",)
+    assert wywolania == [zrzut]
+    wpisy = _wpisy_dziennika(conn, "backup_wyslij")
+    assert len(wpisy) == 1
+    assert _wpisy_dziennika(conn, "backup_wyslij.nieudana") == []
+
+
+def test_wyslij_porazka_zapisuje_nieudana_i_rzuca(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    kontekst: Kontekst,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    zrzut = tmp_path / "eliczydlo-20260101T000000Z.db"
+    zrzut.write_bytes(b"atrapa-zrzutu")
+
+    def _atrapa_awaria(cfg_arg: Konfiguracja, zrzut_arg: Path, katalog_eksportu=None):
+        raise BackupError("rclone check wykrył niezgodność")
+
+    monkeypatch.setattr(core_backup, "wyslij_do_celow", _atrapa_awaria)
+
+    with pytest.raises(BackupError, match="niezgodność"):
+        uslugi_backup.wyslij(cfg, conn, zrzut, kontekst=kontekst)
+
+    wpisy = _wpisy_dziennika(conn, "backup_wyslij.nieudana")
+    assert len(wpisy) == 1
+    assert "BackupError" in (wpisy[0]["dane_po"] or "")
+    assert _wpisy_dziennika(conn, "backup_wyslij") == []

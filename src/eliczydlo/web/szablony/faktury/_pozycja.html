@@ -1,0 +1,39 @@
+{#- Jeden wiersz pozycji faktury (kreator). Wspólny dla formularza i dla fragmentu
+    „Dodaj pozycję". `w` = wiersz z trasy (id, numer, napisy), `stawki` = lista
+    {wartosc, etykieta}. Radio różnych wierszy mają osobne nazwy (stawka_<id>,
+    zal15_<id>); ukryte `poz_id` wiąże je z kolejnością wierszy
+    (`web.formularz_faktury`). „Usuń” to przycisk wysyłający formularz (działa bez JS);
+    z htmx przejmuje go `hx-get` i usuwa sam wiersz. -#}
+<div class="pozycja-faktury" id="pozycja-{{ w.id }}">
+  <input type="hidden" name="poz_id" value="{{ w.id }}">
+  <div class="pole pole-nazwa">
+    <label for="nazwa-{{ w.id }}">Nazwa pozycji {{ w.numer }}</label>
+    <input type="text" id="nazwa-{{ w.id }}" name="poz_nazwa" value="{{ w.nazwa }}" placeholder="np. Usługa doradcza">
+  </div>
+  <div class="pole">
+    <label for="ilosc-{{ w.id }}">Ilość</label>
+    <input type="text" id="ilosc-{{ w.id }}" name="poz_ilosc" value="{{ w.ilosc }}" inputmode="decimal">
+  </div>
+  <div class="pole">
+    <label for="jm-{{ w.id }}">J.m.</label>
+    <input type="text" id="jm-{{ w.id }}" name="poz_jm" value="{{ w.jm }}">
+  </div>
+  <div class="pole pole-cena">
+    <label for="cena-{{ w.id }}">Cena netto</label>
+    <input type="text" id="cena-{{ w.id }}" name="poz_cena_netto" value="{{ w.cena_netto }}" inputmode="decimal" placeholder="0,00">
+  </div>
+  <fieldset class="pole wybor-segmenty pole-stawka">
+    <legend>Stawka VAT</legend>
+    <div class="segmenty-radio">
+      {% for st in stawki %}<label><input type="radio" name="stawka_{{ w.id }}" value="{{ st.wartosc }}"{% if st.wartosc == w.stawka_vat %} checked{% endif %}><span>{{ st.etykieta }}</span></label>{% endfor %}
+    </div>
+  </fieldset>
+  <fieldset class="pole wybor-segmenty pole-zal15">
+    <legend>Załącznik 15 (podzielona płatność)</legend>
+    <div class="segmenty-radio">
+      <label><input type="radio" name="zal15_{{ w.id }}" value="nie"{% if w.zalacznik_15 != "tak" %} checked{% endif %}><span>Nie</span></label>
+      <label><input type="radio" name="zal15_{{ w.id }}" value="tak"{% if w.zalacznik_15 == "tak" %} checked{% endif %}><span>Tak</span></label>
+    </div>
+  </fieldset>
+  <button type="submit" name="usun" value="{{ w.id }}" class="duch usun-pozycje" formaction="/faktury-sprzedaz/nowa/usun-pozycje" formnovalidate hx-get="/faktury-sprzedaz/nowa/pozycja/usun" hx-target="#pozycja-{{ w.id }}" hx-swap="outerHTML" aria-label="Usuń pozycję {{ w.numer }}"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#usun"/></svg>Usuń</button>
+</div>

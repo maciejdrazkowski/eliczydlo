@@ -1,0 +1,623 @@
+"""Testy `bank.dopasowanie` — zadanie: program proponuje,
+nie rozstrzyga. Próg pewności konserwatywny — patrz README.md modułu
+bank i docstring `bank.dopasowanie`."""
+
+from __future__ import annotations
+
+import sqlite3
+from decimal import Decimal
+
+import pytest
+
+from eliczydlo.bank import dopasowanie as dop
+from eliczydlo.bank import model as bank_model
+from eliczydlo.core import db
+from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+def _dodaj_fakture_sprzedazy(
+    conn: sqlite3.Connection,
+    *,
+    numer: str = "FV/2026/1",
+    status: str = "przyjeta",
+    data: str = "2026-09-05",
+    nabywca_nazwa: str = "Gmina Testowa",
+    pozycje: tuple[tuple[str, str, str], ...] = (("23", "1000.00", "230.00"),),
+    koryguje: int | None = None,
+) -> int:
+    """Wariant LOKALNY, celowo inny niż `tests.test_rejestr_vat_model`:
+    tamten hardkoduje netto/vat/brutto NAGŁÓWKA na '0' (bo `rejestr_vat`
+    czyta wyłącznie z `pozycja_faktury_sprzedazy`) — `bank.dopasowanie` i
+    `bank.rozrachunki` dopasowują właśnie po `faktura_sprzedazy.brutto`
+    nagłówka, więc ten wariant wypełnia go prawdziwą sumą pozycji.
+
+    `koryguje` — id faktury korygowanej; numer wtedy w serii FK, a
+    `pozycje` niosą RÓŻNICĘ (nagłówek korekty to różnice, jak w FA(3) KOR)."""
+    seria = numer.split("/")[0]
+    rok = int(numer.split("/")[1])
+    nr_w_roku = int(numer.split("/")[2])
+    netto_suma = sum((Decimal(n) for _, n, _ in pozycje), Decimal("0"))
+    vat_suma = sum((Decimal(v) for _, _, v in pozycje), Decimal("0"))
+    brutto_suma = netto_suma + vat_suma
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_sprzedazy (
+            numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy,
+            sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres,
+            tryb_vat, netto, vat, brutto, status, seria, koryguje_fakture_id, typ_korekty
+        ) VALUES (?, ?, ?, ?, ?, '1122003017', '1111111111', ?, 'ul. Testowa 1',
+                  'vat', ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            numer, rok, nr_w_roku, data, data, nabywca_nazwa, str(netto_suma), str(vat_suma), str(brutto_suma), status,
+            seria, koryguje, None if koryguje is None else 2,
+        ),
+    )
+    faktura_id = db.wymagany_lastrowid(cur)
+    for lp, (stawka, netto, vat) in enumerate(pozycje, start=1):
+        brutto = str(Decimal(netto) + Decimal(vat))
+        conn.execute(
+            """
+            INSERT INTO pozycja_faktury_sprzedazy (
+                faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto,
+                stawka_vat, kwota_vat, wartosc_brutto
+            ) VALUES (?, ?, 'Roboty budowlane', '1', 'szt', ?, ?, ?, ?, ?)
+            """,
+            (faktura_id, lp, netto, netto, stawka, vat, brutto),
+        )
+    conn.commit()
+    return faktura_id
+
+
+def _dodaj_pozycje(conn, **nadpisania) -> int:
+    domyslne = dict(
+        rachunek_wlasny="PL0",
+        data_waluty="2026-09-05",
+        kwota=Decimal("1230.00"),
+        opis="",
+        zrodlo_pliku="test.sta",
+        typ_zrodla="mt940",
+    )
+    domyslne.update(nadpisania)
+    pozycja = bank_model.PozycjaWyciagu(**domyslne)
+    raport = bank_model.importuj(conn, [pozycja])
+    return raport.zaimportowane[0]
+
+
+# --- sprzedaż (wpłaty) ---
+
+
+def test_pewne_gdy_numer_faktury_w_opisie_i_kwota_zgodna(conn):
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("1230.00"), opis="Zaplata za FV/2026/1 dziekuje")
+
+    kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
+    assert kandydat is not None
+    assert kandydat.pewnosc == "pewne"
+    assert kandydat.typ == "sprzedaz"
+    assert kandydat.faktura_id == faktura_id
+
+
+def test_niepewne_gdy_tylko_kwota_pasuje_bez_numeru_w_opisie(conn):
+    _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("1230.00"), opis="wplata bez tytulu")
+
+    kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
+    assert kandydat is not None
+    assert kandydat.pewnosc == "niepewne"
+    assert "nie wystąpił w opisie" in kandydat.powod
+
+
+def test_niepewne_gdy_numer_w_opisie_ale_kwota_niezgodna(conn):
+    _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("500.00"), opis="Zaplata za FV/2026/1 czesciowa")
+
+    kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
+    assert kandydat is not None
+    assert kandydat.pewnosc == "niepewne"
+    assert "nie zgadza się" in kandydat.powod
+
+
+def test_niepewne_gdy_kilka_faktur_pasuje_ta_sama_kwota(conn):
+    _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+    _dodaj_fakture_sprzedazy(conn, numer="FV/2026/2", pozycje=(("23", "1000.00", "230.00"),))
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("1230.00"), opis="wplata bez numeru")
+
+    kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
+    assert kandydat is not None
+    assert kandydat.pewnosc == "niepewne"
+
+
+def test_brak_kandydata_gdy_nic_nie_pasuje(conn):
+    _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("999999.00"), opis="cos zupelnie innego")
+
+    assert dop.dopasuj_pozycje(conn, pozycja_id) is None
+
+
+def test_faktura_robocza_nie_jest_kandydatem(conn):
+    _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", status="robocza", pozycje=(("23", "1000.00", "230.00"),))
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("1230.00"), opis="Zaplata za FV/2026/1")
+
+    assert dop.dopasuj_pozycje(conn, pozycja_id) is None
+
+
+# --- faktura korygująca (seria FK, migracja 0041) ---
+
+
+def _faktura_i_korekta(conn, roznica: tuple[str, str] = ("300.00", "69.00")) -> tuple[int, int]:
+    """Granit: FV/2026/2 na 738,00 zł i korekta FK/2026/1
+    in plus o 369,00 zł brutto (+300 netto, +69 VAT). `roznica` (netto,
+    VAT) z minusem daje korektę in minus."""
+    fv = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/2", data="2026-10-03", pozycje=(("23", "600.00", "138.00"),))
+    fk = _dodaj_fakture_sprzedazy(conn, numer="FK/2026/1", data="2026-10-19", pozycje=(("23", *roznica),), koryguje=fv)
+    return fv, fk
+
+
+@pytest.mark.parametrize("opis", ["Zaplata FK/2026/1", "korekta fk 2026-1", "FK-2026/01 doplata"])
+def test_pewne_gdy_numer_korekty_w_opisie_i_kwota_zgodna(conn, opis):
+    _, fk = _faktura_i_korekta(conn)
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("369.00"), opis=opis)
+
+    kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
+    assert kandydat is not None
+    assert kandydat.pewnosc == "pewne"
+    assert kandydat.faktura_id == fk
+    assert kandydat.numer == "FK/2026/1"
+
+
+def test_faktura_skorygowana_nadal_pewna_na_wlasna_kwote(conn):
+    fv, _ = _faktura_i_korekta(conn)
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("738.00"), opis="FV/2026/2")
+
+    kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
+    assert kandydat is not None
+    assert kandydat.pewnosc == "pewne"
+    assert kandydat.faktura_id == fv
+
+
+@pytest.mark.parametrize("opis", ["FV/2026/2", "FV/2026/2 FK/2026/1", "FK/2026/1"])
+def test_wplata_rowna_sumie_faktury_i_korekty_jest_niepewna_z_podpowiedzia(conn, opis):
+    """Jedna wpłata 1107,00 zł za fakturę i korektę: automat jej nie
+    przypisuje (pozycja wyciągu wskazuje jedną fakturę, scalenie należności
+    czeka na), ale mówi, że kwota to suma obu."""
+    fv, _ = _faktura_i_korekta(conn)
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("1107.00"), opis=opis)
+
+    kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
+    assert kandydat is not None
+    assert kandydat.pewnosc == "niepewne"
+    assert kandydat.faktura_id == fv
+    assert "równa sumie faktury i korekty" in kandydat.powod
+    assert "FV/2026/2 (738.00) + FK/2026/1 (369.00)" in kandydat.powod
+
+    raport = dop.dopasuj_wszystkie(conn)
+    assert raport.dopasowane_automatycznie == ()
+    assert [w.pozycja_id for w in raport.do_przejrzenia] == [pozycja_id]
+
+
+def test_kwota_inna_niz_suma_z_korekta_zostaje_niezgodna(conn):
+    _faktura_i_korekta(conn)
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("1000.00"), opis="FV/2026/2")
+
+    kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
+    assert kandydat is not None
+    assert kandydat.pewnosc == "niepewne"
+    assert "nie zgadza się z brutto faktury (738.00)" in kandydat.powod
+
+
+def test_suma_z_korekta_wygrywa_z_obca_faktura_o_tej_samej_kwocie(conn):
+    """Obca faktura na 1107,00 zł nie może przejąć
+    podpowiedzi, gdy tytuł przelewu wskazuje fakturę i korektę."""
+    fv, _ = _faktura_i_korekta(conn)
+    _dodaj_fakture_sprzedazy(conn, numer="FV/2026/5", pozycje=(("23", "900.00", "207.00"),))
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("1107.00"), opis="FV/2026/2 FK/2026/1")
+
+    kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
+    assert kandydat is not None
+    assert kandydat.pewnosc == "niepewne"
+    assert kandydat.faktura_id == fv
+    assert "równa sumie faktury i korekty" in kandydat.powod
+
+
+def test_brak_podpowiedzi_sumy_gdy_korekta_oplacona_osobno(conn):
+    _faktura_i_korekta(conn)
+    _dodaj_pozycje(conn, kwota=Decimal("369.00"), opis="FK/2026/1", data_waluty="2026-10-20")
+    assert len(dop.dopasuj_wszystkie(conn).dopasowane_automatycznie) == 1
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("1107.00"), opis="FV/2026/2", data_waluty="2026-10-21")
+
+    kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
+    assert kandydat is not None
+    assert kandydat.pewnosc == "niepewne"
+    assert "sumie" not in kandydat.powod
+    assert "nie zgadza się z brutto faktury (738.00)" in kandydat.powod
+
+
+@pytest.mark.parametrize("opis", ["FV/2026/2", "FK/2026/1"])
+def test_korekta_in_minus_wplata_po_korekcie_jest_niepewna_z_podpowiedzia(conn, opis):
+    """FV 738,00 zł i FK −369,00 zł: wpłata 369,00 zł to suma obu, nigdy
+    `pewne` dla korekty (jej brutto jest ujemne)."""
+    fv, _ = _faktura_i_korekta(conn, roznica=("-300.00", "-69.00"))
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("369.00"), opis=opis)
+
+    kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
+    assert kandydat is not None
+    assert kandydat.pewnosc == "niepewne"
+    assert kandydat.faktura_id == fv
+    assert "FV/2026/2 (738.00) + FK/2026/1 (-369.00)" in kandydat.powod
+
+
+def test_korekta_in_minus_wplata_pelnej_kwoty_faktury_jest_pewna(conn):
+    fv, _ = _faktura_i_korekta(conn, roznica=("-300.00", "-69.00"))
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("738.00"), opis="FV/2026/2")
+
+    kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
+    assert kandydat is not None
+    assert kandydat.pewnosc == "pewne"
+    assert kandydat.faktura_id == fv
+
+
+def test_kilka_faktur_z_opisu_o_tej_samej_kwocie_nazywa_numery(conn):
+    fv = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/2", pozycje=(("23", "300.00", "69.00"),))
+    _dodaj_fakture_sprzedazy(conn, numer="FK/2026/1", pozycje=(("23", "300.00", "69.00"),), koryguje=fv)
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("369.00"), opis="FV/2026/2 FK/2026/1")
+
+    kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
+    assert kandydat is not None
+    assert kandydat.pewnosc == "niepewne"
+    assert kandydat.powod == "więcej niż jedna faktura z opisu pasuje kwotą: FV/2026/2, FK/2026/1"
+
+
+def test_seria_sklejona_z_poprzedzajacym_znakiem_nie_jest_numerem(conn):
+    _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("1230.00"), opis="XFV/2026/1")
+
+    kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
+    assert kandydat is not None
+    assert kandydat.pewnosc == "niepewne"
+    assert "nie wystąpił w opisie" in kandydat.powod
+
+
+# --- zakup (zapłaty dostawcom) ---
+
+
+def test_pewne_zakup_gdy_numer_faktury_dostawcy_w_opisie(conn):
+    faktura_id = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00")
+    conn.execute("UPDATE faktura_zakupu SET numer_faktury = 'FAKT/555/2026' WHERE id = ?", (faktura_id,))
+    conn.commit()
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("-1230.00"), opis="Platnosc za FAKT/555/2026")
+
+    kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
+    assert kandydat is not None
+    assert kandydat.pewnosc == "pewne"
+    assert kandydat.typ == "zakup"
+    assert kandydat.faktura_id == faktura_id
+
+
+def test_pewne_zakup_gdy_nip_dostawcy_w_opisie(conn):
+    faktura_id = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00")
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("-1230.00"), opis="Platnosc dla dostawcy NIP 1112223344")
+
+    kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
+    assert kandydat is not None
+    assert kandydat.pewnosc == "pewne"
+    assert kandydat.typ == "zakup"
+    assert kandydat.faktura_id == faktura_id
+
+
+def test_niepewne_zakup_gdy_tylko_kwota_pasuje(conn):
+    _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00")
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("-1230.00"), opis="przelew wychodzacy")
+
+    kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
+    assert kandydat is not None
+    assert kandydat.pewnosc == "niepewne"
+
+
+def test_kwota_zero_nie_ma_kandydata(conn):
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("0.00"), opis="korekta")
+    assert dop.dopasuj_pozycje(conn, pozycja_id) is None
+
+
+def test_faktura_juz_dopasowana_nie_jest_kandydatem_dla_drugiej_wplaty(conn):
+    """Druga wpłata o identycznej kwocie i tytule (np. omyłkowa podwójna
+    zapłata) NIE może po cichu zaklaimować tej samej faktury jeszcze raz —
+    musi trafić do ręcznego przejrzenia (patrz komentarz w `_dopasuj_sprzedaz`)."""
+    _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+    pierwsza_id = _dodaj_pozycje(conn, kwota=Decimal("1230.00"), opis="Zaplata za FV/2026/1", data_waluty="2026-09-01")
+    druga_id = _dodaj_pozycje(conn, kwota=Decimal("1230.00"), opis="Zaplata za FV/2026/1", data_waluty="2026-09-02")
+
+    pierwszy_kandydat = dop.dopasuj_pozycje(conn, pierwsza_id)
+    assert pierwszy_kandydat is not None and pierwszy_kandydat.pewnosc == "pewne"
+    kolumna = "faktura_sprzedazy_id"
+    conn.execute(f"UPDATE wyciag_pozycja SET {kolumna} = ? WHERE id = ?", (pierwszy_kandydat.faktura_id, pierwsza_id))
+    conn.commit()
+
+    drugi_kandydat = dop.dopasuj_pozycje(conn, druga_id)
+    # Nie 'pewne' (nie zaklaimowano po cichu po raz drugi) — ale program
+    # NADAL zgłasza to jako 'niepewne' do ręcznego przejrzenia, z jawnym
+    # wyjaśnieniem DLACZEGO ("faktura już przypisana"), bo to realna
+    # informacja (możliwa podwójna zapłata), nie szum do wyciszenia.
+    assert drugi_kandydat is not None
+    assert drugi_kandydat.pewnosc == "niepewne"
+    assert "już przypisana" in drugi_kandydat.powod
+
+
+def test_faktura_zakupu_juz_dopasowana_nie_jest_kandydatem_dla_drugiej_platnosci(conn):
+    faktura_id = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00")
+    conn.execute("UPDATE faktura_zakupu SET numer_faktury = 'FAKT/1/2026' WHERE id = ?", (faktura_id,))
+    conn.commit()
+    pierwsza_id = _dodaj_pozycje(conn, kwota=Decimal("-1230.00"), opis="Platnosc za FAKT/1/2026", data_waluty="2026-09-01")
+    druga_id = _dodaj_pozycje(conn, kwota=Decimal("-1230.00"), opis="Platnosc za FAKT/1/2026", data_waluty="2026-09-02")
+
+    pierwszy_kandydat = dop.dopasuj_pozycje(conn, pierwsza_id)
+    assert pierwszy_kandydat is not None and pierwszy_kandydat.pewnosc == "pewne"
+    conn.execute("UPDATE wyciag_pozycja SET faktura_zakupu_id = ? WHERE id = ?", (pierwszy_kandydat.faktura_id, pierwsza_id))
+    conn.commit()
+
+    drugi_kandydat = dop.dopasuj_pozycje(conn, druga_id)
+    assert drugi_kandydat is None
+
+
+# --- dopasuj_wszystkie (zbiorczo, z zapisem) ---
+
+
+def test_dopasuj_wszystkie_zapisuje_tylko_pewne(conn):
+    faktura_pewna = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+    _dodaj_fakture_sprzedazy(conn, numer="FV/2026/2", pozycje=(("23", "500.00", "115.00"),))
+
+    pewna_id = _dodaj_pozycje(conn, kwota=Decimal("1230.00"), opis="Zaplata za FV/2026/1")
+    niepewna_id = _dodaj_pozycje(conn, kwota=Decimal("615.00"), opis="wplata bez tytulu", data_waluty="2026-09-06")
+
+    raport = dop.dopasuj_wszystkie(conn)
+
+    assert pewna_id in raport.dopasowane_automatycznie
+    assert niepewna_id not in raport.dopasowane_automatycznie
+    assert any(w.pozycja_id == niepewna_id for w in raport.do_przejrzenia)
+
+    conn.row_factory = sqlite3.Row
+    wiersz_pewny = conn.execute("SELECT * FROM wyciag_pozycja WHERE id = ?", (pewna_id,)).fetchone()
+    assert wiersz_pewny["faktura_sprzedazy_id"] == faktura_pewna
+    assert wiersz_pewny["pewnosc_dopasowania"] == "pewne"
+
+    wiersz_niepewny = conn.execute("SELECT * FROM wyciag_pozycja WHERE id = ?", (niepewna_id,)).fetchone()
+    assert wiersz_niepewny["faktura_sprzedazy_id"] is None
+    assert wiersz_niepewny["pewnosc_dopasowania"] == "niepewne"
+
+
+def test_dopasuj_wszystkie_pomija_juz_dopasowane_pozycje(conn):
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("1230.00"), opis="Zaplata za FV/2026/1")
+
+    raport1 = dop.dopasuj_wszystkie(conn)
+    assert pozycja_id in raport1.dopasowane_automatycznie
+
+    raport2 = dop.dopasuj_wszystkie(conn)
+    assert raport2.dopasowane_automatycznie == ()
+    assert raport2.do_przejrzenia == ()
+
+
+def test_dopasuj_wszystkie_zapisuje_do_dziennika_zdarzen(conn):
+    _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+    _dodaj_pozycje(conn, kwota=Decimal("1230.00"), opis="Zaplata za FV/2026/1")
+
+    dop.dopasuj_wszystkie(conn)
+
+    conn.row_factory = sqlite3.Row
+    wpisy = conn.execute(
+        "SELECT * FROM dziennik_zdarzen WHERE operacja = 'dopasowanie_platnosci'"
+    ).fetchall()
+    assert len(wpisy) == 1
+
+
+def test_dopasuj_nieznana_pozycje_rzuca_blad(conn):
+    with pytest.raises(dop.NieznanaPozycjaWyciaguError):
+        dop.dopasuj_pozycje(conn, 999999)
+
+
+# --- pozycje_nierozliczone (odczyt, bez zapisu) ---
+
+
+def test_pozycje_nierozliczone_nie_mutuje_bazy(conn):
+    """Regresja na defekt znaleziony przy projektowaniu ekranów: jedyną
+    funkcją liczącą nierozliczone pozycje była `dopasuj_wszystkie`, a ta
+    MUTUJE (zapisuje 'pewne' dopasowania i wpis do dziennika zdarzeń) —
+    ekran, który ma tylko POKAZAĆ liczbę nierozliczonych pozycji, nie może
+    jej wołać, bo samo otwarcie ekranu zmieniałoby księgi.
+
+    Scenariusz jest skonstruowany tak, żeby `dopasuj_wszystkie` na TYCH
+    SAMYCH danych faktycznie ZAPISAŁA dopasowanie (podwójne potwierdzenie:
+    numer w opisie + zgodna kwota — próg 'pewne'). Test sprawdza, że
+    `pozycje_nierozliczone` na identycznych danych NIE zmienia bazy w
+    żaden sposób (`conn.total_changes` — licznik wszystkich wierszy
+    zmienionych/wstawionych/usuniętych na tym połączeniu), nie tylko że
+    zwraca "dobrą" liczbę — sam wynik przepuściłby dokładnie ten defekt."""
+    _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("1230.00"), opis="Zaplata za FV/2026/1")
+
+    zmiany_przed = conn.total_changes
+    wynik = dop.pozycje_nierozliczone(conn, okres="2026-09")
+    assert conn.total_changes == zmiany_przed, "pozycje_nierozliczone() nie może zapisywać niczego do bazy"
+
+    assert [w.pozycja_id for w in wynik] == [pozycja_id]
+
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute("SELECT * FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()
+    assert wiersz["faktura_sprzedazy_id"] is None
+    assert wiersz["pewnosc_dopasowania"] is None
+
+    wpisy_dziennika = conn.execute(
+        "SELECT * FROM dziennik_zdarzen WHERE operacja = 'dopasowanie_platnosci'"
+    ).fetchall()
+    assert wpisy_dziennika == []
+
+    # Dowód, że scenariusz naprawdę testuje mutację, a nie przypadek "nie
+    # było czego dopasować": ta sama pozycja, na dokładnie tych samych
+    # danych, faktycznie ZOSTAŁABY zapisana przez `dopasuj_wszystkie`.
+    raport = dop.dopasuj_wszystkie(conn)
+    assert pozycja_id in raport.dopasowane_automatycznie
+
+
+def test_pozycje_nierozliczone_obie_strony_i_pomija_dopasowane(conn):
+    _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+    juz_dopasowana_id = _dodaj_pozycje(conn, kwota=Decimal("1230.00"), opis="Zaplata za FV/2026/1")
+    dop.dopasuj_wszystkie(conn)  # zapisuje faktura_sprzedazy_id na juz_dopasowana_id
+
+    wplata_id = _dodaj_pozycje(conn, kwota=Decimal("500.00"), opis="wplata bez tytulu", data_waluty="2026-09-06")
+    wyplata_id = _dodaj_pozycje(conn, kwota=Decimal("-300.00"), opis="platnosc za material", data_waluty="2026-09-07")
+    inny_miesiac_id = _dodaj_pozycje(conn, kwota=Decimal("100.00"), opis="spoza okresu", data_waluty="2026-10-01")
+
+    wynik = dop.pozycje_nierozliczone(conn, okres="2026-09")
+
+    ids = {w.pozycja_id for w in wynik}
+    assert ids == {wplata_id, wyplata_id}
+    assert juz_dopasowana_id not in ids
+    assert inny_miesiac_id not in ids
+
+    kwoty = {w.pozycja_id: w.kwota for w in wynik}
+    assert kwoty[wplata_id] == Decimal("500.00")
+    assert kwoty[wyplata_id] == Decimal("-300.00")
+
+    # Bez filtra okresu widać też pozycję z października.
+    wynik_bez_okresu = dop.pozycje_nierozliczone(conn)
+    assert inny_miesiac_id in {w.pozycja_id for w in wynik_bez_okresu}
+
+
+# --- zatwierdz_dopasowanie / oznacz_bez_dopasowania ---
+#
+# Dowód jest od strony ODBIORCY (`pozycje_nierozliczone`), nie samej
+# funkcji rozstrzygającej — reguła obowiązująca w zespole od.
+
+
+def test_zatwierdz_dopasowanie_usuwa_pozycje_z_listy_do_przejrzenia(conn):
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("1230.00"), opis="wplata bez tytulu")
+
+    assert pozycja_id in {w.pozycja_id for w in dop.pozycje_nierozliczone(conn)}
+
+    dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="sprzedaz")
+
+    assert pozycja_id not in {w.pozycja_id for w in dop.pozycje_nierozliczone(conn)}
+
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute("SELECT * FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()
+    assert wiersz["faktura_sprzedazy_id"] == faktura_id
+    assert wiersz["pewnosc_dopasowania"] == "pewne"
+
+
+def test_zatwierdz_dopasowanie_zakup(conn):
+    faktura_id = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00")
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("-1230.00"), opis="przelew wychodzacy")
+
+    assert pozycja_id in {w.pozycja_id for w in dop.pozycje_nierozliczone(conn)}
+
+    dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup")
+
+    assert pozycja_id not in {w.pozycja_id for w in dop.pozycje_nierozliczone(conn)}
+
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute("SELECT * FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()
+    assert wiersz["faktura_zakupu_id"] == faktura_id
+    assert wiersz["pewnosc_dopasowania"] == "pewne"
+
+
+def test_oznacz_bez_dopasowania_usuwa_pozycje_z_listy_do_przejrzenia(conn):
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("77.00"), opis="cos niezrozumialego")
+
+    assert pozycja_id in {w.pozycja_id for w in dop.pozycje_nierozliczone(conn)}
+
+    dop.oznacz_bez_dopasowania(conn, pozycja_id)
+
+    assert pozycja_id not in {w.pozycja_id for w in dop.pozycje_nierozliczone(conn)}
+
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute("SELECT * FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()
+    assert wiersz["faktura_sprzedazy_id"] is None
+    assert wiersz["faktura_zakupu_id"] is None
+
+
+def test_oznacz_bez_dopasowania_przetrwa_ponowne_dopasuj_wszystkie(conn):
+    """Wymóg: automat, który przy kolejnym `dopasuj_wszystkie`
+    nadpisuje ręczną 
+    jej nie zna — pozycja raz rozstrzygnięta jako "brak dopasowania" ma
+    NIGDY nie wrócić do listy do przejrzenia, nawet po wielu kolejnych
+    uruchomieniach automatu."""
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("77.00"), opis="cos niezrozumialego")
+    dop.oznacz_bez_dopasowania(conn, pozycja_id)
+
+    raport = dop.dopasuj_wszystkie(conn)
+
+    assert pozycja_id not in raport.dopasowane_automatycznie
+    assert pozycja_id not in {w.pozycja_id for w in raport.do_przejrzenia}
+    assert pozycja_id not in {w.pozycja_id for w in dop.pozycje_nierozliczone(conn)}
+
+
+def test_zatwierdz_dopasowanie_zapisuje_do_dziennika_zdarzen(conn):
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("1230.00"), opis="wplata bez tytulu")
+
+    dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="sprzedaz")
+
+    conn.row_factory = sqlite3.Row
+    wpisy = conn.execute(
+        "SELECT * FROM dziennik_zdarzen WHERE operacja = 'dopasowanie_platnosci_reczne'"
+    ).fetchall()
+    assert len(wpisy) == 1
+    assert wpisy[0]["encja"] == "wyciag_pozycja"
+    assert wpisy[0]["encja_id"] == pozycja_id
+
+
+def test_oznacz_bez_dopasowania_zapisuje_do_dziennika_zdarzen(conn):
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("77.00"), opis="cos niezrozumialego")
+
+    dop.oznacz_bez_dopasowania(conn, pozycja_id)
+
+    conn.row_factory = sqlite3.Row
+    wpisy = conn.execute(
+        "SELECT * FROM dziennik_zdarzen WHERE operacja = 'dopasowanie_platnosci_brak'"
+    ).fetchall()
+    assert len(wpisy) == 1
+    assert wpisy[0]["encja"] == "wyciag_pozycja"
+    assert wpisy[0]["encja_id"] == pozycja_id
+
+
+def test_zatwierdz_dopasowanie_juz_dopasowanej_pozycji_rzuca_blad(conn):
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("1230.00"), opis="Zaplata za FV/2026/1")
+    dop.dopasuj_wszystkie(conn)  # zapisuje 'pewne' dopasowanie automatycznie
+
+    with pytest.raises(dop.PozycjaJuzRozstrzygnietaError):
+        dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="sprzedaz")
+
+
+def test_oznacz_bez_dopasowania_juz_rozstrzygnietej_pozycji_rzuca_blad(conn):
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("77.00"), opis="cos niezrozumialego")
+    dop.oznacz_bez_dopasowania(conn, pozycja_id)
+
+    with pytest.raises(dop.PozycjaJuzRozstrzygnietaError):
+        dop.oznacz_bez_dopasowania(conn, pozycja_id)
+
+
+def test_zatwierdz_dopasowanie_nieznana_pozycje_rzuca_blad(conn):
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+    with pytest.raises(dop.NieznanaPozycjaWyciaguError):
+        dop.zatwierdz_dopasowanie(conn, 999999, faktura_id=faktura_id, typ="sprzedaz")
+
+
+def test_oznacz_bez_dopasowania_nieznana_pozycje_rzuca_blad(conn):
+    with pytest.raises(dop.NieznanaPozycjaWyciaguError):
+        dop.oznacz_bez_dopasowania(conn, 999999)
+
+
+def test_zatwierdz_dopasowanie_zly_typ_rzuca_blad(conn):
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("1230.00"), opis="wplata bez tytulu")
+    with pytest.raises(ValueError):
+        dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=1, typ="cokolwiek")

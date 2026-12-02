@@ -1,0 +1,97 @@
+// Drobne usprawnienia układu strony (CSP default-src 'self': żadnego JS inline).
+// Bez tego pliku wszystko działa: menu na telefonie otwiera się przez #menu (:target),
+// zamyka linkiem "#". Tu tylko: bez skoku adresu, Escape, fokus, blokada przewijania tła,
+// i automatyczne wysłanie formularzy GET z atrybutem data-auto po zmianie listy, przełącznika
+// albo pola wyboru (pola tekstowe i daty wysyła Enter).
+(function () {
+  "use strict";
+  var html = document.documentElement;
+  html.classList.add("js");
+
+  function menu() { return document.getElementById("menu"); }
+
+  function otworz(zrodlo) {
+    var m = menu();
+    if (!m) return;
+    html.classList.add("menu-otwarte");
+    m.setAttribute("data-otwarte", "");
+    var zamknij = m.querySelector("[data-menu-zamknij]");
+    if (zamknij) zamknij.focus();
+    m._zrodlo = zrodlo || null;
+  }
+
+  function zamknij() {
+    var m = menu();
+    if (!m || !html.classList.contains("menu-otwarte")) return;
+    html.classList.remove("menu-otwarte");
+    m.removeAttribute("data-otwarte");
+    if (m._zrodlo && m._zrodlo.focus) m._zrodlo.focus();
+  }
+
+  document.addEventListener("click", function (e) {
+    var cel = e.target.closest ? e.target.closest("[data-menu-otworz],[data-menu-zamknij]") : null;
+    if (!cel) return;
+    // Na szerokim ekranie menu jest stałe: link #menu nie ma czego otwierać.
+    if (cel.hasAttribute("data-menu-otworz") && window.matchMedia("(min-width: 768px)").matches) return;
+    e.preventDefault();
+    if (cel.hasAttribute("data-menu-otworz")) otworz(cel); else zamknij();
+  });
+
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") zamknij();
+  });
+
+  // Tylko wybór z listy, przełącznik i pole wyboru wysyłają od razu. Pola
+  // tekstowe i daty wysyła Enter (zwykłe zachowanie formularza): zmiana w
+  // trakcie pisania nie może przeładować strony pod rękami.
+  function wysylaPrzyZmianie(pole) {
+    var tag = pole.tagName;
+    if (tag === "SELECT") return true;
+    return tag === "INPUT" && (pole.type === "radio" || pole.type === "checkbox");
+  }
+
+  document.addEventListener("change", function (e) {
+    var pole = e.target;
+    var formularz = pole && pole.form;
+    if (formularz && formularz.hasAttribute("data-auto") && (formularz.method || "get").toLowerCase() === "get"
+        && wysylaPrzyZmianie(pole)) {
+      formularz.requestSubmit ? formularz.requestSubmit() : formularz.submit();
+    }
+  });
+
+  // Podpowiedź z <datalist>: po wybraniu wartości (np. NIP) uzupełnia puste pole
+  // wskazane w data-wypelnij tekstem z data-nazwa wybranej opcji. Bez skryptu
+  // lista nadal podpowiada wartość; pole docelowe użytkownik wpisuje sam.
+  document.addEventListener("change", function (e) {
+    var pole = e.target;
+    var cel = pole && pole.getAttribute ? pole.getAttribute("data-wypelnij") : null;
+    if (!cel || !pole.list) return;
+    var opcje = pole.list.options;
+    for (var i = 0; i < opcje.length; i++) {
+      if (opcje[i].value === pole.value) {
+        var docelowe = document.getElementById(cel);
+        if (docelowe && !docelowe.value && opcje[i].getAttribute("data-nazwa")) {
+          docelowe.value = opcje[i].getAttribute("data-nazwa");
+        }
+        break;
+      }
+    }
+  });
+
+  // htmx domyślnie nie podmienia odpowiedzi 4xx. Cel z atrybutem data-pokaz-odmowe (np. wynik
+  // wysyłki testowej na stronie pliku XML PIT-36L) dostaje też odmowę 400/404/409 z tekstem powodu.
+  document.addEventListener("htmx:beforeSwap", function (e) {
+    var szczegoly = e.detail;
+    if (szczegoly.target && szczegoly.target.hasAttribute("data-pokaz-odmowe")
+        && [400, 404, 409].indexOf(szczegoly.xhr.status) >= 0) {
+      szczegoly.shouldSwap = true;
+      szczegoly.isError = false;
+    }
+  });
+
+  // Wejście z adresem #menu (np. po odświeżeniu) — ten sam stan co kliknięcie.
+  if (location.hash === "#menu" && !window.matchMedia("(min-width: 768px)").matches) {
+    history.replaceState(null, "", location.pathname + location.search);
+    otworz(null);
+  }
+})();

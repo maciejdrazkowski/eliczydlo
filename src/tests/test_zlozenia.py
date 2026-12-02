@@ -1,0 +1,260 @@
+"""Testy rejestru złożeń dokumentów do urzędów (migracja 0038).
+
+Sedno tego modułu to rozróżnienie, którego reszta programu dotąd nie
+miała: **zapłata to nie złożenie**. Wpłata za lipiec 2026 była
+w bazie, deklaracji DRA za lipiec nie było, i program nie potrafił
+tego pokazać.
+
+Testy celują w cztery miejsca, gdzie rejestr może skłamać:
+
+* wpis odrzucony udający złożenie — obowiązek trwa, `czy_zlozono`
+  musi zwrócić fałsz;
+* wpis o źródle `program` dla kanału, którego program nie obsługuje —
+  kolumna `zrodlo` ma odróżniać wysyłkę od odhaczenia;
+* nierozstrzygnięta próba KSeF w zestawieniu — próba bez wyniku nie
+  dowodzi niczego (ten sam argument co migracja 0014);
+* okres 'YYYY-MM' kontra dokument bezokresowy — VAT-R okresu nie ma
+  i wymuszanie go wpisywałoby wartość, której na dokumencie nie ma.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+
+import pytest
+
+from eliczydlo.core import db
+from eliczydlo.zlozenia import model
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+def test_migracja_tworzy_tabele_i_widok(conn: sqlite3.Connection) -> None:
+    nazwy = {
+        r[0]
+        for r in conn.execute(
+            "SELECT name FROM sqlite_master WHERE name IN "
+            "('zlozenie', 'v_zlozenie', 'trg_zlozenie_entity_id')"
+        ).fetchall()
+    }
+    assert nazwy == {"zlozenie", "v_zlozenie", "trg_zlozenie_entity_id"}
+
+
+def test_zapisuje_dra_i_oddaje_ja_w_liscie(conn: sqlite3.Connection) -> None:
+    id_wpisu = model.zapisz(
+        conn,
+        kanal="zus_dra",
+        rodzaj="ZUS DRA",
+        okres="2026-08",
+        identyfikator="01 08-2026",
+        kwota="432.54",
+        zlozono="2026-09-01 11:03",
+        status="przyjete",
+        zrodlo="recznie",
+        uwagi="ePłatnik, status weryfikacji OK",
+    )
+    assert id_wpisu > 0
+
+    wpisy = model.lista(conn, kanal="zus_dra")
+    assert len(wpisy) == 1
+    wpis = wpisy[0]
+    assert wpis.identyfikator == "01 08-2026"
+    assert wpis.kwota == "432.54"
+    # Godzina zostaje: obcięcie do samej daty gubiłoby część dowodu.
+    assert wpis.zlozono == "2026-09-01 11:03"
+    assert wpis.zrodlo == "recznie"
+
+
+def test_odrzucone_nie_liczy_sie_jako_zlozenie(conn: sqlite3.Connection) -> None:
+    model.zapisz(
+        conn,
+        kanal="zus_dra",
+        rodzaj="ZUS DRA",
+        okres="2026-07",
+        zlozono="2026-08-31",
+        status="odrzucone",
+    )
+    assert not model.czy_zlozono(
+        conn, kanal="zus_dra", rodzaj="ZUS DRA", okres="2026-07"
+    )
+
+    model.zapisz(
+        conn,
+        kanal="zus_dra",
+        rodzaj="ZUS DRA",
+        okres="2026-07",
+        zlozono="2026-08-31 13:14",
+        status="przyjete",
+    )
+    assert model.czy_zlozono(
+        conn, kanal="zus_dra", rodzaj="ZUS DRA", okres="2026-07"
+    )
+
+
+def test_dokument_bezokresowy_nie_wymaga_okresu(conn: sqlite3.Connection) -> None:
+    model.zapisz(
+        conn,
+        kanal="ceidg",
+        rodzaj="CEIDG-1",
+        identyfikator="20260831_183932_0_289249",
+        zlozono="2026-08-31",
+    )
+    wpisy = model.lista(conn, kanal="ceidg")
+    assert len(wpisy) == 1
+    assert wpisy[0].okres is None
+
+
+def test_rok_jest_poprawnym_okresem(conn: sqlite3.Connection) -> None:
+    model.zapisz(
+        conn,
+        kanal="edeklaracje",
+        rodzaj="PIT-36L",
+        okres="2026",
+        zlozono="2027-04-28",
+    )
+    assert model.lista(conn, okres="2026")[0].rodzaj == "PIT-36L"
+
+
+@pytest.mark.parametrize(
+    "zly_okres", ["2026-13", "2026-00", "26-08", "2026-8", "sierpien"]
+)
+def test_odmawia_okresu_nie_bedacego_miesiacem_ani_rokiem(
+    conn: sqlite3.Connection, zly_okres: str
+) -> None:
+    with pytest.raises(model.ZlozenieError, match="nie jest ani miesiącem"):
+        model.zapisz(
+            conn,
+            kanal="zus_dra",
+            rodzaj="ZUS DRA",
+            okres=zly_okres,
+            zlozono="2026-09-01",
+        )
+
+
+@pytest.mark.parametrize("zla_data", ["01.09.2026", "2026-09", "", "wczoraj"])
+def test_odmawia_daty_zlozenia_spoza_formatu(
+    conn: sqlite3.Connection, zla_data: str
+) -> None:
+    with pytest.raises(model.ZlozenieError, match="YYYY-MM-DD"):
+        model.zapisz(
+            conn, kanal="zus_dra", rodzaj="ZUS DRA", zlozono=zla_data
+        )
+
+
+def test_odmawia_nieznanego_kanalu_i_statusu(conn: sqlite3.Connection) -> None:
+    with pytest.raises(model.ZlozenieError, match="kanal"):
+        model.zapisz(conn, kanal="ksef", rodzaj="X", zlozono="2026-09-01")
+    with pytest.raises(model.ZlozenieError, match="status"):
+        model.zapisz(
+            conn,
+            kanal="zus_dra",
+            rodzaj="ZUS DRA",
+            zlozono="2026-09-01",
+            status="wyslany",
+        )
+
+
+def test_zestawienie_laczy_zus_z_torem_jpk(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, "
+        "p_38_podatek_nalezny, p_48_podatek_naliczony, p_51_do_zaplaty, "
+        "p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+        "VALUES (?, ?, '0', '0', '0', '0', '0', '0')",
+        ("2026-08", "dane/eksport/jpk-2026-08.xml"),
+    )
+    conn.execute(
+        "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, "
+        "status, numer_referencyjny, wyslano_ts) "
+        "VALUES (?, 'token_eus', 'prod', 'przetworzone', 'REF-1', ?)",
+        ("2026-08", "2026-09-25 09:00"),
+    )
+    model.zapisz(
+        conn,
+        kanal="zus_dra",
+        rodzaj="ZUS DRA",
+        okres="2026-08",
+        zlozono="2026-09-01 11:03",
+        status="przyjete",
+    )
+
+    pozycje = model.zestawienie(conn, okres="2026-08")
+    kanaly = {p.kanal for p in pozycje}
+    assert kanaly == {"zus_dra", "jpk_v7m"}
+
+    jpk = next(p for p in pozycje if p.kanal == "jpk_v7m")
+    # Widok tłumaczy słownik statusów JPK na wspólny słownik rejestru.
+    assert jpk.status == "przyjete"
+    assert jpk.zrodlo == "program"
+
+    zus = next(p for p in pozycje if p.kanal == "zus_dra")
+    assert zus.zrodlo == "recznie"
+
+
+def test_zestawienie_pomija_nierozstrzygnieta_probe_ksef(
+    conn: sqlite3.Connection,
+) -> None:
+    conn.execute(
+        "INSERT INTO faktura_sprzedazy (numer, rok, nr_w_roku) "
+        "VALUES ('FS/1/2026', 2026, 1)"
+    )
+    faktura_id = conn.execute(
+        "SELECT id FROM faktura_sprzedazy"
+    ).fetchone()[0]
+    # Próba otwarta: brak `zakonczono_ts`. Nie wolno jej uznać za
+    # złożenie ani za brak złożenia — widok po prostu jej nie pokazuje.
+    conn.execute(
+        "INSERT INTO proba_wysylki_ksef (faktura_id, srodowisko) "
+        "VALUES (?, 'test')",
+        (faktura_id,),
+    )
+
+    assert model.zestawienie(conn) == ()
+
+    conn.execute(
+        "UPDATE proba_wysylki_ksef SET zakonczono_ts = ?, wynik = 'przyjeta', "
+        "nr_ksef = 'KSEF-1'",
+        ("2026-08-10 12:00",),
+    )
+    pozycje = model.zestawienie(conn)
+    assert len(pozycje) == 1
+    assert pozycje[0].kanal == "ksef"
+    assert pozycje[0].identyfikator == "KSEF-1"
+
+
+def test_entity_id_uzupelnia_sie_z_podmiotu(
+    conn: sqlite3.Connection,
+) -> None:
+    from tests.conftest import oznacz_podmiot
+
+    oznacz_podmiot(conn)
+    model.zapisz(
+        conn,
+        kanal="zus_dra",
+        rodzaj="ZUS DRA",
+        okres="2026-08",
+        zlozono="2026-09-01",
+    )
+    entity_id = conn.execute("SELECT entity_id FROM zlozenie").fetchone()[0]
+    assert entity_id != ""
+
+
+@pytest.mark.parametrize("rodzaj", ["PIT-36L", "pit-36l", "PIT 36L", "PIT-11"])
+@pytest.mark.parametrize("zly_okres", ["2027-04", None])
+def test_dokument_roczny_wymaga_okresu_rrrr(
+    conn: sqlite3.Connection, rodzaj: str, zly_okres: str | None
+) -> None:
+    with pytest.raises(model.ZlozenieError, match="wymaga okresu RRRR"):
+        model.zapisz(
+            conn,
+            kanal="inny",
+            rodzaj=rodzaj,
+            okres=zly_okres,
+            zlozono="2027-04-20",
+        )
+    assert model.lista(conn) == ()

@@ -1,0 +1,68 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import wybor_roku, przycisk_pobrania with context %}
+{% block tytul %}KPiR {{ rok }}{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/tabela_rozwijana.css') }}"><link rel="stylesheet" href="{{ statyka('ekrany/ksiega.css') }}">{% endblock %}
+{% block podtytul %}<p class="podtytul">Księga przychodów i rozchodów — rok {{ rok }}, tylko do odczytu</p>{% endblock %}
+{% block akcje %}{{ wybor_roku(rok, lata) }}{{ przycisk_pobrania("/ksiega/eksport", token_eksportu, "Eksportuj do CSV", [("rok", rok)]) }}{% endblock %}
+{% block tresc %}
+<div class="kafelki kafelki-ksiegi">
+  <div class="kafelek">
+    <span class="kafelek-ikona" aria-hidden="true"><svg class="ikona"><use href="{{ statyka('ikony.svg') }}#ksiega"/></svg></span>
+    <div class="podpis">Zapisów w roku</div><div class="wartosc" id="kafel-zapisy">{{ kafle.zapisy }}</div>
+  </div>
+  <div class="kafelek kafelek-przychod">
+    <span class="kafelek-ikona" aria-hidden="true"><svg class="ikona"><use href="{{ statyka('ikony.svg') }}#w-gore"/></svg></span>
+    <div class="podpis">Przychód narastająco</div><div class="wartosc" id="kafel-przychod">{{ kafle.przychod }}</div>
+  </div>
+  <div class="kafelek kafelek-koszty">
+    <span class="kafelek-ikona" aria-hidden="true"><svg class="ikona"><use href="{{ statyka('ikony.svg') }}#w-dol"/></svg></span>
+    <div class="podpis">Koszty narastająco</div><div class="wartosc" id="kafel-koszty">{{ kafle.koszty }}</div>
+  </div>
+</div>
+
+<section aria-labelledby="naglowek-wpisow">
+  {% if pusty %}
+  <div class="karta-naglowek"><h2 id="naglowek-wpisow">Brak wpisów w KPiR za rok {{ rok }}.</h2></div>
+  <p class="przytlumiony">Księga jest tylko do odczytu — wiersze pojawiają się dopiero z zaksięgowanych dokumentów. Zacznij od dokumentów miesiąca.</p>
+  {% else %}
+  <div class="karta-naglowek"><h2 id="naglowek-wpisow">Wpisy księgi</h2></div>
+  <nav class="segmenty filtr-miesiaca" aria-label="Miesiąc">
+    {% for m in zakladki_miesiecy %}<a href="{{ m.adres }}"{% if m.nazwa %} title="{{ m.nazwa }}"{% endif %}{% if m.aktywna %} aria-current="page" class="aktywna"{% endif %}>{{ m.etykieta }}</a>{% endfor %}
+  </nav>
+  <div class="tabela-przewijana">
+    <table class="tabela tabela-rozwijana" id="ksiega">
+      <thead><tr><th scope="col">Lp.</th><th scope="col">Data zdarzenia</th><th scope="col">Opis zdarzenia</th><th scope="col" class="liczba">Razem przychód</th><th scope="col" class="liczba">Razem wydatki</th><th scope="col" class="liczba">Przychód narastająco</th><th scope="col" class="liczba">Koszty narastająco</th><th scope="col"><span class="wizualnie-ukryty">Szczegóły</span></th></tr></thead>
+      {% for w in wiersze %}
+      <tbody class="wiersz-rozwijany">
+        <tr>
+          <td data-label="Lp.">{{ w.lp }}</td>
+          <td data-label="Data zdarzenia" class="data">{{ w.data }}</td>
+          <td data-label="Opis zdarzenia">{{ w.opis }}</td>
+          <td data-label="Razem przychód" class="liczba">{{ w.przychod }}</td>
+          <td data-label="Razem wydatki" class="liczba">{{ w.wydatki }}</td>
+          <td data-label="Przychód narastająco" class="liczba">{{ w.przychod_narastajaco }}</td>
+          <td data-label="Koszty narastająco" class="liczba">{{ w.koszty_narastajaco }}</td>
+          <td class="kolumna-akcji"><details class="przelacznik-wiersza"><summary>Szczegóły<span class="wizualnie-ukryty"> wiersza {{ w.lp }}</span></summary></details></td>
+        </tr>
+        <tr class="szczegoly-wiersza">
+          <td colspan="8"><dl class="dane dane-wiersza">{% for etykieta, wartosc in w.szczegoly %}<dt>{{ etykieta }}</dt><dd>{{ wartosc }}</dd>{% endfor %}</dl></td>
+        </tr>
+      </tbody>
+      {% else %}
+      <tbody><tr><td colspan="8" class="przytlumiony">Brak wpisów w tym miesiącu.</td></tr></tbody>
+      {% endfor %}
+      {% if suma_miesiaca %}
+      <tfoot>
+        <tr class="suma-miesiaca" id="suma-miesiaca">
+          <td colspan="3">{{ suma_miesiaca.etykieta }}</td>
+          <td data-label="Razem przychód" class="liczba">{{ suma_miesiaca.przychod }}</td>
+          <td data-label="Razem wydatki" class="liczba">{{ suma_miesiaca.koszty }}</td>
+          <td colspan="3"></td>
+        </tr>
+      </tfoot>
+      {% endif %}
+    </table>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,11 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import tabela, komunikat with context %}
+{% block tytul %}Plan kont{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
+{% block podtytul %}<p class="podtytul">Plan w całości, także konta zamknięte: konto wychodzi z użycia przez datę „Obowiązuje do”, nigdy nie znika.</p>{% endblock %}
+{% block tresc %}
+<section aria-labelledby="naglowek-plan">
+  <div class="karta-naglowek"><h2 id="naglowek-plan"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#drzewo"/></svg>Konta</h2></div>
+  {{ tabela(kolumny, wiersze, "Plan kont jest pusty — zakłada go polecenie `ksiegi konto zasiej` (wiersz poleceń programu, poza stroną).", "plan-kont") }}
+</section>
+{% endblock %}

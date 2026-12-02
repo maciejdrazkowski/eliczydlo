@@ -1,0 +1,617 @@
+"""Faktura korygująca sprzedaży FA(3) (`RodzajFaktury=KOR`, seria FK).
+
+Scenariusz z pierwszego użycia (
+FV/2026/2 dla P.P.H.U. „Granit” (podmiot
+powiązany, TP), jedna pozycja 600.00 netto 23% — korekta FK/2026/1 z
+19.10.2026 na 900.00 netto, nowy termin płatności 2026-10-23,
+`TypKorekty`=1. Różnica +300.00 / +69.00 / +369.00.
+
+Wszystko na piaskownicy (`tmp_path`), KSeF i biała lista przez
+`httpx.MockTransport` — żadnego ruchu sieciowego i żadnej prawdziwej bazy.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import replace
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import httpx
+import pytest
+from lxml import etree
+
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.xsd import WalidatorXSD
+from eliczydlo.faktury import numeracja
+from eliczydlo.faktury import odtworz as faktury_odtworz
+from eliczydlo.faktury.fa3 import buduj_fa3
+from eliczydlo.faktury.korekta import KorektaNiedozwolonaError
+from eliczydlo.faktury.model import DaneFaktury, DaneKorekty, Podmiot, PozycjaFaktury
+from eliczydlo.jpk import v7m
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
+from eliczydlo.uslugi import faktury as uslugi_faktury
+from tests import test_integracja_faktury_kpir as integracja
+from tests.conftest import kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
+from tests.test_faktury_wizualizacja import _przechwyc_teksty
+
+_NS = {"f": "http://crd.gov.pl/wzor/2025/06/25/13775/"}
+_XSD_FA3 = Path(db.__file__).parent / "schematy_xsd" / "schemat_FA(3)_v1-0E.xsd"
+_XSD_JPK = Path(db.__file__).parent / "schematy_xsd" / "JPK_V7M(3)_schemat.xsd"
+
+_NIP_POWIAZANY = "1122003023"
+_KSEF_FV1 = "1122003017-20261007-1A2B3C400000-11"
+_KSEF_FV2 = "1122003017-20261010-8B7671800000-23"
+_KSEF_FK1 = "1122003017-20261019-0C0D0E100000-2A"
+_PRZYCZYNA = "Błędna cena na fakturze pierwotnej; zmiana terminu płatności"
+
+_SPRZEDAWCA = Podmiot(
+    nip="1122003017",
+    nazwa="kowalski.example Jan Kowalski",
+    adres_l1="ul. Testowa 1",
+    adres_l2="00-001 Warszawa",
+)
+_POWIAZANY = Podmiot(
+    nip=_NIP_POWIAZANY,
+    nazwa="P.P.H.U. „Granit” Anna Zielińska",
+    adres_l1="ul. Przykładowa 2",
+    adres_l2="84-200 Wejherowo",
+)
+
+
+class _KSeF:
+    """Mock KSeF i białej listy: kolejne wysyłki dostają kolejne numery
+    KSeF (prawdziwy kształt `TNumerKSeF`, bo korekta wskazuje korygowaną
+    fakturę tym numerem i XSD sprawdza jego wzorzec)."""
+
+    def __init__(self, numery: list[str]) -> None:
+        self.numery = list(numery)
+        self.biezacy = self.numery[0]
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        sciezka = request.url.path
+        if sciezka.endswith("/sessions/online"):
+            self.biezacy = self.numery.pop(0)
+        if sciezka.endswith(f"/sessions/{integracja._SESSREF}/invoices"):
+            return httpx.Response(200, json={"invoices": [{"ksefNumber": self.biezacy}]})
+        return integracja._mock_handler(request)
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    kpir_model.zapisz_remanent_poczatkowy(
+        polaczenie, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    wstaw_rachunek_wlasny_domyslny(
+        polaczenie, iban="PL26101000710000000000000042", nazwa_banku="Alior Bank S.A."
+    )
+    yield polaczenie
+    polaczenie.close()
+
+
+@pytest.fixture
+def cfg(tmp_path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": "1122003017", "nazwa": "kowalski.example Jan Kowalski", "forma_prawna": "jdg"},
+            "podatnik": {
+                "imie": "Jan",
+                "nazwisko": "Kowalski",
+                "data_urodzenia": "1990-01-01",
+                "email": "test@example.com",
+            },
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "sciezki": {"biezace": "biezace", "eksport": "eksport"},
+            "sekrety": {"zrodlo": "dpapi", "katalog": str(tmp_path / "sekrety-nieistniejace")},
+            "ksef": {
+                "srodowisko_domyslne": "test",
+                "srodowiska": {"test": {"base_url": "https://mock-ksef.test/api/v2"}},
+            },
+            "podatki": {"nip_pracodawcow": []},
+            "jpk": {"kod_urzedu_skarbowego": "0202", "kwota_przychodu_2024": "50000.00"},
+        },
+    )
+
+
+def _fv(numer: str, *, nabywca: Podmiot, netto: str, dzien: date, termin: date) -> DaneFaktury:
+    return DaneFaktury(
+        numer=numer,
+        data_wystawienia=dzien,
+        data_sprzedazy=dzien,
+        miejsce_wystawienia="Wejherowo",
+        sprzedawca=_SPRZEDAWCA,
+        nabywca=nabywca,
+        tryb_vat="vat",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Wykonanie dokumentacji przetargowej",
+                ilosc=Decimal("1"),
+                jm="usł.",
+                cena_netto=Decimal(netto),
+                stawka_vat="23",
+            ),
+        ),
+        termin_platnosci=termin,
+    )
+
+
+def _wystaw_fv(cfg, conn, client, *, nabywca: Podmiot, netto: str, dzien: date, termin: date, tp: bool):
+    return uslugi_faktury.wystaw_i_zaksieguj(
+        cfg,
+        conn,
+        lambda numer: _fv(numer, nabywca=nabywca, netto=netto, dzien=dzien, termin=termin),
+        kontekst=kontekst_testowy("korekta"),
+        rok=2026,
+        nabywca_nip=nabywca.nip,
+        srodowisko="test",
+        tp=tp,
+        http=client,
+    )
+
+
+@pytest.fixture
+def ksef():
+    mock = _KSeF([_KSEF_FV1, _KSEF_FV2, _KSEF_FK1, "1122003017-20261020-0F0F0F000000-3B"])
+    with httpx.Client(transport=httpx.MockTransport(mock)) as client:
+        yield client
+
+
+@pytest.fixture
+def fv2(cfg, conn, ksef):
+    """FV/2026/1 (inny nabywca) i FV/2026/2 dla Granit — obie przyjęte w
+    KSeF i zaksięgowane, FV/2026/2 z TP."""
+    inny = Podmiot(nip="1111111111", nazwa="Gmina Testowa", adres_l1="ul. Urzędowa 5", adres_l2="00-002 Testowo")
+    _wystaw_fv(cfg, conn, ksef, nabywca=inny, netto="100.00", dzien=date(2026, 10, 7),
+               termin=date(2026, 10, 14), tp=False)
+    wynik = _wystaw_fv(cfg, conn, ksef, nabywca=_POWIAZANY, netto="600.00", dzien=date(2026, 10, 10),
+                       termin=date(2026, 10, 17), tp=True)
+    assert wynik.wystawienie.numer == "FV/2026/2"
+    assert wynik.wystawienie.nr_ksef == _KSEF_FV2
+    return wynik
+
+
+def _koryguj(cfg, conn, client, **zmiany):
+    argumenty = dict(
+        kontekst=kontekst_testowy("korekta"),
+        numer_korygowanej="FV/2026/2",
+        nowe_netto={1: Decimal("900.00")},
+        przyczyna=_PRZYCZYNA,
+        typ_korekty=1,
+        data_wystawienia=date(2026, 10, 19),
+        termin_platnosci=date(2026, 10, 23),
+        srodowisko="test",
+        http=client,
+    )
+    argumenty.update(zmiany)
+    return uslugi_faktury.koryguj_i_zaksieguj(cfg, conn, **argumenty)
+
+
+def _liczba_faktur(conn) -> int:
+    return conn.execute("SELECT count(*) FROM faktura_sprzedazy").fetchone()[0]
+
+
+# --- Generator XML -------------------------------------------------------
+
+
+def _dane_korekty(numer: str = "FK/2026/1") -> DaneFaktury:
+    przed = _fv("x", nabywca=_POWIAZANY, netto="600.00", dzien=date(2026, 10, 10),
+                termin=date(2026, 10, 17)).pozycje[0]
+    return DaneFaktury(
+        numer=numer,
+        data_wystawienia=date(2026, 10, 19),
+        data_sprzedazy=date(2026, 10, 10),
+        miejsce_wystawienia="Wejherowo",
+        sprzedawca=_SPRZEDAWCA,
+        nabywca=_POWIAZANY,
+        tryb_vat="vat",
+        pozycje=(replace(przed, stan_przed=True), replace(przed, cena_netto=Decimal("900.00"))),
+        termin_platnosci=date(2026, 10, 23),
+        rachunek_iban="PL26101000710000000000000042",
+        rachunek_bank="Alior Bank S.A.",
+        korekta=DaneKorekty(
+            przyczyna=_PRZYCZYNA,
+            typ=1,
+            data_wystawienia_korygowanej=date(2026, 10, 10),
+            numer_korygowanej="FV/2026/2",
+            nr_ksef_korygowanej=_KSEF_FV2,
+        ),
+    )
+
+
+def test_xml_korekty_przechodzi_xsd_i_ma_roznice_w_naglowku():
+    xml = buduj_fa3(_dane_korekty())
+    WalidatorXSD(_XSD_FA3).waliduj_lub_wyjatek(xml)
+
+    fa = etree.fromstring(xml).find("f:Fa", _NS)
+    assert fa.findtext("f:RodzajFaktury", namespaces=_NS) == "KOR"
+    assert fa.findtext("f:PrzyczynaKorekty", namespaces=_NS) == _PRZYCZYNA
+    assert fa.findtext("f:TypKorekty", namespaces=_NS) == "1"
+    assert fa.findtext("f:DaneFaKorygowanej/f:DataWystFaKorygowanej", namespaces=_NS) == "2026-10-10"
+    assert fa.findtext("f:DaneFaKorygowanej/f:NrFaKorygowanej", namespaces=_NS) == "FV/2026/2"
+    assert fa.findtext("f:DaneFaKorygowanej/f:NrKSeF", namespaces=_NS) == "1"
+    assert fa.findtext("f:DaneFaKorygowanej/f:NrKSeFFaKorygowanej", namespaces=_NS) == _KSEF_FV2
+    assert fa.findtext("f:P_13_1", namespaces=_NS) == "300.00"
+    assert fa.findtext("f:P_14_1", namespaces=_NS) == "69.00"
+    assert fa.findtext("f:P_15", namespaces=_NS) == "369.00"
+    assert fa.findtext("f:P_6", namespaces=_NS) == "2026-10-10"
+    assert fa.findtext("f:Platnosc/f:TerminPlatnosci/f:Termin", namespaces=_NS) == "2026-10-23"
+    assert fa.find("f:TP", _NS) is None  # jak faktura podstawowa: TP tylko w rejestrze VAT
+
+    wiersze = fa.findall("f:FaWiersz", _NS)
+    assert [w.findtext("f:NrWierszaFa", namespaces=_NS) for w in wiersze] == ["1", "2"]
+    assert [w.findtext("f:P_11", namespaces=_NS) for w in wiersze] == ["600.00", "900.00"]
+    assert [w.findtext("f:StanPrzed", namespaces=_NS) for w in wiersze] == ["1", None]
+
+
+def test_faktura_podstawowa_bez_zmian_rodzaj_vat_i_bez_stanprzed():
+    xml = buduj_fa3(_fv("FV/2026/9", nabywca=_POWIAZANY, netto="600.00", dzien=date(2026, 10, 10),
+                        termin=date(2026, 10, 17)))
+    WalidatorXSD(_XSD_FA3).waliduj_lub_wyjatek(xml)
+    assert b"<RodzajFaktury>VAT</RodzajFaktury>" in xml
+    assert b"StanPrzed" not in xml and b"PrzyczynaKorekty" not in xml
+
+
+def test_model_stan_przed_tylko_w_korekcie():
+    pozycja = _dane_korekty().pozycje[0]
+    with pytest.raises(ValueError, match="wyłącznie"):
+        replace(_dane_korekty(), korekta=None)
+    with pytest.raises(ValueError, match="co najmniej jeden wiersz stanu przed"):
+        replace(_dane_korekty(), pozycje=(replace(pozycja, stan_przed=False),))
+    with pytest.raises(ValueError, match="Przyczyna"):
+        replace(_dane_korekty().korekta, przyczyna="  ")
+
+
+def test_odtworzenie_xml_korekty_bajt_w_bajt():
+    dane = _dane_korekty()
+    xml = buduj_fa3(dane)
+    odtworzone = faktury_odtworz.dane_z_fa3(
+        xml,
+        zalacznik_15_wierszy=(False, False),
+        usluga_budowlana=False,
+        rachunek_iban=dane.rachunek_iban,
+        rachunek_bank=dane.rachunek_bank,
+    )
+    assert odtworzone.korekta == dane.korekta
+    assert [p.stan_przed for p in odtworzone.pozycje] == [True, False]
+    faktury_odtworz.sprawdz_odtworzenie(odtworzone, xml)
+
+
+# --- Numeracja FK ----------------------------------------------------------
+
+
+def test_numeracja_fk_osobna_seria_ciagla_w_roku(conn):
+    fv1 = numeracja.zarezerwuj_numer(conn, 2026)
+    conn.execute("UPDATE faktura_sprzedazy SET status = 'przyjeta' WHERE id = ?", (fv1.id,))
+    fk1 = numeracja.zarezerwuj_numer(conn, 2026, "FK", koryguje_fakture_id=fv1.id, typ_korekty=1)
+    assert (fv1.numer, fk1.numer) == ("FV/2026/1", "FK/2026/1")
+
+    # Szkic FK nie blokuje serii FV i odwrotnie — każda seria ma swoje numery.
+    fv2 = numeracja.zarezerwuj_numer(conn, 2026)
+    assert fv2.numer == "FV/2026/2"
+    with pytest.raises(numeracja.NiedokonczonaFakturaError, match="FK/2026/1"):
+        numeracja.zarezerwuj_numer(conn, 2026, "FK", koryguje_fakture_id=fv1.id, typ_korekty=1)
+    assert numeracja.niedokonczony_szkic(conn, 2026, "FK") == fk1
+    assert numeracja.niedokonczony_szkic(conn, 2026) == fv2
+
+    conn.execute("UPDATE faktura_sprzedazy SET status = 'przyjeta' WHERE id = ?", (fk1.id,))
+    fk2 = numeracja.zarezerwuj_numer(conn, 2026, "FK", koryguje_fakture_id=fv1.id, typ_korekty=2)
+    assert fk2.numer == "FK/2026/2"
+    fk_2027 = numeracja.zarezerwuj_numer(conn, 2027, "FK", koryguje_fakture_id=fv1.id, typ_korekty=1)
+    assert fk_2027.numer == "FK/2027/1"
+
+
+def test_numeracja_fk_wymaga_wskazania_korygowanej(conn):
+    with pytest.raises(ValueError, match="FK wymaga"):
+        numeracja.zarezerwuj_numer(conn, 2026, "FK")
+    with pytest.raises(ValueError, match="FV nie może"):
+        numeracja.zarezerwuj_numer(conn, 2026, koryguje_fakture_id=1, typ_korekty=1)
+    assert _liczba_faktur(conn) == 0
+
+
+def test_unique_serii_fv_nadal_trzyma(conn):
+    numeracja.zarezerwuj_numer(conn, 2026)
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+        conn.execute(
+            "INSERT INTO faktura_sprzedazy (numer, rok, nr_w_roku) VALUES ('FV/2026/1b', 2026, 1)"
+        )
+
+
+# --- Pełna ścieżka: KSeF (mock), KPiR, rejestr VAT, JPK, PDF -------------
+
+
+def test_korekta_fv_2026_2_pierwsze_uzycie(cfg, conn, ksef, fv2, monkeypatch):
+    teksty_pdf = _przechwyc_teksty(monkeypatch)
+    wynik = _koryguj(cfg, conn, ksef)
+
+    w = wynik.wystawienie
+    assert (w.numer, w.status, w.nr_ksef) == ("FK/2026/1", "przyjeta", _KSEF_FK1)
+    assert (wynik.dane.netto, wynik.dane.vat, wynik.dane.brutto) == (
+        Decimal("300.00"), Decimal("69.00"), Decimal("369.00")
+    )
+
+    conn.row_factory = sqlite3.Row
+    fk = conn.execute("SELECT * FROM faktura_sprzedazy WHERE id = ?", (w.faktura_id,)).fetchone()
+    assert (fk["seria"], fk["koryguje_fakture_id"], fk["typ_korekty"]) == (
+        "FK", fv2.wystawienie.faktura_id, 1
+    )
+    assert (fk["netto"], fk["vat"], fk["brutto"]) == ("300.00", "69.00", "369.00")
+    assert fk["rachunek_bankowy_iban"] == "PL26101000710000000000000042"
+
+    # XML w pliku: XSD i treść korekty.
+    xml = w.sciezka_xml.read_bytes()
+    WalidatorXSD(_XSD_FA3).waliduj_lub_wyjatek(xml)
+    assert b"<RodzajFaktury>KOR</RodzajFaktury>" in xml
+    assert f"<NrKSeFFaKorygowanej>{_KSEF_FV2}</NrKSeFFaKorygowanej>".encode() in xml
+    assert b"<TerminPlatnosci><Termin>2026-10-23</Termin></TerminPlatnosci>" in xml
+    assert b"<RachunekBankowy><NrRB>PL26101000710000000000000042</NrRB>" in xml
+
+    # KPiR: różnica przychodu w miesiącu faktury pierwotnej (TypKorekty=1),
+    # data zdarzenia = data wystawienia korekty.
+    kpir = conn.execute(
+        "SELECT * FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ?",
+        (w.faktura_id,),
+    ).fetchone()
+    assert kpir["id"] == wynik.kpir_wpis_id
+    assert kpir["miesiac"] == "2026-10"
+    assert kpir["data_zdarzenia"] == "2026-10-19"
+    assert kpir["kol3_nr_ksef"] == _KSEF_FK1
+    assert kpir["kol8_opis"] == "Korekta FK/2026/1 do FV/2026/2"
+    assert (kpir["kol9_wartosc_sprzedanych_towarow"], kpir["kol11_razem_przychod"]) == ("300.00", "300.00")
+    assert kpir["kol5_id_podatkowy_kraj"] == f"PL{_NIP_POWIAZANY}"
+
+    # Rejestr VAT: różnice, TP przejęte z FV/2026/2, okres faktury pierwotnej.
+    rv = conn.execute(
+        "SELECT * FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (w.faktura_id,)
+    ).fetchone()
+    assert rv["id"] == wynik.rejestr_vat_id
+    assert (rv["okres"], rv["k_19"], rv["k_20"], rv["tp"]) == ("2026-10", "300.00", "69.00", 1)
+    assert (rv["dowod_sprzedazy"], rv["nr_ksef"], rv["data_wystawienia"]) == (
+        "FK/2026/1", _KSEF_FK1, "2026-10-19"
+    )
+
+    # Dziennik zdarzeń.
+    wpis = conn.execute(
+        "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'faktura_korygujaca_zaksiegowana'"
+    ).fetchone()
+    assert wpis is not None and '"koryguje": "FV/2026/2"' in wpis["dane_po"]
+
+    # PDF: powstał, z tytułem, fakturą korygowaną, przyczyną i nowym terminem.
+    assert wynik.sciezka_pdf.is_file() and wynik.sciezka_pdf.read_bytes().startswith(b"%PDF-")
+    for oczekiwany in ("FAKTURA KORYGUJĄCA", "FK/2026/1", "FV/2026/2", _KSEF_FV2, "Nowy termin",
+                       "przed korektą", "po korekcie", "Różnica", "DO DOPŁATY", "369,00"):
+        assert any(oczekiwany in t for t in teksty_pdf), oczekiwany
+    assert any(_PRZYCZYNA[:20] in t for t in teksty_pdf)
+
+    # Odtworzenie z bazy bajt w bajt i odświeżenie PDF tą samą drogą co FV.
+    dane = faktury_odtworz.odtworz_z_bazy(conn, w.faktura_id)
+    faktury_odtworz.sprawdz_odtworzenie(dane, xml)
+    odswiezenie = uslugi_faktury.odswiez_wizualizacje(cfg, conn, w.faktura_id)
+    assert odswiezenie.zapisano and odswiezenie.powod_odmowy is None
+
+    # Faktura i korekta nie zostały na liście niezaksięgowanych.
+    assert uslugi_faktury.niezaksiegowane(conn) == []
+
+
+def test_jpk_v7m_z_korekta_przechodzi_xsd(cfg, conn, ksef, fv2):
+    _koryguj(cfg, conn, ksef)
+    wynik = v7m.generuj(conn, cfg, "2026-10")
+    xml = wynik.sciezka_xml.read_bytes()
+    WalidatorXSD(_XSD_JPK).waliduj_lub_wyjatek(xml)
+
+    korzen = etree.fromstring(xml)
+    ns = {"j": korzen.nsmap[None]}
+    wiersze = {
+        w.findtext("j:DowodSprzedazy", namespaces=ns): w for w in korzen.iterfind(".//j:SprzedazWiersz", ns)
+    }
+    fk = wiersze["FK/2026/1"]
+    assert fk.findtext("j:K_19", namespaces=ns) == "300.00"
+    assert fk.findtext("j:K_20", namespaces=ns) == "69.00"
+    assert fk.findtext("j:TP", namespaces=ns) == "1"
+    assert fk.findtext("j:NrKSeF", namespaces=ns) == _KSEF_FK1
+    assert fk.findtext("j:DataSprzedazy", namespaces=ns) == "2026-10-10"
+    # Deklaracja: 100 + 600 + 300 netto, 23 + 138 + 69 VAT.
+    assert korzen.findtext(".//j:P_19", namespaces=ns) == "1000"
+    assert korzen.findtext(".//j:P_20", namespaces=ns) == "230"
+
+    # Uzgodnienie KPiR <-> JPK: wpis KPiR korekty i jej wiersz rejestru
+    # spotykają się po `faktura_sprzedazy_id`, w tym samym okresie.
+    from eliczydlo.jpk import uzgodnienie
+
+    raport = uzgodnienie.uzgodnij(conn, "2026-10")
+    assert raport.suma_kpir_kol9 == raport.suma_jpk_netto_sprzedaz == Decimal("1000.00")
+    assert raport.roznica_niewyjasniona == 0 and raport.wyjasnienia == ()
+
+
+def test_dokonczenie_przerwanej_korekty_ksieguje_ja_jak_korekte(cfg, conn, ksef, fv2, monkeypatch):
+    def wybuchnij(*_a, **_k):
+        raise RuntimeError("awaria po wysyłce")
+
+    monkeypatch.setattr(uslugi_faktury.rv_model, "zasilanie_sprzedaz", wybuchnij)
+    with pytest.raises(RuntimeError, match="awaria po wysyłce"):
+        _koryguj(cfg, conn, ksef)
+    monkeypatch.undo()
+
+    [brak] = uslugi_faktury.niezaksiegowane(conn)
+    assert brak.numer == "FK/2026/1" and brak.brak_kpir and brak.brak_rejestru_vat
+
+    wynik = uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, brak.faktura_id, kontekst=kontekst_testowy("dokończ"))
+    conn.row_factory = sqlite3.Row
+    kpir = conn.execute("SELECT * FROM kpir_wpis WHERE id = ?", (wynik.kpir_wpis_id,)).fetchone()
+    assert (kpir["kol8_opis"], kpir["miesiac"], kpir["kol9_wartosc_sprzedanych_towarow"]) == (
+        "Korekta FK/2026/1 do FV/2026/2", "2026-10", "300.00"
+    )
+    rv = conn.execute("SELECT * FROM rejestr_vat_sprzedaz WHERE id = ?", (wynik.rejestr_vat_id,)).fetchone()
+    assert (rv["k_19"], rv["k_20"], rv["tp"]) == ("300.00", "69.00", 1)
+
+
+# --- Odmowy przed rezerwacją numeru (reguła 8) ---------------------------
+
+
+@pytest.mark.parametrize(
+    ("zmiany", "komunikat"),
+    [
+        ({"numer_korygowanej": "FV/2026/99"}, "Nie ma faktury"),
+        ({"typ_korekty": 3}, "TypKorekty=3"),
+        ({"przyczyna": "  "}, "przyczynę"),
+        ({"nowe_netto": {}}, "co najmniej jedną pozycję"),
+        ({"nowe_netto": {2: Decimal("900.00")}}, "nie ma pozycji 2"),
+        ({"nowe_netto": {1: Decimal("600.00")}}, "nie ma czego korygować"),
+        ({"nowe_netto": {1: Decimal("900.001")}}, "dwoma miejscami"),
+        ({"nowe_netto": {1: Decimal("500.00")}}, "Użyj TypKorekty=2"),
+        ({"data_wystawienia": date(2026, 10, 9)}, "wcześniejsza"),
+        ({"termin_platnosci": date(2026, 10, 18)}, "Termin płatności"),
+        (
+            {"data_wystawienia": date(2026, 11, 2), "termin_platnosci": date(2026, 11, 20)},
+            "z innego miesiąca",
+        ),
+    ],
+)
+def test_odmowy_nie_rezerwuja_numeru(cfg, conn, ksef, fv2, zmiany, komunikat):
+    przed = _liczba_faktur(conn)
+    with pytest.raises(KorektaNiedozwolonaError, match=komunikat):
+        _koryguj(cfg, conn, ksef, **zmiany)
+    assert _liczba_faktur(conn) == przed
+    assert numeracja.niedokonczony_szkic(conn, 2026, "FK") is None
+
+
+def test_odmowa_dla_faktury_nieprzyjetej_w_ksef(cfg, conn, ksef, fv2):
+    conn.execute("UPDATE faktura_sprzedazy SET status = 'offline' WHERE numer = 'FV/2026/2'")
+    with pytest.raises(KorektaNiedozwolonaError, match="przyjętą w KSeF"):
+        _koryguj(cfg, conn, ksef)
+    assert numeracja.niedokonczony_szkic(conn, 2026, "FK") is None
+
+
+def test_odmowa_drugiej_korekty_i_korekty_korekty(cfg, conn, ksef, fv2):
+    _koryguj(cfg, conn, ksef)
+    przed = _liczba_faktur(conn)
+    with pytest.raises(KorektaNiedozwolonaError, match="ma już korektę FK/2026/1"):
+        _koryguj(cfg, conn, ksef, nowe_netto={1: Decimal("950.00")})
+    with pytest.raises(KorektaNiedozwolonaError, match="Korekty korekty"):
+        _koryguj(cfg, conn, ksef, numer_korygowanej="FK/2026/1")
+    assert _liczba_faktur(conn) == przed
+
+
+def test_odmowa_gdy_miesiac_korekty_zamkniety(cfg, conn, ksef, fv2):
+    kpir_zamkniecie.zamknij_miesiac(conn, "2026-10")
+    with pytest.raises(KorektaNiedozwolonaError, match="2026-10.*zamknięty"):
+        _koryguj(cfg, conn, ksef)
+    assert numeracja.niedokonczony_szkic(conn, 2026, "FK") is None
+
+
+def test_odmowa_gdy_jpk_okresu_wyslany(cfg, conn, ksef, fv2):
+    v7m.generuj(conn, cfg, "2026-10")
+    conn.execute(
+        "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status) "
+        "VALUES ('2026-10', 'dane_autoryzujace', 'prod', 'przetworzone')"
+    )
+    with pytest.raises(KorektaNiedozwolonaError, match="JPK_V7M za 2026-10"):
+        _koryguj(cfg, conn, ksef)
+
+
+def test_wysylka_jpk_na_bramke_testowa_nie_blokuje_korekty(cfg, conn, ksef, fv2):
+    """Wysyłka testowa nie jest złożeniem (jak w `v_zlozenie`, migracja 0042)."""
+    v7m.generuj(conn, cfg, "2026-10")
+    conn.execute(
+        "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status) "
+        "VALUES ('2026-10', 'dane_autoryzujace', 'test', 'przetworzone')"
+    )
+    _koryguj(cfg, conn, ksef)
+
+
+# --- Wiersz poleceń `faktury koryguj` ------------------------------------
+
+_ARGV_KORYGUJ = (
+    "faktury", "koryguj",
+    "--faktura", "FV/2026/2",
+    "--pozycja", "1:900.00",
+    "--przyczyna", _PRZYCZYNA,
+    "--typ-korekty", "1",
+    "--data", "2026-10-19",
+    "--termin", "2026-10-23",
+)
+
+
+def _podmiot_cli(tmp_path: Path, forma_prawna: str) -> Path:
+    from eliczydlo.uslugi import inicjacja
+
+    return inicjacja.zaloz_podmiot(
+        tmp_path / forma_prawna,
+        kontekst=kontekst_testowy("założenie podmiotu"),
+        nip="1122003017",
+        nazwa="Testowa",
+        data_rozpoczecia=date(2026, 7, 14),
+        forma_prawna=forma_prawna,
+    ).plik_config
+
+
+@pytest.fixture
+def wywolania(monkeypatch) -> list[dict]:
+    """Podmienia usługę korekty — test CLI sprawdza parsowanie, bramy i
+    przekazanie argumentów, nie KSeF (ten jest wyżej, przez mock HTTP)."""
+    zapisane: list[dict] = []
+
+    def falszywa(cfg, conn, **kwargs):
+        zapisane.append(kwargs)
+        raise KorektaNiedozwolonaError("odmowa z testu")
+
+    monkeypatch.setattr(uslugi_faktury, "koryguj_i_zaksieguj", falszywa)
+    return zapisane
+
+
+def test_cli_koryguj_przekazuje_argumenty_do_uslugi(tmp_path, wywolania, capsys):
+    from eliczydlo.__main__ import main
+
+    plik = _podmiot_cli(tmp_path, "jdg")
+    assert main(["--config", str(plik), *_ARGV_KORYGUJ]) == 1
+    assert "ODMOWA: odmowa z testu" in capsys.readouterr().out
+    [kwargs] = wywolania
+    assert kwargs["numer_korygowanej"] == "FV/2026/2"
+    assert kwargs["nowe_netto"] == {1: Decimal("900.00")}
+    assert kwargs["przyczyna"] == _PRZYCZYNA
+    assert kwargs["typ_korekty"] == 1
+    assert kwargs["data_wystawienia"] == date(2026, 10, 19)
+    assert kwargs["termin_platnosci"] == date(2026, 10, 23)
+    assert kwargs["srodowisko"] is None
+
+
+def test_cli_koryguj_brama_srodowiska_jak_faktury_wystaw(tmp_path, wywolania, capsys):
+    from eliczydlo.__main__ import main
+
+    plik = _podmiot_cli(tmp_path, "jdg")
+    assert main(["--config", str(plik), *_ARGV_KORYGUJ, "--srodowisko", "prod"]) == 1
+    assert "--potwierdzam-srodowisko" in capsys.readouterr().out
+    assert wywolania == []
+
+    assert main(["--config", str(plik), *_ARGV_KORYGUJ, "--srodowisko", "prod",
+                 "--potwierdzam-srodowisko"]) == 1
+    assert [k["srodowisko"] for k in wywolania] == ["prod"]
+
+
+@pytest.mark.parametrize("pozycja", ["1", "x:900", "1:abc", "1:NaN"])
+def test_cli_koryguj_zly_zapis_pozycji(tmp_path, wywolania, capsys, pozycja):
+    from eliczydlo.__main__ import main
+
+    plik = _podmiot_cli(tmp_path, "jdg")
+    argv = list(_ARGV_KORYGUJ)
+    argv[argv.index("1:900.00")] = pozycja
+    assert main(["--config", str(plik), *argv]) == 1
+    assert "BŁĄD: --pozycja" in capsys.readouterr().out
+    assert wywolania == []
+
+
+def test_cli_koryguj_spolce_odmawia_przed_otwarciem_bazy(tmp_path, wywolania, capsys):
+    from eliczydlo.__main__ import main
+
+    plik = _podmiot_cli(tmp_path, "sp_zoo")
+    assert main(["--config", str(plik), *_ARGV_KORYGUJ]) == 1
+    assert "a nie podatkową księgę przychodów i rozchodów" in capsys.readouterr().out
+    assert wywolania == []

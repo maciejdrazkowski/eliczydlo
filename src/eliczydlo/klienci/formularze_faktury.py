@@ -1,0 +1,320 @@
+"""Napisy formularza faktury sprzedaży -> `DaneFaktury` / `PozycjaFaktury`.
+
+Jedno miejsce, które zamienia to, co wpisał człowiek (okno, wiersz
+poleceń, strona), na dane faktury. Przed krokiem 2.0 ta sama konwersja
+stała w `gui/kreator_faktury.py` i w `__main__.py` osobno, z różnicami
+(przycinanie, pola wymagane, odczyt liczb, odmowy), a strona dołożyłaby
+trzecią kopię. Teraz wszystkie trzy wołają ten moduł, a reguła 19 testu
+architektury pilnuje, żeby nikt poza `faktury/**` i tym plikiem nie
+konstruował `DaneFaktury`, `PozycjaFaktury` ani `Podmiot`.
+
+Zasady (AGENTS.md, reguła 5 — program nie zgaduje):
+
+- Brak wymaganego pola to ODMOWA z komunikatem po polsku, który nazywa
+  pole (`BladFormularzaFakturyError`), nigdy wartość domyślna. Wymagane
+  jest to, co generator FA(3) ZAWSZE emituje, a schemat (`TZnakowy`,
+  `TZnakowy512`: `minLength 1`) odrzuca puste: nazwa i NIP obu stron,
+  `AdresL1` i `AdresL2` obu stron, miejsce wystawienia, nazwa i jednostka
+  miary pozycji. Schemat oznacza `AdresL2`, `P_1M`, `P_7`, `P_8A` jako
+  `minOccurs="0"`, ale `faktury.fa3.buduj_fa3` pisze je bezwarunkowo, a
+  pusty element łamie `minLength` — więc w praktyce są wymagane.
+- Walidacja idzie z wyprzedzeniem: `przygotuj_dane_faktury` sprawdza
+  wszystko ZANIM `faktury.wystaw` zarezerwuje numer, bo wywołanie
+  `zbuduj_dane(numer)` stoi dopiero PO rezerwacji. Błąd z
+  `DaneFaktury.__post_init__` (np. stawka niezgodna z trybem VAT) wychodził
+  wcześniej jako ślad stosu ze szkicem zostawionym w bazie.
+- Kwoty i ilości to wyłącznie `Decimal` (`core.kwoty.parsuj_kwote`), bez
+  `float`; `NaN` i nieskończoność są odrzucane (`NaN` dawał
+  `decimal.InvalidOperation`, nie `ValueError`).
+- Wszystkie napisy są przycinane (`strip`). Domyślne daty („dziś”, data
+  sprzedaży = data wystawienia) to decyzja wołającego, nie tej funkcji.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from datetime import date
+from typing import TYPE_CHECKING
+
+from eliczydlo.core import config as core_config
+from eliczydlo.core.kwoty import NieprawidlowaKwotaError, parsuj_kwote
+from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury, TrybVAT
+
+if TYPE_CHECKING:
+    # `Decimal` tylko dla adnotacji (reguła 3: `klienci/**` nie importuje
+    # `decimal` w czasie działania; liczby powstają w `core.kwoty`).
+    from decimal import Decimal
+
+    from eliczydlo.core.config import Konfiguracja
+
+#: Granice długości ze schematu FA(3) (`schemat_FA(3)_v1-0E.xsd`):
+# `TZnakowy512` (nazwa podmiotu, `AdresL1/L2`, `P_7`) i `TZnakowy`
+#: (`P_1M`, `P_8A`, 256 znaków). Dłuższy napis odrzuciłby dopiero walidator
+#: XSD, po rezerwacji numeru.
+_MAKS_512 = 512
+_MAKS_256 = 256
+
+_TRYBY_VAT: tuple[TrybVAT, ...] = ("vat", "zwolniony_113")
+
+_ZALACZNIK_15_TAK = frozenset({"1", "tak", "true"})
+_ZALACZNIK_15_NIE = frozenset({"0", "nie", "false"})
+
+_WZORZEC_DATY = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+class BladFormularzaFakturyError(ValueError):
+    """Napis z formularza nie jest poprawnym polem faktury.
+
+    `pole` nazywa pole po polsku, `komunikat` mówi, co jest nie tak, a
+    `pozycja` (od 1) wskazuje wiersz pozycji albo jest `None` dla pola
+    nagłówka. `str(e)` to gotowe zdanie dla człowieka; wołający, który
+    ma własną etykietę wiersza (np. `--pozycja ...` w wierszu poleceń),
+    składa swoje zdanie z `komunikat`."""
+
+    def __init__(self, pole: str, komunikat: str, *, pozycja: int | None = None) -> None:
+        self.pole = pole
+        self.komunikat = komunikat
+        self.pozycja = pozycja
+        gdzie = f"Pozycja {pozycja}, pole „{pole}”" if pozycja is not None else f"Pole „{pole}”"
+        super().__init__(f"{gdzie}: {komunikat}")
+
+
+@dataclass(frozen=True)
+class WierszPozycji:
+    """Jeden wiersz pozycji faktury tak, jak go wpisano. `zalacznik_15`:
+    `bool` (pole wyboru w oknie i na stronie) albo napis `1/tak/true`,
+    `0/nie/false` (wiersz poleceń); `None` = nie zaznaczono (domyślnie
+    nie — to decyzja podatnika, program jej nie podpowiada)."""
+
+    nazwa: str
+    ilosc: str
+    jm: str
+    cena_netto: str
+    stawka_vat: str
+    zalacznik_15: bool | str | None = None
+
+
+@dataclass(frozen=True)
+class PolaFaktury:
+    """Nagłówek faktury w napisach (albo gotowych datach) z formularza.
+
+    Sprzedawcę (NIP i nazwa) bierze wołający z konfiguracji podmiotu
+    (`sprzedawca_z_konfiguracji`). `termin_platnosci` `None` albo pusty
+    napis = brak terminu (element `Platnosc/TerminPlatnosci` nie powstaje)."""
+
+    data_wystawienia: str | date
+    data_sprzedazy: str | date
+    miejsce_wystawienia: str
+    sprzedawca_nip: str
+    sprzedawca_nazwa: str
+    sprzedawca_adres_l1: str
+    sprzedawca_adres_l2: str
+    nabywca_nip: str
+    nabywca_nazwa: str
+    nabywca_adres_l1: str
+    nabywca_adres_l2: str
+    tryb_vat: str
+    usluga_budowlana: bool = False
+    termin_platnosci: str | date | None = None
+
+
+def sprzedawca_z_konfiguracji(cfg: Konfiguracja) -> tuple[str, str]:
+    """`(NIP, nazwa)` sprzedawcy z `config.toml` albo odmowa. Brak nazwy
+    w configu to odmowa (`Konfiguracja.firma_nazwa`), nie pusty napis."""
+    try:
+        return cfg.firma_nip, cfg.firma_nazwa
+    except (core_config.KonfiguracjaError, KeyError) as e:
+        raise BladFormularzaFakturyError("sprzedawca", f"brak danych firmy w konfiguracji: {e}") from e
+
+
+def _tekst(pole: str, wartosc: str, *, maks: int | None = None, pozycja: int | None = None) -> str:
+    """Wymagany napis: przycięty, niepusty, w granicach schematu."""
+    if not isinstance(wartosc, str):
+        raise BladFormularzaFakturyError(
+            pole, f"oczekiwano tekstu, otrzymano {type(wartosc).__name__}.", pozycja=pozycja
+        )
+    wynik = wartosc.strip()
+    if not wynik:
+        raise BladFormularzaFakturyError(pole, "pole jest wymagane i nie może być puste.", pozycja=pozycja)
+    if maks is not None and len(wynik) > maks:
+        raise BladFormularzaFakturyError(
+            pole, f"za długie ({len(wynik)} znaków, schemat FA(3) dopuszcza {maks}).", pozycja=pozycja
+        )
+    return wynik
+
+
+def _data(pole: str, wartosc: str | date) -> date:
+    if isinstance(wartosc, date):
+        return wartosc
+    if not isinstance(wartosc, str):
+        raise BladFormularzaFakturyError(pole, f"oczekiwano daty, otrzymano {type(wartosc).__name__}.")
+    tekst = wartosc.strip()
+    if not tekst:
+        raise BladFormularzaFakturyError(pole, "pole jest wymagane i nie może być puste.")
+    try:
+        if not _WZORZEC_DATY.fullmatch(tekst):
+            raise ValueError
+        return date.fromisoformat(tekst)
+    except ValueError:
+        raise BladFormularzaFakturyError(
+            pole, f"„{wartosc}” nie jest datą w zapisie RRRR-MM-DD."
+        ) from None
+
+
+def _liczba(pole: str, tekst: str, *, pozycja: int) -> Decimal:
+    if isinstance(tekst, str) and not tekst.strip():
+        raise BladFormularzaFakturyError(pole, "pole jest wymagane i nie może być puste.", pozycja=pozycja)
+    try:
+        wartosc = parsuj_kwote(tekst)
+    except NieprawidlowaKwotaError as e:
+        raise BladFormularzaFakturyError(
+            pole,
+            f"„{tekst}” nie jest liczbą — ilość i cena netto muszą być liczbami, "
+            "np. „1 234,56” albo „1234.56”.",
+            pozycja=pozycja,
+        ) from e
+    if not wartosc.is_finite():
+        raise BladFormularzaFakturyError(
+            pole,
+            f"„{tekst}” nie jest liczbą skończoną — ilość i cena netto muszą być liczbami.",
+            pozycja=pozycja,
+        )
+    return wartosc
+
+
+def _zalacznik_15(wartosc: bool | str | None, *, pozycja: int) -> bool:
+    if wartosc is None:
+        return False
+    if isinstance(wartosc, bool):
+        return wartosc
+    if isinstance(wartosc, str):
+        znormalizowany = wartosc.strip().lower()
+        if znormalizowany in _ZALACZNIK_15_TAK:
+            return True
+        if znormalizowany in _ZALACZNIK_15_NIE:
+            return False
+    raise BladFormularzaFakturyError(
+        "załącznik 15",
+        f"znacznik załącznika nr 15 (ZALACZNIK_15) musi być jedną z "
+        f"{sorted(_ZALACZNIK_15_TAK | _ZALACZNIK_15_NIE)}, otrzymano {wartosc!r}.",
+        pozycja=pozycja,
+    )
+
+
+def _wiersz_pusty(wiersz: WierszPozycji) -> bool:
+    """Wiersz formularza, którego nikt nie ruszył: bez nazwy i bez ceny
+    (puste albo zero). Ilość, jednostka i stawka mają wartości startowe,
+    więc o pustości nie rozstrzygają."""
+    if wiersz.nazwa.strip():
+        return False
+    cena = wiersz.cena_netto.strip()
+    if not cena:
+        return True
+    try:
+        return parsuj_kwote(cena) == 0
+    except NieprawidlowaKwotaError:
+        return False
+
+
+def pozycje_z_wierszy(
+    wiersze: Sequence[WierszPozycji], *, pomijaj_puste: bool = False
+) -> tuple[PozycjaFaktury, ...]:
+    """Wiersze formularza -> pozycje faktury albo odmowa.
+
+    `pomijaj_puste=True` (okno, strona: formularz ma wiersz startowy i
+    wiersze dodane na zapas) pomija WYŁĄCZNIE wiersze całkiem nietknięte
+    (`_wiersz_pusty`); wiersz z ceną i bez nazwy jest odmową, nie
+    pominięciem. Wiersz poleceń (`pomijaj_puste=False`) nie pomija niczego.
+    Brak pozycji jest odmową."""
+    pozycje: list[PozycjaFaktury] = []
+    numer = 0
+    for wiersz in wiersze:
+        if pomijaj_puste and _wiersz_pusty(wiersz):
+            continue
+        numer += 1
+        nazwa = _tekst("nazwa", wiersz.nazwa, maks=_MAKS_512, pozycja=numer)
+        jm = _tekst("jednostka miary", wiersz.jm, maks=_MAKS_256, pozycja=numer)
+        ilosc = _liczba("ilość", wiersz.ilosc, pozycja=numer)
+        cena = _liczba("cena netto", wiersz.cena_netto, pozycja=numer)
+        zalacznik = _zalacznik_15(wiersz.zalacznik_15, pozycja=numer)
+        try:
+            pozycje.append(
+                PozycjaFaktury(
+                    nazwa=nazwa,
+                    ilosc=ilosc,
+                    jm=jm,
+                    cena_netto=cena,
+                    stawka_vat=wiersz.stawka_vat,
+                    zalacznik_15=zalacznik,
+                )
+            )
+        except ValueError as e:
+            raise BladFormularzaFakturyError("pozycja", str(e), pozycja=numer) from e
+    if not pozycje:
+        raise BladFormularzaFakturyError("pozycje", "Dodaj co najmniej jedną pozycję faktury.")
+    return tuple(pozycje)
+
+
+def przygotuj_dane_faktury(
+    pola: PolaFaktury, pozycje: tuple[PozycjaFaktury, ...]
+) -> Callable[[str], DaneFaktury]:
+    """Sprawdza nagłówek faktury i zwraca `zbuduj_dane(numer)` w kształcie,
+    którego oczekuje `klienci.polecenia.wystaw_fakture`.
+
+    Cała walidacja dzieje się TU, przed rezerwacją numeru: wywołanie
+    zwróconej funkcji tylko składa gotowe wartości i nie ma już czym
+    odmówić. `DaneFaktury.__post_init__` (stawka a tryb VAT, pusta lista)
+    jest uruchamiane próbnie, żeby jego odmowa też wyszła przed rezerwacją."""
+    data_wystawienia = _data("data wystawienia", pola.data_wystawienia)
+    data_sprzedazy = _data("data sprzedaży", pola.data_sprzedazy)
+    termin: date | None = None
+    if isinstance(pola.termin_platnosci, str):
+        if pola.termin_platnosci.strip():
+            termin = _data("termin płatności", pola.termin_platnosci)
+    elif pola.termin_platnosci is not None:
+        termin = _data("termin płatności", pola.termin_platnosci)
+
+    miejsce = _tekst("miejsce wystawienia", pola.miejsce_wystawienia, maks=_MAKS_256)
+    sprzedawca = Podmiot(
+        nip=_tekst("NIP sprzedawcy", pola.sprzedawca_nip),
+        nazwa=_tekst("nazwa sprzedawcy", pola.sprzedawca_nazwa, maks=_MAKS_512),
+        adres_l1=_tekst("adres sprzedawcy, linia 1", pola.sprzedawca_adres_l1, maks=_MAKS_512),
+        adres_l2=_tekst("adres sprzedawcy, linia 2", pola.sprzedawca_adres_l2, maks=_MAKS_512),
+    )
+    nabywca = Podmiot(
+        nip=_tekst("NIP nabywcy", pola.nabywca_nip),
+        nazwa=_tekst("nazwa nabywcy", pola.nabywca_nazwa, maks=_MAKS_512),
+        adres_l1=_tekst("adres nabywcy, linia 1", pola.nabywca_adres_l1, maks=_MAKS_512),
+        adres_l2=_tekst("adres nabywcy, linia 2", pola.nabywca_adres_l2, maks=_MAKS_512),
+    )
+    tryb: TrybVAT
+    if pola.tryb_vat == "vat":
+        tryb = "vat"
+    elif pola.tryb_vat == "zwolniony_113":
+        tryb = "zwolniony_113"
+    else:
+        raise BladFormularzaFakturyError(
+            "tryb VAT", f"musi być jednym z {list(_TRYBY_VAT)}, otrzymano {pola.tryb_vat!r}."
+        )
+
+    def zbuduj_dane(numer: str) -> DaneFaktury:
+        return DaneFaktury(
+            numer=numer,
+            data_wystawienia=data_wystawienia,
+            data_sprzedazy=data_sprzedazy,
+            miejsce_wystawienia=miejsce,
+            sprzedawca=sprzedawca,
+            nabywca=nabywca,
+            tryb_vat=tryb,
+            usluga_budowlana=bool(pola.usluga_budowlana),
+            pozycje=pozycje,
+            termin_platnosci=termin,
+        )
+
+    try:
+        zbuduj_dane("PROBA")
+    except ValueError as e:
+        raise BladFormularzaFakturyError("faktura", str(e)) from e
+    return zbuduj_dane
