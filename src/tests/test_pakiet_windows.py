@@ -220,6 +220,78 @@ def test_test_dymny_sprawdza_zmienna_i_log_w_katalogu_ze_zmiennej() -> None:
 
 
 # --------------------------------------------------------------------------
+# Instalacja na użytkownika: bez uprawnień administratora, program w profilu
+# --------------------------------------------------------------------------
+
+# Korzenie rejestru, które w trybie bez administratora piszą do gałęzi
+# użytkownika: HKCU wprost, HKA jako HKCU w tym trybie.
+KORZENIE_REJESTRU_UZYTKOWNIKA = frozenset({"HKCU", "HKCU32", "HKCU64", "HKA", "HKA32", "HKA64"})
+
+# Stałe katalogu programu w profilu użytkownika. {autopf} to w trybie bez
+# administratora {userpf} (%LOCALAPPDATA%\Programs); tryb wynika z dyrektyw
+# PrivilegesRequired i PrivilegesRequiredOverridesAllowed sprawdzanych niżej.
+KATALOGI_PROGRAMU_UZYTKOWNIKA = ("{autopf}", "{userpf}", "{localappdata}")
+
+
+def _wiersze_iss_bez_komentarzy() -> list[tuple[str | None, str]]:
+    """Pary (sekcja małymi literami, wiersz) bez komentarzy i pustych wierszy."""
+    wiersze: list[tuple[str | None, str]] = []
+    sekcja: str | None = None
+    for surowy in SKRYPT_ISS.splitlines():
+        wiersz = surowy.strip()
+        if not wiersz or wiersz.startswith((";", "//", "#")):
+            continue
+        naglowek = re.fullmatch(r"\[(\w+)\]", wiersz)
+        if naglowek:
+            sekcja = naglowek.group(1).casefold()
+        else:
+            wiersze.append((sekcja, wiersz))
+    return wiersze
+
+
+def _dyrektywy_setup() -> dict[str, list[str]]:
+    # Inno Setup nie rozróżnia wielkości liter w nazwach dyrektyw; lista
+    # wartości ujawnia dyrektywę powtórzoną w skrypcie.
+    dyrektywy: dict[str, list[str]] = {}
+    for sekcja, wiersz in _wiersze_iss_bez_komentarzy():
+        if sekcja == "setup":
+            nazwa, _, wartosc = wiersz.partition("=")
+            dyrektywy.setdefault(nazwa.strip().casefold(), []).append(wartosc.strip())
+    return dyrektywy
+
+
+def test_instalator_nie_wymaga_ani_nie_dopuszcza_uprawnien_administratora() -> None:
+    setup = _dyrektywy_setup()
+    assert [w.casefold() for w in setup["privilegesrequired"]] == ["lowest"]
+    # Wartości `commandline` (/ALLUSERS) i `dialog` (okno wyboru) pozwalają
+    # przełączyć instalację w tryb administratora; pusta niczego nie dopuszcza.
+    assert setup.get("privilegesrequiredoverridesallowed", [""]) == [""]
+
+
+def test_katalog_programu_lezy_w_profilu_uzytkownika() -> None:
+    katalog = _dyrektywy_setup()["defaultdirname"]
+    assert len(katalog) == 1
+    korzen, _, reszta = katalog[0].partition("\\")
+    assert korzen in KATALOGI_PROGRAMU_UZYTKOWNIKA
+    assert reszta == "{#NazwaAplikacji}"
+    # Test dymny szuka programu tam, gdzie {autopf} prowadzi bez administratora.
+    ps1 = (KATALOG_PAKIETU / "test_instalatora.ps1").read_text(encoding="utf-8")
+    assert '$katalogProgramu = Join-Path $env:LOCALAPPDATA "Programs\\$NazwaAplikacji"' in ps1
+    # Żadna ścieżka nie celuje w katalogi wspólne dla wszystkich użytkowników.
+    wspolne = [w for _, w in _wiersze_iss_bez_komentarzy() if re.search(r"\{(common\w*|pf(32|64)?)\}", w)]
+    assert wspolne == []
+
+
+def test_wpisy_rejestru_tylko_w_galezi_uzytkownika() -> None:
+    wiersze = [w for sekcja, w in _wiersze_iss_bez_komentarzy() if sekcja == "registry"]
+    assert wiersze
+    for wiersz in wiersze:
+        korzen = re.search(r"(?:^|;)\s*Root:\s*(\w+)", wiersz, re.IGNORECASE)
+        assert korzen is not None, wiersz
+        assert korzen.group(1).upper() in KORZENIE_REJESTRU_UZYTKOWNIKA, wiersz
+
+
+# --------------------------------------------------------------------------
 # Licencje w programie: licencja programu, tekst licencji z metadanych Qt i lista
 # licencji zależności zebrana przy budowie
 # --------------------------------------------------------------------------
