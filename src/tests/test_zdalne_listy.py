@@ -1,0 +1,381 @@
+"""Listy wywołań zdalnych okna (`klienci/zdalne.py`).
+
+Okno woła `polecenia.<funkcja>` w ponad stu miejscach. Zdalnie każde takie
+wywołanie musi trafić na dokładnie jedną z trzech list albo być odmówione.
+Testy pilnują zupełności tych list wobec trzech źródeł prawdy, wyliczanych
+z kodu (AST), nie przepisywanych ręcznie:
+
+- wywołania w `gui/**`: każda funkcja adaptera użyta w oknie jest na jednej liście;
+- klasyfikator funkcji mutujących (`tests/klasyfikator_mutujacych.py`), ten sam
+  co pilnuje strony: `ZAPISY` zawiera cały zbiór mutujący;
+- sygnatury adapterów: opis argumentów dokładanych na serwerze i plikowych
+  zgadza się z parametrami (`httpx.Client`, `Path`, `Callable`).
+
+Golden `ZAPISY_OKNA` to zapisy okna z inwentarza wiersz po wierszu (62 adaptery
+w oknie z `gui/**`), przepisane jako dane niezależne od klasyfikatora.
+"""
+
+from __future__ import annotations
+
+import ast
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.klienci import zdalne
+from eliczydlo.klienci.zdalne import (
+    BAJTY_PRZEZ_ZAPIS,
+    BAJTY_ZASTEPUJA_WYWOLANIE,
+    ODCZYTY_LOKALNE,
+    ODCZYTY_SERWERA,
+    SCIEZKA_SERWERA,
+    WYBIERA_SERWER,
+    ZAPISY,
+    ZASTEPOWANE_ZDALNIE,
+    AdapterPozaListamiError,
+    rodzaj_wywolania,
+)
+from tests.klasyfikator_mutujacych import POLECENIA, funkcje_mutujace_adaptera
+from tests.test_architektura import PACKAGE_ROOT, _parsuj
+
+MODULY_POLECEN = {"eliczydlo.gui.polecenia", "eliczydlo.klienci.polecenia"}
+BAJTOWE = {BAJTY_PRZEZ_ZAPIS, BAJTY_ZASTEPUJA_WYWOLANIE}
+
+#: Zapisy okna z inwentarza (tabela wywołań okna, 62 wiersze). Odnotowanie
+#: złożenia DRA w KEDU (`odnotuj_zlozenie_dra_kedu`) ma w wierszu poleceń tylko
+#: przybliżenie `zlozenia dodaj`, patrz `test_odnotowanie_dra_kedu_ma_swoje_wywolanie_w_cli`.
+ZAPISY_OKNA = frozenset(
+    {
+        "cofnij_pominiecie_faktury_zakupu",
+        "dezaktywuj_rachunek",
+        "dodaj_rachunek",
+        "dodaj_zakup_zagraniczny",
+        "dokoncz_ksiegowanie",
+        "domknij_miesiac",
+        "domknij_rozrachunki_z_wyciagu",
+        "dopasuj_wyciag_i_eksportuj",
+        "eksportuj_ksiege",
+        "eksportuj_remanenty",
+        "eksportuj_sprawozdanie",
+        "generuj_jpk_pkpir",
+        "generuj_jpk_st",
+        "generuj_jpk_v7m",
+        "odnotuj_zlozenie",
+        "odnotuj_zlozenie_dra_kedu",
+        "oznacz_bez_dopasowania",
+        "oznacz_dokument_duplikatem",
+        "oznacz_dokumenty_rozne",
+        "oznacz_kontrole_zakonczona",
+        "pomin_fakture_zakupu",
+        "powiaz_dokument_z_encja",
+        "przyjmij_srodek_trwaly",
+        "rozstrzygnij_probe_ksef",
+        "rozstrzygnij_probe_ksef_recznie",
+        "sprawdz_integralnosc_bazy",
+        "sprawdz_kontrahenta",
+        "sprawdz_rachunek_dostawcy",
+        "testuj_odtworzenie_kopii",
+        "ustaw_date_dokumentu",
+        "ustaw_rachunek_domyslny",
+        "uzupelnij_dane_jpk_st",
+        "wyslij_jpk_v7m",
+        "wyslij_kopie_do_celow",
+        "wyslij_zeznanie_testowo_edeklaracje",
+        "wykonaj_ksef_pull",
+        "wystaw_fakture",
+        "zadekretuj_fakture_sprzedazy",
+        "zadekretuj_fakture_zakupu",
+        "zaksieguj_fakture_zakupu",
+        "zaksieguj_odpis",
+        "zamknij_miesiac",
+        "zamknij_rok",
+        "zapisz_dra_kedu",
+        "zapisz_okres_ubezpieczenia",
+        "zapisz_profil_podatkowy",
+        "zapisz_profil_ubezpieczonego",
+        "zapisz_remanent_koncowy",
+        "zapisz_remanent_poczatkowy",
+        "zapisz_ulge_skladkowa",
+        "zapisz_ustawienia_firmy",
+        "zapisz_wplate",
+        "zapisz_wydruk_pit36l",
+        "zapisz_wydruk_skladki",
+        "zapisz_wydruk_zaliczki",
+        "zapisz_xml_pit36l",
+        "zaplanuj_zmiane_profilu_podatkowego",
+        "zarejestruj_zalacznik_roczny",
+        "zatwierdz_dopasowanie",
+        "zmien_srodowisko_ksef",
+        "zrob_kopie_zapasowa",
+        "usun_wplate",
+    }
+)
+
+MUTUJACE = frozenset(funkcje_mutujace_adaptera())
+
+
+# --- dane wyliczane z kodu --------------------------------------------------
+
+
+def _funkcje_adaptera() -> dict[str, ast.FunctionDef]:
+    return {
+        n.name: n
+        for n in _parsuj(POLECENIA).body
+        if isinstance(n, ast.FunctionDef) and not n.name.startswith("_")
+    }
+
+
+def _parametry(funkcja: ast.FunctionDef) -> dict[str, str]:
+    """Parametry adaptera bez `cfg`, `conn` i `kontekst`: nazwa → adnotacja."""
+    argumenty = [*funkcja.args.posonlyargs, *funkcja.args.args, *funkcja.args.kwonlyargs]
+    return {
+        a.arg: ast.unparse(a.annotation) if a.annotation else ""
+        for a in argumenty
+        if a.arg not in ("cfg", "conn", "kontekst")
+    }
+
+
+def uzycia_adapterow_w_oknie() -> dict[str, set[str]]:
+    """Funkcje adaptera użyte w `gui/**` → miejsca (`plik:linia`). Rozpoznaje
+    `polecenia.<nazwa>` przez alias modułu (też w `functools.partial` i jako
+    sam odnośnik) oraz `from eliczydlo.gui.polecenia import <nazwa>`."""
+    publiczne = _funkcje_adaptera()
+    wynik: dict[str, set[str]] = {}
+    for plik in sorted((PACKAGE_ROOT / "gui").rglob("*.py")):
+        drzewo = _parsuj(plik)
+        aliasy: set[str] = set()
+        for node in ast.walk(drzewo):
+            if isinstance(node, ast.ImportFrom):
+                if node.module in ("eliczydlo.gui", "eliczydlo.klienci"):
+                    aliasy |= {a.asname or a.name for a in node.names if a.name == "polecenia"}
+                elif node.module in MODULY_POLECEN:
+                    for a in node.names:
+                        if a.name in publiczne:
+                            wynik.setdefault(a.name, set()).add(f"{plik.name}:{node.lineno}")
+            elif isinstance(node, ast.Import):
+                aliasy |= {a.asname or a.name for a in node.names if a.name in MODULY_POLECEN}
+        for node in ast.walk(drzewo):
+            if (
+                isinstance(node, ast.Attribute)
+                and isinstance(node.value, ast.Name)
+                and node.value.id in aliasy
+                and node.attr in publiczne
+            ):
+                wynik.setdefault(node.attr, set()).add(f"{plik.name}:{node.lineno}")
+    return wynik
+
+
+UZYCIA = uzycia_adapterow_w_oknie()
+NA_LISTACH = ODCZYTY_LOKALNE | ODCZYTY_SERWERA | frozenset(ZAPISY)
+
+
+# --- listy jako dane ---------------------------------------------------------
+
+
+def test_skaner_widzi_znane_wywolania_okna():
+    assert len(UZYCIA) > 100
+    assert {"pobierz_dane_pulpitu", "wystaw_fakture", "dodaj_zakup_zagraniczny", "zamknij_rok"} <= set(UZYCIA)
+    assert "pobierz_podmioty_rejestru" not in UZYCIA
+
+
+def test_listy_sa_rozlaczne():
+    assert not ODCZYTY_LOKALNE & ODCZYTY_SERWERA
+    assert not ODCZYTY_LOKALNE & set(ZAPISY)
+    assert not ODCZYTY_SERWERA & set(ZAPISY)
+
+
+def test_listy_nie_wskazuja_nieistniejacych_funkcji():
+    publiczne = set(_funkcje_adaptera())
+    assert not sorted(NA_LISTACH - publiczne)
+    assert not sorted(set(ZASTEPOWANE_ZDALNIE) - publiczne)
+
+
+def test_odczyty_serwera_to_znane_pieciu():
+    assert ODCZYTY_SERWERA == {
+        "pobierz_stan_kopii",
+        "pobierz_diagnostyke",
+        "pobierz_opis_srodowiska",
+        "pobierz_dane_firmy",
+        "pobierz_podmioty_rejestru",
+    }
+
+
+@pytest.mark.parametrize("funkcja", sorted(UZYCIA))
+def test_kazda_funkcja_uzyta_w_oknie_jest_na_dokladnie_jednej_liscie(funkcja):
+    if funkcja in ZASTEPOWANE_ZDALNIE:
+        assert funkcja not in NA_LISTACH, f"{funkcja}: zastępowana zdalnie, nie może stać na liście"
+        return
+    wystapien = [
+        nazwa
+        for nazwa, lista in (
+            ("ODCZYTY_LOKALNE", ODCZYTY_LOKALNE),
+            ("ODCZYTY_SERWERA", ODCZYTY_SERWERA),
+            ("ZAPISY", ZAPISY),
+        )
+        if funkcja in lista
+    ]
+    assert len(wystapien) == 1, (
+        f"polecenia.{funkcja} (użyte w {sorted(UZYCIA[funkcja])[:3]}) jest na listach: {wystapien}. "
+        "Dopisz do jednej z list w klienci/zdalne.py."
+    )
+
+
+def test_odczyty_lokalne_nie_obejmuja_funkcji_mutujacych():
+    assert not sorted(ODCZYTY_LOKALNE & MUTUJACE)
+    assert not sorted(ODCZYTY_SERWERA & MUTUJACE)
+
+
+# --- zapisy ------------------------------------------------------------------
+
+
+def test_klasyfikator_widzi_znane_zapisy():
+    assert {"zamknij_rok", "wystaw_fakture", "wystaw_fakture_z_formularza", "zapisz_plik_zeznania_z_bajtow"} <= MUTUJACE
+    assert not MUTUJACE & {"pobierz_dane_pulpitu", "pobierz_diagnostyke"}
+
+
+def test_zapisy_zawieraja_caly_zbior_mutujacy():
+    brak = sorted(MUTUJACE - set(ZAPISY) - set(ZASTEPOWANE_ZDALNIE))
+    assert not brak, f"funkcje mutujące adaptera bez wpisu w ZAPISY: {brak}"
+
+
+def test_zapisy_nie_obejmuja_funkcji_niemutujacych():
+    assert not sorted(set(ZAPISY) - MUTUJACE)
+
+
+def test_zapisy_okna_z_inwentarza_sa_zapisami_albo_maja_zastepce():
+    assert len(ZAPISY_OKNA) == 62
+    assert ZAPISY_OKNA <= MUTUJACE
+    assert ZAPISY_OKNA <= set(UZYCIA)
+    assert not sorted(ZAPISY_OKNA - set(ZAPISY) - set(ZASTEPOWANE_ZDALNIE))
+
+
+def test_adapter_z_callable_nie_jest_na_zadnej_liscie_a_ma_zdalny_odpowiednik():
+    z_callable = {
+        nazwa
+        for nazwa, funkcja in _funkcje_adaptera().items()
+        if any("Callable" in adnotacja for adnotacja in _parametry(funkcja).values())
+    }
+    assert z_callable == {"wystaw_fakture"}
+    assert not z_callable & NA_LISTACH
+    assert ZASTEPOWANE_ZDALNIE == {"wystaw_fakture": "wystaw_fakture_z_formularza"}
+    assert "wystaw_fakture_z_formularza" in ZAPISY
+    assert "zbuduj_dane" not in _parametry(_funkcje_adaptera()["wystaw_fakture_z_formularza"])
+
+
+def test_dokladane_na_serwerze_to_dokladnie_klienci_http_z_sygnatur():
+    funkcje = _funkcje_adaptera()
+    for nazwa, opis in ZAPISY.items():
+        klienci = {p for p, adnotacja in _parametry(funkcje[nazwa]).items() if "httpx.Client" in adnotacja}
+        assert set(opis.dokladane_na_serwerze) == klienci, f"{nazwa}: {opis.dokladane_na_serwerze} != {klienci}"
+    assert ZAPISY["wystaw_fakture_z_formularza"].dokladane_na_serwerze == ("http",)
+    assert ZAPISY["wykonaj_ksef_pull"].dokladane_na_serwerze == ("client",)
+    assert ZAPISY["zrob_kopie_zapasowa"].dokladane_na_serwerze == ()
+
+
+def test_argumenty_plikowe_zgadzaja_sie_z_sygnaturami():
+    funkcje = _funkcje_adaptera()
+    for nazwa, opis in ZAPISY.items():
+        parametry = _parametry(funkcje[nazwa])
+        opisane = {a.parametr for a in opis.pliki}
+        assert opisane <= set(parametry), f"{nazwa}: nieznany parametr plikowy {opisane - set(parametry)}"
+        sciezki = {p for p, adnotacja in parametry.items() if adnotacja in ("Path", "Path | None")}
+        assert sciezki <= opisane, f"{nazwa}: parametr ze ścieżką bez opisu plikowego: {sorted(sciezki - opisane)}"
+        for plik in opis.pliki:
+            if plik.rodzaj in BAJTOWE:
+                assert plik.zastepca in ZAPISY, f"{nazwa}: zastępca {plik.zastepca} spoza ZAPISY"
+                assert "bytes" in _parametry(funkcje[plik.zastepca]).values(), f"{plik.zastepca} nie bierze bajtów"
+            else:
+                assert plik.zastepca is None
+
+
+def test_argumenty_plikowe_golden():
+    assert [(a.parametr, a.rodzaj, a.zastepca) for a in ZAPISY["zarejestruj_zalacznik_roczny"].pliki] == [
+        ("sciezka", BAJTY_ZASTEPUJA_WYWOLANIE, "zarejestruj_zalacznik_roczny_z_bajtow")
+    ]
+    for nazwa in (
+        "wyslij_zeznanie_testowo_edeklaracje",
+        "sprawdz_status_zeznania_testowo_edeklaracje",
+        "wyslij_zeznanie_testowo_edeklaracje_z_konfiguracji",
+    ):
+        assert [(a.parametr, a.rodzaj, a.zastepca) for a in ZAPISY[nazwa].pliki] == [
+            ("sciezka_xml", BAJTY_PRZEZ_ZAPIS, "zapisz_plik_zeznania_z_bajtow")
+        ]
+    assert [(a.parametr, a.rodzaj) for a in ZAPISY["testuj_odtworzenie_kopii"].pliki] == [
+        ("katalog_probny", WYBIERA_SERWER)
+    ]
+    assert [(a.parametr, a.rodzaj) for a in ZAPISY["wyslij_kopie_do_celow"].pliki] == [("zrzut", SCIEZKA_SERWERA)]
+
+
+def test_dane_poufne_to_parametry_adaptera_i_tylko_kwota_przychodu():
+    funkcje = _funkcje_adaptera()
+    poufne = {n: o.poufne for n, o in ZAPISY.items() if o.poufne}
+    assert poufne == {"wyslij_zeznanie_testowo_edeklaracje": ("kwota_przychodu",)}
+    for nazwa, parametry in poufne.items():
+        assert set(parametry) <= set(_parametry(funkcje[nazwa]))
+
+
+def test_odnotowanie_dra_kedu_ma_swoje_wywolanie_w_cli():
+    """Adapter z okna `odnotuj_zlozenie_dra_kedu` odpowiada poleceniu
+    `zlozenia dodaj --kanal zus_dra --rodzaj "ZUS DRA" --plik-zlozony …`;
+    wiersz poleceń nie niesie skrótu `oczekiwany_sha256`, którym adapter
+    broni się przed podmianą pliku."""
+    from eliczydlo.uslugi import zus
+
+    assert zus.KANAL_ZLOZENIA == "zus_dra"
+    assert zus.RODZAJ_ZLOZENIA == "ZUS DRA"
+    cli = (PACKAGE_ROOT / "__main__.py").read_bytes().decode("utf-8")
+    assert '"--plik-zlozony"' in cli
+    assert "oczekiwany_sha256" not in cli
+    assert "odnotuj_zlozenie_dra_kedu" in ZAPISY
+    assert "oczekiwany_sha256" in _parametry(_funkcje_adaptera()["odnotuj_zlozenie_dra_kedu"])
+
+
+# --- odmowa i rodzaj wywołania -----------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("nazwa", "oczekiwany"),
+    [
+        ("pobierz_dane_pulpitu", "odczyt_lokalny"),
+        ("wydruk_kontrolny_dra_kedu", "odczyt_lokalny"),
+        ("pobierz_stan_kopii", "odczyt_serwera"),
+        ("pobierz_dane_firmy", "odczyt_serwera"),
+        ("zamknij_rok", "zapis"),
+        ("wystaw_fakture_z_formularza", "zapis"),
+    ],
+)
+def test_rodzaj_wywolania(nazwa, oczekiwany):
+    assert rodzaj_wywolania(nazwa) == oczekiwany
+
+
+def test_funkcja_spoza_list_to_odmowa():
+    with pytest.raises(AdapterPozaListamiError, match="nie jest na żadnej liście"):
+        rodzaj_wywolania("usun_cala_baze")
+    with pytest.raises(AdapterPozaListamiError, match="nie jest na żadnej liście"):
+        rodzaj_wywolania("pobierz_stan_kopii_lokalny")
+    with pytest.raises(AdapterPozaListamiError, match="nie jest na żadnej liście"):
+        rodzaj_wywolania("")
+
+
+def test_adapter_z_callable_to_odmowa_ze_wskazaniem_odpowiednika():
+    with pytest.raises(AdapterPozaListamiError, match="wystaw_fakture_z_formularza"):
+        rodzaj_wywolania("wystaw_fakture")
+
+
+def test_listy_sa_niezmienne():
+    assert isinstance(ODCZYTY_LOKALNE, frozenset)
+    assert isinstance(ODCZYTY_SERWERA, frozenset)
+    with pytest.raises(TypeError):
+        ZAPISY["zamknij_rok"] = zdalne.OpisZapisu()  # type: ignore[index]
+    with pytest.raises(TypeError):
+        ZASTEPOWANE_ZDALNIE["x"] = "y"  # type: ignore[index]
+
+
+def test_modul_zdalne_nie_importuje_programu():
+    drzewo = ast.parse(Path(zdalne.__file__).read_text(encoding="utf-8"))
+    importy = [
+        n.module or ""
+        for n in ast.walk(drzewo)
+        if isinstance(n, ast.ImportFrom)
+    ] + [a.name for n in ast.walk(drzewo) if isinstance(n, ast.Import) for a in n.names]
+    assert not [i for i in importy if i.startswith("eliczydlo")]

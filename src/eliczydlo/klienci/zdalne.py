@@ -1,0 +1,283 @@
+"""Listy wywołań zdalnych okna: co okno robi na lokalnej kopii, co na serwerze.
+
+Okno na laptopie czyta lokalną kopię bazy otwartą tylko do odczytu, a każdy
+zapis i każdy odczyt środowiska serwera wykonuje serwer. Ten moduł to zamknięty,
+jawny podział nazw adapterów `klienci/polecenia.py` na trzy listy:
+
+- `ODCZYTY_LOKALNE`: wykonywane na kopii, na configu serwera (odczyty z bazy i
+  czyste funkcje pomocnicze, np. wydruki kontrolne);
+- `ODCZYTY_SERWERA`: odczyty środowiska serwera, którego kopia nie niesie
+  (katalog zrzutów, config, rejestr podmiotów, diagnostyka);
+- `ZAPISY`: wszystko, co ma skutek trwały (baza albo plik), z opisem
+  argumentów, których okno nie wysyła (dokłada je serwer), i argumentów
+  plikowych (bajty zamiast ścieżki laptopa).
+
+Funkcja spoza list to odmowa w oknie, nigdy wykonanie lokalne. Adapter, którego
+argumentu nie da się przesłać (`Callable`), nie jest na żadnej liście i ma
+zdalny odpowiednik w `ZASTEPOWANE_ZDALNIE`.
+
+Moduł jest samymi danymi: nie koduje argumentów ani wyników i niczego nie
+importuje z programu. Czytają go kodek łącza, wykonawca na serwerze i wątek
+okna.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from types import MappingProxyType
+from typing import Final, Literal
+
+#: Okno wysyła plik z laptopa jako bajty, a zdalnie woła się `zastepca` zamiast
+#: adaptera (ten sam skutek, argumenty napisowe i bajty).
+BAJTY_ZASTEPUJA_WYWOLANIE: Final = "bajty_zastepuja_wywolanie"
+#: Okno wysyła plik z laptopa jako bajty; najpierw `zastepca` zapisuje je na
+#: serwerze i oddaje ścieżkę serwera, a ta ścieżka idzie w parametrze adaptera.
+BAJTY_PRZEZ_ZAPIS: Final = "bajty_przez_zapis"
+#: Ścieżka pochodzi z wcześniejszego wyniku serwera (np. `pobierz_stan_kopii`);
+#: wykonawca sprawdza, że leży w dozwolonym katalogu serwera.
+SCIEZKA_SERWERA: Final = "sciezka_serwera"
+#: Okno argumentu nie wysyła: ścieżkę wybiera serwer, tak samo jak wiersz poleceń.
+WYBIERA_SERWER: Final = "wybiera_serwer"
+
+RodzajArgumentuPlikowego = Literal[
+    "bajty_zastepuja_wywolanie", "bajty_przez_zapis", "sciezka_serwera", "wybiera_serwer"
+]
+
+
+@dataclass(frozen=True)
+class ArgumentPlikowy:
+    """Parametr adaptera, który w oknie jest ścieżką, a przez łącze nie może
+    przejść jako ścieżka laptopa. `zastepca` to nazwa adaptera na `ZAPISY`
+    (tylko dla rodzajów z bajtami)."""
+
+    parametr: str
+    rodzaj: RodzajArgumentuPlikowego
+    zastepca: str | None = None
+
+
+@dataclass(frozen=True)
+class OpisZapisu:
+    """Opis wywołania zapisu przez łącze.
+
+    `dokladane_na_serwerze`: parametry, których okno nie przesyła, bo dokłada je
+    wykonawca na serwerze (klient HTTP z poświadczeniami i proxy serwera).
+    `pliki`: argumenty plikowe. `poufne`: parametry, których wartość nie może
+    trafić do logu, dziennika ani kolejki (dane autoryzujące)."""
+
+    dokladane_na_serwerze: tuple[str, ...] = ()
+    pliki: tuple[ArgumentPlikowy, ...] = ()
+    poufne: tuple[str, ...] = ()
+
+
+ODCZYTY_LOKALNE: frozenset[str] = frozenset(
+    {
+        "pobierz_dane_okresu_jpk",
+        "pobierz_dane_pit36l_roczny",
+        "pobierz_dane_platnosci",
+        "pobierz_dane_profili_podatkowych",
+        "pobierz_dane_profili_ubezpieczeniowych",
+        "pobierz_dane_pulpitu",
+        "pobierz_dane_rozliczenia_rocznego",
+        "pobierz_dane_skladki_zdrowotnej",
+        "pobierz_dane_zaliczki",
+        "pobierz_dokumenty_lezace",
+        "pobierz_dziennik",
+        "pobierz_ewidencje_roczna_cit",
+        "pobierz_ewidencje_wplat",
+        "pobierz_faktury_do_sprawdzenia_rachunku",
+        "pobierz_faktury_sprzedazy",
+        "pobierz_faktury_zakupu",
+        "pobierz_gotowosc_roku",
+        "pobierz_historie_cit",
+        "pobierz_historie_profilu_podatkowego",
+        "pobierz_historie_ubezpieczenia",
+        "pobierz_historie_weryfikacji_rachunku",
+        "pobierz_kontrahentow",
+        "pobierz_liczniki_bialej_listy",
+        "pobierz_miesiace_roku",
+        "pobierz_nierozliczone_pozycje_wyciagu",
+        "pobierz_nierozstrzygniete_duplikaty_okresu",
+        "pobierz_obroty_i_salda",
+        "pobierz_okresy_obrotowe",
+        "pobierz_otwarte_proby_ksef",
+        "pobierz_plan_kont",
+        "pobierz_plan_odpisow",
+        "pobierz_platnosci_miesiaca",
+        "pobierz_podsumowanie_zamkniecia",
+        "pobierz_pozycje_remanentu",
+        "pobierz_profil_cit",
+        "pobierz_regule_obowiazujaca",
+        "pobierz_remanenty_roku",
+        "pobierz_roznice_cit",
+        "pobierz_skrzynke_pracy",
+        "pobierz_slowniki_historii",
+        "pobierz_sprawozdanie",
+        "pobierz_srodki_trwale",
+        "pobierz_stan_rozliczenia_miesiaca",
+        "pobierz_status_vat_biezacy",
+        "pobierz_strone_historii",
+        "pobierz_szkic_do_wznowienia",
+        "pobierz_wiersze_kontrahentow",
+        "pobierz_wiersze_ksiegi",
+        "pobierz_wiersze_rachunkow",
+        "pobierz_wpis_historii",
+        "pobierz_wyliczenia_miesiaca",
+        "pobierz_wysylki_miesiaca",
+        "pobierz_zlozenia_miesiaca",
+        "policz_zaliczke_cit",
+        "porownaj_duplikat_dokumentow",
+        "rok_kwoty_autoryzujacej_edeklaracji",
+        "uzgodnij_kpir_jpk",
+        "wydruk_kontrolny_dra_kedu",
+        "wydruk_kontrolny_xml_pit36l",
+    }
+)
+
+ODCZYTY_SERWERA: frozenset[str] = frozenset(
+    {
+        "pobierz_dane_firmy",
+        "pobierz_diagnostyke",
+        "pobierz_opis_srodowiska",
+        "pobierz_podmioty_rejestru",
+        "pobierz_stan_kopii",
+    }
+)
+
+_KLIENT_HTTP = ("client",)
+
+#: Zapisy bez argumentów dokładanych na serwerze i bez argumentów plikowych
+#: (wszystkie parametry to napisy, liczby, daty, kwoty i dane formularza).
+_ZAPISY_PROSTE: tuple[str, ...] = (
+    "cofnij_pominiecie_faktury_zakupu",
+    "dezaktywuj_rachunek",
+    "dodaj_rachunek",
+    "dodaj_zakup_zagraniczny",
+    "dokoncz_ksiegowanie",
+    "domknij_miesiac",
+    "domknij_rozrachunki_z_wyciagu",
+    "dopasuj_wyciag_i_eksportuj",
+    "eksportuj_ksiege",
+    "eksportuj_remanenty",
+    "eksportuj_sprawozdanie",
+    "generuj_jpk_pkpir",
+    "generuj_jpk_st",
+    "generuj_jpk_v7m",
+    "importuj_mt940_i_eksportuj",
+    "odnotuj_zlozenie",
+    "odnotuj_zlozenie_dra_kedu",
+    "oznacz_bez_dopasowania",
+    "oznacz_dokument_duplikatem",
+    "oznacz_dokumenty_rozne",
+    "oznacz_kontrole_zakonczona",
+    "pomin_fakture_zakupu",
+    "powiaz_dokument_z_encja",
+    "przyjmij_srodek_trwaly",
+    "rozstrzygnij_probe_ksef_recznie",
+    "sprawdz_integralnosc_bazy",
+    "ustaw_date_dokumentu",
+    "ustaw_rachunek_domyslny",
+    "usun_wplate",
+    "uzupelnij_dane_jpk_st",
+    "wyslij_pliki_do_celow",
+    "zadekretuj_fakture_sprzedazy",
+    "zadekretuj_fakture_zakupu",
+    "zaksieguj_fakture_zakupu",
+    "zaksieguj_odpis",
+    "zamknij_miesiac",
+    "zamknij_rok",
+    "zapisz_dra_kedu",
+    "zapisz_okres_ubezpieczenia",
+    "zapisz_plik_zeznania_z_bajtow",
+    "zapisz_profil_podatkowy",
+    "zapisz_profil_ubezpieczonego",
+    "zapisz_remanent_koncowy",
+    "zapisz_remanent_poczatkowy",
+    "zapisz_ulge_skladkowa",
+    "zapisz_ustawienia_firmy",
+    "zapisz_wplate",
+    "zapisz_wydruk_pit36l",
+    "zapisz_wydruk_skladki",
+    "zapisz_wydruk_zaliczki",
+    "zapisz_xml_pit36l",
+    "zaplanuj_zmiane_profilu_podatkowego",
+    "zarejestruj_zalacznik_roczny_z_bajtow",
+    "zatwierdz_dopasowanie",
+    "zbadz_skladnik",
+    "zmien_srodowisko_ksef",
+    "zrob_kopie_zapasowa",
+)
+
+_ZAPISY_Z_OPISEM: dict[str, OpisZapisu] = {
+    # Sieć: klienta HTTP dokłada wykonawca, okno przesyła tylko resztę.
+    "sprawdz_kontrahenta": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
+    "sprawdz_rachunek_dostawcy": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
+    "rozstrzygnij_probe_ksef": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
+    "wykonaj_ksef_pull": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
+    "wyslij_jpk_v7m": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
+    # Odpowiednik `wystaw_fakture` z napisami formularza (ta sama droga co
+    # rodzaj kolejki `faktura_wystaw`); klienta KSeF dokłada serwer.
+    "wystaw_fakture_z_formularza": OpisZapisu(dokladane_na_serwerze=("http",)),
+    # E-Deklaracje: plik XML leży na laptopie, na serwer idą jego bajty.
+    # `kwota_przychodu` to dane autoryzujące.
+    "wyslij_zeznanie_testowo_edeklaracje": OpisZapisu(
+        dokladane_na_serwerze=_KLIENT_HTTP,
+        pliki=(ArgumentPlikowy("sciezka_xml", BAJTY_PRZEZ_ZAPIS, "zapisz_plik_zeznania_z_bajtow"),),
+        poufne=("kwota_przychodu",),
+    ),
+    "sprawdz_status_zeznania_testowo_edeklaracje": OpisZapisu(
+        dokladane_na_serwerze=_KLIENT_HTTP,
+        pliki=(ArgumentPlikowy("sciezka_xml", BAJTY_PRZEZ_ZAPIS, "zapisz_plik_zeznania_z_bajtow"),),
+    ),
+    "wyslij_zeznanie_testowo_edeklaracje_z_konfiguracji": OpisZapisu(
+        dokladane_na_serwerze=_KLIENT_HTTP,
+        pliki=(ArgumentPlikowy("sciezka_xml", BAJTY_PRZEZ_ZAPIS, "zapisz_plik_zeznania_z_bajtow"),),
+    ),
+    # Załącznik rozliczenia rocznego: zdalnie jego odpowiednik z bajtami.
+    "zarejestruj_zalacznik_roczny": OpisZapisu(
+        pliki=(
+            ArgumentPlikowy("sciezka", BAJTY_ZASTEPUJA_WYWOLANIE, "zarejestruj_zalacznik_roczny_z_bajtow"),
+        ),
+    ),
+    # Kopie zapasowe: katalog próby wybiera serwer, zrzut pochodzi z odczytu serwera.
+    "testuj_odtworzenie_kopii": OpisZapisu(pliki=(ArgumentPlikowy("katalog_probny", WYBIERA_SERWER),)),
+    "wyslij_kopie_do_celow": OpisZapisu(pliki=(ArgumentPlikowy("zrzut", SCIEZKA_SERWERA),)),
+}
+
+#: Zapisy wykonywane na serwerze, nazwa adaptera do opisu wywołania.
+ZAPISY: Mapping[str, OpisZapisu] = MappingProxyType(
+    {**{nazwa: OpisZapisu() for nazwa in _ZAPISY_PROSTE}, **_ZAPISY_Z_OPISEM}
+)
+
+#: Adaptery wołane przez okno, których argumentu nie da się przesłać, więc nie
+#: stoją na żadnej liście; wartość to adapter wykonywany zdalnie zamiast nich.
+ZASTEPOWANE_ZDALNIE: Mapping[str, str] = MappingProxyType(
+    {
+        # `zbuduj_dane` to funkcja (`Callable`): zdalnie idą napisy formularza,
+        # a odmowa przed rezerwacją numeru zostaje po stronie usługi.
+        "wystaw_fakture": "wystaw_fakture_z_formularza",
+    }
+)
+
+
+class AdapterPozaListamiError(ValueError):
+    """Okno poprosiło o adapter spoza list albo o taki, który zdalnie ma
+    odpowiednik. Nic nie zostało wykonane, ani lokalnie, ani na serwerze."""
+
+
+Rodzaj = Literal["odczyt_lokalny", "odczyt_serwera", "zapis"]
+
+
+def rodzaj_wywolania(nazwa: str) -> Rodzaj:
+    """Lista, na której stoi adapter `nazwa`. Nazwa spoza list to odmowa."""
+    if nazwa in ODCZYTY_LOKALNE:
+        return "odczyt_lokalny"
+    if nazwa in ODCZYTY_SERWERA:
+        return "odczyt_serwera"
+    if nazwa in ZAPISY:
+        return "zapis"
+    if nazwa in ZASTEPOWANE_ZDALNIE:
+        raise AdapterPozaListamiError(
+            f"Adapter „{nazwa}” nie przechodzi przez łącze zdalne; zdalnie wołaj „{ZASTEPOWANE_ZDALNIE[nazwa]}”."
+        )
+    raise AdapterPozaListamiError(f"Adapter „{nazwa}” nie jest na żadnej liście wywołań zdalnych.")
