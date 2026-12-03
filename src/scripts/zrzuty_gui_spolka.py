@@ -41,7 +41,7 @@ Nie fotografuje dialogów modalnych ani stanów powłoki (bezczynny/pracuje/
 gotowe/błąd) — to już robi `zrzuty_gui.py` dla JDG, a te elementy są
 wspólne dla obu form prawnych i nie mają osobnej wersji spółkowej. Ten
 skrypt fotografuje WYŁĄCZNIE nawigację głównego okna, ekran po ekranie,
-tak jak `zrzuty_gui.py` robi to w pierwszym etapie (`_stan3_pusty`)."""
+tak jak `zrzuty_gui.py` robi to w biegu pustej bazy (`_stan3_pusty`)."""
 
 from __future__ import annotations
 

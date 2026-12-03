@@ -242,7 +242,7 @@ def _wylacz_modale() -> None:
     QMessageBox.question = _cichy("pytanie")  # type: ignore[method-assign]
 
 app = QApplication(sys.argv)
-# Pierwszy etap (stan 3, `_stan3_pusty`) zamyka `okno_pusty` PRZED utworzeniem okna
+# Bieg pustej bazy (stan 3, `_stan3_pusty`) zamyka `okno_pusty` PRZED utworzeniem okna
 # głównego — w tej chwili jest ono jedynym oknem najwyższego poziomu, więc
 # domyślne `quitOnLastWindowClosed=True` ubiłoby `app.exec` W TYM
 # MIEJSCU, zanim główny `watek.gotowy` zdążyłby cokolwiek uruchomić (cichy
@@ -698,7 +698,7 @@ def _dialogi() -> None:
 
 
 def _stan3_pusty() -> None:
-    """Pierwszy etap — stan 3 (pusty pierwotny): najtańszy ze wszystkich,
+    """Bieg pustej bazy — stan 3 (pusty pierwotny): najtańszy ze wszystkich,
     bo to bieg BEZ wywołania `_zasiej`, więc idzie pierwszy. Osobny plik bazy
     (`eliczydlo-pusta.db`, `_zrzuty_stany.utworz_baze_pusta`), osobny
     wątek i osobne okno od głównego biegu (stan 2) — inaczej ta sama
@@ -757,7 +757,7 @@ def _zrzuty_stan3() -> None:
         bezpieczna = nazwa.lower().replace(" ", "-").translate(_BEZ_OGONKOW)
         _zrzut(okno_pusty, f"ekran-{numer:02d}-{bezpieczna}--stan-3-pusty")
 
-    # Sprzątanie pierwszego etapu PRZED startem głównego wątku — patrz docstring
+    # Sprzątanie biegu pustej bazy PRZED startem głównego wątku — patrz docstring
     # `_stan3_pusty`, nie dwa wątki bazy naraz.
     okno_pusty.close()
     watek_pusty.zatrzymaj()
