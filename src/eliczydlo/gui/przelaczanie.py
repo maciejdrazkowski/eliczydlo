@@ -54,6 +54,7 @@ jej nie przesądza.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from pathlib import Path
 
 from PySide6.QtCore import QObject, Signal
@@ -63,12 +64,15 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui.okno_glowne import OknoGlowne
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.gui.watek_zdalny import WatekZdalny, utworz_watek
+from eliczydlo.klienci.polecenia import PodmiotRejestru
 from eliczydlo.uslugi import rejestr_podmiotow
 
 __all__ = [
     "PrzelaczenieError",
     "nazwa_firmy",
     "pozycje_podmiotow",
+    "pozycje_podmiotow_serwera",
     "PrzelacznikPodmiotu",
 ]
 
@@ -141,27 +145,46 @@ def pozycje_podmiotow(
     Cicha lista jednoelementowa znaczyłaby „masz jedną firmę" tam, gdzie
     prawdą jest „nie umiem odczytać, ile masz" — to jest różnica między
     odpowiedzią a przemilczeniem."""
-    def _sam(sam_jeden: bool) -> tuple[str, str]:
-        return cfg.firma_nip, _etykieta(
-            nazwa_firmy(cfg), cfg.firma_nip, sam_jeden=sam_jeden
-        )
-
     try:
         wpisy = rejestr_podmiotow.wczytaj(rejestr)
     except rejestr_podmiotow.RejestrError as e:
-        return (_sam(True),), (
+        return (_pozycja_otwartej(cfg, sam_jeden=True),), (
             f"Nie udało się odczytać rejestru podmiotów — lista w nagłówku "
             f"pokazuje tylko otwartą firmę. {e}"
         )
+    return _pozycje(cfg, ((w.entity_id, w.nazwa) for w in wpisy)), ""
 
+
+def pozycje_podmiotow_serwera(
+    cfg: Konfiguracja, podmioty: Iterable[PodmiotRejestru] | None
+) -> tuple[tuple[tuple[str, str], ...], str]:
+    """To samo co `pozycje_podmiotow`, dla okna pracującego na kopii z
+    serwera: lista podmiotów pochodzi z rejestru serwera, a `cfg` to config
+    serwera otwartego podmiotu. `None` (okno bez połączenia nie ma listy)
+    daje samą otwartą firmę i ostrzeżenie, nie ciszę."""
+    if podmioty is None:
+        return (_pozycja_otwartej(cfg, sam_jeden=True),), (
+            "Bez połączenia z serwerem nie ma listy podmiotów — lista w nagłówku "
+            "pokazuje tylko otwartą firmę."
+        )
+    return _pozycje(cfg, ((p.entity_id, p.nazwa) for p in podmioty)), ""
+
+
+def _pozycja_otwartej(cfg: Konfiguracja, *, sam_jeden: bool) -> tuple[str, str]:
+    return cfg.firma_nip, _etykieta(nazwa_firmy(cfg), cfg.firma_nip, sam_jeden=sam_jeden)
+
+
+def _pozycje(
+    cfg: Konfiguracja, wpisy: Iterable[tuple[str, str]]
+) -> tuple[tuple[str, str], ...]:
     pozostale = tuple(
-        (w.entity_id, _etykieta(w.nazwa, w.entity_id, sam_jeden=False))
-        for w in wpisy
-        if w.entity_id != cfg.firma_nip
+        (entity_id, _etykieta(nazwa, entity_id, sam_jeden=False))
+        for entity_id, nazwa in wpisy
+        if entity_id != cfg.firma_nip
     )
     if not pozostale:
-        return (_sam(True),), ""
-    return (_sam(False), *pozostale), ""
+        return (_pozycja_otwartej(cfg, sam_jeden=True),)
+    return (_pozycja_otwartej(cfg, sam_jeden=False), *pozostale)
 
 
 class PrzelacznikPodmiotu(QObject):
@@ -193,6 +216,10 @@ class PrzelacznikPodmiotu(QObject):
     ) -> None:
         super().__init__(parent)
         self._cfg = cfg
+        #: Config, z którym program wystartował. W trybie zdalnym to config
+        #: laptopa (`[zdalny]`): nowy wątek podmiotu powstaje z niego, a
+        #: `_cfg` jest po starcie configiem serwera otwartego podmiotu.
+        self._cfg_startowy = cfg
         self._watek = watek
         self._rejestr = rejestr
         self._okno: OknoGlowne | None = None
@@ -219,7 +246,16 @@ class PrzelacznikPodmiotu(QObject):
         żądanie przełączenia. Wołane raz przy starcie i raz po każdym
         udanym przełączeniu — jedną ścieżką, więc okno po przełączeniu
         jest zbudowane dokładnie tak samo jak okno po starcie."""
-        pozycje, ostrzezenie = pozycje_podmiotow(self._cfg, rejestr=self._rejestr)
+        # Config okna daje wątek: dla lokalnej bazy ten sam, który dostał,
+        # dla kopii z serwera config serwera z kopii (odczyty lokalne liczą na
+        # nim, więc ekrany muszą go widzieć, nie config laptopa).
+        self._cfg = self._watek.cfg_okna
+        if isinstance(self._watek, WatekZdalny):
+            pozycje, ostrzezenie = pozycje_podmiotow_serwera(
+                self._cfg, self._watek.podmioty_serwera
+            )
+        else:
+            pozycje, ostrzezenie = pozycje_podmiotow(self._cfg, rejestr=self._rejestr)
         self._stan = StanAplikacji(
             rok_domyslny=self._cfg.data_rozpoczecia.year,
             srodowisko_domyslne=self._cfg.ksef_srodowisko_domyslne,
@@ -277,13 +313,27 @@ class PrzelacznikPodmiotu(QObject):
             self._stan = None
 
         self._cfg = nowy_cfg
-        self._watek = WatekBazy(nowy_cfg, nowy_cfg.sciezka("baza_danych"))
+        self._watek = utworz_watek(nowy_cfg, entity_id)
         self._watek.gotowy.connect(self._baza_gotowa)
         self._watek.blad_startu.connect(self.przelaczenie_nieudane)
         self._watek.start()
 
     def _baza_gotowa(self) -> None:
         self.zbuduj_okno()
+
+    def _config_zdalny(self, entity_id: str, watek: WatekZdalny) -> Konfiguracja:
+        """Przełączenie okna na kopii z serwera: podmiot musi być na liście
+        serwera. Nowy wątek powstaje z configu laptopa (`[zdalny]`), a config
+        podmiotu przychodzi z jego kopii."""
+        podmioty = watek.podmioty_serwera
+        if podmioty is None or entity_id not in {p.entity_id for p in podmioty}:
+            raise PrzelaczenieError(
+                f"Podmiotu {entity_id} nie ma na liście podmiotów serwera"
+                + (" (okno nie ma tej listy: brak połączenia).\n" if podmioty is None else ".\n")
+                + "PRZEŁĄCZENIE ODMÓWIONE — otwarta zostaje firma "
+                f"{self._cfg.firma_nip}."
+            )
+        return self._cfg_startowy
 
     def _nowy_config(self, entity_id: str) -> Konfiguracja:
         """Config podmiotu `entity_id` z rejestru, sprawdzony.
@@ -293,6 +343,8 @@ class PrzelacznikPodmiotu(QObject):
         wpis może wskazywać config innej firmy. Bez tego porównania okno
         otworzyłoby bazę, o której `zapewnij_podmiot` powiedziałby
         „cudza" dopiero po rozebraniu poprzedniej."""
+        if isinstance(self._watek, WatekZdalny):
+            return self._config_zdalny(entity_id, self._watek)
         try:
             wpisy = rejestr_podmiotow.wczytaj(self._rejestr)
         except rejestr_podmiotow.RejestrError as e:

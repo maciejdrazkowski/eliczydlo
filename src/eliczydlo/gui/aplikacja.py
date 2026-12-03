@@ -1,6 +1,7 @@
 """Bootstrap aplikacji: log + `excepthook` PIERWSZE (:
 "aplikacja nie może istnieć wcześniej niż jej diagnostyka"), potem
-wczytanie konfiguracji, potem wątek roboczy (`WatekBazy`) — dopiero po
+wczytanie konfiguracji, potem wątek roboczy (`WatekBazy` na lokalnej bazie albo
+`WatekZdalny` na kopii z serwera, gdy config ma `[zdalny]`) — dopiero po
 jego sygnale `gotowy`/`blad_startu` pokazywane jest główne okno albo
 ekran awaryjny ("Uszkodzona lub nieobecna baza przy
 starcie")."""
@@ -19,7 +20,7 @@ from eliczydlo.gui import logowanie, styl
 from eliczydlo.gui.dialogi import pokaz_blad_domenowy, pokaz_blad_krytyczny
 from eliczydlo.gui.ekran_awaryjny import EkranAwaryjny
 from eliczydlo.gui.przelaczanie import PrzelacznikPodmiotu, PrzelaczenieError
-from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.gui.watek_zdalny import utworz_watek
 
 _ORGANIZACJA = "kowalski.example"
 _APLIKACJA = "eliczydlo-gui"
@@ -72,7 +73,7 @@ def _pokaz_ekran_awaryjny(wyjatek: BaseException, sciezka_log, uchwyty: dict[str
 def _wystartuj(cfg, sciezka_log, uchwyty: dict[str, object]) -> None:
     """Start okna na wczytanym configu: wątek bazy, przełącznik podmiotu i
     sygnały, które pokażą okno główne albo ekran awaryjny."""
-    watek = WatekBazy(cfg, cfg.sciezka("baza_danych"))
+    watek = utworz_watek(cfg)
 
     # Przełącznik podmiotu jest WŁAŚCICIELEM kontekstu okna:
     # trzyma aktualny `cfg`, wątek, stan i okno, i wymienia całą czwórkę

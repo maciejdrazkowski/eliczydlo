@@ -123,6 +123,12 @@ class WatekBazy(QThread):
         #: w testach, które stawiają sam wątek.
         self._powloka: KontekstPowloki | None = None
 
+    @property
+    def cfg_okna(self) -> Konfiguracja:
+        """Config, na którym okno liczy odczyty i buduje ekrany. Wątek na
+        lokalnej bazie: config podmiotu, z którym wystartował."""
+        return self._cfg
+
     def ustaw_powloke(self, kontekst: KontekstPowloki) -> None:
         """Bierz podmiot do koperty z powłoki okna, nie z
         `config.toml`. Bez tego przełączenie podmiotu w nagłówku nie
@@ -200,23 +206,11 @@ class WatekBazy(QThread):
 
     def run(self) -> None:  # noqa: D102 — Qt override, brak polskiej nazwy możliwej
         try:
-            # Kolejność sprawdzeń startu (baza przeniesiona, klucz migracji,
-            # baza, która zniknęła, migracja, baza nowsza niż program,
-            # podmiot) mieszka w `klienci.sesja.otworz_baze` — wspólnej
-            # dla okna, CLI, strony i procesu kolejki. Każda odmowa trafia
-            # niżej do ekranu awaryjnego zamiast cichego założenia pustej
-            # księgi albo pokazania cudzych faktur.
-            self.conn = sesja.otworz_baze(
-                self._cfg,
-                zrodlo="gui",
-                tryb_migracji="wedlug_configu",
-                sciezka_bazy=self._sciezka_bazy,
-                check_same_thread=False,
-            )
+            self._otworz()
         except Exception as e:  # noqa: BLE001 — startowa awaria dowolnego typu trafia do ekranu awaryjnego
             # Połączenie domykane TU, a nie zostawiane odśmiecaczowi.
             #
-            # Cztery z pięciu sprawdzeń wyżej padają już PO `db.polacz`,
+            # Cztery z pięciu sprawdzeń w `_otworz` padają już PO `db.polacz`,
             # więc w chwili awarii startu plik bazy bywa otwarty. Wyjście
             # z `run` bez zamknięcia zostawiało otwarty uchwyt do pliku,
             # dopóki `sqlite3.Connection` nie trafi pod odśmiecacz — a na
@@ -243,55 +237,87 @@ class WatekBazy(QThread):
             zadanie = self._kolejka.get()
             if zadanie is _ZATRZYMAJ:
                 break
-            # Koperta powstaje TU, raz na jedno zadanie z kolejki —
-            # jedno polecenie użytkownika ma jeden `command_id`, więc
-            # wszystkie wpisy dziennika z tej operacji da się potem
-            # zebrać w całość. Wątek roboczy jest jedynym miejscem,
-            # które zna `cfg` i `conn` dla całego okna, więc on ją buduje.
-            #
-            # `zadanie.entity_id`, a NIE `self._cfg.firma_nip`: podmiot
-            # bierze się z nagłówka okna, bo plik konfiguracji
-            # zna tylko podmiot, z którym program wystartował. Gdy
-            # użytkownik przełączy podmiot, koperta ma iść do dziennika
-            # ostemplowana tym, co widzi na ekranie — inaczej dziennik
-            # przypisywałby cudze operacje pierwszemu podmiotowi z
-            # `config.toml`. `None` (zadanie zlecone przed jakimkolwiek
-            # `ustaw_powloke`) jest ODMOWĄ, nie wartością zastępczą —
-            # patrz `PodmiotZleceniaNieustalonyError` na górze pliku
-            # Odmowa idzie zwykłą
-            # drogą sygnału `blad`, więc widać ją tam, gdzie widać każdy
-            # inny błąd zlecenia, a nie dopiero w pliku log.
-            if zadanie.entity_id is None:
-                self.blad.emit(
-                    zadanie.id,
-                    PodmiotZleceniaNieustalonyError(
-                        f"Zadanie {zadanie.id!r} zlecono bez podmiotu: wątek "
-                        "bazy nie dostał powłoki okna, więc koperta dziennika "
-                        "zdarzeń nie miałaby czyim NIP-em być ostemplowana.\n"
-                        "CO ZROBIĆ: zawołaj `WatekBazy.ustaw_powloke(...)` "
-                        "przed pierwszym `wykonaj()` — `OknoGlowne` robi to w "
-                        "konstruktorze, a pojedynczy ekran w teście dostaje "
-                        "powłokę z `dialogi.PowlokaEkranu`."
-                    ),
-                )
-                continue
-            kontekst = Kontekst.nowy(
-                entity_id=zadanie.entity_id,
-                source="gui",
-                reason=zadanie.opis or str(zadanie.id),
-            )
-            try:
-                wynik = zadanie.polecenie(
-                    self._cfg,
-                    self.conn,
-                    *zadanie.args,
-                    kontekst=kontekst,
-                    **zadanie.kwargs,
-                )
-            except Exception as e:  # noqa: BLE001 — wyjątek domenowy przekazany BEZ zmiany typu
-                self.blad.emit(zadanie.id, e)
-            else:
-                self.wynik_gotowy.emit(zadanie.id, wynik)
+            self._obsluz(zadanie)
 
-        self.conn.close()
-        self.conn = None
+        self._zamknij()
+
+    def _otworz(self) -> None:
+        """Otwiera źródło danych okna i ustawia `self.conn`. Wyjątek z tego
+        miejsca to awaria startu (`blad_startu`)."""
+        # Kolejność sprawdzeń startu (baza przeniesiona, klucz migracji,
+        # baza, która zniknęła, migracja, baza nowsza niż program,
+        # podmiot) mieszka w `klienci.sesja.otworz_baze` — wspólnej
+        # dla okna, CLI, strony i procesu kolejki. Każda odmowa trafia
+        # niżej do ekranu awaryjnego zamiast cichego założenia pustej
+        # księgi albo pokazania cudzych faktur.
+        self.conn = sesja.otworz_baze(
+            self._cfg,
+            zrodlo="gui",
+            tryb_migracji="wedlug_configu",
+            sciezka_bazy=self._sciezka_bazy,
+            check_same_thread=False,
+        )
+
+    def _zamknij(self) -> None:
+        """Zamyka źródło danych po wartowniku `_ZATRZYMAJ`."""
+        if self.conn is not None:
+            self.conn.close()
+            self.conn = None
+
+    def _wykonaj_zadanie(self, zadanie: _Zadanie, kontekst: Kontekst) -> Any:
+        """Wykonuje jedno zadanie i oddaje jego wynik; wyjątek idzie do
+        `blad` bez zmiany typu."""
+        return zadanie.polecenie(
+            self._cfg,
+            self.conn,
+            *zadanie.args,
+            kontekst=kontekst,
+            **zadanie.kwargs,
+        )
+
+    def _obsluz(self, zadanie: _Zadanie) -> None:
+        """Jedno zadanie z kolejki: koperta, wykonanie, sygnał z wynikiem
+        albo błędem."""
+        # Koperta powstaje TU, raz na jedno zadanie z kolejki —
+        # jedno polecenie użytkownika ma jeden `command_id`, więc
+        # wszystkie wpisy dziennika z tej operacji da się potem
+        # zebrać w całość. Wątek roboczy jest jedynym miejscem,
+        # które zna `cfg` i `conn` dla całego okna, więc on ją buduje.
+        #
+        # `zadanie.entity_id`, a NIE `self._cfg.firma_nip`: podmiot
+        # bierze się z nagłówka okna, bo plik konfiguracji
+        # zna tylko podmiot, z którym program wystartował. Gdy
+        # użytkownik przełączy podmiot, koperta ma iść do dziennika
+        # ostemplowana tym, co widzi na ekranie — inaczej dziennik
+        # przypisywałby cudze operacje pierwszemu podmiotowi z
+        # `config.toml`. `None` (zadanie zlecone przed jakimkolwiek
+        # `ustaw_powloke`) jest ODMOWĄ, nie wartością zastępczą —
+        # patrz `PodmiotZleceniaNieustalonyError` na górze pliku.
+        # Odmowa idzie zwykłą
+        # drogą sygnału `blad`, więc widać ją tam, gdzie widać każdy
+        # inny błąd zlecenia, a nie dopiero w pliku log.
+        if zadanie.entity_id is None:
+            self.blad.emit(
+                zadanie.id,
+                PodmiotZleceniaNieustalonyError(
+                    f"Zadanie {zadanie.id!r} zlecono bez podmiotu: wątek "
+                    "bazy nie dostał powłoki okna, więc koperta dziennika "
+                    "zdarzeń nie miałaby czyim NIP-em być ostemplowana.\n"
+                    "CO ZROBIĆ: zawołaj `WatekBazy.ustaw_powloke(...)` "
+                    "przed pierwszym `wykonaj()` — `OknoGlowne` robi to w "
+                    "konstruktorze, a pojedynczy ekran w teście dostaje "
+                    "powłokę z `dialogi.PowlokaEkranu`."
+                ),
+            )
+            return
+        kontekst = Kontekst.nowy(
+            entity_id=zadanie.entity_id,
+            source="gui",
+            reason=zadanie.opis or str(zadanie.id),
+        )
+        try:
+            wynik = self._wykonaj_zadanie(zadanie, kontekst)
+        except Exception as e:  # noqa: BLE001 — wyjątek domenowy przekazany BEZ zmiany typu
+            self.blad.emit(zadanie.id, e)
+        else:
+            self.wynik_gotowy.emit(zadanie.id, wynik)

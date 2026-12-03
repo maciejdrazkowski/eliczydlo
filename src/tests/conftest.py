@@ -24,6 +24,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE as XSD_DIR  # noqa: E402
 
 import importlib.util  # noqa: E402
+import os  # noqa: E402
 
 import httpx  # noqa: E402
 import pytest  # noqa: E402
@@ -48,6 +49,10 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     Windows są POMIJANE z jawnym powodem, a nie cicho odznaczane: licznik
     „skipped” w raporcie serwera ma pokazać, ile dowodu zostało na
     laptopie."""
+    if PYSIDE6_DOSTEPNY and os.environ.get("ELICZYDLO_TEST_WATEK") == "zdalny":
+        from tests.udawane_lacze_zdalne import oznacz_testy_czekajace_na_zapisy_zdalne
+
+        oznacz_testy_czekajace_na_zapisy_zdalne(items)
     if sys.platform == "win32":
         return
     powod = pytest.mark.skip(
@@ -412,3 +417,19 @@ def atrapa_2027(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     )
     monkeypatch.setattr(rejestr_regul, "REGULY", rejestr_regul.REGULY + atrapy_regul)
     return modul
+
+
+if PYSIDE6_DOSTEPNY and os.environ.get("ELICZYDLO_TEST_WATEK") == "zdalny":
+    # Na żądanie: istniejące testy ekranów na oknie w trybie zdalnym. Testy
+    # importują `WatekBazy` z modułu, a conftest ładuje się przed nimi, więc
+    # podmiana nazwy w module wystarcza. Wątek zdalny bierze serwer z bazy
+    # testu przez udawane łącze (`tests/udawane_lacze_zdalne.py`).
+    from eliczydlo.gui import watek_bazy as _watek_bazy_modul
+    from tests.udawane_lacze_zdalne import WatekZdalnyTestowy
+
+    _watek_bazy_modul.WatekBazy = WatekZdalnyTestowy  # type: ignore[misc]
+    # Przełączanie podmiotów tworzy nowy wątek fabryką z modułu przełącznika.
+    from eliczydlo.gui import przelaczanie as _przelaczanie_modul
+    from tests.udawane_lacze_zdalne import utworz_watek_testowy
+
+    _przelaczanie_modul.utworz_watek = utworz_watek_testowy  # type: ignore[assignment]

@@ -93,6 +93,26 @@ _KOLUMNY = ("Data", "Operacja", "Encja", "Status", "Źródło")
 #: niczego, o czym właściciel wiedziałby, co wybiera.
 WSZYSTKIE = "Wszystkie"
 
+#: Operacje dziennika, które zostawia wykonawca na serwerze przy zleceniach z
+#: okna pracującego na kopii (rezerwacja `command_id` przed zapisem i
+#: zakończenie po nim). Surowa nazwa nic nie mówi użytkownikowi, więc lista i
+#: tabela pokazują opis; filtr nadal działa na surowej nazwie.
+_OPISY_OPERACJI = {
+    "zdalne.rezerwacja": "Zlecenie z okna: przyjęte do wykonania",
+    "zdalne.zakonczenie": "Zlecenie z okna: zakończone",
+}
+
+
+def opis_operacji(operacja: str) -> str:
+    """Operacja z dziennika po ludzku; nieznana zostaje bez zmian. Sufiks
+    `.nieudana` (wpis nieudanej operacji) zostaje przy opisie."""
+    podstawa, kropka, sufiks = operacja.partition(".nieudana")
+    opis = _OPISY_OPERACJI.get(podstawa)
+    if opis is None:
+        return operacja
+    return opis + (" (nieudane)" if kropka and not sufiks else "")
+
+
 #: Napisy filtru „Status" -> wartości `uslugi.historia.Status`.
 _STATUSY: tuple[tuple[str, str], ...] = (
     (WSZYSTKIE, "wszystkie"),
@@ -473,7 +493,10 @@ class EkranHistoria(QWidget):
                 lista.clear()
                 lista.addItem(WSZYSTKIE, "")
                 for wartosc in wartosci:
-                    lista.addItem(wartosc, wartosc)
+                    lista.addItem(
+                        opis_operacji(wartosc) if lista is self._filtr_operacja else wartosc,
+                        wartosc,
+                    )
                 # Wybór właściciela PRZEŻYWA przebudowę listy. Bez tego
                 # każde odświeżenie kasowałoby zawężenie na „Wszystkie",
                 # a następne zlecenie i tak poszłoby ze STARYM filtrem —
@@ -494,7 +517,7 @@ class EkranHistoria(QWidget):
             for kolumna, tekst in enumerate(
                 (
                     wpis.data_tekst or wpis.ts,
-                    wpis.operacja,
+                    opis_operacji(wpis.operacja),
                     wpis.encja,
                     "Udana" if wpis.udana else "NIEUDANA",
                     wpis.zrodlo or "—",
@@ -592,7 +615,7 @@ class EkranHistoria(QWidget):
             self._szczegoly_dane.setText("")
             return
 
-        self._szczegoly_tytul.setText(f"{wpis.operacja} — {wpis.encja}")
+        self._szczegoly_tytul.setText(f"{opis_operacji(wpis.operacja)} — {wpis.encja}")
         self._pigulka_statusu.ustaw(
             STAN_ZAKONCZONO if wpis.udana else STAN_WYMAGA_UWAGI,
             "Udana" if wpis.udana else "NIEUDANA",

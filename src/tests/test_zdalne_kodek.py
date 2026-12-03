@@ -30,7 +30,7 @@ import httpx
 import pytest
 
 import eliczydlo
-from eliczydlo.klienci import polecenia, zdalne_kodek as kodek
+from eliczydlo.klienci import polecenia, zdalne, zdalne_kodek as kodek
 from eliczydlo.klienci.zdalne_kodek import (
     NieprawidlowaWiadomoscError,
     OdmowaZdalnaError,
@@ -330,6 +330,8 @@ def _wyjatki_isinstance_okna() -> dict[str, type]:
             continue
         klasa = _rozwiaz(nazwa)
         if isinstance(klasa, type) and issubclass(klasa, BaseException):
+            if klasa.__module__.startswith("eliczydlo.gui"):
+                continue  # powstaje lokalnie w oknie, nie przychodzi z serwera
             wynik[kodek.nazwa_typu(klasa)] = klasa
     return wynik
 
@@ -365,6 +367,17 @@ def test_typy_wynikow_i_argumentow_adapterow_sa_w_rejestrze():
     }
     obce = sorted(repr(t) for t in inne - dozwolone)
     assert not obce, f"Typy bez obsługi w kodeku: {obce}"
+    assert float not in inne
+
+
+def test_typy_wynikow_wszystkich_adapterow_z_list_zdalnych_sa_w_rejestrze():
+    """Nie tylko ręczna lista `ADAPTERY_ZDALNE`: każdy zapis i odczyt serwera z
+    `klienci/zdalne.py` zwraca przez łącze typy, które kodek zna."""
+    nazwy = tuple(sorted(set(zdalne.ZAPISY) | set(zdalne.ODCZYTY_SERWERA)))
+    assert len(nazwy) > 60
+    dataclassy, inne = _osiagalne_typy(_adnotacje_adapterow(nazwy))
+    brakujace = sorted(kodek.nazwa_typu(t) for t in dataclassy - set(kodek.klasy_danych()))
+    assert not brakujace, f"Typy z adnotacji adapterów z list zdalnych bez wpisu w _DANE: {brakujace}"
     assert float not in inne
 
 
