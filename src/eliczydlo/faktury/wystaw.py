@@ -166,7 +166,7 @@ class WynikWystawienia:
     #: `dataclasses.replace`.
     rachunek_iban: str
     rachunek_bank: str | None
-    #: Ostrzeżenia o stanie SEKRETU KSeF użytego przy TEJ wysyłce (,
+    #: Ostrzeżenia o stanie SEKRETU KSeF użytego przy TEJ wysyłce (
     #: bliźniak `ostrzezenia_bialej_listy` powyżej — inny temat, osobne
     #: pole) — np. hasło do `.p12` jawnym tekstem. Puste w trybie
     #: `offline` (brak uwierzytelnienia w ogóle) i w normalnym przebiegu

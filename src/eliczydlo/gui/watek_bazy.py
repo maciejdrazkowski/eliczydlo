@@ -7,7 +7,7 @@ dotyka bazy nigdy. Kolejka poleceń wchodzi
 Nawet OTWARCIE i MIGRACJA bazy dzieją się w tym wątku (`run`), nie w
 konstruktorze wywoływanym z wątku interfejsu — inaczej wątek UI i tak
 dotknąłby bazy przy starcie. Startowa awaria (`db.migruj` rzuca
-wyjątek —: "Uszkodzona lub nieobecna baza przy
+wyjątek: "Uszkodzona lub nieobecna baza przy
 starcie") sygnalizowana osobnym sygnałem `blad_startu`, PRZED
 `gotowy` — `gui.aplikacja` łapie to i pokazuje ekran awaryjny zamiast
 głównego okna.

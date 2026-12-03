@@ -1,7 +1,5 @@
-"""Katalog terminów cyklicznych i jednorazowych + `najblizsze` (,
-). Źródło treści:, ale od
-tego modułu w dół prawdą wykonywalną jest KOD, nie markdown — Pulpit GUI
- i CLI mają czytać to samo źródło.
+"""Katalog terminów cyklicznych i jednorazowych + `najblizsze`. Pulpit GUI i CLI
+czytają terminy z tego modułu, więc pokazują to samo.
 
 Dwie reguły cykliczne co miesiąc (sekcja
 "Cykliczne, co miesiąc"):

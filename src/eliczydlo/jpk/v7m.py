@@ -2,8 +2,7 @@
 
 Budowany drzewem `lxml.etree`, tym samym wzorcem co `faktury.fa3` —
 kolejność i nazwy elementów zweryfikowane wprost ze schemą
-(`eliczydlo/core/schematy_xsd/JPK_V7M(3)_schemat.xsd`). Determinizm (,
-kryteria akceptacji): `data_wytworzenia` jest PARAMETREM, nigdy
+(`eliczydlo/core/schematy_xsd/JPK_V7M(3)_schemat.xsd`). Determinizm: `data_wytworzenia` jest PARAMETREM, nigdy
 wywołaniem zegara wewnątrz generatora — dwa wywołania z tym samym
 `DaneOkresuJPK` i tym samym `data_wytworzenia` dają bajt w bajt ten sam
 XML (kolejność wierszy = kolejność z `jpk.dane.zbierz`, która sama jest

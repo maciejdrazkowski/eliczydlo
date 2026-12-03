@@ -124,8 +124,7 @@ def _czy_mpp_obowiazkowy(pozycje: tuple["PozycjaFaktury", ...], brutto: Decimal)
 
 @dataclass(frozen=True)
 class Sumy:
-    """Podsumowanie pozycji faktury per stawka VAT oraz łącznie —,
-, szew „przygotuj / wyślij". Dialog potwierdzenia
+    """Podsumowanie pozycji faktury per stawka VAT oraz łącznie, szew „przygotuj / wyślij". Dialog potwierdzenia
     w GUI ma się karmić WYŁĄCZNIE tą strukturą przed
     wywołaniem `faktury.wystaw`, nigdy nie licząc sum samodzielnie
     ani nie konstruując
@@ -146,7 +145,7 @@ class Sumy:
 
 def podsumuj_pozycje(pozycje: tuple["PozycjaFaktury", ...]) -> Sumy:
     """Sumuje pozycje faktury per stawka VAT oraz łącznie, wraz z P_18A
-    słownie —. Przyjmuje SAME pozycje (bez reszty nagłówka
+    słownie. Przyjmuje SAME pozycje (bez reszty nagłówka
     faktury), bo w kreatorze GUI wywoływana jest PRZED zarezerwowaniem
     numeru przez `faktury.wystaw` (patrz `faktury/wystaw.py`), więc
     pełny `DaneFaktury` jeszcze nie istnieje."""

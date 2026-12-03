@@ -55,8 +55,7 @@ blokady (stany 7-9), czego jeden wspólny przycisk nie potrafi.
 ## Dialogi wpisu są WSPÓŁDZIELONE z ekranem Zamknięcia — tymczasowo
 
 `_RemanentPoczatkowyDialog`, `_RemanentKoncowyDialog` i druga brama
-`_PotwierdzRemanentDialog` mieszkają w `gui/screens/zamkniecia.py` (,
-druga tura) i są tu używane PRZEZ MODUŁ (`ekran_zamkniecia._Remanent…`),
+`_PotwierdzRemanentDialog` mieszkają w `gui/screens/zamkniecia.py` i są tu używane PRZEZ MODUŁ (`ekran_zamkniecia._Remanent…`),
 nie przez `from … import` prywatnych nazw. To jest stan przejściowy, nie
 docelowy: właściwym miejscem tych trzech klas jest wspólny moduł
 `gui/dialogi_remanentu.py`, z którego korzystałyby oba ekrany. Wydzielenie

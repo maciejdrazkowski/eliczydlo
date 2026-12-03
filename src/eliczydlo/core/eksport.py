@@ -1,5 +1,5 @@
 """Eksport deterministyczny dziennika zdarzeń (`core.dziennik`) do
-`dane/eksport/dziennik-zdarzen.jsonl` —.
+`dane/eksport/dziennik-zdarzen.jsonl`.
 
 `core` eksportuje wyłącznie tabelę, którą sam tworzy i sam zapisuje
 (`dziennik_zdarzen`); eksporty tabel domenowych (KPIR, remanent, środki

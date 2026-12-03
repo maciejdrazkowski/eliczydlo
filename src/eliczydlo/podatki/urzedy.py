@@ -1,6 +1,6 @@
 """Słownik kodów urzędów skarbowych (`TKodUS`, cztery cyfry — element
 `Naglowek/KodUrzedu` w każdym JPK i pole `cfg.kod_urzedu_skarbowego`) na
-nazwę urzędu —.
+nazwę urzędu.
 
 ## Po co
 

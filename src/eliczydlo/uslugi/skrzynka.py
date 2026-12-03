@@ -556,7 +556,7 @@ _BRAK_OKRESU = _BrakTerminu(
 #: Bez kartoteki podatkowej program nie wie, czy spółka płaci zaliczki
 #: miesięcznie, czy kwartalnie (`podatki.cit.miesiace_zaliczek`).
 #: Wpisanie 20. dnia KAŻDEGO miesiąca byłoby dla spółki kwartalnej datą
-# wymyśloną —, reguła twarda 5.
+# wymyśloną, wbrew regule twardej 5.
 _BRAK_KARTOTEKI_CIT = _BrakTerminu(
     identyfikator="termin:brak-kartoteki-cit",
     tytul="Brak kartoteki podatkowej — termin zaliczki CIT niepoliczalny",

@@ -12,8 +12,7 @@ niezależnie od roku, którego dotyczyło wyliczenie). Selektor roku
 podatkowego w Ustawieniach GUI pozwala wybrać dowolny rok, a
 1 stycznia 2027 wybór roku 2027 bez modułu `stawki_2027` nie może
 wywrócić ekranu wyjątkiem technicznym — `BrakStawekDlaRokuError` jest
-wyjątkiem DOMENOWYM z komunikatem pod odbiorcę w oknie (,
-przegląd komunikatów wyjątków), który GUI łapie i pokazuje jako
+wyjątkiem DOMENOWYM z komunikatem pod odbiorcę w oknie, który GUI łapie i pokazuje jako
 informację, nie awarię.
 
 Ten moduł tylko ROZWIĄZUJE nazwę modułu na obiekt modułu (import

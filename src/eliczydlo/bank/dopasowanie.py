@@ -37,8 +37,8 @@ migracje 0002/0004) nie przechowuje numeru rachunku kontrahenta per
 faktura (tylko NIP), więc nie ma z czym porównać `kontrahent_rachunek`
 odczytanego z wyciągu. Pole jest mimo to zapisywane na pozycji wyciągu
 (przydatne, gdy w przyszłości powstanie rejestr kontrahentów z ich
-rachunkami —, tabela `kontrahent`, jeszcze
-niezaimplementowana).
+rachunkami; tabela `kontrahent` jeszcze
+nie istnieje).
 
 Każdy inny przypadek (sama zgodność kwoty bez potwierdzenia
 tekstowego; kilka faktur pasujących kwotą naraz; numer w opisie przy

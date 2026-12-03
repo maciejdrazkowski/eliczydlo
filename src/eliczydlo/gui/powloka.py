@@ -1654,7 +1654,7 @@ class StatusSynchronizacji(EtykietaElidowana):
     miejscem, w którym stan trzeba było trzymać w zgodzie."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
-        # `EtykietaElidowana`, nie `QLabel` —.
+        # `EtykietaElidowana`, nie `QLabel`.
         #
         # Treść tej plakietki przychodzi z biegu programu
         # (`OknoGlowne` wstawia tu m.in. „Przełączanie na podmiot
