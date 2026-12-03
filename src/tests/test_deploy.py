@@ -667,6 +667,14 @@ def test_instalator_kopiuje_wszystkie_pliki_systemd_i_weryfikuje_slice():
     assert "systemd-analyze verify $nazwy" in tekst
 
 
+def test_odinstalowanie_zatrzymuje_slice_przed_usunieciem_jednostek():
+    tekst = (DEPLOY / "instaluj.sh").read_bytes().decode("utf-8")
+    odinstaluj = tekst.split("\nodinstaluj() {\n", 1)[1].split("\n}\n", 1)[0]
+    zatrzymanie = odinstaluj.index("systemctl stop 'eliczydlo-*.slice'")
+    assert zatrzymanie < odinstaluj.index('rm -rf "$UNITY"/eliczydlo-*')
+    assert SLICE_ZDALNE.startswith("eliczydlo-") and SLICE_ZDALNE.endswith(".slice")
+
+
 # Wzorce nie mogą pasować do samych siebie, bo skan obejmuje też ten plik.
 _WZORCE_KLUCZY = (
     r"AAAAC3NzaC1lZDI1NTE5[A-Za-z0-9+/]{20,}",  # Ed25519

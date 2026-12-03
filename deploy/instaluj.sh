@@ -342,6 +342,8 @@ unity() {
 odinstaluj() {
 	local plik pliki=""
 	systemctl stop 'eliczydlo-*.timer' 'eliczydlo-*.socket' 'eliczydlo-*.service'
+	# Slice wywołań okna zostaje aktywny po usunięciu pliku, dopóki go nie zatrzymamy.
+	systemctl stop 'eliczydlo-*.slice'
 	for plik in "$UNITY"/eliczydlo-*; do
 		[ -e "$plik" ] || continue
 		case "$plik" in *.d) ;; *) pliki="$pliki $(basename "$plik")" ;; esac
