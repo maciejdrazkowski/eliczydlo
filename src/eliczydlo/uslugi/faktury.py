@@ -246,7 +246,7 @@ ORDER BY f.rok, f.nr_w_roku
 
 
 def niezaksiegowane(conn: sqlite3.Connection) -> list[FakturaNiezaksiegowana]:
-    """Tryb awarii nr 2 z kontraktu ścieżki faktury: faktura wyszła do
+    """Tryb awarii nr 2 ścieżki faktury: faktura wyszła do
     KSeF (albo została wystawiona w trybie offline24), ale księgowanie
     nie doszło do końca.
 
@@ -654,8 +654,8 @@ def wystaw_i_zaksieguj(
         # do świeżo zbudowanych danych przed użyciem do PDF-u — inaczej
         # wizualizacja pokazywałaby pustą linijkę mimo zapisanego wiersza.
         #
-        # NIE duplikat `replace` z `faktury.wystaw.wystaw` (zadanie
-        #) — tamten doklejał do INNEJ instancji `DaneFaktury` (tej,
+        # NIE duplikat `replace` z `faktury.wystaw.wystaw` — tamten
+        # doklejał do INNEJ instancji `DaneFaktury` (tej,
         # z której powstaje XML), ta instancja jest świeża, bo
         # `zbuduj_dane` wywołane tu po raz drugi nie widzi `wynik` i nie
         # może sam wiedzieć, jaki rachunek `wystaw` rozwiązał. Usunięcie

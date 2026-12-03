@@ -98,13 +98,12 @@ class OpisSrodowiska:
 
 
 def opis_srodowiska(cfg: Konfiguracja, conn: sqlite3.Connection) -> OpisSrodowiska:
-    """Czysty odczyt (bez `kontekst` — nic nie mutuje, kontrakt sekcja
-    23, „Brakujące funkcje warstwy usług"): podmiot, ścieżka i rozmiar
+    """Czysty odczyt (bez `kontekst` — nic nie mutuje): podmiot, ścieżka i rozmiar
     pliku bazy, `PRAGMA integrity_check`, stan migracji.
 
     Podnosi `BrakPodmiotuError`, gdyby `podmiot` był pusty — stan spoza
-    normalnego biegu programu (kontrakt, „Stan pusty": „baza podmieniona
-    pod otwartym oknem"), bo `gui/watek_bazy.py` woła `zapewnij_podmiot`
+    normalnego biegu programu (baza podmieniona pod otwartym oknem), bo
+    `gui/watek_bazy.py` woła `zapewnij_podmiot`
     przed pokazaniem okna głównego."""
     istniejacy = core_podmiot.wczytaj(conn)
     if istniejacy is None:

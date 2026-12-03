@@ -76,21 +76,15 @@ def nierozstrzygnieta_proba(
     return wiersz
 
 
-# `vat_do_zaplaty(conn, okres) -> str` (kontrakt 
-#) była budowana pod ekran, który w chwili powstania jeszcze nie
-# istniał. Ekran w końcu powstał — `uslugi.rozliczenie.wyliczenia_miesiaca`
-# i `.platnosci_miesiaca` — ale ŻADEN z jego trzech miejsc użycia kwoty VAT
-# (rozliczenie.py: karta VAT, suma „razem”, suma „pozostało do zapłaty";
-# podatki.py: `_pozycja_kwotowa`) nie mógł wołać funkcji zwracającej gotowy
-# napis: każde z nich potrzebuje surowego `Decimal` do dalszej arytmetyki
-# (sumowania, porównania `status`), a nie tylko do wyświetlenia. Wszystkie
-# trzy formatują `dane_jpk.p_51_do_zaplaty` tym samym jednowierszowym
-# wzorcem `f"{formatuj_kwote(x)} zł"`, którym formatują też PIT, składkę i
-# wpłaty — czyli identycznie jak wszystkie sąsiednie pola, bez wyjątku dla
-# VAT-u. Funkcja została usunięta (razem z dedykowanym testem w
-# `test_uslugi_jpk.py`): nie brakowało jej wołającego przez przeoczenie —
-# każdy realny wołający, gdy już powstał, potrzebował innego kształtu niż
-# ten, pod który ją zbudowano.
+# Celowo nie ma tu funkcji zwracającej kwotę VAT do zapłaty jako gotowy
+# napis. Żadne z trzech miejsc użycia tej kwoty (rozliczenie.py: karta
+# VAT, suma „razem”, suma „pozostało do zapłaty"; podatki.py:
+# `_pozycja_kwotowa`) nie mogłoby jej wołać: każde potrzebuje surowego
+# `Decimal` do dalszej arytmetyki (sumowania, porównania `status`), a nie
+# tylko do wyświetlenia. Wszystkie trzy formatują
+# `dane_jpk.p_51_do_zaplaty` tym samym jednowierszowym wzorcem
+# `f"{formatuj_kwote(x)} zł"`, którym formatują też PIT, składkę i
+# wpłaty — identycznie jak wszystkie sąsiednie pola, bez wyjątku dla VAT-u.
 
 
 @dataclass(frozen=True)

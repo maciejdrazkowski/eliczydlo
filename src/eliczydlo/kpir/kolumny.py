@@ -20,9 +20,9 @@ class Kolumna(NamedTuple):
 
 #: Nazwy kolumn 1-19, indeksowane numerem kolumny wg wzoru 2026.
 #:
-#: `skrot` to skrócone brzmienie do nagłówka tabeli GUI (wada 1
-#: raportu wizualnego: przy 19 kolumnach pełne nazwy z rozporządzenia się
-#: nie mieszczą i obcinają w środku wyrazu). GUI dokleja numer kolumny
+#: `skrot` to skrócone brzmienie do nagłówka tabeli GUI (przy 19
+#: kolumnach pełne nazwy z rozporządzenia się nie mieszczą i obcinają
+#: w środku wyrazu). GUI dokleja numer kolumny
 #: (`nr`) przed skrótem i pokazuje pełną `nazwa` w podpowiedzi — skrót
 #: żyje tutaj, nie w GUI, żeby nie rozjechał się z księgą przy zmianie
 #: wzoru KPIR.

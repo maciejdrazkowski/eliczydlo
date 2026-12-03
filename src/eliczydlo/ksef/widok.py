@@ -1,6 +1,5 @@
 """Widok listy faktur zakupu pobranych z KSeF — ekran Faktury zakupu GUI
-(wiersz 4: "Lista pobranych z KSeF, pull na
-żądanie, zaksięgowanie").
+(lista pobranych z KSeF, pobranie na żądanie, zaksięgowanie).
 
 Ten moduł NIE zapisuje niczego (funkcja czysto odczytowa) — ten sam wzorzec
 co `faktury.widok` i `kpir.widok`: GUI odbiera gotowe

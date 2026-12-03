@@ -1,13 +1,11 @@
 -- Migracja 0026: fundament pod kartoteki (ekrany 19–22, 24, 26).
 --
--- Kontrakty ekranów z 
--- opisują cztery kartoteki i dwie historie, pod którymi nie ma ani
--- jednej tabeli. Audyt ekranów sprawdził to czytaniem plików, nie
--- dokumentacji, i wyszło, że brakuje nie funkcji, tylko schematu:
+-- Ekrany kartotek opisują cztery kartoteki i dwie historie, pod którymi
+-- nie było ani jednej tabeli. Brakowało nie funkcji, tylko schematu:
 --
 --   * ekran 19 — środek trwały ma w bazie wyłącznie dane amortyzacyjne;
 --     numeru inwentarzowego, lokalizacji i osoby odpowiedzialnej nie ma
---     gdzie zapisać, więc formularz z makiety by je wyrzucił;
+--     gdzie zapisać, więc formularz ekranu by je wyrzucił;
 --   * ekran 20 — RACHUNKI WŁASNE FIRMY nie istnieją jako byt. Numer
 --     rachunku żyje wyłącznie jako `wyciag_pozycja.rachunek_wlasny`,
 --     powtarzany przy każdym imporcie;
@@ -44,10 +42,9 @@
 --
 -- CZEGO TA MIGRACJA CELOWO NIE ROBI
 --
---   * Nie zakłada tabeli PŁATNIKÓW SKŁADEK. Makieta ekranu 22 pokazuje
---     dwóch płatników o TYM SAMYM NIP-ie (`Anna Kowalska /
---     Właściciel` i `Kowalski.example / Płatnik składek`) — to jeden
---     płatnik pokazany dwa razy w dwóch rolach. Tabela z dwoma
+--   * Nie zakłada tabeli PŁATNIKÓW SKŁADEK. Przy JDG osoba prowadząca
+--     działalność i płatnik składek mają TEN SAM NIP — to jeden
+--     płatnik w dwóch rolach. Tabela z dwoma
 --     wierszami o jednym NIP-ie ociera się o wielopodmiotowość, którą
 --     ten program rozstrzygnął jako OSOBNA BAZA NA PODMIOT (migracja
 --     0016, `podmiot` z `CHECK (id = 1)`). Rolę niesie
@@ -237,7 +234,7 @@ CREATE TABLE IF NOT EXISTS rachunek_bankowy (
     -- przeżyć — wykaz podatników VAT odpowiada wyłącznie na parę
     -- NIP + numer rachunku, więc rachunek bez NIP-u pokazuje się jako
     -- `niesprawdzony` i przycisk sprawdzenia jest wyłączony Z PODANYM
-    -- POWODEM (stan 7 kontraktu ekranu 20). Nigdy podstawiony NIP firmy.
+    -- POWODEM (stan 7 ekranu Rachunki bankowe). Nigdy podstawiony NIP firmy.
     wlasciciel_nip TEXT,
 
     wlasciciel_nazwa TEXT NOT NULL CHECK (trim(wlasciciel_nazwa) <> ''),
@@ -274,8 +271,8 @@ CREATE TABLE IF NOT EXISTS rachunek_bankowy (
     -- NULL = waluta nieznana, i to NIE jest to samo co PLN. Plik wyciągu
     -- CSV nie niesie waluty rachunku (`bank/profil_csv.py` nie ma takiej
     -- kolumny), więc rachunek zasiany z wyciągu jej nie zna. Podstawienie
-    -- `PLN` byłoby zgadywaniem akurat dla rachunku walutowego — a makieta
-    -- ekranu 20 pokazuje wśród rachunków własnych jeden EUR.
+    -- `PLN` byłoby zgadywaniem akurat dla rachunku walutowego — a wśród
+    -- rachunków własnych firmy bywają rachunki w EUR.
     -- Kartoteka wypełniana z formularza walutę zna i ją zapisuje.
     waluta TEXT CHECK (waluta IS NULL OR waluta GLOB '[A-Z][A-Z][A-Z]'),
 
@@ -372,16 +369,16 @@ SELECT DISTINCT
 --
 -- Dziś forma opodatkowania nie jest w tym programie daną. `config.toml`
 -- ma `[dzialalnosc] status_vat` i `[jpk] kod_urzedu_skarbowego` — JEDNĄ
--- WARTOŚĆ BEZ DATY I BEZ HISTORII, nadpisywaną. Makieta pokazuje cztery
--- okresy obowiązywania i przejście ze skali na liniowy.
+-- WARTOŚĆ BEZ DATY I BEZ HISTORII, nadpisywaną. Ekran profili pokazuje
+-- okresy obowiązywania, np. przejście ze skali na liniowy.
 --
 -- EFFECTIVE DATING JEST TU WARUNKIEM SENSU, NIE OZDOBĄ. Profil bez daty
 -- obowiązywania jest bezużyteczny przy pierwszej zmianie formy: zaliczkę
 -- za marzec trzeba policzyć wedle tego, co obowiązywało w marcu, a nie
 -- wedle tego, co użytkownik wybrał w listopadzie. Zakazany skrót
 -- "hardcode roku bez effective dating" tworzy program, który po zmianie
--- formy przelicza wstecz zamknięte miesiące — a kontrakt ekranu mówi
--- wprost, że cichego przeliczenia zamkniętych okresów nie ma.
+-- formy przelicza wstecz zamknięte miesiące — a cichego przeliczenia
+-- zamkniętych okresów być nie może.
 --
 -- DWA ŹRÓDŁA PRAWDY. Ta tabela przejmuje `status_vat` i
 -- `kod_urzedu_skarbowego` w całości. Zostawienie obu źródeł oznacza, że
@@ -522,7 +519,7 @@ END;
 -- To jest najgłębszy brak z całego obszaru: nie brakowało jednej
 -- tabeli, tylko całego pojęcia osoby ubezpieczonej. Program miał o ZUS-ie
 -- jeden zaszyty napis (`uslugi.podatki.KOD_TYTULU_UBEZPIECZENIA_DRA`),
--- bez daty i bez możliwości zmiany, a makieta pokazuje przejście
+-- bez daty i bez możliwości zmiany, a w praktyce zdarza się przejście
 -- 05 10 XX → 05 11 00 w konkretnym dniu.
 --
 -- Cztery tabele, bo to cztery różne byty o różnym czasie życia: osoba
@@ -546,8 +543,8 @@ CREATE TABLE IF NOT EXISTS ubezpieczony (
     -- odsiewa się najczęściej — numer wklejony ze spacjami, obcięty
     -- albo wpisany z myślnikami.
     --
-    -- PESEL NIGDY NIE WRACA DO GUI W CAŁOŚCI (kontrakt ekranu 22:
-    -- `pesel_zamaskowany`). Maskowanie robi warstwa odczytu, nie baza —
+    -- PESEL NIGDY NIE WRACA DO GUI W CAŁOŚCI (ekran Profile
+    -- ubezpieczeniowe: `pesel_zamaskowany`). Maskowanie robi warstwa odczytu, nie baza —
     -- baza musi trzymać wartość pełną, bo to ona idzie do ZUS.
     pesel TEXT NOT NULL
         CHECK (pesel GLOB '[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]'),
@@ -582,7 +579,7 @@ CREATE TABLE IF NOT EXISTS okres_ubezpieczenia (
     ubezpieczony_id INTEGER NOT NULL REFERENCES ubezpieczony (id),
 
     -- Kod tytułu ubezpieczenia w postaci KANONICZNEJ: sześć cyfr bez
-    -- spacji ('051100'). Makieta pokazuje '05 11 00', ale spacje są
+    -- spacji ('051100'). Ekran pokazuje '05 11 00', ale spacje są
     -- formatowaniem do czytania, a nie częścią kodu — trzymanie ich w
     -- bazie znaczyłoby, że '051100' i '05 11 00' to dwa różne tytuły.
     -- Rozbicie na grupy i rozwinięcie słowne robi słownik kodów w

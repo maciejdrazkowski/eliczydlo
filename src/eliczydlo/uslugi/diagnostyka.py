@@ -4,7 +4,7 @@ ekranu „Centrum systemu > Diagnostyka".
 Ta warstwa CZYTA. Żadna funkcja tu nie mutuje bazy ani nie zmienia stanu
 systemu — funkcja diagnostyczna, która przy okazji coś naprawia, jest
 gorsza niż jej brak, bo nikt się nie spodziewa, że sprawdzenie stanu
-zmienia stan (zakres tego zadania). `stan_sekretow` jest w tym module
+zmienia stan. `stan_sekretow` jest w tym module
 jedyną funkcją, której wolno dotknąć `core.sekrety` — nie dlatego, że
 mutuje (nie mutuje), tylko dlatego, że materiał klucza prywatnego z
 `core.sekrety.CertyfikatKSeF` nie ma prawa wyjść poza tę jedną funkcję
@@ -18,7 +18,7 @@ na dysku (jedyny sensowny odpowiednik kafla „Dysk"). Rzeczy, których
 program nie ma (PostgreSQL, kolejki DLQ, `correlation_id`, numeracja
 incydentów, baza wiedzy naprawczej, eksport pakietu diagnostycznego bez
 istniejącego redaktora danych wrażliwych) świadomie tu NIE powstają —
-kontrakt nazywa je wprost jako poza zasięgiem tego, co program wie."""
+są poza zasięgiem tego, co program wie."""
 
 from __future__ import annotations
 
@@ -62,8 +62,8 @@ class PozycjaDiagnostyki:
 
 @dataclass(frozen=True)
 class StanSekretow:
-    """UBOGI Z ZAŁOŻENIA — kontrakt, „Sekrety — pole po polu": żadnego
-    pola z wartością sekretu. To jest kontrakt, nie przeoczenie."""
+    """UBOGI Z ZAŁOŻENIA: żadnego pola z wartością sekretu. To jest
+    zasada, nie przeoczenie."""
 
     certyfikat_obecny: bool
     certyfikat_srodowisko: str
@@ -94,7 +94,7 @@ class StanSystemu:
     #: obecny=False` i pokazywałby „nie znaleziono" RÓWNIEŻ wtedy, gdy
     #: certyfikat naprawdę istnieje, ale jest uszkodzony (`SekretyError`
     #: z `core.sekrety.wczytaj_certyfikat_ksef`) — dwa różne fakty pod
-    #: jednym zdaniem, dokładnie ten błąd, przed którym ostrzega kontrakt.
+    #: jednym zdaniem, a tego właśnie diagnostyka robić nie może.
     sekrety_blad: str = ""
     #: To samo co `sekrety_blad`, dla `harmonogram.stan_automatu` — bez
     #: tego pola kafel automatu w `centrum_diagnostyka.py` czytałby
@@ -131,8 +131,7 @@ def _format_hasla_p12(cfg: Konfiguracja, srodowisko: str) -> str:
     Źródło `dpapi`: `FORMAT_HASLA_DPAPI` (szyfrogram), `FORMAT_HASLA_JAWNY`
     (jawny tekst do zaszyfrowania poleceniem `eliczydlo sekrety
     zaszyfruj-haslo-p12`) albo `""` (brak wpisu). Czyta WYŁĄCZNIE nazwy
-    kluczy `secrets.toml`, nigdy ich wartości — kontrakt, tabela
-    „Sekrety — pole po polu".
+    kluczy `secrets.toml`, nigdy ich wartości.
 
     Źródło `systemd-credentials`: `FORMAT_HASLA_SYSTEMD`, gdy istnieje
     poświadczenie `<NIP>.haslo_p12_{srodowisko}`, inaczej `""`. Sprawdza
@@ -339,10 +338,10 @@ def _policz_pozycja_dysk(cfg: Konfiguracja, *, sprawdzono_tekst: str) -> Pozycja
 def _pozycja_bezpiecznie(
     obszar: str, licz: Callable[[], PozycjaDiagnostyki], *, sprawdzono_tekst: str
 ) -> PozycjaDiagnostyki:
-    """Woła `licz`; awaria NIE gasi pozostałych pozycji (kontrakt,
-    dziewięć stanów, stan 5: „diagnostyka, która gaśnie w całości przy
-    jednej awarii, jest bezużyteczna dokładnie wtedy, gdy jest
-    potrzebna") — wraca jako pozycja o statusie `"brak"` z treścią
+    """Woła `licz`; awaria NIE gasi pozostałych pozycji (diagnostyka,
+    która gaśnie w całości przy jednej awarii, jest bezużyteczna
+    dokładnie wtedy, gdy jest potrzebna) — wraca jako pozycja o statusie
+    `"brak"` z treścią
     wyjątku zamiast propagować go dalej i zgasić resztę."""
     try:
         return licz()
@@ -379,9 +378,8 @@ def stan_systemu(
     teraz: datetime,
     pytaj_system: bool = True,
 ) -> StanSystemu:
-    """Agregat pięciu obszarów diagnostyki (kontrakt, sekcja
-    „Rozstrzygnięcie: co Diagnostyka może pokazać z tego, co program już
-    wie") + zdarzenia doby + nieudane operacje. Czysty odczyt — żadna z
+    """Agregat pięciu obszarów diagnostyki (tylko to, co program już
+    wie) + zdarzenia doby + nieudane operacje. Czysty odczyt — żadna z
     pięciu pozycji nic nie mutuje.
 
     `pytaj_system=False` pomija `schtasks` (wzorzec:

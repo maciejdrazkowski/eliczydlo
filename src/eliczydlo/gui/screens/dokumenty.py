@@ -38,8 +38,8 @@ Krok 3 (Kontrola) miał JEDNĄ tabelę problemów, bo żaden z nich nie miał
 tu zamykalnej pętli — cała robota działa się na innych ekranach
 (Faktury sprzedaży/zakupu). Krok 1 jest inny: trzy z jego klas problemów
 MAJĄ dziś gotową, floor-ready funkcję usługową, która je naprawdę zamyka
-(`uslugi.dokumenty.ustaw_date`,; `powiaz_z_encja`, zadanie
-; `oznacz_duplikat`/`oznacz_nie_duplikat`) — więc ekran
+(`uslugi.dokumenty.ustaw_date`; `powiaz_z_encja`;
+`oznacz_duplikat`/`oznacz_nie_duplikat`) — więc ekran
 daje im osobne, działające panele zamiast tylko je nazwać:
 
 1. „Kontrola kroku 1" — dokładnie ten sam wzorzec co ekran Kontrola:

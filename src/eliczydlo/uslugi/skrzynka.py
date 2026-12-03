@@ -450,8 +450,8 @@ def _termin_cit8(dzien_bilansowy: date) -> date:
     roku następnego").
 
     Liczony od `okres_obrotowy.data_do`, NIE od 31 grudnia: rok podatkowy
-    spółki wolno przesunąć względem kalendarza (migracja 0033, decyzja
-    ), a wtedy kalendarzowe 30 kwietnia jest cudzą datą."""
+    spółki wolno przesunąć względem kalendarza (migracja 0033), a wtedy
+    kalendarzowe 30 kwietnia jest cudzą datą."""
     rok = dzien_bilansowy.year + (1 if dzien_bilansowy.month > 9 else 0)
     miesiac = (dzien_bilansowy.month + 3 - 1) % 12 + 1
     return _koniec_miesiaca(rok, miesiac)

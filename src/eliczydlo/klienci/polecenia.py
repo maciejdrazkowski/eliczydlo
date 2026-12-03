@@ -870,10 +870,9 @@ def pobierz_liczniki_bialej_listy(
     zbiorczy licznik roboczy tego ekranu, uzupełniający
     pojedyncze wiersze worklisty poniżej. `uslugi.kontrahenci.liczniki_
     bialej_listy` jest udokumentowana jako przeznaczona PRZEDE WSZYSTKIM
-    dla kafla „Biała lista VAT" ekranu „VAT i JPK" (kontrakt
-   ) — TEN adapter i to wywołanie NIE zamykają
-    tamtego zadania (ma własny, szerszy kontrakt dziewięciu
-    stanów, w tym awarię usługi zewnętrznej).
+    dla kafla „Biała lista VAT" ekranu „VAT i JPK" — TEN adapter
+    i to wywołanie nie obsługują tamtego kafla (ma własne, szersze
+    dziewięć stanów, w tym awarię usługi zewnętrznej).
     """
     return uslugi_kontrahenci.liczniki_bialej_listy(conn, okres=okres)
 
@@ -1775,7 +1774,7 @@ def pobierz_dokumenty_lezace(
     dokumenty` filtruje go po swojemu dla bramki jednego miesiąca) —
     filtrowanie go tutaj po dacie powtórzyłoby tę samą regułę drugi raz w
     GUI, więc panel „Leżące" jest świadomie ekranem-rejestrem, nie
-    ekranem-jednego-miesiąca, tak jak makieta „Dokumenty" w nawigacji."""
+    ekranem-jednego-miesiąca, tak jak ekran „Dokumenty" w nawigacji."""
     return uslugi_dokumenty.lezace_bez_ksiegowania(conn)
 
 
@@ -2127,7 +2126,7 @@ def pobierz_wyliczenia_miesiaca(
     Ekran gestuje WYWOŁANIE tej funkcji, nie jej wnętrze: sprawdza
     `stan.kroki[3]` (z `pobierz_stan_rozliczenia_miesiaca`, już
     istniejącym) PRZED zleceniem tego polecenia — brak stawek (stan 9
-    makiety) i miesiąc poza zakresem księgi (stan 4) nie wołają tej
+    ekranu) i miesiąc poza zakresem księgi (stan 4) nie wołają tej
     funkcji w ogóle, więc `BrakStawekDlaRokuError` nie musi tu być
     łapany osobno."""
     return uslugi_rozliczenie.wyliczenia_miesiaca(cfg, conn, okres)
@@ -2205,18 +2204,16 @@ def pobierz_platnosci_miesiaca(
     nie liczy nic drugi raz, tak samo jak `pobierz_wyliczenia_miesiaca`/
     `pobierz_wysylki_miesiaca` wyżej.
 
-    Krok 6 „Płatności” (kreator „Rozliczenie
-    miesiąca") miał od dziś rana gotową funkcję usługową z kompletem
-    testów WŁASNEGO kontraktu, ale bez ŻADNEGO wołającego poza testami
-     — dokładnie ten sam kształt defektu, który / już raz
-    kosztowały.
+    Krok 6 „Płatności” (kreator „Rozliczenie miesiąca") korzysta z
+    własnej funkcji usługowej, a ten adapter jest jej jedynym wołającym
+    poza testami.
 
     `uslugi.podatki.dane_platnosci`/`Zobowiazanie`/`DanePlatnosci`
     WYGLĄDA jak duplikat (ten sam kształt, ta sama zależność od
-    `odbiorca_urzedu_skarbowego`) — ale NIE JEST: jej docstring cytuje
-    makietę `17` (`Podatki i deklaracje > Płatności`, zakładka
-    ISTNIEJĄCEGO ekranu „Podatki”), nie makietę `31` (ten kreator).
-    Sekcja 17 świadomie NIE pokazuje prawdziwego numeru rachunku
+    `odbiorca_urzedu_skarbowego`) — ale NIE JEST: tamta obsługuje
+    zakładkę `Podatki i deklaracje > Płatności` (ISTNIEJĄCEGO ekranu
+    „Podatki”), nie krok 6 tego kreatora.
+    Zakładka „Płatności” świadomie NIE pokazuje prawdziwego numeru rachunku
     (`instrukcja_rachunku`, zdanie zamiast numeru — `EkranPodatki`
     już dziś odmawia zgadywania mikrorachunku), podczas gdy krok 6
     świadomie POKAZUJE prawdziwy numer (`podatki.mikrorachunek
@@ -2267,7 +2264,7 @@ def pobierz_dane_skladki_zdrowotnej(
     cfg: Konfiguracja, conn: sqlite3.Connection, miesiac: str, *, kontekst: Kontekst
 ) -> DaneSkladkiZdrowotnej:
     """Czysty odczyt — komplet danych zakładki „Składka zdrowotna i ZUS”
-    (makieta `14`) jednym poleceniem, tak samo jak `pobierz_dane_
+    jednym poleceniem, tak samo jak `pobierz_dane_
     zaliczki`/`pobierz_dane_platnosci` wyżej dla swoich zakładek.
 
     `dzisiaj=date.today` liczone tutaj z tego samego powodu co w
@@ -2280,8 +2277,7 @@ def pobierz_regule_obowiazujaca(
     cfg: Konfiguracja, conn: sqlite3.Connection, klucz: str, miesiac: str, *, kontekst: Kontekst
 ) -> tuple[Regula, ...]:
     """Obsługa linku `Pokaż źródła ›` przy rubryce karty „Jak obliczono
-    składkę?” — nazwa adaptera zgodna z kontraktem (
-, wiersz akcji „Pokaż źródła ›”).
+    składkę?”.
 
     `klucz` przychodzi z `RubrykaWyliczenia.klucz` — ekran go tylko
     PRZENOSI, nie zna jego znaczenia (dokładnie jak już dziś robi to z
@@ -2302,7 +2298,8 @@ def pobierz_regule_obowiazujaca(
 def zapisz_wydruk_skladki(
     cfg: Konfiguracja, conn: sqlite3.Connection, miesiac: str, *, kontekst: Kontekst
 ) -> Path:
-    """Obsługa przycisku `Drukuj podsumowanie` (makieta `14`) — wzorzec
+    """Obsługa przycisku `Drukuj podsumowanie` zakładki „Składka zdrowotna
+    i ZUS” — wzorzec
     `zapisz_wydruk_zaliczki` wyżej: ekran podaje `miesiac`, który już ma
     wpisany w polu zakładki, adapter wylicza z niego to, czego naprawdę
     potrzebuje wywołanie domenowe (`rok_skladkowy`, `skladka_roczna
@@ -2629,7 +2626,7 @@ class WierszRemanentuWidok:
 
 @dataclass(frozen=True)
 class PozycjaRemanentuWidok:
-    """Wiersz sekcji „Pozycje remanentu" panelu prawego (makieta `12`)."""
+    """Wiersz sekcji „Pozycje remanentu" panelu prawego ekranu Remanenty."""
 
     lp: int
     nazwa: str
@@ -2646,13 +2643,13 @@ class RemanentyRoku:
     gotowe fakty i gotowe komunikaty domeny, żeby ekran mógł pokazać stan
     PRZED kliknięciem, zamiast czekać na wyjątek po fakcie.
 
-    Pola `blokada_*` niosą stany 7 i 8 kontraktu (blokada regulaminowa i
+    Pola `blokada_*` niosą stany 7 i 8 ekranu (blokada regulaminowa i
     okres zamknięty), `brak_eksportu` stan 9."""
 
     rok: int
     wiersze: tuple[WierszRemanentuWidok, ...]
-    #: Kafle: pusty napis, gdy remanentu tego typu NIE MA. Kontrakt,
-    #: stan 3: kafel pokazuje „—", nie „0,00 zł" — brak spisu to co
+    #: Kafle: pusty napis, gdy remanentu tego typu NIE MA. Stan 3
+    #: ekranu: kafel pokazuje „—", nie „0,00 zł" — brak spisu to co
     #: innego niż spis o wartości zero, który jest dopuszczalny.
     kafel_poczatkowy_tekst: str
     kafel_koncowy_tekst: str
@@ -2666,7 +2663,7 @@ class RemanentyRoku:
 
 
 #: Etykiety kolumny `Typ` — jedyne dwie, które dopuszcza `CHECK` migracji
-#: `0003`. „Okresowy" z makiety `12` nie ma tu wpisu, bo nie ma go w bazie.
+#: `0003`. Typ „Okresowy” nie ma tu wpisu, bo nie ma go w bazie.
 _TYP_REMANENTU_ETYKIETA = {"poczatkowy": "Początkowy", "koncowy": "Końcowy"}
 
 
@@ -2763,8 +2760,7 @@ def pobierz_pozycje_remanentu(
 def eksportuj_remanenty(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> Path | None:
-    """Przycisk `Eksportuj` z makiety `12`. Nazwa adaptera zgodna z
-    kontraktem.
+    """Przycisk `Eksportuj` ekranu Remanenty.
 
     Ta sama funkcja co `eliczydlo kpir eksportuj remanenty`
     (`uslugi.kpir.eksportuj_remanenty`): jeden plik
@@ -2802,7 +2798,7 @@ def pobierz_dane_rozliczenia_rocznego(
 def zarejestruj_zalacznik_roczny(
     cfg: Konfiguracja, conn: sqlite3.Connection, sciezka: str, *, kontekst: Kontekst
 ) -> uslugi_dokumenty.WynikRejestracji:
-    """Link `⊕ Dodaj załącznik` panelu „Załączniki roczne" (makieta `18`).
+    """Link `⊕ Dodaj załącznik` panelu „Załączniki roczne" (lista kontrolna roku).
 
     `rodzaj='inny'` nie jest wyborem tego adaptera — migracja `0019`
     dopuszcza dokładnie pięć wartości (`faktura_sprzedazy`,

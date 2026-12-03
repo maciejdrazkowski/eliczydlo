@@ -1,5 +1,5 @@
 """Wyliczenie zaliczki PIT-36L i danych do DRA narastająco od początku
-roku, czytane WPROST z tabeli `kpir_wpis` —: `podatki`
+roku, czytane WPROST z tabeli `kpir_wpis`: `podatki`
 jest czystym konsumentem zamkniętych danych KPIR, niczego nie księguje.
 
 Czyta tabelę SQL bezpośrednio (ten sam wzorzec, jakim `kpir.model` czyta
@@ -494,7 +494,7 @@ def wylicz_narastajaco(
     `miesiac_docelowy`, przez `podatki.profil.obowiazujacy` — ten sam
     wzorzec ziarnistości co `modul` wyżej (rozstrzygnięty raz na cały
     przebieg, nie miesiąc po miesiącu). Brak zapisanego profilu NIE jest
-    zgadniętą formą podatnika — to zachowanie SPRZED tego zadania
+    zgadniętą formą podatnika — to zachowanie sprzed wprowadzenia profili
     (silnik liczy liniowo), zachowane dla wstecznej zgodności, dopóki
     nikt nie zapisał profilu; gdy profil istnieje, silnik go słucha.
     Profil wskazujący ryczałt podnosi `FormaOpodatkowaniaNieobslugiwanaError`

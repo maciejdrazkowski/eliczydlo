@@ -1,6 +1,5 @@
 """Widok listy faktur sprzedaży i wznowienia przerwanego szkicu — ekran
-Faktury sprzedaży GUI (wiersz 3: "Lista ze
-statusem [...] Obsługa przerwanego szkicu").
+Faktury sprzedaży GUI (lista ze statusem i obsługa przerwanego szkicu).
 
 Ten moduł NIE zapisuje niczego (funkcje czysto odczytowe) — analogicznie
 do `kpir.widok`: GUI odbiera gotowe struktury, nigdy
@@ -21,9 +20,9 @@ from decimal import Decimal
 
 from eliczydlo.faktury import numeracja
 
-#: status w `faktura_sprzedazy` -> opis dla użytkownika,
-#: zakres zadania punkt 1: "robocza / przerwana — do dokończenia /
-#: wysłana / przyjęta / offline"). Jedyne miejsce tłumaczące status na
+#: status w `faktura_sprzedazy` -> opis dla użytkownika („robocza /
+#: przerwana — do dokończenia / wysłana / przyjęta / offline”). Jedyne
+#: miejsce tłumaczące status na
 #: tekst — GUI wyświetla wyłącznie `status_opis`, nigdy nie interpretuje
 #: kodu statusu samo.
 _OPIS_STATUSU: dict[str, str] = {

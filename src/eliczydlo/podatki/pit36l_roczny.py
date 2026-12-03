@@ -234,11 +234,10 @@ def wylicz(conn: sqlite3.Connection, rok: int) -> DaneRoczneP36L:
 
 def formatuj_wydruk(dane: DaneRoczneP36L) -> str:
     """Wydruk czytelny dla człowieka — dane do PRZEPISANIA do PIT-36L +
-    PIT/B w e-Deklaracje/e-US (sekcja
-    2: "PIT-36L + PIT/B [...] e-Deklaracje / e-US";:
-    program NIE wysyła zeznania PIT samodzielnie). Formatowanie osobno
-    od wyliczenia (`wylicz`), zgodnie z zasadą "funkcje zwracają dane
-    (dataclass), formatowanie osobno" tego zadania. `dane.rok` ma już
+    PIT/B w e-Deklaracje/e-US (program NIE wysyła zeznania PIT
+    samodzielnie). Formatowanie osobno od wyliczenia (`wylicz`), zgodnie
+    z zasadą "funkcje zwracają dane (dataclass), formatowanie osobno".
+    `dane.rok` ma już
     zagwarantowane istniejące stawki — `wylicz` nie zwróciłby `dane`,
     gdyby `podatki.stawki.pobierz_modul_stawek(dane.rok)` rzucił."""
     modul = stawki.pobierz_modul_stawek(dane.rok)

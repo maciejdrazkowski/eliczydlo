@@ -19,7 +19,7 @@
 -- OR ... IS NULL)`) — z dwóch powodów. Po pierwsze, poszerzenie CHECK
 -- w SQLite wymaga przebudowy całej tabeli (ten sam rodzaj operacji, co
 -- w migracji 0029 po cichu zgubiła znacznik podmiotu na `wplata` —
--- ryzyko nieproporcjonalne do tego zadania). Po drugie, "brak
+-- ryzyko nieproporcjonalne do tej zmiany). Po drugie, "brak
 -- dopasowania" nie jest stopniem pewności ŻADNEGO dopasowania — jest
 -- faktem o TYM, że dopasowania nie ma wcale, więc miejsce na niego nie
 -- jest kolumną opisującą znalezioną fakturę, tylko osobnym wierszem.

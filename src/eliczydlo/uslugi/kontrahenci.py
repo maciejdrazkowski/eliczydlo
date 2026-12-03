@@ -1,5 +1,4 @@
-"""Kompozycja „sprawdź na białej liście -> zapisz do cache" (,
-przeniesione z `eliczydlo/__main__.py::_polecenie_kontrahenci_sprawdz`).
+"""Kompozycja „sprawdź na białej liście -> zapisz do cache".
 
 Jedyne miejsce łączące `kontrahenci.bialalista` (sieć) z
 `kontrahenci.cache` (zapis) — CLI i kreator faktur GUI (zakres
@@ -251,9 +250,8 @@ def historia_weryfikacji_rachunku(
 def liczniki_bialej_listy(
     conn: sqlite3.Connection, *, okres: str
 ) -> tuple[int, int, int]:
-    """Trzy liczniki kafla „Biała lista VAT" ekranu VAT/JPK (kontrakt
-, „Kafel «Biała lista VAT» — trzy liczniki",
-    sygnatura DO DOPISANIA). Zwraca `(sprawdzone, ostrzeżenie,
+    """Trzy liczniki kafla „Biała lista VAT" ekranu VAT/JPK. Zwraca
+    `(sprawdzone, ostrzeżenie,
     niesprawdzone)` — faktury zakupu od progu `PROG_WERYFIKACJI_
     RACHUNKU` w górę, wystawione w miesiącu `okres` ('RRRR-MM').
 

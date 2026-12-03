@@ -130,8 +130,8 @@ def zapisz_remanent_i_eksportuj(
             pierwszy_rok_dzialalnosci=cfg.data_rozpoczecia.year,
             pozycje=pozycje,
         )
-        # Zapisany wyżej wpis mógł już zostawić ślad w dzienniku (,
-        # wewnątrz `zapisz_remanent_poczatkowy`) — to drugie wywołanie
+        # Zapisany wyżej wpis mógł już zostawić ślad w dzienniku
+        # (wewnątrz `zapisz_remanent_poczatkowy`) — to drugie wywołanie
         # jest czystym odczytem (bez efektów ubocznych), tylko po to, żeby
         # CLI/GUI dostały ten sam wynik bez ponownego odpytywania bazy.
         ciaglosc = kpir_model.sprawdz_ciaglosc_remanentow(
@@ -701,12 +701,10 @@ def blokady_zamkniecia_miesiaca(
     `stan_miesiaca.problemy`. Ta funkcja niczego nie liczy od nowa —
     tylko wybiera z gotowego `stan_miesiaca` te problemy, które
     `blokuje_zamkniecie`, i zwraca ich `opis` jako zdania. Druga funkcja
-    licząca te same blokady niezależnie rozjechałaby się z bramką
-    dokładnie tak, jak status VAT rozjechał się kiedyś w dwóch
-    źródłach (patrz `uslugi-podatki`, ten sam dzień) — stąd samo
-    delegowanie do `uslugi.rozliczenie.stan_miesiaca`, nie osobne
-    zapytania do `uslugi.dokumenty`/`bank.rozrachunki`/`uslugi.faktury`/
-    `uslugi.ksef`/`uslugi.jpk`, które kontrakt wymienia jako składniki
+    licząca te same blokady niezależnie rozjechałaby się z bramką;
+    stąd samo delegowanie do `uslugi.rozliczenie.stan_miesiaca`, nie
+    osobne zapytania do `uslugi.dokumenty`/`bank.rozrachunki`/`uslugi.faktury`/
+    `uslugi.ksef`/`uslugi.jpk`, które są składnikami tych blokad
     (te składniki są już wewnątrz `stan_miesiaca` — patrz
     `_problemy_dokumenty`, `_problemy_kontrola`, `_problemy_wysylki`).
 
@@ -815,7 +813,7 @@ def _wiersz_miesiaca(
 
 def dane_zamkniec(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> DaneZamkniec:
     """Komplet wierszy zamknięć `rok` — wszystkie miesiące od
-    `cfg.data_rozpoczecia` (albo styczeń) plus wiersz roku —.
+    `cfg.data_rozpoczecia` (albo styczeń) plus wiersz roku.
 
     Nic nie mutuje. Dotąd najbliższe były trzy osobne rzeczy, żadna
     niewystarczająca: `kpir.stan.stan_ksiegi`

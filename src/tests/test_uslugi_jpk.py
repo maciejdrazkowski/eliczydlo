@@ -389,12 +389,3 @@ def test_spolka_wysyla_tokenem_eus_ta_sama_sciezka_co_jdg(tmp_path, conn, kontek
         )
 
     assert wynik.status == "przetworzone"
-
-
-# `vat_do_zaplaty` (i cztery fiksatury zbudowane wyłącznie pod jej
-# trzy testy: `_wstaw_fakture_sprzedazy`, `_wstaw_wiersz_rejestru_sprzedazy`,
-# `_wstaw_fakture_zakupu`, `_wstaw_wiersz_rejestru_zakupu`) zostały usunięte
-# z `uslugi/jpk.py` — patrz komentarz w tamtym pliku w miejscu, gdzie
-# funkcja stała. Realni wołający `p_51_do_zaplaty`, gdy w końcu powstali
-# (`uslugi/rozliczenie.py`, `uslugi/podatki.py`), potrzebowali surowego
-# `Decimal`, nie gotowego napisu.

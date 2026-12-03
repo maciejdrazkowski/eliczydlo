@@ -18,7 +18,7 @@ sprawie Klasyfikacji Środków Trwałych (KŚT) — Dz.U. 2016 poz. 1864,
 załącznik, podział na grupy 0–9.
 
 Moduł NIE zna podgrup ani rodzajów (drugi i trzeci znak symbolu).
-Rozwinięcie samej grupy jest tym, czego żąda kontrakt ekranu; pełny
+Rozwinięcie samej grupy wystarcza kartotece środków trwałych; pełny
 wykaz to kilkaset pozycji, których program nie ma po co znać, dopóki
 nikt o nie nie pyta.
 

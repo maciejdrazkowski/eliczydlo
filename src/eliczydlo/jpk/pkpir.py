@@ -1,16 +1,16 @@
-"""Generator XML JPK_PKPIR(3) — zadanie
+"""Generator XML JPK_PKPIR(3).
 
 Ten sam wzorzec co `jpk.v7m`: drzewo `lxml.etree`, `data_
 wytworzenia` WSTRZYKIWANA parametrem (nigdy zegar wewnątrz generatora),
 walidacja wobec prawdziwej schemy przez `core.xsd.WalidatorXSD` w
-`generuj` — XML niewalidujący się nigdy nie wychodzi z programu
-. Determinizm: dwa wywołania z tym samym `DaneRokuPKPIR`
+`generuj` — XML niewalidujący się nigdy nie wychodzi z programu.
+Determinizm: dwa wywołania z tym samym `DaneRokuPKPIR`
 i tym samym `data_wytworzenia` dają bajt w bajt ten sam XML (kolejność
 wierszy = `ORDER BY lp` z `zbierz`, samo `lp` jest deterministyczne —
 kolejność zapisu do księgi).
 
-`jpk` jest CZYSTYM KONSUMENTEM ("jpk [...] Zależy od:
-core, rejestr_vat, kpir (odczyt), kontrahenci (odczyt)") — `zbierz`
+`jpk` jest CZYSTYM KONSUMENTEM (zależy od: core, rejestr_vat, kpir
+(odczyt), kontrahenci (odczyt), podatki.profil (odczyt)) — `zbierz`
 czyta `kpir_wpis` bezpośrednio (ten sam wzorzec co `jpk.dane.zbierz` dla
 `rejestr_vat_*`: SQL wprost, bez importu modułu jako "źródła danych",
 tylko odczyt jego tabeli) i woła WYŁĄCZNIE funkcje odczytowe
@@ -21,17 +21,15 @@ samodzielnie. Dzięki temu P_4 (dochód) w tym pliku i dochód roczny w
 (`kpir.zamkniecie_roku.dochod_roczny`). Analogicznie `zbierz` woła
 WYŁĄCZNIE `kontrahenci.cache.pobierz` (odczyt cache adresów) — nigdy
 `kontrahenci.cache.zapisz` (ten zapisuje wyłącznie CLI `kontrahenci
-sprawdz`, patrz p.2 niżej i).
+sprawdz`, patrz p.2 niżej).
 
- rozszerza tę listę o `podatki.profil` (odczyt) — dodanie DELIBERATE,
-nie odejście od reguły: cytat wyżej pochodzi sprzed (profil podatkowy
-w ogóle nie istniał), a `KodUrzedu` w nagłówku MUSI dziś znać stan
+`podatki.profil` jest na liście, bo `KodUrzedu` w nagłówku MUSI znać stan
 podatnika w czasie, którego bez `podatki.profil.kod_urzedu_dla_okresu`
 nie da się rozstrzygnąć — patrz `generuj` niżej i docstring tamtej
 funkcji (reguła dwupoziomowa art. 18/18a Ordynacji podatkowej).
 
-ZNALEZISKO MERYTORYCZNE (nie z pamięci — wykryte czytaniem wprost
-`eliczydlo/core/schematy_xsd/JPK_PKPiR(3).xsd`, ten sam tryb pracy co `jpk/v7m.py`):
+ROZBIEŻNOŚCI SCHEMY Z MODELEM KSIĘGI (ustalone czytaniem wprost
+`eliczydlo/core/schematy_xsd/JPK_PKPiR(3).xsd`, tak samo jak w `jpk/v7m.py`):
 
 1. Numeracja kolumn K_xx w tej schemie to STARA numeracja 17-kolumnowa
    (sprzed Dz.U. 2025 poz. 1299 — schema pochodzi z 2024-10-30, przed
@@ -108,7 +106,7 @@ ZNALEZISKO MERYTORYCZNE (nie z pamięci — wykryte czytaniem wprost
      uzupełnić.
    - wiersz BEZ kontrahenta (remanent, odpis amortyzacyjny, koszty
      B+R — kol.5 puste): adres własnej firmy z `config.toml [firma]
-     adres` (`Konfiguracja.firma_adres`) — uzasadnienie właściciela:
+     adres` (`Konfiguracja.firma_adres`) — uzasadnienie:
      przy tych zdarzeniach podmiotem jest sam podatnik, więc pole
      opisuje rzeczywistość, nie fikcję. Puste `[firma] adres` podnosi
      `KonfiguracjaError`, nie wstawia domyślnika.
@@ -152,7 +150,7 @@ _ZERO = Decimal("0")
 
 class BrakAdresuKontrahentaError(Exception):
     """K_5B (adres kontrahenta) jest wymagany przez `JPK_PKPiR(3).xsd`
-    (patrz ZNALEZISKO MERYTORYCZNE p.2 w docstringu modułu). Podnoszony,
+    (patrz ROZBIEŻNOŚCI SCHEMY p.2 w docstringu modułu). Podnoszony,
     gdy wiersz ma kontrahenta (kol.5 = NIP), ale ten NIP nie ma wpisu w
     `kontrahenci_cache` (moduł `kontrahenci`, zasilany przez CLI
     `kontrahenci sprawdz {nip}`). Generator celowo ODMAWIA wygenerowania
@@ -208,8 +206,7 @@ def _ustal_adres(
     rok: int,
     kol5_id_podatkowy_kraj: str | None,
 ) -> str:
-    """Ustala K_5B dla jednego wiersza wg 
-    — patrz p.2 ZNALEZISKA MERYTORYCZNEGO w
+    """Ustala K_5B dla jednego wiersza — patrz p.2 ROZBIEŻNOŚCI SCHEMY w
     docstringu modułu:
 
     - kol.5 ma NIP (wiersz Z kontrahentem) -> adres z
@@ -363,8 +360,8 @@ def _nr_dowodu(w: WierszPKPIR) -> str:
     """K_3A (Nr dowodu księgowego) — WYMAGANY przez schemę. USTALENIE:
     gdy kol.4 puste, używamy numeru KSeF (kol.3), a gdy i tego brak,
     numeru wewnętrznego 'KPIR/{rok}/{lp}' (ten sam wzorzec co numeracja
-    pozycji księgi — jednoznaczny i deterministyczny). Patrz ZNALEZISKO
-    MERYTORYCZNE p.2 w docstringu modułu."""
+    pozycji księgi — jednoznaczny i deterministyczny). Patrz ROZBIEŻNOŚCI
+    SCHEMY p.2 w docstringu modułu."""
     if w.kol4_nr_dowodu:
         return w.kol4_nr_dowodu
     if w.kol3_nr_ksef:
@@ -377,8 +374,8 @@ def _kontrahent_nazwa(w: WierszPKPIR) -> str:
     ale `kol6_nazwa` jest celowo NULL, gdy kontrahent jest identyfikowany
     przez NIP w kol.5 (reguła 5-7). USTALENIE: fallback na kol.8 (opis),
     który w praktyce zawsze zawiera nazwę kontrahenta wpisaną przez
-    `kpir.model` (np. "Zakup — Dostawca Sp. z o.o."). Patrz ZNALEZISKO
-    MERYTORYCZNE p.2 w docstringu modułu."""
+    `kpir.model` (np. "Zakup — Dostawca Sp. z o.o."). Patrz ROZBIEŻNOŚCI
+    SCHEMY p.2 w docstringu modułu."""
     return w.kol6_nazwa or w.kol8_opis
 
 
@@ -387,7 +384,7 @@ def _kontrahent_adres(w: WierszPKPIR) -> str:
     nie jest dziś nigdzie zbierany przez `kpir.model`. USTALENIE: program NIE zgaduje i NIE wstawia żadnej treści
     zastępczej w pole deklaracji — brak danych podnosi
     `BrakAdresuKontrahentaError` i przerywa generowanie pliku. Patrz
-    ZNALEZISKO MERYTORYCZNE p.2 w docstringu modułu."""
+    ROZBIEŻNOŚCI SCHEMY p.2 w docstringu modułu."""
     if not w.kol7_adres:
         raise BrakAdresuKontrahentaError(
             f"Wiersz lp={w.lp} (rok {w.rok}): brak adresu kontrahenta "
@@ -396,10 +393,9 @@ def _kontrahent_adres(w: WierszPKPIR) -> str:
             "TZnakowyJPK ma minLength=1) i nie przewiduje żadnego "
             "wyjątku dla kontrahenta identyfikowanego przez NIP. "
             "Generowanie JPK_PKPiR PRZERWANE: program nie wstawia w "
-            "pole deklaracji żadnej treści zastępczej. Wymagana decyzja "
-            "właściciela o źródle adresu (patrz docs "
-            "i ZNALEZISKO MERYTORYCZNE p.2 w docstringu jpk/pkpir.py) "
-            "zanim ten wiersz da się wysłać do urzędu."
+            "pole deklaracji żadnej treści zastępczej. Uzupełnij adres "
+            "kontrahenta (patrz p.2 ROZBIEŻNOŚCI SCHEMY w docstringu "
+            "jpk/pkpir.py), zanim ten wiersz da się wysłać do urzędu."
         )
     return w.kol7_adres
 
@@ -451,7 +447,7 @@ def _wiersz(parent: etree._Element, w: WierszPKPIR) -> None:
     if w.kol18_koszty_br:
         # K_16A (opis) + K_16B (kwota) — para wymagana razem przez schemę.
         # `kol18_koszty_br` w `kpir_wpis` nie ma osobnego pola na opis —
-        # patrz ZNALEZISKO MERYTORYCZNE p.2 w docstringu modułu.
+        # patrz ROZBIEŻNOŚCI SCHEMY p.2 w docstringu modułu.
         _el(el, "K_16A", "Koszty działalności badawczo-rozwojowej (art. 26e ustawy o PIT)")
         _el(el, "K_16B", str(w.kol18_koszty_br))
     if w.kol19_uwagi:

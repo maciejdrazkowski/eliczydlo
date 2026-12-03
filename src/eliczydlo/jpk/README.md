@@ -33,8 +33,7 @@ kolumny puste dla wpisów z kontrahentem identyfikowanym przez NIP.
 `K_3A`/`K_5A` dostają uczciwy fallback na realne dane z księgi
 (`_nr_dowodu`, `_kontrahent_nazwa` w `pkpir.py`).
 
-`K_5B` (adres) NIE dostaje żadnej wartości zastępczej — decyzja
-`zbierz` ustala
+`K_5B` (adres) NIE dostaje żadnej wartości zastępczej — `zbierz` ustala
 K_5B (`_ustal_adres`) z dwóch źródeł zależnie od tego, czy wiersz ma
 kontrahenta (kolumna 5 = NIP): Z kontrahentem — adres z
 `kontrahenci.cache` (nowa zależność `jpk -> kontrahenci`, wyłącznie do

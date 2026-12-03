@@ -15,8 +15,8 @@ całego kontekstu okna**, w jednym kierunku, po kolei:
                             ->  nowe OknoGlowne
 
 Nic ze starego kontekstu nie przechodzi dalej. To jest droższe w
-kliknięciach niż przebudowa ekranów w miejscu (macierz, decyzja 
-wariant „przebudowa in-place" dotykający 21 konstruktorów ekranów), ale
+kliknięciach niż przebudowa ekranów w miejscu (wariant „przebudowa
+in-place" dotykający 21 konstruktorów ekranów), ale
 jest to jedyny wariant, w którym przeciek danych między podmiotami jest
 NIEMOŻLIWY, a nie tylko nieudowodniony: ekran podmiotu A przestaje
 istnieć, zanim powstanie ekran podmiotu B, więc żadne pole, model ani

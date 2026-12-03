@@ -2,7 +2,7 @@
 
 Odpowiednik `gui/screens/wysylki_miesiaca.py` bez przycisku „Zatwierdź i
 wyślij (JPK_V7M)”: wysyłka JPK jest operacją sieciową przez kolejkę
-workera i należy do (`vat_jpk`, `dialogi_jpk`). Tu: blokady
+zadań i należy do tras `vat_jpk` i `dialogi_jpk`. Tu: blokady
 wysyłki z `stan_miesiaca` (z pełnym poleceniem rozwiązania), stan dwóch
 wysyłek (JPK_V7M, KSeF), rejestr dokumentów złożonych POZA programem
 (ZUS, e-Deklaracje, CEIDG) i odnotowanie takiego złożenia.

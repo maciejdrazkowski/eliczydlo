@@ -3,22 +3,21 @@
 Dlaczego osobno od `uslugi.eksport.eksportuj_po_zmianie`: tamta funkcja
 składa eksporty **księgi** (KPIR, rejestry VAT, dziennik zdarzeń) i jest
 wołana po każdej mutacji księgi. Wyciąg bankowy nie jest dowodem
-księgowym i `bank` nigdy nie pisze do KPIR (wiersz
-`bank`) — import wyciągu nie jest mutacją księgi i nie ma powodu, żeby
+księgowym i `bank` nigdy nie pisze do KPIR — import wyciągu nie jest
+mutacją księgi i nie ma powodu, żeby
 przepisywał `kpir-2026.csv`.
 
 Zasada zostaje jednak ta sama: `wyciagi-{rok}.csv` jest w liście
 eksportów audytowych, więc **żadna mutacja tabeli
 `wyciag_pozycja` nie kończy się bez regeneracji tego pliku.** Trzymają to
 funkcje w tym module, a nie dyscyplina wywołań w CLI — dokładnie tak jak
-`uslugi.eksport` trzyma eksport księgi po.
+`uslugi.eksport` trzyma eksport księgi po każdej jej mutacji.
 
 ## Kartoteka rachunków bankowych (`dodaj_rachunek`/`ustaw_rachunek_domyslny`/
-## `dezaktywuj_rachunek`/`wiersze_rachunkow`, zadania i)
+## `dezaktywuj_rachunek`/`wiersze_rachunkow`)
 
 Osobna sprawa od importu wyciągów: `rachunek_bankowy` (migracja 0026)
-nie jest dowodem księgowym i nie ma audytowego eksportu CSV (kontrakt
-ekran 20 go nie wymienia), więc te funkcje NIE kończą
+nie jest dowodem księgowym i nie ma audytowego eksportu CSV, więc te funkcje NIE kończą
 się `eksportuj_wyciagi` — inaczej niż `importuj_*_i_eksportuj`/
 `dopasuj_i_eksportuj` wyżej. Trzy mutujące (`dodaj_rachunek`,
 `ustaw_rachunek_domyslny`, `dezaktywuj_rachunek`) mają za to dziennik
@@ -27,7 +26,7 @@ sprawdz_rachunek_i_zapisz` (jedyna dziś funkcja w `uslugi/` piszą do
 podobnej kartoteki-dowodu). Sama mechanika zapisu i walidacja IBAN
 mieszkają w `bank.rachunki` — ten moduł tylko okleja ją kopertą
 (`operacja`) i śladem (`dziennik.zapisz`). `wiersze_rachunkow` jest
-czystym ODCZYTEM (lista dla ekranu 20) — nie przyjmuje `Kontekst`, nie
+czystym ODCZYTEM (lista dla ekranu Rachunki bankowe) — nie przyjmuje `Kontekst`, nie
 wchodzi w `operacja`, tak jak `nierozliczone_pozycje` wyżej.
 """
 
@@ -189,8 +188,8 @@ def zatwierdz_dopasowanie(
     typ: str,
     kontekst: Kontekst,
 ) -> list[Path]:
-    """Rozstrzyga JEDNĄ niepewną pozycję (`WierszDoPrzejrzenia`, zadanie
-    ) do KONKRETNEGO kandydata wskazanego przez właściciela — ekran
+    """Rozstrzyga JEDNĄ niepewną pozycję (`WierszDoPrzejrzenia`) do
+    KONKRETNEGO kandydata wskazanego przez użytkownika — ekran
     Bank/CLI `bank rozstrzygnij --pozycja ... --faktura-sprzedaz/-zakup
     ...` wołają to, nie `bank.dopasowanie.zatwierdz_dopasowanie`
     bezpośrednio, dokładnie tak jak `dopasuj_i_eksportuj` opakowuje
@@ -238,8 +237,7 @@ def dodaj_rachunek(
     domyslny: bool = False,
 ) -> int:
     """Dopisuje rachunek do kartoteki `rachunek_bankowy` (migracja 0026,
-    ekran 20, kontrakt — „Brakujące funkcje warstwy
-    usług"). BEZ tej funkcji tabela istnieje, ale nic w programie nie
+    ekran Rachunki bankowe). BEZ tej funkcji tabela istnieje, ale nic w programie nie
     potrafi do niej zapisać — jedyna droga był surowy SQL, a
     `faktury.wystaw.wystaw` odmawia KAŻDEJ faktury
     sprzedaży, dopóki nie ma domyślnego rachunku własnego. Ta funkcja
@@ -306,8 +304,7 @@ def ustaw_rachunek_domyslny(
     cfg: Konfiguracja, conn: sqlite3.Connection, rachunek_id: int, *, kontekst: Kontekst
 ) -> None:
     """Przełącza rachunek domyślny (wyłącznie wśród rachunków WŁASNYCH,
-    aktywnych) na `rachunek_id` — kontrakt ekran 20,
-    „Brakujące funkcje warstwy usług". Mechanika w `bank.rachunki.
+    aktywnych) na `rachunek_id`. Mechanika w `bank.rachunki.
     ustaw_domyslny_rachunek` (jedna transakcja: zdjęcie starej flagi i
     ustawienie nowej razem, współpracując z indeksem częściowym
     `uq_rachunek_bankowy_domyslny`, migracja 0026).
@@ -337,16 +334,15 @@ def dezaktywuj_rachunek(
     kontekst: Kontekst,
     powod: str,
 ) -> None:
-    """Dezaktywuje rachunek z kartoteki (migracja 0026, ekran 20,
-    kontrakt — „Brakujące funkcje warstwy usług", zadanie
-    ). NIGDY `DELETE`: rachunek widniejący na zaksięgowanym wyciągu
+    """Dezaktywuje rachunek z kartoteki (migracja 0026, ekran Rachunki
+    bankowe). NIGDY `DELETE`: rachunek widniejący na zaksięgowanym wyciągu
     albo na już wystawionej fakturze (migracja 0027 — migawka niesie
     wyłącznie IBAN, nazwa banku i właściciel żyją TYLKO w tym wierszu)
     nie może zniknąć — zniknąłby z nim ślad, na jaki numer poszła
     zapłata. Mechanika w `bank.rachunki.dezaktywuj_rachunek` (odmowa dla
     rachunku domyślnego, zanim dojdzie do CHECK-u w schemacie).
 
-    `cfg` nieużywane dziś (sygnatura z kontraktu, symetria z
+    `cfg` nieużywane dziś (symetria z
     `dodaj_rachunek`/`ustaw_rachunek_domyslny` obok) — zostawione na
     wypadek, gdyby przyszła reguła dezaktywacji potrzebowała np.
     `cfg.firma_nip`, tak jak `wiersze_rachunkow` niżej."""
@@ -366,19 +362,17 @@ def dezaktywuj_rachunek(
 
 @dataclass(frozen=True)
 class WierszRachunku:
-    """Jeden wiersz tabeli ekranu 20 (kontrakt, „Model
-    widoku"). Odczyt z `rachunek_bankowy` (migracja 0026), doklejający
+    """Jeden wiersz tabeli ekranu Rachunki bankowe. Odczyt z
+    `rachunek_bankowy` (migracja 0026), doklejający
     najświeższy stan białej listy VAT z `weryfikacja_rachunku`
     (migracja 0018).
 
-    Dwa pola celowo ODSTĘPUJĄ od typu w kontrakcie: kontrakt pisze
-    `wlasciciel_nip: str` i `waluta: str`, obie bez `| None` — ale obie
-    kolumny w `rachunek_bankowy` SĄ nullable, i to udokumentowany,
+    Dwa pola celowo mają typ `| None`: `wlasciciel_nip` i `waluta` —
+    obie kolumny w `rachunek_bankowy` SĄ nullable, i to udokumentowany,
     prawdziwy stan („NIP właściciela nieznany"/„waluta nieznana",
     migracja 0026), nie brakoróbstwo. Podstawienie pustego stringa albo
     zgadniętej wartości (np. `PLN`) byłoby dokładnie tym zmyślaniem,
-    przed którym chronią zadania / — więc typ tutaj mówi prawdę o
-    bazie, a nie kopiuje kontrakt literalnie."""
+    którego program nie robi — więc typ tutaj mówi prawdę o bazie."""
 
     rachunek_id: int
     wlasciciel_typ: str
@@ -397,9 +391,8 @@ class WierszRachunku:
 def wiersze_rachunkow(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, wlasciciel_typ: str | None = None
 ) -> tuple[WierszRachunku, ...]:
-    """Lista rachunków dla ekranu 20 wraz z najświeższym stanem białej
-    listy VAT — kontrakt ekran 20, „Brakujące funkcje
-    warstwy usług". Czysty ODCZYT: nic nie mutuje, nie woła żadnej
+    """Lista rachunków dla ekranu Rachunki bankowe wraz z najświeższym
+    stanem białej listy VAT. Czysty ODCZYT: nic nie mutuje, nie woła żadnej
     usługi zewnętrznej (to robi `uslugi.kontrahenci.
     sprawdz_rachunek_i_zapisz`, wołane osobno z przycisku „Sprawdź na
     białej liście").
@@ -417,7 +410,7 @@ def wiersze_rachunkow(
     ma czego dopasować. Wybuchałby dopiero PRZYCISK sprawdzenia, nie
     sama lista.
 
-    `biala_lista_status` ma TRZY stany z kontraktu, `weryfikacja_rachunku.
+    `biala_lista_status` ma TRZY stany ekranu, `weryfikacja_rachunku.
     przypisany` ma ich TRZY inne (1/0/NULL, migracja 0018) plus czwarty
     ukryty („brak wiersza wcale") — odwzorowanie: `przypisany=1` ->
     `zweryfikowany`, `przypisany=0` -> `poza_weryfikacja`, `przypisany

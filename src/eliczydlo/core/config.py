@@ -37,9 +37,8 @@ ZMIENNA_SRODOWISKOWA_CONFIG = "ELICZYDLO_CONFIG"
 #: w zbudowanym kole (dokładnie ten defekt, który zgłosiła dystrybucja2).
 SCHEMATY_XSD_DOMYSLNE = Path(__file__).parent / "schematy_xsd"
 
-# Dopuszczalne wartości `config.toml [firma] forma_prawna` (decyzja 
-# część 4). Dwie, bo dwie są zmierzone: podmiot
-#: właściciela (JDG) i przyszła spółka z o.o. Rozszerzanie tej krotki jest
+# Dopuszczalne wartości `config.toml [firma] forma_prawna`. Dwie, bo
+#: dwie są obsłużone: JDG i spółka z o.o. Rozszerzanie tej krotki jest
 #: decyzją, nie uzupełnieniem — każda nowa forma pociąga własną gałąź
 #: szablonu `config.toml` i własną odpowiedź na pytanie „jaką księgę
 #: prowadzi".

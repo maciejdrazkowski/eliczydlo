@@ -35,9 +35,8 @@ i przepuściłby duplikat prawdziwy. Trzy funkcje niżej to zamykają:
   dokumenty o tym samym numerze i kontrahencie dają TRZY pary), a
   odrzucenie jednej pary jako „nie duplikat" nie ma prawa po cichu
   zamknąć innej. Żadna z nich NIE dotyka wiersza `dokument` — dokument,
-  na który powołuje się wpis w KPiR, ma zostać nietknięty (kontrakt
-  ekran 28: „nie kasuje dokumentu uznanego za
-  duplikat")."""
+  na który powołuje się wpis w KPiR, ma zostać nietknięty (ekran
+  Kontrola nie kasuje dokumentu uznanego za duplikat)."""
 
 from __future__ import annotations
 
@@ -716,7 +715,7 @@ def mozliwe_duplikaty_okresu(
     zdarzeniem policzonym dwa razy: ten sam numer od tego samego
     kontrahenta.
 
-    Przymiotnik „możliwe" jest częścią kontraktu: to ten sam miękki sygnał
+    Przymiotnik „możliwe" jest częścią nazwy celowo: to ten sam miękki sygnał
     co `dokumenty.model.podobne`, tylko zadany o cały okres zamiast o
     jeden dokument. PDF z maila i XML z KSeF to ta sama faktura o różnych
     bajtach, a kontrahent numerujący po swojemu wystawia korektę o tym
@@ -766,8 +765,8 @@ _POLA_POROWNANIA_DUPLIKATU: tuple[str, ...] = (
 
 @dataclass(frozen=True)
 class PorownanieDuplikatu:
-    """Wynik `porownaj_duplikat` — panel „Porównaj” (kontrakt
-    ekran 28). `zgodne_pola`/`roznice` niosą NAZWY pól
+    """Wynik `porownaj_duplikat` — panel „Porównaj” ekranu Kontrola.
+    `zgodne_pola`/`roznice` niosą NAZWY pól
     z `_POLA_POROWNANIA_DUPLIKATU`, nie ich wartości — wartości i tak są
     w `dokument_a`/`dokument_b`, GUI czyta je stamtąd."""
 
@@ -883,8 +882,8 @@ def oznacz_duplikat(
     kontekst: Kontekst,
 ) -> None:
     """Rozstrzygnięcie: dokument `dokument_id` i `duplikat_z_id` to
-    FAKTYCZNIE to samo zdarzenie policzone dwa razy (kontrakt
-    ekran 28, przycisk „To duplikat”).
+    FAKTYCZNIE to samo zdarzenie policzone dwa razy (ekran Kontrola,
+    przycisk „To duplikat”).
 
     NIE KASUJE ani nie zmienia żadnego z dwóch wierszy `dokument` —
     dowód księgowy, na który powołuje się wpis w KPiR, zostaje w
@@ -914,8 +913,8 @@ def oznacz_nie_duplikat(
     kontekst: Kontekst,
 ) -> None:
     """Rozstrzygnięcie PRZECIWNE: `dokument_id` i `porownany_z_id` to
-    dwa RÓŻNE dokumenty mimo zbieżnego numeru i kontrahenta (kontrakt
-    ekran 28, przycisk „To różne dokumenty”).
+    dwa RÓŻNE dokumenty mimo zbieżnego numeru i kontrahenta (ekran
+    Kontrola, przycisk „To różne dokumenty”).
 
     Rozstrzygnięcie jest TRWAŁE i dotyczy WYŁĄCZNIE tej JEDNEJ pary —
     nie całego dokumentu `dokument_id`. Dokument bywa kandydatem w kilku
@@ -983,8 +982,7 @@ def zalaczniki_roku(
 ) -> list[Dokument]:
     """Dokumenty, których `data_dokumentu` wypada w roku `rok` — panel
     „Załączniki roczne” ekranu `Podatki i deklaracje > Rozliczenie
-    roczne` (kontrakt,
-, wiersz „«Załączniki roczne» — lista”).
+    roczne`.
 
     Czysty ODCZYT: nie mutuje bazy, nie zostawia wpisu w dzienniku i
     dlatego — tak samo jak `lezace_bez_ksiegowania` i `historia_wersji`

@@ -1,20 +1,18 @@
 """Kartoteka rachunków bankowych (`rachunek_bankowy`, migracja 0026) —
-walidacja IBAN i surowy zapis/dezaktywacja wierszy (ekran 20, zadania
- i).
+walidacja IBAN i surowy zapis/dezaktywacja wierszy (ekran Rachunki bankowe).
 
 ## Dlaczego ten moduł istnieje
 
 Migracja 0026 postawiła tabelę `rachunek_bankowy` z twardym więzem „co
 najwyżej jeden rachunek domyślny" (indeks częściowy
 `uq_rachunek_bankowy_domyslny`), ale żaden kod w Pythonie do niej nie
-pisał — jedyny sposób wpisania wiersza był surowy SQL. Skutek: zadanie
- (numer rachunku na fakturze) dodało `faktury.wystaw.wystaw`
-TWARDY stop na braku domyślnego rachunku (`BrakDomyslnegoRachunkuError`),
-a właściciel nie miał i nie ma jak ten brak usunąć — czyli program nie
-potrafił wystawić NAJCZĘŚCIEJ wystawianego dokumentu. Ten moduł to
-zamyka: `uslugi.bank.dodaj_rachunek`/`ustaw_rachunek_domyslny`/
+pisał — jedyny sposób wpisania wiersza był surowy SQL. A
+`faktury.wystaw.wystaw` ma TWARDY stop na braku domyślnego rachunku
+(`BrakDomyslnegoRachunkuError`) — bez tego modułu użytkownik nie miałby
+jak ten brak usunąć, czyli program nie potrafiłby wystawić NAJCZĘŚCIEJ
+wystawianego dokumentu. `uslugi.bank.dodaj_rachunek`/`ustaw_rachunek_domyslny`/
 `dezaktywuj_rachunek` (warstwa usług, dziennik + koperta) delegują tu
-samą mechanikę zapisu, wliczając w to rachunek się
+samą mechanikę zapisu: rachunek się
 DEZAKTYWUJE (nigdy `DELETE`), a ponowne dodanie IBAN-u, który już jest
 w kartotece jako nieaktywny, REAKTYWUJE ten sam wiersz zamiast tworzyć
 duplikat albo wywalać gołe `IntegrityError`.
@@ -293,10 +291,9 @@ def ustaw_domyslny_rachunek(conn: sqlite3.Connection, rachunek_id: int) -> None:
 
 
 def dezaktywuj_rachunek(conn: sqlite3.Connection, rachunek_id: int, *, powod: str) -> None:
-    """Dezaktywuje `rachunek_id` — NIGDY `DELETE` (kontrakt
-    ekran 20, „Brakujące funkcje warstwy usług", zadanie
-    powtarzające regułę już zapisaną w migracji 0026: „Rachunek się
-    DEZAKTYWUJE, nie kasuje"). Faktury już wystawione trzymają w
+    """Dezaktywuje `rachunek_id` — NIGDY `DELETE` (reguła zapisana w
+    migracji 0026: „Rachunek się DEZAKTYWUJE, nie kasuje"). Faktury już
+    wystawione trzymają w
     migawkowych kolumnach (migracja 0027) WYŁĄCZNIE IBAN — nazwa banku i
     właściciel żyją tylko w tym wierszu kartoteki. Skasowanie go
     zostawiłoby historyczną fakturę z numerem rachunku bez kontekstu.

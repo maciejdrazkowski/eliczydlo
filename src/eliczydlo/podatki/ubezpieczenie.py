@@ -12,7 +12,7 @@ KEDU — plik KEDU z DRA tworzy `zus/kedu.py` przez `uslugi/zus.py`
 `obowiazujacy_okres`; import do ePłatnika robi właściciel. `uslugi/podatki.py` ma dziś jeden zaszyty napis
 `KOD_TYTULU_UBEZPIECZENIA_DRA`, bez daty i bez historii —
 `obowiazujacy_okres` jest funkcją, którą TA warstwa mogłaby zacząć
-wołać zamiast tej stałej; to podłączenie nie jest częścią tego zadania.
+wołać zamiast tej stałej; dziś tego nie robi.
 
 ## Effective dating i blokady — jak w `podatki.profil`
 
@@ -181,8 +181,7 @@ def maskuj_pesel(pesel: str) -> str:
     """`'87010112345'` -> `'870101•••••'` — sześć pierwszych cyfr
     (data urodzenia zakodowana w PESEL-u) zostaje jawna, reszta jest
     zamaskowana PO JEDNYM znaku na cyfrę, żeby liczba kropek mówiła
-    prawdę o liczbie ukrytych cyfr, a nie tylko naśladowała wygląd
-    makiety."""
+    prawdę o liczbie ukrytych cyfr."""
     return pesel[:6] + "•" * max(len(pesel) - 6, 0)
 
 
@@ -506,7 +505,7 @@ def zapisz_ulge(
     Dla `rodzaj='ulga_na_start'` wymaga podanej daty końca i odmawia,
     gdy okres przekracza limit z `rejestr_regul.ULGA_NA_START_LIMIT
     _MIESIECY` (art. 18 ust. 1 ustawy — Prawo przedsiębiorców) — stan
-    7(b) kontraktu ekranu 22. Limit jest odczytywany na dzień
+    7(b) ekranu Profile ubezpieczeniowe. Limit jest odczytywany na dzień
     `obowiazuje_od` ulgi; brak reguły na ten dzień (ulga sprzed
     30.04.2018) kończy się `BrakRegulyError`, nie cichym domyślnym
     „6". Schemat tego CELOWO nie sprawdza (migracja 0026: „to jest

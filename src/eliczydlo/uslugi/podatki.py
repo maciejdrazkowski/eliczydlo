@@ -452,8 +452,7 @@ class RubrykaWyliczenia:
 
     `zrodlo` jest NIEPUSTE dokładnie wtedy, gdy wartość pochodzi z reguły
     przepisowej (`podatki.rejestr_regul`) — to ono steruje pokazaniem
-    linku `Pokaż źródła ›` przy rubryce (kontrakt: „przy trzech pierwszych
-    link Pokaż źródła”). Wartości policzone wprost z księgi (dochód
+    linku `Pokaż źródła ›` przy rubryce. Wartości policzone wprost z księgi (dochód
     podstawy, miesiąc podstawy, sama składka należna) mają `zrodlo`
     puste — nie są regułą, więc nie mają czego pokazać pod linkiem.
 
@@ -733,7 +732,7 @@ def zapisz_wydruk_skladki(
 def pobierz_dane_pit36_roczny(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int
 ) -> pit36_roczny.DaneRoczneP36:
-    """Rozliczenie roczne PIT-36 (skala) —, odpowiednik `gui.polecenia
+    """Rozliczenie roczne PIT-36 (skala) — odpowiednik `gui.polecenia
     .pobierz_dane_pit36l_roczny` dla liniowca, ale w warstwie usług, nie
     w adapterze GUI: PIT-36L trafił do `gui/polecenia.py` z czasów sprzed
     tej warstwy i został tam z przyzwyczajenia, nie z wyboru —
@@ -753,7 +752,7 @@ def pobierz_dane_pit36_roczny(
 
 
 def zapisz_wydruk_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> Path:
-    """Zapisuje wydruk PIT-36 (skala) za `rok` —, odpowiednik `gui.
+    """Zapisuje wydruk PIT-36 (skala) za `rok` — odpowiednik `gui.
     polecenia.zapisz_wydruk_pit36l` dla liniowca. Ta sama ścieżka i ten
     sam wzorzec nazwy pliku (`cfg.sciezka("biezace") / rok / "deklaracje"`,
     patrz `zapisz_wydruk_skladki` wyżej) — jedno miejsce na dysku,
@@ -772,7 +771,7 @@ def zapisz_wydruk_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -
 def pobierz_dane_danina_solidarnosciowa(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int
 ) -> danina_solidarnosciowa.DaninaSolidarnosciowa:
-    """Danina solidarnościowa za `rok` —, ten sam kształt co `pobierz_
+    """Danina solidarnościowa za `rok` — ten sam kształt co `pobierz_
     dane_pit36_roczny` wyżej: bez `kontekst` celowo, bo
     `danina_solidarnosciowa.wylicz` jest WYŁĄCZNIE odczytem, a `cfg`
     wyłącznie dla bramy `uslugi.kpir.wymagaj_kpir`. Podnosi
@@ -790,7 +789,7 @@ def pobierz_dane_danina_solidarnosciowa(
 def zapisz_wydruk_danina_solidarnosciowa(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int
 ) -> Path:
-    """Zapisuje wydruk daniny solidarnościowej za `rok` —, ten sam
+    """Zapisuje wydruk daniny solidarnościowej za `rok` — ten sam
     wzorzec ścieżki i nazwy co `zapisz_wydruk_pit36` wyżej (`cfg.
     sciezka("biezace") / rok / "deklaracje"`) — jedno miejsce na dysku,
     niezależnie od tego, czy danina wyszła należna, czy nie: wydruk
@@ -1645,7 +1644,7 @@ def zapisz_ulge_skladkowa(
     """Zapisuje ulgę składkową danego okresu. Dla `rodzaj='ulga_na_start'`
     odmawia, gdy okres przekracza sześć miesięcy (art. 18 ust. 1 ustawy —
     Prawo przedsiębiorców) — `podatki.ubezpieczenie.zapisz_ulge`, stan
-    7(b) kontraktu ekranu 22."""
+    7(b) ekranu Profile ubezpieczeniowe."""
     uslugi_kpir.wymagaj_kpir(cfg)
     obowiazuje_od = _parsuj_date_pola(
         obowiazuje_od_tekst,
@@ -1715,9 +1714,9 @@ def pobierz_historie_ubezpieczenia(
 #
 # ## Reguła nadrzędna tej sekcji: nigdy „Gotowe” bez sprawdzenia
 #
-# Kontrakt, stan 5: „Częściowa lista jest tu NIEDOPUSZCZALNA: pozycja
+# Stan 5 ekranu: częściowa lista jest tu NIEDOPUSZCZALNA — pozycja
 # pokazana jako ✓Gotowe, gdy jej sprawdzenie padło, jest gorsza niż brak
-# listy.” Dlatego `dane_rozliczenia_rocznego` łapie WYŁĄCZNIE wyjątki
+# listy. Dlatego `dane_rozliczenia_rocznego` łapie WYŁĄCZNIE wyjątki
 # domenowe, które NAZYWAJĄ powód (`RozliczenieNiemozliweError`,
 # `RokNiekompletnyError`, `BrakStawekDlaRokuError`, `BrakRegulyError`,
 # `RokOFormieNiejednolitejError`, `FormaOpodatkowaniaNieobslugiwanaError`)
@@ -1730,7 +1729,7 @@ def pobierz_historie_ubezpieczenia(
 def _data_rozpoczecia_dzialalnosci(cfg: Konfiguracja) -> date:
     """`cfg.data_rozpoczecia` z czytelną odmową zamiast `KeyError`.
 
-    Stan 9 kontraktu („brak reguły albo konfiguracji”) wymienia dwa
+    Stan 9 ekranu („brak reguły albo konfiguracji”) obejmuje dwa
     braki i traktuje je inaczej: brak modułu stawek dla roku odmawia
     POJEDYNCZYM pozycjom listy, a brak `data_rozpoczecia` odmawia CAŁEMU
     ekranowi — bo bez niej nie da się ustalić ani miesiąca startowego
@@ -1776,8 +1775,8 @@ def rozliczenie_roczne_skladki(
     („jedna ścieżka liczenia dla obu powłok”).
 
     Dlaczego pośrednik, skoro `gui.polecenia.pobierz_dane_pit36l_roczny`
-    woła swoją funkcję domenową wprost (precedens z kontraktu, sekcja
-    18): `pit36l_roczny.wylicz` bierze `(conn, rok)` i nic więcej, a
+    woła swoją funkcję domenową wprost: `pit36l_roczny.wylicz` bierze
+    `(conn, rok)` i nic więcej, a
     `skladka_roczna.wylicz` wymaga `miesiac_startowy` i `dzis`, których
     adapter GUI nie ma skąd wziąć bez sięgnięcia do `cfg`. Bez tego
     pośrednika reguła „miesiąc startowy = `cfg.data_rozpoczecia`”
@@ -1870,8 +1869,7 @@ class PozycjaListyKontrolnej:
     `powod` jest pusty WYŁĄCZNIE przy `STATUS_GOTOWE` — i to jest
     niezmiennik, nie konwencja: status inny niż „Gotowe” bez powodu
     czytałby się jak „program czegoś nie chce, ale nie powie czego”,
-    czyli dokładnie ta klasa komunikatu, którą kontrakt
-    zakazuje pokazywać."""
+    czyli dokładnie ta klasa komunikatu, której program nie pokazuje."""
 
     nazwa: str
     opis: str
@@ -1937,8 +1935,8 @@ class DaneRozliczeniaRocznego:
     pozycje: tuple[PozycjaListyKontrolnej, ...]
     #: Pusty napis znaczy „wolno przygotować rozliczenie roczne”. Napis
     #: niepusty jest ZDANIEM Z POWODEM, gotowym do pokazania przy
-    #: wyłączonym przycisku (kontrakt, stan 7: „wyłączony z podanym
-    #: powodem, nigdy ukryty”).
+    #: wyłączonym przycisku (stan 7 ekranu: wyłączony z podanym powodem,
+    #: nigdy ukryty).
     brama: str
     brakujace: tuple[BrakujacyElement, ...]
     zalaczniki: tuple[Zalacznik, ...]
@@ -1997,7 +1995,7 @@ def _zalacznik_widok(dokument: Dokument) -> Zalacznik:
 
 
 def _powod_braku_stawek(rok: int) -> str:
-    """Stan 9 kontraktu, brzmienie dosłowne."""
+    """Komunikat stanu 9 ekranu (brak stawek dla roku)."""
     return f"Brak zakodowanych stawek podatkowych dla roku {rok}."
 
 
@@ -2096,7 +2094,7 @@ def _pozycja_remanent_koncowy(
     """`kpir.zamkniecie_roku.wartosc_remanentu(conn, rok, 'koncowy')` —
     JEDEN odczyt, nie dwa.
 
-    Kontrakt wymienia dwa źródła (`wartosc_remanentu` i `kpir.model
+    Źródła wyglądają na dwa (`wartosc_remanentu` i `kpir.model
     .czy_remanent_istnieje`), ale to jest ta sama kolumna czytana na
     dwóch poziomach: `zamkniecie_roku.wartosc_remanentu` deleguje do
     `kpir.model.wartosc_remanentu`, a `None` JEST odpowiedzią „nie ma”.
@@ -2130,7 +2128,7 @@ def _pozycja_srodki_trwale(conn: sqlite3.Connection) -> PozycjaListyKontrolnej:
     czegoś, czego nie ma. Liczba pozycji idzie do `opis` celowo: gdyby
     jej tam nie było, wynik odczytu nie byłby nigdzie widoczny i status
     „Gotowe” stałby się deklaracją bez pokrycia, dokładnie tego rodzaju,
-    przed którym broni stan 5 kontraktu."""
+    przed którym broni stan 5 ekranu."""
     srodki = kpir_srodki_trwale.wszystkie_srodki_trwale(conn)
     return PozycjaListyKontrolnej(
         nazwa=POZYCJA_SRODKI_TRWALE,
@@ -2254,8 +2252,8 @@ def _brama_rozliczenia_rocznego(
     """Zdanie z powodem, dla którego NIE wolno dziś przygotować
     rozliczenia rocznego — pusty napis, gdy wolno.
 
-    Kolejność sprawdzeń jest kolejnością z kontraktu (wiersz „Brama «po
-    zamknięciu grudnia»” i stan 8) i nie jest dowolna: rok już
+    Kolejność sprawdzeń (brama „po zamknięciu grudnia” i stan 8 ekranu)
+    nie jest dowolna: rok już
     zamknięty wyklucza wszystko inne, rok jeszcze trwający wyklucza
     pytanie o grudzień, a `waliduj_kompletnosc_roku` ma sens dopiero
     wtedy, gdy grudzień jest domknięty. Każde sprawdzenie to DOKŁADNIE
@@ -2343,8 +2341,8 @@ def dane_rozliczenia_rocznego(
     w obrębie pozycji, której dotyczą (`_pozycja_*` wyżej). Każdy inny
     wyjątek leci w górę nietknięty — ekran ma wtedy pokazać stan 5
     („stan nieznany”), a nie listę, w której jedno sprawdzenie padło, a
-    pozycja i tak świeci się na ✓`Gotowe`. To jest wymóg kontraktu, nie
-    ostrożność: właściciel patrzący na „Gotowe” przy pozycji, której
+    pozycja i tak świeci się na ✓`Gotowe`. To jest wymóg, nie
+    ostrożność: użytkownik patrzący na „Gotowe” przy pozycji, której
     program nie sprawdził, dostaje twierdzenie ODWROTNE od prawdy.
 
     ## Trzy wyjścia wczesne, w tej kolejności
@@ -2355,8 +2353,8 @@ def dane_rozliczenia_rocznego(
        `poza_zakresem=True` (stan 4). Nie ma sensu odpytywać sześciu
        źródeł o rok, w którym firma nie istniała.
     3. Rok bez ani jednego wpisu KPiR — `pusty=True` i wszystkie sześć
-       pozycji ze statusem „Wymaga uzupełnienia” (stan 3, brzmienie
-       kontraktu). Puszczenie ich przez normalne sprawdzenia dałoby
+       pozycji ze statusem „Wymaga uzupełnienia” (stan 3 ekranu).
+       Puszczenie ich przez normalne sprawdzenia dałoby
        sześć różnych komunikatów technicznych o tej samej, jednej
        przyczynie."""
     uslugi_kpir.wymagaj_kpir(cfg)

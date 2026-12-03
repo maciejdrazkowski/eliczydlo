@@ -1,4 +1,4 @@
-"""Rejestr VAT sprzedaży i zakupu — zadanie
+"""Rejestr VAT sprzedaży i zakupu.
 
 `rejestr_vat` jest CZYSTYM KONSUMENTEM: czyta
 `faktura_sprzedazy`/`pozycja_faktury_sprzedazy` i

@@ -110,7 +110,7 @@ def pobierz(conn: sqlite3.Connection, nip: str) -> KontrahentCache | None:
 
 def wszyscy(conn: sqlite3.Connection) -> tuple[KontrahentCache, ...]:
     """Wszyscy kontrahenci w cache, posortowani po NIP-ie — ekran
-    Kontrahenci GUI (wiersz 5). Ten moduł
+    Kontrahenci GUI. Ten moduł
     trzyma jeden wiersz na NIP (najnowszy stan, patrz `zapisz`), więc
     to jest zarazem pełna lista i pełna historia, jaką program ma."""
     conn.row_factory = sqlite3.Row

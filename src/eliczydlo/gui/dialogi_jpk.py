@@ -67,8 +67,8 @@ class PotwierdzenieWysylkiJPKDialog(OknoPotwierdzenia):
         parent=None,
         *,
         #: `Konfiguracja.forma_prawna` podmiotu, BEZ wartości domyślnej —
-        #: ten sam powód, dla którego nie ma jej sama właściwość (decyzja
-        #): domyślnik zamieniłby tożsamość podmiotu w założenie, a
+        #: ten sam powód, dla którego nie ma jej sama właściwość:
+        #: domyślnik zamieniłby tożsamość podmiotu w założenie, a
         #: tutaj to założenie decydowałoby, czy okno pokaże tryb
         #: autoryzacji, który dla tego podmiotu nie istnieje.
         forma_prawna: str,

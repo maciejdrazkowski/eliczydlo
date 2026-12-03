@@ -260,7 +260,7 @@ class DaneFaktury:
     #: rachunku domyślnego, więc `None` na fakturze wystawionej od tej
     #: migracji wzwyż nie może się zdarzyć.
     #:
-    # Wchodzi do XML wysyłanego do KSeF od zadania 
+    # Wchodzi do XML wysyłanego do KSeF
     #: (`Fa/Platnosc/RachunekBankowy/NrRB`, `faktury.fa3.buduj_fa3`) —
     #: `Platnosc/RachunekBankowy` istniało w schemie od zawsze
     #: (`minOccurs="0"`), generator po prostu go nie emitował, więc
