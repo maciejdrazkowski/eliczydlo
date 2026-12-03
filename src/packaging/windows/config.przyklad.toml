@@ -13,3 +13,13 @@
 # Istniejący config.toml (np. przeniesiony z innego komputera razem z katalogiem
 # danych) wskazuje zmienna ELICZYDLO_CONFIG. Przycisk "Wskaż istniejący
 # config.toml" w oknie otwiera go tylko na bieżące uruchomienie.
+#
+# Okno z księgą na własnym serwerze: config podmiotu z tym samym NIP-em co na
+# serwerze i dopisaną na końcu sekcją [zdalny] z czterema kluczami, wszystkimi
+# obowiązkowymi (opis i kolejne kroki: docs/INSTALACJA-WINDOWS.md w repozytorium
+# programu, sekcja "Praca z księgą na serwerze"):
+#   ssh            ścieżka do ssh.exe, np. 'C:\Windows\System32\OpenSSH\ssh.exe'
+#   host           alias serwera z pliku %USERPROFILE%\.ssh\config
+#   polecenie      polecenie na serwerze: "eliczydlo zdalnie"
+#   katalog_kopii  katalog kopii księgi na tym komputerze (względny: od katalogu
+#                  configu)

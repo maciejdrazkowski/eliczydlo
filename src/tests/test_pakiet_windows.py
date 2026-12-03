@@ -179,6 +179,16 @@ def test_przyklad_configu_opisuje_droge_do_configu_bez_zadnej_wartosci(
         assert opcja in pomoc
 
 
+def test_przyklad_configu_opisuje_kazdy_klucz_sekcji_zdalny() -> None:
+    from eliczydlo.klienci.sesja import KLUCZE_ZDALNY
+
+    tekst = (KATALOG_PAKIETU / "config.przyklad.toml").read_text(encoding="utf-8")
+    assert "[zdalny]" in tekst
+    opisane = re.findall(r"(?m)^#   ([a-z_]+) {2,}", tekst)
+    assert tuple(opisane) == KLUCZE_ZDALNY
+    assert '"eliczydlo zdalnie"' in tekst
+
+
 def test_przyklad_configu_leci_do_katalogu_programu_nie_danych() -> None:
     wiersz = next(w for w in SKRYPT_ISS.splitlines() if "config.przyklad.toml" in w and w.startswith("Source:"))
     assert 'DestDir: "{app}"' in wiersz

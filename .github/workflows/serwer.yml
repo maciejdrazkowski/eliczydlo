@@ -4,7 +4,7 @@
 # instrukcja wymaga od serwera. Każde polecenie z bloków `bash` instrukcji występuje tu dosłownie, w osobnej
 # linii (pilnuje tego src/tests/test_deploy.py); między nimi kroki sprawdzają skutek: jednostki systemd,
 # odpowiedzi strony przez Caddy, logowanie z drugim składnikiem, zadanie kolejki, kopie zapasowe,
-# poświadczenia KSeF, sieć workera, aktualizację i odinstalowanie.
+# poświadczenia KSeF, dostęp okna przez ssh, sieć workera, aktualizację i odinstalowanie.
 #
 # Kroki z bloków `sh` instrukcji test robi po swojemu, bo nie ma domeny ani człowieka przy klawiaturze:
 #   - domena `localhost`: Caddy wystawia certyfikat z własnego lokalnego urzędu zamiast z Let's Encrypt,
@@ -13,7 +13,9 @@
 #   - edycja configu w edytorze zastąpiona przez `sed` (inny fikcyjny NIP niż we wzorze);
 #   - hasła wpisywane z potoku zamiast z klawiatury (te same polecenia, w nawiasach klamrowych);
 #   - remote `gdrive-crypt` nałożony na lokalny katalog zamiast na Google Drive;
-#   - certyfikat KSeF to samopodpisany plik bez znaczenia dla KSeF; test nie łączy się z KSeF.
+#   - certyfikat KSeF to samopodpisany plik bez znaczenia dla KSeF; test nie łączy się z KSeF;
+#   - klucz okna powstaje na runnerze (bez hasła) zamiast na komputerze z Windows, a klientem ssh jest
+#     ta sama maszyna (localhost).
 name: Instalacja serwera
 
 on:
@@ -61,7 +63,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-          # Pełna historia: serwer klonuje to repozytorium i pobiera z niego aktualizację (krok 12).
+          # Pełna historia: serwer klonuje to repozytorium i pobiera z niego aktualizację (krok 13).
           fetch-depth: 0
 
       - name: Punkt wyjścia to czysta maszyna
@@ -308,17 +310,73 @@ jobs:
           for i in $(seq 1 30); do [ -S /run/eliczydlo-sock/web.sock ] && break; sleep 1; done
           systemctl is-active eliczydlo-web.service eliczydlo-worker.service
 
-      - name: "10. Polecenia konta strony"
+      - name: "10. Okno na Windows: klucz ssh ograniczony do eliczydlo zdalnie"
+        run: |
+          # Serwer ssh na runnerze; komputer z Windows zastępuje klient ssh tej samej maszyny (localhost).
+          apt-get install -y openssh-server
+          systemctl start ssh
+          for i in $(seq 1 30); do ssh-keyscan -T 2 localhost > /dev/null && break; sleep 1; done
+          ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+          sshd -T | grep -Ei '^(permitrootlogin|acceptenv|permituserenvironment) '
+          # AcceptEnv tylko z nazwami bez znaczenia dla basha; permituserenvironment wyłączone.
+          nieznane="$(sshd -T | awk '$1 == "acceptenv" { for (i = 2; i <= NF; i++) print $i }' | grep -vxE 'LANG|LC_\*|COLORTERM|NO_COLOR' || true)"
+          [ -z "$nieznane" ]
+          sshd -T | grep -qx 'permituserenvironment no'
+          # Para kluczy jak z INSTALACJA-WINDOWS.md (bez hasła: nikt go tu nie wpisze), linia publiczna w KLUCZ_OKNA.
+          OKNO="$(mktemp -d)"
+          ssh-keygen -q -t ED25519 -N '' -C eliczydlo-okno -f "$OKNO/klucz"
+          KLUCZ_OKNA="$(cat "$OKNO/klucz.pub")"
+          install -d -m 0700 ~root/.ssh
+          printf 'restrict,command="/usr/local/bin/eliczydlo zdalnie" %s\n' "$KLUCZ_OKNA" >> ~root/.ssh/authorized_keys
+          chmod 0600 ~root/.ssh/authorized_keys
+          {
+          printf '%s\n' '{"$t":"dict","v":[["op","wersja"]]}' | eliczydlo zdalnie
+          } | tee "$OKNO/wersja-lokalnie.txt"
+          {
+          systemctl show eliczydlo-zdalne.slice -p MemoryMax -p TasksMax
+          } | tee "$OKNO/slice.txt"
+          head -n 1 "$OKNO/wersja-lokalnie.txt" | grep -q '^{"$t":"dict","v":\[\["ok",true\],\["op","wersja"\],\["wersja_programu",'
+          grep -qx 'MemoryMax=1073741824' "$OKNO/slice.txt"
+          grep -qx 'TasksMax=128' "$OKNO/slice.txt"
+          # Dodatkowe argumenty po `zdalnie`: odmowa z kodem 2, bez uruchomienia jednostki.
+          kod=0
+          eliczydlo zdalnie kpir status </dev/null || kod=$?
+          [ "$kod" -eq 2 ]
+          # Przez ssh z kluczem okna: odpowiedź na `wersja`, a inne polecenie, terminal i BASH_ENV nic nie zmieniają.
+          ZADANIE='{"$t":"dict","v":[["op","wersja"]]}'
+          SSH_OKNA=(ssh -i "$OKNO/klucz" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$OKNO/known_hosts" root@localhost)
+          printf '%s\n' "$ZADANIE" | "${SSH_OKNA[@]}" > "$OKNO/wersja-ssh.txt"
+          head -n 1 "$OKNO/wersja-ssh.txt" | grep -q '^{"$t":"dict","v":\[\["ok",true\],\["op","wersja"\],\["wersja_programu",'
+          printf '%s\n' "$ZADANIE" | "${SSH_OKNA[@]}" 'echo PRZEMYT; id' > "$OKNO/inne-polecenie.txt"
+          cmp <(head -n 1 "$OKNO/wersja-ssh.txt") <(head -n 1 "$OKNO/inne-polecenie.txt")
+          ! grep -q 'PRZEMYT\|uid=' "$OKNO/inne-polecenie.txt" || exit 1
+          printf '\n' | "${SSH_OKNA[@]}" -tt > "$OKNO/terminal.txt" 2>&1 || true
+          grep -q 'zle_zadanie' "$OKNO/terminal.txt"
+          printf '%s\n' "$ZADANIE" | "${SSH_OKNA[@]}" -o SendEnv=BASH_ENV -o SetEnv=BASH_ENV=/etc/hostname > "$OKNO/bash-env.txt" 2> "$OKNO/bash-env-bledy.txt"
+          cmp <(head -n 1 "$OKNO/wersja-ssh.txt") <(head -n 1 "$OKNO/bash-env.txt")
+          ! grep -q "$(cat /etc/hostname)" "$OKNO/bash-env-bledy.txt" || exit 1
+          kod=0
+          timeout 30 "${SSH_OKNA[@]}" -o ExitOnForwardFailure=yes -R 18080:127.0.0.1:22 -N 2> "$OKNO/przekierowanie.txt" || kod=$?
+          [ "$kod" -ne 0 ] && [ "$kod" -ne 124 ]
+          grep -q 'remote port forwarding failed' "$OKNO/przekierowanie.txt"
+          # Wycofanie: wiersz klucza znika, a następne połączenie tym kluczem jest odrzucane.
+          grep -c ' eliczydlo-okno$' ~root/.ssh/authorized_keys
+          sed -i '/ eliczydlo-okno$/d' ~root/.ssh/authorized_keys
+          ! grep -q 'eliczydlo-okno' ~root/.ssh/authorized_keys || exit 1
+          ! printf '%s\n' "$ZADANIE" | "${SSH_OKNA[@]}" || exit 1
+          rm -rf "$OKNO"
+
+      - name: "11. Polecenia konta strony"
         run: |
           eliczydlo web konto-odblokuj --login jan
           printf '%s\n%s\n' "$NOWE_HASLO_TESTU" "$NOWE_HASLO_TESTU" | eliczydlo web konto-zmien-haslo --login jan
           eliczydlo web konto-resetuj-2fa --login jan | grep -q "https://$DOMENA/logowanie/link/"
 
-      - name: "11. Kontrola sieci workera"
+      - name: "12. Kontrola sieci workera"
         run: |
           bash /usr/local/lib/eliczydlo/deploy/sprawdz_siec.sh
 
-      - name: "12. Aktualizacja"
+      - name: "13. Aktualizacja"
         run: |
           # Nowy commit w repozytorium, z którego serwer pobiera kod.
           sudo -u "$(stat -c %U "$ADRES_REPO")" git -C "$ADRES_REPO" -c user.name=Test -c user.email=test@example.org commit -q --allow-empty -m "Próba aktualizacji"
@@ -338,7 +396,7 @@ jobs:
           systemctl stop "eliczydlo-ksef-pull-$NIP.timer"
           [ "$(curl -sS -o /dev/null -w '%{http_code}' "https://$DOMENA/logowanie")" = 200 ]
 
-      - name: "13. Odinstalowanie"
+      - name: "14. Odinstalowanie"
         run: |
           bash /usr/local/src/eliczydlo/deploy/instaluj.sh odinstaluj
           rm -f /etc/caddy/sites/eliczydlo.caddy
