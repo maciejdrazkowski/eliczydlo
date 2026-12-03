@@ -53,6 +53,7 @@ znaczy co innego**, więc dostają osobne komunikaty, a nie jeden wspólny:
 from __future__ import annotations
 
 import dataclasses
+import json
 from collections.abc import Callable
 from datetime import date
 from typing import cast
@@ -112,6 +113,16 @@ _POL_SZKIC = "kreator_szkic"
 _POL_SPRAWDZ_NIP = "kreator_sprawdz_nip"
 _POL_WYSTAW = "kreator_wystaw"
 _POL_STAN_POLECENIA = "kreator_stan_polecenia"
+_POL_WPIS_WYSTAWIENIA = "kreator_wpis_wystawienia"
+
+#: Wpisy dziennika serwera, które zostawia udane wystawienie (online i offline),
+#: oraz wpis odrzucenia przez KSeF; `stan` polecenia podaje ich identyfikatory.
+_OPERACJE_WYSTAWIENIA = ("faktura_wyslana_ksef", "faktura_offline")
+_OPERACJA_ODRZUCENIA = "faktura_odrzucona_ksef"
+_ZDANIE_WYSTAWIONA_BEZ_NUMERU = (
+    "Serwer wykonał to polecenie — faktura ZOSTAŁA wystawiona. Zamknij kreator i "
+    "sprawdź ją na liście faktur sprzedaży (lista odświeży się z kopii serwera)."
+)
 
 _KOLUMNY_POZYCJI = ("Nazwa", "Ilość", "J.m.", "Cena netto", "Stawka VAT", "Zał. 15")
 _INDEKS_NAZWA, _INDEKS_ILOSC, _INDEKS_JM, _INDEKS_CENA, _INDEKS_STAWKA, _INDEKS_ZAL15 = range(6)
@@ -403,6 +414,7 @@ class KreatorFakturyDialog(QDialog):
         router.zarejestruj(_POL_SZKIC, self._blad)
         router.zarejestruj(_POL_SPRAWDZ_NIP, self._blad)
         router.zarejestruj(_POL_WYSTAW, self._blad)
+        router.zarejestruj(_POL_WPIS_WYSTAWIENIA, self._blad_odczytu_wystawienia)
         # Kreator to dialog o życiu krótszym niż aplikacja — otwierany i
         # zamykany wielokrotnie w tej samej sesji
         # (`EkranFakturySprzedazy._otworz_kreator`) z tymi samymi trzema
@@ -805,13 +817,65 @@ class KreatorFakturyDialog(QDialog):
             )
         else:
             self._przycisk_sprawdz_stan.setVisible(False)
-            self._etykieta_siec.setText(
-                "Serwer wykonał to polecenie — faktura ZOSTAŁA wystawiona. Zamknij kreator i "
-                "sprawdź ją na liście faktur sprzedaży (lista odświeży się z kopii serwera)."
-            )
             if isinstance(self._watek, WatekZdalny):
                 self._watek.odswiez_kopie()
+            wpisy = [w for w in odpowiedz.get("wpisy") or [] if isinstance(w, dict)]
+            wystawienie = next((w for w in wpisy if w.get("operacja") in _OPERACJE_WYSTAWIENIA), None)
+            if wystawienie is not None:
+                # Numer faktury leży w danych wpisu dziennika, a `stan` podaje tylko jego
+                # identyfikator. Odczyt idzie z kopii, którą kolejka odświeża tuż przed nim.
+                self._etykieta_siec.setText("Serwer wykonał to polecenie — odczytuję numer wystawionej faktury…")
+                self._kontekst.wyslij(
+                    self._watek,
+                    _POL_WPIS_WYSTAWIENIA,
+                    polecenia.pobierz_wpis_historii,
+                    int(wystawienie["id"]),
+                    opis="Odczyt wpisu dziennika o wystawieniu faktury",
+                )
+            elif any(w.get("operacja") == _OPERACJA_ODRZUCENIA for w in wpisy):
+                self._etykieta_siec.setText(
+                    "Serwer wykonał to polecenie, ale KSeF ODRZUCIŁ fakturę — faktura NIE została "
+                    "wystawiona. Powód jest w historii zdarzeń (kopia serwera odświeża się teraz)."
+                )
+            else:
+                self._etykieta_siec.setText(_ZDANIE_WYSTAWIONA_BEZ_NUMERU)
+                self.faktura_wystawiona.emit()
+
+    def _pokaz_wystawienie_z_dziennika(self, wpis: object) -> None:
+        """Wynik odczytu wpisu dziennika po `zakonczone`: numer faktury z danych wpisu
+        i zamknięcie kreatora tak jak po udanym wystawieniu."""
+        dane: dict[str, object] = {}
+        try:
+            surowe = json.loads(getattr(wpis, "dane_po", "") or "{}")
+        except json.JSONDecodeError:
+            surowe = {}
+        if isinstance(surowe, dict):
+            dane = surowe
+        numer = dane.get("numer")
+        if not numer:
+            self._etykieta_siec.setText(_ZDANIE_WYSTAWIONA_BEZ_NUMERU)
             self.faktura_wystawiona.emit()
+            return
+        self._nierozstrzygniete = None
+        QMessageBox.information(
+            self,
+            "Faktura wystawiona",
+            self._tresc_wystawienia(str(numer), str(dane.get("status") or "offline"), dane.get("nr_ksef")),
+        )
+        self.faktura_wystawiona.emit()
+        self.accept()
+
+    def _blad_odczytu_wystawienia(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        """Faktura powstała (serwer ma wpis o wystawieniu), nie udało się tylko odczytać jej numeru."""
+        self._etykieta_siec.setText(_ZDANIE_WYSTAWIONA_BEZ_NUMERU)
+        self.faktura_wystawiona.emit()
+
+    @staticmethod
+    def _tresc_wystawienia(numer: str, status: str, nr_ksef: object) -> str:
+        return (
+            f"Wystawiono fakturę {numer} — status: {status}.\n"
+            f"Numer KSeF: {nr_ksef or '(brak — tryb offline)'}"
+        )
 
     def _stan_polecenia_blad(self, token: object, wyjatek: object) -> None:
         if token != _POL_STAN_POLECENIA or self._nierozstrzygniete is None:
@@ -853,6 +917,8 @@ class KreatorFakturyDialog(QDialog):
         elif id_polecenia == _POL_WYSTAW:
             self._ustaw_zajety(False)
             self._pokaz_sukces(wynik)
+        elif id_polecenia == _POL_WPIS_WYSTAWIENIA:
+            self._pokaz_wystawienie_z_dziennika(wynik)
 
     def _pokaz_wynik_weryfikacji(self, wynik) -> None:
         # Stan 6 ścieżki pomocniczej. MUSI stać przed gałęzią
@@ -895,10 +961,7 @@ class KreatorFakturyDialog(QDialog):
 
     def _pokaz_sukces(self, wynik) -> None:
         wystawienie = wynik.wystawienie
-        tresc = (
-            f"Wystawiono fakturę {wystawienie.numer} — status: {wystawienie.status}.\n"
-            f"Numer KSeF: {wystawienie.nr_ksef or '(brak — tryb offline)'}"
-        )
+        tresc = self._tresc_wystawienia(wystawienie.numer, wystawienie.status, wystawienie.nr_ksef)
         QMessageBox.information(self, "Faktura wystawiona", tresc)
         #: `ostrzezenia_bialej_listy` jedzie w `WynikWystawienia` od
         # (usunięty stamtąd `print` — domenowa warstwa nie ma
@@ -992,6 +1055,7 @@ class KreatorFakturyDialog(QDialog):
         router.wyrejestruj(_POL_SZKIC)
         router.wyrejestruj(_POL_SPRAWDZ_NIP)
         router.wyrejestruj(_POL_WYSTAW)
+        router.wyrejestruj(_POL_WPIS_WYSTAWIENIA)
 
     def _zbierz_pozycje_bezpiecznie(self) -> tuple[PozycjaFaktury, ...]:
         try:

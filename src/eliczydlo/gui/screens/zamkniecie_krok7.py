@@ -139,6 +139,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import OknoPotwierdzenia, PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera
 from eliczydlo.gui.powloka import (
     STAN_INFORMACJA,
     Karta,
@@ -345,6 +346,10 @@ class EkranZamkniecieKrok7(QWidget):
         srodek.dodaj(self._tabela_kwot)
         srodek.dodaj(_etykieta_naglowek_sekcji("Wygenerowane artefakty"))
         srodek.dodaj(self._tabela_artefaktow)
+        # Artefakty leżą na serwerze (tryb zdalny): pobranie do katalogu podręcznego i otwarcie.
+        self._panel_artefaktow = PanelPlikowSerwera(watek, self, nazwa_rodzaju="artefakt zamknięcia")
+        self._panel_artefaktow.setObjectName("zamkniecie_krok7_artefakty_serwera")
+        srodek.dodaj(self._panel_artefaktow)
         srodek.dodaj(_etykieta_naglowek_sekcji("Suma kontrolna"))
         srodek.dodaj(self._suma_kontrolna)
 
@@ -474,6 +479,7 @@ class EkranZamkniecieKrok7(QWidget):
         self._tabela_listy.setRowCount(0)
         self._tabela_kwot.setRowCount(0)
         self._tabela_artefaktow.setRowCount(0)
+        self._panel_artefaktow.wyczysc()
         self._suma_kontrolna.setText("")
         self._karta_werdyktu.setText("")
         self._zdanie_stanu.setText("")
@@ -591,6 +597,7 @@ class EkranZamkniecieKrok7(QWidget):
                 wiersz, 2, QTableWidgetItem("Gotowy" if artefakt.gotowy else "Niedostępne")
             )
             self._tabela_artefaktow.setItem(wiersz, 3, QTableWidgetItem(artefakt.sciezka))
+        self._panel_artefaktow.ustaw_pliki([a.sciezka for a in artefakty if a.gotowy and a.sciezka])
 
     def _pokaz_werdykt(self, podsumowanie: PodsumowanieZamkniecia) -> None:
         """Karta werdyktu (prawa kolumna) plus zdanie o stanie okresu.

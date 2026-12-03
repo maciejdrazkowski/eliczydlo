@@ -32,6 +32,7 @@ from eliczydlo.gui.dialogi import pokaz_blad_domenowy
 from eliczydlo.gui.logowanie import znajdz_katalog_logow
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki
 from eliczydlo.gui.pasek_srodowiska import PasekSrodowiska, tytul_okna
+from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera
 from eliczydlo.gui.powloka import (
     NaglowekAplikacji,
     NawigacjaBoczna,
@@ -580,6 +581,14 @@ class OknoGlowne(QMainWindow):
         # własnym konstruktorze, więc przestawienie ich zmieniałoby
         # kolejność zleceń w kolejce wątku roboczego.
         self._ekran_ksiega = EkranKsiega() if kpir else None
+        # Eksport księgi zapisuje serwer (tryb zdalny): panel pobiera plik do katalogu podręcznego.
+        self._panel_eksportu_ksiegi: PanelPlikowSerwera | None = None
+        if self._ekran_ksiega is not None:
+            self._panel_eksportu_ksiegi = PanelPlikowSerwera(
+                watek, self._ekran_ksiega, nazwa_rodzaju="eksport księgi"
+            )
+            self._panel_eksportu_ksiegi.setObjectName("ksiega_eksport_serwera")
+            self._ekran_ksiega.dodaj_do_paska(self._panel_eksportu_ksiegi)
         self._ekran_zamkniecia = EkranZamkniecia(cfg, watek, stan)
         self._ekran_dokumenty = EkranDokumenty(cfg, watek)
         self._ekran_bank = EkranBank(cfg, watek)
@@ -1064,6 +1073,8 @@ class OknoGlowne(QMainWindow):
             self._ekran_ksiega.ustaw_wiersze(self._stan.rok_podatkowy, wynik)  # type: ignore[arg-type]
             self._naglowek.status.gotowe("Księga zaktualizowana.")
         elif id_polecenia == _POL_EKSPORT:
+            if self._panel_eksportu_ksiegi is not None:
+                self._panel_eksportu_ksiegi.ustaw_pliki([str(wynik)])
             QMessageBox.information(self, "Eksport zakończony", f"Zapisano: {wynik}")
             self._naglowek.status.gotowe("Eksport zakończony.")
 

@@ -9,8 +9,6 @@ pytestmark = pytest.mark.gui
 
 from datetime import UTC, datetime, timedelta
 
-import pytest
-
 from eliczydlo.gui.stan_kopii import StanKopii, napis_pigulki, opis_wieku
 
 TERAZ = datetime(2027, 3, 10, 12, 0, tzinfo=UTC)

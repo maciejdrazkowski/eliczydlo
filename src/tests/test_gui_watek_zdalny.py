@@ -18,7 +18,6 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
-import pytest
 from PySide6.QtCore import QObject, Qt, Slot
 
 from eliczydlo.core import config as core_config

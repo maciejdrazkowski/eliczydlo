@@ -60,6 +60,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.dialogi_jpk import PotwierdzenieWysylkiJPKDialog
+from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera
 from eliczydlo.gui.powloka import (
     STAN_INFORMACJA,
     Karta,
@@ -352,6 +353,11 @@ class EkranWysylkiMiesiaca(QWidget):
         grupa_zlozen = QGroupBox("Złożone poza programem (ZUS, e-Deklaracje, CEIDG)")
         uklad_zlozen = QVBoxLayout(grupa_zlozen)
         uklad_zlozen.addWidget(self._tabela_zlozen)
+        # Poświadczenie zaznaczonego wpisu leży na serwerze (tryb zdalny): pobranie i otwarcie.
+        self._panel_potwierdzenia = PanelPlikowSerwera(watek, self, nazwa_rodzaju="poświadczenie")
+        self._panel_potwierdzenia.setObjectName("wysylki_poswiadczenie_serwera")
+        uklad_zlozen.addWidget(self._panel_potwierdzenia)
+        self._tabela_zlozen.itemSelectionChanged.connect(self._selekcja_zlozenia_zmieniona)
         uklad_zlozen.addLayout(pasek_zlozen)
         self._grupa_zlozen = grupa_zlozen
 
@@ -574,6 +580,15 @@ class EkranWysylkiMiesiaca(QWidget):
             for kolumna, tekst in enumerate(komorki):
                 self._tabela_zlozen.setItem(wiersz, kolumna, QTableWidgetItem(tekst))
         self._ustaw_stan_przyciskow()
+
+    def _selekcja_zlozenia_zmieniona(self) -> None:
+        indeksy = self._tabela_zlozen.selectionModel().selectedRows()
+        sciezka = (
+            self._zlozenia[indeksy[0].row()].sciezka_potwierdzenia
+            if indeksy and indeksy[0].row() < len(self._zlozenia)
+            else None
+        )
+        self._panel_potwierdzenia.ustaw_pliki([sciezka] if sciezka else [])
 
     def _selekcja_problemu_zmieniona(self) -> None:
         indeksy = self._tabela_problemow.selectionModel().selectedRows()

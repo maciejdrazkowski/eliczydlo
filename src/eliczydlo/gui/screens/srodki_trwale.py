@@ -47,6 +47,7 @@ from eliczydlo.gui.dialogi_srodki_trwale import (
     ZbadzSkladnikDialog,
 )
 from eliczydlo.gui.model_srodki_trwale import ModelSrodkiTrwale
+from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera
 from eliczydlo.gui.powloka import (
     STAN_INFORMACJA,
     NakladkaZajetosci,
@@ -210,6 +211,10 @@ class EkranSrodkiTrwale(QWidget):
         uklad = QVBoxLayout(self)
         uklad.addWidget(self._naglowek)
         uklad.addLayout(pasek)
+        # Eksporty zapisane przez serwer (tryb zdalny): pobranie do katalogu podręcznego i otwarcie.
+        self._panel_eksportu = PanelPlikowSerwera(watek, self, nazwa_rodzaju="eksport")
+        self._panel_eksportu.setObjectName("srodki_trwale_eksport_serwera")
+        uklad.addWidget(self._panel_eksportu)
         uklad.addWidget(self._stos, 1)
 
         self._przycisk_przyjmij.clicked.connect(self._przyjmij_srodek)
@@ -323,6 +328,7 @@ class EkranSrodkiTrwale(QWidget):
             self.odswiez()
 
     def _pokaz_wynik_zbycia(self, wynik: WynikZbyciaSkladnika) -> None:
+        self._panel_eksportu.ustaw_pliki(wynik.eksport)
         QMessageBox.information(
             self,
             "Składnik zbyty",
@@ -331,6 +337,7 @@ class EkranSrodkiTrwale(QWidget):
         )
 
     def _pokaz_wynik_jpk_st(self, eksport: list[Path]) -> None:
+        self._panel_eksportu.ustaw_pliki(eksport)
         QMessageBox.information(
             self,
             "Metadane zapisane",

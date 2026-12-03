@@ -154,6 +154,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import OknoPotwierdzenia, PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera
 from eliczydlo.gui.powloka import (
     STAN_INFORMACJA,
     NakladkaZajetosci,
@@ -399,6 +400,10 @@ class EkranRozliczenieRoczne(QWidget):
         uklad = QVBoxLayout(wnetrze)
         uklad.addWidget(self._naglowek)
         uklad.addLayout(pasek_rok)
+        # Eksporty zapisane przez serwer (tryb zdalny): pobranie do katalogu podręcznego i otwarcie.
+        self._panel_eksportu = PanelPlikowSerwera(watek, self, nazwa_rodzaju="eksport")
+        self._panel_eksportu.setObjectName("rozliczenie_roczne_eksport_serwera")
+        uklad.addWidget(self._panel_eksportu)
         uklad.addLayout(korpus)
         uklad.addStretch()
 
@@ -586,6 +591,7 @@ class EkranRozliczenieRoczne(QWidget):
             self._pokaz_dane(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_ZAMKNIJ_ROK:
             self._ustaw_zajety(False)
+            self._panel_eksportu.ustaw_pliki(wynik.eksport)  # type: ignore[attr-defined]
             QMessageBox.information(
                 self,
                 "Rok zamknięty",

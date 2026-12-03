@@ -70,6 +70,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import NieprawidlowaKwotaError, formatuj_kwote, parsuj_kwote
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import OknoPotwierdzenia, PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera
 from eliczydlo.gui.polecenia import GotowoscRoku
 from eliczydlo.gui.powloka import (
     STAN_INFORMACJA,
@@ -787,6 +788,10 @@ class EkranZamkniecia(QWidget):
         uklad.addWidget(self._tabela_rok)
         uklad.addWidget(self._werdykt_rok)
         uklad.addLayout(pasek_rok)
+        # Eksporty zapisane przez serwer (tryb zdalny): pobranie do katalogu podręcznego i otwarcie.
+        self._panel_eksportu = PanelPlikowSerwera(watek, self, nazwa_rodzaju="eksport")
+        self._panel_eksportu.setObjectName("zamkniecia_eksport_serwera")
+        uklad.addWidget(self._panel_eksportu)
         uklad.addWidget(self._przycisk_odswiez)
         uklad.addStretch()
 
@@ -886,6 +891,7 @@ class EkranZamkniecia(QWidget):
             self.odswiez()
 
     def _pokaz_wynik_zamkniecia_miesiaca(self, sciezki: list[Path]) -> None:
+        self._panel_eksportu.ustaw_pliki(sciezki)
         QMessageBox.information(
             self,
             "Miesiąc zamknięty",
@@ -893,11 +899,13 @@ class EkranZamkniecia(QWidget):
         )
 
     def _pokaz_wynik_zamkniecia_roku(self, wynik: WynikZamknieciaRokuIEksportu) -> None:
+        self._panel_eksportu.ustaw_pliki(wynik.eksport)
         QMessageBox.information(
             self, "Rok zamknięty", f"Zamknięcie zapisane: rok {wynik.rok}."
         )
 
     def _pokaz_wynik_remanentu_poczatkowego(self, wynik: WynikRemanentu) -> None:
+        self._panel_eksportu.ustaw_pliki(wynik.eksport)
         QMessageBox.information(
             self,
             "Remanent zapisany",
@@ -906,6 +914,7 @@ class EkranZamkniecia(QWidget):
         )
 
     def _pokaz_wynik_remanentu_koncowego(self, wynik: WynikRemanentuKoncowego) -> None:
+        self._panel_eksportu.ustaw_pliki(wynik.eksport)
         QMessageBox.information(
             self,
             "Remanent zapisany",

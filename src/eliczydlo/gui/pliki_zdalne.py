@@ -14,18 +14,18 @@ nie musi wiedzieć, co jeszcze idzie przez ten sam wątek.
 from __future__ import annotations
 
 import itertools
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QMessageBox, QPushButton, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QMessageBox, QPushButton, QWidget
 
 from eliczydlo.gui.dialogi import pokaz_blad_domenowy
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import WatekZdalny
 
-__all__ = ["PobieraczPlikow", "PrzyciskPlikuSerwera", "otworz_plik_lokalny"]
+__all__ = ["PanelPlikowSerwera", "PobieraczPlikow", "PrzyciskPlikuSerwera", "otworz_plik_lokalny"]
 
 _LICZNIK = itertools.count(1)
 
@@ -112,3 +112,46 @@ class PrzyciskPlikuSerwera(QPushButton):
         if self._pobieracz is not None and self._sciezka is not None:
             # Plik pod tą samą ścieżką bywa zapisany od nowa (kolejny zapis tego samego okresu).
             self._pobieracz.otworz(self._sciezka, nazwa_rodzaju=self._nazwa_rodzaju, swiezo=True)
+
+
+class PanelPlikowSerwera(QWidget):
+    """Rząd przycisków „Otwórz” dla plików, które zapis serwera właśnie
+    wygenerował (eksporty, wydruki, JPK, UPO): jeden przycisk na plik,
+    pobiera go do katalogu podręcznego i otwiera programem systemu. Widoczny
+    tylko w trybie zdalnym i tylko po `ustaw_pliki`; na lokalnej bazie pliki
+    leżą na tym komputerze, komunikat ekranu podaje ich ścieżki, a panel się
+    nie pojawia."""
+
+    def __init__(self, watek: WatekBazy, rodzic: QWidget, *, nazwa_rodzaju: str) -> None:
+        super().__init__(rodzic)
+        self._pobieracz = PobieraczPlikow(watek, self) if watek.tryb_zdalny else None
+        self._nazwa_rodzaju = nazwa_rodzaju
+        self._uklad = QHBoxLayout(self)
+        self._uklad.setContentsMargins(0, 0, 0, 0)
+        self._przyciski: list[QPushButton] = []
+        self.setVisible(False)
+
+    def ustaw_pliki(self, sciezki: Iterable[str | Path]) -> None:
+        """Pliki serwera do otwarcia; pusta lista chowa panel."""
+        self.wyczysc()
+        if self._pobieracz is None:
+            return
+        for sciezka in sciezki:
+            przycisk = QPushButton(f"Otwórz {Path(str(sciezka)).name} (pobierz z serwera)", self)
+            # Plik pod tą samą ścieżką bywa zapisany od nowa (kolejny zapis tego samego okresu).
+            przycisk.clicked.connect(
+                lambda _=False, s=sciezka: self._pobieracz.otworz(
+                    s, nazwa_rodzaju=self._nazwa_rodzaju, swiezo=True
+                )
+            )
+            self._uklad.addWidget(przycisk)
+            self._przyciski.append(przycisk)
+        self.setVisible(bool(self._przyciski))
+
+    def wyczysc(self) -> None:
+        for przycisk in self._przyciski:
+            self._uklad.removeWidget(przycisk)
+            przycisk.setParent(None)
+            przycisk.deleteLater()
+        self._przyciski.clear()
+        self.setVisible(False)

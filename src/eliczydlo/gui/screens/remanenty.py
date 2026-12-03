@@ -139,6 +139,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera
 from eliczydlo.gui.powloka import (
     STAN_INFORMACJA,
     NakladkaZajetosci,
@@ -422,6 +423,10 @@ class EkranRemanenty(QWidget):
         uklad = QVBoxLayout(self)
         uklad.addWidget(self._naglowek)
         uklad.addLayout(pasek_rok)
+        # Eksport zapisany przez serwer (tryb zdalny): pobranie do katalogu podręcznego i otwarcie.
+        self._panel_eksportu = PanelPlikowSerwera(watek, self, nazwa_rodzaju="eksport remanentów")
+        self._panel_eksportu.setObjectName("remanenty_eksport_serwera")
+        uklad.addWidget(self._panel_eksportu)
         uklad.addLayout(podzial)
 
         self._wyczysc_widok()
@@ -514,6 +519,7 @@ class EkranRemanenty(QWidget):
                     "Brak remanentów w bazie — nic do wyeksportowania.",
                 )
             else:
+                self._panel_eksportu.ustaw_pliki([str(wynik)])
                 QMessageBox.information(
                     self, "Eksport zapisany", f"Zapisano plik: {wynik}"
                 )

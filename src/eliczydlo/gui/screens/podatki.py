@@ -83,6 +83,7 @@ from eliczydlo.gui.dialogi_edeklaracje import (
 )
 from eliczydlo.gui.dialogi_dra_kedu import PanelDraKedu
 from eliczydlo.gui.dialogi_pit36l_xml import PanelXmlPit36l
+from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera
 from eliczydlo.gui.powloka import (
     STAN_INFORMACJA,
     EtykietaElidowana,
@@ -665,6 +666,9 @@ class EkranPodatki(QWidget):
         pasek_edeklaracji.addStretch()
         uklad_grupy_pit36l.addLayout(pasek_edeklaracji)
         uklad_grupy_pit36l.addWidget(self._etykieta_edeklaracje)
+        self._panel_upo = PanelPlikowSerwera(watek, self, nazwa_rodzaju="UPO")
+        self._panel_upo.setObjectName("podatki_upo_serwera")
+        uklad_grupy_pit36l.addWidget(self._panel_upo)
         uklad.addWidget(grupa_pit36l)
         # --- plik XML zeznania PIT-36L (panel w osobnym module) ---
         self.panel_xml_pit36l = PanelXmlPit36l(cfg, watek, stan.rok_podatkowy)
@@ -681,6 +685,11 @@ class EkranPodatki(QWidget):
         self.panel_xml_pit36l.plik_gotowy.connect(self._plik_xml_gotowy)
         self.panel_xml_pit36l.plik_uniewazniony.connect(self._plik_xml_uniewazniony)
         self._przycisk_wyslij_xml.clicked.connect(self._wyslij_plik_xml_do_bramki)
+        # Wydruki zaliczki, PIT-36L i składki zapisuje serwer u siebie; w trybie
+        # zdalnym ten panel pobiera ostatni z nich i otwiera go z katalogu podręcznego.
+        self._panel_wydrukow = PanelPlikowSerwera(watek, self, nazwa_rodzaju="wydruk")
+        self._panel_wydrukow.setObjectName("podatki_wydruk_serwera")
+        uklad.addWidget(self._panel_wydrukow)
         uklad.addStretch()
 
         self._przycisk_przelicz.clicked.connect(self._przelicz_zaliczke)
@@ -907,6 +916,8 @@ class EkranPodatki(QWidget):
         self._wlacz_wysylke_edeklaracji(True)
         self._przycisk_edeklaracje_status.setEnabled(False)
         self._etykieta_edeklaracje.setText(NIE_JEST_ZLOZENIEM)
+        self._panel_upo.wyczysc()
+        self._panel_wydrukow.wyczysc()
         self._tabela_wplat.setRowCount(0)
         self._stos_wplat.setCurrentWidget(self._tabela_wplat)
         # Trzy tabele, trzy RÓŻNE przyczyny pustki po przełączeniu
@@ -1092,6 +1103,7 @@ class EkranPodatki(QWidget):
     def _pokaz_wynik_edeklaracji(self, wynik: WynikWyslania) -> None:
         self._wlacz_wysylke_edeklaracji(True)
         self._etykieta_edeklaracje.setText(opis_wyniku(wynik))
+        self._panel_upo.ustaw_pliki([wynik.sciezka_upo] if wynik.sciezka_upo else [])
         w_toku = not wynik.przyjete and not wynik.odrzucone
         if w_toku and self._edeklaracje_plik is not None:
             sciezka, okres = self._edeklaracje_plik
@@ -1113,6 +1125,7 @@ class EkranPodatki(QWidget):
             self._pokaz_dane_zaliczki(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_ZAPISZ_ZALICZKA:
             self._przycisk_zapisz_zaliczke.setEnabled(True)
+            self._panel_wydrukow.ustaw_pliki([str(wynik)])
             QMessageBox.information(self, "Zapisano", f"Wydruk zaliczki zapisany: {wynik}")
         elif id_polecenia == _POL_PIT36L:
             self._przycisk_pit36l.setEnabled(True)
@@ -1120,6 +1133,7 @@ class EkranPodatki(QWidget):
             self._pokaz_dane_pit36l(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_ZAPISZ_PIT36L:
             self._przycisk_zapisz_pit36l.setEnabled(True)
+            self._panel_wydrukow.ustaw_pliki([str(wynik)])
             QMessageBox.information(self, "Zapisano", f"Wydruk PIT-36L zapisany: {wynik}")
         elif id_polecenia == _POL_WPLATY_LISTA:
             self._przycisk_odswiez_wplaty.setEnabled(True)
@@ -1148,6 +1162,7 @@ class EkranPodatki(QWidget):
             self._pokaz_zrodla_regul(wynik)
         elif id_polecenia == _POL_ZAPISZ_SKLADKA:
             self._przycisk_zapisz_skladke.setEnabled(True)
+            self._panel_wydrukow.ustaw_pliki([str(wynik)])
             QMessageBox.information(self, "Zapisano", f"Podsumowanie składki zapisane: {wynik}")
         elif id_polecenia in (_POL_EDEKLARACJE_WYSLIJ, _POL_EDEKLARACJE_STATUS):
             self._pokaz_wynik_edeklaracji(wynik)  # type: ignore[arg-type]

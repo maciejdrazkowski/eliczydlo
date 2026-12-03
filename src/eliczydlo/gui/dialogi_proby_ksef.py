@@ -101,6 +101,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia, powloka
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.uslugi.ksef import WynikRozstrzygnieciaProby
@@ -314,6 +315,10 @@ class PrzerwaneWysylkiDialog(QDialog):
         uklad.addWidget(self._tabela)
         uklad.addWidget(self._etykieta_siec)
         uklad.addWidget(self._etykieta_status)
+        # PDF odświeżony na serwerze (tryb zdalny): pobranie do katalogu podręcznego i otwarcie.
+        self._panel_pdf = PanelPlikowSerwera(watek, self, nazwa_rodzaju="PDF")
+        self._panel_pdf.setObjectName("proby_ksef_pdf_serwera")
+        uklad.addWidget(self._panel_pdf)
         uklad.addLayout(pasek)
 
         self._tabela.itemSelectionChanged.connect(self._selekcja_zmieniona)
@@ -454,8 +459,13 @@ class PrzerwaneWysylkiDialog(QDialog):
             return f"\n\nUWAGA — PDF NIE ZOSTAŁ ODŚWIEŻONY:\n{w.powod_odmowy}"
         return ""
 
+    def _ustaw_pdf_serwera(self, wynik: WynikRozstrzygnieciaProby) -> None:
+        w = wynik.wizualizacja
+        self._panel_pdf.ustaw_pliki([w.sciezka] if w.zapisano and w.sciezka else [])
+
     def _pokaz_wynik_zapytania(self, wynik: WynikRozstrzygnieciaProby) -> None:
         r = wynik.rozstrzygniecie
+        self._ustaw_pdf_serwera(wynik)
         #: bliźniak /, ten sam mechanizm — `ostrzezenia_bezpieczenstwa`
         # jedzie w `WynikRozstrzygniecia` od (usunięty stamtąd `print` w
         # `core/sekrety.py`), a CLI je już wypisuje
@@ -525,6 +535,7 @@ class PrzerwaneWysylkiDialog(QDialog):
 
     def _pokaz_wynik_zapisu_recznego(self, wynik: WynikRozstrzygnieciaProby) -> None:
         r = wynik.rozstrzygniecie
+        self._ustaw_pdf_serwera(wynik)
         tresc = (
             f"Zapisano ręczne rozstrzygnięcie próby (faktura {r.numer}): "
             + ("faktura JEST w KSeF." if r.wynik == "doszla" else "faktury NIE MA w KSeF.")

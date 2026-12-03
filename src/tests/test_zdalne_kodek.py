@@ -86,7 +86,11 @@ WYNIKI_ODCZYTOW_LOKALNYCH = {"eliczydlo.jpk.uzgodnienie.RaportUzgodnienia"}
 
 #: Wyjątki zdefiniowane w oknie (Qt): powstają w oknie, nie przychodzą łączem,
 #: a kodek nie może ich importować.
-WYJATKI_OKNA = {"eliczydlo.gui.przelaczanie.PrzelaczenieError"}
+WYJATKI_OKNA = {
+    "eliczydlo.gui.przelaczanie.PrzelaczenieError",
+    # Powstaje w kliencie przy zerwanym po wysyłce połączeniu, serwer go nie zwraca.
+    "eliczydlo.klienci.zdalny_klient.WynikNierozstrzygniety",
+}
 
 
 # ---------------------------------------------------------------------------
@@ -330,6 +334,8 @@ def _wyjatki_isinstance_okna() -> dict[str, type]:
             continue
         klasa = _rozwiaz(nazwa)
         if isinstance(klasa, type) and issubclass(klasa, BaseException):
+            if klasa is BaseException:
+                continue  # zawężenie typu w `assert isinstance(...)`, nie rozstrzygnięcie ekranu
             if klasa.__module__.startswith("eliczydlo.gui"):
                 continue  # powstaje lokalnie w oknie, nie przychodzi z serwera
             wynik[kodek.nazwa_typu(klasa)] = klasa

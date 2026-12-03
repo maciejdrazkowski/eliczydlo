@@ -29,6 +29,11 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
+import pytest
+
+# Pomocnik testów okna: ładuje się tylko z nich, a bez PySide6 ma je pominąć.
+pytest.importorskip("PySide6", reason="pomocnik testów GUI wymaga PySide6 (extras `gui`)")
+
 from eliczydlo import __version__
 from eliczydlo.core import config as core_config
 from eliczydlo.core.config import Konfiguracja
@@ -238,9 +243,22 @@ class UdawaneLacze:
         """Stan polecenia jak `KlientZdalny.stan`."""
         self._wymagaj_sieci()
         self.zapytania_o_stan.append(command_id)
+        conn = self._otworz_serwer()
+        try:
+            # Te same kolumny co operacja `stan` wykonawcy: identyfikatory wpisów, bez danych.
+            wpisy = [
+                dict(zip(("id", "ts", "operacja", "encja", "encja_id", "source", "reason"), tuple(w), strict=True))
+                for w in conn.execute(
+                    "SELECT id, ts, operacja, encja, encja_id, source, reason FROM dziennik_zdarzen "
+                    "WHERE command_id = ? ORDER BY id",
+                    (command_id,),
+                ).fetchall()
+            ]
+        finally:
+            conn.close()
         if self.stan_wymuszony is not None:
-            return {"stan": self.stan_wymuszony, "wpisy": []}
-        return {"stan": "zakonczone" if command_id in self.wykonane_polecenia else "brak", "wpisy": []}
+            return {"stan": self.stan_wymuszony, "wpisy": wpisy}
+        return {"stan": "zakonczone" if command_id in self.wykonane_polecenia else "brak", "wpisy": wpisy}
 
     def pobierz_plik(self, podmiot: str, sciezka_serwera: str, katalog: Path) -> Path:
         """Operacja `plik`: bajty pliku z katalogów danych podmiotu do `katalog`."""
