@@ -65,15 +65,12 @@ OKRES_PRZYKLADOWY = "2026-10"
 
 def podmien_wymagane(tresc: str, wzorzec: str, zamiennik: str, *, opis: str) -> str:
     """`str.replace`, ale GŁOŚNO pada, gdy `wzorzec` nie występuje w
-    `tresc` —. Zwykły `.replace` na nieznalezionym wzorcu
-    cicho zwraca tekst BEZ ZMIAN: podmiana, która nie może się nie udać,
-    nie może też ostrzec, że przestała działać. Dokładnie to pozwoliło
-    starej ścieżce `xsd = "src/tests/xsd"` przetrwać tu niezauważoną aż
-    do zadania, które przestawiło prawdziwy `config.toml` na nową
-    ścieżkę i uczyniło ten wzorzec martwym — piaskownica dostawałaby
-    ścieżkę do nieistniejącego katalogu, a skrypt nie miałby jak o tym
-    powiedzieć. Wołający ma dostać wyjątek W MIEJSCU podmiany, nie
-    tajemniczy błąd dwa kroki dalej, w GUI czytającym zepsuty config."""
+    `tresc`. Zwykły `.replace` na nieznalezionym wzorcu cicho zwraca tekst
+    BEZ ZMIAN: po zmianie przykładowego `config.toml` podmiana przestałaby
+    działać bez ostrzeżenia, a piaskownica dostałaby na przykład ścieżkę do
+    nieistniejącego katalogu. Wołający ma dostać wyjątek W MIEJSCU
+    podmiany, nie tajemniczy błąd dwa kroki dalej, w GUI czytającym
+    zepsuty config."""
     if wzorzec not in tresc:
         raise RuntimeError(
             f"Przygotowanie piaskownicy: nie znaleziono w config.toml "

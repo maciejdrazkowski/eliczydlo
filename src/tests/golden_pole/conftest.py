@@ -89,7 +89,8 @@ def baza(tmp_path: Path) -> Generator[sqlite3.Connection, None, None]:
     """Świeżo zmigrowana baza z zapisanym podmiotem i okresem ubezpieczenia
     właściciela z kodem 05 10: warstwa usług odmawia pracy na bazie bez
     podmiotu, a zaliczka i składka bez potwierdzonego zbiegu tytułów. Księga
-    jest pusta, jak na serwerze produkcyjnym przed pierwszą fakturą."""
+    jest pusta: stan firmy przed pierwszym zapisem, który każdy test buduje
+    sam."""
     conn = db.polacz(tmp_path / "eliczydlo.db")
     db.migruj(conn)
     oznacz_podmiot(conn, nip=NIP_FIRMY, nazwa=NAZWA_FIRMY)

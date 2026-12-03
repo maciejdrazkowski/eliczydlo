@@ -1,18 +1,17 @@
-"""Golden z pola: terminy z tabeli zaległości.
+"""Golden z pola: terminy z listy zaległości.
 
-Skąd przypadek: przykładowa firma po starcie działalności. Tabela
-„Terminy, które minęły” podaje terminy DRA i składki zdrowotnej za lipiec,
-sierpień i wrzesień 2026 (20.08, 21.09 i 20.10.2026), termin JPK_V7M za
-wrzesień i zaliczek PIT-36L za te trzy miesiące. Sekcja
-„Najbliższe terminy” podaje 20.11.2026 (DRA, składka i zaliczka za
-październik) oraz 25.11.2026 (JPK_V7M za październik). Firma w scenariuszu jest
-czynnym podatnikiem VAT (dana scenariusza).
+Scenariusz: firma po starcie działalności, czynny podatnik VAT od
+września 2026. Pod koniec października po terminie są DRA i składka
+zdrowotna za lipiec, sierpień i wrzesień 2026 (20.08, 21.09 i 20.10),
+zaliczki PIT-36L za te trzy miesiące i JPK_V7M za wrzesień (26.10).
+Najbliższe terminy to 20.11 (DRA, składka i zaliczka za październik)
+oraz 25.11 (JPK_V7M za październik).
 
 Dlaczego oczekiwany wynik jest poprawny: dni ustawowe wynikają z przepisów
 (DRA i zaliczka do 20., JPK_V7 i VAT do 25. dnia następnego miesiąca), a
 przesunięcia z kalendarza 2026: 20.09.2026 i 25.10.2026 to niedziele, więc
-termin przypada w poniedziałek. Pozostałe
-dni to dni robocze i termin się nie przesuwa.
+termin przypada w poniedziałek. Pozostałe dni to dni robocze i termin się
+nie przesuwa.
 """
 
 from __future__ import annotations
@@ -23,7 +22,7 @@ import pytest
 
 from eliczydlo.terminarz import model as terminarz
 
-#: `(dzień ustawowy, dzień efektywny)` z notatki: dwa przesunięcia po
+#: `(dzień ustawowy, dzień efektywny)`: dwa przesunięcia po
 #: niedzieli i cztery terminy bez przesunięcia.
 _TERMINY = (
     (date(2026, 8, 20), date(2026, 8, 20)),

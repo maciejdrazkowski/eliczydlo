@@ -1,21 +1,22 @@
 """Golden z pola: pierwsze miesiące działalności bez przychodu (lipiec do
 wrzesień 2026) w danych do DRA, zaliczce PIT i Skrzynce zaległości.
 
-Skąd przypadek: przykładowa firma po starcie działalności. KPiR 2026: lipiec przychód 0,
-koszty 0; sierpień i wrzesień bez wpisów; ewidencja wpłat pusta; profil
-podatkowy pusty. Tabela „Terminy, które minęły” podaje składkę zdrowotną
-432,54 zł za każdy z trzech miesięcy (wrzesień: podstawa to dochód sierpnia
-= 0), sumę 1 297,62 zł i zaliczkę PIT-36L 0 zł.
+Scenariusz: firma w pierwszych miesiącach działalności, właściciel
+z okresem ubezpieczenia 05 10 (fikstura `baza`). KPiR 2026: lipiec
+przychód 0, koszty 0; sierpień i wrzesień bez wpisów; ewidencja wpłat
+pusta; profil podatkowy pusty. Oczekiwane: składka zdrowotna 432,54 zł za
+każdy z trzech miesięcy (wrzesień: podstawa to dochód sierpnia = 0), suma
+1 297,62 zł i zaliczka PIT-36L 0 zł; Skrzynka zaległości pod koniec
+października pokazuje trzy niezapłacone składki i trzy niezłożone DRA.
 
 Dlaczego oczekiwany wynik jest poprawny: przy zerowym dochodzie składka
 jest minimum ustawowym. Kwota 432,54 zł to 9% z 4 806,00 zł i pochodzi z
-komunikatu ZUS na 2026 r., zacytowanego w `podatki/stawki_2026.py`
-(sprawdzone u źródła); potwierdza, że lipiec i
-sierpień 2026 nie miały sprzedaży, więc obie reguły liczenia dają minimum.
-Podstawą składki za dany miesiąc jest dochód miesiąca poprzedzającego
-(art. 81 ust. 2c), a pierwszy miesiąc działalności liczy się z minimum, bo
-poprzednika nie ma w księdze. Zaliczka to 19% dochodu (podatek liniowy), więc
-przy zerowym dochodzie wynosi 0.
+komunikatu ZUS na 2026 r., zacytowanego w `podatki/stawki_2026.py`. Lipiec
+i sierpień 2026 nie mają sprzedaży, więc obie reguły liczenia dają
+minimum. Podstawą składki za dany miesiąc jest dochód miesiąca
+poprzedzającego (art. 81 ust. 2c), a pierwszy miesiąc działalności liczy
+się z minimum, bo poprzednika nie ma w księdze. Zaliczka to 19% dochodu
+(podatek liniowy), więc przy zerowym dochodzie wynosi 0.
 """
 
 from __future__ import annotations
@@ -29,7 +30,7 @@ from eliczydlo.podatki import deklaracja
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from tests.golden_pole.przypadki_pola import MIESIAC_STARTU
 
-#: `(miesiąc, miesiąc podstawy składki)` trzech zaległych składek z pola.
+#: `(miesiąc, miesiąc podstawy składki)` trzech zaległych składek scenariusza.
 _MIESIACE = (("2026-07", "2026-06"), ("2026-08", "2026-07"), ("2026-09", "2026-08"))
 
 _ZERO = Decimal("0")
