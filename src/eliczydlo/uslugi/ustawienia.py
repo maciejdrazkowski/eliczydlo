@@ -3,8 +3,8 @@ zmiany dla ekranu „Centrum systemu > Ustawienia firmy".
 
 ## Dlaczego `zapisz_dane_firmy` NIE zapisuje `config.toml`
 
-Kontrakt („Uwaga o kierunku zapisu") wskazuje wprost istniejący precedens
-tego repo: `core.sekrety.zaszyfruj_haslo_p12` CELOWO nie zapisuje
+Jest na to istniejący precedens w tym repo:
+`core.sekrety.zaszyfruj_haslo_p12` CELOWO nie zapisuje
 `secrets.toml` — plik należy do właściciela, bywa edytowany ręcznie i
 zawiera kilkadziesiąt linii komentarzy będących dokumentacją decyzji;
 nadpisanie go automatycznie znaczyłoby, że awaria w połowie zapisu kasuje
@@ -116,8 +116,8 @@ def dane_firmy(cfg: Konfiguracja) -> DaneFirmy:
 
 @dataclass(frozen=True)
 class ZmianaUstawienia:
-    """Jedna zmiana z panelu „Niezapisane zmiany" (kontrakt, „Model
-    widoku") — `klucz` w notacji `sekcja.pole` (np. `"firma.nazwa"`,
+    """Jedna zmiana z panelu „Niezapisane zmiany" — `klucz` w notacji
+    `sekcja.pole` (np. `"firma.nazwa"`,
     `"dzialalnosc.status_vat"`), zgodnej z układem sekcji `config.toml`."""
 
     klucz: str
@@ -128,7 +128,7 @@ class ZmianaUstawienia:
 
 @dataclass(frozen=True)
 class WynikZapisu:
-    """Wynik `zapisz_dane_firmy` — kontrakt, „Model widoku". Program
+    """Wynik `zapisz_dane_firmy`. Program
     NIGDY nie zapisuje `config.toml` sam (patrz docstring modułu), więc
     `do_recznego_wklejenia` jest zawsze wypełnione, a plik na
     `sciezka_pliku` zostaje nietknięty."""
@@ -201,10 +201,9 @@ def zapisz_dane_firmy(
     kontekst: Kontekst,
     obowiazuje_od_tekst: str,
 ) -> WynikZapisu:
-    """`Zapisz zmiany` —, „Akcje". Odmawia, gdy
-    `obowiazuje_od_tekst` wypada w zamkniętym miesiącu (kontrakt,
-    dziewięć stanów, stan 8: „musi być odmówiona z podaniem miesiąca, nie
-    przemilczana"). NIE zapisuje `config.toml` (patrz docstring modułu) —
+    """`Zapisz zmiany`. Odmawia, gdy `obowiazuje_od_tekst` wypada w
+    zamkniętym miesiącu (stan 8 ekranu: odmowa z podaniem miesiąca, nie
+    przemilczenie). NIE zapisuje `config.toml` (patrz docstring modułu) —
     mutuje wyłącznie `dziennik_zdarzen`, żeby żądanie zmiany zostało
     w audycie, nawet gdy plik trzeba wkleić ręcznie."""
     _sprawdz_zmiany_do_wklejenia(zmiany)

@@ -1,12 +1,11 @@
-"""Test — `podatki.urzedy` był
-zbudowany, przetestowany i NIEWOŁANY, dokładnie ten sam kształt defektu
-co tego samego dnia (`nierozstrzygniete_duplikaty_okresu` miała
-komplet testów i żadnego wołającego). Zadanie „płatności nie mają
-odbiorcy" nie jest zamknięte, dopóki `platnosci_miesiaca` faktycznie
-pokazuje odbiorcę — więc DOWÓD IDZIE OD STRONY `platnosci_miesiaca`,
+"""Test — `podatki.urzedy` ma sens tylko wtedy, gdy ktoś go woła
+(ten sam kształt defektu co `nierozstrzygniete_duplikaty_okresu` z
+kompletem testów i bez wołającego). Płatności mają odbiorcę dopiero
+wtedy, gdy `platnosci_miesiaca` faktycznie go pokazuje — więc DOWÓD
+IDZIE OD STRONY `platnosci_miesiaca`,
 NIE OD STRONY `urzedy.znajdz` (ta ma już własne testy w
 `tests/test_podatki_urzedy.py` — powtarzanie ich tutaj nie chroniłoby
-przed niczym, dokładnie jak nauka z mówi).
+przed niczym).
 
 Trzy stany `cfg.kod_urzedu_skarbowego`, nie dwa:
 

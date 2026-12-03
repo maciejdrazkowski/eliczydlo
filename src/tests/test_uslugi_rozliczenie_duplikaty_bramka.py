@@ -4,8 +4,8 @@ czytała `uslugi.dokumenty.mozliwe_duplikaty_okresu` zamiast
 ostrzega docstring tej drugiej funkcji wprost (`uslugi/dokumenty.py`,
 `nierozstrzygniete_duplikaty_okresu`: „Ta funkcja, nie `mozliwe_
 duplikaty_okresu`, jest tym, co ma czytać bramka zamknięcia miesiąca —
-inaczej rozstrzygnięcie z zadania nigdy nie zdejmie blokady, którą
-miało zdjąć"). Skutek: właściciel klika „To różne dokumenty"
+inaczej rozstrzygnięcie nigdy nie zdejmie blokady, którą
+miało zdjąć"). Skutek: użytkownik klika „To różne dokumenty"
 (`uslugi.dokumenty.oznacz_nie_duplikat`), para znika z listy w
 dzienniku, a bramka `stan_miesiaca`/`waliduj_gotowosc_miesiaca` dalej ją
 pokazuje jako blokadę — bo `mozliwe_duplikaty_okresu` nie wie nic o
@@ -13,9 +13,8 @@ rozstrzygnięciach, zwraca WSZYSTKICH kandydatów zawsze (to jest jej
 świadomy, udokumentowany kontrakt — dla ekranu „Kontrola", kafla
 „Duplikaty", który celowo chce widzieć też już obejrzane pary).
 
-Nauka, która powtarza się w tej sesji po raz drugi (ta sama
-kolejność wywołania, inna funkcja, ten sam skutek — droga, którą program
-sam wskazuje, donikąd nie prowadzi): FUNKCJA ZBUDOWANA POD KONKRETNEGO
+Zasada (droga, którą program sam wskazuje, nie może donikąd
+prowadzić): FUNKCJA ZBUDOWANA POD KONKRETNEGO
 ODBIORCĘ WYMAGA TESTU OD STRONY TEGO ODBIORCY, NIE OD STRONY WŁASNEGO
 KONTRAKTU. `nierozstrzygniete_duplikaty_okresu` miała komplet testów na
 poziomie `uslugi.dokumenty` (`tests/test_uslugi_dokumenty_duplikaty.py`)
@@ -24,7 +23,7 @@ które miało jej faktycznie użyć — bramki. Docstring przewidział ten
 dokładny błąd co do słowa, zanim się zdarzył, i to nie wystarczyło: opis
 nie chroni przed niczym, dopóki nie ma testu na poziomie odbiorcy.
 
-Dwa osobne testy, nie jeden złożony (— sklejone w
+Dwa osobne testy, nie jeden złożony (sklejone w
 jeden test, pierwsza asercja przesłania drugą i nie wiadomo, czy druga
 w ogóle działa): pierwszy dowodzi, że bramka BLOKUJE nierozstrzygnięty
 duplikat — to prawda niezależnie od tego, którą z dwóch funkcji bramka
@@ -127,8 +126,8 @@ def test_bramka_blokuje_nierozstrzygniety_duplikat(conn):
 
 
 def test_rozstrzygniecie_pary_faktycznie_zdejmuje_blokade_bramki(conn):
-    """To jest: `oznacz_nie_duplikat` (przycisk „To różne dokumenty",
-    ) MUSI zdjąć blokadę, którą sam sygnał wywołał — inaczej
+    """To jest: `oznacz_nie_duplikat` (przycisk „To różne dokumenty")
+    MUSI zdjąć blokadę, którą sam sygnał wywołał — inaczej
     mechanizm rozstrzygania jest zbudowany, przetestowany na własnym
     poziomie i bezużyteczny dla jedynego odbiorcy, dla którego powstał.
 

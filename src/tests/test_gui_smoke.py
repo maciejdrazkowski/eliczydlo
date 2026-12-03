@@ -128,7 +128,7 @@ def test_skrzynka_i_historia_sa_wpiete_w_nawigacje_pod_swoimi_kluczami(
     takiej, która Skrzynki i Historii w ogóle nie dotyczy. Ten test
     pilnuje czego innego: że pod kluczem `skrzynka` stoi
     `EkranSkrzynka`, pod `historia` — `EkranHistoria`, i że obie stoją
-    tam, gdzie rysuje je makieta (Skrzynka zaraz po Pulpicie, Historia
+    tam, gdzie powinny (Skrzynka zaraz po Pulpicie, Historia
     na końcu listy górnej, przed przypiętym na dole `Centrum systemu`).
 
     MUTACJA-DOWOD: podmiana klucza liścia w

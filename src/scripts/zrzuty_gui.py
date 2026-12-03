@@ -203,8 +203,8 @@ from eliczydlo.gui.stan_aplikacji import StanAplikacji  # noqa: E402
 from eliczydlo.gui.watek_bazy import WatekBazy  # noqa: E402
 from eliczydlo.kpir import srodki_trwale as kpir_srodki  # noqa: E402
 
-# `scripts/` celowo NIE jest pakietem (patrz `tests/test_scripts_sprawdz_
-# makiety.py`, ten sam komentarz) — import względny bez kropki, rozwiązany
+# `scripts/` celowo NIE jest pakietem (to luźne narzędzia uruchamiane
+# wprost) — import względny bez kropki, rozwiązany
 # przez `sys.path[0]`, który CPython stawia na katalogu URUCHAMIANEGO
 # skryptu. Wydzielone tu, a nie wpisane wprost w ten plik, żeby dało się
 # to przetestować bez importowania CAŁEGO `zrzuty_gui.py` (patrz docstring
@@ -242,7 +242,7 @@ def _wylacz_modale() -> None:
     QMessageBox.question = _cichy("pytanie")  # type: ignore[method-assign]
 
 app = QApplication(sys.argv)
-# Faza 0 (stan 3, `_stan3_pusty`) zamyka `okno_pusty` PRZED utworzeniem okna
+# Bieg pustej bazy (stan 3, `_stan3_pusty`) zamyka `okno_pusty` PRZED utworzeniem okna
 # głównego — w tej chwili jest ono jedynym oknem najwyższego poziomu, więc
 # domyślne `quitOnLastWindowClosed=True` ubiłoby `app.exec` W TYM
 # MIEJSCU, zanim główny `watek.gotowy` zdążyłby cokolwiek uruchomić (cichy
@@ -413,9 +413,8 @@ def _stany_powloki(okno) -> None:
 
 
 def _stan1_zajetosc(okno) -> None:
-    """Stan 1 (ładowanie/zajętość), `32_kontrakty-
-    ekranow.md` rozdz. 10: „stany 1, 4 i 7 wychodzą z manipulacji samym
-    widokiem" — wołane wprost na już utworzonym ekranie, BEZ czekania na
+    """Stan 1 (ładowanie/zajętość) — stany 1, 4 i 7 wychodzą z manipulacji
+    samym widokiem: wołane wprost na już utworzonym ekranie, BEZ czekania na
     odpowiedź wątku bazy, bo to jest dokładnie ta chwila: zlecenie w
     kolejce, wynik jeszcze nie wrócił. Trzy ekrany o różnym układzie
     kontrolek (jedna sekcja, tabela z przyciskiem akcji, wieloczęściowy
@@ -699,9 +698,8 @@ def _dialogi() -> None:
 
 
 def _stan3_pusty() -> None:
-    """Faza 0 — stan 3 (pusty pierwotny), `32_kontrakty-
-    ekranow.md` rozdz. 10: „najtańszy ze wszystkich — to bieg BEZ
-    wywołania `_zasiej`... powinien być pierwszy". Osobny plik bazy
+    """Bieg pustej bazy — stan 3 (pusty pierwotny): najtańszy ze wszystkich,
+    bo to bieg BEZ wywołania `_zasiej`, więc idzie pierwszy. Osobny plik bazy
     (`eliczydlo-pusta.db`, `_zrzuty_stany.utworz_baze_pusta`), osobny
     wątek i osobne okno od głównego biegu (stan 2) — inaczej ta sama
     nawigacja pokazywałaby dwa różne stany pod tym samym
@@ -759,7 +757,7 @@ def _zrzuty_stan3() -> None:
         bezpieczna = nazwa.lower().replace(" ", "-").translate(_BEZ_OGONKOW)
         _zrzut(okno_pusty, f"ekran-{numer:02d}-{bezpieczna}--stan-3-pusty")
 
-    # Sprzątanie fazy 0 PRZED startem głównego wątku — patrz docstring
+    # Sprzątanie biegu pustej bazy PRZED startem głównego wątku — patrz docstring
     # `_stan3_pusty`, nie dwa wątki bazy naraz.
     okno_pusty.close()
     watek_pusty.zatrzymaj()

@@ -1,12 +1,13 @@
-"""Wątek roboczy — jedyny właściciel połączenia z bazą (
-: "jeden wątek roboczy jest właścicielem połączenia,
-wątek interfejsu nie dotyka jej nigdy"). Kolejka poleceń wchodzi
+"""Wątek roboczy — jedyny właściciel połączenia z bazą.
+
+Jeden wątek roboczy jest właścicielem połączenia, wątek interfejsu nie
+dotyka bazy nigdy. Kolejka poleceń wchodzi
 (`wykonaj`), sygnały z wynikami wychodzą (`wynik_gotowy`, `blad`).
 
 Nawet OTWARCIE i MIGRACJA bazy dzieją się w tym wątku (`run`), nie w
 konstruktorze wywoływanym z wątku interfejsu — inaczej wątek UI i tak
 dotknąłby bazy przy starcie. Startowa awaria (`db.migruj` rzuca
-wyjątek —: "Uszkodzona lub nieobecna baza przy
+wyjątek: "Uszkodzona lub nieobecna baza przy
 starcie") sygnalizowana osobnym sygnałem `blad_startu`, PRZED
 `gotowy` — `gui.aplikacja` łapie to i pokazuje ekran awaryjny zamiast
 głównego okna.

@@ -158,8 +158,8 @@ def test_tokeny_niepuste_i_zawiera_znane_nazwy():
         # Awatar (`QToolButton[rola="awatar"]`) — dopisany razem
         # z podniesieniem średnicy z 36 na 42 px.
         ("PROMIEN_AWATARA", "SREDNICA_AWATARA", "awatar nie będzie kołem"),
-        # Pigułka. Arkusz makiet rysuje ją jako `border-radius: 999px`,
-        # czyli kształt „stadionu"; w QSS taki skrót nie istnieje i jedynym
+        # Pigułka ma kształt „stadionu" (w CSS `border-radius: 999px`);
+        # w QSS taki skrót nie istnieje i jedynym
         # sposobem na stadion jest promień równy POŁOWIE wysokości. Do
         # Wcześniej `PROMIEN_PIGULKI` był stałą 10 px na prostokącie o
         # nieustalonej wysokości — kształt zależał wtedy od długości napisu.

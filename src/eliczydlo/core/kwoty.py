@@ -32,8 +32,7 @@ class NieprawidlowaKwotaError(ValueError):
     """Napis podany przez użytkownika nie jest poprawną kwotą.
 
     Komunikat jest pisany pod odbiorcę w oknie/terminalu (co jest nie
-    tak z WPISANĄ WARTOŚCIĄ), nie pod programistę wołającego tę funkcję
-    —, przegląd komunikatów wyjątków domenowych."""
+    tak z WPISANĄ WARTOŚCIĄ), nie pod programistę wołającego tę funkcję."""
 
 
 def parsuj_kwote(tekst: str) -> Decimal:
@@ -88,8 +87,7 @@ def parsuj_procent(tekst: str) -> Decimal:
     przedziale (0, 1], nie liczby procentowej) i proporcji odliczenia
     VAT (`rejestr_vat.model.zasilanie_zakup` wymaga ułamka w (0, 1)).
 
-    Ten sam wzorzec granicy cienkiego klienta co `parsuj_kwote` (,
-   ): GUI podaje napis wpisany przez użytkownika i
+    Ten sam wzorzec granicy cienkiego klienta co `parsuj_kwote`: GUI podaje napis wpisany przez użytkownika i
     dostaje z powrotem gotowy `Decimal` — dzielenie przez 100 jest
     konwersją jednostki (procent -> ułamek), nie regułą księgową, więc
     mieszka tutaj, po tej samej stronie granicy co `parsuj_kwote`."""

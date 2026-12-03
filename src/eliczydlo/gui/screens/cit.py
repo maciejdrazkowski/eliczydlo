@@ -42,16 +42,15 @@ podatkowy CIT-8 za właściciela. Wzorzec ten sam, co
 Spółka bez kartoteki (`cit profil ustal`) miała w tym ekranie jedyną
 drogę „kliknij i przeczytaj wyjątek". Zakładka „Zaliczka" wyszarza obie
 akcje i pisze to samo zdanie z dosłownym poleceniem naprawczym, co
-zakładka „Profil" —. Dialog „Ustal kartotekę" w
-oknie (czyli MUTACJA kartoteki z GUI) jest osobną funkcją i pytaniem do
-właściciela, nie częścią tej poprawki.
+zakładka „Profil". Okno nie ma dialogu „Ustal kartotekę": mutacja
+kartoteki z GUI byłaby osobną funkcją.
 
 ## CIT-8 jako plik jest poza zakresem
 
 Zakładka „Zaliczka" pokazuje zestawienie roczne (dane do CIT-8) na
 ekranie, ale NIE MA przycisku eksportu do pliku — wydruk
 
-zostaje wyłącznie w CLI (`cit roczne --wydruk`) w tej paczce. Ekran
+jest wyłącznie w CLI (`cit roczne --wydruk`). Ekran
 mówi to wprost pod tytułem zakładki, zamiast przemilczeć."""
 
 from __future__ import annotations

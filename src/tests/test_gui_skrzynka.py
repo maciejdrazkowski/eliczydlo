@@ -246,10 +246,10 @@ def test_kolumna_zadanie_ma_priorytet_szerokosci_w_realnym_oknie(
     ROZSTRZYGAJĄCĄ (30.04.2026 vs 30.04.2027 to inny obowiązek), więc
     dostaje własną asercję, mierzoną `QFontMetrics` NA REALNYM foncie i
     arkuszu (`app.setStyleSheet(styl.arkusz)` PRZED pomiarem, jak w
-    produkcji — bez tego metryki liczą się z domyślnego fontu Qt). W
-     `conftest.py` nie miał jeszcze `QT_QPA_FONTDIR`, więc ten sam
+    produkcji — bez tego metryki liczą się z domyślnego fontu Qt). Bez
+    `QT_QPA_FONTDIR` w `conftest.py` ten sam
     pomiar wychodził 130 px (font zapasowy Qt, KAŻDY znak = `pixelSize`)
-    zamiast realnych ~60 px — (fundament) dodało
+    zamiast realnych ~60 px — dlatego `conftest.py` ustawia
     `QT_QPA_FONTDIR` + `tests.conftest.KROJ_TESTOW_GUI`/
     `STOPIEN_TESTOW_GUI` („Segoe UI”, 9pt → 13px po kaskadzie
     `styl.arkusz`), więc progi niżej są PONOWNIE skalibrowane na
@@ -444,13 +444,11 @@ def test_kolumna_zadanie_ma_priorytet_szerokosci_w_realnym_oknie(
 def test_ekran_ma_dokladnie_jeden_widoczny_przycisk_glowny_na_stan(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch
 ):
-    """:  zdjęło `glowny=True` z CTA
-    pustego stanu („Odśwież"), zostawiając je jedynym z 14 wywołań
-    `dodaj_przycisk` w GUI bez roli — makieta ekran-01 stan-3 maluje je
-    na niebiesko, więc skutkiem ubocznym był szary przycisk tam,
-    gdzie makieta chce koloru.
+    """CTA pustego stanu („Odśwież") bez `glowny=True` byłby jedynym
+    z 14 wywołań `dodaj_przycisk` w GUI bez roli — szary przycisk tam,
+    gdzie stan pusty ma niebieski.
 
-    Decyzja main (ten sam wzorzec co `faktury_zakup.py` w): OBA
+    Dlatego (ten sam wzorzec co `faktury_zakup.py`) OBA
     przyciski dostają rolę `glowny`. Stany są ROZŁĄCZNE — 0 wierszy
     pokazuje `_pusty_stan` (a `_lewa`/`_prawa`, więc i
     `_przycisk_przejdz`, są schowane), dane pokazują `_lewa`/`_prawa`
@@ -551,9 +549,9 @@ def test_zakladki_biora_liczniki_wprost_z_uslugi(
 
 
 def test_nie_ma_zakladki_nowe(qtbot, watek_gotowy):
-    """Makieta `02` rysuje sześć zakładek, `uslugi.skrzynka.KATEGORIE` ma
-    cztery — bo stan „przeczytane/nowe" wymagałby TABELI, której nikt nie
-    zamówił. Ekran nie ma prawa jej dorobić.
+    """`uslugi.skrzynka.KATEGORIE` ma cztery zakładki, bez „Nowe" — bo
+    stan „przeczytane/nowe" wymagałby TABELI, której program nie ma.
+    Ekran nie ma prawa jej dorobić.
 
     MUTACJA-DOWOD: dopisanie `„Nowe”` do pętli budującej
     zakładki czerwieni ten test od razu, a przy pierwszym odświeżeniu

@@ -1,7 +1,7 @@
 """Ekran Księga: tabela 19 kolumn,
 filtr po miesiącu, sumy narastająco, eksport. TYLKO DO ODCZYTU — patrz
 `gui.model_ksiegi.ModelKsiegi` (żadna komórka nie ma `Qt.ItemIsEditable`,
-w żadnym miesiącu, otwartym też —).
+w żadnym miesiącu, otwartym też).
 
 Filtrowanie po miesiącu jest operacją PREZENTACJI (które już pobrane
 wiersze pokazać), nie nowym zapytaniem do bazy — `ustaw_wiersze`
@@ -10,18 +10,16 @@ wołane przez wątek roboczy) i ten widget filtruje listę w pamięci, więc
 sumy narastająco pozostają poprawne (liczone dla CAŁEGO roku w
 `kpir.widok`, niezależnie od tego, który miesiąc jest akurat pokazany).
 
-## Redesign — weryfikacja bram 
+## Stany puste i błąd odczytu
 
-Szare zdanie
-nad WIELKĄ pustą tabelą (19 kolumn nagłówka, zero wierszy) nie spełnia
-reguły `empty_table_replaced_by_guidance` z `TOKENS.json` — tabela ma być
-ZASTĄPIONA, nie tylko opisana obok. Stan 3 (rok bez ani jednego wpisu)
-przełącza teraz `self._stos` (`QStackedWidget`) na ilustrowany
-`gui.powloka.PustyStan`, wzorem już istniejącego `screens/ksiegi_dziennik
-.py` — treść zdania zostaje TA SAMA, przeniesiona do `PustyStan.naglowek`
-(jedyny publiczny getter tej klasy).
+Szare zdanie nad WIELKĄ pustą tabelą (19 kolumn nagłówka, zero wierszy)
+nie wystarcza — pusta tabela ma być ZASTĄPIONA wyjaśnieniem, nie tylko
+opisana obok. Stan 3 (rok bez ani jednego wpisu)
+przełącza `self._stos` (`QStackedWidget`) na ilustrowany
+`gui.powloka.PustyStan`, wzorem `screens/ksiegi_dziennik.py`; zdanie
+stanu trafia do `PustyStan.naglowek` (jedyny publiczny getter tej klasy).
 
-Stan 5 (błąd odczytu) NIE dostaje bitmapy — `wytyczne interfejsu`
+Stan 5 (błąd odczytu) NIE dostaje bitmapy — zasada interfejsu
 pozwala na ilustrację WYŁĄCZNIE w czterech sytuacjach (pusty stan, awaria
 startu, usługa niedostępna, bezpiecznie zamknięty okres) i „nie udało się
 wczytać księgi" nie jest żadną z nich — ten sam wybór co
@@ -30,38 +28,32 @@ _blad`. Tabela (pusta, wyzerowana) zostaje widoczna w `self._stos`, a
 zdanie „NIE WIADOMO …" niesie osobna etykieta `self._etykieta_stan`.
 
 Panel szczegółów zaznaczonego wiersza (`PanelSzczegolow`) i trzy kafle
-roku (`_Kafel`, wzorem `wyliczenia_miesiaca._KartaPozycji`) dopełniają
-układ z makiety `ekran-11-kpir` — WYŁĄCZNIE liczbami realnie policzonymi
+roku (`_Kafel`, wzorem `wyliczenia_miesiaca._KartaPozycji`) pokazują
+WYŁĄCZNIE liczby realnie policzone
 z wierszy KPIR (liczba zapisów, przychód i koszty narastająco NA KONIEC
-roku), zero liczb z makiety-szablonu (ta sama makieta jest niemal
-identyczna między ekranami 11-14/16/17 — patrz raport `main` z rundy
-weryfikacji, „makieta nie może być powodem do dodania fikcyjnej
-funkcji").
+roku) — żadnej liczby wstawionej tylko dla układu.
 
-## Re-weryfikacja 
+## Szerokość w stanie 3
 
-Przy oknie 1180 px kolumna tekstu `PustyStan`
-dostawała ~120 px (karta z tabelą i karta „Szczegóły" dzielą `srodek` w
+Przy oknie 1180 px kolumna tekstu `PustyStan` dostawałaby ~120 px
+(karta z tabelą i karta „Szczegóły" dzielą `srodek` w
 proporcji 3:2, a `PustyStan` w środku dzieli SWOJĄ szerokość jeszcze raz
-z ilustracją), więc „Brak wpisów w KPIR za rok 2031." łamało się na
-cztery linie po 1-2 słowa, bez `opis` i bez przycisku pierwszego kroku z
-makiety `ekran-11-kpir--stan-3-pusty`. Panel szczegółów obok, PUSTY
-(„Wybierz wiersz księgi…"), zabierał przy tym ~310 px bez żadnej treści.
+z ilustracją), więc „Brak wpisów w KPIR za rok 2031." łamałoby się na
+cztery linie po 1-2 słowa, a pusty panel szczegółów obok
+(„Wybierz wiersz księgi…") zabierałby ~310 px bez żadnej treści.
 
-Naprawa: `self._karta_szczegolow` znika CAŁKIEM w stanie 3
+Dlatego `self._karta_szczegolow` znika CAŁKIEM w stanie 3
 (`_aktualizuj_widocznosc`) — nie ma czego pokazywać, skoro wiersza do
 wybrania nie ma wcale — więc `PustyStan` dostaje pełną szerokość
-`srodek`, nie 3/5. `PustyStan.ustaw` dostaje teraz też `opis` (fakt z
+`srodek`, nie 3/5. `PustyStan.ustaw` dostaje też `opis` (fakt z
 docstringu wyżej: TYLKO DO ODCZYTU, wiersze przychodzą z zaksięgowanych
 dokumentów) i przycisk „Przejdź do pierwszego kroku" — wzorem
 `screens/pulpit.py` (identyczny tekst przycisku, identyczna zasada:
 `PustyStan.ustaw` nie dotyka `_przyciski`, więc przycisk dodaje się
 RAZ w `__init__`, nie przy każdej odświeżce). Przycisk emituje `self.
 krok_wybrany` (`Signal(str)`, ładunek `"dokumenty"`) zamiast wywoływać
-nawigację samemu — ekran nie zna `OknoGlowne`. Podłączenie
-`self._ekran_ksiega.krok_wybrany.connect(self._pokaz_ekran)` (lustro
-linii dla `_ekran_pulpit`) trafiło do `okno_glowne.py:818` (plik na
-liście zakazanych dla tego workera — podłączył Fundament)."""
+nawigację samemu — ekran nie zna `OknoGlowne`; sygnał podłącza
+`okno_glowne.py` (tak samo jak dla `_ekran_pulpit`)."""
 
 from __future__ import annotations
 
@@ -196,8 +188,8 @@ class EkranKsiega(QWidget):
         self._etykieta_naglowek = naglowek_ekranu()
 
         # Trzy kafle roku — TYLKO liczby realnie wyliczalne z wierszy
-        # KPIR (patrz `_aktualizuj_kafle_roku`), zero liczb z
-        # makiety-szablonu.
+        # KPIR (patrz `_aktualizuj_kafle_roku`), zero liczb wstawionych
+        # dla układu.
         self._kafel_zapisy = _Kafel("Zapisów w roku")
         self._kafel_przychod = _Kafel("Przychód narastająco")
         self._kafel_koszty = _Kafel("Koszty narastająco")
@@ -241,8 +233,8 @@ class EkranKsiega(QWidget):
         pasek.addWidget(self._przycisk_eksport)
         self._pasek_akcji = pasek
 
-        # Uzupełnienie (pomiar fundamentu PO dzisiejszych zmian, potem
-        # potwierdzone testem `test_ksiega_miesci_sie_w_budzecie_szerokosci`
+        # Szerokość (pomiar potwierdzony testem
+        # `test_ksiega_miesci_sie_w_budzecie_szerokosci`
         # pod `QT_QPA_PLATFORM=offscreen` — czyli DOKŁADNIE tak, jak liczy
         # cały pakiet testów GUI): `minimumSizeHint` ekranu urósł 804 -> 1000
         # i aż do 1279 pod offscreen —
@@ -458,7 +450,7 @@ class EkranKsiega(QWidget):
 
     def _dopasuj_naglowki(self) -> None:
         """Nagłówek wyrównany do lewej i obcinany na KOŃCU (nigdy na
-        początku) — raport wizualny wada 1, pkt 4: wyśrodkowany nagłówek
+        początku): wyśrodkowany nagłówek
         obcina się po obu stronach i traci początek słowa. Szerokość
         każdej kolumny liczona z krótkiego nagłówka
         (`ModelKsiegi.headerData`, `Qt.DisplayRole`), więc mieści się w

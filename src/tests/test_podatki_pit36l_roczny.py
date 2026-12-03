@@ -334,11 +334,9 @@ def test_podatek_nalezny_polowa_zlotego_z_parzystej_podstawy_rozroznia_tryb(conn
 
 
 def test_odmawia_dla_roku_o_formie_mieszanej(conn: sqlite3.Connection):
-    """ZNALEZISKO /: rok mieszany jest osiągalny przez PRAWDZIWY
-    mechanizm profilu —
+    """Rok mieszany jest osiągalny przez PRAWDZIWY mechanizm profilu —
     bez tej bramki `wylicz` policzyłby CAŁY rok płaską stawką 19%,
-    także miesiące, które faktycznie były na skali (patrz karta,
-    Ten sam wzorzec
+    także miesiące, które faktycznie były na skali. Ten sam wzorzec
     bramki co `pit36_roczny.wylicz`/`skladka_roczna.wylicz`/`danina_
     solidarnosciowa.wylicz` (te trzy już odmawiają dla roku niejednolitego,
     test mirror `test_odmawia_dla_roku_o_formie_mieszanej` w

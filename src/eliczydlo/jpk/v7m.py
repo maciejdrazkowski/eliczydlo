@@ -1,9 +1,8 @@
-"""Generator XML JPK_V7M(3) — zadanie
+"""Generator XML JPK_V7M(3).
 
 Budowany drzewem `lxml.etree`, tym samym wzorcem co `faktury.fa3` —
 kolejność i nazwy elementów zweryfikowane wprost ze schemą
-(`eliczydlo/core/schematy_xsd/JPK_V7M(3)_schemat.xsd`). Determinizm (,
-kryteria akceptacji): `data_wytworzenia` jest PARAMETREM, nigdy
+(`eliczydlo/core/schematy_xsd/JPK_V7M(3)_schemat.xsd`). Determinizm: `data_wytworzenia` jest PARAMETREM, nigdy
 wywołaniem zegara wewnątrz generatora — dwa wywołania z tym samym
 `DaneOkresuJPK` i tym samym `data_wytworzenia` dają bajt w bajt ten sam
 XML (kolejność wierszy = kolejność z `jpk.dane.zbierz`, która sama jest
@@ -381,8 +380,8 @@ def generuj(
     *,
     data_wytworzenia: datetime | None = None,
 ) -> WynikGeneracji:
-    """Orkiestracja pełnego łańcucha `jpk v7m --okres` (zadanie
-    4.2): zbiera dane z rejestrów VAT (`jpk.dane.zbierz`, czysty
+    """Orkiestracja pełnego łańcucha `jpk v7m --okres`: zbiera dane
+    z rejestrów VAT (`jpk.dane.zbierz`, czysty
     konsument), buduje XML, waliduje wobec XSD (XML niewalidujący się
     nigdy nie wychodzi z programu —), zapisuje do
     `20_BIEZACE/{rok}/jpk/` i persystuje wiersz `jpk_v7m_deklaracja`

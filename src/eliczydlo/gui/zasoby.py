@@ -11,13 +11,12 @@ Wszystkie mają kanał alfa.
 
 ## Reguła użycia — wąska i celowa
 
-`wytyczne interfejsu` propozycji pozwala na bitmapę WYŁĄCZNIE w
+Zasada interfejsu pozwala na bitmapę WYŁĄCZNIE w
 czterech sytuacjach: pusty stan, awaria startu i odtworzenie, usługa
 zewnętrzna chwilowo niedostępna, bezpiecznie zamknięty okres. Poza nimi
 grafika w tym programie jest KODOWA (`ikony.py`, QPainter).
 
-Powód jest funkcjonalny, nie estetyczny, i `TOKENS.json` zapisuje go
-wprost jako regułę `bitmap_assets_are_optional_state_illustrations_only`:
+Powód jest funkcjonalny, nie estetyczny:
 bitmapa nie skaluje się z czcionką systemu, nie zmienia koloru razem z
 paletą, nie da się jej przeczytać czytnikiem ekranu i nie da się jej
 przetłumaczyć. Ilustracja stanu może sobie na to pozwolić, bo NIC nie
@@ -32,9 +31,9 @@ cytuje — a nie `QPixmap("cokolwiek.png")` w ekranie.
 
 ## Dlaczego skalowanie ma własną funkcję
 
-`wytyczne interfejsu`: „należy skalować z zachowaniem proporcji i
-`SmoothTransformation`; nie wolno rozciągać ich do wypełnienia całej
-karty". To są dwa osobne wymagania i oba łatwo złamać przez pomyłkę:
+Ilustrację skaluje się z zachowaniem proporcji i
+`SmoothTransformation`; nie wolno rozciągać jej do wypełnienia całej
+karty. To są dwa osobne wymagania i oba łatwo złamać przez pomyłkę:
 `QPixmap.scaled(w, h)` bez trybu aspektu rozciąga, a bez trybu
 transformacji daje schodki na skosach (domyślny `FastTransformation`).
 
@@ -80,9 +79,8 @@ ILUSTRACJE: dict[str, str] = {
 
 #: Znak aplikacji. NIE jest w `ILUSTRACJE`, bo nie jest ilustracją stanu i
 #: nie wolno go stawiać w karcie pustego stanu — to ikona okna i nic poza
-# tym. `wytyczne interfejsu` zaleca przy małych rozmiarach
-#: przygotować z niego uproszczony wariant rysowany kodem; dopóki to nie
-#: powstanie, plik leży tu jako źródło, a nie jako gotowa ikona.
+#: tym. Przy małych rozmiarach używa się uproszczonego wariantu rysowanego
+#: kodem (`znak_aplikacji`); plik leży tu jako źródło, a nie jako gotowa ikona.
 ZNAK_APLIKACJI = "znak-aplikacji.png"
 
 _PAMIEC: dict[tuple[str, int], QPixmap] = {}
@@ -97,9 +95,8 @@ def znak_aplikacji(
 
     ## Dlaczego nie przeskalowany `znak-aplikacji.png`
 
-    Bo `wytyczne interfejsu` mówi to wprost („do małych rozmiarów
-    lepiej przygotować uproszczony wariant SVG/QPainter na podstawie
-    sylwetki"), a obejrzenie pliku potwierdza powód. Znak źródłowy to
+    Do małych rozmiarów lepiej nadaje się uproszczony wariant rysowany
+    QPainterem na podstawie sylwetki, a obejrzenie pliku potwierdza powód. Znak źródłowy to
     ilustracja 1254 × 1254 px: otwarta księga, nad nią dokument z
     wykresem słupkowym, obok kalkulator z szesnastoma klawiszami i zielony
     znacznik. Przy boku {SREDNICA_ZNAKU} px, czyli skali 1:37, klawisze
@@ -108,8 +105,7 @@ def znak_aplikacji(
 
     Bitmapa zostaje więc tym, czym jest: ŹRÓDŁEM (ikona okna, przyszły
     instalator), a pasek górny dostaje wariant, który przy 34 px ma
-    kształt. Kobaltowy kafelek z literą jest dokładnie tym, co rysują
-    makiety (`.brand-mark`), i jest odporny na skalowanie systemu.
+    kształt. Kobaltowy kafelek z literą jest odporny na skalowanie systemu.
 
     ## Dlaczego to nie łamie reguły „kolor tylko w `styl.py`"
 
@@ -184,7 +180,7 @@ def ilustracja(
 
     `KeepAspectRatio` (nie `IgnoreAspectRatio`, nie
     `KeepAspectRatioByExpanding`) plus `SmoothTransformation` — oba
-    wymagane wprost przez `wytyczne interfejsu`, patrz docstring
+    wymagane, patrz docstring
     modułu. Wynik bywa węższy albo niższy od podanego prostokąta i to
     jest poprawne: „mieści się w" nie znaczy „wypełnia".
 

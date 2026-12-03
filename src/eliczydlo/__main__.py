@@ -71,7 +71,7 @@ def _brama_rodzaju_ksiegi(
     albo `None`, gdy wolno je wykonać.
 
     Czyta SAM `config.toml`, bez `_otworz_baze`. To jest cała różnica
-    między odmową a znaleziskiem: `db.polacz` tworzy plik bazy przy
+    między odmową przed otwarciem bazy a odmową po fakcie: `db.polacz` tworzy plik bazy przy
     samym otwarciu i uruchamia migracje, więc odmowa dopiero w funkcji
     polecenia zostawiłaby po sobie zmigrowaną bazę spółki z tabelami
     KPiR. Tu nie powstaje ani plik, ani wiersz.
@@ -337,8 +337,8 @@ def _otworz_baze(args: argparse.Namespace):
     nieswoje księgi — odmowa dopiero przy zapisie byłaby o kilka
     ekranów za późno.
 
-    `db.zapewnij_baze_nie_zniknela` woła się PRZED `db.polacz` (zadanie
-    ) — `sqlite3.connect` tworzy plik przy samym otwarciu, więc
+    `db.zapewnij_baze_nie_zniknela` woła się PRZED `db.polacz` —
+    `sqlite3.connect` tworzy plik przy samym otwarciu, więc
     sprawdzenie musi paść, zanim cokolwiek dotknie tej ścieżki.
 
     `db.zapewnij_baze_nie_wyprzedzila_programu` woła się PO `db.migruj`
@@ -3620,7 +3620,7 @@ def _polecenie_backup_sprawdz(args: argparse.Namespace) -> int:
     dokładnie ta sytuacja, w której człowiek sięga po kopię), i sam bieg
     `backup sprawdz` może PODNIEŚĆ SCHEMAT bazy roboczej do najnowszej
     migracji. Kopię z uszkodzonej instalacji odtwarza się wtedy przez
-    `--zrzut` na innej maszynie albo ręcznie —."""
+    `--zrzut` na innej maszynie albo ręcznie."""
     import tempfile
     from pathlib import Path
 
@@ -4142,7 +4142,7 @@ def _polecenie_zus_dra_kedu(args: argparse.Namespace) -> int:
 
 
 def _polecenie_podatki_pit36(args: argparse.Namespace) -> int:
-    """PIT-36 (skala) —, odpowiednik `_polecenie_podatki_pit36l`
+    """PIT-36 (skala) — odpowiednik `_polecenie_podatki_pit36l`
     wyżej dla liniowca, ale przez warstwę usług
     (`uslugi.podatki.pobierz_dane_pit36_roczny`/`zapisz_wydruk_pit36`),
     nie przez `podatki.pit36_roczny` wprost — PIT-36L woła moduł domenowy
@@ -4165,7 +4165,7 @@ def _polecenie_podatki_pit36(args: argparse.Namespace) -> int:
 
 
 def _polecenie_podatki_danina(args: argparse.Namespace) -> int:
-    """Danina solidarnościowa —, ten sam wzorzec co `_polecenie_
+    """Danina solidarnościowa — ten sam wzorzec co `_polecenie_
     podatki_pit36` wyżej (od razu przez warstwę usług, `uslugi.podatki
     .zapisz_wydruk_danina_solidarnosciowa`) — bez tego wywołania funkcja
     warstwy usług nie miałaby dziś żadnego wołającego (zasada z: nie
@@ -4747,10 +4747,8 @@ def _polecenie_bank_rachunek_ustaw_domyslny(args: argparse.Namespace) -> int:
 
 def _polecenie_bank_rachunek_lista(args: argparse.Namespace) -> int:
     """`bank rachunek lista` — kartoteka rachunków bankowych (ekran
-    20 kontraktu). `uslugi.bank.wiersze_rachunkow`
-    istniała od migracji 0026 bez żadnego wywołującego poza testami —
-    właściciel nie miał jak zobaczyć własnych rachunków ani sprawdzić,
-    który jest domyślny."""
+    Rachunki bankowe): własne rachunki i który z nich jest domyślny,
+    przez `uslugi.bank.wiersze_rachunkow`."""
     from eliczydlo.uslugi import bank as uslugi_bank
 
     cfg, conn = _otworz_baze(args)
@@ -4781,8 +4779,8 @@ def _polecenie_bank_rachunek_lista(args: argparse.Namespace) -> int:
 
 
 def _polecenie_bank_rachunek_dezaktywuj(args: argparse.Namespace) -> int:
-    """`bank rachunek dezaktywuj` — wycofuje rachunek Z UŻYCIA (,
-    domyka). NIGDY nie usuwa wiersza (`bank.rachunki.
+    """`bank rachunek dezaktywuj` — wycofuje rachunek Z UŻYCIA.
+    NIGDY nie usuwa wiersza (`bank.rachunki.
     dezaktywuj_rachunek` robi wyłącznie `UPDATE aktywny = 0` —
     sprawdzone w kodzie, nie założone): rachunek widniejący na już
     wystawionej fakturze albo zaksięgowanym wyciągu musi zostać w
@@ -5636,8 +5634,8 @@ def _polecenie_podatki_ulga_skladkowa(args: argparse.Namespace) -> int:
 
 def _polecenie_podatki_wydruk_skladki(args: argparse.Namespace) -> int:
     """`podatki wydruk-skladki` — plik „składki miesiąc po miesiącu” roku
-    składkowego, do którego należy `--miesiac` (makieta 14, „Drukuj
-    podsumowanie”). Rok składkowy liczy `skladka_roczna.rok_skladkowy_dla`,
+    składkowego, do którego należy `--miesiac` (odpowiednik przycisku
+    „Drukuj podsumowanie” w oknie). Rok składkowy liczy `skladka_roczna.rok_skladkowy_dla`,
     tak jak adapter okna."""
     from eliczydlo.podatki import skladka_roczna
     from eliczydlo.uslugi import podatki as uslugi_podatki
@@ -5879,8 +5877,8 @@ def _polecenie_backup_integralnosc(args: argparse.Namespace) -> int:
 
 def _polecenie_backup_pliki(args: argparse.Namespace) -> int:
     """`backup pliki` — kopia `20_BIEZACE` i `dane/eksport` do celów
-    szyfrowanych z weryfikacją `rclone check` (a.14,
-    ). Ślad w dzienniku zostaje także po niepowodzeniu."""
+    szyfrowanych z weryfikacją `rclone check`. Ślad w dzienniku zostaje
+    także po niepowodzeniu."""
     from eliczydlo.core import backup
     from eliczydlo.uslugi import backup as uslugi_backup
 
@@ -6797,8 +6795,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     # Grupa NAJWYŻSZEGO poziomu, bo ewidencja środków trwałych jest jedna
     # dla obu form prawnych: spółka wprowadza do niej majątek, żeby mieć
     # co amortyzować bilansowo, a nazwa `kpir srodek-trwaly` mówiła jej
-    # nieprawdę o własnej księdze. Alias zostaje bezterminowo (decyzja
-    #) i woła DOKŁADNIE ten sam dyspozytor, co ta grupa.
+    # nieprawdę o własnej księdze. Alias zostaje bezterminowo i woła
+    # DOKŁADNIE ten sam dyspozytor, co ta grupa.
     srodki_trwale_parser = subparsers.add_parser(
         "srodki-trwale",
         help=(

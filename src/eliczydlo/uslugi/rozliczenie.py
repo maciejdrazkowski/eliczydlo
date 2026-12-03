@@ -3,30 +3,29 @@ czym miesiąc stoi, i trzy bramy, które robią z tego stanu regułę.
 
 ## Dlaczego ten moduł w ogóle powstaje
 
-rozdział 7: *„stan procesu nie jest
-nigdzie zapisany"*. Przejrzane wszystkie `CREATE TABLE` migracji
-`0001`–`0024`: jedyny trwały ślad procesu miesięcznego to
+Stan procesu miesięcznego nie jest nigdzie zapisany. W migracjach
+`0001`–`0024` jedyny trwały ślad procesu miesięcznego to
 `zamkniecie_miesiaca`, czyli krok 7, i tylko binarnie. **Statusy kroków
 1–6 muszą być wyliczane z danych przy każdym otwarciu ekranu** — i to
 nie jest wada, bo dopóki status jest funkcją danych, nie da się go
 rozjechać z rzeczywistością.
 
 Ma to jednak konsekwencję, którą ten plik realizuje: reguła wyliczania
-mieszka TUTAJ, nie w widgecie. Pięć makiet (`28`–`32`) rysuje ten sam
-pasek siedmiu kroków; gdyby każdy ekran liczył status sam, byłoby pięć
-niezależnych implementacji tej samej reguły księgowej w interfejsie —
-dokładnie to, czego zabrania punkt f briefu kontraktów.
+mieszka TUTAJ, nie w widgecie. Pięć ekranów procesu (Kontrola,
+Wyliczenia, Wysyłki, Płatności, Zamknięcie) rysuje ten sam pasek siedmiu
+kroków; gdyby każdy ekran liczył status sam, byłoby pięć niezależnych
+implementacji tej samej reguły księgowej w interfejsie, a klient nie
+liczy niczego sam (reguła twarda 4).
 
 ## Dlaczego trzy bramy, a nie tylko odczyt
 
-rozdział 6.3b, zmierzone w kodzie:
 `kpir.zamkniecie.zamknij_miesiac` sprawdza **wyłącznie jeden warunek** —
 czy miesiąc nie jest już zamknięty. Zamknie miesiąc z fakturą wysłaną do
 KSeF i niezaksięgowaną, z dokumentem leżącym bez wpisu i z otwartą,
 nierozstrzygniętą próbą wysyłki. `uslugi.jpk.wyslij_v7m_i_zapisz` też o
 nic z tego nie pyta.
 
-Gdyby bramkę z makiet („3 warunki niespełnione", przycisk wyszarzony z
+Gdyby bramkę ekranu („3 warunki niespełnione", przycisk wyszarzony z
 powodem) zbudować w interfejsie, byłaby regułą księgową w widgecie.
 Dlatego `waliduj_gotowosc_miesiaca`, `waliduj_gotowosc_wysylki` i
 `waliduj_gotowosc_roku` są funkcjami warstwy usług, wołanymi WEWNĄTRZ
@@ -45,7 +44,7 @@ Ten moduł jest ODCZYTEM plus trzema walidacjami, a mutacje ma dokładnie
 dwie i obie nazwane: `oznacz_kontrole_zakonczona` (krok 3) i
 `domknij_miesiac` (krok 7 spółki). Poza nimi nie otwiera
 `core.transakcja.transakcja`, nie przyjmuje `Kontekst`, nie pisze do
-dziennika zdarzeń i nie tworzy plików. Kryterium z tej sesji: przez
+dziennika zdarzeń i nie tworzy plików. Kryterium: przez
 `uslugi/` zostawia ślad w dzienniku operacja zmieniająca to, za co
 program odpowiada **na zewnątrz siebie** — wiersz w księdze albo
 dokument z zewnętrznym adresatem. Policzenie, na czym miesiąc stoi, nie
@@ -116,7 +115,7 @@ from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi.wejscie import operacja
 
 
-# Uwaga nazewnicza z, rozdział 7: `DanePulpitu.blokady`
+# Uwaga nazewnicza: `DanePulpitu.blokady`
 # brzmi jak blokady procesu, ale NIE JEST nimi — to nieuzupełnione pola
 # konfiguracji. Dlatego wchodzi tu do pola `braki_konfiguracji` (stan 9
 # ekranów), nigdy do `problemy` (stan 7, blokada regulaminowa).
@@ -151,7 +150,7 @@ def _blokady_uzytkownika(cfg: Konfiguracja) -> tuple[str, ...]:
         )
     return tuple(blokady)
 
-#: Siedem kroków procesu miesięcznego w kolejności z makiet `28`–`32`.
+#: Siedem kroków procesu miesięcznego w kolejności paska kroków.
 #: Kolejność jest częścią kontraktu — `kroki[2]` to Kontrola, `kroki[4]`
 #: to Wysyłki, i ekrany odwołują się do nich indeksem.
 NAZWY_KROKOW: tuple[str, ...] = (
@@ -164,27 +163,25 @@ NAZWY_KROKOW: tuple[str, ...] = (
     "Zamknięcie",
 )
 
-#: Statusy kroku. Cztery pierwsze rysują makiety. Piąty, „Nieznane",
-#: dopisuje kontrakt ekranu `32` w stanie 6: *„status pokazuje »Nieznany
-#: — e-bramka nie odpowiada«, a przycisk pozostaje wyłączony, bo warunek
-#: jest NIEPOTWIERDZONY (nie: niespełniony). Zdanie musi rozróżniać te
-#: dwie rzeczy."* Bez osobnej wartości ekran musiałby pokazać
+#: Statusy kroku. Piąty, „Nieznane", służy sprawdzeniu, które nie doszło
+#: do skutku (np. e-bramka nie odpowiada): przycisk pozostaje wyłączony,
+#: bo warunek jest NIEPOTWIERDZONY, nie niespełniony, i zdanie na ekranie
+#: musi rozróżniać te dwie rzeczy. Bez osobnej wartości ekran musiałby pokazać
 #: „Zakończone" przy sprawdzeniu, które nie doszło do skutku — a to jest
 #: gorsze niż brak statusu.
 Status = Literal["Zakończone", "Wymaga uwagi", "Zablokowane", "Oczekuje", "Nieznane"]
 
-# Priorytet problemu., „Poza zakresem":
-#: *„Kolumna Priorytet jest regułą priorytetyzacji, której w programie
-#: nie ma w żadnej postaci — przypisanie priorytetów musi powstać w
-#: `uslugi.rozliczenie` i jest decyzją merytoryczną, nie techniczną."*
-#: Rozstrzygnięcie jest w `Problem.priorytet` niżej.
+#: Priorytet problemu. Kolumna „Priorytet" jest regułą priorytetyzacji,
+#: więc przypisanie priorytetów mieszka w `uslugi.rozliczenie`, nie w
+#: ekranie; to decyzja merytoryczna, nie techniczna. Rozstrzygnięcie
+#: jest w `Problem.priorytet` niżej.
 Priorytet = Literal["Wysoki", "Średni", "Niski"]
 
 
 @dataclass(frozen=True)
 class Problem:
     """Jedna nieprawidłowość miesiąca, gotowa do wstawienia w wiersz
-    tabeli „Wykryte problemy" (makieta `28`).
+    tabeli „Wykryte problemy" na ekranie Kontrola.
 
     ## Priorytet a blokada — to są DWIE różne rzeczy
 
@@ -193,8 +190,8 @@ class Problem:
     `blokuje_zamkniecie` i `blokuje_wysylke` mówią, czy program ma
     ODMÓWIĆ operacji — to reguła księgowa.
 
-    Gdyby były jednym polem, kolor z makiety stałby się przepisem: każda
-    nieuzgodniona pozycja wyciągu (na makiecie „Wysoki") blokowałaby
+    Gdyby były jednym polem, kolor na ekranie stałby się przepisem: każda
+    nieuzgodniona pozycja wyciągu (priorytet „Wysoki") blokowałaby
     zamknięcie miesiąca. A wyciąg bankowy nie jest dowodem księgowym i
     `bank` nigdy nie pisze do KPiR (docstring pakietu `uslugi`) — więc
     nieuzgodniona wpłata nie czyni księgi niekompletną i nie ma prawa
@@ -236,7 +233,7 @@ class Problem:
     opis: str
     #: Napis na odsyłaczu w kolumnie „Działanie" („Porównaj", „Uzupełnij").
     etykieta_akcji: str
-    #: Nazwa ekranu, do którego odsyła „Przejdź do: …" (makieta `30`).
+    #: Nazwa ekranu, do którego odsyła „Przejdź do: …" (ekran Wysyłki).
     cel_nawigacji: str
     #: Czy ten problem odmawia zamknięcia miesiąca.
     blokuje_zamkniecie: bool
@@ -264,11 +261,11 @@ class StanKroku:
 
 @dataclass(frozen=True)
 class StanRozliczenia:
-    """Model widoku paska siedmiu kroków — ten sam dla makiet `28`–`32`."""
+    """Model widoku paska siedmiu kroków — ten sam dla pięciu ekranów procesu."""
 
     okres: str
     kroki: tuple[StanKroku, ...]
-    #: Wszystkie problemy wszystkich kroków, spłaszczone — makieta `30`
+    #: Wszystkie problemy wszystkich kroków, spłaszczone — ekran Wysyłki
     #: buduje z tego zbiór odsyłaczy „Przejdź do: …" (`cel_nawigacji`).
     problemy: tuple[Problem, ...]
     #: Nieuzupełnione pola `config.toml` (stan 9 ekranów), NIE blokady
@@ -276,8 +273,8 @@ class StanRozliczenia:
     braki_konfiguracji: tuple[str, ...]
     #: Sprawdzenia, których program dziś nie umie wykonać. Krok, któremu
     #: brakuje sprawdzenia, dostaje status „Nieznane", NIGDY „Zakończone"
-    #: — kontrakt ekranu `18`, stan 5: *„pozycja pokazana jako Gotowe,
-    #: gdy jej sprawdzenie padło, jest gorsza niż brak listy"*.
+    #: — pozycja pokazana jako gotowa, gdy jej sprawdzenie padło, jest
+    #: gorsza niż brak listy.
     niedostepne_sprawdzenia: tuple[str, ...]
     zamkniety: bool
     #: Miesiąc wcześniejszy niż `cfg.data_rozpoczecia` — stan 4 („pusty
@@ -1092,7 +1089,7 @@ def _problemy_kontrola(
 ) -> list[Problem]:
     """Krok 3 — jakość tego, co JUŻ jest w księdze.
 
-    Rozdział z krokiem 1 idzie za makietami: kafel „Kompletność
+    Rozdział z krokiem 1 idzie za ekranami: kafel „Kompletność
     dokumentów" (krok 1) pyta, czy dowód w ogóle wszedł; kafle „VAT i
     KPiR" oraz „Daty, NIP i kwoty" (krok 3) pytają, czy to, co weszło,
     ma komplet odpowiedników po drugiej stronie.
@@ -1363,7 +1360,7 @@ def stan_miesiaca(
 
     Czysty ODCZYT — nie przyjmuje `Kontekst`, nie wchodzi w `operacja`,
     nie zostawia wpisu w dzienniku. Wołana przy każdym otwarciu każdego z
-    pięciu ekranów procesu (makiety `28`–`32`) i przez obie walidacje
+    pięciu ekranów procesu i przez obie walidacje
     niżej, więc jest jedynym miejscem, gdzie reguła statusu istnieje.
 
     Kwoty NIE wchodzą do tego modelu. Pasek kroków mówi „czy", nie „ile";
@@ -1424,7 +1421,7 @@ def stan_miesiaca(
     status_3: Status = _status_z_problemow(problemy_3)
 
     # Krok 4 — wyliczenia. Sprawdzane jest „czy DA SIĘ policzyć", nie
-    # wynik. Brak modułu stawek na rok to stan 9 makiety `29`: karty
+    # wynik. Brak modułu stawek na rok to stan 9 ekranu Wyliczenia: karty
     # pokazują „—", NIGDY 0,00 zł, i program odmawia zamiast podstawić
     # wartość zastępczą.
     #
@@ -1449,7 +1446,7 @@ def stan_miesiaca(
         status_4 = "Zakończone"
         powod_4 = ""
 
-    # Krok 5 — makieta `30` rysuje go jako „Zablokowane", gdy problemy
+    # Krok 5 — ekran Wysyłki pokazuje go jako „Zablokowane", gdy problemy
     # wcześniejszych kroków czynią księgę niekompletną.
     blokujace_wysylke = [p for p in problemy_1 + problemy_2 + problemy_3 if p.blokuje_wysylke]
     if blokujace_wysylke:
@@ -1463,10 +1460,9 @@ def stan_miesiaca(
         status_5 = _status_z_problemow(problemy_5)
         powod_5 = ""
 
-    # Krok 6 — płatności. NIGDY nie blokuje niczego. Decyzja kontraktu
-    # (makieta `31`, stan 7): *„to nie jest blokada wynikająca z przepisu.
-    # Wpłata podatku jest faktem gospodarczym, wolno jej dokonać i
-    # zarejestrować przed złożeniem deklaracji"*. Migracja 0013 mówi to
+    # Krok 6 — płatności. NIGDY nie blokuje niczego: to nie jest blokada
+    # wynikająca z przepisu. Wpłata podatku jest faktem gospodarczym, wolno
+    # jej dokonać i zarejestrować przed złożeniem deklaracji. Migracja 0013 mówi to
     # samo o tabeli: `wplata` jest rejestrem pomocniczym OBOK księgi.
     #
     # `RODZAJE_TORU_*`, nie `RODZAJE` (komplet): ten drugi zawiera od
@@ -1541,8 +1537,8 @@ def stan_miesiaca(
         kroki=kroki,
         problemy=problemy,
         braki_konfiguracji=_blokady_uzytkownika(cfg),
-        # Pusto: wszystkie sprawdzenia są wykonywane. Pole ZOSTAJE — kontrakt ekranu `18`,
-        # stan 5, mówi, że krok bez wykonanego sprawdzenia ma pokazywać
+        # Pusto: wszystkie sprawdzenia są wykonywane. Pole ZOSTAJE — krok
+        # bez wykonanego sprawdzenia ma pokazywać
         # „Nieznane", więc kolejna luka musi mieć gdzie się zgłosić.
         niedostepne_sprawdzenia=(),
         zamkniety=zamkniety,
@@ -1746,18 +1742,15 @@ class BrakOkresuObrotowegoError(KonfiguracjaError):
 
 class KontrolaNiegotowaError(RuntimeError):
     """Kontroli miesiąca (krok 3) nie wolno oznaczyć zakończoną, dopóki
-    zostają jej własne, nierozwiązane problemy (makieta 28) —.
+    zostają jej własne, nierozwiązane problemy (ekran Kontrola).
 
-    Własny strażnik, nie część kontraktu wprost: kontrakt (
-   ) opisuje sam zapis — „brak tabeli na tę informację” — ale
-    nie mówi, czy zapis ma sprawdzać cokolwiek przed zapisaniem. Bez tego
-    sprawdzenia funkcja pisałaby do dziennika „kontrola zakończona” nawet
+    Bez tego sprawdzenia funkcja pisałaby do dziennika „kontrola zakończona” nawet
     gdy tabela „Wykryte problemy” pokazuje pięć wierszy — czyli dokładnie
     ten sam błąd, przed którym ostrzega cały moduł `Problem`: zapis, który
     mówi coś nieprawdziwego, jest gorszy niż brak zapisu. Blokuje TYLKO
     problemy własne kroku 3 (`stan.kroki[2].problemy`, dziś:
     `faktura_sprzedazy_niekompletna`, `zakup_kwarantanna_xsd`) — nie cały
-    `stan.problemy` — bo przycisk na makiecie 28 dotyczy TEGO ekranu, nie
+    `stan.problemy` — bo przycisk na ekranie Kontrola dotyczy TEGO ekranu, nie
     całego procesu; odpowiednikiem dla całego procesu jest już
     `waliduj_gotowosc_miesiaca`."""
 
@@ -1776,22 +1769,16 @@ class KontrolaNiegotowaError(RuntimeError):
 def oznacz_kontrole_zakonczona(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
 ) -> None:
-    """`Oznacz kontrolę jako zakończoną` (makieta 28, krok 3) —.
+    """`Oznacz kontrolę jako zakończoną` (ekran Kontrola, krok 3).
 
-    Jedyna mutacja z sześciu z tego zadania — pozostałe pięć to czysty
-    odczyt. Kontrakt mówi wprost: „brak tabeli na
-    tę informację — patrz braki schematu”, i żadna sekcja „braki schematu”
-    w całym dokumencie nie proponuje dla niej ani kolumny, ani tabeli —
-    sprawdzone grepem, nie zgadywane. Zapis idzie więc WYŁĄCZNIE do
+    Schemat nie ma tabeli na tę informację. Zapis idzie więc WYŁĄCZNIE do
     `dziennik_zdarzen`, tym samym wzorcem co `uslugi.kpir
     ._zapisz_obejscie_blokad` (decyzja bez własnej kolumny, tylko ślad w
     dzienniku) — nie dopisuje kolumny do `zamkniecie_miesiaca` ani nowej
-    tabeli, bo żadna z nich nie została przez ten kontrakt zaprojektowana.
+    tabeli.
 
     Odmawia z `KontrolaNiegotowaError`, gdy krok 3 ma własne otwarte
-    problemy (patrz docstring wyjątku) — to jest własny strażnik tej
-    funkcji, nie część kontraktu opisana wprost;
-    nie założone milcząco."""
+    problemy (patrz docstring wyjątku)."""
     stan = stan_miesiaca(cfg, conn, okres)
     problemy_kroku_3 = stan.kroki[2].problemy
     if problemy_kroku_3:
@@ -1809,7 +1796,7 @@ def oznacz_kontrole_zakonczona(
 
 @dataclass(frozen=True)
 class PozycjaWyliczenia:
-    """Jedna karta ekranu Wyliczenia (makieta 29): PIT-36L, składka
+    """Jedna karta ekranu Wyliczenia: PIT-36L, składka
     zdrowotna albo VAT."""
 
     nazwa: str
@@ -1826,10 +1813,10 @@ class PozycjaWyliczenia:
 
 @dataclass(frozen=True)
 class WyliczeniaMiesiaca:
-    """Model widoku ekranu „Rozliczenie miesiąca > Wyliczenia” (makieta
-    29, krok 4) — /. `razem_tekst` jest sumą trzech pozycji od 
-    (`jpk.dane.zbierz.p_51_do_zaplaty` dało VAT-owi realną kwotę do
-    zapłaty — przedtem suma PIT+składka bez VAT czytałaby się jako pełne
+    """Model widoku ekranu „Rozliczenie miesiąca > Wyliczenia” (krok 4).
+    `razem_tekst` jest sumą trzech pozycji
+    (`jpk.dane.zbierz.p_51_do_zaplaty` daje VAT-owi realną kwotę do
+    zapłaty; suma PIT+składka bez VAT czytałaby się jako pełne
     „razem”, którym by nie była). `policzono_ts` zostaje pusty zawsze:
     wyliczenie jest liczone na żądanie i nigdzie nie zapisywane
     — nie ma czego tu wstawić, dopóki
@@ -1838,8 +1825,8 @@ class WyliczeniaMiesiaca:
     okres: str
     pozycje: tuple[PozycjaWyliczenia, ...]
     #: Zobowiązania, których TEN PODMIOT nie ma — zdaniem z powodem, nie
-    # kartą z kwotą i nie pustym miejscem (rozdział 2.4
-    # Puste miejsce byłoby gorsze od zdania: właściciel
+    #: kartą z kwotą i nie pustym miejscem. Puste miejsce byłoby gorsze
+    #: od zdania: właściciel
     #: nie odróżniłby „nie dotyczy" od „program tego jeszcze nie liczy".
     #: Tor KPiR ma tu pustą krotkę — jednoosobowa działalność płaci
     #: wszystkie trzy pozycje, które ekran rysuje.
@@ -1852,7 +1839,7 @@ class WyliczeniaMiesiaca:
 
 
 
-# Zdania „nie dotyczy" dla spółki z o.o. — rozdział 2.4 
+#: Zdania „nie dotyczy" dla spółki z o.o.
 #: Podstawa prawna stoi w zdaniu, bo bez niej „nie dotyczy" jest
 #: twierdzeniem programu, a z nią — cytatem, który da się sprawdzić.
 NIE_DOTYCZY_SPOLKI: tuple[str, ...] = (
@@ -1867,7 +1854,7 @@ NIE_DOTYCZY_SPOLKI: tuple[str, ...] = (
 
 #: Zastrzeżenie karty i zobowiązania CIT — bliźniacze do
 #: `deklaracja.ZASTRZEZENIE_ZALICZKI_NALEZNE_NIE_ZAPLACONE` toru PIT.
-#: Kontrakt `WyliczeniaMiesiaca` wymaga, żeby zastrzeżenie było pokazane
+#: `WyliczeniaMiesiaca` pokazuje zastrzeżenie
 #: WPROST: kwota jest należna, nie zapłacona, i bez tego zdania karta
 #: czytałaby się jak potwierdzenie zapłaty.
 ZASTRZEZENIE_ZALICZKI_CIT = (
@@ -2021,15 +2008,15 @@ def _wyliczenia_miesiaca_ksiegi(
 
 def wyliczenia_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> WyliczeniaMiesiaca:
     """Składa PIT-36L, składkę zdrowotną i VAT w jeden model widoku
-    (makieta 29) — /.
+    (ekran Wyliczenia).
 
-    PIT-36L i składka idą wprost z `uslugi.podatki.dane_zaliczki` (ISTNIEJE,
-    ) — ta funkcja niczego nie liczy od nowa, tylko
+    PIT-36L i składka idą wprost z `uslugi.podatki.dane_zaliczki` — ta
+    funkcja niczego nie liczy od nowa, tylko
     formatuje pola `WynikMiesiaca`/`DaneZaliczki` na napisy kwot, tym samym
     wzorcem co `uslugi/podatki.py` (`f"{formatuj_kwote(x)} zł"`).
     Zastrzeżenia (`zastrzezenie_zaliczki`/`zastrzezenie_skladka_
-    zdrowotna`) MUSZĄ być pokazane wprost — kontrakt: „makieta ich nie
-    rysuje, a mówią, że kwoty są należne, nie zapłacone”.
+    zdrowotna`) MUSZĄ być pokazane wprost, bo mówią, że kwoty są
+    należne, nie zapłacone.
 
     Składka nie ma pola „odliczenia” w domenie (nic nie zmniejsza samej
     składki zdrowotnej) — `odliczenia_tekst="—"`, nie `"0,00 zł"`: zero
@@ -2037,12 +2024,12 @@ def wyliczenia_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str)
 
     VAT: trzy pola czytają `jpk.dane.zbierz(conn, okres)` —
     `kwota_tekst` to `p_51_do_zaplaty` (ta sama wielkość co pole P_51
-    prawdziwej deklaracji — NIE `podatek_nalezny`; makieta sumuje
+    prawdziwej deklaracji — NIE `podatek_nalezny`; ekran sumuje
     wszystkie trzy karty do „Razem do zapłaty”, więc karta VAT musi nieść
     dokładnie tę samą wielkość, którą Płatności każą przelać), `podstawa_
     tekst` to `p_37_suma_podstaw` (podstawa opodatkowania), a slot
     `odliczenia_tekst` niesie tu `p_38_podatek_nalezny` („Podatek
-    należny” z makiety — VAT nie ma pola „odliczenia”, ten wiersz
+    należny” na karcie — VAT nie ma pola „odliczenia”, ten wiersz
     współdzieli kształt `PozycjaWyliczenia` z PIT/składką, nie jego
     znaczenie). `zastrzezenie` VAT-u zostaje pusty: `DaneZaliczki` ma
     gotowe zastrzeżenia dla PIT-u i składki, ale nic równoważnego nie
@@ -2136,13 +2123,10 @@ class PozycjaWysylki:
 
 @dataclass(frozen=True)
 class WysylkiMiesiaca:
-    """Model widoku ekranu „Rozliczenie miesiąca > Wysyłki” (makieta 30,
-    krok 5) —. `pozycje` ma DWA wiersze — JPK_V7M i KSeF — nie trzy z
-    makiety: kontrakt sam ustalił, że „PIT-36L / zaliczka” i „ZUS DRA” nie
-    są wysyłkami w tym programie (nie ma modułu e-Deklaracje ani klienta
-    e-ZUS — decyzja ) i że KSeF jest realną wysyłką,
-    której mockup nie rysuje. Ta funkcja idzie za ustaleniem kontraktu, nie
-    za obrazkiem makiety."""
+    """Model widoku ekranu „Rozliczenie miesiąca > Wysyłki” (krok 5).
+    `pozycje` ma DWA wiersze — JPK_V7M i KSeF. „PIT-36L / zaliczka” i
+    „ZUS DRA” nie są wysyłkami z tego ekranu (program nie wysyła ich
+    sam z procesu miesiąca), a KSeF jest realną wysyłką faktur."""
 
     okres: str
     pozycje: tuple[PozycjaWysylki, ...]
@@ -2157,10 +2141,8 @@ def _pozycja_jpk_v7m(conn: sqlite3.Connection, okres: str) -> PozycjaWysylki:
     `jpk_v7m_wysylka` (ostatni potwierdzony wynik).
 
     To jest własne odwzorowanie czterech nazwanych etapów na kolumny
-    schematu — kontrakt cytuje te same trzy Żródła, ale
-    mówi wprost „częściowo ISTNIEJE”, nie daje gotowej tabeli stan→etap.
-    To własna interpretacja, nie potwierdzony
-    kontrakt."""
+    schematu: schemat nie ma gotowej tabeli stan→etap, więc etap wynika
+    z tych trzech tabel."""
     conn.row_factory = sqlite3.Row
     deklaracja = conn.execute(
         "SELECT sciezka_xml FROM jpk_v7m_deklaracja WHERE okres = ?", (okres,)
@@ -2297,15 +2279,14 @@ def _pozycja_ksef(conn: sqlite3.Connection, okres: str) -> PozycjaWysylki:
 
 def wysylki_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> WysylkiMiesiaca:
     """Składa dwie realne ścieżki wysyłki (JPK_V7M, KSeF) w jeden model
-    widoku (makieta 30, krok 5) —.
+    widoku (ekran Wysyłki, krok 5).
 
     `zablokowane`/`powod_blokady`/`cele_nawigacji` NIE liczą blokad od
     nowa — czytają gotowy `stan_miesiaca(cfg, conn, okres)`: `kroki[4]`
     (krok 5, 0-indeksowany) już ma `status`/`powod_blokady` policzone z
     problemów kroków 1–3, a `cele_nawigacji` jest zbiorem `Problem
-    .cel_nawigacji` z `stan.problemy` (PłASKA lista, dokładnie tak jak
-    kontrakt żąda: „odsyłacze 'Przejdź do: Bank / Kontrola' | zbiór
-    Problem.cel_nawigacji z stan.problemy”) — druga niezależna funkcja
+    .cel_nawigacji` z `stan.problemy` (PŁASKA lista, z której ekran
+    buduje odsyłacze „Przejdź do: Bank / Kontrola”) — druga niezależna funkcja
     licząca te same blokady rozjechałaby się z bramką
     `waliduj_gotowosc_wysylki` dokładnie tak samo, jak rozjechałby się
     `blokady_zamkniecia_miesiaca`, gdyby liczył sam."""
@@ -2340,14 +2321,12 @@ class ZobowiazanieDoZaplaty:
 
 @dataclass(frozen=True)
 class PlatnosciMiesiaca:
-    """Model widoku ekranu „Rozliczenie miesiąca > Płatności” (makieta
-    31, krok 6) — /.
+    """Model widoku ekranu „Rozliczenie miesiąca > Płatności” (krok 6).
 
-    `razem_tekst`/`pozostalo_tekst` są od prawdziwymi sumami trzech
-    zobowiązań: `jpk.dane.zbierz.p_51_do_zaplaty` dał VAT-owi realną
-    kwotę, więc suma bez niego przestała być usprawiedliwiona (przedtem
-    czytałaby się jak pełne „razem”, którym by nie była — dokładnie ten
-    błąd, przed którym ostrzega kontrakt). `zarejestrowano_tekst` nadal
+    `razem_tekst`/`pozostalo_tekst` są prawdziwymi sumami trzech
+    zobowiązań: `jpk.dane.zbierz.p_51_do_zaplaty` daje VAT-owi realną
+    kwotę, a suma bez niego czytałaby się jak pełne „razem”, którym by
+    nie była. `zarejestrowano_tekst` nadal
     sumuje wyłącznie PIT-36L i składkę: migracja 0029 otworzyła
     schemat na `wplata.rodzaj='vat'`, ale nie stworzyła żadnej WPŁATY —
     dopóki właściciel faktycznie nie zarejestruje żadnej wpłaty VAT,
@@ -2620,9 +2599,9 @@ def platnosci_miesiaca(
     dzisiaj: date | None = None,
 ) -> PlatnosciMiesiaca:
     """Zestawia zobowiązania okresu (PIT-36L, składka zdrowotna, VAT) z
-    wpłatami już zarejestrowanymi (makieta 31, krok 6) — /.
+    wpłatami już zarejestrowanymi (ekran Płatności, krok 6).
 
-    `odbiorca` PIT-36L i VAT (oba idą do urzędu skarbowego) liczy od 
+    `odbiorca` PIT-36L i VAT (oba idą do urzędu skarbowego) liczy
     `uslugi.podatki.odbiorca_urzedu_skarbowego(cfg, conn, ...)` — JEDNA
     funkcja rozstrzygająca, wołana też przez `uslugi.podatki
     .dane_platnosci` (patrz jej docstring dla pełnej, trzypoziomowej
@@ -2651,16 +2630,14 @@ def platnosci_miesiaca(
     przydziela indywidualnie i nie wynika z żadnego publicznego wzoru z
     NIP-u ani z wykazu urzędów skarbowych; `odbiorca` i `rachunek`
     składki zostają więc oba puste (liczenie/nazywanie ich byłoby
-    dokładnie tym zgadywaniem, przed którym ostrzega kontrakt) — TO
-    zostaje bez zmian, dotyczy wyłącznie odbiorcy urzędu
-    skarbowego.
+    zgadywaniem, którego program nie robi).
 
     `zablokowane`/`powod_blokady` czytają `stan.kroki[4]` (krok 5,
     Wysyłki) — NIE `kroki[5]` (krok 6, Płatności): `stan_miesiaca` nigdy
     nie ustawia krokowi 6 statusu „Zablokowane” (decyzja docstring
     `stan_miesiaca`: „popłata podatku jest faktem gospodarczym, wolno jej
-    dokonać i zarejestrować przed złożeniem deklaracji”), a mockup mimo to
-    rysuje „Zablokowane” na tym ekranie — to jest INFORMACYJNE echo blokady
+    dokonać i zarejestrować przed złożeniem deklaracji”), a ekran mimo to
+    pokazuje „Zablokowane” — to jest INFORMACYJNE echo blokady
     kroku Wysyłki, nie własna blokada Płatności. Kwoty i `tytul_przelewu`
     zostają zawsze policzone, niezależnie od tej flagi — nic tu nie wolno
     ukryć pod pretekstem blokady, zgodnie z tą samą decyzją.
@@ -2802,7 +2779,7 @@ def platnosci_miesiaca(
 # miesiac_i_eksportuj`.
 
 
-#: Nazwy trzech kwot podsumowania, w kolejności z makiety `32`. Muszą się
+#: Nazwy trzech kwot podsumowania, w kolejności z ekranu Zamknięcie. Muszą się
 #: zgadzać z `PozycjaWyliczenia.nazwa`, które produkuje `wyliczenia_
 #: miesiaca` — stan 9 podstawia pod te same nazwy „—”, więc bez jednej
 #: wspólnej listy dwa stany TEGO SAMEGO ekranu miałyby dwie różne listy
@@ -2810,13 +2787,13 @@ def platnosci_miesiaca(
 _NAZWY_KWOT_ZAMKNIECIA: tuple[str, ...] = ("PIT-36L", "Składka zdrowotna", "VAT")
 
 #: To samo dla toru ksiąg rachunkowych — dwie pozycje, bo spółka nie
-#: płaci ani PIT-36L, ani składki zdrowotnej przedsiębiorcy (rozdział
-# 2.4 Trzeci wiersz z myślnikiem udawałby, że kwota
-#: istnieje, tylko nie została policzona.
+#: płaci ani PIT-36L, ani składki zdrowotnej przedsiębiorcy. Trzeci
+#: wiersz z myślnikiem udawałby, że kwota istnieje, tylko nie została
+#: policzona.
 _NAZWY_KWOT_ZAMKNIECIA_KSIEGI: tuple[str, ...] = ("Zaliczka CIT", "VAT")
 
-#: Kwota, której program nie umie policzyć. NIGDY „0,00 zł” — kontrakt
-#:, stan 9: *„Podsumowanie kwot pokazuje »—«, nigdy zera”*.
+#: Kwota, której program nie umie policzyć. NIGDY „0,00 zł”: podsumowanie
+#: kwot w stanie 9 pokazuje „—”, nigdy zera.
 #: Zero jest twierdzeniem („nic nie należne”), myślnik jest brakiem
 #: wiedzy, a to są dwie różne odpowiedzi.
 _KWOTA_NIEZNANA = "—"
@@ -2825,19 +2802,18 @@ _KWOTA_NIEZNANA = "—"
 @dataclass(frozen=True)
 class Artefakt:
     """Jeden plik, który proces miesiąca po sobie zostawia — wiersz
-    panelu „Wygenerowane artefakty” (makieta `32`).
+    panelu „Wygenerowane artefakty” na ekranie Zamknięcie.
 
-    `format` niesie PRAWDZIWY format pliku, nie ten z obrazka. Makieta
-    rysuje „Raport rozliczenia — Gotowy · PDF” i „Zapisy księgowe —
-    Gotowe · PDF”; program nie ma generatora PDF w żadnej postaci, a
+    `format` niesie PRAWDZIWY format pliku. Program nie ma generatora
+    PDF w żadnej postaci, a
     `kpir.eksport.eksportuj_kpir` pisze CSV. Napis „PDF” przy pliku
     `.csv` byłby drobnym kłamstwem, po którym właściciel szuka na dysku
     pliku, którego nie ma.
 
     `gotowy` mówi WYŁĄCZNIE, czy plik istnieje na dysku w chwili
-    odczytu. Rozmiaru ani daty modyfikacji ten typ nie niesie —
-    kontrakt ich nie zamawia, a makieta pokazuje przy nich napisy
-    („dziś, 08:45”), które musiałyby być zmyślone."""
+    odczytu. Rozmiaru ani daty modyfikacji ten typ nie niesie: data
+    pliku nie jest datą czynności księgowej, a napis w rodzaju
+    „dziś, 08:45” musiałby być zmyślony."""
 
     nazwa: str
     format: str
@@ -2847,12 +2823,11 @@ class Artefakt:
 
 @dataclass(frozen=True)
 class PodsumowanieZamkniecia:
-    """Model widoku ekranu „Rozliczenie miesiąca > Zamknięcie” (makieta
-    `32`, krok 7) — komplet jednym odczytem, wzorem `WyliczeniaMiesiaca`
+    """Model widoku ekranu „Rozliczenie miesiąca > Zamknięcie” (krok 7)
+    — komplet jednym odczytem, wzorem `WyliczeniaMiesiaca`
     i `PlatnosciMiesiaca` wyżej.
 
-    Pole `kopia_zapasowa_opis`, które kontrakt wymienia w „Modelu
-    widoku”, jest tu ŚWIADOMIE POMINIĘTE — patrz `podsumowanie_
+    Pola z opisem stanu kopii zapasowej tu nie ma — patrz `podsumowanie_
     zamkniecia` niżej, akapit `BRAK W PROGRAMIE:`."""
 
     okres: str
@@ -2981,13 +2956,12 @@ def _sciezka_zestawienia_ksiag(
 def artefakty_miesiaca(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
 ) -> tuple[Artefakt, ...]:
-    """Trzy pliki, których szuka panel „Wygenerowane artefakty” makiety
-    `32`, sprawdzone przez ISTNIENIE na dysku — nie przez wpis w bazie i
-    nie przez domysł.
+    """Trzy pliki, których szuka panel „Wygenerowane artefakty” ekranu
+    Zamknięcie, sprawdzone przez ISTNIENIE na dysku — nie przez wpis w
+    bazie i nie przez domysł.
 
-    Kontrakt wymienia dokładnie te trzy („sprawdza, które pliki (XML JPK,
-    eksporty KPiR, wydruk zaliczki) istnieją”) i każdy ma w programie
-    jedno, zmierzone miejsce zapisu:
+    Panel pokazuje XML JPK, eksport KPiR i wydruk zaliczki; każdy ma w
+    programie jedno miejsce zapisu:
 
     - `JPK_V7M_{okres}.xml` — `jpk.v7m.generuj` pisze do
       `cfg.sciezka("biezace") / rok / "jpk"` i UPSERT-uje ścieżkę do
@@ -2997,22 +2971,18 @@ def artefakty_miesiaca(
       dopiero drugim strzałem, dla okresu bez wiersza deklaracji.
     - `kpir-{rok}.csv` — `kpir.eksport.eksportuj_kpir` przez
       `uslugi.eksport.eksportuj_po_zmianie`, do `cfg.sciezka("eksport")`.
-      To jest „Zapisy księgowe” z makiety, i jest CSV.
+      To jest wiersz „Zapisy księgowe”, i jest CSV.
     - `{okres}-zaliczka.md` — wydruk zaliczki miesięcznej
       (`podatki.deklaracja.generuj_wydruk` zapisany przez
       `gui.polecenia.zapisz_wydruk_zaliczki` i przez CLI `podatki
-      zaliczka --miesiac` w to samo miejsce). To jest „Raport
-      rozliczenia” z makiety, i jest plikiem tekstowym Markdown.
+      zaliczka --miesiac` w to samo miejsce). To jest wiersz „Raport
+      rozliczenia”, i jest plikiem tekstowym Markdown.
 
-    BRAK W PROGRAMIE: formatu PDF. Makieta opisuje dwa z tych trzech
-    plików jako `PDF` („Raport rozliczenia — Gotowy · PDF”, „Zapisy
-    księgowe — Gotowe · PDF”); w całym `src/eliczydlo/` nie ma
+    BRAK W PROGRAMIE: formatu PDF. W całym `src/eliczydlo/` nie ma
     generatora PDF ani zależności, która by go dawała. Ta funkcja nie
-    udaje, że ma — pokazuje `MD` i `CSV`. Dorobienie PDF-a jest osobnym
-    zadaniem, nie przemilczeniem tutaj.
+    udaje, że ma — pokazuje `MD` i `CSV`.
 
-    BRAK W PROGRAMIE: rozmiaru i daty artefaktu. Makieta pisze przy
-    kopii zapasowej „Zaktualizowana · dziś, 08:45”. `Artefakt` niesie
+    BRAK W PROGRAMIE: rozmiaru i daty artefaktu. `Artefakt` niesie
     wyłącznie `gotowy` — plik, którego nie ma, dostaje `gotowy=False` i
     pustą resztę; wstawienie tu `os.stat` dałoby datę PLIKU, nie datę
     czynności księgowej, a to są dwie różne rzeczy i tylko drugą warto
@@ -3074,7 +3044,7 @@ def _kwoty_zamkniecia(
     Gdy `podatki.stawki.czy_dostepne(rok)` jest fałszem, kwoty są
     myślnikami, a nie zerami, i wraca zdanie ostrzegawcze. `mozna_
     zamknac` tym NIE steruje: zamknięcie miesiąca jest czynnością
-    KSIĘGOWĄ, nie podatkową (kontrakt, stan 9; tak samo `kpir.zamkniecie
+    KSIĘGOWĄ, nie podatkową (stan 9; tak samo `kpir.zamkniecie
     .zamknij_miesiac` dopuszcza miesiąc spoza zakresu reguł).
 
     Wyjątek `BrakStawekDlaRokuError` jest łapany MIMO sprawdzenia
@@ -3146,7 +3116,7 @@ def _kwoty_zamkniecia(
 def podsumowanie_zamkniecia(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
 ) -> PodsumowanieZamkniecia:
-    """Składa komplet ekranu kroku 7 (makieta `32`) w jeden model widoku.
+    """Składa komplet ekranu kroku 7 (Zamknięcie) w jeden model widoku.
 
     Czysty ODCZYT — jak `stan_miesiaca`, którego jest nadbudową: nie
     otwiera transakcji, nie przyjmuje `Kontekst`, nie pisze do dziennika.
@@ -3172,7 +3142,7 @@ def podsumowanie_zamkniecia(
 
     ## Czego ten model NIE niesie i dlaczego
 
-    BRAK W PROGRAMIE: 64-znakowej „Ścieżki audytu (hash)” z makiety.
+    BRAK W PROGRAMIE: 64-znakowego skrótu treści miesiąca.
     `kpir.zamkniecie_roku.hash_tresci_roku` jest ROCZNY; miesięcznego
     odpowiednika (`hash_tresci_miesiaca`) nie ma, a jego zdefiniowanie —
     które tabele wchodzą do skrótu, jaka kanonizacja, co zrobić z
@@ -3183,16 +3153,15 @@ def podsumowanie_zamkniecia(
     `przychod=…;koszty=…` zapisany przy pieczęci, i pusty napis dla
     miesiąca jeszcze otwartego.
 
-    BRAK W PROGRAMIE: „Punktu kontrolnego” `KP-2026-03-01 08:45:12`.
+    BRAK W PROGRAMIE: punktu kontrolnego z identyfikatorem i godziną.
     Pojęcie nie istnieje w programie w żadnej postaci — ani tabeli, ani
     kolumny, ani funkcji. Nie jest tu podstawione niczym zastępczym.
 
-    BRAK W PROGRAMIE: stanu kopii zapasowej („Zaktualizowana · dziś,
-    08:45”). `core.backup.zrob_snapshot` istnieje i robi zrzut, ale
+    BRAK W PROGRAMIE: stanu kopii zapasowej („zaktualizowana o …”).
+    `core.backup.zrob_snapshot` istnieje i robi zrzut, ale
     HISTORII backupów schemat nie trzyma — nie ma tabeli, z której dałoby
-    się odczytać „kiedy ostatnio”. Dlatego pole `kopia_zapasowa_opis`,
-    które kontrakt wymienia w „Modelu widoku”, jest w
-    `PodsumowanieZamkniecia` POMINIĘTE: puste pole na ekranie jest
+    się odczytać „kiedy ostatnio”. Dlatego pola z opisem kopii zapasowej
+    `PodsumowanieZamkniecia` nie ma: brak pola na ekranie jest
     uczciwsze niż pole wypełnione datą wziętą z `mtime` pliku bazy,
     która mówi o czym innym.
 

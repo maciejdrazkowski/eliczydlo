@@ -6,7 +6,7 @@ dziennikiem audytowym typu append-only, a widok, który przy okazji coś w
 nim zmienia, unieważnia jedyny ślad, po którym da się odtworzyć, co
 program zrobił. Ekran nie zapisuje nawet faktu, że ktoś go otworzył.
 
-## Czego z makiety `09` tu nie ma — i dlaczego
+## Czego tu nie ma — i dlaczego
 
 1. **Filtr `Wersja: Pierwotna i korekty`.** Dziennik nie wersjonuje
    wpisów i nie wiąże korekty z korygowanym wpisem — korekta jest
@@ -121,8 +121,8 @@ _STATUSY: tuple[tuple[str, str], ...] = (
 )
 
 _ZDANIE_BEZ_WERSJI = (
-    "Makieta ma tu jeszcze filtr „Wersja (Pierwotna i korekty)”. Tego filtru "
-    "NIE MA i nie będzie, dopóki dziennik nie wiąże korekty z korygowanym "
+    "Filtru „Wersja (Pierwotna i korekty)” tu nie ma "
+    "i nie będzie, dopóki dziennik nie wiąże korekty z korygowanym "
     "wpisem: korekta jest osobnym zdarzeniem i widać ją na liście jako "
     "osobny wiersz, a nie jako wersję wiersza wcześniejszego."
 )
@@ -190,7 +190,7 @@ class EkranHistoria(QWidget):
         naglowek_tabeli.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         self._tabela.itemSelectionChanged.connect(self._zaznaczenie_zmienione)
 
-        # `TOKENS.json` (`empty_table_replaced_by_guidance`): TYLKO stan 3
+        # Pusta tabela ustępuje wyjaśnieniu, ale TYLKO w stanie 3
         # (dziennik naprawdę pusty, `_zdanie_dla` gałąź trzecia) zastępuje
         # tabelę `_pusty_stan` — stan 4 (pusty PO filtrze) zostaje w
         # `_zdanie_stanu` nad tabelą, bo tabela wtedy nie jest fałszywie
@@ -234,8 +234,8 @@ class EkranHistoria(QWidget):
         siatka = QGridLayout()
         siatka.setHorizontalSpacing(styl.ODSTEP_L)
         siatka.setVerticalSpacing(styl.ODSTEP_XS)
-        # Makieta ma jeden filtr „Typ"; `dziennik_zdarzen` ma dwie różne
-        # kolumny, które ten jeden filtr obiecuje — `encja` (czego
+        # Filtry „Typ” są dwa, bo `dziennik_zdarzen` ma dwie różne
+        # kolumny, które jeden filtr by obiecywał — `encja` (czego
         # dotyczyło) i `operacja` (co zrobiono). Zlanie ich w jedną listę
         # kazałoby wybierać między „wszystkie operacje na fakturze" a
         # „zaksięgowanie czegokolwiek", i jednego z tych dwóch pytań nie
@@ -280,7 +280,7 @@ class EkranHistoria(QWidget):
         )
 
         self._szczegoly_brak_plikow = QLabel(
-            "Makieta ma tu jeszcze panel „Dostępne pliki” (XML, UPO). Dziennik "
+            "Panelu „Dostępne pliki” (XML, UPO) tu nie ma. Dziennik "
             "zdarzeń nie prowadzi rejestru plików wysyłki — te leżą w module "
             "JPK/KSeF i mają własne ekrany."
         )
@@ -528,8 +528,7 @@ class EkranHistoria(QWidget):
         self._zakres.setText(strona.zakres_tekst)
         self._zdanie_stanu.setText(self._zdanie_dla(strona))
         # Stan 3 (dziennik naprawdę pusty — nie pusty PO filtrze):
-        # `_pusty_stan` zastępuje tabelę, `TOKENS.json`
-        # (`empty_table_replaced_by_guidance`).
+        # `_pusty_stan` zastępuje tabelę.
         if not strona.wpisy and not strona.pusta_z_filtru:
             self._pusty_stan.ustaw(
                 STAN_INFORMACJA,

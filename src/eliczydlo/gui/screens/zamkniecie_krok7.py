@@ -1,8 +1,6 @@
-"""Ekran „Rozliczenie miesiąca — Zamknięcie" (krok 7 z 7) —
- (makieta
-`32-proces-zamkniecie.png`).
+"""Ekran „Rozliczenie miesiąca — Zamknięcie" (krok 7 z 7).
 
-Ostatni z pięciu ekranów procesu (`28`–`32`) i drugi mutujący po kroku 3
+Ostatni z ekranów procesu i drugi mutujący po kroku 3
 (`kontrola_miesiaca.py`). Wzorzec — powłoka, zapadka na zaległe wyniki,
 router błędów per identyfikator polecenia, czyszczenie widoku przy
 przełączeniu podmiotu — jest DOKŁADNIE ten sam co w `kontrola_miesiaca
@@ -45,16 +43,13 @@ Przycisk jest wyłączany, NIGDY ukrywany, i zawsze niesie powód — w
 `setToolTip` oraz w widocznym zdaniu pod nim, bo dymek nie istnieje dla
 kogoś, kto nie trzyma myszy nad przyciskiem.
 
-## Dziewięć stanów kontraktu i ich nośniki w tym pliku
-
-Numeracja za tabelą „Dziewięć stanów":
+## Dziewięć stanów ekranu i ich nośniki w tym pliku
 
 1. **Ładowanie** — `_ustaw_zajety(True)` na czas zlecenia: pole okresu i
    oba przyciski wyłączone, poprzednia treść zostaje do chwili odpowiedzi.
 2. **Dane** — `_karta_werdyktu` w wariancie zielonym („Wszystkie warunki
-   spełnione"), `Zamknij miesiąc` aktywny. Kontrakt zaznacza wprost:
-   *„Ten stan nie jest na makiecie narysowany"* — mimo to musi istnieć,
-   bo inaczej ekran nie umiałby pokazać miesiąca gotowego do zamknięcia.
+   spełnione"), `Zamknij miesiąc` aktywny — bez tego stanu ekran nie
+   umiałby pokazać miesiąca gotowego do zamknięcia.
 3. **Pusty pierwotny** — `PodsumowanieZamkniecia.pusty`: zdanie „Brak
    wpisów KPiR w {okres} — nie ma czego zamykać.", kwoty zerowe (bo
    wyliczenie z pustej księgi naprawdę daje zera), artefakty
@@ -71,7 +66,7 @@ Numeracja za tabelą „Dziewięć stanów":
    miałby pokazać warunek NIEPOTWIERDZONY, nie niespełniony.
    `_STATUS_NIEPOTWIERDZONY` i `_powod_wiersza` są tu gotowe, ale
    **dziś nie mają czego pokazać** — patrz `LUKA:` niżej.
-7. **Blokada regulaminowa** — główny stan makiety: czerwona karta z
+7. **Blokada regulaminowa** — główny stan ekranu: czerwona karta z
    `powod_odmowy`, przycisk wyłączony, lista kontrolna wskazuje kroki.
 8. **Okres zamknięty** — `zamkniety`: karta „{Miesiąc} zamknięty
    {data}", przycisk wyłączony z powodem „Miesiąc jest już zamknięty."
@@ -106,15 +101,15 @@ nazwanie luki.
 - **nie pokazuje historii zamknięć innych miesięcy** — to zakładka
   Księgowość > Zamknięcia;
 - **nie uwierzytelnia użytkownika** — modułu uwierzytelniania w
-  programie nie ma, „Windows Hello" z makiety jest poza zakresem.
+  programie nie ma, więc nie ma też „Windows Hello".
 
-DECYZJA PROJEKTOWA: co robi właściciel po OMYŁKOWYM zamknięciu
-miesiąca? Kontrakt (stan 8 i komunikat `MiesiacNiegotowyError
-.OGON_DOMYSLNY`) mówi, że wyjściem jest storno — ale ścieżki storna
+DECYZJA PROJEKTOWA: co robi użytkownik po OMYŁKOWYM zamknięciu
+miesiąca? Komunikat `MiesiacNiegotowyError
+.OGON_DOMYSLNY` mówi, że wyjściem jest storno — ale ścieżki storna
 program nie ma w żadnej postaci: nie ma polecenia CLI, nie ma funkcji w
 `uslugi/`, nie ma kolumny w schemacie. Dialog potwierdzenia mówi więc
 wprost, że cofnięcie nie jest przewidziane, i to jest dziś cała
-odpowiedź. Pytanie do rozstrzygnięcia: czy program ma dostać ścieżkę
+odpowiedź. Otwarte pytanie: czy program ma dostać ścieżkę
 storna (wpis odwrotny w kolejnym otwartym miesiącu, z odesłaniem do
 zamkniętego), czy zostaje przy „zamknięcie jest ostateczne, poprawka
 idzie przez księgowego"?"""
@@ -159,13 +154,13 @@ _KOLUMNY_KWOT = ("Pozycja", "Kwota")
 _KOLUMNY_ARTEFAKTOW = ("Artefakt", "Format", "Stan", "Ścieżka")
 
 #: Status kroku, który znaczy „program nie potwierdził", a nie „program
-#: sprawdził i wyszło źle" (stan 6 kontraktu). Wartość pochodzi z
+#: sprawdził i wyszło źle" (stan 6). Wartość pochodzi z
 #: `uslugi.rozliczenie.Status`; dziś `stan_miesiaca` jej nie zwraca —
 #: patrz `LUKA:` w docstringu modułu.
 _STATUS_NIEPOTWIERDZONY = "Nieznane"
 
 #: Zdanie odróżniające warunek NIEPOTWIERDZONY od NIESPEŁNIONEGO.
-#: Kontrakt, stan 6: *„Zdanie musi rozróżniać te dwie rzeczy."*
+#: Stan 6: zdanie musi rozróżniać te dwie rzeczy.
 _POWOD_NIEPOTWIERDZONY = (
     "Warunek NIEPOTWIERDZONY (nie: niespełniony) — sprawdzenie nie doszło "
     "do skutku, więc program nie wie, czy krok jest w porządku."
@@ -206,14 +201,13 @@ def _nazwa_miesiaca(okres: str) -> str:
 
 
 class _PotwierdzZamkniecieKroku7Dialog(OknoPotwierdzenia):
-    """Potwierdzenie OBOWIĄZKOWE przed mutacją —,
-    tabela „Akcje": *„TAK, bezwzględnie — nieodwracalne, blokuje edycję
-    wpisów miesiąca; dialog musi podać okres, sumę kontrolną i to, że
-    cofnięcie nie jest przewidziane"*.
+    """Potwierdzenie OBOWIĄZKOWE przed mutacją: zamknięcie jest
+    nieodwracalne i blokuje edycję wpisów miesiąca, więc dialog podaje
+    okres, sumę kontrolną i to, że cofnięcie nie jest przewidziane.
 
     Cienka podklasa `dialogi.OknoPotwierdzenia` — JEDYNEGO miejsca
-    czerwonego przycisku w programie (`wytyczne interfejsu`, brama
-    weryfikacyjna `destructive_action_requires_danger_confirmation`).
+    czerwonego przycisku w programie (operacja nieodwracalna ma własne,
+    czerwone potwierdzenie).
     Nazwa klasy zostaje ta sama, którą testy monkeypatchują wprost
     (`modul_ekranu._PotwierdzZamkniecieKroku7Dialog.exec`) — to jest
     podklasa `QDialog`, więc `.exec` pozostaje dokładnie tak samo
@@ -221,7 +215,7 @@ class _PotwierdzZamkniecieKroku7Dialog(OknoPotwierdzenia):
 
     ## Suma kontrolna, której jeszcze nie ma
 
-    Kontrakt żąda, żeby dialog podał sumę kontrolną. PRZED zamknięciem
+    Dialog ma podać sumę kontrolną, ale PRZED zamknięciem
     program jej nie zna — `kpir.zamkniecie.zamknij_miesiac` liczy
     `przychod=…;koszty=…` dopiero w transakcji pieczęci i dopiero wtedy
     zapisuje do `zamkniecie_miesiaca.suma_kontrolna_kpir`. Tekst mówi
@@ -334,10 +328,8 @@ class EkranZamkniecieKrok7(QWidget):
 
         self._suma_kontrolna = QLabel()
         self._suma_kontrolna.setWordWrap(True)
-        # Makieta rysuje przy sumie kontrolnej ikonę kopiowania. Osobnego
-        # przycisku „kopiuj" ten ekran nie dostaje — zaznaczalny tekst
-        # robi to samo bez dokładania widżetu, którego kontrakt nie
-        # opisuje w tabeli „Akcje" jako czegokolwiek poza schowkiem.
+        # Osobnego przycisku „kopiuj” przy sumie kontrolnej nie ma —
+        # zaznaczalny tekst robi to samo bez dokładania widżetu.
         self._suma_kontrolna.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse
         )
@@ -360,7 +352,7 @@ class EkranZamkniecieKrok7(QWidget):
         self._zdanie_stanu = QLabel()
         self._zdanie_stanu.setWordWrap(True)
 
-        # Kontrakt: przycisk NIGDY nie znika, a powód jego wyłączenia musi
+        # Przycisk NIGDY nie znika, a powód jego wyłączenia musi
         # być WIDOCZNY, nie tylko w dymku.
         self._powod_przycisku = QLabel()
         self._powod_przycisku.setWordWrap(True)
@@ -387,7 +379,7 @@ class EkranZamkniecieKrok7(QWidget):
         kolumny.addWidget(srodek, 3)
         kolumny.addWidget(prawa, 2)
 
-        # Karta „Zamknięcie" (makieta `ekran-10-zamkniecie`) — trzy
+        # Karta „Zamknięcie" — trzy
         # kolumny wyżej wchodzą do niej jako jedna grupa, żeby stan pusty
         # pierwotny (`self._pusty_stan`) mógł je zastąpić w całości.
         self._karta_zamkniecie = QWidget()
@@ -576,7 +568,7 @@ class EkranZamkniecieKrok7(QWidget):
                 f"Wersja reguł: {podsumowanie.wersja_regul}"
             )
         else:
-            # Kontrakt: suma kontrolna powstaje przy pieczęci. Dla
+            # Suma kontrolna powstaje przy pieczęci. Dla
             # miesiąca otwartego pusty napis jest PRAWDĄ, a nie brakiem
             # do zapełnienia czymkolwiek.
             self._suma_kontrolna.setText(
@@ -674,7 +666,7 @@ class EkranZamkniecieKrok7(QWidget):
         if podsumowanie is None:
             return self._powod_bez_danych
         if podsumowanie.zamkniety:
-            # Kontrakt, stan 8: `MiesiacJuzZamknietyError` nie ma prawa
+            # Stan 8: `MiesiacJuzZamknietyError` nie ma prawa
             # dojść do użytkownika jako wyjątek — ekran wie to wcześniej.
             return "Miesiąc jest już zamknięty."
         return podsumowanie.powod_odmowy

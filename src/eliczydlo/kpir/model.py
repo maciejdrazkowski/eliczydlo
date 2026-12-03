@@ -115,7 +115,7 @@ StanCiaglosciRemanentow = Literal["pierwszy_rok", "brak_danych", "zgodne", "niez
 @dataclass(frozen=True)
 class CiaglaoscRemanentow:
     """Wynik porównania `remanent(rok, 'poczatkowy')` z `remanent(rok-1,
-    'koncowy')` —. Remanent początkowy roku JEST remanentem końcowym
+    'koncowy')`. Remanent początkowy roku JEST remanentem końcowym
     roku poprzedniego: to nie jest zbieżność, tylko tożsamość (spis z
     natury na 31.12 roku N-1 i spis na 1.01/pierwszy dzień roku N to ten
     sam fizyczny stan magazynu, opisany dwa razy). Cztery stany:

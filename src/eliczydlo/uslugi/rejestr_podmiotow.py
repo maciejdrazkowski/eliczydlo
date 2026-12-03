@@ -19,9 +19,9 @@ w pliku podmiotu.
 Konsekwencja projektowa warta nazwania wprost: rejestr NIE narzuca
 konwencji katalogów. Decyzja macierzy („gdzie stoją katalogi
 podmiotów i jak nazywa się plik bazy") jest otwarta i ten moduł jej nie
-przesądza — zapisuje ścieżkę, którą właściciel wskazał, jakakolwiek by
+przesądza — zapisuje ścieżkę, którą użytkownik wskazał, jakakolwiek by
 była. Gdyby rejestr wyliczał ją z NIP-u wedle wzoru, zostałaby
-rozstrzygnięta tutaj, po cichu i bez właściciela.
+rozstrzygnięta tutaj, po cichu i bez użytkownika.
 """
 
 from __future__ import annotations

@@ -108,7 +108,7 @@ def test_nowa_baza_ma_zapisanego_wlasciciela_od_pierwszego_otwarcia(
 def test_nowa_baza_odmawia_otwarcia_w_kontekscie_cudzego_configu(
     tmp_path: Path, rejestr: Path
 ) -> None:
-    """Odbiór wprost z zadania: `wymagaj_zgodny` obejmuje bazę nowego
+    """`wymagaj_zgodny` obejmuje bazę nowego
     podmiotu OD PIERWSZEGO OTWARCIA, a nie dopiero od pierwszego
     księgowania. Pomyłka o config (skrót skopiowany między firmami) ma
     się skończyć odmową, zanim właściciel zobaczy nieswoją księgę."""

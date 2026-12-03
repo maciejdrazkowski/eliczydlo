@@ -15,8 +15,8 @@ całego kontekstu okna**, w jednym kierunku, po kolei:
                             ->  nowe OknoGlowne
 
 Nic ze starego kontekstu nie przechodzi dalej. To jest droższe w
-kliknięciach niż przebudowa ekranów w miejscu (macierz, decyzja 
-wariant „przebudowa in-place" dotykający 21 konstruktorów ekranów), ale
+kliknięciach niż przebudowa ekranów w miejscu (wariant „przebudowa
+in-place" dotykający 21 konstruktorów ekranów), ale
 jest to jedyny wariant, w którym przeciek danych między podmiotami jest
 NIEMOŻLIWY, a nie tylko nieudowodniony: ekran podmiotu A przestaje
 istnieć, zanim powstanie ekran podmiotu B, więc żadne pole, model ani
@@ -103,11 +103,11 @@ def _etykieta(nazwa: str, entity_id: str, *, sam_jeden: bool) -> str:
 
     Zmierzone dwa razy. Pomiar powłoki przy szerokości okna
     1180–1188 px i JEDNYM podmiocie pozycja nie mieściła się i Qt ucinało
-    KOŃCÓWKĘ — od jednej do siedmiu cyfr NIP-u („… — NIP 5892C"). Pomiar
+    KOŃCÓWKĘ — od jednej do siedmiu cyfr NIP-u („… — NIP 1122"). Pomiar
     na zrzutach już z DWOMA podmiotami: to samo, tylko gorzej, bo
     przy dwóch podmiotach `WyborPodmiotu` pokazuje jeszcze etykietę
     „Podmiot:" i zabiera resztę miejsca („kowalski.example Jan Kowalski
-    — NIP 589").
+    — NIP 112").
 
     Skrócenie samego napisu tego nie zamyka: nazwy firm bywają dowolnie
     długie, a szerokość okna zmienia użytkownik. Zamyka to kolejność —

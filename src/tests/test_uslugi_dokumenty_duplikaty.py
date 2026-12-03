@@ -1,12 +1,11 @@
 """`uslugi.dokumenty.porownaj_duplikat`/`oznacz_duplikat`/
-`oznacz_nie_duplikat` — te trzy funkcje
-były na liście BRAK z audytu, choć `mozliwe_duplikaty_okresu` (wykrywacz
-par-kandydatów) już istniała i działała. Duplikaty dokumentów są
+`oznacz_nie_duplikat` — uzupełniają `mozliwe_duplikaty_okresu` (wykrywacz
+par-kandydatów). Duplikaty dokumentów są
 warunkiem blokującym zamknięcie miesiąca (`kpir.zamkniecie.
-zamknij_miesiac`), a bez tych trzech funkcji właściciel nie miał czym
+zamknij_miesiac`), a bez tych trzech funkcji użytkownik nie miałby czym
 tej blokady zdjąć.
 
-Nacisk tych testów jest tam, gdzie leżała cała trudność zadania:
+Nacisk tych testów jest tam, gdzie leży cała trudność:
 rozstrzygnięcie jest kluczowane PARĄ dokumentów, nie pojedynczym
 dokumentem — bo jeden dokument bywa kandydatem w kilku niezależnych
 parach naraz (`itertools.combinations` w `mozliwe_duplikaty_okresu`), i

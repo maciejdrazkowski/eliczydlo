@@ -67,8 +67,8 @@ _ETYKIETA_COFNIJ = "Jednak księguję"
 
 #: Kolumna "Sprzedawca" (indeks 2 — patrz `ModelFakturZakupu._NAGLOWKI`)
 #: jest jedyną o nieprzewidywalnie długiej treści; reszta dopasowuje
-#: szerokość do zawartości (raport wizualny: nagłówki ucinane w
-#: połowie słowa, ten sam wzorzec naprawy co `EkranFakturySprzedazy`).
+#: szerokość do zawartości (nagłówki nie mogą się ucinać w
+#: połowie słowa; ten sam wzorzec co `EkranFakturySprzedazy`).
 _KOLUMNA_ROZCIAGANA = 2
 
 
@@ -173,8 +173,8 @@ class EkranFakturyZakupu(QWidget):
         # plakietka bursztynowa (`STAN_WYMAGA_UWAGI`) zamiast okna błędu,
         # patrz `_ustaw_siec_niedostepna`/`_wyczysc_siec_niedostepna`.
         # Ukryta na starcie i przez cały czas, gdy połączenie działa; gdy
-        # widoczna, tabela NIE znika pod nią — kontrakt (rozdz. 3, stan 6)
-        # każe zostawić dane lokalne widoczne, więc ten `PustyStan` stoi
+        # widoczna, tabela NIE znika pod nią — w stanie 6 dane lokalne
+        # zostają widoczne, więc ten `PustyStan` stoi
         # NAD tabelą jako pasek, nie zamiast niej.
         #
         # na PUSTEJ bazie oba `PustyStan` (ten i `_pusty_stan`
@@ -341,8 +341,8 @@ class EkranFakturyZakupu(QWidget):
         KSeF nie odpowiada, właściciel ma zobaczyć TO, nie powtórzone
         „pierwsze uruchomienie" obok. Tabela wraca na widok za każdym
         razem, gdy `_pusty_stan` (stan 3) schodzi — także wtedy, gdy
-        schodzi z POWODU stanu 6, żeby ewentualne dane lokalne (kontrakt
-        rozdz. 3, stan 6: „dane lokalne pozostają widoczne") miały gdzie
+        schodzi z POWODU stanu 6, żeby ewentualne dane lokalne (stan 6:
+        „dane lokalne pozostają widoczne") miały gdzie
         się pokazać."""
         stan3_widoczny = self._lista_pusta and not self._siec_niedostepna
         self._pusty_stan_siec.setVisible(self._siec_niedostepna)
@@ -365,8 +365,8 @@ class EkranFakturyZakupu(QWidget):
             # nie odbyło", inaczej niż `KSeFPullError`/`HTTPStatusError`,
             # gdzie KSeF ODPOWIEDZIAŁO (choćby odmownie) — to zostaje
             # zwykłym błędem domenowym niżej. Świadomie ŻADNEGO okna
-            # `pokaz_blad_domenowy` tutaj: kontrakt (rozdz. 3, stan 6) każe
-            # zostawić dane lokalne widoczne i wyszarzyć wyłącznie to, co
+            # `pokaz_blad_domenowy` tutaj: w stanie 6 dane lokalne zostają
+            # widoczne, a wyszarza się wyłącznie to, co
             # wymaga sieci — modalne okno błędu przesłoniłoby tabelę, którą
             # właściciel akurat ma prawo dalej czytać.
             self._ustaw_siec_niedostepna(

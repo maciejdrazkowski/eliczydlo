@@ -1,4 +1,4 @@
-"""Ekran "VAT i JPK" (wiersz 8): baner
+"""Ekran "VAT i JPK": baner
 statusu VAT, rejestry, generowanie JPK_V7M/JPK_PKPiR, uzgodnienie
 KPIR<->JPK, wysyłka do e-bramki na atrapie transportu.
 
@@ -155,7 +155,7 @@ def test_baner_pokazuje_ze_firma_nie_jest_podatnikiem_vat(qtbot, watek_gotowy):
     )
     tekst = ekran._etykieta_status_vat.text()
     assert "NIE jest zarejestrowana" in tekst
-    assert "01.12.2023" in tekst
+    assert "puste dlatego, że VAT nie jest naliczany" in tekst
 
 
 def test_ekran_ma_dokladnie_jeden_przycisk_glowny(qtbot, watek_gotowy):
@@ -494,9 +494,8 @@ def test_brak_konfiguracji_przy_generowaniu_v7m_pokazuje_komunikat_a_nie_wywala_
     """`podatnik_data_urodzenia`/`email`/`kod_urzedu_skarbowego` brakujące
     w config.toml podnoszą `KonfiguracjaError` (już napisany pod odbiorcę
     w oknie, `core.config`) — ekran musi to pokazać w oknie komunikatu i
-    zostać w stanie używalnym, nie wywalić się (zakres zadania:
-    "Blokady konfiguracyjne muszą być czytelne, nie wywalać aplikacji;
-    wywalony stos wywołań w oknie to porażka")."""
+    zostać w stanie używalnym, nie wywalić się (blokady konfiguracyjne
+    mają być czytelne; wywalony stos wywołań w oknie to porażka)."""
     plik = tmp_path / "config.toml"
     plik.write_text(
         f"""

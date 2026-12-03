@@ -1,4 +1,4 @@
-"""Testy `uslugi.pulpit` dla spółki —.
+"""Testy `uslugi.pulpit` dla spółki.
 
 Wcześniej karta "Miesiące bez wpisów" liczyła się z `kpir_wpis`
 (`kpir.stan.stan_ksiegi`, `uslugi/pulpit.py:14/15/100/101`), którego
@@ -203,13 +203,13 @@ def test_terminy_spolki_bez_pit_36l(spolka) -> None:
 
 
 # ---------------------------------------------------------------------
-# —, 
+# Config bez pola formy prawnej
 # ---------------------------------------------------------------------
 
 
 def test_pulpit_liczy_sie_na_configu_bez_formy_prawnej(tmp_path: Path) -> None:
-    """ config SPRZED pola `[firma] forma_prawna` (a taki ma każda
-    baza założona przed decyzją) nie ma prawa zamknąć Pulpitu.
+    """Config SPRZED pola `[firma] forma_prawna` (a taki ma każda
+    baza założona, zanim to pole powstało) nie ma prawa zamknąć Pulpitu.
 
     MUTACJA-DOWOD: przywrócenie `rodzaj_ksiegi = cfg.rodzaj_ksiegi`
     w `uslugi.pulpit.dane_pulpitu` czerwieni WYŁĄCZNIE ten test —

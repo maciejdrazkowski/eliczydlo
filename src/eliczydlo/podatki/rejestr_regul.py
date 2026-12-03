@@ -118,7 +118,7 @@ SKLADKA_ZDROWOTNA_MINIMUM = "skladka_zdrowotna_minimum"
 PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ = "podstawa_minimalna_skladki_zdrowotnej"
 SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY = "skladka_zdrowotna_limit_odliczenia_roczny"
 ULGA_NA_START_LIMIT_MIESIECY = "ulga_na_start_limit_miesiecy"
-# Skala podatkowa (12%/32%) —. Cztery klucze, nie jeden, bo próg,
+# Skala podatkowa (12%/32%). Cztery klucze, nie jeden, bo próg,
 #: obie stawki i kwota zmniejszająca to cztery niezależne liczby, które
 #: ustawa może w przyszłości zmienić osobno (tak jak już raz zmieniła
 #: samą kwotę zmniejszającą, zostawiając próg i stawki bez zmian).

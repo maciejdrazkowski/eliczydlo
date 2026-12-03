@@ -353,7 +353,7 @@ def test_bez_pytania_o_backup_pola_backupu_sa_puste(conn):
 
 
 def test_ostatni_wynik_czytany_z_wyjscia_schtasks_po_angielsku():
-    """Wyjście zmierzone na TEJ maszynie (zadanie
+    """Wyjście zmierzone na prawdziwym Windows (zadanie harmonogramu
     `EliczydloKsefPull-1122003017`): nagłówki po angielsku, mimo że
     komunikaty błędów `schtasks` idą po polsku w cp852."""
     wyjscie = (

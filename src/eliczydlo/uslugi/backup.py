@@ -16,8 +16,8 @@ kopertę kontekstu i wpis w dzienniku, nie nową logikę domenową.
 `zrob_snapshot`, `probne_odtworzenie` i `wyslij_do_celow` NIE dotykają
 przekazanego `conn` — zrzut i odtworzenie pracują na OSOBNYM połączeniu
 SQLite, wysyłka w ogóle poza SQLite (rclone). Potrafią trwać sekundy do
-minut (`core.backup._RCLONE_TIMEOUT_S = 300`; kontrakt, sekcja „Uwaga o
-czasie wykonania": „Oba zajmują WątekBazy na minuty"). Trzymanie
+minut (`core.backup._RCLONE_TIMEOUT_S = 300`; oba zajmują WątekBazy na
+minuty). Trzymanie
 `BEGIN IMMEDIATE` przez ten czas blokowałoby każdego innego pisarza na
 `conn` bez żadnego zysku — `conn` nic jeszcze nie zapisał, więc nie ma
 czego wycofywać. Wzorzec jest więc taki sam jak w
@@ -77,8 +77,7 @@ __all__ = [
 
 #: Rozmiar bloku odczytu przy liczeniu SHA-256 zrzutu — zrzut bazy potrafi
 #: mieć setki MB, więc plik czytamy strumieniowo, nie `read_bytes`
-#: naraz (kontrakt: „SHA-256 trzeba by liczyć przy każdym otwarciu
-#: ekranu").
+#: naraz (SHA-256 liczy się przy każdym otwarciu ekranu).
 _BLOK_SHA256 = 1024 * 1024
 
 #: Nazwa operacji dziennika, dla której `stan_kopii` szuka ostatniego
@@ -149,22 +148,20 @@ def _rozmiar_tekst(bajty: int) -> str:
 
 @dataclass(frozen=True)
 class ZrzutLokalny:
-    """Jeden plik zrzutu z `dane/backup/` — kontrakt, „Model widoku"."""
+    """Jeden plik zrzutu z `dane/backup/` — wiersz tabeli ekranu „Backup"."""
 
     nazwa_pliku: str
     data_tekst: str
     rozmiar_tekst: str
     sha256: str
     #: Puste, dopóki nie ma zapisanej historii wysyłek PER ZRZUT —
-    #: `historia_kopii` z kontraktu wymaga nowej tabeli (BRAK NA
-    #: POZIOMIE SCHEMATU), poza zakresem tej zmiany.
+    #: taka historia wymaga nowej tabeli, której schemat dziś nie ma.
     wyslany_do: tuple[str, ...]
 
 
 @dataclass(frozen=True)
 class StanKopii:
-    """Do kafli i tabeli ekranu „Backup" w jednym wywołaniu — kontrakt,
-    „Model widoku"."""
+    """Do kafli i tabeli ekranu „Backup" w jednym wywołaniu."""
 
     zrzuty: tuple[ZrzutLokalny, ...]
     cele: tuple[CelBackupu, ...]
@@ -222,8 +219,8 @@ def _pliki_zrzutow(cfg: Konfiguracja) -> list[Path]:
     """Pliki puli retencji, najnowszy pierwszy (po nazwie — nazwa niesie
     znacznik czasu UTC).
 
-    Glob zostaje szeroki, żeby zrzuty sprzed (`eliczydlo-{czas}.db`,
-    bez segmentu podmiotu) nie zniknęły właścicielowi z listy razem ze
+    Glob zostaje szeroki, żeby zrzuty w starszej konwencji nazw
+    (`eliczydlo-{czas}.db`, bez segmentu podmiotu) nie zniknęły użytkownikowi z listy razem ze
     zmianą konwencji nazw — odsiewa dopiero `zrzut_nalezy_do`, i wyłącznie
     zrzuty z CUDZYM segmentem. Katalog lokalny jest względny wobec
     config.toml, więc normalnie cudzych tu nie ma; ten filtr broni
@@ -522,7 +519,7 @@ def sprawdz_integralnosc(
     """`Sprawdź integralność` — `PRAGMA integrity_check` na żywej bazie +
     wpis w dzienniku. Wynik `"ok"` znaczy zdrową bazę; każdy inny napis
     to lista znalezionych uszkodzeń (SQLite), po wierszu."""
-    _ = cfg  # sygnatura zgodna z kontraktem ekranu; integrity_check czyta `conn`
+    _ = cfg  # sygnatura jak w pozostałych akcjach ekranu; integrity_check czyta `conn`
     with operacja(conn, kontekst):
         wynik = str(conn.execute("PRAGMA integrity_check").fetchone()[0])
         with transakcja(conn):
@@ -568,8 +565,7 @@ def testuj_odtworzenie(
 ) -> WynikProbnegoOdtworzenia:
     """`Testuj odtworzenie` / `backup sprawdz` — zrzut +
     `core.backup.probne_odtworzenie` + wpis w dzienniku, TAKŻE przy
-    niepowodzeniu (kontrakt: „wpis do dziennika (także przy niepowodzeniu
-    — dziennik.zapisz_probe)").
+    niepowodzeniu.
 
     `zrzut` wskazuje ISTNIEJĄCY plik do sprawdzenia (`backup sprawdz
     --zrzut`); bez niego powstaje świeży zrzut próbny — poza pulą
@@ -578,8 +574,7 @@ def testuj_odtworzenie(
     czy kopia sprzed tygodnia daje się odtworzyć.
 
     Nie woła `dziennik.zapisz_probe` dosłownie — patrz docstring modułu:
-    ta operacja kopiuje cały plik bazy i realnie trwa (kontrakt, „Uwaga
-    o czasie wykonania"), a `zapisz_probe` wymagałaby trzymania
+    ta operacja kopiuje cały plik bazy i realnie trwa, a `zapisz_probe` wymagałaby trzymania
     `transakcja` otwartej przez cały ten czas, blokując każdego innego
     pisarza bez żadnego zysku. Ten sam efekt — ślad porażki w dzienniku,
     z sufiksem `.nieudana` i `{"blad", "komunikat"}` w `dane_po`,

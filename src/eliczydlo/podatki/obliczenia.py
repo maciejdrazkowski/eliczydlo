@@ -1,6 +1,6 @@
-"""Wyliczenia PIT-36L (liniowy 19%) i składki zdrowotnej —
+"""Wyliczenia PIT-36L (liniowy 19%) i składki zdrowotnej
 (moduł `podatki`: "czysty konsument", czyta zamknięte dane KPIR, niczego
-nie księguje) i zadanie
+nie księguje).
 
 Wszystkie kwoty jako `Decimal`. Zaokrąglenia:
 

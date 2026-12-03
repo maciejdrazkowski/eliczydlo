@@ -7,7 +7,7 @@ wtedy i tylko wtedy, gdy przestaje istnieć STAN, który ją powołał
 więc czego „odhaczać": przycisk „Zrobione" nad wyliczaną listą byłby
 obietnicą, że da się zdjąć wiersz, nie ruszając księgi.
 
-## Czego z makiety `02` tu nie ma — i dlaczego
+## Czego tu nie ma — i dlaczego
 
 1. **Zakładka `Nowe` i kropka „nieprzeczytane".** Warstwa usług nie ma
    takiego stanu i to jest jej rozstrzygnięcie, nie brak: „widziałem to
@@ -31,8 +31,8 @@ obietnicą, że da się zdjąć wiersz, nie ruszając księgi.
    brutto i adresem dostawcy.** `PozycjaSkrzynki` niesie o dokumencie
    dokładnie tyle, ile zmieściło się w `tytul` i `zdanie`. Trzy puste
    rubryki „Netto/VAT/Brutto" udawałyby, że ekran zna kwoty tej faktury.
-5. **Osobny rząd sześciu kafli licznikowych NAD zakładkami.** Makieta
-   rysuje te same pięć nazw (bez `Nowe`) i te same pięć liczb DWA RAZY:
+5. **Osobny rząd kafli licznikowych NAD zakładkami.** Pokazywałby
+   te same pięć nazw i te same pięć liczb DWA RAZY:
    raz jako zakładki, raz jako kafle. Liczby są tu wpisane w zakładki,
    bo dwie kontrolki na jeden wybór to dwa miejsca, w których licznik
    może się rozjechać z listą pod nim.
@@ -109,24 +109,24 @@ _KOLUMNY = ("Termin", "Zadanie", "Źródło", "Kategoria", "Waga")
 #: stary `ResizeToContents`. „Zadanie" dostaje jawną, hojną szerokość
 #: zamiast `Stretch` — patrz uzasadnienie niżej.
 #:
-#: ## Dwie ślepe uliczki, zanim to zadziałało
+#: ## Dwie ślepe uliczki
 #:
-#: 1. **`Stretch` na „Zadanie" + `ResizeToContents` na Terminie/Źródle**
-#: (pierwsza wersja,): zmierzone na GOŁYM widżecie (pełne 1180 px)
-#:    wychodziło zielone, ale w REALNYM oknie tabela żyje w lewej
+#: 1. **`Stretch` na „Zadanie" + `ResizeToContents` na Terminie/Źródle**:
+#:    zmierzone na GOŁYM widżecie (pełne 1180 px)
+#:    wychodzi dobrze, ale w REALNYM oknie tabela żyje w lewej
 #:    kolumnie „3 z 5" obok panelu szczegółów, w środku obok nawigacji
 #:    bocznej (`styl.SZEROKOSC_NAWIGACJI`) — realna szerokość jest o
-#:    kilkaset pikseli węższa. Tam `ResizeToContents` rozpychał Źródło
+#:    kilkaset pikseli węższa. Tam `ResizeToContents` rozpycha Źródło
 #:    do ~137 px pod nagłówek + dopełnienie sortowania, zostawiając dla
 #:    „Zadanie" (Stretch, bierze WYŁĄCZNIE resztę) ~75 px: „Skład…”.
-#: 2. **`Stretch` + `QHeaderView.setMinimumSectionSize`** (druga próba,
-#: w tym samym): `setMinimumSectionSize` jest WSPÓLNY dla CAŁEGO
-#:    nagłówka — podbił też moje CIASNE stałe szerokości kolumn 0/2/3/4
-#:    w górę do tej samej wartości, `_tabela` zażądała nierealnie
-#:    szerokiego minimum, które przez `_lewa` popsuło podział 3:2 w
-#:    `srodek` (zmierzone: `_lewa`/`_prawa` wyszły PO RÓWNO, 640/640,
-#:    zamiast 3:2) — i mimo to „Zadanie" i tak dostała tylko 100 px,
-#:    bo po wyczerpaniu miejsca przez podbite kolumny stałe Qt przydzieliła
+#: 2. **`Stretch` + `QHeaderView.setMinimumSectionSize`**:
+#:    `setMinimumSectionSize` jest WSPÓLNY dla CAŁEGO
+#:    nagłówka — podbija też CIASNE stałe szerokości kolumn 0/2/3/4
+#:    w górę do tej samej wartości, `_tabela` żąda nierealnie
+#:    szerokiego minimum, które przez `_lewa` psuje podział 3:2 w
+#:    `srodek` (zmierzone: `_lewa`/`_prawa` PO RÓWNO, 640/640,
+#:    zamiast 3:2) — i mimo to „Zadanie" dostaje tylko 100 px,
+#:    bo po wyczerpaniu miejsca przez podbite kolumny stałe Qt przydziela
 #:    Stretch to, co zostało, ignorując WŁASNY globalny próg.
 #:
 #: Jawna szerokość na WSZYSTKICH kolumnach (żadnej `Stretch`, żadnego
@@ -135,28 +135,18 @@ _KOLUMNY = ("Termin", "Zadanie", "Źródło", "Kategoria", "Waga")
 #: tabela. Gdy suma przerasta realną szerokość widoku, `QTableWidget`
 #: dostaje poziomy suwak (domyślne zachowanie) — to jest kompromis
 #: ŚWIADOMY: lepszy suwak niż ucięte zdanie zadania, jedyna kolumna,
-#: którą właściciel MUSI przeczytać w całości, żeby wiedzieć, co robić.
+#: którą użytkownik MUSI przeczytać w całości, żeby wiedzieć, co robić.
 #:
-# ## Trzecia poprawka: Termin też się ucinał
+#: ## Kalibracja na realnym foncie
 #:
-#: 88 px miało w komentarzu deklarację „mieści
-#: pełną datę" — nigdy nie zmierzoną, tylko zgadniętą.
-#: Na oko widać, że nie: „21.03.2026” ucinało się do „21.03.20…", a
-#: rok jest tu daną ROZSTRZYGAJĄCĄ (30.04.2026 i 30.04.2027 to dwa różne
-#: obowiązki, nie kosmetyczna różnica). W `tests/conftest.py` nie
-#: miał jeszcze `QT_QPA_FONTDIR` — offscreen QPA nie znajdował żadnego
-#: prawdziwego pliku fontu i podstawiał font zapasowy Qt (KAŻDY znak =
-#: `pixelSize`), więc pomiar pod pytestem wychodził 130 px SAMEJ treści
-#: (154 z paddingiem) zamiast realnych ~60 px — kolumna dostała wtedy
-#: 160 px, żeby bramka została zielona na TYM środowisku.
-#:
-# ## Czwarta poprawka: kalibracja na realnym foncie
-#:
-#: Fundament dodał `QT_QPA_FONTDIR` + `tests.conftest.KROJ_TESTOW_GUI`/
-#: `STOPIEN_TESTOW_GUI` (jawne `app.setFont(QFont("Segoe UI", 9))`, bo
-#: sama zmienna środowiskowa nie wystarczyła — offscreen QPA i tak
-#: sięgał po krój zastępczy bez wymuszonego `setFont`). Progi niżej są
-#: PONOWNIE zmierzone `QFontMetrics.horizontalAdvance` NA REALNYM foncie
+#: Rok w terminie jest daną ROZSTRZYGAJĄCĄ (30.04.2026 i 30.04.2027 to
+#: dwa różne obowiązki), więc „21.03.2026” nie może się ucinać do
+#: „21.03.20…". Testy GUI mierzą na realnym kroju:
+#: `tests.conftest.KROJ_TESTOW_GUI`/`STOPIEN_TESTOW_GUI` z
+#: `QT_QPA_FONTDIR` (jawne `app.setFont(QFont("Segoe UI", 9))`, bo
+#: sama zmienna środowiskowa nie wystarcza — offscreen QPA i tak
+#: sięga po krój zastępczy bez wymuszonego `setFont`). Progi niżej są
+#: zmierzone `QFontMetrics.horizontalAdvance` NA REALNYM foncie
 #: i arkuszu (`styl.arkusz` naniesiony PRZED pomiarem, jak w
 #: produkcji) plus padding komórki `2×styl.ODSTEP_M`
 #: (`QTableView::item` w `styl.qss`) — krojem „Segoe UI” 9pt, po
@@ -170,11 +160,8 @@ _KOLUMNY = ("Termin", "Zadanie", "Źródło", "Kategoria", "Waga")
 #: - Waga: „Wysoki” (najszersza z trzech wartości) = 41 px treści,
 #:   +24 px padding = 65 px potrzebne → 85 px, ten sam zapas.
 #: - Kategoria: „Do zatwierdzenia” = 100 px treści, +24 px padding =
-#:   124 px potrzebne → 140 px (było 130 — WYSTARCZAŁO liczbowo, ale
-# bez marginesu i bez ŻADNEJ asercji w teście, patrz 
-#:   w `tests/test_gui_skrzynka.py`: komentarz przy tej kolumnie
-#:   TWIERDZIŁ, że mieści najdłuższą wartość, ale nic tego nigdy nie
-#:   sprawdzało — mutacja 130→20 przechodziła 12/12).
+#:   124 px potrzebne → 140 px, z marginesem; pilnuje tego asercja w
+#:   `tests/test_gui_skrzynka.py`.
 #:
 #: Poziomy suwak (patrz akapit o priorytecie wyżej) jest zaakceptowanym
 #: kompromisem właśnie po to, żeby dało się dać każdej kolumnie zapas,
@@ -187,16 +174,15 @@ _SZEROKOSC_KOLUMNY: dict[int, int] = {
     # wartości, `uslugi.skrzynka`) elidują się do „Rozliczenie…” — z
     # rozmysłem, patrz akapit o priorytecie wyżej.
     3: 140,  # Kategoria — mieści „Do zatwierdzenia" (najdłuższa wartość,
-    # zmierzone i zasercowane w patrz akapit wyżej)
+    # zmierzone i sprawdzane testem, patrz akapit wyżej)
     4: 85,  # Waga — „Wysoki”/„Średni”/„Niski” w całości, zmierzone
-    # krojem testów GUI (patrz akapit „Czwarta poprawka” wyżej)
+    # krojem testów GUI (patrz akapit „Kalibracja na realnym foncie” wyżej)
 }
 
 #: Kategoria -> stan pigułki (`powloka.STANY_KROKU`).
 #:
-#: `Do zatwierdzenia` dostaje `oczekuje`, a NIE `zakonczono`, mimo że
-#: makieta rysuje przy niej zielony ptaszek. Ptaszek na makiecie znaczy
-#: „przeszło wszystkie sprawdzenia"; pigułka `zakonczono` w tym programie
+#: `Do zatwierdzenia` dostaje `oczekuje`, a NIE `zakonczono`, choć
+#: pozycja „przeszła wszystkie sprawdzenia": pigułka `zakonczono` w tym programie
 #: znaczy „zrobione" i czytałaby się jako „miesiąc zamknięty" nad
 #: wierszem, który mówi coś dokładnie odwrotnego — że zamknięcia wciąż
 #: brakuje. `Terminy` z tego samego powodu: termin, który jeszcze nie
@@ -222,7 +208,7 @@ POWOD_BLAD_ODCZYTU = (
 class EkranSkrzynka(QWidget):
     """Kolejka WYJĄTKÓW wymagających."""
 
-    #: (`PozycjaSkrzynki.cel_nawigacji`) — właściciel chce iść do ekranu
+    #: (`PozycjaSkrzynki.cel_nawigacji`) — użytkownik chce iść do ekranu
     #: naprawy tej pozycji. Ładunkiem jest ETYKIETA celu z warstwy usług
     #: („Wysyłki", „Zamknięcia"), nie klucz ekranu: ten ekran nie wie i
     #: nie ma prawa wiedzieć, jak `okno_glowne` nazywa swoje strony.
@@ -370,8 +356,7 @@ class EkranSkrzynka(QWidget):
         self._przycisk_przejdz.clicked.connect(self._przejdz)
         # rola `glowny` — „Przejdź do
         # ekranu: …" jest pierwszorzędną czynnością TEGO panelu (naprawa
-        # pozycji, nie samo jej wczytanie), makieta maluje ją na
-        # niebiesko.  przywróciło `glowny` TAKŻE na
+        # pozycji, nie samo jej wczytanie). `glowny` ma TAKŻE
         # CTA pustego stanu niżej („Odśwież") — stany są rozłączne (ten
         # przycisk znika razem z `_prawa`, gdy `_pusty_stan` jest na
         # wierzchu), więc reguła jeden-glowny-na-WIDOCZNY-stan trzyma
@@ -423,10 +408,7 @@ class EkranSkrzynka(QWidget):
         self._pusty_stan = PustyStan(STAN_INFORMACJA, "pusty-dokumenty")
         przycisk_pusty_cta = QPushButton("Odśwież")
         przycisk_pusty_cta.clicked.connect(self.odswiez)
-        # Zdjęto stąd `glowny=True`,
-        # zostawiając to jedyne z 14 wywołań `dodaj_przycisk` w GUI bez
-        # roli — makieta ekran-01 stan-3 maluje to CTA na niebiesko, a
-        # skutkiem ubocznym był szary przycisk. Decyzja (ten
+        # CTA pustego stanu jest niebieskie (`glowny=True`; ten
         # sam wzorzec co faktury_zakup.py): stany są ROZŁĄCZNE (0
         # wierszy → `_przycisk_przejdz` niewidoczny razem z `_prawa`;
         # dane → to CTA niewidoczne razem z `_pusty_stan`), więc OBA
@@ -442,7 +424,7 @@ class EkranSkrzynka(QWidget):
         uklad.addWidget(self._naglowek)
         uklad.addLayout(pasek_okres)
         # Zakładki i pas źródeł na CAŁĄ szerokość treści, nad podziałem na
-        # listę i szczegóły — tak jak rysuje makieta `02`. Zmierzone na
+        # listę i szczegóły. Zmierzone na
         # zrzucie: pięć zakładek z licznikami wewnątrz lewej kolumny
         # (3/5 szerokości okna 1238 px) nie mieści się i `QTabBar` wystawia
         # strzałki przewijania, chowając ostatnią zakładkę „Terminy".

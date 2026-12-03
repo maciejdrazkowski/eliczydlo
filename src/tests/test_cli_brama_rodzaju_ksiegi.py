@@ -17,7 +17,7 @@ MUTACJA-DOWOD — cel: gałąź `else: pod_brama = args
 zwężona do `args.kpir_polecenie not in (None, "remanent")`, czyli
 zdjęcie bramki z JEDNEGO polecenia — tego z opisanego błędu. Mutacja
 zastosowana: czerwieni się
-`test_znalezisko_23_remanent_na_spolce_odmawia_i_nie_pisze_do_bazy`
+`test_remanent_na_spolce_odmawia_i_nie_pisze_do_bazy`
 (kod 0 i wiersz w `kpir_wpis`) i przypadek `[kpir remanent --rok]`
 listy `_POLECENIA_KPIR`; reszta pliku zostaje zielona — pozostałe
 polecenia toru KPiR, cały tor `ksiegi` (osobna bramka) i polecenia
@@ -149,7 +149,7 @@ def _licz(sciezka_bazy: Path, tabela: str) -> int:
 # ---------------------------------------------------------------------
 
 
-def test_znalezisko_23_remanent_na_spolce_odmawia_i_nie_pisze_do_bazy(
+def test_remanent_na_spolce_odmawia_i_nie_pisze_do_bazy(
     spolka: inicjacja.WynikZalozenia, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Dokładnie to polecenie, które opisany błąd wymienia z nazwy.

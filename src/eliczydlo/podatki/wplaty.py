@@ -51,12 +51,10 @@ RODZAJ_SKLADKA_ZDROWOTNA = "skladka_zdrowotna"
 #: Zaliczka na podatek dochodowy PIT-36L (mikrorachunek podatkowy).
 RODZAJ_ZALICZKA_PIT = "zaliczka_pit"
 
-#: VAT z deklaracji JPK_V7M (mikrorachunek podatkowy) —, migracja
+#: VAT z deklaracji JPK_V7M (mikrorachunek podatkowy) — migracja
 #: 0029. Do tej migracji CHECK tabeli `wplata` tej wartości nie
 #: dopuszczał; program NIE odczytuje stąd kwoty należnego VAT (to robi
-#: `jpk.dane.zbierz`, patrz `uslugi/rozliczenie.py` —: `uslugi.jpk.
-#: vat_do_zaplaty` usunięta, żaden realny wołający nie potrzebował
-#: gotowego napisu zamiast `Decimal`) — ten rodzaj wyłącznie pozwala
+#: `jpk.dane.zbierz`, patrz `uslugi/rozliczenie.py`) — ten rodzaj wyłącznie pozwala
 #: zaewidencjonować FAKT wpłaty.
 RODZAJ_VAT = "vat"
 

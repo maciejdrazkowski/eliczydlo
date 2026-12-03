@@ -1,5 +1,5 @@
-"""`QAbstractTableModel` dla listy faktur sprzedaży (
- wiersz 3). TYLKO DO ODCZYTU — wystawianie i wysyłka to osobne,
+"""`QAbstractTableModel` dla listy faktur sprzedaży.
+TYLKO DO ODCZYTU — wystawianie i wysyłka to osobne,
 nazwane polecenia z kreatora, nie edycja komórki (ten sam
 wzorzec co `gui.model_ksiegi.ModelKsiegi`).
 

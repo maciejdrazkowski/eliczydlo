@@ -89,7 +89,7 @@ def test_zaliczka_bez_stawek_konczy_sie_bledem_a_nie_tracebackiem(repo, capsys, 
 
 
 def test_skladka_roczna_bez_reguly_konczy_sie_bledem_a_nie_tracebackiem(repo, capsys, monkeypatch):
-    """Wąska dziura z briefu: `skladka-roczna` łapał już
+    """Wąska dziura: `skladka-roczna` łapał już
     `BrakStawekDlaRokuError` i `RozliczenieNiemozliweError`, ale nie
     gołego `BrakRegulyError` z `rejestr_regul.wartosc`."""
     wyjatek = rejestr_regul.BrakRegulyError(

@@ -276,9 +276,7 @@ class EkranRachunkiBankowe(QWidget):
         self._zaslona = NakladkaZajetosci(self)
 
         # Kafelki KPI — cztery liczby, które ten ekran i tak już liczy z
-        # `self._wiersze` (patrz `_odswiez_kafelki`), wyniesione nad tabelę
-        # tak jak makieta `ekran-19-rachunki-bankowe.png` rysuje pasek
-        # kafelków.
+        # `self._wiersze` (patrz `_odswiez_kafelki`), wyniesione nad tabelę.
         self._kafelek_lista = KafelekLiczby(
             "Rachunków w kartotece", "kartoteki", styl.AKCENT
         )
@@ -298,7 +296,7 @@ class EkranRachunkiBankowe(QWidget):
         naglowek_tabeli.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         self._tabela.selectionModel().selectionChanged.connect(self._selekcja_zmieniona)
 
-        # `TOKENS.json` (`empty_table_replaced_by_guidance`): tabela BEZ
+        # Tabela BEZ
         # ŻADNEGO wiersza pokazuje `_pusty_stan` zamiast siebie — inaczej
         # niż w wymaganiu (c) niżej (`_werdykt`), które ostrzega DALEJ
         # nawet gdy tabela ma wiersze (brak domyślnego rachunku własnego).
@@ -308,8 +306,8 @@ class EkranRachunkiBankowe(QWidget):
         self._stos_lista.addWidget(self._tabela)
         self._stos_lista.addWidget(self._pusty_stan)
 
-        # Panel „Szczegóły rekordu" (makieta `ekran-19...png`, kolumna
-        # prawa) — te same pola, które tabela już pokazuje w wierszu,
+        # Panel „Szczegóły rekordu" (prawa kolumna) — te same pola,
+        # które tabela już pokazuje w wierszu,
         # tylko czytelne bez przewijania w bok. Placeholder zamiast
         # pustego panelu, dopóki nic nie jest zaznaczone.
         self._szczegoly_puste = QLabel(
@@ -512,8 +510,8 @@ class EkranRachunkiBankowe(QWidget):
     def _odswiez_werdykt(self) -> None:
         if not self._wiersze:
             # Stan naprawdę pusty (żaden rachunek w kartotece) — `_pusty_
-            # stan` zastępuje tabelę i sam niesie oba zdania (kontrakt,
-            # wymaganie c: bez rachunku żadna faktura się nie wystawi).
+            # stan` zastępuje tabelę i sam niesie oba zdania (wymaganie
+            # c: bez rachunku żadna faktura się nie wystawi).
             # `_werdykt` zostaje pusty, żeby to samo zdanie nie wisiało
             # dwa razy na ekranie.
             self._werdykt.setText("")
@@ -560,7 +558,7 @@ class EkranRachunkiBankowe(QWidget):
         return self._wiersze[wiersz] if wiersz < len(self._wiersze) else None
 
     def _ustaw_szczegoly(self, w: WierszRachunku | None) -> None:
-        """Panel „Szczegóły rekordu" (makieta `ekran-19...png") — te same
+        """Panel „Szczegóły rekordu" — te same
         pola co kolumny tabeli, dla wiersza zaznaczonego w tej chwili.
         Placeholder zamiast panelu, dopóki nic nie jest zaznaczone —
         pusty `PanelSzczegolow` wyglądałby jak usterka, nie jak stan."""

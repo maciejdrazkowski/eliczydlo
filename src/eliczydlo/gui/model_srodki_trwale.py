@@ -1,11 +1,11 @@
-"""`QAbstractTableModel` dla ekranu Środki trwałe (
- wiersz 6). TYLKO DO ODCZYTU — przyjęcie środka i zaksięgowanie
+"""`QAbstractTableModel` dla ekranu Środki trwałe.
+TYLKO DO ODCZYTU — przyjęcie środka i zaksięgowanie
 odpisu są osobnymi, nazwanymi poleceniami paska narzędzi, nie edycją
 komórki.
 
-Zasada z zakresu zadania: "Ewidencja środków trwałych nie wchodzi do
-remanentu. To dwie różne rzeczy i program już to rozróżnia — nie zacieraj
-tego w interfejsie." — ten ekran (i ten model) pokazuje WYŁĄCZNIE dane z
+Zasada: ewidencja środków trwałych nie wchodzi do remanentu. To dwie
+różne rzeczy i interfejs ich nie zaciera — ten ekran (i ten model)
+pokazuje WYŁĄCZNIE dane z
 `kpir.srodki_trwale.wszystkie_srodki_trwale`, nigdy nic z remanentu; nie
 ma tu żadnego przełącznika ani wspólnej tabeli z pozycjami remanentowymi.
 

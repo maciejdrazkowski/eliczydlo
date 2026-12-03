@@ -42,14 +42,17 @@ POLA: tuple[tuple[str, str, str, str], ...] = (
     ("firma_pkd", "PKD", "firma.pkd", "pkd"),
 )
 
+#: Zdanie pod nagłówkiem: które pola są pokazane i dlaczego innych nie ma.
+#: Ten sam tekst co w oknie (`gui/screens/centrum_ustawienia_firmy.py`).
 ZAKRES_KPIR = (
-    "Pokazane są wyłącznie pola mające dziś odpowiednik w config.toml — forma prawna, KRS, numeracja "
-    "dokumentów i powiadomienia z makiety nie dotyczą tej firmy (JDG na PIT-36L)."
+    "Pokazane są pola z config.toml, które trafiają do faktur i deklaracji: dane rejestrowe, status VAT, "
+    "kod urzędu skarbowego, e-mail i PKD. Jednoosobowa działalność nie ma KRS ani kapitału zakładowego, "
+    "a formy prawnej nie zmienia się na tym ekranie."
 )
 ZAKRES_HANDLOWE = (
-    "Pokazane są wyłącznie pola, które ten ekran umie dziś zapisać. Spółki DOTYCZĄ też KRS, kapitał "
-    "zakładowy i organ zatwierdzający — te siedzą w sekcji [spolka] w config.toml i zmienia się je tam "
-    "ręcznie. Numeracja dokumentów i powiadomienia z makiety nie mają odpowiednika w config.toml w ogóle."
+    "Pokazane są pola z config.toml, które ten ekran umie zapisać: dane rejestrowe, status VAT, "
+    "kod urzędu skarbowego, e-mail i PKD. KRS, kapitał zakładowy i organ zatwierdzający spółki są w sekcji "
+    "[spolka] w config.toml i zmienia się je tam ręcznie."
 )
 
 

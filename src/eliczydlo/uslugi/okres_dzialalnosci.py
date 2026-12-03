@@ -13,7 +13,7 @@ class OkresPozaDzialalnosciaError(RuntimeError):
     działalność jeszcze nie istniała w tym miesiącu, więc nie ma za niego
     ani składki zdrowotnej, ani żadnego zobowiązania podatkowego.
 
-    To NIE jest błąd wyliczenia (stan 5 kontraktów ekranów) — to pomyłka
+    To NIE jest błąd wyliczenia (stan 5 ekranów) — to pomyłka
     w wyborze okresu."""
 
 

@@ -282,9 +282,8 @@ def zaplanuj_zmiane(
 
     Nie przelicza wstecz zamkniętych okresów i nie ma po co: zamyka
     poprzedni profil dniem PRZED nowym początkiem, więc miesiące sprzed
-    `obowiazuje_od` zostają objęte starym profilem, dokładnie jak mówi
-    kontrakt ekranu („zmiana nie wpływa na dane i rozliczenia zakończonych
-    miesięcy")."""
+    `obowiazuje_od` zostają objęte starym profilem: zmiana nie wpływa na
+    dane i rozliczenia zakończonych miesięcy."""
     with transakcja(conn):
         conn.row_factory = sqlite3.Row
         otwarty = conn.execute(
@@ -521,8 +520,7 @@ def kod_urzedu_dla_okresu(
     Gdy profil nie istnieje jeszcze dla żadnego z rozstrzygających dni,
     spada na `cfg.kod_urzedu_skarbowego` — który, jak PRZED, podnosi
     `KonfiguracjaError`, gdy `config.toml` [jpk].kod_urzedu_skarbowego też
-    jest puste. Zachowanie sprzed (czytelny wyjątek, nigdy cichy pusty
-    string) jest tu ZACHOWANE, nie zamienione w nic nowego.
+    jest puste (czytelny wyjątek, nigdy cichy pusty string).
 
     UWAGA — wcześniej ten akapit twierdził, że to jedyne miejsce
     w programie czytające `cfg.kod_urzedu_skarbowego` wprost; to zdanie

@@ -3,7 +3,7 @@ pierwszy z pięciu ekranów procesu rozliczenia miesiąca, jedyny mutujący.
 
 ## Czego ten ekran NIE jest
 
-Nie jest pełną realizacją makiety `28`: brak czterech kafli liczbowych
+Nie ma na nim czterech kafli liczbowych
 („Kompletność dokumentów"/„Duplikaty"/„Daty, NIP i kwoty"/„VAT i KPiR"),
 panelu porównania duplikatu, kart „Pozostałe blokery z ekranu Bank" i
 paska siedmiu chevronów. Każdy z tych elementów wymaga adaptera, którego
@@ -116,20 +116,18 @@ class EkranKontrolaMiesiaca(QWidget):
         self._przycisk_zakoncz.setEnabled(False)
         self._przycisk_zakoncz.clicked.connect(self._zakoncz_kontrole)
 
-        # Karta „Kontrola — lista kontrolna" (makieta `ekran-06-kontrola`) —
+        # Karta „Kontrola — lista kontrolna" —
         # grupuje tabelę problemów, werdykt i przycisk mutujący pod jednym
-        # tytułem, tak jak makieta rysuje jedną kartę zamiast trzech
-        # osobnych elementów na gołym płótnie.
+        # tytułem, zamiast trzech osobnych elementów na gołym płótnie.
         self._karta_kontrola = Karta("Kontrola — lista kontrolna")
         self._karta_kontrola.dodaj(self._tabela_problemow, 1)
         self._karta_kontrola.dodaj(self._werdykt)
         self._karta_kontrola.dodaj(self._przycisk_zakoncz)
 
         # Stan 3:
-        # zanim właściciel wpisze okres i naciśnie „Pokaż" ani razu, ekran
+        # zanim użytkownik wpisze okres i naciśnie „Pokaż" ani razu, ekran
         # pokazuje wyjaśnienie zamiast gołej, pustej tabeli — patrz
-        # `powloka.PustyStan`, `wytyczne interfejsu`, reguła
-        # `empty_table_replaced_by_guidance`.
+        # `powloka.PustyStan`.
         self._pusty_stan = PustyStan(
             STAN_INFORMACJA,
             "pusty-dokumenty",
@@ -151,9 +149,8 @@ class EkranKontrolaMiesiaca(QWidget):
         uklad.addStretch()
 
         # Zasłona zajętości — zakrywa kontrolki
-        # tego ekranu na czas zlecenia, tak samo jak makieta
-        # `ekran-08-wysylki--stan-1-zajety.png` rysuje ją dla sąsiedniego
-        # ekranu procesu. Rodzicem jest `self`, widget trwały tak długo,
+        # tego ekranu na czas zlecenia, tak samo jak na sąsiednich
+        # ekranach procesu. Rodzicem jest `self`, widget trwały tak długo,
         # jak sam ekran — nie tymczasowy kontener, więc bez pułapki
         # „C++ object already deleted".
         self._zajetosc = NakladkaZajetosci(self)

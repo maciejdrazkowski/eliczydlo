@@ -1,4 +1,4 @@
-"""Klient e-bramki JPK_VAT — zadanie
+"""Klient e-bramki JPK_VAT.
 
 Wysyłka JPK_V7M tokenem z e-Urzędu Skarbowego (wariant podstawowy) albo
 danymi autoryzującymi (wariant zapasowy: NIP + kwota przychodu z zeznania

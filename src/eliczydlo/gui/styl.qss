@@ -27,10 +27,8 @@ QLabel[sukces="true"] {
 }
 
 /* Przycisk drugorzędny stoi na BIELI z obramowaniem, nie na szarym
-   wypełnieniu. To zmiana wobec wersji sprzed 30.08.2026 i pochodzi wprost
-   z arkusza makiet (`.btn { background: var(--surface) }`): szare
-   wypełnienie czytało się jak przycisk WYŁĄCZONY, a wyłączony ma dziś
-   własną, wyraźnie inną regułę niżej. */
+   wypełnieniu: szare wypełnienie czytałoby się jak przycisk WYŁĄCZONY,
+   a wyłączony ma własną, wyraźnie inną regułę niżej. */
 
 QPushButton {
     background-color: {POWIERZCHNIA_BIALA};
@@ -93,9 +91,9 @@ QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QDateEdit {
 
    Dwie różne wartości, bo to dwie różne szerokości: szewron listy
    rozwijanej ma {ODSTEP_XL}px, strzałki krokowe {ODSTEP_L}px. Jedna
-   wspólna wartość {ODSTEP_XL} stała tu do 30.08.2026 wieczorem i
-   kosztowała `QSpinBox` roku 8 px minimalnej szerokości, których pasek
-   górny nie miał (pomiar: pasek 1189 px przy celu 1180). */
+   wspólna wartość {ODSTEP_XL} kosztowałaby `QSpinBox` roku 8 px
+   minimalnej szerokości, których pasek górny nie ma (pasek 1189 px
+   przy celu 1180). */
 
 QComboBox, QDateEdit {
     padding-right: {ODSTEP_XL}px;
@@ -122,7 +120,7 @@ QComboBox::drop-down {
 
 /* Strzałki `QSpinBox` — reguła DOPISANA po obejrzeniu zrzutu.
 
-   ZNALEZISKO (30.08.2026, `ekran-11-kpir.png`): z chwilą, gdy pole
+   Powód: z chwilą, gdy pole
    dostało własne `border` i `border-radius` z tokenów, Qt przestało
    rysować przyciski krokowe swoim stylem natywnym i wystawiło je jako
    dwie czarne, kanciaste kreski STERCZĄCE poza zaokrągloną ramką
@@ -155,9 +153,8 @@ QComboBox::drop-down {
    szerokie i przycisk nie dochodzi do łuku rogu. Selektor roku w pasku
    górnym — najciaśniejszy spinbox w programie — dostaje osobne
    rozwiązanie w kodzie: `ButtonSymbols.NoButtons`
-   (`powloka.NaglowekAplikacji`), czyli brak przycisków w ogóle. To nie
-   jest ustępstwo, tylko wierność makiecie: `.context.period` nie rysuje
-   żadnych strzałek krokowych.
+   (`powloka.NaglowekAplikacji`), czyli brak przycisków w ogóle; rok
+   zmienia się kółkiem myszy i klawiaturą.
 
    Prawy padding pola wyżej robi strzałkom miejsce, żeby wartość nie
    wchodziła pod nie. */
@@ -237,9 +234,9 @@ QGroupBox::title {
     color: {TEKST};
 }
 
-/* Zakładki. Arkusz makiet nie rysuje ich jako pudełek z ramką, tylko
-   jako napisy nad wspólną kreską, z grubym podkreśleniem pod aktywnym
-   (`.tabs`, `.tab.active::after`). Ramka wokół zakładki i ramka wokół
+/* Zakładki. Nie są pudełkami z ramką, tylko
+   napisami nad wspólną kreską, z grubym podkreśleniem pod aktywnym.
+   Ramka wokół zakładki i ramka wokół
    panelu pod nią dawały dwie linie tam, gdzie ma być jedna. */
 
 QTabWidget::pane {
@@ -268,7 +265,7 @@ QTabBar::tab:hover:!selected {
 
 /* Nawigacja główna okna (`okno_glowne._nawigacja`) i każda inna lista.
 
-   ZNALEZISKO ze zrzutów 28.08.2026: bez tych reguł zaznaczona pozycja
+   Bez tych reguł zaznaczona pozycja
    nawigacji była malowana kolorem zaznaczenia SYSTEMU — zmierzone na
    zrzucie: jasny błękit spoza palety, nie token AKCENT. Najbardziej
    rzucający się w oczy element okna był więc jedynym, którego design
@@ -344,12 +341,9 @@ QLabel[rola="tytul-ekranu"] {
 /* Szara linia pod tytułem ekranu — zdanie, które mówi, CO ten ekran
    obejmuje („Remanenty — spisy z natury na otwarcie i zamknięcie roku").
 
-   Usunięta rano 30.08.2026 jako rola martwa i przywrócona tego samego
-   dnia: martwa była tylko w arkuszu, bo ekrany nosiły te podtytuły w
-   zwykłych etykietach bez roli. Kolejność bywa więc odwrotna, niż
-   sugeruje audyt „rola bez ustawienia w kodzie" — czasem to KOD nie
-   dorósł jeszcze do arkusza, a nie arkusz do kodu. Nadaje ją
-   `powloka.podtytul_ekranu`.
+   Rola wygląda na martwą, gdy ekrany noszą podtytuły w zwykłych
+   etykietach bez roli; wtedy to KOD nie dorósł jeszcze do arkusza, a nie
+   arkusz do kodu. Nadaje ją `powloka.podtytul_ekranu`.
 
    Stopień BAZOWY, nie drobny: podtytuł jest zdaniem do przeczytania,
    a nie metryczką pod nim. Kolor drugorzędny odsuwa go od tytułu, żeby
@@ -362,9 +356,8 @@ QLabel[rola="podtytul-ekranu"] {
 
 /* Status synchronizacji jest PIGUŁKĄ, nie gołym napisem.
 
-   Zmiana wobec wersji sprzed 30.08.2026: dotąd stan niósł wyłącznie
-   kolor liter na tle paska. Makiety `powloka-status-*.png` rysują go jako
-   plakietkę z własnym, barwionym tłem — i to jest różnica funkcjonalna,
+   Stan nie jest niesiony samym kolorem liter na tle paska, tylko
+   plakietką z własnym, barwionym tłem — i to jest różnica funkcjonalna,
    nie ozdobna: barwiony napis o wysokości 12 px w pasku pełnym innych
    napisów ginie, a plakietka o wysokości {WYSOKOSC_PIGULKI}px nie ginie.
    Stan `bezczynny` bierze regułę bazową (neutralne wypełnienie) i to jest
@@ -473,18 +466,13 @@ QStatusBar::item {
 }
 
 /* =====================================================================
-   Słownik układu z makiet (`docs/`)
+   Słownik układu
 
-   Poniższe role są WSPÓLNE dla całego programu, mimo że dziś używa ich
-   tylko powłoka i Pulpit. Taka jest cała stawka tej przebudowy: karta,
-   pigułka, nagłówek sekcji i węzeł kroku mają zostać ustalone RAZ, na
-   dwóch ekranach, zanim dwadzieścia pozostałych zacznie je kopiować.
-
-   Ustalenie z pomiaru `01-pulpit.png`, które ustawia całą tę sekcję:
-   płótno, karta, pasek boczny, pasek górny i stopka mają na makiecie
-   wypełnienia różniące się o 5/255 na kanał, a rozdziela je krawędź
-   1 px. Dlatego niżej prawie nie ma `background-color`, a jest dużo
-   `border`. Szczegóły w komentarzu przy skali struktury w `styl.py`.
+   Poniższe role są WSPÓLNE dla całego programu: karta,
+   pigułka, nagłówek sekcji i węzeł kroku są ustalone RAZ, żeby ekrany
+   ich nie kopiowały. Płótno i karta różnią się wypełnieniem, a krawędź
+   1 px dodatkowo je rozdziela. Szczegóły w komentarzu przy skali
+   struktury w `styl.py`.
    ===================================================================== */
 
 QFrame[rola="separator"] {
@@ -507,7 +495,7 @@ QTreeWidget[rola="nawigacja-drzewo"] {
 
 /* Rynna wcięcia (`::branch`) malowana jawnie na kolor tła.
 
-   ZNALEZISKO ze zrzutu: bez tej reguły Qt malował rynnę zaznaczonego
+   Bez tej reguły Qt malował rynnę zaznaczonego
    DZIECKA kolorem zaznaczenia, więc obok pigułki pozycji świecił drugi,
    osobny niebieski prostokąt przy samej krawędzi okna — wyglądający jak
    druga, przycięta pozycja. Wysokość pozycji NIE jest tu ustawiana:
@@ -537,7 +525,7 @@ QTreeWidget[rola="nawigacja-drzewo"]::item:hover {
 /* Zaznaczona pozycja nawigacji: kobalt + biały napis ZAWSZE, także gdy
    drzewo nie ma fokusu.
 
-   ZNALEZISKO ze zrzutów 30.08.2026: reguła bez `:!active` obowiązywała
+   Reguła bez `:!active` obowiązywała
    wyłącznie drzewo AKTYWNE. Po kliknięciu w treść ekranu fokus schodził
    z nawigacji i Qt malowało zaznaczenie swoją paletą „nieaktywną" —
    jasnoniebieskie tło z NIEBIESKIM napisem, czyli inny kolor niż na
@@ -634,7 +622,7 @@ QWidget[rola="pigulka"][stan="informacja"] { background-color: {AKCENT_TLO}; }
 QLabel[rola="pigulka-tekst"][stan="informacja"] { color: {AKCENT_MOCNY}; }
 
 /* =====================================================================
-   Komponenty wspólne (30.08.2026)
+   Komponenty wspólne
 
    Banner, panel szczegółów, pusty stan, zasłona zajętości i modal
    potwierdzenia. Wszystkie pięć mają w programie po JEDNEJ definicji, i
@@ -710,8 +698,8 @@ QLabel[rola="pusty-stan-punkty"] {
 /* --- zasłona zajętości ---------------------------------------------- */
 
 /* Zasłona jest PÓŁPRZEZROCZYSTA, nie nieprzezroczysta: pod nią ma być
-   widać, na którym ekranie stoimy i co się za chwilę odsłoni. Arkusz
-   makiet daje `rgba(253,253,252,.78)`, czyli `TLO` z alfą — QSS Qt
+   widać, na którym ekranie stoimy i co się za chwilę odsłoni. Docelowo
+   byłoby to `TLO` z alfą 0,78 — QSS Qt
    przyjmuje `rgba()` wyłącznie z liczbami, a tokenem jest hex, więc
    przezroczystość idzie tu przez `opacity`-podobny efekt niedostępny w
    QSS. Zamiast udawać, zasłona jest PEŁNA, a informację „to jest tylko
@@ -773,14 +761,11 @@ QLabel[rola="podtytul-modala"] {
 
 /* Jedyna pełna czerwień wśród przycisków w całym programie.
 
-   `TOKENS.json` stawia to jako regułę
-   (`destructive_action_requires_danger_confirmation`), a makiety
-   pokazują ją od drugiej strony: `komunikat-05-blad-krytyczny.png` jest
-   oknem BŁĘDU — czerwony symbol, czerwony banner — a jego przycisk
-   zatwierdzający jest mimo to KOBALTOWY, bo „Zapisz i kontynuuj" niczego
-   nie niszczy. Czerwony przycisk stoi wyłącznie tam, gdzie stoi na
-   `komunikat-80-zamkniecie-miesiaca.png`: pod pytaniem o operację, której
-   nie da się cofnąć.
+   Zasada: operacja nieodwracalna ma własne, czerwone potwierdzenie — i
+   działa też od drugiej strony: okno BŁĘDU — czerwony symbol, czerwony
+   banner — ma przycisk zatwierdzający mimo to KOBALTOWY, bo „Zapisz i
+   kontynuuj" niczego nie niszczy. Czerwony przycisk stoi wyłącznie pod
+   pytaniem o operację, której nie da się cofnąć.
 
    Stąd osobna rola, a nie `[rola="glowny"]` z inną barwą: gdyby to był
    wariant przycisku głównego, każdy ekran mógłby go użyć „dla podkreślenia
@@ -885,7 +870,7 @@ QLabel[rola="kwota"] {
 
 /* Kwota, której program NIE ZNA, ma wyglądać inaczej niż kwota zero —
    to jest w tym programie różnica między „sprawdzone, nic nie ma" a
-   „nie udało się policzyć" (stan 3 vs stan 5 kontraktu ekranów). */
+   „nie udało się policzyć" (stan 3 vs stan 5 ekranu). */
 
 QLabel[rola="kwota"][stan="nieznany"] {
     font-size: {ROZMIAR_NAGLOWEK}px;

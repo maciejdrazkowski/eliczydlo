@@ -27,7 +27,7 @@
 --
 -- NIE DOTYKA TABELI `dokument`. Dokument, na który powołuje się wpis w
 -- KPiR, ma zostać nietknięty — kasowanie dowodu księgowego nie jest
--- operacją tego zadania (kontrakt, ekran 28: „nie kasuje
+-- operacją tej migracji (ekran Kontrola: „nie kasuje
 -- dokumentu uznanego za duplikat"). „To duplikat" jest faktem o RELACJI
 -- między dwoma wierszami, nie właściwością jednego z nich.
 --

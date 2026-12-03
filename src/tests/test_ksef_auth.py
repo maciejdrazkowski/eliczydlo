@@ -105,8 +105,7 @@ def cfg_z_jawnym_haslem_p12(tmp_path):
     Osobny szablon TOML zamiast podmiany `[sekrety] katalog` w
     `CONFIG_TOML` — sklejanie ścieżki ze zdublowanymi backslashami przez
     `str.replace` jest dokładnie tym typem błędu ucieczkowego, który
-    już raz w tej sesji popsuł test po cichu (patrz notatka o heredokach
-    w pamięci projektu); `Path.as_posix` nie ma tego problemu, bo TOML
+    łatwo psuje test po cichu; `Path.as_posix` nie ma tego problemu, bo TOML
     i tak czyta zwykły ukośnik na Windows."""
     sekrety_dir = tmp_path / "sekrety"
     sekrety_dir.mkdir()

@@ -25,12 +25,9 @@ zgadywać, którego z nich dotyczy.
 
 Warstwa PREZENTACJI korzysta ze wspólnych komponentów `gui.powloka`
 (`Karta`, `PustyStan`, `NakladkaZajetosci`, `PanelSzczegolow`,
-`zastosuj_wyglad_tabeli`) — makieta `spolka-13-dziennik.png` rysuje
-tabelę po lewej i panel szczegółów zaznaczonego dekretu po prawej. Dane
-i teksty zostają te same, co przed przebudową; makieta rysuje układ, nie
-funkcję (`wytyczne interfejsu`). Kafle KPI z makiety świadomie
-pominięte — patrz ten sam akapit w `ksiegi_plan_kont.py`, dotyczy
-identycznie tego ekranu."""
+`zastosuj_wyglad_tabeli`): tabela po lewej i panel szczegółów
+zaznaczonego dekretu po prawej. Kafli KPI świadomie nie ma — patrz ten
+sam akapit w `ksiegi_plan_kont.py`, dotyczy identycznie tego ekranu."""
 
 from __future__ import annotations
 

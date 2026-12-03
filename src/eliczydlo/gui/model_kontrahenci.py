@@ -1,10 +1,9 @@
-"""`QAbstractTableModel` dla ekranu Kontrahenci (
- wiersz 5). TYLKO DO ODCZYTU — sprawdzenie NIP jest osobnym,
+"""`QAbstractTableModel` dla ekranu Kontrahenci.
+TYLKO DO ODCZYTU — sprawdzenie NIP jest osobnym,
 nazwanym poleceniem paska narzędzi, nie edycją komórki.
 
-Zasada z zakresu zadania  ("Zasady, które są tu istotne"): "Kontrahent
-zweryfikowany dawno to nie kontrahent zweryfikowany. Interfejs ma to
-pokazywać, a nie ukrywać za zieloną ikoną." — kolumna "Data weryfikacji"
+Zasada: kontrahent zweryfikowany dawno to nie kontrahent zweryfikowany.
+Interfejs ma to pokazywać, a nie ukrywać za zieloną ikoną — kolumna "Data weryfikacji"
 pokazuje więc zawsze DWIE rzeczy naraz: samą datę I liczbę dni, jakie od
 niej minęły, plus kolor ostrzegawczy dla wpisów starszych niż
 `_PROG_PRZESTARZALY_DNI`.

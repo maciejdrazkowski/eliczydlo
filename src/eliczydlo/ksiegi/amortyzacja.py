@@ -275,8 +275,8 @@ def plan_amortyzacji(
     """Harmonogram odpisów składnika — bilansowy i podatkowy w jednym
     zestawieniu, z oznaczeniem, które raty są już w księgach.
 
-    Plan jest LICZONY, nie przechowywany. Tabeli planu w tej paczce nie
-    ma i to jest pomiar: plan wynika w całości z wartości początkowej,
+    Plan jest LICZONY, nie przechowywany. Tabeli planu nie ma i to jest
+    decyzja: plan wynika w całości z wartości początkowej,
     dwóch stawek, daty przyjęcia i daty zbycia. Zapisany obok nich byłby
     drugim źródłem prawdy, które rozjeżdża się przy pierwszej zmianie
     stawki — a zmiana stawki bilansowej jest dozwolona (patrz

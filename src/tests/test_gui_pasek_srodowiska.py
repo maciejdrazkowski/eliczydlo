@@ -1,5 +1,5 @@
 """Pasek środowiska ma stałą, niską wysokość niezależnie od zawartości
-ekranu poniżej (raport wizualny, wada 2: na ekranie o krótkiej treści —
+ekranu poniżej (na ekranie o krótkiej treści —
 np. `screens/niegotowy.py` — pasek rozciągał się do ~270px, bo
 `QVBoxLayout` w `okno_glowne.py` oddawał mu wolne miejsce, którego krótki
 ekran nie chciał zająć). Test mechaniczny — porównuje wysokość paska na

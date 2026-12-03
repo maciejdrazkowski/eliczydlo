@@ -16,7 +16,7 @@ INTERACTIVE już sama przekracza dostępną szerokość).
 Ten plik buduje więc PRAWDZIWE okno, w PRAWDZIWYM rozmiarze, z
 PRAWDZIWYM arkuszem stylów i czcionką (bez `app.setStyleSheet(styl
 .arkusz)` i `app.setFont` metryki czcionki są inne niż w
-uruchomionym programie — `ZNALEZISKO` powtórzone w `zrzuty_gui.py` i
+uruchomionym programie — ta sama uwaga jest w `zrzuty_gui.py` i
 `zrzuty_gui_spolka.py`), zasiewa piaskownicową spółkę TYM SAMYM wzorcem
 co `test_gui_nawigacja_forma_prawna.py`, i mierzy `QHeaderView
 .sectionSize` oraz widoczność poziomego paska po realnym layoutcie —
@@ -130,7 +130,7 @@ def arkusz(qapp):
     """Arkusz stylów i czcionka NAŁOŻONE na `QApplication` — jak `gui
     .aplikacja.uruchom` zaraz po jej utworzeniu. Bez tego metryki
     kolumn są metrykami INNEGO renderu niż ten, który uruchamia się na
-    maszynie właściciela (patrz docstring modułu, `ZNALEZISKO`).
+    maszynie użytkownika (patrz docstring modułu).
 
     Wzorem fixture `arkusz` w `test_gui_budzet_1180.py:88-90` — z tą
     różnicą, że przywraca TEŻ czcionkę, nie tylko arkusz. `qapp` jest

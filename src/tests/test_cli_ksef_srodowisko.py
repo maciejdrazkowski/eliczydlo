@@ -84,7 +84,7 @@ def _uruchom(repo: Path, *argv: str) -> int:
 def _wiersz_dziennika(repo: Path):
     """Ślad jednorazowego nadpisania środowiska z CLI. Operacja jest
     OSOBNA od `ksef_zmiana_srodowiska` (trwałe przełączenie z okna
-    Ustawienia) —; `_brak_trwalego_przelaczenia` niżej
+    Ustawienia); `_brak_trwalego_przelaczenia` niżej
     pilnuje, że CLI tej drugiej nazwy nie używa wcale."""
     polaczenie = db.polacz(repo / "dane" / "k.db")
     try:

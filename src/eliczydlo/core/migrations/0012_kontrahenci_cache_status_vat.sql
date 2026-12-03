@@ -1,4 +1,4 @@
--- Migracja 0012: `kontrahenci_cache.status_vat` — brak: kontrakt wymaga zapisu
+-- Migracja 0012: `kontrahenci_cache.status_vat` — cache musi zapisywać
 -- (nazwa, adres, status VAT, data weryfikacji). Migracja 0010 zapisywała
 -- WYŁĄCZNIE adres — `kontrahenci.bialalista.sprawdz()` zwraca status VAT
 -- (`WynikWeryfikacji.status_vat`) od początku, ale `kontrahenci.cache.zapisz()`

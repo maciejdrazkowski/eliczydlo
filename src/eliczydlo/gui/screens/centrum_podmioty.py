@@ -2,7 +2,7 @@
 
 ## Dlaczego ten ekran pokazuje DOKŁADNIE jeden wiersz
 
-Kontrakt rozstrzyga to architektonicznie, nie estetycznie: migracja
+Rozstrzyga to architektura, nie estetyka: migracja
 `0016_znacznik_podmiotu.sql` ma `CHECK (id = 1)` na tabeli `podmiot` —
 drugiego wiersza NIE DA SIĘ wstawić. Tabela niżej opisuje BAZĘ OTWARTĄ W
 TYM OKNIE, a otwarta jest zawsze dokładnie jedna. Spis wszystkich firm,
@@ -32,7 +32,7 @@ zostawia ją na ekranie.
 normalnego biegu programu, bo `WatekBazy.run` woła `zapewnij_podmiot`
 PRZED pokazaniem okna głównego). Ten wyjątek idzie zwykłą drogą przez
 `RouterBledow` do `pokaz_blad_domenowy` — jego `str` jest już
-dosłownie zdaniem z kontraktu („Ta baza nie ma zapisanego właściciela.
+zdaniem dla użytkownika („Ta baza nie ma zapisanego właściciela.
 Zamknij i otwórz program ponownie."), więc ten ekran nie potrzebuje
 osobnej gałęzi kodu na ten stan."""
 
@@ -168,8 +168,8 @@ class EkranCentrumPodmioty(QWidget):
         # docstring modułu) i nic w niej nie ma czego zaznaczać.
         self._tabela.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
 
-        # `TOKENS.json` (`empty_table_replaced_by_
-        # guidance`) — dopóki opis środowiska nie jest jeszcze wczytany
+        # Pusta tabela ustępuje wyjaśnieniu — dopóki opis środowiska nie
+        # jest jeszcze wczytany
         # (tuż po przełączeniu podmiotu, albo po błędzie sprzed pierwszego
         # udanego odczytu), tabela miałaby 0 wierszy i ŻADNEJ podpowiedzi
         # obok (w przeciwieństwie do innych ekranów kartotek, które mają
@@ -249,7 +249,7 @@ class EkranCentrumPodmioty(QWidget):
         węższy, uzasadnienie w docstringu modułu).
 
         Metoda jest publiczna, bo to jest zachowanie ekranu opisane
-        kontraktem, a nie szczegół podpięcia przycisku — test ma prawo
+        wprost, a nie szczegół podpięcia przycisku — test ma prawo
         wywołać ją wprost, zamiast symulować kliknięcie."""
         QMessageBox.information(
             self, _TYTUL_DODAJ_PODMIOT, _PROCEDURA_DODAJ_PODMIOT

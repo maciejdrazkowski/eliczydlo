@@ -1,7 +1,6 @@
-"""Okna dialogowe ekranu Faktury zakupu (
-wiersz 4: "Pobranie z KSeF na żądanie [...], z datą początkową i
-raportem 'co nowego od ostatniego uruchomienia'. Zaksięgowanie faktury do
-KPIR przez warstwę uslugi").
+"""Okna dialogowe ekranu Faktury zakupu: pobranie z KSeF na żądanie, z
+datą początkową i raportem „co nowego od ostatniego uruchomienia”, oraz
+zaksięgowanie faktury do KPIR przez warstwę `uslugi`.
 
 - `PobierzZKSeFDialog` — zbiera opcjonalną datę początkową PRZED
   wywołaniem `polecenia.wykonaj_ksef_pull` (wątek roboczy). Data

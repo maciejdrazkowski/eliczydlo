@@ -1,9 +1,9 @@
 """Testy `uslugi.rozliczenie` — stan procesu miesięcznego i dwie bramy.
 
 Najważniejszy test tego pliku to `test_nieuzgodniony_bank_nie_blokuje_
-zamkniecia`. Makieta `28` maluje nieuzgodnioną pozycję wyciągu na
-„Wysoki", a rozdział 6.3a wypomina, że `zamknij_miesiac`
-nie pyta o nierozliczony bank. Łatwo z tych dwóch zdań wyprowadzić
+zamkniecia`. Ekran Kontrola maluje nieuzgodnioną pozycję wyciągu na
+„Wysoki", a `zamknij_miesiac` nie pyta o nierozliczony bank. Łatwo
+z tych dwóch faktów wyprowadzić
 regułę „każda nieuzgodniona wpłata blokuje zamknięcie" — i zablokować
 księgę na prywatnym przelewie, który nigdy nie będzie miał faktury.
 Ten test pilnuje rozstrzygnięcia: priorytet jest wysoki (patrz na to
@@ -235,7 +235,7 @@ def test_powiazane_wersje_nie_sa_duplikatem_okresu(conn):
 
 def test_braki_konfiguracji_to_nie_problemy_procesu(conn):
     """`DanePulpitu.blokady` brzmi jak blokady procesu i nie jest nimi —
-    pułapka nazewnicza z rozdział 7. Nieuzupełnione pola
+    pułapka nazewnicza. Nieuzupełnione pola
     `config.toml` idą do `braki_konfiguracji` (stan 9 ekranów), nigdy do
     `problemy` (stan 7, blokada regulaminowa)."""
     stan = rozliczenie.stan_miesiaca(_cfg(), conn, OKRES)
@@ -418,7 +418,7 @@ def test_nieuzgodniony_bank_nie_blokuje_zamkniecia(conn):
 
     (problem,) = _krok(stan, 2).problemy
     assert _krok(stan, 2).status == "Wymaga uwagi"
-    assert problem.priorytet == "Wysoki", "makieta 28 maluje ten wiersz na Wysoki"
+    assert problem.priorytet == "Wysoki", "ekran Kontrola maluje ten wiersz na Wysoki"
     assert problem.blokuje_zamkniecie is False, (
         "wyciąg bankowy nie jest dowodem księgowym — nieuzgodniona wpłata nie "
         "czyni księgi niekompletną"
@@ -629,7 +629,7 @@ def test_problemy_ksiegi_blokuja_krok_wysylek(conn):
 
 
 def test_brak_stawek_na_rok_blokuje_wyliczenia_zamiast_pokazac_zero(conn):
-    """Stan 9 makiety `29`: karty pokazują „—", NIGDY 0,00 zł. Program
+    """Stan 9 ekranu Wyliczenia: karty pokazują „—", NIGDY 0,00 zł. Program
     odmawia zamiast podstawić wartość zastępczą — kwot na 2099 r. nikt
     nie zakodował i nie wolno ich zmyślić."""
     stan = rozliczenie.stan_miesiaca(_cfg(date(2026, 1, 1)), conn, "2099-08")

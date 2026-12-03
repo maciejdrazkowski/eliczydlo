@@ -14,7 +14,7 @@ Testy pilnują siedmiu rzeczy:
    widok, który przy okazji coś w nim zmienia, unieważnia jedyny ślad
    audytu.
 
-Filtru „Wersja" z makiety `09` tu nie ma i test tego pilnuje wprost:
+Filtru „Wersja" tu nie ma i test tego pilnuje wprost:
 dziennik nie wiąże korekty z korygowanym wpisem, więc taka oś byłaby
 zmyśleniem."""
 
@@ -202,8 +202,8 @@ def test_listy_filtrow_biora_zawartosc_ze_stanu_dziennika(
 
 
 def test_nie_ma_filtru_wersja(qtbot, watek_pusty):
-    """Makieta `09` rysuje pięć filtrów; piąty (`Wersja: Pierwotna i
-    korekty`) nie ma odpowiednika w żadnej kolumnie `dziennik_zdarzen`,
+    """Filtr `Wersja: Pierwotna i korekty` nie ma odpowiednika w żadnej
+    kolumnie `dziennik_zdarzen`,
     bo dziennik nie wiąże korekty z korygowanym wpisem.
 
     MUTACJA-DOWOD: dorobienie szóstej listy „Wersja"
@@ -502,7 +502,7 @@ def test_panel_szczegolow_pokazuje_pola_wpisu_i_mowi_o_braku_plikow(
 ):
     """Panel składa się z pól, które `WpisHistorii` naprawdę niesie —
     razem z surowym JSON-em `dane_przed`/`dane_po`. Rubryk `Hash`,
-    `Numer referencyjny` i panelu „Dostępne pliki" z makiety NIE ma, i
+    `Numer referencyjny` i panelu „Dostępne pliki" NIE ma, i
     jest o tym zdanie."""
     cfg, watek, _ = watek_zasiany
     ekran = _ekran(qtbot, cfg, watek)

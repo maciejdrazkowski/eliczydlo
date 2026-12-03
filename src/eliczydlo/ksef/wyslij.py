@@ -2,11 +2,9 @@
 szyfrowanie AES-256-CBC + RSA-OAEP-SHA256 kluczem publicznym MF, wysyłka,
 zamknięcie sesji, polling statusu, odbiór numeru KSeF i UPO.
 
-Mechanizm zweryfikowany na żywo w 
- — ten
-moduł to ten sam, sprawdzony łańcuch API, przepisany z jednorazowego
-skryptu na bibliotekę wielokrotnego użytku, z dodanym pobraniem UPO
-(spike tego nie robił — UPO sprawdzał dopiero pull.py z drugiej strony).
+Mechanizm zweryfikowany na żywo na środowisku testowym KSeF — ten sam
+łańcuch API co narzędzie `scripts/zasiej_fakture_ksef_test.py`, jako
+biblioteka wielokrotnego użytku, z dodanym pobraniem UPO.
 """
 
 from __future__ import annotations

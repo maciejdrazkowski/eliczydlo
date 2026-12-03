@@ -76,8 +76,8 @@ def test_widok_firmy_zgodny_z_adapterem_i_zakres_zalezy_od_toru(klient, konto, c
     aktualne = _aktualne(ustawienia, baza_ksiegowa)
     assert aktualne["firma_nazwa"] in strona.text and 'value="PIASKOWNICA STRONY"' in strona.text
     tekst = tekst_widoczny(strona.text)
-    assert ("Spółki DOTYCZĄ też KRS" in tekst) is (forma_prawna == "sp_zoo")
-    assert ("nie dotyczą tej firmy (JDG" in tekst) is (forma_prawna == "jdg")
+    assert ("organ zatwierdzający spółki są w sekcji [spolka]" in tekst) is (forma_prawna == "sp_zoo")
+    assert ("Jednoosobowa działalność nie ma KRS" in tekst) is (forma_prawna == "jdg")
 
 
 @pokrywa_mutacje("zapisz_ustawienia_firmy")

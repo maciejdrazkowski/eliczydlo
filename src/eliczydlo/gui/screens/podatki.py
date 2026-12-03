@@ -21,7 +21,7 @@ stawek dla wybranego roku pokazuje komunikat zamiast próby liczenia
 
 ## Stan 3 (pusty pierwotny) — cztery tabele, cztery różne przyczyny
 
-rozdz. 3 wymaga zdania zamiast
+Pusta tabela niesie zdanie zamiast
 gołej ramki. Na tym ekranie pustka ma cztery różne powody i każdy ma
 własne zdanie: ewidencja wpłat czeka na odpowiedź kaskady
 (`_ZDANIE_WPLATY_WCZYTYWANIE`, stan 1), tabela "Płatności" i karta "Jak
@@ -36,10 +36,10 @@ Gałęzi "wynik wrócił pusty" NIE MA przy `_pokaz_dane_platnosci` ani
 `dane_platnosci` zwraca zawsze trzy zobowiązania, `dane_skladki_
 zdrowotnej.wyliczenie` buduje się ze stałej krotki rubryk. Taka gałąź
 byłaby martwym kodem udającym pokrycie stanu, którego nic nie wywoła.
-Wyjątek od reguły `empty_table_replaced_by_guidance` (`TOKENS.json`) dla
-tych dwóch tabel rozstrzygnięty świadomie —
+Wyjątek od zasady „pusta tabela ustępuje wyjaśnieniu” dla
+tych dwóch tabel jest świadomy —
 `_tabela_wplat` (jedyna z czterech z PRAWDZIWYM cyklem pusto/pełno)
-dostała `PustyStan` (naprawa), te dwie zostają przy zdaniu z #
+ma `PustyStan`, te dwie zostają przy zdaniu
 opisanym wyżej, bo pustego wyniku nigdy nie zobaczą.
 
 Stan 6 (usługa zewnętrzna niedostępna) tego ekranu NIE DOTYCZY —
@@ -133,15 +133,15 @@ _KOL_PLATNOSCI = (
     "Instrukcja dot. rachunku",
 )
 
-#: Kolumny karty „Jak obliczono składkę?” (makieta `14`,) — czwarta,
+#: Kolumny karty „Jak obliczono składkę?” — czwarta,
 #: bez nagłówka, niesie przycisk `Pokaż źródła ›` na wierszach, gdzie
-#: `RubrykaWyliczenia.klucz` jest niepuste (trzy pierwsze rubryki wg
-#: kontraktu). `setCellWidget`, nie `QTableWidgetItem` — to jedyny sposób
+#: `RubrykaWyliczenia.klucz` jest niepuste (trzy pierwsze
+#: rubryki). `setCellWidget`, nie `QTableWidgetItem` — to jedyny sposób
 #: osadzić przycisk W wierszu tabeli w Qt.
 _KOL_WYLICZENIE_SKLADKI = ("Rubryka", "Wartość", "Źródło reguły", "")
 
-#: Kolumny tabeli „Składka zdrowotna — miesiąc po miesiącu" (makieta `14`)
-#: — dosłownie z kontraktu, ten sam kształt co `WierszMiesiacaSkladki`.
+#: Kolumny tabeli „Składka zdrowotna — miesiąc po miesiącu" — ten sam
+#: kształt co `WierszMiesiacaSkladki`.
 _KOL_MIESIACE_SKLADKI = (
     "Miesiąc",
     "Podstawa wymiaru",
@@ -622,8 +622,8 @@ class EkranPodatki(QWidget):
         # zapisanej wpłaty), w odróżnieniu od `_tabela_platnosci`/
         # `_tabela_wyliczenie_skladki` (patrz komentarz w docstringu
         # modułu — te dwie zawsze wracają z danymi, gałąź "wynik pusty"
-        # byłaby tam martwym kodem). Tu reguła `empty_table_replaced_by_
-        # guidance` ma więc CO robić: pusta ramka + zdanie POD nią idzie
+        # byłaby tam martwym kodem). Tu zasada „pusta tabela ustępuje
+        # wyjaśnieniu” ma więc CO robić: pusta ramka + zdanie POD nią idzie
         # w `PustyStan` (wzorzec `ksiegi_dziennik.py:158-162,264-270`).
         self._pusty_stan_wplat = PustyStan(stan=STAN_INFORMACJA, ilustracja="pusty-dokumenty")
         self._stos_wplat = QStackedWidget()
@@ -1229,7 +1229,7 @@ class EkranPodatki(QWidget):
 
         Wyczyszczona tabela dostaje ZDANIE, nie samą ramkę: „nieaktualne,
         policz ponownie" to co innego niż „policzone, zero zobowiązań",
-        a bez tekstu oba wyglądają identycznie (`32_` rozdz. 3, stan 3
+        a bez tekstu oba wyglądają identycznie (stan 3 musi być
         odróżniony od stanu 2 z zerami)."""
         self._wyczysc_pola()
         self._tabela_platnosci.setRowCount(0)

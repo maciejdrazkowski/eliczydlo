@@ -9,14 +9,14 @@ Pełny wykaz kodów tytułu ubezpieczenia liczy kilkadziesiąt pozycji
 etaty, umowy zlecenia, KRUS — żadnego z nich ten program nie obsługuje i
 nie ma jak wiarygodnie sprawdzić ich opisu z tego miejsca. Zakodowane są
 wyłącznie dwa kody rzeczywiście używane w tym programie — `KOD_TYTULU
-_UBEZPIECZENIA_DRA` w `uslugi/podatki.py` (`"05 10"`) i kod z makiety
-ekranu 22 (`"05 11 00"`) — plus ich najbliżsi sąsiedzi z tej samej grupy
-(prowadzący działalność gospodarczą), bo te są potwierdzone wprost w
-i w istniejącym kodzie.
+_UBEZPIECZENIA_DRA` w `uslugi/podatki.py` (`"05 10"`) i kod z ekranu
+Profile ubezpieczeniowe (`"05 11 00"`) — plus ich najbliżsi sąsiedzi z
+tej samej grupy (prowadzący działalność gospodarczą), bo te są
+potwierdzone w rozporządzeniu i w istniejącym kodzie.
 
 **Kod bez wpisu tutaj NIE jest błędem kodu** — `opis` zwraca `None`, a
 warstwa usług pokazuje kod surowy zamiast zgadniętego rozwinięcia. Nigdy
-odwrotnie: nie ma tu żadnego wpisu wymyślonego na potrzeby tego zadania.
+odwrotnie: nie ma tu żadnego wpisu wymyślonego na zapas.
 
 Źródło: rozporządzenie Ministra Pracy i Polityki Społecznej z 21.01.2013
 r. w sprawie szczegółowych zasad i trybu postępowania w sprawach

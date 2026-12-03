@@ -130,8 +130,8 @@ def zapisz_remanent_i_eksportuj(
             pierwszy_rok_dzialalnosci=cfg.data_rozpoczecia.year,
             pozycje=pozycje,
         )
-        # Zapisany wyżej wpis mógł już zostawić ślad w dzienniku (,
-        # wewnątrz `zapisz_remanent_poczatkowy`) — to drugie wywołanie
+        # Zapisany wyżej wpis mógł już zostawić ślad w dzienniku
+        # (wewnątrz `zapisz_remanent_poczatkowy`) — to drugie wywołanie
         # jest czystym odczytem (bez efektów ubocznych), tylko po to, żeby
         # CLI/GUI dostały ten sam wynik bez ponownego odpytywania bazy.
         ciaglosc = kpir_model.sprawdz_ciaglosc_remanentow(
@@ -350,15 +350,14 @@ def zaksieguj_odpis_i_eksportuj(
     *,
     kontekst: Kontekst,
 ) -> WynikOdpisu:
-    """Kompozycja brakująca do (zakres zadania, sekcja
-    "Zasady, które są tu istotne": "Odpis amortyzacyjny jest wpisem w
-    księdze [...] więc idzie przez `uslugi`, podlega inwariantowi eksportu
-    i blokadzie zamkniętego miesiąca"). Przed  `kpir.srodki_trwale.
-    zaksieguj_odpis` zapisywał wpis wprost do `kpir_wpis` (patrz ten
-    moduł) BEZ następującego eksportu audytowego — jedyna mutacja księgi
-    w całym programie omijająca `uslugi.eksport.eksportuj_po_zmianie`
-    (CLI nigdy nie miało polecenia wołającego `zaksieguj_odpis`, więc
-    luka była niewidoczna). Ta funkcja jest teraz JEDYNYM
+    """Księgowanie odpisu amortyzacyjnego z eksportem audytowym.
+
+    Odpis amortyzacyjny jest wpisem w księdze, więc idzie przez `uslugi`,
+    podlega inwariantowi eksportu i blokadzie zamkniętego miesiąca.
+    `kpir.srodki_trwale.zaksieguj_odpis` sam zapisuje wpis do
+    `kpir_wpis` BEZ eksportu audytowego; wołany wprost byłby jedyną
+    mutacją księgi omijającą `uslugi.eksport.eksportuj_po_zmianie`.
+    Ta funkcja jest JEDYNYM
     sposobem księgowania odpisu z GUI (i, docelowo, z CLI) — analogicznie
     do `zaksieguj_zakup_i_eksportuj` i `zaksieguj_przychod_i_eksportuj`
     wyżej. Blokada zamkniętego miesiąca (`kpir_model.MiesiacZamknietyError`)
@@ -694,7 +693,7 @@ def blokady_zamkniecia_miesiaca(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
 ) -> tuple[str, ...]:
     """Zdania do bursztynowej ramki „{okres}: N problemów blokuje
-    zamknięcie” (makieta 13) —.
+    zamknięcie” na ekranie Zamknięcia.
 
     Widok, nie druga bramka: `uslugi.rozliczenie.waliduj_gotowosc_miesiaca`
     już jest tą bramką (rzuca `MiesiacNiegotowyError`, wołana wewnątrz
@@ -702,12 +701,10 @@ def blokady_zamkniecia_miesiaca(
     `stan_miesiaca.problemy`. Ta funkcja niczego nie liczy od nowa —
     tylko wybiera z gotowego `stan_miesiaca` te problemy, które
     `blokuje_zamkniecie`, i zwraca ich `opis` jako zdania. Druga funkcja
-    licząca te same blokady niezależnie rozjechałaby się z bramką
-    dokładnie tak, jak status VAT rozjechał się kiedyś w dwóch
-    źródłach (patrz `uslugi-podatki`, ten sam dzień) — stąd samo
-    delegowanie do `uslugi.rozliczenie.stan_miesiaca`, nie osobne
-    zapytania do `uslugi.dokumenty`/`bank.rozrachunki`/`uslugi.faktury`/
-    `uslugi.ksef`/`uslugi.jpk`, które kontrakt wymienia jako składniki
+    licząca te same blokady niezależnie rozjechałaby się z bramką;
+    stąd samo delegowanie do `uslugi.rozliczenie.stan_miesiaca`, nie
+    osobne zapytania do `uslugi.dokumenty`/`bank.rozrachunki`/`uslugi.faktury`/
+    `uslugi.ksef`/`uslugi.jpk`, które są składnikami tych blokad
     (te składniki są już wewnątrz `stan_miesiaca` — patrz
     `_problemy_dokumenty`, `_problemy_kontrola`, `_problemy_wysylki`).
 
@@ -715,9 +712,9 @@ def blokady_zamkniecia_miesiaca(
     wyciągi) NIE wchodzi tu, bo wyciąg bankowy nigdy nie blokuje
     zamknięcia (`Problem` — priorytet wysoki, ale `blokuje_zamkniecie=
     False`, `uslugi/rozliczenie.py` — wyciąg nie jest dowodem
-    księgowym). Makieta pokazuje „Niezgodności bankowe” w tej samej
-    ramce jako informację OBOK trzech prawdziwych blokad, nie jako
-    czwartą — ta funkcja zwraca wyłącznie to, co naprawdę blokuje.
+    księgowym). Niezgodności bankowe mogą stać w tej samej ramce
+    jako informacja OBOK prawdziwych blokad, nie jako
+    kolejna blokada — ta funkcja zwraca wyłącznie to, co naprawdę blokuje.
 
     Czysty odczyt: bez `kontekst`, bez wpisu w dzienniku — ta sama
     granica co `uslugi.bank.eksportuj_wyciagi`/`uslugi.rejestr_vat.
@@ -728,7 +725,7 @@ def blokady_zamkniecia_miesiaca(
 
 @dataclass(frozen=True)
 class WierszZamkniecia:
-    """Jeden wiersz tabeli „Zamknięcia” (makieta 13) — miesiąc albo rok.
+    """Jeden wiersz tabeli „Zamknięcia” — miesiąc albo rok.
 
     `wersja_regul` jest `None` dla wiersza roku NIE dlatego, że nikt nie
     zapytał, tylko dlatego, że `zamkniecie_roku` (migracja 0008) nie ma
@@ -749,14 +746,13 @@ class WierszZamkniecia:
 
 @dataclass(frozen=True)
 class DaneZamkniec:
-    """Model widoku ekranu „Rozliczenia > Zamknięcia” (makieta 13) —
-. `miesiace` obejmuje WSZYSTKIE miesiące roku od
+    """Model widoku ekranu „Rozliczenia > Zamknięcia”. `miesiace`
+    obejmuje WSZYSTKIE miesiące roku od
     `cfg.data_rozpoczecia` (albo styczeń, dla lat późniejszych), nie
     tylko te z wpisami KPiR — inaczej zamknięty miesiąc bez wpisów
-    znikałby z tabeli (dokładnie luka, którą kontrakt zarzuca
-    `kpir.stan.stan_ksiegi`). Filtrowanie do miesięcy „już minionych”
-    (mockup: „wrzesień–grudzień na pasku nie występują”) jest decyzją
-    ekranu, nie tej funkcji — usługa nie wie, co dziś jest za dzień."""
+    znikałby z tabeli (tak działa `kpir.stan.stan_ksiegi`, który zna
+    tylko miesiące z wpisami). Filtrowanie do miesięcy „już minionych”
+    jest decyzją ekranu, nie tej funkcji — usługa nie wie, co dziś jest za dzień."""
 
     rok: int
     miesiace: tuple[WierszZamkniecia, ...]
@@ -817,7 +813,7 @@ def _wiersz_miesiaca(
 
 def dane_zamkniec(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> DaneZamkniec:
     """Komplet wierszy zamknięć `rok` — wszystkie miesiące od
-    `cfg.data_rozpoczecia` (albo styczeń) plus wiersz roku —.
+    `cfg.data_rozpoczecia` (albo styczeń) plus wiersz roku.
 
     Nic nie mutuje. Dotąd najbliższe były trzy osobne rzeczy, żadna
     niewystarczająca: `kpir.stan.stan_ksiegi`

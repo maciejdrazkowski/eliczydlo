@@ -56,8 +56,7 @@ from tests.conftest import kontekst_testowy
 
 
 def test_ekran_nie_importuje_decimal():
-    """Kontrakt ekranu:
-    stawka, dochód i kwoty przychodzą już sformatowane napisami z
+    """Stawka, dochód i kwoty przychodzą już sformatowane napisami z
     `gui.polecenia`, ekran tylko je pokazuje. Import `decimal` tutaj
     byłby dowodem, że ekran zaczął liczyć sam."""
     sciezka = Path(inspect.getfile(EkranCit))

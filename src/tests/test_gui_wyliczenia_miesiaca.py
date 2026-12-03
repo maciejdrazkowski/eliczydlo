@@ -179,7 +179,7 @@ def test_miesiac_poza_zakresem_nie_wola_wyliczenia(qtbot, tmp_path, pomost_zadan
 
 
 def test_brak_stawek_dla_roku_pokazuje_kreske_nie_zero(qtbot, tmp_path, pomost_zadan):
-    """Stan 9 makiety: rok bez zakodowanego modułu stawek — karty „—",
+    """Stan 9 ekranu: rok bez zakodowanego modułu stawek — karty „—",
     NIGDY `0,00 zł`, przyciski wyłączone."""
     cfg, watek, _ = _uruchom_watek(
         qtbot, pomost_zadan, tmp_path, cfg_kwargs={"rok_rozpoczecia": 2099, "miesiac_rozpoczecia": 1, "dzien": 1}

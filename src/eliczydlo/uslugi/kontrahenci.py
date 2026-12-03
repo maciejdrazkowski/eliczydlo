@@ -1,5 +1,4 @@
-"""Kompozycja „sprawdź na białej liście -> zapisz do cache" (,
-przeniesione z `eliczydlo/__main__.py::_polecenie_kontrahenci_sprawdz`).
+"""Kompozycja „sprawdź na białej liście -> zapisz do cache".
 
 Jedyne miejsce łączące `kontrahenci.bialalista` (sieć) z
 `kontrahenci.cache` (zapis) — CLI i kreator faktur GUI (zakres
@@ -251,9 +250,8 @@ def historia_weryfikacji_rachunku(
 def liczniki_bialej_listy(
     conn: sqlite3.Connection, *, okres: str
 ) -> tuple[int, int, int]:
-    """Trzy liczniki kafla „Biała lista VAT" ekranu VAT/JPK (kontrakt
-, „Kafel «Biała lista VAT» — trzy liczniki",
-    sygnatura DO DOPISANIA). Zwraca `(sprawdzone, ostrzeżenie,
+    """Trzy liczniki kafla „Biała lista VAT" ekranu VAT/JPK. Zwraca
+    `(sprawdzone, ostrzeżenie,
     niesprawdzone)` — faktury zakupu od progu `PROG_WERYFIKACJI_
     RACHUNKU` w górę, wystawione w miesiącu `okres` ('RRRR-MM').
 
@@ -342,11 +340,8 @@ class RachunekKontrahenta:
 @dataclass(frozen=True)
 class WierszKontrahenta:
     """Jeden wiersz zbiorczego przeglądu kontrahentów — ekran
-    Kontrahenci (kontrakt nie ma dla tego ekranu
-    osobnej sekcji szczegółowej; ten typ jest „dosypaniem podłogi" pod
-    już istniejący ekran, punkt 3 audytu: „nie ma funkcji
-    zbiorczej listującej wszystkich kontrahentów z ich rachunkami i
-    stanem weryfikacji").
+    Kontrahenci: wszyscy kontrahenci z ich rachunkami i stanem
+    weryfikacji na białej liście VAT.
 
     `rachunki` bywa PUSTA. To NIE znaczy „rachunki poza wykazem" ani
     „zero rachunków" — znaczy „program nigdy nie sprawdził ŻADNEGO
@@ -365,8 +360,7 @@ class WierszKontrahenta:
 
 def wiersze_kontrahentow(conn: sqlite3.Connection) -> tuple[WierszKontrahenta, ...]:
     """Zbiorczy przegląd kontrahentów z ich rachunkami i stanem
-    weryfikacji na białej liście VAT — brakująca trzecia funkcja z
-    audytu zadania (`historia_weryfikacji_rachunku` daje historię
+    weryfikacji na białej liście VAT (`historia_weryfikacji_rachunku` daje historię
     JEDNEJ pary nip+rachunek; ta funkcja daje wszystkich kontrahentów
     naraz, z najświeższym stanem KAŻDEGO ich rachunku).
 

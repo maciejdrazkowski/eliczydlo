@@ -1,5 +1,5 @@
--- Migracja 0028: znacznik podmiotu na `zakres_skladek_okresu` (zadanie
--- — luka wykryta przez `test_kazda_tabela_biznesowa_ma_znacznik_
+-- Migracja 0028: znacznik podmiotu na `zakres_skladek_okresu` — luka
+-- wykryta przez `test_kazda_tabela_biznesowa_ma_znacznik_
 -- podmiotu`, ten sam mechanizm zapadki co przy `wylaczenie_ze_skladki`
 -- w migracji 0023).
 --

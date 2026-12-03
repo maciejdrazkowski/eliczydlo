@@ -108,7 +108,7 @@ def _wpis_kosztowy(conn: sqlite3.Connection, *, miesiac: str) -> None:
 
 
 def _rok_z_wpisami_bez_domkniecia(conn: sqlite3.Connection) -> None:
-    """Stan 7 kontraktu: księga ma treść, ale grudzień jest otwarty i nie
+    """Stan 7 ekranu: księga ma treść, ale grudzień jest otwarty i nie
     ma remanentu końcowego — brama odmawia z powodem."""
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0")
@@ -192,7 +192,7 @@ def _statusy(ekran: EkranRozliczenieRoczne) -> list[str]:
 def test_stan_3_rok_pusty_pokazuje_zdanie_i_zadnej_pozycji_gotowe(
     qtbot, watek_gotowy, pomost_zadan
 ):
-    """Stan 3 kontraktu: rok bez wpisów w księdze. Sześć pozycji jest
+    """Stan 3 ekranu: rok bez wpisów w księdze. Sześć pozycji jest
     widocznych, wszystkie „Wymaga uzupełnienia”, przycisk wyłączony."""
     _wymagaj_ze_rok_minal()
     cfg, watek, _ = watek_gotowy
@@ -233,7 +233,7 @@ def test_ekran_ma_dokladnie_jeden_przycisk_glowny(qtbot, watek_gotowy, pomost_za
 
 
 def test_stan_4_rok_przed_rozpoczeciem_dzialalnosci(qtbot, watek_gotowy, pomost_zadan):
-    """Stan 4 kontraktu — „pusty po filtrze”, inne zdanie niż stan 3."""
+    """Stan 4 ekranu — „pusty po filtrze”, inne zdanie niż stan 3."""
     cfg, watek, _ = watek_gotowy
     ekran = EkranRozliczenieRoczne(cfg, watek)
     qtbot.addWidget(ekran)
@@ -497,7 +497,7 @@ def test_panel_zalacznikow_pokazuje_dokument_z_data_roku(
 ):
     """Panel jest podpięty pod `uslugi.dokumenty.zalaczniki_roku`:
     dokument z datą w roku pojawia się z nazwą, datą, formatem i
-    rozmiarem; stan pusty ma brzmienie z kontraktu."""
+    rozmiarem; stan pusty ma własne zdanie."""
     _wymagaj_ze_rok_minal()
     plik = tmp_path / "zestawienie-kosztow.pdf"
 
@@ -618,8 +618,8 @@ def test_duplikat_zalacznika_jest_komunikatem_a_nie_awaria(
     `isinstance(wyjatek, DuplikatDokumentuError)` — ten sam plik dodany
     drugi raz otwierałby okno BŁĘDU DOMENOWEGO (ikona ostrzeżenia, tytuł
     „DuplikatDokumentuError”), czyli program zgłaszałby usterkę tam,
-    gdzie stan bazy jest poprawny: plik już jest w rejestrze, kontrakt
-    (tabela „Akcje”) nazywa to komunikatem, nie awarią."""
+    gdzie stan bazy jest poprawny: plik już jest w rejestrze, a to jest
+    komunikat, nie awaria."""
     _wymagaj_ze_rok_minal()
     plik = tmp_path / "juz-jest.pdf"
 

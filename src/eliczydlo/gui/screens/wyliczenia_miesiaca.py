@@ -11,17 +11,17 @@ rozstrzyga, czy w ogóle WOLNO zawołać `wyliczenia_miesiaca`:
   wyliczenia: karty puste, obie akcje
   wyłączone.
 * **brak stawek dla roku** (`stan.kroki[3].status == "Zablokowane"`,
-  kontrakt stan 9) — `uslugi_podatki.dane_zaliczki` podniosłaby
+  stan 9) — `uslugi_podatki.dane_zaliczki` podniosłaby
   `BrakStawekDlaRokuError`, ale ekran nie czeka na wyjątek: `stan_
   miesiaca` już to sprawdziło (`podatki.stawki.czy_dostepne`) i zostawiło
   gotowy powód w `stan.kroki[3].powod_blokady` — DOKŁADNIE ten sam
-  warunek, ten sam tekst co makieta chce pokazać. Karty „—", nie
+  warunek, ten sam tekst. Karty „—", nie
   `0,00 zł` — kreska jest nieznajomością, zero byłoby zmyśloną liczbą.
 * **pusta księga** (`stan.kroki[3].status == "Oczekuje"`) — miesiąc BEZ
   wpisów KPiR. Wyliczenie WCIĄŻ jest zlecane: `deklaracja.
   wylicz_narastajaco` na pustym miesiącu zwraca prawdziwe `Decimal("0")`,
-  które karty mają pokazać — zero jest tu faktem, nie kreską (patrz
-  zasada #2 z dyspozycji zadania). Baner zostaje NEUTRALNY, nie
+  które karty mają pokazać — zero jest tu faktem, nie kreską. Baner
+  zostaje NEUTRALNY, nie
   zielony, tekstem `stan.kroki[3].powod_blokady`.
 
 W pozostałych przypadkach (`status == "Zakończone"`) baner jest zielony
@@ -34,29 +34,27 @@ i zwraca RÓŻNĄ liczbę pozycji: tor KPiR trzy (PIT-36L, składka
 zdrowotna, VAT), tor ksiąg rachunkowych dwie (zaliczka CIT, VAT) plus
 zdania `nie_dotyczy`. Ekran nie pyta o formę prawną — wypełnia tyle
 kart, ile pozycji dostał, tytuły bierze z `PozycjaWyliczenia.nazwa`, a
-nadmiarowe karty CHOWA. Wcześniej stało tu `pit, skladka, vat =
-wyliczenia.pozycje`, więc każde dojście spółki do kroku 4 innego niż
-„Zablokowane" kończyło się `ValueError` w oknie.
+nadmiarowe karty CHOWA. Rozpakowanie na sztywno (`pit, skladka, vat =
+wyliczenia.pozycje`) kończyłoby się dla spółki `ValueError` w oknie.
 
-Zdania `nie_dotyczy` idą pod karty jako jedna etykieta (
-rozdz. 2.4): puste miejsce po dwóch nieistniejących kartach nie
-odróżniało „tego zobowiązania nie ma" od „program tego jeszcze nie
-liczy", a to są dwa różne twierdzenia.
+Zdania `nie_dotyczy` idą pod karty jako jedna etykieta: puste miejsce
+po dwóch nieistniejących kartach nie odróżniałoby „tego zobowiązania
+nie ma" od „program tego jeszcze nie liczy", a to są dwa różne
+twierdzenia.
 
 ## Czego ten ekran NIE robi
 
 * Nie pokazuje „Zasady podatkowe: PIT-36L v5.3" — `wersja_regul` niesie
   JEDEN 16-znakowy skrót SHA-256 całego zestawu reguł, nie osobne numery
-  wersji per podatek (kontrakt: „semantyczne numery wersji... nie
-  istnieją i nie da się ich wyprowadzić z tego, co jest"). Ekran pokazuje
+  wersji per podatek; semantycznych numerów wersji nie ma i nie da się
+  ich wyprowadzić z tego, co jest. Ekran pokazuje
   ten skrót wprost, nie udaje wersji, której nie ma.
 * Nie pokazuje „Źródło wyliczenia {znacznik czasu}" ani „Przed / Po
   wyliczeniu" — obu brakuje w domenie (`WyliczeniaMiesiaca.policzono_ts`
   zostaje zawsze pusty; migawka poprzedniego wyniku wymagałaby nowej
-  tabeli, `zapisz_migawke_wyliczenia` z kontraktu jest warunkowa i nie
-  jest dziś floor-ready — zgłoszone, nie zbudowane tutaj).
-* Nie odróżnia miesiąca ZAMKNIĘTEGO specjalnym stanem 8 makiety
-  („kwoty pochodzą z zamknięcia") — kontrakt sam stwierdza, że warunek
+  tabeli, której nie ma).
+* Nie odróżnia miesiąca ZAMKNIĘTEGO osobnym stanem
+  („kwoty pochodzą z zamknięcia") — warunek
   tego stanu nie jest dziś spełniony (`zamkniecie_miesiaca.zaliczka_pit`/
   `skladka_zdrowotna` nie są wypełniane przy zamknięciu), więc ekran
   zawsze liczy na żywo, zamknięty miesiąc czy nie — inaczej pokazywałby
@@ -97,7 +95,7 @@ _POL_ZRODLA = "wyliczenia_zrodla"
 
 
 class _KartaPozycji(QGroupBox):
-    """Jedna karta makiety 29 (PIT-36L / Składka zdrowotna / VAT) —
+    """Jedna karta pozycji (PIT-36L / Składka zdrowotna / VAT) —
     cztery etykiety, ustawiane później przez `ustaw`/`wyczysc`."""
 
     def __init__(self, tytul: str, parent=None) -> None:
@@ -203,10 +201,8 @@ class EkranWyliczeniaMiesiaca(QWidget):
         pasek_akcji.addWidget(self._przycisk_zrodla)
         pasek_akcji.addStretch()
 
-        # Karta „Wyliczenia" (makieta `ekran-07-wyliczenia`) grupuje trzy
-        # kafle pozycji, sumę i wersję reguł pod jednym tytułem — ten sam
-        # zestaw treści, tylko na gołym płótnie zamiast na kartach z
-        # makiety.
+        # Karta „Wyliczenia" grupuje trzy
+        # kafle pozycji, sumę i wersję reguł pod jednym tytułem.
         self._karta_wyliczen = Karta("Wyliczenia")
         self._karta_wyliczen.dodaj(self._baner)
         self._karta_wyliczen.uklad.addLayout(pasek_kart)

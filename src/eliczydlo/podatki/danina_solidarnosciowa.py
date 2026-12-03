@@ -168,7 +168,7 @@ def wylicz(conn: sqlite3.Connection, rok: int) -> DaninaSolidarnosciowa:
     )
 
     nadwyzka = max(podstawa_zrodlowa - prog, Decimal("0"))
-    # ZNALEZISKO: ROUND_HALF_UP tutaj nie ma dziś NIC do rozstrzygania.
+    # UWAGA: ROUND_HALF_UP tutaj nie ma dziś NIC do rozstrzygania.
     # `podstawa_zrodlowa` pochodzi WYŁĄCZNIE z `pit36_roczny.wylicz` albo
     # `pit36l_roczny.wylicz` (patrz wyżej) — OBIE już kwantują swoją
     # `podstawa_opodatkowania` do pełnych złotych (_ZLOTY), zanim ten moduł
@@ -176,8 +176,8 @@ def wylicz(conn: sqlite3.Connection, rok: int) -> DaninaSolidarnosciowa:
     # całkowitą liczbą złotych, a stawka 4% ma dokładnie dwa miejsca po
     # przecinku — całkowita * 0,04 nigdy nie wytwarza trzeciej cyfry po
     # przecinku, więc quantize niżej jest dziś operacją tożsamościową,
-    # niezależną od trybu (dowiedzione testem i mutacją w
-    # test_podatki_danina_solidarnosciowa.py, karta). Jeśli ktoś
+    # niezależną od trybu (pilnuje tego test w
+    # test_podatki_danina_solidarnosciowa.py). Jeśli ktoś
     # kiedyś zmieni `pit36_roczny`/`pit36l_roczny` tak, żeby przepuszczały
     # grosze zamiast zaokrąglać do złotych PRZED zwróceniem, to zdanie
     # przestanie być prawdziwe — uśpiona decyzja o zaokrągleniu tu się

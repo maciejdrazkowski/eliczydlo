@@ -1,4 +1,4 @@
-"""Ekran Środki trwałe (wiersz 6).
+"""Ekran Środki trwałe.
 `QT_QPA_PLATFORM=offscreen` ustawione domyślnie w `conftest.py`.
 
 Dialogi tego ekranu (`PrzyjmijSrodekDialog`, `ZaksiegujOdpisDialog`)

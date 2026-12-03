@@ -1,6 +1,5 @@
-"""Testy nowych funkcji `uslugi.podatki` zbudowanych wg kontraktów
- (Składka
-zdrowotna i ZUS) i 17 (Płatności): `dane_skladki_zdrowotnej`,
+"""Testy funkcji `uslugi.podatki` dla ekranów Składka zdrowotna i ZUS
+oraz Płatności: `dane_skladki_zdrowotnej`,
 `zrodla_reguly`, `zapisz_wydruk_skladki`, `dane_platnosci`."""
 
 from __future__ import annotations
@@ -250,8 +249,8 @@ def test_zapisz_wydruk_skladki_zapisuje_plik_z_tabela_miesieczna(tmp_path, conn)
     tresc = sciezka.read_text(encoding="utf-8")
     assert "Składki miesięczne roku składkowego" in tresc
     assert "2026-07" in tresc
-    # To NIE jest pełne rozliczenie roczne (dopłata/nadpłata) — kontrakt
-    # ekranu 14 wprost tego zabrania.
+    # To NIE jest pełne rozliczenie roczne (dopłata/nadpłata); podgląd
+    # składki go nie pokazuje.
     assert "NADPŁATA" not in tresc.upper() or "Rozstrzygnięcie" not in tresc
 
 
@@ -450,7 +449,7 @@ def test_status_z_flaga_dopisuje_dni_po_terminie_tylko_gdy_termin_minal(tmp_path
 
     assert w_dniu_terminu.status_z_flaga == "Nieopłacone"
     assert po_terminie.status_z_flaga == "Nieopłacone — po terminie od 10 dni"
-    # Status bez flagi zostaje czystym stanem makiet.
+    # Status bez flagi zostaje czystym stanem płatności.
     assert po_terminie.status_platnosci == "Nieopłacone"
     wiersz = next(m for m in po_terminie.miesiace if m.miesiac == "2026-08")
     assert wiersz.status_z_flaga == "Nieopłacone — po terminie od 10 dni"

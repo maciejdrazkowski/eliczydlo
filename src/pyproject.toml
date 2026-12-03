@@ -87,11 +87,9 @@ markers = [
 # ---------------------------------------------------------------------------
 [tool.mypy]
 python_version = "3.14"
-# `scripts` dołączone zadaniem: `scripts/zrzuty_gui.py` popsuł się
-# DRUGI raz w jednej zmianie (raz cichym `str.replace`; raz sygnaturą
-# adaptera, ten wpis) i za każdym razem cicho, bo katalog leżał poza
-# tym, co bramka w ogóle skanuje — błąd wychodził dopiero przy
-# uruchomieniu, tuż przed odbiorem. `files` jest jedynym miejscem, które
+# `scripts` jest tu, bo `scripts/zrzuty_gui.py` psuje się cicho, gdy
+# katalog leży poza tym, co bramka w ogóle skanuje — błąd wychodzi
+# dopiero przy uruchomieniu. `files` jest jedynym miejscem, które
 # rozstrzyga, co mypy w ogóle WIDZI (`exclude` niżej filtruje TO, co tu
 # wymienione, nie jest niezależną bramą) — dopisanie samego wykluczenia
 # bez dopisania tutaj nic by nie zmieniło.
@@ -103,11 +101,7 @@ files = ["eliczydlo", "scripts"]
 # (poza `gui/` nikt tego pakietu nie importuje, więc mypy nie wejdzie tam
 # po importach). Tu wykluczenia NIE ma: laptop sprawdza całość.
 # `.venv` nie jest częścią pakietu. Wykluczenie liczone od katalogu
-# `src/`. (Wpis `tests/xsd` usunięty zadaniem: schemy przeniosły się
-# do `eliczydlo/core/schematy_xsd/` — nadal nie-kod, ale teraz WEWNĄTRZ
-# `files = ["eliczydlo"]`; mypy i tak skanuje tylko `.py`, więc `*.xsd`
-# tam nigdy nie było powodem tego wpisu, a katalog źródłowy przestał
-# istnieć.)
+# `src/`.
 exclude = ['^\.venv[\\/]']
 
 # Baza dla całego pakietu — łagodna, ale nie ślepa.
@@ -207,7 +201,7 @@ include = ["eliczydlo*"]
 # `core/schematy_xsd/README.md` jest inny i dlatego JEDYNY z ośmiu wchodzi
 # do koła. Dokumentuje udokumentowaną czynność WŁAŚCICIELA, nie dewelopera:
 # podstawienie nowszego schematu MF bez czekania na nową wersję programu —
-# jawne rozstrzygnięcie zadania, dlatego `[sciezki] xsd` w
+# dlatego `[sciezki] xsd` w
 # `config.toml` jest nadpisywalne. Zawiera m.in. mechanizm `uri_mapper` w
 # `core/xsd.py` (podmiana działa TYLKO gdy nowy plik ma tę samą nazwę i leży
 # w TYM SAMYM katalogu co główna schema) i graf zależności import/include

@@ -1,4 +1,4 @@
-"""Nawigacja GUI zależna od formy prawnej (,
+"""Nawigacja GUI zależna od formy prawnej.
 `QT_QPA_PLATFORM=offscreen` ustawione domyślnie w `conftest.py`.
 
 Oba podmioty tego pliku powstają PROCEDURĄ (`uslugi.inicjacja
@@ -523,17 +523,16 @@ def test_grupa_bez_ani_jednego_lisca_znika_z_nawigacji():
 @pytest.mark.parametrize(
     "forma, fragment",
     [
-        ("jdg", "nie dotyczą tej firmy (JDG na PIT-36L)"),
-        ("sp_zoo", "Spółki DOTYCZĄ też KRS"),
+        ("jdg", "Jednoosobowa działalność nie ma KRS"),
+        ("sp_zoo", "organ zatwierdzający spółki są w sekcji [spolka]"),
     ],
 )
 def test_zdanie_o_zakresie_pol_zalezy_od_formy_prawnej(
     qtbot, dwie_formy, pomost_zadan, forma, fragment
 ):
-    """Macierz („uwaga wtórna"): zdanie „forma prawna, KRS,
-    CIT z makiety nie dotyczą tej firmy" jest po prawdziwe dla JDG i
-    FAŁSZYWE dla spółki. Miało zostać uzależnione od formy prawnej, a nie
-    skasowane — i jedno, i drugie jest tu zmierzone."""
+    """Zdanie o zakresie pól zależy od formy prawnej: „nie ma KRS” jest
+    prawdziwe dla jednoosobowej działalności i FAŁSZYWE dla spółki, która
+    ma KRS w sekcji `[spolka]`. Obie formy są tu sprawdzone."""
     jdg, spolka, _rejestr = dwie_formy
     wynik = jdg if forma == "jdg" else spolka
     cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)

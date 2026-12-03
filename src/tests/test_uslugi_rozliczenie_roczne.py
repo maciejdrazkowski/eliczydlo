@@ -1,6 +1,5 @@
-"""Warstwa usług ekranu „Podatki i deklaracje > Rozliczenie roczne”
-(kontrakt sekcja
-18) — `uslugi.podatki.rozliczenie_roczne_skladki`,
+"""Warstwa usług ekranu „Podatki i deklaracje > Rozliczenie roczne”:
+`uslugi.podatki.rozliczenie_roczne_skladki`,
 `uslugi.podatki.dane_rozliczenia_rocznego` i
 `uslugi.dokumenty.zalaczniki_roku`.
 
@@ -8,7 +7,7 @@ Bez Qt: te trzy funkcje są czystym odczytem i nie mają nic wspólnego z
 oknem. Testy ekranu (przez wątek roboczy) są w
 `test_gui_rozliczenie_roczne.py`.
 
-Oś tego pliku to jeden wymóg kontraktu, stan 5: „Częściowa lista jest
+Oś tego pliku to jeden wymóg ekranu, stan 5: „Częściowa lista jest
 tu NIEDOPUSZCZALNA: pozycja pokazana jako ✓Gotowe, gdy jej sprawdzenie
 padło, jest gorsza niż brak listy.” Dlatego sprawdzane jest nie tylko
 to, co funkcja zwraca, kiedy wszystko działa, ale przede wszystkim to,
@@ -36,7 +35,7 @@ from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, zasiej
 
 ROK = 2026
 #: Rok bez modułu stawek (`podatki/stawki_2026.py` jest jedyny) — nośnik
-#: stanu 9 kontraktu.
+#: stanu 9 ekranu.
 ROK_BEZ_STAWEK = 2027
 
 
@@ -120,7 +119,7 @@ def _dodaj_wpis_zakupu(
 def _rok_z_wpisami(conn: sqlite3.Connection, rok: int) -> None:
     """Rok z remanentem początkowym i jednym wpisem kosztowym w styczniu —
     księga NIE jest domknięta: brak remanentu końcowego, grudzień otwarty.
-    To jest stan 7 kontraktu (blokada regulaminowa), czyli jedyny stan
+    To jest stan 7 ekranu (blokada regulaminowa), czyli jedyny stan
     narysowany na makiecie `18`."""
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=rok, data_spisu=date(rok, 1, 1), wartosc=Decimal("0")
@@ -203,7 +202,7 @@ def test_rozliczenie_roczne_skladki_bierze_miesiac_startowy_z_konfiguracji(
 def test_rozliczenie_roczne_skladki_bez_daty_rozpoczecia_odmawia_czytelnie(
     tmp_path, conn
 ):
-    """Stan 9 kontraktu, druga połowa: brak `cfg.data_rozpoczecia` ma
+    """Stan 9 ekranu, druga połowa: brak `cfg.data_rozpoczecia` ma
     dać odmowę pod odbiorcę w oknie, nie surowy `KeyError` z nazwą
     klucza TOML."""
     cfg = _cfg_bez_daty_rozpoczecia(tmp_path)
@@ -270,7 +269,7 @@ def test_zalaczniki_roku_filtruje_po_rodzaju(tmp_path, conn):
 
 
 def test_dane_rok_pusty_daje_szesc_pozycji_wymaga_uzupelnienia(tmp_path, conn):
-    """Stan 3 kontraktu — rok bez ani jednego wpisu w księdze. Wszystkie
+    """Stan 3 ekranu — rok bez ani jednego wpisu w księdze. Wszystkie
     sześć pozycji ma status „Wymaga uzupełnienia”, ŻADNA „Gotowe”."""
     cfg = _cfg(tmp_path)
 
@@ -289,7 +288,7 @@ def test_dane_rok_pusty_daje_szesc_pozycji_wymaga_uzupelnienia(tmp_path, conn):
 
 
 def test_dane_rok_przed_rozpoczeciem_dzialalnosci_jest_poza_zakresem(tmp_path, conn):
-    """Stan 4 kontraktu — „pusty po filtrze”, osobne zdanie od stanu 3."""
+    """Stan 4 ekranu — „pusty po filtrze”, osobne zdanie od stanu 3."""
     cfg = _cfg(tmp_path, data_rozpoczecia=date(2026, 7, 14))
 
     dane = uslugi_podatki.dane_rozliczenia_rocznego(
@@ -303,7 +302,7 @@ def test_dane_rok_przed_rozpoczeciem_dzialalnosci_jest_poza_zakresem(tmp_path, c
 
 
 def test_dane_rok_z_wpisami_ma_bramke_z_powodem_i_brakujace_elementy(tmp_path, conn):
-    """Stan 7 kontraktu (blokada regulaminowa), jedyny narysowany na
+    """Stan 7 ekranu (blokada regulaminowa), jedyny narysowany na
     makiecie: grudzień niezamknięty i brak remanentu końcowego. Brama
     NIESIE POWÓD (nie jest samym `False`), a karta „Brakujące elementy”
     wymienia obie drogi wyjścia."""
@@ -336,7 +335,7 @@ def test_dane_rok_z_wpisami_ma_bramke_z_powodem_i_brakujace_elementy(tmp_path, c
 def test_dane_rok_trwajacy_daje_kompletnosc_niedostepna_przed_koncem_roku(
     tmp_path, conn
 ):
-    """Wiersz makiety: `Kompletność dokumentów` — ⊖ „Niedostępne przed
+    """Wiersz `Kompletność dokumentów` — ⊖ „Niedostępne przed
     końcem roku”, dopóki rok nie minął. Nigdy „Gotowe”: grudniowe
     dokumenty jeszcze nie przyszły."""
     cfg = _cfg(tmp_path)
@@ -359,7 +358,7 @@ def test_dane_rok_bez_stawek_odmawia_obu_pozycjom_podatkowym(tmp_path, conn):
     zdania kontraktu, a przy roku kompletnym mogłyby dojść do „Gotowe”
     na stawkach INNEGO roku.
 
-    Stan 9 kontraktu, pierwsza połowa: `podatki.stawki.czy_dostepne(2027)`
+    Stan 9 ekranu, pierwsza połowa: `podatki.stawki.czy_dostepne(2027)`
     jest `False`, więc `PIT-36L` i `Roczna składka zdrowotna` odmawiają
     z brzmieniem „Brak zakodowanych stawek podatkowych dla roku 2027.” —
     NIGDY ✓Gotowe."""
@@ -390,7 +389,7 @@ def test_nieoczekiwany_blad_sprawdzenia_leci_w_gore_zamiast_dac_czesciowa_liste(
     szósta wygląda tak samo jak one, choć jej sprawdzenie w ogóle nie
     doszło do skutku.
 
-    Kontrakt, stan 5, dosłownie: „Częściowa lista jest tu
+    Stan 5 ekranu, dosłownie: „Częściowa lista jest tu
     NIEDOPUSZCZALNA: pozycja pokazana jako ✓Gotowe, gdy jej sprawdzenie
     padło, jest gorsza niż brak listy.” Ekran ma dostać WYJĄTEK i
     wyczyścić całą listę — nie listę z jedną dziurą zamalowaną."""
@@ -411,7 +410,7 @@ def test_nieoczekiwany_blad_sprawdzenia_leci_w_gore_zamiast_dac_czesciowa_liste(
 
 
 def test_dane_roku_zamknietego_niosa_sume_kontrolna_i_bramke_odmowy(tmp_path, conn):
-    """Stan 8 kontraktu — rok zamknięty. Plakietka ekranu bierze
+    """Stan 8 ekranu — rok zamknięty. Plakietka ekranu bierze
     `suma_kontrolna` z UTRWALONEJ pieczęci (`zamkniecie_roku
     .suma_kontrolna`), a brama odmawia powtórnego przygotowania."""
     cfg = _cfg(tmp_path)

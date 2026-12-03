@@ -19,7 +19,7 @@ Klienci to wyłącznie firmy i instytucje publiczne (`config.toml`: `[dzialalnos
 - **Brak kasy fiskalnej.** Moduł nie implementuje ewidencji sprzedaży bezrachunkowej.
 - **Brak oznaczeń `RO`/`FP`** w rejestrze VAT / JPK_V7M — te ścieżki nie są budowane.
 
-### Jawna notatka: pierwsza sprzedaż do osoby prywatnej (B2C) = STOP i decyzja
+### Pierwsza sprzedaż do osoby prywatnej (B2C) = STOP i decyzja
 
 Jeśli kiedykolwiek pojawi się klient będący osobą fizyczną nieprowadzącą działalności, **nie
 wystawiać faktury tym modułem bez wcześniejszej decyzji użytkownika**. Sprzedaż B2C uruchamia:
@@ -28,9 +28,7 @@ wystawiać faktury tym modułem bez wcześniejszej decyzji użytkownika**. Sprze
    ustalenia w momencie zdarzenia, nie z góry),
 2. zmiany w JPK_V7M (oznaczenia `RO`, ewentualnie `FP` przy fakturze do paragonu).
 
-Pytanie otwarte "Czy kiedykolwiek pojawi się sprzedaż B2C?" jest wpisane w
-i pozostaje otwarte — ten moduł zakłada B2B/B2G, dopóki ono się nie
-zamknie.
+Ten moduł zakłada sprzedaż B2B/B2G.
 
 ## Zależności
 

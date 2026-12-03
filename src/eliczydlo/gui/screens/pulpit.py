@@ -23,26 +23,25 @@ Harmonogramie istnieje" od „ostatni pull się udał" (`StanAutomatu` w
 `uslugi/harmonogram.py`) — `pokaz_dane` przepisuje go bez skracania,
 więc to rozróżnienie NIE ginie na tym ekranie.
 
-**Stan 1 (Ładowanie) i stan 5 (Błąd odczytu) — dopisane tutaj.** Przed
-tą zmianą świeżo zbudowany `EkranPulpit` startował z pustymi etykietami
+**Stan 1 (Ładowanie) i stan 5 (Błąd odczytu).** Bez nich świeżo
+zbudowany `EkranPulpit` startowałby z pustymi etykietami
 i pustymi listami, a błąd zlecenia (`OknoGlowne._blad`) w ogóle nie
-dotykał tego widgetu — więc "jeszcze się ładuje", "nie udało się
-policzyć" i "sprawdzone, zero zaległości" wyglądały identycznie: pusto.
-`__init__` ustawia teraz jawne „Ładowanie…", a `pokaz_blad` (wołane z
+dotykałby tego widgetu — więc "jeszcze się ładuje", "nie udało się
+policzyć" i "sprawdzone, zero zaległości" wyglądałyby identycznie: pusto.
+`__init__` ustawia więc jawne „Ładowanie…", a `pokaz_blad` (wołane z
 `OknoGlowne._blad`) ustawia jawne „NIE WIADOMO" odróżnialne od zdań
 „Brak …" pisanych przez `pokaz_dane` dla stanu 3 (pusty pierwotny).
 
-## Układ z makiety `01-pulpit.png` — co weszło, a co nie
+## Układ — czego tu świadomie nie ma
 
-Przebudowa wizualna
-dołożyła układ, którego ten ekran nie miał: pasek procesu rozliczenia,
+Ekran ma pasek procesu rozliczenia,
 karty zamiast gołych list, kafelki podsumowania i stopkę z metryczką
-danych. NIE dołożyła ani jednej liczby, której nie zwraca
-`dane_pulpitu`. Trzy elementy makiety zostały więc świadomie
-pominięte albo zbudowane inaczej, niż są narysowane:
+danych — i ani jednej liczby, której nie zwraca
+`dane_pulpitu`. Trzy elementy zostały więc świadomie
+pominięte albo zbudowane inaczej, niż podpowiada odruch:
 
-1. **Stany siedmiu kroków procesu.** Makieta maluje każdy krok jako
-   „Zakończono"/„Wymaga uwagi"/„Oczekuje"/„Zablokowane".
+1. **Stany siedmiu kroków procesu.** Krok mógłby mieć stan
+   „Zakończono"/„Wymaga uwagi"/„Oczekuje"/„Zablokowane", ale
    `DanePulpitu` NIE zawiera stanu żadnego kroku — sprawdzone w
    `uslugi/pulpit.py`: pole po polu są tam remanent, miesiące księgi,
    terminy, luki, blokady i ostrzeżenie o automacie, i nic poza tym.
@@ -52,8 +51,7 @@ pominięte albo zbudowane inaczej, niż są narysowane:
    Wpisanie tam „Oczekuje" byłoby twierdzeniem, że sprawdzono i nic nie
    zastano — czyli dokładnie tą pomyłką, przed którą broni się reszta
    tego pliku. Żeby te stany dało się pokazać naprawdę, policzyć je musi
-   `uslugi.pulpit`; to jest praca poza zakresem przebudowy wizualnej i
-   jest zgłoszona jako brak.
+   `uslugi.pulpit`.
 2. **Tabela „Zobowiązania i deklaracje" z kolumnami Kwota, Status
    złożenia i Status płatności.** `terminarz.model.Termin` ma trzy pola:
    `data`, `opis`, `data_ustawowa`. Kwoty ani statusu nie ma tam skąd
@@ -68,11 +66,10 @@ pominięte albo zbudowane inaczej, niż są narysowane:
 
 ## Skąd biorą się kwoty na kafelkach — i dlaczego NIE są sumą roku
 
-Makieta rysuje cztery kafelki z kwotami rocznymi (Przychody, Koszty,
-Dochód, Do zapłaty). Pierwsza wersja tej przebudowy próbowała podać
-dwie z nich jako sumę pól `przychod`/`koszty` po miesiącach — i słusznie
-poległa na `test_architektura.py::test_regula_3_gui_nie_importuje_decimal_ani_stawek_podatkowych`.
-Reguła 3 planu mówi wprost: `gui/**` nie importuje `decimal`, bo GUI
+Kafelki z kwotami rocznymi (Przychody, Koszty) jako suma pól
+`przychod`/`koszty` po miesiącach nie przeszłyby
+`test_architektura.py::test_regula_3_gui_nie_importuje_decimal_ani_stawek_podatkowych`.
+Reguła 3 architektury mówi wprost: `gui/**` nie importuje `decimal`, bo GUI
 podaje i odbiera gotowe struktury, a nie liczy samo. Suma dziesięciu
 `Decimal`-i jest liczeniem — nawet jeśli składniki są już policzone, to
 wynik jest NOWĄ wielkością, której nie ma w `DanePulpitu` i za którą nie
@@ -129,7 +126,7 @@ from eliczydlo.uslugi.pulpit import DanePulpitu
 #: `EkranPulpit` z TEGO pliku, więc import w drugą stronę zamknąłby cykl.
 _KSIEGI_HANDLOWE = "ksiegi_handlowe"
 
-#: Siedem kroków rozliczenia miesiąca z makiety — i zarazem siedem
+#: Siedem kroków rozliczenia miesiąca — i zarazem siedem
 #: EKRANÓW, które program już ma. To nie jest zbieg okoliczności ani
 #: dobrany przykład: `okno_glowne._GRUPY` ma dokładnie te klucze, a
 #: `OknoGlowne` wiąże je z paskiem bocznym, więc kliknięcie kroku
@@ -144,12 +141,9 @@ KROKI: tuple[tuple[int, str, str, str], ...] = (
     (4, "wyliczenia", "Wyliczenia", "wyliczenia"),
     (5, "wysylki", "Wysyłki", "wysylki"),
     (6, "platnosci", "Płatności", "platnosci"),
-    #: wcześniej stał tu klucz `zamkniecia`, czyli zakładka
-    # `Księgowość > Zamknięcia` — ekranu kroku 7 z makiety `32` po prostu
-    # nie było, więc chevron prowadził do najbliższego, co program miał.
-    # Teraz krok ma własny ekran,
-    # a tamta zakładka zostaje tym, czym jest: katalogiem historii
-    # zamknięć całego roku, nie bramą jednego miesiąca.
+    # Krok 7 ma własny ekran; zakładka `Księgowość > Zamknięcia`
+    # jest katalogiem historii zamknięć całego roku, nie bramą jednego
+    # miesiąca.
     (7, "zamkniecie_krok7", "Zamknięcie", "zamkniecie"),
 )
 
@@ -223,7 +217,7 @@ class KrokProcesu(QWidget):
 
 
 class KafelekPodsumowania(Karta):
-    """Kafelek KPI z makiety: ikona, etykieta, wielka liczba, opcjonalny
+    """Kafelek KPI: ikona, etykieta, wielka liczba, opcjonalny
     pasek postępu i podpis.
 
     Liczba, której program NIE ZNA, jest pisana jako „NIE WIADOMO"
@@ -419,7 +413,7 @@ class EkranPulpit(QWidget):
         kolumna.addLayout(self._rzad_kafelkow())
         kolumna.addStretch(1)
 
-        # Cały Pulpit w obszarze przewijania: makieta mieści się w oknie
+        # Cały Pulpit w obszarze przewijania: układ mieści się w oknie
         # o wysokości 1024 px, program musi działać także na 768 px. Bez
         # tego kafelki i stopka po prostu wypadałyby poza dolną krawędź.
         przewijanie = QScrollArea()
@@ -427,8 +421,8 @@ class EkranPulpit(QWidget):
         przewijanie.setWidgetResizable(True)
         przewijanie.setFrameShape(QScrollArea.Shape.NoFrame)
 
-        # Stan 3 (pusta baza pierwotna, makieta `ekran-00-pulpit--stan-3-
-        # pusty.png`) — zastępuje CAŁĄ treść jednym wyjaśnieniem zamiast
+        # Stan 3 (pusta baza pierwotna) — zastępuje CAŁĄ treść jednym
+        # wyjaśnieniem zamiast
         # siedmiu kart z samymi „Brak …”. `pokaz_dane` przełącza indeks
         # stosu WYŁĄCZNIE wtedy, gdy baza jest naprawdę pusta (bez
         # remanentu, bez ani jednego miesiąca, bez terminów) — karty pod
@@ -437,9 +431,9 @@ class EkranPulpit(QWidget):
         # nie znikają, tylko chwilowo nie są na wierzchu.
         # Nagłówek KRÓTKI (styl `pusty-stan-naglowek` jest duży i
         # pogrubiony — myślany na jedno zdanie, nie na akapit), dłuższe
-        # wyjaśnienie idzie do `opis` (mniejsza czcionka). 
-        #: dwuzdaniowy tekst wciśnięty wprost w `naglowek` zawijał
-        # się na osiem linii pogrubionego tekstu — ta sama naprawa co
+        # wyjaśnienie idzie do `opis` (mniejsza czcionka):
+        # dwuzdaniowy tekst wciśnięty wprost w `naglowek` zawijałby
+        # się na osiem linii pogrubionego tekstu — tak samo jak w
         # `faktury_zakup.py::_ustaw_siec_niedostepna`.
         self._pusty_stan = PustyStan(
             STAN_INFORMACJA,
@@ -459,13 +453,11 @@ class EkranPulpit(QWidget):
         self._stos_tresci.addWidget(przewijanie)
         self._stos_tresci.addWidget(self._pusty_stan)
 
-        # tytuł ekranu musi zostać
-        # WIDOCZNY nawet w stanie 3 (pusta baza) — makieta ekran-00
-        # stan-3 zachowuje go nad ilustracją. Wcześniej `_naglowek_rok`
-        # siedział W `kolumna` (wewnątrz `tresc`, strony 0 `_stos_
-        # tresci`), więc znikał razem z całą normalną treścią, gdy
-        # `pokaz_dane` przełączała stos na stronę 1 (`_pusty_stan`) —
-        # jedyny z 28 ekranów, gdzie tytuł tracił widoczność. Owijka z
+        # Tytuł ekranu musi zostać
+        # WIDOCZNY nawet w stanie 3 (pusta baza), nad ilustracją. Gdyby
+        # `_naglowek_rok` siedział W `kolumna` (wewnątrz `tresc`, strony 0
+        # `_stos_tresci`), znikałby razem z całą normalną treścią, gdy
+        # `pokaz_dane` przełącza stos na stronę 1 (`_pusty_stan`). Owijka z
         # własnymi marginesami (ODSTEP_XL, bez dolnego — odstęp do
         # treści dają marginesy/`setSpacing` NIŻEJ) trzyma tytuł POZA
         # `_stos_tresci`, jako STAŁY nagłówek nad obiema stronami.

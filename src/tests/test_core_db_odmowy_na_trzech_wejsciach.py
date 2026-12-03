@@ -2,8 +2,7 @@
 trzech PRAWDZIWYCH wejściach programu — CLI, `gui/watek_bazy.py` i ścieżka
 `ksef pull` — nie na `core/db.py` wprost.
 
-Audyt znalazł, że oba
-wyjątki są poprawnie okablowane we WSZYSTKICH trzech miejscach (sprawdzone
+Oba wyjątki są poprawnie okablowane we WSZYSTKICH trzech miejscach (sprawdzone
 czytaniem kodu), ale nic nigdy nie doprowadziło ich do faktycznego rzutu —
 `grep -rln` na obie nazwy w `src/tests/*.py` nie zwracał nic. Test na samym
 `core/db.py` dowiódłby tylko, że funkcja działa, nie że ktokolwiek jej

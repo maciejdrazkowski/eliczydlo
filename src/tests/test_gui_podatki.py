@@ -1,4 +1,4 @@
-"""Ekran Podatki (wiersz 7). Test
+"""Ekran Podatki. Test
 antyregresyjny GUI kontra CLI/domena. Kryterium:
 "Zaliczka policzona i pokazana w oknie zgadza się co do grosza
 z wynikiem tego samego polecenia w wierszu poleceń, dla tych samych
@@ -147,8 +147,8 @@ def test_brak_danych_konfiguracyjnych_dla_pit36l_pokazuje_komunikat_a_nie_wywala
     początkowy, więc `pit36l_roczny.wylicz` podnosi `RokNiekompletnyError`
     (wyjątek domenowy z komunikatem pod odbiorcę). Ekran musi to pokazać
     w oknie komunikatu i wrócić do stanu używalnego (przycisk odblokowany),
-    NIE wywalić się nieobsłużonym wyjątkiem (zakres zadania: "Blokady
-    konfiguracyjne muszą być czytelne, nie wywalać aplikacji")."""
+    NIE wywalić się nieobsłużonym wyjątkiem (blokady konfiguracyjne mają
+    być czytelne, nie wywalać aplikacji)."""
     cfg, watek = watek_gotowy
     stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
     ekran = EkranPodatki(cfg, watek, stan)

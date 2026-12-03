@@ -707,10 +707,10 @@ def zbadz_skladnik(
     )
 
 
-# --- widok (wiersz 6: "Ewidencja: nazwa,
-# data przyjęcia, wartość początkowa, KŚT, metoda i stawka amortyzacji,
-# dotychczasowe odpisy, wartość netto. [...] Plan odpisów i informacja,
-# które odpisy trafiły już do księgi.") — funkcje czysto odczytowe, ten
+# --- widok (ewidencja: nazwa, data przyjęcia, wartość początkowa, KŚT,
+# metoda i stawka amortyzacji, dotychczasowe odpisy, wartość netto; plan
+# odpisów i informacja, które odpisy trafiły już do księgi) — funkcje
+# czysto odczytowe, ten
 # sam wzorzec co `kpir.widok` i `faktury.widok`: GUI odbiera gotowe
 # struktury z gotowym `Decimal`, nigdy nie liczy netto ani odpisu samo
 # ---
@@ -815,8 +815,7 @@ class PozycjaPlanuOdpisow:
     kwota: Decimal
     #: `True`, gdy ten miesiąc ma już odpowiadający wpis w
     #: `odpis_amortyzacyjny` (a więc i w KPIR) — `False` dla rat dopiero
-    #: zaplanowanych (wiersz 6: "informacja, które odpisy
-    #: trafiły już do księgi").
+    #: zaplanowanych.
     zaksiegowany: bool
     kpir_wpis_id: int | None
 
@@ -892,7 +891,7 @@ def plan_odpisow(conn: sqlite3.Connection, srodek_trwaly_id: int) -> tuple[Pozyc
     return tuple(pozycje)
 
 
-# --- karta składnika majątku (kartoteka, ekran 19 kontraktu) ---
+# --- karta składnika majątku (kartoteka środków trwałych) ---
 #
 # `WierszSrodkaTrwalego` opisuje składnik od strony AMORTYZACJI i to mu
 # wystarcza w dziale Księgowość. Kartoteka pyta o co innego: pod jakim
@@ -919,7 +918,7 @@ class KartaSkladnikaMajatku:
     formatować samo. Struktury o kwotach w `Decimal` (np.
     `WierszSrodkaTrwalego`) służą działowi Księgowość, nie kartotece.
 
-    TRZY POLA ODBIEGAJĄ OD KONTRAKTU EKRANU i jest to świadome:
+    TRZY POLA MAJĄ TYPY INNE, NIŻ PODPOWIADA EKRAN, i jest to świadome:
 
     * `numer_inwentarzowy` jest `str | None`, a nie `str`. Składniki
       przyjęte przed migracją 0026 numeru nie mają, bo nikt go nie
@@ -947,8 +946,8 @@ class KartaSkladnikaMajatku:
     okres_amortyzacji_rat: int
     odpis_miesieczny_tekst: str
     #: 'RRRR-MM' — kartoteka operuje miesiącami, bo miesiącami operuje
-    #: art. 22h ust. 1 pkt 1 ustawy o PIT. Makieta pokazuje w tym miejscu
-    #: dzień; dnia rozpoczęcia amortyzacji program nie zna i nie zgaduje.
+    #: art. 22h ust. 1 pkt 1 ustawy o PIT. Dnia rozpoczęcia amortyzacji
+    #: program nie zna i nie zgaduje.
     miesiac_pierwszego_odpisu: str
     miesiac_ostatniego_odpisu: str | None
     dokument_przyjecia: str | None

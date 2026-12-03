@@ -183,7 +183,7 @@ def test_ekran_ma_dokladnie_jeden_przycisk_glowny(qtbot, watek_gotowy, pomost_za
 def test_stan3_brak_remanentu_poczatkowego_nazywa_skutek_dla_zamkniecia(
     qtbot, watek_gotowy, pomost_zadan
 ):
-    """Stan 3 kontraktu, wariant pierwszy: bez remanentu początkowego rok
+    """Stan 3 ekranu, wariant pierwszy: bez remanentu początkowego rok
     nie da się zamknąć, więc ekran mówi to wprost, zamiast pokazać pustą
     tabelę.
 
@@ -254,7 +254,7 @@ def test_stan3_brak_remanentu_koncowego_gdy_poczatkowy_jest(
 def test_stan5_blad_po_udanym_pokazie_nie_zostawia_widoku_sprzed_bledu(
     qtbot, tmp_path, pomost_zadan, monkeypatch, zapadka_okien_bledu
 ):
-    """Stan 5 kontraktu: po nieudanym DRUGIM „Pokaż" kafle i wiersze z
+    """Stan 5 ekranu: po nieudanym DRUGIM „Pokaż" kafle i wiersze z
     pierwszego, udanego biegu nie mogą zostać na ekranie — właściciel nie
     ma jak poznać, że „45000,00 zł" jest sprzed błędu.
 
@@ -380,7 +380,7 @@ def test_stan8_rok_zamkniety_gasi_oba_przyciski_a_tabela_zostaje_czytelna(
 def test_wybor_wiersza_laduje_pozycje_remanentu_do_panelu(
     qtbot, tmp_path, pomost_zadan
 ):
-    """Panel prawy z makiety `12` — sekcja „Informacje" i tabela „Pozycje
+    """Panel prawy — sekcja „Informacje" i tabela „Pozycje
     remanentu", ładowana OSOBNYM zleceniem (`remanenty_pozycje`).
 
     MUTACJA-DOWOD: usunięcie `self._kontekst.wyslij(... _POL_
@@ -426,7 +426,7 @@ def test_wybor_wiersza_laduje_pozycje_remanentu_do_panelu(
 
 
 def test_eksportuj_tworzy_plik(qtbot, tmp_path, pomost_zadan):
-    """Przycisk `Eksportuj` z makiety `12`. Nic nie mutuje w bazie —
+    """Przycisk `Eksportuj`. Nic nie mutuje w bazie —
     dowodem jest istnienie PLIKU, nie wpis w dzienniku.
 
     MUTACJA-DOWOD: podmiana `polecenia.eksportuj_remanenty` na

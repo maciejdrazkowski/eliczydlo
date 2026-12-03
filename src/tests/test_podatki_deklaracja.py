@@ -469,7 +469,7 @@ def test_wydruk_nie_udaje_ze_miesiac_przed_startem_mial_zerowy_dochod(
 
 
 def test_odmawia_gdy_forma_zmienia_sie_w_srodku_przebiegu(conn: sqlite3.Connection):
-    """ZNALEZISKO /: forma wyżej jest rozstrzygana WYŁĄCZNIE na
+    """Forma wyżej jest rozstrzygana WYŁĄCZNIE na
     `miesiac_docelowy` — samą tą kontrolą nie wykryto by, że forma
     zmieniła się GDZIEŚ W ŚRODKU przebiegu, nie na jego końcu. Tu:
     profil 'skala' styczeń–luty, `zaplanuj_zmiane` na 'liniowy' od marca

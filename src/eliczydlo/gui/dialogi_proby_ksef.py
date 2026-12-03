@@ -44,7 +44,7 @@ bo dla warstwy domenowej brak łącza i odpowiedź niejednoznaczna znaczą
 dokładnie to samo: „nadal nie wiem", nigdy „nie doszła". Gałąź na
 `httpx.TransportError` w `_blad` byłaby tu więc martwym kodem. Ekran
 odróżnia oba przypadki po polu `WynikRozstrzygniecia.usluga_nieosiagalna`,
-dołożonym w tej paczce właśnie po to — nie po szukaniu nazw klas
+istniejącym właśnie po to — nie po szukaniu nazw klas
 wyjątków w wolnym tekście `powod`.
 
 Dwa przypadki, dwa różne następne kroki dla właściciela: „poczekaj, aż
@@ -64,7 +64,7 @@ PULL, a osobny „Odśwież" niesie gest „spróbuj ponownie". Tutaj ten sam
 przycisk JEST gestem ponowienia, a samo zapytanie to odczyt bez skutków
 ubocznych (niczego nie zapisuje — patrz `_nierozstrzygniete`). Zgaszenie
 go zabrałoby właścicielowi lekarstwo, nie chroniąc go przed niczym.
-Kontraktowe „wyszarza się to, co wymaga sieci" celuje w akcje, które
+Zasada „wyszarza się to, co wymaga sieci" celuje w akcje, które
 bez sieci zawiodą albo staną się niebezpieczne; ponowienie nieszkodliwego
 odczytu nie jest ani jednym, ani drugim.
 
@@ -190,8 +190,8 @@ class ZapiszStanRecznieDialog(QDialog):
 
     def _sprobuj_zatwierdzic(self) -> None:
         """Waliduje PRZED zamknięciem dialogu — puste uzasadnienie albo
-        brak numeru KSeF przy "doszła" to odmowa zapisu (zakres zadania
-        punkt 3), okno zostaje otwarte, żeby dało się poprawić."""
+        brak numeru KSeF przy "doszła" to odmowa zapisu, okno zostaje
+        otwarte, żeby dało się poprawić."""
         if not self._radio_doszla.isChecked() and not self._radio_nie_doszla.isChecked():
             QMessageBox.warning(
                 self, "Brak wyboru", "Wybierz, czy faktura doszła do KSeF, czy nie."
@@ -227,7 +227,7 @@ class ZapiszStanRecznieDialog(QDialog):
 class PrzerwaneWysylkiDialog(QDialog):
     #: Emitowany po KAŻDYM rozstrzygnięciu, które zamknęło próbę
     #: (doszła/nie doszła) — ekran listy faktur nasłuchuje i odświeża
-    #: się (zakres zadania punkt 4), tak samo jak
+    #: się, tak samo jak
     #: `KreatorFakturyDialog.faktura_wystawiona`.
     rozstrzygnieto = Signal()
 
@@ -500,8 +500,8 @@ class PrzerwaneWysylkiDialog(QDialog):
         elif r.usluga_nieosiagalna:
             # Stan 6 (usługa zewnętrzna niedostępna) — podprzypadek
             # `nierozstrzygniete`, w którym KSeF w ogóle nie odpowiedział.
-            # Zdanie na ekranie ZAMIAST okna: kontrakt każe zostawić dane
-            # lokalne widoczne, a modalne okno przesłoniłoby tabelę
+            # Zdanie na ekranie ZAMIAST okna: dane lokalne zostają
+            # widoczne, a modalne okno przesłoniłoby tabelę
             # otwartych prób — czyli dokładnie to, po co właściciel tu
             # przyszedł, i to, z czego ma przepisać numer faktury do
             # ręcznego rozstrzygnięcia. `rozstrzygnieto` celowo NIE

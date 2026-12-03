@@ -252,7 +252,7 @@ def test_stan_systemu_pozycje_w_ustalonej_kolejnosci(cfg: Konfiguracja, conn: sq
 def test_stan_systemu_pusta_baza_pokazuje_braki_nie_ok(
     cfg: Konfiguracja, conn: sqlite3.Connection
 ):
-    """Świeża baza, nic się jeszcze nie działo — kontrakt, stan pusty:
+    """Świeża baza, nic się jeszcze nie działo — stan pusty:
     nigdy „OK", gdy po prostu nie ma czego sprawdzić."""
     stan = diagnostyka.stan_systemu(
         cfg, conn, teraz=datetime(2026, 8, 28, 12, 0, tzinfo=UTC), pytaj_system=False

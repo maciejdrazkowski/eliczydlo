@@ -1,7 +1,8 @@
-"""Pasek środowiska KSeF — widoczny STALE pod menu (
-planu: "Środowisko widoczne stale w pasku tytułu okna i na kolorowym
+"""Pasek środowiska KSeF — widoczny STALE pod menu.
+
+Środowisko jest widoczne stale w pasku tytułu okna i na kolorowym
 pasku pod menu, produkcja w odmiennym kolorze. Nie ma stanu aplikacji,
-w którym nie widać, gdzie się jest").
+w którym nie widać, gdzie się jest.
 
 Ten widget nie decyduje, jakie jest środowisko — dostaje nazwę
 (`"test"`/`"prod"`) z `gui.stan_aplikacji.StanAplikacji` i tylko ją
@@ -9,29 +10,23 @@ pokazuje. Kolor produkcji jest czerwony (ryzykowne — wysyłka
 nieodwracalna), test zielony — dobór kolorów jest decyzją UI, nie regułą
 księgową.
 
-## Dlaczego ten pasek ZOSTAJE, mimo że makieta go nie rysuje
+## Dlaczego obok plakietki w nagłówku jest jeszcze ten pasek
 
-Makiety nowego GUI zastępują ten pasek małą plakietką „KSeF TEST" w
-prawym górnym rogu. Przebudowa wizualna plakietkę DOKŁADA
-(`powloka.NaglowekAplikacji.pigulka_srodowiska`), ale paska NIE
-zabiera. Trzy powody, w kolejności wagi:
+Nagłówek okna ma małą plakietkę „KSeF TEST" w prawym górnym rogu
+(`powloka.NaglowekAplikacji.pigulka_srodowiska`). Pasek jej nie
+zastępuje i nie jest przez nią zastąpiony. Dwa powody, w kolejności wagi:
 
 1. **Plakietka mówi mniej niż pasek.** Napis „KSeF TEST" nazywa
    środowisko. Pasek nazywa SKUTEK: „żadna wysyłka stąd nie trafia do
    prawdziwego KSeF". To zdanie jest całym powodem, dla którego
-   planu wymaga widocznego środowiska — właściciel ma wiedzieć nie tyle
+   środowisko ma być widoczne — użytkownik ma wiedzieć nie tyle
    „gdzie jestem", ile „co się stanie, jak kliknę Wyślij". Skrócenie do
    dziewięciu znaków kasuje właśnie tę część.
-2. **Plakietka konkuruje, pasek nie.** W pasku górnym makiety stoi obok
+2. **Plakietka konkuruje, pasek nie.** W pasku górnym stoi obok
    siebie sześć elementów; plakietka jest jednym z nich i przegrywa z
    nimi o uwagę. Pasek na całą szerokość nie konkuruje z niczym. Wymóg
    brzmi „nie ma stanu aplikacji, w którym nie widać, gdzie się jest", a
    nie „gdzieś na ekranie jest o tym napisane".
-3. **Same makiety nie są tu zgodne.** `01-pulpit.png` rysuje plakietkę
-   zieloną, `05-rozliczenie-miesiaca.png` i `06-eliczydlo-kpir.png` —
-   bursztynową, przy tym samym środowisku TEST. Element, który na trzech
-   obrazach ma dwa różne kolory, nie był w tych makietach nośnikiem
-   gwarancji; był ozdobą paska górnego.
 
 Plakietka i pasek pokazują więc to samo dwa razy. Ta redundancja jest
 celowa i idzie w stronę BEZPIECZNĄ: dla środowiska produkcyjnego oba
@@ -71,8 +66,7 @@ SRODOWISKO_PROD = "prod"
 #: Świadomie NIE są to warianty `*_WYPELNIENIE`, mimo że nazwa
 #: podpowiadałaby je przy pasku: `SUKCES_WYPELNIENIE` ma z białym napisem
 #: 3,96:1, czyli POD progiem AA. Czytelność tego paska jest ważniejsza od
-#: wierności odcieniowi arkusza makiet — gdyby spadła poniżej progu, ten
-#: moduł miał zostać wyłączony z migracji. Same wartości wstawia arkusz;
+#: jednolitości odcieni. Same wartości wstawia arkusz `styl.qss`;
 #: te dwie stałe zostają jako udokumentowany ślad, że wybór był mierzony.
 _KOLOR_TEST = styl.SUKCES
 _KOLOR_PROD = styl.BLAD
@@ -89,7 +83,7 @@ class PasekSrodowiska(QLabel):
         self.setProperty("rola", "pasek-srodowiska")
         self.setAlignment(self._wyrownanie())
         # Wysokość zawsze niska i stała, niezależnie od tego, ile miejsca
-        # zajmuje ekran POD paskiem (raport wizualny, wada 2: na ekranach
+        # zajmuje ekran POD paskiem (na ekranach
         # o krótkiej treści — np. `screens/niegotowy.py` — pasek bez tej
         # polityki rozciągał się do ~270px, bo `QVBoxLayout` w
         # `okno_glowne.py` oddawał mu wolne miejsce, którego krótki ekran
@@ -97,7 +91,7 @@ class PasekSrodowiska(QLabel):
         # (tekst + padding), więc pasek nigdy nie rośnie ponad potrzebę.
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         # Wysokość PODANA, nie wyliczona z tekstu
-        # (`layout_px.environment_bar_height`). `Fixed` wyżej broniło już
+        # (`styl.WYSOKOSC_PASKA_SRODOWISKA`). `Fixed` wyżej broniło już
         # przed puchnięciem paska na krótkich ekranach, ale zostawiało go
         # przy wysokości wyliczonej z `sizeHint`, czyli zależnej od kroju i
         # skalowania czcionki SYSTEMU. Element, który jest gwarancją

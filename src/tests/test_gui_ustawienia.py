@@ -1,9 +1,6 @@
-"""Testy ekranu „Ustawienia" — pierwsze dla tego pliku
-(`grep EkranUstawienia src/tests/*.py` dawał zero trafień przed
-napisaniem tego pliku, sprawdzone wprost).
+"""Testy ekranu „Ustawienia".
 
-Z dziewięciu stanów kontraktu (
-rozdz. 3) stosują się tu wyłącznie stan 2 (Dane) i stan 9 (brak reguły
+Z dziewięciu stanów ekranu stosują się tu wyłącznie stan 2 (Dane) i stan 9 (brak reguły
 albo konfiguracji — brak modułu stawek dla wybranego roku). Pozostałe
 siedem NIE mają tu zastosowania, i to jest zmierzone, nie założone:
 

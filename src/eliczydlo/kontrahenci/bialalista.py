@@ -1,5 +1,4 @@
-"""Biała lista podatników VAT (`wl-api.mf.gov.pl`) —,
- zadanie
+"""Biała lista podatników VAT (`wl-api.mf.gov.pl`).
 
 API jest otwarte, bez uwierzytelnienia (zweryfikowane realnym
 zapytaniem — patrz testy tego modułu).

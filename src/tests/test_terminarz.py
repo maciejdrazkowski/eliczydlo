@@ -65,7 +65,7 @@ def test_przesun_na_dzien_roboczy_dzien_roboczy_bez_zmiany():
 
 
 def test_przesun_na_dzien_roboczy_niedziela_wrzesien_2026_obowiazkowy_przypadek():
-    # Kryterium obowiązkowe z zadania: termin 20.09.2026 (niedziela)
+    # Przypadek obowiązkowy: termin 20.09.2026 (niedziela)
     # wypada faktycznie 21.09.2026 (poniedziałek, nie jest świętem).
     assert przesun_na_dzien_roboczy(date(2026, 9, 20)) == date(2026, 9, 21)
 

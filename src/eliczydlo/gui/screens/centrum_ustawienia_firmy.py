@@ -12,24 +12,17 @@ tego: waliduje datę obowiązywania przeciw zamkniętym miesiącom, zostawia
 wklejenia (`WynikZapisu.do_recznego_wklejenia`). Ten ekran pokazuje ten
 tekst wprost — nigdy nie udaje, że plik został zapisany.
 
-Pola bez odpowiednika w `config.toml` z makiety `24` (forma prawna, KRS,
-CIT, numeracja dokumentów, powiadomienia, domyślne rachunki) NIE są tu
-budowane.
+Ekran pokazuje osiem pól z `config.toml`, które trafiają do faktur i
+deklaracji: dane rejestrowe (nazwa, NIP, REGON, adres), status VAT, kod
+urzędu skarbowego, e-mail i PKD. Formy prawnej nie zmienia się tutaj.
 
-## Zdanie o zakresie zależy od formy prawnej 
+## Zdanie o zakresie zależy od formy prawnej
 
-Wcześniej stało tu i na ekranie, że pola z makiety „nie dotyczą tej
-firmy (JDG na PIT-36L)". Po to zdanie jest prawdziwe DLA PODMIOTU JDG
-i fałszywe dla spółki: spółka ma formę prawną, ma KRS i płaci CIT —
-makieta `24` opisuje właśnie ją. Macierz („uwaga wtórna")
-mówi wprost, że zdanie ma zostać UZALEŻNIONE od formy prawnej, a nie
-skasowane — bo dla JDG dalej jest prawdą i dalej tłumaczy, czemu tych
-pól nie widać.
-
-Dla spółki zdanie mówi więc co innego: pola brakuje nie dlatego, że jej
-nie dotyczą, tylko dlatego, że `config.toml` nie ma jeszcze na nie
-miejsca. To jest brak programu, nie właściwość podmiotu, i tak ma być
-nazwany."""
+Zdanie pod nagłówkiem mówi, które pola są pokazane i dlaczego innych
+nie ma. Jednoosobowa działalność nie ma KRS ani kapitału zakładowego.
+Spółka je ma, ale trzyma w sekcji `[spolka]` w `config.toml`, której
+ten ekran nie zapisuje — to brak programu, nie właściwość podmiotu, i
+tak jest nazwany."""
 
 from __future__ import annotations
 
@@ -60,7 +53,7 @@ _POL_DANE = "centrum_ustawienia_firmy_dane"
 _POL_ZAPISZ = "centrum_ustawienia_firmy_zapisz"
 
 #: (etykieta, klucz `config.toml` w notacji "sekcja.pole", pole `DaneFirmy`)
-#: — kolejność jak w kontrakcie, sekcja „Dane rejestrowe" + „Adresy".
+#: — najpierw dane rejestrowe i adres, potem pola podatkowe.
 _POLA: tuple[tuple[str, str, str], ...] = (
     ("Nazwa firmy", "firma.nazwa", "nazwa"),
     ("NIP", "firma.nip", "nip"),
@@ -74,7 +67,7 @@ _POLA: tuple[tuple[str, str, str], ...] = (
 
 _BRAK_W_CONFIG = "Nie ustawiono w config.toml"
 
-# Zdanie o zakresie pól — po jednym na formę prawną ( 
+#: Zdanie o zakresie pól — po jednym na formę prawną.
 #: Słownik, a nie `if`, i po `forma_prawna`, a nie po
 #: `rodzaj_ksiegi`: mowa o KRS i CIT, czyli o cechach formy prawnej
 #: podmiotu, nie o tym, jaką księgę prowadzi. Brakująca forma prawna ma
@@ -82,26 +75,25 @@ _BRAK_W_CONFIG = "Nie ustawiono w config.toml"
 #: trafił — to ta sama zasada, co odmowa `Konfiguracja.forma_prawna`.
 _ZAKRES_POL: dict[str, str] = {
     "jdg": (
-        "Pokazane są wyłącznie pola mające dziś odpowiednik w config.toml — "
-        "forma prawna, KRS, numeracja dokumentów i powiadomienia z makiety "
-        "nie dotyczą tej firmy (JDG na PIT-36L)."
+        "Pokazane są pola z config.toml, które trafiają do faktur i deklaracji: "
+        "dane rejestrowe, status VAT, kod urzędu skarbowego, e-mail i PKD. "
+        "Jednoosobowa działalność nie ma KRS ani kapitału zakładowego, "
+        "a formy prawnej nie zmienia się na tym ekranie."
     ),
     "sp_zoo": (
-        "Pokazane są wyłącznie pola, które ten ekran umie dziś zapisać. "
-        "Spółki DOTYCZĄ też KRS, kapitał zakładowy i organ zatwierdzający — "
-        "te siedzą w sekcji [spolka] w config.toml i zmienia się je tam "
-        "ręcznie. Numeracja dokumentów i powiadomienia z makiety nie mają "
-        "odpowiednika w config.toml w ogóle."
+        "Pokazane są pola z config.toml, które ten ekran umie zapisać: "
+        "dane rejestrowe, status VAT, kod urzędu skarbowego, e-mail i PKD. "
+        "KRS, kapitał zakładowy i organ zatwierdzający spółki są w sekcji "
+        "[spolka] w config.toml i zmienia się je tam ręcznie."
     ),
 }
 
 
 class _PotwierdzZapisDialog(QDialog):
     """Ostrzeżenie widoczne cały czas + lista zmian z datą obowiązywania
-    + przycisk nazwany czynnością + domyślny fokus na „Anuluj" (kontrakt,
-    „Akcje": „TAK — zmiana danych rejestrowych zmienia treść przyszłych
-    faktur i deklaracji; potwierdzenie ma wymieniać pola i datę
-    obowiązywania")."""
+    + przycisk nazwany czynnością + domyślny fokus na „Anuluj": zmiana
+    danych rejestrowych zmienia treść przyszłych faktur i deklaracji,
+    więc potwierdzenie wymienia pola i datę obowiązywania."""
 
     def __init__(
         self, zmiany: tuple[ZmianaUstawienia, ...], obowiazuje_od: str, parent=None
@@ -249,7 +241,7 @@ class EkranCentrumUstawieniaFirmy(QWidget):
         uklad_tresci.addWidget(karta)
         uklad_tresci.addStretch()
 
-        # Dług (pomiar fundamentu, `styl.arkusz` nałożony): osiem
+        # Wysokość (pomiar z nałożonym `styl.arkusz`): osiem
         # pól formularza + pasek akcji, z QSS, dają `minimumSizeHint`
         # wysokości > 681 px (budżet stosu ekranów przy oknie 820 px) —
         # ten sam powód i to samo lekarstwo co `screens/kontrahenci.py`:
@@ -382,7 +374,7 @@ class EkranCentrumUstawieniaFirmy(QWidget):
         dialog = _PotwierdzZapisDialog(zmiany, obowiazuje_od, parent=self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
-        # TAK — kontrakt, „Akcje": zmiana danych rejestrowych zmienia
+        # Potwierdzone: zmiana danych rejestrowych zmienia
         # treść przyszłych faktur i deklaracji.
         self._ustaw_zajety(True)
         self._kontekst.wyslij(

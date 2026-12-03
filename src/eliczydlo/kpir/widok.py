@@ -120,17 +120,15 @@ def miesiace_dostepne(conn: sqlite3.Connection, rok: int) -> tuple[str, ...]:
 
 @dataclass(frozen=True)
 class WierszRemanentu:
-    """Jeden remanent roku — wiersz tabeli ekranu-katalogu Remanentów
-    (,
-    „Model widoku"). Ograniczony do tego, co schemat NAPRAWDĘ trzyma —
-    kontrakt wymienia wprost trzy rzeczy, których ten typ NIE MA i mieć
-    nie może, dopóki schemat się nie zmieni:
+    """Jeden remanent roku — wiersz tabeli ekranu-katalogu Remanentów.
+    Ograniczony do tego, co schemat NAPRAWDĘ trzyma — trzech rzeczy
+    ten typ NIE MA i mieć nie może, dopóki schemat się nie zmieni:
 
     * **kolumny `Status` (Szkic / Zamknięty) nie ma** — tabela `remanent`
       (migracja `0003`) nie ma kolumny statusu, a remanent powstaje
       JEDNYM zapisem razem z wpisem KPiR, więc stanu pośredniego program
-      w ogóle nie zna. Ostrzeżenie „Szkic nie wpływa jeszcze na KPiR" z
-      makiety `12` opisuje mechanizm, którego nie ma.
+      w ogóle nie zna. Ostrzeżenie „Szkic nie wpływa jeszcze na KPiR"
+      opisywałoby mechanizm, którego nie ma.
     * **typu „Okresowy" nie ma** — `CHECK (typ IN ('poczatkowy',
       'koncowy'))` tej samej migracji odrzuci taki wiersz, więc `typ`
       przyjmuje dokładnie dwie wartości.
@@ -138,14 +136,11 @@ class WierszRemanentu:
       remanentowa (art. 24 ust. 2 ustawy o PIT, `podatki.pit36l_roczny.
       DaneRoczneP36L.korekta_remanentowa`) jest wielkością ROCZNĄ,
       liczącą oba remanenty roku RAZEM. Przypisanie jej pojedynczemu
-      remanentowi (makieta pokazuje `-45 000,00 zł` przy początkowym)
-      byłoby wartością zastępczą, czyli dokładnie tym, czego zabrania
+      remanentowi byłoby wartością zastępczą, czyli dokładnie tym, czego zabrania
       zasada programu.
 
     `liczba_pozycji` jest za to liczbą PRAWDZIWĄ, nie oszacowaniem:
-    `COUNT(*)` z tabeli `pozycja_remanentu` (migracja `0032`, zadanie
-    ). Przed tą migracją była to czwarta pozycja powyższej listy —
-    dziś nie jest."""
+    `COUNT(*)` z tabeli `pozycja_remanentu` (migracja `0032`)."""
 
     id: int
     rok: int

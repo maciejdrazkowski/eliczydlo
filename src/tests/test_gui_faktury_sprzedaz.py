@@ -608,7 +608,7 @@ def test_stop_9a_pokazuje_modal_i_ponowienie_z_potwierdzeniem_zapisuje_dziennik(
     monkeypatch.setattr(
         kreator_modul.PotwierdzenieWysylkiDialog, "exec", lambda self: QDialog.DialogCode.Accepted
     )
-    # Audyt punkt 5 (miękki): dawna wersja mockowała WYŁĄCZNIE
+    # Dawna wersja mockowała WYŁĄCZNIE
     # `.exec`, więc „pokazuje modal” było dowodzone pośrednio — przez
     # to, że baza pokazuje `potwierdzono_9a=1` na końcu, co jest
     # SKUTKIEM ścieżki-akceptacji, nie dowodem, że modal w ogóle
@@ -1050,7 +1050,7 @@ def test_awaria_bialej_listy_nie_blokuje_wystawienia(
 
 
 def test_ekran_jest_zajety_w_trakcie_odswiezania(qtbot, watek_gotowy, pomost_zadan):
-    """Luka z kontraktu `35`: ekran nie miał stanu zajętości, więc w
+    """Bez stanu zajętości ekranu w
     trakcie odczytu przyciski zostawały klikalne, a tabela wyglądała jak
     zaktualizowana — stan 1 był nieodróżnialny od stanu 2 sprzed
     odświeżenia. `odswiez` zleca DWA zadania, więc zajętość ma zejść
