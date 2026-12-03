@@ -3,10 +3,10 @@ kontrahenci.liczniki_bialej_listy` i `.wiersze_kontrahentow`) — obie
 czytają wyłącznie `weryfikacja_rachunku` / `faktura_zakupu` /
 `kontrahenci_cache`, nic nie mutują.
 
-Trzy punkty audytu, którym te testy dają dowód:
-1. `historia_weryfikacji_rachunku` istnieje już od dawna (kontrakt
-   ekranu 20) — tu nie jest testowana ponownie.
-2. `liczniki_bialej_listy` — sygnatura pinowana w 
+Trzy rzeczy, którym te testy dają dowód:
+1. `historia_weryfikacji_rachunku` ma własne testy — tu nie jest
+   testowana ponownie.
+2. `liczniki_bialej_listy` — sygnatura
    (`(conn, *, okres) -> tuple[int, int, int]`), trzy kubełki
    `sprawdzone / ostrzeżenie / niesprawdzone`.
 3. `wiersze_kontrahentow` — nowa funkcja zbiorcza, „brak wiedzy" dla

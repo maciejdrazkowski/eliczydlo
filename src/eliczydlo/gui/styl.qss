@@ -91,9 +91,9 @@ QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QDateEdit {
 
    Dwie różne wartości, bo to dwie różne szerokości: szewron listy
    rozwijanej ma {ODSTEP_XL}px, strzałki krokowe {ODSTEP_L}px. Jedna
-   wspólna wartość {ODSTEP_XL} stała tu do 30.08.2026 wieczorem i
-   kosztowała `QSpinBox` roku 8 px minimalnej szerokości, których pasek
-   górny nie miał (pomiar: pasek 1189 px przy celu 1180). */
+   wspólna wartość {ODSTEP_XL} kosztowałaby `QSpinBox` roku 8 px
+   minimalnej szerokości, których pasek górny nie ma (pasek 1189 px
+   przy celu 1180). */
 
 QComboBox, QDateEdit {
     padding-right: {ODSTEP_XL}px;
@@ -341,12 +341,9 @@ QLabel[rola="tytul-ekranu"] {
 /* Szara linia pod tytułem ekranu — zdanie, które mówi, CO ten ekran
    obejmuje („Remanenty — spisy z natury na otwarcie i zamknięcie roku").
 
-   Usunięta rano 30.08.2026 jako rola martwa i przywrócona tego samego
-   dnia: martwa była tylko w arkuszu, bo ekrany nosiły te podtytuły w
-   zwykłych etykietach bez roli. Kolejność bywa więc odwrotna, niż
-   sugeruje audyt „rola bez ustawienia w kodzie" — czasem to KOD nie
-   dorósł jeszcze do arkusza, a nie arkusz do kodu. Nadaje ją
-   `powloka.podtytul_ekranu`.
+   Rola wygląda na martwą, gdy ekrany noszą podtytuły w zwykłych
+   etykietach bez roli; wtedy to KOD nie dorósł jeszcze do arkusza, a nie
+   arkusz do kodu. Nadaje ją `powloka.podtytul_ekranu`.
 
    Stopień BAZOWY, nie drobny: podtytuł jest zdaniem do przeczytania,
    a nie metryczką pod nim. Kolor drugorzędny odsuwa go od tytułu, żeby
@@ -625,7 +622,7 @@ QWidget[rola="pigulka"][stan="informacja"] { background-color: {AKCENT_TLO}; }
 QLabel[rola="pigulka-tekst"][stan="informacja"] { color: {AKCENT_MOCNY}; }
 
 /* =====================================================================
-   Komponenty wspólne (30.08.2026)
+   Komponenty wspólne
 
    Banner, panel szczegółów, pusty stan, zasłona zajętości i modal
    potwierdzenia. Wszystkie pięć mają w programie po JEDNEJ definicji, i
