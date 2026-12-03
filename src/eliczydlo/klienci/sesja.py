@@ -26,15 +26,28 @@ właśnie podmianę pliku bazy."""
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
+import re
 import sqlite3
+import tempfile
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 from urllib.parse import quote
 
 from eliczydlo.core import db
-from eliczydlo.core.config import Konfiguracja, KonfiguracjaError
+from eliczydlo.core import podmiot as core_podmiot
+from eliczydlo.core.config import (
+    Konfiguracja,
+    KonfiguracjaError,
+    wczytaj_config_serwera_do_odczytu,
+)
 from eliczydlo.core.kontekst import Kontekst, ZrodloPolecenia
+from eliczydlo.core.podmiot import NiezgodnyPodmiotError
 from eliczydlo.core.sekrety import ZRODLO_SYSTEMD
 from eliczydlo.uslugi import podmiot as uslugi_podmiot
 
@@ -277,3 +290,359 @@ def ustaw_proxy_jesli_jest_poswiadczenie(cfg: Konfiguracja) -> str | None:
     if not katalog or not (Path(katalog) / POSWIADCZENIE_PROXY).is_file():
         return None
     return ustaw_proxy_z_poswiadczen()
+
+
+#: Klucze `[zdalny]` configu laptopa. Wszystkie wymagane, bez wartości
+#: domyślnych (reguła 5): brak któregoś to odmowa z jego nazwą.
+KLUCZE_ZDALNY = ("ssh", "host", "polecenie", "katalog_kopii")
+
+#: Pliki kopii podmiotu w `[zdalny] katalog_kopii/<entity_id>/`.
+PLIK_KOPII = "kopia.sqlite3"
+PLIK_CONFIGU_SERWERA = "config-serwera.toml"
+PLIK_METADANYCH = "kopia.meta.json"
+
+_SEGMENT_PODMIOTU = re.compile(r"[A-Za-z0-9_-]{1,64}")
+_SHA256 = re.compile(r"[0-9a-f]{64}")
+
+
+class KopiaDoOdczytuError(RuntimeError):
+    """Kopia ksiąg z serwera nie nadaje się do otwarcia: zła suma, zły
+    nagłówek, schemat inny niż program okna albo uszkodzone pliki obok.
+    Poprzednia kopia na dysku zostaje nietknięta."""
+
+
+@dataclass(frozen=True)
+class UstawieniaZdalne:
+    """Wartości `[zdalny]`: `ssh` (ścieżka do ssh.exe), `host` (alias z
+    `~/.ssh/config`), `polecenie` (polecenie zdalne), `katalog_kopii`."""
+
+    ssh: str
+    host: str
+    polecenie: str
+    katalog_kopii: Path
+
+
+def ustawienia_zdalne(cfg: Konfiguracja) -> UstawieniaZdalne:
+    """Sekcja `[zdalny]` configu laptopa. Brak sekcji, brak klucza albo
+    wartość nie będąca niepustym napisem to odmowa z nazwą klucza.
+    `katalog_kopii` względny jest liczony od katalogu configu, jak
+    ścieżki z `[sciezki]`."""
+    sekcja = cfg.dane_surowe.get("zdalny")
+    if not isinstance(sekcja, dict):
+        raise KonfiguracjaSesjiError(
+            "config.toml nie ma sekcji [zdalny]. Okno pracujące na kopii z "
+            f"serwera wymaga kluczy: {', '.join(KLUCZE_ZDALNY)}."
+        )
+    wartosci: dict[str, str] = {}
+    for klucz in KLUCZE_ZDALNY:
+        if klucz not in sekcja:
+            raise KonfiguracjaSesjiError(
+                f"config.toml nie ma klucza [zdalny] {klucz}. Program nie "
+                "zgaduje, jak połączyć się z serwerem ani gdzie trzymać kopię."
+            )
+        wartosc = sekcja[klucz]
+        if not isinstance(wartosc, str) or not wartosc.strip():
+            raise KonfiguracjaSesjiError(
+                f"config.toml [zdalny] {klucz} = {wartosc!r}: oczekiwany "
+                "niepusty napis w cudzysłowie."
+            )
+        wartosci[klucz] = wartosc.strip()
+    return UstawieniaZdalne(
+        ssh=wartosci["ssh"],
+        host=wartosci["host"],
+        polecenie=wartosci["polecenie"],
+        katalog_kopii=cfg.katalog_glowny / wartosci["katalog_kopii"],
+    )
+
+
+@dataclass(frozen=True)
+class MetadaneKopii:
+    """Plik `kopia.meta.json` obok kopii."""
+
+    pobrano: str
+    wersja_programu: str
+    znacznik_swiezosci: int | str
+    migracje: tuple[str, ...]
+    sha256: str
+    rozmiar: int
+    sha256_configu: str
+
+
+@dataclass(frozen=True)
+class KopiaDoOdczytu:
+    """Otwarta kopia: połączenie tylko do odczytu, config serwera jako `cfg`
+    odczytów (ścieżki wyłącznie pod katalogiem kopii) i metadane. Wywołujący
+    zamyka `conn`."""
+
+    conn: sqlite3.Connection
+    cfg: Konfiguracja
+    metadane: MetadaneKopii
+    sciezka: Path
+
+
+def _sha256_pliku(sciezka: Path) -> str:
+    skrot = hashlib.sha256()
+    with sciezka.open("rb") as f:
+        for porcja in iter(lambda: f.read(1 << 20), b""):
+            skrot.update(porcja)
+    return skrot.hexdigest()
+
+
+def _sha256_bajtow(dane: bytes) -> str:
+    return hashlib.sha256(dane).hexdigest()
+
+
+def _pole(naglowek: Mapping[str, Any], nazwa: str, typ: type | tuple[type, ...]) -> Any:
+    if nazwa not in naglowek:
+        raise KopiaDoOdczytuError(f"Nagłówek kopii nie ma pola {nazwa!r}.")
+    wartosc = naglowek[nazwa]
+    if isinstance(wartosc, bool) or not isinstance(wartosc, typ) or wartosc == "":
+        raise KopiaDoOdczytuError(
+            f"Nagłówek kopii: pole {nazwa!r} ma niedozwoloną wartość {wartosc!r}."
+        )
+    return wartosc
+
+
+def _metadane_z_naglowka(naglowek: Mapping[str, Any], pobrano: str) -> tuple[MetadaneKopii, str]:
+    """Waliduje nagłówek z łącza; zwraca metadane i treść configu serwera."""
+    sha = _pole(naglowek, "sha256", str)
+    if not _SHA256.fullmatch(sha):
+        raise KopiaDoOdczytuError(f"Nagłówek kopii: sha256 {sha!r} nie jest sumą SHA-256.")
+    rozmiar = _pole(naglowek, "rozmiar", int)
+    if rozmiar < 0:
+        raise KopiaDoOdczytuError(f"Nagłówek kopii: rozmiar {rozmiar} jest ujemny.")
+    migracje = _pole(naglowek, "migracje", list)
+    if not all(isinstance(m, str) and m for m in migracje):
+        raise KopiaDoOdczytuError("Nagłówek kopii: migracje mają być listą napisów.")
+    config_toml = _pole(naglowek, "config_toml", str)
+    return (
+        MetadaneKopii(
+            pobrano=pobrano,
+            wersja_programu=_pole(naglowek, "wersja_programu", str),
+            znacznik_swiezosci=_pole(naglowek, "znacznik", (int, str)),
+            migracje=tuple(sorted(migracje)),
+            sha256=sha,
+            rozmiar=rozmiar,
+            sha256_configu=_sha256_bajtow(config_toml.encode("utf-8")),
+        ),
+        config_toml,
+    )
+
+
+def _segment_podmiotu(entity_id: str) -> str:
+    if not _SEGMENT_PODMIOTU.fullmatch(entity_id):
+        raise KopiaDoOdczytuError(
+            f"Identyfikator podmiotu {entity_id!r} nie nadaje się na nazwę katalogu kopii."
+        )
+    return entity_id
+
+
+def _otworz_tylko_do_odczytu(
+    sciezka: Path, cfg_serwera: Konfiguracja, entity_id: str,
+    migracje_z_naglowka: tuple[str, ...], *, check_same_thread: bool,
+) -> sqlite3.Connection:
+    """Otwiera `sciezka` jako `mode=ro&immutable=1` z `query_only` (bez
+    plików `-wal` i `-shm`) i sprawdza: migracje, których program nie zna,
+    migracje oczekujące, zgodność z nagłówkiem i podmiot zapisany w bazie."""
+    conn = sqlite3.connect(
+        f"{sciezka.resolve().as_uri()}?mode=ro&immutable=1",
+        uri=True,
+        check_same_thread=check_same_thread,
+        isolation_level=None,
+    )
+    try:
+        conn.execute("PRAGMA query_only = 1")
+        conn.execute("PRAGMA foreign_keys = ON")
+        try:
+            oczekujace = db.oczekujace_migracje(conn)
+            if oczekujace:
+                raise KopiaDoOdczytuError(
+                    f"Kopia ma starszy schemat niż program okna ({len(oczekujace)} "
+                    f"migracji brakuje: {', '.join(oczekujace)}). Kopii tylko do "
+                    "odczytu nie da się zmigrować.\n"
+                    "CO ZROBIĆ: zaktualizuj serwer do tej wersji programu."
+                )
+            db.zapewnij_baze_nie_wyprzedzila_programu(conn)
+            zastosowane = tuple(sorted(db.zastosowane_migracje(conn)))
+            podmiot = core_podmiot.wczytaj(conn)
+        except sqlite3.DatabaseError as exc:
+            raise KopiaDoOdczytuError(f"Plik {sciezka} nie jest poprawną kopią bazy: {exc}") from exc
+        if zastosowane != migracje_z_naglowka:
+            raise KopiaDoOdczytuError(
+                "Migracje w nagłówku kopii nie zgadzają się z migracjami w pliku kopii."
+            )
+        if podmiot is None:
+            raise KopiaDoOdczytuError("Kopia nie ma zapisanego podmiotu.")
+        if podmiot.entity_id != entity_id or podmiot.entity_id != cfg_serwera.firma_nip:
+            raise NiezgodnyPodmiotError(
+                f"Kopia należy do podmiotu {podmiot.entity_id} ({podmiot.nazwa}), a okno "
+                f"otwiera {entity_id} (config serwera: {cfg_serwera.firma_nip}).\n"
+                "OTWARCIE ODMÓWIONE: kopia nie należy do wybranej firmy."
+            )
+    except BaseException:
+        try:
+            conn.close()
+        except Exception:  # noqa: BLE001 — nie przykrywaj przyczyny
+            pass
+        raise
+    return conn
+
+
+def _config_serwera(tresc: str, katalog: Path) -> Konfiguracja:
+    try:
+        return wczytaj_config_serwera_do_odczytu(
+            tresc,
+            katalog=katalog,
+            plik_config=katalog / PLIK_CONFIGU_SERWERA,
+            plik_bazy=PLIK_KOPII,
+        )
+    except KonfiguracjaError as exc:
+        raise KopiaDoOdczytuError(str(exc)) from exc
+
+
+def otworz_kopie_do_odczytu(
+    cfg: Konfiguracja,
+    *,
+    entity_id: str,
+    plik_kopii: Path,
+    naglowek: Mapping[str, Any],
+    teraz: datetime | None = None,
+    check_same_thread: bool = True,
+) -> KopiaDoOdczytu:
+    """Przechowuje i otwiera kopię ksiąg pobraną z serwera, tak jak przyszła
+    z łącza: plik kopii i nagłówek (słownik) z polami `sha256`, `rozmiar`,
+    `wersja_programu`, `migracje` (lista napisów), `znacznik`
+    (liczba albo napis) i `config_toml` (treść configu podmiotu).
+
+    Kolejność: `[zdalny]` z `cfg` (odmowa z nazwą brakującego klucza) →
+    nagłówek → kopia z `plik_kopii` do pliku tymczasowego w katalogu
+    docelowym ze sprawdzeniem SHA-256 i rozmiaru → sprawdzenia schematu i
+    podmiotu NA PLIKU TYMCZASOWYM → podmiana atomowa (kopia, config
+    serwera, metadane) → otwarcie tylko do odczytu. Przy każdej odmowie
+    poprzednia kopia zostaje. `plik_kopii` zostaje u wywołującego.
+    Na Windows poprzednie połączenie z tą kopią trzeba zamknąć przed
+    wywołaniem (otwarty plik blokuje podmianę)."""
+    zdalny = ustawienia_zdalne(cfg)
+    entity = _segment_podmiotu(entity_id)
+    teraz = teraz or datetime.now(UTC)
+    metadane, config_toml = _metadane_z_naglowka(
+        naglowek, teraz.astimezone(UTC).isoformat(timespec="seconds")
+    )
+    katalog = zdalny.katalog_kopii / entity
+    katalog.mkdir(parents=True, exist_ok=True)
+    cfg_serwera = _config_serwera(config_toml, katalog)
+
+    dane_configu = config_toml.encode("utf-8")
+    sprzatanie: list[Path] = []
+
+    def _plik_tymczasowy(przyrostek: str) -> Path:
+        deskryptor, nazwa = tempfile.mkstemp(dir=katalog, prefix="nowa-", suffix=przyrostek)
+        os.close(deskryptor)
+        sciezka = Path(nazwa)
+        sprzatanie.append(sciezka)
+        return sciezka
+
+    try:
+        nowa = _plik_tymczasowy(".sqlite3")
+        skrot = hashlib.sha256()
+        rozmiar = 0
+        with plik_kopii.open("rb") as zrodlo, nowa.open("wb") as cel:
+            for porcja in iter(lambda: zrodlo.read(1 << 20), b""):
+                skrot.update(porcja)
+                rozmiar += len(porcja)
+                cel.write(porcja)
+            cel.flush()
+            os.fsync(cel.fileno())
+        if rozmiar != metadane.rozmiar or skrot.hexdigest() != metadane.sha256:
+            raise KopiaDoOdczytuError(
+                "Pobrana kopia jest uszkodzona: rozmiar albo suma SHA-256 nie zgadza się "
+                "z nagłówkiem. Poprzednia kopia zostaje."
+            )
+        _otworz_tylko_do_odczytu(
+            nowa, cfg_serwera, entity, metadane.migracje, check_same_thread=True
+        ).close()
+
+        nowy_config = _plik_tymczasowy(".toml")
+        nowy_config.write_bytes(dane_configu)
+        nowe_meta = _plik_tymczasowy(".json")
+        nowe_meta.write_text(
+            json.dumps(
+                {
+                    "pobrano": metadane.pobrano,
+                    "wersja_programu": metadane.wersja_programu,
+                    "znacznik_swiezosci": metadane.znacznik_swiezosci,
+                    "migracje": list(metadane.migracje),
+                    "sha256": metadane.sha256,
+                    "rozmiar": metadane.rozmiar,
+                    "sha256_configu": metadane.sha256_configu,
+                },
+                ensure_ascii=False,
+                indent=2,
+            ),
+            encoding="utf-8",
+            newline="\n",
+        )
+        try:
+            os.replace(nowa, katalog / PLIK_KOPII)
+            os.replace(nowy_config, katalog / PLIK_CONFIGU_SERWERA)
+            os.replace(nowe_meta, katalog / PLIK_METADANYCH)
+        except OSError as exc:
+            raise KopiaDoOdczytuError(
+                f"Nie udało się podmienić kopii w {katalog}: {exc}. Zamknij okna "
+                "korzystające z poprzedniej kopii."
+            ) from exc
+    finally:
+        for sciezka in sprzatanie:
+            sciezka.unlink(missing_ok=True)
+
+    conn = _otworz_tylko_do_odczytu(
+        katalog / PLIK_KOPII, cfg_serwera, entity, metadane.migracje,
+        check_same_thread=check_same_thread,
+    )
+    return KopiaDoOdczytu(conn=conn, cfg=cfg_serwera, metadane=metadane, sciezka=katalog / PLIK_KOPII)
+
+
+def otworz_zapisana_kopie(
+    cfg: Konfiguracja, *, entity_id: str, check_same_thread: bool = True
+) -> KopiaDoOdczytu:
+    """Otwiera kopię już zapisaną na laptopie (start bez sieci). Sprawdza
+    pliki obok kopii względem metadanych (rozmiar, SHA-256 kopii i configu
+    serwera), więc kopia i config z różnych pobrań albo przerwana podmiana
+    dają odmowę. Brak kopii to odmowa z przyczyną."""
+    zdalny = ustawienia_zdalne(cfg)
+    katalog = zdalny.katalog_kopii / _segment_podmiotu(entity_id)
+    plik_meta = katalog / PLIK_METADANYCH
+    sciezka = katalog / PLIK_KOPII
+    plik_configu = katalog / PLIK_CONFIGU_SERWERA
+    for plik in (plik_meta, sciezka, plik_configu):
+        if not plik.is_file():
+            raise KopiaDoOdczytuError(f"Brak zapisanej kopii: nie ma pliku {plik}.")
+    try:
+        surowe = json.loads(plik_meta.read_text(encoding="utf-8"))
+        metadane = MetadaneKopii(
+            pobrano=str(surowe["pobrano"]),
+            wersja_programu=str(surowe["wersja_programu"]),
+            znacznik_swiezosci=surowe["znacznik_swiezosci"],
+            migracje=tuple(surowe["migracje"]),
+            sha256=str(surowe["sha256"]),
+            rozmiar=int(surowe["rozmiar"]),
+            sha256_configu=str(surowe["sha256_configu"]),
+        )
+    except (ValueError, KeyError, TypeError, OSError) as exc:
+        raise KopiaDoOdczytuError(f"Plik metadanych {plik_meta} jest uszkodzony: {exc}") from exc
+    dane_configu = plik_configu.read_bytes()
+    if (
+        sciezka.stat().st_size != metadane.rozmiar
+        or _sha256_pliku(sciezka) != metadane.sha256
+        or _sha256_bajtow(dane_configu) != metadane.sha256_configu
+    ):
+        raise KopiaDoOdczytuError(
+            f"Zapisana kopia w {katalog} nie zgadza się z metadanymi (uszkodzona "
+            "albo niedokończona podmiana). Pobierz kopię ponownie."
+        )
+    cfg_serwera = _config_serwera(dane_configu.decode("utf-8"), katalog)
+    conn = _otworz_tylko_do_odczytu(
+        sciezka, cfg_serwera, entity_id, metadane.migracje,
+        check_same_thread=check_same_thread,
+    )
+    return KopiaDoOdczytu(conn=conn, cfg=cfg_serwera, metadane=metadane, sciezka=sciezka)
