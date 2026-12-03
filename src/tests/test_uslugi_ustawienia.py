@@ -292,6 +292,19 @@ def test_zmien_srodowisko_ksef_zostawia_slad_w_dzienniku(conn, cfg):
     assert '"prod"' in dane_po
 
 
+@pytest.mark.parametrize(("stare", "nowe"), [("test", "wymyslone"), ("x", "prod"), ("prod", ""), ("PROD", "test")])
+def test_zmien_srodowisko_ksef_odmawia_wartosci_spoza_test_i_prod(conn, stare, nowe):
+    with pytest.raises(UstawieniaError, match="dozwolone test, prod"):
+        zmien_srodowisko_ksef(conn, stare, nowe, kontekst=kontekst_testowy("zmiana środowiska KSeF"))
+
+    assert (
+        conn.execute(
+            "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'ksef_zmiana_srodowiska'"
+        ).fetchone()[0]
+        == 0
+    )
+
+
 def test_zapisz_srodowisko_jednorazowe_zostawia_slad_pod_wlasna_nazwa(conn, cfg):
     """ jednorazowe nadpisanie z CLI ma WŁASNĄ operację. Test mierzy
     obie nazwy naraz — sam wiersz `ksef_srodowisko_jednorazowe` nic by

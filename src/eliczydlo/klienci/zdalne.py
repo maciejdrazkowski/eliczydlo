@@ -249,6 +249,21 @@ ZAPISY: Mapping[str, OpisZapisu] = MappingProxyType(
     {**{nazwa: OpisZapisu() for nazwa in _ZAPISY_PROSTE}, **_ZAPISY_Z_OPISEM}
 )
 
+#: Zapisy o skutku nieodwracalnym albo wychodzącym poza księgę: wysyłka
+#: dokumentu do KSeF (wystawienie z wysyłką, dosyłka, korekta), wysyłka JPK do
+#: bramki, zamknięcie miesiąca i roku, ręczne rozstrzygnięcie próby KSeF.
+#: Potwierdzenia tych kroków żyją w dialogach okna, więc wykonawca przyjmie je
+#: tylko z jawnym potwierdzeniem w żądaniu.
+WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
+    {
+        "wystaw_fakture_z_formularza",
+        "wyslij_jpk_v7m",
+        "zamknij_miesiac",
+        "zamknij_rok",
+        "rozstrzygnij_probe_ksef_recznie",
+    }
+)
+
 #: Adaptery wołane przez okno, których argumentu nie da się przesłać, więc nie
 #: stoją na żadnej liście; wartość to adapter wykonywany zdalnie zamiast nich.
 ZASTEPOWANE_ZDALNIE: Mapping[str, str] = MappingProxyType(

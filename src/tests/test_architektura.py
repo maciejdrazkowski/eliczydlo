@@ -1910,6 +1910,12 @@ _OTWARCIE_BAZY_POZA_SESJA: dict[str, str] = {
         "reguła 2); straż (`zapewnij_baze_nie_zniknela`) woła sama, "
         "a pusty katalog wymusza `_zapewnij_wolny_katalog`."
     ),
+    "klienci/wykonawca_zdalny.py": (
+        "Kopia i znacznik świeżości czytają bazę połączeniem `mode=ro` z "
+        "`query_only`: `otworz_baze` migruje i zapisuje (WAL, straże), a "
+        "odczyt kopii nie może zmienić pliku, który opisuje. Zapisy idą "
+        "przez `sesja.otworz_baze`."
+    ),
     "konta/magazyn.py": (
         "`web.db` strony (konta, sesje, tokeny operacji, dziennik logowań) "
         "to osobny plik, nie baza księgowa: bez migracji księgi, podmiotu "

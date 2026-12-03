@@ -8562,6 +8562,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--limit", type=int, default=20, help="ile brakujących plików wypisać"
     )
 
+    # --- zdalnie ---
+    subparsers.add_parser(
+        "zdalnie",
+        help=(
+            "wykonawca żądań okna z laptopa: jedno żądanie JSON ze stdin, odpowiedź na stdout "
+            "(bez argumentów; uruchamia go tylko klucz ssh z command=)"
+        ),
+    )
+
     # --- web ---
     web_parser = subparsers.add_parser(
         "web", help="konto strony eliczydlo.kowalski.example (na serwerze, przez wrapper `eliczydlo`)"
@@ -8712,6 +8721,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
             cfg_proxy = None
         if cfg_proxy is not None:
             sesja_proxy.ustaw_proxy_jesli_jest_poswiadczenie(cfg_proxy)
+
+    if args.polecenie == "zdalnie":
+        from eliczydlo.klienci import wykonawca_zdalny
+
+        return wykonawca_zdalny.uruchom(sciezka_config=args.config)
 
     if args.polecenie == "ksef" and getattr(args, "ksef_polecenie", None) == "pull":
         return _polecenie_ksef_pull(args)
