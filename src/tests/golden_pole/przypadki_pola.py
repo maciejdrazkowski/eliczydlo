@@ -1,7 +1,9 @@
 """Stałe i pomocniki goldenów z pola (katalog `tests/golden_pole/`).
 
-Wszystkie liczby i daty pochodzą z repo: `dane/eksport/*` i śledzony `config.toml`. Moduł nie zawiera nic, czego
-program miałby sam nie umieć: to dane wejściowe i oczekiwane wyniki.
+Stałe opisują fikcyjną firmę kowalski.example: NIP, nazwa i data
+rozpoczęcia działalności są te same co w śledzonym `config.toml`. Moduł nie
+zawiera nic, czego program miałby sam nie umieć: to dane wejściowe
+scenariuszy i ich oczekiwane wyniki.
 """
 
 from __future__ import annotations
@@ -17,25 +19,25 @@ from eliczydlo.kpir import model as kpir_model
 from tests.conftest import NIP_TESTOWY
 
 #: NIP firmy kowalski.example: ten sam co `NIP_TESTOWY` w `tests/conftest.py`
-#: i co `[firma] nip` w `config.toml` właściciela.
+#: i co `[firma] nip` w przykładowym `config.toml`.
 NIP_FIRMY = NIP_TESTOWY
 NAZWA_FIRMY = "kowalski.example Jan Kowalski"
 
-#: Działalność rozpoczęta 14.07.2026 (CEIDG, `[dzialalnosc] data_rozpoczecia`).
+#: Działalność rozpoczęta 14.07.2026 (`[dzialalnosc] data_rozpoczecia`
+#: w `config.toml`).
 DATA_ROZPOCZECIA = "2026-07-14"
 MIESIAC_STARTU = "2026-07"
 
 #: Nabywca pierwszych faktur sprzedaży firmy. Podmiot powiązany, więc jego
-#: faktury mają znacznik TP (AGENTS.md, sekcja „Faktury sprzedaży”).
+#: faktury mają znacznik TP (`rejestr_vat/README.md`).
 NIP_POWIAZANY = "1122003023"
 NAZWA_POWIAZANY = "P.P.H.U. „Orion” Anna Zielińska"
 
-#: Pliki z pola w `dane/`: `kpir-2026.csv`, `remanenty.csv` i
-#: `dziennik-zdarzen.jsonl` to kopie eksportów z laptopa właściciela.
-#: `JPK_V7M_2026-09.xml` nie jest kopią z pola: wytworzył go obecny program
-#: dla zamrożonego czasu, a wartości pól i liczby wierszy pochodzą z zapisu
-#: z pola. Różnice od pliku z serwera opisuje
-#: `test_golden_pole_jpk_v7m_09_2026.py`.
+#: Wzorce w `dane/`: `kpir-2026.csv`, `remanenty.csv` i
+#: `dziennik-zdarzen.jsonl` to eksporty po zapisaniu zerowego remanentu
+#: początkowego (`test_golden_pole_remanent_2026.py`), a
+#: `JPK_V7M_2026-09.xml` to zerowa deklaracja za wrzesień 2026 wytworzona dla
+#: zamrożonej chwili (`test_golden_pole_jpk_v7m_09_2026.py`).
 DANE = Path(__file__).resolve().parent / "dane"
 
 #: Plik schemy JPK_V7M(3), walidujący deklaracje z `jpk.v7m`.

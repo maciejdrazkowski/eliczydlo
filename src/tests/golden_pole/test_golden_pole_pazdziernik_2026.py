@@ -1,24 +1,23 @@
 """Golden z pola: październik 2026, pierwsza sprzedaż kowalski.example (Orion).
 
-Skąd przypadek:, stan
-serwera produkcyjnego. Sprzedaż w rejestrze VAT: FV/2026/1
-(07.10) 600,00 zł netto, FV/2026/2 (10.10) 600,00 zł netto, FK/2026/1 (19.10,
-dotyczy sprzedaży z 10.10) 300,00 zł netto; VAT 138,00 + 138,00 + 69,00 =
-345,00 zł. Nabywca: P.P.H.U. „Orion” Anna Zielińska. KPiR 2026:
-październik przychód 1500,00 zł. Rejestr zakupów pusty, ewidencja wpłat
-pusta. Do 25.11.2026 mija termin JPK_V7M za październik i wpłaty VAT
-„należny 345,00 zł z rejestru sprzedaży, bez zakupów”.
+Scenariusz: w październiku 2026 firma wystawia trzy dokumenty sprzedaży
+jednemu nabywcy, P.P.H.U. „Orion” Anna Zielińska (podmiot powiązany):
+FV/2026/1 (07.10) 600,00 zł netto, FV/2026/2 (10.10) 600,00 zł netto
+i FK/2026/1 (19.10, korekta sprzedaży z 10.10) 300,00 zł netto; VAT
+138,00 + 138,00 + 69,00 = 345,00 zł. KPiR 2026: październik przychód
+1500,00 zł. Rejestr zakupów pusty, ewidencja wpłat pusta. Do 25 listopada
+mija termin JPK_V7M za październik i wpłaty VAT należnego 345,00 zł
+z rejestru sprzedaży, bez zakupów.
 
-Dlaczego oczekiwany wynik jest poprawny: kwoty to zapisy z rejestru
-produkcyjnego, a ich suma zgadza się z arytmetyką: 600 + 600 + 300 = 1500
-(księga), a 23% od każdej pozycji to 138, 138 i 69, razem 345 (rejestr VAT).
+Dlaczego oczekiwany wynik jest poprawny: 600 + 600 + 300 = 1500 (księga),
+a 23% od każdej pozycji to 138, 138 i 69, razem 345 (rejestr VAT).
 Korekta idzie do rejestru różnicą „po” minus „przed” (tak liczy rejestr od
-migracji 0041). Notatka nie podaje stanów „przed” i „po”: test przyjmuje
-600 zł -> 900 zł netto, bo tylko powiększenie faktury z 10.10 o 300 zł netto
-daje zapisy 1500 zł w księdze i 345 zł VAT. Zaliczka PIT-36L to 19%
-dochodu narastająco pomniejszonego o zapłacone składki (puste, bo nic nie
-wpłacono): 19% z 1500,00 zł = 285,00 zł. Składka za październik liczy się z
-dochodu września (0 zł), więc to znowu minimum 432,54 zł.
+migracji 0041). Korekta podnosi fakturę z 10.10 z 600 zł do 900 zł netto,
+bo tylko powiększenie tej faktury o 300 zł netto daje 1500 zł w księdze
+i 345 zł VAT. Zaliczka PIT-36L to 19% dochodu narastająco pomniejszonego
+o zapłacone składki (puste, bo nic nie wpłacono): 19% z 1500,00 zł =
+285,00 zł. Składka za październik liczy się z dochodu września (0 zł),
+więc to znowu minimum 432,54 zł.
 """
 
 from __future__ import annotations
@@ -43,9 +42,8 @@ from tests.golden_pole.przypadki_pola import (
 _OKRES = "2026-10"
 _MIESIAC_STARTU = "2026-07"
 
-#: Trzy dokumenty sprzedaży z rejestru: numer, data wystawienia,
-#: netto, VAT. Numery KSeF mają tylko kształt wymagany przez schemę JPK
-#: (prawdziwe numery tych faktur nie leżą w repo).
+#: Trzy dokumenty sprzedaży scenariusza: numer, data wystawienia,
+#: netto, VAT. Numery KSeF mają tylko kształt wymagany przez schemę JPK.
 _DOKUMENTY = (
     ("FV/2026/1", "2026-10-07", "600.00", "138.00"),
     ("FV/2026/2", "2026-10-10", "600.00", "138.00"),
@@ -54,7 +52,7 @@ _DOKUMENTY = (
 
 
 def _ksieguj_sprzedaz(baza) -> None:
-    """Zapisuje trzy dokumenty z pola w księdze (kol. 9)."""
+    """Zapisuje trzy dokumenty scenariusza w księdze (kol. 9)."""
     zapisz_remanent_poczatkowy_2026(baza)
     for numer, data, netto, _ in _DOKUMENTY:
         kpir_model.zaksieguj_przychod(
@@ -90,7 +88,7 @@ def test_pazdziernik_2026_kpir_przychod_1500_i_zaliczka_285(baza) -> None:
 
 
 def _zasil_rejestr(baza) -> None:
-    """Zapisuje trzy dokumenty z pola w rejestrze VAT sprzedaży. Nabywca jest
+    """Zapisuje trzy dokumenty scenariusza w rejestrze VAT sprzedaży. Nabywca jest
     podmiotem powiązanym, więc faktury mają znacznik TP, a korekta bierze
     go z faktury korygowanej."""
     fv1 = dodaj_fakture_sprzedazy_powiazany(

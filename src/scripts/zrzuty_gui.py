@@ -48,8 +48,8 @@ ekran PIT-36L roczny miał co policzyć zamiast podnieść `RokNiekompletnyError
 ## Modalne okna
 
 Na platformie `offscreen` nikt nie kliknie „OK", więc każde
-`QMessageBox.exec` czekałoby w nieskończoność — pierwszy bieg tego skryptu
-zawisł dokładnie na tym. Komunikaty są tu podmienione na wypis do konsoli.
+`QMessageBox.exec` czekałoby w nieskończoność. Komunikaty są tu
+podmienione na wypis do konsoli.
 Podmiana obowiązuje WYŁĄCZNIE w tym skrypcie; aplikacja i testy używają
 prawdziwych okien.
 
@@ -168,7 +168,7 @@ _przygotuj_piaskownice()
 WYJSCIE.mkdir(parents=True, exist_ok=True)
 
 import httpx  # noqa: E402
-from PySide6.QtCore import QLocale, QTimer  # noqa: E402
+from PySide6.QtCore import QLocale, QPoint, QTimer  # noqa: E402
 from PySide6.QtGui import QFont, QFontDatabase  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QApplication,
@@ -495,15 +495,37 @@ def _ekrany() -> None:
 def _podatki_wypelnione() -> None:
     okno = trzymaj["okno"]
     _mieli(40)
-    _zrzut_stanu(okno, "podatki", "po-przeliczeniu")
-
     ekran = _znajdz(okno, "EkranPodatki")
+    _zrzut_podatkow_z_wierszem_platnosci(okno, ekran)
+
     _przewin_na_dol(ekran)
     _zrzut_stanu(okno, "podatki", "ewidencja-wplat")
 
     ekran._selektor_rok_pit36l.setValue(2026)
     ekran._przycisk_pit36l.click()
     QTimer.singleShot(1500, _podatki_pit36l)
+
+
+def _zrzut_podatkow_z_wierszem_platnosci(okno, ekran) -> None:
+    """Kadr ekranu Podatki po przeliczeniu. Objaśnienie zaliczki zajmuje
+    kilka linii, więc pierwszy wiersz grupy „Płatności” (miesiąc i przycisk
+    „Pokaż płatności”) może wypaść na dolną krawędź obszaru przewijania
+    i zostać przecięty w pół. Okno rośnie na czas tego kadru dokładnie o
+    tyle, żeby ten wiersz zmieścił się w całości, a potem wraca do budżetu."""
+    obszar = ekran.findChildren(QScrollArea)[0]
+    przycisk = ekran._przycisk_pokaz_platnosci
+    dol = przycisk.mapTo(obszar.viewport(), QPoint(0, przycisk.height())).y()
+    # 4 px pod przyciskiem: ramka przycisku cała, a następny wiersz grupy
+    # (odstęp układu jest większy) jeszcze poza kadrem.
+    brakuje = dol + 4 - obszar.viewport().height()
+    wysokosc = okno.height()
+    if brakuje > 0:
+        okno.resize(okno.width(), wysokosc + brakuje)
+        _mieli(20)
+    _zrzut_stanu(okno, "podatki", "po-przeliczeniu")
+    if brakuje > 0:
+        okno.resize(okno.width(), wysokosc)
+        _mieli(20)
 
 
 def _podatki_pit36l() -> None:

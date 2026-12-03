@@ -1,17 +1,16 @@
 """Golden z pola: remanent początkowy 2026 (0 zł na 14.07.2026) i eksporty.
 
-Skąd przypadek: kowalski.example rozpoczęła działalność 14.07.2026, a spis z
-natury na ten dzień wyszedł 0 zł. To pierwszy wpis księgi 2026 z pierwszych
-tygodni pracy programu. Stan przykładowej instalacji jest w repo jako `dane/eksport/kpir-2026.csv`, `dane/eksport/
-remanenty.csv` i `dane/eksport/dziennik-zdarzen.jsonl`. Ich kopie leżą w
-`dane/` obok tego pliku, żeby późniejsza zmiana żywych eksportów w repo nie
-rozjechała goldenu.
+Scenariusz: kowalski.example rozpoczyna działalność, a spis z natury
+na pierwszy dzień wychodzi 0 zł, więc nie ma żadnej pozycji. Zapis
+remanentu to pierwszy wpis księgi 2026. Po zapisie program odświeża
+eksporty: `kpir-2026.csv`, `remanenty.csv` i `dziennik-zdarzen.jsonl`.
+Wzorce tych plików leżą w `dane/` obok tego pliku.
 
-Dlaczego oczekiwany wynik jest poprawny: to pliki wyprodukowane przez
-program z przykładowej bazy, a eksporty są deterministyczne (ten
+Dlaczego oczekiwany wynik jest poprawny: eksporty są deterministyczne (ten
 sam stan bazy daje bajt w bajt ten sam plik, patrz docstring
-`kpir/eksport.py`). Remanent zerowy jest dopuszczalny
-Test woła produkcyjną drogę
+`kpir/eksport.py`), a remanent zerowy jest dopuszczalny (spis z natury
+może nie mieć żadnej pozycji), więc wiersz księgi ma zero w każdej kolumnie
+kwot. Test woła produkcyjną drogę
 `uslugi.kpir.zapisz_remanent_i_eksportuj`, czyli tę samą, którą używają CLI
 i okno (reguła twarda 4 AGENTS.md).
 
@@ -29,7 +28,7 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from tests.golden_pole.przypadki_pola import DANE, NIP_FIRMY
 
-#: Wpis dziennika z pola, bez znacznika czasu: ten zależy od chwili biegu
+#: Oczekiwany wpis dziennika bez znacznika czasu: ten zależy od chwili biegu
 #: i test go nie porównuje z nowym zapisem.
 _ZAPIS_DZIENNIKA = {
     "dane_po": {"data": "2026-07-14", "kpir_wpis_id": 1, "rok": 2026, "wartosc": "0"},
@@ -71,7 +70,7 @@ def test_remanent_poczatkowy_2026_0_zl_daje_eksporty_jak_w_polu(
     zapis.pop("ts")
     assert zapis == _ZAPIS_DZIENNIKA
 
-    # Kopia z pola mówi to samo, z własnym znacznikiem czasu.
+    # Wzorzec w `dane/` mówi to samo, z własnym znacznikiem czasu.
     zapis_pola = json.loads((DANE / "dziennik-zdarzen.jsonl").read_text(encoding="utf-8"))
     assert zapis_pola.pop("ts") == "2026-08-25T17:12:21.315Z"
     assert zapis_pola == zapis

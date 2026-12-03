@@ -158,6 +158,11 @@ class Przegladarka:
             "--disable-sync",
             "--hide-scrollbars",
             "--lang=pl-PL",
+            # Pole daty bierze format z atrybutu `lang` dokumentu
+            # (`<html lang="pl">`), a nie z języka interfejsu przeglądarki.
+            # Bez tego Chromium bez polskiego pakietu językowego (Debian:
+            # `chromium-l10n`) pokazuje daty jako MM/DD/RRRR.
+            "--enable-blink-features=LangAttributeAwareFormControlUI",
             f"--window-size={SZEROKOSC},{WYSOKOSC}",
         ]
         # Chromium odmawia piaskownicy procesów jako root; konto bez
@@ -167,9 +172,7 @@ class Przegladarka:
         self._pid = os.posix_spawn(
             CHROMIUM,
             argumenty,
-            # Format pól dat bierze się z języka interfejsu przeglądarki, a ten
-            # na Linuksie z `LANG`. Bez polskiego pakietu językowego Chromium
-            # (Debian: `chromium-l10n`) daty i tak będą w formacie MM/DD/RRRR.
+            # Język interfejsu przeglądarki bierze się na Linuksie z `LANG`.
             {**os.environ, "LANG": "pl_PL.UTF-8", "LANGUAGE": "pl"},
             file_actions=[
                 (os.POSIX_SPAWN_DUP2, do_chromium, 3),
@@ -190,6 +193,9 @@ class Przegladarka:
         self.strona("Page.enable")
         self.strona("Network.enable")
         self.strona("Network.setExtraHTTPHeaders", {"headers": {"X-Real-IP": ADRES_KLIENTA}})
+        # Polska lokalizacja karty przed pierwszą nawigacją: razem z flagą
+        # `LangAttributeAwareFormControlUI` daje daty w polach w postaci DD.MM.RRRR.
+        self.strona("Emulation.setLocaleOverride", {"locale": "pl-PL"})
         self.ustaw_wysokosc(WYSOKOSC)
 
     def ustaw_wysokosc(self, wysokosc: int) -> None:

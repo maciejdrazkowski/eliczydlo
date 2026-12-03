@@ -179,8 +179,8 @@ app = QApplication(sys.argv)
 # `QCoreApplication | None` — typ bez `setFont`/`setStyleSheet`, co
 # pyright słusznie łapał niżej.
 #
-# Kolejność jak w `gui.aplikacja.uruchom` i w `zrzuty_gui.py` — patrz
-# „ZNALEZISKO weryfikacji bram" w docstringu modułu. Bez tych dwóch linii
+# Kolejność jak w `gui.aplikacja.uruchom` i w `zrzuty_gui.py` (patrz
+# sekcja „Arkusz i czcionka” w docstringu modułu). Bez tych dwóch linii
 # zrzut maluje się stylem systemowym Qt, nie stylem tego programu.
 QFontDatabase.addApplicationFont(r"C:\Windows\Fonts\segoeui.ttf")
 app.setFont(QFont("Segoe UI", 9))

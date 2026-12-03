@@ -1,32 +1,25 @@
 """Golden z pola: JPK_V7M za wrzesień 2026, deklaracja zerowa kowalski.example.
 
-Skąd przypadek:,
-sekcje „JPK_V7M za wrzesień 2026”, „Wysyłka JPK_V7M 09.2026” i „UPO
-JPK_V7M 09.2026”. Firma jest czynnym podatnikiem VAT, ale
-we wrześniu nie miała ani sprzedaży, ani zakupów, więc `eliczydlo jpk
-v7m --okres 2026-09` wygenerował 27.10.2026 o 16:29 na serwerze
-deklarację zerową: P_38 = 0, P_48 = 0, P_51 = 0, 0 wierszy sprzedaży,
-0 wierszy zakupów. Właściciel wgrał ją do Klienta JPK_WEB i podpisał
-danymi autoryzującymi; tego samego dnia klient nadał jej status „Wysłany”
-i numer referencyjny, a w notatce zapisano UPO (`Przyjeto=true`). Pliku
-UPO nie ma w repo, więc przyjęcie zna tylko notatka.
+Scenariusz: firma jest czynnym podatnikiem VAT, ale we wrześniu 2026 nie ma
+ani sprzedaży, ani zakupów, więc rejestry VAT za ten miesiąc są puste.
+`v7m.generuj` dla okresu 2026-09 ma wytworzyć deklarację zerową: P_37 = 0,
+P_38 = 0, P_48 = 0, P_51 = 0, 0 wierszy sprzedaży i 0 wierszy zakupów,
+z kodem urzędu 0202 z configu i NIP firmy w `Podmiot1`.
 
-Skąd jest plik w `dane/JPK_V7M_2026-09.xml`: wytworzył go obecny program
-dla zamrożonego czasu (`_WYTWORZONO`), pustej bazy i configu z fikstur.
-To nie jest kopia pliku z pola. Wartości pól i liczby wierszy pochodzą
-z zapisu z pola w notatce. Od pliku wygenerowanego na serwerze różni się
-tylko dwiema rzeczami (
-ten sam rozmiar, 1396 bajtów): cudzysłowami zamiast apostrofów w nagłówku
-XML oraz czasem w `DataWytworzeniaJPK` (tu 15:29:00, na serwerze
-16:29:05). Z wysłaną deklaracją nikt tego pliku nie porównywał.
+Plik `dane/JPK_V7M_2026-09.xml` (1378 bajtów) wytwarza obecny program dla
+zamrożonej chwili `_WYTWORZONO`, pustej bazy i configu z fikstur. Od
+deklaracji, którą dałaby sama serializacja lxml, różni się dwiema rzeczami
+przy tym samym rozmiarze: cudzysłowami zamiast apostrofów w nagłówku XML
+oraz czasem w `DataWytworzeniaJPK`, który pochodzi z `_WYTWORZONO`
+(pełne sekundy w UTC), a nie z zegara biegu.
 
-Dlaczego oczekiwany wynik jest poprawny: wartości P_xx to zapis z pola,
-a liczba wierszy wynika z pustych rejestrów. Deklaracja musi być zgodna
-ze schemą MF, bo inna nie wychodzi z programu. Nagłówek XML ma być
-w cudzysłowach: deklaracja z apostrofami została odrzucona przez Klienta
-JPK_WEB komunikatem „ma błędny format” (zob.
-`jpk/__init__.py`, opis `do_bajtow`), więc plik z serwera nie może być
-wzorcem.
+Dlaczego oczekiwany wynik jest poprawny: przy pustych rejestrach każda
+suma podatku jest zerem, a liczba wierszy kontrolnych równa się liczbie
+wierszy ewidencji, czyli zeru. Deklaracja musi być zgodna ze schemą MF, bo
+inna nie wychodzi z programu. Nagłówek XML ma być w cudzysłowach: Klient
+JPK_WEB Ministerstwa Finansów odrzuca deklarację z apostrofami komunikatem
+„ma błędny format”, choć XSD ją przyjmuje (zob. `jpk/__init__.py`, opis
+`do_bajtow`), więc plik z apostrofami nie może być wzorcem.
 
 Porównanie bajt w bajt z tym plikiem wyłapie każdą zmianę generatora,
 także taką, której schema nie zabroni (np. inny urząd, inny zapis czasu
@@ -49,7 +42,7 @@ _NS = {
     "etd": "http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/09/13/eD/DefinicjeTypy/",
 }
 
-#: Przykładowa chwila wytworzenia: 16:29 czasu polskiego (CET), czyli 15:29 UTC.
+#: Zamrożona chwila wytworzenia: 16:29 czasu polskiego (CET), czyli 15:29 UTC.
 _WYTWORZONO = datetime(2026, 10, 27, 15, 29, 0)
 _ZERO = Decimal("0")
 
@@ -62,7 +55,7 @@ def test_jpk_v7m_2026_09_zerowa_deklaracja_jak_ta_przyjeta_przez_klienta_jpk_web
     # Klient JPK_WEB MF odrzuca deklarację XML w apostrofach.
     assert wynik.xml_bytes.startswith(b'<?xml version="1.0" encoding="UTF-8"?>\n')
 
-    # Deklaracja zerowa: wartości z notatki.
+    # Deklaracja zerowa: puste rejestry dają zero w każdej sumie.
     assert (
         wynik.dane.p_38_podatek_nalezny,
         wynik.dane.p_48_podatek_naliczony,
