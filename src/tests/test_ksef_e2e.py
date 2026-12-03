@@ -1,13 +1,13 @@
-"""E2E na prawdziwym `api-test.ksef.mf.gov.pl` — kryteria
-akceptacji. Uruchamiać ręcznie: `pytest -m ksef_test`
+"""E2E na prawdziwym `api-test.ksef.mf.gov.pl`. Uruchamiać ręcznie:
+`pytest -m ksef_test`
 (nie w każdym runie — środowisko testowe MF bywa niestabilne
 niezależnie od kodu).
 
 Celowo NIE dotyka prawdziwej `dane/eliczydlo.db` ani prawdziwego
 `20_BIEZACE/` — używa tego samego `config.toml` (NIP, XSD, adresy KSeF),
 ale z bazą i katalogami w `tmp_path`, żeby dane z pobrania testowego
-(w tym syntetyczna faktura zasiana `spike_seed_test_invoice.py`) nigdy
-nie trafiły do prawdziwej księgi. Zob. —
+(w tym syntetyczna faktura zasiana `zasiej_fakture_ksef_test.py`) nigdy
+nie trafiły do prawdziwej księgi —
 środowisko testowe KSeF NIE jest izolowane między integratorami, więc
 `ksef pull --srodowisko test` na PRAWDZIWEJ bazie i tak może pobrać
 cudze dane testowe adresowane do naszego NIP-u; ten test świadomie nie
@@ -89,16 +89,15 @@ base_url = "{prawdziwy.ksef_base_url('prod')}"
 
 
 def test_uwierzytelnienie_prawdziwe_na_api_test(cfg_izolowany):
-    """Dowód, że łańcuch XAdES nadal działa na żywym api-test (nie tylko
-    w spike'u) — kryterium wiersz /1."""
+    """Dowód, że łańcuch XAdES nadal działa na żywym api-test."""
     sesja = auth.uwierzytelnij(cfg_izolowany, srodowisko="test")
     assert sesja.access_token.token
     assert sesja.refresh_token.token
 
 
 def test_pull_znajduje_fakture_zasiana_seed_skryptem_i_jest_idempotentny(cfg_izolowany):
-    """Kryterium akceptacji: faktura testowa
-    wystawiona z drugiego kontekstu (tu: `spike_seed_test_invoice.py`,
+    """Faktura testowa
+    wystawiona z drugiego kontekstu (tu: `zasiej_fakture_ksef_test.py`,
     ksefNumber 1122003052-20260825-8211D7C00000-19) pojawia się po pull-u jako plik XML + rekord w bazie;
     drugi pull nie dubluje."""
     wynik1 = _pull(cfg_izolowany, srodowisko="test")

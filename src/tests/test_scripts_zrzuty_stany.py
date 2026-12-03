@@ -20,8 +20,8 @@ from types import ModuleType
 import httpx
 import pytest
 
-#: `scripts/` celowo NIE jest pakietem (ten sam powód i ten sam wzorzec co
-#: `test_scripts_sprawdz_makiety.py`) — ładowanie po ścieżce, nie `import`.
+#: `scripts/` celowo NIE jest pakietem (to luźne narzędzia uruchamiane
+#: wprost) — ładowanie po ścieżce, nie `import`.
 SCIEZKA_MODULU = Path(__file__).resolve().parent.parent / "scripts" / "_zrzuty_stany.py"
 
 

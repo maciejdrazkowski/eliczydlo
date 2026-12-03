@@ -151,8 +151,7 @@ kod_urzedu_skarbowego = "0202"
 # Adres e-bramki JPK_VAT — NIEZWERYFIKOWANY wprost z dokumentacją MF
 # (klient budowany i testowany na atrapie transportu,
 # nie na produkcji — patrz src/eliczydlo/jpk/bramka.py, docstring
-# `wyslij()`). DO POTWIERDZENIA przed pierwszą realną wysyłką — ten sam
-# rodzaj bramki decyzyjnej co spike XAdES w.
+# `wyslij()`). DO POTWIERDZENIA przed pierwszą realną wysyłką.
 base_url_test = "https://bramka-test.jpk.mf.gov.pl/api"  # NIEZWERYFIKOWANY
 base_url_prod = "https://bramka.jpk.mf.gov.pl/api"  # NIEZWERYFIKOWANY
 

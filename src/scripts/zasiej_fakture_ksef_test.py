@@ -1,13 +1,11 @@
 """Narzędzie testowe (nie część pakietu `eliczydlo`): wystawia JEDNĄ
 minimalną fakturę FA(3) na `api-test.ksef.mf.gov.pl` z syntetycznego
-kontekstu sprzedawcy na rzecz naszego prawdziwego NIP (1122003017) jako
-nabywcy — dokładnie kryterium akceptacji z założeń: "wystawienie
-faktury testowej na siebie z drugiego kontekstu".
+kontekstu sprzedawcy na rzecz testowego NIP-u podmiotu (1122003017) jako
+nabywcy — "wystawienie faktury testowej na siebie z drugiego kontekstu",
+którą potem pobiera test `ksef.pull`.
 
- buduje wyłącznie ODBIÓR faktur zakupowych (`ksef.pull`) — pełny
-generator/wysyłkę FA(3) robi dopiero (`faktury`). Ten skrypt to
-świadomie osobny, jednorazowy "harness" testowy (analogiczny do
-`spike_xades_ksef_test.py`), nie produkcyjny kod wysyłki — używa
+Ten skrypt to świadomie osobne narzędzie testowe, nie produkcyjny kod
+wysyłki (ten jest w `ksef.wyslij` i `faktury`) — używa
 gotowego, zweryfikowanego przez MF szablonu faktury z
 `CIRFMF/ksef-client-csharp` zamiast budować generator FA(3) od zera.
 
@@ -22,7 +20,7 @@ Przebieg (`sesja-interaktywna.md`, `bezpieczenstwo/klucze-publiczne-do-szyfrowan
 
 Wynik (numer KSeF nadanej faktury) NIE jest tu odbierany — to właśnie
 sprawdza `eliczydlo.ksef.pull.pull` z osobnego, prawdziwego testu
-(`pytest -m ksef_test`), uwierzytelnionego jako nasz właściwy NIP.
+(`pytest -m ksef_test`), uwierzytelnionego jako NIP podmiotu.
 """
 
 from __future__ import annotations

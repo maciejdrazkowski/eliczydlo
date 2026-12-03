@@ -38,8 +38,8 @@ Jeśli kiedyś pojawi się plik na dysku, który ŚWIADOMIE nie ma prawa trafić
 do koła, wyjątek dopisuje się tutaj po jednej, dosłownej ścieżce
 (`WYKLUCZENIA_JAWNE`) — nigdy jako wzorzec, z tego samego powodu co wyżej.
 
-Dziś lista ma osiem wpisów: siedem z ośmiu `README.md` pakietu (zadanie
-) i `web/static/README.md`. Rozstrzygnięcie i uzasadnienie każdego z ośmiu — po co, dlaczego
+Dziś lista ma osiem wpisów: siedem z ośmiu `README.md` pakietu
+i `web/static/README.md`. Rozstrzygnięcie i uzasadnienie każdego z ośmiu — po co, dlaczego
 akurat te siedem POZA kołem, a `core/schematy_xsd/README.md` W kole — stoi
 w `pyproject.toml`, przy `[tool.setuptools.package-data]`; ten skrypt tylko
 odzwierciedla tę samą decyzję, żeby manifest nie kłamał czerwonym wynikiem

@@ -1,5 +1,4 @@
-"""Funkcje pomocnicze dla wariantów stanów w `zrzuty_gui.py` (
-rozdz. 4).
+"""Funkcje pomocnicze dla wariantów stanów w `zrzuty_gui.py`.
 
 Wydzielone do OSOBNEGO modułu, bez żadnego efektu ubocznego przy samym
 imporcie — `zrzuty_gui.py` sam takiego rozdzielenia nie ma: jego docstring

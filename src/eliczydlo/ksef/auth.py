@@ -1,12 +1,10 @@
 """Uwierzytelnienie KSeF 2.0: challenge -> XAdES-BES -> token sesyjny ->
 odświeżanie.
 
-Łańcuch zweryfikowany E2E na `api-test.ksef.mf.gov.pl` (spike,
-`src/scripts/spike_xades_ksef_test.py`, wyniki w komentarzach skryptu). Ten moduł to ten sam łańcuch, produkcyjnie zapakowany:
-środowisko jawne w każdej komendzie, certyfikat z
-`core.sekrety` z jawnym, ograniczonym fallbackiem self-signed WYŁĄCZNIE
-na środowisku testowym (produkcja wymaga prawdziwego certyfikatu KSeF —
-blokada).
+Łańcuch zweryfikowany E2E na `api-test.ksef.mf.gov.pl`. Środowisko jawne
+w każdej komendzie, certyfikat z `core.sekrety` z jawnym, ograniczonym
+fallbackiem self-signed WYŁĄCZNIE na środowisku testowym (produkcja
+wymaga prawdziwego certyfikatu KSeF).
 """
 
 from __future__ import annotations
@@ -70,8 +68,8 @@ class SesjaKSeF:
 
 
 def _cert_testowy_ephemeral(nip: str) -> tuple[str, sekrety.KluczPodpisu]:
-    """Self-signed certyfikat TYLKO dla środowiska testowego — wzorzec ze
-    spike'a. Środowisko testowe KSeF akceptuje self-signed certyfikaty
+    """Self-signed certyfikat TYLKO dla środowiska testowego. Środowisko
+    testowe KSeF akceptuje self-signed certyfikaty
     (`verifyCertificateChain=false`); produkcja weryfikuje OCSP/CRL i
     wymaga prawdziwego certyfikatu KSeF (patrz `_pozyskaj_certyfikat`)."""
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
@@ -185,11 +183,11 @@ def uwierzytelnij(
     -> polling `/auth/{referenceNumber}` -> `/auth/token/redeem`.
 
     `srodowisko` domyślnie z `config.toml [ksef].srodowisko_domyslne` —
-    wołający (CLI) powinien zawsze przekazywać go jawnie (zadanie:
-    przełącznik środowiska jawny w każdej komendzie).
+    wołający (CLI) powinien zawsze przekazywać go jawnie (przełącznik
+    środowiska jawny w każdej komendzie).
 
     `nip` domyślnie `cfg.firma_nip` — parametr istnieje wyłącznie po to,
-    żeby narzędzia testowe (np. `src/scripts/spike_seed_test_invoice.py`)
+    żeby narzędzia testowe (np. `src/scripts/zasiej_fakture_ksef_test.py`)
     mogły uwierzytelnić się w kontekście innego, syntetycznego NIP-u na
     środowisku testowym (self-signed fallback), bez duplikowania tego
     łańcucha. Produkcja i tak wymaga prawdziwego certyfikatu, który sam

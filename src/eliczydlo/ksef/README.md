@@ -120,29 +120,29 @@ Sesja interaktywna (`sesja-interaktywna.md`): pobranie klucza publicznego MF
 opublikowane w tej samej sesji — jeśli nie, `wynik.upo_xml` jest `None`, a `wynik.przyjeta` mówi
 wprost, czy numer KSeF już przyszedł).
 
-Mechanizm to ten sam łańcuch co `src/scripts/spike_seed_test_invoice.py`,
-przepisany na bibliotekę produkcyjną z dodanym pobraniem UPO (spike tego nie robił).
+Mechanizm to ten sam łańcuch co narzędzie testowe `src/scripts/zasiej_fakture_ksef_test.py`,
+jako biblioteka produkcyjna z dodanym pobraniem UPO.
 
 ### Realny E2E — dowód
 
 `tests/test_faktury_wystaw_e2e_ksef_test.py` (`pytest -m ksef_test`), przez pełny łańcuch
-`faktury.wystaw.wystaw()` jako nasz prawdziwy sprzedawca (NIP 1122003017, self-signed certyfikat
+`faktury.wystaw.wystaw()` jako testowy sprzedawca (NIP 1122003017, self-signed certyfikat
 testowy — dozwolony wyłącznie na środowisku testowym):
 
 - numer KSeF: `1122003017-20260825-967E7C800000-E0`
 - status: `przyjeta` (UPO odebrane w tej samej sesji)
 - XML FA(3) zwalidowany wobec `eliczydlo/core/schematy_xsd/schemat_FA(3)_v1-0E.xsd` PRZED wysyłką
 
-"Mock nie jest dowodem" — to jest jedyny akceptowany dowód działania wysyłki.
+Atrapa transportu nie jest dowodem — dowodem działania wysyłki jest tylko ten realny E2E.
 
 ## Uwierzytelnienie (`auth.py`)
 
-Łańcuch `challenge → XAdES-BES → token sesyjny → odświeżanie`, zgodny z pomiarem ze spike'a
-(`src/scripts/spike_xades_ksef_test.py`). Certyfikat: `core.sekrety.wczytaj_certyfikat_ksef()`
+Łańcuch `challenge → XAdES-BES → token sesyjny → odświeżanie`, zweryfikowany E2E na
+środowisku testowym. Certyfikat: `core.sekrety.wczytaj_certyfikat_ksef()`
 (plik `ksef-{srodowisko}.p12` w katalogu sekretów) z fallbackiem na self-signed cert **wyłącznie
 na środowisku testowym** — produkcja bez prawdziwego certyfikatu KSeF rzuca `KSeFAuthError`
-zamiast cichego fallbacku (blokada: pierwsza autoryzacja produkcyjna to
-osobny punkt kontrolny, self-signed dowodzi tylko formatu podpisu, nie łańcucha zaufania OCSP/CRL).
+zamiast cichego fallbacku (pierwszą autoryzację produkcyjną trzeba sprawdzić osobno:
+self-signed dowodzi tylko formatu podpisu, nie łańcucha zaufania OCSP/CRL).
 
 ## Pobieranie faktur zakupowych (`pull.py`)
 
