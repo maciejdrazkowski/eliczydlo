@@ -22,9 +22,8 @@ from tests.conftest import NIP_TESTOWY
 #: Realna szerokość, jaką `_stos_ekranow` (`okno_glowne.py`) daje KAŻDEMU
 #: ekranowi przy oknie 1180x820 (1180 − 252 `SZEROKOSC_NAWIGACJI` =
 #: 928) — ten sam budżet i to samo źródło co `test_gui_budzet_1180.py`
-#: (zakres worker-ewidencje, nie duplikuję importu między plikami
-#: różnych workerów — sama stała jest tam też zresztą wpisana dwukrotnie,
-#: to ustalona konwencja tego repo).
+#: (bez importu między plikami testów — sama stała jest tam też zresztą
+#: wpisana dwukrotnie, to ustalona konwencja tego repo).
 _SZEROKOSC_STOSU_EKRANOW = 928
 
 
@@ -143,8 +142,7 @@ def test_miesci_sie_w_budzecie_szerokosci_po_wczytaniu_danych(
     więc minimum to i tak najdłuższy segment ścieżki). Test mierzy
     `EkranCentrumPodmioty` DOKŁADNIE w tym stanie, w którym regres się
     ujawnił — Z realnie wczytanymi danymi, nie zaraz po konstrukcji —
-    bo `test_gui_budzet_1180.py` (zakres worker-ewidencje, cztery inne
-    ekrany) tej luki nie łapał.
+    bo `test_gui_budzet_1180.py` (inne ekrany) tej luki nie łapał.
 
     Mutacyjnie zweryfikowane (ręcznie, poza tym testem): tymczasowe
     podniesienie `_SZEROKOSC_TYTULU_MIN`/`_SZEROKOSC_SCIEZKI_MIN` w

@@ -273,7 +273,7 @@ def test_podstawa_zrodlowa_to_dokladnie_podstawa_z_pit36_roczny(conn: sqlite3.Co
 
 
 def test_danina_nalezna_nadwyzka_realistyczna_dokladna_kwota(conn: sqlite3.Connection):
-    """ZNALEZISKO, nie tylko test: `danina_nalezna` w tym module
+    """Uwaga, nie tylko test: `danina_nalezna` w tym module
     deklaruje ROUND_HALF_UP do pełnego grosza (`quantize(_GROSZ,
     rounding=ROUND_HALF_UP)` na `nadwyzka * stawka_daniny`), ale
     `nadwyzka` NIGDY nie jest niczym innym niż CAŁKOWITĄ liczbą złotych

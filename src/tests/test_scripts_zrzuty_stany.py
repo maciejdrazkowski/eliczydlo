@@ -60,8 +60,8 @@ def test_utworz_baze_pusta_jest_zmigrowana(tmp_path: Path) -> None:
 
 
 def test_utworz_baze_pusta_bez_ani_jednego_wiersza_zasiewu(tmp_path: Path) -> None:
-    """Stan 3 (pusty pierwotny, 
-    rozdz. 3) różni się od stanu 2 WYŁĄCZNIE brakiem danych — tabele,
+    """Stan 3 (pusty pierwotny) różni się od stanu 2 WYŁĄCZNIE brakiem
+    danych — tabele,
     które prawdziwy `_zasiej` w `zrzuty_gui.py` wypełnia przykładami
     `DEMO —`, mają tu zostać puste."""
     sciezka = tmp_path / "pusta.db"

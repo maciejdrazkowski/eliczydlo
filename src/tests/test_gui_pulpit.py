@@ -403,14 +403,14 @@ def test_baza_pusta_pokazuje_pusty_stan_mimo_terminow_kalendarzowych(qtbot):
     assert ekran._stos_tresci.currentWidget() is ekran._pusty_stan
     assert ekran._pusty_stan.isVisibleTo(ekran)
     # tytuł „Pulpit — rok…” ma być
-    # widoczny ZAWSZE, także w stanie 3 — makieta ekran-00 stan-3 go
-    # zachowuje nad ilustracją. Wcześniej siedział WEWNĄTRZ strony 0
+    # widoczny ZAWSZE, także w stanie 3, nad ilustracją. Wcześniej
+    # siedział WEWNĄTRZ strony 0
     # `_stos_tresci`, więc znikał razem z całą normalną treścią, gdy
     # stos przełączał się na stronę `_pusty_stan` — jedyny z 28 ekranów
     # z tą wadą.
     assert ekran._naglowek_rok.isVisibleTo(ekran), (
         "tytuł ekranu zniknął razem ze schowaną treścią normalnego "
-        "stanu — makieta go zachowuje nad stanem pustym"
+        "stanu — ma zostać nad stanem pustym"
     )
     assert ekran._naglowek_rok.text() == "Pulpit — rok 2026"
 

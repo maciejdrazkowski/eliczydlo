@@ -1,4 +1,4 @@
-"""Ekran Faktury zakupu (wiersz 4).
+"""Ekran Faktury zakupu.
 `QT_QPA_PLATFORM=offscreen` ustawione domyślnie w `conftest.py`.
 
 Pull z KSeF w testach end-to-end idzie przez podmianę
@@ -222,14 +222,14 @@ def _wynik_pull_stub() -> WynikPull:
 
 
 def test_pobierz_z_ksef_pokazuje_raport(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
-    """Połowa pierwsza (audyt punkt 2, rozdzielone z
+    """Połowa pierwsza (rozdzielone z
     dawnego `..._pokazuje_raport_i_odswieza`): DOWÓD POKAZANIA RAPORTU.
 
-    Audyt: `RaportPullDialog.exec` był podmieniony na `lambda self: None`
+    Dawniej `RaportPullDialog.exec` był podmieniony na `lambda self: None`
     — więc TREŚĆ raportu nigdy nie docierała do żadnej asercji, ani
     słabo, ani mocno, w OGÓLE. Naprawa NIE pomija `__init__` (jak dawny
     test) — łapie prawdziwą, skonstruowaną instancję dialogu i czyta z
-    NIEJ (`QListWidget` po `objectName`), tak jak reszta tej sesji
+    NIEJ (`QListWidget` po `objectName`), tak jak reszta testów GUI
     czyta stan prawdziwych widgetów zamiast wierzyć sygnałowi. Mockuje
     się WYŁĄCZNIE `.exec` (pętla modalna zawiesiłaby test), nigdy
     `__init__`."""

@@ -1,5 +1,5 @@
 """Testy `uslugi.skrzynka` — wyliczana kolejka wyjątków
-wymagających (makieta `02`).
+wymagających uwagi.
 
 Cztery tematy dostają szczególną uwagę, bo tylko one bronią tezy, że
 skrzynka jest CZYSTĄ FUNKCJĄ STANU BAZY, a nie kolejką z własnym
@@ -161,10 +161,9 @@ def test_swieza_baza_daje_terminy_i_nic_nie_wybucha(
 
 
 def test_liczniki_zgadzaja_sie_z_pozycjami(cfg: Konfiguracja, conn: sqlite3.Connection):
-    """Kafle makiety `02` czyta się wprost z `liczniki`; rozjazd między
-    kaflem a listą jest dokładnie tym defektem, który rewizja wypomniała
-    makietom („badge przy Skrzynce pracy ma cztery wartości, żadna nie
-    pasuje do Zadania (23)")."""
+    """Kafle skrzynki czyta się wprost z `liczniki`; rozjazd między
+    kaflem a listą (licznik przy Skrzynce pracy niezgodny z listą) jest
+    dokładnie tym defektem, którego ma nie być."""
     _dodaj_otwarta_probe(conn)
     _dodaj_nieudana_operacje(conn)
 
@@ -183,8 +182,8 @@ def test_liczniki_zgadzaja_sie_z_pozycjami(cfg: Konfiguracja, conn: sqlite3.Conn
 
 
 def test_kategoria_nowe_nie_istnieje(cfg: Konfiguracja, conn: sqlite3.Connection):
-    """Zakładka `Nowe` makiety wymagałaby stanu „przeczytane", czyli
-    WŁASNEJ TABELI — a tabeli nikt nie zamówił. Skrzynka jest czystą
+    """Zakładka `Nowe` wymagałaby stanu „przeczytane", czyli
+    WŁASNEJ TABELI — a takiej tabeli program nie ma. Skrzynka jest czystą
     funkcją stanu bazy i to jest sprawdzalne strukturalnie."""
     assert "Nowe" not in skrzynka.KATEGORIE
 
@@ -418,7 +417,7 @@ def test_termin_bliski_ma_wage_wysoka_daleki_niska(
         (date(2026, 8, 10), "20.08.2026"),
     ],
 )
-def test_termin_tekst_ma_postac_z_makiety(dzisiaj: date, oczekiwany: str):
+def test_termin_tekst_ma_oczekiwana_postac(dzisiaj: date, oczekiwany: str):
     assert skrzynka._termin_tekst(date(2026, 8, 20), dzisiaj) == oczekiwany
 
 

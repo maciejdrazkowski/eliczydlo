@@ -1,5 +1,5 @@
 """Testy `ksef.widok.faktury_zakupu_roku` — widok listy faktur zakupu dla
-ekranu Faktury zakupu GUI (wiersz 4)."""
+ekranu Faktury zakupu GUI."""
 
 from __future__ import annotations
 

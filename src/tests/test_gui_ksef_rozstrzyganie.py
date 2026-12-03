@@ -522,7 +522,7 @@ def test_zapisz_recznie_zapisuje_stan_i_odswieza_liste(
     assert rozstrzygniecia == [1]
 
     # Lista otwartych prób w dialogu ma się odświeżyć po rozstrzygnięciu
-    # (zakres zadania punkt 4) — `_odswiez` wewnętrzny dysponuje jeszcze
+    # — `_odswiez` wewnętrzny dysponuje jeszcze
     # jedno `_POL_LISTA`, poza tym oczekanym wyżej. Sprawdzone od strony
     # WIDGETU (bezpieczne — nie dotyka `watek.conn`) PRZED odczytem bazy
     # niżej, żeby ten `_POL_LISTA` na pewno już się skończył zanim

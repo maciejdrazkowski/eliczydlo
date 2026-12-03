@@ -353,7 +353,7 @@ def test_podmiot_zmieniony_w_trakcie_zlecenia_zdejmuje_zaslone(
 
 
 def test_zatwierdz_dopasowanie_z_adaptera_mutuje_do_bazy(tmp_path, conn, kontekst):
-    """Połowa pierwsza (audyt punkt 1, rozdzielone z
+    """Połowa pierwsza (rozdzielone z
     dawnego `..._mutuje_i_regeneruje_eksport`): DOWÓD MUTACJI DO BAZY.
     Plik eksportu ten test celowo NIE dotyka — patrz
     `test_zatwierdz_dopasowanie_z_adaptera_regeneruje_plik_eksportu`

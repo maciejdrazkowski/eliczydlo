@@ -65,7 +65,7 @@ realnie próbuje połączyć się z `wl-api.mf.gov.pl` — dziś nieszkodliwie
 ale przed tą zmianą leciało to naprawdę, z każdym biegiem bramki.
 Właściwa naprawa to dodanie `client: httpx.Client | None = None` do
 `wystaw()` i przekazanie go do `bialalista.sprawdz(..., client=client)`
-— nie leży w plikach, do których ten worker miał dostęp.
+— to osobna zmiana w `faktury/wystaw.py`.
 
 ## Tabela
 

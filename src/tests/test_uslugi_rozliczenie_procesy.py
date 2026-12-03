@@ -1,10 +1,9 @@
 """`uslugi.rozliczenie.wyliczenia_miesiaca`/`wysylki_miesiaca`/
 `platnosci_miesiaca`/`oznacz_kontrole_zakonczona` — cztery z sześciu
 funkcji warstwy usług, na których mają stanąć ekrany „Rozliczenie
-miesiąca" (makiety 29-31) i „Kontrola" (makieta 28), których dziś nie ma
-(audyt,).
+miesiąca" (Wyliczenia, Wysyłki, Płatności) i „Kontrola".
 
-Pięć z sześciu funkcji tego zadania to czysty odczyt (bez `kontekst`,
+Pięć z sześciu tych funkcji to czysty odczyt (bez `kontekst`,
 bez wpisu w dzienniku) — `oznacz_kontrole_zakonczona` jest jedynym
 wyjątkiem, mutuje przez `operacja`+`transakcja`+`dziennik.zapisz`, bez
 własnej tabeli."""

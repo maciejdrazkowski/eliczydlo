@@ -690,7 +690,7 @@ def test_blad_ksiegi_pokazuje_stan_bledu_na_ekranie(qtbot, watek_gotowy, monkeyp
 
 
 # --------------------------------------------------------------------
-# Część F — słownik układu z makiet (przebudowa wizualna)
+# Część F — słownik układu (ikony, stany, role przycisków)
 #
 # Te zapadki pilnują UMÓW MIĘDZY PLIKAMI, których żaden test funkcjonalny
 # nie dotyka, bo każda z nich psuje się CICHO: zła nazwa ikony daje pustą

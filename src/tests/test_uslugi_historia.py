@@ -1,5 +1,5 @@
 """Testy `uslugi.historia` — ODCZYTOWY widok dziennika
-zdarzeń dla ekranu „Historia i potwierdzenia" (makieta `09`).
+zdarzeń dla ekranu „Historia i potwierdzenia".
 
 Trzy tematy dostają szczególną uwagę, bo tylko one uzasadniają istnienie
 tego modułu jako osobnej bramy zamiast surowego `SELECT` w ekranie:

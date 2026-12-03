@@ -1,5 +1,4 @@
-"""Test architektury — cztery reguły z
-tabeli tego zadania (1-4) plus trzy reguły z audytu (5-7),
+"""Test architektury — reguły zależności między modułami (1-7 i dalsze),
 sprawdzone WYŁĄCZNIE analizą AST importów (i, dla reguł 4 i 6,
 wywołań/literałów SQL) w plikach źródłowych. Reguły 1-7 nie importują
 ani nie uruchamiają żadnego modułu produkcyjnego — to jest analiza
@@ -42,9 +41,8 @@ takiej samej nazwie w innym module — to jest świadomy kompromis
 mechanicznej, uczciwej reguły, nie próba semantycznej analizy przepływu
 danych.
 
-Reguły 5 i 6 promują na test dwa twierdzenia
-znalezione w audycie 
-jako "prawdziwe, ale nieegzekwowane". Obie są napisane na poziomie
+Reguły 5 i 6 promują na test dwa twierdzenia z dokumentacji modułów,
+które wcześniej nie były niczym egzekwowane. Obie są napisane na poziomie
 KIERUNKU, nie dzisiejszej listy plików: reguła 5 zabrania `ksef/**`
 sięgania w głąb `kpir`/`jpk` (dowolnym importem), nie wylicza, co
 `ksef/**` WOLNO importować — dodanie nowej, legalnej zależności do
@@ -688,7 +686,7 @@ def _importuje_ktorykolwiek(drzewo: ast.Module, moduly_zakazane: tuple[str, ...]
 
 
 def test_regula_5_ksef_nie_zalezy_od_kpir_ani_jpk():
-    """Reguła 5 (audyt /karta): `ksef/**` nie importuje
+    """Reguła 5: `ksef/**` nie importuje
     `eliczydlo.kpir` ani `eliczydlo.jpk`, w żadnej formie i pod
     żadnym aliasem — kierunek zależności jest jednostronny (KSeF ->
     KPIR, przez `uslugi/`), nigdy odwrotnie.
@@ -727,7 +725,7 @@ _LITERALY_ZAPISU_FAKTUR = (
 
 
 def test_regula_6_bank_nie_pisze_do_faktur():
-    """Reguła 6 (audyt /karta): `bank/**` nie zawiera literału
+    """Reguła 6: `bank/**` nie zawiera literału
     SQL piszącego do `faktura_sprzedazy` ani `faktura_zakupu`.
 
     `bank/rozrachunki.py` i `bank/README.md` twierdzą: moduł `bank`
@@ -756,8 +754,8 @@ def _pakiety_domenowe() -> tuple[str, ...]:
     """Wszystkie pakiety `eliczydlo.<X>` OPRÓCZ `core` — wyliczone
     DYNAMICZNIE z drzewa katalogów (obecność `__init__.py`), nie zaszyte
     na sztywno jako lista nazw. Dodanie nowego pakietu domenowego
-    (rzadkie, świadome zdarzenie architektoniczne — poprzednio: zadanie
-    dodające `dokumenty/`) automatycznie robi go zakazanym dla
+    (rzadkie, świadome zdarzenie architektoniczne, jak dodanie
+    `dokumenty/`) automatycznie robi go zakazanym dla
     `core/` w regule niżej, bez zmiany tego pliku — to jest różnica
     między regułą pisaną na poziomie KIERUNKU a listą dzisiejszych
     pakietów, którą trzeba by ręcznie aktualizować."""
@@ -771,10 +769,10 @@ def _pakiety_domenowe() -> tuple[str, ...]:
 
 
 def test_regula_7_core_nie_zalezy_od_zadnego_modulu_domenowego():
-    """Reguła 7 (audyt /karta): `core/__init__.py` twierdzi
+    """Reguła 7: `core/__init__.py` twierdzi
     „core nie zależy od niczego domenowego — jest fundamentem, na którym
-    stoją wszystkie pozostałe moduły." Sprawdzone w audycie jako
-    prawdziwe (żaden plik `core/*.py` nie importuje niczego spoza
+    stoją wszystkie pozostałe moduły." To jest
+    prawda (żaden plik `core/*.py` nie importuje niczego spoza
     `eliczydlo.core`), ale dotąd niczym nie egzekwowane — reguła 2 pilnuje
     JEDNEGO konkretnego kierunku tego samego kształtu (domena nie
     importuje `gui`); ten test pilnuje kierunku odwrotnego w drugą

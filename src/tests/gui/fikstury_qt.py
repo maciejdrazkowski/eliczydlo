@@ -269,7 +269,7 @@ class HistoriaOkien(list):
     statycznych metod `QMessageBox` (`WywolanieOknaStatycznego`).
 
     Podklasa `list`, nie osobny typ i nie `NamedTuple` z dwoma polami:
-    `test_verify_v7_zapadka_modal.py` już robi `len(zapadka_okien_bledu)`
+    `test_zapadka_okien_bledu_modal.py` już robi `len(zapadka_okien_bledu)`
     i `zapadka_okien_bledu[0]` na tym, co ten fixture zwraca — zmiana typu
     zwracanego złamałaby istniejący, zielony test regresyjny zamiast
     dołożyć ochronę. Dwie listy zostają CELOWO rozdzielone, nie w jednej
@@ -292,7 +292,7 @@ def zapadka_okien_bledu(monkeypatch: pytest.MonkeyPatch) -> HistoriaOkien:
     wygody. Obie drogi otwierają PRAWDZIWĄ zagnieżdżoną pętlę zdarzeń Qt, a
     w biegu bezekranowym nikt nie ma jak kliknąć „OK".
 
-    Zmierzony pierwszy mechanizm zawisu (naprawiony jako V-7): nieobsłużona
+    Zmierzony pierwszy mechanizm zawisu (naprawiony pierwszą dziurą zapadki): nieobsłużona
     trasa w atrapie HTTP -> `AssertionError` -> `RouterBledow` ->
     `dialogi.pokaz_blad_domenowy` -> `QMessageBox.exec` -> zawis bez
     jednej linii wyjścia (nie czerwony test — CAŁA bramka stoi).
@@ -337,7 +337,7 @@ def zapadka_okien_bledu(monkeypatch: pytest.MonkeyPatch) -> HistoriaOkien:
     a mimo to NIE chroniła przed dokładnie tym samym zawisem, tylko wejściem
     z innej strony. Zmierzone na żywo: ekran wołający
     `QMessageBox.information` bez WŁASNEGO, lokalnego patcha wieszał
-    bieg bezekranowy identycznie jak nieobsłużone `.exec` sprzed V-7—
+    bieg bezekranowy identycznie jak nieobsłużone `.exec` bez zapadki —
     `pytest` zabity dopiero twardym `timeout` z zewnątrz, zero wyjścia od
     środka.
 

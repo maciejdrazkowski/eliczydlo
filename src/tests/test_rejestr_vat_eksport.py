@@ -1,5 +1,5 @@
-"""Testy `rejestr_vat.eksport` — determinizm i format CSV (zadanie
-4.1, ten sam wzorzec co `test_eksport.py` dla `kpir.eksport`)."""
+"""Testy `rejestr_vat.eksport` — determinizm i format CSV (ten sam
+wzorzec co `test_eksport.py` dla `kpir.eksport`)."""
 
 from __future__ import annotations
 

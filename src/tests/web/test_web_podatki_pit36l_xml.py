@@ -266,7 +266,7 @@ def test_wysylka_z_dobrym_sha256_zleca_zadanie_z_plikiem_i_rokiem_bez_kwoty(
     assert len(zadania) == 1
     rodzaj, parametry, stan = zadania[0]
     assert (rodzaj, stan) == ("edeklaracje_wyslij_test_z_konfiguracji", "oczekuje")
-    # Skrót z wydruku idzie do zadania (FC-1): worker wysyła tylko bajty o tym skrócie.
+    # Skrót z wydruku idzie do zadania kolejki: worker wysyła tylko bajty o tym skrócie.
     assert json.loads(parametry) == {"sciezka_xml": str(plik), "okres": "2026", "sha256": pola["sha256"]}
     assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zlozenie") == [(0,)]
     # Ponowne kliknięcie (ten sam token i parametry) to to samo zadanie, nie drugie.

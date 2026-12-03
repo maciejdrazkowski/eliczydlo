@@ -1,7 +1,7 @@
-"""Testy `uslugi.bank.dodaj_rachunek`/`ustaw_rachunek_domyslny` (zadanie
-) — warstwa usług nad `bank.rachunki`: koperta (`operacja`), dziennik
+"""Testy `uslugi.bank.dodaj_rachunek`/`ustaw_rachunek_domyslny` — warstwa
+usług nad `bank.rachunki`: koperta (`operacja`), dziennik
 zdarzeń, i przede wszystkim dowód, że te dwie funkcje NAPRAWDĘ odblokowują
-wystawienie faktury, które bez nich było niemożliwe: tabela
+wystawienie faktury, które bez nich byłoby niemożliwe: tabela
 `rachunek_bankowy` istniała od migracji 0026, ale żaden kod w Pythonie do
 niej nie pisał."""
 

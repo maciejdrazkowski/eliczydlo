@@ -1,4 +1,4 @@
-"""Ekran Kontrahenci (wiersz 5).
+"""Ekran Kontrahenci.
 `QT_QPA_PLATFORM=offscreen` ustawione domyślnie w `conftest.py`.
 
 Sprawdzenie NIP w testach end-to-end idzie przez `httpx.MockTransport`
@@ -153,7 +153,7 @@ def test_lista_pokazuje_zapisanych_kontrahentow(qtbot, watek_gotowy, pomost_zada
 
 
 def test_sprawdz_nip_bez_pola_pokazuje_ostrzezenie(qtbot, watek_gotowy, monkeypatch):
-    """Połowa pierwsza (audyt /, rozdzielone z dawnego
+    """Połowa pierwsza (rozdzielone z dawnego
     `..._pokazuje_ostrzezenie_i_nie_woła_watku"): DOWÓD OSTRZEŻENIA.
     Dowód „nie woła wątku" jest w
     `test_sprawdz_nip_bez_pola_nie_wola_watku` niżej."""
@@ -276,7 +276,7 @@ def _sprawdz_nip_z_mockiem(
 
 
 def test_sprawdz_nip_zapisuje_do_cache(qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch):
-    """Połowa pierwsza (audyt punkt 3, rozdzielone z
+    """Połowa pierwsza (rozdzielone z
     `..._i_odswieza_liste"): DOWÓD ZAPISU. Widoku ekranu ten test celowo
     NIE dotyka — patrz `test_sprawdz_nip_odswieza_liste` niżej."""
     # `tmp_path` jest tym samym obiektem, którego `watek_gotowy` użył do

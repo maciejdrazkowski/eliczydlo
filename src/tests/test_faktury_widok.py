@@ -1,6 +1,5 @@
 """Testy `faktury.widok` — lista faktur sprzedaży i wznowienie
-przerwanego szkicu dla ekranu GUI (wiersz
-3 i zakres zadania punkt 6: "obsługa przerwanego szkicu").
+przerwanego szkicu dla ekranu GUI Faktury sprzedaży.
 
 Fixture buduje wiersze BEZPOŚREDNIO przez SQL (nie przez pełny
 `faktury.wystaw.wystaw` z mockiem KSeF) — `widok.py` jest czysto

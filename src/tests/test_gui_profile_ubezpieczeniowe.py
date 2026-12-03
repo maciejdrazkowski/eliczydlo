@@ -529,11 +529,10 @@ def test_osoba_bez_okresu_dostaje_zdanie_prowadzace_do_akcji_ze_skutkiem(
     qtbot, watek_gotowy
 ):
     """Stan 3 z ZAZNACZONĄ osobą — inna przyczyna pustki niż brak
-    zaznaczenia, więc inne zdanie. Kontrakt rozdz. 3 żąda zdania
-    „prowadzącego do akcji", a nie samego stwierdzenia faktu: zdanie ma
-    nazwać przycisk ORAZ skutek zaniechania (bez okresu program nie zna
-    kodu tytułu i odmówi wyliczenia składki — `33_`, stan 9
-    nazywa to „stanem pierwszoplanowym tego ekranu").
+    zaznaczenia, więc inne zdanie. Zdanie ma prowadzić do akcji, a nie
+    tylko stwierdzać fakt: ma nazwać przycisk ORAZ skutek zaniechania
+    (bez okresu program nie zna kodu tytułu i odmówi wyliczenia składki
+    — to jest stan pierwszoplanowy tego ekranu).
 
     MUTACJA-DOWOD: cel to treść `_werdykt_okresy.setText` w
     gałęzi `not osoba.okresy` metody `_wypelnij_okresy`."""

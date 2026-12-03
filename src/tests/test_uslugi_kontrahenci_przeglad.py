@@ -1,4 +1,4 @@
-"""Testy dwóch brakujących funkcji z audytu zadania (`uslugi.
+"""Testy dwóch funkcji przeglądu kontrahentów (`uslugi.
 kontrahenci.liczniki_bialej_listy` i `.wiersze_kontrahentow`) — obie
 czytają wyłącznie `weryfikacja_rachunku` / `faktura_zakupu` /
 `kontrahenci_cache`, nic nie mutują.

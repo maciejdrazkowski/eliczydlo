@@ -3,7 +3,7 @@
 
 Pierwszy z pięciu ekranów procesu i jedyny mutujący (`gui.polecenia.
 oznacz_kontrole_zakonczona`) — zakres tego pliku jest CELOWO węższy niż
-pełna makieta 28: brak kafli liczbowych, panelu porównania duplikatu i
+pełny ekran Kontrola: brak kafli liczbowych, panelu porównania duplikatu i
 kart blokad z ekranu Bank, bo ich adaptery (`uslugi.dokumenty.porownaj_
 duplikat`, `oznacz_duplikat` i pokrewne) nie są dziś „podłogą gotową".
 Ten plik sprawdza to, co ekran naprawdę robi: pokazuje `stan.kroki[2].

@@ -1,7 +1,7 @@
-"""Ekran „Faktury sprzedaży" — zaległy błąd po zmianie podmiotu (zadanie
-, twarz druga — oś okna błędu, `_blad` obok `_wynik_gotowy`): błąd
+"""Ekran „Faktury sprzedaży" — zaległy błąd po zmianie podmiotu (oś okna
+błędu, `_blad` obok `_wynik_gotowy`): błąd
 zlecenia wysłanego PRZED przełączeniem podmiotu nie ma prawa pokazać
-okna komunikatu opisującego podmiot, którego właściciel już nie ogląda.
+okna komunikatu opisującego podmiot, którego użytkownik już nie ogląda.
 
 `_podmiot_zmieniony` tego ekranu woła `self._selekcja_zmieniona`
 bezwarunkowo — ta łata domyka WYŁĄCZNIE oś okna błędu, nie oś martwych

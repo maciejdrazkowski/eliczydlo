@@ -336,7 +336,7 @@ def test_dane_rok_z_wpisami_ma_bramke_z_powodem_i_brakujace_elementy(tmp_path, c
 def test_dane_rok_trwajacy_daje_kompletnosc_niedostepna_przed_koncem_roku(
     tmp_path, conn
 ):
-    """Wiersz makiety: `Kompletność dokumentów` — ⊖ „Niedostępne przed
+    """Wiersz `Kompletność dokumentów` — ⊖ „Niedostępne przed
     końcem roku”, dopóki rok nie minął. Nigdy „Gotowe”: grudniowe
     dokumenty jeszcze nie przyszły."""
     cfg = _cfg(tmp_path)

@@ -678,7 +678,7 @@ def test_tabela_dostaje_wysokosc_wiersza_z_tokenow_i_nie_pozwala_edytowac(qtbot)
     )
     assert not widok.showGrid()
 # --------------------------------------------------------------------
-# Wspolne komponenty wystawione w zadaniu 
+# Wspólne komponenty
 # --------------------------------------------------------------------
 
 

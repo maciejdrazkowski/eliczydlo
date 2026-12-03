@@ -184,8 +184,8 @@ def test_ekran_pusty_rok_chowa_karte_szczegolow_i_ma_opis_z_przyciskiem(qtbot):
     # opis` porównywało stałą modułu z tekstem, który `_aktualizuj_
     # widocznosc` ustawia WPROST z TEJ SAMEJ stałej — tautologia, mutacja
     # treści `_OPIS_PUSTO` na samą kropkę przechodziła 12/12. Czytane
-    # teraz przez publiczne `PustyStan.opis` (fundament, 
-    # punkt), nie prywatne `_opis` — i sprawdzane na FAKT (wzmianka
+    # teraz przez publiczne `PustyStan.opis`, nie prywatne `_opis` —
+    # i sprawdzane na FAKT (wzmianka
     # kroku 1 „Dokumenty", z którego wiersze KPiR naprawdę pochodzą), nie
     # na dosłowne brzmienie stałej.
     opis = ekran._pusty_stan.opis()

@@ -608,7 +608,7 @@ def test_stop_9a_pokazuje_modal_i_ponowienie_z_potwierdzeniem_zapisuje_dziennik(
     monkeypatch.setattr(
         kreator_modul.PotwierdzenieWysylkiDialog, "exec", lambda self: QDialog.DialogCode.Accepted
     )
-    # Audyt punkt 5 (miękki): dawna wersja mockowała WYŁĄCZNIE
+    # Dawna wersja mockowała WYŁĄCZNIE
     # `.exec`, więc „pokazuje modal” było dowodzone pośrednio — przez
     # to, że baza pokazuje `potwierdzono_9a=1` na końcu, co jest
     # SKUTKIEM ścieżki-akceptacji, nie dowodem, że modal w ogóle

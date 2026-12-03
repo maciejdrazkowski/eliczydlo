@@ -450,7 +450,7 @@ def test_status_z_flaga_dopisuje_dni_po_terminie_tylko_gdy_termin_minal(tmp_path
 
     assert w_dniu_terminu.status_z_flaga == "Nieopłacone"
     assert po_terminie.status_z_flaga == "Nieopłacone — po terminie od 10 dni"
-    # Status bez flagi zostaje czystym stanem makiet.
+    # Status bez flagi zostaje czystym stanem płatności.
     assert po_terminie.status_platnosci == "Nieopłacone"
     wiersz = next(m for m in po_terminie.miesiace if m.miesiac == "2026-08")
     assert wiersz.status_z_flaga == "Nieopłacone — po terminie od 10 dni"

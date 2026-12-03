@@ -392,9 +392,8 @@ def test_blad_odczytu_stanu_po_udanym_pokazie_nie_zostawia_brak_blokad(
     qtbot, tmp_path, pomost_zadan, monkeypatch, zapadka_okien_bledu
 ):
     """Stan 5 dla `_POL_STAN`: „Brak blokad wysyłki" sprzed błędu nie może
-    zostać widoczne jako aktualne — to jest dokładnie ryzyko z briefu
-    zadania, „nic nie blokuje" czytane tam, gdzie program po prostu nie
-    wie."""
+    zostać widoczne jako aktualne — to jest dokładnie to ryzyko: „nic nie
+    blokuje" czytane tam, gdzie program po prostu nie wie."""
     cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
     try:
         ekran = EkranWysylkiMiesiaca(cfg, watek, _stan_aplikacji())

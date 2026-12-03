@@ -253,7 +253,7 @@ def test_nazwy_kwot_sa_te_same_z_stawkami_i_bez(tmp_path, conn):
 
 def test_artefakty_bez_plikow_na_dysku_sa_niegotowe(tmp_path, conn):
     """Artefakt, którego nie ma, melduje `gotowy=False` — nie „Gotowy ·
-    PDF" z makiety.
+    PDF".
 
     MUTACJA-DOWOD: wpisanie w `_artefakt` stałego `gotowy=True`
     (albo sprawdzanie `sciezka.parent.exists` zamiast
@@ -266,7 +266,7 @@ def test_artefakty_bez_plikow_na_dysku_sa_niegotowe(tmp_path, conn):
 
     assert len(artefakty) == 3
     assert all(not a.gotowy for a in artefakty)
-    # Prawdziwe formaty, nie „PDF" z makiety — program nie ma generatora
+    # Prawdziwe formaty, nie „PDF" — program nie ma generatora
     # PDF w żadnej postaci.
     assert {a.format for a in artefakty} == {"MD", "XML", "CSV"}
     assert all("PDF" != a.format for a in artefakty)

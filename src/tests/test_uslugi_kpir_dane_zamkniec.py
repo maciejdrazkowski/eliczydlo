@@ -1,6 +1,5 @@
 """`uslugi.kpir.dane_zamkniec` i `uslugi.kpir.blokady_zamkniecia_miesiaca`
- — ekran „Rozliczenia > Zamknięcia" (makieta 13) nie ma dziś warstwy
-usług, na której mógłby stanąć (audyt).
+— warstwa usług pod ekranem „Rozliczenia > Zamknięcia".
 
 Obie funkcje są czystym odczytem: bez `kontekst`, bez wpisu w dzienniku —
 ta sama granica co `uslugi.bank.eksportuj_wyciagi`/`uslugi.rejestr_vat

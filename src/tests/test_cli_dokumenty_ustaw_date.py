@@ -8,7 +8,7 @@ datę", ale żadne polecenie CLI tego nie robiło. `dokumenty` miało tylko
 miesiąca z instrukcją, której nie dało się wykonać.
 
 Testy jadą przez `main(argv)`, tą samą drogą co właściciel — wzorzec
-z `test_cli_ksef_dosylka_bledy.py` i innych plików tej sesji."""
+z `test_cli_ksef_dosylka_bledy.py` i innych testów CLI."""
 
 from __future__ import annotations
 
@@ -130,7 +130,7 @@ def test_zamkniety_miesiac_odmawia_przez_cli(repo, capsys):
 
 
 def test_ustaw_date_zmienia_kod_blokady_nie_zdejmuje_jej(repo):
-    """ sedno drugiego dopisku prowadzącego: `dokumenty.model.niezaksiegowane`
+    """Sedno: `dokumenty.model.niezaksiegowane`
     filtruje wyłącznie po `encja_typ IS NULL`, bez warunku na datę —
     `ustaw-date` NIGDY nie zdejmuje blokady TEGO miesiąca, tylko zwęża,
     do którego miesiąca dokument w ogóle należy. Dowód od strony bramki:

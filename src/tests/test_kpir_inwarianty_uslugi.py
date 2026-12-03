@@ -1,4 +1,4 @@
-"""Audyt tury 5 (worker w3): dwa inwarianty najwyższej stawki w
+"""Dwa inwarianty najwyższej stawki w
 `eliczydlo.uslugi.kpir`, dotąd nieegzekwowane żadnym testem WPROST przez
 warstwę usług.
 

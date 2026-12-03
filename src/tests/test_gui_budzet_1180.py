@@ -1,7 +1,6 @@
-"""Zapadki budżetu okna (dług wysokości/szerokości z pomiaru fundamentu):
-przy oknie
+"""Zapadki budżetu okna (wysokość i szerokość): przy oknie
 1180x820 `_stos_ekranow` dostaje ~681 px wysokości i 928 px szerokości —
-ekrany z tego pliku (zakres worker-ewidencje: `ksiega.py`, `zamkniecia.py`,
+ekrany z tego pliku (`ksiega.py`, `zamkniecia.py`,
 `rozliczenie_roczne.py`, `vat_jpk.py`, `srodki_trwale.py`, `remanenty.py`)
 mają swój `minimumSizeHint` TRZYMAĆ się tego budżetu i mieć ZERO pikseli
 poziomego scrolla na własnych tabelach, bez chowania treści (`QScrollArea`

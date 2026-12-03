@@ -76,8 +76,7 @@ _USLUGA_BRUTTO = Decimal("492.00")
 
 
 def test_ekran_nie_importuje_decimal():
-    """Kontrakt ekranu:
-    `Sprawozdanie.zgadza_sie` jest policzone w warstwie ksiąg, ekran
+    """`Sprawozdanie.zgadza_sie` jest policzone w warstwie ksiąg, ekran
     tylko pokazuje wynik jako napis z `gui.polecenia.DaneSprawozdania`.
     Import `decimal` tutaj byłby dowodem, że ekran zaczął liczyć sam."""
     sciezka = Path(inspect.getfile(EkranSprawozdanie))

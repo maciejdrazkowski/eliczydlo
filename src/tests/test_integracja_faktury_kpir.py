@@ -149,8 +149,7 @@ def conn(tmp_path):
     oznacz_podmiot(polaczenie)
     # Remanent początkowy jest wymagany przed jakimkolwiek księgowaniem
     # — dokładnie ten sam wymóg co w produkcji, wartość 0
-    # dopuszczalna (patrz `dane/eliczydlo.db` produkcyjnie, potwierdzone
-    # przez właściciela: brak towarów/materiałów na dzień rozpoczęcia).
+    # dopuszczalna (firma bez towarów i materiałów na dzień rozpoczęcia).
     kpir_model.zapisz_remanent_poczatkowy(
         polaczenie, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
     )

@@ -2,9 +2,9 @@
 rozliczeniowym.
 
 `uslugi.rozliczenie.wysylki_miesiaca` budowała pozycję KSeF na ekranie
-rozliczenia MIESIĄCA z `otwarte_proby(conn)` bez okresu — czyli właściciel
-widział TAM wszystkie otwarte próby w całej bazie, nie tylko te, które
-blokują oglądany miesiąc. `uslugi.rozliczenie` nie jest tego zadania: ten
+rozliczenia MIESIĄCA z `otwarte_proby(conn)` bez okresu — czyli użytkownik
+widziałby TAM wszystkie otwarte próby w całej bazie, nie tylko te, które
+blokują oglądany miesiąc. `uslugi.rozliczenie` ma własne testy: ten
 plik sprawdza wyłącznie samą funkcję odczytu w `ksef.proba`/`uslugi.ksef`,
 z naciskiem na dwie rzeczy, które są tu całą trudnością: PO KTÓREJ dacie
 filtrować (faktury, nie próby) i co się dzieje z fakturą bez daty."""

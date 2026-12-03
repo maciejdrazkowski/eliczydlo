@@ -1,7 +1,6 @@
 """Testy `uslugi.kontrahenci.sprawdz_i_zapisz_cache` — sklejka
-"biała lista -> cache" (przeniesione z
-`__main__.py::_polecenie_kontrahenci_sprawdz`), wołana zarówno przez
-CLI jak i przez kreator faktur GUI (zakres zadania punkt 3)."""
+"biała lista -> cache", wołana zarówno przez
+CLI jak i przez kreator faktur GUI."""
 
 from __future__ import annotations
 

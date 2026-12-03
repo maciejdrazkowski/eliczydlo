@@ -380,7 +380,7 @@ def test_stan8_rok_zamkniety_gasi_oba_przyciski_a_tabela_zostaje_czytelna(
 def test_wybor_wiersza_laduje_pozycje_remanentu_do_panelu(
     qtbot, tmp_path, pomost_zadan
 ):
-    """Panel prawy z makiety `12` — sekcja „Informacje" i tabela „Pozycje
+    """Panel prawy — sekcja „Informacje" i tabela „Pozycje
     remanentu", ładowana OSOBNYM zleceniem (`remanenty_pozycje`).
 
     MUTACJA-DOWOD: usunięcie `self._kontekst.wyslij(... _POL_
@@ -426,7 +426,7 @@ def test_wybor_wiersza_laduje_pozycje_remanentu_do_panelu(
 
 
 def test_eksportuj_tworzy_plik(qtbot, tmp_path, pomost_zadan):
-    """Przycisk `Eksportuj` z makiety `12`. Nic nie mutuje w bazie —
+    """Przycisk `Eksportuj`. Nic nie mutuje w bazie —
     dowodem jest istnienie PLIKU, nie wpis w dzienniku.
 
     MUTACJA-DOWOD: podmiana `polecenia.eksportuj_remanenty` na
