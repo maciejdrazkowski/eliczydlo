@@ -801,7 +801,7 @@ def test_procedura_dostepu_okna_ma_odcisk_odbior_i_wycofanie():
     for fraza in (
         "ssh-keygen -t ED25519",
         "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub",
-        "ssh -t eliczydlo-okno",
+        "ssh -tt eliczydlo-okno",
         "-o ClearAllForwardings=no -o ExitOnForwardFailure=yes -R ",
         "### 6. Wycofanie",
         "INSTALACJA-SERWERA.md",

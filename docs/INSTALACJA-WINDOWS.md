@@ -90,7 +90,7 @@ Pierwsze połączenie pyta o odcisk klucza serwera: porównaj go z wynikiem `ssh
 | Próba | Oczekiwany wynik |
 |---|---|
 | `'{"$t":"dict","v":[["op","wersja"]]}' \| ssh eliczydlo-okno` | jedna linia JSON zaczynająca się od `{"$t":"dict","v":[["ok",true],["op","wersja"],["wersja_programu",` |
-| `'' \| ssh -t eliczydlo-okno` | brak terminala i powłoki: `PTY allocation request failed`, potem tylko odpowiedź programu na puste żądanie (odmowa `zle_zadanie`) |
+| `'' \| ssh -tt eliczydlo-okno` | brak terminala i powłoki: `PTY allocation request failed` i koniec połączenia (starszy klient ssh pokazuje potem jeszcze odpowiedź programu na puste żądanie, odmowę `zle_zadanie`) |
 | `'' \| ssh eliczydlo-okno cmd` | inne polecenie jest pomijane: ta sama odpowiedź programu na puste żądanie, bez powłoki |
 | `ssh -o ClearAllForwardings=no -o ExitOnForwardFailure=yes -R 18080:127.0.0.1:22 -N eliczydlo-okno` | `remote port forwarding failed for listen port 18080` i koniec połączenia |
 

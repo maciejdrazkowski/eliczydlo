@@ -352,8 +352,13 @@ jobs:
           printf '%s\n' "$ZADANIE" | "${SSH_OKNA[@]}" 'echo PRZEMYT; id' > "$OKNO/inne-polecenie.txt"
           cmp <(head -n 1 "$OKNO/wersja-ssh.txt") <(head -n 1 "$OKNO/inne-polecenie.txt")
           ! grep -q 'PRZEMYT\|uid=' "$OKNO/inne-polecenie.txt" || exit 1
-          printf '\n' | "${SSH_OKNA[@]}" -tt > "$OKNO/terminal.txt" 2>&1 || true
-          grep -q 'zle_zadanie' "$OKNO/terminal.txt"
+          # Odmowa terminala: klient ssh od wersji 9 kończy wtedy połączenie (kod 255), starszy dostaje odpowiedź
+          # programu na puste żądanie; powłoki nie ma w żadnym z tych przypadków.
+          kod=0
+          printf '\n' | "${SSH_OKNA[@]}" -tt > "$OKNO/terminal.txt" 2>&1 || kod=$?
+          grep -q 'PTY allocation request failed' "$OKNO/terminal.txt"
+          [ "$kod" -eq 255 ] || grep -q 'zle_zadanie' "$OKNO/terminal.txt"
+          ! grep -q 'uid=' "$OKNO/terminal.txt" || exit 1
           printf '%s\n' "$ZADANIE" | "${SSH_OKNA[@]}" -o SendEnv=BASH_ENV -o SetEnv=BASH_ENV=/etc/hostname > "$OKNO/bash-env.txt" 2> "$OKNO/bash-env-bledy.txt"
           cmp <(head -n 1 "$OKNO/wersja-ssh.txt") <(head -n 1 "$OKNO/bash-env.txt")
           ! grep -q "$(cat /etc/hostname)" "$OKNO/bash-env-bledy.txt" || exit 1
