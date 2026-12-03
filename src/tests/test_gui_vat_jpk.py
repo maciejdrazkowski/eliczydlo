@@ -155,7 +155,7 @@ def test_baner_pokazuje_ze_firma_nie_jest_podatnikiem_vat(qtbot, watek_gotowy):
     )
     tekst = ekran._etykieta_status_vat.text()
     assert "NIE jest zarejestrowana" in tekst
-    assert "01.12.2023" in tekst
+    assert "puste dlatego, że VAT nie jest naliczany" in tekst
 
 
 def test_ekran_ma_dokladnie_jeden_przycisk_glowny(qtbot, watek_gotowy):

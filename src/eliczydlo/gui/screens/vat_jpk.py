@@ -1,4 +1,4 @@
-"""Ekran "VAT i JPK" (wiersz 8): rejestry
+"""Ekran "VAT i JPK": rejestry
 VAT sprzedaży/zakupu za okres, generowanie JPK_V7M i JPK_PKPiR (z
 walidacją wobec schemy — dzieje się WEWNĄTRZ `jpk.v7m.generuj`/`jpk.pkpir
 .generuj`, ten ekran tylko woła i pokazuje wynik albo błąd), uzgodnienie
@@ -10,33 +10,27 @@ kwoty K_xx per wiersz rejestru) pochodzą gotowe z `jpk.dane.DaneOkresuJPK`
 (przez `gui.polecenia`), ten ekran wyłącznie formatuje je przez
 `core.kwoty.formatuj_kwote` i układa w tabelach/etykietach.
 
-Status VAT jest faktem domenowym, nie wyliczeniem — 
--potrzebuje.md, firma wykreślona z rejestru
-VAT 01.12.2023, VAT-R niezłożony. Zakres zadania: "Ekran VAT ma to mówić
-wprost, zamiast pokazywać puste rejestry sugerujące, że nie było
-sprzedaży" — stąd baner u góry ekranu, ZANIM użytkownik zdąży zapytać,
-dlaczego rejestry są puste. Wyjątek od reguły `empty_table_replaced_by_
-guidance` (`TOKENS.json`) dla `_tabela_sprzedaz`/`_tabela_zakup`
-rozstrzygnięty świadomie — ten baner JEST już
+Status VAT jest faktem domenowym, nie wyliczeniem. Firma, która nie
+jest czynnym podatnikiem VAT, ma puste rejestry nie dlatego, że nie było
+sprzedaży — ekran mówi to wprost banerem u góry, ZANIM użytkownik zdąży
+zapytać, dlaczego rejestry są puste. Wyjątek od zasady „pusta tabela
+ustępuje wyjaśnieniu” dla `_tabela_sprzedaz`/`_tabela_zakup`
+jest świadomy — ten baner JEST już
 odpowiedzią "czemu pusto", więc `PustyStan` per tabela powtarzałby to
 samo zdanie drugi raz.
 
 ## Skąd baner bierze status VAT
 
-Do ten baner czytał `cfg.status_vat` WPROST — jedyny pozostały taki
-czytelnik w programie po (`podatki/profil.py`, komentarz przy
-`status_vat_biezacy`, nazywał ten dług po numerze zanim powstał). Od 
-baner idzie przez `polecenia.pobierz_status_vat_biezacy`
+Baner idzie przez `polecenia.pobierz_status_vat_biezacy`
 (`podatki.profil.status_vat_biezacy` — profil podatkowy PIERWSZEŃSTWEM
 nad `config.toml`, `config.toml` tylko jako źródło zapasowe, gdy żaden
 profil jeszcze nie obejmuje dzisiejszego dnia) — jak KAŻDE inne czytanie
 tego ekranu, przez wątek roboczy, nie synchronicznie w konstruktorze.
 `config.toml` pozostaje dziś jedynym źródłem w praktyce (tabela
-`profil_podatkowy` jest pusta, dopóki nie istnieje ekran kartoteki
-„Profile podatkowe" —), ale ekran o tym już nie zakłada sam.
+`profil_podatkowy` jest pusta, dopóki nikt nie zapisze profilu na ekranie
+„Profile podatkowe”), ale ekran o tym nie zakłada sam.
 
-## Stan 6 — bramka JPK niedostępna (
-   rozdz. 3, rozdz. 2a)
+## Stan 6 — bramka JPK niedostępna
 
 Jedyne wywołanie sieciowe na tym ekranie to `_wyslij` (wysyłka JPK_V7M do
 e-bramki MF) — rejestry, generacja plików i uzgodnienie czytają wyłącznie
@@ -104,9 +98,8 @@ _NAGLOWKI_ZAKUP = ("Lp", "Dostawca", "NIP", "Dokument", "Data zakupu", "Nr KSeF"
 
 #: Kolumna z opisem kwot (ostatnia) jest jedyną o nieprzewidywalnie
 #: długiej treści — rozciąga się, reszta dopasowuje szerokość do
-#: zawartości (ten sam wzorzec naprawy nagłówków co pozostałe ekrany
-#: tabelaryczne, raport wizualny: "nagłówki kolumn ucinane w
-#: połowie słowa").
+#: zawartości (ten sam wzorzec nagłówków co pozostałe ekrany
+#: tabelaryczne — nagłówki kolumn nie mogą się ucinać w połowie słowa).
 _KOLUMNA_ROZCIAGANA = 6
 
 
@@ -433,8 +426,7 @@ class EkranVatJpk(QWidget):
             )
         else:
             self._etykieta_status_vat.setText(
-                "<b>Firma NIE jest zarejestrowana jako czynny podatnik VAT</b> "
-                "(wykreślona z rejestru VAT 01.12.2023, VAT-R niezłożony). Rejestry "
+                "<b>Firma NIE jest zarejestrowana jako czynny podatnik VAT</b>. Rejestry "
                 "poniżej są puste dlatego, że VAT nie jest naliczany — nie dlatego, "
                 "że nie było sprzedaży."
             )

@@ -73,8 +73,8 @@ _BANER_VAT = {
     ),
 }
 _BANER_VAT_INNY = (
-    "Firma NIE jest zarejestrowana jako czynny podatnik VAT (wykreślona z rejestru VAT 01.12.2023, VAT-R "
-    "niezłożony). Rejestry poniżej są puste dlatego, że VAT nie jest naliczany — nie dlatego, że nie było sprzedaży."
+    "Firma NIE jest zarejestrowana jako czynny podatnik VAT. Rejestry poniżej są puste dlatego, "
+    "że VAT nie jest naliczany — nie dlatego, że nie było sprzedaży."
 )
 NIE_DOTYCZY_WYSYLKI = (
     "Wysyłka JPK_V7M nie dotyczy tej firmy: nie jest czynnym podatnikiem VAT (brak VAT-R). "

@@ -58,7 +58,7 @@ def test_numer_odrzuca_nip_o_zlej_dlugosci():
 
 def test_numer_odrzuca_nip_z_literami():
     with pytest.raises(mikrorachunek.NieprawidlowyNipError):
-        mikrorachunek.numer("58920046AB")
+        mikrorachunek.numer("11220030AB")
 
 
 def test_numer_deterministyczny():

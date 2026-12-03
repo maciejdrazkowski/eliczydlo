@@ -504,19 +504,14 @@ class Konfiguracja:
 
     @property
     def status_vat(self) -> str:
-        """Status VAT firmy NA DZIŚ (nie: decyzja docelowa) — 
-        ekran "VAT i JPK". i
-        firma wykreślona z rejestru VAT
-        01.12.2023, to docelowo VAT czynny
-        ale VAT-R NIE ZOSTAŁ jeszcze złożony
-        — rejestry VAT są dziś puste dlatego, że VAT nie jest naliczany,
-        NIE dlatego że brak sprzedaży. Program nie zgaduje datę
-        rejestracji — wartość zmienia się w config.toml dopiero PO
-        faktycznym złożeniu i przyjęciu VAT-R. `"niezarejestrowany"`
-        domyślnie (bezpieczny, zgodny ze stanem faktycznym podatnika, który
-        VAT-R jeszcze nie złożył), jeśli pole nie jest jeszcze ustawione w istniejącej
-        konfiguracji (kompatybilność wstecz z config.toml sprzed tego
-        pola i z minimalnymi konfiguracjami testowymi)."""
+        """Status VAT firmy NA DZIŚ (nie: decyzja docelowa) — czyta go
+        ekran "VAT i JPK". Firma bez rejestracji VAT ma puste rejestry VAT
+        dlatego, że VAT nie jest naliczany, NIE dlatego że brak sprzedaży.
+        Program nie zgaduje daty rejestracji — wartość zmienia się w
+        config.toml dopiero PO faktycznym złożeniu i przyjęciu VAT-R.
+        `"niezarejestrowany"` domyślnie (bezpieczny: nie nalicza VAT bez
+        rejestracji), jeśli pole nie jest ustawione w konfiguracji
+        (minimalne konfiguracje testowe)."""
         wartosc: str = self.dane_surowe.get("dzialalnosc", {}).get(
             "status_vat", "niezarejestrowany"
         )
