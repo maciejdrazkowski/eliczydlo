@@ -1,0 +1,366 @@
+# Instalacja serwera według docs/INSTALACJA-SERWERA.md na czystej maszynie.
+#
+# Runner GitHuba to świeża maszyna wirtualna z Ubuntu 24.04, rootem (sudo) i systemd, czyli to, czego
+# instrukcja wymaga od serwera. Każde polecenie z bloków `bash` instrukcji występuje tu dosłownie, w osobnej
+# linii (pilnuje tego src/tests/test_deploy.py); między nimi kroki sprawdzają skutek: jednostki systemd,
+# odpowiedzi strony przez Caddy, logowanie z drugim składnikiem, zadanie kolejki, kopie zapasowe,
+# poświadczenia KSeF, sieć workera, aktualizację i odinstalowanie.
+#
+# Kroki z bloków `sh` instrukcji test robi po swojemu, bo nie ma domeny ani człowieka przy klawiaturze:
+#   - domena `localhost`: Caddy wystawia certyfikat z własnego lokalnego urzędu zamiast z Let's Encrypt,
+#     a `caddy trust` dopisuje ten urząd do zaufanych w systemie;
+#   - repozytorium klonowane z checkoutu runnera;
+#   - edycja configu w edytorze zastąpiona przez `sed` (inny fikcyjny NIP niż we wzorze);
+#   - hasła wpisywane z potoku zamiast z klawiatury (te same polecenia, w nawiasach klamrowych);
+#   - remote `gdrive-crypt` nałożony na lokalny katalog zamiast na Google Drive;
+#   - certyfikat KSeF to samopodpisany plik bez znaczenia dla KSeF; test nie łączy się z KSeF.
+name: Instalacja serwera
+
+on:
+  push:
+    branches: [main, serwer]
+    paths:
+      - .github/workflows/serwer.yml
+      - docs/INSTALACJA-SERWERA.md
+      - deploy/**
+      - src/eliczydlo/**
+      - src/pyproject.toml
+      - src/requirements*.lock
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  instalacja:
+    name: od czystego Ubuntu 24.04 do działającej strony
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      DOMENA: localhost
+      ADRES_REPO: ${{ github.workspace }}
+      NIP: "1122003046"
+      HASLO_TESTU: fikcyjne-haslo-testu-1
+      NOWE_HASLO_TESTU: fikcyjne-haslo-testu-2
+      HASLO_TESTU_P12: fikcyjne-haslo-p12
+      HASLO_TESTU_CRYPT: fikcyjne-haslo-crypt
+      CEL_KOPII: /var/lib/eliczydlo/kopia-testu
+      VENV_PY: /usr/local/lib/eliczydlo/venv/bin/python
+      # httpx ufa domyślnie własnej liście urzędów; tu systemowej, do której `caddy trust` dopisuje urząd Caddy.
+      SSL_CERT_FILE: /etc/ssl/certs/ca-certificates.crt
+    defaults:
+      run:
+        # Instrukcja zakłada powłokę roota; sudo przekazuje tylko zmienne testu.
+        shell: sudo --preserve-env=DOMENA,ADRES_REPO,NIP,HASLO_TESTU,NOWE_HASLO_TESTU,HASLO_TESTU_P12,HASLO_TESTU_CRYPT,CEL_KOPII,VENV_PY,SSL_CERT_FILE,GITHUB_SHA bash -euo pipefail {0}
+    steps:
+      - name: Pobranie repozytorium
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          # Pełna historia: serwer klonuje to repozytorium i pobiera z niego aktualizację (krok 12).
+          fetch-depth: 0
+
+      - name: Punkt wyjścia to czysta maszyna
+        run: |
+          ! id eliczydlo || exit 1
+          [ ! -e /usr/local/lib/eliczydlo ]
+          [ ! -e /usr/bin/python3.14 ]
+          [ ! -e /usr/local/bin/python3.14 ]
+          ! command -v caddy || exit 1
+          ! command -v uv || exit 1
+          systemctl --version | head -n 1
+
+      - name: "1. Pakiety systemu i uv"
+        run: |
+          apt-get update
+          apt-get install -y git curl ca-certificates caddy rclone
+          curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh
+          [ "$(command -v uv)" = /usr/local/bin/uv ]
+          caddy version
+          rclone version | head -n 1
+
+      - name: "2. Kod programu"
+        run: |
+          # Checkout runnera należy do innego użytkownika niż root.
+          git config --system --add safe.directory "$ADRES_REPO"
+          git clone "$ADRES_REPO" /usr/local/src/eliczydlo
+          [ "$(git -C /usr/local/src/eliczydlo rev-parse HEAD)" = "$GITHUB_SHA" ]
+          {
+          bash /usr/local/src/eliczydlo/deploy/instaluj.sh /usr/local/src/eliczydlo
+          } | tee /tmp/instalacja-1.txt
+          grep -q 'brak /var/lib/eliczydlo/config.toml: timery podmiotu' /tmp/instalacja-1.txt
+          # Python 3.14 spoza systemu: z uv w /usr/local/lib/eliczydlo/python, nie w katalogu domowym roota.
+          readlink -f "$VENV_PY" | grep -q '^/usr/local/lib/eliczydlo/python/'
+          "$VENV_PY" -c 'import sys; assert sys.version_info[:2] == (3, 14), sys.version'
+          for k in proxy_haslo totp_klucz sesja_klucz; do [ -s "/etc/eliczydlo/creds/$k.cred" ]; done
+          [ -x /usr/local/bin/eliczydlo ]
+          # Bez configu nie ma jednostek podmiotu; resolver 127.0.0.53 daje proxy drop-in DNS.
+          ! ls /etc/systemd/system/eliczydlo-backup-* /etc/systemd/system/eliczydlo-ksef-pull-* || exit 1
+          grep -q '^nameserver 127.0.0.53' /etc/resolv.conf
+          grep -qx 'IPAddressAllow=127.0.0.53/32' /etc/systemd/system/eliczydlo-proxy.service.d/10-dns-lokalny.conf
+          # Nic nie jest włączone ani uruchomione.
+          [ -z "$(systemctl list-units --no-legend 'eliczydlo-*')" ]
+
+      - name: "3. Config podmiotu"
+        run: |
+          install -o eliczydlo -g eliczydlo -m 0660 /usr/local/lib/eliczydlo/deploy/config-serwer.toml /var/lib/eliczydlo/config.toml
+          sed -i "s/eliczydlo\.kowalski\.example/$DOMENA/g" /var/lib/eliczydlo/config.toml
+          # Zamiast edytora.
+          sed -i "s/^nip = \"1122003017\"$/nip = \"$NIP\"/" /var/lib/eliczydlo/config.toml
+          grep -qx "nip = \"$NIP\"" /var/lib/eliczydlo/config.toml
+          grep -qx "rp_id = \"$DOMENA\"" /var/lib/eliczydlo/config.toml
+          grep -qx "origin = \"https://$DOMENA\"" /var/lib/eliczydlo/config.toml
+          grep -qx 'srodowisko_domyslne = "test"' /var/lib/eliczydlo/config.toml
+
+      - name: "4. Baza i jednostki podmiotu"
+        run: |
+          eliczydlo serwis migruj
+          install -d -o eliczydlo -g eliczydlo -m 2770 /var/lib/eliczydlo/20_BIEZACE /var/lib/eliczydlo/dane/eksport
+          {
+          bash /usr/local/src/eliczydlo/deploy/instaluj.sh /usr/local/src/eliczydlo
+          } | tee /tmp/instalacja-2.txt
+          NIP="$(sed -n 's/^nip = "\([0-9]\{10\}\)"$/\1/p' /var/lib/eliczydlo/config.toml)"
+          [ "$NIP" = 1122003046 ]
+          [ -f /var/lib/eliczydlo/dane/eliczydlo.db ]
+          grep -q "jednostki podmiotu $NIP" /tmp/instalacja-2.txt
+          for u in "eliczydlo-ksef-pull-$NIP" "eliczydlo-backup-$NIP"; do
+            [ -f "/etc/systemd/system/$u.service" ]
+            [ -f "/etc/systemd/system/$u.timer" ]
+            grep -qx "Unit=$u.service" "/etc/systemd/system/$u.timer"
+            ! grep -q 1122003017 "/etc/systemd/system/$u.service" "/etc/systemd/system/$u.timer" || exit 1
+          done
+
+      - name: "5. Start usług"
+        run: |
+          systemctl enable --now eliczydlo-proxy.socket eliczydlo-proxy-most.socket eliczydlo-worker.service eliczydlo-web.service
+          for i in $(seq 1 30); do [ -S /run/eliczydlo-sock/web.sock ] && break; sleep 1; done
+          systemctl is-active eliczydlo-web.service eliczydlo-worker.service eliczydlo-proxy.socket eliczydlo-proxy-most.socket eliczydlo-siec.service
+          [ "$(curl -sS --unix-socket /run/eliczydlo-sock/web.sock -o /dev/null -w '%{http_code}' http://localhost/zdrowie)" = 200 ]
+
+      - name: "6. Caddy"
+        run: |
+          install -d /etc/caddy/sites
+          sed "s/eliczydlo\.kowalski\.example/$DOMENA/" /usr/local/lib/eliczydlo/deploy/caddy/eliczydlo.caddy > /etc/caddy/sites/eliczydlo.caddy
+          printf 'import /etc/caddy/sites/*.caddy\n' > /etc/caddy/Caddyfile
+          usermod -aG eliczydlo-sock caddy
+          systemctl restart caddy
+          # Domena localhost: certyfikat z lokalnego urzędu Caddy; `caddy trust` dopisuje urząd do systemowych.
+          for i in $(seq 1 30); do if caddy trust; then break; fi; sleep 1; done
+          for i in $(seq 1 30); do if curl -sS -o /dev/null "https://$DOMENA/zdrowie"; then break; fi; sleep 1; done
+          {
+          curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' "https://$DOMENA/"
+          } | tee /tmp/odpowiedz.txt
+          grep -qx "303 https://$DOMENA/logowanie" /tmp/odpowiedz.txt
+          [ "$(curl -sS -o /dev/null -w '%{http_code}' "https://$DOMENA/logowanie")" = 200 ]
+          curl -sS -D - -o /dev/null "https://$DOMENA/logowanie" | tee /tmp/naglowki.txt
+          grep -qi '^strict-transport-security:' /tmp/naglowki.txt
+          grep -qi "^content-security-policy:.*frame-ancestors 'none'" /tmp/naglowki.txt
+          ! grep -qi '^server:' /tmp/naglowki.txt || exit 1
+
+      - name: "7. Konto strony i logowanie z drugim składnikiem"
+        run: |
+          printf '%s\n%s\n' "$HASLO_TESTU" "$HASLO_TESTU" | {
+          eliczydlo web konto-zaloz --login jan
+          } | tee /tmp/konto.txt
+          grep -q "https://$DOMENA/logowanie/link/" /tmp/konto.txt
+          # Przeglądarka: link, hasło, TOTP, kody zapasowe, „Gotowe”, logowanie hasłem i kodem.
+          "$VENV_PY" - <<'PY'
+          import os, re, time
+          import httpx, pyotp
+
+          haslo = os.environ["HASLO_TESTU"]
+          token = re.search(r"/logowanie/link/(\S+)", open("/tmp/konto.txt", encoding="utf-8").read()).group(1)
+          k = httpx.Client(base_url=f"https://{os.environ['DOMENA']}", timeout=30)
+
+          def csrf(html):
+              return re.search(r'name="csrf" value="([^"]+)"', html).group(1)
+
+          def przekierowanie(r, cel):
+              assert r.status_code == 303 and r.headers["location"] == cel, (r.status_code, r.headers, r.text[:3000])
+
+          r = k.get(f"/logowanie/link/{token}")
+          assert r.status_code == 200, r.text
+          przekierowanie(k.post(f"/logowanie/link/{token}", data={"csrf": csrf(r.text), "login": "jan", "haslo": haslo}), "/logowanie/rejestracja")
+          r = k.get("/logowanie/rejestracja")
+          sekret = re.search(r"<code>([A-Z2-7]{16,})</code>", r.text).group(1)
+          krok_rejestracji = int(time.time()) // 30
+          przekierowanie(k.post("/logowanie/rejestracja/totp", data={"csrf": csrf(r.text), "kod": pyotp.TOTP(sekret).now()}), "/logowanie/rejestracja")
+          r = k.get("/logowanie/rejestracja")
+          assert "Aplikacja TOTP: 1." in r.text and "Kody zapasowe" in r.text, r.text
+          przekierowanie(k.post("/logowanie/rejestracja/koniec", data={"csrf": csrf(r.text)}), "/logowanie")
+          przekierowanie(k.get("/"), "/logowanie")
+
+          r = k.get("/logowanie")
+          przekierowanie(k.post("/logowanie", data={"csrf": csrf(r.text), "login": "jan", "haslo": haslo}), "/logowanie/drugi-skladnik")
+          # Kod TOTP jest jednorazowy: logowanie czeka na następny krok czasu po rejestracji.
+          while int(time.time()) // 30 <= krok_rejestracji + 1:
+              time.sleep(1)
+          r = k.get("/logowanie/drugi-skladnik")
+          przekierowanie(k.post("/logowanie/drugi-skladnik", data={"csrf": csrf(r.text), "kod": pyotp.TOTP(sekret).now()}), "/")
+          r = k.get("/")
+          assert r.status_code == 200, (r.status_code, r.headers)
+          with open("/tmp/sesja.txt", "w") as plik:
+              plik.write(k.cookies.get("__Host-sesja"))
+          print("zalogowano, pulpit HTTP", r.status_code)
+          PY
+
+      - name: "8. Kopie zapasowe: timer, usługa i wysyłka ze strony przez kolejkę"
+        run: |
+          eliczydlo backup zrzut
+          [ -n "$(ls /var/lib/eliczydlo/dane/backup)" ]
+          # Zamiast kreatora `rclone config` i Google Drive: crypt na lokalnym katalogu.
+          install -d -o eliczydlo -g eliczydlo -m 2770 "$CEL_KOPII"
+          rclone config create --obscure --config /etc/eliczydlo/rclone.conf gdrive-crypt crypt remote="$CEL_KOPII" password="$HASLO_TESTU_CRYPT"
+          ! grep -q "$HASLO_TESTU_CRYPT" /etc/eliczydlo/rclone.conf || exit 1
+          chown root:eliczydlo /etc/eliczydlo/rclone.conf
+          chmod 0640 /etc/eliczydlo/rclone.conf
+          systemctl restart eliczydlo-worker
+          systemctl enable --now "eliczydlo-backup-$NIP.timer"
+          systemctl start "eliczydlo-backup-$NIP.service"
+          {
+          systemctl list-timers 'eliczydlo-*'
+          } | tee /tmp/timery.txt
+          grep -q "eliczydlo-backup-$NIP.timer" /tmp/timery.txt
+          journalctl -u "eliczydlo-backup-$NIP.service" --no-pager -n 30
+          [ "$(systemctl show -p Result --value "eliczydlo-backup-$NIP.service")" = success ]
+          # Cel dostał pliki, zaszyfrowane razem z nazwami.
+          [ -n "$(find "$CEL_KOPII" -type f)" ]
+          [ -z "$(find "$CEL_KOPII" -name '*.db')" ]
+          przed="$(find "$CEL_KOPII" -type f | wc -l)"
+          # Strona robi kopię i zleca jej wysyłkę; wysyła worker.
+          "$VENV_PY" - <<'PY'
+          import os, re, time
+          import httpx
+
+          k = httpx.Client(
+              base_url=f"https://{os.environ['DOMENA']}",
+              timeout=30,
+              cookies={"__Host-sesja": open("/tmp/sesja.txt").read()},
+          )
+
+          def formularz(html, akcja):
+              m = re.search(
+                  rf'<form method="post" action="{akcja}"[^>]*>\s*<input type="hidden" name="csrf" value="([^"]+)">'
+                  r'\s*<input type="hidden" name="token_operacji" value="([^"]+)">',
+                  html,
+              )
+              assert m, html[:3000]
+              return {"csrf": m.group(1), "token_operacji": m.group(2)}
+
+          r = k.get("/centrum/backup")
+          assert r.status_code == 200, (r.status_code, r.headers, r.text[:3000])
+          r = k.post("/centrum/backup/kopia", data=formularz(r.text, "/centrum/backup/kopia"))
+          assert r.status_code == 200 and "Utworzono kopię" in r.text, r.text
+          r = k.get("/centrum/backup")
+          zrzut = re.search(r'name="zrzut" value="([^"]+)"', r.text).group(1)
+          dane = formularz(r.text, "/centrum/backup/wyslij") | {"zrzut": zrzut, "potwierdzenie": "WYSLIJ KOPIE"}
+          r = k.post("/centrum/backup/wyslij", data=dane)
+          zadanie = re.search(r'hx-get="(/zadania/[^"]+)"', r.text)
+          assert zadanie, r.text
+          for _ in range(120):
+              r = k.get(zadanie.group(1))
+              if "hx-get=" not in r.text:
+                  break
+              time.sleep(1)
+          print(r.text)
+          assert "<strong>zakonczone</strong>" in r.text, r.text
+          PY
+          [ "$(find "$CEL_KOPII" -type f | wc -l)" -gt "$przed" ]
+          tar -czf eliczydlo-klucze.tar.gz /etc/eliczydlo /var/lib/systemd/credential.secret
+          tar -tzf eliczydlo-klucze.tar.gz | grep -qx 'etc/eliczydlo/creds/totp_klucz.cred'
+          tar -tzf eliczydlo-klucze.tar.gz | grep -qx 'var/lib/systemd/credential.secret'
+          rm -f eliczydlo-klucze.tar.gz
+
+      - name: "9. KSeF: poświadczenia, timer i przejście na produkcję"
+        run: |
+          cd "$(mktemp -d)"
+          # Samopodpisany plik w miejscu certyfikatu KSeF: sprawdza drogę poświadczeń, nie KSeF.
+          openssl req -x509 -newkey rsa:2048 -nodes -subj /CN=test -keyout klucz.pem -out cert.pem -days 1
+          openssl pkcs12 -export -inkey klucz.pem -in cert.pem -passout "pass:$HASLO_TESTU_P12" -out ksef-test.p12
+          systemd-creds encrypt --with-key=host --name="$NIP.ksef-test.p12" ksef-test.p12 "/etc/eliczydlo/creds/$NIP.ksef-test.p12.cred"
+          printf '%s\n' "$HASLO_TESTU_P12" | {
+          read -rs HASLO_P12
+          printf '%s' "$HASLO_P12" | systemd-creds encrypt --with-key=host --name="$NIP.haslo_p12_test" - "/etc/eliczydlo/creds/$NIP.haslo_p12_test.cred"
+          unset HASLO_P12
+          }
+          [ "$(systemd-creds decrypt --name="$NIP.haslo_p12_test" "/etc/eliczydlo/creds/$NIP.haslo_p12_test.cred" -)" = "$HASLO_TESTU_P12" ]
+          bash /usr/local/src/eliczydlo/deploy/instaluj.sh poswiadczenia
+          systemctl restart eliczydlo-worker
+          systemctl enable --now "eliczydlo-ksef-pull-$NIP.timer"
+          for u in eliczydlo-worker "eliczydlo-cli@$NIP" "eliczydlo-ksef-pull-$NIP"; do
+            for c in ksef-test.p12 haslo_p12_test; do
+              grep -qx "LoadCredentialEncrypted=$NIP.$c:/etc/eliczydlo/creds/$NIP.$c.cred" "/etc/systemd/system/$u.service.d/20-poswiadczenia.conf"
+            done
+          done
+          systemctl is-active eliczydlo-worker.service "eliczydlo-ksef-pull-$NIP.timer"
+          systemctl list-timers --no-pager 'eliczydlo-*' | grep -q "eliczydlo-ksef-pull-$NIP.timer"
+          # Przejście na produkcję. Timer zatrzymany: test nie łączy się z KSeF.
+          systemctl stop "eliczydlo-ksef-pull-$NIP.timer"
+          ! eliczydlo ustawienia srodowisko-ksef --na prod || exit 1
+          eliczydlo ustawienia srodowisko-ksef --na prod --potwierdzam-srodowisko
+          sed -i 's/^srodowisko_domyslne = "test"/srodowisko_domyslne = "prod"/' /var/lib/eliczydlo/config.toml
+          systemctl restart eliczydlo-worker eliczydlo-web
+          grep -qx 'srodowisko_domyslne = "prod"' /var/lib/eliczydlo/config.toml
+          for i in $(seq 1 30); do [ -S /run/eliczydlo-sock/web.sock ] && break; sleep 1; done
+          systemctl is-active eliczydlo-web.service eliczydlo-worker.service
+
+      - name: "10. Polecenia konta strony"
+        run: |
+          eliczydlo web konto-odblokuj --login jan
+          printf '%s\n%s\n' "$NOWE_HASLO_TESTU" "$NOWE_HASLO_TESTU" | eliczydlo web konto-zmien-haslo --login jan
+          eliczydlo web konto-resetuj-2fa --login jan | grep -q "https://$DOMENA/logowanie/link/"
+
+      - name: "11. Kontrola sieci workera"
+        run: |
+          bash /usr/local/lib/eliczydlo/deploy/sprawdz_siec.sh
+
+      - name: "12. Aktualizacja"
+        run: |
+          # Nowy commit w repozytorium, z którego serwer pobiera kod.
+          sudo -u "$(stat -c %U "$ADRES_REPO")" git -C "$ADRES_REPO" -c user.name=Test -c user.email=test@example.org commit -q --allow-empty -m "Próba aktualizacji"
+          stary="$(readlink /usr/local/lib/eliczydlo/venv)"
+          git -C /usr/local/src/eliczydlo pull --ff-only
+          {
+          bash /usr/local/src/eliczydlo/deploy/instaluj.sh /usr/local/src/eliczydlo
+          } | tee /tmp/instalacja-3.txt
+          [ "$(readlink /usr/local/lib/eliczydlo/venv)" != "$stary" ]
+          grep -q 'ZATRZYMANE na czas podmiany:' /tmp/instalacja-3.txt
+          ! systemctl is-active --quiet eliczydlo-web.service || exit 1
+          eliczydlo serwis migruj
+          systemctl start eliczydlo-proxy.socket eliczydlo-worker.service eliczydlo-web.service "eliczydlo-backup-$NIP.timer" "eliczydlo-ksef-pull-$NIP.timer"
+          for i in $(seq 1 30); do [ -S /run/eliczydlo-sock/web.sock ] && break; sleep 1; done
+          systemctl is-active eliczydlo-web.service eliczydlo-worker.service eliczydlo-proxy.socket "eliczydlo-backup-$NIP.timer" "eliczydlo-ksef-pull-$NIP.timer"
+          # KSeF jest już na produkcji (krok 9): test nie łączy się z KSeF.
+          systemctl stop "eliczydlo-ksef-pull-$NIP.timer"
+          [ "$(curl -sS -o /dev/null -w '%{http_code}' "https://$DOMENA/logowanie")" = 200 ]
+
+      - name: "13. Odinstalowanie"
+        run: |
+          bash /usr/local/src/eliczydlo/deploy/instaluj.sh odinstaluj
+          rm -f /etc/caddy/sites/eliczydlo.caddy
+          systemctl reload caddy
+          [ -z "$(systemctl list-unit-files --no-legend 'eliczydlo-*')" ]
+          [ -z "$(systemctl list-units --all --no-legend 'eliczydlo-*')" ]
+          for p in /usr/local/lib/eliczydlo /usr/local/bin/eliczydlo /run/netns/eliczydlo; do [ ! -e "$p" ]; done
+          [ -f /var/lib/eliczydlo/dane/eliczydlo.db ]
+          [ -s /etc/eliczydlo/creds/totp_klucz.cred ]
+          rm -rf /var/lib/eliczydlo /var/lib/eliczydlo-ci /etc/eliczydlo /usr/local/src/eliczydlo
+          for u in eliczydlo-web eliczydlo-proxy eliczydlo; do userdel "$u"; done
+          for g in eliczydlo eliczydlo-sock eliczydlo-proxy eliczydlo-proxy-sock; do if getent group "$g" >/dev/null; then groupdel "$g"; fi; done
+          for u in eliczydlo eliczydlo-web eliczydlo-proxy; do ! getent passwd "$u" || exit 1; done
+          for g in eliczydlo eliczydlo-sock eliczydlo-proxy eliczydlo-proxy-sock; do ! getent group "$g" || exit 1; done
+          systemctl is-active caddy
+
+      - name: Dziennik jednostek po błędzie
+        if: failure()
+        run: |
+          systemctl list-units --all --no-pager 'eliczydlo-*' caddy.service || true
+          for u in $(systemctl list-units --all --plain --no-legend 'eliczydlo-*' | awk '{print $1}') caddy.service; do
+            echo "::group::$u"
+            journalctl -u "$u" --no-pager -n 100 || true
+            echo "::endgroup::"
+          done

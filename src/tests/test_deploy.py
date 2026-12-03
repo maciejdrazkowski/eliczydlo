@@ -8,13 +8,19 @@
 - nazwy timerów to te, które program czyta;
 - config serwera ma klucze z p. 11, a pola firmy są przepisane z configu laptopa, nie zgadnięte (reguła 5),
   z wyjątkiem 6 pól uzupełnianych na serwerze: te mają we wzorze zostać puste i być oznaczone;
-- lista domen proxy obejmuje każdy host, z którym łączy się kod.
+- lista domen proxy obejmuje każdy host, z którym łączy się kod;
+- instaluj.sh zakłada jednostki podmiotu pod NIP-em z configu i drop-in DNS proxy tylko przy resolverze
+  127.0.0.53;
+- każde polecenie z instrukcji docs/INSTALACJA-SERWERA.md wykonuje test instalacji .github/workflows/serwer.yml.
 """
 
 from __future__ import annotations
 
+import os
 import re
 import shlex
+import subprocess
+import sys
 from collections import Counter
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -330,12 +336,6 @@ def test_pola_firmy_przepisane_z_configu_laptopa(cfg_serwera, sekcja):
     laptop = core_config.wczytaj(sciezka_config=REPO / "config.toml")
     serwer = dict(cfg_serwera.dane_surowe[sekcja])
     wzor = dict(laptop.dane_surowe[sekcja])
-    if sekcja == "ksef":
-        # Świadome odstępstwo od laptopa: środowisko domyślne serwera to "prod"
-        # sprawdzane osobno niżej,
-        # reszta sekcji jak na laptopie.
-        serwer.pop("srodowisko_domyslne")
-        wzor.pop("srodowisko_domyslne")
     # Pól uzupełnianych na serwerze nie porównujemy z laptopem (ich kontrakt pilnuje
     # test_pola_uzupelniane_na_serwerze_sa_puste_ze_znacznikiem). Każde inne pole sekcji, także
     # nowo dodane do któregokolwiek pliku, nadal musi być w obu takie samo.
@@ -358,8 +358,10 @@ def test_pola_uzupelniane_na_serwerze_sa_puste_ze_znacznikiem(cfg_serwera, sekcj
     )
 
 
-def test_serwer_pobiera_z_ksef_prod(cfg_serwera):
-    assert cfg_serwera.ksef_srodowisko_domyslne == "prod"
+def test_serwer_startuje_w_ksef_test(cfg_serwera):
+    """Produkcja KSeF przyjmuje faktury nieodwołalnie: świeży serwer startuje w środowisku testowym,
+    przejście na prod jest osobnym krokiem instrukcji."""
+    assert cfg_serwera.ksef_srodowisko_domyslne == "test"
 
 
 def test_cele_backupu_jak_na_laptopie(cfg_serwera):
@@ -419,3 +421,156 @@ def test_caddy_przekazuje_do_gniazda_web_z_csp():
     )
     # `?`: Caddy dokłada CSP tylko, gdy aplikacja nie wysłała własnej
     assert "?Content-Security-Policy \"default-src 'self'\"" in aktywne
+
+
+# --- instaluj.sh: jednostki podmiotu i DNS proxy ----------------------------------------------------
+
+NIP_INNY = "1122003046"
+tylko_linux = pytest.mark.skipif(sys.platform == "win32", reason="deploy/instaluj.sh działa tylko na serwerze Linux")
+
+
+def _instaluj_sh(tmp_path: Path, polecenia: str) -> subprocess.CompletedProcess[str]:
+    """`polecenia` po `source deploy/instaluj.sh` (bez `main`), z katalogami serwera przestawionymi na `tmp_path`.
+
+    Python venv to interpreter testów (`nip_z_configu` potrzebuje tylko tomllib). Zamiast systemd i instalacji
+    plików z prawami roota: zapis wywołań `systemd-analyze` i zwykłe kopiowanie do katalogu jednostek.
+    """
+    venv_bin = tmp_path / "lib" / "venv" / "bin"
+    venv_bin.mkdir(parents=True)
+    (venv_bin / "python").symlink_to(sys.executable)
+    (tmp_path / "unity").mkdir()
+    skrypt = f"""
+source {shlex.quote(str(DEPLOY / "instaluj.sh"))}
+T={shlex.quote(str(tmp_path))}
+LIB=$T/lib UNITY=$T/unity CONFIG=$T/config.toml RESOLV=$T/resolv.conf
+systemctl() {{ :; }}
+systemd-analyze() {{ printf '%s\\n' "$@" >"$T/verify.txt"; }}
+poswiadczenia() {{ :; }}
+zainstaluj_plik() {{ case "$2" in "$UNITY"/*) install -m "$3" "$1" "$2" ;; *) return 1 ;; esac; }}
+{polecenia}
+"""
+    return subprocess.run(["bash", "-euo", "pipefail", "-c", skrypt], capture_output=True, text=True, check=False)
+
+
+def _config_z_nipem(tmp_path: Path, nip: str) -> None:
+    wzor = (DEPLOY / "config-serwer.toml").read_bytes().decode("utf-8")
+    assert f'\nnip = "{NIP_JDG}"\n' in wzor
+    (tmp_path / "config.toml").write_text(wzor.replace(f'\nnip = "{NIP_JDG}"\n', f'\nnip = "{nip}"\n'), encoding="utf-8")
+
+
+@tylko_linux
+def test_instaluj_zaklada_jednostki_podmiotu_pod_nipem_z_configu(tmp_path):
+    _config_z_nipem(tmp_path, NIP_INNY)
+    (tmp_path / "resolv.conf").write_text("nameserver 192.0.2.1\n", encoding="utf-8")
+    wynik = _instaluj_sh(tmp_path, f"unity {shlex.quote(str(REPO))}")
+    assert wynik.returncode == 0, wynik.stderr
+    wzorce = sorted(p.name for p in SYSTEMD.glob(f"*-{NIP_JDG}.*"))
+    assert wzorce, "brak wzorców jednostek podmiotu w deploy/systemd"
+    for nazwa in wzorce:
+        plik = tmp_path / "unity" / nazwa.replace(NIP_JDG, NIP_INNY)
+        assert plik.is_file(), plik.name
+        tresc = plik.read_text(encoding="utf-8")
+        assert NIP_JDG not in tresc, plik.name
+        assert tresc == (SYSTEMD / nazwa).read_text(encoding="utf-8").replace(NIP_JDG, NIP_INNY)
+    assert not list((tmp_path / "unity").glob(f"*{NIP_JDG}*"))
+    sprawdzane = (tmp_path / "verify.txt").read_text(encoding="utf-8").split()
+    assert f"eliczydlo-cli@{NIP_INNY}.service" in sprawdzane
+    assert f"eliczydlo-backup-{NIP_INNY}.timer" in sprawdzane
+    assert not [n for n in sprawdzane if NIP_JDG in n]
+    assert f"jednostki podmiotu {NIP_INNY}" in wynik.stdout
+
+
+@tylko_linux
+def test_instaluj_bez_configu_pomija_jednostki_podmiotu(tmp_path):
+    (tmp_path / "resolv.conf").write_text("nameserver 192.0.2.1\n", encoding="utf-8")
+    wynik = _instaluj_sh(tmp_path, f"unity {shlex.quote(str(REPO))}")
+    assert wynik.returncode == 0, wynik.stderr
+    wspolne = {p.name for p in SYSTEMD.iterdir() if f"-{NIP_JDG}." not in p.name}
+    assert {p.name for p in (tmp_path / "unity").iterdir()} == wspolne
+    assert "eliczydlo-cli@1122003017.service" in (tmp_path / "verify.txt").read_text(encoding="utf-8").split()
+
+
+@tylko_linux
+def test_instaluj_odmawia_nipu_z_kreskami(tmp_path):
+    _config_z_nipem(tmp_path, "112-200-30-46")
+    (tmp_path / "resolv.conf").write_text("nameserver 192.0.2.1\n", encoding="utf-8")
+    wynik = _instaluj_sh(tmp_path, f"unity {shlex.quote(str(REPO))}")
+    assert wynik.returncode != 0
+    assert "oczekiwane 10 cyfr" in wynik.stderr
+    assert not list((tmp_path / "unity").iterdir())
+
+
+@tylko_linux
+@pytest.mark.parametrize(
+    "resolv, drop_in",
+    [
+        ("nameserver 127.0.0.53\noptions edns0 trust-ad\n", True),
+        ("# systemd-resolved\nnameserver 127.0.0.53\n", True),
+        ("nameserver 192.0.2.1\nnameserver 2001:db8::1\n", False),
+        ("nameserver 127.0.0.530\n", False),
+        ("# nameserver 127.0.0.53\nnameserver 192.0.2.1\n", False),
+    ],
+)
+def test_drop_in_dns_proxy_tylko_przy_resolverze_systemd(tmp_path, resolv, drop_in):
+    (tmp_path / "resolv.conf").write_text(resolv, encoding="utf-8")
+    katalog = tmp_path / "unity" / "eliczydlo-proxy.service.d"
+    # Stary drop-in z poprzedniej instalacji znika, gdy resolver przestał być lokalny.
+    wynik = _instaluj_sh(tmp_path, 'install -d "$UNITY/eliczydlo-proxy.service.d"; echo stary >"$UNITY/eliczydlo-proxy.service.d/10-dns-lokalny.conf"; dns_proxy')
+    assert wynik.returncode == 0, wynik.stderr
+    plik = katalog / "10-dns-lokalny.conf"
+    assert plik.is_file() is drop_in
+    if drop_in:
+        sekcje = _sekcje(plik)
+        assert sekcje == {"Service": [("IPAddressAllow", "127.0.0.53/32")]}
+    # Proxy bez drop-inu nie ma żadnego wyjątku od IPAddressDeny dla loopbacku.
+    assert not [w for k, w in _service("eliczydlo-proxy.service") if k == "IPAddressAllow"]
+    assert ("IPAddressDeny", "127.0.0.0/8 ::1/128") in _service("eliczydlo-proxy.service")
+
+
+# --- instrukcja serwera i test instalacji ------------------------------------------------------------
+
+INSTRUKCJA = REPO / "docs" / "INSTALACJA-SERWERA.md"
+TEST_INSTALACJI = REPO / ".github" / "workflows" / "serwer.yml"
+
+
+def _bloki_bash(tekst: str) -> list[list[str]]:
+    return [
+        [linia.strip() for linia in blok.splitlines() if linia.strip() and not linia.strip().startswith("#")]
+        for blok in re.findall(r"^```bash\n(.*?)^```$", tekst, re.MULTILINE | re.DOTALL)
+    ]
+
+
+def test_kazde_polecenie_instrukcji_jest_w_tescie_instalacji():
+    """Bloki `bash` instrukcji wykonuje test instalacji w tej samej kolejności, każde polecenie dosłownie we
+    własnej linii (między nimi test ma własne kontrole). Polecenie zmienione, usunięte albo przestawione tylko
+    w instrukcji albo tylko w teście czerwieni ten test."""
+    bloki = _bloki_bash(INSTRUKCJA.read_bytes().decode("utf-8"))
+    polecenia = [linia for blok in bloki for linia in blok]
+    assert len(bloki) >= 10 and all(bloki), "instrukcja bez bloków bash albo z pustym blokiem"
+    assert "bash /usr/local/src/eliczydlo/deploy/instaluj.sh /usr/local/src/eliczydlo" in polecenia
+    linie_testu = iter(linia.strip() for linia in TEST_INSTALACJI.read_bytes().decode("utf-8").splitlines())
+    for numer, polecenie in enumerate(polecenia):
+        # `in` na iteratorze zużywa linie do pierwszego trafienia: następne polecenie szukane jest dalej.
+        assert polecenie in linie_testu, (
+            f"test instalacji nie wykonuje (albo wykonuje przed poprzednim) polecenia instrukcji: {polecenie!r}; "
+            f"poprzednie: {polecenia[numer - 1] if numer else '-'!r}"
+        )
+
+
+def test_instrukcja_bez_innych_blokow_kodu_niz_bash_i_sh():
+    """Blok bez języka albo w innym języku wymknąłby się kontroli powyżej."""
+    tekst = INSTRUKCJA.read_bytes().decode("utf-8")
+    jezyki = re.findall(r"^```(\S*)$", tekst, re.MULTILINE)
+    otwierajace = jezyki[0::2]
+    assert len(jezyki) % 2 == 0
+    assert set(otwierajace) <= {"bash", "sh"}, otwierajace
+    assert not any(jezyki[1::2]), "blok zamknięty z językiem"
+
+
+def test_test_instalacji_na_czystym_ubuntu_po_kazdej_zmianie_wdrozenia():
+    tekst = TEST_INSTALACJI.read_bytes().decode("utf-8")
+    assert "runs-on: ubuntu-24.04" in tekst
+    assert "    branches: [main, serwer]" in tekst
+    assert "  workflow_dispatch:" in tekst
+    for sciezka in ("deploy/**", "docs/INSTALACJA-SERWERA.md", "src/eliczydlo/**", ".github/workflows/serwer.yml"):
+        assert f"      - {sciezka}\n" in tekst, sciezka

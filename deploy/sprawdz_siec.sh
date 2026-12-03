@@ -6,7 +6,8 @@
 # eliczydlo-worker.service; zgodność pilnuje src/tests/test_deploy.py) uruchamia deploy/sprawdz_siec.py:
 # 127.0.0.1:3128 (inne proxy), :3000 (grafana), :6379 (redis), :22 i internet bez proxy NIEOSIĄGALNE;
 # 127.0.0.1:3129 = proxy księgowości (407 bez hasła, 200 dla domeny z listy, 403 spoza listy, HTTPS przez httpx).
-# Do tego kontrole z hosta: te porty na hoście DZIAŁAJĄ (inaczej „nieosiągalny” niczego nie dowodzi), na
+# Do tego kontrole z hosta: te porty na hoście DZIAŁAJĄ (inaczej „nieosiągalny” niczego nie dowodzi; port, na
+# którym na tym serwerze nic nie słucha, dostaje na czas testu tymczasowy nasłuch skryptu), na
 # loopbacku hosta nic nie słucha na 3129, gniazdo unix proxy ma root:eliczydlo-proxy-sock 0660 i użytkownik
 # eliczydlo nie łączy się z nim bezpośrednio.
 #
@@ -37,8 +38,12 @@ zle() {
 }
 
 uruchomione=""
+nasluchy=()
 # shellcheck disable=SC2329  # wołana przez trap EXIT
 sprzatanie() {
+	if [ "${#nasluchy[@]}" -gt 0 ]; then
+		kill "${nasluchy[@]}" 2>/dev/null || true
+	fi
 	if [ -n "$uruchomione" ]; then
 		# shellcheck disable=SC2086
 		systemctl stop $uruchomione
@@ -56,7 +61,23 @@ done
 echo "wersja: $(cat "$LIB/WERSJA"), gniazda uruchomione na czas testu:${uruchomione:- brak}"
 
 # 1. Kontrola pozytywna z hosta: porty, które piaskownica ma widzieć jako zamknięte, na hoście są otwarte.
+# Port bez usługi na tym serwerze dostaje tymczasowy nasłuch (do końca skryptu), żeby kontrola nie zależała od
+# tego, jakie inne usługi stoją na serwerze.
 for port in 3128 3000 6379 22; do
+	if ! timeout 5 bash -c "exec 3<>/dev/tcp/127.0.0.1/$port" 2>/dev/null; then
+		"$PY" -c 'import socket, sys, time
+s = socket.socket()
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("127.0.0.1", int(sys.argv[1])))
+s.listen()
+time.sleep(900)' "$port" &
+		nasluchy+=("$!")
+		for _ in 1 2 3 4 5 6 7 8 9 10; do
+			timeout 1 bash -c "exec 3<>/dev/tcp/127.0.0.1/$port" 2>/dev/null && break
+			sleep 0.5
+		done
+		echo "tymczasowy nasłuch na 127.0.0.1:$port (na serwerze nic tam nie słucha)"
+	fi
 	if timeout 5 bash -c "exec 3<>/dev/tcp/127.0.0.1/$port" 2>/dev/null; then
 		ok "host: 127.0.0.1:$port otwarty (kontrola pozytywna)"
 	else

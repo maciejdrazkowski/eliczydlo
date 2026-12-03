@@ -1,18 +1,22 @@
 #!/bin/bash
-# deploy/instaluj.sh — instalacja księgowości na serwerze.
-# Idempotentna, uruchamiana jako root. Kolejność i kontekst: README.md.
+# deploy/instaluj.sh — instalacja programu na serwerze Linux z systemd. Idempotentna, uruchamiana jako root.
+# Cała droga od czystego serwera do działającej strony: docs/INSTALACJA-SERWERA.md.
 #
-# bash deploy/instaluj.sh <katalog_repo> pełna instalacja z CZYSTEGO checkoutu commita (klon bundla)
+#   bash deploy/instaluj.sh <katalog_repo>   instalacja albo aktualizacja z czystego checkoutu (git clone)
 #   bash deploy/instaluj.sh poswiadczenia    tylko drop-iny LoadCredentialEncrypted + daemon-reload
+#   bash deploy/instaluj.sh odinstaluj       zatrzymanie i usunięcie programu, jednostek i wrappera; dane
+#                                            (/var/lib/eliczydlo), klucze (/etc/eliczydlo) i użytkownicy zostają
 #
-# Pełna instalacja: użytkownicy i grupy, katalogi (tmpfiles), lista domen proxy, klucze własne usług
-# (proxy_haslo, totp_klucz, sesja_klucz; losowe, `systemd-creds --with-key=host`), koło programu z checkoutu
-# w nowym venv `venv-<sha>` (bez -e, bez PySide6) + przełączenie dowiązania `venv`, unity i drop-iny,
-# `systemd-analyze verify`, `daemon-reload`, wrapper /usr/local/bin/eliczydlo.
+# Instalacja: użytkownicy i grupy, katalogi (tmpfiles), lista domen proxy, klucze własne usług (proxy_haslo,
+# totp_klucz, sesja_klucz; losowe, `systemd-creds --with-key=host`, TPM niepotrzebny), Python 3.14 (systemowy
+# albo z uv w /usr/local/lib/eliczydlo/python), koło programu z checkoutu w nowym venv `venv-<sha>` (bez -e,
+# bez PySide6) + przełączenie dowiązania `venv`, jednostki i drop-iny, jednostki podmiotu (timery KSeF i kopii)
+# dla NIP-u z /var/lib/eliczydlo/config.toml, `systemd-analyze verify`, `daemon-reload`, wrapper
+# /usr/local/bin/eliczydlo.
 #
-# NIE robi: `enable` ani startu żadnej jednostki, Caddy (konfiguracja Caddy), configu podmiotu
-# (/var/lib/eliczydlo/config.toml), migracji bazy (`eliczydlo serwis migruj`), sekretów
-# właściciela (.p12, hasła). Nie dotyka innych usług, /opt ani /etc/caddy.
+# NIE robi: `enable` ani startu żadnej jednostki, konfiguracji Caddy, configu podmiotu
+# (/var/lib/eliczydlo/config.toml), migracji bazy (`eliczydlo serwis migruj`), sekretów KSeF (.p12, hasła).
+# Nie dotyka innych usług ani /etc/caddy.
 set -euo pipefail
 umask 022
 
@@ -21,8 +25,14 @@ ETC=/etc/eliczydlo
 CREDS=$ETC/creds
 UNITY=/etc/systemd/system
 DANE=/var/lib/eliczydlo
+CONFIG=$DANE/config.toml
 UV="$(command -v uv || true)"
-PY=/usr/local/bin/python3.14
+WERSJA_PYTHONA=3.14
+#: Python z uv, gdy system nie ma python3.14 (patrz `znajdz_pythona`).
+PYTHON_UV=$LIB/python
+PY=""
+#: Resolver z /etc/resolv.conf decyduje o drop-inie DNS proxy (`dns_proxy`).
+RESOLV=/etc/resolv.conf
 #: Jednostki zatrzymywane na czas podmiany kodu (procesy z kodem z venv nie mogą doczytać modułów nowej wersji).
 #: Gniazdo proxy razem z usługą: inaczej połączenie w trakcie podmiany obudziłoby proxy ze starego venv.
 JEDNOSTKI_KODU="eliczydlo-web.service eliczydlo-worker.service eliczydlo-proxy.socket eliczydlo-proxy.service"
@@ -83,7 +93,8 @@ katalogi() {
 	fi
 }
 
-# Klucze własne usług (nie sekrety właściciela): generowane raz, szyfrowane kluczem hosta (TPM `partial`).
+# Klucze własne usług (nie sekrety KSeF): generowane raz, szyfrowane kluczem hosta
+# (/var/lib/systemd/credential.secret; TPM nie jest potrzebny).
 sekrety_wlasne() {
 	local k
 	for k in proxy_haslo totp_klucz sesja_klucz; do
@@ -94,6 +105,28 @@ sekrety_wlasne() {
 		mv -f "$CREDS/$k.cred.nowy" "$CREDS/$k.cred"
 		info "wygenerowano $CREDS/$k.cred"
 	done
+}
+
+# Interpreter dla venv: systemowy python3.14 albo, gdy go nie ma, Python z uv w $PYTHON_UV. Nigdy z katalogu
+# domowego (tam `uv python install` kładzie interpreter domyślnie): venv wskazuje interpreter dowiązaniem,
+# a jednostki mają ProtectHome=yes i nie widzą katalogu roota.
+znajdz_pythona() {
+	local p
+	for p in "/usr/local/bin/python$WERSJA_PYTHONA" "/usr/bin/python$WERSJA_PYTHONA"; do
+		if [ -x "$p" ]; then
+			PY="$p"
+			return 0
+		fi
+	done
+	info "brak python$WERSJA_PYTHONA w /usr/local/bin i /usr/bin: instaluję Python $WERSJA_PYTHONA przez uv w $PYTHON_UV"
+	UV_PYTHON_INSTALL_DIR="$PYTHON_UV" UV_PYTHON_BIN_DIR="$PYTHON_UV/bin" UV_NO_PROGRESS=1 \
+		"$UV" python install --quiet "$WERSJA_PYTHONA"
+	# Z katalogu / (bez .venv w przodkach) i tylko spośród interpreterów zarządzanych przez uv.
+	PY="$(cd / && UV_PYTHON_INSTALL_DIR="$PYTHON_UV" UV_PYTHON_PREFERENCE=only-managed "$UV" python find "$WERSJA_PYTHONA")"
+	case "$(readlink -f "$PY")" in
+		"$PYTHON_UV"/*) ;;
+		*) blad "uv wskazał interpreter $PY spoza $PYTHON_UV" ;;
+	esac
 }
 
 # Zatrzymuje aktywne jednostki księgowości (kod i timery) przed podmianą venv; wypisuje, co zatrzymano.
@@ -117,8 +150,9 @@ kod() {
 	krotki="${sha:0:12}"
 	venv="$LIB/venv-$krotki"
 	if [ ! -f "$venv/.gotowe" ]; then
-		[ -n "$UV" ] || blad "brak uv w PATH (instalacja: https://docs.astral.sh/uv/)"
-		[ -x "$PY" ] || blad "brak $PY"
+		[ -n "$UV" ] || blad "brak uv w PATH (instalacja: docs/INSTALACJA-SERWERA.md, https://docs.astral.sh/uv/)"
+		znajdz_pythona
+		info "Python: $PY"
 		rm -rf "$venv"
 		budowa="$(mktemp -d "${TMPDIR:-/tmp}/eliczydlo-kolo.XXXXXX")"
 		UV_PYTHON_DOWNLOADS=never UV_NO_PROGRESS=1 "$UV" build --quiet --wheel --python "$PY" --out-dir "$budowa" "$repo/src"
@@ -224,12 +258,73 @@ poswiadczenia() {
 	info "drop-iny poświadczeń: podmioty:${nipy:- brak}"
 }
 
+# `[firma] nip` z pliku TOML (interpreter z venv programu, tomllib); 10 cyfr albo odmowa.
+nip_z_configu() {
+	"$LIB/venv/bin/python" - "$1" <<'PY'
+import re
+import sys
+import tomllib
+
+with open(sys.argv[1], "rb") as plik:
+    nip = str(tomllib.load(plik).get("firma", {}).get("nip", ""))
+if not re.fullmatch(r"[0-9]{10}", nip):
+    sys.exit(f"{sys.argv[1]}: [firma] nip = {nip!r}, oczekiwane 10 cyfr bez kresek")
+print(nip)
+PY
+}
+
+# Treść jednostki podmiotu: wzorzec z deploy/systemd (nazwa i treść z NIP-em wzoru configu) z NIP-em podmiotu.
+#   tresc_jednostki_podmiotu <plik_wzorca> <nip_wzoru> <nip>
+tresc_jednostki_podmiotu() {
+	sed "s/$2/$3/g" "$1"
+}
+
+# Proxy ma IPAddressDeny=127.0.0.0/8. Gdy $RESOLV wskazuje lokalny resolver systemd-resolved (127.0.0.53,
+# domyślnie w Ubuntu), proxy nie rozwiązałoby żadnej nazwy; drop-in wpuszcza wyłącznie ten adres.
+# Przy zwykłych serwerach DNS w $RESOLV drop-inu nie ma (i jest usuwany, gdy został z wcześniejszej instalacji).
+dns_proxy() {
+	local katalog="$UNITY/eliczydlo-proxy.service.d" tmp
+	if grep -Eq '^[[:space:]]*nameserver[[:space:]]+127\.0\.0\.53([[:space:]]|$)' "$RESOLV"; then
+		tmp="$(mktemp)"
+		printf '%s\n' "# generowane przez deploy/instaluj.sh: $RESOLV wskazuje systemd-resolved na 127.0.0.53" \
+			"[Service]" "IPAddressAllow=127.0.0.53/32" >"$tmp"
+		install -d -m 0755 "$katalog"
+		zainstaluj_plik "$tmp" "$katalog/10-dns-lokalny.conf" 0644 || true
+		rm -f "$tmp"
+		info "DNS proxy: lokalny resolver 127.0.0.53 (drop-in 10-dns-lokalny.conf)"
+	else
+		rm -f "$katalog/10-dns-lokalny.conf"
+	fi
+}
+
 unity() {
-	local repo="$1" u nazwy="" uwagi
+	local repo="$1" u nazwa nip_wzoru nip="" nazwy="" uwagi tmp
+	nip_wzoru="$(nip_z_configu "$repo/deploy/config-serwer.toml")"
+	if [ -f "$CONFIG" ]; then
+		nip="$(nip_z_configu "$CONFIG")" || blad "nie odczytałem NIP-u podmiotu z $CONFIG (wyżej)"
+	fi
 	for u in "$repo"/deploy/systemd/*; do
-		zainstaluj_plik "$u" "$UNITY/$(basename "$u")" 0644 || true
-		nazwy="$nazwy $(basename "$u" | sed 's/@\.service$/@1122003017.service/')"
+		nazwa="$(basename "$u")"
+		case "$nazwa" in
+			*"-$nip_wzoru".*)
+				# Wzorzec jednostki podmiotu (timer KSeF, kopia): instalowany pod NIP-em z configu podmiotu.
+				[ -n "$nip" ] || continue
+				nazwa="${nazwa//$nip_wzoru/$nip}"
+				tmp="$(mktemp)"
+				tresc_jednostki_podmiotu "$u" "$nip_wzoru" "$nip" >"$tmp"
+				zainstaluj_plik "$tmp" "$UNITY/$nazwa" 0644 || true
+				rm -f "$tmp"
+				;;
+			*) zainstaluj_plik "$u" "$UNITY/$nazwa" 0644 || true ;;
+		esac
+		nazwy="$nazwy ${nazwa/%@.service/@${nip:-$nip_wzoru}.service}"
 	done
+	if [ -n "$nip" ]; then
+		info "jednostki podmiotu $nip: eliczydlo-ksef-pull-$nip, eliczydlo-backup-$nip (timery bez enable)"
+	else
+		info "brak $CONFIG: timery podmiotu powstaną po założeniu configu i ponownym uruchomieniu instaluj.sh"
+	fi
+	dns_proxy
 	poswiadczenia
 	systemctl daemon-reload
 	# shellcheck disable=SC2086
@@ -242,13 +337,39 @@ unity() {
 	zainstaluj_plik "$repo/deploy/bin/eliczydlo" /usr/local/bin/eliczydlo 0755 || true
 }
 
+# Zatrzymuje i usuwa program: jednostki eliczydlo-* (z drop-inami), wrapper, venv, tmpfiles, przestrzeń
+# sieciową. Dane, klucze i użytkowników zostawia: ich usunięcie jest nieodwracalne i osobne (instrukcja).
+odinstaluj() {
+	local plik pliki=""
+	systemctl stop 'eliczydlo-*.timer' 'eliczydlo-*.socket' 'eliczydlo-*.service'
+	for plik in "$UNITY"/eliczydlo-*; do
+		[ -e "$plik" ] || continue
+		case "$plik" in *.d) ;; *) pliki="$pliki $(basename "$plik")" ;; esac
+	done
+	if [ -n "$pliki" ]; then
+		# shellcheck disable=SC2086
+		systemctl disable --quiet $pliki
+	fi
+	rm -rf "$UNITY"/eliczydlo-* /usr/local/bin/eliczydlo /etc/tmpfiles.d/eliczydlo.conf "$LIB"
+	systemctl daemon-reload
+	systemctl reset-failed 'eliczydlo-*'
+	if [ -e /run/netns/eliczydlo ]; then ip netns delete eliczydlo; fi
+	info "usunięto program, jednostki:${pliki:- brak} i wrapper /usr/local/bin/eliczydlo"
+	info "zostały: $DANE (baza, config), /var/lib/eliczydlo-ci, $ETC (klucze, rclone.conf), użytkownicy i grupy eliczydlo*"
+}
+
 main() {
 	ZMIANA_DOMEN=0
 	ZATRZYMANE=""
 	case "${1:-}" in
 		"" | -h | --help)
-			sed -n '2,16p' "$0"
+			awk 'NR > 1 && /^set -euo pipefail$/ { exit } NR > 1' "$0"
 			exit 2
+			;;
+		odinstaluj)
+			wymagaj_roota
+			odinstaluj
+			return 0
 			;;
 		poswiadczenia)
 			wymagaj_roota
