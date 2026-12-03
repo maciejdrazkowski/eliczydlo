@@ -91,9 +91,14 @@ def config_piaskownicy(katalog: Path) -> str:
         f'nazwa = "{NAZWA_FIRMY}"',
         opis="[firma] nazwa",
     )
-    tresc = podmien_wymagane(
-        tresc, 'pkd = "43.12.Z"', 'pkd = "62.01.Z"', opis="[firma] pkd"
-    )
+    # PKD firmy ze zrzutów ustawiane wprost, niezależnie od wartości w
+    # przykładowym configu: zrzuty pokazują firmę programistyczną.
+    tresc, zmian = re.subn(r'(?m)^pkd = "[^"]*"$', 'pkd = "62.01.Z"', tresc)
+    if zmian != 1:
+        raise RuntimeError(
+            "Przygotowanie piaskownicy: config.toml nie ma dokładnie jednej "
+            "linii `pkd = \"…\"` w [firma] — dostosuj ten skrypt."
+        )
     # Lista pracodawców z art. 9a ust. 3 ustawy o PIT ustalona, a nie pusta:
     # pusta lista to blokada na pulpicie i stop przy każdej fakturze.
     tresc = podmien_wymagane(
@@ -119,8 +124,8 @@ def config_piaskownicy(katalog: Path) -> str:
             "sekcji [tryb] do usunięcia — dostosuj ten skrypt."
         )
     # Ścieżki w configu są względne wobec korzenia repo. Podmieniamy je na
-    # bezwzględne, celujące w piaskownicę — `_podmien_wymagane` (zadanie
-    #) pada głośno, gdy wzorzec zniknął z prawdziwego config.toml,
+    # bezwzględne, celujące w piaskownicę — `podmien_wymagane` pada głośno,
+    # gdy wzorzec zniknął z prawdziwego config.toml,
     # zamiast po cichu zostawić linię bez zmian.
     tresc = podmien_wymagane(
         tresc,

@@ -32,7 +32,7 @@ maluje się surowym stylem systemowym Qt, więc żadna usterka arkusza ani
 proporcji układu liczonych na podstawie realnych metryk czcionki nie ma
 szans się na nim pokazać — miarka i oko patrzą wtedy na inny program niż
 ten, który uruchamia się na komputerze użytkownika. Obie linie (`setFont`
-+ `setStyleSheet`) są tu WYMAGANE, w tej kolejności, zaraz po zbudowaniu
++ `setStyleSheet`) są tu WYMAGANE, w tej kolejności, zaraz po utworzeniu
 `QApplication`, tak jak w `zrzuty_gui.py` i w `gui.aplikacja.uruchom`.
 
 ## Czego ten skrypt NIE robi
@@ -69,7 +69,7 @@ PIASKOWNICA = Path(tempfile.mkdtemp(prefix="zrzuty-gui-spolka-"))
 
 from PySide6.QtCore import QLocale, QTimer  # noqa: E402
 from PySide6.QtGui import QFont, QFontDatabase  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QAbstractItemView, QApplication, QWidget  # noqa: E402
 
 from eliczydlo.core import config as core_config  # noqa: E402
 from eliczydlo.core import db  # noqa: E402
@@ -244,10 +244,28 @@ def _ekrany(okno) -> None:
         nazwa = okno._nawigacja.item(numer).text()
         okno._nawigacja.setCurrentRow(numer)
         _mieli(40)
+        if nazwa == "Plan kont":
+            _plan_kont_od_rozrachunkow(okno)
         bezpieczna = nazwa.lower().replace(" ", "-").translate(_BEZ_OGONKOW)
         _zrzut(okno, f"spolka-{numer:02d}-{bezpieczna}")
     _SUKCES = True
     app.quit()
+
+
+def _plan_kont_od_rozrachunkow(okno) -> None:
+    """Kadr planu kont zaczyna się od rozrachunków (konto 200): początek
+    planu (konta trwałe i pozabilansowe) mniej mówi o pracy spółki. Bez
+    zaznaczenia, bo karta szczegółów z wartościami nie mieści się przy
+    szerokości budżetu okna."""
+    ekran = next(w for w in okno.findChildren(QWidget) if type(w).__name__ == "EkranPlanKont")
+    tabela = ekran._tabela
+    for wiersz in range(tabela.rowCount()):
+        komorka = tabela.item(wiersz, 0)
+        if komorka is not None and komorka.text() == "200":
+            tabela.scrollToItem(komorka, QAbstractItemView.ScrollHint.PositionAtTop)
+            _mieli(20)
+            return
+    raise AssertionError("Plan kont bez konta 200 — wzorcowy plan się zmienił.")
 
 
 def _blad_startu(wyjatek: object) -> None:

@@ -29,7 +29,7 @@ Faktury sprzedaży z numerem KSeF, statusem wysyłki i stanem zaksięgowania.
 
 ![Faktury sprzedaży w oknie](docs/zrzuty/okno-03-faktury-sprzedazy.png)
 
-Kreator faktury: nabywca, daty, tryb VAT, adres sprzedawcy i pozycje ze stawką VAT.
+Kreator faktury w oknie: pozycje z ilością, jednostką, ceną netto, stawką VAT i znacznikiem załącznika 15.
 
 ![Kreator faktury](docs/zrzuty/okno-04-kreator-faktury.png)
 

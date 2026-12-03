@@ -242,7 +242,7 @@ def _wylacz_modale() -> None:
     QMessageBox.question = _cichy("pytanie")  # type: ignore[method-assign]
 
 app = QApplication(sys.argv)
-# Faza 0 (stan 3, `_stan3_pusty`) zamyka `okno_pusty` PRZED budową okna
+# Faza 0 (stan 3, `_stan3_pusty`) zamyka `okno_pusty` PRZED utworzeniem okna
 # głównego — w tej chwili jest ono jedynym oknem najwyższego poziomu, więc
 # domyślne `quitOnLastWindowClosed=True` ubiłoby `app.exec` W TYM
 # MIEJSCU, zanim główny `watek.gotowy` zdążyłby cokolwiek uruchomić (cichy
@@ -415,7 +415,7 @@ def _stany_powloki(okno) -> None:
 def _stan1_zajetosc(okno) -> None:
     """Stan 1 (ładowanie/zajętość), `32_kontrakty-
     ekranow.md` rozdz. 10: „stany 1, 4 i 7 wychodzą z manipulacji samym
-    widokiem" — wołane wprost na już zbudowanym ekranie, BEZ czekania na
+    widokiem" — wołane wprost na już utworzonym ekranie, BEZ czekania na
     odpowiedź wątku bazy, bo to jest dokładnie ta chwila: zlecenie w
     kolejce, wynik jeszcze nie wrócił. Trzy ekrany o różnym układzie
     kontrolek (jedna sekcja, tabela z przyciskiem akcji, wieloczęściowy
@@ -566,6 +566,10 @@ def _dialogi() -> None:
         stawka.setCurrentText("23")
     _mieli(20)
     _zrzut(kreator, "okno-02-kreator-faktury-wypelniony")
+    # Kadr pozycji: niższe okno przewinięte na dół pokazuje tabelę pozycji z
+    # adresem sprzedawcy nad nią, bez powtarzania nabywcy i dat z kadru wyżej.
+    kreator.resize(920, 480)
+    _mieli(20)
     _przewin_na_dol(kreator)
     _zrzut(kreator, "okno-02b-kreator-faktury-pozycje")
     kreator.close()

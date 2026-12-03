@@ -98,7 +98,7 @@ def _przygotuj_podmiot() -> Path:
 
 
 def _zaloz_konto(ust: UstawieniaWeb) -> None:
-    """Konto z hasłem i TOTP, tą samą drogą co `tests/web/pomocnicze.zaloz_konto`."""
+    """Konto z hasłem i TOTP, tak samo jak `tests/web/pomocnicze.zaloz_konto`."""
     conn = magazyn.otworz(ust.konta.baza_kont)
     try:
         teraz = teraz_utc()
@@ -190,9 +190,12 @@ class Przegladarka:
         self.strona("Page.enable")
         self.strona("Network.enable")
         self.strona("Network.setExtraHTTPHeaders", {"headers": {"X-Real-IP": ADRES_KLIENTA}})
+        self.ustaw_wysokosc(WYSOKOSC)
+
+    def ustaw_wysokosc(self, wysokosc: int) -> None:
         self.strona(
             "Emulation.setDeviceMetricsOverride",
-            {"width": SZEROKOSC, "height": WYSOKOSC, "deviceScaleFactor": 1, "mobile": False},
+            {"width": SZEROKOSC, "height": wysokosc, "deviceScaleFactor": 1, "mobile": False},
         )
 
     def _czytaj(self, limit_s: float) -> dict[str, Any]:
@@ -352,12 +355,28 @@ def _zrzuty(przegladarka: Przegladarka, adres: str, adres_firmy: str) -> list[st
         " const s = document.querySelector('input[name^=stawka_][value=\"23\"]');"
         " if (s) { s.checked = true; s.dispatchEvent(new Event('change', {bubbles: true})); } })()"
     )
-    zrzut("strona-04-wystawienie-faktury")
-    przegladarka.js(
-        "document.getElementById('h-pozycje').closest('section').scrollIntoView({block: 'start'})"
+    # Kadr kończy się na statusie VAT sprzedawcy; dalsze pola formularza
+    # (znaczniki JPK, kody GTU) pokazuje następny kadr tylko od adresu sprzedawcy.
+    # Granicą jest góra następnego pola: odstęp między polami jest za mały,
+    # żeby doliczać margines do dołu statusu.
+    koniec_kadru = przegladarka.js(
+        "Math.floor(document.querySelector('input[name=tryb_vat]').closest('fieldset')"
+        ".nextElementSibling.getBoundingClientRect().top) - 2"
     )
+    zrzut("strona-04-wystawienie-faktury", wysokosc=int(koniec_kadru))
+
+    # Pozycje są na dole formularza, więc nie da się ich przewinąć na górę
+    # okna; zamiast tego okno dostaje wysokość od etykiety adresu sprzedawcy
+    # do końca strony i jest przewinięte na sam dół.
+    wysokosc_pozycji = przegladarka.js(
+        "Math.ceil(document.documentElement.scrollHeight - window.scrollY"
+        " - document.querySelector('label[for=sprzedawca_adres_l1]').getBoundingClientRect().top + 24)"
+    )
+    przegladarka.ustaw_wysokosc(int(wysokosc_pozycji))
+    przegladarka.js("window.scrollTo(0, document.documentElement.scrollHeight)")
     przegladarka.js("new Promise(r => setTimeout(r, 300))")
     zrzut("strona-04b-wystawienie-faktury-pozycje")
+    przegladarka.ustaw_wysokosc(WYSOKOSC)
 
     przegladarka.idz(f"{adres}/vat-jpk?okres={_zrzuty_dane.OKRES_PRZYKLADOWY}")
     zrzut("strona-05-vat-i-jpk")
