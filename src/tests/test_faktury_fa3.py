@@ -58,7 +58,7 @@ def test_faktura_zwolniona_113_waliduje_sie_i_ma_poprawne_sumy(walidator):
         tryb_vat="zwolniony_113",
         pozycje=(
             PozycjaFaktury(
-                nazwa='Usługa budowlana & "specjalna" <test>',
+                nazwa='Usługa programistyczna & "specjalna" <test>',
                 ilosc=Decimal("1"),
                 jm="szt",
                 cena_netto=Decimal("1500.00"),
@@ -101,7 +101,7 @@ def test_faktura_vat_wielostawkowa_waliduje_sie_i_ma_poprawne_sumy(walidator):
         tryb_vat="vat",
         pozycje=(
             PozycjaFaktury(
-                nazwa="Roboty budowlane",
+                nazwa="Usługa programistyczna",
                 ilosc=Decimal("1"),
                 jm="szt",
                 cena_netto=Decimal("2000.00"),
@@ -152,7 +152,7 @@ def test_faktura_z_terminem_platnosci_waliduje_sie(walidator):
         tryb_vat="zwolniony_113",
         pozycje=(
             PozycjaFaktury(
-                nazwa="Usługa budowlana",
+                nazwa="Usługa programistyczna",
                 ilosc=Decimal("1"),
                 jm="szt",
                 cena_netto=Decimal("1000.00"),

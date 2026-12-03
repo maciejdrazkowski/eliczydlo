@@ -87,7 +87,7 @@ def _spolka(tmp_path: Path, rejestr: Path):
         tmp_path / "firma-spzoo",
         kontekst=kontekst_testowy(reason="test szerokości tabel", nip=NIP_SPOLKA),
         nip=NIP_SPOLKA,
-        nazwa="Bruk-Bud sp. z o.o.",
+        nazwa="Ramka sp. z o.o.",
         data_rozpoczecia=date(ROK, 1, 1),
         rejestr=rejestr,
         forma_prawna="sp_zoo",

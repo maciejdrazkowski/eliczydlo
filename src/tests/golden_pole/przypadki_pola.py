@@ -28,7 +28,7 @@ MIESIAC_STARTU = "2026-07"
 #: Nabywca pierwszych faktur sprzedaży firmy. Podmiot powiązany, więc jego
 #: faktury mają znacznik TP (AGENTS.md, sekcja „Faktury sprzedaży”).
 NIP_POWIAZANY = "1122003023"
-NAZWA_POWIAZANY = "P.P.H.U. „Granit” Anna Zielińska"
+NAZWA_POWIAZANY = "P.P.H.U. „Orion” Anna Zielińska"
 
 #: Pliki z pola w `dane/`: `kpir-2026.csv`, `remanenty.csv` i
 #: `dziennik-zdarzen.jsonl` to kopie eksportów z laptopa właściciela.
@@ -113,7 +113,7 @@ def dodaj_fakture_sprzedazy_powiazany(
             INSERT INTO pozycja_faktury_sprzedazy (
                 faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto,
                 stawka_vat, kwota_vat, wartosc_brutto, stan_przed
-            ) VALUES (?, ?, 'Roboty budowlane', '1', 'szt', ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, 'Usługa programistyczna', '1', 'szt', ?, ?, ?, ?, ?, ?)
             """,
             (faktura_id, lp, netto, netto, stawka, vat, str(netto_p + vat_p), stan_przed),
         )

@@ -88,7 +88,7 @@ def test_narastajaco_z_przychodem_w_drugim_miesiacu(conn: sqlite3.Connection):
         data_zdarzenia=date(2026, 8, 15),
         nip_kontrahenta="1111111111",
         nazwa_kontrahenta="Kontrahent Testowy",
-        opis="Usługa budowlana",
+        opis="Usługa programistyczna",
         kwota_netto=Decimal("5000"),
         nip_pracodawcow=[],
     )
@@ -142,7 +142,7 @@ def test_wplacona_skladka_wchodzi_do_odliczenia_i_obniza_zaliczke(
         data_zdarzenia=date(2026, 8, 15),
         nip_kontrahenta="1111111111",
         nazwa_kontrahenta="Kontrahent Testowy",
-        opis="Usługa budowlana",
+        opis="Usługa programistyczna",
         kwota_netto=Decimal("5000"),
         nip_pracodawcow=[],
     )
@@ -293,7 +293,7 @@ def _przychod(conn: sqlite3.Connection, miesiac: str, kwota: str, dzien: int = 1
         data_zdarzenia=date(int(miesiac[:4]), int(miesiac[5:7]), dzien),
         nip_kontrahenta="1111111111",
         nazwa_kontrahenta="Kontrahent Testowy",
-        opis="Usługa budowlana",
+        opis="Usługa programistyczna",
         kwota_netto=Decimal(kwota),
         nip_pracodawcow=[],
     )
@@ -535,7 +535,7 @@ def test_liczy_normalnie_gdy_forma_jednolita_w_calym_przebiegu(conn: sqlite3.Con
         data_zdarzenia=date(2026, 8, 15),
         nip_kontrahenta="1111111111",
         nazwa_kontrahenta="Kontrahent Testowy",
-        opis="Usługa budowlana",
+        opis="Usługa programistyczna",
         kwota_netto=Decimal("5000"),
         nip_pracodawcow=[],
     )

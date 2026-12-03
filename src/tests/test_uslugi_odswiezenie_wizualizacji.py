@@ -247,7 +247,7 @@ def _zbuduj_dane_mpp(numer: str) -> DaneFaktury:
         tryb_vat="vat",
         pozycje=(
             PozycjaFaktury(
-                nazwa="Roboty budowlane",
+                nazwa="Laptop",
                 ilosc=Decimal("1"),
                 jm="szt",
                 cena_netto=Decimal("20000.00"),

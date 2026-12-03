@@ -303,7 +303,7 @@ def test_kreator_wykrywa_i_pokazuje_wznowienie_z_zalacznikiem_15(qtbot, watek_go
     conn.execute(
         "INSERT INTO pozycja_faktury_sprzedazy (faktura_id, lp, nazwa, ilosc, jm, "
         "cena_netto, wartosc_netto, stawka_vat, kwota_vat, wartosc_brutto, zalacznik_15) "
-        "VALUES (?, 1, 'Roboty budowlane', '1', 'szt', '20000.00', '20000.00', 'zw', "
+        "VALUES (?, 1, 'Laptop', '1', 'szt', '20000.00', '20000.00', 'zw', "
         "'0.00', '20000.00', 1)",
         (szkic.id,),
     )
@@ -402,7 +402,7 @@ def test_pelne_wystawienie_z_mockiem_ksef_przez_kreator(
     dialog._pole_miejsce.setText("Warszawa")
     dialog._pole_sprzedawca_adres_l1.setText("ul. Testowa 1")
     dialog._pole_sprzedawca_adres_l2.setText("00-001 Warszawa")
-    _wypelnij_pierwsza_pozycje(dialog, "Roboty budowlane", "1000,00")
+    _wypelnij_pierwsza_pozycje(dialog, "Usługa budowlana", "1000,00")
     # Znacznik usługi budowlanej decyduje o miesiącu, w którym
     # faktura trafi do JPK_V7M. Zaznaczony tutaj, bo tylko ta ścieżka
     # przechodzi cały kreator — a bez niej wiedzielibyśmy jedynie, że
@@ -502,7 +502,7 @@ def test_wystawienie_z_kontrahentem_poza_biala_lista_pokazuje_ostrzezenie_a_fakt
     dialog._pole_miejsce.setText("Warszawa")
     dialog._pole_sprzedawca_adres_l1.setText("ul. Testowa 1")
     dialog._pole_sprzedawca_adres_l2.setText("00-001 Warszawa")
-    _wypelnij_pierwsza_pozycje(dialog, "Roboty budowlane", "1000,00")
+    _wypelnij_pierwsza_pozycje(dialog, "Usługa budowlana", "1000,00")
     dialog._checkbox_usluga_budowlana.setChecked(True)
 
     with qtbot.waitSignal(dialog.faktura_wystawiona, timeout=10000):
@@ -571,7 +571,7 @@ def test_wystawienie_z_kontrahentem_na_biala_liscie_bez_ostrzezenia(
     dialog._pole_miejsce.setText("Warszawa")
     dialog._pole_sprzedawca_adres_l1.setText("ul. Testowa 1")
     dialog._pole_sprzedawca_adres_l2.setText("00-001 Warszawa")
-    _wypelnij_pierwsza_pozycje(dialog, "Roboty budowlane", "1000,00")
+    _wypelnij_pierwsza_pozycje(dialog, "Usługa budowlana", "1000,00")
     dialog._checkbox_usluga_budowlana.setChecked(True)
 
     with qtbot.waitSignal(dialog.faktura_wystawiona, timeout=10000):
@@ -917,7 +917,7 @@ def _wypelnij_kreator(dialog: KreatorFakturyDialog) -> None:
     dialog._pole_miejsce.setText("Warszawa")
     dialog._pole_sprzedawca_adres_l1.setText("ul. Testowa 1")
     dialog._pole_sprzedawca_adres_l2.setText("00-001 Warszawa")
-    _wypelnij_pierwsza_pozycje(dialog, "Roboty budowlane", "1000,00")
+    _wypelnij_pierwsza_pozycje(dialog, "Usługa programistyczna", "1000,00")
 
 
 def test_wysylka_bez_lacza_nie_twierdzi_ze_faktura_nie_poszla(

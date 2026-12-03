@@ -307,7 +307,7 @@ def test_wystaw_zapisuje_znacznik_zalacznik_15_per_pozycja(conn, cfg, mock_ksef_
             tryb_vat="zwolniony_113",
             pozycje=(
                 PozycjaFaktury(
-                    nazwa="Roboty budowlane",
+                    nazwa="Laptop",
                     ilosc=Decimal("1"),
                     jm="szt",
                     cena_netto=Decimal("1000.00"),
@@ -342,7 +342,7 @@ def test_wystaw_zapisuje_znacznik_zalacznik_15_per_pozycja(conn, cfg, mock_ksef_
         "WHERE faktura_id = ? ORDER BY lp",
         (wynik.faktura_id,),
     ).fetchall()
-    assert wiersze[0]["nazwa"] == "Roboty budowlane"
+    assert wiersze[0]["nazwa"] == "Laptop"
     assert wiersze[0]["zalacznik_15"] == 1
     assert wiersze[1]["nazwa"] == "Materiały"
     assert wiersze[1]["zalacznik_15"] == 0

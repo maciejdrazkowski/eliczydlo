@@ -131,8 +131,8 @@ def zasilanie_sprzedaz(
     wielostawkowa musi trafić do właściwych kolumn K_xx osobno).
 
     `gtu`: zbiór kodów GTU faktycznie dotyczących tej faktury (np.
-    `frozenset({"10"})` przy sprzedaży gruntu/budynku — roboty budowlane
-    jako USŁUGA zwykle nie mają żadnego GTU, GTU_10 dotyczy DOSTAWY
+    `frozenset({"10"})` przy sprzedaży gruntu/budynku — usługa budowlana
+    jako USŁUGA zwykle nie ma żadnego GTU, GTU_10 dotyczy DOSTAWY
     budynków/budowli/gruntów, nie usługi budowlanej, patrz README modułu).
 
     Idempotentne: ponowne wywołanie dla tej samej faktury zwraca id już

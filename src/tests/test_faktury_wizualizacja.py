@@ -157,8 +157,8 @@ def test_dluga_nazwa_nie_jest_obcinana_a_faktura_lamie_strony_z_numeracja(tmp_pa
     za dolną krawędzią kartki. Nazwa ma się złamać w wiersze, tabela —
     przejść na kolejną stronę, a stopka powiedzieć, która to strona."""
     teksty = _przechwyc_teksty(monkeypatch)
-    nazwa = ("Roboty ziemne — wykop mechaniczny z transportem urobku na odległość "
-             "do 10 km, z odwozem i utylizacją")
+    nazwa = ("Wdrożenie systemu ewidencji przesyłek — moduł magazynowy z integracją "
+             "czytników kodów i migracją danych z arkuszy")
     pozycje = tuple(
         PozycjaFaktury(nazwa=nazwa, ilosc=Decimal("1"), jm="kpl", cena_netto=Decimal("100"), stawka_vat="zw")
         for _ in range(40)

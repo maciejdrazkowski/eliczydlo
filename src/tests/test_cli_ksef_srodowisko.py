@@ -218,7 +218,7 @@ def test_dosylka_srodowisko_prod_z_flaga_potwierdza_i_zapisuje_slad(repo, capsys
 # dokument do URZĘDU ---
 
 
-_POZYCJA = "Roboty budowlane:1:szt:2000.00:23"
+_POZYCJA = "Usługa programistyczna:1:szt:2000.00:23"
 
 
 def _argv_wystaw(*dodatkowe: str) -> tuple[str, ...]:

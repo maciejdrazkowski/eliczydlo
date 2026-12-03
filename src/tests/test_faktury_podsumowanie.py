@@ -21,7 +21,7 @@ from eliczydlo.faktury.model import (
 
 def _pozycja(cena_netto: Decimal, stawka: str = "23", zalacznik_15: bool = False, ilosc: Decimal = Decimal("1")):
     return PozycjaFaktury(
-        nazwa="Roboty budowlane",
+        nazwa="Laptop",
         ilosc=ilosc,
         jm="szt",
         cena_netto=cena_netto,
