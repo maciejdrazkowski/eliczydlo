@@ -451,7 +451,7 @@ def test_wiersze_rachunkow_wlasny_bez_nip_dopasowuje_przez_cfg_firma_nip(conn, c
 
 
 def test_wiersze_rachunkow_bez_konfiguracji_nip_firmy_nie_wybucha(conn, cfg):
-    """Kontrakt, stan 9: brak config.toml [firma] nip ma zablokowac
+    """Stan 9 ekranu: brak config.toml [firma] nip ma zablokowac
     PRZYCISK sprawdzenia rachunku wlasnego, nie sama liste -- funkcja
     czytajaca liste musi przezyc brakujaca konfiguracje, nie wywalic
     KeyError."""

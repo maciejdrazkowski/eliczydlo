@@ -118,7 +118,7 @@ def test_zamkniety_miesiac_ma_inne_tlo(qtbot, conn):
     assert tlo is not None
 
 
-# --- Stan 3 kontraktu: pusta tabela dostaje
+# --- Stan 3 ekranu: pusta tabela dostaje
 # zdanie, nie zostaje gołym zerem wierszy --------------------------
 
 

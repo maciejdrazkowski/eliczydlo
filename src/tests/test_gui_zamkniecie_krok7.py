@@ -276,7 +276,7 @@ def test_stan_9_pokazuje_myslniki_i_nie_wylacza_przycisku(
 def test_miesiac_juz_zamkniety_daje_powod_a_nie_wyjatek(
     qtbot, tmp_path, pomost_zadan, zapadka_okien_bledu
 ):
-    """Stan 8 kontraktu: *„`MiesiacJuzZamknietyError` nie może dojść do
+    """Stan 8 ekranu: *„`MiesiacJuzZamknietyError` nie może dojść do
     użytkownika jako wyjątek — ekran ma to wiedzieć wcześniej"*.
 
     MUTACJA-DOWOD: usunięcie gałęzi `if podsumowanie.zamkniety` z
@@ -325,7 +325,7 @@ def test_miesiac_juz_zamkniety_daje_powod_a_nie_wyjatek(
 def test_blad_odczytu_po_udanym_pokazie_nie_zostawia_listy_sprzed_bledu(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
 ):
-    """Stan 5 kontraktu. Lista kontrolna z PIERWSZEGO, udanego biegu nie
+    """Stan 5 ekranu. Lista kontrolna z PIERWSZEGO, udanego biegu nie
     może zostać na ekranie jako odpowiedź na bieżące żądanie — a pusta
     lista bez zdania czytałaby się jak „nic nie blokuje", czyli
     twierdzenie mocniejsze niż to, co program w tej chwili wie. Na tym

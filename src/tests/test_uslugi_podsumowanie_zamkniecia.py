@@ -91,7 +91,7 @@ def conn(tmp_path):
 
 
 def test_miesiac_pusty_melduje_pusty_ale_nie_odmawia(tmp_path, conn):
-    """Stan 3 kontraktu. Miesiąc bez wpisów KPiR jest `pusty`, ale wolno
+    """Stan 3 ekranu. Miesiąc bez wpisów KPiR jest `pusty`, ale wolno
     go zamknąć — zamknięcie miesiąca bez zdarzeń jest prawdziwą
     czynnością księgową, nie pomyłką.
 
@@ -115,7 +115,7 @@ def test_miesiac_pusty_melduje_pusty_ale_nie_odmawia(tmp_path, conn):
 
 
 def test_miesiac_z_wpisami_nie_jest_pusty_i_ma_trzy_kwoty(tmp_path, conn):
-    """Stan 2 kontraktu („Dane"). Kwoty są przepisane z `wyliczenia_
+    """Stan 2 ekranu („Dane"). Kwoty są przepisane z `wyliczenia_
     miesiaca`, nie policzone drugi raz — dlatego test porównuje je z
     wynikiem tamtej funkcji, a nie z liczbami wpisanymi na sztywno.
 
@@ -144,7 +144,7 @@ def test_miesiac_z_wpisami_nie_jest_pusty_i_ma_trzy_kwoty(tmp_path, conn):
 def test_miesiac_zamkniety_niesie_sume_kontrolna_i_powod_zamiast_wyjatku(
     tmp_path, conn
 ):
-    """Stan 8 kontraktu. Po pieczęci: `zamkniety`, znacznik czasu, suma
+    """Stan 8 ekranu. Po pieczęci: `zamkniety`, znacznik czasu, suma
     kontrolna z `zamkniecie_miesiaca.suma_kontrolna_kpir` oraz
     `mozna_zamknac is False` z powodem — a NIE `MiesiacJuzZamknietyError`.
 
@@ -174,7 +174,7 @@ def test_miesiac_zamkniety_niesie_sume_kontrolna_i_powod_zamiast_wyjatku(
 
 
 def test_miesiac_poza_zakresem_ksiegi(tmp_path, conn):
-    """Stan 4 kontraktu — okres wcześniejszy niż `cfg.data_rozpoczecia`.
+    """Stan 4 ekranu — okres wcześniejszy niż `cfg.data_rozpoczecia`.
 
     Zmierzone przy pisaniu tego testu (pierwszy bieg był czerwony na
     wyjątku, nie na asercji): `podatki.deklaracja.wylicz_narastajaco`
@@ -205,7 +205,7 @@ def test_miesiac_poza_zakresem_ksiegi(tmp_path, conn):
 
 
 def test_rok_bez_stawek_daje_myslniki_nie_zera_i_nie_blokuje(tmp_path, conn):
-    """Stan 9 kontraktu — najostrzejszy warunek tej sekcji: *„Podsumowanie
+    """Stan 9 ekranu — najostrzejszy warunek tej sekcji: *„Podsumowanie
     kwot pokazuje »—«, nigdy zera"* i *„**nie** wyłącza przycisku"*.
 
     Zmierzone przed napisaniem tego testu: `stawki.czy_dostepne(2027)` to
