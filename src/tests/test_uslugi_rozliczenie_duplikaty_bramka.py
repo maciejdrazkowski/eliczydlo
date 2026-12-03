@@ -126,8 +126,8 @@ def test_bramka_blokuje_nierozstrzygniety_duplikat(conn):
 
 
 def test_rozstrzygniecie_pary_faktycznie_zdejmuje_blokade_bramki(conn):
-    """To jest: `oznacz_nie_duplikat` (przycisk „To różne dokumenty",
-    ) MUSI zdjąć blokadę, którą sam sygnał wywołał — inaczej
+    """To jest: `oznacz_nie_duplikat` (przycisk „To różne dokumenty")
+    MUSI zdjąć blokadę, którą sam sygnał wywołał — inaczej
     mechanizm rozstrzygania jest zbudowany, przetestowany na własnym
     poziomie i bezużyteczny dla jedynego odbiorcy, dla którego powstał.
 

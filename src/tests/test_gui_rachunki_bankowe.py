@@ -1,5 +1,4 @@
-"""Ekran „Kartoteki — Rachunki bankowe" (kontrakt
-) — pierwsza droga GUI do `uslugi.bank.
+"""Ekran „Kartoteki — Rachunki bankowe": pierwsza droga GUI do `uslugi.bank.
 dodaj_rachunek`/`ustaw_rachunek_domyslny`/`dezaktywuj_rachunek`/
 `wiersze_rachunkow` (// zbudowały warstwę usług i CLI; do dziś
 były nieosiągalne z okna).

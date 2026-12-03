@@ -661,8 +661,7 @@ def test_blad_pulpitu_pokazuje_stan_bledu_na_ekranie(qtbot, watek_gotowy, monkey
 
 
 def test_blad_ksiegi_pokazuje_stan_bledu_na_ekranie(qtbot, watek_gotowy, monkeypatch):
-    """Bliźniak testu wyżej dla KPiR (kontrakt `38`, „Luki wobec wzorca",
-    `EkranKsiega` dostał `pokaz_blad`, ale samo jego
+    """Bliźniak testu wyżej dla KPiR. `EkranKsiega` ma `pokaz_blad`, ale samo jego
     istnienie nic nie daje, dopóki `OknoGlowne._blad` go nie woła — a to
     okno jest jedynym miejscem, z którego ten ekran w ogóle jest sterowany.
 

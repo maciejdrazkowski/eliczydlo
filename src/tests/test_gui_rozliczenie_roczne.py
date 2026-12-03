@@ -497,7 +497,7 @@ def test_panel_zalacznikow_pokazuje_dokument_z_data_roku(
 ):
     """Panel jest podpięty pod `uslugi.dokumenty.zalaczniki_roku`:
     dokument z datą w roku pojawia się z nazwą, datą, formatem i
-    rozmiarem; stan pusty ma brzmienie z kontraktu."""
+    rozmiarem; stan pusty ma własne zdanie."""
     _wymagaj_ze_rok_minal()
     plik = tmp_path / "zestawienie-kosztow.pdf"
 
@@ -618,8 +618,8 @@ def test_duplikat_zalacznika_jest_komunikatem_a_nie_awaria(
     `isinstance(wyjatek, DuplikatDokumentuError)` — ten sam plik dodany
     drugi raz otwierałby okno BŁĘDU DOMENOWEGO (ikona ostrzeżenia, tytuł
     „DuplikatDokumentuError”), czyli program zgłaszałby usterkę tam,
-    gdzie stan bazy jest poprawny: plik już jest w rejestrze, kontrakt
-    (tabela „Akcje”) nazywa to komunikatem, nie awarią."""
+    gdzie stan bazy jest poprawny: plik już jest w rejestrze, a to jest
+    komunikat, nie awaria."""
     _wymagaj_ze_rok_minal()
     plik = tmp_path / "juz-jest.pdf"
 

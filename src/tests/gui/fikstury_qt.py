@@ -356,17 +356,11 @@ def zapadka_okien_bledu(monkeypatch: pytest.MonkeyPatch) -> HistoriaOkien:
       `dialogi_proby_ksef.py`, `okno_glowne.py`) — ZAŁATANE niżej.
     - `QMessageBox.about` — UŻYWANE (`gui/powloka.py::
       pokaz_o_programie`, pozycja „O programie…" w menu pod awatarem) —
-      ZAŁATANE niżej. To zdanie stało tu wcześniej jako „NIEUŻYWANE dziś,
-      ale ZAŁATANE tak samo: to samo ryzyko, gdyby ktoś je dodał" —
-      dokładnie to się stało, i lista nie miała prawa zostać przy „dziś
-      nieużywane", skoro jest inaczej. Sam patch nie wymagał zmiany:
-      przewidywanie się opłaciło.
-    - `QFileDialog.getOpenFileName` — UŻYWANE (,
-      `screens/rozliczenie_roczne.py`, link „⊕ Dodaj załącznik", kontrakt
-     ) — ZAŁATANE niżej. To zdanie stało tu wcześniej jako
-      „SPRAWDZONE, NIEUŻYWANE" razem z prośbą, żeby dopisać patch, gdy
-      ktoś je wprowadzi — dokładnie to się stało i dokładnie to jest ta
-      zmiana; lista nie miała prawa zostać fałszywym „sprawdzone".
+      ZAŁATANE niżej.
+    - `QFileDialog.getOpenFileName` — UŻYWANE
+      (`screens/rozliczenie_roczne.py`, link „⊕ Dodaj załącznik") —
+      ZAŁATANE niżej. Lista ma odpowiadać kodowi: metoda, która zaczyna
+      być używana, przestaje być „sprawdzona, nieużywana".
       Domyślna odpowiedź to `("", "")`, czyli ANULOWANIE — tym samym
       bezpiecznikiem co `.question` → `No` niżej: test, który trafi
       na niespatchowane okno wyboru pliku, ma nie zarejestrować dokumentu,

@@ -1,4 +1,4 @@
-"""Testy `podatki.urzedy` —: odwzorowanie kodu urzędu skarbowego
+"""Testy `podatki.urzedy`: odwzorowanie kodu urzędu skarbowego
 (`TKodUS`) na nazwę. Trzy rzeczy sprawdzane wprost, bo trzy są treścią
 zadania: (1) trafienie zwraca prawdziwą nazwę z oficjalnego źródła, (2)
 kod spoza (celowo małego) wykazu nigdy nie milczy i nigdy nie zgaduje —

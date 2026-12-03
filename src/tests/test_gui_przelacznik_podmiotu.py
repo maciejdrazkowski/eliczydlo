@@ -1,5 +1,4 @@
-"""Przełącznik podmiotu w oknie (,
-). `QT_QPA_PLATFORM=offscreen` ustawione domyślnie w `conftest.py`.
+"""Przełącznik podmiotu w oknie. `QT_QPA_PLATFORM=offscreen` ustawione domyślnie w `conftest.py`.
 
 Oba podmioty tego pliku powstają PROCEDURĄ (`uslugi.inicjacja
 .zaloz_podmiot`), a nie ręcznym `Konfiguracja` z fikstury. To jest

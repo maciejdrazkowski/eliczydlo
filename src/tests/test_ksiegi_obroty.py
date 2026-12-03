@@ -1,4 +1,4 @@
-"""Księga główna i zestawienie obrotów i sald —.
+"""Księga główna i zestawienie obrotów i sald.
 
 Te testy stoją na kotwicach ARYTMETYCZNYCH, a nie na oczekiwanych
 liczbach wpisanych z ręki. Różnica jest istotna i warto ją wypowiedzieć:

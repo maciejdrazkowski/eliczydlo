@@ -1,5 +1,4 @@
-"""Ekran „Kartoteki — Profile podatkowe" (kontrakt 
-) — pierwsza droga GUI do `uslugi.podatki.zapisz_profil_
+"""Ekran „Kartoteki — Profile podatkowe": pierwsza droga GUI do `uslugi.podatki.zapisz_profil_
 podatkowy`/`zaplanuj_zmiane_profilu`/`dane_profili_podatkowych`/
 `pobierz_historie_profili` (zbudowało warstwę usług, CLI ją
 udowodniło; do dziś była nieosiągalna z okna).

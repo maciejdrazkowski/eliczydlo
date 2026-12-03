@@ -1,6 +1,5 @@
 """Testy `uslugi.ustawienia` — ekran „Centrum systemu > Ustawienia
-firmy" (kontrakt
-) i przełączenie
+firmy" i przełączenie
 środowiska KSeF `test`/`prod`.
 
 `zapisz_dane_firmy` NIE zapisuje `config.toml` (patrz docstring modułu —

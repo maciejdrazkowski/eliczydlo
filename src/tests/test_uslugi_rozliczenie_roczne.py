@@ -1,6 +1,5 @@
-"""Warstwa usług ekranu „Podatki i deklaracje > Rozliczenie roczne”
-(kontrakt sekcja
-18) — `uslugi.podatki.rozliczenie_roczne_skladki`,
+"""Warstwa usług ekranu „Podatki i deklaracje > Rozliczenie roczne”:
+`uslugi.podatki.rozliczenie_roczne_skladki`,
 `uslugi.podatki.dane_rozliczenia_rocznego` i
 `uslugi.dokumenty.zalaczniki_roku`.
 

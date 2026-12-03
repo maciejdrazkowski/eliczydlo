@@ -1,6 +1,5 @@
-"""Ekran „Kartoteki — Profile ubezpieczeniowe" (kontrakt
-) — pierwsza droga GUI (i w ogóle: żadnej innej
-powłoki, `grep ubezpiecz eliczydlo/__main__.py` — zero) do `uslugi.
+"""Ekran „Kartoteki — Profile ubezpieczeniowe": pierwsza droga GUI
+(i w ogóle: żadnej innej powłoki, `grep ubezpiecz eliczydlo/__main__.py` — zero) do `uslugi.
 podatki.zapisz_profil_ubezpieczonego`/`zapisz_okres_ubezpieczenia`/
 `zapisz_ulge_skladkowa`/`dane_profili_ubezpieczeniowych`/`pobierz_
 historie_ubezpieczenia`.

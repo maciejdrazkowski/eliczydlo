@@ -1,4 +1,4 @@
-"""Nawigacja GUI zależna od formy prawnej (,
+"""Nawigacja GUI zależna od formy prawnej.
 `QT_QPA_PLATFORM=offscreen` ustawione domyślnie w `conftest.py`.
 
 Oba podmioty tego pliku powstają PROCEDURĄ (`uslugi.inicjacja

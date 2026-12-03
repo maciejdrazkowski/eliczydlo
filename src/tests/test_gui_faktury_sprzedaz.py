@@ -1050,7 +1050,7 @@ def test_awaria_bialej_listy_nie_blokuje_wystawienia(
 
 
 def test_ekran_jest_zajety_w_trakcie_odswiezania(qtbot, watek_gotowy, pomost_zadan):
-    """Luka z kontraktu `35`: ekran nie miał stanu zajętości, więc w
+    """Bez stanu zajętości ekranu w
     trakcie odczytu przyciski zostawały klikalne, a tabela wyglądała jak
     zaktualizowana — stan 1 był nieodróżnialny od stanu 2 sprzed
     odświeżenia. `odswiez` zleca DWA zadania, więc zajętość ma zejść
