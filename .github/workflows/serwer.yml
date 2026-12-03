@@ -324,6 +324,8 @@ jobs:
           sshd -T | grep -qx 'permituserenvironment no'
           # Para kluczy jak z INSTALACJA-WINDOWS.md (bez hasła: nikt go tu nie wpisze), linia publiczna w KLUCZ_OKNA.
           OKNO="$(mktemp -d)"
+          # Przy błędzie: zapisane odpowiedzi i komunikaty ssh trafiają do dziennika biegu.
+          trap 'for f in "$OKNO"/*.txt; do echo "::group::$f"; cat "$f"; echo "::endgroup::"; done' ERR
           ssh-keygen -q -t ED25519 -N '' -C eliczydlo-okno -f "$OKNO/klucz"
           KLUCZ_OKNA="$(cat "$OKNO/klucz.pub")"
           install -d -m 0700 ~root/.ssh
@@ -417,7 +419,7 @@ jobs:
         if: failure()
         run: |
           systemctl list-units --all --no-pager 'eliczydlo-*' caddy.service || true
-          for u in $(systemctl list-units --all --plain --no-legend 'eliczydlo-*' | awk '{print $1}') caddy.service; do
+          for u in $(systemctl list-units --all --plain --no-legend 'eliczydlo-*' | awk '{print $1}') caddy.service ssh.service; do
             echo "::group::$u"
             journalctl -u "$u" --no-pager -n 100 || true
             echo "::endgroup::"
