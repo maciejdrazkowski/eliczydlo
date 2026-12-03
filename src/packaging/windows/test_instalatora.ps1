@@ -139,7 +139,7 @@ function Sprawdz-Pliki {
         Wymagaj ($tekstZaleznosci -match "(?im)^$nazwa\s*`$") "licencje\zaleznosci.txt opisuje $nazwa"
     }
     foreach ($nazwa in 'pyinstaller', 'pytest', 'mypy') {
-        Wymagaj (-not ($tekstZaleznosci -match "(?im)^$nazwa\s*`$")) "licencje\zaleznosci.txt nie opisuje $nazwa (nie ma go w paczce)"
+        Wymagaj (-not ($tekstZaleznosci -match "(?im)^$nazwa\s*`$")) "licencje\zaleznosci.txt nie opisuje $nazwa (nie ma go w programie)"
     }
     Wymagaj (-not (Test-Path (Join-Path $katalogDanych 'config.przyklad.toml'))) "config.przyklad.toml nie leży w katalogu danych (katalog nowego podmiotu ma być pusty)"
     Wymagaj (Test-Path $skrotPulpit) "jest skrót na pulpicie"
@@ -184,7 +184,7 @@ switch ($Krok) {
         # Podmiot testowy tą samą drogą co u użytkownika (`podmiot zaloz`) w
         # katalogu ze zmiennej: dane\logi po starcie bez configu nie blokują
         # założenia. To też dowodzi, że migracje SQL i szablon configu są w
-        # paczce. Rejestr podmiotów poza katalogiem danych (katalog nowego
+        # programie spakowanym. Rejestr podmiotów poza katalogiem danych (katalog nowego
         # podmiotu musi być pusty).
         $env:ELICZYDLO_REJESTR = Join-Path $env:RUNNER_TEMP 'podmioty.toml'
         $zalozenie = & $cli podmiot zaloz --katalog $katalogFirmy --nip $nipTestowy `

@@ -67,7 +67,7 @@ def pliki_okna(katalog_src: Path) -> list[str]:
 
 
 def dane_dla_spec(katalog_src: Path) -> list[tuple[str, str]]:
-    """Lista `(plik źródłowy, katalog docelowy w paczce)` dla `Analysis(datas=...)`.
+    """Lista `(plik źródłowy, katalog docelowy w `dist`)` dla `Analysis(datas=...)`.
 
     Katalog docelowy powtarza układ pakietu (`eliczydlo/core/migrations`),
     więc `Path(__file__).parent / "migrations"` wskazuje te same pliki co w
