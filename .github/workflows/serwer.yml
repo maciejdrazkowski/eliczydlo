@@ -233,6 +233,9 @@ jobs:
           [ -n "$(find "$CEL_KOPII" -type f)" ]
           [ -z "$(find "$CEL_KOPII" -name '*.db')" ]
           przed="$(find "$CEL_KOPII" -type f | wc -l)"
+          # Nazwa zrzutu ma znacznik z dokładnością do sekundy: kopia ze strony w tej samej sekundzie
+          # co kopia z usługi nadpisałaby jej plik w celu i liczba plików by nie wzrosła.
+          sleep 1
           # Strona robi kopię i zleca jej wysyłkę; wysyła worker.
           "$VENV_PY" - <<'PY'
           import os, re, time
