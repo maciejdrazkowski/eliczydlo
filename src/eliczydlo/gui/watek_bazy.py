@@ -1,6 +1,7 @@
-"""Wątek roboczy — jedyny właściciel połączenia z bazą (
-: "jeden wątek roboczy jest właścicielem połączenia,
-wątek interfejsu nie dotyka jej nigdy"). Kolejka poleceń wchodzi
+"""Wątek roboczy — jedyny właściciel połączenia z bazą.
+
+Jeden wątek roboczy jest właścicielem połączenia, wątek interfejsu nie
+dotyka bazy nigdy. Kolejka poleceń wchodzi
 (`wykonaj`), sygnały z wynikami wychodzą (`wynik_gotowy`, `blad`).
 
 Nawet OTWARCIE i MIGRACJA bazy dzieją się w tym wątku (`run`), nie w

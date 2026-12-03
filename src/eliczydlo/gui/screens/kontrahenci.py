@@ -1,4 +1,4 @@
-"""Ekran Kontrahenci (wiersz 5): lista z
+"""Ekran Kontrahenci: lista z
 cache (NIP, nazwa, adres, status VAT, data weryfikacji), sprawdzenie NIP
 na żądanie.
 
@@ -11,7 +11,7 @@ przychodu, więc pominięta faktura kosztuje podatek, a nie wygodę.
 
 Sprawdzenie NIP woła WYŁĄCZNIE `uslugi.kontrahenci.sprawdz_i_zapisz_cache`
 (przez `polecenia.sprawdz_kontrahenta`, ta sama kompozycja co kreator
-faktur — zakres zadania: "nie dubluj tej kompozycji"). Wątek
+faktur, bez dublowania tej kompozycji). Wątek
 interfejsu (ten moduł) NIGDY nie dotyka bazy — ten sam wzorzec co
 pozostałe ekrany.
 
@@ -21,10 +21,8 @@ Sekcja „Do zapłaty" wyżej jest WORKLISTĄ — pokazuje faktury, którym
 BRAKUJE jeszcze sprawdzenia. Ta trzecia sekcja jest AUDYTEM — pokazuje,
 co program już USTALIŁ o rachunkach kontrahentów, i to dla WSZYSTKICH
 sprawdzonych par (nip, rachunek), nie tylko dla bieżącego miesiąca.
-`uslugi.kontrahenci.wiersze_kontrahentow` i `historia_
-weryfikacji_rachunku` (też) miały do dziś wyłącznie wołających
-testowych — audyt znalazł ten sam wzorzec co przy `zmien_profil_
-podatkowy` w: warstwa usług gotowa, GUI o niej nie wie.
+Dane dają `uslugi.kontrahenci.wiersze_kontrahentow` i
+`historia_weryfikacji_rachunku`.
 
 `historia_weryfikacji_rachunku` ma znaczenie większe niż samo „ciekawe
 dane": przy sporze z urzędem liczy się, czy rachunek był na białej
@@ -90,8 +88,7 @@ from eliczydlo.uslugi.kontrahenci import WierszKontrahenta, WpisWeryfikacji
 #: Etykieta, nazwa ikony i token koloru dla każdego z czterech kafelków
 #: KPI na górze ekranu — te same liczby, które program już liczy
 #: (`_model.rowCount` i `liczniki_bialej_listy`), tylko wyniesione nad
-#: tabele, tak jak makieta `ekran-18-kontrahenci.png` rysuje pasek
-#: kafelków. Żadna z tych liczb nie jest wymyślona na potrzeby układu —
+#: tabele. Żadna z tych liczb nie jest wymyślona na potrzeby układu —
 #: patrz `_odswiez_kafelek_liczby`/`_pokaz_liczniki`.
 _KAFELEK_LISTA = ("Kontrahentów w kartotece", "kartoteki", styl.AKCENT)
 _KAFELEK_SPRAWDZONE = ("Sprawdzone (biała lista, okres)", "sukces", styl.SUKCES)
@@ -176,8 +173,7 @@ class EkranKontrahenci(QWidget):
         self._naglowek = naglowek_ekranu("Kontrahenci")
 
         # Kafelki KPI (patrz `powloka.KafelekLiczby`) — cztery liczby,
-        # które ten ekran i tak już liczy, wyniesione nad tabele tak jak
-        # makieta `ekran-18-kontrahenci.png` rysuje pasek kafelków.
+        # które ten ekran i tak już liczy, wyniesione nad tabele.
         self._kafelek_lista = KafelekLiczby(*_KAFELEK_LISTA)
         self._kafelek_sprawdzone = KafelekLiczby(*_KAFELEK_SPRAWDZONE)
         self._kafelek_ostrzezenie = KafelekLiczby(*_KAFELEK_OSTRZEZENIE)
@@ -213,16 +209,15 @@ class EkranKontrahenci(QWidget):
         pasek.addStretch()
         pasek.addWidget(self._przycisk_odswiez)
 
-        # Stan 6 (usługa zewnętrzna niedostępna, kontrakt 
-        #:) — jedyny TRWAŁY ślad awarii białej listy MF, patrz
+        # Stan 6 (usługa zewnętrzna niedostępna) — jedyny TRWAŁY ślad
+        #: awarii białej listy MF, patrz
         #: `_ustaw_status_bialej_listy`. Puste na starcie: dopóki nikt nic
         #: nie sprawdzał, nie ma o czym ostrzegać.
         self._status_bialej_listy = QLabel()
         self._status_bialej_listy.setWordWrap(True)
 
-        # Stan 3 —
-        #: `TOKENS.json` (`empty_table_replaced_by_guidance`): pusta
-        #: tabela kontrahentów sama w sobie nie mówi nic — może znaczyć
+        # Stan 3 — pusta
+        # tabela kontrahentów sama w sobie nie mówi nic — może znaczyć
         #: „nikogo jeszcze nie sprawdzono" (stan 3) tak samo jak
         #: „ładowanie się nie powiodło" wyglądałoby identycznie bez
         #: wyjaśnienia. `_stos_lista` pokazuje `_tabela` albo
@@ -323,7 +318,7 @@ class EkranKontrahenci(QWidget):
         uklad_tresci.addWidget(karta_rachunkow)
 
         # Trzy karty ze swoimi tabelami razem przerastają wysokość okna
-        # (`1180 × 820`, brama weryfikacyjna `wytyczne interfejsu`) —
+        # (docelowo `1180 × 820`) —
         # ten sam powód i to samo lekarstwo co `screens/pulpit.py`: obszar
         # przewijania zamiast ucinania treści na dolnej krawędzi.
         przewijanie = QScrollArea()
@@ -515,8 +510,7 @@ class EkranKontrahenci(QWidget):
         QMessageBox.information(self, "Wynik sprawdzenia", tresc)
 
     def _ustaw_status_bialej_listy(self, blad: str | None) -> None:
-        """Stan 6 (usługa zewnętrzna niedostępna, kontrakt 
-, punkt 2a): biała lista MF jest odpytywana
+        """Stan 6 (usługa zewnętrzna niedostępna): biała lista MF jest odpytywana
         WYŁĄCZNIE tu i w `_sprawdz_rachunek` (dwa różne adresy tego samego
         `wl-api.mf.gov.pl`) — żadne inne dane tego ekranu (lista kontrahentów
         z cache, „Do zapłaty", „Rachunki i biała lista VAT", historia

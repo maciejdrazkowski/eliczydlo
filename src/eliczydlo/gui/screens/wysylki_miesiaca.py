@@ -1,19 +1,16 @@
-"""Ekran „Rozliczenie miesiąca — Wysyłki", piąty i
-ostatni z listy zleconej po Kontroli, Dokumentach, Banku i Wyliczeniach —
-.
+"""Ekran „Rozliczenie miesiąca — Wysyłki" (krok 5 z 7).
 
-## Dwa wiersze, nie trzy z makiety
+## Dwa wiersze: JPK_V7M i KSeF
 
-`uslugi.rozliczenie.wysylki_miesiaca` świadomie odchodzi od
-makiety: „PIT-36L / zaliczka" i „ZUS DRA" NIE są wysyłkami w tym
-programie (brak modułu e-Deklaracje, brak klienta e-ZUS — decyzja 
-, „Poza zakresem "), a KSeF — realna wysyłka, której
-makieta nie rysuje — dostaje swój wiersz. Ekran pokazuje więc DWA wiersze
-(JPK_V7M, KSeF), oba czysto informacyjne poza jednym przyciskiem.
+W `uslugi.rozliczenie.wysylki_miesiaca` „PIT-36L / zaliczka" i „ZUS DRA"
+NIE są wysyłkami (program nie ma modułu e-Deklaracje ani klienta
+e-ZUS), a KSeF — realna wysyłka — ma swój wiersz. Ekran pokazuje więc
+DWA wiersze (JPK_V7M, KSeF), oba czysto informacyjne poza jednym
+przyciskiem.
 
-## Jedna akcja, nie trzy z makiety
+## Jedna akcja
 
-Kontrakt (tabela „Akcje") ma tylko JEDEN przycisk ze skutkiem: „Zatwierdź
+Jest tylko JEDEN przycisk ze skutkiem: „Zatwierdź
 i wyślij" dla JPK_V7M — nieodwracalny, więc idzie przez ISTNIEJĄCY
 `gui.dialogi_jpk.PotwierdzenieWysylkiJPKDialog` (ten sam, którego już
 używa `EkranVatJpk._wyslij` — ten ekran generuje `DaneOkresuJPK` samemu,
@@ -26,12 +23,12 @@ sprzedaży, `ksef proby`); ten ekran o tym mówi, nie robi tego za nie.
 ## Pełny tekst `rozwiazanie`, nie skrót
 
 Blokady wysyłki (`stan.problemy` filtrowane po `blokuje_wysylke`) mają
-pole `rozwiazanie` z gotowym, WYKONYWALNYM poleceniem CLI — od dziś
- z konkretnym `--faktura-id` tam, gdzie dotyczy. Ekran pokazuje ten
+pole `rozwiazanie` z gotowym, WYKONYWALNYM poleceniem CLI — z
+konkretnym `--faktura-id` tam, gdzie dotyczy. Ekran pokazuje ten
 tekst W CAŁOŚCI w osobnej, zaznaczalnej etykiecie pod tabelą (nie w
 komórce tabeli — wielolinijkowe polecenie z `--faktura-id` nie zmieściłoby
-się czytelnie, a skrócenie do wielokropka byłoby dokładnie tą samą
-blokadą-bez-drogi, którą reszta zmiany już zamknęła)."""
+się czytelnie, a skrócenie do wielokropka zostawiłoby blokadę bez
+drogi wyjścia)."""
 
 from __future__ import annotations
 
@@ -107,7 +104,7 @@ _PODPOWIEDZI_RODZAJU = (
 
 
 class _PanelPozycji(QGroupBox):
-    """Jeden wiersz makiety 30 (JPK_V7M albo KSeF) — cztery etapy w
+    """Jeden wiersz wysyłki (JPK_V7M albo KSeF) — cztery etapy w
     poziomie, jako etykiety `nazwa: status (opis)`."""
 
     def __init__(self, tytul: str, parent=None) -> None:
@@ -377,7 +374,7 @@ class EkranWysylkiMiesiaca(QWidget):
         self._etykieta_usluga_niedostepna = QLabel("")
         self._etykieta_usluga_niedostepna.setWordWrap(True)
 
-        # Karta „Wysyłki" (makieta `ekran-08-wysylki`) grupuje baner,
+        # Karta „Wysyłki" grupuje baner,
         # blokady, dwa panele pozycji i przycisk mutujący pod jednym
         # tytułem.
         self._karta_wysylki = Karta("Wysyłki")
@@ -412,8 +409,7 @@ class EkranWysylkiMiesiaca(QWidget):
         uklad.addStretch()
 
         # Zasłona zajętości — patrz uzasadnienie w
-        # `kontrola_miesiaca.py`, ten sam wzorzec. Makieta
-        # `ekran-08-wysylki--stan-1-zajety.png` rysuje dokładnie ten stan.
+        # `kontrola_miesiaca.py`, ten sam wzorzec.
         self._zajetosc = NakladkaZajetosci(self)
 
         self._pokazano_wyniki(False)
@@ -632,8 +628,8 @@ class EkranWysylkiMiesiaca(QWidget):
             # wyjątek stąd, sieciowy czy domenowy, zostawia więc otwartą,
             # nierozstrzygniętą próbę. Bez odświeżenia panel JPK_V7M
             # pokazywałby nieaktualne "można wysłać ponownie", mimo że baza
-            # już wymaga rozstrzygnięcia starej próby najpierw — dokładnie
-            # ryzyko z briefu zadania: nieodświeżony panel czytany jako
+            # już wymaga rozstrzygnięcia starej próby najpierw — czyli
+            # nieodświeżony panel czytany jako
             # "nic nie blokuje", kiedy coś blokuje.
             self._pokaz()
             return

@@ -38,7 +38,7 @@ _NAGLOWKI: tuple[str, ...] = tuple(k.nazwa for k in KOLUMNY) + (
 
 #: Nagłówki skrócone (`Qt.DisplayRole`) — numer kolumny KPIR + skrót z
 #: domeny (`kpir.kolumny.Kolumna.skrot`), żeby nagłówek mieścił się w
-#: całości i nie obcinał się w środku wyrazu (raport wizualny, wada 1).
+#: całości i nie obcinał się w środku wyrazu.
 #: Dwie sumy narastająco nie mają numeru KPIR (to dodatek GUI, nie
 #: kolumna wzoru), skrót zostaje więc lokalny.
 _NAGLOWKI_KROTKIE: tuple[str, ...] = tuple(
@@ -107,7 +107,7 @@ class ModelKsiegi(QAbstractTableModel):
                 return str(sekcja + 1)
             return None
         # Nagłówek pokazuje skrót z numerem kolumny KPIR (mieści się w
-        # całości — raport wizualny, wada 1), pełne brzmienie z
+        # całości), pełne brzmienie z
         # rozporządzenia zostaje dostępne w podpowiedzi.
         if rola == Qt.ItemDataRole.DisplayRole:
             return _NAGLOWKI_KROTKIE[sekcja]
@@ -167,8 +167,7 @@ class ModelKsiegi(QAbstractTableModel):
             return f"Miesiąc {wiersz.miesiac} jest zamknięty — wpis tylko do odczytu."
 
         if index.column() in _INDEKSY_KWOT:
-            # Kwoty wyrównane do prawej, cyframi o stałej szerokości
-            # (raport wizualny, wada 1, pkt 3).
+            # Kwoty wyrównane do prawej, cyframi o stałej szerokości.
             if rola == Qt.ItemDataRole.TextAlignmentRole:
                 return Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
             if rola == Qt.ItemDataRole.FontRole:

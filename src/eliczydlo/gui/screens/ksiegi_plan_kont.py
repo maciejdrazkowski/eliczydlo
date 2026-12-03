@@ -26,13 +26,11 @@ który ekran ma pokazać, a nie ukryć.
 
 ## Prezentacja
 
-Warstwa PREZENTACJI korzysta ze wspólne komponenty `gui.powloka`
+Warstwa PREZENTACJI korzysta ze wspólnych komponentów `gui.powloka`
 (`Karta`, `PustyStan`, `NakladkaZajetosci`, `PanelSzczegolow`,
-`zastosuj_wyglad_tabeli`) — makieta `spolka-12-plan-kont.png` rysuje
-tabelę po lewej i panel szczegółów zaznaczonej pozycji po prawej.
-Dane, teksty i komendy są DOKŁADNIE te same, co wcześniej:
-makieta rysuje układ, nie wymyśla funkcji (`wytyczne interfejsu`).
-Świadomie NIE przeniesiono z makiety czterech kafli KPI („kont w
+`zastosuj_wyglad_tabeli`): tabela po lewej i panel szczegółów
+zaznaczonej pozycji po prawej.
+Świadomie NIE ma tu czterech kafli KPI („kont w
 planie”/„koszty”/„przychody”/„różnica kontrolna”) — trzy z czterech
 liczb (koszty, przychody, różnica kontrolna w złotówkach) nie mają
 odpowiednika w `polecenia.pobierz_plan_kont`, a program nie zgaduje
@@ -142,9 +140,9 @@ _MINIMALNA_SZEROKOSC_NAZWY = 100
 
 #: Szerokość MAKSYMALNA panelu szczegółów, nie stretch factor — sam
 #: stretch (`QHBoxLayout.addWidget(widget, N)`) w tym układzie nie
-#: wystarczał: naprawa (weryfikacja bram) zmierzyła na zrzucie
+#: wystarczał: zmierzony na zrzucie dawał
 #: tabelę na ~45% szerokości i pusty `PanelSzczegolow` na ~55%, czyli
-#: odwrotnie niż makieta `spolka-12-plan-kont.png`, mimo stretch 3:2 na
+#: odwrotnie niż trzeba, mimo stretch 3:2 na
 #: korzyść tabeli. `QScrollArea` prawego panelu bierze `sizeHint` od
 #: `PanelSzczegolow`/etykiety zastępczej, więc bez twardego górnego
 #: limitu wygrywa on, nie stretch. Twardy limit gwarantuje tabeli

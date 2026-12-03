@@ -330,11 +330,10 @@ class EkranFakturySprzedazy(QWidget):
             self._ustaw_zajety(False)
 
     def _ustaw_zajety(self, zajety: bool) -> None:
-        """Stan 1 (Ładowanie, kontrakt `35`, „Luki wobec wzorca": „ekran
-        nie ma stanu zajętości") — wzorzec `faktury_zakup.py::_ustaw_zajety`.
+        """Stan 1 (Ładowanie) — wzorzec `faktury_zakup.py::_ustaw_zajety`.
 
-        Do dziś w trakcie odczytu przyciski zostawały klikalne, a tabela
-        wyglądała jak zaktualizowana: stan 1 był nieodróżnialny od stanu 2
+        Bez niego w trakcie odczytu przyciski zostawałyby klikalne, a tabela
+        wyglądałaby jak zaktualizowana: stan 1 byłby nieodróżnialny od stanu 2
         sprzed odświeżenia. Tabela CELOWO zostaje z poprzednią treścią
         — to przyciski
         niosą informację, że coś jest w toku, bo wyczyszczenie tabeli na

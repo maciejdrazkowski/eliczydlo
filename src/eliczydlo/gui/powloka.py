@@ -36,22 +36,18 @@ selektorów, więc kolor nie drgnie. Wymuszenie przeliczenia to
 `style.unpolish(w)` + `style.polish(w)` i bez tej pary komponent
 zmieniałby tekst, a nie kolor — czyli kłamałby stanem.
 
-## Czego z wcześniejszej wersji powłoki tutaj NADAL NIE MA i dlaczego
+## Czego w powłoce NIE MA i dlaczego
 
-wylicza pięć elementów powłoki:
-przełącznik podmiotu, komponent statusu synchronizacji, panel
-powiadomień, menu pod awatarem i podmenu boczne. Cztery z nich stoją w
-tym module (`WyborPodmiotu`, `StatusSynchronizacji`, `MenuUzytkownika`,
-`NawigacjaBoczna` z grupami). Piąty — **panel powiadomień** (dzwonek z
-licznikiem `3` na makietach `01`, `10`) — świadomie NIE powstaje:
+Powłoka ma przełącznik podmiotu, komponent statusu synchronizacji, menu
+pod awatarem i podmenu boczne (`WyborPodmiotu`, `StatusSynchronizacji`,
+`MenuUzytkownika`, `NawigacjaBoczna` z grupami). **Panelu powiadomień**
+(dzwonek z licznikiem) świadomie nie ma:
 
-- makieta rysuje licznik nieprzeczytanych zdarzeń, a program nie ma
-  kolejki zdarzeń ani niczego, co by ją zapisywało: nie ma tabeli
+- licznik nieprzeczytanych zdarzeń wymagałby kolejki zdarzeń, a
+  program nie ma niczego, co by ją zapisywało: nie ma tabeli
   powiadomień, nie ma znacznika „przeczytane", nie ma nadawcy;
-- jego naturalnym źródłem jest **Skrzynka pracy** (makieta `02`), która
-  
-  jest DO WDROŻENIA — ale dopiero razem ze swoją warstwą `uslugi/`,
-  której dziś nie ma;
+- sprawy wymagające decyzji zbiera **Skrzynka pracy**, osobny ekran z
+  własną warstwą `uslugi.skrzynka`;
 - dzwonek z licznikiem policzonym „na oko" z danych Pulpitu byłby
   liczbą, której nikt nie umie wytłumaczyć — a te same pozycje pokazuje
   uczciwie kolumna „Wymaga uwagi" na Pulpicie.
@@ -123,10 +119,9 @@ WYGASNIECIE_GOTOWE_MS = 3000
 #: Napis stanu BEZCZYNNEGO. Wcześniej stan bezczynny był PUSTY, a
 #: uzasadnienie brzmiało „bezczynność nie jest zdarzeniem, więc nie ma o
 #: czym meldować". Obecna wersja to odwraca i ma rację, bo pyta o
-# co innego: `wytyczne interfejsu` stawia wśród bram weryfikacyjnych
-#: „podmiot, rok, środowisko i status synchronizacji są STALE widoczne", a
-#: makiety `powloka-status-*.png` rysują komplet czterech stanów — łącznie
-#: z bezczynnym, podpisanym „Gotowy do pracy".
+#: co innego: podmiot, rok, środowisko i status synchronizacji mają być
+#: STALE widoczne, a status ma cztery stany — łącznie z bezczynnym,
+#: podpisanym „Gotowy do pracy".
 #:
 #: Różnica jest realna, nie kosmetyczna. Pusty status znaczy dwie rzeczy
 #: naraz — „nic się nie dzieje" i „ten element nie działa" — i użytkownik
@@ -156,7 +151,7 @@ ETYKIETY_FORM_PRAWNYCH: dict[str, str] = {
 }
 
 
-#: Stany, w jakich makieta rysuje krok procesu i wiersz zobowiązania.
+#: Stany kroku procesu i wiersza zobowiązania.
 #: Wartości są jednocześnie wartościami właściwości Qt `stan` w arkuszu,
 #: dokładnie tak jak `STANY` wyżej — i tak samo pilnuje ich zgodności ze
 #: `styl.qss` test w `test_gui_powloka.py`.
@@ -164,21 +159,19 @@ STAN_ZAKONCZONO = "zakonczono"
 STAN_WYMAGA_UWAGI = "wymaga-uwagi"
 STAN_OCZEKUJE = "oczekuje"
 STAN_ZABLOKOWANE = "zablokowane"
-#: Piąty stan, którego NA MAKIECIE NIE MA — i który mimo to musi
-#: istnieć. Makieta rysuje każdy krok w jednym z czterech stanów wyżej,
-#: bo makieta z definicji zna odpowiedź. Program jej nie zna, dopóki
+#: Piąty stan: „jeszcze nie wiadomo". Program nie zna stanu kroku, dopóki
 #: wątek roboczy nie wróci z danymi, a po błędzie odczytu nie zna jej w
 #: ogóle. Bez tego stanu „jeszcze nie wiadomo" musiałoby być malowane
 #: jako „Oczekuje" — czyli ekran twierdziłby, że sprawdził i nic nie
 #: zastał, w chwili gdy niczego nie sprawdził. To jest dokładnie ta
 #: pomyłka, przed którą broni się `screens/pulpit.py` (rozróżnienie
-#: „Brak …" od „NIE WIADOMO", stan 3 vs stan 5 kontraktu ekranów).
+#: „Brak …" od „NIE WIADOMO", stan 3 i stan 5 ekranu).
 STAN_NIEZNANY = "nieznany"
 #: Szósty stan, dołożony razem ze wspólnymi komponentami.
 #: „Informacja" nie jest ani powodzeniem, ani ostrzeżeniem, ani brakiem
 #: wiedzy — jest zdaniem, które program mówi z własnej inicjatywy, żeby
-#: wytłumaczyć, co widać. Na makietach nosi je plakietka „Pierwsze
-#: uruchomienie" nad pustym stanem i banner wyjaśniający, skąd biorą się
+#: wytłumaczyć, co widać: plakietka „Pierwsze uruchomienie" nad pustym
+#: stanem albo banner wyjaśniający, skąd biorą się
 #: dane. Bez tego stanu takie zdanie musiałoby wziąć `STAN_OCZEKUJE`
 #: (neutralny) i przestałoby się odróżniać od statusu pozycji, albo
 #: `STAN_WYMAGA_UWAGI` (bursztyn) i zaczęłoby wyglądać jak problem, gdy
@@ -287,10 +280,9 @@ def podtytul_ekranu(tekst: str = "", parent: QWidget | None = None) -> QLabel:
     """Zdanie pod tytułem ekranu — co ten ekran obejmuje.
 
     Para do `naglowek_ekranu` i z tych samych powodów: rola zamiast
-    znaczników, tekst zwykły zamiast zgadywania formatu. Makieta stawia
-    pod tytułem (`ROZMIAR_TYTUL`) szarą linię w stopniu bazowym, a ekran,
-    który takie zdanie nosi, trzymał je dotąd w etykiecie BEZ ROLI — więc
-    jego wygląd zależał od tego, co akurat odziedziczył.
+    znaczników, tekst zwykły zamiast zgadywania formatu. Pod tytułem
+    (`ROZMIAR_TYTUL`) stoi szara linia w stopniu bazowym; etykieta BEZ
+    ROLI wyglądałaby tak, jak akurat odziedziczyła.
 
     Podtytuł jest OPCJONALNY i domyślnie GO NIE MA. Ekran, który nie ma
     nic do dodania ponad tytuł, nie ma obowiązku wymyślać zdania: puste
@@ -298,8 +290,7 @@ def podtytul_ekranu(tekst: str = "", parent: QWidget | None = None) -> QLabel:
     oknie 820 px brakuje.
 
     Obecnie **żaden ekran nie ustawia tej roli**. Funkcja
-    stoi tu jako narzędzie na wypadek, gdyby weryfikacja hierarchii
-    wobec makiet wskazała ekran, któremu sam tytuł nie wystarcza — i
+    stoi tu jako narzędzie dla ekranu, któremu sam tytuł nie wystarcza — i
     dopiero wtedy ma sens jej użycie. Ten docstring celowo NIE podaje
     przykładowego zdania dla konkretnego ekranu: przykład mógłby zostać
     wzięty za wskazanie, który ekran ma
@@ -318,7 +309,7 @@ def podtytul_ekranu(tekst: str = "", parent: QWidget | None = None) -> QLabel:
 
 class Karta(QWidget):
     """Biały prostokąt z obramowaniem i zaokrąglonym rogiem — podstawowa
-    jednostka układu na makietach.
+    jednostka układu ekranów.
 
     Ta klasa istnieje po to, żeby dwadzieścia ekranów, które przyjdą po
     Pulpicie, nie wynalazły dwudziestu wariantów tego samego pudełka.
@@ -332,9 +323,7 @@ class Karta(QWidget):
         self.setProperty("rola", "karta")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
 
-        # Margines RÓWNY z każdej strony (`spacing_px.card` = 16).
-        # Wcześniej był szerszy w poziomie (24) niż w pionie (16) —
-        # arkusz makiet daje karcie `padding: 16px` bez rozróżnienia osi.
+        # Margines RÓWNY z każdej strony (16 px), bez rozróżnienia osi.
         self.uklad = QVBoxLayout(self)
         self.uklad.setContentsMargins(
             styl.ODSTEP_L, styl.ODSTEP_L, styl.ODSTEP_L, styl.ODSTEP_L
@@ -535,7 +524,7 @@ class ListaKarty(QListWidget):
 
 class PigulkaStanu(QWidget):
     """Ikona + napis na zaokrąglonym, barwionym tle — „KSeF TEST",
-    „Zakończono", „Nieopłacone" i cała reszta plakietek z makiet.
+    „Zakończono", „Nieopłacone" i cała reszta plakietek stanu.
 
     Kolor bierze arkusz z właściwości `stan`; ten moduł podaje wyłącznie
     NAZWĘ stanu i nazwę ikony. Ikona jest bitmapą, więc jej koloru arkusz
@@ -626,8 +615,8 @@ class EtykietaElidowana(QLabel):
     Pełny napis zostaje w `toolTip` i w `accessibleName`, a `pelny_tekst`
     oddaje go programowo. Skrócenie dotyczy WYŁĄCZNIE pikseli — czytnik
     ekranu i podpowiedź pod kursorem dalej podają całość. To jest
-    warunek, pod którym wolno tu skracać cokolwiek: brama 7
-    (`wytyczne interfejsu`) wymaga, żeby podmiot, rok, środowisko i
+    warunek, pod którym wolno tu skracać cokolwiek: zasada interfejsu
+    wymaga, żeby podmiot, rok, środowisko i
     status były widoczne stale, więc skracamy nazwę WŁASNEJ firmy —
     powtórzoną zresztą w tytule okna i na liście podmiotów obok — a nie
     którykolwiek z tych czterech.
@@ -776,7 +765,7 @@ class ListaElidowana(QComboBox):
 
 class Banner(QWidget):
     """Pasek wyjaśnienia nad treścią ekranu — ikona, opcjonalny tytuł
-    wytłuszczony, zdanie. Barwiony według stanu (`.notice` na makietach).
+    wytłuszczony, zdanie. Barwiony według stanu.
 
     ## Czym się różni od pigułki, pustego stanu i okna błędu
 
@@ -795,8 +784,8 @@ class Banner(QWidget):
       mówi, co zrobić, żeby się pojawiła. To jest granica, którą najłatwiej
       przekroczyć w złą stronę: banner nad pustą tabelą zostawia
       użytkownika z tabelą bez wierszy i zdaniem nad nią, czyli dokładnie
-      z tym widokiem, którego zabrania `empty_table_replaced_by_guidance`
-      (patrz docstring `PustyStan`). Jeśli treści NIE MA — to nie jest
+      z tym widokiem, którego zabrania zasada „pusta tabela ustępuje
+      wyjaśnieniu” (patrz docstring `PustyStan`). Jeśli treści NIE MA — to nie jest
       przypadek na banner.
     - **Okno błędu** (`dialogi.pokaz_blad_domenowy`) przerywa pracę i
       wymaga kliknięcia. Banner nie przerywa nic.
@@ -876,7 +865,7 @@ class Banner(QWidget):
 
 class PanelSzczegolow(QWidget):
     """Dwie kolumny: etykieta i wartość, wiersz po wierszu, kreska pod
-    każdym (`.detail-list` na makietach — „Szczegóły wybranej pozycji").
+    każdym („Szczegóły wybranej pozycji").
 
     Kolumna etykiet ma szerokość STAŁĄ, a nie dopasowaną do najdłuższej
     etykiety. Powód jest widoczny dopiero przy przełączaniu pozycji na
@@ -957,8 +946,8 @@ class PustyStan(QWidget):
 
     ## Dlaczego pusta tabela jest błędem, a nie neutralnym widokiem
 
-    `TOKENS.json` zapisuje to jako regułę
-    (`empty_table_replaced_by_guidance`), a powód jest w tym programie
+    To jest zasada interfejsu („pusta tabela ustępuje wyjaśnieniu”),
+    a powód jest w tym programie
     konkretny: świeżo zainstalowany program ma pustą bazę i KAŻDY jego
     ekran jest wtedy pusty. Tabela z nagłówkami i zerem wierszy wygląda
     identycznie w dwóch zupełnie różnych sytuacjach — „sprawdziłem i nic
@@ -969,7 +958,7 @@ class PustyStan(QWidget):
 
     ## Cztery sytuacje, jedna klasa
 
-    Ta sama forma obsługuje cztery stany z kontraktu ekranów i różni je
+    Ta sama forma obsługuje cztery stany ekranów i różni je
     WYŁĄCZNIE stanem, ilustracją i treścią:
 
     - pusto (`STAN_INFORMACJA`, `pusty-dokumenty` / `pusty-bank`),
@@ -981,7 +970,7 @@ class PustyStan(QWidget):
       `rozliczenie-zakonczone`).
 
     Rozróżnienie „usługa niedostępna" od „awaria danych lokalnych" jest
-    bramą weryfikacyjną z `wytyczne interfejsu` i idzie tu przez trzy
+    obowiązkowe i idzie tu przez trzy
     niezależne kanały naraz: inny stan (bursztyn kontra czerwień), inną
     ilustrację i inne zdanie. Jeden kanał by nie wystarczył — bursztyn i
     czerwień rozróżnia się gorzej niż wtyczka i chmura.
@@ -1105,13 +1094,13 @@ class PustyStan(QWidget):
         if glowny:
             przycisk.setProperty("rola", "glowny")
         # Wstawiane PRZED rozpychaczem, żeby przyciski trzymały się lewej
-        # krawędzi kolumny tekstu, tak jak na makietach.
+        # krawędzi kolumny tekstu.
         self._przyciski.insertWidget(self._przyciski.count() - 1, przycisk)
 
 
 class NakladkaZajetosci(QWidget):
     """Półprzezroczysta zasłona z komunikatem, zakrywająca ekran na czas
-    pracy wątku roboczego (`.busy-overlay` na makietach).
+    pracy wątku roboczego.
 
     ## Po co zasłona, skoro jest status w pasku górnym
 
@@ -1121,14 +1110,14 @@ class NakladkaZajetosci(QWidget):
     „Odśwież" drugi raz, a potem trzeci, i każde z tych kliknięć trafia
     do kolejki wątku bazy.
 
-    Zdanie „Dane nie zostały jeszcze zmienione" jest z makiety i jest
+    Zdanie „Dane nie zostały jeszcze zmienione" jest
     najważniejszą częścią tego komponentu: w programie księgowym pytanie
     „czy to już się zapisało?" przy zablokowanym ekranie jest pytaniem o
     pieniądze, nie o wygodę.
 
     ## Dlaczego pasek postępu, a nie wirujące kółko
 
-    Makieta rysuje wirujące kółko. `QProgressBar` w trybie nieokreślonym
+    `QProgressBar` w trybie nieokreślonym
     (`setRange(0, 0)`) daje tę samą informację — „trwa, nie wiem jak
     długo" — rysuje ją stylem SYSTEMU, animuje ją bez własnego `QTimer`
     i jest widoczna dla czytnika ekranu. Własne kółko malowane
@@ -1227,8 +1216,8 @@ def zastosuj_wyglad_tabeli(widok: QTableView) -> None:
 
     Reszta to decyzje, które dwadzieścia ekranów podejmowałoby inaczej:
     zaznaczenie CAŁEGO wiersza (tabela księgi jest do czytania wierszami,
-    nie komórkami), brak siatki pionowej (makiety rozdzielają wiersze
-    poziomą kreską i niczym więcej) i nagłówek bez podświetlania pod
+    nie komórkami), brak siatki pionowej (wiersze rozdziela
+    pozioma kreska i nic więcej) i nagłówek bez podświetlania pod
     kursorem (nagłówek tu nie jest przyciskiem).
     """
     widok.setProperty("rola", "tabela")
@@ -1252,10 +1241,9 @@ def zastosuj_wyglad_tabeli(widok: QTableView) -> None:
     # `offset==0` i `scrollBar.maximum==0` na
     # wszystkich tych tabelach.
     #
-    # Wzorzec przeniesiony z `screens/ksiega.py:161-172`, gdzie ta sama
-    # naprawa została zrobiona lokalnie dla KPiR (raport wizualny, wada 1
-    # pkt 4). Tutaj obowiązuje wszystkie tabele programu naraz — po to ta
-    # funkcja istnieje.
+    # Ta sama naprawa była najpierw zrobiona lokalnie dla KPiR
+    # (`screens/ksiega.py`). Tutaj obowiązuje wszystkie tabele programu
+    # naraz — po to ta funkcja istnieje.
     naglowek.setDefaultAlignment(
         Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
     )
@@ -1292,14 +1280,14 @@ class PozycjaNawigacji:
 
 
 class NawigacjaBoczna(QWidget):
-    """Pasek boczny z makiet: pozycje POGRUPOWANE, z ikonami, aktywna na
+    """Pasek boczny: pozycje POGRUPOWANE, z ikonami, aktywna na
     wypełnionym zaokrąglonym tle, `Centrum systemu` przypięte na dole za
     separatorem.
 
     ## Dlaczego grupy, skoro program ma płaską listę ekranów
 
-    Makieta rysuje dziewięć pozycji; program ma dwadzieścia trzy ekrany i
-    wypisuje w etykiecie ich ścieżkę („Rozliczenie — Dokumenty"), czyli
+    Program ma dwadzieścia trzy ekrany; płaska lista
+    wypisywałaby w etykiecie ich ścieżkę („Rozliczenie — Dokumenty"), czyli
     koduje hierarchię w NAPISIE, bo nie ma jej w strukturze. To jest ta
     sama hierarchia, tylko napisana w jedynym miejscu, gdzie się zmieściła.
     Ten widget przenosi ją do struktury: grupa jest gałęzią, ekran liściem,
@@ -1412,8 +1400,7 @@ class NawigacjaBoczna(QWidget):
         """Rozwinięcie grupy zwija pozostałe — najwyżej jedna otwarta
         naraz, w obu drzewach.
 
-        Makieta rysuje pasek boczny wyłącznie w stanie zwiniętym i nie
-        rozstrzyga tego wprost; rozstrzyga to za nią arytmetyka. Osiem
+        Rozstrzyga to arytmetyka. Osiem
         grup rozwiniętych naraz to 31 wierszy, czyli ponad 1100 px — przy
         oknie wysokim na 820 px pasek zamieniłby się w listę do
         przewijania, na której nie widać ani początku, ani końca. Przy
@@ -1470,8 +1457,8 @@ class NawigacjaBoczna(QWidget):
                 lisc.setIcon(0, ikony.ikona(ikona_dziecka, styl.TEKST_DRUGORZEDNY))
                 lisc.setSizeHint(0, QSize(0, styl.WYSOKOSC_POZYCJI_PODRZEDNEJ))
                 self._zarejestruj(lisc, etykieta_dziecka, etykieta)
-            # ZWINIĘTE na starcie — tak, jak rysuje makieta (dziewięć
-            # pozycji z szewronem, żadna nierozwinięta). Rozwija się ta
+            # ZWINIĘTE na starcie (pozycje z szewronem, żadna
+            # nierozwinięta). Rozwija się ta
             # grupa, w której stoi bieżący ekran (`setCurrentRow`).
             galaz.setExpanded(False)
 
@@ -1589,7 +1576,7 @@ class WyborPodmiotu(QWidget):
         # Nie jest to kosmetyka: przy jednym podmiocie pasek górny
         # powtarzał tę samą firmę trzy razy — jako markę, jako słowo
         # „Podmiot:" i jako treść listy — i przez to brakowało miejsca,
-        # więc NIP na końcu pozycji był ucinany („… — NIP 5892C").
+        # więc NIP na końcu pozycji był ucinany („… — NIP 1122").
         # Ucięty NIP jest gorszy niż brak etykiety. Przy dwóch podmiotach
         # etykieta wraca, bo wtedy lista przestaje być oczywista.
         self._etykieta = QLabel("Podmiot:")
@@ -1643,15 +1630,15 @@ class StatusSynchronizacji(EtykietaElidowana):
 
     ## Dlaczego to jest PIGUŁKA, a nie barwiony napis
 
-    Makiety `powloka-status-*.png` rysują ten komponent jako plakietkę z
+    Ten komponent jest plakietką z
     własnym, barwionym tłem, i to jest różnica funkcjonalna, nie ozdobna:
     napis wysoki na `ROZMIAR_DROBNY` (12 px) w pasku pełnym innych napisów
     ginie, plakietka wysoka na `WYSOKOSC_PIGULKI` (30 px) nie ginie.
     Kształt daje arkusz (`QLabel[rola="status"]`), ten moduł go nie zna.
 
-    ## Dlaczego pigułka NIE ma ikony, choć makieta ją rysuje
+    ## Dlaczego pigułka NIE ma ikony
 
-    Na makiecie w plakietce stoją obok siebie ikona i napis. `QLabel`
+    Ikona obok napisu w plakietce wymagałaby drugiego widżetu: `QLabel`
     umie pokazać ALBO tekst, ALBO piksmapę — nie oba naraz — więc ikona
     musiałaby być osobnym widżetem obok. Wcześniej tak właśnie było
     (`NaglowekAplikacji._ikona_statusu` sklejona przez `_para`) i przy
@@ -1839,7 +1826,7 @@ class MenuUzytkownika(QToolButton):
 
     ## Co ten awatar oznacza, a czego NIE oznacza
 
-    Makieta `10-centrum-systemu.png` rysuje w prawym rogu paska kółko z
+    W prawym rogu paska stoi kółko z
     inicjałami i szewronem — kształt, który w cudzych programach oznacza
     ZALOGOWANEGO użytkownika. Tutaj nie oznacza: program jest
     jednostanowiskowy, nie ma kont, nie ma logowania (`gui/logowanie.py`
@@ -1854,11 +1841,11 @@ class MenuUzytkownika(QToolButton):
 
     ## Dlaczego `QToolButton`, a nie kółko + osobny przycisk szewronu
 
-    Makieta rysuje dwa kształty (kółko i szewron), ale to JEDNA kontrolka
+    Kółko i szewron to dwa kształty, ale JEDNA kontrolka
     o jednym zachowaniu: kliknięcie gdziekolwiek rozwija menu. Rozbicie
     jej na dwa widżety dałoby dwa cele kliknięcia robiące to samo i dwa
     miejsca do trzymania w zgodzie. `QToolButton` w trybie
-    `InstantPopup` rysuje szewron sam, więc kształt z makiety wychodzi z
+    `InstantPopup` rysuje szewron sam, więc cały kształt wychodzi z
     jednego widżetu — kosztem tego, że przez szewron nie jest to koło,
     tylko zaokrąglony prostokąt. Kształt ustala arkusz
     (`QToolButton[rola="awatar"]`), nie ten moduł.
@@ -1955,8 +1942,8 @@ def pokaz_o_programie(
 #: programu: „nie wiem" nie ma prawa wyglądać jak „sprawdzone".
 STOPKA_WCZYTYWANIE = "Dane: wczytywanie…"
 STOPKA_BLAD = "Dane nieaktualne — ostatni odczyt się nie powiódł"
-#: `strftime` paska stanu — format z makiety `01-pulpit.png`
-#: („Dane na dzień 8.03.2026, 09:45"), z dnia i miesiąca dwucyfrowego,
+#: `strftime` paska stanu („Dane na dzień 08.03.2026, 09:45"), z dnia i
+#: miesiąca dwucyfrowego,
 #: bo mieszanie „8.09" z „18.09" w jednym pasku czyta się gorzej niż
 #: konsekwentne „08.09".
 STOPKA_FORMAT_CHWILI = "%d.%m.%Y, %H:%M"
@@ -1965,11 +1952,9 @@ STOPKA_FORMAT_CHWILI = "%d.%m.%Y, %H:%M"
 class StopkaOkna(QWidget):
     """Pasek stanu na dole okna — jedno pole: kiedy dane były wczytane.
 
-    ## Czego z makiety tutaj NIE MA i dlaczego
+    ## Czego w stopce NIE MA i dlaczego
 
-    Stopka na makiecie `01-pulpit.png` ma trzy pola:
-    „Dane na dzień 8.03.2026, 09:45" · „Źródło: system
-    (niezsynchronizowane)" · „KSeF TEST: połączono". Powstaje pierwsze.
+    Stopka nie ma pól „Źródło" ani „KSeF: połączono":
 
     - **„Źródło"** — program ma jedno źródło danych ekranów (lokalna baza
       przez `WatekBazy`) i nie ma drugiego, z którym miałoby się
@@ -1983,8 +1968,7 @@ class StopkaOkna(QWidget):
 
     ## Dlaczego trzy stany, a nie sam napis z datą
 
-    Makieta zna odpowiedź z definicji i rysuje wyłącznie datę. Program
-    jej nie zna przed powrotem wątku roboczego, a po nieudanym odczycie
+    Program nie zna daty danych przed powrotem wątku roboczego, a po nieudanym odczycie
     nie zna jej wcale — i wtedy data sprzed błędu jest gorsza niż jej
     brak, bo twierdzi, że pokazane dane są z tamtej chwili. Stąd
     `wczytywanie` / `wczytano` / `nie_udalo_sie`, malowane
@@ -2061,13 +2045,13 @@ class NaglowekAplikacji(QWidget):
     Wysokość STAŁA (`QSizePolicy.Fixed` w pionie) — z tego samego powodu,
     dla którego ma ją `PasekSrodowiska`: układ pionowy okna oddawał wolne
     miejsce paskowi, gdy ekran pod nim miał krótką treść, i pasek puchł
-    do kilkuset pikseli (raport wizualny, wada 2).
+    do kilkuset pikseli.
 
-    ## Czego z makiety tutaj NIE MA i dlaczego
+    ## Czego w pasku NIE MA i dlaczego
 
-    Makieta rysuje w tym pasku dwie rzeczy, których program nie zna:
+    Dwóch rzeczy, których program nie zna:
 
-    - **Selektor MIESIĄCA („Sierpień 2026").** Aplikacja nie ma
+    - **Selektora MIESIĄCA.** Aplikacja nie ma
       ogólnego pojęcia „bieżący miesiąc": `StanAplikacji` trzyma ROK
       (`rok_podatkowy`), a miesiąc jest polem POSZCZEGÓLNYCH ekranów
       rozliczenia, każdego z osobna. Kontrolka miesiąca w pasku byłaby
@@ -2075,100 +2059,57 @@ class NaglowekAplikacji(QWidget):
       coś zmieni, gdy nie zmienia nic. Zamiast niej stoi tu selektor
       roku, wpięty w `StanAplikacji.rok_podatkowy`, czyli w stan, który
       `OknoGlowne._odswiez_dane` naprawdę czyta.
-    - **Dzwonek z licznikiem powiadomień („3").** Program nie ma kolejki
+    - **Dzwonka z licznikiem powiadomień.** Program nie ma kolejki
       powiadomień; liczba w kółku musiałaby być albo zmyślona, albo
       policzona z danych Pulpitu, których pasek nie widzi. Te same
       pozycje pokazuje uczciwie kolumna „Wymaga uwagi" na Pulpicie —
       tam, gdzie da się przy nich napisać, czego dotyczą. Pełne
-      uzasadnienie razem z blokadą (brak warstwy `uslugi/` pod Skrzynką
-      pracy) stoi w docstringu MODUŁU.
+      uzasadnienie stoi w docstringu MODUŁU.
 
-    Obie decyzje są zgłoszone właścicielowi, nie przemilczane.
+    Awatar natomiast JEST — `MenuUzytkownika`, na prawo od statusu. Co
+    oznacza i czego w jego menu celowo nie ma, mówi docstring tamtej klasy.
 
-    Awatar z makiety (`10-centrum-systemu.png`) natomiast JEST —
-    `MenuUzytkownika`, na prawo od statusu. Co oznacza i czego w jego
-    menu celowo nie ma, mówi docstring tamtej klasy.
+    ## Szerokość paska: cel 1180 px
 
-    ## Ciasny pasek: rozwiązany
+    Pasek ma się zmieścić w oknie szerokim na 1180 px bez ucinania NIP-u.
+    Gdy pasek wymusza większą minimalną szerokość okna, Qt przy 1180 px
+    musi coś poświęcić i poświęca koniec pozycji listy podmiotów, czyli
+    NIP. Pomiar `minimumSizeHint` trzeba robić Z NAŁOŻONYM ARKUSZEM, bo
+    ograniczenia szerokości żyją w `styl.qss`. Zasady, które trzymają
+    pasek w celu:
 
-    Problem ucinanej końcówki NIP-u jest rozwiązany; poniżej zapis tego,
-    co naprawdę było mierzone.
-
-    Stan zastany: pasek pokazywał nazwę firmy DWA RAZY (jako markę po
-    lewej i jako początek pozycji listy podmiotów tuż obok), przez co przy
-    oknie 1180 px Qt ucinał koniec pozycji, czyli NIP — bez komunikatu
-    statusu NIP był cały, z komunikatem ucinana była najpierw jedna
-    cyfra, po dołożeniu awatara siedem („NIP 589").
-
-    Pomiar `minimumSizeHint` całego okna pokazał, że
-    ucinanie było OBJAWEM, a nie chorobą: pasek wymuszał minimalną szerokość okna
-    **1501 px** przy twardym celu 1180, więc przy 1180 Qt musiał coś
-    poświęcić i poświęcał NIP. Rozbicie na dzieci:
-
-        WyborPodmiotu        462 px     QSpinBox (rok)   264 px
-        QLabel (marka)       341 px     StatusSynch.     162 px
-        PigulkaStanu          92 px     MenuUzytkownika   71 px
-
-    Trzy zmiany, każda uderzająca w inną pozycję tej listy:
-
-    1. **Marka** przestała dyktować minimum — `EtykietaElidowana` trzyma
-       je na `SZEROKOSC_MARKI_MIN`, a pełną nazwę oddaje w podpowiedzi.
-       Nazwa i tak stoi w tytule okna oraz na liście podmiotów obok.
-    2. **Lista podmiotów** dostała minimum `SZEROKOSC_SELEKTORA_PODMIOTU`
+    1. **Marka** nie dyktuje minimum — `EtykietaElidowana` trzyma je na
+       `SZEROKOSC_MARKI_MIN` (56 px), a pełną nazwę oddaje w podpowiedzi.
+       Nazwa i tak stoi w tytule okna oraz na liście podmiotów obok;
+       ustępuje ten, kto powtarza.
+    2. **Lista podmiotów** ma minimum `SZEROKOSC_SELEKTORA_PODMIOTU`
        (220) i WSPÓŁCZYNNIK ROZCIĄGANIA. Przy szerokim oknie pokazuje
        pełną pozycję, przy wąskim skraca się sama — a że NIP stoi na
-       początku etykiety, ucina się ogon nazwy, nigdy identyfikator. To
-       jest ta sama rekomendacja, którą poprzedni akapit zostawiał
-       „tamtej paczce", tylko wykonana układem zamiast zmianą etykiety
-       (której formatu pilnuje `test_gui_przelacznik_podmiotu`).
-    3. **Selektor roku** zszedł ze 170 na `SZEROKOSC_SELEKTORA_OKRESU`
-       (104) — 170 było wartością z arkusza makiet, nie potrzebą napisu
-       „Rok 2031".
-
-    Dołożone w tej samej paczce: kafelek znaku aplikacji i pigułka formy
-    prawnej (brama 6).
-
-    ### Druga tura pomiaru — te trzy zmiany NIE wystarczyły
-
-    Po nich pasek mierzył 1282 px, wciąż powyżej celu, a pigułka formy
-    prawnej okazała się kosztować więcej, niż zakładał akapit wyżej.
-    Rozbicie na dzieci, mierzone Z NAŁOŻONYM ARKUSZEM —
-    bez niego pomiar kłamie, bo ograniczenia szerokości żyją w
-    `styl.qss` (pasek wychodzi wtedy 1438 zamiast 1152):
-
-        WyborPodmiotu     258 px     StatusSynchronizacji  208 px
-        pigułka formy     190 px     marka + znak          170 px
-        selektor roku     155 px     pigułka KSeF          142 px
-        awatar             68 px     odstępy + marginesy   104 px
-
-    Cztery dalsze zmiany, każda z pomiaru, nie z oka:
-
-    4. **Odstęp między grupami** `ODSTEP_L` → `ODSTEP_S`. Przy dziesięciu
-       elementach samo powietrze kosztowało 144 px; grupy rozdzielają
+       początku etykiety (formatu pilnuje `test_gui_przelacznik_podmiotu`),
+       ucina się ogon nazwy, nigdy identyfikator. Pełny napis
+       „NIP 1122003017 — " zajmuje 221 px.
+    3. **Selektor roku** ma minimum `SZEROKOSC_SELEKTORA_OKRESU` (96), tyle,
+       ile potrzebuje napis „Rok 2031".
+    4. **Odstęp między grupami** to `ODSTEP_S`. Przy dziesięciu
+       elementach `ODSTEP_L` kosztowałby 144 px; grupy rozdzielają
        kreski i sklejenia `_para`, nie odstęp.
-    5. **Status synchronizacji** dostał własne minimum
-       (`styl.SZEROKOSC_STATUSU_MIN`) i skracanie. Był ostatnim
-       elementem, którego treść przychodzi z BIEGU programu, więc
-       minimalna szerokość okna zmieniała się w trakcie pracy.
-    6. **Marka** zeszła ze 132 na 56 px. Zmierzone: sama domena
-       potrzebuje 273 px, więc 132 px nie pokazywało domeny, tylko jej
-       kikut — a lista podmiotów obok nazywa firmę wprost i jej minimum
-       jest nietykalne, bo trzyma pełny NIP (221 px samego napisu
-       „NIP 1122003017 — "). Ustępuje ten, kto powtarza.
-    7. **Pigułka formy prawnej** straciła ikonę i rozwinięcie: „sp. z
-       o.o." zamiast „spółka z o.o.". 190 px → 136 px.
+    5. **Status synchronizacji** ma własne minimum
+       (`styl.SZEROKOSC_STATUSU_MIN`) i skracanie, bo jego treść
+       przychodzi z BIEGU programu i bez tego minimalna szerokość okna
+       zmieniałaby się w trakcie pracy.
+    6. **Pigułka formy prawnej** nie ma ikony i używa skrótu: „sp. z
+       o.o." zamiast „spółka z o.o.".
 
     Wynik: **1152 px** dla paska, **1165 px** dla całego okna na
-    wszystkich 28 ekranach, przy celu 1180. Zapadki:
+    wszystkich 28 ekranach. Pilnują tego
     `test_pasek_gorny_miesci_sie_w_1180`,
     `test_dluzsza_nazwa_firmy_nie_rozpycha_paska`,
     `test_dlugi_komunikat_statusu_nie_rozpycha_paska`.
 
-    WYSOKOŚĆ zostaje poza zakresem tej zmiany: przy oknie 820 px stos ekranów
+    WYSOKOŚĆ to osobna sprawa: przy oknie 820 px stos ekranów
     dostaje 681 px, a najwyższy ekran (`EkranRozliczenieRoczne`)
     potrzebuje 830. To jest dług ekranów, nie powłoki — wysokości
-    powłoki (70 / 30 / 34) stoją dokładnie tak, jak podaje
-    `TOKENS.json`, i nie ma ich z czego uciąć."""
+    powłoki (70 / 30 / 34) nie ma z czego uciąć."""
 
     #: Przekazane 1:1 z `WyborPodmiotu` — okno podpina się pod nagłówek,
     #: nie musi wiedzieć, że wewnątrz jest osobny komponent.
@@ -2205,10 +2146,9 @@ class NaglowekAplikacji(QWidget):
         self._nazwa.setProperty("rola", "marka")
 
         # Pigułka formy prawnej — puste dopóki `ustaw_forme_prawna` nie
-        # poda wartości. Brama 6 (`wytyczne interfejsu`: „JDG i
-        # spółka pokazują właściwą nawigację i FORMĘ PRAWNĄ") wymaga, żeby
-        # forma prawna była widoczna — wcześniej program nie pokazywał
-        # jej nigdzie, mimo że nawigacja już się po niej rozgałęziała.
+        # poda wartości. JDG i spółka pokazują właściwą nawigację i FORMĘ
+        # PRAWNĄ — bez pigułki forma prawna nie byłaby widoczna nigdzie,
+        # mimo że nawigacja się po niej rozgałęzia.
         #
         # Świadomie NIE idzie to do etykiety pozycji na liście podmiotów:
         # jej format („NIP … — nazwa") jest przybity testem
@@ -2305,16 +2245,15 @@ class NaglowekAplikacji(QWidget):
         uklad.addWidget(self.wybor_podmiotu, 1)
         uklad.addWidget(separator(poziomy=False))
         # Ikona sklejona ze swoją kontrolką, nie postawiona obok jak
-        # osobny element paska. Dwa powody, oba zmierzone:
+        # osobny element paska. Dwa powody:
         #
-        # 1. Makieta tak to rysuje — kalendarz dotyka ramki selektora
+        # 1. Ikona należy do kontrolki — kalendarz dotyka ramki selektora
         #    okresu, chmurka dotyka napisu o synchronizacji; nie stoją w
         #    tym samym rytmie co odstępy MIĘDZY grupami.
         # 2. Odstęp `ODSTEP_L` po obu stronach każdej z dwóch ikon
-        #    kosztował pasek 24 px, a pasek jest ciasny: to z niego
-        #    ucinana jest końcówka NIP-u na liście podmiotów (patrz
-        # raport — awatar ten problem pogłębił i te 24 px
-        #    są częścią spłaty).
+        #    kosztowałby pasek 24 px, a pasek jest ciasny: to z niego
+        #    ucinana byłaby końcówka NIP-u na liście podmiotów (patrz
+        #    docstring klasy, „Szerokość paska").
         uklad.addLayout(_para(self._ikona_okresu, self.wybor_roku))
         uklad.addWidget(self.pigulka_srodowiska)
         # Rozpychacza nie ma. Wolne miejsce paska
@@ -2370,7 +2309,7 @@ class NaglowekAplikacji(QWidget):
             self.wybor_roku.blockSignals(poprzednio)
 
     def ustaw_srodowisko(self, srodowisko: str) -> None:
-        """Plakietka KSeF z makiety. NIE zastępuje `PasekSrodowiska` —
+        """Plakietka środowiska KSeF. NIE zastępuje `PasekSrodowiska` —
         patrz docstring `pasek_srodowiska.py`, sekcja o tym, dlaczego
         pasek zostaje."""
         if srodowisko == "prod":

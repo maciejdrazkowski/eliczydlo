@@ -1,5 +1,5 @@
-"""`QAbstractTableModel` dla listy faktur zakupu (
- wiersz 4). TYLKO DO ODCZYTU — zaksięgowanie i pull to osobne,
+"""`QAbstractTableModel` dla listy faktur zakupu.
+TYLKO DO ODCZYTU — zaksięgowanie i pull to osobne,
 nazwane polecenia z paska narzędzi ekranu, nie edycja komórki (ten sam wzorzec co
 `gui.model_faktur.ModelFaktur` i
 `gui.model_ksiegi.ModelKsiegi`).

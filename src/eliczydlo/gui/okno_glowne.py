@@ -1,7 +1,6 @@
-"""Główne okno — nawigacja po ekranach programu (dziewięć docelowych z
-makiety) i dalsze; patrz `_EKRANY` niżej dla
-aktualnej listy — ten docstring celowo NIE powtarza liczby, żeby nie
-stać się kolejnym nieaktualnym zdaniem przy następnym ekranie), pasek
+"""Główne okno — nawigacja po ekranach programu (patrz `_EKRANY` niżej
+dla aktualnej listy — ten docstring celowo NIE powtarza liczby, żeby nie
+stać się nieaktualnym zdaniem przy następnym ekranie), pasek
 środowiska widoczny stale, routing wyników z
 `watek_bazy.WatekBazy` do właściwego ekranu.
 
@@ -141,32 +140,19 @@ class Grupa(NamedTuple):
 #: konkretnego okna daje `grupy_nawigacji(rodzaj_ksiegi)` niżej; ta stała
 #: jest źródłem, nie tym, co widać.
 #:
-#: ## Co się tu zmieniło i dlaczego
+#: ## Dlaczego drzewo, a nie płaska lista
 #:
-#: Do tej pory była tu PŁASKA lista dwudziestu trzech ekranów, a
-#: hierarchia siedziała w napisach: „Rozliczenie — Dokumenty",
-#: „Kartoteki — Profile podatkowe", „Centrum — Backup". Ta hierarchia
-#: więc ISTNIAŁA — tylko zapisana w jedynym miejscu, gdzie się zmieściła,
-# czyli w etykiecie. Makiety (
-#: pasek boczny widoczny na każdej z 34) rysują ją wprost: dziewięć
-#: pozycji, część rozwijalna, `Centrum systemu` przypięte na dole.
-#: Struktura niżej jest tą samą hierarchią przeniesioną z napisu do
-#: drzewa — dlatego etykiety liści już nie powtarzają nazwy grupy.
+#: Ekrany mają hierarchię („Rozliczenie — Dokumenty",
+#: „Kartoteki — Profile podatkowe", „Centrum — Backup"). Płaska lista
+#: zapisywałaby ją w jedynym miejscu, gdzie się zmieści, czyli w
+#: etykiecie. Pasek boczny rysuje ją wprost: dziewięć
+#: pozycji, część rozwijalna, `Centrum systemu` przypięte na dole —
+#: dlatego etykiety liści nie powtarzają nazwy grupy.
 #:
-#: ## Skrzynka pracy i Historia — już są
-#:
-#: Wcześniej stało tu, że makieta ma dziewięć grup, a ta lista
-#: siedem plus `Centrum systemu`, bo brakuje `Skrzynki pracy` (makieta
-#: `02-skrzynka-pracy.png`) i `Historii` (`09-historia-i-potwierdzenia
-#: .png`) — „bo program nie ma takich ekranów ani usług, które by je
-#: zasilały". To zdanie jest nieaktualne w obu członach i dlatego
-# zniknęło:
-#: warstwa `uslugi/skrzynka.py` i
-#: `uslugi/historia.py` powstała, a ekrany nad nią są w tej paczce.
-#: Grup jest więc dziewięć — tyle, ile rysuje makieta.
+#: ## Skrzynka pracy i Historia
 #:
 #: Obie wchodzą jako grupy BEZLIŚCIOWE (same są ekranem, wzorem
-#: `Pulpit` i `Bank`), i obie stoją tam, gdzie na makiecie: Skrzynka
+#: `Pulpit` i `Bank`): Skrzynka
 #: zaraz pod Pulpitem, Historia na końcu listy górnej, nad separatorem
 #: `Centrum systemu`.
 #:
@@ -803,8 +789,8 @@ class OknoGlowne(QMainWindow):
         self._nawigacja.currentRowChanged.connect(self._stos_ekranow.setCurrentIndex)
         self._nawigacja.setCurrentRow(0)
 
-        # `QHBoxLayout` zamiast `QSplitter`: makieta rysuje pasek boczny o
-        # STAŁEJ szerokości (zmierzone 238 px, `styl.SZEROKOSC_NAWIGACJI`),
+        # `QHBoxLayout` zamiast `QSplitter`: pasek boczny ma
+        # STAŁĄ szerokość (`styl.SZEROKOSC_NAWIGACJI`),
         # a nie krawędź do przeciągania. Splitter dawał się zresztą
         # zwinąć do zera i zostawiał okno bez nawigacji.
         srodek = QWidget()
@@ -825,11 +811,8 @@ class OknoGlowne(QMainWindow):
         self.setCentralWidget(centralny)
 
         # Pasek stanu: `QStatusBar` jest wyłącznie OPRAWĄ, całą treść
-        # niesie `StopkaOkna`. Wcześniej pasek
-        # był pusty i istniał tylko po to, żeby `QMainWindow.statusBar`
-        # wołane skądkolwiek nie budowało go w locie — czyli zajmował
-        # miejsce na dole okna i nie mówił niczego, podczas gdy makieta
-        # (`01-pulpit.png`) ma tam stopkę z datą danych.
+        # (datę danych) niesie `StopkaOkna`. Pusty pasek zajmowałby
+        # miejsce na dole okna i nie mówił niczego.
         #
         # Komunikaty o PRACY nadal idą wyłącznie do `_naglowek.status`
         # (jeden komponent zamiast wielu wariantów). Stopka mówi co
@@ -1165,7 +1148,7 @@ class OknoGlowne(QMainWindow):
         self._naglowek.status.blad(tekst)
 
     def _podmiot_wybrany_w_naglowku(self, entity_id: str) -> None:
-        """Właściciel wskazał podmiot na liście w nagłówku.
+        """Użytkownik wskazał podmiot na liście w nagłówku.
 
         Dwa kroki, w tej kolejności i nie odwrotnie:
 

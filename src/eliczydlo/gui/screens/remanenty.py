@@ -1,23 +1,19 @@
-"""Ekran-katalog „Księgowość > Remanenty" —  z
-(linie 179-345), makieta
-`12-eliczydlo-remanenty.png`.
+"""Ekran-katalog „Księgowość > Remanenty".
 
-Wcześniej istniało WEJŚCIE (przyciski „Wpisz remanent początkowy…"
-/ „…końcowy…" na ekranie `Zamknięcia`, ), nie KATALOG.
-Ten moduł dokłada katalog: dwa kafle, tabelę wierszy roku, panel prawy z
-pozycjami spisu i eksport.
+Wejście (przyciski „Wpisz remanent początkowy…" / „…końcowy…") jest
+też na ekranie `Zamknięcia`; ten moduł jest KATALOGIEM: dwa kafle,
+tabela wierszy roku, panel prawy z pozycjami spisu i eksport.
 
 ## Czego ten ekran świadomie NIE MA — i dlaczego
 
-Kontrakt jest wyrocznią, makieta bez pokrycia w schemacie do budowy nie
-wchodzi. Z makiety `12` NIE zbudowano:
+Element bez pokrycia w schemacie nie wchodzi. Nie ma tu:
 
 * **kolumny `Status` (Szkic / Zamknięty)** — tabela `remanent` (migracja
   `0003`) nie ma kolumny statusu; remanent powstaje jednym zapisem razem
   z wpisem KPiR, stanu pośredniego program nie zna;
 * **typu „Okresowy"** — `CHECK (typ IN ('poczatkowy','koncowy'))`
-  odrzuci taki wiersz, więc kafel „Remanent bieżący" z makiety też nie
-  powstał: „bieżący" nie jest typem, który zna baza. Kafle nazywają się
+  odrzuci taki wiersz, więc nie ma też kafla „Remanent bieżący":
+  „bieżący" nie jest typem, który zna baza. Kafle nazywają się
   „Remanent początkowy" i „Remanent końcowy";
 * **kolumny `Wpływ na dochód`** — korekta remanentowa (art. 24 ust. 2
   ustawy o PIT) jest wielkością ROCZNĄ, liczącą oba remanenty razem;
@@ -27,19 +23,16 @@ wchodzi. Z makiety `12` NIE zbudowano:
 * **znacznika „Zmodyfikowany … przez AD"** — nie ma ani kolumny
   modyfikacji, ani użytkownika (wielouserowość jest poza zakresem).
   Panel pokazuje samo `utworzono_ts`;
-* **paska `Filtry` / `Widok podstawowy` / menu `⋯`** — kontrakt: „makieta
-  nie rozstrzyga" ich zawartości.
+* **paska `Filtry` / `Widok podstawowy` / menu `⋯`** — nie ma dla nich
+  ustalonej zawartości.
 
 ## DECYZJA PROJEKTOWA: czy pole wyszukiwania na tym ekranie ma sens?
 
-Stan 4 kontraktu („Pusty po filtrze", zdanie „Żaden remanent nie pasuje
-do wyszukiwania.") NIE został zbudowany razem z resztą — bo nie zbudowano
-też samego wyszukiwania. Kontrakt sam to zgłasza jako pytanie otwarte:
-rocznie są najwyżej DWA wiersze (`UNIQUE (rok, typ)` migracji `0003`),
-więc pasek „Szukaj po dacie lub typie..." z makiety filtrowałby zbiór
-dwuelementowy. Otwarta kwestia projektowa: rocznie są najwyżej dwa wiersze
-(`UNIQUE (rok, typ)`), więc filtr jest tu praktycznie zbędny i nie wiadomo,
-czy pole wyszukiwania w ogóle ma sens.
+Stanu 4 („Pusty po filtrze", zdanie „Żaden remanent nie pasuje
+do wyszukiwania.") tu nie ma — bo nie ma też samego wyszukiwania.
+Rocznie są najwyżej DWA wiersze (`UNIQUE (rok, typ)` migracji `0003`),
+więc pasek „Szukaj po dacie lub typie..." filtrowałby zbiór
+dwuelementowy; nie wiadomo, czy pole wyszukiwania w ogóle ma sens.
 
 Dopóki kwestia jest otwarta, ekran nie ma pola wyszukiwania ANI stanu 4 —
 zbudowanie pustego pola „na zapas" wprowadziłoby stan, którego nie da się
@@ -47,11 +40,11 @@ osiągnąć sensownie, i kazałoby testom udawać, że go sprawdzają.
 
 ## Dwa przyciski zamiast jednego `+ Nowy remanent`
 
-Makieta ma jeden przycisk, a domena zna DWIE różne operacje o różnych
+Domena zna DWIE różne operacje o różnych
 warunkach (`zapisz_remanent_poczatkowy` — musi być pozycją nr 1 księgi;
 `zapisz_remanent_koncowy` — wyłącznie 31.12, koryguje dochód roczny).
-Kontrakt: „Dialog musi zapytać, który to remanent — inaczej ekran
-podejmowałby decyzję księgową, czego mu nie wolno." Rozwiązaniem są DWA
+Ktoś musi rozstrzygnąć, który to remanent — inaczej ekran
+podejmowałby decyzję księgową, czego mu nie wolno. Rozwiązaniem są DWA
 jawnie nazwane przyciski — `+ Nowy remanent — początkowy…` i
 `+ Nowy remanent — końcowy…`. To jest dokładnie to samo pytanie, zadane
 o jeden klik wcześniej: właściciel wybiera operację nazwaną, zamiast
@@ -94,9 +87,7 @@ niż ekran, z którego przyszła ta sama operacja.
 6. **Usługa zewnętrzna niedostępna** — **NIE DOTYCZY**, i to nie z braku
    czasu: remanent jest spisem WŁASNYM podatnika (art. 24 ust. 2 ustawy o
    PIT). Żadna usługa zewnętrzna go nie dostarcza ani nie potwierdza —
-   nie ma czego zgłaszać jako niedostępne. Cytat kontraktu: „remanent
-   jest spisem własnym podatnika, żadna usługa zewnętrzna go nie
-   dostarcza ani nie potwierdza".
+   nie ma czego zgłaszać jako niedostępne.
 7. **Blokada regulaminowa** — `RemanentyRoku.blokada_poczatkowy` /
    `.blokada_koncowy` (zdania przepisane z `kpir.model`) trafiają na
    `setToolTip` przycisku ORAZ do widocznego na ekranie
@@ -178,7 +169,7 @@ _BRAK = "—"
 
 _ZACHETA_PANELU = "Wybierz remanent, żeby zobaczyć szczegóły."
 
-#: Stan 9 dla samego eksportu. Zdanie kontraktu mówi o ZAPISIE remanentu
+#: Stan 9 dla samego eksportu. Zdanie stanu 9 mówi o ZAPISIE remanentu
 #: („remanent zmienia księgę…"), a `polecenia.eksportuj_remanenty` też
 #: woła `cfg.sciezka("eksport")` i bez niej rzuciłaby `KeyError` po
 #: kliknięciu. Przycisk gaśnie więc z własnym, prawdziwym powodem zamiast
@@ -608,8 +599,8 @@ class EkranRemanenty(QWidget):
             self._kafel_koncowy.setText(_tekst_kafla("", 0))
             self._etykieta_blokad.setText("")
             self._komunikat.setText("Nie udało się wczytać remanentów.")
-            # Bitmapa jest zarezerwowana dla czterech sytuacji z
-            # `wytyczne interfejsu` — błąd odczytu lokalnej bazy nie
+            # Bitmapa jest zarezerwowana dla czterech sytuacji
+            # (`gui/zasoby.py`) — błąd odczytu lokalnej bazy nie
             # jest żadną z nich, więc stan 5 zostaje na tabeli (pustej),
             # nie na `PustyStan` (ten sam wybór co `screens/ksiega.py`).
             self._stos.setCurrentWidget(self._tabela)
@@ -768,7 +759,7 @@ class EkranRemanenty(QWidget):
 
 
 def _tekst_kafla(wartosc_tekst: str, liczba_pozycji: int) -> str:
-    """Stan 3 kontraktu: kafel bez remanentu pokazuje `—`, NIGDY
+    """Stan 3: kafel bez remanentu pokazuje `—`, NIGDY
     `0,00 zł`. To nie jest kosmetyka — spis o wartości zero jest
     dopuszczalny i częsty (usługodawca bez towaru na stanie, patrz
     `kpir.model.zapisz_pozycje_remanentu`), więc `0,00 zł` w kaflu to
@@ -780,7 +771,7 @@ def _tekst_kafla(wartosc_tekst: str, liczba_pozycji: int) -> str:
 
 
 def _zdanie_stanu_pustego(dane: polecenia.RemanentyRoku) -> str:
-    """Stan 3, oba warianty — zdania dosłownie z kontraktu. Pierwsze
+    """Stan 3, oba warianty. Pierwsze zdanie
     odpowiada `RokNiekompletnyError` z `kpir.zamkniecie_roku.waliduj_
     kompletnosc_roku`, więc ekran mówi to samo, co powiedziałaby domena
     przy próbie zamknięcia roku."""

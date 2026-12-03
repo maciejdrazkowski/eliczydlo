@@ -241,7 +241,7 @@ class EkranCentrumUstawieniaFirmy(QWidget):
         uklad_tresci.addWidget(karta)
         uklad_tresci.addStretch()
 
-        # Dług (pomiar fundamentu, `styl.arkusz` nałożony): osiem
+        # Wysokość (pomiar z nałożonym `styl.arkusz`): osiem
         # pól formularza + pasek akcji, z QSS, dają `minimumSizeHint`
         # wysokości > 681 px (budżet stosu ekranów przy oknie 820 px) —
         # ten sam powód i to samo lekarstwo co `screens/kontrahenci.py`:

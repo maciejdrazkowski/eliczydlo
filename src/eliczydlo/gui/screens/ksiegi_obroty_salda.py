@@ -21,15 +21,11 @@ zestawienie, stoją nad tabelą.
 
 Warstwa PREZENTACJI korzysta ze wspólnych komponentów `gui.powloka`
 (`Karta`, `PustyStan`, `NakladkaZajetosci`, `PanelSzczegolow`,
-`zastosuj_wyglad_tabeli`) — makieta `spolka-14-obroty-i-salda.png` rysuje
-tabelę po lewej i panel szczegółów zaznaczonego konta po prawej. Dane i
-teksty zostają te same, co przed przebudową; makieta rysuje układ, nie
-funkcję (`wytyczne interfejsu`). Kafle KPI z makiety świadomie
-pominięte — patrz ten sam akapit w `ksiegi_plan_kont.py`. Werdykt
-Wn = Ma zostaje osobną etykietą pod tabelą, bo makieta go nie rysuje w
-ogóle (jej demonstracyjny wiersz sum nie ma niezgodności do pokazania) —
-ale to jest DOKŁADNIE treść, po którą ten ekran istnieje, więc znika
-ostatnia."""
+`zastosuj_wyglad_tabeli`): tabela po lewej i panel szczegółów
+zaznaczonego konta po prawej. Kafli KPI świadomie nie ma — patrz ten
+sam akapit w `ksiegi_plan_kont.py`. Werdykt
+Wn = Ma jest osobną etykietą pod tabelą — to DOKŁADNIE treść, po którą
+ten ekran istnieje, więc nie może zniknąć w żadnym układzie."""
 
 from __future__ import annotations
 

@@ -1,6 +1,5 @@
-"""Kompozycja danych ekranu Podatki GUI (
-wiersz 7: "Zaliczka PIT-36L narastająco, składka zdrowotna, kwota do
-przelewu, mikrorachunek, dane do DRA").
+"""Kompozycja danych ekranu Podatki GUI: zaliczka PIT-36L narastająco,
+składka zdrowotna, kwota do przelewu, mikrorachunek, dane do DRA.
 
 `gui/**` nie liczy niczego samo i nie wolno mu
 importować `eliczydlo.podatki.stawki_*` (test architektury, reguła 3) —

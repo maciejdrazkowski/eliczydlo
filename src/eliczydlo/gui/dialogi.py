@@ -98,15 +98,13 @@ class OknoPotwierdzenia(QDialog):
 
     Trzy powody, wszystkie funkcjonalne:
 
-    1. **Czerwony przycisk.** `TOKENS.json` wymaga, żeby operacja
-       nieodwracalna miała własne, czerwone potwierdzenie
-       (`destructive_action_requires_danger_confirmation`).
+    1. **Czerwony przycisk.** Zasada programu: operacja nieodwracalna
+       ma własne, czerwone potwierdzenie.
        `QMessageBox` maluje przyciski stylem systemu i nie ma miejsca, w
        które dałoby się wstawić rolę `nieodwracalny` bez sięgania do jego
        wnętrza.
-    2. **Banner „Co zrobi program".** Makieta
-       `komunikat-80-zamkniecie-miesiaca.png` stawia nad przyciskami
-       wyliczenie skutków. To nie jest ozdoba: „Zamknąć miesiąc?" bez
+    2. **Banner „Co zrobi program".** Nad przyciskami stoi wyliczenie
+       skutków. To nie jest ozdoba: „Zamknąć miesiąc?" bez
        listy tego, co zostanie zablokowane, jest pytaniem, na które nie da
        się odpowiedzialnie odpowiedzieć.
     3. **Przycisk anulowania jest domyślny.** W `QMessageBox` domyślnym
@@ -157,8 +155,8 @@ class OknoPotwierdzenia(QDialog):
         opis.setWordWrap(True)
         opis.setVisible(bool(podtytul))
 
-        # Banner w stanie `zablokowane` (czerwień), nie `wymaga-uwagi`:
-        # makieta rysuje przy zamknięciu miesiąca bursztyn, ale ten sam
+        # Banner w stanie `zablokowane` (czerwień), nie `wymaga-uwagi`
+        # (bursztyn): przy zamknięciu miesiąca wystarczyłby bursztyn, ale ten sam
         # komponent obsługuje też wysyłkę do KSeF, a tam skutek jest
         # nieodwracalny w sensie mocniejszym niż „uważaj". Jeden stan dla
         # wszystkich operacji nieodwracalnych jest uczciwszy niż dwa

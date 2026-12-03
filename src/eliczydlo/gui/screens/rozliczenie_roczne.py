@@ -1,6 +1,4 @@
-"""Ekran „Podatki i deklaracje > Rozliczenie roczne” —
-, makieta
-`18-podatki-rozliczenie-roczne.png`.
+"""Ekran „Podatki i deklaracje > Rozliczenie roczne”.
 
 Ekran jest LISTĄ KONTROLNĄ GOTOWOŚCI, nie wynikiem rozliczenia. Cała
 treść przychodzi jednym wywołaniem `polecenia
@@ -30,13 +28,13 @@ okno nie liczy niczego samo i nie zna ani jednej reguły księgowej.
 
 ## DECYZJA PROJEKTOWA: skąd wpisuje się remanent końcowy
 
-Kontrakt (stan 7) chce, żeby akcja `Dodaj remanent końcowy` z karty
-„Brakujące elementy” pozostała AKTYWNA nawet przy zablokowanej bramie —
-„to jest droga wyjścia z blokady”. Ten ekran jej NIE buduje i pokazuje
+Akcja `Dodaj remanent końcowy` z karty
+„Brakujące elementy” mogłaby pozostać AKTYWNA nawet przy zablokowanej
+bramie, jako droga wyjścia z blokady (stan 7). Ten ekran jej NIE buduje i pokazuje
 w tym miejscu samo zdanie wskazujące ekran `Księgowość > Zamknięcia`.
 
 Powód jest jeden i jest techniczny: dialog wpisu remanentu końcowego
-(z pozycjami spisu z natury, wymaganymi od) istnieje dokładnie raz,
+(z pozycjami spisu z natury) istnieje dokładnie raz,
 w `gui/screens/zamkniecia.py`, jako klasa PRYWATNA tamtego modułu.
 Zbudowanie tu drugiego dialogu dałoby DWA formularze tego samego,
 jednorazowego wpisu (`UNIQUE (rok, typ)` w tabeli `remanent`) — dwa
@@ -195,17 +193,13 @@ _WSKAZOWKA_REMANENTU = (
 class _PotwierdzZamkniecieRokuDialog(OknoPotwierdzenia):
     """Potwierdzenie obowiązkowe przed `Przygotuj rozliczenie roczne`.
 
-    Treść jest DOSŁOWNIE ta z kontraktu —
-    nie parafraza: zamknięcie roku wylicza sumę kontrolną treści księgi
+    Treść mówi wprost, że zamknięcie roku wylicza sumę kontrolną treści księgi
     (`kpir.zamkniecie_roku.hash_tresci_roku`) i jest nieodwracalne.
 
-: była własną `QDialog` z
-    `QDialogButtonBox` — omijała `OknoPotwierdzenia` i czerwony przycisk
-    (`destructive_action_requires_danger_confirmation`). Cienka podklasa
-    `dialogi.OknoPotwierdzenia`, wzorem `zamkniecie_krok7.
-    _PotwierdzZamkniecieKroku7Dialog` — nazwa klasy zostaje ta sama, którą
-    testy monkeypatchują wprost, więc `.exec` pozostaje podmienialne jak
-    wcześniej. `OknoPotwierdzenia` sam stawia domyślny fokus na „Anuluj”
+    Cienka podklasa `dialogi.OknoPotwierdzenia` (czerwony przycisk
+    operacji nieodwracalnej), wzorem `zamkniecie_krok7.
+    _PotwierdzZamkniecieKroku7Dialog` — testy monkeypatchują tę klasę
+    wprost, więc `.exec` jest podmienialne. `OknoPotwierdzenia` sam stawia domyślny fokus na „Anuluj”
     (ten sam wymóg  — Enter wciśnięty odruchowo ma
     ANULOWAĆ, nie zamknąć rok), więc ten dialog już go nie ustawia sam."""
 
@@ -302,8 +296,8 @@ class EkranRozliczenieRoczne(QWidget):
 
         self._tabela_pozycji = _tabela(_KOLUMNY_POZYCJI, rozciagana=3)
 
-        # Weryfikacja bram: stan „poza zakresem” (kontrakt tego ekranu
-        # nazywa go stanem 4 — rok wcześniejszy niż rozpoczęcie
+        # Stan „poza zakresem” (stan 4 tego ekranu — rok wcześniejszy
+        # niż rozpoczęcie
         # działalności) jest JEDYNYM, w którym `_tabela_pozycji` naprawdę
         # ma zero wierszy — usługa (`uslugi.podatki
         # .pobierz_dane_rozliczenia_rocznego`) zwraca wtedy `pozycje=`.
@@ -321,7 +315,7 @@ class EkranRozliczenieRoczne(QWidget):
 
         self._brama = QLabel()
         self._brama.setWordWrap(True)
-        # Literały kolorów są zakazane w ekranach (`wytyczne interfejsu`) —
+        # Literały kolorów są zakazane w ekranach —
         # kolor idzie przez rolę arkusza (`styl.qss`: `QLabel[drugorzedny="true"]`),
         # nie przez `setStyleSheet` wprost.
         self._brama.setProperty("drugorzedny", "true")
@@ -380,7 +374,7 @@ class EkranRozliczenieRoczne(QWidget):
         korpus.addLayout(kolumna_lewa, 2)
         korpus.addLayout(kolumna_prawa, 1)
 
-        # (dług wysokości z pomiaru fundamentu): przy oknie
+        # Wysokość: przy oknie
         # 1180x820 stos ekranów dostaje ~681 px; ten ekran — trzy tabele
         # (pozycji, brakujących, załączników) plus kafle i bramę naraz —
         # sam mierzył 830 px. Zawartość idzie w `QScrollArea`, tym samym
@@ -631,7 +625,7 @@ class EkranRozliczenieRoczne(QWidget):
         if id_polecenia == _POL_ZALACZNIK and isinstance(
             wyjatek, DuplikatDokumentuError
         ):
-            # Kontrakt, tabela „Akcje”: duplikat załącznika jest
+            # Duplikat załącznika jest
             # KOMUNIKATEM, nie awarią — plik już jest w rejestrze, więc
             # stan bazy jest poprawny, a nie zepsuty. Okno błędu
             # domenowego (ikona ostrzeżenia, tytuł z nazwą klasy
@@ -687,8 +681,8 @@ class EkranRozliczenieRoczne(QWidget):
             podpowiedz = dane.brama
         self._przycisk_przygotuj.setToolTip(podpowiedz)
 
-        # Załączniki wolno dodawać także do roku ZAMKNIĘTEGO (kontrakt,
-        # stan 8) — rejestracja dokumentu nie dotyka księgi, więc pieczęć
+        # Załączniki wolno dodawać także do roku ZAMKNIĘTEGO (stan 8)
+        # — rejestracja dokumentu nie dotyka księgi, więc pieczęć
         # roku jej nie zabrania.
         self._przycisk_zalacznik.setEnabled(
             not zajety and dane is not None and not dane.poza_zakresem

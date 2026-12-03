@@ -1,8 +1,6 @@
-"""Ekran Ustawienia — w  wyłącznie selektor roku podatkowego i
-środowiska KSeF (zakres zadania punkt 7: "Selektor roku
-podatkowego w Ustawieniach, wybór widoczny na Pulpicie"). Reszta
-docelowej zawartości (wiersz 9: ścieżki, dane firmy,
-stan certyfikatu i tokenów) jest poza zakresem  — patrz raport.
+"""Ekran Ustawienia — selektor roku podatkowego (wybór widoczny na
+Pulpicie) i środowiska KSeF. Dane firmy są na ekranie „Ustawienia
+firmy”, stan certyfikatu i tokenów — w Centrum systemu.
 
 `_odswiez_status_stawek` woła `podatki.stawki.czy_dostepne(rok)`
 (funkcja domenowa: "Brak modułu stawek dla wybranego

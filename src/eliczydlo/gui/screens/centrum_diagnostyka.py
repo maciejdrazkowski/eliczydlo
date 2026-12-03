@@ -2,38 +2,36 @@
 
 `uslugi.diagnostyka.stan_systemu` agreguje dokładnie pięć obszarów, o
 których program naprawdę coś wie (migracje, automat pobierania KSeF,
-certyfikat/tokeny, reguły przepisowe, dysk) — reszta makiety
-(`PostgreSQL`, `Outbox/inbox`, `Dead-letter queue`, `correlation_id`,
-numeracja incydentów, baza wiedzy naprawczej) opisuje architekturę
-brokera komunikatów, której ten program nie ma i nie planuje (kontrakt,
-„Czego pokazać się nie da").
+certyfikat/tokeny, reguły przepisowe, dysk). Ekran nie pokazuje
+`PostgreSQL`, `Outbox/inbox`, `Dead-letter queue`, `correlation_id`,
+numeracji incydentów ani bazy wiedzy naprawczej — to architektura
+brokera komunikatów, której ten program nie ma i nie planuje.
 
 ## Sekrety — dlaczego ten ekran nie pokazuje więcej, niż dostaje
 
-`uslugi.diagnostyka.StanSekretow` jest UBOGI Z ZAŁOŻENIA (kontrakt,
-„Sekrety — pole po polu") — żadne pole z wartością sekretu. Ten ekran
+`uslugi.diagnostyka.StanSekretow` jest UBOGI Z ZAŁOŻENIA — żadne pole
+z wartością sekretu. Ten ekran
 renderuje WYŁĄCZNIE to, co ten typ niesie: obecność, środowisko, data
 wygaśnięcia, liczba dni, i sam FAKT formatu zapisu hasła (zaszyfrowane
 DPAPI / jawne — nigdy wartość). Dopisanie tu czegokolwiek więcej byłoby
-złamaniem kontraktu, nie brakiem funkcji.
+błędem bezpieczeństwa, nie brakiem funkcji.
 
 ## Stan 3 (pusty pierwotny) — dlaczego akurat tu jest długotrwały
 
-rozdz. 3 wymaga, żeby pusta tabela
-niosła zdanie, a nie samą ramkę. Na tym ekranie stan 3 nie jest chwilą
+Pusta tabela niesie zdanie, a nie samą ramkę. Na tym ekranie stan 3 nie jest chwilą
 między zleceniem a odpowiedzią: `okno_glowne.py::_odswiez_dane` CELOWO
 tego ekranu nie odświeża (`stan_systemu` pyta Harmonogram Windows z
 limitem 20 s), więc po wejściu na zakładkę i po każdym przełączeniu
 podmiotu tabela wyników stoi pusta aż do kliknięcia „Uruchom pełny
 test". Bez zdania (`_ZDANIE_WYNIKI_NIEURUCHOMIONE`) ten widok czyta się
 jak „przetestowano, nic nie znaleziono" — czyli jak zielone `OK`, którego
- zabrania wprost.
+nikt nie wystawił.
 
 `Eksportuj zredagowany pakiet diagnostyczny` jest wyłączony NA STAŁE —
 `uslugi.diagnostyka.eksportuj_pakiet` świadomie nie istnieje, dopóki nie
-powstanie redaktor danych wrażliwych (kontrakt: „Eksport pakietu, który
+powstanie redaktor danych wrażliwych: eksport pakietu, który
 miał być zredagowany, a nie jest, to najprostsza droga do wyniesienia
-całej księgi w załączniku do zgłoszenia")."""
+całej księgi w załączniku do zgłoszenia."""
 
 from __future__ import annotations
 
@@ -144,7 +142,7 @@ class EkranCentrumDiagnostyka(QWidget):
             2, QHeaderView.ResizeMode.Stretch
         )
 
-        # `TOKENS.json` (`empty_table_replaced_by_guidance`): stan 3
+        # Stan 3
         # (test jeszcze nie uruchomiony) pokazuje `_pusty_wyniki` zamiast
         # gołej tabeli. `_etykieta_wyniki_puste` zostaje (test-pinned
         # tekst, patrz jej `.setText` niżej) i przenosi się nad
@@ -170,7 +168,7 @@ class EkranCentrumDiagnostyka(QWidget):
         self._przycisk_test = QPushButton("▷ Uruchom pełny test")
         self._przycisk_test.setProperty("rola", "glowny")
         self._przycisk_eksport = QPushButton("⤓ Eksportuj zredagowany pakiet diagnostyczny")
-        # Wyłączony NA STAŁE — patrz docstring modułu i kontrakt, stan 7.
+        # Wyłączony NA STAŁE (stan 7) — patrz docstring modułu.
         self._przycisk_eksport.setEnabled(False)
         self._przycisk_eksport.setToolTip(_POWOD_EKSPORT_WYLACZONY)
 

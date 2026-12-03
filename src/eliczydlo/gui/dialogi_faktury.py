@@ -20,13 +20,11 @@
   dziedziczy z `OknoPotwierdzenia` — `_przyciski` musi zostać
   `QDialogButtonBox` (kontrakt testu
   `test_modal_9a_wymaga_zaznaczenia_checkboxa_przed_potwierdzeniem`), a
-  bramkowanie przycisku checkboxem nie ma odpowiednika w fundamencie.
-  Zgodnie z makietami (`komunikat-11-stop-art-9a.png`,
-  `okno-04-stop-art-9a.png`) i komentarzem w `styl.qss` przy roli
+  bramkowanie przycisku checkboxem nie ma odpowiednika w `gui.dialogi`.
+  Zgodnie z komentarzem w `styl.qss` przy roli
   `nieodwracalny` — czerwień stoi WYŁĄCZNIE pod operacją, której nie da
   się cofnąć, a to okno pyta o ŚWIADOME wystawienie, nie samo wysyła —
-  przycisk potwierdzający jest więc `glowny` (niebieski), tak jak na obu
-  makietach."""
+  przycisk potwierdzający jest więc `glowny` (niebieski)."""
 
 from __future__ import annotations
 
@@ -92,8 +90,8 @@ class Modal9aDialog(QDialog):
         self._przycisk_ok = self._przyciski.button(QDialogButtonBox.StandardButton.Ok)
         self._przycisk_ok.setText("Wystaw fakturę mimo to")
         # Rola czerwonego przycisku jest zastrzeżona dla
-        # `dialogi.OknoPotwierdzenia` (patrz docstring modułu) — obie
-        # makiety tego ekranu pokazują tu przycisk niebieski.
+        # `dialogi.OknoPotwierdzenia` (patrz docstring modułu), więc tu
+        # przycisk jest niebieski.
         self._przycisk_ok.setProperty("rola", "glowny")
         self._przyciski.button(QDialogButtonBox.StandardButton.Cancel).setText("Anuluj")
         # Sedno: NIE samo "OK" — przycisk potwierdzający jest

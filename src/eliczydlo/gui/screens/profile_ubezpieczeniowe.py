@@ -1,17 +1,13 @@
-"""Ekran „Kartoteki > Profile ubezpieczeniowe" (kontrakt
-). Warstwa usług (`uslugi/podatki.py`,
-„Profile ubezpieczeniowe", i `podatki/ubezpieczenie.py` pod spodem)
-wylądowała wcześniej (ta sama rodzina co /) bez żadnego
-wołającego poza testami — ten ekran jest jej pierwszym prawdziwym
-odbiorcą, GUI albo CLI (`grep ubezpiecz eliczydlo/__main__.py` — zero
-trafień, sprawdzone PRZED napisaniem tego pliku).
+"""Ekran „Kartoteki > Profile ubezpieczeniowe" nad warstwą usług
+(`uslugi/podatki.py`, „Profile ubezpieczeniowe", i
+`podatki/ubezpieczenie.py` pod spodem); te same zapisy ma CLI
+(`podatki profil-ubezpieczonego`, `okres-ubezpieczenia`, `ulga-skladkowa`).
 
-## Trzy osobne czynności, nie jedna rozbita na trzy — zmierzone, nie założone
+## Trzy osobne czynności, nie jedna rozbita na trzy
 
-Kontrakt każe sprawdzić, czy `zapisz_profil_ubezpieczonego`/
+Czy `zapisz_profil_ubezpieczonego`/
 `zapisz_okres_ubezpieczenia`/`zapisz_ulge_skladkowa` to trzy osobne
-ania.
-Odpowiedź z samego kształtu danych: `ubezpieczony` (osoba) istnieje
+czynności? Odpowiedź z samego kształtu danych: `ubezpieczony` (osoba) istnieje
 NIEZALEŻNIE od tego, czy ma choćby jeden `okres_ubezpieczenia` —
 `zapisz_profil_ubezpieczonego` nie przyjmuje żadnych danych okresu i
 zwraca `id` osoby, z którym `zapisz_okres_ubezpieczenia` woła się
@@ -23,16 +19,13 @@ przyciski, trzy dialogi, trzy adaptery, nigdy jeden pod etykietą
 drugiego. Dokładnie ta sama zasada, którą udowodniło testem na dwa
 wiersze dla „Dodaj profil" / „Zaplanuj zmianę".
 
-## Brak „edytuj" — zgłoszone, nie obejście
+## Brak „edytuj" — świadome ograniczenie
 
 `podatki/ubezpieczenie.py` ma WYŁĄCZNIE trzy funkcje zapisu (`zapisz_
 ubezpieczonego`, `zapisz_okres`, `zapisz_ulge`) — żadna nie edytuje
 istniejącego wiersza, żadna „zmien_”/„edytuj_” nie istnieje dla żadnej
-z trzech encji tej kartoteki (sprawdzone `grep -n "^def " podatki/
-ubezpieczenie.py` PRZED napisaniem tego ekranu, ten sam test uczciwości
-co przy `zmien_profil_podatkowy` w). Ten ekran nie ma przycisku
-„Edytuj profil" z makiety i nie udaje edycji ponownym `zapisz_*` —
-to świadome ograniczenie.
+z trzech encji tej kartoteki. Ten ekran nie ma przycisku
+„Edytuj profil" i nie udaje edycji ponownym `zapisz_*`.
 
 ## `kod_tytulu` jest polem WOLNOTEKSTOWYM, nie listą wyboru
 
@@ -424,8 +417,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
 
         # Kafelki KPI — cztery liczby, które ten ekran i tak już liczy z
         # `self._profile` (patrz `_odswiez_kafelki`), wyniesione nad
-        # tabele tak jak makieta `ekran-21-profile-ubezpieczeniowe.png`
-        # rysuje pasek kafelków.
+        # tabele.
         self._kafelek_osoby = KafelekLiczby("Ubezpieczonych", "kartoteki", styl.AKCENT)
         self._kafelek_aktywni = KafelekLiczby("Aktywnych", "sukces", styl.SUKCES)
         self._kafelek_bez_okresu = KafelekLiczby(
@@ -464,7 +456,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
         # dziś, mimo że sam label nie jest już renderowany.
         self._werdykt_osoby = QLabel()
         self._werdykt_osoby.setWordWrap(True)
-        # `TOKENS.json` (`empty_table_replaced_by_guidance`): stan pusty
+        # Stan pusty
         # (czy to „jeszcze nie pokazano", czy to „pokazano i nic nie ma")
         # zastępuje tabelę `_pusty_osoby`, nie zdaniem pod nią.
         self._pusty_osoby = PustyStan(stan=STAN_INFORMACJA, ilustracja="pusty-dokumenty")
@@ -579,8 +571,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
         self._ustaw_zajety(True)
         # Stan 1 (Ładowanie) zostaje tu NIENAZWANY i to jest świadome:
         # pilnuje go `_ustaw_zajety` (wyłączone przyciski i pole daty), a
-        # kontraktowe „Wczytywanie profili…" nie
-        # należy do, która domyka wyłącznie stany 3 i 4.
+        # zdania „Wczytywanie profili…" tu nie ma.
         # Odnotowane, żeby następny czytelnik nie wziął braku tego zdania
         # za przeoczenie: `_werdykt_osoby` jest dziś WARUNKIEM CZEKANIA
         # testów tego ekranu (`_pokaz_i_czekaj` czeka, aż przestanie być
@@ -830,8 +821,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
         if not osoba.okresy:
             # Stan 3 z zaznaczoną osobą — inna przyczyna pustki niż brak
             # zaznaczenia wyżej, więc inne zdanie, i takie, które PROWADZI
-            # DO AKCJI (`32_` rozdz. 3: „zdanie prowadzące do akcji, nie
-            # «0 wyników»"). Skutek nazwany wprost, bo jest dotkliwy:
+            # DO AKCJI, a nie „0 wyników”. Skutek nazwany wprost, bo jest dotkliwy:
             # bez okresu `podatki.ubezpieczenie.obowiazujacy_okres` nie ma
             # czego zwrócić i wyliczenie składki odmawia.
             self._werdykt_okresy.setText(

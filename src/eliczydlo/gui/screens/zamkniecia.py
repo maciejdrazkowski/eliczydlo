@@ -1,23 +1,19 @@
-"""Ekran „Zamknięcia" (b): zamknięcie miesiąca i zamknięcie
-roku — dwie NIEODWRACALNE operacje księgowe, dziś w `uslugi.kpir`
-(`zamknij_miesiac_i_eksportuj`, `zamknij_rok_i_eksportuj`), osiągalne
-przed tym zadaniem WYŁĄCZNIE z `__main__.py`. Kontrakt (
-) już je opisywał — funkcja, o której czytał tylko CLI,
-dla właściciela jednoosobowej działalności bez terminala nie istniała.
+"""Ekran „Zamknięcia": zamknięcie miesiąca i zamknięcie
+roku — dwie NIEODWRACALNE operacje księgowe w `uslugi.kpir`
+(`zamknij_miesiac_i_eksportuj`, `zamknij_rok_i_eksportuj`), dostępne
+też z `__main__.py`. Bez tego ekranu funkcja znana tylko z CLI nie
+istniałaby dla użytkownika jednoosobowej działalności bez terminala.
 
 ## Czego ten ekran NIE jest
 
-Nie jest pełną realizacją makiety `13` (rejestr zamknięć z manifestem,
-hashem per miesiąc, panelem kopii zapasowej i punktu kontrolnego audytu)
-ani pięcioekranowego kreatora „Rozliczenie miesiąca" (makiety `28`-`32`,
-kroki 1-6). Obie wymagają funkcji i kolumn schematu, których dziś nie ma
+Nie jest rejestrem zamknięć z manifestem,
+hashem per miesiąc, panelem kopii zapasowej i punktu kontrolnego audytu,
+ani kreatorem „Rozliczenie miesiąca" (kroki 1-6 mają własne ekrany).
+Rejestr wymagałby funkcji i kolumn schematu, których dziś nie ma
 (`dane_zamkniec`, `podsumowanie_zamkniecia`, `hash_tresci_miesiaca`,
-historia backupów — wszystko `DO DOPISANIA`/`BRAK NA POZIOMIE SCHEMATU`
-w kontrakcie, poza zakresem tego zadania i poza uprawnieniami tego
-ekranu do `uslugi/`). Ten ekran jest BRAMĄ: lista warunków ze stanem
+historia backupów). Ten ekran jest BRAMĄ: lista warunków ze stanem
 każdego z osobna, widoczna PRZED kliknięciem, i przycisk, który mutuje
-przez adaptery `gui.polecenia.zamknij_miesiac`/`zamknij_rok` — dokładnie
-to, czego dziś brakowało, nie więcej.
+przez adaptery `gui.polecenia.zamknij_miesiac`/`zamknij_rok` — nic więcej.
 
 ## Furtka "--mimo-ostrzezen" / "--uzasadnienie"
 
@@ -108,18 +104,16 @@ _KOLUMNY_ROK = ("Warunek", "Stan")
 
 
 class _PotwierdzZamkniecieMiesiacaDialog(OknoPotwierdzenia):
-    """: była własną `QDialog` z
-    `QDialogButtonBox` — omijała `OknoPotwierdzenia` i czerwony przycisk
-    (`destructive_action_requires_danger_confirmation`). Cienka podklasa
-    `dialogi.OknoPotwierdzenia`, wzorem `zamkniecie_krok7.
+    """Cienka podklasa
+    `dialogi.OknoPotwierdzenia` (czerwony przycisk operacji
+    nieodwracalnej), wzorem `zamkniecie_krok7.
     _PotwierdzZamkniecieKroku7Dialog` — nazwa klasy zostaje ta sama, którą
     testy monkeypatchują wprost (`ekran_modul.
     _PotwierdzZamkniecieMiesiacaDialog.exec`), więc `.exec` pozostaje
-    podmienialne dokładnie tak samo jak wcześniej. Treść jak w oryginale:
-    kontrakt (makieta `32`, „Akcje") wymaga dialogu, który „musi podać
-    okres... i to, że cofnięcie nie jest przewidziane" — sumy kontrolnej
-    dialog NIE pokazuje, bo `hash_tresci_miesiaca` nie istnieje (kontrakt,
-    „Brakujące funkcje warstwy usług")."""
+    podmienialne dokładnie tak samo. Dialog podaje okres i to, że
+    cofnięcie nie jest przewidziane — sumy kontrolnej
+    NIE pokazuje, bo `hash_tresci_miesiaca` nie istnieje w warstwie
+    usług."""
 
     def __init__(self, okres: str, parent: QWidget | None = None) -> None:
         super().__init__(
@@ -688,9 +682,9 @@ class EkranZamkniecia(QWidget):
         naglowek_miesiac.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         naglowek_miesiac.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
 
-        # Weryfikacja bram: rok bez żadnego wpisu KPIR (`_pokaz_miesiace`
-        # z pustą listą) pokazywał szare zdanie NAD
-        # wielką pustą tabelą. Teraz ten jeden,
+        # Rok bez żadnego wpisu KPIR (`_pokaz_miesiace`
+        # z pustą listą) nie pokazuje szarego zdania NAD
+        # wielką pustą tabelą: ten jeden,
         # PRAWDZIWIE potwierdzony pusty stan dostaje `PustyStan` zamiast
         # tabeli. Stan neutralny/ładowanie/przełączenie podmiotu zawsze
         # wraca do tabeli — `PustyStan` tylko gdy backend faktycznie
@@ -761,7 +755,7 @@ class EkranZamkniecia(QWidget):
         self._przycisk_odswiez = QPushButton("Odśwież")
         self._przycisk_odswiez.clicked.connect(self.odswiez)
 
-        # (dług wysokości z pomiaru fundamentu): przy oknie
+        # Wysokość: przy oknie
         # 1180x820 stos ekranów dostaje ~681 px, a suma sekcji tego
         # ekranu mierzy
         # więcej. Zawartość idzie więc w `QScrollArea`, tym samym wzorcem
@@ -952,8 +946,7 @@ class EkranZamkniecia(QWidget):
             return
         self._stos_miesiac.setCurrentWidget(self._tabela_miesiac)
         # Domyślnie ostatni miesiąc księgi — to on jest zwykle otwarty i
-        # to jego zamknięcie właściciel sprawdza najczęściej (kontrakt,
-        # makieta `13`: „Sierpień" — jedyny otwarty — jest tym z akcją).
+        # to jego zamknięcie użytkownik sprawdza najczęściej.
         docelowy = biezacy if biezacy in miesiace else miesiace[-1]
         indeks = self._selektor_miesiaca.findText(docelowy)
         if indeks >= 0:

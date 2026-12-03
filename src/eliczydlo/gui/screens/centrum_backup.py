@@ -1,14 +1,14 @@
 """Ekran „Centrum systemu > Backup".
 
-`uslugi.backup` jest już bramą kompletną wobec kontraktu — ten moduł
+`uslugi.backup` jest bramą kompletną — ten moduł
 tylko woła ją przez wątek roboczy (`gui.polecenia`: wątek
 interfejsu nigdy nie dotyka bazy) i renderuje wynik.
 
 ## Co ten ekran świadomie NIE pokazuje
 
-Kontrakt („Rozstrzygnięcie: historia, warstwa usług, sekrety") odmawia
-czterech kafli z makiety `26`, bo program nie ma jak ich uczciwie
-wypełnić: `Integralność` i `Ostatnie pełne odtworzenie` wymagałyby
+Nie ma tu kafli `Integralność`, `Ostatnie pełne odtworzenie` ani
+`RPO / RTO`, bo program nie ma jak ich uczciwie
+wypełnić: dwa pierwsze wymagałyby
 historii kopii (BRAK NA POZIOMIE SCHEMATU — `historia_kopii` nie
 istnieje), a `RPO / RTO` to pojęcie z usługi chmurowej, którego program
 nie ma w ogóle. Ekran pokazuje wyłącznie to, co `uslugi.backup.StanKopii`
@@ -16,7 +16,7 @@ naprawdę wie: listę zrzutów lokalnych, gotowość wysyłki i datę
 OSTATNIEGO UDANEGO testu odtworzenia (jeśli był).
 
 Zrzut lokalny jest NIESZYFROWANY — ekran mówi to wprost, zamiast
-sugerować `AES-256` jak makieta."""
+sugerować szyfrowanie."""
 
 from __future__ import annotations
 
@@ -71,8 +71,8 @@ _KOLUMNA_ROZCIAGANA = 0
 
 
 #: Treść bannera „Co zrobi program" dla `Testuj odtworzenie` —
-#: `{katalog}` podstawiane w `_testuj_odtworzenie`. Kontrakt wymaga, żeby
-#: użytkownik zobaczył katalog docelowy PRZED potwierdzeniem, więc ścieżka
+#: `{katalog}` podstawiane w `_testuj_odtworzenie`. Użytkownik ma
+#: zobaczyć katalog docelowy PRZED potwierdzeniem, więc ścieżka
 #: jest częścią tego zdania, nie tylko logu.
 _SKUTKI_TEST_ODTWORZENIA = (
     "Test odtworzenia zrobi NOWY zrzut bazy i odtworzy go na czystym, PUSTYM "
@@ -153,8 +153,8 @@ class EkranCentrumBackup(QWidget):
                 else QHeaderView.ResizeMode.ResizeToContents,
             )
 
-        # `TOKENS.json` (`empty_table_replaced_by_guidance`): brak zrzutów
-        # lokalnych pokazuje `_pusty_stan` zamiast pustej tabeli.
+        # Brak zrzutów lokalnych pokazuje `_pusty_stan` zamiast pustej
+        # tabeli (`powloka.PustyStan`).
         self._pusty_stan = PustyStan(stan=STAN_INFORMACJA, ilustracja="pusty-dokumenty")
         self._stos_tabela = QStackedWidget()
         self._stos_tabela.addWidget(self._tabela)
@@ -177,7 +177,7 @@ class EkranCentrumBackup(QWidget):
         pasek.addStretch()
         pasek.addWidget(self._przycisk_odswiez)
 
-        # Trzy karty, mirror mockup „Stan": każda mówi o INNEJ rzeczy,
+        # Trzy karty stanu: każda mówi o INNEJ rzeczy,
         # którą `uslugi.backup.StanKopii` naprawdę wie — lokalne zrzuty,
         # test odtworzenia, gotowość wysyłki (patrz docstring modułu o
         # tym, czego ten ekran ŚWIADOMIE nie udaje, że wie).
@@ -222,10 +222,10 @@ class EkranCentrumBackup(QWidget):
         uklad_tresci.addLayout(wiersz_kart)
         uklad_tresci.addWidget(karta_zrzuty)
 
-        # Dług (pomiar fundamentu, `styl.arkusz` nałożony): pasek
-        # akcji „Zrzuty lokalne" (pięć przycisków) rozpychał
-        # `minimumSizeHint` szerokości do 1241 px > 1180 — rozbicie na
-        # dzieci wskazało `pojemnik_pasek` (1187 px) jako winowajcę.
+        # Szerokość (pomiar z nałożonym `styl.arkusz`): pasek
+        # akcji „Zrzuty lokalne" (pięć przycisków) rozpycha
+        # `minimumSizeHint` szerokości do 1241 px > 1180 — winowajcą
+        # jest `pojemnik_pasek` (1187 px).
         # Przyciski NIE mają czego elidować (to komendy, nie dane) — ten
         # sam powód i to samo lekarstwo co wysokość ekranu wyżej: obszar
         # przewijania zamiast żądania pełnej szerokości treści od okna
@@ -254,7 +254,7 @@ class EkranCentrumBackup(QWidget):
         # i blokuje akcje, które i tak by się rozbiły o ten sam
         # brakujący klucz (patrz `_blad`/`_ustaw_stan_przyciskow`).
         self._brak_konfiguracji: str = ""
-        # Stan 6 (usługa zewnętrzna niedostępna, kontrakt rozdz. 3):
+        # Stan 6 (usługa zewnętrzna niedostępna):
         # zdalny cel backupu nieosiągalny — `core.backup.CelNiedostepnyError`.
         # Niepusty napis -> ekran pokazuje powód w kaflu gotowości wysyłki i
         # wyszarza WYŁĄCZNIE „Wyślij do chmury".
@@ -402,8 +402,8 @@ class EkranCentrumBackup(QWidget):
                 "Ostatnia kopia: brak. Nie zrobiono jeszcze żadnej kopii zapasowej — "
                 "baza istnieje w jednym egzemplarzu."
             )
-            # Stan 3 (pusty pierwotny) — `TOKENS.json`
-            # (`empty_table_replaced_by_guidance`).
+            # Stan 3 (pusty pierwotny) — pusta tabela ustępuje
+            # wyjaśnieniu (`powloka.PustyStan`).
             self._pusty_stan.ustaw(
                 STAN_INFORMACJA,
                 "pusty-dokumenty",
@@ -469,7 +469,7 @@ class EkranCentrumBackup(QWidget):
         self._przycisk_odswiez.setEnabled(not zajety)
 
         # Stan 7 (blokada regulaminowa): wyłączone Z PODANYM POWODEM,
-        # nigdy ukryte — kontrakt, dziewięć stanów.
+        # nigdy ukryte.
         self._przycisk_odtworzenie.setEnabled(not zajety and ma_zrzuty)
         if brak_konfiguracji:
             self._przycisk_odtworzenie.setToolTip(self._brak_konfiguracji)
@@ -557,8 +557,8 @@ class EkranCentrumBackup(QWidget):
         # ekranie identycznie, mają teraz trzy różne wnioski: „poczekaj"
         # (tu), „popraw config" (zwykły `BackupError` o remote crypt),
         # „kopia jest podejrzana" (`rclone check` wykrył niezgodność).
-        # Świadomie bez `pokaz_blad_domenowy`: kontrakt stanu 6 każe
-        # zostawić dane lokalne widoczne, a tabela zrzutów lokalnych jest
+        # Świadomie bez `pokaz_blad_domenowy`: w stanie 6 dane lokalne
+        # zostają widoczne, a tabela zrzutów lokalnych jest
         # w czasie awarii chmury najważniejszą rzeczą na tym ekranie.
         if isinstance(wyjatek, CelNiedostepnyError):
             self._pokaz_cel_niedostepny(str(wyjatek))
@@ -581,8 +581,8 @@ class EkranCentrumBackup(QWidget):
         self._cel_niedostepny = ""
 
     def _utworz_kopie(self) -> None:
-        # NIE — kontrakt, „Akcje": operacja tylko dokłada plik, niczego
-        # nie nadpisuje, więc bez okna potwierdzenia.
+        # Bez okna potwierdzenia: operacja tylko dokłada plik, niczego
+        # nie nadpisuje.
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
@@ -608,11 +608,10 @@ class EkranCentrumBackup(QWidget):
     def _testuj_odtworzenie(self) -> None:
         zdalnie = self._watek.tryb_zdalny
         katalog = self._katalog_probny()
-        # TAK — kontrakt, „Akcje": użytkownik musiał zobaczyć katalog
+        # Z potwierdzeniem: użytkownik musi zobaczyć katalog
         # docelowy przed potwierdzeniem. Jedyna droga do czerwonego
         # przycisku w tym programie (`dialogi.potwierdz_nieodwracalne`) —
-        # patrz `TOKENS.json`,
-        # `destructive_action_requires_danger_confirmation`.
+        # operacja nieodwracalna ma własne, czerwone potwierdzenie.
         if not potwierdz_nieodwracalne(
             self,
             "Potwierdź test odtworzenia kopii",
@@ -661,7 +660,7 @@ class EkranCentrumBackup(QWidget):
         wiersz = self._zaznaczony_wiersz()
         if wiersz is None:
             return
-        # TAK — kontrakt, „Akcje": dane finansowe opuszczają maszynę.
+        # Z potwierdzeniem: dane finansowe opuszczają maszynę.
         if not potwierdz_nieodwracalne(
             self,
             "Potwierdź wysyłkę kopii do chmury",

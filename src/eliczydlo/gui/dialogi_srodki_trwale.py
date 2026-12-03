@@ -1,6 +1,5 @@
-"""Okna dialogowe ekranu Środki trwałe (
-wiersz 6: "Przyjęcie środka trwałego do ewidencji. Plan odpisów i
-informacja, które odpisy trafiły już do księgi.").
+"""Okna dialogowe ekranu Środki trwałe: przyjęcie środka trwałego do
+ewidencji, plan odpisów i informacja, które odpisy trafiły już do księgi.
 
 - `PrzyjmijSrodekDialog` — zbiera dane nowego środka trwałego PRZED
   wywołaniem `polecenia.przyjmij_srodek_trwaly`. Wartość początkowa i

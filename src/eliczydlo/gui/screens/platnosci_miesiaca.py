@@ -1,29 +1,26 @@
 """Ekran „Rozliczenie miesiąca — Płatności" (krok 6 z 7).
 
-## Skąd bierze się to zadanie
+## Skąd dane
 
-`uslugi.rozliczenie.platnosci_miesiaca` (/) miała komplet testów
-WŁASNEGO kontraktu, ale zero wołających poza nimi — cztery zadania
-(/ samo wyliczenie, odbiorca urzędu, wykaz kodów, 
-ostrzeżenie o rozjeździe nazwy urzędu) kończyły się w ślepym zaułku, bo
-nikt nie zbudował drogi z okna. Ten ekran jest tą drogą — `gui.polecenia
-.pobierz_platnosci_miesiaca` jedynym nowym adapterem pod niego,
+`uslugi.rozliczenie.platnosci_miesiaca` (samo wyliczenie, odbiorca
+urzędu, wykaz kodów, ostrzeżenie o rozjeździe nazwy urzędu) jest
+wołana przez `gui.polecenia.pobierz_platnosci_miesiaca`,
 tak samo jak `pobierz_wyliczenia_miesiaca`/`pobierz_wysylki_miesiaca` dla
 kroków 4 i 5.
 
-## Zakres celowo mniejszy niż cała makieta 31
+## Tylko odczyt
 
-Kontrakt rysuje też przyciski „Kopiuj dane przelewu",
-„Zarejestruj płatność" i „Oznacz jako rozliczone". Ten ekran pokazuje
+Ekran nie ma przycisków „Kopiuj dane przelewu",
+„Zarejestruj płatność" ani „Oznacz jako rozliczone". Ten ekran pokazuje
 WYŁĄCZNIE odczyt — zestawienie zobowiązań, tak jak `EkranWyliczeniaMiesiaca`
 (krok 4) jest czystym odczytem bez żadnej mutującej akcji poza
 odświeżeniem. „Zarejestruj płatność" woła ISTNIEJĄCY
 `gui.polecenia.zapisz_wplate`, ale ten adapter ma dziś inny, ustalony
 dom (ekran „Podatki”, zakładka ewidencji wpłat) — dublowanie tej samej
-akcji na dwóch ekranach naraz byłoby dokładnie tym rodzajem rozjazdu,
-przed którym ostrzega: dwie drogi do tego samego zapisu rozjadą się
-przy pierwszej zmianie jednej z nich. „Oznacz jako rozliczone" jest w
-kontrakcie wprost `DO DOPISANIA` / `BRAK NA POZIOMIE SCHEMATU` — `wplata`
+akcji na dwóch ekranach naraz byłoby rozjazdem:
+dwie drogi do tego samego zapisu rozjadą się
+przy pierwszej zmianie jednej z nich. „Oznacz jako rozliczone" nie ma
+oparcia w schemacie — `wplata`
 nie ma kolumny „rozliczona" — więc nie ma czego tu podłączyć.
 
 ## Odbiorca i rachunek — trzy stany, nie dwa (zastosowane tutaj)
@@ -160,7 +157,7 @@ class EkranPlatnosciMiesiaca(QWidget):
         ):
             etykieta.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
 
-        # Karta „Płatności" (makieta `ekran-09-platnosci`) grupuje baner,
+        # Karta „Płatności" grupuje baner,
         # tabelę zobowiązań i podsumowanie pod jednym tytułem.
         self._karta_platnosci = Karta("Płatności")
         self._karta_platnosci.dodaj(self._baner)

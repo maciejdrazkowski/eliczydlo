@@ -1,16 +1,15 @@
-"""Kreator wystawiania faktury sprzedaży (
-wiersz 3 / zakres zadania punkt 2, 3, 6, 7).
+"""Kreator wystawiania faktury sprzedaży.
 
 Sekwencja (żaden krok nie liczy ani nie zapisuje nic samodzielnie —
-, GUI jest cienkim klientem):
+GUI jest cienkim klientem):
 
 1. Otwarcie kreatora sprawdza (wątek roboczy) niedokończony szkic tego
    roku (`faktury.widok.szkic_do_wznowienia`) — jeśli istnieje, banner
    pokazuje to JAWNIE i pola formularza wypełniają się treścią szkicu
-   (zakres zadania punkt 6: "Kreator ma pokazać wznowienie jawnie").
+   (wznowienie nie dzieje się po cichu).
 2. "Sprawdź NIP" woła (wątek roboczy) `uslugi.kontrahenci.sprawdz_i_zapisz_cache`
-   — biała lista NA DZIEŃ dzisiejszy, wynik trafia do cache (zakres
-   zadania punkt 3). Niezweryfikowany kontrahent to WIDOCZNE, twarde
+   — biała lista NA DZIEŃ dzisiejszy, wynik trafia do cache.
+   Niezweryfikowany kontrahent to WIDOCZNE, twarde
    ostrzeżenie w oknie, nie cicha zgoda.
 3. "Wystaw fakturę" liczy sumy WYŁĄCZNIE przez `faktury.model.podsumuj_pozycje`
    i pokazuje `PotwierdzenieWysylkiDialog` PRZED jakimkolwiek
@@ -1068,7 +1067,7 @@ class KreatorFakturyDialog(QDialog):
         # Stan 6 ścieżki WYSYŁKI — musi stać PRZED gałęziami domenowymi,
         # bo `httpx.TransportError` nie jest błędem domenowym i nie niesie
         # odpowiedzi KSeF. Świadomie ŻADNEGO `pokaz_blad_domenowy`:
-        # kontrakt stanu 6 każe zostawić dane lokalne widoczne, a modalne
+        # w stanie 6 dane lokalne zostają widoczne, a modalne
         # okno przesłoniłoby formularz, którego treść jest w tym momencie
         # jedynym zapisem tego, co właściciel wpisał. Treść zdania — patrz
         # docstring modułu: mówi, czego NIE WIADOMO, i odsyła do jedynej

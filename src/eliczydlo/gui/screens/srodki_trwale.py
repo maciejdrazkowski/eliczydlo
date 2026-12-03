@@ -1,10 +1,9 @@
-"""Ekran Środki trwałe (wiersz 6):
+"""Ekran Środki trwałe:
 ewidencja, przyjęcie środka trwałego, plan odpisów i informacja, które
 odpisy trafiły już do księgi.
 
-Zasada z zakresu zadania  ("Zasady, które są tu istotne"):
-"Ewidencja środków trwałych nie wchodzi do remanentu. To dwie różne
-rzeczy i program już to rozróżnia — nie zacieraj tego w interfejsie." —
+Zasada: ewidencja środków trwałych nie wchodzi do remanentu. To dwie
+różne rzeczy i interfejs ich nie zaciera —
 ten ekran pokazuje WYŁĄCZNIE `kpir.srodki_trwale.wszystkie_srodki_trwale`,
 nigdy nic z remanentu, i nie oferuje żadnej akcji remanentowej.
 
@@ -94,7 +93,7 @@ def _slad_odpisu(wynik) -> str:
 #: naprawy nagłówków co pozostałe ekrany tabelaryczne).
 _KOLUMNA_ROZCIAGANA = 0
 
-# (dług wysokości/szerokości z pomiaru fundamentu): przy
+#: Szerokość: przy
 #: realnym budżecie stosu (~900 px przy oknie 1180x820) osiem kolumn na
 #: `ResizeMode.Stretch`+`ResizeToContents` liczyło swoją NATURALNĄ
 #: szerokość z pełnej, NIEskróconej etykiety nagłówka („Dotychczasowe

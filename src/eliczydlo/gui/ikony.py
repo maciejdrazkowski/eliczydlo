@@ -3,10 +3,9 @@
 
 ## Dlaczego ścieżki, a nie pliki graficzne ani znaki Unicode
 
-Makiety rysują ikonę
-przy KAŻDEJ pozycji nawigacji, przy każdym kroku procesu, przy każdym
-statusie i na każdym kafelku KPI. Bez nich układ jest wierny, a wygląd
-nie — ikona niesie tu połowę rozpoznawalności pozycji.
+Ikona stoi przy KAŻDEJ pozycji nawigacji, przy każdym kroku procesu,
+przy każdym statusie i na każdym kafelku KPI — niesie tu połowę
+rozpoznawalności pozycji.
 
 Trzy drogi odpadły, każda z osobnego powodu:
 
@@ -62,7 +61,7 @@ _SCIEZKI: dict[str, tuple[str, ...]] = {
     # --- nawigacja boczna ---
     "pulpit": ("M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z",),
     "dokumenty": ("M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z", "M14 3v5h5"),
-    # Skrzynka pracy — kuweta z przegrodą, kształt z makiety `02`. Rola,
+    # Skrzynka pracy — kuweta z przegrodą. Rola,
     # nie rysunek (patrz komentarz nad tym słownikiem): to jest ikona
     # KOLEJKI WYJĄTKÓW, a nie poczty, i gdyby kiedyś przestała być
     # kuwetą, zmieni się ścieżka, nie nazwa.

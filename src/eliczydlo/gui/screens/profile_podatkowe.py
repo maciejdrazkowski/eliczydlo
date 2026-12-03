@@ -33,9 +33,9 @@ startuje pusty (data domyślna: dziś), żeby nawet wizualnie nie sugerować
 
 ## Czego ten ekran NIE ma
 
-Kontrakt wymienia `Edytuj profil` →
-`uslugi.podatki.zmien_profil_podatkowy` i sam stwierdza wprost: ta
-funkcja **nie istnieje nigdzie w drzewie** — zbudowało wyłącznie
+Przycisku `Edytuj profil` nie ma, bo funkcji
+`uslugi.podatki.zmien_profil_podatkowy` **nie ma nigdzie w drzewie** —
+warstwa usług ma wyłącznie
 zapis nowego okresu (`zapisz`) i zaplanowanie zmiany,
 nigdy edycję istniejącego wiersza. Ten ekran świadomie NIE ma przycisku
 „Edytuj profil" i nie udaje go przez wywołanie `zapisz`/`zaplanuj_zmiane`
@@ -45,15 +45,14 @@ tutaj.
 
 ## Ostrzeżenie silnika — zawsze widoczne, nie tylko przy pustej liście
 
-`DaneProfiliPodatkowych.ostrzezenie_silnika` (pole nieopisane w
-kontrakcie — kontrakt jest tu jawnie nieaktualny wobec
-bieżącego kształtu `uslugi/podatki.py`, patrz `dane_profili_podatkowych`)
+`DaneProfiliPodatkowych.ostrzezenie_silnika` (patrz
+`uslugi/podatki.py::dane_profili_podatkowych`)
 mówi, że silnik podatkowy (`podatki/obliczenia.py`, `podatki/
 deklaracja.py`) dziś NIE czyta `forma_opodatkowania` z profilu — profil
 jest kartoteką, silnik dalej liczy pod jeden zakodowany wariant. Ekran
 pokazuje ten napis ZAWSZE, pod tabelą profili, niezależnie od tego, czy
 lista jest pusta czy pełna — schowanie go tylko dlatego, że profile są,
-byłoby dokładnie tym cichym rozjazdem, przed którym ostrzega kontrakt."""
+byłoby cichym rozjazdem między kartoteką a obliczeniami."""
 
 from __future__ import annotations
 
@@ -186,8 +185,8 @@ class _ProfilDialog(QDialog):
         uklad.addWidget(przyciski)
 
     def _sprobuj_zaakceptowac(self) -> None:
-        # Trzy pola wolnotekstowe urzędu są obowiązkowe (kontrakt, sekcja
-        # 21 — CLI je wymusza jako `required=True`); walidacja tutaj jest
+        # Trzy pola wolnotekstowe urzędu są obowiązkowe (CLI je wymusza
+        # jako `required=True`); walidacja tutaj jest
         # WYŁĄCZNIE „niepuste", ta sama reguła co po stronie CLI —
         # `uslugi.podatki.zapisz_profil_podatkowy` i tak by odmówiła
         # pustego napisu w bazie w sposób mniej czytelny niż komunikat
@@ -267,8 +266,7 @@ class EkranProfilePodatkowe(QWidget):
 
         # Kafelki KPI — cztery liczby, które ten ekran i tak już liczy z
         # `self._dane.profile` (patrz `_odswiez_kafelki`), wyniesione nad
-        # tabelę tak jak makieta `ekran-20-profile-podatkowe.png` rysuje
-        # pasek kafelków.
+        # tabelę.
         self._kafelek_lista = KafelekLiczby("Profili w kartotece", "kartoteki", styl.AKCENT)
         self._kafelek_biezacy = KafelekLiczby(
             "Bieżący profil ustawiony", "sukces", styl.SUKCES
@@ -304,8 +302,7 @@ class EkranProfilePodatkowe(QWidget):
             self._selekcja_zmieniona
         )
 
-        # `TOKENS.json` (`empty_table_replaced_by_guidance`): stan pusty
-        # pokazuje `_pusty_stan` zamiast tabeli bez wierszy.
+        # Stan pusty pokazuje `_pusty_stan` zamiast tabeli bez wierszy.
         self._pusty_stan = PustyStan(stan=STAN_INFORMACJA, ilustracja="pusty-dokumenty")
         self._stos_profile = QStackedWidget()
         self._stos_profile.addWidget(self._tabela_profili)
@@ -315,8 +312,8 @@ class EkranProfilePodatkowe(QWidget):
         self._etykieta_ostrzezenia = QLabel()
         self._etykieta_ostrzezenia.setWordWrap(True)
 
-        # Panel „Szczegóły rekordu" (makieta `ekran-20...png", kolumna
-        # prawa) — te same pola co kolumny tabeli, dla profilu
+        # Panel „Szczegóły rekordu" (prawa kolumna) — te same pola co
+        # kolumny tabeli, dla profilu
         # zaznaczonego w tej chwili. Placeholder, dopóki nic nie jest
         # zaznaczone (patrz `screens/rachunki_bankowe._ustaw_szczegoly`,
         # ten sam wzorzec).

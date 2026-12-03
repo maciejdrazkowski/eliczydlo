@@ -242,8 +242,8 @@ class EkranAwaryjny(QWidget):
 
         # Jeden z czterech kanonicznych stanów `powloka.PustyStan`
         # (`STAN_ZABLOKOWANE`, ilustracja `awaria-odzyskiwanie`) —
-        # `wytyczne interfejsu`: "assets/stan-awaria-odzyskiwanie.png
-        # — wyłącznie awaria startu, kopia i odtworzenie". Kroki
+        # ta ilustracja służy wyłącznie awarii startu, kopii i
+        # odtworzeniu (`gui/zasoby.py`). Kroki
         # odtworzenia zostają OSOBNYM `QTextEdit` niżej (nie w `punkty`
         # tej klasy) — to wielozdaniowa, numerowana procedura, nie
         # jednoakapitowe wypunktowanie, jakie `PustyStan` zna.

@@ -51,7 +51,7 @@ właściciela, nie częścią tej poprawki.
 Zakładka „Zaliczka" pokazuje zestawienie roczne (dane do CIT-8) na
 ekranie, ale NIE MA przycisku eksportu do pliku — wydruk
 
-zostaje wyłącznie w CLI (`cit roczne --wydruk`) w tej paczce. Ekran
+jest wyłącznie w CLI (`cit roczne --wydruk`). Ekran
 mówi to wprost pod tytułem zakładki, zamiast przemilczeć."""
 
 from __future__ import annotations

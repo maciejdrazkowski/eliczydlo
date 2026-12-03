@@ -1,7 +1,8 @@
-"""Okna dialogowe ekranu "VAT i JPK" (
-wiersz 8 i zakres zadania: "Wysyłka JPK jest nieodwracalna i idzie do
-urzędu. Potwierdzenie przed wysyłką, z okresem, kwotami i środowiskiem —
-analogicznie do potwierdzenia wysyłki faktury").
+"""Okna dialogowe ekranu "VAT i JPK".
+
+Wysyłka JPK jest nieodwracalna i idzie do urzędu, więc przed wysyłką
+jest potwierdzenie z okresem, kwotami i środowiskiem — analogicznie do
+potwierdzenia wysyłki faktury.
 
 `PotwierdzenieWysylkiJPKDialog` jest karmiony WYŁĄCZNIE z
 `jpk.dane.DaneOkresuJPK` (już policzone przez wątek roboczy) — ten dialog
