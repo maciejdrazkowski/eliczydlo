@@ -55,6 +55,8 @@ lokalne, nieznane bramce nic o nich nie ubywa."""
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import httpx
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPersistentModelIndex, Qt
 from PySide6.QtWidgets import (
@@ -77,7 +79,7 @@ from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.dialogi_jpk import PotwierdzenieWysylkiJPKDialog
-from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera
+from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
 from eliczydlo.gui.powloka import naglowek_ekranu, zastosuj_wyglad_tabeli
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
@@ -611,7 +613,7 @@ class EkranVatJpk(QWidget):
             QMessageBox.information(
                 self,
                 "JPK_V7M wygenerowany",
-                f"Zapisano: {wynik.sciezka_xml}\nP_38 (należny): "
+                f"Zapisano: {self._opis_pliku(wynik.sciezka_xml)}\nP_38 (należny): "
                 f"{formatuj_kwote(wynik.dane.p_38_podatek_nalezny)} zł\nP_48 (naliczony): "
                 f"{formatuj_kwote(wynik.dane.p_48_podatek_naliczony)} zł\nP_51 (do zapłaty): "
                 f"{formatuj_kwote(wynik.dane.p_51_do_zaplaty)} zł",
@@ -639,7 +641,7 @@ class EkranVatJpk(QWidget):
                 f"{wynik.wynik.numer_referencyjny}, status: {wynik.status}"
             )
             if wynik.sciezka_upo:
-                tekst += f"\nUPO: {wynik.sciezka_upo}"
+                tekst += f"\nUPO: {self._opis_pliku(wynik.sciezka_upo)}"
                 self._panel_upo.ustaw_pliki([wynik.sciezka_upo])
             QMessageBox.information(self, "Wysłano do e-bramki", tekst)
         elif id_polecenia == _POL_GENERUJ_PKPIR:
@@ -648,7 +650,7 @@ class EkranVatJpk(QWidget):
                 return
             self._panel_pkpir.ustaw_pliki([wynik.sciezka_xml])
             self._etykieta_pkpir.setText(
-                f"Zapisano: {wynik.sciezka_xml} — P_4 (dochód roczny): "
+                f"Zapisano: {self._opis_pliku(wynik.sciezka_xml)} — P_4 (dochód roczny): "
                 f"{formatuj_kwote(wynik.dane.dochod)} zł"
             )
         elif id_polecenia == _POL_GENERUJ_ST:
@@ -657,9 +659,12 @@ class EkranVatJpk(QWidget):
                 return
             self._panel_st.ustaw_pliki([wynik.sciezka_xml])
             self._etykieta_st.setText(
-                f"Zapisano: {wynik.sciezka_xml} — {len(wynik.dane.wiersze)} "
+                f"Zapisano: {self._opis_pliku(wynik.sciezka_xml)} — {len(wynik.dane.wiersze)} "
                 "składników w ewidencji."
             )
+
+    def _opis_pliku(self, sciezka: str | Path) -> str:
+        return opis_pliku(sciezka, tryb_zdalny=self._watek.tryb_zdalny)
 
     def _pokaz_dane_okresu(self, dane) -> None:
         self._model_sprzedaz.ustaw_wiersze(dane.sprzedaz)

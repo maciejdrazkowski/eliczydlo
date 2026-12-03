@@ -83,7 +83,7 @@ from eliczydlo.gui.dialogi_edeklaracje import (
 )
 from eliczydlo.gui.dialogi_dra_kedu import PanelDraKedu
 from eliczydlo.gui.dialogi_pit36l_xml import PanelXmlPit36l
-from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera
+from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
 from eliczydlo.gui.powloka import (
     STAN_INFORMACJA,
     EtykietaElidowana,
@@ -1102,7 +1102,7 @@ class EkranPodatki(QWidget):
 
     def _pokaz_wynik_edeklaracji(self, wynik: WynikWyslania) -> None:
         self._wlacz_wysylke_edeklaracji(True)
-        self._etykieta_edeklaracje.setText(opis_wyniku(wynik))
+        self._etykieta_edeklaracje.setText(opis_wyniku(wynik, tryb_zdalny=self._watek.tryb_zdalny))
         self._panel_upo.ustaw_pliki([wynik.sciezka_upo] if wynik.sciezka_upo else [])
         w_toku = not wynik.przyjete and not wynik.odrzucone
         if w_toku and self._edeklaracje_plik is not None:
@@ -1126,7 +1126,8 @@ class EkranPodatki(QWidget):
         elif id_polecenia == _POL_ZAPISZ_ZALICZKA:
             self._przycisk_zapisz_zaliczke.setEnabled(True)
             self._panel_wydrukow.ustaw_pliki([str(wynik)])
-            QMessageBox.information(self, "Zapisano", f"Wydruk zaliczki zapisany: {wynik}")
+            plik = opis_pliku(str(wynik), tryb_zdalny=self._watek.tryb_zdalny)
+            QMessageBox.information(self, "Zapisano", f"Wydruk zaliczki zapisany: {plik}")
         elif id_polecenia == _POL_PIT36L:
             self._przycisk_pit36l.setEnabled(True)
             self._przycisk_zapisz_pit36l.setEnabled(True)
@@ -1134,7 +1135,8 @@ class EkranPodatki(QWidget):
         elif id_polecenia == _POL_ZAPISZ_PIT36L:
             self._przycisk_zapisz_pit36l.setEnabled(True)
             self._panel_wydrukow.ustaw_pliki([str(wynik)])
-            QMessageBox.information(self, "Zapisano", f"Wydruk PIT-36L zapisany: {wynik}")
+            plik = opis_pliku(str(wynik), tryb_zdalny=self._watek.tryb_zdalny)
+            QMessageBox.information(self, "Zapisano", f"Wydruk PIT-36L zapisany: {plik}")
         elif id_polecenia == _POL_WPLATY_LISTA:
             self._przycisk_odswiez_wplaty.setEnabled(True)
             self._pokaz_ewidencje_wplat(wynik)
@@ -1163,7 +1165,8 @@ class EkranPodatki(QWidget):
         elif id_polecenia == _POL_ZAPISZ_SKLADKA:
             self._przycisk_zapisz_skladke.setEnabled(True)
             self._panel_wydrukow.ustaw_pliki([str(wynik)])
-            QMessageBox.information(self, "Zapisano", f"Podsumowanie składki zapisane: {wynik}")
+            plik = opis_pliku(str(wynik), tryb_zdalny=self._watek.tryb_zdalny)
+            QMessageBox.information(self, "Zapisano", f"Podsumowanie składki zapisane: {plik}")
         elif id_polecenia in (_POL_EDEKLARACJE_WYSLIJ, _POL_EDEKLARACJE_STATUS):
             self._pokaz_wynik_edeklaracji(wynik)  # type: ignore[arg-type]
 

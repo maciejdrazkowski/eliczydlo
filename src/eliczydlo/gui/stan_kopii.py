@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime, tzinfo
 from typing import Literal
 
-__all__ = ["RodzajPigulki", "StanKopii", "napis_pigulki", "opis_wieku"]
+__all__ = ["RodzajPigulki", "StanKopii", "napis_pigulki", "opis_wieku", "opis_zrodla"]
 
 RodzajPigulki = Literal["swieza", "uwaga", "odswiezanie"]
 
@@ -77,3 +77,20 @@ def napis_pigulki(
     if stan.nieaktualna:
         return "uwaga", f"Kopia mogła się zestarzeć, odśwież ją: {kopia}"
     return "swieza", f"Kopia z {_chwila(stan.pobrano, teraz, strefa)} ({opis_wieku(stan.pobrano, teraz)})"
+
+
+def opis_zrodla(stan: StanKopii, teraz: datetime, strefa: tzinfo | None = None) -> str:
+    """Skąd są dane na ekranie, z tego samego stanu co pigułka: „kopia ksiąg
+    z serwera z 14:05”, z dopiskiem o braku połączenia albo o kopii, która
+    mogła się zestarzeć. Bez wieku słowami („5 min temu”): napis stoi w
+    stopce ekranu bez własnego zegara, a godzina pobrania się nie starzeje."""
+    if stan.odswiezanie:
+        return "kopia ksiąg z serwera, właśnie odświeżana"
+    if stan.pobrano is None:
+        return "kopia ksiąg z serwera, której okno nie ma"
+    opis = f"kopia ksiąg z serwera z {_chwila(stan.pobrano, teraz, strefa)}"
+    if stan.bez_polaczenia:
+        return f"{opis}, bez połączenia, tylko do odczytu"
+    if stan.nieaktualna:
+        return f"{opis}, mogła się zestarzeć"
+    return opis

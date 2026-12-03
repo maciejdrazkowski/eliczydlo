@@ -47,7 +47,7 @@ from eliczydlo.gui.dialogi_srodki_trwale import (
     ZbadzSkladnikDialog,
 )
 from eliczydlo.gui.model_srodki_trwale import ModelSrodkiTrwale
-from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera
+from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
 from eliczydlo.gui.powloka import (
     STAN_INFORMACJA,
     NakladkaZajetosci,
@@ -333,7 +333,7 @@ class EkranSrodkiTrwale(QWidget):
             self,
             "Składnik zbyty",
             f"Zbycie zapisane (kpir_wpis id={wynik.zbycie.kpir_wpis_id}). "
-            "Wyeksportowano: " + ", ".join(str(p) for p in wynik.eksport),
+            "Wyeksportowano: " + self._opis_plikow(wynik.eksport),
         )
 
     def _pokaz_wynik_jpk_st(self, eksport: list[Path]) -> None:
@@ -341,9 +341,11 @@ class EkranSrodkiTrwale(QWidget):
         QMessageBox.information(
             self,
             "Metadane zapisane",
-            "Metadane JPK_ST uzupełnione. Wyeksportowano: "
-            + ", ".join(str(p) for p in eksport),
+            "Metadane JPK_ST uzupełnione. Wyeksportowano: " + self._opis_plikow(eksport),
         )
+
+    def _opis_plikow(self, sciezki: list[Path]) -> str:
+        return ", ".join(opis_pliku(p, tryb_zdalny=self._watek.tryb_zdalny) for p in sciezki)
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         #: `_wynik_gotowy` wyżej ma tę zapadkę, `_blad` jej nie

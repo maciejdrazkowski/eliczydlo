@@ -53,6 +53,7 @@ from PySide6.QtWidgets import (
 
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia, styl
+from eliczydlo.gui.bez_polaczenia import BannerBezPolaczenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.powloka import (
     Karta,
@@ -115,6 +116,11 @@ class EkranCentrumDiagnostyka(QWidget):
         # zasłona zajętości — rodzic `self` (żyje tak
         # długo jak ekran), wzorzec `bank.py::NakladkaZajetosci`.
         self._zaslona = NakladkaZajetosci(self)
+
+        # Tryb zdalny bez połączenia: diagnostyka sprawdza serwer.
+        self._banner_polaczenia = BannerBezPolaczenia(
+            "Przywróć połączenie, użyj „Odśwież kopię” na pasku nad ekranem i uruchom test ponownie."
+        )
 
         self._kafel_automat = QLabel("Automat pobierania KSeF: —")
         self._kafel_automat.setWordWrap(True)
@@ -197,6 +203,7 @@ class EkranCentrumDiagnostyka(QWidget):
         uklad_tresci = QVBoxLayout(tresc)
         uklad_tresci.setSpacing(styl.ODSTEP_L)
         uklad_tresci.addWidget(self._naglowek)
+        uklad_tresci.addWidget(self._banner_polaczenia)
         uklad_tresci.addWidget(karta_srodowisko)
         uklad_tresci.addWidget(karta_wyniki)
         uklad_tresci.addWidget(karta_incydenty)
@@ -240,6 +247,7 @@ class EkranCentrumDiagnostyka(QWidget):
         self._kafel_haslo.setText("Format zapisu hasła .p12: —")
         self._kafel_token.setText("Token e-US: —")
         self._kafel_audyt.setText("Zdarzenia (24h): —")
+        self._banner_polaczenia.hide()
         #: bez tego, zlecenie w locie w chwili przełączenia zostawia
         # `_przycisk_test` wyłączony NA ZAWSZE — jego zaległa odpowiedź
         # zostanie odrzucona przez `przyjmij` niżej, więc nic go już nie
@@ -255,6 +263,7 @@ class EkranCentrumDiagnostyka(QWidget):
             return
         if id_polecenia == _POL_STAN:
             self._ustaw_zajety(False)
+            self._banner_polaczenia.hide()
             self._pokaz_stan(wynik)  # type: ignore[arg-type]
 
     def _pokaz_stan(self, stan: StanSystemu) -> None:
@@ -388,4 +397,6 @@ class EkranCentrumDiagnostyka(QWidget):
         if not self._kontekst.przyjmij(id_polecenia):
             return
         self._ustaw_zajety(False)
+        if self._banner_polaczenia.pokaz_gdy_brak_polaczenia(wyjatek):
+            return
         pokaz_blad_domenowy(self, wyjatek)

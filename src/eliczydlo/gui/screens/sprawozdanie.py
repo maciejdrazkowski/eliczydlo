@@ -57,7 +57,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia, styl
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
-from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera
+from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
 from eliczydlo.gui.polecenia import DaneSprawozdania, WierszSprawozdania
 from eliczydlo.gui.powloka import (
     STAN_INFORMACJA,
@@ -258,9 +258,8 @@ class EkranSprawozdanie(QWidget):
             self._przycisk_eksport.setEnabled(True)
             self._zaslona.ukryj()
             self._panel_pliku.ustaw_pliki([str(wynik)])
-            QMessageBox.information(
-                self, "Sprawozdanie zapisane", f"Zapisano {wynik}."
-            )
+            plik = opis_pliku(str(wynik), tryb_zdalny=self._watek.tryb_zdalny)
+            QMessageBox.information(self, "Sprawozdanie zapisane", f"Zapisano {plik}.")
 
     def _pokaz(self, dane: DaneSprawozdania) -> None:
         self._dane = dane

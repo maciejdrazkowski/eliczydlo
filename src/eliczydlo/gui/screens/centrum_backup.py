@@ -39,6 +39,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.backup import katalog_zrzutow_lokalny
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia, styl
+from eliczydlo.gui.bez_polaczenia import BannerBezPolaczenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy, potwierdz_nieodwracalne
 from eliczydlo.gui.model_backup import ModelZrzutyBackup
 from eliczydlo.gui.powloka import (
@@ -120,6 +121,11 @@ class EkranCentrumBackup(QWidget):
         # zasłona zajętości — rodzic `self` (żyje tak
         # długo jak ekran), wzorzec `bank.py::NakladkaZajetosci`.
         self._zaslona = NakladkaZajetosci(self)
+
+        # Tryb zdalny bez połączenia: stan kopii zapasowych jest na serwerze.
+        self._banner_polaczenia = BannerBezPolaczenia(
+            "Przywróć połączenie i użyj „Odśwież kopię” na pasku nad ekranem; ten ekran wczyta się wtedy sam."
+        )
 
         self._info_szyfrowanie = QLabel(
             "Zrzut lokalny w dane/backup/ jest NIESZYFROWANY. Szyfrowanie dotyczy "
@@ -211,6 +217,7 @@ class EkranCentrumBackup(QWidget):
         uklad_tresci = QVBoxLayout(tresc)
         uklad_tresci.setSpacing(styl.ODSTEP_L)
         uklad_tresci.addWidget(self._naglowek)
+        uklad_tresci.addWidget(self._banner_polaczenia)
         uklad_tresci.addWidget(self._info_szyfrowanie)
         uklad_tresci.addLayout(wiersz_kart)
         uklad_tresci.addWidget(karta_zrzuty)
@@ -309,6 +316,7 @@ class EkranCentrumBackup(QWidget):
         self._kafel_ostatnia.setText("Ostatnia kopia: —")
         self._kafel_odtworzenie.setText("Ostatnie udane odtworzenie: —")
         self._kafel_wysylka.setText("Gotowość wysyłki do chmury: —")
+        self._banner_polaczenia.hide()
         self._ustaw_stan_przyciskow()
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
@@ -318,6 +326,7 @@ class EkranCentrumBackup(QWidget):
             return
         if id_polecenia == _POL_STAN:
             self._ustaw_zajety(False)
+            self._banner_polaczenia.hide()
             self._pokaz_stan(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_KOPIA:
             self._ustaw_zajety(False)
@@ -535,6 +544,10 @@ class EkranCentrumBackup(QWidget):
         # dostały, spadają na zwykłe okno błędu niżej.
         if id_polecenia == _POL_STAN and isinstance(wyjatek, KonfiguracjaBackupuError):
             self._pokaz_brak_konfiguracji(str(wyjatek))
+            return
+        # Tryb zdalny bez połączenia: o braku połączenia mówi pasek kopii,
+        # ekran pokazuje stan zamiast okna błędu (patrz `gui.bez_polaczenia`).
+        if id_polecenia == _POL_STAN and self._banner_polaczenia.pokaz_gdy_brak_polaczenia(wyjatek):
             return
         # Stan 6, nie stan 5. `CelNiedostepnyError` (podklasa `BackupError`,
         # podnoszona u źródła w `core.backup` przy timeoucie rclone i przy

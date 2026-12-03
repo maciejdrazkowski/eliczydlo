@@ -234,7 +234,9 @@ odczytu, a każde zlecenie kieruje według list `klienci/zdalne.py`:
 `watek.aktualny_stan_kopii`. Pokazuje go `powloka.PasekKopii` pod paskiem środowiska (tylko przy
 `WatekZdalny`): pigułka z `stan_kopii.napis_pigulki` („Kopia z 14:05 (5 min temu)”, „Bez
 połączenia, tylko do odczytu: …”, „Kopia mogła się zestarzeć, odśwież ją: …”), wiek przeliczany co
-30 s, i przycisk „Odśwież kopię” (`odswiez_zadano` → `watek.odswiez_kopie()`). Po pobraniu kopii
+30 s, i przycisk „Odśwież kopię” (`odswiez_zadano` → `watek.odswiez_kopie()`). Ten sam stan dostaje
+stopka pulpitu (`EkranPulpit.ustaw_stan_kopii`, napis z `stan_kopii.opis_zrodla`: „Źródło: kopia
+ksiąg z serwera z 14:05, rok 2026.” zamiast „lokalna baza programu”). Po pobraniu kopii
 na prośbę użytkownika albo po odmowie „kopia nieaktualna” wątek emituje `kopia_odswiezona`.
 
 **Zapis.** Wątek wysyła z zapisem znacznik kopii, na której użytkownik zdecydował; serwer z
@@ -253,7 +255,11 @@ które w trybie lokalnym oddaje polecenie bez zmian. Bez owinięcia wątek odmaw
 **Bez połączenia.** Okno wstaje z zapisanej kopii z `bez_polaczenia = True` i odmawia zapisów
 (`TrybTylkoDoOdczytuError`, „Nic nie zostało wysłane”); „Odśwież kopię” próbuje wrócić do pracy
 z serwerem. Bez połączenia i bez zapisanej kopii start kończy się `blad_startu`
-(`BladStartuZdalnegoError`) i ekranem awaryjnym z przyczyną.
+(`BladStartuZdalnegoError`) i ekranem awaryjnym z przyczyną. Odczyty z `zdalne.ODCZYTY_SERWERA`
+bez połączenia kończą się w wątku `PolaczenieZdalneError` bez próby łączenia; o braku połączenia
+mówi jeden komunikat, pasek kopii, a ekrany Centrum systemu z danymi serwera (Podmioty, Ustawienia
+firmy, Backup, Diagnostyka) pokazują zamiast okna błędu banner „Wymaga połączenia z serwerem”
+(`bez_polaczenia.BannerBezPolaczenia`), zdejmowany przy pierwszym udanym odczycie.
 
 **Wyjątki łącza** przechodzą do ekranów bez tłumaczenia, jak wyjątki domenowe w trybie lokalnym:
 `PolaczenieZdalneError` (nic nie zmieniono), `WynikNierozstrzygniety` (zapis wysłany, wyniku brak)
@@ -261,11 +267,17 @@ i `OdmowaSerweraError`. Po `WynikNierozstrzygniety` nic nie jest ponawiane samo:
 zostawia formularz, wyłącza „Wystaw fakturę”, pokazuje „NIE WIADOMO, czy serwer wystawił tę
 fakturę…” i przycisk „Sprawdź stan polecenia”, który woła `watek.sprawdz_stan_polecenia` (operacja
 `stan` wykonawcy, odpowiedź sygnałem `stan_polecenia`: `brak`, `w_toku` albo `zakonczone`).
+Gdy `zakonczone` niesie wpis `faktura_odrzucona_ksef`, kreator czyta ten wpis z kopii i robi to
+samo co po `FakturaOdrzuconaError` z wystawienia: okno odmowy z tym samym tekstem
+(`FakturaOdrzuconaError.z_odmowy`), formularz zostaje, „Wystaw fakturę” znowu aktywne.
 
 **Pliki.** Plik wskazany na laptopie ekran przekazuje jako `PlikZLaptopa`; wątek wysyła jego bajty,
 nigdy ścieżkę laptopa (błąd odczytu: `PlikZLaptopaError`). Zlecenie, którego okno zdalne nie umie
 przesłać, kończy się `NieobslugiwaneWOknieZdalnymError`. Pliki z serwera trafiają do katalogu
 podręcznego `katalog_kopii/_pobrane/` (`watek.pobierz_plik`, sygnały `plik_pobrany`/`plik_blad`).
+Plik wyniku zapisu (eksport, wydruk, JPK, UPO, KEDU, XML PIT-36L, PDF po próbie KSeF) komunikat
+ekranu podaje przez `pliki_zdalne.opis_pliku`: lokalnie pełną ścieżką, w trybie zdalnym samą nazwą
+z dopiskiem „na serwerze”; pobiera go przycisk obok (`PanelPlikowSerwera`, `PrzyciskPlikuSerwera`).
 
 **Środowisko KSeF** w oknie zdalnym startuje z configu serwera i żyje do zamknięcia okna
 (`StanAplikacji(srodowisko_tylko_w_sesji=True)`): nie czyta i nie zapisuje `QSettings` laptopa.
@@ -284,7 +296,7 @@ tymczasowym, ten sam kodek i te same listy co wykonawca, bez `ssh`); zrzuty ekra
 | `dialogi.py` | Okna komunikatów — błąd domenowy i błąd krytyczny |
 | `ekran_awaryjny.py` | Ekran "baza niedostępna" z rozpoznaną przyczyną i krokami odtworzenia |
 | `watek_bazy.py` | Jedyny wątek dotykający bazy SQLite |
-| `watek_zdalny.py`, `stan_kopii.py`, `pliki_zdalne.py` | Tryb zdalny: wątek na kopii z serwera, stan kopii dla `powloka.PasekKopii` i pobieranie plików serwera — patrz "Tryb zdalny" wyżej |
+| `watek_zdalny.py`, `stan_kopii.py`, `pliki_zdalne.py`, `bez_polaczenia.py` | Tryb zdalny: wątek na kopii z serwera, stan kopii dla `powloka.PasekKopii` i stopki pulpitu, pobieranie plików serwera, banner ekranów z danymi serwera bez połączenia — patrz "Tryb zdalny" wyżej |
 | `router_bledow.py` | Jedyny odbiorca `watek_bazy.WatekBazy.blad` — patrz "Wzorzec błędów" wyżej |
 | `okno_glowne.py`, `pasek_srodowiska.py`, `stan_aplikacji.py` | Szkielet i nawigacja |
 | `styl.py` + `styl.qss` | Design system: `styl.py` trzyma WARTOŚCI tokenów, `.qss` — STRUKTURĘ arkusza. Jedyne miejsce, gdzie wolno napisać kolor |

@@ -96,7 +96,7 @@ def test_przycisk_zapisuje_plik_i_pokazuje_sciezke_sha256_i_wydruk(
     plik = cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36l.xml"
     bajty = plik.read_bytes()
     assert bajty == _GOLDEN_2026.read_bytes()
-    assert panel._sciezka.text() == f"Plik: {plik}"
+    assert panel._sciezka.text() == f"Plik: {pliki_zdalne.opis_pliku(plik, tryb_zdalny=watek.tryb_zdalny)}"
     assert panel._sha256.text() == f"SHA-256: {hashlib.sha256(bajty).hexdigest()}"
     tekst = panel._wydruk.toPlainText()
     assert tekst == polecenia.wydruk_kontrolny_xml_pit36l(panel.ostatni_plik)

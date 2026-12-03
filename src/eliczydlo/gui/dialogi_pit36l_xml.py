@@ -38,7 +38,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
-from eliczydlo.gui.pliki_zdalne import PrzyciskPlikuSerwera
+from eliczydlo.gui.pliki_zdalne import PrzyciskPlikuSerwera, opis_pliku
 from eliczydlo.gui.watek_bazy import WatekBazy
 
 if TYPE_CHECKING:
@@ -176,7 +176,8 @@ class PanelXmlPit36l(QGroupBox):
         self._komunikat.setText(
             "Plik zapisany i zwalidowany schematem XSD. Sprawdź wydruk kontrolny poniżej."
         )
-        self._sciezka.setText(f"Plik: {wynik.sciezka}")
+        plik = opis_pliku(wynik.sciezka, tryb_zdalny=self._watek.tryb_zdalny)
+        self._sciezka.setText(f"Plik: {plik}")
         self._otworz_plik.ustaw_plik(wynik.sciezka)
         self._sha256.setText(f"SHA-256: {wynik.sha256}")
         self._wydruk.setPlainText(polecenia.wydruk_kontrolny_xml_pit36l(wynik))

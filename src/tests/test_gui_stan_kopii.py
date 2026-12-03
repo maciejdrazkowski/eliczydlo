@@ -9,7 +9,7 @@ pytestmark = pytest.mark.gui
 
 from datetime import UTC, datetime, timedelta
 
-from eliczydlo.gui.stan_kopii import StanKopii, napis_pigulki, opis_wieku
+from eliczydlo.gui.stan_kopii import StanKopii, napis_pigulki, opis_wieku, opis_zrodla
 
 TERAZ = datetime(2027, 3, 10, 12, 0, tzinfo=UTC)
 
@@ -38,6 +38,26 @@ def test_pigulka_swieza_nie_prosi_o_odswiezenie():
 def test_pigulka_uwaga_i_odswiezanie_mowia_co_sie_dzieje(stan, rodzaj, fragment):
     wynik_rodzaj, napis = napis_pigulki(stan, TERAZ, UTC)
     assert wynik_rodzaj == rodzaj and fragment in napis
+
+
+@pytest.mark.parametrize(
+    ("stan", "opis"),
+    [
+        (StanKopii(pobrano=TERAZ - timedelta(minutes=2)), "kopia ksiąg z serwera z 11:58"),
+        (
+            StanKopii(pobrano=TERAZ - timedelta(minutes=2), bez_polaczenia=True),
+            "kopia ksiąg z serwera z 11:58, bez połączenia, tylko do odczytu",
+        ),
+        (
+            StanKopii(pobrano=TERAZ - timedelta(minutes=2), nieaktualna=True),
+            "kopia ksiąg z serwera z 11:58, mogła się zestarzeć",
+        ),
+        (StanKopii(pobrano=TERAZ - timedelta(days=2)), "kopia ksiąg z serwera z 08.03 12:00"),
+        (StanKopii(pobrano=TERAZ, odswiezanie=True), "kopia ksiąg z serwera, właśnie odświeżana"),
+    ],
+)
+def test_opis_zrodla_mowi_o_kopii_z_serwera_i_jej_godzinie(stan, opis):
+    assert opis_zrodla(stan, TERAZ, UTC) == opis
 
 
 def test_pasek_kopii_pokazuje_stan_i_zglasza_klik_odswiez(qtbot):

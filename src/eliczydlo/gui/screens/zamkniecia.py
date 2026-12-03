@@ -70,7 +70,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import NieprawidlowaKwotaError, formatuj_kwote, parsuj_kwote
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import OknoPotwierdzenia, PowlokaEkranu, pokaz_blad_domenowy
-from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera
+from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
 from eliczydlo.gui.polecenia import GotowoscRoku
 from eliczydlo.gui.powloka import (
     STAN_INFORMACJA,
@@ -895,7 +895,7 @@ class EkranZamkniecia(QWidget):
         QMessageBox.information(
             self,
             "Miesiąc zamknięty",
-            "Zamknięcie zapisane. Wyeksportowano: " + ", ".join(str(p) for p in sciezki),
+            "Zamknięcie zapisane. Wyeksportowano: " + self._opis_plikow(sciezki),
         )
 
     def _pokaz_wynik_zamkniecia_roku(self, wynik: WynikZamknieciaRokuIEksportu) -> None:
@@ -910,7 +910,7 @@ class EkranZamkniecia(QWidget):
             self,
             "Remanent zapisany",
             "Remanent początkowy zapisany jako pozycja nr 1 księgi. "
-            "Wyeksportowano: " + ", ".join(str(p) for p in wynik.eksport),
+            "Wyeksportowano: " + self._opis_plikow(wynik.eksport),
         )
 
     def _pokaz_wynik_remanentu_koncowego(self, wynik: WynikRemanentuKoncowego) -> None:
@@ -918,9 +918,11 @@ class EkranZamkniecia(QWidget):
         QMessageBox.information(
             self,
             "Remanent zapisany",
-            "Remanent końcowy zapisany. Wyeksportowano: "
-            + ", ".join(str(p) for p in wynik.eksport),
+            "Remanent końcowy zapisany. Wyeksportowano: " + self._opis_plikow(wynik.eksport),
         )
+
+    def _opis_plikow(self, sciezki: list[Path]) -> str:
+        return ", ".join(opis_pliku(p, tryb_zdalny=self._watek.tryb_zdalny) for p in sciezki)
 
     def _pokaz_miesiace(self, miesiace: list[str]) -> None:
         self._ustaw_zajety(False)

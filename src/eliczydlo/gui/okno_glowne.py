@@ -32,7 +32,7 @@ from eliczydlo.gui.dialogi import pokaz_blad_domenowy
 from eliczydlo.gui.logowanie import znajdz_katalog_logow
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki
 from eliczydlo.gui.pasek_srodowiska import PasekSrodowiska, tytul_okna
-from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera
+from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
 from eliczydlo.gui.powloka import (
     NaglowekAplikacji,
     NawigacjaBoczna,
@@ -859,6 +859,8 @@ class OknoGlowne(QMainWindow):
         if isinstance(self._watek, WatekZdalny):
             self._pasek_kopii.ustaw_stan(self._watek.aktualny_stan_kopii)
             self._watek.stan_kopii.connect(self._pasek_kopii.ustaw_stan)
+            self._ekran_pulpit.ustaw_stan_kopii(self._watek.aktualny_stan_kopii)
+            self._watek.stan_kopii.connect(self._ekran_pulpit.ustaw_stan_kopii)
             self._watek.kopia_odswiezona.connect(self._odswiez_dane)
             self._pasek_kopii.odswiez_zadano.connect(self._watek.odswiez_kopie)
         router = self._watek.router_bledow
@@ -1075,7 +1077,11 @@ class OknoGlowne(QMainWindow):
         elif id_polecenia == _POL_EKSPORT:
             if self._panel_eksportu_ksiegi is not None:
                 self._panel_eksportu_ksiegi.ustaw_pliki([str(wynik)])
-            QMessageBox.information(self, "Eksport zakończony", f"Zapisano: {wynik}")
+            QMessageBox.information(
+                self,
+                "Eksport zakończony",
+                f"Zapisano: {opis_pliku(str(wynik), tryb_zdalny=self._watek.tryb_zdalny)}",
+            )
             self._naglowek.status.gotowe("Eksport zakończony.")
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:

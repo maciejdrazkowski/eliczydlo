@@ -25,9 +25,26 @@ from eliczydlo.gui.dialogi import pokaz_blad_domenowy
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import WatekZdalny
 
-__all__ = ["PanelPlikowSerwera", "PobieraczPlikow", "PrzyciskPlikuSerwera", "otworz_plik_lokalny"]
+__all__ = [
+    "PanelPlikowSerwera",
+    "PobieraczPlikow",
+    "PrzyciskPlikuSerwera",
+    "opis_pliku",
+    "otworz_plik_lokalny",
+]
 
 _LICZNIK = itertools.count(1)
+
+
+def opis_pliku(sciezka: str | Path, *, tryb_zdalny: bool) -> str:
+    """Plik wyniku w komunikacie ekranu. Na lokalnej bazie pełna ścieżka:
+    plik leży na tym komputerze i tam go użytkownik szuka. W trybie zdalnym
+    nazwa pliku z dopiskiem „na serwerze”: ścieżka serwera nic na laptopie
+    nie mówi, a plik pobiera przycisk obok komunikatu (`PanelPlikowSerwera`,
+    `PrzyciskPlikuSerwera`)."""
+    if not tryb_zdalny:
+        return str(sciezka)
+    return f"{Path(str(sciezka)).name} (na serwerze)"
 
 
 def otworz_plik_lokalny(rodzic: QWidget | None, sciezka: Path, *, nazwa_rodzaju: str) -> bool:
@@ -120,7 +137,8 @@ class PanelPlikowSerwera(QWidget):
     pobiera go do katalogu podręcznego i otwiera programem systemu. Widoczny
     tylko w trybie zdalnym i tylko po `ustaw_pliki`; na lokalnej bazie pliki
     leżą na tym komputerze, komunikat ekranu podaje ich ścieżki, a panel się
-    nie pojawia."""
+    nie pojawia. W trybie zdalnym komunikat podaje samą nazwę pliku z
+    dopiskiem „na serwerze” (`opis_pliku`)."""
 
     def __init__(self, watek: WatekBazy, rodzic: QWidget, *, nazwa_rodzaju: str) -> None:
         super().__init__(rodzic)

@@ -230,6 +230,13 @@ class UdawaneLacze:
             except OdmowaSerweraError:
                 raise
             except Exception as blad:
+                if nierozstrzygnij == "wykonane":
+                    # Serwer skończył polecenie odmową domenową (np. KSeF odrzucił fakturę),
+                    # a odpowiedź zginęła po drodze.
+                    self.wykonane_polecenia.add(command_id)
+                    raise WynikNierozstrzygniety(
+                        "Zerwane łącze po wysłaniu zapisu.", command_id=command_id, podmiot=podmiot, nazwa=nazwa
+                    ) from None
                 raise kodek.odkoduj_wyjatek(kodek.zakoduj_wyjatek(blad)) from None
         finally:
             conn.close()

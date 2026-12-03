@@ -1,0 +1,291 @@
+"""Okno w trybie zdalnym jako całość: stopka pulpitu mówi o kopii z serwera,
+a start bez sieci daje jeden komunikat (pasek kopii) zamiast okna błędu z
+każdego ekranu, który czyta dane serwera.
+
+Serwerem jest baza testu za udawanym łączem (`tests/udawane_lacze_zdalne.py`),
+okno to prawdziwe `OknoGlowne` na `WatekZdalnyTestowy`. Tryb lokalny ekranu
+sprawdza ten sam widżet bez stanu kopii."""
+
+from __future__ import annotations
+
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
+pytestmark = pytest.mark.gui
+
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.gui.okno_glowne import OknoGlowne
+from eliczydlo.gui.screens.pulpit import EkranPulpit
+from eliczydlo.gui.stan_aplikacji import StanAplikacji
+from eliczydlo.gui.stan_kopii import StanKopii
+from eliczydlo.klienci.zdalny_klient import OdmowaSerweraError
+from eliczydlo.kpir.stan import StanKsiegi
+from eliczydlo.uslugi.pulpit import DanePulpitu
+from tests.conftest import NIP_TESTOWY
+from tests.udawane_lacze_zdalne import WatekZdalnyTestowy
+
+ROK = 2026
+
+
+def _cfg(tmp_path: Path) -> Konfiguracja:
+    dane = {
+        "baza": {"migracja_przy_starcie": True},
+        "harmonogram": {"system": "schtasks"},
+        "firma": {"nazwa": "Testowa Firma", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
+        "podatnik": {"imie": "Jan", "nazwisko": "Testowy"},
+        "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 13)},
+        "sciezki": {"eksport": "eksport", "biezace": "biezace", "baza_danych": "test.db"},
+        "ksef": {"srodowisko_domyslne": "test"},
+        "podatki": {},
+        "jpk": {},
+        "backup": {"zrzuty_katalog_lokalny": "dane/backup"},
+    }
+    return Konfiguracja(katalog_glowny=tmp_path, dane_surowe=dane)
+
+
+class Serwer:
+    """Baza testu jako serwer; każdy `uruchom` to nowy start okna na tej
+    samej kopii, jak kolejne uruchomienia programu na laptopie."""
+
+    def __init__(self, qtbot: Any, tmp_path: Path) -> None:
+        self.qtbot = qtbot
+        self.cfg = _cfg(tmp_path)
+        self.sciezka_bazy = tmp_path / "test.db"
+        conn = db.polacz(self.sciezka_bazy)
+        db.migruj(conn)
+        conn.close()
+        self.watki: list[WatekZdalnyTestowy] = []
+
+    def uruchom(self, *, rozlaczone: bool = False) -> WatekZdalnyTestowy:
+        watek = WatekZdalnyTestowy(self.cfg, self.sciezka_bazy)
+        watek.lacze.rozlaczone = rozlaczone
+        self.watki.append(watek)
+        with self.qtbot.waitSignal(watek.gotowy, timeout=60000):
+            watek.start()
+        return watek
+
+    def okno(self, watek: WatekZdalnyTestowy) -> OknoGlowne:
+        stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+        okno = OknoGlowne(watek.cfg_okna, watek, stan)
+        self.qtbot.addWidget(okno)
+        return okno
+
+    def zatrzymaj(self, watek: WatekZdalnyTestowy) -> None:
+        watek.zatrzymaj()
+        watek.wait(30000)
+        self.watki.remove(watek)
+
+
+@pytest.fixture
+def serwer(qtbot, tmp_path):
+    s = Serwer(qtbot, tmp_path)
+    yield s
+    for watek in list(s.watki):
+        s.zatrzymaj(watek)
+
+
+def _dane_pulpitu() -> DanePulpitu:
+    return DanePulpitu(
+        rok=ROK,
+        stan=StanKsiegi(rok=ROK, remanent_istnieje=True, miesiace=()),
+        terminy=(),
+        miesiace_bez_wpisow=(),
+        blokady=(),
+        automat_pobierania=None,
+        rodzaj_ksiegi="kpir",
+    )
+
+
+def _godzina(chwila: datetime) -> str:
+    return chwila.astimezone().strftime("%H:%M")
+
+
+# --- stopka pulpitu ----------------------------------------------------------
+
+
+def test_stopka_pulpitu_na_lokalnej_bazie_mowi_o_lokalnej_bazie(qtbot):
+    ekran = EkranPulpit()
+    qtbot.addWidget(ekran)
+    assert ekran._etykieta_zrodla.text() == "Źródło: lokalna baza programu. Ładowanie…"
+    ekran.pokaz_dane(_dane_pulpitu())
+    assert ekran._etykieta_zrodla.text() == (
+        "Źródło: lokalna baza programu, rok 2026. Bez odpytywania KSeF, e-US ani białej listy."
+    )
+
+
+def test_stopka_pulpitu_z_kopia_serwera_idzie_za_stanem_kopii(qtbot):
+    ekran = EkranPulpit()
+    qtbot.addWidget(ekran)
+    pobrano = datetime.now(UTC) - timedelta(minutes=3)
+    ekran.ustaw_stan_kopii(StanKopii(pobrano=pobrano))
+    assert ekran._etykieta_zrodla.text() == f"Źródło: kopia ksiąg z serwera z {_godzina(pobrano)}. Ładowanie…"
+    ekran.pokaz_dane(_dane_pulpitu())
+    assert ekran._etykieta_zrodla.text() == (
+        f"Źródło: kopia ksiąg z serwera z {_godzina(pobrano)}, rok 2026. "
+        "Bez odpytywania KSeF, e-US ani białej listy."
+    )
+    # Zmiana stanu kopii bez nowych danych pulpitu też zmienia stopkę.
+    ekran.ustaw_stan_kopii(StanKopii(pobrano=pobrano, bez_polaczenia=True))
+    assert ", bez połączenia, tylko do odczytu, rok 2026." in ekran._etykieta_zrodla.text()
+    assert "lokalna baza" not in ekran._etykieta_zrodla.text()
+
+
+def test_stopka_pulpitu_po_bledzie_nie_jest_nadpisywana_stanem_kopii(qtbot):
+    ekran = EkranPulpit()
+    qtbot.addWidget(ekran)
+    ekran.pokaz_dane(_dane_pulpitu())
+    ekran.pokaz_blad(RuntimeError("odczyt padł"))
+    ekran.ustaw_stan_kopii(StanKopii(pobrano=datetime.now(UTC)))
+    assert ekran._etykieta_zrodla.text() == "Nie udało się wczytać danych (RuntimeError)."
+    ekran.pokaz_dane(_dane_pulpitu())
+    assert ekran._etykieta_zrodla.text().startswith("Źródło: kopia ksiąg z serwera z ")
+    # Po nowych danych stopka znowu idzie za stanem kopii.
+    ekran.ustaw_stan_kopii(StanKopii(pobrano=datetime.now(UTC), bez_polaczenia=True))
+    assert ", bez połączenia, tylko do odczytu, rok 2026." in ekran._etykieta_zrodla.text()
+
+
+def test_okno_zdalne_pokazuje_w_stopce_pulpitu_kopie_z_serwera_jak_pasek(serwer: Serwer):
+    watek = serwer.uruchom()
+    okno = serwer.okno(watek)
+    etykieta = okno._ekran_pulpit._etykieta_zrodla
+    serwer.qtbot.waitUntil(lambda: "rok 2026" in etykieta.text(), timeout=60000)
+    pobrano = watek.aktualny_stan_kopii.pobrano
+    assert pobrano is not None
+    assert etykieta.text().startswith(f"Źródło: kopia ksiąg z serwera z {_godzina(pobrano)}, rok 2026.")
+    assert f"Kopia z {_godzina(pobrano)}" in okno._pasek_kopii.tekst()
+    # Zerwane połączenie przy „Odśwież kopię”: pasek i stopka mówią to samo.
+    watek.lacze.rozlaczone = True
+    okno._pasek_kopii.przycisk_odswiez.click()
+    serwer.qtbot.waitUntil(lambda: "Bez połączenia" in okno._pasek_kopii.tekst(), timeout=60000)
+    assert ", bez połączenia, tylko do odczytu, rok 2026." in etykieta.text()
+
+
+def test_okno_zdalne_bez_sieci_mowi_w_stopce_o_trybie_tylko_do_odczytu(serwer: Serwer):
+    serwer.zatrzymaj(serwer.uruchom())
+    watek = serwer.uruchom(rozlaczone=True)
+    okno = serwer.okno(watek)
+    etykieta = okno._ekran_pulpit._etykieta_zrodla
+    serwer.qtbot.waitUntil(lambda: "rok 2026" in etykieta.text(), timeout=60000)
+    assert ", bez połączenia, tylko do odczytu, rok 2026." in etykieta.text()
+    assert "Bez połączenia, tylko do odczytu" in okno._pasek_kopii.tekst()
+
+
+# --- start bez sieci -----------------------------------------------------------
+
+
+def _ekrany_serwera(okno: OknoGlowne) -> tuple[Any, ...]:
+    """Ekrany odświeżane przy starcie okna, które czytają dane serwera."""
+    return (okno._ekran_centrum_podmioty, okno._ekran_centrum_ustawienia_firmy, okno._ekran_centrum_backup)
+
+
+def _licz_proby_lacza(watek: WatekZdalnyTestowy) -> list[str]:
+    """Nazwy poleceń, z którymi okno próbowało połączyć się z serwerem."""
+    proby: list[str] = []
+    wykonaj = watek.lacze.wykonaj
+
+    def _licz(podmiot: str, nazwa: str, *args: Any, **kwargs: Any) -> Any:
+        proby.append(nazwa)
+        return wykonaj(podmiot, nazwa, *args, **kwargs)
+
+    watek.lacze.wykonaj = _licz  # type: ignore[method-assign]
+    return proby
+
+
+def _czekaj_na_dane_startowe(serwer: Serwer, okno: OknoGlowne) -> None:
+    """Wszystkie trzy odczyty serwera ze startu okna wróciły (test zmienia
+    łącze dopiero po nich, żeby żaden nie trafił na zmienione łącze)."""
+    serwer.qtbot.waitUntil(
+        lambda: okno._ekran_centrum_podmioty._tabela.rowCount() == 1
+        and okno._ekran_centrum_ustawienia_firmy._dane_biezace is not None
+        and okno._ekran_centrum_backup._stan_biezacy is not None,
+        timeout=60000,
+    )
+
+
+def test_start_bez_sieci_nie_pokazuje_okien_bledu_a_ekrany_serwera_mowia_ze_wymagaja_polaczenia(
+    serwer: Serwer, zapadka_okien_bledu
+):
+    serwer.zatrzymaj(serwer.uruchom())
+    watek = serwer.uruchom(rozlaczone=True)
+    proby = _licz_proby_lacza(watek)
+    okno = serwer.okno(watek)
+    serwer.qtbot.waitUntil(
+        lambda: all(not e._banner_polaczenia.isHidden() for e in _ekrany_serwera(okno)), timeout=60000
+    )
+    serwer.qtbot.waitUntil(lambda: "rok 2026" in okno._ekran_pulpit._etykieta_zrodla.text(), timeout=60000)
+    # Jeden komunikat o braku połączenia: pasek kopii; żadnego okna błędu.
+    assert list(zapadka_okien_bledu) == [] and zapadka_okien_bledu.statyczne == []
+    assert "Bez połączenia, tylko do odczytu" in okno._pasek_kopii.tekst()
+    for ekran in _ekrany_serwera(okno):
+        assert ekran._banner_polaczenia._tytul.text() == "Wymaga połączenia z serwerem"
+        assert "Odśwież kopię" in ekran._banner_polaczenia.tresc()
+    # Okno wie, że serwera nie ma: ekrany nie łączą się z nim osobno.
+    assert proby == []
+
+    # Diagnostyka (wczytywana na żądanie) też pokazuje stan, nie okno błędu.
+    diagnostyka = okno._ekran_centrum_diagnostyka
+    assert diagnostyka._banner_polaczenia.isHidden()
+    diagnostyka.odswiez()
+    serwer.qtbot.waitUntil(lambda: not diagnostyka._banner_polaczenia.isHidden(), timeout=60000)
+    assert list(zapadka_okien_bledu) == [] and proby == []
+
+    # Zapis kliknięty bez połączenia nadal kończy się oknem błędu (czynność użytkownika).
+    okno._ekran_centrum_backup._przycisk_kopia.click()
+    serwer.qtbot.waitUntil(lambda: len(zapadka_okien_bledu) == 1, timeout=60000)
+    assert zapadka_okien_bledu[0].tytul == "TrybTylkoDoOdczytuError"
+
+
+def test_po_odzyskaniu_polaczenia_odswiez_kopie_zdejmuje_stan_bez_polaczenia(serwer: Serwer, zapadka_okien_bledu):
+    serwer.zatrzymaj(serwer.uruchom())
+    watek = serwer.uruchom(rozlaczone=True)
+    okno = serwer.okno(watek)
+    serwer.qtbot.waitUntil(
+        lambda: all(not e._banner_polaczenia.isHidden() for e in _ekrany_serwera(okno)), timeout=60000
+    )
+    watek.lacze.rozlaczone = False
+    okno._pasek_kopii.przycisk_odswiez.click()
+    serwer.qtbot.waitUntil(
+        lambda: all(e._banner_polaczenia.isHidden() for e in _ekrany_serwera(okno)), timeout=60000
+    )
+    assert okno._ekran_centrum_podmioty._tabela.rowCount() == 1
+    assert okno._ekran_centrum_ustawienia_firmy._pola["firma.nip"].text() == NIP_TESTOWY
+    assert list(zapadka_okien_bledu) == []
+
+
+def test_zerwanie_polaczenia_w_trakcie_pracy_daje_stan_ekranu_a_nie_okno_bledu(serwer: Serwer, zapadka_okien_bledu):
+    watek = serwer.uruchom()
+    okno = serwer.okno(watek)
+    podmioty = okno._ekran_centrum_podmioty
+    _czekaj_na_dane_startowe(serwer, okno)
+    assert podmioty._banner_polaczenia.isHidden()
+    watek.lacze.rozlaczone = True
+    proby = _licz_proby_lacza(watek)
+    podmioty._przycisk_odswiez.click()
+    serwer.qtbot.waitUntil(lambda: not podmioty._banner_polaczenia.isHidden(), timeout=60000)
+    # Pierwszy odczyt po zerwaniu próbuje połączenia; od niego okno wie, że serwera nie ma.
+    assert proby == ["pobierz_opis_srodowiska"]
+    serwer.qtbot.waitUntil(lambda: "Bez połączenia" in okno._pasek_kopii.tekst(), timeout=60000)
+    assert list(zapadka_okien_bledu) == []
+
+
+def test_inna_odmowa_odczytu_serwera_zostaje_oknem_bledu(serwer: Serwer, zapadka_okien_bledu):
+    """Stan „wymaga połączenia” jest tylko dla braku połączenia; odmowa
+    serwera z innego powodu idzie oknem błędu jak dotąd."""
+    watek = serwer.uruchom()
+    okno = serwer.okno(watek)
+    podmioty = okno._ekran_centrum_podmioty
+    _czekaj_na_dane_startowe(serwer, okno)
+
+    def _odmowa(podmiot: str, nazwa: str, *args: Any, **kwargs: Any) -> Any:
+        raise OdmowaSerweraError("odmowa_testowa", "Serwer odmówił odczytu w teście.")
+
+    watek.lacze.wykonaj = _odmowa  # type: ignore[method-assign]
+    podmioty._przycisk_odswiez.click()
+    serwer.qtbot.waitUntil(lambda: len(zapadka_okien_bledu) == 1, timeout=60000)
+    assert zapadka_okien_bledu[0].tytul == "OdmowaSerweraError"
+    assert podmioty._banner_polaczenia.isHidden()

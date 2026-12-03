@@ -90,6 +90,8 @@ WYJATKI_OKNA = {
     "eliczydlo.gui.przelaczanie.PrzelaczenieError",
     # Powstaje w kliencie przy zerwanym po wysyłce połączeniu, serwer go nie zwraca.
     "eliczydlo.klienci.zdalny_klient.WynikNierozstrzygniety",
+    # Powstaje w kliencie (albo w wątku okna), gdy serwera nie da się osiągnąć; serwer go nie zwraca.
+    "eliczydlo.klienci.zdalny_klient.PolaczenieZdalneError",
 }
 
 

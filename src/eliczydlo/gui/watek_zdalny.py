@@ -541,6 +541,15 @@ class WatekZdalny(WatekBazy):
                 f"na podmiocie {self._podmiot}. Nic nie zostało wysłane."
             )
         if rodzaj == "odczyt_serwera":
+            if self._stan_kopii.bez_polaczenia:
+                # Okno już wie, że serwera nie ma (pasek kopii to mówi): każdy
+                # ekran z danymi serwera nie próbuje łączyć się osobno, tylko
+                # dostaje ten sam typ co przy zerwanym łączu i pokazuje stan.
+                raise PolaczenieZdalneError(
+                    "Okno nie ma połączenia z serwerem i pracuje tylko do odczytu na zapisanej kopii, a te "
+                    "dane są tylko na serwerze. Nic nie zostało wysłane.\nCO ZROBIĆ: przywróć połączenie i "
+                    "użyj „Odśwież kopię”."
+                )
             return self._wykonaj_na_serwerze(wywolanie, zadanie, wersja_kopii=None)
         return self._zapisz(wywolanie, zadanie)
 

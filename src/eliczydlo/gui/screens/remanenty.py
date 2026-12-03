@@ -139,7 +139,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
-from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera
+from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
 from eliczydlo.gui.powloka import (
     STAN_INFORMACJA,
     NakladkaZajetosci,
@@ -520,9 +520,8 @@ class EkranRemanenty(QWidget):
                 )
             else:
                 self._panel_eksportu.ustaw_pliki([str(wynik)])
-                QMessageBox.information(
-                    self, "Eksport zapisany", f"Zapisano plik: {wynik}"
-                )
+                plik = opis_pliku(str(wynik), tryb_zdalny=self._watek.tryb_zdalny)
+                QMessageBox.information(self, "Eksport zapisany", f"Zapisano plik: {plik}")
         elif id_polecenia == _POL_ZAPISZ_POCZATKOWY:
             self._ustaw_zajety(False)
             QMessageBox.information(

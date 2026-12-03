@@ -101,7 +101,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia, powloka
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
-from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera
+from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.uslugi.ksef import WynikRozstrzygnieciaProby
@@ -447,14 +447,14 @@ class PrzerwaneWysylkiDialog(QDialog):
             self._pokaz_wynik_zapisu_recznego(wynik)  # type: ignore[arg-type]
             self._odswiez()
 
-    @staticmethod
-    def _akapit_o_wizualizacji(wynik: WynikRozstrzygnieciaProby) -> str:
+    def _akapit_o_wizualizacji(self, wynik: WynikRozstrzygnieciaProby) -> str:
         """Odmowa odświeżenia PDF-u musi być widoczna. Jej skutkiem jest
         wizualizacja, która nadal twierdzi, że faktura nie ma numeru KSeF —
         a to ten plik idzie do kontrahenta."""
         w = wynik.wizualizacja
         if w.zapisano:
-            return f"\n\nPDF odświeżony numerem KSeF:\n{w.sciezka}"
+            pdf = opis_pliku(w.sciezka, tryb_zdalny=self._watek.tryb_zdalny) if w.sciezka else w.sciezka
+            return f"\n\nPDF odświeżony numerem KSeF:\n{pdf}"
         if w.powod_odmowy:
             return f"\n\nUWAGA — PDF NIE ZOSTAŁ ODŚWIEŻONY:\n{w.powod_odmowy}"
         return ""

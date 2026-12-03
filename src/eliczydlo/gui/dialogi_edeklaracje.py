@@ -37,6 +37,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from eliczydlo.gui.pliki_zdalne import opis_pliku
+
 if TYPE_CHECKING:
     from eliczydlo.uslugi.edeklaracje import WynikWyslania
 
@@ -49,14 +51,16 @@ NIE_JEST_ZLOZENIEM = (
 )
 
 
-def opis_wyniku(wynik: WynikWyslania) -> str:
+def opis_wyniku(wynik: WynikWyslania, *, tryb_zdalny: bool) -> str:
     """Wynik bramki zdaniami: UPO, odrzucenie z kodem i opisem albo numer
-    referencyjny dokumentu w toku. Same pola wyniku, bez liczenia."""
+    referencyjny dokumentu w toku. Same pola wyniku, bez liczenia. UPO
+    przez `opis_pliku`: w trybie zdalnym nazwa pliku „na serwerze”."""
     kod = f"{wynik.status} — {wynik.status_opis}"
     if wynik.przyjete:
+        upo = opis_pliku(wynik.sciezka_upo, tryb_zdalny=tryb_zdalny) if wynik.sciezka_upo else None
         tresc = (
             f"Bramka testowa przyjęła dokument (numer referencyjny {wynik.ref_id}).\n"
-            f"UPO testowe zapisane: {wynik.sciezka_upo}"
+            f"UPO testowe zapisane: {upo}"
         )
     elif wynik.odrzucone:
         tresc = f"Bramka testowa ODRZUCIŁA dokument: kod {kod}.\nNumer referencyjny: {wynik.ref_id}."

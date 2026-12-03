@@ -53,6 +53,7 @@ from PySide6.QtWidgets import (
 
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia, styl
+from eliczydlo.gui.bez_polaczenia import BannerBezPolaczenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.powloka import (
     EtykietaElidowana,
@@ -154,6 +155,11 @@ class EkranCentrumPodmioty(QWidget):
         # długo jak ekran), wzorzec `bank.py::NakladkaZajetosci`.
         self._zaslona = NakladkaZajetosci(self)
 
+        # Tryb zdalny bez połączenia: opis środowiska jest tylko na serwerze.
+        self._banner_polaczenia = BannerBezPolaczenia(
+            "Przywróć połączenie i użyj „Odśwież kopię” na pasku nad ekranem; ten ekran wczyta się wtedy sam."
+        )
+
         self._tabela = QTableWidget(0, len(_NAGLOWKI))
         self._tabela.setHorizontalHeaderLabels(_NAGLOWKI)
         zastosuj_wyglad_tabeli(self._tabela)
@@ -227,6 +233,7 @@ class EkranCentrumPodmioty(QWidget):
         uklad = QVBoxLayout(self)
         uklad.setSpacing(styl.ODSTEP_L)
         uklad.addWidget(self._naglowek)
+        uklad.addWidget(self._banner_polaczenia)
         uklad.addLayout(wiersz_glowny)
         uklad.addStretch()
 
@@ -282,6 +289,7 @@ class EkranCentrumPodmioty(QWidget):
         self._etykieta_liczba.setText("Podmiotów w tej bazie: —")
         self._panel_sciezka.setText("")
         self._panel_zalegle.setText("")
+        self._banner_polaczenia.hide()
         self._ustaw_zajety(False)
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
@@ -291,6 +299,7 @@ class EkranCentrumPodmioty(QWidget):
             return
         if id_polecenia == _POL_OPIS:
             self._ustaw_zajety(False)
+            self._banner_polaczenia.hide()
             self._pokaz_opis(wynik)  # type: ignore[arg-type]
 
     def _pokaz_opis(self, opis: OpisSrodowiska) -> None:
@@ -326,4 +335,6 @@ class EkranCentrumPodmioty(QWidget):
         if not self._kontekst.przyjmij(id_polecenia):
             return
         self._ustaw_zajety(False)
+        if self._banner_polaczenia.pokaz_gdy_brak_polaczenia(wyjatek):
+            return
         pokaz_blad_domenowy(self, wyjatek)
