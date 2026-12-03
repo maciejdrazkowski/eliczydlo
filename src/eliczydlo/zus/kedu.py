@@ -1,8 +1,11 @@
 """Plik KEDU 5.7 z jedną deklaracją ZUS DRA miesięczną.
 
 Zakres: płatnik to ubezpieczony opłacający składki wyłącznie za siebie,
-kod tytułu ubezpieczenia 05 10 (zbieg tytułów, README punkt 3), czyli
-deklaracja ma tylko składkę zdrowotną, a składki społeczne są zerowe.
+kod tytułu ubezpieczenia 05 10 (zbieg tytułów, README, sekcja „Co robi”),
+czyli deklaracja ma tylko składkę zdrowotną, a składki społeczne są
+zerowe. Inny kod tytułu zatrzymuje już warstwa usług (`podatki.ubezpieczenie
+.wymagaj_zbiegu_tytulow`); sprawdzenie kodu w `buduj_xml` zostaje jako
+obrona samego generatora.
 Kwoty składki pochodzą wyłącznie z `podatki.deklaracja
 .skladka_za_miesiac_wg_profilu` (składa je warstwa usług, `uslugi.zus`);
 ten moduł niczego nie liczy poza sumami kontrolnymi formularza.

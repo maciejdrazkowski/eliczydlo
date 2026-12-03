@@ -1931,7 +1931,7 @@ def _polecenie_podatki_profil_historia(args: argparse.Namespace) -> int:
 
 
 def _polecenie_podatki_zaliczka(args: argparse.Namespace) -> int:
-    from eliczydlo.podatki import deklaracja, rejestr_regul, stawki
+    from eliczydlo.podatki import deklaracja
 
     cfg, conn = _otworz_baze(args)
     miesiac_startowy = cfg.data_rozpoczecia.strftime("%Y-%m")
@@ -1943,7 +1943,10 @@ def _polecenie_podatki_zaliczka(args: argparse.Namespace) -> int:
             miesiac_docelowy=args.miesiac,
             nip_firmy=cfg.firma_nip,
         )
-    except (rejestr_regul.BrakRegulyError, stawki.BrakStawekDlaRokuError) as e:
+    except (ValueError, RuntimeError) as e:
+        # Odmowy domeny: brak reguł albo stawek, forma bez wydruku, brak
+        # zbiegu tytułów do ubezpieczeń (`podatki.ubezpieczenie
+        # .wymagaj_zbiegu_tytulow`). Ten sam tekst co w oknie i na stronie.
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
@@ -4186,7 +4189,7 @@ def _polecenie_podatki_danina(args: argparse.Namespace) -> int:
 def _polecenie_podatki_skladka_roczna(args: argparse.Namespace) -> int:
     from datetime import date as _date
 
-    from eliczydlo.podatki import rejestr_regul, skladka_roczna, stawki
+    from eliczydlo.podatki import skladka_roczna
 
     cfg, conn = _otworz_baze(args)
     rok_skladkowy = args.rok_skladkowy
@@ -4204,21 +4207,22 @@ def _polecenie_podatki_skladka_roczna(args: argparse.Namespace) -> int:
             dzis=dzis,
             wlicz_zbycie_majatku=args.wlicz_zbycie_majatku,
         )
-    except (stawki.BrakStawekDlaRokuError, rejestr_regul.BrakRegulyError) as e:
-        conn.close()
-        print(f"BŁĄD: {e}")
-        return 1
     except skladka_roczna.RozliczenieNiemozliweError as e:
         # Odmowa nie kończy rozmowy: tabela składek miesięcznych jest
-        # policzalna zawsze i to ona jest tym, po co się tu przychodzi w
-        # trakcie roku. Kod wyjścia zostaje niezerowy, bo rozliczenia
-        # rocznego NIE policzono.
-        miesiace = skladka_roczna.skladki_miesieczne(
-            conn,
-            rok_skladkowy=rok_skladkowy,
-            miesiac_startowy=miesiac_startowy,
-            dzis=dzis,
-        )
+        # policzalna zawsze, gdy są reguły, stawki i zbieg tytułów, i to
+        # ona jest tym, po co się tu przychodzi w trakcie roku. Kod wyjścia
+        # zostaje niezerowy, bo rozliczenia rocznego NIE policzono.
+        try:
+            miesiace = skladka_roczna.skladki_miesieczne(
+                conn,
+                rok_skladkowy=rok_skladkowy,
+                miesiac_startowy=miesiac_startowy,
+                dzis=dzis,
+            )
+        except (ValueError, RuntimeError) as blad:
+            conn.close()
+            print(f"BŁĄD: {blad}")
+            return 1
         conn.close()
         if not miesiace:
             print(f"BŁĄD: {e}")
@@ -4228,6 +4232,12 @@ def _polecenie_podatki_skladka_roczna(args: argparse.Namespace) -> int:
                 miesiace, rok_skladkowy=rok_skladkowy, powod=str(e)
             )
         )
+        return 1
+    except (ValueError, RuntimeError) as e:
+        # Pozostałe odmowy domeny: brak stawek albo reguł, brak zbiegu
+        # tytułów do ubezpieczeń (`podatki.ubezpieczenie.wymagaj_zbiegu_tytulow`).
+        conn.close()
+        print(f"BŁĄD: {e}")
         return 1
 
     print(skladka_roczna.formatuj_wydruk(rozliczenie))

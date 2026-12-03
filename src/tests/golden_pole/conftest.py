@@ -20,7 +20,7 @@ import pytest
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE as XSD_DIR
-from tests.conftest import oznacz_podmiot
+from tests.conftest import oznacz_podmiot, zasiej_zbieg_tytulow
 from tests.golden_pole.przypadki_pola import (
     DATA_ROZPOCZECIA,
     NAZWA_FIRMY,
@@ -86,11 +86,13 @@ def cfg_pole(tmp_path: Path) -> core_config.Konfiguracja:
 
 @pytest.fixture
 def baza(tmp_path: Path) -> Generator[sqlite3.Connection, None, None]:
-    """Świeżo zmigrowana baza z zapisanym podmiotem: warstwa usług odmawia
-    pracy na bazie bez podmiotu. Księga jest pusta, jak na serwerze
-    produkcyjnym przed pierwszą fakturą."""
+    """Świeżo zmigrowana baza z zapisanym podmiotem i okresem ubezpieczenia
+    właściciela z kodem 05 10: warstwa usług odmawia pracy na bazie bez
+    podmiotu, a zaliczka i składka bez potwierdzonego zbiegu tytułów. Księga
+    jest pusta, jak na serwerze produkcyjnym przed pierwszą fakturą."""
     conn = db.polacz(tmp_path / "eliczydlo.db")
     db.migruj(conn)
     oznacz_podmiot(conn, nip=NIP_FIRMY, nazwa=NAZWA_FIRMY)
+    zasiej_zbieg_tytulow(conn)
     yield conn
     conn.close()

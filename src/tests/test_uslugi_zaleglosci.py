@@ -20,6 +20,7 @@ from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.zlozenia import model as zlozenia_model
+from tests.conftest import zasiej_zbieg_tytulow
 
 DZIS = date(2026, 10, 27)
 
@@ -41,6 +42,7 @@ def _cfg(tmp_path) -> Konfiguracja:
 def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
+    zasiej_zbieg_tytulow(polaczenie)
     yield polaczenie
     polaczenie.close()
 

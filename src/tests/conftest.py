@@ -108,6 +108,52 @@ def wstaw_rachunek_wlasny_domyslny(
     conn.commit()
 
 
+#: Fikcyjny PESEL właściciela z `zasiej_zbieg_tytulow` (urodzony 1990-01-01,
+#: jak `data_urodzenia` w konfiguracjach testowych; cyfra kontrolna poprawna).
+PESEL_ZBIEGU_TYTULOW = "90010100016"
+
+
+def zasiej_zbieg_tytulow(
+    conn, *, od: date = date(2020, 1, 1), kod_tytulu: str = "05 10 00"
+) -> int:
+    """Zapisuje właściciela i jego otwarty okres ubezpieczenia z kodem
+    05 10 od `od`; zwraca `id` okresu.
+
+    Zaliczka PIT i DRA odmawiają bez okresu ubezpieczenia obejmującego
+    liczone miesiące (`podatki.ubezpieczenie.wymagaj_zbiegu_tytulow`), więc
+    każda baza testowa licząca zaliczkę albo składkę zdrowotną potrzebuje
+    tego wiersza. Osobna funkcja zamiast fixture, z tego samego powodu co
+    `oznacz_podmiot`: duża część testów buduje bazę w miejscu."""
+    from eliczydlo.podatki import ubezpieczenie
+
+    uid = ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel=PESEL_ZBIEGU_TYTULOW, rola="wlasciciel"
+    )
+    return ubezpieczenie.zapisz_okres(
+        conn,
+        ubezpieczony_id=uid,
+        kod_tytulu=kod_tytulu,
+        obowiazuje_od=od,
+        obowiazuje_do=None,
+        podstawa_zdrowotnej="dochod",
+        zakres_skladek=("zdrowotne",),
+    )
+
+
+def zasiej_zbieg_tytulow_w_pliku(sciezka_bazy) -> None:
+    """`zasiej_zbieg_tytulow` dla testu CLI, który dostaje sam plik bazy:
+    zakłada schemat, zapisuje okres i zamyka połączenie."""
+    from eliczydlo.core import db
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        db.migruj(conn)
+        zasiej_zbieg_tytulow(conn)
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def kontekst_testowy(reason: str = "test", nip: str = NIP_TESTOWY):
     """Koperta kontekstu do wywołań warstwy usług w testach."""
     from eliczydlo.core.kontekst import Kontekst

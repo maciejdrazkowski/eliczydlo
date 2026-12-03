@@ -54,7 +54,7 @@ from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.podatki import wplaty
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, zasiej_zbieg_tytulow
 
 _START = date(2026, 1, 1)
 _KONIEC = date(2026, 12, 31)
@@ -137,6 +137,7 @@ def jdg(tmp_path: Path):
     )
     cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
     conn = db.polacz(wynik.sciezka_bazy)
+    zasiej_zbieg_tytulow(conn)
     yield Spolka(cfg, conn, wynik.plik_config, wynik.sciezka_bazy)
     conn.close()
 

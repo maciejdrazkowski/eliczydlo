@@ -18,8 +18,16 @@ import pytest
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki.pit36l_xml import ZeznanieNieobslugiwaneError, ZeznanieNiezgodneZSchematemError
 from eliczydlo.web.podsumowania_zadan import NIE_JEST_ZLOZENIEM
+from tests.conftest import zasiej_zbieg_tytulow
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_miesiaca import TOKEN, kontekst, tekst_strony, uruchom_cli, wiersze, zasiej_przychod
+
+
+@pytest.fixture(autouse=True)
+def _zbieg_tytulow(baza_ksiegowa):
+    """Zaliczka i składka liczą się tylko przy zbiegu tytułów (kod 05 10)."""
+    zasiej_zbieg_tytulow(baza_ksiegowa)
+
 
 ADRES = "ul. Testowa 1, 00-001 Testowo"
 

@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.__main__ import main
-from tests.conftest import NIP_TESTOWY
+from tests.conftest import NIP_TESTOWY, zasiej_zbieg_tytulow_w_pliku
 
 
 @pytest.fixture
@@ -110,6 +110,7 @@ def test_profil_ubezpieczonego_bez_peselu_odmawia(repo, monkeypatch):
 
 
 def test_wydruk_skladki_zapisuje_plik(repo):
+    zasiej_zbieg_tytulow_w_pliku(repo / "dane" / "k.db")
     assert _uruchom(repo, "podatki", "wydruk-skladki", "--miesiac", "2026-03") == 0
     pliki = list((repo / "biezace").rglob("*-skladka-zdrowotna-podglad.md"))
     assert len(pliki) == 1

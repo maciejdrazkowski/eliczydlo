@@ -269,9 +269,12 @@ def skladki_miesieczne(
 def _skladki_spoleczne_z_dzialalnosci(rok_skladkowy: int) -> Decimal:
     """Składki społeczne pomniejszające dochód dla celów zdrowotnej.
 
-    Zbieg tytułów: właściciel jest na etacie, więc z działalności opłaca
-    wyłącznie zdrowotną i ta kwota jest zerowa. Wydzielone
-    jako funkcja, żeby miejsce do zmiany było jedno, gdy zbieg się skończy.
+    Zbieg tytułów: przedsiębiorca ma umowę o pracę, więc z działalności
+    opłaca wyłącznie zdrowotną i ta kwota jest zerowa. Inny tytuł
+    ubezpieczenia kończy się odmową w `deklaracja
+    .skladka_za_miesiac_wg_profilu` (`podatki.ubezpieczenie
+    .wymagaj_zbiegu_tytulow`). Wydzielone jako funkcja, żeby miejsce do
+    zmiany było jedno, gdy program zacznie liczyć pełne składki.
 
     Czytane z modułu stawek roku, w którym rok składkowy się ZACZYNA —
     tego samego, którego używa wydruk miesięczny."""

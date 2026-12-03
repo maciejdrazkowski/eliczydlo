@@ -16,12 +16,14 @@ from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale, zamkniecie, zamkniecie_roku
 from eliczydlo.podatki import deklaracja, skladka_roczna
+from tests.conftest import zasiej_zbieg_tytulow
 
 
 @pytest.fixture
 def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
+    zasiej_zbieg_tytulow(polaczenie)
     kpir_model.zapisz_remanent_poczatkowy(
         polaczenie, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
     )

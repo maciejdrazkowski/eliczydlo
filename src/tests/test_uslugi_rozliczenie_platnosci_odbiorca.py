@@ -30,7 +30,7 @@ import pytest
 
 from eliczydlo.core import config as core_config, db
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
-from tests.conftest import NIP_TESTOWY
+from tests.conftest import NIP_TESTOWY, zasiej_zbieg_tytulow
 
 OKRES = "2026-08"
 
@@ -62,6 +62,7 @@ def _cfg_conn(tmp_path: Path, *, kod_urzedu_skarbowego: str | None) -> tuple[cor
     cfg = core_config.wczytaj(sciezka_config=str(tmp_path / "config.toml"))
     conn = db.polacz(tmp_path / "dane" / "k.db")
     db.migruj(conn)
+    zasiej_zbieg_tytulow(conn)
     return cfg, conn
 
 

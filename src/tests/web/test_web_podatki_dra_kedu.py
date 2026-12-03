@@ -125,6 +125,7 @@ def test_odmowa_innego_kodu_tytulu_to_409_bez_pliku_i_bez_danych_osobowych(
     assert odp.status_code == 409
     tekst = tekst_strony(odp)
     assert "Plik DRA nie powstał" in tekst and "05 10" in tekst
+    assert podatki_ubezpieczenie.ZAKRES_SKLADEK in tekst
     assert polecenia.ZDANIE_IMPORT_DRA_KEDU in tekst
     assert "Pobierz plik KEDU" not in tekst and "Odnotuj złożenie DRA" not in tekst
     assert not _plik(ustawienia.cfg).exists()

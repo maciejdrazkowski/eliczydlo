@@ -18,6 +18,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
 from eliczydlo.podatki import deklaracja, skladka_roczna, wplaty
 from eliczydlo.podatki import profil as podatki_profil
+from tests.conftest import zasiej_zbieg_tytulow
 
 #: Dzień po końcu roku składkowego 2026/2027 — od niego rozliczenie w
 #: ogóle wolno policzyć.
@@ -28,6 +29,7 @@ PO_KONCU_OKRESU = date(2027, 2, 1)
 def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
+    zasiej_zbieg_tytulow(polaczenie)
     yield polaczenie
     polaczenie.close()
 

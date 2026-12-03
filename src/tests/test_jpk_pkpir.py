@@ -36,7 +36,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale, zamkniecie, zamkniecie_roku
 from eliczydlo.jpk import pkpir
 from eliczydlo.podatki import pit36l_roczny
-from tests.conftest import REPO_ROOT
+from tests.conftest import REPO_ROOT, zasiej_zbieg_tytulow
 from tests.test_jpk_v7m import _KOD_URZEDU_TESTOWY
 
 _XSD_SCIEZKA = REPO_ROOT / "src" / "eliczydlo" / "core" / "schematy_xsd" / "JPK_PKPiR(3).xsd"
@@ -128,6 +128,7 @@ def cfg_bez_adresu_firmy(tmp_path):
 def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
+    zasiej_zbieg_tytulow(polaczenie)
     yield polaczenie
     polaczenie.close()
 

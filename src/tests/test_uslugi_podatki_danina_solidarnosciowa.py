@@ -17,6 +17,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
 from eliczydlo.podatki import danina_solidarnosciowa, profil as podatki_profil, stawki
 from eliczydlo.uslugi import podatki as uslugi_podatki
+from tests.conftest import zasiej_zbieg_tytulow
 
 
 def _cfg(tmp_path) -> Konfiguracja:
@@ -44,6 +45,7 @@ def _cfg(tmp_path) -> Konfiguracja:
 def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
+    zasiej_zbieg_tytulow(polaczenie)
     yield polaczenie
     polaczenie.close()
 

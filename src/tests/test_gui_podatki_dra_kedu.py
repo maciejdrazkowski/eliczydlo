@@ -153,6 +153,7 @@ def test_odmowa_innego_kodu_tytulu_pokazuje_powod_bez_wyniku(
     qtbot.waitUntil(lambda: "Plik DRA nie powstał" in panel._komunikat.text(), timeout=10000)
 
     assert "05 10" in panel._komunikat.text()
+    assert podatki_ubezpieczenie.ZAKRES_SKLADEK in panel._komunikat.text()
     assert PESEL_TESTOWY not in panel._komunikat.text()
     assert panel.ostatni_plik is None and panel._wydruk.isHidden()
     assert not panel._przycisk_odnotuj.isEnabled() and panel._przycisk.isEnabled()

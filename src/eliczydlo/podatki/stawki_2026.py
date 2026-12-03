@@ -97,8 +97,10 @@ SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY: Decimal = rejestr_regul.wartosc(
     rejestr_regul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY, _DZIEN_ODCZYTU
 )
 
-#: Składki społeczne opłacane z działalności gospodarczej.
-# właściciel zatrudniony na pełny etat —
-#: zbieg tytułów, etat "konsumuje" ubezpieczenia społeczne. Z działalności
-#: opłaca WYŁĄCZNIE składkę zdrowotną. Zgłoszenie ZUS ZZA, kod 05 10.
+#: Składki społeczne opłacane z działalności gospodarczej. Zero, bo program
+#: liczy tylko zbieg tytułów: przedsiębiorca ma umowę o pracę z
+#: wynagrodzeniem co najmniej minimalnym, ubezpieczenia społeczne opłaca z
+#: niej, a z działalności WYŁĄCZNIE składkę zdrowotną (ZUS ZZA, kod 05 10).
+#: Zaliczka i DRA sprawdzają ten kod w okresie ubezpieczenia właściciela
+#: (`podatki.ubezpieczenie.wymagaj_zbiegu_tytulow`) i przy innym odmawiają.
 SKLADKI_SPOLECZNE_Z_DZIALALNOSCI: Decimal = Decimal("0.00")

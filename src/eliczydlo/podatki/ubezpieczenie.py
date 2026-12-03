@@ -53,12 +53,36 @@ from datetime import date, timedelta
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki import rejestr_regul
-from eliczydlo.podatki.kody_tytulu import znormalizuj
+from eliczydlo.podatki.kody_tytulu import sformatuj_do_czytania, znormalizuj
 
 ROLE: tuple[str, ...] = ("wlasciciel", "osoba_wspolpracujaca", "pracownik")
 PODSTAWY_ZDROWOTNEJ: tuple[str, ...] = ("dochod", "przychod", "ryczalt")
 SKLADKI: tuple[str, ...] = ("emerytalne", "rentowe", "wypadkowe", "chorobowe", "zdrowotne")
 RODZAJE_ULG: tuple[str, ...] = ("ulga_na_start", "preferencyjne_skladki", "maly_zus_plus")
+
+#: Pierwsze cztery cyfry kodu tytułu ubezpieczenia przy zbiegu tytułów:
+#: osoba prowadząca działalność, która z niej opłaca tylko składkę
+#: zdrowotną (zgłoszenie ZUS ZZA), bo ubezpieczenia społeczne ma z umowy
+#: o pracę.
+KOD_ZBIEGU_TYTULOW = "0510"
+
+#: Zakres programu w składkach ZUS, jednym zdaniem dla użytkownika. Ten sam
+#: tekst stoi w odmowie zaliczki i DRA, w oknie, na stronie i w konsoli.
+ZAKRES_SKLADEK = (
+    "Program liczy składki ZUS tylko przy zbiegu tytułów do ubezpieczeń: "
+    "przedsiębiorca ma umowę o pracę z wynagrodzeniem co najmniej minimalnym, "
+    "a z działalności opłaca wyłącznie składkę zdrowotną (zgłoszenie ZUS ZZA, "
+    "kod tytułu ubezpieczenia 05 10 xx). Pełnych składek społecznych z "
+    "działalności program nie obsługuje."
+)
+
+#: Co uzupełnić, gdy program nie zna tytułu ubezpieczenia właściciela.
+_CO_UZUPELNIC = (
+    "Uzupełnij profil ubezpieczeniowy: osobę w roli właściciela i jej okres "
+    "ubezpieczenia z kodem tytułu 05 10 xx (okno: Podatki, profil "
+    "ubezpieczeniowy; CLI: `podatki profil-ubezpieczonego` i `podatki "
+    "okres-ubezpieczenia`)."
+)
 
 _PODPIS_NAKLADANIE_OKRES = "nachodzi na istniejący okres tej osoby"
 _PODPIS_PESEL = "UNIQUE constraint failed: ubezpieczony.pesel"
@@ -88,6 +112,15 @@ class BrakOkresuUbezpieczeniaError(RuntimeError):
     program nie zna kodu tytułu ani podstawy zdrowotnej na ten dzień i
     odmawia zamiast zgadywać (ta sama zasada co `podatki.profil
     .BrakProfiluError` / `podatki.rejestr_regul.BrakRegulyError`)."""
+
+
+class ZakresSkladekNieobslugiwanyError(RuntimeError):
+    """Okres ubezpieczenia właściciela ma kod tytułu inny niż 05 10 xx.
+
+    Zaliczka PIT i DRA przyjmują zerowe składki społeczne z działalności,
+    a to jest prawdą tylko przy zbiegu tytułów (`ZAKRES_SKLADEK`). Przy
+    innym tytule program musiałby policzyć pełne składki społeczne,
+    których nie obsługuje, więc odmawia zamiast podać złą kwotę."""
 
 
 class NieprawidlowaUlgaError(ValueError):
@@ -349,6 +382,103 @@ def obowiazujacy_okres(
             "podstawy zdrowotnej na ten dzień."
         )
     return _z_wiersza_okresu(conn, wiersz)
+
+
+def _miesiace(miesiac_od: str, miesiac_do: str) -> list[tuple[date, date]]:
+    """Pierwszy i ostatni dzień każdego miesiąca od `miesiac_od` do
+    `miesiac_do` włącznie (oba 'RRRR-MM')."""
+    rok, mies = int(miesiac_od[:4]), int(miesiac_od[5:7])
+    rok_do, mies_do = int(miesiac_do[:4]), int(miesiac_do[5:7])
+    wynik: list[tuple[date, date]] = []
+    while (rok, mies) <= (rok_do, mies_do):
+        wynik.append(
+            (date(rok, mies, 1), date(rok, mies, calendar.monthrange(rok, mies)[1]))
+        )
+        rok, mies = (rok, mies + 1) if mies < 12 else (rok + 1, 1)
+    return wynik
+
+
+def wymagaj_zbiegu_tytulow(
+    conn: sqlite3.Connection, miesiac_od: str, miesiac_do: str
+) -> None:
+    """Odmowa, gdy w którymkolwiek miesiącu od `miesiac_od` do `miesiac_do`
+    (oba 'RRRR-MM', włącznie) właściciel nie podlega ubezpieczeniu z kodem
+    tytułu 05 10 xx.
+
+    Zaliczka PIT i DRA liczą składki społeczne z działalności jako zero.
+    To jest prawdą tylko przy zbiegu tytułów (`ZAKRES_SKLADEK`), więc każdy
+    miesiąc, za który ta kwota wchodzi do wyliczenia, musi to potwierdzać
+    zapisanym okresem ubezpieczenia. W miesiącu wszystkie okresy
+    właściciela muszą mieć kod 05 10 xx i ciągle pokrywać dni od początku
+    pierwszego z nich w tym miesiącu do końca miesiąca: okres kończący się
+    w środku miesiąca bez następnego oznacza, że od kolejnego dnia
+    działalność podlega pełnym składkom. Początek okresu w środku miesiąca
+    jest dopuszczony, bo tak wygląda miesiąc rozpoczęcia działalności, a
+    ta funkcja nie zna jej daty.
+
+    Odmowy: `BrakOkresuUbezpieczeniaError` (brak właściciela w kartotece
+    albo okresu w miesiącu, z tym, co uzupełnić),
+    `ZakresSkladekNieobslugiwanyError` (inny kod tytułu),
+    `NieprawidlowyUbezpieczonyError` (więcej niż jeden aktywny
+    właściciel). Czyta bazę bez zmiany `conn.row_factory`, bo woła ją
+    silnik zaliczki w środku własnych odczytów."""
+    wlasciciele = conn.execute(
+        "SELECT id FROM ubezpieczony WHERE rola = 'wlasciciel' AND aktywny = 1"
+    ).fetchall()
+    if not wlasciciele:
+        raise BrakOkresuUbezpieczeniaError(
+            "Kartoteka ubezpieczonych nie ma aktywnej osoby w roli właściciela, "
+            f"więc program nie zna tytułu ubezpieczenia od {miesiac_od} do "
+            f"{miesiac_do} i nie policzy zaliczki PIT ani DRA. "
+            f"{ZAKRES_SKLADEK} {_CO_UZUPELNIC}"
+        )
+    if len(wlasciciele) > 1:
+        raise NieprawidlowyUbezpieczonyError(
+            "Kartoteka ubezpieczonych ma więcej niż jedną aktywną osobę w roli "
+            "właściciela, więc program nie wie, czyj okres ubezpieczenia "
+            "rozstrzyga o składkach. Zostaw aktywną jedną osobę w tej roli."
+        )
+    okresy = [
+        (
+            str(kod),
+            date.fromisoformat(str(od)),
+            date.fromisoformat(str(do)) if do else None,
+        )
+        for kod, od, do in conn.execute(
+            "SELECT kod_tytulu, obowiazuje_od, obowiazuje_do "
+            "FROM okres_ubezpieczenia WHERE ubezpieczony_id = ? "
+            "ORDER BY obowiazuje_od",
+            (int(wlasciciele[0][0]),),
+        ).fetchall()
+    ]
+    for poczatek, koniec in _miesiace(miesiac_od, miesiac_do):
+        miesiac = poczatek.strftime("%Y-%m")
+        w_miesiacu = [
+            (kod, od, do)
+            for kod, od, do in okresy
+            if od <= koniec and (do is None or do >= poczatek)
+        ]
+        inne = [kod for kod, _, _ in w_miesiacu if kod[:4] != KOD_ZBIEGU_TYTULOW]
+        if inne:
+            raise ZakresSkladekNieobslugiwanyError(
+                f"Okres ubezpieczenia właściciela obowiązujący w {miesiac} ma "
+                f"kod tytułu {sformatuj_do_czytania(inne[0])}, a nie 05 10 xx. "
+                f"{ZAKRES_SKLADEK} Zaliczki PIT i DRA za ten miesiąc program "
+                "nie policzy."
+            )
+        pokryte_do: date | None = None
+        for _, od, do in w_miesiacu:
+            if pokryte_do is not None and od > pokryte_do + timedelta(days=1):
+                break
+            koniec_okresu = koniec if do is None else min(do, koniec)
+            pokryte_do = koniec_okresu if pokryte_do is None else max(pokryte_do, koniec_okresu)
+        if pokryte_do is None or pokryte_do < koniec:
+            raise BrakOkresuUbezpieczeniaError(
+                f"Okresy ubezpieczenia właściciela nie obejmują całego {miesiac}, "
+                "więc program nie wie, czy w tym miesiącu zachodzi zbieg "
+                f"tytułów, i nie policzy zaliczki PIT ani DRA. {ZAKRES_SKLADEK} "
+                f"{_CO_UZUPELNIC}"
+            )
 
 
 def _z_wiersza_ulgi(r: sqlite3.Row) -> UlgaSkladkowa:

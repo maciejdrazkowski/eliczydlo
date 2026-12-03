@@ -14,8 +14,15 @@ from __future__ import annotations
 import pytest
 
 from eliczydlo.klienci import polecenia
+from tests.conftest import zasiej_zbieg_tytulow
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_miesiaca import OKRES, TOKEN, kontekst, liczba_dziennika, tekst_strony, uruchom_cli
+
+
+@pytest.fixture(autouse=True)
+def _zbieg_tytulow(baza_ksiegowa):
+    """Zaliczka i składka liczą się tylko przy zbiegu tytułów (kod 05 10)."""
+    zasiej_zbieg_tytulow(baza_ksiegowa)
 
 
 @pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
