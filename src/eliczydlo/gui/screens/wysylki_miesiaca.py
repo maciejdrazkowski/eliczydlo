@@ -60,6 +60,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.dialogi_jpk import PotwierdzenieWysylkiJPKDialog
+from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera
 from eliczydlo.gui.powloka import (
     STAN_INFORMACJA,
     Karta,
@@ -70,6 +71,7 @@ from eliczydlo.gui.powloka import (
 )
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.jpk.dane import DaneOkresuJPK
 from eliczydlo.uslugi.rozliczenie import PozycjaWysylki, Problem, StanRozliczenia, WysylkiMiesiaca
 from eliczydlo.uslugi.zlozenia import KANALY, STATUSY, Zlozenie
@@ -351,6 +353,11 @@ class EkranWysylkiMiesiaca(QWidget):
         grupa_zlozen = QGroupBox("Złożone poza programem (ZUS, e-Deklaracje, CEIDG)")
         uklad_zlozen = QVBoxLayout(grupa_zlozen)
         uklad_zlozen.addWidget(self._tabela_zlozen)
+        # Poświadczenie zaznaczonego wpisu leży na serwerze (tryb zdalny): pobranie i otwarcie.
+        self._panel_potwierdzenia = PanelPlikowSerwera(watek, self, nazwa_rodzaju="poświadczenie")
+        self._panel_potwierdzenia.setObjectName("wysylki_poswiadczenie_serwera")
+        uklad_zlozen.addWidget(self._panel_potwierdzenia)
+        self._tabela_zlozen.itemSelectionChanged.connect(self._selekcja_zlozenia_zmieniona)
         uklad_zlozen.addLayout(pasek_zlozen)
         self._grupa_zlozen = grupa_zlozen
 
@@ -574,6 +581,15 @@ class EkranWysylkiMiesiaca(QWidget):
                 self._tabela_zlozen.setItem(wiersz, kolumna, QTableWidgetItem(tekst))
         self._ustaw_stan_przyciskow()
 
+    def _selekcja_zlozenia_zmieniona(self) -> None:
+        indeksy = self._tabela_zlozen.selectionModel().selectedRows()
+        sciezka = (
+            self._zlozenia[indeksy[0].row()].sciezka_potwierdzenia
+            if indeksy and indeksy[0].row() < len(self._zlozenia)
+            else None
+        )
+        self._panel_potwierdzenia.ustaw_pliki([sciezka] if sciezka else [])
+
     def _selekcja_problemu_zmieniona(self) -> None:
         indeksy = self._tabela_problemow.selectionModel().selectedRows()
         if not indeksy or indeksy[0].row() >= len(self._problemy):
@@ -734,7 +750,7 @@ class EkranWysylkiMiesiaca(QWidget):
         self._kontekst.wyslij(
             self._watek,
             _POL_WYSLIJ,
-            polecenia.wyslij_jpk_v7m,
+            potwierdzone_w_dialogu(self._watek, polecenia.wyslij_jpk_v7m),
             okres,
             opis=f"Wysyłka JPK_V7M za okres {okres} do bramki Ministerstwa Finansów",
             srodowisko=srodowisko,

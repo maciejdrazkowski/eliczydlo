@@ -131,6 +131,8 @@ jeden tekst."""
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
@@ -152,6 +154,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import OknoPotwierdzenia, PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera
 from eliczydlo.gui.powloka import (
     STAN_INFORMACJA,
     NakladkaZajetosci,
@@ -160,6 +163,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.gui.watek_zdalny import PlikZLaptopa, potwierdzone_w_dialogu
 from eliczydlo.uslugi.dokumenty import DuplikatDokumentuError
 from eliczydlo.uslugi.podatki import (
     NAZWY_POZYCJI_LISTY_KONTROLNEJ,
@@ -396,6 +400,10 @@ class EkranRozliczenieRoczne(QWidget):
         uklad = QVBoxLayout(wnetrze)
         uklad.addWidget(self._naglowek)
         uklad.addLayout(pasek_rok)
+        # Eksporty zapisane przez serwer (tryb zdalny): pobranie do katalogu podręcznego i otwarcie.
+        self._panel_eksportu = PanelPlikowSerwera(watek, self, nazwa_rodzaju="eksport")
+        self._panel_eksportu.setObjectName("rozliczenie_roczne_eksport_serwera")
+        uklad.addWidget(self._panel_eksportu)
         uklad.addLayout(korpus)
         uklad.addStretch()
 
@@ -583,6 +591,7 @@ class EkranRozliczenieRoczne(QWidget):
             self._pokaz_dane(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_ZAMKNIJ_ROK:
             self._ustaw_zajety(False)
+            self._panel_eksportu.ustaw_pliki(wynik.eksport)  # type: ignore[attr-defined]
             QMessageBox.information(
                 self,
                 "Rok zamknięty",
@@ -708,7 +717,7 @@ class EkranRozliczenieRoczne(QWidget):
         self._kontekst.wyslij(
             self._watek,
             _POL_ZAMKNIJ_ROK,
-            polecenia.zamknij_rok,
+            potwierdzone_w_dialogu(self._watek, polecenia.zamknij_rok),
             dane.rok,
             opis=f"Zamknięcie roku {dane.rok} i eksport rozliczenia rocznego.",
         )
@@ -717,9 +726,19 @@ class EkranRozliczenieRoczne(QWidget):
         dane = self._dane
         if dane is None:
             return
-        sciezka, _ = QFileDialog.getOpenFileName(
-            self, f"Wybierz plik załącznika rocznego {dane.rok}"
-        )
+        if self._watek.tryb_zdalny:
+            # Serwer przyjmuje tylko rozszerzenia z listy adaptera; plik z
+            # laptopa idzie na serwer jako bajty.
+            rozszerzenia = " ".join(f"*{r}" for r in polecenia.ROZSZERZENIA_ZALACZNIKOW_ROCZNYCH)
+            sciezka, _ = QFileDialog.getOpenFileName(
+                self,
+                f"Wybierz plik załącznika rocznego {dane.rok}",
+                filter=f"Załączniki ({rozszerzenia});;Wszystkie pliki (*)",
+            )
+        else:
+            sciezka, _ = QFileDialog.getOpenFileName(
+                self, f"Wybierz plik załącznika rocznego {dane.rok}"
+            )
         if not sciezka:
             return
         # Bez potwierdzenia: rejestracja pliku
@@ -727,6 +746,15 @@ class EkranRozliczenieRoczne(QWidget):
         # a właściciel właśnie wskazał ten plik w oknie wyboru — drugie
         # pytanie „na pewno?" byłoby pytaniem o to samo.
         self._ustaw_zajety(True)
+        if self._watek.tryb_zdalny:
+            self._kontekst.wyslij(
+                self._watek,
+                _POL_ZALACZNIK,
+                polecenia.zarejestruj_zalacznik_roczny,
+                PlikZLaptopa(Path(sciezka), dane.rok),
+                opis=f"Rejestracja załącznika rocznego {dane.rok}: {Path(sciezka).name}",
+            )
+            return
         self._kontekst.wyslij(
             self._watek,
             _POL_ZALACZNIK,

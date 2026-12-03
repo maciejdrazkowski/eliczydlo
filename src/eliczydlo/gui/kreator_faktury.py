@@ -52,6 +52,8 @@ znaczy co innego**, więc dostają osobne komunikaty, a nie jeden wspólny:
 
 from __future__ import annotations
 
+import dataclasses
+import json
 from collections.abc import Callable
 from datetime import date
 from typing import cast
@@ -88,13 +90,14 @@ from eliczydlo.faktury.model import (
     PozycjaFaktury,
     podsumuj_pozycje,
 )
-from eliczydlo.faktury.wystaw import WystawFakturyError
-from eliczydlo.gui import polecenia, powloka
+from eliczydlo.faktury.wystaw import FakturaOdrzuconaError, WystawFakturyError
+from eliczydlo.gui import polecenia, powloka, styl
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.dialogi_faktury import Modal9aDialog, PotwierdzenieWysylkiDialog
 from eliczydlo.gui.pole_daty import PoleDatyBezWartosciPoczatkowej
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.gui.watek_zdalny import WatekZdalny, potwierdzone_w_dialogu
 from eliczydlo.klienci.formularze_faktury import (
     BladFormularzaFakturyError,
     PolaFaktury,
@@ -103,11 +106,24 @@ from eliczydlo.klienci.formularze_faktury import (
     przygotuj_dane_faktury,
     sprzedawca_z_konfiguracji,
 )
+from eliczydlo.klienci.zdalny_klient import WynikNierozstrzygniety
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 
 _POL_SZKIC = "kreator_szkic"
 _POL_SPRAWDZ_NIP = "kreator_sprawdz_nip"
 _POL_WYSTAW = "kreator_wystaw"
+_POL_STAN_POLECENIA = "kreator_stan_polecenia"
+_POL_WPIS_WYSTAWIENIA = "kreator_wpis_wystawienia"
+_POL_WPIS_ODRZUCENIA = "kreator_wpis_odrzucenia"
+
+#: Wpisy dziennika serwera, które zostawia udane wystawienie (online i offline),
+#: oraz wpis odrzucenia przez KSeF; `stan` polecenia podaje ich identyfikatory.
+_OPERACJE_WYSTAWIENIA = ("faktura_wyslana_ksef", "faktura_offline")
+_OPERACJA_ODRZUCENIA = "faktura_odrzucona_ksef"
+_ZDANIE_WYSTAWIONA_BEZ_NUMERU = (
+    "Serwer wykonał to polecenie — faktura ZOSTAŁA wystawiona. Zamknij kreator i "
+    "sprawdź ją na liście faktur sprzedaży (lista odświeży się z kopii serwera)."
+)
 
 _KOLUMNY_POZYCJI = ("Nazwa", "Ilość", "J.m.", "Cena netto", "Stawka VAT", "Zał. 15")
 _INDEKS_NAZWA, _INDEKS_ILOSC, _INDEKS_JM, _INDEKS_CENA, _INDEKS_STAWKA, _INDEKS_ZAL15 = range(6)
@@ -335,10 +351,19 @@ class KreatorFakturyDialog(QDialog):
         self._przycisk_wystaw.setDefault(True)
         self._przycisk_wystaw.setProperty("rola", "glowny")
         self._przycisk_anuluj = QPushButton("Anuluj")
+        # Okno zdalne: po `WynikNierozstrzygniety` (zapis poszedł, odpowiedzi
+        # brak) jedyną drogą dalej jest pytanie serwera o stan tego polecenia.
+        self._przycisk_sprawdz_stan = QPushButton("Sprawdź stan polecenia")
+        self._przycisk_sprawdz_stan.setObjectName("kreator_sprawdz_stan_polecenia")
+        self._przycisk_sprawdz_stan.setVisible(False)
+        #: `WynikNierozstrzygniety` ostatniej wysyłki, dopóki serwer nie
+        #: potwierdzi, że polecenia nie wykonał.
+        self._nierozstrzygniete: WynikNierozstrzygniety | None = None
 
         pasek_akcji = QHBoxLayout()
         pasek_akcji.addWidget(self._etykieta_status)
         pasek_akcji.addStretch()
+        pasek_akcji.addWidget(self._przycisk_sprawdz_stan)
         pasek_akcji.addWidget(self._przycisk_anuluj)
         pasek_akcji.addWidget(self._przycisk_wystaw)
 
@@ -380,12 +405,18 @@ class KreatorFakturyDialog(QDialog):
         self._przycisk_usun_pozycje.clicked.connect(self._usun_pozycje)
         self._przycisk_wystaw.clicked.connect(self._wystaw)
         self._przycisk_anuluj.clicked.connect(self.reject)
+        self._przycisk_sprawdz_stan.clicked.connect(self._sprawdz_stan_polecenia)
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
+        if isinstance(self._watek, WatekZdalny):
+            self._watek.stan_polecenia.connect(self._stan_polecenia_gotowy)
+            self._watek.stan_polecenia_blad.connect(self._stan_polecenia_blad)
         router = self._watek.router_bledow
         router.zarejestruj(_POL_SZKIC, self._blad)
         router.zarejestruj(_POL_SPRAWDZ_NIP, self._blad)
         router.zarejestruj(_POL_WYSTAW, self._blad)
+        router.zarejestruj(_POL_WPIS_WYSTAWIENIA, self._blad_odczytu_wystawienia)
+        router.zarejestruj(_POL_WPIS_ODRZUCENIA, self._blad_odczytu_odrzucenia)
         # Kreator to dialog o życiu krótszym niż aplikacja — otwierany i
         # zamykany wielokrotnie w tej samej sesji
         # (`EkranFakturySprzedazy._otworz_kreator`) z tymi samymi trzema
@@ -426,6 +457,7 @@ class KreatorFakturyDialog(QDialog):
         if "zw" in STAWKI_DOPUSZCZONE:
             combo_stawka.setCurrentText("zw")
         self._tabela_pozycji.setCellWidget(wiersz, _INDEKS_STAWKA, combo_stawka)
+        self._poszerz_kolumne_stawki(combo_stawka)
 
         checkbox_zal15 = QCheckBox()
         opakowanie = _OpakowanieZaznaczenia(checkbox_zal15)
@@ -434,6 +466,18 @@ class KreatorFakturyDialog(QDialog):
         uklad_checkbox.setAlignment(checkbox_zal15, Qt.AlignmentFlag.AlignCenter)
         uklad_checkbox.setContentsMargins(0, 0, 0, 0)
         self._tabela_pozycji.setCellWidget(wiersz, _INDEKS_ZAL15, opakowanie)
+
+    def _poszerz_kolumne_stawki(self, combo: QComboBox) -> None:
+        """Kolumna stawki VAT mieści całą listę rozwijaną ze strzałką.
+
+        Komórka oddaje widgetowi szerokość kolumny pomniejszoną o poziomy
+        odstęp z arkusza (`QTableView::item { padding: 0 {ODSTEP_M}px }` w
+        `styl.qss`), a domyślne 100 px kolumny było po tym węższe niż
+        `sizeHint` listy z arkuszem: pole tekstu ucinało stawkę („23”, „zw”).
+        Kolumna tylko rośnie, nigdy się nie zwęża."""
+        potrzebna = combo.sizeHint().width() + 2 * styl.ODSTEP_M
+        if self._tabela_pozycji.columnWidth(_INDEKS_STAWKA) < potrzebna:
+            self._tabela_pozycji.setColumnWidth(_INDEKS_STAWKA, potrzebna)
 
     def _usun_pozycje(self) -> None:
         wiersz = self._tabela_pozycji.currentRow()
@@ -478,6 +522,11 @@ class KreatorFakturyDialog(QDialog):
         nie konstruuje samo. Wiersze całkiem nietknięte są pomijane;
         wiersz z ceną i bez nazwy jest odmową. Odmowa:
         `BladFormularzaFakturyError`."""
+        return pozycje_z_wierszy(self._zbierz_wiersze(), pomijaj_puste=True)
+
+    def _zbierz_wiersze(self) -> list[WierszPozycji]:
+        """Wiersze tabeli jako napisy, bez walidacji (walidacja to
+        `pozycje_z_wierszy`: lokalnie w oknie albo na serwerze)."""
         wiersze: list[WierszPozycji] = []
         for wiersz in range(self._tabela_pozycji.rowCount()):
             # Jedyne miejsce dodające wiersze to `_dodaj_pozycje` (wołane
@@ -509,7 +558,7 @@ class KreatorFakturyDialog(QDialog):
                     zalacznik_15=opakowanie.checkbox.isChecked(),
                 )
             )
-        return pozycje_z_wierszy(wiersze, pomijaj_puste=True)
+        return wiersze
 
     def _przygotuj_dane(
         self, nip: str, pozycje: tuple[PozycjaFaktury, ...]
@@ -660,6 +709,9 @@ class KreatorFakturyDialog(QDialog):
 
     def _wyslij(self, nip: str, pozycje: tuple[PozycjaFaktury, ...], *, potwierdzono_9a: bool) -> None:
         termin_platnosci = self._termin_wybrany()
+        if self._watek.tryb_zdalny:
+            self._wyslij_zdalnie(nip, potwierdzono_9a=potwierdzono_9a, termin_platnosci=termin_platnosci)
+            return
         try:
             zbuduj_dane = self._przygotuj_dane(nip, pozycje)
         except BladFormularzaFakturyError as e:
@@ -691,6 +743,205 @@ class KreatorFakturyDialog(QDialog):
             termin=termin_platnosci,
             http=self._http,
         )
+
+    def _pola_naglowka(self) -> dict[str, object]:
+        """Pola nagłówka jako napisy dla `wystaw_fakture_z_formularza`; NIP
+        i nazwa sprzedawcy idą z configu serwera, NIP nabywcy i termin osobno."""
+        return {
+            "data_wystawienia": _data_z_pola(self._data_wystawienia).isoformat(),
+            "data_sprzedazy": _data_z_pola(self._data_sprzedazy).isoformat(),
+            "miejsce_wystawienia": self._pole_miejsce.text(),
+            "sprzedawca_adres_l1": self._pole_sprzedawca_adres_l1.text(),
+            "sprzedawca_adres_l2": self._pole_sprzedawca_adres_l2.text(),
+            "nabywca_nazwa": self._pole_nazwa.text(),
+            "nabywca_adres_l1": self._pole_adres_l1.text(),
+            "nabywca_adres_l2": self._pole_adres_l2.text(),
+            "tryb_vat": self._combo_tryb_vat.currentText(),
+            "usluga_budowlana": self._checkbox_usluga_budowlana.isChecked(),
+        }
+
+    def _wyslij_zdalnie(self, nip: str, *, potwierdzono_9a: bool, termin_platnosci: date | None) -> None:
+        """Okno zdalne: serwer dostaje napisy formularza i sam buduje dane,
+        waliduje i wybiera tor księgowy (walidacja zostaje po stronie usługi).
+        Wywołanie idzie w `potwierdzone(...)`, bo kliknięcie w dialogu
+        potwierdzenia wysyłki (albo modalu 9a) już padło."""
+        self._nierozstrzygniete = None
+        self._przycisk_sprawdz_stan.setVisible(False)
+        self._etykieta_siec.setText("")
+        self._ostatni_nip = nip
+        self._ustaw_zajety(True, "Wysyłanie faktury do KSeF…")
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_WYSTAW,
+            potwierdzone_w_dialogu(self._watek, polecenia.wystaw_fakture_z_formularza),
+            opis=f"Wystawienie faktury sprzedaży dla nabywcy o NIP {nip}",
+            rok=self._rok,
+            nabywca_nip=nip,
+            srodowisko=self._stan.ksef_srodowisko,
+            pola=self._pola_naglowka(),
+            pozycje=[dataclasses.asdict(wiersz) for wiersz in self._zbierz_wiersze()],
+            potwierdzono_9a=potwierdzono_9a,
+            termin=termin_platnosci,
+            http=self._http,
+        )
+
+    def _ustaw_nierozstrzygniete(self, wyjatek: WynikNierozstrzygniety) -> None:
+        """Zapis wysłany, wyniku brak: serwer mógł wystawić fakturę. Formularz
+        zostaje, „Wystaw fakturę” zostaje wyłączone (ponowienie grozi
+        duplikatem), a przycisk pyta serwer o stan polecenia. Bez automatycznego
+        ponowienia."""
+        self._nierozstrzygniete = wyjatek
+        self._ustaw_ksef_niedostepny(
+            "NIE WIADOMO, czy serwer wystawił tę fakturę: wysłano polecenie, a odpowiedź nie "
+            "dotarła. Nie wystawiaj jej drugi raz — to grozi duplikatem w rejestrze KSeF. "
+            "Użyj „Sprawdź stan polecenia”: zapyta serwer, czy polecenie zostało wykonane."
+        )
+        self._przycisk_sprawdz_stan.setVisible(True)
+        self._przycisk_sprawdz_stan.setEnabled(True)
+
+    def _sprawdz_stan_polecenia(self) -> None:
+        nierozstrzygniete = self._nierozstrzygniete
+        if nierozstrzygniete is None or not isinstance(self._watek, WatekZdalny):
+            return
+        self._przycisk_sprawdz_stan.setEnabled(False)
+        self._etykieta_status.setText("Pytanie serwera o stan polecenia…")
+        self._watek.sprawdz_stan_polecenia(_POL_STAN_POLECENIA, nierozstrzygniete.command_id)
+
+    def _stan_polecenia_gotowy(self, token: object, odpowiedz: object) -> None:
+        if token != _POL_STAN_POLECENIA or self._nierozstrzygniete is None:
+            return
+        assert isinstance(odpowiedz, dict)
+        self._przycisk_sprawdz_stan.setEnabled(True)
+        self._etykieta_status.setText("")
+        stan = odpowiedz.get("stan")
+        if stan == "brak":
+            # Serwer nie ma śladu polecenia: nic nie powstało, ponowienie jest bezpieczne.
+            self._zdejmij_nierozstrzygniete()
+            self._etykieta_siec.setText(
+                "Serwer nie ma śladu tego polecenia — faktura NIE została wystawiona. "
+                "Możesz ją wystawić ponownie."
+            )
+            self._ustaw_zajety(False)
+        elif stan == "w_toku":
+            self._etykieta_siec.setText(
+                "Serwer nadal wykonuje to polecenie. Poczekaj chwilę i sprawdź jeszcze raz; "
+                "nie wystawiaj faktury ponownie."
+            )
+        else:
+            self._przycisk_sprawdz_stan.setVisible(False)
+            if isinstance(self._watek, WatekZdalny):
+                self._watek.odswiez_kopie()
+            wpisy = [w for w in odpowiedz.get("wpisy") or [] if isinstance(w, dict)]
+            wystawienie = next((w for w in wpisy if w.get("operacja") in _OPERACJE_WYSTAWIENIA), None)
+            odrzucenie = next((w for w in wpisy if w.get("operacja") == _OPERACJA_ODRZUCENIA), None)
+            if wystawienie is not None:
+                # Numer faktury leży w danych wpisu dziennika, a `stan` podaje tylko jego
+                # identyfikator. Odczyt idzie z kopii, którą kolejka odświeża tuż przed nim.
+                self._etykieta_siec.setText("Serwer wykonał to polecenie — odczytuję numer wystawionej faktury…")
+                self._kontekst.wyslij(
+                    self._watek,
+                    _POL_WPIS_WYSTAWIENIA,
+                    polecenia.pobierz_wpis_historii,
+                    int(wystawienie["id"]),
+                    opis="Odczyt wpisu dziennika o wystawieniu faktury",
+                )
+            elif odrzucenie is not None:
+                # Numer i powód odmowy leżą w danych wpisu, jak numer przy wystawieniu wyżej.
+                self._etykieta_siec.setText(
+                    "Serwer wykonał to polecenie, ale KSeF ODRZUCIŁ fakturę. Odczytuję powód odmowy…"
+                )
+                self._kontekst.wyslij(
+                    self._watek,
+                    _POL_WPIS_ODRZUCENIA,
+                    polecenia.pobierz_wpis_historii,
+                    int(odrzucenie["id"]),
+                    opis="Odczyt wpisu dziennika o odrzuceniu faktury przez KSeF",
+                )
+            else:
+                self._etykieta_siec.setText(_ZDANIE_WYSTAWIONA_BEZ_NUMERU)
+                self.faktura_wystawiona.emit()
+
+    def _zdejmij_nierozstrzygniete(self) -> None:
+        """Stan polecenia rozstrzygnięty tak, że ponowne wystawienie jest bezpieczne:
+        kreator wraca do stanu sprzed wysyłki, bez blokady „Wystaw fakturę”."""
+        self._nierozstrzygniete = None
+        self._siec_niedostepna = False
+        self._przycisk_wystaw.setToolTip("")
+        self._przycisk_sprawdz_stan.setVisible(False)
+
+    @staticmethod
+    def _dane_wpisu(wpis: object) -> dict[str, object]:
+        try:
+            surowe = json.loads(getattr(wpis, "dane_po", "") or "{}")
+        except json.JSONDecodeError:
+            return {}
+        return surowe if isinstance(surowe, dict) else {}
+
+    def _pokaz_wystawienie_z_dziennika(self, wpis: object) -> None:
+        """Wynik odczytu wpisu dziennika po `zakonczone`: numer faktury z danych wpisu
+        i zamknięcie kreatora tak jak po udanym wystawieniu."""
+        dane = self._dane_wpisu(wpis)
+        numer = dane.get("numer")
+        if not numer:
+            self._etykieta_siec.setText(_ZDANIE_WYSTAWIONA_BEZ_NUMERU)
+            self.faktura_wystawiona.emit()
+            return
+        self._nierozstrzygniete = None
+        QMessageBox.information(
+            self,
+            "Faktura wystawiona",
+            self._tresc_wystawienia(str(numer), str(dane.get("status") or "offline"), dane.get("nr_ksef")),
+        )
+        self.faktura_wystawiona.emit()
+        self.accept()
+
+    def _pokaz_odrzucenie_z_dziennika(self, wpis: object) -> None:
+        """KSeF odrzucił fakturę z polecenia, którego odpowiedź zginęła. Kreator robi
+        dokładnie to, co po `FakturaOdrzuconaError` z wystawienia: ta sama ścieżka
+        `_blad` z tym samym wyjątkiem (numer i powód z wpisu dziennika serwera),
+        czyli okno odmowy, formularz zostaje, „Wystaw fakturę” odblokowane."""
+        dane = self._dane_wpisu(wpis)
+        numer, faktura_id, powod = dane.get("numer"), dane.get("faktura_id"), dane.get("powod")
+        if not isinstance(numer, str) or not isinstance(faktura_id, int):
+            self._blad_odczytu_odrzucenia(_POL_WPIS_ODRZUCENIA, ValueError("wpis bez numeru faktury"))
+            return
+        self._zdejmij_nierozstrzygniete()
+        self._etykieta_siec.setText("")
+        odmowa = FakturaOdrzuconaError.z_odmowy(
+            faktura_id=faktura_id, numer=numer, powod=powod if isinstance(powod, str) else None
+        )
+        self._blad(_POL_WYSTAW, odmowa)
+
+    def _blad_odczytu_odrzucenia(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        """Odmowa KSeF jest pewna (wpis `faktura_odrzucona_ksef` tego polecenia), nie
+        udało się tylko odczytać jej numeru i powodu: „Wystaw fakturę” odblokowane jak
+        po odmowie, powód w historii zdarzeń."""
+        self._zdejmij_nierozstrzygniete()
+        self._ustaw_zajety(False)
+        self._etykieta_siec.setText(
+            "Serwer wykonał to polecenie, ale KSeF ODRZUCIŁ fakturę — faktura NIE została "
+            "wystawiona. Powód jest w historii zdarzeń (kopia serwera odświeża się teraz)."
+        )
+
+    def _blad_odczytu_wystawienia(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        """Faktura powstała (serwer ma wpis o wystawieniu), nie udało się tylko odczytać jej numeru."""
+        self._etykieta_siec.setText(_ZDANIE_WYSTAWIONA_BEZ_NUMERU)
+        self.faktura_wystawiona.emit()
+
+    @staticmethod
+    def _tresc_wystawienia(numer: str, status: str, nr_ksef: object) -> str:
+        return (
+            f"Wystawiono fakturę {numer} — status: {status}.\n"
+            f"Numer KSeF: {nr_ksef or '(brak — tryb offline)'}"
+        )
+
+    def _stan_polecenia_blad(self, token: object, wyjatek: object) -> None:
+        if token != _POL_STAN_POLECENIA or self._nierozstrzygniete is None:
+            return
+        assert isinstance(wyjatek, BaseException)
+        self._przycisk_sprawdz_stan.setEnabled(True)
+        self._etykieta_status.setText("")
+        pokaz_blad_domenowy(self, wyjatek)
 
     def _ustaw_zajety(self, zajety: bool, komunikat: str = "") -> None:
         # `_siec_niedostepna` (stan 6 ścieżki wysyłki) trzyma „Wystaw
@@ -724,6 +975,10 @@ class KreatorFakturyDialog(QDialog):
         elif id_polecenia == _POL_WYSTAW:
             self._ustaw_zajety(False)
             self._pokaz_sukces(wynik)
+        elif id_polecenia == _POL_WPIS_WYSTAWIENIA:
+            self._pokaz_wystawienie_z_dziennika(wynik)
+        elif id_polecenia == _POL_WPIS_ODRZUCENIA:
+            self._pokaz_odrzucenie_z_dziennika(wynik)
 
     def _pokaz_wynik_weryfikacji(self, wynik) -> None:
         # Stan 6 ścieżki pomocniczej. MUSI stać przed gałęzią
@@ -766,10 +1021,7 @@ class KreatorFakturyDialog(QDialog):
 
     def _pokaz_sukces(self, wynik) -> None:
         wystawienie = wynik.wystawienie
-        tresc = (
-            f"Wystawiono fakturę {wystawienie.numer} — status: {wystawienie.status}.\n"
-            f"Numer KSeF: {wystawienie.nr_ksef or '(brak — tryb offline)'}"
-        )
+        tresc = self._tresc_wystawienia(wystawienie.numer, wystawienie.status, wystawienie.nr_ksef)
         QMessageBox.information(self, "Faktura wystawiona", tresc)
         #: `ostrzezenia_bialej_listy` jedzie w `WynikWystawienia` od
         # (usunięty stamtąd `print` — domenowa warstwa nie ma
@@ -830,6 +1082,10 @@ class KreatorFakturyDialog(QDialog):
         # pochodzi więc z odcinka PO `otworz_probe` (uwierzytelnienie albo
         # sama wysyłka) — czyli próba jest już otwarta i zdanie niżej
         # opisuje prawdę, a nie najgorszy przypadek na wszelki wypadek.
+        if isinstance(wyjatek, WynikNierozstrzygniety):
+            self._ustaw_nierozstrzygniete(wyjatek)
+            return
+
         if isinstance(wyjatek, httpx.TransportError):
             self._ustaw_ksef_niedostepny(
                 "Połączenie z KSeF zerwane w trakcie wysyłki — NIE WIADOMO, czy "
@@ -859,6 +1115,8 @@ class KreatorFakturyDialog(QDialog):
         router.wyrejestruj(_POL_SZKIC)
         router.wyrejestruj(_POL_SPRAWDZ_NIP)
         router.wyrejestruj(_POL_WYSTAW)
+        router.wyrejestruj(_POL_WPIS_WYSTAWIENIA)
+        router.wyrejestruj(_POL_WPIS_ODRZUCENIA)
 
     def _zbierz_pozycje_bezpiecznie(self) -> tuple[PozycjaFaktury, ...]:
         try:

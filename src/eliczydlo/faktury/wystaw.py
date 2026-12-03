@@ -128,6 +128,22 @@ class FakturaOdrzuconaError(RuntimeError):
         self.numer = numer
         self.powod = powod
 
+    @classmethod
+    def z_odmowy(cls, *, faktura_id: int, numer: str, powod: str | None) -> FakturaOdrzuconaError:
+        """Wyjątek z treścią odmowy: ten sam tekst przy wystawieniu i w oknie,
+        które o odmowie dowiaduje się z wpisu dziennika `faktura_odrzucona_ksef`
+        (zapis bez odpowiedzi w trybie zdalnym)."""
+        return cls(
+            f"KSeF odrzucił fakturę {numer}: "
+            f"{powod or 'bez podanego powodu'}. "
+            "Faktura NIE istnieje w KSeF i nie została zaksięgowana. Popraw "
+            "dane i wystaw fakturę zastępczą — numer odrzuconej nie wraca "
+            "do puli (`faktury zastap`).",
+            faktura_id=faktura_id,
+            numer=numer,
+            powod=powod,
+        )
+
 
 @dataclass(frozen=True)
 class WynikWystawienia:
@@ -580,15 +596,8 @@ def wystaw(
                     "powod": wynik_wysylki.powod_odrzucenia,
                 },
             )
-        raise FakturaOdrzuconaError(
-            f"KSeF odrzucił fakturę {szkic.numer}: "
-            f"{wynik_wysylki.powod_odrzucenia or 'bez podanego powodu'}. "
-            "Faktura NIE istnieje w KSeF i nie została zaksięgowana. Popraw "
-            "dane i wystaw fakturę zastępczą — numer odrzuconej nie wraca "
-            "do puli (`faktury zastap`).",
-            faktura_id=szkic.id,
-            numer=szkic.numer,
-            powod=wynik_wysylki.powod_odrzucenia,
+        raise FakturaOdrzuconaError.z_odmowy(
+            faktura_id=szkic.id, numer=szkic.numer, powod=wynik_wysylki.powod_odrzucenia
         )
 
     status_koncowy = "przyjeta" if wynik_wysylki.przyjeta else "wyslana"

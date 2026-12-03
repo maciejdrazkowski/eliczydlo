@@ -14,6 +14,7 @@ pytestmark = pytest.mark.gui
 
 from datetime import date, timedelta
 from datetime import datetime as _datetime_real
+from pathlib import Path
 
 import pytest
 from PySide6.QtCore import Qt
@@ -184,6 +185,11 @@ def test_sciezka_wybranego_zrzutu_uzywa_katalogu_z_configu(qtbot, watek_gotowy):
 
     sciezka = ekran._sciezka_wybranego_zrzutu(wiersz)
 
+    if watek.tryb_zdalny:
+        # Okno nie zna katalogu zrzutów serwera: do łącza idzie sama nazwa pliku,
+        # a katalog dokłada wykonawca na serwerze.
+        assert sciezka == Path(wiersz.nazwa_pliku)
+        return
     assert sciezka == cfg.katalog_glowny / "dane" / "backup" / wiersz.nazwa_pliku
 
 
@@ -252,7 +258,12 @@ def test_testuj_odtworzenie_wymaga_potwierdzenia_i_pokazuje_katalog(
     # `_testuj_odtworzenie` przechodziła tu na zielono, dopóki test nie
     # sprawdzał nic poza samym faktem wywołania.
     _, kwargs_potwierdzenia = wywolania_potwierdzenia[0]
-    assert str(katalog) in kwargs_potwierdzenia["skutki"]
+    if watek.tryb_zdalny:
+        # Katalog odtworzenia wybiera serwer; ścieżki laptopa dialog nie pokazuje.
+        assert str(katalog) not in kwargs_potwierdzenia["skutki"]
+        assert "wybiera serwer" in kwargs_potwierdzenia["skutki"]
+    else:
+        assert str(katalog) in kwargs_potwierdzenia["skutki"]
     assert kwargs_potwierdzenia["napis_potwierdzenia"] == "Testuj odtworzenie"
     # Anulowane w dialogu -> żadne polecenie NIE poszło do wątku (test
     # odtworzenia nie wykonał się) — kontrakt: potwierdzenie chroni

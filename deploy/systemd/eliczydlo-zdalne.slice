@@ -1,0 +1,13 @@
+[Unit]
+Description=Księgowość - wywołania okna przez ssh (eliczydlo zdalnie), wspólny limit zasobów
+
+# Każde wywołanie `eliczydlo zdalnie` to osobna jednostka przejściowa z MemoryMax=512M i TasksMax=64.
+# Ten slice ogranicza ich SUMĘ, żeby kilka równoległych wywołań (także od kogoś, kto przejął klucz okna)
+# nie zabrało pamięci, procesów i dysku stronie, workerowi i timerom.
+# Wrapper /usr/local/bin/eliczydlo wkłada tu jednostki poleceniem `zdalnie` przez -p Slice=.
+[Slice]
+MemoryMax=1G
+MemorySwapMax=0
+TasksMax=128
+CPUWeight=20
+IOWeight=20

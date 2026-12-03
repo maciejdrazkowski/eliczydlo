@@ -23,6 +23,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.edeklaracje import bramka
 from eliczydlo.gui.dialogi_edeklaracje import NIE_JEST_ZLOZENIEM, WysylkaTestowaEDeklaracjiDialog
+from eliczydlo.gui.pliki_zdalne import opis_pliku
 from eliczydlo.gui.screens import podatki as podatki_modul
 from eliczydlo.gui.screens.podatki import EkranPodatki
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
@@ -135,7 +136,8 @@ def test_wysylka_z_okna_pokazuje_upo_testowe_i_nie_jest_zlozeniem(
     assert f"Bramka testowa przyjęła dokument (numer referencyjny {_REF})" in tekst
     assert NIE_JEST_ZLOZENIEM in tekst
     upo = plik_xml.with_name(f"PIT-36L_2026-UPO-test-{_REF}.xml")
-    assert upo.read_bytes() == _UPO.encode() and str(upo) in tekst
+    assert upo.read_bytes() == _UPO.encode()
+    assert opis_pliku(upo, tryb_zdalny=watek.tryb_zdalny) in tekst
     assert not ekran._przycisk_edeklaracje_status.isEnabled()
     assert wyczyszczone == [_KWOTA]
     assert watek.conn.execute("SELECT COUNT(*) FROM zlozenie").fetchone()[0] == 0

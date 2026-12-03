@@ -70,6 +70,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import NieprawidlowaKwotaError, formatuj_kwote, parsuj_kwote
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import OknoPotwierdzenia, PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
 from eliczydlo.gui.polecenia import GotowoscRoku
 from eliczydlo.gui.powloka import (
     STAN_INFORMACJA,
@@ -80,6 +81,7 @@ from eliczydlo.gui.powloka import (
 )
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.klienci.formularze_remanentu import (
     BrakPozycjiSpisuError,
     NiezgodnoscZArkuszemError,
@@ -786,6 +788,10 @@ class EkranZamkniecia(QWidget):
         uklad.addWidget(self._tabela_rok)
         uklad.addWidget(self._werdykt_rok)
         uklad.addLayout(pasek_rok)
+        # Eksporty zapisane przez serwer (tryb zdalny): pobranie do katalogu podręcznego i otwarcie.
+        self._panel_eksportu = PanelPlikowSerwera(watek, self, nazwa_rodzaju="eksport")
+        self._panel_eksportu.setObjectName("zamkniecia_eksport_serwera")
+        uklad.addWidget(self._panel_eksportu)
         uklad.addWidget(self._przycisk_odswiez)
         uklad.addStretch()
 
@@ -885,32 +891,38 @@ class EkranZamkniecia(QWidget):
             self.odswiez()
 
     def _pokaz_wynik_zamkniecia_miesiaca(self, sciezki: list[Path]) -> None:
+        self._panel_eksportu.ustaw_pliki(sciezki)
         QMessageBox.information(
             self,
             "Miesiąc zamknięty",
-            "Zamknięcie zapisane. Wyeksportowano: " + ", ".join(str(p) for p in sciezki),
+            "Zamknięcie zapisane. Wyeksportowano: " + self._opis_plikow(sciezki),
         )
 
     def _pokaz_wynik_zamkniecia_roku(self, wynik: WynikZamknieciaRokuIEksportu) -> None:
+        self._panel_eksportu.ustaw_pliki(wynik.eksport)
         QMessageBox.information(
             self, "Rok zamknięty", f"Zamknięcie zapisane: rok {wynik.rok}."
         )
 
     def _pokaz_wynik_remanentu_poczatkowego(self, wynik: WynikRemanentu) -> None:
+        self._panel_eksportu.ustaw_pliki(wynik.eksport)
         QMessageBox.information(
             self,
             "Remanent zapisany",
             "Remanent początkowy zapisany jako pozycja nr 1 księgi. "
-            "Wyeksportowano: " + ", ".join(str(p) for p in wynik.eksport),
+            "Wyeksportowano: " + self._opis_plikow(wynik.eksport),
         )
 
     def _pokaz_wynik_remanentu_koncowego(self, wynik: WynikRemanentuKoncowego) -> None:
+        self._panel_eksportu.ustaw_pliki(wynik.eksport)
         QMessageBox.information(
             self,
             "Remanent zapisany",
-            "Remanent końcowy zapisany. Wyeksportowano: "
-            + ", ".join(str(p) for p in wynik.eksport),
+            "Remanent końcowy zapisany. Wyeksportowano: " + self._opis_plikow(wynik.eksport),
         )
+
+    def _opis_plikow(self, sciezki: list[Path]) -> str:
+        return ", ".join(opis_pliku(p, tryb_zdalny=self._watek.tryb_zdalny) for p in sciezki)
 
     def _pokaz_miesiace(self, miesiace: list[str]) -> None:
         self._ustaw_zajety(False)
@@ -1151,7 +1163,7 @@ class EkranZamkniecia(QWidget):
         self._kontekst.wyslij(
             self._watek,
             _POL_ZAMKNIJ_MIESIAC,
-            polecenia.zamknij_miesiac,
+            potwierdzone_w_dialogu(self._watek, polecenia.zamknij_miesiac),
             stan.okres,
             opis=f"Zamknięcie miesiąca {stan.okres}.",
         )
@@ -1171,7 +1183,7 @@ class EkranZamkniecia(QWidget):
         self._kontekst.wyslij(
             self._watek,
             _POL_ZAMKNIJ_MIESIAC,
-            polecenia.zamknij_miesiac,
+            potwierdzone_w_dialogu(self._watek, polecenia.zamknij_miesiac),
             stan.okres,
             mimo_ostrzezen=True,
             uzasadnienie=uzasadnienie,
@@ -1189,7 +1201,7 @@ class EkranZamkniecia(QWidget):
         self._kontekst.wyslij(
             self._watek,
             _POL_ZAMKNIJ_ROK,
-            polecenia.zamknij_rok,
+            potwierdzone_w_dialogu(self._watek, polecenia.zamknij_rok),
             gotowosc.rok,
             opis=f"Zamknięcie roku {gotowosc.rok}.",
         )

@@ -55,6 +55,8 @@ lokalne, nieznane bramce nic o nich nie ubywa."""
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import httpx
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPersistentModelIndex, Qt
 from PySide6.QtWidgets import (
@@ -77,9 +79,11 @@ from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.dialogi_jpk import PotwierdzenieWysylkiJPKDialog
+from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
 from eliczydlo.gui.powloka import naglowek_ekranu, zastosuj_wyglad_tabeli
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.jpk.dane import DaneOkresuJPK
 from eliczydlo.jpk.pkpir import WynikGeneracjiPKPIR
 from eliczydlo.jpk.st import WynikGeneracjiST
@@ -290,6 +294,13 @@ class EkranVatJpk(QWidget):
         uklad_grupy_okres.addLayout(pasek_okres)
         uklad_grupy_okres.addWidget(self._etykieta_stan_wysylki)
         uklad_grupy_okres.addWidget(self._etykieta_sumy)
+        # Pliki zapisane przez serwer (tryb zdalny): pobranie do katalogu podręcznego i otwarcie.
+        self._panel_v7m = PanelPlikowSerwera(watek, self, nazwa_rodzaju="JPK_V7M")
+        self._panel_v7m.setObjectName("vat_jpk_v7m_serwera")
+        uklad_grupy_okres.addWidget(self._panel_v7m)
+        self._panel_upo = PanelPlikowSerwera(watek, self, nazwa_rodzaju="UPO")
+        self._panel_upo.setObjectName("vat_jpk_upo_serwera")
+        uklad_grupy_okres.addWidget(self._panel_upo)
         uklad_grupy_okres.addWidget(QLabel("Rejestr sprzedaży:"))
         uklad_grupy_okres.addWidget(self._tabela_sprzedaz)
         uklad_grupy_okres.addWidget(QLabel("Rejestr zakupu:"))
@@ -319,6 +330,9 @@ class EkranVatJpk(QWidget):
         grupa_pkpir = QGroupBox("JPK_PKPiR za rok (roczny)")
         uklad_grupy_pkpir = QVBoxLayout(grupa_pkpir)
         uklad_grupy_pkpir.addLayout(formularz_pkpir)
+        self._panel_pkpir = PanelPlikowSerwera(watek, self, nazwa_rodzaju="JPK_PKPiR")
+        self._panel_pkpir.setObjectName("vat_jpk_pkpir_serwera")
+        uklad_grupy_pkpir.addWidget(self._panel_pkpir)
         uklad.addWidget(grupa_pkpir)
 
         # --- JPK_ST za rok ---
@@ -351,6 +365,9 @@ class EkranVatJpk(QWidget):
         grupa_st = QGroupBox("JPK_ST za rok (ewidencja środków trwałych)")
         uklad_grupy_st = QVBoxLayout(grupa_st)
         uklad_grupy_st.addLayout(formularz_st)
+        self._panel_st = PanelPlikowSerwera(watek, self, nazwa_rodzaju="JPK_ST")
+        self._panel_st.setObjectName("vat_jpk_st_serwera")
+        uklad_grupy_st.addWidget(self._panel_st)
         uklad.addWidget(grupa_st)
 
         self._przycisk_pokaz.clicked.connect(self._pokaz_rejestry)
@@ -485,7 +502,7 @@ class EkranVatJpk(QWidget):
         self._kontekst.wyslij(
             self._watek,
             _POL_WYSLIJ,
-            polecenia.wyslij_jpk_v7m,
+            potwierdzone_w_dialogu(self._watek, polecenia.wyslij_jpk_v7m),
             okres,
             opis=f"Wysyłka JPK_V7M za okres {okres} do bramki Ministerstwa Finansów",
             srodowisko=srodowisko,
@@ -544,6 +561,8 @@ class EkranVatJpk(QWidget):
         self._przycisk_wyslij.setEnabled(False)
         self._ustaw_przyciski_generowania()
         self._etykieta_pkpir.setText("")
+        for panel in (self._panel_v7m, self._panel_upo, self._panel_pkpir, self._panel_st):
+            panel.wyczysc()
         self._etykieta_status_vat.setText("Sprawdzanie statusu VAT…")
         self._zapytaj_o_status_vat()
 
@@ -587,12 +606,14 @@ class EkranVatJpk(QWidget):
             if not isinstance(wynik, WynikGeneracji):
                 return
             self._ostatni_wynik_v7m = wynik
+            self._panel_v7m.ustaw_pliki([wynik.sciezka_xml])
+            self._panel_upo.wyczysc()
             self._przycisk_wyslij.setEnabled(True)
             self._pokaz_dane_okresu(wynik.dane)
             QMessageBox.information(
                 self,
                 "JPK_V7M wygenerowany",
-                f"Zapisano: {wynik.sciezka_xml}\nP_38 (należny): "
+                f"Zapisano: {self._opis_pliku(wynik.sciezka_xml)}\nP_38 (należny): "
                 f"{formatuj_kwote(wynik.dane.p_38_podatek_nalezny)} zł\nP_48 (naliczony): "
                 f"{formatuj_kwote(wynik.dane.p_48_podatek_naliczony)} zł\nP_51 (do zapłaty): "
                 f"{formatuj_kwote(wynik.dane.p_51_do_zaplaty)} zł",
@@ -620,24 +641,30 @@ class EkranVatJpk(QWidget):
                 f"{wynik.wynik.numer_referencyjny}, status: {wynik.status}"
             )
             if wynik.sciezka_upo:
-                tekst += f"\nUPO: {wynik.sciezka_upo}"
+                tekst += f"\nUPO: {self._opis_pliku(wynik.sciezka_upo)}"
+                self._panel_upo.ustaw_pliki([wynik.sciezka_upo])
             QMessageBox.information(self, "Wysłano do e-bramki", tekst)
         elif id_polecenia == _POL_GENERUJ_PKPIR:
             self._przycisk_generuj_pkpir.setEnabled(True)
             if not isinstance(wynik, WynikGeneracjiPKPIR):
                 return
+            self._panel_pkpir.ustaw_pliki([wynik.sciezka_xml])
             self._etykieta_pkpir.setText(
-                f"Zapisano: {wynik.sciezka_xml} — P_4 (dochód roczny): "
+                f"Zapisano: {self._opis_pliku(wynik.sciezka_xml)} — P_4 (dochód roczny): "
                 f"{formatuj_kwote(wynik.dane.dochod)} zł"
             )
         elif id_polecenia == _POL_GENERUJ_ST:
             self._przycisk_generuj_st.setEnabled(True)
             if not isinstance(wynik, WynikGeneracjiST):
                 return
+            self._panel_st.ustaw_pliki([wynik.sciezka_xml])
             self._etykieta_st.setText(
-                f"Zapisano: {wynik.sciezka_xml} — {len(wynik.dane.wiersze)} "
+                f"Zapisano: {self._opis_pliku(wynik.sciezka_xml)} — {len(wynik.dane.wiersze)} "
                 "składników w ewidencji."
             )
+
+    def _opis_pliku(self, sciezka: str | Path) -> str:
+        return opis_pliku(sciezka, tryb_zdalny=self._watek.tryb_zdalny)
 
     def _pokaz_dane_okresu(self, dane) -> None:
         self._model_sprzedaz.ustaw_wiersze(dane.sprzedaz)

@@ -20,7 +20,9 @@ from pathlib import Path
 from fastapi import HTTPException
 from fastapi.responses import FileResponse
 
-from eliczydlo.core.config import Konfiguracja
+from eliczydlo.klienci.korzenie_plikow import dozwolone_korzenie
+
+__all__ = ["TYPY_PLIKOW", "dozwolone_korzenie", "odpowiedz_plikiem"]
 
 #: Rozszerzenia, które strona w ogóle oddaje, i ich typy. Nieznane
 #: rozszerzenie to 415 (nie zgadujemy typu).
@@ -35,12 +37,6 @@ TYPY_PLIKOW: dict[str, str] = {
 }
 
 _NAZWA_NIEDOZWOLONA = re.compile(r"[\x00-\x1f\x7f/\\]")
-
-
-def dozwolone_korzenie(cfg: Konfiguracja) -> tuple[Path, ...]:
-    """Katalogi, z których strona oddaje pliki: eksporty audytowe
-    (`dane/eksport`) i dokumenty bieżące."""
-    return (cfg.sciezka("eksport"), cfg.sciezka("biezace"))
 
 
 def odpowiedz_plikiem(

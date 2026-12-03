@@ -91,6 +91,8 @@ remanent, wchodzą korekty), a kwot do zapłaty ten ekran nie zna."""
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QGridLayout,
@@ -118,6 +120,7 @@ from eliczydlo.gui.powloka import (
     naglowek_ekranu,
     separator,
 )
+from eliczydlo.gui.stan_kopii import StanKopii, opis_zrodla
 from eliczydlo.uslugi.pulpit import DanePulpitu
 
 #: Wartość `DanePulpitu.rodzaj_ksiegi` dla podmiotów prowadzących pełne
@@ -330,6 +333,16 @@ class EkranPulpit(QWidget):
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
+
+        #: Stan kopii z serwera w oknie zdalnym (`ustaw_stan_kopii`); `None`
+        #: to okno na lokalnej bazie. Stopka mówi wtedy o kopii z serwera,
+        #: tym samym stanem co pasek kopii nad ekranem.
+        self._stan_kopii: StanKopii | None = None
+        #: Rok ostatnich pokazanych danych; `None` przed pierwszymi danymi.
+        self._rok_stopki: int | None = None
+        #: Po błędzie odczytu stopka mówi o błędzie, nie o źródle danych, i
+        #: zmiana stanu kopii jej nie nadpisuje.
+        self._blad_stopki = False
 
         # `naglowek_ekranu` (rola `tytul-ekranu`) zamiast
         # gołego `QLabel` + `<h2>` — stopień/grubość/kolor mają brać się
@@ -584,9 +597,8 @@ class EkranPulpit(QWidget):
         ikona = QLabel()
         ikona.setPixmap(ikony.piktogram("info", styl.TEKST_DRUGORZEDNY, 14))
 
-        self._etykieta_zrodla = QLabel(
-            f"Źródło: lokalna baza programu. {self._TEKST_LADOWANIA}"
-        )
+        self._etykieta_zrodla = QLabel()
+        self._napisz_zrodlo()
         self._etykieta_zrodla.setProperty("rola", "podpis")
 
         self.pigulka_stopki = PigulkaStanu(STAN_NIEZNANY, "Dane niewczytane")
@@ -751,11 +763,31 @@ class EkranPulpit(QWidget):
             else "Sprawdzone — nic nie blokuje kolejnych etapów.",
         )
 
-    def _pokaz_stopke(self, dane: DanePulpitu) -> None:
+    def ustaw_stan_kopii(self, stan: StanKopii) -> None:
+        """Okno zdalne: dane pulpitu są z kopii ksiąg pobranej z serwera, a
+        nie z lokalnej bazy. Wołane z tym samym stanem co `PasekKopii`, więc
+        stopka i pasek nie mówią o kopii dwóch różnych rzeczy."""
+        self._stan_kopii = stan
+        if not self._blad_stopki:
+            self._napisz_zrodlo()
+
+    def _napisz_zrodlo(self) -> None:
+        if self._stan_kopii is None:
+            zrodlo = "lokalna baza programu"
+        else:
+            zrodlo = opis_zrodla(self._stan_kopii, datetime.now(UTC))
+        if self._rok_stopki is None:
+            self._etykieta_zrodla.setText(f"Źródło: {zrodlo}. {self._TEKST_LADOWANIA}")
+            return
         self._etykieta_zrodla.setText(
-            f"Źródło: lokalna baza programu, rok {dane.rok}. "
+            f"Źródło: {zrodlo}, rok {self._rok_stopki}. "
             "Bez odpytywania KSeF, e-US ani białej listy."
         )
+
+    def _pokaz_stopke(self, dane: DanePulpitu) -> None:
+        self._rok_stopki = dane.rok
+        self._blad_stopki = False
+        self._napisz_zrodlo()
         if dane.blokady or dane.miesiace_bez_wpisow or dane.automat_pobierania:
             ile = (
                 len(dane.blokady)
@@ -810,6 +842,7 @@ class EkranPulpit(QWidget):
         for krok in self._kroki.values():
             krok.ustaw_stan(STAN_NIEZNANY)
 
+        self._blad_stopki = True
         self._etykieta_zrodla.setText(
             f"Nie udało się wczytać danych ({type(wyjatek).__name__})."
         )

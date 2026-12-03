@@ -67,7 +67,7 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from functools import partial
 
 from PySide6.QtCore import QEvent, QObject, QRect, QSize, Qt, QTimer, Signal
@@ -100,6 +100,7 @@ from PySide6.QtWidgets import (
 )
 
 from eliczydlo.gui import ikony, styl, zasoby
+from eliczydlo.gui.stan_kopii import StanKopii, napis_pigulki
 
 #: Cztery stany `StatusSynchronizacji`. Nazwy są jednocześnie wartościami
 #: właściwości `stan` w arkuszu (`QLabel[rola="status"][stan="..."]`), więc
@@ -1739,6 +1740,76 @@ class StatusSynchronizacji(EtykietaElidowana):
         self.setProperty("stan", stan)
         self.setText(tekst)
         _przemaluj(self)
+
+
+#: Co ile milisekund pasek kopii przelicza wiek kopii („5 min temu”).
+ODSWIEZENIE_WIEKU_KOPII_MS = 30_000
+
+_STAN_PIGULKI_KOPII = {
+    "swieza": STAN_ZAKONCZONO,
+    "uwaga": STAN_WYMAGA_UWAGI,
+    "odswiezanie": STAN_OCZEKUJE,
+}
+
+
+class PasekKopii(QWidget):
+    """Pasek pod nagłówkiem okna pracującego na kopii ksiąg z serwera: pigułka
+    z wiekiem kopii („Kopia z 14:05 (5 min temu)”, „Bez połączenia, tylko do
+    odczytu: …”) i przycisk „Odśwież kopię”.
+
+    Osobny pasek, a nie dopisek w nagłówku: nagłówek ma budżet szerokości
+    liczony do piksela (patrz `NaglowekAplikacji`), a napis z wiekiem kopii
+    jest długi. Okno z lokalną bazą ukrywa pasek, więc jego układ się nie
+    zmienia. Wiek przelicza własny zegar (dziecko widżetu, jak w
+    `StatusSynchronizacji`), bo „5 min temu” starzeje się bez zdarzeń z
+    wątku. Przycisk emituje `odswiez_zadano`; decyzję o pobraniu podejmuje
+    wątek okna, a pasek tylko blokuje przycisk na czas odświeżania."""
+
+    odswiez_zadano = Signal()
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._stan = StanKopii(pobrano=None)
+        self._pigulka = PigulkaStanu(STAN_OCZEKUJE, "")
+        self.przycisk_odswiez = QPushButton("Odśwież kopię")
+        self.przycisk_odswiez.clicked.connect(self._klik)
+
+        uklad = QHBoxLayout(self)
+        uklad.setContentsMargins(styl.ODSTEP_L, styl.ODSTEP_XS, styl.ODSTEP_L, styl.ODSTEP_XS)
+        uklad.setSpacing(styl.ODSTEP_S)
+        uklad.addWidget(self._pigulka)
+        uklad.addStretch(1)
+        uklad.addWidget(self.przycisk_odswiez)
+
+        self._zegar = QTimer(self)
+        self._zegar.setInterval(ODSWIEZENIE_WIEKU_KOPII_MS)
+        self._zegar.timeout.connect(self.przelicz_wiek)
+        self._zegar.start()
+        self.ustaw_stan(self._stan)
+
+    def stan(self) -> StanKopii:
+        return self._stan
+
+    def tekst(self) -> str:
+        return self._pigulka.tekst()
+
+    def ustaw_stan(self, stan: StanKopii) -> None:
+        self._stan = stan
+        self.przelicz_wiek()
+
+    def przelicz_wiek(self, teraz: datetime | None = None) -> None:
+        """Przelicza napis z wiekiem kopii na chwilę `teraz` (domyślnie
+        zegar systemowy)."""
+        rodzaj, tekst = napis_pigulki(self._stan, teraz or datetime.now(UTC))
+        self._pigulka.ustaw(_STAN_PIGULKI_KOPII[rodzaj], tekst)
+        self._pigulka.setToolTip(self._stan.przyczyna)
+        self.przycisk_odswiez.setEnabled(not self._stan.odswiezanie)
+
+    def _klik(self) -> None:
+        # Blokada do pierwszego stanu z wątku: drugi klik w trakcie pobierania
+        # nie ma po co kolejkować kolejnego pobrania.
+        self.przycisk_odswiez.setEnabled(False)
+        self.odswiez_zadano.emit()
 
 
 #: Napis awatara, gdy z podanej nazwy nie da się wyjąć ANI JEDNEJ litery.

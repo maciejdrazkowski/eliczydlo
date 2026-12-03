@@ -574,3 +574,244 @@ def test_test_instalacji_na_czystym_ubuntu_po_kazdej_zmianie_wdrozenia():
     assert "  workflow_dispatch:" in tekst
     for sciezka in ("deploy/**", "docs/INSTALACJA-SERWERA.md", "src/eliczydlo/**", ".github/workflows/serwer.yml"):
         assert f"      - {sciezka}\n" in tekst, sciezka
+
+
+# --- dostęp okna z laptopa przez ssh: `eliczydlo zdalnie` ---
+
+SLICE_ZDALNE = "eliczydlo-zdalne.slice"
+
+
+def _rozmiar(wartosc: str) -> int:
+    mnoznik = {"K": 1024, "M": 1024**2, "G": 1024**3}
+    return int(wartosc[:-1]) * mnoznik[wartosc[-1]] if wartosc[-1] in mnoznik else int(wartosc)
+
+
+def _uruchom_wrapper(tmp_path: Path, argumenty: list[str], srodowisko: dict[str, str] | None = None):
+    """Wrapper z podstawionymi `id` (root) i `systemd-run` (zapisuje argumenty, jedno słowo na linię)."""
+    import os
+    import subprocess
+
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    zapis = tmp_path / "argumenty.txt"
+    (bin_ / "id").write_text("#!/bin/sh\necho 0\n")
+    (bin_ / "systemd-run").write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > {zapis}\nenv > {tmp_path / "env.txt"}\n')
+    for plik in bin_.iterdir():
+        plik.chmod(0o755)
+    srodowisko = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", **(srodowisko or {})}
+    wynik = subprocess.run(
+        ["bash", str(DEPLOY / "bin" / "eliczydlo"), *argumenty],
+        env=srodowisko,
+        capture_output=True,
+        stdin=subprocess.DEVNULL,
+        check=False,
+    )
+    slowa = zapis.read_text().splitlines() if zapis.exists() else None
+    return wynik, slowa
+
+
+def test_zdalnie_dostaje_limity_czasu_i_slice_oraz_pipe(tmp_path):
+    wynik, slowa = _uruchom_wrapper(tmp_path, ["zdalnie"])
+    assert wynik.returncode == 0, wynik.stderr
+    assert slowa is not None
+    pary = [(slowa[i + 1].split("=", 1)[0], slowa[i + 1]) for i, s in enumerate(slowa) if s == "-p"]
+    wlasciwosci = [p for _, p in pary]
+    assert "RuntimeMaxSec=15min" in wlasciwosci
+    assert "TimeoutStopSec=10s" in wlasciwosci
+    assert f"Slice={SLICE_ZDALNE}" in wlasciwosci
+    assert "--pipe" in slowa and "--pty" not in slowa
+    assert slowa[-2:] == [PYTHON_VENV, "zdalnie"]
+
+
+def test_zdalnie_odmawia_argumentow_i_nie_uruchamia_jednostki(tmp_path):
+    wynik, slowa = _uruchom_wrapper(tmp_path, ["zdalnie", "kpir", "status"])
+    assert wynik.returncode == 2
+    assert slowa is None
+
+
+def test_zdalnie_ignoruje_ssh_original_command(tmp_path):
+    wynik, slowa = _uruchom_wrapper(tmp_path, ["zdalnie"], {"SSH_ORIGINAL_COMMAND": "bash -i; echo PRZEMYT"})
+    assert wynik.returncode == 0, wynik.stderr
+    assert slowa is not None
+    assert not any("PRZEMYT" in s or "bash" in s for s in slowa), slowa
+    assert "SSH_ORIGINAL_COMMAND" not in (tmp_path / "env.txt").read_text()
+
+
+def test_zwykle_polecenie_nie_dostaje_limitow_zdalnych(tmp_path):
+    wynik, slowa = _uruchom_wrapper(tmp_path, ["kpir", "status"])
+    assert wynik.returncode == 0, wynik.stderr
+    assert slowa is not None
+    tekst = "\n".join(slowa)
+    assert "RuntimeMaxSec" not in tekst and SLICE_ZDALNE not in tekst
+    assert slowa[-3:] == [PYTHON_VENV, "kpir", "status"]
+
+
+def test_slice_zdalne_ogranicza_sume_wywolan():
+    """Slice musi mieścić co najmniej jedno wywołanie i dawać wspólny sufit pamięci, zadań i dysku."""
+    plik = SYSTEMD / SLICE_ZDALNE
+    sekcja = dict(_sekcje(plik)["Slice"])
+    cli = dict(_service("eliczydlo-cli@.service"))
+    assert _rozmiar(sekcja["MemoryMax"]) >= _rozmiar(cli["MemoryMax"])
+    assert _rozmiar(sekcja["MemoryMax"]) <= 2 * _rozmiar(cli["MemoryMax"])
+    assert sekcja["MemorySwapMax"] == "0"
+    assert int(cli["TasksMax"]) <= int(sekcja["TasksMax"]) <= 4 * int(cli["TasksMax"])
+    assert int(sekcja["CPUWeight"]) <= int(cli["CPUWeight"])
+    assert int(sekcja["IOWeight"]) <= int(cli["IOWeight"])
+    assert "Service" not in _sekcje(plik)
+
+
+def test_instalator_kopiuje_wszystkie_pliki_systemd_i_weryfikuje_slice():
+    tekst = (DEPLOY / "instaluj.sh").read_bytes().decode("utf-8")
+    assert 'for u in "$repo"/deploy/systemd/*; do' in tekst
+    assert '*) zainstaluj_plik "$u" "$UNITY/$nazwa" 0644' in tekst
+    assert "systemd-analyze verify $nazwy" in tekst
+
+
+def test_odinstalowanie_zatrzymuje_slice_przed_usunieciem_jednostek():
+    tekst = (DEPLOY / "instaluj.sh").read_bytes().decode("utf-8")
+    odinstaluj = tekst.split("\nodinstaluj() {\n", 1)[1].split("\n}\n", 1)[0]
+    zatrzymanie = odinstaluj.index("systemctl stop 'eliczydlo-*.slice'")
+    assert zatrzymanie < odinstaluj.index('rm -rf "$UNITY"/eliczydlo-*')
+    assert SLICE_ZDALNE.startswith("eliczydlo-") and SLICE_ZDALNE.endswith(".slice")
+
+
+# Wzorce nie mogą pasować do samych siebie, bo skan obejmuje też ten plik.
+_WZORCE_KLUCZY = (
+    r"AAAAC3NzaC1lZDI1NTE5[A-Za-z0-9+/]{20,}",  # Ed25519
+    r"AAAAB3NzaC1yc2E[A-Za-z0-9+/]{20,}",  # RSA
+    r"AAAAE2VjZHNhLXNoYTIt[A-Za-z0-9+/]{20,}",  # ECDSA
+    r"sk-(?:ssh-ed25519|ecdsa-sha2-nistp256)@openssh\.com",  # klucze sprzętowe
+    r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----",  # PEM: RSA, EC, DSA, OPENSSH, ENCRYPTED, bez przymiotnika
+    r"PuTTY-User-Key-Fil[e]",  # PPK
+)
+
+
+def test_deploy_i_ten_plik_nie_zawieraja_prawdziwego_klucza():
+    pliki = [p for p in DEPLOY.rglob("*") if p.is_file()] + [Path(__file__)]
+    assert len(pliki) > 20
+    for plik in pliki:
+        tekst = plik.read_bytes().decode("utf-8", errors="replace")
+        for wzorzec in _WZORCE_KLUCZY:
+            assert not re.search(wzorzec, tekst), (str(plik), wzorzec)
+
+
+# --- instrukcje dostępu okna: punkt 10 INSTALACJA-SERWERA.md i INSTALACJA-WINDOWS.md ----------------------
+
+INSTRUKCJA_WINDOWS = REPO / "docs" / "INSTALACJA-WINDOWS.md"
+KOMENTARZ_KLUCZA_OKNA = "eliczydlo-okno"
+
+
+def _sekcja(sciezka: Path, naglowek: str) -> str:
+    """Treść od `naglowek` do następnego nagłówka tego samego albo wyższego poziomu."""
+    tekst = sciezka.read_bytes().decode("utf-8")
+    assert tekst.count(f"\n{naglowek}\n") == 1, naglowek
+    poziom = naglowek.split(" ", 1)[0]
+    reszta = tekst.split(f"\n{naglowek}\n", 1)[1]
+    koniec = re.search(rf"^#{{1,{len(poziom)}}} ", reszta, re.MULTILINE)
+    return reszta[: koniec.start()] if koniec else reszta
+
+
+def _sekcja_serwera() -> str:
+    return _sekcja(INSTRUKCJA, "## 10. Okno na Windows z księgą na tym serwerze")
+
+
+def _sekcja_windows() -> str:
+    return _sekcja(INSTRUKCJA_WINDOWS, "## Praca z księgą na serwerze")
+
+
+def _bloki(tekst: str, jezyk: str) -> list[str]:
+    return re.findall(rf"^```{jezyk}\n(.*?)^```$", tekst, re.MULTILINE | re.DOTALL)
+
+
+def test_wpis_klucza_okna_uruchamia_wylacznie_zdalnie_i_jest_w_tescie_instalacji():
+    polecenia = [linia for blok in _bloki_bash(_sekcja_serwera()) for linia in blok]
+    dopisania = [linia for linia in polecenia if ">> ~root/.ssh/authorized_keys" in linia]
+    assert len(dopisania) == 1, dopisania
+    wpis = dopisania[0]
+    format_wpisu = shlex.split(wpis)[1]
+    opcje, reszta = format_wpisu.rsplit(" ", 1)
+    # Same opcje `restrict` i `command=` na wrapper: każda dopisana opcja cofa część `restrict`.
+    assert opcje == 'restrict,command="/usr/local/bin/eliczydlo zdalnie"'
+    assert reszta == "%s\\n" and '"$KLUCZ_OKNA"' in wpis
+    assert "/usr/local/bin/eliczydlo" in (DEPLOY / "instaluj.sh").read_bytes().decode("utf-8")
+    # Linia klucza z bloku `sh`: zaślepka Ed25519 z komentarzem, po którym działa wycofanie.
+    (klucz_okna,) = re.findall(r"^KLUCZ_OKNA='([^']*)'$", _sekcja_serwera(), re.MULTILINE)
+    typ, klucz, komentarz = klucz_okna.split(" ")
+    assert typ == "ssh-ed25519" and klucz.startswith("AAAA...") and "KLUCZ_PUBLICZNY" in klucz
+    assert komentarz == KOMENTARZ_KLUCZA_OKNA
+    assert f"sed -i '/ {KOMENTARZ_KLUCZA_OKNA}$/d' ~root/.ssh/authorized_keys" in polecenia
+    assert f"grep -c ' {KOMENTARZ_KLUCZA_OKNA}$' ~root/.ssh/authorized_keys" in polecenia
+    # Ten sam komentarz nadaje para kluczy z instrukcji Windows i z testu instalacji.
+    assert f'-C "{KOMENTARZ_KLUCZA_OKNA}"' in _sekcja_windows()
+    assert f"-C {KOMENTARZ_KLUCZA_OKNA} " in TEST_INSTALACJI.read_bytes().decode("utf-8")
+
+
+def test_zadanie_wersja_w_instrukcjach_jest_ksztaltu_z_kodeka():
+    import json
+
+    from eliczydlo.klienci import zdalne_kodek
+
+    tresc = json.dumps(zdalne_kodek.zakoduj({"op": "wersja"}), separators=(",", ":"))
+    assert tresc == '{"$t":"dict","v":[["op","wersja"]]}'
+    polecenia = [linia for blok in _bloki_bash(_sekcja_serwera()) for linia in blok]
+    assert f"printf '%s\\n' '{tresc}' | eliczydlo zdalnie" in polecenia
+    assert f"`'{tresc}' \\| ssh eliczydlo-okno`" in _sekcja_windows()
+
+
+def test_limity_okna_w_instrukcji_i_tescie_sa_z_jednostki_i_wrappera():
+    sekcja = dict(_sekcje(SYSTEMD / SLICE_ZDALNE)["Slice"])
+    pamiec, zadania = _rozmiar(sekcja["MemoryMax"]), int(sekcja["TasksMax"])
+    tekst = _sekcja_serwera()
+    test_instalacji = TEST_INSTALACJI.read_bytes().decode("utf-8")
+    assert f"`MemoryMax={pamiec}`" in tekst and f"`TasksMax={zadania}`" in tekst
+    assert f"`MemoryMax={sekcja['MemoryMax']}`" in tekst
+    assert f"grep -qx 'MemoryMax={pamiec}'" in test_instalacji
+    assert f"grep -qx 'TasksMax={zadania}'" in test_instalacji
+    wrapper = (DEPLOY / "bin" / "eliczydlo").read_bytes().decode("utf-8")
+    for wlasciwosc in re.findall(r"`((?:RuntimeMaxSec|TimeoutStopSec)=[^`]+)`", tekst):
+        assert wlasciwosc in wrapper, wlasciwosc
+    assert "RuntimeMaxSec=" in tekst and "TimeoutStopSec=" in tekst
+
+
+def test_sekcja_zdalny_w_instrukcji_windows_zgadza_sie_z_programem_i_aliasem():
+    import tomllib
+
+    tekst = _sekcja_windows()
+    (blok_toml,) = _bloki(tekst, "toml")
+    zdalny = tomllib.loads(blok_toml)["zdalny"]
+    assert tuple(zdalny) == sesja.KLUCZE_ZDALNY
+    assert all(isinstance(w, str) and w.strip() for w in zdalny.values())
+    # Polecenie configu to polecenie z wpisu klucza na serwerze.
+    assert f'command="/usr/local/bin/{zdalny["polecenie"]}"' in _sekcja_serwera()
+    (blok_ssh,) = _bloki(tekst, "text")
+    ustawienia = dict(linia.split(None, 1) for linia in blok_ssh.splitlines() if linia.strip())
+    assert ustawienia["Host"] == zdalny["host"]
+    assert ustawienia["User"] == "root"
+    assert ustawienia["IdentitiesOnly"] == "yes" and ustawienia["ClearAllForwardings"] == "yes"
+    assert ustawienia["RequestTTY"] == "no"
+    plik_klucza = ustawienia["IdentityFile"].rsplit("/", 1)[1]
+    assert f'-f "$env:USERPROFILE\\.ssh\\{plik_klucza}"' in tekst
+    assert f'ssh-add -d "$env:USERPROFILE\\.ssh\\{plik_klucza}"' in tekst
+
+
+def test_procedura_dostepu_okna_ma_odcisk_odbior_i_wycofanie():
+    serwer, windows = _sekcja_serwera(), _sekcja_windows()
+    for fraza in (
+        "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub",
+        "acceptenv",
+        "permituserenvironment",
+        "BASH_ENV",
+        "**Wycofanie dostępu**",
+        f"systemctl stop {SLICE_ZDALNE}",
+        "INSTALACJA-WINDOWS.md",
+    ):
+        assert fraza in serwer, fraza
+    for fraza in (
+        "ssh-keygen -t ED25519",
+        "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub",
+        "ssh -tt eliczydlo-okno",
+        "-o ClearAllForwardings=no -o ExitOnForwardFailure=yes -R ",
+        "### 6. Wycofanie",
+        "INSTALACJA-SERWERA.md",
+    ):
+        assert fraza in windows, fraza

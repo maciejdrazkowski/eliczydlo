@@ -239,6 +239,7 @@ class EkranKsiega(QWidget):
         pasek.addWidget(self._filtr_miesiaca)
         pasek.addStretch()
         pasek.addWidget(self._przycisk_eksport)
+        self._pasek_akcji = pasek
 
         # Uzupełnienie (pomiar fundamentu PO dzisiejszych zmian, potem
         # potwierdzone testem `test_ksiega_miesci_sie_w_budzecie_szerokosci`
@@ -313,6 +314,12 @@ class EkranKsiega(QWidget):
         polecenia eksportu (wątek roboczy) zostaje poza tym widgetem,
         żeby ekran nie znał `WatekBazy`."""
         return self._przycisk_eksport
+
+    def dodaj_do_paska(self, widget: QWidget) -> None:
+        """Dokłada widget przed przyciskiem eksportu. Ekran nie zna
+        `WatekBazy`, więc panel pobierania pliku eksportu z serwera
+        buduje `okno_glowne` i podaje go tutaj."""
+        self._pasek_akcji.insertWidget(self._pasek_akcji.count() - 1, widget)
 
     def ustaw_wiersze(self, rok: int, wiersze: tuple[WierszKpir, ...]) -> None:
         self._wszystkie_wiersze = wiersze

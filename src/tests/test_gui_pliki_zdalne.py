@@ -1,0 +1,478 @@
+"""Okno w trybie zdalnym: pliki idą na serwer jako bajty, pliki serwera są
+pobierane do katalogu podręcznego i otwierane stamtąd.
+
+Serwerem jest udawane łącze z tymi samymi regułami argumentów co wykonawca
+(`tests/udawane_lacze_zdalne.py`): ścieżka z laptopa w argumencie to odmowa,
+plik serwera musi leżeć w katalogach danych podmiotu. „Laptop” to katalog
+`laptop/` obok katalogów serwera, poza ich korzeniami.
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import date
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import httpx
+import pytest
+
+pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
+pytestmark = pytest.mark.gui
+
+from PySide6.QtWidgets import QDialog
+
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.gui import pliki_zdalne
+from eliczydlo.gui.screens import centrum_backup as backup_modul
+from eliczydlo.gui.screens import podatki as podatki_modul
+from eliczydlo.gui.screens.centrum_backup import EkranCentrumBackup
+from eliczydlo.gui.screens.faktury_sprzedaz import EkranFakturySprzedazy
+from eliczydlo.gui.screens.faktury_zakup import EkranFakturyZakupu
+from eliczydlo.gui.screens.podatki import EkranPodatki
+from eliczydlo.gui.kontekst_powloki import KontekstPowloki
+from eliczydlo.gui.stan_aplikacji import StanAplikacji
+from eliczydlo.gui.watek_zdalny import (
+    NieobslugiwaneWOknieZdalnymError,
+    PlikZLaptopa,
+    PlikZLaptopaError,
+    _bez_argumentow_serwera,
+    _Wywolanie,
+)
+from eliczydlo.klienci import polecenia
+from eliczydlo.klienci.wykonawca_zdalny import KOD_PLIK_POZA_KORZENIAMI
+from eliczydlo.klienci.zdalny_klient import OdmowaSerweraError
+from eliczydlo.uslugi import edeklaracje as uslugi_edeklaracje
+from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
+from tests.conftest import NIP_TESTOWY
+from tests.test_edeklaracje_bramka import _IMIE, _KWOTA, _NAZWISKO, _UPO, _XML_ZEZNANIA, Atrapa
+from tests.udawane_lacze_zdalne import WatekZdalnyTestowy
+
+ROK = 2026
+PDF = b"%PDF-1.4 faktura testowa"
+
+
+def _cfg(tmp_path: Path) -> Konfiguracja:
+    dane = {
+        "baza": {"migracja_przy_starcie": True},
+        "harmonogram": {"system": "schtasks"},
+        "firma": {"nazwa": "Testowa Firma", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
+        "podatnik": {"imie": _IMIE, "nazwisko": _NAZWISKO, "data_urodzenia": date(1980, 1, 1)},
+        "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 13)},
+        "sciezki": {"eksport": "eksport", "biezace": "biezace", "baza_danych": "test.db"},
+        "ksef": {"srodowisko_domyslne": "test"},
+        "podatki": {},
+        "jpk": {},
+        "backup": {"zrzuty_katalog_lokalny": "dane/backup"},
+    }
+    return Konfiguracja(katalog_glowny=tmp_path, dane_surowe=dane)
+
+
+@pytest.fixture
+def okno(qtbot, tmp_path, pomost_zadan):
+    cfg = _cfg(tmp_path)
+    sciezka_bazy = tmp_path / "test.db"
+    conn = db.polacz(sciezka_bazy)
+    db.migruj(conn)
+    conn.close()
+    watek = WatekZdalnyTestowy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    watek.ustaw_powloke(KontekstPowloki(cfg.firma_nip))
+    # Błędy zleceń z `_wyslij` czyta test z pomostu, nie okno.
+    watek.router_bledow.ustaw_domyslnego(lambda _id, _wyjatek: None)
+    with qtbot.waitSignal(watek.gotowy, timeout=60000):
+        watek.start()
+    yield SimpleNamespace(cfg=cfg, watek=watek, lacze=watek.lacze, tmp=tmp_path, pomost=pomost_zadan)
+    watek.zatrzymaj()
+    watek.wait(30000)
+
+
+@pytest.fixture
+def laptop(tmp_path) -> Path:
+    katalog = tmp_path / "laptop"
+    katalog.mkdir()
+    return katalog
+
+
+@pytest.fixture
+def otwarte(monkeypatch) -> list[str]:
+    """Pliki, które okno chciało otworzyć programem systemu."""
+    lista: list[str] = []
+    monkeypatch.setattr(
+        pliki_zdalne.QDesktopServices, "openUrl", staticmethod(lambda url: lista.append(url.toLocalFile()) or True)
+    )
+    return lista
+
+
+def _plik_serwera(okno: Any, *czesci: str, tresc: bytes = PDF) -> Path:
+    plik = okno.tmp / "biezace" / Path(*czesci)
+    plik.parent.mkdir(parents=True, exist_ok=True)
+    plik.write_bytes(tresc)
+    return plik
+
+
+def _katalog_podreczny(okno: Any) -> Path:
+    return okno.watek.katalog_podreczny_pliku("x").parent.parent
+
+
+def _wyslij(okno: Any, qtbot, id_zadania: str, polecenie: Any, *args: Any, **kwargs: Any) -> tuple[str, Any]:
+    okno.watek.wykonaj(id_zadania, polecenie, *args, opis="test pliku zdalnego", **kwargs)
+
+    def _jest() -> bool:
+        return any(w[0] == id_zadania for w in okno.pomost.wyniki + okno.pomost.bledy)
+
+    qtbot.waitUntil(_jest, timeout=60000)
+    for numer, wartosc in okno.pomost.wyniki:
+        if numer == id_zadania:
+            return "wynik", wartosc
+    return "blad", next(w for n, w in okno.pomost.bledy if n == id_zadania)
+
+
+def _wszystkie_teksty(wartosc: Any) -> list[str]:
+    """Wszystkie napisy w argumentach przesłanych łączem (ścieżki też)."""
+    if isinstance(wartosc, (str, Path)):
+        return [str(wartosc)]
+    if isinstance(wartosc, dict):
+        return [t for k, v in wartosc.items() for t in (*_wszystkie_teksty(k), *_wszystkie_teksty(v))]
+    if isinstance(wartosc, (list, tuple)):
+        return [t for element in wartosc for t in _wszystkie_teksty(element)]
+    return []
+
+
+def _nie_ma_sciezki_laptopa(okno: Any, laptop: Path) -> None:
+    for _podmiot, nazwa, argumenty, nazwane, _potw in okno.lacze.wywolania:
+        for tekst in _wszystkie_teksty([argumenty, nazwane]):
+            assert str(laptop) not in tekst, f"ścieżka laptopa w wywołaniu {nazwa}: {tekst}"
+
+
+# --- otwieranie plików serwera ---------------------------------------------
+
+
+def test_pdf_faktury_jest_pobierany_raz_a_drugie_otwarcie_bierze_go_z_katalogu_podrecznego(
+    qtbot, okno, otwarte
+):
+    pdf = _plik_serwera(okno, "2026", "faktury", "FV-1.pdf")
+    ekran = EkranFakturySprzedazy(okno.cfg, okno.watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    ekran._zaznaczony_wiersz = lambda: SimpleNamespace(sciezka_pdf=str(pdf))  # type: ignore[method-assign]
+
+    ekran._otworz_pdf()
+    qtbot.waitUntil(lambda: len(otwarte) == 1, timeout=60000)
+    ekran._otworz_pdf()
+    qtbot.waitUntil(lambda: len(otwarte) == 2, timeout=60000)
+
+    assert okno.lacze.pobrania_plikow == [str(pdf)]
+    assert otwarte[0] == otwarte[1] != str(pdf)
+    assert Path(otwarte[0]).is_relative_to(_katalog_podreczny(okno))
+    assert Path(otwarte[0]).name == "FV-1.pdf" and Path(otwarte[0]).read_bytes() == PDF
+
+
+def test_xml_faktury_zakupu_jest_otwierany_z_katalogu_podrecznego(qtbot, okno, otwarte):
+    xml = _plik_serwera(okno, "2026", "ksef", "zakup.xml", tresc=b"<Faktura/>")
+    ekran = EkranFakturyZakupu(okno.cfg, okno.watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    ekran._zaznaczony_wiersz = lambda: SimpleNamespace(sciezka_xml=str(xml))  # type: ignore[method-assign]
+
+    ekran._otworz_xml()
+    qtbot.waitUntil(lambda: len(otwarte) == 1, timeout=60000)
+
+    assert okno.lacze.pobrania_plikow == [str(xml)]
+    assert Path(otwarte[0]).is_relative_to(_katalog_podreczny(okno)) and Path(otwarte[0]).read_bytes() == b"<Faktura/>"
+
+
+def test_dwa_pliki_o_tej_samej_nazwie_z_roznych_katalogow_nie_nadpisuja_sie(qtbot, okno, otwarte):
+    a = _plik_serwera(okno, "2026", "a", "faktura.pdf", tresc=PDF + b" A")
+    b = _plik_serwera(okno, "2026", "b", "faktura.pdf", tresc=PDF + b" B")
+    ekran = EkranFakturySprzedazy(okno.cfg, okno.watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    for plik in (a, b):
+        ekran._zaznaczony_wiersz = lambda plik=plik: SimpleNamespace(sciezka_pdf=str(plik))  # type: ignore[method-assign]
+        ekran._otworz_pdf()
+    qtbot.waitUntil(lambda: len(otwarte) == 2, timeout=60000)
+
+    assert otwarte[0] != otwarte[1]
+    assert Path(otwarte[0]).read_bytes().endswith(b" A") and Path(otwarte[1]).read_bytes().endswith(b" B")
+
+
+def test_swieze_pobranie_zastepuje_plik_wygenerowany_ponownie_pod_ta_sama_nazwa(qtbot, okno):
+    eksport = _plik_serwera(okno, "2026", "eksport.csv", tresc=b"stary")
+    wynik: list[Any] = []
+    okno.watek.plik_pobrany.connect(lambda _t, plik: wynik.append(Path(plik)))
+    okno.watek.pobierz_plik("p1", eksport)
+    qtbot.waitUntil(lambda: len(wynik) == 1, timeout=60000)
+    eksport.write_bytes(b"nowy")
+
+    okno.watek.pobierz_plik("p2", eksport)  # z katalogu podręcznego
+    qtbot.waitUntil(lambda: len(wynik) == 2, timeout=60000)
+    assert wynik[1].read_bytes() == b"stary" and okno.lacze.pobrania_plikow == [str(eksport)]
+
+    okno.watek.pobierz_plik("p3", eksport, swiezo=True)
+    qtbot.waitUntil(lambda: len(wynik) == 3, timeout=60000)
+    assert wynik[2].read_bytes() == b"nowy" and okno.lacze.pobrania_plikow == [str(eksport)] * 2
+
+
+def test_plik_poza_katalogami_danych_jest_odmowa_i_nic_sie_nie_otwiera(qtbot, okno, laptop, otwarte, monkeypatch):
+    obcy = laptop / "obcy.pdf"
+    obcy.write_bytes(PDF)
+    ekran = EkranFakturySprzedazy(okno.cfg, okno.watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    ekran._zaznaczony_wiersz = lambda: SimpleNamespace(sciezka_pdf=str(obcy))  # type: ignore[method-assign]
+    bledy: list[BaseException] = []
+    monkeypatch.setattr(pliki_zdalne, "pokaz_blad_domenowy", lambda _r, wyjatek: bledy.append(wyjatek))
+
+    ekran._otworz_pdf()
+    qtbot.waitUntil(lambda: bool(bledy), timeout=60000)
+
+    assert isinstance(bledy[0], OdmowaSerweraError) and bledy[0].kod == KOD_PLIK_POZA_KORZENIAMI
+    assert otwarte == [] and okno.lacze.pobrania_plikow == []
+
+
+# --- plik z laptopa idzie jako bajty --------------------------------------------
+
+
+def test_zalacznik_roczny_z_laptopa_idzie_jako_bajty_bez_sciezki_laptopa(qtbot, okno, laptop):
+    zalacznik = laptop / "umowa.pdf"
+    zalacznik.write_bytes(PDF + b" umowa")
+
+    rodzaj, wynik = _wyslij(
+        okno, qtbot, "z1", polecenia.zarejestruj_zalacznik_roczny, PlikZLaptopa(zalacznik, ROK)
+    )
+
+    assert rodzaj == "wynik", wynik
+    ostatnie = okno.lacze.wywolania[-1]
+    assert ostatnie[1] == "zarejestruj_zalacznik_roczny_z_bajtow"
+    assert ostatnie[2] == (ROK, "umowa.pdf", PDF + b" umowa")
+    _nie_ma_sciezki_laptopa(okno, laptop)
+    zapisane = list((okno.tmp / "biezace" / str(ROK) / "zalaczniki-roczne").glob("*-umowa.pdf"))
+    assert len(zapisane) == 1
+    assert zapisane[0].read_bytes() == PDF + b" umowa"
+
+
+def test_zalacznik_roczny_ze_zwykla_sciezka_jest_odmowa_przed_polaczeniem(qtbot, okno, laptop):
+    zalacznik = laptop / "umowa.pdf"
+    zalacznik.write_bytes(PDF)
+
+    rodzaj, blad = _wyslij(okno, qtbot, "z2", polecenia.zarejestruj_zalacznik_roczny, str(zalacznik))
+
+    assert rodzaj == "blad" and isinstance(blad, NieobslugiwaneWOknieZdalnymError)
+    assert okno.lacze.wywolania == []
+
+
+def test_brak_pliku_na_laptopie_jest_odmowa_przed_polaczeniem(qtbot, okno, laptop):
+    rodzaj, blad = _wyslij(
+        okno, qtbot, "z3", polecenia.zarejestruj_zalacznik_roczny, PlikZLaptopa(laptop / "brak.pdf", ROK)
+    )
+
+    assert rodzaj == "blad" and isinstance(blad, PlikZLaptopaError)
+    assert "brak.pdf" in str(blad)
+    assert okno.lacze.wywolania == []
+
+
+def test_plik_z_laptopa_w_argumencie_nieplikowym_jest_odmowa(qtbot, okno, laptop):
+    plik = laptop / "x.xml"
+    plik.write_bytes(_XML_ZEZNANIA)
+
+    rodzaj, blad = _wyslij(
+        okno,
+        qtbot,
+        "z4",
+        polecenia.wyslij_zeznanie_testowo_edeklaracje,
+        plik,
+        kwota_przychodu=PlikZLaptopa(plik, ROK),
+    )
+
+    assert rodzaj == "blad" and isinstance(blad, NieobslugiwaneWOknieZdalnymError)
+    assert okno.lacze.wywolania == []
+
+
+def _bramka(monkeypatch: pytest.MonkeyPatch, atrapa: Atrapa) -> None:
+    from eliczydlo.edeklaracje import bramka
+
+    prawdziwy = httpx.Client
+    monkeypatch.setattr(bramka.httpx, "Client", lambda **_kw: prawdziwy(transport=httpx.MockTransport(atrapa)))
+    monkeypatch.setitem(uslugi_edeklaracje.wyslij_zeznanie.__kwdefaults__, "spij", lambda _s: None)
+
+
+def _formularz(monkeypatch: pytest.MonkeyPatch, plik: Path) -> None:
+    class Formularz:
+        def __init__(self, **_kw: Any) -> None:
+            self._kwota = _KWOTA
+
+        def exec(self) -> QDialog.DialogCode:
+            return QDialog.DialogCode.Accepted
+
+        def sciezka_xml(self) -> Path:
+            return plik
+
+        def kwota_przychodu(self) -> str:
+            return self._kwota
+
+        def okres(self) -> str:
+            return str(ROK)
+
+        def wyczysc_kwote(self) -> None:
+            self._kwota = ""
+
+    monkeypatch.setattr(podatki_modul, "WysylkaTestowaEDeklaracjiDialog", Formularz)
+
+
+def test_zeznanie_z_laptopa_idzie_na_serwer_jako_bajty_a_kwota_nie_trafia_do_logu(
+    qtbot, okno, laptop, monkeypatch, caplog
+):
+    xml = laptop / "PIT-36L_2026.xml"
+    xml.write_bytes(_XML_ZEZNANIA)
+    _formularz(monkeypatch, xml)
+    _bramka(monkeypatch, Atrapa((301, "w trakcie"), [(200, "pobierz UPO", _UPO)]))
+    ekran = EkranPodatki(okno.cfg, okno.watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    ekran._selektor_rok_pit36l.setValue(ROK)
+    caplog.set_level(logging.DEBUG)
+
+    with okno.pomost.czekaj_na(qtbot, podatki_modul._POL_EDEKLARACJE_WYSLIJ, timeout=60000):
+        ekran._przycisk_edeklaracje_wyslij.click()
+
+    nazwy = [w[1] for w in okno.lacze.wywolania]
+    assert nazwy == ["zapisz_plik_zeznania_z_bajtow", "wyslij_zeznanie_testowo_edeklaracje"]
+    wgranie, wyslanie = okno.lacze.wywolania
+    assert wgranie[2] == (ROK, "PIT-36L_2026.xml", _XML_ZEZNANIA)
+    serwerowy = okno.tmp / "biezace" / str(ROK) / "deklaracje" / "PIT-36L_2026.xml"
+    assert Path(wyslanie[2][0]) == serwerowy and serwerowy.read_bytes() == _XML_ZEZNANIA
+    _nie_ma_sciezki_laptopa(okno, laptop)
+    assert "przyjęła dokument" in ekran._etykieta_edeklaracje.text()
+    # Kwota autoryzująca nie zostaje w logu okna ani w opisie zlecenia.
+    assert _KWOTA not in caplog.text
+    assert all(_KWOTA not in str(w.getMessage()) for w in caplog.records)
+    assert _KWOTA not in str(wyslanie[3].get("sha256")) and "kwota_przychodu" in wyslanie[3]
+
+
+# --- kopie zapasowe -----------------------------------------------------------
+
+
+def test_test_odtworzenia_nie_wysyla_katalogu_z_laptopa(qtbot, okno, monkeypatch):
+    ekran = EkranCentrumBackup(okno.cfg, okno.watek)
+    qtbot.addWidget(ekran)
+    monkeypatch.setattr(backup_modul, "potwierdz_nieodwracalne", lambda *a, **k: True)
+    with qtbot.waitSignal(okno.watek.wynik_gotowy, timeout=60000):
+        ekran._przycisk_kopia.click()
+    qtbot.waitUntil(lambda: ekran._model.rowCount() == 1, timeout=60000)
+
+    with okno.pomost.czekaj_na(qtbot, backup_modul._POL_ODTWORZENIE, timeout=60000):
+        ekran._przycisk_odtworzenie.click()
+
+    odtworzenie = [w for w in okno.lacze.wywolania if w[1] == "testuj_odtworzenie_kopii"]
+    assert len(odtworzenie) == 1 and odtworzenie[0][2] == () and odtworzenie[0][3] == {}
+
+
+def test_zrzut_do_wyslania_jest_podany_nazwa_a_serwer_dokłada_katalog(qtbot, okno, monkeypatch):
+    zrzut = okno.tmp / "dane" / "backup" / "eliczydlo-20260101T000000Z.db"
+    zrzut.parent.mkdir(parents=True)
+    zrzut.write_bytes(b"zrzut")
+    odebrane: list[Path] = []
+
+    def wyslij_kopie_do_celow(cfg, conn, zrzut, *, kontekst):
+        odebrane.append(zrzut)
+        return ("cel",)
+
+    monkeypatch.setattr(polecenia, "wyslij_kopie_do_celow", wyslij_kopie_do_celow)
+    ekran = EkranCentrumBackup(okno.cfg, okno.watek)
+    qtbot.addWidget(ekran)
+    wiersz = SimpleNamespace(nazwa_pliku=zrzut.name)
+
+    rodzaj, wynik = _wyslij(
+        okno, qtbot, "b1", polecenia.wyslij_kopie_do_celow, ekran._sciezka_wybranego_zrzutu(wiersz)
+    )
+
+    assert rodzaj == "wynik", wynik
+    assert okno.lacze.wywolania[-1][2] == (Path(zrzut.name),)
+    assert odebrane == [zrzut.resolve()]
+
+
+# --- argumenty dokładane przez serwer -------------------------------------------
+
+
+def test_klient_http_okna_nie_przechodzi_przez_lacze():
+    z_klientem = _Wywolanie(polecenia.wyslij_jpk_v7m, "wyslij_jpk_v7m", ("2026-01",), {"client": object()}, True)
+    bez_klienta = _Wywolanie(
+        polecenia.wyslij_jpk_v7m, "wyslij_jpk_v7m", ("2026-01",), {"client": None, "srodowisko": "test"}, True
+    )
+
+    with pytest.raises(NieobslugiwaneWOknieZdalnymError):
+        _bez_argumentow_serwera(z_klientem)
+    assert _bez_argumentow_serwera(bez_klienta) == {"srodowisko": "test"}
+
+
+# --- potwierdzenia ------------------------------------------------------------
+
+
+def test_polecenie_z_potwierdzeniem_bez_dialogu_jest_odmowa_a_po_dialogu_przechodzi(qtbot, okno):
+    from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
+
+    rodzaj, blad = _wyslij(okno, qtbot, "p1", polecenia.zamknij_rok, ROK)
+    assert rodzaj == "blad" and okno.lacze.wywolania == []
+
+    rodzaj, wynik = _wyslij(okno, qtbot, "p2", potwierdzone_w_dialogu(okno.watek, polecenia.zamknij_rok), ROK)
+    ostatnie = okno.lacze.wywolania[-1]
+    assert ostatnie[1] == "zamknij_rok" and ostatnie[4] is True, (rodzaj, wynik)
+
+
+def test_potwierdzone_w_dialogu_nie_zmienia_polecenia_w_trybie_lokalnym():
+    from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
+
+    lokalny = SimpleNamespace(tryb_zdalny=False)
+    assert potwierdzone_w_dialogu(lokalny, polecenia.zamknij_rok) is polecenia.zamknij_rok  # type: ignore[arg-type]
+
+
+# --- ustawienia: środowisko KSeF (A.3.7) ------------------------------------------
+
+
+def test_srodowisko_ksef_okna_zdalnego_startuje_z_configu_serwera_a_nie_z_qsettings_laptopa():
+    from eliczydlo.gui.stan_aplikacji import StanAplikacji
+
+    stary_laptop = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test", entity_id="1111111111")
+    stary_laptop.ksef_srodowisko = "prod"
+    stary_laptop.zsynchronizuj()
+
+    okno_zdalne = StanAplikacji(
+        rok_domyslny=ROK, srodowisko_domyslne="test", entity_id="1111111111", srodowisko_tylko_w_sesji=True
+    )
+    assert okno_zdalne.ksef_srodowisko == "test"
+    okno_zdalne.ksef_srodowisko = "prod"
+    assert okno_zdalne.ksef_srodowisko == "prod"
+    with pytest.raises(ValueError):
+        okno_zdalne.ksef_srodowisko = "produkcja"
+    assert okno_zdalne.ksef_srodowisko == "prod"
+
+    # Wybór na czas pracy okna: nie ląduje w QSettings laptopa.
+    inny = StanAplikacji(
+        rok_domyslny=ROK, srodowisko_domyslne="test", entity_id="2222222222", srodowisko_tylko_w_sesji=True
+    )
+    inny.ksef_srodowisko = "prod"
+    inny.zsynchronizuj()
+    assert StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test", entity_id="2222222222").ksef_srodowisko == "test"
+
+
+def test_zmiana_srodowiska_w_ustawieniach_idzie_zdalnie_a_laptop_nic_nie_zapamietuje(qtbot, okno, monkeypatch):
+    from eliczydlo.gui.screens import ustawienia as ustawienia_modul
+    from eliczydlo.gui.stan_aplikacji import StanAplikacji
+
+    stan = StanAplikacji(
+        rok_domyslny=ROK, srodowisko_domyslne="test", entity_id=okno.cfg.firma_nip, srodowisko_tylko_w_sesji=True
+    )
+    ekran = ustawienia_modul.EkranUstawienia(okno.cfg, okno.watek, stan)
+    qtbot.addWidget(ekran)
+    monkeypatch.setattr(
+        ustawienia_modul.PotwierdzenieZmianySrodowiskaDialog, "exec", lambda self: QDialog.DialogCode.Accepted
+    )
+
+    with okno.pomost.czekaj_na(qtbot, ustawienia_modul._POL_ZMIEN_SRODOWISKO, timeout=60000):
+        ekran._selektor_srodowiska.setCurrentText("prod")
+
+    zapisy = [w for w in okno.lacze.wywolania if w[1] == "zmien_srodowisko_ksef"]
+    assert len(zapisy) == 1 and zapisy[0][2] == ("test", "prod")
+    assert stan.ksef_srodowisko == "prod"
+    stan.zsynchronizuj()
+    assert StanAplikacji(
+        rok_domyslny=ROK, srodowisko_domyslne="test", entity_id=okno.cfg.firma_nip
+    ).ksef_srodowisko == "test"

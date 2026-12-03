@@ -103,6 +103,8 @@ function Uruchom-Okno([string]$config, [string]$platforma, [string]$temp, [strin
             Write-Host "Okno: tytuł głównego okna procesu: '$tytul'"
             Zrzut-Ekranu ("okno-" + [guid]::NewGuid().ToString('N') + ".png")
             Stop-Process -Id $proces.Id -Force
+            # Stop-Process wraca przed końcem procesu; gui.log jest otwarty do zapisu, dopóki proces żyje.
+            $proces.WaitForExit(30000) | Out-Null
         }
         return [pscustomobject]@{ Zyje = $zyje; KodWyjscia = $kod; Tytul = $tytul }
     }

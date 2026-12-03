@@ -89,7 +89,29 @@ for plik in "$CREDS"/proxy_haslo.cred "$CREDS"/[0-9]*.cred; do
 	WLASCIWOSCI+=(-p "LoadCredentialEncrypted=$nazwa:$plik")
 done
 
-if [ -t 0 ] && [ -t 1 ]; then
+# --- wywołanie okna przez ssh: klucz z `restrict,command="/usr/local/bin/eliczydlo zdalnie"` ---
+# Polecenie jest zawsze samo `zdalnie`: nie czytamy SSH_ORIGINAL_COMMAND (sshd i tak podstawia komendę z wpisu),
+# nadmiarowe argumenty są odmową, a jednostka dostaje limit czasu biegu i wspólny slice (pamięć i zadania razem),
+# żeby zawieszony adapter albo seria równoległych wywołań nie zabrały zasobów produkcji. Zawsze bez terminala.
+unset SSH_ORIGINAL_COMMAND
+LIMITY_ZDALNE=()
+TRYB=
+if [ "${1:-}" = zdalnie ]; then
+	if [ "$#" -ne 1 ]; then
+		echo "eliczydlo: zdalnie nie przyjmuje argumentów" >&2
+		exit 2
+	fi
+	LIMITY_ZDALNE=(
+		-p RuntimeMaxSec=15min
+		-p TimeoutStopSec=10s
+		-p Slice=eliczydlo-zdalne.slice
+	)
+	TRYB=--pipe
+fi
+
+if [ -n "$TRYB" ]; then
+	:
+elif [ -t 0 ] && [ -t 1 ]; then
 	TRYB=--pty
 else
 	TRYB=--pipe
@@ -99,6 +121,6 @@ fi
 # i bez rozwijania zmiennych przez systemd (--expand-environment=no).
 # shellcheck disable=SC2016  # $0 i $@ rozwija /bin/sh W jednostce, nie ta powłoka
 exec systemd-run --quiet --wait --collect --service-type=exec --expand-environment=no "$TRYB" \
-	"${ZALEZNOSCI[@]}" "${WLASCIWOSCI[@]}" \
+	"${ZALEZNOSCI[@]}" "${WLASCIWOSCI[@]}" "${LIMITY_ZDALNE[@]}" \
 	/bin/sh -c 'if [ -r /etc/eliczydlo/rclone.conf ]; then install -m 0600 /etc/eliczydlo/rclone.conf /tmp/rclone.conf; fi; exec "$0" -m eliczydlo "$@"' \
 	"$PYTHON" "$@"

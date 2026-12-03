@@ -46,6 +46,10 @@ __all__ = [
 ]
 
 
+#: Środowiska KSeF, które wolno zapisać w śladzie przełączenia.
+_SRODOWISKA_KSEF = ("test", "prod")
+
+
 class UstawieniaError(RuntimeError):
     """Zmiana ustawień firmy odmówiona — data obowiązywania nie da się
     sparsować albo wypada w już zamkniętym miesiącu."""
@@ -302,7 +306,15 @@ def zmien_srodowisko_ksef(
     `StanAplikacji.ksef_srodowisko` w `QSettings` i tak zostaje).
     Jednorazowe nadpisanie środowiska na jeden bieg polecenia CLI
     (`--srodowisko`, `config.toml` nietknięty) ma WŁASNĄ nazwę operacji —
-    patrz `zapisz_srodowisko_jednorazowe` niżej."""
+    patrz `zapisz_srodowisko_jednorazowe` niżej.
+
+    `stare` i `nowe` to `test` albo `prod`: inny napis w śladzie audytu
+    nie ma sensu i jest odmową (`UstawieniaError`), zanim cokolwiek powstanie."""
+    for wartosc in (stare, nowe):
+        if wartosc not in _SRODOWISKA_KSEF:
+            raise UstawieniaError(
+                f"Środowisko KSeF: dozwolone {', '.join(_SRODOWISKA_KSEF)}, a jest {wartosc!r}."
+            )
     with operacja(conn, kontekst):
         with transakcja(conn):
             return dziennik.zapisz(

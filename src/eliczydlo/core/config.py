@@ -11,7 +11,7 @@ import os
 import tomllib
 from dataclasses import dataclass
 from datetime import date
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
 
@@ -613,3 +613,83 @@ def wczytaj(
     with sciezka.open("rb") as f:
         dane = tomllib.load(f)
     return Konfiguracja(katalog_glowny=root, dane_surowe=dane, sciezka_config=sciezka)
+
+
+#: Podkatalog katalogu kopii, do którego trafia ścieżka z configu serwera,
+#: gdy nie wolno jej zostawić (bezwzględna, z dyskiem, z `..`).
+PODKATALOG_SCIEZEK_SERWERA = "serwer"
+
+
+def _czy_sciezka_wewnatrz(wartosc: object) -> bool:
+    """Prawda, gdy `wartosc` to niepusta ścieżka WZGLĘDNA bez `..`, w obu
+    zapisach naraz (uniksowym i windowsowym): ścieżka serwera, którą okno
+    na Windows złożyłoby z katalogiem kopii w plik spoza niego (`/var/lib/x`
+    daje `C:\\var\\lib\\x`, `..\\..\\x` wychodzi z katalogu)."""
+    if not isinstance(wartosc, str) or not wartosc.strip():
+        return False
+    for sciezka in (PurePosixPath(wartosc), PureWindowsPath(wartosc)):
+        if sciezka.is_absolute() or sciezka.drive or sciezka.root:
+            return False
+        if ".." in sciezka.parts:
+            return False
+    return True
+
+
+def _bezpieczna_sciezka(wartosc: object, klucz: str) -> str:
+    if _czy_sciezka_wewnatrz(wartosc):
+        assert isinstance(wartosc, str)
+        return wartosc
+    return f"{PODKATALOG_SCIEZEK_SERWERA}/{klucz}"
+
+
+def wczytaj_config_serwera_do_odczytu(
+    tresc: str, *, katalog: Path, plik_config: Path, plik_bazy: str
+) -> Konfiguracja:
+    """Config podmiotu przysłany z serwera, wczytany na laptopie tylko do
+    odczytu kopii.
+
+    `wczytaj` przyjmuje taki config bez odmowy (nie sprawdza ani systemu,
+    ani `[sekrety] zrodlo`, ani `[harmonogram] system`; to robią dopiero
+    wołający konkretnych funkcji), ale zostawia ścieżki serwera. Złożone z
+    katalogiem na Windows (`/var/lib/...` daje `C:\\var\\lib\\...`) prowadziłyby
+    okno do plików laptopa, więc tu każda ścieżka lokalna configu:
+
+    - `[sciezki] baza_danych` to plik kopii (`plik_bazy`), zawsze;
+    - `[sciezki] xsd` jest pomijany (schemy bierze pakiet);
+    - pozostałe ścieżki zostają, tylko gdy są względne i bez `..`, inaczej
+      trafiają do `serwer/<klucz>` pod `katalog`;
+    - `[backup] rclone_exe` jest usuwany: okno nie uruchamia programów
+      wskazanych przez serwer.
+
+    `katalog` to katalog główny wynikowej konfiguracji (obok kopii),
+    `plik_config` ścieżka zapisanego configu serwera."""
+    try:
+        dane = tomllib.loads(tresc)
+    except tomllib.TOMLDecodeError as exc:
+        raise KonfiguracjaError(f"Config serwera nie jest poprawnym TOML: {exc}") from exc
+    firma = dane.get("firma")
+    if not isinstance(firma, dict) or not isinstance(firma.get("nip"), str):
+        raise KonfiguracjaError("Config serwera nie ma [firma] nip.")
+    sciezki = dane.get("sciezki")
+    sciezki = sciezki if isinstance(sciezki, dict) else {}
+    wynik: dict[str, Any] = {
+        klucz: _bezpieczna_sciezka(wartosc, klucz)
+        for klucz, wartosc in sciezki.items()
+        if klucz != "xsd"
+    }
+    wynik["baza_danych"] = plik_bazy
+    dane["sciezki"] = wynik
+    sekrety = dane.get("sekrety")
+    if isinstance(sekrety, dict) and "katalog" in sekrety:
+        sekrety["katalog"] = _bezpieczna_sciezka(sekrety["katalog"], "sekrety")
+    backup = dane.get("backup")
+    if isinstance(backup, dict):
+        backup.pop("rclone_exe", None)
+        if "zrzuty_katalog_lokalny" in backup:
+            backup["zrzuty_katalog_lokalny"] = _bezpieczna_sciezka(
+                backup["zrzuty_katalog_lokalny"], "zrzuty"
+            )
+    web = dane.get("web")
+    if isinstance(web, dict) and "baza_kont" in web:
+        web["baza_kont"] = _bezpieczna_sciezka(web["baza_kont"], "baza_kont")
+    return Konfiguracja(katalog_glowny=katalog, dane_surowe=dane, sciezka_config=plik_config)

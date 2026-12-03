@@ -268,7 +268,7 @@ def test_wyslij_woloa_adapter_z_poprawnymi_argumentami(
 
         wolania = []
 
-        def _zaslepka(cfg, conn, okres, *, kontekst, srodowisko, tryb_autoryzacji, client):
+        def _zaslepka(cfg, conn, okres, *, kontekst, srodowisko, tryb_autoryzacji, client=None):
             wolania.append((okres, srodowisko, tryb_autoryzacji))
             return None
 
@@ -335,7 +335,7 @@ def test_blad_polaczenia_przy_wysylce_pokazuje_zdanie_nie_dialog(
 
         wywolania_wysylki = _sledz_pobierz_wysylki(monkeypatch)
 
-        def _padnij_siecia(cfg, conn, okres, *, kontekst, srodowisko, tryb_autoryzacji, client):
+        def _padnij_siecia(cfg, conn, okres, *, kontekst, srodowisko, tryb_autoryzacji, client=None):
             raise httpx.ConnectError("Connection refused")
 
         monkeypatch.setattr(polecenia, "wyslij_jpk_v7m", _padnij_siecia)
@@ -372,7 +372,7 @@ def test_blad_domenowy_przy_wysylce_pokazuje_dialog_i_odswieza(
 
         wywolania_wysylki = _sledz_pobierz_wysylki(monkeypatch)
 
-        def _odrzuc(cfg, conn, okres, *, kontekst, srodowisko, tryb_autoryzacji, client):
+        def _odrzuc(cfg, conn, okres, *, kontekst, srodowisko, tryb_autoryzacji, client=None):
             raise RuntimeError("Bramka odrzuciła deklarację: XML niepoprawny")
 
         monkeypatch.setattr(polecenia, "wyslij_jpk_v7m", _odrzuc)

@@ -1,0 +1,346 @@
+"""Kreator faktury w oknie zdalnym: serwer dostaje napisy formularza (walidacja
+zostaje po stronie usługi), a wynik nierozstrzygnięty ma osobny stan z pytaniem
+o stan polecenia, bez automatycznego ponowienia.
+
+Serwerem jest udawane łącze testów (`tests/udawane_lacze_zdalne.py`), KSeF to
+`httpx.MockTransport` z `test_gui_faktury_sprzedaz.py`.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+
+import httpx
+import pytest
+
+pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
+pytestmark = pytest.mark.gui
+
+from PySide6.QtWidgets import QDialog
+
+from eliczydlo.faktury.wystaw import FakturaOdrzuconaError
+from eliczydlo.gui import kreator_faktury as kreator_modul
+from eliczydlo.gui.kreator_faktury import KreatorFakturyDialog
+from eliczydlo.gui.stan_aplikacji import StanAplikacji
+from tests.test_gui_faktury_sprzedaz import (  # noqa: F401 — fikstury
+    _SESSREF,
+    _mock_handler,
+    _wypelnij_kreator,
+    mock_ksef_client,
+    watek_gotowy,
+)
+
+
+def _zbuduj_kreator(qtbot, watek_gotowy, pomost_zadan, monkeypatch, klient_http):
+    cfg, watek = watek_gotowy
+    monkeypatch.setattr(
+        kreator_modul.PotwierdzenieWysylkiDialog, "exec", lambda self: QDialog.DialogCode.Accepted
+    )
+    komunikaty: list[str] = []
+    monkeypatch.setattr(
+        kreator_modul.QMessageBox, "information", lambda *a, **k: komunikaty.append(a[2])
+    )
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
+        dialog = KreatorFakturyDialog(cfg, watek, stan, 2026, http_klient_testowy=klient_http)
+        qtbot.addWidget(dialog)
+    _wypelnij_kreator(dialog)
+    dialog.komunikaty_testu = komunikaty
+    dialog.wystawione_testu = []
+    dialog.faktura_wystawiona.connect(lambda: dialog.wystawione_testu.append(True))
+    return dialog, watek
+
+
+@pytest.fixture
+def kreator(qtbot, watek_gotowy, pomost_zadan, monkeypatch, mock_ksef_client):
+    if not watek_gotowy[1].tryb_zdalny:
+        pytest.skip("test dotyczy okna zdalnego (ELICZYDLO_TEST_WATEK=zdalny)")
+    return _zbuduj_kreator(qtbot, watek_gotowy, pomost_zadan, monkeypatch, mock_ksef_client)
+
+
+def _ksef_odrzucajacy(request: httpx.Request) -> httpx.Response:
+    """KSeF z twardym „nie” dla TEJ faktury: sesja kończy się błędem, a status
+    faktury w sesji jest odmowny (`ksef.wyslij._powod_odrzucenia_faktury`)."""
+    sciezka = request.url.path
+    if sciezka.endswith(f"/sessions/{_SESSREF}"):
+        return httpx.Response(200, json={"status": {"code": 445, "description": "Błąd weryfikacji"}})
+    if sciezka.endswith(f"/sessions/{_SESSREF}/invoices"):
+        return httpx.Response(
+            200, json={"invoices": [{"status": {"code": 415, "description": "Zła struktura", "details": ["pole P_15"]}}]}
+        )
+    return _mock_handler(request)
+
+
+@pytest.fixture
+def kreator_z_odmowa_ksef(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    """Kreator na wątku testu (lokalnym albo zdalnym), KSeF odrzuca fakturę."""
+    with httpx.Client(transport=httpx.MockTransport(_ksef_odrzucajacy)) as klient:
+        yield _zbuduj_kreator(qtbot, watek_gotowy, pomost_zadan, monkeypatch, klient)
+
+
+def _zapisy_faktury(watek):
+    return [w for w in watek.lacze.wywolania if w[1] == "wystaw_fakture_z_formularza"]
+
+
+def test_serwer_dostaje_napisy_formularza_w_potwierdzonym_zapisie(qtbot, kreator):
+    dialog, watek = kreator
+
+    with qtbot.waitSignal(dialog.faktura_wystawiona, timeout=15000):
+        dialog._przycisk_wystaw.click()
+
+    (_podmiot, _nazwa, argumenty, nazwane, potwierdzenie), = _zapisy_faktury(watek)
+    assert potwierdzenie is True
+    assert argumenty == ()
+    assert "http" not in nazwane, "klient HTTP okna nie idzie przez łącze"
+    assert nazwane["nabywca_nip"] == "1111111111"
+    pola = nazwane["pola"]
+    assert pola["nabywca_nazwa"] == "Gmina Testowa" and pola["miejsce_wystawienia"] == "Warszawa"
+    assert all(isinstance(wartosc, (str, bool)) for wartosc in pola.values())
+    assert [p["nazwa"] for p in nazwane["pozycje"]] == ["Usługa programistyczna"]
+    assert nazwane["pozycje"][0]["cena_netto"] == "1000,00"
+    assert all(isinstance(wartosc, (str, bool, type(None))) for p in nazwane["pozycje"] for wartosc in p.values())
+
+
+def test_pozycja_odrzucona_przez_kontrole_okna_nie_wychodzi_do_serwera(
+    qtbot, kreator, zapadka_okien_bledu
+):
+    dialog, watek = kreator
+    dialog._tabela_pozycji.item(0, 3).setText("nie-liczba")
+
+    # Kontrola okna przed dialogiem potwierdzenia: zlecenie nie wychodzi.
+    dialog._przycisk_wystaw.click()
+
+    assert _zapisy_faktury(watek) == []
+
+
+def test_wynik_nierozstrzygniety_blokuje_wystawienie_i_nie_ponawia_sam(qtbot, kreator, pomost_zadan):
+    dialog, watek = kreator
+    watek.lacze.nierozstrzygnij = "wykonane"
+
+    with qtbot.waitSignal(
+        pomost_zadan.blad, timeout=15000, check_params_cb=lambda i, _w: i == kreator_modul._POL_WYSTAW
+    ):
+        dialog._przycisk_wystaw.click()
+
+    assert "NIE WIADOMO" in dialog._etykieta_siec.text()
+    assert "drugi raz" in dialog._etykieta_siec.text()
+    assert dialog._przycisk_wystaw.isEnabled() is False
+    assert dialog._przycisk_sprawdz_stan.isHidden() is False
+    qtbot.wait(300)
+    assert len(_zapisy_faktury(watek)) == 1, "bez automatycznego ponowienia"
+    assert watek.lacze.zapytania_o_stan == [], "o stan pyta dopiero kliknięcie"
+
+
+def _numer_faktury_na_serwerze(watek) -> str:
+    conn = sqlite3.connect(watek.lacze.sciezka_bazy)
+    try:
+        return conn.execute("SELECT numer FROM faktura_sprzedazy").fetchone()[0]
+    finally:
+        conn.close()
+
+
+def _nr_ksef_z_dziennika_serwera(watek) -> str:
+    conn = sqlite3.connect(watek.lacze.sciezka_bazy)
+    try:
+        dane = conn.execute(
+            "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'faktura_wyslana_ksef'"
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    return json.loads(dane)["nr_ksef"]
+
+
+def _po_nierozstrzygnietym_wystawieniu(qtbot, dialog, watek, pomost_zadan) -> str:
+    watek.lacze.nierozstrzygnij = "wykonane"
+    with qtbot.waitSignal(
+        pomost_zadan.blad, timeout=15000, check_params_cb=lambda i, _w: i == kreator_modul._POL_WYSTAW
+    ):
+        dialog._przycisk_wystaw.click()
+    return dialog._nierozstrzygniete.command_id
+
+
+def test_sprawdzenie_stanu_gdy_serwer_wykonal_polecenie_pokazuje_numer_i_zamyka_kreator(
+    qtbot, kreator, pomost_zadan
+):
+    dialog, watek = kreator
+    command_id = _po_nierozstrzygnietym_wystawieniu(qtbot, dialog, watek, pomost_zadan)
+
+    with qtbot.waitSignal(dialog.faktura_wystawiona, timeout=15000):
+        dialog._przycisk_sprawdz_stan.click()
+    qtbot.waitUntil(lambda: dialog.result() == QDialog.DialogCode.Accepted, timeout=5000)
+
+    assert watek.lacze.zapytania_o_stan == [command_id]
+    numer = _numer_faktury_na_serwerze(watek)
+    assert len(dialog.komunikaty_testu) == 1
+    assert f"Wystawiono fakturę {numer}" in dialog.komunikaty_testu[0]
+    nr_ksef = _nr_ksef_z_dziennika_serwera(watek)
+    assert nr_ksef and f"Numer KSeF: {nr_ksef}" in dialog.komunikaty_testu[0]
+    assert len(_zapisy_faktury(watek)) == 1, "numer z dziennika, bez ponowienia zapisu"
+
+
+def test_zakonczone_bez_wpisu_o_wystawieniu_zostawia_zdanie_bez_numeru(qtbot, kreator, pomost_zadan):
+    dialog, watek = kreator
+    _po_nierozstrzygnietym_wystawieniu(qtbot, dialog, watek, pomost_zadan)
+    watek.lacze.stan = lambda podmiot, command_id: {"stan": "zakonczone", "wpisy": []}
+
+    with qtbot.waitSignal(dialog.faktura_wystawiona, timeout=15000):
+        dialog._przycisk_sprawdz_stan.click()
+
+    assert "ZOSTAŁA wystawiona" in dialog._etykieta_siec.text()
+    assert dialog.result() != QDialog.DialogCode.Accepted
+    assert dialog._przycisk_wystaw.isEnabled() is False
+    assert dialog.komunikaty_testu == []
+
+
+def test_wpis_o_wystawieniu_bez_odczytu_numeru_zostawia_zdanie_bez_numeru(qtbot, kreator, pomost_zadan):
+    dialog, watek = kreator
+    _po_nierozstrzygnietym_wystawieniu(qtbot, dialog, watek, pomost_zadan)
+    wpis = {"id": 999999, "ts": "2026-03-01T10:00:00.000Z", "operacja": "faktura_wyslana_ksef",
+            "encja": "faktura_sprzedazy", "encja_id": None, "source": "gui", "reason": "test"}
+    watek.lacze.stan = lambda podmiot, command_id: {"stan": "zakonczone", "wpisy": [wpis]}
+
+    with qtbot.waitSignal(dialog.faktura_wystawiona, timeout=15000):
+        dialog._przycisk_sprawdz_stan.click()
+
+    assert "ZOSTAŁA wystawiona" in dialog._etykieta_siec.text()
+    assert dialog.result() != QDialog.DialogCode.Accepted
+    assert dialog.komunikaty_testu == []
+
+
+def _odmowa_z_bazy(sciezka_bazy) -> str:
+    """Tekst odmowy dla faktury odrzuconej w bazie (serwera albo lokalnej)."""
+    conn = sqlite3.connect(sciezka_bazy)
+    try:
+        faktura_id, numer, powod = conn.execute(
+            "SELECT id, numer, powod_odrzucenia FROM faktura_sprzedazy WHERE status = 'odrzucona'"
+        ).fetchone()
+    finally:
+        conn.close()
+    return str(FakturaOdrzuconaError.z_odmowy(faktura_id=faktura_id, numer=numer, powod=powod))
+
+
+def _stan_kreatora(dialog, okna_bledu) -> dict[str, object]:
+    return {
+        "okna_bledu": [tuple(okno) for okno in okna_bledu],
+        "wystaw_aktywne": dialog._przycisk_wystaw.isEnabled(),
+        "podpowiedz_wystaw": dialog._przycisk_wystaw.toolTip(),
+        "sprawdz_stan_widoczne": not dialog._przycisk_sprawdz_stan.isHidden(),
+        "zdanie_sieci": dialog._etykieta_siec.text(),
+        "zdanie_statusu": dialog._etykieta_status.text(),
+        "zamkniety": dialog.result() == QDialog.DialogCode.Accepted,
+        "wystawione": list(dialog.wystawione_testu),
+        "komunikaty": list(dialog.komunikaty_testu),
+        "pozycja": dialog._tabela_pozycji.item(0, kreator_modul._INDEKS_NAZWA).text(),
+    }
+
+
+def _oczekiwany_stan_po_odmowie(odmowa: str) -> dict[str, object]:
+    """Stan kreatora po `FakturaOdrzuconaError` z wystawienia (gałąź ogólna `_blad`):
+    jedno okno odmowy, formularz zostaje, „Wystaw fakturę” aktywne, kreator otwarty."""
+    return {
+        "okna_bledu": [("FakturaOdrzuconaError", odmowa)],
+        "wystaw_aktywne": True,
+        "podpowiedz_wystaw": "",
+        "sprawdz_stan_widoczne": False,
+        "zdanie_sieci": "",
+        "zdanie_statusu": "",
+        "zamkniety": False,
+        "wystawione": [],
+        "komunikaty": [],
+        "pozycja": "Usługa programistyczna",
+    }
+
+
+def test_odrzucenie_przez_ksef_przy_wystawieniu(qtbot, kreator_z_odmowa_ksef, pomost_zadan, tmp_path, zapadka_okien_bledu):
+    """Wzorzec dla odmowy ustalonej sprawdzeniem stanu: zachowanie po
+    `FakturaOdrzuconaError` z wystawienia, na lokalnej bazie i w oknie zdalnym."""
+    dialog, _watek = kreator_z_odmowa_ksef
+
+    with qtbot.waitSignal(
+        pomost_zadan.blad, timeout=15000, check_params_cb=lambda i, _w: i == kreator_modul._POL_WYSTAW
+    ):
+        dialog._przycisk_wystaw.click()
+
+    assert _stan_kreatora(dialog, zapadka_okien_bledu) == _oczekiwany_stan_po_odmowie(
+        _odmowa_z_bazy(tmp_path / "test.db")
+    )
+
+
+def test_odrzucenie_ustalone_sprawdzeniem_stanu_jak_przy_wystawieniu(
+    qtbot, kreator_z_odmowa_ksef, pomost_zadan, zapadka_okien_bledu
+):
+    dialog, watek = kreator_z_odmowa_ksef
+    if not watek.tryb_zdalny:
+        pytest.skip("test dotyczy okna zdalnego (ELICZYDLO_TEST_WATEK=zdalny)")
+    command_id = _po_nierozstrzygnietym_wystawieniu(qtbot, dialog, watek, pomost_zadan)
+    assert zapadka_okien_bledu == [] and dialog._przycisk_wystaw.isEnabled() is False
+
+    with qtbot.waitSignal(watek.stan_polecenia, timeout=15000):
+        dialog._przycisk_sprawdz_stan.click()
+    qtbot.waitUntil(lambda: len(zapadka_okien_bledu) == 1, timeout=15000)
+
+    assert watek.lacze.zapytania_o_stan == [command_id]
+    assert _stan_kreatora(dialog, zapadka_okien_bledu) == _oczekiwany_stan_po_odmowie(
+        _odmowa_z_bazy(watek.lacze.sciezka_bazy)
+    )
+    assert len(_zapisy_faktury(watek)) == 1, "bez automatycznego ponowienia"
+
+
+def test_odrzucenie_bez_odczytu_wpisu_odblokowuje_wystawienie(qtbot, kreator, pomost_zadan, zapadka_okien_bledu):
+    dialog, watek = kreator
+    _po_nierozstrzygnietym_wystawieniu(qtbot, dialog, watek, pomost_zadan)
+    wpis = {"id": 999999, "ts": "2026-03-01T10:00:00.000Z", "operacja": "faktura_odrzucona_ksef",
+            "encja": "faktura_sprzedazy", "encja_id": None, "source": "gui", "reason": "test"}
+    watek.lacze.stan = lambda podmiot, command_id: {"stan": "zakonczone", "wpisy": [wpis]}
+
+    with qtbot.waitSignal(watek.stan_polecenia, timeout=15000):
+        dialog._przycisk_sprawdz_stan.click()
+    qtbot.waitUntil(lambda: dialog._przycisk_wystaw.isEnabled(), timeout=15000)
+
+    assert "ODRZUCIŁ" in dialog._etykieta_siec.text()
+    assert "ZOSTAŁA wystawiona" not in dialog._etykieta_siec.text()
+    assert dialog._przycisk_sprawdz_stan.isHidden() is True
+    assert dialog._przycisk_wystaw.toolTip() == ""
+    assert dialog.result() != QDialog.DialogCode.Accepted
+    assert dialog.komunikaty_testu == [] and dialog.wystawione_testu == []
+    assert zapadka_okien_bledu == []
+
+
+def test_sprawdzenie_stanu_gdy_serwer_nie_ma_sladu_polecenia_odblokowuje_wystawienie(qtbot, kreator, pomost_zadan):
+    dialog, watek = kreator
+    watek.lacze.nierozstrzygnij = "niewykonane"
+    with qtbot.waitSignal(
+        pomost_zadan.blad, timeout=15000, check_params_cb=lambda i, _w: i == kreator_modul._POL_WYSTAW
+    ):
+        dialog._przycisk_wystaw.click()
+    assert dialog._przycisk_wystaw.isEnabled() is False
+
+    with qtbot.waitSignal(watek.stan_polecenia, timeout=15000):
+        dialog._przycisk_sprawdz_stan.click()
+    qtbot.waitUntil(lambda: dialog._przycisk_wystaw.isEnabled(), timeout=5000)
+
+    assert "NIE została wystawiona" in dialog._etykieta_siec.text()
+    assert dialog._przycisk_sprawdz_stan.isHidden() is True
+    assert len(_zapisy_faktury(watek)) == 1, "ponowienie dopiero z decyzji użytkownika"
+
+    with qtbot.waitSignal(dialog.faktura_wystawiona, timeout=15000):
+        dialog._przycisk_wystaw.click()
+    assert len(_zapisy_faktury(watek)) == 2
+
+
+def test_serwer_w_trakcie_wykonywania_zostawia_blokade(qtbot, kreator, pomost_zadan):
+    dialog, watek = kreator
+    watek.lacze.nierozstrzygnij = "niewykonane"
+    with qtbot.waitSignal(
+        pomost_zadan.blad, timeout=15000, check_params_cb=lambda i, _w: i == kreator_modul._POL_WYSTAW
+    ):
+        dialog._przycisk_wystaw.click()
+    watek.lacze.stan_wymuszony = "w_toku"
+
+    with qtbot.waitSignal(watek.stan_polecenia, timeout=15000):
+        dialog._przycisk_sprawdz_stan.click()
+
+    assert "nadal wykonuje" in dialog._etykieta_siec.text()
+    assert dialog._przycisk_wystaw.isEnabled() is False
+    assert dialog._przycisk_sprawdz_stan.isHidden() is False

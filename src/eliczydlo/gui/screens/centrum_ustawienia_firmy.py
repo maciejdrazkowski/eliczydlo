@@ -50,6 +50,7 @@ from PySide6.QtWidgets import (
 
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
+from eliczydlo.gui.bez_polaczenia import BannerBezPolaczenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.powloka import Karta, NakladkaZajetosci, naglowek_ekranu
 from eliczydlo.gui.watek_bazy import WatekBazy
@@ -201,6 +202,11 @@ class EkranCentrumUstawieniaFirmy(QWidget):
         # długo jak ekran), wzorzec `bank.py::NakladkaZajetosci`.
         self._zaslona = NakladkaZajetosci(self)
 
+        # Tryb zdalny bez połączenia: dane firmy są w configu serwera.
+        self._banner_polaczenia = BannerBezPolaczenia(
+            "Przywróć połączenie i użyj „Odśwież kopię” na pasku nad ekranem; ten ekran wczyta się wtedy sam."
+        )
+
         self._info_zakres = QLabel(_ZAKRES_POL[cfg.forma_prawna])
         self._info_zakres.setWordWrap(True)
 
@@ -239,6 +245,7 @@ class EkranCentrumUstawieniaFirmy(QWidget):
         tresc = QWidget()
         uklad_tresci = QVBoxLayout(tresc)
         uklad_tresci.addWidget(self._naglowek)
+        uklad_tresci.addWidget(self._banner_polaczenia)
         uklad_tresci.addWidget(karta)
         uklad_tresci.addStretch()
 
@@ -286,6 +293,7 @@ class EkranCentrumUstawieniaFirmy(QWidget):
         self._dane_biezace = None
         for pole in self._pola.values():
             pole.clear()
+        self._banner_polaczenia.hide()
         self._ustaw_zajety(False)
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
@@ -295,6 +303,7 @@ class EkranCentrumUstawieniaFirmy(QWidget):
             return
         if id_polecenia == _POL_DANE:
             self._ustaw_zajety(False)
+            self._banner_polaczenia.hide()
             self._pokaz_dane(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_ZAPISZ:
             self._ustaw_zajety(False)
@@ -330,6 +339,8 @@ class EkranCentrumUstawieniaFirmy(QWidget):
         if not self._kontekst.przyjmij(id_polecenia):
             return
         self._ustaw_zajety(False)
+        if id_polecenia == _POL_DANE and self._banner_polaczenia.pokaz_gdy_brak_polaczenia(wyjatek):
+            return
         pokaz_blad_domenowy(self, wyjatek)
 
     def _anuluj(self) -> None:

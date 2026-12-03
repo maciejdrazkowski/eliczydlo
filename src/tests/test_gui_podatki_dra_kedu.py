@@ -20,6 +20,7 @@ from PySide6.QtWidgets import QMessageBox
 
 from eliczydlo.core import db
 from eliczydlo.gui import polecenia
+from eliczydlo.gui.pliki_zdalne import opis_pliku
 from eliczydlo.gui.screens.podatki import EkranPodatki
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
@@ -92,7 +93,7 @@ def test_przycisk_zapisuje_plik_i_pokazuje_sciezke_sha256_i_wydruk_bez_peselu(
 
     plik = cfg.sciezka("biezace") / "2026" / "zus" / f"{OKRES}-dra-01-kedu.xml"
     sha = hashlib.sha256(plik.read_bytes()).hexdigest()
-    assert panel._sciezka.text() == f"Plik: {plik}"
+    assert panel._sciezka.text() == f"Plik: {opis_pliku(plik, tryb_zdalny=watek.tryb_zdalny)}"
     assert panel._sha256.text() == f"SHA-256: {sha}"
     tekst = panel._wydruk.toPlainText()
     assert tekst == polecenia.wydruk_kontrolny_dra_kedu(panel.ostatni_plik)

@@ -21,7 +21,7 @@ from PySide6.QtWidgets import QDialog, QMessageBox
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.gui import dialogi_pit36l_xml, polecenia
+from eliczydlo.gui import dialogi_pit36l_xml, pliki_zdalne, polecenia
 from eliczydlo.gui.screens import podatki as podatki_modul
 from eliczydlo.gui.screens.podatki import EkranPodatki
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
@@ -96,7 +96,7 @@ def test_przycisk_zapisuje_plik_i_pokazuje_sciezke_sha256_i_wydruk(
     plik = cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36l.xml"
     bajty = plik.read_bytes()
     assert bajty == _GOLDEN_2026.read_bytes()
-    assert panel._sciezka.text() == f"Plik: {plik}"
+    assert panel._sciezka.text() == f"Plik: {pliki_zdalne.opis_pliku(plik, tryb_zdalny=watek.tryb_zdalny)}"
     assert panel._sha256.text() == f"SHA-256: {hashlib.sha256(bajty).hexdigest()}"
     tekst = panel._wydruk.toPlainText()
     assert tekst == polecenia.wydruk_kontrolny_xml_pit36l(panel.ostatni_plik)
@@ -106,6 +106,44 @@ def test_przycisk_zapisuje_plik_i_pokazuje_sciezke_sha256_i_wydruk(
     assert panel._zdanie_wysylka.text() == polecenia.ZDANIE_WYSYLKA_XML_PIT36L
     assert "wysyła właściciel sam" in panel._zdanie_wysylka.text()
     assert panel._przycisk.isEnabled()
+
+
+def test_plik_serwera_otwiera_sie_z_katalogu_podrecznego_tylko_w_oknie_zdalnym(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
+):
+    cfg, watek, ekran = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_xml_pit36l
+    otwarte: list[str] = []
+    monkeypatch.setattr(
+        pliki_zdalne.QDesktopServices, "openUrl", staticmethod(lambda url: otwarte.append(url.toLocalFile()) or True)
+    )
+    assert panel._otworz_plik.isHidden()
+
+    panel._selektor_rok.setValue(2026)
+    with qtbot.waitSignal(panel.plik_gotowy, timeout=10000):
+        panel._przycisk.click()
+
+    plik = cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36l.xml"
+    if not watek.tryb_zdalny:
+        # Plik leży na tym komputerze: przycisk pobierania się nie pojawia.
+        assert panel._otworz_plik.isHidden()
+        return
+    assert not panel._otworz_plik.isHidden()
+    panel._otworz_plik.click()
+    qtbot.waitUntil(lambda: len(otwarte) == 1, timeout=10000)
+    assert otwarte[0] != str(plik)
+    assert Path(otwarte[0]).read_bytes() == plik.read_bytes()
+    assert Path(otwarte[0]).is_relative_to(watek.katalog_podreczny_pliku("x").parent.parent)
+    assert watek.lacze.pobrania_plikow == [str(plik)]
+    # Plik pod tą samą ścieżką bywa zapisany od nowa, więc przycisk pobiera go świeżo.
+    panel._otworz_plik.click()
+    qtbot.waitUntil(lambda: len(otwarte) == 2, timeout=10000)
+    assert watek.lacze.pobrania_plikow == [str(plik)] * 2
+    # Nowy zapis chowa przycisk do czasu wyniku: stary plik nie jest już „tym” plikiem.
+    panel._przycisk.setEnabled(False)
+    panel._zapisz_plik()
+    assert panel._otworz_plik.isHidden()
 
 
 def test_odmowa_pokazuje_nazwe_brakujacego_klucza_i_zdanie_o_wysylce(

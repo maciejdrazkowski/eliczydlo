@@ -34,6 +34,7 @@ from eliczydlo.gui.dialogi_ksef import (
 from eliczydlo.gui.dialogi_proby_ksef import PrzerwaneWysylkiDialog
 from eliczydlo.gui.kreator_faktury import KreatorFakturyDialog
 from eliczydlo.gui.model_faktur import ModelFaktur
+from eliczydlo.gui.pliki_zdalne import PobieraczPlikow
 from eliczydlo.gui.powloka import (
     STAN_INFORMACJA,
     NakladkaZajetosci,
@@ -64,6 +65,8 @@ class EkranFakturySprzedazy(QWidget):
         super().__init__(parent)
         self._cfg = cfg
         self._watek = watek
+        #: Tryb zdalny: PDF leży na serwerze i jest pobierany przed otwarciem.
+        self._pobieracz = PobieraczPlikow(watek, self) if watek.tryb_zdalny else None
         #: Powłoka okna — wiązana LENIWIE, przy pierwszym
         #: zleceniu (patrz `dialogi.PowlokaEkranu`). Od tej pory każde
         #: zlecenie idzie przez `self._kontekst.wyslij(self._watek, ...)`
@@ -365,6 +368,9 @@ class EkranFakturySprzedazy(QWidget):
     def _otworz_pdf(self) -> None:
         wiersz = self._zaznaczony_wiersz()
         if wiersz is None or not wiersz.sciezka_pdf:
+            return
+        if self._pobieracz is not None:
+            self._pobieracz.otworz(wiersz.sciezka_pdf, nazwa_rodzaju="PDF")
             return
         if not QDesktopServices.openUrl(QUrl.fromLocalFile(wiersz.sciezka_pdf)):
             QMessageBox.warning(

@@ -456,6 +456,43 @@ def test_regula_2_domena_nie_importuje_klientow():
     )
 
 
+#: Jedyny plik w `klienci/**`, któremu wolno importować `decimal`: kodek
+#: łącza zdalnego przenosi kwoty jako napisy (`str(Decimal)`, `Decimal(napis)`,
+#: `isinstance`) i niczego nie liczy. Wyjątek jest imienny, nie wzorcem:
+#: `test_regula_3_wyjatek_kodeka_*` pilnuje, że nie obejmuje żadnego innego
+#: pliku, i że sam kodek nie wykonuje działań na kwotach.
+KODEK_ZDALNY = "klienci/zdalne_kodek.py"
+
+
+def _naruszenia_3(korzen: Path) -> list[str]:
+    naruszenia = []
+    for sciezka in [*_wszystkie_pliki_py(korzen / "gui"), *_wszystkie_pliki_py(korzen / "klienci")]:
+        drzewo = _drzewo_runtime(_parsuj(sciezka))
+        kodek = sciezka.relative_to(korzen).as_posix() == KODEK_ZDALNY
+        for node in ast.walk(drzewo):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    if not kodek and (alias.name == "decimal" or alias.name.startswith("decimal.")):
+                        naruszenia.append(f"{sciezka.relative_to(korzen.parent)}: import decimal")
+                    if alias.name.startswith("eliczydlo.podatki.stawki_"):
+                        naruszenia.append(
+                            f"{sciezka.relative_to(korzen.parent)}: import {alias.name}"
+                        )
+            elif isinstance(node, ast.ImportFrom):
+                modul = node.module or ""
+                if modul == "decimal" and not kodek:
+                    naruszenia.append(f"{sciezka.relative_to(korzen.parent)}: from decimal import ...")
+                if modul.startswith("eliczydlo.podatki.stawki_"):
+                    naruszenia.append(f"{sciezka.relative_to(korzen.parent)}: from {modul} import ...")
+                if modul == "eliczydlo.podatki":
+                    for alias in node.names:
+                        if alias.name.startswith("stawki_"):
+                            naruszenia.append(
+                                f"{sciezka.relative_to(korzen.parent)}: from eliczydlo.podatki import {alias.name}"
+                            )
+    return naruszenia
+
+
 def test_regula_3_gui_nie_importuje_decimal_ani_stawek_podatkowych():
     """Reguła 3: `gui/**` nie importuje `decimal` ani
     `eliczydlo.podatki.stawki_*` — każdy `Decimal` i każda stawka
@@ -473,35 +510,124 @@ def test_regula_3_gui_nie_importuje_decimal_ani_stawek_podatkowych():
     `klienci/polecenia.py`) w czasie działania nie istnieje, więc nie daje
     czym liczyć i jest pomijany (`_drzewo_runtime`, jak w regule 11).
     MUTACJA-DOWOD tej granicy: przenieś ten import spod `TYPE_CHECKING`
-    na poziom modułu — test wskazuje `klienci/polecenia.py`."""
-    naruszenia = []
-    for sciezka in [*_wszystkie_pliki_py(GUI_ROOT), *_wszystkie_pliki_py(KLIENCI_ROOT)]:
-        drzewo = _drzewo_runtime(_parsuj(sciezka))
-        for node in ast.walk(drzewo):
-            if isinstance(node, ast.Import):
-                for alias in node.names:
-                    if alias.name == "decimal" or alias.name.startswith("decimal."):
-                        naruszenia.append(f"{sciezka.relative_to(SRC_ROOT)}: import decimal")
-                    if alias.name.startswith("eliczydlo.podatki.stawki_"):
-                        naruszenia.append(
-                            f"{sciezka.relative_to(SRC_ROOT)}: import {alias.name}"
-                        )
-            elif isinstance(node, ast.ImportFrom):
-                modul = node.module or ""
-                if modul == "decimal":
-                    naruszenia.append(f"{sciezka.relative_to(SRC_ROOT)}: from decimal import ...")
-                if modul.startswith("eliczydlo.podatki.stawki_"):
-                    naruszenia.append(f"{sciezka.relative_to(SRC_ROOT)}: from {modul} import ...")
-                if modul == "eliczydlo.podatki":
-                    for alias in node.names:
-                        if alias.name.startswith("stawki_"):
-                            naruszenia.append(
-                                f"{sciezka.relative_to(SRC_ROOT)}: from eliczydlo.podatki import {alias.name}"
-                            )
+    na poziom modułu — test wskazuje `klienci/polecenia.py`.
 
+    Jedyny wyjątek to `KODEK_ZDALNY` (imienny); jego granice pilnują
+    `test_regula_3_wyjatek_kodeka_*`."""
+    naruszenia = _naruszenia_3(PACKAGE_ROOT)
     assert not naruszenia, (
         f"gui/** albo klienci/** importuje decimal albo stawki podatkowe: {naruszenia}"
     )
+
+
+_IMPORT_DECIMAL = "from decimal import Decimal\n"
+
+
+@pytest.mark.parametrize(
+    "plik",
+    [
+        "klienci/inny.py",
+        "klienci/zdalne.py",
+        "klienci/podkatalog/zdalne_kodek.py",
+        "gui/zdalne_kodek.py",
+        "gui/klienci/zdalne_kodek.py",
+    ],
+)
+def test_regula_3_wyjatek_kodeka_nie_obejmuje_zadnego_innego_pliku(tmp_path, plik):
+    """MUTACJA-DOWOD: wyjątek rozszerzony na cały `klienci/` (albo na każdy
+    plik o nazwie `zdalne_kodek.py`) czerwieni ten test."""
+    naruszenia = _naruszenia_3(_drzewo_tymczasowe(tmp_path, {plik: _IMPORT_DECIMAL}))
+    assert len(naruszenia) == 1, naruszenia
+
+
+def test_regula_3_wyjatek_kodeka_obejmuje_tylko_import_decimal(tmp_path):
+    korzen = _drzewo_tymczasowe(tmp_path, {KODEK_ZDALNY: _IMPORT_DECIMAL + "import decimal\n"})
+    assert _naruszenia_3(korzen) == []
+    stawki = _drzewo_tymczasowe(
+        tmp_path / "stawki",
+        {KODEK_ZDALNY: _IMPORT_DECIMAL + "from eliczydlo.podatki.stawki_pit import X\n"},
+    )
+    assert len(_naruszenia_3(stawki)) == 1
+
+
+#: Metody `Decimal`, które liczą albo zaokrąglają; kodek nie ma prawa żadnej woła.
+_METODY_LICZACE = {
+    "quantize", "normalize", "to_integral", "to_integral_value", "to_integral_exact", "scaleb",
+    "sqrt", "fma", "ln", "log10", "exp", "logb", "next_plus", "next_minus", "next_toward",
+    "remainder_near", "copy_abs", "copy_negate", "copy_sign", "adjusted", "rotate", "shift",
+}
+_FUNKCJE_LICZACE = {"float", "round", "sum", "abs", "pow", "divmod", "min", "max"}
+
+
+def _dzialania_na_kwotach(zrodlo: str) -> list[str]:
+    """Wszystko, co w module jest rachunkiem: operatory arytmetyczne i
+    bitowe, `+=`, minus jednoargumentowy (`not` to logika, a literał jak indeks `[-1]` nie dotyczy kwot), metody `Decimal` liczące i
+    zaokrąglające, `float`, `round`, `sum`. Adnotacje są pomijane (`str | None`
+    to nie rachunek)."""
+
+    class _BezAdnotacji(ast.NodeTransformer):
+        def visit_arg(self, node: ast.arg) -> ast.AST:
+            node.annotation = None
+            return node
+
+        def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.AST:
+            node.returns = None
+            self.generic_visit(node)
+            return node
+
+        def visit_AnnAssign(self, node: ast.AnnAssign) -> ast.AST:
+            node.annotation = ast.Constant(value=None)
+            self.generic_visit(node)
+            return node
+
+    drzewo = _BezAdnotacji().visit(ast.parse(zrodlo))
+    znalezione = []
+    for node in ast.walk(drzewo):
+        if isinstance(node, (ast.BinOp, ast.AugAssign)):
+            znalezione.append(f"linia {node.lineno}: operator {type(node.op).__name__}")
+        elif (
+            isinstance(node, ast.UnaryOp)
+            and not isinstance(node.op, ast.Not)
+            and not isinstance(node.operand, ast.Constant)
+        ):
+            znalezione.append(f"linia {node.lineno}: operator jednoargumentowy {type(node.op).__name__}")
+        elif isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Attribute) and node.func.attr in _METODY_LICZACE:
+                znalezione.append(f"linia {node.lineno}: .{node.func.attr}()")
+            if isinstance(node.func, ast.Name) and node.func.id in _FUNKCJE_LICZACE:
+                znalezione.append(f"linia {node.lineno}: {node.func.id}()")
+    return znalezione
+
+
+def test_regula_3_kodek_zdalny_nie_liczy_na_kwotach():
+    """Wyjątek od reguły 3 jest uzasadniony tylko wtedy, gdy kodek wyłącznie
+    przenosi kwoty: `str(Decimal)`, `Decimal(napis)`, `isinstance`."""
+    zrodlo = (PACKAGE_ROOT / KODEK_ZDALNY).read_text(encoding="utf-8")
+    assert "Decimal" in zrodlo  # skan nie jest ślepy
+    assert _dzialania_na_kwotach(zrodlo) == []
+
+
+@pytest.mark.parametrize(
+    "zrodlo",
+    [
+        "x = Decimal('1') + 1\n",
+        "x = a * b\n",
+        "x = -a\n",
+        "x += 1\n",
+        "x = a.quantize(b)\n",
+        "x = float(a)\n",
+        "x = round(a)\n",
+        "x = sum(a)\n",
+        "x = a % 2\n",
+    ],
+)
+def test_regula_3_skan_rachunku_w_kodeku_widzi_dzialania(zrodlo):
+    assert _dzialania_na_kwotach(zrodlo)
+
+
+def test_regula_3_skan_rachunku_w_kodeku_pomija_adnotacje():
+    zrodlo = "def f(a: str | None) -> int | None:\n    x: int | None = None\n    return str(a)\n"
+    assert _dzialania_na_kwotach(zrodlo) == []
 
 
 def test_regula_4_jpk_i_rejestr_vat_nie_pisza_do_kpir():
@@ -1783,6 +1909,12 @@ _OTWARCIE_BAZY_POZA_SESJA: dict[str, str] = {
         "Nie może wołać `klienci.sesja` (domena nie importuje klientów, "
         "reguła 2); straż (`zapewnij_baze_nie_zniknela`) woła sama, "
         "a pusty katalog wymusza `_zapewnij_wolny_katalog`."
+    ),
+    "klienci/wykonawca_zdalny.py": (
+        "Kopia i znacznik świeżości czytają bazę połączeniem `mode=ro` z "
+        "`query_only`: `otworz_baze` migruje i zapisuje (WAL, straże), a "
+        "odczyt kopii nie może zmienić pliku, który opisuje. Zapisy idą "
+        "przez `sesja.otworz_baze`."
     ),
     "konta/magazyn.py": (
         "`web.db` strony (konta, sesje, tokeny operacji, dziennik logowań) "

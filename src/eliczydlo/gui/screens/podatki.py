@@ -83,6 +83,7 @@ from eliczydlo.gui.dialogi_edeklaracje import (
 )
 from eliczydlo.gui.dialogi_dra_kedu import PanelDraKedu
 from eliczydlo.gui.dialogi_pit36l_xml import PanelXmlPit36l
+from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
 from eliczydlo.gui.powloka import (
     STAN_INFORMACJA,
     EtykietaElidowana,
@@ -92,6 +93,7 @@ from eliczydlo.gui.powloka import (
 )
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.gui.watek_zdalny import PlikZLaptopa
 from eliczydlo.podatki.pit36l_roczny import DaneRoczneP36L
 from eliczydlo.podatki.stawki import czy_dostepne
 from eliczydlo.uslugi.edeklaracje import WynikWyslania
@@ -656,14 +658,17 @@ class EkranPodatki(QWidget):
         self._etykieta_edeklaracje = QLabel(NIE_JEST_ZLOZENIEM)
         self._etykieta_edeklaracje.setWordWrap(True)
         self._etykieta_edeklaracje.setObjectName("podatki_edeklaracje_wynik")
-        self._edeklaracje_w_toku: tuple[str, Path, str] | None = None
-        self._edeklaracje_plik: tuple[Path, str] | None = None
+        self._edeklaracje_w_toku: tuple[str, Path | PlikZLaptopa, str] | None = None
+        self._edeklaracje_plik: tuple[Path | PlikZLaptopa, str] | None = None
         pasek_edeklaracji = QHBoxLayout()
         pasek_edeklaracji.addWidget(self._przycisk_edeklaracje_wyslij)
         pasek_edeklaracji.addWidget(self._przycisk_edeklaracje_status)
         pasek_edeklaracji.addStretch()
         uklad_grupy_pit36l.addLayout(pasek_edeklaracji)
         uklad_grupy_pit36l.addWidget(self._etykieta_edeklaracje)
+        self._panel_upo = PanelPlikowSerwera(watek, self, nazwa_rodzaju="UPO")
+        self._panel_upo.setObjectName("podatki_upo_serwera")
+        uklad_grupy_pit36l.addWidget(self._panel_upo)
         uklad.addWidget(grupa_pit36l)
         # --- plik XML zeznania PIT-36L (panel w osobnym module) ---
         self.panel_xml_pit36l = PanelXmlPit36l(cfg, watek, stan.rok_podatkowy)
@@ -680,6 +685,11 @@ class EkranPodatki(QWidget):
         self.panel_xml_pit36l.plik_gotowy.connect(self._plik_xml_gotowy)
         self.panel_xml_pit36l.plik_uniewazniony.connect(self._plik_xml_uniewazniony)
         self._przycisk_wyslij_xml.clicked.connect(self._wyslij_plik_xml_do_bramki)
+        # Wydruki zaliczki, PIT-36L i składki zapisuje serwer u siebie; w trybie
+        # zdalnym ten panel pobiera ostatni z nich i otwiera go z katalogu podręcznego.
+        self._panel_wydrukow = PanelPlikowSerwera(watek, self, nazwa_rodzaju="wydruk")
+        self._panel_wydrukow.setObjectName("podatki_wydruk_serwera")
+        uklad.addWidget(self._panel_wydrukow)
         uklad.addStretch()
 
         self._przycisk_przelicz.clicked.connect(self._przelicz_zaliczke)
@@ -906,6 +916,8 @@ class EkranPodatki(QWidget):
         self._wlacz_wysylke_edeklaracji(True)
         self._przycisk_edeklaracje_status.setEnabled(False)
         self._etykieta_edeklaracje.setText(NIE_JEST_ZLOZENIEM)
+        self._panel_upo.wyczysc()
+        self._panel_wydrukow.wyczysc()
         self._tabela_wplat.setRowCount(0)
         self._stos_wplat.setCurrentWidget(self._tabela_wplat)
         # Trzy tabele, trzy RÓŻNE przyczyny pustki po przełączeniu
@@ -1046,16 +1058,21 @@ class EkranPodatki(QWidget):
         sciezka, okres = dialog.sciezka_xml(), dialog.okres()
         if sciezka != plik_startowy:
             sha256 = None
+        # Zdalnie plik startowy (z panelu XML) leży na serwerze, a każdy inny
+        # wskazany w dialogu leży na laptopie i na serwer idzie jako bajty.
+        plik: Path | PlikZLaptopa = (
+            PlikZLaptopa(sciezka, rok) if self._watek.tryb_zdalny and sciezka != plik_startowy else sciezka
+        )
         self._wlacz_wysylke_edeklaracji(False)
         self._przycisk_edeklaracje_status.setEnabled(False)
         self._edeklaracje_w_toku = None
-        self._edeklaracje_plik = (sciezka, okres)
+        self._edeklaracje_plik = (plik, okres)
         self._etykieta_edeklaracje.setText(f"Wysyłanie {sciezka.name} do bramki testowej…\n{NIE_JEST_ZLOZENIEM}")
         self._kontekst.wyslij(
             self._watek,
             _POL_EDEKLARACJE_WYSLIJ,
             polecenia.wyslij_zeznanie_testowo_edeklaracje,
-            sciezka,
+            plik,
             kwota_przychodu=dialog.kwota_przychodu(),
             okres=okres,
             sha256=sha256,
@@ -1076,12 +1093,17 @@ class EkranPodatki(QWidget):
             ref_id,
             sciezka,
             okres=okres,
-            opis=f"okno: status zeznania {sciezka.name} w bramce testowej e-Deklaracji",
+            opis=(
+                "okno: status zeznania "
+                f"{(sciezka.sciezka if isinstance(sciezka, PlikZLaptopa) else sciezka).name} "
+                "w bramce testowej e-Deklaracji"
+            ),
         )
 
     def _pokaz_wynik_edeklaracji(self, wynik: WynikWyslania) -> None:
         self._wlacz_wysylke_edeklaracji(True)
-        self._etykieta_edeklaracje.setText(opis_wyniku(wynik))
+        self._etykieta_edeklaracje.setText(opis_wyniku(wynik, tryb_zdalny=self._watek.tryb_zdalny))
+        self._panel_upo.ustaw_pliki([wynik.sciezka_upo] if wynik.sciezka_upo else [])
         w_toku = not wynik.przyjete and not wynik.odrzucone
         if w_toku and self._edeklaracje_plik is not None:
             sciezka, okres = self._edeklaracje_plik
@@ -1103,14 +1125,18 @@ class EkranPodatki(QWidget):
             self._pokaz_dane_zaliczki(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_ZAPISZ_ZALICZKA:
             self._przycisk_zapisz_zaliczke.setEnabled(True)
-            QMessageBox.information(self, "Zapisano", f"Wydruk zaliczki zapisany: {wynik}")
+            self._panel_wydrukow.ustaw_pliki([str(wynik)])
+            plik = opis_pliku(str(wynik), tryb_zdalny=self._watek.tryb_zdalny)
+            QMessageBox.information(self, "Zapisano", f"Wydruk zaliczki zapisany: {plik}")
         elif id_polecenia == _POL_PIT36L:
             self._przycisk_pit36l.setEnabled(True)
             self._przycisk_zapisz_pit36l.setEnabled(True)
             self._pokaz_dane_pit36l(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_ZAPISZ_PIT36L:
             self._przycisk_zapisz_pit36l.setEnabled(True)
-            QMessageBox.information(self, "Zapisano", f"Wydruk PIT-36L zapisany: {wynik}")
+            self._panel_wydrukow.ustaw_pliki([str(wynik)])
+            plik = opis_pliku(str(wynik), tryb_zdalny=self._watek.tryb_zdalny)
+            QMessageBox.information(self, "Zapisano", f"Wydruk PIT-36L zapisany: {plik}")
         elif id_polecenia == _POL_WPLATY_LISTA:
             self._przycisk_odswiez_wplaty.setEnabled(True)
             self._pokaz_ewidencje_wplat(wynik)
@@ -1138,7 +1164,9 @@ class EkranPodatki(QWidget):
             self._pokaz_zrodla_regul(wynik)
         elif id_polecenia == _POL_ZAPISZ_SKLADKA:
             self._przycisk_zapisz_skladke.setEnabled(True)
-            QMessageBox.information(self, "Zapisano", f"Podsumowanie składki zapisane: {wynik}")
+            self._panel_wydrukow.ustaw_pliki([str(wynik)])
+            plik = opis_pliku(str(wynik), tryb_zdalny=self._watek.tryb_zdalny)
+            QMessageBox.information(self, "Zapisano", f"Podsumowanie składki zapisane: {plik}")
         elif id_polecenia in (_POL_EDEKLARACJE_WYSLIJ, _POL_EDEKLARACJE_STATUS):
             self._pokaz_wynik_edeklaracji(wynik)  # type: ignore[arg-type]
 

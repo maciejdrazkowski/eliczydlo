@@ -101,7 +101,9 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia, powloka
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.uslugi.ksef import WynikRozstrzygnieciaProby
 
 _POL_LISTA = "proby_ksef_lista"
@@ -313,6 +315,10 @@ class PrzerwaneWysylkiDialog(QDialog):
         uklad.addWidget(self._tabela)
         uklad.addWidget(self._etykieta_siec)
         uklad.addWidget(self._etykieta_status)
+        # PDF odświeżony na serwerze (tryb zdalny): pobranie do katalogu podręcznego i otwarcie.
+        self._panel_pdf = PanelPlikowSerwera(watek, self, nazwa_rodzaju="PDF")
+        self._panel_pdf.setObjectName("proby_ksef_pdf_serwera")
+        uklad.addWidget(self._panel_pdf)
         uklad.addLayout(pasek)
 
         self._tabela.itemSelectionChanged.connect(self._selekcja_zmieniona)
@@ -395,7 +401,7 @@ class PrzerwaneWysylkiDialog(QDialog):
         self._kontekst.wyslij(
             self._watek,
             _POL_ZAPISZ_RECZNIE,
-            polecenia.rozstrzygnij_probe_ksef_recznie,
+            potwierdzone_w_dialogu(self._watek, polecenia.rozstrzygnij_probe_ksef_recznie),
             proba["proba_id"],
             opis=f"Ręczne rozstrzygnięcie przerwanej wysyłki faktury {proba['numer']}",
             doszla=formularz.doszla(),
@@ -441,20 +447,25 @@ class PrzerwaneWysylkiDialog(QDialog):
             self._pokaz_wynik_zapisu_recznego(wynik)  # type: ignore[arg-type]
             self._odswiez()
 
-    @staticmethod
-    def _akapit_o_wizualizacji(wynik: WynikRozstrzygnieciaProby) -> str:
+    def _akapit_o_wizualizacji(self, wynik: WynikRozstrzygnieciaProby) -> str:
         """Odmowa odświeżenia PDF-u musi być widoczna. Jej skutkiem jest
         wizualizacja, która nadal twierdzi, że faktura nie ma numeru KSeF —
         a to ten plik idzie do kontrahenta."""
         w = wynik.wizualizacja
         if w.zapisano:
-            return f"\n\nPDF odświeżony numerem KSeF:\n{w.sciezka}"
+            pdf = opis_pliku(w.sciezka, tryb_zdalny=self._watek.tryb_zdalny) if w.sciezka else w.sciezka
+            return f"\n\nPDF odświeżony numerem KSeF:\n{pdf}"
         if w.powod_odmowy:
             return f"\n\nUWAGA — PDF NIE ZOSTAŁ ODŚWIEŻONY:\n{w.powod_odmowy}"
         return ""
 
+    def _ustaw_pdf_serwera(self, wynik: WynikRozstrzygnieciaProby) -> None:
+        w = wynik.wizualizacja
+        self._panel_pdf.ustaw_pliki([w.sciezka] if w.zapisano and w.sciezka else [])
+
     def _pokaz_wynik_zapytania(self, wynik: WynikRozstrzygnieciaProby) -> None:
         r = wynik.rozstrzygniecie
+        self._ustaw_pdf_serwera(wynik)
         #: bliźniak /, ten sam mechanizm — `ostrzezenia_bezpieczenstwa`
         # jedzie w `WynikRozstrzygniecia` od (usunięty stamtąd `print` w
         # `core/sekrety.py`), a CLI je już wypisuje
@@ -524,6 +535,7 @@ class PrzerwaneWysylkiDialog(QDialog):
 
     def _pokaz_wynik_zapisu_recznego(self, wynik: WynikRozstrzygnieciaProby) -> None:
         r = wynik.rozstrzygniecie
+        self._ustaw_pdf_serwera(wynik)
         tresc = (
             f"Zapisano ręczne rozstrzygnięcie próby (faktura {r.numer}): "
             + ("faktura JEST w KSeF." if r.wynik == "doszla" else "faktury NIE MA w KSeF.")

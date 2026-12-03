@@ -38,6 +38,7 @@ from eliczydlo.gui.dialogi_ksef import (
     ZakupZagranicznyDialog,
 )
 from eliczydlo.gui.model_faktur_zakupu import ModelFakturZakupu
+from eliczydlo.gui.pliki_zdalne import PobieraczPlikow
 from eliczydlo.gui.powloka import (
     STAN_INFORMACJA,
     STAN_WYMAGA_UWAGI,
@@ -82,6 +83,8 @@ class EkranFakturyZakupu(QWidget):
         super().__init__(parent)
         self._cfg = cfg
         self._watek = watek
+        #: Tryb zdalny: XML leży na serwerze i jest pobierany przed otwarciem.
+        self._pobieracz = PobieraczPlikow(watek, self) if watek.tryb_zdalny else None
         #: Powłoka okna — wiązana LENIWIE, przy pierwszym
         #: zleceniu (patrz `dialogi.PowlokaEkranu`). Od tej pory każde
         #: zlecenie idzie przez `self._kontekst.wyslij(self._watek, ...)`
@@ -467,6 +470,9 @@ class EkranFakturyZakupu(QWidget):
     def _otworz_xml(self) -> None:
         wiersz = self._zaznaczony_wiersz()
         if wiersz is None:
+            return
+        if self._pobieracz is not None:
+            self._pobieracz.otworz(wiersz.sciezka_xml, nazwa_rodzaju="XML")
             return
         if not QDesktopServices.openUrl(QUrl.fromLocalFile(wiersz.sciezka_xml)):
             QMessageBox.warning(

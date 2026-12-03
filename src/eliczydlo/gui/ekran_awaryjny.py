@@ -39,6 +39,7 @@ from eliczydlo.core.config import ZMIENNA_SRODOWISKOWA_CONFIG, KonfiguracjaError
 from eliczydlo.core.db import ZapisDoProdukcjiWTestachError
 from eliczydlo.gui import powloka
 from eliczydlo.gui.logowanie import LOGGER_NAZWA
+from eliczydlo.gui.watek_zdalny import BladStartuZdalnegoError
 from eliczydlo.uslugi import inicjacja, rejestr_podmiotow
 
 _KROKI_ODTWORZENIA = """Baza (dane/eliczydlo.db) jest źródłem prawdy OPERACYJNEJ, ale nie
@@ -63,7 +64,28 @@ tekstowych w dane/eksport/ i to one wchodzą do gita. Kroki odtworzenia:
 """
 
 
+_KROKI_PRACY_ZDALNEJ = """Okno pracuje na kopii ksiąg pobranej z serwera i tym razem jej nie ma.
+Co sprawdzić:
+
+1. Czy komputer ma połączenie z siecią.
+2. Czy klucz ssh jest dodany poleceniem ssh-add (okno nie pyta o hasło) i czy
+   `ssh <host z config.toml [zdalny]>` łączy się z serwerem.
+3. Czy w config.toml sekcja [zdalny] ma wszystkie cztery klucze: ssh, host,
+   polecenie, katalog_kopii.
+4. Czy program na serwerze ma tę samą wersję co okno (komunikat o rozjeździe
+   wersji mówi, którą zainstalować).
+5. Kopia zapisuje się w katalogu_kopii przy pierwszym udanym połączeniu;
+   dopiero z nią okno startuje bez sieci, tylko do odczytu.
+"""
+
+
 def _rozpoznaj_przyczyne(wyjatek: BaseException) -> str:
+    if isinstance(wyjatek, BladStartuZdalnegoError):
+        return (
+            "Okno pracuje na kopii ksiąg z serwera i nie mogło jej przygotować: "
+            "bez połączenia nie ma z czego czytać.\n\n"
+            f"Szczegóły: {wyjatek}"
+        )
     if isinstance(wyjatek, KonfiguracjaError):
         return (
             "Nie udało się wczytać config.toml. Program bierze go ze ścieżki "
@@ -225,10 +247,15 @@ class EkranAwaryjny(QWidget):
         # odtworzenia zostają OSOBNYM `QTextEdit` niżej (nie w `punkty`
         # tej klasy) — to wielozdaniowa, numerowana procedura, nie
         # jednoakapitowe wypunktowanie, jakie `PustyStan` zna.
+        zdalny = isinstance(wyjatek, BladStartuZdalnegoError)
         self._stan_awarii = powloka.PustyStan(
             powloka.STAN_ZABLOKOWANE,
             "awaria-odzyskiwanie",
-            naglowek="Aplikacja nie może wystartować — baza danych jest niedostępna.",
+            naglowek=(
+                "Aplikacja nie może wystartować — brak kopii ksiąg z serwera."
+                if zdalny
+                else "Aplikacja nie może wystartować — baza danych jest niedostępna."
+            ),
             opis=_rozpoznaj_przyczyne(wyjatek),
         )
         # `PustyStan` miesza `QHBoxLayout` (ilustracja + kolumna tekstu) z
@@ -249,13 +276,13 @@ class EkranAwaryjny(QWidget):
 
         kroki = QTextEdit()
         kroki.setReadOnly(True)
-        kroki.setPlainText(_KROKI_ODTWORZENIA)
+        kroki.setPlainText(_KROKI_PRACY_ZDALNEJ if zdalny else _KROKI_ODTWORZENIA)
 
         uklad = QVBoxLayout(self)
         uklad.addWidget(self._stan_awarii)
         if isinstance(wyjatek, KonfiguracjaError):
             self._dodaj_drogi_pierwszego_uruchomienia(uklad)
-        uklad.addWidget(QLabel("Kroki odtworzenia:"))
+        uklad.addWidget(QLabel("Co sprawdzić:" if zdalny else "Kroki odtworzenia:"))
         uklad.addWidget(kroki)
 
         if sciezka_log is not None:

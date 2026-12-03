@@ -39,6 +39,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.backup import katalog_zrzutow_lokalny
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia, styl
+from eliczydlo.gui.bez_polaczenia import BannerBezPolaczenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy, potwierdz_nieodwracalne
 from eliczydlo.gui.model_backup import ModelZrzutyBackup
 from eliczydlo.gui.powloka import (
@@ -80,6 +81,16 @@ _SKUTKI_TEST_ODTWORZENIA = (
     "księga.\n\nKatalog odtworzenia: {katalog}"
 )
 
+#: To samo zdanie w oknie zdalnym: katalog odtworzenia wybiera serwer (tak samo
+#: jak wiersz poleceń), więc okno nie ma jego ścieżki do pokazania.
+_SKUTKI_TEST_ODTWORZENIA_ZDALNIE = (
+    "Test odtworzenia zrobi NOWY zrzut bazy na serwerze i odtworzy go na "
+    "czystym, PUSTYM katalogu tymczasowym serwera. Backup, którego nikt "
+    "nigdy nie odtworzył, nie jest backupem — to jedyny sposób sprawdzić, że "
+    "kopia da się realnie otworzyć jako księga.\n\nKatalog odtworzenia "
+    "wybiera serwer."
+)
+
 #: Treść bannera dla „Wyślij do chmury" — `{plik}` podstawiane w
 #: `_wyslij_do_chmury`.
 _SKUTKI_WYSYLKA = (
@@ -110,6 +121,11 @@ class EkranCentrumBackup(QWidget):
         # zasłona zajętości — rodzic `self` (żyje tak
         # długo jak ekran), wzorzec `bank.py::NakladkaZajetosci`.
         self._zaslona = NakladkaZajetosci(self)
+
+        # Tryb zdalny bez połączenia: stan kopii zapasowych jest na serwerze.
+        self._banner_polaczenia = BannerBezPolaczenia(
+            "Przywróć połączenie i użyj „Odśwież kopię” na pasku nad ekranem; ten ekran wczyta się wtedy sam."
+        )
 
         self._info_szyfrowanie = QLabel(
             "Zrzut lokalny w dane/backup/ jest NIESZYFROWANY. Szyfrowanie dotyczy "
@@ -201,6 +217,7 @@ class EkranCentrumBackup(QWidget):
         uklad_tresci = QVBoxLayout(tresc)
         uklad_tresci.setSpacing(styl.ODSTEP_L)
         uklad_tresci.addWidget(self._naglowek)
+        uklad_tresci.addWidget(self._banner_polaczenia)
         uklad_tresci.addWidget(self._info_szyfrowanie)
         uklad_tresci.addLayout(wiersz_kart)
         uklad_tresci.addWidget(karta_zrzuty)
@@ -299,6 +316,7 @@ class EkranCentrumBackup(QWidget):
         self._kafel_ostatnia.setText("Ostatnia kopia: —")
         self._kafel_odtworzenie.setText("Ostatnie udane odtworzenie: —")
         self._kafel_wysylka.setText("Gotowość wysyłki do chmury: —")
+        self._banner_polaczenia.hide()
         self._ustaw_stan_przyciskow()
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
@@ -308,6 +326,7 @@ class EkranCentrumBackup(QWidget):
             return
         if id_polecenia == _POL_STAN:
             self._ustaw_zajety(False)
+            self._banner_polaczenia.hide()
             self._pokaz_stan(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_KOPIA:
             self._ustaw_zajety(False)
@@ -526,6 +545,10 @@ class EkranCentrumBackup(QWidget):
         if id_polecenia == _POL_STAN and isinstance(wyjatek, KonfiguracjaBackupuError):
             self._pokaz_brak_konfiguracji(str(wyjatek))
             return
+        # Tryb zdalny bez połączenia: o braku połączenia mówi pasek kopii,
+        # ekran pokazuje stan zamiast okna błędu (patrz `gui.bez_polaczenia`).
+        if id_polecenia == _POL_STAN and self._banner_polaczenia.pokaz_gdy_brak_polaczenia(wyjatek):
+            return
         # Stan 6, nie stan 5. `CelNiedostepnyError` (podklasa `BackupError`,
         # podnoszona u źródła w `core.backup` przy timeoucie rclone i przy
         # jego kodzie wyjścia 5) znaczy „zdalny cel nieosiągalny" — czyli
@@ -583,6 +606,7 @@ class EkranCentrumBackup(QWidget):
         return self._cfg.katalog_glowny / "dane" / "probne-odtworzenie" / znacznik
 
     def _testuj_odtworzenie(self) -> None:
+        zdalnie = self._watek.tryb_zdalny
         katalog = self._katalog_probny()
         # TAK — kontrakt, „Akcje": użytkownik musiał zobaczyć katalog
         # docelowy przed potwierdzeniem. Jedyna droga do czerwonego
@@ -592,11 +616,24 @@ class EkranCentrumBackup(QWidget):
         if not potwierdz_nieodwracalne(
             self,
             "Potwierdź test odtworzenia kopii",
-            skutki=_SKUTKI_TEST_ODTWORZENIA.format(katalog=katalog),
+            skutki=(
+                _SKUTKI_TEST_ODTWORZENIA_ZDALNIE
+                if zdalnie
+                else _SKUTKI_TEST_ODTWORZENIA.format(katalog=katalog)
+            ),
             napis_potwierdzenia="Testuj odtworzenie",
         ):
             return
         self._ustaw_zajety(True)
+        if zdalnie:
+            # Katalog próby wybiera serwer; ścieżka laptopa nie idzie do łącza.
+            self._kontekst.wyslij(
+                self._watek,
+                _POL_ODTWORZENIE,
+                polecenia.testuj_odtworzenie_kopii,
+                opis="Test odtworzenia kopii bazy na katalogu próbnym serwera.",
+            )
+            return
         self._kontekst.wyslij(
             self._watek,
             _POL_ODTWORZENIE,
@@ -613,6 +650,10 @@ class EkranCentrumBackup(QWidget):
         # chmury" wymaga `_stan_biezacy is not None`, czyli `[backup]`
         # istniało przy ostatnim udanym odczycie) nie jest powodem, żeby
         # to zostawić — ta kategoria zdań już się w tym repo myliła.
+        if self._watek.tryb_zdalny:
+            # Zrzut leży w katalogu zrzutów serwera, którego okno nie zna:
+            # sama nazwa pliku, katalog dokłada wykonawca na serwerze.
+            return Path(wiersz.nazwa_pliku)
         podkatalog = katalog_zrzutow_lokalny(self._cfg)
         return self._cfg.katalog_glowny / podkatalog / wiersz.nazwa_pliku
 

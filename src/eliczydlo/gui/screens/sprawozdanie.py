@@ -57,6 +57,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia, styl
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
 from eliczydlo.gui.polecenia import DaneSprawozdania, WierszSprawozdania
 from eliczydlo.gui.powloka import (
     STAN_INFORMACJA,
@@ -204,6 +205,10 @@ class EkranSprawozdanie(QWidget):
         uklad.setSpacing(styl.ODSTEP_M)
         uklad.addWidget(self._naglowek)
         uklad.addWidget(self._etykieta_zakres)
+        # Plik zapisany przez serwer (tryb zdalny): pobranie do katalogu podręcznego i otwarcie.
+        self._panel_pliku = PanelPlikowSerwera(watek, self, nazwa_rodzaju="sprawozdanie")
+        self._panel_pliku.setObjectName("sprawozdanie_plik_serwera")
+        uklad.addWidget(self._panel_pliku)
         uklad.addWidget(karta_glowna, 1)
 
         self._zaslona = NakladkaZajetosci(self)
@@ -252,9 +257,9 @@ class EkranSprawozdanie(QWidget):
         elif id_polecenia == _POL_EKSPORT:
             self._przycisk_eksport.setEnabled(True)
             self._zaslona.ukryj()
-            QMessageBox.information(
-                self, "Sprawozdanie zapisane", f"Zapisano {wynik}."
-            )
+            self._panel_pliku.ustaw_pliki([str(wynik)])
+            plik = opis_pliku(str(wynik), tryb_zdalny=self._watek.tryb_zdalny)
+            QMessageBox.information(self, "Sprawozdanie zapisane", f"Zapisano {plik}.")
 
     def _pokaz(self, dane: DaneSprawozdania) -> None:
         self._dane = dane

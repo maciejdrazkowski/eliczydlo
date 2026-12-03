@@ -32,9 +32,11 @@ from eliczydlo.gui.dialogi import pokaz_blad_domenowy
 from eliczydlo.gui.logowanie import znajdz_katalog_logow
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki
 from eliczydlo.gui.pasek_srodowiska import PasekSrodowiska, tytul_okna
+from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
 from eliczydlo.gui.powloka import (
     NaglowekAplikacji,
     NawigacjaBoczna,
+    PasekKopii,
     StopkaOkna,
     pokaz_o_programie,
 )
@@ -74,6 +76,7 @@ from eliczydlo.gui.screens.zamkniecia import EkranZamkniecia
 from eliczydlo.gui.screens.zamkniecie_krok7 import EkranZamkniecieKrok7
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.gui.watek_zdalny import WatekZdalny
 
 #: Rodzaje ksiąg, które program zna — te same dwa napisy, które oddaje
 #: `Konfiguracja.rodzaj_ksiegi` (mapa `core.config.RODZAJ_KSIEGI`).
@@ -546,6 +549,12 @@ class OknoGlowne(QMainWindow):
 
         self._pasek_srodowiska = PasekSrodowiska(stan.ksef_srodowisko)
 
+        # Pasek kopii istnieje tylko w oknie pracującym na kopii z serwera
+        # (`WatekZdalny`); okno z lokalną bazą go ukrywa i jego układ jest
+        # taki jak dawniej.
+        self._pasek_kopii = PasekKopii()
+        self._pasek_kopii.setVisible(isinstance(watek, WatekZdalny))
+
         # Rodzaj księgi rozstrzyga, KTÓRE ekrany w ogóle powstają (
         # Odczytany raz i zapamiętany, bo pytany jest
         # w kilku miejscach konstruktora, a `Konfiguracja.rodzaj_ksiegi`
@@ -572,6 +581,14 @@ class OknoGlowne(QMainWindow):
         # własnym konstruktorze, więc przestawienie ich zmieniałoby
         # kolejność zleceń w kolejce wątku roboczego.
         self._ekran_ksiega = EkranKsiega() if kpir else None
+        # Eksport księgi zapisuje serwer (tryb zdalny): panel pobiera plik do katalogu podręcznego.
+        self._panel_eksportu_ksiegi: PanelPlikowSerwera | None = None
+        if self._ekran_ksiega is not None:
+            self._panel_eksportu_ksiegi = PanelPlikowSerwera(
+                watek, self._ekran_ksiega, nazwa_rodzaju="eksport księgi"
+            )
+            self._panel_eksportu_ksiegi.setObjectName("ksiega_eksport_serwera")
+            self._ekran_ksiega.dodaj_do_paska(self._panel_eksportu_ksiegi)
         self._ekran_zamkniecia = EkranZamkniecia(cfg, watek, stan)
         self._ekran_dokumenty = EkranDokumenty(cfg, watek)
         self._ekran_bank = EkranBank(cfg, watek)
@@ -803,6 +820,7 @@ class OknoGlowne(QMainWindow):
         uklad.setSpacing(0)
         uklad.addWidget(self._naglowek)
         uklad.addWidget(self._pasek_srodowiska)
+        uklad.addWidget(self._pasek_kopii)
         uklad.addWidget(srodek, 1)
         self.setCentralWidget(centralny)
 
@@ -838,6 +856,13 @@ class OknoGlowne(QMainWindow):
             self._ekran_ksiega.krok_wybrany.connect(self._pokaz_ekran)
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
+        if isinstance(self._watek, WatekZdalny):
+            self._pasek_kopii.ustaw_stan(self._watek.aktualny_stan_kopii)
+            self._watek.stan_kopii.connect(self._pasek_kopii.ustaw_stan)
+            self._ekran_pulpit.ustaw_stan_kopii(self._watek.aktualny_stan_kopii)
+            self._watek.stan_kopii.connect(self._ekran_pulpit.ustaw_stan_kopii)
+            self._watek.kopia_odswiezona.connect(self._odswiez_dane)
+            self._pasek_kopii.odswiez_zadano.connect(self._watek.odswiez_kopie)
         router = self._watek.router_bledow
         router.zarejestruj(_POL_PULPIT, self._blad)
         router.zarejestruj(_POL_KSIEGA, self._blad)
@@ -1050,7 +1075,13 @@ class OknoGlowne(QMainWindow):
             self._ekran_ksiega.ustaw_wiersze(self._stan.rok_podatkowy, wynik)  # type: ignore[arg-type]
             self._naglowek.status.gotowe("Księga zaktualizowana.")
         elif id_polecenia == _POL_EKSPORT:
-            QMessageBox.information(self, "Eksport zakończony", f"Zapisano: {wynik}")
+            if self._panel_eksportu_ksiegi is not None:
+                self._panel_eksportu_ksiegi.ustaw_pliki([str(wynik)])
+            QMessageBox.information(
+                self,
+                "Eksport zakończony",
+                f"Zapisano: {opis_pliku(str(wynik), tryb_zdalny=self._watek.tryb_zdalny)}",
+            )
             self._naglowek.status.gotowe("Eksport zakończony.")
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:

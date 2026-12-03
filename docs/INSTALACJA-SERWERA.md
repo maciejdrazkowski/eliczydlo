@@ -1,8 +1,8 @@
 # Instalacja na serwerze
 
 Ta instrukcja prowadzi od czystego serwera do działającej strony programu: logowanie hasłem i drugim
-składnikiem, kolejka zadań obsługiwana przez workera, kopie zapasowe szyfrowane po stronie serwera
-i pobieranie faktur z KSeF według harmonogramu.
+składnikiem, kolejka zadań obsługiwana przez workera, kopie zapasowe szyfrowane po stronie serwera,
+pobieranie faktur z KSeF według harmonogramu i dostęp okna na Windows do księgi na tym serwerze.
 
 Każde polecenie z bloków `bash` w tym pliku wykonuje automatyczny test instalacji
 (`.github/workflows/serwer.yml`) na świeżej maszynie Ubuntu 24.04, a test jednostkowy
@@ -198,6 +198,97 @@ sed -i 's/^srodowisko_domyslne = "test"/srodowisko_domyslne = "prod"/' /var/lib/
 systemctl restart eliczydlo-worker eliczydlo-web
 ```
 
+## 10. Okno na Windows z księgą na tym serwerze
+
+Okno programu na komputerze z Windows może pracować z księgą tego serwera zamiast z bazą lokalną.
+Księga zostaje jedna, na serwerze:
+
+- **Odczyt z kopii.** Okno pobiera przez ssh spójną kopię bazy podmiotu (`VACUUM INTO` do katalogu
+  tymczasowego na serwerze, bez wpisu w dzienniku i bez pliku w kopiach zapasowych), zapisuje ją
+  w `[zdalny] katalog_kopii` na komputerze i otwiera tylko do odczytu. Wszystkie ekrany czytają tę kopię;
+  pasek pod paskiem środowiska pokazuje jej wiek i przycisk „Odśwież kopię”.
+- **Zapis na serwerze.** Każdy zapis okno zleca serwerowi poleceniem `eliczydlo zdalnie` (jedno żądanie
+  JSON na wejściu, odpowiedź na wyjściu), a serwer wykonuje go tymi samymi funkcjami co strona i wiersz
+  poleceń. Zapis niesie znacznik kopii, na której zapadła decyzja: serwer z nowszymi danymi odmawia,
+  a okno pobiera nową kopię. Po udanym zapisie okno najpierw pobiera nową kopię, potem pokazuje wynik.
+  Ten sam identyfikator polecenia serwer wykonuje najwyżej raz.
+- **Potwierdzenie przed wysyłką do urzędu.** Wystawienie faktury z wysyłką do KSeF, wysyłka JPK_V7M,
+  zamknięcie miesiąca i roku oraz ręczne rozstrzygnięcie próby KSeF serwer wykonuje tylko z jawnym
+  potwierdzeniem z dialogu okna; bez niego odmawia. Potwierdzenie chroni przed pomyłką w oknie, nie
+  przed kimś, kto ma klucz okna: posiadacz klucza ustawia je sam.
+- **Bez sieci tylko odczyt.** Gdy serwer jest nieosiągalny, okno wstaje z ostatniej zapisanej kopii
+  i pracuje tylko do odczytu; każdy zapis kończy się odmową „Nic nie zostało wysłane”. Bez połączenia
+  i bez zapisanej kopii okno nie wstaje (ekran z przyczyną). Gdy zapis poszedł, a odpowiedź nie
+  wróciła, okno nie ponawia go samo: kreator faktury pokazuje „NIE WIADOMO, czy serwer wystawił tę
+  fakturę” i przycisk „Sprawdź stan polecenia”.
+- **Ta sama wersja.** Serwer odmawia zleceń okna w innej wersji programu albo z innym zestawem migracji
+  bazy. Po aktualizacji serwera zainstaluj okno w tej samej wersji (`eliczydlo --version`).
+
+Okno łączy się osobnym kluczem ssh Ed25519 z hasłem, który nie otwiera powłoki. Parę kluczy zakłada
+się na komputerze z Windows, klucz prywatny go nie opuszcza, a hasło klucza jest obowiązkowe; drogę po
+stronie komputera (para kluczy, alias ssh, sekcja `[zdalny]` w configu okna z kluczami `ssh`, `host`,
+`polecenie` i `katalog_kopii`) opisuje [`INSTALACJA-WINDOWS.md`](INSTALACJA-WINDOWS.md), sekcja
+„Praca z księgą na serwerze”. Na serwer trafia tylko linia klucza publicznego.
+
+Wpis klucza trafia do `authorized_keys` roota, bo polecenie `/usr/local/bin/eliczydlo` startuje
+jednostkę systemd i dopiero ona działa jako użytkownik `eliczydlo` w piaskownicy wiersza poleceń.
+Opcja `restrict` wyłącza terminal, przekierowania portów i gniazd, przekazywanie kluczy, X11
+i `~/.ssh/rc`, a `command=` sprawia, że ten klucz uruchamia wyłącznie `eliczydlo zdalnie`, niezależnie
+od polecenia wpisanego po stronie komputera. Dla `zdalnie` polecenie `eliczydlo` odmawia dodatkowych
+argumentów (kod 2), zawsze pracuje bez terminala, ogranicza wywołanie do 15 minut (`RuntimeMaxSec=15min`,
+po nich `TimeoutStopSec=10s` do zabicia) i wkłada je do `eliczydlo-zdalne.slice`: wspólny limit
+wszystkich wywołań okna (`MemoryMax=1G`, `TasksMax=128`, niższy priorytet procesora i dysku), żeby
+kilka równoległych wywołań nie zabrało zasobów stronie, workerowi i timerom. Slice instaluje
+`instaluj.sh` razem z pozostałymi jednostkami.
+
+Najpierw odcisk klucza serwera (komputer zapyta o niego przy pierwszym połączeniu i trzeba go porównać)
+oraz ustawienia sshd. `permitrootlogin` ma dopuszczać klucz (`without-password`, starsza nazwa
+`prohibit-password`, albo `yes`); `acceptenv` może zawierać tylko `LANG` i `LC_*`, nigdy `BASH_ENV`,
+`BASHOPTS`, `SHELLOPTS`, `PATH`, `ENV` ani `*`, a `permituserenvironment` ma być `no`. Powód: sshd
+uruchamia wpis przez powłokę roota, a bash czyta `BASH_ENV` i stosuje `SHELLOPTS` oraz `BASHOPTS`, zanim
+ruszy `eliczydlo`, więc szersze `AcceptEnv` otwiera przez ten klucz wykonanie kodu jako root:
+
+```bash
+ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+sshd -T | grep -Ei '^(permitrootlogin|acceptenv|permituserenvironment) '
+```
+
+Linia klucza publicznego z komputera (jeden wiersz, z komentarzem `eliczydlo-okno` na końcu):
+
+```sh
+KLUCZ_OKNA='ssh-ed25519 AAAA...KLUCZ_PUBLICZNY_Z_KOMPUTERA eliczydlo-okno'
+```
+
+Wpis dopisuje się na koniec pliku, bez nadpisywania innych kluczy. Do opcji wpisu nie dopisuj niczego,
+co cofa `restrict` (np. `pty` albo `port-forwarding`):
+
+```bash
+install -d -m 0700 ~root/.ssh
+printf 'restrict,command="/usr/local/bin/eliczydlo zdalnie" %s\n' "$KLUCZ_OKNA" >> ~root/.ssh/authorized_keys
+chmod 0600 ~root/.ssh/authorized_keys
+```
+
+Sprawdzenie na serwerze, bez ssh: żądanie `wersja` daje jedną linię JSON z `["ok",true]`, wersją
+programu i listą migracji, a slice ma limity z pliku jednostki (`MemoryMax=1073741824`,
+`TasksMax=128`). Próby z komputera z Windows (brak powłoki i terminala, odmowa przekierowań, ta sama
+odpowiedź mimo innego polecenia) opisuje `INSTALACJA-WINDOWS.md`.
+
+```bash
+printf '%s\n' '{"$t":"dict","v":[["op","wersja"]]}' | eliczydlo zdalnie
+systemctl show eliczydlo-zdalne.slice -p MemoryMax -p TasksMax
+```
+
+**Wycofanie dostępu**, np. po utracie komputera: najpierw tutaj, potem na komputerze. Pierwsze polecenie
+liczy wiersze do usunięcia (ma wypisać `1`), drugie je usuwa; komentarz `eliczydlo-okno` stoi na końcu
+wiersza, więc obcy wiersz z tym napisem w środku zostaje. Od tej chwili nowe połączenia tym kluczem są
+odrzucane, a trwające wywołania kończą się same po najwyżej 15 minutach; natychmiast zatrzymuje je
+`systemctl stop eliczydlo-zdalne.slice`.
+
+```bash
+grep -c ' eliczydlo-okno$' ~root/.ssh/authorized_keys
+sed -i '/ eliczydlo-okno$/d' ~root/.ssh/authorized_keys
+```
+
 ## Kontrola sieci workera
 
 Worker i polecenia programu nie mają bezpośredniego dostępu do sieci; wychodzą tylko przez proxy,
@@ -220,12 +311,14 @@ systemctl start eliczydlo-proxy.socket eliczydlo-worker.service eliczydlo-web.se
 ```
 
 Trzy ostatnie wersje zostają w `/usr/local/lib/eliczydlo` (`venv-<commit>`); powrót do poprzedniej to
-`git checkout` starszego commita w `/usr/local/src/eliczydlo` i ponowne `instaluj.sh`.
+`git checkout` starszego commita w `/usr/local/src/eliczydlo` i ponowne `instaluj.sh`. Okno na Windows
+pracujące z tym serwerem (punkt 10) trzeba potem zaktualizować do tej samej wersji programu.
 
 ## Odinstalowanie
 
 Zatrzymanie i usunięcie programu, jednostek i fragmentu Caddy. Dane (`/var/lib/eliczydlo`), klucze
-(`/etc/eliczydlo`) i użytkownicy systemowi zostają:
+(`/etc/eliczydlo`), użytkownicy systemowi i wpis klucza okna w `~root/.ssh/authorized_keys` (usuwa go
+wycofanie z punktu 10) zostają:
 
 ```bash
 bash /usr/local/src/eliczydlo/deploy/instaluj.sh odinstaluj
