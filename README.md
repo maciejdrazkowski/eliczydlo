@@ -7,7 +7,7 @@ Obsługuje dwie formy prawne w jednym kodzie:
 - **jednoosobową działalność gospodarczą (JDG):** podatkowa księga przychodów i rozchodów (KPiR), PIT liniowy i na skali podatkowej, VAT, JPK_V7M, JPK_PKPiR, faktury w KSeF (FA(3)), deklaracja ZUS DRA w formacie KEDU;
 - **spółkę z o.o.:** księgi handlowe (plan kont, dziennik, obroty i salda, rozrachunki, amortyzacja, bilans otwarcia, zamknięcie okresu, sprawozdanie), CIT z ewidencją różnic podatkowych, VAT i JPK_V7M.
 
-Program jest jednostanowiskowy. Dane trzyma w lokalnej bazie SQLite, a z urzędami łączy się wyłącznie na polecenie użytkownika. Okno (PySide6), strona (FastAPI i HTMX) i wiersz poleceń wołają te same funkcje.
+Program jest jednostanowiskowy. Dane trzyma w lokalnej bazie SQLite, a z urzędami łączy się wyłącznie na polecenie użytkownika. Okno (PySide6), strona (FastAPI i HTMX) i wiersz poleceń wołają te same funkcje. Okno na Windows może też pracować z księgą na własnym serwerze: czyta jej kopię tylko do odczytu, a każdy zapis wykonuje serwer.
 
 Dane w tym repozytorium (firmy, NIP, adresy, rachunki, numery faktur) są fikcyjne i służą tylko do testów oraz przykładów.
 
@@ -60,6 +60,28 @@ Spółka z o.o.: plan kont z rodzajem konta i stroną salda.
 Spółka z o.o.: dziennik z dekretami z kolejnych miesięcy roku obrotowego.
 
 ![Dziennik spółki](docs/zrzuty/okno-11-dziennik-spolki.png)
+
+### Okno z księgą na serwerze
+
+Okno czyta kopię księgi pobraną z serwera. Pigułka pod paskiem środowiska pokazuje, z kiedy jest kopia, a przycisk „Odśwież kopię” pobiera nową.
+
+![Pulpit okna z kopią z serwera](docs/zrzuty/okno-zdalne-01-pulpit-z-kopia-z-serwera.png)
+
+Wysyłkę do urzędu serwer wykonuje dopiero po potwierdzeniu w oknie: dialog pokazuje okres, kwoty i środowisko.
+
+![Potwierdzenie wysyłki JPK_V7M](docs/zrzuty/okno-zdalne-02-potwierdzenie-wysylki-jpk.png)
+
+Bez połączenia z serwerem okno wstaje z ostatniej zapisanej kopii i pracuje tylko do odczytu.
+
+![Okno bez połączenia, tylko do odczytu](docs/zrzuty/okno-zdalne-03-bez-polaczenia-tylko-do-odczytu.png)
+
+Pierwsze uruchomienie po instalacji: wskazanie istniejącego configu albo założenie nowego podmiotu.
+
+![Pierwsze uruchomienie](docs/zrzuty/okno-zdalne-04-pierwsze-uruchomienie.png)
+
+Gdy polecenie poszło do serwera, a odpowiedź nie wróciła, kreator faktury nie ponawia go sam: blokuje ponowne wystawienie i pyta serwer o stan polecenia.
+
+![Kreator faktury: nie wiadomo, czy dotarło](docs/zrzuty/okno-zdalne-05-nie-wiadomo-czy-dotarlo.png)
 
 ### Strona w przeglądarce
 
@@ -126,6 +148,7 @@ Dwie gotowe drogi dla użytkownika:
 
 - **Windows:** instalator `.exe`, bez Pythona i bez uprawnień administratora: [`docs/INSTALACJA-WINDOWS.md`](docs/INSTALACJA-WINDOWS.md).
 - **Własny serwer:** strona w przeglądarce na serwerze z Linuksem (systemd, Caddy, kopie zapasowe, pobieranie z KSeF według harmonogramu), od czystej maszyny do odinstalowania: [`docs/INSTALACJA-SERWERA.md`](docs/INSTALACJA-SERWERA.md). Potrzebny jest serwer z dostępem root, hosting współdzielony nie wystarczy.
+- **Okno na Windows z księgą na serwerze:** obie drogi naraz. Serwer daje oknu dostęp przez ssh kluczem, który uruchamia wyłącznie `eliczydlo zdalnie` (punkt 10 instrukcji serwera), a okno dostaje w configu sekcję `[zdalny]` (sekcja „Praca z księgą na serwerze” instrukcji Windows). Okno czyta kopię księgi pobraną z serwera, każdy zapis zleca serwerowi, wysyłkę do urzędu dopiero po potwierdzeniu, a bez sieci pracuje tylko do odczytu.
 
 Obie instrukcje sprawdza GitHub Actions na czystych maszynach (`instalator-windows.yml`, `serwer.yml`).
 
@@ -161,6 +184,7 @@ Przykładowa konfiguracja z danymi fikcyjnymi leży w `config.toml` w korzeniu r
 | `[ksef]` | środowisko domyślne (`test` albo `prod`) i adresy API |
 | `[backup]` | zrzuty lokalne, rclone, cele kopii |
 | `[jpk]` | kod urzędu skarbowego, dane autoryzujące bramkę |
+| `[zdalny]` | tylko w oknie z księgą na serwerze: `ssh`, `host`, `polecenie`, `katalog_kopii` |
 
 Program nie podstawia wartości domyślnych dla pól wymaganych: brak wartości kończy się komunikatem, co uzupełnić. Plik wskazujesz opcją `--config` albo zmienną środowiskową `ELICZYDLO_CONFIG`. Sekretów (certyfikaty `.p12`, hasła, tokeny) nie wpisuje się do `config.toml`, tylko do katalogu z sekcji `[sekrety]`.
 
@@ -226,7 +250,7 @@ config.toml       przykładowa konfiguracja
 
 Opisy poszczególnych modułów są w plikach `README.md` w katalogach pakietu.
 
-Zrzuty w `docs/zrzuty/` odtwarzają skrypty, które same zakładają fikcyjną firmę w katalogu tymczasowym: `src/scripts/zrzuty_strony.py` (strona, bezgłowe Chromium, pliki `strona-*`) oraz `src/scripts/zrzuty_gui.py` i `src/scripts/zrzuty_gui_spolka.py` (okno, wszystkie ekrany do katalogów roboczych, z których wybrane kadry trafiają tu jako `okno-*`). Skrypty okna uruchamia się z `QT_QPA_PLATFORM=offscreen`; poza Windows Qt rysuje wtedy krój zastępczy zamiast Segoe UI.
+Zrzuty w `docs/zrzuty/` odtwarzają skrypty, które same zakładają fikcyjną firmę w katalogu tymczasowym: `src/scripts/zrzuty_strony.py` (strona, bezgłowe Chromium, pliki `strona-*`) oraz `src/scripts/zrzuty_gui.py` i `src/scripts/zrzuty_gui_spolka.py` (okno, wszystkie ekrany do katalogów roboczych, z których wybrane kadry trafiają tu jako `okno-*`), a `src/scripts/zrzuty_gui_zdalne.py` okno z księgą na serwerze (serwerem jest udawane łącze testów, kadry `okno-zdalne-*`). Skrypty okna uruchamia się z `QT_QPA_PLATFORM=offscreen`; poza Windows Qt rysuje wtedy krój zastępczy zamiast Segoe UI.
 
 ## Bezpieczeństwo danych
 
