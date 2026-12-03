@@ -6,7 +6,21 @@ funkcjonalne niezależnie od GUI.
 
 ## Jak uruchomić
 
-**Skrót na Pulpicie** — `Księgowość kowalski.example.lnk`, utworzony (i odtwarzalny) przez:
+**Instalator `.exe` dla Windows** (zwykły użytkownik). Budowa w `packaging/windows/`: PyInstaller w
+trybie katalogu (nie pojedynczy plik, bo ten rozpakowuje się przy każdym starcie) daje dwa pliki
+wykonywalne, okno bez konsoli (`eliczydlo-okno.exe`) i konsolowe CLI (`eliczydlo.exe`), a Inno Setup
+składa z nich instalator dla jednego użytkownika, bez uprawnień administratora. Instalator pokazuje
+licencję programu (MIT), zakłada skróty na Pulpicie i w menu Start oraz ustawia zmienną użytkownika
+`ELICZYDLO_CONFIG` (tylko gdy jej nie ma). Katalog programu zawiera `licencje/`: licencję programu,
+tekst licencji wskazanej w metadanych PySide6/Qt i listę licencji zależności zebraną przy budowie
+(`pip-licenses`). Instalator buduje i sprawdza workflow `.github/workflows/instalator-windows.yml` na
+czystym runnerze (instalacja cicha, test dymny, instalacja na wierzch, odinstalowanie); artefakt `.exe`
+jest w wyniku biegu, a tag `v<wersja>` dołącza go do wydania GitHub. Instalator nie jest podpisany, więc
+Windows SmartScreen i antywirusy mogą ostrzegać przy pierwszym uruchomieniu. Instrukcja dla użytkownika
+(skąd pobrać, co robi, co zostaje po odinstalowaniu): `docs/INSTALACJA-WINDOWS.md` w korzeniu
+repozytorium.
+
+**Z drzewa źródeł (deweloper)** — skrót `eLiczydło (źródła).lnk`, utworzony (i odtwarzalny) przez:
 
 ```powershell
 pwsh -File src\scripts\utworz_skrot_pulpit.ps1
@@ -18,17 +32,13 @@ kliknięty: interpreter jest wskazany ścieżką bezwzględną, a pakiet `eliczy
 w tym `.venv` w trybie edytowalnym (`pip install -e src`), więc `-m eliczydlo.gui` znajduje moduł
 bez względu na cwd. `[Environment]::GetFolderPath("Desktop")` w skrypcie respektuje przeniesiony
 folder Pulpitu (przeniesiony, nie domyślny `C:\Users\<user>\Desktop`) — nie jest to
-zahardkodowane.
+zahardkodowane. Nazwa skrótu różni się od nazwy skrótu z instalatora, żeby żaden nie nadpisywał drugiego.
 
 Uruchomienie skryptu drugi raz **nadpisuje** istniejący skrót — przydatne, gdyby repozytorium albo
 `.venv` zostały przeniesione.
 
 Ikona skrótu to domyślna ikona `pythonw.exe` — świadomie, żeby nie dokładać zależności (własna
 ikona `.ico` wymagałaby narzędzia do konwersji obrazu, którego repo dziś nie ma).
-
-**Bez PyInstallera i bez pakowania do pojedynczego `.exe`** — na
-Windowsie ściąga to fałszywe alarmy antywirusowe i wymaga podpisu kodu, żeby ich uniknąć. Program
-działa na jednej maszynie i jednym koncie właściciela — skrót wystarcza.
 
 ## Gdy aplikacja się nie uruchamia (albo wygląda, jakby się nie uruchomiła)
 
@@ -49,6 +59,11 @@ Jeżeli aplikacja uruchomiona ze zmienną środowiskową `ELICZYDLO_CONFIG` wska
 `config.toml` (np. konfiguracja testowa) — log ląduje w `dane/logi` obok TEGO pliku config, nie w
 repozytorium (ta sama zasada pierwszeństwa co w `core.config.wczytaj()` — patrz docstring
 `logowanie.znajdz_katalog_logow`).
+Zmienna wyznacza katalog logu także wtedy, gdy wskazanego pliku jeszcze nie ma (instalator Windows ustawia ją
+na `config.toml` w katalogu danych użytkownika): start bez configu zostawia wpis `KonfiguracjaError` w
+`gui.log` obok tego miejsca. Ekran awaryjny przy braku configu daje dwie drogi: wskazanie istniejącego
+`config.toml` i założenie nowego podmiotu (`uslugi.inicjacja.zaloz_podmiot`, to samo co `eliczydlo
+podmiot zaloz`).
 
 **Co trafia do logu:**
 

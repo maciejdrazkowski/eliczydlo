@@ -22,6 +22,10 @@ on:
       - src/eliczydlo/**
       - src/tests/**
       - src/scripts/**
+      # Pliki instalatora Windows i jego workflow czytane przez
+      # `test_pakiet_windows`.
+      - src/packaging/**
+      - .github/workflows/instalator-windows.yml
       # Zależności.
       - src/pyproject.toml
       - src/requirements*.lock

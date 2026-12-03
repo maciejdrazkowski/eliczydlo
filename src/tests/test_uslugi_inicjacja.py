@@ -886,3 +886,48 @@ def test_cli_mowi_jaka_ksiege_zalozony_podmiot_prowadzi(
         "spółce nie wolno PODAĆ polecenia remanentu; nazwanie remanentu po "
         "to, żeby powiedzieć, że go nie ma, jest czymś innym"
     )
+
+
+# --------------------------------------------------------------------------
+# Ślad logu okna w katalogu nowego podmiotu
+# --------------------------------------------------------------------------
+
+
+def test_dane_logi_po_starcie_okna_bez_configu_nie_blokuja_zalozenia(
+    tmp_path: Path, rejestr: Path
+) -> None:
+    """Okno startujące bez configu zostawia `dane/logi/gui.log` obok miejsca
+    wskazanego zmienną `ELICZYDLO_CONFIG`; to nie jest kopia firmy."""
+    katalog = tmp_path / "dane-uzytkownika"
+    (katalog / "dane" / "logi").mkdir(parents=True)
+    (katalog / "dane" / "logi" / "gui.log").write_text("start bez configu\n", encoding="utf-8")
+
+    wynik = _zaloz(tmp_path, rejestr, katalog=katalog)
+
+    assert wynik.plik_config == katalog / "config.toml"
+    assert wynik.sciezka_bazy.is_file()
+    assert (katalog / "dane" / "logi" / "gui.log").is_file()
+
+
+@pytest.mark.parametrize(
+    "plik",
+    [
+        Path("dane") / "eksport" / "kpir-2026.csv",
+        Path("dane") / "eliczydlo.db",
+        Path("dane") / "logi" / ".." / "inne.txt",
+        Path("notatki.txt"),
+    ],
+)
+def test_inna_zawartosc_niz_log_okna_nadal_blokuje_zalozenie(
+    tmp_path: Path, rejestr: Path, plik: Path
+) -> None:
+    katalog = tmp_path / "dane-uzytkownika"
+    (katalog / "dane" / "logi").mkdir(parents=True)
+    cel = katalog / plik
+    cel.parent.mkdir(parents=True, exist_ok=True)
+    cel.write_text("x", encoding="utf-8")
+
+    with pytest.raises(inicjacja.InicjacjaError, match="nie jest pusty"):
+        _zaloz(tmp_path, rejestr, katalog=katalog)
+
+    assert not (katalog / "config.toml").exists()

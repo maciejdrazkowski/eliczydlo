@@ -412,6 +412,17 @@ def normalizuj_nip(nip: str) -> str:
     return cyfry
 
 
+def _jest_sladem_logu_okna(sciezka: Path) -> bool:
+    """`dane/logi` i nic poza nim w `dane`: tyle zostawia po sobie okno, które
+    wystartowało bez configu (log powstaje przed wczytaniem configu, obok
+    miejsca wskazanego zmienną `ELICZYDLO_CONFIG`). To nie jest kopia
+    istniejącej firmy: nie ma w nim `dane/eksport` ani bazy, więc nie daje
+    wrażenia utraty bazy, o którym mówi docstring poniżej."""
+    if sciezka.name != "dane" or not sciezka.is_dir():
+        return False
+    return [p.name for p in sciezka.iterdir()] == ["logi"]
+
+
 def _zapewnij_wolny_katalog(katalog: Path) -> None:
     """Katalog nowego podmiotu ma być pusty albo nie istnieć.
 
@@ -430,7 +441,7 @@ def _zapewnij_wolny_katalog(katalog: Path) -> None:
             f"{katalog} istnieje i nie jest katalogiem. Wskaż katalog, w "
             "którym ma zamieszkać nowy podmiot."
         )
-    zawartosc = sorted(p.name for p in katalog.iterdir())
+    zawartosc = sorted(p.name for p in katalog.iterdir() if not _jest_sladem_logu_okna(p))
     if zawartosc:
         raise InicjacjaError(
             f"Katalog {katalog} nie jest pusty (jest w nim m.in. "
