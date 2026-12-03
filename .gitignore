@@ -18,11 +18,18 @@
 *.XLS
 *.XLSX
 
-# Jedyny wyjątek: ilustracje samego programu. `gui/zasoby.py` wczytuje je po
-# nazwie, a `pyproject.toml` pakuje do koła. Wyjątek jest zawężony do jednego
-# katalogu wewnątrz pakietu i do rozszerzenia `.png`.
+# Wyjątki są dwa, oba zawężone do jednego katalogu i do rozszerzenia `.png`.
+#
+# Ilustracje samego programu: `gui/zasoby.py` wczytuje je po nazwie, a
+# `pyproject.toml` pakuje do koła.
 !src/eliczydlo/gui/zasoby/
 !src/eliczydlo/gui/zasoby/*.png
+
+# Zrzuty ekranu do README: pliki wyłącznie ze skryptów `src/scripts/zrzuty_*.py`,
+# które zakładają fikcyjną firmę w katalogu tymczasowym. Kadr obejmuje samo
+# okno programu albo samą stronę, bez pulpitu i paska adresu.
+!docs/zrzuty/
+!docs/zrzuty/*.png
 
 # Sekrety: nigdy w repo. Wzorce na konkretne nazwy, bez *secret* i *token*,
 # które chowałyby zwykłe pliki.

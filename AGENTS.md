@@ -17,7 +17,8 @@ eLiczydło to program księgowy dla jednoosobowej działalności gospodarczej (K
 
 - `src/eliczydlo/`: pakiet programu. Warstwy: `core` (baza, migracje, konfiguracja, sekrety), `uslugi` (logika wywoływana przez wszystkie klienty), `klienci` (adaptery okna i strony), `gui` (PySide6), `web` (FastAPI, HTMX), `worker` (kolejka zadań sieciowych), `proxy` (proxy wyjścia z listą domen), moduły domenowe (`kpir`, `ksiegi`, `podatki`, `jpk`, `ksef`, `faktury`, `bank`, `zus`, `edeklaracje` i inne).
 - `src/tests/`: testy. `golden/` i `golden_pole/` to wzorce porównywane bajt w bajt; ich dane są fikcyjne.
-- `src/scripts/`: narzędzia deweloperskie (bramka, zrzuty okna, sprawdzenie manifestu).
+- `src/scripts/`: narzędzia deweloperskie (bramka, zrzuty okna i strony, sprawdzenie manifestu).
+- `docs/zrzuty/`: zrzuty do `README.md`, wyłącznie z `src/scripts/zrzuty_gui.py`, `zrzuty_gui_spolka.py` (wybrane kadry z przedrostkiem `okno-`) i `zrzuty_strony.py` (`strona-`), na fikcyjnych firmach zakładanych przez te skrypty w katalogu tymczasowym.
 - `deploy/`: ogólne pliki wdrożenia na serwer Linux (jednostki systemd, fragment Caddy, skrypty instalacji, wzór configu). Domeny, hosty i ścieżki w nich są przykładowe.
 - `config.toml`: przykładowa konfiguracja z danymi fikcyjnymi. Wczytuje ją `core.config`.
 - `.github/workflows/tests.yml`: testy w GitHub Actions.

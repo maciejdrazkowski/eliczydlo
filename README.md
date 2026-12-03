@@ -1,13 +1,99 @@
 # eLiczydło
 
-eLiczydło to program księgowy dla polskich małych firm. Obsługuje dwie formy prawne w jednym kodzie:
+eLiczydło to program księgowy dla polskich małych firm: faktury w KSeF, JPK_V7M, KPiR dla jednoosobowej działalności i pełna księgowość dla spółki z o.o., w oknie na komputerze z Windows albo w przeglądarce.
+
+Obsługuje dwie formy prawne w jednym kodzie:
 
 - **jednoosobową działalność gospodarczą (JDG):** podatkowa księga przychodów i rozchodów (KPiR), PIT liniowy i na skali podatkowej, VAT, JPK_V7M, JPK_PKPiR, faktury w KSeF (FA(3)), deklaracja ZUS DRA w formacie KEDU;
 - **spółkę z o.o.:** księgi handlowe (plan kont, dziennik, obroty i salda, rozrachunki, amortyzacja, bilans otwarcia, zamknięcie okresu, sprawozdanie), CIT z ewidencją różnic podatkowych, VAT i JPK_V7M.
 
-Program jest jednostanowiskowy. Dane trzyma w lokalnej bazie SQLite, a z urzędami łączy się wyłącznie na polecenie użytkownika.
+Program jest jednostanowiskowy. Dane trzyma w lokalnej bazie SQLite, a z urzędami łączy się wyłącznie na polecenie użytkownika. Okno (PySide6), strona (FastAPI i HTMX) i wiersz poleceń wołają te same funkcje.
 
 Dane w tym repozytorium (firmy, NIP, adresy, rachunki, numery faktur) są fikcyjne i służą tylko do testów oraz przykładów.
+
+## Zrzuty ekranu
+
+Zrzuty pokazują fikcyjne firmy (jednoosobową działalność „Jan Kowalski” i „Ramka sp. z o.o.”) w środowisku testowym KSeF.
+
+### Okno na Windows
+
+Pulpit: siedem kroków rozliczenia miesiąca, najbliższe terminy ustawowe i sprawy wymagające uwagi.
+
+![Pulpit okna](docs/zrzuty/okno-01-pulpit.png)
+
+Skrzynka pracy zbiera terminy i sprawy do decyzji, a przy każdej pozycji prowadzi do ekranu, na którym ją załatwisz.
+
+![Skrzynka pracy](docs/zrzuty/okno-02-skrzynka-pracy.png)
+
+Faktury sprzedaży z numerem KSeF, statusem wysyłki i stanem zaksięgowania.
+
+![Faktury sprzedaży w oknie](docs/zrzuty/okno-03-faktury-sprzedazy.png)
+
+Kreator faktury: nabywca, daty, tryb VAT, adres sprzedawcy i pozycje ze stawką VAT.
+
+![Kreator faktury](docs/zrzuty/okno-04-kreator-faktury.png)
+
+Przed wysyłką do KSeF program pokazuje kontrahenta, kwotę brutto i środowisko, bo wysłanej faktury nie da się wycofać.
+
+![Potwierdzenie wysyłki do KSeF](docs/zrzuty/okno-05-potwierdzenie-wysylki-ksef.png)
+
+Faktury zakupu z numerami KSeF: pobiera je przycisk „Pobierz z KSeF”, a do KPiR przenosi „Zaksięguj do KPIR”.
+
+![Faktury zakupu](docs/zrzuty/okno-06-faktury-zakupu.png)
+
+Zaliczka na PIT liniowy narastająco: przychód, koszty, składka zdrowotna i kwota do zapłaty z opisem, skąd się wzięła.
+
+![Podatki](docs/zrzuty/okno-07-podatki.png)
+
+Rejestry VAT sprzedaży i zakupu za miesiąc z sumami pól JPK_V7M oraz pliki JPK_V7M, JPK_PKPiR i JPK_ST.
+
+![VAT i JPK w oknie](docs/zrzuty/okno-08-vat-i-jpk.png)
+
+Ewidencja środków trwałych z KŚT, metodą i stawką amortyzacji oraz odpisem miesięcznym.
+
+![Środki trwałe](docs/zrzuty/okno-09-srodki-trwale.png)
+
+Spółka z o.o.: plan kont z rodzajem konta i stroną salda.
+
+![Plan kont spółki](docs/zrzuty/okno-10-plan-kont-spolki.png)
+
+Spółka z o.o.: dziennik z dekretami z kolejnych miesięcy roku obrotowego.
+
+![Dziennik spółki](docs/zrzuty/okno-11-dziennik-spolki.png)
+
+### Strona w przeglądarce
+
+Logowanie: hasło, a po nim drugi składnik (klucz dostępu albo kod z aplikacji).
+
+![Logowanie](docs/zrzuty/strona-01-logowanie.png)
+
+Pulpit: przychód i koszty miesiąca, najbliższy termin, blokady i siedem kroków miesiąca.
+
+![Pulpit strony](docs/zrzuty/strona-02-pulpit.png)
+
+Faktury sprzedaży z podziałem na miesiące, statusem w KSeF i stanem ksiąg.
+
+![Faktury sprzedaży na stronie](docs/zrzuty/strona-03-faktury-sprzedazy.png)
+
+Wystawienie faktury: nabywca, sprawdzenie NIP na białej liście VAT, daty i status VAT sprzedawcy.
+
+![Wystawienie faktury](docs/zrzuty/strona-04-wystawienie-faktury.png)
+
+Pozycje faktury ze stawką VAT i znacznikiem załącznika 15; wysyłka do KSeF następuje dopiero po podsumowaniu.
+
+![Pozycje faktury](docs/zrzuty/strona-04b-wystawienie-faktury-pozycje.png)
+
+VAT i JPK za wybrany miesiąc: rejestry sprzedaży i zakupu z kwotami według pól JPK_V7M.
+
+![VAT i JPK na stronie](docs/zrzuty/strona-05-vat-i-jpk.png)
+
+KPiR za rok: zapisy z przychodem i kosztami narastająco oraz eksport do CSV.
+
+![KPiR](docs/zrzuty/strona-06-kpir.png)
+
+Ustawienia firmy: dane rejestrowe z `config.toml`; strona przygotowuje tekst zmiany, a plik zmienia użytkownik.
+
+![Ustawienia firmy](docs/zrzuty/strona-07-ustawienia-firmy.png)
 
 ## Co robi
 
@@ -123,15 +209,18 @@ Katalogi `src/tests/golden/` i `src/tests/golden_pole/` zawierają wzorce porów
 src/eliczydlo/   pakiet programu (core, uslugi, klienci, gui, web, worker, moduły domenowe)
 src/tests/        testy i wzorce
 src/scripts/      narzędzia deweloperskie
+docs/zrzuty/      zrzuty ekranu do README
 deploy/           pliki wdrożenia na serwer Linux
 config.toml       przykładowa konfiguracja
 ```
 
 Opisy poszczególnych modułów są w plikach `README.md` w katalogach pakietu.
 
+Zrzuty w `docs/zrzuty/` odtwarzają skrypty, które same zakładają fikcyjną firmę w katalogu tymczasowym: `src/scripts/zrzuty_strony.py` (strona, bezgłowe Chromium, pliki `strona-*`) oraz `src/scripts/zrzuty_gui.py` i `src/scripts/zrzuty_gui_spolka.py` (okno, wszystkie ekrany do katalogów roboczych, z których wybrane kadry trafiają tu jako `okno-*`). Skrypty okna uruchamia się z `QT_QPA_PLATFORM=offscreen`; poza Windows Qt rysuje wtedy krój zastępczy zamiast Segoe UI.
+
 ## Bezpieczeństwo danych
 
-Program pracuje na danych finansowych i osobowych. Do repozytorium nie wolno dodawać skanów, PDF, obrazów, baz, certyfikatów, tokenów ani haseł (`.gitignore` to wymusza). Przed operacją na prawdziwej bazie zrób zrzut (`backup zrzut`). KSeF w środowisku `prod` przyjmuje faktury nieodwołalnie, dlatego domyślne środowisko to `test`.
+Program pracuje na danych finansowych i osobowych. Do repozytorium nie wolno dodawać skanów, PDF, obrazów, baz, certyfikatów, tokenów ani haseł (`.gitignore` to wymusza). Wyjątkiem są ilustracje samego programu i zrzuty ekranu w `docs/zrzuty/` z danymi fikcyjnymi. Przed operacją na prawdziwej bazie zrób zrzut (`backup zrzut`). KSeF w środowisku `prod` przyjmuje faktury nieodwołalnie, dlatego domyślne środowisko to `test`.
 
 ## Licencja
 

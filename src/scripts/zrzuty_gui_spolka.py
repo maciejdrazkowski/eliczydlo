@@ -1,6 +1,6 @@
 """Zrzuty ekranu okna SPÓŁKI (`forma_prawna = "sp_zoo"`) — uzupełnienie
-`zrzuty_gui.py`, który otwiera WYŁĄCZNIE prawdziwy `config.toml`
-właściciela, a ten opisuje JDG. Bez tego skryptu trzy ekrany widoczne
+`zrzuty_gui.py`, który otwiera WYŁĄCZNIE podmiot z przykładowego
+`config.toml`, a ten opisuje JDG. Bez tego skryptu trzy ekrany widoczne
 WYŁĄCZNIE dla podmiotu na księgach handlowych (`Plan kont`, `Dziennik`,
 `Obroty i salda`, `gui/screens/ksiegi_*.py`) nigdy nie trafiały na żaden
 zrzut — nie dlatego, że są zepsute, tylko dlatego, że `zrzuty_gui.py` nie
@@ -8,8 +8,8 @@ ma jak otworzyć okna, w którym w ogóle się pokazują.
 
     cd src && ./.venv/Scripts/python.exe scripts/zrzuty_gui_spolka.py
 
-Domyślne wyjście: w korzeniu repo — OSOBNY
-katalog od (tamten należy do `zrzuty_gui.py` i
+Domyślne wyjście: `docs/zrzuty-gui-spolka/` w korzeniu repo, OSOBNY
+katalog od `docs/zrzuty-gui/` (tamten należy do `zrzuty_gui.py` i
 opisuje JDG; mieszanie obu w jednym katalogu ukryłoby, którego podmiotu
 dotyczy który plik). Inny katalog: podaj go pierwszym argumentem.
 
@@ -19,10 +19,10 @@ Podmiot spółki jest w całości ZMYŚLONY na potrzeby zrzutu: NIP, nazwa i
 katalog powstają w `tempfile.mkdtemp`, tym samym wzorcem, którego
 używa `test_gui_nawigacja_forma_prawna.py` (`inicjacja.zaloz_podmiot` z
 `forma_prawna="sp_zoo"`, potem `uslugi.ksiegi.otworz_okres_obrotowy` +
-`zasiej_plan_kont` + `zaksieguj_dekret`, żeby ekrany ksiąg miały co
-pokazać zamiast pustego stanu). Nic z tego nie dotyka `dane/eliczydlo.db`
-ani prawdziwego rejestru podmiotów właściciela — piaskownica ginie na
-końcu biegu (`shutil.rmtree`).
+`zasiej_plan_kont` + `zaksieguj_dekret` z listy `DEKRETY`, żeby ekrany
+ksiąg miały co pokazać zamiast pustego stanu). Nic z tego nie dotyka
+`dane/eliczydlo.db` ani rejestru podmiotów użytkownika — piaskownica
+ginie na końcu biegu (`shutil.rmtree`).
 
 ## Arkusz i czcionka
 
@@ -31,7 +31,7 @@ ta sama pułapka, którą opisuje `zrzuty_gui.py`. Bez nich zrzut
 maluje się surowym stylem systemowym Qt, więc żadna usterka arkusza ani
 proporcji układu liczonych na podstawie realnych metryk czcionki nie ma
 szans się na nim pokazać — miarka i oko patrzą wtedy na inny program niż
-ten, który uruchamia się na maszynie właściciela. Obie linie (`setFont`
+ten, który uruchamia się na komputerze użytkownika. Obie linie (`setFont`
 + `setStyleSheet`) są tu WYMAGANE, w tej kolejności, zaraz po zbudowaniu
 `QApplication`, tak jak w `zrzuty_gui.py` i w `gui.aplikacja.uruchom`.
 
@@ -61,11 +61,13 @@ WYJSCIE.mkdir(parents=True, exist_ok=True)
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 # Patrz `zrzuty_gui.py`: bez tego Qt na Windows nie znajduje żadnego
 # kroju i cały interfejs renderuje się jako puste prostokąty.
-os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
+# Na Linuksie kroje dostarcza fontconfig.
+if sys.platform == "win32":
+    os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 
 PIASKOWNICA = Path(tempfile.mkdtemp(prefix="zrzuty-gui-spolka-"))
 
-from PySide6.QtCore import QTimer  # noqa: E402
+from PySide6.QtCore import QLocale, QTimer  # noqa: E402
 from PySide6.QtGui import QFont, QFontDatabase  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -77,12 +79,47 @@ from eliczydlo.gui.okno_glowne import OknoGlowne  # noqa: E402
 from eliczydlo.gui.stan_aplikacji import StanAplikacji  # noqa: E402
 from eliczydlo.gui.watek_bazy import WatekBazy  # noqa: E402
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu  # noqa: E402
+from eliczydlo.ksiegi.model import Strona  # noqa: E402
 from eliczydlo.uslugi import inicjacja  # noqa: E402
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi  # noqa: E402
 
+# Import bez kropki: `scripts/` nie jest pakietem (patrz `_zrzuty_stany.py`).
+import _zrzuty_dane  # noqa: E402
+
 ROK = 2026
-NIP_SPOLKA = "1132986013"
-NAZWA_SPOLKA = "Bruk-Bud sp. z o.o."
+#: Spółka zmyślona, NIP z puli testowej (poprawna suma kontrolna); ta sama
+#: co drugi podmiot rejestru na zrzutach `zrzuty_gui.py`.
+NIP_SPOLKA = _zrzuty_dane.NIP_SPOLKI
+NAZWA_SPOLKA = _zrzuty_dane.NAZWA_SPOLKI
+
+#: Dekrety na zrzutach: `(data, opis, [(konto, strona, kwota), ...])`.
+#: Konta z wzorcowego planu kont, kwoty zmyślone, każdy dekret się bilansuje.
+DEKRETY: tuple[tuple[date, str, list[tuple[str, Strona, str]]], ...] = (
+    (date(ROK, 1, 2), "Wniesienie kapitału zakładowego", [
+        ("130", "Wn", "50000.00"), ("800", "Ma", "50000.00"),
+    ]),
+    (date(ROK, 1, 31), "FS 1/2026 projekt identyfikacji wizualnej", [
+        ("200", "Wn", "14760.00"), ("700", "Ma", "12000.00"), ("221", "Ma", "2760.00"),
+    ]),
+    (date(ROK, 2, 5), "FZ 118/2026 najem biura, luty", [
+        ("402", "Wn", "2800.00"), ("222", "Wn", "644.00"), ("210", "Ma", "3444.00"),
+    ]),
+    (date(ROK, 2, 20), "Zapłata za FS 1/2026", [
+        ("130", "Wn", "14760.00"), ("200", "Ma", "14760.00"),
+    ]),
+    (date(ROK, 3, 10), "FZ 77/2026 licencje oprogramowania graficznego", [
+        ("402", "Wn", "1450.00"), ("222", "Wn", "333.50"), ("210", "Ma", "1783.50"),
+    ]),
+    (date(ROK, 3, 31), "Lista płac, marzec", [
+        ("404", "Wn", "9200.00"), ("230", "Ma", "9200.00"),
+    ]),
+    (date(ROK, 4, 15), "FS 2/2026 kampania reklamowa, kwiecień", [
+        ("200", "Wn", "22140.00"), ("700", "Ma", "18000.00"), ("221", "Ma", "4140.00"),
+    ]),
+    (date(ROK, 4, 30), "Zakup materiałów biurowych za gotówkę", [
+        ("401", "Wn", "310.00"), ("100", "Ma", "310.00"),
+    ]),
+)
 
 
 def _kontekst(reason: str) -> core_kontekst.Kontekst:
@@ -118,17 +155,18 @@ try:
     uslugi_ksiegi.zasiej_plan_kont(
         conn, kontekst=kontekst_zasiewu, obowiazuje_od=date(ROK, 1, 1)
     )
-    uslugi_ksiegi.zaksieguj_dekret(
-        conn,
-        kontekst=kontekst_zasiewu,
-        data_operacji=date(ROK, 3, 15),
-        data_zaksiegowania=date(ROK, 3, 15),
-        opis="DEMO — sprzedaż usługi za gotówkę",
-        pozycje=[
-            PozycjaDekretu("100", "Wn", Decimal("1230.00")),
-            PozycjaDekretu("700", "Ma", Decimal("1230.00")),
-        ],
-    )
+    for dzien, opis, pozycje in DEKRETY:
+        uslugi_ksiegi.zaksieguj_dekret(
+            conn,
+            kontekst=kontekst_zasiewu,
+            data_operacji=dzien,
+            data_zaksiegowania=dzien,
+            opis=opis,
+            pozycje=[
+                PozycjaDekretu(konto, strona, Decimal(kwota))
+                for konto, strona, kwota in pozycje
+            ],
+        )
 finally:
     conn.close()
 
@@ -146,6 +184,9 @@ app = QApplication(sys.argv)
 # zrzut maluje się stylem systemowym Qt, nie stylem tego programu.
 QFontDatabase.addApplicationFont(r"C:\Windows\Fonts\segoeui.ttf")
 app.setFont(QFont("Segoe UI", 9))
+# Format dat i liczb jak na polskim Windows, niezależnie od ustawień
+# regionalnych maszyny, na której powstaje zrzut.
+QLocale.setDefault(QLocale(QLocale.Language.Polish, QLocale.Country.Poland))
 app.setStyleSheet(styl.arkusz())
 
 watek = WatekBazy(cfg, cfg.sciezka("baza_danych"))

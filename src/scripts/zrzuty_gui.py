@@ -1,4 +1,4 @@
-"""Zrzuty ekranu CAŁEGO interfejsu — dziewięć ekranów, stany powłoki i
+"""Zrzuty ekranu CAŁEGO interfejsu — wszystkie ekrany, stany powłoki i
 okna dialogowe.
 
 Po co to jest: testy sprawdzają teksty i liczby, ale nie widzą układu.
@@ -11,14 +11,14 @@ jedną komendą.
 
     cd src && ./.venv/Scripts/python.exe scripts/zrzuty_gui.py
 
-Domyślne wyjście: w korzeniu repo. Inny katalog:
+Domyślne wyjście: `docs/zrzuty-gui/` w korzeniu repo. Inny katalog:
 podaj go pierwszym argumentem.
 
 ## Czego ten skrypt NIE robi
 
-**Nie dotyka bazy produkcyjnej.** Kopiuje `dane/eliczydlo.db` do katalogu
-tymczasowego i pracuje wyłącznie na kopii, z własnym `config.toml`
-przestawionym na ten katalog. Asercja przed pierwszym zapisem sprawdza, że
+**Nie dotyka bazy produkcyjnej.** Zakłada świeżą bazę w katalogu
+tymczasowym, z własnym `config.toml` (kopia przykładowego z korzenia
+repo) przestawionym na ten katalog. Asercja przed pierwszym zapisem sprawdza, że
 ścieżka bazy NIE wskazuje na repo — gdyby kiedyś ktoś przestawił konfigurację,
 skrypt padnie zamiast zapisać cokolwiek do prawdziwej księgi.
 
@@ -28,15 +28,18 @@ prywatne rzeczy niezwiązane z tym programem i nie mają one prawa trafić do
 pliku, który potem gdziekolwiek powędruje.
 
 **Nie wychodzi do sieci.** Ani biała lista, ani KSeF, ani bramka JPK — dane
-demonstracyjne wstawiane są wprost do kopii bazy.
+demonstracyjne wstawiane są wprost do bazy piaskownicy.
 
 ## Dane demonstracyjne
 
-Świeża księga ma jeden wiersz (remanent 0 zł) i zero
-faktur, więc bez zasilenia wszystkie tabele byłyby puste i zrzuty nie
-pokazywałyby niczego. Kopia dostaje więc komplet przykładów, każdy z
-przedrostkiem `DEMO —` w nazwie, żeby żaden zrzut nie mógł zostać wzięty za
-prawdziwy dokument.
+Bez zasilenia wszystkie tabele byłyby puste i zrzuty nie pokazywałyby
+niczego. Baza dostaje więc fikcyjną firmę z kilkumiesięczną historią:
+profil podatkowy, remanent początkowy, faktury sprzedaży przyjęte w KSeF i
+zakupu (część czeka na zaksięgowanie), środek trwały oraz rozliczone
+miesiące (złożenia i wpłaty w kwotach wyliczonych przez program).
+Kontrahenci są zmyśleni, NIP pochodzą z puli testowej z poprawną sumą
+kontrolną. Zrzuty z tego skryptu trafiają do README, więc dane mają
+wyglądać wiarygodnie, a nie nosić przedrostków w rodzaju „DEMO”.
 
 Osobno: remanent KOŃCOWY na 31.12.2026 o wartości zero. W prawdziwej
 księdze pojawia się dopiero po spisie z natury; tutaj jest tylko po to, żeby
@@ -75,7 +78,6 @@ import re
 import shutil
 import sys
 import tempfile
-from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
@@ -88,86 +90,26 @@ PIASKOWNICA = Path(tempfile.mkdtemp(prefix="zrzuty-gui-"))
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 # Bez tego Qt na Windows nie znajduje ŻADNEGO kroju i cały interfejs
 # renderuje się jako puste prostokąty („tofu"). Sama zmienna nie wystarcza —
-# potrzebne jest jeszcze jawne `app.setFont` niżej.
-os.environ["QT_QPA_FONTDIR"] = r"C:\Windows\Fonts"
+# potrzebne jest jeszcze jawne `app.setFont` niżej. Na Linuksie kroje
+# dostarcza fontconfig, a ta ścieżka byłaby jedynym (pustym) katalogiem.
+if sys.platform == "win32":
+    os.environ["QT_QPA_FONTDIR"] = r"C:\Windows\Fonts"
 os.environ["ELICZYDLO_CONFIG"] = str(PIASKOWNICA / "config.toml")
 # Rejestr podmiotów też idzie do piaskownicy — bez tego skrypt
-# czytałby PRAWDZIWY rejestr właściciela (`%APPDATA%/eliczydlo/
+# czytałby PRAWDZIWY rejestr użytkownika (`%APPDATA%/eliczydlo/
 # podmioty.toml`) i wypisałby jego firmy na zrzutach, które potem
 # gdziekolwiek powędrują.
 os.environ["ELICZYDLO_REJESTR"] = str(PIASKOWNICA / "podmioty.toml")
 
-
-def _podmien_wymagane(tresc: str, wzorzec: str, zamiennik: str, *, opis: str) -> str:
-    """`str.replace`, ale GŁOŚNO pada, gdy `wzorzec` nie występuje w
-    `tresc` —. Zwykły `.replace` na nieznalezionym wzorcu
-    cicho zwraca tekst BEZ ZMIAN: podmiana, która nie może się nie udać,
-    nie może też ostrzec, że przestała działać. Dokładnie to pozwoliło
-    starej ścieżce `xsd = "src/tests/xsd"` przetrwać tu niezauważoną aż
-    do zadania, które przestawiło prawdziwy `config.toml` na nową
-    ścieżkę i uczyniło ten wzorzec martwym — piaskownica dostawałaby
-    ścieżkę do nieistniejącego katalogu, a skrypt nie miałby jak o tym
-    powiedzieć. Wołający ma dostać wyjątek W MIEJSCU podmiany, nie
-    tajemniczy błąd dwa kroki dalej, w GUI czytającym zepsuty config."""
-    if wzorzec not in tresc:
-        raise RuntimeError(
-            f"Przygotowanie piaskownicy: nie znaleziono w config.toml "
-            f"wzorca do podmiany ({opis}). Szukany tekst: {wzorzec!r}. "
-            f"Prawdziwy config.toml się zmienił — dostosuj ten skrypt do "
-            f"nowej treści, zamiast pozwolić mu cicho wyprodukować "
-            f"środowisko z brakującą podmianą."
-        )
-    return tresc.replace(wzorzec, zamiennik, 1)
+# Import bez kropki, jak `_zrzuty_stany` niżej (patrz komentarz przy nim).
+import _zrzuty_dane  # noqa: E402
 
 
 def _przygotuj_piaskownice() -> None:
-    """Kopia bazy + config przestawiony na katalog tymczasowy."""
+    """Config fikcyjnej JDG w katalogu tymczasowym i rejestr podmiotów;
+    bazę zakłada `_zrzuty_dane.zasiej`."""
     (PIASKOWNICA / "dane").mkdir(parents=True, exist_ok=True)
-    shutil.copy2(
-        KORZEN_REPO / "dane" / "eliczydlo.db", PIASKOWNICA / "dane" / "eliczydlo.db"
-    )
-
-    tresc = (KORZEN_REPO / "config.toml").read_text(encoding="utf-8")
-    # Ścieżki w configu są względne wobec korzenia repo. Podmieniamy je na
-    # bezwzględne, celujące w piaskownicę — `_podmien_wymagane` (zadanie
-    #) pada głośno, gdy wzorzec zniknął z prawdziwego config.toml,
-    # zamiast po cichu zostawić linię bez zmian.
-    tresc = _podmien_wymagane(
-        tresc,
-        'baza_danych = "dane/eliczydlo.db"',
-        f'baza_danych = "{(PIASKOWNICA / "dane" / "eliczydlo.db").as_posix()}"',
-        opis="baza_danych",
-    )
-    tresc = _podmien_wymagane(
-        tresc,
-        'eksport = "dane/eksport"',
-        f'eksport = "{(PIASKOWNICA / "eksport").as_posix()}"',
-        opis="eksport",
-    )
-    tresc = _podmien_wymagane(
-        tresc,
-        'biezace = "20_BIEZACE"',
-        f'biezace = "{(PIASKOWNICA / "biezace").as_posix()}"',
-        opis="biezace",
-    )
-    # `xsd` NIE jest podmieniane. Konfiguracja.
-    # sciezka("xsd") ma teraz domyślną wartość — spakowany katalog schem
-    # WEWNĄTRZ pakietu (`core.config.SCHEMATY_XSD_DOMYSLNE`), rozstrzygana
-    # względem lokalizacji pliku `core/config.py`, NIE względem
-    # `katalog_glowny`. To jest dokładnie ten katalog, który piaskownica
-    # ma widzieć — nie trzeba nim niczego podmieniać, wystarczy, żeby
-    # `[sciezki]` piaskownicy w ogóle nie miało klucza `xsd`. Dlatego
-    # linia `xsd = "..."`, jeśli w ogóle jest w prawdziwym config.toml
-    # jest tu USUWANA
-    # w całości, a nie aktualizowana: usunięty kod nie zdezaktualizuje się
-    # po raz drugi, niezależnie od tego, na co prawdziwy config.toml będzie
-    # wskazywał w przyszłości. Brak dopasowania (real config bez `xsd`
-    # wcale) jest tu OK — to już jest stan docelowy, nic do zrobienia.
-    # Razem z linią schodzi też blok komentarza BEZPOŚREDNIO nad nią (ten
-    # blok istnieje wyłącznie po to, żeby tę linię wyjaśniać) — inaczej w
-    # piaskownicy zostałby osierocony komentarz tłumaczący linię, której
-    # już tam nie ma.
-    tresc = re.sub(r'(?m)^(?:[ \t]*#.*\n)*xsd[ \t]*=[ \t]*".*"\n?', "", tresc)
+    tresc = _zrzuty_dane.config_piaskownicy(PIASKOWNICA)
     (PIASKOWNICA / "config.toml").write_text(tresc, encoding="utf-8")
     _zapisz_rejestr_piaskownicy(tresc)
 
@@ -194,8 +136,8 @@ def _nip_z_configu(tresc: str) -> str:
 #: którego NIE MA — skrypt niczego nie przełącza, a wpis prowadzący do
 #: prawdziwej drugiej bazy byłby obietnicą, że taka baza w piaskownicy
 #: istnieje.
-_NIP_DEMO = "1132986013"
-_NAZWA_DEMO = "DEMO — Spółka z o.o."
+_NIP_DEMO = _zrzuty_dane.NIP_SPOLKI
+_NAZWA_DEMO = _zrzuty_dane.NAZWA_SPOLKI
 
 
 def _zapisz_rejestr_piaskownicy(tresc_configu: str) -> None:
@@ -204,11 +146,11 @@ def _zapisz_rejestr_piaskownicy(tresc_configu: str) -> None:
     wlasny_config = str(PIASKOWNICA / "config.toml").replace('\\', '\\\\')
     demo_config = str(PIASKOWNICA / "demo-spolka" / "config.toml").replace('\\', '\\\\')
     linie = [
-        "# Rejestr piaskownicy zrzutów — NIE jest rejestrem właściciela.",
+        "# Rejestr piaskownicy zrzutów — NIE jest rejestrem użytkownika.",
         "",
         "[[podmiot]]",
         f'entity_id = "{_nip_z_configu(tresc_configu)}"',
-        'nazwa = "Kowalski Jan"',
+        f'nazwa = "{_zrzuty_dane.NAZWA_FIRMY}"',
         f'config = "{wlasny_config}"',
         "",
         "[[podmiot]]",
@@ -226,10 +168,11 @@ _przygotuj_piaskownice()
 WYJSCIE.mkdir(parents=True, exist_ok=True)
 
 import httpx  # noqa: E402
-from PySide6.QtCore import QTimer  # noqa: E402
+from PySide6.QtCore import QLocale, QTimer  # noqa: E402
 from PySide6.QtGui import QFont, QFontDatabase  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QApplication,
+    QComboBox,
     QDialog,
     QMessageBox,
     QScrollArea,
@@ -259,8 +202,6 @@ from eliczydlo.gui.polecenia import pobierz_faktury_zakupu  # noqa: E402
 from eliczydlo.gui.stan_aplikacji import StanAplikacji  # noqa: E402
 from eliczydlo.gui.watek_bazy import WatekBazy  # noqa: E402
 from eliczydlo.kpir import srodki_trwale as kpir_srodki  # noqa: E402
-from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku  # noqa: E402
-from eliczydlo.podatki import wplaty  # noqa: E402
 
 # `scripts/` celowo NIE jest pakietem (patrz `tests/test_scripts_sprawdz_
 # makiety.py`, ten sam komentarz) — import względny bez kropki, rozwiązany
@@ -300,84 +241,6 @@ def _wylacz_modale() -> None:
     QMessageBox.critical = _cichy("błąd")  # type: ignore[method-assign]
     QMessageBox.question = _cichy("pytanie")  # type: ignore[method-assign]
 
-
-def _zasiej(sciezka_bazy: Path) -> None:
-    """Dane demonstracyjne — patrz docstring modułu."""
-    conn = db.polacz(sciezka_bazy)
-    db.migruj(conn)
-
-    conn.execute(
-        "INSERT OR REPLACE INTO kontrahenci_cache (nip, nazwa, adres, data_zapisu, status_vat) "
-        "VALUES ('1112223344', 'DEMO Dostawca Sp. z o.o.', "
-        "'ul. Przykładowa 1, 80-000 Gdańsk', '2026-08-26', 'Czynny')"
-    )
-    conn.execute(
-        "INSERT OR REPLACE INTO kontrahenci_cache (nip, nazwa, adres, data_zapisu, status_vat) "
-        "VALUES ('9876543210', 'DEMO Inwestor S.A.', "
-        "'al. Testowa 12, 81-000 Gdynia', '2026-08-26', 'Niezarejestrowany')"
-    )
-    conn.execute(
-        """
-        INSERT OR IGNORE INTO faktura_zakupu (
-            id, nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
-            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
-            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml,
-            status_walidacji_xsd
-        ) VALUES (1, 'DEMO-ZAKUP-0001', 'FV/DEMO/17', '1112223344',
-                  'DEMO Dostawca Sp. z o.o.', '1122003017',
-                  '2026-08-05', '2026-08-05', '2026-08-05', '2026-08-05',
-                  '2400.00', '552.00', '2952.00', 'PLN', 'demo-zakup.xml', 'ok')
-        """
-    )
-    conn.execute(
-        """
-        INSERT OR IGNORE INTO faktura_sprzedazy (
-            id, numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy,
-            sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres,
-            tryb_vat, netto, vat, brutto, status, tryb_wystawienia, nr_ksef
-        ) VALUES (1, 'FV/2026/1', 2026, 1, '2026-08-14', '2026-08-14',
-                  '1122003017', '9876543210', 'DEMO Inwestor S.A.',
-                  'al. Testowa 12, 81-000 Gdynia', 'vat',
-                  '18000.00', '4140.00', '22140.00', 'przyjeta', 'online',
-                  'DEMO-1122003017-20260814-000000-01')
-        """
-    )
-    conn.execute(
-        """
-        INSERT OR IGNORE INTO pozycja_faktury_sprzedazy (
-            id, faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto,
-            stawka_vat, kwota_vat, wartosc_brutto, zalacznik_15
-        ) VALUES (1, 1, 1, 'DEMO — roboty brukarskie, etap I', '1', 'usł.',
-                  '18000.00', '18000.00', '23', '4140.00', '22140.00', 1)
-        """
-    )
-    conn.commit()
-
-    if kpir_zamkniecie_roku.wartosc_remanentu(conn, 2026, "koncowy") is None:
-        kpir_zamkniecie_roku.zapisz_remanent_koncowy(
-            conn, rok=2026, data_spisu=date(2026, 12, 31), wartosc=Decimal("0")
-        )
-    if not kpir_srodki.wszystkie_srodki_trwale(conn):
-        kpir_srodki.przyjmij_srodek_trwaly(
-            conn,
-            "DEMO — zagęszczarka płytowa",
-            "582",
-            date(2026, 7, 20),
-            Decimal("12000.00"),
-            Decimal("0.20"),
-        )
-    if not wplaty.lista(conn):
-        wplaty.zapisz(
-            conn,
-            rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
-            data_wplaty=date(2026, 8, 20),
-            okres="2026-07",
-            kwota=Decimal("432.54"),
-            uwagi="DEMO — ZUS za lipiec",
-        )
-    conn.close()
-
-
 app = QApplication(sys.argv)
 # Faza 0 (stan 3, `_stan3_pusty`) zamyka `okno_pusty` PRZED budową okna
 # głównego — w tej chwili jest ono jedynym oknem najwyższego poziomu, więc
@@ -390,6 +253,9 @@ app = QApplication(sys.argv)
 app.setQuitOnLastWindowClosed(False)
 QFontDatabase.addApplicationFont(r"C:\Windows\Fonts\segoeui.ttf")
 app.setFont(QFont("Segoe UI", 9))
+# Format dat i liczb jak na polskim Windows, niezależnie od ustawień
+# regionalnych maszyny, na której powstaje zrzut.
+QLocale.setDefault(QLocale(QLocale.Language.Polish, QLocale.Country.Poland))
 # Arkusz stylów — dokładnie tak, jak robi to `gui.aplikacja.uruchom`
 # zaraz po utworzeniu `QApplication`.
 #
@@ -413,7 +279,7 @@ if KORZEN_REPO in SCIEZKA_BAZY.parents:
     )
 
 _wylacz_modale()
-_zasiej(SCIEZKA_BAZY)
+_zrzuty_dane.zasiej(cfg, SCIEZKA_BAZY)
 
 stan = StanAplikacji(
     rok_domyslny=cfg.data_rozpoczecia.year,
@@ -576,7 +442,7 @@ def _stan6_usluga_niedostepna(okno) -> None:
 
     Podmienia `polecenia.wykonaj_ksef_pull` na `_zrzuty_stany.
     pull_ksef_zerwany` (patrz tam), zleca PULL bez okna dialogowego
-    pośredniego (`PobierzZKSeFDialog` w prawdziwym gestcie właściciela —
+    pośredniego (`PobierzZKSeFDialog` w prawdziwym gestcie użytkownika —
     tu pomijane, bo skrypt sam nie klika modali, patrz `_wylacz_modale`),
     czeka na odpowiedź wątku i przywraca oryginał w `finally`, żeby
     ewentualny kolejny bieg w tym samym procesie nie odziedziczył
@@ -595,7 +461,7 @@ def _stan6_usluga_niedostepna(okno) -> None:
             watek,
             "faktury_zakupu_pull",
             polecenia.wykonaj_ksef_pull,
-            opis="DEMO — P3: pull z KSeF (symulacja niedostępności sieci)",
+            opis="Pobieranie faktur z KSeF (symulacja niedostępności sieci)",
             srodowisko=stan.ksef_srodowisko,
         )
         _mieli(40)
@@ -621,7 +487,7 @@ def _ekrany() -> None:
 
     _wybierz_ekran(okno, "Podatki")
     ekran = _znajdz(okno, "EkranPodatki")
-    ekran._pole_miesiac.setText("2026-08")
+    ekran._pole_miesiac.setText(_zrzuty_dane.OKRES_PRZYKLADOWY)
     ekran._przycisk_przelicz.click()
     QTimer.singleShot(1500, _podatki_wypelnione)
 
@@ -629,48 +495,79 @@ def _ekrany() -> None:
 def _podatki_wypelnione() -> None:
     okno = trzymaj["okno"]
     _mieli(40)
-    _zrzut(okno, "ekran-06b-podatki-po-przeliczeniu")
+    _zrzut_stanu(okno, "podatki", "po-przeliczeniu")
 
     ekran = _znajdz(okno, "EkranPodatki")
     _przewin_na_dol(ekran)
-    _zrzut(okno, "ekran-06c-podatki-ewidencja-wplat")
+    _zrzut_stanu(okno, "podatki", "ewidencja-wplat")
 
     ekran._selektor_rok_pit36l.setValue(2026)
     ekran._przycisk_pit36l.click()
-    QTimer.singleShot(1500, _dialogi)
+    QTimer.singleShot(1500, _podatki_pit36l)
+
+
+def _podatki_pit36l() -> None:
+    okno = trzymaj["okno"]
+    _mieli(40)
+    _przewin_na_dol(_znajdz(okno, "EkranPodatki"))
+    _zrzut_stanu(okno, "podatki", "pit36l-roczny")
+
+    _wybierz_ekran(okno, "VAT i JPK")
+    ekran = _znajdz(okno, "EkranVatJpk")
+    ekran._pole_okres.setText(_zrzuty_dane.OKRES_PRZYKLADOWY)
+    ekran._przycisk_pokaz.click()
+    QTimer.singleShot(1500, _vat_rejestry)
+
+
+def _vat_rejestry() -> None:
+    okno = trzymaj["okno"]
+    _mieli(40)
+    _zrzut_stanu(okno, "vat_jpk", "rejestry")
+    _dialogi()
 
 
 def _dialogi() -> None:
     okno = trzymaj["okno"]
-    _mieli(40)
-    _przewin_na_dol(_znajdz(okno, "EkranPodatki"))
-    _zrzut(okno, "ekran-06d-podatki-pit36l-roczny")
+    nip_klienta, nazwa_klienta, adres_klienta = _zrzuty_dane.KLIENT_FUNDACJA
+    opis_pozycji = "Audyt dostępności aplikacji mobilnej"
 
     kreator = KreatorFakturyDialog(cfg, watek, stan, 2026, okno)
-    kreator.resize(920, 640)
+    kreator.resize(920, 900)
     kreator.show()
     _mieli(40)
     _zrzut(kreator, "okno-01-kreator-faktury-pusty")
 
-    kreator._pole_nip.setText("9876543210")
-    kreator._pole_nazwa.setText("DEMO Inwestor S.A.")
-    kreator._pole_adres_l1.setText("al. Testowa 12")
-    kreator._pole_adres_l2.setText("81-000 Gdynia")
+    ulica, kod_miasto = adres_klienta.split(", ", 1)
+    kreator._pole_miejsce.setText("Warszawa")
+    kreator._combo_tryb_vat.setCurrentText("vat")
+    adres_firmy_ulica, adres_firmy_miasto = cfg.firma_adres.split(", ", 1)
+    kreator._pole_sprzedawca_adres_l1.setText(adres_firmy_ulica)
+    kreator._pole_sprzedawca_adres_l2.setText(adres_firmy_miasto)
+    kreator._pole_nip.setText(nip_klienta)
+    kreator._pole_nazwa.setText(nazwa_klienta)
+    kreator._pole_adres_l1.setText(ulica)
+    kreator._pole_adres_l2.setText(kod_miasto)
     _mieli(20)
     # Kreator startuje z jednym pustym wierszem pozycji — wypełniamy go, a
     # NIE dodajemy drugiego, bo pusty wiersz obok wypełnionego wyglądałby na
     # zrzucie jak usterka.
     tabela = kreator._tabela_pozycji
     for kolumna, wartosc in (
-        (0, "DEMO — roboty brukarskie, etap II"),
+        (0, opis_pozycji),
         (2, "usł."),
-        (3, "18000,00"),
+        (3, "5200,00"),
     ):
         komorka = tabela.item(0, kolumna)
         if komorka is not None:
             komorka.setText(wartosc)
+    # Stawka startuje od „zw”; czynny podatnik VAT wybiera 23%.
+    stawka = tabela.cellWidget(0, 4)
+    if isinstance(stawka, QComboBox):
+        stawka.setCurrentText("23")
     _mieli(20)
     _zrzut(kreator, "okno-02-kreator-faktury-wypelniony")
+    _przewin_na_dol(kreator)
+    _zrzut(kreator, "okno-02b-kreator-faktury-pozycje")
     kreator.close()
 
     from eliczydlo.faktury.model import PozycjaFaktury, podsumuj_pozycje
@@ -678,12 +575,12 @@ def _dialogi() -> None:
     sumy = podsumuj_pozycje(
         (
             PozycjaFaktury(
-                nazwa="DEMO — roboty brukarskie, etap II",
+                nazwa=opis_pozycji,
                 ilosc=Decimal("1"),
                 jm="usł.",
-                cena_netto=Decimal("18000.00"),
+                cena_netto=Decimal("5200.00"),
                 stawka_vat="23",
-                zalacznik_15=True,
+                zalacznik_15=False,
             ),
         )
     )
@@ -694,16 +591,19 @@ def _dialogi() -> None:
     # (to jest jeden z dziewięciu błędów, które `scripts/` miał,
     # zanim wszedł pod bramkę).
     dialog: QDialog = PotwierdzenieWysylkiDialog(
-        "DEMO Inwestor S.A.", "9876543210", sumy, "test", okno
+        nazwa_klienta, nip_klienta, sumy, "test", okno
     )
+    # Domyślny rozmiar okna przewija treść ramki z podsumowaniem; na zrzucie
+    # ma być widać ją całą.
+    dialog.resize(620, 250)
     dialog.show()
     _mieli(20)
     _zrzut(dialog, "okno-03-potwierdzenie-wysylki-ksef")
     dialog.close()
 
     dialog = Modal9aDialog(
-        "Kontrahent 9876543210 jest oznaczony jako obecny lub były pracodawca "
-        "właściciela w tym roku podatkowym. Wystawienie tej faktury może oznaczać "
+        f"Kontrahent {_zrzuty_dane.NIP_BYLEGO_PRACODAWCY} jest oznaczony jako obecny lub były "
+        "pracodawca podatnika w tym roku podatkowym. Wystawienie tej faktury może oznaczać "
         "utratę prawa do podatku liniowego za CAŁY rok (art. 9a ust. 3 ustawy o PIT).",
         okno,
     )
@@ -758,7 +658,7 @@ def _dialogi() -> None:
         dialog.close()
 
     awaria = EkranAwaryjny(
-        RuntimeError("DEMO — przykładowa awaria startu: baza danych jest niedostępna."),
+        RuntimeError("Przykładowa awaria startu: baza danych jest niedostępna."),
         PIASKOWNICA / "dane" / "gui.log",
     )
     awaria.resize(820, 460)
