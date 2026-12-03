@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>eLiczydło: otwarty program księgowy dla małych firm</title>
+  <meta name="description" content="Otwarty program księgowy dla polskich małych firm: faktury w KSeF, JPK_V7M, KPiR dla jednoosobowej działalności i pełna księgowość dla spółki&nbsp;z&nbsp;o.o., w oknie na Windows albo w przeglądarce.">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#0b1f45">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="eLiczydło">
+  <meta property="og:description" content="Otwarty program księgowy dla polskich małych firm: KSeF, JPK_V7M, KPiR i księgi handlowe spółki&nbsp;z&nbsp;o.o.">
+  <meta property="og:url" content="https://eliczydlo.pl/">
+  <meta property="og:image" content="https://eliczydlo.pl/zrzuty/okno-01-pulpit.png">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230d5de7'/%3E%3Cg stroke='%23fff' stroke-width='2'%3E%3Cpath d='M7 10h18M7 16h18M7 22h18'/%3E%3C/g%3E%3Cg fill='%23fff'%3E%3Ccircle cx='11' cy='10' r='2.6'/%3E%3Ccircle cx='19' cy='16' r='2.6'/%3E%3Ccircle cx='14' cy='22' r='2.6'/%3E%3C/g%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styl.css">
+  <script src="strona.js" defer></script>
+</head>
+<body>
+  <a class="pomin" href="#tresc">Przejdź do treści</a>
+
+  <header class="naglowek">
+    <nav class="pasek" aria-label="Główna nawigacja">
+      <a class="marka" href="#gora" aria-label="eLiczydło, początek strony">
+        <svg class="logo" viewBox="0 0 32 32" aria-hidden="true">
+          <rect width="32" height="32" rx="7" fill="#0d5de7"></rect>
+          <g stroke="#fff" stroke-width="2"><path d="M7 10h18M7 16h18M7 22h18"></path></g>
+          <g fill="#fff"><circle cx="11" cy="10" r="2.6"></circle><circle cx="19" cy="16" r="2.6"></circle><circle cx="14" cy="22" r="2.6"></circle></g>
+        </svg>
+        <span>eLiczydło</span>
+      </a>
+      <ul class="menu">
+        <li><a href="#co-robi">Co robi</a></li>
+        <li><a href="#zrzuty">Zrzuty</a></li>
+        <li><a href="#jak-zaczac">Jak zacząć</a></li>
+        <li><a href="#zasady">Zasady</a></li>
+        <li><a href="#licencja">Licencja</a></li>
+      </ul>
+      <a class="pasek-github" href="https://github.com/maciejdrazkowski/eliczydlo">GitHub</a>
+    </nav>
+
+    <div class="bohater" id="gora">
+      <div class="bohater-tekst">
+        <h1>eLiczydło</h1>
+        <p class="lead">Otwarty program księgowy dla polskich małych firm: faktury w KSeF, JPK_V7M, KPiR dla jednoosobowej działalności i pełna księgowość dla spółki&nbsp;z&nbsp;o.o., w oknie na Windows albo w przeglądarce.</p>
+        <div class="przyciski">
+          <a class="przycisk przycisk-glowny" href="https://github.com/maciejdrazkowski/eliczydlo/releases/latest">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+            Pobierz dla Windows
+          </a>
+          <a class="przycisk przycisk-drugi" href="https://github.com/maciejdrazkowski/eliczydlo">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 7-5 5 5 5m8-10 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+            Kod na GitHubie
+          </a>
+        </div>
+        <ul class="znaczki">
+          <li>Licencja MIT</li>
+          <li>JDG i spółka&nbsp;z&nbsp;o.o.</li>
+          <li>Dane w lokalnej bazie SQLite</li>
+          <li>KSeF domyślnie testowy</li>
+        </ul>
+      </div>
+      <figure class="bohater-zrzut">
+        <img src="zrzuty/okno-01-pulpit.png" width="1283" height="820" alt="Okno programu eLiczydło: pulpit fikcyjnej firmy Jan Kowalski z siedmioma krokami rozliczenia miesiąca i najbliższymi terminami ustawowymi.">
+      </figure>
+    </div>
+  </header>
+
+  <main id="tresc">
+    <section class="sekcja" id="co-robi" aria-labelledby="co-robi-tytul">
+      <div class="kontener">
+        <p class="nadtytul">Co robi</p>
+        <h2 id="co-robi-tytul">Dwie formy prawne w jednym programie</h2>
+        <p class="wstep">Program jest jednostanowiskowy. Dane trzyma w lokalnej bazie SQLite, a z urzędami łączy się wyłącznie na polecenie użytkownika. Okno, strona w przeglądarce i wiersz poleceń wołają te same funkcje, więc wynik nie zależy od tego, skąd operację uruchomiono.</p>
+        <div class="karty karty-3">
+          <article class="karta">
+            <h3><span class="etykieta">JDG</span> Jednoosobowa działalność</h3>
+            <ul class="lista">
+              <li>księga przychodów i rozchodów, remanenty, środki trwałe i wyposażenie, zamknięcie roku;</li>
+              <li>PIT liniowy i na skali, składka zdrowotna, zaliczki, informacje od płatników (PIT-11) i zestawienie PIT-37, zeznanie PIT-36L w XML;</li>
+              <li>rejestr VAT sprzedaży i zakupu, JPK_V7M sprawdzany schematem XSD, wysyłka do bramki;</li>
+              <li>faktury sprzedaży w FA(3), wysyłka do KSeF, faktury korygujące, pobieranie faktur zakupu;</li>
+              <li>plik KEDU z deklaracją ZUS DRA.</li>
+            </ul>
+          </article>
+          <article class="karta">
+            <h3><span class="etykieta">sp.&nbsp;z&nbsp;o.o.</span> Spółka z ograniczoną odpowiedzialnością</h3>
+            <ul class="lista">
+              <li>plan kont i dziennik księgowań, dekretacja faktur, rozrachunki, amortyzacja, bilans otwarcia;</li>
+              <li>zamknięcie okresu, sprawozdanie finansowe, polityka rachunkowości;</li>
+              <li>CIT: dochód podatkowy z wyniku bilansowego, ewidencja różnic podatkowych, zaliczki, dane do CIT-8;</li>
+              <li>VAT i JPK_V7M.</li>
+            </ul>
+          </article>
+          <article class="karta">
+            <h3><span class="etykieta">wspólne</span> Dla obu form</h3>
+            <ul class="lista">
+              <li>import wyciągów bankowych (MT940, CSV) i dopasowanie płatności do dokumentów;</li>
+              <li>rejestr dokumentów, umów i polis z terminami;</li>
+              <li>kontrola miesiąca i rozliczenie miesiąca w siedmiu krokach;</li>
+              <li>kopie zapasowe bazy szyfrowane po stronie klienta (rclone, remote typu crypt);</li>
+              <li>kilka firm w jednej instalacji, każda z własną bazą.</li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="sekcja sekcja-tlo" id="zrzuty" aria-labelledby="zrzuty-tytul">
+      <div class="kontener">
+        <p class="nadtytul">Zrzuty ekranu</p>
+        <h2 id="zrzuty-tytul">Tak wygląda praca w programie</h2>
+        <p class="wstep">Zrzuty pokazują fikcyjne firmy: jednoosobową działalność „Jan Kowalski” i „Ramka sp.&nbsp;z&nbsp;o.o.”, w środowisku testowym KSeF. Kliknięcie powiększa zrzut.</p>
+
+        <h3 class="galeria-tytul" id="galeria-okno">Okno na Windows</h3>
+        <div class="galeria" aria-labelledby="galeria-okno">
+          <figure>
+            <a class="zrzut" href="zrzuty/okno-01-pulpit.png"><img src="zrzuty/okno-01-pulpit.png" width="1283" height="820" loading="lazy" alt="Pulpit okna z siedmioma krokami rozliczenia miesiąca, terminami ustawowymi i listą spraw wymagających uwagi."></a>
+            <figcaption>Pulpit: siedem kroków rozliczenia miesiąca, najbliższe terminy i sprawy wymagające uwagi.</figcaption>
+          </figure>
+          <figure>
+            <a class="zrzut" href="zrzuty/okno-02-skrzynka-pracy.png"><img src="zrzuty/okno-02-skrzynka-pracy.png" width="1283" height="820" loading="lazy" alt="Skrzynka pracy z terminami i sprawami do decyzji."></a>
+            <figcaption>Skrzynka pracy: terminy i sprawy do decyzji, każda prowadzi do ekranu, na którym ją załatwisz.</figcaption>
+          </figure>
+          <figure>
+            <a class="zrzut" href="zrzuty/okno-03-faktury-sprzedazy.png"><img src="zrzuty/okno-03-faktury-sprzedazy.png" width="1283" height="820" loading="lazy" alt="Lista faktur sprzedaży z numerami KSeF, statusem wysyłki i stanem zaksięgowania."></a>
+            <figcaption>Faktury sprzedaży z numerem KSeF, statusem wysyłki i stanem zaksięgowania.</figcaption>
+          </figure>
+          <figure>
+            <a class="zrzut" href="zrzuty/okno-04-kreator-faktury.png"><img src="zrzuty/okno-04-kreator-faktury.png" width="920" height="480" loading="lazy" alt="Kreator faktury z pozycjami: ilość, jednostka, cena netto i stawka VAT."></a>
+            <figcaption>Kreator faktury: ilość, jednostka, cena netto, stawka VAT i znacznik załącznika 15.</figcaption>
+          </figure>
+          <figure>
+            <a class="zrzut" href="zrzuty/okno-05-potwierdzenie-wysylki-ksef.png"><img src="zrzuty/okno-05-potwierdzenie-wysylki-ksef.png" width="620" height="263" loading="lazy" alt="Okno potwierdzenia wysyłki faktury do KSeF z kontrahentem, kwotą brutto i środowiskiem."></a>
+            <figcaption>Przed wysyłką do KSeF program pokazuje kontrahenta, kwotę brutto i środowisko.</figcaption>
+          </figure>
+          <figure>
+            <a class="zrzut" href="zrzuty/okno-06-faktury-zakupu.png"><img src="zrzuty/okno-06-faktury-zakupu.png" width="1283" height="820" loading="lazy" alt="Lista faktur zakupu z numerami KSeF i przyciskami pobierania oraz księgowania."></a>
+            <figcaption>Faktury zakupu pobrane z KSeF, księgowane do KPiR jednym przyciskiem.</figcaption>
+          </figure>
+          <figure>
+            <a class="zrzut" href="zrzuty/okno-07-podatki.png"><img src="zrzuty/okno-07-podatki.png" width="1283" height="850" loading="lazy" alt="Wyliczenie zaliczki na PIT liniowy narastająco z przychodem, kosztami i składką zdrowotną."></a>
+            <figcaption>Zaliczka na PIT liniowy narastająco, z opisem, skąd wzięła się kwota.</figcaption>
+          </figure>
+          <figure>
+            <a class="zrzut" href="zrzuty/okno-08-vat-i-jpk.png"><img src="zrzuty/okno-08-vat-i-jpk.png" width="1283" height="820" loading="lazy" alt="Rejestry VAT sprzedaży i zakupu za miesiąc z sumami pól JPK_V7M."></a>
+            <figcaption>Rejestry VAT z sumami pól JPK_V7M oraz pliki JPK_V7M, JPK_PKPiR i JPK_ST.</figcaption>
+          </figure>
+          <figure>
+            <a class="zrzut" href="zrzuty/okno-09-srodki-trwale.png"><img src="zrzuty/okno-09-srodki-trwale.png" width="1283" height="820" loading="lazy" alt="Ewidencja środków trwałych z KŚT, metodą i stawką amortyzacji."></a>
+            <figcaption>Środki trwałe z KŚT, metodą i stawką amortyzacji oraz odpisem miesięcznym.</figcaption>
+          </figure>
+          <figure>
+            <a class="zrzut" href="zrzuty/okno-10-plan-kont-spolki.png"><img src="zrzuty/okno-10-plan-kont-spolki.png" width="1283" height="842" loading="lazy" alt="Plan kont spółki&nbsp;z&nbsp;o.o. z rodzajem konta i stroną salda."></a>
+            <figcaption>Spółka&nbsp;z&nbsp;o.o.: plan kont z rodzajem konta i stroną salda.</figcaption>
+          </figure>
+          <figure>
+            <a class="zrzut" href="zrzuty/okno-11-dziennik-spolki.png"><img src="zrzuty/okno-11-dziennik-spolki.png" width="1283" height="842" loading="lazy" alt="Dziennik spółki&nbsp;z&nbsp;o.o. z dekretami z kolejnych miesięcy roku obrotowego."></a>
+            <figcaption>Spółka&nbsp;z&nbsp;o.o.: dziennik z dekretami z kolejnych miesięcy roku obrotowego.</figcaption>
+          </figure>
+        </div>
+
+        <h3 class="galeria-tytul" id="galeria-zdalne">Okno z księgą na serwerze</h3>
+        <div class="galeria" aria-labelledby="galeria-zdalne">
+          <figure>
+            <a class="zrzut" href="zrzuty/okno-zdalne-01-pulpit-z-kopia-z-serwera.png"><img src="zrzuty/okno-zdalne-01-pulpit-z-kopia-z-serwera.png" width="1283" height="834" loading="lazy" alt="Pulpit okna z pigułką pokazującą godzinę kopii księgi z serwera i przyciskiem odświeżenia kopii."></a>
+            <figcaption>Okno czyta kopię księgi z serwera; pigułka pokazuje, z kiedy jest kopia, a „Odśwież kopię” pobiera nową.</figcaption>
+          </figure>
+          <figure>
+            <a class="zrzut" href="zrzuty/okno-zdalne-02-potwierdzenie-wysylki-jpk.png"><img src="zrzuty/okno-zdalne-02-potwierdzenie-wysylki-jpk.png" width="816" height="339" loading="lazy" alt="Okno potwierdzenia wysyłki JPK_V7M z okresem, kwotami podatku i środowiskiem."></a>
+            <figcaption>Wysyłkę do urzędu serwer wykonuje dopiero po potwierdzeniu w oknie: okres, kwoty i środowisko.</figcaption>
+          </figure>
+          <figure>
+            <a class="zrzut" href="zrzuty/okno-zdalne-03-bez-polaczenia-tylko-do-odczytu.png"><img src="zrzuty/okno-zdalne-03-bez-polaczenia-tylko-do-odczytu.png" width="1390" height="834" loading="lazy" alt="Lista faktur sprzedaży w oknie bez połączenia z serwerem, z wyszarzonymi przyciskami zapisu."></a>
+            <figcaption>Bez połączenia okno wstaje z ostatniej kopii i pracuje tylko do odczytu.</figcaption>
+          </figure>
+          <figure>
+            <a class="zrzut" href="zrzuty/okno-zdalne-05-nie-wiadomo-czy-dotarlo.png"><img src="zrzuty/okno-zdalne-05-nie-wiadomo-czy-dotarlo.png" width="940" height="466" loading="lazy" alt="Kreator faktury z komunikatem, że nie wiadomo, czy serwer wystawił fakturę, i przyciskiem sprawdzenia stanu polecenia."></a>
+            <figcaption>Gdy odpowiedź serwera nie wróciła, okno nie ponawia wystawienia faktury, tylko pyta serwer o stan polecenia.</figcaption>
+          </figure>
+        </div>
+
+        <h3 class="galeria-tytul" id="galeria-strona">Strona w przeglądarce</h3>
+        <div class="galeria" aria-labelledby="galeria-strona">
+          <figure>
+            <a class="zrzut" href="zrzuty/strona-01-logowanie.png"><img src="zrzuty/strona-01-logowanie.png" width="1280" height="520" loading="lazy" alt="Ekran logowania strony z polem hasła."></a>
+            <figcaption>Logowanie: hasło, a po nim drugi składnik (klucz dostępu albo kod z aplikacji).</figcaption>
+          </figure>
+          <figure>
+            <a class="zrzut" href="zrzuty/strona-02-pulpit.png"><img src="zrzuty/strona-02-pulpit.png" width="1280" height="860" loading="lazy" alt="Pulpit strony z przychodem i kosztami miesiąca, najbliższym terminem i siedmioma krokami miesiąca."></a>
+            <figcaption>Pulpit: przychód i koszty miesiąca, najbliższy termin, blokady i siedem kroków miesiąca.</figcaption>
+          </figure>
+          <figure>
+            <a class="zrzut" href="zrzuty/strona-03-faktury-sprzedazy.png"><img src="zrzuty/strona-03-faktury-sprzedazy.png" width="1280" height="860" loading="lazy" alt="Lista faktur sprzedaży na stronie z podziałem na miesiące i statusem w KSeF."></a>
+            <figcaption>Faktury sprzedaży z podziałem na miesiące, statusem w KSeF i stanem ksiąg.</figcaption>
+          </figure>
+          <figure>
+            <a class="zrzut" href="zrzuty/strona-04-wystawienie-faktury.png"><img src="zrzuty/strona-04-wystawienie-faktury.png" width="1280" height="764" loading="lazy" alt="Formularz wystawienia faktury z danymi nabywcy i sprawdzeniem NIP na białej liście VAT."></a>
+            <figcaption>Wystawienie faktury: nabywca, sprawdzenie NIP na białej liście VAT, daty i status VAT sprzedawcy.</figcaption>
+          </figure>
+          <figure>
+            <a class="zrzut" href="zrzuty/strona-04b-wystawienie-faktury-pozycje.png"><img src="zrzuty/strona-04b-wystawienie-faktury-pozycje.png" width="1280" height="639" loading="lazy" alt="Pozycje faktury ze stawką VAT i znacznikiem załącznika 15."></a>
+            <figcaption>Pozycje faktury; wysyłka do KSeF następuje dopiero po podsumowaniu.</figcaption>
+          </figure>
+          <figure>
+            <a class="zrzut" href="zrzuty/strona-05-vat-i-jpk.png"><img src="zrzuty/strona-05-vat-i-jpk.png" width="1280" height="860" loading="lazy" alt="Rejestry VAT sprzedaży i zakupu za wybrany miesiąc z kwotami według pól JPK_V7M."></a>
+            <figcaption>VAT i JPK za wybrany miesiąc: rejestry sprzedaży i zakupu według pól JPK_V7M.</figcaption>
+          </figure>
+          <figure>
+            <a class="zrzut" href="zrzuty/strona-06-kpir.png"><img src="zrzuty/strona-06-kpir.png" width="1280" height="860" loading="lazy" alt="Księga przychodów i rozchodów za rok z przychodem i kosztami narastająco."></a>
+            <figcaption>KPiR za rok z przychodem i kosztami narastająco oraz eksportem do CSV.</figcaption>
+          </figure>
+          <figure>
+            <a class="zrzut" href="zrzuty/strona-07-ustawienia-firmy.png"><img src="zrzuty/strona-07-ustawienia-firmy.png" width="1280" height="860" loading="lazy" alt="Ustawienia firmy z danymi rejestrowymi z pliku konfiguracji."></a>
+            <figcaption>Ustawienia firmy: strona przygotowuje tekst zmiany config.toml, a plik zmienia użytkownik.</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="sekcja" id="jak-zaczac" aria-labelledby="jak-zaczac-tytul">
+      <div class="kontener">
+        <p class="nadtytul">Jak zacząć</p>
+        <h2 id="jak-zaczac-tytul">Trzy drogi instalacji</h2>
+        <p class="wstep">Obie gotowe drogi dla użytkownika, instalator Windows i własny serwer, sprawdza GitHub Actions na czystych maszynach.</p>
+        <div class="karty karty-3">
+          <article class="karta karta-droga">
+            <div class="ikona" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M3 5.5 10 4.5v7H3zm9-1.3L21 3v8.5h-9zM3 12.5h7v7l-7-1zm9 0h9V21l-9-1.2z" fill="currentColor"></path></svg>
+            </div>
+            <h3>Instalator Windows</h3>
+            <p>Plik <code>.exe</code> dla bieżącego użytkownika: bez Pythona i bez uprawnień administratora. Zakłada skrót na Pulpicie i w menu Start. Przy pierwszym uruchomieniu okno pozwala założyć podmiot, JDG albo spółkę&nbsp;z&nbsp;o.o., albo wskazać istniejący config. Config i dane leżą w <code>%LOCALAPPDATA%\eLiczydło</code> i zostają przy aktualizacji oraz odinstalowaniu.</p>
+            <p class="uwaga">Instalator nie jest podpisany kodem, więc Windows pokaże ostrzeżenie SmartScreen. Uruchamiaj tylko plik z wydania w repozytorium programu.</p>
+            <a class="dalej" href="https://github.com/maciejdrazkowski/eliczydlo/blob/main/docs/INSTALACJA-WINDOWS.md">Instrukcja instalacji na Windows</a>
+          </article>
+          <article class="karta karta-droga">
+            <div class="ikona" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2" fill="none" stroke="currentColor" stroke-width="2"></rect><rect x="3" y="13" width="18" height="7" rx="2" fill="none" stroke="currentColor" stroke-width="2"></rect><circle cx="7" cy="7.5" r="1.2" fill="currentColor"></circle><circle cx="7" cy="16.5" r="1.2" fill="currentColor"></circle></svg>
+            </div>
+            <h3>Własny serwer</h3>
+            <p>Strona w przeglądarce na serwerze z Debianem 13 albo Ubuntu 24.04: systemd, Caddy z certyfikatem HTTPS, logowanie hasłem i drugim składnikiem, kopie zapasowe szyfrowane na serwerze i pobieranie faktur z KSeF według harmonogramu. Instrukcja prowadzi od czystej maszyny do odinstalowania.</p>
+            <p>Okno z instalatora Windows może pracować na księdze z tego serwera: czyta jej kopię, a każdy zapis wykonuje serwer przez ssh, na kluczu ograniczonym do jednego polecenia.</p>
+            <p class="uwaga">Potrzebny jest serwer z dostępem root oraz domena albo subdomena; hosting współdzielony nie wystarczy.</p>
+            <a class="dalej" href="https://github.com/maciejdrazkowski/eliczydlo/blob/main/docs/INSTALACJA-SERWERA.md">Instrukcja instalacji na serwerze</a>
+          </article>
+          <article class="karta karta-droga">
+            <div class="ikona" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="m8 7-5 5 5 5m8-10 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+            </div>
+            <h3>Ze źródeł</h3>
+            <p>Wymagany jest Python 3.14, zależności są przypięte w plikach <code>src/requirements*.lock</code>. Okno uruchamia <code>python -m eliczydlo.gui</code>, a listę poleceń <code>python -m eliczydlo --help</code>.</p>
+            <pre><code>cd src
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements-web.lock
+pip install -r requirements-gui.lock
+pip install --no-deps -e .</code></pre>
+            <a class="dalej" href="https://github.com/maciejdrazkowski/eliczydlo#instalacja">Instalacja ze źródeł w README</a>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="sekcja sekcja-tlo" id="zasady" aria-labelledby="zasady-tytul">
+      <div class="kontener">
+        <p class="nadtytul">Zasady programu</p>
+        <h2 id="zasady-tytul">Księgowość, w której nic nie dzieje się po cichu</h2>
+        <div class="karty karty-3">
+          <article class="karta zasada">
+            <h3>Nie zgaduje</h3>
+            <p>Brak stawek na rok albo brak wymaganego pola to zatrzymanie z komunikatem, co uzupełnić. Program nigdy nie podstawia wartości domyślnej w polu, które trafia do urzędu.</p>
+          </article>
+          <article class="karta zasada">
+            <h3>Sprawdza przed krokiem nieodwracalnym</h3>
+            <p>Wszystko, co może odmówić, na przykład kody GTU, dane faktury w konfiguracji czy ograniczenie z art. 9a ustawy o PIT, jest sprawdzane przed rezerwacją numeru i wysyłką do KSeF. JPK_V7M przechodzi walidację schematem XSD.</p>
+          </article>
+          <article class="karta zasada">
+            <h3>Dane zostają u użytkownika</h3>
+            <p>Księga leży w lokalnej bazie SQLite na własnym komputerze albo serwerze. Z urzędami program łączy się wyłącznie na polecenie użytkownika, a kopie zapasowe szyfruje, zanim opuszczą maszynę.</p>
+          </article>
+          <article class="karta zasada">
+            <h3>KSeF domyślnie w środowisku testowym</h3>
+            <p>Faktura wysłana do KSeF produkcyjnego jest nieodwołalna, dlatego domyślne środowisko to test, a przejście na produkcję jest osobnym, świadomym krokiem. Przed wysyłką faktury program pokazuje kontrahenta, kwotę i środowisko.</p>
+          </article>
+          <article class="karta zasada">
+            <h3>Status to deklaracja, nie dowód</h3>
+            <p>Napis na ekranie niczego nie przesądza. Dowodem jest wiersz w bazie, plik w katalogu eksportu, wpis w dzienniku zdarzeń albo wynik walidacji.</p>
+          </article>
+          <article class="karta zasada">
+            <h3>Jedna logika, trzy wejścia</h3>
+            <p>Okno, strona i wiersz poleceń wołają te same funkcje. Żaden z nich nie liczy niczego sam, więc wynik operacji jest ten sam bez względu na to, skąd ją uruchomiono.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="sekcja" id="licencja" aria-labelledby="licencja-tytul">
+      <div class="kontener licencja">
+        <div>
+          <p class="nadtytul">Licencja</p>
+          <h2 id="licencja-tytul">MIT, otwarty kod</h2>
+          <p>Program wolno używać, zmieniać, rozpowszechniać i sprzedawać, także w programach zamkniętych, pod warunkiem dołączenia informacji o prawach autorskich i tekstu licencji. Program jest dostarczany bez gwarancji.</p>
+        </div>
+        <div class="przyciski">
+          <a class="przycisk przycisk-glowny" href="https://github.com/maciejdrazkowski/eliczydlo/blob/main/LICENSE">Tekst licencji</a>
+          <a class="przycisk przycisk-obrys" href="https://github.com/maciejdrazkowski/eliczydlo">Repozytorium programu</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="stopka">
+    <div class="kontener stopka-uklad">
+      <p><strong>eLiczydło</strong>, otwarty program księgowy na licencji MIT.</p>
+      <p>Dane na zrzutach ekranu są fikcyjne. Ta strona nie używa ciasteczek, analityki ani zasobów z innych serwerów.</p>
+      <p><a href="https://github.com/maciejdrazkowski/eliczydlo">Kod programu</a> <span aria-hidden="true">·</span> <a href="https://github.com/maciejdrazkowski/eliczydlo/tree/main/strona">Kod tej strony</a></p>
+    </div>
+  </footer>
+
+  <dialog class="podglad" id="podglad" aria-label="Powiększony zrzut ekranu">
+    <button class="podglad-zamknij" type="button" aria-label="Zamknij">×</button>
+    <figure>
+      <div class="podglad-obraz"></div>
+      <figcaption></figcaption>
+    </figure>
+    <button class="podglad-poprzedni" type="button" aria-label="Poprzedni zrzut">‹</button>
+    <button class="podglad-nastepny" type="button" aria-label="Następny zrzut">›</button>
+  </dialog>
+</body>
+</html>

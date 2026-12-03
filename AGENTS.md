@@ -18,12 +18,13 @@ eLiczydło to program księgowy dla jednoosobowej działalności gospodarczej (K
 - `src/eliczydlo/`: pakiet programu. Warstwy: `core` (baza, migracje, konfiguracja, sekrety), `uslugi` (logika wywoływana przez wszystkie klienty), `klienci` (adaptery okna i strony), `gui` (PySide6), `web` (FastAPI, HTMX), `worker` (kolejka zadań sieciowych), `proxy` (proxy wyjścia z listą domen), moduły domenowe (`kpir`, `ksiegi`, `podatki`, `jpk`, `ksef`, `faktury`, `bank`, `zus`, `edeklaracje` i inne).
 - `src/tests/`: testy. `golden/` i `golden_pole/` to wzorce porównywane bajt w bajt; ich dane są fikcyjne.
 - `src/scripts/`: narzędzia deweloperskie (bramka, zrzuty okna i strony, sprawdzenie manifestu).
-- `docs/zrzuty/`: zrzuty do `README.md`, wyłącznie z `src/scripts/zrzuty_gui.py`, `zrzuty_gui_spolka.py` (wybrane kadry z przedrostkiem `okno-`) i `zrzuty_strony.py` (`strona-`), na fikcyjnych firmach zakładanych przez te skrypty w katalogu tymczasowym.
+- `docs/zrzuty/`: zrzuty do `README.md` i strony, wyłącznie z `src/scripts/zrzuty_gui.py`, `zrzuty_gui_spolka.py` (wybrane kadry z przedrostkiem `okno-`) i `zrzuty_strony.py` (`strona-`), na fikcyjnych firmach zakładanych przez te skrypty w katalogu tymczasowym.
+- `strona/`: strona eliczydlo.pl, jedna statyczna karta (`index.html`, `styl.css`, `strona.js`, `CNAME`) bez frameworków, kroku budowania, zasobów z innych serwerów, analityki, ciasteczek, formularzy i adresów e-mail. Nie uruchamia programu, tylko go opisuje, zgodnie z `README.md` i instrukcjami w `docs/`: gdy program się zmienia, najpierw zmienia się README. Własnych zrzutów nie ma: odwołuje się do `zrzuty/…`, a workflow `strona.yml` dokłada tam `docs/zrzuty/` przy publikacji. Zrzut ponad 300 KB zmniejsz przed dodaniem. Każdy element HTML jest jawnie zamknięty, każdy obraz ma `alt` i podpis. Przed commitem uruchom `python3 .github/sprawdz_strone.py`; nowa reguła sprawdzenia trafia do tego skryptu. Publikuje wyłącznie workflow po pushu na `main`.
 - `deploy/`: ogólne pliki wdrożenia na serwer Linux (jednostki systemd, fragment Caddy, skrypty instalacji, wzór configu). Domeny, hosty i ścieżki w nich są przykładowe.
 - `src/packaging/windows/`: instalator Windows (PyInstaller, Inno Setup). Instrukcja dla użytkownika: `docs/INSTALACJA-WINDOWS.md`.
 - `docs/INSTALACJA-SERWERA.md`: instalacja serwisu na własnym serwerze. Bloki `bash` muszą występować dosłownie i w tej samej kolejności w `.github/workflows/serwer.yml` (pilnuje `src/tests/test_deploy.py`), więc zmiana instrukcji to zmiana testu instalacji i odwrotnie.
 - `config.toml`: przykładowa konfiguracja z danymi fikcyjnymi. Wczytuje ją `core.config`.
-- `.github/workflows/`: `tests.yml` (testy), `instalator-windows.yml` (budowa i test instalatora na czystym Windows, wydanie przy tagu `v*`), `serwer.yml` (instalacja serwera na czystym Ubuntu).
+- `.github/workflows/`: `tests.yml` (testy), `strona.yml` (sprawdzenie i publikacja strony), `instalator-windows.yml` (budowa i test instalatora na czystym Windows, wydanie przy tagu `v*`), `serwer.yml` (instalacja serwera na czystym Ubuntu).
 
 ## Testy i kontrola jakości
 

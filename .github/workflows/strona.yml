@@ -1,0 +1,66 @@
+# Sprawdzenie i publikacja strony eliczydlo.pl na GitHub Pages.
+#
+# Strona leży w katalogu strona/ (index.html, styl.css, strona.js, CNAME), a zrzuty ekranu
+# bierze z docs/zrzuty/, czyli z tych samych plików, które pokazuje README. Katalog do
+# publikacji składa krok niżej: strona/ w korzeniu, docs/zrzuty/ jako zrzuty/.
+#
+# Sprawdzenie to skrypt .github/sprawdz_strone.py na Pythonie z obrazu runnera, bez instalowania
+# pakietów: tidy nie należy do obrazu ubuntu-24.04, a sam moduł html.parser niczego nie odrzuca,
+# więc reguły (domknięte elementy, alt, istniejące pliki, brak zasobów z innych serwerów) są w skrypcie.
+# Publikacja jest osobnym zadaniem: wymaga włączonego GitHub Pages ze źródłem „GitHub Actions”,
+# a do tego repozytorium publicznego albo płatnego planu. Na repozytorium prywatnym zadanie jest
+# pomijane, żeby bieg nie był czerwony z powodu ustawień, a nie strony.
+name: Strona
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - strona/**
+      - docs/zrzuty/**
+      - LICENSE
+      - .github/sprawdz_strone.py
+      - .github/workflows/strona.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: strona
+  cancel-in-progress: false
+
+jobs:
+  sprawdz:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Sprawdzenie HTML, odnośników i zrzutów
+        run: python3 .github/sprawdz_strone.py
+
+      - name: Katalog do publikacji
+        run: |
+          mkdir _site
+          cp strona/index.html strona/styl.css strona/strona.js strona/CNAME LICENSE _site/
+          cp -r docs/zrzuty _site/zrzuty
+
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: _site
+
+  publikuj:
+    needs: sprawdz
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publikacja.outputs.page_url }}
+    steps:
+      - id: publikacja
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

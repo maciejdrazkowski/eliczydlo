@@ -1,121 +1,46 @@
-# eLiczydło
+<p align="center">
+  <img src="docs/logo.svg" alt="" width="88" height="88">
+</p>
 
-eLiczydło to program księgowy dla polskich małych firm: faktury w KSeF, JPK_V7M, KPiR dla jednoosobowej działalności i pełna księgowość dla spółki z o.o., w oknie na komputerze z Windows albo w przeglądarce.
+<h1 align="center">eLiczydło</h1>
 
-Obsługuje dwie formy prawne w jednym kodzie:
+<p align="center">
+  <strong>Otwarty program księgowy dla polskich małych firm.</strong><br>
+  Faktury w KSeF, JPK_V7M, KPiR dla jednoosobowej działalności i pełna księgowość spółki z o.o.,<br>
+  w oknie na Windows albo w przeglądarce.
+</p>
 
-- **jednoosobową działalność gospodarczą (JDG):** podatkowa księga przychodów i rozchodów (KPiR), PIT liniowy i na skali podatkowej, VAT, JPK_V7M, JPK_PKPiR, faktury w KSeF (FA(3)), deklaracja ZUS DRA w formacie KEDU;
-- **spółkę z o.o.:** księgi handlowe (plan kont, dziennik, obroty i salda, rozrachunki, amortyzacja, bilans otwarcia, zamknięcie okresu, sprawozdanie), CIT z ewidencją różnic podatkowych, VAT i JPK_V7M.
+<p align="center">
+  <a href="https://eliczydlo.pl">Strona</a> ·
+  <a href="docs/INSTALACJA-WINDOWS.md">Instalacja na Windows</a> ·
+  <a href="docs/INSTALACJA-SERWERA.md">Instalacja na serwerze</a> ·
+  <a href="#zrzuty-ekranu">Zrzuty ekranu</a> ·
+  <a href="LICENSE">Licencja MIT</a>
+</p>
 
-Program jest jednostanowiskowy. Dane trzyma w lokalnej bazie SQLite, a z urzędami łączy się wyłącznie na polecenie użytkownika. Okno (PySide6), strona (FastAPI i HTMX) i wiersz poleceń wołają te same funkcje. Okno na Windows może też pracować z księgą na własnym serwerze: czyta jej kopię tylko do odczytu, a każdy zapis wykonuje serwer.
+<p align="center">
+  <a href="https://github.com/maciejdrazkowski/eliczydlo/actions/workflows/tests.yml"><img src="https://github.com/maciejdrazkowski/eliczydlo/actions/workflows/tests.yml/badge.svg" alt="Testy"></a>
+  <a href="https://github.com/maciejdrazkowski/eliczydlo/actions/workflows/instalator-windows.yml"><img src="https://github.com/maciejdrazkowski/eliczydlo/actions/workflows/instalator-windows.yml/badge.svg" alt="Instalator Windows"></a>
+  <a href="https://github.com/maciejdrazkowski/eliczydlo/actions/workflows/serwer.yml"><img src="https://github.com/maciejdrazkowski/eliczydlo/actions/workflows/serwer.yml/badge.svg" alt="Instalacja serwera"></a>
+</p>
+
+<p align="center">
+  <a href="docs/zrzuty/okno-01-pulpit.png"><img src="docs/zrzuty/okno-01-pulpit.png" alt="Okno eLiczydła: pulpit fikcyjnej firmy z siedmioma krokami rozliczenia miesiąca i najbliższymi terminami ustawowymi" width="860"></a>
+</p>
+
+## W skrócie
+
+<table>
+<tr><td width="28%" valign="top"><strong>Dwie formy prawne</strong></td><td>jednoosobowa działalność (KPiR, PIT liniowy i skala, ZUS DRA) oraz spółka z o.o. (księgi handlowe, CIT) w jednym kodzie</td></tr>
+<tr><td width="28%" valign="top"><strong>Urzędy</strong></td><td>faktury FA(3) w KSeF, JPK_V7M, JPK_PKPiR i JPK_ST sprawdzane schematem XSD przed wysyłką</td></tr>
+<tr><td width="28%" valign="top"><strong>Trzy wejścia, jedna logika</strong></td><td>okno na Windows (PySide6), strona w przeglądarce (FastAPI i HTMX) i wiersz poleceń wołają te same funkcje</td></tr>
+<tr><td width="28%" valign="top"><strong>Dane u Ciebie</strong></td><td>lokalna baza SQLite na własnym komputerze albo serwerze; z urzędami program łączy się wyłącznie na polecenie użytkownika</td></tr>
+<tr><td width="28%" valign="top"><strong>Bez zgadywania</strong></td><td>brak wymaganej wartości to zatrzymanie z komunikatem, a KSeF jest domyślnie w środowisku testowym</td></tr>
+</table>
+
+Program jest jednostanowiskowy. Okno na Windows może też pracować z księgą na własnym serwerze: czyta jej kopię tylko do odczytu, a każdy zapis wykonuje serwer.
 
 Dane w tym repozytorium (firmy, NIP, adresy, rachunki, numery faktur) są fikcyjne i służą tylko do testów oraz przykładów.
-
-## Zrzuty ekranu
-
-Zrzuty pokazują fikcyjne firmy (jednoosobową działalność „Jan Kowalski” i „Ramka sp. z o.o.”) w środowisku testowym KSeF.
-
-### Okno na Windows
-
-Pulpit: siedem kroków rozliczenia miesiąca, najbliższe terminy ustawowe i sprawy wymagające uwagi.
-
-![Pulpit okna](docs/zrzuty/okno-01-pulpit.png)
-
-Skrzynka pracy zbiera terminy i sprawy do decyzji, a przy każdej pozycji prowadzi do ekranu, na którym ją załatwisz.
-
-![Skrzynka pracy](docs/zrzuty/okno-02-skrzynka-pracy.png)
-
-Faktury sprzedaży z numerem KSeF, statusem wysyłki i stanem zaksięgowania.
-
-![Faktury sprzedaży w oknie](docs/zrzuty/okno-03-faktury-sprzedazy.png)
-
-Kreator faktury w oknie: pozycje z ilością, jednostką, ceną netto, stawką VAT i znacznikiem załącznika 15.
-
-![Kreator faktury](docs/zrzuty/okno-04-kreator-faktury.png)
-
-Przed wysyłką do KSeF program pokazuje kontrahenta, kwotę brutto i środowisko, bo wysłanej faktury nie da się wycofać.
-
-![Potwierdzenie wysyłki do KSeF](docs/zrzuty/okno-05-potwierdzenie-wysylki-ksef.png)
-
-Faktury zakupu z numerami KSeF: pobiera je przycisk „Pobierz z KSeF”, a do KPiR przenosi „Zaksięguj do KPIR”.
-
-![Faktury zakupu](docs/zrzuty/okno-06-faktury-zakupu.png)
-
-Zaliczka na PIT liniowy narastająco: przychód, koszty, składka zdrowotna i kwota do zapłaty z opisem, skąd się wzięła.
-
-![Podatki](docs/zrzuty/okno-07-podatki.png)
-
-Rejestry VAT sprzedaży i zakupu za miesiąc z sumami pól JPK_V7M oraz pliki JPK_V7M, JPK_PKPiR i JPK_ST.
-
-![VAT i JPK w oknie](docs/zrzuty/okno-08-vat-i-jpk.png)
-
-Ewidencja środków trwałych z KŚT, metodą i stawką amortyzacji oraz odpisem miesięcznym.
-
-![Środki trwałe](docs/zrzuty/okno-09-srodki-trwale.png)
-
-Spółka z o.o.: plan kont z rodzajem konta i stroną salda.
-
-![Plan kont spółki](docs/zrzuty/okno-10-plan-kont-spolki.png)
-
-Spółka z o.o.: dziennik z dekretami z kolejnych miesięcy roku obrotowego.
-
-![Dziennik spółki](docs/zrzuty/okno-11-dziennik-spolki.png)
-
-### Okno z księgą na serwerze
-
-Okno czyta kopię księgi pobraną z serwera. Pigułka pod paskiem środowiska pokazuje, z kiedy jest kopia, a przycisk „Odśwież kopię” pobiera nową.
-
-![Pulpit okna z kopią z serwera](docs/zrzuty/okno-zdalne-01-pulpit-z-kopia-z-serwera.png)
-
-Wysyłkę do urzędu serwer wykonuje dopiero po potwierdzeniu w oknie: dialog pokazuje okres, kwoty i środowisko.
-
-![Potwierdzenie wysyłki JPK_V7M](docs/zrzuty/okno-zdalne-02-potwierdzenie-wysylki-jpk.png)
-
-Bez połączenia z serwerem okno wstaje z ostatniej zapisanej kopii i pracuje tylko do odczytu.
-
-![Okno bez połączenia, tylko do odczytu](docs/zrzuty/okno-zdalne-03-bez-polaczenia-tylko-do-odczytu.png)
-
-Pierwsze uruchomienie po instalacji: wskazanie istniejącego configu albo założenie nowego podmiotu.
-
-![Pierwsze uruchomienie](docs/zrzuty/okno-zdalne-04-pierwsze-uruchomienie.png)
-
-Gdy polecenie poszło do serwera, a odpowiedź nie wróciła, kreator faktury nie ponawia go sam: blokuje ponowne wystawienie i pyta serwer o stan polecenia.
-
-![Kreator faktury: nie wiadomo, czy dotarło](docs/zrzuty/okno-zdalne-05-nie-wiadomo-czy-dotarlo.png)
-
-### Strona w przeglądarce
-
-Logowanie: hasło, a po nim drugi składnik (klucz dostępu albo kod z aplikacji).
-
-![Logowanie](docs/zrzuty/strona-01-logowanie.png)
-
-Pulpit: przychód i koszty miesiąca, najbliższy termin, blokady i siedem kroków miesiąca.
-
-![Pulpit strony](docs/zrzuty/strona-02-pulpit.png)
-
-Faktury sprzedaży z podziałem na miesiące, statusem w KSeF i stanem ksiąg.
-
-![Faktury sprzedaży na stronie](docs/zrzuty/strona-03-faktury-sprzedazy.png)
-
-Wystawienie faktury: nabywca, sprawdzenie NIP na białej liście VAT, daty i status VAT sprzedawcy.
-
-![Wystawienie faktury](docs/zrzuty/strona-04-wystawienie-faktury.png)
-
-Pozycje faktury ze stawką VAT i znacznikiem załącznika 15; wysyłka do KSeF następuje dopiero po podsumowaniu.
-
-![Pozycje faktury](docs/zrzuty/strona-04b-wystawienie-faktury-pozycje.png)
-
-VAT i JPK za wybrany miesiąc: rejestry sprzedaży i zakupu z kwotami według pól JPK_V7M.
-
-![VAT i JPK na stronie](docs/zrzuty/strona-05-vat-i-jpk.png)
-
-KPiR za rok: zapisy z przychodem i kosztami narastająco oraz eksport do CSV.
-
-![KPiR](docs/zrzuty/strona-06-kpir.png)
-
-Ustawienia firmy: dane rejestrowe z `config.toml`; strona przygotowuje tekst zmiany, a plik zmienia użytkownik.
-
-![Ustawienia firmy](docs/zrzuty/strona-07-ustawienia-firmy.png)
 
 ## Co robi
 
@@ -141,6 +66,79 @@ Składki ZUS program liczy tylko przy zbiegu tytułów do ubezpieczeń: przedsi�
 - rejestr podmiotów: jedna instalacja obsługuje kilka firm, każda ma własną bazę.
 
 Zasady, na których program stoi: nie zgaduje (brak wymaganej wartości to zatrzymanie z komunikatem), waliduje przed krokiem nieodwracalnym, a status na ekranie traktuje jako deklarację, nie dowód. Szczegóły w `AGENTS.md`.
+
+## Zrzuty ekranu
+
+Zrzuty pokazują fikcyjne firmy (jednoosobową działalność „Jan Kowalski” i „Ramka sp. z o.o.”) w środowisku testowym KSeF. Kliknięcie otwiera zrzut w pełnym rozmiarze.
+
+### Okno na Windows
+
+<table>
+<tr>
+<td width="50%" valign="top"><a href="docs/zrzuty/okno-02-skrzynka-pracy.png"><img src="docs/zrzuty/okno-02-skrzynka-pracy.png" alt="Skrzynka pracy" width="400"></a><br><sub>Skrzynka pracy zbiera terminy i sprawy do decyzji, a przy każdej pozycji prowadzi do ekranu, na którym ją załatwisz.</sub></td>
+<td width="50%" valign="top"><a href="docs/zrzuty/okno-03-faktury-sprzedazy.png"><img src="docs/zrzuty/okno-03-faktury-sprzedazy.png" alt="Faktury sprzedaży w oknie" width="400"></a><br><sub>Faktury sprzedaży z numerem KSeF, statusem wysyłki i stanem zaksięgowania.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="docs/zrzuty/okno-04-kreator-faktury.png"><img src="docs/zrzuty/okno-04-kreator-faktury.png" alt="Kreator faktury" width="400"></a><br><sub>Kreator faktury w oknie: pozycje z ilością, jednostką, ceną netto, stawką VAT i znacznikiem załącznika 15.</sub></td>
+<td width="50%" valign="top"><a href="docs/zrzuty/okno-05-potwierdzenie-wysylki-ksef.png"><img src="docs/zrzuty/okno-05-potwierdzenie-wysylki-ksef.png" alt="Potwierdzenie wysyłki do KSeF" width="400"></a><br><sub>Przed wysyłką do KSeF program pokazuje kontrahenta, kwotę brutto i środowisko, bo wysłanej faktury nie da się wycofać.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="docs/zrzuty/okno-06-faktury-zakupu.png"><img src="docs/zrzuty/okno-06-faktury-zakupu.png" alt="Faktury zakupu" width="400"></a><br><sub>Faktury zakupu z numerami KSeF: pobiera je przycisk „Pobierz z KSeF”, a do KPiR przenosi „Zaksięguj do KPIR”.</sub></td>
+<td width="50%" valign="top"><a href="docs/zrzuty/okno-07-podatki.png"><img src="docs/zrzuty/okno-07-podatki.png" alt="Podatki" width="400"></a><br><sub>Zaliczka na PIT liniowy narastająco: przychód, koszty, składka zdrowotna i kwota do zapłaty z opisem, skąd się wzięła.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="docs/zrzuty/okno-08-vat-i-jpk.png"><img src="docs/zrzuty/okno-08-vat-i-jpk.png" alt="VAT i JPK w oknie" width="400"></a><br><sub>Rejestry VAT sprzedaży i zakupu za miesiąc z sumami pól JPK_V7M oraz pliki JPK_V7M, JPK_PKPiR i JPK_ST.</sub></td>
+<td width="50%" valign="top"><a href="docs/zrzuty/okno-09-srodki-trwale.png"><img src="docs/zrzuty/okno-09-srodki-trwale.png" alt="Środki trwałe" width="400"></a><br><sub>Ewidencja środków trwałych z KŚT, metodą i stawką amortyzacji oraz odpisem miesięcznym.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="docs/zrzuty/okno-10-plan-kont-spolki.png"><img src="docs/zrzuty/okno-10-plan-kont-spolki.png" alt="Plan kont spółki" width="400"></a><br><sub>Spółka z o.o.: plan kont z rodzajem konta i stroną salda.</sub></td>
+<td width="50%" valign="top"><a href="docs/zrzuty/okno-11-dziennik-spolki.png"><img src="docs/zrzuty/okno-11-dziennik-spolki.png" alt="Dziennik spółki" width="400"></a><br><sub>Spółka z o.o.: dziennik z dekretami z kolejnych miesięcy roku obrotowego.</sub></td>
+</tr>
+</table>
+
+### Strona w przeglądarce
+
+<table>
+<tr>
+<td width="50%" valign="top"><a href="docs/zrzuty/strona-01-logowanie.png"><img src="docs/zrzuty/strona-01-logowanie.png" alt="Logowanie" width="400"></a><br><sub>Logowanie: hasło, a po nim drugi składnik (klucz dostępu albo kod z aplikacji).</sub></td>
+<td width="50%" valign="top"><a href="docs/zrzuty/strona-02-pulpit.png"><img src="docs/zrzuty/strona-02-pulpit.png" alt="Pulpit strony" width="400"></a><br><sub>Pulpit: przychód i koszty miesiąca, najbliższy termin, blokady i siedem kroków miesiąca.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="docs/zrzuty/strona-03-faktury-sprzedazy.png"><img src="docs/zrzuty/strona-03-faktury-sprzedazy.png" alt="Faktury sprzedaży na stronie" width="400"></a><br><sub>Faktury sprzedaży z podziałem na miesiące, statusem w KSeF i stanem ksiąg.</sub></td>
+<td width="50%" valign="top"><a href="docs/zrzuty/strona-04-wystawienie-faktury.png"><img src="docs/zrzuty/strona-04-wystawienie-faktury.png" alt="Wystawienie faktury" width="400"></a><br><sub>Wystawienie faktury: nabywca, sprawdzenie NIP na białej liście VAT, daty i status VAT sprzedawcy.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="docs/zrzuty/strona-04b-wystawienie-faktury-pozycje.png"><img src="docs/zrzuty/strona-04b-wystawienie-faktury-pozycje.png" alt="Pozycje faktury" width="400"></a><br><sub>Pozycje faktury ze stawką VAT i znacznikiem załącznika 15; wysyłka do KSeF następuje dopiero po podsumowaniu.</sub></td>
+<td width="50%" valign="top"><a href="docs/zrzuty/strona-05-vat-i-jpk.png"><img src="docs/zrzuty/strona-05-vat-i-jpk.png" alt="VAT i JPK na stronie" width="400"></a><br><sub>VAT i JPK za wybrany miesiąc: rejestry sprzedaży i zakupu z kwotami według pól JPK_V7M.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="docs/zrzuty/strona-06-kpir.png"><img src="docs/zrzuty/strona-06-kpir.png" alt="KPiR" width="400"></a><br><sub>KPiR za rok: zapisy z przychodem i kosztami narastająco oraz eksport do CSV.</sub></td>
+<td width="50%" valign="top"><a href="docs/zrzuty/strona-07-ustawienia-firmy.png"><img src="docs/zrzuty/strona-07-ustawienia-firmy.png" alt="Ustawienia firmy" width="400"></a><br><sub>Ustawienia firmy: dane rejestrowe z <code>config.toml</code>; strona przygotowuje tekst zmiany, a plik zmienia użytkownik.</sub></td>
+</tr>
+</table>
+
+### Okno z księgą na serwerze
+
+<details>
+<summary>Pięć zrzutów: kopia księgi z serwera, potwierdzenie wysyłki, praca bez połączenia</summary>
+<br>
+
+<table>
+<tr>
+<td width="50%" valign="top"><a href="docs/zrzuty/okno-zdalne-01-pulpit-z-kopia-z-serwera.png"><img src="docs/zrzuty/okno-zdalne-01-pulpit-z-kopia-z-serwera.png" alt="Pulpit okna z kopią z serwera" width="400"></a><br><sub>Okno czyta kopię księgi pobraną z serwera. Pigułka pod paskiem środowiska pokazuje, z kiedy jest kopia, a przycisk „Odśwież kopię” pobiera nową.</sub></td>
+<td width="50%" valign="top"><a href="docs/zrzuty/okno-zdalne-02-potwierdzenie-wysylki-jpk.png"><img src="docs/zrzuty/okno-zdalne-02-potwierdzenie-wysylki-jpk.png" alt="Potwierdzenie wysyłki JPK_V7M" width="400"></a><br><sub>Wysyłkę do urzędu serwer wykonuje dopiero po potwierdzeniu w oknie: dialog pokazuje okres, kwoty i środowisko.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="docs/zrzuty/okno-zdalne-03-bez-polaczenia-tylko-do-odczytu.png"><img src="docs/zrzuty/okno-zdalne-03-bez-polaczenia-tylko-do-odczytu.png" alt="Okno bez połączenia, tylko do odczytu" width="400"></a><br><sub>Bez połączenia z serwerem okno wstaje z ostatniej zapisanej kopii i pracuje tylko do odczytu.</sub></td>
+<td width="50%" valign="top"><a href="docs/zrzuty/okno-zdalne-04-pierwsze-uruchomienie.png"><img src="docs/zrzuty/okno-zdalne-04-pierwsze-uruchomienie.png" alt="Pierwsze uruchomienie" width="400"></a><br><sub>Pierwsze uruchomienie po instalacji: wskazanie istniejącego configu albo założenie nowego podmiotu.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="docs/zrzuty/okno-zdalne-05-nie-wiadomo-czy-dotarlo.png"><img src="docs/zrzuty/okno-zdalne-05-nie-wiadomo-czy-dotarlo.png" alt="Kreator faktury: nie wiadomo, czy dotarło" width="400"></a><br><sub>Gdy polecenie poszło do serwera, a odpowiedź nie wróciła, kreator faktury nie ponawia go sam: blokuje ponowne wystawienie i pyta serwer o stan polecenia.</sub></td>
+<td width="50%"></td>
+</tr>
+</table>
+
+</details>
 
 ## Instalacja
 
@@ -242,13 +240,16 @@ Katalogi `src/tests/golden/` i `src/tests/golden_pole/` zawierają wzorce porów
 src/eliczydlo/   pakiet programu (core, uslugi, klienci, gui, web, worker, moduły domenowe)
 src/tests/        testy i wzorce
 src/scripts/      narzędzia deweloperskie
-docs/             instrukcje instalacji i zrzuty ekranu do README
+docs/             instrukcje instalacji, logo i zrzuty ekranu (README i strona)
+strona/           strona eliczydlo.pl: jedna statyczna karta, publikowana na GitHub Pages
 deploy/           pliki wdrożenia na serwer Linux
 src/packaging/    instalator Windows (PyInstaller, Inno Setup)
 config.toml       przykładowa konfiguracja
 ```
 
 Opisy poszczególnych modułów są w plikach `README.md` w katalogach pakietu.
+
+Strona eliczydlo.pl leży w `strona/` i nie ma własnych zrzutów: workflow `strona.yml` przy publikacji dokłada `docs/zrzuty/` jako `zrzuty/`, a `.github/sprawdz_strone.py` sprawdza ją przed publikacją (podgląd lokalny: skopiuj `strona/` i `docs/zrzuty/` jako `zrzuty/` do jednego katalogu i uruchom w nim `python3 -m http.server`).
 
 Zrzuty w `docs/zrzuty/` odtwarzają skrypty, które same zakładają fikcyjną firmę w katalogu tymczasowym: `src/scripts/zrzuty_strony.py` (strona, bezgłowe Chromium, pliki `strona-*`) oraz `src/scripts/zrzuty_gui.py` i `src/scripts/zrzuty_gui_spolka.py` (okno, wszystkie ekrany do katalogów roboczych, z których wybrane kadry trafiają tu jako `okno-*`), a `src/scripts/zrzuty_gui_zdalne.py` okno z księgą na serwerze (serwerem jest udawane łącze testów, kadry `okno-zdalne-*`). Skrypty okna uruchamia się z `QT_QPA_PLATFORM=offscreen`; poza Windows Qt rysuje wtedy krój zastępczy zamiast Segoe UI.
 
