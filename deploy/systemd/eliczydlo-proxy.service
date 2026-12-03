@@ -43,7 +43,8 @@ BindReadOnlyPaths=/etc/resolv.conf /etc/hosts /etc/ssl /etc/ca-certificates -/et
 BindReadOnlyPaths=/etc/eliczydlo/proxy-domeny.txt
 # Internet tak, sieci prywatne, link-local i loopback hosta nie (obrona w głąb; kod proxy sprawdza to samo po
 # rozwiązaniu DNS). Loopback nie jest proxy potrzebny: klienci przychodzą przez gniazdo unix.
-# DNS: zewnętrzne serwery serwera z /etc/resolv.conf, nie stub na 127.0.0.53.
+# DNS: serwery z /etc/resolv.conf. Gdy to lokalny resolver systemd-resolved (Ubuntu), instaluj.sh dokłada
+# drop-in 10-dns-lokalny.conf, który z loopbacku wpuszcza wyłącznie jego adres.
 IPAddressDeny=10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 100.64.0.0/10 fc00::/7 fe80::/10
 IPAddressDeny=127.0.0.0/8 ::1/128
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

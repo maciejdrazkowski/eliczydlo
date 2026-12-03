@@ -1,9 +1,10 @@
-# Config podmiotu 1122003017 (JDG) na serwerze — WZÓR bez sekretów.
+# Wzór config.toml podmiotu (JDG) na serwerze, bez sekretów. Dane firmy są fikcyjne (NIP 1122003017).
 #
-# deploy/instaluj.sh tego pliku NIE instaluje: /var/lib/eliczydlo/config.toml należy do bazy
-# demonstracyjnej z fikcyjnym NIP-em. Ten wzór kopiuje się raz, w dniu przeniesienia, jako
-# /var/lib/eliczydlo/config.toml (eliczydlo:eliczydlo 0660); potem config na serwerze żyje sam
-# (`eliczydlo ustawienia firma` zapisuje do niego). Różnice wobec wzoru: `diff`.
+# deploy/instaluj.sh tego pliku NIE instaluje jako configu: kopiuje się go raz jako
+# /var/lib/eliczydlo/config.toml (eliczydlo:eliczydlo 0660), wpisuje domenę strony i dane swojej firmy
+# (docs/INSTALACJA-SERWERA.md); potem config na serwerze żyje sam. Różnice wobec wzoru: `diff`.
+# NIP z tego wzoru jest też NIP-em w nazwach wzorców jednostek podmiotu w deploy/systemd: instaluj.sh
+# zakłada z nich timery pod NIP-em z /var/lib/eliczydlo/config.toml.
 #
 # Ścieżki są względne wobec katalogu tego pliku (/var/lib/eliczydlo, `core.config.wczytaj`). Nie jest to kopia
 # config.toml laptopa: inne ścieżki, inne źródło sekretów i harmonogramu, migracja tylko przez
@@ -12,9 +13,9 @@
 # z wyjątkiem 6 pól oznaczonych niżej `DO UZUPEŁNIENIA`: firma.adres, podatnik.data_urodzenia, podatnik.email,
 # podatnik.adres_zamieszkania, jpk.kwota_przychodu_2024 i jpk.kod_urzedu_skarbowego. Te zostają puste, bo plik
 # wdrożeniowy w repo nie nosi tych danych; uzupełnia się je na serwerze, w configu powstałym z tego wzoru
-# (README.md). Zgodność z laptopem pole po polu oraz pusty stan i znacznik przy tych 6 polach
+# (docs/INSTALACJA-SERWERA.md). Zgodność z laptopem pole po polu oraz pusty stan i znacznik przy tych 6 polach
 # pilnuje src/tests/test_deploy.py, więc zmiana w jednym pliku czerwieni test do czasu zmiany w drugim.
-# core.config odmawia, dopóki pustych pól nie uzupełnisz.
+# Polecenie, które potrzebuje pustego pola, odmawia (core.config), dopóki go nie uzupełnisz.
 
 [firma]
 nazwa = "kowalski.example Jan Kowalski"
@@ -90,9 +91,10 @@ rp_id = "eliczydlo.kowalski.example"
 origin = "https://eliczydlo.kowalski.example"
 
 [ksef]
-# serwer pracuje na "prod" (prawdziwa firma); timer
-# eliczydlo-ksef-pull-<NIP> pobiera ze środowiska domyślnego.
-srodowisko_domyslne = "prod"
+# Domyślnie "test": KSeF w środowisku "prod" przyjmuje faktury nieodwołalnie. Przejście na "prod" jest świadome:
+# `eliczydlo ustawienia srodowisko-ksef --na prod --potwierdzam-srodowisko` (wpis w dzienniku), potem zmiana
+# tej wartości i restart strony oraz workera. Timer eliczydlo-ksef-pull-<NIP> pobiera ze środowiska domyślnego.
+srodowisko_domyslne = "test"
 
 [ksef.srodowiska.test]
 base_url = "https://api-test.ksef.mf.gov.pl/api/v2"
@@ -101,13 +103,13 @@ base_url = "https://api-test.ksef.mf.gov.pl/api/v2"
 base_url = "https://api.ksef.mf.gov.pl/api/v2"
 
 [backup]
-# Zrzuty lokalne poza gitem i poza 20_BIEZACE. rclone z /usr/local/bin, config przez RCLONE_CONFIG
-# (kopia robocza w prywatnym /tmp unitu, oryginał /etc/eliczydlo/rclone.conf — README.md).
+# Zrzuty lokalne poza gitem i poza 20_BIEZACE. rclone z pakietu systemu (/usr/bin), config przez RCLONE_CONFIG
+# (kopia robocza w prywatnym /tmp unitu, oryginał /etc/eliczydlo/rclone.conf, docs/INSTALACJA-SERWERA.md).
 zrzuty_katalog_lokalny = "dane/backup"
-rclone_exe = "/usr/local/bin/rclone"
-# UZUPEŁNIA WŁAŚCICIEL: remote crypt w /etc/eliczydlo/rclone.conf nałożony na
-# gdrive:Firma/Eliczydlo-backup z tym samym hasłem crypt co laptop. Nazwa jak na laptopie;
-# dopóki remote'u nie ma, `backup` odmawia wysyłki.
+rclone_exe = "/usr/bin/rclone"
+# Remote typu crypt w /etc/eliczydlo/rclone.conf, nałożony na dowolny cel rclone (np. Google Drive); ta sama
+# nazwa i to samo hasło crypt co w programie na komputerze, jeśli kopie mają być wspólne.
+# Dopóki remote'u nie ma, `backup` odmawia wysyłki.
 rclone_remote_crypt = "gdrive-crypt"
 
 [[backup.cele]]

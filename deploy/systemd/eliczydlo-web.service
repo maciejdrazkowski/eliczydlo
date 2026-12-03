@@ -2,8 +2,8 @@
 #
 # unit jest instalowany BEZ `enable` i BEZ startu. Moduł `eliczydlo.web` jest fabryką aplikacji
 # (fabryka `eliczydlo.web.aplikacja:utworz_aplikacje` bez argumentów, config z ELICZYDLO_CONFIG);
-# Włączenie po zainstalowaniu pozostałych jednostek
-# (`systemctl enable --now eliczydlo-proxy eliczydlo-worker eliczydlo-web`).
+# Włączenie po założeniu configu i bazy podmiotu (docs/INSTALACJA-SERWERA.md): `systemctl enable --now
+# eliczydlo-proxy.socket eliczydlo-proxy-most.socket eliczydlo-worker.service eliczydlo-web.service`.
 #
 # TYLKO ten unit deklaruje RuntimeDirectory=eliczydlo-sock: zatrzymanie jednostki z RuntimeDirectory
 # usuwa katalog, a z nim web.sock, więc żaden inny unit, timer ani wrapper go nie deklaruje.

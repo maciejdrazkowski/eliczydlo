@@ -19,7 +19,8 @@ umask 022
 
 CI=/var/lib/eliczydlo-ci
 UV="$(command -v uv || true)"
-PY=/usr/local/bin/python3.14
+#: Ten sam interpreter co produkcja: wybiera go deploy/instaluj.sh (systemowy python3.14 albo z uv).
+PY="$(readlink -f /usr/local/lib/eliczydlo/venv/bin/python || true)"
 
 blad() {
 	echo "bramka_serwer.sh: BŁĄD: $*" >&2
@@ -29,6 +30,7 @@ info() { echo "bramka_serwer.sh: $*"; }
 
 [ "$(id -u)" -eq 0 ] || blad "uruchom jako root (systemd-run)"
 [ -n "$UV" ] || blad "brak uv w PATH (instalacja: https://docs.astral.sh/uv/)"
+[ -x "$PY" ] || blad "brak interpretera venv produkcji (najpierw deploy/instaluj.sh)"
 [ $# -eq 3 ] || { sed -n '2,7p' "$0"; exit 2; }
 bundle="$1"
 sha="$2"
