@@ -80,6 +80,7 @@ from eliczydlo.gui.dialogi_jpk import PotwierdzenieWysylkiJPKDialog
 from eliczydlo.gui.powloka import naglowek_ekranu, zastosuj_wyglad_tabeli
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.jpk.dane import DaneOkresuJPK
 from eliczydlo.jpk.pkpir import WynikGeneracjiPKPIR
 from eliczydlo.jpk.st import WynikGeneracjiST
@@ -485,7 +486,7 @@ class EkranVatJpk(QWidget):
         self._kontekst.wyslij(
             self._watek,
             _POL_WYSLIJ,
-            polecenia.wyslij_jpk_v7m,
+            potwierdzone_w_dialogu(self._watek, polecenia.wyslij_jpk_v7m),
             okres,
             opis=f"Wysyłka JPK_V7M za okres {okres} do bramki Ministerstwa Finansów",
             srodowisko=srodowisko,

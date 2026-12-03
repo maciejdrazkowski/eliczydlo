@@ -15,10 +15,12 @@ podstawia się za `WatekBazy` w istniejących testach okna (zmienna środowiska
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import hashlib
 import json
 import sqlite3
+import shutil
 import tempfile
 import uuid
 from collections.abc import Callable, Mapping
@@ -35,12 +37,16 @@ from eliczydlo.gui.watek_zdalny import Potwierdzone, WatekZdalny
 from eliczydlo.klienci import polecenia, sesja, zdalne
 from eliczydlo.klienci import zdalne_kodek as kodek
 from eliczydlo.klienci.polecenia import PodmiotRejestru
+from eliczydlo.klienci.korzenie_plikow import dozwolone_korzenie
 from eliczydlo.klienci.wykonawca_zdalny import (
     KOD_BRAK_POTWIERDZENIA,
     KOD_KOPIA_NIEAKTUALNA,
+    OdmowaWykonawcyError,
+    _wewnatrz_korzeni,
+    _zwiaz_argumenty,
     znacznik_swiezosci,
 )
-from eliczydlo.klienci.zdalny_klient import OdmowaSerweraError, PolaczenieZdalneError
+from eliczydlo.klienci.zdalny_klient import OdmowaSerweraError, PolaczenieZdalneError, WynikNierozstrzygniety
 from eliczydlo.uslugi import rejestr_podmiotow as uslugi_rejestr_podmiotow
 
 
@@ -106,6 +112,19 @@ class UdawaneLacze:
         self.rozlaczone = False
         self.wywolania: list[tuple[str, str, tuple[Any, ...], dict[str, Any], bool]] = []
         self.pobrania_kopii = 0
+        #: Klient HTTP testu (atrapa KSeF, bramki, białej listy), którego serwer
+        #: testowy używa za klienta z poświadczeniami serwera; ustawiany przez
+        #: `WatekZdalnyTestowy` na czas jednego wywołania.
+        self.klient_http: Any = None
+        #: Ścieżki serwera pobrane operacją `plik`, w kolejności.
+        self.pobrania_plikow: list[str] = []
+        #: `"wykonane"` albo `"niewykonane"`: kolejny zapis kończy się jak zerwane łącze po wysłaniu
+        #: (`WynikNierozstrzygniety`), a serwer zapis wykonał albo nie. Zużywa się po jednym zapisie.
+        self.nierozstrzygnij: str | None = None
+        self.wykonane_polecenia: set[str] = set()
+        self.zapytania_o_stan: list[str] = []
+        #: Gdy ustawione, `stan` odpowiada tym (np. `"w_toku"`) zamiast wynikiem z `wykonane_polecenia`.
+        self.stan_wymuszony: str | None = None
         self.przed_zapisem: Callable[[], None] | None = None
         self._lista_z_rejestru = lista_z_rejestru
         self._podmioty = podmioty or (PodmiotRejestru(cfg.firma_nip, str(cfg.dane_surowe.get("firma", {}).get("nazwa", ""))),)
@@ -153,9 +172,19 @@ class UdawaneLacze:
         if rodzaj == "odczyt_lokalny":
             raise zdalne.AdapterPozaListamiError(f"Adapter „{nazwa}” okno liczy lokalnie.")
         self._wymagaj_sieci()
+        # Argumenty przechodzą przez kodek jak przez prawdziwe łącze: coś, czego
+        # kodek nie przeniesie (np. plik z laptopa), kończy się błędem tu.
+        argumenty, nazwane = (
+            kodek.z_json(kodek.do_json({"argumenty": list(argumenty), "nazwane": dict(nazwane or {})}))[klucz]
+            for klucz in ("argumenty", "nazwane")
+        )
         argumenty = tuple(argumenty)
-        nazwane = dict(nazwane or {})
         self.wywolania.append((podmiot, nazwa, argumenty, nazwane, potwierdzenie))
+        command_id = command_id or str(uuid.uuid4())
+        nierozstrzygnij = self.nierozstrzygnij if rodzaj == "zapis" else None
+        self.nierozstrzygnij = None if rodzaj == "zapis" else self.nierozstrzygnij
+        if nierozstrzygnij == "niewykonane":
+            raise WynikNierozstrzygniety("Zerwane łącze po wysłaniu zapisu.", command_id=command_id, podmiot=podmiot, nazwa=nazwa)
         conn = self._otworz_serwer()
         try:
             if rodzaj == "zapis":
@@ -167,17 +196,64 @@ class UdawaneLacze:
                     raise OdmowaSerweraError(KOD_BRAK_POTWIERDZENIA, "Zapis wymaga potwierdzenia.")
             kontekst = Kontekst(
                 entity_id=self.cfg.firma_nip,
-                command_id=command_id or str(uuid.uuid4()),
+                command_id=command_id,
                 source="gui",
                 reason=powod,
             )
+            adapter = getattr(polecenia, nazwa)
             try:
-                wynik = getattr(polecenia, nazwa)(self.cfg, conn, *argumenty, kontekst=kontekst, **nazwane)
+                # Te same reguły argumentów co wykonawca na serwerze: ścieżka z
+                # laptopa w argumencie to odmowa, plik serwera musi leżeć w
+                # katalogach danych podmiotu.
+                with contextlib.ExitStack() as zasoby:
+                    try:
+                        sygnatura, wiazanie = _zwiaz_argumenty(
+                            nazwa, adapter, zdalne.ZAPISY.get(nazwa), self.cfg, list(argumenty), nazwane, zasoby
+                        )
+                    except OdmowaWykonawcyError as odmowa:
+                        raise OdmowaSerweraError(odmowa.kod, str(odmowa)) from None
+                    if "conn" in sygnatura.parameters:
+                        wiazanie.arguments["conn"] = conn
+                    wywolanie = dict(wiazanie.kwargs)
+                    if "kontekst" in sygnatura.parameters:
+                        wywolanie["kontekst"] = kontekst
+                    opis_zapisu = zdalne.ZAPISY.get(nazwa)
+                    for parametr in opis_zapisu.dokladane_na_serwerze if opis_zapisu is not None else ():
+                        if parametr in sygnatura.parameters:
+                            wywolanie[parametr] = self.klient_http
+                    wynik = adapter(*wiazanie.args, **wywolanie)
+            except OdmowaSerweraError:
+                raise
             except Exception as blad:
                 raise kodek.odkoduj_wyjatek(kodek.zakoduj_wyjatek(blad)) from None
         finally:
             conn.close()
+        if rodzaj == "zapis":
+            self.wykonane_polecenia.add(command_id)
+        if nierozstrzygnij == "wykonane":
+            raise WynikNierozstrzygniety("Zerwane łącze po wysłaniu zapisu.", command_id=command_id, podmiot=podmiot, nazwa=nazwa)
         return kodek.z_json(kodek.do_json({"wynik": wynik}))["wynik"]
+
+    def stan(self, podmiot: str, command_id: str) -> dict[str, Any]:
+        """Stan polecenia jak `KlientZdalny.stan`."""
+        self._wymagaj_sieci()
+        self.zapytania_o_stan.append(command_id)
+        if self.stan_wymuszony is not None:
+            return {"stan": self.stan_wymuszony, "wpisy": []}
+        return {"stan": "zakonczone" if command_id in self.wykonane_polecenia else "brak", "wpisy": []}
+
+    def pobierz_plik(self, podmiot: str, sciezka_serwera: str, katalog: Path) -> Path:
+        """Operacja `plik`: bajty pliku z katalogów danych podmiotu do `katalog`."""
+        self._wymagaj_sieci()
+        try:
+            plik = _wewnatrz_korzeni(Path(sciezka_serwera), dozwolone_korzenie(self.cfg))
+        except OdmowaWykonawcyError as odmowa:
+            raise OdmowaSerweraError(odmowa.kod, str(odmowa)) from None
+        self.pobrania_plikow.append(sciezka_serwera)
+        katalog.mkdir(parents=True, exist_ok=True)
+        cel = katalog / plik.name
+        shutil.copyfile(plik, cel)
+        return cel
 
     def pobierz_kopie(self, podmiot: str, *, check_same_thread: bool = True) -> sesja.KopiaDoOdczytu:
         self._wymagaj_sieci()
@@ -218,50 +294,6 @@ class UdawaneLacze:
                 naglowek=naglowek,
                 check_same_thread=check_same_thread,
             )
-
-
-#: Istniejące testy ekranów, których zapis okno zdalne na razie odmawia
-#: komunikatem „nic nie zostało wysłane”: argument plikowy z laptopa,
-#: zapis z `WYMAGAJA_POTWIERDZENIA` bez owinięcia `potwierdzone(...)` przez ekran
-#: albo `wystaw_fakture` z argumentem `Callable`. Test jest oczekiwanym
-#: niepowodzeniem (xfail, strict): gdy ekran dostanie obsługę i test przejdzie,
-#: strict zgłosi błąd i wpis trzeba usunąć.
-TESTY_CZEKAJACE_NA_ZAPISY_ZDALNE: dict[str, str] = {
-    "test_gui_edeklaracje.py::test_dokument_w_toku_wlacza_sprawdzenie_statusu_ktore_odbiera_upo": "zdalnie: plik z laptopa",
-    "test_gui_edeklaracje.py::test_odrzucenie_pokazuje_kod_i_opis": "zdalnie: plik z laptopa",
-    "test_gui_edeklaracje.py::test_plik_zmieniony_po_wygenerowaniu_blokuje_wysylke_z_przycisku_przy_pliku_xml": "zdalnie: plik z laptopa",
-    "test_gui_edeklaracje.py::test_przycisk_przy_pliku_xml_otwiera_ten_sam_dialog_z_plikiem_i_wysyla_tak_samo": "zdalnie: plik z laptopa",
-    "test_gui_edeklaracje.py::test_wysylka_z_okna_pokazuje_upo_testowe_i_nie_jest_zlozeniem": "zdalnie: plik z laptopa",
-    "test_gui_rozliczenie_roczne.py::test_dodanie_zalacznika_mutuje_baze_i_odswieza_ekran": "zdalnie: plik z laptopa",
-    "test_gui_rozliczenie_roczne.py::test_duplikat_zalacznika_jest_komunikatem_a_nie_awaria": "zdalnie: plik z laptopa",
-    "test_gui_ksef_rozstrzyganie.py::test_zapisz_recznie_zapisuje_stan_i_odswieza_liste": "zdalnie: potwierdzenie",
-    "test_gui_rozliczenie_roczne.py::test_potwierdzone_zamkniecie_roku_mutuje_i_odswieza": "zdalnie: potwierdzenie",
-    "test_gui_vat_jpk.py::test_generowanie_jpk_v7m_i_wysylka_z_potwierdzeniem": "zdalnie: potwierdzenie",
-    "test_gui_vat_jpk.py::test_wysylka_bez_odpowiedzi_bramki_pokazuje_stan_nierozstrzygniety_i_blokuje_ponowna_probe": "zdalnie: potwierdzenie",
-    "test_gui_wysylki_miesiaca.py::test_blad_domenowy_przy_wysylce_pokazuje_dialog_i_odswieza": "zdalnie: potwierdzenie",
-    "test_gui_wysylki_miesiaca.py::test_blad_polaczenia_przy_wysylce_pokazuje_zdanie_nie_dialog": "zdalnie: potwierdzenie",
-    "test_gui_wysylki_miesiaca.py::test_wyslij_woloa_adapter_z_poprawnymi_argumentami": "zdalnie: potwierdzenie",
-    "test_gui_zamkniecia.py::test_remanent_koncowy_spis_pusty_z_ekranu_daje_poprawny_dochod_roczny_po_zamknieciu": "zdalnie: potwierdzenie",
-    "test_gui_zamkniecia.py::test_remanent_koncowy_z_pozycji_ekranu_daje_poprawny_dochod_roczny_po_zamknieciu": "zdalnie: potwierdzenie",
-    "test_gui_zamkniecia.py::test_zamkniecie_miesiaca_mutuje_i_odswieza": "zdalnie: potwierdzenie",
-    "test_gui_zamkniecia.py::test_zamkniecie_roku_mutuje": "zdalnie: potwierdzenie",
-    "test_gui_faktury_sprzedaz.py::test_pelne_wystawienie_z_mockiem_ksef_przez_kreator": "zdalnie: faktura",
-    "test_gui_faktury_sprzedaz.py::test_stop_9a_pokazuje_modal_i_ponowienie_z_potwierdzeniem_zapisuje_dziennik[watek_gotowy0]": "zdalnie: faktura",
-    "test_gui_faktury_sprzedaz.py::test_wystawienie_z_kontrahentem_na_biala_liscie_bez_ostrzezenia": "zdalnie: faktura",
-    "test_gui_faktury_sprzedaz.py::test_wystawienie_z_kontrahentem_poza_biala_lista_pokazuje_ostrzezenie_a_faktura_powstaje": "zdalnie: faktura",
-    "test_gui_faktury_sprzedaz.py::test_wysylka_bez_lacza_nie_twierdzi_ze_faktura_nie_poszla": "zdalnie: faktura",
-    "test_gui_faktury_sprzedaz.py::test_wysylka_bez_lacza_zostawia_probe_otwarta_w_bazie": "zdalnie: faktura",
-}
-
-
-def oznacz_testy_czekajace_na_zapisy_zdalne(items: list[Any]) -> None:
-    """Nadaje `xfail(strict)` testom z `TESTY_CZEKAJACE_NA_ZAPISY_ZDALNE`, imiennie."""
-    import pytest
-
-    for item in items:
-        powod = TESTY_CZEKAJACE_NA_ZAPISY_ZDALNE.get(f"{item.path.name}::{item.name}")
-        if powod is not None:
-            item.add_marker(pytest.mark.xfail(reason=powod, strict=True))
 
 
 def _nazwij_atrape_adaptera(polecenie: Any) -> bool:
@@ -360,6 +392,21 @@ class WatekZdalnyTestowy(WatekZdalny):
         if self._obserwator is not None:
             self._obserwator.close()
             self._obserwator = None
+
+    def _wykonaj_na_serwerze(self, wywolanie: Any, zadanie: Any, *, wersja_kopii: str | None) -> Any:
+        """Klient HTTP, który test wstrzyknął ekranowi, jest klientem serwera
+        testowego (prawdziwy serwer ma własnego); okno go nie wysyła."""
+        opis = zdalne.ZAPISY.get(wywolanie.nazwa)
+        nazwane = dict(wywolanie.kwargs)
+        klient = None
+        for parametr in opis.dokladane_na_serwerze if opis is not None else ():
+            wartosc = nazwane.pop(parametr, None)
+            klient = klient if wartosc is None else wartosc
+        self.lacze.klient_http = klient
+        try:
+            return super()._wykonaj_na_serwerze(replace(wywolanie, kwargs=nazwane), zadanie, wersja_kopii=wersja_kopii)
+        finally:
+            self.lacze.klient_http = None
 
     def _wykonaj_zadanie(self, zadanie: Any, kontekst: Kontekst) -> Any:
         """Zapis testu prosto do bazy (z pominięciem wątku, jak robią istniejące

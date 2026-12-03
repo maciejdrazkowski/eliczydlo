@@ -92,6 +92,7 @@ from eliczydlo.gui.powloka import (
 )
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.gui.watek_zdalny import PlikZLaptopa
 from eliczydlo.podatki.pit36l_roczny import DaneRoczneP36L
 from eliczydlo.podatki.stawki import czy_dostepne
 from eliczydlo.uslugi.edeklaracje import WynikWyslania
@@ -656,8 +657,8 @@ class EkranPodatki(QWidget):
         self._etykieta_edeklaracje = QLabel(NIE_JEST_ZLOZENIEM)
         self._etykieta_edeklaracje.setWordWrap(True)
         self._etykieta_edeklaracje.setObjectName("podatki_edeklaracje_wynik")
-        self._edeklaracje_w_toku: tuple[str, Path, str] | None = None
-        self._edeklaracje_plik: tuple[Path, str] | None = None
+        self._edeklaracje_w_toku: tuple[str, Path | PlikZLaptopa, str] | None = None
+        self._edeklaracje_plik: tuple[Path | PlikZLaptopa, str] | None = None
         pasek_edeklaracji = QHBoxLayout()
         pasek_edeklaracji.addWidget(self._przycisk_edeklaracje_wyslij)
         pasek_edeklaracji.addWidget(self._przycisk_edeklaracje_status)
@@ -1046,16 +1047,21 @@ class EkranPodatki(QWidget):
         sciezka, okres = dialog.sciezka_xml(), dialog.okres()
         if sciezka != plik_startowy:
             sha256 = None
+        # Zdalnie plik startowy (z panelu XML) leży na serwerze, a każdy inny
+        # wskazany w dialogu leży na laptopie i na serwer idzie jako bajty.
+        plik: Path | PlikZLaptopa = (
+            PlikZLaptopa(sciezka, rok) if self._watek.tryb_zdalny and sciezka != plik_startowy else sciezka
+        )
         self._wlacz_wysylke_edeklaracji(False)
         self._przycisk_edeklaracje_status.setEnabled(False)
         self._edeklaracje_w_toku = None
-        self._edeklaracje_plik = (sciezka, okres)
+        self._edeklaracje_plik = (plik, okres)
         self._etykieta_edeklaracje.setText(f"Wysyłanie {sciezka.name} do bramki testowej…\n{NIE_JEST_ZLOZENIEM}")
         self._kontekst.wyslij(
             self._watek,
             _POL_EDEKLARACJE_WYSLIJ,
             polecenia.wyslij_zeznanie_testowo_edeklaracje,
-            sciezka,
+            plik,
             kwota_przychodu=dialog.kwota_przychodu(),
             okres=okres,
             sha256=sha256,
@@ -1076,7 +1082,11 @@ class EkranPodatki(QWidget):
             ref_id,
             sciezka,
             okres=okres,
-            opis=f"okno: status zeznania {sciezka.name} w bramce testowej e-Deklaracji",
+            opis=(
+                "okno: status zeznania "
+                f"{(sciezka.sciezka if isinstance(sciezka, PlikZLaptopa) else sciezka).name} "
+                "w bramce testowej e-Deklaracji"
+            ),
         )
 
     def _pokaz_wynik_edeklaracji(self, wynik: WynikWyslania) -> None:

@@ -36,6 +36,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.pliki_zdalne import PrzyciskPlikuSerwera
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi.zus import PlikDraKedu
 
@@ -115,12 +116,16 @@ class PanelDraKedu(QGroupBox):
         uklad_odnotowania.addWidget(self._przycisk_odnotuj)
         uklad_odnotowania.addStretch()
 
+        self._otworz_plik = PrzyciskPlikuSerwera(watek, self, nazwa_rodzaju="plik DRA KEDU")
+        self._otworz_plik.setObjectName("dra_kedu_otworz_plik")
+
         uklad = QVBoxLayout(self)
         uklad.addLayout(uklad_akcji)
         uklad.addWidget(self._komunikat)
         uklad.addWidget(self._zdanie_importu)
         uklad.addWidget(self._sciezka)
         uklad.addWidget(self._sha256)
+        uklad.addWidget(self._otworz_plik)
         uklad.addWidget(self._wydruk)
         uklad.addWidget(self._pasek_odnotowania)
         uklad.addWidget(self._wynik_odnotowania)
@@ -150,11 +155,14 @@ class PanelDraKedu(QGroupBox):
         self._wydruk.setVisible(widoczny)
         self._pasek_odnotowania.setVisible(widoczny)
         self._przycisk_odnotuj.setEnabled(widoczny and self.ostatni_plik is not None)
+        if not widoczny:
+            self._otworz_plik.ustaw_plik(None)
 
     def _zapisz_plik(self) -> None:
         okres = self._pole_okres.text().strip()
         self._przycisk.setEnabled(False)
         self.ostatni_plik = None
+        self._otworz_plik.ustaw_plik(None)
         self._przycisk_odnotuj.setEnabled(False)
         self._wynik_odnotowania.clear()
         self._kontekst.wyslij(
@@ -194,6 +202,7 @@ class PanelDraKedu(QGroupBox):
             "Plik zapisany i zwalidowany schematem XSD KEDU 5.7. Sprawdź wydruk kontrolny poniżej."
         )
         self._sciezka.setText(f"Plik: {wynik.sciezka}")
+        self._otworz_plik.ustaw_plik(wynik.sciezka)
         self._sha256.setText(f"SHA-256: {wynik.sha256}")
         self._wydruk.setPlainText(polecenia.wydruk_kontrolny_dra_kedu(wynik))
         self._pokaz_wynik(True)

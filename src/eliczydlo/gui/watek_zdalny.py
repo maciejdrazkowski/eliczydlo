@@ -34,6 +34,8 @@ Wyjątki łącza nie są tu tłumaczone: ekran dostaje `PolaczenieZdalneError`
 from __future__ import annotations
 
 import functools
+import hashlib
+import inspect
 import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
@@ -62,10 +64,13 @@ __all__ = [
     "BladStartuZdalnegoError",
     "BrakPotwierdzeniaError",
     "NieobslugiwaneWOknieZdalnymError",
+    "PlikZLaptopa",
+    "PlikZLaptopaError",
     "Potwierdzone",
     "TrybTylkoDoOdczytuError",
     "WatekZdalny",
     "potwierdzone",
+    "potwierdzone_w_dialogu",
     "utworz_watek",
 ]
 
@@ -99,6 +104,29 @@ class NieobslugiwaneWOknieZdalnymError(RuntimeError):
     zostało wysłane."""
 
 
+class PlikZLaptopaError(RuntimeError):
+    """Plik wskazany w oknie nie dał się wczytać z dysku laptopa. Nic nie
+    zostało wysłane."""
+
+
+@dataclass(frozen=True)
+class PlikZLaptopa:
+    """Plik z dysku laptopa (wybrany w oknie dialogu), przekazany jako
+    argument plikowy zapisu z `zdalne.ZAPISY`.
+
+    Do łącza nigdy nie idzie ścieżka laptopa: wątek zdalny wczytuje plik i
+    wysyła jego bajty (`BAJTY_PRZEZ_ZAPIS`: najpierw zapis pliku na serwerze,
+    potem właściwy zapis ze ścieżką serwera; `BAJTY_ZASTEPUJA_WYWOLANIE`:
+    zapis z bajtami zamiast adaptera ze ścieżką). `rok` to rok dokumentu
+    (katalog roku na serwerze). Zwykła `Path` w argumencie plikowym znaczy
+    ścieżkę serwera (np. z wyniku wcześniejszego zapisu). Ekran tworzy
+    `PlikZLaptopa` tylko w trybie zdalnym; wątek lokalny wymaga zwykłej
+    ścieżki."""
+
+    sciezka: Path
+    rok: int
+
+
 class Potwierdzone:
     """Polecenie zlecone po jawnym potwierdzeniu użytkownika.
 
@@ -121,6 +149,15 @@ def potwierdzone(polecenie: Polecenie) -> Potwierdzone:
     return Potwierdzone(polecenie)
 
 
+def potwierdzone_w_dialogu(watek: WatekBazy, polecenie: Polecenie) -> Polecenie:
+    """Polecenie z `zdalne.WYMAGAJA_POTWIERDZENIA`, zlecane po tym, jak
+    użytkownik kliknął potwierdzenie w dialogu ekranu. Wątek zdalny dostaje je
+    owinięte w `potwierdzone(...)` (inaczej odmawia przed połączeniem); wątek
+    lokalny dostaje polecenie bez zmian, bo jego potwierdzeniem jest sam
+    dialog."""
+    return potwierdzone(polecenie) if watek.tryb_zdalny else polecenie
+
+
 class _Lacze(Protocol):
     """Część `KlientZdalny`, której używa wątek (podmieniana w testach)."""
 
@@ -140,6 +177,10 @@ class _Lacze(Protocol):
     def podmioty(self) -> Any: ...
 
     def pobierz_kopie(self, podmiot: str, *, check_same_thread: bool = True) -> sesja.KopiaDoOdczytu: ...
+
+    def pobierz_plik(self, podmiot: str, sciezka_serwera: str, katalog: Path) -> Path: ...
+
+    def stan(self, podmiot: str, command_id: str) -> dict[str, Any]: ...
 
 
 @dataclass(frozen=True)
@@ -186,9 +227,46 @@ def _rozpakuj(polecenie: Polecenie, args: tuple[Any, ...], kwargs: dict[str, Any
     return _Wywolanie(polecenie, nazwa, args, kwargs, jest_potwierdzone)
 
 
+def _bez_argumentow_serwera(wywolanie: _Wywolanie) -> dict[str, Any]:
+    """Argumenty nazwane bez tych, które dokłada serwer (klient HTTP z
+    poświadczeniami i proxy serwera, `OpisZapisu.dokladane_na_serwerze`).
+    Ekrany przekazują je tak samo jak w trybie lokalnym (`None` w programie,
+    klient atrapy w testach), ale przez łącze nie przechodzą: wartość inna niż
+    `None` to klient okna, którego serwer nie użyje, więc odmowa przed
+    połączeniem."""
+    opis = zdalne.ZAPISY.get(wywolanie.nazwa)
+    nazwane = dict(wywolanie.kwargs)
+    for parametr in opis.dokladane_na_serwerze if opis is not None else ():
+        if nazwane.pop(parametr, None) is not None:
+            raise NieobslugiwaneWOknieZdalnymError(
+                f"Zapis „{wywolanie.nazwa}” dostał klienta HTTP okna w argumencie „{parametr}”, a ten "
+                "argument dokłada serwer. Nic nie zostało wysłane."
+            )
+    return nazwane
+
+
 @dataclass(frozen=True)
 class _OdswiezKopie:
     """Zlecenie wewnętrzne w kolejce wątku: pobierz kopię od nowa."""
+
+
+@dataclass(frozen=True)
+class _PobierzPlik:
+    """Zlecenie wewnętrzne w kolejce wątku: pobierz plik serwera do katalogu
+    podręcznego okna. `token` wraca w sygnale z wynikiem."""
+
+    token: object
+    sciezka: str
+    swiezo: bool
+
+
+@dataclass(frozen=True)
+class _SprawdzStanPolecenia:
+    """Zlecenie wewnętrzne w kolejce wątku: zapytaj serwer o stan polecenia
+    (po `WynikNierozstrzygniety`). `token` wraca w sygnale z wynikiem."""
+
+    token: object
+    command_id: str
 
 
 def _powod(opis: str, id_zadania: object) -> str:
@@ -214,6 +292,17 @@ class WatekZdalny(WatekBazy):
     #: nieaktualna”; ekrany pokazują dane z nowej kopii dopiero po odczycie od
     #: nowa.
     kopia_odswiezona = Signal()
+    #: (token, `Path`) — plik serwera leży w katalogu podręcznym okna.
+    plik_pobrany = Signal(object, object)
+    #: (token, wyjątek) — pobranie pliku się nie udało (nic nie zmieniono).
+    plik_blad = Signal(object, object)
+    #: (token, {"stan": "brak" | "w_toku" | "zakonczone", "wpisy": [...]}) —
+    #: odpowiedź serwera na pytanie o stan polecenia.
+    stan_polecenia = Signal(object, object)
+    #: (token, wyjątek) — nie udało się zapytać o stan polecenia.
+    stan_polecenia_blad = Signal(object, object)
+
+    tryb_zdalny = True
 
     def __init__(
         self,
@@ -257,6 +346,30 @@ class WatekZdalny(WatekBazy):
     def odswiez_kopie(self) -> None:
         """Wołane z wątku UI: wkłada do kolejki pobranie kopii od nowa."""
         self._kolejka.put(_OdswiezKopie())
+
+    def pobierz_plik(self, token: object, sciezka_serwera: str | Path, *, swiezo: bool = False) -> None:
+        """Wołane z wątku UI: wkłada do kolejki pobranie pliku serwera
+        (z katalogów danych podmiotu) do katalogu podręcznego okna. Wynik
+        wraca sygnałem `plik_pobrany(token, Path)` albo `plik_blad(token,
+        wyjątek)`. Plik już pobrany pod tą ścieżką serwera jest brany z
+        katalogu podręcznego (drugie otwarcie nie łączy się z serwerem),
+        chyba że `swiezo`: plik, który serwer właśnie wygenerował pod starą
+        nazwą (eksport), trzeba pobrać od nowa."""
+        self._kolejka.put(_PobierzPlik(token, str(sciezka_serwera), swiezo))
+
+    def sprawdz_stan_polecenia(self, token: object, command_id: str) -> None:
+        """Wołane z wątku UI po `WynikNierozstrzygniety`: wkłada do kolejki
+        pytanie serwera o stan polecenia o tym `command_id`. Wynik wraca
+        sygnałem `stan_polecenia` albo `stan_polecenia_blad`. To odczyt:
+        niczego nie wysyła ponownie."""
+        self._kolejka.put(_SprawdzStanPolecenia(token, command_id))
+
+    def katalog_podreczny_pliku(self, sciezka_serwera: str | Path) -> Path:
+        """Katalog podręczny jednego pliku serwera: osobny dla każdej ścieżki
+        serwera, żeby dwa pliki o tej samej nazwie z różnych katalogów nie
+        nadpisały się."""
+        klucz = hashlib.sha256(str(sciezka_serwera).encode("utf-8")).hexdigest()[:16]
+        return sesja.ustawienia_zdalne(self._cfg).katalog_kopii / "_pobrane" / self._podmiot / klucz
 
     # --- start i kopia ------------------------------------------------------
 
@@ -352,11 +465,43 @@ class WatekZdalny(WatekBazy):
 
     # --- zlecenia -----------------------------------------------------------
 
-    def _obsluz(self, zadanie: _Zadanie | _OdswiezKopie) -> None:
+    def _obsluz(self, zadanie: _Zadanie | _OdswiezKopie | _PobierzPlik | _SprawdzStanPolecenia) -> None:
         if isinstance(zadanie, _OdswiezKopie):
             self._odswiez_na_zadanie()
             return
+        if isinstance(zadanie, _SprawdzStanPolecenia):
+            self._sprawdz_stan_na_zadanie(zadanie)
+            return
+        if isinstance(zadanie, _PobierzPlik):
+            self._pobierz_plik_na_zadanie(zadanie)
+            return
         super()._obsluz(zadanie)
+
+    def _sprawdz_stan_na_zadanie(self, zadanie: _SprawdzStanPolecenia) -> None:
+        assert self._lacze is not None
+        try:
+            odpowiedz = self._lacze.stan(self._podmiot, zadanie.command_id)
+        except Exception as blad:  # noqa: BLE001 — porażka zapytania wraca do ekranu, wątek żyje dalej
+            self.stan_polecenia_blad.emit(zadanie.token, blad)
+        else:
+            self.stan_polecenia.emit(zadanie.token, odpowiedz)
+
+    def _pobierz_plik_na_zadanie(self, zadanie: _PobierzPlik) -> None:
+        try:
+            plik = self._pobierz_do_podrecznego(zadanie.sciezka, swiezo=zadanie.swiezo)
+        except Exception as blad:  # noqa: BLE001 — porażka pobrania wraca do ekranu, wątek żyje dalej
+            self.plik_blad.emit(zadanie.token, blad)
+        else:
+            self.plik_pobrany.emit(zadanie.token, plik)
+
+    def _pobierz_do_podrecznego(self, sciezka_serwera: str, *, swiezo: bool) -> Path:
+        assert self._lacze is not None
+        katalog = self.katalog_podreczny_pliku(sciezka_serwera)
+        if not swiezo and katalog.is_dir():
+            zapisane = [plik for plik in katalog.iterdir() if plik.is_file()]
+            if len(zapisane) == 1:
+                return zapisane[0]
+        return self._lacze.pobierz_plik(self._podmiot, sciezka_serwera, katalog)
 
     def _odswiez_na_zadanie(self) -> None:
         self._ustaw_stan(replace(self._stan_kopii, odswiezanie=True))
@@ -403,12 +548,13 @@ class WatekZdalny(WatekBazy):
         self, wywolanie: _Wywolanie, zadanie: _Zadanie, *, wersja_kopii: str | None
     ) -> Any:
         assert self._lacze is not None
+        nazwane = _bez_argumentow_serwera(wywolanie)
         try:
             return self._lacze.wykonaj(
                 self._podmiot,
                 wywolanie.nazwa,
                 wywolanie.args,
-                wywolanie.kwargs,
+                nazwane,
                 powod=_powod(zadanie.opis, zadanie.id),
                 wersja_kopii=wersja_kopii,
                 potwierdzenie=wywolanie.potwierdzone and wywolanie.nazwa in zdalne.WYMAGAJA_POTWIERDZENIA,
@@ -427,12 +573,6 @@ class WatekZdalny(WatekBazy):
             raise
 
     def _zapisz(self, wywolanie: _Wywolanie, zadanie: _Zadanie) -> Any:
-        opis = zdalne.ZAPISY[wywolanie.nazwa]
-        if any(plik.rodzaj in (zdalne.BAJTY_ZASTEPUJA_WYWOLANIE, zdalne.BAJTY_PRZEZ_ZAPIS) for plik in opis.pliki):
-            raise NieobslugiwaneWOknieZdalnymError(
-                f"Zapis „{wywolanie.nazwa}” przyjmuje plik z laptopa, a okno zdalne nie przesyła jeszcze "
-                "plików na serwer. Nic nie zostało wysłane."
-            )
         if wywolanie.nazwa in zdalne.WYMAGAJA_POTWIERDZENIA and not wywolanie.potwierdzone:
             raise BrakPotwierdzeniaError(
                 f"Zapis „{wywolanie.nazwa}” ma skutek nieodwracalny albo wychodzący poza księgę i wymaga "
@@ -443,6 +583,7 @@ class WatekZdalny(WatekBazy):
                 "Okno nie ma połączenia z serwerem i pracuje tylko do odczytu na zapisanej kopii. Nic nie "
                 "zostało wysłane.\nCO ZROBIĆ: przywróć połączenie i użyj „Odśwież kopię”."
             )
+        wywolanie = self._wgraj_pliki_z_laptopa(wywolanie, zadanie)
         kopia = self._kopia_lub_blad()
         znacznik = kopia.metadane.znacznik_swiezosci
         try:
@@ -453,6 +594,68 @@ class WatekZdalny(WatekBazy):
             raise
         self._odswiez_po_zapisie()
         return wynik
+
+    def _wgraj_pliki_z_laptopa(self, wywolanie: _Wywolanie, zadanie: _Zadanie) -> _Wywolanie:
+        """Zamienia `PlikZLaptopa` w argumentach plikowych zapisu na to, co
+        przejdzie przez łącze (patrz `PlikZLaptopa`). Argument plikowy, który
+        wymaga bajtów, a dostał zwykłą ścieżkę, to odmowa przed
+        połączeniem: ścieżka laptopa nie ma jak dojść do serwera, a ścieżkę
+        serwera wolno podać tylko tam, gdzie wykonawca przyjmuje ścieżkę
+        serwera."""
+        opis = zdalne.ZAPISY[wywolanie.nazwa]
+        wiazanie = inspect.signature(wywolanie.funkcja).bind_partial(None, None, *wywolanie.args, **wywolanie.kwargs)
+        for plik in opis.pliki:
+            wartosc = wiazanie.arguments.get(plik.parametr)
+            if plik.rodzaj == zdalne.BAJTY_ZASTEPUJA_WYWOLANIE:
+                if not isinstance(wartosc, PlikZLaptopa):
+                    raise NieobslugiwaneWOknieZdalnymError(
+                        f"Zapis „{wywolanie.nazwa}” przyjmuje plik z laptopa, a dostał zwykłą ścieżkę. Plik z "
+                        "laptopa trzeba przekazać jako PlikZLaptopa (bajty idą na serwer). Nic nie zostało wysłane."
+                    )
+                inne = set(wiazanie.arguments) - {"cfg", "conn", plik.parametr}
+                if inne:
+                    raise NieobslugiwaneWOknieZdalnymError(
+                        f"Zapis „{wywolanie.nazwa}” z plikiem z laptopa nie przenosi argumentów {sorted(inne)}. "
+                        "Nic nie zostało wysłane."
+                    )
+                assert plik.zastepca is not None
+                bajty = self._wczytaj_plik_laptopa(wartosc.sciezka)
+                return _Wywolanie(
+                    getattr(polecenia, plik.zastepca),
+                    plik.zastepca,
+                    (wartosc.rok, wartosc.sciezka.name, bajty),
+                    {},
+                    wywolanie.potwierdzone,
+                )
+            if plik.rodzaj == zdalne.BAJTY_PRZEZ_ZAPIS and isinstance(wartosc, PlikZLaptopa):
+                assert plik.zastepca is not None
+                bajty = self._wczytaj_plik_laptopa(wartosc.sciezka)
+                wgranie = _Wywolanie(
+                    getattr(polecenia, plik.zastepca),
+                    plik.zastepca,
+                    (wartosc.rok, wartosc.sciezka.name, bajty),
+                    {},
+                    False,
+                )
+                wiazanie.arguments[plik.parametr] = self._zapisz(wgranie, zadanie)
+        argumenty = wiazanie.args[2:]
+        nazwane = dict(wiazanie.kwargs)
+        for wartosc in (*argumenty, *nazwane.values()):
+            if isinstance(wartosc, PlikZLaptopa):
+                raise NieobslugiwaneWOknieZdalnymError(
+                    f"Zapis „{wywolanie.nazwa}” dostał plik z laptopa w argumencie, który nie jest plikowy. "
+                    "Nic nie zostało wysłane."
+                )
+        return replace(wywolanie, args=argumenty, kwargs=nazwane)
+
+    @staticmethod
+    def _wczytaj_plik_laptopa(sciezka: Path) -> bytes:
+        try:
+            return sciezka.read_bytes()
+        except OSError as blad:
+            raise PlikZLaptopaError(
+                f"Nie udało się wczytać pliku {sciezka.name} z dysku laptopa: {blad}. Nic nie zostało wysłane."
+            ) from blad
 
     def _odswiez_po_zapisie(self) -> None:
         """Nowa kopia PRZED oddaniem wyniku ekranowi. Porażka odświeżenia nie

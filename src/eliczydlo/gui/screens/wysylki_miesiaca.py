@@ -70,6 +70,7 @@ from eliczydlo.gui.powloka import (
 )
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.jpk.dane import DaneOkresuJPK
 from eliczydlo.uslugi.rozliczenie import PozycjaWysylki, Problem, StanRozliczenia, WysylkiMiesiaca
 from eliczydlo.uslugi.zlozenia import KANALY, STATUSY, Zlozenie
@@ -734,7 +735,7 @@ class EkranWysylkiMiesiaca(QWidget):
         self._kontekst.wyslij(
             self._watek,
             _POL_WYSLIJ,
-            polecenia.wyslij_jpk_v7m,
+            potwierdzone_w_dialogu(self._watek, polecenia.wyslij_jpk_v7m),
             okres,
             opis=f"Wysyłka JPK_V7M za okres {okres} do bramki Ministerstwa Finansów",
             srodowisko=srodowisko,

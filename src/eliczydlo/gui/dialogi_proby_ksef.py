@@ -102,6 +102,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia, powloka
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.uslugi.ksef import WynikRozstrzygnieciaProby
 
 _POL_LISTA = "proby_ksef_lista"
@@ -395,7 +396,7 @@ class PrzerwaneWysylkiDialog(QDialog):
         self._kontekst.wyslij(
             self._watek,
             _POL_ZAPISZ_RECZNIE,
-            polecenia.rozstrzygnij_probe_ksef_recznie,
+            potwierdzone_w_dialogu(self._watek, polecenia.rozstrzygnij_probe_ksef_recznie),
             proba["proba_id"],
             opis=f"Ręczne rozstrzygnięcie przerwanej wysyłki faktury {proba['numer']}",
             doszla=formularz.doszla(),

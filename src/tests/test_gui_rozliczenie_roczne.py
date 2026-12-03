@@ -73,7 +73,7 @@ def _cfg(tmp_path) -> Konfiguracja:
             "firma": {"nazwa": "Testowa Firma", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
             "podatnik": {"imie": "Jan", "nazwisko": "Testowy"},
             "dzialalnosc": {"data_rozpoczecia": date(ROK, 1, 1)},
-            "sciezki": {"eksport": "eksport", "baza_danych": "test.db"},
+            "sciezki": {"eksport": "eksport", "biezace": "biezace", "baza_danych": "test.db"},
             "ksef": {"srodowisko_domyslne": "test"},
             "podatki": {},
             "jpk": {},
@@ -580,7 +580,7 @@ def test_dodanie_zalacznika_mutuje_baze_i_odswieza_ekran(
         )
 
         plik = tmp_path / "nowy-zalacznik.pdf"
-        plik.write_bytes(b"nowy zalacznik")
+        plik.write_bytes(b"%PDF-1.4 nowy zalacznik")
         # `QFileDialog` nie jest łapany przez `zapadka_okien_bledu`
         # (conftest łata wyłącznie `QMessageBox`) — bez tego podstawienia
         # bieg bezekranowy stanąłby na prawdziwym oknie wyboru pliku.
@@ -599,8 +599,13 @@ def test_dodanie_zalacznika_mutuje_baze_i_odswieza_ekran(
         qtbot.waitUntil(lambda: _liczba_dokumentow(sciezka_bazy) == 1, timeout=5000)
         qtbot.waitUntil(lambda: len(wywolania_danych) == 2, timeout=5000)
 
+        # Odświeżenie jest zlecone (adapter wywołany), ale odpowiedź może jeszcze
+        # nie dojść do ekranu.
+        qtbot.waitUntil(
+            lambda: ekran._pusty_zalaczniki.text() == "Nie dodano żadnego załącznika rocznego.",
+            timeout=5000,
+        )
         assert ekran._tabela_zalacznikow.rowCount() == 0
-        assert ekran._pusty_zalaczniki.text() == "Nie dodano żadnego załącznika rocznego."
     finally:
         watek.zatrzymaj()
         watek.wait()
@@ -620,7 +625,7 @@ def test_duplikat_zalacznika_jest_komunikatem_a_nie_awaria(
 
     def _przygotuj(conn: sqlite3.Connection) -> None:
         _rok_z_wpisami_bez_domkniecia(conn)
-        plik.write_bytes(b"te same bajty")
+        plik.write_bytes(b"%PDF-1.4 te same bajty")
         uslugi_dokumenty.zarejestruj_plik(
             conn, plik, rodzaj="inny", kontekst=kontekst_testowy()
         )

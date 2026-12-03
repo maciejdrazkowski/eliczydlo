@@ -123,6 +123,12 @@ class WatekBazy(QThread):
         #: w testach, które stawiają sam wątek.
         self._powloka: KontekstPowloki | None = None
 
+    #: Okno pracuje na kopii ksiąg z serwera (`WatekZdalny`); ekrany z
+    #: plikami i potwierdzeniami zachowują się wtedy inaczej niż na lokalnej
+    #: bazie (plik z laptopa idzie na serwer jako bajty, plik serwera jest
+    #: pobierany przed otwarciem, wysyłki wymagają jawnego potwierdzenia).
+    tryb_zdalny = False
+
     @property
     def cfg_okna(self) -> Konfiguracja:
         """Config, na którym okno liczy odczyty i buduje ekrany. Wątek na

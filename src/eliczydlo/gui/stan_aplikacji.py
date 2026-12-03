@@ -49,8 +49,14 @@ class StanAplikacji:
         srodowisko_domyslne: str,
         *,
         entity_id: str | None = None,
+        srodowisko_tylko_w_sesji: bool = False,
     ) -> None:
+        """`srodowisko_tylko_w_sesji` (okno zdalne, A.3.7): środowisko KSeF
+        startuje z `srodowisko_domyslne` (config serwera), żyje do końca
+        pracy okna i nie czyta ani nie zapisuje QSettings laptopa — stary
+        wybór z laptopa nie przesłania configu serwera."""
         self._ustawienia = QSettings(_ORGANIZACJA, _APLIKACJA)
+        self._srodowisko_sesji: str | None = srodowisko_domyslne if srodowisko_tylko_w_sesji else None
         self._rok_domyslny = rok_domyslny
         self._srodowisko_domyslne = srodowisko_domyslne
         self._entity_id = entity_id
@@ -114,6 +120,8 @@ class StanAplikacji:
 
     @property
     def ksef_srodowisko(self) -> str:
+        if self._srodowisko_sesji is not None:
+            return self._srodowisko_sesji
         wartosc = self._ustawienia.value(
             self._klucz(_KLUCZ_SRODOWISKO), self._srodowisko_domyslne
         )
@@ -123,4 +131,7 @@ class StanAplikacji:
     def ksef_srodowisko(self, srodowisko: str) -> None:
         if srodowisko not in SRODOWISKA:
             raise ValueError(f"Nieznane środowisko KSeF: {srodowisko!r} — dozwolone: {SRODOWISKA}")
+        if self._srodowisko_sesji is not None:
+            self._srodowisko_sesji = srodowisko
+            return
         self._ustawienia.setValue(self._klucz(_KLUCZ_SRODOWISKO), srodowisko)

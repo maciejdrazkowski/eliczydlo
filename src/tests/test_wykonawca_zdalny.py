@@ -641,6 +641,27 @@ def test_sciezka_serwera_w_zrzutach_przechodzi_do_adaptera(repo: Path, monkeypat
     assert widziane == [zrzut.resolve()]
 
 
+def test_sama_nazwa_zrzutu_jest_dopelniana_katalogiem_zrzutow_serwera(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    zrzuty = repo / "dane" / "backup"
+    zrzuty.mkdir(parents=True)
+    zrzut = zrzuty / "eliczydlo-1122003017-20261202T100000Z.db"
+    zrzut.write_bytes(b"x")
+    widziane: list[Path] = []
+
+    def atrapa(cfg, conn, zrzut, *, kontekst):  # noqa: ANN001
+        widziane.append(zrzut)
+        return ("ok",)
+
+    monkeypatch.setattr(polecenia, "wyslij_kopie_do_celow", atrapa)
+    _, naglowek = _wykonaj(repo, "wyslij_kopie_do_celow", argumenty=(Path(zrzut.name),))
+    assert naglowek["ok"] is True, naglowek
+    assert widziane == [zrzut.resolve()]
+    for odmowiona in (Path(".."), Path("podkatalog") / zrzut.name, Path("nie-ma.db")):
+        _, naglowek = _wykonaj(repo, "wyslij_kopie_do_celow", argumenty=(odmowiona,))
+        assert naglowek["ok"] is False, odmowiona
+    assert widziane == [zrzut.resolve()]
+
+
 def test_katalog_probny_wybiera_serwer_a_okno_go_nie_przesyla(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     katalogi: list[Path] = []
 

@@ -38,6 +38,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.pliki_zdalne import PrzyciskPlikuSerwera
 from eliczydlo.gui.watek_bazy import WatekBazy
 
 if TYPE_CHECKING:
@@ -108,12 +109,16 @@ class PanelXmlPit36l(QGroupBox):
         self._zdanie_wysylka.setObjectName("pit36l_xml_wysylka_wlasciciela")
         self._zdanie_wysylka.setWordWrap(True)
 
+        self._otworz_plik = PrzyciskPlikuSerwera(watek, self, nazwa_rodzaju="plik XML PIT-36L")
+        self._otworz_plik.setObjectName("pit36l_xml_otworz_plik")
+
         uklad = QVBoxLayout(self)
         uklad.addLayout(self._uklad_akcji)
         uklad.addWidget(self._komunikat)
         uklad.addWidget(self._zdanie_wysylka)
         uklad.addWidget(self._sciezka)
         uklad.addWidget(self._sha256)
+        uklad.addWidget(self._otworz_plik)
         uklad.addWidget(self._wydruk)
         self._pokaz_wynik(False)
 
@@ -143,12 +148,15 @@ class PanelXmlPit36l(QGroupBox):
         self._sciezka.setVisible(widoczny)
         self._sha256.setVisible(widoczny)
         self._wydruk.setVisible(widoczny)
+        if not widoczny:
+            self._otworz_plik.ustaw_plik(None)
 
     def _zapisz_plik(self) -> None:
         rok = self._selektor_rok.value()
         self._przycisk.setEnabled(False)
         # Zapis może zastąpić albo unieważnić poprzedni plik: do wyniku nie wysyłamy starego.
         self.ostatni_plik = None
+        self._otworz_plik.ustaw_plik(None)
         self.plik_uniewazniony.emit()
         self._kontekst.wyslij(
             self._watek,
@@ -169,6 +177,7 @@ class PanelXmlPit36l(QGroupBox):
             "Plik zapisany i zwalidowany schematem XSD. Sprawdź wydruk kontrolny poniżej."
         )
         self._sciezka.setText(f"Plik: {wynik.sciezka}")
+        self._otworz_plik.ustaw_plik(wynik.sciezka)
         self._sha256.setText(f"SHA-256: {wynik.sha256}")
         self._wydruk.setPlainText(polecenia.wydruk_kontrolny_xml_pit36l(wynik))
         self._pokaz_wynik(True)

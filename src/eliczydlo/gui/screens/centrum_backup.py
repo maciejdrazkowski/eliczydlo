@@ -80,6 +80,16 @@ _SKUTKI_TEST_ODTWORZENIA = (
     "księga.\n\nKatalog odtworzenia: {katalog}"
 )
 
+#: To samo zdanie w oknie zdalnym: katalog odtworzenia wybiera serwer (tak samo
+#: jak wiersz poleceń), więc okno nie ma jego ścieżki do pokazania.
+_SKUTKI_TEST_ODTWORZENIA_ZDALNIE = (
+    "Test odtworzenia zrobi NOWY zrzut bazy na serwerze i odtworzy go na "
+    "czystym, PUSTYM katalogu tymczasowym serwera. Backup, którego nikt "
+    "nigdy nie odtworzył, nie jest backupem — to jedyny sposób sprawdzić, że "
+    "kopia da się realnie otworzyć jako księga.\n\nKatalog odtworzenia "
+    "wybiera serwer."
+)
+
 #: Treść bannera dla „Wyślij do chmury" — `{plik}` podstawiane w
 #: `_wyslij_do_chmury`.
 _SKUTKI_WYSYLKA = (
@@ -583,6 +593,7 @@ class EkranCentrumBackup(QWidget):
         return self._cfg.katalog_glowny / "dane" / "probne-odtworzenie" / znacznik
 
     def _testuj_odtworzenie(self) -> None:
+        zdalnie = self._watek.tryb_zdalny
         katalog = self._katalog_probny()
         # TAK — kontrakt, „Akcje": użytkownik musiał zobaczyć katalog
         # docelowy przed potwierdzeniem. Jedyna droga do czerwonego
@@ -592,11 +603,24 @@ class EkranCentrumBackup(QWidget):
         if not potwierdz_nieodwracalne(
             self,
             "Potwierdź test odtworzenia kopii",
-            skutki=_SKUTKI_TEST_ODTWORZENIA.format(katalog=katalog),
+            skutki=(
+                _SKUTKI_TEST_ODTWORZENIA_ZDALNIE
+                if zdalnie
+                else _SKUTKI_TEST_ODTWORZENIA.format(katalog=katalog)
+            ),
             napis_potwierdzenia="Testuj odtworzenie",
         ):
             return
         self._ustaw_zajety(True)
+        if zdalnie:
+            # Katalog próby wybiera serwer; ścieżka laptopa nie idzie do łącza.
+            self._kontekst.wyslij(
+                self._watek,
+                _POL_ODTWORZENIE,
+                polecenia.testuj_odtworzenie_kopii,
+                opis="Test odtworzenia kopii bazy na katalogu próbnym serwera.",
+            )
+            return
         self._kontekst.wyslij(
             self._watek,
             _POL_ODTWORZENIE,
@@ -613,6 +637,10 @@ class EkranCentrumBackup(QWidget):
         # chmury" wymaga `_stan_biezacy is not None`, czyli `[backup]`
         # istniało przy ostatnim udanym odczycie) nie jest powodem, żeby
         # to zostawić — ta kategoria zdań już się w tym repo myliła.
+        if self._watek.tryb_zdalny:
+            # Zrzut leży w katalogu zrzutów serwera, którego okno nie zna:
+            # sama nazwa pliku, katalog dokłada wykonawca na serwerze.
+            return Path(wiersz.nazwa_pliku)
         podkatalog = katalog_zrzutow_lokalny(self._cfg)
         return self._cfg.katalog_glowny / podkatalog / wiersz.nazwa_pliku
 

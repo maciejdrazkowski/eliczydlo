@@ -80,6 +80,7 @@ from eliczydlo.gui.powloka import (
 )
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.klienci.formularze_remanentu import (
     BrakPozycjiSpisuError,
     NiezgodnoscZArkuszemError,
@@ -1151,7 +1152,7 @@ class EkranZamkniecia(QWidget):
         self._kontekst.wyslij(
             self._watek,
             _POL_ZAMKNIJ_MIESIAC,
-            polecenia.zamknij_miesiac,
+            potwierdzone_w_dialogu(self._watek, polecenia.zamknij_miesiac),
             stan.okres,
             opis=f"Zamknięcie miesiąca {stan.okres}.",
         )
@@ -1171,7 +1172,7 @@ class EkranZamkniecia(QWidget):
         self._kontekst.wyslij(
             self._watek,
             _POL_ZAMKNIJ_MIESIAC,
-            polecenia.zamknij_miesiac,
+            potwierdzone_w_dialogu(self._watek, polecenia.zamknij_miesiac),
             stan.okres,
             mimo_ostrzezen=True,
             uzasadnienie=uzasadnienie,
@@ -1189,7 +1190,7 @@ class EkranZamkniecia(QWidget):
         self._kontekst.wyslij(
             self._watek,
             _POL_ZAMKNIJ_ROK,
-            polecenia.zamknij_rok,
+            potwierdzone_w_dialogu(self._watek, polecenia.zamknij_rok),
             gotowosc.rok,
             opis=f"Zamknięcie roku {gotowosc.rok}.",
         )

@@ -210,7 +210,9 @@ def _korzen_zrzutow(cfg: Konfiguracja) -> Path:
 
 
 #: Argumenty plikowe, które mogą wskazywać poza `dozwolone_korzenie`:
-#: zrzut kopii zapasowej leży w katalogu zrzutów, nie w eksporcie.
+#: zrzut kopii zapasowej leży w katalogu zrzutów, nie w eksporcie. Okno nie
+#: zna tego katalogu, więc może podać samą nazwę pliku zrzutu (z odczytu
+#: `pobierz_stan_kopii`); katalog dokłada wykonawca.
 _KORZENIE_ARGUMENTU: Final = {("wyslij_kopie_do_celow", "zrzut"): _korzen_zrzutow}
 
 
@@ -647,6 +649,9 @@ def _zwiaz_argumenty(
             raise OdmowaWykonawcyError(KOD_ARGUMENTY, f"Argument „{parametr}” musi być ścieżką pliku serwera.")
         fabryka = _KORZENIE_ARGUMENTU.get((nazwa, parametr))
         korzenie = (fabryka(cfg),) if fabryka is not None else dozwolone_korzenie(cfg)
+        if fabryka is not None and len(wartosc.parts) == 1 and wartosc.name not in ("", ".", ".."):
+            # Okno nie zna katalogu zrzutów serwera: podaje samą nazwę pliku.
+            wartosc = korzenie[0] / wartosc.name
         wiazanie.arguments[parametr] = _wewnatrz_korzeni(wartosc, korzenie)
     reszta = {k: v for k, v in wiazanie.arguments.items() if k not in pliki and k not in _ZAREZERWOWANE}
     if _zawiera_sciezke(reszta):

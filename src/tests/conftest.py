@@ -49,10 +49,6 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     Windows są POMIJANE z jawnym powodem, a nie cicho odznaczane: licznik
     „skipped” w raporcie serwera ma pokazać, ile dowodu zostało na
     laptopie."""
-    if PYSIDE6_DOSTEPNY and os.environ.get("ELICZYDLO_TEST_WATEK") == "zdalny":
-        from tests.udawane_lacze_zdalne import oznacz_testy_czekajace_na_zapisy_zdalne
-
-        oznacz_testy_czekajace_na_zapisy_zdalne(items)
     if sys.platform == "win32":
         return
     powod = pytest.mark.skip(
