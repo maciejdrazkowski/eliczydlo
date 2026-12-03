@@ -342,11 +342,8 @@ class RachunekKontrahenta:
 @dataclass(frozen=True)
 class WierszKontrahenta:
     """Jeden wiersz zbiorczego przeglądu kontrahentów — ekran
-    Kontrahenci (kontrakt nie ma dla tego ekranu
-    osobnej sekcji szczegółowej; ten typ jest „dosypaniem podłogi" pod
-    już istniejący ekran, punkt 3 audytu: „nie ma funkcji
-    zbiorczej listującej wszystkich kontrahentów z ich rachunkami i
-    stanem weryfikacji").
+    Kontrahenci: wszyscy kontrahenci z ich rachunkami i stanem
+    weryfikacji na białej liście VAT.
 
     `rachunki` bywa PUSTA. To NIE znaczy „rachunki poza wykazem" ani
     „zero rachunków" — znaczy „program nigdy nie sprawdził ŻADNEGO
@@ -365,8 +362,7 @@ class WierszKontrahenta:
 
 def wiersze_kontrahentow(conn: sqlite3.Connection) -> tuple[WierszKontrahenta, ...]:
     """Zbiorczy przegląd kontrahentów z ich rachunkami i stanem
-    weryfikacji na białej liście VAT — brakująca trzecia funkcja z
-    audytu zadania (`historia_weryfikacji_rachunku` daje historię
+    weryfikacji na białej liście VAT (`historia_weryfikacji_rachunku` daje historię
     JEDNEJ pary nip+rachunek; ta funkcja daje wszystkich kontrahentów
     naraz, z najświeższym stanem KAŻDEGO ich rachunku).
 

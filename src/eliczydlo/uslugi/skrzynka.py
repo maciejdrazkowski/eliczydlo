@@ -2,12 +2,10 @@
 
 ## Kolejka WYJĄTKÓW, nie kolejka zadań
 
-Zawężenie jest wiążące i jest najważniejszą decyzją tego pliku.
-Kontrakt ekranu
-mówi to samo: *„dla jednej osoby bez pracowników kolejka zadań
-zespołu jest ceremonią, ale kolejka WYJĄTKÓW WYMAGAJĄCYCH DECYZJI ma
-sens"*, a zawężenie „ma być utrwalone w kontrakcie ekranu, żeby nie
-wróciło szersze przy budowie". Utrwalenie jest tutaj, w kodzie: pozycja
+Zawężenie jest wiążące i jest najważniejszą decyzją tego pliku. Dla
+jednej osoby bez pracowników kolejka zadań zespołu jest ceremonią, ale
+kolejka WYJĄTKÓW WYMAGAJĄCYCH DECYZJI ma sens. Reguła jest tutaj, w
+kodzie: pozycja
 wchodzi do skrzynki wtedy i tylko wtedy, gdy program CZEGOŚ NIE WIE albo
 CZEGOŚ ODMAWIA i potrzebuje człowieka. Rzecz, którą program umie zrobić
 sam, nie jest pozycją skrzynki — jest jego robotą.
@@ -15,13 +13,12 @@ sam, nie jest pozycją skrzynki — jest jego robotą.
 ## Czysta funkcja stanu bazy
 
 `skrzynka_pracy` niczego nie zapisuje i nie ma własnej tabeli. Nie ma
-w szczególności stanu „przeczytane"/„nowe", mimo że makieta rysuje
-zakładkę `Nowe` i kropkę przy pozycji: taki stan wymagałby TABELI, a
-tabeli nikt nie zamówił — ani plan, ani rewizja, ani decyzja
-właściciela. Wpis „widziałem to zadanie" nie jest zdarzeniem księgowym i
+w szczególności stanu „przeczytane"/„nowe" ani zakładki `Nowe`: taki
+stan wymagałby TABELI. Wpis „widziałem to zadanie" nie jest zdarzeniem
+księgowym i
 nie ma prawa powstać jako produkt uboczny otwarcia ekranu (ten sam powód,
 dla którego `uslugi.diagnostyka` nic nie mutuje). Kategorie skrzynki są
-więc czterema z pięciu zakładek makiety — bez `Nowe`.
+więc cztery — bez `Nowe`.
 
 Skutek uboczny jest zamierzony: dwa wywołania na niezmienionej bazie
 zwracają wynik identyczny co do porządku i treści, a pozycja znika
@@ -102,7 +99,7 @@ __all__ = [
     "terminy_podmiotu",
 ]
 
-#: Cztery zakładki makiety `02` MINUS `Nowe` — patrz docstring modułu.
+#: Cztery zakładki skrzynki pracy, bez `Nowe` — patrz docstring modułu.
 #: Kolejność jest częścią kontraktu: ekran układa kafle licznikowe wprost
 #: z `Skrzynka.liczniki` i nie ma ich po czym posortować sam.
 Kategoria = Literal["Zablokowane", "Do decyzji", "Do zatwierdzenia", "Terminy"]
@@ -144,7 +141,7 @@ def _skrot(tekst: str) -> str:
 
 @dataclass(frozen=True)
 class PozycjaSkrzynki:
-    """Jeden wiersz listy „Zadania" makiety `02`."""
+    """Jeden wiersz listy „Zadania" skrzynki pracy."""
 
     #: Stabilny klucz wiersza: ta sama sytuacja daje ten sam
     #: identyfikator przy każdym wywołaniu, także po restarcie programu.
@@ -163,7 +160,7 @@ class PozycjaSkrzynki:
     #: nie „na już" — takie pozycje idą na koniec, nie na początek.
     termin: date | None
     #: 'Dziś' / 'Jutro' / 'Po terminie od 3 dni' / '25.03.2026' — postać
-    #: z makiety. Pusty, gdy `termin` jest `None`.
+    #: na ekranie. Pusty, gdy `termin` jest `None`.
     termin_tekst: str
     #: Skąd pozycja przyszła: 'KSeF', 'Bank', 'JPK', 'Terminarz',
     #: 'Zamknięcia', 'Dziennik', 'Rozliczenie roczne', 'Konfiguracja'.
@@ -190,7 +187,7 @@ class Skrzynka:
     #: wywołania na niezmienionej bazie dają tę samą listę.
     pozycje: tuple[PozycjaSkrzynki, ...]
     #: (kategoria, liczba) w kolejności `KATEGORIE`, poprzedzone parą
-    #: ('Wszystkie', suma) — sześć kafli makiety minus `Nowe`.
+    #: ('Wszystkie', suma) — pięć kafli licznikowych.
     liczniki: tuple[tuple[str, int], ...]
     #: (nazwa źródła, komunikat) dla źródeł, które padły. Puste, gdy
     #: wszystkie policzyły się do końca. Ekran MUSI to pokazać: bez tego
@@ -1181,8 +1178,8 @@ def skrzynka_pracy(
     tym zdaniu.
 
     `okres` domyślnie jest miesiącem `dzisiaj`, `rok` — jego rokiem.
-    Oba są jawne, bo ekran ma u góry przełącznik okresu (makieta `02`,
-    „Sierpień 2026") i skrzynka musi umieć pokazać miesiąc inny niż
+    Oba są jawne, bo ekran ma u góry przełącznik okresu i skrzynka musi
+    umieć pokazać miesiąc inny niż
     bieżący, nie ruszając zegara systemowego.
 
     Awaria pojedynczego źródła zostaje w `bledy_zrodel` i nie przerywa

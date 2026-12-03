@@ -158,7 +158,7 @@ class DaneZaliczki:
     #: rocznego limitu (`podatki.obliczenia.odliczenie_skladki_zdrowotnej`)
     #: — ta sama wartość, jaką `zaliczka_narastajaco_calkowita` już
     #: uwzględnia wewnętrznie, wydzielona tutaj do pokazania osobno w
-    #: oknie (zakres zadania: "odliczenie w granicach rocznego limitu").
+    #: oknie jako odliczenie w granicach rocznego limitu.
     odliczenie_skladki_zdrowotnej: Decimal
     kod_tytulu_ubezpieczenia_dra: str
     #: Ostrzeżenie, że składka zdrowotna w tym zestawieniu jest NALEŻNA, a
@@ -448,7 +448,8 @@ def usun_wplate(
 
 @dataclass(frozen=True)
 class RubrykaWyliczenia:
-    """Jedna rubryka karty „Jak obliczono składkę?” (makieta `14`).
+    """Jedna rubryka karty „Jak obliczono składkę?” (zakładka „Składka
+    zdrowotna i ZUS”).
 
     `zrodlo` jest NIEPUSTE dokładnie wtedy, gdy wartość pochodzi z reguły
     przepisowej (`podatki.rejestr_regul`) — to ono steruje pokazaniem
@@ -486,7 +487,8 @@ class WierszMiesiacaSkladki:
     status_platnosci: str
     #: `status_platnosci` z flagą „po terminie od N dni”, gotowy do
     #: pokazania. Osobne pole, a nie dopisek do `status_platnosci`: status
-    #: zostaje jednym z czterech stanów makiet `14`/`17`.
+    #: zostaje jednym z czterech stanów zakładek „Składka zdrowotna i ZUS”
+    #: i „Płatności”.
     status_z_flaga: str
     #: Kwoty miesiąca jako `Decimal` (ekran WWW); napisy wyżej zostają dla okna.
     podstawa_wymiaru_dec: Decimal | None = None
@@ -522,8 +524,7 @@ def dane_skladki_zdrowotnej(
     *,
     dzisiaj: date | None = None,
 ) -> DaneSkladkiZdrowotnej:
-    """Komplet danych zakładki „Składka zdrowotna i ZUS” (makieta `14`,
-   ) — czysty
+    """Komplet danych zakładki „Składka zdrowotna i ZUS” — czysty
     ODCZYT, nic tutaj nie mutuje bazy ani nie zostawia wpisu w dzienniku.
 
     Reużywa `dane_zaliczki` zamiast liczyć składkę drugi raz — kafel
@@ -679,7 +680,7 @@ def zrodla_reguly(
     cfg: Konfiguracja, conn: sqlite3.Connection, klucz: str, na_dzien: date
 ) -> tuple[Regula, ...]:
     """Opakowanie `podatki.rejestr_regul.obowiazujaca` pod link
-    `Pokaż źródła ›` (makieta `14`) — `gui/**` nie ma importować modułu
+    `Pokaż źródła ›` — `gui/**` nie ma importować modułu
     rejestru reguł wprost, tylko wołać ten adapter warstwy usług, tak jak
     już robi to z modułem stawek rocznych.
 
@@ -693,7 +694,7 @@ def zapisz_wydruk_skladki(
 ) -> Path:
     """Zapisuje tabelę „składki miesiąc po miesiącu” roku składkowego
     `rok_skladkowy` do pliku — obsługa przycisku `Drukuj podsumowanie`
-    (makieta `14`).
+    na zakładce „Składka zdrowotna i ZUS”.
 
     Wyliczenie i tekst pochodzą z `podatki.skladka_roczna.formatuj_podglad`
     — TA sama zakładka NIE robi rocznego rozliczenia składki (dopłata /
@@ -971,8 +972,7 @@ def odbiorca_urzedu_skarbowego(
 def dane_platnosci(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, dzisiaj: date
 ) -> DanePlatnosci:
-    """Komplet danych zakładki „Płatności” (makieta `17`,
-   ) — trzy
+    """Komplet danych zakładki „Płatności” — trzy
     zobowiązania miesiąca (PIT-36L, składka zdrowotna, VAT), złożone z
     trzech już istniejących źródeł (`dane_zaliczki`, `jpk.dane.zbierz`,
     `podatki.wplaty.sumy_po_okresach`). Czysty ODCZYT.
@@ -1205,7 +1205,7 @@ class DaneProfiliPodatkowych:
 def dane_profili_podatkowych(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, na_dzien: date
 ) -> DaneProfiliPodatkowych:
-    """Kartoteka „Profile podatkowe" (makieta `21`). Czysty ODCZYT — nic
+    """Kartoteka „Profile podatkowe". Czysty ODCZYT — nic
     tutaj nie mutuje bazy ani nie zostawia wpisu w dzienniku."""
     uslugi_kpir.wymagaj_kpir(cfg)
     profile = tuple(
@@ -1315,7 +1315,7 @@ def zapisz_profil_podatkowy(
     adres_urzedu: str,
     nip_urzedu: str | None = None,
 ) -> WynikZapisuProfilu:
-    """`+ Dodaj profil` (makieta `21`) — zakłada profil OTWARTY
+    """`+ Dodaj profil` (kartoteka „Profile podatkowe") — zakłada profil OTWARTY
     (`obowiazuje_do=None`); baza odmówi
     (`podatki.profil.NakladanieOkresowProfiluError`), jeżeli już jest
     otwarty profil, bo dwa otwarte okresy zawsze się nakładają.
@@ -1371,10 +1371,10 @@ def zaplanuj_zmiane_profilu(
     adres_urzedu: str,
     nip_urzedu: str | None = None,
 ) -> WynikZapisuProfilu:
-    """`Zaplanuj zmianę profilu` (makieta `21`) — domyka bieżący otwarty
-    profil dniem POPRZEDZAJĄCYM `obowiazuje_od_tekst` i zakłada nowy
-. Nie przelicza wstecz zamkniętych
-    miesięcy — dokładnie jak mówi żółte ostrzeżenie na makiecie: „Zmiana
+    """`Zaplanuj zmianę profilu` — domyka bieżący otwarty
+    profil dniem POPRZEDZAJĄCYM `obowiazuje_od_tekst` i zakłada nowy.
+    Nie przelicza wstecz zamkniętych
+    miesięcy — dokładnie jak mówi żółte ostrzeżenie w kartotece: „Zmiana
     nie wpływa na dane i rozliczenia zakończonych miesięcy".
 
     Zwraca `WynikZapisuProfilu` — ten sam kontrakt co
@@ -1417,7 +1417,8 @@ def zaplanuj_zmiane_profilu(
 @dataclass(frozen=True)
 class WpisHistorii:
     """Jeden wiersz „Pokaż pełną historię zmian"/„Pokaż pełną historię"
-    (makiety `21`, `22`) — prosto z `core.dziennik.wpisy_encji`, bez
+    (kartoteki profili podatkowych i ubezpieczeniowych) — prosto z
+    `core.dziennik.wpisy_encji`, bez
     przetwarzania: `dane_przed`/`dane_po` zostają napisami JSON, bo okno
     dziś nie rozstrzyga, jak je porządnie wyrenderować, a zgadnięty
     format byłby gorszy niż surowy napis."""
@@ -1432,7 +1433,7 @@ class WpisHistorii:
 def pobierz_historie_profili(
     cfg: Konfiguracja, conn: sqlite3.Connection, profil_id: int
 ) -> tuple[WpisHistorii, ...]:
-    """`Pokaż pełną historię zmian` (makieta `21`) — historia jednego
+    """`Pokaż pełną historię zmian` (profile podatkowe) — historia jednego
     profilu z dziennika zdarzeń (`core.dziennik.wpisy_encji`, kolumna
     `encja_id` z migracji 0026)."""
     uslugi_kpir.wymagaj_kpir(cfg)
@@ -1521,8 +1522,8 @@ def _widok_okresu_ubezpieczenia(
 def dane_profili_ubezpieczeniowych(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, na_dzien: date
 ) -> tuple[ProfilUbezpieczonego, ...]:
-    """Kartoteka „Profile ubezpieczeniowe" (makieta `22`). Czysty ODCZYT —
-    zwraca WSZYSTKIE osoby i WSZYSTKIE ich okresy (oś czasu na makiecie
+    """Kartoteka „Profile ubezpieczeniowe". Czysty ODCZYT —
+    zwraca WSZYSTKIE osoby i WSZYSTKIE ich okresy (oś czasu w kartotece
     pokazuje pełną historię naraz, nie stan jednego dnia); `na_dzien`
     rozstrzyga wyłącznie, który okres/profil dostaje `biezacy=True`."""
     uslugi_kpir.wymagaj_kpir(cfg)
@@ -1553,7 +1554,7 @@ def zapisz_profil_ubezpieczonego(
     pesel: str,
     rola: str,
 ) -> int:
-    """`+ Dodaj profil ubezpieczonego` (makieta `22`) — wprowadza dane
+    """`+ Dodaj profil ubezpieczonego` — wprowadza dane
     osobowe (PESEL) do bazy; PESEL nigdy nie wraca stąd do GUI (patrz
     `ProfilUbezpieczonego.pesel_zamaskowany`) i nie trafia do dziennika
     zdarzeń — pełny numer w `dane_po` obszedłby maskowanie, które ma
@@ -1585,7 +1586,7 @@ def zapisz_okres_ubezpieczenia(
     zakres_skladek: tuple[str, ...],
     podstawa_zdrowotnej: str,
 ) -> int:
-    """`+ Dodaj okres ubezpieczenia` (makieta `22`) — `kod_tytulu`
+    """`+ Dodaj okres ubezpieczenia` — `kod_tytulu`
     przyjmuje dowolny zapis (`'05 11 00'` albo `'051100'`), normalizacja
     do postaci kanonicznej siedzi w `podatki.ubezpieczenie.zapisz_okres`.
     Odmawia przy nakładających się okresach tej samej osoby (baza,
@@ -1688,7 +1689,7 @@ def zapisz_ulge_skladkowa(
 def pobierz_historie_ubezpieczenia(
     cfg: Konfiguracja, conn: sqlite3.Connection, ubezpieczony_id: int
 ) -> tuple[WpisHistorii, ...]:
-    """`Pokaż pełną historię` (makieta `22`) — historia jednej osoby."""
+    """`Pokaż pełną historię` (profile ubezpieczeniowe) — historia jednej osoby."""
     uslugi_kpir.wymagaj_kpir(cfg)
     wiersze = dziennik.wpisy_encji(conn, encja="ubezpieczony", encja_id=ubezpieczony_id)
     return tuple(
@@ -1817,7 +1818,7 @@ POZYCJA_SRODKI_TRWALE = "Środki trwałe"
 POZYCJA_ZAPLACONE_ZALICZKI = "Zapłacone zaliczki"
 POZYCJA_KOMPLETNOSC_DOKUMENTOW = "Kompletność dokumentów"
 
-#: Sześć pozycji listy kontrolnej, w kolejności z makiety `18`. Publiczna
+#: Sześć pozycji listy kontrolnej roku, w kolejności z ekranu. Publiczna
 #: (nie `_`) i eksportowana CELOWO: ekran musi umieć narysować stan 1
 #: („ładowanie”) i stan 5 („błąd odczytu”) — w obu nie ma jeszcze ani
 #: jednej odpowiedzi z bazy, a lista sześciu wierszy ma być widoczna z
@@ -1834,7 +1835,7 @@ NAZWY_POZYCJI_LISTY_KONTROLNEJ: tuple[str, ...] = (
 )
 
 #: Jednozdaniowy opis pozycji — STAŁY, niezależny od stanu. Rozdział
-#: `opis`/`powod` jest tu rozstrzygnięciem: makieta pisze w tym miejscu
+#: `opis`/`powod` jest tu rozstrzygnięciem: w tym miejscu bywa
 #: raz opis rzeczy („Ewidencja środków trwałych…”), a raz powód odmowy
 #: („Nie dodano remanentu końcowego na 31.12.2026.”). Model widoku ma
 #: OBA pola, więc opis zostaje opisem (czym ta pozycja jest), a zdanie
@@ -2154,11 +2155,8 @@ def _pozycja_zaplacone_zaliczki(
     Program nie czyta historii mikrorachunku ani nie pyta urzędu, więc
     nie ma jak potwierdzić, że przelew doszedł i został zaksięgowany na
     właściwym okresie. „Gotowe” znaczyłoby „urząd ma te pieniądze”, a to
-    jest zdanie, którego program nie ma prawa wypowiedzieć.
-
-    Makieta `18` pokazuje w tym miejscu dokładnie tę samą plakietkę
-    🕐`Do weryfikacji` — to nie jest odstępstwo od kontraktu, tylko jego
-    powód."""
+    jest zdanie, którego program nie ma prawa wypowiedzieć. Dlatego ekran
+    pokazuje tu plakietkę 🕐`Do weryfikacji`."""
     lista_wplat = wplaty.lista(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok)
     suma = sum((wplata.kwota for wplata in lista_wplat), Decimal("0"))
     return PozycjaListyKontrolnej(
@@ -2190,7 +2188,7 @@ def _pozycja_kompletnosc_dokumentow(
     Dopóki rok trwa, status jest „Niedostępne przed końcem roku” —
     grudniowe dokumenty jeszcze nie przyszły, więc każda odpowiedź o
     kompletności byłaby odpowiedzią na pytanie zadane za wcześnie
-    (makieta `18` pokazuje w tym miejscu dokładnie tę plakietkę).
+    (ekran pokazuje w tym miejscu tę plakietkę).
 
     Oba odczyty zaległości są REJESTREM CAŁYM, nie zawężonym do roku, i
     to jest świadome — `uslugi.faktury.niezaksiegowane` i `uslugi
@@ -2292,7 +2290,7 @@ def _brama_rozliczenia_rocznego(
 def _brakujace_elementy(
     conn: sqlite3.Connection, rok: int
 ) -> tuple[BrakujacyElement, ...]:
-    """Karta „⚠ Brakujące elementy” — dwa elementy z makiety `18`, każdy
+    """Karta „⚠ Brakujące elementy” listy kontrolnej roku — dwa elementy, każdy
     pokazywany wyłącznie wtedy, gdy naprawdę brakuje.
 
     Lista jest CELOWO krótka i nie powtarza całej listy kontrolnej: to

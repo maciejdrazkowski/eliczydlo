@@ -21,10 +21,10 @@ właścicielowi szukającemu jednej operacji zdanie o pustej bazie.
 
 ## Czego tu ŚWIADOMIE nie ma
 
-Makieta `09` rysuje pięć filtrów: `Okres`, `Typ`, `Status`, `Źródło`,
-`Wersja`. Cztery pierwsze mają odpowiednik w kolumnach `dziennik_zdarzen`
-(`ts`, `encja`/`operacja`, sufiks `.nieudana`, `source`). Piąty —
-`Wersja: Pierwotna i korekty` — nie ma żadnego: dziennik nie wersjonuje
+Ekran Historia ma cztery filtry: `Okres`, `Typ`, `Status`, `Źródło`.
+Każdy ma odpowiednik w kolumnach `dziennik_zdarzen`
+(`ts`, `encja`/`operacja`, sufiks `.nieudana`, `source`). Filtra
+`Wersja: Pierwotna i korekty` nie ma: dziennik nie wersjonuje
 wpisów i nie wiąże korekty z korygowanym wpisem (korekta jest osobnym
 zdarzeniem, D-90). Filtr, który udawałby, że taka oś
 istnieje, byłby zmyśleniem — dlatego go tu nie ma.
@@ -36,7 +36,7 @@ zwracałby zawsze wszystko albo nic. Podmiot jest w makiecie w panelu
 szczegółów, nie w filtrach, i tam należy — pochodzi z
 `uslugi.podmiot.zapewnij_podmiot`, nie z tego modułu.
 
-Panel „Dostępne pliki" (UPO, XML) makiety `09` też nie powstaje tutaj:
+Panel z plikami wysyłek (UPO, XML) też nie powstaje tutaj:
 pliki wysyłek żyją w `jpk`/`ksef` i mają własne bramy. Ten moduł
 odpowiada wyłącznie na pytanie „co się działo i kiedy"."""
 
@@ -60,14 +60,13 @@ __all__ = [
     "dostepne_zrodla",
 ]
 
-#: Ile wpisów na stronę, gdy wołający nie powie inaczej. Makieta `09`
-#: pokazuje pięć wierszy naraz („1–5 z 57"), ale pięć jest liczbą
-#: RYSUNKU, nie kontraktem — okno bywa wyższe. Dwadzieścia pięć mieści
+#: Ile wpisów na stronę, gdy wołający nie powie inaczej. Dwadzieścia
+#: pięć mieści
 #: się w jednym ekranie listy i nie wymusza przewijania paginatora przy
 #: kilkuset zdarzeniach miesiąca.
 ROZMIAR_STRONY = 25
 
-#: Filtr „Status" z makiety `09`. Rozstrzygnięcie po SUFIKSIE operacji,
+#: Filtr „Status" ekranu Historia. Rozstrzygnięcie po SUFIKSIE operacji,
 #: nie po osobnej kolumnie: `core.dziennik.zapisz_probe` dokleja
 #: `.nieudana` do nazwy operacji i to jest jedyny zapisany w bazie ślad
 #: rozróżnienia „co się stało" od „czego spróbowano i nie wyszło".
@@ -87,7 +86,7 @@ class FiltrHistorii:
     #: sierpnia, bo w sierpniu się zdarzyło.
     okres: str = ""
     #: Nazwa tabeli/encji (`kpir_wpis`, `faktura_sprzedazy`, …) — filtr
-    #: „Typ" makiety w wariancie grubszym.
+    #: „Typ" w wariancie grubszym.
     encja: str = ""
     #: Dokładna nazwa operacji, RAZEM z ewentualnym sufiksem `.nieudana`
     #: — filtr „Typ" w wariancie dokładnym.
@@ -110,7 +109,7 @@ class WpisHistorii:
     #: Surowy znacznik z bazy, 'RRRR-MM-DDTGG:MM:SS.sssZ' — do sortowania
     #: i do wiązania z innymi śladami. Ekran pokazuje `data_tekst`.
     ts: str
-    #: 'DD.MM.RRRR GG:MM' — postać z makiety („22.03.2026 10:42").
+    #: 'DD.MM.RRRR GG:MM' — postać na ekranie („22.03.2026 10:42").
     #: Pusty, gdy `ts` ma nierozpoznany kształt: lepiej pokazać surowy
     #: `ts` obok pustego pola niż zmyśloną datę.
     data_tekst: str
@@ -232,7 +231,8 @@ def strona(
     milisekundy i dwa wpisy tej samej transakcji potrafią mieć znacznik
     identyczny. Sortowanie po `ts` postawiłoby je w kolejności zależnej
     od planu zapytania — czyli losowej między wywołaniami. Determinizm
-    dwóch identycznych wywołań jest tu kontraktem (audyt), stąd `id`.
+    dwóch identycznych wywołań jest tu kontraktem dziennika audytowego,
+    stąd `id`.
 
     `numer` większy niż `liczba_stron` daje pustą stronę, nie wyjątek:
     tak kończy się każde zawężenie filtru zrobione na dalszej stronie i
@@ -285,7 +285,7 @@ def strona(
 
 def wpis(conn: sqlite3.Connection, wpis_id: int) -> WpisHistorii | None:
     """Jeden wpis po identyfikatorze — panel „Szczegóły zdarzenia"
-    makiety `09`. `None`, gdy wpisu nie ma: ekran otwarty na starym
+    ekranu Historia. `None`, gdy wpisu nie ma: ekran otwarty na starym
     zaznaczeniu po zmianie filtru pyta o wpis, którego nie widać, i to
     nie jest awaria."""
     conn.row_factory = sqlite3.Row

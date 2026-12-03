@@ -604,13 +604,11 @@ def ustaw_date(
     ## Dlaczego SQL siedzi tutaj, nie w `dokumenty.model`
 
     Każda inna mutacja wiersza `dokument` (patrz `powiaz_z_encja` wyżej)
-    ma odpowiednik w `dokumenty.model` — tu normalnie byłoby tak samo.
-    W tej sesji `dokumenty/model.py` należy do innego workera
-    (`schemat-kartotek`) i jest poza zakresem edycji; SQL zostaje
-    tymczasowo w warstwie usług, żeby nie czekać na scalenie. Nie zmienia
-    to reguły 1 testu architektury — mutacja i tak dzieje się w
-    `uslugi/`, wewnątrz `operacja`/`transakcja`, ze śladem w
-    dzienniku."""
+    ma odpowiednik w `dokumenty.model`; ta jedna jest zapisana wprost w
+    warstwie usług. Reguły 1 testu architektury to nie narusza — mutacja
+    dzieje się w `uslugi/`, wewnątrz `operacja`/`transakcja`, ze śladem w
+    dzienniku. Przeniesienie zapytania do `dokumenty.model` nie zmieni
+    zachowania."""
     # Zły zapis daty to odmowa u źródła (reguła 5), nie zapis dowolnego
     # napisu: okno daje datę z `QDateEdit`, ale strona i wiersz poleceń
     # przekazują tekst, a `date.fromisoformat` przyjmuje też zapisy
@@ -718,8 +716,7 @@ def mozliwe_duplikaty_okresu(
     zdarzeniem policzonym dwa razy: ten sam numer od tego samego
     kontrahenta.
 
-    Przymiotnik „możliwe" jest częścią kontraktu (
-    rozdział 6.2, rozstrzygnięcie kolizji nazw): to ten sam miękki sygnał
+    Przymiotnik „możliwe" jest częścią kontraktu: to ten sam miękki sygnał
     co `dokumenty.model.podobne`, tylko zadany o cały okres zamiast o
     jeden dokument. PDF z maila i XML z KSeF to ta sama faktura o różnych
     bajtach, a kontrahent numerujący po swojemu wystawia korektę o tym
@@ -970,7 +967,7 @@ def nierozstrzygniete_duplikaty_okresu(
 
     Ta funkcja, nie `mozliwe_duplikaty_okresu`, jest tym, co ma czytać
     bramka zamknięcia miesiąca (`uslugi.rozliczenie`) — inaczej
-    rozstrzygnięcie z zadania nigdy nie zdejmie blokady, którą miało
+    rozstrzygnięcie duplikatu nigdy nie zdejmie blokady, którą miało
     zdjąć. Sama `mozliwe_duplikaty_okresu` zostaje bez zmian: istniejący
     kod (i ekran „Kontrola”, kafel „Duplikaty”) może celowo chcieć
     zobaczyć WSZYSTKICH kandydatów, także już obejrzanych."""
