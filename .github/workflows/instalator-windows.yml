@@ -7,10 +7,9 @@
 # ostrzega przy pierwszym uruchomieniu.
 #
 # Minuty runnera Windows są płatne, więc bieg rusza tylko z pusha na `main`
-# i `instalator` przy zmianie plików programu albo instalatora, z pusha tagu
-# `v*` i ręcznie. `workflow_dispatch` działa dopiero dla workflow z gałęzi
-# domyślnej, stąd push na gałąź roboczą. Kolejny push na tę samą gałąź
-# anuluje poprzedni bieg.
+# przy zmianie plików programu albo instalatora, z pusha tagu `v*` i ręcznie
+# (`gh workflow run instalator-windows.yml --ref <gałąź>` dla gałęzi
+# roboczej). Kolejny push na tę samą gałąź anuluje poprzedni bieg.
 #
 # Tag `v<wersja>` (wersja z `src/pyproject.toml`) dołącza instalator do
 # wydania GitHub o tej nazwie; wydanie powstaje, gdy go jeszcze nie ma.
@@ -24,7 +23,7 @@ name: Instalator Windows
 
 on:
   push:
-    branches: [main, instalator]
+    branches: [main]
     tags: ["v*"]
     paths:
       - .github/workflows/instalator-windows.yml

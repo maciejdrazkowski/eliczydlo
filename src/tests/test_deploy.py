@@ -570,7 +570,7 @@ def test_instrukcja_bez_innych_blokow_kodu_niz_bash_i_sh():
 def test_test_instalacji_na_czystym_ubuntu_po_kazdej_zmianie_wdrozenia():
     tekst = TEST_INSTALACJI.read_bytes().decode("utf-8")
     assert "runs-on: ubuntu-24.04" in tekst
-    assert "    branches: [main, serwer]" in tekst
+    assert "    branches: [main]" in tekst
     assert "  workflow_dispatch:" in tekst
     for sciezka in ("deploy/**", "docs/INSTALACJA-SERWERA.md", "src/eliczydlo/**", ".github/workflows/serwer.yml"):
         assert f"      - {sciezka}\n" in tekst, sciezka

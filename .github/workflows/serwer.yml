@@ -18,7 +18,7 @@ name: Instalacja serwera
 
 on:
   push:
-    branches: [main, serwer]
+    branches: [main]
     paths:
       - .github/workflows/serwer.yml
       - docs/INSTALACJA-SERWERA.md

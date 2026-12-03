@@ -20,8 +20,10 @@ eLiczydło to program księgowy dla jednoosobowej działalności gospodarczej (K
 - `src/scripts/`: narzędzia deweloperskie (bramka, zrzuty okna i strony, sprawdzenie manifestu).
 - `docs/zrzuty/`: zrzuty do `README.md`, wyłącznie z `src/scripts/zrzuty_gui.py`, `zrzuty_gui_spolka.py` (wybrane kadry z przedrostkiem `okno-`) i `zrzuty_strony.py` (`strona-`), na fikcyjnych firmach zakładanych przez te skrypty w katalogu tymczasowym.
 - `deploy/`: ogólne pliki wdrożenia na serwer Linux (jednostki systemd, fragment Caddy, skrypty instalacji, wzór configu). Domeny, hosty i ścieżki w nich są przykładowe.
+- `src/packaging/windows/`: instalator Windows (PyInstaller, Inno Setup). Instrukcja dla użytkownika: `docs/INSTALACJA-WINDOWS.md`.
+- `docs/INSTALACJA-SERWERA.md`: instalacja serwisu na własnym serwerze. Bloki `bash` muszą występować dosłownie i w tej samej kolejności w `.github/workflows/serwer.yml` (pilnuje `src/tests/test_deploy.py`), więc zmiana instrukcji to zmiana testu instalacji i odwrotnie.
 - `config.toml`: przykładowa konfiguracja z danymi fikcyjnymi. Wczytuje ją `core.config`.
-- `.github/workflows/tests.yml`: testy w GitHub Actions.
+- `.github/workflows/`: `tests.yml` (testy), `instalator-windows.yml` (budowa i test instalatora na czystym Windows, wydanie przy tagu `v*`), `serwer.yml` (instalacja serwera na czystym Ubuntu).
 
 ## Testy i kontrola jakości
 

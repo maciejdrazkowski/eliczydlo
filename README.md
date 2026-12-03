@@ -120,7 +120,14 @@ Zasady, na których program stoi: nie zgaduje (brak wymaganej wartości to zatrz
 
 ## Instalacja
 
-Wymagany jest Python 3.14. Zależności są przypięte w plikach `src/requirements*.lock`.
+Dwie gotowe drogi dla użytkownika:
+
+- **Windows:** instalator `.exe`, bez Pythona i bez uprawnień administratora: [`docs/INSTALACJA-WINDOWS.md`](docs/INSTALACJA-WINDOWS.md).
+- **Własny serwer:** strona w przeglądarce na serwerze z Linuksem (systemd, Caddy, kopie zapasowe, pobieranie z KSeF według harmonogramu), od czystej maszyny do odinstalowania: [`docs/INSTALACJA-SERWERA.md`](docs/INSTALACJA-SERWERA.md). Potrzebny jest serwer z dostępem root, hosting współdzielony nie wystarczy.
+
+Obie instrukcje sprawdza GitHub Actions na czystych maszynach (`instalator-windows.yml`, `serwer.yml`).
+
+**Ze źródeł.** Wymagany jest Python 3.14. Zależności są przypięte w plikach `src/requirements*.lock`.
 
 ```bash
 cd src
@@ -209,8 +216,9 @@ Katalogi `src/tests/golden/` i `src/tests/golden_pole/` zawierają wzorce porów
 src/eliczydlo/   pakiet programu (core, uslugi, klienci, gui, web, worker, moduły domenowe)
 src/tests/        testy i wzorce
 src/scripts/      narzędzia deweloperskie
-docs/zrzuty/      zrzuty ekranu do README
+docs/             instrukcje instalacji i zrzuty ekranu do README
 deploy/           pliki wdrożenia na serwer Linux
+src/packaging/    instalator Windows (PyInstaller, Inno Setup)
 config.toml       przykładowa konfiguracja
 ```
 
