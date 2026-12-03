@@ -210,6 +210,70 @@ asercji o bazie przepuściłby oba błędy znalezione w jako zielone.
    wymagało ponownego klikania), przywracaj je PO id encji, nie po indeksie wiersza — kolejność
    z zapytania SQL potrafi się zmienić między odświeżeniami.
 
+## Tryb zdalny: `WatekZdalny` i kopia z serwera
+
+Który wątek dostaje okno, rozstrzyga `watek_zdalny.utworz_watek(cfg)` (wołane w `aplikacja.py` i
+przy przełączeniu podmiotu w `przelaczanie.py`): config z sekcją `[zdalny]` daje `WatekZdalny`,
+bez niej `WatekBazy` na lokalnej bazie. Jak sekcję wypełnić i jak przygotować serwer, opisuje
+`docs/INSTALACJA-SERWERA.md` (sekcja „Okno na Windows z księgą na tym serwerze”).
+
+`WatekZdalny` ma interfejs `WatekBazy` (`wykonaj`, `wynik_gotowy`, `blad`, `gotowy`,
+`blad_startu`, ten sam `RouterBledow`), więc ekrany co do zasady nie wiedzą, w którym trybie
+pracują; różnice sprawdzają przez `watek.tryb_zdalny` albo `isinstance(watek, WatekZdalny)`.
+Zamiast bazy wątek otwiera kopię ksiąg z serwera (`klienci.sesja.otworz_kopie_do_odczytu`,
+`[zdalny] katalog_kopii/<NIP>/kopia.sqlite3` z `kopia.meta.json` i `config-serwera.toml`) tylko do
+odczytu, a każde zlecenie kieruje według list `klienci/zdalne.py`:
+
+- odczyt lokalny: adapter liczy na kopii i na configu serwera z kopii (`watek.cfg_okna`);
+- odczyt serwera i zapis: wywołanie przez łącze (`klienci.zdalny_klient.KlientZdalny`, po
+  stronie serwera `eliczydlo zdalnie`);
+- adapter spoza list: odmowa w oknie (`zdalne.AdapterPozaListamiError`), nigdy wykonanie lokalne.
+
+**Kopia i jej stan.** Stan kopii to `stan_kopii.StanKopii` (`pobrano`, `bez_polaczenia`,
+`nieaktualna`, `odswiezanie`, `przyczyna`), emitowany sygnałem `stan_kopii` i dostępny w
+`watek.aktualny_stan_kopii`. Pokazuje go `powloka.PasekKopii` pod paskiem środowiska (tylko przy
+`WatekZdalny`): pigułka z `stan_kopii.napis_pigulki` („Kopia z 14:05 (5 min temu)”, „Bez
+połączenia, tylko do odczytu: …”, „Kopia mogła się zestarzeć, odśwież ją: …”), wiek przeliczany co
+30 s, i przycisk „Odśwież kopię” (`odswiez_zadano` → `watek.odswiez_kopie()`). Po pobraniu kopii
+na prośbę użytkownika albo po odmowie „kopia nieaktualna” wątek emituje `kopia_odswiezona`.
+
+**Zapis.** Wątek wysyła z zapisem znacznik kopii, na której użytkownik zdecydował; serwer z
+nowszymi danymi odmawia (`kopia_nieaktualna`), a wątek pobiera nową kopię. Po udanym zapisie wątek
+najpierw pobiera nową kopię, a dopiero potem emituje `wynik_gotowy`, więc ekran czytający dane po
+zapisie widzi jego skutek. Gdy odświeżenie po zapisie się nie uda, wynik i tak idzie do ekranu, a
+pigułka mówi „Zapis się udał, ale kopii nie udało się odświeżyć: …”.
+
+**Potwierdzenia.** Zapisy z `zdalne.WYMAGAJA_POTWIERDZENIA` (wystawienie faktury z wysyłką do
+KSeF, wysyłka JPK_V7M, zamknięcie miesiąca i roku, ręczne rozstrzygnięcie próby KSeF) wątek wysyła
+z `potwierdzenie: true` wyłącznie wtedy, gdy ekran owinął polecenie w `potwierdzone(...)` po
+odpowiedzi użytkownika w dialogu. Ekrany robią to przez `potwierdzone_w_dialogu(watek, polecenie)`,
+które w trybie lokalnym oddaje polecenie bez zmian. Bez owinięcia wątek odmawia
+(`BrakPotwierdzeniaError`), zanim cokolwiek wyśle; sam potwierdzenia nigdy nie ustawia.
+
+**Bez połączenia.** Okno wstaje z zapisanej kopii z `bez_polaczenia = True` i odmawia zapisów
+(`TrybTylkoDoOdczytuError`, „Nic nie zostało wysłane”); „Odśwież kopię” próbuje wrócić do pracy
+z serwerem. Bez połączenia i bez zapisanej kopii start kończy się `blad_startu`
+(`BladStartuZdalnegoError`) i ekranem awaryjnym z przyczyną.
+
+**Wyjątki łącza** przechodzą do ekranów bez tłumaczenia, jak wyjątki domenowe w trybie lokalnym:
+`PolaczenieZdalneError` (nic nie zmieniono), `WynikNierozstrzygniety` (zapis wysłany, wyniku brak)
+i `OdmowaSerweraError`. Po `WynikNierozstrzygniety` nic nie jest ponawiane samo: kreator faktury
+zostawia formularz, wyłącza „Wystaw fakturę”, pokazuje „NIE WIADOMO, czy serwer wystawił tę
+fakturę…” i przycisk „Sprawdź stan polecenia”, który woła `watek.sprawdz_stan_polecenia` (operacja
+`stan` wykonawcy, odpowiedź sygnałem `stan_polecenia`: `brak`, `w_toku` albo `zakonczone`).
+
+**Pliki.** Plik wskazany na laptopie ekran przekazuje jako `PlikZLaptopa`; wątek wysyła jego bajty,
+nigdy ścieżkę laptopa (błąd odczytu: `PlikZLaptopaError`). Zlecenie, którego okno zdalne nie umie
+przesłać, kończy się `NieobslugiwaneWOknieZdalnymError`. Pliki z serwera trafiają do katalogu
+podręcznego `katalog_kopii/_pobrane/` (`watek.pobierz_plik`, sygnały `plik_pobrany`/`plik_blad`).
+
+**Środowisko KSeF** w oknie zdalnym startuje z configu serwera i żyje do zamknięcia okna
+(`StanAplikacji(srodowisko_tylko_w_sesji=True)`): nie czyta i nie zapisuje `QSettings` laptopa.
+
+Testy trybu zdalnego jadą na udawanym łączu `tests/udawane_lacze_zdalne.py` (baza w katalogu
+tymczasowym, ten sam kodek i te same listy co wykonawca, bez `ssh`); zrzuty ekranu tego trybu robi
+`scripts/zrzuty_gui_zdalne.py`.
+
 ## Struktura modułu
 
 | Plik | Rola |
@@ -220,6 +284,7 @@ asercji o bazie przepuściłby oba błędy znalezione w jako zielone.
 | `dialogi.py` | Okna komunikatów — błąd domenowy i błąd krytyczny |
 | `ekran_awaryjny.py` | Ekran "baza niedostępna" z rozpoznaną przyczyną i krokami odtworzenia |
 | `watek_bazy.py` | Jedyny wątek dotykający bazy SQLite |
+| `watek_zdalny.py`, `stan_kopii.py`, `pliki_zdalne.py` | Tryb zdalny: wątek na kopii z serwera, stan kopii dla `powloka.PasekKopii` i pobieranie plików serwera — patrz "Tryb zdalny" wyżej |
 | `router_bledow.py` | Jedyny odbiorca `watek_bazy.WatekBazy.blad` — patrz "Wzorzec błędów" wyżej |
 | `okno_glowne.py`, `pasek_srodowiska.py`, `stan_aplikacji.py` | Szkielet i nawigacja |
 | `styl.py` + `styl.qss` | Design system: `styl.py` trzyma WARTOŚCI tokenów, `.qss` — STRUKTURĘ arkusza. Jedyne miejsce, gdzie wolno napisać kolor |
