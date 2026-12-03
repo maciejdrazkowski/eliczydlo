@@ -652,7 +652,7 @@ def _dane_z_przelomem(numer: str) -> DaneFaktury:
         usluga_budowlana=True,
         pozycje=(
             PozycjaFaktury(
-                nazwa="Roboty budowlane — etap III",
+                nazwa="Usługa budowlana",
                 ilosc=Decimal("1"),
                 jm="szt",
                 cena_netto=Decimal("1234.56"),

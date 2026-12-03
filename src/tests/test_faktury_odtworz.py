@@ -59,7 +59,7 @@ def test_round_trip_wiele_pozycji_kilka_stawek_vat():
         tryb_vat="vat",
         pozycje=(
             PozycjaFaktury(
-                nazwa='Roboty budowlane & "specjalne" <test>',
+                nazwa='Usługa budowlana & "specjalna" <test>',
                 ilosc=Decimal("1"),
                 jm="szt",
                 cena_netto=Decimal("20000.00"),
@@ -187,7 +187,7 @@ def test_round_trip_pozycja_zalacznika_15_powyzej_progu_mpp_p18a_1():
         tryb_vat="vat",
         pozycje=(
             PozycjaFaktury(
-                nazwa="Roboty budowlane z załącznika 15",
+                nazwa="Laptop z załącznika 15",
                 ilosc=Decimal("1"),
                 jm="szt",
                 cena_netto=Decimal("20000.00"),
@@ -221,7 +221,7 @@ def test_sprawdz_odtworzenie_odmawia_gdy_flaga_zalacznika_15_bledna():
         tryb_vat="vat",
         pozycje=(
             PozycjaFaktury(
-                nazwa="Roboty budowlane z załącznika 15",
+                nazwa="Laptop z załącznika 15",
                 ilosc=Decimal("1"),
                 jm="szt",
                 cena_netto=Decimal("20000.00"),
@@ -278,7 +278,7 @@ def test_odtworz_z_bazy_czyta_xml_i_flagi_z_bazy(conn, tmp_path):
         tryb_vat="zwolniony_113",
         pozycje=(
             PozycjaFaktury(
-                nazwa="Roboty budowlane",
+                nazwa="Usługa budowlana",
                 ilosc=Decimal("1"),
                 jm="szt",
                 cena_netto=Decimal("1000.00"),

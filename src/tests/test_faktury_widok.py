@@ -68,7 +68,7 @@ def _zapisz_naglowek_i_pozycje(
         INSERT INTO pozycja_faktury_sprzedazy (
             faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto,
             stawka_vat, kwota_vat, wartosc_brutto, zalacznik_15
-        ) VALUES (?, 1, 'Roboty budowlane', '1', 'szt', ?, ?, 'zw', '0.00', ?, 1)
+        ) VALUES (?, 1, 'Laptop', '1', 'szt', ?, ?, 'zw', '0.00', ?, 1)
         """,
         (faktura_id, brutto, brutto, brutto),
     )
@@ -166,7 +166,7 @@ def test_szkic_do_wznowienia_odtwarza_naglowek_i_pozycje_z_zalacznikiem_15(conn)
     assert wznowienie.tryb_vat == "zwolniony_113"
     assert len(wznowienie.pozycje) == 1
     (pozycja,) = wznowienie.pozycje
-    assert pozycja.nazwa == "Roboty budowlane"
+    assert pozycja.nazwa == "Laptop"
     assert pozycja.ilosc == Decimal("1")
     assert pozycja.cena_netto == Decimal("20000.00")
     assert pozycja.zalacznik_15 is True  # migracja 0011 — znacznik przetrwał zapis/odczyt

@@ -1,10 +1,10 @@
-"""Golden z pola: październik 2026, pierwsza sprzedaż kowalski.example (Granit).
+"""Golden z pola: październik 2026, pierwsza sprzedaż kowalski.example (Orion).
 
 Skąd przypadek:, stan
 serwera produkcyjnego. Sprzedaż w rejestrze VAT: FV/2026/1
 (07.10) 600,00 zł netto, FV/2026/2 (10.10) 600,00 zł netto, FK/2026/1 (19.10,
 dotyczy sprzedaży z 10.10) 300,00 zł netto; VAT 138,00 + 138,00 + 69,00 =
-345,00 zł. Nabywca: P.P.H.U. „Granit” Anna Zielińska. KPiR 2026:
+345,00 zł. Nabywca: P.P.H.U. „Orion” Anna Zielińska. KPiR 2026:
 październik przychód 1500,00 zł. Rejestr zakupów pusty, ewidencja wpłat
 pusta. Do 25.11.2026 mija termin JPK_V7M za październik i wpłaty VAT
 „należny 345,00 zł z rejestru sprzedaży, bez zakupów”.

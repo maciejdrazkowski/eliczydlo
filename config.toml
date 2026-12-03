@@ -6,7 +6,7 @@
 nazwa = "kowalski.example Jan Kowalski"
 nip = "1122003017"
 regon = "112200301"
-pkd = "43.12.Z"
+pkd = "62.01.Z"
 # Forma prawna podmiotu — "jdg" albo "sp_zoo".
 # Od niej zależy, czy podmiot prowadzi KPiR czy pełne księgi rachunkowe.
 # Wartość jest tożsamością podmiotu, nie ustawieniem: nowa forma prawna to

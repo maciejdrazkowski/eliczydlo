@@ -1962,8 +1962,8 @@ def _polecenie_podatki_zaliczka(args: argparse.Namespace) -> int:
 def _parsuj_pozycje(wpisy: list[str]):
     """Parsuje `--pozycja NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT[:ZALACZNIK_15]`
     (jedno wystąpienie na pozycję, `action="append"` w argparse) na krotkę
-    `PozycjaFaktury`. Rzeczywista faktura (np. roboty budowlane) to
-    zwykle rozbicie na kilka pozycji (robocizna, materiał, sprzęt) —
+    `PozycjaFaktury`. Rzeczywista faktura to zwykle rozbicie na kilka
+    pozycji (np. usługa, licencja, szkolenie) —
     jedna pozycja na fakturę byłaby wyjątkiem, nie regułą, więc CLI
     przyjmuje `--pozycja` wielokrotnie, nie tylko raz.
 
@@ -6578,7 +6578,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help=(
             "spis został sporządzony i nie było czego wymienić — prawdziwy, "
             "częsty wynik dla usługodawcy bez towaru na stanie (np. "
-            "budowlanego), nie tylko brak danych. Wymaga --wartosc 0 (spis "
+            "doradcy), nie tylko brak danych. Wymaga --wartosc 0 (spis "
             "zgłoszony jako pusty przy niezerowej wartości jest "
             "sprzecznością). Podaj TO ALBO --pozycja, nigdy oba naraz."
         ),
@@ -7688,9 +7688,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
         metavar="NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT[:ZALACZNIK_15]",
         help=(
             "jedna pozycja faktury, powtórz --pozycja dla każdej kolejnej "
-            "(np. roboty budowlane: robocizna, materiał, sprzęt to zwykle "
+            "(np. usługa, licencja i szkolenie to zwykle "
             "trzy osobne pozycje, nie jedna). Format: "
-            "'Roboty budowlane:1:szt:2000.00:23:tak' — ostatni, opcjonalny "
+            "'Laptop:1:szt:2000.00:23:tak' — ostatni, opcjonalny "
             "człon (domyślnie 'nie') oznacza przynależność do załącznika "
             "nr 15 ustawy o VAT (obowiązkowy MPP powyżej 15 000 zł brutto "
             "faktury, art. 106e ust. 1 pkt 18a ustawy o VAT)."
@@ -7733,8 +7733,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         metavar="01,02,...",
         help=(
             "kody GTU dotyczące tej faktury, oddzielone przecinkami "
-            "— decyzja księgowa, domyślnie brak (roboty budowlane "
-            "jako usługa zwykle nie mają żadnego GTU, patrz rejestr_vat/README.md)"
+            "— decyzja księgowa, domyślnie brak (większość usług "
+            "nie ma żadnego GTU, patrz rejestr_vat/README.md)"
         ),
     )
     wystaw_parser.add_argument(

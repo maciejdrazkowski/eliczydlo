@@ -83,7 +83,7 @@ def zasiej_faktury_sprzedazy(conn: sqlite3.Connection) -> None:
             INSERT INTO pozycja_faktury_sprzedazy (
                 faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto,
                 stawka_vat, kwota_vat, wartosc_brutto, zalacznik_15
-            ) VALUES (?, 1, 'Roboty budowlane', '1', 'szt', ?, ?, 'zw', '0.00', ?, 1)
+            ) VALUES (?, 1, 'Laptop', '1', 'szt', ?, ?, 'zw', '0.00', ?, 1)
             """,
             (szkic.id, brutto, brutto, brutto),
         )

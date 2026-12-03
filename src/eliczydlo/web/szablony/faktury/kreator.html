@@ -96,7 +96,7 @@
       <fieldset class="pole">
         <legend>Kody GTU (zaznacz tylko te, które dotyczą faktury)</legend>
         {% for g in kody_gtu %}<label class="zaznacz"><input type="checkbox" name="gtu" value="{{ g.kod }}"{% if g.kod in z.gtu %} checked{% endif %}> GTU_{{ g.kod }}: {{ g.opis }}</label>{% endfor %}
-        <details class="dlaczego"><summary>Dlaczego?</summary><p>Kody GTU trafiają do ewidencji JPK_V7M. Usługi budowlane zwykle nie mają żadnego GTU; GTU_10 dotyczy dostawy budynków i gruntów, nie usługi.</p></details>
+        <details class="dlaczego"><summary>Dlaczego?</summary><p>Kody GTU trafiają do ewidencji JPK_V7M. Większość usług nie ma żadnego GTU; GTU_10 dotyczy dostawy budynków i gruntów, nie usługi.</p></details>
       </fieldset>
       <div class="pole">
         <label for="sprzedawca_adres_l1">Adres sprzedawcy, linia 1</label>

@@ -1,7 +1,7 @@
 """Faktura korygująca sprzedaży FA(3) (`RodzajFaktury=KOR`, seria FK).
 
 Scenariusz z pierwszego użycia (
-FV/2026/2 dla P.P.H.U. „Granit” (podmiot
+FV/2026/2 dla P.P.H.U. „Orion” (podmiot
 powiązany, TP), jedna pozycja 600.00 netto 23% — korekta FK/2026/1 z
 19.10.2026 na 900.00 netto, nowy termin płatności 2026-10-23,
 `TypKorekty`=1. Różnica +300.00 / +69.00 / +369.00.
@@ -56,7 +56,7 @@ _SPRZEDAWCA = Podmiot(
 )
 _POWIAZANY = Podmiot(
     nip=_NIP_POWIAZANY,
-    nazwa="P.P.H.U. „Granit” Anna Zielińska",
+    nazwa="P.P.H.U. „Orion” Anna Zielińska",
     adres_l1="ul. Przykładowa 2",
     adres_l2="84-200 Wejherowo",
 )
@@ -167,7 +167,7 @@ def ksef():
 
 @pytest.fixture
 def fv2(cfg, conn, ksef):
-    """FV/2026/1 (inny nabywca) i FV/2026/2 dla Granit — obie przyjęte w
+    """FV/2026/1 (inny nabywca) i FV/2026/2 dla Orion — obie przyjęte w
     KSeF i zaksięgowane, FV/2026/2 z TP."""
     inny = Podmiot(nip="1111111111", nazwa="Gmina Testowa", adres_l1="ul. Urzędowa 5", adres_l2="00-002 Testowo")
     _wystaw_fv(cfg, conn, ksef, nabywca=inny, netto="100.00", dzien=date(2026, 10, 7),

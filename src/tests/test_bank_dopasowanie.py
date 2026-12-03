@@ -69,7 +69,7 @@ def _dodaj_fakture_sprzedazy(
             INSERT INTO pozycja_faktury_sprzedazy (
                 faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto,
                 stawka_vat, kwota_vat, wartosc_brutto
-            ) VALUES (?, ?, 'Roboty budowlane', '1', 'szt', ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, 'Usługa programistyczna', '1', 'szt', ?, ?, ?, ?, ?)
             """,
             (faktura_id, lp, netto, netto, stawka, vat, brutto),
         )
@@ -154,7 +154,7 @@ def test_faktura_robocza_nie_jest_kandydatem(conn):
 
 
 def _faktura_i_korekta(conn, roznica: tuple[str, str] = ("300.00", "69.00")) -> tuple[int, int]:
-    """Granit: FV/2026/2 na 738,00 zł i korekta FK/2026/1
+    """Orion: FV/2026/2 na 738,00 zł i korekta FK/2026/1
     in plus o 369,00 zł brutto (+300 netto, +69 VAT). `roznica` (netto,
     VAT) z minusem daje korektę in minus."""
     fv = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/2", data="2026-10-03", pozycje=(("23", "600.00", "138.00"),))

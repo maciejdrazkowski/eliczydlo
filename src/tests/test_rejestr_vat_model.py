@@ -52,7 +52,7 @@ def _dodaj_fakture_sprzedazy(
             INSERT INTO pozycja_faktury_sprzedazy (
                 faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto,
                 stawka_vat, kwota_vat, wartosc_brutto
-            ) VALUES (?, ?, 'Roboty budowlane', '1', 'szt', ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, 'Usługa programistyczna', '1', 'szt', ?, ?, ?, ?, ?)
             """,
             (faktura_id, lp, netto, netto, stawka, vat, brutto),
         )

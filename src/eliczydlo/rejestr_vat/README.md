@@ -35,8 +35,8 @@ reżimy — ten pierwszy przetrwał zniesienie drugiego. Tabele `rejestr_vat_*`
   Poza zakresem tej wersji (sprzedaż wyłącznie krajowa B2B/B2G, sekcja 9.9
   planu — bez WDT/eksportu/importu/marży/bonów) jest tylko `TP` (powiązania,
   art. 32 ust. 2 pkt 1 ustawy o VAT) — kolumna `tp` istnieje, domyślnie `0`
-  (P.P.H.U. „Granit” Anna Zielińska, NIP 1122003023, jest podmiotem
-  powiązanym — taka faktura ma `tp=1`). Znacznik
+  (nabywca będący podmiotem powiązanym ze sprzedawcą dostaje fakturę
+  z `tp=1`). Znacznik
   ustawia wystawiający: `--tp` w CLI albo „Nabywca to podmiot powiązany (TP)”
   w kreatorze na stronie; kody GTU tak samo (`--gtu`, pola wyboru), sprawdzane
   `kody_gtu()` PRZED wysyłką do KSeF.
@@ -49,13 +49,12 @@ obejmuje **dostawę** budynków, budowli i gruntów oraz ich części i udział�
 nich (art. 43 ust. 1 pkt 10 i 10a oraz art. 113 ust. 13 pkt 1 lit. c ustawy o
 VAT) — czyli sprzedaż NIERUCHOMOŚCI jako towaru.
 
-Firma świadczy **usługi** budowlane (PKD 43.12.Z — przygotowanie terenu pod
-budowę), nie sprzedaje nieruchomości. Typowa faktura za roboty budowlane
-**nie ma GTU_10** i w ogóle zwykle żadnego GTU (roboty budowlane nie są
-towarem/usługą z katalogu GTU_01-GTU_13). GTU_10 wystąpiłby wyłącznie, gdyby
-przedmiotem faktury była sprzedaż samego gruntu/budynku/budowli — scenariusz
-poza obecnym modelem biznesowym, ale program go nie wyklucza: `gtu` jest
-parametrem `zasilanie_sprzedaz()`, nie wartością na sztywno.
+Usługa budowlana nie jest sprzedażą nieruchomości. Faktura za usługę
+budowlaną **nie ma GTU_10** i zwykle żadnego GTU (usługi budowlane nie są
+w katalogu GTU_01-GTU_13). GTU_10 wystąpi wyłącznie, gdy przedmiotem
+faktury jest sprzedaż samego gruntu, budynku albo budowli; program tego nie
+wyklucza: `gtu` jest parametrem `zasilanie_sprzedaz()`, nie wartością na
+sztywno.
 
 ### Odliczenie VAT — pełne/częściowe/brak
 

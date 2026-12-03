@@ -58,7 +58,7 @@ def _faktura(cena_netto: Decimal, zalacznik_15: bool) -> DaneFaktury:
         tryb_vat="vat",
         pozycje=(
             PozycjaFaktury(
-                nazwa="Roboty budowlane",
+                nazwa="Laptop",
                 ilosc=Decimal("1"),
                 jm="szt",
                 cena_netto=cena_netto,

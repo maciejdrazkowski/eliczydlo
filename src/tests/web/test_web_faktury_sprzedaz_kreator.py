@@ -108,7 +108,7 @@ def test_formularz_jawnie_wznawia_przerwany_szkic_trescia_z_bazy(
 
     assert f"WZNOWIENIE: istnieje przerwana faktura {szkic.numer}" in tekst_widoczny(html)
     assert f'value="{szkic.nabywca_nip}"' in html and "Gmina Testowa" in html
-    assert "Roboty budowlane" in html
+    assert "Laptop" in html
     # znacznik załącznika 15 z szkicu jest odtworzony, nie domyślny
     assert re.search(r'name="zal15_[^"]+" value="tak" checked', html) #: przełącznik zamiast <select>
 

@@ -748,7 +748,7 @@ def test_remanent_koncowy_z_pozycji_ekranu_daje_poprawny_dochod_roczny_po_zamkni
 
         def _exec_z_pozycja(self):
             tabela = self._tabela_pozycji
-            tabela.item(0, ekran_modul._INDEKS_REM_NAZWA).setText("Materiały budowlane")
+            tabela.item(0, ekran_modul._INDEKS_REM_NAZWA).setText("Materiały biurowe")
             tabela.item(0, ekran_modul._INDEKS_REM_ILOSC).setText("1")
             tabela.item(0, ekran_modul._INDEKS_REM_CENA).setText("500,00")
             self._sprobuj_zatwierdzic()

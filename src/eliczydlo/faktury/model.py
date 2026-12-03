@@ -46,7 +46,7 @@ _GROSZ = Decimal("0.01")
 
 #: Mapowanie kodu stawki -> (nr grupy P_13_x/P_14_x nagłówka, czy grupa ma P_14).
 #: "0" mapuje na P_13_6_1 (0% krajowe, bez WDT/eksportu — jedyny
-#: realistyczny wariant dla usług budowlanych krajowych).
+#: realistyczny wariant dla sprzedaży krajowej).
 #: KOLEJNOŚĆ KLUCZY = kolejność grup w `xsd:sequence` elementu `Fa` schemy
 #: `schemat_FA(3)_v1-0E.xsd` (P_13_1, P_13_2, P_13_3, P_13_6_1, P_13_7) —
 #: `faktury.fa3.buduj_fa3` emituje grupy w tej kolejności; pilnuje jej
@@ -72,8 +72,7 @@ class PozycjaFaktury:
     cena_netto: Decimal
     stawka_vat: str  # jedna z STAWKI_DOPUSZCZONE
     #: Czy towar/usługa tej pozycji należy do załącznika nr 15 do ustawy
-    # o VAT (roboty budowlane są tam szeroko reprezentowane — 
-    #: zadanie). To jest DECYZJA PODATNIKA, nie coś wyliczane
+    #: o VAT. To jest DECYZJA PODATNIKA, nie coś wyliczane
     #: automatycznie po PKWiU/nazwie — program tylko ją zapamiętuje i
     #: egzekwuje konsekwencje (próg MPP, PROG_MPP_OBOWIAZKOWY_BRUTTO).
     zalacznik_15: bool = False

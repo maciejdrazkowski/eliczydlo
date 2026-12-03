@@ -182,7 +182,7 @@ def _zbuduj_rok_syntetyczny(conn: sqlite3.Connection) -> int:
         data_zdarzenia=date(2026, 9, 10),
         nip_kontrahenta=_NIP_GMINY,
         nazwa_kontrahenta="Gmina Testowa",
-        opis="Roboty budowlane wg umowy 1/2026",
+        opis="Usługi doradcze wg umowy 1/2026",
         kwota_netto=Decimal("20000.00"),
         nip_pracodawcow=[],
         nr_ksef="1234567890-20260910-ABCDEF123456-A1",
@@ -199,7 +199,7 @@ def _zbuduj_rok_syntetyczny(conn: sqlite3.Connection) -> int:
             kol11_razem_przychod, kol12_zakup_towarow, kol13_koszty_uboczne_zakupu,
             kol14_wynagrodzenia, kol15_pozostale_wydatki, kol16_razem_wydatki,
             kol18_koszty_br, zrodlo_typ
-        ) VALUES (?, ?, '2026-10', '2026-10-15', 'Prace rozwojowe nad nowa metoda budowy',
+        ) VALUES (?, ?, '2026-10', '2026-10-15', 'Prace rozwojowe nad nowa metoda pomiaru',
                   ?, ?, ?, ?, ?, ?, ?, ?, ?, 'dowod_wewnetrzny')
         """,
         (rok, lp, "0", "0", "0", "0", "0", "0", "0", "0", "2000.00"),
@@ -207,7 +207,7 @@ def _zbuduj_rok_syntetyczny(conn: sqlite3.Connection) -> int:
     conn.commit()
 
     st_id = srodki_trwale.przyjmij_srodek_trwaly(
-        conn, "Koparka", "KST-1", date(2026, 7, 20), Decimal("12000.00"), Decimal("0.20")
+        conn, "Ploter", "KST-1", date(2026, 7, 20), Decimal("12000.00"), Decimal("0.20")
     )
     srodki_trwale.zaksieguj_odpis(conn, st_id, "2026-11")
 
