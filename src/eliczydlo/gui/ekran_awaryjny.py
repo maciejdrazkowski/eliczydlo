@@ -12,14 +12,34 @@ domenowa, tylko wybór, który z gotowych opisów pokazać."""
 
 from __future__ import annotations
 
+import logging
+import os
 import sqlite3
+from datetime import date
+from pathlib import Path
 
+from PySide6.QtCore import Signal
 from PySide6.QtGui import QResizeEvent
-from PySide6.QtWidgets import QLabel, QPushButton, QTextEdit, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QFileDialog,
+    QFormLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QTextEdit,
+    QVBoxLayout,
+    QWidget,
+)
 
-from eliczydlo.core.config import KonfiguracjaError
+from eliczydlo.core import kontekst as core_kontekst
+from eliczydlo.core.config import ZMIENNA_SRODOWISKOWA_CONFIG, KonfiguracjaError
 from eliczydlo.core.db import ZapisDoProdukcjiWTestachError
 from eliczydlo.gui import powloka
+from eliczydlo.gui.logowanie import LOGGER_NAZWA
+from eliczydlo.uslugi import inicjacja, rejestr_podmiotow
 
 _KROKI_ODTWORZENIA = """Baza (dane/eliczydlo.db) jest źródłem prawdy OPERACYJNEJ, ale nie
 jedynym: program po każdej zmianie zrzuca stan do plików
@@ -46,10 +66,11 @@ tekstowych w dane/eksport/ i to one wchodzą do gita. Kroki odtworzenia:
 def _rozpoznaj_przyczyne(wyjatek: BaseException) -> str:
     if isinstance(wyjatek, KonfiguracjaError):
         return (
-            "Nie udało się wczytać config.toml. Program szuka go w górę od "
-            "katalogu instalacji, albo pod ścieżką ze zmiennej "
-            "środowiskowej ELICZYDLO_CONFIG. Sprawdź, czy uruchamiasz "
-            f"aplikację z właściwego miejsca.\n\nSzczegóły: {wyjatek}"
+            "Nie udało się wczytać config.toml. Program bierze go ze ścieżki "
+            "w zmiennej środowiskowej ELICZYDLO_CONFIG, a bez niej szuka "
+            "w górę od katalogu instalacji. Poniżej są dwie drogi: wskazanie "
+            "istniejącego configu albo założenie nowego podmiotu."
+            f"\n\nSzczegóły: {wyjatek}"
         )
     if isinstance(wyjatek, ZapisDoProdukcjiWTestachError):
         # Nie powinno wystąpić poza testami — bezpiecznik reaguje tylko
@@ -73,7 +94,126 @@ def _rozpoznaj_przyczyne(wyjatek: BaseException) -> str:
     return f"Nierozpoznany błąd startu ({type(wyjatek).__name__}).\n\nSzczegóły: {wyjatek}"
 
 
+def _katalog_wyznaczony_zmienna() -> Path | None:
+    """Katalog, w którym następny start poszuka configu: rodzic pliku ze
+    zmiennej `ELICZYDLO_CONFIG`, gdy ten plik nazywa się `config.toml` (tak
+    nazywa go `zaloz_podmiot`). Inna nazwa albo brak zmiennej: `None`, a
+    katalog wskazuje użytkownik."""
+    wartosc = os.environ.get(ZMIENNA_SRODOWISKOWA_CONFIG)
+    if not wartosc:
+        return None
+    sciezka = Path(wartosc)
+    return sciezka.parent if sciezka.name == "config.toml" else None
+
+
+def _opis_wyniku_zalozenia(wynik: inicjacja.WynikZalozenia) -> str:
+    """To samo, co drukuje `eliczydlo podmiot zaloz`: co powstało i co zostaje
+    człowiekowi. Lista czynności jest na ekranie, bo „gotowe” nie jest."""
+    wiersze = [
+        f"Podmiot założony: {wynik.entity_id}, {wynik.nazwa}",
+        f"  forma prawna: {wynik.forma_prawna}",
+        f"  katalog: {wynik.katalog}",
+        f"  config: {wynik.plik_config}",
+        f"  baza: {wynik.sciezka_bazy}",
+        f"  migracje zastosowane: {len(wynik.migracje)}",
+    ]
+    if wynik.braki_konfiguracji:
+        wiersze.append("\nPOLA DO UZUPEŁNIENIA w config.toml:")
+        wiersze.extend(f"  {pole}" for pole in wynik.braki_konfiguracji)
+    wiersze.append("\nCZYNNOŚCI, KTÓRYCH PROGRAM NIE WYKONA ZA CIEBIE:")
+    wiersze.extend(
+        f"  {numer}. {czynnosc}"
+        for numer, czynnosc in enumerate(wynik.czynnosci_wlasciciela, start=1)
+    )
+    return "\n".join(wiersze)
+
+
+class DialogNowegoPodmiotu(QDialog):
+    """Formularz do `uslugi.inicjacja.zaloz_podmiot`, tej samej funkcji co
+    `eliczydlo podmiot zaloz` (reguła 4: okno niczego nie liczy). Pola jak
+    opcje polecenia i bez wartości domyślnych (reguła 5): forma prawna,
+    NIP, nazwa i data rozpoczęcia są do wpisania, katalog jest wskazany
+    zmienną `ELICZYDLO_CONFIG` albo wybrany przez użytkownika.
+
+    Odmowa usługi zostaje w tym oknie jako tekst; nic nie powstaje na dysku,
+    bo usługa odmawia przed pierwszym zapisem."""
+
+    def __init__(self, katalog: Path, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Załóż nowy podmiot")
+        self.katalog = katalog
+        self.wynik: inicjacja.WynikZalozenia | None = None
+
+        self.forma = QComboBox()
+        self.forma.addItem("(wybierz formę prawną)", None)
+        self.forma.addItem("jdg: jednoosobowa działalność (KPiR)", "jdg")
+        self.forma.addItem("sp_zoo: spółka z o.o. (pełne księgi)", "sp_zoo")
+        self.nip = QLineEdit()
+        self.nazwa = QLineEdit()
+        self.data_rozpoczecia = QLineEdit()
+        self.data_rozpoczecia.setPlaceholderText("RRRR-MM-DD")
+        self.komunikat = QLabel("")
+        self.komunikat.setWordWrap(True)
+        self.komunikat.setProperty("rola", "blad")
+
+        formularz = QFormLayout()
+        formularz.addRow("Forma prawna", self.forma)
+        formularz.addRow("NIP", self.nip)
+        formularz.addRow("Nazwa", self.nazwa)
+        formularz.addRow("Data rozpoczęcia działalności", self.data_rozpoczecia)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.button(QDialogButtonBox.StandardButton.Ok).setText("Załóż")
+        przyciski.button(QDialogButtonBox.StandardButton.Cancel).setText("Anuluj")
+        przyciski.accepted.connect(self.zaloz)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(QLabel(f"Katalog nowego podmiotu (musi być pusty): {katalog}"))
+        uklad.addLayout(formularz)
+        uklad.addWidget(self.komunikat)
+        uklad.addWidget(przyciski)
+
+    def zaloz(self) -> None:
+        """Wołane przyciskiem „Załóż”: parsuje pola tak jak CLI i oddaje całą
+        robotę usłudze."""
+        try:
+            data_rozpoczecia = date.fromisoformat(self.data_rozpoczecia.text().strip())
+        except ValueError:
+            self.komunikat.setText(
+                f"Data rozpoczęcia {self.data_rozpoczecia.text()!r} nie jest datą w formacie RRRR-MM-DD."
+            )
+            return
+        try:
+            nip = inicjacja.normalizuj_nip(self.nip.text())
+            wynik = inicjacja.zaloz_podmiot(
+                self.katalog,
+                kontekst=core_kontekst.Kontekst.nowy(
+                    entity_id=nip, source="gui", reason="podmiot zaloz"
+                ),
+                nip=nip,
+                nazwa=self.nazwa.text(),
+                data_rozpoczecia=data_rozpoczecia,
+                forma_prawna=self.forma.currentData(),
+            )
+        except (inicjacja.InicjacjaError, rejestr_podmiotow.RejestrError) as e:
+            self.komunikat.setText(str(e))
+            return
+        logging.getLogger(LOGGER_NAZWA).info(
+            "Założono podmiot %s, config: %s", wynik.entity_id, wynik.plik_config
+        )
+        self.wynik = wynik
+        self.accept()
+
+
 class EkranAwaryjny(QWidget):
+    #: Plik configu, z którym okno ma spróbować wystartować: wskazany przez
+    #: użytkownika albo świeżo założony. Ekran niczego nie wczytuje sam; robi to
+    #: `aplikacja.uruchom`, to samo `core.config.wczytaj` co przy zwykłym starcie.
+    config_wskazany = Signal(object)
+
     def __init__(self, wyjatek: BaseException, sciezka_log=None, parent=None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Baza danych niedostępna")
@@ -113,6 +253,8 @@ class EkranAwaryjny(QWidget):
 
         uklad = QVBoxLayout(self)
         uklad.addWidget(self._stan_awarii)
+        if isinstance(wyjatek, KonfiguracjaError):
+            self._dodaj_drogi_pierwszego_uruchomienia(uklad)
         uklad.addWidget(QLabel("Kroki odtworzenia:"))
         uklad.addWidget(kroki)
 
@@ -125,6 +267,56 @@ class EkranAwaryjny(QWidget):
         przycisk_zamknij.setProperty("rola", "glowny")
         przycisk_zamknij.clicked.connect(self.close)
         uklad.addWidget(przycisk_zamknij)
+
+    def _dodaj_drogi_pierwszego_uruchomienia(self, uklad: QVBoxLayout) -> None:
+        """Brak configu to zwykle pierwsze uruchomienie, więc ekran daje dwie
+        drogi zamiast samego opisu."""
+        uklad.addWidget(QLabel("Pierwsze uruchomienie: wybierz jedną z dróg."))
+        self.przycisk_wskaz = QPushButton("Wskaż istniejący config.toml…")
+        self.przycisk_wskaz.clicked.connect(self._wskaz_config)
+        self.przycisk_nowy = QPushButton("Załóż nowy podmiot…")
+        self.przycisk_nowy.clicked.connect(self._zaloz_podmiot)
+        uklad.addWidget(self.przycisk_wskaz)
+        uklad.addWidget(self.przycisk_nowy)
+        self.komunikat = QLabel("")
+        self.komunikat.setWordWrap(True)
+        uklad.addWidget(self.komunikat)
+        self.wynik_zalozenia = QTextEdit()
+        self.wynik_zalozenia.setReadOnly(True)
+        self.wynik_zalozenia.setVisible(False)
+        uklad.addWidget(self.wynik_zalozenia)
+        self.przycisk_uruchom = QPushButton("Uruchom program z tym configiem")
+        self.przycisk_uruchom.setVisible(False)
+        uklad.addWidget(self.przycisk_uruchom)
+
+    def pokaz_komunikat(self, tekst: str) -> None:
+        self.komunikat.setText(tekst)
+
+    def _wskaz_config(self) -> None:
+        sciezka, _filtr = QFileDialog.getOpenFileName(
+            self, "Wskaż config.toml", "", "config.toml (*.toml)"
+        )
+        if sciezka:
+            self.config_wskazany.emit(Path(sciezka))
+
+    def _zaloz_podmiot(self) -> None:
+        katalog = _katalog_wyznaczony_zmienna()
+        if katalog is None:
+            wybrany = QFileDialog.getExistingDirectory(self, "Pusty katalog nowego podmiotu")
+            if not wybrany:
+                return
+            katalog = Path(wybrany)
+        dialog = DialogNowegoPodmiotu(katalog, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted or dialog.wynik is None:
+            return
+        wynik = dialog.wynik
+        self.wynik_zalozenia.setPlainText(_opis_wyniku_zalozenia(wynik))
+        self.wynik_zalozenia.setVisible(True)
+        self.przycisk_uruchom.setVisible(True)
+        self.przycisk_nowy.setEnabled(False)
+        self.przycisk_uruchom.clicked.connect(
+            lambda: self.config_wskazany.emit(wynik.plik_config)
+        )
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)

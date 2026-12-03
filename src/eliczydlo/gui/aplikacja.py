@@ -58,37 +58,20 @@ def _wskazany_config(argv_bez_nazwy_programu: list[str]) -> Path | None:
     return znane.config
 
 
-def uruchom(argv: list[str] | None = None) -> int:
-    sciezka_log = logowanie.skonfiguruj_logowanie()
-
-    argv_pelne = argv if argv is not None else sys.argv
-    sciezka_config = _wskazany_config(argv_pelne[1:])
-
-    app = QApplication(argv_pelne)
-    app.setOrganizationName(_ORGANIZACJA)
-    app.setApplicationName(_APLIKACJA)
-    # Arkusz stylów PRZED zbudowaniem jakiegokolwiek okna (sekcja "Co
-    # zbudować" pkt 2 zadania stylu) — inaczej pierwsze widżety
-    # narysowałyby się domyślnym, bezstylowym wyglądem Qt.
-    app.setStyleSheet(styl.arkusz())
-
-    logowanie.zainstaluj_excepthook(
-        lambda typ, wartosc, tb: pokaz_blad_krytyczny(typ, wartosc, tb, sciezka_log)
+def _pokaz_ekran_awaryjny(wyjatek: BaseException, sciezka_log, uchwyty: dict[str, object]) -> None:
+    """Zaloguj awarię startu i pokaż ekran awaryjny. Config podany na ekranie
+    (przy braku configu: wskazany albo świeżo założony) wraca do startu."""
+    ekran = _zaloguj_i_zbuduj_ekran_awaryjny(wyjatek, sciezka_log)
+    uchwyty["ekran_awaryjny"] = ekran
+    ekran.config_wskazany.connect(
+        lambda sciezka: _start_z_wskazanego_configu(ekran, sciezka, sciezka_log, uchwyty)
     )
+    ekran.show()
 
-    # Import odroczony: samo wczytanie config.toml nie potrzebuje Qt,
-    # ale importuje moduły domenowe (tomllib) — trzymane obok reszty
-    # importów domenowych, nie na górze pliku GUI, dla spójności ze
-    # wzorcem CLI (`__main__.py::_otworz_baze`).
-    from eliczydlo.core import config as core_config
 
-    try:
-        cfg = core_config.wczytaj(sciezka_config=sciezka_config)
-    except core_config.KonfiguracjaError as e:
-        ekran = _zaloguj_i_zbuduj_ekran_awaryjny(e, sciezka_log)
-        ekran.show()
-        return app.exec()
-
+def _wystartuj(cfg, sciezka_log, uchwyty: dict[str, object]) -> None:
+    """Start okna na wczytanym configu: wątek bazy, przełącznik podmiotu i
+    sygnały, które pokażą okno główne albo ekran awaryjny."""
     watek = WatekBazy(cfg, cfg.sciezka("baza_danych"))
 
     # Przełącznik podmiotu jest WŁAŚCICIELEM kontekstu okna:
@@ -99,10 +82,7 @@ def uruchom(argv: list[str] | None = None) -> int:
     # po starcie dokładnie tym, o czym ktoś zapomniał.
     przelacznik = PrzelacznikPodmiotu(cfg, watek)
 
-    # Referencje trzymane w zamknięciu (closure), żeby Python nie
-    # zebrał okna/ekranu jako śmieć zaraz po `show` — `QApplication`
-    # sam nie trzyma referencji do okien najwyższego poziomu.
-    uchwyty: dict[str, object] = {"przelacznik": przelacznik}
+    uchwyty["przelacznik"] = przelacznik
 
     def _na_gotowy() -> None:
         przelacznik.zbuduj_okno()
@@ -112,9 +92,7 @@ def uruchom(argv: list[str] | None = None) -> int:
         okno.show()  # type: ignore[attr-defined]
 
     def _na_blad_startu(wyjatek: BaseException) -> None:
-        ekran = _zaloguj_i_zbuduj_ekran_awaryjny(wyjatek, sciezka_log)
-        uchwyty["ekran_awaryjny"] = ekran
-        ekran.show()
+        _pokaz_ekran_awaryjny(wyjatek, sciezka_log, uchwyty)
 
     def _na_nieudane_przelaczenie(wyjatek: BaseException) -> None:
         """Dwa różne stany pod jednym sygnałem — rozróżnione typem, bo
@@ -140,10 +118,68 @@ def uruchom(argv: list[str] | None = None) -> int:
     przelacznik.przelaczenie_nieudane.connect(_na_nieudane_przelaczenie)
     watek.start()
 
+
+def _start_z_wskazanego_configu(ekran, sciezka, sciezka_log, uchwyty: dict[str, object]) -> None:
+    """Ekran awaryjny podał config (wskazany albo świeżo założony): ta sama
+    próba wczytania co przy zwykłym starcie. Odmowa zostaje na ekranie i w
+    logu; sukces chowa ekran (nie zamyka go: zamknięcie ostatniego okna
+    skończyłoby program, zanim pokaże się okno główne)."""
+    from eliczydlo.core import config as core_config
+
+    try:
+        cfg = core_config.wczytaj(sciezka_config=sciezka)
+    except core_config.KonfiguracjaError as e:
+        logging.getLogger(logowanie.LOGGER_NAZWA).error(
+            "Config wskazany na ekranie awaryjnym nie dał się wczytać: %s", e
+        )
+        ekran.pokaz_komunikat(f"Nie udało się wczytać {sciezka}: {e}")
+        return
+    ekran.hide()
+    _wystartuj(cfg, sciezka_log, uchwyty)
+
+
+def uruchom(argv: list[str] | None = None) -> int:
+    sciezka_log = logowanie.skonfiguruj_logowanie()
+
+    argv_pelne = argv if argv is not None else sys.argv
+    sciezka_config = _wskazany_config(argv_pelne[1:])
+
+    app = QApplication(argv_pelne)
+    app.setOrganizationName(_ORGANIZACJA)
+    app.setApplicationName(_APLIKACJA)
+    # Arkusz stylów PRZED zbudowaniem jakiegokolwiek okna (sekcja "Co
+    # zbudować" pkt 2 zadania stylu) — inaczej pierwsze widżety
+    # narysowałyby się domyślnym, bezstylowym wyglądem Qt.
+    app.setStyleSheet(styl.arkusz())
+
+    logowanie.zainstaluj_excepthook(
+        lambda typ, wartosc, tb: pokaz_blad_krytyczny(typ, wartosc, tb, sciezka_log)
+    )
+
+    # Import odroczony: samo wczytanie config.toml nie potrzebuje Qt,
+    # ale importuje moduły domenowe (tomllib) — trzymane obok reszty
+    # importów domenowych, nie na górze pliku GUI, dla spójności ze
+    # wzorcem CLI (`__main__.py::_otworz_baze`).
+    from eliczydlo.core import config as core_config
+
+    # Referencje trzymane w zamknięciu (closure), żeby Python nie
+    # zebrał okna/ekranu jako śmieć zaraz po `show` — `QApplication`
+    # sam nie trzyma referencji do okien najwyższego poziomu.
+    uchwyty: dict[str, object] = {}
+
+    try:
+        cfg = core_config.wczytaj(sciezka_config=sciezka_config)
+    except core_config.KonfiguracjaError as e:
+        _pokaz_ekran_awaryjny(e, sciezka_log, uchwyty)
+    else:
+        _wystartuj(cfg, sciezka_log, uchwyty)
+
     kod_wyjscia = app.exec()
 
     # `przelacznik.watek`, nie `watek`: po przełączeniu podmiotu wątek
     # startowy już nie żyje, a żyje ten otwarty na drugiej bazie.
-    przelacznik.watek.zatrzymaj()
-    przelacznik.watek.wait()
+    przelacznik = uchwyty.get("przelacznik")
+    if isinstance(przelacznik, PrzelacznikPodmiotu):
+        przelacznik.watek.zatrzymaj()
+        przelacznik.watek.wait()
     return kod_wyjscia

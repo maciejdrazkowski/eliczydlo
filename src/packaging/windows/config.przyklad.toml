@@ -1,0 +1,15 @@
+# Opis configu obok programu. Program tego pliku nie wczytuje: czyta config.toml
+# ze ścieżki w zmiennej środowiskowej ELICZYDLO_CONFIG (instalator ustawia ją na
+# config.toml w katalogu danych użytkownika, jeśli jej jeszcze nie było).
+# Program nie podstawia żadnych wartości domyślnych: puste pole to odmowa.
+#
+# Config nie powstaje ręcznie. Przy pierwszym uruchomieniu okno proponuje
+# "Załóż nowy podmiot", a z wiersza poleceń robi to samo:
+#   eliczydlo podmiot zaloz --katalog <pusty katalog> --nip <NIP> --nazwa <nazwa> \
+#       --forma jdg|sp_zoo --data-rozpoczecia RRRR-MM-DD
+# Powstały config.toml ma pola oznaczone jako do uzupełnienia; ich listę drukuje
+# to samo polecenie.
+#
+# Istniejący config.toml (np. przeniesiony z innego komputera razem z katalogiem
+# danych) wskazuje zmienna ELICZYDLO_CONFIG. Przycisk "Wskaż istniejący
+# config.toml" w oknie otwiera go tylko na bieżące uruchomienie.

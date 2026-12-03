@@ -9,7 +9,8 @@ logu, nie zniknęła).
 
 Lokalizacja pliku log jest infrastrukturą GUI, nie regułą księgową —
 `znajdz_katalog_logow` sprawdza zmienną środowiskową
-`ELICZYDLO_CONFIG` (ta sama, którą priorytetyzuje `core.config.wczytaj`),
+`ELICZYDLO_CONFIG` (ta sama, którą priorytetyzuje `core.config.wczytaj`;
+log trafia obok wskazanego pliku, także gdy go jeszcze nie ma),
 a dopiero potem `core.config.znajdz_katalog_glowny` (funkcja narzędziowa
 bez logiki domenowej: szuka `config.toml` w górę od ścieżki), z
 awaryjnym fallbackiem do katalogu tymczasowego systemu, gdyby repo nie
@@ -52,10 +53,13 @@ def znajdz_katalog_logow() -> Path:
     `core.db.ZapisDoProdukcjiWTestachError`)."""
     from eliczydlo.core import config as core_config
 
-    if core_config.ZMIENNA_SRODOWISKOWA_CONFIG in os.environ:
-        sciezka_config = Path(os.environ[core_config.ZMIENNA_SRODOWISKOWA_CONFIG])
-        if sciezka_config.is_file():
-            return sciezka_config.parent / "dane" / "logi"
+    # Zmienna wyznacza katalog logu także wtedy, gdy wskazanego pliku jeszcze
+    # nie ma: instalator ustawia ją na miejsce przyszłego configu, a start bez
+    # configu (pierwsze uruchomienie) ma zostawić ślad właśnie tam, nie w
+    # katalogu tymczasowym.
+    wskazany = os.environ.get(core_config.ZMIENNA_SRODOWISKOWA_CONFIG)
+    if wskazany:
+        return Path(wskazany).parent / "dane" / "logi"
 
     try:
         root = core_config.znajdz_katalog_glowny()

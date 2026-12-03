@@ -12,10 +12,11 @@
     (`pip install -e src`), więc `-m eliczydlo.gui` znajduje moduł
     niezależnie od cwd.
 
-    Decyzja: BEZ PyInstallera. Pakowanie do
-    pojedynczego .exe na Windowsie ściąga fałszywe alarmy antywirusowe
-    i wymaga podpisu kodu — program działa na jednej maszynie i jednym
-    koncie, więc skrót wystarcza.
+    Skrypt służy do pracy z drzewa źródeł (deweloper). Użytkownik
+    instaluje program instalatorem `.exe` z `packaging/windows/`, który
+    sam zakłada skrót „eLiczydło” na Pulpicie i w menu Start. Skrót ze
+    źródeł ma w nazwie dopisek „(źródła)”, żeby nie nadpisywać skrótu
+    z instalatora i odwrotnie.
 
     Warunek wstępny: log
     plikowy i `sys.excepthook` (`gui/logowanie.py`) muszą
@@ -52,7 +53,7 @@ if (-not (Test-Path -LiteralPath $pythonw -PathType Leaf)) {
 }
 
 $pulpit = [Environment]::GetFolderPath("Desktop")
-$sciezkaSkrotu = Join-Path $pulpit "Księgowość kowalski.example.lnk"
+$sciezkaSkrotu = Join-Path $pulpit "eLiczydło (źródła).lnk"
 
 $wshShell = New-Object -ComObject WScript.Shell
 $skrot = $wshShell.CreateShortcut($sciezkaSkrotu)
@@ -62,7 +63,7 @@ $skrot.WorkingDirectory = $katalogGlowny
 # Ikona domyślna interpretera Pythona — zero dodatkowych zależności
 # (ikona domyślna, bez dokładania zależności).
 $skrot.IconLocation = "$pythonw,0"
-$skrot.Description = "Program księgowy kowalski.example — KSeF, KPIR, JPK, podatki"
+$skrot.Description = "eLiczydło z drzewa źródeł — KSeF, KPIR, JPK, podatki"
 $skrot.Save()
 
 Write-Host "Skrót utworzony: $sciezkaSkrotu"

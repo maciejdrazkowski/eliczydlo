@@ -1,0 +1,257 @@
+# Instalator Windows: program spakowany PyInstallerem (tryb katalogu, okno bez
+# konsoli i konsolowe CLI) i instalator Inno Setup, budowane i sprawdzane na
+# czystym runnerze `windows-2025`. PyInstaller buduje tylko na Windows, więc
+# dowodem jest ten bieg: budowa, kontrola kompletności `dist`, instalacja
+# cicha, test dymny, instalacja nowszej wersji na wierzch, odinstalowanie,
+# artefakt `.exe`. Instalator nie jest podpisany, więc Windows SmartScreen
+# ostrzega przy pierwszym uruchomieniu.
+#
+# Minuty runnera Windows są płatne, więc bieg rusza tylko z pusha na `main`
+# i `instalator` przy zmianie plików programu albo instalatora, z pusha tagu
+# `v*` i ręcznie. `workflow_dispatch` działa dopiero dla workflow z gałęzi
+# domyślnej, stąd push na gałąź roboczą. Kolejny push na tę samą gałąź
+# anuluje poprzedni bieg.
+#
+# Tag `v<wersja>` (wersja z `src/pyproject.toml`) dołącza instalator do
+# wydania GitHub o tej nazwie; wydanie powstaje, gdy go jeszcze nie ma.
+# Filtr `paths` nie dotyczy tagów, więc każdy tag `v*` buduje instalator.
+#
+# Wersje narzędzi przypięte: PyInstaller i jego hooki w kroku zależności,
+# Inno Setup pobierany z wydania z sumą SHA-256 (obraz runnera ma własną
+# wersję i zmienia się bez naszej wiedzy). Zależności programu z zamków.
+
+name: Instalator Windows
+
+on:
+  push:
+    branches: [main, instalator]
+    tags: ["v*"]
+    paths:
+      - .github/workflows/instalator-windows.yml
+      - src/eliczydlo/**
+      - src/packaging/windows/**
+      - src/pyproject.toml
+      - src/requirements*.lock
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  instalator:
+    name: program spakowany i instalator (Python 3.14, windows-2025)
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: src
+    env:
+      PYTHONUNBUFFERED: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+      PYTHONUTF8: "1"
+      # Nazwy z zewnątrz: ten sam skrypt `.iss` i ten sam `.spec` obsłużą
+      # odmianę programu o innych nazwach i innym AppId. AppId zostaje ten
+      # sam we wszystkich wersjach, bo po nim nowy instalator nadpisuje stary.
+      APP_NAZWA: eLiczydło
+      APP_WYDAWCA: autorzy eLiczydła
+      APP_NAZWA_PLIKU: eliczydlo
+      APP_ID: C003DA01-65B8-4C58-B4E9-CC4EBEFE9EC0
+      PAKIET_KATALOG: eliczydlo
+      PAKIET_CLI: eliczydlo
+      PAKIET_OKNO: eliczydlo-okno
+      PYINSTALLER_WERSJA: 6.22.3
+      PYINSTALLER_HOOKS_WERSJA: "2026.10"
+      PIP_LICENSES_WERSJA: 6.0.0
+      INNO_WERSJA: 6.7.1
+      INNO_SHA256: 4d11e8050b6185e0d49bd9e8cc661a7a59f44959a621d31d11033124c4e8a7b0
+    outputs:
+      plik: ${{ steps.wersja.outputs.plik }}
+    steps:
+      - name: Pobranie repozytorium
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Python 3.14 (wersja produkcyjna)
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: src/requirements-gui.lock
+
+      - name: Zależności okna z zamków i PyInstaller
+        run: |
+          python -m pip install -r requirements-gui.lock
+          python -m pip install "pyinstaller==$env:PYINSTALLER_WERSJA" "pyinstaller-hooks-contrib==$env:PYINSTALLER_HOOKS_WERSJA"
+
+      - name: Wersja programu
+        id: wersja
+        run: |
+          $wersja = python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])"
+          if (-not $wersja) { throw 'Brak wersji w pyproject.toml' }
+          # Tag wydania musi nazywać wersję, którą instalator zapisze w
+          # programach zainstalowanych; rozjazd to odmowa, nie zgadywanie.
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$wersja") {
+            throw "Tag $env:GITHUB_REF_NAME nie odpowiada wersji z pyproject.toml (v$wersja)"
+          }
+          "WERSJA=$wersja" >> $env:GITHUB_ENV
+          "plik=$env:APP_NAZWA_PLIKU-$wersja-instalator.exe" >> $env:GITHUB_OUTPUT
+          Write-Host "Wersja programu: $wersja"
+
+      - name: Nazwa zmiennej configu (jedno źródło w kodzie)
+        run: |
+          $zmienna = python -c "from eliczydlo.core.config import ZMIENNA_SRODOWISKOWA_CONFIG; print(ZMIENNA_SRODOWISKOWA_CONFIG)"
+          if (-not $zmienna) { throw 'Brak nazwy zmiennej configu' }
+          "ZMIENNA_CONFIG=$zmienna" >> $env:GITHUB_ENV
+          Write-Host "Zmienna configu: $zmienna"
+
+      - name: Budowa programu (PyInstaller, tryb katalogu)
+        run: |
+          pyinstaller packaging/windows/eliczydlo.spec --noconfirm --clean --distpath ../build/dist --workpath ../build/work
+          if ($LASTEXITCODE -ne 0) { throw "PyInstaller: kod $LASTEXITCODE" }
+
+      - name: Kontrola kompletności dist względem package-data
+        run: |
+          python packaging/windows/dane_pakietu.py . "../build/dist/$env:PAKIET_KATALOG"
+          if ($LASTEXITCODE -ne 0) { throw "Kontrola kompletności: kod $LASTEXITCODE" }
+
+      - name: Program uruchamia się przed pakowaniem do instalatora
+        run: |
+          & "../build/dist/$env:PAKIET_KATALOG/$env:PAKIET_CLI.exe" --help
+          if ($LASTEXITCODE -ne 0) { throw "--help: kod $LASTEXITCODE" }
+
+      - name: Licencje zależności do katalogu programu (pip-licenses)
+        run: |
+          python -m pip install "pip-licenses==$env:PIP_LICENSES_WERSJA"
+          # Narzędzia budowy i testowania oraz biblioteki wykluczone w pliku
+          # `.spec` nie trafiają do programu, więc nie trafiają też na listę.
+          $pomin = @(
+            'pip-licenses', 'prettytable', 'wcwidth', 'pip', 'setuptools', 'wheel',
+            'pyinstaller', 'pyinstaller-hooks-contrib', 'altgraph', 'pefile', 'pywin32-ctypes',
+            'pytest', 'pytest-qt', 'pluggy', 'iniconfig', 'pygments', 'hypothesis', 'sortedcontainers',
+            'mypy', 'mypy-extensions', 'librt', 'ast-serialize', 'pathspec', 'numpy', 'opencv-python-headless'
+          )
+          $katalog = (New-Item -ItemType Directory -Force "../build/dist/$env:PAKIET_KATALOG/licencje").FullName
+          pip-licenses --format=plain-vertical --with-urls --with-license-files --without-license-paths --ignore-packages @pomin --output-file (Join-Path $katalog 'zaleznosci.txt')
+          if ($LASTEXITCODE -ne 0) { throw "pip-licenses: kod $LASTEXITCODE" }
+          Get-Item (Join-Path $katalog 'zaleznosci.txt') | Format-Table Name, Length
+
+      - name: Inno Setup (przypięta wersja)
+        run: |
+          $plik = Join-Path $env:RUNNER_TEMP 'innosetup.exe'
+          Invoke-WebRequest -Uri "https://github.com/jrsoftware/issrc/releases/download/is-$($env:INNO_WERSJA.Replace('.', '_'))/innosetup-$env:INNO_WERSJA.exe" -OutFile $plik
+          $suma = (Get-FileHash -Algorithm SHA256 $plik).Hash
+          if ($suma -ne $env:INNO_SHA256.ToUpper()) { throw "Suma SHA-256 instalatora Inno Setup: $suma" }
+          $proces = Start-Process -FilePath $plik -Wait -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-'
+          if ($proces.ExitCode -ne 0) { throw "Instalacja Inno Setup: kod $($proces.ExitCode)" }
+          # Wersję gwarantuje przypięta suma SHA-256 pobranego instalatora
+          # (ProductVersion w ISCC.exe jest puste), więc tu tylko obecność.
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $iscc)) { throw "Brak $iscc po instalacji Inno Setup" }
+
+      - name: Instalator (iscc) i drugi, nowszy do instalacji na wierzch
+        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          $wspolne = @(
+            "/DNazwaAplikacji=$env:APP_NAZWA", "/DAppId=$env:APP_ID", "/DWydawca=$env:APP_WYDAWCA",
+            "/DNazwaPliku=$env:APP_NAZWA_PLIKU", "/DPlikOkna=$env:PAKIET_OKNO.exe",
+            "/DZmiennaConfig=$env:ZMIENNA_CONFIG",
+            "/DKatalogDist=$((Resolve-Path "../build/dist/$env:PAKIET_KATALOG").Path)",
+            "/DKatalogWyjscia=$((New-Item -ItemType Directory -Force '../build/wyjscie').FullName)"
+          )
+          & $iscc @wspolne "/DWersja=$env:WERSJA" packaging/windows/instalator.iss
+          if ($LASTEXITCODE -ne 0) { throw "iscc (wydanie): kod $LASTEXITCODE" }
+          # Nowsza wersja tylko do próby instalacji na wierzch; bez
+          # kompresji, bo liczy się nadpisanie, nie rozmiar.
+          & $iscc @wspolne "/DWersja=$env:WERSJA-na-wierzch" "/DKompresja=none" packaging/windows/instalator.iss
+          if ($LASTEXITCODE -ne 0) { throw "iscc (na wierzch): kod $LASTEXITCODE" }
+          Get-ChildItem ../build/wyjscie | Format-Table Name, Length
+
+      - name: Instalacja cicha
+        run: >
+          ./packaging/windows/test_instalatora.ps1 -Krok instaluj
+          -NazwaAplikacji $env:APP_NAZWA -AppId $env:APP_ID -ZmiennaConfig $env:ZMIENNA_CONFIG
+          -Instalator "../build/wyjscie/$env:APP_NAZWA_PLIKU-$env:WERSJA-instalator.exe"
+          -NazwaCli $env:PAKIET_CLI -NazwaOkna $env:PAKIET_OKNO
+
+      - name: Test dymny
+        run: >
+          ./packaging/windows/test_instalatora.ps1 -Krok dymny
+          -NazwaAplikacji $env:APP_NAZWA -AppId $env:APP_ID -ZmiennaConfig $env:ZMIENNA_CONFIG
+          -NazwaCli $env:PAKIET_CLI -NazwaOkna $env:PAKIET_OKNO
+
+      - name: Instalacja na wierzch
+        run: >
+          ./packaging/windows/test_instalatora.ps1 -Krok nawierzch
+          -NazwaAplikacji $env:APP_NAZWA -AppId $env:APP_ID -ZmiennaConfig $env:ZMIENNA_CONFIG
+          -Instalator "../build/wyjscie/$env:APP_NAZWA_PLIKU-$env:WERSJA-na-wierzch-instalator.exe"
+          -Wersja "$env:WERSJA-na-wierzch"
+          -NazwaCli $env:PAKIET_CLI -NazwaOkna $env:PAKIET_OKNO
+
+      - name: Odinstalowanie
+        run: >
+          ./packaging/windows/test_instalatora.ps1 -Krok odinstaluj
+          -NazwaAplikacji $env:APP_NAZWA -AppId $env:APP_ID -ZmiennaConfig $env:ZMIENNA_CONFIG
+          -NazwaCli $env:PAKIET_CLI -NazwaOkna $env:PAKIET_OKNO
+
+      - name: Podsumowanie
+        run: |
+          $plik = Get-Item "../build/wyjscie/$env:APP_NAZWA_PLIKU-$env:WERSJA-instalator.exe"
+          $dist = (Get-ChildItem -Recurse -File "../build/dist/$env:PAKIET_KATALOG" | Measure-Object Length -Sum).Sum
+          $wiersz = "Instalator: $($plik.Name), $($plik.Length) B ($([math]::Round($plik.Length / 1MB, 1)) MB); program rozpakowany: $([math]::Round($dist / 1MB, 1)) MB"
+          Write-Host $wiersz
+          $wiersz >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Artefakt instalatora
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: instalator-windows
+          path: build/wyjscie/${{ env.APP_NAZWA_PLIKU }}-${{ env.WERSJA }}-instalator.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Dzienniki instalatora i okna
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dzienniki
+          path: ${{ runner.temp }}/dzienniki
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # Osobne zadanie z prawem zapisu: budowa i test instalatora (cudzy kod z
+  # zależności) biegną tylko z prawem odczytu repozytorium.
+  wydanie:
+    name: instalator do wydania GitHub
+    needs: instalator
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Artefakt instalatora
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: instalator-windows
+          path: wydanie
+
+      - name: Wydanie z instalatorem
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          PLIK: wydanie/${{ needs.instalator.outputs.plik }}
+        run: |
+          test -f "$PLIK" || { echo "Brak $PLIK w artefakcie"; exit 1; }
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" "$PLIK" --clobber
+          else
+            gh release create "$TAG" "$PLIK" --verify-tag --title "eLiczydło $TAG" --notes "Instalator Windows: $(basename "$PLIK")."
+          fi
