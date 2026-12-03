@@ -27,7 +27,7 @@ from eliczydlo.podatki import pit36l_roczny, pit36l_xml, wplaty
 from eliczydlo.podatki.pit36l_roczny import DaneRoczneP36L
 from eliczydlo.podatki.wzory_pit36l import BrakWzoruDlaRokuError, wzor_dla_roku
 from eliczydlo.uslugi import podatki as uslugi_podatki
-from tests.conftest import REPO_ROOT
+from tests.conftest import REPO_ROOT, zasiej_zbieg_tytulow
 
 _GOLDEN = REPO_ROOT / "src" / "tests" / "golden"
 _GOLDEN_2025 = _GOLDEN / "PIT-36L_2025_syntetyczny.xml"
@@ -250,6 +250,7 @@ def _zbuduj_rok_2026(conn: sqlite3.Connection) -> None:
     koszt 1 000 zł w sierpniu, remanenty zerowe, składka zapłacona w 2026
     za VII–XI, zaliczki zapłacone za VII–XI (grudniowe — w 2027, poza
     ewidencją tego testu)."""
+    zasiej_zbieg_tytulow(conn)
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
     )

@@ -15,12 +15,14 @@ import pytest
 from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import deklaracja, profil as podatki_profil, stawki, wplaty
+from tests.conftest import zasiej_zbieg_tytulow
 
 
 @pytest.fixture
 def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
+    zasiej_zbieg_tytulow(polaczenie)
     yield polaczenie
     polaczenie.close()
 

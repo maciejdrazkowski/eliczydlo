@@ -17,7 +17,7 @@ import pytest
 
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
-from tests.conftest import NIP_TESTOWY
+from tests.conftest import NIP_TESTOWY, zasiej_zbieg_tytulow_w_pliku
 
 
 @pytest.fixture
@@ -35,6 +35,7 @@ def repo(tmp_path: Path) -> Path:
         '[jpk]\nkod_urzedu_skarbowego = "0202"\n',
         encoding="utf-8",
     )
+    zasiej_zbieg_tytulow_w_pliku(tmp_path / "dane" / "k.db")
     return tmp_path
 
 

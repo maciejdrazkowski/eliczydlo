@@ -19,7 +19,7 @@ import pytest
 
 from eliczydlo.core import config as core_config, db
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
-from tests.conftest import kontekst_testowy, NIP_TESTOWY, oznacz_podmiot
+from tests.conftest import kontekst_testowy, NIP_TESTOWY, oznacz_podmiot, zasiej_zbieg_tytulow
 
 
 @pytest.fixture
@@ -40,6 +40,7 @@ def cfg_conn(tmp_path: Path):
     cfg = core_config.wczytaj(sciezka_config=str(tmp_path / "config.toml"))
     conn = db.polacz(tmp_path / "dane" / "k.db")
     db.migruj(conn)
+    zasiej_zbieg_tytulow(conn)
     yield cfg, conn
     conn.close()
 

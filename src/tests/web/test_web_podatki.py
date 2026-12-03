@@ -27,6 +27,13 @@ from tests.web.pomocnicze_miesiaca import (
     wiersze,
     zasiej_przychod,
 )
+from tests.conftest import zasiej_zbieg_tytulow
+
+
+@pytest.fixture(autouse=True)
+def _zbieg_tytulow(baza_ksiegowa):
+    """Zaliczka i składka liczą się tylko przy zbiegu tytułów (kod 05 10)."""
+    zasiej_zbieg_tytulow(baza_ksiegowa)
 
 
 def _wplata(csrf, **nadpisania):

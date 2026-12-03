@@ -44,8 +44,8 @@ from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.transakcja import transakcja
 
 #: Składka na ubezpieczenie zdrowotne z działalności (ZUS, rachunek
-#: składkowy). Jedyna składka, jaką ta działalność płaci — zbieg tytułów
-# z etatem, 
+#: składkowy). Jedyna składka, jaką działalność płaci przy zbiegu tytułów z
+#: umową o pracę (kod 05 10), jedynym przypadku, który program liczy.
 RODZAJ_SKLADKA_ZDROWOTNA = "skladka_zdrowotna"
 
 #: Zaliczka na podatek dochodowy PIT-36L (mikrorachunek podatkowy).

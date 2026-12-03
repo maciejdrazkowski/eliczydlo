@@ -49,6 +49,7 @@ from decimal import Decimal
 
 from eliczydlo.podatki import obliczenia, rejestr_regul, stawki, wplaty
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 
 #: Składka zdrowotna liczona przez ten moduł jest składką NALEŻNĄ za dany
 #: miesiąc. Program nie ma żadnego źródła danych o faktycznych wpłatach do
@@ -435,6 +436,10 @@ def skladka_za_miesiac_wg_profilu(
             "nie ma jeszcze wyliczenia składki zdrowotnej. Zaimplementowane: "
             "'liniowy', 'skala'."
         )
+    # Podstawa składki zdrowotnej przyjmuje zerowe składki społeczne, a to
+    # jest prawdą tylko przy zbiegu tytułów (`podatki.ubezpieczenie
+    # .ZAKRES_SKLADEK`).
+    podatki_ubezpieczenie.wymagaj_zbiegu_tytulow(conn, miesiac, miesiac)
     if forma == "skala":
         stopa_klucz = rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA_OGOLNA
         miesiac_podstawy, dochod_podstawy, skladka = skladka_za_miesiac_skala(
@@ -553,6 +558,12 @@ def wylicz_narastajaco(
             "liczy narastająco JEDNĄ, niezmienną formą dla całego przebiegu "
             "i nie umie dziś rozdzielić okresu na fragmenty wg formy."
         )
+
+    # Każdy miesiąc przebiegu wnosi do dochodu zerowe składki społeczne,
+    # więc każdy musi mieć potwierdzony zbieg tytułów (`podatki
+    # .ubezpieczenie.ZAKRES_SKLADEK`); bez niego zaliczka byłaby zaniżona
+    # albo zawyżona po cichu.
+    podatki_ubezpieczenie.wymagaj_zbiegu_tytulow(conn, miesiac_startowy, miesiac_docelowy)
 
     if forma == "skala":
         skala_stawka_i = rejestr_regul.wartosc(
@@ -838,7 +849,7 @@ wypełnienia deklaracji.
 |---|---|
 | Przychód narastająco ({start_okna} – {w.miesiac}) | {w.przychod_narastajaco} zł |
 | Koszty uzyskania przychodu narastająco | {w.koszty_narastajaco} zł |
-| Składki społeczne z działalności | {modul.SKLADKI_SPOLECZNE_Z_DZIALALNOSCI} zł (zbieg tytułów — pokrywa etat) |
+| Składki społeczne z działalności | {modul.SKLADKI_SPOLECZNE_Z_DZIALALNOSCI} zł (zbieg tytułów: społeczne z umowy o pracę, kod 05 10) |
 | Dochód narastająco | {w.dochod_narastajaco} zł |
 | Składka zdrowotna należna narastająco | {w.skladka_zdrowotna_narastajaco} zł |
 | Składka zdrowotna ZAPŁACONA (ewidencja wpłat, wg dnia przelewu) | {w.skladka_zdrowotna_zaplacona_narastajaco} zł |
@@ -862,7 +873,7 @@ urzędu**.
 {wiersz_podstawy}
 | Stawka | {stawka_miesiaca * 100}% dochodu, nie mniej niż {minimum_miesiaca} zł |
 | **Składka zdrowotna za {w.miesiac}** | **{w.skladka_zdrowotna} zł** |
-| Kod tytułu ubezpieczenia | 05 10 (ZUS ZZA — wyłącznie zdrowotne, zbieg tytułów z etatem) |
+| Kod tytułu ubezpieczenia | 05 10 (ZUS ZZA, wyłącznie zdrowotne, zbieg tytułów z umową o pracę) |
 
 Podstawą jest dochód miesiąca **poprzedzającego** ten, za który składka
 jest należna (art. 81 ust. 2c ustawy o świadczeniach opieki zdrowotnej) —

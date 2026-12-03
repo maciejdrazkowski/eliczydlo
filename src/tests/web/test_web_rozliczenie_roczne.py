@@ -28,9 +28,17 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.web import ekrany
 from eliczydlo.web.ekrany import LIMIT_ZALACZNIK_ROCZNY
+from tests.conftest import zasiej_zbieg_tytulow
 from tests.web.dane_ekranow import ROK, liczba, rok_gotowy_do_zamkniecia, wpis_kosztowy
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze import zaloguj
+
+
+@pytest.fixture(autouse=True)
+def _zbieg_tytulow(baza_ksiegowa):
+    """Zaliczka i składka liczą się tylko przy zbiegu tytułów (kod 05 10)."""
+    zasiej_zbieg_tytulow(baza_ksiegowa)
+
 
 TOKEN = "token-rozliczenia-0123456789abcdef"
 

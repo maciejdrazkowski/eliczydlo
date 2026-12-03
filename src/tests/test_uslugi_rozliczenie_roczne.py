@@ -32,7 +32,7 @@ from eliczydlo.kpir import zamkniecie_roku
 from eliczydlo.podatki import skladka_roczna
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from eliczydlo.uslugi import podatki as uslugi_podatki
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, zasiej_zbieg_tytulow
 
 ROK = 2026
 #: Rok bez modułu stawek (`podatki/stawki_2026.py` jest jedyny) — nośnik
@@ -44,6 +44,7 @@ ROK_BEZ_STAWEK = 2027
 def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
+    zasiej_zbieg_tytulow(polaczenie)
     oznacz_podmiot(polaczenie)
     yield polaczenie
     polaczenie.close()

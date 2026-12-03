@@ -42,7 +42,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi.rozliczenie import Artefakt, PodsumowanieZamkniecia, StanKroku
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, zasiej_zbieg_tytulow
 
 ROK = 2026
 OKRES = f"{ROK}-08"
@@ -103,6 +103,7 @@ def _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj=None):
 
     conn_setup = db.polacz(sciezka_bazy)
     db.migruj(conn_setup)
+    zasiej_zbieg_tytulow(conn_setup)
     oznacz_podmiot(conn_setup)
     if przygotuj is not None:
         przygotuj(cfg, conn_setup)

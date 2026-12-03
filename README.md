@@ -102,7 +102,9 @@ Ustawienia firmy: dane rejestrowe z `config.toml`; strona przygotowuje tekst zmi
 - wyliczenia PIT (liniowy, skala), składka zdrowotna, zaliczki, informacje od płatników (PIT-11) i zestawienie PIT-37, zeznanie PIT-36L w XML;
 - rejestr VAT sprzedaży i zakupu, JPK_V7M z walidacją względem schematu XSD, wysyłka do bramki;
 - faktury sprzedaży w FA(3), wysyłka do KSeF, faktury korygujące, pobieranie faktur zakupu;
-- plik KEDU z deklaracją ZUS DRA.
+- plik KEDU z deklaracją ZUS DRA zawierającą tylko składkę zdrowotną (kod tytułu ubezpieczenia 05 10).
+
+Składki ZUS program liczy tylko przy zbiegu tytułów do ubezpieczeń: przedsiębiorca ma umowę o pracę z wynagrodzeniem co najmniej minimalnym, ubezpieczenia społeczne opłaca z niej, a z działalności tylko składkę zdrowotną (zgłoszenie ZUS ZZA, kod tytułu 05 10). Kod tytułu bierze z okresu ubezpieczenia właściciela w profilu ubezpieczeniowym. Przy innym kodzie albo bez okresu ubezpieczenia obejmującego miesiąc program odmawia wyliczenia zaliczki PIT i DRA. Pełnych składek społecznych z działalności nie obsługuje.
 
 **Dla spółki z o.o.**
 - plan kont i dziennik księgowań, dekretacja faktur, rozrachunki, amortyzacja, bilans otwarcia;

@@ -9,7 +9,9 @@ nie jest pakietem, `sys.path[0]` wskazuje katalog uruchomionego skryptu).
 Dane są w całości zmyślone: firmy, adresy, numery faktur i kwoty. NIP
 pochodzą z puli testowej repozytorium (poprawna suma kontrolna). Baza
 dostaje kilkumiesięczną historię JDG na podatku liniowym, czynnego
-podatnika VAT: profil podatkowy, remanent początkowy, faktury sprzedaży
+podatnika VAT: profil podatkowy, właściciel w kartotece ubezpieczonych z
+okresem ubezpieczenia o kodzie 05 10 (zbieg tytułów; bez niego zaliczka i
+DRA odmawiają), remanent początkowy, faktury sprzedaży
 przyjęte w KSeF i zaksięgowane, faktury zakupu (listopadowe czekają na
 zaksięgowanie), środek trwały oraz miesiące rozliczone w terminie.
 Księgowanie idzie przez te same funkcje `uslugi`, które woła okno.
@@ -54,6 +56,9 @@ NIP_SPOLKI = "1122003023"
 NAZWA_SPOLKI = "Ramka sp. z o.o."
 #: Były pracodawca podatnika (art. 9a ust. 3 ustawy o PIT).
 NIP_BYLEGO_PRACODAWCY = "1122003112"
+#: Fikcyjny PESEL podatnika (urodzony 1990-01-01, jak `data_urodzenia` w
+#: przykładowym `config.toml`; cyfra kontrolna poprawna).
+PESEL_PODATNIKA = "90010100016"
 #: Miesiąc przeliczany na zrzutach ekranów Podatki i VAT i JPK.
 OKRES_PRZYKLADOWY = "2026-10"
 
@@ -228,6 +233,28 @@ def zasiej(cfg: core_config.Konfiguracja, sciezka_bazy: Path) -> None:
         kod_urzedu_skarbowego="1435",
         nazwa_urzedu="US Warszawa-Śródmieście",
         adres_urzedu="ul. Marszałkowska 100/102, 00-017 Warszawa",
+    )
+    # Zbieg tytułów: podatnik ma umowę o pracę, z działalności opłaca tylko
+    # składkę zdrowotną. Program liczy zaliczkę i DRA tylko przy tym kodzie.
+    id_ubezpieczonego = polecenia.zapisz_profil_ubezpieczonego(
+        cfg,
+        conn,
+        kontekst=_kontekst_zasiewu(cfg, "profil ubezpieczonego"),
+        imie=cfg.podatnik_imie,
+        nazwisko=cfg.podatnik_nazwisko,
+        pesel=PESEL_PODATNIKA,
+        rola="wlasciciel",
+    )
+    polecenia.zapisz_okres_ubezpieczenia(
+        cfg,
+        conn,
+        kontekst=_kontekst_zasiewu(cfg, "okres ubezpieczenia"),
+        ubezpieczony_id=id_ubezpieczonego,
+        kod_tytulu="05 10 00",
+        obowiazuje_od_tekst=cfg.data_rozpoczecia.isoformat(),
+        obowiazuje_do_tekst=None,
+        zakres_skladek=("zdrowotne",),
+        podstawa_zdrowotnej="dochod",
     )
     kpir_model.zapisz_remanent_poczatkowy(
         conn, 2026, cfg.data_rozpoczecia, Decimal("0"), pozycje=[]

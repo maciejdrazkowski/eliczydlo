@@ -17,7 +17,7 @@ import pytest
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.uslugi import rozliczenie
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, zasiej_zbieg_tytulow
 
 ROK = 2026
 OKRES = f"{ROK}-08"
@@ -81,6 +81,7 @@ def _wpis_kosztowy(conn: sqlite3.Connection, *, rok: int, miesiac: str) -> None:
 def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
+    zasiej_zbieg_tytulow(polaczenie)
     oznacz_podmiot(polaczenie)
     yield polaczenie
     polaczenie.close()

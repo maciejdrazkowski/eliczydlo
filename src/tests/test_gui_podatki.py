@@ -37,6 +37,7 @@ from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import deklaracja, wplaty
+from tests.conftest import zasiej_zbieg_tytulow
 
 
 def _cfg(tmp_path) -> Konfiguracja:
@@ -61,6 +62,7 @@ def watek_gotowy(qtbot, tmp_path, pomost_zadan):
 
     conn_setup = db.polacz(sciezka_bazy)
     db.migruj(conn_setup)
+    zasiej_zbieg_tytulow(conn_setup)
     kpir_model.zapisz_remanent_poczatkowy(
         conn_setup, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
     )
@@ -355,6 +357,7 @@ def test_platnosci_karta_pokazuje_urzad_z_wykazu_wraz_z_instrukcja_rachunku(
 
     conn_setup = db.polacz(sciezka_bazy)
     db.migruj(conn_setup)
+    zasiej_zbieg_tytulow(conn_setup)
     kpir_model.zapisz_remanent_poczatkowy(
         conn_setup, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
     )

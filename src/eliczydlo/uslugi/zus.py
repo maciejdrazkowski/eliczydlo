@@ -85,7 +85,8 @@ def dra_kedu(
     (`OkresPozaDzialalnosciaError`), brak reguł na okres
     (`rejestr_regul.BrakRegulyError` z nazwą reguły), brak danych płatnika
     (`DraKeduError`, `KonfiguracjaError`, `BrakOkresuUbezpieczeniaError`),
-    niezgodność z XSD. Po odmowie wcześniejszy plik tego okresu dostaje
+    kod tytułu inny niż 05 10 xx (`ZakresSkladekNieobslugiwanyError`:
+    program liczy składki tylko przy zbiegu tytułów), niezgodność z XSD. Po odmowie wcześniejszy plik tego okresu dostaje
     nazwę `….nieaktualny`, żeby stare kwoty nie leżały pod nazwą bieżącej
     deklaracji.
 
@@ -189,6 +190,9 @@ def _dra_kedu_zapisz(
     if not platnik.pesel:
         raise DraKeduError("Brak PESEL płatnika w kartotece ubezpieczonych.")
     kedu.sprawdz_pesel(platnik.pesel, data_urodzenia)
+    # Zbieg tytułów przed odczytem kodu: DRA bez składek społecznych jest
+    # prawdziwa tylko przy kodzie 05 10, a odmowa ma powiedzieć to wprost.
+    podatki_ubezpieczenie.wymagaj_zbiegu_tytulow(conn, okres, okres)
     okres_ubezpieczenia = podatki_ubezpieczenie.obowiazujacy_okres(
         conn, ubezpieczony_id=platnik.id, na_dzien=pierwszy_dzien
     )

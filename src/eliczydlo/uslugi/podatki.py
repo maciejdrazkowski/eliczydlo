@@ -5,7 +5,7 @@ przelewu, mikrorachunek, dane do DRA").
 `gui/**` nie liczy niczego samo i nie wolno mu
 importować `eliczydlo.podatki.stawki_*` (test architektury, reguła 3) —
 więc wyjaśnienie faktu "składki społeczne = 0,00 zł" (zbieg tytułów z
-etatem) musi powstać PO tej stronie
+umową o pracę) musi powstać PO tej stronie
 granicy, nie w widgecie. Ten moduł woła WYŁĄCZNIE już istniejące funkcje
 domenowe (`podatki.deklaracja.wylicz_narastajaco`, `podatki.obliczenia
 .odliczenie_skladki_zdrowotnej`) — nie wprowadza żadnego NOWEGO
@@ -76,16 +76,18 @@ from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi.wejscie import operacja
 
 #: Wyjaśnienie faktu "składki społeczne z działalności = 0,00 zł" pod
-# odbiorcę w oknie ("zbieg tytułów do
-#: ubezpieczeń") — zakres zadania: "Ekran ma to pokazać jako fakt z
-#: wyjaśnieniem, nie jako pustą rubrykę wyglądającą na błąd."
+#: odbiorcę w oknie i na stronie: ekran pokazuje to jako założenie programu
+#: (zbieg tytułów do ubezpieczeń), nie jako pustą rubrykę wyglądającą na
+#: błąd.
 WYJASNIENIE_SKLADEK_SPOLECZNYCH_ZEROWYCH = (
-    "Składki społeczne z działalności wynoszą 0,00 zł — to NIE jest błąd "
-    "ani pusta rubryka. Właściciel jest zatrudniony na pełny etat w innej "
-    "firmie (wynagrodzenie co najmniej minimalne); zachodzi zbieg tytułów "
-    "do ubezpieczeń i umowa o pracę „konsumuje” ubezpieczenia społeczne. "
-    "Z działalności opłacana jest WYŁĄCZNIE składka zdrowotna — zgłoszenie "
-    "ZUS ZZA, kod tytułu ubezpieczenia 05 10."
+    "Składki społeczne z działalności wynoszą 0,00 zł. To nie jest błąd "
+    "ani pusta rubryka, tylko założenie programu: zbieg tytułów do "
+    "ubezpieczeń. Przedsiębiorca ma równocześnie umowę o pracę z "
+    "wynagrodzeniem co najmniej minimalnym, więc ubezpieczenia społeczne "
+    "opłaca z umowy o pracę, a z działalności WYŁĄCZNIE składkę zdrowotną "
+    "(zgłoszenie ZUS ZZA, kod tytułu ubezpieczenia 05 10). Program sprawdza "
+    "ten kod w okresie ubezpieczenia właściciela i przy innym odmawia "
+    "wyliczenia; pełnych składek społecznych z działalności nie obsługuje."
 )
 
 #: Kod tytułu ubezpieczenia do wpisania w DRA (ePłatnik) — patrz
@@ -146,7 +148,8 @@ class DaneZaliczki:
     wynik: WynikMiesiaca
     #: Składki społeczne z działalności PRZYJĘTE do wyliczenia — wartość
     #: `SKLADKI_SPOLECZNE_Z_DZIALALNOSCI` modułu stawek właściwego roku
-    #: (0,00 zł na 2026 — zbieg tytułów), rozstrzygniętego przez
+    #: (0,00 zł na 2026, zbieg tytułów potwierdzony okresem ubezpieczenia
+    #: w `deklaracja.wylicz_narastajaco`), rozstrzygniętego przez
     #: `podatki.stawki.pobierz_modul_stawek(rok)` i przekazana jawnie
     #: zamiast każąc widgetowi zgadywać wartość stałej.
     skladki_spoleczne_miesiac: Decimal

@@ -8,11 +8,11 @@ pochodzą z `uslugi.podatki.dane_zaliczki` i `podatki.pit36l_roczny.wylicz`
 (przez `gui.polecenia`), wołanych na wątku roboczym (`self._watek
 .wykonaj`), tak samo jak pozostałe ekrany.
 
-"Składki społeczne wynoszą zero" (zbieg tytułów z etatem) jest tu
-POKAZANE jako fakt z wyjaśnieniem (`DaneZaliczki.skladki_spoleczne_
-wyjasnienie`, już napisane pod odbiorcę w oknie przez `uslugi.podatki`)
-— zakres zadania: "Ekran ma to pokazać jako fakt z wyjaśnieniem, nie
-jako pustą rubrykę wyglądającą na błąd."
+"Składki społeczne wynoszą zero" (zbieg tytułów z umową o pracę, kod
+05 10) jest tu POKAZANE jako założenie programu z wyjaśnieniem
+(`DaneZaliczki.skladki_spoleczne_wyjasnienie`, już napisane pod odbiorcę
+w oknie przez `uslugi.podatki`), nie jako pusta rubryka wyglądająca na
+błąd. Przy innym kodzie tytułu usługa odmawia, a ekran pokazuje odmowę.
 
 `podatki.stawki.czy_dostepne(rok)` (ten sam moduł, ta sama funkcja co
 `gui.screens.ustawienia.EkranUstawienia`) gate'uje obliczenia — brak

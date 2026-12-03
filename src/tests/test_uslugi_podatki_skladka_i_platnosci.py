@@ -17,6 +17,7 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul, skladka_roczna, stawki, wplaty
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import podatki as uslugi_podatki
+from tests.conftest import zasiej_zbieg_tytulow
 
 
 def _cfg(tmp_path, *, kod_urzedu: str | None = None) -> Konfiguracja:
@@ -40,6 +41,7 @@ def _cfg(tmp_path, *, kod_urzedu: str | None = None) -> Konfiguracja:
 def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
+    zasiej_zbieg_tytulow(polaczenie)
     yield polaczenie
     polaczenie.close()
 

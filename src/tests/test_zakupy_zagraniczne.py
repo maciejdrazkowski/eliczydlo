@@ -28,7 +28,7 @@ from eliczydlo.rejestr_vat import import_uslug
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import zakupy_zagraniczne
 from eliczydlo.uslugi import zlozenia
-from tests.conftest import NIP_TESTOWY, REPO_ROOT, oznacz_podmiot
+from tests.conftest import NIP_TESTOWY, REPO_ROOT, oznacz_podmiot, zasiej_zbieg_tytulow
 from tests.test_jpk_v7m import _zapisz_config
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 
@@ -70,6 +70,7 @@ def cfg(tmp_path):
 def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
+    zasiej_zbieg_tytulow(polaczenie)
     oznacz_podmiot(polaczenie)
     kpir_model.zapisz_remanent_poczatkowy(
         polaczenie, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
@@ -360,6 +361,7 @@ def test_cli_zaksieguj_zakup_zagraniczny_drukuje_kwoty_i_zapisuje_koszt(cfg, tmp
     sciezka_bazy.parent.mkdir(parents=True, exist_ok=True)
     baza = db.polacz(sciezka_bazy)
     db.migruj(baza)
+    zasiej_zbieg_tytulow(baza)
     oznacz_podmiot(baza)
     kpir_model.zapisz_remanent_poczatkowy(
         baza, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
@@ -392,6 +394,7 @@ def test_cli_zakup_zagraniczny_odmowa_zdaniem_bez_tracebacku(cfg, tmp_path, caps
     sciezka_bazy.parent.mkdir(parents=True, exist_ok=True)
     baza = db.polacz(sciezka_bazy)
     db.migruj(baza)
+    zasiej_zbieg_tytulow(baza)
     oznacz_podmiot(baza)
     kpir_model.zapisz_remanent_poczatkowy(
         baza, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")

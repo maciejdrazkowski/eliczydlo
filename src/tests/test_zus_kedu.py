@@ -139,6 +139,20 @@ def test_cli_wypisuje_sciezke_i_sha256(tmp_path: Path, capsys, monkeypatch):
     assert "432.54" in wyjscie and "import do ePłatnika" in wyjscie
 
 
+def test_cli_kod_inny_niz_0510_odmowa_zdaniem_o_zakresie(tmp_path: Path, capsys):
+    plik_config, cfg, conn = _baza(tmp_path, kod_tytulu="05 70 00")
+    conn.close()
+
+    kod = main(["--config", str(plik_config), "zus", "dra-kedu", "--okres", "2026-09"])
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 1
+    assert "BŁĄD: Okres ubezpieczenia właściciela obowiązujący w 2026-09 ma kod tytułu 05 70 00" in wyjscie
+    assert podatki_ubezpieczenie.ZAKRES_SKLADEK in wyjscie
+    assert "Plik DRA NIE powstał." in wyjscie
+    assert not _sciezka(cfg, "2026-09").exists()
+
+
 @pytest.mark.parametrize("okres", ["2026-04", "2027-04"])
 def test_kwiecien_odmowa_brak_wzoru(tmp_path: Path, okres: str):
     _plik_config, cfg, conn = _baza(tmp_path)
@@ -192,9 +206,43 @@ def test_puste_imie_lub_nazwisko_odmowa(tmp_path: Path, pole: str):
 
 def test_kod_tytulu_inny_niz_0510_odmowa(tmp_path: Path):
     _plik_config, cfg, conn = _baza(tmp_path, kod_tytulu="05 70 00")
-    with pytest.raises(kedu.DraKeduError, match="05 10"):
+    with pytest.raises(podatki_ubezpieczenie.ZakresSkladekNieobslugiwanyError) as blad:
         uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
     conn.close()
+    assert "05 70 00" in str(blad.value)
+    assert "tylko przy zbiegu tytułów" in str(blad.value)
+    assert "Pełnych składek społecznych z działalności program nie obsługuje" in str(blad.value)
+    assert not _sciezka(cfg, "2026-09").exists()
+
+
+def test_brak_okresu_ubezpieczenia_w_miesiacu_odmowa_z_tym_co_uzupelnic(tmp_path: Path):
+    """Okres ubezpieczenia kończy się w środku miesiąca DRA i nie ma
+    następnego: od kolejnego dnia zbieg tytułów nie jest potwierdzony, więc
+    DRA bez składek społecznych byłaby zgadywaniem."""
+    _plik_config, cfg, conn = _baza(tmp_path)
+    conn.execute("UPDATE okres_ubezpieczenia SET obowiazuje_do = '2026-09-15'")
+    conn.commit()
+    with pytest.raises(podatki_ubezpieczenie.BrakOkresuUbezpieczeniaError) as blad:
+        uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+    conn.close()
+    assert "2026-09" in str(blad.value)
+    assert "Uzupełnij profil ubezpieczeniowy" in str(blad.value)
+    assert not _sciezka(cfg, "2026-09").exists()
+
+
+def test_wlasciciel_bez_okresu_w_miesiacu_odmowa_mowi_co_uzupelnic(tmp_path: Path):
+    """Właściciel jest w kartotece, ale jego okres ubezpieczenia zaczyna się
+    dopiero po miesiącu DRA: odmowa mówi o zakresie programu i o tym, co
+    uzupełnić, zanim DRA sięgnie po kod tytułu z pierwszego dnia miesiąca."""
+    _plik_config, cfg, conn = _baza(tmp_path)
+    conn.execute("UPDATE okres_ubezpieczenia SET obowiazuje_od = '2026-10-01'")
+    conn.commit()
+    with pytest.raises(podatki_ubezpieczenie.BrakOkresuUbezpieczeniaError) as blad:
+        uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+    conn.close()
+    assert "nie obejmują całego 2026-09" in str(blad.value)
+    assert podatki_ubezpieczenie.ZAKRES_SKLADEK in str(blad.value)
+    assert "Uzupełnij profil ubezpieczeniowy" in str(blad.value)
     assert not _sciezka(cfg, "2026-09").exists()
 
 

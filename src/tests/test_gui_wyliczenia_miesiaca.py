@@ -27,7 +27,7 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.screens.wyliczenia_miesiaca import EkranWyliczeniaMiesiaca
 from eliczydlo.gui.watek_bazy import WatekBazy
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, zasiej_zbieg_tytulow
 
 ROK = 2026
 OKRES = f"{ROK}-08"
@@ -90,6 +90,7 @@ def _wpis_kosztowy(conn: sqlite3.Connection, *, rok: int, miesiac: str, opis: st
 def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
+    zasiej_zbieg_tytulow(polaczenie)
     oznacz_podmiot(polaczenie)
     yield polaczenie
     polaczenie.close()
@@ -118,6 +119,7 @@ def _uruchom_watek(qtbot, pomost_zadan, tmp_path, cfg_kwargs=None, przygotuj=Non
 
     conn_setup = db.polacz(sciezka_bazy)
     db.migruj(conn_setup)
+    zasiej_zbieg_tytulow(conn_setup)
     oznacz_podmiot(conn_setup)
     if przygotuj is not None:
         przygotuj(conn_setup)

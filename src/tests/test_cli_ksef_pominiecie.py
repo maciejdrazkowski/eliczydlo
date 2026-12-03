@@ -16,7 +16,7 @@ import pytest
 
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.conftest import NIP_TESTOWY, oznacz_podmiot, zasiej_zbieg_tytulow
 
 _OKRES = "2026-08"
 
@@ -37,6 +37,7 @@ def repo(tmp_path: Path) -> Path:
     )
     conn = db.polacz(tmp_path / "dane" / "k.db")
     db.migruj(conn)
+    zasiej_zbieg_tytulow(conn)
     oznacz_podmiot(conn)
     conn.execute(
         """
