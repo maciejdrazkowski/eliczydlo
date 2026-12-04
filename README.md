@@ -47,7 +47,7 @@ Dane w tym repozytorium (firmy, NIP, adresy, rachunki, numery faktur) są fikcyj
 **Dla JDG**
 - księga przychodów i rozchodów, remanenty, środki trwałe i wyposażenie, zamknięcie roku;
 - wyliczenia PIT (liniowy, skala), składka zdrowotna, zaliczki, informacje od płatników (PIT-11) i zestawienie PIT-37, zeznanie PIT-36L w XML;
-- rejestr VAT sprzedaży i zakupu, JPK_V7M z walidacją względem schematu XSD, wysyłka do bramki;
+- rejestr VAT sprzedaży i zakupu, JPK_V7M z walidacją względem schematu XSD; wysyłka do bramki JPK działa dziś tylko na środowisku testowym, plik do urzędu wysyła się ręcznie (np. Klient JPK_WEB Ministerstwa Finansów);
 - faktury sprzedaży w FA(3), wysyłka do KSeF, faktury korygujące, pobieranie faktur zakupu;
 - plik KEDU z deklaracją ZUS DRA zawierającą tylko składkę zdrowotną (kod tytułu ubezpieczenia 05 10).
 
