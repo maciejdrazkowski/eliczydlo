@@ -1,0 +1,27 @@
+name: Propozycja zmiany
+description: Brakuje funkcji, formularza albo zmiany przepisów.
+labels: ["propozycja"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Zgłoszenie jest publiczne.** Nie wklejaj NIP-u, PESEL-u, numerów kont, kwot, faktur ani innych prawdziwych danych firmy.
+  - type: checkboxes
+    id: dane
+    attributes:
+      label: Dane osobowe i firmowe
+      options:
+        - label: Zgłoszenie nie zawiera prawdziwych danych mojej ani cudzej firmy.
+          required: true
+  - type: textarea
+    id: potrzeba
+    attributes:
+      label: Czego potrzebujesz
+      description: Co chcesz zrobić w programie i dlaczego dziś się nie da.
+    validations:
+      required: true
+  - type: textarea
+    id: podstawa
+    attributes:
+      label: Podstawa prawna albo wzór
+      description: Przepis, rozporządzenie, schemat XSD albo formularz, jeśli zmiana wynika z przepisów.

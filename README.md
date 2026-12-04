@@ -260,3 +260,7 @@ Program pracuje na danych finansowych i osobowych. Do repozytorium nie wolno dod
 ## Licencja
 
 MIT, pełny tekst w pliku `LICENSE`. Program wolno używać, zmieniać, rozpowszechniać i sprzedawać, także w programach zamkniętych, pod warunkiem dołączenia informacji o prawach autorskich i tekstu licencji. Program jest bez gwarancji.
+
+**Program nie zastępuje księgowego ani doradcy podatkowego: za deklaracje, faktury i wpłaty odpowiada ten, kto je składa i wysyła, więc przed wysyłką do urzędu sprawdź wynik.**
+
+Zgłoszenia na GitHubie są publiczne: nie wklejaj do nich NIP-u, kwot, faktur ani innych prawdziwych danych firmy, tylko zmyślony przykład, na którym błąd też występuje.

@@ -1,0 +1,64 @@
+name: Błąd w programie
+description: Program liczy źle, odmawia bez powodu albo się wywraca.
+labels: ["błąd"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Zgłoszenie jest publiczne i widzi je każdy.** Nie wklejaj NIP-u, PESEL-u, REGON-u, numerów kont, nazw kontrahentów, kwot ze swojej księgi, faktur, plików JPK, XML z KSeF, zrzutów z prawdziwymi danymi ani pliku `config.toml` i bazy `.db`.
+        Zamiast prawdziwych danych podaj zmyślony przykład, na którym błąd też występuje (na przykład NIP 1111111111, kwota 1000,00).
+  - type: checkboxes
+    id: dane
+    attributes:
+      label: Dane osobowe i firmowe
+      options:
+        - label: Zgłoszenie nie zawiera prawdziwych danych mojej ani cudzej firmy.
+          required: true
+  - type: input
+    id: wersja
+    attributes:
+      label: Wersja programu
+      description: Okno "O programie" albo wynik `python -m eliczydlo --version`.
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: droga
+    attributes:
+      label: Jak uruchamiasz program
+      options:
+        - Instalator Windows
+        - Własny serwer (strona w przeglądarce)
+        - Okno z księgą na serwerze
+        - Ze źródeł
+    validations:
+      required: true
+  - type: dropdown
+    id: forma
+    attributes:
+      label: Forma prawna podmiotu
+      options:
+        - JDG (KPiR)
+        - Spółka z o.o. (księgi handlowe)
+    validations:
+      required: true
+  - type: textarea
+    id: kroki
+    attributes:
+      label: Co robisz
+      description: Kroki prowadzące do błędu, na zmyślonych danych.
+    validations:
+      required: true
+  - type: textarea
+    id: oczekiwane
+    attributes:
+      label: Czego się spodziewasz i co program robi zamiast tego
+      description: Jeśli program liczy źle, podaj podstawę (przepis, objaśnienie MF, formularz), według której wynik powinien być inny.
+    validations:
+      required: true
+  - type: textarea
+    id: komunikat
+    attributes:
+      label: Komunikat albo fragment logu
+      description: Przed wklejeniem usuń z niego dane osobowe, NIP-y i kwoty.
+      render: text
