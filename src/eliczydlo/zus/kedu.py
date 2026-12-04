@@ -87,7 +87,8 @@ class DraNiezgodnaZSchematemError(DraKeduError):
 class DaneDRA:
     """Wszystko, co wchodzi do deklaracji. `forma` to 'liniowy' albo
     'skala' (forma obowiązująca w miesiącu), `dochod_podstawy` to dochód
-    miesiąca poprzedzającego, `podstawa` to podstawa wymiaru składki
+    miesiąca poprzedzającego (ujemny przy stracie; do bloku XI idzie wtedy
+    0,00 — patrz `dochod_do_bloku_xi`), `podstawa` to podstawa wymiaru składki
     zdrowotnej (dochód, nie mniej niż podstawa minimalna), `skladka` to
     składka zdrowotna należna za `okres`."""
 
@@ -151,6 +152,18 @@ def sprawdz_okres(okres: str) -> None:
         )
 
 
+def dochod_do_bloku_xi(dochod_podstawy: Decimal) -> Decimal:
+    """Kwota dochodu miesiąca poprzedzającego wpisywana do bloku XI (p2 na
+    skali, p6 na liniowym). Przy stracie 0,00, nie kwota ujemna: ZUS, FAQ
+    „Zmiany od 2022 r.” (zus.pl, odczyt 03.12.2026): „Jeśli płatnik będzie
+    miał stratę to czy przyjmujemy jako dochód kwotę 0 zł? Tak. W polu
+    dotyczącym dochodu (dla przedsiębiorcy opodatkowanego na zasadach
+    ogólnych) należy wykazać kwotę 0 zł. Natomiast w podstawie wymiaru
+    składki – kwotę minimalnego wynagrodzenia.” Podstawę i składkę liczy
+    wołający; ta funkcja dotyczy wyłącznie pola dochodu."""
+    return max(dochod_podstawy, _ZERO)
+
+
 def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
     """KEDU z jedną deklaracją DRA (numer 01, korekty poza zakresem),
     zwalidowany XSD przed zwróceniem (AGENTS.md, reguła twarda 8).
@@ -165,17 +178,11 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
     if dane.forma not in ("liniowy", "skala"):
         raise DraKeduError(f"Forma opodatkowania {dane.forma!r} nie jest obsługiwana.")
 
-    if dane.dochod_podstawy < 0:
-        raise DraKeduError(
-            f"Strata w miesiącu poprzedzającym {dane.okres} (dochód "
-            f"{dane.dochod_podstawy} zł). Załącznik 1 do EWD 2.27 i wzorcowe "
-            "DRA.xml ZUS nie mówią, co wpisać w bloku XI przy stracie, więc "
-            "generator nie zgaduje. Składkę trzeba policzyć i wpisać ręcznie "
-            "w e-Płatniku."
-        )
     skladka = _kwota("Składka zdrowotna", dane.skladka)
     podstawa = _kwota("Podstawa składki zdrowotnej", dane.podstawa)
-    dochod = _kwota("Dochód miesiąca poprzedzającego", dane.dochod_podstawy)
+    dochod = _kwota(
+        "Dochód miesiąca poprzedzającego", dochod_do_bloku_xi(dane.dochod_podstawy)
+    )
     zero = _kwota("zero", _ZERO)
 
     if dane.podstawa < dane.dochod_podstawy:

@@ -94,9 +94,9 @@ def dra_kedu(
     `sha256_pliku`) jest nietykalny: gdy nowe kwoty dałyby inne bajty,
     odmowa („korekty poza zakresem”), a złożony plik zostaje pod swoją
     nazwą. Wcześniejszy `….nieaktualny` nie jest nadpisywany (kolejny dostaje
-    `.2`, `.3`, …). Strata w miesiącu poprzedzającym to odmowa z nazwaną
-    stratą: źródła ZUS nie mówią, co wpisać w XI, więc składkę wpisuje się
-    ręcznie w ePłatniku."""
+    `.2`, `.3`, …). Strata w miesiącu poprzedzającym: w XI dochód 0,00,
+    podstawa minimalna, składka minimalna (`kedu.dochod_do_bloku_xi`, FAQ
+    ZUS); `PlikDraKedu.dochod_podstawy` zostaje faktyczny, ujemny."""
     kedu.sprawdz_okres(okres)
     uslugi_kpir.wymagaj_kpir(cfg)
     sciezka = sciezka_pliku(cfg, okres)
@@ -278,12 +278,22 @@ def _kod_z_spacjami(kod: str) -> str:
     return f"{kod[:2]} {kod[2:4]} {kod[4:]}" if len(kod) == 6 else kod
 
 
+def _wiersz_dochodu(dochod_podstawy: Decimal) -> str:
+    if dochod_podstawy < 0:
+        return (
+            f"Strata miesiąca poprzedzającego: {-dochod_podstawy:.2f} zł — w bloku XI "
+            f"dochód {kedu.dochod_do_bloku_xi(dochod_podstawy):.2f} zł (FAQ ZUS: przy "
+            "stracie wykazuje się 0 zł)"
+        )
+    return f"Dochód miesiąca poprzedzającego: {dochod_podstawy:.2f} zł"
+
+
 def opis_wyniku(wynik: PlikDraKedu) -> str:
     """Tekst po zapisie — ten sam dla konsoli, okna i strony."""
     return "\n".join(
         (
             f"ZUS DRA 01 za {wynik.okres} (KEDU 5.7), kod tytułu {_kod_z_spacjami(wynik.kod_tytulu)}, forma: {wynik.forma}",
-            f"Dochód miesiąca poprzedzającego: {wynik.dochod_podstawy:.2f} zł",
+            _wiersz_dochodu(wynik.dochod_podstawy),
             f"Podstawa składki zdrowotnej: {wynik.podstawa:.2f} zł",
             f"Składka zdrowotna (do zapłaty, IX.02): {wynik.skladka:.2f} zł",
             f"Zapisano: {wynik.sciezka}",

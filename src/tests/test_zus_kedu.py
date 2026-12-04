@@ -326,22 +326,33 @@ def test_kwoty_z_kpir_dla_skali_i_liniowego(
     assert _pole(wynik.xml, f"/k:KEDU/k:ZUSDRA/k:XI/k:{pole_skladki}") == skladka
 
 
-def test_strata_odmowa_nazywa_strate_i_nie_zostawia_pliku(tmp_path: Path):
+def test_strata_daje_plik_z_dochodem_zero_i_minimum(tmp_path: Path):
+    """Przypadek z pola (03.12.2026, DRA 10/2026): wrzesień ze stratą po
+    zaksięgowaniu kosztów. FAQ ZUS: dochód 0 zł, podstawa minimalna."""
     _plik_config, cfg, conn = _baza(tmp_path)
     _wpis_kpir(conn, "2026-08", "1000.00", "3000.00")
 
-    with pytest.raises(kedu.DraKeduError, match=r"(?s)Strata.*ręcznie") as blad:
-        uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+    wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
     conn.close()
 
-    assert "-2000.00" in str(blad.value)
-    assert not _sciezka(cfg, "2026-09").exists()
+    assert wynik.dochod_podstawy == Decimal("-2000.00")
+    assert (wynik.podstawa, wynik.skladka) == (Decimal("4806.00"), Decimal("432.54"))
+    xi = "/k:KEDU/k:ZUSDRA/k:XI/k:"
+    assert _pole(wynik.xml, xi + "p5") == "true"
+    assert _pole(wynik.xml, xi + "p6") == "0.00"
+    assert _pole(wynik.xml, xi + "p7") == "4806.00"
+    assert _pole(wynik.xml, xi + "p8") == "432.54"
+    assert b"-2000" not in wynik.xml
+    assert _sciezka(cfg, "2026-09").read_bytes() == wynik.xml
+    opis = uslugi_zus.opis_wyniku(wynik)
+    assert "Strata miesiąca poprzedzającego: 2000.00 zł" in opis
+    assert "dochód 0.00 zł" in opis
 
 
-def test_strata_odmowa_w_generatorze_xml():
+def test_strata_w_generatorze_xml_to_zero_w_polu_dochodu():
     dane = _dane_dra(dochod_podstawy=Decimal("-0.01"))
-    with pytest.raises(kedu.DraKeduError, match="Strata"):
-        kedu.buduj_xml(dane, katalog_xsd=XSD_DIR)
+    xml = kedu.buduj_xml(dane, katalog_xsd=XSD_DIR)
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:XI/k:p6") == "0.00"
 
 
 def test_zla_cyfra_kontrolna_peselu_odmowa_bez_wartosci_w_komunikacie():
