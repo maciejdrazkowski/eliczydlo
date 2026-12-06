@@ -22,6 +22,8 @@ from datetime import date
 import pytest
 
 from eliczydlo.kontrahenci import cache as cache_kontrahentow
+from eliczydlo.kontrahenci.gus import WynikGus
+from eliczydlo.kontrahenci.vies import WynikVies
 from eliczydlo.kontrahenci.bialalista import WynikRachunku, WynikWeryfikacji
 from eliczydlo.klienci import polecenia
 from eliczydlo.web import formaty
@@ -225,3 +227,108 @@ def test_cala_droga_sprawdzenia_nip_pokazuje_wynik_po_polsku(klient, csrf_sesji,
     assert "NIE SPRAWDZONO" in tekst and "NIEZNALEZIONY" not in tekst
     # stan awarii MF nie zasłania reszty ekranu (lokalna baza)
     assert klient.get("/kontrahenci").status_code == 200
+
+@pokrywa_mutacje("sprawdz_kontrahenta_gus")
+@DWA_TORY
+def test_sprawdz_gus_zleca_zadanie_jeden_raz_na_token(klient, csrf_sesji, ustawienia, forma_prawna):
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "nip": " 1122003046 ", "srodowisko": " test "}
+    przed = liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'kolejka_zlecono'")
+
+    pierwszy = klient.post("/kontrahenci/sprawdz-gus", data=dane)
+    drugi = klient.post("/kontrahenci/sprawdz-gus", data=dane)
+
+    assert pierwszy.status_code == drugi.status_code == 200, pierwszy.text
+    assert f'hx-get="/zadania/{TOKEN}"' in pierwszy.text
+    zadania = wiersze(ustawienia, "SELECT token_operacji, rodzaj, stan, parametry FROM kolejka_zadan")
+    assert [(t, r, s) for t, r, s, _ in zadania] == [(TOKEN, "kontrahent_gus_sprawdz", "oczekuje")]
+    # Środowisko idzie do kolejki jako dowód, co było pytane; bez pola w formularzu trasa daje "test".
+    assert json.loads(zadania[0][3]) == {"nip": "1122003046", "srodowisko": "test"}
+    assert liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'kolejka_zlecono'") == przed + 1
+
+
+def test_sprawdz_gus_domyslnie_testowe_i_odmowy(klient, csrf_sesji, ustawienia):
+    bazowe = {"csrf": csrf_sesji, "token_operacji": TOKEN}
+    # brak pola środowiska w żądaniu = test (domyślne), nie zgadywanie
+    klient.post("/kontrahenci/sprawdz-gus", data={**bazowe, "nip": "1122003046"})
+    assert json.loads(wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")[0][0]) == {
+        "nip": "1122003046",
+        "srodowisko": "test",
+    }
+    for dane in (
+        {**bazowe, "nip": "  "},
+        {**bazowe, "nip": "1122003046", "srodowisko": "demo"},
+    ):
+        assert klient.post("/kontrahenci/sprawdz-gus", data=dane).status_code == 400
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 1
+
+
+@pokrywa_mutacje("sprawdz_vies_kontrahenta")
+@DWA_TORY
+def test_sprawdz_vies_zleca_zadanie_jeden_raz_na_token(klient, csrf_sesji, ustawienia, forma_prawna):
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "kod_vat": " de 123-456-789 "}
+
+    pierwszy = klient.post("/kontrahenci/sprawdz-vies", data=dane)
+    drugi = klient.post("/kontrahenci/sprawdz-vies", data=dane)
+
+    assert pierwszy.status_code == drugi.status_code == 200, pierwszy.text
+    assert f'hx-get="/zadania/{TOKEN}"' in pierwszy.text
+    zadania = wiersze(ustawienia, "SELECT token_operacji, rodzaj, stan, parametry FROM kolejka_zadan")
+    assert [(t, r, s) for t, r, s, _ in zadania] == [(TOKEN, "kontrahent_vies_sprawdz", "oczekuje")]
+    # Kod idzie tak, jak go wpisano; rozkładanie na państwo i numer robi adapter VIES.
+    assert json.loads(zadania[0][3]) == {"kod_vat": "de 123-456-789"}
+
+
+def test_sprawdz_vies_bez_kodu_to_400_i_nic_w_kolejce(klient, csrf_sesji, ustawienia):
+    odp = klient.post(
+        "/kontrahenci/sprawdz-vies", data={"csrf": csrf_sesji, "token_operacji": TOKEN, "kod_vat": "  "}
+    )
+    assert odp.status_code == 400
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
+
+
+def test_cala_droga_gus_i_vies_pokazuje_wynik_po_polsku(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, monkeypatch
+):
+    gus_wynik = WynikGus(
+        nip="1122003046",
+        znaleziony=True,
+        nazwa="FIRMA TESTOWA SPÓŁKA Z OGRANICZONĄ ODPOWIEDZIALNOŚCIĄ",
+        adres="ul. Test-Krucza 12, 02-674 Warszawa",
+        regon="011417295",
+    )
+    monkeypatch.setattr(polecenia, "sprawdz_kontrahenta_gus", lambda *a, **k: gus_wynik)
+    klient.post(
+        "/kontrahenci/sprawdz-gus", data={"csrf": csrf_sesji, "token_operacji": TOKEN, "nip": "1122003046"}
+    )
+    zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    assert zadanie is not None and zadanie.stan == "zakonczone"
+    tekst = klient.get(f"/zadania/{TOKEN}").text
+    assert "FIRMA TESTOWA SPÓŁKA Z OGRANICZONĄ ODPOWIEDZIALNOŚCIĄ" in tekst
+    assert "011417295" in tekst and "ul. Test-Krucza 12, 02-674 Warszawa" in tekst
+
+    vies_wynik = WynikVies(
+        kod_panstwa="DE",
+        vat="123456789",
+        wazny=True,
+        nazwa="TEST GMBH",
+        numer_referencyjny="VIES-REF-9",
+        data_sprawdzenia="2026-10-01",
+    )
+    monkeypatch.setattr(polecenia, "sprawdz_vies_kontrahenta", lambda *a, **k: vies_wynik)
+    token2 = TOKEN + "b"
+    klient.post(
+        "/kontrahenci/sprawdz-vies", data={"csrf": csrf_sesji, "token_operacji": token2, "kod_vat": "DE123456789"}
+    )
+    petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    tekst = klient.get(f"/zadania/{token2}").text
+    assert "DE123456789 jest zarejestrowany jako podatnik VAT UE" in tekst
+    assert "VIES-REF-9" in tekst and "TEST GMBH" in tekst
+
+
+def test_formularze_gus_i_vies_na_stronie(klient, csrf_sesji, baza_ksiegowa):
+    _zasiej(baza_ksiegowa)
+    odp = klient.get("/kontrahenci")
+    assert odp.status_code == 200, odp.text
+    assert 'action="/kontrahenci/sprawdz-gus"' in odp.text
+    assert 'action="/kontrahenci/sprawdz-vies"' in odp.text
+    assert 'id="srodowisko-gus"' in odp.text and 'value="test" selected' in odp.text

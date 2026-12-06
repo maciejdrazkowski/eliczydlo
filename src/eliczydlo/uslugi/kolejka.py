@@ -57,6 +57,8 @@ RODZAJE: frozenset[str] = frozenset(
         "ksef_rozstrzygnij_probe",
         "jpk_wyslij_v7m",
         "kontrahent_sprawdz",
+        "kontrahent_gus_sprawdz",
+        "kontrahent_vies_sprawdz",
         "rachunek_dostawcy_sprawdz",
         "kurs_nbp_pobierz",
         "backup_wyslij",
@@ -125,6 +127,8 @@ PARAMETRY: dict[str, dict[str, str]] = {
     "ksef_rozstrzygnij_probe": {"proba_id": "int"},
     "jpk_wyslij_v7m": {"okres": "str", "srodowisko": "str", "tryb_autoryzacji": "str?"},
     "kontrahent_sprawdz": {"nip": "str", "na_dzien": "data"},
+    "kontrahent_gus_sprawdz": {"nip": "str", "srodowisko": "str?"},
+    "kontrahent_vies_sprawdz": {"kod_vat": "str"},
     "rachunek_dostawcy_sprawdz": {
         "nip": "str",
         "rachunek": "str",

@@ -1,16 +1,19 @@
 """Kontrahenci (ekran `kontrahenci`,): lista z cache, sprawdzenie NIP na
-białej liście VAT, „Do zapłaty — rachunki do sprawdzenia” i audyt rachunków.
+białej liście VAT, „Do zapłaty — rachunki do sprawdzenia”, audyt rachunków
+oraz sprawdzenie kontrahenta w REGON (GUS BIR1) i w VIES.
 
-Odczyt idzie przez te same adaptery co okno. Dwie operacje wymagają sieci
-(wl-api.mf.gov.pl), więc strona ich nie wykonuje: trasa tylko ZLECA
-zadanie kolejki (`kontrahent_sprawdz`, `rachunek_dostawcy_sprawdz`) z
-jednorazowym tokenem, a stan zadania odpytuje
+Odczyt idzie przez te same adaptery co okno. Cztery operacje wymagają
+sieci (wl-api.mf.gov.pl, GUS BIR1, VIES), więc strona ich nie wykonuje:
+trasa tylko ZLECA zadanie kolejki (`kontrahent_sprawdz`,
+`rachunek_dostawcy_sprawdz`, `kontrahent_gus_sprawdz`,
+`kontrahent_vies_sprawdz`) z jednorazowym tokenem, a stan zadania odpytuje
 `GET /zadania/{token}`. Dane do zlecenia „rachunek” (NIP dostawcy, kwota
 brutto) trasa bierze z listy faktur do sprawdzenia, nigdy z formularza:
 formularz podaje tylko numer faktury i numer rachunku z dokumentu.
 
-Brak łączności z MF nie zasłania reszty ekranu: lista kontrahentów,
-„Do zapłaty”, audyt rachunków i historia pochodzą z lokalnej bazy.
+Brak łączności z MF, GUS albo VIES nie zasłania reszty ekranu: lista
+kontrahentów, „Do zapłaty”, audyt rachunków i historia pochodzą z lokalnej
+bazy.
 """
 
 from __future__ import annotations
@@ -23,6 +26,7 @@ from fastapi.responses import Response
 
 from eliczydlo.bledy import KolejkaError
 from eliczydlo.klienci import polecenia
+from eliczydlo.kontrahenci.gus import SRODOWISKA
 from eliczydlo.uslugi import kolejka
 from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import Ekran, otworz, strona_ekranu
@@ -133,6 +137,8 @@ def kontrahenci(request: Request) -> Response:
             "do_zaplaty": widok_do_zaplaty,
             "rachunki": rachunki,
             "token_nip": operacje.nowy_token(),
+            "token_gus": operacje.nowy_token(),
+            "token_vies": operacje.nowy_token(),
         },
     )
 
@@ -230,6 +236,52 @@ def sprawdz_rachunek(
                 kontekst=kon.kontekst(
                     f"strona: sprawdzenie rachunku dostawcy przed zapłatą faktury {faktura.numer_faktury}"
                 ),
+            )
+        except KolejkaError as blad:
+            return _blad_zlecenia(request, blad)
+    return fragment_zadania(request, zadanie)
+
+@router.post("/kontrahenci/sprawdz-gus")
+def sprawdz_gus(
+    request: Request, token_operacji: str = Form(""), nip: str = Form(""), srodowisko: str = Form("")
+) -> Response:
+    token = sprawdz_token(token_operacji)
+    nip = nip.strip()
+    if not nip:
+        return fragment_zadania(request, None, blad="Podaj NIP przed sprawdzeniem w GUS.", status=400)
+    # Domyślnie środowisko testowe: prod wymaga sekretu `klucz-gus.txt`, więc
+    # wybór musi być świadomy, a każdy inny napis to odmowa, nie zgadywanie.
+    srodowisko = srodowisko.strip() or "test"
+    if srodowisko not in SRODOWISKA:
+        return fragment_zadania(request, None, blad=f"Środowisko GUS: {' albo '.join(SRODOWISKA)}.", status=400)
+    with otworz(request, EKRAN) as kon:
+        try:
+            zadanie = kolejka.zlec(
+                kon.conn,
+                token,
+                "kontrahent_gus_sprawdz",
+                {"nip": nip, "srodowisko": srodowisko},
+                kontekst=kon.kontekst(f"strona: sprawdzenie kontrahenta {nip} w REGON (GUS, {srodowisko})"),
+            )
+        except KolejkaError as blad:
+            return _blad_zlecenia(request, blad)
+    return fragment_zadania(request, zadanie)
+
+
+@router.post("/kontrahenci/sprawdz-vies")
+def sprawdz_vies(request: Request, token_operacji: str = Form(""), kod_vat: str = Form("")) -> Response:
+    token = sprawdz_token(token_operacji)
+    kod_vat = kod_vat.strip()
+    if not kod_vat:
+        return fragment_zadania(request, None, blad="Podaj kod VAT UE przed sprawdzeniem w VIES.", status=400)
+    with otworz(request, EKRAN) as kon:
+        try:
+            zadanie = kolejka.zlec(
+                kon.conn,
+                token,
+                "kontrahent_vies_sprawdz",
+                {"kod_vat": kod_vat},
+                kontekst=kon.kontekst(f"strona: sprawdzenie numeru {kod_vat} w VIES"),
             )
         except KolejkaError as blad:
             return _blad_zlecenia(request, blad)

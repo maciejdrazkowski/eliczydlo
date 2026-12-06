@@ -1,0 +1,196 @@
+"""`kontrahenci sprawdz-gus` i `kontrahenci sprawdz-vies` z wiersza poleceń.
+
+Testy jadą przez `main(argv)`, czyli tą samą drogą, którą uruchamia
+właściciel — nie przez funkcje domenowe. Sieci nie ma: `httpx.Client`
+jest na czas testu podmieniony na wersję z `httpx.MockTransport` (ten
+sam wzorzec co w `test_cli_kontrahenci_rachunek.py`). Sprawdzany jest
+skutek w bazie (wiersz cache, wpis dziennika zdarzeń), nie tylko wypis —
+status na ekranie to deklaracja, dowód jest w wierszu bazy."""
+
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+
+from xml.sax.saxutils import escape
+
+import httpx
+import pytest
+
+from eliczydlo.__main__ import main
+from eliczydlo.core import db
+from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+
+_NIP_KONTRAHENTA = "1112223333"
+_KOD_VAT = "DE123456789"
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    (tmp_path / "dane").mkdir()
+    (tmp_path / "config.toml").write_text(
+        f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\n'
+        "[dzialalnosc]\ndata_rozpoczecia = 2026-07-14\n"
+        '[sekrety]\nzrodlo = "dpapi"\nkatalog = "sekrety"\n'
+        '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
+        'biezace = "biezace"\n',
+        encoding="utf-8",
+    )
+    return tmp_path
+
+
+def _uruchom(repo: Path, *argv: str) -> int:
+    return main(["--config", str(repo / "config.toml"), *argv])
+
+
+_KOPERTA_ODP = (
+    '<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope">'
+    "<s:Body>{cialo}</s:Body></s:Envelope>"
+)
+
+
+def _atrapa_gus(nip: str) -> httpx.MockTransport:
+    """Atrapa BIR1 z pełnymi kopertami SOAP, jak w prawdziwej usłudze."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        tresc = request.content.decode("utf-8")
+        if "Zaloguj</" in tresc:
+            return httpx.Response(200, text=_KOPERTA_ODP.format(cialo="<ZalogujResult>sid-atrapa</ZalogujResult>"))
+        if "DaneSzukajPodmioty" in tresc:
+            raport = (
+                "<wynik><dane><Regon>000000001</Regon>"
+                f"<Nip>{nip}</Nip><Nazwa>Gmina Testowa</Nazwa>"
+                "<Miejscowosc>Testowo</Miejscowosc><KodPocztowy>00-002</KodPocztowy>"
+                "<Ulica>ul. Urzędowa</Ulica><NrNieruchomosci>5</NrNieruchomosci>"
+                "<NrLokalu /></dane></wynik>"
+            )
+            return httpx.Response(
+                200,
+                text=_KOPERTA_ODP.format(
+                    cialo=f"<DaneSzukajPodmiotyResult>{escape(raport)}</DaneSzukajPodmiotyResult>"
+                ),
+            )
+        return httpx.Response(200, text=_KOPERTA_ODP.format(cialo="<WylogujResult>true</WylogujResult>"))
+
+    return httpx.MockTransport(handler)
+
+
+def _atrapa_vies(wazny: bool, identyfikator: str = "VIES-CLI-1") -> httpx.MockTransport:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "isValid": wazny,
+                "userError": "VALID" if wazny else "INVALID",
+                "name": "FIRMA UE GMBH" if wazny else "",
+                "address": "WEG 1, BERLIN" if wazny else "",
+                "requestIdentifier": identyfikator,
+                "vatNumber": "123456789",
+                "requestDate": "2026-12-06T10:00:00Z",
+            },
+        )
+
+    return httpx.MockTransport(handler)
+
+
+def _awaria_sieci() -> httpx.MockTransport:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("brak łączności", request=request)
+
+    return httpx.MockTransport(handler)
+
+
+def _bez_sieci(monkeypatch, transport: httpx.MockTransport) -> None:
+    oryginalny = httpx.Client
+
+    def fabryka(*args, **kwargs):
+        kwargs["transport"] = transport
+        return oryginalny(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "Client", fabryka)
+
+
+def test_gus_zapisuje_do_cache_wiersz_bazy(repo, capsys, monkeypatch):
+    _bez_sieci(monkeypatch, _atrapa_gus(_NIP_KONTRAHENTA))
+
+    assert _uruchom(repo, "kontrahenci", "sprawdz-gus", _NIP_KONTRAHENTA) == 0
+
+    wyjscie = capsys.readouterr().out
+    assert "Gmina Testowa" in wyjscie
+    assert "ul. Urzędowa 5, 00-002 Testowo" in wyjscie
+    assert "zapisano do cache" in wyjscie
+
+    polaczenie = sqlite3.connect(repo / "dane" / "k.db")
+    polaczenie.row_factory = sqlite3.Row
+    wiersz = polaczenie.execute(
+        "SELECT nazwa, adres FROM kontrahenci_cache WHERE nip = ?", (_NIP_KONTRAHENTA,)
+    ).fetchone()
+    polaczenie.close()
+    assert wiersz is not None
+    assert wiersz["nazwa"] == "Gmina Testowa"
+
+
+def test_gus_awaria_sieci_konczy_sie_ostrzezeniem(repo, capsys, monkeypatch):
+    _bez_sieci(monkeypatch, _awaria_sieci())
+
+    assert _uruchom(repo, "kontrahenci", "sprawdz-gus", _NIP_KONTRAHENTA) == 0
+
+    wyjscie = capsys.readouterr().out
+    assert "OSTRZEŻENIE" in wyjscie
+    assert "brak łączności" in wyjscie
+    assert "zapisano do cache" not in wyjscie
+
+
+def test_gus_prod_bez_klucza_odmawia(repo, capsys, monkeypatch):
+    _bez_sieci(monkeypatch, _atrapa_gus(_NIP_KONTRAHENTA))
+
+    assert (
+        _uruchom(repo, "kontrahenci", "sprawdz-gus", _NIP_KONTRAHENTA, "--srodowisko", "prod") == 1
+    )
+
+    bledy = capsys.readouterr().err
+    assert "klucz" in bledy and "GUS" in bledy
+
+
+def test_vies_odmowna_konczy_sie_zerem_dowod_w_dzienniku(repo, capsys, monkeypatch):
+    """Odmowna odpowiedź VIES jest PEŁNOPRAWNĄ odpowiedzią: kod `0`, bo
+    polecenie wykonało swoje zadanie. Dowód zostaje w dzienniku zdarzeń."""
+    _bez_sieci(monkeypatch, _atrapa_vies(wazny=False))
+
+    assert _uruchom(repo, "kontrahenci", "sprawdz-vies", _KOD_VAT) == 0
+
+    wyjscie = capsys.readouterr().out
+    assert "NIE" in wyjscie
+    assert "dzienniku zdarzeń" in wyjscie
+
+    polaczenie = sqlite3.connect(repo / "dane" / "k.db")
+    polaczenie.row_factory = sqlite3.Row
+    wpisy = polaczenie.execute(
+        "SELECT operacja, dane_po FROM dziennik_zdarzen WHERE operacja = 'sprawdzenie_vies'"
+    ).fetchall()
+    polaczenie.close()
+    assert len(wpisy) == 1
+    assert _KOD_VAT.replace("DE", "", 1) in str(wpisy[0]["dane_po"]) or _KOD_VAT in str(
+        wpisy[0]["dane_po"]
+    )
+
+
+def test_vies_zly_kod_odmawia_przed_siecia(repo, capsys, monkeypatch):
+    _bez_sieci(monkeypatch, _atrapa_vies(wazny=True))
+
+    assert _uruchom(repo, "kontrahenci", "sprawdz-vies", "POL123") == 1
+
+    bledy = capsys.readouterr().err
+    assert "państwem członkowskim" in bledy
+
+
+def test_vies_awaria_sieci_konczy_sie_jedynka(repo, capsys, monkeypatch):
+    """Awaria NIE jest odpowiedzią: kod `1`, żeby skrypt nie mógł uznać
+    sprawdzenia za wykonane — jak przy rachunku dostawcy."""
+    _bez_sieci(monkeypatch, _awaria_sieci())
+
+    assert _uruchom(repo, "kontrahenci", "sprawdz-vies", _KOD_VAT) == 1
+
+    wyjscie = capsys.readouterr().out
+    assert "nie wiadomo" in wyjscie
+    assert "OSTRZEŻENIE" in wyjscie

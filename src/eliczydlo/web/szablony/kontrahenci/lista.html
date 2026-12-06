@@ -31,6 +31,28 @@
   </form>
   <div id="zadanie-nip" aria-live="polite"></div>
 </section>
+<section aria-labelledby="naglowek-gus">
+  <div class="karta-naglowek"><h2 id="naglowek-gus">Sprawdź w GUS i VIES</h2></div>
+  <p class="przytlumiony">REGON (GUS BIR1) poda nazwę, adres i REGON kontrahenta; VIES potwierdza rejestrację VAT UE nabywcy (art. 42 ust. 1 pkt 3 ustawy o VAT). Oba sprawdzenia idą przez worker (strona nie ma łączności z rejestrami); GUS domyślnie działa w środowisku testowym, środowisko produkcyjne wymaga klucza z sekretów.</p>
+  <form method="post" action="/kontrahenci/sprawdz-gus" hx-post="/kontrahenci/sprawdz-gus" hx-target="#zadanie-gus" class="w-wierszu">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_gus }}">
+    <div class="pole"><label for="nip-gus">NIP</label>
+    <input type="text" id="nip-gus" name="nip" inputmode="numeric" placeholder="10 cyfr" required></div>
+    <div class="pole"><label for="srodowisko-gus">Środowisko GUS</label>
+    <select id="srodowisko-gus" name="srodowisko"><option value="test" selected>test</option><option value="prod">prod</option></select></div>
+    <button type="submit">Sprawdź w GUS</button>
+  </form>
+  <div id="zadanie-gus" aria-live="polite"></div>
+  <form method="post" action="/kontrahenci/sprawdz-vies" hx-post="/kontrahenci/sprawdz-vies" hx-target="#zadanie-vies" class="w-wierszu">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_vies }}">
+    <div class="pole"><label for="kod-vat">Kod VAT UE</label>
+    <input type="text" id="kod-vat" name="kod_vat" autocomplete="off" placeholder="np. DE123456789" required></div>
+    <button type="submit">Sprawdź VIES</button>
+  </form>
+  <div id="zadanie-vies" aria-live="polite"></div>
+</section>
 
 <section aria-labelledby="naglowek-zapisani">
   <div class="karta-naglowek"><h2 id="naglowek-zapisani"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#ludzie"/></svg>Zapisani kontrahenci</h2></div>

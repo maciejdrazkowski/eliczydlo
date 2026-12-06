@@ -65,6 +65,8 @@ MAPA: dict[str, Wpis] = {
     "cofnij_pominiecie_faktury_zakupu": Wpis("faktury_zakup", "2"),
     "zadekretuj_fakture_zakupu": Wpis("faktury_zakup", "2"),
     "sprawdz_kontrahenta": Wpis("kontrahenci", "2"),
+    "sprawdz_kontrahenta_gus": Wpis("kontrahenci", "2"),
+    "sprawdz_vies_kontrahenta": Wpis("kontrahenci", "2"),
     "sprawdz_rachunek_dostawcy": Wpis("kontrahenci", "2"),
     "oznacz_dokument_duplikatem": Wpis("dokumenty", "2"),
     "oznacz_dokumenty_rozne": Wpis("dokumenty", "2"),

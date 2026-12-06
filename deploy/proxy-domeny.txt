@@ -17,6 +17,13 @@ wl-api.mf.gov.pl
 # Kursy średnie NBP (kursy/nbp.py _BASE_URL; api.nbp.pl, bez sekretów)
 api.nbp.pl
 
+# GUS REGON BIR1 (kontrahenci/gus.py _ADRESY: środowisko testowe i produkcyjne)
+wyszukiwarkaregontest.stat.gov.pl
+wyszukiwarkaregon.stat.gov.pl
+
+# VIES (kontrahenci/vies.py _BASE_URL)
+ec.europa.eu
+
 # Google Drive przez rclone
 oauth2.googleapis.com
 www.googleapis.com

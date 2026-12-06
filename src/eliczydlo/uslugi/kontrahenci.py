@@ -15,11 +15,14 @@ from decimal import Decimal
 
 import httpx
 
-from eliczydlo.core import dziennik
+from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import dziennik, sekrety
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
-from eliczydlo.kontrahenci import bialalista
+from eliczydlo.kontrahenci import bialalista, gus, vies
+from eliczydlo.kontrahenci.gus import WynikGus
+from eliczydlo.kontrahenci.vies import WynikVies
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from eliczydlo.kontrahenci.bialalista import (
     PROG_WERYFIKACJI_RACHUNKU,
@@ -442,3 +445,105 @@ def wiersze_kontrahentow(conn: sqlite3.Connection) -> tuple[WierszKontrahenta, .
         )
         for k in kontrahenci
     )
+
+
+def sprawdz_gus_i_zapisz_cache(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    nip: str,
+    *,
+    srodowisko: str = gus.SRODOWISKO_TEST,
+    kontekst: Kontekst,
+    client: httpx.Client | None = None,
+) -> WynikGus:
+    """Sprawdza kontrahenta w REGON (BIR1) i, gdy podmiot jest znaleziony
+    z adresem, zapisuje go do `kontrahenci_cache` — tę samą sklejkę, co
+    biała lista (`sprawdz_i_zapisz_cache`), więc cache ma jedno źródło
+    prawdy o tym, skąd wzięły się nazwa i adres.
+
+    Status VAT w cache należy do białej listy, GUS go nie zna: przy
+    nadpisaniu wpisu przechodzi dotychczasowy status, żeby sprawdzenie
+    w REGONIE nie wymazało wiedzy z białej listy.
+
+    Klucz produkcyjny czytany z sekretów PRZED zapytaniem — brak klucza
+    to odmowa (`SekretyError` z `kontrahenci.gus`), nigdy puste wyniki.
+    Sprawdzenie z usługi testowej GUS nie potrzebuje sekretu (klucz
+    publiczny dokumentacji). Błąd sieci nie przerywa: wynik niesie
+    `blad`, sprawdzenie kontrahenta ostrzega, nie blokuje."""
+    czysty = gus.znormalizuj_nip(nip)
+    if not czysty:
+        raise NieprawidloweDaneError(
+            "Podaj NIP przed sprawdzeniem w GUS.", kod="kontrahenci.gus_brak_nip"
+        )
+    # Klucz użytkownika czytany z sekretów WYŁĄCZNIE dla środowiska
+    # produkcyjnego: sprawdzenie testowe ma działać kluczem publicznym
+    # dokumentacji na każdej maszynie, także bez `[sekrety] zrodlo` w
+    # configu (odczyt sekretu bez wskazanego źródła to odmowa
+    # `KonfiguracjaError`, co odebrałoby domyślne środowisko — decyzja
+    # właściciela: domyślnie test, prod na żądanie). Produkcyjny klucz
+    # nigdy nie pochodzi z configu.
+    if srodowisko == gus.SRODOWISKO_PROD:
+        klucz = sekrety.wczytaj_klucz_gus(cfg)
+    else:
+        klucz = None
+    with operacja(conn, kontekst):
+        wynik = gus.sprawdz(czysty, srodowisko=srodowisko, klucz=klucz, client=client)
+
+        if wynik.znaleziony and wynik.adres:
+            poprzedni = kontrahenci_cache.pobierz(conn, czysty)
+            kontrahenci_cache.zapisz(
+                conn,
+                nip=czysty,
+                nazwa=wynik.nazwa,
+                adres=wynik.adres,
+                status_vat=poprzedni.status_vat if poprzedni else None,
+            )
+
+        dziennik.zapisz(
+            conn,
+            operacja="sprawdzenie_gus",
+            encja="kontrahenci_cache",
+            encja_id=None,
+            dane_przed=None,
+            dane_po={
+                "nip": czysty,
+                "srodowisko": srodowisko,
+                "znaleziony": wynik.znaleziony,
+                "regon": wynik.regon,
+                "blad": wynik.blad,
+            },
+        )
+        return wynik
+
+
+def sprawdz_vies(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    kod_vat: str,
+    *,
+    kontekst: Kontekst,
+    client: httpx.Client | None = None,
+) -> WynikVies:
+    """Sprawdza numer VAT UE w VIES i zapisuje dowód sprawdzenia w
+    dzienniku zdarzeń. Zwolnienie z art. 42 ust. 1 pkt 3 ustawy o VAT
+    wymaga potwierdzenia rejestracji nabywcy; bez zapisanego wyniku z
+    datą sprawdzenie formalnie się nie odbyło, więc zapisywana jest
+    także odpowiedź odmowna i nieudane zapytanie."""
+    with operacja(conn, kontekst):
+        wynik = vies.sprawdz(kod_vat, client=client)
+        dziennik.zapisz(
+            conn,
+            operacja="sprawdzenie_vies",
+            encja="kontrahenci",
+            encja_id=None,
+            dane_przed=None,
+            dane_po={
+                "kod_vat": wynik.kod_vat,
+                "wazny": wynik.wazny,
+                "numer_referencyjny": wynik.numer_referencyjny,
+                "data_sprawdzenia": wynik.data_sprawdzenia,
+                "nazwa": wynik.nazwa,
+                "blad": wynik.blad,
+            },
+        )
+        return wynik

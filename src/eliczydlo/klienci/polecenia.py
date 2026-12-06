@@ -95,6 +95,9 @@ from eliczydlo.jpk.uzgodnienie import RaportUzgodnienia
 from eliczydlo.jpk.v7m import WynikGeneracji
 from eliczydlo.klienci import formularze_faktury
 from eliczydlo.kontrahenci.bialalista import WynikRachunku, WynikWeryfikacji
+
+from eliczydlo.kontrahenci.gus import WynikGus
+from eliczydlo.kontrahenci.vies import WynikVies
 from eliczydlo.kontrahenci.cache import KontrahentCache
 from eliczydlo.kontrahenci.cache import wszyscy as kontrahenci_wszyscy
 from eliczydlo.kpir import widok as kpir_widok
@@ -863,6 +866,42 @@ def sprawdz_rachunek_dostawcy(
         na_dzien=na_dzien,
         faktura_zakupu_id=faktura_zakupu_id,
         kwota=kwota,
+        client=client,
+    )
+
+
+def sprawdz_kontrahenta_gus(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    nip: str,
+    *,
+    srodowisko: str = "test",
+    kontekst: Kontekst,
+    client: "httpx.Client | None" = None,
+) -> WynikGus:
+    return uslugi_kontrahenci.sprawdz_gus_i_zapisz_cache(
+        cfg,
+        conn,
+        nip,
+        srodowisko=srodowisko,
+        kontekst=kontekst,
+        client=client,
+    )
+
+
+def sprawdz_vies_kontrahenta(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    kod_vat: str,
+    *,
+    kontekst: Kontekst,
+    client: "httpx.Client | None" = None,
+) -> WynikVies:
+    return uslugi_kontrahenci.sprawdz_vies(
+        cfg,
+        conn,
+        kod_vat,
+        kontekst=kontekst,
         client=client,
     )
 
