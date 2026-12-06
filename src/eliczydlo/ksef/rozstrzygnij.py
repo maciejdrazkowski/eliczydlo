@@ -188,28 +188,28 @@ def _zapytaj_o_nasze_faktury(
     while True:
         r = ponawianie.wywolaj_z_ponowieniem(
             lambda: http.post(
-            f"{base_url}/invoices/query/metadata",
-            params={
-                "pageOffset": page,
-                "pageSize": _STRONA_ROZMIAR,
-                "sortOrder": "Asc",
-            },
-            json={
-                "subjectType": "Subject1",  # Podmiot 1 = sprzedawca, czyli my
-                "dateRange": {
-                    # Data przyjęcia dokumentu przez KSeF — jedyna z dat w
-                    # metadanych, która leży blisko `rozpoczeto_ts`.
-                    # ŚWIADOMIE NIE `PermanentStorage` (tej używa `pull`):
-                    # data trwałego zapisu bywa nadawana z opóźnieniem, więc
-                    # faktura przyjęta minutę temu mogłaby w takim zapytaniu
-                    # nie wystąpić wcale — a „nie znalazłem" znaczyłoby wtedy
-                    # „jeszcze nie zapisano", nie „nie ma".
-                    "dateType": "Invoicing",
-                    "from": okno_od.isoformat(),
-                    "to": okno_do.isoformat(),
+                f"{base_url}/invoices/query/metadata",
+                params={
+                    "pageOffset": page,
+                    "pageSize": _STRONA_ROZMIAR,
+                    "sortOrder": "Asc",
                 },
-            },
-            headers=sesja.naglowek_autoryzacji,
+                json={
+                    "subjectType": "Subject1",  # Podmiot 1 = sprzedawca, czyli my
+                    "dateRange": {
+                        # Data przyjęcia dokumentu przez KSeF — jedyna z dat w
+                        # metadanych, która leży blisko `rozpoczeto_ts`.
+                        # ŚWIADOMIE NIE `PermanentStorage` (tej używa `pull`):
+                        # data trwałego zapisu bywa nadawana z opóźnieniem, więc
+                        # faktura przyjęta minutę temu mogłaby w takim zapytaniu
+                        # nie wystąpić wcale — a „nie znalazłem" znaczyłoby wtedy
+                        # „jeszcze nie zapisano", nie „nie ma".
+                        "dateType": "Invoicing",
+                        "from": okno_od.isoformat(),
+                        "to": okno_do.isoformat(),
+                    },
+                },
+                headers=sesja.naglowek_autoryzacji,
             ),
             metoda="POST",
             sciezka="/invoices/query/metadata",

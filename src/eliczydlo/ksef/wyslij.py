@@ -22,7 +22,6 @@ from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.x509 import load_der_x509_certificate
 
-from eliczydlo.ksef.auth import SesjaKSeF
 from eliczydlo.ksef import ponawianie
 from eliczydlo.ksef.auth import SesjaKSeF
 

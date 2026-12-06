@@ -28,9 +28,10 @@ Kontrakt ze specyfikacji KSeF API TE w wersji v2 (CIRFMF/ksef-api:
 
 Osoby utworzone przez `person` mają uprawnienie Owner, które wystarcza do
 wysłania i pobrania faktury na `api-test.ksef.mf.gov.pl`. Osobnego
-nadawania uprawnień (`POST /testdata/permissions`) skrypt nie robi: KSeF
-odpowiada tam 503, gdy `authorizedIdentifier` jest tym samym NIP-em, którym
-uwierzytelnia się program (`SubjectIdentifier` typu Nip).
+nadawania uprawnień (`POST /testdata/permissions`) skrypt nie robi: przy
+specyfikacji w wersji v2 KSeF odpowiada tam 503, gdy `authorizedIdentifier`
+jest tym samym NIP-em, którym uwierzytelnia się program (`SubjectIdentifier`
+typu Nip).
 
 Uruchomienie z katalogu `src`:
 `python scripts/ksef_testdata.py [--nabywca-nip NIP] [--liczba-faktur N]`
