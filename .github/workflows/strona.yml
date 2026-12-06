@@ -9,7 +9,9 @@
 # więc reguły (domknięte elementy, alt, istniejące pliki, brak zasobów z innych serwerów) są w skrypcie.
 # Publikacja jest osobnym zadaniem: wymaga włączonego GitHub Pages ze źródłem „GitHub Actions”,
 # a do tego repozytorium publicznego albo płatnego planu. Na repozytorium prywatnym zadanie jest
-# pomijane, żeby bieg nie był czerwony z powodu ustawień, a nie strony.
+# pomijane, żeby bieg nie był czerwony z powodu ustawień, a nie strony. Pomijane jest też poza
+# gałęzią main: środowisko github-pages dopuszcza wdrożenie tylko z main, więc bieg uruchomiony
+# z gałęzi roboczej sprawdza stronę i kończy się bez publikacji.
 name: Strona
 
 on:
@@ -53,7 +55,7 @@ jobs:
 
   publikuj:
     needs: sprawdz
-    if: ${{ !github.event.repository.private }}
+    if: ${{ !github.event.repository.private && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     permissions:
       pages: write
