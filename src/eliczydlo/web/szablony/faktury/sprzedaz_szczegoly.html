@@ -12,6 +12,20 @@
   {% endif %}
 </section>
 
+<section>
+  <h3>Wyślij e-mailem</h3>
+  <p class="przytlumiony">List z kompletem PDF+XML idzie przez kolejkę workera; odmowy (szkic, odrzucona przez KSeF, brak plików lub hasła SMTP) pokażą się tu po sprawdzeniu stanu zadania.</p>
+  <form method="post" action="/faktury-sprzedaz/{{ f.id }}/email" hx-post="/faktury-sprzedaz/{{ f.id }}/email" hx-target="#wynik-email">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_email }}">
+    <label for="odbiorcy-email">Odbiorcy (adresy rozdzielone przecinkiem)</label>
+    <input type="text" id="odbiorcy-email" name="odbiorcy" placeholder="nabywca@example.test" required autocomplete="off">
+    <label for="tresc-email">Treść listu (opcjonalna)</label>
+    <textarea id="tresc-email" name="tresc" rows="3"></textarea>
+    <button type="submit">Wyślij e-mailem</button>
+  </form>
+  <div id="wynik-email" aria-live="polite"></div>
+</section>
 {% if f.braki %}
 <section>
   <h3>Dokończ księgowanie</h3>

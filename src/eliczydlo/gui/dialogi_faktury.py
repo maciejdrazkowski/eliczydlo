@@ -28,7 +28,19 @@
 
 from __future__ import annotations
 
-from PySide6.QtWidgets import QCheckBox, QDialog, QDialogButtonBox, QLabel, QVBoxLayout, QWidget
+import re
+
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QDialog,
+    QDialogButtonBox,
+    QFormLayout,
+    QLabel,
+    QLineEdit,
+    QPlainTextEdit,
+    QVBoxLayout,
+    QWidget,
+)
 
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.faktury.model import Sumy
@@ -101,3 +113,59 @@ class Modal9aDialog(QDialog):
         self._przyciski.accepted.connect(self.accept)
         self._przyciski.rejected.connect(self.reject)
         uklad.addWidget(self._przyciski)
+
+
+#: Rozdzielacze listy odbiorców — ten sam podział, który akceptuje pole
+#: tekstowe strony; adresów nie sprawdza tu okno, robi to usługa przed
+#: połączeniem (`uslugi.mail._odbiorcy`).
+_ROZDZIELACZE_ODBIORCOW = re.compile(r"[,;\s]+")
+
+
+class WyslijFaktureMailaDialog(QDialog):
+    """Zbiera odbiorców i opcjonalną treść PRZED zleceniem wysyłki faktury
+    e-mailem (`polecenia.wyslij_fakture_email`). Anulowanie nie zleca
+    niczego; przycisk „Wyślij" jest nieaktywny, dopóki pole odbiorców jest
+    puste, bo list bez adresata to odmowa usługi, nie operacja."""
+
+    def __init__(self, numer_faktury: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(f"Wyślij fakturę {numer_faktury} e-mailem")
+
+        self._pole_odbiorcy = QLineEdit()
+        self._pole_odbiorcy.setPlaceholderText("nabywca@example.test, ksiegowa@example.test")
+        self._pole_tresc = QPlainTextEdit()
+        self._pole_tresc.setPlaceholderText("Domyślnie program sam napisze, że w załączeniu jest faktura (PDF i XML).")
+
+        formularz = QFormLayout()
+        formularz.addRow("Odbiorcy:", self._pole_odbiorcy)
+        formularz.addRow("Treść:", self._pole_tresc)
+
+        self._przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok
+        )
+        przycisk_wyslij = self._przyciski.button(QDialogButtonBox.StandardButton.Ok)
+        przycisk_wyslij.setText("Wyślij e-mailem")
+        przycisk_wyslij.setProperty("rola", "glowny")
+        self._przyciski.button(QDialogButtonBox.StandardButton.Cancel).setText("Anuluj")
+        self._przyciski.accepted.connect(self.accept)
+        self._przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(QLabel(f"Faktura {numer_faktury} — list z PDF i XML wyśle wątek roboczy."))
+        uklad.addLayout(formularz)
+        uklad.addWidget(self._przyciski)
+
+        self._pole_odbiorcy.textChanged.connect(self._sprawdz_kompletnosc)
+        self._sprawdz_kompletnosc()
+
+    def _sprawdz_kompletnosc(self, *_a: object) -> None:
+        self._przyciski.button(QDialogButtonBox.StandardButton.Ok).setEnabled(
+            bool(self.odbiorcy())
+        )
+
+    def odbiorcy(self) -> tuple[str, ...]:
+        return tuple(a for a in _ROZDZIELACZE_ODBIORCOW.split(self._pole_odbiorcy.text()) if a)
+
+    def tresc(self) -> str | None:
+        napis = self._pole_tresc.toPlainText().strip()
+        return napis or None

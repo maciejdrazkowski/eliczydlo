@@ -295,8 +295,10 @@ def wyslij_fakture_email(
 ) -> uslugi_mail.WynikWysylkiMaila:
     """Faktura PDF+XML mailem przez SMTP — `uslugi.mail.wyslij_fakture`.
     `klient` to transport wstrzykiwany w testach; kolejka i okno go nie
-    podają. To połączenie sieciowe działa wyłącznie na polecenie, więc
-    rodzaju w `uslugi.kolejka` nie ma: nic w tle nie wysyła poczty."""
+    podają. Strona zleca ten adapter rodzajem `faktura_email` przez
+    `uslugi.kolejka.zlec` (strona nie ma sieci), okno i wiersz poleceń
+    wołają go wprost. Połączenie SMTP następuje wyłącznie po poleceniu
+    właściciela — rodzaj nie jest nigdzie zaplanowany w tle."""
     return uslugi_mail.wyslij_fakture(
         cfg,
         conn,

@@ -63,6 +63,8 @@ MAPA: dict[str, Wpis] = {
     "pobierz_kurs_nbp": Wpis("faktury_zakup", "2"),
     "pomin_fakture_zakupu": Wpis("faktury_zakup", "2"),
     "cofnij_pominiecie_faktury_zakupu": Wpis("faktury_zakup", "2"),
+    "wyslij_fakture_email": Wpis("faktury_sprzedaz", "2"),
+    "zbuduj_teke_ksiegowa": Wpis("dokumenty", "2"),
     "zadekretuj_fakture_zakupu": Wpis("faktury_zakup", "2"),
     "sprawdz_kontrahenta": Wpis("kontrahenci", "2"),
     "sprawdz_rachunek_dostawcy": Wpis("kontrahenci", "2"),

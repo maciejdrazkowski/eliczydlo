@@ -24,6 +24,7 @@ pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
 import sqlite3
+import zipfile
 from datetime import date
 from decimal import Decimal
 
@@ -677,3 +678,62 @@ def test_powiazanie_z_ekranu_mutuje_i_odswieza(
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+def test_teka_dla_ksiegowej_buduje_zip_przez_adapter_okna(
+    qtbot, watek_gotowy, monkeypatch
+):
+    """Przycisk „Teka dla księgowej…" idzie PRAWDZIWĄ drogą okna
+    (`EkranDokumenty` -> `WatekBazy` -> `gui.polecenia.zbuduj_teke_ksiegowa`)
+    — ten sam adapter, który wołają CLI `faktury teka` i POST
+    `/dokumenty/teka`. Dowód skutku: ZIP w dane/eksport ze spisem.csv oraz
+    dokładnie jeden wpis `teka_ksiegowa` w dzienniku zdarzen."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    ekran = EkranDokumenty(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    komunikaty = []
+    monkeypatch.setattr(
+        QMessageBox,
+        "information",
+        lambda *a, **k: komunikaty.append(a) or QMessageBox.StandardButton.Ok,
+    )
+
+    ekran._pole_okres.setText(OKRES)
+    assert ekran._przycisk_teka.isEnabled()
+    ekran._przycisk_teka.click()
+    sciezka_zip = cfg.sciezka("eksport") / f"teka-ksiegowa-{OKRES}.zip"
+    qtbot.waitUntil(lambda: len(komunikaty) == 1, timeout=10000)
+
+    with zipfile.ZipFile(sciezka_zip) as teka:
+        assert "spis.csv" in teka.namelist()
+    conn_sprawdz = db.polacz(sciezka_bazy)
+    try:
+        wpisy = conn_sprawdz.execute(
+            "SELECT operacja FROM dziennik_zdarzen WHERE operacja = 'teka_ksiegowa'"
+        ).fetchall()
+    finally:
+        conn_sprawdz.close()
+    assert len(wpisy) == 1
+
+
+def test_teka_zly_okres_odmawia_w_oknie_bez_zlecania(qtbot, watek_gotowy, monkeypatch):
+    """Pole okresu jest wolnym tekstem: okno sprawdza zapis RRRR-MM PRZED
+    zleceniem (adapter bierze rok i miesiąc jako liczby), więc „abc" daje
+    ostrzeżenie TU i zero zleceń do wątku."""
+    cfg, watek, _ = watek_gotowy
+    ekran = EkranDokumenty(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    ostrzezenia = []
+    monkeypatch.setattr(
+        QMessageBox,
+        "warning",
+        lambda *a, **k: ostrzezenia.append(a) or QMessageBox.StandardButton.Ok,
+    )
+
+    ekran._pole_okres.setText("abc")
+    ekran._przycisk_teka.click()
+
+    assert len(ostrzezenia) == 1
+    assert "RRRR-MM" in ostrzezenia[0][2]

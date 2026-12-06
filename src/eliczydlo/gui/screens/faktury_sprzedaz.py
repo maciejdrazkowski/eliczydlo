@@ -27,11 +27,13 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.dialogi_faktury import WyslijFaktureMailaDialog
 from eliczydlo.gui.dialogi_ksef import (
     TerminDokonczeniaDekretacjiDialog,
     ZadekretujFaktureSprzedazyDialog,
 )
 from eliczydlo.gui.dialogi_proby_ksef import PrzerwaneWysylkiDialog
+from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.gui.kreator_faktury import KreatorFakturyDialog
 from eliczydlo.gui.model_faktur import ModelFaktur
 from eliczydlo.gui.pliki_zdalne import PobieraczPlikow
@@ -50,6 +52,7 @@ _POL_LISTA = "faktury_sprzedazy_lista"
 _POL_DOKONCZ = "faktury_sprzedazy_dokoncz_ksiegowanie"
 _POL_PROBY_KSEF = "faktury_sprzedazy_otwarte_proby_ksef"
 _POL_ZADEKRETUJ = "faktury_sprzedazy_zadekretuj"
+_POL_EMAIL = "faktury_sprzedazy_email"
 
 
 class EkranFakturySprzedazy(QWidget):
@@ -114,6 +117,13 @@ class EkranFakturySprzedazy(QWidget):
         )
         self._przycisk_pdf = QPushButton("Otwórz PDF")
         self._przycisk_pdf.setEnabled(False)
+        self._przycisk_email = QPushButton("Wyślij e-mailem…")
+        self._przycisk_email.setEnabled(False)
+        self._przycisk_email.setToolTip(
+            "Wysyła fakturę (PDF i XML) e-mailem do kontrahenta przez SMTP. "
+            "List idzie wyłącznie po potwierdzeniu w tym oknie; wpis w "
+            "dzienniku zdarzeń jest dowodem wysyłki."
+        )
         self._przycisk_dokoncz = QPushButton("Dokończ księgowanie")
         self._przycisk_dokoncz.setEnabled(False)
         self._przycisk_dokoncz.setToolTip(
@@ -152,6 +162,7 @@ class EkranFakturySprzedazy(QWidget):
         pasek = QHBoxLayout()
         pasek.addWidget(self._przycisk_nowa)
         pasek.addWidget(self._przycisk_pdf)
+        pasek.addWidget(self._przycisk_email)
         pasek.addWidget(self._przycisk_dokoncz)
         pasek.addWidget(self._przycisk_zadekretuj)
         pasek.addWidget(self._przycisk_przerwane_wysylki)
@@ -197,6 +208,7 @@ class EkranFakturySprzedazy(QWidget):
 
         self._przycisk_nowa.clicked.connect(self._otworz_kreator)
         self._przycisk_pdf.clicked.connect(self._otworz_pdf)
+        self._przycisk_email.clicked.connect(self._wyslij_email)
         self._przycisk_dokoncz.clicked.connect(self._dokoncz_ksiegowanie)
         self._przycisk_zadekretuj.clicked.connect(self._zadekretuj)
         self._przycisk_odswiez.clicked.connect(self.odswiez)
@@ -212,6 +224,7 @@ class EkranFakturySprzedazy(QWidget):
         self._watek.router_bledow.zarejestruj(_POL_LISTA, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_DOKONCZ, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_PROBY_KSEF, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_EMAIL, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_ZADEKRETUJ, self._blad)
 
     @property
@@ -274,6 +287,10 @@ class EkranFakturySprzedazy(QWidget):
         if id_polecenia == _POL_ZADEKRETUJ:
             self._pokaz_wynik_zadekretowania(wynik)
             self.odswiez()
+        if id_polecenia == _POL_EMAIL:
+            # Wysyłka niczego nie zmienia w księgach — odświeżanie listy
+            # po liście tylko męczy; komunikat sam podaje dowód w dzienniku.
+            self._pokaz_wynik_emaila(wynik)
         if id_polecenia == _POL_PROBY_KSEF:
             self._ustaw_przycisk_przerwane_wysylki(wynik)  # type: ignore[arg-type]
 
@@ -357,6 +374,9 @@ class EkranFakturySprzedazy(QWidget):
             not self._zajety and wiersz is not None and bool(wiersz.braki_ksiegowania)
         )
         self._przycisk_zadekretuj.setEnabled(not self._zajety and wiersz is not None)
+        # Plików XML/PDF okno nie sprawdza (model ich nie niesie) — braki
+        # i szkic odmawiają z usługi, która to wie (`uslugi.mail`).
+        self._przycisk_email.setEnabled(not self._zajety and wiersz is not None)
 
     def _zaznaczony_wiersz(self):
         indeksy = self._tabela.selectionModel().selectedRows()
@@ -375,6 +395,45 @@ class EkranFakturySprzedazy(QWidget):
             QMessageBox.warning(
                 self, "Nie udało się otworzyć PDF", f"Ścieżka: {wiersz.sciezka_pdf}"
             )
+
+    def _wyslij_email(self) -> None:
+        """Zlecenie wysyłki faktury e-mailem — ten sam adapter co CLI
+        `faktury email` i POST strony (`polecenia.wyslij_fakture_email`).
+        Dialog pyta o odbiorców i treść; anulowanie nie zleca niczego.
+        Polecenie jest na liście `WYMAGAJA_POTWIERDZENIA`, bo list wychodzi
+        poza księgę — w trybie zdalnym `potwierdzone_w_dialogu` dokłada
+        potwierdzenie, w lokalnym potwierdzeniem jest sam dialog."""
+        wiersz = self._zaznaczony_wiersz()
+        if wiersz is None:
+            return
+        dialog = WyslijFaktureMailaDialog(wiersz.numer, parent=self)
+        if dialog.exec() != WyslijFaktureMailaDialog.DialogCode.Accepted:
+            return
+        odbiorcy = dialog.odbiorcy()
+        if not odbiorcy:
+            return
+        # Stan 1 również dla akcji sieciowej — dwukrotne kliknięcie nie
+        # zleca tego samego listu dwa razy (wzorzec `_dokoncz_ksiegowanie`).
+        self._zlecenia_w_locie += 1
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_EMAIL,
+            potwierdzone_w_dialogu(self._watek, polecenia.wyslij_fakture_email),
+            wiersz.id,
+            opis=f"Wysyłka faktury sprzedaży {wiersz.numer} e-mailem",
+            odbiorcy=odbiorcy,
+            tresc=dialog.tresc(),
+        )
+
+    def _pokaz_wynik_emaila(self, wynik) -> None:
+        QMessageBox.information(
+            self,
+            "Wysłano e-mailem",
+            f"Faktura {wynik.numer} poszła do: {', '.join(wynik.odbiorcy)}\n"
+            f"Załączniki: {', '.join(wynik.zalaczniki)}\n"
+            "Dowód: wpis faktura_email_wyslana w dzienniku zdarzeń.",
+        )
 
     def _dokoncz_ksiegowanie(self) -> None:
         """Tor KPiR dopisuje wpis KPiR, tor ksiąg DEKRET — rozgałęzia
