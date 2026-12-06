@@ -185,17 +185,20 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=SKLADKA_ZDROWOTNA_STAWKA_OGOLNA,
         wartosc=Decimal("0.09"),
-        obowiazuje_od=date(2007, 1, 1),
+        obowiazuje_od=date(2022, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
             "art. 79 ust. 1 ustawy o świadczeniach opieki zdrowotnej "
             "finansowanych ze środków publicznych (tekst jednolity Dz.U. "
             "2025 poz. 1461) — składka wynosi 9% podstawy wymiaru. "
-            "Pierwotny przepis przejściowy (art. 242 ustawy z 27.08.2004, "
-            "Dz.U. 2004 nr 210 poz. 2135) dawał od wejścia w życie "
-            "ustawy stawki 8,25% (reszta 2004), 8,5% (2005) i 8,75% "
-            "(2006), więc stawka 9% z art. 79 ust. 1 obowiązuje dopiero "
-            "od 1.01.2007 r. Sprawdzone 06.12.2026 (t.j. i pierwotny akt)"
+            "Stawka 9% obowiązuje od 1.01.2007: pierwotny przepis "
+            "przejściowy (art. 242 ustawy z 27.08.2004, Dz.U. 2004 nr 210 "
+            "poz. 2135) dawał stawki 8,25% (reszta 2004), 8,5% (2005) "
+            "i 8,75% (2006). Data od 1.01.2022 to początek stanu "
+            "prawnego kodowanego przez program, nie pierwsza data "
+            "obowiązywania stawki; wcześniejsza data weszłaby do "
+            "stempla reguł bez zmiany jakiejkolwiek liczby. "
+            "Sprawdzone 06.12.2026 (t.j. i pierwotny akt)"
         ),
     ),
     # Rok składkowy, nie kalendarzowy — to jest ta reguła, dla której
@@ -355,7 +358,9 @@ REGULY: tuple[Regula, ...] = (
             "drugiego progu skali, 32%, niezmieniona przez „Polski Ład 2.0” "
             "(zmieniła się tylko pierwsza stawka). Data od 1.01.2022 to "
             "kodowany stan prawny rejestru, nie pierwsza data obowiązywania "
-            "stawki 32% (w skali była wcześniej). Sprawdzone 06.12.2026"
+            "stawki 32% (w skali była wcześniej); wcześniejsza data "
+            "weszłaby do stempla reguł bez zmiany jakiejkolwiek liczby. "
+            "Sprawdzone 06.12.2026"
         ),
     ),
     Regula(
