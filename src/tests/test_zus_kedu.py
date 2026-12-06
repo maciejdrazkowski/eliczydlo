@@ -173,10 +173,10 @@ def test_okres_przed_startem_dzialalnosci_odmowa(tmp_path: Path):
 def test_okres_bez_regul_odmowa_z_nazwa_reguly(tmp_path: Path):
     _plik_config, cfg, conn = _baza(tmp_path)
     with pytest.raises(rejestr_regul.BrakRegulyError) as blad:
-        uslugi_zus.dra_kedu(cfg, conn, "2027-02", dzis=DZIS)
+        uslugi_zus.dra_kedu(cfg, conn, "2028-02", dzis=date(2028, 3, 10))
     conn.close()
     assert rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ in str(blad.value)
-    assert not _sciezka(cfg, "2027-02").exists()
+    assert not _sciezka(cfg, "2028-02").exists()
 
 
 def test_brak_peselu_odmowa(tmp_path: Path):
