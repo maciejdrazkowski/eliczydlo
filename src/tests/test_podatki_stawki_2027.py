@@ -1,16 +1,17 @@
-"""Stawki i progi na rok 2027 z aktów ogłoszonych do 06.12.2026.
+"""Stawki i progi na rok 2027 z aktów ogłoszonych na ten rok.
 
 Trzy grupy liczb, każda z innego aktu i każda sprawdzona u źródła
-(pliki w `/var/tmp/eliczydlo-2026-12-06/zrodla-stawki-2027/`):
+(ISAP, Dziennik Ustaw, Monitor Polski, ZUS):
 
 * minimalne wynagrodzenie 4 950,00 zł od 01.01.2027: § 1 rozporządzenia
-  Rady Ministrów z 14.09.2026 r. (Dz.U. 2026 poz. 1213), stąd minimalna
+  Rady Ministrów w sprawie minimalnego wynagrodzenia w 2027 r.
+  (Dz.U. 2026 poz. 1213), stąd minimalna
   składka zdrowotna 9% × 4 950,00 zł = 445,50 zł na rok składkowy
   01.02.2027 – 31.01.2028 (art. 79a ust. 1 pkt 1 i art. 81 ust. 2 ustawy o
   świadczeniach opieki zdrowotnej finansowanych ze środków publicznych,
   t.j. Dz.U. 2025 poz. 1461);
 * limit odliczenia składki zdrowotnej 15 100 zł na 2027 r.: obwieszczenie
-  Ministra Finansów i Gospodarki z 16.11.2026 r. (M.P. 2026 poz. 1163),
+  Ministra Finansów i Gospodarki (M.P. 2026 poz. 1163),
   wydane na podstawie art. 30c ust. 2c ustawy o PIT;
 * stawki ustawowe bezterminowe: 19% (art. 30c ust. 1 ustawy o PIT), 4,9%
   (art. 79a ust. 1 u.ś.o.z.), 9% (art. 79 ust. 1 u.ś.o.z.), t.j. Dz.U.

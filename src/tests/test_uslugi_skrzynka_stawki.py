@@ -28,7 +28,8 @@ GRUDZIEN_2027 = date(2027, 12, 15)
 
 
 def test_grudzien_2026_nie_ostrzega_bo_2027_jest_kompletny():
-    """1 grudnia 2026 r. rok 2027 ma moduł `stawki_2027` i komplet reguł
+    """`dzisiaj` = date(2026, 12, 1): rok 2027 ma moduł `stawki_2027`
+    i komplet reguł
     (Dz.U. 2026 poz. 1213, M.P. 2026 poz. 1163), więc skrzynka milczy:
     nie ostrzega „na wszelki wypadek"."""
     assert skrzynka._pozycje_stawek(GRUDZIEN_2026) == ()

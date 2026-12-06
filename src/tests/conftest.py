@@ -383,7 +383,7 @@ def dwa_podmioty_jdg_i_spolka(tmp_path, _rejestr_podmiotow_pod_tmp) -> DwaPodmio
 @pytest.fixture
 def atrapa_2027(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     """ATRAPA modułu stawek 2027 i reguł rejestru ZUS od 2027-02-01
-    (na miejsce prawdziwych, które od 06.12.2026 są w rejestrze). Wartości są
+    (na miejsce prawdziwych, które są w rejestrze). Wartości są
     CELOWO inne niż w `stawki_2026` i w `stawki_2027` (stawka 20%, limit
     odliczenia 250 zł, składki społeczne 100 zł miesięcznie, minimum 450 zł),
     żeby test padał, gdy silnik policzy 2027 modułem 2026 albo modułem 2027

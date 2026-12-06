@@ -3,7 +3,7 @@ A, art. 44 ust. 3f ustawy o PIT, t.j. Dz.U. 2026 poz. 592: zaliczka liniowca
 to różnica między podatkiem od dochodu od początku ROKU a sumą należnych
 zaliczek za poprzednie miesiące).
 
-Moduł stawek na 2027 (`podatki/stawki_2027.py`) istnieje od 06.12.2026,
+Moduł stawek na 2027 (`podatki/stawki_2027.py`) istnieje,
 ale testy dla 2027 używają ATRAPY modułu stawek oraz ATRAPY reguł rejestru
 ZUS na rok składkowy 2027/2028 w miejsce prawdziwych (fikstura
 `atrapa_2027` w `conftest.py`: stawka 20%, limit odliczenia 250 zł, składki

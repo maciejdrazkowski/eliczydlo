@@ -13,7 +13,7 @@ jest niewygodna i widoczna — i o to chodzi.
 Mechanizm odmowy (`BrakRegulyError`) istniał w rejestrze od początku; te
 testy dokładają mu pokrycie na dacie, która naprawdę nadejdzie, oraz
 pokrywają dołożony inwentarz braków. Pierwszym dniem poza horyzontem był
-15 lutego 2027 r.; od 06.12.2026 rejestr zna już rok składkowy 2027/2028
+15 lutego 2027 r., gdy rejestr nie znał jeszcze roku składkowego 2027/2028
 (rozporządzenie o minimalnym wynagrodzeniu Dz.U. 2026 poz. 1213 i
 obwieszczenie M.P. 2026 poz. 1163), więc horyzont przesunął się o rok,
 a ten plik poszedł za nim. Wartości na 2027 r. pilnuje
@@ -184,7 +184,7 @@ def test_styczen_2027_liczy_sie_jeszcze_kwota_roku_skladkowego_2026_2027():
 
     Styczeń 2027 to ostatni miesiąc roku składkowego 2026/2027 i liczy
     się kwotą 432,54 zł, choć luty 2027 ma już 445,50 zł. Limit odliczenia
-    na 2027 r. jest znany od 20.11.2026, więc styczeń 2027 jest dniem
+    na 2027 r. jest już ogłoszony, więc styczeń 2027 jest dniem
     PEŁNYM — nic nie brakuje."""
     assert rejestr_regul.wartosc(
         rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM, STYCZEN_2027

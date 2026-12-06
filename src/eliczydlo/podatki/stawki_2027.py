@@ -13,22 +13,22 @@ miesięczna), pytają rejestr WPROST o konkretny dzień (`deklaracja
 ._skladka_za_miesiac_ze_stawka`, `uslugi.zus`); te stałe zostają dla
 miejsc, gdzie rok wystarcza.
 
-Co jest ogłoszone na 2027 r. (sprawdzone u źródła 06.12.2026):
+Co jest ogłoszone na 2027 r.:
 
 * minimalne wynagrodzenie 4 950,00 zł od 01.01.2027 — § 1 rozporządzenia
-  Rady Ministrów z 14.09.2026 r. (Dz.U. 2026 poz. 1213, ogłoszone
-  15.09.2026), stąd minimalna składka zdrowotna 9% × 4 950,00 = 445,50 zł
+  Rady Ministrów o minimalnym wynagrodzeniu w 2027 r. (Dz.U. 2026 poz.
+  1213), stąd minimalna składka zdrowotna 9% × 4 950,00 = 445,50 zł
   na rok składkowy 01.02.2027 – 31.01.2028 (art. 79a ust. 1 pkt 1 i art. 81
   ust. 2 ustawy o świadczeniach opieki zdrowotnej finansowanych ze środków
   publicznych, t.j. Dz.U. 2025 poz. 1461); komunikat ZUS z gotową kwotą na
-  2027 r. nie był tego dnia ogłoszony, a kwota wynika wprost z ustawy i
+  2027 r. nie był ogłoszony, a kwota wynika wprost z ustawy i
   rozporządzenia;
 * limit odliczenia składki zdrowotnej 15 100 zł — obwieszczenie Ministra
-  Finansów i Gospodarki z 16.11.2026 r. (M.P. 2026 poz. 1163), na podstawie
+  Finansów i Gospodarki (M.P. 2026 poz. 1163), na podstawie
   art. 30c ust. 2c ustawy o PIT;
 * stawki ustawowe bezterminowe (19%, 4,9%, 9%) — t.j. Dz.U. 2026 poz. 592
   (ustawa o PIT) i Dz.U. 2025 poz. 1461 (ustawa o świadczeniach opieki
-  zdrowotnej), sprawdzone 06.12.2026, bez zmian na 2027 r.
+  zdrowotnej), bez zmian na 2027 r.
 
 Gdyby którejś z tych reguł w rejestrze zabrakło, import tego modułu
 odmówi przez `stawki.BrakStawekDlaRokuError` z nazwą brakującej reguły i
@@ -51,7 +51,8 @@ _DZIEN_ODCZYTU: date = date(2027, 7, 1)
 
 #: Podatek liniowy PIT-36L — 19% od dochodu.
 #: Źródło: art. 30c ust. 1 ustawy o PIT (t.j. Dz.U. 2026 poz. 592), stawka
-#: niezmieniona od wprowadzenia podatku liniowego; sprawdzone 06.12.2026.
+#: niezmieniona od wprowadzenia podatku liniowego (sprawdzone u źródła,
+#: patrz rejestr reguł).
 PIT_LINIOWY_STAWKA: Decimal = rejestr_regul.wartosc(
     rejestr_regul.PIT_LINIOWY_STAWKA, _DZIEN_ODCZYTU
 )
@@ -60,7 +61,7 @@ PIT_LINIOWY_STAWKA: Decimal = rejestr_regul.wartosc(
 #: mniej niż SKLADKA_ZDROWOTNA_MINIMUM.
 #: Źródło: art. 79a ust. 1 ustawy o świadczeniach opieki zdrowotnej
 #: finansowanych ze środków publicznych (t.j. Dz.U. 2025 poz. 1461);
-#: sprawdzone 06.12.2026.
+#: sprawdzone u źródła (patrz rejestr reguł).
 SKLADKA_ZDROWOTNA_STAWKA: Decimal = rejestr_regul.wartosc(
     rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA, _DZIEN_ODCZYTU
 )
@@ -71,14 +72,14 @@ SKLADKA_ZDROWOTNA_STAWKA: Decimal = rejestr_regul.wartosc(
 #: (za styczeń 2027 — ostatni miesiąc poprzedniego roku składkowego —
 #: obowiązuje jeszcze 432,54 zł, ale to leży w rejestrze, nie w tej stałej).
 #:
-#: ŹRÓDŁO: § 1 rozporządzenia Rady Ministrów z 14.09.2026 r. w sprawie
+#: ŹRÓDŁO: § 1 rozporządzenia Rady Ministrów w sprawie
 #: wysokości minimalnego wynagrodzenia za pracę oraz wysokości minimalnej
 #: stawki godzinowej w 2027 r. (Dz.U. 2026 poz. 1213) w połączeniu z art. 79a
 #: ust. 1 pkt 1 ustawy o świadczeniach opieki zdrowotnej finansowanych ze
 #: środków publicznych (t.j. Dz.U. 2025 poz. 1461): 9% × 4 950,00 zł =
 #: 445,50 zł. Komunikat ZUS „Informacja w sprawie podstawy wymiaru składki
 #: oraz kwoty składki na ubezpieczenie zdrowotne w 2027 r." nie był
-#: ogłoszony 06.12.2026 (strona zus.pl odpowiadała 404); kwota nie zależy
+#: ogłoszony (odczyt strony zus.pl: 404); kwota nie zależy
 #: od komunikatu, tylko od rozporządzenia i ustawy.
 SKLADKA_ZDROWOTNA_MINIMUM: Decimal = rejestr_regul.wartosc(
     rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM, _DZIEN_ODCZYTU
@@ -106,12 +107,13 @@ _STAWKA_OGOLNA_UZYTA_DO_WYLICZENIA_MINIMUM: Decimal = rejestr_regul.wartosc(
 
 #: Roczny limit odliczenia zapłaconej składki zdrowotnej od podstawy
 #: zaliczki na PIT-36L (liniowy) w 2027 r. — 15 100,00 zł.
-#: Źródło: obwieszczenie Ministra Finansów i Gospodarki z 16.11.2026 r. w
+#: Źródło: obwieszczenie Ministra Finansów i Gospodarki w
 #: sprawie wysokości kwoty składki na ubezpieczenie zdrowotne zaliczanej do
 #: kosztów uzyskania przychodów lub odliczanej od dochodu, w roku 2027
 #: (M.P. 2026 poz. 1163), wydane na podstawie art. 30c ust. 2c ustawy o PIT
 #: (t.j. Dz.U. 2026 poz. 592). Kwota ogłaszana co roku osobnym
-#: obwieszczeniem do końca roku poprzedzającego. Sprawdzone 06.12.2026.
+#: obwieszczeniem do końca roku poprzedzającego. Sprawdzone u źródła
+#: (patrz rejestr reguł).
 SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY: Decimal = rejestr_regul.wartosc(
     rejestr_regul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY, _DZIEN_ODCZYTU
 )
