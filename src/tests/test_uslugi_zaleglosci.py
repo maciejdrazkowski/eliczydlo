@@ -929,16 +929,16 @@ def test_zaliczka_za_okres_2027_prawdziwy_silnik_liczy_od_stycznia_2027_bez_doch
 
 
 def test_rok_bez_modulu_stawek_to_jedno_nie_sprawdzono_na_rok_a_nie_na_miesiac(tmp_path, conn):
-    # Bez atrapy: modułu `stawki_2027` nie ma, więc zaliczki i składki za
-    # 2027-01..2027-03 nie da się policzyć. Powód jest jeden (brak stawek na
+    # Bez atrapy: modułu `stawki_2028` nie ma, więc zaliczek i składek za
+    # 2028-01..2028-03 nie da się policzyć. Powód jest jeden (brak stawek na
     # rok), więc jedna pozycja na rok, z pierwszym okresem roku.
     cfg = _cfg(tmp_path)
     _profile_vat_od_wrzesnia(conn)
 
-    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 4, 25))
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2028, 4, 25))
 
     brak = [n for n in wynik.nie_sprawdzono if "BrakStawekDlaRokuError" in n.powod]
-    assert [n.okres for n in brak] == ["2027-01"]
+    assert [n.okres for n in brak] == ["2028-01"]
 
 
 # --- brzegi wykrywania zaległej zaliczki PIT -----------

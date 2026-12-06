@@ -240,8 +240,8 @@ def test_odmawia_dla_roku_z_niezamknietym_miesiacem(conn: sqlite3.Connection):
 
 
 def test_odmawia_dla_roku_bez_modulu_stawek(conn: sqlite3.Connection):
-    with pytest.raises(stawki.BrakStawekDlaRokuError, match="2027"):
-        danina_solidarnosciowa.wylicz(conn, 2027)
+    with pytest.raises(stawki.BrakStawekDlaRokuError, match="2028"):
+        danina_solidarnosciowa.wylicz(conn, 2028)
 
 
 def test_stawki_sprawdzane_przed_kompletnoscia(conn: sqlite3.Connection):
@@ -249,7 +249,7 @@ def test_stawki_sprawdzane_przed_kompletnoscia(conn: sqlite3.Connection):
     .wylicz` — brak modułu stawek ma przebić się PRZED odczytem
     remanentów, nawet gdy baza jest zupełnie pusta."""
     with pytest.raises(stawki.BrakStawekDlaRokuError):
-        danina_solidarnosciowa.wylicz(conn, 2027)
+        danina_solidarnosciowa.wylicz(conn, 2028)
 
 
 # --- spójność z pit36_roczny -----------------------------------------------

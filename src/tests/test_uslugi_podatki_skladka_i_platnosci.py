@@ -204,8 +204,8 @@ def test_dane_skladki_zdrowotnej_okres_przed_dzialalnoscia_odmawia(tmp_path, con
 def test_dane_skladki_zdrowotnej_brak_stawek_rzuca_blad_czytelny(tmp_path, conn):
     cfg = _cfg(tmp_path)
 
-    with pytest.raises(stawki.BrakStawekDlaRokuError, match="2027"):
-        uslugi_podatki.dane_skladki_zdrowotnej(cfg, conn, "2027-01")
+    with pytest.raises(stawki.BrakStawekDlaRokuError, match="2028"):
+        uslugi_podatki.dane_skladki_zdrowotnej(cfg, conn, "2028-01")
 
 
 # --- zrodla_reguly ---
@@ -230,7 +230,7 @@ def test_zrodla_reguly_brak_reguly_na_dzien_rzuca_wyjatek(tmp_path, conn):
 
     with pytest.raises(rejestr_regul.BrakRegulyError):
         uslugi_podatki.zrodla_reguly(
-            cfg, conn, rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM, date(2028, 1, 1)
+            cfg, conn, rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM, date(2028, 2, 1)
         )
 
 
@@ -370,7 +370,7 @@ def test_dane_platnosci_odbiorca_z_profilu_niesie_nazwe_i_adres(tmp_path, conn):
 def test_dane_platnosci_brak_stawek_pokazuje_myslnik_nie_zero(tmp_path, conn):
     cfg = _cfg(tmp_path)
 
-    dane = uslugi_podatki.dane_platnosci(cfg, conn, "2027-01", dzisiaj=date(2027, 1, 25))
+    dane = uslugi_podatki.dane_platnosci(cfg, conn, "2028-01", dzisiaj=date(2028, 1, 25))
 
     pit = dane.zobowiazania[0]
     skladka = dane.zobowiazania[1]

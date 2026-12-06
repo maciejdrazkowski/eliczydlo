@@ -136,7 +136,7 @@ def watek_gotowy(qtbot, tmp_path, pomost_zadan):
 
 def test_rok_z_modulem_stawek_pokazuje_dostepnosc(qtbot, watek_gotowy):
     """Stan 2 (Dane): rok, dla którego moduł stawek istnieje
-    (`podatki/stawki_2026.py`, jedyny dziś w drzewie — sprawdzone `ls
+    (`podatki/stawki_2026.py` i `stawki_2027.py` — sprawdzone `ls
     eliczydlo/podatki/stawki_*.py` przed napisaniem tego testu), ma
     pokazać zdanie potwierdzające, nie ostrzeżenie."""
     cfg, watek = watek_gotowy

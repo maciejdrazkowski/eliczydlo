@@ -22,9 +22,9 @@ from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, zasiej
 ROK = 2026
 OKRES = f"{ROK}-08"
 #: Rok bez modułu `podatki.stawki_{rok}` — stan 9. Zmierzone, nie
-#: założone: `stawki.czy_dostepne(2027) is False`, a `wyliczenia_miesiaca`
+#: założone: `stawki.czy_dostepne(2028) is False`, a `wyliczenia_miesiaca`
 #: dla tego roku podnosi `BrakStawekDlaRokuError`.
-ROK_BEZ_STAWEK = 2027
+ROK_BEZ_STAWEK = 2028
 OKRES_BEZ_STAWEK = f"{ROK_BEZ_STAWEK}-08"
 
 
@@ -208,8 +208,8 @@ def test_rok_bez_stawek_daje_myslniki_nie_zera_i_nie_blokuje(tmp_path, conn):
     """Stan 9 ekranu — najostrzejszy warunek tej sekcji: *„Podsumowanie
     kwot pokazuje »—«, nigdy zera"* i *„**nie** wyłącza przycisku"*.
 
-    Zmierzone przed napisaniem tego testu: `stawki.czy_dostepne(2027)` to
-    `False`, a `wyliczenia_miesiaca` dla 2027 podnosi
+    Zmierzone przed napisaniem tego testu: `stawki.czy_dostepne(2028)` to
+    `False`, a `wyliczenia_miesiaca` dla 2028 podnosi
     `BrakStawekDlaRokuError` z wnętrza `uslugi.podatki.dane_zaliczki` —
     więc `podsumowanie_zamkniecia` MUSI ten wyjątek złapać, inaczej cały
     ekran (razem z listą kontrolną, która ze stawkami nie ma nic

@@ -40,7 +40,7 @@ from tests.test_uslugi_rozliczenie_spolka import spolka  # noqa: F401 — fikstu
 NIEZNANA = "—"
 KWOTA_W_NAPISIE = re.compile(r"-?\d+,\d{2} zł")
 OKRES = "2026-08"
-BRAK_STAWEK = "2027-01"
+BRAK_STAWEK = "2028-01"
 
 #: Rubryka wyliczenia składki bywa stopą albo miesiącem, nie kwotą: tam
 #: `wartosc_dec` jest `None`, a napis nie jest „—”, tylko niekwotowy.
@@ -157,6 +157,6 @@ def test_podatki_skladka_platnosci_i_ewidencja_wplat(tmp_path, conn):  # noqa: F
 
 def test_podatki_bez_stawek_na_rok_to_myslnik_i_none(tmp_path, conn):  # noqa: F811
     cfg = _cfg(tmp_path)
-    platnosci = uslugi_podatki.dane_platnosci(cfg, conn, BRAK_STAWEK, dzisiaj=date(2027, 1, 25))
+    platnosci = uslugi_podatki.dane_platnosci(cfg, conn, BRAK_STAWEK, dzisiaj=date(2028, 1, 25))
     _sprawdz(platnosci, oczekiwane_nieznane=True)
     assert platnosci.zobowiazania[0].kwota_dec is None and platnosci.zobowiazania[0].kwota == NIEZNANA

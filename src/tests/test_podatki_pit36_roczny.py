@@ -224,8 +224,8 @@ def test_odmawia_dla_roku_z_niezamknietym_miesiacem(conn: sqlite3.Connection):
 
 
 def test_wylicz_rok_bez_stawek_rzuca_blad_czytelny_przed_kompletnoscia(conn: sqlite3.Connection):
-    with pytest.raises(stawki.BrakStawekDlaRokuError, match="2027"):
-        pit36_roczny.wylicz(conn, 2027)
+    with pytest.raises(stawki.BrakStawekDlaRokuError, match="2028"):
+        pit36_roczny.wylicz(conn, 2028)
 
 
 def test_wylicz_bez_remanentu_koncowego_rzuca_niekompletny(conn: sqlite3.Connection):

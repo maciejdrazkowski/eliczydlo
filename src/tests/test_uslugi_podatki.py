@@ -100,13 +100,13 @@ def test_dane_zaliczki_mikrorachunek_nip_z_konfiguracji(tmp_path, conn):
 
 
 def test_dane_zaliczki_rok_bez_stawek_rzuca_blad_czytelny(tmp_path, conn):
-    # Ekran Podatki (GUI) i CLI wołają tę samą funkcję — brak stawki_2027.py
+    # Ekran Podatki (GUI) i CLI wołają tę samą funkcję — brak stawki_2028.py
     # ma dawać BrakStawekDlaRokuError tu, zanim `deklaracja.wylicz_
     # narastajaco` cokolwiek policzy, niezależnie od tego, czy w KPIR są
-    # jakiekolwiek dane dla 2027.
+    # jakiekolwiek dane dla 2028.
     cfg = _cfg(tmp_path)
-    with pytest.raises(stawki.BrakStawekDlaRokuError, match="2027"):
-        uslugi_podatki.dane_zaliczki(cfg, conn, "2027-01")
+    with pytest.raises(stawki.BrakStawekDlaRokuError, match="2028"):
+        uslugi_podatki.dane_zaliczki(cfg, conn, "2028-01")
 
 
 def test_zaliczka_zaplacona_wczesniej_narastajaco(tmp_path, conn):

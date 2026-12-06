@@ -187,10 +187,10 @@ def test_wplacona_skladka_wchodzi_do_odliczenia_i_obniza_zaliczke(
 
 def test_wylicz_narastajaco_rok_bez_stawek_rzuca_blad_czytelny(conn: sqlite3.Connection):
     # Defekt naprawiony: silnik NIE może po cichu policzyć
-    # zaliczki roku 2027 stawkami 2026 — brak stawki_2027.py ma dawać
+    # zaliczki roku 2028 stawkami 2027 — brak stawki_2028.py ma dawać
     # twardy, czytelny błąd, zanim cokolwiek się policzy.
-    with pytest.raises(stawki.BrakStawekDlaRokuError, match="2027"):
-        deklaracja.wylicz_narastajaco(conn, "2027-01", "2027-01")
+    with pytest.raises(stawki.BrakStawekDlaRokuError, match="2028"):
+        deklaracja.wylicz_narastajaco(conn, "2028-01", "2028-01")
 
 
 def test_generuj_wydruk_zawiera_kluczowe_kwoty(conn: sqlite3.Connection):

@@ -34,9 +34,9 @@ from eliczydlo.uslugi import podatki as uslugi_podatki
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, zasiej_zbieg_tytulow
 
 ROK = 2026
-#: Rok bez modułu stawek (`podatki/stawki_2026.py` jest jedyny) — nośnik
-#: stanu 9 ekranu.
-ROK_BEZ_STAWEK = 2027
+#: Rok bez modułu stawek (`podatki/stawki_2026.py` i `stawki_2027.py`
+#: istnieją, `stawki_2028.py` nie) — nośnik stanu 9 ekranu.
+ROK_BEZ_STAWEK = 2028
 
 
 @pytest.fixture
@@ -358,15 +358,15 @@ def test_dane_rok_bez_stawek_odmawia_obu_pozycjom_podatkowym(tmp_path, conn):
     zdania kontraktu, a przy roku kompletnym mogłyby dojść do „Gotowe”
     na stawkach INNEGO roku.
 
-    Stan 9 ekranu, pierwsza połowa: `podatki.stawki.czy_dostepne(2027)`
+    Stan 9 ekranu, pierwsza połowa: `podatki.stawki.czy_dostepne(2028)`
     jest `False`, więc `PIT-36L` i `Roczna składka zdrowotna` odmawiają
-    z brzmieniem „Brak zakodowanych stawek podatkowych dla roku 2027.” —
+    z brzmieniem „Brak zakodowanych stawek podatkowych dla roku 2028.” —
     NIGDY ✓Gotowe."""
     cfg = _cfg(tmp_path)
     _rok_z_wpisami(conn, ROK_BEZ_STAWEK)
 
     dane = uslugi_podatki.dane_rozliczenia_rocznego(
-        cfg, conn, ROK_BEZ_STAWEK, dzis=date(2028, 3, 1)
+        cfg, conn, ROK_BEZ_STAWEK, dzis=date(2029, 3, 1)
     )
 
     oczekiwany_powod = f"Brak zakodowanych stawek podatkowych dla roku {ROK_BEZ_STAWEK}."

@@ -158,8 +158,9 @@ REGULY: tuple[Regula, ...] = (
         obowiazuje_od=date(2004, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
-            "art. 30c ustawy o PIT — stawka 19% niezmieniona od wprowadzenia "
-            "podatku liniowego (sprawdzone 27.08.2026)"
+            "art. 30c ust. 1 ustawy o PIT (tekst jednolity Dz.U. 2026 poz. "
+            "592) — stawka 19% niezmieniona od wprowadzenia podatku "
+            "liniowego. Sprawdzone 06.12.2026"
         ),
     ),
     Regula(
@@ -168,9 +169,10 @@ REGULY: tuple[Regula, ...] = (
         obowiazuje_od=date(2022, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
-            "art. 81 ust. 2 ustawy o świadczeniach opieki zdrowotnej "
-            "finansowanych ze środków publicznych — 4,9% dochodu przy "
-            "podatku liniowym (sprawdzone 27.08.2026)"
+            "art. 79a ust. 1 ustawy o świadczeniach opieki zdrowotnej "
+            "finansowanych ze środków publicznych (tekst jednolity Dz.U. "
+            "2025 poz. 1461) — 4,9% podstawy wymiaru składki przy "
+            "podatku liniowym. Sprawdzone 06.12.2026"
         ),
     ),
     # Stawka OGÓLNA, nie liniowa. Nie służy do liczenia składki
@@ -189,7 +191,14 @@ REGULY: tuple[Regula, ...] = (
             "art. 79 ust. 1 ustawy o świadczeniach opieki zdrowotnej "
             "finansowanych ze środków publicznych (tekst jednolity Dz.U. "
             "2025 poz. 1461) — składka wynosi 9% podstawy wymiaru. "
-            "Sprawdzone 28.08.2026"
+            "Stawka 9% obowiązuje od 1.01.2007: pierwotny przepis "
+            "przejściowy (art. 242 ustawy z 27.08.2004, Dz.U. 2004 nr 210 "
+            "poz. 2135) dawał stawki 8,25% (reszta 2004), 8,5% (2005) "
+            "i 8,75% (2006). Data od 1.01.2022 to początek stanu "
+            "prawnego kodowanego przez program, nie pierwsza data "
+            "obowiązywania stawki; wcześniejsza data weszłaby do "
+            "stempla reguł bez zmiany jakiejkolwiek liczby. "
+            "Sprawdzone 06.12.2026 (t.j. i pierwotny akt)"
         ),
     ),
     # Rok składkowy, nie kalendarzowy — to jest ta reguła, dla której
@@ -228,6 +237,24 @@ REGULY: tuple[Regula, ...] = (
         ),
     ),
     Regula(
+        klucz=SKLADKA_ZDROWOTNA_MINIMUM,
+        wartosc=Decimal("445.50"),
+        obowiazuje_od=date(2027, 2, 1),
+        obowiazuje_do=date(2028, 1, 31),
+        zrodlo=(
+            "rok składkowy 01.02.2027–31.01.2028: 9% z 4 950,00 zł, czyli z "
+            "100% minimalnego wynagrodzenia obowiązującego w pierwszym dniu "
+            "roku składkowego — § 1 rozporządzenia Rady Ministrów z "
+            "14.09.2026 r. w sprawie wysokości minimalnego wynagrodzenia za "
+            "pracę oraz wysokości minimalnej stawki godzinowej w 2027 r. "
+            "(Dz.U. 2026 poz. 1213); podstawa ustawowa: art. 79a ust. 1 pkt 1 "
+            "i art. 81 ust. 2 ustawy o świadczeniach opieki zdrowotnej "
+            "finansowanych ze środków publicznych (t.j. Dz.U. 2025 poz. 1461). "
+            "Kwota wynika z tych dwóch aktów; komunikat ZUS na 2027 r. nie "
+            "był ogłoszony 06.12.2026. Sprawdzone 06.12.2026"
+        ),
+    ),
+    Regula(
         klucz=PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ,
         wartosc=Decimal("4806.00"),
         obowiazuje_od=date(2026, 2, 1),
@@ -242,6 +269,20 @@ REGULY: tuple[Regula, ...] = (
         ),
     ),
     Regula(
+        klucz=PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ,
+        wartosc=Decimal("4950.00"),
+        obowiazuje_od=date(2027, 2, 1),
+        obowiazuje_do=date(2028, 1, 31),
+        zrodlo=(
+            "minimalne wynagrodzenie 4 950,00 zł od 01.01.2027 — § 1 "
+            "rozporządzenia Rady Ministrów z 14.09.2026 r. (Dz.U. 2026 poz. "
+            "1213); pierwszym dniem roku składkowego 2027/2028 jest "
+            "01.02.2027 (art. 81 ust. 2), a podstawa nie może być niższa od "
+            "100% tego wynagrodzenia (art. 79a ust. 1 pkt 1), t.j. Dz.U. "
+            "2025 poz. 1461. Sprawdzone 06.12.2026"
+        ),
+    ),
+    Regula(
         klucz=SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
         wartosc=Decimal("14100.00"),
         obowiazuje_od=date(2026, 1, 1),
@@ -253,6 +294,20 @@ REGULY: tuple[Regula, ...] = (
             "dochodu, w roku 2026 (M.P. 2025 poz. 1274). Kwota ogłaszana "
             "co roku osobnym obwieszczeniem, więc na 2027 r. będzie inna. "
             "Sprawdzone 27.08.2026"
+        ),
+    ),
+    Regula(
+        klucz=SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
+        wartosc=Decimal("15100.00"),
+        obowiazuje_od=date(2027, 1, 1),
+        obowiazuje_do=date(2027, 12, 31),
+        zrodlo=(
+            "Obwieszczenie Ministra Finansów i Gospodarki z 16.11.2026 r. w "
+            "sprawie wysokości kwoty składki na ubezpieczenie zdrowotne "
+            "zaliczanej do kosztów uzyskania przychodów lub odliczanej od "
+            "dochodu, w roku 2027 (M.P. 2026 poz. 1163): 15 100 zł. Podstawa "
+            "ogłoszenia: art. 30c ust. 2c ustawy o PIT (t.j. Dz.U. 2026 poz. "
+            "592). Sprawdzone 06.12.2026"
         ),
     ),
     # Nie kwota, tylko LICZBA MIESIĘCY — ale to jest przepis dokładnie w
@@ -270,8 +325,8 @@ REGULY: tuple[Regula, ...] = (
             "(Dz.U. 2018 poz. 646, w życie od 30.04.2018 wraz z całym "
             "pakietem „Konstytucji Biznesu\") — zwolnienie z obowiązkowych "
             "ubezpieczeń społecznych trwa 6 miesięcy od dnia podjęcia "
-            "działalności. Sprawdzone 29.08.2026 (sip.lex.pl, art. 18 "
-            "Prawa przedsiębiorców)"
+            "działalności. Sprawdzone 06.12.2026 (Dz.U. 2018 poz. 646, "
+            "art. 18 ust. 1)"
         ),
     ),
     # Skala podatkowa — cztery liczby jednego przepisu. Obowiązują
@@ -286,10 +341,11 @@ REGULY: tuple[Regula, ...] = (
         obowiazuje_od=date(2022, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
-            "art. 27 ust. 1 ustawy o PIT w brzmieniu nadanym ustawą z "
-            "9.06.2022 (Dz.U. 2022 poz. 1265, „Polski Ład 2.0\") — stawka "
-            "pierwszego progu skali obniżona z 17% do 12%, stosowana od "
-            "1.01.2022 mocą przepisów przejściowych. Sprawdzone 29.08.2026"
+            "art. 27 ust. 1 ustawy o PIT (t.j. Dz.U. 2026 poz. 592) w brzmieniu "
+            "nadanym ustawą z 9.06.2022 (Dz.U. 2022 poz. 1265, „Polski Ład "
+            "2.0”) — stawka pierwszego progu skali obniżona z 17% do 12%, "
+            "stosowana od 1.01.2022 mocą przepisów przejściowych. "
+            "Sprawdzone 06.12.2026"
         ),
     ),
     Regula(
@@ -298,9 +354,13 @@ REGULY: tuple[Regula, ...] = (
         obowiazuje_od=date(2022, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
-            "art. 27 ust. 1 ustawy o PIT — stawka drugiego progu skali, "
-            "32%, niezmieniona przez „Polski Ład 2.0\" (zmieniła się tylko "
-            "pierwsza stawka). Sprawdzone 29.08.2026"
+            "art. 27 ust. 1 ustawy o PIT (t.j. Dz.U. 2026 poz. 592) — stawka "
+            "drugiego progu skali, 32%, niezmieniona przez „Polski Ład 2.0” "
+            "(zmieniła się tylko pierwsza stawka). Data od 1.01.2022 to "
+            "kodowany stan prawny rejestru, nie pierwsza data obowiązywania "
+            "stawki 32% (w skali była wcześniej); wcześniejsza data "
+            "weszłaby do stempla reguł bez zmiany jakiejkolwiek liczby. "
+            "Sprawdzone 06.12.2026"
         ),
     ),
     Regula(
@@ -309,10 +369,10 @@ REGULY: tuple[Regula, ...] = (
         obowiazuje_od=date(2022, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
-            "art. 27 ust. 1 ustawy o PIT — próg dochodu (podstawy "
-            "opodatkowania) narastająco, powyżej którego nadwyżka jest "
-            "opodatkowana drugą stawką. 120 000 zł od 1.01.2022, "
-            "niezmieniony do dziś. Sprawdzone 29.08.2026"
+            "art. 27 ust. 1 ustawy o PIT (t.j. Dz.U. 2026 poz. 592) — próg "
+            "podstawy opodatkowania narastająco, powyżej którego nadwyżka "
+            "jest opodatkowana drugą stawką. 120 000 zł od 1.01.2022, "
+            "niezmieniony do dziś. Sprawdzone 06.12.2026"
         ),
     ),
     Regula(
@@ -321,18 +381,17 @@ REGULY: tuple[Regula, ...] = (
         obowiazuje_od=date(2022, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
-            "art. 27 ust. 1b w zw. z ust. 1 ustawy o PIT — kwota "
-            "zmniejszająca podatek, roczna, wynikająca z kwoty wolnej "
-            "30 000 zł × 12%. Obniżona ustawą z 9.06.2022 (Dz.U. 2022 "
-            "poz. 1265) z 5 100 zł do 3 600 zł, stosowana od 1.01.2022. "
-            "Dla podatnika liczącego zaliczki SAMODZIELNIE (art. 44 ust. "
-            "3 pkt 1 ustawy o PIT — nie zakład pracy z PIT-2) potrącana "
-            "w PEŁNEJ rocznej wysokości od podatku narastająco od "
-            "pierwszego miesiąca, w którym podstawa jest dodatnia — nie "
-            "w ratach 1/12 miesięcznie (ten rozkład na raty dotyczy "
-            "wyłącznie poboru przez zakład pracy, art. 32 ust. 3). "
-            "Sprawdzone 29.08.2026 (poradnikprzedsiebiorcy.pl, wzór "
-            "zaliczki dla przedsiębiorcy: „podstawa × 12% - 3600 zł\")"
+            "art. 27 ust. 1 ustawy o PIT (t.j. Dz.U. 2026 poz. 592) — kwota "
+            "zmniejszająca podatek pierwszego przedziału skali, roczna, "
+            "wynikająca z kwoty wolnej 30 000 zł × 12%. Obniżona ustawą z "
+            "9.06.2022 (Dz.U. 2022 poz. 1265) z 5 100 zł do 3 600 zł, "
+            "stosowana od 1.01.2022. Dla podatnika liczącego zaliczki "
+            "SAMODZIELNIE (art. 44 ust. 3 pkt 1 ustawy o PIT — nie zakład "
+            "pracy z PIT-2) potrącana w PEŁNEJ rocznej wysokości od podatku "
+            "narastająco od pierwszego miesiąca, w którym podstawa jest "
+            "dodatnia — nie w ratach 1/12 miesięcznie (ten rozkład na raty "
+            "dotyczy wyłącznie poboru przez zakład pracy, art. 32 ust. 3). "
+            "Sprawdzone 06.12.2026"
         ),
     ),
     # Danina solidarnościowa — rozdział 6a ustawy o PIT (art. 30h),
@@ -347,12 +406,11 @@ REGULY: tuple[Regula, ...] = (
         obowiazuje_od=date(2019, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
-            "art. 30h ust. 1 i 2 ustawy o PIT — danina solidarnościowa "
-            "liczona jest od nadwyżki podstawy ponad 1 000 000 zł, próg "
-            "niezmieniony od wprowadzenia przepisu (dochody od 1.01.2019 "
-            "r.). Sprawdzone na żywo 29.08.2026 (arslege.pl, treść art. "
-            "30h; potwierdzenie daty wejścia w życie i Dz.U. 2018 poz. "
-            "2192 — poradnikprzedsiebiorcy.pl, orka.sejm.gov.pl)"
+            "art. 30h ust. 1 i 2 ustawy o PIT (t.j. Dz.U. 2026 poz. 592) — "
+            "danina solidarnościowa liczona jest od nadwyżki podstawy ponad "
+            "1 000 000 zł, próg niezmieniony od wprowadzenia przepisu "
+            "(dodany ustawą z 23.10.2018 r., Dz.U. 2018 poz. 2192, do "
+            "dochodów od 1.01.2019 r.). Sprawdzone 06.12.2026"
         ),
         #: rozliczenie roczne z podstawy rocznej, żaden miesięczny
         # moduł jej nie liczy — patrz komentarz przy ZAKRES_ROCZNY wyżej.
@@ -364,10 +422,10 @@ REGULY: tuple[Regula, ...] = (
         obowiazuje_od=date(2019, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
-            "art. 30h ust. 1 ustawy o PIT — stawka 4% podstawy obliczenia "
-            "daniny solidarnościowej, niezmieniona od wprowadzenia "
-            "przepisu (dochody od 1.01.2019 r.). Sprawdzone na żywo "
-            "29.08.2026 (arslege.pl)"
+            "art. 30h ust. 1 ustawy o PIT (t.j. Dz.U. 2026 poz. 592) — stawka "
+            "4% podstawy obliczenia daniny solidarnościowej, niezmieniona "
+            "od wprowadzenia przepisu (dochody od 1.01.2019 r.). "
+            "Sprawdzone 06.12.2026"
         ),
         zakres=ZAKRES_ROCZNY,
     ),
@@ -378,8 +436,10 @@ REGULY: tuple[Regula, ...] = (
         obowiazuje_do=None,
         zrodlo=(
             "art. 19 ust. 1 pkt 1 ustawy o podatku dochodowym od osób "
-            "prawnych — 19% podstawy opodatkowania, stawka podstawowa, "
-            "niezmieniona od 2004 r. `[WIEDZA]` (29.08.2026)"
+            "prawnych (t.j. Dz.U. 2026 poz. 554) — 19% podstawy "
+            "opodatkowania, stawka podstawowa, niezmieniona od 2004 r. "
+            "Sprawdzone 06.12.2026 w tekście jednolitym, strona 117: "
+            "„1) 19 % podstawy opodatkowania"
         ),
         zakres=ZAKRES_CIT,
     ),
@@ -390,16 +450,84 @@ REGULY: tuple[Regula, ...] = (
         obowiazuje_do=None,
         zrodlo=(
             "art. 19 ust. 1 pkt 2 ustawy o podatku dochodowym od osób "
-            "prawnych — 9% podstawy opodatkowania od przychodów innych "
-            "niż z zysków kapitałowych, dla małego podatnika oraz "
-            "podatnika rozpoczynającego działalność w roku jej "
-            "rozpoczęcia. Obowiązuje od 1.01.2019 r.; w latach 2017–2018 "
-            "stawka obniżona wynosiła 15%, dlatego reguła NIE sięga "
-            "wstecz poza 2019 r. `[WIEDZA]` (29.08.2026)"
+            "prawnych (t.j. Dz.U. 2026 poz. 554) — 9% podstawy "
+            "opodatkowania od przychodów (dochodów) innych niż z zysków "
+            "kapitałowych dla podatników, których przychody w roku "
+            "podatkowym nie przekroczyły równowartości 2 000 000 euro, "
+            "z wyjątkiem podatników określonych w pkt 5. Obowiązuje od "
+            "1.01.2019 r.; w latach 2017–2018 stawka obniżona wynosiła "
+            "15%, dlatego reguła NIE sięga wstecz poza 2019 r. "
+            "Sprawdzone 06.12.2026 w tekście jednolitym, strona 117: "
+            "„2) 9 % podstawy opodatkowania od przychodów (dochodów) "
+            "innych niż z zysków kapitałowych"
         ),
         zakres=ZAKRES_CIT,
     ),
 )
+
+#: Gdzie wziąć wartość klucza, gdy na pytany dzień jej brakuje. Jedno
+#: miejsce na tę wiedzę: z niego korzysta komunikat odmowy (`obowiazujaca`),
+#: wydruk gotowości i pozycja skrzynki pracy. Bez tego odmowa mówi „nie
+#: wiem", a właściciel zostaje z pytaniem „to gdzie mam tego szukać".
+#: Klucz bez wpisu tu nie może się pojawić — pilnuje tego test pokrycia.
+GDZIE_SZUKAC: dict[str, str] = {
+    PIT_LINIOWY_STAWKA: (
+        "art. 30c ust. 1 ustawy o PIT (stawka podatku liniowego)"
+    ),
+    SKLADKA_ZDROWOTNA_STAWKA: (
+        "art. 79a ust. 1 ustawy o świadczeniach opieki zdrowotnej "
+        "finansowanych ze środków publicznych (stawka 4,9% przy podatku "
+        "liniowym)"
+    ),
+    SKLADKA_ZDROWOTNA_STAWKA_OGOLNA: (
+        "art. 79 ust. 1 ustawy o świadczeniach opieki zdrowotnej "
+        "finansowanych ze środków publicznych (stawka 9%)"
+    ),
+    SKLADKA_ZDROWOTNA_MINIMUM: (
+        "9% minimalnego wynagrodzenia z pierwszego dnia roku składkowego: "
+        "rozporządzenie Rady Ministrów o minimalnym wynagrodzeniu (Dziennik "
+        "Ustaw) i komunikat ZUS o podstawie wymiaru składki zdrowotnej; "
+        "art. 79a ust. 1 pkt 1 ustawy o świadczeniach opieki zdrowotnej"
+    ),
+    PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ: (
+        "minimalne wynagrodzenie z pierwszego dnia roku składkowego: "
+        "rozporządzenie Rady Ministrów o minimalnym wynagrodzeniu (Dziennik "
+        "Ustaw); art. 79a ust. 1 pkt 1 i art. 81 ust. 2 ustawy o "
+        "świadczeniach opieki zdrowotnej"
+    ),
+    SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY: (
+        "obwieszczenie Ministra Finansów o kwocie składki zdrowotnej "
+        "odliczanej od dochodu na dany rok (Monitor Polski); art. 30c "
+        "ust. 2c ustawy o PIT"
+    ),
+    ULGA_NA_START_LIMIT_MIESIECY: (
+        "art. 18 ust. 1 ustawy Prawo przedsiębiorców"
+    ),
+    PIT_SKALA_STAWKA_I: "art. 27 ust. 1 ustawy o PIT (pierwszy przedział skali)",
+    PIT_SKALA_STAWKA_II: "art. 27 ust. 1 ustawy o PIT (drugi przedział skali)",
+    PIT_SKALA_PROG: "art. 27 ust. 1 ustawy o PIT (próg skali)",
+    PIT_SKALA_KWOTA_ZMNIEJSZAJACA_ROCZNA: (
+        "art. 27 ust. 1 ustawy o PIT (kwota zmniejszająca podatek)"
+    ),
+    PIT_DANINA_SOLIDARNOSCIOWA_PROG: "art. 30h ust. 2 ustawy o PIT",
+    PIT_DANINA_SOLIDARNOSCIOWA_STAWKA: "art. 30h ust. 1 ustawy o PIT",
+    CIT_STAWKA_PODSTAWOWA: "art. 19 ust. 1 ustawy o CIT",
+    CIT_STAWKA_OBNIZONA: "art. 19 ust. 1 ustawy o CIT",
+}
+
+
+def gdzie_szukac(klucz: str) -> str:
+    """Źródło, z którego wziąć wartość klucza; dla klucza spoza rejestru
+    zdanie o tym wprost, żeby komunikat nie udawał, że wie."""
+    try:
+        return GDZIE_SZUKAC[klucz]
+    except KeyError:
+        return "przepis nie jest w rejestrze, klucz nieznany"
+
+
+def opis_brakow(klucze: tuple[str, ...]) -> str:
+    """„klucz (gdzie szukać)" dla listy brakujących kluczy, po przecinku."""
+    return "; ".join(f"{klucz} ({gdzie_szukac(klucz)})" for klucz in klucze)
 
 
 def obowiazujaca(klucz: str, na_dzien: date) -> Regula:
@@ -421,7 +549,8 @@ def obowiazujaca(klucz: str, na_dzien: date) -> Regula:
             f"Reguła {klucz!r} nie ma zakodowanej wartości na dzień "
             f"{na_dzien.isoformat()}. Przepisy na ten okres nie zostały "
             "jeszcze wprowadzone do programu — wyliczenie byłoby liczeniem "
-            "stawką, o której nie wiadomo, czy obowiązuje."
+            f"stawką, o której nie wiadomo, czy obowiązuje. Skąd wziąć "
+            f"wartość: {gdzie_szukac(klucz)}."
         )
     return max(pasujace, key=lambda r: r.obowiazuje_od)
 
@@ -435,8 +564,8 @@ def obowiazujace(na_dzien: date) -> tuple[Regula, ...]:
 
     UWAGA — ta funkcja MILCZY o brakach z rozmysłem, i to jest jej
     jedyna niebezpieczna właściwość. Klucz bez reguły na ten dzień
-    zwyczajnie w wyniku nie występuje; 15.02.2027 zwraca trzy reguły
-    zamiast sześciu i niczym tego nie sygnalizuje. Wolno tak, bo to jest
+    zwyczajnie w wyniku nie występuje; 15.02.2028 zwraca reguły bezterminowe
+    i niczym tego nie sygnalizuje. Wolno tak, bo to jest
     funkcja WIDOKU (wypisanie listy, skrót zestawu) — nigdy nie stoi na
     ścieżce liczenia kwoty. Kwotę pobiera się przez `wartosc`, które
     na braku podnosi `BrakRegulyError` zamiast zwrócić cokolwiek.
@@ -525,7 +654,7 @@ class StanKlucza:
 
         Dzień PÓŹNIEJSZY niż koniec ostatniej zakodowanej reguły —
         „przepisów na ten okres jeszcze nie znamy". Kwot ZUS na rok
-        składkowy 2027/2028 nikt nie ogłosił; program nie tyle nie chce,
+        składkowy 2028/2029 nikt nie ogłosił; program nie tyle nie chce,
         co nie może ich mieć. Tylko ten brak jest ruchomy — zniknie w dniu,
         w którym ktoś dopisze regułę — i tylko on może po cichu zmienić
         wynik już policzony.
@@ -541,7 +670,7 @@ class StanKlucza:
 def inwentarz(na_dzien: date) -> tuple[StanKlucza, ...]:
     """Stan wszystkich kluczy rejestru na zadany dzień, klucz po kluczu.
 
-    Istnieje po to, żeby pytanie „czego programowi brakuje na 2027 r."
+    Istnieje po to, żeby pytanie „czego programowi brakuje na następny rok"
     dało się zadać MASZYNIE, a nie czytelnikowi pliku. Akapit w
     dokumencie starzeje się po cichu w dniu, w którym ktoś dopisze
     regułę; ta funkcja czyta ten sam `REGULY`, którym program liczy, więc
@@ -628,6 +757,9 @@ def raport_gotowosci(na_dzien: date) -> tuple[str, ...]:
                 wiersze.append(
                     "         przyczyna: przepisów na ten okres jeszcze nie "
                     "ogłoszono albo nikt ich nie wprowadził — DO ZDOBYCIA"
+                )
+                wiersze.append(
+                    f"         gdzie szukać: {gdzie_szukac(stan.klucz)}"
                 )
             else:
                 wiersze.append(

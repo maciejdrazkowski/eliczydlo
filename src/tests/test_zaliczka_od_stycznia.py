@@ -3,13 +3,14 @@ A, art. 44 ust. 3f ustawy o PIT, t.j. Dz.U. 2026 poz. 592: zaliczka liniowca
 to różnica między podatkiem od dochodu od początku ROKU a sumą należnych
 zaliczek za poprzednie miesiące).
 
-Modułu stawek na 2027 w programie jeszcze nie ma (czeka na obwieszczenie MF),
-więc testy dla 2027 używają ATRAPY modułu stawek oraz ATRAPY reguł rejestru
-ZUS na rok składkowy 2027/2028 (fikstura `atrapa_2027` w `conftest.py`: stawka
-20%, limit odliczenia 250 zł, składki społeczne 100 zł miesięcznie — inne niż
-w 2026, więc test pada, gdy silnik policzy 2027 modułem 2026). Kwoty atrapy
-służą wyłącznie tym testom i nie są danymi podatkowymi. Oczekiwane kwoty
-policzone RĘCZNIE."""
+Moduł stawek na 2027 (`podatki/stawki_2027.py`) istnieje,
+ale testy dla 2027 używają ATRAPY modułu stawek oraz ATRAPY reguł rejestru
+ZUS na rok składkowy 2027/2028 w miejsce prawdziwych (fikstura
+`atrapa_2027` w `conftest.py`: stawka 20%, limit odliczenia 250 zł, składki
+społeczne 100 zł miesięcznie, minimum 450 zł — inne niż w 2026 i w
+prawdziwym 2027, więc test pada, gdy silnik policzy 2027 modułem 2026 albo
+prawdziwym 2027 zamiast atrapy). Kwoty atrapy służą wyłącznie tym testom
+i nie są danymi podatkowymi. Oczekiwane kwoty policzone RĘCZNIE."""
 
 from __future__ import annotations
 
