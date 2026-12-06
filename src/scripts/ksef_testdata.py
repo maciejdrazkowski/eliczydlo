@@ -54,6 +54,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from eliczydlo.core import config as core_config  # noqa: E402
 from eliczydlo.core.xsd import WalidatorXSD  # noqa: E402
 from eliczydlo.ksef import auth, wyslij  # noqa: E402
+from eliczydlo.bledy import KsefError  # noqa: E402
 
 SRODOWISKO = "test"
 #: Hosty, na których danych testowych nie ma: produkcyjny i przedprodukcyjny.
@@ -239,7 +240,7 @@ def main(argv: list[str] | None = None) -> int:
             faktury = przygotuj(
                 cfg, http, nabywca_nip=args.nabywca_nip, liczba_faktur=args.liczba_faktur
             )
-    except (TestdataError, auth.KSeFAuthError, wyslij.KSeFWyslijError, httpx.HTTPError) as blad:
+    except (TestdataError, KsefError, httpx.HTTPError) as blad:
         print(f"BLAD: {type(blad).__name__}: {blad}", file=sys.stderr)
         return 2
 

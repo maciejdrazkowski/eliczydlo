@@ -100,7 +100,7 @@ faktury) nadpisywałoby go cicho numerem Y, gdyby akurat znalazło inny wynik.
 
 Dwie poprawki w `rozstrzygnij.py`, obie „program ma odmawiać, gdy nie wie, a nie zgadywać":
 
-1. **`_zamknij`** odmawia (`RozstrzygnijError`) zapisania numeru KSeF, jeżeli faktura ma już
+1. **`_zamknij`** odmawia (`KsefError`, kod `ksef.rozstrzygnij`) zapisania numeru KSeF, jeżeli faktura ma już
    zapisany numer RÓŻNY od tego, który to rozstrzygnięcie właśnie chce zapisać. Ten sam numer
    (powtórne potwierdzenie tej samej prawdy) jest dozwolony i idempotentny — straż łapie
    ROZBIEŻNOŚĆ, nie każdy drugi zapis. Test: `test_druga_otwarta_proba_z_innym_numerem_ksef_jest_odrzucana`
@@ -123,7 +123,7 @@ Podwójne zaksięgowanie do KPIR nie grozi — `uslugi.ksef._uzupelnij_kolumne3`
 (`_POL_LISTA`, `_POL_ZAPYTAJ`, `_POL_ZAPISZ_RECZNIE`) w `RouterBledow` już od pierwszej wersji —
 ścieżka udana (trzy wyniki „Zapytaj KSeF") miała testy, ale ścieżka błędu (np. próba rozstrzygnięta
 przez inny proces MIĘDZY odświeżeniem listy dialogu a kliknięciem — `wczytaj_probe` rzuca wtedy
-`RozstrzygnijError` „już rozstrzygnięta") nie miała żadnego testu. Domknięte testem
+`KsefError` z kodem `ksef.rozstrzygnij`, „już rozstrzygnięta") nie miała żadnego testu. Domknięte testem
 `test_zapytaj_ksef_gdy_proba_juz_rozstrzygnieta_pokazuje_blad_domenowy`
 (`tests/test_gui_ksef_rozstrzyganie.py`) — potwierdza, że taki błąd leci przez `RouterBledow` do
 DOKŁADNIE jednego okna `pokaz_blad_domenowy`, a dialog nie zostaje zablokowany w stanie „zajęty".
@@ -146,7 +146,7 @@ bezpieczne czekają tyle, ile mówi KSeF, i ponawiają.
 - **Nigdy POST faktury:** wysłanie faktury
   (`POST /sessions/online/{referenceNumber}/invoices`) idzie do KSeF wprost,
   bez ponowienia. 429 na tym kroku kończy wysyłkę jak każde inne odrzucenie:
-  `KSeFWyslijError`, otwarta próba i rozstrzygnięcie przez `ksef rozstrzygnij`
+  `KsefError` z kodem `ksef.wyslij`, otwarta próba i rozstrzygnięcie przez `ksef rozstrzygnij`
   (sekcja wyżej). Testy:
   `test_post_faktury_z_429_nie_jest_ponawiany_i_konczy_sie_wyjatkiem_wysylki`
   i `test_dosylka_po_429_na_wyslaniu_faktury_zostawia_probe_otwarta`.
@@ -156,8 +156,8 @@ bezpieczne czekają tyle, ile mówi KSeF, i ponawiają.
 - **Limity jednego wywołania:** najwyżej 5 ponowień (`MAKS_PROB`) i 120 s
   łącznego czekania (`LIMIT_CZASU_S`); czekanie, które przekroczyłoby limit,
   w ogóle się nie zaczyna. Po wyczerpaniu limitu wywołanie kończy się
-  wyjątkiem dziedziny wołającego (`KSeFAuthError`, `KSeFPullError`,
-  `KSeFWyslijError`, a w `rozstrzygnij` `httpx.HTTPStatusError`, czyli
+  wyjątkiem dziedziny wołającego (`KsefError` z kodami `ksef.auth`, `ksef.pull`,
+  `ksef.wyslij`, a w `rozstrzygnij` `httpx.HTTPStatusError`, czyli
   „nierozstrzygniete") z komunikatem o liczbie ponowień, łącznym czekaniu
   i limicie.
 - **Dziennik zdarzeń:** przed każdym czekaniem wpis `ksef_ponowienie`
@@ -200,7 +200,7 @@ Atrapa transportu nie jest dowodem — dowodem działania wysyłki jest tylko te
 Łańcuch `challenge → XAdES-BES → token sesyjny → odświeżanie`, zweryfikowany E2E na
 środowisku testowym. Certyfikat: `core.sekrety.wczytaj_certyfikat_ksef()`
 (plik `ksef-{srodowisko}.p12` w katalogu sekretów) z fallbackiem na self-signed cert **wyłącznie
-na środowisku testowym** — produkcja bez prawdziwego certyfikatu KSeF rzuca `KSeFAuthError`
+na środowisku testowym** — produkcja bez prawdziwego certyfikatu KSeF rzuca `KsefError` (kod `ksef.auth`)
 zamiast cichego fallbacku (pierwszą autoryzację produkcyjną trzeba sprawdzić osobno:
 self-signed dowodzi tylko formatu podpisu, nie łańcucha zaufania OCSP/CRL).
 
