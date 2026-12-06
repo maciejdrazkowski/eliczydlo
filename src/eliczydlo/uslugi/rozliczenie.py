@@ -2331,10 +2331,6 @@ class PlatnosciMiesiaca:
     pozostalo: Decimal | None = None
 
 
-_NAZWY_MIESIECY_PL = {
-    1: "styczeń", 2: "luty", 3: "marzec", 4: "kwiecień", 5: "maj", 6: "czerwiec",
-    7: "lipiec", 8: "sierpień", 9: "wrzesień", 10: "październik", 11: "listopad", 12: "grudzień",
-}
 _RZYMSKIE_MIESIACE = {
     1: "I", 2: "II", 3: "III", 4: "IV", 5: "V", 6: "VI",
     7: "VII", 8: "VIII", 9: "IX", 10: "X", 11: "XI", 12: "XII",
@@ -2367,7 +2363,7 @@ def _zobowiazanie_cit(
     zaliczka_cit: podatki_cit.Zaliczka | None,
     *,
     nip: str,
-    nazwa_miesiaca: str,
+    miesiac: int,
     rok: int,
     termin: str,
     odbiorca: str,
@@ -2382,8 +2378,9 @@ def _zobowiazanie_cit(
     stałej i całej pary `RODZAJE_TORU_CIT` (`podatki/wplaty.py:100`),
     która od migracji 0037 stała bez ani jednego wołającego.
 
-    `tytul_przelewu` niesie symbol CIT-8, tym samym wzorcem, którym
-    zobowiązanie PIT-owe niesie PIT-36L. To NIE jest wartość domyślna
+    `tytul_przelewu` składa `podatki.mikrorachunek.tytul_przelewu` z
+    symbolem `CIT`: tak wykaz mikrorachunku podatkowego opisuje zaliczkę
+    miesięczną, a `CIT-8` to zeznanie roczne. To NIE jest wartość domyślna
     podstawiona za brak danych: symbol formularza wynika z rodzaju
     zobowiązania, a nie z niczego, czego program by nie wiedział.
 
@@ -2394,13 +2391,15 @@ def _zobowiazanie_cit(
 
     Zaliczka nieznana nie dostaje też ANI TERMINU, ANI TYTUŁU PRZELEWU:
     wołający podaje wtedy `termin=""`, a tytuł zostaje pusty. Data 20.
-    dnia następnego miesiąca przy kwocie „—" była datą zapłaty czegoś,
+    dnia następnego miesiąca przy kwocie „—” była datą zapłaty czegoś,
     czego program nie umie policzyć, a tytuł przelewu zapraszał do
     wysłania przelewu na zgadniętą kwotę (reguła twarda
     5). `powod` mówi w NAZWIE pozycji, czego brakuje — to jedyne pole
     tego kształtu, które trafia na ekran i do wydruku CLI bez zmiany po
     stronie okna."""
-    tytul = f"CIT-8 za {nazwa_miesiaca} {rok} / NIP {nip}"
+    tytul = podatki_mikrorachunek.tytul_przelewu(
+        podatki_mikrorachunek.SYMBOL_ZALICZKA_CIT, rok, miesiac, nip
+    )
     if zaliczka_cit is None:
         return ZobowiazanieDoZaplaty(
             rodzaj=wplaty.RODZAJ_ZALICZKA_CIT,
@@ -2429,20 +2428,21 @@ def _zobowiazanie_cit(
     )
 
 
-def _tytul_przelewu_vat(nazwa_miesiaca: str, rok: int, nip: str) -> str:
+def _tytul_przelewu_vat(rok: int, miesiac: int, nip: str) -> str:
     """Tytuł przelewu VAT — JEDEN dla obu form prawnych.
 
-    Symbol to `VAT-7`, bo taki wpisuje w deklarację generator, który ten
-    program ma (`jpk/v7m.py:151`: `kod.text = "VAT-7"`, `kodSystemowy`
-    `"VAT-7 (23)"`) — struktura JPK_V7M jest MIESIĘCZNA. Do stało
-    w obu gałęziach `VAT-7K`, czyli symbol formularza KWARTALNEGO,
-    przepisany z gałęzi PIT-owej: przelew opisany
-    kwartalnie przy deklaracji miesięcznej trafia w urzędzie na inne
-    zobowiązanie niż to, które jest składane.
+    Symbol to `JPK-V7M`: tak wykaz mikrorachunku podatkowego opisuje
+    deklarację miesięczną o VAT, którą program składa (struktura JPK_V7M
+    jest MIESIĘCZNA), a `VAT-7` to w tym wykazie dawna deklaracja „VAT”.
+    `VAT-7K`, symbol formularza KWARTALNEGO, tym bardziej nie pasuje:
+    przelew opisany kwartalnie przy deklaracji miesięcznej trafia
+    w urzędzie na inne zobowiązanie niż to, które jest składane.
 
-    Funkcja, a nie dwa f-stringi: dwa napisy rozjeżdżają się przy
-    pierwszej zmianie, a tu już raz się rozjechały."""
-    return f"VAT-7 za {nazwa_miesiaca} {rok} / NIP {nip}"
+    Funkcja, a nie dwa napisy: dwa napisy rozjeżdżają się przy pierwszej
+    zmianie, a tu już raz się rozjechały."""
+    return podatki_mikrorachunek.tytul_przelewu(
+        podatki_mikrorachunek.SYMBOL_VAT_MIESIECZNY, rok, miesiac, nip
+    )
 
 
 def _platnosci_miesiaca_ksiegi(
@@ -2461,7 +2461,6 @@ def _platnosci_miesiaca_ksiegi(
     rok = int(okres[:4])
     miesiac = int(okres[5:7])
     nip = cfg.firma_nip
-    nazwa_miesiaca = _NAZWY_MIESIECY_PL[miesiac]
 
     try:
         mikrorachunek = podatki_mikrorachunek.numer_z_odstepami(nip)
@@ -2491,7 +2490,7 @@ def _platnosci_miesiaca_ksiegi(
         cit = _zobowiazanie_cit(
             None,
             nip=nip,
-            nazwa_miesiaca=nazwa_miesiaca,
+            miesiac=miesiac,
             rok=rok,
             termin="",
             odbiorca=odbiorca_urzedu,
@@ -2503,7 +2502,7 @@ def _platnosci_miesiaca_ksiegi(
         cit = _zobowiazanie_cit(
             zaliczka_cit,
             nip=nip,
-            nazwa_miesiaca=nazwa_miesiaca,
+            miesiac=miesiac,
             rok=rok,
             termin=_termin_kolejnego_miesiaca(rok, miesiac, 20).isoformat(),
             odbiorca=odbiorca_urzedu,
@@ -2526,7 +2525,7 @@ def _platnosci_miesiaca_ksiegi(
         termin=termin_vat,
         odbiorca=odbiorca_urzedu,
         rachunek=mikrorachunek,
-        tytul_przelewu=_tytul_przelewu_vat(nazwa_miesiaca, rok, nip),
+        tytul_przelewu=_tytul_przelewu_vat(rok, miesiac, nip),
         zaplacono_tekst=f"{formatuj_kwote(wplacono_vat)} zł",
         status=_status_zobowiazania(kwota_vat, wplacono_vat),
         kwota=kwota_vat,
@@ -2642,7 +2641,6 @@ def platnosci_miesiaca(
     wynik = dane.wynik
     dane_jpk = jpk_dane.zbierz(conn, okres)
     nip = cfg.firma_nip
-    nazwa_miesiaca = _NAZWY_MIESIECY_PL[miesiac]
     rzymski = _RZYMSKIE_MIESIACE[miesiac]
 
     try:
@@ -2681,7 +2679,9 @@ def platnosci_miesiaca(
         termin=termin_pit_zus,
         odbiorca=odbiorca_urzedu,
         rachunek=mikrorachunek,
-        tytul_przelewu=f"PIT-36L za {nazwa_miesiaca} {rok} / NIP {nip}",
+        tytul_przelewu=podatki_mikrorachunek.tytul_przelewu(
+            podatki_mikrorachunek.SYMBOL_ZALICZKA_PIT_LINIOWY, rok, miesiac, nip
+        ),
         zaplacono_tekst=f"{formatuj_kwote(wplacono_pit)} zł",
         status=_status_zobowiazania(wynik.zaliczka_biezaca, wplacono_pit),
         kwota=wynik.zaliczka_biezaca,
@@ -2721,7 +2721,7 @@ def platnosci_miesiaca(
         termin=termin_vat,
         odbiorca=odbiorca_urzedu,
         rachunek=mikrorachunek,
-        tytul_przelewu=_tytul_przelewu_vat(nazwa_miesiaca, rok, nip),
+        tytul_przelewu=_tytul_przelewu_vat(rok, miesiac, nip),
         zaplacono_tekst=f"{formatuj_kwote(wplacono_vat)} zł",
         status=_status_zobowiazania(kwota_vat, wplacono_vat),
         kwota=kwota_vat,

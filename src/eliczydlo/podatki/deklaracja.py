@@ -47,6 +47,8 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
+from eliczydlo.core.kwoty import formatuj_kwote
+
 from eliczydlo.podatki import obliczenia, rejestr_regul, stawki, wplaty
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
@@ -715,7 +717,7 @@ def wylicz_narastajaco(
     return wynik_docelowy
 
 
-def _sekcja_zaleglosci(w: WynikMiesiaca) -> str:
+def _sekcja_zaleglosci(w: WynikMiesiaca, *, na_dzien: date) -> str:
     """Blok o zaległościach — PUSTY, gdy nie ma czego wykazać.
 
     Nagłówek „Zaległości" wypisywany bezwarunkowo, z dwoma zerami pod
@@ -725,7 +727,18 @@ def _sekcja_zaleglosci(w: WynikMiesiaca) -> str:
     Zaległość jest wykazana ODDZIELNIE od kwoty bieżącej celowo: odsetki
     liczy się od terminu KAŻDEJ zaległości osobno, więc zsumowanie jej z
     bieżącą zaliczką w jedną kwotę „do przelewu" ukryłoby fakt, że część
-    tej kwoty jest już po terminie."""
+    tej kwoty jest już po terminie.
+
+    Próg odsetek ZUS przychodzi z rejestru przepisów (1% minimalnego
+    wynagrodzenia roku miesiąca docelowego), a nie ze stałej: w ustawie
+    stała kwota stała tylko do 17.09.2021 r. i wydruk powtarzał ją jeszcze
+    w 2026 r. Próg dla zaległości podatkowych nie jest liczbą z ustawy
+    (trzykrotność opłaty operatora pocztowego), więc wydruk podaje przepis
+    i każe sprawdzić cennik, zamiast zgadywać kwotę.
+
+    `na_dzien` to 1. dzień miesiąca docelowego wydruku: minimalne
+    wynagrodzenie ustala się na rok kalendarzowy, więc próg należy do
+    roku tego miesiąca."""
     pozycje = []
     if w.zaleglosc_skladki_zdrowotnej > 0:
         pozycje.append(
@@ -740,6 +753,14 @@ def _sekcja_zaleglosci(w: WynikMiesiaca) -> str:
     if not pozycje:
         return ""
 
+    # Próg czytany dopiero tutaj, nie przed pustą sekcją: wydruk bez
+    # zaległości nie ma czego o progu pisać i nie może odmówić z powodu
+    # braku minimalnego wynagrodzenia na ten rok.
+    prog_odsetek_zus = rejestr_regul.prog_odsetek_zus(na_dzien)
+    minimalne_wynagrodzenie = rejestr_regul.wartosc(
+        rejestr_regul.MINIMALNE_WYNAGRODZENIE, na_dzien
+    )
+    rok = na_dzien.year
     wiersze = "\n".join(pozycje)
     return f"""## Zaległości — do zapłaty OSOBNO
 
@@ -752,9 +773,14 @@ nie cofa odsetek ani nie zmienia dat.
 |---|---|
 {wiersze}
 
-ZUS nie pobiera odsetek, jeżeli ich wysokość nie przekracza 6,60 zł
-(art. 23 ustawy o systemie ubezpieczeń społecznych). Dla zaległości
-podatkowych obowiązuje własny próg — sprawdź przed wpłatą.
+ZUS nie nalicza odsetek za zwłokę, gdy ich wysokość nie przekracza 1%
+minimalnego wynagrodzenia (art. 23 ust. 1a ustawy o systemie ubezpieczeń
+społecznych): w {rok} r. to {formatuj_kwote(prog_odsetek_zus)} zł przy
+wynagrodzeniu {formatuj_kwote(minimalne_wynagrodzenie)} zł. Próg liczy
+się od kwoty odsetek, nie od samej zaległości. Dla zaległości podatkowych
+(zaliczek) obowiązuje inny próg, z Ordynacji podatkowej (art. 54 § 1 pkt
+5): trzykrotność opłaty operatora pocztowego za przesyłkę poleconą.
+Program nie zna tej opłaty, więc sprawdź aktualny cennik przed wpłatą.
 
 """
 
@@ -796,7 +822,6 @@ def generuj_wydruk(
         )
     w = wylicz_narastajaco(conn, miesiac_startowy, miesiac_docelowy)
     modul = stawki.pobierz_modul_stawek(int(miesiac_docelowy[:4]))
-    sekcja_zaleglosci = _sekcja_zaleglosci(w)
     start_okna = start_w_roku_docelowym(miesiac_startowy, miesiac_docelowy)
     # Okno zaliczki zaczyna się w styczniu roku wydruku, więc zaległości z
     # lat wcześniejszych nie wchodzą ani do kwot, ani do sekcji zaległości.
@@ -822,6 +847,8 @@ def generuj_wydruk(
     stawka_miesiaca = rejestr_regul.wartosc(
         rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA, pierwszy_dzien_docelowego
     )
+
+    sekcja_zaleglosci = _sekcja_zaleglosci(w, na_dzien=pierwszy_dzien_docelowego)
 
     # Miesiąc podstawy sprzed rozpoczęcia działalności nie jest miesiącem
     # o zerowym dochodzie — jest miesiącem, w którym firmy nie było. ZUS

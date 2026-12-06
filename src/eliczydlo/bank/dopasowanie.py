@@ -275,8 +275,57 @@ def _dopasuj_sprzedaz(conn: sqlite3.Connection, kwota_abs: Decimal, opis: str) -
         powod=f"{len(kandydaci_kwota)} faktur sprzedaży pasuje kwotą {kwota_abs} — opis nie rozstrzyga jednoznacznie",
     )
 
+#: Od tego dnia nabywca-podatnik VAT czynny, płacąc za fakturę
+#: ustrukturyzowaną poleceniem przelewu, jest obowiązany podać w tytule
+#: numer identyfikujący fakturę w KSeF albo identyfikator zbiorczy
+#: (art. 108g ust. 1 ustawy o VAT, t.j. Dz.U. 2026 poz. 1263); przepis
+#: stosuje się do płatności dokonanych od 1.01.2027 (art. 17 ustawy
+#: nowelizującej z 5.08.2025 r., Dz.U. 2025 poz. 1203).
+OD_KIEDY_NUMER_KSEF_W_TYTULE = date(2027, 1, 1)
 
-def _dopasuj_zakup(conn: sqlite3.Connection, kwota_abs: Decimal, opis: str) -> Kandydat | None:
+
+def tytul_przelewu_za_fakture_zakupu(nr_ksef: str, numer_faktury: str) -> str:
+    """Tytuł przelewu za fakturę zakupu z KSeF: numer faktury dostawcy
+    dla człowieka i numer KSeF, którego od 1.01.2027 wymaga art. 108g
+    ustawy o VAT. Jedna funkcja dla każdego klienta (reguła twarda 4):
+    CLI `kontrahenci do-zaplaty`, kontrola przy dopasowaniu wyciągu i
+    ewentualne kolejne ekrany składają ten sam napis.
+
+    Bez numeru KSeF odmawia: tytuł bez numeru to dokładnie to, czego
+    od 2027 r. przepis zabrania, więc podpowiedź nie ma prawa go złożyć
+    (reguła twarda 5)."""
+    if not nr_ksef:
+        raise ValueError(
+            "Faktura nie ma numeru KSeF, więc tytuł przelewu z numerem "
+            "KSeF (art. 108g ustawy o VAT) nie da się złożyć."
+        )
+    return f"Za fakturę {numer_faktury}; nr KSeF {nr_ksef}"
+
+
+def _uwaga_o_tytule(wiersz: sqlite3.Row, opis: str, data_waluty: date) -> str:
+    """Dopisek do `powod`, gdy zapłata za fakturę z numerem KSeF idzie
+    od 2027 r. bez tego numeru w opisie operacji. Kontrola, nie kara:
+    program wypisuje przepis i gotowy tytuł, decyzja o korekcie tytułu
+    należy do człowieka."""
+    if (
+        not wiersz["nr_ksef"]
+        or wiersz["nr_ksef"].casefold() in opis.casefold()
+        or data_waluty < OD_KIEDY_NUMER_KSEF_W_TYTULE
+    ):
+        return ""
+    tytul = tytul_przelewu_za_fakture_zakupu(
+        wiersz["nr_ksef"], wiersz["numer_faktury"] or ""
+    )
+    return (
+        f"; UWAGA: od 1.01.2027 tytuł przelewu za fakturę ustrukturyzowaną "
+        f"musi zawierać numer KSeF (art. 108g ustawy o VAT), a w opisie "
+        f"tej płatności numeru {wiersz['nr_ksef']} nie ma — tytuł: {tytul}"
+    )
+
+
+def _dopasuj_zakup(
+    conn: sqlite3.Connection, kwota_abs: Decimal, opis: str, data_waluty: date
+) -> Kandydat | None:
     conn.row_factory = sqlite3.Row
     # faktura_zakupu.brutto to TEXT (Decimal, migracja 0009 — wcześniej
     # REAL) — filtr SQL z tolerancją na jawnym CAST do
@@ -288,7 +337,7 @@ def _dopasuj_zakup(conn: sqlite3.Connection, kwota_abs: Decimal, opis: str) -> K
     # `_dopasuj_sprzedaz` (druga zapłata o tej samej kwocie/opisie ma
     # trafić do ręcznego przejrzenia, nie zaklaimować tę samą fakturę ponownie).
     surowi = conn.execute(
-        "SELECT id, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, brutto "
+        "SELECT id, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, brutto, nr_ksef "
         "FROM faktura_zakupu WHERE ABS(CAST(brutto AS REAL) - ?) < 0.005 "
         "AND id NOT IN (SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE faktura_zakupu_id IS NOT NULL)",
         (float(kwota_abs),),
@@ -298,26 +347,36 @@ def _dopasuj_zakup(conn: sqlite3.Connection, kwota_abs: Decimal, opis: str) -> K
         return None
 
     opis_fold = opis.casefold()
-    silne: list[tuple[sqlite3.Row, bool, bool]] = []
+    silne: list[tuple[sqlite3.Row, bool, bool, bool]] = []
     for w in kandydaci:
         numer_ok = bool(w["numer_faktury"]) and w["numer_faktury"].casefold() in opis_fold
         nip_ok = bool(w["sprzedawca_nip"]) and w["sprzedawca_nip"] in opis
-        if numer_ok or nip_ok:
-            silne.append((w, numer_ok, nip_ok))
+        # Numer KSeF w opisie to najsilniejsze potwierdzenie treści:
+        # od 2027 r. właśnie on musi być w tytule przelewu za fakturę
+        # ustrukturyzowaną (art. 108g ustawy o VAT).
+        ksef_ok = bool(w["nr_ksef"]) and w["nr_ksef"].casefold() in opis_fold
+        if numer_ok or nip_ok or ksef_ok:
+            silne.append((w, numer_ok, nip_ok, ksef_ok))
 
     if len(silne) == 1:
-        w, numer_ok, nip_ok = silne[0]
+        w, numer_ok, nip_ok, ksef_ok = silne[0]
         powody = []
         if numer_ok:
             powody.append(f"numer faktury dostawcy {w['numer_faktury']!r} w opisie")
         if nip_ok:
             powody.append(f"NIP dostawcy {w['sprzedawca_nip']} w opisie")
+        if ksef_ok:
+            powody.append("numer KSeF faktury w opisie")
         return Kandydat(
             faktura_id=w["id"],
             typ="zakup",
             numer=w["numer_faktury"] or f"id={w['id']}",
             pewnosc="pewne",
-            powod=" oraz ".join(powody) + f"; kwota {kwota_abs} zgodna z brutto faktury",
+            powod=(
+                " oraz ".join(powody)
+                + f"; kwota {kwota_abs} zgodna z brutto faktury"
+                + _uwaga_o_tytule(w, opis, data_waluty)
+            ),
         )
     if len(silne) > 1:
         w = silne[0][0]
@@ -326,7 +385,11 @@ def _dopasuj_zakup(conn: sqlite3.Connection, kwota_abs: Decimal, opis: str) -> K
             typ="zakup",
             numer=w["numer_faktury"] or f"id={w['id']}",
             pewnosc="niepewne",
-            powod=f"{len(silne)} faktur zakupu pasuje kwotą I mają potwierdzenie tekstowe w opisie — niejednoznaczne",
+            powod=(
+                f"{len(silne)} faktur zakupu pasuje kwotą I mają potwierdzenie "
+                "tekstowe w opisie — niejednoznaczne"
+                + _uwaga_o_tytule(w, opis, data_waluty)
+            ),
         )
 
     if len(kandydaci) == 1:
@@ -336,7 +399,11 @@ def _dopasuj_zakup(conn: sqlite3.Connection, kwota_abs: Decimal, opis: str) -> K
             typ="zakup",
             numer=w["numer_faktury"] or f"id={w['id']}",
             pewnosc="niepewne",
-            powod=f"jedyna faktura zakupu z pasującą kwotą {kwota_abs}, brak potwierdzenia numerem/NIP w opisie",
+            powod=(
+                f"jedyna faktura zakupu z pasującą kwotą {kwota_abs}, "
+                "brak potwierdzenia numerem/NIP w opisie"
+                + _uwaga_o_tytule(w, opis, data_waluty)
+            ),
         )
 
     w = kandydaci[0]
@@ -345,7 +412,11 @@ def _dopasuj_zakup(conn: sqlite3.Connection, kwota_abs: Decimal, opis: str) -> K
         typ="zakup",
         numer=w["numer_faktury"] or f"id={w['id']}",
         pewnosc="niepewne",
-        powod=f"{len(kandydaci)} faktur zakupu pasuje kwotą {kwota_abs} — brak jednoznacznego potwierdzenia tekstowego",
+        powod=(
+            f"{len(kandydaci)} faktur zakupu pasuje kwotą {kwota_abs} — "
+            "brak jednoznacznego potwierdzenia tekstowego"
+            + _uwaga_o_tytule(w, opis, data_waluty)
+        ),
     )
 
 
@@ -360,10 +431,11 @@ def dopasuj_pozycje(conn: sqlite3.Connection, pozycja_id: int) -> Kandydat | Non
 
     kwota = _dec(pozycja["kwota"])
     opis = pozycja["opis"] or ""
+    data_waluty = date.fromisoformat(pozycja["data_waluty"])
     if kwota > 0:
         return _dopasuj_sprzedaz(conn, kwota, opis)
     if kwota < 0:
-        return _dopasuj_zakup(conn, -kwota, opis)
+        return _dopasuj_zakup(conn, -kwota, opis, data_waluty)
     return None  # kwota == 0 — nic do dopasowania (patrz README, sekcja idempotencji)
 
 

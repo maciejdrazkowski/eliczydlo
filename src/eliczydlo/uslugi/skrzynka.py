@@ -823,6 +823,47 @@ def _pozycja_jpk_kr_pd() -> PozycjaSkrzynki:
         ),
     )
 
+def _pozycja_konca_poza_ksef(dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
+    """Karta tylko GRUDNIA 2026: ostatni dzień faktur poza KSeF przy
+    sprzedaży do 10 000 zł w miesiącu. Od 1.01.2027 faktura krajowa B2B
+    musi być ustrukturyzowana (art. 106na ustawy o VAT), a wystawienie
+    poza systemem zostaje tylko w stanie awarii albo niedostępności
+    (art. 106nf, 106ng, 106nh) z obowiązkową dosyłką — program od tej
+    daty odmawia trybu offline bez flagi awarii. Poza grudniem karta nie
+    ma czego mówić: w styczniu odmowa działa sama, wcześniej termin jest
+    za odległy, żeby wypychał ważniejsze pozycje."""
+    if not date(2026, 12, 1) <= dzisiaj <= date(2026, 12, 31):
+        return ()
+    return (
+        PozycjaSkrzynki(
+            identyfikator="ksef-poza-systemem-koniec",
+            kategoria="Terminy",
+            waga="Wysoki",
+            tytul="31.12.2026: ostatni dzień faktur poza KSeF przy sprzedaży do 10 000 zł",
+            zdanie=(
+                "Od 1.01.2027 faktura sprzedaży musi być ustrukturyzowana i wysłana "
+                "do KSeF: wyjątek pozwalający wystawiać poza systemem przy sprzedaży "
+                "do 10 000 zł w miesiącu obowiązuje tylko do 31.12.2026 (art. 145m "
+                "ustawy o VAT, dodany ustawą z 5.08.2025 r., Dz.U. 2025 poz. 1203), "
+                "a tryb offline zostaje tylko na awarię albo niedostępność KSeF "
+                "(art. 106nf, 106ng, 106nh) z dosyłką po ustaniu przyczyny."
+            ),
+            # Bez pola termin: Pulpit i Skrzynka pokazują TE SAME daty
+            # (test ogniwa 9), a ta karta jest ogłoszeniem zmiany prawa,
+            # nie terminem z terminarza — data graniczna stoi w tytule
+            # i w zdaniu, więc właściciel jej nie przeoczy.
+            termin=None,
+            termin_tekst="",
+            zrodlo="Terminarz",
+            cel_nawigacji="",
+            naprawa=(
+                "Wystaw i wyślij faktury sprzedaży przez KSeF (faktury wystaw, "
+                "domyślny tryb online); poza KSeF wolno jeszcze do 31.12.2026 "
+                "przy sprzedaży do 10 000 zł w tym miesiącu."
+            ),
+        ),
+    )
+
 
 def _pozycje_terminow(
     cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
@@ -844,8 +885,10 @@ def _pozycje_terminow(
     funkcji niżej. Do warunek toru stał tu drugi raz i dwa ekrany
     pytały o formę prawną osobno."""
     terminy = terminy_podmiotu(cfg, conn, dzisiaj)
-    return tuple(_pozycja_terminu(t, dzisiaj) for t in terminy) + _pozycje_towarzyszace(
-        cfg, conn, dzisiaj
+    return (
+        tuple(_pozycja_terminu(t, dzisiaj) for t in terminy)
+        + _pozycje_towarzyszace(cfg, conn, dzisiaj)
+        + _pozycja_konca_poza_ksef(dzisiaj)
     )
 
 

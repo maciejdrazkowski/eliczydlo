@@ -43,6 +43,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from dataclasses import dataclass, field, replace
+from datetime import date
 from pathlib import Path
 from typing import Callable, Literal
 
@@ -81,6 +82,16 @@ __all__ = [
 ]
 
 TrybWystawienia = Literal["online", "offline"]
+
+#: Ostatni dzień okresowego wyjątku, w którym wolno było wystawić
+#: fakturę POZA KSeF przy sprzedaży do 10 000 zł w miesiącu (art. 145m
+#: ustawy o VAT, dodany ustawą z 5.08.2025 r., Dz.U. 2025 poz. 1203:
+#: wyjątek obowiązywał od 1.04.2026 do 31.12.2026). Od 1.01.2027
+#: krajowa faktura B2B musi być ustrukturyzowana (art. 106na ustawy o
+#: VAT), a poza systemem wolno wystawić tylko w stanie awarii albo
+#: niedostępności KSeF (art. 106nf, 106ng, 106nh) i dosłać ją po
+#: ustaniu przyczyny.
+KONIEC_WYJATKU_POZA_KSEF = date(2026, 12, 31)
 
 
 class WystawFakturyError(RuntimeError):
@@ -245,6 +256,7 @@ def wystaw(
     rok: int,
     nabywca_nip: str,
     tryb: TrybWystawienia = "online",
+    wyjatek_awaria: bool = False,
     srodowisko: str | None = None,
     potwierdzono_9a: bool = False,
     zastepuje_fakture_id: int | None = None,
@@ -282,7 +294,15 @@ def wystaw(
     `zbuduj_dane` ma zwrócić `DaneFaktury` z `korekta`. Sprawdzenie, CZY
     daną fakturę wolno skorygować (status, numer KSeF, otwarty miesiąc),
     należy do wołającego — `uslugi.faktury.koryguj_i_zaksieguj` — i
-    biegnie przed tym wywołaniem, czyli przed rezerwacją numeru."""
+    biegnie przed tym wywołaniem, czyli przed rezerwacją numeru.
+
+    `wyjatek_awaria` to świadectwo wyjątku ustawowego dla trybu offline:
+    bez niego faktura poza KSeF z datą wystawienia od 1.01.2027 zostaje
+    odmówiona (okresowy wyjątek dla sprzedaży do 10 000 zł wygasł
+    31.12.2026, `KONIEC_WYJATKU_POZA_KSEF`), a z nim wystawienie oznacza
+    stan awarii albo niedostępności KSeF (art. 106nf, 106ng, 106nh
+    ustawy o VAT) i obowiązek dosyłki. Użycie flagi zapisuje się
+    w dzienniku zdarzeń razem z fakturą."""
     if (seria == "FK") != (koryguje_fakture_id is not None):
         raise WystawFakturyError(
             "Faktura serii FK musi wskazywać fakturę korygowaną, a faktura "
@@ -293,6 +313,29 @@ def wystaw(
 
     if zastepuje_fakture_id is not None:
         _sprawdz_zastepowana(conn, zastepuje_fakture_id)
+
+    if tryb == "offline":
+        # Odmowa PRZED rezerwacją numeru (reguła twarda 8): dane
+        # faktury są znane bez numeru, bo `zbuduj_dane` jest czystą
+        # funkcją (próbnego wołania używa już `przygotuj_dane_faktury`).
+        dane_probe = zbuduj_dane("PROBA")
+        if (
+            dane_probe.data_wystawienia > KONIEC_WYJATKU_POZA_KSEF
+            and not wyjatek_awaria
+        ):
+            raise WystawFakturyError(
+                "Faktury poza KSeF wolno było wystawiać do 31.12.2026 tylko "
+                "przy sprzedaży do 10 000 zł w miesiącu (art. 145m ustawy "
+                "o VAT, dodany ustawą z 5.08.2025 r., Dz.U. 2025 poz. 1203). "
+                f"Ta faktura ma datę wystawienia "
+                f"{dane_probe.data_wystawienia.isoformat()}, więc od "
+                "1.01.2027 musi być ustrukturyzowana i wysłana do KSeF "
+                "(tryb online). Wystawienie poza systemem zostaje tylko "
+                "w stanie awarii albo niedostępności KSeF (art. 106nf, "
+                "106ng i 106nh ustawy o VAT) z obowiązkową dosyłką — wtedy "
+                "wystaw z flagą --awaria i wyślij fakturę poleceniem "
+                "ksef dosylka po ustaniu przyczyny."
+            )
 
     with transakcja(conn):
         szkic = numeracja.niedokonczony_szkic(conn, rok, seria)
@@ -511,7 +554,14 @@ def wystaw(
                 conn,
                 operacja="faktura_offline",
                 encja="faktura_sprzedazy",
-                dane_po={"faktura_id": szkic.id, "numer": szkic.numer},
+                # Zapis decyzji o wystawieniu poza systemem: bez flagi to
+                # wyjątek okresowy (do 31.12.2026), z flagą — stan awarii
+                # albo niedostępności KSeF (art. 106nf, 106ng, 106nh).
+                dane_po={
+                    "faktura_id": szkic.id,
+                    "numer": szkic.numer,
+                    "wyjatek_awaria": wyjatek_awaria,
+                },
             )
         return WynikWystawienia(
             faktura_id=szkic.id,

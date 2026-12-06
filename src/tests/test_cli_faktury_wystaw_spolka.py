@@ -97,6 +97,10 @@ def _wystaw(plik: Path, *dodatkowe: str) -> int:
         "--pozycja", "Usługa testowa:1:szt:1000.00:23",
         "--tryb-vat", "vat",
         "--tryb", "offline",
+        # Od 1.01.2027 wystawienie poza KSeF wymaga potwierdzenia
+        # stanu awarii albo niedostępności KSeF (art. 106nf, 106ng,
+        # 106nh ustawy o VAT) — testowa data sprzedaży jest z 2027.
+        "--awaria",
         *dodatkowe,
     ])
 

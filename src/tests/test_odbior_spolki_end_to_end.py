@@ -371,6 +371,9 @@ def spolka_po_pelnym_obiegu(tmp_path: Path):
         nabywca_nip=_NIP_ODBIORCY,
         termin=_TERMIN_SPRZEDAZY,
         tryb="offline",
+        # Data 2027: offline tylko jako wyjątek awarii/niedostępności
+        # KSeF (art. 106nf, 106ng, 106nh ustawy o VAT).
+        wyjatek_awaria=True,
     )
 
     # --- Wyciąg bankowy -> dopasowanie -> domknięcie rozrachunku ---

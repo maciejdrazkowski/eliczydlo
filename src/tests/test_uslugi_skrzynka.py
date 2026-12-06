@@ -604,3 +604,26 @@ def test_identyfikator_nieustalonej_zaleglosci_nie_zalezy_od_tresci_powodu(
         identyfikatory.append(pozycja.identyfikator)
 
     assert identyfikatory == ["zalegle-nieustalone:2026-08:wpłata VAT"] * 2
+
+def test_koniec_poza_ksef_w_grudniu_2026_i_znika_przed_i_po(cfg, conn):
+    """Grudzień 2026 dostaje kartę o wygaśnięciu wyjątku na faktury poza
+    KSeF (art. 145m ustawy o VAT, termin 31.12.2026), a listopad i
+    styczeń nie: w listopadzie karta byłaby szumem, w styczniu odmowa
+    trybu offline w `faktury wystaw` mówi o tym sama."""
+    grudzien = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2026, 12, 10))
+    pozycja = next(
+        (p for p in grudzien.pozycje if p.identyfikator == "ksef-poza-systemem-koniec"),
+        None,
+    )
+    assert pozycja is not None
+    assert pozycja.kategoria == "Terminy"
+    assert pozycja.termin is None
+    assert "31.12.2026" in pozycja.tytul
+    assert "art. 145m" in pozycja.zdanie
+    assert pozycja.naprawa.strip()
+
+    for dzien in (date(2026, 11, 20), date(2027, 1, 5)):
+        wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=dzien)
+        assert not any(
+            p.identyfikator == "ksef-poza-systemem-koniec" for p in wynik.pozycje
+        ), dzien

@@ -74,6 +74,11 @@ from eliczydlo.faktury.model import (
 
 _NS: dict[str, str] = {"f": _NS_MAIN}
 
+#: Jedyna ścieżka, po której FA(3) niesie termin płatności. Stała, bo
+#: `dane_z_fa3` i `termin_platnosci_z_xml` muszą czytać dokładnie ten
+#: sam element — rozjazd oznaczałby dwa różne źródła prawdy o terminie.
+_SCIEZKA_TERMINU = "f:Platnosc/f:TerminPlatnosci/f:Termin"
+
 #: Format `Naglowek/DataWytworzeniaFa` — musi zgadzać się dokładnie z
 #: `wytworzenie.strftime` w `faktury.fa3.buduj_fa3`, inaczej
 #: `sprawdz_odtworzenie` nigdy nie potwierdziłby żadnego XML.
@@ -196,7 +201,7 @@ def dane_z_fa3(
         _wymagany(zwolnienie.find("f:P_19N", _NS), "Adnotacje/Zwolnienie/P_19N")
         tryb_vat = "vat"
 
-    termin = _tekst_opcjonalny(fa, "f:Platnosc/f:TerminPlatnosci/f:Termin")
+    termin = _tekst_opcjonalny(fa, _SCIEZKA_TERMINU)
     termin_platnosci = date.fromisoformat(termin) if termin is not None else None
 
     wiersze = fa.findall("f:FaWiersz", _NS)
@@ -271,6 +276,51 @@ def odtworz_z_bazy(conn: sqlite3.Connection, faktura_id: int) -> DaneFaktury:
         rachunek_iban=naglowek["rachunek_bankowy_iban"],
         rachunek_bank=naglowek["rachunek_bankowy_bank"],
     )
+
+
+def termin_platnosci_z_xml(conn: sqlite3.Connection, faktura_id: int) -> date | None:
+    """Termin płatności prosto z DOKUMENTU faktury (element FA(3)
+    `Platnosc/TerminPlatnosci/Termin`), bez odtwarzania całych
+    `DaneFaktury`.
+
+    Raport rozrachunków (`bank.rozrachunki`) liczy dni po terminie od
+    daty z faktury, więc czyta ją z dokumentu, a nie z zgadniętej
+    liczby dni: faktura bez elementu dostaje `None` (raport wtedy
+    odmawia liczby dni), a brak ścieżki w bazie, brak pliku albo
+    niepoprawny XML to odmowa `ValueError` z powodem — w takim stanie
+    nie ma czego liczyć i nie wolno podstawić wartości domyślnej."""
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT sciezka_xml FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+    ).fetchone()
+    if wiersz is None:
+        raise ValueError(f"Nie ma faktury sprzedaży #{faktura_id}.")
+    if wiersz["sciezka_xml"] is None:
+        raise ValueError(
+            f"Faktura sprzedaży #{faktura_id} nie ma zapisanego XML "
+            "(sciezka_xml jest pusta), więc nie ma z czego przeczytać terminu."
+        )
+    sciezka = Path(wiersz["sciezka_xml"])
+    if not sciezka.is_file():
+        raise ValueError(
+            f"Plik XML faktury sprzedaży #{faktura_id} ({sciezka}) nie istnieje, "
+            "więc nie ma z czego przeczytać terminu."
+        )
+    try:
+        root = etree.fromstring(sciezka.read_bytes())
+    except etree.XMLSyntaxError as blad:
+        raise ValueError(
+            f"Plik XML faktury sprzedaży #{faktura_id} ({sciezka}) nie jest "
+            f"poprawnym XML: {blad}"
+        ) from blad
+    fa = root.find("f:Fa", _NS)
+    if fa is None:
+        raise ValueError(
+            f"Plik XML faktury sprzedaży #{faktura_id} ({sciezka}) nie ma "
+            "elementu Fa — to nie wygląda na FA(3) tego programu."
+        )
+    termin = _tekst_opcjonalny(fa, _SCIEZKA_TERMINU)
+    return date.fromisoformat(termin) if termin is not None else None
 
 
 def _pierwsza_roznica(oryginal: bytes, odtworzony: bytes) -> str:

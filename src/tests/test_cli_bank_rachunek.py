@@ -127,6 +127,8 @@ def _wystaw_fakture_offline(repo: Path, *, nabywca_nip: str) -> int:
         "wystaw",
         "--rok",
         "2026",
+        "--data",
+        "2026-12-20",
         "--miejsce",
         "Warszawa",
         "--sprzedawca-adres-l1",

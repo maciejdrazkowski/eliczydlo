@@ -75,6 +75,13 @@ class BrakRegulyError(RuntimeError):
 #:
 #: Własny stempel toru CIT liczy `wersja_regul_cit` niżej — z tych i
 #: tylko tych reguł.
+#:
+#: `INFORMACYJNY` — reguła, z której NIC nie jest liczone. Podaje liczbę
+#: na wydruk (próg odsetek za zwłokę w ZUS na wydruku zaliczki), więc nie
+#: należy do stempla żadnego toru. W `MIESIECZNY` zmieniłaby stempel
+#: każdego zamkniętego miesiąca bez jednej zmienionej kwoty; nie jest
+#: też rozliczeniem rocznym ani torem CIT.
+ZAKRES_INFORMACYJNY = "informacyjny"
 ZAKRES_MIESIECZNY = "miesieczny"
 ZAKRES_ROCZNY = "roczny"
 ZAKRES_CIT = "cit"
@@ -115,6 +122,14 @@ SKLADKA_ZDROWOTNA_STAWKA = "skladka_zdrowotna_stawka"
 SKLADKA_ZDROWOTNA_STAWKA_OGOLNA = "skladka_zdrowotna_stawka_ogolna"
 SKLADKA_ZDROWOTNA_MINIMUM = "skladka_zdrowotna_minimum"
 PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ = "podstawa_minimalna_skladki_zdrowotnej"
+#: Minimalne wynagrodzenie za pracę w roku KALENDARZOWYM z ustawy o
+#: minimalnym wynagrodzeniu za pracę (art. 2 ust. 4: ustala się je na
+#: okres roku kalendarzowego). Jedyny użytkownik to próg odsetek za
+#: zwłokę w ZUS: art. 23 ust. 1a ustawy o systemie ubezpieczeń
+#: społecznych (1% tej kwoty). Nie wolno go czytać z
+#: `PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ`: tamta obowiązuje w roku
+#: składkowym od lutego do stycznia i służy kwocie składki.
+MINIMALNE_WYNAGRODZENIE = "minimalne_wynagrodzenie"
 SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY = "skladka_zdrowotna_limit_odliczenia_roczny"
 ULGA_NA_START_LIMIT_MIESIECY = "ulga_na_start_limit_miesiecy"
 # Skala podatkowa (12%/32%). Cztery klucze, nie jeden, bo próg,
@@ -267,6 +282,39 @@ REGULY: tuple[Regula, ...] = (
             "u.ś.o.z. Pobrane 25.08.2026, podstawa prawna sprawdzona "
             "28.08.2026"
         ),
+    ),
+    # Okna tego klucza biegną od 1 stycznia do 31 grudnia, bo tak ustala
+    # minimalne wynagrodzenie ustawa (rok kalendarzowy), a nie rok
+    # składkowy jak w regułach składki zdrowotnej wyżej.
+    Regula(
+        klucz=MINIMALNE_WYNAGRODZENIE,
+        wartosc=Decimal("4806.00"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=date(2026, 12, 31),
+        zrodlo=(
+            "§ 1 rozporządzenia Rady Ministrów z 11.09.2025 r. w sprawie "
+            "wysokości minimalnego wynagrodzenia za pracę w 2026 r. (Dz.U. "
+            "2025 poz. 1242): od dnia 1 stycznia 2026 r. 4806 zł. Próg "
+            "odsetek w ZUS to 1% tej kwoty (art. 23 ust. 1a ustawy o "
+            "systemie ubezpieczeń społecznych, t.j. Dz.U. 2026 poz. 1474), "
+            "czyli 48,06 zł. Sprawdzone 6.12.2026 w tekstach ogłoszonych"
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+    ),
+    Regula(
+        klucz=MINIMALNE_WYNAGRODZENIE,
+        wartosc=Decimal("4950.00"),
+        obowiazuje_od=date(2027, 1, 1),
+        obowiazuje_do=date(2027, 12, 31),
+        zrodlo=(
+            "§ 1 rozporządzenia Rady Ministrów z 14.09.2026 r. w sprawie "
+            "wysokości minimalnego wynagrodzenia za pracę w 2027 r. (Dz.U. "
+            "2026 poz. 1213): od dnia 1 stycznia 2027 r. 4950 zł. Próg "
+            "odsetek w ZUS to 1% tej kwoty (art. 23 ust. 1a ustawy o "
+            "systemie ubezpieczeń społecznych), czyli 49,50 zł. Sprawdzone "
+            "6.12.2026 w tekście ogłoszonym"
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
     ),
     Regula(
         klucz=PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ,
@@ -557,6 +605,21 @@ def obowiazujaca(klucz: str, na_dzien: date) -> Regula:
 
 def wartosc(klucz: str, na_dzien: date) -> Decimal:
     return obowiazujaca(klucz, na_dzien).wartosc
+
+
+#: Art. 23 ust. 1a ustawy o systemie ubezpieczeń społecznych: odsetek za
+#: zwłokę nie nalicza się, jeżeli ich wysokość nie przekracza 1% minimalnego
+#: wynagrodzenia. Ten jeden procent jest w ustawie od 18.09.2021 r. bez
+#: zmian, więc jest stałą, a nie regułą z oknem dat; kwota, od której
+#: liczy się procent, ma swoje okna (`MINIMALNE_WYNAGRODZENIE`).
+STAWKA_PROGU_ODSETEK_ZUS = Decimal("0.01")
+
+
+def prog_odsetek_zus(na_dzien: date) -> Decimal:
+    """Próg odsetek za zwłokę w ZUS na dany dzień: 1% minimalnego
+    wynagrodzenia z rejestru. Odmawia (`BrakRegulyError`), gdy minimalnego
+    wynagrodzenia na ten rok program jeszcze nie zna."""
+    return wartosc(MINIMALNE_WYNAGRODZENIE, na_dzien) * STAWKA_PROGU_ODSETEK_ZUS
 
 
 def obowiazujace(na_dzien: date) -> tuple[Regula, ...]:

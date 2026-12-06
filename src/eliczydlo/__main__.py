@@ -2134,6 +2134,7 @@ def _wystaw_fakture_w_ksiegach(
             nabywca_nip=args.nip,
             termin=termin,
             tryb=args.tryb,
+            wyjatek_awaria=args.awaria,
             srodowisko=args.srodowisko,
             zastepuje_fakture_id=zastepowana_id,
             gtu=gtu,
@@ -2298,6 +2299,7 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
             zastepuje_fakture_id=zastepowana_id,
             nabywca_nip=args.nip,
             tryb=args.tryb,
+            wyjatek_awaria=args.awaria,
             srodowisko=args.srodowisko,
             potwierdzono_9a=args.potwierdz_9a,
             gtu=gtu,
@@ -2708,6 +2710,7 @@ def _polecenie_kontrahenci_do_zaplaty(args: argparse.Namespace) -> int:
     która mówi wyłącznie „masz problem", zostawia właściciela ze składaniem
     argumentów z ręki — a to jest dokładnie ten moment, w którym
     sprawdzenie zostaje odłożone „na później" i nie odbywa się wcale."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
     from eliczydlo.core.kwoty import formatuj_kwote
     from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 
@@ -2741,6 +2744,24 @@ def _polecenie_kontrahenci_do_zaplaty(args: argparse.Namespace) -> int:
             f"--faktura {pozycja.faktura_zakupu_id} "
             f"--kwota {pozycja.brutto} --rachunek NUMER_RACHUNKU_Z_FAKTURY"
         )
+        if pozycja.nr_ksef:
+            # Ta sama funkcja składa tytuł przy dopasowaniu wyciągu
+            # (reguła twarda 4); od 1.01.2027 numer KSeF w tytule
+            # przelewu za fakturę ustrukturyzowaną jest obowiązkiem
+            # (art. 108g ustawy o VAT).
+            print(
+                "    tytuł przelewu: "
+                + bank_dopasowanie.tytul_przelewu_za_fakture_zakupu(
+                    pozycja.nr_ksef, pozycja.numer_faktury
+                )
+                + " (numer KSeF w tytule obowiązkowy od 1.01.2027, "
+                "art. 108g ustawy o VAT)"
+            )
+        else:
+            print(
+                "    numer KSeF: brak — faktura spoza KSeF, tytuł przelewu "
+                "bez numeru KSeF"
+            )
     return 0
 
 
@@ -4757,9 +4778,7 @@ def _polecenie_bank_rozrachunki(args: argparse.Namespace) -> int:
 
     _cfg, conn = _otworz_baze(args)
     dzien = date.fromisoformat(args.dzien) if args.dzien else date.today()
-    raport = rozrachunki.zbuduj_raport(
-        conn, dzien_kontrolny=dzien, dni_platnosci=args.dni_platnosci
-    )
+    raport = rozrachunki.zbuduj_raport(conn, dzien_kontrolny=dzien)
     print(rozrachunki.sformatuj_tekstowo(raport))
     conn.close()
     return 0
@@ -7801,7 +7820,31 @@ def _uruchom(argv: list[str] | None = None) -> int:
     wystaw_parser.add_argument(
         "--tryb-vat", required=True, choices=["vat", "zwolniony_113"]
     )
-    wystaw_parser.add_argument("--tryb", choices=["online", "offline"], default="online")
+    wystaw_parser.add_argument(
+        "--tryb",
+        choices=["online", "offline"],
+        default="online",
+        help=(
+            "offline = wystaw bez wysyłki (offline24, dosyłka przez "
+            "ksef dosylka). Od 1.01.2027 poza KSeF wolno wystawić tylko "
+            "w stanie awarii albo niedostępności KSeF (art. 106nf, 106ng, "
+            "106nh ustawy o VAT) — okresowy wyjątek dla sprzedaży do "
+            "10 000 zł w miesiącu wygasł 31.12.2026 (art. 145m ustawy "
+            "o VAT, Dz.U. 2025 poz. 1203); patrz też --awaria"
+        ),
+    )
+    wystaw_parser.add_argument(
+        "--awaria",
+        dest="awaria",
+        action="store_true",
+        help=(
+            "potwierdza, że tryb offline wynika ze stanu awarii albo "
+            "niedostępności KSeF (art. 106nf, 106ng, 106nh ustawy o VAT): "
+            "bez tej flagi faktura offline z datą wystawienia od "
+            "1.01.2027 jest odmawiana. Użycie flagi trafia do dziennika "
+            "zdarzeń, a fakturę dosyła ksef dosylka po ustaniu przyczyny"
+        ),
+    )
     wystaw_parser.add_argument("--srodowisko", choices=["test", "prod"], default=None)
     wystaw_parser.add_argument(
         "--potwierdzam-srodowisko",
@@ -8230,16 +8273,6 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     bank_rozrachunki_parser.add_argument(
         "--dzien", default=None, metavar="YYYY-MM-DD", help="dzień kontrolny, domyślnie dziś"
-    )
-    bank_rozrachunki_parser.add_argument(
-        "--dni-platnosci",
-        dest="dni_platnosci",
-        type=int,
-        default=14,
-        help=(
-            "termin płatności w dniach od daty wystawienia — parametr, bo "
-            "faktura_sprzedazy nie ma dziś kolumny terminu (domyślnie 14)"
-        ),
     )
 
     bank_rachunek_parser = bank_sub.add_parser(

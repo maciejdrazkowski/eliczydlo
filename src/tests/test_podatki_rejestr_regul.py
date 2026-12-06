@@ -218,3 +218,52 @@ def test_minimum_zgadza_sie_z_podstawa_i_stawka_ogolna():
     assert (podstawa * stawki_2026._STAWKA_OGOLNA_UZYTA_DO_WYLICZENIA_MINIMUM).quantize(
         Decimal("0.01")
     ) == minimum
+
+
+def test_prog_odsetek_zus_to_jeden_procent_minimalnego_wynagrodzenia_roku():
+    """Ręcznie: 1% z 4806 zł (rozporządzenie na 2026 r.) to 48,06 zł, 1% z
+    4950 zł (rozporządzenie na 2027 r.) to 49,50 zł. Okna idą po roku
+    KALENDARZOWYM, nie składkowym: 1 stycznia 2027 obowiązuje już próg
+    z 2027 r., choć minimum składki zdrowotnej tego dnia jest jeszcze z
+    roku składkowego 2026/2027."""
+    prog = rejestr_regul.prog_odsetek_zus
+
+    assert prog(date(2026, 1, 1)) == Decimal("48.06")
+    assert prog(date(2026, 12, 31)) == Decimal("48.06")
+    assert prog(date(2027, 1, 1)) == Decimal("49.50")
+    assert prog(date(2027, 12, 31)) == Decimal("49.50")
+
+
+def test_prog_odsetek_zus_odmawia_poza_zakodowanymi_latami():
+    with pytest.raises(BrakRegulyError, match="minimalne_wynagrodzenie"):
+        rejestr_regul.prog_odsetek_zus(date(2028, 1, 1))
+
+
+def test_minimalne_wynagrodzenie_nie_wchodzi_do_zadnego_stempla(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Reguła informacyjna realnie obowiązuje i `obowiazujace` ją zwraca,
+    ale nie wolno jej zmieniać stempla zamkniętego miesiąca ani stempla
+    CIT, bo z niej nic nie jest liczone. Dowód przez usunięcie: stempel z
+    regułami informacyjnymi i bez nich jest ten sam, a widok reguł
+    obowiązkowo się różni (inaczej test niczego nie usuwałby)."""
+    dzien = date(2026, 7, 1)
+    bez_informacyjnych = tuple(
+        r
+        for r in rejestr_regul.REGULY
+        if r.zakres != rejestr_regul.ZAKRES_INFORMACYJNY
+    )
+    assert len(bez_informacyjnych) < len(rejestr_regul.REGULY)
+    assert rejestr_regul.MINIMALNE_WYNAGRODZENIE in {
+        r.klucz for r in rejestr_regul.obowiazujace(dzien)
+    }
+    stempel_miesieczny = rejestr_regul.wersja_regul(dzien)
+    stempel_cit = rejestr_regul.wersja_regul_cit(dzien)
+
+    monkeypatch.setattr(rejestr_regul, "REGULY", bez_informacyjnych)
+
+    assert rejestr_regul.MINIMALNE_WYNAGRODZENIE not in {
+        r.klucz for r in rejestr_regul.obowiazujace(dzien)
+    }
+    assert rejestr_regul.wersja_regul(dzien) == stempel_miesieczny
+    assert rejestr_regul.wersja_regul_cit(dzien) == stempel_cit

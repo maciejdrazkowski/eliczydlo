@@ -55,7 +55,11 @@ nowa kolumna).
 - **`wystaw.py`**: orkiestracja — `core.stop_9a.sprawdz()` PRZED rezerwacją numeru (żeby blokada nie
   marnowała numeru), `kontrahenci.bialalista.sprawdz()` (wyłącznie ostrzeżenia), budowa+walidacja
   FA(3), zapis XML, wysyłka `ksef.wyslij` (tryb `online`) albo status `offline` (tryb `offline`, bez
-  wysyłki — dosłanie to osobne polecenie `ksef dosylka`, patrz `ksef/README.md`).
+  wysyłki — dosłanie to osobne polecenie `ksef dosylka`, patrz `ksef/README.md`). Od 1.01.2027 tryb
+  `offline` wymaga flagi `--awaria` (stan awarii albo niedostępności KSeF, art. 106nf, 106ng, 106nh
+  ustawy o VAT): okresowy wyjątek na faktury poza KSeF przy sprzedaży do 10 000 zł w miesiącu
+  obowiązywał tylko do 31.12.2026 (art. 145m ustawy o VAT, Dz.U. 2025 poz. 1203), a odmowa biegnie
+  PRZED rezerwacją numeru. Użycie flagi trafia do dziennika zdarzeń.
 - **`wizualizacja.py`**: PDF z kodem QR KOD I
   (`segno`, format URL z `ksef/README.md`). **KOD II (offline) NIEZAIMPLEMENTOWANY** — wymaga
   certyfikatu offline KSeF (`core.sekrety`), którego pozyskanie jest osobną poza

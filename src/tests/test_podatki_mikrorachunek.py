@@ -75,3 +75,27 @@ def test_cyfra_kontrolna_zalezy_od_tresci_nip():
     a = mikrorachunek.numer("1111111111")
     b = mikrorachunek.numer("2134567890")
     assert a[:4] != b[:4]  # "PL" + dwucyfrowa liczba kontrolna
+
+
+def test_okres_przelewu_zapis_z_objasnien_formularza():
+    """Pole „okres” wzoru formularza przelewu na rachunek organu
+    podatkowego (Dz.U. 2026 poz. 537): rok dwiema cyframi, `M`, dwucyfrowy
+    numer miesiąca. „25M02” to wzór podany w objaśnieniach za luty 2025."""
+    assert mikrorachunek.okres_przelewu(2025, 2) == "25M02"
+    assert mikrorachunek.okres_przelewu(2026, 10) == "26M10"
+    assert mikrorachunek.okres_przelewu(2026, 12) == "26M12"
+    assert mikrorachunek.okres_przelewu(2000, 1) == "00M01"
+
+
+@pytest.mark.parametrize("miesiac", [0, 13, -1])
+def test_okres_przelewu_odrzuca_miesiac_spoza_roku(miesiac):
+    with pytest.raises(ValueError, match="nie istnieje"):
+        mikrorachunek.okres_przelewu(2026, miesiac)
+
+
+def test_tytul_przelewu_to_symbol_okres_i_nip():
+    tytul = mikrorachunek.tytul_przelewu(
+        mikrorachunek.SYMBOL_ZALICZKA_PIT_LINIOWY, 2026, 10, "1111111111"
+    )
+
+    assert tytul == "PPL 26M10 / NIP 1111111111"

@@ -221,9 +221,11 @@ python -m eliczydlo bank eksportuj
     Regeneruje `dane/eksport/wyciagi-{rok}.csv` dla każdego roku obecnego
     w bazie, bez importu — do użycia po ręcznej korekcie dopasowania.
 
-python -m eliczydlo bank rozrachunki [--dzien YYYY-MM-DD] [--dni-platnosci 14]
+python -m eliczydlo bank rozrachunki [--dzien YYYY-MM-DD]
     Raport rozrachunków (`bank.rozrachunki.zbuduj_raport` +
     `sformatuj_tekstowo`) na wskazany dzień (domyślnie dziś).
-    `--dni-platnosci` jest parametrem, bo `faktura_sprzedazy` nie ma
-    dziś kolumny terminu płatności (patrz `rozrachunki.py`).
+    Termin płatności pochodzi z dokumentu faktury (FA(3)
+    `Platnosc/TerminPlatnosci/Termin`); faktury bez terminu w
+    dokumencie stoją na liście jako BEZ TERMINU, z powodem, bez
+    liczby dni po terminie (patrz `rozrachunki.py`).
 ```

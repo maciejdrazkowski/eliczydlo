@@ -497,6 +497,10 @@ def test_platnosci_spolki_to_cit_i_vat(spolka) -> None:
     # Termin zaliczki CIT: 20. dnia miesiąca NASTĘPUJĄCEGO po okresie
     # (art. 25 ust. 1a ustawy o CIT), przesunięty na dzień roboczy.
     assert platnosci.pozycje[0].termin == "2026-09-21"
+    # Tytuł przelewu: symbol `CIT` (w wykazie mikrorachunku `CIT-8` jest
+    # zeznaniem rocznym), okres w zapisie formularza i NIP spółki.
+    assert platnosci.pozycje[0].tytul_przelewu == f"CIT 26M08 / NIP {spolka.cfg.firma_nip}"
+    assert platnosci.pozycje[1].tytul_przelewu == f"JPK-V7M 26M08 / NIP {spolka.cfg.firma_nip}"
 
 
 def test_kwartalnik_nie_dostaje_zobowiazania_cit_za_sierpien(spolka) -> None:

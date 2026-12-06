@@ -72,6 +72,12 @@ class FakturaDoSprawdzenia:
     sprzedawca_nazwa: str
     brutto: Decimal
     data_wystawienia: str
+    #: Numer KSeF faktury albo None dla faktury spoza KSeF (np. import
+    #: usług). Tytuł przelewu z art. 108g ustawy o VAT składa się tylko
+    #: dla faktur z numerem; składanie jest w JEDNYM miejscu
+    #: (`bank.dopasowanie.tytul_przelewu_za_fakture_zakupu`), tu tylko
+    #: dane jadą do klientów.
+    nr_ksef: str | None = None
 
 
 def _znormalizuj(rachunek: str) -> str:
@@ -165,7 +171,7 @@ def faktury_wymagajace_sprawdzenia(
         wiersze = conn.execute(
             """
             SELECT f.id, f.numer_faktury, f.sprzedawca_nip, f.sprzedawca_nazwa,
-                   f.brutto, f.data_wystawienia
+                   f.brutto, f.data_wystawienia, f.nr_ksef
             FROM faktura_zakupu AS f
             WHERE CAST(f.brutto AS REAL) >= ?
               AND NOT EXISTS (
@@ -187,6 +193,7 @@ def faktury_wymagajace_sprawdzenia(
             sprzedawca_nazwa=w["sprzedawca_nazwa"] or "",
             brutto=Decimal(w["brutto"]),
             data_wystawienia=w["data_wystawienia"],
+            nr_ksef=w["nr_ksef"],
         )
         for w in wiersze
     ]

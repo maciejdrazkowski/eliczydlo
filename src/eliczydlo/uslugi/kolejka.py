@@ -111,6 +111,10 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "pozycje": "lista_obiektow",
         "potwierdzono_9a": "bool?",
         "tryb": "str?",
+        # Potwierdzenie stanu awarii albo niedostępności KSeF dla trybu
+        # offline od 1.01.2027 (art. 106nf, 106ng, 106nh ustawy o VAT);
+        # zapis o użyciu idzie do dziennika zdarzeń.
+        "wyjatek_awaria": "bool?",
         "termin": "data?",
         "gtu": "str?",
         "tp": "bool?",

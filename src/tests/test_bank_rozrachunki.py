@@ -1,10 +1,13 @@
 """Testy `bank.rozrachunki` — nieopłacone faktury z liczbą dni po
-terminie oraz wpłaty bez przypisanej faktury."""
+terminie oraz wpłaty bez przypisanej faktury. Termin płatności raport
+czyta z dokumentu faktury (XML FA(3)), więc testowe faktury dostają
+stub XML z (albo bez) elementu `Platnosc/TerminPlatnosci/Termin`."""
 
 from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
@@ -13,6 +16,12 @@ from eliczydlo.bank import model as bank_model
 from eliczydlo.bank import rozrachunki
 from eliczydlo.core import db
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _faktura_i_korekta
+
+_SZABLON_XML = (
+    '<?xml version="1.0" encoding="UTF-8"?>'
+    '<Faktura xmlns="http://crd.gov.pl/wzor/2025/06/25/13775/">'
+    '<Fa id="FA">{platnosc}</Fa></Faktura>'
+)
 
 
 @pytest.fixture
@@ -38,24 +47,106 @@ def _dodaj_pozycje(conn, **nadpisania) -> int:
     return raport.zaimportowane[0]
 
 
-def test_faktura_bez_wplaty_jest_nieoplacona_z_dniami_po_terminie(conn):
-    _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", data="2026-09-01", pozycje=(("23", "1000.00", "230.00"),))
+def _dopisz_xml(conn, katalog: Path, numer: str, termin: str | None) -> Path:
+    """Dopisuje fakturze z bazy plik XML z (albo bez) terminem płatności —
+    tyle, ile raport rozrachunków z tego pliku czyta."""
+    id_faktury, sciezka_baza = conn.execute(
+        "SELECT id, sciezka_xml FROM faktura_sprzedazy WHERE numer = ?", (numer,)
+    ).fetchone()
+    if sciezka_baza is not None:
+        raise AssertionError(f"{numer} ma już XML: {sciezka_baza}")
+    platnosc = (
+        "<Platnosc><TerminPlatnosci>"
+        f"<Termin>{termin}</Termin></TerminPlatnosci></Platnosc>"
+        if termin is not None
+        else ""
+    )
+    sciezka = katalog / f"{numer.replace('/', '_')}.xml"
+    sciezka.write_bytes(_SZABLON_XML.format(platnosc=platnosc).encode("utf-8"))
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET sciezka_xml = ? WHERE id = ?",
+        (str(sciezka), id_faktury),
+    )
+    conn.commit()
+    return sciezka
 
-    raport = rozrachunki.zbuduj_raport(conn, date(2026, 9, 30), dni_platnosci=14)
+
+def test_faktura_bez_wplaty_jest_nieoplacona_z_dniami_po_terminie(conn, tmp_path):
+    _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", data="2026-09-01", pozycje=(("23", "1000.00", "230.00"),))
+    # Termin z faktury (XML), nie z uniformowej liczby dni od wystawienia:
+    # 2026-09-15 przy dniu kontrolnym 2026-09-30 to 15 dni po terminie.
+    _dopisz_xml(conn, tmp_path, "FV/2026/1", "2026-09-15")
+
+    raport = rozrachunki.zbuduj_raport(conn, date(2026, 9, 30))
 
     assert len(raport.nieoplacone_faktury) == 1
     f = raport.nieoplacone_faktury[0]
     assert f.numer == "FV/2026/1"
     assert f.termin_platnosci == date(2026, 9, 15)
-    assert f.dni_po_terminie == 15  # 30 wrzesnia - 15 wrzesnia
+    assert f.dni_po_terminie == 15
+    assert f.powod_bez_terminu is None
 
 
-def test_faktura_przed_terminem_ma_ujemna_liczbe_dni(conn):
+def test_faktura_przed_terminem_ma_ujemna_liczbe_dni(conn, tmp_path):
     _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", data="2026-09-25", pozycje=(("23", "1000.00", "230.00"),))
+    _dopisz_xml(conn, tmp_path, "FV/2026/1", "2026-10-08")
 
-    raport = rozrachunki.zbuduj_raport(conn, date(2026, 9, 30), dni_platnosci=14)
+    raport = rozrachunki.zbuduj_raport(conn, date(2026, 9, 30))
     f = raport.nieoplacone_faktury[0]
-    assert f.dni_po_terminie < 0
+    assert f.dni_po_terminie == -8
+
+
+def test_faktura_bez_terminu_w_xml_nie_dostaje_dni_i_nie_ma_domyslnych_14(conn, tmp_path):
+    """Faktura bez elementu TerminPlatnosci zostaje BEZ TERMINU z powodem
+    i BEZ liczby dni: uniformowe 14 dni od wystawienia to zgadywanie
+    (reguła twarda 5), nie obliczenie."""
+    _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", data="2026-09-01", pozycje=(("23", "1000.00", "230.00"),))
+    _dopisz_xml(conn, tmp_path, "FV/2026/1", termin=None)
+
+    raport = rozrachunki.zbuduj_raport(conn, date(2026, 9, 30))
+    f = raport.nieoplacone_faktury[0]
+    assert f.termin_platnosci is None
+    assert f.dni_po_terminie is None
+    assert f.powod_bez_terminu == "faktura nie ma elementu TerminPlatnosci w XML"
+
+
+def test_faktura_bez_pliku_xml_ma_powod_bez_terminu(conn):
+    """Ścieżka XML zapisana w bazie, ale pliku nie ma na dysku: pozycja
+    zostaje na liście jako BEZ TERMINU z powodem, raport się nie wywala
+    i niczego nie zgaduje."""
+    _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", data="2026-09-01", pozycje=(("23", "1000.00", "230.00"),))
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET sciezka_xml = ? WHERE numer = ?",
+        ("/nie/ma/takiego/FV_2026_1.xml", "FV/2026/1"),
+    )
+    conn.commit()
+
+    raport = rozrachunki.zbuduj_raport(conn, date(2026, 9, 30))
+    f = raport.nieoplacone_faktury[0]
+    assert f.termin_platnosci is None
+    assert f.dni_po_terminie is None
+    assert "nie istnieje" in f.powod_bez_terminu
+
+
+def test_faktura_bez_sciezki_xml_ma_powod_bez_terminu(conn):
+    _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", data="2026-09-01", pozycje=(("23", "1000.00", "230.00"),))
+
+    raport = rozrachunki.zbuduj_raport(conn, date(2026, 9, 30))
+    f = raport.nieoplacone_faktury[0]
+    assert f.termin_platnosci is None
+    assert "nie ma zapisanego XML" in f.powod_bez_terminu
+
+
+def test_sformatuj_tekstowo_pisze_bez_terminu_z_powodem(conn, tmp_path):
+    _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", data="2026-09-01", pozycje=(("23", "1000.00", "230.00"),))
+    _dopisz_xml(conn, tmp_path, "FV/2026/1", termin=None)
+
+    tekst = rozrachunki.sformatuj_tekstowo(
+        rozrachunki.zbuduj_raport(conn, date(2026, 9, 30))
+    )
+    assert "BEZ TERMINU" in tekst
+    assert "TerminPlatnosci" in tekst
+    assert "termin za" not in tekst.split("Nieopłacone")[1].split("Wpłaty")[0]
 
 
 def test_faktura_oplacona_znika_z_listy_po_dopasowaniu(conn):
@@ -96,23 +187,27 @@ def test_wplata_dopasowana_znika_z_listy_wplat_bez_faktury(conn):
     assert raport.wplaty_bez_faktury == ()
 
 
-def test_sformatuj_tekstowo_zawiera_kluczowe_dane(conn):
+def test_sformatuj_tekstowo_zawiera_kluczowe_dane(conn, tmp_path):
     _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", data="2026-09-01", pozycje=(("23", "1000.00", "230.00"),))
+    _dopisz_xml(conn, tmp_path, "FV/2026/1", "2026-09-15")
     _dodaj_pozycje(conn, kwota=Decimal("500.00"), opis="wplata bez tytulu")
 
     raport = rozrachunki.zbuduj_raport(conn, date(2026, 9, 30))
     tekst = rozrachunki.sformatuj_tekstowo(raport)
     assert "FV/2026/1" in tekst
+    assert "termin 2026-09-15" in tekst
     assert "500.00" in tekst
     assert "2026-09-30" in tekst
 
 
-def test_korekta_jest_osobna_pozycja_rozrachunkow(conn):
-    """Faktura i jej korekta to dwie pozycje, każda z terminem
-    `data_wystawienia + dni_platnosci`."""
+def test_korekta_jest_osobna_pozycja_rozrachunkow(conn, tmp_path):
+    """Faktura i jej korekta to dwie pozycje, każda z własnym terminem
+    zapisanym w jej XML."""
     _faktura_i_korekta(conn)
+    _dopisz_xml(conn, tmp_path, "FV/2026/2", "2026-10-17")
+    _dopisz_xml(conn, tmp_path, "FK/2026/1", "2026-11-02")
 
-    raport = rozrachunki.zbuduj_raport(conn, date(2026, 10, 20), dni_platnosci=14)
+    raport = rozrachunki.zbuduj_raport(conn, date(2026, 10, 20))
 
     assert [(f.numer, f.brutto, f.termin_platnosci) for f in raport.nieoplacone_faktury] == [
         ("FV/2026/2", Decimal("738.00"), date(2026, 10, 17)),
@@ -120,12 +215,14 @@ def test_korekta_jest_osobna_pozycja_rozrachunkow(conn):
     ]
 
 
-def test_wplata_za_korekte_numerem_fk_zdejmuje_tylko_korekte(conn):
+def test_wplata_za_korekte_numerem_fk_zdejmuje_tylko_korekte(conn, tmp_path):
     _faktura_i_korekta(conn)
+    _dopisz_xml(conn, tmp_path, "FV/2026/2", "2026-10-17")
+    _dopisz_xml(conn, tmp_path, "FK/2026/1", "2026-11-02")
     _dodaj_pozycje(conn, kwota=Decimal("369.00"), opis="Doplata FK/2026/1", data_waluty="2026-10-20")
     raport_dop = dop.dopasuj_wszystkie(conn)
     assert len(raport_dop.dopasowane_automatycznie) == 1
 
-    raport = rozrachunki.zbuduj_raport(conn, date(2026, 10, 20), dni_platnosci=14)
+    raport = rozrachunki.zbuduj_raport(conn, date(2026, 10, 20))
     assert [f.numer for f in raport.nieoplacone_faktury] == ["FV/2026/2"]
     assert raport.wplaty_bez_faktury == ()
