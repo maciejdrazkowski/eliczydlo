@@ -97,7 +97,7 @@ ROZBIEŻNOŚCI SCHEMY Z MODELEM KSIĘGI (ustalone czytaniem wprost
    źródeł zależnie od tego, czy wiersz ma kontrahenta (kol.5 = NIP):
 
    - wiersz Z kontrahentem: adres z `kontrahenci.cache` (moduł
-     `kontrahenci`, zasilany z białej listy / docelowo GUS BIR1 przez
+     `kontrahenci`, zasilany z białej listy VAT przez
      CLI `kontrahenci sprawdz {nip}`) — nowa zależność `jpk ->
      kontrahenci`, WYŁĄCZNIE do odczytu (`_ustal_adres` niżej woła
      tylko `kontrahenci.cache.pobierz`). Brak wpisu w cache dla danego

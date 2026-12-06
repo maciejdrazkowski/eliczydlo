@@ -56,12 +56,11 @@ class BrakRegulyError(RuntimeError):
 #: odnosi się KWOTA limitu, nie zakres jej UŻYCIA. Nazwa klucza to za
 #: mało, żeby o zakresie wyrokować — trzeba sprawdzić realnych wołających.
 #:
-#: `ROCZNY` dostała na razie wyłącznie danina solidarnościowa: to
+#: `ROCZNY` obejmuje wyłącznie daninę solidarnościową: to
 #: rozliczenie z art. 30h liczone od PODSTAWY ROCZNEJ
 #: (`podatki/danina_solidarnosciowa.py`), do którego żaden miesięczny
 #: moduł (`obliczenia.py`, `deklaracja.py`, `uslugi/rozliczenie.py`) się
-#: nie odwołuje — sprawdzone grepem po całym drzewie `eliczydlo/`, nie
-#: założone z nazwy.
+#: nie odwołuje.
 # `CIT` — reguła toru podatku dochodowego od osób prawnych (
 # i macierzy). Trzeci zakres, a nie `MIESIECZNY`, i to
 #: jest rozstrzygnięcie, nie porządkowanie: `wersja_regul` odpowiada

@@ -118,7 +118,7 @@ dopisać filtr), **znika bez śladu**. Router rozwiązuje oba naraz:
   cicho nadpisuje poprzedniego właściciela. Dwa ekrany przez pomyłkę dzielące jedną stałą `_POL_*`
   wywalają się głośno, zanim ktokolwiek zobaczy podwójne okno w produkcji.
 
-**Kiedy trzeba wyrejestrować:** ekran/dialog o życiu krótszym niż aplikacja (na razie wyłącznie
+**Kiedy trzeba wyrejestrować:** ekran/dialog o życiu krótszym niż aplikacja (wyłącznie
 `KreatorFakturyDialog`, otwierany i zamykany wielokrotnie w tej samej sesji z tymi samymi trzema
 stałymi `_POL_*`) MUSI wywołać `router.wyrejestruj(id_polecenia)` przy zamknięciu (`self.finished`
 w przypadku kreatora) — inaczej ponowne otwarcie rzuci `ValueError` przy próbie ponownej

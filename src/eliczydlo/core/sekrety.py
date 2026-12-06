@@ -3,7 +3,6 @@
 Jedyny punkt dostępu do katalogu sekretów z `config.toml [sekrety].katalog`
 (`C:\\Users\\uzytkownik\\.eliczydlo\\`, nigdy w repo). Moduł obsługuje
 parę cert+klucz KSeF z pliku `.p12` oraz `secrets.toml` obok niego.
-Tokeny GUS/CEIDG dochodzą razem z modułami, które ich potrzebują.
 
 Materiał leży w katalogu PODMIOTU (`{[sekrety].katalog}/{NIP}/`), nie
 wprost w katalogu wspólnym: certyfikat KSeF jest wydawany na NIP, a nazwy
