@@ -124,6 +124,11 @@ base_url = "https://api-test.ksef.mf.gov.pl/api/v2"
 # NIEPRZETESTOWANY — produkcja jest zablokowana do czasu certyfikatu KSeF.
 base_url = "https://api.ksef.mf.gov.pl/api/v2"
 
+[ksef.srodowiska.demo]
+# Host przedprodukcyjny wg CIRFMF/ksef-api/srodowiska.md — konfiguracja jak
+# produkcyjna, dane osobne. Cel wniosków o certyfikaty (`ksef certyfikat-wniosek`).
+base_url = "https://api-demo.ksef.mf.gov.pl/api/v2"
+
 [backup]
 # Backup, trzy zasady nienegocjowalne:
 # 1. Żywy plik dane/eliczydlo.db NIGDY nie jest synchronizowany bezpośrednio przez klienta chmury.

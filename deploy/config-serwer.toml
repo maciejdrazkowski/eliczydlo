@@ -102,6 +102,11 @@ base_url = "https://api-test.ksef.mf.gov.pl/api/v2"
 [ksef.srodowiska.prod]
 base_url = "https://api.ksef.mf.gov.pl/api/v2"
 
+[ksef.srodowiska.demo]
+# Host przedprodukcyjny wg CIRFMF/ksef-api/srodowiska.md — konfiguracja jak
+# produkcyjna, dane osobne. Cel wniosków o certyfikaty (`ksef certyfikat-wniosek`).
+base_url = "https://api-demo.ksef.mf.gov.pl/api/v2"
+
 [mail]
 # Serwer poczty wychodzącej dla wysyłki faktury e-mailem (`faktury email`). Wysyłka działa
 # WYŁĄCZNIE na polecenie. Hasło konta nie leży w configu: na serwerze zaszyfruj je jako

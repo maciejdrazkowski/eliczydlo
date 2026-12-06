@@ -49,6 +49,10 @@ BEZPIECZNE_WYWOLANIA: frozenset[tuple[str, str]] = frozenset(
         ("GET", "/sessions/{referenceNumber}/upo/{upoReferenceNumber}"),
         ("POST", "/invoices/query/metadata"),
         ("GET", "/invoices/ksef/{ksefNumber}"),
+        ("GET", "/certificates/limits"),
+        ("GET", "/certificates/enrollments/data"),
+        ("GET", "/certificates/enrollments/{referenceNumber}"),
+        ("POST", "/certificates/retrieve"),
     }
 )
 

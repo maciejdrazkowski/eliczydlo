@@ -40,7 +40,14 @@ from pathlib import Path
 from cryptography.hazmat.primitives.asymmetric.dsa import DSAPrivateKey
 from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePrivateKey
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
-from cryptography.hazmat.primitives.serialization import Encoding, pkcs12
+from cryptography.hazmat.primitives.serialization import (
+    Encoding,
+    NoEncryption,
+    PrivateFormat,
+    load_pem_private_key,
+    pkcs12,
+)
+from cryptography.x509 import load_der_x509_certificate
 
 from eliczydlo.bledy import KonfiguracjaError, SekretyError
 from eliczydlo.core import dpapi
@@ -506,3 +513,81 @@ def wczytaj_klucz_gus(cfg: Konfiguracja) -> str | None:
         return None
     klucz = plik.read_text(encoding="utf-8").strip()
     return klucz or None
+
+
+def _ustaw_prawa_wlasciciela(plik: Path) -> None:
+    """0600 na pliku z kluczem prywatnym. Na POSIX to jedyna bariera poza
+    uprawnieniami katalogu; na Windows wywołanie bywa nieobsługiwane —
+    tam o dostęp decyduje ACL katalogu z `[sekrety] katalog`, więc ciche
+    przejście obok jest uczciwe."""
+    try:
+        plik.chmod(0o600)
+    except OSError:
+        pass
+
+
+def zapisz_klucz_pem(sciezka: Path, klucz: KluczPodpisu) -> None:
+    """Klucz prywatny oczekujący na wystawienie wniosku certyfikacyjnego
+    (`ksef.certyfikaty`), do katalogu sekretów, bez hasła — tak jak `.p12`
+    bez wpisu `haslo_p12_*`: plik i katalog są barierą, nie hasło w
+    `secrets.toml`. Wołający zapisuje go PRZED wyjściem do sieci, żeby
+    złożony wniosek nie stracił klucza przy awarii."""
+    sciezka.parent.mkdir(parents=True, exist_ok=True)
+    sciezka.write_bytes(klucz.private_bytes(
+        Encoding.PEM,
+        PrivateFormat.PKCS8,
+        NoEncryption(),
+    ))
+    _ustaw_prawa_wlasciciela(sciezka)
+
+
+def wczytaj_klucz_pem(sciezka: Path) -> KluczPodpisu:
+    """Droga powrotna `zapisz_klucz_pem` — kontynuacja wniosku po przerwaniu."""
+    try:
+        klucz = load_pem_private_key(sciezka.read_bytes(), password=None)
+    except Exception as exc:
+        raise SekretyError(
+            f"Nie udało się odczytać klucza z {sciezka}: {exc}", kod="sekrety.klucz_pem_nieczytelny"
+        ) from exc
+    if not isinstance(klucz, (RSAPrivateKey, DSAPrivateKey, EllipticCurvePrivateKey)):
+        raise SekretyError(
+            f"{sciezka} zawiera klucz typu {type(klucz).__name__}, którym nie da się "
+            "podpisać XAdES.", kod="sekrety.klucz_pem_zly_typ"
+        )
+    return klucz
+
+
+def zapisz_p12_ksef(
+    cfg: Konfiguracja, nazwa: str, *, cert_der: bytes, klucz: KluczPodpisu
+) -> tuple[str, ...]:
+    """Zapis pary certyfikat+klucz jako `nazwa` (np. `ksef-demo.p12`) w
+    katalogu sekretów — droga, którą wniosek certyfikacyjny z
+    `ksef.certyfikaty` dostarcza plik wymagany przez `ksef.auth`.
+
+    Bez hasła (pozycja `haslo_p12_*` w `secrets.toml` jest opcjonalna i
+    czytnik przyjmuje plik bez szyfrowania): barierą jest katalog sekretów
+    poza repozytorium i prawa 0600, a hasło trzymane obok pliku nie
+    podnosi tej bariery.
+
+    Plik .p12 jest materiałem PROGRAMU, więc program go zapisuje — w
+    odróżnieniu od `secrets.toml`, który bywa edytowany ręcznie i zawiera
+    sekrety niezwiązane z programem (patrz `zaszyfruj_haslo_p12`)."""
+    if zrodlo_sekretow(cfg) == ZRODLO_SYSTEMD:
+        raise SekretyError(
+            f'[sekrety] zrodlo = "{ZRODLO_SYSTEMD}": program nie zapisuje do '
+            "$CREDENTIALS_DIRECTORY — ten katalog uzupełnia systemd przy starcie "
+            "jednostki. Zapisz certyfikat tam, gdzie powstaje (laptop), i zainstaluj "
+            f"go na serwerze: printf '%s' PLIK | systemd-creds encrypt --with-key=host "
+            f"--name={nazwa_poswiadczenia(cfg, nazwa)} - "
+            f"/etc/eliczydlo/creds/{nazwa_poswiadczenia(cfg, nazwa)}.cred", kod="sekrety.zapis_p12_systemd"
+        )
+    cert = load_der_x509_certificate(cert_der)
+    plik = sciezka_sekretu(cfg, nazwa)
+    plik.parent.mkdir(parents=True, exist_ok=True)
+    plik.write_bytes(
+        pkcs12.serialize_key_and_certificates(
+            nazwa.encode("utf-8"), klucz, cert, None, NoEncryption()
+        )
+    )
+    _ustaw_prawa_wlasciciela(plik)
+    return ()
