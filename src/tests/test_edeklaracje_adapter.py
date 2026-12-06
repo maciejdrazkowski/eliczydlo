@@ -15,7 +15,7 @@ import httpx
 import pytest
 from lxml import etree
 
-from eliczydlo.bledy import KonfiguracjaError
+from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.edeklaracje import bramka
 from eliczydlo.klienci import polecenia
@@ -95,7 +95,7 @@ def test_brak_kwoty_to_odmowa_przed_dziennikiem_i_siecia(tmp_path, conn, plik_xm
     def straznik(_r: httpx.Request) -> httpx.Response:
         raise AssertionError("bez kwoty nie wolno łączyć się z bramką")
 
-    with pytest.raises(uslugi_edeklaracje.DaneAutoryzujaceError):
+    with pytest.raises(NieprawidloweDaneError):
         polecenia.wyslij_zeznanie_testowo_edeklaracje(
             _cfg(tmp_path),
             conn,

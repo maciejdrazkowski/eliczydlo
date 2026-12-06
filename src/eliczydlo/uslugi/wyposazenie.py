@@ -12,16 +12,17 @@ from __future__ import annotations
 
 import sqlite3
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import dziennik
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.wyposazenie import model
-from eliczydlo.wyposazenie.model import Wyposazenie, WyposazenieError
+from eliczydlo.wyposazenie.model import Wyposazenie
 
 __all__ = [
     "Wyposazenie",
-    "WyposazenieError",
+    "NieprawidloweDaneError",
     "dodaj",
     "lista",
 ]
@@ -42,7 +43,7 @@ def dodaj(
     liczbą porządkową.
 
     Brak któregokolwiek z pięciu pól obowiązkowych to
-    `WyposazenieError` z nazwą pola i flagą, którą je podać — PRZED
+    `wyposazenie.zle_dane` z nazwą pola i flagą, którą je podać — PRZED
     jakimkolwiek zapisem, więc po odmowie nie zostaje ani wiersz, ani
     wpis dziennika."""
     with operacja(conn, kontekst):

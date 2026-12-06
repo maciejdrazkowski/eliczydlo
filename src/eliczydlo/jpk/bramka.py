@@ -46,7 +46,7 @@ from typing import Literal
 
 import httpx
 
-from eliczydlo.bledy import KonfiguracjaError
+from eliczydlo.bledy import KonfiguracjaError, VatJpkError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.jpk import metadane, szyfrowanie
 
@@ -79,19 +79,6 @@ _KOD_PRZYJETO = 200
 _KOD_NIEZNANY_NUMER = 300
 
 
-class BramkaJPKError(RuntimeError):
-    """Bramka e-Dokumenty MF odpowiedziała odmownie i ta odmowa jest
-    ostateczna: odrzucone metadane wysyłki (sesja nie powstała), odrzucona
-    część na Azure Blob albo negatywny wynik przetworzenia dokumentu
-    (Status 300/4xx). W dwóch pierwszych przypadkach deklaracja na pewno
-    nie dotarła (nie ma sesji albo magazyn nie przyjął części); w trzecim
-    urząd zakończył przetwarzanie negatywnie i podał powód.
-
-    Inna sytuacja to przerwane połączenie albo wyczerpany budżet
-    pollingu — tam wynik jest NIEZNANY: wyjątkiem jest błąd transportu
-    albo ``TimeoutError``, nie ta klasa."""
-
-
 @dataclass(frozen=True)
 class InstrukcjaUploadu:
     """Jedna część do wysłania na magazyn Azure (Put Blob)."""
@@ -101,8 +88,6 @@ class InstrukcjaUploadu:
     url: str
     metoda: str
     nagłówki: dict[str, str]
-
-
 @dataclass(frozen=True)
 class WynikWysylkiJPK:
     numer_referencyjny: str
@@ -281,10 +266,11 @@ def _wyslij_czesci(
     kontraktu i odmowę, bo wysłanie części pod zły adres pozostawiałoby
     sesję, której bramka nie skompletuje."""
     if len(instrukcje) != 1:
-        raise BramkaJPKError(
+        raise VatJpkError(
             f"Bramka zwróciła {len(instrukcje)} adresów uploadu, a metadane "
             "deklarują 1 część — rozjazd między InitUpload a odpowiedzią "
-            "bramki."
+            "bramki.",
+            kod="jpk.bramka",
         )
     instrukcja = instrukcje[0]
     odpowiedz = http.request(
@@ -360,7 +346,8 @@ def _czekaj_na_status(
 ) -> tuple[int, str, str, str | None]:
     """Krok 4: polling do wyniku ostatecznego albo wyczerpania budżetu.
 
-    Odmowa urzędu (kod 300 albo 4xx) to `BramkaJPKError` z opisem i
+    Odmowa urzędu (kod 300 albo 4xx) to `VatJpkError` (kod `jpk.bramka`)
+    z opisem i
     szczegółami urzędu. Wyczerpany budżet to `TimeoutError`: wynik
     pozostaje NIEZNANY (deklaracja może być wciąż przetwarzana albo
     przyjęta), więc próba po stronie programu zostaje nierozstrzygnięta
@@ -373,10 +360,11 @@ def _czekaj_na_status(
             if kod == _KOD_PRZYJETO:
                 return wynik
             if kod >= _KOD_NIEZNANY_NUMER or kod >= 400:
-                raise BramkaJPKError(
+                raise VatJpkError(
                     f"Bramka e-Dokumenty zakończyła przetwarzanie "
                     f"deklaracji odmownie (Status {kod}: {opis})."
-                    + (f" Szczegóły urzędu: {details}" if details else "")
+                    + (f" Szczegóły urzędu: {details}" if details else ""),
+                    kod="jpk.bramka",
                 )
             widziano_w_toku = True
         if próba < proby - 1 and odstep_s > 0:
@@ -405,7 +393,7 @@ def _upo_bajty(upo: str) -> bytes:
     return base64.b64decode(czyste.encode("ascii"))
 
 
-def _blad_odpowiedzi(odpowiedz: httpx.Response, krok: str) -> BramkaJPKError:
+def _blad_odpowiedzi(odpowiedz: httpx.Response, krok: str) -> VatJpkError:
     """Odmowa z odpowiedzi HTTP: JSON bramki (Code/Message/RequestId)
     albo surowe ciało (Azure Blob zwraca XML błędu)."""
     try:
@@ -415,22 +403,25 @@ def _blad_odpowiedzi(odpowiedz: httpx.Response, krok: str) -> BramkaJPKError:
     if isinstance(dane, dict):
         komunikat = dane.get("Message") or dane.get("Description") or ""
         zlecenie = dane.get("RequestId", "")
-        return BramkaJPKError(
+        return VatJpkError(
             f"{krok}: bramka e-Dokumenty odpowiedziała HTTP "
             f"{odpowiedz.status_code} (Code={dane.get('Code')}): {komunikat}"
-            + (f", RequestId={zlecenie}" if zlecenie else "")
+            + (f", RequestId={zlecenie}" if zlecenie else ""),
+            kod="jpk.bramka",
         )
     treść = odpowiedz.text.strip().replace("\n", " ")[:200]
-    return BramkaJPKError(
-        f"{krok}: serwer odpowiedział HTTP {odpowiedz.status_code}: {treść}"
+    return VatJpkError(
+        f"{krok}: serwer odpowiedział HTTP {odpowiedz.status_code}: {treść}",
+        kod="jpk.bramka",
     )
 
 
 def _nieoczekiwana_odpowiedz(
     krok: str, pole: str, odpowiedz: httpx.Response
-) -> BramkaJPKError:
-    return BramkaJPKError(
+) -> VatJpkError:
+    return VatJpkError(
         f"{krok}: bramka e-Dokumenty nie zwróciła pola {pole} (HTTP "
         f"{odpowiedz.status_code}) — odpowiedź nie pasuje do kontraktu "
-        "usługi."
+        "usługi.",
+        kod="jpk.bramka",
     )

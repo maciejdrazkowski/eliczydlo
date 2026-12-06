@@ -9,6 +9,7 @@ nie doszło.
 
 from __future__ import annotations
 
+from eliczydlo.bledy import NieprawidloweDaneError
 import sqlite3
 
 import pytest
@@ -52,7 +53,7 @@ def test_odmowa_nie_zostawia_ani_wpisu_ani_sladu(conn: sqlite3.Connection) -> No
 
     Gdyby wpis dziennika powstawał przed walidacją, rejestr byłby pusty,
     a dziennik twierdziłby, że złożenie odnotowano."""
-    with pytest.raises(uslugi_zlozenia.ZlozenieError):
+    with pytest.raises(NieprawidloweDaneError):
         uslugi_zlozenia.odnotuj(
             conn,
             kontekst=kontekst_testowy("test złożeń"),

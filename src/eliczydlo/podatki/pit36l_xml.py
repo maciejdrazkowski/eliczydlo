@@ -16,7 +16,7 @@ tekst objaśnień 1-0E identyczny z 2-0E). Cytaty niżej są z
 tych arkuszy. Przepisy: ustawa o PIT t.j. Dz.U. 2026 poz. 592 (ELI).
 
 Pozycje, których program nie obsługuje, i dlaczego zeznanie wtedy NIE
-powstaje (`ZeznanieNieobslugiwaneError`, nigdy cichy zerowy wpis):
+powstaje (`podatki.zeznanie_nieobslugiwane`, nigdy cichy zerowy wpis):
 
 * korekta remanentowa różna od zera — art. 24 ust. 2 ustawy każe dochód
   powiększyć albo pomniejszyć o różnicę remanentów, a kolumna d poz. 30
@@ -48,6 +48,7 @@ składki społeczne w kosztach (PIT/B P_38).
 
 from __future__ import annotations
 
+from eliczydlo.bledy import PodatkiError
 import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -84,14 +85,6 @@ _POZ_ZALICZEK: dict[int, tuple[str, str]] = {
     11: ("P_113", "P_134"),
     12: ("P_114", "P_135"),
 }
-
-
-class ZeznanieNieobslugiwaneError(RuntimeError):
-    """Dane roku wymagają pozycji zeznania, których program nie wypełnia."""
-
-
-class ZeznanieNiezgodneZSchematemError(RuntimeError):
-    """Zbudowany XML nie przeszedł walidacji XSD — plik nie powstaje."""
 
 
 @dataclass(frozen=True)
@@ -187,16 +180,16 @@ def zbycie_skladnika_w_roku(conn: sqlite3.Connection, rok: int) -> bool:
 def _calkowita(kwota: Decimal, co: str, *, nalezna: bool = False) -> Decimal:
     if kwota != kwota.quantize(_ZLOTY):
         if nalezna:
-            raise ZeznanieNieobslugiwaneError(
+            raise PodatkiError(
                 f"{co} = {kwota} zł ma grosze, a ta pozycja zeznania jest w pełnych "
                 "złotych — zaliczka należna pochodzi z silnika zaliczek (art. 44 "
                 "ust. 3f ustawy o PIT), więc to wskazuje na błąd w danych zaliczek. "
-                "Sprawdź `podatki zaliczka`, złóż zeznanie ręcznie."
+                "Sprawdź `podatki zaliczka`, złóż zeznanie ręcznie.", kod="podatki.zeznanie_nieobslugiwane"
             )
-        raise ZeznanieNieobslugiwaneError(
+        raise PodatkiError(
             f"{co} = {kwota} zł ma grosze, a ta pozycja zeznania jest w pełnych "
             "złotych — program nie zaokrągla wpłaty za Ciebie. Sprawdź wpis w "
-            "ewidencji wpłat (`podatki wplata lista`) albo złóż zeznanie ręcznie."
+            "ewidencji wpłat (`podatki wplata lista`) albo złóż zeznanie ręcznie.", kod="podatki.zeznanie_nieobslugiwane"
         )
     return kwota.quantize(_ZLOTY)
 
@@ -210,18 +203,18 @@ def pozycje(
     """Pozycje zeznania i PIT/B z danych rocznych. Odmawia (patrz
     docstring modułu) zamiast wypełniać pozycje, których nie zna."""
     if dane.korekta_remanentowa != _ZERO:
-        raise ZeznanieNieobslugiwaneError(
+        raise PodatkiError(
             f"Rok {dane.rok} ma korektę remanentową {dane.korekta_remanentowa:+} zł "
             "(art. 24 ust. 2 ustawy o PIT). Objaśnienia wzoru PIT-36L(21) nie mówią, "
             "czy różnicę remanentów wpisuje się w kolumnie kosztów (poz. 29), skoro "
             "dochód (poz. 30) to „b – c” — program tego nie rozstrzyga. Złóż "
-            "zeznanie ręcznie z wydruku `podatki pit36l --rok`."
+            "zeznanie ręcznie z wydruku `podatki pit36l --rok`.", kod="podatki.zeznanie_nieobslugiwane"
         )
     if dane.dochod_roczny < _ZERO:
-        raise ZeznanieNieobslugiwaneError(
+        raise PodatkiError(
             f"Rok {dane.rok} kończy się stratą {-dane.dochod_roczny} zł. Strata "
             "(poz. 31) i jej rozliczanie w kolejnych latach są poza zakresem "
-            "generatora — złóż zeznanie ręcznie."
+            "generatora — złóż zeznanie ręcznie.", kod="podatki.zeznanie_nieobslugiwane"
         )
     if dane.przychod_roczny - dane.koszty_roczne != dane.dochod_roczny:
         raise AssertionError("dochód roczny bez korekty remanentowej ≠ przychód − koszty")
@@ -229,20 +222,20 @@ def pozycje(
     suma_naleznych = sum((z.nalezna for z in zaliczki), _ZERO)
     suma_zaplaconych = sum((z.zaplacona for z in zaliczki), _ZERO)
     if suma_naleznych != dane.zaliczki_nalezne_rocznie:
-        raise ZeznanieNieobslugiwaneError(
+        raise PodatkiError(
             f"Suma miesięcznych zaliczek należnych ({suma_naleznych} zł) różni się "
             f"od zaliczki narastającej za grudzień ({dane.zaliczki_nalezne_rocznie} "
             "zł) — zwykle przez miesiąc ze stratą. Poz. 32 („Należna zaliczka”) i "
             "poz. 115 („Razem należna zaliczka”) musiałyby się wtedy różnić, a "
-            "objaśnienia wzoru tego nie rozstrzygają. Złóż zeznanie ręcznie."
+            "objaśnienia wzoru tego nie rozstrzygają. Złóż zeznanie ręcznie.", kod="podatki.zeznanie_nieobslugiwane"
         )
     if suma_zaplaconych != dane.zaliczki_zaplacone_rocznie:
-        raise ZeznanieNieobslugiwaneError(
+        raise PodatkiError(
             f"Wpłaty zaliczek za miesiące od pierwszego miesiąca księgi "
             f"({suma_zaplaconych} zł) różnią się od wpłat za cały rok "
             f"{dane.rok} ({dane.zaliczki_zaplacone_rocznie} zł) — w ewidencji są "
             "wpłaty za okresy sprzed pierwszego wpisu KPiR. Popraw okres wpłaty "
-            "(`podatki wplata lista`) albo złóż zeznanie ręcznie."
+            "(`podatki wplata lista`) albo złóż zeznanie ręcznie.", kod="podatki.zeznanie_nieobslugiwane"
         )
 
     przychod = dane.przychod_roczny
@@ -439,8 +432,8 @@ def buduj_xml(
     tresc = b'<?xml version="1.0" encoding="UTF-8"?>\n' + xml
     wynik = WalidatorXSD(katalog_xsd / wzor.plik_xsd).waliduj(tresc)
     if not wynik.ok:
-        raise ZeznanieNiezgodneZSchematemError(
+        raise PodatkiError(
             f"XML zeznania PIT-36L za {wzor.rok} nie przechodzi schematu "
-            f"{wzor.plik_xsd} — plik nie powstał:\n  " + "\n  ".join(wynik.bledy[:10])
+            f"{wzor.plik_xsd} — plik nie powstał:\n  " + "\n  ".join(wynik.bledy[:10]), kod="podatki.zeznanie_niezgodne_z_schematem"
         )
     return tresc

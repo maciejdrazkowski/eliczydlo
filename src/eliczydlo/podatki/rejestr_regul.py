@@ -30,16 +30,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from eliczydlo.bledy import PodatkiError
 from hashlib import sha256
-
-
-class BrakRegulyError(RuntimeError):
-    """Dla tego dnia nie ma zakodowanej reguły o takim kluczu.
-
-    To NIE jest awaria techniczna: znaczy dokładnie tyle, że przepisów na
-    ten okres jeszcze nikt nie wprowadził do programu. Wyliczenie na
-    takim dniu byłoby liczeniem stawką, o której nie wiadomo, czy
-    obowiązuje — więc program odmawia zamiast zgadywać."""
 
 
 #: Do czego reguła jest w ogóle brana pod uwagę. `wersja_regul`
@@ -118,7 +110,7 @@ class Regula:
 
 
 #: Klucze reguł. Stałe, nie napisy w wywołaniach — literówka w kluczu ma
-#: się kończyć błędem importu, a nie cichym `BrakRegulyError` w dniu
+#: się kończyć błędem importu, a nie cichym `podatki.brak_reguly` w dniu
 #: liczenia zaliczki.
 PIT_LINIOWY_STAWKA = "pit_liniowy_stawka"
 SKLADKA_ZDROWOTNA_STAWKA = "skladka_zdrowotna_stawka"
@@ -647,16 +639,16 @@ def obowiazujaca(klucz: str, na_dzien: date) -> Regula:
     if not pasujace:
         znane = sorted({r.klucz for r in REGULY})
         if klucz not in znane:
-            raise BrakRegulyError(
+            raise PodatkiError(
                 f"Nie ma reguły o kluczu {klucz!r}. Znane klucze: "
-                f"{', '.join(znane)}."
+                f"{', '.join(znane)}.", kod="podatki.brak_reguly"
             )
-        raise BrakRegulyError(
+        raise PodatkiError(
             f"Reguła {klucz!r} nie ma zakodowanej wartości na dzień "
             f"{na_dzien.isoformat()}. Przepisy na ten okres nie zostały "
             "jeszcze wprowadzone do programu — wyliczenie byłoby liczeniem "
             f"stawką, o której nie wiadomo, czy obowiązuje. Skąd wziąć "
-            f"wartość: {gdzie_szukac(klucz)}."
+            f"wartość: {gdzie_szukac(klucz)}.", kod="podatki.brak_reguly"
         )
     return max(pasujace, key=lambda r: r.obowiazuje_od)
 
@@ -675,7 +667,7 @@ STAWKA_PROGU_ODSETEK_ZUS = Decimal("0.01")
 
 def prog_odsetek_zus(na_dzien: date) -> Decimal:
     """Próg odsetek za zwłokę w ZUS na dany dzień: 1% minimalnego
-    wynagrodzenia z rejestru. Odmawia (`BrakRegulyError`), gdy minimalnego
+    wynagrodzenia z rejestru. Odmawia (`podatki.brak_reguly`), gdy minimalnego
     wynagrodzenia na ten rok program jeszcze nie zna."""
     return wartosc(MINIMALNE_WYNAGRODZENIE, na_dzien) * STAWKA_PROGU_ODSETEK_ZUS
 
@@ -689,7 +681,7 @@ def obowiazujace(na_dzien: date) -> tuple[Regula, ...]:
     i niczym tego nie sygnalizuje. Wolno tak, bo to jest
     funkcja WIDOKU (wypisanie listy, skrót zestawu) — nigdy nie stoi na
     ścieżce liczenia kwoty. Kwotę pobiera się przez `wartosc`, które
-    na braku podnosi `BrakRegulyError` zamiast zwrócić cokolwiek.
+    na braku podnosi `podatki.brak_reguly` zamiast zwrócić cokolwiek.
 
     „Tylko widok" broniło się jednak gorzej, niż tu napisano, i warto
     wiedzieć czym: `wersja_regul` też jest widokiem, ale jej wynik szedł
@@ -707,7 +699,7 @@ def obowiazujace(na_dzien: date) -> tuple[Regula, ...]:
     for klucz in klucze:
         try:
             wynik.append(obowiazujaca(klucz, na_dzien))
-        except BrakRegulyError:
+        except PodatkiError:
             continue
     return tuple(wynik)
 
@@ -801,7 +793,7 @@ def inwentarz(na_dzien: date) -> tuple[StanKlucza, ...]:
         wszystkie = [r for r in REGULY if r.klucz == klucz]
         try:
             biezaca: Regula | None = obowiazujaca(klucz, na_dzien)
-        except BrakRegulyError:
+        except PodatkiError:
             biezaca = None
         wynik.append(
             StanKlucza(

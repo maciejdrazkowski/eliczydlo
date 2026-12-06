@@ -12,6 +12,7 @@ dowodzi tego wprost: PO zaplanowaniu zmiany w tabeli są DWA wiersze
 
 from __future__ import annotations
 
+from eliczydlo.bledy import PodatkiError
 import pytest
 
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
@@ -158,7 +159,7 @@ def test_adapter_zapisz_profil_podatkowy_nakladajacego_sie_przechodzi_przez_wrap
     conn = db.polacz(sciezka_bazy)
     _zapisz_profil_wprost(conn, obowiazuje_od=date(2026, 1, 1))
 
-    with pytest.raises(podatki_profil.NakladanieOkresowProfiluError):
+    with pytest.raises(PodatkiError):
         polecenia.zapisz_profil_podatkowy(
             cfg,
             conn,

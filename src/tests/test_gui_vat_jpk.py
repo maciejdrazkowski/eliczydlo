@@ -372,7 +372,7 @@ def test_generowanie_jpk_v7m_i_wysylka_z_potwierdzeniem(
 
 def _mock_handler_polaczenie_zerwane(request: httpx.Request) -> httpx.Response:
     """Symuluje bramkę NIEODPOWIADAJĄCĄ — nie odpowiedź 4xx/5xx (to byłby
-    `BramkaJPKError`, stan 5, rozstrzygnięty), tylko zerwane połączenie
+    `jpk.bramka`, stan 5, rozstrzygnięty), tylko zerwane połączenie
     zanim jakakolwiek odpowiedź wróciła. `httpx.MockTransport` przepuszcza
     wyjątek podniesiony w handlerze tak samo, jak prawdziwy transport
     podniósłby go przy realnym zerwaniu TCP."""

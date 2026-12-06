@@ -5,6 +5,7 @@ podatki_deklaracja.py`), nie testowaną funkcją."""
 
 from __future__ import annotations
 
+from eliczydlo.bledy import KpirError, PodatkiError
 import sqlite3
 from datetime import date
 from decimal import Decimal
@@ -138,7 +139,7 @@ def test_dochod_roczny_remanent_poczatkowy_wiekszy_zmniejsza_dochod(conn: sqlite
     # Rok 2026 (nie 2027, jak poprzednio): rozstrzyganie stawek przez
     # `podatki.stawki.pobierz_modul_stawek(rok)` w `pit36l_roczny.wylicz`
     # wymaga istniejącego modułu stawek dla `rok` — 2027 nie ma jeszcze
-    # zakodowanych stawek (`BrakStawekDlaRokuError`, patrz test_podatki_
+    # zakodowanych stawek (`podatki.brak_stawek_dla_roku`, patrz test_podatki_
     # stawki.py). Ten test sprawdza wyłącznie znak korekty remanentowej i
     # dochód roczny, które nie zależą od roku ani od żadnej stawki — wybór
     # 2027 był tu przypadkowy, nie celowy.
@@ -163,8 +164,8 @@ def test_wylicz_rok_bez_stawek_rzuca_blad_czytelny_przed_remanentem(conn: sqlite
     # Defekt naprawiony: `wylicz` rozstrzyga stawki PRZED
     # odczytem remanentów — brak stawki_2028.py ma dawać BrakStawekDlaRoku
     # Error nawet bez ŻADNYCH danych KPIR zapisanych dla roku 2028 (nie
-    # RokNiekompletnyError, który wymagałby najpierw dotarcia do remanentu).
-    with pytest.raises(stawki.BrakStawekDlaRokuError, match="2028"):
+    # `kpir.rok_niekompletny`, który wymagałby najpierw dotarcia do remanentu).
+    with pytest.raises(PodatkiError, match="2028"):
         pit36l_roczny.wylicz(conn, 2028)
 
 
@@ -172,7 +173,7 @@ def test_wylicz_bez_remanentu_koncowego_rzuca_niekompletny(conn: sqlite3.Connect
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0")
     )
-    with pytest.raises(zamkniecie_roku.RokNiekompletnyError):
+    with pytest.raises(KpirError):
         pit36l_roczny.wylicz(conn, 2026)
 
 
@@ -275,7 +276,7 @@ def test_odmawia_dla_roku_z_niezamknietym_miesiacem(conn: sqlite3.Connection):
     """: miesiąc bez wpisów, ale też bez formalnego zamknięcia, nie
     jest miesiącem z zerowym dochodem — jest miesiącem, o którym program
     niczego nie wie. Wcześniej `wylicz` sprawdzał wyłącznie oba
-    remanenty (`RokNiekompletnyError` wyżej w tym pliku), NIE sprawdzał,
+    remanenty (`kpir.rok_niekompletny` wyżej w tym pliku), NIE sprawdzał,
     czy każdy miesiąc jest formalnie zamknięty — rok z dziurą (np.
     zapomnianym czerwcem) przechodził jako kompletny i liczył podatek od
     niepełnej podstawy, cicho. Ten sam defekt, który już naprawił w
@@ -294,7 +295,7 @@ def test_odmawia_dla_roku_z_niezamknietym_miesiacem(conn: sqlite3.Connection):
         conn, rok=rok, data_spisu=date(rok, 12, 31), wartosc=Decimal("0")
     )
 
-    with pytest.raises(zamkniecie_roku.RokNiekompletnyError, match="2026-06"):
+    with pytest.raises(KpirError, match="2026-06"):
         pit36l_roczny.wylicz(conn, rok)
 
 
@@ -364,7 +365,7 @@ def test_odmawia_dla_roku_o_formie_mieszanej(conn: sqlite3.Connection):
         conn, rok=rok, data_spisu=date(rok, 12, 31), wartosc=Decimal("0")
     )
 
-    with pytest.raises(pit36l_roczny.RokOFormieNiejednolitejError) as wyjatek:
+    with pytest.raises(PodatkiError) as wyjatek:
         pit36l_roczny.wylicz(conn, rok)
     assert "liniowy" in str(wyjatek.value)
     assert "skala" in str(wyjatek.value)
@@ -377,7 +378,7 @@ def test_liczy_normalnie_dla_roku_jednolicie_liniowego(conn: sqlite3.Connection)
     jawnie (nie domyślny fallback 'liniowy' przy braku profilu w ogóle,
     którego używają pozostałe testy w tym pliku) — to inna ścieżka kodu
     (`deklaracja.forma_na_dzien` -> `podatki_profil.obowiazujacy` zamiast
-    `except BrakProfiluError`), więc zasługuje na własny dowód, że bramka
+    `except` odmowy `podatki.brak_profilu`), więc zasługuje na własny dowód, że bramka
     ją przepuszcza. 50000 * 19% = 9500 dokładnie — bez połówki grosza,
     żeby wynik nie zależał od trybu zaokrąglenia (patrz)."""
     rok = 2026

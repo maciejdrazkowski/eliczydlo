@@ -83,7 +83,7 @@ def zamknij_miesiac(conn: sqlite3.Connection, okres: str) -> None:
         # Miesiąc spoza zakresu zakodowanych reguł zamyka się normalnie —
         # zamknięcie księgi to czynność księgowa, nie podatkowa, i nie ma
         # powodu blokować jej dlatego, że ZUS nie ogłosił jeszcze kwot.
-        # Stał tu kiedyś `except BrakRegulyError` z `wersja = None`, który
+        # Stał tu kiedyś `except` odmowy `podatki.brak_reguly` z `wersja = None`, który
         # nie mógł się odpalić NIGDY: `wersja_regul` łykało brak reguły
         # w środku i zwracało skrót z niepełnego zestawu. Niepełną wiedzę niesie teraz sam stempel (przedrostek
         # `niepelne-`), więc jest co zapisać zamiast NULL-a i nie trzeba

@@ -20,7 +20,7 @@ from pathlib import Path
 import pytest
 from lxml import etree
 
-from eliczydlo.bledy import KonfiguracjaError
+from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.__main__ import main
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
@@ -156,7 +156,7 @@ def test_cli_kod_inny_niz_0510_odmowa_zdaniem_o_zakresie(tmp_path: Path, capsys)
 @pytest.mark.parametrize("okres", ["2026-04", "2027-04"])
 def test_kwiecien_odmowa_brak_wzoru(tmp_path: Path, okres: str):
     _plik_config, cfg, conn = _baza(tmp_path)
-    with pytest.raises(kedu.BrakWzoruKEDUError, match="XII"):
+    with pytest.raises(NieprawidloweDaneError, match="XII"):
         uslugi_zus.dra_kedu(cfg, conn, okres, dzis=DZIS)
     conn.close()
     assert not _sciezka(cfg, okres).parent.exists()
@@ -172,7 +172,7 @@ def test_okres_przed_startem_dzialalnosci_odmowa(tmp_path: Path):
 
 def test_okres_bez_regul_odmowa_z_nazwa_reguly(tmp_path: Path):
     _plik_config, cfg, conn = _baza(tmp_path)
-    with pytest.raises(rejestr_regul.BrakRegulyError) as blad:
+    with pytest.raises(PodatkiError) as blad:
         uslugi_zus.dra_kedu(cfg, conn, "2028-02", dzis=date(2028, 3, 10))
     conn.close()
     assert rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ in str(blad.value)
@@ -181,7 +181,7 @@ def test_okres_bez_regul_odmowa_z_nazwa_reguly(tmp_path: Path):
 
 def test_brak_peselu_odmowa(tmp_path: Path):
     _plik_config, cfg, conn = _baza(tmp_path, platnik=False)
-    with pytest.raises(kedu.DraKeduError, match="PESEL"):
+    with pytest.raises(NieprawidloweDaneError, match="PESEL"):
         uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
     conn.close()
     assert not _sciezka(cfg, "2026-09").exists()
@@ -198,7 +198,7 @@ def test_puste_imie_lub_nazwisko_odmowa(tmp_path: Path, pole: str):
     )
     cfg = core_config.wczytaj(sciezka_config=plik_config)
     conn = db.polacz(cfg.sciezka("baza_danych"))
-    with pytest.raises(kedu.DraKeduError, match="imie i nazwisko"):
+    with pytest.raises(NieprawidloweDaneError, match="imie i nazwisko"):
         uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
     conn.close()
     assert not _sciezka(cfg, "2026-09").exists()
@@ -206,7 +206,7 @@ def test_puste_imie_lub_nazwisko_odmowa(tmp_path: Path, pole: str):
 
 def test_kod_tytulu_inny_niz_0510_odmowa(tmp_path: Path):
     _plik_config, cfg, conn = _baza(tmp_path, kod_tytulu="05 70 00")
-    with pytest.raises(podatki_ubezpieczenie.ZakresSkladekNieobslugiwanyError) as blad:
+    with pytest.raises(PodatkiError) as blad:
         uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
     conn.close()
     assert "05 70 00" in str(blad.value)
@@ -222,7 +222,7 @@ def test_brak_okresu_ubezpieczenia_w_miesiacu_odmowa_z_tym_co_uzupelnic(tmp_path
     _plik_config, cfg, conn = _baza(tmp_path)
     conn.execute("UPDATE okres_ubezpieczenia SET obowiazuje_do = '2026-09-15'")
     conn.commit()
-    with pytest.raises(podatki_ubezpieczenie.BrakOkresuUbezpieczeniaError) as blad:
+    with pytest.raises(PodatkiError) as blad:
         uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
     conn.close()
     assert "2026-09" in str(blad.value)
@@ -237,7 +237,7 @@ def test_wlasciciel_bez_okresu_w_miesiacu_odmowa_mowi_co_uzupelnic(tmp_path: Pat
     _plik_config, cfg, conn = _baza(tmp_path)
     conn.execute("UPDATE okres_ubezpieczenia SET obowiazuje_od = '2026-10-01'")
     conn.commit()
-    with pytest.raises(podatki_ubezpieczenie.BrakOkresuUbezpieczeniaError) as blad:
+    with pytest.raises(PodatkiError) as blad:
         uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
     conn.close()
     assert "nie obejmują całego 2026-09" in str(blad.value)
@@ -252,7 +252,7 @@ def test_odmowa_po_wczesniejszym_pliku_zmienia_mu_nazwe(tmp_path: Path):
     conn.execute("UPDATE ubezpieczony SET aktywny = 0")
     conn.commit()
 
-    with pytest.raises(kedu.DraKeduError) as blad:
+    with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
     conn.close()
 
@@ -356,13 +356,13 @@ def test_strata_w_generatorze_xml_to_zero_w_polu_dochodu():
 
 
 def test_zla_cyfra_kontrolna_peselu_odmowa_bez_wartosci_w_komunikacie():
-    with pytest.raises(kedu.DraKeduError, match="cyfrę kontrolną") as blad:
+    with pytest.raises(NieprawidloweDaneError, match="cyfrę kontrolną") as blad:
         kedu.sprawdz_pesel("44051401459", date(1944, 5, 14))
     assert "44051401459" not in str(blad.value)
 
 
 def test_pesel_niezgodny_z_data_urodzenia_odmowa():
-    with pytest.raises(kedu.DraKeduError, match="nie zgadza się z datą"):
+    with pytest.raises(NieprawidloweDaneError, match="nie zgadza się z datą"):
         kedu.sprawdz_pesel(PESEL_TESTOWY, date(1990, 1, 1))
 
 
@@ -509,7 +509,7 @@ def test_zlozony_plik_nietykalny_przy_zmienionych_kwotach(tmp_path: Path):
     assert uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS).sha256 == wynik.sha256
     # Zmiana kwot: odmowa, złożony plik zostaje pod swoją nazwą.
     _wpis_kpir(conn, "2026-08", "10005.00", "0.00")
-    with pytest.raises(kedu.DraKeduError, match="już złożona"):
+    with pytest.raises(NieprawidloweDaneError, match="już złożona"):
         uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
     conn.close()
     assert wynik.sciezka.read_bytes() == wynik.xml
@@ -524,7 +524,7 @@ def test_nie_nadpisuje_wczesniejszego_nieaktualnego(tmp_path: Path):
     stary.write_bytes(b"pierwszy")
     conn.execute("UPDATE ubezpieczony SET aktywny = 0")
     conn.commit()
-    with pytest.raises(kedu.DraKeduError):
+    with pytest.raises(NieprawidloweDaneError):
         uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
     conn.close()
     assert stary.read_bytes() == b"pierwszy"
@@ -567,7 +567,7 @@ def _dane_dra(**zmiany) -> kedu.DaneDRA:
 
 
 def test_niezgodny_z_xsd_odmowa():
-    with pytest.raises(kedu.DraNiezgodnaZSchematemError):
+    with pytest.raises(NieprawidloweDaneError):
         kedu.buduj_xml(_dane_dra(nip="123"), katalog_xsd=XSD_DIR)
 
 
@@ -578,7 +578,7 @@ def test_odnotuj_gotowy_skrot_wyklucza_sie_z_plikiem(tmp_path: Path):
     plik = tmp_path / "z.xml"
     plik.write_bytes(b"abc")
     conn = _conn(tmp_path)
-    with pytest.raises(uslugi_zlozenia.ZlozenieError, match="ALBO"):
+    with pytest.raises(NieprawidloweDaneError, match="ALBO"):
         uslugi_zlozenia.odnotuj(
             conn, kontekst=kontekst_testowy(), kanal="zus_dra", rodzaj="ZUS DRA",
             okres="2026-09", zlozono="2026-10-20 10:00",
@@ -636,7 +636,7 @@ def test_odnotuj_bez_pliku_zostawia_null(tmp_path: Path):
 
 def test_odnotuj_nieistniejacy_plik_odmowa_bez_wpisu(tmp_path: Path):
     conn = _conn(tmp_path)
-    with pytest.raises(uslugi_zlozenia.ZlozenieError, match="nie-ma.xml"):
+    with pytest.raises(NieprawidloweDaneError, match="nie-ma.xml"):
         uslugi_zlozenia.odnotuj(
             conn,
             kontekst=kontekst_testowy(),
@@ -658,7 +658,7 @@ def test_odnotuj_z_oczekiwanym_skrotem_innym_niz_plik_odmowa_bez_wpisu(tmp_path:
     wspolne = dict(
         kontekst=kontekst_testowy(), kanal="zus_dra", rodzaj="ZUS DRA", okres="2026-09", zlozono="2026-10-20"
     )
-    with pytest.raises(uslugi_zlozenia.PlikZlozonyZmienionyError, match="inny SHA-256"):
+    with pytest.raises(NieprawidloweDaneError, match="inny SHA-256"):
         uslugi_zlozenia.odnotuj(conn, plik_zlozony=plik, oczekiwany_sha256="0" * 64, **wspolne)
     with pytest.raises(ValueError, match="bez plik_zlozony"):
         uslugi_zlozenia.odnotuj(conn, oczekiwany_sha256=_SHA_ABC, **wspolne)

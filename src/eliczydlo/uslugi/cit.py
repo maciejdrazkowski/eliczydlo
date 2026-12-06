@@ -46,20 +46,18 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-from eliczydlo.bledy import KonfiguracjaError
+from eliczydlo.bledy import KonfiguracjaError, PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi.model import OkresObrotowy
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki.cit import (
-
     CzestotliwoscZaliczek,
     DochodPodatkowy,
     EwidencjaRoczna,
     KorektaDochodu,
     ProfilCit,
-    ProfilCitNieustalonyError,
     RodzajRoznicy,
     RoznicaPodatkowa,
     StatusPodatnika,
@@ -73,7 +71,7 @@ __all__ = [
     "EwidencjaRoczna",
     "KorektaDochodu",
     "ProfilCit",
-    "ProfilCitNieustalonyError",
+    "PodatkiError",
     "RodzajRoznicy",
     "RoznicaPodatkowa",
     "StatusPodatnika",

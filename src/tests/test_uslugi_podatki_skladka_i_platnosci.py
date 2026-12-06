@@ -9,7 +9,7 @@ from decimal import Decimal
 
 import pytest
 
-from eliczydlo.bledy import KonfiguracjaError
+from eliczydlo.bledy import KonfiguracjaError, PodatkiError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
@@ -205,7 +205,7 @@ def test_dane_skladki_zdrowotnej_okres_przed_dzialalnoscia_odmawia(tmp_path, con
 def test_dane_skladki_zdrowotnej_brak_stawek_rzuca_blad_czytelny(tmp_path, conn):
     cfg = _cfg(tmp_path)
 
-    with pytest.raises(stawki.BrakStawekDlaRokuError, match="2028"):
+    with pytest.raises(PodatkiError, match="2028"):
         uslugi_podatki.dane_skladki_zdrowotnej(cfg, conn, "2028-01")
 
 
@@ -229,7 +229,7 @@ def test_zrodla_reguly_zwraca_regule_obowiazujaca_na_dzien(tmp_path, conn):
 def test_zrodla_reguly_brak_reguly_na_dzien_rzuca_wyjatek(tmp_path, conn):
     cfg = _cfg(tmp_path)
 
-    with pytest.raises(rejestr_regul.BrakRegulyError):
+    with pytest.raises(PodatkiError):
         uslugi_podatki.zrodla_reguly(
             cfg, conn, rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM, date(2028, 2, 1)
         )
@@ -260,7 +260,7 @@ def test_zapisz_wydruk_skladki_bez_miesiecy_odmawia(tmp_path, conn):
 
     # Rok składkowy 2024/2025 kończy się 31.01.2025 — cały przed
     # rozpoczęciem działalności (2026-07-14) -> nie ma czego wydrukować.
-    with pytest.raises(skladka_roczna.RozliczenieNiemozliweError):
+    with pytest.raises(PodatkiError):
         uslugi_podatki.zapisz_wydruk_skladki(cfg, conn, rok_skladkowy=2024, dzis=date(2026, 8, 20))
 
 

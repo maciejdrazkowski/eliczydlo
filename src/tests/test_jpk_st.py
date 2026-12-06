@@ -22,6 +22,7 @@ Dwie rzeczy są tu pilnowane osobno, bo obie są ciche, gdy się zepsują:
 
 from __future__ import annotations
 
+from eliczydlo.bledy import VatJpkError
 import sqlite3
 from datetime import date, datetime
 from decimal import Decimal
@@ -326,7 +327,7 @@ def test_srodek_bez_danych_jpk_st_blokuje_generowanie(conn, cfg):
         Decimal("0.30"),
     )
 
-    with pytest.raises(st.BrakDanychSrodkaTrwalegoError) as e:
+    with pytest.raises(VatJpkError) as e:
         st.generuj(conn, cfg, 2026, data_wytworzenia=_ZNACZNIK)
 
     komunikat = str(e.value)
@@ -414,7 +415,7 @@ def test_nieznana_metoda_amortyzacji_konczy_sie_odmowa(conn):
     )
     conn.commit()
 
-    with pytest.raises(st.BrakDanychSrodkaTrwalegoError, match="TMetodaAmortyzacji"):
+    with pytest.raises(VatJpkError, match="TMetodaAmortyzacji"):
         st.zbierz(conn, 2026)
 
 
@@ -489,7 +490,7 @@ def test_zbycie_niekompletne_w_bazie_blokuje_generowanie(conn, cfg):
     )
     conn.commit()
 
-    with pytest.raises(st.BrakDanychSrodkaTrwalegoError) as e:
+    with pytest.raises(VatJpkError) as e:
         st.generuj(conn, cfg, 2026, data_wytworzenia=_ZNACZNIK)
 
     komunikat = str(e.value)
@@ -511,5 +512,5 @@ def test_kod_przyczyny_zbycia_spoza_slownika_blokuje_generowanie(conn, cfg):
     )
     conn.commit()
 
-    with pytest.raises(st.BrakDanychSrodkaTrwalegoError, match="TWykreslenie"):
+    with pytest.raises(VatJpkError, match="TWykreslenie"):
         st.zbierz(conn, 2026)

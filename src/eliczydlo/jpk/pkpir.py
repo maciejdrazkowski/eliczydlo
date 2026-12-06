@@ -91,7 +91,7 @@ ROZBIEŻNOŚCI SCHEMY Z MODELEM KSIĘGI (ustalone czytaniem wprost
    ("adres nieskładowany w module kpir...") było błędem — pole trafia
    do deklaracji składanej do urzędu, nie do logu diagnostycznego.
    USTALENIE: `_kontrahent_adres` nie wstawia niczego zastępczego i bez
-   źródła adresu podnosi `BrakAdresuKontrahentaError`.
+   źródła adresu podnosi `jpk.brak_adresu_kontrahenta`.
 
    DECYZJA PROJEKTOWA: adres K_5B pochodzi z DWÓCH
    źródeł zależnie od tego, czy wiersz ma kontrahenta (kol.5 = NIP):
@@ -101,7 +101,7 @@ ROZBIEŻNOŚCI SCHEMY Z MODELEM KSIĘGI (ustalone czytaniem wprost
      CLI `kontrahenci sprawdz {nip}`) — nowa zależność `jpk ->
      kontrahenci`, WYŁĄCZNIE do odczytu (`_ustal_adres` niżej woła
      tylko `kontrahenci.cache.pobierz`). Brak wpisu w cache dla danego
-     NIP-u nadal podnosi `BrakAdresuKontrahentaError` — program nie
+     NIP-u nadal podnosi `jpk.brak_adresu_kontrahenta` — program nie
      zgaduje adresu, tylko wskazuje, którego NIP-u brakuje i jak go
      uzupełnić.
    - wiersz BEZ kontrahenta (remanent, odpis amortyzacyjny, koszty
@@ -118,6 +118,7 @@ ROZBIEŻNOŚCI SCHEMY Z MODELEM KSIĘGI (ustalone czytaniem wprost
 
 from __future__ import annotations
 
+from eliczydlo.bledy import KpirError, VatJpkError
 import sqlite3
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -146,16 +147,6 @@ _NS_MAIN = "http://jpk.mf.gov.pl/wzor/2024/10/30/10302/"
 _NS_ETD = "http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/01/05/eD/DefinicjeTypy/"
 
 _ZERO = Decimal("0")
-
-
-class BrakAdresuKontrahentaError(Exception):
-    """K_5B (adres kontrahenta) jest wymagany przez `JPK_PKPiR(3).xsd`
-    (patrz ROZBIEŻNOŚCI SCHEMY p.2 w docstringu modułu). Podnoszony,
-    gdy wiersz ma kontrahenta (kol.5 = NIP), ale ten NIP nie ma wpisu w
-    `kontrahenci_cache` (moduł `kontrahenci`, zasilany przez CLI
-    `kontrahenci sprawdz {nip}`). Generator celowo ODMAWIA wygenerowania
-    pliku zamiast wstawiać treść zastępczą w pole deklaracji składanej
-    do urzędu."""
 
 
 def _dec(wartosc: object) -> Decimal:
@@ -211,7 +202,7 @@ def _ustal_adres(
 
     - kol.5 ma NIP (wiersz Z kontrahentem) -> adres z
       `kontrahenci.cache` (odczyt, krawędź `jpk -> kontrahenci`). Brak
-      wpisu w cache -> `BrakAdresuKontrahentaError` wskazujący NIP i
+      wpisu w cache -> `jpk.brak_adresu_kontrahenta` wskazujący NIP i
       polecenie `kontrahenci sprawdz {nip}`, które go uzupełni.
     - kol.5 puste (wiersz BEZ kontrahenta: remanent, odpis
       amortyzacyjny, koszty B+R) -> adres własnej firmy z config.toml
@@ -230,13 +221,13 @@ def _ustal_adres(
     assert nip is not None
     rekord = kontrahenci_cache.pobierz(conn, nip)
     if rekord is None:
-        raise BrakAdresuKontrahentaError(
+        raise VatJpkError(
             f"Wiersz lp={lp} (rok {rok}): brak adresu kontrahenta NIP {nip} "
             "(K_5B) w cache modułu kontrahenci (kontrahenci_cache). Schema "
             "JPK_PKPiR(3) wymaga tego pola dla KAŻDEGO wiersza (brak "
             "minOccurs=\"0\", typ TZnakowyJPK ma minLength=1) i program nie "
             "wstawia w nie żadnej treści zastępczej. Uzupełnij dane "
-            f"kontrahenta: `kontrahenci sprawdz {nip}`."
+            f"kontrahenta: `kontrahenci sprawdz {nip}`.", kod="jpk.brak_adresu_kontrahenta"
         )
     return rekord.adres
 
@@ -258,9 +249,9 @@ def zbierz(conn: sqlite3.Connection, cfg: Konfiguracja, rok: int) -> DaneRokuPKP
     remanent_poczatkowy = kpir_zamkniecie_roku.wartosc_remanentu(conn, rok, "poczatkowy")
     remanent_koncowy = kpir_zamkniecie_roku.wartosc_remanentu(conn, rok, "koncowy")
     if remanent_poczatkowy is None or remanent_koncowy is None:
-        raise kpir_zamkniecie_roku.RokNiekompletnyError(
+        raise KpirError(
             f"Brak remanentu początkowego i/lub końcowego dla roku {rok} — "
-            "JPK_PKPiR wymaga obu (P_1/P_2)."
+            "JPK_PKPiR wymaga obu (P_1/P_2).", kod="kpir.rok_niekompletny"
         )
     koszty_razem = kpir_zamkniecie_roku.suma_kosztow_rok(conn, rok)
     dochod = kpir_zamkniecie_roku.dochod_roczny(conn, rok)
@@ -383,10 +374,10 @@ def _kontrahent_adres(w: WierszPKPIR) -> str:
     """K_5B (Kontrahent - adres) — WYMAGANY przez schemę; `kol7_adres`
     nie jest dziś nigdzie zbierany przez `kpir.model`. USTALENIE: program NIE zgaduje i NIE wstawia żadnej treści
     zastępczej w pole deklaracji — brak danych podnosi
-    `BrakAdresuKontrahentaError` i przerywa generowanie pliku. Patrz
+    `jpk.brak_adresu_kontrahenta` i przerywa generowanie pliku. Patrz
     ROZBIEŻNOŚCI SCHEMY p.2 w docstringu modułu."""
     if not w.kol7_adres:
-        raise BrakAdresuKontrahentaError(
+        raise VatJpkError(
             f"Wiersz lp={w.lp} (rok {w.rok}): brak adresu kontrahenta "
             "(K_5B) w kpir_wpis.kol7_adres. Schema JPK_PKPiR(3) wymaga "
             "tego pola dla KAŻDEGO wiersza (brak minOccurs=\"0\", typ "
@@ -395,7 +386,7 @@ def _kontrahent_adres(w: WierszPKPIR) -> str:
             "Generowanie JPK_PKPiR PRZERWANE: program nie wstawia w "
             "pole deklaracji żadnej treści zastępczej. Uzupełnij adres "
             "kontrahenta (patrz p.2 ROZBIEŻNOŚCI SCHEMY w docstringu "
-            "jpk/pkpir.py), zanim ten wiersz da się wysłać do urzędu."
+            "jpk/pkpir.py), zanim ten wiersz da się wysłać do urzędu.", kod="jpk.brak_adresu_kontrahenta"
         )
     return w.kol7_adres
 

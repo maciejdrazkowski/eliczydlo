@@ -9,6 +9,7 @@ Odmowę DRA sprawdzają `test_zus_kedu.py` (usługa, CLI),
 
 from __future__ import annotations
 
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 import sqlite3
 from datetime import date
 from decimal import Decimal
@@ -61,7 +62,7 @@ def test_kod_inny_niz_0510_to_odmowa_z_zakresem_programu(tmp_path: Path):
     _plik, cfg, conn = _baza(tmp_path)
     _okres(conn, "05 70 00")
 
-    with pytest.raises(podatki_ubezpieczenie.ZakresSkladekNieobslugiwanyError) as blad:
+    with pytest.raises(PodatkiError) as blad:
         uslugi_podatki.dane_zaliczki(cfg, conn, "2026-08")
     conn.close()
 
@@ -75,7 +76,7 @@ def test_kod_inny_niz_0510_to_odmowa_z_zakresem_programu(tmp_path: Path):
 def test_bez_okresu_ubezpieczenia_odmowa_mowi_co_uzupelnic(tmp_path: Path):
     _plik, cfg, conn = _baza(tmp_path)
 
-    with pytest.raises(podatki_ubezpieczenie.BrakOkresuUbezpieczeniaError) as blad:
+    with pytest.raises(PodatkiError) as blad:
         uslugi_podatki.dane_zaliczki(cfg, conn, "2026-08")
     conn.close()
 
@@ -93,7 +94,7 @@ def test_okres_urwany_przed_koncem_miesiaca_to_odmowa(tmp_path: Path):
     _okres(conn, "05 10 00", do=date(2026, 9, 15))
 
     assert uslugi_podatki.dane_zaliczki(cfg, conn, "2026-08").wynik.miesiac == "2026-08"
-    with pytest.raises(podatki_ubezpieczenie.BrakOkresuUbezpieczeniaError, match="całego 2026-09"):
+    with pytest.raises(PodatkiError, match="całego 2026-09"):
         uslugi_podatki.dane_zaliczki(cfg, conn, "2026-09")
     conn.close()
 
@@ -105,7 +106,7 @@ def test_dwoch_aktywnych_wlascicieli_to_odmowa(tmp_path: Path):
         conn, imie="Anna", nazwisko="Testowa", pesel="90010100023", rola="wlasciciel"
     )
 
-    with pytest.raises(podatki_ubezpieczenie.NieprawidlowyUbezpieczonyError, match="więcej niż jedną"):
+    with pytest.raises(NieprawidloweDaneError, match="więcej niż jedną"):
         uslugi_podatki.dane_zaliczki(cfg, conn, "2026-08")
     conn.close()
 

@@ -147,7 +147,7 @@ def _proby(conn: sqlite3.Connection) -> list[sqlite3.Row]:
 
 def test_brak_wygenerowanego_jpk_rzuca_czytelny_wyjatek(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
-    with pytest.raises(uslugi_jpk.BrakWygenerowanegoJPKError, match="2026-08"):
+    with pytest.raises(VatJpkError, match="2026-08"):
         uslugi_jpk.wyslij_v7m_i_zapisz(cfg, conn, "2026-08", srodowisko="test", kontekst=kontekst)
 
 
@@ -245,7 +245,7 @@ def test_wysylka_odrzucona_zapisuje_wiersz_odrzucone_i_propaguje_wyjatek(tmp_pat
     _wstaw_deklaracje(conn, tmp_path, "2026-08")
 
     with httpx.Client(transport=httpx.MockTransport(_mock_handler_odrzucenie)) as client:
-        with pytest.raises(jpk_bramka.BramkaJPKError):
+        with pytest.raises(VatJpkError):
             uslugi_jpk.wyslij_v7m_i_zapisz(cfg, conn, "2026-08", srodowisko="test", client=client, kontekst=kontekst)
 
     conn.row_factory = sqlite3.Row
@@ -288,7 +288,7 @@ def test_nierozstrzygnieta_proba_blokuje_ponowna_wysylke(tmp_path, conn, konteks
     conn.commit()
 
     with httpx.Client(transport=httpx.MockTransport(_mock_handler_sukces)) as client:
-        with pytest.raises(uslugi_jpk.NierozstrzygnietaWysylkaJPKError, match="2026-08"):
+        with pytest.raises(VatJpkError, match="2026-08"):
             uslugi_jpk.wyslij_v7m_i_zapisz(cfg, conn, "2026-08", srodowisko="test", client=client, kontekst=kontekst)
 
     # Odmowa nie dokłada kolejnej próby ani wiersza w rejestrze złożeń.

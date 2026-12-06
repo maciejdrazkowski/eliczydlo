@@ -937,7 +937,7 @@ def test_rok_bez_modulu_stawek_to_jedno_nie_sprawdzono_na_rok_a_nie_na_miesiac(t
 
     wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2028, 4, 25))
 
-    brak = [n for n in wynik.nie_sprawdzono if "BrakStawekDlaRokuError" in n.powod]
+    brak = [n for n in wynik.nie_sprawdzono if "podatki.brak_stawek_dla_roku" in n.powod]
     assert [n.okres for n in brak] == ["2028-01"]
 
 

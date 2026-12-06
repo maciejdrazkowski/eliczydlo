@@ -35,6 +35,7 @@ stronę (program milcząco zaniża zaliczkę) wychodzi dopiero przy kontroli.
 
 from __future__ import annotations
 
+from eliczydlo.bledy import NieprawidloweDaneError
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
@@ -107,12 +108,6 @@ NAZWY_RODZAJOW = {
 }
 
 
-class NieprawidlowaWplataError(ValueError):
-    """Wpłata nie da się zapisać — komunikat jest pisany pod odbiorcę w
-    oknie/terminalu (co jest nie tak z WPISANĄ WARTOŚCIĄ), nie pod
-    programistę."""
-
-
 @dataclass(frozen=True)
 class Wplata:
     id: int
@@ -136,31 +131,31 @@ class Wplata:
 
 def _sprawdz_rodzaj(rodzaj: str) -> None:
     if rodzaj not in RODZAJE:
-        raise NieprawidlowaWplataError(
+        raise NieprawidloweDaneError(
             f"Nieznany rodzaj wpłaty „{rodzaj}”. Dopuszczalne: "
             + ", ".join(RODZAJE)
-            + "."
+            + ".", kod="podatki.wplata"
         )
 
 
 def _sprawdz_okres(okres: str) -> None:
     czesci = okres.split("-")
     if len(czesci) != 2 or len(czesci[0]) != 4 or len(czesci[1]) != 2:
-        raise NieprawidlowaWplataError(
-            f"Okres „{okres}” ma zły format. Wpisz miesiąc jako RRRR-MM, np. 2026-07."
+        raise NieprawidloweDaneError(
+            f"Okres „{okres}” ma zły format. Wpisz miesiąc jako RRRR-MM, np. 2026-07.", kod="podatki.wplata"
         )
     try:
         rok, miesiac = int(czesci[0]), int(czesci[1])
     except ValueError:
-        raise NieprawidlowaWplataError(
-            f"Okres „{okres}” ma zły format. Wpisz miesiąc jako RRRR-MM, np. 2026-07."
+        raise NieprawidloweDaneError(
+            f"Okres „{okres}” ma zły format. Wpisz miesiąc jako RRRR-MM, np. 2026-07.", kod="podatki.wplata"
         )
     if not 1 <= miesiac <= 12:
-        raise NieprawidlowaWplataError(
-            f"Okres „{okres}” wskazuje miesiąc {miesiac} — musi być od 01 do 12."
+        raise NieprawidloweDaneError(
+            f"Okres „{okres}” wskazuje miesiąc {miesiac} — musi być od 01 do 12.", kod="podatki.wplata"
         )
     if rok < 2000:
-        raise NieprawidlowaWplataError(f"Okres „{okres}” wskazuje rok sprzed 2000.")
+        raise NieprawidloweDaneError(f"Okres „{okres}” wskazuje rok sprzed 2000.", kod="podatki.wplata")
 
 
 def parsuj_date_wplaty(tekst: str) -> date:
@@ -173,9 +168,9 @@ def parsuj_date_wplaty(tekst: str) -> date:
     try:
         return date.fromisoformat(tekst.strip())
     except (ValueError, AttributeError):
-        raise NieprawidlowaWplataError(
+        raise NieprawidloweDaneError(
             f"„{tekst}” nie jest poprawną datą. Wpisz dzień przelewu jako "
-            "RRRR-MM-DD, np. 2026-08-20."
+            "RRRR-MM-DD, np. 2026-08-20.", kod="podatki.wplata"
         )
 
 
@@ -198,8 +193,8 @@ def zapisz(
     _sprawdz_rodzaj(rodzaj)
     _sprawdz_okres(okres)
     if kwota <= 0:
-        raise NieprawidlowaWplataError(
-            f"Kwota wpłaty musi być dodatnia, podano {kwota} zł."
+        raise NieprawidloweDaneError(
+            f"Kwota wpłaty musi być dodatnia, podano {kwota} zł.", kod="podatki.wplata"
         )
 
     with transakcja(conn):
@@ -225,8 +220,8 @@ def usun(conn: sqlite3.Connection, id_wplaty: int) -> None:
     with transakcja(conn):
         kursor = conn.execute("DELETE FROM wplata WHERE id = ?", (id_wplaty,))
         if kursor.rowcount == 0:
-            raise NieprawidlowaWplataError(
-                f"Nie ma wpłaty o numerze {id_wplaty} — nic nie usunięto."
+            raise NieprawidloweDaneError(
+                f"Nie ma wpłaty o numerze {id_wplaty} — nic nie usunięto.", kod="podatki.wplata"
             )
 
 

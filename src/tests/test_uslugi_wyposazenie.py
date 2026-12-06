@@ -11,6 +11,8 @@ import sqlite3
 
 import pytest
 
+from eliczydlo.bledy import NieprawidloweDaneError
+
 from eliczydlo.core import db
 from eliczydlo.uslugi import wyposazenie as uslugi_wyposazenie
 from tests.conftest import kontekst_testowy, oznacz_podmiot
@@ -96,7 +98,7 @@ def test_brak_pola_obowiazkowego_to_odmowa_bez_sladu(
 ) -> None:
     """Reguła 5: żadnej wartości domyślnej. Odmowa wskazuje flagę, którą
     pole podać, i nie zostawia wiersza ani wpisu dziennika."""
-    with pytest.raises(uslugi_wyposazenie.WyposazenieError, match=flaga):
+    with pytest.raises(NieprawidloweDaneError, match=flaga):
         _dodaj(conn, **{pole: brak})
 
     assert _stan(conn) == (0, 0)
@@ -105,7 +107,7 @@ def test_brak_pola_obowiazkowego_to_odmowa_bez_sladu(
 def test_odmowa_bez_daty_przyjecia_nie_podstawia_dzisiejszej(
     conn: sqlite3.Connection,
 ) -> None:
-    with pytest.raises(uslugi_wyposazenie.WyposazenieError) as blad:
+    with pytest.raises(NieprawidloweDaneError) as blad:
         _dodaj(conn, data_przyjecia=None)
 
     assert "data przyjęcia" in str(blad.value)
@@ -131,7 +133,7 @@ def test_odmowa_bez_daty_przyjecia_nie_podstawia_dzisiejszej(
 def test_bledne_dane_to_odmowa_bez_sladu(
     conn: sqlite3.Connection, zmiany: dict[str, str], fragment: str
 ) -> None:
-    with pytest.raises(uslugi_wyposazenie.WyposazenieError, match=fragment):
+    with pytest.raises(NieprawidloweDaneError, match=fragment):
         _dodaj(conn, **zmiany)
 
     assert _stan(conn) == (0, 0)

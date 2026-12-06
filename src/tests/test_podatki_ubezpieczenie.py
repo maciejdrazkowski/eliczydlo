@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from datetime import date
 
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 import pytest
 
 from eliczydlo.core import db
@@ -50,7 +51,7 @@ def test_zapisz_ubezpieczonego_zwraca_id(tmp_path, conn):
 
 def test_duplikat_pesel_rzuca_czytelny_blad(tmp_path, conn):
     _osoba(conn, pesel="12345678901")
-    with pytest.raises(ub.ZdublowanyPeselError, match="123456"):
+    with pytest.raises(PodatkiError, match="123456"):
         _osoba(conn, imie="Inny", nazwisko="Inny", pesel="12345678901")
 
 
@@ -85,7 +86,7 @@ def test_zakres_skladek_zwraca_dokladnie_zapisane(tmp_path, conn):
 
 def test_okres_bez_zakresu_skladek_odmawia(tmp_path, conn):
     uid = _osoba(conn)
-    with pytest.raises(ub.NieprawidlowyOkresUbezpieczeniaError, match="przynajmniej jeden"):
+    with pytest.raises(NieprawidloweDaneError, match="przynajmniej jeden"):
         _okres(conn, uid, zakres_skladek=())
 
 
@@ -93,7 +94,7 @@ def test_nakladajace_sie_okresy_tej_samej_osoby_odmawiaja(tmp_path, conn):
     uid = _osoba(conn)
     _okres(conn, uid, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=date(2026, 6, 30))
 
-    with pytest.raises(ub.NakladanieOkresowUbezpieczeniaError, match="nachodzi"):
+    with pytest.raises(PodatkiError, match="nachodzi"):
         _okres(conn, uid, obowiazuje_od=date(2026, 3, 1), obowiazuje_do=None)
 
 
@@ -101,7 +102,7 @@ def test_obowiazujacy_okres_brak_rzuca_blad(tmp_path, conn):
     uid = _osoba(conn)
     _okres(conn, uid, obowiazuje_od=date(2026, 6, 1), obowiazuje_do=None)
 
-    with pytest.raises(ub.BrakOkresuUbezpieczeniaError, match="2026-01-01"):
+    with pytest.raises(PodatkiError, match="2026-01-01"):
         ub.obowiazujacy_okres(conn, ubezpieczony_id=uid, na_dzien=date(2026, 1, 1))
 
 
@@ -132,7 +133,7 @@ def test_ulga_na_start_dluzsza_niz_szesc_miesiecy_odmawia(tmp_path, conn):
     uid = _osoba(conn)
     oid = _okres(conn, uid)
 
-    with pytest.raises(ub.UlgaPrzekraczaLimitError, match="6 miesięcy"):
+    with pytest.raises(NieprawidloweDaneError, match="6 miesięcy"):
         ub.zapisz_ulge(
             conn,
             okres_ubezpieczenia_id=oid,
@@ -147,7 +148,7 @@ def test_ulga_na_start_bez_daty_konca_odmawia(tmp_path, conn):
     uid = _osoba(conn)
     oid = _okres(conn, uid)
 
-    with pytest.raises(ub.UlgaPrzekraczaLimitError, match="bezterminowo"):
+    with pytest.raises(NieprawidloweDaneError, match="bezterminowo"):
         ub.zapisz_ulge(
             conn,
             okres_ubezpieczenia_id=oid,

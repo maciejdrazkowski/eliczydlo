@@ -32,6 +32,7 @@ jej nie pokazuje."""
 
 from __future__ import annotations
 
+from eliczydlo.bledy import NieprawidloweDaneError
 import re
 import sqlite3
 from dataclasses import dataclass
@@ -56,10 +57,6 @@ _SHA256 = re.compile(r"[0-9a-f]{64}")
 _RODZAJE_ROCZNE: dict[str, str] = {"PIT36L": "PIT-36L", "PIT11": "PIT-11"}
 
 
-class ZlozenieError(ValueError):
-    """Dane złożenia nie nadają się do zapisu."""
-
-
 @dataclass(frozen=True)
 class Zlozenie:
     """Jeden fakt złożenia dokumentu w urzędzie."""
@@ -80,9 +77,9 @@ class Zlozenie:
 
 def _sprawdz_ze_zbioru(nazwa: str, wartosc: str, dozwolone: tuple[str, ...]) -> None:
     if wartosc not in dozwolone:
-        raise ZlozenieError(
+        raise NieprawidloweDaneError(
             f"Nieznana wartość pola „{nazwa}”: {wartosc!r}.\n"
-            f"CO ZROBIĆ: użyj jednej z: {', '.join(dozwolone)}."
+            f"CO ZROBIĆ: użyj jednej z: {', '.join(dozwolone)}.", kod="zlozenia.zle_dane"
         )
 
 
@@ -94,10 +91,10 @@ def _sprawdz_okres(okres: str | None) -> None:
     if okres is None:
         return
     if not (_OKRES_MIESIAC.fullmatch(okres) or _OKRES_ROK.fullmatch(okres)):
-        raise ZlozenieError(
+        raise NieprawidloweDaneError(
             f"Okres {okres!r} nie jest ani miesiącem 'YYYY-MM', ani rokiem "
             "'YYYY'.\nCO ZROBIĆ: podaj np. '2026-08' albo '2026', albo "
-            "pomiń okres dla dokumentu bezokresowego."
+            "pomiń okres dla dokumentu bezokresowego.", kod="zlozenia.zle_dane"
         )
 
 
@@ -105,9 +102,9 @@ def _sprawdz_okres_roczny(rodzaj: str, okres: str | None) -> None:
     """Dokument roczny (PIT-36L, PIT-11) wymaga okresu 'YYYY'."""
     nazwa = _RODZAJE_ROCZNE.get(rodzaj.replace(" ", "").replace("-", "").upper())
     if nazwa is not None and (okres is None or not _OKRES_ROK.fullmatch(okres)):
-        raise ZlozenieError(
+        raise NieprawidloweDaneError(
             f"{nazwa} wymaga okresu RRRR (podano {okres!r}).\n"
-            "CO ZROBIĆ: wpisz rok, którego dotyczy dokument, np. '2026'."
+            "CO ZROBIĆ: wpisz rok, którego dotyczy dokument, np. '2026'.", kod="zlozenia.zle_dane"
         )
 
 
@@ -118,10 +115,10 @@ def _sprawdz_zlozono(zlozono: str) -> None:
     zostaje w takiej postaci, w jakiej wystawił go urząd — obcinanie
     godziny gubiłoby część dowodu."""
     if len(zlozono) < 10 or not re.match(r"^\d{4}-\d{2}-\d{2}", zlozono):
-        raise ZlozenieError(
+        raise NieprawidloweDaneError(
             f"Data złożenia {zlozono!r} musi zaczynać się od 'YYYY-MM-DD'.\n"
             "CO ZROBIĆ: przepisz datę z potwierdzenia urzędu, np. "
-            "'2026-09-01' albo '2026-09-01 11:03'."
+            "'2026-09-01' albo '2026-09-01 11:03'.", kod="zlozenia.zle_dane"
         )
 
 
@@ -148,13 +145,13 @@ def zapisz(
     _sprawdz_okres_roczny(rodzaj, okres)
     _sprawdz_zlozono(zlozono)
     if not rodzaj.strip():
-        raise ZlozenieError(
+        raise NieprawidloweDaneError(
             "Pole „rodzaj” jest puste.\nCO ZROBIĆ: podaj nazwę dokumentu "
-            "tak, jak nazywa go urząd, np. 'ZUS DRA' albo 'PIT-36L'."
+            "tak, jak nazywa go urząd, np. 'ZUS DRA' albo 'PIT-36L'.", kod="zlozenia.zle_dane"
         )
     if sha256_pliku is not None and not _SHA256.fullmatch(sha256_pliku):
-        raise ZlozenieError(
-            f"Skrót pliku {sha256_pliku!r} nie jest SHA-256 (64 znaki 0-9a-f)."
+        raise NieprawidloweDaneError(
+            f"Skrót pliku {sha256_pliku!r} nie jest SHA-256 (64 znaki 0-9a-f).", kod="zlozenia.zle_dane"
         )
 
     kursor = conn.execute(

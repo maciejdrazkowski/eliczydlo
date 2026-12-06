@@ -58,12 +58,6 @@ from eliczydlo.kpir import model as kpir_model
 _TYPY_REMANENTU = ("poczatkowy", "koncowy")
 
 
-class RokNiekompletnyError(RuntimeError):
-    """Brak remanentu początkowego/końcowego albo są niezamknięte
-    miesiące — zamknięcie roku (i wyliczenie dochodu rocznego) wymaga
-    kompletu danych."""
-
-
 def czy_rok_zamkniety(conn: sqlite3.Connection, rok: int) -> bool:
     row = conn.execute("SELECT 1 FROM zamkniecie_roku WHERE rok = ?", (rok,)).fetchone()
     return row is not None
@@ -128,9 +122,9 @@ def zapisz_remanent_koncowy(
     # istnieje" jednocześnie i o duplikat rozbiłby się dopiero `UNIQUE`.
     with transakcja(conn):
         if not kpir_model.czy_remanent_istnieje(conn, rok, "poczatkowy"):
-            raise RokNiekompletnyError(
+            raise KpirError(
                 f"Brak remanentu początkowego dla roku {rok} — nie można zapisać "
-                "remanentu końcowego roku, który nie ma zapisanego początku."
+                "remanentu końcowego roku, który nie ma zapisanego początku.", kod="kpir.rok_niekompletny"
             )
         if kpir_model.czy_remanent_istnieje(conn, rok, "koncowy"):
             raise ValueError(f"Remanent końcowy dla roku {rok} już istnieje.")
@@ -168,7 +162,7 @@ def miesiac_startowy_roku(conn: sqlite3.Connection, rok: int) -> str:
         "SELECT MIN(miesiac) FROM kpir_wpis WHERE rok = ?", (rok,)
     ).fetchone()
     if row is None or row[0] is None:
-        raise RokNiekompletnyError(f"Rok {rok} nie ma żadnych wpisów KPIR.")
+        raise KpirError(f"Rok {rok} nie ma żadnych wpisów KPIR.", kod="kpir.rok_niekompletny")
     return row[0]
 
 
@@ -214,9 +208,9 @@ def dochod_roczny(conn: sqlite3.Connection, rok: int) -> Decimal:
     remanent_poczatkowy = wartosc_remanentu(conn, rok, "poczatkowy")
     remanent_koncowy = wartosc_remanentu(conn, rok, "koncowy")
     if remanent_poczatkowy is None or remanent_koncowy is None:
-        raise RokNiekompletnyError(
+        raise KpirError(
             f"Brak remanentu początkowego i/lub końcowego dla roku {rok} — "
-            "dochód roczny wymaga obu."
+            "dochód roczny wymaga obu.", kod="kpir.rok_niekompletny"
         )
     przychod = suma_przychodu_rok(conn, rok)
     koszty = suma_kosztow_rok(conn, rok)
@@ -225,21 +219,21 @@ def dochod_roczny(conn: sqlite3.Connection, rok: int) -> Decimal:
 
 
 def waliduj_kompletnosc_roku(conn: sqlite3.Connection, rok: int) -> None:
-    """Rzuca `RokNiekompletnyError`, jeśli brakuje któregoś z remanentów
+    """Rzuca `kpir.rok_niekompletny`, jeśli brakuje któregoś z remanentów
     albo istnieje choćby jeden niezamknięty miesiąc w zakresie roku."""
     if wartosc_remanentu(conn, rok, "poczatkowy") is None:
-        raise RokNiekompletnyError(f"Brak remanentu początkowego dla roku {rok}.")
+        raise KpirError(f"Brak remanentu początkowego dla roku {rok}.", kod="kpir.rok_niekompletny")
     if wartosc_remanentu(conn, rok, "koncowy") is None:
-        raise RokNiekompletnyError(
-            f"Brak remanentu końcowego dla roku {rok} (spis na 31.12)."
+        raise KpirError(
+            f"Brak remanentu końcowego dla roku {rok} (spis na 31.12).", kod="kpir.rok_niekompletny"
         )
     brakujace = [
         m for m in miesiace_roku(conn, rok) if not kpir_model.czy_miesiac_zamkniety(conn, m)
     ]
     if brakujace:
-        raise RokNiekompletnyError(
+        raise KpirError(
             f"Rok {rok} ma niezamknięte miesiące: {', '.join(brakujace)}. "
-            "Zamknij je najpierw przez kpir.zamkniecie.zamknij_miesiac."
+            "Zamknij je najpierw przez kpir.zamkniecie.zamknij_miesiac.", kod="kpir.rok_niekompletny"
         )
 
 

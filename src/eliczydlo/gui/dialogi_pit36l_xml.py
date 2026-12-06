@@ -4,7 +4,7 @@ Przycisk woła `polecenia.zapisz_xml_pit36l` na wątku roboczym — tę samą
 funkcję co CLI `podatki pit36l-xml --rok`. Okno niczego nie liczy i nie
 składa XML: pokazuje wynik usługi, czyli ścieżkę zapisanego pliku, jego
 SHA-256 i wydruk kontrolny (`polecenia.wydruk_kontrolny_xml_pit36l`, ten sam
-tekst co w konsoli). Odmowa (`ZeznanieNieobslugiwaneError`, brak klucza w
+tekst co w konsoli). Odmowa (`podatki.zeznanie_nieobslugiwane`, brak klucza w
 config.toml, rok bez wzoru) wraca wyjątkiem domenowym: router błędów pokazuje
 jedno okno, a panel zostawia ten sam komunikat pod przyciskiem. Pod wynikiem
 i pod odmową stoi zdanie, że plik do urzędu wysyła właściciel sam.

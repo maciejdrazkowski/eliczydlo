@@ -33,7 +33,7 @@ Co jest ogłoszone na 2027 r.:
   zdrowotnej), bez zmian na 2027 r.
 
 Gdyby którejś z tych reguł w rejestrze zabrakło, import tego modułu
-odmówi przez `stawki.BrakStawekDlaRokuError` z nazwą brakującej reguły i
+odmówi przez `podatki.brak_stawek_dla_roku` z nazwą brakującej reguły i
 jej źródłem — pole nie dostaje wartości z innego roku.
 
 Wszystkie kwoty jako `Decimal` — zero `float` w module domenowym.

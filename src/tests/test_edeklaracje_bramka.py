@@ -23,18 +23,18 @@ import httpx
 import pytest
 from lxml import etree
 
-from eliczydlo.bledy import KonfiguracjaError
+from eliczydlo.bledy import (
+    DeklaracjeError,
+    KonfiguracjaError,
+    NieprawidloweDaneError,
+    OdpytywanieUPOError,
+    VatJpkError,
+)
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.edeklaracje import bramka
-from eliczydlo.edeklaracje.bramka import (
-
-    BramkaEDeklaracjiError,
-    DaneAutoryzujace,
-    DaneAutoryzujaceError,
-    WysylkaProdukcyjnaNiedostepnaError,
-)
+from eliczydlo.edeklaracje.bramka import DaneAutoryzujace
 from eliczydlo.uslugi import edeklaracje as uslugi_edeklaracje
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
@@ -290,7 +290,7 @@ def test_blad_sieci_w_odpytywaniu_po_wysylce_oddaje_numer_referencyjny():
             raise httpx.ReadTimeout("cisza")
         return atrapa(request)
 
-    with pytest.raises(bramka.OdpytywanieUPOError) as blad:
+    with pytest.raises(OdpytywanieUPOError) as blad:
         bramka.wyslij(
             _XML_ZEZNANIA,
             _dane(),
@@ -300,7 +300,7 @@ def test_blad_sieci_w_odpytywaniu_po_wysylce_oddaje_numer_referencyjny():
         )
     assert blad.value.ref_id == _REF and blad.value.srodowisko == "test"
     assert _REF in str(blad.value) and "edeklaracje status" in str(blad.value)
-    assert isinstance(blad.value, BramkaEDeklaracjiError)
+    assert isinstance(blad.value, DeklaracjeError)
 
 
 @pytest.mark.parametrize(
@@ -326,7 +326,7 @@ def test_status_4xx_to_odrzucenie_z_kodem_i_opisem(status, opis):
 @pytest.mark.parametrize("status", [100, 101, 400, 412])
 def test_odrzucenie_samej_wysylki_to_blad_bramki(status):
     atrapa = Atrapa((status, "Błędny komunikat SOAP"), [(200, "x", _UPO)])
-    with pytest.raises(BramkaEDeklaracjiError, match=str(status)):
+    with pytest.raises(DeklaracjeError, match=str(status)):
         bramka.wyslij(
             _XML_ZEZNANIA, _dane(), srodowisko="test", client=atrapa.klient(), spij=lambda _s: None
         )
@@ -346,13 +346,13 @@ def test_soap_fault_i_nie_xml_to_czytelny_blad_bez_tresci_dokumentu():
         )
 
     klient = httpx.Client(transport=httpx.MockTransport(fault))
-    with pytest.raises(BramkaEDeklaracjiError, match="awaria bramki"):
+    with pytest.raises(DeklaracjeError, match="awaria bramki"):
         bramka.wyslij(_XML_ZEZNANIA, _dane(), srodowisko="test", client=klient)
 
     smieci = httpx.Client(
         transport=httpx.MockTransport(lambda _r: httpx.Response(502, content=b"<html>x"))
     )
-    with pytest.raises(BramkaEDeklaracjiError, match="nie jest XML"):
+    with pytest.raises(DeklaracjeError, match="nie jest XML"):
         bramka.wyslij(_XML_ZEZNANIA, _dane(), srodowisko="test", client=smieci)
 
 
@@ -361,7 +361,7 @@ def test_blad_polaczenia_nie_ujawnia_adresu_ani_danych():
         raise httpx.ConnectError("brak sieci")
 
     klient = httpx.Client(transport=httpx.MockTransport(pada))
-    with pytest.raises(BramkaEDeklaracjiError) as blad:
+    with pytest.raises(DeklaracjeError) as blad:
         bramka.wyslij(_XML_ZEZNANIA, _dane(), srodowisko="test", client=klient)
     assert "ConnectError" in str(blad.value)
     assert _NAZWISKO not in str(blad.value)
@@ -394,9 +394,9 @@ def test_srodowisko_inne_niz_testowe_odmowa_przed_jakimkolwiek_polaczeniem(srodo
     straznik = _NigdyNieWolaj()
     klient = httpx.Client(transport=httpx.MockTransport(straznik))
 
-    with pytest.raises(WysylkaProdukcyjnaNiedostepnaError, match="NIE wyśle"):
+    with pytest.raises(VatJpkError, match="NIE wyśle"):
         bramka.wyslij(_XML_ZEZNANIA, _dane(), srodowisko=srodowisko, client=klient)
-    with pytest.raises(WysylkaProdukcyjnaNiedostepnaError):
+    with pytest.raises(VatJpkError):
         bramka.sprawdz_status(_REF, srodowisko=srodowisko, client=klient)
 
     assert straznik.wywolania == 0
@@ -424,11 +424,11 @@ def test_samo_przestawienie_srodowiska_dozwolonego_na_prod_dalej_odmawia(
     straznik = _NigdyNieWolaj()
     klient = httpx.Client(transport=httpx.MockTransport(straznik))
 
-    with pytest.raises(WysylkaProdukcyjnaNiedostepnaError):
+    with pytest.raises(VatJpkError):
         bramka.wyslij(_XML_ZEZNANIA, _dane(), srodowisko="prod", client=klient)
     atrapa = _przyjecie()
     atrapa.klient = lambda: httpx.Client(transport=httpx.MockTransport(straznik))  # type: ignore[method-assign]
-    with pytest.raises(WysylkaProdukcyjnaNiedostepnaError):
+    with pytest.raises(VatJpkError):
         _wyslij(_cfg(tmp_path), conn, plik_xml, atrapa, srodowisko="prod", okres="2026")
 
     assert straznik.wywolania == 0
@@ -443,20 +443,20 @@ def test_samo_przestawienie_srodowiska_dozwolonego_na_prod_dalej_odmawia(
 
 def test_dokument_juz_z_danymi_autoryzujacymi_odrzucony():
     z_danymi = bramka.dolacz_dane_autoryzujace(_XML_ZEZNANIA, _dane())
-    with pytest.raises(BramkaEDeklaracjiError, match="już element DaneAutoryzujace"):
+    with pytest.raises(DeklaracjeError, match="już element DaneAutoryzujace"):
         bramka.dolacz_dane_autoryzujace(z_danymi, _dane())
 
 
 def test_zly_korzen_i_nie_xml_odrzucone():
-    with pytest.raises(BramkaEDeklaracjiError, match="Deklaracja"):
+    with pytest.raises(DeklaracjeError, match="Deklaracja"):
         bramka.dolacz_dane_autoryzujace(b"<Inny/>", _dane())
-    with pytest.raises(BramkaEDeklaracjiError, match="poprawnym XML"):
+    with pytest.raises(DeklaracjeError, match="poprawnym XML"):
         bramka.dolacz_dane_autoryzujace(b"to nie xml", _dane())
 
 
 def test_nip_dokumentu_rozny_od_autoryzujacego_odrzucony_przed_wyslaniem():
     inny = DaneAutoryzujace("NIP", "1234563218", _IMIE, _NAZWISKO, _URODZONY, Decimal("0"))
-    with pytest.raises(BramkaEDeklaracjiError, match="412"):
+    with pytest.raises(DeklaracjeError, match="412"):
         bramka.dolacz_dane_autoryzujace(_XML_ZEZNANIA, inny)
 
 
@@ -479,7 +479,7 @@ def _xml_z_osoba(imie: str, nazwisko: str, urodzony: str) -> bytes:
     ],
 )
 def test_osoba_w_podmiot1_rozna_od_autoryzujacej_odmowa_z_nazwa_pola(xml_osoby, pole):
-    with pytest.raises(BramkaEDeklaracjiError, match=f"Pole {pole} w Podmiot1") as blad:
+    with pytest.raises(DeklaracjeError, match=f"Pole {pole} w Podmiot1") as blad:
         bramka.dolacz_dane_autoryzujace(_xml_z_osoba(*xml_osoby), _dane())
     assert "Inny" not in str(blad.value) and "1985" not in str(blad.value)
 
@@ -530,7 +530,7 @@ def test_dane_autoryzujace_lamiace_xsd_odrzucone_bez_wartosci_w_komunikacie(zmia
         kwota=Decimal(_KWOTA),
     )
     pola.update(zmiana)
-    with pytest.raises(DaneAutoryzujaceError) as blad:
+    with pytest.raises(NieprawidloweDaneError) as blad:
         DaneAutoryzujace(**pola)  # type: ignore[arg-type]
     for wartosc in zmiana.values():
         if isinstance(wartosc, str) and wartosc:
@@ -695,7 +695,7 @@ def test_status_dla_innego_numeru_tego_samego_pliku_nie_nadpisuje_upo(tmp_path, 
 @pytest.mark.parametrize("numer", ["../x", "a/b", "a\\b", "", "x" * 65])
 def test_numer_referencyjny_spoza_wzorca_odmowa_przed_siecia(tmp_path, conn, plik_xml, numer):
     straznik = _NigdyNieWolaj()
-    with pytest.raises(BramkaEDeklaracjiError, match="Numer referencyjny"):
+    with pytest.raises(DeklaracjeError, match="Numer referencyjny"):
         uslugi_edeklaracje.sprawdz_status_zeznania(
             conn, numer, plik_xml, kontekst=kontekst_testowy(),
             client=httpx.Client(transport=httpx.MockTransport(straznik)),
@@ -754,7 +754,7 @@ def test_kwota_autoryzujaca_domyslnie_z_konfiguracji_dla_roku_2024(tmp_path):
     dane = uslugi_edeklaracje.dane_autoryzujace_z_konfiguracji(cfg, None, rok_skladania=2026)
     assert dane.kwota == Decimal("777.10")
 
-    with pytest.raises(DaneAutoryzujaceError, match="--kwota-przychodu"):
+    with pytest.raises(NieprawidloweDaneError, match="--kwota-przychodu"):
         uslugi_edeklaracje.dane_autoryzujace_z_konfiguracji(cfg, None, rok_skladania=2027)
     argument = uslugi_edeklaracje.dane_autoryzujace_z_konfiguracji(cfg, "5", rok_skladania=2027)
     assert argument.kwota == Decimal("5")
@@ -770,7 +770,7 @@ def test_kwota_autoryzujaca_brak_w_konfiguracji_to_blad_nie_zero(tmp_path):
 
 @pytest.mark.parametrize("kwota", ["NaN", "Infinity", "1e999", "-0.01"])
 def test_kwota_z_tekstu_spoza_zakresu_to_wlasny_blad_walidacji(tmp_path, kwota):
-    with pytest.raises(DaneAutoryzujaceError, match="Pole Kwota"):
+    with pytest.raises(NieprawidloweDaneError, match="Pole Kwota"):
         uslugi_edeklaracje.dane_autoryzujace_z_konfiguracji(
             _cfg(tmp_path), kwota, rok_skladania=2027
         )
@@ -783,12 +783,12 @@ def test_walidacja_przed_zapisem_zly_dokument_i_dane_nie_zostawiaja_sladu(tmp_pa
     atrapa.klient = lambda: httpx.Client(transport=httpx.MockTransport(straznik))  # type: ignore[method-assign]
 
     plik_xml.write_bytes(b"<Inny/>")
-    with pytest.raises(BramkaEDeklaracjiError):
+    with pytest.raises(DeklaracjeError):
         _wyslij(cfg, conn, plik_xml, atrapa)
     plik_xml.write_bytes(_XML_ZEZNANIA)
-    with pytest.raises(DaneAutoryzujaceError):
+    with pytest.raises(NieprawidloweDaneError):
         _wyslij(cfg, conn, plik_xml, atrapa, kwota_przychodu="abc")
-    with pytest.raises(BramkaEDeklaracjiError, match="odczytać"):
+    with pytest.raises(DeklaracjeError, match="odczytać"):
         _wyslij(cfg, conn, plik_xml.with_name("brak.xml"), atrapa)
 
     assert straznik.wywolania == 0
@@ -807,9 +807,9 @@ def test_odmowa_produkcji_w_uslugach_przed_dziennikiem_i_siecia(tmp_path, conn, 
     atrapa = _przyjecie()
     atrapa.klient = lambda: httpx.Client(transport=httpx.MockTransport(straznik))  # type: ignore[method-assign]
 
-    with pytest.raises(WysylkaProdukcyjnaNiedostepnaError):
+    with pytest.raises(VatJpkError):
         _wyslij(_cfg(tmp_path), conn, plik_xml, atrapa, srodowisko="prod", okres="2026")
-    with pytest.raises(WysylkaProdukcyjnaNiedostepnaError):
+    with pytest.raises(VatJpkError):
         uslugi_edeklaracje.sprawdz_status_zeznania(
             conn, _REF, plik_xml, kontekst=kontekst_testowy(), srodowisko="prod", okres="2026"
         )
@@ -898,7 +898,7 @@ def test_wynik_z_testu_nie_staje_sie_zlozeniem_nawet_przy_prod_w_argumencie(conn
     testowy = bramka.WynikBramki(
         _REF, 200, "x", srodowisko="test", adres=bramka.ADRES_TEST, upo_xml=_UPO.encode()
     )
-    with pytest.raises(BramkaEDeklaracjiError, match="nie jest złożeniem"):
+    with pytest.raises(DeklaracjeError, match="nie jest złożeniem"):
         uslugi_edeklaracje._odnotuj_zlozenie(
             conn, kontekst_testowy(), wynik=testowy, ref_id=_REF, sciezka_upo=None,
             sha256_pliku=None,
@@ -944,7 +944,7 @@ def test_galaz_produkcyjna_bez_okresu_odmowa_przed_wysylka(
     straznik = _NigdyNieWolaj()
     atrapa = _przyjecie()
     atrapa.klient = lambda: httpx.Client(transport=httpx.MockTransport(straznik))  # type: ignore[method-assign]
-    with pytest.raises(BramkaEDeklaracjiError, match="okresu"):
+    with pytest.raises(DeklaracjeError, match="okresu"):
         _wyslij(_cfg(tmp_path), conn, plik_xml, atrapa, srodowisko="prod")
     assert straznik.wywolania == 0
 

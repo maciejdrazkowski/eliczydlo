@@ -12,6 +12,7 @@ akcji poziomu sąsiedniego."""
 
 from __future__ import annotations
 
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 import pytest
 
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
@@ -151,7 +152,7 @@ def test_adapter_zapisz_profil_ubezpieczonego_pesel_zduplikowany_przechodzi_prze
     conn = db.polacz(sciezka_bazy)
     _zapisz_osobe_wprost(conn, pesel="87010112345")
 
-    with pytest.raises(podatki_ubezpieczenie.ZdublowanyPeselError):
+    with pytest.raises(PodatkiError):
         polecenia.zapisz_profil_ubezpieczonego(
             cfg, conn, kontekst=kontekst_testowy(), imie="Inna", nazwisko="Osoba",
             pesel="87010112345", rola="pracownik",
@@ -191,7 +192,7 @@ def test_adapter_zapisz_okres_ubezpieczenia_nakladajacego_sie_przechodzi_przez_w
     id_osoby = _zapisz_osobe_wprost(conn)
     _zapisz_okres_wprost(conn, ubezpieczony_id=id_osoby, obowiazuje_od=date(2026, 1, 1))
 
-    with pytest.raises(podatki_ubezpieczenie.NakladanieOkresowUbezpieczeniaError):
+    with pytest.raises(PodatkiError):
         polecenia.zapisz_okres_ubezpieczenia(
             cfg, conn, kontekst=kontekst_testowy(), ubezpieczony_id=id_osoby,
             kod_tytulu="051100", obowiazuje_od_tekst="2026-03-01",
@@ -236,7 +237,7 @@ def test_adapter_zapisz_ulge_skladkowa_na_start_bez_daty_konca_przechodzi_przez_
     id_osoby = _zapisz_osobe_wprost(conn)
     id_okresu = _zapisz_okres_wprost(conn, ubezpieczony_id=id_osoby)
 
-    with pytest.raises(podatki_ubezpieczenie.UlgaPrzekraczaLimitError):
+    with pytest.raises(NieprawidloweDaneError):
         polecenia.zapisz_ulge_skladkowa(
             cfg, conn, kontekst=kontekst_testowy(), okres_ubezpieczenia_id=id_okresu,
             rodzaj="ulga_na_start", obowiazuje_od_tekst="2026-01-01",

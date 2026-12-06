@@ -8,7 +8,7 @@
 -- „Zarejestruj wpłatę"/„Zarejestruj płatność" dla niego odmawiałby
 -- `IntegrityError` z bazy zamiast czytelnej odmowy domenowej — surowy
 -- błąd silnika bazy zamiast komunikatu pod odbiorcę, dokładnie ten
--- rodzaj luki, przed którym broni `podatki.wplaty.NieprawidlowaWplataError`
+-- rodzaj luki, przed którym broni odmowa `podatki.wplata` z `podatki/wplaty.py`
 -- dla pozostałych dwóch rodzajów.
 --
 -- SQLite nie umie zmienić CHECK istniejącej kolumny bez przebudowy

@@ -12,6 +12,7 @@ deklaracja.py`."""
 
 from __future__ import annotations
 
+from eliczydlo.bledy import PodatkiError
 import sqlite3
 from datetime import date
 from decimal import Decimal
@@ -179,7 +180,7 @@ def test_forma_ryczalt_odmawia_z_nazwanym_powodem(conn: sqlite3.Connection):
     _profil(conn, forma_opodatkowania="ryczalt")
 
     with pytest.raises(
-        deklaracja.FormaOpodatkowaniaNieobslugiwanaError, match="'ryczalt'"
+        PodatkiError, match="'ryczalt'"
     ):
         deklaracja.wylicz_narastajaco(conn, "2026-07", "2026-07")
 
@@ -193,7 +194,7 @@ def test_generuj_wydruk_odmawia_dla_profilu_skala(conn: sqlite3.Connection):
     _profil(conn, forma_opodatkowania="skala")
 
     with pytest.raises(
-        deklaracja.FormaOpodatkowaniaNieobslugiwanaError, match="PIT-36L"
+        PodatkiError, match="PIT-36L"
     ):
         deklaracja.generuj_wydruk(
             conn,
@@ -300,5 +301,5 @@ def test_skladka_za_miesiac_wg_profilu_ryczalt_odmawia(conn: sqlite3.Connection)
     _z_dochodem_lipca(conn)
     _profil(conn, forma_opodatkowania="ryczalt")
 
-    with pytest.raises(deklaracja.FormaOpodatkowaniaNieobslugiwanaError):
+    with pytest.raises(PodatkiError):
         deklaracja.skladka_za_miesiac_wg_profilu(conn, "2026-08", skladki_spoleczne=Decimal("0"))

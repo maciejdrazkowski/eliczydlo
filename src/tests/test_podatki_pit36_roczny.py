@@ -6,6 +6,7 @@ Oczekiwane kwoty policzone RĘCZNIE, nie testowaną funkcją."""
 
 from __future__ import annotations
 
+from eliczydlo.bledy import KpirError, PodatkiError
 import sqlite3
 from datetime import date
 from decimal import Decimal
@@ -182,7 +183,7 @@ def test_odmawia_dla_roku_liniowego(conn: sqlite3.Connection):
     _zaksieguj_przychod(conn, f"{rok}-01", "50000.00", 1)
     _zamknij_rok(conn, rok)
 
-    with pytest.raises(pit36_roczny.RokOFormieNiejednolitejError, match="liniowy"):
+    with pytest.raises(PodatkiError, match="liniowy"):
         pit36_roczny.wylicz(conn, rok)
 
 
@@ -203,7 +204,7 @@ def test_odmawia_dla_roku_o_formie_mieszanej(conn: sqlite3.Connection):
     _zaksieguj_przychod(conn, f"{rok}-01", "50000.00", 1)
     _zamknij_rok(conn, rok)
 
-    with pytest.raises(pit36_roczny.RokOFormieNiejednolitejError) as wyjatek:
+    with pytest.raises(PodatkiError) as wyjatek:
         pit36_roczny.wylicz(conn, rok)
     assert "liniowy" in str(wyjatek.value)
     assert "skala" in str(wyjatek.value)
@@ -219,12 +220,12 @@ def test_odmawia_dla_roku_z_niezamknietym_miesiacem(conn: sqlite3.Connection):
     _zaksieguj_przychod(conn, f"{rok}-01", "50000.00", 1)
     _zamknij_rok(conn, rok, pomin_miesiac=6)
 
-    with pytest.raises(zamkniecie_roku.RokNiekompletnyError, match="2026-06"):
+    with pytest.raises(KpirError, match="2026-06"):
         pit36_roczny.wylicz(conn, rok)
 
 
 def test_wylicz_rok_bez_stawek_rzuca_blad_czytelny_przed_kompletnoscia(conn: sqlite3.Connection):
-    with pytest.raises(stawki.BrakStawekDlaRokuError, match="2028"):
+    with pytest.raises(PodatkiError, match="2028"):
         pit36_roczny.wylicz(conn, 2028)
 
 
@@ -233,7 +234,7 @@ def test_wylicz_bez_remanentu_koncowego_rzuca_niekompletny(conn: sqlite3.Connect
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0")
     )
-    with pytest.raises(zamkniecie_roku.RokNiekompletnyError):
+    with pytest.raises(KpirError):
         pit36_roczny.wylicz(conn, 2026)
 
 

@@ -47,28 +47,21 @@ from pathlib import Path
 
 import httpx
 
+from eliczydlo.bledy import DeklaracjeError, NieprawidloweDaneError, OdpytywanieUPOError
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.edeklaracje import bramka
-from eliczydlo.edeklaracje.bramka import (
-    BramkaEDeklaracjiError,
-    DaneAutoryzujace,
-    DaneAutoryzujaceError,
-    OdpytywanieUPOError,
-    WynikBramki,
-    WysylkaProdukcyjnaNiedostepnaError,
-)
+from eliczydlo.edeklaracje.bramka import DaneAutoryzujace, WynikBramki
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi.wejscie import operacja
 
 __all__ = [
-    "BramkaEDeklaracjiError",
-    "DaneAutoryzujaceError",
+    "DeklaracjeError",
+    "NieprawidloweDaneError",
     "OdpytywanieUPOError",
     "WynikWyslania",
-    "WysylkaProdukcyjnaNiedostepnaError",
     "dane_autoryzujace_z_konfiguracji",
     "sciezka_upo",
     "sprawdz_status_zeznania",
@@ -120,17 +113,17 @@ def dane_autoryzujace_z_konfiguracji(
     if kwota_przychodu is None:
         rok_kwoty = bramka.rok_kwoty_autoryzujacej(rok_skladania)
         if rok_kwoty != _ROK_KWOTY_W_KONFIGURACJI:
-            raise DaneAutoryzujaceError(
+            raise NieprawidloweDaneError(
                 f"Kwota autoryzująca dotyczy roku {rok_kwoty}, a config.toml ma "
                 f"tylko [jpk] kwota_przychodu_{_ROK_KWOTY_W_KONFIGURACJI}. Podaj "
-                "kwotę przychodu za ten rok w --kwota-przychodu."
+                "kwotę przychodu za ten rok w --kwota-przychodu.", kod="edeklaracje.dane_autoryzujace"
             )
         kwota_przychodu = cfg.kwota_przychodu_2024
     try:
         kwota = Decimal(kwota_przychodu.strip().replace(",", "."))
     except InvalidOperation:
-        raise DaneAutoryzujaceError(
-            "Pole Kwota musi być liczbą (np. 0 albo 123.50)."
+        raise NieprawidloweDaneError(
+            "Pole Kwota musi być liczbą (np. 0 albo 123.50).", kod="edeklaracje.dane_autoryzujace"
         ) from None
     # Parser TOML daje `date` dla daty niecytowanej i `str` dla zacytowanej
     # (ten sam wzorzec co w `jpk/st.py`); obie formy są w użyciu.
@@ -139,11 +132,11 @@ def dane_autoryzujace_z_konfiguracji(
         try:
             urodzony = date.fromisoformat(urodzony)
         except ValueError:
-            raise DaneAutoryzujaceError(
-                "Pole DataUrodzenia w config.toml [podatnik] musi mieć postać RRRR-MM-DD."
+            raise NieprawidloweDaneError(
+                "Pole DataUrodzenia w config.toml [podatnik] musi mieć postać RRRR-MM-DD.", kod="edeklaracje.dane_autoryzujace"
             ) from None
     if not isinstance(urodzony, date):
-        raise DaneAutoryzujaceError("Pole DataUrodzenia w config.toml [podatnik] jest niepoprawne.")
+        raise NieprawidloweDaneError("Pole DataUrodzenia w config.toml [podatnik] jest niepoprawne.", kod="edeklaracje.dane_autoryzujace")
     return DaneAutoryzujace(
         typ_identyfikatora="NIP",
         identyfikator=cfg.firma_nip,
@@ -159,8 +152,8 @@ def sciezka_upo(sciezka_xml: Path, srodowisko: str, ref_id: str) -> Path:
     nie wyglądało na produkcyjne, a numer referencyjny, żeby UPO kolejnej
     wysyłki tego samego pliku nie nadpisało poprzedniego."""
     if not _WZORZEC_REF.match(ref_id):
-        raise BramkaEDeklaracjiError(
-            "Numer referencyjny może mieć tylko litery i cyfry (do 64 znaków)."
+        raise DeklaracjeError(
+            "Numer referencyjny może mieć tylko litery i cyfry (do 64 znaków).", kod="edeklaracje.bramka"
         )
     return sciezka_xml.with_name(f"{sciezka_xml.stem}-UPO-{srodowisko}-{ref_id}.xml")
 
@@ -169,8 +162,8 @@ def _wczytaj(sciezka_xml: Path) -> bytes:
     try:
         return sciezka_xml.read_bytes()
     except OSError:
-        raise BramkaEDeklaracjiError(
-            f"Nie można odczytać pliku zeznania: {sciezka_xml}."
+        raise DeklaracjeError(
+            f"Nie można odczytać pliku zeznania: {sciezka_xml}.", kod="edeklaracje.bramka"
         ) from None
 
 
@@ -279,9 +272,9 @@ def _odnotuj_zlozenie(
     wyłącznie dla środowiska produkcyjnego: patrz docstring modułu. Wynik
     z innego środowiska to błąd programu, nie złożenie."""
     if wynik.srodowisko != "prod":
-        raise BramkaEDeklaracjiError(
+        raise DeklaracjeError(
             f"Wynik ze środowiska '{wynik.srodowisko}' ({wynik.adres}) nie jest "
-            "złożeniem; wiersz rejestru złożeń nie powstanie."
+            "złożeniem; wiersz rejestru złożeń nie powstanie.", kod="edeklaracje.bramka"
         )
     if wynik.przyjete:
         status, uwagi = "przyjete", None
@@ -327,7 +320,7 @@ def wyslij_zeznanie(
     `oczekiwany_sha256` to skrót pliku z wydruku kontrolnego: bajty pliku
     są czytane raz, skrót liczony z nich i wysyłane są te same bajty, więc
     plik nadpisany między sprawdzeniem a wysyłką nie przejdzie. Inny skrót
-    to `BramkaEDeklaracjiError(PLIK_ZEZNANIA_ZMIENIONY)` przed zapisem
+    to odmowa `edeklaracje.bramka` (stała `PLIK_ZEZNANIA_ZMIENIONY`) przed zapisem
     i połączeniem.
 
     Wysyłka leży poza transakcją (nie da się jej wycofać): przed nią
@@ -340,14 +333,14 @@ def wyslij_zeznanie(
     `OdpytywanieUPOError` (numer w `ref_id`)."""
     bramka.sprawdz_czy_wolno_wyslac(srodowisko)
     if srodowisko == "prod" and okres is None:
-        raise BramkaEDeklaracjiError(
-            "Złożenie produkcyjne wymaga okresu (rok zeznania) do rejestru złożeń."
+        raise DeklaracjeError(
+            "Złożenie produkcyjne wymaga okresu (rok zeznania) do rejestru złożeń.", kod="edeklaracje.bramka"
         )
     teraz = teraz or datetime.now()
     xml = _wczytaj(sciezka_xml)
     sha256_pliku = hashlib.sha256(xml).hexdigest()
     if oczekiwany_sha256 is not None and sha256_pliku != oczekiwany_sha256.lower():
-        raise BramkaEDeklaracjiError(PLIK_ZEZNANIA_ZMIENIONY)
+        raise DeklaracjeError(PLIK_ZEZNANIA_ZMIENIONY, kod="edeklaracje.bramka")
     dane = dane_autoryzujace_z_konfiguracji(cfg, kwota_przychodu, rok_skladania=teraz.year)
     # Walidacja dokumentu i danych przed zapisem czegokolwiek.
     bramka.dolacz_dane_autoryzujace(xml, dane)
@@ -429,8 +422,8 @@ def sprawdz_status_zeznania(
     wpisu."""
     bramka.sprawdz_czy_wolno_wyslac(srodowisko)
     if srodowisko == "prod" and okres is None:
-        raise BramkaEDeklaracjiError(
-            "Złożenie produkcyjne wymaga okresu (rok zeznania) do rejestru złożeń."
+        raise DeklaracjeError(
+            "Złożenie produkcyjne wymaga okresu (rok zeznania) do rejestru złożeń.", kod="edeklaracje.bramka"
         )
     sciezka_upo(sciezka_xml, srodowisko, ref_id)  # walidacja numeru przed siecią
     wynik = bramka.sprawdz_status(ref_id, srodowisko=srodowisko, client=client)

@@ -99,7 +99,7 @@ niż ekran, z którego przyszła ta sama operacja.
 9. **Brak reguły albo konfiguracji** — `RemanentyRoku.brak_eksportu`:
    zapis remanentu wyłączony zdaniem „Brak katalogu eksportu — remanent
    zmienia księgę, więc nie zapisze się bez eksportu audytowego."
-   `BrakRegulyError` tu nie występuje (remanent nie potrzebuje modułu
+   `podatki.brak_reguly` tu nie występuje (remanent nie potrzebuje modułu
    stawek na rok).
 
 Ten ekran NIE zamyka roku, nie liczy dochodu ani korekty remanentowej,
@@ -771,7 +771,7 @@ def _tekst_kafla(wartosc_tekst: str, liczba_pozycji: int) -> str:
 
 def _zdanie_stanu_pustego(dane: polecenia.RemanentyRoku) -> str:
     """Stan 3, oba warianty. Pierwsze zdanie
-    odpowiada `RokNiekompletnyError` z `kpir.zamkniecie_roku.waliduj_
+    odpowiada odmowie `kpir.rok_niekompletny` z `kpir.zamkniecie_roku.waliduj_
     kompletnosc_roku`, więc ekran mówi to samo, co powiedziałaby domena
     przy próbie zamknięcia roku."""
     if not dane.kafel_poczatkowy_tekst:

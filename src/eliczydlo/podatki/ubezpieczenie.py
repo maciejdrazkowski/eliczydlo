@@ -40,12 +40,13 @@ miejsce. Od mieszka tam, gdzie mieszka każdy inny przepis w tym
 programie — w `podatki.rejestr_regul` pod kluczem
 `ULGA_NA_START_LIMIT_MIESIECY` — i `zapisz_ulge` czyta ją stamtąd na
 dzień rozpoczęcia ulgi. Brak reguły na ten dzień (np. ulga zgłoszona
-przed 30.04.2018) kończy się `BrakRegulyError` z rejestru, nie cichym
+przed 30.04.2018) kończy się `podatki.brak_reguly` z rejestru, nie cichym
 podstawieniem szóstki."""
 
 from __future__ import annotations
 
 import calendar
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 import sqlite3
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -86,52 +87,6 @@ _CO_UZUPELNIC = (
 
 _PODPIS_NAKLADANIE_OKRES = "nachodzi na istniejący okres tej osoby"
 _PODPIS_PESEL = "UNIQUE constraint failed: ubezpieczony.pesel"
-
-
-class NieprawidlowyUbezpieczonyError(ValueError):
-    """Dane osoby ubezpieczonej się nie zgadzają — komunikat pod
-    odbiorcę w oknie."""
-
-
-class ZdublowanyPeselError(RuntimeError):
-    """Osoba o tym PESEL-u jest już w kartotece — tłumaczenie
-    `uq_ubezpieczony_pesel` z `sqlite3.IntegrityError`."""
-
-
-class NieprawidlowyOkresUbezpieczeniaError(ValueError):
-    """Dane okresu ubezpieczenia się nie zgadzają."""
-
-
-class NakladanieOkresowUbezpieczeniaError(RuntimeError):
-    """Nowy okres nachodzi na istniejący okres tej samej osoby —
-    tłumaczenie `trg_okres_ubezpieczenia_nakladanie_*`."""
-
-
-class BrakOkresuUbezpieczeniaError(RuntimeError):
-    """Żaden okres ubezpieczenia tej osoby nie obejmuje żądanego dnia —
-    program nie zna kodu tytułu ani podstawy zdrowotnej na ten dzień i
-    odmawia zamiast zgadywać (ta sama zasada co `podatki.profil
-    .BrakProfiluError` / `podatki.rejestr_regul.BrakRegulyError`)."""
-
-
-class ZakresSkladekNieobslugiwanyError(RuntimeError):
-    """Okres ubezpieczenia właściciela ma kod tytułu inny niż 05 10 xx.
-
-    Zaliczka PIT i DRA przyjmują zerowe składki społeczne z działalności,
-    a to jest prawdą tylko przy zbiegu tytułów (`ZAKRES_SKLADEK`). Przy
-    innym tytule program musiałby policzyć pełne składki społeczne,
-    których nie obsługuje, więc odmawia zamiast podać złą kwotę."""
-
-
-class NieprawidlowaUlgaError(ValueError):
-    """Dane ulgi się nie zgadzają."""
-
-
-class UlgaPrzekraczaLimitError(ValueError):
-    """„Ulga na start" zgłoszona na dłużej niż 6 miesięcy (art. 18 ust. 1
-    ustawy — Prawo przedsiębiorców) — to nie jest błąd zapisu, to
-    przepis, którego program pilnuje zamiast przyjąć twierdzenie bez
-    pokrycia."""
 
 
 @dataclass(frozen=True)
@@ -217,17 +172,17 @@ def zapisz_ubezpieczonego(
     komunikat zamiast surowego `CHECK constraint failed`) i to, co
     naprawdę bywa pomyłką wpisania — spacje albo myślniki w numerze."""
     if not imie.strip():
-        raise NieprawidlowyUbezpieczonyError("Imię nie może być puste.")
+        raise NieprawidloweDaneError("Imię nie może być puste.", kod="podatki.ubezpieczony")
     if not nazwisko.strip():
-        raise NieprawidlowyUbezpieczonyError("Nazwisko nie może być puste.")
+        raise NieprawidloweDaneError("Nazwisko nie może być puste.", kod="podatki.ubezpieczony")
     if rola not in ROLE:
-        raise NieprawidlowyUbezpieczonyError(
-            f"Rola „{rola}” jest nieznana. Dopuszczalne: " + ", ".join(ROLE) + "."
+        raise NieprawidloweDaneError(
+            f"Rola „{rola}” jest nieznana. Dopuszczalne: " + ", ".join(ROLE) + ".", kod="podatki.ubezpieczony"
         )
     pesel_oczyszczony = pesel.replace(" ", "").replace("-", "")
     if len(pesel_oczyszczony) != 11 or not pesel_oczyszczony.isdigit():
-        raise NieprawidlowyUbezpieczonyError(
-            f"PESEL „{pesel}” nie ma kształtu jedenastu cyfr."
+        raise NieprawidloweDaneError(
+            f"PESEL „{pesel}” nie ma kształtu jedenastu cyfr.", kod="podatki.ubezpieczony"
         )
     with transakcja(conn):
         try:
@@ -239,9 +194,9 @@ def zapisz_ubezpieczonego(
         except sqlite3.IntegrityError as kolizja:
             if _PODPIS_PESEL not in str(kolizja):
                 raise
-            raise ZdublowanyPeselError(
+            raise PodatkiError(
                 f"Osoba o numerze PESEL {maskuj_pesel(pesel_oczyszczony)} jest już "
-                "w kartotece — sprawdź, czy to nie duplikat."
+                "w kartotece — sprawdź, czy to nie duplikat.", kod="podatki.zdublowany_pesel"
             ) from kolizja
         return wymagany_lastrowid(kursor)
 
@@ -295,25 +250,25 @@ def zapisz_okres(
     bazy — baza spacji nie przepuści (CHECK GLOB sześciu cyfr)."""
     kod_kanoniczny = znormalizuj(kod_tytulu)
     if podstawa_zdrowotnej not in PODSTAWY_ZDROWOTNEJ:
-        raise NieprawidlowyOkresUbezpieczeniaError(
+        raise NieprawidloweDaneError(
             f"Podstawa składki zdrowotnej „{podstawa_zdrowotnej}” jest nieznana. "
-            "Dopuszczalne: " + ", ".join(PODSTAWY_ZDROWOTNEJ) + "."
+            "Dopuszczalne: " + ", ".join(PODSTAWY_ZDROWOTNEJ) + ".", kod="podatki.okres_ubezpieczenia"
         )
     if obowiazuje_do is not None and obowiazuje_do < obowiazuje_od:
-        raise NieprawidlowyOkresUbezpieczeniaError(
+        raise NieprawidloweDaneError(
             f"Data końca {obowiazuje_do.isoformat()} jest wcześniejsza niż data "
-            f"początku {obowiazuje_od.isoformat()}."
+            f"początku {obowiazuje_od.isoformat()}.", kod="podatki.okres_ubezpieczenia"
         )
     zakres_bez_duplikatow = tuple(dict.fromkeys(zakres_skladek))
     if not zakres_bez_duplikatow:
-        raise NieprawidlowyOkresUbezpieczeniaError(
-            "Okres ubezpieczenia musi wskazywać przynajmniej jeden rodzaj składki."
+        raise NieprawidloweDaneError(
+            "Okres ubezpieczenia musi wskazywać przynajmniej jeden rodzaj składki.", kod="podatki.okres_ubezpieczenia"
         )
     nieznane = [s for s in zakres_bez_duplikatow if s not in SKLADKI]
     if nieznane:
-        raise NieprawidlowyOkresUbezpieczeniaError(
+        raise NieprawidloweDaneError(
             f"Nieznane rodzaje składek: {', '.join(nieznane)}. Dopuszczalne: "
-            + ", ".join(SKLADKI) + "."
+            + ", ".join(SKLADKI) + ".", kod="podatki.okres_ubezpieczenia"
         )
 
     with transakcja(conn):
@@ -333,7 +288,7 @@ def zapisz_okres(
         except sqlite3.IntegrityError as kolizja:
             if _PODPIS_NAKLADANIE_OKRES not in str(kolizja):
                 raise
-            raise NakladanieOkresowUbezpieczeniaError(str(kolizja)) from kolizja
+            raise PodatkiError(str(kolizja), kod="podatki.nakladanie_okresow_ubezpieczenia") from kolizja
         okres_id = wymagany_lastrowid(kursor)
         for skladka in zakres_bez_duplikatow:
             conn.execute(
@@ -361,7 +316,7 @@ def obowiazujacy_okres(
 ) -> OkresUbezpieczenia:
     """Okres ubezpieczenia tej osoby obowiązujący `na_dzien` —
     odpowiednik `podatki.profil.obowiazujacy`, dla podlegania ubezpieczeniu
-    zamiast formy opodatkowania. Podnosi `BrakOkresuUbezpieczeniaError`
+    zamiast formy opodatkowania. Podnosi `podatki.brak_okresu_ubezpieczenia`
     zamiast zwrócić `None` albo podstawić stałą `KOD_TYTULU_UBEZPIECZENIA
     _DRA` — warunku niepotwierdzonego nie wolno policzyć jako
     spełniony."""
@@ -375,10 +330,10 @@ def obowiazujacy_okres(
         (ubezpieczony_id, dzien, dzien),
     ).fetchone()
     if wiersz is None:
-        raise BrakOkresuUbezpieczeniaError(
+        raise PodatkiError(
             f"Osoba #{ubezpieczony_id} nie ma okresu ubezpieczenia obejmującego "
             f"dzień {na_dzien.isoformat()} — program nie zna kodu tytułu ani "
-            "podstawy zdrowotnej na ten dzień."
+            "podstawy zdrowotnej na ten dzień.", kod="podatki.brak_okresu_ubezpieczenia"
         )
     return _z_wiersza_okresu(conn, wiersz)
 
@@ -415,27 +370,27 @@ def wymagaj_zbiegu_tytulow(
     jest dopuszczony, bo tak wygląda miesiąc rozpoczęcia działalności, a
     ta funkcja nie zna jej daty.
 
-    Odmowy: `BrakOkresuUbezpieczeniaError` (brak właściciela w kartotece
+    Odmowy: `podatki.brak_okresu_ubezpieczenia` (brak właściciela w kartotece
     albo okresu w miesiącu, z tym, co uzupełnić),
-    `ZakresSkladekNieobslugiwanyError` (inny kod tytułu),
-    `NieprawidlowyUbezpieczonyError` (więcej niż jeden aktywny
+    `podatki.zakres_skladek_nieobslugiwany` (inny kod tytułu),
+    `podatki.ubezpieczony` (więcej niż jeden aktywny
     właściciel). Czyta bazę bez zmiany `conn.row_factory`, bo woła ją
     silnik zaliczki w środku własnych odczytów."""
     wlasciciele = conn.execute(
         "SELECT id FROM ubezpieczony WHERE rola = 'wlasciciel' AND aktywny = 1"
     ).fetchall()
     if not wlasciciele:
-        raise BrakOkresuUbezpieczeniaError(
+        raise PodatkiError(
             "Kartoteka ubezpieczonych nie ma aktywnej osoby w roli właściciela, "
             f"więc program nie zna tytułu ubezpieczenia od {miesiac_od} do "
             f"{miesiac_do} i nie policzy zaliczki PIT ani DRA. "
-            f"{ZAKRES_SKLADEK} {_CO_UZUPELNIC}"
+            f"{ZAKRES_SKLADEK} {_CO_UZUPELNIC}", kod="podatki.brak_okresu_ubezpieczenia"
         )
     if len(wlasciciele) > 1:
-        raise NieprawidlowyUbezpieczonyError(
+        raise NieprawidloweDaneError(
             "Kartoteka ubezpieczonych ma więcej niż jedną aktywną osobę w roli "
             "właściciela, więc program nie wie, czyj okres ubezpieczenia "
-            "rozstrzyga o składkach. Zostaw aktywną jedną osobę w tej roli."
+            "rozstrzyga o składkach. Zostaw aktywną jedną osobę w tej roli.", kod="podatki.ubezpieczony"
         )
     okresy = [
         (
@@ -459,11 +414,11 @@ def wymagaj_zbiegu_tytulow(
         ]
         inne = [kod for kod, _, _ in w_miesiacu if kod[:4] != KOD_ZBIEGU_TYTULOW]
         if inne:
-            raise ZakresSkladekNieobslugiwanyError(
+            raise PodatkiError(
                 f"Okres ubezpieczenia właściciela obowiązujący w {miesiac} ma "
                 f"kod tytułu {sformatuj_do_czytania(inne[0])}, a nie 05 10 xx. "
                 f"{ZAKRES_SKLADEK} Zaliczki PIT i DRA za ten miesiąc program "
-                "nie policzy."
+                "nie policzy.", kod="podatki.zakres_skladek_nieobslugiwany"
             )
         pokryte_do: date | None = None
         for _, od, do in w_miesiacu:
@@ -472,11 +427,11 @@ def wymagaj_zbiegu_tytulow(
             koniec_okresu = koniec if do is None else min(do, koniec)
             pokryte_do = koniec_okresu if pokryte_do is None else max(pokryte_do, koniec_okresu)
         if pokryte_do is None or pokryte_do < koniec:
-            raise BrakOkresuUbezpieczeniaError(
+            raise PodatkiError(
                 f"Okresy ubezpieczenia właściciela nie obejmują całego {miesiac}, "
                 "więc program nie wie, czy w tym miesiącu zachodzi zbieg "
                 f"tytułów, i nie policzy zaliczki PIT ani DRA. {ZAKRES_SKLADEK} "
-                f"{_CO_UZUPELNIC}"
+                f"{_CO_UZUPELNIC}", kod="podatki.brak_okresu_ubezpieczenia"
             )
 
 
@@ -507,26 +462,26 @@ def zapisz_ulge(
     _MIESIECY` (art. 18 ust. 1 ustawy — Prawo przedsiębiorców) — stan
     7(b) ekranu Profile ubezpieczeniowe. Limit jest odczytywany na dzień
     `obowiazuje_od` ulgi; brak reguły na ten dzień (ulga sprzed
-    30.04.2018) kończy się `BrakRegulyError`, nie cichym domyślnym
+    30.04.2018) kończy się `podatki.brak_reguly`, nie cichym domyślnym
     „6". Schemat tego CELOWO nie sprawdza (migracja 0026: „to jest
     przepis, a przepisy mieszkają w rejestrze reguł, nie w CHECK-u")."""
     if rodzaj not in RODZAJE_ULG:
-        raise NieprawidlowaUlgaError(
+        raise NieprawidloweDaneError(
             f"Rodzaj ulgi „{rodzaj}” jest nieznany. Dopuszczalne: "
-            + ", ".join(RODZAJE_ULG) + "."
+            + ", ".join(RODZAJE_ULG) + ".", kod="podatki.ulga"
         )
     if not podstawa_prawna.strip():
-        raise NieprawidlowaUlgaError("Podstawa prawna nie może być pusta.")
+        raise NieprawidloweDaneError("Podstawa prawna nie może być pusta.", kod="podatki.ulga")
     if obowiazuje_do is not None and obowiazuje_do < obowiazuje_od:
-        raise NieprawidlowaUlgaError(
+        raise NieprawidloweDaneError(
             f"Data końca {obowiazuje_do.isoformat()} jest wcześniejsza niż data "
-            f"początku {obowiazuje_od.isoformat()}."
+            f"początku {obowiazuje_od.isoformat()}.", kod="podatki.ulga"
         )
 
     if rodzaj == "ulga_na_start":
         # Brak reguły na `obowiazuje_od` (np. ulga zgłoszona przed
         # 30.04.2018, kiedy przepis jeszcze nie obowiązywał) podnosi
-        # `rejestr_regul.BrakRegulyError` i to jest zamierzone — program
+        # `podatki.brak_reguly` i to jest zamierzone — program
         # odmawia zamiast policzyć limitem, który wtedy nie istniał.
         limit_miesiecy = int(
             rejestr_regul.wartosc(
@@ -534,20 +489,20 @@ def zapisz_ulge(
             )
         )
         if obowiazuje_do is None:
-            raise UlgaPrzekraczaLimitError(
+            raise NieprawidloweDaneError(
                 "„Ulga na start” nie może być otwarta bezterminowo — trwa "
                 f"najwyżej {limit_miesiecy} miesięcy od dnia podjęcia "
                 "działalności (art. 18 ust. 1 ustawy — Prawo przedsiębiorców); "
-                "podaj datę końca."
+                "podaj datę końca.", kod="podatki.ulga_przekracza_limit"
             )
         granica = _dodaj_miesiace(obowiazuje_od, limit_miesiecy) - timedelta(days=1)
         if obowiazuje_do > granica:
-            raise UlgaPrzekraczaLimitError(
+            raise NieprawidloweDaneError(
                 f"„Ulga na start” od {obowiazuje_od.isoformat()} do "
                 f"{obowiazuje_do.isoformat()} trwa dłużej niż "
                 f"{limit_miesiecy} miesięcy (art. 18 ust. 1 ustawy — "
                 f"Prawo przedsiębiorców) — najpóźniejsza dopuszczalna data końca to "
-                f"{granica.isoformat()}."
+                f"{granica.isoformat()}.", kod="podatki.ulga_przekracza_limit"
             )
 
     with transakcja(conn):

@@ -19,6 +19,7 @@ Testy celują w cztery miejsca, gdzie rejestr może skłamać:
 
 from __future__ import annotations
 
+from eliczydlo.bledy import NieprawidloweDaneError
 import sqlite3
 
 import pytest
@@ -127,7 +128,7 @@ def test_rok_jest_poprawnym_okresem(conn: sqlite3.Connection) -> None:
 def test_odmawia_okresu_nie_bedacego_miesiacem_ani_rokiem(
     conn: sqlite3.Connection, zly_okres: str
 ) -> None:
-    with pytest.raises(model.ZlozenieError, match="nie jest ani miesiącem"):
+    with pytest.raises(NieprawidloweDaneError, match="nie jest ani miesiącem"):
         model.zapisz(
             conn,
             kanal="zus_dra",
@@ -141,16 +142,16 @@ def test_odmawia_okresu_nie_bedacego_miesiacem_ani_rokiem(
 def test_odmawia_daty_zlozenia_spoza_formatu(
     conn: sqlite3.Connection, zla_data: str
 ) -> None:
-    with pytest.raises(model.ZlozenieError, match="YYYY-MM-DD"):
+    with pytest.raises(NieprawidloweDaneError, match="YYYY-MM-DD"):
         model.zapisz(
             conn, kanal="zus_dra", rodzaj="ZUS DRA", zlozono=zla_data
         )
 
 
 def test_odmawia_nieznanego_kanalu_i_statusu(conn: sqlite3.Connection) -> None:
-    with pytest.raises(model.ZlozenieError, match="kanal"):
+    with pytest.raises(NieprawidloweDaneError, match="kanal"):
         model.zapisz(conn, kanal="ksef", rodzaj="X", zlozono="2026-09-01")
-    with pytest.raises(model.ZlozenieError, match="status"):
+    with pytest.raises(NieprawidloweDaneError, match="status"):
         model.zapisz(
             conn,
             kanal="zus_dra",
@@ -249,7 +250,7 @@ def test_entity_id_uzupelnia_sie_z_podmiotu(
 def test_dokument_roczny_wymaga_okresu_rrrr(
     conn: sqlite3.Connection, rodzaj: str, zly_okres: str | None
 ) -> None:
-    with pytest.raises(model.ZlozenieError, match="wymaga okresu RRRR"):
+    with pytest.raises(NieprawidloweDaneError, match="wymaga okresu RRRR"):
         model.zapisz(
             conn,
             kanal="inny",

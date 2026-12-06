@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
+from eliczydlo.bledy import NieprawidloweDaneError
 from pathlib import Path
 
 import pytest
@@ -191,14 +192,14 @@ def test_modul_domenowy_nie_siega_do_kpir():
 )
 @pytest.mark.parametrize("wartosc", [None, "", "  "])
 def test_brak_kwoty_to_odmowa_bez_zapisu(cfg, conn, pole, wartosc):
-    with pytest.raises(pit37.NieprawidlowaInformacjaPitError, match="Brak kwoty"):
+    with pytest.raises(NieprawidloweDaneError, match="Brak kwoty"):
         _dodaj(cfg, conn, **{pole: wartosc})
     assert conn.execute("SELECT COUNT(*) FROM informacja_pit").fetchone()[0] == 0
 
 
 @pytest.mark.parametrize("wartosc", ["NaN", "Infinity", "1234.567", "-0,001"])
 def test_kwota_bez_groszy_albo_nieskonczona_to_odmowa(cfg, conn, wartosc):
-    with pytest.raises(pit37.NieprawidlowaInformacjaPitError):
+    with pytest.raises(NieprawidloweDaneError):
         _dodaj(cfg, conn, przychod_tekst=wartosc)
     assert conn.execute("SELECT COUNT(*) FROM informacja_pit").fetchone()[0] == 0
 
@@ -218,7 +219,7 @@ def test_kwota_bez_groszy_albo_nieskonczona_to_odmowa(cfg, conn, wartosc):
     ],
 )
 def test_bledne_dane_to_odmowa(cfg, conn, zmiany, fragment):
-    with pytest.raises(pit37.NieprawidlowaInformacjaPitError, match=fragment):
+    with pytest.raises(NieprawidloweDaneError, match=fragment):
         _dodaj(cfg, conn, **zmiany)
     assert conn.execute("SELECT COUNT(*) FROM informacja_pit").fetchone()[0] == 0
 
@@ -230,7 +231,7 @@ def test_biezacy_rok_i_rok_zakonczony_przechodza(cfg, conn):
 
 
 def test_zestawienie_przyszlego_roku_to_odmowa(cfg, conn):
-    with pytest.raises(pit37.NieprawidlowaInformacjaPitError, match="późniejszy niż bieżący"):
+    with pytest.raises(NieprawidloweDaneError, match="późniejszy niż bieżący"):
         uslugi_pit37.zestawienie(cfg, conn, _DZIS.year + 1, dzisiaj=_DZIS)
 
 
@@ -244,7 +245,7 @@ def test_zestawienie_przyszlego_roku_to_odmowa(cfg, conn):
     ],
 )
 def test_dochod_rozny_od_przychodu_minus_koszty_to_odmowa(cfg, conn, przychod, koszty, dochod):
-    with pytest.raises(pit37.NieprawidlowaInformacjaPitError) as blad:
+    with pytest.raises(NieprawidloweDaneError) as blad:
         _dodaj(cfg, conn, przychod_tekst=przychod, koszty_tekst=koszty, dochod_tekst=dochod)
     komunikat = str(blad.value)
     # Komunikat podaje wszystkie trzy kwoty i wyliczoną różnicę.
@@ -254,7 +255,7 @@ def test_dochod_rozny_od_przychodu_minus_koszty_to_odmowa(cfg, conn, przychod, k
 
 
 def test_komunikat_rozbieznosci_ma_trzy_liczby(cfg, conn):
-    with pytest.raises(pit37.NieprawidlowaInformacjaPitError) as blad:
+    with pytest.raises(NieprawidloweDaneError) as blad:
         _dodaj(cfg, conn, przychod_tekst="1 000,00", koszty_tekst="250,00", dochod_tekst="700,00")
     komunikat = str(blad.value)
     assert "700.00" in komunikat
@@ -264,7 +265,7 @@ def test_komunikat_rozbieznosci_ma_trzy_liczby(cfg, conn):
 
 
 def test_komunikat_odmowy_mowi_jak_wpisac_strate(cfg, conn):
-    with pytest.raises(pit37.NieprawidlowaInformacjaPitError) as blad:
+    with pytest.raises(NieprawidloweDaneError) as blad:
         _dodaj(cfg, conn, przychod_tekst="1 000,00", koszty_tekst="1 500,00", dochod_tekst="0")
     komunikat = str(blad.value)
     assert "koszty są wyższe od przychodu" in komunikat
@@ -274,10 +275,10 @@ def test_komunikat_odmowy_mowi_jak_wpisac_strate(cfg, conn):
 
 def test_rok_podatkowy_liczy_sie_od_przekazanej_daty_a_nie_z_zegara(cfg, conn):
     _dodaj(cfg, conn, rok=2027, dzisiaj=date(2027, 1, 5))
-    with pytest.raises(pit37.NieprawidlowaInformacjaPitError, match="późniejszy niż bieżący"):
+    with pytest.raises(NieprawidloweDaneError, match="późniejszy niż bieżący"):
         _dodaj(cfg, conn, rok=2027, dzisiaj=date(2026, 12, 31))
     assert uslugi_pit37.zestawienie(cfg, conn, 2027, dzisiaj=date(2027, 6, 1)).pozycje
-    with pytest.raises(pit37.NieprawidlowaInformacjaPitError, match="późniejszy niż bieżący"):
+    with pytest.raises(NieprawidloweDaneError, match="późniejszy niż bieżący"):
         uslugi_pit37.lista_informacji(cfg, conn, rok=2027, dzisiaj=date(2026, 12, 31))
 
 
@@ -349,7 +350,7 @@ def test_zapis_i_usuniecie_zostawiaja_slad_w_dzienniku(cfg, conn):
     ]
     assert operacje == ["informacja_pit_zapisana", "informacja_pit_usunieta"]
 
-    with pytest.raises(pit37.NieprawidlowaInformacjaPitError, match="nic nie usunięto"):
+    with pytest.raises(NieprawidloweDaneError, match="nic nie usunięto"):
         uslugi_pit37.usun_informacje(
             cfg, conn, id_informacji, kontekst=kontekst_testowy("drugie usunięcie")
         )

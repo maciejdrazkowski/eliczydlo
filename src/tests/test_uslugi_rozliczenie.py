@@ -445,7 +445,7 @@ def test_faktura_robocza_nie_jest_problemem(conn):
 def test_otwarta_proba_ksef_blokuje_zamkniecie_ale_nie_wysylke(conn):
     """Nie wiadomo, czy faktura jest w KSeF — zapieczętowanie miesiąca
     utrwaliłoby tę niewiedzę. Przed powtórną wysyłką broni już
-    `uslugi.jpk.NierozstrzygnietaWysylkaJPKError`, więc druga bramka na
+    `jpk.nierozstrzygnieta_wysylka`, więc druga bramka na
     ten sam warunek byłaby drugim komunikatem o jednej rzeczy."""
     faktura_id = _dodaj_fakture_sprzedazy(
         conn, numer="FV/2026/9", data_wystawienia="2026-08-22"

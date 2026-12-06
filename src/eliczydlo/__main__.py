@@ -1845,7 +1845,7 @@ def _polecenie_podatki_profil_zapisz(args: argparse.Namespace) -> int:
             adres_urzedu=args.adres_urzedu,
             nip_urzedu=args.nip_urzedu,
         )
-    except (podatki_profil.NieprawidlowyProfilError, podatki_profil.NakladanieOkresowProfiluError) as e:
+    except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
@@ -1886,7 +1886,7 @@ def _polecenie_podatki_profil_zaplanuj_zmiane(args: argparse.Namespace) -> int:
             adres_urzedu=args.adres_urzedu,
             nip_urzedu=args.nip_urzedu,
         )
-    except (podatki_profil.NieprawidlowyProfilError, podatki_profil.NakladanieOkresowProfiluError) as e:
+    except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
@@ -2454,7 +2454,7 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
         return 1
     except (
         FakturyError,
-        rv_model.KorektaBezPodstawyError,
+        VatJpkError,
     ) as e:
         # Te odmowy padają już PO wysyłce do KSeF (warunki sprawdzone przed
         # nią zmieniły się w międzyczasie) — korekta jest w KSeF, księgowanie
@@ -2517,7 +2517,6 @@ def _polecenie_jpk_v7m(args: argparse.Namespace) -> int:
 
 def _polecenie_jpk_wyslij(args: argparse.Namespace) -> int:
     from eliczydlo.core import config as core_config
-    from eliczydlo.jpk import bramka as jpk_bramka
     from eliczydlo.uslugi import jpk as uslugi_jpk
 
     cfg, conn = _otworz_baze(args)
@@ -2542,27 +2541,23 @@ def _polecenie_jpk_wyslij(args: argparse.Namespace) -> int:
             srodowisko=srodowisko,
             tryb_autoryzacji=args.tryb_autoryzacji,
         )
-    except uslugi_jpk.BrakWygenerowanegoJPKError as e:
-        print(f"BŁĄD: {e}")
-        conn.close()
-        return 1
-    except uslugi_jpk.NierozstrzygnietaWysylkaJPKError as e:
-        print(f"BŁĄD: {e}")
+    except VatJpkError as e:
+        if e.kod == "jpk.bramka":
+            print(f"BŁĄD (e-bramka): {e}")
+        elif e.kod == "jpk.wysylka_plik_poza_schematem":
+            # Plik deklaracji nie przechodzi schemy w chwili wysyłki
+            # (zmieniony po generowaniu). To odmowa przed krokiem
+            # nieodwracalnym: żaden wiersz próby ani rejestru złożeń nie
+            # powstał.
+            print(f"BŁĄD (JPK): {e}")
+        elif e.kod in ("jpk.brak_wygenerowanego", "jpk.nierozstrzygnieta_wysylka"):
+            print(f"BŁĄD: {e}")
+        else:
+            raise
         conn.close()
         return 1
     except KonfiguracjaError as e:
         print(f"BŁĄD KONFIGURACJI: {e}")
-        conn.close()
-        return 1
-    except jpk_bramka.BramkaJPKError as e:
-        print(f"BŁĄD (e-bramka): {e}")
-        conn.close()
-        return 1
-    except VatJpkError as e:
-        # Plik deklaracji nie przechodzi schemy w chwili wysyłki (zmieniony
-        # po generowaniu). To odmowa przed krokiem nieodwracalnym: żaden
-        # wiersz próby ani rejestru złożeń nie powstał.
-        print(f"BŁĄD (JPK): {e}")
         conn.close()
         return 1
 
@@ -2612,7 +2607,7 @@ def _polecenie_jpk_podglad(args: argparse.Namespace) -> int:
         else:
             print("Podaj --okres RRRR-MM albo --plik ŚCIEŻKA.", file=sys.stderr)
             return 1
-    except (uslugi_jpk.BrakWygenerowanegoJPKError, jpk_podglad.PlikJPKError) as blad:
+    except (VatJpkError, jpk_podglad.PlikJPKError) as blad:
         print(f"BŁĄD: {blad}")
         return 1
     finally:
@@ -2649,7 +2644,7 @@ def _polecenie_jpk_podglad_upo(args: argparse.Namespace) -> int:
             print("Podaj --okres RRRR-MM albo --plik ŚCIEŻKA.", file=sys.stderr)
             return 1
         print(wynik.tekst())
-    except (uslugi_jpk.BrakWygenerowanegoJPKError, jpk_podglad.PlikUPOError) as blad:
+    except (VatJpkError, jpk_podglad.PlikUPOError) as blad:
         print(f"BŁĄD: {blad}")
         return 1
     finally:
@@ -3052,7 +3047,7 @@ def _polecenie_zlozenia_dodaj(args: argparse.Namespace) -> int:
             uwagi=args.uwagi,
             plik_zlozony=Path(args.plik_zlozony) if args.plik_zlozony else None,
         )
-    except uslugi_zlozenia.ZlozenieError as blad:
+    except NieprawidloweDaneError as blad:
         print(str(blad), file=sys.stderr)
         return 1
     finally:
@@ -3075,7 +3070,7 @@ def _polecenie_zlozenia_lista(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         wpisy = uslugi_zlozenia.lista(conn, kanal=args.kanal, okres=args.okres)
-    except uslugi_zlozenia.ZlozenieError as blad:
+    except NieprawidloweDaneError as blad:
         print(str(blad), file=sys.stderr)
         return 1
     finally:
@@ -3114,7 +3109,7 @@ def _polecenie_zlozenia_zestawienie(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         pozycje = uslugi_zlozenia.zestawienie(conn, okres=args.okres)
-    except uslugi_zlozenia.ZlozenieError as blad:
+    except NieprawidloweDaneError as blad:
         print(str(blad), file=sys.stderr)
         return 1
     finally:
@@ -3156,7 +3151,7 @@ def _polecenie_wyposazenie_dodaj(args: argparse.Namespace) -> int:
             cena_nabycia=args.cena,
             uwagi=args.uwagi,
         )
-    except uslugi_wyposazenie.WyposazenieError as blad:
+    except NieprawidloweDaneError as blad:
         print(str(blad), file=sys.stderr)
         return 1
     finally:
@@ -4765,7 +4760,13 @@ def _polecenie_podatki_skladka_roczna(args: argparse.Namespace) -> int:
             dzis=dzis,
             wlicz_zbycie_majatku=args.wlicz_zbycie_majatku,
         )
-    except skladka_roczna.RozliczenieNiemozliweError as e:
+    except PodatkiError as e:
+        if e.kod != "podatki.rozliczenie_niemozliwe":
+            # Pozostałe odmowy domeny: brak stawek albo reguł, brak zbiegu
+            # tytułów do ubezpieczeń (`podatki.ubezpieczenie.wymagaj_zbiegu_tytulow`).
+            conn.close()
+            print(f"BŁĄD: {e}")
+            return 1
         # Odmowa nie kończy rozmowy: tabela składek miesięcznych jest
         # policzalna zawsze, gdy są reguły, stawki i zbieg tytułów, i to
         # ona jest tym, po co się tu przychodzi w trakcie roku. Kod wyjścia
@@ -4792,8 +4793,6 @@ def _polecenie_podatki_skladka_roczna(args: argparse.Namespace) -> int:
         )
         return 1
     except (ValueError, RuntimeError) as e:
-        # Pozostałe odmowy domeny: brak stawek albo reguł, brak zbiegu
-        # tytułów do ubezpieczeń (`podatki.ubezpieczenie.wymagaj_zbiegu_tytulow`).
         conn.close()
         print(f"BŁĄD: {e}")
         return 1
@@ -4867,16 +4866,16 @@ def _polecenie_rozliczenie_status(args: argparse.Namespace) -> int:
     # Kwoty kroku 4 liczone WYŁĄCZNIE wtedy, gdy krok 4 nie jest
     # zablokowany: powód blokady wypisał już pasek kroków wyżej, a
     # `wyliczenia_miesiaca` wołane mimo blokady podniosłoby wyjątek
-    # zamiast powiedzieć to samo drugi raz. `BrakStawekDlaRokuError`
-    # łapany jest MIMO tego warunku, z tego samego powodu, dla którego
+    # zamiast powiedzieć to samo drugi raz. Odmowa `podatki.brak_stawek_
+    # dla_roku` łapana jest MIMO tego warunku, z tego samego powodu, dla którego
     # łapie go `uslugi.rozliczenie._kwoty_zamkniecia`: predykat pyta o rok
     # okresu, a wyliczenie narastające sięga też innych miesięcy.
     if stan.kroki[3].status != "Zablokowane":
-        from eliczydlo.podatki import stawki as podatki_stawki
-
         try:
             wyliczenia = uslugi_rozliczenie.wyliczenia_miesiaca(cfg, conn, args.okres)
-        except podatki_stawki.BrakStawekDlaRokuError as e:
+        except PodatkiError as e:
+            if e.kod != "podatki.brak_stawek_dla_roku":
+                raise
             print(f"Wyliczenia (krok 4) niepoliczalne: {e}")
         else:
             print("Wyliczenia (krok 4):")
@@ -5586,7 +5585,7 @@ def _polecenie_jpk_st(args: argparse.Namespace) -> int:
         print(f"BŁĄD KONFIGURACJI: {e}")
         conn.close()
         return 1
-    except jpk_st.BrakDanychSrodkaTrwalegoError as e:
+    except VatJpkError as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
@@ -6123,8 +6122,8 @@ def _polecenie_podatki_profil_ubezpieczonego(args: argparse.Namespace) -> int:
             rola=args.rola,
         )
     except (
-        podatki_ubezpieczenie.NieprawidlowyUbezpieczonyError,
-        podatki_ubezpieczenie.ZdublowanyPeselError,
+        NieprawidloweDaneError,
+        PodatkiError,
     ) as e:
         print(f"BŁĄD: {e}")
         return 1
@@ -6154,8 +6153,8 @@ def _polecenie_podatki_okres_ubezpieczenia(args: argparse.Namespace) -> int:
             podstawa_zdrowotnej=args.podstawa_zdrowotnej,
         )
     except (
-        podatki_ubezpieczenie.NieprawidlowyOkresUbezpieczeniaError,
-        podatki_ubezpieczenie.NakladanieOkresowUbezpieczeniaError,
+        NieprawidloweDaneError,
+        PodatkiError,
     ) as e:
         print(f"BŁĄD: {e}")
         return 1
@@ -6184,11 +6183,7 @@ def _polecenie_podatki_ulga_skladkowa(args: argparse.Namespace) -> int:
             obowiazuje_do_tekst=args.do,
             podstawa_prawna=args.podstawa_prawna,
         )
-    except (
-        podatki_ubezpieczenie.NieprawidlowaUlgaError,
-        podatki_ubezpieczenie.UlgaPrzekraczaLimitError,
-        rejestr_regul.BrakRegulyError,
-    ) as e:
+    except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
         return 1
     finally:
@@ -6211,7 +6206,7 @@ def _polecenie_podatki_wydruk_skladki(args: argparse.Namespace) -> int:
         sciezka = uslugi_podatki.zapisz_wydruk_skladki(
             cfg, conn, rok_skladkowy=rok_skladkowy, dzis=date.today()
         )
-    except skladka_roczna.RozliczenieNiemozliweError as e:
+    except PodatkiError as e:
         print(f"BŁĄD: {e}")
         return 1
     finally:
@@ -6846,7 +6841,7 @@ def _polecenie_pit37_informacja_dodaj(args: argparse.Namespace) -> int:
             skladki_tekst=args.skladki,
             uwagi=args.uwagi,
         )
-    except uslugi_pit37.NieprawidlowaInformacjaPitError as e:
+    except NieprawidloweDaneError as e:
         print(f"BŁĄD: {e}")
         return 1
     finally:
@@ -6866,7 +6861,7 @@ def _polecenie_pit37_informacja_usun(args: argparse.Namespace) -> int:
         uslugi_pit37.usun_informacje(
             cfg, conn, args.id, kontekst=_kontekst(cfg, "pit37 informacja-usun")
         )
-    except uslugi_pit37.NieprawidlowaInformacjaPitError as e:
+    except NieprawidloweDaneError as e:
         print(f"BŁĄD: {e}")
         return 1
     finally:
@@ -6882,7 +6877,7 @@ def _polecenie_pit37_lista(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         informacje = uslugi_pit37.lista_informacji(cfg, conn, rok=args.rok)
-    except uslugi_pit37.NieprawidlowaInformacjaPitError as e:
+    except NieprawidloweDaneError as e:
         print(f"BŁĄD: {e}")
         return 1
     finally:
@@ -6916,7 +6911,7 @@ def _polecenie_pit37_zestawienie(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         wynik = uslugi_pit37.zestawienie(cfg, conn, args.rok)
-    except uslugi_pit37.NieprawidlowaInformacjaPitError as e:
+    except NieprawidloweDaneError as e:
         print(f"BŁĄD: {e}")
         return 1
     finally:

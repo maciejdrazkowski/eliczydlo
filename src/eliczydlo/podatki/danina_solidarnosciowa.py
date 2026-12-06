@@ -79,13 +79,13 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
+from eliczydlo.bledy import PodatkiError
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.podatki import pit36_roczny, pit36l_roczny, rejestr_regul, stawki
-from eliczydlo.podatki.pit36_roczny import RokOFormieNiejednolitejError
 
 _GROSZ = Decimal("0.01")
 
-__all__ = ["RokOFormieNiejednolitejError", "DaninaSolidarnosciowa", "wylicz", "formatuj_wydruk"]
+__all__ = ["PodatkiError", "DaninaSolidarnosciowa", "wylicz", "formatuj_wydruk"]
 
 
 @dataclass(frozen=True)
@@ -124,9 +124,9 @@ def wylicz(conn: sqlite3.Connection, rok: int) -> DaninaSolidarnosciowa:
     2. KOMPLETNEGO roku (`kpir_zamkniecie_roku.waliduj_kompletnosc_roku`
        — oba remanenty I każdy miesiąc formalnie zamknięty);
     3. jednolitej formy 'skala' ALBO 'liniowy' przez cały rok
-       (`RokOFormieNiejednolitejError` inaczej — patrz docstring modułu,
+       (`podatki.rok_o_formie_niejednolitej` inaczej — patrz docstring modułu,
        sekcja "Rok o mieszanej formie");
-    4. progu i stawki w `rejestr_regul` dla `rok` (`BrakRegulyError`
+    4. progu i stawki w `rejestr_regul` dla `rok` (`podatki.brak_reguly`
        inaczej, propagowany bez przechwycenia — ten sam wzorzec co
        braki stawek: program odmawia zamiast zgadywać kwotę).
 
@@ -147,13 +147,13 @@ def wylicz(conn: sqlite3.Connection, rok: int) -> DaninaSolidarnosciowa:
         forma = "liniowy"
         podstawa_zrodlowa = pit36l_roczny.wylicz(conn, rok).podstawa_opodatkowania
     else:
-        raise RokOFormieNiejednolitejError(
+        raise PodatkiError(
             f"Rok {rok} obejmuje formę/formy opodatkowania {sorted(formy)!r} — "
             "danina solidarnościowa (art. 30h ustawy o PIT) sumuje dochód "
             "skali i liniowego RAZEM, ale ten silnik dziś liczy sumę wyłącznie "
             "dla roku o JEDNEJ formie przez cały okres (patrz docstring modułu, "
             "sekcja \"Rok o mieszanej formie\" — to samo ograniczenie co "
-            "`pit36_roczny`/`pit36l_roczny`/`skladka_roczna`, nie nowe)."
+            "`pit36_roczny`/`pit36l_roczny`/`skladka_roczna`, nie nowe).", kod="podatki.rok_o_formie_niejednolitej"
         )
 
     # Dzień odczytu progu/stawki — 1 grudnia `rok`, TEN SAM dzień, na

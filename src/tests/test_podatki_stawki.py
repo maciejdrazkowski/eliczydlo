@@ -3,6 +3,7 @@ gotowość roku na miesiące (skrzynka pracy pyta o nią w grudniu)."""
 
 from __future__ import annotations
 
+from eliczydlo.bledy import PodatkiError
 import sys
 from datetime import date
 
@@ -21,7 +22,7 @@ def test_pobierz_modul_stawek_2027_istnieje():
 
 
 def test_pobierz_modul_stawek_brak_dla_2028():
-    with pytest.raises(stawki.BrakStawekDlaRokuError, match="2028"):
+    with pytest.raises(PodatkiError, match="2028"):
         stawki.pobierz_modul_stawek(2028)
 
 
@@ -42,7 +43,7 @@ def test_odmowa_dla_roku_bez_modulu_nazywa_czego_brakuje_w_rejestrze():
     wypisuje klucze rejestru nieznane na ten rok razem z aktem, z którego
     wartość wziąć. MUTACJA-DOWOD: puste `braki_roku` w
     `_komunikat_braku_modulu` — asercja na „Monitor Polski" czerwienieje."""
-    with pytest.raises(stawki.BrakStawekDlaRokuError) as wyjatek:
+    with pytest.raises(PodatkiError) as wyjatek:
         stawki.pobierz_modul_stawek(2028)
 
     komunikat = str(wyjatek.value)
@@ -81,7 +82,7 @@ def test_modul_bez_kompletu_regul_w_rejestrze_jest_rokiem_bez_stawek(
     # proces (pusty `sys.modules`) i rejestr niekompletny.
     monkeypatch.delitem(sys.modules, "eliczydlo.podatki.stawki_2027", raising=False)
 
-    with pytest.raises(stawki.BrakStawekDlaRokuError) as wyjatek:
+    with pytest.raises(PodatkiError) as wyjatek:
         stawki.pobierz_modul_stawek(2027)
 
     komunikat = str(wyjatek.value)

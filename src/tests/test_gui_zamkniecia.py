@@ -5,7 +5,7 @@ Dwa poziomy testów w tym pliku:
 
 1. Testy adapterów `gui.polecenia.pobierz_miesiace_roku`/`pobierz_
    gotowosc_roku` bez Qt w ogóle — bo błąd, który naprawiały (rok bez
-   ŻADNEGO wpisu KPIR podnoszący `RokNiekompletnyError` zamiast zwrócić
+   ŻADNEGO wpisu KPIR podnoszący odmowę `kpir.rok_niekompletny` zamiast zwrócić
    pustą listę), został ZMIERZONY na `test_gui_router_bledow.py`: dwa
    dodatkowe okna błędu przy KAŻDYM starcie programu na świeżej bazie.
    Testy tutaj mierzą PRZYCZYNĘ (adapter), tamten plik mierzy SKUTEK
@@ -138,7 +138,7 @@ def test_pobierz_miesiace_roku_bez_wpisow_daje_pusta_liste_nie_wyjatek(
 ):
     """dowód mutacyjny: przed naprawą `kpir.zamkniecie_roku.
     miesiace_roku` na roku bez ŻADNEGO wpisu KPIR rzucało
-    `RokNiekompletnyError('Rok 2026 nie ma żadnych wpisów KPIR.')` —
+    odmowę `kpir.rok_niekompletny` („Rok 2026 nie ma żadnych wpisów KPIR.") —
     zmierzone na `test_gui_router_bledow.py` jako DWA dodatkowe okna
     błędu przy każdym starcie okna głównego na świeżej bazie."""
     cfg = _cfg(tmp_path)

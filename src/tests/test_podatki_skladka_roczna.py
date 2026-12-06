@@ -7,6 +7,7 @@ podatek liniowy, zbieg tytułów (składki społeczne z działalności zerowe).
 
 from __future__ import annotations
 
+from eliczydlo.bledy import PodatkiError
 import sqlite3
 from datetime import date
 from decimal import Decimal
@@ -241,7 +242,7 @@ def test_odmowa_gdy_rok_skladkowy_jeszcze_trwa(conn: sqlite3.Connection):
     a nią nie jest."""
     _rok_2026_z_dochodami(conn, {"2026-07": "12000"})
 
-    with pytest.raises(skladka_roczna.RozliczenieNiemozliweError, match="jeszcze trwa"):
+    with pytest.raises(PodatkiError, match="jeszcze trwa"):
         skladka_roczna.wylicz(
             conn,
             rok_skladkowy=2026,
@@ -249,7 +250,7 @@ def test_odmowa_gdy_rok_skladkowy_jeszcze_trwa(conn: sqlite3.Connection):
             dzis=date(2026, 8, 27),
         )
     # Granica jest domknięta: 31.01.2027 to jeszcze okres, 01.02.2027 już nie.
-    with pytest.raises(skladka_roczna.RozliczenieNiemozliweError):
+    with pytest.raises(PodatkiError):
         skladka_roczna.wylicz(
             conn,
             rok_skladkowy=2026,
@@ -264,7 +265,7 @@ def test_odmowa_gdy_rok_dochodu_bez_remanentu_koncowego(conn: sqlite3.Connection
     )
     _przychod(conn, "2026-07", "12000")
 
-    with pytest.raises(skladka_roczna.RozliczenieNiemozliweError, match="nie jest domknięty"):
+    with pytest.raises(PodatkiError, match="nie jest domknięty"):
         skladka_roczna.wylicz(
             conn, rok_skladkowy=2026, miesiac_startowy="2026-07", dzis=PO_KONCU_OKRESU
         )
@@ -399,7 +400,7 @@ def test_wylicz_odmawia_gdy_caly_rok_jest_na_skali(conn: sqlite3.Connection):
     _rok_2026_z_dochodami(conn, {"2026-07": "40000"})
     _profil(conn, obowiazuje_od=date(2026, 1, 1), forma_opodatkowania="skala")
 
-    with pytest.raises(deklaracja.FormaOpodatkowaniaNieobslugiwanaError, match="skala"):
+    with pytest.raises(PodatkiError, match="skala"):
         skladka_roczna.wylicz(
             conn, rok_skladkowy=2026, miesiac_startowy="2026-07", dzis=PO_KONCU_OKRESU
         )
@@ -428,7 +429,7 @@ def test_wylicz_odmawia_gdy_forma_zmienia_sie_w_trakcie_roku(conn: sqlite3.Conne
         adres_urzedu="ul. Marszałkowska 100/102",
     )
 
-    with pytest.raises(deklaracja.FormaOpodatkowaniaNieobslugiwanaError):
+    with pytest.raises(PodatkiError):
         skladka_roczna.wylicz(
             conn, rok_skladkowy=2026, miesiac_startowy="2026-07", dzis=PO_KONCU_OKRESU
         )
@@ -473,7 +474,7 @@ def test_odmawia_dla_roku_dochodu_z_niezamknietym_miesiacem(conn: sqlite3.Connec
         conn, rok=2026, data_spisu=date(2026, 12, 31), wartosc=Decimal("0")
     )
 
-    with pytest.raises(skladka_roczna.RozliczenieNiemozliweError, match="2026-09"):
+    with pytest.raises(PodatkiError, match="2026-09"):
         skladka_roczna.wylicz(
             conn, rok_skladkowy=2026, miesiac_startowy="2026-07", dzis=PO_KONCU_OKRESU
         )

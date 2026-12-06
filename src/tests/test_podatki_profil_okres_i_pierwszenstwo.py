@@ -14,7 +14,7 @@ from datetime import date
 
 import pytest
 
-from eliczydlo.bledy import KonfiguracjaError
+from eliczydlo.bledy import KonfiguracjaError, PodatkiError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.podatki import profil
@@ -152,7 +152,7 @@ def test_dwie_zmiany_po_obu_stronach_granicy_zwraca_najnowsza(conn):
 def test_brak_profilu_na_pierwszy_dzien_okresu_rzuca(conn):
     _zapisz(conn, obowiazuje_od=date(2026, 3, 1), kod_urzedu_skarbowego="1435")
 
-    with pytest.raises(profil.BrakProfiluError):
+    with pytest.raises(PodatkiError):
         profil.obowiazujacy_dla_okresu(conn, _PIERWSZY, _OSTATNI, date(2026, 2, 20))
 
 
@@ -165,7 +165,7 @@ def test_brak_profilu_na_dzien_wytworzenia_rzuca(conn):
     )
     # Profil zamknięty 2026-01-31, nic nie obejmuje dnia wytworzenia.
 
-    with pytest.raises(profil.BrakProfiluError):
+    with pytest.raises(PodatkiError):
         profil.obowiazujacy_dla_okresu(conn, _PIERWSZY, _OSTATNI, date(2026, 2, 20))
 
 

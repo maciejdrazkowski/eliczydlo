@@ -6,6 +6,7 @@ testowaną funkcją."""
 
 from __future__ import annotations
 
+from eliczydlo.bledy import KpirError, PodatkiError
 import sqlite3
 from datetime import date
 from decimal import Decimal
@@ -205,7 +206,7 @@ def test_odmawia_dla_roku_o_formie_mieszanej(conn: sqlite3.Connection):
     _zaksieguj_przychod(conn, f"{rok}-01", "1300000.00", 1)
     _zamknij_rok(conn, rok)
 
-    with pytest.raises(danina_solidarnosciowa.RokOFormieNiejednolitejError) as wyjatek:
+    with pytest.raises(PodatkiError) as wyjatek:
         danina_solidarnosciowa.wylicz(conn, rok)
     assert "skala" in str(wyjatek.value)
     assert "liniowy" in str(wyjatek.value)
@@ -221,7 +222,7 @@ def test_odmawia_dla_roku_na_ryczalcie(conn: sqlite3.Connection):
     _zaksieguj_przychod(conn, f"{rok}-01", "1300000.00", 1)
     _zamknij_rok(conn, rok)
 
-    with pytest.raises(danina_solidarnosciowa.RokOFormieNiejednolitejError, match="ryczalt"):
+    with pytest.raises(PodatkiError, match="ryczalt"):
         danina_solidarnosciowa.wylicz(conn, rok)
 
 
@@ -235,12 +236,12 @@ def test_odmawia_dla_roku_z_niezamknietym_miesiacem(conn: sqlite3.Connection):
     _zaksieguj_przychod(conn, f"{rok}-01", "1300000.00", 1)
     _zamknij_rok(conn, rok, pomin_miesiac=6)
 
-    with pytest.raises(zamkniecie_roku.RokNiekompletnyError, match="2026-06"):
+    with pytest.raises(KpirError, match="2026-06"):
         danina_solidarnosciowa.wylicz(conn, rok)
 
 
 def test_odmawia_dla_roku_bez_modulu_stawek(conn: sqlite3.Connection):
-    with pytest.raises(stawki.BrakStawekDlaRokuError, match="2028"):
+    with pytest.raises(PodatkiError, match="2028"):
         danina_solidarnosciowa.wylicz(conn, 2028)
 
 
@@ -248,7 +249,7 @@ def test_stawki_sprawdzane_przed_kompletnoscia(conn: sqlite3.Connection):
     """Ten sam porządek odmów co `pit36_roczny.wylicz`/`pit36l_roczny
     .wylicz` — brak modułu stawek ma przebić się PRZED odczytem
     remanentów, nawet gdy baza jest zupełnie pusta."""
-    with pytest.raises(stawki.BrakStawekDlaRokuError):
+    with pytest.raises(PodatkiError):
         danina_solidarnosciowa.wylicz(conn, 2028)
 
 

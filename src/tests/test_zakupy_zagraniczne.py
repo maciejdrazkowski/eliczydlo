@@ -9,6 +9,7 @@ programu."""
 
 from __future__ import annotations
 
+from eliczydlo.bledy import NieprawidloweDaneError
 import sqlite3
 from datetime import date, datetime
 from decimal import Decimal
@@ -167,7 +168,7 @@ def test_wybor_vat_do_kosztow_podnosi_koszt_do_954_23(cfg, conn):
 
 
 def test_vat_od_sprzedawcy_bez_decyzji_odmowa(cfg, conn):
-    with pytest.raises(import_uslug.ZakupPozaKSeFError):
+    with pytest.raises(NieprawidloweDaneError):
         _dodaj(cfg, conn, _FAKTURY[0], kwota_vat="41.40")
 
     assert conn.execute("SELECT COUNT(*) FROM faktura_zakupu").fetchone()[0] == 0
@@ -309,7 +310,7 @@ def test_korekta_za_okres_ze_zlozeniem_przyjetym_ma_cel_zlozenia_2(cfg, conn, wa
 def test_ta_sama_faktura_drugi_raz_odmowa_bez_podwojenia_kosztu(cfg, conn):
     _dodaj(cfg, conn, _FAKTURY[0])
 
-    with pytest.raises(import_uslug.ZakupPozaKSeFError, match="jest już w programie"):
+    with pytest.raises(NieprawidloweDaneError, match="jest już w programie"):
         _dodaj(cfg, conn, _FAKTURY[0])
 
     assert _koszty_kpir(conn, "2026-09") == Decimal("775.80")
@@ -317,7 +318,7 @@ def test_ta_sama_faktura_drugi_raz_odmowa_bez_podwojenia_kosztu(cfg, conn):
 
 
 def test_data_zaplaty_inna_niz_wystawienia_odmowa(cfg, conn):
-    with pytest.raises(import_uslug.ZakupPozaKSeFError, match="Data zapłaty"):
+    with pytest.raises(NieprawidloweDaneError, match="Data zapłaty"):
         zakupy_zagraniczne.dodaj_i_zaksieguj_zakup_zagraniczny(
             cfg,
             conn,
@@ -337,7 +338,7 @@ def test_data_zaplaty_inna_niz_wystawienia_odmowa(cfg, conn):
 
 def test_waluta_obca_bez_kursu_odmowa_i_brak_zapisu(cfg, conn):
     faktura = _FAKTURY[0]
-    with pytest.raises(import_uslug.ZakupPozaKSeFError, match="kurs"):
+    with pytest.raises(NieprawidloweDaneError, match="kurs"):
         zakupy_zagraniczne.dodaj_i_zaksieguj_zakup_zagraniczny(
             cfg,
             conn,

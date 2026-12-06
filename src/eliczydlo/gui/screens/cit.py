@@ -395,7 +395,7 @@ class EkranCit(QWidget):
 
         # Stan pusty zakładki: spółka bez
         # kartoteki podatkowej klikała „Policz zaliczkę" i dostawała
-        # WYJĄTEK z warstwy usług (`ProfilCitNieustalonyError`), bez
+        # WYJĄTEK z warstwy usług (odmowa `podatki.profil_cit_nieustalony`), bez
         # drogi wyjścia w oknie. Teraz dostaje to samo zdanie, co
         # zakładka „Profil", z dosłownym poleceniem naprawczym — a
         # przyciski są wyszarzone z tym zdaniem w podpowiedzi.

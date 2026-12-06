@@ -29,7 +29,7 @@ from pathlib import Path
 
 import pytest
 
-from eliczydlo.bledy import KonfiguracjaError
+from eliczydlo.bledy import KonfiguracjaError, KpirError, VatJpkError
 from eliczydlo.core import db
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from eliczydlo.kpir import model as kpir_model
@@ -255,7 +255,7 @@ def test_zbierz_wymaga_remanentu_koncowego(conn: sqlite3.Connection, cfg):
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
     )
-    with pytest.raises(zamkniecie_roku.RokNiekompletnyError):
+    with pytest.raises(KpirError):
         pkpir.zbierz(conn, cfg, 2026)
 
 
@@ -327,7 +327,7 @@ def test_kontrahent_spoza_cache_generator_odmawia(conn: sqlite3.Connection, cfg)
         conn, nip=_NIP_GMINY, nazwa="Gmina Testowa", adres=_ADRES_GMINY,
         na_dzien=date(2026, 8, 20),
     )
-    with pytest.raises(pkpir.BrakAdresuKontrahentaError) as wyjatek:
+    with pytest.raises(VatJpkError) as wyjatek:
         pkpir.zbierz(conn, cfg, rok)
 
     tekst = str(wyjatek.value)
@@ -351,7 +351,7 @@ def test_generuj_bez_cache_kontrahenta_odmawia(conn: sqlite3.Connection, cfg):
     ale przez pełną ścieżkę `generuj` (CLI `jpk pkpir --rok`) — żaden
     plik nie ma prawa powstać na dysku."""
     rok = _zbuduj_rok_syntetyczny(conn)
-    with pytest.raises(pkpir.BrakAdresuKontrahentaError):
+    with pytest.raises(VatJpkError):
         pkpir.generuj(conn, cfg, rok, data_wytworzenia=_ZNACZNIK)
 
 
@@ -425,7 +425,7 @@ def test_kontrahent_nazwa_fallback_i_adres_bez_zastepnika():
     w_bez_nazwy = pkpir.WierszPKPIR(lp=1, kol6_nazwa=None, kol7_adres=None, **baza)
     assert pkpir._kontrahent_nazwa(w_bez_nazwy) == "Zakup — Dostawca Sp. z o.o."
     # Brak adresu NIE dostaje żadnego zastępnika — generator ma odmówić.
-    with pytest.raises(pkpir.BrakAdresuKontrahentaError, match=r"lp=1"):
+    with pytest.raises(VatJpkError, match=r"lp=1"):
         pkpir._kontrahent_adres(w_bez_nazwy)
 
     w_z_nazwa = pkpir.WierszPKPIR(lp=2, kol6_nazwa="Dostawca Sp. z o.o.", kol7_adres="ul. Testowa 1", **baza)

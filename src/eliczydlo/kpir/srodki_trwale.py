@@ -83,7 +83,7 @@ def przyjmij_srodek_trwaly(
     `sposob_nabycia` są w strukturze WYMAGANE, `dokument_przyjecia`
     (G_5) opcjonalny. Tutaj wszystkie cztery są opcjonalne, bo ewidencja
     działa też bez nich — brak ujawnia się dopiero przy generowaniu
-    JPK_ST, które wtedy odmawia (`jpk.st.BrakDanychSrodkaTrwalegoError`).
+    JPK_ST, które wtedy odmawia (kod `jpk.brak_danych_srodka_trwalego`).
     Powód tej asymetrii jest praktyczny: środek trzeba dało się przyjąć i
     amortyzować także wtedy, gdy dokument nabycia jest jeszcze w drodze —
     ale nigdy kosztem zmyślenia daty w deklaracji."""

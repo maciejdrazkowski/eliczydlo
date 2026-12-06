@@ -199,7 +199,7 @@ def test_zamkniecie_miesiaca_bez_przepisow_stempluje_niepelna_wiedze(
 ):
     """Miejsce, w którym kłamstwo trafiało do danych na pięć lat.
 
-    Stała tu kiedyś obsługa `BrakRegulyError`, która nie mogła się
+    Stała tu kiedyś obsługa odmowy `podatki.brak_reguly`, która nie mogła się
     odpalić nigdy, bo `wersja_regul` łykało brak w środku. Miesiąc poza
     horyzontem zamykał się więc stemplem wyglądającym na porządny.
 

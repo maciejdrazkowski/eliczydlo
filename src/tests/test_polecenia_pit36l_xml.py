@@ -11,13 +11,12 @@ from pathlib import Path
 
 import pytest
 
-from eliczydlo.bledy import KonfiguracjaError
+from eliczydlo.bledy import KonfiguracjaError, PodatkiError
 from eliczydlo.__main__ import main
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.klienci import polecenia
-from eliczydlo.podatki.pit36l_xml import ZeznanieNieobslugiwaneError
-from eliczydlo.podatki.wzory_pit36l import BrakWzoruDlaRokuError
+from eliczydlo.bledy import PodatkiError
 from tests.conftest import kontekst_testowy
 from tests.test_pit36l_xml import _GOLDEN_2026, _config, _zbuduj_rok_2026
 
@@ -80,7 +79,7 @@ def test_adapter_przepuszcza_odmowe_rok_bez_wzoru(tmp_path: Path):
     _plik_config, cfg, conn = _baza(tmp_path)
     _zbuduj_rok_2026(conn)
 
-    with pytest.raises(BrakWzoruDlaRokuError):
+    with pytest.raises(PodatkiError):
         polecenia.zapisz_xml_pit36l(cfg, conn, 2031, kontekst=kontekst_testowy())
     conn.close()
 
@@ -91,11 +90,11 @@ def test_odmowa_nieobslugiwanego_zeznania_idzie_do_klienta_jako_wyjatek_domenowy
     _plik_config, cfg, conn = _baza(tmp_path)
 
     def odmowa(*_a, **_k):
-        raise ZeznanieNieobslugiwaneError("Rok 2026 kończy się stratą.")
+        raise PodatkiError("Rok 2026 kończy się stratą.")
 
     monkeypatch.setattr(polecenia.uslugi_podatki, "zeznanie_pit36l_xml", odmowa)
 
-    with pytest.raises(ZeznanieNieobslugiwaneError, match="stratą"):
+    with pytest.raises(PodatkiError, match="stratą"):
         polecenia.zapisz_xml_pit36l(cfg, conn, 2026, kontekst=kontekst_testowy())
     conn.close()
 

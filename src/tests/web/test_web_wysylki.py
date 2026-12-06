@@ -138,7 +138,7 @@ def test_odnotowanie_bez_poprawnej_frazy_albo_pol_to_400_i_nie_zuzywa_tokenu(kli
 
 def test_odmowa_domeny_wraca_jako_komunikat_bez_wiersza(klient, csrf_sesji, baza_ksiegowa):
     odp = klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji, zlozono="wczoraj", okres="nie-okres"))
-    assert odp.status_code == 200 and "nie jest ani" in odp.text and "ZlozenieError" not in odp.text
+    assert odp.status_code == 200 and "nie jest ani" in odp.text and "NieprawidloweDaneError" not in odp.text
     assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zlozenie") == [(0,)]
 
 

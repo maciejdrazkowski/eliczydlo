@@ -9,7 +9,7 @@ wprost — rozstrzygają moduł stawek WYŁĄCZNIE przez
 `pobierz_modul_stawek(rok)` niżej i przekazują jego stałe jawnie w dół
 łańcucha wyliczeń. Selektor roku podatkowego w Ustawieniach GUI pozwala
 wybrać dowolny rok, a wybór roku bez modułu `stawki_{rok}` nie może
-wywrócić ekranu wyjątkiem technicznym — `BrakStawekDlaRokuError` jest
+wywrócić ekranu wyjątkiem technicznym — `podatki.brak_stawek_dla_roku` jest
 wyjątkiem DOMENOWYM z komunikatem pod odbiorcę w oknie, który GUI łapie
 i pokazuje jako informację, nie awarię.
 
@@ -22,8 +22,8 @@ jest kolejnym miejscem, w którym trzeba pamiętać o aktualizacji co roku.
 Każdy `stawki_{rok}.py` jest widokiem na rejestr (`rejestr_regul`) i czyta
 go przy imporcie. Gdy na dzień odczytu rejestru brakuje którejś reguły
 (kwoty ZUS albo obwieszczenia Ministra Finansów nie są jeszcze ogłoszone),
-import modułu kończy się `BrakRegulyError`. Ten moduł zamienia go na
-`BrakStawekDlaRokuError` z nazwą brakującej reguły i jej źródłem: rok bez
+import modułu kończy się `podatki.brak_reguly`. Ten moduł zamienia go na
+`podatki.brak_stawek_dla_roku` z nazwą brakującej reguły i jej źródłem: rok bez
 kompletu reguł jest dla programu rokiem BEZ stawek, a brakujące pole nie
 dostaje wartości z innego roku. Dzięki temu `czy_dostepne(rok)` odpowiada
 „nie" także dla roku z niekompletnym rejestrem, zanim jakiekolwiek
@@ -39,6 +39,7 @@ próbny na rok pokazałby tylko połowę obrazu."""
 
 from __future__ import annotations
 
+from eliczydlo.bledy import PodatkiError
 import importlib
 from dataclasses import dataclass
 from datetime import date
@@ -47,19 +48,10 @@ from types import ModuleType
 from eliczydlo.podatki import rejestr_regul
 
 
-class BrakStawekDlaRokuError(RuntimeError):
-    """Brak modułu `podatki.stawki_{rok}` dla żądanego roku albo brak reguł
-    rejestru na dzień odczytu tego modułu — stawki na ten rok nie są
-    kompletne. Nie jest to błąd danych użytkownika ani awaria: ekrany
-    zależne od stawek (Podatki, VAT i JPK) pozostają niedostępne dla tego
-    roku, dopóki ktoś nie doda pliku `podatki/stawki_{rok}.py` i reguł, na
-    których on polega."""
-
-
 def pobierz_modul_stawek(rok: int) -> ModuleType:
     """Zwraca moduł `eliczydlo.podatki.stawki_{rok}` dla danego roku.
 
-    Podnosi `BrakStawekDlaRokuError` (komunikat pod odbiorcę w oknie),
+    Podnosi `podatki.brak_stawek_dla_roku` (komunikat pod odbiorcę w oknie),
     jeśli taki moduł nie istnieje albo rejestr nie zna którejś z reguł, których
     moduł szuka przy imporcie — w obu przypadkach komunikat nazywa rok i
     mówi, czego brakuje i skąd to wziąć. Wywołujący (CLI albo GUI)
@@ -73,15 +65,19 @@ def pobierz_modul_stawek(rok: int) -> ModuleType:
             # istniejącego modułu stawek (inna przyczyna) — nie mylić
             # tego z brakiem samego modułu stawek.
             raise
-        raise BrakStawekDlaRokuError(_komunikat_braku_modulu(rok, nazwa_modulu)) from e
-    except rejestr_regul.BrakRegulyError as e:
-        raise BrakStawekDlaRokuError(
+        raise PodatkiError(_komunikat_braku_modulu(rok, nazwa_modulu), kod="podatki.brak_stawek_dla_roku") from e
+    except PodatkiError as e:
+        if e.kod != "podatki.brak_reguly":
+            # Inna odmowa domenowa z importu modułu stawek nie jest brakiem
+            # stawek: idzie dalej w swoim komunikacie.
+            raise
+        raise PodatkiError(
             f"Brak zakodowanych stawek podatkowych dla roku {rok}: moduł "
             f"{nazwa_modulu} istnieje, ale rejestr reguł nie zna na dzień "
             f"jego odczytu jednej z wartości, których szuka. {e} Ekrany "
             "zależne od stawek (Podatki, VAT i JPK) są dla tego roku "
             "niedostępne, dopóki brakująca reguła nie trafi do "
-            "podatki/rejestr_regul.py."
+            "podatki/rejestr_regul.py.", kod="podatki.brak_stawek_dla_roku"
         ) from e
 
 
@@ -115,7 +111,7 @@ def czy_dostepne(rok: int) -> bool:
     ścieżce, którą i tak trzeba by od razu zignorować."""
     try:
         pobierz_modul_stawek(rok)
-    except BrakStawekDlaRokuError:
+    except PodatkiError:
         return False
     return True
 
