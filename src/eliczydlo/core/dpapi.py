@@ -1,7 +1,8 @@
 """DPAPI: szyfrowanie sekretów kluczem konta Windows.
 
-Do tego modułu hasło do pliku `.p12` z certyfikatem KSeF leżało jawnym
-tekstem w `secrets.toml`. Katalog sekretów jest poza repo, ale to chroni
+Hasło do pliku `.p12` z certyfikatem KSeF jest w tym module szyfrowane
+kluczem konta Windows zamiast leżeć jawnym tekstem w `secrets.toml`.
+Katalog sekretów jest poza repo, ale to chroni
 tylko przed przypadkowym commitem — nie przed kimkolwiek, kto ten plik
 przeczyta: kopią zapasową, indeksem wyszukiwania, procesem
 synchronizującym katalog domowy.
