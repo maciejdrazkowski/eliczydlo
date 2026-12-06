@@ -53,7 +53,7 @@ def eksportuj_sprzedaz(conn: sqlite3.Connection, rok: int, sciezka: Path) -> Pat
 
 
 def eksportuj_sprzedaz_okres(conn: sqlite3.Connection, okres: str, sciezka: Path) -> Path:
-    """Jeden miesiąc (`okres` = `RRRR-MM`) — paczka dla księgowej.
+    """Jeden miesiąc (`okres` = `RRRR-MM`) — teka dla księgowej.
     Kolumny i porządek identyczne jak w eksportzie rocznym."""
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
@@ -75,7 +75,7 @@ def eksportuj_zakup(conn: sqlite3.Connection, rok: int, sciezka: Path) -> Path:
 
 
 def eksportuj_zakup_okres(conn: sqlite3.Connection, okres: str, sciezka: Path) -> Path:
-    """Jeden miesiąc (`okres` = `RRRR-MM`) — paczka dla księgowej."""
+    """Jeden miesiąc (`okres` = `RRRR-MM`) — teka dla księgowej."""
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
         "SELECT * FROM rejestr_vat_zakup WHERE okres = ? "

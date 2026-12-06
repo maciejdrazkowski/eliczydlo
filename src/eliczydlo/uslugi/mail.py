@@ -309,8 +309,8 @@ def wyslij_fakture(
             try:
                 if klient is not None:
                     # Transport wstrzyknięty (test) NIE jest zamykany:
-                    # jego cyklem życia zarządza ten, który go podał —
-                    # ten sam umysł co `client` w bramkach HTTP.
+                    # jego cyklem życia zarządza ten, który go podał, tak
+                    # samo jak wstrzyknięty klient HTTP w klientach urzędów.
                     klient.login(ust.uzytkownik, haslo)
                     odrzucone = klient.send_message(wiadomosc)
                 else:
