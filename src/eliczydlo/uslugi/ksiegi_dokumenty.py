@@ -172,7 +172,7 @@ class FakturaTestowaError(RuntimeError):
 class BrakNiedokonczonejDekretacjiError(RuntimeError):
     """Wskazana faktura nie ma nic do dokończenia w torze ksiąg
     rachunkowych — lustro `uslugi.faktury.
-    BrakNiedokonczonegoKsiegowaniaError` dla dekretu zamiast wpisu KPiR."""
+    FakturyError` (kod `faktury.brak_niedokonczonego_ksiegowania`) dla dekretu zamiast wpisu KPiR."""
 
 
 def wymagaj_ksiegi_handlowe(cfg: Konfiguracja) -> None:
@@ -863,7 +863,7 @@ def wystaw_zadekretuj_i_zasil_rejestr(
       `faktury.wystaw` dostaje `potwierdzono_9a=False`, a blokada i tak
       nie zadziała, bo `cfg.nip_pracodawcow` spółki jest pusty (gałąź
       `sp_zoo` szablonu `config.toml` tej sekcji nie ma).
-    * Nie ma odpowiednika `FakturaWZamknietymMiesiacuError`. Księgi
+    * Nie ma odpowiednika odmowy `faktury.w_zamknietym_miesiacu` z KPiR. Księgi
       rachunkowe odmawiają księgowania w ZAMKNIĘTYM OKRESIE
       (`model.OkresZamknietyError`), a nie w zamkniętym miesiącu, i mówią
       to własnym komunikatem — tłumaczenie go na wyjątek KPiR

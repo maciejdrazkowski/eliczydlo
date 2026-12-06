@@ -33,23 +33,12 @@ import sqlite3
 from dataclasses import dataclass
 from typing import Literal
 
+from eliczydlo.bledy import FakturyError
+
 from eliczydlo.core import dziennik
 from eliczydlo.core.transakcja import transakcja
 
 Seria = Literal["FV", "FK"]
-
-
-class NiedokonczonaFakturaError(RuntimeError):
-    """Istnieje niedokończony szkic faktury (status='robocza') dla tego
-    roku — musi zostać dokończony, zanim powstanie nowy numer. Zapobiega
-    marnowaniu i duplikowaniu numerów.
-
-    Wznowienie NIE jest osobną operacją: `faktury.wystaw.wystaw` samo
-    podejmuje istniejący szkic (`niedokonczony_szkic` przed rezerwacją),
-    a treść faktury buduje od nowa — można więc zmienić dane i wystawić
-    ją inaczej niż za pierwszym razem. Program celowo nie ma sposobu
-    PORZUCENIA szkicu: numer jest przypisany trwale i porzucenie go
-    zrobiłoby dziurę w numeracji."""
 
 
 @dataclass(frozen=True)
@@ -87,8 +76,8 @@ def zarezerwuj_numer(
     typ_korekty: int | None = None,
 ) -> SzkicFaktury:
     """Zwraca szkic z nowo przydzielonym numerem — albo, jeśli istnieje
-    już niedokończony szkic tego roku, podnosi `NiedokonczonaFakturaError`
-    zamiast go pominąć.
+    już niedokończony szkic tego roku, podnosi `FakturyError` z kodem
+    `faktury.niedokonczona_faktura` zamiast go pominąć.
 
     Sprawdzenie duplikatu, obliczenie numeru, zapis wiersza i wpis do
     dziennika są w JEDNEJ transakcji. Do sprawdzenie duplikatu
@@ -112,7 +101,7 @@ def zarezerwuj_numer(
         conn.row_factory = sqlite3.Row
         istniejacy = niedokonczony_szkic(conn, rok, seria)
         if istniejacy is not None:
-            raise NiedokonczonaFakturaError(
+            raise FakturyError(
                 f"Niedokończony szkic {istniejacy.numer} (id={istniejacy.id}) już istnieje "
                 f"dla roku {rok} — numer jest mu przypisany trwale.\n"
                 "CO ZROBIĆ: dokończ go. Uruchom wystawianie faktury ponownie — "
@@ -120,8 +109,7 @@ def zarezerwuj_numer(
                 "więc dane mogą być inne niż za pierwszym razem. W oknie robi to "
                 "kreator faktury, który pokazuje baner wznowienia.\n"
                 "Nowy numer powstanie dopiero po dokończeniu tego szkicu — "
-                "przeskoczenie nad nim zrobiłoby dziurę w numeracji."
-            )
+                "przeskoczenie nad nim zrobiłoby dziurę w numeracji.", kod="faktury.niedokonczona_faktura")
 
         wiersz = conn.execute(
             "SELECT COALESCE(MAX(nr_w_roku), 0) AS maks FROM faktura_sprzedazy "

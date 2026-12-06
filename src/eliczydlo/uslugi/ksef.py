@@ -24,6 +24,8 @@ from pathlib import Path
 
 import httpx
 
+from eliczydlo.bledy import KsefError
+
 from eliczydlo.core import dziennik, podmiot
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst, ustaw
@@ -417,26 +419,6 @@ def zadeklaruj_przypadek_offline(
     )
 
 
-class PominiecieFakturyZakupuError(RuntimeError):
-    """Odmowa pominięcia albo cofnięcia pominięcia faktury zakupu.
-
-    Jedna klasa na cztery odmowy (brak faktury, faktura zaksięgowana,
-    miesiąc zamknięty, pusty powód), bo wołający — CLI i okno — robi
-    z każdą z nich dokładnie to samo: pokazuje treść i nic nie zmienia.
-    Rozdrabnianie na cztery klasy dałoby cztery `except` bez ani jednej
-    gałęzi, która by je różnicowała."""
-
-
-class EksportPoDecyzjiError(PominiecieFakturyZakupuError):
-    """Decyzja ZAPISANA w bazie, eksport CSV NIE odświeżony.
-
-    Osobna klasa, mimo argumentu z klasy nadrzędnej, bo mówi coś
-    przeciwnego niż tamte cztery: tam nic się nie stało, tutaj stało się
-    połowicznie. Dziedziczy z `PominiecieFakturyZakupuError`, żeby
-    wołający, który dziś łapie jedną klasę (CLI, okno), nie przepuścił
-    tego tracebackiem, dopóki nie zdecyduje, że chce rozróżniać."""
-
-
 def _odswiez_eksport_po_decyzji(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -474,7 +456,7 @@ def _odswiez_eksport_po_decyzji(
                     "numer_faktury": numer_faktury,
                 },
             )
-        raise EksportPoDecyzjiError(
+        raise KsefError(
             f"Decyzja o fakturze {numer_faktury} (id={faktura_id}) ZOSTAŁA "
             f"zapisana w bazie, ale eksport {sciezka} NIE został odświeżony "
             f"({type(blad).__name__}: {blad}). Plik pokazuje stan sprzed tej "
@@ -486,8 +468,7 @@ def _odswiez_eksport_po_decyzji(
             "decyzjach. Powtórzenie `ksef pomin --faktura-id "
             f"{faktura_id} --powod ...` też przepisze plik, ale "
             "`ksef cofnij-pominiecie` powtórzone NIE — za drugim razem "
-            "odmawia, bo nie ma już czego cofać."
-        ) from blad
+            "odmawia, bo nie ma już czego cofać.", kod="ksef.eksport_po_decyzji") from blad
 
 
 def _faktura_zakupu_do_pominiecia(
@@ -512,17 +493,15 @@ def _faktura_zakupu_do_pominiecia(
         (faktura_id,),
     ).fetchone()
     if faktura is None:
-        raise PominiecieFakturyZakupuError(
-            f"Nie ma faktury zakupu id={faktura_id} w bazie."
-        )
+        raise KsefError(
+            f"Nie ma faktury zakupu id={faktura_id} w bazie.", kod="ksef.pominiecie_faktury_zakupu")
 
     okres = str(faktura["data_wystawienia"])[:7]
     if kpir_zamkniecie.czy_zamkniety(conn, okres):
-        raise PominiecieFakturyZakupuError(
+        raise KsefError(
             f"Miesiąc {okres} jest zamknięty — decyzji o fakturze "
             f"{faktura['numer_faktury']} (id={faktura_id}) nie wolno teraz "
-            "zmieniać. Otwórz miesiąc, jeśli to naprawdę ta decyzja."
-        )
+            "zmieniać. Otwórz miesiąc, jeśli to naprawdę ta decyzja.", kod="ksef.pominiecie_faktury_zakupu")
     # `fetchone` jest typowane jako `Any`. Jawne zawezenie tutaj,
     # nie u wolajacych: kazdy z nich odczytuje kolumny po nazwie i bez
     # tego dostawalby `Any`, ktore mypy przepuszcza wszedzie dalej.
@@ -558,23 +537,21 @@ def pomin_fakture_zakupu(
     odpowiedź dla urzędu ma istnieć POZA plikiem `.db`, w pliku, który
     idzie do gita."""
     if not powod.strip():
-        raise PominiecieFakturyZakupuError(
+        raise KsefError(
             "Powód pominięcia jest obowiązkowy. Faktura wystawiona na NIP "
             "firmy istnieje w rejestrze Ministerstwa Finansów niezależnie od "
             "tego, co zrobi ten program — powód jest odpowiedzią, której "
-            "przy kontroli krzyżowej zabraknie."
-        )
+            "przy kontroli krzyżowej zabraknie.", kod="ksef.pominiecie_faktury_zakupu")
 
     with operacja(conn, kontekst):
         with transakcja(conn):
             faktura = _faktura_zakupu_do_pominiecia(conn, faktura_id)
             if faktura["status_ksiegowania"] == "zaksiegowana":
-                raise PominiecieFakturyZakupuError(
+                raise KsefError(
                     f"Faktura {faktura['numer_faktury']} (id={faktura_id}) jest już "
                     "zaksięgowana — jest elementem KPiR i pominięcie jej teraz "
                     "nie usunęłoby wpisu z księgi. Wycofanie z księgi to storno, "
-                    "osobna decyzja i osobna droga."
-                )
+                    "osobna decyzja i osobna droga.", kod="ksef.pominiecie_faktury_zakupu")
 
             # Stan SPRZED decyzji, odczytany PRZED upsertem. Drugie
             # `ksef pomin` tej samej faktury NADPISUJE powód, a wpis
@@ -663,10 +640,9 @@ def cofnij_pominiecie(
                 (faktura_id,),
             ).fetchone()
             if wiersz is None:
-                raise PominiecieFakturyZakupuError(
+                raise KsefError(
                     f"Faktura {faktura['numer_faktury']} (id={faktura_id}) nie jest "
-                    "pominięta — nie ma czego cofać."
-                )
+                    "pominięta — nie ma czego cofać.", kod="ksef.pominiecie_faktury_zakupu")
 
             conn.execute(
                 "DELETE FROM pominiecie_faktury_zakupu WHERE faktura_zakupu_id = ?",

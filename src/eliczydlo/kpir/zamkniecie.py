@@ -9,19 +9,12 @@ import sqlite3
 from datetime import date
 from decimal import Decimal
 
+from eliczydlo.bledy import KpirError
+
 from eliczydlo.core import dziennik
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import rejestr_regul
-
-
-class MiesiacJuzZamknietyError(RuntimeError):
-    pass
-
-
-class KolumnaJuzUzupelnionaError(RuntimeError):
-    """kol. 3 nie jest pusta — 'uzupełnienie' dotyczy tylko pustej
-    kolumny, nie nadpisania istniejącej wartości."""
 
 
 def czy_zamkniety(conn: sqlite3.Connection, okres: str) -> bool:
@@ -53,7 +46,7 @@ def zamknij_miesiac(conn: sqlite3.Connection, okres: str) -> None:
     with transakcja(conn):
         conn.row_factory = sqlite3.Row
         if czy_zamkniety(conn, okres):
-            raise MiesiacJuzZamknietyError(f"Miesiąc {okres} jest już zamknięty.")
+            raise KpirError(f"Miesiąc {okres} jest już zamknięty.", kod="kpir.miesiac_juz_zamkniety")
 
         wpisy = conn.execute(
             """
@@ -123,7 +116,7 @@ def uzupelnij_nr_ksef(conn: sqlite3.Connection, wpis_id: int, nr_ksef: str) -> N
     # Sprawdzenie „kolumna 3 jest jeszcze pusta" czyta stan bazy i musi
     # dzielić transakcję z UPDATE-em — inaczej dwóch pisarzy przeszłoby je
     # jednocześnie i drugi nadpisałby numer wpisany przez pierwszego, czyli
-    # dokładnie to, przed czym broni `KolumnaJuzUzupelnionaError`.
+    # dokładnie to, przed czym broni odmowa `kpir.kolumna_juz_uzupelniona`.
     with transakcja(conn):
         conn.row_factory = sqlite3.Row
         row = conn.execute(
@@ -132,10 +125,9 @@ def uzupelnij_nr_ksef(conn: sqlite3.Connection, wpis_id: int, nr_ksef: str) -> N
         if row is None:
             raise ValueError(f"Brak wpisu KPIR id={wpis_id}")
         if row["kol3_nr_ksef"]:
-            raise KolumnaJuzUzupelnionaError(
+            raise KpirError(
                 f"Wpis id={wpis_id} ma już wypełnioną kolumnę 3 "
-                f"({row['kol3_nr_ksef']!r})."
-            )
+                f"({row['kol3_nr_ksef']!r}).", kod="kpir.kolumna_juz_uzupelniona")
         if not nr_ksef:
             raise ValueError("nr_ksef nie może być puste.")
 

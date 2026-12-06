@@ -20,7 +20,6 @@ from eliczydlo.core import config as core_config, db
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from tests.conftest import kontekst_testowy, NIP_TESTOWY, oznacz_podmiot, zasiej_zbieg_tytulow
 
-
 @pytest.fixture
 def cfg_conn(tmp_path: Path):
     (tmp_path / "dane").mkdir()
@@ -43,7 +42,6 @@ def cfg_conn(tmp_path: Path):
     yield cfg, conn
     conn.close()
 
-
 def _przygotuj_remanent(cfg, conn) -> None:
     from eliczydlo.uslugi import kpir as uslugi_kpir
 
@@ -56,7 +54,6 @@ def _przygotuj_remanent(cfg, conn) -> None:
         data_spisu=date(2026, 7, 14),
         wartosc=Decimal("0"),
     )
-
 
 def _wstaw_fakture_niekompletna(conn, *, numer: str = "FV/2026/1") -> None:
     conn.execute(
@@ -73,16 +70,13 @@ def _wstaw_fakture_niekompletna(conn, *, numer: str = "FV/2026/1") -> None:
     )
     conn.commit()
 
-
 # --- wyliczenia_miesiaca ---
-
 
 def test_wyliczenia_ma_trzy_pozycje_w_ustalonej_kolejnosci(cfg_conn):
     cfg, conn = cfg_conn
     wynik = uslugi_rozliczenie.wyliczenia_miesiaca(cfg, conn, "2026-08")
 
     assert [p.nazwa for p in wynik.pozycje] == ["PIT-36L", "Składka zdrowotna", "VAT"]
-
 
 def test_wyliczenia_vat_czyta_prawdziwa_kwote_z_jpk_dane_nie_zmyslona(cfg_conn):
     """: VAT nie ma już placeholdera „—" — `jpk.dane.zbierz` daje
@@ -103,7 +97,6 @@ def test_wyliczenia_vat_czyta_prawdziwa_kwote_z_jpk_dane_nie_zmyslona(cfg_conn):
     # zero tu jest faktem o okresie bez sprzedaży, nie brakiem danych.
     assert vat.kwota_tekst == "0,00 zł"
 
-
 def test_wyliczenia_razem_tekst_sumuje_trzy_pozycje(cfg_conn):
     """: `razem_tekst` przestał być „—" — teraz sumuje PIT+składkę+VAT,
     bo VAT ma już realne źródło kwotowe."""
@@ -115,7 +108,6 @@ def test_wyliczenia_razem_tekst_sumuje_trzy_pozycje(cfg_conn):
 
     razem = dane.wynik.zaliczka_biezaca + dane.wynik.skladka_zdrowotna + Decimal("0")
     assert wynik.razem_tekst == f"{razem:.2f}".replace(".", ",") + " zł"
-
 
 def test_wyliczenia_pit_i_skladka_pokazuja_zastrzezenia_z_dane_zaliczki(cfg_conn):
     from eliczydlo.uslugi import podatki as uslugi_podatki
@@ -130,7 +122,6 @@ def test_wyliczenia_pit_i_skladka_pokazuja_zastrzezenia_z_dane_zaliczki(cfg_conn
     assert skladka.zastrzezenie == dane.zastrzezenie_skladka_zdrowotna
     assert pit.kwota_tekst == f"{dane.wynik.zaliczka_biezaca:.2f}".replace(".", ",") + " zł"
 
-
 def test_wyliczenia_policzono_ts_zawsze_pusty(cfg_conn):
     """Kontrakt: wyliczenie jest liczone na żądanie, nigdzie nie
     zapisywane — nie ma czego tu wstawić."""
@@ -140,16 +131,13 @@ def test_wyliczenia_policzono_ts_zawsze_pusty(cfg_conn):
     assert wynik.policzono_ts == ""
     assert wynik.wersja_regul != ""
 
-
 # --- wysylki_miesiaca ---
-
 
 def test_wysylki_ma_dwie_pozycje_jpk_i_ksef(cfg_conn):
     cfg, conn = cfg_conn
     wynik = uslugi_rozliczenie.wysylki_miesiaca(cfg, conn, "2026-08")
 
     assert [p.nazwa for p in wynik.pozycje] == ["JPK_V7M", "KSeF"]
-
 
 def test_wysylki_jpk_bez_wygenerowanej_deklaracji_odmawia(cfg_conn):
     cfg, conn = cfg_conn
@@ -159,7 +147,6 @@ def test_wysylki_jpk_bez_wygenerowanej_deklaracji_odmawia(cfg_conn):
     assert jpk.etapy[0].status == "oczekuje"
     assert jpk.mozna_wyslac is False
     assert "wygeneruj" in jpk.powod_odmowy.lower()
-
 
 def _wstaw_wysylke_jpk(conn, *, srodowisko: str, status: str = "przetworzone") -> None:
     conn.execute(
@@ -175,7 +162,6 @@ def _wstaw_wysylke_jpk(conn, *, srodowisko: str, status: str = "przetworzone") -
     )
     conn.commit()
 
-
 @pytest.mark.parametrize("status", ["przetworzone", "wyslane", "odrzucone"])
 def test_wysylki_jpk_wysylka_na_bramke_testowa_nie_jest_zlozeniem(cfg_conn, status):
     """Wysyłka testowa nie jest złożeniem (jak w `v_zlozenie`, migracja
@@ -189,7 +175,6 @@ def test_wysylki_jpk_wysylka_na_bramke_testowa_nie_jest_zlozeniem(cfg_conn, stat
     assert jpk.powod_odmowy == ""
     assert all(e.status == "oczekuje" for e in jpk.etapy[1:])
 
-
 def test_wysylki_jpk_wysylka_prod_blokuje_ponowna_wysylke(cfg_conn):
     cfg, conn = cfg_conn
     _wstaw_wysylke_jpk(conn, srodowisko="prod")
@@ -199,7 +184,6 @@ def test_wysylki_jpk_wysylka_prod_blokuje_ponowna_wysylke(cfg_conn):
     assert jpk.mozna_wyslac is False
     assert jpk.powod_odmowy == "Deklaracja za 2026-08 została już wysłana."
     assert jpk.etapy[2].status == "zakonczony"
-
 
 def _wstaw_otwarta_probe_jpk(conn, *, srodowisko: str) -> None:
     conn.execute(
@@ -214,7 +198,6 @@ def _wstaw_otwarta_probe_jpk(conn, *, srodowisko: str) -> None:
         (srodowisko,),
     )
     conn.commit()
-
 
 def test_wysylki_jpk_otwarta_proba_testowa_blokuje_wysylke_testowa(cfg_conn):
     """Dziś jedyna dozwolona wysyłka idzie na bramkę testową, a
@@ -233,7 +216,6 @@ def test_wysylki_jpk_otwarta_proba_testowa_blokuje_wysylke_testowa(cfg_conn):
     assert "e-Urzędzie Skarbowym" in jpk.powod_odmowy
     assert jpk.etapy[2].status == "w_toku"
 
-
 def test_wysylki_jpk_otwarta_proba_prod_blokuje_wysylke(cfg_conn):
     cfg, conn = cfg_conn
     _wstaw_otwarta_probe_jpk(conn, srodowisko="prod")
@@ -243,7 +225,6 @@ def test_wysylki_jpk_otwarta_proba_prod_blokuje_wysylke(cfg_conn):
     assert jpk.mozna_wyslac is False
     assert "Nierozstrzygnięta" in jpk.powod_odmowy
 
-
 def test_wysylki_ksef_bez_otwartych_prob_gotowy(cfg_conn):
     cfg, conn = cfg_conn
     wynik = uslugi_rozliczenie.wysylki_miesiaca(cfg, conn, "2026-08")
@@ -251,7 +232,6 @@ def test_wysylki_ksef_bez_otwartych_prob_gotowy(cfg_conn):
 
     assert all(e.status == "zakonczony" for e in ksef.etapy)
     assert ksef.mozna_wyslac is True
-
 
 def _wstaw_otwarta_probe_ksef(conn, *, numer: str, data_wystawienia: str | None) -> None:
     """Faktura + próba KSeF bez `zakonczono_ts` — wzorem
@@ -277,7 +257,6 @@ def _wstaw_otwarta_probe_ksef(conn, *, numer: str, data_wystawienia: str | None)
     )
     conn.commit()
 
-
 def test_wysylki_ksef_otwarta_proba_innego_miesiaca_nie_blokuje_biezacego(cfg_conn):
     """: `_pozycja_ksef` przyjmuje teraz `okres` i przekazuje go do
     `uslugi.ksef.otwarte_proby(conn, okres=okres)` — próba dotycząca
@@ -292,7 +271,6 @@ def test_wysylki_ksef_otwarta_proba_innego_miesiaca_nie_blokuje_biezacego(cfg_co
     assert ksef.mozna_wyslac is True
     assert all(e.status == "zakonczony" for e in ksef.etapy)
 
-
 def test_wysylki_ksef_otwarta_proba_biezacego_miesiaca_blokuje(cfg_conn):
     cfg, conn = cfg_conn
     _wstaw_otwarta_probe_ksef(conn, numer="FV/2026/2", data_wystawienia="2026-08-15")
@@ -303,7 +281,6 @@ def test_wysylki_ksef_otwarta_proba_biezacego_miesiaca_blokuje(cfg_conn):
     assert ksef.mozna_wyslac is False
     assert "nierozstrzygni" in ksef.powod_odmowy.lower() or "rozstrzygnij" in ksef.powod_odmowy.lower()
 
-
 def test_wysylki_ksef_otwarta_proba_bez_daty_wystawienia_blokuje_kazdy_miesiac(cfg_conn):
     """Brak daty wystawienia = brak wiedzy, nie brak przynależności —
     taka próba musi blokować KAŻDY okres, nie żaden."""
@@ -313,7 +290,6 @@ def test_wysylki_ksef_otwarta_proba_bez_daty_wystawienia_blokuje_kazdy_miesiac(c
     for okres in ("2026-07", "2026-08", "2026-09"):
         wynik = uslugi_rozliczenie.wysylki_miesiaca(cfg, conn, okres)
         assert wynik.pozycje[1].mozna_wyslac is False, okres
-
 
 def test_wysylki_zablokowane_gdy_krok5_zablokowany_przez_wczesniejsze_kroki(cfg_conn):
     """`zablokowane`/`powod_blokady`/`cele_nawigacji` muszą pochodzić z
@@ -332,16 +308,13 @@ def test_wysylki_zablokowane_gdy_krok5_zablokowany_przez_wczesniejsze_kroki(cfg_
     assert wynik.zablokowane is True
     assert wynik.cele_nawigacji != ()
 
-
 # --- platnosci_miesiaca ---
-
 
 def test_platnosci_ma_trzy_pozycje(cfg_conn):
     cfg, conn = cfg_conn
     wynik = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2026-08")
 
     assert [p.nazwa for p in wynik.pozycje] == ["PIT-36L", "Składka zdrowotna", "VAT"]
-
 
 def test_platnosci_terminy_20_i_25_kolejnego_miesiaca(cfg_conn):
     cfg, conn = cfg_conn
@@ -353,7 +326,6 @@ def test_platnosci_terminy_20_i_25_kolejnego_miesiaca(cfg_conn):
     assert skladka.termin == "2026-09-21"
     # 25.09.2026 to piątek -> bez przesunięcia.
     assert vat.termin == "2026-09-25"
-
 
 def test_platnosci_tytuly_przelewu_to_symbol_okres_i_nip(cfg_conn):
     """Tytuł przelewu to symbol formularza, okres w zapisie formularza
@@ -368,7 +340,6 @@ def test_platnosci_tytuly_przelewu_to_symbol_okres_i_nip(cfg_conn):
     assert pit.tytul_przelewu == f"PPL 26M08 / NIP {NIP_TESTOWY}"
     assert skladka.tytul_przelewu == f"Składka zdrowotna VIII 2026, NIP {NIP_TESTOWY}"
     assert vat.tytul_przelewu == f"JPK-V7M 26M08 / NIP {NIP_TESTOWY}"
-
 
 def test_platnosci_odbiorca_urzedu_dla_pit_i_vat_pusty_dla_skladki(cfg_conn):
     """Kontrakt „Nigdy numer zmyślony" dotyczył zgadywania — od nazwa
@@ -398,7 +369,6 @@ def test_platnosci_odbiorca_urzedu_dla_pit_i_vat_pusty_dla_skladki(cfg_conn):
     assert vat.rachunek == oczekiwany_mikrorachunek
     assert skladka.rachunek == ""
 
-
 def test_platnosci_vat_prawdziwa_kwota_i_prawdziwe_zero_wplacono(cfg_conn):
     """: VAT nie pokazuje już „—" — kwota idzie z `jpk.dane.zbierz`
     (ta sama wielkość co w `wyliczenia_miesiaca`), a `zaplacono_tekst`
@@ -421,7 +391,6 @@ def test_platnosci_vat_prawdziwa_kwota_i_prawdziwe_zero_wplacono(cfg_conn):
     assert wynik.razem_tekst == f"{razem:.2f}".replace(".", ",") + " zł"
     assert wynik.pozostalo_tekst == f"{razem:.2f}".replace(".", ",") + " zł"
 
-
 def test_platnosci_zarejestrowano_sumuje_wplaty_zaplacone(cfg_conn):
     from eliczydlo.uslugi import podatki as uslugi_podatki
 
@@ -443,7 +412,6 @@ def test_platnosci_zarejestrowano_sumuje_wplaty_zaplacone(cfg_conn):
     assert wynik.zarejestrowano_tekst == "500,00 zł"
     assert wynik.pozycje[0].zaplacono_tekst == "500,00 zł"
     assert wynik.pozycje[0].status in ("czesciowo", "oplacone")
-
 
 def test_platnosci_wplata_vat_widoczna_i_zmniejsza_pozostalo(cfg_conn):
     """: ten sam zaszyty `wplacono_vat = Decimal("0")` co w `uslugi
@@ -495,7 +463,6 @@ def test_platnosci_wplata_vat_widoczna_i_zmniejsza_pozostalo(cfg_conn):
     )
     assert zarejestrowano_po == Decimal("230.00")
 
-
 def test_platnosci_zablokowane_gdy_wysylka_zablokowana_ale_kwoty_zostaja(cfg_conn):
     """Decyzja blokada jest wyłącznie informacyjnym echem kroku
     Wysyłki — kwoty i tytuły przelewu MUSZĄ zostać policzone mimo flagi
@@ -510,9 +477,7 @@ def test_platnosci_zablokowane_gdy_wysylka_zablokowana_ale_kwoty_zostaja(cfg_con
     assert wynik.pozycje[0].kwota_tekst != ""
     assert wynik.pozycje[0].tytul_przelewu != ""
 
-
 # --- oznacz_kontrole_zakonczona ---
-
 
 def test_oznacz_kontrole_bez_problemow_zapisuje_dziennik(cfg_conn):
     cfg, conn = cfg_conn
@@ -527,13 +492,12 @@ def test_oznacz_kontrole_bez_problemow_zapisuje_dziennik(cfg_conn):
     assert wiersz is not None
     assert wiersz[1] == "kontrola_miesiaca"
 
-
 def test_oznacz_kontrole_z_problemami_odmawia_i_nie_pisze(cfg_conn):
     cfg, conn = cfg_conn
     oznacz_podmiot(conn)
     _wstaw_fakture_niekompletna(conn)
 
-    with pytest.raises(uslugi_rozliczenie.KontrolaNiegotowaError) as wyjatek:
+    with pytest.raises(uslugi_rozliczenie.RozliczenieError) as wyjatek:
         uslugi_rozliczenie.oznacz_kontrole_zakonczona(cfg, conn, "2026-08", kontekst=kontekst_testowy())
 
     assert "2026-08" in str(wyjatek.value)

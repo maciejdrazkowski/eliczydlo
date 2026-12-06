@@ -181,8 +181,8 @@ _DANE: tuple[str, ...] = (
 #: Wyjątki odtwarzane jako ta sama klasa, jako `(modul:Klasa, tryb)`.
 #: Tryb `atrybuty`: argumenty i atrybuty instancji przechodzą przez kodek,
 #: a obiekt powstaje bez wołania `__init__` (część klas ma konstruktor o
-#: innych parametrach niż `args`, np. `MiesiacNiegotowyError(okres,
-#: problemy)`). Tryb `komunikat`: klasa składana z samego tekstu, bo jej
+#: innych parametrach niż `args`, np. `BladFormularzaFakturyError(pole,
+#: komunikat, pozycja)`). Tryb `komunikat`: klasa składana z samego tekstu, bo jej
 #: atrybutów nie da się przesłać (`httpx` trzyma tam obiekt `request`,
 #: `sqlite3` kody błędów C).
 #: Klasa, którą ekran sprawdza przez `isinstance`, musi tu być razem ze
@@ -218,22 +218,18 @@ _WYJATKI: tuple[tuple[str, str], ...] = (
     ("eliczydlo.bledy:NieprawidloweDaneError", "atrybuty"),
     ("eliczydlo.bledy:OknoError", "atrybuty"),
     ("eliczydlo.bledy:WynikNierozstrzygniety", "atrybuty"),
-    ("eliczydlo.core.stop_9a:RyzykoUtratyLiniowegoError", "atrybuty"),
+    ("eliczydlo.bledy:PodatkiError", "atrybuty"),
     ("eliczydlo.edeklaracje.bramka:BramkaEDeklaracjiError", "atrybuty"),
     ("eliczydlo.edeklaracje.bramka:OdpytywanieUPOError", "atrybuty"),
-    ("eliczydlo.faktury.wystaw:FakturaOdrzuconaError", "atrybuty"),
-    ("eliczydlo.faktury.wystaw:WystawFakturyError", "atrybuty"),
+    ("eliczydlo.bledy:DuplikatDokumentuError", "atrybuty"),
+    ("eliczydlo.bledy:FakturaOdrzuconaError", "atrybuty"),
+    ("eliczydlo.bledy:FakturyError", "atrybuty"),
     ("eliczydlo.jpk.podglad:PlikJPKError", "atrybuty"),
     ("eliczydlo.jpk.podglad:PlikUPOError", "atrybuty"),
     ("eliczydlo.jpk.pkpir:BrakAdresuKontrahentaError", "atrybuty"),
     ("eliczydlo.jpk.st:BrakDanychSrodkaTrwalegoError", "atrybuty"),
-    ("eliczydlo.klienci.formularze_faktury:BladFormularzaFakturyError", "atrybuty"),
-    ("eliczydlo.ksef.rozstrzygnij:RozstrzygnijError", "atrybuty"),
-    ("eliczydlo.uslugi.dokumenty:DuplikatDokumentuError", "atrybuty"),
-    ("eliczydlo.uslugi.rozliczenie:KontrolaNiegotowaError", "atrybuty"),
-    ("eliczydlo.uslugi.rozliczenie:MiesiacNiegotowyError", "atrybuty"),
-    ("eliczydlo.uslugi.rozliczenie:RokNiegotowyError", "atrybuty"),
-    ("eliczydlo.uslugi.rozliczenie:WysylkaZablokowanaError", "atrybuty"),
+    ("eliczydlo.bledy:KsefError", "atrybuty"),
+    ("eliczydlo.bledy:RozliczenieError", "atrybuty"),
 )
 
 

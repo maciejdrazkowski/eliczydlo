@@ -1,6 +1,5 @@
 """ODBIÓR TORU — syntetyczna spółka od założenia po bilans i JPK.
 
-
 Zakres przepisany dosłownie, bo to on jest kontraktem tego pliku:
 
     Fixture podmiotu `sp_zoo` (trzeci NIP, trzecia baza, forma prawna),
@@ -132,7 +131,6 @@ _KAPITAL = Decimal("5000.00")
 _SUMA_BILANSOWA = Decimal("20790.00")
 _WYNIK = Decimal("800.00")
 
-
 @dataclass(frozen=True)
 class Przebieg:
     """Co powstało w jednym przejściu łańcucha odbiorczego."""
@@ -147,7 +145,6 @@ class Przebieg:
     domkniecie: ksiegi_dokumenty.WynikDomkniecia
     srodek_trwaly_id: int
     odpis: WynikOdpisu
-
 
 def _zbuduj_dane(numer: str) -> DaneFaktury:
     return DaneFaktury(
@@ -178,7 +175,6 @@ def _zbuduj_dane(numer: str) -> DaneFaktury:
             ),
         ),
     )
-
 
 def _wstaw_fakture_zakupu(conn: sqlite3.Connection) -> int:
     """Faktura zakupu pobrana z KSeF wraz z dowodem w rejestrze dokumentów.
@@ -222,7 +218,6 @@ def _wstaw_fakture_zakupu(conn: sqlite3.Connection) -> int:
     conn.commit()
     return faktura_id
 
-
 def _wstaw_pozycje_wyciagu(conn: sqlite3.Connection, *, faktura_id: int) -> int:
     """Pozycja wyciągu, którą `bank.dopasowanie` związał już z fakturą.
 
@@ -242,7 +237,6 @@ def _wstaw_pozycje_wyciagu(conn: sqlite3.Connection, *, faktura_id: int) -> int:
     conn.commit()
     return int(cur.lastrowid or 0)
 
-
 def _przyjmij_serwer(conn: sqlite3.Connection) -> int:
     """Wiersz `srodek_trwaly` dla kupionego wyżej serwera.
 
@@ -261,7 +255,6 @@ def _przyjmij_serwer(conn: sqlite3.Connection) -> int:
     )
     conn.commit()
     return int(cur.lastrowid or 0)
-
 
 @pytest.fixture
 def spolka_po_pelnym_obiegu(tmp_path: Path):
@@ -408,11 +401,9 @@ def spolka_po_pelnym_obiegu(tmp_path: Path):
     )
     conn.close()
 
-
 # ---------------------------------------------------------------------
 # Krok 1 — założenie podmiotu procedurą, z formą prawną
 # ---------------------------------------------------------------------
-
 
 def test_krok1_podmiot_zalozony_procedura_prowadzi_ksiegi_handlowe(
     spolka_po_pelnym_obiegu: Przebieg,
@@ -429,11 +420,9 @@ def test_krok1_podmiot_zalozony_procedura_prowadzi_ksiegi_handlowe(
     # Kapitał zakładowy jest DANĄ z umowy spółki, nie stałą programu.
     assert Decimal(przebieg.cfg.spolka_kapital_zakladowy) == _KAPITAL
 
-
 # ---------------------------------------------------------------------
 # Krok 2 — bilans otwarcia
 # ---------------------------------------------------------------------
-
 
 def test_krok2_bilans_otwarcia_stawia_kapital_zakladowy_po_stronie_ma(
     spolka_po_pelnym_obiegu: Przebieg,
@@ -448,11 +437,9 @@ def test_krok2_bilans_otwarcia_stawia_kapital_zakladowy_po_stronie_ma(
     kapital = next(s for s in salda if s.konto_numer == "800")
     assert kapital.saldo == _KAPITAL
 
-
 # ---------------------------------------------------------------------
 # Krok 3 — faktura sprzedaży: wystawienie, dekret, rejestr VAT, rozrachunek
 # ---------------------------------------------------------------------
-
 
 def test_krok3_sprzedaz_wystawiona_zadekretowana_i_w_rejestrze_vat(
     spolka_po_pelnym_obiegu: Przebieg,
@@ -494,11 +481,9 @@ def test_krok3_sprzedaz_wystawiona_zadekretowana_i_w_rejestrze_vat(
     assert wynik.rozrachunek_id is not None
     assert wynik.konto_rozrachunkowe == _KONTO_ODBIORCY
 
-
 # ---------------------------------------------------------------------
 # Krok 4 — faktura zakupu: dekret i rejestr VAT
 # ---------------------------------------------------------------------
-
 
 def test_krok4_zakup_zadekretowany_na_srodek_trwaly_i_rozrachunek_dostawcy(
     spolka_po_pelnym_obiegu: Przebieg,
@@ -517,7 +502,6 @@ def test_krok4_zakup_zadekretowany_na_srodek_trwaly_i_rozrachunek_dostawcy(
     ]
     assert przebieg.zakup.rozrachunek_id is not None
     assert przebieg.zakup.konto_rozrachunkowe == _KONTO_DOSTAWCY
-
 
 def test_krok4_zakup_zasila_rejestr_vat_zakupu(
     spolka_po_pelnym_obiegu: Przebieg,
@@ -556,11 +540,9 @@ def test_krok4_zakup_zasila_rejestr_vat_zakupu(
     assert wiersz["k_42"] is None
     assert wiersz["k_43"] is None
 
-
 # ---------------------------------------------------------------------
 # Krok 5 — wyciąg bankowy domyka rozrachunek
 # ---------------------------------------------------------------------
-
 
 def test_krok5_wyciag_domyka_rozrachunek_odbiorcy_bez_udzialu_czlowieka(
     spolka_po_pelnym_obiegu: Przebieg,
@@ -590,11 +572,9 @@ def test_krok5_wyciag_domyka_rozrachunek_odbiorcy_bez_udzialu_czlowieka(
         przebieg.conn, na_dzien=_KONIEC
     ).sprawdz()
 
-
 # ---------------------------------------------------------------------
 # Krok 6 — odpis amortyzacyjny (bilansowy)
 # ---------------------------------------------------------------------
-
 
 def test_krok6_odpis_amortyzacyjny_wchodzi_dekretem_wn_400_ma_070(
     spolka_po_pelnym_obiegu: Przebieg,
@@ -613,11 +593,9 @@ def test_krok6_odpis_amortyzacyjny_wchodzi_dekretem_wn_400_ma_070(
         ("070", "Ma", _RATA),
     ]
 
-
 # ---------------------------------------------------------------------
 # Krok 7 — sprawozdanie PRZED zamknięciem: aktywa = pasywa
 # ---------------------------------------------------------------------
-
 
 def test_krok7_bilans_domyka_sie_aktywa_rowne_pasywom(
     spolka_po_pelnym_obiegu: Przebieg,
@@ -637,7 +615,6 @@ def test_krok7_bilans_domyka_sie_aktywa_rowne_pasywom(
     assert sprawozdanie.suma_pasywow == _SUMA_BILANSOWA
     assert sprawozdanie.wynik_netto == _WYNIK
 
-
 def test_krok7_zestawienie_obrotow_i_sald_domyka_sie_wn_rowne_ma(
     spolka_po_pelnym_obiegu: Przebieg,
 ) -> None:
@@ -649,11 +626,9 @@ def test_krok7_zestawienie_obrotow_i_sald_domyka_sie_wn_rowne_ma(
     przebieg = spolka_po_pelnym_obiegu
     uslugi_ksiegi.obroty_i_salda(przebieg.conn, okres_id=przebieg.okres_id).sprawdz()
 
-
 # ---------------------------------------------------------------------
 # Krok 8 — zaliczka CIT
 # ---------------------------------------------------------------------
-
 
 def test_krok8_zaliczka_cit_liczy_sie_z_wyniku_ksiag(
     spolka_po_pelnym_obiegu: Przebieg,
@@ -673,11 +648,9 @@ def test_krok8_zaliczka_cit_liczy_sie_z_wyniku_ksiag(
     assert zaliczka.stawka == Decimal("0.09")
     assert zaliczka.zaplacono == Decimal("0.00")
 
-
 # ---------------------------------------------------------------------
 # Krok 9 — JPK_V7M spółki, walidacja wobec prawdziwej schemy
 # ---------------------------------------------------------------------
-
 
 def test_krok9_jpk_v7m_spolki_ma_osobe_niefizyczna_i_waliduje_sie_xsd(
     spolka_po_pelnym_obiegu: Przebieg,
@@ -707,11 +680,9 @@ def test_krok9_jpk_v7m_spolki_ma_osobe_niefizyczna_i_waliduje_sie_xsd(
     assert "Odbiorcza sp. z o.o.".encode("utf-8") in wynik.xml_bytes
     assert wynik.sciezka_xml.is_file()
 
-
 # ---------------------------------------------------------------------
 # Krok 10 — zamknięcie okresu i bilans PO zamknięciu
 # ---------------------------------------------------------------------
-
 
 def test_krok10_zamkniecie_okresu_przeksiegowuje_wynik_i_nie_rozbija_bilansu(
     spolka_po_pelnym_obiegu: Przebieg,
@@ -740,11 +711,9 @@ def test_krok10_zamkniecie_okresu_przeksiegowuje_wynik_i_nie_rozbija_bilansu(
     assert po_zamknieciu.suma_aktywow == _SUMA_BILANSOWA
     assert po_zamknieciu.suma_pasywow == _SUMA_BILANSOWA
 
-
 # ---------------------------------------------------------------------
 # Higiena dowodowa — dokument nie kłamie o kodzie
 # ---------------------------------------------------------------------
-
 
 def test_zaden_test_nie_nosi_docstringu_czerwony_swiadomie() -> None:
     """Regułą twardą 3 (`AGENTS.md`) dokument w repo nie może kłamać
@@ -768,7 +737,6 @@ def test_zaden_test_nie_nosi_docstringu_czerwony_swiadomie() -> None:
     ]
     assert znaleziska == []
 
-
 def test_plik_odbioru_nie_twierdzi_ze_ogniwa_nie_ma() -> None:
     """Druga połowa tego samego kłamstwa.
 
@@ -791,7 +759,6 @@ def test_plik_odbioru_nie_twierdzi_ze_ogniwa_nie_ma() -> None:
         if zwrot in plik.read_bytes().decode("utf-8")
     ]
     assert znaleziska == []
-
 
 # =====================================================================
 # ODBIÓR PRZEZ WIERSZ POLECEŃ — JEDNA baza, wszystkie ogniwa po kolei
@@ -854,7 +821,6 @@ _IBAN_CLI = "PL27114020040000300201355387"
 #: taką nazwą w jego katalogu czyta się jak dowód, że prowadzi.
 _PLIKI_TORU_KPIR = ("remanenty.csv", "srodki-trwale.csv", "zamkniecia.csv")
 
-
 @dataclass(frozen=True)
 class OgniwoCli:
     """Jedno wywołanie `main(argv)` razem z tym, co po nim zostało."""
@@ -868,7 +834,6 @@ class OgniwoCli:
     #: zostawia ją już zmigrowaną, więc na tym przebiegu liczbę ma każde
     #: ogniwo łącznie z pierwszym.
     kpir_wpis: int | None
-
 
 @dataclass(frozen=True)
 class PrzebiegCli:
@@ -897,7 +862,6 @@ class PrzebiegCli:
             f"{[o.nazwa for o in self.ogniwa]}"
         )
 
-
 def _ile_wierszy(sciezka_bazy: Path, tabela: str) -> int:
     conn = db.polacz(sciezka_bazy)
     try:
@@ -905,12 +869,10 @@ def _ile_wierszy(sciezka_bazy: Path, tabela: str) -> int:
     finally:
         conn.close()
 
-
 def _zawartosc(katalog: Path) -> tuple[str, ...]:
     if not katalog.is_dir():
         return ()
     return tuple(sorted(p.name for p in katalog.iterdir()))
-
 
 def zbuduj_spolke_przez_wiersz_polecen(katalog: Path) -> PrzebiegCli:
     """CAŁY łańcuch odbioru przez `main(argv)`, ogniwo po ogniwie.
@@ -1011,7 +973,7 @@ def zbuduj_spolke_przez_wiersz_polecen(katalog: Path) -> PrzebiegCli:
     )
 
     # Rachunek własny jest warunkiem WSTĘPNYM wystawienia faktury dla obu
-    # form prawnych (`BrakDomyslnegoRachunkuError`), a nie ogniwem toru
+    # form prawnych (`FakturyError`, brak domyślnego rachunku), a nie ogniwem toru
     # spółki — stąd osobno, przed pomiarem katalogu eksportu.
     z_configiem(
         "bank rachunek dodaj",
@@ -1130,7 +1092,6 @@ def zbuduj_spolke_przez_wiersz_polecen(katalog: Path) -> PrzebiegCli:
         zakup_faktura_id=zakup_faktura_id,
     )
 
-
 def _wstaw_fakture_zakupu_cli(conn: sqlite3.Connection) -> int:
     """Faktura zakupu przebiegu przez wiersz poleceń — kopia kształtu
     `_wstaw_fakture_zakupu`, z datami tego przebiegu."""
@@ -1167,11 +1128,9 @@ def _wstaw_fakture_zakupu_cli(conn: sqlite3.Connection) -> int:
     conn.commit()
     return faktura_id
 
-
 @pytest.fixture(scope="module")
 def przebieg_cli(tmp_path_factory: pytest.TempPathFactory) -> PrzebiegCli:
     return zbuduj_spolke_przez_wiersz_polecen(tmp_path_factory.mktemp("odbior-cli"))
-
 
 #: Ogniwa przebiegu w kolejności, w jakiej idzie po nich właściciel.
 #: Lista jest ASERCJĄ, nie dokumentacją: ogniwo dopisane do budowania i
@@ -1195,7 +1154,6 @@ _KOLEJNOSC_OGNIW: tuple[str, ...] = (
     "jpk v7m",
 )
 
-
 def test_przebieg_przeszedl_wszystkie_ogniwa_z_kodem_zero(
     przebieg_cli: PrzebiegCli,
 ) -> None:
@@ -1213,7 +1171,6 @@ def test_przebieg_przeszedl_wszystkie_ogniwa_z_kodem_zero(
         f"{[(n, k) for n, k, _ in niezerowe]}"
     )
 
-
 def test_ogniwo01_podmiot_zalozony_przez_cli_prowadzi_ksiegi_handlowe(
     przebieg_cli: PrzebiegCli,
 ) -> None:
@@ -1229,7 +1186,6 @@ def test_ogniwo01_podmiot_zalozony_przez_cli_prowadzi_ksiegi_handlowe(
     cfg = core_config.wczytaj(sciezka_config=przebieg_cli.plik_config)
     assert ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg) is True
     assert cfg.firma_nip == _NIP_SPOLKI_CLI
-
 
 def test_ogniwo02_okres_obrotowy_i_plan_kont_z_wiersza_polecen(
     przebieg_cli: PrzebiegCli,
@@ -1250,7 +1206,6 @@ def test_ogniwo02_okres_obrotowy_i_plan_kont_z_wiersza_polecen(
     finally:
         conn.close()
 
-
 def test_ogniwo03_kartoteka_cit_zapisana_z_wiersza_polecen(
     przebieg_cli: PrzebiegCli,
 ) -> None:
@@ -1268,7 +1223,6 @@ def test_ogniwo03_kartoteka_cit_zapisana_z_wiersza_polecen(
     finally:
         conn.close()
     assert [tuple(w) for w in wiersze] == [("maly", "miesieczna")]
-
 
 def test_ogniwo04_faktura_sprzedazy_daje_dekret_i_rejestr_bez_kpir(
     przebieg_cli: PrzebiegCli,
@@ -1294,7 +1248,6 @@ def test_ogniwo04_faktura_sprzedazy_daje_dekret_i_rejestr_bez_kpir(
         )
     finally:
         conn.close()
-
 
 def test_ogniwo04_katalog_eksportu_spolki_bez_artefaktow_kpir(
     przebieg_cli: PrzebiegCli,
@@ -1325,7 +1278,6 @@ def test_ogniwo04_katalog_eksportu_spolki_bez_artefaktow_kpir(
     # regresja nazwana była z imienia, a nie tylko przez różnicę krotek.
     assert not [n for n in zawartosc if n.startswith("kpir-")]
     assert not [n for n in zawartosc if n in _PLIKI_TORU_KPIR]
-
 
 def test_ogniwo05_dekret_zakupu_przez_cli_zasila_rejestr_vat_zakupu(
     przebieg_cli: PrzebiegCli,
@@ -1361,7 +1313,6 @@ def test_ogniwo05_dekret_zakupu_przez_cli_zasila_rejestr_vat_zakupu(
     assert wiersz["k_42"] is None
     assert wiersz["k_43"] is None
 
-
 def test_ogniwo06_odpis_amortyzacyjny_przez_cli_nie_dotyka_kpir(
     przebieg_cli: PrzebiegCli,
 ) -> None:
@@ -1390,7 +1341,6 @@ def test_ogniwo06_odpis_amortyzacyjny_przez_cli_nie_dotyka_kpir(
         assert int(conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]) == 3
     finally:
         conn.close()
-
 
 def test_ogniwo07_status_pokazuje_siedem_krokow_i_zaliczke_cit(
     przebieg_cli: PrzebiegCli,
@@ -1424,7 +1374,6 @@ def test_ogniwo07_status_pokazuje_siedem_krokow_i_zaliczke_cit(
     assert "Można domknąć miesiąc:" in wyjscie
     assert "Można zamknąć miesiąc:" not in wyjscie
 
-
 def test_ogniwo08_skrzynka_spolki_bez_pit_zus_i_jpk_pkpir(
     przebieg_cli: PrzebiegCli,
 ) -> None:
@@ -1449,7 +1398,6 @@ def test_ogniwo08_skrzynka_spolki_bez_pit_zus_i_jpk_pkpir(
     assert "Zaliczka CIT" in wyjscie
     assert "program nie wytwarza tego pliku" in wyjscie
     assert wyjscie.count("zlozenia dodaj") >= 1
-
 
 def test_ogniwo09_pulpit_niesie_te_same_terminy_co_skrzynka(
     przebieg_cli: PrzebiegCli,
@@ -1499,7 +1447,6 @@ def test_ogniwo09_pulpit_niesie_te_same_terminy_co_skrzynka(
     assert bez_dekretow is not None
     assert _OKRES_CLI not in bez_dekretow.group(1).split()
 
-
 def test_ogniwo10_domkniecie_miesiaca_zostawia_slad_w_dzienniku(
     przebieg_cli: PrzebiegCli,
 ) -> None:
@@ -1531,7 +1478,6 @@ def test_ogniwo10_domkniecie_miesiaca_zostawia_slad_w_dzienniku(
         f"miesiąca nie mówi, co domknięto: {dane_po!r}"
     )
 
-
 def test_ogniwo11_jpk_v7m_zbudowany_z_bazy_i_waliduje_sie_xsd(
     przebieg_cli: PrzebiegCli,
 ) -> None:
@@ -1558,7 +1504,6 @@ def test_ogniwo11_jpk_v7m_zbudowany_z_bazy_i_waliduje_sie_xsd(
     assert b"<OsobaFizyczna>" not in xml
     assert _NIP_SPOLKI_CLI.encode("ascii") in xml
 
-
 def test_przebieg_nie_dopisal_ani_jednego_wiersza_do_kpir(
     przebieg_cli: PrzebiegCli,
 ) -> None:
@@ -1580,7 +1525,6 @@ def test_przebieg_nie_dopisal_ani_jednego_wiersza_do_kpir(
     # policzyć od razu. Asercja na liczbę stoi tu po to, żeby pusta lista
     # `niepuste` wyżej nie mogła znaczyć „nic nie zmierzono".
     assert len(zmierzone) == len(_KOLEJNOSC_OGNIW)
-
 
 def test_zadne_ogniwo_przebiegu_nie_wypisalo_sladu_stosu(
     przebieg_cli: PrzebiegCli,

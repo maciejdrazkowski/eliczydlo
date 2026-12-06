@@ -18,7 +18,7 @@ from decimal import Decimal
 #: księgowania. `status_ksiegowania` jest ustawiane na 'zaksiegowana'
 #: przez `kpir.model.zaksieguj_fakture_zakupu`:
 #: kolumna istniała w schemacie od migracji 0002, ale żadna funkcja
-#: jej dotąd nie ustawiała, patrz `kpir.model.FakturaZakupuJuzZaksiegowanaError`.
+#: jej dotąd nie ustawiała, patrz odmowa `kpir.faktura_zakupu_juz_zaksiegowana`.
 #: Jedyne miejsce tłumaczące statusy na tekst — GUI wyświetla wyłącznie
 #: `status_opis`, nigdy nie interpretuje kodów samo.
 _OPIS_KSIEGOWANIA: dict[str, str] = {

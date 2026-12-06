@@ -50,7 +50,6 @@ _UPOREF = "INTEGRACJA-UPO-1"
 _KSEF_NUMBER = "INTEGRACJA-KSEF-0001"
 _BL_REQUEST_ID = "INTEGRACJA-BL-REQUEST-1"
 
-
 def _mock_handler(request: httpx.Request) -> httpx.Response:
     import base64
     from datetime import datetime, timedelta, timezone
@@ -139,7 +138,6 @@ def _mock_handler(request: httpx.Request) -> httpx.Response:
         )
     raise AssertionError(f"Nieoczekiwane zapytanie w mocku: {request.method} {path}")
 
-
 @pytest.fixture
 def conn(tmp_path):
     from eliczydlo.kpir import model as kpir_model
@@ -156,7 +154,6 @@ def conn(tmp_path):
     wstaw_rachunek_wlasny_domyslny(polaczenie)
     yield polaczenie
     polaczenie.close()
-
 
 @pytest.fixture
 def cfg(tmp_path) -> Konfiguracja:
@@ -181,14 +178,12 @@ def cfg(tmp_path) -> Konfiguracja:
         },
     )
 
-
 _SPRZEDAWCA = Podmiot(
     nip="1122003017",
     nazwa="kowalski.example Jan Kowalski",
     adres_l1="ul. Testowa 1",
     adres_l2="00-001 Warszawa",
 )
-
 
 def _zbuduj_dane(numer: str) -> DaneFaktury:
     return DaneFaktury(
@@ -210,14 +205,12 @@ def _zbuduj_dane(numer: str) -> DaneFaktury:
         ),
     )
 
-
 def _wiersz_csv(sciezka, numer_faktury: str) -> dict:
     with sciezka.open(encoding="utf-8", newline="") as f:
         for wiersz in csv.DictReader(f):
             if numer_faktury in wiersz["Opis zdarzenia gospodarczego"]:
                 return wiersz
     raise AssertionError(f"Brak wiersza dla {numer_faktury} w {sciezka}")
-
 
 def test_faktura_online_ladowana_do_kpir_z_numerem_ksef_w_kolumnie_3(conn, cfg, tmp_path):
     with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
@@ -251,7 +244,6 @@ def test_faktura_online_ladowana_do_kpir_z_numerem_ksef_w_kolumnie_3(conn, cfg, 
     kpir_wiersz = conn.execute("SELECT * FROM kpir_wpis WHERE id = ?", (wpis_id,)).fetchone()
     assert kpir_wiersz["zrodlo_typ"] == "faktura_sprzedazy"
     assert kpir_wiersz["zrodlo_id"] == wynik.faktura_id
-
 
 def test_faktura_offline_ksieguje_sie_natychmiast_z_pusta_kol3_i_dosylka_uzupelnia_ja_mimo_zamknietego_miesiaca(
     conn, cfg, tmp_path
@@ -300,7 +292,6 @@ def test_faktura_offline_ksieguje_sie_natychmiast_z_pusta_kol3_i_dosylka_uzupeln
     assert wiersz_po["Numer identyfikujący fakturę wystawioną przy użyciu KSeF"] == "DOSLANY-KSEF-9999"
     # Wszystkie inne kolumny — bez zmian, uzupełnienie dotyczy WYŁĄCZNIE kol. 3.
     assert wiersz_po["Wartość sprzedanych towarów i usług"] == wiersz["Wartość sprzedanych towarów i usług"]
-
 
 def test_awaria_ksiegowania_wycofuje_wszystko_ale_zostawia_slad(conn, cfg, monkeypatch, kontekst):
     """Sedno: faktura poszła do KSeF, a księgowanie padło.
@@ -352,7 +343,6 @@ def test_awaria_ksiegowania_wycofuje_wszystko_ale_zostawia_slad(conn, cfg, monke
     assert _KSEF_NUMBER in slad["dane_przed"]
     assert "rejestr VAT padł" in slad["dane_po"]
 
-
 def test_faktura_w_zamknietym_miesiacu_odmawia_i_podaje_gotowa_komende(conn, cfg, kontekst):
     """zamknięcie miesiąca zostaje
     twarde, a przychód idzie stornem do bieżącego otwartego miesiąca.
@@ -364,7 +354,7 @@ def test_faktura_w_zamknietym_miesiacu_odmawia_i_podaje_gotowa_komende(conn, cfg
     kpir_zamkniecie.zamknij_miesiac(conn, "2026-08")
 
     with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
-        with pytest.raises(uslugi_faktury.FakturaWZamknietymMiesiacuError) as e:
+        with pytest.raises(uslugi_faktury.FakturyError) as e:
             uslugi_faktury.wystaw_i_zaksieguj(
                 cfg,
                 conn,
@@ -405,14 +395,13 @@ def test_faktura_w_zamknietym_miesiacu_odmawia_i_podaje_gotowa_komende(conn, cfg
     assert slad is not None
     assert _KSEF_NUMBER in slad["dane_przed"]
 
-
 def test_storno_do_otwartego_miesiaca_domyka_sprawe(conn, cfg, kontekst):
     """Druga połowa tej samej decyzji: droga wskazana w komunikacie musi
     naprawdę działać, a nie tylko brzmieć sensownie."""
     kpir_zamkniecie.zamknij_miesiac(conn, "2026-08")
 
     with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
-        with pytest.raises(uslugi_faktury.FakturaWZamknietymMiesiacuError):
+        with pytest.raises(uslugi_faktury.FakturyError):
             uslugi_faktury.wystaw_i_zaksieguj(
                 cfg, conn, _zbuduj_dane, rok=2026, nabywca_nip="1111111111",
                 tryb="online", srodowisko="test", http=client,
@@ -441,7 +430,6 @@ def test_storno_do_otwartego_miesiaca_domyka_sprawe(conn, cfg, kontekst):
     assert wpis["miesiac"] == "2026-09"
     assert wpis["kol3_nr_ksef"] == _KSEF_NUMBER
     assert "FV/2026/1" in wpis["kol8_opis"]
-
 
 def _wystaw_z_awaria_po_wysylce(conn, cfg, monkeypatch) -> int:
     """Odtwarza tryb awarii nr 2 przez PRAWDZIWĄ awarię, nie przez
@@ -479,7 +467,6 @@ def _wystaw_z_awaria_po_wysylce(conn, cfg, monkeypatch) -> int:
     assert faktura["nr_ksef"] == _KSEF_NUMBER, "wysyłka miała się zatwierdzić"
     return int(faktura["id"])
 
-
 def test_awaria_po_wysylce_zostawia_fakture_wykrywalna(conn, cfg, monkeypatch):
     faktura_id = _wystaw_z_awaria_po_wysylce(conn, cfg, monkeypatch)
 
@@ -493,7 +480,6 @@ def test_awaria_po_wysylce_zostawia_fakture_wykrywalna(conn, cfg, monkeypatch):
     assert f.miesiac == "2026-08"
     assert f.miesiac_zamkniety is False
     assert "KPiR" in f.czego_brakuje and "VAT" in f.czego_brakuje
-
 
 def test_dokonczenie_ksiegowania_domyka_oba_braki(conn, cfg, monkeypatch, kontekst):
     faktura_id = _wystaw_z_awaria_po_wysylce(conn, cfg, monkeypatch)
@@ -514,7 +500,6 @@ def test_dokonczenie_ksiegowania_domyka_oba_braki(conn, cfg, monkeypatch, kontek
     assert wpis["kol3_nr_ksef"] == _KSEF_NUMBER
     assert wpis["kol11_razem_przychod"] == "1234.56"
     assert wpis["zrodlo_id"] == faktura_id
-
 
 def test_dokonczenie_nie_dubluje_tego_co_juz_jest(conn, cfg, monkeypatch, kontekst):
     """Gdy brakuje tylko jednej strony, druga ma zostać nietknięta."""
@@ -548,7 +533,6 @@ def test_dokonczenie_nie_dubluje_tego_co_juz_jest(conn, cfg, monkeypatch, kontek
     ).fetchall()
     assert [w["id"] for w in kpir_po] == [w["id"] for w in kpir_przed]
 
-
 def test_dokonczenie_w_zamknietym_miesiacu_prowadzi_przez_storno(
     conn, cfg, monkeypatch, kontekst
 ):
@@ -559,7 +543,7 @@ def test_dokonczenie_w_zamknietym_miesiacu_prowadzi_przez_storno(
 
     assert uslugi_faktury.niezaksiegowane(conn)[0].miesiac_zamkniety is True
 
-    with pytest.raises(uslugi_faktury.FakturaWZamknietymMiesiacuError) as e:
+    with pytest.raises(uslugi_faktury.FakturyError) as e:
         uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst)
 
     tresc = str(e.value)
@@ -574,11 +558,9 @@ def test_dokonczenie_w_zamknietym_miesiacu_prowadzi_przez_storno(
     ).fetchone()
     assert slad is not None
 
-
 def test_nieznana_faktura_nie_udaje_sukcesu(conn, cfg, kontekst):
-    with pytest.raises(uslugi_faktury.BrakNiedokonczonegoKsiegowaniaError):
+    with pytest.raises(uslugi_faktury.FakturyError):
         uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, 9999, kontekst=kontekst)
-
 
 def test_faktura_zaksiegowana_normalnie_nie_trafia_na_liste(conn, cfg, kontekst):
     with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
@@ -595,7 +577,6 @@ def test_faktura_zaksiegowana_normalnie_nie_trafia_na_liste(conn, cfg, kontekst)
         )
 
     assert uslugi_faktury.niezaksiegowane(conn) == []
-
 
 def test_wystaw_i_zaksieguj_przenosi_rachunek_do_pdf_nie_tylko_do_wystaw(conn, cfg, kontekst):
     """`uslugi.faktury.wystaw_i_zaksieguj` woła `zbuduj_dane` PONOWNIE po
@@ -631,7 +612,6 @@ def test_wystaw_i_zaksieguj_przenosi_rachunek_do_pdf_nie_tylko_do_wystaw(conn, c
     assert b"PL61 1090 1014 0000 0712 1981 2874" in tresc_pdf  # IBAN w grupach po cztery
     assert b"Bank Testowy" in tresc_pdf
 
-
 def _dane_z_przelomem(numer: str) -> DaneFaktury:
     """Usługa wykonana 28.09, faktura wystawiona 20.10 — przypadek
     przewodni wprost z założeń."""
@@ -659,7 +639,6 @@ def _dane_z_przelomem(numer: str) -> DaneFaktury:
             ),
         ),
     )
-
 
 def test_przelom_miesiaca_rozdziela_ksiege_i_deklaracje(conn, cfg, kontekst):
     """Jedna faktura, dwa miesiące: przychód PIT za wrzesień (dzień
@@ -693,7 +672,6 @@ def test_przelom_miesiaca_rozdziela_ksiege_i_deklaracje(conn, cfg, kontekst):
         "SELECT * FROM rejestr_vat_sprzedaz WHERE id = ?", (wynik.rejestr_vat_id,)
     ).fetchone()
     assert rejestr["okres"] == "2026-10"
-
 
 def test_bez_znacznika_budowlanego_vat_idzie_za_wykonaniem(conn, cfg, kontekst):
     """Zasada ogólna (art. 19a ust. 1) — ta sama faktura bez znacznika

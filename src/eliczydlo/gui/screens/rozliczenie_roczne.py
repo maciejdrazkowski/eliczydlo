@@ -108,7 +108,7 @@ Każdy stan ma tu nazwany nośnik w kodzie:
 8. **Okres zamknięty** — `DaneRozliczeniaRocznego.rok_zamkniety`:
    plakietka „Rok zamknięty — suma kontrolna {hash}”, `Przygotuj
    rozliczenie roczne` wyłączony (bramka niesie powód z
-   `RokJuzZamknietyError`). Załączniki nadal można dodawać — to jedyna
+   `KpirError`, kod `kpir.rok_juz_zamkniety`). Załączniki nadal można dodawać — to jedyna
    czynność, która po zamknięciu roku nadal ma sens, bo nie dotyka
    księgi.
 9. **Brak reguły albo konfiguracji** — brak modułu stawek dla roku daje
@@ -162,7 +162,7 @@ from eliczydlo.gui.powloka import (
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import PlikZLaptopa, potwierdzone_w_dialogu
-from eliczydlo.uslugi.dokumenty import DuplikatDokumentuError
+from eliczydlo.bledy import DuplikatDokumentuError
 from eliczydlo.uslugi.podatki import (
     NAZWY_POZYCJI_LISTY_KONTROLNEJ,
     DaneRozliczeniaRocznego,

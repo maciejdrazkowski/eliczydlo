@@ -20,7 +20,6 @@ from tests.conftest import NIP_TESTOWY, oznacz_podmiot, zasiej_zbieg_tytulow
 
 _OKRES = "2026-08"
 
-
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
     (tmp_path / "dane").mkdir()
@@ -57,14 +56,11 @@ def repo(tmp_path: Path) -> Path:
     conn.close()
     return tmp_path
 
-
 def _uruchom(repo: Path, *argv: str) -> int:
     return main(["--config", str(repo / "config.toml"), *argv])
 
-
 def _polaczenie(repo: Path) -> sqlite3.Connection:
     return db.polacz(repo / "dane" / "k.db")
-
 
 def test_pomin_bez_powodu_konczy_sie_kodem_2_z_argparse(repo):
     """Reguła 5: brak wymaganego pola to zatrzymanie, nie wartość
@@ -79,7 +75,6 @@ def test_pomin_bez_powodu_konczy_sie_kodem_2_z_argparse(repo):
         conn.execute("SELECT COUNT(*) FROM pominiecie_faktury_zakupu").fetchone()[0] == 0
     )
     conn.close()
-
 
 def test_pomin_zdejmuje_blokade_widoczna_w_rozliczenie_status(repo, capsys):
     """Trzy kody wyjścia po kolei: 1 (blokada), 0 (pominięcie zapisane),
@@ -129,7 +124,6 @@ def test_pomin_zdejmuje_blokade_widoczna_w_rozliczenie_status(repo, capsys):
     assert wiersz[0] == 1
     assert wiersz[1] == "decyzja użytkownika"
 
-
 def test_cofniecie_przywraca_kod_bledu(repo):
     _uruchom(repo, "ksef", "pomin", "--faktura-id", "1", "--powod", "pomyłka")
     assert _uruchom(repo, "rozliczenie", "status", "--okres", _OKRES) == 0
@@ -137,7 +131,6 @@ def test_cofniecie_przywraca_kod_bledu(repo):
     assert _uruchom(repo, "ksef", "cofnij-pominiecie", "--faktura-id", "1") == 0
 
     assert _uruchom(repo, "rozliczenie", "status", "--okres", _OKRES) == 1
-
 
 def test_ksiegowanie_pominietej_konczy_sie_bledem_a_nie_tracebackiem(repo, capsys):
     """Odmowa ma DOJŚĆ do właściciela, nie wylecieć z `main` jako
@@ -162,14 +155,12 @@ def test_ksiegowanie_pominietej_konczy_sie_bledem_a_nie_tracebackiem(repo, capsy
     conn.close()
     assert zaksiegowane == 0
 
-
 def test_pomin_nieistniejacej_faktury_konczy_sie_kodem_1(repo, capsys):
     assert (
         _uruchom(repo, "ksef", "pomin", "--faktura-id", "999", "--powod", "cokolwiek")
         == 1
     )
     assert "BŁĄD" in capsys.readouterr().out
-
 
 @pytest.mark.parametrize(
     "argv",
@@ -183,7 +174,7 @@ def test_niespodziewany_blad_zamyka_polaczenie(repo, monkeypatch, argv):
     przewidzianych.
 
     Dotąd zamknięcie stało dwa razy w ciele handlera — po udanym
-    wywołaniu i w gałęzi `except PominiecieFakturyZakupuError`. Wyjątek
+    wywołaniu i w gałęzi odmowy `ksef.pominiecie_faktury_zakupu`. Wyjątek
     spoza tej klasy (np. `sqlite3.OperationalError` z migracji albo
     `httpx` z niższej warstwy) wychodził OBOK obu i zostawiał otwarte
     połączenie; na Windowsie plik `.db` zostaje wtedy zajęty do końca
@@ -203,7 +194,7 @@ def test_niespodziewany_blad_zamyka_polaczenie(repo, monkeypatch, argv):
         return cfg, conn
 
     def wybuch(*a, **kw):
-        raise RuntimeError("awaria spoza PominiecieFakturyZakupuError")
+        raise RuntimeError("awaria spoza odmowy pominiecia zakupu")
 
     monkeypatch.setattr(cli, "_otworz_baze", zapamietaj)
     monkeypatch.setattr(uslugi_ksef, "pomin_fakture_zakupu", wybuch)
@@ -215,7 +206,6 @@ def test_niespodziewany_blad_zamyka_polaczenie(repo, monkeypatch, argv):
     assert len(otwarte) == 1
     with pytest.raises(sqlite3.ProgrammingError):
         otwarte[0].execute("SELECT 1")
-
 
 def test_nieudany_eksport_konczy_sie_kodem_1_a_nie_tracebackiem(repo, monkeypatch, capsys):
     """Rozjazd „decyzja w bazie, CSV sprzed

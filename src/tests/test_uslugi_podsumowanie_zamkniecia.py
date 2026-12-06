@@ -27,7 +27,6 @@ OKRES = f"{ROK}-08"
 ROK_BEZ_STAWEK = 2028
 OKRES_BEZ_STAWEK = f"{ROK_BEZ_STAWEK}-08"
 
-
 def _cfg(tmp_path, *, data_rozpoczecia: date | None = None) -> Konfiguracja:
     return Konfiguracja(
         katalog_glowny=tmp_path,
@@ -49,7 +48,6 @@ def _cfg(tmp_path, *, data_rozpoczecia: date | None = None) -> Konfiguracja:
             "jpk": {},
         },
     )
-
 
 def _wpis_kosztowy(conn: sqlite3.Connection, *, rok: int, miesiac: str) -> None:
     """Jeden wpis kosztowy w KPiR — tyle, żeby `kpir.widok
@@ -76,7 +74,6 @@ def _wpis_kosztowy(conn: sqlite3.Connection, *, rok: int, miesiac: str) -> None:
     )
     conn.commit()
 
-
 @pytest.fixture
 def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
@@ -86,9 +83,7 @@ def conn(tmp_path):
     yield polaczenie
     polaczenie.close()
 
-
 # --- podsumowanie_zamkniecia -------------------------------------------
-
 
 def test_miesiac_pusty_melduje_pusty_ale_nie_odmawia(tmp_path, conn):
     """Stan 3 ekranu. Miesiąc bez wpisów KPiR jest `pusty`, ale wolno
@@ -112,7 +107,6 @@ def test_miesiac_pusty_melduje_pusty_ale_nie_odmawia(tmp_path, conn):
     assert podsumowanie.zamknieto_ts == ""
     assert podsumowanie.suma_kontrolna == ""
     assert len(podsumowanie.lista_kontrolna) == 7
-
 
 def test_miesiac_z_wpisami_nie_jest_pusty_i_ma_trzy_kwoty(tmp_path, conn):
     """Stan 2 ekranu („Dane"). Kwoty są przepisane z `wyliczenia_
@@ -140,13 +134,12 @@ def test_miesiac_z_wpisami_nie_jest_pusty_i_ma_trzy_kwoty(tmp_path, conn):
     assert podsumowanie.ostrzezenie_regul == ""
     assert podsumowanie.wersja_regul != ""
 
-
 def test_miesiac_zamkniety_niesie_sume_kontrolna_i_powod_zamiast_wyjatku(
     tmp_path, conn
 ):
     """Stan 8 ekranu. Po pieczęci: `zamkniety`, znacznik czasu, suma
     kontrolna z `zamkniecie_miesiaca.suma_kontrolna_kpir` oraz
-    `mozna_zamknac is False` z powodem — a NIE `MiesiacJuzZamknietyError`.
+    `mozna_zamknac is False` z powodem — a NIE odmowy `kpir.miesiac_juz_zamkniety`.
 
     MUTACJA-DOWOD: podstawienie w `podsumowanie_zamkniecia` pustego
     napisu pod `suma_kontrolna` (np. przez czytanie nieistniejącej
@@ -171,7 +164,6 @@ def test_miesiac_zamkniety_niesie_sume_kontrolna_i_powod_zamiast_wyjatku(
     assert podsumowanie.suma_kontrolna.startswith("przychod=")
     assert podsumowanie.mozna_zamknac is False
     assert "zamknięty" in podsumowanie.powod_odmowy.lower()
-
 
 def test_miesiac_poza_zakresem_ksiegi(tmp_path, conn):
     """Stan 4 ekranu — okres wcześniejszy niż `cfg.data_rozpoczecia`.
@@ -203,7 +195,6 @@ def test_miesiac_poza_zakresem_ksiegi(tmp_path, conn):
     # pusty — dwa różne braki nie mogą dzielić jednego komunikatu.
     assert podsumowanie.ostrzezenie_regul == ""
 
-
 def test_rok_bez_stawek_daje_myslniki_nie_zera_i_nie_blokuje(tmp_path, conn):
     """Stan 9 ekranu — najostrzejszy warunek tej sekcji: *„Podsumowanie
     kwot pokazuje »—«, nigdy zera"* i *„**nie** wyłącza przycisku"*.
@@ -234,7 +225,6 @@ def test_rok_bez_stawek_daje_myslniki_nie_zera_i_nie_blokuje(tmp_path, conn):
     # Kontrakt: zamknięcie jest czynnością KSIĘGOWĄ, nie podatkową.
     assert podsumowanie.mozna_zamknac is True
 
-
 def test_nazwy_kwot_sa_te_same_z_stawkami_i_bez(tmp_path, conn):
     """Lista nazw wierszy nie może się zmieniać między stanem 2 a 9 —
     inaczej tabela podmienia wiersze przy przełączeniu roku i właściciel
@@ -247,9 +237,7 @@ def test_nazwy_kwot_sa_te_same_z_stawkami_i_bez(tmp_path, conn):
 
     assert [n for n, _ in ze_stawkami.kwoty] == [n for n, _ in bez_stawek.kwoty]
 
-
 # --- artefakty_miesiaca ------------------------------------------------
-
 
 def test_artefakty_bez_plikow_na_dysku_sa_niegotowe(tmp_path, conn):
     """Artefakt, którego nie ma, melduje `gotowy=False` — nie „Gotowy ·
@@ -270,7 +258,6 @@ def test_artefakty_bez_plikow_na_dysku_sa_niegotowe(tmp_path, conn):
     # PDF w żadnej postaci.
     assert {a.format for a in artefakty} == {"MD", "XML", "CSV"}
     assert all("PDF" != a.format for a in artefakty)
-
 
 def test_artefakt_istniejacy_na_dysku_jest_gotowy(tmp_path, conn):
     """Ten sam odczyt, gdy plik NAPRAWDĘ leży na dysku pod ścieżką z
@@ -295,7 +282,6 @@ def test_artefakt_istniejacy_na_dysku_jest_gotowy(tmp_path, conn):
     # Pozostałe dwa nadal nie istnieją — jeden gotowy plik nie ma prawa
     # „zaliczyć" reszty.
     assert [a.gotowy for a in artefakty if a.format != "CSV"] == [False, False]
-
 
 def test_brak_klucza_sciezki_w_konfiguracji_nie_wywraca_odczytu(tmp_path, conn):
     """`config.toml` bez wpisu `[sciezki].biezace` jest brakiem

@@ -201,7 +201,7 @@ class ZaksiegujOdpisDialog(QDialog):
 class ZbadzSkladnikDialog(OknoPotwierdzenia):
     """Formularz zbycia składnika majątku — NIEODWRACALNE:
     `kpir.srodki_trwale.zbadz_skladnik` nie zna cofania
-    (`ZbycieNiemozliweError`, gdy `srodek['data_zbycia']` już jest
+    (`KpirError` z kodem `kpir.zbycie_niemozliwe`, gdy `srodek['data_zbycia']` już jest
     ustawione). Pole `Przychód` dotyczy WYŁĄCZNIE sprzedaży bez faktury
     z tego programu — powiązanie z istniejącym wpisem faktury
     (`przychod_z_kpir_wpisu_id`) jest świadomie poza zakresem tej wersji

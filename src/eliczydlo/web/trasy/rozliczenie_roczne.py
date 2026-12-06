@@ -26,7 +26,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 
 from eliczydlo.klienci import polecenia
-from eliczydlo.uslugi.dokumenty import DuplikatDokumentuError
+from eliczydlo.bledy import DuplikatDokumentuError
 from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import (
     LIMIT_ZALACZNIK_ROCZNY,

@@ -25,6 +25,8 @@ from __future__ import annotations
 
 import sqlite3
 
+from eliczydlo.bledy import KsefError
+
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.transakcja import wymagaj_aktywnej
 
@@ -45,15 +47,6 @@ from eliczydlo.core.transakcja import wymagaj_aktywnej
 PODPIS_KOLIZJI_OTWARTEJ_PROBY = (
     "UNIQUE constraint failed: proba_wysylki_ksef.faktura_id"
 )
-
-
-class NierozstrzygnietaWysylkaError(RuntimeError):
-    """Poprzednia próba wysyłki tej faktury do KSeF nie ma zapisanego
-    wyniku — program nie wie, czy faktura w KSeF jest, czy jej nie ma.
-
-    Nie wolno wtedy ani wysłać ponownie (ryzyko duplikatu w rejestrze
-    krajowym), ani uznać faktury za niewysłaną. Rozstrzyga zapytanie o
-    stan po stronie KSeF (`ksef.rozstrzygnij`)."""
 
 
 def otwarta_proba(conn: sqlite3.Connection, faktura_id: int) -> sqlite3.Row | None:
@@ -167,11 +160,11 @@ def komunikat_odmowy(numer: str, proba: sqlite3.Row) -> str:
 def odmow_gdy_otwarta(conn: sqlite3.Connection, faktura_id: int, numer: str) -> None:
     """Straż przed każdą wysyłką faktury do KSeF.
 
-    Podnosi `NierozstrzygnietaWysylkaError`, jeżeli poprzednia próba dla
+    Podnosi `KsefError` (kod `ksef.nierozstrzygnieta_wysylka`), jeżeli poprzednia próba dla
     tej faktury nie ma zapisanego wyniku."""
     proba = otwarta_proba(conn, faktura_id)
     if proba is not None:
-        raise NierozstrzygnietaWysylkaError(komunikat_odmowy(numer, proba))
+        raise KsefError(komunikat_odmowy(numer, proba), kod="ksef.nierozstrzygnieta_wysylka")
 
 
 def otworz_probe(
@@ -211,7 +204,6 @@ def otworz_probe(
         istniejaca = otwarta_proba(conn, faktura_id)
         if istniejaca is None:
             raise
-        raise NierozstrzygnietaWysylkaError(
-            komunikat_odmowy(numer, istniejaca)
-        ) from kolizja
+        raise KsefError(
+            komunikat_odmowy(numer, istniejaca), kod="ksef.nierozstrzygnieta_wysylka") from kolizja
     return wymagany_lastrowid(kursor)

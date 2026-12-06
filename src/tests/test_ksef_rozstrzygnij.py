@@ -23,6 +23,7 @@ import httpx
 import pytest
 
 from eliczydlo.core import db
+from eliczydlo.bledy import KsefError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
@@ -35,7 +36,6 @@ from tests.conftest import oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 _NASZ_NIP = "1122003017"
 _KSEF_NUMBER = "1122003017-20260825-ABCDEF000000-11"
 
-
 class _SesjaMock:
     """Namiastka `ksef.auth.SesjaKSeF` — testy sprawdzają rozstrzyganie,
     nie łańcuch XAdES (ten ma własne testy w `test_ksef_auth.py`)."""
@@ -44,7 +44,6 @@ class _SesjaMock:
     #: Realna `SesjaKSeF` niesie to pole od — pusta krotka tu,
     #: ostrzeżenie o sekrecie ma własne testy w `test_ksef_auth.py`.
     ostrzezenia_bezpieczenstwa: tuple[str, ...] = ()
-
 
 def _klient_metadanych(faktury: list[dict]) -> httpx.Client:
     """Mock KSeF, który odpowiada WYŁĄCZNIE na zapytanie o metadane. Każde
@@ -65,7 +64,6 @@ def _klient_metadanych(faktury: list[dict]) -> httpx.Client:
 
     return httpx.Client(transport=httpx.MockTransport(handler))
 
-
 @pytest.fixture
 def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
@@ -74,7 +72,6 @@ def conn(tmp_path):
     wstaw_rachunek_wlasny_domyslny(polaczenie)
     yield polaczenie
     polaczenie.close()
-
 
 @pytest.fixture
 def cfg(tmp_path) -> Konfiguracja:
@@ -97,7 +94,6 @@ def cfg(tmp_path) -> Konfiguracja:
             "podatki": {"nip_pracodawcow": []},
         },
     )
-
 
 def _zbuduj_dane(numer: str) -> DaneFaktury:
     return DaneFaktury(
@@ -129,7 +125,6 @@ def _zbuduj_dane(numer: str) -> DaneFaktury:
         ),
     )
 
-
 def _mock_biala_lista_handler(request: httpx.Request) -> httpx.Response:
     """Odpowiada WYŁĄCZNIE na białą listę VAT (status 'Czynny') — do
     użycia tam, gdzie KSeF jest zamockowany osobno (monkeypatch) i jedyny
@@ -155,7 +150,6 @@ def _mock_biala_lista_handler(request: httpx.Request) -> httpx.Response:
     raise AssertionError(
         f"Nieoczekiwane zapytanie w mocku białej listy: {request.method} {request.url.path}"
     )
-
 
 def _przerwij_wysylke_online(cfg, conn, monkeypatch) -> int:
     """Wystawia fakturę online i zabija połączenie w trakcie żądania —
@@ -189,7 +183,6 @@ def _przerwij_wysylke_online(cfg, conn, monkeypatch) -> int:
     assert proba is not None
     return int(proba["id"])
 
-
 def _cofnij_probe(conn: sqlite3.Connection, proba_id: int, godzin: int) -> None:
     """Cofa `rozpoczeto_ts` o podaną liczbę godzin — próba przestaje być
     świeża i wychodzi z karencji chroniącej przed przedwczesnym werdyktem
@@ -201,7 +194,6 @@ def _cofnij_probe(conn: sqlite3.Connection, proba_id: int, godzin: int) -> None:
         "UPDATE proba_wysylki_ksef SET rozpoczeto_ts = ? WHERE id = ?",
         (znacznik, proba_id),
     )
-
 
 def test_doszla_zamyka_probe_i_uzupelnia_numer_bez_ponownej_wysylki(
     cfg, conn, monkeypatch
@@ -246,7 +238,6 @@ def test_doszla_zamyka_probe_i_uzupelnia_numer_bez_ponownej_wysylki(
     assert wpis is not None
     assert '"sposob": "automatyczny"' in wpis["dane_po"]
 
-
 def test_rozstrzygnij_niesie_ostrzezenie_bezpieczenstwa_z_sesji(cfg, conn, monkeypatch):
     """: `rozstrzygnij` (bliźniak `dosylka.py`/`pull.py`) niesie
     ostrzeżenie z sesji tego wywołania w `WynikRozstrzygniecia.
@@ -281,7 +272,6 @@ def test_rozstrzygnij_niesie_ostrzezenie_bezpieczenstwa_z_sesji(cfg, conn, monke
     assert wynik.ostrzezenia_bezpieczenstwa == (
         "hasło do ksef-test.p12 leży jawnym tekstem.",
     )
-
 
 def test_nie_doszla_odblokowuje_fakture(cfg, conn, monkeypatch):
     proba_id = _przerwij_wysylke_online(cfg, conn, monkeypatch)
@@ -346,7 +336,6 @@ def test_nie_doszla_odblokowuje_fakture(cfg, conn, monkeypatch):
     assert ponowne.numer == "FV/2026/1"
     assert ponowne.nr_ksef == "PO-ODBLOKOWANIU-1"
 
-
 def test_ksef_niedostepny_nie_zamyka_proby(cfg, conn, monkeypatch):
     proba_id = _przerwij_wysylke_online(cfg, conn, monkeypatch)
     _cofnij_probe(conn, proba_id, godzin=2)
@@ -378,7 +367,7 @@ def test_ksef_niedostepny_nie_zamyka_proby(cfg, conn, monkeypatch):
     )
 
     # A faktura nadal jest zablokowana.
-    with pytest.raises(faktury_wystaw.NierozstrzygnietaWysylkaError):
+    with pytest.raises(KsefError):
         faktury_wystaw.wystaw(
             cfg,
             conn,
@@ -388,7 +377,6 @@ def test_ksef_niedostepny_nie_zamyka_proby(cfg, conn, monkeypatch):
             tryb="online",
             srodowisko="test",
         )
-
 
 def test_swieza_proba_nie_zostaje_uznana_za_niedoszla(cfg, conn, monkeypatch):
     """Karencja: brak faktury w metadanych minutę po wysyłce znaczy
@@ -404,7 +392,6 @@ def test_swieza_proba_nie_zostaje_uznana_za_niedoszla(cfg, conn, monkeypatch):
         "SELECT zakonczono_ts FROM proba_wysylki_ksef WHERE id = ?", (proba_id,)
     ).fetchone()
     assert proba["zakonczono_ts"] is None
-
 
 def test_cudza_faktura_o_tym_samym_numerze_nie_jest_naszym_dowodem(
     cfg, conn, monkeypatch
@@ -433,17 +420,16 @@ def test_cudza_faktura_o_tym_samym_numerze_nie_jest_naszym_dowodem(
     ).fetchone()
     assert faktura["nr_ksef"] is None
 
-
 def test_reczne_rozstrzygniecie_wymaga_potwierdzenia_i_uzasadnienia(
     cfg, conn, monkeypatch
 ):
     proba_id = _przerwij_wysylke_online(cfg, conn, monkeypatch)
 
-    with pytest.raises(ksef_rozstrzygnij.RozstrzygnijError, match="potwierdzenia"):
+    with pytest.raises(ksef_rozstrzygnij.KsefError, match="potwierdzenia"):
         ksef_rozstrzygnij.rozstrzygnij_recznie(
             conn, proba_id, doszla=True, nr_ksef="X", uzasadnienie="sprawdziłem"
         )
-    with pytest.raises(ksef_rozstrzygnij.RozstrzygnijError, match="uzasadnienia"):
+    with pytest.raises(ksef_rozstrzygnij.KsefError, match="uzasadnienia"):
         ksef_rozstrzygnij.rozstrzygnij_recznie(
             conn,
             proba_id,
@@ -452,7 +438,7 @@ def test_reczne_rozstrzygniecie_wymaga_potwierdzenia_i_uzasadnienia(
             uzasadnienie="   ",
             potwierdzono=True,
         )
-    with pytest.raises(ksef_rozstrzygnij.RozstrzygnijError, match="numeru KSeF"):
+    with pytest.raises(ksef_rozstrzygnij.KsefError, match="numeru KSeF"):
         ksef_rozstrzygnij.rozstrzygnij_recznie(
             conn,
             proba_id,
@@ -466,7 +452,6 @@ def test_reczne_rozstrzygniecie_wymaga_potwierdzenia_i_uzasadnienia(
         "SELECT zakonczono_ts FROM proba_wysylki_ksef WHERE id = ?", (proba_id,)
     ).fetchone()
     assert proba["zakonczono_ts"] is None
-
 
 def test_reczne_rozstrzygniecie_jest_w_dzienniku_odrozniane_od_automatycznego(
     cfg, conn, monkeypatch
@@ -501,7 +486,6 @@ def test_reczne_rozstrzygniecie_jest_w_dzienniku_odrozniane_od_automatycznego(
     assert '"sposob": "reczny"' in wpisy[0]["dane_po"]
     assert "aplikacji KSeF 27.08.2026" in wpisy[0]["dane_po"]
 
-
 def test_zamknietej_proby_nie_da_sie_rozstrzygnac_drugi_raz(cfg, conn, monkeypatch):
     proba_id = _przerwij_wysylke_online(cfg, conn, monkeypatch)
     ksef_rozstrzygnij.rozstrzygnij_recznie(
@@ -511,7 +495,7 @@ def test_zamknietej_proby_nie_da_sie_rozstrzygnac_drugi_raz(cfg, conn, monkeypat
         uzasadnienie="Nie ma jej w KSeF.",
         potwierdzono=True,
     )
-    with pytest.raises(ksef_rozstrzygnij.RozstrzygnijError, match="już"):
+    with pytest.raises(ksef_rozstrzygnij.KsefError, match="już"):
         ksef_rozstrzygnij.rozstrzygnij_recznie(
             conn,
             proba_id,
@@ -519,7 +503,6 @@ def test_zamknietej_proby_nie_da_sie_rozstrzygnac_drugi_raz(cfg, conn, monkeypat
             uzasadnienie="jeszcze raz",
             potwierdzono=True,
         )
-
 
 def test_przerwana_dosylka_nie_wysyla_faktury_drugi_raz(cfg, conn, monkeypatch):
     """Usterka, przez którą zabezpieczenie z migracji 0014 nie działało na
@@ -563,14 +546,13 @@ def test_przerwana_dosylka_nie_wysyla_faktury_drugi_raz(cfg, conn, monkeypatch):
         "wyslij_fakture",
         lambda *a, **k: pytest.fail("dosyłka nie miała prawa wysłać faktury drugi raz"),
     )
-    with pytest.raises(ksef_proba.NierozstrzygnietaWysylkaError) as e:
+    with pytest.raises(ksef_proba.KsefError) as e:
         ksef_dosylka.dosylka(cfg, conn, srodowisko="test")
     assert "FV/2026/1" in str(e.value)
     assert "duplikat" in str(e.value)
     assert "ksef rozstrzygnij" in str(e.value)
 
     assert len(conn.execute("SELECT * FROM proba_wysylki_ksef").fetchall()) == 1
-
 
 def test_rozstrzygnieta_dosylka_offline_wraca_do_kolejki(cfg, conn, monkeypatch):
     """Po rozstrzygnięciu „nie doszła" faktura offline znów jest widoczna
@@ -614,7 +596,6 @@ def test_rozstrzygnieta_dosylka_offline_wraca_do_kolejki(cfg, conn, monkeypatch)
     assert status == "offline"
     assert ksef_dosylka._faktury_offline(conn)
 
-
 def test_wiele_dopasowan_w_ksef_daje_nierozstrzygniete(cfg, conn, monkeypatch):
     """Dwa wpisy w metadanych KSeF o tym samym numerze własnym i naszym
     NIP-ie sprzedawcy wyglądają na duplikat w rejestrze krajowym.
@@ -655,7 +636,6 @@ def test_wiele_dopasowan_w_ksef_daje_nierozstrzygniete(cfg, conn, monkeypatch):
         "SELECT nr_ksef FROM faktura_sprzedazy WHERE id = ?", (wynik.faktura_id,)
     ).fetchone()
     assert faktura["nr_ksef"] is None
-
 
 def test_zapytaj_o_nasze_faktury_scala_wyniki_z_wielu_stron(cfg, conn, monkeypatch):
     """`_zapytaj_o_nasze_faktury` musi przejść WSZYSTKIE strony
@@ -711,7 +691,6 @@ def test_zapytaj_o_nasze_faktury_scala_wyniki_z_wielu_stron(cfg, conn, monkeypat
     assert wynik.wynik == "doszla"
     assert wynik.nr_ksef == _KSEF_NUMBER
 
-
 def test_druga_otwarta_proba_z_innym_numerem_ksef_jest_odrzucana(cfg, conn, monkeypatch):
     """Dwie otwarte próby na JEDNĄ fakturę nie powinny się zdarzyć przy
     normalnej pracy (`odmow_gdy_otwarta` blokuje drugą wysyłkę, dopóki
@@ -749,7 +728,7 @@ def test_druga_otwarta_proba_z_innym_numerem_ksef_jest_odrzucana(cfg, conn, monk
     proba_b = int(kursor.lastrowid)
 
     with pytest.raises(
-        ksef_rozstrzygnij.RozstrzygnijError, match="już zapisany numer KSeF"
+        ksef_rozstrzygnij.KsefError, match="już zapisany numer KSeF"
     ):
         ksef_rozstrzygnij.rozstrzygnij_recznie(
             conn,
@@ -770,7 +749,6 @@ def test_druga_otwarta_proba_z_innym_numerem_ksef_jest_odrzucana(cfg, conn, monk
         "SELECT nr_ksef FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
     ).fetchone()
     assert faktura["nr_ksef"] == "KSEF-A"
-
 
 def test_druga_otwarta_proba_z_tym_samym_numerem_ksef_jest_idempotentna(
     cfg, conn, monkeypatch
@@ -815,7 +793,6 @@ def test_druga_otwarta_proba_z_tym_samym_numerem_ksef_jest_idempotentna(
         "SELECT zakonczono_ts FROM proba_wysylki_ksef WHERE id = ?", (proba_b,)
     ).fetchone()
     assert proba_b_wiersz["zakonczono_ts"] is not None
-
 
 def test_zapytanie_o_status_uzywa_datetype_invoicing_i_okna_48h(
     cfg, conn, monkeypatch
@@ -880,7 +857,6 @@ def test_zapytanie_o_status_uzywa_datetype_invoicing_i_okna_48h(
         f"Górna granica okna to {okno_do}, a powinna być dokładnie 48 h "
         f"PO rozpoczęciu próby ({rozpoczeto})."
     )
-
 
 def test_zapytanie_o_status_idzie_na_srodowisko_z_proby_nie_z_konfiguracji(
     tmp_path, conn, monkeypatch
@@ -956,7 +932,6 @@ def test_zapytanie_o_status_idzie_na_srodowisko_z_proby_nie_z_konfiguracji(
     )
     assert "prod" in wynik.powod
 
-
 def test_brama_uslug_domyka_ksiege_tak_samo_jak_dosylka(cfg, conn, monkeypatch, kontekst):
     """Rozstrzygnięcie „doszła" ma dla księgi ten sam skutek co udana
     dosyłka: numer KSeF idzie do kolumny 3 KPIR. Tutaj wpisu KPIR nie ma
@@ -982,7 +957,6 @@ def test_brama_uslug_domyka_ksiege_tak_samo_jak_dosylka(cfg, conn, monkeypatch, 
     assert wynik.kpir.brak_wpisu_kpir is True
     assert wynik.kpir.uzupelniono_teraz is False
     assert uslugi_ksef.otwarte_proby(conn) == []
-
 
 def test_rozstrzygnij_po_wyczerpaniu_prob_na_429_zostaje_nierozstrzygniete(cfg, conn, monkeypatch):
     """KSeF przeciążony ponad limit: zapytanie o metadane czeka wg

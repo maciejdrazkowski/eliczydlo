@@ -21,14 +21,12 @@ from pathlib import Path
 
 import pytest
 
-from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.__main__ import main
+from eliczydlo.bledy import BladFormularzaFakturyError, KonfiguracjaError
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury.fa3 import buduj_fa3
 from eliczydlo.faktury.model import DaneFaktury, PozycjaFaktury
 from eliczydlo.klienci.formularze_faktury import (
-
-    BladFormularzaFakturyError,
     PolaFaktury,
     WierszPozycji,
     pozycje_z_wierszy,
@@ -40,7 +38,6 @@ from eliczydlo.uslugi import inicjacja, ksiegi_dokumenty
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
 
 _WIERSZ = WierszPozycji(nazwa="Usługa", ilosc="1", jm="szt", cena_netto="1 000,00", stawka_vat="23")
-
 
 def _pola(**zmiany: object) -> PolaFaktury:
     pola = PolaFaktury(
@@ -59,9 +56,7 @@ def _pola(**zmiany: object) -> PolaFaktury:
     )
     return replace(pola, **zmiany)  # type: ignore[arg-type]
 
-
 # --- pozycje -----------------------------------------------------------
-
 
 def test_pozycja_z_przecinkiem_spacja_tysiecy_i_przycinaniem() -> None:
     wiersz = WierszPozycji(
@@ -73,7 +68,6 @@ def test_pozycja_z_przecinkiem_spacja_tysiecy_i_przycinaniem() -> None:
     )
     assert isinstance(poz.cena_netto, Decimal)
 
-
 @pytest.mark.parametrize(
     ("wartosc", "oczekiwane"),
     [(None, False), (False, False), (True, True), ("tak", True), ("TRUE", True), ("1", True),
@@ -83,12 +77,10 @@ def test_zalacznik_15_przyjmuje_bool_i_napisy(wartosc, oczekiwane) -> None:
     (poz,) = pozycje_z_wierszy([replace(_WIERSZ, zalacznik_15=wartosc)])
     assert poz.zalacznik_15 is oczekiwane
 
-
 def test_zalacznik_15_inny_napis_to_odmowa_z_nazwa_pola() -> None:
     with pytest.raises(BladFormularzaFakturyError, match="ZALACZNIK_15") as e:
         pozycje_z_wierszy([replace(_WIERSZ, zalacznik_15="moze")])
     assert e.value.pozycja == 1
-
 
 @pytest.mark.parametrize("zla", ["NaN", "Infinity", "-Infinity", "abc", "1,2,3", ""])
 @pytest.mark.parametrize("pole", ["ilosc", "cena_netto"])
@@ -98,17 +90,14 @@ def test_liczba_nieskonczona_nan_albo_smieci_to_odmowa_nie_wyjatek_decimal(pole,
     with pytest.raises(BladFormularzaFakturyError):
         pozycje_z_wierszy([replace(_WIERSZ, **{pole: zla})])
 
-
 def test_odmowa_liczby_nazywa_pozycje_i_pole() -> None:
     with pytest.raises(BladFormularzaFakturyError, match="Pozycja 2, pole „ilość”.*liczbami"):
         pozycje_z_wierszy([_WIERSZ, replace(_WIERSZ, ilosc="abc")])
-
 
 @pytest.mark.parametrize("pole", ["nazwa", "jm"])
 def test_pusta_nazwa_albo_jednostka_to_odmowa(pole) -> None:
     with pytest.raises(BladFormularzaFakturyError):
         pozycje_z_wierszy([replace(_WIERSZ, **{pole: "  "})])
-
 
 @pytest.mark.parametrize(
     "zmiana",
@@ -121,11 +110,9 @@ def test_blad_domenowy_pozycji_to_ten_sam_typ_bledu(zmiana) -> None:
         pozycje_z_wierszy([_WIERSZ, replace(_WIERSZ, **zmiana)])
     assert e.value.pozycja == 2
 
-
 def test_brak_pozycji_to_odmowa() -> None:
     with pytest.raises(BladFormularzaFakturyError, match="co najmniej jedną pozycję"):
         pozycje_z_wierszy([])
-
 
 def test_pomijanie_pustych_wierszy_dotyczy_tylko_nietknietych() -> None:
     pusty = WierszPozycji(nazwa="", ilosc="1", jm="szt", cena_netto="0,00", stawka_vat="zw")
@@ -139,15 +126,12 @@ def test_pomijanie_pustych_wierszy_dotyczy_tylko_nietknietych() -> None:
     with pytest.raises(BladFormularzaFakturyError, match="Pozycja 1, pole „nazwa”"):
         pozycje_z_wierszy([z_cena, _WIERSZ], pomijaj_puste=True)
 
-
 def test_same_puste_wiersze_to_brak_pozycji() -> None:
     pusty = WierszPozycji(nazwa="", ilosc="1", jm="szt", cena_netto="", stawka_vat="zw")
     with pytest.raises(BladFormularzaFakturyError, match="co najmniej jedną pozycję"):
         pozycje_z_wierszy([pusty], pomijaj_puste=True)
 
-
 # --- nagłówek ----------------------------------------------------------
-
 
 def test_przygotuj_buduje_dane_z_napisow() -> None:
     pozycje = pozycje_z_wierszy([_WIERSZ])
@@ -160,13 +144,11 @@ def test_przygotuj_buduje_dane_z_napisow() -> None:
     assert dane.nabywca.nip == "1111111111"
     assert dane.pozycje == pozycje
 
-
 def test_termin_pusty_albo_brak_to_brak_terminu_a_nie_dzis() -> None:
     pozycje = pozycje_z_wierszy([_WIERSZ])
     for termin in (None, "", "  "):
         dane = przygotuj_dane_faktury(_pola(termin_platnosci=termin), pozycje)("X")
         assert dane.termin_platnosci is None
-
 
 @pytest.mark.parametrize(
     ("zmiana", "pole"),
@@ -195,11 +177,9 @@ def test_brak_albo_zle_pole_naglowka_to_odmowa_z_nazwa_pola(zmiana, pole) -> Non
     assert e.value.pole == pole
     assert pole in str(e.value)
 
-
 def test_zla_data_mowi_o_formacie_rrrr_mm_dd() -> None:
     with pytest.raises(BladFormularzaFakturyError, match="RRRR-MM-DD"):
         przygotuj_dane_faktury(_pola(termin_platnosci="24.03.2027"), pozycje_z_wierszy([_WIERSZ]))
-
 
 def test_stawka_niezgodna_z_trybem_vat_odmawia_przed_numerem() -> None:
     """`DaneFaktury.__post_init__` odmawiał dopiero w `zbuduj_dane(numer)`,
@@ -207,7 +187,6 @@ def test_stawka_niezgodna_z_trybem_vat_odmawia_przed_numerem() -> None:
     pozycje = pozycje_z_wierszy([replace(_WIERSZ, stawka_vat="23")])
     with pytest.raises(BladFormularzaFakturyError, match="zwolniony_113"):
         przygotuj_dane_faktury(_pola(tryb_vat="zwolniony_113"), pozycje)
-
 
 def test_sprzedawca_z_konfiguracji_odmawia_przy_braku_nazwy() -> None:
     class _CfgBezNazwy:
@@ -220,9 +199,7 @@ def test_sprzedawca_z_konfiguracji_odmawia_przy_braku_nazwy() -> None:
     with pytest.raises(BladFormularzaFakturyError, match="sprzedawca"):
         sprzedawca_z_konfiguracji(_CfgBezNazwy())  # type: ignore[arg-type]
 
-
 # --- ten sam zestaw napisów: CLI == funkcja wspólna --------------------
-
 
 _NAGLOWEK_CLI = (
     "faktury", "wystaw",
@@ -242,7 +219,6 @@ _NAGLOWEK_CLI = (
     "--usluga-budowlana",
     "--tryb", "offline",
 )
-
 
 def _config(katalog: Path, forma: str) -> Path:
     if forma == "jdg":
@@ -272,7 +248,6 @@ def _config(katalog: Path, forma: str) -> Path:
         forma_prawna="sp_zoo",
     ).plik_config
 
-
 @pytest.fixture
 def przechwyt(request, tmp_path, monkeypatch):
     """Uruchamia `faktury wystaw` przez `main` i zwraca `DaneFaktury`,
@@ -284,7 +259,7 @@ def przechwyt(request, tmp_path, monkeypatch):
 
     def _lapacz(cfg, conn, zbuduj_dane, **kw):
         zlapane.append(zbuduj_dane)
-        raise faktury_wystaw.WystawFakturyError("przechwycono")
+        raise faktury_wystaw.FakturyError("przechwycono")
 
     monkeypatch.setattr(uslugi_faktury, "wystaw_i_zaksieguj", _lapacz)
     monkeypatch.setattr(ksiegi_dokumenty, "wystaw_zadekretuj_i_zasil_rejestr", _lapacz)
@@ -296,7 +271,6 @@ def przechwyt(request, tmp_path, monkeypatch):
         return zlapane[0]("FS/7/2027")
 
     return uruchom
-
 
 def _dane_ze_wspolnej(*, termin: str | None) -> DaneFaktury:
     pozycje = pozycje_z_wierszy(
@@ -312,12 +286,10 @@ def _dane_ze_wspolnej(*, termin: str | None) -> DaneFaktury:
     )
     return przygotuj_dane_faktury(pola, pozycje)("FS/7/2027")
 
-
 def _bez_nazwy_sprzedawcy(dane: DaneFaktury) -> DaneFaktury:
     """Nazwa sprzedawcy to jedyna wartość spoza napisów formularza (idzie
     z configu podmiotu) — wyrównujemy ją, żeby porównać resztę."""
     return replace(dane, sprzedawca=replace(dane.sprzedawca, nazwa=""))
-
 
 @pytest.mark.parametrize("przechwyt", ["jdg", "sp_zoo"], indirect=True)
 def test_cli_i_funkcja_wspolna_daja_identyczne_dane_faktury(przechwyt) -> None:
@@ -332,7 +304,6 @@ def test_cli_i_funkcja_wspolna_daja_identyczne_dane_faktury(przechwyt) -> None:
     )
     assert "<Termin>2027-04-09</Termin>" in buduj_fa3(z_cli).decode("utf-8")
 
-
 @pytest.mark.parametrize("przechwyt", ["jdg"], indirect=True)
 def test_cli_bez_terminu_nie_ma_terminu_ani_elementu_w_xml(przechwyt) -> None:
     """Bez `--termin` (tor KPiR) dane i XML są takie jak dziś: XML z CLI
@@ -341,7 +312,6 @@ def test_cli_bez_terminu_nie_ma_terminu_ani_elementu_w_xml(przechwyt) -> None:
     assert z_cli.termin_platnosci is None
     assert _bez_nazwy_sprzedawcy(z_cli) == _bez_nazwy_sprzedawcy(_dane_ze_wspolnej(termin=None))
     assert "TerminPlatnosci" not in buduj_fa3(z_cli).decode("utf-8")
-
 
 @pytest.mark.parametrize("przechwyt", ["jdg", "sp_zoo"], indirect=True)
 def test_cli_zly_termin_to_zdanie_nie_slad_stosu(przechwyt, capsys) -> None:

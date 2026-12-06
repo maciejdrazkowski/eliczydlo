@@ -25,7 +25,6 @@ from tests.conftest import kontekst_testowy, oznacz_podmiot
 
 _OKRES = "2026-08"
 
-
 @pytest.fixture
 def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
@@ -33,7 +32,6 @@ def conn(tmp_path):
     oznacz_podmiot(polaczenie)
     yield polaczenie
     polaczenie.close()
-
 
 @pytest.fixture
 def cfg(tmp_path) -> Konfiguracja:
@@ -53,7 +51,6 @@ def cfg(tmp_path) -> Konfiguracja:
             "podatki": {"nip_pracodawcow": []},
         },
     )
-
 
 def _wstaw_fakture_zakupu(
     conn,
@@ -87,16 +84,13 @@ def _wstaw_fakture_zakupu(
     conn.commit()
     return faktura_id
 
-
 def _kody_problemow(conn, cfg) -> list[str]:
     stan = uslugi_rozliczenie.stan_miesiaca(cfg, conn, _OKRES)
     return [p.kod for p in stan.problemy]
 
-
 def _blokady_zamkniecia(conn, cfg) -> list[str]:
     stan = uslugi_rozliczenie.stan_miesiaca(cfg, conn, _OKRES)
     return [p.kod for p in stan.problemy if p.blokuje_zamkniecie]
-
 
 def test_pominiecie_zdejmuje_blokade_zamkniecia(conn, cfg):
     """Sedno zadania. PRZED: faktura blokuje. PO: nie blokuje — i to
@@ -114,7 +108,6 @@ def test_pominiecie_zdejmuje_blokade_zamkniecia(conn, cfg):
     )
 
     assert "zakup_niezaksiegowany" not in _blokady_zamkniecia(conn, cfg)
-
 
 def test_pominiecie_zostawia_pozycje_informacyjna_z_powodem(conn, cfg):
     """Blokada znika, ale decyzja NIE znika z ekranu. Cichy miesiąc bez
@@ -139,13 +132,12 @@ def test_pominiecie_zostawia_pozycje_informacyjna_z_powodem(conn, cfg):
     assert "wydatek prywatny" in pozycja.opis
     assert "cofnij-pominiecie" in pozycja.rozwiazanie
 
-
 def test_pusty_powod_odrzucony_bez_zapisu(conn, cfg):
     """Reguła 5: program nie zgaduje. Sam biały znak też nie jest
     powodem — i nic nie zostaje w bazie po odmowie."""
     faktura_id = _wstaw_fakture_zakupu(conn)
     for powod in ("", "   ", "\t\n"):
-        with pytest.raises(uslugi_ksef.PominiecieFakturyZakupuError):
+        with pytest.raises(uslugi_ksef.KsefError):
             uslugi_ksef.pomin_fakture_zakupu(
                 cfg, conn, faktura_id, powod=powod, kontekst=kontekst_testowy()
             )
@@ -153,14 +145,13 @@ def test_pusty_powod_odrzucony_bez_zapisu(conn, cfg):
         conn.execute("SELECT COUNT(*) FROM pominiecie_faktury_zakupu").fetchone()[0] == 0
     )
 
-
 def test_faktura_zaksiegowana_daje_odmowe_nie_cichy_zapis(conn, cfg):
     """Faktura w księdze jest elementem KPiR — pominięcie jej teraz nie
     usunęłoby wpisu, więc program ODMAWIA zamiast zapisać dwa sprzeczne
     zdania o tej samej fakturze."""
     faktura_id = _wstaw_fakture_zakupu(conn, status_ksiegowania="zaksiegowana")
 
-    with pytest.raises(uslugi_ksef.PominiecieFakturyZakupuError) as wyjatek:
+    with pytest.raises(uslugi_ksef.KsefError) as wyjatek:
         uslugi_ksef.pomin_fakture_zakupu(
             cfg, conn, faktura_id, powod="pomyłka", kontekst=kontekst_testowy()
         )
@@ -168,7 +159,6 @@ def test_faktura_zaksiegowana_daje_odmowe_nie_cichy_zapis(conn, cfg):
     assert (
         conn.execute("SELECT COUNT(*) FROM pominiecie_faktury_zakupu").fetchone()[0] == 0
     )
-
 
 def test_zamkniety_miesiac_odmawia_obu_kierunkow(conn, cfg):
     """Symetria. Pominięcie i cofnięcie
@@ -183,18 +173,17 @@ def test_zamkniety_miesiac_odmawia_obu_kierunkow(conn, cfg):
     kpir_zamkniecie.zamknij_miesiac(conn, _OKRES)
     conn.commit()
 
-    with pytest.raises(uslugi_ksef.PominiecieFakturyZakupuError) as pomin:
+    with pytest.raises(uslugi_ksef.KsefError) as pomin:
         uslugi_ksef.pomin_fakture_zakupu(
             cfg, conn, druga_id, powod="po zamknięciu", kontekst=kontekst_testowy()
         )
     assert "zamknięty" in str(pomin.value)
 
-    with pytest.raises(uslugi_ksef.PominiecieFakturyZakupuError) as cofnij:
+    with pytest.raises(uslugi_ksef.KsefError) as cofnij:
         uslugi_ksef.cofnij_pominiecie(
             cfg, conn, faktura_id, kontekst=kontekst_testowy()
         )
     assert "zamknięty" in str(cofnij.value)
-
 
 def test_cofniecie_przywraca_blokade(conn, cfg):
     faktura_id = _wstaw_fakture_zakupu(conn)
@@ -211,15 +200,13 @@ def test_cofniecie_przywraca_blokade(conn, cfg):
         conn.execute("SELECT COUNT(*) FROM pominiecie_faktury_zakupu").fetchone()[0] == 0
     )
 
-
 def test_cofniecie_bez_pominiecia_odmawia(conn, cfg):
     """„Cofnięto" wypisane o fakturze, która nigdy nie była pominięta,
     byłoby deklaracją bez zdarzenia."""
     faktura_id = _wstaw_fakture_zakupu(conn)
-    with pytest.raises(uslugi_ksef.PominiecieFakturyZakupuError) as wyjatek:
+    with pytest.raises(uslugi_ksef.KsefError) as wyjatek:
         uslugi_ksef.cofnij_pominiecie(cfg, conn, faktura_id, kontekst=kontekst_testowy())
     assert "nie jest pominięta" in str(wyjatek.value)
-
 
 def test_obie_operacje_zostawiaja_wpis_w_dzienniku(conn, cfg):
     """Asercja na WIERSZ W TABELI, nie na napis wypisany na ekranie."""
@@ -241,7 +228,6 @@ def test_obie_operacje_zostawiaja_wpis_w_dzienniku(conn, cfg):
         "faktura_zakupu_pominiecie_cofniete",
     ]
     assert "wydatek prywatny" in (operacje[0][1] or "")
-
 
 def test_drugie_pominiecie_nadpisuje_powod_i_wskazuje_wlasny_wiersz(conn, cfg):
     """Ścieżka `ON CONFLICT DO UPDATE` — zmiana powodu, dotąd bez testu.
@@ -303,7 +289,6 @@ def test_drugie_pominiecie_nadpisuje_powod_i_wskazuje_wlasny_wiersz(conn, cfg):
     assert "wydatek prywatny" in (wpisy[1][1] or "")
     assert "pomyłka w kwalifikacji" in (wpisy[1][2] or "")
 
-
 def _atrapa_eksportu_rzucajaca(monkeypatch) -> None:
     """Podmienia regenerację CSV na `OSError` — katalog tylko do odczytu,
     dysk pełny, plik trzymany przez inny program."""
@@ -313,7 +298,6 @@ def _atrapa_eksportu_rzucajaca(monkeypatch) -> None:
         raise OSError(13, "Permission denied")
 
     monkeypatch.setattr(ksef_pull, "eksportuj_csv", wybuch)
-
 
 def test_nieudany_eksport_po_pominieciu_zostawia_slad_i_nazywa_rozjazd(
     conn, cfg, monkeypatch
@@ -325,7 +309,7 @@ def test_nieudany_eksport_po_pominieciu_zostawia_slad_i_nazywa_rozjazd(
     faktura_id = _wstaw_fakture_zakupu(conn)
     _atrapa_eksportu_rzucajaca(monkeypatch)
 
-    with pytest.raises(uslugi_ksef.EksportPoDecyzjiError) as wyjatek:
+    with pytest.raises(uslugi_ksef.KsefError) as wyjatek:
         uslugi_ksef.pomin_fakture_zakupu(
             cfg, conn, faktura_id, powod="wydatek prywatny", kontekst=kontekst_testowy()
         )
@@ -347,8 +331,7 @@ def test_nieudany_eksport_po_pominieciu_zostawia_slad_i_nazywa_rozjazd(
     assert "NIE został odświeżony" in komunikat
     assert "ksef pull" in komunikat
     # Dziedziczy z klasy, którą handlery CLI już łapią — kod 1, nie traceback.
-    assert isinstance(wyjatek.value, uslugi_ksef.PominiecieFakturyZakupuError)
-
+    assert isinstance(wyjatek.value, uslugi_ksef.KsefError)
 
 def test_nieudany_eksport_po_cofnieciu_zostawia_slad(conn, cfg, monkeypatch):
     """Drugie miejsce wołania eksportu — droga powrotna. Ten sam rozjazd
@@ -360,7 +343,7 @@ def test_nieudany_eksport_po_cofnieciu_zostawia_slad(conn, cfg, monkeypatch):
     )
     _atrapa_eksportu_rzucajaca(monkeypatch)
 
-    with pytest.raises(uslugi_ksef.EksportPoDecyzjiError):
+    with pytest.raises(uslugi_ksef.KsefError):
         uslugi_ksef.cofnij_pominiecie(cfg, conn, faktura_id, kontekst=kontekst_testowy())
 
     # Cofnięcie ZOSTAŁO w bazie.
@@ -374,7 +357,6 @@ def test_nieudany_eksport_po_cofnieciu_zostawia_slad(conn, cfg, monkeypatch):
         ).fetchone()[0]
         == 1
     )
-
 
 def test_eksport_csv_niesie_decyzje_poza_baze(conn, cfg):
     """Odpowiedź dla urzędu ma istnieć POZA plikiem `.db` — w pliku,
@@ -400,7 +382,6 @@ def test_eksport_csv_niesie_decyzje_poza_baze(conn, cfg):
     assert wiersze[0]["powod_pominiecia"] == ""
     assert wiersze[0]["data_pominiecia"] == ""
 
-
 def test_ksiegowanie_pominietej_odmawia_ze_wskazaniem_drogi(conn, cfg):
     """Kierunek odwrotny. Bez tej bramki
     `kpir zaksieguj zakup` zaksięgowałby fakturę pominiętą normalnie,
@@ -411,7 +392,7 @@ def test_ksiegowanie_pominietej_odmawia_ze_wskazaniem_drogi(conn, cfg):
         cfg, conn, faktura_id, powod="wydatek prywatny", kontekst=kontekst_testowy()
     )
 
-    with pytest.raises(kpir_model.FakturaZakupuPominietaError) as wyjatek:
+    with pytest.raises(kpir_model.KpirError) as wyjatek:
         kpir_model.zaksieguj_fakture_zakupu(conn, faktura_id, miesiac=_OKRES)
     komunikat = str(wyjatek.value)
     assert "wydatek prywatny" in komunikat

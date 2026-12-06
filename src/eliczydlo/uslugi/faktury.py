@@ -22,7 +22,7 @@ from typing import Callable
 
 import httpx
 
-from eliczydlo.bledy import KonfiguracjaError
+from eliczydlo.bledy import FakturyError, KpirError, KonfiguracjaError
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -31,7 +31,6 @@ from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.faktury import wizualizacja
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury import korekta as faktury_korekta
-from eliczydlo.faktury.korekta import KorektaNiedozwolonaError
 from eliczydlo.faktury.model import DaneFaktury
 from eliczydlo.faktury.widok import WierszFaktury, faktury_roku
 from eliczydlo.faktury.wystaw import (
@@ -113,26 +112,6 @@ def zaksieguj_przychod_z_faktury(
     )
 
 
-class KsiegowanieKorektyPoWysylceError(RuntimeError):
-    """Faktura korygująca jest już w KSeF, a jej wpisu KPiR nie da się
-    zrobić (warunek sprawdzony przed wysyłką zmienił się w międzyczasie).
-    Osobny typ, żeby wołający nie pokazał tego jako odmowy „nic nie
-    wyszło” (`KorektaNiedozwolonaError`): korekta istnieje w rejestrze
-    krajowym i trzeba domknąć księgowanie."""
-
-
-class FakturaWZamknietymMiesiacuError(RuntimeError):
-    """Faktura poszła do KSeF, a miesiąc jej wystawienia jest zamknięty.
-
-    
-    zamknięcie miesiąca zostaje twarde, a przychód księguje się w
-    bieżącym otwartym miesiącu, z opisem wskazującym pierwotną datę.
-    Odrzucone alternatywy — dopisanie do zamkniętego miesiąca
-    (unieważnia sumę kontrolną zamknięcia i rozjeżdża złożony już
-    JPK_V7M) oraz blokowanie zamknięcia (przenosi problem na moment tuż
-    przed terminem)."""
-
-
 def _instrukcja_storna(
     *,
     numer: str,
@@ -170,26 +149,6 @@ def _instrukcja_storna(
         "Ślad tej nieudanej próby jest w dzienniku zdarzeń jako "
         f"`{slad_dziennika}.nieudana`."
     )
-
-
-class BrakNiedokonczonegoKsiegowaniaError(RuntimeError):
-    """Wskazana faktura nie ma nic do domknięcia.
-
-    Osobny wyjątek zamiast cichego przejścia, bo „nie ma czego
-    dokończyć” i „dokończono” wyglądają dla wołającego tak samo, a
-    znaczą co innego: pierwsze zwykle oznacza literówkę w id albo
-    fakturę domkniętą już wcześniej przez kogoś innego."""
-
-
-class FakturaBezDatyWystawieniaError(RuntimeError):
-    """Faktura nie ma daty wystawienia, a bez niej nie ma czym
-    zaksięgować.
-
-    Data wystawienia wyznacza dwie różne rzeczy naraz: miesiąc wpisu
-    w KPiR i okres obowiązku podatkowego w rejestrze VAT (art. 19a
-    ust. 5 pkt 3 lit. a ustawy o VAT). Nie da się jej z niczego
-    wywieść, więc program odmawia z nazwanym powodem, zamiast zgadywać
-    albo wywrócić się o `None` w środku transakcji."""
 
 
 @dataclass(frozen=True)
@@ -402,10 +361,9 @@ def dokoncz_ksiegowanie(
     with operacja(conn, kontekst):
         do_zrobienia = [f for f in niezaksiegowane(conn) if f.faktura_id == faktura_id]
         if not do_zrobienia:
-            raise BrakNiedokonczonegoKsiegowaniaError(
+            raise FakturyError(
                 f"Faktura id={faktura_id} nie ma niedokończonego księgowania. "
-                "Listę faktur do domknięcia pokazuje `faktury niezaksiegowane`."
-            )
+                "Listę faktur do domknięcia pokazuje `faktury niezaksiegowane`.", kod="faktury.brak_niedokonczonego_ksiegowania")
         faktura = do_zrobienia[0]
 
         # Straż stoi przed transakcją, nie w środku: `zaksieguj_przychod`
@@ -416,13 +374,12 @@ def dokoncz_ksiegowanie(
         data_wystawienia = faktura.data_wystawienia
         miesiac = faktura.miesiac
         if data_wystawienia is None or miesiac is None:
-            raise FakturaBezDatyWystawieniaError(
+            raise FakturyError(
                 f"Faktura {faktura.numer} (id={faktura.faktura_id}) nie ma daty "
                 "wystawienia. Bez niej nie ma ani miesiąca wpisu w KPiR, ani "
                 "okresu rejestru VAT, więc księgowanie nie ruszy.\n"
                 "    Uzupełnij datę wystawienia tej faktury, potem powtórz:\n"
-                f"    python -m eliczydlo faktury dokoncz-ksiegowanie --faktura {faktura.faktura_id}"
-            )
+                f"    python -m eliczydlo faktury dokoncz-ksiegowanie --faktura {faktura.faktura_id}", kod="faktury.bez_daty_wystawienia")
 
         kpir_wpis_id: int | None = None
         rejestr_vat_id: int | None = None
@@ -465,8 +422,10 @@ def dokoncz_ksiegowanie(
                             potwierdzono_9a=faktura.potwierdzono_9a,
                             zrodlo_id=faktura.faktura_id,
                         )
-                except kpir_model.MiesiacZamknietyError as zamkniety:
-                    raise FakturaWZamknietymMiesiacuError(
+                except KpirError as zamkniety:
+                    if zamkniety.kod != "kpir.miesiac_zamkniety":
+                        raise
+                    raise FakturyError(
                         _instrukcja_storna(
                             numer=faktura.numer,
                             nr_ksef=faktura.nr_ksef,
@@ -475,8 +434,7 @@ def dokoncz_ksiegowanie(
                             nabywca_nazwa=faktura.nabywca_nazwa,
                             netto=faktura.netto,
                             slad_dziennika="faktura_dokonczenie_ksiegowania",
-                        )
-                    ) from zamkniety
+                        ), kod="faktury.w_zamknietym_miesiacu") from zamkniety
 
             if faktura.brak_rejestru_vat:
                 rejestr_vat_id = rv_model.zasilanie_sprzedaz(
@@ -557,7 +515,7 @@ def odswiez_wizualizacje(
     try:
         dane = faktury_odtworz.odtworz_z_bazy(conn, faktura_id)
         faktury_odtworz.sprawdz_odtworzenie(dane, xml_bytes)
-    except (faktury_odtworz.OdtworzenieNiepewneError, ValueError) as blad:
+    except (FakturyError, ValueError) as blad:
         return OdswiezenieWizualizacji(
             sciezka=Path(wiersz["sciezka_pdf"]) if wiersz["sciezka_pdf"] else None,
             powod_odmowy=(
@@ -627,8 +585,8 @@ def wystaw_i_zaksieguj(
     zaksięgowanie przychodu w KPIR, zasilenie rejestru VAT sprzedaży i
     eksport audytowy — jedna kompozycja, jedno wywołanie z CLI/GUI.
 
-    Wyjątki `core.stop_9a.RyzykoUtratyLiniowegoError` i
-    `faktury.wystaw.WystawFakturyError` propagują się z
+    Wyjątki `PodatkiError` (kod `podatki.ryzyko_utraty_liniowego`) i
+    `FakturyError` (kod `faktury.wystaw_faktury`) propagują się z
     `faktury.wystaw.wystaw` bez zmiany typu — żadna mutacja (poza
     ewentualną rezerwacją numeru, patrz `faktury/wystaw.py`) nie
     następuje, więc nie ma czego eksportować."""
@@ -705,8 +663,10 @@ def wystaw_i_zaksieguj(
                 kpir_wpis_id = zaksieguj_przychod_z_faktury(
                     cfg, conn, wynik, dane, potwierdzono_9a=potwierdzono_9a
                 )
-            except kpir_model.MiesiacZamknietyError as zamkniety:
-                raise FakturaWZamknietymMiesiacuError(
+            except KpirError as zamkniety:
+                if zamkniety.kod != "kpir.miesiac_zamkniety":
+                    raise
+                raise FakturyError(
                     _instrukcja_storna(
                         numer=wynik.numer,
                         nr_ksef=wynik.nr_ksef,
@@ -715,8 +675,7 @@ def wystaw_i_zaksieguj(
                         nabywca_nazwa=dane.nabywca.nazwa,
                         netto=dane.netto,
                         slad_dziennika="faktura_zaksiegowanie",
-                    )
-                ) from zamkniety
+                    ), kod="faktury.w_zamknietym_miesiacu") from zamkniety
 
             # Zasilenie rejestru VAT — czyta faktura_sprzedazy
             # (właśnie zaktualizowaną wyżej), nie zależy od kpir_wpis.
@@ -789,33 +748,30 @@ def _okres_kpir_korekty(
     if typ_korekty == 2:
         return data_wystawienia.year, okres_miesieczny(data_wystawienia), data_wystawienia
     if typ_korekty != 1:
-        raise KorektaNiedozwolonaError(
+        raise FakturyError(
             f"TypKorekty={typ_korekty} nie jest obsługiwany. Program księguje korektę "
             "w dacie ujęcia faktury pierwotnej (1) albo w dacie wystawienia korekty "
-            "(2); dla „daty innej” (3) FA(3) nie niesie daty, a program jej nie zgaduje."
-        )
+            "(2); dla „daty innej” (3) FA(3) nie niesie daty, a program jej nie zgaduje.", kod="faktury.korekta_niedozwolona")
     wpisy = conn.execute(
         "SELECT rok, miesiac, data_zdarzenia FROM kpir_wpis "
         "WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ? ORDER BY id",
         (korygowana_id,),
     ).fetchall()
     if len(wpisy) != 1:
-        raise KorektaNiedozwolonaError(
+        raise FakturyError(
             f"Faktura {numer_korygowanej} ma {len(wpisy)} wpisów KPiR wskazujących na nią "
             "(oczekiwany dokładnie jeden). Bez jednego wpisu pierwotnego nie wiadomo, "
             "w którym miesiącu ująć korektę skutkującą w dacie faktury pierwotnej.\n"
             "CO ZROBIĆ: domknij księgowanie faktury korygowanej "
-            "(`faktury niezaksiegowane`, `faktury dokoncz-ksiegowanie`) i powtórz."
-        )
+            "(`faktury niezaksiegowane`, `faktury dokoncz-ksiegowanie`) i powtórz.", kod="faktury.korekta_niedozwolona")
     rok, miesiac, _data_pierwotna = wpisy[0]
     if str(miesiac) != okres_miesieczny(data_wystawienia):
-        raise KorektaNiedozwolonaError(
+        raise FakturyError(
             f"Faktura {numer_korygowanej} jest w KPiR w miesiącu {miesiac}, a korekta "
             f"ma datę {data_wystawienia.isoformat()} (miesiąc "
             f"{okres_miesieczny(data_wystawienia)}). Korekty TypKorekty=1 z innego "
             "miesiąca niż faktura pierwotna program nie księguje: sposób ujęcia "
-            "takiej korekty wstecz w KPiR czeka na decyzję właściciela."
-        )
+            "takiej korekty wstecz w KPiR czeka na decyzję właściciela.", kod="faktury.korekta_niedozwolona")
     return int(rok), str(miesiac), data_wystawienia
 
 
@@ -840,7 +796,7 @@ def _zaksieguj_korekte_w_kpir(cfg: Konfiguracja, conn: sqlite3.Connection, faktu
         (faktura_id,),
     ).fetchone()
     if w is None:
-        raise KorektaNiedozwolonaError(f"Faktura id={faktura_id} nie jest fakturą korygującą.")
+        raise FakturyError(f"Faktura id={faktura_id} nie jest fakturą korygującą.", kod="faktury.korekta_niedozwolona")
     try:
         rok, miesiac, data_zdarzenia = _okres_kpir_korekty(
             conn,
@@ -849,10 +805,13 @@ def _zaksieguj_korekte_w_kpir(cfg: Konfiguracja, conn: sqlite3.Connection, faktu
             typ_korekty=w["typ_korekty"],
             data_wystawienia=date.fromisoformat(w["data_wystawienia"]),
         )
-    except KorektaNiedozwolonaError as blad:
-        raise KsiegowanieKorektyPoWysylceError(
+    except FakturyError as blad:
+        if blad.kod != "faktury.korekta_niedozwolona":
+            raise
+        raise FakturyError(
             f"Korekta {w['numer']} (KSeF {w['nr_ksef']}) jest w KSeF, ale nie ma wpisu "
-            f"KPiR: {blad}"
+            f"KPiR: {blad}",
+            kod="faktury.ksiegowanie_korekty_po_wysylce",
         ) from blad
     return kpir_model.zaksieguj_przychod(
         conn,
@@ -888,32 +847,29 @@ def _przygotuj_korekte(
         (numer_korygowanej,),
     ).fetchone()
     if f is None:
-        raise KorektaNiedozwolonaError(f"Nie ma faktury sprzedaży o numerze {numer_korygowanej}.")
+        raise FakturyError(f"Nie ma faktury sprzedaży o numerze {numer_korygowanej}.", kod="faktury.korekta_niedozwolona")
     if f["seria"] != "FV":
-        raise KorektaNiedozwolonaError(
+        raise FakturyError(
             f"{numer_korygowanej} jest fakturą korygującą. Korekty korekty program nie "
-            "wystawia — koryguje się fakturę podstawową."
-        )
+            "wystawia — koryguje się fakturę podstawową.", kod="faktury.korekta_niedozwolona")
     if f["status"] != "przyjeta" or not f["nr_ksef"]:
-        raise KorektaNiedozwolonaError(
+        raise FakturyError(
             f"Faktura {numer_korygowanej} ma status {f['status']!r}"
             + ("" if f["nr_ksef"] else " i nie ma numeru KSeF")
             + ". Korygować wolno wyłącznie fakturę przyjętą w KSeF (status "
             "'przyjeta', z numerem KSeF) — korekta wskazuje ją numerem KSeF. "
             "Faktura odrzucona dostaje fakturę zastępczą (`faktury wystaw --zastepuje`), "
-            "nie korektę."
-        )
+            "nie korektę.", kod="faktury.korekta_niedozwolona")
     juz = conn.execute(
         "SELECT numer, status FROM faktura_sprzedazy "
         "WHERE koryguje_fakture_id = ? AND status IN ('wyslana', 'przyjeta', 'offline')",
         (f["id"],),
     ).fetchone()
     if juz is not None:
-        raise KorektaNiedozwolonaError(
+        raise FakturyError(
             f"Faktura {numer_korygowanej} ma już korektę {juz['numer']} (status "
             f"{juz['status']!r}). Kolejna korekta musiałaby liczyć „stan przed” od stanu "
-            "po tamtej korekcie — tego program jeszcze nie robi i nie zgaduje."
-        )
+            "po tamtej korekcie — tego program jeszcze nie robi i nie zgaduje.", kod="faktury.korekta_niedozwolona")
 
     # Korekta liczy „stan przed” z DOKUMENTU w KSeF, nie z tabel pomocniczych:
     # treść odtworzona z zapisanego XML musi go odbudować bajt w bajt.
@@ -922,11 +878,10 @@ def _przygotuj_korekte(
         faktury_odtworz.sprawdz_odtworzenie(
             korygowana, Path(_sciezka_xml(conn, f["id"])).read_bytes()
         )
-    except (faktury_odtworz.OdtworzenieNiepewneError, ValueError, OSError) as blad:
-        raise KorektaNiedozwolonaError(
+    except (FakturyError, ValueError, OSError) as blad:
+        raise FakturyError(
             f"Treści faktury {numer_korygowanej} nie odtworzono pewnie z jej XML, więc "
-            f"nie ma od czego liczyć korekty: {blad}"
-        ) from blad
+            f"nie ma od czego liczyć korekty: {blad}", kod="faktury.korekta_niedozwolona") from blad
     # Treść korekty (pozycje „przed” i „po”, typ, przyczyna, daty) sprawdza i
     # buduje `faktury.korekta` — reguła 19: dane faktury konstruuje
     # wyłącznie `faktury/**`.
@@ -948,21 +903,19 @@ def _przygotuj_korekte(
         data_wystawienia=data_wystawienia,
     )
     if kpir_zamkniecie.czy_zamkniety(conn, miesiac_kpir):
-        raise KorektaNiedozwolonaError(
+        raise FakturyError(
             f"Miesiąc {miesiac_kpir}, w którym ma być ujęta korekta, jest zamknięty. "
             "Korekta wysłana do KSeF nie miałaby wpisu w księdze — dlatego odmowa "
-            "przed wysyłką."
-        )
+            "przed wysyłką.", kod="faktury.korekta_niedozwolona")
 
     rejestr = conn.execute(
         "SELECT okres FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (f["id"],)
     ).fetchone()
     if rejestr is None:
-        raise KorektaNiedozwolonaError(
+        raise FakturyError(
             f"Faktura {numer_korygowanej} nie ma wiersza w rejestrze VAT sprzedaży, a z "
             "niego korekta bierze okres i oznaczenia GTU/TP.\n"
-            "CO ZROBIĆ: `faktury dokoncz-ksiegowanie` dla faktury korygowanej, potem powtórz."
-        )
+            "CO ZROBIĆ: `faktury dokoncz-ksiegowanie` dla faktury korygowanej, potem powtórz.", kod="faktury.korekta_niedozwolona")
     okres_vat = str(rejestr["okres"]) if typ_korekty == 1 else okres_miesieczny(data_wystawienia)
     jpk = conn.execute(
         "SELECT status FROM jpk_v7m_wysylka WHERE okres = ? "
@@ -970,10 +923,9 @@ def _przygotuj_korekte(
         (okres_vat,),
     ).fetchone()
     if jpk is not None:
-        raise KorektaNiedozwolonaError(
+        raise FakturyError(
             f"JPK_V7M za {okres_vat} jest już wysłany (status {jpk['status']!r}), a korekta "
-            "ma skutek w tym okresie. Wymagałaby korekty JPK_V7M, której program nie robi."
-        )
+            "ma skutek w tym okresie. Wymagałaby korekty JPK_V7M, której program nie robi.", kod="faktury.korekta_niedozwolona")
 
     return _PlanKorekty(
         korygowana_id=f["id"],
@@ -1017,7 +969,7 @@ def koryguj_i_zaksieguj(
     pozycji (`NrWierszaFa` faktury korygowanej). Ilość, jednostka, nazwa i
     stawka zostają; cena jednostkowa wynika z nowej wartości.
 
-    Odmowy (`KorektaNiedozwolonaError`) padają PRZED rezerwacją numeru i
+    Odmowy (`FakturyError`, kod `faktury.korekta_niedozwolona`) padają PRZED rezerwacją numeru i
     wysyłką (reguła 8) — `_przygotuj_korekte`. Wysyłka wyłącznie w trybie
     online: korekta offline24 nie jest obsługiwana.
 
@@ -1081,8 +1033,10 @@ def koryguj_i_zaksieguj(
             )
             try:
                 kpir_wpis_id = _zaksieguj_korekte_w_kpir(cfg, conn, wynik.faktura_id)
-            except kpir_model.MiesiacZamknietyError as zamkniety:
-                raise FakturaWZamknietymMiesiacuError(
+            except KpirError as zamkniety:
+                if zamkniety.kod != "kpir.miesiac_zamkniety":
+                    raise
+                raise FakturyError(
                     _instrukcja_storna(
                         numer=wynik.numer,
                         nr_ksef=wynik.nr_ksef,
@@ -1091,8 +1045,7 @@ def koryguj_i_zaksieguj(
                         nabywca_nazwa=dane.nabywca.nazwa,
                         netto=dane.netto,
                         slad_dziennika="faktura_korygujaca_zaksiegowanie",
-                    )
-                ) from zamkniety
+                    ), kod="faktury.w_zamknietym_miesiacu") from zamkniety
             # GTU i TP przechodzą z wiersza rejestru faktury korygowanej
             # (`rejestr_vat.model._okres_i_oznaczenia_korekty`).
             rejestr_vat_id = rv_model.zasilanie_sprzedaz(conn, wynik.faktura_id)

@@ -9,7 +9,7 @@ wczesniej_odmowila` — dowód OD STRONY WŁAŚCICIELA, wymagany wprost przy
 zadaniu: zaczynamy z PUSTĄ kartoteką rachunków, dodajemy jeden
 PRZEZ TEN EKRAN, i dopiero PO TYM wystawiamy fakturę tym samym
 wywołaniem (`faktury.wystaw.wystaw`), które przed dodaniem rachunku
-kończyło się `BrakDomyslnegoRachunkuError`. Nie adapter zwracający
+kończyło się `FakturyError` (brak domyślnego rachunku). Nie adapter zwracający
 poprawną wartość — prawdziwa faktura, która wcześniej nie powstawała."""
 
 from __future__ import annotations
@@ -43,7 +43,6 @@ ROK = 2026
 IBAN_TESTOWY = "PL61109010140000071219812874"
 IBAN_DRUGI = "PL27114020040000300201355387"
 
-
 def _cfg(tmp_path) -> Konfiguracja:
     return Konfiguracja(
         katalog_glowny=tmp_path,
@@ -68,7 +67,6 @@ def _cfg(tmp_path) -> Konfiguracja:
         },
     )
 
-
 def _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj=None):
     cfg = _cfg(tmp_path)
     sciezka_bazy = tmp_path / "test.db"
@@ -86,14 +84,12 @@ def _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj=None):
         watek.start()
     return cfg, watek, sciezka_bazy
 
-
 @pytest.fixture
 def watek_gotowy(qtbot, tmp_path, pomost_zadan):
     cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
     yield cfg, watek, sciezka_bazy
     watek.zatrzymaj()
     watek.wait()
-
 
 def _zbuduj_ekran(qtbot, pomost_zadan, cfg, watek) -> EkranRachunkiBankowe:
     """Buduje ekran i czeka na PIERWSZĄ odpowiedź wątku na sygnale
@@ -110,7 +106,6 @@ def _zbuduj_ekran(qtbot, pomost_zadan, cfg, watek) -> EkranRachunkiBankowe:
     qtbot.addWidget(ekran)
     return ekran
 
-
 def _monkeypatch_dodaj_dialog(monkeypatch, *, wynik: QDialog.DialogCode, **pola):
     """Podmienia `_DodajRachunekDialog.exec`/gettery — ten sam wzorzec co
     `_monkeypatch_dialog` w `test_gui_profile_podatkowe.py`: okno modalne
@@ -121,11 +116,9 @@ def _monkeypatch_dodaj_dialog(monkeypatch, *, wynik: QDialog.DialogCode, **pola)
     for nazwa, wartosc in pola.items():
         monkeypatch.setattr(_DodajRachunekDialog, nazwa, lambda self, w=wartosc: w)
 
-
 def _monkeypatch_powod_dialog(monkeypatch, *, wynik: QDialog.DialogCode, powod: str) -> None:
     monkeypatch.setattr(_PowodDezaktywacjiDialog, "exec", lambda self: wynik)
     monkeypatch.setattr(_PowodDezaktywacjiDialog, "powod", lambda self: powod)
-
 
 def _dodaj_rachunek_wprost(
     conn,
@@ -151,13 +144,10 @@ def _dodaj_rachunek_wprost(
         domyslny=domyslny,
     )
 
-
 def _indeks_wiersza(ekran: EkranRachunkiBankowe, rachunek_id: int) -> int:
     return next(i for i, w in enumerate(ekran._wiersze) if w.rachunek_id == rachunek_id)
 
-
 # --- adaptery `polecenia.py` (mutacja + odczyt wprost, bez ekranu) ---
-
 
 def test_adapter_dodaj_rachunek_mutuje_i_domyslnie_wlasny(watek_gotowy):
     cfg, watek, sciezka_bazy = watek_gotowy
@@ -184,7 +174,6 @@ def test_adapter_dodaj_rachunek_mutuje_i_domyslnie_wlasny(watek_gotowy):
     assert wiersz == ("wlasny", NIP_TESTOWY, 1, 1)
     conn.close()
 
-
 def test_adapter_pobierz_wiersze_rachunkow_czyta(watek_gotowy):
     cfg, watek, sciezka_bazy = watek_gotowy
     conn = db.polacz(sciezka_bazy)
@@ -195,7 +184,6 @@ def test_adapter_pobierz_wiersze_rachunkow_czyta(watek_gotowy):
     assert wiersze[0].iban == IBAN_TESTOWY
     assert wiersze[0].domyslny is True
     conn.close()
-
 
 def test_adapter_ustaw_rachunek_domyslny_mutuje(watek_gotowy):
     cfg, watek, sciezka_bazy = watek_gotowy
@@ -212,7 +200,6 @@ def test_adapter_ustaw_rachunek_domyslny_mutuje(watek_gotowy):
     assert wiersze[id_drugi].domyslny is True
     assert wiersze[id_pierwszy].domyslny is False
     conn.close()
-
 
 def test_adapter_dezaktywuj_rachunek_odmawia_dla_domyslnego(watek_gotowy):
     """ dowiodło CHECK-u schematu wprost; ten test dowodzi, że
@@ -231,7 +218,6 @@ def test_adapter_dezaktywuj_rachunek_odmawia_dla_domyslnego(watek_gotowy):
         )
     conn.close()
 
-
 def test_adapter_dezaktywuj_rachunek_mutuje_dla_niedomyslnego(watek_gotowy):
     cfg, watek, sciezka_bazy = watek_gotowy
     conn = db.polacz(sciezka_bazy)
@@ -249,9 +235,7 @@ def test_adapter_dezaktywuj_rachunek_mutuje_dla_niedomyslnego(watek_gotowy):
     assert wiersz.aktywny is False
     conn.close()
 
-
 # --- ekran: stan pusty i gotowości do faktury ---
-
 
 def test_ekran_pusty_pokazuje_zdanie_o_blokadzie_faktury(qtbot, watek_gotowy, pomost_zadan):
     """Dowód od strony właściciela — czytamy ZDANIE
@@ -267,7 +251,6 @@ def test_ekran_pusty_pokazuje_zdanie_o_blokadzie_faktury(qtbot, watek_gotowy, po
     assert tekst != ""
     assert "brak" in tekst.lower()
     assert "faktur" in tekst.lower()
-
 
 def test_ekran_z_rachunkiem_kontrahenta_ale_bez_wlasnego_domyslnego_dalej_ostrzega(
     qtbot, watek_gotowy, pomost_zadan
@@ -295,7 +278,6 @@ def test_ekran_z_rachunkiem_kontrahenta_ale_bez_wlasnego_domyslnego_dalej_ostrze
     assert tekst != ""
     assert "domyślnego" in tekst.lower() or "domyślny" in tekst.lower()
 
-
 def test_ekran_z_domyslnym_wlasnym_rachunkiem_nie_ostrzega(qtbot, watek_gotowy, pomost_zadan):
     cfg, watek, sciezka_bazy = watek_gotowy
     conn = db.polacz(sciezka_bazy)
@@ -306,7 +288,6 @@ def test_ekran_z_domyslnym_wlasnym_rachunkiem_nie_ostrzega(qtbot, watek_gotowy, 
 
     assert ekran._tabela.rowCount() == 1
     assert ekran._werdykt.text() == ""
-
 
 def test_ekran_z_wlasnym_rachunkiem_aktywnym_ale_nie_domyslnym_dalej_ostrzega(
     qtbot, watek_gotowy, pomost_zadan
@@ -333,9 +314,7 @@ def test_ekran_z_wlasnym_rachunkiem_aktywnym_ale_nie_domyslnym_dalej_ostrzega(
     assert tekst != ""
     assert "domyślnego" in tekst.lower() or "domyślny" in tekst.lower()
 
-
 # --- ekran: bramki przycisków ---
-
 
 def test_selekcja_rachunku_domyslnego_blokuje_oba_przyciski_z_powodem(
     qtbot, watek_gotowy, pomost_zadan
@@ -353,7 +332,6 @@ def test_selekcja_rachunku_domyslnego_blokuje_oba_przyciski_z_powodem(
     assert not ekran._przycisk_dezaktywuj.isEnabled()
     assert "nie można dezaktywować" in ekran._przycisk_dezaktywuj.toolTip().lower()
 
-
 def test_selekcja_rachunku_niedomyslnego_wlasnego_odblokowuje_oba_przyciski(
     qtbot, watek_gotowy, pomost_zadan
 ):
@@ -370,9 +348,7 @@ def test_selekcja_rachunku_niedomyslnego_wlasnego_odblokowuje_oba_przyciski(
     assert ekran._przycisk_domyslny.isEnabled()
     assert ekran._przycisk_dezaktywuj.isEnabled()
 
-
 # --- ekran: akcje mutujące ---
-
 
 def test_ustawienie_domyslnego_z_ekranu_pokazuje_skutek_i_mutuje(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch
@@ -409,7 +385,6 @@ def test_ustawienie_domyslnego_z_ekranu_pokazuje_skutek_i_mutuje(
     assert wiersz.domyslny is True
     conn.close()
 
-
 def test_dezaktywacja_z_ekranu_mutuje(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
     cfg, watek, sciezka_bazy = watek_gotowy
     conn = db.polacz(sciezka_bazy)
@@ -437,9 +412,7 @@ def test_dezaktywacja_z_ekranu_mutuje(qtbot, watek_gotowy, pomost_zadan, monkeyp
     assert wiersz.aktywny is False
     conn.close()
 
-
 # --- ekran: dodawanie rachunku ---
-
 
 def test_dodaj_rachunek_z_ekranu_mutuje_i_odswieza(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
     cfg, watek, sciezka_bazy = watek_gotowy
@@ -468,9 +441,7 @@ def test_dodaj_rachunek_z_ekranu_mutuje_i_odswieza(qtbot, watek_gotowy, pomost_z
     assert wiersze[0].domyslny is True
     conn.close()
 
-
 # --- ekran: przełączenie podmiotu (— pułapka "potwierdzony brak") ---
-
 
 def test_podmiot_zmieniony_czysci_tabele_i_werdykt_natychmiast(qtbot, watek_gotowy, pomost_zadan):
     """: metoda renderująca pisze zdanie „brak..." tylko dla
@@ -492,7 +463,6 @@ def test_podmiot_zmieniony_czysci_tabele_i_werdykt_natychmiast(qtbot, watek_goto
     assert ekran._werdykt.text() == ""
     assert not ekran._przycisk_domyslny.isEnabled()
     assert not ekran._przycisk_dezaktywuj.isEnabled()
-
 
 def test_podmiot_zmieniony_przeladowuje_dane_nowego_podmiotu(qtbot, watek_gotowy, pomost_zadan):
     """Druga połowa,
@@ -519,9 +489,7 @@ def test_podmiot_zmieniony_przeladowuje_dane_nowego_podmiotu(qtbot, watek_gotowy
     qtbot.waitUntil(lambda: ekran._tabela.rowCount() == 1, timeout=5000)
     assert ekran._werdykt.text() == ""
 
-
 # --- dowód od strony właściciela ---
-
 
 def test_dodac_rachunek_z_ekranu_odblokowuje_wystawienie_faktury_ktora_wczesniej_odmowila(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch
@@ -535,7 +503,7 @@ def test_dodac_rachunek_z_ekranu_odblokowuje_wystawienie_faktury_ktora_wczesniej
     # ekranu.
     conn_przed = db.polacz(sciezka_bazy)
     with _klient_offline_bez_sesji_ksef() as klient:
-        with pytest.raises(wystaw.BrakDomyslnegoRachunkuError):
+        with pytest.raises(wystaw.FakturyError):
             wystaw.wystaw(
                 cfg,
                 conn_przed,

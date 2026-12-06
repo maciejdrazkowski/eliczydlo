@@ -24,11 +24,12 @@ from cryptography.hazmat.primitives.serialization import Encoding
 from cryptography.x509.oid import NameOID
 
 from eliczydlo.core import db, stop_9a
+from eliczydlo.bledy import KsefError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import numeracja, wystaw
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.ksef.auth import SesjaKSeF, TokenSesyjny
-from eliczydlo.ksef.wyslij import KSeFWyslijError
+
 from tests.conftest import wstaw_rachunek_wlasny_domyslny
 
 _SESSREF = "MOCK-SESSION-REF-1"
@@ -36,7 +37,6 @@ _AUTHREF = "MOCK-AUTH-REF-1"
 _UPOREF = "MOCK-UPO-REF-1"
 _KSEF_NUMBER = "MOCK-KSEF-0000000001"
 _BL_REQUEST_ID = "MOCK-BL-REQUEST-1"
-
 
 def _cert_mf_b64der() -> str:
     """Certyfikat samopodpisany wyłącznie po to, żeby szyfrowanie
@@ -57,7 +57,6 @@ def _cert_mf_b64der() -> str:
         .sign(klucz, hashes.SHA256())
     )
     return base64.b64encode(cert.public_bytes(Encoding.DER)).decode()
-
 
 def _mock_handler(request: httpx.Request) -> httpx.Response:
     path = request.url.path
@@ -139,12 +138,10 @@ def _mock_handler(request: httpx.Request) -> httpx.Response:
         )
     raise AssertionError(f"Nieoczekiwane zapytanie w mocku KSeF: {request.method} {path}")
 
-
 @pytest.fixture
 def mock_ksef_client():
     with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
         yield client
-
 
 def _klient_offline_bez_sesji_ksef() -> httpx.Client:
     """Mock KSeF, który odpowiada WYŁĄCZNIE na białą listę VAT — krok 3
@@ -184,7 +181,6 @@ def _klient_offline_bez_sesji_ksef() -> httpx.Client:
 
     return httpx.Client(transport=httpx.MockTransport(handler))
 
-
 @pytest.fixture
 def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
@@ -192,7 +188,6 @@ def conn(tmp_path):
     wstaw_rachunek_wlasny_domyslny(polaczenie)
     yield polaczenie
     polaczenie.close()
-
 
 @pytest.fixture
 def cfg(tmp_path) -> Konfiguracja:
@@ -221,14 +216,12 @@ def cfg(tmp_path) -> Konfiguracja:
         },
     )
 
-
 _SPRZEDAWCA = Podmiot(
     nip="1122003017",
     nazwa="kowalski.example Jan Kowalski",
     adres_l1="ul. Testowa 1",
     adres_l2="00-001 Warszawa",
 )
-
 
 def _zbuduj_dane(numer: str, nabywca_nip: str = "1111111111") -> DaneFaktury:
     return DaneFaktury(
@@ -254,7 +247,6 @@ def _zbuduj_dane(numer: str, nabywca_nip: str = "1111111111") -> DaneFaktury:
             ),
         ),
     )
-
 
 def test_wystawienie_online_pelny_lancuch_z_mockiem_ksef(conn, cfg, mock_ksef_client):
     wynik = wystaw.wystaw(
@@ -285,7 +277,6 @@ def test_wystawienie_online_pelny_lancuch_z_mockiem_ksef(conn, cfg, mock_ksef_cl
     assert wiersz["ksef_session_ref"] == _SESSREF
     assert wiersz["tryb_wystawienia"] == "online"
     assert wiersz["netto"] == "1000.00"
-
 
 def test_wystaw_zapisuje_znacznik_zalacznik_15_per_pozycja(conn, cfg, mock_ksef_client):
     """Migracja 0011: `zalacznik_15` musi przetrwać zapis do
@@ -347,14 +338,13 @@ def test_wystaw_zapisuje_znacznik_zalacznik_15_per_pozycja(conn, cfg, mock_ksef_
     assert wiersze[1]["nazwa"] == "Materiały"
     assert wiersze[1]["zalacznik_15"] == 0
 
-
 def test_stop_9a_blokuje_przed_rezerwacja_numeru_zaden_numer_nie_ginie(conn, cfg):
     cfg_z_pracodawca = Konfiguracja(
         katalog_glowny=cfg.katalog_glowny,
         dane_surowe={**cfg.dane_surowe, "podatki": {"nip_pracodawcow": ["1111111111"]}},
     )
 
-    with pytest.raises(stop_9a.RyzykoUtratyLiniowegoError):
+    with pytest.raises(stop_9a.PodatkiError):
         wystaw.wystaw(
             cfg_z_pracodawca,
             conn,
@@ -385,7 +375,6 @@ def test_stop_9a_blokuje_przed_rezerwacja_numeru_zaden_numer_nie_ginie(conn, cfg
     )
     assert wynik.numer == "FV/2026/1"
 
-
 def test_tryb_offline_nie_dotyka_sieci_i_ustawia_status_offline(conn, cfg):
     # Tryb offline nigdy nie dotyka KSeF — ale `bialalista.sprawdz` jest
     # krokiem 3 orkiestracji NIEZALEŻNIE od trybu (patrz docstring modułu
@@ -415,9 +404,8 @@ def test_tryb_offline_nie_dotyka_sieci_i_ustawia_status_offline(conn, cfg):
     assert wynik.sciezka_upo is None
     assert wynik.sciezka_xml.is_file()
 
-
 def test_niezgodny_nip_nabywcy_z_dane_faktury_jest_bledem_budowniczego(conn, cfg):
-    with pytest.raises(wystaw.WystawFakturyError, match="NIP nabywcy"):
+    with pytest.raises(wystaw.FakturyError, match="NIP nabywcy"):
         wystaw.wystaw(
             cfg,
             conn,
@@ -426,7 +414,6 @@ def test_niezgodny_nip_nabywcy_z_dane_faktury_jest_bledem_budowniczego(conn, cfg
             nabywca_nip="1111111111",
             tryb="offline",
         )
-
 
 def test_przerwana_wysylka_blokuje_ponowna_zamiast_wyslac_duplikat(
     conn, cfg, monkeypatch, mock_ksef_client
@@ -486,7 +473,7 @@ def test_przerwana_wysylka_blokuje_ponowna_zamiast_wyslac_duplikat(
         "wyslij_fakture",
         lambda *a, **k: pytest.fail("wysyłka nie miała prawa się powtórzyć"),
     )
-    with pytest.raises(wystaw.NierozstrzygnietaWysylkaError) as e:
+    with pytest.raises(KsefError) as e:
         wystaw.wystaw(
             cfg,
             conn,
@@ -498,7 +485,6 @@ def test_przerwana_wysylka_blokuje_ponowna_zamiast_wyslac_duplikat(
         )
     assert "FV/2026/1" in str(e.value)
     assert "duplikat" in str(e.value)
-
 
 def test_udana_wysylka_zamyka_probe(conn, cfg, mock_ksef_client):
     """Zamknięta próba nie blokuje niczego — kolejna faktura idzie
@@ -530,7 +516,6 @@ def test_udana_wysylka_zamyka_probe(conn, cfg, mock_ksef_client):
         http=mock_ksef_client,
     )
     assert drugi.numer == "FV/2026/2"
-
 
 def test_wycofanie_zapisu_szkicu_nie_zostawia_xml_na_dysku(
     conn, cfg, monkeypatch, mock_ksef_client
@@ -573,7 +558,6 @@ def test_wycofanie_zapisu_szkicu_nie_zostawia_xml_na_dysku(
     assert wiersz["status"] == "robocza"
     assert wiersz["sciezka_xml"] is None
 
-
 def test_wystawiona_faktura_trafia_do_rejestru_dokumentow(conn, cfg, mock_ksef_client):
     """. Ekran „Dokumenty" ma pokazywać wszystko, co przeszło przez
     firmę — także to, co firma sama wystawiła. Rejestr obejmujący
@@ -608,7 +592,6 @@ def test_wystawiona_faktura_trafia_do_rejestru_dokumentow(conn, cfg, mock_ksef_c
         "którym jedynie da się go zestawić z tym, co ma Ministerstwo"
     )
 
-
 def test_wznowiony_szkic_nie_mnozy_wpisow_w_rejestrze(conn, cfg, mock_ksef_client):
     """Przerwane wystawianie zostawia szkic z już przydzielonym numerem, a
     wznowienie buduje XML od nowa. Rejestr ma po tym pokazywać JEDEN
@@ -639,7 +622,6 @@ def test_wznowiony_szkic_nie_mnozy_wpisow_w_rejestrze(conn, cfg, mock_ksef_clien
     ).fetchone()[0]
     assert ile == 1
 
-
 def _mock_handler_bl_status_zwolniony(request: httpx.Request) -> httpx.Response:
     """Jak `_mock_handler`, ale biała lista odpowiada realnym statusem
     VAT innym niż 'Czynny'. Dotąd żaden test tego pliku nie sprawdzał tej
@@ -664,7 +646,6 @@ def _mock_handler_bl_status_zwolniony(request: httpx.Request) -> httpx.Response:
             },
         )
     return _mock_handler(request)
-
 
 def test_biala_lista_odpowiedz_ze_statusem_innym_niz_czynny_trafia_do_wyniku_i_bazy(
     conn, cfg
@@ -708,7 +689,6 @@ def _zbuduj_dane_z_data(data_wystawienia: date):
 
     return zbuduj
 
-
 def test_offline24_przechodzi_bez_deklaracji_i_zostawia_pusty_przypadek(conn, cfg):
     """Tryb offline bez --awaria to offline24 (art. 106nda ust. 1-2
     ustawy o VAT): legalny także od 1.01.2027 — odmowa sprzed tej
@@ -735,7 +715,6 @@ def test_offline24_przechodzi_bez_deklaracji_i_zostawia_pusty_przypadek(conn, cf
         (wynik.faktura_id,),
     ).fetchone()
     assert wiersz["offline_przypadek"] is None
-
 
 def test_deklarowany_przypadek_awarii_wchodzi_do_bazy_i_dziennika(conn, cfg):
     """Deklaracja przypadku ('niedostepnosc' = niedostępność KSeF,
@@ -773,13 +752,12 @@ def test_deklarowany_przypadek_awarii_wchodzi_do_bazy_i_dziennika(conn, cfg):
     assert wpis is not None
     assert json.loads(wpis["dane_po"])["offline_przypadek"] == "niedostepnosc"
 
-
 def test_przypadek_awarii_przy_trybie_online_odmawia_i_nie_rezerwuje_numeru(conn, cfg):
     """--awaria przy trybie online jest sprzecznością: faktura online
     idzie do KSeF od razu i nie ma czego deklarować. Odmowa zamiast
     cichego zignorowania (reguła twarda 5), PRZED rezerwacją numeru
     (reguła twarda 8): baza zostaje bez wiersza i bez zużytego numeru."""
-    with pytest.raises(wystaw.WystawFakturyError, match="--awaria"):
+    with pytest.raises(wystaw.FakturyError, match="--awaria"):
         wystaw.wystaw(
             cfg,
             conn,
@@ -794,14 +772,13 @@ def test_przypadek_awarii_przy_trybie_online_odmawia_i_nie_rezerwuje_numeru(conn
     conn.row_factory = sqlite3.Row
     assert conn.execute("SELECT COUNT(*) AS n FROM faktura_sprzedazy").fetchone()["n"] == 0
 
-
 def test_nieznany_przypadek_offline_odmawia_i_nie_rezerwuje_numeru(conn, cfg):
     """Wartości spoza 'awaria'/'niedostepnosc'/'komunikat' są odmawiane,
     nie interpretowane: każdy znany przypadek ma INNĄ dosyłkę (art. 106nf
     ust. 4, art. 106nh ust. 2, art. 106ng bez dosyłki), więc zapisanie
     nieznanego słowa do bazy byłoby zgadywaniem skutków (reguła
     twarda 5)."""
-    with pytest.raises(wystaw.WystawFakturyError, match="nie zgaduje"):
+    with pytest.raises(wystaw.FakturyError, match="nie zgaduje"):
         wystaw.wystaw(
             cfg,
             conn,

@@ -32,7 +32,6 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale
 from eliczydlo.kpir.srodki_trwale import WierszSrodkaTrwalego
 
-
 def _cfg(tmp_path) -> Konfiguracja:
     return Konfiguracja(
         katalog_glowny=tmp_path,
@@ -48,7 +47,6 @@ def _cfg(tmp_path) -> Konfiguracja:
             "jpk": {},
         },
     )
-
 
 @pytest.fixture
 def watek_gotowy(qtbot, tmp_path, pomost_zadan):
@@ -69,7 +67,6 @@ def watek_gotowy(qtbot, tmp_path, pomost_zadan):
     yield cfg, watek
     watek.zatrzymaj()
     watek.wait()
-
 
 def _z_dysku(sciezka_bazy, odczyt):
     """Czyta stan bazy ŚWIEŻYM, krótkotrwałym połączeniem — nigdy przez
@@ -97,7 +94,6 @@ def _z_dysku(sciezka_bazy, odczyt):
     finally:
         conn.close()
 
-
 def test_lista_pusta_na_starcie(qtbot, watek_gotowy, pomost_zadan):
     cfg, watek = watek_gotowy
     ekran = EkranSrodkiTrwale(cfg, watek)
@@ -107,7 +103,6 @@ def test_lista_pusta_na_starcie(qtbot, watek_gotowy, pomost_zadan):
         ekran.odswiez()
 
     assert ekran._model.rowCount() == 0
-
 
 def test_ekran_ma_dokladnie_jeden_przycisk_glowny(qtbot, watek_gotowy, pomost_zadan):
     """dokładnie JEDEN przycisk na ekranie ma
@@ -127,7 +122,6 @@ def test_ekran_ma_dokladnie_jeden_przycisk_glowny(qtbot, watek_gotowy, pomost_za
         f"oczekiwano dokładnie 1 przycisku z rola=glowny, jest {len(glowne)}"
     )
     assert glowne[0] is ekran._przycisk_przyjmij
-
 
 def test_lista_pusta_pokazuje_zdanie_nie_nic(qtbot, watek_gotowy, pomost_zadan):
     """Stan 3: pusta
@@ -151,7 +145,6 @@ def test_lista_pusta_pokazuje_zdanie_nie_nic(qtbot, watek_gotowy, pomost_zadan):
     assert tekst != ""
     assert "brak" in tekst.lower()
 
-
 def test_lista_niepusta_ma_puste_zdanie_werdyktu(qtbot, watek_gotowy, pomost_zadan):
     cfg, watek = watek_gotowy
     srodki_trwale.przyjmij_srodek_trwaly(
@@ -170,7 +163,6 @@ def test_lista_niepusta_ma_puste_zdanie_werdyktu(qtbot, watek_gotowy, pomost_zad
 
     assert ekran._model.rowCount() == 1
     assert ekran._stos.currentWidget() is ekran._tabela
-
 
 def test_podmiot_zmieniony_czysci_werdykt_listy(qtbot, watek_gotowy, pomost_zadan):
     """Ten sam powód co `test_gui_kontrahenci.py::test_podmiot_zmieniony_
@@ -201,7 +193,6 @@ def test_podmiot_zmieniony_czysci_werdykt_listy(qtbot, watek_gotowy, pomost_zada
         "ekran nie ma prawa pokazać PustyStan, zanim odpowiedź z bazy wróci."
     )
 
-
 def test_model_pokazuje_wartosc_netto_i_stawke_procentowa(qtbot):
     wiersz = WierszSrodkaTrwalego(
         id=1, nazwa="Laptop", kst="491", data_przyjecia="2026-07-15",
@@ -212,7 +203,6 @@ def test_model_pokazuje_wartosc_netto_i_stawke_procentowa(qtbot):
     model = ModelSrodkiTrwale((wiersz,))
     assert model.data(model.index(0, 5), Qt.ItemDataRole.DisplayRole) == "20,00%"
     assert model.data(model.index(0, 8), Qt.ItemDataRole.DisplayRole) == "11800,00"
-
 
 def test_przyjecie_srodka_trwalego_z_ekranu(qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch):
     # `tmp_path` jest tym samym obiektem, którego `watek_gotowy` użył do
@@ -253,7 +243,6 @@ def test_przyjecie_srodka_trwalego_z_ekranu(qtbot, tmp_path, watek_gotowy, pomos
     assert srodek["nazwa"] == "Laptop roboczy"
     assert Decimal(srodek["wartosc_poczatkowa"]) == Decimal("12000.00")
     assert Decimal(srodek["stawka_amortyzacji_roczna"]) == Decimal("0.20")
-
 
 def test_zaksieguj_odpis_z_ekranu(qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch):
     # `tmp_path` jest tym samym obiektem, którego `watek_gotowy` użył do
@@ -312,7 +301,6 @@ def test_zaksieguj_odpis_z_ekranu(qtbot, tmp_path, watek_gotowy, pomost_zadan, m
     plik_eksportu = cfg.sciezka("eksport") / "kpir-2026.csv"
     assert plik_eksportu.is_file()
 
-
 def test_pokaz_plan_odpisow_otwiera_dialog(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
     cfg, watek = watek_gotowy
     srodki_trwale.przyjmij_srodek_trwaly(
@@ -346,12 +334,10 @@ def test_pokaz_plan_odpisow_otwiera_dialog(qtbot, watek_gotowy, pomost_zadan, mo
     dialog_pokazany = wywolania[0]
     assert "Laptop roboczy" in dialog_pokazany.windowTitle()
 
-
 # --- Zbycie i metadane JPK_ST --------------------------------
 
-
 def test_zbadz_skladnik_z_ekranu(qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch):
-    """Zbycie jest NIEODWRACALNE (`ZbycieNiemozliweError` przy powtórce)
+    """Zbycie jest NIEODWRACALNE (`kpir.zbycie_niemozliwe` przy powtórce)
     — ten sam wzorzec dowodu co zamknięcie miesiąca/roku:
     klik -> mutacja w bazie wątku, sprawdzona po fakcie."""
     # `tmp_path` jest tym samym obiektem, którego `watek_gotowy` użył do
@@ -368,7 +354,7 @@ def test_zbadz_skladnik_z_ekranu(qtbot, tmp_path, watek_gotowy, pomost_zadan, mo
         stawka_amortyzacji_roczna=Decimal("0.20"),
     )
     # Jedyny odpis do miesiąca zbycia włącznie — inaczej `zbadz_skladnik`
-    # odmówi (`ZbycieNiemozliweError`, brakujące raty).
+    # odmówi (`kpir.zbycie_niemozliwe`, brakujące raty).
     srodki_trwale.zaksieguj_odpis(watek.conn, srodek_id, "2026-08")
 
     ekran = EkranSrodkiTrwale(cfg, watek)
@@ -408,7 +394,6 @@ def test_zbadz_skladnik_z_ekranu(qtbot, tmp_path, watek_gotowy, pomost_zadan, mo
     assert srodek["data_zbycia"] == "2026-08-20"
     assert srodek["przyczyna_zbycia"] == "S"
 
-
 def test_bramka_zbadz_wylaczona_dla_juz_zbytego(qtbot, watek_gotowy):
     """Bramka widoczna PRZED kliknięciem (punkt 1 — ta sama
     zasada zastosowana tu): składnik już zbyty pokazuje przycisk
@@ -439,7 +424,6 @@ def test_bramka_zbadz_wylaczona_dla_juz_zbytego(qtbot, watek_gotowy):
     # Metadane JPK_ST opisują NABYCIE, nie los składnika dziś — zostają
     # dostępne nawet dla już zbytego.
     assert ekran._przycisk_jpk_st.isEnabled()
-
 
 def test_uzupelnij_metadane_jpk_st_z_ekranu(qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch):
     # `tmp_path` jest tym samym obiektem, którego `watek_gotowy` użył do
@@ -494,7 +478,6 @@ def test_uzupelnij_metadane_jpk_st_z_ekranu(qtbot, tmp_path, watek_gotowy, pomos
     assert srodek["rodzaj_skladnika"] == "srodek_trwaly"
     assert srodek["dokument_przyjecia"] == "Faktura VAT nr 5/2026"
 
-
 def test_uzupelnij_metadane_jpk_st_odmawia_pustego_formularza(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch
 ):
@@ -533,11 +516,9 @@ def test_uzupelnij_metadane_jpk_st_odmawia_pustego_formularza(
     # zanim cokolwiek trafiło do kolejki (nie licząc odświeżenia z setupu).
     assert len(pomost_zadan.wyniki) == liczba_wynikow_przed
 
-
 # ---------------------------------------------------------------------
 # Adapter odpisu rozgałęziony po rodzaju księgi
 # ---------------------------------------------------------------------
-
 
 def test_adapter_odpisu_na_spolce_daje_dekret_i_zero_wpisow_kpir(tmp_path) -> None:
     """To samo, co dowodzi `test_cli_srodki_trwale.py`, ale od strony
@@ -617,7 +598,6 @@ def test_adapter_odpisu_na_spolce_daje_dekret_i_zero_wpisow_kpir(tmp_path) -> No
         ).fetchone()[0] == 1
     finally:
         conn.close()
-
 
 def test_slad_odpisu_nazywa_ten_wiersz_ktory_powstal() -> None:
     """Komunikat okna po odpisie. Dwa kształty wyniku, dwa zdania —

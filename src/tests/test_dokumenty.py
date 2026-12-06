@@ -15,11 +15,11 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.core import db
+from eliczydlo.bledy import DuplikatDokumentuError
 from eliczydlo.dokumenty import model
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
-from eliczydlo.uslugi.dokumenty import DuplikatDokumentuError
-from tests.conftest import kontekst_testowy, oznacz_podmiot
 
+from tests.conftest import kontekst_testowy, oznacz_podmiot
 
 @pytest.fixture
 def conn(tmp_path: Path):
@@ -29,12 +29,10 @@ def conn(tmp_path: Path):
     yield polaczenie
     polaczenie.close()
 
-
 def _plik(tmp_path: Path, nazwa: str, tresc: bytes = b"<Faktura/>") -> Path:
     sciezka = tmp_path / nazwa
     sciezka.write_bytes(tresc)
     return sciezka
-
 
 def _zarejestruj(conn, sciezka: Path, **kwargs):
     return uslugi_dokumenty.zarejestruj_plik(
@@ -44,7 +42,6 @@ def _zarejestruj(conn, sciezka: Path, **kwargs):
         kontekst=kontekst_testowy("rejestracja dokumentu"),
         **kwargs,
     )
-
 
 def test_skrot_jest_taki_sam_jak_z_ksef():
     """KSeF podaje skrót jako base64 z surowego SHA-256 (`pull.py`).
@@ -56,7 +53,6 @@ def test_skrot_jest_taki_sam_jak_z_ksef():
 
     bajty = b"<Faktura>tresc</Faktura>"
     assert model.skrot(bajty) == b64encode(sha256(bajty).digest()).decode("ascii")
-
 
 def test_ten_sam_plik_drugi_raz_to_odmowa(conn, tmp_path):
     plik = _plik(tmp_path, "faktura.xml")
@@ -72,7 +68,6 @@ def test_ten_sam_plik_drugi_raz_to_odmowa(conn, tmp_path):
         "właściciel nie wie, czy szukać wpisu, czy go zrobić"
     )
 
-
 def test_ta_sama_kopia_pod_inna_nazwa_tez_jest_duplikatem(conn, tmp_path):
     """Duplikat rozpoznaje się po zawartości, nie po nazwie pliku.
     Kontrahent, który przysyła fakturę drugi raz, nazywa ją inaczej."""
@@ -80,7 +75,6 @@ def test_ta_sama_kopia_pod_inna_nazwa_tez_jest_duplikatem(conn, tmp_path):
 
     with pytest.raises(DuplikatDokumentuError):
         _zarejestruj(conn, _plik(tmp_path, "faktura-kopia.xml", b"identyczne"))
-
 
 def test_ten_sam_numer_ksef_to_odmowa_mimo_innych_bajtow(conn, tmp_path):
     """Numer KSeF nadaje Ministerstwo i jest niepowtarzalny z definicji.
@@ -96,7 +90,6 @@ def test_ten_sam_numer_ksef_to_odmowa_mimo_innych_bajtow(conn, tmp_path):
             _plik(tmp_path, "b.xml", b"<F/>  "),
             nr_ksef="1111111111-20260827-AB-01",
         )
-
 
 def test_pdf_z_maila_obok_xml_z_ksef_przechodzi_z_ostrzezeniem(conn, tmp_path):
     """Sedno rozdziału twardej odmowy od ostrzeżenia. PDF i XML tej samej
@@ -123,7 +116,6 @@ def test_pdf_z_maila_obok_xml_z_ksef_przechodzi_z_ostrzezeniem(conn, tmp_path):
     assert "MOŻLIWY DUPLIKAT" in wynik.ostrzezenia[0]
     assert "KSeF 1111111111-20260827-AB-01" in wynik.ostrzezenia[0]
 
-
 def test_ten_sam_numer_od_innego_kontrahenta_nie_niepokoi(conn, tmp_path):
     """Numery faktur powtarzają się między firmami na potęgę. Ostrzeżenie
     przy każdym „FV 1/2026" byłoby ostrzeżeniem, które się wyłącza."""
@@ -140,7 +132,6 @@ def test_ten_sam_numer_od_innego_kontrahenta_nie_niepokoi(conn, tmp_path):
         kontrahent_nip="2222222222",
     )
     assert wynik.ostrzezenia == ()
-
 
 def test_korekta_jest_nowa_wersja_a_nie_nadpisaniem(conn, tmp_path):
     """Dokument księgowy przechowuje się pięć lat i pytanie „co dokładnie
@@ -177,7 +168,6 @@ def test_korekta_jest_nowa_wersja_a_nie_nadpisaniem(conn, tmp_path):
         d.id for d in uslugi_dokumenty.historia_wersji(conn, pierwotny.dokument_id)
     ] == [pierwotny.dokument_id, korekta.dokument_id]
 
-
 def test_lista_lezacych_pomija_wersje_zastapione(conn, tmp_path):
     """Dokument, po którym przyszła korekta, nie jest zaległością —
     jest historią. Gdyby wisiał na liście, właściciel zaksięgowałby go
@@ -199,7 +189,6 @@ def test_lista_lezacych_pomija_wersje_zastapione(conn, tmp_path):
     lezace = uslugi_dokumenty.lezace_bez_ksiegowania(conn)
     assert [d.id for d in lezace] == [korekta.dokument_id]
 
-
 def test_powiazanie_zdejmuje_dokument_z_listy_lezacych(conn, tmp_path):
     dokument = _zarejestruj(conn, _plik(tmp_path, "faktura.xml"))
     assert len(uslugi_dokumenty.lezace_bez_ksiegowania(conn)) == 1
@@ -219,7 +208,6 @@ def test_powiazanie_zdejmuje_dokument_z_listy_lezacych(conn, tmp_path):
     zapisany = model.po_id(conn, dokument.dokument_id)
     assert zapisany is not None and zapisany.zaksiegowany is True
 
-
 @pytest.mark.parametrize(
     "encja_typ",
     ["faktura_sprzedazy", "faktura_zakupu", "wyciag_bankowy", "srodek_trwaly"],
@@ -235,7 +223,7 @@ def test_powiazanie_z_nieistniejaca_encja_odmawia_nazwanym_bledem(conn, tmp_path
     dokument = _zarejestruj(conn, _plik(tmp_path, f"dok-{encja_typ}.xml"))
 
     with pytest.raises(
-        uslugi_dokumenty.EncjaNieIstniejeError, match=f"{encja_typ} #999999"
+        uslugi_dokumenty.DokumentyError, match=f"{encja_typ} #999999"
     ):
         uslugi_dokumenty.powiaz_z_encja(
             conn,
@@ -249,11 +237,10 @@ def test_powiazanie_z_nieistniejaca_encja_odmawia_nazwanym_bledem(conn, tmp_path
     zapisany = model.po_id(conn, dokument.dokument_id)
     assert zapisany is not None and zapisany.zaksiegowany is False
 
-
 def test_nieznany_encja_typ_odmawia_value_error(conn, tmp_path):
     """`_TABELA_ENCJI` zna wyłącznie cztery wartości — piąta (spoza CHECK
     schematu) nie ma gdzie szukać istnienia, więc to `ValueError`, nie
-    `EncjaNieIstniejeError` (tamten mówi „wiersza nie ma w PRAWIDŁOWEJ
+    `DokumentyError` z kodem `dokumenty.encja_nie_istnieje` (tamten mówi „wiersza nie ma w PRAWIDŁOWEJ
     tabeli", ten mówi „nie wiadomo, w jakiej tabeli szukać")."""
     dokument = _zarejestruj(conn, _plik(tmp_path, "dok-zly-typ.xml"))
 
@@ -266,7 +253,6 @@ def test_nieznany_encja_typ_odmawia_value_error(conn, tmp_path):
             kontekst=kontekst_testowy("powiązanie z widmem"),
         )
 
-
 def test_rejestracja_zostawia_slad_w_dzienniku(conn, tmp_path):
     _zarejestruj(conn, _plik(tmp_path, "faktura.xml"))
 
@@ -277,11 +263,9 @@ def test_rejestracja_zostawia_slad_w_dzienniku(conn, tmp_path):
     assert wiersz is not None
     assert wiersz["reason"] == "rejestracja dokumentu"
 
-
 def test_brak_pliku_konczy_sie_wprost(conn, tmp_path):
     with pytest.raises(FileNotFoundError):
         _zarejestruj(conn, tmp_path / "nie-ma-mnie.xml")
-
 
 def _wstaw_fakture_zakupu(conn, nr_ksef: str, hash_ksef: str | None) -> int:
     kursor = conn.execute(
@@ -302,7 +286,6 @@ def _wstaw_fakture_zakupu(conn, nr_ksef: str, hash_ksef: str | None) -> int:
     conn.commit()
     return int(kursor.lastrowid or 0)
 
-
 def _zastosuj_zasiew(conn) -> None:
     """Sam blok zasiewu z migracji 0019, puszczony ponownie.
 
@@ -315,7 +298,6 @@ def _zastosuj_zasiew(conn) -> None:
     zasiew = sql[sql.index("-- Zasianie z tego"):]
     conn.executescript(zasiew)
     conn.commit()
-
 
 def test_zasiew_wciaga_faktury_sprzed_agregatu(conn):
     """Bez tego rejestr startuje pusty i pierwsza pobrana faktura wygląda
@@ -331,7 +313,6 @@ def test_zasiew_wciaga_faktury_sprzed_agregatu(conn):
     assert dokument.hash_sha256 == "aGFzaC1qZWRlbg=="
     assert dokument.zrodlo == "ksef"
 
-
 def test_zasiew_powtorzony_nie_dubluje(conn):
     _wstaw_fakture_zakupu(conn, "KSEF-1", "aGFzaC1qZWRlbg==")
     _zastosuj_zasiew(conn)
@@ -339,7 +320,6 @@ def test_zasiew_powtorzony_nie_dubluje(conn):
 
     ile = conn.execute("SELECT count(*) FROM dokument").fetchone()[0]
     assert ile == 1
-
 
 def test_dwie_faktury_o_tym_samym_hashu_nie_wywracaja_zasiewu(conn):
     """Dwa wiersze o identycznym skrócie są same w sobie podejrzane, ale

@@ -26,6 +26,8 @@ from lxml import etree
 from signxml import SignatureConstructionMethod
 from signxml.xades import XAdESSigner
 
+from eliczydlo.bledy import KsefError
+
 from eliczydlo.core import sekrety
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.ksef import ponawianie
@@ -36,12 +38,8 @@ _POLL_PROBY = 30
 _POLL_ODSTEP_S = 2.0
 
 
-class KSeFAuthError(RuntimeError):
-    """Uwierzytelnienie albo odświeżenie tokenu KSeF nieudane."""
-
-
-def _blad_auth(_odpowiedz: httpx.Response, komunikat: str) -> KSeFAuthError:
-    return KSeFAuthError(komunikat)
+def _blad_auth(_odpowiedz: httpx.Response, komunikat: str) -> KsefError:
+    return KsefError(komunikat, kod="ksef.auth")
 
 
 @dataclass(frozen=True)
@@ -115,14 +113,13 @@ def _pozyskaj_certyfikat(
     if znaleziony is not None:
         return znaleziony.cert_pem, znaleziony.klucz, znaleziony.ostrzezenie_bezpieczenstwa
     if srodowisko != "test":
-        raise KSeFAuthError(
+        raise KsefError(
             f"Brak certyfikatu KSeF dla środowiska '{srodowisko}' "
             f"({sekrety.sciezka_sekretu(cfg, f'ksef-{srodowisko}.p12')}) — produkcja "
             "wymaga prawdziwego certyfikatu KSeF (blokada "
             "planu: pierwsza autoryzacja produkcyjna to osobny punkt "
             "kontrolny). Self-signed fallback działa wyłącznie na "
-            "środowisku testowym."
-        )
+            "środowisku testowym.", kod="ksef.auth")
     cert_pem, klucz = _cert_testowy_ephemeral(nip)
     return cert_pem, klucz, None
 
@@ -149,7 +146,7 @@ def _algorytm_podpisu(klucz: sekrety.KluczPodpisu) -> str:
 
     `sekrety.KluczPodpisu` dopuszcza trzy typy i wszystkie trzy są tu
     obsłużone. Klucz spoza tej trójki to błąd programisty, nie stan
-    wejścia — stąd `TypeError`, nie `KSeFAuthError`."""
+    wejścia — stąd `TypeError`, nie `KsefError` (kod `ksef.auth`)."""
     if isinstance(klucz, EllipticCurvePrivateKey):
         return "ecdsa-sha256"
     if isinstance(klucz, RSAPrivateKey):
@@ -219,7 +216,7 @@ def uwierzytelnij(
             conn=conn,
         )
         if r.status_code >= 400:
-            raise KSeFAuthError(f"/auth/challenge odrzucone ({r.status_code}): {r.text}")
+            raise KsefError(f"/auth/challenge odrzucone ({r.status_code}): {r.text}", kod="ksef.auth")
         challenge = r.json()["challenge"]
 
         unsigned = _zbuduj_auth_token_request(challenge, nip)
@@ -238,9 +235,8 @@ def uwierzytelnij(
             conn=conn,
         )
         if r.status_code >= 400:
-            raise KSeFAuthError(
-                f"/auth/xades-signature odrzucone ({r.status_code}): {r.text}"
-            )
+            raise KsefError(
+                f"/auth/xades-signature odrzucone ({r.status_code}): {r.text}", kod="ksef.auth")
         dane = r.json()
         reference_number = dane["referenceNumber"]
         auth_token = dane["authenticationToken"]["token"]
@@ -264,13 +260,12 @@ def uwierzytelnij(
                     status_koncowy = status
                     break
                 if isinstance(kod, int) and kod >= 400:
-                    raise KSeFAuthError(f"Uwierzytelnienie KSeF nieudane: {status}")
+                    raise KsefError(f"Uwierzytelnienie KSeF nieudane: {status}", kod="ksef.auth")
             time.sleep(_POLL_ODSTEP_S)
         if status_koncowy is None:
-            raise KSeFAuthError(
+            raise KsefError(
                 "Uwierzytelnienie KSeF: przekroczono limit czasu pollingu statusu "
-                f"({_POLL_PROBY} prób co {_POLL_ODSTEP_S}s)"
-            )
+                f"({_POLL_PROBY} prób co {_POLL_ODSTEP_S}s)", kod="ksef.auth")
 
         r = ponawianie.wywolaj_z_ponowieniem(
             lambda: http.post(
@@ -283,7 +278,7 @@ def uwierzytelnij(
             conn=conn,
         )
         if r.status_code >= 400:
-            raise KSeFAuthError(f"/auth/token/redeem nieudane ({r.status_code}): {r.text}")
+            raise KsefError(f"/auth/token/redeem nieudane ({r.status_code}): {r.text}", kod="ksef.auth")
         tokeny = r.json()
         return SesjaKSeF(
             access_token=_token_info(tokeny["accessToken"]),
@@ -321,7 +316,7 @@ def odswiez(
             conn=conn,
         )
         if r.status_code >= 400:
-            raise KSeFAuthError(f"/auth/token/refresh nieudane ({r.status_code}): {r.text}")
+            raise KsefError(f"/auth/token/refresh nieudane ({r.status_code}): {r.text}", kod="ksef.auth")
         dane = r.json()
         return SesjaKSeF(
             access_token=_token_info(dane["accessToken"]),

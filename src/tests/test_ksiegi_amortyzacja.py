@@ -54,7 +54,6 @@ _KONTO_AMORTYZACJI = "400"
 _KONTO_UMORZENIA_ST = "070"
 _KONTO_UMORZENIA_WNIP = "075"
 
-
 @pytest.fixture
 def spolka(tmp_path: Path):
     """Spółka z o.o. założona procedurą startu, z okresem obrotowym i
@@ -75,7 +74,6 @@ def spolka(tmp_path: Path):
     uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START)
     yield conn, okres_id
     conn.close()
-
 
 def _przyjmij_skladnik(
     conn: sqlite3.Connection,
@@ -111,15 +109,12 @@ def _przyjmij_skladnik(
     conn.commit()
     return int(cur.lastrowid or 0)
 
-
 def _wiersz(zestawienie, konto: str):
     return next(w for w in zestawienie.wiersze if w.konto_numer == konto)
-
 
 # ---------------------------------------------------------------------
 # Polityka rachunkowości jako dana
 # ---------------------------------------------------------------------
-
 
 def test_stawka_bilansowa_nie_jest_kopia_podatkowej(spolka) -> None:
     """Składnik ze stawką PODATKOWĄ, ale bez bilansowej, nie ma planu
@@ -145,7 +140,6 @@ def test_stawka_bilansowa_nie_jest_kopia_podatkowej(spolka) -> None:
         )
     assert "polityką rachunkowości" in str(blad.value)
 
-
 def test_obie_kolumny_istnieja_od_pierwszej_migracji(spolka) -> None:
     """Zapadka na decyzję dwie kolumny stawek, także gdy niosą tę
     samą liczbę. Gdyby ktoś kiedyś „uprościł" model do jednej stawki,
@@ -154,7 +148,6 @@ def test_obie_kolumny_istnieja_od_pierwszej_migracji(spolka) -> None:
     kolumny = {w[1] for w in conn.execute("PRAGMA table_info(srodek_trwaly)")}
     assert "stawka_amortyzacji_roczna" in kolumny
     assert "stawka_amortyzacji_bilansowa" in kolumny
-
 
 def test_polityka_d4_daje_zerowa_roznice_w_kazdym_wierszu(spolka) -> None:
     """Przy stawkach równych różnica jest zerem w każdym miesiącu — i to
@@ -175,7 +168,6 @@ def test_polityka_d4_daje_zerowa_roznice_w_kazdym_wierszu(spolka) -> None:
     assert all(r.roznica == Decimal("0") for r in plan)
     assert sum((r.kwota_bilansowa for r in plan), Decimal("0")) == _WARTOSC
     assert sum((r.kwota_podatkowa for r in plan), Decimal("0")) == _WARTOSC
-
 
 def test_rozjazd_stawek_jest_scenariuszem_danych(spolka) -> None:
     """Amortyzacja bilansowa 10% obok podatkowej 20%: dwie liczby w
@@ -208,7 +200,6 @@ def test_rozjazd_stawek_jest_scenariuszem_danych(spolka) -> None:
 
     assert sum((r.kwota_bilansowa for r in plan), Decimal("0")) == _WARTOSC
     assert sum((r.kwota_podatkowa for r in plan), Decimal("0")) == _WARTOSC
-
 
 def test_ostatnia_rata_jest_reszta(spolka) -> None:
     """Suma odpisów nie może przekroczyć wartości początkowej — składnik
@@ -245,11 +236,9 @@ def test_ostatnia_rata_jest_reszta(spolka) -> None:
     assert raty[-1] == Decimal("100.00")
     assert sum(raty, Decimal("0")) == _WARTOSC
 
-
 # ---------------------------------------------------------------------
 # Miesięczny dekret amortyzacji
 # ---------------------------------------------------------------------
-
 
 def _skladnik_ze_stawka(conn: sqlite3.Connection, **kwargs) -> int:
     srodek_id = _przyjmij_skladnik(conn, **kwargs)
@@ -260,7 +249,6 @@ def _skladnik_ze_stawka(conn: sqlite3.Connection, **kwargs) -> int:
         stawka=_STAWKA_PODATKOWA,
     )
     return srodek_id
-
 
 def test_odpis_ksieguje_dekret_i_podnosi_obroty_umorzen(spolka) -> None:
     """ŁAŃCUCH ODBIORCZY: składnik → plan → dekret miesięczny →
@@ -298,7 +286,6 @@ def test_odpis_ksieguje_dekret_i_podnosi_obroty_umorzen(spolka) -> None:
     assert _wiersz(zestawienie, _KONTO_UMORZENIA_ST).obroty_ma == _RATA * 2
     assert _wiersz(zestawienie, _KONTO_UMORZENIA_ST).saldo_ma == _RATA * 2
 
-
 def test_dekret_odpisu_powstaje_ze_schematu_a_nie_z_kodu(spolka) -> None:
     """Konta odpisu czyta się z `dekretacja.SCHEMATY` — z tej samej
     struktury, co konta faktury sprzedaży. Test czyta schemat tak, jak
@@ -326,7 +313,6 @@ def test_dekret_odpisu_powstaje_ze_schematu_a_nie_z_kodu(spolka) -> None:
         (_KONTO_UMORZENIA_ST, "Ma", _RATA),
     ]
 
-
 def test_odpis_wnip_idzie_na_konto_umorzenia_wnip(spolka) -> None:
     """Wartość niematerialna i prawna umarza się na 075, nie na 070.
     Podstawienie idzie przez `konta` schematu — mapowanie po rodzaju
@@ -347,7 +333,6 @@ def test_odpis_wnip_idzie_na_konto_umorzenia_wnip(spolka) -> None:
         _KONTO_UMORZENIA_WNIP,
     }
 
-
 def test_odpis_ma_date_ostatniego_dnia_miesiaca(spolka) -> None:
     """Odpis odzwierciedla zużycie, które w tym miesiącu JUŻ zaszło.
     Dekret datowany pierwszym dniem przypisywałby okresowi koszt, który
@@ -367,7 +352,6 @@ def test_odpis_ma_date_ostatniego_dnia_miesiaca(spolka) -> None:
     ).fetchone()
     assert wiersz["data_operacji"] == "2027-02-28"
     assert wiersz["rodzaj"] == "zwykly"
-
 
 def test_odpis_wskazuje_dekret_i_nie_wskazuje_wpisu_kpir(spolka) -> None:
     """Migracja 0035: dokładnie jedna z dwóch kolumn. Odpis spółki
@@ -393,7 +377,6 @@ def test_odpis_wskazuje_dekret_i_nie_wskazuje_wpisu_kpir(spolka) -> None:
     assert plan[0].dekret_id == wynik.dekret_id
     assert plan[1].zaksiegowany is False
 
-
 def test_odpis_bez_zadnej_ksiegi_odbija_sie_od_bazy(spolka) -> None:
     """Zapadka `CHECK`-a migracji 0035 mierzona od strony bazy, bo tak
     właśnie powstałby ten wiersz: ręcznym SQL-em albo kodem dopisanym za
@@ -408,7 +391,6 @@ def test_odpis_bez_zadnej_ksiegi_odbija_sie_od_bazy(spolka) -> None:
             (srodek_id,),
         )
     conn.rollback()
-
 
 def test_odpis_w_obu_ksiegach_naraz_odbija_sie_od_bazy(spolka) -> None:
     """Druga połowa tego samego `CHECK`-a: podmiot prowadzi ALBO KPiR,
@@ -428,7 +410,6 @@ def test_odpis_w_obu_ksiegach_naraz_odbija_sie_od_bazy(spolka) -> None:
             (wynik.odpis_id,),
         )
     conn.rollback()
-
 
 def test_drugi_odpis_za_ten_sam_miesiac_odmowa(spolka) -> None:
     """Drugi odpis za ten sam miesiąc zdjąłby z wartości składnika
@@ -453,7 +434,6 @@ def test_drugi_odpis_za_ten_sam_miesiac_odmowa(spolka) -> None:
     zestawienie = uslugi_ksiegi.obroty_i_salda(conn, okres_id=okres_id)
     assert _wiersz(zestawienie, _KONTO_UMORZENIA_ST).obroty_ma == _RATA
 
-
 def test_miesiac_przyjecia_nie_ma_raty(spolka) -> None:
     """Pierwsza rata przypada MIESIĄC PO przyjęciu składnika — miesiąc
     przyjęcia raty nie ma, choćby przyjęcie wypadło pierwszego dnia."""
@@ -467,7 +447,6 @@ def test_miesiac_przyjecia_nie_ma_raty(spolka) -> None:
             miesiac="2027-01",
         )
     assert _PIERWSZY_MIESIAC in str(blad.value)
-
 
 def test_zmiana_stawki_nie_rusza_rat_juz_zaksiegowanych(spolka) -> None:
     """Rata zaksięgowana jest zapisem w księgach, a te poprawia się
@@ -498,7 +477,6 @@ def test_zmiana_stawki_nie_rusza_rat_juz_zaksiegowanych(spolka) -> None:
     plan = uslugi_ksiegi.plan_amortyzacji(conn, srodek_id)
     assert plan[0].zaksiegowany is True
     assert plan[1].kwota_bilansowa == Decimal("100.00")
-
 
 def test_bilans_otwarcia_i_odpisy_razem_domykaja_zestawienie(spolka) -> None:
     """Całość jednym biegiem: bilans otwarcia w kolumnie BO,

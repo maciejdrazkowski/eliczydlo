@@ -41,7 +41,6 @@ from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 
 OKRES = "2026-08"
 
-
 @pytest.fixture
 def conn(tmp_path: Path):
     polaczenie = db.polacz(tmp_path / "test.db")
@@ -52,7 +51,6 @@ def conn(tmp_path: Path):
     )
     yield polaczenie
     polaczenie.close()
-
 
 @pytest.fixture
 def cfg(tmp_path: Path) -> Konfiguracja:
@@ -70,7 +68,6 @@ def cfg(tmp_path: Path) -> Konfiguracja:
         },
     )
 
-
 def test_droga_z_komunikatu_bramki_faktycznie_odblokowuje_wysylke(cfg, conn, kontekst):
     faktura_id = _dodaj_fakture_sprzedazy(
         conn, numer="FV/2026/1", status="wyslana", data="2026-08-05"
@@ -81,10 +78,14 @@ def test_droga_z_komunikatu_bramki_faktycznie_odblokowuje_wysylke(cfg, conn, kon
     rv.zasilanie_sprzedaz(conn, faktura_id)
 
     # --- 1. bramka odmawia ---
-    with pytest.raises(rozliczenie.WysylkaZablokowanaError) as blad:
+    with pytest.raises(rozliczenie.RozliczenieError) as blad:
         rozliczenie.waliduj_gotowosc_wysylki(cfg, conn, OKRES)
+    # Blokady z tego samego zrodla, co bramka (`stan_miesiaca`) — scalona
+    # klasa odmowy niesie juz tylko tresc komunikatu.
     (problem,) = [
-        p for p in blad.value.problemy if p.kod == "faktura_sprzedazy_niekompletna"
+        p
+        for p in rozliczenie.stan_miesiaca(cfg, conn, OKRES).problemy
+        if p.kod == "faktura_sprzedazy_niekompletna" and p.blokuje_wysylke
     ]
     assert "wpisu w KPiR" in problem.opis
     assert "--faktura-id" in problem.rozwiazanie
@@ -109,7 +110,6 @@ def test_droga_z_komunikatu_bramki_faktycznie_odblokowuje_wysylke(cfg, conn, kon
 
     # --- 3. bramka przepuszcza ---
     rozliczenie.waliduj_gotowosc_wysylki(cfg, conn, OKRES)  # cicho — bez wyjątku
-
 
 def test_bez_zrodlo_id_wpis_zostaje_osierocony_i_bramka_odmawia_dalej(cfg, conn, kontekst):
     """Kontrast z testem wyżej — bez `zrodlo_id` wpis powstaje, ale JOIN
@@ -159,9 +159,11 @@ def test_bez_zrodlo_id_wpis_zostaje_osierocony_i_bramka_odmawia_dalej(cfg, conn,
         "uslugi.faktury.niezaksiegowane(), nie coś innego"
     )
 
-    with pytest.raises(rozliczenie.WysylkaZablokowanaError) as blad:
+    with pytest.raises(rozliczenie.RozliczenieError) as blad:
         rozliczenie.waliduj_gotowosc_wysylki(cfg, conn, OKRES)
     (problem,) = [
-        p for p in blad.value.problemy if p.kod == "faktura_sprzedazy_niekompletna"
+        p
+        for p in rozliczenie.stan_miesiaca(cfg, conn, OKRES).problemy
+        if p.kod == "faktura_sprzedazy_niekompletna" and p.blokuje_wysylke
     ]
     assert "wpisu w KPiR" in problem.opis

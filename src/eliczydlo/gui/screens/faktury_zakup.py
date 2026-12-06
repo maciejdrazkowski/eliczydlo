@@ -365,7 +365,7 @@ class EkranFakturyZakupu(QWidget):
         if id_polecenia == _POL_PULL and isinstance(wyjatek, httpx.TransportError):
             # Stan 6, nie stan 5: `httpx.TransportError` (i jego podklasy —
             # `ConnectError`, `TimeoutException`, ...) znaczy "połączenie się
-            # nie odbyło", inaczej niż `KSeFPullError`/`HTTPStatusError`,
+            # nie odbyło", inaczej niż `KsefError` (kod `ksef.pull`)/`HTTPStatusError`,
             # gdzie KSeF ODPOWIEDZIAŁO (choćby odmownie) — to zostaje
             # zwykłym błędem domenowym niżej. Świadomie ŻADNEGO okna
             # `pokaz_blad_domenowy` tutaj: w stanie 6 dane lokalne zostają

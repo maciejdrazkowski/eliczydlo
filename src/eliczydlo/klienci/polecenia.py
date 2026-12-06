@@ -71,7 +71,7 @@ from eliczydlo.bank.dopasowanie import Kandydat, PozycjaNierozliczona, WierszDoP
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent
-from eliczydlo.core.stop_9a import RyzykoUtratyLiniowegoError
+from eliczydlo.bledy import BladFormularzaFakturyError, PodatkiError, RozliczenieError
 from eliczydlo.core.stop_9a import sprawdz as stop_9a_sprawdz
 from eliczydlo.dokumenty.model import Dokument
 from eliczydlo.edeklaracje.bramka import rok_kwoty_autoryzujacej
@@ -395,7 +395,7 @@ def _wiersze_pozycji_z_formularza(
     for numer, wiersz in enumerate(pozycje, start=1):
         obce = sorted(set(wiersz) - _POLA_POZYCJI_FAKTURY)
         if obce:
-            raise formularze_faktury.BladFormularzaFakturyError(
+            raise BladFormularzaFakturyError(
                 "pozycja", f"nieznane pola: {', '.join(obce)}.", pozycja=numer
             )
         wiersze.append(
@@ -428,12 +428,12 @@ def _przygotuj_dane_z_formularza(
     domyślna (reguła 5)."""
     nieznane = sorted(set(pola) - _POLA_NAGLOWKA_FAKTURY)
     if nieznane:
-        raise formularze_faktury.BladFormularzaFakturyError(
+        raise BladFormularzaFakturyError(
             "faktura", f"nieznane pola nagłówka: {', '.join(nieznane)}."
         )
     brak = sorted(pole for pole in _POLA_NAGLOWKA_FAKTURY - {"usluga_budowlana"} if pole not in pola)
     if brak:
-        raise formularze_faktury.BladFormularzaFakturyError(
+        raise BladFormularzaFakturyError(
             "faktura", f"brakuje pól nagłówka: {', '.join(brak)}."
         )
     pozycje_faktury = formularze_faktury.pozycje_z_wierszy(
@@ -494,7 +494,7 @@ def wystaw_fakture_z_formularza(
     try:
         kody_gtu = rv_model.kody_gtu(gtu or "")
     except ValueError as blad:
-        raise formularze_faktury.BladFormularzaFakturyError("GTU", str(blad)) from blad
+        raise BladFormularzaFakturyError("GTU", str(blad)) from blad
     zbuduj_dane, _pozycje = _przygotuj_dane_z_formularza(
         cfg, nabywca_nip=nabywca_nip, pola=pola, pozycje=pozycje, termin=termin
     )
@@ -528,7 +528,7 @@ class PodsumowanieFaktury:
     vat: Decimal
     brutto: Decimal
     mpp_obowiazkowy_opis: str
-    #: Treść `RyzykoUtratyLiniowegoError` albo `None`, gdy nabywca nie jest
+    #: Treść ostrzeżenia art. 9a (kod `podatki.ryzyko_utraty_liniowego`) albo `None`, gdy nabywca nie jest
     #: na liście pracodawców. To samo sprawdzenie robi wystawienie.
     ostrzezenie_9a: str | None
 
@@ -555,7 +555,9 @@ def podsumuj_fakture_z_formularza(
     try:
         stop_9a_sprawdz(nabywca_nip, cfg.nip_pracodawcow)
         ostrzezenie_9a = None
-    except RyzykoUtratyLiniowegoError as e:
+    except PodatkiError as e:
+        if e.kod != "podatki.ryzyko_utraty_liniowego":
+            raise
         ostrzezenie_9a = str(e)
     return PodsumowanieFaktury(
         per_stawka=tuple(
@@ -1807,7 +1809,7 @@ def oznacz_kontrole_zakonczona(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
 ) -> None:
     """Ekran Kontrola, krok 3: jedyna mutacja z pięciu ekranów
-    procesu „Rozliczenie miesiąca". Odmawia `KontrolaNiegotowaError`, gdy
+    procesu „Rozliczenie miesiąca". Odmawia `RozliczenieError` (kod `rozliczenie.kontrola_niegotowa`), gdy
     `stan.kroki[2].problemy` (dokładnie ten sam odczyt, którym ekran
     gestuje przycisk PRZED kliknięciem) jest niepuste — ekran nie
     powtarza tego warunku po swojemu, tylko czyta ten sam `StanRozliczenia`
@@ -2527,7 +2529,7 @@ class GotowoscRoku:
     #: Komunikat `RokNiekompletnyError` — puste, gdy rok jest kompletny
     #: (oba remanenty + wszystkie miesiące zamknięte).
     powod_niekompletnosci: str
-    #: Komunikat `RokNiegotowyError` — puste, gdy nie ma nierozstrzygniętych
+    #: Komunikat odmowy roku (`rozliczenie.rok_niegotowy`) — puste, gdy nie ma nierozstrzygniętych
     #: blokad w żadnym zamkniętym miesiącu. Sprawdzane TYLKO, gdy rok jest
     #: już kompletny (ta sama kolejność co `zamknij_rok_i_eksportuj`).
     powod_niegotowosci: str
@@ -2578,7 +2580,7 @@ def pobierz_gotowosc_roku(
     if not zamkniety and not powod_niekompletnosci:
         try:
             uslugi_rozliczenie.waliduj_gotowosc_roku(cfg, conn, rok)
-        except uslugi_rozliczenie.RokNiegotowyError as blad:
+        except RozliczenieError as blad:
             powod_niegotowosci = str(blad)
 
     return GotowoscRoku(

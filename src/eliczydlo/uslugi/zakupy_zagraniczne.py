@@ -91,7 +91,7 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
     Miesiąc księgi i okres VAT wynikają z daty wystawienia (art. 22 ust. 6b
     ustawy o PIT; obowiązek podatkowy z dniem zapłaty równym wystawieniu).
     Odmowy: `import_uslug.ZakupPozaKSeFError` (dane faktury),
-    `kpir_model.MiesiacZamknietyError`, `kpir_model.RemanentWymaganyError`,
+    `KpirError` (kody `kpir.miesiac_zamkniety`, `kpir.remanent_wymagany`),
     `NieprawidloweDaneError` (kod `kwoty.nieprawidlowa_kwota`), `KonfiguracjaError`."""
     wymagaj_kpir(cfg)
     netto = parsuj_kwote(kwota_netto)

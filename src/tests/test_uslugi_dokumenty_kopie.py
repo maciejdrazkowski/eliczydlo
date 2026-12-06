@@ -18,7 +18,6 @@ from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.test_dokumenty import _wstaw_fakture_zakupu
 
-
 def _cfg(tmp_path: Path) -> Konfiguracja:
     return Konfiguracja(
         katalog_glowny=tmp_path,
@@ -35,7 +34,6 @@ def _cfg(tmp_path: Path) -> Konfiguracja:
         },
     )
 
-
 @pytest.fixture
 def conn(tmp_path: Path):
     polaczenie = db.polacz(tmp_path / "test.db")
@@ -44,19 +42,16 @@ def conn(tmp_path: Path):
     yield polaczenie
     polaczenie.close()
 
-
 def _plik(tmp_path: Path, nazwa: str = "przelew.pdf", tresc: bytes = b"%PDF przelew") -> Path:
     sciezka = tmp_path / "pobrane" / nazwa
     sciezka.parent.mkdir(exist_ok=True)
     sciezka.write_bytes(tresc)
     return sciezka
 
-
 def _kopia(cfg, conn, plik):
     return uslugi_dokumenty.zarejestruj_kopie(
         cfg, conn, plik, rodzaj="inny", kontekst=kontekst_testowy("kopia")
     )
-
 
 @pytest.mark.parametrize("psuje", ["write_bytes", "replace"])
 def test_blad_zapisu_kopii_nie_zostawia_tmp(tmp_path, conn, monkeypatch, psuje):
@@ -82,7 +77,6 @@ def test_blad_zapisu_kopii_nie_zostawia_tmp(tmp_path, conn, monkeypatch, psuje):
     assert list(cfg.katalog_zalacznikow.iterdir()) == []
     assert conn.execute("SELECT count(*) FROM dokument").fetchone()[0] == 0
 
-
 def test_duplikat_z_brakujacym_plikiem_mowi_o_braku(tmp_path, conn):
     """Pkt 10: wiersz `dokument` jest, pliku na dysku nie ma — odmowa
     mówi to wprost i nie zostawia nowej kopii."""
@@ -102,7 +96,6 @@ def test_duplikat_z_brakujacym_plikiem_mowi_o_braku(tmp_path, conn):
     assert str(kopia) in str(blad.value)
     assert list(cfg.katalog_zalacznikow.iterdir()) == []
 
-
 def test_duplikat_z_plikiem_na_miejscu_nie_dotyka_dysku(tmp_path, conn):
     cfg = _cfg(tmp_path)
     plik = _plik(tmp_path)
@@ -114,9 +107,8 @@ def test_duplikat_z_plikiem_na_miejscu_nie_dotyka_dysku(tmp_path, conn):
     assert "nie ma na dysku" not in str(blad.value)
     assert len(list(cfg.katalog_zalacznikow.iterdir())) == 1
 
-
 def test_kolizja_nazwy_to_wyjatek_domenowy(tmp_path, conn):
-    """Pkt 11: inny plik pod nazwą kopii — `KolizjaNazwyKopiiError`, nie
+    """Pkt 11: inny plik pod nazwą kopii — odmowa `dokumenty.kolizja_nazwy_kopii`, nie
     goły `RuntimeError` z tracebackiem w CLI."""
     import hashlib
 
@@ -129,10 +121,9 @@ def test_kolizja_nazwy_to_wyjatek_domenowy(tmp_path, conn):
     )
     obcy.write_bytes(b"obcy")
 
-    with pytest.raises(uslugi_dokumenty.KolizjaNazwyKopiiError):
+    with pytest.raises(uslugi_dokumenty.DokumentyError):
         _kopia(cfg, conn, plik)
     assert obcy.read_bytes() == b"obcy"
-
 
 def test_kopia_dla_wpisu_nie_uzywa_dokumentu_powiazanego_z_faktura(tmp_path, conn):
     """Pkt 3: ponowne użycie tylko dla dokumentu bez encji — dokument
@@ -148,7 +139,6 @@ def test_kopia_dla_wpisu_nie_uzywa_dokumentu_powiazanego_z_faktura(tmp_path, con
     with pytest.raises(uslugi_dokumenty.DuplikatDokumentuError, match="już jest w rejestrze"):
         uslugi_dokumenty.kopia_dla_wpisu(cfg, conn, plik, kontekst=kontekst_testowy("k"))
 
-
 def test_kopia_dla_wpisu_nie_uzywa_dokumentu_innego_rodzaju(tmp_path, conn):
     cfg = _cfg(tmp_path)
     plik = _plik(tmp_path)
@@ -158,7 +148,6 @@ def test_kopia_dla_wpisu_nie_uzywa_dokumentu_innego_rodzaju(tmp_path, conn):
 
     with pytest.raises(uslugi_dokumenty.DuplikatDokumentuError):
         uslugi_dokumenty.kopia_dla_wpisu(cfg, conn, plik, kontekst=kontekst_testowy("k"))
-
 
 def test_kopia_dla_wpisu_nie_uzywa_dokumentu_bez_pliku(tmp_path, conn):
     cfg = _cfg(tmp_path)
@@ -172,7 +161,6 @@ def test_kopia_dla_wpisu_nie_uzywa_dokumentu_bez_pliku(tmp_path, conn):
     with pytest.raises(uslugi_dokumenty.DuplikatDokumentuError, match="nie ma na dysku"):
         uslugi_dokumenty.kopia_dla_wpisu(cfg, conn, plik, kontekst=kontekst_testowy("k"))
 
-
 def test_kopia_dla_wpisu_uzywa_lezacego_dokumentu_inny(tmp_path, conn):
     cfg = _cfg(tmp_path)
     plik = _plik(tmp_path)
@@ -185,7 +173,6 @@ def test_kopia_dla_wpisu_uzywa_lezacego_dokumentu_inny(tmp_path, conn):
     assert len(list(cfg.katalog_zalacznikow.iterdir())) == 1
     # Własna kopia przypięta ponownie: bez uwagi o ręcznym dodaniu.
     assert not any("ręcznie" in o for o in ponowna.ostrzezenia)
-
 
 @pytest.mark.parametrize("typ", ["wplata", "umowa"])
 def test_reczne_powiazanie_z_wplata_albo_umowa_to_odmowa_z_podpowiedzia(tmp_path, conn, typ):
@@ -206,7 +193,6 @@ def test_reczne_powiazanie_z_wplata_albo_umowa_to_odmowa_z_podpowiedzia(tmp_path
         "SELECT encja_typ FROM dokument WHERE id = ?", (wynik.dokument_id,)
     ).fetchone()[0] is None
 
-
 def test_kopia_dla_wpisu_mowi_o_dokumencie_dodanym_recznie(tmp_path, conn):
     """Dokument `inny` dodany ręcznie (plik w miejscu, nie kopia w
     `dane/zalaczniki/`) też zostaje użyty, ale ostrzeżenie dla użytkownika
@@ -223,7 +209,6 @@ def test_kopia_dla_wpisu_mowi_o_dokumencie_dodanym_recznie(tmp_path, conn):
     assert ponowna.dokument_id == reczny.dokument_id
     (ostrzezenie,) = ponowna.ostrzezenia
     assert f"Dokument #{reczny.dokument_id} dodano wcześniej ręcznie" in ostrzezenie
-
 
 def test_kopia_po_zmianie_katalogu_zalacznikow_nie_jest_reczna(tmp_path, conn):
     """Ostrzeżenie o ręcznym dodaniu rozpoznaje dokument po nazwie kopii
@@ -244,7 +229,6 @@ def test_kopia_po_zmianie_katalogu_zalacznikow_nie_jest_reczna(tmp_path, conn):
     assert ponowna.dokument_id == wynik.dokument_id
     assert not any("ręcznie" in o for o in ponowna.ostrzezenia)
 
-
 def test_plik_dodany_recznie_z_wnetrza_katalogu_zalacznikow_jest_reczny(tmp_path, conn):
     """Plik położony w `dane/zalaczniki/` i dodany przez `dokumenty dodaj`
     nie ma nazwy kopii, więc ostrzeżenie o ręcznym dodaniu zostaje."""
@@ -262,7 +246,6 @@ def test_plik_dodany_recznie_z_wnetrza_katalogu_zalacznikow_jest_reczny(tmp_path
     (ostrzezenie,) = ponowna.ostrzezenia
     assert f"Dokument #{reczny.dokument_id} dodano wcześniej ręcznie" in ostrzezenie
 
-
 def _wplata_z_dokumentem(conn, dokument_id: int | None) -> int:
     kursor = conn.execute(
         "INSERT INTO wplata (rodzaj, data_wplaty, okres, kwota, dokument_id) "
@@ -272,10 +255,8 @@ def _wplata_z_dokumentem(conn, dokument_id: int | None) -> int:
     conn.commit()
     return int(kursor.lastrowid or 0)
 
-
 def _powiazania_w_dzienniku(conn):
     return [w for w in dziennik.wpisy(conn, "dokument") if w["operacja"] == "dokument_powiazany"]
-
 
 def test_reczne_przepiecie_dokumentu_wskazanego_przez_wplate_to_odmowa(tmp_path, conn):
     """Wpłata wskazuje dokument przez `dokument_id`; ręczne przepięcie na inną
@@ -298,7 +279,6 @@ def test_reczne_przepiecie_dokumentu_wskazanego_przez_wplate_to_odmowa(tmp_path,
         "SELECT encja_typ FROM dokument WHERE id = ?", (wynik.dokument_id,)
     ).fetchone()[0] is None
     assert not _powiazania_w_dzienniku(conn)
-
 
 @pytest.mark.parametrize("typ", ["wplata", "umowa"])
 def test_reczne_przepiecie_dokumentu_z_encja_wplata_albo_umowa_to_odmowa(tmp_path, conn, typ):
@@ -325,7 +305,6 @@ def test_reczne_przepiecie_dokumentu_z_encja_wplata_albo_umowa_to_odmowa(tmp_pat
         "SELECT encja_typ, encja_id FROM dokument WHERE id = ?", (wynik.dokument_id,)
     ).fetchone() == (typ, 7)
 
-
 def test_przepiecie_zapisuje_w_dzienniku_poprzednie_powiazanie(tmp_path, conn):
     """Przepięcie dokumentu między zwykłymi encjami zostawia w dzienniku
     `dane_przed` z poprzednim powiązaniem."""
@@ -348,7 +327,6 @@ def test_przepiecie_zapisuje_w_dzienniku_poprzednie_powiazanie(tmp_path, conn):
         "encja_typ": "faktura_zakupu",
         "encja_id": pierwsza,
     }
-
 
 def test_reczne_przepiecie_dokumentu_umowy_nie_odsyla_do_usuwania_wpisu(tmp_path, conn):
     """Umowa nie ma usuwania, więc komunikat nie mówi „usuń tamten wpis”
@@ -375,7 +353,6 @@ def test_reczne_przepiecie_dokumentu_umowy_nie_odsyla_do_usuwania_wpisu(tmp_path
     assert "usuń tamten wpis" not in tresc
     assert "dołącz inny plik" not in tresc
     assert "nie ma usuwania" in tresc
-
 
 def test_kopia_dla_wpisu_nieczytelny_skrot_zawsze_ostrzega_o_recznym(tmp_path, conn, monkeypatch):
     """Gdy skrótu z rejestru nie da się zdekodować, nazwy kopii nie da się

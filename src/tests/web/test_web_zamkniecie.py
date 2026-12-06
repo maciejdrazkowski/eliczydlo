@@ -24,19 +24,16 @@ from tests.conftest import zasiej_zbieg_tytulow
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_miesiaca import OKRES, TOKEN, kontekst, liczba_dziennika, tekst_strony, uruchom_cli, wiersze, zasiej_przychod
 
-
 @pytest.fixture(autouse=True)
 def _zbieg_tytulow(baza_ksiegowa):
     """Zaliczka i składka liczą się tylko przy zbiegu tytułów (kod 05 10)."""
     zasiej_zbieg_tytulow(baza_ksiegowa)
-
 
 def _zamknij(klient, csrf, fraza, token=TOKEN, okres=OKRES):
     return klient.post(
         "/zamkniecie/zamknij",
         data={"csrf": csrf, "token_operacji": token, "okres": okres, "potwierdzenie": fraza},
     )
-
 
 @pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
 def test_widok_zamkniecia_zgodny_z_adapterem(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
@@ -62,7 +59,6 @@ def test_widok_zamkniecia_zgodny_z_adapterem(klient, csrf_sesji, ustawienia, baz
     if not pods.mozna_zamknac:
         assert pods.powod_odmowy in tekst
 
-
 def test_nieznane_kwoty_zamkniecia_zostaja_napisem_uslugi_a_nie_zerem(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     okres = "2000-01"  # przed początkiem księgi: kwot nie ma, usługa daje „—”
     pods = polecenia.pobierz_podsumowanie_zamkniecia(ustawienia.cfg, baza_ksiegowa, okres, kontekst=kontekst())
@@ -70,7 +66,6 @@ def test_nieznane_kwoty_zamkniecia_zostaja_napisem_uslugi_a_nie_zerem(klient, cs
     tekst = tekst_strony(klient.get(f"/zamkniecie?okres={okres}"))
     assert f"Razem: {pods.razem_tekst}" in tekst
     assert "0,00" not in tekst.split("Razem:", 1)[1].split("Zasady", 1)[0]
-
 
 @pokrywa_mutacje("domknij_miesiac")
 def test_zamkniecie_miesiaca_kpir_zostawia_wiersz_i_zamkniecia_csv(klient, csrf_sesji, ustawienia, baza_ksiegowa):
@@ -89,9 +84,8 @@ def test_zamkniecie_miesiaca_kpir_zostawia_wiersz_i_zamkniecia_csv(klient, csrf_
     assert "zamknięty" in tekst_strony(klient.get(f"/zamkniecie?okres={OKRES}"))
     ponowne = _zamknij(klient, csrf_sesji, f"ZAMKNIJ {OKRES}", token=TOKEN + "x")
     assert ponowne.status_code == 200 and "jest już zamknięty" in ponowne.text
-    assert "MiesiacJuzZamknietyError" not in ponowne.text
+    assert "KpirError" not in ponowne.text
     assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zamkniecie_miesiaca") == [(1,)]
-
 
 @pokrywa_mutacje("domknij_miesiac")
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
@@ -112,7 +106,6 @@ def test_domkniecie_miesiaca_ksiegi_handlowe_zostawia_wpis_w_dzienniku(
     assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zamkniecie_miesiaca") == [(0,)]
     assert not (ustawienia.cfg.sciezka("eksport") / "zamkniecia.csv").exists()
 
-
 @pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
 def test_zamkniecie_bez_poprawnej_frazy_to_400_i_nic_sie_nie_zmienia(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
     przed = liczba_dziennika(baza_ksiegowa, "zamkniecie_miesiaca")
@@ -123,7 +116,6 @@ def test_zamkniecie_bez_poprawnej_frazy_to_400_i_nic_sie_nie_zmienia(klient, csr
     assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zamkniecie_miesiaca") == [(0,)]
     assert liczba_dziennika(baza_ksiegowa, "zamkniecie_miesiaca") == przed
 
-
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_zamkniecie_niegotowego_miesiaca_pokazuje_odmowe_bramki_i_nic_nie_zapisuje(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     # Spółka bez otwartego okresu obrotowego: bramka kroku 7 odmawia, zanim cokolwiek się zapisze.
@@ -132,15 +124,13 @@ def test_zamkniecie_niegotowego_miesiaca_pokazuje_odmowe_bramki_i_nic_nie_zapisu
     przed = liczba_dziennika(baza_ksiegowa, "rozliczenie_miesiac_domkniety")
     odp = _zamknij(klient, csrf_sesji, f"DOMKNIJ {OKRES}")
     assert odp.status_code == 200
-    assert "Nie można zamknąć miesiąca" in odp.text and "MiesiacNiegotowyError" not in odp.text
+    assert "Nie można zamknąć miesiąca" in odp.text and "RozliczenieError" not in odp.text
     assert liczba_dziennika(baza_ksiegowa, "rozliczenie_miesiac_domkniety") == przed
-
 
 def test_zly_okres_albo_token_zamkniecia_to_400(klient, csrf_sesji):
     assert _zamknij(klient, csrf_sesji, "ZAMKNIJ x", okres="x").status_code == 400
     assert _zamknij(klient, csrf_sesji, f"ZAMKNIJ {OKRES}", token="krotki").status_code == 400
     assert klient.post("/zamkniecie/zamknij", data={"csrf": csrf_sesji, "token_operacji": TOKEN}).status_code == 400
-
 
 def test_pobranie_artefaktu_oddaje_plik_z_adaptera_a_nie_z_formularza(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     zasiej_przychod(ustawienia.cfg, baza_ksiegowa)

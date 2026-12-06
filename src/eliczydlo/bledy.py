@@ -190,7 +190,7 @@ class DuplikatDokumentuError(DokumentyError):
 
     kod = "dokumenty.duplikat"
 
-    def __init__(self, komunikat: str, istniejacy: "Dokument") -> None:
+    def __init__(self, komunikat: str, istniejacy: Dokument) -> None:
         super().__init__(komunikat)
         self.istniejacy = istniejacy
 

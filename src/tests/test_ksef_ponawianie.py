@@ -33,7 +33,6 @@ _BASE = "https://mock-ksef-test/api/v2"
 _TERAZ = datetime(2026, 12, 6, 6, 0, 0, tzinfo=timezone.utc)
 _SCIEZKA_POBRANIA = "/invoices/ksef/{ksefNumber}"
 
-
 def _429(retry_after: str | None = "30") -> httpx.Response:
     naglowki = {"Retry-After": retry_after} if retry_after is not None else {}
     return httpx.Response(
@@ -41,7 +40,6 @@ def _429(retry_after: str | None = "30") -> httpx.Response:
         headers=naglowki,
         json={"status": {"code": 429, "description": "Too Many Requests"}},
     )
-
 
 class _Atrapa:
     """Transport z kolejką odpowiedzi; gdy kolejka się skończy, ostatnia
@@ -57,10 +55,8 @@ class _Atrapa:
             return self.odpowiedzi.pop(0)
         return self.odpowiedzi[0]
 
-
 def _klient(atrapa) -> httpx.Client:
     return httpx.Client(transport=httpx.MockTransport(atrapa))
-
 
 def _pobierz(http: httpx.Client, **kwargs) -> httpx.Response:
     """Jedno bezpieczne wywołanie (GET faktury po numerze KSeF)."""
@@ -71,7 +67,6 @@ def _pobierz(http: httpx.Client, **kwargs) -> httpx.Response:
         **kwargs,
     )
 
-
 @pytest.fixture
 def zegar_i_sen(monkeypatch) -> list[float]:
     """Zwraca listę, do której trafia każdy czas czekania; zegar stoi."""
@@ -80,7 +75,6 @@ def zegar_i_sen(monkeypatch) -> list[float]:
     monkeypatch.setattr(ponawianie, "_teraz", lambda: _TERAZ)
     return sny
 
-
 @pytest.fixture
 def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
@@ -88,14 +82,12 @@ def conn(tmp_path):
     yield polaczenie
     polaczenie.close()
 
-
 def _wpisy_ponowien(conn: sqlite3.Connection) -> list[dict]:
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
         "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'ksef_ponowienie' ORDER BY id"
     ).fetchall()
     return [json.loads(w["dane_po"]) for w in wiersze]
-
 
 @pytest.fixture
 def sesja() -> SesjaKSeF:
@@ -105,9 +97,7 @@ def sesja() -> SesjaKSeF:
         refresh_token=TokenSesyjny(token="R", wazny_do=wazny_do),
     )
 
-
 # --- samo czytanie nagłówka --------------------------------------------------
-
 
 @pytest.mark.parametrize(
     "naglowek, oczekiwane",
@@ -127,9 +117,7 @@ def sesja() -> SesjaKSeF:
 def test_czas_retry_after_czyta_sekundy_date_http_i_odrzuca_nieczytelne(naglowek, oczekiwane):
     assert ponawianie.czas_retry_after(naglowek, _TERAZ) == oczekiwane
 
-
 # --- wspólne miejsce ponawiania ----------------------------------------------
-
 
 def test_429_z_retry_after_czeka_podany_czas_i_ponawia(zegar_i_sen, conn):
     atrapa = _Atrapa([_429("7"), httpx.Response(200, json={"ok": True})])
@@ -151,7 +139,6 @@ def test_429_z_retry_after_czeka_podany_czas_i_ponawia(zegar_i_sen, conn):
         }
     ]
 
-
 def test_kazde_kolejne_429_czeka_wg_swojego_retry_after_i_zostawia_slad(zegar_i_sen, conn):
     atrapa = _Atrapa([_429("30"), _429("45"), httpx.Response(200, json={"ok": True})])
     with _klient(atrapa) as http:
@@ -163,7 +150,6 @@ def test_kazde_kolejne_429_czeka_wg_swojego_retry_after_i_zostawia_slad(zegar_i_
     wpisy = _wpisy_ponowien(conn)
     assert [w["proba"] for w in wpisy] == [1, 2]
     assert [w["retry_after"] for w in wpisy] == ["30", "45"]
-
 
 def test_wyczerpanie_limitu_prob_daje_odmowe_z_komunikatem(zegar_i_sen, conn):
     atrapa = _Atrapa([_429("10")])
@@ -177,7 +163,6 @@ def test_wyczerpanie_limitu_prob_daje_odmowe_z_komunikatem(zegar_i_sen, conn):
     assert len(atrapa.zadania) == 6
     assert zegar_i_sen == [10.0] * 5
 
-
 def test_limit_lacznego_czasu_zatrzymuje_czekanie_zanim_przekroczy(zegar_i_sen, conn):
     atrapa = _Atrapa([_429("50"), _429("50"), _429("30"), httpx.Response(200, json={"ok": True})])
     with _klient(atrapa) as http:
@@ -189,7 +174,6 @@ def test_limit_lacznego_czasu_zatrzymuje_czekanie_zanim_przekroczy(zegar_i_sen, 
     # Trzecie czekanie dałoby 130 s, więc nie odbyło się: 2 ponowienia, 3 żądania.
     assert len(atrapa.zadania) == 3
     assert zegar_i_sen == [50.0, 50.0]
-
 
 def test_wywolanie_spoza_listy_bezpiecznych_nie_jest_ponawiane(zegar_i_sen, conn):
     """POST faktury w sesji: 429 z `Retry-After` wraca jak każda inna
@@ -209,7 +193,6 @@ def test_wywolanie_spoza_listy_bezpiecznych_nie_jest_ponawiane(zegar_i_sen, conn
     assert zegar_i_sen == []
     assert _wpisy_ponowien(conn) == []
 
-
 def test_bez_fabryki_wyjatku_wyczerpany_limit_wraca_odpowiedzia_429(zegar_i_sen, conn):
     atrapa = _Atrapa([_429("10")])
     with _klient(atrapa) as http:
@@ -218,7 +201,6 @@ def test_bez_fabryki_wyjatku_wyczerpany_limit_wraca_odpowiedzia_429(zegar_i_sen,
     assert r.status_code == 429
     assert len(atrapa.zadania) == 6
     assert len(_wpisy_ponowien(conn)) == 5
-
 
 def test_429_bez_retry_after_czeka_odstep_domyslny_i_zapisuje_to(zegar_i_sen, conn):
     atrapa = _Atrapa([_429(None), httpx.Response(200, json={"ok": True})])
@@ -231,7 +213,6 @@ def test_429_bez_retry_after_czeka_odstep_domyslny_i_zapisuje_to(zegar_i_sen, co
     assert wpis["zrodlo_czasu"] == "domyslny"
     assert wpis["retry_after"] is None
 
-
 def test_retry_after_jako_data_http_czeka_do_tej_daty(zegar_i_sen, conn):
     atrapa = _Atrapa([_429("Sun, 06 Dec 2026 06:01:00 GMT"), httpx.Response(200, json={"ok": True})])
     with _klient(atrapa) as http:
@@ -239,7 +220,6 @@ def test_retry_after_jako_data_http_czeka_do_tej_daty(zegar_i_sen, conn):
 
     assert r.status_code == 200
     assert zegar_i_sen == [60.0]
-
 
 def test_odpowiedz_inna_niz_429_nie_ponawia(zegar_i_sen, conn):
     atrapa = _Atrapa([httpx.Response(500, text="awaria"), httpx.Response(200, json={"ok": True})])
@@ -250,7 +230,6 @@ def test_odpowiedz_inna_niz_429_nie_ponawia(zegar_i_sen, conn):
     assert len(atrapa.zadania) == 1
     assert zegar_i_sen == []
     assert _wpisy_ponowien(conn) == []
-
 
 # --- uwierzytelnienie --------------------------------------------------------
 
@@ -291,12 +270,10 @@ base_url = "https://mock-ksef-test/api/v2"
 base_url = "https://mock-ksef-prod/api/v2"
 """
 
-
 @pytest.fixture
 def cfg(tmp_path):
     (tmp_path / "config.toml").write_text(CONFIG_TOML, encoding="utf-8")
     return config.wczytaj(tmp_path)
-
 
 class _LancuchAuth:
     """Łańcuch challenge -> xades-signature -> status -> redeem; pierwsze
@@ -333,7 +310,6 @@ class _LancuchAuth:
             )
         raise AssertionError(f"Nieoczekiwane zapytanie: {request.method} {sciezka}")
 
-
 def test_uwierzytelnienie_czeka_na_429_na_challenge_i_dochodzi_do_tokenu(cfg, zegar_i_sen, conn):
     atrapa = _LancuchAuth(liczba_429=1, retry_after="3")
     with _klient(atrapa) as http:
@@ -344,23 +320,20 @@ def test_uwierzytelnienie_czeka_na_429_na_challenge_i_dochodzi_do_tokenu(cfg, ze
     assert zegar_i_sen == [3.0]
     assert [w["sciezka"] for w in _wpisy_ponowien(conn)] == ["/auth/challenge"]
 
-
 def test_uwierzytelnienie_po_wyczerpaniu_prob_rzuca_blad_z_komunikatem_o_limenicie(
     cfg, zegar_i_sen, conn
 ):
     atrapa = _LancuchAuth(liczba_429=99, retry_after="10")
     with _klient(atrapa) as http:
         with pytest.raises(
-            auth.KSeFAuthError, match=r"/auth/challenge.*HTTP 429 po 5 ponowieniach \(50 s"
+            auth.KsefError, match=r"/auth/challenge.*HTTP 429 po 5 ponowieniach \(50 s"
         ):
             auth.uwierzytelnij(cfg, srodowisko="test", client=http, conn=conn)
 
     assert atrapa.sciezki.count("/api/v2/auth/challenge") == 6
     assert len(_wpisy_ponowien(conn)) == 5
 
-
 # --- pobieranie faktur -------------------------------------------------------
-
 
 def test_zapytanie_o_metadane_i_pobranie_faktury_czekaja_i_zostawiaja_slad(
     sesja, zegar_i_sen, conn
@@ -382,12 +355,11 @@ def test_zapytanie_o_metadane_i_pobranie_faktury_czekaja_i_zostawiaja_slad(
         _SCIEZKA_POBRANIA,
     ]
 
-
 def test_zapytanie_o_metadane_po_wyczerpaniu_limitu_konczy_sie_bladem_pull(sesja, zegar_i_sen, conn):
     atrapa = _Atrapa([_429("60")])
     with _klient(atrapa) as http:
         with pytest.raises(
-            ksef_pull.KSeFPullError,
+            ksef_pull.KsefError,
             match=r"/invoices/query/metadata.*HTTP 429 po 2 ponowieniach \(120 s",
         ):
             ksef_pull._zapytaj_metadane(
@@ -396,9 +368,7 @@ def test_zapytanie_o_metadane_po_wyczerpaniu_limitu_konczy_sie_bladem_pull(sesja
 
     assert len(atrapa.zadania) == 3
 
-
 # --- wysyłka faktur ----------------------------------------------------------
-
 
 def _cert_mf_b64der() -> str:
     klucz = rsa.generate_private_key(public_exponent=65537, key_size=2048)
@@ -414,7 +384,6 @@ def _cert_mf_b64der() -> str:
         .sign(klucz, hashes.SHA256())
     )
     return base64.b64encode(cert.public_bytes(Encoding.DER)).decode()
-
 
 class _Wysylka:
     """Otwarcie sesji zawsze udane; POST faktury dostaje zadaną odpowiedź.
@@ -444,22 +413,19 @@ class _Wysylka:
             return self.odpowiedz_na_fakture
         raise AssertionError(f"Nieoczekiwane zapytanie: {request.method} {sciezka}")
 
-
 def test_post_faktury_z_429_nie_jest_ponawiany_i_konczy_sie_wyjatkiem_wysylki(
     sesja, zegar_i_sen, conn
 ):
     atrapa = _Wysylka(_429("30"))
     with _klient(atrapa) as http:
-        with pytest.raises(ksef_wyslij.KSeFWyslijError, match=r"Wysyłka faktury odrzucona \(429\)"):
+        with pytest.raises(ksef_wyslij.KsefError, match=r"Wysyłka faktury odrzucona \(429\)"):
             ksef_wyslij.wyslij_fakture(_BASE, sesja, b"<Faktura/>", client=http, conn=conn)
 
     assert atrapa.posty_faktury == 1
     assert zegar_i_sen == []
     assert _wpisy_ponowien(conn) == []
 
-
 # --- rozstrzyganie -----------------------------------------------------------
-
 
 def test_zapytanie_o_nasze_faktury_czeka_na_429_przed_odpowiedzia(sesja, zegar_i_sen, conn):
     atrapa = _Atrapa(

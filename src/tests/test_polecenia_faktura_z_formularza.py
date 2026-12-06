@@ -27,9 +27,10 @@ import httpx
 import pytest
 
 from eliczydlo.core import db
+from eliczydlo.bledy import PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
-from eliczydlo.core.stop_9a import RyzykoUtratyLiniowegoError
+
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.faktury.model import podsumuj_pozycje
 from eliczydlo.klienci import formularze_faktury, polecenia
@@ -53,7 +54,6 @@ POLA = {
 POZYCJE = [
     {"nazwa": "Usługa testowa", "ilosc": "2", "jm": "szt", "cena_netto": "500,00", "stawka_vat": "zw", "zalacznik_15": False}
 ]
-
 
 def _klient_bez_sesji_ksef() -> httpx.Client:
     """Mock odpowiadający WYŁĄCZNIE na białą listę VAT; każde inne żądanie
@@ -80,7 +80,6 @@ def _klient_bez_sesji_ksef() -> httpx.Client:
 
     return httpx.Client(transport=httpx.MockTransport(handler))
 
-
 @pytest.fixture
 def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
@@ -92,7 +91,6 @@ def conn(tmp_path):
     wstaw_rachunek_wlasny_domyslny(polaczenie)
     yield polaczenie
     polaczenie.close()
-
 
 @pytest.fixture
 def cfg(tmp_path) -> Konfiguracja:
@@ -113,10 +111,8 @@ def cfg(tmp_path) -> Konfiguracja:
         },
     )
 
-
 def _liczba(conn: sqlite3.Connection, sql: str, *parametry: object) -> int:
     return int(conn.execute(sql, parametry).fetchone()[0])
-
 
 def _wystaw(cfg, conn, kontekst: Kontekst, **zmiany):
     parametry = {
@@ -132,7 +128,6 @@ def _wystaw(cfg, conn, kontekst: Kontekst, **zmiany):
         return polecenia.wystaw_fakture_z_formularza(
             cfg, conn, kontekst=kontekst, http=klient, **parametry
         )
-
 
 def test_wystawienie_z_napisow_zostawia_wiersz_xml_zgodny_z_xsd_dziennik_i_wpis_kpir(cfg, conn):
     wynik = _wystaw(cfg, conn, kontekst_testowy("faktura z formularza"), termin=date(2026, 9, 8))
@@ -157,7 +152,6 @@ def test_wystawienie_z_napisow_zostawia_wiersz_xml_zgodny_z_xsd_dziennik_i_wpis_
     ) == 2
     assert _liczba(conn, "SELECT count(*) FROM kpir_wpis WHERE id = ?", wynik.kpir_wpis_id) == 1
 
-
 def test_tp_i_gtu_z_kolejki_trafiaja_do_rejestru_vat(cfg, conn):
     wynik = _wystaw(cfg, conn, kontekst_testowy(), gtu="12", tp=True)
 
@@ -167,7 +161,6 @@ def test_tp_i_gtu_z_kolejki_trafiaja_do_rejestru_vat(cfg, conn):
     ).fetchone()
     assert tuple(wiersz) == (1, 1, 0)
 
-
 def test_nieznany_kod_gtu_to_odmowa_zanim_numer_zostanie_zarezerwowany(cfg, conn):
     """Rejestr VAT zasila się dopiero po wysyłce do KSeF — zły kod GTU
     musi odmówić PRZED rezerwacją numeru, nie po przyjęciu faktury."""
@@ -175,19 +168,16 @@ def test_nieznany_kod_gtu_to_odmowa_zanim_numer_zostanie_zarezerwowany(cfg, conn
         _wystaw(cfg, conn, kontekst_testowy(), gtu="12,14")
     assert _liczba(conn, "SELECT count(*) FROM faktura_sprzedazy") == 0
 
-
 def test_brakujace_pole_naglowka_to_odmowa_a_numer_nie_jest_rezerwowany(cfg, conn):
     pola = {k: v for k, v in POLA.items() if k != "miejsce_wystawienia"}
     with pytest.raises(formularze_faktury.BladFormularzaFakturyError, match="miejsce_wystawienia"):
         _wystaw(cfg, conn, kontekst_testowy(), pola=pola)
     assert _liczba(conn, "SELECT count(*) FROM faktura_sprzedazy") == 0
 
-
 def test_nieznane_pole_naglowka_to_odmowa_a_numer_nie_jest_rezerwowany(cfg, conn):
     with pytest.raises(formularze_faktury.BladFormularzaFakturyError, match="nieznane"):
         _wystaw(cfg, conn, kontekst_testowy(), pola={**POLA, "sprzedawca_nip": "0000000000"})
     assert _liczba(conn, "SELECT count(*) FROM faktura_sprzedazy") == 0
-
 
 def test_pusty_wiersz_formularza_jest_pomijany_a_wiersz_z_cena_bez_nazwy_to_odmowa(cfg, conn):
     pusty = {"nazwa": "", "ilosc": "1", "jm": "szt", "cena_netto": "", "stawka_vat": "zw"}
@@ -198,15 +188,13 @@ def test_pusty_wiersz_formularza_jest_pomijany_a_wiersz_z_cena_bez_nazwy_to_odmo
     with pytest.raises(formularze_faktury.BladFormularzaFakturyError, match="nazwa"):
         _wystaw(cfg, conn, kontekst_testowy(), pozycje=[*POZYCJE, z_cena])
 
-
 def test_stop_9a_przez_adapter_formularza_blokuje_przed_rezerwacja_numeru(cfg, conn):
     cfg.dane_surowe["podatki"]["nip_pracodawcow"] = [NIP_NABYWCY]
-    with pytest.raises(RyzykoUtratyLiniowegoError):
+    with pytest.raises(PodatkiError):
         _wystaw(cfg, conn, kontekst_testowy())
     assert _liczba(conn, "SELECT count(*) FROM faktura_sprzedazy") == 0
     wynik = _wystaw(cfg, conn, kontekst_testowy(), potwierdzono_9a=True)
     assert wynik.wystawienie.status == "offline"
-
 
 def test_podsumowanie_to_sumy_z_modelu_a_9a_to_ten_sam_predykat(cfg, conn):
     podsumowanie = polecenia.podsumuj_fakture_z_formularza(
@@ -229,7 +217,6 @@ def test_podsumowanie_to_sumy_z_modelu_a_9a_to_ten_sam_predykat(cfg, conn):
         cfg, conn, kontekst=kontekst_testowy(), nabywca_nip=NIP_NABYWCY, pola=POLA, pozycje=POZYCJE
     )
     assert z_ostrzezeniem.ostrzezenie_9a and "9a" in z_ostrzezeniem.ostrzezenie_9a
-
 
 def test_podsumowanie_odmawia_zlego_formularza_zanim_cokolwiek_pojdzie_do_kolejki(cfg, conn):
     with pytest.raises(formularze_faktury.BladFormularzaFakturyError, match="ilość"):

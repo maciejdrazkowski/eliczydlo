@@ -56,16 +56,13 @@ base_url = "https://mock-ksef-test/api/v2"
 base_url = "https://mock-ksef-prod/api/v2"
 """
 
-
 @pytest.fixture
 def cfg(tmp_path):
     (tmp_path / "config.toml").write_text(CONFIG_TOML, encoding="utf-8")
     return config.wczytaj(tmp_path)
 
-
 def _przyszlosc(minuty: int) -> str:
     return (datetime.now(timezone.utc) + timedelta(minutes=minuty)).isoformat()
-
 
 def _wygeneruj_p12(haslo: bytes | None) -> bytes:
     """Duplikat `test_core_sekrety.py::_wygeneruj_p12` — ten plik testuje
@@ -92,7 +89,6 @@ def _wygeneruj_p12(haslo: bytes | None) -> bytes:
             serialization.BestAvailableEncryption(haslo) if haslo else serialization.NoEncryption()
         ),
     )
-
 
 @pytest.fixture
 def cfg_z_jawnym_haslem_p12(tmp_path):
@@ -153,7 +149,6 @@ base_url = "https://mock-ksef-prod/api/v2"
     (tmp_path / "config.toml").write_text(toml, encoding="utf-8")
     return config.wczytaj(tmp_path)
 
-
 def _mock_transport_auth_ok(rejestr_wywolan: list[str]) -> httpx.MockTransport:
     def handler(request: httpx.Request) -> httpx.Response:
         rejestr_wywolan.append(f"{request.method} {request.url.path}")
@@ -181,7 +176,6 @@ def _mock_transport_auth_ok(rejestr_wywolan: list[str]) -> httpx.MockTransport:
 
     return httpx.MockTransport(handler)
 
-
 def test_uwierzytelnij_zwraca_sesje(cfg):
     wywolania: list[str] = []
     client = httpx.Client(transport=_mock_transport_auth_ok(wywolania))
@@ -199,7 +193,6 @@ def test_uwierzytelnij_zwraca_sesje(cfg):
     # Self-signed fallback (bez pliku .p12) nie dotyka sekretów w ogóle
     # — nic do zgłoszenia (kontrolna do testu niżej).
     assert sesja.ostrzezenia_bezpieczenstwa == ()
-
 
 def test_uwierzytelnij_z_jawnym_haslem_p12_niesie_ostrzezenie_w_sesji(
     cfg_z_jawnym_haslem_p12, capsys
@@ -224,7 +217,6 @@ def test_uwierzytelnij_z_jawnym_haslem_p12_niesie_ostrzezenie_w_sesji(
     assert "tajne-haslo" not in ostrzezenie
     assert capsys.readouterr().out == ""
 
-
 def test_uwierzytelnij_xades_signature_odrzucone_rzuca(cfg):
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith("/auth/challenge"):
@@ -234,9 +226,8 @@ def test_uwierzytelnij_xades_signature_odrzucone_rzuca(cfg):
         raise AssertionError(request.url)
 
     client = httpx.Client(transport=httpx.MockTransport(handler))
-    with pytest.raises(auth.KSeFAuthError, match="xades-signature"):
+    with pytest.raises(auth.KsefError, match="xades-signature"):
         auth.uwierzytelnij(cfg, srodowisko="test", client=client)
-
 
 def test_uwierzytelnij_status_niepowodzenia_rzuca(cfg):
     def handler(request: httpx.Request) -> httpx.Response:
@@ -253,17 +244,15 @@ def test_uwierzytelnij_status_niepowodzenia_rzuca(cfg):
         raise AssertionError(request.url)
 
     client = httpx.Client(transport=httpx.MockTransport(handler))
-    with pytest.raises(auth.KSeFAuthError, match="nieudane"):
+    with pytest.raises(auth.KsefError, match="nieudane"):
         auth.uwierzytelnij(cfg, srodowisko="test", client=client)
-
 
 def test_prod_bez_certyfikatu_rzuca_bez_fallbacku(cfg):
     """Zasada: self-signed fallback działa wyłącznie
     na teście, produkcja bez prawdziwego certyfikatu ma się zatrzymać."""
     client = httpx.Client(transport=httpx.MockTransport(lambda r: (_ for _ in ()).throw(AssertionError("nie powinno być żadnego wywołania sieciowego"))))
-    with pytest.raises(auth.KSeFAuthError, match="prod"):
+    with pytest.raises(auth.KsefError, match="prod"):
         auth.uwierzytelnij(cfg, srodowisko="prod", client=client)
-
 
 def test_odswiez_zwraca_nowy_access_token_stary_refresh(cfg):
     stara_sesja = auth.SesjaKSeF(
@@ -281,7 +270,6 @@ def test_odswiez_zwraca_nowy_access_token_stary_refresh(cfg):
     assert nowa_sesja.access_token.token == "nowy-access"
     assert nowa_sesja.refresh_token.token == "refresh-tok"
 
-
 def test_zapewnij_swiezy_token_nie_odswieza_gdy_wazny(cfg):
     sesja = auth.SesjaKSeF(
         access_token=auth.TokenSesyjny("access", datetime.now(timezone.utc) + timedelta(minutes=30)),
@@ -292,7 +280,6 @@ def test_zapewnij_swiezy_token_nie_odswieza_gdy_wazny(cfg):
     )
     wynik = auth.zapewnij_swiezy_token(cfg, sesja, srodowisko="test", client=client)
     assert wynik is sesja
-
 
 def test_zapewnij_swiezy_token_odswieza_gdy_wygasa(cfg):
     sesja = auth.SesjaKSeF(
@@ -307,7 +294,6 @@ def test_zapewnij_swiezy_token_odswieza_gdy_wygasa(cfg):
     wynik = auth.zapewnij_swiezy_token(cfg, sesja, srodowisko="test", client=client)
     assert wynik.access_token.token == "swiezy"
 
-
 def test_algorytm_podpisu_idzie_za_typem_klucza():
     """Certyfikat uwierzytelniający wydany przez CCK KSeF ma klucz EC
     P-256, a nie RSA (sprawdzone na certyfikacie wydanym na
@@ -320,13 +306,11 @@ def test_algorytm_podpisu_idzie_za_typem_klucza():
     klucz_rsa = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     assert auth._algorytm_podpisu(klucz_rsa) == "rsa-sha256"
 
-
 def test_algorytm_podpisu_odmawia_nieznanego_typu():
     """Klucz spoza `sekrety.KluczPodpisu` to błąd programisty, nie stan
     wejścia — ma polecieć TypeError, a nie cichy podpis byle czym."""
     with pytest.raises(TypeError, match="nie ma przypisanego algorytmu"):
         auth._algorytm_podpisu(object())  # type: ignore[arg-type]
-
 
 def test_podpis_xades_prawdziwym_kluczem_ec_niesie_ecdsa():
     """Dowód od strony wyniku, nie deklaracji: podpisany XML ma w środku

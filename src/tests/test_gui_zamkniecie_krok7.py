@@ -52,7 +52,6 @@ OKRES_BEZ_STAWEK = f"{ROK_BEZ_STAWEK}-08"
 _POL_PODSUMOWANIE = modul_ekranu._POL_PODSUMOWANIE
 _POL_ZAMKNIJ = modul_ekranu._POL_ZAMKNIJ
 
-
 def _cfg(tmp_path) -> Konfiguracja:
     return Konfiguracja(
         katalog_glowny=tmp_path,
@@ -72,7 +71,6 @@ def _cfg(tmp_path) -> Konfiguracja:
             "jpk": {},
         },
     )
-
 
 def _wpis_kosztowy(conn: sqlite3.Connection, *, rok: int, miesiac: str) -> None:
     nastepny_lp = conn.execute(
@@ -96,7 +94,6 @@ def _wpis_kosztowy(conn: sqlite3.Connection, *, rok: int, miesiac: str) -> None:
     )
     conn.commit()
 
-
 def _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj=None):
     cfg = _cfg(tmp_path)
     sciezka_bazy = tmp_path / "test.db"
@@ -115,14 +112,12 @@ def _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj=None):
         watek.start()
     return cfg, watek, sciezka_bazy
 
-
 @pytest.fixture
 def watek_gotowy(qtbot, tmp_path, pomost_zadan):
     cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
     yield cfg, watek, sciezka_bazy
     watek.zatrzymaj()
     watek.wait()
-
 
 def _zamkniecia_w_bazie(sciezka_bazy) -> list[str]:
     """Odczyt „w locie" — świeże połączenie po zdarzeniu, żeby zobaczyć
@@ -137,7 +132,6 @@ def _zamkniecia_w_bazie(sciezka_bazy) -> list[str]:
         ]
     finally:
         conn.close()
-
 
 def _podsumowanie_sztuczne(
     *, mozna_zamknac: bool, powod_odmowy: str = "", zamkniety: bool = False
@@ -173,9 +167,7 @@ def _podsumowanie_sztuczne(
         ostrzezenie_regul="",
     )
 
-
 # --- bramka przycisku ---------------------------------------------------
-
 
 @pytest.mark.parametrize(
     ("mozna", "powod"),
@@ -224,7 +216,6 @@ def test_bramka_przycisku_rowna_sie_dokladnie_mozna_zamknac(
         assert ekran._przycisk_zamknij.toolTip() == powod
         assert "nie można zamknąć" in ekran._karta_werdyktu.text().lower()
 
-
 def test_lista_kontrolna_ma_siedem_wierszy_z_uslugi(qtbot, watek_gotowy, pomost_zadan):
     """Siedem pozycji listy kontrolnej to te same siedem kroków, które
     liczy `stan_miesiaca` — ekran ich nie wymyśla i nie dopisuje."""
@@ -242,7 +233,6 @@ def test_lista_kontrolna_ma_siedem_wierszy_z_uslugi(qtbot, watek_gotowy, pomost_
     assert ekran._tabela_kwot.rowCount() == 4
     assert ekran._tabela_kwot.item(3, 0).text() == "Razem"
     assert "nie jest jeszcze zamknięty" in ekran._suma_kontrolna.text()
-
 
 def test_stan_9_pokazuje_myslniki_i_nie_wylacza_przycisku(
     qtbot, watek_gotowy, pomost_zadan
@@ -269,14 +259,12 @@ def test_stan_9_pokazuje_myslniki_i_nie_wylacza_przycisku(
     assert [ekran._tabela_kwot.item(w, 1).text() for w in range(3)] == ["—", "—", "—"]
     assert ekran._przycisk_zamknij.isEnabled()
 
-
 # --- stan 8: miesiąc już zamknięty --------------------------------------
-
 
 def test_miesiac_juz_zamkniety_daje_powod_a_nie_wyjatek(
     qtbot, tmp_path, pomost_zadan, zapadka_okien_bledu
 ):
-    """Stan 8 ekranu: *„`MiesiacJuzZamknietyError` nie może dojść do
+    """Stan 8 ekranu: *„odmowa `kpir.miesiac_juz_zamkniety` nie może dojść do
     użytkownika jako wyjątek — ekran ma to wiedzieć wcześniej"*.
 
     MUTACJA-DOWOD: usunięcie gałęzi `if podsumowanie.zamkniety` z
@@ -284,7 +272,7 @@ def test_miesiac_juz_zamkniety_daje_powod_a_nie_wyjatek(
     — asercja na dosłowne „Miesiąc jest już zamknięty." czerwienieje.
     Ostrzejsza mutacja, którą ten test też łapie: włączenie przycisku dla
     miesiąca zamkniętego (`mozna = ... or podsumowanie.zamkniety`) —
-    wtedy kliknięcie kończy się `MiesiacJuzZamknietyError` w oknie błędu,
+    wtedy kliknięcie kończy się odmową `kpir.miesiac_juz_zamkniety` w oknie błędu,
     a `zapadka_okien_bledu` zostaje pusta tylko dopóki przycisk jest
     wyłączony."""
     cfg, watek, sciezka_bazy = _uruchom_watek(
@@ -318,9 +306,7 @@ def test_miesiac_juz_zamkniety_daje_powod_a_nie_wyjatek(
         watek.zatrzymaj()
         watek.wait()
 
-
 # --- stan 5: błąd odczytu ----------------------------------------------
-
 
 def test_blad_odczytu_po_udanym_pokazie_nie_zostawia_listy_sprzed_bledu(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
@@ -368,9 +354,7 @@ def test_blad_odczytu_po_udanym_pokazie_nie_zostawia_listy_sprzed_bledu(
     assert not ekran._przycisk_zamknij.isEnabled()
     assert ekran._powod_przycisku.text() == modul_ekranu._POWOD_BLAD_ODCZYTU
 
-
 # --- mutacja i samoodświeżenie -----------------------------------------
-
 
 def test_zamkniecie_z_ekranu_mutuje_i_odswieza(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch
@@ -445,7 +429,6 @@ def test_zamkniecie_z_ekranu_mutuje_i_odswieza(
     assert ekran._podsumowanie.zamkniety is True
     assert ekran._podsumowanie.zamknieto_ts != ""
 
-
 def test_anulowanie_dialogu_nie_mutuje(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch
 ):
@@ -484,9 +467,7 @@ def test_anulowanie_dialogu_nie_mutuje(
     assert ekran._przycisk_zamknij.isEnabled()
     assert ekran._przycisk_pokaz.isEnabled()
 
-
 # --- higiena ekranu -----------------------------------------------------
-
 
 def test_podmiot_zmieniony_czysci_widok(qtbot, watek_gotowy, pomost_zadan):
     """Podsumowanie jednego podmiotu pokazane po przełączeniu na drugi
@@ -510,7 +491,6 @@ def test_podmiot_zmieniony_czysci_widok(qtbot, watek_gotowy, pomost_zadan):
     assert ekran._karta_werdyktu.text() == ""
     assert ekran._suma_kontrolna.text() == ""
     assert not ekran._przycisk_zamknij.isEnabled()
-
 
 def test_podmiot_zmieniony_w_trakcie_ladowania_zdejmuje_zaslone(qtbot, watek_gotowy, pomost_zadan):
     """Naprawa: zmiana podmiotu W TRAKCIE odczytu (zasłona już
@@ -545,7 +525,6 @@ def test_podmiot_zmieniony_w_trakcie_ladowania_zdejmuje_zaslone(qtbot, watek_got
 
     assert ekran._zajetosc.isHidden()
 
-
 def test_brak_okresu_pokazuje_ostrzezenie_nie_wysyla_zlecenia(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch
 ):
@@ -567,7 +546,6 @@ def test_brak_okresu_pokazuje_ostrzezenie_nie_wysyla_zlecenia(
     assert len(wolania) == 1
     assert len(pomost_zadan.wyniki) == zlecen_przed
 
-
 # ---------------------------------------------------------------------
 # Krok 7 SPÓŁKI — druga czynność pod tym samym przyciskiem
 #
@@ -575,7 +553,6 @@ def test_brak_okresu_pokazuje_ostrzezenie_nie_wysyla_zlecenia(
 
 _OKRES_SPOLKI = "2026-02"
 _DZIEN_DEKRETU_SPOLKI = date(2026, 2, 10)
-
 
 @pytest.fixture
 def spolka_gotowa(qtbot, tmp_path, pomost_zadan):
@@ -646,7 +623,6 @@ def spolka_gotowa(qtbot, tmp_path, pomost_zadan):
     watek.zatrzymaj()
     watek.wait()
 
-
 def _wpisy_domkniecia(sciezka_bazy) -> list[str]:
     """Dowód z BAZY, nie z komunikatu na ekranie (reguła twarda 3):
     wiersze `dziennik_zdarzen` o operacji `rozliczenie_miesiac_domkniety`."""
@@ -661,7 +637,6 @@ def _wpisy_domkniecia(sciezka_bazy) -> list[str]:
         ]
     finally:
         conn.close()
-
 
 def test_krok7_spolki_domyka_miesiac_zamiast_pieczetowac_kpir(
     qtbot, spolka_gotowa, pomost_zadan, monkeypatch

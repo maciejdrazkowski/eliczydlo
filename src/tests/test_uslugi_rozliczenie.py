@@ -31,7 +31,6 @@ OKRES = "2026-08"
 #: należeć do tego miesiąca", a nie szczegół implementacji.
 _nalezy_do_okresu_publiczne = rozliczenie._nalezy_do_okresu
 
-
 @pytest.fixture
 def conn(tmp_path: Path):
     polaczenie = db.polacz(tmp_path / "test.db")
@@ -39,7 +38,6 @@ def conn(tmp_path: Path):
     oznacz_podmiot(polaczenie)
     yield polaczenie
     polaczenie.close()
-
 
 def _cfg(data_rozpoczecia: date = date(2026, 1, 1)) -> Konfiguracja:
     return Konfiguracja(
@@ -55,10 +53,8 @@ def _cfg(data_rozpoczecia: date = date(2026, 1, 1)) -> Konfiguracja:
         },
     )
 
-
 def _krok(stan: rozliczenie.StanRozliczenia, numer: int) -> rozliczenie.StanKroku:
     return stan.kroki[numer - 1]
-
 
 def _dodaj_pozycje_wyciagu(conn: sqlite3.Connection, *, data: str, opis: str) -> None:
     """Pozycja wyciągu bez powiązania z fakturą — obie FK `NULL`."""
@@ -72,7 +68,6 @@ def _dodaj_pozycje_wyciagu(conn: sqlite3.Connection, *, data: str, opis: str) ->
         (data, opis, f"hash-{data}-{opis}"),
     )
     conn.commit()
-
 
 def _dodaj_fakture_sprzedazy(
     conn: sqlite3.Connection, *, numer: str, data_wystawienia: str, status: str = "wyslana"
@@ -88,7 +83,6 @@ def _dodaj_fakture_sprzedazy(
     )
     conn.commit()
     return int(kursor.lastrowid or 0)
-
 
 def _dodaj_fakture_zakupu(
     conn: sqlite3.Connection,
@@ -124,7 +118,6 @@ def _dodaj_fakture_zakupu(
     )
     conn.commit()
 
-
 def _dwa_zaksiegowane_dokumenty(
     conn: sqlite3.Connection, *, data: str | None
 ) -> tuple[int, int]:
@@ -150,7 +143,6 @@ def _dwa_zaksiegowane_dokumenty(
     conn.commit()
     return identyfikatory[0], identyfikatory[1]
 
-
 def _otwarta_proba_ksef(conn: sqlite3.Connection, faktura_id: int) -> None:
     """Próba wysyłki bez `zakonczono_ts` — program nie wie, czy faktura
     doszła do KSeF."""
@@ -160,11 +152,9 @@ def _otwarta_proba_ksef(conn: sqlite3.Connection, faktura_id: int) -> None:
     )
     conn.commit()
 
-
 # --------------------------------------------------------------------
 # Kształt stanu
 # --------------------------------------------------------------------
-
 
 def test_pusty_miesiac_ma_siedem_krokow_i_wolno_go_zamknac(conn):
     stan = rozliczenie.stan_miesiaca(_cfg(), conn, OKRES)
@@ -176,7 +166,6 @@ def test_pusty_miesiac_ma_siedem_krokow_i_wolno_go_zamknac(conn):
     assert stan.powod_odmowy_zamkniecia == ""
     assert stan.zamkniety is False
     assert stan.poza_zakresem_ksiegi is False
-
 
 def test_sprawdzenie_duplikatow_okresu_juz_istnieje(conn):
     """Wcześniej krok 3 meldował „Nieznane", bo sprawdzenia duplikatów
@@ -193,7 +182,6 @@ def test_sprawdzenie_duplikatow_okresu_juz_istnieje(conn):
     assert stan.niedostepne_sprawdzenia == ()
     assert _krok(stan, 3).status == "Zakończone"
     assert stan.mozna_zamknac is True
-
 
 def test_duplikat_dokumentow_okresu_blokuje_zamkniecie_obchodzalnie(conn):
     """Dwa zaksięgowane dowody o jednym numerze od jednego kontrahenta to
@@ -216,7 +204,6 @@ def test_duplikat_dokumentow_okresu_blokuje_zamkniecie_obchodzalnie(conn):
 
     rozliczenie.waliduj_gotowosc_wysylki(_cfg(), conn, OKRES)  # cicho
 
-
 def test_powiazane_wersje_nie_sa_duplikatem_okresu(conn):
     """Korekta o tym samym numerze to jeden łańcuch, nie dwa dowody tego
     samego zdarzenia. Bez tego wykluczenia KAŻDA korekta blokowałaby
@@ -232,7 +219,6 @@ def test_powiazane_wersje_nie_sa_duplikatem_okresu(conn):
 
     assert rozliczenie.stan_miesiaca(_cfg(), conn, OKRES).problemy == ()
 
-
 def test_braki_konfiguracji_to_nie_problemy_procesu(conn):
     """`DanePulpitu.blokady` brzmi jak blokady procesu i nie jest nimi —
     pułapka nazewnicza. Nieuzupełnione pola
@@ -244,14 +230,12 @@ def test_braki_konfiguracji_to_nie_problemy_procesu(conn):
     assert stan.problemy == ()
     assert stan.mozna_zamknac is True
 
-
 def test_miesiac_przed_rozpoczeciem_dzialalnosci(conn):
     stan = rozliczenie.stan_miesiaca(_cfg(date(2026, 7, 14)), conn, "2026-05")
 
     assert stan.poza_zakresem_ksiegi is True
     assert stan.mozna_zamknac is False
     assert "poza zakresem" in stan.powod_odmowy_zamkniecia
-
 
 def test_miesiac_juz_zamkniety(conn):
     kpir_zamkniecie.zamknij_miesiac(conn, OKRES)
@@ -263,20 +247,17 @@ def test_miesiac_juz_zamkniety(conn):
     assert stan.mozna_zamknac is False
     assert "już zamknięty" in stan.powod_odmowy_zamkniecia
 
-
 def test_walidator_nie_dubluje_wyjatku_o_miesiacu_juz_zamknietym(conn):
-    """`MiesiacJuzZamknietyError` ma swoje miejsce w `kpir.zamkniecie`.
+    """Odmowa zamkniętego miesiąca (`kpir.miesiac_juz_zamkniety`) ma swoje miejsce w `kpir.zamkniecie`.
     Drugi wyjątek o tym samym stanie dałby dwa różne komunikaty na jedną
     sytuację, zależnie od tego, która warstwa zdążyła pierwsza."""
     kpir_zamkniecie.zamknij_miesiac(conn, OKRES)
 
     rozliczenie.waliduj_gotowosc_miesiaca(_cfg(), conn, OKRES)  # cicho
 
-
 # --------------------------------------------------------------------
 # Krok 1 — dokumenty
 # --------------------------------------------------------------------
-
 
 def test_dokument_bez_ksiegowania_blokuje_zamkniecie_i_wysylke(conn, tmp_path):
     plik = tmp_path / "fz.xml"
@@ -299,14 +280,13 @@ def test_dokument_bez_ksiegowania_blokuje_zamkniecie_i_wysylke(conn, tmp_path):
     assert problem.blokuje_wysylke is True
     assert stan.mozna_zamknac is False
 
-    with pytest.raises(rozliczenie.MiesiacNiegotowyError) as blad:
+    with pytest.raises(rozliczenie.RozliczenieError) as blad:
         rozliczenie.waliduj_gotowosc_miesiaca(_cfg(), conn, OKRES)
     assert "FZ/2026/0872" in str(blad.value)
-    assert blad.value.okres == OKRES
+    assert f"Nie można zamknąć miesiąca {OKRES}" in str(blad.value)
 
-    with pytest.raises(rozliczenie.WysylkaZablokowanaError):
+    with pytest.raises(rozliczenie.RozliczenieError):
         rozliczenie.waliduj_gotowosc_wysylki(_cfg(), conn, OKRES)
-
 
 def test_dokument_z_innego_miesiaca_nie_wchodzi_do_stanu(conn, tmp_path):
     plik = tmp_path / "fz-lipiec.xml"
@@ -325,7 +305,6 @@ def test_dokument_z_innego_miesiaca_nie_wchodzi_do_stanu(conn, tmp_path):
     assert _krok(stan, 1).problemy == ()
     assert rozliczenie.stan_miesiaca(_cfg(), conn, "2026-07").kroki[0].problemy != ()
 
-
 def test_faktura_zakupu_z_ksef_niezaksiegowana_blokuje(conn):
     _dodaj_fakture_zakupu(conn, numer="FZ/2026/0811", data_wystawienia="2026-08-03")
 
@@ -334,7 +313,6 @@ def test_faktura_zakupu_z_ksef_niezaksiegowana_blokuje(conn):
     (problem,) = _krok(stan, 1).problemy
     assert problem.numer_dokumentu == "FZ/2026/0811"
     assert problem.blokuje_zamkniecie is True
-
 
 def test_faktura_zakupu_niezaksiegowana_identyfikuje_fakture_w_opisie(conn):
     """Sam komunikat „niezaksięgowana" nie mówi, KTÓRĄ fakturę zaksięgować
@@ -375,7 +353,6 @@ def test_faktura_zakupu_niezaksiegowana_identyfikuje_fakture_w_opisie(conn):
     assert "--faktura-id" in problem.rozwiazanie
     assert problem.blokuje_zamkniecie is True
 
-
 def test_faktura_zakupu_niezaksiegowana_bez_sprzedawcy_pokazuje_brak(conn):
     """Faktura bez `sprzedawca_nip`/`sprzedawca_nazwa` w bazie (pola
     nullowalne, migracja 0002) nie ma dostać komunikatu z pustym miejscem
@@ -387,7 +364,6 @@ def test_faktura_zakupu_niezaksiegowana_bez_sprzedawcy_pokazuje_brak(conn):
     (problem,) = _krok(stan, 1).problemy
     assert "(brak)" in problem.opis
     assert "None" not in problem.opis
-
 
 def test_faktura_zakupu_w_kwarantannie_xsd_nie_blokuje(conn):
     """Faktura, która nie przeszła XSD, NIE weszła do księgi — księga
@@ -405,11 +381,9 @@ def test_faktura_zakupu_w_kwarantannie_xsd_nie_blokuje(conn):
     assert problem.blokuje_zamkniecie is False
     assert stan.mozna_zamknac is True
 
-
 # --------------------------------------------------------------------
 # Krok 2 — bank. Rozstrzygnięcie priorytet vs blokada.
 # --------------------------------------------------------------------
-
 
 def test_nieuzgodniony_bank_nie_blokuje_zamkniecia(conn):
     _dodaj_pozycje_wyciagu(conn, data="2026-08-11", opis="Przelew bez faktury")
@@ -430,7 +404,6 @@ def test_nieuzgodniony_bank_nie_blokuje_zamkniecia(conn):
     rozliczenie.waliduj_gotowosc_miesiaca(_cfg(), conn, OKRES)
     rozliczenie.waliduj_gotowosc_wysylki(_cfg(), conn, OKRES)
 
-
 def test_pozycja_wyciagu_z_innego_miesiaca_nie_wchodzi(conn):
     _dodaj_pozycje_wyciagu(conn, data="2026-07-11", opis="Lipcowy przelew")
 
@@ -438,11 +411,9 @@ def test_pozycja_wyciagu_z_innego_miesiaca_nie_wchodzi(conn):
 
     assert _krok(stan, 2).problemy == ()
 
-
 # --------------------------------------------------------------------
 # Krok 3 — kontrola
 # --------------------------------------------------------------------
-
 
 def test_faktura_sprzedazy_bez_wpisu_kpir_blokuje(conn):
     _dodaj_fakture_sprzedazy(conn, numer="FV/2026/7", data_wystawienia="2026-08-20")
@@ -456,7 +427,6 @@ def test_faktura_sprzedazy_bez_wpisu_kpir_blokuje(conn):
     assert problem.blokuje_zamkniecie is True
     assert problem.blokuje_wysylke is True
 
-
 def test_faktura_robocza_nie_jest_problemem(conn):
     """Szkic bez wysyłki to inny tryb awarii (`ksef proby`), nie brak w
     księdze — `uslugi.faktury.niezaksiegowane` celowo go pomija."""
@@ -468,11 +438,9 @@ def test_faktura_robocza_nie_jest_problemem(conn):
 
     assert _krok(stan, 3).problemy == ()
 
-
 # --------------------------------------------------------------------
 # Krok 5 — wysyłki
 # --------------------------------------------------------------------
-
 
 def test_otwarta_proba_ksef_blokuje_zamkniecie_ale_nie_wysylke(conn):
     """Nie wiadomo, czy faktura jest w KSeF — zapieczętowanie miesiąca
@@ -490,7 +458,6 @@ def test_otwarta_proba_ksef_blokuje_zamkniecie_ale_nie_wysylke(conn):
     assert problem.blokuje_zamkniecie is True
     assert problem.blokuje_wysylke is False
     assert problem.krok == 5
-
 
 def test_otwarta_proba_przy_fakturze_bez_daty_blokuje_kazdy_miesiac(conn):
     """Usterka znaleziona przy scalaniu z bramką
@@ -527,9 +494,8 @@ def test_otwarta_proba_przy_fakturze_bez_daty_blokuje_kazdy_miesiac(conn):
         assert "BEZ DATY WYSTAWIENIA" in problemy_ksef[0].opis
         assert problemy_ksef[0].blokuje_zamkniecie is True
 
-    with pytest.raises(rozliczenie.MiesiacNiegotowyError):
+    with pytest.raises(rozliczenie.RozliczenieError):
         rozliczenie.waliduj_gotowosc_miesiaca(_cfg(), conn, "2026-08")
-
 
 def test_dokument_bez_daty_blokuje_kazdy_miesiac(conn, tmp_path):
     """Ta sama zasada co wyżej dla `dokument.data_dokumentu` (też
@@ -550,7 +516,6 @@ def test_dokument_bez_daty_blokuje_kazdy_miesiac(conn, tmp_path):
         (problem,) = _krok(stan, 1).problemy
         assert "BEZ DATY" in problem.opis
         assert stan.mozna_zamknac is False
-
 
 def test_brak_daty_blokuje_twardo_a_duplikat_obchodzalnie(conn, tmp_path):
     """Rozróżnienie, na którym stoi cały moduł, po scaleniu bramek
@@ -584,7 +549,6 @@ def test_brak_daty_blokuje_twardo_a_duplikat_obchodzalnie(conn, tmp_path):
     assert problemy["duplikat_dokumentu"].blokuje_zamkniecie is True
     assert problemy["duplikat_dokumentu"].obchodzalna is True
 
-
 @pytest.mark.parametrize("rodzaj", ["wyciag_bankowy", "upo", "inny"])
 def test_dokument_rodzaju_bez_ksiegowania_nie_blokuje_zamkniecia(conn, tmp_path, rodzaj):
     """: `rodzaj` spoza `{'faktura_sprzedazy', 'faktura_zakupu'}` nie ma
@@ -613,7 +577,6 @@ def test_dokument_rodzaju_bez_ksiegowania_nie_blokuje_zamkniecia(conn, tmp_path,
     assert stan.problemy == ()
     assert stan.mozna_zamknac is True
 
-
 def test_problemy_ksiegi_blokuja_krok_wysylek(conn):
     _dodaj_fakture_zakupu(conn, numer="FZ/2026/0790", data_wystawienia="2026-08-02")
 
@@ -622,11 +585,9 @@ def test_problemy_ksiegi_blokuja_krok_wysylek(conn):
     assert _krok(stan, 5).status == "Zablokowane"
     assert "1 problem" in _krok(stan, 5).powod_blokady
 
-
 # --------------------------------------------------------------------
 # Kroki 4 i 6
 # --------------------------------------------------------------------
-
 
 def test_brak_stawek_na_rok_blokuje_wyliczenia_zamiast_pokazac_zero(conn):
     """Stan 9 ekranu Wyliczenia: karty pokazują „—", NIGDY 0,00 zł. Program
@@ -637,7 +598,6 @@ def test_brak_stawek_na_rok_blokuje_wyliczenia_zamiast_pokazac_zero(conn):
     assert _krok(stan, 4).status == "Zablokowane"
     assert "2099" in _krok(stan, 4).powod_blokady
 
-
 def test_platnosci_nigdy_nie_blokuja_zamkniecia(conn):
     """Decyzja kontraktu: wpłata podatku jest faktem gospodarczym,
     wolno jej dokonać przed złożeniem deklaracji. Brak wpłaty nie jest
@@ -647,7 +607,6 @@ def test_platnosci_nigdy_nie_blokuja_zamkniecia(conn):
     assert _krok(stan, 6).status == "Oczekuje"
     assert _krok(stan, 6).problemy == ()
     assert stan.mozna_zamknac is True
-
 
 def test_obie_wplaty_za_okres_koncza_krok_platnosci(conn):
     from eliczydlo.podatki import wplaty
@@ -666,11 +625,9 @@ def test_obie_wplaty_za_okres_koncza_krok_platnosci(conn):
 
     assert _krok(stan, 6).status == "Zakończone"
 
-
 # --------------------------------------------------------------------
 # Komunikaty
 # --------------------------------------------------------------------
-
 
 @pytest.mark.parametrize(
     ("ile", "oczekiwane"),

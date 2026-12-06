@@ -7,10 +7,10 @@ rejestrze VAT muszą powstać razem albo wcale (ten sam inwariant, którego
 bliźniaka po stronie sprzedaży pilnuje `test_awaria_ksiegowania_
 wycofuje_wszystko_ale_zostawia_slad` w `test_integracja_faktury_kpir.py`
 — stąd wzorzec awarii wstrzykniętej przez `monkeypatch`). Do tego testu
-`BladRejestruVATError` miał zero trafień w `src/tests/*.py`.
+odmowa `kpir.blad_rejestru_vat` miała zero trafień w `src/tests/*.py`.
 
-K-C — `zaksieguj_odpis_i_eksportuj`: blokady `MiesiacZamknietyError` i
-`RemanentWymaganyError` są dziś wymuszane WYŁĄCZNIE wewnątrz
+K-C — `zaksieguj_odpis_i_eksportuj`: blokady `kpir.miesiac_zamkniety` i
+`kpir.remanent_wymagany` są dziś wymuszane WYŁĄCZNIE wewnątrz
 `kpir.srodki_trwale.zaksieguj_odpis` (`test_kpir_zamkniecie.py` i
 `test_kpir_model.py` odpowiednio) — żaden test nie sprawdzał, że te same
 blokady działają na drodze przez warstwę usług (`uslugi.kpir.
@@ -31,7 +31,6 @@ from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from tests.conftest import oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 
-
 @pytest.fixture
 def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
@@ -40,7 +39,6 @@ def conn(tmp_path):
     wstaw_rachunek_wlasny_domyslny(polaczenie)
     yield polaczenie
     polaczenie.close()
-
 
 @pytest.fixture
 def cfg(tmp_path) -> Konfiguracja:
@@ -64,7 +62,6 @@ def cfg(tmp_path) -> Konfiguracja:
         },
     )
 
-
 def _wstaw_fakture_zakupu(conn, *, faktura_id: int = 1) -> None:
     conn.execute(
         """
@@ -80,9 +77,7 @@ def _wstaw_fakture_zakupu(conn, *, faktura_id: int = 1) -> None:
     )
     conn.commit()
 
-
 # --- K-A: koszt w KPIR i VAT naliczony razem albo wcale ---------------------
-
 
 def test_zaksieguj_zakup_i_eksportuj_wycofuje_koszt_i_rejestr_vat_razem_gdy_rejestr_vat_pada(
     cfg, conn, kontekst, monkeypatch
@@ -105,7 +100,7 @@ def test_zaksieguj_zakup_i_eksportuj_wycofuje_koszt_i_rejestr_vat_razem_gdy_reje
         lambda *a, **k: (_ for _ in ()).throw(ValueError("symulacja awarii rejestru VAT")),
     )
 
-    with pytest.raises(uslugi_kpir.BladRejestruVATError, match="symulacja awarii rejestru VAT"):
+    with pytest.raises(uslugi_kpir.NieprawidloweDaneError, match="symulacja awarii rejestru VAT"):
         uslugi_kpir.zaksieguj_zakup_i_eksportuj(
             cfg, conn, 1, miesiac="2026-08", kolumna_kosztu="15", kontekst=kontekst
         )
@@ -134,9 +129,7 @@ def test_zaksieguj_zakup_i_eksportuj_wycofuje_koszt_i_rejestr_vat_razem_gdy_reje
     ).fetchone()[0]
     assert status != "zaksiegowana"
 
-
 # --- K-C: blokady zaksieguj_odpis wymuszone także przez warstwę usług ----
-
 
 def _przyjmij_laptop(conn) -> int:
     return kpir_srodki_trwale.przyjmij_srodek_trwaly(
@@ -148,19 +141,18 @@ def _przyjmij_laptop(conn) -> int:
         stawka_amortyzacji_roczna=Decimal("0.20"),
     )
 
-
 def test_zaksieguj_odpis_i_eksportuj_odmawia_bez_remanentu_i_nie_zostawia_sladu(
     cfg, conn, kontekst
 ):
     """Bez remanentu początkowego roku `srodki_trwale.zaksieguj_odpis`
-    rzuca `RemanentWymaganyError` — ale dotąd sprawdzał to wyłącznie
+    rzuca `KpirError` (`kpir.remanent_wymagany`) — ale dotąd sprawdzał to wyłącznie
     `test_kpir_model.py`, wołając funkcję domenową wprost. Tu ta sama
     blokada, na drodze przez `uslugi.kpir.zaksieguj_odpis_i_eksportuj`,
     czyli tej, którą realnie woła GUI."""
     srodek_id = _przyjmij_laptop(conn)
     plik = cfg.katalog_glowny / "eksport" / "kpir-2026.csv"
 
-    with pytest.raises(kpir_model.RemanentWymaganyError):
+    with pytest.raises(kpir_model.KpirError):
         uslugi_kpir.zaksieguj_odpis_i_eksportuj(cfg, conn, srodek_id, "2026-08", kontekst=kontekst)
 
     assert (
@@ -179,12 +171,11 @@ def test_zaksieguj_odpis_i_eksportuj_odmawia_bez_remanentu_i_nie_zostawia_sladu(
     # czego odświeżać i nie powstał.
     assert not plik.exists()
 
-
 def test_zaksieguj_odpis_i_eksportuj_odmawia_gdy_miesiac_zamkniety_i_nie_odswieza_eksportu(
     cfg, conn, kontekst
 ):
     """Miesiąc zamknięty blokuje odpis tak samo jak każdy inny wpis KPIR
-    (`MiesiacZamknietyError`) — dotąd sprawdzone wyłącznie w
+    (`kpir.miesiac_zamkniety`) — dotąd sprawdzone wyłącznie w
     `test_kpir_zamkniecie.py` na funkcji domenowej. Tu ta sama blokada
     przez `uslugi.kpir.zaksieguj_odpis_i_eksportuj`: próba odpisu w
     zamkniętym miesiącu ani nie dopisuje wpisu, ani nie odświeża pliku
@@ -200,7 +191,7 @@ def test_zaksieguj_odpis_i_eksportuj_odmawia_gdy_miesiac_zamkniety_i_nie_odswiez
     plik = cfg.katalog_glowny / "eksport" / "kpir-2026.csv"
     tresc_przed = plik.read_bytes()
 
-    with pytest.raises(kpir_model.MiesiacZamknietyError):
+    with pytest.raises(kpir_model.KpirError):
         uslugi_kpir.zaksieguj_odpis_i_eksportuj(cfg, conn, srodek_id, "2026-08", kontekst=kontekst)
 
     assert (

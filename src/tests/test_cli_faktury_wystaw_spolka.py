@@ -41,7 +41,6 @@ _TERMIN = "2027-03-24"
 _NIP_NABYWCY = "1111111111"
 _IBAN_WLASNY = "PL61109010140000071219812874"
 
-
 @pytest.fixture
 def spolka(tmp_path: Path) -> Path:
     """Spółka założona procedurą startu, z okresem obrotowym i planem
@@ -62,17 +61,15 @@ def spolka(tmp_path: Path) -> Path:
     assert main(["--config", str(plik), "ksiegi", "konto", "zasiej",
                  "--od", _START.isoformat()]) == 0
     # Bez domyślnego rachunku własnego `faktury.wystaw` odmawia obu
-    # formom prawnym (`BrakDomyslnegoRachunkuError`) — warunek wstępny
+    # formom prawnym (`FakturyError`, brak domyślnego rachunku) — warunek wstępny
     # wystawienia, bez związku z torem księgowym.
     assert main(["--config", str(plik), "bank", "rachunek", "dodaj",
                  "--nazwa", "Testowa sp. z o.o.",
                  "--iban", _IBAN_WLASNY, "--domyslny"]) == 0
     return plik
 
-
 def _baza(plik: Path) -> sqlite3.Connection:
     return db.polacz(plik.parent / "dane" / "eliczydlo.db")
-
 
 def _ile(plik: Path, tabela: str) -> int:
     conn = _baza(plik)
@@ -80,7 +77,6 @@ def _ile(plik: Path, tabela: str) -> int:
         return int(conn.execute(f"SELECT COUNT(*) FROM {tabela}").fetchone()[0])
     finally:
         conn.close()
-
 
 def _wystaw(plik: Path, *dodatkowe: str) -> int:
     return main([
@@ -105,7 +101,6 @@ def _wystaw(plik: Path, *dodatkowe: str) -> int:
         *dodatkowe,
     ])
 
-
 def test_wplata_zaliczki_cit_przechodzi_i_zostawia_wiersz(spolka: Path, capsys) -> None:
     """Dowód 1: ewidencja wpłat jest JEDNA dla obu form prawnych
     (migracja 0037 dopuszcza `zaliczka_cit`), więc brama toru KPiR nie ma
@@ -127,7 +122,6 @@ def test_wplata_zaliczki_cit_przechodzi_i_zostawia_wiersz(spolka: Path, capsys) 
     finally:
         conn.close()
 
-
 def test_wystawienie_bez_terminu_odmawia_i_nie_zostawia_faktury(spolka: Path, capsys) -> None:
     """Dowód 2 (reguła twarda 5): brak terminu płatności to ZATRZYMANIE
     z komunikatem, nie podstawiony domyślnik — i odmowa pada, zanim
@@ -139,7 +133,6 @@ def test_wystawienie_bez_terminu_odmawia_i_nie_zostawia_faktury(spolka: Path, ca
     assert _ile(spolka, "faktura_sprzedazy") == 0
     assert _ile(spolka, "dekret") == 0
 
-
 def test_zly_zapis_terminu_konczy_sie_komunikatem_nie_sladem_stosu(spolka: Path, capsys) -> None:
     """Literówka w dacie to też odpowiedź dla właściciela, nie awaria
     programu — `date.fromisoformat` rzuca `ValueError`, który
@@ -149,7 +142,6 @@ def test_zly_zapis_terminu_konczy_sie_komunikatem_nie_sladem_stosu(spolka: Path,
     assert kod == 1
     assert "RRRR-MM-DD" in capsys.readouterr().out
     assert _ile(spolka, "faktura_sprzedazy") == 0
-
 
 def test_wystawienie_z_terminem_daje_dekret_a_kpir_zostaje_pusty(spolka: Path, capsys) -> None:
     """Dowód 3: ta sama komenda co dla jednoosobowej
@@ -167,11 +159,9 @@ def test_wystawienie_z_terminem_daje_dekret_a_kpir_zostaje_pusty(spolka: Path, c
     assert _ile(spolka, "dekret") >= 1
     assert _ile(spolka, "rejestr_vat_sprzedaz") == 1
 
-
 # ---------------------------------------------------------------------
 # Dwa braki toru ksiąg, których nie mierzyła
 # ---------------------------------------------------------------------
-
 
 def _slad_srodowiska(plik: Path) -> tuple[str | None, str | None] | None:
     """Wiersz `ksef_srodowisko_jednorazowe` z dziennika zdarzeń — ślad po
@@ -188,7 +178,6 @@ def _slad_srodowiska(plik: Path) -> tuple[str | None, str | None] | None:
     finally:
         conn.close()
     return None if wiersz is None else (wiersz[0], wiersz[1])
-
 
 def test_tor_ksiag_zapisuje_slad_jednorazowego_srodowiska(
     spolka: Path, capsys
@@ -223,7 +212,6 @@ def test_tor_ksiag_zapisuje_slad_jednorazowego_srodowiska(
     # przełączeniu, którego skutkiem nie była żadna faktura.
     assert _ile(spolka, "dekret") >= 1
 
-
 def test_tor_ksiag_bez_jawnego_srodowiska_nie_zostawia_sladu(
     spolka: Path, capsys
 ) -> None:
@@ -235,7 +223,6 @@ def test_tor_ksiag_bez_jawnego_srodowiska_nie_zostawia_sladu(
     capsys.readouterr()
 
     assert _slad_srodowiska(spolka) is None
-
 
 def test_tor_ksiag_odmawia_potwierdzeniu_9a(spolka: Path, capsys) -> None:
     """MUTACJA-DOWOD: `--potwierdz-9a` na

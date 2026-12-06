@@ -50,7 +50,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.ksef import auth, ponawianie
-from eliczydlo.bledy import nazwa_bledu
+from eliczydlo.bledy import KsefError, nazwa_bledu
 from eliczydlo.ksef.auth import SesjaKSeF
 
 _HTTP_TIMEOUT_S = 60.0
@@ -89,12 +89,6 @@ _OKNO_MARGINES = timedelta(hours=48)
 _KARENCJA = timedelta(minutes=30)
 
 Rozstrzygniecie = Literal["doszla", "nie_doszla", "nierozstrzygniete"]
-
-
-class RozstrzygnijError(RuntimeError):
-    """Nie ma czego rozstrzygać: wskazana próba nie istnieje, została już
-    zamknięta, albo ręczne rozstrzygnięcie przyszło bez wymaganego
-    potwierdzenia."""
 
 
 @dataclass(frozen=True)
@@ -138,7 +132,7 @@ class WynikRozstrzygniecia:
 
 def wczytaj_probe(conn: sqlite3.Connection, proba_id: int) -> sqlite3.Row:
     """Otwarta próba o tym id, razem z danymi faktury. Zamknięta albo
-    nieistniejąca próba to `RozstrzygnijError` — cicha zgoda byłaby tu
+    nieistniejąca próba to odmowa `KsefError` (`ksef.rozstrzygnij`) — cicha zgoda byłaby tu
     najgorszym wyjściem, bo wołający prosi o zamknięcie czegoś, czego nie
     ma."""
     conn.row_factory = sqlite3.Row
@@ -154,16 +148,14 @@ def wczytaj_probe(conn: sqlite3.Connection, proba_id: int) -> sqlite3.Row:
         (proba_id,),
     ).fetchone()
     if wiersz is None:
-        raise RozstrzygnijError(
+        raise KsefError(
             f"Nie ma próby wysyłki o id={proba_id}. Otwarte próby wypisuje "
-            "`python -m eliczydlo ksef proby`."
-        )
+            "`python -m eliczydlo ksef proby`.", kod="ksef.rozstrzygnij")
     if wiersz["zakonczono_ts"] is not None:
-        raise RozstrzygnijError(
+        raise KsefError(
             f"Próba id={proba_id} (faktura {wiersz['numer']}) jest już "
             f"rozstrzygnięta: {wiersz['wynik']} o {wiersz['zakonczono_ts']}. "
-            "Nie ma czego zamykać."
-        )
+            "Nie ma czego zamykać.", kod="ksef.rozstrzygnij")
     return wiersz
 
 
@@ -282,7 +274,7 @@ def _zamknij(
     if doszla and nr_ksef:
         nr_ksef_istniejacy = proba["nr_ksef_faktury"]
         if nr_ksef_istniejacy and nr_ksef_istniejacy != nr_ksef:
-            raise RozstrzygnijError(
+            raise KsefError(
                 f"Faktura {proba['numer']} ma już zapisany numer KSeF "
                 f"({nr_ksef_istniejacy}), a rozstrzygnięcie próby "
                 f"id={proba['id']} chce zapisać INNY numer ({nr_ksef}). Przy "
@@ -291,8 +283,7 @@ def _zamknij(
                 "ustaliła inny numer KSeF. Program ODMAWIA nadpisania: "
                 "sprawdź ręcznie w aplikacji KSeF, który numer jest "
                 "prawdziwy, zanim cokolwiek zapiszesz (otwarte próby: "
-                "`python -m eliczydlo ksef proby`)."
-            )
+                "`python -m eliczydlo ksef proby`).", kod="ksef.rozstrzygnij")
 
     operacja = (
         "faktura_proba_rozstrzygnieta_recznie"
@@ -549,26 +540,23 @@ def rozstrzygnij_recznie(
     bez niego funkcja odmawia, żeby ta ścieżka nie dała się wywołać
     „przy okazji"."""
     if not potwierdzono:
-        raise RozstrzygnijError(
+        raise KsefError(
             "Ręczne rozstrzygnięcie zmienia stan faktury na podstawie tego, co "
             "widziałeś w KSeF, a nie tego, co program sprawdził. Wymaga jawnego "
-            "potwierdzenia (`--potwierdzam`)."
-        )
+            "potwierdzenia (`--potwierdzam`).", kod="ksef.rozstrzygnij")
     if not uzasadnienie.strip():
-        raise RozstrzygnijError(
+        raise KsefError(
             "Ręczne rozstrzygnięcie wymaga uzasadnienia — co dokładnie "
             "sprawdziłeś i gdzie (`--uzasadnienie \"...\"`). To jedyny ślad, "
-            "na jakim ktoś kiedyś odtworzy tę decyzję."
-        )
+            "na jakim ktoś kiedyś odtworzy tę decyzję.", kod="ksef.rozstrzygnij")
 
     proba = wczytaj_probe(conn, proba_id)
 
     if doszla and not (nr_ksef or "").strip():
-        raise RozstrzygnijError(
+        raise KsefError(
             f"Uznanie faktury {proba['numer']} za wysłaną wymaga numeru KSeF "
             "(`--nr-ksef`) — bez niego program zapisałby status „przyjęta” bez "
-            "dowodu, a numer i tak jest potrzebny w kolumnie 3 KPIR."
-        )
+            "dowodu, a numer i tak jest potrzebny w kolumnie 3 KPIR.", kod="ksef.rozstrzygnij")
 
     return _zamknij(
         conn,

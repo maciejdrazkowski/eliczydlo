@@ -61,6 +61,8 @@ from pathlib import Path
 
 from lxml import etree
 
+from eliczydlo.bledy import FakturyError
+
 from eliczydlo.faktury.fa3 import _NS_MAIN, buduj_fa3
 from eliczydlo.faktury.model import (
     TYPY_KOREKTY,
@@ -83,14 +85,6 @@ _SCIEZKA_TERMINU = "f:Platnosc/f:TerminPlatnosci/f:Termin"
 #: `wytworzenie.strftime` w `faktury.fa3.buduj_fa3`, inaczej
 #: `sprawdz_odtworzenie` nigdy nie potwierdziłby żadnego XML.
 _FORMAT_DATY_WYTWORZENIA = "%Y-%m-%dT%H:%M:%SZ"
-
-
-class OdtworzenieNiepewneError(RuntimeError):
-    """Odtworzone `DaneFaktury` nie odbudowują oryginalnego XML bajt w
-    bajt — `sprawdz_odtworzenie` odmawia, zamiast zwrócić przybliżenie.
-    Komunikat niesie pierwszą różniącą się linię (po sformatowaniu obu
-    dokumentów do czytelnej postaci — sam `buduj_fa3` zwraca XML w jednej
-    linii, patrz komentarz w `faktury.fa3`)."""
 
 
 def _wymagany(element: etree._Element | None, opis: str) -> etree._Element:
@@ -348,8 +342,8 @@ def _pierwsza_roznica(oryginal: bytes, odtworzony: bytes) -> str:
 
 def sprawdz_odtworzenie(dane: DaneFaktury, xml_bytes: bytes) -> None:
     """Straż round-trip: serializuje `dane` z powrotem przez `buduj_fa3` i
-    porównuje BAJT W BAJT z `xml_bytes`. Rzuca `OdtworzenieNiepewneError`
-    przy jakiejkolwiek różnicy — wywołujący nie dostaje „prawie
+    porównuje BAJT W BAJT z `xml_bytes`. Rzuca `FakturyError` z kodem
+    `faktury.odtworzenie_niepewne` przy jakiejkolwiek różnicy — wywołujący nie dostaje „prawie
     identycznego" XML, tylko odmowę.
 
     `data_wytworzenia` do ponownej budowy jest odczytywana z
@@ -364,7 +358,6 @@ def sprawdz_odtworzenie(dane: DaneFaktury, xml_bytes: bytes) -> None:
     if odtworzony_xml == xml_bytes:
         return
 
-    raise OdtworzenieNiepewneError(
+    raise FakturyError(
         "Odtworzone DaneFaktury nie odbudowują oryginalnego XML bajt w bajt. "
-        f"{_pierwsza_roznica(xml_bytes, odtworzony_xml)}"
-    )
+        f"{_pierwsza_roznica(xml_bytes, odtworzony_xml)}", kod="faktury.odtworzenie_niepewne")

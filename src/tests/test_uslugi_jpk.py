@@ -27,7 +27,6 @@ _BASE_URL = "https://mock-bramka.test/api"
 _REF = "REF-JPK-0001"
 _UPO_BYTES = b"<UPO>tresc-testowa</UPO>"
 
-
 def _cfg(tmp_path: Path, *, forma_prawna: str | None = None) -> Konfiguracja:
     """`forma_prawna` domyślnie NIEOBECNA — i to jest treść, nie
     przeoczenie: ta kompozycja ma dalej działać na configu sprzed decyzji
@@ -53,7 +52,6 @@ def _cfg(tmp_path: Path, *, forma_prawna: str | None = None) -> Konfiguracja:
         },
     )
 
-
 def _zapisz_secrets_toml(tmp_path: Path) -> None:
     katalog = tmp_path / "sekrety"
     katalog.mkdir(parents=True, exist_ok=True)
@@ -62,7 +60,6 @@ def _zapisz_secrets_toml(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-
 @pytest.fixture
 def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
@@ -70,7 +67,6 @@ def conn(tmp_path):
     oznacz_podmiot(polaczenie)
     yield polaczenie
     polaczenie.close()
-
 
 def _wstaw_deklaracje(conn: sqlite3.Connection, tmp_path: Path, okres: str) -> Path:
     sciezka_xml = tmp_path / f"JPK_V7M_{okres}.xml"
@@ -84,7 +80,6 @@ def _wstaw_deklaracje(conn: sqlite3.Connection, tmp_path: Path, okres: str) -> P
     conn.commit()
     return sciezka_xml
 
-
 def _mock_handler_sukces(request: httpx.Request) -> httpx.Response:
     if request.url.path == "/api/deklaracje" and request.method == "POST":
         return httpx.Response(200, json={"referenceNumber": _REF})
@@ -94,18 +89,15 @@ def _mock_handler_sukces(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, content=_UPO_BYTES, headers={"X-UPO-Reference": "UPO-REF-1"})
     raise AssertionError(f"nieoczekiwane wywołanie: {request.method} {request.url}")
 
-
 def _mock_handler_odrzucenie(request: httpx.Request) -> httpx.Response:
     if request.url.path == "/api/deklaracje":
         return httpx.Response(400, text="błędna deklaracja")
     raise AssertionError(f"nieoczekiwane wywołanie: {request.method} {request.url}")
 
-
 def test_brak_wygenerowanego_jpk_rzuca_czytelny_wyjatek(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     with pytest.raises(uslugi_jpk.BrakWygenerowanegoJPKError, match="2026-08"):
         uslugi_jpk.wyslij_v7m_i_zapisz(cfg, conn, "2026-08", srodowisko="test", kontekst=kontekst)
-
 
 def test_wysylka_sukces_zapisuje_upo_i_wiersz_wysylki(tmp_path, conn, kontekst):
     _zapisz_secrets_toml(tmp_path)
@@ -131,7 +123,6 @@ def test_wysylka_sukces_zapisuje_upo_i_wiersz_wysylki(tmp_path, conn, kontekst):
     assert wiersz["numer_referencyjny"] == _REF
     assert wiersz["srodowisko"] == "test"
 
-
 def test_wysylka_odrzucona_zapisuje_wiersz_odrzucone_i_propaguje_wyjatek(tmp_path, conn, kontekst):
     _zapisz_secrets_toml(tmp_path)
     cfg = _cfg(tmp_path)
@@ -149,15 +140,12 @@ def test_wysylka_odrzucona_zapisuje_wiersz_odrzucone_i_propaguje_wyjatek(tmp_pat
     assert wiersz["status"] == "odrzucone"
     assert wiersz["komunikat_bledu"] is not None
 
-
 def _mock_handler_zerwane_polaczenie(request: httpx.Request) -> httpx.Response:
     raise httpx.ConnectTimeout("połączenie zerwane w trakcie żądania", request=request)
-
 
 def _proby(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     conn.row_factory = sqlite3.Row
     return conn.execute("SELECT * FROM proba_wysylki_jpk ORDER BY id").fetchall()
-
 
 def test_udana_wysylka_zamyka_probe(tmp_path, conn, kontekst):
     _zapisz_secrets_toml(tmp_path)
@@ -173,7 +161,6 @@ def test_udana_wysylka_zamyka_probe(tmp_path, conn, kontekst):
     assert proby[0]["wynik"] == "przetworzone"
     assert proby[0]["numer_referencyjny"] == _REF
     assert uslugi_jpk.nierozstrzygnieta_proba(conn, "2026-08", "test") is None
-
 
 def test_awaria_http_zostawia_probe_otwarta_ze_szczegolami_bledu(tmp_path, conn, kontekst):
     """Timeout nie rozstrzyga, czy urząd przyjął deklarację — próba MUSI
@@ -193,7 +180,6 @@ def test_awaria_http_zostawia_probe_otwarta_ze_szczegolami_bledu(tmp_path, conn,
     assert "ConnectTimeout" in proby[0]["szczegoly"]
     assert uslugi_jpk.nierozstrzygnieta_proba(conn, "2026-08", "test") is not None
 
-
 def test_nierozstrzygnieta_proba_blokuje_ponowna_wysylke(tmp_path, conn, kontekst):
     _zapisz_secrets_toml(tmp_path)
     cfg = _cfg(tmp_path)
@@ -212,7 +198,6 @@ def test_nierozstrzygnieta_proba_blokuje_ponowna_wysylke(tmp_path, conn, konteks
     assert len(_proby(conn)) == 1
     assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_wysylka").fetchone()[0] == 0
 
-
 def test_nierozstrzygnieta_proba_jest_osobna_dla_kazdego_srodowiska(tmp_path, conn):
     _wstaw_deklaracje(conn, tmp_path, "2026-08")
     conn.execute(
@@ -223,7 +208,6 @@ def test_nierozstrzygnieta_proba_jest_osobna_dla_kazdego_srodowiska(tmp_path, co
 
     assert uslugi_jpk.nierozstrzygnieta_proba(conn, "2026-08", "test") is not None
     assert uslugi_jpk.nierozstrzygnieta_proba(conn, "2026-08", "prod") is None
-
 
 def test_zamknieta_proba_nie_blokuje_kolejnej_wysylki(tmp_path, conn, kontekst):
     """Kontrapunkt do testu wyżej: blokuje wyłącznie brak `zakonczono_ts`,
@@ -246,7 +230,6 @@ def test_zamknieta_proba_nie_blokuje_kolejnej_wysylki(tmp_path, conn, kontekst):
     assert wynik.status == "przetworzone"
     assert len(_proby(conn)) == 2
 
-
 def test_wysylka_produkcyjna_odmowiona_bez_wiersza_proby(tmp_path, conn, kontekst):
     """Odmowa nie jest nierozstrzygniętą wysyłką — nic nie wyszło, więc nie
     wolno jej zostawiać śladu blokującego kolejne podejście."""
@@ -260,7 +243,6 @@ def test_wysylka_produkcyjna_odmowiona_bez_wiersza_proby(tmp_path, conn, konteks
     assert str(sciezka_xml) in str(info.value)
     assert _proby(conn) == []
     assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_wysylka").fetchone()[0] == 0
-
 
 def test_miesiac_z_niezaksiegowanym_dowodem_blokuje_wysylke(tmp_path, conn, kontekst):
     """V-9: `wyslij_v7m_i_zapisz` musi wołać `uslugi.rozliczenie
@@ -287,7 +269,7 @@ def test_miesiac_z_niezaksiegowanym_dowodem_blokuje_wysylke(tmp_path, conn, kont
     conn.commit()
 
     with httpx.Client(transport=httpx.MockTransport(_mock_handler_sukces)) as client:
-        with pytest.raises(uslugi_rozliczenie.WysylkaZablokowanaError, match="2026-08"):
+        with pytest.raises(uslugi_rozliczenie.RozliczenieError, match="2026-08"):
             uslugi_jpk.wyslij_v7m_i_zapisz(
                 cfg, conn, "2026-08", srodowisko="test", client=client, kontekst=kontekst
             )
@@ -297,7 +279,6 @@ def test_miesiac_z_niezaksiegowanym_dowodem_blokuje_wysylke(tmp_path, conn, kont
     # `WysylkaProdukcyjnaNiedostepnaError` wyżej).
     assert _proby(conn) == []
     assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_wysylka").fetchone()[0] == 0
-
 
 def test_miesiac_bez_problemow_wysyla_normalnie(tmp_path, conn, kontekst):
     """Kontrapunkt do testu wyżej: bramka V-9 nie blokuje miesiąca, w
@@ -315,9 +296,7 @@ def test_miesiac_bez_problemow_wysyla_normalnie(tmp_path, conn, kontekst):
 
     assert wynik.status == "przetworzone"
 
-
 # --- tryb autoryzacji niedostępny dla formy prawnej podmiotu ---
-
 
 def test_spolka_na_danych_autoryzujacych_odmowiona_bez_wiersza_proby(
     tmp_path, conn, kontekst
@@ -358,7 +337,6 @@ def test_spolka_na_danych_autoryzujacych_odmowiona_bez_wiersza_proby(
     assert _proby(conn) == []
     assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_wysylka").fetchone()[0] == 0
 
-
 def test_spolka_wysyla_tokenem_eus_ta_sama_sciezka_co_jdg(tmp_path, conn, kontekst):
     """Odmowa dotyczy JEDNEGO trybu, nie spółki.
 
@@ -371,7 +349,7 @@ def test_spolka_wysyla_tokenem_eus_ta_sama_sciezka_co_jdg(tmp_path, conn, kontek
     nienależący do żadnego okresu obrotowego (reguła twarda 5 — nie ma
     okresu, nie ma czego wysyłać). Brama jest poprawna; to ta baza była
     niekompletna i dlatego test czerwieniał na bramce nr 5
-    (`WysylkaZablokowanaError`, `:358`). Bez okresu ten test mierzyłby
+    (odmowa `rozliczenie.wysylka_zablokowana`, `:358`). Bez okresu ten test mierzyłby
     zderzenie z bramą, a nie tryb autoryzacji, o który pyta."""
     _zapisz_secrets_toml(tmp_path)
     cfg = _cfg(tmp_path, forma_prawna="sp_zoo")

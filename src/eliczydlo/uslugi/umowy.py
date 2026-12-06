@@ -19,6 +19,8 @@ from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from pathlib import Path
 
+from eliczydlo.bledy import NieprawidloweDaneError
+
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -30,7 +32,6 @@ from eliczydlo.uslugi.wejscie import operacja
 
 __all__ = [
     "KLUCZ_PROGU",
-    "NieprawidlowaUmowaError",
     "StanWygasania",
     "WynikDodania",
     "dodaj_umowe",
@@ -42,11 +43,6 @@ __all__ = [
 
 #: `[umowy] dni_ostrzezenia_o_wygasnieciu` w config.toml.
 KLUCZ_PROGU = ("umowy", "dni_ostrzezenia_o_wygasnieciu")
-
-
-class NieprawidlowaUmowaError(ValueError):
-    """Umowy nie da się zapisać — komunikat pod właściciela, nie pod
-    programistę."""
 
 
 @dataclass(frozen=True)
@@ -89,10 +85,9 @@ def _parsuj_date(tekst: str) -> date:
     try:
         return date.fromisoformat(tekst.strip())
     except (ValueError, AttributeError):
-        raise NieprawidlowaUmowaError(
+        raise NieprawidloweDaneError(
             f"„{tekst}” nie jest poprawną datą. Wpisz dzień wygaśnięcia jako "
-            "RRRR-MM-DD, np. 2027-03-31."
-        )
+            "RRRR-MM-DD, np. 2027-03-31.", kod="umowy.nieprawidlowa")
 
 
 def dodaj_umowe(
@@ -113,20 +108,17 @@ def dodaj_umowe(
     dokumentów jako kopia w `dane/zalaczniki/` (`uslugi.dokumenty
     .zarejestruj_kopie`) w tej samej transakcji co wiersz umowy."""
     if rodzaj not in umowy.RODZAJE:
-        raise NieprawidlowaUmowaError(
-            f"Nieznany rodzaj „{rodzaj}”. Dopuszczalne: {', '.join(umowy.RODZAJE)}."
-        )
+        raise NieprawidloweDaneError(
+            f"Nieznany rodzaj „{rodzaj}”. Dopuszczalne: {', '.join(umowy.RODZAJE)}.", kod="umowy.nieprawidlowa")
     nazwa_oczyszczona = nazwa.strip()
     if not nazwa_oczyszczona:
-        raise NieprawidlowaUmowaError("Podaj nazwę umowy albo polisy.")
+        raise NieprawidloweDaneError("Podaj nazwę umowy albo polisy.", kod="umowy.nieprawidlowa")
     if bezterminowa and data_wygasniecia_tekst:
-        raise NieprawidlowaUmowaError(
-            "Podano datę wygaśnięcia i „bezterminowa” naraz — wybierz jedno."
-        )
+        raise NieprawidloweDaneError(
+            "Podano datę wygaśnięcia i „bezterminowa” naraz — wybierz jedno.", kod="umowy.nieprawidlowa")
     if not bezterminowa and not data_wygasniecia_tekst:
-        raise NieprawidlowaUmowaError(
-            "Podaj datę wygaśnięcia albo zaznacz umowę jako bezterminową."
-        )
+        raise NieprawidloweDaneError(
+            "Podaj datę wygaśnięcia albo zaznacz umowę jako bezterminową.", kod="umowy.nieprawidlowa")
     data_wygasniecia = (
         None if data_wygasniecia_tekst is None else _parsuj_date(data_wygasniecia_tekst)
     )
@@ -204,12 +196,11 @@ def zamknij_umowe(
     with operacja(conn, kontekst), transakcja(conn):
         umowa = umowy.po_id(conn, umowa_id)
         if umowa is None:
-            raise NieprawidlowaUmowaError(f"Nie ma umowy nr {umowa_id} w rejestrze.")
+            raise NieprawidloweDaneError(f"Nie ma umowy nr {umowa_id} w rejestrze.", kod="umowy.nieprawidlowa")
         if umowa.zamknieta_dnia is not None:
-            raise NieprawidlowaUmowaError(
+            raise NieprawidloweDaneError(
                 f"Umowa nr {umowa_id} ({umowa.nazwa}) jest już zamknięta "
-                f"od {umowa.zamknieta_dnia.isoformat()}."
-            )
+                f"od {umowa.zamknieta_dnia.isoformat()}.", kod="umowy.nieprawidlowa")
         umowy.zamknij(conn, umowa_id, dnia=dzisiaj)
         dziennik.zapisz(
             conn,

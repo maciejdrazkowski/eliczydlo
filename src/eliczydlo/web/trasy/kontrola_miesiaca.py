@@ -4,7 +4,7 @@ Odpowiednik `gui/screens/kontrola_miesiaca.py`: lista problemów kroku 3
 z `pobierz_stan_rozliczenia_miesiaca` i jedna mutacja —
 `oznacz_kontrole_zakonczona` (ślad w dzienniku zdarzeń). Przycisk jest
 włączony dokładnie wtedy, gdy krok 3 nie ma problemów (ten sam warunek,
-który sprawdza usługa i odmawia `KontrolaNiegotowaError`); strona nie
+który sprawdza usługa i odmawia `RozliczenieError`); strona nie
 dokłada własnego warunku.
 """
 

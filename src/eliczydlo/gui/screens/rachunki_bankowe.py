@@ -10,7 +10,7 @@ Warstwa usług istniała wcześniej
 Od `faktury.wystaw.wystaw` odmawia KAŻDEJ faktury sprzedaży, jeśli
 kartoteka `rachunek_bankowy` nie ma dokładnie jednego wiersza
 `wlasciciel_typ='wlasny', aktywny=1, domyslny=1` naraz
-(`BrakDomyslnegoRachunkuError`). Właściciel pracujący w oknie trafiał na
+(`FakturyError`, kod `faktury.brak_domyslnego_rachunku`). Właściciel pracujący w oknie trafiał na
 tę odmowę bez sposobu, żeby ją zdjąć z okna — komunikat błędu sam
 wskazywał na linię poleceń (`faktury/wystaw.py`). Ten ekran domyka tę lukę.
 

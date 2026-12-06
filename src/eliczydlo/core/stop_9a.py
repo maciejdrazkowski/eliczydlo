@@ -28,11 +28,7 @@ moduły domenowe zależą od niej, co jest zgodne z grafem).
 
 from __future__ import annotations
 
-
-class RyzykoUtratyLiniowegoError(RuntimeError):
-    """Kontrahent jest na liście obecnych/byłych pracodawców, a operacja
-    nie została wprost potwierdzona — art. 9a ust. 3 ustawy o PIT grozi
-    utratą prawa do liniowego za cały rok wstecz."""
+from eliczydlo.bledy import PodatkiError
 
 
 def czy_pracodawca(nip_kontrahenta: str, nip_pracodawcow: list[str]) -> bool:
@@ -66,7 +62,7 @@ def sprawdz(
     jest świadomy, udokumentowany placeholder, nie wyłączenie stopu.
     """
     if czy_pracodawca(nip_kontrahenta, nip_pracodawcow) and not potwierdzono:
-        raise RyzykoUtratyLiniowegoError(
+        raise PodatkiError(
             f"Kontrahent NIP={nip_kontrahenta} jest na liście obecnych/byłych "
             "pracodawców właściciela. Art. 9a ust. 3 ustawy o PIT: przychód "
             "ze świadczenia usług na rzecz obecnego lub byłego pracodawcy, "
@@ -75,8 +71,7 @@ def sprawdz(
             "Sprawdź, czy zakres usług pokrywa się z obowiązkami "
             "pracowniczymi. Jeśli NIE — potwierdź świadomie, że zakres się "
             "nie pokrywa, żeby zaksięgować mimo to; potwierdzenie zostanie "
-            "odnotowane w dzienniku zdarzeń."
-        )
+            "odnotowane w dzienniku zdarzeń.", kod="podatki.ryzyko_utraty_liniowego")
 
 
 def _normalizuj_nip(nip: str) -> str:

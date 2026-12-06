@@ -30,8 +30,9 @@ import httpx
 import pytest
 
 import eliczydlo
-from eliczydlo.bledy import KodekZdalnyError
+
 from eliczydlo.klienci import polecenia, zdalne, zdalne_kodek as kodek
+from eliczydlo.bledy import KodekZdalnyError, RozliczenieError
 from eliczydlo.klienci.zdalne_kodek import (
 
     OdmowaZdalnaError,
@@ -89,11 +90,9 @@ WYNIKI_ODCZYTOW_LOKALNYCH = {"eliczydlo.jpk.uzgodnienie.RaportUzgodnienia"}
 #: `eliczydlo.bledy` i kodek przenosi je za łączem jak każde inne.
 WYJATKI_OKNA: set[str] = set()
 
-
 # ---------------------------------------------------------------------------
 # Pomocnicy: przestrzenie nazw z AST, adnotacje, wartości fikcyjne
 # ---------------------------------------------------------------------------
-
 
 def _importy(drzewo: ast.AST, modul: str, pakiet: bool = False) -> dict[str, tuple[str, str | None]]:
     """Nazwa lokalna -> (modul, atrybut) ze wszystkich importów w drzewie."""
@@ -117,7 +116,6 @@ def _importy(drzewo: ast.AST, modul: str, pakiet: bool = False) -> dict[str, tup
                     wynik[alias.name.split(".")[0]] = (alias.name.split(".")[0], None)
     return wynik
 
-
 def _zaladuj(modul: str, atrybut: str | None) -> Any:
     try:
         obiekt = importlib.import_module(modul)
@@ -130,9 +128,7 @@ def _zaladuj(modul: str, atrybut: str | None) -> Any:
     except ImportError:
         return None
 
-
 _PRZESTRZENIE: dict[str, dict[str, Any]] = {}
-
 
 def _przestrzen(modul: types.ModuleType) -> dict[str, Any]:
     """Globalne modułu plus importy ukryte pod `TYPE_CHECKING`."""
@@ -147,10 +143,8 @@ def _przestrzen(modul: types.ModuleType) -> dict[str, Any]:
         _PRZESTRZENIE[modul.__name__] = ns
     return _PRZESTRZENIE[modul.__name__]
 
-
 def _adnotacja(adnotacja: Any, modul: types.ModuleType) -> Any:
     return eval(adnotacja, _przestrzen(modul)) if isinstance(adnotacja, str) else adnotacja
-
 
 def _typy_skladowe(adnotacja: Any) -> list[Any]:
     """Wszystkie typy napotkane w adnotacji (bez `Literal`, `Ellipsis`, `Any`)."""
@@ -164,7 +158,6 @@ def _typy_skladowe(adnotacja: Any) -> list[Any]:
     if pochodzenie is not None or isinstance(adnotacja, types.UnionType):
         return [t for a in typing.get_args(adnotacja) for t in _typy_skladowe(a)]
     return [adnotacja]
-
 
 def _osiagalne_typy(adnotacje: list[tuple[Any, types.ModuleType]]) -> tuple[set[type], set[type]]:
     """(dataclassy, pozostale typy) osiągalne z adnotacji, w głąb pól dataclass."""
@@ -184,7 +177,6 @@ def _osiagalne_typy(adnotacje: list[tuple[Any, types.ModuleType]]) -> tuple[set[
             inne.add(typ)
     return dataclassy, inne
 
-
 def _adnotacje_adapterow(nazwy: tuple[str, ...]) -> list[tuple[Any, types.ModuleType]]:
     wynik: list[tuple[Any, types.ModuleType]] = []
     for nazwa in nazwy:
@@ -194,10 +186,8 @@ def _adnotacje_adapterow(nazwy: tuple[str, ...]) -> list[tuple[Any, types.Module
                 wynik.append((adnotacja, polecenia))
     return wynik
 
-
 #: Pola napisowe z walidacją w `__post_init__` dataclass.
 _NAPISY_SZCZEGOLNE = {"stawka_vat": "23"}
-
 
 def _fikcyjna_wartosc(adnotacja: Any, modul: types.ModuleType, nazwa_pola: str = "") -> Any:
     """Wartość fikcyjna zgodna z adnotacją (dla dataclass: rekurencyjnie)."""
@@ -249,7 +239,6 @@ def _fikcyjna_wartosc(adnotacja: Any, modul: types.ModuleType, nazwa_pola: str =
         )
     raise AssertionError(f"Brak wartości fikcyjnej dla typu {adnotacja!r}")
 
-
 def _identyczne(a: Any, b: Any) -> bool:
     """Równość z kontrolą typów: `Decimal('5') == 5` tu NIE przechodzi."""
     if dataclasses.is_dataclass(a) and not isinstance(a, type):
@@ -271,15 +260,12 @@ def _identyczne(a: Any, b: Any) -> bool:
         return isinstance(b, Path) and str(a) == str(b)
     return type(a) is type(b) and a == b
 
-
 def _wokol(wartosc: Any) -> Any:
     return z_json(do_json(wartosc))
-
 
 # ---------------------------------------------------------------------------
 # Skan AST okna: klasy sprawdzane przez isinstance
 # ---------------------------------------------------------------------------
-
 
 def _nazwa_pelna(wyrazenie: ast.expr, importy: dict[str, tuple[str, str | None]]) -> str | None:
     if isinstance(wyrazenie, ast.Name):
@@ -292,11 +278,9 @@ def _nazwa_pelna(wyrazenie: ast.expr, importy: dict[str, tuple[str, str | None]]
         return f"{baza}.{wyrazenie.attr}" if baza else None
     return None
 
-
 def _rozwiaz(nazwa: str) -> Any:
     modul, _, atrybut = nazwa.rpartition(".")
     return _zaladuj(modul, atrybut) if modul else None
-
 
 def _klasy_isinstance_okna() -> dict[str, list[str]]:
     """Pełna nazwa klasy -> miejsca `isinstance(x, Klasa)` w `gui/**`."""
@@ -323,7 +307,6 @@ def _klasy_isinstance_okna() -> dict[str, list[str]]:
                     wynik.setdefault(nazwa, []).append(f"{plik.relative_to(PAKIET)}:{wezel.lineno}")
     return wynik
 
-
 def _wyjatki_isinstance_okna() -> dict[str, type]:
     wynik = {}
     for nazwa in _klasy_isinstance_okna():
@@ -338,11 +321,9 @@ def _wyjatki_isinstance_okna() -> dict[str, type]:
             wynik[kodek.nazwa_typu(klasa)] = klasa
     return wynik
 
-
 # ---------------------------------------------------------------------------
 # Wartości: typy z adnotacji adapterów
 # ---------------------------------------------------------------------------
-
 
 def test_skan_okna_znajduje_klasy_wyjatkow_z_ekranow():
     """Zabezpieczenie skanu: bez niego pozostałe testy mogłyby przejść na pustym zbiorze."""
@@ -354,13 +335,12 @@ def test_skan_okna_znajduje_klasy_wyjatkow_z_ekranow():
         "eliczydlo.bledy.BackupError",
         "eliczydlo.bledy.NieprawidloweDaneError",
         "eliczydlo.bledy.WynikNierozstrzygniety",
-        "eliczydlo.core.stop_9a.RyzykoUtratyLiniowegoError",
-        "eliczydlo.faktury.wystaw.WystawFakturyError",
-        "eliczydlo.uslugi.dokumenty.DuplikatDokumentuError",
+        "eliczydlo.bledy.PodatkiError",
+        "eliczydlo.bledy.FakturyError",
+        "eliczydlo.bledy.DuplikatDokumentuError",
         "httpx.TransportError",
         "httpx.RequestError",
     } <= nazwy
-
 
 def test_typy_wynikow_i_argumentow_adapterow_sa_w_rejestrze():
     dataclassy, inne = _osiagalne_typy(_adnotacje_adapterow(ADAPTERY_ZDALNE))
@@ -375,7 +355,6 @@ def test_typy_wynikow_i_argumentow_adapterow_sa_w_rejestrze():
     assert not obce, f"Typy bez obsługi w kodeku: {obce}"
     assert float not in inne
 
-
 def test_typy_wynikow_wszystkich_adapterow_z_list_zdalnych_sa_w_rejestrze():
     """Nie tylko ręczna lista `ADAPTERY_ZDALNE`: każdy zapis i odczyt serwera z
     `klienci/zdalne.py` zwraca przez łącze typy, które kodek zna."""
@@ -385,7 +364,6 @@ def test_typy_wynikow_wszystkich_adapterow_z_list_zdalnych_sa_w_rejestrze():
     brakujace = sorted(kodek.nazwa_typu(t) for t in dataclassy - set(kodek.klasy_danych()))
     assert not brakujace, f"Typy z adnotacji adapterów z list zdalnych bez wpisu w _DANE: {brakujace}"
     assert float not in inne
-
 
 def test_klasy_isinstance_z_wynikami_w_oknie_sa_w_rejestrze():
     """`isinstance(wynik, DaneOkresuJPK)` itp. w ekranach: klasa przechodzi łączem."""
@@ -398,13 +376,11 @@ def test_klasy_isinstance_z_wynikami_w_oknie_sa_w_rejestrze():
     brakujace = {kodek.nazwa_typu(k) for k in set(potrzebne.values()) - set(kodek.klasy_danych())}
     assert brakujace == WYNIKI_ODCZYTOW_LOKALNYCH
 
-
 def test_round_trip_kazdej_dataclassy_z_rejestru():
     for klasa in kodek.klasy_danych():
         oryginal = _fikcyjna_wartosc(klasa, sys.modules[klasa.__module__])
         odtworzony = _wokol(oryginal)
         assert _identyczne(oryginal, odtworzony), kodek.nazwa_typu(klasa)
-
 
 def test_round_trip_wyniku_kazdego_adaptera_z_listy():
     sprawdzone = 0
@@ -414,7 +390,6 @@ def test_round_trip_wyniku_kazdego_adaptera_z_listy():
         assert _identyczne(oryginal, _wokol(oryginal)), nazwa
         sprawdzone += 1
     assert sprawdzone == len(ADAPTERY_ZDALNE) == len(set(ADAPTERY_ZDALNE))
-
 
 def test_round_trip_argumentow_adapterow_z_listy():
     sprawdzone = 0
@@ -426,7 +401,6 @@ def test_round_trip_argumentow_adapterow_z_listy():
             assert _identyczne(wartosc, _wokol(wartosc)), f"{nazwa}({parametr})"
             sprawdzone += 1
     assert sprawdzone > 100
-
 
 def test_golden_ksztalt_wiadomosci_dla_znanego_wyniku():
     """Pierwszy kształt na drucie jest częścią umowy z serwerem: zmiana
@@ -453,7 +427,6 @@ def test_golden_ksztalt_wiadomosci_dla_znanego_wyniku():
     )
     assert _identyczne(wartosc, z_json(tekst))
 
-
 def test_golden_wynik_z_kwotami_krotkami_i_sciezkami():
     zakup = _adnotacja(polecenia.dodaj_zakup_zagraniczny.__annotations__["return"], polecenia)
     wartosc = zakup(
@@ -475,11 +448,9 @@ def test_golden_wynik_z_kwotami_krotkami_i_sciezkami():
     ]
     assert _identyczne(wartosc, z_json(do_json(wartosc)))
 
-
 # ---------------------------------------------------------------------------
 # Wartości proste: kwoty, daty, typy kontenerów
 # ---------------------------------------------------------------------------
-
 
 @pytest.mark.parametrize(
     "tekst",
@@ -491,7 +462,6 @@ def test_decimal_wraca_bez_utraty_groszy_i_wykladnika(tekst):
     assert type(odtworzony) is Decimal
     assert odtworzony.as_tuple() == oryginal.as_tuple()
     assert str(odtworzony) == tekst
-
 
 @pytest.mark.parametrize(
     ("kwota", "na_drucie"),
@@ -507,14 +477,12 @@ def test_decimal_z_wykladnikiem_idzie_zapisem_pozycyjnym(kwota, na_drucie):
     odtworzony = _wokol(kwota)
     assert type(odtworzony) is Decimal and odtworzony == kwota
 
-
 @pytest.mark.parametrize(
     "napis", ["1E+2", "1e2", "+1", " 1", "1 ", "1.", ".5", "١٢", "1_0", "--1", "", "0x10", "1,5", "NaN", "-Infinity"]
 )
 def test_kwota_na_drucie_musi_byc_dokladna_liczba_dziesietna(napis):
     with pytest.raises(KodekZdalnyError):
         odkoduj({"$t": "decimal", "v": napis})
-
 
 def test_kwota_nigdy_nie_jest_liczba_json():
     wartosc = {"netto": Decimal("1000.10"), "lista": [Decimal("0.01")], "krotka": (Decimal("2.50"),)}
@@ -526,18 +494,15 @@ def test_kwota_nigdy_nie_jest_liczba_json():
     json.loads(tekst, parse_float=zabron, parse_int=zabron)
     assert '"1000.10"' in tekst and '"0.01"' in tekst and '"2.50"' in tekst
 
-
 @pytest.mark.parametrize("wartosc", [1.5, 0.0, float("nan"), float("inf"), [1.25], {"k": 2.5}])
 def test_float_jest_odmowa_po_stronie_nadawcy(wartosc):
     with pytest.raises(KodekZdalnyError, match="Decimal"):
         zakoduj(wartosc)
 
-
 @pytest.mark.parametrize("wartosc", [Decimal("NaN"), Decimal("Infinity"), Decimal("-Infinity")])
 def test_decimal_nieskonczony_jest_odmowa(wartosc):
     with pytest.raises(KodekZdalnyError):
         zakoduj(wartosc)
-
 
 @pytest.mark.parametrize(
     "tekst",
@@ -572,7 +537,6 @@ def test_odmowy_po_stronie_odbiorcy(tekst):
     with pytest.raises(KodekZdalnyError):
         z_json(tekst)
 
-
 def test_bool_i_int_nie_myla_sie_i_krotka_nie_staje_sie_lista():
     oryginal = [True, 1, False, 0, (1, 2), [1, 2], (), []]
     odtworzony = _wokol(oryginal)
@@ -580,18 +544,15 @@ def test_bool_i_int_nie_myla_sie_i_krotka_nie_staje_sie_lista():
     assert odtworzony[0] is True and odtworzony[2] is False
     assert type(odtworzony[4]) is tuple and type(odtworzony[5]) is list
 
-
 def test_slownik_zachowuje_typy_kluczy_i_kolejnosc():
     oryginal = {"2026-01": (1,), 2: "b", date(2026, 1, 2): None}
     odtworzony = _wokol(oryginal)
     assert _identyczne(oryginal, odtworzony)
 
-
 def test_slownik_o_kluczu_znacznika_nie_jest_mylony_z_obiektem():
     oryginal = {"$t": "decimal", "v": "1"}
     odtworzony = _wokol(oryginal)
     assert odtworzony == oryginal and type(odtworzony["v"]) is str
-
 
 def test_daty_i_czas_ze_strefa_wracaja_dokladnie():
     z_strefa = datetime(2026, 12, 2, 21, 15, 3, 123456, tzinfo=timezone(timedelta(hours=1)))
@@ -603,11 +564,9 @@ def test_daty_i_czas_ze_strefa_wracaja_dokladnie():
     assert _wokol(z_strefa).utcoffset() == timedelta(hours=1)
     assert type(_wokol(dzien)) is date
 
-
 def test_bajty_wracaja_bez_zmian_nawet_gdy_to_nie_utf8():
     oryginal = bytes(range(256)) + "łódź".encode("cp1250")
     assert _wokol(oryginal) == oryginal
-
 
 def test_jedna_linia_json_i_polskie_znaki_bez_ucieczek():
     wartosc = "Zażółć\ngęślą\r\njaźń"
@@ -616,14 +575,12 @@ def test_jedna_linia_json_i_polskie_znaki_bez_ucieczek():
     assert "Zażółć" in tekst and "\\u" not in tekst
     assert _wokol(wartosc) == wartosc
 
-
 def test_sqlite_row_idzie_jako_slownik():
     polaczenie = sqlite3.connect(":memory:")
     polaczenie.row_factory = sqlite3.Row
     wiersz = polaczenie.execute("SELECT 1 AS id, 'x' AS nazwa").fetchone()
     odtworzony = _wokol(wiersz)
     assert type(odtworzony) is dict and odtworzony == {"id": 1, "nazwa": "x"}
-
 
 def test_sciezka_serwera_wraca_jako_path_na_posix_i_jako_czysta_sciezka_na_windows():
     tekst = "/var/lib/eliczydlo/20_BIEZACE/FV_2026_6.pdf"
@@ -636,15 +593,12 @@ def test_sciezka_serwera_wraca_jako_path_na_posix_i_jako_czysta_sciezka_na_windo
     assert type(kodek._sciezka_windows(r"C:\dane\x.xml", "posix")) is PureWindowsPath
     assert _wokol(PureWindowsPath(r"C:\dane\x.xml")) == PureWindowsPath(r"C:\dane\x.xml")
 
-
 @dataclass(frozen=True)
 class _ObcaDataclassa:
     x: int
 
-
 class _ObcaKlasa:
     pass
-
 
 @pytest.mark.parametrize(
     "wartosc", [_ObcaDataclassa(1), _ObcaKlasa(), {1, 2}, frozenset({1}), 3 + 4j, object(), range(3), timedelta(1)]
@@ -653,14 +607,12 @@ def test_typ_spoza_rejestru_jest_odmowa_nadawcy(wartosc):
     with pytest.raises(KodekZdalnyError):
         zakoduj(wartosc)
 
-
 def test_dataclassa_spoza_rejestru_w_wiadomosci_jest_odmowa_odbiorcy():
     obca = '{"$t":"dc","k":"os.system","v":{}}'
     with pytest.raises(KodekZdalnyError, match="rejestr"):
         z_json(obca)
     with pytest.raises(KodekZdalnyError):
         z_json('{"$t":"dc","k":"tests.test_zdalne_kodek._ObcaDataclassa","v":{"x":1}}')
-
 
 def test_rozjazd_pol_dataclassy_jest_odmowa_a_nie_domyslna_wartoscia():
     nazwa = "eliczydlo.uslugi.ustawienia.DaneFirmy"
@@ -674,11 +626,9 @@ def test_rozjazd_pol_dataclassy_jest_odmowa_a_nie_domyslna_wartoscia():
     with pytest.raises(KodekZdalnyError, match=nazwa):
         odkoduj(pelne)
 
-
 # ---------------------------------------------------------------------------
 # Wyjątki
 # ---------------------------------------------------------------------------
-
 
 def _wyjatek_testowy(klasa: type[BaseException]) -> BaseException:
     """Instancja z fikcyjnymi argumentami konstruktora (z jego adnotacji)."""
@@ -697,10 +647,8 @@ def _wyjatek_testowy(klasa: type[BaseException]) -> BaseException:
             args.append(wartosc)
     return klasa(*args, **kwargs)
 
-
 def _wyjatki_do_testu() -> list[type[BaseException]]:
     return sorted(kodek.klasy_wyjatkow(), key=kodek.nazwa_typu)
-
 
 @pytest.mark.parametrize("klasa", _wyjatki_do_testu(), ids=kodek.nazwa_typu)
 def test_round_trip_kazdego_wyjatku_z_rejestru(klasa):
@@ -713,7 +661,6 @@ def test_round_trip_kazdego_wyjatku_z_rejestru(klasa):
     if "__init__" in klasa.__dict__ and not issubclass(klasa, httpx.HTTPError):
         assert _identyczne(vars(oryginal) | {"__notes__": None}, vars(odtworzony) | {"__notes__": None})
 
-
 def test_kazda_klasa_wyjatku_sprawdzana_przez_isinstance_w_oknie_przechodzi_round_trip():
     wymagane = _wyjatki_isinstance_okna()
     assert wymagane
@@ -724,13 +671,11 @@ def test_kazda_klasa_wyjatku_sprawdzana_przez_isinstance_w_oknie_przechodzi_roun
         assert type(odtworzony) is klasa, nazwa
         assert isinstance(odtworzony, klasa) and str(odtworzony) == str(oryginal)
 
-
 def _podklasy(korzen: type) -> set[type]:
     wynik = {korzen}
     for podklasa in korzen.__subclasses__():
         wynik |= _podklasy(podklasa)
     return wynik
-
 
 # Wykonawca na serwerze woła adaptery z `klienci/`, więc do okna wracają
 # tylko wyjątki domeny. Klasy z tych pakietów (np. `KonfiguracjaError`
@@ -738,17 +683,14 @@ def _podklasy(korzen: type) -> set[type]:
 # inny plik testów zaimportował je wcześniej w tym samym procesie.
 _POZA_DOMENA = ("eliczydlo.gui", "eliczydlo.web", "eliczydlo.worker", "eliczydlo.proxy", "eliczydlo.__main__")
 
-
 def _z_domeny(nazwa_modulu: str) -> bool:
     return nazwa_modulu.startswith("eliczydlo") and not nazwa_modulu.startswith(_POZA_DOMENA)
-
 
 def _zaladuj_domene() -> None:
     for informacja in pkgutil.walk_packages(eliczydlo.__path__, "eliczydlo."):
         if not _z_domeny(informacja.name):
             continue
         importlib.import_module(informacja.name)
-
 
 def test_podklasy_wyjatkow_z_okna_tez_sa_w_rejestrze():
     """Podklasa klasy sprawdzanej w oknie, której nie ma w rejestrze, wróciłaby
@@ -760,13 +702,11 @@ def test_podklasy_wyjatkow_z_okna_tez_sa_w_rejestrze():
             if _z_domeny(podklasa.__module__):
                 assert podklasa in rejestr, f"{kodek.nazwa_typu(podklasa)} pochodzi od {klasa.__name__}"
 
-
 def test_wszystkie_klasy_httpx_z_rodziny_request_error_sa_w_rejestrze():
     rejestr = set(kodek.klasy_wyjatkow())
     for podklasa in _podklasy(httpx.RequestError):
         if podklasa.__module__.startswith("httpx"):
             assert podklasa in rejestr, kodek.nazwa_typu(podklasa)
-
 
 def test_odmowy_domenowe_strony_sa_w_rejestrze():
     """`web/formaty.py` `ODMOWY_DOMENOWE`: to samo, co strona uznaje za odmowę
@@ -785,10 +725,8 @@ def test_odmowy_domenowe_strony_sa_w_rejestrze():
     assert len(klasy) >= 4 and all(isinstance(k, type) for k in klasy)
     assert set(klasy) <= set(kodek.klasy_wyjatkow())
 
-
 class _ObcyBladError(RuntimeError):
     pass
-
 
 @pytest.mark.parametrize(
     ("wyjatek", "typ", "tresc"),
@@ -806,7 +744,6 @@ def test_klasa_spoza_rejestru_wraca_jako_odmowa_zdalna_z_nazwa_typu(wyjatek, typ
     assert odtworzony.typ == typ and odtworzony.tresc == tresc
     assert str(odtworzony) == f"{typ.rsplit('.', 1)[-1]}: {tresc}"
 
-
 def test_odmowa_zdalna_przechodzi_przez_kodek_bez_podwojnego_opakowania():
     pierwsza = _wokol(TypeError("x"))
     druga = _wokol(pierwsza)
@@ -814,24 +751,20 @@ def test_odmowa_zdalna_przechodzi_przez_kodek_bez_podwojnego_opakowania():
     assert druga.typ == "builtins.TypeError" and druga.tresc == "x"
     assert str(druga) == str(pierwsza)
 
-
 def test_klasa_z_rejestru_z_atrybutem_nie_do_przeslania_wraca_jako_odmowa_zdalna():
-    from eliczydlo.uslugi.rozliczenie import MiesiacNiegotowyError
 
-    wyjatek = _wyjatek_testowy(MiesiacNiegotowyError)
+    wyjatek = _wyjatek_testowy(RozliczenieError)
     wyjatek.problemy = object()
     odtworzony = _wokol(wyjatek)
     assert type(odtworzony) is OdmowaZdalnaError
-    assert odtworzony.typ == "eliczydlo.uslugi.rozliczenie.MiesiacNiegotowyError"
+    assert odtworzony.typ == "eliczydlo.bledy.RozliczenieError"
     assert odtworzony.tresc == str(wyjatek)
-
 
 def test_notatki_wyjatku_przechodza_dla_klasy_z_rejestru_i_spoza_niego():
     for wyjatek in (ValueError("a"), TypeError("b")):
         wyjatek.add_note("pierwsza")
         wyjatek.add_note("druga")
         assert _wokol(wyjatek).__notes__ == ["pierwsza", "druga"]
-
 
 def test_wyjatek_w_wiadomosci_o_zlym_ksztalcie_jest_odmowa():
     dobry = zakoduj_wyjatek(ValueError("x"))
@@ -844,12 +777,10 @@ def test_wyjatek_w_wiadomosci_o_zlym_ksztalcie_jest_odmowa():
         with pytest.raises(KodekZdalnyError):
             odkoduj_wyjatek(zepsuty)
 
-
 def test_nieznany_typ_wyjatku_w_wiadomosci_to_odmowa_zdalna_a_nie_import():
     dane = {**zakoduj_wyjatek(ValueError("x")), "typ": "os.system", "tresc": "ls"}
     odtworzony = odkoduj_wyjatek(dane)
     assert type(odtworzony) is OdmowaZdalnaError and odtworzony.typ == "os.system"
-
 
 @pytest.mark.parametrize("nazwa", ["__class__", "__foo__", "a b", "1x", ""])
 def test_niedozwolone_nazwy_atrybutow_wyjatku_daja_odmowe_zdalna(nazwa):
@@ -857,18 +788,15 @@ def test_niedozwolone_nazwy_atrybutow_wyjatku_daja_odmowe_zdalna(nazwa):
     dane["atrybuty"] = {nazwa: "z"}
     assert type(odkoduj_wyjatek(dane)) is OdmowaZdalnaError
 
-
 def test_odtworzony_wyjatek_o_innej_tresci_niz_oryginal_to_odmowa_zdalna():
     dane = zakoduj_wyjatek(ValueError("x"))
     dane["tresc"] = "inna"
     odtworzony = odkoduj_wyjatek(dane)
     assert type(odtworzony) is OdmowaZdalnaError and odtworzony.tresc == "inna"
 
-
 # ---------------------------------------------------------------------------
 # Rozstrzygnięcie: wyjątki httpx z samego typu i komunikatu
 # ---------------------------------------------------------------------------
-
 
 def test_httpx_transport_error_wraca_z_typu_i_komunikatu_bez_obiektu_request():
     zadanie = httpx.Request("POST", "https://ksef.example.test/api/online/Session/Send")
@@ -882,7 +810,6 @@ def test_httpx_transport_error_wraca_z_typu_i_komunikatu_bez_obiektu_request():
     with pytest.raises(RuntimeError):
         odtworzony.request
 
-
 def test_ekrany_rozpoznaja_zdalny_transport_error_tak_samo_jak_lokalny():
     """Dokładnie ten warunek sprawdzają kreator faktury, zakupy, JPK i wysyłki."""
     for klasa in (httpx.ConnectError, httpx.ReadTimeout, httpx.RemoteProtocolError, httpx.ProxyError):
@@ -891,12 +818,10 @@ def test_ekrany_rozpoznaja_zdalny_transport_error_tak_samo_jak_lokalny():
         assert isinstance(odtworzony, httpx.RequestError)
         assert not isinstance(odtworzony, OdmowaZdalnaError)
 
-
 def test_sqlite_bledy_z_ekranu_awaryjnego_zachowuja_klase():
     assert type(_wokol(sqlite3.OperationalError("database is locked"))) is sqlite3.OperationalError
     assert type(_wokol(sqlite3.DatabaseError("file is not a database"))) is sqlite3.DatabaseError
     assert type(_wokol(sqlite3.IntegrityError("x"))) is OdmowaZdalnaError
-
 
 def test_rejestry_nie_maja_powtorzen_i_dataclassy_sa_dataclassami():
     assert len(kodek.klasy_danych()) == len(set(kodek.klasy_danych())) == len(kodek._DANE)

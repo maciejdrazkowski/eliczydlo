@@ -18,7 +18,6 @@ from eliczydlo.kpir import srodki_trwale, zamkniecie, zamkniecie_roku
 from eliczydlo.podatki import deklaracja, skladka_roczna
 from tests.conftest import zasiej_zbieg_tytulow
 
-
 @pytest.fixture
 def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
@@ -30,7 +29,6 @@ def conn(tmp_path):
     yield polaczenie
     polaczenie.close()
 
-
 def _zamknij_lipiec_grudzien(conn: sqlite3.Connection) -> None:
     """: `skladka_roczna.wylicz` wymaga teraz, żeby każdy miesiąc
     roku dochodu był formalnie zamknięty (`zamkniecie_roku.
@@ -39,7 +37,6 @@ def _zamknij_lipiec_grudzien(conn: sqlite3.Connection) -> None:
     więc zakres roku to lipiec-grudzień."""
     for miesiac in ("2026-07", "2026-08", "2026-09", "2026-10", "2026-11", "2026-12"):
         zamkniecie.zamknij_miesiac(conn, miesiac)
-
 
 def _srodek_ze_zbyciem(conn: sqlite3.Connection) -> srodki_trwale.WynikZbycia:
     """Środek za 6 000 zł przyjęty 15.07.2026, stawka 20% (rata 100,00 zł),
@@ -67,7 +64,6 @@ def _srodek_ze_zbyciem(conn: sqlite3.Connection) -> srodki_trwale.WynikZbycia:
         przychod=Decimal("120000"),
     )
 
-
 def test_zbycie_liczy_wartosc_niezamortyzowana_i_ksieguje_obie_strony(
     conn: sqlite3.Connection,
 ):
@@ -90,7 +86,6 @@ def test_zbycie_liczy_wartosc_niezamortyzowana_i_ksieguje_obie_strony(
     assert Decimal(wpis["kol15_pozostale_wydatki"]) == Decimal("5800.00")
     assert Decimal(wpis["kol16_razem_wydatki"]) == Decimal("5800.00")
 
-
 def test_zbycie_zapisuje_wylaczenie_z_podstawy_skladki(conn: sqlite3.Connection):
     wynik = _srodek_ze_zbyciem(conn)
 
@@ -102,7 +97,6 @@ def test_zbycie_zapisuje_wylaczenie_z_podstawy_skladki(conn: sqlite3.Connection)
     assert Decimal(wiersz["przychod"]) == Decimal("120000")
     assert Decimal(wiersz["koszt"]) == Decimal("5800.00")
     assert wiersz["podstawa_prawna"] == "art. 81 ust. 2zd pkt 3 u.ś.o.z."
-
 
 def test_skladka_za_pazdziernik_nie_widzi_sprzedazy_srodka(conn: sqlite3.Connection):
     _srodek_ze_zbyciem(conn)
@@ -125,7 +119,6 @@ def test_skladka_za_pazdziernik_nie_widzi_sprzedazy_srodka(conn: sqlite3.Connect
     assert dochod_podstawy == Decimal("-100.00")
     assert skladka == Decimal("432.54")
 
-
 def test_dochod_do_podatku_nadal_widzi_sprzedaz_srodka(conn: sqlite3.Connection):
     _srodek_ze_zbyciem(conn)
 
@@ -136,7 +129,6 @@ def test_dochod_do_podatku_nadal_widzi_sprzedaz_srodka(conn: sqlite3.Connection)
     # Wyłączenie dotyczy WYŁĄCZNIE składki zdrowotnej.
     assert wynik.przychod == Decimal("120000")
     assert wynik.koszty == Decimal("5900.00")
-
 
 def test_roczna_podstawa_skladki_tez_pomija_zbycie(conn: sqlite3.Connection):
     _srodek_ze_zbyciem(conn)
@@ -162,7 +154,6 @@ def test_roczna_podstawa_skladki_tez_pomija_zbycie(conn: sqlite3.Connection):
     assert rozliczenie.zbycie_wliczone is False
     assert rozliczenie.roczna_podstawa == Decimal("0")
 
-
 def test_roczna_podstawa_z_doliczonym_zbyciem_na_zadanie(conn: sqlite3.Connection):
     _srodek_ze_zbyciem(conn)
     zamkniecie_roku.zapisz_remanent_koncowy(
@@ -184,7 +175,6 @@ def test_roczna_podstawa_z_doliczonym_zbyciem_na_zadanie(conn: sqlite3.Connectio
     assert rozliczenie.roczna_podstawa == Decimal("114000.00")
     assert "art. 81 ust. 2ze" in skladka_roczna.formatuj_wydruk(rozliczenie)
 
-
 def test_zbycie_odmawia_gdy_brakuje_odpisow_do_miesiaca_zbycia(
     conn: sqlite3.Connection,
 ):
@@ -200,7 +190,7 @@ def test_zbycie_odmawia_gdy_brakuje_odpisow_do_miesiaca_zbycia(
     # Rata za wrzesień NIE jest zaksięgowana, a amortyzacja biegnie do
     # końca miesiąca zbycia włącznie (art. 22h ust. 1 pkt 1). Bez niej
     # wartość niezamortyzowana wyszłaby o 100,00 zł za wysoka.
-    with pytest.raises(srodki_trwale.ZbycieNiemozliweError) as blad:
+    with pytest.raises(srodki_trwale.KpirError) as blad:
         srodki_trwale.zbadz_skladnik(
             conn,
             srodek_id,
@@ -211,19 +201,17 @@ def test_zbycie_odmawia_gdy_brakuje_odpisow_do_miesiaca_zbycia(
         )
     assert "2026-09" in str(blad.value)
 
-
 def test_zbycie_zatrzymuje_amortyzacje_na_miesiacu_zbycia(conn: sqlite3.Connection):
     wynik = _srodek_ze_zbyciem(conn)
 
     plan = srodki_trwale.plan_odpisow(conn, wynik.srodek_trwaly_id)
     assert plan[-1].miesiac == "2026-09"
-    with pytest.raises(srodki_trwale.OdpisPozaPlanemError):
+    with pytest.raises(srodki_trwale.KpirError):
         srodki_trwale.zaksieguj_odpis(conn, wynik.srodek_trwaly_id, "2026-10")
-
 
 def test_drugie_zbycie_tego_samego_skladnika_zablokowane(conn: sqlite3.Connection):
     wynik = _srodek_ze_zbyciem(conn)
-    with pytest.raises(srodki_trwale.ZbycieNiemozliweError):
+    with pytest.raises(srodki_trwale.KpirError):
         srodki_trwale.zbadz_skladnik(
             conn,
             wynik.srodek_trwaly_id,
@@ -232,7 +220,6 @@ def test_drugie_zbycie_tego_samego_skladnika_zablokowane(conn: sqlite3.Connectio
             dokument="Druga umowa",
             przychod=Decimal("1"),
         )
-
 
 def test_likwidacja_nie_ksieguje_kosztu_i_mowi_dlaczego(conn: sqlite3.Connection):
     srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
@@ -262,7 +249,6 @@ def test_likwidacja_nie_ksieguje_kosztu_i_mowi_dlaczego(conn: sqlite3.Connection
     assert wynik.koszt_pominiety_powod is not None
     assert "art. 23 ust. 1 pkt 1" in wynik.koszt_pominiety_powod
 
-
 def test_przychod_z_faktury_musi_byc_z_tego_samego_miesiaca(conn: sqlite3.Connection):
     srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
         conn,
@@ -286,7 +272,7 @@ def test_przychod_z_faktury_musi_byc_z_tego_samego_miesiaca(conn: sqlite3.Connec
     )
     srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-09")
 
-    with pytest.raises(srodki_trwale.ZbycieNiemozliweError) as blad:
+    with pytest.raises(srodki_trwale.KpirError) as blad:
         srodki_trwale.zbadz_skladnik(
             conn,
             srodek_id,
@@ -296,7 +282,6 @@ def test_przychod_z_faktury_musi_byc_z_tego_samego_miesiaca(conn: sqlite3.Connec
             przychod_z_kpir_wpisu_id=wpis_sierpniowy,
         )
     assert "2026-08" in str(blad.value)
-
 
 def test_przychod_z_faktury_nie_jest_ksiegowany_drugi_raz(conn: sqlite3.Connection):
     srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
@@ -350,7 +335,6 @@ def test_przychod_z_faktury_nie_jest_ksiegowany_drugi_raz(conn: sqlite3.Connecti
     )
     assert skladka == Decimal("432.54")
 
-
 def _skladnik(conn: sqlite3.Connection, nazwa: str) -> int:
     return srodki_trwale.przyjmij_srodek_trwaly(
         conn,
@@ -360,7 +344,6 @@ def _skladnik(conn: sqlite3.Connection, nazwa: str) -> int:
         wartosc_poczatkowa=Decimal("6000"),
         stawka_amortyzacji_roczna=Decimal("0.20"),
     )
-
 
 def test_jedna_faktura_na_dwa_skladniki_nie_wylacza_sie_dwa_razy(
     conn: sqlite3.Connection,
@@ -407,7 +390,6 @@ def test_jedna_faktura_na_dwa_skladniki_nie_wylacza_sie_dwa_razy(
     wylaczony_przychod, _ = deklaracja.sumy_wylaczone_ze_skladki(conn, "2026-09")
     assert wylaczony_przychod == Decimal("20000")
 
-
 def test_wylaczenie_ponad_kwote_wpisu_jest_odmowa(conn: sqlite3.Connection):
     pierwszy = _skladnik(conn, "Laptop")
     drugi = _skladnik(conn, "Drukarka")
@@ -436,7 +418,7 @@ def test_wylaczenie_ponad_kwote_wpisu_jest_odmowa(conn: sqlite3.Connection):
 
     # Pierwsze zbycie zużyło CAŁY wpis (brak `--przychod` = cała kolumna 11).
     # Drugie musi odmówić, zamiast wyłączyć te same 20 000 zł jeszcze raz.
-    with pytest.raises(srodki_trwale.ZbycieNiemozliweError) as blad:
+    with pytest.raises(srodki_trwale.KpirError) as blad:
         srodki_trwale.zbadz_skladnik(
             conn,
             drugi,
@@ -447,7 +429,6 @@ def test_wylaczenie_ponad_kwote_wpisu_jest_odmowa(conn: sqlite3.Connection):
         )
     assert "już wyłączone" in str(blad.value)
 
-
 def test_zbycie_odmawia_gdy_sa_odpisy_po_miesiacu_zbycia(conn: sqlite3.Connection):
     # Odpis za miesiąc PO zbyciu jest kosztem składnika, którego w firmie
     # nie ma. Po zbyciu plan go ucina, więc znika z widoku, zostając w
@@ -456,7 +437,7 @@ def test_zbycie_odmawia_gdy_sa_odpisy_po_miesiacu_zbycia(conn: sqlite3.Connectio
     for miesiac in ("2026-08", "2026-09", "2026-10", "2026-11"):
         srodki_trwale.zaksieguj_odpis(conn, srodek_id, miesiac)
 
-    with pytest.raises(srodki_trwale.ZbycieNiemozliweError) as blad:
+    with pytest.raises(srodki_trwale.KpirError) as blad:
         srodki_trwale.zbadz_skladnik(
             conn,
             srodek_id,
@@ -467,7 +448,6 @@ def test_zbycie_odmawia_gdy_sa_odpisy_po_miesiacu_zbycia(conn: sqlite3.Connectio
         )
     assert "2026-10" in str(blad.value)
     assert "2026-11" in str(blad.value)
-
 
 def test_roczna_podstawa_z_dodatnim_wynikiem_ma_wlasciwy_znak_kosztu(
     conn: sqlite3.Connection,

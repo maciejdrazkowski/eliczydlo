@@ -54,7 +54,6 @@ _NABYWCA = Podmiot(
     nip="1111111111", nazwa="Gmina Testowa", adres_l1="ul. Urzędowa 5", adres_l2="00-002 Testowo"
 )
 
-
 def _zbuduj_dane(numer: str) -> DaneFaktury:
     return DaneFaktury(
         numer=numer,
@@ -74,7 +73,6 @@ def _zbuduj_dane(numer: str) -> DaneFaktury:
             ),
         ),
     )
-
 
 @pytest.fixture
 def cfg(tmp_path) -> Konfiguracja:
@@ -98,7 +96,6 @@ def cfg(tmp_path) -> Konfiguracja:
         },
     )
 
-
 @pytest.fixture
 def conn_bez_rachunku(tmp_path):
     """Zmigrowana baza BEZ żadnego wiersza w kartotece `rachunek_bankowy`
@@ -108,7 +105,6 @@ def conn_bez_rachunku(tmp_path):
     db.migruj(polaczenie)
     yield polaczenie
     polaczenie.close()
-
 
 @pytest.fixture
 def conn(tmp_path):
@@ -120,14 +116,13 @@ def conn(tmp_path):
     yield polaczenie
     polaczenie.close()
 
-
 def test_wystaw_odmawia_bez_domyslnego_rachunku_zaden_numer_nie_ginie(conn_bez_rachunku, cfg):
     """Odmowa jest TWARDA i musi paść PRZED rezerwacją numeru — tak samo
     jak stop 9a (`test_faktury_wystaw.py::
     test_stop_9a_blokuje_przed_rezerwacja_numeru_zaden_numer_nie_ginie`).
     Brak rachunku, tak jak brak numeru rachunku na fakturze, nie ma prawa
     zmarnować numeru z puli."""
-    with pytest.raises(faktury_wystaw.BrakDomyslnegoRachunkuError):
+    with pytest.raises(faktury_wystaw.FakturyError):
         faktury_wystaw.wystaw(
             cfg,
             conn_bez_rachunku,
@@ -144,11 +139,10 @@ def test_wystaw_odmawia_bez_domyslnego_rachunku_zaden_numer_nie_ginie(conn_bez_r
         == 0
     )
 
-
 def test_wystaw_odmawia_gdy_rachunek_jest_ale_nieaktywny_lub_niedomyslny(conn_bez_rachunku, cfg):
     """Rachunek istniejący, ale nieoznaczony jako domyślny+aktywny naraz,
     NIE jest wystarczający — program nie zgaduje „jedynego, jaki jest”
-    (patrz `BrakDomyslnegoRachunkuError`).
+    (patrz `FakturyError`, kod `faktury.brak_domyslnego_rachunku`).
 
 : nazwa/docstring obiecuje DWA przypadki („nieaktywny LUB
     niedomyślny"), a to ciało konstruowało WYŁĄCZNIE aktywny-ale-nie-
@@ -176,7 +170,7 @@ def test_wystaw_odmawia_gdy_rachunek_jest_ale_nieaktywny_lub_niedomyslny(conn_be
     )
     conn_bez_rachunku.commit()
 
-    with pytest.raises(faktury_wystaw.BrakDomyslnegoRachunkuError):
+    with pytest.raises(faktury_wystaw.FakturyError):
         faktury_wystaw.wystaw(
             cfg,
             conn_bez_rachunku,
@@ -185,7 +179,6 @@ def test_wystaw_odmawia_gdy_rachunek_jest_ale_nieaktywny_lub_niedomyslny(conn_be
             nabywca_nip="1111111111",
             tryb="offline",
         )
-
 
 def test_domyslny_ale_nieaktywny_jest_odrzucany_juz_przez_schemat(conn_bez_rachunku):
     """Druga połowa „nieaktywny lub niedomyślny" z testu wyżej: rachunek
@@ -201,7 +194,6 @@ def test_domyslny_ale_nieaktywny_jest_odrzucany_juz_przez_schemat(conn_bez_rachu
             "(wlasciciel_typ, wlasciciel_nazwa, iban, zrodlo, aktywny, domyslny) "
             "VALUES ('wlasny', 'Testowa', 'PL61109010140000071219812874', 'recznie', 0, 1)"
         )
-
 
 def test_wystaw_zapisuje_snapshot_rachunku_na_fakturze(conn, cfg):
     wynik = faktury_wystaw.wystaw(
@@ -223,7 +215,6 @@ def test_wystaw_zapisuje_snapshot_rachunku_na_fakturze(conn, cfg):
     ).fetchone()
     assert wiersz["rachunek_bankowy_iban"] == "PL27114020040000300201355387"
     assert wiersz["rachunek_bankowy_bank"] == "mBank"
-
 
 def test_zmiana_domyslnego_rachunku_nie_dotyka_juz_wystawionej_faktury(conn, cfg):
     """Dowód snapshotu, nie wskaźnika (migracja 0027): zmiana rachunku
@@ -261,7 +252,6 @@ def test_zmiana_domyslnego_rachunku_nie_dotyka_juz_wystawionej_faktury(conn, cfg
     ).fetchone()
     assert wiersz["rachunek_bankowy_iban"] == "PL27114020040000300201355387"
 
-
 def test_wystawiona_faktura_niesie_rachunek_w_xml_ksef_i_odtwarza_sie_bajt_w_bajt(conn, cfg):
     """OD ZADANIA rachunek WCHODZI do XML wysyłanego do KSeF
     (`Fa/Platnosc/RachunekBankowy/NrRB`) — inaczej nabywca pobierający
@@ -295,7 +285,6 @@ def test_wystawiona_faktura_niesie_rachunek_w_xml_ksef_i_odtwarza_sie_bajt_w_baj
     # obecną.
     faktury_odtworz.sprawdz_odtworzenie(odtworzone, xml_bytes)
 
-
 def test_odtworz_z_bazy_zwraca_none_dla_faktury_sprzed_migracji(conn, cfg):
     """Faktura wystawiona, zanim kolumny istniały, ma tam NULL —
     `odtworz_z_bazy` musi przenieść `None`, nie zgadnąć rachunku z
@@ -315,7 +304,6 @@ def test_odtworz_z_bazy_zwraca_none_dla_faktury_sprzed_migracji(conn, cfg):
     assert odtworzone.rachunek_iban is None
     assert odtworzone.rachunek_bank is None
 
-
 def _tekst_widoczny_w_pdf(sciezka_pdf: Path) -> bytes:
     """Wyciąga i łączy treść WSZYSTKICH strumieni PDF-a (`reportlab`
     koduje je domyślnie ASCII85 + Flate — `rl_settings.pageCompression`),
@@ -329,7 +317,6 @@ def _tekst_widoczny_w_pdf(sciezka_pdf: Path) -> bytes:
         except (zlib.error, ValueError):
             continue  # obraz albo strumień, którego test nie potrzebuje
     return polaczone
-
 
 def test_pdf_pokazuje_numer_rachunku(tmp_path):
     dane = DaneFaktury(
@@ -356,7 +343,6 @@ def test_pdf_pokazuje_numer_rachunku(tmp_path):
     # Grupy po cztery znaki — tak IBAN drukuje się dla człowieka.
     assert b"PL27 1140 2004 0000 3002 0135 5387" in tresc
     assert b"mBank" in tresc
-
 
 def test_pdf_dla_faktury_bez_zapisanego_rachunku_mowi_to_wprost_nie_pomija(tmp_path):
     """`rachunek_iban=None` (faktura sprzed migracji 0027 albo błąd

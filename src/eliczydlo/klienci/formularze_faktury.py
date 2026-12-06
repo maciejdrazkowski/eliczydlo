@@ -38,7 +38,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import TYPE_CHECKING
 
-from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
+from eliczydlo.bledy import BladFormularzaFakturyError, KonfiguracjaError, NieprawidloweDaneError
 from eliczydlo.core import config as core_config
 from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury, TrybVAT
@@ -63,23 +63,6 @@ _ZALACZNIK_15_TAK = frozenset({"1", "tak", "true"})
 _ZALACZNIK_15_NIE = frozenset({"0", "nie", "false"})
 
 _WZORZEC_DATY = re.compile(r"\d{4}-\d{2}-\d{2}")
-
-
-class BladFormularzaFakturyError(ValueError):
-    """Napis z formularza nie jest poprawnym polem faktury.
-
-    `pole` nazywa pole po polsku, `komunikat` mówi, co jest nie tak, a
-    `pozycja` (od 1) wskazuje wiersz pozycji albo jest `None` dla pola
-    nagłówka. `str(e)` to gotowe zdanie dla człowieka; wołający, który
-    ma własną etykietę wiersza (np. `--pozycja ...` w wierszu poleceń),
-    składa swoje zdanie z `komunikat`."""
-
-    def __init__(self, pole: str, komunikat: str, *, pozycja: int | None = None) -> None:
-        self.pole = pole
-        self.komunikat = komunikat
-        self.pozycja = pozycja
-        gdzie = f"Pozycja {pozycja}, pole „{pole}”" if pozycja is not None else f"Pole „{pole}”"
-        super().__init__(f"{gdzie}: {komunikat}")
 
 
 @dataclass(frozen=True)
@@ -134,15 +117,13 @@ def _tekst(pole: str, wartosc: str, *, maks: int | None = None, pozycja: int | N
     """Wymagany napis: przycięty, niepusty, w granicach schematu."""
     if not isinstance(wartosc, str):
         raise BladFormularzaFakturyError(
-            pole, f"oczekiwano tekstu, otrzymano {type(wartosc).__name__}.", pozycja=pozycja
-        )
+            pole, f"oczekiwano tekstu, otrzymano {type(wartosc).__name__}.", pozycja=pozycja)
     wynik = wartosc.strip()
     if not wynik:
         raise BladFormularzaFakturyError(pole, "pole jest wymagane i nie może być puste.", pozycja=pozycja)
     if maks is not None and len(wynik) > maks:
         raise BladFormularzaFakturyError(
-            pole, f"za długie ({len(wynik)} znaków, schemat FA(3) dopuszcza {maks}).", pozycja=pozycja
-        )
+            pole, f"za długie ({len(wynik)} znaków, schemat FA(3) dopuszcza {maks}).", pozycja=pozycja)
     return wynik
 
 
@@ -160,8 +141,7 @@ def _data(pole: str, wartosc: str | date) -> date:
         return date.fromisoformat(tekst)
     except ValueError:
         raise BladFormularzaFakturyError(
-            pole, f"„{wartosc}” nie jest datą w zapisie RRRR-MM-DD."
-        ) from None
+            pole, f"„{wartosc}” nie jest datą w zapisie RRRR-MM-DD.") from None
 
 
 def _liczba(pole: str, tekst: str, *, pozycja: int) -> Decimal:
@@ -174,14 +154,12 @@ def _liczba(pole: str, tekst: str, *, pozycja: int) -> Decimal:
             pole,
             f"„{tekst}” nie jest liczbą — ilość i cena netto muszą być liczbami, "
             "np. „1 234,56” albo „1234.56”.",
-            pozycja=pozycja,
-        ) from e
+            pozycja=pozycja,) from e
     if not wartosc.is_finite():
         raise BladFormularzaFakturyError(
             pole,
             f"„{tekst}” nie jest liczbą skończoną — ilość i cena netto muszą być liczbami.",
-            pozycja=pozycja,
-        )
+            pozycja=pozycja,)
     return wartosc
 
 
@@ -200,8 +178,7 @@ def _zalacznik_15(wartosc: bool | str | None, *, pozycja: int) -> bool:
         "załącznik 15",
         f"znacznik załącznika nr 15 (ZALACZNIK_15) musi być jedną z "
         f"{sorted(_ZALACZNIK_15_TAK | _ZALACZNIK_15_NIE)}, otrzymano {wartosc!r}.",
-        pozycja=pozycja,
-    )
+        pozycja=pozycja,)
 
 
 def _wiersz_pusty(wiersz: WierszPozycji) -> bool:
@@ -297,8 +274,7 @@ def przygotuj_dane_faktury(
         tryb = "zwolniony_113"
     else:
         raise BladFormularzaFakturyError(
-            "tryb VAT", f"musi być jednym z {list(_TRYBY_VAT)}, otrzymano {pola.tryb_vat!r}."
-        )
+            "tryb VAT", f"musi być jednym z {list(_TRYBY_VAT)}, otrzymano {pola.tryb_vat!r}.")
 
     def zbuduj_dane(numer: str) -> DaneFaktury:
         return DaneFaktury(

@@ -50,6 +50,8 @@ from decimal import Decimal
 from itertools import combinations
 from pathlib import Path
 
+from eliczydlo.bledy import DokumentyError, DuplikatDokumentuError
+
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -58,61 +60,6 @@ from eliczydlo.dokumenty import model
 from eliczydlo.dokumenty.model import Dokument
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.uslugi.wejscie import operacja
-
-
-class DuplikatDokumentuError(Exception):
-    """Ten dokument już jest w bazie — te same bajty albo ten sam numer
-    KSeF. Nosi wskazanie istniejącego wiersza, żeby dało się pokazać
-    człowiekowi, KIEDY i JAKO CO tamten wszedł, a nie tylko powiedzieć
-    „już był"."""
-
-    def __init__(self, komunikat: str, istniejacy: Dokument) -> None:
-        super().__init__(komunikat)
-        self.istniejacy = istniejacy
-
-
-class DokumentZaksiegowanyError(RuntimeError):
-    """Data dokumentu, który już jest zaksięgowany, nie zmienia się tędy.
-
-    Dla dokumentu leżącego bez wpisu (`encja_typ IS NULL`) data jest
-    luźną metadaną — poprawka literówki. Dla dokumentu zaksięgowanego
-    jest częścią zapisu, który opisuje: zmiana daty po fakcie
-    fałszowałaby to, co księga już stwierdziła. Korekta zaksięgowanego
-    dokumentu idzie inną drogą (storno/korekta), nie przez to
-    polecenie."""
-
-
-class DataWZamknietymMiesiacuError(RuntimeError):
-    """Odmowa zmiany daty, gdy stara ALBO nowa data wskazuje na miesiąc już
-    zamknięty (`kpir.zamkniecie.czy_zamkniety`).
-
-    Zamknięcie miesiąca jest nieodwracalne (`uslugi.kpir
-    .zamknij_miesiac_i_eksportuj`) — funkcji odwracającej program nie ma
-    w żadnej postaci. Bez tej odmowy przestawianie dat dokumentów byłoby
-    tylnymi drzwiami w obie strony: wyprowadzenie dokumentu z miesiąca,
-    który go blokował, PO tym jak miesiąc się zamknął (dowód, że blokada
-    była prawdziwa, znika po fakcie), albo wprowadzenie go do miesiąca
-    już zamkniętego, gdzie żadna bramka go już nie zobaczy."""
-
-
-class EncjaNieIstniejeError(RuntimeError):
-    """Dokument nie da się powiązać z encją, której nie ma.
-
-    `powiaz_z_encja` od sprawdza istnienie DOKUMENTU — ten wyjątek
-    domyka drugą, symetryczną stronę: istnienie ENCJI, z którą wiąże.
-    Bez tego sprawdzenia literówka w `--encja-id` wiązała dokument po
-    cichu z niewłaściwym albo nieistniejącym wierszem — bez błędu, bez
-    ostrzeżenia; wychodziło dopiero, gdy ktoś otworzył szczegóły encji i
-    zobaczył dokument, który tam nie należy, albo nie zobaczył tego,
-    który należy. Celowo NIE naprawione w GUI (
-    `gui/screens/dokumenty.py::_PowiazDialog`) — druga walidacja w oknie
-    powtórzyłaby regułę, której warstwa usług nie miała."""
-
-
-class KolizjaNazwyKopiiError(RuntimeError):
-    """Pod nazwą, którą dostałaby kopia w `dane/zalaczniki/`, leży inny
-    plik. Kopia wstrzymana, nic nie zapisano — komunikat dla właściciela,
-    nie traceback."""
 
 
 @dataclass(frozen=True)
@@ -171,16 +118,14 @@ def zarejestruj_plik(
             raise DuplikatDokumentuError(
                 "Ten sam plik (co do bajtu) już jest w rejestrze: "
                 f"{_opis(istniejacy)}.",
-                istniejacy,
-            )
+                istniejacy,)
         if nr_ksef:
             po_numerze = model.po_nr_ksef(conn, nr_ksef)
             if po_numerze is not None:
                 raise DuplikatDokumentuError(
                     f"Dokument o numerze KSeF {nr_ksef} już jest w rejestrze: "
                     f"{_opis(po_numerze)}.",
-                    po_numerze,
-                )
+                    po_numerze,)
 
         kandydaci = [
             d
@@ -288,10 +233,9 @@ def zarejestruj_kopie(
             raise DuplikatDokumentuError(komunikat, istniejacy)
         if cel.exists():
             if cel.read_bytes() != bajty:
-                raise KolizjaNazwyKopiiError(
+                raise DokumentyError(
                     f"W {katalog} leży już inny plik pod nazwą {cel.name} — "
-                    "kopia wstrzymana, nic nie zapisano."
-                )
+                    "kopia wstrzymana, nic nie zapisano.", kod="dokumenty.kolizja_nazwy_kopii")
         else:
             katalog.mkdir(parents=True, exist_ok=True)
             tymczasowy = cel.with_name(cel.name + ".tmp")
@@ -370,8 +314,7 @@ def kopia_dla_wpisu(
                 f"Ten plik jest już w rejestrze jako dokument #{istniejacy.id} i "
                 f"wskazuje go wpis: {opisy}. Jeden plik przypina się do jednego "
                 "wpisu — usuń tamten wpis albo dołącz inny plik.",
-                istniejacy,
-            ) from e
+                istniejacy,) from e
         if (
             istniejacy.rodzaj != "inny"
             or istniejacy.encja_typ is not None
@@ -449,8 +392,8 @@ def kopia_dla_wpisu(
 #: bez potrzeby, skoro `powiaz_z_encja` jest JEDYNĄ produkcyjną drogą
 #: zapisu do `encja_typ`/`encja_id` (CLI `dokumenty powiaz`,) i
 #: sprawdzenie niżej broni jej w całości. Zostaje więc świadomie
-#: sprawdzeniem w warstwie usług, jak `DokumentZaksiegowanyError`/
-#: `DataWZamknietymMiesiacuError` wyżej — nie brakiem decyzji.
+#: sprawdzeniem w warstwie usług, jak odmowy `dokumenty.dokument_zaksiegowany`/
+#: `dokumenty.data_w_zamknietym_miesiacu` wyżej — nie brakiem decyzji.
 _TABELA_ENCJI: dict[str, str] = {
     "faktura_sprzedazy": "faktura_sprzedazy",
     "faktura_zakupu": "faktura_zakupu",
@@ -504,7 +447,7 @@ def powiaz_z_encja(
     Sprawdzenie istnienia ENCJI dołączyło — symetryczna druga
     połowa: bez niego literówka w `--encja-id` wiązała dokument po
     cichu z niewłaściwym albo nieistniejącym wierszem (patrz
-    `EncjaNieIstniejeError` i `_TABELA_ENCJI` wyżej)."""
+    `DokumentyError` z kodem `dokumenty.encja_nie_istnieje` i `_TABELA_ENCJI` wyżej)."""
     if encja_typ in _TYPY_WIAZANE_PRZEZ_WPIS and not wiazanie_wpisu:
         raise ValueError(
             f"Dokumentu nie wiąże się ręcznie z typem „{encja_typ}”. "
@@ -545,10 +488,9 @@ def powiaz_z_encja(
                     f"Dokument #{dokument_id} jest przypięty do wpisu: {opis}. {reszta}"
                 )
         if not _encja_istnieje(conn, encja_typ=encja_typ, encja_id=encja_id):
-            raise EncjaNieIstniejeError(
+            raise DokumentyError(
                 f"Nie ma {encja_typ} #{encja_id} — nie można powiązać dokumentu "
-                f"#{dokument_id} z encją, której nie ma."
-            )
+                f"#{dokument_id} z encją, której nie ma.", kod="dokumenty.encja_nie_istnieje")
         model.powiaz_z_encja(
             conn, dokument_id, encja_typ=encja_typ, encja_id=encja_id
         )
@@ -595,7 +537,7 @@ def ustaw_date(
     ## Dlaczego TYLKO dla dokumentu niezaksięgowanego
 
     Zaksięgowany dokument ma datę, która jest już częścią zapisu w
-    księdze — `DokumentZaksiegowanyError` niżej. Rozszerzanie tego
+    księdze — odmowa `dokumenty.dokument_zaksiegowany` niżej. Rozszerzanie tego
     polecenia na dokumenty zaksięgowane byłoby cichą zmianą treści
     zamkniętego (albo choćby tylko zapisanego) wpisu z pominięciem
     korekty/storna.
@@ -627,23 +569,21 @@ def ustaw_date(
         if dokument is None:
             raise ValueError(f"Nie ma dokumentu #{dokument_id} w rejestrze.")
         if dokument.zaksiegowany:
-            raise DokumentZaksiegowanyError(
+            raise DokumentyError(
                 f"Dokument #{dokument_id} jest już zaksięgowany jako "
                 f"{dokument.encja_typ} #{dokument.encja_id} — jego data jest "
-                "częścią zapisu w księdze i nie zmienia się tym poleceniem."
-            )
+                "częścią zapisu w księdze i nie zmienia się tym poleceniem.", kod="dokumenty.dokument_zaksiegowany")
 
         for etykieta, wartosc in (
             ("Obecna", dokument.data_dokumentu),
             ("Nowa", data_dokumentu),
         ):
             if wartosc and kpir_zamkniecie.czy_zamkniety(conn, wartosc[:7]):
-                raise DataWZamknietymMiesiacuError(
+                raise DokumentyError(
                     f"{etykieta} data dokumentu #{dokument_id} ({wartosc}) należy "
                     f"do miesiąca {wartosc[:7]}, a ten jest już zamknięty. "
                     "Zamknięcie miesiąca jest nieodwracalne — zmiana daty nie "
-                    "może go obejść w żadną stronę."
-                )
+                    "może go obejść w żadną stronę.", kod="dokumenty.data_w_zamknietym_miesiacu")
 
         stara_data = dokument.data_dokumentu
         conn.execute(

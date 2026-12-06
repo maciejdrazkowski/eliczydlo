@@ -34,7 +34,6 @@ _NABYWCA = Podmiot(
     nip="1111111111", nazwa="Gmina Testowa", adres_l1="ul. Urzędowa 5", adres_l2="00-002 Testowo"
 )
 
-
 def _zbuduj_dane(numer: str) -> DaneFaktury:
     return DaneFaktury(
         numer=numer,
@@ -52,7 +51,6 @@ def _zbuduj_dane(numer: str) -> DaneFaktury:
         ),
     )
 
-
 @pytest.fixture
 def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
@@ -60,7 +58,6 @@ def conn(tmp_path):
     oznacz_podmiot(polaczenie)
     yield polaczenie
     polaczenie.close()
-
 
 @pytest.fixture
 def cfg(tmp_path) -> Konfiguracja:
@@ -84,14 +81,13 @@ def cfg(tmp_path) -> Konfiguracja:
         },
     )
 
-
 def test_konto_puste_odmawia_wystawienia_a_po_dodaniu_rachunku_dziala(conn, cfg):
     """Dowód end-to-end zadania: PRZED dodaniem rachunku wystawienie
     faktury jest niemożliwe, a jedynym legalnym sposobem
     naprawy tego stanu — bez tej funkcji — był surowy SQL."""
     kontekst = kontekst_testowy()
 
-    with pytest.raises(faktury_wystaw.BrakDomyslnegoRachunkuError):
+    with pytest.raises(faktury_wystaw.FakturyError):
         faktury_wystaw.wystaw(
             cfg, conn, zbuduj_dane=_zbuduj_dane, rok=2026,
             nabywca_nip="1111111111", tryb="offline",
@@ -110,7 +106,6 @@ def test_konto_puste_odmawia_wystawienia_a_po_dodaniu_rachunku_dziala(conn, cfg)
     assert wynik.rachunek_iban == _IBAN_A
     assert wynik.rachunek_bank == "mBank"
 
-
 def test_dodaj_rachunek_wlasny_uzupelnia_nip_z_konfiguracji_gdy_pominiety(conn, cfg):
     kontekst = kontekst_testowy()
     rachunek_id = uslugi_bank.dodaj_rachunek(
@@ -122,7 +117,6 @@ def test_dodaj_rachunek_wlasny_uzupelnia_nip_z_konfiguracji_gdy_pominiety(conn, 
         "SELECT wlasciciel_nip FROM rachunek_bankowy WHERE id = ?", (rachunek_id,)
     ).fetchone()
     assert wiersz["wlasciciel_nip"] == cfg.firma_nip
-
 
 def test_dodaj_rachunek_kontrahenta_nie_wymysla_nip_gdy_pominiety(conn, cfg):
     """`wlasciciel_nip=None` dla kontrahenta zostaje `None` — auto-uzupełnienie
@@ -139,7 +133,6 @@ def test_dodaj_rachunek_kontrahenta_nie_wymysla_nip_gdy_pominiety(conn, cfg):
     ).fetchone()
     assert wiersz["wlasciciel_nip"] is None
 
-
 def test_dodaj_rachunek_zapisuje_dziennik_zdarzen(conn, cfg):
     kontekst = kontekst_testowy()
     rachunek_id = uslugi_bank.dodaj_rachunek(
@@ -154,7 +147,6 @@ def test_dodaj_rachunek_zapisuje_dziennik_zdarzen(conn, cfg):
     ).fetchone()
     assert wpis["encja"] == "rachunek_bankowy"
     assert wpis["encja_id"] == rachunek_id
-
 
 def test_dodaj_rachunek_z_blednym_iban_nie_zapisuje_nic(conn, cfg):
     kontekst = kontekst_testowy()
@@ -171,7 +163,6 @@ def test_dodaj_rachunek_z_blednym_iban_nie_zapisuje_nic(conn, cfg):
         ).fetchone()[0]
         == 0
     )
-
 
 def test_ustaw_rachunek_domyslny_przez_usluge_nie_rusza_juz_wystawionych_faktur(conn, cfg):
     """Punkt 4 z odbioru zadania: zmiana rachunku domyślnego przez
@@ -211,7 +202,6 @@ def test_ustaw_rachunek_domyslny_przez_usluge_nie_rusza_juz_wystawionych_faktur(
     assert wiersz_pierwszej["rachunek_bankowy_iban"] == _IBAN_A
     assert rachunek_a != rachunek_b  # dwa różne wiersze kartoteki, nie ten sam edytowany
 
-
 def test_ustaw_rachunek_domyslny_zapisuje_dziennik_zdarzen(conn, cfg):
     kontekst = kontekst_testowy()
     rachunek_a = uslugi_bank.dodaj_rachunek(
@@ -233,7 +223,6 @@ def test_ustaw_rachunek_domyslny_zapisuje_dziennik_zdarzen(conn, cfg):
     ).fetchone()
     assert wpis["encja_id"] == rachunek_b
     assert rachunek_a != rachunek_b
-
 
 def test_dezaktywuj_rachunek_zapisuje_dziennik_zdarzen(conn, cfg):
     kontekst = kontekst_testowy()
@@ -260,7 +249,6 @@ def test_dezaktywuj_rachunek_zapisuje_dziennik_zdarzen(conn, cfg):
     ).fetchone()
     assert wpis["encja_id"] == rachunek_id
 
-
 def test_dezaktywuj_rachunek_odrzuca_domyslny_przez_usluge(conn, cfg):
     kontekst = kontekst_testowy()
     rachunek_id = uslugi_bank.dodaj_rachunek(
@@ -272,7 +260,6 @@ def test_dezaktywuj_rachunek_odrzuca_domyslny_przez_usluge(conn, cfg):
         uslugi_bank.dezaktywuj_rachunek(
             cfg, conn, rachunek_id, kontekst=kontekst, powod="Zamkniety"
         )
-
 
 def test_dodaj_rachunek_reaktywuje_zamiast_dublowac_po_dezaktywacji_przez_usluge(conn, cfg):
     """Ten sam dowod co w test_bank_rachunki.py, ale przez CALA warstwe
@@ -306,10 +293,8 @@ def test_dodaj_rachunek_reaktywuje_zamiast_dublowac_po_dezaktywacji_przez_usluge
     assert wiersz["nazwa_banku"] == "Nowy Bank"
     assert wiersz["aktywny"] == 1
 
-
 def test_wiersze_rachunkow_pusta_kartoteka_zwraca_puste(conn, cfg):
     assert uslugi_bank.wiersze_rachunkow(cfg, conn) == ()
-
 
 def test_wiersze_rachunkow_rachunek_bez_sprawdzenia_jest_niesprawdzony(conn, cfg):
     kontekst = kontekst_testowy()
@@ -332,7 +317,6 @@ def test_wiersze_rachunkow_rachunek_bez_sprawdzenia_jest_niesprawdzony(conn, cfg
     assert wiersz.aktywny is True
     assert wiersz.domyslny is True
 
-
 def _zapisz_weryfikacje(conn, *, nip, rachunek, data_sprawdzenia, przypisany):
     conn.execute(
         "INSERT INTO weryfikacja_rachunku "
@@ -347,7 +331,6 @@ def _zapisz_weryfikacje(conn, *, nip, rachunek, data_sprawdzenia, przypisany):
         ),
     )
     conn.commit()
-
 
 def test_wiersze_rachunkow_odczytuje_najswiezszy_stan_bialej_listy(conn, cfg):
     kontekst = kontekst_testowy()
@@ -370,7 +353,6 @@ def test_wiersze_rachunkow_odczytuje_najswiezszy_stan_bialej_listy(conn, cfg):
     assert wiersz.biala_lista_status == "zweryfikowany"
     assert wiersz.biala_lista_data == date(2026, 8, 20)
 
-
 def test_wiersze_rachunkow_odmowa_wykazu_to_poza_weryfikacja(conn, cfg):
     kontekst = kontekst_testowy()
     uslugi_bank.dodaj_rachunek(
@@ -385,7 +367,6 @@ def test_wiersze_rachunkow_odmowa_wykazu_to_poza_weryfikacja(conn, cfg):
 
     (wiersz,) = uslugi_bank.wiersze_rachunkow(cfg, conn)
     assert wiersz.biala_lista_status == "poza_weryfikacja"
-
 
 def test_wiersze_rachunkow_awaria_zapytania_to_niesprawdzony_nie_odmowa(conn, cfg):
     """`przypisany IS NULL` (migracja 0018: awaria sieci/API) NIE wolno
@@ -404,7 +385,6 @@ def test_wiersze_rachunkow_awaria_zapytania_to_niesprawdzony_nie_odmowa(conn, cf
 
     (wiersz,) = uslugi_bank.wiersze_rachunkow(cfg, conn)
     assert wiersz.biala_lista_status == "niesprawdzony"
-
 
 def test_wiersze_rachunkow_filtruje_po_wlascicielu(conn, cfg):
     kontekst = kontekst_testowy()
@@ -428,7 +408,6 @@ def test_wiersze_rachunkow_filtruje_po_wlascicielu(conn, cfg):
     wszystkie = uslugi_bank.wiersze_rachunkow(cfg, conn)
     assert len(wszystkie) == 2
 
-
 def test_wiersze_rachunkow_wlasny_bez_nip_dopasowuje_przez_cfg_firma_nip(conn, cfg):
     """rachunek_bankowy.wlasciciel_nip moze byc NULL nawet dla rachunku
     wlasnego (np. zasianego z importu wyciagu) -- dopasowanie do bialej
@@ -448,7 +427,6 @@ def test_wiersze_rachunkow_wlasny_bez_nip_dopasowuje_przez_cfg_firma_nip(conn, c
     (wiersz,) = uslugi_bank.wiersze_rachunkow(cfg, conn)
     assert wiersz.wlasciciel_nip is None
     assert wiersz.biala_lista_status == "zweryfikowany"
-
 
 def test_wiersze_rachunkow_bez_konfiguracji_nip_firmy_nie_wybucha(conn, cfg):
     """Stan 9 ekranu: brak config.toml [firma] nip ma zablokowac
