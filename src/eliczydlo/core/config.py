@@ -488,9 +488,10 @@ class Konfiguracja:
                 return date.fromisoformat(wartosc.strip())
             except ValueError as exc:
                 raise KonfiguracjaError(
-                    f"config.toml [podatnik] data_urodzenia = {wartosc!r} nie ma "
-                    "postać RRRR-MM-DD. Popraw wpis (data bez cudzysłowów też jest "
-                    "poprawna: 1990-01-01).",
+                    "config.toml [podatnik] data_urodzenia ma napis, który nie "
+                    "jest datą w postaci RRRR-MM-DD. Popraw wpis (data bez "
+                    "cudzysłowów też jest poprawna); treści pola komunikat nie "
+                    "przepisuje, bo to dana osobowa.",
                     kod="konfiguracja.podatnik_data_urodzenia",
                 ) from exc
         return wartosc
