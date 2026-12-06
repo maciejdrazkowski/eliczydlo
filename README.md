@@ -15,6 +15,7 @@
   <a href="docs/INSTALACJA-WINDOWS.md">Instalacja na Windows</a> ·
   <a href="docs/INSTALACJA-SERWERA.md">Instalacja na serwerze</a> ·
   <a href="#zrzuty-ekranu">Zrzuty ekranu</a> ·
+  <a href="CHANGELOG.md">Historia zmian</a> ·
   <a href="LICENSE">Licencja MIT</a>
 </p>
 
@@ -257,10 +258,18 @@ Zrzuty w `docs/zrzuty/` odtwarzają skrypty, które same zakładają fikcyjną f
 
 Program pracuje na danych finansowych i osobowych. Do repozytorium nie wolno dodawać skanów, PDF, obrazów, baz, certyfikatów, tokenów ani haseł (`.gitignore` to wymusza). Wyjątkiem są ilustracje samego programu i zrzuty ekranu w `docs/zrzuty/` z danymi fikcyjnymi. Przed operacją na prawdziwej bazie zrób zrzut (`backup zrzut`). KSeF w środowisku `prod` przyjmuje faktury nieodwołalnie, dlatego domyślne środowisko to `test`.
 
+Lukę w zabezpieczeniach zgłasza się prywatnie. Jak to zrobić i czego nie wklejać, opisuje [`SECURITY.md`](SECURITY.md).
+
+## Zgłaszanie błędów i pomoc
+
+- **Błąd w programie albo brakująca funkcja:** zgłoszenie na GitHubie z formularza „Błąd w programie” albo „Propozycja zmiany”. Zgłoszenia są publiczne: nie wklejaj do nich NIP-u, kwot, faktur ani innych prawdziwych danych firmy, tylko zmyślony przykład, na którym błąd też występuje.
+- **Luka w zabezpieczeniach:** zgłoś ją prywatnie, nie na publicznym zgłoszeniu. Jak to zrobić i czego nie wklejać, opisuje [`SECURITY.md`](SECURITY.md).
+- **Pytanie o własne podatki:** program nie udziela porad podatkowych; zwróć się do Krajowej Informacji Skarbowej albo do księgowego.
+- **Chcesz pomóc w rozwoju:** jak uruchomić program i testy oraz jak przygotować zmianę, opisuje [`CONTRIBUTING.md`](CONTRIBUTING.md), a zasady pracy nad kodem [`AGENTS.md`](AGENTS.md).
+- **Historia zmian:** [`CHANGELOG.md`](CHANGELOG.md).
+
 ## Licencja
 
 MIT, pełny tekst w pliku `LICENSE`. Program wolno używać, zmieniać, rozpowszechniać i sprzedawać, także w programach zamkniętych, pod warunkiem dołączenia informacji o prawach autorskich i tekstu licencji. Program jest bez gwarancji.
 
 **Program nie zastępuje księgowego ani doradcy podatkowego: za deklaracje, faktury i wpłaty odpowiada ten, kto je składa i wysyła, więc przed wysyłką do urzędu sprawdź wynik.**
-
-Zgłoszenia na GitHubie są publiczne: nie wklejaj do nich NIP-u, kwot, faktur ani innych prawdziwych danych firmy, tylko zmyślony przykład, na którym błąd też występuje.

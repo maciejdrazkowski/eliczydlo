@@ -1,0 +1,61 @@
+# Jak pomóc
+
+Program jest napisany w Pythonie (okno w PySide6, strona w FastAPI i HTMX) i ma licencję MIT. Ten plik mówi, jak uruchomić program i testy oraz jak przygotować zmianę. Zasady pracy nad kodem, których pilnują testy, są w [`AGENTS.md`](AGENTS.md). Ten plik ich nie powtarza, więc przeczytaj je w całości przed pierwszą zmianą.
+
+## Zanim zaczniesz
+
+- Błąd w programie albo brakująca funkcja: zgłoszenie na GitHubie z formularza „Błąd w programie” albo „Propozycja zmiany”. Zgłoszenia są publiczne, więc podawaj w nich wyłącznie dane zmyślone.
+- Luka w zabezpieczeniach: tylko prywatnie, jak opisuje [`SECURITY.md`](SECURITY.md).
+- Pytanie o własne podatki: do Krajowej Informacji Skarbowej albo do księgowego. Program nie udziela porad podatkowych.
+
+Większa zmiana zaczyna się od zgłoszenia z opisem tego, co ma zmienić dla użytkownika. Dzięki temu dwie osoby nie robią tej samej rzeczy, a decyzje o zakresie są zapisane przy zmianie.
+
+## Uruchomienie programu
+
+Wymagany jest Python 3.14. Pełny opis instalacji ze źródeł, konfiguracji i uruchomienia jest w [`README.md`](README.md) (sekcje „Instalacja”, „Konfiguracja” i „Uruchomienie”). Najkrótsza droga z katalogu `src`:
+
+```bash
+python -m venv .venv
+source .venv/bin/activate            # Windows: .venv\Scripts\activate
+pip install -r requirements-web.lock
+pip install --no-deps -e .
+pip install -e ".[dev]"              # pytest, mypy, hypothesis
+```
+
+Okno na Windows wymaga dodatkowo `pip install -r requirements-gui.lock` i ponownie `pip install --no-deps -e .`. Listę grup poleceń pokazuje `python -m eliczydlo --help`, a opis każdej grupy `python -m eliczydlo <grupa> --help`.
+
+Przykładowy `config.toml` w korzeniu repozytorium zawiera dane fikcyjne. Plik wskazuje się opcją `--config` albo zmienną środowiskową `ELICZYDLO_CONFIG`. Certyfikaty, hasła i tokeny nie wpisuje się do `config.toml`: leżą w katalogu z sekcji `[sekrety]` poza repozytorium (README, „Konfiguracja”). Do własnych eksperymentów używaj bazy w katalogu tymczasowym, nie prawdziwej księgi.
+
+## Testy
+
+Pełny zestaw biegnie w GitHub Actions (`.github/workflows/tests.yml`): przy pushu na `main` i po ręcznym uruchomieniu na gałęzi. Lokalnie uruchamiaj testy celowane, bo pełny bieg trwa długo i jest jednowątkowy celowo (testy okna przy równoległości przekraczają limity oczekiwania na sygnały):
+
+```bash
+cd src
+python -m pytest -q -p no:cacheprovider tests/test_architektura.py tests/test_konce_linii.py
+python -m pytest -q -p no:cacheprovider tests/test_<plik_zmienionego_modulu>.py
+```
+
+- `tests/test_architektura.py` i `tests/test_konce_linii.py` biegną przy każdej zmianie: pilnują reguł twardych z `AGENTS.md` i końców linii.
+- Testy okna wymagają PySide6, a na maszynie bez ekranu zmiennej `QT_QPA_PLATFORM=offscreen`. Bez PySide6 pliki testów okna pomijają się same.
+- Testy oznaczone `ksef_test`, `rclone_test` i `siec_test` są domyślnie wyłączone, bo wołają prawdziwe usługi. Kiedy je uruchomić, opisuje `src/tests/POMINIETE.md`. Nie kieruj ich na KSeF w środowisku `prod`.
+- Co musi spełniać test i wzorzec z `tests/golden/`, określa `AGENTS.md` („Testy i kontrola jakości”).
+- Typy: `python -m mypy eliczydlo/<pakiet>` z katalogu `src`; pakiety `core` i `uslugi` są sprawdzane w trybie `strict`.
+
+## Przygotowanie zmiany
+
+- Jeden pull request to jedna zmiana, z testem, który ją udowodni, i z opisem, co zmienia dla użytkownika.
+- Przed zgłoszeniem testy celowane i `mypy` na zmienionych modułach przechodzą u Ciebie. Pełny zestaw dla gałęzi w tym repozytorium uruchamia się ręcznie (`workflow_dispatch` w `tests.yml`) i wymaga prawa zapisu do repozytorium.
+- Wiadomości commitów są po polsku, w trybie rozkazującym albo opisowym, z powodem zmiany (`AGENTS.md`, „Konwencje”).
+- Repozytorium ma pliki z LF i z CRLF, a git niczego nie konwertuje: trzymaj konwencję pliku i nie normalizuj hurtowo (`src/tests/test_konce_linii.py`).
+- Dane w testach i przykładach są wyłącznie fikcyjne: żadnych skanów, baz, certyfikatów, tokenów, NIP, PESEL ani nazwisk prawdziwych osób i firm (reguła 1 w `AGENTS.md`). NIP, REGON, PESEL i IBAN w danych testowych mają poprawną sumę kontrolną tam, gdzie program ją sprawdza.
+
+## Dlaczego nazwy po polsku
+
+Nazwy w kodzie odpowiadają pojęciom z ustaw i formularzy. Funkcja `wymagaj_zbiegu_tytulow` sprawdza „zbieg tytułów do ubezpieczeń” z ustawy o systemie ubezpieczeń społecznych, `zapisz_remanent_i_eksportuj` dotyczy remanentu z przepisów o podatku dochodowym, a pola `P_1` do `P_4` w `jpk/pkpir.py` to pola `PKPIRInfo` pliku JPK_PKPiR. Dzięki temu kod da się sprawdzić z przepisem leżącym obok, a komunikat odmowy mówi tym samym językiem co urząd.
+
+Nowe nazwy pisz tak samo: weź termin z ustawy, rozporządzenia, objaśnień albo formularza (KPiR, JPK, DRA, pola deklaracji) i używaj go konsekwentnie w kodzie, testach i dokumentacji. Nie tłumacz istniejących nazw na angielski i nie wprowadzaj synonimów. Nazwa angielska jest na miejscu tylko tam, gdzie polska praktyka używa terminu angielskiego, na przykład `backup`.
+
+## Wydania
+
+Wydanie powstaje z tagu `v*`: workflow `instalator-windows.yml` buduje instalator i zakłada wydanie z plikiem. Opis wydania pisze się według wzoru w `.github/wzor_wydania.md`, a sekcja „Nieopublikowane” w `CHANGELOG.md` staje się numerem wydania.
