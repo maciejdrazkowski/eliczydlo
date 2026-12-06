@@ -384,6 +384,106 @@ def test_regon_z_liczby_w_toml_i_zla_dlugosc(tmp_path: Path):
         _ = cfg_z_regonem("12345").firma_regon
 
 
+def test_limit_producenta_jest_z_schemy_kedu():
+    """Stała `PRODUCENT_PROGRAMU_LIMIT_ZNAKOW` zgadza się z `maxLength`
+    typu `t_program_producent` w schemie KEDU leżącej w repo (postać
+    wydana przez organ, nieedytowana) — limit czytany od niezależnej
+    strony niż kod produkcyjny."""
+    schemat = etree.parse(str(XSD_DIR / kedu.PLIK_XSD))
+    maks = schemat.xpath(
+        "//xs:simpleType[@name='t_program_producent']"
+        "/xs:restriction/xs:maxLength/@value",
+        namespaces={"xs": "http://www.w3.org/2001/XMLSchema"},
+    )
+    assert maks == ["64"]
+    assert core_config.PRODUCENT_PROGRAMU_LIMIT_ZNAKOW == int(maks[0])
+
+
+@pytest.mark.parametrize("wpis", [None, 'producent_programu = ""'])
+def test_producent_bez_wpisu_daje_domene_projektu(tmp_path: Path, wpis: str | None):
+    """Brak wpisu `[zus]` w configu (i jawnie pusty string) daje wartość
+    projektu `eliczydlo.pl` (strona/CNAME), nie placeholder z
+    zanonimizowanego kodu."""
+    plik_config, _cfg, conn = _baza(tmp_path)
+    conn.close()
+    tresc = plik_config.read_text(encoding="utf-8")
+    if wpis is not None:
+        plik_config.write_text(f"{tresc}\n[zus]\n{wpis}\n", encoding="utf-8")
+    cfg = core_config.wczytaj(sciezka_config=plik_config)
+    assert cfg.zus_producent_programu == "eliczydlo.pl"
+
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+    conn.close()
+    assert _pole(wynik.xml, "/k:KEDU/k:naglowek.KEDU/k:program/k:producent") == "eliczydlo.pl"
+
+
+def test_producent_z_configu_trafia_do_naglowka_i_plik_przechodzi_xsd(tmp_path: Path):
+    """Wartość z `[zus] producent_programu` (tu: domenowa wartość
+    instancji) idzie w całości do `program/producent` nagłówka KEDU,
+    a plik DRA jest zgodny z schemą KEDU."""
+    plik_config, _cfg, conn = _baza(tmp_path)
+    conn.close()
+    tresc = plik_config.read_text(encoding="utf-8")
+    plik_config.write_text(
+        tresc + '\n[zus]\nproducent_programu = "  firma.example/ksiegowosc  "\n',
+        encoding="utf-8",
+    )
+    cfg = core_config.wczytaj(sciezka_config=plik_config)
+    # Białe znaki wokoło wartości to literówka w TOML, nie część nazwy.
+    assert cfg.zus_producent_programu == "firma.example/ksiegowosc"
+
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+    conn.close()
+    assert _pole(wynik.xml, "/k:KEDU/k:naglowek.KEDU/k:program/k:producent") == (
+        "firma.example/ksiegowosc"
+    )
+    from eliczydlo.core.xsd import WalidatorXSD
+
+    assert WalidatorXSD(XSD_DIR / kedu.PLIK_XSD).waliduj(wynik.xml).ok
+
+
+def test_producent_za_dlugi_odmowa_przy_odczycie_configu(tmp_path: Path):
+    """65 znaków łamie `maxLength` schemy KEDU: odmowa z nazwą pola przy
+    odczycie configu, zanim generator zbuduje plik — bez cichego
+    obcinania do 64."""
+    plik_config, _cfg, conn = _baza(tmp_path)
+    conn.close()
+    tresc = plik_config.read_text(encoding="utf-8")
+    za_dlugi = "a" * (core_config.PRODUCENT_PROGRAMU_LIMIT_ZNAKOW + 1)
+    plik_config.write_text(
+        tresc + f'\n[zus]\nproducent_programu = "{za_dlugi}"\n', encoding="utf-8"
+    )
+    cfg = core_config.wczytaj(sciezka_config=plik_config)
+    with pytest.raises(KonfiguracjaError, match="producent_programu"):
+        _ = cfg.zus_producent_programu
+
+
+def test_producent_liczba_w_toml_odmowa(tmp_path: Path):
+    plik_config, _cfg, conn = _baza(tmp_path)
+    conn.close()
+    tresc = plik_config.read_text(encoding="utf-8")
+    plik_config.write_text(tresc + "\n[zus]\nproducent_programu = 123\n", encoding="utf-8")
+    cfg = core_config.wczytaj(sciezka_config=plik_config)
+    with pytest.raises(KonfiguracjaError, match="cudzysłowie"):
+        _ = cfg.zus_producent_programu
+
+
+def test_producent_z_znakiem_poza_xml_odmowa(tmp_path: Path):
+    """Znak kontrolny złamałby plik KEDU dopiero w generatorze (treść
+    elementu XML 1.0), więc odmowa wychodzi już przy odczycie configu."""
+    plik_config, _cfg, conn = _baza(tmp_path)
+    conn.close()
+    tresc = plik_config.read_text(encoding="utf-8")
+    plik_config.write_text(
+        tresc + '\n[zus]\nproducent_programu = "firma\\u0001x"\n', encoding="utf-8"
+    )
+    cfg = core_config.wczytaj(sciezka_config=plik_config)
+    with pytest.raises(KonfiguracjaError, match="XML"):
+        _ = cfg.zus_producent_programu
+
+
 def test_wynik_niesie_kod_tytulu_i_opis_go_wypisuje(tmp_path: Path):
     _plik_config, cfg, conn = _baza(tmp_path)
     wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
