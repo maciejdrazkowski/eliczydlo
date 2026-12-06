@@ -32,10 +32,13 @@ bez złamania gwarancji):
    numerem rachunku bankowego z kroku — snapshot, nie wskaźnik na
    kartotekę, patrz migracja 0027).
 6. Tryb 'online': wysyłka do KSeF (`ksef.wyslij`), zapis UPO, status
-   'przyjeta'/'wyslana'. Tryb 'offline': status 'offline' — dosłanie do
-   KSeF jest osobnym poleceniem (`ksef dosylka`, poza zakresem tego
-   pliku), a wizualizacja PDF (KOD I + KOD II) jest budowana przez
-   `faktury.wizualizacja`, nie tutaj.
+   'przyjeta'/'wyslana'. Tryb 'offline': status 'offline' — offline24
+   (art. 106nda ustawy o VAT) albo zadeklarowany przypadek awaryjny
+   (`OfflinePrzypadek`); dosłanie do KSeF jest osobnym poleceniem
+   (`ksef dosylka`, poza zakresem tego pliku; offline24 ma termin
+   liczony przez `ksef.dosylka.termin_dosylki_offline24`, a
+   'komunikat' dosyłki nie ma), a wizualizacja PDF (KOD I + KOD II)
+   jest budowana przez `faktury.wizualizacja`, nie tutaj.
 """
 
 from __future__ import annotations
@@ -73,6 +76,7 @@ from eliczydlo.ksef.proba import (
 #: w `ksef.proba` — patrz docstring tamtego modułu.
 __all__ = [
     "BrakDomyslnegoRachunkuError",
+    "OfflinePrzypadek",
     "FakturaOdrzuconaError",
     "NierozstrzygnietaWysylkaError",
     "TrybWystawienia",
@@ -83,15 +87,33 @@ __all__ = [
 
 TrybWystawienia = Literal["online", "offline"]
 
-#: Ostatni dzień okresowego wyjątku, w którym wolno było wystawić
-#: fakturę POZA KSeF przy sprzedaży do 10 000 zł w miesiącu (art. 145m
-#: ustawy o VAT, dodany ustawą z 5.08.2025 r., Dz.U. 2025 poz. 1203:
-#: wyjątek obowiązywał od 1.04.2026 do 31.12.2026). Od 1.01.2027
-#: krajowa faktura B2B musi być ustrukturyzowana (art. 106na ustawy o
-#: VAT), a poza systemem wolno wystawić tylko w stanie awarii albo
-#: niedostępności KSeF (art. 106nf, 106ng, 106nh) i dosłać ją po
-#: ustaniu przyczyny.
-KONIEC_WYJATKU_POZA_KSEF = date(2026, 12, 31)
+#: Zadeklarowany przypadek trybu offline (ustawa o VAT, t.j. Dz.U. 2026
+#: poz. 1263). Tryb offline BEZ przypadku to offline24 (art. 106nda
+#: ust. 1): faktura elektroniczna wg wzoru, legalna w każdym roku, z
+#: obowiązkiem dosyłki do KSeF niepóźniej niż w następnym dniu roboczym
+#: po dniu wystawienia (ust. 2). Przypadki awaryjne mają RÓŻNE skutki,
+#: więc program pyta o konkretny, zamiast traktować „awarię" jako jedną
+#: chorobę:
+#: - 'awaria': awaria ogłoszona komunikatem w Biuletynie Informacji
+#:   Publicznej (art. 106ne ust. 1) — dosyłka w terminie 7 dni roboczych
+#:   od dnia zakończenia awarii wskazanego w komunikacie (art. 106nf
+#:   ust. 4);
+#: - 'niedostepnosc': niedostępność KSeF (art. 106ne ust. 4, art. 106nh)
+#:   — dosyłka niepóźniej niż w następnym dniu roboczym po zakończeniu
+#:   niedostępności (art. 106nh ust. 2);
+#: - 'komunikat': awaria ogłoszona w środkach społecznego przekazu, bo
+#:   Biuletyn był niedostępny (art. 106ne ust. 3, art. 106ng) — dosyłki
+#:   nie ma wcale (art. 106nf ust. 7, art. 106nha pkt 2).
+OfflinePrzypadek = Literal["awaria", "niedostepnosc", "komunikat"]
+
+#: Te same wartości do sprawdzenia w biegu: CLI i kolejka dostają
+#: napisy (z wiersza poleceń i z JSON), których typowanie nie widzi.
+#: Publiczne, bo tę samą listę waliduje `uslugi.ksef
+#: .zadeklaruj_przypadek_offline` przy zmianie przypadku po wystawieniu
+#: (art. 106nha ustawy o VAT).
+PRZYPADKI_OFFLINE: frozenset[str] = frozenset(
+    ("awaria", "niedostepnosc", "komunikat")
+)
 
 
 class WystawFakturyError(RuntimeError):
@@ -256,7 +278,7 @@ def wystaw(
     rok: int,
     nabywca_nip: str,
     tryb: TrybWystawienia = "online",
-    wyjatek_awaria: bool = False,
+    offline_przypadek: OfflinePrzypadek | None = None,
     srodowisko: str | None = None,
     potwierdzono_9a: bool = False,
     zastepuje_fakture_id: int | None = None,
@@ -296,13 +318,21 @@ def wystaw(
     należy do wołającego — `uslugi.faktury.koryguj_i_zaksieguj` — i
     biegnie przed tym wywołaniem, czyli przed rezerwacją numeru.
 
-    `wyjatek_awaria` to świadectwo wyjątku ustawowego dla trybu offline:
-    bez niego faktura poza KSeF z datą wystawienia od 1.01.2027 zostaje
-    odmówiona (okresowy wyjątek dla sprzedaży do 10 000 zł wygasł
-    31.12.2026, `KONIEC_WYJATKU_POZA_KSEF`), a z nim wystawienie oznacza
-    stan awarii albo niedostępności KSeF (art. 106nf, 106ng, 106nh
-    ustawy o VAT) i obowiązek dosyłki. Użycie flagi zapisuje się
-    w dzienniku zdarzeń razem z fakturą."""
+    `offline_przypadek` deklaruje DLACZEGO faktura idzie poza KSeF.
+    Bez niego tryb offline to offline24 (art. 106nda ust. 1-2 ustawy
+    o VAT, t.j. Dz.U. 2026 poz. 1263): legalny w każdym roku, z
+    obowiązkiem dosyłki niepóźniej niż w następnym dniu roboczym po
+    dniu wystawienia — termin liczy
+    `ksef.dosylka.termin_dosylki_offline24` dla skrzynki pracy.
+    Z przypadkiem ('awaria', 'niedostepnosc', 'komunikat') wystawienie
+    oznacza stan awarii albo niedostępności KSeF o różnej dosyłce
+    (art. 106ne, 106nf, 106ng, 106nh, 106nha ustawy o VAT), przy czym
+    'komunikat' dosyłki nie ma wcale, więc faktura tak oznaczona nie
+    wraca na listę `ksef dosylka`. Przypadek zapisuje się w kolumnie
+    `faktura_sprzedazy.offline_przypadek` (migracja 0052) i w dzienniku
+    zdarzeń razem z fakturą. Odmawia przy trybie online i przy
+    nieznanym przypadku — sprawdzenie biegnie przed rezerwacją numeru
+    (reguła twarda 8)."""
     if (seria == "FK") != (koryguje_fakture_id is not None):
         raise WystawFakturyError(
             "Faktura serii FK musi wskazywać fakturę korygowaną, a faktura "
@@ -314,27 +344,27 @@ def wystaw(
     if zastepuje_fakture_id is not None:
         _sprawdz_zastepowana(conn, zastepuje_fakture_id)
 
-    if tryb == "offline":
-        # Odmowa PRZED rezerwacją numeru (reguła twarda 8): dane
-        # faktury są znane bez numeru, bo `zbuduj_dane` jest czystą
-        # funkcją (próbnego wołania używa już `przygotuj_dane_faktury`).
-        dane_probe = zbuduj_dane("PROBA")
-        if (
-            dane_probe.data_wystawienia > KONIEC_WYJATKU_POZA_KSEF
-            and not wyjatek_awaria
-        ):
+    # Walidacja przypadku PRZED rezerwacją numeru (reguła twarda 8):
+    # oba warunki są znane bez numeru i bez budowy XML, więc złe użycie
+    # kończy się komunikatem, a nie osieroconym szkicem z zajętym
+    # numerem. Offline24 bez przypadku jest legalny (art. 106nda
+    # ust. 1-2 ustawy o VAT) — odmowa dotyczy tylko JAWNYCH błędów
+    # użycia, nie samego trybu offline.
+    if offline_przypadek is not None:
+        if tryb != "offline":
             raise WystawFakturyError(
-                "Faktury poza KSeF wolno było wystawiać do 31.12.2026 tylko "
-                "przy sprzedaży do 10 000 zł w miesiącu (art. 145m ustawy "
-                "o VAT, dodany ustawą z 5.08.2025 r., Dz.U. 2025 poz. 1203). "
-                f"Ta faktura ma datę wystawienia "
-                f"{dane_probe.data_wystawienia.isoformat()}, więc od "
-                "1.01.2027 musi być ustrukturyzowana i wysłana do KSeF "
-                "(tryb online). Wystawienie poza systemem zostaje tylko "
-                "w stanie awarii albo niedostępności KSeF (art. 106nf, "
-                "106ng i 106nh ustawy o VAT) z obowiązkową dosyłką — wtedy "
-                "wystaw z flagą --awaria i wyślij fakturę poleceniem "
-                "ksef dosylka po ustaniu przyczyny."
+                "Deklaracja przypadku (--awaria) dotyczy wyłącznie trybu "
+                "offline: przy trybie online faktura idzie do KSeF od razu "
+                f"i nie ma czego deklarować. Podano: --awaria "
+                f"{offline_przypadek} przy --tryb {tryb}."
+            )
+        if offline_przypadek not in PRZYPADKI_OFFLINE:
+            raise WystawFakturyError(
+                "Przypadek trybu offline musi być jednym z: awaria "
+                "(art. 106ne ust. 1 i art. 106nf ustawy o VAT), "
+                "niedostepnosc (art. 106nh), komunikat (art. 106ne ust. 3 "
+                "i art. 106ng) — każdy ma inną dosyłkę, więc program nie "
+                f"zgaduje. Podano: {offline_przypadek!r}."
             )
 
     with transakcja(conn):
@@ -432,6 +462,7 @@ def wystaw(
                 zastepuje_fakture_id = ?,
                 rachunek_bankowy_iban = ?, rachunek_bankowy_bank = ?,
                 koryguje_fakture_id = ?, typ_korekty = ?,
+                offline_przypadek = ?,
                 zaktualizowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
             WHERE id = ?
             """,
@@ -463,6 +494,12 @@ def wystaw(
                 rachunek_bank,
                 koryguje_fakture_id,
                 typ_korekty,
+                # NULL dla trybu online i dla offline24 ('przypadek'
+                # deklarowany jawnie), wartość tylko dla przypadków
+                # awaryjnych. Bezwarunkowy zapis idzie za wzorem pozostałych
+                # kolumn: wznowiony szkic może zmienić tryb między próbami,
+                # a kolumna ma opisywać TEN XML, nie pierwszą próbę.
+                offline_przypadek,
                 szkic.id,
             ),
         )
@@ -554,13 +591,16 @@ def wystaw(
                 conn,
                 operacja="faktura_offline",
                 encja="faktura_sprzedazy",
-                # Zapis decyzji o wystawieniu poza systemem: bez flagi to
-                # wyjątek okresowy (do 31.12.2026), z flagą — stan awarii
-                # albo niedostępności KSeF (art. 106nf, 106ng, 106nh).
+                # Zapis decyzji o wystawieniu poza systemem: NULL/brak
+                # przypadku to offline24 (dosyłka do następnego dnia
+                # roboczego po wystawieniu, art. 106nda ust. 2 ustawy o
+                # VAT), a wartość to zadeklarowany przypadek awaryjny —
+                # kolumna `offline_przypadek` niesie to samo do bazy
+                # (migracja 0052), dziennik zostawia ślad operacji.
                 dane_po={
                     "faktura_id": szkic.id,
                     "numer": szkic.numer,
-                    "wyjatek_awaria": wyjatek_awaria,
+                    "offline_przypadek": offline_przypadek,
                 },
             )
         return WynikWystawienia(

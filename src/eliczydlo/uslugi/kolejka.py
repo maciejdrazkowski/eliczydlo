@@ -111,10 +111,12 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "pozycje": "lista_obiektow",
         "potwierdzono_9a": "bool?",
         "tryb": "str?",
-        # Potwierdzenie stanu awarii albo niedostępności KSeF dla trybu
-        # offline od 1.01.2027 (art. 106nf, 106ng, 106nh ustawy o VAT);
-        # zapis o użyciu idzie do dziennika zdarzeń.
-        "wyjatek_awaria": "bool?",
+        # Zadeklarowany przypadek trybu offline (NULL = offline24,
+        # art. 106nda ustawy o VAT; 'awaria'/'niedostepnosc'/'komunikat'
+        # wg art. 106ne, 106nf, 106ng, 106nh, 106nha). Zapis o przypadkach
+        # awaryjnych idzie do kolumny `faktura_sprzedazy.offline_przypadek`
+        # (migracja 0052) i do dziennika zdarzeń.
+        "offline_przypadek": "str?",
         "termin": "data?",
         "gtu": "str?",
         "tp": "bool?",

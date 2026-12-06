@@ -1,0 +1,20 @@
+-- Data ZAKOŃCZENIA przyczyny trybu offline, podana przez użytkownika z
+-- komunikatu MF (ustawa o VAT, t.j. Dz.U. 2026 poz. 1263: art. 106ne
+-- ust. 1 — komunikaty o awarii w Biuletynie Informacji Publicznej
+-- „wyznaczają okres trwania tej awarii"; ust. 4 — BIP podaje okres
+-- trwania niedostępności). Program komunikatów MF nie czyta, więc data
+-- pochodzi od użytkownika i jest FAKTEM z komunikatu, nie zgadywaniem
+-- (reguła twarda 5); jej wpis idzie także do dziennika zdarzeń
+-- (reguła twarda 3).
+--
+-- NULL = data jeszcze nie podana: obowiązek dosyłki jest otwarty i
+-- skrzynka pracy pokazuje pozycję bez terminu („Do decyzji").
+-- Wartość ma sens wyłącznie dla przypadków 'awaria' (dosyłka
+-- w terminie 7 dni roboczych od zakończenia awarii, art. 106nf ust. 4)
+-- i 'niedostepnosc' (następny dzień roboczy po zakończeniu
+-- niedostępności, art. 106nh ust. 2); przy zmianie przypadku na
+-- 'komunikat' (dosyłki nie ma, art. 106ng w zw. z art. 106nf ust. 7
+-- i art. 106nha pkt 2) albo powrocie do offline24 data jest czyszczona.
+-- `ksef dosylka` tej daty nie wymaga: wysyłka przed terminem jest
+-- legalna, data służy wyłącznie do oceny „po terminie".
+ALTER TABLE faktura_sprzedazy ADD COLUMN offline_przypadek_zakonczono TEXT;

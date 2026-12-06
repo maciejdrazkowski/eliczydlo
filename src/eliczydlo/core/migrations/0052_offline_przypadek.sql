@@ -1,0 +1,30 @@
+-- Przypadek trybu offline faktury sprzedaży (ustawa o VAT, t.j.
+-- Dz.U. 2026 poz. 1263):
+--
+--   NULL           = tryb online albo offline24 (art. 106nda ust. 1:
+--                    dosyłka niepóźniej niż w następnym dniu roboczym
+--                    po dniu wystawienia, ust. 2 — termin liczy się
+--                    z daty wystawienia, więc program go policzy sam);
+--   'awaria'       = awaria KSeF ogłoszona komunikatem w Biuletynie
+--                    Informacji Publicznej (art. 106ne ust. 1,
+--                    art. 106nf): dosyłka w terminie 7 dni roboczych
+--                    od dnia zakończenia awarii wskazanego
+--                    w komunikacie (art. 106nf ust. 4);
+--   'niedostepnosc' = niedostępność KSeF (art. 106ne ust. 4,
+--                    art. 106nh): dosyłka niepóźniej niż w następnym
+--                    dniu roboczym po zakończeniu niedostępności
+--                    (art. 106nh ust. 2);
+--   'komunikat'    = awaria ogłoszona komunikatem w środkach
+--                    społecznego przekazu, bo Biuletyn był
+--                    niedostępny (art. 106ne ust. 3, art. 106ng):
+--                    dosyłki nie ma wcale (art. 106nf ust. 7,
+--                    art. 106nha pkt 2).
+--
+-- Dlaczego kolumna, a nie odczyt dziennika zdarzeń: przypadek decyduje
+-- o tym, czy `ksef dosylka` w ogóle bierze fakturę na listę, a skrzynka
+-- pracy liczy termin dosyłki — decyzje i obliczenia opierają się na
+-- wierszu w bazie (reguła twarda 3), nie na parsowaniu JSON-a z
+-- dziennika. Dwa przypadki awaryjne mają termin liczony od dnia
+-- zakończenia przyczyny, którego program przy wystawieniu nie zna, więc
+-- kolumna przechowuje sam przypadek, nigdy wymyśloną datę.
+ALTER TABLE faktura_sprzedazy ADD COLUMN offline_przypadek TEXT;

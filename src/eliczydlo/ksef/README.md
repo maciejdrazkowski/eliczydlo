@@ -10,11 +10,29 @@ zweryfikowane na żywym `api-test.ksef.mf.gov.pl`. Wysyłka
 ## Dosyłka faktur offline24
 
 `python -m eliczydlo ksef dosylka [--srodowisko test|prod]` — mitygacja ryzyka nr 3 planu (awaria
-KSeF w dniu wystawienia). Znajduje wszystkie `faktura_sprzedazy` ze `status='offline'`, wysyła
+KSeF w dniu wystawienia). Znajduje wszystkie `faktura_sprzedazy` ze `status='offline'` poza
+przypadkiem `komunikat` (kolumna `offline_przypadek`, migracja 0052: awaria ogłoszona w środkach
+społecznego przekazu, art. 106ne ust. 3 w zw. z art. 106ng, art. 106nf ust. 7 i art. 106nha pkt 2
+ustawy o VAT — dosyłki nie ma wcale, więc taka faktura nigdy nie wraca na tę listę), wysyła
 DOKŁADNIE ten sam plik XML, który powstał przy `faktury wystaw --tryb offline` (bez ponownego
 budowania faktury — treść offline nie może się zmienić między wystawieniem a dosłaniem), aktualizuje
-status/numer KSeF/UPO. Operuje bezpośrednio na SQL `faktura_sprzedazy`, tak jak `pull.py` operuje na
-`faktura_zakupu` — bez importu modułu `faktury`.
+status/numer KSeF/UPO. Termin dosyłki offline24 (następny dzień roboczy po dniu wystawienia,
+art. 106nda ust. 2) liczy `dosylka.termin_dosylki_offline24` — korzysta z niego skrzynka pracy
+(źródło „Dosyłki offline"), która pokazuje faktury niedosłane po tym terminie. Operuje
+bezpośrednio na SQL `faktura_sprzedazy`, tak jak `pull.py` operuje na `faktura_zakupu` — bez
+importu modułu `faktury`.
+
+Zmiana przypadku po wystawieniu i data zakończenia przyczyny:
+`python -m eliczydlo ksef przypadek --faktura ID [--awaria awaria|niedostepnosc|komunikat]
+[--zakonczono RRRR-MM-DD]` — jedna funkcja `uslugi.ksef.zadeklaruj_przypadek_offline` (reguła 4),
+kolumny `offline_przypadek`/`offline_przypadek_zakonczono` (migracja 0052/0053) i dziennik zdarzeń
+zmieniają się razem. Data zakończenia pochodzi z komunikatu MF (art. 106ne ust. 1 i 4) i jest
+walidowana: nie z przyszłości, nie przed datą wystawienia, tylko dla przypadków z dosyłką liczoną
+od zakończenia. Termin liczy `dosylka.dzien_roboczy_numer`: awaria — 7. dzień roboczy od
+zakończenia (art. 106nf ust. 4), niedostępność i offline24 — następny dzień roboczy (art. 106nh
+ust. 2, art. 106nda ust. 2). `dosylka` tej daty nie wymaga — wysyłka przed terminem jest legalna.
+Skrzynka pracy pokazuje awarię i niedostępność bez daty jako pozycję bez terminu („Do decyzji"),
+a po wpisaniu daty — jako „po terminie" dla wszystkich przypadków.
 
 Po udanej dosyłce CLI (`eliczydlo.__main__._polecenie_ksef_dosylka`) uzupełnia kolumnę 3 (nr KSeF)
 odpowiadającego wpisu KPIR przez `kpir.zamkniecie.uzupelnij_nr_ksef` — działa niezależnie od tego,

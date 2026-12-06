@@ -709,65 +709,109 @@ def _zbuduj_dane_z_data(data_wystawienia: date):
     return zbuduj
 
 
-def test_offline_ostatni_dzien_wyjatku_przechodzi_bez_flagi_awarii(conn, cfg):
-    """31.12.2026 to jeszcze okres wyjątku z art. 145m ustawy o VAT
-    (sprzedaż poza KSeF do 10 000 zł w miesiącu), więc faktura offline
-    bez flagi awarii przechodzi."""
+def test_offline24_przechodzi_bez_deklaracji_i_zostawia_pusty_przypadek(conn, cfg):
+    """Tryb offline bez --awaria to offline24 (art. 106nda ust. 1-2
+    ustawy o VAT): legalny także od 1.01.2027 — odmowa sprzed tej
+    poprawki odmawiała czynności legalnej, bo 31.12.2026 kończył się
+    tylko wyjątek z art. 145m (poza KSeF bez dosyłki, sprzedaż do
+    10 000 zł w miesiącu). Kolumna offline_przypadek zostaje NULL: termin
+    dosyłki (następny dzień roboczy po wystawieniu, ust. 2) liczy się
+    z samej daty wystawienia, nie z deklaracji."""
     with _klient_offline_bez_sesji_ksef() as klient:
         wynik = wystaw.wystaw(
             cfg,
             conn,
-            zbuduj_dane=_zbuduj_dane_z_data(date(2026, 12, 31)),
-            rok=2026,
+            zbuduj_dane=_zbuduj_dane_z_data(date(2027, 1, 4)),
+            rok=2027,
             nabywca_nip="1111111111",
             tryb="offline",
             http=klient,
         )
     assert wynik.status == "offline"
 
-
-def test_offline_od_2027_bez_flagi_odmawia_i_nie_rezerwuje_numeru(conn, cfg):
-    """Od 1.01.2027 faktura poza KSeF jest odmawiana z powołaniem na
-    przepis (okresowy wyjątek wygasł: art. 145m ustawy o VAT, Dz.U. 2025
-    poz. 1203) i PRZED rezerwacją numeru (reguła twarda 8): baza zostaje
-    bez wiersza i bez zużytego numeru."""
-    with pytest.raises(wystaw.WystawFakturyError, match="art. 145m"):
-        wystaw.wystaw(
-            cfg,
-            conn,
-            zbuduj_dane=_zbuduj_dane_z_data(date(2027, 1, 1)),
-            rok=2027,
-            nabywca_nip="1111111111",
-            tryb="offline",
-            http=httpx.Client(transport=httpx.MockTransport(_mock_handler)),
-        )
-    assert numeracja.niedokonczony_szkic(conn, rok=2027) is None
     conn.row_factory = sqlite3.Row
-    assert conn.execute("SELECT COUNT(*) AS n FROM faktura_sprzedazy").fetchone()["n"] == 0
+    wiersz = conn.execute(
+        "SELECT offline_przypadek FROM faktura_sprzedazy WHERE id = ?",
+        (wynik.faktura_id,),
+    ).fetchone()
+    assert wiersz["offline_przypadek"] is None
 
 
-def test_offline_od_2027_z_flaga_awarii_przechodzi_i_wchodzi_do_dziennika(conn, cfg):
-    """Jawne potwierdzenie stanu awarii albo niedostępności KSeF
-    (art. 106nf, 106ng, 106nh ustawy o VAT) otwiera tryb offline także
-    od 2027 r., a użycie flagi zostaje w dzienniku zdarzeń razem z
-    fakturą — po latach widać, dlaczego faktura nie poszła przez KSeF."""
+def test_deklarowany_przypadek_awarii_wchodzi_do_bazy_i_dziennika(conn, cfg):
+    """Deklaracja przypadku ('niedostepnosc' = niedostępność KSeF,
+    art. 106nh ustawy o VAT) zostaje w kolumnie offline_przypadek
+    (migracja 0052) i w dzienniku zdarzeń: po latach widać, dlaczego
+    faktura nie poszła przez KSeF i który termin dosyłki ją wiązał —
+    przepisy rozróżniają awarię ogłoszoną w Biuletynie Informacji
+    Publicznej (art. 106nf), niedostępność (art. 106nh) i komunikat
+    w środkach przekazu bez dosyłki (art. 106ng), więc dowód musi
+    przechować KONKRETNY przypadek, nie wartość boolowską."""
     with _klient_offline_bez_sesji_ksef() as klient:
         wynik = wystaw.wystaw(
             cfg,
             conn,
-            zbuduj_dane=_zbuduj_dane_z_data(date(2027, 1, 1)),
+            zbuduj_dane=_zbuduj_dane_z_data(date(2027, 1, 4)),
             rok=2027,
             nabywca_nip="1111111111",
             tryb="offline",
-            wyjatek_awaria=True,
+            offline_przypadek="niedostepnosc",
             http=klient,
         )
     assert wynik.status == "offline"
 
     conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT offline_przypadek FROM faktura_sprzedazy WHERE id = ?",
+        (wynik.faktura_id,),
+    ).fetchone()
+    assert wiersz["offline_przypadek"] == "niedostepnosc"
+
     wpis = conn.execute(
         "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'faktura_offline' "
         "ORDER BY id DESC LIMIT 1"
     ).fetchone()
     assert wpis is not None
-    assert json.loads(wpis["dane_po"])["wyjatek_awaria"] is True
+    assert json.loads(wpis["dane_po"])["offline_przypadek"] == "niedostepnosc"
+
+
+def test_przypadek_awarii_przy_trybie_online_odmawia_i_nie_rezerwuje_numeru(conn, cfg):
+    """--awaria przy trybie online jest sprzecznością: faktura online
+    idzie do KSeF od razu i nie ma czego deklarować. Odmowa zamiast
+    cichego zignorowania (reguła twarda 5), PRZED rezerwacją numeru
+    (reguła twarda 8): baza zostaje bez wiersza i bez zużytego numeru."""
+    with pytest.raises(wystaw.WystawFakturyError, match="--awaria"):
+        wystaw.wystaw(
+            cfg,
+            conn,
+            zbuduj_dane=_zbuduj_dane,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="online",
+            offline_przypadek="niedostepnosc",
+            http=httpx.Client(transport=httpx.MockTransport(_mock_handler)),
+        )
+    assert numeracja.niedokonczony_szkic(conn, rok=2026) is None
+    conn.row_factory = sqlite3.Row
+    assert conn.execute("SELECT COUNT(*) AS n FROM faktura_sprzedazy").fetchone()["n"] == 0
+
+
+def test_nieznany_przypadek_offline_odmawia_i_nie_rezerwuje_numeru(conn, cfg):
+    """Wartości spoza 'awaria'/'niedostepnosc'/'komunikat' są odmawiane,
+    nie interpretowane: każdy znany przypadek ma INNĄ dosyłkę (art. 106nf
+    ust. 4, art. 106nh ust. 2, art. 106ng bez dosyłki), więc zapisanie
+    nieznanego słowa do bazy byłoby zgadywaniem skutków (reguła
+    twarda 5)."""
+    with pytest.raises(wystaw.WystawFakturyError, match="nie zgaduje"):
+        wystaw.wystaw(
+            cfg,
+            conn,
+            zbuduj_dane=_zbuduj_dane_z_data(date(2027, 1, 4)),
+            rok=2027,
+            nabywca_nip="1111111111",
+            tryb="offline",
+            offline_przypadek="katastrofa",
+            http=httpx.Client(transport=httpx.MockTransport(_mock_handler)),
+        )
+    assert numeracja.niedokonczony_szkic(conn, rok=2027) is None
+    conn.row_factory = sqlite3.Row
+    assert conn.execute("SELECT COUNT(*) AS n FROM faktura_sprzedazy").fetchone()["n"] == 0

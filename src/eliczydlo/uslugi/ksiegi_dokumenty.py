@@ -85,7 +85,11 @@ from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury import wizualizacja
 from eliczydlo.faktury.model import DaneFaktury
 from eliczydlo.faktury.widok import WierszFaktury, faktury_roku
-from eliczydlo.faktury.wystaw import TrybWystawienia, WynikWystawienia
+from eliczydlo.faktury.wystaw import (
+    OfflinePrzypadek,
+    TrybWystawienia,
+    WynikWystawienia,
+)
 from eliczydlo.kpir.model import NAZWA_SPRZEDAWCY_TESTOWEGO
 from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
 from eliczydlo.ksiegi import model as ksiegi_model
@@ -837,7 +841,7 @@ def wystaw_zadekretuj_i_zasil_rejestr(
     nabywca_nip: str,
     termin: date,
     tryb: TrybWystawienia = "online",
-    wyjatek_awaria: bool = False,
+    offline_przypadek: OfflinePrzypadek | None = None,
     srodowisko: str | None = None,
     zastepuje_fakture_id: int | None = None,
     gtu: frozenset[str] = frozenset(),
@@ -885,7 +889,7 @@ def wystaw_zadekretuj_i_zasil_rejestr(
             rok=rok,
             nabywca_nip=nabywca_nip,
             tryb=tryb,
-            wyjatek_awaria=wyjatek_awaria,
+            offline_przypadek=offline_przypadek,
             srodowisko=srodowisko,
             potwierdzono_9a=False,
             zastepuje_fakture_id=zastepuje_fakture_id,

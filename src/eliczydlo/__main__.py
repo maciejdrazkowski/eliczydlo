@@ -2134,7 +2134,7 @@ def _wystaw_fakture_w_ksiegach(
             nabywca_nip=args.nip,
             termin=termin,
             tryb=args.tryb,
-            wyjatek_awaria=args.awaria,
+            offline_przypadek=args.awaria,
             srodowisko=args.srodowisko,
             zastepuje_fakture_id=zastepowana_id,
             gtu=gtu,
@@ -2299,7 +2299,7 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
             zastepuje_fakture_id=zastepowana_id,
             nabywca_nip=args.nip,
             tryb=args.tryb,
-            wyjatek_awaria=args.awaria,
+            offline_przypadek=args.awaria,
             srodowisko=args.srodowisko,
             potwierdzono_9a=args.potwierdz_9a,
             gtu=gtu,
@@ -3021,6 +3021,66 @@ def _polecenie_ksef_dosylka(args: argparse.Namespace) -> int:
         _wypisz_eksport(pozycja.eksport)
 
     conn.close()
+    return 0
+
+
+def _polecenie_ksef_przypadek(args: argparse.Namespace) -> int:
+    """`ksef przypadek` — deklaracja albo zmiana przypadku trybu offline
+    wystawionej faktury i data zakończenia przyczyny (art. 106nha
+    ustawy o VAT). Kompozycja (kolumny faktury, dziennik zdarzeń,
+    wyliczenie terminu) mieszka w `uslugi.ksef.zadeklaruj_przypadek_offline`,
+    tę samą później zawołają okno i strona (reguła twarda 4); ta funkcja
+    tylko drukuje wynik."""
+    from eliczydlo.uslugi import ksef as uslugi_ksef
+    from eliczydlo.uslugi.ksef import PrzypadekOfflineError
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        zakonczono = (
+            date.fromisoformat(args.zakonczono) if args.zakonczono else None
+        )
+    except ValueError:
+        conn.close()
+        print(
+            f"BŁĄD: --zakonczono {args.zakonczono!r} nie jest datą "
+            "w zapisie RRRR-MM-DD."
+        )
+        return 1
+    try:
+        wynik = uslugi_ksef.zadeklaruj_przypadek_offline(
+            conn,
+            faktura_id=args.faktura,
+            offline_przypadek=args.awaria,
+            zakonczono=zakonczono,
+            dzisiaj=date.today(),
+        )
+    except PrzypadekOfflineError as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    conn.close()
+
+    przypadek_nazwa = wynik.offline_przypadek or "offline24 (bez przypadku)"
+    print(
+        f"Faktura {wynik.numer} (id={wynik.faktura_id}): przypadek "
+        f"{przypadek_nazwa}."
+    )
+    if wynik.zakonczono is not None:
+        print(f"  zakończenie przyczyny z komunikatu MF: {wynik.zakonczono.isoformat()}")
+    if wynik.offline_przypadek == "komunikat":
+        print(
+            "  dosyłki nie ma (art. 106ng w zw. z art. 106nf ust. 7 "
+            "i art. 106nha pkt 2 ustawy o VAT) — faktura nie wraca na "
+            "listę ksef dosylka."
+        )
+    elif wynik.termin_dosylki is not None:
+        print(f"  termin dosyłki: {wynik.termin_dosylki.isoformat()}")
+    else:
+        print(
+            "  termin dosyłki ruszy po wpisaniu daty zakończenia "
+            "przyczyny z komunikatu MF: ksef przypadek --faktura "
+            f"{wynik.faktura_id} --zakonczono RRRR-MM-DD"
+        )
     return 0
 
 
@@ -6525,6 +6585,45 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
 
+    przypadek_parser = ksef_sub.add_parser(
+        "przypadek",
+        help=(
+            "zadeklaruj albo zmień przypadek trybu offline wystawionej "
+            "faktury i datę zakończenia przyczyny (art. 106nha ustawy o VAT)"
+        ),
+    )
+    przypadek_parser.add_argument(
+        "--faktura",
+        type=int,
+        required=True,
+        help="id faktury sprzedaży w stanie offline (lista: skrzynka, kpir)",
+    )
+    przypadek_parser.add_argument(
+        "--awaria",
+        choices=["awaria", "niedostepnosc", "komunikat"],
+        default=None,
+        help=(
+            "przypadek trybu offline; bez tej opcji zostaje obecny. "
+            "awaria = ogłoszona w Biuletynie Informacji Publicznej "
+            "(art. 106ne ust. 1 w zw. z art. 106nf), niedostepnosc = "
+            "niedostępność KSeF (art. 106nh), komunikat = awaria "
+            "ogłoszona w środkach społecznego przekazu, dosyłki brak "
+            "(art. 106ne ust. 3, art. 106ng)"
+        ),
+    )
+    przypadek_parser.add_argument(
+        "--zakonczono",
+        default=None,
+        metavar="RRRR-MM-DD",
+        help=(
+            "data zakończenia awarii albo niedostępności z komunikatu MF "
+            "(art. 106ne ust. 1 i 4 ustawy o VAT): od niej liczy się "
+            "termin dosyłki — 7 dni roboczych dla awarii (art. 106nf "
+            "ust. 4), następny dzień roboczy dla niedostępności "
+            "(art. 106nh ust. 2). ksef dosylka tej daty nie wymaga, bo "
+            "wysyłka przed terminem jest legalna"
+        ),
+    )
     ksef_sub.add_parser(
         "proby",
         help="wypisz przerwane wysyłki do KSeF, które blokują swoje faktury",
@@ -7825,24 +7924,36 @@ def _uruchom(argv: list[str] | None = None) -> int:
         choices=["online", "offline"],
         default="online",
         help=(
-            "offline = wystaw bez wysyłki (offline24, dosyłka przez "
-            "ksef dosylka). Od 1.01.2027 poza KSeF wolno wystawić tylko "
-            "w stanie awarii albo niedostępności KSeF (art. 106nf, 106ng, "
-            "106nh ustawy o VAT) — okresowy wyjątek dla sprzedaży do "
-            "10 000 zł w miesiącu wygasł 31.12.2026 (art. 145m ustawy "
-            "o VAT, Dz.U. 2025 poz. 1203); patrz też --awaria"
+            "offline = wystaw bez wysyłki i dosyłaj potem przez ksef "
+            "dosylka. Bez --awaria to offline24 (art. 106nda ust. 1-2 "
+            "ustawy o VAT): legalne w każdym roku, pod warunkiem dosyłki "
+            "do KSeF niepóźniej niż w następnym dniu roboczym po dniu "
+            "wystawienia. Okresowy wyjątek pozwalający NIE dosyłać "
+            "(sprzedaż do 10 000 zł w miesiącu, art. 145m ustawy o VAT, "
+            "Dz.U. 2025 poz. 1203) wygasł 31.12.2026. Zadeklarowaną "
+            "awarię podaje --awaria"
         ),
     )
     wystaw_parser.add_argument(
         "--awaria",
         dest="awaria",
-        action="store_true",
+        choices=["awaria", "niedostepnosc", "komunikat"],
+        default=None,
         help=(
-            "potwierdza, że tryb offline wynika ze stanu awarii albo "
-            "niedostępności KSeF (art. 106nf, 106ng, 106nh ustawy o VAT): "
-            "bez tej flagi faktura offline z datą wystawienia od "
-            "1.01.2027 jest odmawiana. Użycie flagi trafia do dziennika "
-            "zdarzeń, a fakturę dosyła ksef dosylka po ustaniu przyczyny"
+            "deklaruje DLACZEGO faktura idzie poza KSeF; każdy przypadek "
+            "ma inne skutki dosyłki, więc program pyta, nie zgaduje: "
+            "awaria = ogłoszona w Biuletynie Informacji Publicznej "
+            "(art. 106ne ust. 1 w zw. z art. 106nf ustawy o VAT), dosyłka "
+            "w 7 dni roboczych od dnia zakończenia awarii wskazanego "
+            "w komunikacie (ust. 4); niedostepnosc = niedostępność KSeF "
+            "(art. 106ne ust. 4, art. 106nh), dosyłka niepóźniej niż "
+            "w następnym dniu roboczym po zakończeniu (ust. 2); "
+            "komunikat = awaria ogłoszona w środkach społecznego "
+            "przekazu (art. 106ne ust. 3, art. 106ng), dosyłki nie ma "
+            "wcale (art. 106nf ust. 7, art. 106nha pkt 2) i ksef dosylka "
+            "jej nie weźmie. Bez tej opcji tryb offline to offline24. "
+            "Deklaracja trafia do kolumny offline_przypadek i do "
+            "dziennika zdarzeń"
         ),
     )
     wystaw_parser.add_argument("--srodowisko", choices=["test", "prod"], default=None)
@@ -8857,6 +8968,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     if args.polecenie == "ksef" and getattr(args, "ksef_polecenie", None) == "dosylka":
         return _polecenie_ksef_dosylka(args)
+
+    if args.polecenie == "ksef" and getattr(args, "ksef_polecenie", None) == "przypadek":
+        return _polecenie_ksef_przypadek(args)
 
     if args.polecenie == "ksef" and getattr(args, "ksef_polecenie", None) == "proby":
         return _polecenie_ksef_proby(args)

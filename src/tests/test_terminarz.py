@@ -59,6 +59,17 @@ def test_swieta_ustawowe_nie_zawiera_zwyklego_dnia_roboczego():
     assert date(2026, 8, 26) not in swieta_ustawowe(2026)
 
 
+def test_swieta_ustawowe_wigilia_od_nowelizacji_2024():
+    """24.12 (Wigilia) jest dniem ustawowo wolnym od ustawy z 6.12.2024 r.
+    (Dz.U. 2024 poz. 1965, weszła w życie 1.02.2025) — pierwszy raz
+    24.12.2025; rok 2024 i wcześniejsze mają ją jeszcze dniem roboczym.
+    Bez niej bieg 7 dni roboczych z art. 106nf ust. 4 ustawy o VAT
+    przechodzący przez Wigilię byłby o dzień za krótki."""
+    assert date(2027, 12, 24) in swieta_ustawowe(2027)
+    assert date(2026, 12, 24) in swieta_ustawowe(2026)
+    assert date(2024, 12, 24) not in swieta_ustawowe(2024)
+
+
 def test_przesun_na_dzien_roboczy_dzien_roboczy_bez_zmiany():
     dzien = date(2026, 8, 26)  # środa, brak święta
     assert przesun_na_dzien_roboczy(dzien) == dzien

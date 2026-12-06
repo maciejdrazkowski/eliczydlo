@@ -28,7 +28,7 @@ odhaczenie.
 
 ## Skąd biorą się pozycje
 
-Dziesięć źródeł, każde już istniejące — ten moduł niczego nie liczy sam,
+Jedenaście źródeł, każde już istniejące — ten moduł niczego nie liczy sam,
 tylko AGREGUJE (wzorzec: `uslugi.diagnostyka.stan_systemu`):
 
 | źródło | funkcja | co wnosi |
@@ -36,11 +36,12 @@ tylko AGREGUJE (wzorzec: `uslugi.diagnostyka.stan_systemu`):
 | Rozliczenie miesiąca | `uslugi.rozliczenie.stan_miesiaca` | `problemy` (blokady zamknięcia i wysyłki, duplikaty, brakujące wpisy) i `braki_konfiguracji` (pola `config.toml` blokujące JPK) |
 | Zamknięcia | `uslugi.kpir.dane_zamkniec` + `stan_miesiaca` (KPiR) albo `ksiegi.model.okres_dla_daty` + `uslugi.ksiegi.dekrety_okresu` (księgi rachunkowe) | miesiące gotowe do zamknięcia albo do miękkiego domknięcia, a niezamknięte |
 | Terminarz | `terminarz.model.najblizsze` z zestawem złożonym TUTAJ | nadchodzące terminy skarbowe TEGO podmiotu |
+| Dosyłki offline | zapytanie o `faktura_sprzedazy` ze `status='offline'` (kolumny `offline_przypadek`, `offline_przypadek_zakonczono`, migracja 0052 i 0053) | obowiązek dosyłki do KSeF: otwarty dla zadeklarowanej awarii i niedostępności bez daty zakończenia, po terminie dla przypadków z datą |
+| Zaległości | `uslugi.zaleglosci.zaleglosci` | wymagalne terminy zaliczki PIT i składki zdrowotnej bez pokrycia wpłatą |
 | KSeF | `uslugi.ksef.otwarte_proby` | przerwane wysyłki bez znanego wyniku |
 | Dziennik | `uslugi.diagnostyka.nieudane_operacje` | nieudane biegi backupu, eksportu, pobrań |
 | Automat KSeF | `uslugi.harmonogram.ostrzezenie_dla_pulpitu` | milczący albo przerwany automat pobierania |
 | Rozliczenie roczne | `uslugi.podatki.dane_rozliczenia_rocznego` | karta „Brakujące elementy" |
-| Zaległości | `uslugi.zaleglosci.zaleglosci` | wymagalne terminy zaliczki PIT i składki zdrowotnej bez pokrycia wpłatą |
 | Umowy i polisy | `uslugi.umowy.wygasajace` | umowy i polisy wygasające w progu z `config.toml` albo wygasłe i niezamknięte |
 | Stawki na nowy rok | `podatki.stawki.gotowosc_roku` | od 1 grudnia: brak modułu stawek albo reguł rejestru na rok następny, z aktami, z których wartość wziąć |
 
@@ -77,6 +78,11 @@ from typing import Literal
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.kpir.stan import stan_ksiegi
+from eliczydlo.ksef.dosylka import (
+    termin_dosylki_awarii,
+    termin_dosylki_niedostepnosci,
+    termin_dosylki_offline24,
+)
 from eliczydlo.podatki import stawki as podatki_stawki
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.terminarz.model import najblizsze
@@ -824,29 +830,36 @@ def _pozycja_jpk_kr_pd() -> PozycjaSkrzynki:
     )
 
 def _pozycja_konca_poza_ksef(dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
-    """Karta tylko GRUDNIA 2026: ostatni dzień faktur poza KSeF przy
-    sprzedaży do 10 000 zł w miesiącu. Od 1.01.2027 faktura krajowa B2B
-    musi być ustrukturyzowana (art. 106na ustawy o VAT), a wystawienie
-    poza systemem zostaje tylko w stanie awarii albo niedostępności
-    (art. 106nf, 106ng, 106nh) z obowiązkową dosyłką — program od tej
-    daty odmawia trybu offline bez flagi awarii. Poza grudniem karta nie
-    ma czego mówić: w styczniu odmowa działa sama, wcześniej termin jest
-    za odległy, żeby wypychał ważniejsze pozycje."""
+    """Karta tylko GRUDNIA 2026: ostatni dzień faktur poza KSeF bez
+    obowiązku dosyłki przy sprzedaży do 10 000 zł w miesiącu (art. 145m
+    ustawy o VAT). Od 1.01.2027 faktura krajowa B2B musi być
+    ustrukturyzowana (art. 106na ustawy o VAT), a poza systemem idzie
+    tylko: offline24 z dosyłką do następnego dnia roboczego po
+    wystawieniu (art. 106nda), stan awarii albo niedostępności z dosyłką
+    po ustaniu przyczyny (art. 106nf, 106nh) albo awaria ogłoszona
+    w środkach przekazu, przy której dosyłki nie ma (art. 106ng).
+    Poza grudniem karta nie ma czego mówić: wcześniej termin jest za
+    odległy, żeby wypychał ważniejsze pozycje, a później o spóźnionych
+    dosyłkach mówi osobne źródło „Dosyłki offline24"."""
     if not date(2026, 12, 1) <= dzisiaj <= date(2026, 12, 31):
         return ()
     return (
         PozycjaSkrzynki(
             identyfikator="ksef-poza-systemem-koniec",
-            kategoria="Terminy",
+            kategoria="Do decyzji",
             waga="Wysoki",
             tytul="31.12.2026: ostatni dzień faktur poza KSeF przy sprzedaży do 10 000 zł",
             zdanie=(
                 "Od 1.01.2027 faktura sprzedaży musi być ustrukturyzowana i wysłana "
-                "do KSeF: wyjątek pozwalający wystawiać poza systemem przy sprzedaży "
-                "do 10 000 zł w miesiącu obowiązuje tylko do 31.12.2026 (art. 145m "
-                "ustawy o VAT, dodany ustawą z 5.08.2025 r., Dz.U. 2025 poz. 1203), "
-                "a tryb offline zostaje tylko na awarię albo niedostępność KSeF "
-                "(art. 106nf, 106ng, 106nh) z dosyłką po ustaniu przyczyny."
+                "do KSeF: wyjątek pozwalający wystawiać poza systemem BEZ dosyłki "
+                "przy sprzedaży do 10 000 zł w miesiącu obowiązuje tylko do "
+                "31.12.2026 (art. 145m ustawy o VAT, dodany ustawą z 5.08.2025 r., "
+                "Dz.U. 2025 poz. 1203). Tryb offline zostaje jako offline24 "
+                "(art. 106nda) z dosyłką najpóźniej następnego dnia roboczego po "
+                "wystawieniu, a poza nim poza systemem idzie tylko stan awarii "
+                "albo niedostępności KSeF (art. 106nf, 106nh) albo awaria "
+                "ogłoszona w środkach przekazu bez dosyłki (art. 106ng) — "
+                "deklaruje to opcja --awaria."
             ),
             # Bez pola termin: Pulpit i Skrzynka pokazują TE SAME daty
             # (test ogniwa 9), a ta karta jest ogłoszeniem zmiany prawa,
@@ -858,11 +871,143 @@ def _pozycja_konca_poza_ksef(dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
             cel_nawigacji="",
             naprawa=(
                 "Wystaw i wyślij faktury sprzedaży przez KSeF (faktury wystaw, "
-                "domyślny tryb online); poza KSeF wolno jeszcze do 31.12.2026 "
-                "przy sprzedaży do 10 000 zł w tym miesiącu."
+                "domyślny tryb online); poza KSeF bez dosyłki wolno jeszcze do "
+                "31.12.2026 przy sprzedaży do 10 000 zł w tym miesiącu, a tryb "
+                "offline od stycznia wymaga dosyłki przez ksef dosylka."
             ),
         ),
     )
+
+
+def _pozycje_offline_niedoslane(
+    conn: sqlite3.Connection, dzisiaj: date
+) -> tuple[PozycjaSkrzynki, ...]:
+    """Obowiązek dosyłki do KSeF faktur ze statusem 'offline', w trzech
+    stanach za stanem bazy:
+
+    - 'awaria' i 'niedostepnosc' BEZ daty zakończenia: pozycja BEZ
+      terminu („Do decyzji") — bieg terminu zaczyna się dopiero od dnia
+      zakończenia przyczyny wskazanego w komunikacie MF
+      (art. 106ne ust. 1 i 4 ustawy o VAT), którego program nie czyta,
+      więc zamiast zgadywać datę (reguła twarda 5) program prosi o nią;
+      obowiązek jest OTWARTY i przemilczony groziłby karą do 100 %
+      podatku (art. 106ni ust. 1 pkt 3, od 1.01.2027), a przy
+      niedostępności po zakończeniu zostaje tylko następny dzień
+      roboczy (art. 106nh ust. 2);
+    - z datą zakończenia (i offline24, która ma termin od daty
+      wystawienia): pozycja „Terminy" PO TERMINIE, gdy dzień graniczny
+      mija — awaria: 7. dzień roboczy od zakończenia (art. 106nf
+      ust. 4), niedostępność: następny dzień roboczy (art. 106nh
+      ust. 2), offline24: następny dzień roboczy po wystawieniu
+      (art. 106nda ust. 2); liczy je `ksef.dosylka`;
+    - 'komunikat' (awaria ogłoszona w środkach przekazu, art. 106ne
+      ust. 3): dosyłki nie ma wcale (art. 106ng w zw. z art. 106nf
+      ust. 7 i art. 106nha pkt 2) — pozycji nie dostaje i z listy
+      `ksef dosylka` jest wyłączona.
+
+    Dosłana faktura (numer KSeF w bazie) znika stąd sama, za stanem."""
+    conn.row_factory = sqlite3.Row
+    wiersze = conn.execute(
+        "SELECT id, numer, data_wystawienia, offline_przypadek, "
+        "offline_przypadek_zakonczono FROM faktura_sprzedazy "
+        "WHERE status = 'offline' "
+        "AND (nr_ksef IS NULL OR nr_ksef = '') "
+        "AND (offline_przypadek IS NULL OR offline_przypadek <> 'komunikat') "
+        "ORDER BY id"
+    ).fetchall()
+    pozycje: list[PozycjaSkrzynki] = []
+    for wiersz in wiersze:
+        faktura_id = int(wiersz["id"])
+        numer = str(wiersz["numer"])
+        przypadek = wiersz["offline_przypadek"]
+        zakonczono = (
+            date.fromisoformat(str(wiersz["offline_przypadek_zakonczono"]))
+            if wiersz["offline_przypadek_zakonczono"]
+            else None
+        )
+        if przypadek in ("awaria", "niedostepnosc") and zakonczono is None:
+            opis = (
+                "awarii KSeF ogłoszonej w Biuletynie Informacji "
+                "Publicznej"
+                if przypadek == "awaria"
+                else "niedostępności KSeF"
+            )
+            pozycje.append(
+                PozycjaSkrzynki(
+                    identyfikator=f"ksef-dosylka-otwarta:{faktura_id}",
+                    kategoria="Do decyzji",
+                    waga="Wysoki",
+                    tytul=(
+                        f"Dosyłka faktury {numer} do KSeF: termin nie "
+                        "rusza jeszcze bieg"
+                    ),
+                    zdanie=(
+                        f"Faktura {numer} została wystawiona poza KSeF "
+                        f"w zadeklarowanym stanie {opis}. Termin dosyłki "
+                        "zacznie biec od dnia zakończenia przyczyny "
+                        "wskazanego w komunikacie MF, a program "
+                        "komunikatów MF nie czyta — podaj datę "
+                        "zakończenia z komunikatu, żeby program mógł "
+                        "powiedzieć, kiedy jest „po terminie”. Bez tego "
+                        "obowiązek dosyłki istnieje i nie minął; za "
+                        "niedosłanie grozi kara do 100 % podatku "
+                        "(art. 106ni ust. 1 pkt 3 ustawy o VAT, od "
+                        "1.01.2027)."
+                    ),
+                    termin=None,
+                    termin_tekst="",
+                    zrodlo="KSeF",
+                    cel_nawigacji="",
+                    naprawa=(
+                        f"python -m eliczydlo ksef przypadek --faktura "
+                        f"{faktura_id} --zakonczono RRRR-MM-DD"
+                    ),
+                )
+            )
+            continue
+        if przypadek == "awaria":
+            assert zakonczono is not None
+            termin = termin_dosylki_awarii(zakonczono)
+            podstawa = (
+                f"7 dni roboczych od zakończenia awarii {zakonczono.strftime('%d.%m.%Y')} "
+                "(art. 106nf ust. 4 ustawy o VAT)"
+            )
+        elif przypadek == "niedostepnosc":
+            assert zakonczono is not None
+            termin = termin_dosylki_niedostepnosci(zakonczono)
+            podstawa = (
+                f"następny dzień roboczy po zakończeniu niedostępności {zakonczono.strftime('%d.%m.%Y')} "
+                "(art. 106nh ust. 2 ustawy o VAT)"
+            )
+        else:
+            wystawienia = date.fromisoformat(str(wiersz["data_wystawienia"]))
+            termin = termin_dosylki_offline24(wystawienia)
+            podstawa = (
+                f"następny dzień roboczy po wystawieniu ({wystawienia.strftime('%d.%m.%Y')}, "
+                "offline24, art. 106nda ust. 2 ustawy o VAT)"
+            )
+        if dzisiaj <= termin:
+            continue
+        pozycje.append(
+            PozycjaSkrzynki(
+                identyfikator=f"ksef-dosylka-po-terminie:{faktura_id}",
+                kategoria="Terminy",
+                waga="Wysoki",
+                tytul=f"Dosyłka faktury {numer} do KSeF po terminie",
+                zdanie=(
+                    f"Faktura {numer} do dziś nie ma numeru KSeF, a jej "
+                    f"termin dosyłki — {podstawa} — upłynął "
+                    f"{termin.strftime('%d.%m.%Y')}; od 1.01.2027 grozi "
+                    "za to kara z art. 106ni ust. 1 ustawy o VAT."
+                ),
+                termin=termin,
+                termin_tekst=_termin_tekst(termin, dzisiaj),
+                zrodlo="KSeF",
+                cel_nawigacji="Wysyłki",
+                naprawa="python -m eliczydlo ksef dosylka",
+            )
+        )
+    return tuple(pozycje)
 
 
 def _pozycje_terminow(
@@ -1299,6 +1444,7 @@ def skrzynka_pracy(
         ("Rozliczenie miesiąca", lambda: _pozycje_rozliczenia(cfg, conn, okres)),
         ("Zamknięcia", lambda: _pozycje_zamkniec(cfg, conn, rok, okres)),
         ("Terminarz", lambda: _pozycje_terminow(cfg, conn, dzisiaj)),
+        ("Dosyłki offline24", lambda: _pozycje_offline_niedoslane(conn, dzisiaj)),
         ("Zaległości", lambda: _pozycje_zaleglosci(cfg, conn, dzisiaj)),
         ("KSeF", lambda: _pozycje_ksef(conn)),
         ("Dziennik", lambda: _pozycje_nieudanych(conn)),
