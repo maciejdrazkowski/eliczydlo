@@ -50,6 +50,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.ksef import auth, ponawianie
+from eliczydlo.bledy import nazwa_bledu
 from eliczydlo.ksef.auth import SesjaKSeF
 
 _HTTP_TIMEOUT_S = 60.0
@@ -442,7 +443,7 @@ def rozstrzygnij(
         return _nierozstrzygniete(
             proba,
             f"KSeF ({srodowisko}) nie odpowiedział rozstrzygająco: "
-            f"{type(blad).__name__}: {blad}",
+            f"{nazwa_bledu(blad)}: {blad}",
             usluga_nieosiagalna=isinstance(blad, httpx.TransportError),
         )
     finally:

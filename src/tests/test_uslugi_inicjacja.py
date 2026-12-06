@@ -21,6 +21,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import BazaError, InicjacjaError, KonfiguracjaError
 from eliczydlo.__main__ import main
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db, podmiot as core_podmiot
@@ -128,7 +129,7 @@ def test_nowa_baza_odmawia_otwarcia_w_kontekscie_cudzego_configu(
 
     conn = db.polacz(wynik.sciezka_bazy)
     try:
-        with pytest.raises(core_podmiot.NiezgodnyPodmiotError) as e:
+        with pytest.raises(BazaError) as e:
             uslugi_podmiot.zapewnij_podmiot(cfg_obcy, conn)
     finally:
         conn.close()
@@ -147,7 +148,7 @@ def test_nowa_baza_odmawia_mutacji_z_cudza_koperta(
 
     conn = db.polacz(wynik.sciezka_bazy)
     try:
-        with pytest.raises(core_podmiot.NiezgodnyPodmiotError):
+        with pytest.raises(BazaError):
             with wejscie.operacja(conn, _koperta(NIP_OBCY)):
                 pass
     finally:
@@ -257,14 +258,14 @@ def test_niepusty_katalog_konczy_sie_odmowa_zamiast_ekranem_awaryjnym(
     tmp_path: Path, rejestr: Path
 ) -> None:
     """Brak. Odruchowa droga na skróty — skopiuj katalog firmy, zmień
-    `config.toml`, skasuj bazę — trafia w zapadkę `BazaZnikNietaError`:
+    `config.toml`, skasuj bazę — trafia w zapadkę `BazaError`:
     `dane/eksport` przyszedł razem z kopią, więc brak pliku bazy wygląda
     dla programu jak UTRATA. Odmowa TUTAJ mówi o tym zawczasu."""
     katalog = tmp_path / "kopia-firmy"
     (katalog / "dane" / "eksport").mkdir(parents=True)
     (katalog / "dane" / "eksport" / "kpir-2026.csv").write_text("x", encoding="utf-8")
 
-    with pytest.raises(inicjacja.InicjacjaError) as e:
+    with pytest.raises(InicjacjaError) as e:
         _zaloz(tmp_path, rejestr, katalog=katalog)
 
     assert "pusty" in str(e.value)
@@ -290,7 +291,7 @@ def test_katalog_pod_cudzym_configiem_konczy_sie_odmowa(
     (nadrzedny / "config.toml").write_text('[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnip = "1122003017"\n', encoding="utf-8")
     katalog = nadrzedny / "podmioty" / "nowa"
 
-    with pytest.raises(inicjacja.InicjacjaError) as e:
+    with pytest.raises(InicjacjaError) as e:
         _zaloz(tmp_path, rejestr, katalog=katalog)
 
     assert str(nadrzedny / "config.toml") in str(e.value)
@@ -303,7 +304,7 @@ def test_nip_bez_dziesieciu_cyfr_konczy_sie_odmowa(
     """NIP jest tu jednocześnie `entity_id`, segmentem katalogu sekretów,
     segmentem ścieżki kopii i częścią nazwy zadania Harmonogramu.
     Literówka rozjeżdża wszystkie cztery naraz."""
-    with pytest.raises(inicjacja.InicjacjaError) as e:
+    with pytest.raises(InicjacjaError) as e:
         _zaloz(tmp_path, rejestr, nip="11329888")
 
     assert "dziesięciu cyfr" in str(e.value)
@@ -326,7 +327,7 @@ def test_koperta_w_imieniu_cudzego_podmiotu_konczy_sie_odmowa(
     """Odpowiednik `wymagaj_zgodny` dla chwili, w której bazy jeszcze nie
     ma i nie ma czego z czym porównać: koperta musi mówić w imieniu
     ZAKŁADANEGO podmiotu, inaczej ślad w dzienniku wskaże cudzą firmę."""
-    with pytest.raises(inicjacja.InicjacjaError) as e:
+    with pytest.raises(InicjacjaError) as e:
         _zaloz(tmp_path, rejestr, kontekst=_koperta(NIP_OBCY))
 
     assert NIP_OBCY in str(e.value)
@@ -342,7 +343,7 @@ def test_podmiot_juz_w_rejestrze_konczy_sie_odmowa_przed_zapisem(
     już poprawnej odpowiedzi."""
     _zaloz(tmp_path, rejestr)
 
-    with pytest.raises(inicjacja.InicjacjaError) as e:
+    with pytest.raises(InicjacjaError) as e:
         _zaloz(tmp_path, rejestr, katalog=tmp_path / "podmioty" / "nowa-bis")
 
     assert NIP_NOWY in str(e.value)
@@ -354,7 +355,7 @@ def test_pusta_nazwa_konczy_sie_odmowa(tmp_path: Path, rejestr: Path) -> None:
     """Nazwa trafia do tabeli `podmiot` i to ona pojawia się w
     komunikacie odmowy przy pomyłce o bazę — sam NIP nie mówi
     człowiekowi, którą firmę właśnie otworzył."""
-    with pytest.raises(inicjacja.InicjacjaError):
+    with pytest.raises(InicjacjaError):
         _zaloz(tmp_path, rejestr, nazwa="   ")
 
 
@@ -529,7 +530,7 @@ def test_zalozenie_bez_formy_konczy_sie_odmowa_z_instrukcja(
     zakazuje) czerwieni ten test i
     `test_cli_bez_formy_konczy_sie_komunikatem_nie_tracebackiem`, i tylko
     je: reszta pliku podaje formę jawnie."""
-    with pytest.raises(inicjacja.InicjacjaError) as e:
+    with pytest.raises(InicjacjaError) as e:
         _zaloz(tmp_path, rejestr, forma_prawna=None)
 
     tresc = str(e.value)
@@ -549,7 +550,7 @@ def test_nieznana_forma_konczy_sie_odmowa_przed_zapisem(
     formą. Gdyby odmowa padła dopiero przy budowaniu treści configu, na
     dysku zostałby katalog — czyli dokładnie ten stan pośredni, którego
     procedura startu ma nie produkować."""
-    with pytest.raises(inicjacja.InicjacjaError) as e:
+    with pytest.raises(InicjacjaError) as e:
         _zaloz(tmp_path, rejestr, forma_prawna="spzoo")
 
     assert "'jdg'" in str(e.value) and "'sp_zoo'" in str(e.value)
@@ -688,7 +689,7 @@ def test_config_sprzed_decyzji_o_formie_dostaje_odmowe_zamiast_domyslnego_jdg(
     )
     cfg = core_config.wczytaj(sciezka_config=katalog / "config.toml")
 
-    with pytest.raises(core_config.KonfiguracjaError) as e:
+    with pytest.raises(KonfiguracjaError) as e:
         _ = cfg.forma_prawna
     assert "jdg" in str(e.value) and "sp_zoo" in str(e.value)
 
@@ -811,7 +812,7 @@ def test_jpk_v7m_dla_spolki_odmawia_zdaniem_a_nie_sladem_stosu(
     )
     cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
 
-    with pytest.raises(core_config.KonfiguracjaError) as e:
+    with pytest.raises(KonfiguracjaError) as e:
         _ = cfg.podatnik_imie
 
     tresc = str(e.value)
@@ -927,7 +928,7 @@ def test_inna_zawartosc_niz_log_okna_nadal_blokuje_zalozenie(
     cel.parent.mkdir(parents=True, exist_ok=True)
     cel.write_text("x", encoding="utf-8")
 
-    with pytest.raises(inicjacja.InicjacjaError, match="nie jest pusty"):
+    with pytest.raises(InicjacjaError, match="nie jest pusty"):
         _zaloz(tmp_path, rejestr, katalog=katalog)
 
     assert not (katalog / "config.toml").exists()

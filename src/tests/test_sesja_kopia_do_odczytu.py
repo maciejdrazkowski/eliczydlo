@@ -19,14 +19,9 @@ from pathlib import Path, PureWindowsPath
 
 import pytest
 
+from eliczydlo.bledy import BazaError, KonfiguracjaError, OknoError
 from eliczydlo.core import db
-from eliczydlo.core.config import (
-    Konfiguracja,
-    KonfiguracjaError,
-    wczytaj,
-    wczytaj_config_serwera_do_odczytu,
-)
-from eliczydlo.core.podmiot import NiezgodnyPodmiotError
+from eliczydlo.core.config import Konfiguracja, wczytaj, wczytaj_config_serwera_do_odczytu
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.klienci import polecenia, sesja
 from tests.conftest import kontekst_testowy, oznacz_podmiot, zasiej_zbieg_tytulow
@@ -332,7 +327,7 @@ def test_uszkodzona_suma_daje_odmowe_a_poprzednia_kopia_zostaje(tmp_path, zmien)
     przed = _stan_katalogu(_katalog_kopii(tmp_path))
 
     kopia = _zrob_baze_zrodlowa(tmp_path, zmien=lambda c: c.execute("PRAGMA user_version = 7"))
-    with pytest.raises(sesja.KopiaDoOdczytuError, match="uszkodzona"):
+    with pytest.raises(OknoError, match="uszkodzona"):
         sesja.otworz_kopie_do_odczytu(
             _cfg_laptopa(tmp_path),
             entity_id=NIP,
@@ -351,7 +346,7 @@ def test_kopia_z_migracja_nieznana_oknu_daje_odmowe_a_poprzednia_zostaje(tmp_pat
         tmp_path,
         zmien=lambda c: c.execute("INSERT INTO schema_migrations (wersja) VALUES ('9999_przyszla')"),
     )
-    with pytest.raises(db.BazaNowszaNizProgramError, match="9999_przyszla"):
+    with pytest.raises(BazaError, match="9999_przyszla"):
         sesja.otworz_kopie_do_odczytu(
             _cfg_laptopa(tmp_path), entity_id=NIP, plik_kopii=kopia, naglowek=_naglowek(kopia)
         )
@@ -365,7 +360,7 @@ def test_kopia_ze_starszym_schematem_daje_odmowe_bez_podmiany(tmp_path):
             "DELETE FROM schema_migrations WHERE wersja = (SELECT max(wersja) FROM schema_migrations)"
         ),
     )
-    with pytest.raises(sesja.KopiaDoOdczytuError, match="starszy schemat"):
+    with pytest.raises(OknoError, match="starszy schemat"):
         sesja.otworz_kopie_do_odczytu(
             _cfg_laptopa(tmp_path), entity_id=NIP, plik_kopii=kopia, naglowek=_naglowek(kopia)
         )
@@ -385,7 +380,7 @@ def test_kopia_bez_ostatniej_migracji_programu_wskazuje_brakujaca_a_poprzednia_z
     )
     naglowek = _naglowek(kopia)
     assert ostatnia not in naglowek["migracje"]
-    with pytest.raises(sesja.KopiaDoOdczytuError, match="starszy schemat") as blad:
+    with pytest.raises(OknoError, match="starszy schemat") as blad:
         sesja.otworz_kopie_do_odczytu(
             _cfg_laptopa(tmp_path), entity_id=NIP, plik_kopii=kopia, naglowek=naglowek
         )
@@ -398,7 +393,7 @@ def test_migracje_w_naglowku_niezgodne_z_plikiem_daja_odmowe(tmp_path):
     kopia = _zrob_baze_zrodlowa(tmp_path)
     naglowek = _naglowek(kopia)
     naglowek["migracje"] = naglowek["migracje"][:-1]
-    with pytest.raises(sesja.KopiaDoOdczytuError, match="Migracje w nagłówku"):
+    with pytest.raises(OknoError, match="Migracje w nagłówku"):
         sesja.otworz_kopie_do_odczytu(
             _cfg_laptopa(tmp_path), entity_id=NIP, plik_kopii=kopia, naglowek=naglowek
         )
@@ -407,7 +402,7 @@ def test_migracje_w_naglowku_niezgodne_z_plikiem_daja_odmowe(tmp_path):
 
 def test_kopia_innego_podmiotu_daje_odmowe(tmp_path):
     kopia = _zrob_baze_zrodlowa(tmp_path, nip=INNY_NIP)
-    with pytest.raises(NiezgodnyPodmiotError, match=INNY_NIP):
+    with pytest.raises(BazaError, match=INNY_NIP):
         sesja.otworz_kopie_do_odczytu(
             _cfg_laptopa(tmp_path), entity_id=NIP, plik_kopii=kopia, naglowek=_naglowek(kopia)
         )
@@ -417,7 +412,7 @@ def test_kopia_innego_podmiotu_daje_odmowe(tmp_path):
 def test_plik_nie_bedacy_baza_daje_odmowe_z_przyczyna(tmp_path):
     zly = tmp_path / "zly.sqlite3"
     zly.write_bytes(b"to nie jest baza sqlite" * 100)
-    with pytest.raises(sesja.KopiaDoOdczytuError, match="nie jest poprawną kopią"):
+    with pytest.raises(OknoError, match="nie jest poprawną kopią"):
         sesja.otworz_kopie_do_odczytu(
             _cfg_laptopa(tmp_path), entity_id=NIP, plik_kopii=zly, naglowek=_naglowek_surowy(zly)
         )
@@ -442,7 +437,7 @@ def test_brak_pola_naglowka_to_odmowa_z_nazwa_pola(tmp_path, pole):
     kopia = _zrob_baze_zrodlowa(tmp_path)
     naglowek = _naglowek(kopia)
     del naglowek[pole]
-    with pytest.raises(sesja.KopiaDoOdczytuError, match=pole):
+    with pytest.raises(OknoError, match=pole):
         sesja.otworz_kopie_do_odczytu(
             _cfg_laptopa(tmp_path), entity_id=NIP, plik_kopii=kopia, naglowek=naglowek
         )
@@ -452,7 +447,7 @@ def test_brak_pola_naglowka_to_odmowa_z_nazwa_pola(tmp_path, pole):
 @pytest.mark.parametrize("entity", ["../x", "a/b", "", "a b", "x" * 65])
 def test_identyfikator_podmiotu_nie_wychodzi_z_katalogu_kopii(tmp_path, entity):
     kopia = _zrob_baze_zrodlowa(tmp_path)
-    with pytest.raises(sesja.KopiaDoOdczytuError, match="nazwę katalogu"):
+    with pytest.raises(OknoError, match="nazwę katalogu"):
         sesja.otworz_kopie_do_odczytu(
             _cfg_laptopa(tmp_path), entity_id=entity, plik_kopii=kopia, naglowek=_naglowek(kopia)
         )
@@ -474,7 +469,7 @@ def test_zapisana_kopia_otwiera_sie_bez_nowego_pobrania(tmp_path):
 
 
 def test_zapisana_kopia_bez_plikow_to_odmowa(tmp_path):
-    with pytest.raises(sesja.KopiaDoOdczytuError, match="Brak zapisanej kopii"):
+    with pytest.raises(OknoError, match="Brak zapisanej kopii"):
         sesja.otworz_zapisana_kopie(_cfg_laptopa(tmp_path), entity_id=NIP)
 
 
@@ -483,14 +478,14 @@ def test_zapisana_kopia_z_rozjechanymi_plikami_to_odmowa(tmp_path, plik):
     _otworz(tmp_path).conn.close()
     cel = _katalog_kopii(tmp_path) / plik
     cel.write_bytes(cel.read_bytes() + b"\n")
-    with pytest.raises(sesja.KopiaDoOdczytuError, match="nie zgadza się z metadanymi"):
+    with pytest.raises(OknoError, match="nie zgadza się z metadanymi"):
         sesja.otworz_zapisana_kopie(_cfg_laptopa(tmp_path), entity_id=NIP)
 
 
 def test_zapisana_kopia_z_uszkodzonymi_metadanymi_to_odmowa(tmp_path):
     _otworz(tmp_path).conn.close()
     (_katalog_kopii(tmp_path) / sesja.PLIK_METADANYCH).write_text("{", encoding="utf-8")
-    with pytest.raises(sesja.KopiaDoOdczytuError, match="metadanych"):
+    with pytest.raises(OknoError, match="metadanych"):
         sesja.otworz_zapisana_kopie(_cfg_laptopa(tmp_path), entity_id=NIP)
 
 
@@ -501,7 +496,7 @@ def test_zapisana_kopia_z_uszkodzonymi_metadanymi_to_odmowa(tmp_path):
 def test_brak_klucza_zdalny_to_odmowa_z_nazwa_klucza_bez_plikow(tmp_path, klucz):
     kopia = _zrob_baze_zrodlowa(tmp_path)
     cfg = _cfg_laptopa(tmp_path, **{klucz: None})
-    with pytest.raises(sesja.KonfiguracjaSesjiError, match=f"\\[zdalny\\] {klucz}"):
+    with pytest.raises(KonfiguracjaError, match=f"\\[zdalny\\] {klucz}"):
         sesja.otworz_kopie_do_odczytu(
             cfg, entity_id=NIP, plik_kopii=kopia, naglowek=_naglowek(kopia)
         )
@@ -510,13 +505,13 @@ def test_brak_klucza_zdalny_to_odmowa_z_nazwa_klucza_bez_plikow(tmp_path, klucz)
 
 def test_brak_sekcji_zdalny_to_odmowa(tmp_path):
     cfg = Konfiguracja(katalog_glowny=tmp_path, dane_surowe={"firma": {"nip": NIP}})
-    with pytest.raises(sesja.KonfiguracjaSesjiError, match="sekcji \\[zdalny\\]"):
+    with pytest.raises(KonfiguracjaError, match="sekcji \\[zdalny\\]"):
         sesja.ustawienia_zdalne(cfg)
 
 
 @pytest.mark.parametrize("wartosc", ["", "   ", 5, True])
 def test_pusta_albo_nie_napisowa_wartosc_zdalny_to_odmowa(tmp_path, wartosc):
-    with pytest.raises(sesja.KonfiguracjaSesjiError, match="\\[zdalny\\] host"):
+    with pytest.raises(KonfiguracjaError, match="\\[zdalny\\] host"):
         sesja.ustawienia_zdalne(_cfg_laptopa(tmp_path, host=wartosc))
 
 
@@ -618,7 +613,7 @@ def test_zepsuty_config_w_naglowku_nie_podmienia_kopii(tmp_path):
     pierwsza.conn.close()
     przed = _stan_katalogu(_katalog_kopii(tmp_path))
     kopia = _zrob_baze_zrodlowa(tmp_path, zmien=lambda c: c.execute("PRAGMA user_version = 3"))
-    with pytest.raises(sesja.KopiaDoOdczytuError, match="TOML"):
+    with pytest.raises(OknoError, match="TOML"):
         sesja.otworz_kopie_do_odczytu(
             _cfg_laptopa(tmp_path),
             entity_id=NIP,

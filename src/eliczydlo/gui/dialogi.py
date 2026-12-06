@@ -22,6 +22,7 @@ from typing import Callable
 
 from PySide6.QtCore import QObject, Qt
 from PySide6.QtWidgets import (
+
     QDialog,
     QHBoxLayout,
     QLabel,
@@ -31,6 +32,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from eliczydlo.bledy import nazwa_bledu
 from eliczydlo.gui import powloka, styl
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki
 from eliczydlo.gui.watek_bazy import WatekBazy
@@ -44,7 +46,7 @@ def pokaz_blad_domenowy(rodzic: QWidget | None, wyjatek: BaseException) -> None:
     # Ginie z zamknięciem, nie z rodzicem — patrz `OknoPotwierdzenia`.
     okno.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
     okno.setIcon(QMessageBox.Icon.Warning)
-    okno.setWindowTitle(type(wyjatek).__name__)
+    okno.setWindowTitle(nazwa_bledu(wyjatek))
     # Notatki usługi (`Exception.add_note`), np. o pliku zeznania zmienionym na
     # „.nieaktualny” po odmowie — odmowa bez nich ukrywałaby skutek na dysku.
     notatki = "".join(f"\n\n{n}" for n in getattr(wyjatek, "__notes__", ()))

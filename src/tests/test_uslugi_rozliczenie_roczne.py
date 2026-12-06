@@ -22,8 +22,9 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.core import db
-from eliczydlo.core.config import Konfiguracja, KonfiguracjaError
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie

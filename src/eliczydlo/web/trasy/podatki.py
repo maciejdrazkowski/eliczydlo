@@ -31,11 +31,13 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 
+from eliczydlo.bledy import KolejkaError
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import kolejka
 from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, lata_do_wyboru, otworz, rok_z_napisu, strona_ekranu
 from eliczydlo.web.formaty import (
+
     ODMOWY_DOMENOWE,
     WALUTA,
     kwota,
@@ -44,6 +46,7 @@ from eliczydlo.web.formaty import (
     opis_odmowy,
 )
 from eliczydlo.web.okres_miesiaca import (
+
     nawigacja_okresu,
     nazwa_miesiaca,
     odczyt_lub_odmowa,
@@ -721,9 +724,9 @@ def _odpowiedz_zlecenia(request: Request, zlec: Callable[[], kolejka.Zadanie]) -
     """Fragment stanu zadania albo odmowa kolejki (409 konflikt tokenu, 400 reszta)."""
     try:
         zadanie = zlec()
-    except kolejka.KonfliktTokenuError as blad:
-        return fragment_zadania(request, None, blad=str(blad), status=409)
-    except kolejka.KolejkaError as blad:
+    except KolejkaError as blad:
+        if blad.kod == "kolejka.konflikt_tokenu":
+            return fragment_zadania(request, None, blad=str(blad), status=409)
         return fragment_zadania(request, None, blad=str(blad), status=400)
     return fragment_zadania(request, zadanie)
 

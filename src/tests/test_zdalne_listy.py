@@ -22,8 +22,10 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import OknoError
 from eliczydlo.klienci import zdalne
 from eliczydlo.klienci.zdalne import (
+
     BAJTY_PRZEZ_ZAPIS,
     BAJTY_ZASTEPUJA_WYWOLANIE,
     ODCZYTY_LOKALNE,
@@ -32,7 +34,6 @@ from eliczydlo.klienci.zdalne import (
     WYBIERA_SERWER,
     ZAPISY,
     ZASTEPOWANE_ZDALNIE,
-    AdapterPozaListamiError,
     rodzaj_wywolania,
 )
 from tests.klasyfikator_mutujacych import POLECENIA, funkcje_mutujace_adaptera
@@ -349,16 +350,16 @@ def test_rodzaj_wywolania(nazwa, oczekiwany):
 
 
 def test_funkcja_spoza_list_to_odmowa():
-    with pytest.raises(AdapterPozaListamiError, match="nie jest na żadnej liście"):
+    with pytest.raises(OknoError, match="nie jest na żadnej liście"):
         rodzaj_wywolania("usun_cala_baze")
-    with pytest.raises(AdapterPozaListamiError, match="nie jest na żadnej liście"):
+    with pytest.raises(OknoError, match="nie jest na żadnej liście"):
         rodzaj_wywolania("pobierz_stan_kopii_lokalny")
-    with pytest.raises(AdapterPozaListamiError, match="nie jest na żadnej liście"):
+    with pytest.raises(OknoError, match="nie jest na żadnej liście"):
         rodzaj_wywolania("")
 
 
 def test_adapter_z_callable_to_odmowa_ze_wskazaniem_odpowiednika():
-    with pytest.raises(AdapterPozaListamiError, match="wystaw_fakture_z_formularza"):
+    with pytest.raises(OknoError, match="wystaw_fakture_z_formularza"):
         rodzaj_wywolania("wystaw_fakture")
 
 
@@ -378,4 +379,5 @@ def test_modul_zdalne_nie_importuje_programu():
         for n in ast.walk(drzewo)
         if isinstance(n, ast.ImportFrom)
     ] + [a.name for n in ast.walk(drzewo) if isinstance(n, ast.Import) for a in n.names]
-    assert not [i for i in importy if i.startswith("eliczydlo")]
+    # wyjątkiem tylko liść `eliczydlo.bledy` (odmowa `okno.adapter_poza_listami`)
+    assert not [i for i in importy if i.startswith("eliczydlo") and i != "eliczydlo.bledy"]

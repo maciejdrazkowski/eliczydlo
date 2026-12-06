@@ -23,6 +23,7 @@ from pathlib import Path
 import pytest
 from fastapi import APIRouter
 
+from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.core import config as core_config
 from eliczydlo.web import ekrany, ekrany_gui, trasy
 from tests.test_architektura import PACKAGE_ROOT, _parsuj
@@ -173,7 +174,7 @@ def _modul_probny(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, nazwa: str, t
 def test_rejestr_odmawia_modulu_lamiacego_kontrakt(tmp_path, monkeypatch, nazwa, tresc, komunikat):
     _modul_probny(tmp_path, monkeypatch, nazwa, tresc)
     try:
-        with pytest.raises(ekrany.RejestrEkranowError, match=komunikat):
+        with pytest.raises(KonfiguracjaError, match=komunikat):
             ekrany.zaladuj()
     finally:
         sys.modules.pop(f"{trasy.__name__}.{nazwa}", None)
@@ -182,7 +183,7 @@ def test_rejestr_odmawia_modulu_lamiacego_kontrakt(tmp_path, monkeypatch, nazwa,
 def test_rejestr_odmawia_dwoch_limitow_dla_tej_samej_trasy():
     a = ekrany.Zarejestrowany(ekrany.Ekran("bank", "/bank", limity_wgrywania={"/x": 1}), APIRouter(), "bank")
     b = ekrany.Zarejestrowany(ekrany.Ekran("podatki", "/podatki", limity_wgrywania={"/x": 2}), APIRouter(), "podatki")
-    with pytest.raises(ekrany.RejestrEkranowError):
+    with pytest.raises(KonfiguracjaError):
         ekrany.limity_wgrywania((a, b))
 
 

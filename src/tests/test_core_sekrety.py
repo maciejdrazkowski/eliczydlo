@@ -11,6 +11,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.serialization import pkcs12
 from cryptography.x509.oid import NameOID
 
+from eliczydlo.bledy import SekretyError
 from eliczydlo.core import config, sekrety
 
 
@@ -122,14 +123,14 @@ def test_zle_haslo_rzuca_sekrety_error(cfg):
         '[ksef]\nhaslo_p12_prod = "zle-haslo"\n', encoding="utf-8"
     )
 
-    with pytest.raises(sekrety.SekretyError):
+    with pytest.raises(SekretyError):
         sekrety.wczytaj_certyfikat_ksef(cfg, "prod")
 
 
 def test_uszkodzony_plik_p12_rzuca_sekrety_error(cfg):
     (cfg.sekrety_katalog / "ksef-test.p12").write_bytes(b"to nie jest plik p12")
 
-    with pytest.raises(sekrety.SekretyError):
+    with pytest.raises(SekretyError):
         sekrety.wczytaj_certyfikat_ksef(cfg, "test")
 
 
@@ -174,7 +175,7 @@ def test_uszkodzony_szyfrogram_dpapi_jest_bledem_a_nie_cichym_zejsciem_na_jawne(
         'haslo_p12_prod = "tajne-haslo"\n',
         encoding="utf-8",
     )
-    with pytest.raises(sekrety.SekretyError, match="dpapi"):
+    with pytest.raises(SekretyError, match="dpapi"):
         sekrety.wczytaj_certyfikat_ksef(cfg, "prod")
 
 

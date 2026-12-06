@@ -3,7 +3,6 @@
 domknięcie rozrachunku po dopasowaniu bankowym.
 
 
-
 ## Dlaczego to jest OSOBNY moduł, a nie gałąź w `uslugi.faktury`
 
 Macierz mówi wprost: kompozycja dla spółki ma być „osobną funkcją,
@@ -77,13 +76,9 @@ from typing import Callable, Mapping
 
 import httpx
 
+from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.core import dziennik as core_dziennik
-from eliczydlo.core.config import (
-    FORMY_PRAWNE,
-    RODZAJ_KSIEGI,
-    Konfiguracja,
-    KonfiguracjaError,
-)
+from eliczydlo.core.config import FORMY_PRAWNE, RODZAJ_KSIEGI, Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
 from eliczydlo.faktury import wystaw as faktury_wystaw
@@ -104,12 +99,10 @@ from eliczydlo.uslugi.wejscie import operacja
 
 __all__ = [
     "BrakNiedokonczonejDekretacjiError",
-    "BrakTerminuPlatnosciError",
     "DomkniecieRozrachunku",
     "FakturaBezDowoduError",
     "FakturaNieznanaError",
     "FakturaTestowaError",
-    "FormaPrawnaBezKsiagError",
     "PominietaPozycja",
     "WynikDekretacjiFaktury",
     "WynikDekretacjiZakupu",
@@ -132,10 +125,6 @@ __all__ = [
 #: Rodzaj księgi, dla którego dekretacja ma sens. Pytanie idzie o
 #: `cfg.rodzaj_ksiegi`, nie o `cfg.forma_prawna` — patrz docstring modułu.
 RODZAJ_KSIEGI_DEKRETOWANEJ = "ksiegi_handlowe"
-
-
-class FormaPrawnaBezKsiagError(KonfiguracjaError):
-    """Podmiot nie prowadzi ksiąg rachunkowych — nie ma czego dekretować."""
 
 
 class FakturaNieznanaError(RuntimeError):
@@ -190,14 +179,14 @@ def wymagaj_ksiegi_handlowe(cfg: Konfiguracja) -> None:
     ani w `uslugi/faktury.py`, ani w `kpir/**`."""
     if cfg.rodzaj_ksiegi == RODZAJ_KSIEGI_DEKRETOWANEJ:
         return
-    raise FormaPrawnaBezKsiagError(
+    raise KonfiguracjaError(
         f"Podmiot o forma_prawna = {cfg.forma_prawna!r} prowadzi "
         f"{cfg.rodzaj_ksiegi!r}, a nie księgi rachunkowe — nie ma dziennika "
         "księgowań, w którym miałby powstać dekret.\n"
         "CO ZROBIĆ: fakturę jednoosobowej działalności księguje "
         "`uslugi.faktury.wystaw_i_zaksieguj` (wpis KPiR). Forma prawna jest "
         "tożsamością podmiotu i nie zmienia się przełącznikiem — spółka to "
-        "osobny podmiot, założony `podmiot zaloz --forma sp_zoo`."
+        "osobny podmiot, założony `podmiot zaloz --forma sp_zoo`.", kod="konfiguracja.forma_prawna_bez_ksieg"
     )
 
 
@@ -240,22 +229,9 @@ def prowadzi_ksiegi_handlowe(cfg: Konfiguracja) -> bool:
             "CO ZROBIĆ: popraw wartość w config.toml. Program nie wybiera "
             "toru księgowego za podmiot, którego formy prawnej nie zna — "
             "tor KPiR wzięty „na wszelki wypadek” dałby spółce ekran i "
-            "wpis do księgi, której ona nie prowadzi."
+            "wpis do księgi, której ona nie prowadzi.", kod="konfiguracja.forma_prawna_nieznana"
         )
     return RODZAJ_KSIEGI[wartosc] == RODZAJ_KSIEGI_DEKRETOWANEJ
-
-
-class BrakTerminuPlatnosciError(KonfiguracjaError):
-    """Wystawienie faktury w torze ksiąg bez podanego terminu płatności.
-
-    Termin nie jest ozdobą faktury, tylko datą wymagalności rozrachunku
-    z odbiorcą (`ksiegi.rozrachunki`) — bez niego dekret powstałby z
-    należnością, o której nie wiadomo, kiedy staje się przeterminowana.
-    Wyprowadzić go z niczego się nie da (14 dni to zwyczaj, nie przepis),
-    więc program ODMAWIA zamiast podstawić wypełniacz — reguła twarda 5.
-
-    Tor KPiR tego pytania nie zadaje, bo `uslugi.faktury.wystaw_i_
-    zaksieguj` nie zakłada rozrachunku."""
 
 
 def wymagaj_terminu_platnosci(termin: date | None) -> date:
@@ -264,12 +240,12 @@ def wymagaj_terminu_platnosci(termin: date | None) -> date:
     odmawiają tym samym zdaniem)."""
     if termin is not None:
         return termin
-    raise BrakTerminuPlatnosciError(
+    raise KonfiguracjaError(
         "Faktura sprzedaży w księgach rachunkowych wymaga TERMINU "
         "PŁATNOŚCI — to on wyznacza wymagalność rozrachunku z odbiorcą, "
         "a program go nie zgaduje.\n"
         "CO ZROBIĆ: powtórz polecenie z `--termin RRRR-MM-DD` "
-        "(w oknie: wypełnij pole `Termin płatności`)."
+        "(w oknie: wypełnij pole `Termin płatności`).", kod="konfiguracja.brak_terminu_platnosci"
     )
 
 

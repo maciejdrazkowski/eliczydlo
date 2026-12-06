@@ -27,7 +27,7 @@ modalne, które zakłada katalog i zamyka się z komunikatem „gotowe",
 przemilczałoby, że gotowe nie jest. Wiersz poleceń wypisuje tę listę i
 zostawia ją na ekranie.
 
-`uslugi.podmiot.opis_srodowiska` podnosi `BrakPodmiotuError`, gdyby
+`uslugi.podmiot.opis_srodowiska` podnosi `BazaError`, gdyby
 `podmiot` był pusty (baza podmieniona pod otwartym oknem — stan spoza
 normalnego biegu programu, bo `WatekBazy.run` woła `zapewnij_podmiot`
 PRZED pokazaniem okna głównego). Ten wyjątek idzie zwykłą drogą przez
@@ -40,6 +40,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+
     QHBoxLayout,
     QLabel,
     QMessageBox,
@@ -56,6 +57,7 @@ from eliczydlo.gui import polecenia, styl
 from eliczydlo.gui.bez_polaczenia import BannerBezPolaczenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.powloka import (
+
     EtykietaElidowana,
     Karta,
     NakladkaZajetosci,

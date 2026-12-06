@@ -39,15 +39,11 @@ from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import quote
 
+from eliczydlo.bledy import BazaError, KonfiguracjaError, OknoError
 from eliczydlo.core import db
 from eliczydlo.core import podmiot as core_podmiot
-from eliczydlo.core.config import (
-    Konfiguracja,
-    KonfiguracjaError,
-    wczytaj_config_serwera_do_odczytu,
-)
+from eliczydlo.core.config import Konfiguracja, wczytaj_config_serwera_do_odczytu
 from eliczydlo.core.kontekst import Kontekst, ZrodloPolecenia
-from eliczydlo.core.podmiot import NiezgodnyPodmiotError
 from eliczydlo.core.sekrety import ZRODLO_SYSTEMD
 from eliczydlo.uslugi import podmiot as uslugi_podmiot
 
@@ -64,23 +60,6 @@ PROXY_UZYTKOWNIK = "eliczydlo"
 POSWIADCZENIE_PROXY = "proxy_haslo"
 
 
-class KonfiguracjaSesjiError(KonfiguracjaError):
-    """Brak albo zła wartość klucza, bez którego klient nie otworzy bazy
-    (`[baza] migracja_przy_starcie`, `[tryb] przeniesiono_na`) albo nie
-    zbuduje proxy. Osobna klasa, żeby `__main__.main` zamieniała na
-    komunikat dokładnie te odmowy, a nie każdą `KonfiguracjaError`."""
-
-
-class BazaPrzeniesionaError(RuntimeError):
-    """`[tryb] przeniesiono_na` jest ustawione: księga pracuje na serwerze,
-    a ta kopia programu nie ma prawa jej otworzyć."""
-
-
-class BazaNieprzygotowanaError(RuntimeError):
-    """`[baza] migracja_przy_starcie = false`, a bazy nie ma albo czeka na
-    migracje. Klient bez prawa migracji odmawia zamiast ją wykonać."""
-
-
 def migracja_przy_starcie(cfg: Konfiguracja) -> bool:
     """Wartość wymaganego klucza `[baza] migracja_przy_starcie`.
 
@@ -89,19 +68,19 @@ def migracja_przy_starcie(cfg: Konfiguracja) -> bool:
     program jej nie zgaduje."""
     sekcja = cfg.dane_surowe.get("baza", {})
     if not isinstance(sekcja, dict) or "migracja_przy_starcie" not in sekcja:
-        raise KonfiguracjaSesjiError(
+        raise KonfiguracjaError(
             "config.toml nie ma klucza [baza] migracja_przy_starcie. Program "
             "nie zgaduje, czy wolno mu migrować bazę przy otwarciu.\n"
             "CO ZROBIĆ: dopisz do config.toml\n"
             "  [baza]\n"
             "  migracja_przy_starcie = true   # laptop: okno i CLI migrują same\n"
-            "albo `false` na serwerze (migruje tylko `eliczydlo serwis migruj`)."
+            "albo `false` na serwerze (migruje tylko `eliczydlo serwis migruj`).", kod="konfiguracja.sesji"
         )
     wartosc = sekcja["migracja_przy_starcie"]
     if not isinstance(wartosc, bool):
-        raise KonfiguracjaSesjiError(
+        raise KonfiguracjaError(
             f"config.toml [baza] migracja_przy_starcie = {wartosc!r} — dozwolone "
-            "są tylko `true` albo `false` (bez cudzysłowu)."
+            "są tylko `true` albo `false` (bez cudzysłowu).", kod="konfiguracja.sesji"
         )
     return wartosc
 
@@ -116,10 +95,10 @@ def przeniesiono_na(cfg: Konfiguracja) -> str | None:
         return None
     adres = sekcja["przeniesiono_na"]
     if not isinstance(adres, str) or not adres.strip():
-        raise KonfiguracjaSesjiError(
+        raise KonfiguracjaError(
             f"config.toml [tryb] przeniesiono_na = {adres!r} — oczekiwany adres "
             "serwera, na którym pracuje baza (np. \"https://eliczydlo.kowalski.example\"). "
-            "Jeśli baza pracuje na tym komputerze, usuń ten klucz."
+            "Jeśli baza pracuje na tym komputerze, usuń ten klucz.", kod="konfiguracja.sesji"
         )
     return adres.strip()
 
@@ -141,10 +120,10 @@ def otworz_baze(
     który jest wyłącznym właścicielem połączenia."""
     adres = przeniesiono_na(cfg)
     if adres is not None:
-        raise BazaPrzeniesionaError(
+        raise BazaError(
             f"Baza pracuje na serwerze {adres}. Ta kopia programu ({zrodlo}) "
             "jej nie otwiera, żeby nie powstały dwie rozjeżdżające się księgi.\n"
-            f"CO ZROBIĆ: pracuj przez {adres}."
+            f"CO ZROBIĆ: pracuj przez {adres}.", kod="baza.baza_przeniesiona"
         )
 
     migruj_teraz = migracja_przy_starcie(cfg) or tryb_migracji == "migruj"
@@ -153,11 +132,11 @@ def otworz_baze(
     if not migruj_teraz and not sciezka.is_file():
         # Bez `db.polacz`: tam `mkdir` katalogu i `sqlite3.connect`
         # założyłyby pustą bazę, której ten klient nie ma prawa zakładać.
-        raise BazaNieprzygotowanaError(
+        raise BazaError(
             f"Pliku bazy nie ma: {sciezka}. Przy [baza] migracja_przy_starcie "
             f"= false klient {zrodlo!r} nie zakłada nowej bazy.\n"
             "CO ZROBIĆ: sprawdź ścieżkę [sciezki] baza_danych albo przenieś bazę "
-            "na miejsce; nową bazę zakłada `eliczydlo serwis migruj`."
+            "na miejsce; nową bazę zakłada `eliczydlo serwis migruj`.", kod="baza.baza_nieprzygotowana"
         )
 
     db.zapewnij_baze_nie_zniknela(cfg, sciezka)
@@ -168,11 +147,11 @@ def otworz_baze(
         else:
             oczekujace = db.oczekujace_migracje(conn)
             if oczekujace:
-                raise BazaNieprzygotowanaError(
+                raise BazaError(
                     f"Baza {sciezka} czeka na {len(oczekujace)} migracji "
                     f"({', '.join(oczekujace)}). Przy [baza] migracja_przy_starcie "
                     f"= false klient {zrodlo!r} jej nie migruje.\n"
-                    "CO ZROBIĆ: `eliczydlo serwis migruj` (robi zrzut przed migracją)."
+                    "CO ZROBIĆ: `eliczydlo serwis migruj` (robi zrzut przed migracją).", kod="baza.baza_nieprzygotowana"
                 )
         db.zapewnij_baze_nie_wyprzedzila_programu(conn)
         uslugi_podmiot.zapewnij_podmiot(cfg, conn)
@@ -205,9 +184,9 @@ def migruj_z_zrzutem(
 
     adres = przeniesiono_na(cfg)
     if adres is not None:
-        raise BazaPrzeniesionaError(
+        raise BazaError(
             f"Baza pracuje na serwerze {adres}. Migrację robi się tam.\n"
-            f"CO ZROBIĆ: `eliczydlo serwis migruj` na {adres}."
+            f"CO ZROBIĆ: `eliczydlo serwis migruj` na {adres}.", kod="baza.baza_przeniesiona"
         )
     sciezka = cfg.sciezka("baza_danych")
     zrzut: Path | None = None
@@ -246,21 +225,21 @@ def ustaw_proxy_z_poswiadczen() -> str:
     dowiedziałby się o tym dopiero przy pierwszej wysyłce."""
     katalog = os.environ.get("CREDENTIALS_DIRECTORY", "")
     if not katalog:
-        raise KonfiguracjaSesjiError(
+        raise KonfiguracjaError(
             "Brak zmiennej CREDENTIALS_DIRECTORY — proces nie dostał poświadczeń "
             f"systemd, więc nie zna hasła proxy ({POSWIADCZENIE_PROXY}).\n"
             "CO ZROBIĆ: uruchom przez unit z `LoadCredentialEncrypted="
-            f"{POSWIADCZENIE_PROXY}:...` albo przez wrapper `eliczydlo`."
+            f"{POSWIADCZENIE_PROXY}:...` albo przez wrapper `eliczydlo`.", kod="konfiguracja.sesji"
         )
     plik = Path(katalog) / POSWIADCZENIE_PROXY
     if not plik.is_file():
-        raise KonfiguracjaSesjiError(
+        raise KonfiguracjaError(
             f"Brak poświadczenia {plik}. Unit musi ładować "
-            f"`{POSWIADCZENIE_PROXY}` (LoadCredentialEncrypted)."
+            f"`{POSWIADCZENIE_PROXY}` (LoadCredentialEncrypted).", kod="konfiguracja.sesji"
         )
     haslo = plik.read_bytes().decode("utf-8").rstrip("\r\n")
     if not haslo:
-        raise KonfiguracjaSesjiError(f"Poświadczenie {plik} jest puste.")
+        raise KonfiguracjaError(f"Poświadczenie {plik} jest puste.", kod="konfiguracja.sesji")
     os.environ["HTTPS_PROXY"] = (
         f"http://{PROXY_UZYTKOWNIK}:{quote(haslo, safe='')}@{PROXY_HOST_PORT}"
     )
@@ -305,12 +284,6 @@ _SEGMENT_PODMIOTU = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 
 
-class KopiaDoOdczytuError(RuntimeError):
-    """Kopia ksiąg z serwera nie nadaje się do otwarcia: zła suma, zły
-    nagłówek, schemat inny niż program okna albo uszkodzone pliki obok.
-    Poprzednia kopia na dysku zostaje nietknięta."""
-
-
 @dataclass(frozen=True)
 class UstawieniaZdalne:
     """Wartości `[zdalny]`: `ssh` (ścieżka do ssh.exe), `host` (alias z
@@ -329,22 +302,22 @@ def ustawienia_zdalne(cfg: Konfiguracja) -> UstawieniaZdalne:
     ścieżki z `[sciezki]`."""
     sekcja = cfg.dane_surowe.get("zdalny")
     if not isinstance(sekcja, dict):
-        raise KonfiguracjaSesjiError(
+        raise KonfiguracjaError(
             "config.toml nie ma sekcji [zdalny]. Okno pracujące na kopii z "
-            f"serwera wymaga kluczy: {', '.join(KLUCZE_ZDALNY)}."
+            f"serwera wymaga kluczy: {', '.join(KLUCZE_ZDALNY)}.", kod="konfiguracja.sesji"
         )
     wartosci: dict[str, str] = {}
     for klucz in KLUCZE_ZDALNY:
         if klucz not in sekcja:
-            raise KonfiguracjaSesjiError(
+            raise KonfiguracjaError(
                 f"config.toml nie ma klucza [zdalny] {klucz}. Program nie "
-                "zgaduje, jak połączyć się z serwerem ani gdzie trzymać kopię."
+                "zgaduje, jak połączyć się z serwerem ani gdzie trzymać kopię.", kod="konfiguracja.sesji"
             )
         wartosc = sekcja[klucz]
         if not isinstance(wartosc, str) or not wartosc.strip():
-            raise KonfiguracjaSesjiError(
+            raise KonfiguracjaError(
                 f"config.toml [zdalny] {klucz} = {wartosc!r}: oczekiwany "
-                "niepusty napis w cudzysłowie."
+                "niepusty napis w cudzysłowie.", kod="konfiguracja.sesji"
             )
         wartosci[klucz] = wartosc.strip()
     return UstawieniaZdalne(
@@ -394,11 +367,11 @@ def _sha256_bajtow(dane: bytes) -> str:
 
 def _pole(naglowek: Mapping[str, Any], nazwa: str, typ: type | tuple[type, ...]) -> Any:
     if nazwa not in naglowek:
-        raise KopiaDoOdczytuError(f"Nagłówek kopii nie ma pola {nazwa!r}.")
+        raise OknoError(f"Nagłówek kopii nie ma pola {nazwa!r}.", kod="okno.kopia_do_odczytu")
     wartosc = naglowek[nazwa]
     if isinstance(wartosc, bool) or not isinstance(wartosc, typ) or wartosc == "":
-        raise KopiaDoOdczytuError(
-            f"Nagłówek kopii: pole {nazwa!r} ma niedozwoloną wartość {wartosc!r}."
+        raise OknoError(
+            f"Nagłówek kopii: pole {nazwa!r} ma niedozwoloną wartość {wartosc!r}.", kod="okno.kopia_do_odczytu"
         )
     return wartosc
 
@@ -407,13 +380,13 @@ def _metadane_z_naglowka(naglowek: Mapping[str, Any], pobrano: str) -> tuple[Met
     """Waliduje nagłówek z łącza; zwraca metadane i treść configu serwera."""
     sha = _pole(naglowek, "sha256", str)
     if not _SHA256.fullmatch(sha):
-        raise KopiaDoOdczytuError(f"Nagłówek kopii: sha256 {sha!r} nie jest sumą SHA-256.")
+        raise OknoError(f"Nagłówek kopii: sha256 {sha!r} nie jest sumą SHA-256.", kod="okno.kopia_do_odczytu")
     rozmiar = _pole(naglowek, "rozmiar", int)
     if rozmiar < 0:
-        raise KopiaDoOdczytuError(f"Nagłówek kopii: rozmiar {rozmiar} jest ujemny.")
+        raise OknoError(f"Nagłówek kopii: rozmiar {rozmiar} jest ujemny.", kod="okno.kopia_do_odczytu")
     migracje = _pole(naglowek, "migracje", list)
     if not all(isinstance(m, str) and m for m in migracje):
-        raise KopiaDoOdczytuError("Nagłówek kopii: migracje mają być listą napisów.")
+        raise OknoError("Nagłówek kopii: migracje mają być listą napisów.", kod="okno.kopia_do_odczytu")
     config_toml = _pole(naglowek, "config_toml", str)
     return (
         MetadaneKopii(
@@ -431,8 +404,8 @@ def _metadane_z_naglowka(naglowek: Mapping[str, Any], pobrano: str) -> tuple[Met
 
 def _segment_podmiotu(entity_id: str) -> str:
     if not _SEGMENT_PODMIOTU.fullmatch(entity_id):
-        raise KopiaDoOdczytuError(
-            f"Identyfikator podmiotu {entity_id!r} nie nadaje się na nazwę katalogu kopii."
+        raise OknoError(
+            f"Identyfikator podmiotu {entity_id!r} nie nadaje się na nazwę katalogu kopii.", kod="okno.kopia_do_odczytu"
         )
     return entity_id
 
@@ -456,28 +429,28 @@ def _otworz_tylko_do_odczytu(
         try:
             oczekujace = db.oczekujace_migracje(conn)
             if oczekujace:
-                raise KopiaDoOdczytuError(
+                raise OknoError(
                     f"Kopia ma starszy schemat niż program okna ({len(oczekujace)} "
                     f"migracji brakuje: {', '.join(oczekujace)}). Kopii tylko do "
                     "odczytu nie da się zmigrować.\n"
-                    "CO ZROBIĆ: zaktualizuj serwer do tej wersji programu."
+                    "CO ZROBIĆ: zaktualizuj serwer do tej wersji programu.", kod="okno.kopia_do_odczytu"
                 )
             db.zapewnij_baze_nie_wyprzedzila_programu(conn)
             zastosowane = tuple(sorted(db.zastosowane_migracje(conn)))
             podmiot = core_podmiot.wczytaj(conn)
         except sqlite3.DatabaseError as exc:
-            raise KopiaDoOdczytuError(f"Plik {sciezka} nie jest poprawną kopią bazy: {exc}") from exc
+            raise OknoError(f"Plik {sciezka} nie jest poprawną kopią bazy: {exc}", kod="okno.kopia_do_odczytu") from exc
         if zastosowane != migracje_z_naglowka:
-            raise KopiaDoOdczytuError(
-                "Migracje w nagłówku kopii nie zgadzają się z migracjami w pliku kopii."
+            raise OknoError(
+                "Migracje w nagłówku kopii nie zgadzają się z migracjami w pliku kopii.", kod="okno.kopia_do_odczytu"
             )
         if podmiot is None:
-            raise KopiaDoOdczytuError("Kopia nie ma zapisanego podmiotu.")
+            raise OknoError("Kopia nie ma zapisanego podmiotu.", kod="okno.kopia_do_odczytu")
         if podmiot.entity_id != entity_id or podmiot.entity_id != cfg_serwera.firma_nip:
-            raise NiezgodnyPodmiotError(
+            raise BazaError(
                 f"Kopia należy do podmiotu {podmiot.entity_id} ({podmiot.nazwa}), a okno "
                 f"otwiera {entity_id} (config serwera: {cfg_serwera.firma_nip}).\n"
-                "OTWARCIE ODMÓWIONE: kopia nie należy do wybranej firmy."
+                "OTWARCIE ODMÓWIONE: kopia nie należy do wybranej firmy.", kod="baza.niezgodny_podmiot"
             )
     except BaseException:
         try:
@@ -497,7 +470,7 @@ def _config_serwera(tresc: str, katalog: Path) -> Konfiguracja:
             plik_bazy=PLIK_KOPII,
         )
     except KonfiguracjaError as exc:
-        raise KopiaDoOdczytuError(str(exc)) from exc
+        raise OknoError(str(exc), kod="okno.kopia_do_odczytu") from exc
 
 
 def otworz_kopie_do_odczytu(
@@ -554,9 +527,9 @@ def otworz_kopie_do_odczytu(
             cel.flush()
             os.fsync(cel.fileno())
         if rozmiar != metadane.rozmiar or skrot.hexdigest() != metadane.sha256:
-            raise KopiaDoOdczytuError(
+            raise OknoError(
                 "Pobrana kopia jest uszkodzona: rozmiar albo suma SHA-256 nie zgadza się "
-                "z nagłówkiem. Poprzednia kopia zostaje."
+                "z nagłówkiem. Poprzednia kopia zostaje.", kod="okno.kopia_do_odczytu"
             )
         _otworz_tylko_do_odczytu(
             nowa, cfg_serwera, entity, metadane.migracje, check_same_thread=True
@@ -587,9 +560,9 @@ def otworz_kopie_do_odczytu(
             os.replace(nowy_config, katalog / PLIK_CONFIGU_SERWERA)
             os.replace(nowe_meta, katalog / PLIK_METADANYCH)
         except OSError as exc:
-            raise KopiaDoOdczytuError(
+            raise OknoError(
                 f"Nie udało się podmienić kopii w {katalog}: {exc}. Zamknij okna "
-                "korzystające z poprzedniej kopii."
+                "korzystające z poprzedniej kopii.", kod="okno.kopia_do_odczytu"
             ) from exc
     finally:
         for sciezka in sprzatanie:
@@ -616,7 +589,7 @@ def otworz_zapisana_kopie(
     plik_configu = katalog / PLIK_CONFIGU_SERWERA
     for plik in (plik_meta, sciezka, plik_configu):
         if not plik.is_file():
-            raise KopiaDoOdczytuError(f"Brak zapisanej kopii: nie ma pliku {plik}.")
+            raise OknoError(f"Brak zapisanej kopii: nie ma pliku {plik}.", kod="okno.kopia_do_odczytu")
     try:
         surowe = json.loads(plik_meta.read_text(encoding="utf-8"))
         metadane = MetadaneKopii(
@@ -629,16 +602,16 @@ def otworz_zapisana_kopie(
             sha256_configu=str(surowe["sha256_configu"]),
         )
     except (ValueError, KeyError, TypeError, OSError) as exc:
-        raise KopiaDoOdczytuError(f"Plik metadanych {plik_meta} jest uszkodzony: {exc}") from exc
+        raise OknoError(f"Plik metadanych {plik_meta} jest uszkodzony: {exc}", kod="okno.kopia_do_odczytu") from exc
     dane_configu = plik_configu.read_bytes()
     if (
         sciezka.stat().st_size != metadane.rozmiar
         or _sha256_pliku(sciezka) != metadane.sha256
         or _sha256_bajtow(dane_configu) != metadane.sha256_configu
     ):
-        raise KopiaDoOdczytuError(
+        raise OknoError(
             f"Zapisana kopia w {katalog} nie zgadza się z metadanymi (uszkodzona "
-            "albo niedokończona podmiana). Pobierz kopię ponownie."
+            "albo niedokończona podmiana). Pobierz kopię ponownie.", kod="okno.kopia_do_odczytu"
         )
     cfg_serwera = _config_serwera(dane_configu.decode("utf-8"), katalog)
     conn = _otworz_tylko_do_odczytu(

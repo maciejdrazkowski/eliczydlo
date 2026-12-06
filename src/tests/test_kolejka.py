@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import KolejkaError, KonfiguracjaError
 from eliczydlo.core import backup as core_backup
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
@@ -81,19 +82,19 @@ def test_ten_sam_token_dwa_razy_to_jedno_zadanie_i_jeden_wpis(conn):
 
 def test_ten_sam_token_z_innymi_danymi_to_konflikt(conn):
     kolejka.zlec(conn, TOKEN, "kontrahent_sprawdz", {"nip": "1", "na_dzien": "2026-09-30"}, kontekst=kontekst_testowy())
-    with pytest.raises(kolejka.KonfliktTokenuError):
+    with pytest.raises(KolejkaError):
         kolejka.zlec(conn, TOKEN, "kontrahent_sprawdz", {"nip": "2", "na_dzien": "2026-09-30"}, kontekst=kontekst_testowy())
 
 
 @pytest.mark.parametrize(
     ("rodzaj", "parametry", "wyjatek"),
     [
-        ("nieznany", {}, kolejka.NieznanyRodzajError),
-        ("faktura_wystaw", {}, kolejka.ParametryError),
-        ("kontrahent_sprawdz", {"nip": "1"}, kolejka.ParametryError),
-        ("kontrahent_sprawdz", {"nip": "1", "na_dzien": "30.09.2026"}, kolejka.ParametryError),
-        ("kontrahent_sprawdz", {"nip": "1", "na_dzien": "2026-09-30", "x": 1}, kolejka.ParametryError),
-        ("ksef_rozstrzygnij_probe", {"proba_id": "7"}, kolejka.ParametryError),
+        ("nieznany", {}, KolejkaError),
+        ("faktura_wystaw", {}, KolejkaError),
+        ("kontrahent_sprawdz", {"nip": "1"}, KolejkaError),
+        ("kontrahent_sprawdz", {"nip": "1", "na_dzien": "30.09.2026"}, KolejkaError),
+        ("kontrahent_sprawdz", {"nip": "1", "na_dzien": "2026-09-30", "x": 1}, KolejkaError),
+        ("ksef_rozstrzygnij_probe", {"proba_id": "7"}, KolejkaError),
     ],
 )
 def test_zlec_odmawia_przy_przyjeciu_bez_wiersza(conn, rodzaj, parametry, wyjatek):
@@ -131,7 +132,7 @@ def test_faktura_wystaw_przyjmuje_napisy_formularza_i_zwraca_je_bez_zmian(conn):
     ],
 )
 def test_faktura_wystaw_odmawia_zlych_typow_parametrow(conn, zmiana):
-    with pytest.raises(kolejka.ParametryError):
+    with pytest.raises(KolejkaError):
         kolejka.zlec(conn, TOKEN, "faktura_wystaw", {**PARAMETRY_FAKTURY, **zmiana}, kontekst=kontekst_testowy())
     assert _liczba(conn, "SELECT COUNT(*) FROM kolejka_zadan") == 0
 
@@ -142,7 +143,7 @@ def test_kwota_idzie_jako_napis_a_adapter_dostaje_kwote():
     )
     assert str(wynik["kwota"]) == "15000.50"
     for zla in (15000.5, "abc", "", True):
-        with pytest.raises(kolejka.ParametryError):
+        with pytest.raises(KolejkaError):
             kolejka.argumenty("rachunek_dostawcy_sprawdz", {"nip": "1", "rachunek": "PL1", "kwota": zla})
 
 
@@ -172,7 +173,7 @@ def test_zakoncz_dwa_razy_to_odmowa(conn):
     zadanie = kolejka.pobierz_nastepne(conn, kontekst=kontekst_testowy())
     assert zadanie is not None
     kolejka.zakoncz(conn, zadanie.id, wynik={"ok": True}, kontekst=kontekst_testowy())
-    with pytest.raises(kolejka.KolejkaError):
+    with pytest.raises(KolejkaError):
         kolejka.zakoncz(conn, zadanie.id, blad="drugi raz", kontekst=kontekst_testowy())
     stan = kolejka.stan(conn, TOKEN)
     assert stan is not None and stan.wynik == {"ok": True}
@@ -268,7 +269,7 @@ def test_petla_obsluguje_i_konczy_na_sygnale(cfg, monkeypatch):
 
 def test_brak_sekcji_kolejka_to_odmowa(cfg):
     del cfg.dane_surowe["kolejka"]
-    with pytest.raises(petla.KonfiguracjaWorkeraError, match="limit_porzucenia_s"):
+    with pytest.raises(KonfiguracjaError, match="limit_porzucenia_s"):
         petla.pracuj(cfg, dalej=lambda: False)
 
 

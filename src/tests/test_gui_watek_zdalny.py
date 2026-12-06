@@ -20,6 +20,7 @@ from typing import Any
 
 from PySide6.QtCore import QObject, Qt, Slot
 
+from eliczydlo.bledy import OknoError, WynikNierozstrzygniety
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
@@ -27,23 +28,10 @@ from eliczydlo.gui import polecenia
 from eliczydlo.gui import watek_zdalny as modul_watku_zdalnego
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki
 from eliczydlo.gui.stan_kopii import StanKopii
-from eliczydlo.gui.watek_zdalny import (
-    BladStartuZdalnegoError,
-    BrakPotwierdzeniaError,
-    NieobslugiwaneWOknieZdalnymError,
-    TrybTylkoDoOdczytuError,
-    WatekZdalny,
-    _rozpakuj,
-    potwierdzone,
-    utworz_watek,
-)
+from eliczydlo.gui.watek_zdalny import WatekZdalny, _rozpakuj, potwierdzone, utworz_watek
 from eliczydlo.klienci import zdalne
 from eliczydlo.klienci.wykonawca_zdalny import KOD_KOPIA_NIEAKTUALNA
-from eliczydlo.klienci.zdalny_klient import (
-    OdmowaSerweraError,
-    PolaczenieZdalneError,
-    WynikNierozstrzygniety,
-)
+from eliczydlo.klienci.zdalny_klient import OdmowaSerweraError
 from tests.udawane_lacze_zdalne import UdawaneLacze, config_laptopa
 from tests.conftest import kontekst_testowy
 
@@ -237,7 +225,7 @@ def test_rozpakuj_argument_wywolania_wygrywa_z_zwiazanym_w_partial():
 
 
 def test_rozpakuj_odmawia_argumentu_pozycyjnego_zwiazanego_w_partial():
-    with pytest.raises(NieobslugiwaneWOknieZdalnymError):
+    with pytest.raises(OknoError):
         _rozpakuj(functools.partial(polecenia.zadekretuj_fakture_zakupu, 5), (), {})
 
 
@@ -255,7 +243,7 @@ def test_funkcja_zastepowana_zdalnie_daje_odmowe_bez_wykonania(stanowisko: Stano
     watek = stanowisko.uruchom()
     rodzaj, blad = stanowisko.zlec(watek, polecenia.wystaw_fakture)
     assert rodzaj == "blad"
-    assert isinstance(blad, zdalne.AdapterPozaListamiError)
+    assert isinstance(blad, OknoError)
     assert "wystaw_fakture_z_formularza" in str(blad)
     assert stanowisko.lacze.wywolania == []
 
@@ -269,7 +257,7 @@ def test_dowolna_funkcja_spoza_list_daje_odmowe(stanowisko: Stanowisko):
 
     rodzaj, blad = stanowisko.zlec(watek, cos_wlasnego)
     assert rodzaj == "blad"
-    assert isinstance(blad, zdalne.AdapterPozaListamiError)
+    assert isinstance(blad, OknoError)
     assert wykonano == [] and stanowisko.lacze.wywolania == []
 
 
@@ -281,7 +269,7 @@ def test_funkcja_o_nazwie_adaptera_z_innego_modulu_nie_staje_sie_wywolaniem_adap
 
     rodzaj, blad = stanowisko.zlec(watek, zapisz_wplate)
     assert rodzaj == "blad"
-    assert isinstance(blad, zdalne.AdapterPozaListamiError)
+    assert isinstance(blad, OknoError)
     assert stanowisko.lacze.wywolania == []
 
 
@@ -406,7 +394,7 @@ def test_zapis_wymagajacy_potwierdzenia_bez_potwierdzenia_jest_odmowiony_przed_l
             continue
         rodzaj, blad = stanowisko.zlec(watek, funkcja)
         assert rodzaj == "blad", nazwa
-        assert isinstance(blad, BrakPotwierdzeniaError), nazwa
+        assert isinstance(blad, OknoError), nazwa
     assert stanowisko.lacze.wywolania == []
 
 
@@ -451,7 +439,7 @@ def test_start_bez_sieci_z_zapisana_kopia_otwiera_okno_tylko_do_odczytu(stanowis
     rodzaj, _ = stanowisko.zlec(watek, polecenia.pobierz_dane_pulpitu, ROK)
     assert rodzaj == "wynik"
     rodzaj, blad = stanowisko.zlec(watek, polecenia.sprawdz_integralnosc_bazy)
-    assert rodzaj == "blad" and isinstance(blad, TrybTylkoDoOdczytuError)
+    assert rodzaj == "blad" and isinstance(blad, OknoError)
     assert stanowisko.lacze.wywolania == []
 
 
@@ -461,7 +449,7 @@ def test_start_bez_sieci_i_bez_kopii_daje_blad_startu_z_przyczyna(stanowisko: St
     watek.start()
     stanowisko.qtbot.waitUntil(lambda: bool(stanowisko.zapis.bledy_startu), timeout=60000)
     blad = stanowisko.zapis.bledy_startu[0]
-    assert isinstance(blad, BladStartuZdalnegoError)
+    assert isinstance(blad, OknoError)
     assert "Nie ma połączenia z serwerem" in str(blad) and "zapisanej kopii" in str(blad)
     assert "Nie połączono z serwerem" in str(blad)
     assert stanowisko.zapis.gotowy == 0
@@ -480,7 +468,7 @@ def test_zly_config_zdalny_daje_blad_startu_z_nazwa_klucza(stanowisko: Stanowisk
     watek.start()
     stanowisko.qtbot.waitUntil(lambda: bool(stanowisko.zapis.bledy_startu), timeout=60000)
     blad = stanowisko.zapis.bledy_startu[0]
-    assert isinstance(blad, BladStartuZdalnegoError) and "[zdalny] host" in str(blad)
+    assert isinstance(blad, OknoError) and "[zdalny] host" in str(blad)
 
 
 def test_odzyskanie_polaczenia_przez_odswiez_kopie_przywraca_zapisy(stanowisko: Stanowisko):
@@ -503,10 +491,10 @@ def test_zerwanie_sieci_w_trakcie_pracy_przelacza_okno_na_odczyt(stanowisko: Sta
     watek = stanowisko.uruchom()
     stanowisko.lacze.rozlaczone = True
     rodzaj, blad = stanowisko.zlec(watek, polecenia.pobierz_dane_firmy)
-    assert rodzaj == "blad" and isinstance(blad, PolaczenieZdalneError)
+    assert rodzaj == "blad" and isinstance(blad, OknoError)
     stanowisko.qtbot.waitUntil(lambda: stanowisko.zapis.stany[-1].bez_polaczenia, timeout=30000)
     rodzaj, blad = stanowisko.zlec(watek, polecenia.sprawdz_integralnosc_bazy)
-    assert isinstance(blad, TrybTylkoDoOdczytuError)
+    assert isinstance(blad, OknoError)
 
 
 # --- odśwież kopię -----------------------------------------------------------

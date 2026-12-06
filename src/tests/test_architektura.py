@@ -75,6 +75,7 @@ from typing import Callable
 
 import pytest
 
+from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
@@ -1036,7 +1037,7 @@ def test_regula_8_funkcje_pod_brama_odmawiaja_spolce(nazwa, spolka_r8):
     cfg, conn = spolka_r8
     przed = _stan_bazy(conn)
 
-    with pytest.raises(uslugi_kpir.FormaPrawnaBezKpirError):
+    with pytest.raises(KonfiguracjaError):
         _R8_POD_BRAMA[nazwa](cfg, conn)
 
     assert _stan_bazy(conn) == przed, (
@@ -1066,7 +1067,7 @@ def test_regula_8_funkcje_jawnie_wspolne_przepuszczaja_spolke(nazwa, spolka_r8):
     cfg, conn = spolka_r8
     try:
         _R8_JAWNIE_WSPOLNE[nazwa](cfg, conn)
-    except uslugi_kpir.FormaPrawnaBezKpirError as odmowa:
+    except KonfiguracjaError as odmowa:
         pytest.fail(
             f"`{nazwa}` jest jawnie wspólna dla obu form prawnych, a odmówiła "
             f"spółce: {odmowa}"
@@ -1075,7 +1076,7 @@ def test_regula_8_funkcje_jawnie_wspolne_przepuszczaja_spolke(nazwa, spolka_r8):
 
 def test_regula_8_wplata_zaliczki_cit_zostawia_wiersz(spolka_r8):
     """Dowód z bazy do listy B: wpłata zaliczki CIT spółki naprawdę
-    powstaje. Sam brak `FormaPrawnaBezKpirError` byłby deklaracją —
+    powstaje. Sam brak `KonfiguracjaError` byłby deklaracją —
     dowodem jest wiersz w `wplata` i wpis w `dziennik_zdarzen`."""
     cfg, conn = spolka_r8
 
@@ -1300,7 +1301,7 @@ def test_regula_8_kpir_pod_brama_odmawia_spolce(nazwa, spolka_r8):
     przed = _stan_bazy(conn)
 
     with pytest.raises(
-        uslugi_kpir.FormaPrawnaBezKpirError, match=r"ksiegi dekret sprzedaz"
+        KonfiguracjaError, match=r"ksiegi dekret sprzedaz"
     ):
         _R8_KPIR_POD_BRAMA[nazwa](cfg, conn)
 
@@ -1318,7 +1319,7 @@ def test_regula_8_faktury_pod_brama_odmawia_spolce(nazwa, spolka_r8):
     cfg, conn = spolka_r8
     przed = _stan_bazy(conn)
 
-    with pytest.raises(uslugi_kpir.FormaPrawnaBezKpirError):
+    with pytest.raises(KonfiguracjaError):
         _R8_FAKTURY_POD_BRAMA[nazwa](cfg, conn)
 
     assert _stan_bazy(conn) == przed, (
@@ -2392,6 +2393,10 @@ def _naruszenia_18(korzen: Path) -> list[str]:
         for modul in sorted(_importowane_moduly(_parsuj(sciezka))):
             if _importuje(modul, "eliczydlo.proxy"):
                 continue
+            if modul == "eliczydlo.bledy" or modul.startswith("eliczydlo.bledy."):
+                # liść bez zależności (tylko `typing`): odmowy proxy
+                # (`konfiguracja.start_proxy`) też idą przez jedną klasę
+                continue
             if modul.split(".")[0] in sys.stdlib_module_names or modul == "__future__":
                 continue
             naruszenia.append(f"{sciezka.relative_to(korzen).as_posix()} -> {modul}")
@@ -2575,7 +2580,7 @@ def test_regula_8_pit37_pod_brama_odmawia_spolce(nazwa, spolka_r8):
     cfg, conn = spolka_r8
     przed = _stan_bazy(conn)
 
-    with pytest.raises(uslugi_kpir.FormaPrawnaBezKpirError):
+    with pytest.raises(KonfiguracjaError):
         _R8_PIT37_POD_BRAMA[nazwa](cfg, conn)
 
     assert _stan_bazy(conn) == przed, (

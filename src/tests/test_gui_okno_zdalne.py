@@ -237,7 +237,7 @@ def test_start_bez_sieci_nie_pokazuje_okien_bledu_a_ekrany_serwera_mowia_ze_wyma
     # Zapis kliknięty bez połączenia nadal kończy się oknem błędu (czynność użytkownika).
     okno._ekran_centrum_backup._przycisk_kopia.click()
     serwer.qtbot.waitUntil(lambda: len(zapadka_okien_bledu) == 1, timeout=60000)
-    assert zapadka_okien_bledu[0].tytul == "TrybTylkoDoOdczytuError"
+    assert zapadka_okien_bledu[0].tytul == "okno.tylko_do_odczytu"
 
 
 def test_po_odzyskaniu_polaczenia_odswiez_kopie_zdejmuje_stan_bez_polaczenia(serwer: Serwer, zapadka_okien_bledu):

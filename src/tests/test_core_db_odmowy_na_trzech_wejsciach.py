@@ -1,4 +1,4 @@
-"""`BazaZnikNietaError` i `BazaNowszaNizProgramError` na
+"""`BazaError` i `BazaError` na
 trzech PRAWDZIWYCH wejściach programu — CLI, `gui/watek_bazy.py` i ścieżka
 `ksef pull` — nie na `core/db.py` wprost.
 
@@ -40,6 +40,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import BazaError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui.watek_bazy import WatekBazy
@@ -166,7 +167,7 @@ def test_watek_bazy_blad_startu_gdy_baza_zniknela_ze_sladami_eksportu(qtbot, tmp
     watek.wait()
 
     (wyjatek,) = blok.args
-    assert isinstance(wyjatek, db.BazaZnikNietaError)
+    assert isinstance(wyjatek, BazaError)
     assert not sciezka_bazy.exists()
     # `self.conn` zostaje `None`, bo `db.zapewnij_baze_nie_zniknela` jest
     # PIERWSZĄ instrukcją `run`, przed `self.conn = db.polacz` —
@@ -185,7 +186,7 @@ def test_watek_bazy_blad_startu_gdy_baza_nowsza_niz_program(qtbot, tmp_path: Pat
     watek.wait()
 
     (wyjatek,) = blok.args
-    assert isinstance(wyjatek, db.BazaNowszaNizProgramError)
+    assert isinstance(wyjatek, BazaError)
     # `run` woła `zapewnij_baze_nie_wyprzedzila_programu` PRZED
     # `uslugi_podmiot.zapewnij_podmiot` — odmowa ma przerwać zanim ten
     # drugi zdąży dopisać wiersz `podmiot` do świeżo otwartej bazy.

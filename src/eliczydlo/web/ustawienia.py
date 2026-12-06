@@ -20,8 +20,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.core import config as core_config
-from eliczydlo.core.config import Konfiguracja, KonfiguracjaError
+from eliczydlo.core.config import Konfiguracja
 
 #: Poświadczenia systemd strony (`eliczydlo-web.service`,
 #: `LoadCredentialEncrypted=`). Generuje je `deploy/instaluj.sh`: 32
@@ -30,10 +31,6 @@ POSWIADCZENIE_TOTP = "totp_klucz"
 POSWIADCZENIE_SESJI = "sesja_klucz"
 
 _HEX_64 = re.compile(r"[0-9a-f]{64}")
-
-
-class KonfiguracjaWebError(KonfiguracjaError):
-    """Brak albo zła wartość ustawienia strony — odmowa startu."""
 
 
 @dataclass(frozen=True)
@@ -63,14 +60,14 @@ def ustawienia_kont(cfg: Konfiguracja) -> UstawieniaKont:
         if not isinstance(sekcja, dict) or not isinstance(sekcja.get(klucz), str) or not sekcja[klucz].strip()
     ]
     if brak:
-        raise KonfiguracjaWebError(
+        raise KonfiguracjaError(
             f"{cfg.plik_config} nie ma kluczy [web] " + ", ".join(brak) + ". Strona i polecenia "
             "`eliczydlo web …` ich nie zgadują.\n"
             "CO ZROBIĆ: dopisz (wzór: deploy/config-serwer.toml)\n"
             "  [web]\n"
             '  baza_kont = "dane/web.db"\n'
             '  rp_id = "eliczydlo.kowalski.example"\n'
-            '  origin = "https://eliczydlo.kowalski.example"'
+            '  origin = "https://eliczydlo.kowalski.example"', kod="konfiguracja.web"
         )
     assert isinstance(sekcja, dict)
     rp_id = sekcja["rp_id"].strip()
@@ -84,9 +81,9 @@ def ustawienia_kont(cfg: Konfiguracja) -> UstawieniaKont:
         or czesci.fragment
         or not (host == rp_id or host.endswith("." + rp_id))
     ):
-        raise KonfiguracjaWebError(
+        raise KonfiguracjaError(
             f"[web] origin = {origin!r} nie pasuje do rp_id = {rp_id!r}: oczekiwane "
-            "`https://<host>` bez ścieżki, gdzie host to rp_id albo jego poddomena."
+            "`https://<host>` bez ścieżki, gdzie host to rp_id albo jego poddomena.", kod="konfiguracja.web"
         )
     baza = Path(sekcja["baza_kont"].strip())
     if not baza.is_absolute():
@@ -102,18 +99,18 @@ def wczytaj_klucz(nazwa: str) -> bytes:
     sekretów drugiego składnika."""
     katalog = os.environ.get("CREDENTIALS_DIRECTORY", "")
     if not katalog:
-        raise KonfiguracjaWebError(
+        raise KonfiguracjaError(
             f"Brak zmiennej CREDENTIALS_DIRECTORY — strona nie dostała poświadczenia {nazwa}.\n"
             "CO ZROBIĆ: uruchom przez `eliczydlo-web.service` "
-            f"(`LoadCredentialEncrypted={nazwa}:…`)."
+            f"(`LoadCredentialEncrypted={nazwa}:…`).", kod="konfiguracja.web"
         )
     plik = Path(katalog) / nazwa
     if not plik.is_file():
-        raise KonfiguracjaWebError(f"Brak poświadczenia {plik} (LoadCredentialEncrypted={nazwa}).")
+        raise KonfiguracjaError(f"Brak poświadczenia {plik} (LoadCredentialEncrypted={nazwa}).", kod="konfiguracja.web")
     tekst = plik.read_bytes().decode("ascii", errors="replace").strip().lower()
     if not _HEX_64.fullmatch(tekst):
-        raise KonfiguracjaWebError(
-            f"Poświadczenie {nazwa} ma mieć 64 znaki szesnastkowe (32 bajty z deploy/instaluj.sh)."
+        raise KonfiguracjaError(
+            f"Poświadczenie {nazwa} ma mieć 64 znaki szesnastkowe (32 bajty z deploy/instaluj.sh).", kod="konfiguracja.web"
         )
     return bytes.fromhex(tekst)
 
@@ -137,7 +134,7 @@ class UstawieniaWeb:
     def __post_init__(self) -> None:
         for nazwa, klucz in (("klucz_totp", self.klucz_totp), ("klucz_sesji", self.klucz_sesji)):
             if len(klucz) != 32:
-                raise KonfiguracjaWebError(f"{nazwa} ma mieć 32 bajty, ma {len(klucz)}.")
+                raise KonfiguracjaError(f"{nazwa} ma mieć 32 bajty, ma {len(klucz)}.", kod="konfiguracja.web")
 
     @classmethod
     def z_srodowiska(cls) -> UstawieniaWeb:
@@ -153,10 +150,10 @@ class UstawieniaWeb:
             if not os.environ.get(zmienna)
         ]
         if brak:
-            raise KonfiguracjaWebError(
+            raise KonfiguracjaError(
                 "Strona nie zgaduje configu ani rejestru podmiotów: brak zmiennych "
                 + ", ".join(brak)
-                + ". Unit eliczydlo-web.service ustawia je w `Environment=`."
+                + ". Unit eliczydlo-web.service ustawia je w `Environment=`.", kod="konfiguracja.web"
             )
         cfg = core_config.wczytaj(sciezka_config=os.environ[core_config.ZMIENNA_SRODOWISKOWA_CONFIG])
         return cls(

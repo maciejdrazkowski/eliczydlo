@@ -19,8 +19,9 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
+from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.core import dziennik
-from eliczydlo.core.config import Konfiguracja, KonfiguracjaError
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import eksport as kpir_eksport
@@ -45,11 +46,6 @@ from eliczydlo.uslugi.wejscie import operacja
 RODZAJ_KSIEGI_PODATKOWEJ = "kpir"
 
 
-class FormaPrawnaBezKpirError(KonfiguracjaError):
-    """Podmiot nie prowadzi KPiR — nie ma księgi, do której miałby trafić
-    wpis, ani dochodu, od którego liczyłoby się PIT."""
-
-
 def wymagaj_kpir(cfg: Konfiguracja) -> None:
     """Odmawia toru KPiR podmiotowi, który prowadzi księgi rachunkowe.
 
@@ -72,7 +68,7 @@ def wymagaj_kpir(cfg: Konfiguracja) -> None:
     0 i pozycją 1 KPiR w bazie sp. z o.o."""
     if cfg.rodzaj_ksiegi == RODZAJ_KSIEGI_PODATKOWEJ:
         return
-    raise FormaPrawnaBezKpirError(
+    raise KonfiguracjaError(
         f"Podmiot o forma_prawna = {cfg.forma_prawna!r} prowadzi "
         f"{cfg.rodzaj_ksiegi!r}, a nie podatkową księgę przychodów i "
         "rozchodów — nie ma księgi, w której miałby powstać ten wpis, ani "
@@ -82,7 +78,7 @@ def wymagaj_kpir(cfg: Konfiguracja) -> None:
         "ręczny zapisuje `ksiegi dekret ksieguj`, a stan ksiąg czyta "
         "`ksiegi obroty` i `ksiegi ksiega`. Forma prawna jest tożsamością "
         "podmiotu i nie zmienia się przełącznikiem — jednoosobowa "
-        "działalność to osobny podmiot, założony `podmiot zaloz --forma jdg`."
+        "działalność to osobny podmiot, założony `podmiot zaloz --forma jdg`.", kod="konfiguracja.forma_prawna_bez_kpir"
     )
 
 

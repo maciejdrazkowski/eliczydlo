@@ -40,6 +40,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import (
+
     QAbstractItemView,
     QCheckBox,
     QComboBox,
@@ -62,13 +63,15 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.core.kwoty import NieprawidlowaKwotaError, formatuj_kwote, parsuj_kwote
+from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import OknoPotwierdzenia, PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
 from eliczydlo.gui.polecenia import GotowoscRoku
 from eliczydlo.gui.powloka import (
+
     STAN_INFORMACJA,
     NakladkaZajetosci,
     PustyStan,
@@ -79,12 +82,14 @@ from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.klienci.formularze_remanentu import (
+
     BrakPozycjiSpisuError,
     NiezgodnoscZArkuszemError,
     zbierz_spis,
 )
 from eliczydlo.kpir.model import PozycjaRemanentu
 from eliczydlo.uslugi.kpir import (
+
     WynikRemanentu,
     WynikRemanentuKoncowego,
     WynikZamknieciaRokuIEksportu,
@@ -307,7 +312,7 @@ def _odswiez_wartosc_obliczona(tabela: QTableWidget, wiersz: int) -> None:
     try:
         ilosc = parsuj_kwote(item_ilosc.text())
         cena = parsuj_kwote(item_cena.text())
-    except NieprawidlowaKwotaError:
+    except NieprawidloweDaneError:
         item_wartosc.setText("—")
         return
     item_wartosc.setText(f"{formatuj_kwote(ilosc * cena)} zł")
@@ -487,7 +492,7 @@ class _RemanentPoczatkowyDialog(QDialog):
             return
         try:
             pozycje = _zbierz_pozycje_remanentu(self._tabela_pozycji)
-        except NieprawidlowaKwotaError as e:
+        except NieprawidloweDaneError as e:
             QMessageBox.warning(self, "Nieprawidłowa wartość", str(e))
             return
         except _NiezgodnoscZArkuszemError as e:
@@ -611,7 +616,7 @@ class _RemanentKoncowyDialog(QDialog):
             return
         try:
             pozycje = _zbierz_pozycje_remanentu(self._tabela_pozycji)
-        except NieprawidlowaKwotaError as e:
+        except NieprawidloweDaneError as e:
             QMessageBox.warning(self, "Nieprawidłowa wartość", str(e))
             return
         except _NiezgodnoscZArkuszemError as e:

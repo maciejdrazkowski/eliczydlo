@@ -28,12 +28,13 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import UstawieniaError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.uslugi import ustawienia as uslugi_ustawienia
 from eliczydlo.uslugi.ustawienia import (
-    UstawieniaError,
+
     ZmianaUstawienia,
     ostrzezenie_zmiany_srodowiska,
     zapisz_srodowisko_jednorazowe,

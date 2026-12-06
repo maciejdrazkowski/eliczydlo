@@ -20,6 +20,7 @@ from pathlib import Path
 import pytest
 from lxml import etree
 
+from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.__main__ import main
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
@@ -27,7 +28,6 @@ from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi import zus as uslugi_zus
-from eliczydlo.uslugi.podatki import OkresPozaDzialalnosciaError
 from eliczydlo.zus import kedu
 from tests.conftest import XSD_DIR, kontekst_testowy, oznacz_podmiot
 from tests.test_pit36l_xml import _config
@@ -164,7 +164,7 @@ def test_kwiecien_odmowa_brak_wzoru(tmp_path: Path, okres: str):
 
 def test_okres_przed_startem_dzialalnosci_odmowa(tmp_path: Path):
     _plik_config, cfg, conn = _baza(tmp_path)
-    with pytest.raises(OkresPozaDzialalnosciaError):
+    with pytest.raises(KonfiguracjaError):
         uslugi_zus.dra_kedu(cfg, conn, "2026-06", dzis=DZIS)
     conn.close()
     assert not _sciezka(cfg, "2026-06").exists()
@@ -380,7 +380,7 @@ def test_regon_z_liczby_w_toml_i_zla_dlugosc(tmp_path: Path):
 
     assert cfg_z_regonem("123456785").firma_regon == "123456785"
     assert cfg_z_regonem('" 12345678512347 "').firma_regon == "12345678512347"
-    with pytest.raises(core_config.KonfiguracjaError, match="regon"):
+    with pytest.raises(KonfiguracjaError, match="regon"):
         _ = cfg_z_regonem("12345").firma_regon
 
 

@@ -19,6 +19,7 @@ from datetime import datetime
 import httpx
 import pytest
 
+from eliczydlo.bledy import KolejkaError
 from eliczydlo.edeklaracje import bramka
 from eliczydlo.uslugi import kolejka
 from eliczydlo.web.podsumowania_zadan import NIE_JEST_ZLOZENIEM
@@ -368,11 +369,11 @@ def test_kolejka_odmawia_wysylki_z_kwota_w_parametrach_przed_zapisem(baza_ksiego
         {"sciezka_xml": str(plik_zeznania), "okres": "2026"},
         {"sciezka_xml": str(plik_zeznania), "kwota_przychodu": _KWOTA},
     ):
-        with pytest.raises(kolejka.BrakDekoderaError, match="dane autoryzujące"):
+        with pytest.raises(KolejkaError, match="dane autoryzujące"):
             kolejka.zlec(baza_ksiegowa, TOKEN, "edeklaracje_wyslij_test", parametry, kontekst=kontekst())
     assert wiersze(baza_ksiegowa, "SELECT count(*) FROM kolejka_zadan") == [(0,)]
     assert wiersze(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen") == przed
-    with pytest.raises(kolejka.ParametryError, match="kwota_przychodu"):
+    with pytest.raises(KolejkaError, match="kwota_przychodu"):
         kolejka.zlec(
             baza_ksiegowa,
             TOKEN,

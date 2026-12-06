@@ -24,14 +24,16 @@ from decimal import Decimal
 
 import pytest
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.klienci import polecenia
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.klienci.formularze_remanentu import (
+
     BrakPozycjiSpisuError,
     NiezgodnoscZArkuszemError,
     zbierz_spis,
 )
-from eliczydlo.core.kwoty import NieprawidlowaKwotaError, parsuj_kwote
+from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from tests.web.dane_ekranow import ROK, liczba
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -85,7 +87,7 @@ def test_formularz_zbierz_spis_to_ta_sama_funkcja_co_okno():
         zbierz_spis([("", "", "", "", "")], spis_pusty=False)
     with pytest.raises(NiezgodnoscZArkuszemError):
         zbierz_spis([("Mąka", "10", "kg", "2,50", "26,00")], spis_pusty=False)
-    with pytest.raises(NieprawidlowaKwotaError):
+    with pytest.raises(NieprawidloweDaneError):
         zbierz_spis([("Mąka", "dużo", "kg", "2,50", "")], spis_pusty=False)
     with pytest.raises(BrakPozycjiSpisuError):
         zbierz_spis([("Mąka", "1", "kg", "1", "")], spis_pusty=True)

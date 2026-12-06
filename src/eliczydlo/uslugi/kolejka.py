@@ -24,9 +24,10 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from eliczydlo.bledy import KolejkaError, NieprawidloweDaneError
 from eliczydlo.core import dziennik
 from eliczydlo.core.kontekst import Kontekst
-from eliczydlo.core.kwoty import NieprawidlowaKwotaError, parsuj_kwote
+from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -34,11 +35,6 @@ __all__ = [
     "RODZAJE",
     "RODZAJE_BEZ_DEKODERA",
     "STANY_KONCOWE",
-    "KolejkaError",
-    "KonfliktTokenuError",
-    "NieznanyRodzajError",
-    "BrakDekoderaError",
-    "ParametryError",
     "PARAMETRY",
     "Zadanie",
     "argumenty",
@@ -142,28 +138,6 @@ STANY_KONCOWE: frozenset[str] = frozenset({"zakonczone", "blad"})
 _ENCJA = "kolejka_zadan"
 
 
-class KolejkaError(RuntimeError):
-    """Odmowa kolejki: zły rodzaj, token albo przejście stanu."""
-
-
-class NieznanyRodzajError(KolejkaError):
-    pass
-
-
-class BrakDekoderaError(KolejkaError):
-    pass
-
-
-class ParametryError(KolejkaError):
-    """Parametry zadania nie pasują do `PARAMETRY` jego rodzaju."""
-
-
-class KonfliktTokenuError(KolejkaError):
-    """Ten sam token z innym rodzajem albo innymi parametrami: to nie jest
-    powtórzony POST, tylko błąd strony, i nie wolno go zamaskować wynikiem
-    cudzego zadania."""
-
-
 @dataclass(frozen=True)
 class Zadanie:
     id: int
@@ -218,16 +192,16 @@ def _obiekt_napisow(wartosc: Any) -> bool:
 
 def argumenty(rodzaj: str, parametry: dict[str, Any]) -> dict[str, Any]:
     """Parametry z JSON jako argumenty adaptera (daty jako `date`,
-    ścieżki jako `Path`). `ParametryError` przy nieznanym albo brakującym
+    ścieżki jako `Path`). `KolejkaError` przy nieznanym albo brakującym
     polu i przy złym typie. Woła to `zlec` (odmowa przy przyjęciu, zanim
     strona potwierdzi zlecenie) i worker (wiersz mógł trafić do tabeli
     inną drogą)."""
     if rodzaj not in PARAMETRY:
-        raise NieznanyRodzajError(f"Rodzaj zadania {rodzaj!r} nie ma opisu parametrów.")
+        raise KolejkaError(f"Rodzaj zadania {rodzaj!r} nie ma opisu parametrów.", kod="kolejka.nieznany_rodzaj")
     opis = PARAMETRY[rodzaj]
     nieznane = sorted(set(parametry) - set(opis))
     if nieznane:
-        raise ParametryError(f"Zadanie {rodzaj!r} nie przyjmuje pól: {', '.join(nieznane)}.")
+        raise KolejkaError(f"Zadanie {rodzaj!r} nie przyjmuje pól: {', '.join(nieznane)}.", kod="kolejka.parametry")
     wynik: dict[str, Any] = {}
     for nazwa, typ in opis.items():
         opcjonalne = typ.endswith("?")
@@ -235,7 +209,7 @@ def argumenty(rodzaj: str, parametry: dict[str, Any]) -> dict[str, Any]:
         wartosc = parametry.get(nazwa)
         if wartosc is None:
             if not opcjonalne:
-                raise ParametryError(f"Zadanie {rodzaj!r} wymaga pola {nazwa!r}.")
+                raise KolejkaError(f"Zadanie {rodzaj!r} wymaga pola {nazwa!r}.", kod="kolejka.parametry")
             continue
         if typ == "int" and isinstance(wartosc, int) and not isinstance(wartosc, bool):
             wynik[nazwa] = wartosc
@@ -255,23 +229,23 @@ def argumenty(rodzaj: str, parametry: dict[str, Any]) -> dict[str, Any]:
                 try:
                     wynik[nazwa] = date.fromisoformat(wartosc)
                 except ValueError as blad:
-                    raise ParametryError(
-                        f"Pole {nazwa!r} zadania {rodzaj!r}: {wartosc!r} nie jest datą RRRR-MM-DD."
+                    raise KolejkaError(
+                        f"Pole {nazwa!r} zadania {rodzaj!r}: {wartosc!r} nie jest datą RRRR-MM-DD.", kod="kolejka.parametry"
                     ) from blad
             elif typ == "kwota":
                 try:
                     wynik[nazwa] = parsuj_kwote(wartosc)
-                except NieprawidlowaKwotaError as blad:
-                    raise ParametryError(
-                        f"Pole {nazwa!r} zadania {rodzaj!r}: {wartosc!r} nie jest kwotą."
+                except NieprawidloweDaneError as blad:
+                    raise KolejkaError(
+                        f"Pole {nazwa!r} zadania {rodzaj!r}: {wartosc!r} nie jest kwotą.", kod="kolejka.parametry"
                     ) from blad
             elif typ == "sciezka":
                 wynik[nazwa] = Path(wartosc)
             else:
                 wynik[nazwa] = wartosc
         else:
-            raise ParametryError(
-                f"Pole {nazwa!r} zadania {rodzaj!r} ma mieć typ {typ}, a ma {wartosc!r}."
+            raise KolejkaError(
+                f"Pole {nazwa!r} zadania {rodzaj!r} ma mieć typ {typ}, a ma {wartosc!r}.", kod="kolejka.parametry"
             )
     return wynik
 
@@ -291,7 +265,7 @@ def _po_id(conn: sqlite3.Connection, zadanie_id: int) -> Zadanie:
         f"SELECT {_KOLUMNY} FROM kolejka_zadan WHERE id = ?", (zadanie_id,)
     ).fetchone()
     if wiersz is None:
-        raise KolejkaError(f"Nie ma zadania nr {zadanie_id} w kolejce.")
+        raise KolejkaError(f"Nie ma zadania nr {zadanie_id} w kolejce.", kod="kolejka.zadanie_nieznane")
     return _zadanie(wiersz)
 
 
@@ -307,28 +281,28 @@ def zlec(
 
     Drugi POST z tym samym tokenem, rodzajem i parametrami dostaje PIERWSZE
     zadanie: bez drugiego wiersza i bez drugiego wpisu w dzienniku.
-    Ten sam token z czymś innym to `KonfliktTokenuError`."""
+    Ten sam token z czymś innym to `KolejkaError`."""
     if rodzaj not in RODZAJE:
-        raise NieznanyRodzajError(
+        raise KolejkaError(
             f"Rodzaj zadania {rodzaj!r} nie jest na zamkniętej liście kolejki: "
-            + ", ".join(sorted(RODZAJE))
+            + ", ".join(sorted(RODZAJE)), kod="kolejka.nieznany_rodzaj"
         )
     if rodzaj in RODZAJE_BEZ_DEKODERA:
-        raise BrakDekoderaError(
-            f"Kolejka nie przyjmuje zadania {rodzaj!r}: {RODZAJE_BEZ_DEKODERA[rodzaj]}."
+        raise KolejkaError(
+            f"Kolejka nie przyjmuje zadania {rodzaj!r}: {RODZAJE_BEZ_DEKODERA[rodzaj]}.", kod="kolejka.brak_dekodera"
         )
     argumenty(rodzaj, parametry)
     if len(token_operacji) < 16:
-        raise KolejkaError("Token operacji jest za krótki (co najmniej 16 znaków).")
+        raise KolejkaError("Token operacji jest za krótki (co najmniej 16 znaków).", kod="kolejka.token_za_krotki")
     parametry_json = _json(parametry)
 
     with operacja(conn, kontekst), transakcja(conn):
         istniejace = stan(conn, token_operacji)
         if istniejace is not None:
             if istniejace.rodzaj != rodzaj or _json(istniejace.parametry) != parametry_json:
-                raise KonfliktTokenuError(
+                raise KolejkaError(
                     f"Token operacji użyty już dla zadania nr {istniejace.id} "
-                    f"({istniejace.rodzaj}) z innymi danymi."
+                    f"({istniejace.rodzaj}) z innymi danymi.", kod="kolejka.konflikt_tokenu"
                 )
             return istniejace
         kursor = conn.execute(
@@ -376,7 +350,7 @@ def zakoncz(
     z opisem. Zadanie w innym stanie to odmowa: zakończenie dwa razy
     nadpisałoby pierwszy, prawdziwy wynik."""
     if (wynik is None) == (blad is None):
-        raise KolejkaError("Podaj dokładnie jedno: wynik albo opis błędu.")
+        raise KolejkaError("Podaj dokładnie jedno: wynik albo opis błędu.", kod="kolejka.wynik_albo_blad")
     nowy_stan = "zakonczone" if blad is None else "blad"
     tresc = wynik if blad is None else {"blad": blad}
     assert tresc is not None
@@ -385,7 +359,7 @@ def zakoncz(
         if biezace.stan != "w_toku":
             raise KolejkaError(
                 f"Zadanie nr {zadanie_id} ma stan {biezace.stan!r}, a zakończyć "
-                "można tylko zadanie w toku."
+                "można tylko zadanie w toku.", kod="kolejka.zly_stan_do_zakonczenia"
             )
         conn.execute(
             "UPDATE kolejka_zadan SET stan = ?, wynik = ?, "
@@ -410,7 +384,7 @@ def porzuc_przeterminowane(
     opisem porzucenia. Bez ponawiania (docstring modułu). Zwraca numery
     porzuconych zadań."""
     if limit_sekund <= 0:
-        raise KolejkaError("Limit porzucenia musi być dodatni.")
+        raise KolejkaError("Limit porzucenia musi być dodatni.", kod="kolejka.limit_porzucenia")
     with operacja(conn, kontekst), transakcja(conn):
         ids = tuple(
             int(w[0])

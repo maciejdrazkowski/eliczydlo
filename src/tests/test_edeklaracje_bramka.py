@@ -23,11 +23,13 @@ import httpx
 import pytest
 from lxml import etree
 
+from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.edeklaracje import bramka
 from eliczydlo.edeklaracje.bramka import (
+
     BramkaEDeklaracjiError,
     DaneAutoryzujace,
     DaneAutoryzujaceError,
@@ -759,7 +761,6 @@ def test_kwota_autoryzujaca_domyslnie_z_konfiguracji_dla_roku_2024(tmp_path):
 
 
 def test_kwota_autoryzujaca_brak_w_konfiguracji_to_blad_nie_zero(tmp_path):
-    from eliczydlo.core.config import KonfiguracjaError
 
     with pytest.raises(KonfiguracjaError, match="kwota_przychodu_2024"):
         uslugi_edeklaracje.dane_autoryzujace_z_konfiguracji(

@@ -1,3 +1,4 @@
+
 """Automat pobierania faktur z KSeF — polecenie do zarejestrowania i
 sprawdzenie, czy on naprawdę chodzi.
 
@@ -22,6 +23,8 @@ System harmonogramu wybiera wymagany klucz `[harmonogram] system`
 
 from __future__ import annotations
 
+from eliczydlo.bledy import KonfiguracjaError
+
 import subprocess
 import sys
 from collections.abc import Callable
@@ -30,7 +33,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from eliczydlo.core.config import KonfiguracjaError
 
 if TYPE_CHECKING:
     import sqlite3
@@ -77,12 +79,12 @@ def system_harmonogramu(cfg: Konfiguracja) -> str:
             f"{cfg.plik_config}: brak klucza [harmonogram] system. Wpisz "
             f'system = "{SYSTEM_SCHTASKS}" (laptop z Windows) albo '
             f'system = "{SYSTEM_SYSTEMD}" (serwer). Program nie wybiera '
-            "systemu harmonogramu sam."
+            "systemu harmonogramu sam.", kod="konfiguracja.harmonogram_system_brak"
         )
     if system not in SYSTEMY_HARMONOGRAMU:
         raise KonfiguracjaError(
             f"{cfg.plik_config}: [harmonogram] system={system!r} nieznany — "
-            f"dozwolone: {', '.join(repr(s) for s in SYSTEMY_HARMONOGRAMU)}."
+            f"dozwolone: {', '.join(repr(s) for s in SYSTEMY_HARMONOGRAMU)}.", kod="konfiguracja.harmonogram_system_nieznany"
         )
     return str(system)
 

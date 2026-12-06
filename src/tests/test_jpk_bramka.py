@@ -17,8 +17,9 @@ from pathlib import Path
 import httpx
 import pytest
 
+from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.core import sekrety
-from eliczydlo.core.config import Konfiguracja, KonfiguracjaError
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.jpk import bramka
 
 _BASE_URL = "https://mock-bramka.test/api"

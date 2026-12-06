@@ -16,6 +16,7 @@ import httpx
 from PySide6.QtCore import QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
+
     QHBoxLayout,
     QHeaderView,
     QMessageBox,
@@ -25,11 +26,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.core.kwoty import NieprawidlowaKwotaError
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.dialogi_ksef import (
+
     PobierzZKSeFDialog,
     PominFaktureZakupuDialog,
     RaportPullDialog,
@@ -40,6 +42,7 @@ from eliczydlo.gui.dialogi_ksef import (
 from eliczydlo.gui.model_faktur_zakupu import ModelFakturZakupu
 from eliczydlo.gui.pliki_zdalne import PobieraczPlikow
 from eliczydlo.gui.powloka import (
+
     STAN_INFORMACJA,
     STAN_WYMAGA_UWAGI,
     NakladkaZajetosci,
@@ -505,7 +508,7 @@ class EkranFakturyZakupu(QWidget):
             return
         try:
             proporcja = dialog.proporcja()
-        except NieprawidlowaKwotaError as e:
+        except NieprawidloweDaneError as e:
             QMessageBox.warning(self, "Nieprawidłowa proporcja", str(e))
             return
 
@@ -561,7 +564,7 @@ class EkranFakturyZakupu(QWidget):
             return
         try:
             proporcja = dialog.proporcja()
-        except NieprawidlowaKwotaError as e:
+        except NieprawidloweDaneError as e:
             QMessageBox.warning(self, "Nieprawidłowa proporcja", str(e))
             return
 

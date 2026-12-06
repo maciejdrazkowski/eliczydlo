@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import (
+
     QComboBox,
     QDateEdit,
     QDialog,
@@ -38,6 +39,7 @@ from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote, parsuj_procent
 from eliczydlo.gui import powloka
 from eliczydlo.gui.dialogi import OknoPotwierdzenia
 from eliczydlo.kpir.srodki_trwale import (
+
     PRZYCZYNY_ZBYCIA,
     RODZAJE_SKLADNIKA,
     SPOSOBY_NABYCIA,
@@ -93,7 +95,7 @@ class PrzyjmijSrodekDialog(QDialog):
 
     def wartosc_poczatkowa(self):
         """`Decimal` gotowy z `core.kwoty.parsuj_kwote` — rzuca
-        `NieprawidlowaKwotaError` na tekst nieparsowalny, łapane przez
+        `NieprawidloweDaneError` na tekst nieparsowalny, łapane przez
         wołający ekran."""
         return parsuj_kwote(self._pole_wartosc.text())
 

@@ -44,15 +44,16 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import OknoError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.gui import okno_glowne as okno_glowne_modul
 from eliczydlo.gui import przelaczanie
 from eliczydlo.gui.okno_glowne import OknoGlowne
-from eliczydlo.gui.przelaczanie import PrzelaczenieError, PrzelacznikPodmiotu
+from eliczydlo.gui.przelaczanie import PrzelacznikPodmiotu
 from eliczydlo.gui.screens.centrum_podmioty import EkranCentrumPodmioty
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
-from eliczydlo.gui.watek_bazy import PodmiotZleceniaNieustalonyError, WatekBazy
+from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi import inicjacja, rejestr_podmiotow
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
 
@@ -379,7 +380,7 @@ def test_przelaczenie_na_nieznany_nip_odmawia_i_zostawia_otwarte_okno(
     with qtbot.waitSignal(przelacznik.przelaczenie_nieudane, timeout=5000) as blok:
         przelacznik.przelacz("9999999999")
 
-    assert isinstance(blok.args[0], PrzelaczenieError)
+    assert isinstance(blok.args[0], OknoError)
     assert "9999999999" in str(blok.args[0])
     assert przelacznik.okno is stare_okno
     assert przelacznik.watek is stary_watek
@@ -405,7 +406,7 @@ def test_rejestr_wskazujacy_config_innej_firmy_jest_odmowa(
     with qtbot.waitSignal(przelacznik.przelaczenie_nieudane, timeout=5000) as blok:
         przelacznik.przelacz("9512345678")
 
-    assert isinstance(blok.args[0], PrzelaczenieError)
+    assert isinstance(blok.args[0], OknoError)
     assert NIP_A in str(blok.args[0])
     assert przelacznik.cfg.firma_nip == NIP_A
 
@@ -439,7 +440,7 @@ def test_zadanie_bez_powloki_jest_odmowa_a_nie_nipem_z_konfiguracji(
         watek.wait()
 
     assert blok.args[0] == "bez_powloki"
-    assert isinstance(blok.args[1], PodmiotZleceniaNieustalonyError)
+    assert isinstance(blok.args[1], OknoError)
     assert "ustaw_powloke" in str(blok.args[1])
 
 
@@ -462,7 +463,7 @@ def test_okno_zglasza_powloke_watkowi_zanim_zlecy_pierwsze_pobranie(
     Bez tej gwarancji przestawienie ekranów w nawigacji — zmiana
     kosmetyczna — mogłoby dać odmowę wykonania Pulpitu przy starcie
     programu, bo od zadanie bez podmiotu jest odmawiane
-    (`PodmiotZleceniaNieustalonyError`), a nie stemplowane NIP-em z
+    (`OknoError`), a nie stemplowane NIP-em z
     `config.toml`."""
     a, _b, _rejestr = dwa_podmioty
     cfg = core_config.wczytaj(sciezka_config=a.plik_config)

@@ -42,10 +42,11 @@ from typing import Any, Callable
 import pytest
 from PySide6.QtWidgets import QWidget
 
+from eliczydlo.bledy import OknoError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury.widok import WierszFaktury
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki
-from eliczydlo.gui.watek_bazy import PodmiotZleceniaNieustalonyError, WatekBazy
+from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kontrahenci.cache import KontrahentCache
 from eliczydlo.kpir.srodki_trwale import WierszSrodkaTrwalego
 
@@ -53,14 +54,17 @@ from eliczydlo.kpir.srodki_trwale import WierszSrodkaTrwalego
 # sprawdzają umowę WEWNĘTRZNĄ (którym id polecenia odpowiada która lista),
 # tak samo jak `test_gui_powloka.py` importuje `_POL_KSIEGA`.
 from eliczydlo.gui.screens.faktury_sprzedaz import (  # noqa: E402
+
     EkranFakturySprzedazy,
     _POL_LISTA as _POL_FAKTURY,
 )
 from eliczydlo.gui.screens.kontrahenci import (  # noqa: E402
+
     EkranKontrahenci,
     _POL_LISTA as _POL_KONTRAHENCI,
 )
 from eliczydlo.gui.screens.srodki_trwale import (  # noqa: E402
+
     EkranSrodkiTrwale,
     _POL_LISTA as _POL_SRODKI,
 )
@@ -449,7 +453,7 @@ def test_watek_bez_powloki_odmawia_zamiast_stemplowac_podmiotem_z_konfiguracji(
     with qtbot.waitSignal(pomost_zadan.blad, timeout=5000) as blok:
         watek_uruchomiony.wykonaj("test", _polecenie_zbierajace(zebrane))
 
-    assert isinstance(blok.args[1], PodmiotZleceniaNieustalonyError)
+    assert isinstance(blok.args[1], OknoError)
     assert zebrane == [], (
         "polecenie zostało WYKONANE mimo nieustalonego podmiotu — odmowa "
         "musi paść przed dotknięciem bazy, nie po"

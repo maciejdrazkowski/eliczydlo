@@ -50,7 +50,7 @@ class SpisRemanentu:
 
 def zbierz_spis(wiersze: Sequence[WierszSpisu], *, spis_pusty: bool) -> SpisRemanentu:
     """Spis z wierszy formularza. Wiersz bez nazwy jest pomijany (pusty wiersz
-    dodany i niewypełniony). Odmowy: `NieprawidlowaKwotaError` (zła ilość,
+    dodany i niewypełniony). Odmowy: `NieprawidloweDaneError` (zła ilość,
     cena albo wartość z arkusza), `NiezgodnoscZArkuszemError`,
     `BrakPozycjiSpisuError`."""
     if spis_pusty:

@@ -28,6 +28,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Literal
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.konta import magazyn
 from eliczydlo.web.auth import haslo as auth_haslo
 from eliczydlo.web.auth import kody, passkey, polityka, totp
@@ -296,7 +297,7 @@ def drugi_skladnik_passkey(
     def weryfikacja(konto: magazyn.Konto) -> str | None:
         try:
             id_poswiadczenia = passkey.identyfikator(odpowiedz)
-        except passkey.PasskeyError:
+        except NieprawidloweDaneError:
             return None
         for skladnik in magazyn.drugie_skladniki(conn, konto.id):
             if skladnik.rodzaj != "webauthn" or skladnik.dane.get("id") != id_poswiadczenia:
@@ -305,7 +306,7 @@ def drugi_skladnik_passkey(
                 licznik = passkey.zweryfikuj_logowanie(
                     odpowiedz, wyzwanie=wyzwanie, rp_id=rp_id, origin=origin, skladnik=skladnik.dane
                 )
-            except passkey.PasskeyError:
+            except NieprawidloweDaneError:
                 return None
             if magazyn.zmien_dane_skladnika(
                 conn, skladnik.id, {**skladnik.dane, "licznik": licznik}, poprzednie=skladnik.dane

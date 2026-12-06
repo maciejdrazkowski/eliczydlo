@@ -1,3 +1,4 @@
+
 """DPAPI: szyfrowanie sekretów kluczem konta Windows.
 
 Hasło do pliku `.p12` z certyfikatem KSeF jest w tym module szyfrowane
@@ -35,15 +36,13 @@ w `secrets.toml`, a jedynym sekretem wiążącym pozostaje konto Windows.
 
 from __future__ import annotations
 
+from eliczydlo.bledy import SekretyError
+
 import base64
 import ctypes
 import sys
 from ctypes import wintypes
 from typing import Any
-
-
-class DpapiError(RuntimeError):
-    """Szyfrowanie albo odszyfrowanie przez DPAPI nie powiodło się."""
 
 
 class _BLOB(ctypes.Structure):
@@ -70,9 +69,9 @@ def _windll() -> Any:
 
 def _wymagaj_windows() -> None:
     if not dostepne():
-        raise DpapiError(
+        raise SekretyError(
             "DPAPI jest dostępne wyłącznie na Windows, a program działa na "
-            f"{sys.platform!r}. Sekret zaszyfrowany DPAPI nie da się tu odczytać."
+            f"{sys.platform!r}. Sekret zaszyfrowany DPAPI nie da się tu odczytać.", kod="sekrety.dpapi"
         )
 
 
@@ -99,21 +98,21 @@ def zaszyfruj(jawne: bytes) -> str:
         ctypes.byref(wejscie), None, None, None, None, 0, ctypes.byref(wyjscie)
     )
     if not ok:
-        raise DpapiError(
+        raise SekretyError(
             "CryptProtectData nie powiodło się "
-            f"(kod {_windll().kernel32.GetLastError()})."
+            f"(kod {_windll().kernel32.GetLastError()}).", kod="sekrety.dpapi"
         )
     return base64.b64encode(_z_blob_i_zwolnij(wyjscie)).decode("ascii")
 
 
 def odszyfruj(szyfrogram_b64: str) -> bytes:
-    """Odwrotność `zaszyfruj`. Podnosi `DpapiError`, jeżeli szyfrogram nie
+    """Odwrotność `zaszyfruj`. Podnosi `SekretyError`, jeżeli szyfrogram nie
     należy do tego konta Windows albo został uszkodzony."""
     _wymagaj_windows()
     try:
         szyfrogram = base64.b64decode(szyfrogram_b64, validate=True)
     except Exception as blad:
-        raise DpapiError(f"Szyfrogram nie jest poprawnym base64: {blad}") from blad
+        raise SekretyError(f"Szyfrogram nie jest poprawnym base64: {blad}", kod="sekrety.dpapi") from blad
 
     wejscie, _bufor = _do_blob(szyfrogram)
     wyjscie = _BLOB()
@@ -121,13 +120,13 @@ def odszyfruj(szyfrogram_b64: str) -> bytes:
         ctypes.byref(wejscie), None, None, None, None, 0, ctypes.byref(wyjscie)
     )
     if not ok:
-        raise DpapiError(
+        raise SekretyError(
             "CryptUnprotectData nie powiodło się (kod "
             f"{_windll().kernel32.GetLastError()}).\n"
             "Najczęstsze przyczyny: szyfrogram pochodzi z innego konta Windows "
             "albo z innej maszyny, profil użytkownika został odtworzony na nowo, "
             "albo wpis w secrets.toml jest uszkodzony.\n"
             "Sekretu NIE DA SIĘ odzyskać z samego szyfrogramu — trzeba wpisać "
-            "go ponownie z niezależnej kopii."
+            "go ponownie z niezależnej kopii.", kod="sekrety.dpapi"
         )
     return _z_blob_i_zwolnij(wyjscie)

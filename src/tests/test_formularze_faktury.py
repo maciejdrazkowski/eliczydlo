@@ -21,12 +21,13 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.__main__ import main
-from eliczydlo.core.config import KonfiguracjaError
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury.fa3 import buduj_fa3
 from eliczydlo.faktury.model import DaneFaktury, PozycjaFaktury
 from eliczydlo.klienci.formularze_faktury import (
+
     BladFormularzaFakturyError,
     PolaFaktury,
     WierszPozycji,
@@ -115,7 +116,7 @@ def test_pusta_nazwa_albo_jednostka_to_odmowa(pole) -> None:
 )
 def test_blad_domenowy_pozycji_to_ten_sam_typ_bledu(zmiana) -> None:
     """Wcześniej surowy `ValueError` z `PozycjaFaktury` — okno łapało tylko
-    `NieprawidlowaKwotaError`, więc ilość 0 wywalała wyjątek w slocie."""
+    `NieprawidloweDaneError`, więc ilość 0 wywalała wyjątek w slocie."""
     with pytest.raises(BladFormularzaFakturyError) as e:
         pozycje_z_wierszy([_WIERSZ, replace(_WIERSZ, **zmiana)])
     assert e.value.pozycja == 2

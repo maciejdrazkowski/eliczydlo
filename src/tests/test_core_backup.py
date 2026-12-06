@@ -13,6 +13,7 @@ import sqlite3
 
 import pytest
 
+from eliczydlo.bledy import BackupError
 from eliczydlo.core import backup, config, db
 from tests.conftest import REPO_ROOT
 
@@ -75,7 +76,7 @@ def test_zrob_snapshot_bez_sekcji_backup_odmawia_przed_polaczeniem_z_baza(
     """dowód mutacyjny na dwie rzeczy naraz:
 
     1. `zrob_snapshot` na cfg BEZ `[backup]` rzuca nazwaną
-       `KonfiguracjaBackupuError`, nie goły `KeyError` (ten sam przypadek
+       `BackupError`, nie goły `KeyError` (ten sam przypadek
        co `uslugi.backup.lista_zrzutow` naprawione w, patrz
        `test_uslugi_backup.py`).
     2. Odmowa pada PRZED jakąkolwiek próbą zapisu/odczytu — nie tylko wg
@@ -97,7 +98,7 @@ def test_zrob_snapshot_bez_sekcji_backup_odmawia_przed_polaczeniem_z_baza(
 
     cfg_bez_backupu = config.Konfiguracja(katalog_glowny=tmp_path, dane_surowe={})
 
-    with pytest.raises(backup.KonfiguracjaBackupuError, match="zrzuty_katalog_lokalny"):
+    with pytest.raises(BackupError, match="zrzuty_katalog_lokalny"):
         backup.zrob_snapshot(cfg_bez_backupu)
 
     # Ani katalogu zrzutów, ani żadnego pliku — funkcja nie zdążyła
@@ -157,7 +158,7 @@ def test_wyslij_do_celow_aktywny_cel_bez_remote_crypt_odmawia(cfg, tmp_path, mon
     zrzut = tmp_path / "falszywy.db"
     zrzut.write_bytes(b"")
 
-    with pytest.raises(backup.BackupError, match="gdrive-crypt"):
+    with pytest.raises(BackupError, match="gdrive-crypt"):
         backup.wyslij_do_celow(cfg, zrzut)
 
 
@@ -173,7 +174,7 @@ def test_wyslij_do_celow_bez_nazwy_remote_crypt_w_configu_odmawia(cfg, tmp_path,
     zrzut = tmp_path / "falszywy.db"
     zrzut.write_bytes(b"")
 
-    with pytest.raises(backup.BackupError, match="rclone_remote_crypt"):
+    with pytest.raises(BackupError, match="rclone_remote_crypt"):
         backup.wyslij_do_celow(cfg, zrzut)
     assert wywolane == []  # nie doszło nawet do zapytania rclone o remote'y
 
@@ -189,7 +190,7 @@ def test_wyslij_do_celow_rclone_niedostepny_daje_czytelny_blad(cfg, tmp_path, mo
     zrzut = tmp_path / "falszywy.db"
     zrzut.write_bytes(b"")
 
-    with pytest.raises(backup.BackupError, match="rclone"):
+    with pytest.raises(BackupError, match="rclone"):
         backup.wyslij_do_celow(cfg, zrzut)
 
 
@@ -250,7 +251,7 @@ def test_wyslij_do_celow_check_wykrywa_niezgodnosc(cfg, tmp_path, monkeypatch):
     zrzut.parent.mkdir(parents=True)
     zrzut.write_bytes(b"snapshot")
 
-    with pytest.raises(backup.BackupError, match="niezgodność"):
+    with pytest.raises(BackupError, match="niezgodność"):
         backup.wyslij_do_celow(cfg, zrzut, katalog_eksportu=tmp_path / "brak")
 
 
@@ -333,11 +334,11 @@ def test_timeout_rclone_to_cel_niedostepny_a_nie_goly_subprocess(cfg, tmp_path, 
 
     monkeypatch.setattr(subprocess, "run", timeout_rclone)
 
-    with pytest.raises(backup.CelNiedostepnyError) as exc:
+    with pytest.raises(BackupError) as exc:
         backup.wyslij_do_celow(cfg, _zrzut_do_wyslania(tmp_path))
     assert "nieosiągalny" in str(exc.value)
     # Podklasa `BackupError` — każdy istniejący `except BackupError` łapie ją dalej.
-    assert isinstance(exc.value, backup.BackupError)
+    assert exc.value.kod == "backup.cel_niedostepny"
 
 
 def test_kod_5_przy_copy_to_awaria_przejsciowa(cfg, tmp_path, monkeypatch):
@@ -346,7 +347,7 @@ def test_kod_5_przy_copy_to_awaria_przejsciowa(cfg, tmp_path, monkeypatch):
     cfg.dane_surowe["backup"]["cele"][0]["aktywny"] = True
     monkeypatch.setattr(subprocess, "run", _rclone_z_kodem(5, gdzie="copy"))
 
-    with pytest.raises(backup.CelNiedostepnyError):
+    with pytest.raises(BackupError):
         backup.wyslij_do_celow(cfg, _zrzut_do_wyslania(tmp_path))
 
 
@@ -357,9 +358,9 @@ def test_kod_trwalego_bledu_przy_copy_zostaje_zwyklym_backup_error(cfg, tmp_path
     cfg.dane_surowe["backup"]["cele"][0]["aktywny"] = True
     monkeypatch.setattr(subprocess, "run", _rclone_z_kodem(7, gdzie="copy"))
 
-    with pytest.raises(backup.BackupError) as exc:
+    with pytest.raises(BackupError) as exc:
         backup.wyslij_do_celow(cfg, _zrzut_do_wyslania(tmp_path))
-    assert not isinstance(exc.value, backup.CelNiedostepnyError)
+    assert exc.value.kod != "backup.cel_niedostepny"
 
 
 def test_check_kod_5_nie_twierdzi_ze_wykryl_niezgodnosc(cfg, tmp_path, monkeypatch):
@@ -371,7 +372,7 @@ def test_check_kod_5_nie_twierdzi_ze_wykryl_niezgodnosc(cfg, tmp_path, monkeypat
     cfg.dane_surowe["backup"]["cele"][0]["aktywny"] = True
     monkeypatch.setattr(subprocess, "run", _rclone_z_kodem(5, gdzie="check"))
 
-    with pytest.raises(backup.CelNiedostepnyError) as exc:
+    with pytest.raises(BackupError) as exc:
         backup.wyslij_do_celow(cfg, _zrzut_do_wyslania(tmp_path))
     tekst = str(exc.value)
     assert "niezgodność" not in tekst, "Nie doszło do sprawdzenia — to nie to samo."
@@ -384,9 +385,9 @@ def test_check_kod_1_nadal_mowi_o_niezgodnosci(cfg, tmp_path, monkeypatch):
     cfg.dane_surowe["backup"]["cele"][0]["aktywny"] = True
     monkeypatch.setattr(subprocess, "run", _rclone_z_kodem(1, gdzie="check"))
 
-    with pytest.raises(backup.BackupError) as exc:
+    with pytest.raises(BackupError) as exc:
         backup.wyslij_do_celow(cfg, _zrzut_do_wyslania(tmp_path))
-    assert not isinstance(exc.value, backup.CelNiedostepnyError)
+    assert exc.value.kod != "backup.cel_niedostepny"
     assert "niezgodność" in str(exc.value)
 
 

@@ -11,13 +11,14 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.core import config as core_config
 from eliczydlo.uslugi import rejestr_podmiotow
 from eliczydlo.web.aplikacja import utworz_aplikacje
 from eliczydlo.web.ustawienia import (
+
     POSWIADCZENIE_SESJI,
     POSWIADCZENIE_TOTP,
-    KonfiguracjaWebError,
     UstawieniaWeb,
     ustawienia_kont,
 )
@@ -48,7 +49,7 @@ def test_start_bez_argumentow_z_srodowiska(srodowisko):
 )
 def test_brak_zmiennej_srodowiskowej_to_odmowa(srodowisko, monkeypatch, zmienna):
     monkeypatch.delenv(zmienna)
-    with pytest.raises(KonfiguracjaWebError, match=zmienna):
+    with pytest.raises(KonfiguracjaError, match=zmienna):
         utworz_aplikacje()
 
 
@@ -56,10 +57,10 @@ def test_brak_zmiennej_srodowiskowej_to_odmowa(srodowisko, monkeypatch, zmienna)
 def test_brak_albo_zly_klucz_to_odmowa(srodowisko, nazwa):
     plik = srodowisko / nazwa
     plik.write_bytes(b"za-krotki")
-    with pytest.raises(KonfiguracjaWebError, match="64 znaki"):
+    with pytest.raises(KonfiguracjaError, match="64 znaki"):
         utworz_aplikacje()
     plik.unlink()
-    with pytest.raises(KonfiguracjaWebError, match=nazwa):
+    with pytest.raises(KonfiguracjaError, match=nazwa):
         utworz_aplikacje()
 
 
@@ -81,7 +82,7 @@ def _cfg(tmp_path: Path, web: str) -> core_config.Konfiguracja:
     ids=["bez-sekcji", "bez-bazy", "bez-rp-id", "bez-origin", "pusta-baza"],
 )
 def test_brak_klucza_web_to_odmowa(tmp_path, web):
-    with pytest.raises(KonfiguracjaWebError, match=r"\[web\]"):
+    with pytest.raises(KonfiguracjaError, match=r"\[web\]"):
         ustawienia_kont(_cfg(tmp_path, web))
 
 
@@ -91,7 +92,7 @@ def test_brak_klucza_web_to_odmowa(tmp_path, web):
 )
 def test_origin_niezgodny_z_rp_id_to_odmowa(tmp_path, origin):
     web = f'[web]\nbaza_kont = "dane/web.db"\nrp_id = "eliczydlo.kowalski.example"\norigin = "{origin}"\n'
-    with pytest.raises(KonfiguracjaWebError, match="origin"):
+    with pytest.raises(KonfiguracjaError, match="origin"):
         ustawienia_kont(_cfg(tmp_path, web))
 
 
@@ -114,10 +115,10 @@ def test_config_laptopa_bez_sekcji_web_dalej_sie_wczytuje():
     """Okno i CLI na laptopie nie wymagają `[web]` — wymaga jej dopiero start strony."""
     cfg = core_config.wczytaj(sciezka_config=REPO_ROOT / "config.toml")
     assert "web" not in cfg.dane_surowe
-    with pytest.raises(KonfiguracjaWebError):
+    with pytest.raises(KonfiguracjaError):
         ustawienia_kont(cfg)
 
 
 def test_klucz_innej_dlugosci_odrzucony_w_ustawieniach(ustawienia):
-    with pytest.raises(KonfiguracjaWebError, match="32 bajty"):
+    with pytest.raises(KonfiguracjaError, match="32 bajty"):
         UstawieniaWeb(cfg=ustawienia.cfg, konta=ustawienia.konta, klucz_totp=b"x" * 16, klucz_sesji=b"y" * 32)

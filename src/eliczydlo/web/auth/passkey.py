@@ -1,3 +1,4 @@
+
 """Passkey (WebAuthn) jako drugi składnik — `webauthn` (py_webauthn).
 
 Strona nie robi własnej kryptografii: opcje i weryfikację daje biblioteka,
@@ -9,10 +10,13 @@ pochodzą z `[web]` (`UstawieniaKont`), nie z nagłówków żądania.
 
 from __future__ import annotations
 
+from eliczydlo.bledy import NieprawidloweDaneError
+
 import json
 from typing import Any
 
 from webauthn import (
+
     generate_authentication_options,
     generate_registration_options,
     options_to_json,
@@ -21,6 +25,7 @@ from webauthn import (
 )
 from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
 from webauthn.helpers.structs import (
+
     AuthenticatorSelectionCriteria,
     PublicKeyCredentialDescriptor,
     ResidentKeyRequirement,
@@ -28,10 +33,6 @@ from webauthn.helpers.structs import (
 )
 
 NAZWA_STRONY = "Księgowość kowalski.example"
-
-
-class PasskeyError(ValueError):
-    pass
 
 
 def opcje_rejestracji(
@@ -67,7 +68,7 @@ def zweryfikuj_rejestracje(
             expected_origin=origin,
         )
     except Exception as blad:  # noqa: BLE001 — każdy błąd biblioteki to odmowa
-        raise PasskeyError(f"Rejestracja passkey odrzucona: {blad}") from blad
+        raise NieprawidloweDaneError(f"Rejestracja passkey odrzucona: {blad}", kod="konto.passkey") from blad
     return {
         "id": bytes_to_base64url(wynik.credential_id),
         "klucz": bytes_to_base64url(wynik.credential_public_key),
@@ -90,7 +91,7 @@ def opcje_logowania(*, rp_id: str, skladniki: list[dict[str, Any]]) -> tuple[dic
 def identyfikator(odpowiedz: dict[str, Any]) -> str:
     wartosc = odpowiedz.get("rawId") or odpowiedz.get("id")
     if not isinstance(wartosc, str) or not wartosc:
-        raise PasskeyError("Odpowiedź passkey bez identyfikatora poświadczenia.")
+        raise NieprawidloweDaneError("Odpowiedź passkey bez identyfikatora poświadczenia.", kod="konto.passkey")
     return wartosc
 
 
@@ -102,7 +103,7 @@ def zweryfikuj_logowanie(
     origin: str,
     skladnik: dict[str, Any],
 ) -> int:
-    """Nowy licznik podpisów; `PasskeyError`, gdy podpis, wyzwanie,
+    """Nowy licznik podpisów; `NieprawidloweDaneError`, gdy podpis, wyzwanie,
     pochodzenie albo licznik się nie zgadzają."""
     try:
         wynik = verify_authentication_response(
@@ -114,5 +115,5 @@ def zweryfikuj_logowanie(
             credential_current_sign_count=int(skladnik["licznik"]),
         )
     except Exception as blad:  # noqa: BLE001 — każdy błąd biblioteki to odmowa
-        raise PasskeyError(f"Logowanie passkey odrzucone: {blad}") from blad
+        raise NieprawidloweDaneError(f"Logowanie passkey odrzucone: {blad}", kod="konto.passkey") from blad
     return int(wynik.new_sign_count)

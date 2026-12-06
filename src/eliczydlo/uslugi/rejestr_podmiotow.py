@@ -33,11 +33,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from eliczydlo.bledy import RejestrError
 from eliczydlo.core.db import ZMIENNA_DOPUSC_PRODUKCJE_W_TESTACH
 
 __all__ = [
     "ZMIENNA_REJESTR",
-    "RejestrError",
     "WpisRejestru",
     "sciezka_rejestru",
     "wczytaj",
@@ -62,12 +62,6 @@ _NAGLOWEK = """\
 # eksport, katalog sekretów, nazwa zadania Harmonogramu) wynika z TAMTEGO
 # pliku, nie stąd.
 """
-
-
-class RejestrError(RuntimeError):
-    """Rejestr istnieje, ale nie da się go odczytać albo wpis jest
-    sprzeczny (dwa podmioty o tym samym NIP-ie, dwa wpisy na ten sam
-    config)."""
 
 
 @dataclass(frozen=True)
@@ -130,7 +124,7 @@ def _tekst_toml(wartosc: str) -> str:
     if "\n" in wartosc or "\r" in wartosc:
         raise RejestrError(
             f"Wartość {wartosc!r} zawiera znak nowej linii — rejestr trzyma "
-            "jednolinijkowe napisy (NIP, nazwa, ścieżka)."
+            "jednolinijkowe napisy (NIP, nazwa, ścieżka).", kod="rejestr.znak_nowej_linii"
         )
     return '"' + wartosc.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
@@ -159,7 +153,7 @@ def wczytaj(sciezka: Path | None = None) -> tuple[WpisRejestru, ...]:
             f"Nie udało się odczytać rejestru podmiotów {plik}: {e}\n"
             "Rejestr jest zwykłym plikiem TOML — popraw go w edytorze albo "
             "usuń i odbuduj poleceniem `eliczydlo podmiot zarejestruj "
-            "--config <ścieżka do config.toml>` dla każdego podmiotu."
+            "--config <ścieżka do config.toml>` dla każdego podmiotu.", kod="rejestr.nieczytelny"
         ) from e
 
     wpisy: list[WpisRejestru] = []
@@ -169,7 +163,7 @@ def wczytaj(sciezka: Path | None = None) -> tuple[WpisRejestru, ...]:
             raise RejestrError(
                 f"Wpis w rejestrze {plik} nie ma pól: {', '.join(brakujace)}.\n"
                 "Każdy [[podmiot]] musi mieć entity_id (NIP), nazwa i config "
-                "(ścieżka do config.toml)."
+                "(ścieżka do config.toml).", kod="rejestr.wpis_bez_pol"
             )
         wpisy.append(
             WpisRejestru(
@@ -186,7 +180,7 @@ def wczytaj(sciezka: Path | None = None) -> tuple[WpisRejestru, ...]:
             f"Rejestr {plik} ma po kilka wpisów na ten sam NIP: "
             f"{', '.join(sorted(powtorzone))}.\n"
             "Jeden podmiot to jedna baza i jeden config.toml — zostaw jeden "
-            "wpis na NIP i usuń pozostałe."
+            "wpis na NIP i usuń pozostałe.", kod="rejestr.powtorzony_nip"
         )
     return tuple(wpisy)
 
@@ -231,7 +225,7 @@ def dopisz(
             f"tymczasowym systemu: {plik}\n"
             f"Ustaw {ZMIENNA_REJESTR} na ścieżkę pod `tmp_path` albo przekaż "
             "`sciezka=` wprost — inaczej test dopisałby podmiot do "
-            "prawdziwego rejestru właściciela."
+            "prawdziwego rejestru właściciela.", kod="rejestr.zapis_poza_tmp"
         )
 
     absolutny = Path(plik_config).resolve()
@@ -244,13 +238,13 @@ def dopisz(
                 f"config.toml to {wpis.plik_config}.\n"
                 "Jeden NIP to jeden podmiot i jedna baza. Jeżeli podmiot "
                 "przeprowadził się do innego katalogu, popraw ścieżkę w "
-                "rejestrze zamiast dopisywać drugi wpis."
+                "rejestrze zamiast dopisywać drugi wpis.", kod="rejestr.podmiot_juz_w_rejestrze"
             )
         if wpis.plik_config == absolutny:
             raise RejestrError(
                 f"Config {absolutny} jest już w rejestrze {plik} jako podmiot "
                 f"{wpis.entity_id} ({wpis.nazwa}).\n"
-                "Jeden config.toml opisuje dokładnie jeden podmiot."
+                "Jeden config.toml opisuje dokładnie jeden podmiot.", kod="rejestr.config_juz_w_rejestrze"
             )
 
     wszystkie = (*istniejace, WpisRejestru(entity_id, nazwa, absolutny))

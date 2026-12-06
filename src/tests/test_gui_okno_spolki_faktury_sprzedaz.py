@@ -59,6 +59,7 @@ from pathlib import Path
 import pytest
 from PySide6.QtWidgets import QDialog
 
+from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.__main__ import main
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
@@ -72,7 +73,6 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
-from eliczydlo.uslugi.ksiegi_dokumenty import BrakTerminuPlatnosciError
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
 
 ROK = 2027
@@ -255,7 +255,7 @@ def test_adapter_okna_odmawia_dokonczenia_bez_terminu(spolka_z_fakturami):
     cfg = core_config.wczytaj(sciezka_config=plik)
     conn = db.polacz(_baza(plik))
     try:
-        with pytest.raises(BrakTerminuPlatnosciError) as odmowa:
+        with pytest.raises(KonfiguracjaError) as odmowa:
             polecenia.dokoncz_ksiegowanie(
                 cfg,
                 conn,
@@ -339,7 +339,7 @@ def test_okno_spolki_laduje_liste_faktur_sprzedazy_bez_okna_bledu(
     „Faktury sprzedaży", `odswiez` — lista WYPEŁNIONA, ZERO okien
     błędu, przycisk „Zadekretuj" widoczny i osiągalny.
 
-    Do poprawki ten bieg kończył się jednym oknem `FormaPrawnaBezKpirError`
+    Do poprawki ten bieg kończył się jednym oknem `KonfiguracjaError`
     i pustą tabelą."""
     plik, kompletna, z_brakami = spolka_z_fakturami
     okno, watek = _okno(qtbot, pomost_zadan, plik)

@@ -3,7 +3,7 @@
 Okno na laptopie woła na serwerze te same adaptery `klienci/polecenia.py`,
 co `WatekBazy`, a wynik albo wyjątek wraca tym samym łączem (ssh, jedna
 linia JSON). Ekrany sprawdzają wynik przez `isinstance` i rozpoznają
-odmowy po TYPIE wyjątku (stop 9a, `KonfiguracjaBackupuError`,
+odmowy po TYPIE wyjątku (stop 9a, `BackupError`,
 `httpx.TransportError`), więc kodek musi przenieść typ, nie samo zdanie.
 
 Zasady:
@@ -18,9 +18,9 @@ Zasady:
   `zakoduj` go nie przyjmie, a `z_json` odrzuci każdą liczbę
   niecałkowitą i `NaN`/`Infinity`.
 - Dataclassy odtwarza się wyłącznie z jawnego rejestru (`_DANE`), po
-  pełnej nazwie modułu i klasy. Typ spoza rejestru to `TypNieobslugiwanyError`
-  po stronie nadawcy i `NieprawidlowaWiadomoscError` po stronie odbiorcy;
-  kodek niczego nie importuje na podstawie nazwy z wiadomości.
+  pełnej nazwie modułu i klasy. Typ spoza rejestru to `KodekZdalnyError`
+  po obu stronach łącza; kodek niczego nie importuje na podstawie nazwy
+  z wiadomości.
 - Wyjątek idzie jako `{typ, tresc, notatki, args, atrybuty}`. Klasa z
   rejestru (`_WYJATKI`) wraca jako TA SAMA klasa. Klasa spoza rejestru
   albo taka, której argumentów i atrybutów nie da się przesłać, wraca jako
@@ -35,6 +35,8 @@ Zasady:
 """
 
 from __future__ import annotations
+
+from eliczydlo.bledy import KodekZdalnyError
 
 import base64
 import binascii
@@ -53,10 +55,7 @@ from typing import Any
 import httpx
 
 __all__ = [
-    "KodekZdalnyError",
-    "NieprawidlowaWiadomoscError",
     "OdmowaZdalnaError",
-    "TypNieobslugiwanyError",
     "do_json",
     "klasy_danych",
     "klasy_wyjatkow",
@@ -73,20 +72,6 @@ _ZNACZNIK = "$t"
 #: Kwota na drucie: opcjonalny minus, cyfry ASCII, opcjonalna część ułamkowa.
 #: Bez wykładnika, plusa, spacji, `NaN` i `Infinity`.
 _KWOTA = re.compile(r"-?[0-9]+(\.[0-9]+)?")
-
-
-class KodekZdalnyError(RuntimeError):
-    """Wspólna klasa odmów kodeka (nadawca i odbiorca)."""
-
-
-class TypNieobslugiwanyError(KodekZdalnyError):
-    """Nadawca chciał przesłać wartość, której typu nie ma w rejestrze
-    (albo liczbę zmiennoprzecinkową, której kwota nie ma prawa być)."""
-
-
-class NieprawidlowaWiadomoscError(KodekZdalnyError):
-    """Odbiorca dostał wiadomość, której nie umie odczytać: nieznany
-    znacznik, typ spoza rejestru, zepsuta wartość, liczba niecałkowita."""
 
 
 class OdmowaZdalnaError(RuntimeError):
@@ -221,11 +206,13 @@ _WYJATKI: tuple[tuple[str, str], ...] = (
     ("httpx:RemoteProtocolError", "komunikat"),
     ("httpx:ProxyError", "komunikat"),
     ("httpx:UnsupportedProtocol", "komunikat"),
-    ("eliczydlo.core.backup:CelNiedostepnyError", "atrybuty"),
-    ("eliczydlo.core.backup:KonfiguracjaBackupuError", "atrybuty"),
-    ("eliczydlo.core.config:KonfiguracjaError", "atrybuty"),
-    ("eliczydlo.core.db:ZapisDoProdukcjiWTestachError", "atrybuty"),
-    ("eliczydlo.core.kwoty:NieprawidlowaKwotaError", "atrybuty"),
+    ("eliczydlo.bledy:BackupError", "atrybuty"),
+    ("eliczydlo.bledy:BazaError", "atrybuty"),
+    ("eliczydlo.bledy:BladFormularzaFakturyError", "atrybuty"),
+    ("eliczydlo.bledy:KonfiguracjaError", "atrybuty"),
+    ("eliczydlo.bledy:NieprawidloweDaneError", "atrybuty"),
+    ("eliczydlo.bledy:OknoError", "atrybuty"),
+    ("eliczydlo.bledy:WynikNierozstrzygniety", "atrybuty"),
     ("eliczydlo.core.stop_9a:RyzykoUtratyLiniowegoError", "atrybuty"),
     ("eliczydlo.edeklaracje.bramka:BramkaEDeklaracjiError", "atrybuty"),
     ("eliczydlo.edeklaracje.bramka:OdpytywanieUPOError", "atrybuty"),
@@ -234,15 +221,8 @@ _WYJATKI: tuple[tuple[str, str], ...] = (
     ("eliczydlo.jpk.pkpir:BrakAdresuKontrahentaError", "atrybuty"),
     ("eliczydlo.jpk.st:BrakDanychSrodkaTrwalegoError", "atrybuty"),
     ("eliczydlo.klienci.formularze_faktury:BladFormularzaFakturyError", "atrybuty"),
-    ("eliczydlo.klienci.sesja:KonfiguracjaSesjiError", "atrybuty"),
     ("eliczydlo.ksef.rozstrzygnij:RozstrzygnijError", "atrybuty"),
-    ("eliczydlo.uslugi.cit:FormaPrawnaBezCitError", "atrybuty"),
     ("eliczydlo.uslugi.dokumenty:DuplikatDokumentuError", "atrybuty"),
-    ("eliczydlo.uslugi.kpir:FormaPrawnaBezKpirError", "atrybuty"),
-    ("eliczydlo.uslugi.ksiegi_dokumenty:BrakTerminuPlatnosciError", "atrybuty"),
-    ("eliczydlo.uslugi.ksiegi_dokumenty:FormaPrawnaBezKsiagError", "atrybuty"),
-    ("eliczydlo.uslugi.rozliczenie:BrakOkresuObrotowegoError", "atrybuty"),
-    ("eliczydlo.uslugi.rozliczenie:DomkniecieNieDotyczyError", "atrybuty"),
     ("eliczydlo.uslugi.rozliczenie:KontrolaNiegotowaError", "atrybuty"),
     ("eliczydlo.uslugi.rozliczenie:MiesiacNiegotowyError", "atrybuty"),
     ("eliczydlo.uslugi.rozliczenie:RokNiegotowyError", "atrybuty"),
@@ -261,7 +241,7 @@ def _wczytaj_klase(opis: str) -> type:
     if nazwa_typu(klasa) != f"{modul}.{nazwa}":
         raise KodekZdalnyError(
             f"Rejestr kodeka wskazuje {opis}, ale klasa jest zdefiniowana jako "
-            f"{nazwa_typu(klasa)}. Wpisz moduł, w którym klasa jest zdefiniowana."
+            f"{nazwa_typu(klasa)}. Wpisz moduł, w którym klasa jest zdefiniowana.", kod="kodek.rejestr_rozjazd_modulu"
         )
     return klasa
 
@@ -274,10 +254,10 @@ def _dane() -> dict[str, type]:
     for opis in _DANE:
         klasa = _wczytaj_klase(opis)
         if not is_dataclass(klasa):
-            raise KodekZdalnyError(f"Rejestr kodeka: {opis} nie jest dataclassą.")
+            raise KodekZdalnyError(f"Rejestr kodeka: {opis} nie jest dataclassą.", kod="kodek.rejestr_nie_dataclassa")
         wynik[nazwa_typu(klasa)] = klasa
     if len(wynik) != len(_DANE):
-        raise KodekZdalnyError("Rejestr dataclass kodeka ma powtórzone wpisy.")
+        raise KodekZdalnyError("Rejestr dataclass kodeka ma powtórzone wpisy.", kod="kodek.rejestr_dataclass_powtorzenie")
     return wynik
 
 
@@ -287,10 +267,10 @@ def _wyjatki() -> dict[str, tuple[type[BaseException], str]]:
     for opis, tryb in _WYJATKI:
         klasa = _wczytaj_klase(opis)
         if not issubclass(klasa, BaseException):
-            raise KodekZdalnyError(f"Rejestr kodeka: {opis} nie jest wyjątkiem.")
+            raise KodekZdalnyError(f"Rejestr kodeka: {opis} nie jest wyjątkiem.", kod="kodek.rejestr_nie_wyjatek")
         wynik[nazwa_typu(klasa)] = (klasa, tryb)
     if len(wynik) != len(_WYJATKI):
-        raise KodekZdalnyError("Rejestr wyjątków kodeka ma powtórzone wpisy.")
+        raise KodekZdalnyError("Rejestr wyjątków kodeka ma powtórzone wpisy.", kod="kodek.rejestr_wyjatki_powtorzenie")
     return wynik
 
 
@@ -319,7 +299,7 @@ def _znacznik(nazwa: str, wartosc: Any) -> dict[str, Any]:
 def zakoduj(wartosc: Any) -> Any:
     """Wartość Pythona jako struktura gotowa do `json.dumps`.
 
-    Odmowa (`TypNieobslugiwanyError`): typ spoza rejestru, `float`,
+    Odmowa (`KodekZdalnyError`): typ spoza rejestru, `float`,
     `Decimal` nieskończony albo `NaN`. Wyjątek (instancja `BaseException`)
     idzie jak w `zakoduj_wyjatek`."""
     typ = type(wartosc)
@@ -327,7 +307,7 @@ def zakoduj(wartosc: Any) -> Any:
         return wartosc
     if typ is Decimal:
         if not wartosc.is_finite():
-            raise TypNieobslugiwanyError(f"Decimal nieskończony albo NaN ({wartosc}) nie jest kwotą.")
+            raise KodekZdalnyError(f"Decimal nieskończony albo NaN ({wartosc}) nie jest kwotą.", kod="kodek.typ_nieobslugiwany")
         return _znacznik("decimal", format(wartosc, "f"))
     if typ is datetime:
         return _znacznik("datetime", wartosc.isoformat())
@@ -352,8 +332,8 @@ def zakoduj(wartosc: Any) -> Any:
     if is_dataclass(wartosc) and not isinstance(wartosc, type):
         nazwa = nazwa_typu(typ)
         if _dane().get(nazwa) is not typ:
-            raise TypNieobslugiwanyError(
-                f"Typ {nazwa} nie jest w rejestrze kodeka zdalnego; dopisz go do _DANE."
+            raise KodekZdalnyError(
+                f"Typ {nazwa} nie jest w rejestrze kodeka zdalnego; dopisz go do _DANE.", kod="kodek.typ_nieobslugiwany"
             )
         return {
             _ZNACZNIK: "dc",
@@ -361,11 +341,11 @@ def zakoduj(wartosc: Any) -> Any:
             "v": {p.name: zakoduj(getattr(wartosc, p.name)) for p in fields(wartosc)},
         }
     if typ is float:
-        raise TypNieobslugiwanyError(
-            "Liczba zmiennoprzecinkowa nie przechodzi przez łącze: kwoty idą jako Decimal."
+        raise KodekZdalnyError(
+            "Liczba zmiennoprzecinkowa nie przechodzi przez łącze: kwoty idą jako Decimal.", kod="kodek.typ_nieobslugiwany"
         )
-    raise TypNieobslugiwanyError(
-        f"Typ {nazwa_typu(typ)} nie jest obsługiwany przez kodek zdalny."
+    raise KodekZdalnyError(
+        f"Typ {nazwa_typu(typ)} nie jest obsługiwany przez kodek zdalny.", kod="kodek.typ_nieobslugiwany"
     )
 
 
@@ -404,7 +384,7 @@ def zakoduj_wyjatek(wyjatek: BaseException) -> dict[str, Any]:
             for nazwa_atrybutu, v in vars(wyjatek).items()
             if nazwa_atrybutu != "__notes__"
         }
-    except TypNieobslugiwanyError:
+    except KodekZdalnyError:
         wynik["args"] = wynik["atrybuty"] = None
     return wynik
 
@@ -419,10 +399,10 @@ def _odtworz_wyjatek(
         BaseException.__init__(obiekt, *[odkoduj(a) for a in args])
         for nazwa, wartosc in atrybuty.items():
             if not nazwa.isidentifier() or nazwa.startswith("__"):
-                raise NieprawidlowaWiadomoscError(f"Niedozwolona nazwa atrybutu wyjątku: {nazwa!r}.")
+                raise KodekZdalnyError(f"Niedozwolona nazwa atrybutu wyjątku: {nazwa!r}.", kod="kodek.nieprawidlowa_wiadomosc")
             setattr(obiekt, nazwa, odkoduj(wartosc))
     if str(obiekt) != tresc:
-        raise NieprawidlowaWiadomoscError("Odtworzony wyjątek ma inną treść niż oryginał.")
+        raise KodekZdalnyError("Odtworzony wyjątek ma inną treść niż oryginał.", kod="kodek.nieprawidlowa_wiadomosc")
     return obiekt
 
 
@@ -430,7 +410,7 @@ def odkoduj_wyjatek(dane: dict[str, Any]) -> BaseException:
     """Odwrotność `zakoduj_wyjatek`. Zawsze zwraca wyjątek (nie podnosi go);
     klasa spoza rejestru albo nie do odtworzenia daje `OdmowaZdalnaError`."""
     if not isinstance(dane, dict) or set(dane) != {_ZNACZNIK, "typ", "tresc", "notatki", "args", "atrybuty"}:
-        raise NieprawidlowaWiadomoscError("Wyjątek ma niepoprawny kształt wiadomości.")
+        raise KodekZdalnyError("Wyjątek ma niepoprawny kształt wiadomości.", kod="kodek.nieprawidlowa_wiadomosc")
     typ, tresc, notatki = dane["typ"], dane["tresc"], dane["notatki"]
     if (
         not isinstance(typ, str)
@@ -438,7 +418,7 @@ def odkoduj_wyjatek(dane: dict[str, Any]) -> BaseException:
         or not isinstance(notatki, list)
         or not all(isinstance(n, str) for n in notatki)
     ):
-        raise NieprawidlowaWiadomoscError("Wyjątek ma niepoprawne pola typ, tresc albo notatki.")
+        raise KodekZdalnyError("Wyjątek ma niepoprawne pola typ, tresc albo notatki.", kod="kodek.nieprawidlowa_wiadomosc")
     obiekt: BaseException | None = None
     wpis = _wyjatki().get(typ)
     args, atrybuty = dane["args"], dane["atrybuty"]
@@ -457,15 +437,15 @@ def odkoduj_wyjatek(dane: dict[str, Any]) -> BaseException:
 
 def _wymagaj(dane: dict[str, Any], klucze: set[str]) -> None:
     if set(dane) != klucze:
-        raise NieprawidlowaWiadomoscError(
-            f"Obiekt {dane.get(_ZNACZNIK)!r} ma klucze {sorted(dane)}, oczekiwano {sorted(klucze)}."
+        raise KodekZdalnyError(
+            f"Obiekt {dane.get(_ZNACZNIK)!r} ma klucze {sorted(dane)}, oczekiwano {sorted(klucze)}.", kod="kodek.nieprawidlowa_wiadomosc"
         )
 
 
 def _napis(dane: dict[str, Any]) -> str:
     wartosc = dane["v"]
     if not isinstance(wartosc, str):
-        raise NieprawidlowaWiadomoscError(f"Obiekt {dane[_ZNACZNIK]!r} wymaga napisu.")
+        raise KodekZdalnyError(f"Obiekt {dane[_ZNACZNIK]!r} wymaga napisu.", kod="kodek.nieprawidlowa_wiadomosc")
     return wartosc
 
 
@@ -473,22 +453,22 @@ def _data(tekst: str, konstruktor: Any) -> Any:
     try:
         wynik = konstruktor(tekst)
     except ValueError as blad:
-        raise NieprawidlowaWiadomoscError(f"Zła data {tekst!r}.") from blad
+        raise KodekZdalnyError(f"Zła data {tekst!r}.", kod="kodek.nieprawidlowa_wiadomosc") from blad
     if wynik.isoformat() != tekst:
-        raise NieprawidlowaWiadomoscError(f"Data {tekst!r} nie ma postaci kanonicznej.")
+        raise KodekZdalnyError(f"Data {tekst!r} nie ma postaci kanonicznej.", kod="kodek.nieprawidlowa_wiadomosc")
     return wynik
 
 
 def odkoduj(struktura: Any) -> Any:
-    """Odwrotność `zakoduj`. Odmowa: `NieprawidlowaWiadomoscError`."""
+    """Odwrotność `zakoduj`. Odmowa: `KodekZdalnyError`."""
     typ = type(struktura)
     if struktura is None or typ in (bool, int, str):
         return struktura
     if typ is list:
         return [odkoduj(x) for x in struktura]
     if typ is not dict:
-        raise NieprawidlowaWiadomoscError(
-            f"Wiadomość zawiera wartość typu {typ.__name__}; kwoty i liczby niecałkowite nie przechodzą przez łącze."
+        raise KodekZdalnyError(
+            f"Wiadomość zawiera wartość typu {typ.__name__}; kwoty i liczby niecałkowite nie przechodzą przez łącze.", kod="kodek.nieprawidlowa_wiadomosc"
         )
     znacznik = struktura.get(_ZNACZNIK)
     if znacznik == "exc":
@@ -498,12 +478,12 @@ def odkoduj(struktura: Any) -> Any:
         klasa = _dane().get(struktura["k"]) if isinstance(struktura["k"], str) else None
         pola = struktura["v"]
         if klasa is None:
-            raise NieprawidlowaWiadomoscError(
-                f"Typ {struktura['k']!r} nie jest w rejestrze kodeka zdalnego."
+            raise KodekZdalnyError(
+                f"Typ {struktura['k']!r} nie jest w rejestrze kodeka zdalnego.", kod="kodek.nieprawidlowa_wiadomosc"
             )
         if not isinstance(pola, dict) or set(pola) != {p.name for p in fields(klasa)}:
-            raise NieprawidlowaWiadomoscError(
-                f"Pola {struktura['k']} nie zgadzają się z definicją klasy (rozjazd wersji programu?)."
+            raise KodekZdalnyError(
+                f"Pola {struktura['k']} nie zgadzają się z definicją klasy (rozjazd wersji programu?).", kod="kodek.nieprawidlowa_wiadomosc"
             )
         wartosci = {nazwa: odkoduj(v) for nazwa, v in pola.items()}
         obiekt = klasa(**{p.name: wartosci[p.name] for p in fields(klasa) if p.init})
@@ -512,13 +492,13 @@ def odkoduj(struktura: Any) -> Any:
                 object.__setattr__(obiekt, p.name, wartosci[p.name])
         return obiekt
     if not isinstance(znacznik, str):
-        raise NieprawidlowaWiadomoscError("Słownik bez znacznika typu nie jest poprawną wiadomością.")
+        raise KodekZdalnyError("Słownik bez znacznika typu nie jest poprawną wiadomością.", kod="kodek.nieprawidlowa_wiadomosc")
     _wymagaj(struktura, {_ZNACZNIK, "v"})
     if znacznik == "decimal":
         tekst = _napis(struktura)
         if _KWOTA.fullmatch(tekst) is None:
-            raise NieprawidlowaWiadomoscError(
-                f"Kwota {tekst!r} nie jest dokładną liczbą dziesiętną (bez wykładnika, znaku plus, NaN, Infinity)."
+            raise KodekZdalnyError(
+                f"Kwota {tekst!r} nie jest dokładną liczbą dziesiętną (bez wykładnika, znaku plus, NaN, Infinity).", kod="kodek.nieprawidlowa_wiadomosc"
             )
         return Decimal(tekst)
     if znacznik == "date":
@@ -529,24 +509,24 @@ def odkoduj(struktura: Any) -> Any:
         try:
             return base64.b64decode(_napis(struktura), validate=True)
         except binascii.Error as blad:
-            raise NieprawidlowaWiadomoscError("Zły zapis bajtów (base64).") from blad
+            raise KodekZdalnyError("Zły zapis bajtów (base64).", kod="kodek.nieprawidlowa_wiadomosc") from blad
     if znacznik == "path_posix":
         return _sciezka_serwera(_napis(struktura))
     if znacznik == "path_windows":
         return _sciezka_windows(_napis(struktura))
     if znacznik == "tuple":
         if type(struktura["v"]) is not list:
-            raise NieprawidlowaWiadomoscError("Krotka wymaga listy.")
+            raise KodekZdalnyError("Krotka wymaga listy.", kod="kodek.nieprawidlowa_wiadomosc")
         return tuple(odkoduj(x) for x in struktura["v"])
     if znacznik == "dict":
         pary = struktura["v"]
         if type(pary) is not list or any(type(p) is not list or len(p) != 2 for p in pary):
-            raise NieprawidlowaWiadomoscError("Słownik wymaga listy par.")
+            raise KodekZdalnyError("Słownik wymaga listy par.", kod="kodek.nieprawidlowa_wiadomosc")
         try:
             return {odkoduj(k): odkoduj(v) for k, v in pary}
         except TypeError as blad:
-            raise NieprawidlowaWiadomoscError("Klucz słownika nie jest haszowalny.") from blad
-    raise NieprawidlowaWiadomoscError(f"Nieznany znacznik typu {znacznik!r}.")
+            raise KodekZdalnyError("Klucz słownika nie jest haszowalny.", kod="kodek.nieprawidlowa_wiadomosc") from blad
+    raise KodekZdalnyError(f"Nieznany znacznik typu {znacznik!r}.", kod="kodek.nieprawidlowa_wiadomosc")
 
 
 def do_json(wartosc: Any) -> str:
@@ -555,16 +535,16 @@ def do_json(wartosc: Any) -> str:
 
 
 def _odrzuc_liczbe(tekst: str) -> Any:
-    raise NieprawidlowaWiadomoscError(
-        f"Liczba {tekst} w wiadomości: kwoty i liczby niecałkowite nie przechodzą przez łącze."
+    raise KodekZdalnyError(
+        f"Liczba {tekst} w wiadomości: kwoty i liczby niecałkowite nie przechodzą przez łącze.", kod="kodek.nieprawidlowa_wiadomosc"
     )
 
 
 def z_json(tekst: str) -> Any:
     """Odwrotność `do_json`. Każda liczba z kropką albo wykładnikiem, `NaN`
-    i `Infinity` to odmowa (`NieprawidlowaWiadomoscError`)."""
+    i `Infinity` to odmowa (`KodekZdalnyError`)."""
     try:
         struktura = json.loads(tekst, parse_float=_odrzuc_liczbe, parse_constant=_odrzuc_liczbe)
     except json.JSONDecodeError as blad:
-        raise NieprawidlowaWiadomoscError(f"Wiadomość nie jest poprawnym JSON: {blad}") from blad
+        raise KodekZdalnyError(f"Wiadomość nie jest poprawnym JSON: {blad}", kod="kodek.nieprawidlowa_wiadomosc") from blad
     return odkoduj(struktura)

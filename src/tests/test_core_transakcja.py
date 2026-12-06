@@ -11,10 +11,10 @@ import sqlite3
 
 import pytest
 
+from eliczydlo.bledy import BazaError
 from eliczydlo.core import db
 from eliczydlo.core.transakcja import (
-    BrakAktywnejTransakcjiError,
-    SavepointZniszczonyError,
+
     aktywna,
     glebokosc,
     po_wycofaniu,
@@ -257,7 +257,7 @@ def test_awaria_samego_commitu_wycofuje_i_zostawia_slad(tmp_path):
 
 
 def test_wymagaj_aktywnej_blokuje_poza_transakcja(conn):
-    with pytest.raises(BrakAktywnejTransakcjiError) as e:
+    with pytest.raises(BazaError) as e:
         wymagaj_aktywnej(conn, "Rezerwacja numeru faktury")
     assert "Rezerwacja numeru faktury" in str(e.value)
     assert "transakcja(conn)" in str(e.value)
@@ -273,11 +273,11 @@ def test_commit_w_srodku_bloku_zglasza_sie_glosno(conn):
     w warstwie domenowej musiał zniknąć.
 
     `commit` kasuje savepoint, więc wycofanie nie ma do czego wrócić.
-    Moduł zamienia to w jawny `SavepointZniszczonyError` zamiast pozwolić,
+    Moduł zamienia to w jawny `BazaError` zamiast pozwolić,
     żeby część zapisów po cichu przetrwała wyjątek. Pierwotna przyczyna
     zostaje w `__cause__`, żeby nie zginęła.
     """
-    with pytest.raises(SavepointZniszczonyError) as e:
+    with pytest.raises(BazaError) as e:
         with transakcja(conn):
             conn.execute("INSERT INTO t VALUES (1)")
             with transakcja(conn):

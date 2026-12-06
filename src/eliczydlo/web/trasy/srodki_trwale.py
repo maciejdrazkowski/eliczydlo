@@ -23,11 +23,13 @@ from typing import Any
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import Response
 
-from eliczydlo.core.kwoty import NieprawidlowaKwotaError, formatuj_procent, parsuj_kwote, parsuj_procent
+from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core.kwoty import formatuj_procent, parsuj_kwote, parsuj_procent
 from eliczydlo.klienci import polecenia
 from eliczydlo.kpir.srodki_trwale import PRZYCZYNY_ZBYCIA, RODZAJE_SKLADNIKA, SPOSOBY_NABYCIA
 from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import (
+
     Ekran,
     Kolumna,
     KontekstEkranu,
@@ -79,7 +81,7 @@ def _data(napis: str, pole: str) -> date:
 def _kwota(napis: str, pole: str) -> Any:
     try:
         return parsuj_kwote(napis)
-    except NieprawidlowaKwotaError as blad:
+    except NieprawidloweDaneError as blad:
         raise HTTPException(status_code=400, detail=f"{pole}: {blad}") from blad
 
 
@@ -189,7 +191,7 @@ def przyjmij(
     wartosc = _kwota(wartosc_poczatkowa, "Wartość początkowa")
     try:
         ulamek = parsuj_procent(stawka)
-    except NieprawidlowaKwotaError as blad:
+    except NieprawidloweDaneError as blad:
         raise HTTPException(status_code=400, detail=f"Stawka amortyzacji roczna: {blad}") from blad
     with otworz(request, EKRAN) as kon:
 

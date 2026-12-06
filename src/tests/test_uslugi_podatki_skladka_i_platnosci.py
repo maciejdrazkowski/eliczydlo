@@ -9,6 +9,7 @@ from decimal import Decimal
 
 import pytest
 
+from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
@@ -197,7 +198,7 @@ def test_dane_skladki_zdrowotnej_wplaty_filtrowane_do_rodzaju_skladka(tmp_path, 
 def test_dane_skladki_zdrowotnej_okres_przed_dzialalnoscia_odmawia(tmp_path, conn):
     cfg = _cfg(tmp_path)
 
-    with pytest.raises(uslugi_podatki.OkresPozaDzialalnosciaError, match="2026-01"):
+    with pytest.raises(KonfiguracjaError, match="2026-01"):
         uslugi_podatki.dane_skladki_zdrowotnej(cfg, conn, "2026-01")
 
 
@@ -383,7 +384,7 @@ def test_dane_platnosci_brak_stawek_pokazuje_myslnik_nie_zero(tmp_path, conn):
 def test_dane_platnosci_okres_przed_dzialalnoscia_odmawia(tmp_path, conn):
     cfg = _cfg(tmp_path)
 
-    with pytest.raises(uslugi_podatki.OkresPozaDzialalnosciaError):
+    with pytest.raises(KonfiguracjaError):
         uslugi_podatki.dane_platnosci(cfg, conn, "2026-01", dzisiaj=date(2026, 1, 25))
 
 

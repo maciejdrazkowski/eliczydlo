@@ -22,6 +22,7 @@ from fastapi import APIRouter, Body, Form, Request
 from fastapi.responses import JSONResponse, Response
 from markupsafe import Markup
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.konta import magazyn
 from eliczydlo.web.auth import kody, logowanie, passkey, polityka, sesje, totp
 from eliczydlo.web.auth import konto as auth_konto
@@ -458,7 +459,7 @@ def zarejestruj_passkey(request: Request, odpowiedz: dict[str, Any] = Body(...))
             skladnik = passkey.zweryfikuj_rejestracje(
                 odpowiedz, wyzwanie=wyzwanie, rp_id=ust.konta.rp_id, origin=ust.konta.origin
             )
-        except passkey.PasskeyError as blad:
+        except NieprawidloweDaneError as blad:
             logowanie.odnotuj_rejestracje(conn, login=konto.login, k=k, powod="passkey_odrzucony", teraz=teraz, udana=False)
             return JSONResponse({"blad": str(blad)}, status_code=400)
         magazyn.dodaj_drugi_skladnik(conn, konto.id, "webauthn", skladnik, teraz=teraz)

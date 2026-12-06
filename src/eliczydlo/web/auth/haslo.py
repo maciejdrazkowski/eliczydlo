@@ -1,3 +1,4 @@
+
 """Hasło konta: argon2id (`argon2-cffi`).
 
 Parametry: minimum OWASP dla argon2id (19 MiB, 2 przebiegi, 1 wątek), a
@@ -9,6 +10,8 @@ haseł już zapisanych (`wymaga_odswiezenia`).
 """
 
 from __future__ import annotations
+
+from eliczydlo.bledy import NieprawidloweDaneError
 
 import threading
 
@@ -28,15 +31,11 @@ _NARAZ = threading.BoundedSemaphore(2)
 _ATRAPA: str | None = None
 
 
-class HasloError(ValueError):
-    pass
-
-
 def sprawdz_sile(haslo: str) -> None:
     if len(haslo) < MIN_DLUGOSC:
-        raise HasloError(f"Hasło ma mieć co najmniej {MIN_DLUGOSC} znaków.")
+        raise NieprawidloweDaneError(f"Hasło ma mieć co najmniej {MIN_DLUGOSC} znaków.", kod="konto.haslo")
     if haslo != haslo.strip():
-        raise HasloError("Hasło nie może zaczynać się ani kończyć spacją.")
+        raise NieprawidloweDaneError("Hasło nie może zaczynać się ani kończyć spacją.", kod="konto.haslo")
 
 
 def skrot(haslo: str) -> str:

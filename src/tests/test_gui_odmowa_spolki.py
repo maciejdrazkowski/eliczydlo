@@ -20,7 +20,7 @@ Ten plik mierzy TRZY rzeczy, których nie widać w tekście źródłowym:
 
 Punkt 3 zastąpił dawny pomiar „odmowa dochodzi do okna jako jeden
 komunikat". Ten test asertował na
-`EkranWyliczeniaMiesiaca` odmowę `FormaPrawnaBezKpirError`, którą 
+`EkranWyliczeniaMiesiaca` odmowę `KonfiguracjaError`, którą 
 z tego ekranu USUNĘŁA: na bramce nr 5 padał `TimeoutError` w oczekiwaniu
 na sygnał `blad`, bo żaden błąd już nie przychodził. Granica `gui ->
 uslugi` jest nadal zamknięta i nadal mierzona — punktem 1, na adapterze,
@@ -50,6 +50,7 @@ from decimal import Decimal
 
 import pytest
 
+from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.gui import polecenia
@@ -62,7 +63,6 @@ from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
-from eliczydlo.uslugi.kpir import FormaPrawnaBezKpirError
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
 
 #: Rok 2026, bo `screens.podatki._przelicz_zaliczke` sprawdza
@@ -150,7 +150,7 @@ def test_adapter_okna_odmawia_spolce_zamiast_liczyc_zaliczke(spolka):
     cfg, sciezka_bazy = spolka
     conn = db.polacz(sciezka_bazy)
     try:
-        with pytest.raises(FormaPrawnaBezKpirError) as odmowa:
+        with pytest.raises(KonfiguracjaError) as odmowa:
             polecenia.pobierz_dane_zaliczki(
                 cfg, conn, _MIESIAC, kontekst=kontekst_testowy("zaliczka")
             )
@@ -249,13 +249,13 @@ def test_okno_spolki_z_okresem_pokazuje_zaliczke_cit_bez_okna_bledu(
 
 def test_okno_odmowy_nie_pokazuje_sladu_stosu(qapp, zapadka_okien_bledu):
     """Kontrakt `pokaz_blad_domenowy` sprawdzony wprost na odmowie toru KPiR:
-    tytuł = nazwa typu, treść = zdanie dla właściciela, zero
+    tytuł = kod przyczyny, treść = zdanie dla właściciela, zero
     `setDetailedText` ze śladem stosu (to ma tylko
     `pokaz_blad_krytyczny`)."""
-    odmowa = FormaPrawnaBezKpirError("Podmiot o forma_prawna = 'sp_zoo' ...")
+    odmowa = KonfiguracjaError("Podmiot o forma_prawna = 'sp_zoo' ...", kod="konfiguracja.forma_prawna_bez_kpir")
 
     pokaz_blad_domenowy(None, odmowa)
 
     assert len(zapadka_okien_bledu) == 1
-    assert zapadka_okien_bledu[0].tytul == "FormaPrawnaBezKpirError"
+    assert zapadka_okien_bledu[0].tytul == "konfiguracja.forma_prawna_bez_kpir"
     assert zapadka_okien_bledu[0].tekst == "Podmiot o forma_prawna = 'sp_zoo' ..."

@@ -26,6 +26,7 @@ from typing import Any, Callable
 
 from PySide6.QtCore import QThread, Signal
 
+from eliczydlo.bledy import OknoError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki
@@ -36,27 +37,6 @@ from eliczydlo.klienci import sesja
 #: bez mieszania `None` (poprawna wartość wyniku niektórych poleceń) z
 #: poleceniem zamknięcia.
 _ZATRZYMAJ = object()
-
-class PodmiotZleceniaNieustalonyError(RuntimeError):
-    """Zadanie trafiło do kolejki, zanim wątek dostał powłokę okna —
-    więc nie wiadomo, w czyim imieniu ma zostać wykonane (
-    zasada programu: brak danych = odmowa, nie wartość zastępcza).
-
-    Wcześniej stała tu wartość zastępcza `self._cfg.firma_nip`.
-    Dopóki podmiot był jeden, dawała ten sam NIP, który i tak wszedłby z
-    powłoki, więc nikt jej nie widział. Przy przełączniku podmiotu w
-    oknie przestaje: `self._cfg` opisuje podmiot, na którym wątek
-    OTWORZYŁ bazę, więc zadanie zlecone bez poprawnie ustawionej powłoki
-    dostałoby NIP firmy poprzedniej — i wpisałoby cudzą operację do
-    dziennika zdarzeń.
-
-    Wartość zastępcza była przy tym MASKĄ: ukrywała pytanie „kto właściwie
-    zgłasza wątkowi powłokę i kiedy". Odpowiedź brzmiała
-    „`dialogi.PowlokaEkranu`, leniwie, przy pierwszym zleceniu z
-    dowolnego ekranu" — czyli zależała od kolejności budowy ekranów.
-    Odmowa w tym miejscu robi z tego pytanie zadawane głośno, a
-    `OknoGlowne.__init__` odpowiada na nie wprost (`ustaw_powloke` zaraz
-    po zbudowaniu powłoki)."""
 
 
 #: `Callable[[Konfiguracja, sqlite3.Connection, ...], Any]` — polecenie
@@ -299,14 +279,14 @@ class WatekBazy(QThread):
         # przypisywałby cudze operacje pierwszemu podmiotowi z
         # `config.toml`. `None` (zadanie zlecone przed jakimkolwiek
         # `ustaw_powloke`) jest ODMOWĄ, nie wartością zastępczą —
-        # patrz `PodmiotZleceniaNieustalonyError` na górze pliku.
+        # patrz `OknoError` na górze pliku.
         # Odmowa idzie zwykłą
         # drogą sygnału `blad`, więc widać ją tam, gdzie widać każdy
         # inny błąd zlecenia, a nie dopiero w pliku log.
         if zadanie.entity_id is None:
             self.blad.emit(
                 zadanie.id,
-                PodmiotZleceniaNieustalonyError(
+                OknoError(
                     f"Zadanie {zadanie.id!r} zlecono bez podmiotu: wątek "
                     "bazy nie dostał powłoki okna, więc koperta dziennika "
                     "zdarzeń nie miałaby czyim NIP-em być ostemplowana.\n"

@@ -15,8 +15,8 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import BackupError
 from eliczydlo.core import backup, db
-from eliczydlo.core.backup import BackupError
 from eliczydlo.core.config import Konfiguracja
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 

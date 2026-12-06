@@ -10,9 +10,9 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import BazaError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.core.podmiot import BrakPodmiotuError
 from eliczydlo.uslugi import podmiot as uslugi_podmiot
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 
@@ -69,5 +69,5 @@ def test_opis_srodowiska_odmawia_gdy_baza_bez_podmiotu(conn, cfg):
     `zapewnij_podmiot` zwykle likwiduje ten stan przed pokazaniem okna,
     ale `opis_srodowiska` sam też musi go odmówić, a nie zmyślić
     podmiota zerowego."""
-    with pytest.raises(BrakPodmiotuError):
+    with pytest.raises(BazaError):
         uslugi_podmiot.opis_srodowiska(cfg, conn)

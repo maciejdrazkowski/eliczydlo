@@ -1,3 +1,4 @@
+
 """Parsowanie i formatowanie kwot wpisywanych/wyświetlanych przez
 człowieka.
 
@@ -20,19 +21,14 @@ wchodzi do dokumentu finansowego.
 
 from __future__ import annotations
 
+from eliczydlo.bledy import NieprawidloweDaneError
+
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 _GROSZ = Decimal("0.01")
 
 #: Spacje traktowane jako separator tysięcy: zwykła i niełamliwa.
 _SEPARATORY_TYSIECY = (" ", " ")
-
-
-class NieprawidlowaKwotaError(ValueError):
-    """Napis podany przez użytkownika nie jest poprawną kwotą.
-
-    Komunikat jest pisany pod odbiorcę w oknie/terminalu (co jest nie
-    tak z WPISANĄ WARTOŚCIĄ), nie pod programistę wołającego tę funkcję."""
 
 
 def parsuj_kwote(tekst: str) -> Decimal:
@@ -43,11 +39,11 @@ def parsuj_kwote(tekst: str) -> Decimal:
     tysięcy — wycinane przed parsowaniem, więc `"1 234,56"`,
     `"1 234,56"` i `"1234.56"` dają ten sam wynik. Cokolwiek
     innego (litery, więcej niż jeden przecinek/kropka, puste pole)
-    kończy się `NieprawidlowaKwotaError`.
+    kończy się `NieprawidloweDaneError`.
     """
     if not isinstance(tekst, str):
-        raise NieprawidlowaKwotaError(
-            f"Kwota musi być tekstem, otrzymano {type(tekst).__name__}."
+        raise NieprawidloweDaneError(
+            f"Kwota musi być tekstem, otrzymano {type(tekst).__name__}.", kod="kwoty.nieprawidlowa_kwota"
         )
 
     oczyszczony = tekst.strip()
@@ -55,16 +51,16 @@ def parsuj_kwote(tekst: str) -> Decimal:
         oczyszczony = oczyszczony.replace(separator, "")
 
     if not oczyszczony:
-        raise NieprawidlowaKwotaError("Podaj kwotę — pole nie może być puste.")
+        raise NieprawidloweDaneError("Podaj kwotę — pole nie może być puste.", kod="kwoty.nieprawidlowa_kwota")
 
     oczyszczony = oczyszczony.replace(",", ".")
 
     try:
         wartosc = Decimal(oczyszczony)
     except InvalidOperation:
-        raise NieprawidlowaKwotaError(
+        raise NieprawidloweDaneError(
             f"„{tekst}” nie jest poprawną kwotą. Wpisz liczbę, np. "
-            "„1 234,56” albo „1234.56”."
+            "„1 234,56” albo „1234.56”.", kod="kwoty.nieprawidlowa_kwota"
         )
 
     return wartosc
@@ -92,8 +88,8 @@ def parsuj_procent(tekst: str) -> Decimal:
     konwersją jednostki (procent -> ułamek), nie regułą księgową, więc
     mieszka tutaj, po tej samej stronie granicy co `parsuj_kwote`."""
     if not isinstance(tekst, str):
-        raise NieprawidlowaKwotaError(
-            f"Wartość procentowa musi być tekstem, otrzymano {type(tekst).__name__}."
+        raise NieprawidloweDaneError(
+            f"Wartość procentowa musi być tekstem, otrzymano {type(tekst).__name__}.", kod="kwoty.nieprawidlowa_kwota"
         )
 
     oczyszczony = tekst.strip()
@@ -102,10 +98,10 @@ def parsuj_procent(tekst: str) -> Decimal:
 
     try:
         wartosc = parsuj_kwote(oczyszczony)
-    except NieprawidlowaKwotaError:
-        raise NieprawidlowaKwotaError(
+    except NieprawidloweDaneError:
+        raise NieprawidloweDaneError(
             f"„{tekst}” nie jest poprawną wartością procentową. Wpisz liczbę, "
-            "np. „20” albo „20,5”."
+            "np. „20” albo „20,5”.", kod="kwoty.nieprawidlowa_kwota"
         )
     return wartosc / Decimal("100")
 

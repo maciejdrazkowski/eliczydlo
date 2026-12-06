@@ -32,6 +32,7 @@ from eliczydlo.jpk import st as jpk_st
 from eliczydlo.jpk import v7m as jpk_v7m
 from eliczydlo.jpk.bramka import TrybAutoryzacji, WynikWysylkiJPK
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+from eliczydlo.bledy import nazwa_bledu
 from eliczydlo.uslugi.wejscie import operacja
 
 
@@ -217,7 +218,7 @@ def wyslij_v7m_i_zapisz(
             with transakcja(conn):
                 conn.execute(
                     "UPDATE proba_wysylki_jpk SET szczegoly = ? WHERE id = ?",
-                    (f"{type(blad_wysylki).__name__}: {blad_wysylki}", proba_id),
+                    (f"{nazwa_bledu(blad_wysylki)}: {blad_wysylki}", proba_id),
                 )
                 if isinstance(blad_wysylki, jpk_bramka.BramkaJPKError):
                     # Rejestr złożeń dostaje wiersz 'odrzucone' — bramka

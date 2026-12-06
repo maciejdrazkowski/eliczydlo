@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import BazaError
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
@@ -68,7 +69,7 @@ def test_oczekujace_migracje_zrzut_przed_i_wpis_w_dzienniku(tmp_path):
     cfg = _cfg(tmp_path)
 
     # zwykłe otwarcie na serwerze odmawia — to jest powód istnienia polecenia
-    with pytest.raises(sesja.BazaNieprzygotowanaError, match="serwis migruj"):
+    with pytest.raises(BazaError, match="serwis migruj"):
         sesja.otworz_baze(cfg, zrodlo="test", tryb_migracji="wedlug_configu")
 
     conn, zastosowane, zrzut = sesja.migruj_z_zrzutem(cfg, zrodlo="test")
@@ -134,7 +135,7 @@ def test_nowa_baza_wszystkie_migracje_bez_zrzutu(tmp_path):
 def test_przeniesiona_baza_odmowa_bez_zrzutu_i_bez_migracji(tmp_path):
     brakujace = _baza_bez_dwoch_ostatnich(tmp_path)
     cfg = _cfg(tmp_path, tryb={"przeniesiono_na": "https://eliczydlo.kowalski.example"})
-    with pytest.raises(sesja.BazaPrzeniesionaError, match="eliczydlo.kowalski.example"):
+    with pytest.raises(BazaError, match="eliczydlo.kowalski.example"):
         sesja.migruj_z_zrzutem(cfg, zrodlo="test")
     assert not (tmp_path / "dane" / "backup").exists()
     assert not (set(brakujace) & _migracje_w(_baza(tmp_path)))

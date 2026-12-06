@@ -77,6 +77,7 @@ from eliczydlo.dokumenty.model import Dokument
 from eliczydlo.edeklaracje.bramka import rok_kwoty_autoryzujacej
 from eliczydlo.faktury.model import DaneFaktury, PozycjaFaktury, podsumuj_pozycje
 from eliczydlo.faktury.widok import (
+
     SzkicDoWznowienia,
     WierszFaktury,
     faktury_roku,
@@ -99,11 +100,13 @@ from eliczydlo.kpir import widok as kpir_widok
 from eliczydlo.kpir.eksport import eksportuj_kpir
 from eliczydlo.kpir.stan import StanKsiegi, stan_ksiegi
 from eliczydlo.kpir.srodki_trwale import (
+
     PozycjaPlanuOdpisow,
     WierszSrodkaTrwalego,
 )
 from eliczydlo.kpir.srodki_trwale import plan_odpisow as kpir_plan_odpisow
 from eliczydlo.kpir.srodki_trwale import (
+
     wszystkie_srodki_trwale as kpir_wszystkie_srodki_trwale,
 )
 from eliczydlo.kpir import model as kpir_model
@@ -150,6 +153,7 @@ from eliczydlo.uslugi.diagnostyka import StanSystemu
 from eliczydlo.uslugi.dokumenty import PorownanieDuplikatu
 from eliczydlo.uslugi.edeklaracje import WynikWyslania
 from eliczydlo.uslugi.faktury import (
+
     WynikDokonczenia,
     WynikWystawieniaIZaksiegowania,
 )
@@ -159,6 +163,7 @@ from eliczydlo.uslugi.kontrahenci import WierszKontrahenta, WpisWeryfikacji
 from eliczydlo.uslugi.ksiegi_dokumenty import WynikWystawieniaIZadekretowania
 from eliczydlo.uslugi.kpir import WynikOdpisu, WynikZaksiegowaniaZakupu
 from eliczydlo.uslugi.ksiegi_dokumenty import (
+
     WynikDekretacjiFaktury,
     WynikDekretacjiZakupu,
     WynikDokonczeniaDekretacji,
@@ -1596,7 +1601,7 @@ def pobierz_stan_kopii(
 ) -> StanKopii:
     # `uslugi_backup.stan_kopii` (przez `lista_zrzutow` ->
     # `core_backup.katalog_zrzutow_lokalny`) rzuca opisaną
-    # `uslugi.backup.KonfiguracjaBackupuError`, gdy `[backup]` nie istnieje
+    # `BackupError` z kodem `backup.konfiguracja`, gdy `[backup]` nie istnieje
     # w config.toml — adapter jej NIE tłumaczy, tylko przepuszcza:
     # `gui.screens.centrum_backup._blad` rozpoznaje ten typ po `isinstance`
     # i pokazuje stan „brak konfiguracji" zamiast okna błędu. Wcześniejsza
@@ -2393,7 +2398,7 @@ def domknij_miesiac(
     (`uslugi.rozliczenie.domknij_miesiac`). Żadna z nich
     nie ma prawa zawołać drugiej: obie zaczynają się od własnej bramy,
     a `domknij_miesiac` wprost ODMAWIA torowi KPiR
-    (`DomkniecieNieDotyczyError`).
+    (`KonfiguracjaError`).
 
     Do tej poprawki przycisk kroku 7 wołał BEZWARUNKOWO gałąź KPiR-ową.
     Dla spółki `stan_miesiaca` daje `mozna_zamknac=True`, więc przycisk

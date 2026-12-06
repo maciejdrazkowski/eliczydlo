@@ -16,10 +16,11 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QApplication
 
+from eliczydlo.bledy import KonfiguracjaError, OknoError
 from eliczydlo.gui import logowanie, styl
 from eliczydlo.gui.dialogi import pokaz_blad_domenowy, pokaz_blad_krytyczny
 from eliczydlo.gui.ekran_awaryjny import EkranAwaryjny
-from eliczydlo.gui.przelaczanie import PrzelacznikPodmiotu, PrzelaczenieError
+from eliczydlo.gui.przelaczanie import PrzelacznikPodmiotu
 from eliczydlo.gui.watek_zdalny import utworz_watek
 
 _ORGANIZACJA = "kowalski.example"
@@ -99,14 +100,14 @@ def _wystartuj(cfg, sciezka_log, uchwyty: dict[str, object]) -> None:
         """Dwa różne stany pod jednym sygnałem — rozróżnione typem, bo
         różnią się tym, czy właściciel ma jeszcze otwartą księgę.
 
-        `PrzelaczenieError` pada PRZED rozbiórką czegokolwiek (rejestr
+        `OknoError` pada PRZED rozbiórką czegokolwiek (rejestr
         nie zna NIP-u, config nie do wczytania, config opisuje inną
         firmę): stare okno pracuje dalej, więc wystarczy komunikat.
         Każdy inny wyjątek przychodzi z `blad_startu` DRUGIEJ bazy —
         pierwsza jest już wtedy zamknięta, a okna nie ma, więc jedyną
         uczciwą odpowiedzią jest ekran awaryjny, ten sam co przy
         nieudanym starcie programu."""
-        if isinstance(wyjatek, PrzelaczenieError):
+        if isinstance(wyjatek, OknoError):
             okno = uchwyty.get("okno")
             pokaz_blad_domenowy(okno, wyjatek)  # type: ignore[arg-type]
             return
@@ -129,7 +130,7 @@ def _start_z_wskazanego_configu(ekran, sciezka, sciezka_log, uchwyty: dict[str, 
 
     try:
         cfg = core_config.wczytaj(sciezka_config=sciezka)
-    except core_config.KonfiguracjaError as e:
+    except KonfiguracjaError as e:
         logging.getLogger(logowanie.LOGGER_NAZWA).error(
             "Config wskazany na ekranie awaryjnym nie dał się wczytać: %s", e
         )
@@ -170,7 +171,7 @@ def uruchom(argv: list[str] | None = None) -> int:
 
     try:
         cfg = core_config.wczytaj(sciezka_config=sciezka_config)
-    except core_config.KonfiguracjaError as e:
+    except KonfiguracjaError as e:
         _pokaz_ekran_awaryjny(e, sciezka_log, uchwyty)
     else:
         _wystartuj(cfg, sciezka_log, uchwyty)

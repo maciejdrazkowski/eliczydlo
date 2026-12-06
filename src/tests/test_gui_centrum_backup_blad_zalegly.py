@@ -114,7 +114,7 @@ def test_zalegly_blad_po_zmianie_podmiotu_nie_pokazuje_okna(ekran, okno_z_powlok
     woła się z zewnątrz) — zlecenie do kolejki rewizji wysyłamy więc
     wprost, tym samym wywołaniem, którego użyłby `odswiez`.
 
-    `RuntimeError`, nie `KonfiguracjaBackupuError`: `_blad` ma osobną
+    `RuntimeError`, nie `BackupError`: `_blad` ma osobną
     gałąź (stan 9) dla braku `[backup]` w config.toml, która NIE otwiera
     okna nawet dla aktualnej odpowiedzi — ten test mierzy ścieżkę
     zwykłego błędu domenowego, nie tamten stan.

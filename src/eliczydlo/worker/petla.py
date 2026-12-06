@@ -23,6 +23,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
+from eliczydlo.bledy import KolejkaError, KonfiguracjaError, nazwa_bledu
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.klienci import sesja
@@ -33,10 +34,6 @@ if TYPE_CHECKING:
     # Tylko adnotacje: `worker/**` nie importuje `sqlite3` w czasie
     # wykonania (reguła 11), połączenie dostaje z `klienci.sesja`.
     import sqlite3
-
-
-class KonfiguracjaWorkeraError(RuntimeError):
-    """Brak wymaganego klucza `[kolejka]` (reguła 5: bez wartości domyślnej)."""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -56,16 +53,16 @@ def ustawienia(cfg: Konfiguracja) -> UstawieniaWorkera:
         if not isinstance(sekcja, dict) or klucz not in sekcja
     ]
     if brak:
-        raise KonfiguracjaWorkeraError(
+        raise KonfiguracjaError(
             "config.toml nie ma kluczy [kolejka] " + ", ".join(brak) + ". Worker nie "
-            "zgaduje, po jakim czasie zadanie w toku jest porzucone."
+            "zgaduje, po jakim czasie zadanie w toku jest porzucone.", kod="konfiguracja.workera"
         )
     assert isinstance(sekcja, dict)
     limit, odstep = sekcja["limit_porzucenia_s"], sekcja["odstep_s"]
     if not isinstance(limit, int) or isinstance(limit, bool) or limit <= 0:
-        raise KonfiguracjaWorkeraError("[kolejka] limit_porzucenia_s ma być dodatnią liczbą całkowitą.")
+        raise KonfiguracjaError("[kolejka] limit_porzucenia_s ma być dodatnią liczbą całkowitą.", kod="konfiguracja.workera")
     if not isinstance(odstep, (int, float)) or isinstance(odstep, bool) or odstep <= 0:
-        raise KonfiguracjaWorkeraError("[kolejka] odstep_s ma być liczbą dodatnią.")
+        raise KonfiguracjaError("[kolejka] odstep_s ma być liczbą dodatnią.", kod="konfiguracja.workera")
     return UstawieniaWorkera(limit_porzucenia_s=limit, odstep_s=float(odstep))
 
 
@@ -113,7 +110,7 @@ def _kontekst(cfg: Konfiguracja, zadanie: kolejka.Zadanie) -> Kontekst:
 def wykonaj(cfg: Konfiguracja, conn: sqlite3.Connection, zadanie: kolejka.Zadanie) -> dict[str, Any]:
     """Woła adapter rodzaju z argumentami z kolejki; zwraca wynik jako JSON."""
     if zadanie.rodzaj in kolejka.RODZAJE_BEZ_DEKODERA:
-        raise kolejka.BrakDekoderaError(kolejka.RODZAJE_BEZ_DEKODERA[zadanie.rodzaj])
+        raise KolejkaError(kolejka.RODZAJE_BEZ_DEKODERA[zadanie.rodzaj], kod="kolejka.brak_dekodera")
     argumenty = kolejka.argumenty(zadanie.rodzaj, zadanie.parametry)
     funkcja = rodzaje.adapter(zadanie.rodzaj)
     wynik = funkcja(cfg, conn, kontekst=_kontekst(cfg, zadanie), **argumenty)
@@ -130,7 +127,7 @@ def obsluz_jedno(cfg: Konfiguracja, conn: sqlite3.Connection) -> kolejka.Zadanie
         wynik = wykonaj(cfg, conn, zadanie)
     except Exception as blad:  # noqa: BLE001 — każdy błąd kończy JEDNO zadanie
         return kolejka.zakoncz(
-            conn, zadanie.id, blad=f"{type(blad).__name__}: {blad}", kontekst=_kontekst(cfg, zadanie)
+            conn, zadanie.id, blad=f"{nazwa_bledu(blad)}: {blad}", kontekst=_kontekst(cfg, zadanie)
         )
     return kolejka.zakoncz(conn, zadanie.id, wynik=wynik, kontekst=_kontekst(cfg, zadanie))
 

@@ -8,8 +8,21 @@ import sys
 from datetime import date
 from typing import TYPE_CHECKING, Callable
 
+from eliczydlo.bledy import (
+
+    BackupError,
+    BazaError,
+    InicjacjaError,
+    KonfiguracjaError,
+    KontoError,
+    PrzeniesienieError,
+    RejestrError,
+    SekretyError,
+    UstawieniaError,
+)
 from eliczydlo import __version__
 from eliczydlo.zlozenia.model import (
+
     KANALY as ZLOZENIA_KANALY,
     STATUSY as ZLOZENIA_STATUSY,
     ZRODLA as ZLOZENIA_ZRODLA,
@@ -76,8 +89,9 @@ def _brama_rodzaju_ksiegi(
     polecenia zostawiłaby po sobie zmigrowaną bazę spółki z tabelami
     KPiR. Tu nie powstaje ani plik, ani wiersz.
 
-    `KonfiguracjaError` (także `FormaPrawnaBezKpirError` i
-    `FormaPrawnaBezKsiagError`, które z niej dziedziczą) zamieniany jest
+    Odmowa konfiguracji (`KonfiguracjaError`, też z kodami
+    `konfiguracja.forma_prawna_bez_kpir` i `konfiguracja.forma_prawna_bez_ksiag`,
+    które kiedyś były osobnymi klasami) zamieniana jest
     na zdanie i kod 1 — bez traceback, bo to jest odpowiedź dla
     właściciela, a nie awaria programu. Ten sam kształt ma odmowa
     podmiotu bez pola `forma_prawna` w `config.toml`: `cfg.rodzaj_ksiegi`
@@ -86,7 +100,7 @@ def _brama_rodzaju_ksiegi(
 
     try:
         wymagaj(core_config.wczytaj(sciezka_config=args.config))
-    except core_config.KonfiguracjaError as e:
+    except KonfiguracjaError as e:
         print(f"BŁĄD: {e}")
         return 1
     return None
@@ -557,7 +571,7 @@ def _polecenie_kpir_zaksieguj_zakup_zagraniczny(args: argparse.Namespace) -> int
         )
     except (
         ValueError,
-        uslugi_kpir.FormaPrawnaBezKpirError,
+        KonfiguracjaError,
         kpir_model.RemanentWymaganyError,
         kpir_model.MiesiacZamknietyError,
     ) as e:
@@ -2098,7 +2112,7 @@ def _wystaw_fakture_w_ksiegach(
         termin = ksiegi_dokumenty.wymagaj_terminu_platnosci(
             date.fromisoformat(args.termin) if args.termin else None
         )
-    except core_config.KonfiguracjaError as e:
+    except KonfiguracjaError as e:
         conn.close()
         print(f"BŁĄD: {e}")
         return 1
@@ -2265,7 +2279,7 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
     # `core.config` mówi wprost, co dopisać do config.toml.
     try:
         tor_ksiag = cfg.rodzaj_ksiegi != uslugi_kpir.RODZAJ_KSIEGI_PODATKOWEJ
-    except core_config.KonfiguracjaError as e:
+    except KonfiguracjaError as e:
         conn.close()
         print(f"BŁĄD: {e}")
         return 1
@@ -2474,7 +2488,7 @@ def _polecenie_jpk_v7m(args: argparse.Namespace) -> int:
         wynik = uslugi_jpk.generuj_v7m(
             cfg, conn, args.okres, kontekst=_kontekst(cfg, "jpk v7m generuj")
         )
-    except core_config.KonfiguracjaError as e:
+    except KonfiguracjaError as e:
         print(f"BŁĄD KONFIGURACJI: {e}")
         conn.close()
         return 1
@@ -2530,7 +2544,7 @@ def _polecenie_jpk_wyslij(args: argparse.Namespace) -> int:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
-    except core_config.KonfiguracjaError as e:
+    except KonfiguracjaError as e:
         print(f"BŁĄD KONFIGURACJI: {e}")
         conn.close()
         return 1
@@ -2583,7 +2597,7 @@ def _polecenie_sekrety_zaszyfruj_haslo_p12(args: argparse.Namespace) -> int:
     # `systemd-creds`.
     try:
         sekrety.wymagaj_zrodla_dpapi(cfg, args.srodowisko)
-    except (core_config.KonfiguracjaError, sekrety.SekretyError) as e:
+    except (KonfiguracjaError, SekretyError) as e:
         print(f"BŁĄD: {e}")
         return 1
     haslo = getpass.getpass(f"Hasło do ksef-{args.srodowisko}.p12: ")
@@ -3022,7 +3036,7 @@ def _polecenie_faktury_niezaksiegowane(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         w_ksiegach = uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
-    except core_config.KonfiguracjaError as e:
+    except KonfiguracjaError as e:
         return _odmowa_po_otwarciu_bazy(conn, e)
     braki = (
         uslugi_ksiegi_dokumenty.niezaksiegowane_w_ksiegach(conn)
@@ -3080,7 +3094,7 @@ def _polecenie_faktury_dokoncz_ksiegowanie(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         w_ksiegach = uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
-    except core_config.KonfiguracjaError as e:
+    except KonfiguracjaError as e:
         return _odmowa_po_otwarciu_bazy(conn, e)
     from eliczydlo.rejestr_vat import model as rv_model
 
@@ -3438,7 +3452,7 @@ def _polecenie_harmonogram_pokaz(args: argparse.Namespace) -> int:
     # `systemd`. Brak klucza to odmowa, nie domyślny Windows.
     try:
         system = harmonogram.system_harmonogramu(cfg)
-    except core_config.KonfiguracjaError as e:
+    except KonfiguracjaError as e:
         print(f"BŁĄD: {e}")
         return 1
     if system == harmonogram.SYSTEM_SYSTEMD:
@@ -3513,7 +3527,7 @@ def _polecenie_harmonogram_sprawdz(args: argparse.Namespace) -> int:
             nazwa_zadania_backupu_podmiotu=harmonogram.nazwa_zadania_backupu(cfg),
             zapytaj_szczegoly=lambda nazwa: harmonogram.zapytaj_szczegoly_zadania(cfg, nazwa),
         )
-    except core_config.KonfiguracjaError as e:
+    except KonfiguracjaError as e:
         print(f"BŁĄD: {e}")
         return 1
     finally:
@@ -3582,7 +3596,7 @@ def _polecenie_backup_zrzut(args: argparse.Namespace) -> int:
         # więc ma dotrzeć jako komunikat, a nie jako traceback.
         try:
             zrzut = uslugi_backup.zrob_kopie(cfg, conn, kontekst=kontekst)
-        except backup.BackupError as e:
+        except BackupError as e:
             print(f"BŁĄD: {e}")
             # Także tutaj: `zrob_kopie` woła retencję na końcu, więc błąd
             # SPRZĄTANIA zostawia za sobą pliki, które już zniknęły
@@ -3607,7 +3621,7 @@ def _polecenie_backup_zrzut(args: argparse.Namespace) -> int:
 
         try:
             wyslane = uslugi_backup.wyslij(cfg, conn, sciezka, kontekst=kontekst)
-        except backup.BackupError as e:
+        except BackupError as e:
             print(f"BŁĄD wysyłki backupu: {e}")
             return 1
     finally:
@@ -3667,7 +3681,7 @@ def _polecenie_backup_sprawdz(args: argparse.Namespace) -> int:
             wynik = uslugi_backup.testuj_odtworzenie(
                 cfg, conn, katalog, kontekst=_kontekst(cfg, "backup sprawdz"), zrzut=zrzut
             )
-        except backup.BackupError as e:
+        except BackupError as e:
             print(f"BŁĄD: {e}")
             return 1
     finally:
@@ -4067,7 +4081,7 @@ def _polecenie_jpk_pkpir(args: argparse.Namespace) -> int:
             args.rok,
             kontekst=_kontekst(cfg, f"jpk pkpir generuj za rok {args.rok}"),
         )
-    except core_config.KonfiguracjaError as e:
+    except KonfiguracjaError as e:
         print(f"BŁĄD KONFIGURACJI: {e}")
         conn.close()
         return 1
@@ -4294,7 +4308,7 @@ def _polecenie_rozliczenie_status(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         ksiegi_handlowe = uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
-    except core_config.KonfiguracjaError as e:
+    except KonfiguracjaError as e:
         return _odmowa_po_otwarciu_bazy(conn, e)
     stan = uslugi_rozliczenie.stan_miesiaca(cfg, conn, args.okres)
     blokujace_zamkniecie = [p for p in stan.problemy if p.blokuje_zamkniecie]
@@ -4390,7 +4404,7 @@ def _polecenie_rozliczenie_domknij(args: argparse.Namespace) -> int:
             uzasadnienie=args.uzasadnienie,
         )
     except (
-        uslugi_rozliczenie.DomkniecieNieDotyczyError,
+        KonfiguracjaError,
         uslugi_rozliczenie.MiesiacNiegotowyError,
     ) as e:
         print(f"BŁĄD: {e}")
@@ -5057,7 +5071,7 @@ def _polecenie_jpk_st(args: argparse.Namespace) -> int:
             args.rok,
             kontekst=_kontekst(cfg, f"jpk st generuj za rok {args.rok}"),
         )
-    except core_config.KonfiguracjaError as e:
+    except KonfiguracjaError as e:
         print(f"BŁĄD KONFIGURACJI: {e}")
         conn.close()
         return 1
@@ -5098,7 +5112,7 @@ def _polecenie_srodek_odpis(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         w_ksiegach = uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
-    except core_config.KonfiguracjaError as e:
+    except KonfiguracjaError as e:
         return _odmowa_po_otwarciu_bazy(conn, e)
     if w_ksiegach:
         return _odpis_w_ksiegach(cfg, conn, args)
@@ -5323,7 +5337,7 @@ def _polecenie_podmiot_zaloz(args: argparse.Namespace) -> int:
             sekrety_katalog=args.sekrety,
             forma_prawna=args.forma,
         )
-    except (inicjacja.InicjacjaError, rejestr_podmiotow.RejestrError) as e:
+    except (InicjacjaError, RejestrError) as e:
         print(f"BŁĄD: {e}")
         return 1
 
@@ -5367,7 +5381,7 @@ def _polecenie_podmiot_lista(args: argparse.Namespace) -> int:
     plik = rejestr_podmiotow.sciezka_rejestru()
     try:
         wpisy = rejestr_podmiotow.wczytaj()
-    except rejestr_podmiotow.RejestrError as e:
+    except RejestrError as e:
         print(f"BŁĄD: {e}")
         return 1
 
@@ -5407,7 +5421,7 @@ def _polecenie_podmiot_zarejestruj(args: argparse.Namespace) -> int:
     nazwa: str = cfg.dane_surowe["firma"]["nazwa"]
     try:
         rejestr_podmiotow.dopisz(cfg.firma_nip, nazwa, cfg.plik_config)
-    except rejestr_podmiotow.RejestrError as e:
+    except RejestrError as e:
         print(f"BŁĄD: {e}")
         return 1
 
@@ -5770,7 +5784,7 @@ def _polecenie_ustawienia_firma(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, f"ustawienia firma od {args.od}"),
             obowiazuje_od_tekst=args.od,
         )
-    except uslugi_ustawienia.UstawieniaError as e:
+    except UstawieniaError as e:
         print(f"BŁĄD: {e}")
         return 1
     finally:
@@ -5941,7 +5955,7 @@ def _polecenie_backup_pliki(args: argparse.Namespace) -> int:
         wyslane = uslugi_backup.wyslij_pliki(
             cfg, conn, kontekst=_kontekst(cfg, "backup pliki")
         )
-    except backup.BackupError as e:
+    except BackupError as e:
         print(f"BŁĄD: {e}")
         return 1
     finally:
@@ -5970,7 +5984,7 @@ def _polecenie_serwis_przepisz_sciezki(args: argparse.Namespace) -> int:
             ),
             proba=not args.wykonaj,
         )
-    except przeniesienie.PrzeniesienieError as e:
+    except PrzeniesienieError as e:
         print(f"BŁĄD: {e}")
         return 1
     finally:
@@ -6052,12 +6066,12 @@ def _polecenie_web_konto_zaloz(args: argparse.Namespace) -> int:
     import getpass
 
     from eliczydlo.web.auth import konto
-    from eliczydlo.web.ustawienia import KonfiguracjaWebError, teraz_utc
+    from eliczydlo.web.ustawienia import teraz_utc
 
     try:
         konto.sprawdz_login(args.login)
         ust, conn = _konta_web(args)
-    except (konto.KontoError, KonfiguracjaWebError) as e:
+    except (KontoError, KonfiguracjaError) as e:
         print(f"BŁĄD: {e}")
         return 1
     try:
@@ -6066,7 +6080,7 @@ def _polecenie_web_konto_zaloz(args: argparse.Namespace) -> int:
             print("BŁĄD: hasła się różnią — konta nie założono.")
             return 1
         link = konto.zaloz(conn, args.login, haslo, teraz=teraz_utc())
-    except konto.KontoError as e:
+    except KontoError as e:
         print(f"BŁĄD: {e}")
         return 1
     finally:
@@ -6085,16 +6099,16 @@ def _polecenie_web_konto_odblokuj(args: argparse.Namespace) -> int:
     złych drugich składnikach) przed upływem 15 min; wpis w dzienniku
     logowań."""
     from eliczydlo.web.auth import konto
-    from eliczydlo.web.ustawienia import KonfiguracjaWebError, teraz_utc
+    from eliczydlo.web.ustawienia import teraz_utc
 
     try:
         _ust, conn = _konta_web(args)
-    except KonfiguracjaWebError as e:
+    except KonfiguracjaError as e:
         print(f"BŁĄD: {e}")
         return 1
     try:
         bylo_do = konto.odblokuj(conn, args.login, teraz=teraz_utc())
-    except konto.KontoError as e:
+    except KontoError as e:
         print(f"BŁĄD: {e}")
         return 1
     finally:
@@ -6111,16 +6125,16 @@ def _polecenie_web_konto_resetuj_2fa(args: argparse.Namespace) -> int:
     usuwa wszystkie drugie składniki, kody, sesje konta i wydaje nowy
     jednorazowy link rejestracji (15 min). Bez ścieżki przez e-mail."""
     from eliczydlo.web.auth import konto
-    from eliczydlo.web.ustawienia import KonfiguracjaWebError, teraz_utc
+    from eliczydlo.web.ustawienia import teraz_utc
 
     try:
         ust, conn = _konta_web(args)
-    except KonfiguracjaWebError as e:
+    except KonfiguracjaError as e:
         print(f"BŁĄD: {e}")
         return 1
     try:
         wynik = konto.resetuj_2fa(conn, args.login, teraz=teraz_utc())
-    except konto.KontoError as e:
+    except KontoError as e:
         print(f"BŁĄD: {e}")
         return 1
     finally:
@@ -6146,11 +6160,11 @@ def _polecenie_web_konto_zmien_haslo(args: argparse.Namespace) -> int:
 
     from eliczydlo.konta import magazyn
     from eliczydlo.web.auth import konto
-    from eliczydlo.web.ustawienia import KonfiguracjaWebError, teraz_utc
+    from eliczydlo.web.ustawienia import teraz_utc
 
     try:
         _ust, conn = _konta_web(args)
-    except KonfiguracjaWebError as e:
+    except KonfiguracjaError as e:
         print(f"BŁĄD: {e}")
         return 1
     try:
@@ -6163,7 +6177,7 @@ def _polecenie_web_konto_zmien_haslo(args: argparse.Namespace) -> int:
             print("BŁĄD: hasła się różnią — hasła nie zmieniono.")
             return 1
         usuniete = konto.zmien_haslo(conn, args.login, haslo, teraz=teraz_utc())
-    except konto.KontoError as e:
+    except KontoError as e:
         print(f"BŁĄD: {e}")
         return 1
     finally:
@@ -6407,21 +6421,14 @@ def main(argv: list[str] | None = None) -> int:
     która WYPRZEDZIŁA tę instalację programu — zamieniana na komunikat i
     kod wyjścia.
 
-    `NiezgodnyPodmiotError`, `BazaZnikNietaError` i
-    `BazaNowszaNizProgramError` lecą z `_otworz_baze`,
+    `BazaError`, `BazaError` i
+    `BazaError` lecą z `_otworz_baze`,
     czyli z każdego polecenia dotykającego bazy — łapanie ich osobno w
     każdym z nich byłoby dwudziestoma kopiami tych samych trzech linii."""
-    from eliczydlo.core.db import BazaNowszaNizProgramError, BazaZnikNietaError
-    from eliczydlo.core.podmiot import NiezgodnyPodmiotError
-    from eliczydlo.klienci.sesja import (
-        BazaNieprzygotowanaError,
-        BazaPrzeniesionaError,
-        KonfiguracjaSesjiError,
-    )
 
     try:
         return _uruchom(argv)
-    except (NiezgodnyPodmiotError, BazaZnikNietaError, BazaNowszaNizProgramError, BazaPrzeniesionaError, BazaNieprzygotowanaError, KonfiguracjaSesjiError) as e:
+    except (BazaError, KonfiguracjaError) as e:
         print(f"BŁĄD: {e}")
         return 1
 
@@ -8802,7 +8809,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
         try:
             cfg_proxy = core_config_proxy.wczytaj(sciezka_config=args.config)
-        except (core_config_proxy.KonfiguracjaError, OSError, ValueError):
+        except (KonfiguracjaError, OSError, ValueError):
             cfg_proxy = None
         if cfg_proxy is not None:
             sesja_proxy.ustaw_proxy_jesli_jest_poswiadczenie(cfg_proxy)

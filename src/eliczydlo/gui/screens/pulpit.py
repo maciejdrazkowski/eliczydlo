@@ -118,6 +118,7 @@ from eliczydlo.gui.powloka import (
     separator,
 )
 from eliczydlo.gui.stan_kopii import StanKopii, opis_zrodla
+from eliczydlo.bledy import nazwa_bledu
 from eliczydlo.uslugi.pulpit import DanePulpitu
 
 #: Wartość `DanePulpitu.rodzaj_ksiegi` dla podmiotów prowadzących pełne
@@ -817,7 +818,7 @@ class EkranPulpit(QWidget):
             "Remanent początkowy: NIE WIADOMO — nie udało się wczytać danych."
         )
         komunikat = (
-            f"NIE WIADOMO — nie udało się wczytać ({type(wyjatek).__name__}). "
+            f"NIE WIADOMO — nie udało się wczytać ({nazwa_bledu(wyjatek)}). "
             "Treść błędu: patrz okno komunikatu. Odśwież ekran, aby spróbować ponownie."
         )
         for lista in (
@@ -836,6 +837,6 @@ class EkranPulpit(QWidget):
 
         self._blad_stopki = True
         self._etykieta_zrodla.setText(
-            f"Nie udało się wczytać danych ({type(wyjatek).__name__})."
+            f"Nie udało się wczytać danych ({nazwa_bledu(wyjatek)})."
         )
         self.pigulka_stopki.ustaw(STAN_NIEZNANY, "Dane niewczytane")

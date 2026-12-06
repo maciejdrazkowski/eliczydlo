@@ -18,7 +18,8 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from eliczydlo.core.config import Konfiguracja, KonfiguracjaError
+from eliczydlo.bledy import KonfiguracjaError
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.edeklaracje.bramka import rok_kwoty_autoryzujacej
 from eliczydlo.uslugi import edeklaracje as uslugi_edeklaracje

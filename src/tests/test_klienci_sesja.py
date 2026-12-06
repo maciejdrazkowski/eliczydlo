@@ -13,8 +13,9 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import BazaError, KonfiguracjaError
 from eliczydlo.core import db
-from eliczydlo.core.config import Konfiguracja, KonfiguracjaError
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.klienci import sesja
 from tests.conftest import NIP_TESTOWY
 
@@ -48,7 +49,7 @@ def _migracje_w_bazie(sciezka: Path) -> set[str]:
 
 def test_brak_klucza_migracji_to_odmowa_bez_pliku_bazy(tmp_path):
     cfg = _cfg(tmp_path)
-    with pytest.raises(sesja.KonfiguracjaSesjiError, match="migracja_przy_starcie"):
+    with pytest.raises(KonfiguracjaError, match="migracja_przy_starcie"):
         sesja.otworz_baze(cfg, zrodlo="test", tryb_migracji="wedlug_configu")
     assert not _baza(tmp_path).exists()
     assert not _baza(tmp_path).parent.exists()
@@ -56,13 +57,13 @@ def test_brak_klucza_migracji_to_odmowa_bez_pliku_bazy(tmp_path):
 
 def test_klucz_migracji_nie_bool_to_odmowa(tmp_path):
     cfg = _cfg(tmp_path, baza={"migracja_przy_starcie": "true"})
-    with pytest.raises(sesja.KonfiguracjaSesjiError, match="true"):
+    with pytest.raises(KonfiguracjaError, match="true"):
         sesja.otworz_baze(cfg, zrodlo="test", tryb_migracji="wedlug_configu")
     assert not _baza(tmp_path).exists()
 
 
 def test_odmowa_konfiguracji_jest_konfiguracja_error(tmp_path):
-    """`KonfiguracjaSesjiError` dziedziczy po `KonfiguracjaError`, więc
+    """`KonfiguracjaError` dziedziczy po `KonfiguracjaError`, więc
     kod łapiący odmowy configu łapie i tę."""
     with pytest.raises(KonfiguracjaError):
         sesja.migracja_przy_starcie(_cfg(tmp_path))
@@ -84,7 +85,7 @@ def test_true_zaklada_i_migruje_baze(tmp_path):
 
 def test_false_bez_pliku_bazy_odmawia_i_nie_tworzy_katalogu(tmp_path):
     cfg = _cfg(tmp_path, baza={"migracja_przy_starcie": False})
-    with pytest.raises(sesja.BazaNieprzygotowanaError, match="Pliku bazy nie ma"):
+    with pytest.raises(BazaError, match="Pliku bazy nie ma"):
         sesja.otworz_baze(cfg, zrodlo="web", tryb_migracji="wedlug_configu")
     assert not _baza(tmp_path).parent.exists()
 
@@ -99,7 +100,7 @@ def test_false_z_oczekujacymi_migracjami_odmawia_i_nie_migruje(tmp_path):
     conn.close()
 
     cfg = _cfg(tmp_path, baza={"migracja_przy_starcie": False})
-    with pytest.raises(sesja.BazaNieprzygotowanaError, match=wszystkie[-1]):
+    with pytest.raises(BazaError, match=wszystkie[-1]):
         sesja.otworz_baze(cfg, zrodlo="worker", tryb_migracji="wedlug_configu")
     assert wszystkie[-1] not in _migracje_w_bazie(sciezka)
 
@@ -190,7 +191,7 @@ def test_przeniesiono_na_odmawia_przed_dotknieciem_pliku(tmp_path, monkeypatch):
         baza={"migracja_przy_starcie": True},
         tryb={"przeniesiono_na": "https://eliczydlo.kowalski.example"},
     )
-    with pytest.raises(sesja.BazaPrzeniesionaError, match="eliczydlo.kowalski.example"):
+    with pytest.raises(BazaError, match="eliczydlo.kowalski.example"):
         sesja.otworz_baze(cfg, zrodlo="gui", tryb_migracji="wedlug_configu")
     assert wolane == []
     assert not _baza(tmp_path).parent.exists()
@@ -200,7 +201,7 @@ def test_przeniesiono_na_pusty_to_odmowa_konfiguracji(tmp_path):
     cfg = _cfg(
         tmp_path, baza={"migracja_przy_starcie": True}, tryb={"przeniesiono_na": " "}
     )
-    with pytest.raises(sesja.KonfiguracjaSesjiError, match="przeniesiono_na"):
+    with pytest.raises(KonfiguracjaError, match="przeniesiono_na"):
         sesja.otworz_baze(cfg, zrodlo="cli", tryb_migracji="wedlug_configu")
     assert not _baza(tmp_path).exists()
 
@@ -284,6 +285,6 @@ def test_proxy_bez_poswiadczenia_odmawia(tmp_path, monkeypatch, przypadek):
         monkeypatch.setenv("CREDENTIALS_DIRECTORY", str(tmp_path))
         if przypadek == "puste":
             (tmp_path / "proxy_haslo").write_bytes(b"\n")
-    with pytest.raises(sesja.KonfiguracjaSesjiError):
+    with pytest.raises(KonfiguracjaError):
         sesja.ustaw_proxy_z_poswiadczen()
     assert "HTTPS_PROXY" not in os.environ

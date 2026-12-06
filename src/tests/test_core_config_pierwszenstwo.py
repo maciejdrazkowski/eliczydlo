@@ -17,6 +17,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.core import config
 from tests.conftest import REPO_ROOT
 
@@ -82,7 +83,7 @@ def test_brak_wszystkich_jawnych_zrodel_spada_do_szukania_w_gore(monkeypatch):
 
 
 def test_sciezka_config_nieistniejaca_rzuca_czytelny_blad(tmp_path):
-    with pytest.raises(config.KonfiguracjaError, match="--config"):
+    with pytest.raises(KonfiguracjaError, match="--config"):
         config.wczytaj(sciezka_config=tmp_path / "nie-ma-takiego-pliku.toml")
 
 
@@ -90,5 +91,5 @@ def test_env_var_nieistniejaca_sciezka_rzuca_czytelny_blad(tmp_path, monkeypatch
     monkeypatch.setenv(
         config.ZMIENNA_SRODOWISKOWA_CONFIG, str(tmp_path / "nie-ma-takiego-pliku.toml")
     )
-    with pytest.raises(config.KonfiguracjaError, match=config.ZMIENNA_SRODOWISKOWA_CONFIG):
+    with pytest.raises(KonfiguracjaError, match=config.ZMIENNA_SRODOWISKOWA_CONFIG):
         config.wczytaj()

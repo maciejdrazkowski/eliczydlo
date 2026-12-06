@@ -1,3 +1,4 @@
+
 """Jednostka pracy: jedna transakcja na jedną operację biznesową.
 
 Do każdy moduł domenowy commitował sam — 31 wywołań
@@ -54,6 +55,8 @@ poza blokiem, druga transakcja zapisuje wynik.
 
 from __future__ import annotations
 
+from eliczydlo.bledy import BazaError
+
 import sqlite3
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -83,25 +86,6 @@ class _StanPolaczenia:
 _STAN: dict[sqlite3.Connection, _StanPolaczenia] = {}
 
 
-class SavepointZniszczonyError(RuntimeError):
-    """Wycofanie bloku zagnieżdżonego jest niemożliwe, bo savepoint zniknął.
-
-    W praktyce ma to jedną przyczynę: `conn.commit` wywołany wewnątrz
-    bloku. Wyjątek istnieje po to, żeby ta sytuacja była głośna — cicho
-    przetrwałe zapisy w księdze podatkowej są gorsze od błędu.
-    """
-
-
-class BrakAktywnejTransakcjiError(RuntimeError):
-    """Operacja wymaga aktywnego bloku `transakcja`, a nie ma żadnego.
-
-    Podnoszone przez `wymagaj_aktywnej` w miejscach, gdzie zapis bez
-    otaczającej transakcji byłby cichą utratą atomowości — na przykład
-    w rezerwacji numeru faktury, która musi być niepodzielna wobec
-    równoległego pisarza.
-    """
-
-
 def glebokosc(conn: sqlite3.Connection) -> int:
     """Ile bloków `transakcja` jest aktualnie otwartych na tym połączeniu."""
     stan = _STAN.get(conn)
@@ -115,12 +99,12 @@ def aktywna(conn: sqlite3.Connection) -> bool:
 def wymagaj_aktywnej(conn: sqlite3.Connection, operacja: str) -> None:
     """Straż dla operacji, które wolno wykonywać wyłącznie w transakcji."""
     if not aktywna(conn):
-        raise BrakAktywnejTransakcjiError(
+        raise BazaError(
             f"{operacja} wymaga otwartego bloku `core.transakcja.transakcja(conn)`.\n"
             "Bez niego zapis nie jest atomowy wobec równoległego pisarza, a "
             "przerwanie w połowie zostawia bazę w stanie pośrednim.\n"
             "CO ZROBIĆ: owiń wywołanie w `with transakcja(conn):` — albo w "
-            "warstwie `uslugi/`, jeśli operacja jest częścią większej kompozycji."
+            "warstwie `uslugi/`, jeśli operacja jest częścią większej kompozycji.", kod="baza.brak_aktywnej_transakcji"
         )
 
 
@@ -229,7 +213,7 @@ def transakcja(conn: sqlite3.Connection) -> Generator[sqlite3.Connection]:
             conn.execute(f"ROLLBACK TO {nazwa_savepointu}")
             conn.execute(f"RELEASE {nazwa_savepointu}")
         except sqlite3.OperationalError as blad_wycofania:
-            raise SavepointZniszczonyError(
+            raise BazaError(
                 f"Nie da się wycofać bloku transakcji ({nazwa_savepointu}) — "
                 "savepoint zniknął. Prawie na pewno oznacza to, że kod "
                 "wewnątrz bloku wywołał `conn.commit()`, który kasuje "
@@ -237,7 +221,7 @@ def transakcja(conn: sqlite3.Connection) -> Generator[sqlite3.Connection]:
                 "SKUTEK: część zapisów z tego bloku została już trwale "
                 "zatwierdzona i NIE zostanie cofnięta.\n"
                 "CO ZROBIĆ: usuń `conn.commit()` z warstwy domenowej — "
-                "commituje wyłącznie `core.transakcja`."
+                "commituje wyłącznie `core.transakcja`.", kod="baza.savepoint_zniszczony"
             ) from blad_wycofania
 
     try:

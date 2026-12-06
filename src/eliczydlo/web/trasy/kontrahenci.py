@@ -21,6 +21,7 @@ from typing import Any
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import Response
 
+from eliczydlo.bledy import KolejkaError
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import kolejka
 from eliczydlo.web import operacje
@@ -165,8 +166,8 @@ def historia(request: Request, nip: str = "", rachunek: str = "") -> Response:
     )
 
 
-def _blad_zlecenia(request: Request, blad: kolejka.KolejkaError) -> Response:
-    status = 409 if isinstance(blad, kolejka.KonfliktTokenuError) else 400
+def _blad_zlecenia(request: Request, blad: KolejkaError) -> Response:
+    status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
     return fragment_zadania(request, None, blad=str(blad), status=status)
 
 
@@ -185,7 +186,7 @@ def sprawdz_nip(request: Request, token_operacji: str = Form(""), nip: str = For
                 {"nip": nip, "na_dzien": kon.teraz.date().isoformat()},
                 kontekst=kon.kontekst(f"strona: sprawdzenie kontrahenta {nip} na białej liście"),
             )
-        except kolejka.KolejkaError as blad:
+        except KolejkaError as blad:
             return _blad_zlecenia(request, blad)
     return fragment_zadania(request, zadanie)
 
@@ -230,6 +231,6 @@ def sprawdz_rachunek(
                     f"strona: sprawdzenie rachunku dostawcy przed zapłatą faktury {faktura.numer_faktury}"
                 ),
             )
-        except kolejka.KolejkaError as blad:
+        except KolejkaError as blad:
             return _blad_zlecenia(request, blad)
     return fragment_zadania(request, zadanie)

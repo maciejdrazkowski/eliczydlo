@@ -14,10 +14,10 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import BazaError
 from eliczydlo.core import db, podmiot as core_podmiot
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst, biezacy, ustaw
-from eliczydlo.core.podmiot import BrakPodmiotuError, NiezgodnyPodmiotError
 from eliczydlo.uslugi.podmiot import zapewnij_podmiot
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -88,7 +88,7 @@ def test_bez_wiersza_podmiotu_znacznik_zostaje_pusty(conn: sqlite3.Connection):
         "INSERT INTO dziennik_zdarzen (operacja, encja) VALUES ('proba', 'test')"
     )
     assert conn.execute("SELECT entity_id FROM dziennik_zdarzen").fetchone()[0] == ""
-    with pytest.raises(BrakPodmiotuError):
+    with pytest.raises(BazaError):
         core_podmiot.wymagaj_zgodny(conn, _NIP)
 
 
@@ -109,7 +109,7 @@ def test_cudza_baza_konczy_sie_odmowa_przy_otwarciu(tmp_path, conn):
     zapewnij_podmiot(_cfg(tmp_path), conn)
 
     obcy = _cfg(tmp_path, nip="1111111111", nazwa="Inna Firma sp. z o.o.")
-    with pytest.raises(NiezgodnyPodmiotError) as e:
+    with pytest.raises(BazaError) as e:
         zapewnij_podmiot(obcy, conn)
 
     tresc = str(e.value)
@@ -132,7 +132,7 @@ def test_wejscie_w_operacje_odmawia_na_cudzej_bazie(tmp_path, conn):
     zapewnij_podmiot(_cfg(tmp_path), conn)
     obcy = Kontekst.nowy(entity_id="1111111111", source="test")
 
-    with pytest.raises(NiezgodnyPodmiotError) as e:
+    with pytest.raises(BazaError) as e:
         with operacja(conn, obcy):
             pass
 
@@ -185,7 +185,7 @@ def test_prawdziwa_usluga_odmawia_pracy_na_cudzej_bazie(tmp_path, conn):
     zapewnij_podmiot(_cfg(tmp_path), conn)
     obcy = Kontekst.nowy(entity_id="1111111111", source="test", reason="obca firma")
 
-    with pytest.raises(NiezgodnyPodmiotError):
+    with pytest.raises(BazaError):
         uslugi_kpir.zapisz_remanent_i_eksportuj(
             _cfg(tmp_path),
             conn,

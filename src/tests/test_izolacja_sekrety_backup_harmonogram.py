@@ -35,6 +35,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import BazaError
 from eliczydlo.core import backup, config, db, podmiot as core_podmiot, sekrety
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -663,7 +664,7 @@ def test_rejestr_zna_oba_podmioty_a_kazda_baza_zna_tylko_siebie(
     cfg_b = config.wczytaj(sciezka_config=b.plik_config)
     conn = db.polacz(a.sciezka_bazy)
     try:
-        with pytest.raises(core_podmiot.NiezgodnyPodmiotError):
+        with pytest.raises(BazaError):
             uslugi_podmiot.zapewnij_podmiot(cfg_b, conn)
     finally:
         conn.close()

@@ -1,3 +1,4 @@
+
 """`python -m eliczydlo.worker` — proces kolejki (unit `eliczydlo-worker.service`).
 
 Config wskazuje `ELICZYDLO_CONFIG` albo `--config`. Kończy się czysto na
@@ -6,6 +7,8 @@ już nie startuje.
 """
 
 from __future__ import annotations
+
+from eliczydlo.bledy import BazaError, KonfiguracjaError
 
 import argparse
 import signal
@@ -33,12 +36,7 @@ def main(argv: list[str] | None = None) -> int:
         proxy = petla.przygotuj_proces()
         print(f"eliczydlo-worker: proxy {proxy}", flush=True)
         obsluzone = petla.pracuj(cfg, dalej=lambda: not stop)
-    except (
-        petla.KonfiguracjaWorkeraError,
-        sesja.KonfiguracjaSesjiError,
-        sesja.BazaPrzeniesionaError,
-        sesja.BazaNieprzygotowanaError,
-    ) as blad:
+    except (KonfiguracjaError, BazaError) as blad:
         print(f"BŁĄD: {blad}", file=sys.stderr)
         return 1
     print(f"eliczydlo-worker: zatrzymany, obsłużone zadania: {obsluzone}", flush=True)

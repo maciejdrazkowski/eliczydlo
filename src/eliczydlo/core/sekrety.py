@@ -42,18 +42,14 @@ from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePrivateKey
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, pkcs12
 
+from eliczydlo.bledy import KonfiguracjaError, SekretyError
 from eliczydlo.core import dpapi
-from eliczydlo.core.config import Konfiguracja, KonfiguracjaError
+from eliczydlo.core.config import Konfiguracja
 
 #: Typy klucza prywatnego, którymi `signxml` potrafi podpisać XAdES.
 #: `.p12` może zawierać klucz innego typu (Ed25519, DH, ML-DSA) — taki
 #: plik jest wykrywany przy wczytaniu, a nie dopiero we wnętrzu signxml.
 KluczPodpisu = RSAPrivateKey | DSAPrivateKey | EllipticCurvePrivateKey
-
-
-class SekretyError(RuntimeError):
-    """Sekret nieczytelny albo niepoprawny (nie: sekret nieobecny — to
-    zwykły `None`, wołający decyduje, czy to błąd)."""
 
 
 @dataclass(frozen=True)
@@ -124,12 +120,12 @@ def zrodlo_sekretow(cfg: Konfiguracja) -> str:
             f"{cfg.plik_config}: brak klucza [sekrety] zrodlo. Wpisz "
             f'zrodlo = "{ZRODLO_DPAPI}" (laptop z Windows, hasło .p12 przez '
             f'DPAPI) albo zrodlo = "{ZRODLO_SYSTEMD}" (serwer, poświadczenia '
-            "systemd). Program nie wybiera źródła sekretów sam."
+            "systemd). Program nie wybiera źródła sekretów sam.", kod="konfiguracja.sekrety_zrodlo_brak"
         )
     if zrodlo not in ZRODLA_SEKRETOW:
         raise KonfiguracjaError(
             f"{cfg.plik_config}: [sekrety] zrodlo={zrodlo!r} nieznane — "
-            f"dozwolone: {', '.join(repr(z) for z in ZRODLA_SEKRETOW)}."
+            f"dozwolone: {', '.join(repr(z) for z in ZRODLA_SEKRETOW)}.", kod="konfiguracja.sekrety_zrodlo_nieznane"
         )
     return str(zrodlo)
 
@@ -156,7 +152,7 @@ def _katalog_poswiadczen() -> Path:
             f"[sekrety] zrodlo = \"{ZRODLO_SYSTEMD}\", ale proces nie ma zmiennej "
             f"{ZMIENNA_KATALOGU_POSWIADCZEN}. Uruchom polecenie przez usługę "
             "systemd z LoadCredentialEncrypted= albo przez wrapper "
-            "/usr/local/bin/eliczydlo, nie wprost."
+            "/usr/local/bin/eliczydlo, nie wprost.", kod="sekrety.brak_credentials_directory"
         )
     return Path(surowa)
 
@@ -313,10 +309,10 @@ def _haslo_p12(cfg: Konfiguracja, srodowisko: str) -> tuple[bytes | None, str | 
     if szyfrogram:
         try:
             return dpapi.odszyfruj(str(szyfrogram)), None
-        except dpapi.DpapiError as blad:
+        except SekretyError as blad:
             raise SekretyError(
                 f"{plik}: [ksef] haslo_p12_{srodowisko}_dpapi nie daje się "
-                f"odszyfrować.\n{blad}"
+                f"odszyfrować.\n{blad}", kod="sekrety.haslo_p12_nieodszyfrowane"
             ) from blad
 
     haslo = sekcja.get(f"haslo_p12_{srodowisko}")
@@ -347,7 +343,7 @@ def _haslo_p12_z_poswiadczenia(cfg: Konfiguracja, srodowisko: str) -> bytes | No
         raise SekretyError(
             f"poświadczenie {plik.name} kończy się znakiem nowej linii. "
             "Zaszyfruj hasło bez niego: printf '%s' 'HASLO' | systemd-creds "
-            f"encrypt --with-key=host --name={plik.name} - {plik.name}.cred"
+            f"encrypt --with-key=host --name={plik.name} - {plik.name}.cred", kod="sekrety.poswiadczenie_znak_nowej_linii"
         )
     return haslo
 
@@ -361,7 +357,7 @@ def wymagaj_zrodla_dpapi(cfg: Konfiguracja, srodowisko: str) -> None:
         raise SekretyError(
             f'[sekrety] zrodlo = "{ZRODLO_SYSTEMD}": hasła nie szyfruje się '
             "DPAPI. Na serwerze: printf '%s' 'HASLO' | systemd-creds encrypt "
-            f"--with-key=host --name={nazwa} - /etc/eliczydlo/creds/{nazwa}.cred"
+            f"--with-key=host --name={nazwa} - /etc/eliczydlo/creds/{nazwa}.cred", kod="sekrety.zrodlo_dpapi_niedostepne"
         )
 
 
@@ -406,15 +402,15 @@ def wczytaj_certyfikat_ksef(cfg: Konfiguracja, srodowisko: str) -> CertyfikatKSe
     try:
         klucz, cert, _dodatkowe = pkcs12.load_key_and_certificates(dane, haslo)
     except Exception as exc:  # cryptography rzuca różne typy zależnie od wady pliku
-        raise SekretyError(f"Nie udało się odczytać {plik}: {exc}") from exc
+        raise SekretyError(f"Nie udało się odczytać {plik}: {exc}", kod="sekrety.certyfikat_ksef_nieczytelny") from exc
 
     if klucz is None or cert is None:
-        raise SekretyError(f"{plik} nie zawiera kompletnej pary klucz+certyfikat")
+        raise SekretyError(f"{plik} nie zawiera kompletnej pary klucz+certyfikat", kod="sekrety.certyfikat_ksef_bez_pary")
 
     if not isinstance(klucz, (RSAPrivateKey, DSAPrivateKey, EllipticCurvePrivateKey)):
         raise SekretyError(
             f"{plik} zawiera klucz typu {type(klucz).__name__}, którym nie da się "
-            "podpisać XAdES. KSeF wymaga certyfikatu z kluczem RSA."
+            "podpisać XAdES. KSeF wymaga certyfikatu z kluczem RSA.", kod="sekrety.certyfikat_ksef_zly_typ_klucza"
         )
 
     cert_pem = cert.public_bytes(Encoding.PEM).decode("ascii")
@@ -448,6 +444,6 @@ def wczytaj_token_eus(cfg: Konfiguracja) -> TokenEUS | None:
     except ValueError as exc:
         raise SekretyError(
             f"{plik}: [jpk] token_eus_wygenerowano={wygenerowano_str!r} nie jest "
-            "poprawną datą ISO (YYYY-MM-DD)."
+            "poprawną datą ISO (YYYY-MM-DD).", kod="sekrety.token_eus_zla_data"
         ) from exc
     return TokenEUS(token=token, wygenerowano=wygenerowano)

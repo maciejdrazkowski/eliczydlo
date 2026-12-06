@@ -23,9 +23,9 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import BazaError
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
-from eliczydlo.core.podmiot import NiezgodnyPodmiotError
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.ksiegi.dziennik import DekretNiezbilansowanyError, PozycjaDekretu
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
@@ -70,7 +70,7 @@ def test_ksiegowanie_na_cudzej_bazie_odmawia(gotowa: sqlite3.Connection):
     """`uslugi.wejscie.operacja` sprawdza podmiot ZANIM cokolwiek
     zapisze."""
     obcy = kontekst_testowy("cudza baza", nip="1111111111")
-    with pytest.raises(NiezgodnyPodmiotError):
+    with pytest.raises(BazaError):
         uslugi_ksiegi.zaksieguj_dekret(
             gotowa,
             kontekst=obcy,
@@ -374,7 +374,7 @@ def _zapis_faktury(conn: sqlite3.Connection, kontekst) -> tuple[str, int]:
 def test_rozrachunek_na_cudzej_bazie_odmawia(gotowa: sqlite3.Connection):
     _, zapis_id = _zapis_faktury(gotowa, kontekst_testowy("przygotowanie"))
     obcy = kontekst_testowy("cudza baza", nip="1111111111")
-    with pytest.raises(NiezgodnyPodmiotError):
+    with pytest.raises(BazaError):
         uslugi_ksiegi.otworz_rozrachunek(
             gotowa, kontekst=obcy, zapis_id=zapis_id, termin=date(2027, 3, 15)
         )

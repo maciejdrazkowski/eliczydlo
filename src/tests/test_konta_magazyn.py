@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import KontoError
 from eliczydlo.konta import magazyn
 
 TOKEN = "t" * 32
@@ -39,7 +40,7 @@ def test_plik_nowszy_niz_program_to_odmowa(tmp_path):
     surowe = sqlite3.connect(sciezka)
     surowe.execute(f"PRAGMA user_version = {magazyn.WERSJA_SCHEMATU + 1}")
     surowe.close()
-    with pytest.raises(magazyn.MagazynError, match="nowszy|wersji"):
+    with pytest.raises(KontoError, match="nowszy|wersji"):
         magazyn.otworz(sciezka)
 
 
@@ -68,17 +69,17 @@ def test_token_w_toku_nie_pozwala_wykonac_drugi_raz(web):
 
 
 def test_zakonczenie_bez_rezerwacji_albo_drugi_raz_to_odmowa(web):
-    with pytest.raises(magazyn.MagazynError):
+    with pytest.raises(KontoError):
         magazyn.zakoncz_token(web, TOKEN, {"x": 1})
     magazyn.zarezerwuj_token(web, TOKEN)
     magazyn.zakoncz_token(web, TOKEN, {"blad": "miesiąc zamknięty"})
-    with pytest.raises(magazyn.MagazynError):
+    with pytest.raises(KontoError):
         magazyn.zakoncz_token(web, TOKEN, {"x": 2})
     assert magazyn.zarezerwuj_token(web, TOKEN).wynik == {"blad": "miesiąc zamknięty"}
 
 
 def test_krotki_token_to_odmowa(web):
-    with pytest.raises(magazyn.MagazynError):
+    with pytest.raises(KontoError):
         magazyn.zarezerwuj_token(web, "krotki")
 
 
@@ -125,7 +126,7 @@ def test_migracja_schematu_1_do_biezacego(tmp_path):
 
 
 def test_znacznik_czasu_wymaga_strefy():
-    with pytest.raises(magazyn.MagazynError):
+    with pytest.raises(KontoError):
         magazyn.ts(datetime(2026, 10, 1))
     chwila = datetime(2026, 10, 1, 12, 0, 0, 5000, tzinfo=UTC)
     assert magazyn.z_ts(magazyn.ts(chwila)) == chwila

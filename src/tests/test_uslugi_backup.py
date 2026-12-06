@@ -17,9 +17,9 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import BackupError
 from eliczydlo.core import backup as core_backup
 from eliczydlo.core import db
-from eliczydlo.core.backup import BackupError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.uslugi import backup as uslugi_backup
@@ -138,10 +138,10 @@ def test_lista_zrzutow_bez_sekcji_backup_rzuca_nazwana_odmowe(
     cfg_bez_backupu: Konfiguracja,
 ):
     """`lista_zrzutow` (przez `core_backup.katalog_zrzutow_
-    lokalny`) rzuca `KonfiguracjaBackupuError` nazwaną, nie goły
+    lokalny`) rzuca `BackupError` nazwaną, nie goły
     `KeyError('backup')` — `gui.screens.centrum_backup._blad` łapie ten
     konkretny typ i pokazuje stan 9 zamiast okna błędu."""
-    with pytest.raises(core_backup.KonfiguracjaBackupuError, match="zrzuty_katalog_lokalny"):
+    with pytest.raises(BackupError, match="zrzuty_katalog_lokalny"):
         uslugi_backup.lista_zrzutow(cfg_bez_backupu)
 
 
@@ -151,7 +151,7 @@ def test_stan_kopii_bez_sekcji_backup_rzuca_ta_sama_odmowe(
     """`stan_kopii` woła `lista_zrzutow` bez owijania w nic innego — ta
     sama nazwana odmowa dociera aż do ekranu, nie ginie po drodze jako
     coś ogólniejszego."""
-    with pytest.raises(core_backup.KonfiguracjaBackupuError):
+    with pytest.raises(BackupError):
         uslugi_backup.stan_kopii(cfg_bez_backupu, conn)
 
 
@@ -335,7 +335,8 @@ def test_testuj_odtworzenie_porazka_zapisuje_nieudana_i_rzuca(
 
     wpisy = _wpisy_dziennika(conn, "backup_testuj_odtworzenie.nieudana")
     assert len(wpisy) == 1
-    assert "BackupError" in (wpisy[0]["dane_po"] or "")
+    # porządki T0: w dzienniku kod przyczyny (`nazwa_bledu`), nie nazwa klasy
+    assert "backup.katalog_probny_niepusty" in (wpisy[0]["dane_po"] or "")
     assert _wpisy_dziennika(conn, "backup_testuj_odtworzenie") == []
     # Katalog zajęty nie został naruszony przez próbę.
     assert (katalog_probny / "cos.txt").read_bytes() == b"nie kasuj"

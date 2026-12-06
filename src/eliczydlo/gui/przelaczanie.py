@@ -59,6 +59,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, Signal
 
+from eliczydlo.bledy import KonfiguracjaError, OknoError, RejestrError
 from eliczydlo.core import config as core_config
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui.okno_glowne import OknoGlowne
@@ -69,22 +70,11 @@ from eliczydlo.klienci.polecenia import PodmiotRejestru
 from eliczydlo.uslugi import rejestr_podmiotow
 
 __all__ = [
-    "PrzelaczenieError",
     "nazwa_firmy",
     "pozycje_podmiotow",
     "pozycje_podmiotow_serwera",
     "PrzelacznikPodmiotu",
 ]
-
-
-class PrzelaczenieError(RuntimeError):
-    """Nie da się przełączyć na wskazany podmiot i nic nie zostało
-    zmienione — stare okno, stary wątek i stara baza pracują dalej.
-
-    Osobny typ, a nie `RejestrError`/`KonfiguracjaError` przepuszczony
-    dalej: komunikat ma powiedzieć właścicielowi, że został TAM, GDZIE
-    BYŁ. Sam „nie znaleziono config.toml" nie odpowiada na pytanie, czy
-    program właśnie stracił otwartą księgę."""
 
 
 def nazwa_firmy(cfg: Konfiguracja) -> str:
@@ -147,7 +137,7 @@ def pozycje_podmiotow(
     odpowiedzią a przemilczeniem."""
     try:
         wpisy = rejestr_podmiotow.wczytaj(rejestr)
-    except rejestr_podmiotow.RejestrError as e:
+    except RejestrError as e:
         return (_pozycja_otwartej(cfg, sam_jeden=True),), (
             f"Nie udało się odczytać rejestru podmiotów — lista w nagłówku "
             f"pokazuje tylko otwartą firmę. {e}"
@@ -201,7 +191,7 @@ class PrzelacznikPodmiotu(QObject):
     #: przełączenie szły jedną drogą, a nie dwiema podobnymi.
     okno_zbudowane = Signal(object)
     #: (wyjątek) — przełączenie NIE doszło do skutku. Gdy niesie
-    #: `PrzelaczenieError`, stare okno pracuje dalej i nic nie trzeba
+    #: `OknoError`, stare okno pracuje dalej i nic nie trzeba
     #: sprzątać; gdy niesie awarię startu drugiej bazy, starego okna już
     #: nie ma i odbiorca pokazuje ekran awaryjny.
     przelaczenie_nieudane = Signal(object)
@@ -278,13 +268,13 @@ class PrzelacznikPodmiotu(QObject):
         Kolejność jest częścią kontraktu i wygląda tak, jak wygląda, z
         jednego powodu: **wszystkie odmowy padają, ZANIM cokolwiek
         zostanie zamknięte.** Nieznany NIP, nieczytelny rejestr, brakujący
-        albo cudzy `config.toml` kończą się `PrzelaczenieError` przy
+        albo cudzy `config.toml` kończą się `OknoError` przy
         wciąż otwartej bazie poprzedniej firmy. Dopiero gdy nowy config
         jest wczytany i sprawdzony, stare okno i stary wątek idą do
         rozbiórki."""
         try:
             nowy_cfg = self._nowy_config(entity_id)
-        except PrzelaczenieError as e:
+        except OknoError as e:
             self.przelaczenie_nieudane.emit(e)
             return
 
@@ -328,11 +318,11 @@ class PrzelacznikPodmiotu(QObject):
         podmiotu przychodzi z jego kopii."""
         podmioty = watek.podmioty_serwera
         if podmioty is None or entity_id not in {p.entity_id for p in podmioty}:
-            raise PrzelaczenieError(
+            raise OknoError(
                 f"Podmiotu {entity_id} nie ma na liście podmiotów serwera"
                 + (" (okno nie ma tej listy: brak połączenia).\n" if podmioty is None else ".\n")
                 + "PRZEŁĄCZENIE ODMÓWIONE — otwarta zostaje firma "
-                f"{self._cfg.firma_nip}."
+                f"{self._cfg.firma_nip}.", kod="okno.przelaczenie"
             )
         return self._cfg_startowy
 
@@ -348,42 +338,42 @@ class PrzelacznikPodmiotu(QObject):
             return self._config_zdalny(entity_id, self._watek)
         try:
             wpisy = rejestr_podmiotow.wczytaj(self._rejestr)
-        except rejestr_podmiotow.RejestrError as e:
-            raise PrzelaczenieError(
+        except RejestrError as e:
+            raise OknoError(
                 f"Nie udało się odczytać rejestru podmiotów, więc nie wiadomo, "
                 f"gdzie stoi podmiot {entity_id}.\n"
                 f"PRZEŁĄCZENIE ODMÓWIONE — otwarta zostaje firma "
-                f"{self._cfg.firma_nip}. {e}"
+                f"{self._cfg.firma_nip}. {e}", kod="okno.przelaczenie"
             ) from e
 
         wpis = next((w for w in wpisy if w.entity_id == entity_id), None)
         if wpis is None:
-            raise PrzelaczenieError(
+            raise OknoError(
                 f"Podmiotu {entity_id} nie ma w rejestrze podmiotów "
                 f"({rejestr_podmiotow.sciezka_rejestru() if self._rejestr is None else self._rejestr}).\n"
                 "PRZEŁĄCZENIE ODMÓWIONE — otwarta zostaje firma "
                 f"{self._cfg.firma_nip}.\n"
                 "CO ZROBIĆ: dopisz podmiot poleceniem `eliczydlo podmiot "
-                "zarejestruj --config <ścieżka do config.toml>`."
+                "zarejestruj --config <ścieżka do config.toml>`.", kod="okno.przelaczenie"
             )
 
         try:
             nowy_cfg = core_config.wczytaj(sciezka_config=wpis.plik_config)
-        except core_config.KonfiguracjaError as e:
-            raise PrzelaczenieError(
+        except KonfiguracjaError as e:
+            raise OknoError(
                 f"Rejestr wskazuje dla podmiotu {entity_id} plik "
                 f"{wpis.plik_config}, którego nie da się wczytać.\n"
                 f"PRZEŁĄCZENIE ODMÓWIONE — otwarta zostaje firma "
-                f"{self._cfg.firma_nip}. {e}"
+                f"{self._cfg.firma_nip}. {e}", kod="okno.przelaczenie"
             ) from e
 
         if nowy_cfg.firma_nip != entity_id:
-            raise PrzelaczenieError(
+            raise OknoError(
                 f"Rejestr zapisał {wpis.plik_config} jako podmiot {entity_id}, "
                 f"a ten plik opisuje podmiot {nowy_cfg.firma_nip}.\n"
                 "PRZEŁĄCZENIE ODMÓWIONE — otwarta zostaje firma "
                 f"{self._cfg.firma_nip}.\n"
                 "CO ZROBIĆ: popraw wpis w rejestrze albo `[firma] nip` w tym "
-                "pliku — jeden config.toml opisuje dokładnie jeden podmiot."
+                "pliku — jeden config.toml opisuje dokładnie jeden podmiot.", kod="okno.przelaczenie"
             )
         return nowy_cfg

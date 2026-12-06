@@ -60,6 +60,7 @@ from typing import cast
 import httpx
 from PySide6.QtCore import QDate, Qt, Signal
 from PySide6.QtWidgets import (
+
     QCheckBox,
     QComboBox,
     QDateEdit,
@@ -80,10 +81,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from eliczydlo.bledy import NieprawidloweDaneError, WynikNierozstrzygniety
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.core.kwoty import NieprawidlowaKwotaError
 from eliczydlo.core.stop_9a import RyzykoUtratyLiniowegoError
 from eliczydlo.faktury.model import (
+
     STAWKI_DOPUSZCZONE,
     DaneFaktury,
     PozycjaFaktury,
@@ -98,6 +100,7 @@ from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import WatekZdalny, potwierdzone_w_dialogu
 from eliczydlo.klienci.formularze_faktury import (
+
     BladFormularzaFakturyError,
     PolaFaktury,
     WierszPozycji,
@@ -105,7 +108,6 @@ from eliczydlo.klienci.formularze_faktury import (
     przygotuj_dane_faktury,
     sprzedawca_z_konfiguracji,
 )
-from eliczydlo.klienci.zdalny_klient import WynikNierozstrzygniety
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 
 _POL_SZKIC = "kreator_szkic"
@@ -665,7 +667,7 @@ class KreatorFakturyDialog(QDialog):
             # Blokada wysyłki, nie podstawienie daty: kompozycja toru
             # ksiąg (`wystaw_zadekretuj_i_zasil_rejestr`) zakłada
             # rozrachunek z odbiorcą i bez terminu ODMÓWI
-            # (`BrakTerminuPlatnosciError`) — ale dopiero PO wysłaniu
+            # (`KonfiguracjaError`) — ale dopiero PO wysłaniu
             # faktury do KSeF, czego się nie cofa. Pytanie musi paść
             # przed wysyłką, tak samo jak `--termin` w wierszu poleceń
             # jest sprawdzany przed otwarciem połączenia.
@@ -738,7 +740,7 @@ class KreatorFakturyDialog(QDialog):
             # płatności`), które i tak już jedzie na fakturę
             # (`DaneFaktury.termin_platnosci`). Tor KPiR ten argument
             # ignoruje; bez niego okno spółki dostałoby odmowę
-            # `BrakTerminuPlatnosciError`.
+            # `KonfiguracjaError`.
             termin=termin_platnosci,
             http=self._http,
         )
@@ -1103,7 +1105,7 @@ class KreatorFakturyDialog(QDialog):
                 self._wyslij(self._ostatni_nip, self._zbierz_pozycje_bezpiecznie(), potwierdzono_9a=True)
             return
 
-        if isinstance(wyjatek, (WystawFakturyError, NieprawidlowaKwotaError)):
+        if isinstance(wyjatek, (WystawFakturyError, NieprawidloweDaneError)):
             pokaz_blad_domenowy(self, wyjatek)
             return
 

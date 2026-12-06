@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import PrzeniesienieError
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
@@ -214,7 +215,7 @@ def test_wykonanie_jest_jedna_transakcja(tmp_path, conn):
 
 
 def test_brak_klucza_biezace_to_odmowa(tmp_path, conn):
-    with pytest.raises(przeniesienie.PrzeniesienieError, match="biezace"):
+    with pytest.raises(PrzeniesienieError, match="biezace"):
         przeniesienie.przepisz_sciezki(
             _cfg(tmp_path, biezace=None), conn, LAPTOP, SERWER, kontekst=kontekst_testowy()
         )

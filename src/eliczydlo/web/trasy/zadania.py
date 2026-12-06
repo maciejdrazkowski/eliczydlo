@@ -18,6 +18,7 @@ import json
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import Response
 
+from eliczydlo.bledy import KolejkaError
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.uslugi import kolejka
 from eliczydlo.web import operacje
@@ -73,9 +74,9 @@ def zlec_biala_liste(
                     s.entity_id, zrodlo="web", powod="strona: biała lista kontrahenta"
                 ),
             )
-        except kolejka.KonfliktTokenuError as blad:
-            return fragment_zadania(request, None, blad=str(blad), status=409)
-        except kolejka.KolejkaError as blad:
+        except KolejkaError as blad:
+            if blad.kod == "kolejka.konflikt_tokenu":
+                return fragment_zadania(request, None, blad=str(blad), status=409)
             return fragment_zadania(request, None, blad=str(blad), status=400)
     return fragment_zadania(request, zadanie)
 

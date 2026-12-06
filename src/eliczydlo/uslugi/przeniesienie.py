@@ -27,6 +27,7 @@ import sqlite3
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from eliczydlo.bledy import PrzeniesienieError
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -34,7 +35,6 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.uslugi.wejscie import operacja
 
 __all__ = [
-    "PrzeniesienieError",
     "WynikPrzepisania",
     "StanPlikow",
     "kolumny_sciezek",
@@ -46,10 +46,6 @@ __all__ = [
 OPERACJA_PRZEPISANIA = "przepisz_sciezki"
 
 _DYSK_WINDOWS = re.compile(r"^[A-Za-z]:/")
-
-
-class PrzeniesienieError(RuntimeError):
-    """Odmowa przepisania ścieżek: brak wymaganego klucza albo zły argument."""
 
 
 @dataclass(frozen=True)
@@ -111,7 +107,7 @@ def _normalizuj(sciezka: str) -> str:
 def _korzen(tekst: str, *, nazwa: str) -> str:
     korzen = _normalizuj(tekst.strip()).rstrip("/")
     if not korzen:
-        raise PrzeniesienieError(f"Pusty argument {nazwa} — nie ma czego przepisywać.")
+        raise PrzeniesienieError(f"Pusty argument {nazwa} — nie ma czego przepisywać.", kod="przeniesienie.pusty_argument")
     return korzen
 
 
@@ -135,7 +131,7 @@ def _katalog_biezacych(cfg: Konfiguracja) -> str:
     if "biezace" not in sciezki:
         raise PrzeniesienieError(
             "Brak klucza [sciezki] biezace w config.toml — bez niego nie da się "
-            "rozpoznać, które ścieżki leżą pod katalogiem dokumentów bieżących."
+            "rozpoznać, które ścieżki leżą pod katalogiem dokumentów bieżących.", kod="przeniesienie.brak_sciezek_biezace"
         )
     return _normalizuj(str(sciezki["biezace"])).strip("/")
 
