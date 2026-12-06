@@ -28,6 +28,7 @@ eLiczydło to program księgowy dla jednoosobowej działalności gospodarczej (K
 
 ## Testy i kontrola jakości
 
+- Jak uruchomić program i testy, opisuje `CONTRIBUTING.md`.
 - Zmianę sprawdzaj testami celowanymi: testy dopisane, testy zmienionych modułów, `tests/test_architektura.py` i `tests/test_konce_linii.py`. Pełny zestaw biegnie w GitHub Actions (push na `main` i `workflow_dispatch`).
 - Pełny bieg jest jednowątkowy celowo: testy okna (pytest-qt) przy równoległości przekraczają limity oczekiwania na sygnały. Padnięty test okna powtórz szeregowo, zanim uznasz go za regres.
 - Domyślne `addopts` pomija znaczniki `ksef_test`, `rclone_test`, `siec_test` (testy uderzające w prawdziwe usługi, patrz `src/tests/POMINIETE.md`). Bez PySide6 pliki testów okna pomijają się same.

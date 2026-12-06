@@ -1,0 +1,75 @@
+# Historia zmian
+
+Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy trafiają do sekcji „Nieopublikowane” na górze, a przy wydaniu sekcja staje się numerem wersji. Sposób prowadzenia: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), numeracja wersji: [SemVer](https://semver.org/lang/pl/). Wydania z plikami do pobrania są na stronie repozytorium w zakładce Releases.
+
+## Nieopublikowane
+
+### Dodano
+
+- `SECURITY.md`: prywatne zgłaszanie luk przez GitHuba, spis rzeczy do zgłoszenia, danych, których nie wklejać, wspierane wersje i opis tego, co program robi z sekretami.
+- `CONTRIBUTING.md`: jak uruchomić program i testy, jak przygotować zmianę i dlaczego nazwy w kodzie są po polsku.
+- Szablony zgłoszeń „Błąd w programie” i „Propozycja zmiany” z ostrzeżeniem o danych i obowiązkowym potwierdzeniem, że zgłoszenie nie zawiera prawdziwych danych. Pytania podatkowe kierowane do Krajowej Informacji Skarbowej.
+- `docs/PODPIS-KODU.md`: stan podpisu instalatora, role przy podpisie kodu i polityka prywatności. Strona i README mówią wprost, że program nie zastępuje księgowego.
+- Wzór opisu wydania (`.github/wzor_wydania.md`) i grupy zmian w automatycznie generowanym opisie wydania (`.github/release.yml`).
+
+### Naprawiono
+
+- DRA: miesiąc poprzedzający ze stratą nie blokuje już deklaracji. W bloku XI dochód wynosi 0,00 zł, podstawa wymiaru to minimalne wynagrodzenie, a składka jest minimalna, zgodnie z FAQ ZUS.
+
+### Zmieniono
+
+- README i strona: wysyłka JPK_V7M do bramki działa tylko na środowisku testowym, plik do urzędu wysyła się ręcznie.
+
+## 0.1.0
+
+Pierwsze wydanie: program księgowy dla jednoosobowej działalności gospodarczej i spółki z o.o., z jedną logiką dla okna na Windows, strony w przeglądarce i wiersza poleceń.
+
+### Jednoosobowa działalność (KPiR)
+
+- Księga przychodów i rozchodów, remanenty, środki trwałe i wyposażenie, zamknięcie roku.
+- Wyliczenia PIT (liniowy i skala), składka zdrowotna, zaliczki narastająco, informacje od płatników (PIT-11), zestawienie PIT-37 i zeznanie PIT-36L w XML.
+- Rejestr VAT sprzedaży i zakupu. JPK_V7M, JPK_PKPiR i JPK_ST są sprawdzane schematem XSD przed wysyłką. Wysyłka do bramki JPK działa tylko na środowisku testowym, plik do urzędu wysyła się ręcznie.
+- Plik KEDU z deklaracją ZUS DRA zawierającą tylko składkę zdrowotną (kod tytułu ubezpieczenia 05 10). Zaliczka PIT i DRA są liczone tylko przy zbiegu tytułów do ubezpieczeń: inny kod albo brak okresu ubezpieczenia w miesiącu kończy się odmową z komunikatem, co uzupełnić, a nie składkami społecznymi policzonymi jako zero.
+
+### Spółka z o.o. (księgi handlowe)
+
+- Plan kont i dziennik księgowań, dekretacja faktur, rozrachunki, amortyzacja, bilans otwarcia.
+- Zamknięcie okresu, sprawozdanie finansowe, polityka rachunkowości.
+- CIT: dochód podatkowy z wyniku bilansowego, zaliczki i dane do CIT-8.
+
+### Faktury i KSeF
+
+- Faktury sprzedaży w schemacie FA(3), wysyłka do KSeF, faktury korygujące i pobieranie faktur zakupu.
+- Sprawdzenie NIP kontrahenta na białej liście podatników VAT.
+- KSeF domyślnie w środowisku testowym. Przed wysyłką program pokazuje kontrahenta, kwotę brutto i środowisko, bo wysłanej faktury nie da się cofnąć.
+- Przerwaną wysyłkę faktury da się rozstrzygnąć: program pyta KSeF o stan próby i nie wystawia faktury drugi raz.
+
+### Wspólne
+
+- Import wyciągów bankowych (MT940, CSV) i dopasowanie płatności do dokumentów.
+- Rejestr dokumentów, umów i polis z terminami oraz skrzynka pracy z terminami i sprawami do decyzji.
+- Kontrola miesiąca i rozliczenie miesiąca w siedmiu krokach.
+- Kopie zapasowe bazy z szyfrowaniem po stronie klienta (rclone, remote typu `crypt`) oraz lokalne zrzuty bazy.
+- Rejestr podmiotów: jedna instalacja obsługuje kilka firm, każda z własną bazą.
+- Okno na Windows (PySide6), strona w przeglądarce (FastAPI i HTMX, logowanie hasłem, drugim składnikiem i kluczem dostępu) oraz wiersz poleceń. Zadania sieciowe wykonuje osobny proces kolejki, którego połączenia przechodzą przez proxy z listą dozwolonych domen.
+
+### Okno z księgą na serwerze
+
+- Okno na Windows może pracować z księgą na własnym serwerze: czyta kopię księgi pobieraną przez ssh kluczem ograniczonym do jednego polecenia (`eliczydlo zdalnie`), każdy zapis wykonuje serwer, a wysyłka do urzędu następuje dopiero po potwierdzeniu w oknie.
+- Bez połączenia okno wstaje z ostatniej zapisanej kopii i pracuje tylko do odczytu.
+- Pliki wytworzone na serwerze (JPK z UPO, wydruki, PDF faktury, sprawozdanie) okno pobiera i otwiera. Polecenie bez odpowiedzi w kreatorze faktury kończy się sprawdzeniem stanu polecenia, a nie ponowieniem wystawienia.
+
+### Instalacja
+
+- Instalator Windows `.exe` dla zwykłego użytkownika: bez Pythona i bez uprawnień administratora. Konfiguracja i dane leżą w katalogu użytkownika i zostają przy aktualizacji oraz odinstalowaniu. Przy pierwszym uruchomieniu okno pozwala założyć podmiot albo wskazać istniejący plik konfiguracji. Instrukcja: `docs/INSTALACJA-WINDOWS.md`.
+- Instalacja na własnym serwerze od czystej maszyny (Debian 13 albo Ubuntu 24.04) do odinstalowania: usługi systemd, Caddy z certyfikatem HTTPS, konto z drugim składnikiem, kopie zapasowe i pobieranie faktur z KSeF według harmonogramu. Instrukcja: `docs/INSTALACJA-SERWERA.md`.
+- Instalacja ze źródeł: Python 3.14 i zależności przypięte w plikach `src/requirements*.lock`.
+
+### Bezpieczeństwo danych
+
+- Hasło do certyfikatu KSeF w pliku `.p12` szyfrowane kluczem konta Windows (DPAPI); na serwerze sekrety są poświadczeniami systemd. Klucz prywatny nie jest zamieniany na tekst.
+- Program nie wysyła autorom żadnych danych: nie ma telemetrii ani sprawdzania aktualizacji.
+
+### Strona i dokumentacja
+
+- Strona eliczydlo.pl w katalogu `strona/`, publikowana z repozytorium. README ze zrzutami ekranu okna i strony, odtwarzanymi skryptami na fikcyjnych firmach.
