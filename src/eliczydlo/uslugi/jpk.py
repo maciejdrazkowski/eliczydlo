@@ -30,6 +30,7 @@ from eliczydlo.jpk import bramka as jpk_bramka
 from eliczydlo.jpk import podglad as jpk_podglad
 from eliczydlo.jpk import pkpir as jpk_pkpir
 from eliczydlo.jpk import st as jpk_st
+from eliczydlo.jpk import szyfrowanie as jpk_szyfrowanie
 from eliczydlo.jpk import v7m as jpk_v7m
 from eliczydlo.jpk.bramka import TrybAutoryzacji, WynikWysylkiJPK
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
@@ -170,6 +171,17 @@ def wyslij_v7m_i_zapisz(
             # bramki nie omijała odmowy — dokładnie jak
             # `sprawdz_srodowisko`.
             jpk_bramka.sprawdz_tryb_autoryzacji(cfg, tryb_autoryzacji)
+            # Wysyłka w danym środowisku jest możliwa tylko z oboma źródłami
+            # MF: certyfikat klucza publicznego MF leży w pakiecie i czyta
+            # się jako klucz RSA, a adres bramki jest w configu (odczyt
+            # adresu wyżej odmawia jego braku). Brak źródła to odmowa
+            # konfiguracji, która mówi, czego brakuje, i stoi PRZED wierszem
+            # próby: nie jest nierozstrzygniętą wysyłką, a zostawiony ślad
+            # blokowałby kolejne podejście już po uzupełnieniu pliku. Ta
+            # sama odmowa stoi jeszcze raz w `bramka.wyslij` (w
+            # `szyfruj_paczke`), żeby żadna inna droga do bramki nie omijała
+            # sprawdzonych źródeł.
+            jpk_szyfrowanie.certyfikat_mf(srodowisko)
 
             wiszaca = nierozstrzygnieta_proba(conn, okres, srodowisko)
             if wiszaca is not None:

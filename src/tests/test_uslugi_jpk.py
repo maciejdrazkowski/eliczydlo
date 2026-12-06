@@ -21,6 +21,7 @@ from eliczydlo.bledy import KonfiguracjaError, VatJpkError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.jpk import bramka as jpk_bramka
+from eliczydlo.jpk import szyfrowanie as jpk_szyfrowanie
 from eliczydlo.uslugi import jpk as uslugi_jpk
 from tests.conftest import oznacz_podmiot
 
@@ -162,6 +163,25 @@ def test_nieznane_srodowisko_odmawia_bez_wiersza_proby(tmp_path, conn, kontekst)
     assert _proby(conn) == []
     assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_wysylka").fetchone()[0] == 0
 
+
+def test_prod_bez_certyfikatu_mf_odmawia_przed_wierszem_proby(
+    tmp_path, conn, kontekst, monkeypatch
+):
+    """Produkcja bez źródła MF (certyfikat klucza publicznego MF nie leży w
+    pakiecie) odmawia z komunikatem, czego brakuje, i nie zostawia wiersza
+    próby: odmowa konfiguracji nie jest nierozstrzygniętą wysyłką, a ślad
+    bez `zakonczono_ts` blokowałby kolejne podejście już po uzupełnieniu
+    pliku. Adres bramki broni się sam — odczyt `base_url_prod` z configu
+    odmawia jego braku w tym samym miejscu."""
+    monkeypatch.setattr(jpk_szyfrowanie, "_KATALOG_CERTYFIKATOW", tmp_path)
+    cfg = _cfg(tmp_path)
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+
+    with pytest.raises(VatJpkError, match="mf-prod.pem"):
+        uslugi_jpk.wyslij_v7m_i_zapisz(cfg, conn, "2026-08", srodowisko="prod", kontekst=kontekst)
+
+    assert _proby(conn) == []
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_wysylka").fetchone()[0] == 0
 
 def test_plik_poza_schematem_odmawia_przed_wierszem_proby(tmp_path, conn, kontekst):
     """Plik deklaracji zmieniony po generowaniu nie idzie do urzędu:
