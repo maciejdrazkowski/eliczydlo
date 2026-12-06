@@ -1,0 +1,208 @@
+"""Testy sklejki `uslugi.kontrahenci.sprawdz_gus_i_zapisz_cache` i
+`uslugi.kontrahenci.sprawdz_vies` — te same kontrakty co przy białej
+liście: wynik trafia do cache (GUS), dowód sprawdzenia trafia do
+dziennika zdarzeń (GUS i VIES), błąd sieci nie przerywa, a odmowa
+konfiguracji (brak klucza produkcyjnego) wychodzi PRZED zapytaniem."""
+
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+
+from xml.sax.saxutils import escape
+
+import httpx
+import pytest
+
+from eliczydlo.bledy import SekretyError
+from eliczydlo.core import db, dziennik
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.kontrahenci import cache as kontrahenci_cache
+from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
+from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+@pytest.fixture
+def cfg(tmp_path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "firma": {"nip": NIP_TESTOWY, "nazwa": "Testowa"},
+            "sekrety": {"zrodlo": "dpapi", "katalog": "sekrety"},
+        },
+    )
+
+
+_KOPERTA_ODP = (
+    '<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope">'
+    "<s:Body>{cialo}</s:Body></s:Envelope>"
+)
+
+
+def _koperta_odp(cialo: str) -> str:
+    return _KOPERTA_ODP.format(cialo=cialo)
+
+
+def _atrapa_gus(nip: str, znaleziony: bool = True) -> httpx.Client:
+    """Atrapa BIR1 z pełnymi kopertami SOAP, jak w prawdziwej usłudze."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        tresc = request.content.decode("utf-8")
+        if "Zaloguj</" in tresc:
+            return httpx.Response(200, text=_koperta_odp("<ZalogujResult>sid-atrapa</ZalogujResult>"))
+        if "DaneSzukajPodmioty" in tresc:
+            if not znaleziony:
+                return httpx.Response(200, text=_koperta_odp("<DaneSzukajPodmiotyResult></DaneSzukajPodmiotyResult>"))
+            raport = (
+                "<wynik><dane><Regon>000000001</Regon>"
+                f"<Nip>{nip}</Nip><Nazwa>Gmina Testowa</Nazwa>"
+                "<Miejscowosc>Testowo</Miejscowosc><KodPocztowy>00-002</KodPocztowy>"
+                "<Ulica>ul. Urzędowa</Ulica><NrNieruchomosci>5</NrNieruchomosci>"
+                "<NrLokalu /></dane></wynik>"
+            )
+            return httpx.Response(
+                200,
+                text=_koperta_odp(f"<DaneSzukajPodmiotyResult>{escape(raport)}</DaneSzukajPodmiotyResult>"),
+            )
+        return httpx.Response(200, text=_koperta_odp("<WylogujResult>true</WylogujResult>"))
+
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def test_gus_zapisuje_nazwe_i_adres_do_cache(conn, cfg, kontekst):
+    with _atrapa_gus("1112223333") as client:
+        wynik = uslugi_kontrahenci.sprawdz_gus_i_zapisz_cache(
+            cfg, conn, "1112223333", kontekst=kontekst, client=client
+        )
+
+    assert wynik.znaleziony is True
+    assert wynik.nazwa == "Gmina Testowa"
+    assert wynik.adres == "ul. Urzędowa 5, 00-002 Testowo"
+    rekord = kontrahenci_cache.pobierz(conn, "1112223333")
+    assert rekord is not None
+    assert rekord.nazwa == "Gmina Testowa"
+    assert rekord.status_vat is None
+
+
+def test_gus_nie_wymazuje_statusu_vat_z_bialej_listy(conn, cfg, kontekst):
+    kontrahenci_cache.zapisz(
+        conn, nip="1112223333", nazwa="Stara nazwa", adres="Stary adres", status_vat="Czynny"
+    )
+
+    with _atrapa_gus("1112223333") as client:
+        uslugi_kontrahenci.sprawdz_gus_i_zapisz_cache(
+            cfg, conn, "1112223333", kontekst=kontekst, client=client
+        )
+
+    rekord = kontrahenci_cache.pobierz(conn, "1112223333")
+    assert rekord is not None
+    assert rekord.status_vat == "Czynny", "GUS nie zna statusu VAT i nie ma go prawa zgubić"
+    assert rekord.nazwa == "Gmina Testowa"
+
+
+def test_gus_bez_podmiotu_nie_zapisuje_cache_ale_zostawia_dziennik(conn, cfg, kontekst):
+    with _atrapa_gus("9999999999", znaleziony=False) as client:
+        wynik = uslugi_kontrahenci.sprawdz_gus_i_zapisz_cache(
+            cfg, conn, "9999999999", kontekst=kontekst, client=client
+        )
+
+    assert wynik.znaleziony is False
+    assert kontrahenci_cache.pobierz(conn, "9999999999") is None
+    wpisy = [w for w in dziennik.wpisy(conn, "kontrahenci_cache") if w["operacja"] == "sprawdzenie_gus"]
+    assert len(wpisy) == 1
+
+
+def test_gus_blad_sieci_zostaje_w_dzienniku_nie_rzuca(conn, cfg, kontekst):
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("down", request=request)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        wynik = uslugi_kontrahenci.sprawdz_gus_i_zapisz_cache(
+            cfg, conn, "1112223333", kontekst=kontekst, client=client
+        )
+
+    assert wynik.znaleziony is False
+    assert wynik.blad is not None
+    assert kontrahenci_cache.pobierz(conn, "1112223333") is None
+    wpisy = [w for w in dziennik.wpisy(conn, "kontrahenci_cache") if w["operacja"] == "sprawdzenie_gus"]
+    assert wpisy and "down" in str(wpisy[0]["dane_po"])
+
+
+def test_gus_prod_bez_klucza_odmawia_przed_zapytaniem(conn, cfg, kontekst):
+    with pytest.raises(SekretyError):
+        uslugi_kontrahenci.sprawdz_gus_i_zapisz_cache(
+            cfg, conn, "1112223333", srodowisko="prod", kontekst=kontekst
+        )
+    wpisy = dziennik.wpisy(conn, "kontrahenci_cache")
+    assert not [w for w in wpisy if w["operacja"] == "sprawdzenie_gus"]
+
+
+def test_gus_prod_z_kluczem_z_sekretow_dziala(conn, cfg, kontekst, tmp_path: Path):
+    plik_klucza = tmp_path / "sekrety" / NIP_TESTOWY / "klucz-gus.txt"
+    plik_klucza.parent.mkdir(parents=True)
+    plik_klucza.write_text(" klucz-z-sekretow \n", encoding="utf-8")
+
+    with _atrapa_gus("1112223333") as client:
+        wynik = uslugi_kontrahenci.sprawdz_gus_i_zapisz_cache(
+            cfg, conn, "1112223333", srodowisko="prod", kontekst=kontekst, client=client
+        )
+
+    assert wynik.znaleziony is True
+    plik_klucza.unlink()
+
+
+def test_vies_zapisuje_dowod_w_dzienniku(conn, cfg, kontekst):
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "isValid": True,
+                "userError": "VALID",
+                "name": "FIRMA UE GMBH",
+                "address": "WEG 1, BERLIN",
+                "requestIdentifier": "VIES-REF-42",
+                "vatNumber": "123456789",
+                "requestDate": "2026-12-06T10:00:00Z",
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        wynik = uslugi_kontrahenci.sprawdz_vies(
+            cfg, conn, "DE123456789", kontekst=kontekst, client=client
+        )
+
+    assert wynik.wazny is True
+    wpisy = [w for w in dziennik.wpisy(conn, "kontrahenci") if w["operacja"] == "sprawdzenie_vies"]
+    assert len(wpisy) == 1
+    assert "VIES-REF-42" in str(wpisy[0]["dane_po"]), "numer referencyjny to dowód sprawdzenia"
+
+
+def test_vies_odmowna_tez_zostaje_w_dzienniku(conn, cfg, kontekst):
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "isValid": False,
+                "userError": "INVALID",
+                "vatNumber": "123456789",
+                "requestDate": "2026-12-06T10:00:00Z",
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        wynik = uslugi_kontrahenci.sprawdz_vies(
+            cfg, conn, "DE 123-456-789", kontekst=kontekst, client=client
+        )
+
+    assert wynik.wazny is False
+    wpisy = [w for w in dziennik.wpisy(conn, "kontrahenci") if w["operacja"] == "sprawdzenie_vies"]
+    assert len(wpisy) == 1

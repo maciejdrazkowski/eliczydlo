@@ -447,3 +447,21 @@ def wczytaj_token_eus(cfg: Konfiguracja) -> TokenEUS | None:
             "poprawną datą ISO (YYYY-MM-DD).", kod="sekrety.token_eus_zla_data"
         ) from exc
     return TokenEUS(token=token, wygenerowano=wygenerowano)
+
+
+def wczytaj_klucz_gus(cfg: Konfiguracja) -> str | None:
+    """Wczytuje klucz użytkownika GUS REGON BIR1 dla środowiska
+    produkcyjnego z pliku sekretu `klucz-gus.txt` (katalog sekretów albo
+    poświadczenie systemd `<NIP>.klucz-gus.txt`, jak każdy sekret przez
+    `sciezka_sekretu`).
+
+    Zwraca `None`, gdy pliku nie ma — to nie jest błąd TEGO modułu:
+    wołający (`uslugi.kontrahenci.sprawdz_gus_i_zapisz_cache` przez
+    `kontrahenci.gus.klucz_dla_srodowiska`) decyduje, czy sprawdzanie
+    w produkcyjnym REGONIE bez klucza ma być odmową, czy sprawdzenie
+    idzie do środowiska testowego z kluczem publicznym."""
+    plik = sciezka_sekretu(cfg, "klucz-gus.txt")
+    if not plik.is_file():
+        return None
+    klucz = plik.read_text(encoding="utf-8").strip()
+    return klucz or None

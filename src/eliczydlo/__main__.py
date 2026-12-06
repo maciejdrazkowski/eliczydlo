@@ -17,6 +17,7 @@ from eliczydlo.bledy import (
     FakturaOdrzuconaError,
     FakturyError,
     InicjacjaError,
+    NieprawidloweDaneError,
     KonfiguracjaError,
     KontoError,
     KpirError,
@@ -2880,6 +2881,84 @@ def _polecenie_kurs_nbp(
             f"--tabela {wynik.tabela}"
         )
     return 0 if wynik.blad is None else 1
+
+
+# --- edeklaracje (handler) ---
+
+
+def _polecenie_kontrahenci_sprawdz_gus(args: argparse.Namespace) -> int:
+    """`kontrahenci sprawdz-gus {nip}` — sprawdza kontrahenta w REGON (BIR1)
+    i, gdy podmiot jest znaleziony z adresem, zapisuje go do
+    `kontrahenci_cache`, jak `kontrahenci sprawdz` (biała lista).
+    Środowisko testowe GUS ma klucz publiczny; produkcyjne czyta klucz
+    użytkownika z sekretów i bez niego odmawia."""
+    from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_kontrahenci.sprawdz_gus_i_zapisz_cache(
+            cfg,
+            conn,
+            args.nip,
+            srodowisko=args.srodowisko,
+            kontekst=_kontekst(cfg, "kontrahenci sprawdź GUS"),
+        )
+    except (NieprawidloweDaneError, SekretyError) as e:
+        print(f"BŁĄD: {e}", file=sys.stderr)
+        return 1
+    finally:
+        conn.close()
+
+    print(f"NIP {wynik.nip} w REGON ({args.srodowisko}):")
+    print(f"  znaleziony: {wynik.znaleziony}")
+    print(f"  nazwa: {wynik.nazwa or '-'}")
+    print(f"  adres: {wynik.adres or '-'}")
+    print(f"  REGON: {wynik.regon or '-'}")
+    if wynik.blad:
+        print(f"  OSTRZEŻENIE: nie udało się sprawdzić: {wynik.blad}")
+    elif wynik.znaleziony and wynik.adres:
+        print("  zapisano do cache kontrahentów (kontrahenci_cache).")
+    return 0
+
+
+def _polecenie_kontrahenci_sprawdz_vies(args: argparse.Namespace) -> int:
+    """`kontrahenci sprawdz-vies {kod_vat}` — pyta VIES o rejestrację VAT
+    UE kontrahenta i zapisuje dowód sprawdzenia (numer referencyjny, jeśli
+    VIES go nadał, plus odpowiedź z datą) w dzienniku zdarzeń. Kod wyjścia
+    `0` znaczy „VIES dał odpowiedź" (także odmowną), `1` — „nie udało się
+    zapytać": odmowa jest odpowiedzią, awaria sieci jej nie zastępuje."""
+    from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_kontrahenci.sprawdz_vies(
+            cfg,
+            conn,
+            args.kod_vat,
+            kontekst=_kontekst(cfg, "kontrahenci sprawdź VIES"),
+        )
+    except (NieprawidloweDaneError, SekretyError) as e:
+        print(f"BŁĄD: {e}", file=sys.stderr)
+        return 1
+    finally:
+        conn.close()
+
+    print(f"VIES {wynik.kod_vat}:")
+    if wynik.wazny is True:
+        print("  zarejestrowany jako podatnik VAT UE: TAK")
+    elif wynik.wazny is False:
+        print("  zarejestrowany jako podatnik VAT UE: NIE")
+    else:
+        print("  zarejestrowany jako podatnik VAT UE: nie wiadomo")
+    print(f"  nazwa: {wynik.nazwa or '-'}")
+    print(f"  adres: {wynik.adres or '-'}")
+    print(f"  numer referencyjny: {wynik.numer_referencyjny or '-'}")
+    print(f"  data sprawdzenia: {wynik.data_sprawdzenia or '-'}")
+    if wynik.blad:
+        print(f"  OSTRZEŻENIE: {wynik.blad}")
+    else:
+        print("  dowód sprawdzenia zapisany w dzienniku zdarzeń.")
+    return 0 if wynik.wazny is not None else 1
 
 
 # --- edeklaracje (handler) ---
@@ -8611,6 +8690,24 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--data", default=None, metavar="YYYY-MM-DD", help="dzień zdarzenia (domyślnie dziś)"
     )
 
+    gus_parser = kontrahenci_sub.add_parser(
+        "sprawdz-gus",
+        help="sprawdź NIP w REGON (GUS BIR1): nazwa, adres, REGON; domyślnie środowisko testowe",
+    )
+    gus_parser.add_argument("nip")
+    gus_parser.add_argument(
+        "--srodowisko",
+        default="test",
+        choices=["test", "prod"],
+        help="prod czyta klucz użytkownika GUS z sekretów (domyślnie test)",
+    )
+
+    vies_parser = kontrahenci_sub.add_parser(
+        "sprawdz-vies",
+        help="sprawdź numer VAT UE w VIES (potwierdzenie dla art. 42 ust. 1 pkt 3 ustawy o VAT)",
+    )
+    vies_parser.add_argument("kod_vat", help="np. PL1234567890 albo DE123456789; same cyfry = PL")
+
     zlozenia_parser = subparsers.add_parser(
         "zlozenia",
         help="rejestr złożeń dokumentów do urzędów (ZUS, e-Deklaracje, CEIDG)",
@@ -9456,6 +9553,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     if args.polecenie == "kurs" and getattr(args, "kurs_polecenie", None) == "nbp":
         return _polecenie_kurs_nbp(args)
+    if args.polecenie == "kontrahenci" and (
+        getattr(args, "kontrahenci_polecenie", None) == "sprawdz-gus"
+    ):
+        return _polecenie_kontrahenci_sprawdz_gus(args)
+
+    if args.polecenie == "kontrahenci" and (
+        getattr(args, "kontrahenci_polecenie", None) == "sprawdz-vies"
+    ):
+        return _polecenie_kontrahenci_sprawdz_vies(args)
 
     if args.polecenie == "jpk":
         # Pod bramą stoi WYŁĄCZNIE `pkpir` — struktura JPK_PKPiR(3) jest

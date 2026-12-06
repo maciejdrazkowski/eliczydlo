@@ -30,7 +30,7 @@ import pytest
 from eliczydlo.core import config as core_config
 from eliczydlo.core import sekrety
 from eliczydlo.klienci import sesja
-from eliczydlo.kontrahenci import bialalista
+from eliczydlo.kontrahenci import bialalista, gus, vies
 from eliczydlo.proxy.serwer import wczytaj_liste_domen
 from eliczydlo.uslugi import harmonogram
 from eliczydlo.worker import petla
@@ -384,6 +384,8 @@ def test_lista_domen_obejmuje_hosty_z_kodu_i_configow(cfg_serwera):
     laptop = core_config.wczytaj(sciezka_config=REPO / "config.toml")
     hosty = _hosty_z_configu(laptop.dane_surowe) | _hosty_z_configu(cfg_serwera.dane_surowe)
     hosty |= {urlsplit(bialalista._BASE_URL).hostname, urlsplit(bialalista._BASE_URL_RACHUNEK).hostname}
+    hosty |= {urlsplit(adres).hostname for adres in gus._ADRESY.values()}
+    hosty |= {urlsplit(vies._BASE_URL).hostname}
     assert hosty <= set(domeny), hosty - set(domeny)
 
 

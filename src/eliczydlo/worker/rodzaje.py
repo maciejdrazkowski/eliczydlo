@@ -21,6 +21,8 @@ ADAPTERY: dict[str, str] = {
     "ksef_rozstrzygnij_probe": "rozstrzygnij_probe_ksef",
     "jpk_wyslij_v7m": "wyslij_jpk_v7m",
     "kontrahent_sprawdz": "sprawdz_kontrahenta",
+    "kontrahent_gus_sprawdz": "sprawdz_kontrahenta_gus",
+    "kontrahent_vies_sprawdz": "sprawdz_vies_kontrahenta",
     "rachunek_dostawcy_sprawdz": "sprawdz_rachunek_dostawcy",
     "kurs_nbp_pobierz": "pobierz_kurs_nbp",
     "backup_wyslij": "wyslij_kopie_do_celow",
