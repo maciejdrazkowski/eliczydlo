@@ -135,7 +135,9 @@ from eliczydlo.uslugi import edeklaracje as uslugi_edeklaracje
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import kalendarz as uslugi_kalendarz
+from eliczydlo.uslugi import mail as uslugi_mail
 from eliczydlo.uslugi import ksef as uslugi_ksef
+from eliczydlo.uslugi import teka as uslugi_teka
 from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
@@ -279,6 +281,47 @@ def dokoncz_ksiegowanie(
             termin=uslugi_ksiegi_dokumenty.wymagaj_terminu_platnosci(termin),
         )
     return uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst)
+
+
+def wyslij_fakture_email(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_id: int,
+    odbiorcy: tuple[str, ...],
+    *,
+    kontekst: Kontekst,
+    tresc: str | None = None,
+    klient: uslugi_mail.KlientSMTP | None = None,
+) -> uslugi_mail.WynikWysylkiMaila:
+    """Faktura PDF+XML mailem przez SMTP — `uslugi.mail.wyslij_fakture`.
+    `klient` to transport wstrzykiwany w testach; kolejka i okno go nie
+    podają. To połączenie sieciowe działa wyłącznie na polecenie, więc
+    rodzaju w `uslugi.kolejka` nie ma: nic w tle nie wysyła poczty."""
+    return uslugi_mail.wyslij_fakture(
+        cfg,
+        conn,
+        faktura_id=faktura_id,
+        odbiorcy=odbiorcy,
+        kontekst=kontekst,
+        tresc=tresc,
+        klient=klient,
+    )
+
+
+def zbuduj_teke_ksiegowa(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    miesiac: int,
+) -> uslugi_teka.WynikTeki:
+    """ZIP miesiąca dla księgowej (faktury, rejestry VAT, JPK_V7M) —
+    `uslugi.teka.zbuduj_teke_ksiegowa`. Zbieranie dowodów, zero
+    decyzji; braki opisuje sama usługa."""
+    return uslugi_teka.zbuduj_teke_ksiegowa(
+        cfg, conn, kontekst=kontekst, rok=rok, miesiac=miesiac
+    )
 
 
 def pobierz_szkic_do_wznowienia(

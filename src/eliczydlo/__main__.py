@@ -2699,6 +2699,44 @@ def _polecenie_sekrety_zaszyfruj_haslo_p12(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_sekrety_zaszyfruj_haslo_smtp(args: argparse.Namespace) -> int:
+    """`sekrety zaszyfruj-haslo-smtp` — zamienia hasło konta SMTP na
+    szyfrogram DPAPI, ten sam kontrakt co `zaszyfruj-haslo-p12`: hasło
+    ze standardowego wejścia (nigdy z argumentu, który widać w liście
+    procesów i historii powłoki), wpis do wklejenia wypisany, pliku
+    sekretów program nie zapisuje sam."""
+    import getpass
+
+    from eliczydlo.core import config as core_config, sekrety
+
+    cfg = core_config.wczytaj(sciezka_config=args.config)
+    # Źródło sprawdzone PRZED pytaniem o hasło — ten sam powód co w
+    # `zaszyfruj-haslo-p12`: przy systemd-credentials szyfrogram DPAPI
+    # byłby bezużyteczny.
+    try:
+        sekrety.wymagaj_zrodla_dpapi_smtp(cfg)
+    except (KonfiguracjaError, SekretyError) as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    haslo = getpass.getpass("Hasło konta SMTP ([mail] uzytkownik): ")
+    if not haslo:
+        print("Puste hasło — nic nie zaszyfrowano.", file=sys.stderr)
+        return 1
+
+    wpis = sekrety.zaszyfruj_haslo_smtp(cfg, haslo)
+    print()
+    print(f"Wklej do {sekrety.sciezka_sekretu(cfg, 'secrets.toml')}, w sekcji [mail]:")
+    print()
+    print(f"    {wpis}")
+    print()
+    print(
+        "UWAGA: szyfrogram odczyta wyłącznie to konto Windows i wyłącznie na tej "
+        "maszynie. Przy przeinstalowaniu systemu klucz DPAPI przepada — trzymaj "
+        "hasło też poza tą maszyną."
+    )
+    return 0
+
+
 def _polecenie_kontrahenci_sprawdz(args: argparse.Namespace) -> int:
     """`kontrahenci sprawdz {nip}` — sprawdza białą listę VAT i, gdy
     kontrahent jest znaleziony z adresem, zapisuje go do
@@ -3215,6 +3253,84 @@ def _wypisz_kolumne3(kpir, nr_ksef: str | None) -> None:
     if kpir.uzupelniono_teraz:
         print(f"  uzupełniono kolumnę 3 w kpir_wpis id={kpir.kpir_wpis_id}: {nr_ksef}")
         _wypisz_eksport(kpir.eksport)
+
+
+def _polecenie_faktury_email(args: argparse.Namespace) -> int:
+    """`faktury email` — PDF i XML jednej faktury mailem przez SMTP.
+
+    Połączenie z serwerem pocztowym powstaje TYLKO w tym poleceniu
+    (harmonogram i kolejka tej operacji nie mają), a hasło konta nigdy
+    nie przechodzi przez config ani argument wiersza poleceń — leży w
+    sekretach. Dowodem wysyłki jest wpis `faktura_email_wyslana`
+    w dziennik_zdarzen, nie ten napis."""
+    from eliczydlo.bledy import FakturyError, NieprawidloweDaneError
+    from eliczydlo.uslugi import faktury as uslugi_faktury
+    from eliczydlo.uslugi import mail as uslugi_mail
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        faktura_id = uslugi_faktury.faktura_po_numerze(conn, args.faktura)
+        if faktura_id is None:
+            print(f"BŁĄD: Nie ma faktury o numerze {args.faktura}.")
+            return 1
+        try:
+            wynik = uslugi_mail.wyslij_fakture(
+                cfg,
+                conn,
+                faktura_id=faktura_id,
+                odbiorcy=tuple(args.do),
+                tresc=args.tresc,
+                kontekst=_kontekst(cfg, f"faktury email {args.faktura}"),
+            )
+        except (
+            FakturyError,
+            NieprawidloweDaneError,
+            KonfiguracjaError,
+            SekretyError,
+        ) as e:
+            print(f"BŁĄD: {e}")
+            return 1
+    finally:
+        conn.close()
+    print(f"Wysłano fakturę {wynik.numer}:")
+    print(f"  odbiorcy:   {', '.join(wynik.odbiorcy)}")
+    print(f"  załączniki: {', '.join(wynik.zalaczniki)}")
+    print("  dowód:      wpis faktura_email_wyslana w dziennik_zdarzen")
+    return 0
+
+
+def _polecenie_faktury_teka(args: argparse.Namespace) -> int:
+    """`faktury teka` — ZIP miesiąca dla księgowej (faktury, rejestry
+    VAT, JPK_V7M) plus spis z sumami SHA-256. Teka niczego nie generuje
+    od nowa: bierze pliki, które już istnieją, a braki wypisuje z
+    poleceniem, jak je uzupełnić."""
+    from eliczydlo.bledy import NieprawidloweDaneError
+    from eliczydlo.uslugi import teka as uslugi_teka
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        try:
+            wynik = uslugi_teka.zbuduj_teke_ksiegowa(
+                cfg,
+                conn,
+                rok=args.rok,
+                miesiac=args.miesiac,
+                kontekst=_kontekst(cfg, f"teka dla księgowej {args.rok}-{args.miesiac:02d}"),
+            )
+        except (NieprawidloweDaneError, KonfiguracjaError) as e:
+            print(f"BŁĄD: {e}")
+            return 1
+    finally:
+        conn.close()
+    print(f"Teka zapisana: {wynik.sciezka_zip}")
+    print("Zawartość:")
+    for plik in wynik.pliki:
+        print(f"  {plik}")
+    if wynik.braki:
+        print("Braki (teka ich nie zawiera):")
+        for brak in wynik.braki:
+            print(f"  {brak}")
+    return 0
 
 
 def _polecenie_faktury_niezaksiegowane(args: argparse.Namespace) -> int:
@@ -8216,6 +8332,38 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
 
+    email_parser = faktury_sub.add_parser(
+        "email",
+        help="wyślij fakturę (PDF + XML) e-mailem przez SMTP; hasło konta w sekretach",
+    )
+    email_parser.add_argument(
+        "--faktura", required=True, metavar="NUMER", help="numer faktury, np. FV/2026/2"
+    )
+    email_parser.add_argument(
+        "--do",
+        action="append",
+        required=True,
+        metavar="ADRES",
+        help="adres odbiorcy; powtórz --do dla kolejnych odbiorców",
+    )
+    email_parser.add_argument(
+        "--tresc",
+        default=None,
+        help=(
+            "własny tekst listu; bez niego list ma tylko zdanie o "
+            "załączniku i numer KSeF"
+        ),
+    )
+
+    teka_parser = faktury_sub.add_parser(
+        "teka",
+        help="teka dla księgowej: ZIP miesiąca (faktury, rejestry VAT, JPK_V7M)",
+    )
+    teka_parser.add_argument("--rok", type=int, required=True)
+    teka_parser.add_argument(
+        "--miesiac", type=int, required=True, metavar="1-12", help="miesiąc okresu, 1-12"
+    )
+
     # --- dokumenty ---
     dokumenty_parser = subparsers.add_parser(
         "dokumenty", help="rejestr dokumentów: rejestracja, duplikaty, wersje"
@@ -8800,6 +8948,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="zaszyfruj hasło do ksef-{srodowisko}.p12 przez DPAPI (hasło z stdin)",
     )
     zaszyfruj_parser.add_argument("--srodowisko", default="prod", choices=["test", "prod"])
+    sekrety_sub.add_parser(
+        "zaszyfruj-haslo-smtp",
+        help="zaszyfruj hasło konta SMTP przez DPAPI (hasło z stdin)",
+    )
 
     # --- parytet z oknem ---
     # Podpolecenia dopisane do istniejących grup są tu, w jednym bloku,
@@ -9396,6 +9548,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ):
         return _polecenie_faktury_dokoncz_ksiegowanie(args)
 
+    if args.polecenie == "faktury" and getattr(args, "faktury_polecenie", None) == "email":
+        return _polecenie_faktury_email(args)
+
+    if args.polecenie == "faktury" and getattr(args, "faktury_polecenie", None) == "teka":
+        return _polecenie_faktury_teka(args)
+
     if args.polecenie == "zlozenia":
         if getattr(args, "zlozenia_polecenie", None) == "dodaj":
             return _polecenie_zlozenia_dodaj(args)
@@ -9432,6 +9590,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         getattr(args, "sekrety_polecenie", None) == "zaszyfruj-haslo-p12"
     ):
         return _polecenie_sekrety_zaszyfruj_haslo_p12(args)
+
+    if args.polecenie == "sekrety" and (
+        getattr(args, "sekrety_polecenie", None) == "zaszyfruj-haslo-smtp"
+    ):
+        return _polecenie_sekrety_zaszyfruj_haslo_smtp(args)
 
     if args.polecenie == "kontrahenci" and getattr(args, "kontrahenci_polecenie", None) == "sprawdz":
         return _polecenie_kontrahenci_sprawdz(args)

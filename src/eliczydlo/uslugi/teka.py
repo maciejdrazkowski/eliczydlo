@@ -1,0 +1,194 @@
+"""Teka dla księgowej: ZIP z jednym miesiącem księgowości.
+
+W środku są DOWODY, nie raporty: PDF i XML każdej faktury miesiąca
+(oryginał to XML z KSeF, PDF jego wizualizacja), rejestry VAT sprzedaży
+i zakupu za okres w CSV oraz wygenerowany JPK_V7M tego okresu, jeśli
+istnieje. Do tego `spis.csv` z sumą kontrolną SHA-256 każdego pliku —
+księgowa sprawdza nim, czy teka dojechała w całości.
+
+Teka jest CZYSTA WZGLĘDEM BAZY: niczego w księgach nie dopisuje, niczego
+nie generuje od nowa. Rejestry CSV i ZIP lądują w `dane/eksport/` (poza
+gitem), JPK bierze ten, który użytkownik wygenerował wcześniej — brak
+JPK wypada na listę `braki` z poleceniem, jak go zrobić, zamiast cichego
+pominięcia.
+"""
+
+from __future__ import annotations
+
+import csv
+import hashlib
+import io
+import sqlite3
+import zipfile
+from dataclasses import dataclass
+from pathlib import Path
+
+from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import dziennik
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.transakcja import transakcja
+from eliczydlo.rejestr_vat import eksport as rv_eksport
+from eliczydlo.uslugi.mail import nazwa_zalacznika_faktury
+from eliczydlo.uslugi.wejscie import operacja
+
+
+@dataclass(frozen=True)
+class WynikTeki:
+    sciezka_zip: Path
+    #: Nazwy plików wewnątrz ZIP-a w kolejności zapisania.
+    pliki: tuple[str, ...]
+    #: Co zostało pominięte i dlaczego — faktury bez plików, brakujące JPK.
+    braki: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class _Wpis:
+    #: Nazwa pliku wewnątrz ZIP-a.
+    nazwa: str
+    #: Plik na dysku, którego bajty trafiają do teki.
+    zrodlo: Path
+    rodzaj: str
+
+
+def _faktury_okresu(conn: sqlite3.Connection, okres: str) -> list[sqlite3.Row]:
+    conn.row_factory = sqlite3.Row
+    return conn.execute(
+        "SELECT id, numer, sciezka_xml, sciezka_pdf FROM faktura_sprzedazy "
+        "WHERE substr(data_wystawienia, 1, 7) = ? "
+        "ORDER BY data_wystawienia, numer",
+        (okres,),
+    ).fetchall()
+
+
+def _wpisy_faktur(conn: sqlite3.Connection, okres: str) -> tuple[list[_Wpis], list[str]]:
+    wpisy: list[_Wpis] = []
+    braki: list[str] = []
+    for w in _faktury_okresu(conn, okres):
+        numer: str = w["numer"]
+        for rodzaj, rozszerzenie, sciezka in (
+            ("faktura XML", "xml", w["sciezka_xml"]),
+            ("faktura PDF", "pdf", w["sciezka_pdf"]),
+        ):
+            if not sciezka or not Path(str(sciezka)).is_file():
+                braki.append(
+                    f"faktura {numer}: brak pliku {rozszerzenie.upper()}"
+                    + (
+                        " (ścieżka w bazie pusta)"
+                        if sciezka
+                        else ""
+                    )
+                )
+                continue
+            wpisy.append(
+                _Wpis(
+                    nazwa=f"faktury/{nazwa_zalacznika_faktury(numer, rozszerzenie)}",
+                    zrodlo=Path(str(sciezka)),
+                    rodzaj=rodzaj,
+                )
+            )
+    return wpisy, braki
+
+
+def _wpisy_rejestrow(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> list[_Wpis]:
+    """CSV-y obu rejestrów VAT za okres — pisane do `dane/eksport/` (ten
+    sam katalog co eksporty roczne), żeby zostały na dysku także po
+    skasowaniu teki."""
+    katalog = cfg.sciezka("eksport")
+    katalog.mkdir(parents=True, exist_ok=True)
+    wpis_sprzedaz = rv_eksport.eksportuj_sprzedaz_okres(
+        conn, okres, katalog / f"rejestr-vat-sprzedaz-{okres}.csv"
+    )
+    wpis_zakup = rv_eksport.eksportuj_zakup_okres(
+        conn, okres, katalog / f"rejestr-vat-zakup-{okres}.csv"
+    )
+    return [
+        _Wpis(f"rejestry/{wpis_sprzedaz.name}", wpis_sprzedaz, "rejestr VAT sprzedaż"),
+        _Wpis(f"rejestry/{wpis_zakup.name}", wpis_zakup, "rejestr VAT zakup"),
+    ]
+
+
+def _wpis_jpk_v7m(conn: sqlite3.Connection, okres: str) -> tuple[_Wpis | None, list[str]]:
+    """JPK_V7M za okres — TEN, co użytkownik wygenerował (`jpk v7m`).
+    Teka nie generuje deklaracji: zapis deklaracji to mutacja, a teka
+    ma być zbieraniem dowodów."""
+    wiersz = conn.execute(
+        "SELECT sciezka_xml FROM jpk_v7m_deklaracja WHERE okres = ?", (okres,)
+    ).fetchone()
+    if wiersz is None or not wiersz["sciezka_xml"]:
+        return None, [
+            f"JPK_V7M za {okres} nie jest wygenerowany — zbuduj go poleceniem "
+            "`jpk v7m --okres " + okres + "` i dołóż do kolejnej teki."
+        ]
+    sciezka = Path(str(wiersz["sciezka_xml"]))
+    if not sciezka.is_file():
+        return None, [
+            f"JPK_V7M za {okres}: baza wskazuje {sciezka}, ale pliku tam nie ma."
+        ]
+    return _Wpis(f"jpk/{sciezka.name}", sciezka, "JPK_V7M"), []
+
+
+def _spis(wpisy: list[_Wpis]) -> str:
+    bufor = io.StringIO()
+    writer = csv.writer(bufor, lineterminator="\n")
+    writer.writerow(("plik", "rodzaj", "sha256"))
+    for wpis in wpisy:
+        suma = hashlib.sha256(wpis.zrodlo.read_bytes()).hexdigest()
+        writer.writerow((wpis.nazwa, wpis.rodzaj, suma))
+    return bufor.getvalue()
+
+
+def zbuduj_teke_ksiegowa(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    miesiac: int,
+    kontekst: Kontekst,
+) -> WynikTeki:
+    """Składa ZIP jednego miesiąca do `dane/eksport/teka-ksiegowa-{okres}.zip`.
+
+    Miesiąc BEZ faktur nie jest odmawiany: puste rejestry w spisie mówią
+    więcej niż odmowa, a księgowa dostaje spójny miesiąc, nie wyjątek.
+    Czego wygenerować nie da się przez zbieranie (brak JPK, faktury bez
+    plików), idzie na listę `braki` i do dziennika zdarzeń — ciche
+    pominięcie wyglądałoby w biurze jak kompletna teka."""
+    if not 1 <= miesiac <= 12:
+        raise NieprawidloweDaneError(
+            f"Miesiąc {miesiac} nie istnieje — podaj liczbę od 1 do 12.",
+            kod="teka.zly_miesiac",
+        )
+    okres = f"{rok}-{miesiac:02d}"
+    with operacja(conn, kontekst):
+        wpisy_faktur, braki_faktur = _wpisy_faktur(conn, okres)
+        wpisy_rejestrow = _wpisy_rejestrow(cfg, conn, okres)
+        wpis_jpk, braki_jpk = _wpis_jpk_v7m(conn, okres)
+        wpisy = [
+            *wpisy_faktur,
+            *wpisy_rejestrow,
+            *( [wpis_jpk] if wpis_jpk is not None else [] ),
+        ]
+        braki = (*braki_faktur, *braki_jpk)
+
+        katalog = cfg.sciezka("eksport")
+        katalog.mkdir(parents=True, exist_ok=True)
+        sciezka_zip = katalog / f"teka-ksiegowa-{okres}.zip"
+        with zipfile.ZipFile(sciezka_zip, "w", compression=zipfile.ZIP_DEFLATED) as teka:
+            for wpis in wpisy:
+                teka.write(wpis.zrodlo, arcname=wpis.nazwa)
+            teka.writestr("spis.csv", _spis(wpisy))
+        nazwy = (*[wpis.nazwa for wpis in wpisy], "spis.csv")
+
+        with transakcja(conn):
+            dziennik.zapisz(
+                conn,
+                "teka_ksiegowa",
+                encja="teka_ksiegowa",
+                dane_po={
+                    "okres": okres,
+                    "pliki": list(nazwy),
+                    "braki": list(braki),
+                    "sciezka_zip": str(sciezka_zip),
+                },
+            )
+        return WynikTeki(sciezka_zip=sciezka_zip, pliki=nazwy, braki=braki)

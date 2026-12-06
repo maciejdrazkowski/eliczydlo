@@ -376,6 +376,87 @@ def zaszyfruj_haslo_p12(cfg: Konfiguracja, srodowisko: str, haslo: str) -> str:
     return f'haslo_p12_{srodowisko}_dpapi = "{dpapi.zaszyfruj(haslo.encode("utf-8"))}"'
 
 
+def wymagaj_zrodla_dpapi_smtp(cfg: Konfiguracja) -> None:
+    """Odmowa (`SekretyError` z gotowym poleceniem `systemd-creds`), gdy
+    źródłem sekretów nie jest DPAPI. Odpowiednik `wymagaj_zrodla_dpapi`
+    dla hasła SMTP; CLI odmawia ZANIM poprosi o hasło."""
+    if zrodlo_sekretow(cfg) == ZRODLO_SYSTEMD:
+        nazwa = nazwa_poswiadczenia(cfg, "haslo_smtp")
+        raise SekretyError(
+            f'[sekrety] zrodlo = "{ZRODLO_SYSTEMD}": hasła nie szyfruje się '
+            "DPAPI. Na serwerze: printf '%s' 'HASLO' | systemd-creds encrypt "
+            f"--with-key=host --name={nazwa} - /etc/eliczydlo/creds/{nazwa}.cred", kod="sekrety.zrodlo_dpapi_niedostepne"
+        )
+
+
+def zaszyfruj_haslo_smtp(cfg: Konfiguracja, haslo: str) -> str:
+    """Zwraca wpis do wklejenia do `secrets.toml` w sekcji `[mail]`.
+
+    Ten sam kontrakt co `zaszyfruj_haslo_p12`: program NIE zapisuje
+    `secrets.toml` sam (plik należy do właściciela), a przy źródle
+    `systemd-credentials` odmawia i podaje polecenie `systemd-creds`."""
+    wymagaj_zrodla_dpapi_smtp(cfg)
+    return f'haslo_smtp_dpapi = "{dpapi.zaszyfruj(haslo.encode("utf-8"))}"'
+
+
+def _haslo_smtp_z_poswiadczenia(cfg: Konfiguracja) -> str | None:
+    """Hasło SMTP z poświadczenia `<NIP>.haslo_smtp`. `None`, gdy
+    poświadczenia nie ma.
+
+    Bajty są brane dosłownie, więc znak nowej linii na końcu jest
+    odmową, nie obcięciem — `echo haslo | systemd-creds encrypt` dokleja
+    `\\n`, a program nie zgaduje, czy należy on do hasła (ta sama
+    decyzja co w `_haslo_p12_z_poswiadczenia`)."""
+    plik = sciezka_sekretu(cfg, "haslo_smtp")
+    if not plik.is_file():
+        return None
+    haslo = plik.read_bytes()
+    if haslo.endswith(b"\n"):
+        raise SekretyError(
+            f"poświadczenie {plik.name} kończy się znakiem nowej linii. "
+            "Zaszyfruj hasło bez niego: printf '%s' 'HASLO' | systemd-creds "
+            f"encrypt --with-key=host --name={plik.name} - {plik.name}.cred", kod="sekrety.poswiadczenie_znak_nowej_linii"
+        )
+    return haslo.decode("utf-8")
+
+
+def wczytaj_haslo_smtp(cfg: Konfiguracja) -> str | None:
+    """Hasło konta SMTP (`[mail] uzytkownik`) podmiotu z `cfg`. Zwraca
+    `None`, gdy sekretu nie ma — to NIE jest błąd tego modułu: wołający
+    (`uslugi.mail`) decyduje, czy brak hasła ma zatrzymać wysyłkę z
+    czytelnym `KonfiguracjaError` (tak, wysyłka bez hasła jest
+    odmawiana, nie ponawiana).
+
+    Preferowany klucz to `haslo_smtp_dpapi` w `secrets.toml` (szyfrogram
+    DPAPI w base64, patrz `core.dpapi`; zapisuje go polecenie
+    `eliczydlo sekrety zaszyfruj-haslo-smtp`). Przy źródle
+    `systemd-credentials` hasło jest poświadczeniem
+    `<NIP>.haslo_smtp`.
+
+    W ODRÓŻNIENIU OD `_haslo_p12` NIE MA tu jawnego klucza zapasowego:
+    hasło `.p12` żyło w `secrets.toml` jawnym tekstem zanim powstał
+    szyfrogram DPAPI, więc program musiał nadal czytać stary wpis.
+    Hasło SMTP rodzi się razem z tą funkcją — nie ma dla niego stanu
+    "sprzed", a zapis hasła jawnym tekstem w pliku, który bywa edytowany
+    i kopiowany, to ryzyko bez potrzeby. Sekretu brak = zwykłe `None`."""
+    if zrodlo_sekretow(cfg) == ZRODLO_SYSTEMD:
+        return _haslo_smtp_z_poswiadczenia(cfg)
+    plik = sciezka_sekretu(cfg, "secrets.toml")
+    if not plik.is_file():
+        return None
+    with plik.open("rb") as f:
+        dane = tomllib.load(f)
+    szyfrogram = dane.get("mail", {}).get("haslo_smtp_dpapi")
+    if not szyfrogram:
+        return None
+    try:
+        return dpapi.odszyfruj(str(szyfrogram)).decode("utf-8")
+    except SekretyError as blad:
+        raise SekretyError(
+            f"{plik}: [mail] haslo_smtp_dpapi nie daje się odszyfrować.\n{blad}", kod="sekrety.haslo_smtp_nieodszyfrowane"
+        ) from blad
+
+
 def wczytaj_certyfikat_ksef(cfg: Konfiguracja, srodowisko: str) -> CertyfikatKSeF | None:
     """Wczytuje `ksef-{srodowisko}.p12` z katalogu sekretów.
 

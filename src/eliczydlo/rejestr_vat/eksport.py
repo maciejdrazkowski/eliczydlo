@@ -30,6 +30,18 @@ def _pusty_gdy_none(wartosc: object) -> object:
     return "" if wartosc is None else wartosc
 
 
+def _eksportuj(
+    conn: sqlite3.Connection, wiersze: list[sqlite3.Row], pola: tuple[str, ...], sciezka: Path
+) -> Path:
+    sciezka.parent.mkdir(parents=True, exist_ok=True)
+    with sciezka.open("w", encoding="utf-8", newline="") as f:
+        writer = csv.writer(f, lineterminator="\n")
+        writer.writerow(pola)
+        for w in wiersze:
+            writer.writerow([_pusty_gdy_none(w[pole]) for pole in pola])
+    return sciezka
+
+
 def eksportuj_sprzedaz(conn: sqlite3.Connection, rok: int, sciezka: Path) -> Path:
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
@@ -37,14 +49,19 @@ def eksportuj_sprzedaz(conn: sqlite3.Connection, rok: int, sciezka: Path) -> Pat
         "ORDER BY okres, faktura_sprzedazy_id",
         (f"{rok}-%",),
     ).fetchall()
+    return _eksportuj(conn, wiersze, _POLA_SPRZEDAZ, sciezka)
 
-    sciezka.parent.mkdir(parents=True, exist_ok=True)
-    with sciezka.open("w", encoding="utf-8", newline="") as f:
-        writer = csv.writer(f, lineterminator="\n")
-        writer.writerow(_POLA_SPRZEDAZ)
-        for w in wiersze:
-            writer.writerow([_pusty_gdy_none(w[pole]) for pole in _POLA_SPRZEDAZ])
-    return sciezka
+
+def eksportuj_sprzedaz_okres(conn: sqlite3.Connection, okres: str, sciezka: Path) -> Path:
+    """Jeden miesiąc (`okres` = `RRRR-MM`) — paczka dla księgowej.
+    Kolumny i porządek identyczne jak w eksportzie rocznym."""
+    conn.row_factory = sqlite3.Row
+    wiersze = conn.execute(
+        "SELECT * FROM rejestr_vat_sprzedaz WHERE okres = ? "
+        "ORDER BY okres, faktura_sprzedazy_id",
+        (okres,),
+    ).fetchall()
+    return _eksportuj(conn, wiersze, _POLA_SPRZEDAZ, sciezka)
 
 
 def eksportuj_zakup(conn: sqlite3.Connection, rok: int, sciezka: Path) -> Path:
@@ -54,14 +71,18 @@ def eksportuj_zakup(conn: sqlite3.Connection, rok: int, sciezka: Path) -> Path:
         "ORDER BY okres, faktura_zakupu_id",
         (f"{rok}-%",),
     ).fetchall()
+    return _eksportuj(conn, wiersze, _POLA_ZAKUP, sciezka)
 
-    sciezka.parent.mkdir(parents=True, exist_ok=True)
-    with sciezka.open("w", encoding="utf-8", newline="") as f:
-        writer = csv.writer(f, lineterminator="\n")
-        writer.writerow(_POLA_ZAKUP)
-        for w in wiersze:
-            writer.writerow([_pusty_gdy_none(w[pole]) for pole in _POLA_ZAKUP])
-    return sciezka
+
+def eksportuj_zakup_okres(conn: sqlite3.Connection, okres: str, sciezka: Path) -> Path:
+    """Jeden miesiąc (`okres` = `RRRR-MM`) — paczka dla księgowej."""
+    conn.row_factory = sqlite3.Row
+    wiersze = conn.execute(
+        "SELECT * FROM rejestr_vat_zakup WHERE okres = ? "
+        "ORDER BY okres, faktura_zakupu_id",
+        (okres,),
+    ).fetchall()
+    return _eksportuj(conn, wiersze, _POLA_ZAKUP, sciezka)
 
 
 def eksportuj_wszystko(conn: sqlite3.Connection, katalog_eksport: Path, rok: int) -> list[Path]:
