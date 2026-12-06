@@ -14,7 +14,7 @@ from xml.sax.saxutils import escape
 import httpx
 import pytest
 
-from eliczydlo.bledy import SekretyError
+from eliczydlo.bledy import KonfiguracjaError, SekretyError
 from eliczydlo.core import db, dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
@@ -158,6 +158,42 @@ def test_gus_prod_z_kluczem_z_sekretow_dziala(conn, cfg, kontekst, tmp_path: Pat
 
     assert wynik.znaleziony is True
     plik_klucza.unlink()
+
+
+def test_gus_testowe_bez_sekcji_sekrety_dziala(conn, tmp_path: Path, kontekst):
+    """Domyślne środowisko testowe działa na configach BEZ `[sekrety]`:
+    odczyt sekretu bez wskazanego źródła to odmowa `KonfiguracjaError`,
+    więc klucz z sekretów może być czytany dopiero przy prod (decyzja
+    właściciela: domyślnie test, prod na żądanie)."""
+    cfg_bez_sekretow = Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={"firma": {"nip": NIP_TESTOWY, "nazwa": "Testowa"}},
+    )
+
+    with _atrapa_gus("1112223333") as client:
+        wynik = uslugi_kontrahenci.sprawdz_gus_i_zapisz_cache(
+            cfg_bez_sekretow, conn, "1112223333", kontekst=kontekst, client=client
+        )
+
+    assert wynik.znaleziony is True
+    assert kontrahenci_cache.pobierz(conn, "1112223333") is not None
+
+
+def test_gus_prod_bez_zrodla_sekretow_odmawia_przed_zapytaniem(conn, tmp_path: Path, kontekst):
+    """Prod bez `[sekrety] zrodlo` w configu odmawia PRZED zapytaniem
+    (`KonfiguracjaError`: program nie wybiera źródła sekretów sam) i nie
+    zostawia wpisu w dzienniku, bo sprawdzenie się nie odbyło."""
+    cfg_bez_sekretow = Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={"firma": {"nip": NIP_TESTOWY, "nazwa": "Testowa"}},
+    )
+
+    with pytest.raises(KonfiguracjaError):
+        uslugi_kontrahenci.sprawdz_gus_i_zapisz_cache(
+            cfg_bez_sekretow, conn, "1112223333", srodowisko="prod", kontekst=kontekst
+        )
+    wpisy = dziennik.wpisy(conn, "kontrahenci_cache")
+    assert not [w for w in wpisy if w["operacja"] == "sprawdzenie_gus"]
 
 
 def test_vies_zapisuje_dowod_w_dzienniku(conn, cfg, kontekst):

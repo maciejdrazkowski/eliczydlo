@@ -475,7 +475,17 @@ def sprawdz_gus_i_zapisz_cache(
         raise NieprawidloweDaneError(
             "Podaj NIP przed sprawdzeniem w GUS.", kod="kontrahenci.gus_brak_nip"
         )
-    klucz = sekrety.wczytaj_klucz_gus(cfg)
+    # Klucz użytkownika czytany z sekretów WYŁĄCZNIE dla środowiska
+    # produkcyjnego: sprawdzenie testowe ma działać kluczem publicznym
+    # dokumentacji na każdej maszynie, także bez `[sekrety] zrodlo` w
+    # configu (odczyt sekretu bez wskazanego źródła to odmowa
+    # `KonfiguracjaError`, co odebrałoby domyślne środowisko — decyzja
+    # właściciela: domyślnie test, prod na żądanie). Produkcyjny klucz
+    # nigdy nie pochodzi z configu.
+    if srodowisko == gus.SRODOWISKO_PROD:
+        klucz = sekrety.wczytaj_klucz_gus(cfg)
+    else:
+        klucz = None
     with operacja(conn, kontekst):
         wynik = gus.sprawdz(czysty, srodowisko=srodowisko, klucz=klucz, client=client)
 
