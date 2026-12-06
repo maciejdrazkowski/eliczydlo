@@ -32,6 +32,7 @@ do wartości sprzed przełączenia: program przełączony na
 `prod` bez wiersza w dzienniku byłby ekranem twierdzącym coś, czego baza
 nie potwierdza. Ekran sam nie liczy treści ostrzeżenia — to
 `uslugi.ustawienia.ostrzezenie_zmiany_srodowiska` (domena), pokazywane
+przez dialog.
 
 ## Wniosek o certyfikat KSeF
 
