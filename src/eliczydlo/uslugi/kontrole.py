@@ -53,6 +53,7 @@ __all__ = [
     "KSEF_KARY_OD",
     "LIMIT_OFFLINE24_MIESIECZNIE",
     "miesiac_pierwszego_przychodu",
+    "MIESIAC_DOPELNIK",
 ]
 
 

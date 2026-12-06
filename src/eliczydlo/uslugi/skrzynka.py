@@ -45,11 +45,11 @@ tylko AGREGUJE (wzorzec: `uslugi.diagnostyka.stan_systemu`):
 | Umowy i polisy | `uslugi.umowy.wygasajace` | umowy i polisy wygasające w progu z `config.toml` albo wygasłe i niezamknięte |
 | Stawki na nowy rok | `podatki.stawki.gotowosc_roku` | od 1 grudnia: brak modułu stawek albo reguł rejestru na rok następny, z aktami, z których wartość wziąć |
 | Limit zwolnienia VAT | `uslugi.zwolnienie_vat.licznik` | zużycie rocznego limitu zwolnienia podmiotowego z VAT (art. 113): ostrzeżenie przy 80%, alarm przy 95%, odmowa stawek roku płynie do błędów źródeł |
-| KSeF od 2027 | `uslugi.kontrole` | grudzień 2026: koniec wyjątku faktur poza KSeF (liczby offline24), stan prawny kar z art. 106ni, numer KSeF w tytule przelewu — każda z dopiskiem, czego program nie wie |
-| Biała lista | `uslugi.kontrahenci.faktury_wymagajace_sprawdzenia` | faktury zakupu od 15 000 zł bez potwierdzonego rachunku w wykazie MF |
-| Ulga 90 dni | `uslugi.kontrole.rozrachunki_po_terminie` | rozrachunki ksiąg niezapłacone 90 dni po terminie: dłużnik (zwiększenie dochodu, korekta VAT) i wierzyciel (ulga na złe długi) |
+| KSeF od 2027 | `uslugi.kontrole` | grudzień 2026: koniec wyjątku faktur poza KSeF (liczby offline24 i miesięczna wartość sprzedaży wobec limitu 10 000 zł z art. 145m), stan prawny kar z art. 106ni, numer KSeF w tytule przelewu (art. 108g) — każda każe sprawdzić Dz.U. przed 1.01.2027, bo program nowelizacji nie śledzi |
+| Biała lista | `uslugi.kontrahenci.faktury_wymagajace_sprawdzenia` | faktury zakupu powyżej 15 000 zł bez potwierdzonego rachunku w wykazie MF |
+| Ulga 90 dni | `uslugi.kontrole.rozrachunki_po_terminie` | rozrachunki ksiąg niezapłacone 90 dni po terminie: dłużnik (zwiększenie przychodu, korekta odliczonego VAT) i wierzyciel (obniżenie przychodu albo podstawy opodatkowania, korekta podatku należnego) |
 | Próg skali | `uslugi.kontrole.prog_skali` | dochód narastająco wobec progu 120 000 zł (80 i 95 procent udziału), tor skali |
-| Forma opodatkowania | `uslugi.kontrole.termin_wyboru_formy_opodatkowania` | grudzień i styczeń: termin oświadczenia o formie na rok następny (art. 9a ust. 2 ustawy o PIT) |
+| Forma opodatkowania | `uslugi.kontrole.termin_wyboru_formy_opodatkowania` | miesiąc pierwszego przychodu z ksiąg wyznacza termin oświadczenia o formie (art. 9a ust. 2 ustawy o PIT: 20. dzień miesiąca następnego, pierwszy przychód w grudniu — koniec roku) |
 | CIT na nowy rok | `uslugi.kontrole.profil_cit_pokrywa_rok` | grudzień: kartoteka podatkowa spółki nie obejmuje roku następnego |
 
 Awaria JEDNEGO źródła nie gasi skrzynki — każde jest w osobnym
@@ -1649,7 +1649,6 @@ def _pozycje_zmian_ksef(conn: sqlite3.Connection, dzisiaj: date) -> tuple[Pozycj
             kategoria="Terminy",
             waga="Wysoki" if (termin_roku - dzisiaj).days <= DNI_TERMIN_PILNY else "Średni",
             tytul="Koniec wyjątku faktur poza KSeF 31.12.2026 r.",
-            tytul="Koniec wyjątku faktur poza KSeF 31.12.2026 r.",
             zdanie=(
                 "Art. 145m ustawy o VAT (Dz.U. 2026 poz. 1263) pozwalał "
                 "w okresie 1.04–31.12.2026 r. wystawiać faktury poza KSeF "
@@ -1924,18 +1923,24 @@ def _pozycje_progu_skali(
 def _pozycje_formy_opodatkowania(
     cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
 ) -> tuple[PozycjaSkrzynki, ...]:
-    """Termin oświadczenia o formie opodatkowania na rok następny —
-    kontrolka 17 (grudzień i styczeń, art. 9a ust. 2 ustawy o PIT).
+    """Termin oświadczenia o formie opodatkowania — kontrolka 17.
 
-    Program nie składa oświadczeń i nie wybiera formy: pokazuje termin,
-    obecną formę z profilu i mówi, które silniki ma. Spółka nie dostaje
-    pozycji — jej decyzją jest kartoteka CIT (źródło niżej)."""
+    Art. 9a ust. 2 ustawy o PIT liczy termin od miesiąca PIERWSZEGO
+    przychodu w roku podatkowym, więc miesiąc ten program czyta z ksiąg
+    (`uslugi.kontrole.miesiac_pierwszego_przychodu`); bez przychodu w
+    księgach terminu nie da się wyznaczyć i kontrolka milczy (reguła
+    twarda 5). Pozycja znika z upływem terminu EFEKTYWNEGO (po
+    przesunięciu na dzień roboczy), tak jak liczy terminarz. Spółka nie
+    dostaje pozycji — jej decyzją jest kartoteka CIT (źródło niżej)."""
     if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return ()
-    ustawowy = uslugi_kontrole.termin_wyboru_formy_opodatkowania(dzisiaj)
-    if ustawowy is None:
+    miesiac = uslugi_kontrole.miesiac_pierwszego_przychodu(conn, rok=dzisiaj.year)
+    if miesiac is None:
         return ()
+    ustawowy = uslugi_kontrole.termin_wyboru_formy_opodatkowania(miesiac)
     termin = terminarz_model.przesun_na_dzien_roboczy(ustawowy)
+    if termin < dzisiaj:
+        return ()
     try:
         forma = podatki_deklaracja.forma_na_dzien(conn, dzisiaj)
     except Exception:
@@ -1944,24 +1949,22 @@ def _pozycje_formy_opodatkowania(
         # zdania „obecna forma".
         forma = ""
     dopisek_formy = f" Obecna forma wg profilu: {forma}." if forma else ""
-    # Grudzień: decyzja skutkuje od stycznia roku następnego; styczeń:
-    # ostatni moment na skutek od lutego. Dwa konteksty, dwa zdania.
-    if dzisiaj.month == 12:
-        skutkiem_rok = dzisiaj.year + 1
-        skutkiem = f"stycznia {skutkiem_rok} r."
-    else:
-        skutkiem_rok = dzisiaj.year
-        skutkiem = f"lutego {skutkiem_rok} r."
+    miesiac_przychodu = (
+        f"{uslugi_kontrole.MIESIAC_DOPELNIK[int(miesiac[5:7]) - 1]} {miesiac[:4]} r."
+    )
     return (
         PozycjaSkrzynki(
-            identyfikator=f"kontrola:forma-opodatkowania:{skutkiem_rok}",
+            identyfikator=f"kontrola:forma-opodatkowania:{ustawowy.year}",
             kategoria="Do decyzji",
             waga="Średni",
-            tytul=f"Forma opodatkowania od {skutkiem}",
+            tytul="Termin oświadczenia o formie opodatkowania",
             zdanie=(
-                f"Oświadczenie o formie opodatkowania skutkującym od "
-                f"{skutkiem} (art. 9a ust. 2 ustawy o PIT) składa "
-                "właściciel do naczelnika; termin ustawowy to "
+                "Art. 9a ust. 2 ustawy o PIT: oświadczenie o wyborze "
+                "formy opodatkowania składa się do 20. dnia miesiąca "
+                "następującego po miesiącu pierwszego przychodu w roku "
+                "podatkowym, albo do końca roku podatkowego, gdy pierwszy "
+                "przychód przypada w grudniu. Pierwszy przychód z ksiąg: "
+                f"{miesiac_przychodu}, więc termin ustawowy to "
                 f"{ustawowy.strftime('%d.%m.%Y')}"
                 + (
                     f", przesunięty na {termin.strftime('%d.%m.%Y')}, bo "
@@ -2002,7 +2005,7 @@ def _pozycje_profilu_cit(
         return ()
     rok = dzisiaj.year + 1
     pokrywa, powod = uslugi_kontrole.profil_cit_pokrywa_rok(conn, rok=rok)
-    if pokrywa:
+    if pokrywa or powod is None:
         return ()
     return (
         PozycjaSkrzynki(
@@ -2012,10 +2015,12 @@ def _pozycje_profilu_cit(
             tytul=f"Kartoteka podatkowa CIT na {rok} r. niekompletna",
             zdanie=(
                 f"{powod[0].upper()}{powod[1:]}. Status małego podatnika "
-                "(art. 19 ust. 1 pkt 2 i art. 4a pkt 10 ustawy o CIT, próg "
-                "2 mln euro przeliczany kursem NBP z października roku "
-                "poprzedniego) program przyjmuje od człowieka i nie wybiera "
-                "stawki sam."
+                "(art. 19 ust. 1 pkt 2 i art. 4a pkt 10 ustawy o CIT: "
+                "przychód ze sprzedaży wraz z VAT nieprzekraczający w "
+                "poprzednim roku podatkowym 2 mln euro po przeliczeniu po "
+                "średnim kursie NBP z pierwszego dnia roboczego "
+                "października, w zaokrągleniu do 1000 zł) program przyjmuje "
+                "od człowieka i nie wybiera stawki sam."
             ),
             termin=None,
             termin_tekst="",

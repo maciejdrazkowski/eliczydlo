@@ -158,7 +158,9 @@ def faktury_wymagajace_sprawdzenia(
     *,
     prog: Decimal = PROG_WERYFIKACJI_RACHUNKU,
 ) -> list[FakturaDoSprawdzenia]:
-    """Faktury zakupu od progu w górę, dla których nie ma jeszcze
+    """Faktury zakupu o wartości PRZEKRACZAJĄCEJ próg (ustawa mówi
+    „przekraczającej 15 000 zł", więc dokładnie 15 000 zł listy nie
+    trafia), dla których nie ma jeszcze
     POZYTYWNEGO sprawdzenia rachunku.
 
     Odpowiedź odmowna i nieudane zapytanie NIE zdejmują faktury z tej
@@ -176,7 +178,7 @@ def faktury_wymagajace_sprawdzenia(
             SELECT f.id, f.numer_faktury, f.sprzedawca_nip, f.sprzedawca_nazwa,
                    f.brutto, f.data_wystawienia, f.nr_ksef
             FROM faktura_zakupu AS f
-            WHERE CAST(f.brutto AS REAL) >= ?
+            WHERE CAST(f.brutto AS REAL) > ?
               AND NOT EXISTS (
                     SELECT 1 FROM weryfikacja_rachunku AS w
                      WHERE w.faktura_zakupu_id = f.id AND w.przypisany = 1
@@ -262,8 +264,8 @@ def liczniki_bialej_listy(
 ) -> tuple[int, int, int]:
     """Trzy liczniki kafla „Biała lista VAT" ekranu VAT/JPK. Zwraca
     `(sprawdzone, ostrzeżenie,
-    niesprawdzone)` — faktury zakupu od progu `PROG_WERYFIKACJI_
-    RACHUNKU` w górę, wystawione w miesiącu `okres` ('RRRR-MM').
+    niesprawdzone)` — faktury zakupu powyżej progu `PROG_WERYFIKACJI_
+    RACHUNKU`, wystawione w miesiącu `okres` ('RRRR-MM').
 
     Ten sam próg i ten sam zbiór faktur co `faktury_wymagajace_
     sprawdzenia` (tylko ograniczony do jednego miesiąca) — ta funkcja
@@ -301,7 +303,7 @@ def liczniki_bialej_listy(
                      WHERE w.faktura_zakupu_id = f.id AND w.przypisany = 0
                 ) AS ma_negatywne
             FROM faktura_zakupu AS f
-            WHERE CAST(f.brutto AS REAL) >= ?
+            WHERE CAST(f.brutto AS REAL) > ?
               AND substr(f.data_wystawienia, 1, 7) = ?
             """,
             (float(PROG_WERYFIKACJI_RACHUNKU), okres),

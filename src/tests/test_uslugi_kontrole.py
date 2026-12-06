@@ -10,8 +10,8 @@ prawną, więc testy pilnują trzech rzeczy:
    wymagania kontrolki 14; granica 90 dni ulgi dłużnika i wierzyciela
    dzień po dniu.
 3. **Przełożenie na wiersz skrzynki** — pozycja mówi to, co fakt, w tym
-   wprost to, czego program nie wie („nie prognozuje", „numer przepisu
-   niezweryfikowany"), i znika razem z powodem.
+   wprost to, czego program nie wie („nie prognozuje", „program
+   nowelizacji nie śledzi"), i znika razem z powodem.
 """
 
 from __future__ import annotations
@@ -31,6 +31,7 @@ from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import kontrole
 from eliczydlo.uslugi import skrzynka
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot, zasiej_zbieg_tytulow
@@ -98,6 +99,14 @@ def _dodaj_wpis_dzialalnosci(conn: sqlite3.Connection, *, miesiac: str, kwota: s
     conn.commit()
 
 
+def _zasiej_remanent(conn: sqlite3.Connection, rok: int) -> None:
+    """Remanent zerowy na 1. księgę roku — bez niego `zaksieguj_przychod`
+    twardo odmawia."""
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=rok, data_spisu=date(rok, 1, 14), wartosc=Decimal("0")
+    )
+
+
 # --- kontrola 5: licznik offline24 ------------------------------------------
 
 
@@ -128,7 +137,12 @@ def test_faktury_offline24_liczy_wylacznie_tryb_offline(conn: sqlite3.Connection
 
     fakty = kontrole.faktury_offline24(conn, rok=2026)
 
-    assert fakty == kontrole.FakturyOffline24(rok=2026, wystawiono=2, niedoslane=1)
+    assert fakty == kontrole.FakturyOffline24(
+        rok=2026,
+        wystawiono=2,
+        niedoslane=1,
+        sprzedaz_miesiecznie=(("2026-06", Decimal("369.00")),),
+    )
 
 
 def test_faktury_offline24_inny_rok_jest_pusty(conn: sqlite3.Connection):
@@ -140,6 +154,30 @@ def test_faktury_offline24_inny_rok_jest_pusty(conn: sqlite3.Connection):
     assert fakty.niedoslane == 0
 
 
+def test_faktury_offline24_sumuje_cala_sprzedaz_miesiecznie(
+    conn: sqlite3.Connection,
+):
+    """Art. 145m liczy łączną wartość sprzedaży miesiąca, więc do limitu
+    porównuje się CAŁĄ sprzedaż z faktura_sprzedazy, nie tylko offline24."""
+    _dodaj_fakture_sprzedazy_offline(conn, status="offline", tryb="offline")
+    _dodaj_fakture_sprzedazy_offline(conn, status="przyjeta", tryb="online")
+
+    fakty = kontrole.faktury_offline24(conn, rok=2026)
+
+    assert fakty.sprzedaz_miesiecznie == (("2026-06", Decimal("246.00")),)
+
+
+def test_miesiace_ponad_limit_granica_dokladnie_limit():
+    fakty = kontrole.FakturyOffline24(
+        rok=2026,
+        wystawiono=1,
+        niedoslane=0,
+        sprzedaz_miesiecznie=(("2026-05", kontrole.LIMIT_OFFLINE24_MIESIECZNIE),),
+    )
+
+    assert fakty.miesiace_ponad_limit == ()
+
+
 # --- kontrola 6: stan prawny kar KSeF ----------------------------------------
 
 
@@ -149,8 +187,13 @@ def test_stan_prawny_kar_ksef_nie_ukrywa_niewiedzy():
     assert stan.termin == date(2027, 1, 1)
     assert "06.12.2026" in stan.zdanie
     assert "art. 106ni" in stan.zdanie
-    # Zdanie wprost każe nie ufać programowi: numer przepisu i nowelizacje
-    # program nie śledzi, więc nie może brzmieć jak pewnik.
+    # Zakres kary z art. 106ni (do 100% podatku, do 18,7% należności).
+    assert "100 procent" in stan.zdanie
+    assert "18,7 procent" in stan.zdanie
+    # Data wejścia w życie potwierdzona w akcie (przypis 23, art. 23 pkt 4).
+    assert "przypis 23" in stan.zdanie
+    # Zdanie wprost każe nie ufać programowi: nowelizacji program nie
+    # śledzi, więc nie może brzmieć jak pewnik.
     assert "nie śledzi" in stan.zdanie
     assert "sprawdź Dz.U." in stan.zdanie
 
@@ -380,16 +423,60 @@ def test_prog_skali_nie_przekrojony_nie_zna_miesiaca(conn_skala: sqlite3.Connect
 
 
 @pytest.mark.parametrize(
-    ("dzisiaj", "oczekiwany"),
+    ("miesiac_pierwszego_przychodu", "oczekiwany"),
     [
-        (date(2026, 12, 5), date(2026, 12, 20)),
-        (date(2026, 1, 2), date(2026, 1, 20)),
-        (date(2026, 6, 10), None),
-        (date(2026, 2, 1), None),
+        # Listopad -> 20. dzień miesiąca następującego (art. 9a ust. 2).
+        ("2026-11", date(2026, 12, 20)),
+        # Grudzień -> koniec roku podatkowego, NIE 20.12.
+        ("2026-12", date(2026, 12, 31)),
+        # Styczeń -> 20. dnia miesiąca następującego; 20.02.2027 to
+        # sobota, ale przesunięcie robi wołający, nie ta funkcja.
+        ("2027-01", date(2027, 2, 20)),
     ],
 )
-def test_termin_wyboru_formy_opodatkowania(dzisiaj: date, oczekiwany: date | None):
-    assert kontrole.termin_wyboru_formy_opodatkowania(dzisiaj) == oczekiwany
+def test_termin_wyboru_formy_opodatkowania(
+    miesiac_pierwszego_przychodu: str, oczekiwany: date
+):
+    assert (
+        kontrole.termin_wyboru_formy_opodatkowania(miesiac_pierwszego_przychodu)
+        == oczekiwany
+    )
+
+
+def test_przesuniecie_terminu_formy_na_dzien_roboczy():
+    """Dni wolne z art. 12 § 5 Ordynacji: 20.02.2027 (sobota) -> 22.02.2027,
+    20.12.2026 (niedziela) -> 21.12.2026, 31.12.2026 (czwartek) bez zmiany."""
+    assert date(2027, 2, 20).weekday() == 5
+    assert date(2026, 12, 20).weekday() == 6
+    assert terminarz_model.przesun_na_dzien_roboczy(date(2027, 2, 20)) == date(
+        2027, 2, 22
+    )
+    assert terminarz_model.przesun_na_dzien_roboczy(date(2026, 12, 20)) == date(
+        2026, 12, 21
+    )
+    assert terminarz_model.przesun_na_dzien_roboczy(date(2026, 12, 31)) == date(
+        2026, 12, 31
+    )
+
+
+def test_miesiac_pierwszego_przychodu_bierze_najwczesniejszy_z_ksieg(
+    conn: sqlite3.Connection,
+):
+    """Najwcześniejszy miesiąc z dodatnią kolumną 11 KPiR — ta sama
+    tabela, którą czyta silnik zaliczek."""
+    _zasiej_remanent(conn, 2026)
+    _dodaj_wpis_dzialalnosci(conn, miesiac="2026-11", kwota="5000.00")
+    _dodaj_wpis_dzialalnosci(conn, miesiac="2026-12", kwota="3000.00")
+
+    assert kontrole.miesiac_pierwszego_przychodu(conn, rok=2026) == "2026-11"
+
+
+def test_miesiac_pierwszego_przychodu_bez_przychodu_zwraca_brak(
+    conn: sqlite3.Connection,
+):
+    """Zero przychodu w księgach roku = brak miesiąca: kontrolka potem
+    milczy, bo terminu z art. 9a ust. 2 nie da się wyznaczyć."""
+    assert kontrole.miesiac_pierwszego_przychodu(conn, rok=2026) is None
 
 
 # --- kontrolka 23: kartoteka CIT ----------------------------------------------
@@ -419,7 +506,8 @@ def test_profil_cit_pokrywajacy_rok_daje_prawde(conn: sqlite3.Connection):
 
 def test_profil_cit_wygasajacy_w_pol_roku_daje_brak_pokrycia(conn: sqlite3.Connection):
     """Kartoteka zamknięta w połowie roku (obowiazuje_do ustawione) i bez
-    następcy — stan osiągalny ręcznie, więc kontrola go rozpoznaje."""
+    następcy — stan osiągalny ręcznie, więc kontrola go rozpoznaje i
+    raportuje PIERWSZY miesiąc bez pokrycia."""
     podatki_cit.ustal_profil(
         conn,
         obowiazuje_od=date(2027, 1, 1),
@@ -436,7 +524,7 @@ def test_profil_cit_wygasajacy_w_pol_roku_daje_brak_pokrycia(conn: sqlite3.Conne
     pokrywa, powod = kontrole.profil_cit_pokrywa_rok(conn, rok=2027)
 
     assert pokrywa is False
-    assert powod is not None and "31 grudnia 2027" in powod
+    assert powod is not None and "1 lipca 2027" in powod
 
 
 # --- przełożenie na pozycje skrzynki -----------------------------------------
@@ -464,16 +552,45 @@ def test_pakiet_ksef_2027_w_grudniu_z_licznikami_offline24(
     )
     assert pozycja.kategoria == "Terminy"
     assert pozycja.termin == date(2026, 12, 31)
-    # Fakty programu w zdaniu: dwie offline24, jedna bez dosyłki, plus
-    # jawnie wypisana niewiedza o fakturach spoza programu.
+    # Fakty programu w zdaniu: dwie offline24, jedna bez dosyłki, wartość
+    # sprzedaży miesięcznie wobec limitu z art. 145m i jawnie wypisana
+    # niewiedza o fakturach spoza programu.
     assert "wystawił 2" in pozycja.zdanie
     assert "1 wciąż bez" in pozycja.zdanie
+    assert "145m ustawy o VAT" in pozycja.zdanie
+    assert "10 000 zł" in pozycja.zdanie
+    assert "nie przekroczyła w żadnym miesiącu limitu" in pozycja.zdanie
     assert "program nie widzi" in pozycja.zdanie
-    assert "nie jest w programie zweryfikowany" in pozycja.zdanie
     # Zmiany KSeF nie dotyczą księgowości przyszłych lat: trzy pozycje to
     # trzy kontrolki 5, 6, 11 z tej fali, reszta pozycji to Terminy
     # cykliczne.
     assert sum(1 for p in wynik.pozycje if p.zrodlo == "KSeF od 2027") == 3
+
+
+def test_pakiet_ksef_2027_pokazuje_miesiac_ponad_limit(
+    cfg_jdg: Konfiguracja, conn: sqlite3.Connection
+):
+    """Limit z art. 145m liczy CAŁĄ sprzedaż miesiąca: faktura online po
+    123 zł i offline po 11 070 zł dają listopad ponad 10 000 zł."""
+    _dodaj_fakture_sprzedazy_offline(conn, status="offline", tryb="offline")
+    conn.execute(
+        """
+        INSERT INTO faktura_sprzedazy
+            (numer, rok, nr_w_roku, data_wystawienia, nabywca_nip, nabywca_nazwa,
+             nabywca_adres, netto, vat, brutto, status, tryb_wystawienia)
+        VALUES ('FV/2026/2', 2026, 2, '2026-11-10', '2222222222', 'Nabywca',
+                'ul. Testowa 1', '9000.00', '2070.00', '11070.00', 'przyjeta',
+                'online')
+        """
+    )
+    conn.commit()
+
+    wynik = skrzynka.skrzynka_pracy(cfg_jdg, conn, dzisiaj=GRUDZIEN_2026)
+    pozycja = next(
+        p for p in wynik.pozycje if p.identyfikator == "kontrola:offline24-koniec:2026"
+    )
+
+    assert "przekroczyła limit w: 11.2026 r. (11070.00 zł)" in pozycja.zdanie
 
 
 def test_pakiet_ksef_2027_poza_grudniem_i_po_2026_nie_istnieje(
@@ -518,7 +635,7 @@ def test_biala_lista_faktura_powyzej_progu_daje_pozycje(
     assert pozycja.kategoria == "Do decyzji"
     assert "art. 22p ust. 1 ustawy o PIT" in pozycja.zdanie
     assert "art. 15d ustawy o CIT" in pozycja.zdanie
-    assert "art. 117ba Ordynacji podatkowej" in pozycja.zdanie
+    assert "art. 117ba § 3 pkt 2 Ordynacji podatkowej" in pozycja.zdanie
     # Naprawa wołuje JEDNO polecenie z parsera CLI (`kontrahenci
     # sprawdz-rachunek`), nie własną wymyśloną akcję.
     assert pozycja.naprawa.startswith(
@@ -568,6 +685,34 @@ def test_biala_lista_faktura_ponizej_progu_nie_daje_pozycji(
     )
 
 
+def test_biala_lista_faktura_dokladnie_na_progu_nie_daje_pozycji(
+    cfg_jdg: Konfiguracja, conn: sqlite3.Connection
+):
+    """Art. 22p ust. 1 ustawy o PIT mówi „przekraczającej 15 000 zł":
+    dokładnie 15 000 zł progu nie przekracza, więc pozycji nie ma."""
+    conn.execute(
+        """
+        INSERT INTO faktura_zakupu
+            (nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa,
+             nabywca_nip, data_wystawienia, data_przyjecia_ksef,
+             data_nadania_numeru, data_trwalego_zapisu, waluta,
+             netto, vat, brutto, sciezka_xml, status_walidacji_xsd)
+        VALUES ('KSEF-3', 'FZ/3', '1122003017', 'Dostawca sp. z o.o.',
+                ?, '2026-08-20', '2026-08-20T10:00:00Z',
+                '2026-08-20T10:00:00Z', '2026-08-20T10:00:00Z', 'PLN',
+                '12195.12', '2804.88', '15000.00', 'x.xml', 'ok')
+        """,
+        (NIP_TESTOWY,),
+    )
+    conn.commit()
+
+    wynik = skrzynka.skrzynka_pracy(cfg_jdg, conn, dzisiaj=LIPIEC_2026)
+
+    assert not any(
+        i.startswith("kontrola:biala-lista:") for i in _identyfikatory(wynik)
+    )
+
+
 def test_ulga_90_dni_tylko_dla_toru_ksieg(
     cfg_spolka: Konfiguracja,
     conn_ksiegi: sqlite3.Connection,
@@ -591,6 +736,8 @@ def test_ulga_90_dni_tylko_dla_toru_ksieg(
     assert "art. 26i ustawy o PIT" in d.zdanie
     assert "art. 18f ustawy o CIT" in d.zdanie
     assert "art. 89b ustawy o VAT" in d.zdanie
+    # Instytucja z art. 26i: dłużnik ZWIĘKSZA przychód, nie koszty.
+    assert "zwiększasz przychód" in d.zdanie
     # Granica: decyzja i wyjątki po stronie człowieka, program nie każe.
     assert "po stronie właściciela" in d.zdanie
 
@@ -619,6 +766,11 @@ def test_ulga_90_dni_wierzyciel_ma_wariant_z_doradca(
     assert w.kategoria == "Do decyzji"
     assert w.waga == "Średni"
     assert "art. 89a ustawy o VAT" in w.zdanie
+    # Instytucje: wierzyciel OBNIŻA przychód albo podstawę (nie „zalicza
+    # w koszty"), a dopisek o 1.01.2027 dotyczy ust. 3a (mały podatnik
+    # kasowy), nie zasady 90 dni.
+    assert "obniżyć przychód" in w.zdanie
+    assert "art. 89a ust. 3a" in w.zdanie
     assert "doradcą podatkowym" in w.zdanie
     assert "rekomendację" in w.naprawa
 
@@ -710,39 +862,106 @@ def test_prog_skali_przekroczenie_pokazuje_miesiac_stawki_wyzszej(
     polaczenie.close()
 
 
-def test_forma_opodatkowania_grudzien_ma_przesuniety_termin(
+def test_forma_opodatkowania_pierwszy_przychod_w_listopadzie(
     cfg_jdg: Konfiguracja, conn: sqlite3.Connection
 ):
-    """20.12.2026 to niedziela: termin przesuwa się na 21.12 (art. 12 § 5
-    Ordynacji), a zdanie wyjaśnia przesunięcie."""
+    """Pierwszy przychód w listopadzie 2026 -> termin ustawowy 20.12.2026,
+    niedziela, więc 21.12 (art. 12 § 5 Ordynacji). Zdanie podaje miesiąc
+    przychodu Z KSIĄG i przepis; „20.12 dla formy od stycznia" nie istnieje."""
     assert date(2026, 12, 20).weekday() == 6
+    _zasiej_remanent(conn, 2026)
+    _dodaj_wpis_dzialalnosci(conn, miesiac="2026-11", kwota="5000.00")
 
     wynik = skrzynka.skrzynka_pracy(cfg_jdg, conn, dzisiaj=GRUDZIEN_2026)
     pozycja = next(
         p
         for p in wynik.pozycje
-        if p.identyfikator == "kontrola:forma-opodatkowania:2027"
+        if p.identyfikator == "kontrola:forma-opodatkowania:2026"
     )
 
     assert pozycja.termin == date(2026, 12, 21)
+    assert "listopada 2026 r." in pozycja.zdanie
     assert "20.12.2026" in pozycja.zdanie
     assert "przesunięty na 21.12.2026" in pozycja.zdanie
-    assert "art. 9a ust. 2 ustawy o PIT" in pozycja.zdanie
+    assert "9a ust. 2 ustawy o PIT" in pozycja.zdanie
     assert "ryczałtu nie liczy" in pozycja.zdanie
-    assert "od stycznia 2027 r." in pozycja.zdanie
 
 
-def test_forma_opodatkowania_styczen_wskazuje_luty(
+def test_forma_opodatkowania_w_dzien_przesunietego_terminu(
     cfg_jdg: Konfiguracja, conn: sqlite3.Connection
 ):
+    """21.12.2026: ustawowy 20.12 już minął (niedziela), ale termin
+    EFEKTYWNY to dziś — pozycja jeszcze jest i mówi „Dziś"."""
+    _zasiej_remanent(conn, 2026)
+    _dodaj_wpis_dzialalnosci(conn, miesiac="2026-11", kwota="5000.00")
+
+    wynik = skrzynka.skrzynka_pracy(cfg_jdg, conn, dzisiaj=date(2026, 12, 21))
+    pozycja = next(
+        p
+        for p in wynik.pozycje
+        if p.identyfikator == "kontrola:forma-opodatkowania:2026"
+    )
+
+    assert pozycja.termin == date(2026, 12, 21)
+    assert pozycja.termin_tekst == "Dziś"
+
+
+def test_forma_opodatkowania_dzien_po_przesunietym_terminie(
+    cfg_jdg: Konfiguracja, conn: sqlite3.Connection
+):
+    """22.12.2026: termin efektywny minął — pozycji nie ma."""
+    _zasiej_remanent(conn, 2026)
+    _dodaj_wpis_dzialalnosci(conn, miesiac="2026-11", kwota="5000.00")
+
+    wynik = skrzynka.skrzynka_pracy(cfg_jdg, conn, dzisiaj=date(2026, 12, 22))
+
+    assert not any(
+        i.startswith("kontrola:forma-opodatkowania:") for i in _identyfikatory(wynik)
+    )
+
+
+def test_forma_opodatkowania_pierwszy_przychod_w_grudniu_do_konca_roku(
+    cfg_jdg: Konfiguracja, conn: sqlite3.Connection
+):
+    """Pierwszy przychód w grudniu -> termin to koniec roku podatkowego
+    (31.12.2026, czwartek, bez przesunięcia) — NIE 20.12."""
+    assert date(2026, 12, 31).weekday() == 3
+    _zasiej_remanent(conn, 2026)
+    _dodaj_wpis_dzialalnosci(conn, miesiac="2026-12", kwota="5000.00")
+
+    wynik = skrzynka.skrzynka_pracy(cfg_jdg, conn, dzisiaj=GRUDZIEN_2026)
+    pozycja = next(
+        p
+        for p in wynik.pozycje
+        if p.identyfikator == "kontrola:forma-opodatkowania:2026"
+    )
+
+    assert pozycja.termin == date(2026, 12, 31)
+    assert "grudnia 2026 r." in pozycja.zdanie
+    assert "31.12.2026" in pozycja.zdanie
+    assert "przesunięty" not in pozycja.zdanie
+
+
+def test_forma_opodatkowania_pierwszy_przychod_w_styczniu_daje_luty(
+    cfg_jdg: Konfiguracja, conn: sqlite3.Connection
+):
+    """Pierwszy przychód w styczniu 2027 -> 20.02.2027; to sobota, więc
+    22.02.2027 (art. 12 § 5 Ordynacji)."""
+    assert date(2027, 2, 20).weekday() == 5
+    _zasiej_remanent(conn, 2027)
+    _dodaj_wpis_dzialalnosci(conn, miesiac="2027-01", kwota="5000.00")
+
     wynik = skrzynka.skrzynka_pracy(cfg_jdg, conn, dzisiaj=STYCZEN_2027)
     pozycja = next(
         p
         for p in wynik.pozycje
         if p.identyfikator == "kontrola:forma-opodatkowania:2027"
     )
-    assert pozycja.termin == date(2027, 1, 20)
-    assert "od lutego 2027 r." in pozycja.zdanie
+
+    assert pozycja.termin == date(2027, 2, 22)
+    assert "stycznia 2027 r." in pozycja.zdanie
+    assert "20.02.2027" in pozycja.zdanie
+    assert "przesunięty na 22.02.2027" in pozycja.zdanie
 
 
 def test_forma_opodatkowania_nie_dotyczy_toru_ksieg(
@@ -769,10 +988,47 @@ def test_profil_cit_poza_grudniem_nie_istnieje(
     )
 
 
-def test_forma_opodatkowania_poza_grudniem_i_styczniem_nie_istnieje(
+def test_forma_opodatkowania_rozpoczecie_w_czerwcu_pokazuje_lipiec(
     cfg_jdg: Konfiguracja, conn: sqlite3.Connection
 ):
+    """Pierwszy przychód w czerwcu -> termin 20.07.2026: pozycja istnieje
+    też poza grudniem i styczniem, bo miesiąc przychodu bierze z ksiąg."""
+    _zasiej_remanent(conn, 2026)
+    _dodaj_wpis_dzialalnosci(conn, miesiac="2026-06", kwota="5000.00")
+
     wynik = skrzynka.skrzynka_pracy(cfg_jdg, conn, dzisiaj=LIPIEC_2026)
+    pozycja = next(
+        p
+        for p in wynik.pozycje
+        if p.identyfikator == "kontrola:forma-opodatkowania:2026"
+    )
+
+    assert pozycja.termin == date(2026, 7, 20)
+    assert "czerwca 2026 r." in pozycja.zdanie
+
+
+def test_forma_opodatkowania_bez_przychodu_w_ksiegach_milczy(
+    cfg_jdg: Konfiguracja, conn: sqlite3.Connection
+):
+    """Bez miesiąca pierwszego przychodu z ksiąg terminu z art. 9a ust. 2
+    nie da się wyznaczyć: pozycji nie ma (program nie zgaduje)."""
+    wynik = skrzynka.skrzynka_pracy(cfg_jdg, conn, dzisiaj=GRUDZIEN_2026)
+
+    assert not any(
+        i.startswith("kontrola:forma-opodatkowania:") for i in _identyfikatory(wynik)
+    )
+
+
+def test_forma_opodatkowania_po_terminie_znika(
+    cfg_jdg: Konfiguracja, conn: sqlite3.Connection
+):
+    """Pierwszy przychód w marcu -> termin 20.04.2026; w grudniu pozycji
+    już nie ma, bo decyzja z tym terminem jest zamknięta."""
+    _zasiej_remanent(conn, 2026)
+    _dodaj_wpis_dzialalnosci(conn, miesiac="2026-03", kwota="5000.00")
+
+    wynik = skrzynka.skrzynka_pracy(cfg_jdg, conn, dzisiaj=GRUDZIEN_2026)
+
     assert not any(
         i.startswith("kontrola:forma-opodatkowania:") for i in _identyfikatory(wynik)
     )
@@ -789,6 +1045,11 @@ def test_profil_cit_grudzien_dla_sp_zoo_bez_kartoteki(
     assert pozycja.kategoria == "Do decyzji"
     assert "Brak kartoteki obowiązującej od 1 stycznia 2027." in pozycja.zdanie
     assert "art. 4a pkt 10 ustawy o CIT" in pozycja.zdanie
+    # Pełny opis progu z art. 4a pkt 10: kurs z pierwszego dnia roboczego
+    # października i zaokrąglenie do 1000 zł, przychód ze sprzedaży z VAT.
+    assert "pierwszego dnia roboczego października" in pozycja.zdanie
+    assert "do 1000 zł" in pozycja.zdanie
+    assert "wraz z VAT" in pozycja.zdanie
     # Program NIE wybiera stawki za spółkę — pozycja to mówi wprost.
     assert "przyjmuje od człowieka" in pozycja.zdanie
     assert pozycja.naprawa.startswith(

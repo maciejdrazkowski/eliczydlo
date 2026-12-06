@@ -1,4 +1,4 @@
-"""Sprawdzenie rachunku w wykazie MF przy zapłacie ≥ 15 000 zł.
+"""Sprawdzenie rachunku w wykazie MF przy zapłacie powyżej 15 000 zł.
 
 Stawka jest realna: zapłata na rachunek spoza wykazu wyklucza wydatek z
 kosztów uzyskania przychodu (art. 22p ust. 1 ustawy o PIT), czyli
@@ -230,16 +230,13 @@ def test_lista_faktur_do_sprawdzenia_pilnuje_progu(conn):
     assert do_sprawdzenia[0].brutto == Decimal("18450.00")
 
 
-def test_rowno_prog_juz_wymaga_sprawdzenia(conn):
-    """Ustawa mówi „przekracza 15 000 zł" o wartości TRANSAKCJI, a próg
-    jest tu domknięty od dołu świadomie: faktura równo na 15 000 zł
-    trafia na listę do sprawdzenia. Kosztuje to jedno zapytanie, a
-    pomyłka w drugą stronę kosztuje cały koszt."""
-    rowno = _zasiej_fakture_zakupu(conn, "15000.00", "FZ/3")
-    assert [
-        f.faktura_zakupu_id
-        for f in uslugi_kontrahenci.faktury_wymagajace_sprawdzenia(conn)
-    ] == [rowno]
+def test_rowno_prog_nie_wymaga_sprawdzenia(conn):
+    """Ustawa mówi o transakcji „przekraczającej 15 000 zł" (art. 22p
+    ust. 1 ustawy o PIT, art. 19 Prawa przedsiębiorców): faktura równo na
+    15 000 zł progu nie przekracza, więc na listę do sprawdzenia nie
+    trafia."""
+    _zasiej_fakture_zakupu(conn, "15000.00", "FZ/3")
+    assert uslugi_kontrahenci.faktury_wymagajace_sprawdzenia(conn) == []
 
 
 def test_pozytywne_sprawdzenie_zdejmuje_fakture_z_listy(conn, cfg):
