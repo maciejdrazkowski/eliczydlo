@@ -412,6 +412,12 @@ def test_wypisz_pisze_ostrzezenie_jako_adnotacje(tmp_path: Path, monkeypatch: py
     assert "Zmiany: 1." in podsumowanie and "Tytuł" in podsumowanie
 
 
-def test_main_zwraca_zero_gdy_zrodla_sa_niedostepne(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_main_zwraca_jeden_gdy_zrodla_sa_niedostepne(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Bieg bez sprawnego źródła nie może być zielony, choć zgłoszeń też brak."""
     monkeypatch.setattr(sprawdz_wzory, "pobierz", FikcyjneZrodla())
+    assert sprawdz_wzory.main(["--katalog", str(katalog_spolny(tmp_path))]) == 1
+
+
+def test_main_zwraca_zero_po_pelnym_sprawdzeniu(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sprawdz_wzory, "pobierz", zrodla_spolne())
     assert sprawdz_wzory.main(["--katalog", str(katalog_spolny(tmp_path))]) == 0

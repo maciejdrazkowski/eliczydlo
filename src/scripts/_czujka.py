@@ -3,8 +3,8 @@
 Korzystają z niej `sprawdz_wzory.py` (wzory dokumentów MF i ZUS) i
 `sprawdz_ksef_openapi.py` (specyfikacja OpenAPI KSeF). Obie czujki biegną
 w GitHub Actions według harmonogramu i mają jeden sygnał dla człowieka:
-zgłoszenie w repozytorium. Wszystko inne kończy się zielonym biegiem i wpisem
-w logu.
+zgłoszenie w repozytorium. Zmiana bez ostrzeżeń kończy się zielonym biegiem
+i wpisem w logu.
 
 Zasady, których pilnują testy:
 
@@ -15,7 +15,10 @@ Zasady, których pilnują testy:
   tym tytule blokuje duplikat;
 * zgłoszenia mają stałą etykietę `wzory-mf`, żeby dało się je odfiltrować;
 * kod wyjścia 0 także przy zmianach: zgłoszenie jest sygnałem, czerwony bieg
-  oznaczałby usterkę samej czujki.
+  oznaczałby usterkę samej czujki;
+* kod wyjścia 1 przy ostrzeżeniach: bieg, w którym część źródeł się nie
+  sprawdziła, jest ślepy i nie może być zielony, choć zgłoszenia pozostałych
+  źródeł zostały utworzone.
 """
 
 from __future__ import annotations

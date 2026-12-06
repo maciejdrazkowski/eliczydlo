@@ -4,7 +4,9 @@
 # dokument OpenAPI obu środowisk (samo pobranie, bez logowania) i porównuje jego
 # część strukturalną (ścieżki, operacje, schematy, bez prozy i numeru buildu) ze
 # skrótami zapisanymi w src/scripts/ksef_openapi_skroty.json. Zmiana daje
-# zgłoszenie z listą różnic; błąd sieci daje ostrzeżenie w logu, nie zgłoszenie.
+# zgłoszenie z listą różnic; błąd sieci daje ostrzeżenie w logu, nie zgłoszenie,
+# a kod wyjścia 1: bieg z ostrzeżeniem jest czerwony, bo nie wszystkie źródła
+# zostały sprawdzone.
 # Po dostosowaniu programu nowe skróty zapisuje się przełącznikiem --zapisz-skroty
 # i commituje razem ze zmianą programu.
 name: Czujka OpenAPI KSeF

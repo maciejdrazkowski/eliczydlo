@@ -177,6 +177,43 @@ def test_pola_kontraktu_wchodza_do_skrotu_schematu() -> None:
     assert skrypty.mapa_skrotow(z_nulowalnym).schemy["Sesja"] != mapa_a.schemy["Sesja"]
 
 
+def test_pole_o_nazwie_description_wchodzi_do_skrotu_schematu() -> None:
+    """Napisy prozy wewnątrz mapy `properties` to nazwy pól: zmiana kontraktu takiego pola zmienia skrót."""
+    def z_polem(pole: dict) -> dict:
+        spec = specyfikacja()
+        spec["components"]["schemas"]["Sesja"]["properties"]["description"] = pole
+        return spec
+
+    mapa = skrypty.mapa_skrotow(z_polem({"type": "string", "maxLength": 256, "minLength": 5})).schemy["Sesja"]
+    z_innym_typem = skrypty.mapa_skrotow(z_polem({"type": "integer", "maxLength": 256, "minLength": 5})).schemy["Sesja"]
+    z_inna_granica = skrypty.mapa_skrotow(z_polem({"type": "string", "maxLength": 128, "minLength": 5})).schemy["Sesja"]
+    z_nulowalnym = skrypty.mapa_skrotow(z_polem({"type": "string", "maxLength": 256, "minLength": 5, "nullable": True})).schemy["Sesja"]
+    assert z_innym_typem != mapa
+    assert z_inna_granica != mapa
+    assert z_nulowalnym != mapa
+
+
+def test_proza_wewnatrz_pola_o_nazwie_description_nadal_nie_zmienia_skrotu() -> None:
+    """Pole o nazwie `description` jest kontraktem, ale jego własny opis pozostaje prozą."""
+    def z_polem(pole: dict) -> dict:
+        spec = specyfikacja()
+        spec["components"]["schemas"]["Sesja"]["properties"]["description"] = pole
+        return spec
+
+    mapa = skrypty.mapa_skrotow(z_polem({"type": "string", "maxLength": 256})).schemy["Sesja"]
+    z_opisem = skrypty.mapa_skrotow(z_polem({"type": "string", "maxLength": 256, "description": "Opis pola", "example": "przykład"})).schemy["Sesja"]
+    assert z_opisem == mapa
+    mapa_zagniezdzony = skrypty.mapa_skrotow(z_polem({"type": "object", "properties": {"nazwa": {"type": "string", "maxLength": 5}}})).schemy["Sesja"]
+    z_proza_zagniezdzona = skrypty.mapa_skrotow(
+        z_polem({
+            "type": "object",
+            "description": "Opis grupy",
+            "properties": {"nazwa": {"type": "string", "maxLength": 5, "description": "Opis nazwy"}},
+        })
+    ).schemy["Sesja"]
+    assert z_proza_zagniezdzona == mapa_zagniezdzony
+
+
 def test_parametry_poziomu_sciezki_wchodza_do_skrotu_kazdej_operacji() -> None:
     mapa_a = skrypty.mapa_skrotow(specyfikacja())
     z_innym_parametrem = specyfikacja()
@@ -365,14 +402,16 @@ def test_main_zapisuje_skroty_a_potem_nie_zglasza_nic(monkeypatch: pytest.Monkey
         return subprocess.CompletedProcess(argumenty, 0, "[]", "")
 
     monkeypatch.setattr(skrypty, "zglos", lambda raport: _czujka.zglos(raport, gh))
-    # Pierwszy bieg: pliku nie ma, więc dwa zgłoszenia o braku skrótów, a zapis tworzy plik.
-    assert skrypty.main(["--zglos", "--zapisz-skroty", "--skroty", str(plik)]) == 0
+    # Pierwszy bieg: pliku nie ma, więc dwa zgłoszenia o braku skrótów, a zapis tworzy plik;
+    # bieg jest czerwony, bo ostrzeżenia o braku pliku skrótów oznaczają bieg bez porównania.
+    assert skrypty.main(["--zglos", "--zapisz-skroty", "--skroty", str(plik)]) == 1
     assert plik.exists()
     assert [w[1] for w in wywolania] == ["list", "create", "create"]
     wyjscie = capsys.readouterr().out
     assert "zmiany: 2" in wyjscie and "nie udało się wczytać" in wyjscie
     assert set(skrypty.wczytaj_skroty(plik)) == {"test", "prod"}
-    # Drugi bieg na tych samych źródłach: skróty zgodne, żadnego nowego zgłoszenia.
+    # Drugi bieg na tych samych źródłach: skróty zgodne, żadnego nowego zgłoszenia, brak
+    # ostrzeżeń, więc bieg zielony.
     assert skrypty.main(["--zglos", "--skroty", str(plik)]) == 0
     assert [w[1] for w in wywolania[3:]] == ["list"]
     wyjscie = capsys.readouterr().out

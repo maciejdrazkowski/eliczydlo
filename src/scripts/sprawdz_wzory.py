@@ -20,7 +20,8 @@ Dwa sprawdzenia, po jednym zgłoszeniu na każdą zmianę u źródła:
    oraz wersja specyfikacji KEDU na BIP ZUS.
 
 Czego czujka nie robi: nie edytuje schematów i nie zgaduje adresów. Źródło,
-którego nie da się odczytać, daje ostrzeżenie w logu, nigdy zgłoszenie.
+którego nie da się odczytać, daje ostrzeżenie w logu, nigdy zgłoszenie, a kod
+wyjścia 1: bieg z ostrzeżeniem jest czerwony, bo nie był pełnym sprawdzeniem.
 Katalogu CRD nie da się czytać skryptem (ścieżki `/krd/` zwracają 403, a
 `/wps/portal/krd` przekierowuje na stronę główną ePUAP), a strona MF
 „Struktury dokumentów XML” jest archiwum kończącym się na PIT-36L(17).
@@ -430,7 +431,9 @@ def main(argv: list[str] | None = None) -> int:
         zglos(raport)
     wypisz(raport)
     print(f"\nSprawdzone bez zmian: {len(raport.sprawdzone)}, ostrzeżenia: {len(raport.ostrzezenia)}, zmiany: {len(raport.zmiany)}.")
-    return 0
+    # Ostrzeżenie znaczy, że część źródeł nie została sprawdzona, więc ślepy bieg nie może być zielony;
+    # zgłoszenia pozostałych źródeł powstały wcześniej i zostają, a ostrzeżenie zostaje w logu.
+    return 1 if raport.ostrzezenia else 0
 
 
 if __name__ == "__main__":

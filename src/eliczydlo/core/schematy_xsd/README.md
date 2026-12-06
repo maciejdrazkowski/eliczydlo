@@ -25,13 +25,19 @@ O zmianach u źródła powiadamiają dwa workflow w `.github/workflows/`, oba op
   specyfikacji KEDU na BIP ZUS.
 - `czujka-ksef-openapi.yml`: codziennie (05:23 UTC) i na żądanie. Porównuje część strukturalną
   dokumentu OpenAPI obu środowisk KSeF (test i produkcyjne) ze skrótami zapisanymi w
-  `src/scripts/ksef_openapi_skroty.json`; proza (`description`, `summary`, `example`) i numer
-  buildu nie wchodzą do skrótu, więc zgłoszenie znaczy zmianę kontraktu (ścieżki, operacje,
-  schematy, pola `required`, `enum`, `pattern`, `nullable` i inne ograniczenia).
+  `src/scripts/ksef_openapi_skroty.json`; proza w pozycjach dokumentacyjnych (`description`,
+  `summary`, `example`) i numer buildu nie wchodzą do skrótu. Te same napisy wewnątrz map
+  `properties` są nazwami pól schematu (wiele schematów KSeF ma pole o nazwie `description`) i
+  wchodzą do skrótu razem z `required`, `enum`, `pattern`, `nullable` i innymi ograniczeniami,
+  więc zgłoszenie znaczy zmianę kontraktu: ścieżki, operacje, schematy i granice ich pól.
 
 Zgłoszenie znaczy zmianę wzoru albo API po stronie MF lub ZUS, nie błąd programu. Czujka niczego
 sama nie pobiera do repozytorium i nie zmienia programu; błąd sieci to ostrzeżenie w logu biegu,
-nie zgłoszenie.
+nie zgłoszenie. Ostrzeżenie podnosi kod wyjścia skryptu do 1, więc bieg z ostrzeżeniem jest
+czerwony: zielony bieg znaczy, że wszystkie źródła zostały sprawdzone. Dlatego bieg, w którym
+któreś źródło jest chwilowo niedostępne, jest czerwony i tak ma być: ślepa czujka nie może
+wyglądać na sprawdzoną. Zgłoszenia zmian utworzone przed ostrzeżeniem zostają, a po ustąpieniu
+usterki następny bieg jest zielony bez ponawiania niczego.
 
 Co zrobić po zgłoszeniu:
 

@@ -3,8 +3,9 @@
 # Biegnie co tydzień i ręcznie. Skrypt src/scripts/sprawdz_wzory.py czyta strony
 # indeksów u źródeł (gov.pl KAS, BIP ZUS, repozytorium dokumentacji KSeF), porównuje
 # skróty plików XSD programu z oficjalnymi adresami i zakłada zgłoszenie na każdą
-# zmianę. Błąd sieci daje ostrzeżenie w logu, nie zgłoszenie i nie czerwony bieg:
-# jedynym sygnałem dla człowieka ma być zgłoszenie. Skrypt używa tylko biblioteki
+# zmianę. Błąd sieci daje ostrzeżenie w logu, nie zgłoszenie, a kod wyjścia 1:
+# bieg z ostrzeżeniem jest czerwony, bo nie wszystkie źródła zostały sprawdzone;
+# sygnałem zmiany pozostaje zgłoszenie. Skrypt używa tylko biblioteki
 # standardowej, więc Python bierze się z obrazu runnera.
 name: Czujka wzorów
 

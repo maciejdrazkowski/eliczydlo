@@ -5,8 +5,12 @@
 Codziennie pobiera dokument OpenAPI obu środowisk (samo pobranie, bez
 logowania) i porównuje jego część strukturalną z zapisaną w
 `ksef_openapi_skroty.json`. Skrót liczony jest z `paths` i `components` bez
-prozy (`description`, `summary`, `example`), bo `info.description` niesie
-numer buildu i zmienia się przy każdym wdrożeniu, także bez zmiany kontraktu.
+prozy w pozycjach dokumentacyjnych (`description`, `summary`, `example`), bo
+`info.description` niesie numer buildu i zmienia się przy każdym wdrożeniu,
+także bez zmiany kontraktu. Te same napisy wewnątrz map `properties` są
+nazwami pól schematu, więc tam zostają: w specyfikacji KSeF kilkadziesiąt
+schematów ma pole o nazwie `description`, a granice takiego pola
+(`maxLength`, `nullable`) wiążą program tak samo jak pole o innej nazwie.
 
 Plik skrótów trzyma skrót całości oraz skróty pojedynczych operacji
 (`METODA /sciezka` razem z parametrami poziomu ścieżki) i schematów
@@ -40,7 +44,9 @@ SRODOWISKA = {
     "prod": "https://api.ksef.mf.gov.pl/docs/v2/openapi.json",
 }
 
-#: Pola samej dokumentacji: zmieniają się bez zmiany kontraktu.
+#: Pola dokumentacyjne: zmieniają się bez zmiany kontraktu, więc wycina je
+#: `bez_prozy`. Wewnątrz map `properties` te napisy są nazwami pól schematu
+#: (czujka liczy je jak resztę kontraktu), więc `bez_prozy_pol` ich tam nie wycina.
 PROZA = frozenset({"description", "summary", "x-summary", "example", "examples"})
 
 #: Maksymalna liczba pozycji różnic jednego rodzaju w zgłoszeniu.
@@ -67,10 +73,19 @@ class MapaSkrotow:
 
 def bez_prozy(wartosc: object) -> object:
     if isinstance(wartosc, dict):
-        return {klucz: bez_prozy(pole) for klucz, pole in wartosc.items() if klucz not in PROZA}
+        return {
+            klucz: bez_prozy_pol(pole) if klucz == "properties" and isinstance(pole, dict) else bez_prozy(pole)
+            for klucz, pole in wartosc.items()
+            if klucz not in PROZA
+        }
     if isinstance(wartosc, list):
         return [bez_prozy(element) for element in wartosc]
     return wartosc
+
+
+def bez_prozy_pol(pola: dict) -> dict:
+    """Wnętrze mapy `properties`: klucze to nazwy pól schematu, więc zostają; prozę wycina z samego pola."""
+    return {nazwa: bez_prozy(schemat) for nazwa, schemat in pola.items()}
 
 
 def znormalizuj(spec: dict) -> dict:
@@ -258,7 +273,9 @@ def main(argv: list[str] | None = None) -> int:
             raport.ostrzezenia.append("nie zapisano skrótów: nie pobrano wszystkich środowisk")
     wypisz(raport)
     print(f"\nSprawdzone bez zmian: {len(raport.sprawdzone)}, ostrzeżenia: {len(raport.ostrzezenia)}, zmiany: {len(raport.zmiany)}.")
-    return 0
+    # Ostrzeżenie znaczy, że część źródeł nie została sprawdzona, więc ślepy bieg nie może być zielony;
+    # zgłoszenia pozostałych źródeł powstały wcześniej i zostają, a ostrzeżenie zostaje w logu.
+    return 1 if raport.ostrzezenia else 0
 
 
 if __name__ == "__main__":
