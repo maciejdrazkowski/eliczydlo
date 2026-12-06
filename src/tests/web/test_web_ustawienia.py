@@ -288,3 +288,86 @@ def test_pasek_srodowiska_na_kazdym_ekranie_pokazuje_nip_i_srodowisko_sesji(klie
     _zmien(klient, csrf_sesji, inne, f"ZMIEN NA {inne.upper()}")
     strona = klient.get("/rachunki-bankowe").text
     assert f'<strong class="srodowisko-{inne}">{inne.upper()}</strong>' in strona
+
+# --- Ustawienia: wniosek o certyfikat KSeF ------------------------------------
+
+
+FRAZA_WNIOSKU = "ZLOZ WNIOSEK"
+
+
+def _wniosek(
+    klient,
+    csrf,
+    *,
+    typ="authentication",
+    srodowisko="test",
+    nazwa="licencja-test-1",
+    potwierdzenie=FRAZA_WNIOSKU,
+    token=TOKEN,
+):
+    return klient.post(
+        "/ustawienia/certyfikat-wniosek",
+        data={
+            "csrf": csrf,
+            "token_operacji": token,
+            "typ": typ,
+            "srodowisko": srodowisko,
+            "nazwa": nazwa,
+            "potwierdzenie": potwierdzenie,
+        },
+    )
+
+
+def test_formularz_wniosku_jest_na_stronie_z_fraza_i_wyborami(klient, konto, csrf_sesji):
+    strona = klient.get("/ustawienia")
+    assert strona.status_code == 200
+    assert "Certyfikat KSeF" in strona.text
+    assert 'action="/ustawienia/certyfikat-wniosek"' in strona.text
+    assert 'value="authentication"' in strona.text and 'value="offline"' in strona.text
+    assert 'value="test"' in strona.text and 'value="demo"' in strona.text
+    assert FRAZA_WNIOSKU in strona.text
+
+
+@pokrywa_mutacje("wniosek_certyfikat_ksef")
+def test_wniosek_zleca_zadanie_do_kolejki_z_parametrami(klient, konto, csrf_sesji, ustawienia):
+    odp = _wniosek(klient, csrf_sesji)
+    assert odp.status_code == 200
+    assert "ksef_wniosek_certyfikat" in odp.text and "oczekuje" in odp.text
+    wiersze_zadania = wiersze(
+        ustawienia,
+        "SELECT rodzaj, parametry, stan FROM kolejka_zadan WHERE token_operacji = ?",
+        (TOKEN,),
+    )
+    assert len(wiersze_zadania) == 1
+    rodzaj, parametry, stan = wiersze_zadania[0]
+    assert rodzaj == "ksef_wniosek_certyfikat"
+    assert '"typ"' in parametry and "authentication" in parametry and "licencja-test-1" in parametry
+    assert stan == "oczekuje"
+    # Sieć nie wychodzi ze strony: żaden adapter nie był wołany, dowodem jest
+    # sam wiersz kolejki; worker (nieobecny w teście) niczego nie wykonał.
+    assert "PRIVATE KEY" not in odp.text
+
+
+def test_wniosek_z_tym_samym_tokenem_nie_zleca_drugi_raz(klient, konto, csrf_sesji, ustawienia):
+    assert _wniosek(klient, csrf_sesji).status_code == 200
+    konflikt = _wniosek(klient, csrf_sesji, nazwa="licencja-test-2")
+    assert konflikt.status_code == 409
+    (ile,) = wiersze(ustawienia, "SELECT count(*) FROM kolejka_zadan")[0]
+    assert ile == 1
+
+
+@pytest.mark.parametrize(
+    "zle",
+    [
+        {"potwierdzenie": ""},
+        {"potwierdzenie": "zloz wniosek"},
+        {"typ": "kwalifikowany"},
+        {"srodowisko": "prod"},
+        {"nazwa": "abc"},
+    ],
+)
+def test_wniosek_zle_dane_to_400_bez_zadania(klient, konto, csrf_sesji, ustawienia, zle):
+    odp = _wniosek(klient, csrf_sesji, **zle, token=TOKEN + "zle")
+    assert odp.status_code == 400
+    (ile,) = wiersze(ustawienia, "SELECT count(*) FROM kolejka_zadan WHERE token_operacji = ?", (TOKEN + "zle",))[0]
+    assert ile == 0

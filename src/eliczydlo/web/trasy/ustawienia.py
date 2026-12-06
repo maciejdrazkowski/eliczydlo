@@ -18,12 +18,13 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import Response
 
 from eliczydlo import __version__
-from eliczydlo.bledy import KolejkaError
+from eliczydlo.bledy import KolejkaError, KsefError
 from eliczydlo.klienci import polecenia
+from eliczydlo.ksef import certyfikaty as ksef_certyfikaty
 from eliczydlo.uslugi import kolejka
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import potwierdz, uruchom
-from eliczydlo.web.ekrany import Ekran, KontekstEkranu, otworz, strona_ekranu
+from eliczydlo.web.ekrany import Ekran, KontekstEkranu, otworz, sprawdz_potwierdzenie, strona_ekranu
 from eliczydlo.web.operacje import sprawdz_token
 from eliczydlo.web.srodowisko_ksef import SRODOWISKA, srodowisko_ksef, ustaw_srodowisko_ksef
 from eliczydlo.web.trasy.zadania import fragment_zadania
@@ -67,6 +68,8 @@ def ustawienia(request: Request) -> Response:
             "token_srodowiska": operacje.nowy_token(),
             "token_aktualizacji": operacje.nowy_token(),
             "token_kopii": operacje.nowy_token(),
+            "token_wniosku": operacje.nowy_token(),
+            "fraza_wniosku": FRAZA_WNIOSKU,
         },
     )
 
@@ -162,3 +165,58 @@ def zmien_srodowisko(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
     )
+
+
+#: Pisemne potwierdzenie zlecenia wniosku: wniosek tworzy zasób po stronie
+#: KSeF i liczy się do limitu wniosków podmiotu, więc wymaga jawnego
+#: zdania jak inne operacje nieodwracalne. Środowisko i typ wybiera
+#: formularz, fraza jest stała.
+FRAZA_WNIOSKU = "ZLOZ WNIOSEK"
+
+ODMOWA_SRODOWISKA_WNIOSKU = (
+    "Wniosek o certyfikat KSeF wolno złożyć tylko na test albo demo; "
+    "produkcja wymaga osobnej decyzji o pierwszej autoryzacji."
+)
+
+
+@router.post(f"{EKRAN.sciezka}/certyfikat-wniosek")
+def wniosek_certyfikat(
+    request: Request,
+    token_operacji: str = Form(""),
+    srodowisko: str = Form(""),
+    typ: str = Form(""),
+    nazwa: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    """Zlecenie wniosku o certyfikat KSeF do kolejki workera (sieć nie
+    wychodzi ze strony). Odmowy walidacji idą PRZED zleceniem: wniosek
+    tworzy zasób w KSeF, więc błędne dane nie mogą dotknąć nawet kolejki."""
+    token = operacje.sprawdz_token(token_operacji)
+    if srodowisko not in ksef_certyfikaty.SRODOWISKA_WNIOSKU:
+        return fragment_zadania(request, None, blad=ODMOWA_SRODOWISKA_WNIOSKU, status=400)
+    if typ not in ksef_certyfikaty.TYPY:
+        return fragment_zadania(
+            request,
+            None,
+            blad=f"Nieznany typ certyfikatu: dozwolone {', '.join(ksef_certyfikaty.TYPY)}.",
+            status=400,
+        )
+    try:
+        ksef_certyfikaty.sprawdz_nazwe_wlasna(nazwa)
+    except KsefError as blad:
+        return fragment_zadania(request, None, blad=str(blad), status=400)
+    sprawdz_potwierdzenie(potwierdzenie, FRAZA_WNIOSKU)
+    with otworz(request, EKRAN) as kon:
+        try:
+            zadanie = kolejka.zlec(
+                kon.conn,
+                token,
+                "ksef_wniosek_certyfikat",
+                {"srodowisko": srodowisko, "typ": typ, "nazwa": nazwa},
+                kontekst=kon.kontekst(f"strona: wniosek o certyfikat KSeF ({typ}, {srodowisko})"),
+            )
+        except KolejkaError as blad:
+            if blad.kod == "kolejka.konflikt_tokenu":
+                return fragment_zadania(request, None, blad=str(blad), status=409)
+            return fragment_zadania(request, None, blad=str(blad), status=400)
+    return fragment_zadania(request, zadanie)
