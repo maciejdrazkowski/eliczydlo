@@ -2579,6 +2579,73 @@ def _polecenie_jpk_uzgodnij(args: argparse.Namespace) -> int:
     return 0 if raport.zgodne else 1
 
 
+def _polecenie_jpk_podglad(args: argparse.Namespace) -> int:
+    """`jpk podglad` — czytelny podgląd JPK_V7M z samego pliku, nie z bazy:
+    widać, co naprawdę pójdzie do urzędu, razem z rozbieżnościami pól P_
+    wobec ewidencji. Plik bierze z okresu (`jpk_v7m_deklaracja`) albo z
+    `--plik`; do urzędu nic nie idzie, nic się nie zapisuje.
+
+    Ta sama funkcja usługi co okno i strona (reguła twarda 4). Kod wyjścia
+    1 znaczy „są rozbieżności" — tak jak przy `jpk uzgodnij`."""
+    from pathlib import Path
+
+    from eliczydlo.jpk import podglad as jpk_podglad
+    from eliczydlo.uslugi import jpk as uslugi_jpk
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        if args.plik:
+            wynik = uslugi_jpk.podglad_v7m_z_pliku(Path(args.plik))
+        elif args.okres:
+            wynik = uslugi_jpk.podglad_v7m_wygenerowanego(conn, args.okres)
+        else:
+            print("Podaj --okres RRRR-MM albo --plik ŚCIEŻKA.", file=sys.stderr)
+            return 1
+    except (uslugi_jpk.BrakWygenerowanegoJPKError, jpk_podglad.PlikJPKError) as blad:
+        print(f"BŁĄD: {blad}")
+        return 1
+    finally:
+        conn.close()
+    print(wynik.tekst())
+    return 0 if wynik.zgodne else 1
+
+
+def _polecenie_jpk_podglad_upo(args: argparse.Namespace) -> int:
+    """`jpk podglad-upo` — czytelny podgląd UPO e-Deklaracji: numer
+    referencyjny, data przyjęcia, skrót dokumentu. UPO ostatniej wysyłki
+    za `--okres` albo plik z `--plik`. Ta sama funkcja usługi co okno
+    i strona (reguła twarda 4); nic nie mutuje."""
+    from pathlib import Path
+
+    from eliczydlo.jpk import podglad as jpk_podglad
+    from eliczydlo.uslugi import jpk as uslugi_jpk
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik: jpk_podglad.PodgladUPO
+        if args.plik:
+            wynik = uslugi_jpk.podglad_upo_z_pliku(Path(args.plik))
+        elif args.okres:
+            upo_okresu = uslugi_jpk.podglad_upo_wysylki(conn, args.okres)
+            if upo_okresu is None:
+                print(
+                    f"Za okres {args.okres} nie ma jeszcze UPO: wysyłka nie poszła "
+                    "albo urząd nie potwierdził przyjęcia."
+                )
+                return 1
+            wynik = upo_okresu
+        else:
+            print("Podaj --okres RRRR-MM albo --plik ŚCIEŻKA.", file=sys.stderr)
+            return 1
+        print(wynik.tekst())
+    except (uslugi_jpk.BrakWygenerowanegoJPKError, jpk_podglad.PlikUPOError) as blad:
+        print(f"BŁĄD: {blad}")
+        return 1
+    finally:
+        conn.close()
+    return 0
+
+
 def _polecenie_sekrety_zaszyfruj_haslo_p12(args: argparse.Namespace) -> int:
     """`sekrety zaszyfruj-haslo-p12 --srodowisko prod` — zamienia hasło do
     pliku `.p12` na szyfrogram DPAPI.
@@ -8305,6 +8372,27 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     jpk_uzgodnij_parser.add_argument("--okres", required=True, metavar="YYYY-MM")
 
+
+    jpk_podglad_parser = jpk_sub.add_parser(
+        "podglad",
+        help="podgląd JPK_V7M z pliku: nagłówek, deklaracja, ewidencja, kontrola P_ wobec K_",
+    )
+    jpk_podglad_parser.add_argument("--okres", metavar="YYYY-MM")
+    jpk_podglad_parser.add_argument(
+        "--plik",
+        metavar="SCIEZKA",
+        help="plik XML wskazany przez użytkownika, zamiast wygenerowanego za okres",
+    )
+
+    jpk_podglad_upo_parser = jpk_sub.add_parser(
+        "podglad-upo",
+        help="podgląd UPO e-Deklaracji: z wysyłki za okres albo z pliku",
+    )
+    jpk_podglad_upo_parser.add_argument("--okres", metavar="YYYY-MM")
+    jpk_podglad_upo_parser.add_argument(
+        "--plik", metavar="SCIEZKA", help="plik UPO wskazany przez użytkownika"
+    )
+
     jpk_pkpir_parser = jpk_sub.add_parser(
         "pkpir", help="wygeneruj JPK_PKPiR(3) za rok podatkowy z tabeli kpir_wpis"
     )
@@ -9339,6 +9427,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_jpk_wyslij(args)
         if args.jpk_polecenie == "uzgodnij":
             return _polecenie_jpk_uzgodnij(args)
+        if args.jpk_polecenie == "podglad":
+            return _polecenie_jpk_podglad(args)
+        if args.jpk_polecenie == "podglad-upo":
+            return _polecenie_jpk_podglad_upo(args)
         if args.jpk_polecenie == "pkpir":
             return _polecenie_jpk_pkpir(args)
         if args.jpk_polecenie == "st":

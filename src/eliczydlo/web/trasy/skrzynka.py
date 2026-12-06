@@ -50,6 +50,7 @@ CELE_SKRZYNKI: dict[str, str] = {
     "Faktury zakupu": "faktury_zakup",
     "Historia": "historia",
     "Podatki i deklaracje": "podatki",
+    "VAT i JPK": "vat_jpk",
     "Rozliczenie roczne": "rozliczenie_roczne",
     "Ustawienia firmy": "centrum_ustawienia_firmy",
     "Wysyłki": "wysylki_miesiaca",

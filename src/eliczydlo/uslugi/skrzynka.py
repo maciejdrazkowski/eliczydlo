@@ -44,6 +44,7 @@ tylko AGREGUJE (wzorzec: `uslugi.diagnostyka.stan_systemu`):
 | Rozliczenie roczne | `uslugi.podatki.dane_rozliczenia_rocznego` | karta „Brakujące elementy" |
 | Umowy i polisy | `uslugi.umowy.wygasajace` | umowy i polisy wygasające w progu z `config.toml` albo wygasłe i niezamknięte |
 | Stawki na nowy rok | `podatki.stawki.gotowosc_roku` | od 1 grudnia: brak modułu stawek albo reguł rejestru na rok następny, z aktami, z których wartość wziąć |
+| Limit zwolnienia VAT | `uslugi.zwolnienie_vat.licznik` | zużycie rocznego limitu zwolnienia podmiotowego z VAT (art. 113): ostrzeżenie przy 80%, alarm przy 95%, odmowa stawek roku płynie do błędów źródeł |
 
 Awaria JEDNEGO źródła nie gasi skrzynki — każde jest w osobnym
 `try/except`, a powód trafia do `Skrzynka.bledy_zrodel` (ten sam wzorzec
@@ -98,6 +99,7 @@ from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import tpr as uslugi_tpr
 from eliczydlo.uslugi import umowy as uslugi_umowy
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
+from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 
 __all__ = [
     "Kategoria",
@@ -174,7 +176,8 @@ class PozycjaSkrzynki:
     termin_tekst: str
     #: Skąd pozycja przyszła: 'KSeF', 'Bank', 'JPK', 'Terminarz',
     #: 'Zamknięcia', 'Dziennik', 'Rozliczenie roczne', 'Konfiguracja',
-    #: 'Stawki'. Pigułka przy wierszu na makiecie.
+    #: 'Stawki', 'VAT'.
+    #: Pigułka przy wierszu na makiecie.
     zrodlo: str
     #: Nazwa ekranu, do którego odsyła wiersz — ta sama konwencja co
     #: `rozliczenie.Problem.cel_nawigacji` („Dokumenty", „Wysyłki").
@@ -1389,6 +1392,93 @@ def _pozycje_stawek(dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
     )
 
 
+# --- źródło 10: limit zwolnienia z VAT --------------------------------------
+
+
+#: Progi licznika jako procenty do pokazania w zdaniu pozycji — napis z tej
+#: samej stałej, która steruje klasyfikacją (`uslugi.zwolnienie_vat`), więc
+#: zdanie nie może się rozjechać z progiem, przy którym pozycja wchodzi.
+_PROG_OSTRZEZENIA_PROCENT = int(uslugi_zwolnienie_vat.PROG_OSTRZEZENIA * 100)
+_PROG_ALARMU_PROCENT = int(uslugi_zwolnienie_vat.PROG_ALARMU * 100)
+
+#: Dopisek do każdej pozycji limitu: suma pochodzi z pełnego rejestru
+#: sprzedaży, bo rejestr nie oznacza sprzedaży wyłączonych z limitu
+#: (art. 113 ust. 2). Skutek: pozycja może wejść za wcześnie, nigdy za
+#: późno — ostrożne liczenie jest tu właściwe, ale musi być powiedziane
+#: wprost, żeby pozycja „przekroczony" nie brzmiała jak rozstrzygnięcie
+#: podatkowe, którym nie jest.
+_UWAGA_DO_SUMY_LIMITU = (
+    " Suma pochodzi z pełnego rejestru sprzedaży, bez wyłączeń z art. 113 "
+    "ust. 2 ustawy o VAT, więc bywa zawyżona — program ostrzega ostrożnie."
+)
+
+
+def _pozycje_limitu_vat(
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, dzisiaj: date
+) -> tuple[PozycjaSkrzynki, ...]:
+    """Licznik limitu zwolnienia podmiotowego z VAT (art. 113) — jedna
+    pozycja albo nic. Nic ma trzy powody: czynny podatnik VAT (limit go
+    nie dotyczy), poziom „cisza" (pod progiem ostrzeżenia licznik nie jest
+    jeszcze decyzją, tylko ciekawostką) i odmowa stawek roku
+    (`BrakStawekDlaRokuError` płynie do `bledy_zrodel` jak każda inna
+    awaria źródła — skrzynka nie przerywa liczenia pozostałych)."""
+    licznik = uslugi_zwolnienie_vat.licznik(cfg, conn, rok=rok, dzisiaj=dzisiaj)
+    if licznik is None or licznik.poziom == "cisza":
+        return ()
+    tytul = f"Sprzedaż roku {rok} {uslugi_zwolnienie_vat.poziom_tekstem(licznik.poziom)}"
+    if licznik.poziom == "ostrzezenie":
+        zdanie = (
+            f"{licznik.zdanie_naruszenia()}; próg ostrzeżenia "
+            f"{_PROG_OSTRZEZENIA_PROCENT}%. Jedna większa faktura może zużyć "
+            "resztę limitu, a od czynności, którą przekroczono limit, zwolnienie "
+            "traci moc (art. 113 ust. 5 ustawy o VAT)."
+            + _UWAGA_DO_SUMY_LIMITU
+        )
+        naprawa = (
+            "Rozważ rezygnację ze zwolnienia (zgłoszenie przed początkiem "
+            "miesiąca, art. 113 ust. 4) albo zwolnienie tempa sprzedaży do "
+            "końca roku."
+        )
+    elif licznik.poziom == "alarm":
+        zdanie = (
+            f"{licznik.zdanie_naruszenia()}; próg alarmu {_PROG_ALARMU_PROCENT}%. "
+            "Od czynności, którą przekroczono limit, zwolnienie traci moc "
+            "(art. 113 ust. 5), a aktualizację zgłoszenia rejestracyjnego VAT-R "
+            "trzeba złożyć PRZED dniem utraty prawa (art. 96 ust. 5 pkt 2)."
+            + _UWAGA_DO_SUMY_LIMITU
+        )
+        naprawa = (
+            "Zrezygnuj ze zwolnienia przed początkiem miesiąca (art. 113 ust. 4) "
+            "albo przygotuj aktualizację VAT-R na dzień PRZED dniem przekroczenia "
+            "(art. 96 ust. 5 pkt 2)."
+        )
+    else:
+        zdanie = (
+            f"{licznik.zdanie_naruszenia()}. Zwolnienie traci moc od czynności, "
+            "którą przekroczono limit (art. 113 ust. 5 ustawy o VAT); aktualizację "
+            "zgłoszenia rejestracyjnego VAT-R składa się przed dniem utraty "
+            "prawa (art. 96 ust. 5 pkt 2) — złóż ją, jeśli jeszcze tego nie zrobiono."
+            + _UWAGA_DO_SUMY_LIMITU
+        )
+        naprawa = (
+            "Złóż aktualizację zgłoszenia rejestracyjnego VAT-R (art. 96 ust. 5 "
+            "pkt 2) i od dnia przekroczenia naliczaj VAT w cenach i fakturach."
+        )
+    return (
+        PozycjaSkrzynki(
+            identyfikator=f"vat-limit:{rok}",
+            kategoria="Do decyzji",
+            waga="Wysoki" if licznik.poziom != "ostrzezenie" else "Średni",
+            tytul=tytul,
+            zdanie=zdanie,
+            termin=None,
+            termin_tekst="",
+            zrodlo="VAT",
+            cel_nawigacji="VAT i JPK",
+            naprawa=naprawa,
+        ),
+    )
+
 # --- agregat ---------------------------------------------------------------
 
 
@@ -1452,6 +1542,7 @@ def skrzynka_pracy(
         ("Rozliczenie roczne", lambda: _pozycje_roczne(cfg, conn, rok, dzisiaj)),
         ("Umowy i polisy", lambda: _pozycje_umow(cfg, conn, dzisiaj)),
         ("Stawki na nowy rok", lambda: _pozycje_stawek(dzisiaj)),
+        ("Limit zwolnienia VAT", lambda: _pozycje_limitu_vat(cfg, conn, rok, dzisiaj)),
     )
 
     for nazwa, policz in zrodla:

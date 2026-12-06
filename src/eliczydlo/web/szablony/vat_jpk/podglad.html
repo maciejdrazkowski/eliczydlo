@@ -1,0 +1,21 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import komunikat with context %}
+{% block tytul %}{{ tytul }}{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/rozliczenie.css') }}"><link rel="stylesheet" href="{{ statyka('ekrany/vat_jpk.css') }}">{% endblock %}
+{% block podtytul %}<p class="podtytul">Podgląd z samego pliku: to, co widać, jest tym, co pójdzie (albo poszło) do urzędu.</p>{% endblock %}
+{% block tresc %}
+<section aria-labelledby="naglowek-podgladu">
+  <div class="karta-naglowek"><h2 id="naglowek-podgladu">{{ tytul }}</h2></div>
+  {% if blad %}
+  {{ komunikat(poziom, blad) }}
+  {% else %}
+  {% if zgodne is true %}
+  {{ komunikat("ok", "Kontrola: pola P_ i sumy kontrolne zgadzają się z ewidencją.") }}
+  {% elif zgodne is false %}
+  {{ komunikat("uwaga", "Kontrola wykazała rozbieżności między polami P_ a ewidencją: lista jest w treści poniżej.") }}
+  {% endif %}
+  <pre class="raport">{{ tekst }}</pre>
+  {% endif %}
+  <p><a class="przycisk" href="/vat-jpk">Wróć do VAT i JPK</a></p>
+</section>
+{% endblock %}

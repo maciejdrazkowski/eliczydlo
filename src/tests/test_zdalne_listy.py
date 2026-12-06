@@ -191,13 +191,18 @@ def test_listy_nie_wskazuja_nieistniejacych_funkcji():
     assert not sorted(set(ZASTEPOWANE_ZDALNIE) - publiczne)
 
 
-def test_odczyty_serwera_to_znane_pieciu():
+def test_odczyty_serwera_to_znane_siedem():
     assert ODCZYTY_SERWERA == {
         "pobierz_stan_kopii",
         "pobierz_diagnostyke",
         "pobierz_opis_srodowiska",
         "pobierz_dane_firmy",
         "pobierz_podmioty_rejestru",
+        # Podgląd JPK/UPO czyta pliki ZAPISANE NA SERWERZE (ścieżki z wierszy
+        # `jpk_v7m_deklaracja`/`jpk_v7m_wysylka`); podgląd pliku użytkownika
+        # idzie po ODCZYTY_LOKALNE, bo plik czyta maszyna okna.
+        "podglad_jpk_wygenerowanego",
+        "podglad_upo_wysylki",
     }
 
 

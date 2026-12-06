@@ -31,6 +31,13 @@ from eliczydlo.web.srodowisko_ksef import srodowisko_domyslne
 from tests.web.dane_ekranow import ROK, liczba, rok_gotowy_do_zamkniecia
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze import zaloguj
+from tests.test_jpk_podglad import (
+    _jpk as _jpk_reczny,
+    _pola_rekeczne,
+    _SPRZEDAZ_23,
+    _SPRZEDAZ_ZW,
+    _ZAKUP,
+)
 
 TOKEN = "token-jpk-0123456789abcdef"
 OKRES = "2026-09"
@@ -213,3 +220,96 @@ def test_wysylka_zle_dane_to_400_bez_zadania(klient, konto, zegar, ustawienia, b
     dane = _dane(csrf, okres=OKRES, potwierdzenie=f"WYSLIJ JPK {OKRES}", tryb="token_eus")
     assert klient.post("/vat-jpk/wyslij", data={**dane, **zle}).status_code == 400
     assert _zadania(baza_ksiegowa) == []
+
+def test_podglad_jpk_z_strony_to_tekst_adaptera(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, zamrozone_wytworzenie
+):
+    """Podgląd za okres czyta plik zapisany przez generowanie: tekst na
+    stronie jest bajt w bajt tym, co zwraca ten sam adapter (`podglad_jpk
+    _wygenerowanego`), razem z werdyktem kontroli."""
+    csrf = zaloguj(klient, zegar)
+    odp_gen = klient.post("/vat-jpk/generuj-v7m", data=_dane(csrf, okres=OKRES))
+    assert odp_gen.status_code == 200, odp_gen.text[:300]
+
+    odp = klient.get(f"/vat-jpk/podglad?okres={OKRES}&typ=jpk")
+    assert odp.status_code == 200
+    bezposrednio = polecenia.podglad_jpk_wygenerowanego(
+        ustawienia.cfg, baza_ksiegowa, OKRES, kontekst=_kontekst(ustawienia)
+    )
+    assert bezposrednio.zgodne is True
+    assert html.escape(bezposrednio.tekst()) in odp.text
+    assert "zgadzają się z ewidencją" in odp.text
+
+
+def test_podglad_jpk_bez_okresu_to_wskazowka(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    zaloguj(klient, zegar)
+    odp = klient.get("/vat-jpk/podglad")
+    assert odp.status_code == 200
+    assert "Wybierz okres" in odp.text
+
+
+def test_podglad_upo_bez_wysylki_to_komunikat(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    zaloguj(klient, zegar)
+    odp = klient.get(f"/vat-jpk/podglad?okres={OKRES}&typ=upo")
+    assert odp.status_code == 200
+    assert "nie ma jeszcze UPO" in odp.text
+
+
+def test_podglad_pliku_z_strony_pokazuje_rozbieznosc(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    """Wgrany plik idzie przez tę samą funkcję co okno i CLI
+    (`podglad_jpk_z_bajtow`): jedna zła suma zamyka stronę z listą
+    rozbieżności, bez zapisu czegokolwiek."""
+    csrf = zaloguj(klient, zegar)
+    przed = liczba(baza_ksiegowa, "SELECT count(*) FROM jpk_v7m_deklaracja")
+    zly_plik = _jpk_reczny(
+        pola={**_pola_rekeczne(), "P_38": "9999"},
+        sprzedaz=[_SPRZEDAZ_23, _SPRZEDAZ_ZW],
+        zakup=[_ZAKUP],
+        podatek_nalezny="2300.00",
+        podatek_naliczony="230.00",
+    )
+    odp = klient.post(
+        "/vat-jpk/podglad-plik",
+        data=_dane(csrf, typ="jpk"),
+        files={"plik": ("cudzy.xml", zly_plik, "application/xml")},
+    )
+    assert odp.status_code == 200
+    assert "P_38" in odp.text and "9999" in odp.text
+    assert "ROZBIEŻNOŚCI" in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM jpk_v7m_deklaracja") == przed
+
+
+def test_podglad_pliku_nie_xml_to_odmowa(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post(
+        "/vat-jpk/podglad-plik",
+        data=_dane(csrf, typ="jpk"),
+        files={"plik": ("to-nie-jpk.txt", b"to nie jest xml", "text/plain")},
+    )
+    assert odp.status_code == 409
+    assert "nie jest dozwolone" in odp.text
+
+
+def test_podglad_pliku_wymaga_csrf_i_tokenu(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    pliki = {"plik": ("cudzy.xml", b"<JPK/>", "application/xml")}
+    assert (
+        klient.post("/vat-jpk/podglad-plik", data={"token_operacji": TOKEN, "typ": "jpk"}, files=pliki).status_code
+        == 403
+    )
+    odp = klient.post(
+        "/vat-jpk/podglad-plik", data={"csrf": csrf, "token_operacji": "", "typ": "jpk"}, files=pliki
+    )
+    assert odp.status_code in (400, 409, 422)
+
+
+def test_strona_ma_podglad_i_wgrywanie(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    odp = klient.get(f"/vat-jpk?okres={OKRES}")
+    assert odp.status_code == 200
+    assert "/vat-jpk/podglad?okres=2026-09&amp;typ=jpk" in odp.text
+    assert "/vat-jpk/podglad-plik" in odp.text
+    # UPO i jego podgląd są częścią sekcji wysyłki tylko dla czynnego podatnika.
+    assert "/vat-jpk/podglad?okres=2026-09&amp;typ=upo" not in odp.text

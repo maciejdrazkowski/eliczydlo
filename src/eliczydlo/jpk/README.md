@@ -2,7 +2,8 @@
 
 Generatory JPK (`jpk.v7m` — `jpk.pkpir` — `jpk.st` —
 ), klient e-bramki (`jpk.bramka`), uzgodnienie KPIR<->JPK
-(`jpk.uzgodnienie`). Czysty konsument: czyta
+(`jpk.uzgodnienie`), czytelny podgląd pliku JPK_V7M i UPO e-Deklaracji
+(`jpk.podglad`). Czysty konsument: czyta
 `rejestr_vat`/`kpir`/`kontrahenci` (ten ostatni — patrz
 niżej), nigdy nie księguje ani nie zapisuje do cudzych tabel.
 
@@ -96,6 +97,26 @@ KPiR (`kpir_wpis_zbycia_id`) — dociągnięcie numeru wymagałoby joina przez
 fakturowanie i wysyłki KSeF, poza zakresem tego generatora. Szczegóły i
 uzasadnienie: sekcja „G_18–G_20" w docstringu `jpk/st.py`.
 
+### Podgląd pliku i UPO — `jpk.podglad`
+
+Czytelny podgląd z SAMEGO pliku, nie z bazy: to, co widać, jest dokładnie
+tym, co pójdzie (albo poszło) do urzędu. `przejrz_jpk` czyta nagłówek,
+część deklaracyjną (pola P_ z nazwami z anotacji XSD) i ewidencję, a potem
+kontroluje zgodność dwoma niezależnymi drogami: pola złożone P_37/P_38/P_48
+(P_51, P_53, P_62 są WYNIKAMI odejmowania, więc ich nie kontroluje —
+test pilnuje, że nie ma ich na liście kontrolowanych) oraz sumy kontrolne
+ewidencji (LiczbaWierszySprzedazy, PodatekNalezny = suma K_16..K_34 minus
+K_35, K_36, K_360 bez wierszy FP; PodatekNaliczony = suma K_41..K_47).
+Rozbieżności wypisane po polsku, per pole. `przejrz_upo` wyciąga z UPO
+numer referencyjny, datę wpływu i skrót dokumentu — bez nich UPO nie
+da się pokazać (`PlikUPOError`).
+
+Funkcje czytają plik z dysku (`przejrz_jpk(bytes)`) albo bajty; adaptery
+dla okna, strony i CLI (`uslugi.jpk.podglad_*`) sięgają po ścieżkę pliku
+WYŁĄCZNIE z wierszy `jpk_v7m_deklaracja`/`jpk_v7m_wysylka` (odmowa
+`BrakWygenerowanegoJPKError`, gdy pliku nie ma) — nigdy z dysku
+użytkownika. Nic nie zapisuje.
+
 ### Polecenia CLI (zarejestrowane w `__main__.py`)
 
 ```
@@ -152,4 +173,18 @@ python -m eliczydlo podatki pit36l --rok 2026
     zapłacone narastająco, kwota do dopłaty/zwrotu
     (podatki.pit36l_roczny.wylicz + formatuj_wydruk). Program NIE
     wysyła zeznania — wyłącznie liczy i formatuje dane do przepisania.
+
+python -m eliczydlo jpk podglad --okres RRRR-MM | --plik ŚCIEŻKA
+    Czytelny podgląd JPK_V7M z samego pliku (wygenerowanego za okres albo
+    wskazanego przez użytkownika): nagłówek, Podmiot1, pola P_ z nazwami,
+    sumy kontrolne ewidencji i KONTROLA — rozbieżności pól P_ wobec sum
+    kolumn K_ i sum kontrolnych wypisane per pole. NIC nie zapisuje; kod
+    wyjścia 1 znaczy „są rozbieżności" (jak `jpk uzgodnij`), odmowa braku
+    pliku albo pliku nie-JPK wypisuje BŁĄD.
+
+python -m eliczydlo jpk podglad-upo --okres RRRR-MM | --plik ŚCIEŻKA
+    Czytelny podgląd UPO e-Deklaracji: podmiot przyjmujący, numer
+    referencyjny, data wpływu, skrót dokumentu i struktury. `--okres`
+    bierze UPO ostatniej wysyłki za okres z tabeli `jpk_v7m_wysylka`
+    (brak — komunikat i kod 1), `--plik` czyta wskazany plik.
 ```

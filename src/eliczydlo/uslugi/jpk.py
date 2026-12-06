@@ -27,6 +27,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
 from eliczydlo.jpk import bramka as jpk_bramka
+from eliczydlo.jpk import podglad as jpk_podglad
 from eliczydlo.jpk import pkpir as jpk_pkpir
 from eliczydlo.jpk import st as jpk_st
 from eliczydlo.jpk import v7m as jpk_v7m
@@ -406,3 +407,53 @@ def generuj_st(
                 },
             )
         return wynik
+
+def podglad_v7m_z_pliku(sciezka: Path) -> jpk_podglad.PodgladJPK:
+    """Podgląd i kontrola pliku JPK_V7M wskazanego ścieżką (wygenerowanego
+    przez program albo pobranego skądinąd). Czyta, niczego nie zapisuje."""
+    return jpk_podglad.przejrz_jpk(sciezka.read_bytes(), nazwa_pliku=sciezka.name)
+
+
+def podglad_v7m_z_bajtow(nazwa_pliku: str, bajty: bytes) -> jpk_podglad.PodgladJPK:
+    """To samo z bajtów: okno w trybie zdalnym czyta plik po swojej stronie
+    (serwer nie widzi dysku użytkownika) i przesyła treść, nie ścieżkę."""
+    return jpk_podglad.przejrz_jpk(bajty, nazwa_pliku=nazwa_pliku)
+
+
+def podglad_v7m_wygenerowanego(conn: sqlite3.Connection, okres: str) -> jpk_podglad.PodgladJPK:
+    """Podgląd pliku wygenerowanego za `okres`: ścieżka pochodzi z wiersza
+    `jpk_v7m_deklaracja`, nie od wołającego."""
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT sciezka_xml FROM jpk_v7m_deklaracja WHERE okres = ?", (okres,)
+    ).fetchone()
+    if wiersz is None:
+        raise BrakWygenerowanegoJPKError(
+            f"Za okres {okres} nie ma wygenerowanego JPK_V7M. Najpierw zbuduj plik "
+            "(„Generuj JPK_V7M” na ekranie VAT i JPK albo `jpk v7m --okres {okres}`)."
+        )
+    return podglad_v7m_z_pliku(Path(wiersz["sciezka_xml"]))
+
+
+def podglad_upo_z_pliku(sciezka: Path) -> jpk_podglad.PodgladUPO:
+    """Podgląd UPO e-Deklaracji wskazanego ścieżką. Czyta, niczego nie zapisuje."""
+    return jpk_podglad.przejrz_upo(sciezka.read_bytes(), nazwa_pliku=sciezka.name)
+
+
+def podglad_upo_z_bajtow(nazwa_pliku: str, bajty: bytes) -> jpk_podglad.PodgladUPO:
+    return jpk_podglad.przejrz_upo(bajty, nazwa_pliku=nazwa_pliku)
+
+
+def podglad_upo_wysylki(conn: sqlite3.Connection, okres: str) -> jpk_podglad.PodgladUPO | None:
+    """Podgląd UPO ostatniej wysyłki za `okres`, która ma zapisane UPO;
+    `None`, gdy za ten okres nie ma jeszcze UPO (nie wysłano albo urząd
+    nie przyjął)."""
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT sciezka_upo FROM jpk_v7m_wysylka "
+        "WHERE okres = ? AND sciezka_upo IS NOT NULL ORDER BY id DESC LIMIT 1",
+        (okres,),
+    ).fetchone()
+    if wiersz is None:
+        return None
+    return podglad_upo_z_pliku(Path(wiersz["sciezka_upo"]))

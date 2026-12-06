@@ -20,13 +20,15 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Form, HTTPException, Request
+from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 
 from eliczydlo.bledy import KolejkaError
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import kolejka
-from eliczydlo.web import ekrany_gui, operacje
+from eliczydlo.web import ekrany
+from eliczydlo.web.wgrywanie import wczytaj_plik
+from eliczydlo.web import ekrany, ekrany_gui, operacje
 from eliczydlo.web.ekrany import (
 
     Ekran,
@@ -46,7 +48,12 @@ from eliczydlo.web.srodowisko_ksef import srodowisko_ksef
 from eliczydlo.web.trasy.zadania import fragment_zadania
 
 router = APIRouter()
-EKRAN = Ekran(klucz="vat_jpk", sciezka="/vat-jpk", pokrywa=("dialogi_jpk",))
+EKRAN = Ekran(
+    klucz="vat_jpk",
+    sciezka="/vat-jpk",
+    pokrywa=("dialogi_jpk",),
+    limity_wgrywania={"/vat-jpk/podglad-plik": ekrany.LIMIT_PODGLAD_JPK},
+)
 
 _KOLUMNY_SPRZEDAZY = (
     Kolumna("lp", "Lp", liczba=True),
@@ -119,6 +126,7 @@ def _widok(
         "token_pkpir": operacje.nowy_token(),
         "token_st": operacje.nowy_token(),
         "token_wysylki": operacje.nowy_token(),
+        "token_podgladu": operacje.nowy_token(),
     }
     if okres:
         dane = polecenia.pobierz_dane_okresu_jpk(kon.cfg, kon.conn, okres, kontekst=kontekst)
@@ -293,3 +301,106 @@ def wyslij(
                 return fragment_zadania(request, None, blad=str(blad), status=409)
             return fragment_zadania(request, None, blad=str(blad), status=400)
     return fragment_zadania(request, zadanie)
+
+def _strona_podgladu(
+    request: Request,
+    kon: KontekstEkranu,
+    *,
+    tytul: str = "Podgląd",
+    tekst: str = "",
+    blad: str = "",
+    zgodne: bool | None = None,
+    poziom: str = "blad",
+) -> Response:
+    """Wynik podglądu JPK/UPO jako osobna strona z tym samym tekstem, który
+    pokazuje okno i wypisuje CLI — jedna treść, trzy klienty. `poziom`
+    „uwaga" (status 200) informuje: brak okresu, brak UPO; „blad"
+    (status 409) ODRZUCA: plik nie-JPK, ponad limit, odmowa usługi."""
+    return strona_ekranu(
+        request,
+        kon,
+        "vat_jpk/podglad.html",
+        {"tytul": tytul, "tekst": tekst, "blad": blad, "zgodne": zgodne, "poziom": poziom},
+        status=200 if poziom == "uwaga" else (200 if not blad else 409),
+    )
+
+
+@router.get("/vat-jpk/podglad")
+def podglad(request: Request, okres: str = "", typ: str = "jpk") -> Response:
+    """Podgląd JPK_V7M albo UPO ZAPISANEGO PRZEZ PROGRAM za okres: ścieżki
+    plików pochodzą z wierszy `jpk_v7m_deklaracja`/`jpk_v7m_wysylka`, nie od
+    wołającego. Ta sama funkcja usługi co okno i CLI (reguła twarda 4)."""
+    with otworz(request, EKRAN) as kon:
+        if not okres.strip():
+            return _strona_podgladu(
+                request, kon, blad="Wybierz okres (RRRR-MM).", poziom="uwaga"
+            )
+        napis = okres_z_napisu(okres)
+        kontekst = kon.kontekst(f"strona: podgląd za {napis}")
+        try:
+            if typ == "upo":
+                upo = polecenia.podglad_upo_wysylki(kon.cfg, kon.conn, napis, kontekst=kontekst)
+                if upo is None:
+                    return _strona_podgladu(
+                        request,
+                        kon,
+                        blad=(
+                            f"Za okres {napis} nie ma jeszcze UPO: wysyłka nie poszła "
+                            "albo urząd nie potwierdził przyjęcia."
+                        ),
+                        poziom="uwaga",
+                    )
+                return _strona_podgladu(
+                    request, kon, tytul=f"Podgląd UPO za {napis}", tekst=upo.tekst()
+                )
+            jpk_wynik = polecenia.podglad_jpk_wygenerowanego(kon.cfg, kon.conn, napis, kontekst=kontekst)
+        except Exception as blad:  # noqa: BLE001 — odmowa podglądu jest wynikiem, nie awarią strony
+            return _strona_podgladu(request, kon, blad=opis_odmowy(blad))
+        return _strona_podgladu(
+            request,
+            kon,
+            tytul=f"Podgląd JPK_V7M za {napis}",
+            tekst=jpk_wynik.tekst(),
+            zgodne=jpk_wynik.zgodne,
+        )
+
+
+@router.post("/vat-jpk/podglad-plik")
+async def podglad_plik(
+    request: Request,
+    plik: UploadFile,
+    token_operacji: str = Form(""),
+    typ: str = Form("jpk"),
+) -> Response:
+    """Podgląd pliku wskazanego przez użytkownika (upload, limit
+    `LIMIT_PODGLAD_JPK`, tylko `.xml`). Treść czyta ta sama funkcja usługi
+    co okno i CLI; nic się nie zapisuje."""
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+        try:
+            nazwa, tresc = await wczytaj_plik(
+                plik, limit=ekrany.LIMIT_PODGLAD_JPK, rozszerzenia=(".xml",)
+            )
+        except HTTPException as odrzuta:
+            return _strona_podgladu(request, kon, blad=str(odrzuta.detail))
+        kontekst = kon.kontekst(f"strona: podgląd wgranego pliku {nazwa}")
+        try:
+            if typ == "upo":
+                upo = polecenia.podglad_upo_z_bajtow(
+                    kon.cfg, kon.conn, nazwa, tresc, kontekst=kontekst
+                )
+                return _strona_podgladu(
+                    request, kon, tytul=f"Podgląd UPO ({nazwa})", tekst=upo.tekst()
+                )
+            jpk_wynik = polecenia.podglad_jpk_z_bajtow(
+                kon.cfg, kon.conn, nazwa, tresc, kontekst=kontekst
+            )
+        except Exception as blad:  # noqa: BLE001 — plik obcego pochodzenia, odmowa to wynik
+            return _strona_podgladu(request, kon, blad=opis_odmowy(blad))
+        return _strona_podgladu(
+            request,
+            kon,
+            tytul=f"Podgląd JPK_V7M ({nazwa})",
+            tekst=jpk_wynik.tekst(),
+            zgodne=jpk_wynik.zgodne,
+        )

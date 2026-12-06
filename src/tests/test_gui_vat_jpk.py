@@ -21,11 +21,11 @@ from pathlib import Path
 
 import httpx
 import pytest
-from PySide6.QtWidgets import QDialog, QMessageBox, QPushButton
+from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox, QPushButton
 
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
-from eliczydlo.gui.dialogi_jpk import PotwierdzenieWysylkiJPKDialog
+from eliczydlo.gui.dialogi_jpk import PodgladJPKDialog, PotwierdzenieWysylkiJPKDialog
 from eliczydlo.gui.screens.vat_jpk import EkranVatJpk
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
@@ -33,6 +33,14 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import model as rv
 from tests.conftest import REPO_ROOT, XSD_DIR
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
+from tests.test_jpk_podglad import (
+    _UPO as _UPO_TESTOWE,
+    _jpk as _jpk_reczny,
+    _pola_rekeczne,
+    _SPRZEDAZ_23,
+    _SPRZEDAZ_ZW,
+    _ZAKUP,
+)
 
 _XSD_KATALOG = XSD_DIR
 _KOD_URZEDU_TESTOWY = "0202"
@@ -646,3 +654,165 @@ def test_generowanie_jpk_st_pisze_plik(qtbot, watek_gotowy, pomost_zadan):
     assert ekran._przycisk_generuj_st.isEnabled()
     assert "Zapisano" in ekran._etykieta_st.text()
     assert (cfg.sciezka("biezace") / "2026" / "jpk" / "JPK_ST_2026.xml").is_file()
+
+
+def test_podglad_jpk_pokazuje_kontrole_p_wobec_k(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """Podgląd czyta PLIK wygenerowany przez program (`jpk_v7m_deklaracja`
+    -> sciezka_xml), nie stan bazy: to, co pokaże, jest tym, co pójdzie
+    do urzędu. Kontrola zgodności jest częścią tekstu, nie osobnym
+    komunikatem."""
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+
+    f_sprzedaz = _dodaj_fakture_sprzedazy(
+        watek.conn,
+        numer="FV/2026/1",
+        data="2026-10-05",
+        pozycje=(("23", "10000.00", "2300.00"),),
+    )
+    rv.zasilanie_sprzedaz(watek.conn, f_sprzedaz)
+
+    ekran = EkranVatJpk(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    qtbot.waitUntil(
+        lambda: "Sprawdzanie statusu VAT" not in ekran._etykieta_status_vat.text(),
+        timeout=5000,
+    )
+
+    ekran._pole_okres.setText("2026-10")
+    with pomost_zadan.czekaj_na(qtbot, "vat_jpk_generuj_v7m"):
+        ekran._przycisk_generuj_v7m.click()
+
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.vat_jpk.QMessageBox.information", lambda *a, **k: None
+    )
+    przechwycone: list[PodgladJPKDialog] = []
+    monkeypatch.setattr(
+        PodgladJPKDialog,
+        "exec",
+        lambda self: przechwycone.append(self) or QDialog.DialogCode.Accepted,
+    )
+
+    with pomost_zadan.czekaj_na(qtbot, "vat_jpk_podglad_jpk"):
+        ekran._przycisk_podglad_jpk.click()
+
+    assert len(przechwycone) == 1
+    tekst = przechwycone[0]._pole.toPlainText()
+    assert "Kontrola: pola P_ i sumy kontrolne zgadzają się z ewidencją." in tekst
+    assert "P_19" in tekst and "10000" in tekst
+    assert "P_51" in tekst and "2300" in tekst
+    assert ekran._przycisk_podglad_jpk.isEnabled()
+
+
+def test_podglad_jpk_z_pliku_uzytkownika_pokazuje_rozbieznosc(
+    qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """Plik wskazany przez użytkownika idzie tą samą drogą co wygenerowany,
+    tylko jako bajty (`podglad_jpk_z_bajtow`): jedna zła suma w P_38
+    zamyka plik z rozbieżnością wskazującą to pole."""
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranVatJpk(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    qtbot.waitUntil(
+        lambda: "Sprawdzanie statusu VAT" not in ekran._etykieta_status_vat.text(),
+        timeout=5000,
+    )
+
+    plik = tmp_path / "cudzy-jpk.xml"
+    plik.write_bytes(
+        _jpk_reczny(
+            pola={**_pola_rekeczne(), "P_38": "9999"},
+            sprzedaz=[_SPRZEDAZ_23, _SPRZEDAZ_ZW],
+            zakup=[_ZAKUP],
+            podatek_nalezny="2300.00",
+            podatek_naliczony="230.00",
+        )
+    )
+    monkeypatch.setattr(
+        QFileDialog, "getOpenFileName", lambda *a, **k: (str(plik), "Pliki XML (*.xml)")
+    )
+    przechwycone: list[PodgladJPKDialog] = []
+    monkeypatch.setattr(
+        PodgladJPKDialog,
+        "exec",
+        lambda self: przechwycone.append(self) or QDialog.DialogCode.Accepted,
+    )
+
+    with pomost_zadan.czekaj_na(qtbot, "vat_jpk_podglad_jpk_plik"):
+        ekran._przycisk_podglad_jpk_plik.click()
+
+    assert len(przechwycone) == 1
+    tekst = przechwycone[0]._pole.toPlainText()
+    assert "P_38" in tekst and "9999" in tekst
+    assert "ROZBIEŻNOŚCI" in tekst
+    assert ekran._przycisk_podglad_jpk_plik.isEnabled()
+
+
+def test_podglad_upo_bez_wysylki_pokazuje_informacje(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """UPO dla okresu bez wysyłki to `None` z usługi: okno mówi to
+    zdaniem, nie błędem."""
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranVatJpk(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    qtbot.waitUntil(
+        lambda: "Sprawdzanie statusu VAT" not in ekran._etykieta_status_vat.text(),
+        timeout=5000,
+    )
+
+    komunikaty: list[tuple[object, ...]] = []
+    monkeypatch.setattr(
+        QMessageBox,
+        "information",
+        lambda *a, **k: komunikaty.append(a) or QMessageBox.StandardButton.Ok,
+    )
+
+    ekran._pole_okres.setText("2026-10")
+    with pomost_zadan.czekaj_na(qtbot, "vat_jpk_podglad_upo"):
+        ekran._przycisk_podglad_upo.click()
+
+    assert len(komunikaty) == 1
+    assert "Brak UPO" in str(komunikaty[0][1])
+    assert "nie ma jeszcze UPO" in str(komunikaty[0][2])
+    assert ekran._przycisk_podglad_upo.isEnabled()
+
+
+def test_podglad_upo_z_pliku_uzytkownika(
+    qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """UPO wskazane plikiem pokazuje numer referencyjny i skrót dokumentu
+    — to one są dowodem złożenia."""
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranVatJpk(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    qtbot.waitUntil(
+        lambda: "Sprawdzanie statusu VAT" not in ekran._etykieta_status_vat.text(),
+        timeout=5000,
+    )
+
+    plik = tmp_path / "upo-podpisane.xml"
+    plik.write_bytes(_UPO_TESTOWE)
+    monkeypatch.setattr(
+        QFileDialog, "getOpenFileName", lambda *a, **k: (str(plik), "Pliki XML (*.xml)")
+    )
+    przechwycone: list[PodgladJPKDialog] = []
+    monkeypatch.setattr(
+        PodgladJPKDialog,
+        "exec",
+        lambda self: przechwycone.append(self) or QDialog.DialogCode.Accepted,
+    )
+
+    with pomost_zadan.czekaj_na(qtbot, "vat_jpk_podglad_upo_plik"):
+        ekran._przycisk_podglad_upo_plik.click()
+
+    assert len(przechwycone) == 1
+    tekst = przechwycone[0]._pole.toPlainText()
+    assert "ABCD1234567890EFGH234567890IJKL" in tekst
+    assert "0123456789abcdef" in tekst
+    assert ekran._przycisk_podglad_upo_plik.isEnabled()

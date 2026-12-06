@@ -104,3 +104,11 @@ SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY: Decimal = rejestr_regul.wartosc(
 #: Zaliczka i DRA sprawdzają ten kod w okresie ubezpieczenia właściciela
 #: (`podatki.ubezpieczenie.wymagaj_zbiegu_tytulow`) i przy innym odmawiają.
 SKLADKI_SPOLECZNE_Z_DZIALALNOSCI: Decimal = Decimal("0.00")
+#: Roczny limit zwolnienia podmiotowego z VAT (art. 113 ust. 1 ustawy o VAT)
+#: — sprzedaż bez podatku w poprzednim ani bieżącym roku podatkowym nie
+#: wyższa niż ta kwota. W roku rozpoczęcia działalności limit przyjmuje się
+#: w proporcji do okresu prowadzenia działalności (art. 113 ust. 9).
+#: Stała, nie wpis rejestru reguł: limit wewnątrz roku się nie zmienia,
+#: a wpis zmieniałby stempel miesięcznego zamknięcia (ten sam powód co
+#: przy SKLADKI_SPOLECZNE_Z_DZIALALNOSCI wyżej).
+LIMIT_ZWOLNIENIA_VAT_ART113: Decimal = Decimal("240000.00")

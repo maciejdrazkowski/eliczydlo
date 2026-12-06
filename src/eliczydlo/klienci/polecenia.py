@@ -88,6 +88,7 @@ from eliczydlo.jpk import uzgodnienie as jpk_uzgodnienie
 from eliczydlo.jpk.bramka import TrybAutoryzacji
 from eliczydlo.jpk.dane import DaneOkresuJPK
 from eliczydlo.jpk.dane import zbierz as jpk_zbierz
+from eliczydlo.jpk.podglad import PodgladJPK, PodgladUPO
 from eliczydlo.jpk.pkpir import WynikGeneracjiPKPIR
 from eliczydlo.jpk.st import WynikGeneracjiST
 from eliczydlo.jpk.uzgodnienie import RaportUzgodnienia
@@ -1371,6 +1372,53 @@ def uzgodnij_kpir_jpk(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
 ) -> RaportUzgodnienia:
     return jpk_uzgodnienie.uzgodnij(conn, okres)
+
+
+def podglad_jpk_wygenerowanego(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
+) -> PodgladJPK:
+    """Podgląd i kontrola pliku JPK_V7M wygenerowanego za `okres` — z SAMEGO
+    PLIKU, nie z bazy: widać, co naprawdę pójdzie do urzędu, łącznie z
+    rozbieżnościami pól P_ wobec ewidencji."""
+    return uslugi_jpk.podglad_v7m_wygenerowanego(conn, okres)
+
+
+def podglad_jpk_z_bajtow(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    nazwa_pliku: str,
+    bajty: bytes,
+    *,
+    kontekst: Kontekst,
+) -> PodgladJPK:
+    """Podgląd i kontrola pliku JPK_V7M wskazanego przez użytkownika. Okno
+    czyta plik po swojej stronie (serwer nie widzi dysku użytkownika) i
+    przekazuje bajty; strona woła tę samą funkcję z wgranego pliku.
+    `cfg`/`conn` nie są tu używane: każdy adapter przyjmuje je z
+    kopiarki wątku (`watek_bazy._wykonaj_zadanie`), a wariant plikowy
+    musi przejść tym samym torze co wygenerowany."""
+    return uslugi_jpk.podglad_v7m_z_bajtow(nazwa_pliku, bajty)
+
+
+def podglad_upo_wysylki(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
+) -> PodgladUPO | None:
+    """Podgląd UPO ostatniej wysyłki JPK_V7M za `okres`; `None`, gdy za ten
+    okres nie ma jeszcze UPO."""
+    return uslugi_jpk.podglad_upo_wysylki(conn, okres)
+
+
+def podglad_upo_z_bajtow(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    nazwa_pliku: str,
+    bajty: bytes,
+    *,
+    kontekst: Kontekst,
+) -> PodgladUPO:
+    """Podgląd UPO e-Deklaracji wskazanego przez użytkownika (bajty pliku);
+    `cfg`/`conn` nieużywane, patrz `podglad_jpk_z_bajtow` wyżej."""
+    return uslugi_jpk.podglad_upo_z_bajtow(nazwa_pliku, bajty)
 
 
 def wyslij_jpk_v7m(

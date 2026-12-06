@@ -1,0 +1,204 @@
+"""Licznik limitu zwolnienia podmiotowego z VAT (art. 113 ustawy o VAT).
+
+Podatnik zwolniony z VAT musi wiedzieć, ile rocznego limitu (240 000 zł
+w 2026 r.) już zużył, zanim go przekroczy: od czynności, którą przekroczono
+limit, zwolnienie traci moc (art. 113 ust. 5), a aktualizację zgłoszenia
+rejestracyjnego VAT-R trzeba złożyć PRZED dniem utraty tego prawa
+(art. 96 ust. 5 pkt 2). Liczba idzie do Skrzynki pracy (`uslugi.skrzynka`),
+która układa z niej pozycję o wadze zależnej od stopnia zużycia.
+
+Co wlicza się do sumy: WSZYSTKIE podstawy netto z rejestru sprzedaży roku
+(K_10, K_13, K_15, K_17, K_19). Wyłączeń z art. 113 ust. 2 (dostawa
+środków trwałych, czynności z art. 43 ust. 1 i podobne) program nie
+wyróżnia — rejestr ich nie oznacza — więc liczy ostrożnie: może zawyżyć
+zużycie i ostrzec za wcześnie, nigdy za późno. Ten sam powód, dla którego
+do sumy wchodzą też faktury FP: to zwykła sprzedaż, tylko dokumentowana
+do paragonu.
+
+Moduł liczy i klasyfikuje, ale NIE składa pozycji skrzynki — teksty
+pozycji są kontraktem `uslugi.skrzynka` (jedna waga, jeden układ zdań
+ze wszystkimi pozostałymi źródłami).
+"""
+
+from __future__ import annotations
+
+from typing import cast
+
+import sqlite3
+from dataclasses import dataclass
+from datetime import date
+from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
+
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kwoty import formatuj_kwote
+from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import stawki
+
+__all__ = [
+    "PROG_ALARMU",
+    "PROG_OSTRZEZENIA",
+    "LicznikZwolnienia",
+    "licznik",
+    "limit_roku",
+    "poziom_tekstem",
+]
+
+#: Poziomy zużycia limitu, od najspokojniejszego. „Cisza" nie daje pozycji
+#: w skrzynce: poniżej progu ostrzeżenia licznik nie jest decyzją, tylko
+#: ciekawostką, a skrzynka zatłoczona ciekawostkami przestaje być czytana.
+POZIOMY = ("cisza", "ostrzezenie", "alarm", "przekroczony")
+
+#: Progi ostrzeżeń wobec limitu roku. 80 %: od tego miejsca jedna większa
+#: faktura potrafi zużyć resztę limitu, więc czas rozważyć rezygnację
+#: ze zwolnienia (art. 113 ust. 4) albo przyspieszyć decyzję o VAT-R.
+#: 95 %: każda następna sprzedaż może być tą, od której zwolnienie traci
+#: moc (art. 113 ust. 5). Dobór progów jest decyzją programu, nie przepisu:
+#: ustawa zna tylko sam limit.
+PROG_OSTRZEZENIA = Decimal("0.80")
+PROG_ALARMU = Decimal("0.95")
+
+#: Podstawy netto rejestru sprzedaży wliczane do limitu — pary kolumn
+#: stawki z `_KOLUMNY_STAWKI` (`rejestr_vat.model`). Kolumn podatku (K_16,
+#: K_18, K_20) nie ma w limicie: liczy się sprzedaż BEZ podatku.
+_KOLUMNY_SPRZEDAZY = ("k_10", "k_13", "k_15", "k_17", "k_19")
+
+_GROSZ = Decimal("0.01")
+_ZERO = Decimal("0")
+
+
+@dataclass(frozen=True)
+class LicznikZwolnienia:
+    """Zużycie rocznego limitu zwolnienia z VAT.
+
+    `limit` jest już PO proporcji z art. 113 ust. 9 (pełny, gdy
+    działalność trwa od 1 stycznia). `uzycie` to suma podstaw netto
+    rejestru sprzedaży za rok — bez wyłączeń z ust. 2, patrz docstring
+    modułu."""
+
+    rok: int
+    limit: Decimal
+    uzycie: Decimal
+
+    @property
+    def procent(self) -> Decimal | None:
+        """Zużycie w procentach limitu, w dół do pełnego procentu
+        (zaokrąglenie w górę twierdziłoby o zużyciu, którego nie ma).
+        `None`, gdy limit jest zerowy — procentów z zera się nie liczy."""
+        if self.limit == _ZERO:
+            return None
+        return (self.uzycie / self.limit * 100).quantize(
+            Decimal("1"), rounding=ROUND_DOWN
+        )
+
+    @property
+    def poziom(self) -> str:
+        """Jeden z `POZIOMY`: cisza / ostrzezenie / alarm / przekroczony."""
+        if self.uzycie >= self.limit:
+            return "przekroczony"
+        if self.uzycie >= self.limit * PROG_ALARMU:
+            return "alarm"
+        if self.uzycie >= self.limit * PROG_OSTRZEZENIA:
+            return "ostrzezenie"
+        return "cisza"
+
+    def zdanie_naruszenia(self) -> str:
+        """Liczby pozycji skrzynki jednym napisem: „sprzedaż narastająco
+        w 2026 r. doszła 84% limitu zwolnienia z VAT (115 000,00 z
+        136 986,30 zł)". Poziom „cisza" nie dochodzi do tekstów: nie daje
+        pozycji w skrzynce."""
+        procent = self.procent
+        procent_tekst = "" if procent is None else f" {procent:.0f}%"
+        return (
+            f"Sprzedaż narastająco w {self.rok} r. doszła{procent_tekst} limitu "
+            f"zwolnienia z VAT ({formatuj_kwote(self.uzycie)} z "
+            f"{formatuj_kwote(self.limit)} zł)"
+        )
+
+
+def limit_roku(rok: int) -> Decimal:
+    """Limit z art. 113 ust. 1 dla roku — pole `LIMIT_ZWOLNIENIA_VAT_ART113`
+    modułu stawek. Brak modułu roku albo brak pola w module to
+    `BrakStawekDlaRokuError`: program nie zgaduje limitu (reguła twarda 5),
+    bo zgadnięty limit byłby po cichu za niski albo za wysoki."""
+    modul = stawki.pobierz_modul_stawek(rok)
+    limit = getattr(modul, "LIMIT_ZWOLNIENIA_VAT_ART113", None)
+    if limit is None:
+        raise stawki.BrakStawekDlaRokuError(
+            f"Moduł stawek roku {rok} nie ma pola LIMIT_ZWOLNIENIA_VAT_ART113 — "
+            "dopisz je do podatki/stawki_"
+            + str(rok)
+            + ".py, zanim program policzy zużycie limitu zwolnienia z VAT."
+        )
+    return cast(Decimal, limit)
+
+
+def _limit_w_proporcji(limit: Decimal, data_rozpoczecia: date, rok: int) -> Decimal:
+    """Limit roku pomniejszony proporcją z art. 113 ust. 9 (start w trakcie
+    roku): „w proporcji do okresu prowadzonej działalności gospodarczej
+    w roku podatkowym". Ustawa nie wskazuje metody — program liczy DNiami:
+    od dnia rozpoczęcia (włącznie) do 31 grudnia, dzielone przez liczbę
+    dni roku, z zaokrągleniem do grosza HALF_UP. Dni są jedyną miarą,
+    której nie trzeba interpretować: miesiące i kwartały zaczynają się
+    w różnych dniach tygodnia i mają różne długości.
+    Działalność rozpoczęta przed rokiem albo 1 stycznia dostaje limit pełny;
+    rozpoczęta po końcu roku dostaje zero — każda sprzedaż tego roku byłaby
+    poza okresem prowadzenia działalności."""
+    start_roku = date(rok, 1, 1)
+    koniec_roku = date(rok, 12, 31)
+    if data_rozpoczecia <= start_roku:
+        return limit
+    if data_rozpoczecia > koniec_roku:
+        return _ZERO.quantize(_GROSZ)
+    dni_dzialalnosci = (koniec_roku - data_rozpoczecia).days + 1
+    dni_roku = (date(rok + 1, 1, 1) - start_roku).days
+    return (limit * dni_dzialalnosci / dni_roku).quantize(_GROSZ, ROUND_HALF_UP)
+
+
+def _suma_sprzedazy_roku(conn: sqlite3.Connection, rok: int) -> Decimal:
+    """Suma podstaw netto rejestru sprzedaży roku. Kwoty w rejestrze są
+    tekstem z groszami (`rejestr_vat.model` zapisuje `str(Decimal)`), więc
+    suma idzie przez `Decimal` w Pythonie: SQLite `SUM` nad tekstem liczyłby
+    na floatach, a dwie dziesiąte grosza różnicy na kwocie 240 000 zł
+    rozstrzyga, czy pozycja alarmu ma się pokazać."""
+    wiersze = conn.execute(
+        f"SELECT {', '.join(_KOLUMNY_SPRZEDAZY)} FROM rejestr_vat_sprzedaz "
+        "WHERE okres LIKE ?",
+        (f"{rok:04d}-%",),
+    ).fetchall()
+    suma = _ZERO
+    for wiersz in wiersze:
+        for kolumna in _KOLUMNY_SPRZEDAZY:
+            wartosc = wiersz[kolumna]
+            if wartosc is not None:
+                suma += wartosc if isinstance(wartosc, Decimal) else Decimal(str(wartosc))
+    return suma.quantize(_GROSZ)
+
+
+def licznik(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzisiaj: date
+) -> LicznikZwolnienia | None:
+    """Zużycie limitu zwolnienia z VAT roku albo `None` dla czynnego
+    podatnika VAT — pozycja limitu ma sens tylko tam, gdzie zwolnienie
+    jeszcze obowiązuje albo dopiero się kończy.
+
+    Status czytany przez `podatki.profil.status_vat_biezacy` na `dzisiaj`:
+    profil podatkowy wygrywa z `config.toml`, tak jak wszędzie. Wartości
+    „zwolniony" i „niezarejestrowany" liczą się tu tak samo: oba znaczą,
+    że firma sprzedaje bez naliczonego VAT w oparciu o art. 113."""
+    status = podatki_profil.status_vat_biezacy(cfg, conn, dzisiaj)
+    if status == "czynny":
+        return None
+    limit = _limit_w_proporcji(limit_roku(rok), cfg.data_rozpoczecia, rok)
+    return LicznikZwolnienia(
+        rok=rok, limit=limit, uzycie=_suma_sprzedazy_roku(conn, rok)
+    )
+
+
+def poziom_tekstem(poziom: str) -> str:
+    """Poziom po polsku do tytułu pozycji skrzynki — jedno źródło nazw,
+    żeby okno, strona i CLI nazywały stopień zużycia tymi samymi słowami."""
+    return {
+        "ostrzezenie": "zbliża się do limitu zwolnienia z VAT",
+        "alarm": "prawie wyczerpuje limit zwolnienia z VAT",
+        "przekroczony": "przekroczył limit zwolnienia z VAT",
+    }[poziom]

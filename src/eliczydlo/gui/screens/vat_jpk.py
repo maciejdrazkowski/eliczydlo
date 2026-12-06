@@ -54,6 +54,7 @@ from pathlib import Path
 import httpx
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPersistentModelIndex, Qt
 from PySide6.QtWidgets import (
+    QFileDialog,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
@@ -72,13 +73,14 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
-from eliczydlo.gui.dialogi_jpk import PotwierdzenieWysylkiJPKDialog
+from eliczydlo.gui.dialogi_jpk import PodgladJPKDialog, PotwierdzenieWysylkiJPKDialog
 from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
 from eliczydlo.gui.powloka import naglowek_ekranu, zastosuj_wyglad_tabeli
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.jpk.dane import DaneOkresuJPK
+from eliczydlo.jpk.podglad import PodgladJPK, PodgladUPO
 from eliczydlo.jpk.pkpir import WynikGeneracjiPKPIR
 from eliczydlo.jpk.st import WynikGeneracjiST
 from eliczydlo.jpk.uzgodnienie import RaportUzgodnienia
@@ -92,6 +94,10 @@ _POL_GENERUJ_PKPIR = "vat_jpk_generuj_pkpir"
 _POL_GENERUJ_ST = "vat_jpk_generuj_st"
 _POL_UZGODNIJ = "vat_jpk_uzgodnij"
 _POL_WYSLIJ = "vat_jpk_wyslij"
+_POL_PODGLAD_JPK = "vat_jpk_podglad_jpk"
+_POL_PODGLAD_JPK_PLIK = "vat_jpk_podglad_jpk_plik"
+_POL_PODGLAD_UPO = "vat_jpk_podglad_upo"
+_POL_PODGLAD_UPO_PLIK = "vat_jpk_podglad_upo_plik"
 
 _NAGLOWKI_SPRZEDAZ = ("Lp", "Kontrahent", "NIP", "Dokument", "Data", "Nr KSeF", "Kwoty wg stawek")
 _NAGLOWKI_ZAKUP = ("Lp", "Dostawca", "NIP", "Dokument", "Data zakupu", "Nr KSeF", "Kwoty wg stawek")
@@ -238,6 +244,11 @@ class EkranVatJpk(QWidget):
         self._przycisk_pokaz = QPushButton("Pokaż rejestry")
         self._przycisk_generuj_v7m = QPushButton("Generuj JPK_V7M")
         self._przycisk_uzgodnij = QPushButton("Uzgodnij KPIR ↔ JPK")
+        self._przycisk_podglad_jpk = QPushButton("Podgląd JPK_V7M")
+        self._przycisk_podglad_jpk_plik = QPushButton("Podgląd z pliku…")
+        self._przycisk_podglad_upo = QPushButton("Podgląd UPO")
+        self._przycisk_podglad_upo_plik = QPushButton("Podgląd UPO z pliku…")
+        self._przycisk_uzgodnij = QPushButton("Uzgodnij KPIR ↔ JPK")
         self._przycisk_wyslij = QPushButton("Wyślij do e-bramki")
         self._przycisk_wyslij.setEnabled(False)
         self._przycisk_wyslij.setToolTip(
@@ -254,6 +265,8 @@ class EkranVatJpk(QWidget):
         pasek_okres.addWidget(self._przycisk_pokaz)
         pasek_okres.addWidget(self._przycisk_generuj_v7m)
         pasek_okres.addWidget(self._przycisk_uzgodnij)
+        pasek_okres.addWidget(self._przycisk_podglad_jpk)
+        pasek_okres.addWidget(self._przycisk_podglad_jpk_plik)
         pasek_okres.addStretch()
         pasek_okres.addWidget(self._przycisk_wyslij)
 
@@ -294,6 +307,14 @@ class EkranVatJpk(QWidget):
         self._panel_upo = PanelPlikowSerwera(watek, self, nazwa_rodzaju="UPO")
         self._panel_upo.setObjectName("vat_jpk_upo_serwera")
         uklad_grupy_okres.addWidget(self._panel_upo)
+        # Przyciski podglądu UPO tuż pod panelem plików UPO: czytają ostatnią
+        # wysyłkę za okres z bazy (albo plik wskazany przez użytkownika) i
+        # niczego nie wysyłają.
+        pasek_upo = QHBoxLayout()
+        pasek_upo.addWidget(self._przycisk_podglad_upo)
+        pasek_upo.addWidget(self._przycisk_podglad_upo_plik)
+        pasek_upo.addStretch()
+        uklad_grupy_okres.addLayout(pasek_upo)
         uklad_grupy_okres.addWidget(QLabel("Rejestr sprzedaży:"))
         uklad_grupy_okres.addWidget(self._tabela_sprzedaz)
         uklad_grupy_okres.addWidget(QLabel("Rejestr zakupu:"))
@@ -366,6 +387,10 @@ class EkranVatJpk(QWidget):
         self._przycisk_pokaz.clicked.connect(self._pokaz_rejestry)
         self._przycisk_generuj_v7m.clicked.connect(self._generuj_v7m)
         self._przycisk_uzgodnij.clicked.connect(self._uzgodnij)
+        self._przycisk_podglad_jpk.clicked.connect(self._podglad_jpk)
+        self._przycisk_podglad_jpk_plik.clicked.connect(self._podglad_jpk_z_pliku)
+        self._przycisk_podglad_upo.clicked.connect(self._podglad_upo)
+        self._przycisk_podglad_upo_plik.clicked.connect(self._podglad_upo_z_pliku)
         self._przycisk_wyslij.clicked.connect(self._wyslij)
         self._przycisk_generuj_pkpir.clicked.connect(self._generuj_pkpir)
         self._przycisk_generuj_st.clicked.connect(self._generuj_st)
@@ -376,6 +401,10 @@ class EkranVatJpk(QWidget):
         router.zarejestruj(_POL_REJESTRY, self._blad)
         router.zarejestruj(_POL_GENERUJ_V7M, self._blad)
         router.zarejestruj(_POL_UZGODNIJ, self._blad)
+        router.zarejestruj(_POL_PODGLAD_JPK, self._blad)
+        router.zarejestruj(_POL_PODGLAD_JPK_PLIK, self._blad)
+        router.zarejestruj(_POL_PODGLAD_UPO, self._blad)
+        router.zarejestruj(_POL_PODGLAD_UPO_PLIK, self._blad)
         router.zarejestruj(_POL_WYSLIJ, self._blad)
         router.zarejestruj(_POL_GENERUJ_PKPIR, self._blad)
         router.zarejestruj(_POL_GENERUJ_ST, self._blad)
@@ -474,6 +503,70 @@ class EkranVatJpk(QWidget):
         self._przycisk_uzgodnij.setEnabled(False)
         self._kontekst.wyslij(
             self._watek, _POL_UZGODNIJ, polecenia.uzgodnij_kpir_jpk, okres
+        )
+
+    def _podglad_jpk(self) -> None:
+        """Podgląd JPK_V7M wygenerowanego za okres: ścieżkę pliku bierze
+        wiersz `jpk_v7m_deklaracja`, nie dysk użytkownika (ta sama droga
+        działa w trybie zdalnym, gdzie serwer nie widzi lokalnych plików)."""
+        okres = self._okres()
+        if okres is None:
+            return
+        self._przycisk_podglad_jpk.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek, _POL_PODGLAD_JPK, polecenia.podglad_jpk_wygenerowanego, okres
+        )
+
+    def _podglad_jpk_z_pliku(self) -> None:
+        """Podgląd pliku wskazanego przez użytkownika. Okno czyta plik po
+        swojej stronie i przesyła bajty: w trybie zdalnym serwer nie ma
+        dostępu do lokalnego dysku, w trybie lokalnym działa identycznie."""
+        sciezka, _ = QFileDialog.getOpenFileName(
+            self, "Wybierz plik JPK_V7M", "", "Pliki XML (*.xml)"
+        )
+        if not sciezka:
+            return
+        try:
+            bajty = Path(sciezka).read_bytes()
+        except OSError as blad:
+            QMessageBox.warning(self, "Nie da się odczytać pliku", str(blad))
+            return
+        self._przycisk_podglad_jpk_plik.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_PODGLAD_JPK_PLIK,
+            polecenia.podglad_jpk_z_bajtow,
+            Path(sciezka).name,
+            bajty,
+        )
+
+    def _podglad_upo(self) -> None:
+        okres = self._okres()
+        if okres is None:
+            return
+        self._przycisk_podglad_upo.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek, _POL_PODGLAD_UPO, polecenia.podglad_upo_wysylki, okres
+        )
+
+    def _podglad_upo_z_pliku(self) -> None:
+        sciezka, _ = QFileDialog.getOpenFileName(
+            self, "Wybierz plik UPO", "", "Pliki XML (*.xml)"
+        )
+        if not sciezka:
+            return
+        try:
+            bajty = Path(sciezka).read_bytes()
+        except OSError as blad:
+            QMessageBox.warning(self, "Nie da się odczytać pliku", str(blad))
+            return
+        self._przycisk_podglad_upo_plik.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_PODGLAD_UPO_PLIK,
+            polecenia.podglad_upo_z_bajtow,
+            Path(sciezka).name,
+            bajty,
         )
 
     def _wyslij(self) -> None:
@@ -575,6 +668,10 @@ class EkranVatJpk(QWidget):
         rodzaju."""
         self._przycisk_generuj_v7m.setEnabled(True)
         self._przycisk_uzgodnij.setEnabled(True)
+        self._przycisk_podglad_jpk.setEnabled(True)
+        self._przycisk_podglad_jpk_plik.setEnabled(True)
+        self._przycisk_podglad_upo.setEnabled(True)
+        self._przycisk_podglad_upo_plik.setEnabled(True)
         self._przycisk_generuj_pkpir.setEnabled(True)
         self._przycisk_generuj_st.setEnabled(True)
 
@@ -623,6 +720,29 @@ class EkranVatJpk(QWidget):
             okno.setText(wynik.tekst_raportu())
             okno.setStandardButtons(QMessageBox.StandardButton.Ok)
             okno.exec()
+        elif id_polecenia in (_POL_PODGLAD_JPK, _POL_PODGLAD_JPK_PLIK):
+            self._ustaw_przyciski_generowania()
+            if not isinstance(wynik, PodgladJPK):
+                return
+            PodgladJPKDialog("Podgląd JPK_V7M", wynik.tekst(), parent=self).exec()
+        elif id_polecenia == _POL_PODGLAD_UPO:
+            self._ustaw_przyciski_generowania()
+            if wynik is None:
+                QMessageBox.information(
+                    self,
+                    "Brak UPO",
+                    "Za ten okres nie ma jeszcze UPO: wysyłka nie poszła albo "
+                    "urząd nie potwierdził przyjęcia.",
+                )
+                return
+            if not isinstance(wynik, PodgladUPO):
+                return
+            PodgladJPKDialog("Podgląd UPO", wynik.tekst(), parent=self).exec()
+        elif id_polecenia == _POL_PODGLAD_UPO_PLIK:
+            self._ustaw_przyciski_generowania()
+            if not isinstance(wynik, PodgladUPO):
+                return
+            PodgladJPKDialog("Podgląd UPO", wynik.tekst(), parent=self).exec()
         elif id_polecenia == _POL_WYSLIJ:
             self._przycisk_wyslij.setEnabled(True)
             self._wyczysc_stan_wysylki()
@@ -688,6 +808,13 @@ class EkranVatJpk(QWidget):
             self._przycisk_generuj_v7m.setEnabled(True)
         elif id_polecenia == _POL_UZGODNIJ:
             self._przycisk_uzgodnij.setEnabled(True)
+        elif id_polecenia in (
+            _POL_PODGLAD_JPK,
+            _POL_PODGLAD_JPK_PLIK,
+            _POL_PODGLAD_UPO,
+            _POL_PODGLAD_UPO_PLIK,
+        ):
+            self._ustaw_przyciski_generowania()
         elif id_polecenia == _POL_WYSLIJ:
             # Stan 6 (docstring modułu): bramka nie ODPOWIEDZIAŁA wcale —
             # `httpx.RequestError` i jego podklasy (`ConnectError`,
