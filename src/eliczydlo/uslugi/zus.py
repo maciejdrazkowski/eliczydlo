@@ -28,7 +28,6 @@ from eliczydlo.uslugi.okres_dzialalnosci import sprawdz_okres_w_zakresie_dzialal
 from eliczydlo.zus import kedu
 from eliczydlo.zus.kedu import DaneDRA, DraKeduError
 
-PRODUCENT_PROGRAMU = "kowalski.example"
 SYMBOL_PROGRAMU = "eliczydlo"
 
 #: Kanał i rodzaj wpisu rejestru złożeń dla zaimportowanego pliku DRA —
@@ -79,7 +78,10 @@ def dra_kedu(
     społeczne zerowe (kod 05 10). Płatnik: `[firma] nip`, `regon`,
     `[podatnik] imie`, `nazwisko`, `data_urodzenia`, PESEL z kartoteki
     ubezpieczonych (rola 'wlasciciel'), kod tytułu z okresu ubezpieczenia
-    obowiązującego pierwszego dnia `okres`.
+    obowiązującego pierwszego dnia `okres`. Nagłówek KEDU
+    `program/producent`: `[zus] producent_programu` z configu instancji,
+    bez wpisu w configu domena projektu (`eliczydlo.pl`) — ograniczenia
+    pola i wartość domyślną opisuje `core.config.zus_producent_programu`.
 
     Odmawia bez zapisu pliku: format okresu i kwiecień
     (`kedu.BrakWzoruKEDUError`), okres przed startem działalności
@@ -239,7 +241,7 @@ def _dra_kedu_zapisz(
         podstawa=podstawa,
         skladka=wynik.skladka,
         data_wypelnienia=dzis,
-        producent=PRODUCENT_PROGRAMU,
+        producent=cfg.zus_producent_programu,
         symbol=SYMBOL_PROGRAMU,
         wersja=__version__,
     )

@@ -8,7 +8,7 @@
 #
 # Ścieżki są względne wobec katalogu tego pliku (/var/lib/eliczydlo, `core.config.wczytaj`). Nie jest to kopia
 # config.toml laptopa: inne ścieżki, inne źródło sekretów i harmonogramu, migracja tylko przez
-# `eliczydlo serwis migruj`. Sekcje [firma], [podatnik], [dzialalnosc], [ksef*], [podatki], [jpk*] i
+# `eliczydlo serwis migruj`. Sekcje [firma], [podatnik], [dzialalnosc], [zus], [ksef*], [podatki], [jpk*] i
 # [[backup.cele]] są przepisane z config.toml laptopa bez zmian wartości (reguła 5: program ich nie zgaduje),
 # z wyjątkiem 6 pól oznaczonych niżej `DO UZUPEŁNIENIA`: firma.adres, podatnik.data_urodzenia, podatnik.email,
 # podatnik.adres_zamieszkania, jpk.kwota_przychodu_2024 i jpk.kod_urzedu_skarbowego. Te zostają puste, bo plik
@@ -49,6 +49,16 @@ data_rozpoczecia = 2026-07-14
 pierwsza_sprzedaz_wystawiona = false
 model_sprzedazy = "B2B_B2G"
 status_vat = "czynny"  # "niezarejestrowany" | "czynny"
+
+[zus]
+# Producent programu w nagłówku pliku KEDU deklaracji ZUS DRA (pole
+# program/producent): ZUS widzi z pliku, jakim programem powstała
+# deklaracja, więc instancja firmy wpisuje tu domenę swojej firmy.
+# Bez wpisu program wysyła wartość projektu eLiczydło: "eliczydlo.pl"
+# (patrz core.config.zus_producent_programu; schema KEDU ogranicza pole
+# do 1-64 znaków, a wartość zła albo za długa to odmowa przy odczycie
+# configu, zanim plik DRA powstanie).
+# producent_programu = "kowalski.example"
 
 [sciezki]
 # Względem /var/lib/eliczydlo. Bez klucza `xsd`: program bierze schemy spakowane w kole

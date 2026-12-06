@@ -57,6 +57,16 @@ model_sprzedazy = "B2B_B2G"
 # przyjęciu zgłoszenia VAT-R przez urząd.
 status_vat = "czynny"
 
+[zus]
+# Producent programu w nagłówku pliku KEDU deklaracji ZUS DRA (pole
+# program/producent): ZUS widzi z pliku, jakim programem powstała
+# deklaracja, więc instancja firmy wpisuje tu domenę swojej firmy.
+# Bez wpisu program wysyła wartość projektu eLiczydło: "eliczydlo.pl"
+# (patrz core.config.zus_producent_programu; schema KEDU ogranicza pole
+# do 1-64 znaków, a wartość zła albo za długa to odmowa przy odczycie
+# configu, zanim plik DRA powstanie).
+# producent_programu = "kowalski.example"
+
 [sciezki]
 # Wszystkie ścieżki względne wobec katalogu głównego repo.
 baza_danych = "dane/eliczydlo.db"

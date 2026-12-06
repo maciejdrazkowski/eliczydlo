@@ -53,6 +53,37 @@ RODZAJ_KSIEGI: dict[str, str] = {
     "sp_zoo": "ksiegi_handlowe",
 }
 
+#: Wartość pola `producent` nagłówka KEDU deklaracji ZUS DRA, gdy config
+#: instancji nie podaje `[zus] producent_programu` (patrz
+#: `Konfiguracja.zus_producent_programu`). To domena projektu według
+#: `strona/CNAME` i `AGENTS.md` — nie placeholder `kowalski.example`,
+#: który został w kodzie po zanonimizowaniu poprzedniej instancji
+#: przy przenoszeniu kodu do repozytorium publicznego.
+PRODUCENT_PROGRAMU_DOMYSLNY = "eliczydlo.pl"
+
+#: Górna długość pola `producent` nagłówka KEDU: `maxLength` typu
+#: `t_program_producent` w `core/schematy_xsd/kedu_5_7.xsd` (tam też
+#: `minLength` 1; schemy trzymamy w postaci wydanej przez organ, więc
+#: limitu nie dopisujemy do XSD, tylko czytamy go stąd).
+PRODUCENT_PROGRAMU_LIMIT_ZNAKOW = 64
+
+
+def _znaki_xml_ok(tekst: str) -> bool:
+    """Prawda, gdy każdy znak `tekst` wolno wpisać w treść dokumentu XML
+    1.0 (produkcja `[2] Char`: tabulator, końce linii, znaki od spacji
+    w górę, bez surogatów) — treść `[zus] producent_programu` trafia
+    wprost do elementu tekstowego pliku KEDU."""
+    for znak in tekst:
+        kod = ord(znak)
+        if not (
+            kod in (0x09, 0x0A, 0x0D)
+            or 0x20 <= kod <= 0xD7FF
+            or 0xE000 <= kod <= 0xFFFD
+            or 0x10000 <= kod <= 0x10FFFF
+        ):
+            return False
+    return True
+
 
 def znajdz_katalog_glowny(start: Path | None = None) -> Path:
     """Idzie w górę od `start` (domyślnie: lokalizacja tego pliku) aż
@@ -556,6 +587,56 @@ class Konfiguracja:
                 "oznacza dokument traktowany jak niezłożony.", kod="konfiguracja.kwota_przychodu_brak"
             )
         return wartosc
+
+    @property
+    def zus_producent_programu(self) -> str:
+        """Producent programu w nagłówku KEDU deklaracji ZUS DRA
+        (`naglowek.KEDU/program/producent`) — `[zus] producent_programu`
+        z configu instancji.
+
+        Plik KEDU mówi ZUS, jakim programem powstała deklaracja, więc
+        instancja wysyła tu WŁASNĄ wartość (poprzednik eLiczydła wysyłał
+        domenę swojej instancji, zanonimizowaną przy przenoszeniu kodu),
+        a bez wpisu w configu idzie wartość projektu:
+        `PRODUCENT_PROGRAMU_DOMYSLNY`, czyli domena `eliczydlo.pl` według
+        `strona/CNAME` i `AGENTS.md` — nie placeholder `kowalski.example`,
+        który został w kodzie po tej samej anonimizacji.
+
+        Ograniczenia z schemy KEDU (`t_program_producent` w
+        `kedu_5_7.xsd`): długość 1–64 znaków, a znaki muszą być
+        zapisywalne w treści XML 1.0 (schemy nie mają wzorca, ale pole
+        trafia do elementu tekstowego, więc znaki kontrolne poza
+        tabulatorem i końcami linii złamałyby plik dopiero w generatorze).
+        Odmowa przy odczycie configu, zanim generator zbuduje plik —
+        bez cichego obcinania."""
+        wartosc = self.dane_surowe.get("zus", {}).get("producent_programu")
+        # Pusty string to świadomie ten sam przypadek co brak wpisu:
+        # instancja bez zdania dostaje wartość projektu, nie odmowę.
+        if wartosc is None or (isinstance(wartosc, str) and not wartosc.strip()):
+            return PRODUCENT_PROGRAMU_DOMYSLNY
+        if not isinstance(wartosc, str):
+            raise KonfiguracjaError(
+                "config.toml [zus] producent_programu ma być napisem w "
+                "cudzysłowie (TOML bez cudzysłowu daje liczbę).",
+                kod="konfiguracja.zus_producent_programu_typ",
+            )
+        producent = wartosc.strip()
+        if len(producent) > PRODUCENT_PROGRAMU_LIMIT_ZNAKOW:
+            raise KonfiguracjaError(
+                f"config.toml [zus] producent_programu ma {len(producent)} znaków, "
+                f"a pole `producent` nagłówka KEDU przyjmuje najwyżej "
+                f"{PRODUCENT_PROGRAMU_LIMIT_ZNAKOW} (t_program_producent w "
+                "kedu_5_7.xsd) — skróć wartość, bramka ZUS odrzuciłaby plik.",
+                kod="konfiguracja.zus_producent_programu_dlugosc",
+            )
+        if not _znaki_xml_ok(producent):
+            raise KonfiguracjaError(
+                "config.toml [zus] producent_programu ma znak, którego nie "
+                "wolno wpisać w treść XML 1.0 (np. znak kontrolny), a pole "
+                "trafia do pliku KEDU.",
+                kod="konfiguracja.zus_producent_programu_znaki",
+            )
+        return producent
 
 
 def wczytaj(
