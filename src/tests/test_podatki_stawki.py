@@ -102,12 +102,16 @@ def test_gotowosc_roku_2027_kompletna():
     assert gotowosc.opis_brakow() == ""
 
 
-def test_gotowosc_roku_2028_bez_modulu_i_z_trzema_brakami():
+def test_gotowosc_roku_2028_bez_modulu_i_z_czterema_brakami():
     gotowosc = stawki.gotowosc_roku(2028)
 
     assert gotowosc.modul_dostepny is False
     assert gotowosc.kompletna is False
     assert [(b.klucz, b.miesiace) for b in gotowosc.braki] == [
+        (
+            rejestr_regul.MINIMALNE_WYNAGRODZENIE,
+            tuple(range(1, 13)),
+        ),
         (
             rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ,
             tuple(range(2, 13)),
@@ -122,6 +126,7 @@ def test_gotowosc_roku_2028_bez_modulu_i_z_trzema_brakami():
     assert "podatki/stawki_2028.py" in opis
     # Styczeń 2028 zna jeszcze minimum (koniec roku składkowego 2027/2028),
     # więc brak idzie od lutego; limit wygasł 31 grudnia, więc od stycznia.
+    assert "minimalne_wynagrodzenie" in opis
     assert "skladka_zdrowotna_minimum" in opis
     assert "2028-02 do 2028-12" in opis
     assert "2028-01 do 2028-12" in opis
