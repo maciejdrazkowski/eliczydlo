@@ -116,6 +116,7 @@ from eliczydlo.kpir.widok import WierszKpir, wiersze_roku
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksef.pull import WynikPull
 from eliczydlo.ksef.widok import WierszFakturyZakupu, faktury_zakupu_roku
+from eliczydlo.kursy.nbp import WynikKursu
 from eliczydlo.podatki import deklaracja as podatki_deklaracja
 from eliczydlo.podatki import pit36l_roczny
 from eliczydlo.podatki import profil as podatki_profil
@@ -139,6 +140,7 @@ from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
+from eliczydlo.uslugi import kursy as uslugi_kursy
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import podmiot as uslugi_podmiot
 from eliczydlo.uslugi import rejestr_podmiotow as uslugi_rejestr_podmiotow
@@ -296,6 +298,20 @@ def sprawdz_kontrahenta(
 ) -> WynikWeryfikacji:
     return uslugi_kontrahenci.sprawdz_i_zapisz_cache(
         cfg, conn, nip, na_dzien, kontekst=kontekst, client=client
+    )
+
+
+def pobierz_kurs_nbp(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    waluta: str,
+    na_dzien: date | None = None,
+    *,
+    kontekst: Kontekst,
+    client: httpx.Client | None = None,
+) -> WynikKursu:
+    return uslugi_kursy.pobierz_kurs_nbp(
+        cfg, conn, waluta, na_dzien, kontekst=kontekst, client=client
     )
 
 

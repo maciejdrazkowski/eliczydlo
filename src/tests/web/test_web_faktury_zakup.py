@@ -17,7 +17,9 @@ from __future__ import annotations
 import json
 from datetime import date, datetime, timezone
 
+import httpx
 import pytest
+
 
 from eliczydlo.klienci import polecenia
 from eliczydlo.ksef.pull import WynikPull
@@ -423,3 +425,134 @@ def test_xml_spoza_katalogow_danych_to_403(klient, csrf_sesji, baza_ksiegowa, us
     baza_ksiegowa.execute("UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = 1", (str(obcy),))
     baza_ksiegowa.commit()
     assert klient.get("/faktury-zakup/1/xml").status_code == 403
+
+
+# --- kurs NBP ------------------------------------------------------------
+
+
+def _dane_kursu(csrf: str, **zmiany: str) -> dict[str, str]:
+    dane = {
+        "csrf": csrf,
+        "token_kurs_nbp": "token-kurs-nbp-0123456789",
+        "waluta": "EUR",
+        "data_wystawienia": "2026-12-01",
+    }
+    dane.update(zmiany)
+    return dane
+
+
+def test_formularz_zagraniczny_ma_przycisk_kursu_nbp(klient, csrf_sesji, baza_ksiegowa):
+    tekst = tekst_widoczny(klient.get("/faktury-zakup?rok=2026").text)
+    assert "Pobierz kurs z NBP" in tekst
+    assert 'name="token_kurs_nbp"' in klient.get("/faktury-zakup?rok=2026").text
+    # Uczciwa umowa na stronie: pobrany kurs przepisuje CZŁOWIEK.
+    assert "tylko TY przepisujesz" in tekst
+
+
+@pokrywa_mutacje("pobierz_kurs_nbp")
+def test_pobranie_kursu_zleca_zadanie_do_kolejki_i_jest_jednorazowe(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia
+):
+    dane = _dane_kursu(csrf_sesji)
+    pierwszy = klient.post("/faktury-zakup/kurs-nbp", data=dane)
+    drugi = klient.post("/faktury-zakup/kurs-nbp", data=dane)
+
+    assert pierwszy.status_code == drugi.status_code == 200, pierwszy.text
+    zadania = wiersze(ustawienia, "SELECT rodzaj, stan, parametry FROM kolejka_zadan")
+    assert [(r, s) for r, s, _ in zadania] == [("kurs_nbp_pobierz", "oczekuje")]
+    parametry = json.loads(zadania[0][2])
+    assert parametry == {"waluta": "EUR", "na_dzien": "2026-12-01"}
+
+
+def test_pobranie_kursu_bez_waluty_albo_daty_to_400_i_pusto_w_kolejce(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia
+):
+    for brak in ({"waluta": ""}, {"data_wystawienia": ""}, {"data_wystawienia": "jutro"}):
+        odp = klient.post("/faktury-zakup/kurs-nbp", data=_dane_kursu(csrf_sesji, **brak))
+        assert odp.status_code == 400, (brak, odp.text)
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
+
+
+def test_pobranie_kursu_bez_tokenu_to_400(klient, csrf_sesji, ustawienia):
+    assert (
+        klient.post(
+            "/faktury-zakup/kurs-nbp",
+            data={"csrf": csrf_sesji, "waluta": "EUR", "data_wystawienia": "2026-12-01"},
+        ).status_code
+        == 400
+    )
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
+
+
+def _nbp_transport(monkeypatch, tabela: dict[str, tuple[str, dict[str, str]]] | None) -> None:
+    """Podmienia fabrykę `httpx.Client` na transport z odpowiedzią api.nbp.pl
+    — prawdziwa droga worker -> `polecenia.pobierz_kurs_nbp` ->
+    `uslugi.kursy` -> `kursy.nbp` biegnie cała, na atrapie sieci."""
+    oryginalny = httpx.Client
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if tabela is None:
+            return httpx.Response(500, text="unavailable")
+        numer, kursy = tabela["2026-11-30"]
+        dzien = str(request.url).split("/tables/A/")[1].split("/")[0]
+        if dzien not in tabela:
+            return httpx.Response(404, json={"code": 404, "message": "Not Found - Brak danych"})
+        pozycje = ", ".join(
+            f'{{"currency":"test","code":"{k}","mid":{v}}}' for k, v in kursy.items()
+        )
+        return httpx.Response(
+            200,
+            text=f'[{{"table":"A","no":"{numer}","effectiveDate":"{dzien}","rates":[{pozycje}]}}]',
+        )
+
+    def fabryka(*args, **kwargs):
+        kwargs["transport"] = httpx.MockTransport(handler)
+        return oryginalny(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "Client", fabryka)
+
+
+def test_cala_droga_kursu_strona_kolejka_worker_zdania_i_dziennik(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
+):
+    """Strona -> kolejka -> worker -> `uslugi.kursy` -> api.nbp.pl (atrapa),
+    a na ekranie PROPOZYCJA do przepisania. Faktura (tu: pusta tabela
+    `faktura_zakupu`) niczego nie dostaje — kurs wchodzi do dokumentów
+    wyłącznie przez formularz, który człowiek wypełnia i zapisuje sam."""
+    _nbp_transport(monkeypatch, {"2026-11-30": ("232/A/NBP/2026", {"EUR": "4.4732"})})
+
+    odp = klient.post("/faktury-zakup/kurs-nbp", data=_dane_kursu(csrf_sesji))
+    assert odp.status_code == 200, odp.text
+    zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    assert zadanie is not None and zadanie.stan == "zakonczone", zadanie
+
+    token = odp.text.split("/zadania/")[1].split('"')[0]
+    tekst = tekst_widoczny(klient.get(f"/zadania/{token}").text)
+    assert "4,4732" in tekst and "232/A/NBP/2026" in tekst
+    assert "program sam niczego nie wpisuje" in tekst
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu") == 0
+    assert (
+        liczba(
+            ustawienia,
+            "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'kurs_nbp_pobrano'",
+        )
+        == 1
+    )
+
+
+def test_cala_droga_kursu_awaria_sieci_daje_zdanie_o_ponowieniu(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
+):
+    _nbp_transport(monkeypatch, None)
+    odp = klient.post("/faktury-zakup/kurs-nbp", data=_dane_kursu(csrf_sesji))
+    assert petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa).stan == "zakonczone"
+    token = odp.text.split("/zadania/")[1].split('"')[0]
+    tekst = tekst_widoczny(klient.get(f"/zadania/{token}").text)
+    assert "NIE POBRANO kursu EUR" in tekst
+    assert (
+        liczba(
+            ustawienia,
+            "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'kurs_nbp_pobrano'",
+        )
+        == 0
+    )

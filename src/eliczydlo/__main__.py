@@ -31,6 +31,8 @@ from eliczydlo.zlozenia.model import (
 if TYPE_CHECKING:
     from decimal import Decimal
 
+    import httpx
+
     from eliczydlo.core.config import Konfiguracja
     from eliczydlo.core.kontekst import Kontekst
     from eliczydlo.kpir import model as kpir_model
@@ -2830,6 +2832,51 @@ def _polecenie_kontrahenci_do_zaplaty(args: argparse.Namespace) -> int:
                 "bez numeru KSeF"
             )
     return 0
+
+
+def _polecenie_kurs_nbp(
+    args: argparse.Namespace, client: httpx.Client | None = None
+) -> int:
+    """`kurs nbp {WALUTA} [--data]` — kurs średni NBP tabeli A z ostatniego
+    dnia roboczego poprzedzającego podany dzień (art. 31a ust. 1 ustawy o
+    VAT), z numerem tabeli i datą publikacji. Wartość jest PROPOZYCJĄ:
+    program niczego nie wpisuje do faktur, kurs i tabelę przepisuje
+    człowiek (`kpir zaksieguj zakup-zagraniczny --kurs --tabela`, formularz
+    okna albo strony) i sam zatwierdza zapis. Kod wyjścia 1 to odmowa
+    pobrania (sieć, brak publikacji, waluty nie ma w tabeli A) — skrypt
+    z `&&` nie policzy niczego na kursie, którego nie ma."""
+    from eliczydlo.uslugi import kursy as uslugi_kursy
+
+    try:
+        na_dzien = date.fromisoformat(args.data) if args.data else date.today()
+    except ValueError:
+        print(f"BŁĄD: --data {args.data!r} nie jest datą w zapisie RRRR-MM-DD.")
+        return 1
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_kursy.pobierz_kurs_nbp(
+            cfg,
+            conn,
+            args.waluta,
+            na_dzien,
+            kontekst=_kontekst(cfg, "kurs nbp"),
+            client=client,
+        )
+    except ValueError as e:
+        # Złe wejście (kod waluty, data z przyszłości) to odmowa przed
+        # siecią; zamknięcie bazy robi `finally`.
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+
+    print(wynik.komunikat)
+    if wynik.blad is None:
+        print(
+            f"  gotowe do przepisania: --kurs {wynik.kurs_do_wpisania} "
+            f"--tabela {wynik.tabela}"
+        )
+    return 0 if wynik.blad is None else 1
 
 
 # --- edeklaracje (handler) ---
@@ -8565,6 +8612,21 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="faktury zakupu od 15 000 zł bez potwierdzonego rachunku w wykazie MF",
     )
 
+    # --- kursy NBP (api.nbp.pl, wyłącznie na polecenie) ---
+    kurs_parser = subparsers.add_parser(
+        "kurs", help="kursy średnie NBP do przepisania do faktur walutowych"
+    )
+    kurs_sub = kurs_parser.add_subparsers(dest="kurs_polecenie")
+    nbp_parser = kurs_sub.add_parser(
+        "nbp",
+        help="kurs tabeli A z ostatniego dnia roboczego poprzedzającego podany dzień "
+        "(art. 31a ust. 1 ustawy o VAT); propozycja do zatwierdzenia, niczego nie wpisuje",
+    )
+    nbp_parser.add_argument("waluta", help="kod waluty ISO, np. EUR")
+    nbp_parser.add_argument(
+        "--data", default=None, metavar="YYYY-MM-DD", help="dzień zdarzenia (domyślnie dziś)"
+    )
+
     zlozenia_parser = subparsers.add_parser(
         "zlozenia",
         help="rejestr złożeń dokumentów do urzędów (ZUS, e-Deklaracje, CEIDG)",
@@ -9407,6 +9469,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
         getattr(args, "kontrahenci_polecenie", None) == "do-zaplaty"
     ):
         return _polecenie_kontrahenci_do_zaplaty(args)
+
+    if args.polecenie == "kurs" and getattr(args, "kurs_polecenie", None) == "nbp":
+        return _polecenie_kurs_nbp(args)
 
     if args.polecenie == "jpk":
         # Pod bramą stoi WYŁĄCZNIE `pkpir` — struktura JPK_PKPiR(3) jest

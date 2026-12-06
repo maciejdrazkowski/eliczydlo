@@ -1,0 +1,213 @@
+"""Kursy średnie NBP z api.nbp.pl (`kursy/nbp.py`).
+
+Pobieranie działa WYŁĄCZNIE na polecenie użytkownika: funkcję woła
+wiersz poleceń (`kurs nbp`), przycisk w formularzu importu usług albo
+zlecenie kolejki ze strony — nigdy żaden zegar ani tło. Program nie ma
+prawa sam wpisać pobranej wartości do żadnego dokumentu: wynik to
+PROPOZYCJA do zatwierdzenia, człowiek przepisuje kurs i numer tabeli do
+formularza (`faktura_zakupu.kurs_nbp`, `tabela_nbp`), a księguje dopiero
+zwykła droga `uslugi.zakupy_zagraniczne`.
+
+Podstawa reguły dnia: art. 31a ust. 1 ustawy o VAT — przy imporcie usług
+przelicza się według średniego kursu ogłaszanego przez NBP, mającego
+zastosowanie ostatniego dnia roboczego poprzedzającego dzień powstania
+obowiązku podatkowego. Program bierze kurs z tabeli A ogłoszonej w
+ostatnim dniu roboczym poprzedzającym DZIEŃ PODANY PRZEZ UŻYTKOWNIKA
+(dzień wystawienia, bo ta wersja programu przyjmuje obowiązek w dniu
+wystawienia i zapłaty); sam go NIE ZGADUJE — data jest argumentem.
+NBP nie ogłasza tabel w weekendy i święta, więc gdy podany dzień
+poprzedzający nie miał publikacji, szukanie schodzi wstecz dzień po
+dniu do najbliższej ogłoszonej tabeli, w granicy `MAX_DNI_WSTECZ`.
+Dalsze schodzenie oznaczałoby kurs z dnia, który nie jest ostatnim
+dniem roboczym przed zdarzeniem — odmowa zamiast zgadywania.
+
+API jest otwarte, bez uwierzytelnienia i bez sekretów (zweryfikowane
+realnym zapytaniem — patrz testy z markerem `siec_test`). Jak
+`kontrahenci.bialalista`: błąd sieci albo brak odpowiedzi NIE rzuca
+wyjątku — wynik wraca z polem `blad`, a odmowę wyświetla wołający.
+Wyjątek (`NieprawidloweDaneError`) należy wyłącznie do złego WEJŚCIA
+użytkownika (kod waluty, data z przyszłości), zanim cokolwiek pójdzie
+do sieci.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass
+from datetime import date, timedelta
+from decimal import Decimal
+
+import httpx
+
+from eliczydlo.bledy import NieprawidloweDaneError
+
+_BASE_URL = "https://api.nbp.pl/api/exchangerates/tables/A"
+_HTTP_TIMEOUT_S = 15.0
+
+#: Trzyliterowy kod waluty ISO 4217 (ten sam kształt co
+#: `rejestr_vat.import_uslug._KOD_WALUTY`).
+_KOD_WALUTY = re.compile(r"[A-Z]{3}")
+
+#: Granica schodzenia wstecz od dnia poprzedzającego. Publikacje tabeli A
+#: stoją w każdy dzień roboczy, więc w praktyce wystarczą 1-4 kroki
+#: (weekend, święta z mostkami); dalsze kroki to awaria albo zła data —
+#: odmowa zamiast kursu z odległego dnia.
+MAX_DNI_WSTECZ = 20
+
+
+@dataclass(frozen=True)
+class WynikKursu:
+    """Propozycja kursu do zatwierdzenia. `blad` (siec, brak tabeli,
+    waluty nie ma w tabeli) wyklucza `kurs`, `tabela` i `data_publikacji`
+    — trzeciego stanu nie da się pomylić z odpowiedzią: pierwsza wymaga
+    ponowienia, druga wpisywania kursu z tab NBP przez człowieka."""
+
+    waluta: str
+    #: Dzień, dla którego szukano kursu (ostatni dzień roboczy PRZED nim
+    #: decyduje o tabeli).
+    na_dzien: date
+    kurs: Decimal | None = None
+    tabela: str | None = None
+    data_publikacji: date | None = None
+    blad: str | None = None
+
+    @property
+    def kurs_do_wpisania(self) -> str | None:
+        """Kurs jako napis przepisywany do formularza i `--kurs`:
+        przecinek jako separator dziesiętny, bez zaokrąglania — NBP
+        ogłasza dokładnie cztery miejsca, `core.kwoty.parsuj_kwote`
+        czyta przecinek."""
+        if self.kurs is None:
+            return None
+        return str(self.kurs).replace(".", ",")
+
+    @property
+    def komunikat(self) -> str:
+        """Gotowe zdanie dla człowieka: CLI je wypisuje, okno pokazuje
+        jako etykietę, strona dostaje je w podsumowaniu zadania."""
+        if self.blad is not None:
+            return (
+                f"NIE POBRANO kursu {self.waluta} na dzień {self.na_dzien.isoformat()}: "
+                f"{self.blad} Nic nie zostało wpisane; ponów, gdy NBP odpowie, "
+                "albo wpisz kurs i numer tabeli z tab NBP ręcznie."
+            )
+        # Niewariant danych przy braku `blad` to niezmiennik tej klasy:
+        # kurs, tabela i data wracają zawsze razem (patrz `pobierz`).
+        assert self.kurs is not None
+        assert self.tabela is not None
+        assert self.data_publikacji is not None
+        return (
+            f"Kurs średni NBP dla {self.waluta}: {self.kurs_do_wpisania} "
+            f"(tabela {self.tabela} z dnia {self.data_publikacji.isoformat()}, "
+            f"dla zdarzenia z dnia {self.na_dzien.isoformat()}). "
+            "To propozycja do zatwierdzenia: sprawdź wartość i zapisz kurs z numerem "
+            "tabeli zwykłą drogą formularza — program sam nie wpisuje kursu do dokumentów."
+        )
+
+
+def pobierz(
+    waluta: str,
+    na_dzien: date,
+    client: httpx.Client | None = None,
+) -> WynikKursu:
+    """Kurs średni NBP tabeli A z ostatniego dnia roboczego poprzedzającego
+    `na_dzien`, z numerem tabeli i datą publikacji. Tylko na polecenie;
+    wynik jest propozycją do zatwierdzenia."""
+    kod = waluta.strip().upper()
+    if not _KOD_WALUTY.fullmatch(kod):
+        raise NieprawidloweDaneError(
+            f"Waluta {waluta!r} to nie trzyliterowy kod (np. EUR, USD, PLN)."
+        )
+    if na_dzien > date.today():
+        raise NieprawidloweDaneError(
+            f"Data {na_dzien.isoformat()} jest z przyszłości — NBP nie ogłosił "
+            "jeszcze kursu na nieistniejący dzień."
+        )
+
+    wlasny_klient = client is None
+    http = client or httpx.Client(timeout=_HTTP_TIMEOUT_S)
+    try:
+        dzien = na_dzien - timedelta(days=1)
+        for _ in range(MAX_DNI_WSTECZ):
+            try:
+                odp = http.get(f"{_BASE_URL}/{dzien.isoformat()}/", params={"format": "json"})
+                odp.raise_for_status()
+                tabele = json.loads(odp.text, parse_float=Decimal)
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code == 404:
+                    # Brak publikacji w tym dniu (weekend, święta) —
+                    # schodzimy do dnia wcześniejszego, w granicy limitu.
+                    dzien -= timedelta(days=1)
+                    continue
+                return WynikKursu(waluta=kod, na_dzien=na_dzien, blad=str(exc))
+            except (httpx.HTTPError, ValueError) as exc:
+                return WynikKursu(waluta=kod, na_dzien=na_dzien, blad=str(exc))
+            if not tabele or not isinstance(tabele[0], dict):
+                return WynikKursu(
+                    waluta=kod,
+                    na_dzien=na_dzien,
+                    blad="Odpowiedź NBP nie zawiera tabeli kursów w znanym kształcie.",
+                )
+            tabela = tabele[0]
+            numer, data_tabeli = tabela.get("no"), tabela.get("effectiveDate")
+            if not isinstance(numer, str) or not isinstance(data_tabeli, str):
+                return WynikKursu(
+                    waluta=kod,
+                    na_dzien=na_dzien,
+                    blad=(
+                        "Odpowiedź NBP nie ma numeru tabeli albo daty publikacji — "
+                        "bez nich kurs nie nadaje się do przepisania (dowód źródła "
+                        "byłby niepełny), więc program nie zgaduje."
+                    ),
+                )
+            try:
+                publikacja = date.fromisoformat(data_tabeli)
+            except ValueError:
+                return WynikKursu(
+                    waluta=kod,
+                    na_dzien=na_dzien,
+                    blad=f"NBP podał datę tabeli {data_tabeli!r}, której program nie umie odczytać.",
+                )
+            pozycja = next(
+                (r for r in tabela.get("rates", ()) if r.get("code") == kod), None
+            )
+            if pozycja is None:
+                return WynikKursu(
+                    waluta=kod,
+                    na_dzien=na_dzien,
+                    blad=(
+                        f"NBP w tabeli {numer} nie ogłasza kursu {kod} "
+                        "(waluty nie ma w tabeli A). Sprawdź kod waluty."
+                    ),
+                )
+            kurs = pozycja["mid"]
+            if not isinstance(kurs, Decimal):
+                return WynikKursu(
+                    waluta=kod,
+                    na_dzien=na_dzien,
+                    blad=(
+                        f"Odpowiedź NBP dla {kod} nie ma kursu w znanym kształcie — "
+                        "program nie zgaduje z pola, którego nie rozumie."
+                    ),
+                )
+            return WynikKursu(
+                waluta=kod,
+                na_dzien=na_dzien,
+                kurs=kurs,
+                tabela=numer,
+                data_publikacji=publikacja,
+            )
+        return WynikKursu(
+            waluta=kod,
+            na_dzien=na_dzien,
+            blad=(
+                f"W {MAX_DNI_WSTECZ} dniach wstecz od {(na_dzien - timedelta(days=1)).isoformat()} "
+                f"NBP nie opublikował żadnej tabeli A. Tego program nie przeskoczy: kurs "
+                "z odległego dnia nie byłby kursem z ostatniego dnia roboczego "
+                "(art. 31a ust. 1 ustawy o VAT). Sprawdź datę albo poczekaj na publikację."
+            ),
+        )
+    finally:
+        if wlasny_klient:
+            http.close()

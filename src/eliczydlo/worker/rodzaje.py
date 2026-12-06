@@ -22,6 +22,7 @@ ADAPTERY: dict[str, str] = {
     "jpk_wyslij_v7m": "wyslij_jpk_v7m",
     "kontrahent_sprawdz": "sprawdz_kontrahenta",
     "rachunek_dostawcy_sprawdz": "sprawdz_rachunek_dostawcy",
+    "kurs_nbp_pobierz": "pobierz_kurs_nbp",
     "backup_wyslij": "wyslij_kopie_do_celow",
     "backup_pliki": "wyslij_pliki_do_celow",
     "edeklaracje_wyslij_test": "wyslij_zeznanie_testowo_edeklaracje",

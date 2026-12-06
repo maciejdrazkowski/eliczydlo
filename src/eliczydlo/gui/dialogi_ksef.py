@@ -54,17 +54,23 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QFormLayout,
     QLabel,
+    QHBoxLayout,
     QLineEdit,
     QListWidget,
+    QPushButton,
     QVBoxLayout,
     QWidget,
 )
 
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote, parsuj_procent
-from eliczydlo.gui.dialogi import OknoPotwierdzenia
+from eliczydlo.gui.dialogi import OknoPotwierdzenia, PowlokaEkranu
 from eliczydlo.gui.pole_daty import PoleDatyBezWartosciPoczatkowej
+from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.klienci import polecenia
 from eliczydlo.ksef.pull import WynikPull
 from eliczydlo.ksef.widok import WierszFakturyZakupu
+from eliczydlo.kursy.nbp import WynikKursu
 from eliczydlo.uslugi.ustawienia import ostrzezenie_zmiany_srodowiska
 
 #: (kod kolumny KPIR, etykieta) — te same cztery kody co
@@ -369,12 +375,38 @@ class ZakupZagranicznyDialog(QDialog):
 
     Żadne pole nie ma wartości zgadywanej: kurs NBP i numer tabeli wpisuje
     użytkownik z tabeli NBP z dnia roboczego poprzedzającego dzień
-    wystawienia (art. 11a ustawy o PIT); „wliczyć obcy VAT do kosztów" to
-    lista z pozycją „— wybierz —", bo `bool` nie ma stanu „nie wybrano".
-    Kwoty idą do usługi jako napisy — parsuje je `core.kwoty`."""
+    wystawienia (art. 11a ustawy o PIT i art. 31a ustawy o VAT);
+    „wliczyć obcy VAT do kosztów" to lista z pozycją „— wybierz —", bo
+    `bool` nie ma stanu „nie wybrano". Kwoty idą do usługi jako napisy —
+    parsuje je `core.kwoty`.
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    Przycisk „Pobierz z NBP" (api.nbp.pl, tylko na kliknięcie, nigdy w
+    tle) woła ten sam adapter co CLI i strona
+    (`polecenia.pobierz_kurs_nbp`) i tylko PODSTAWIA propozycję do pól
+    kursu i tabeli: zapis do ksiąg i tak następuje dopiero, gdy
+    użytkownik potwierdzi go przyciskiem „Dodaj i zaksięguj". Program
+    sam z siebie nie wpisuje pobranego kursu nigdzie."""
+
+    def __init__(
+        self,
+        cfg: Konfiguracja,
+        watek: WatekBazy,
+        parent: QWidget | None = None,
+        *,
+        client_testowy: object | None = None,
+    ) -> None:
         super().__init__(parent)
+        self._cfg = cfg
+        self._watek = watek
+        # Punkt wstrzyknięcia klienta HTTP dla testów (httpx z atrapą) —
+        # ten sam wzorzec co `KreatorFakturyDialog.__init__`; None
+        # (domyślne, produkcyjne) oznacza prawdziwą sieć.
+        self._client = client_testowy
+        self._id_kurs_nbp = "faktury_zakupu_kurs_nbp"
+        #: Powłoka okna — wiązana LENIWIE, przy pierwszym zleceniu
+        #: (`dialogi.PowlokaEkranu`); dialog jest modalny, więc jak w
+        #: kreatorze bez `na_zmiane_podmiotu`.
+        self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip)
         self.setWindowTitle("Dodaj fakturę zagraniczną (poza KSeF)")
 
         uklad = QVBoxLayout(self)
@@ -405,6 +437,15 @@ class ZakupZagranicznyDialog(QDialog):
         self._kurs.setPlaceholderText("np. 4,3100 (puste dla PLN)")
         self._tabela = QLineEdit()
         self._tabela.setPlaceholderText("np. 123/A/NBP/2026")
+        self._przycisk_nbp = QPushButton("Pobierz z NBP")
+        self._przycisk_nbp.setToolTip(
+            "Kurs średni NBP tabeli A z ostatniego dnia roboczego przed datą "
+            "wystawienia (art. 31a ustawy o VAT). Podstawia PROPOZYCJĘ do pól "
+            "kursu i tabeli; zapis następuje dopiero po „Dodaj i zaksięguj”."
+        )
+        self._etykieta_nbp = QLabel("")
+        self._etykieta_nbp.setWordWrap(True)
+        self._etykieta_nbp.setObjectName("kurs_nbp_wynik")
         self._vat_do_kosztow = QComboBox()
         for wartosc, etykieta in _TAK_NIE_BEZ_WYBORU:
             self._vat_do_kosztow.addItem(etykieta, wartosc)
@@ -422,8 +463,12 @@ class ZakupZagranicznyDialog(QDialog):
         formularz.addRow("Waluta:", self._waluta)
         formularz.addRow("Netto:", self._netto)
         formularz.addRow("Polski VAT (opcjonalnie):", self._vat)
-        formularz.addRow("Kurs NBP:", self._kurs)
+        pasek_kurs = QHBoxLayout()
+        pasek_kurs.addWidget(self._kurs, 1)
+        pasek_kurs.addWidget(self._przycisk_nbp)
+        formularz.addRow("Kurs NBP:", pasek_kurs)
         formularz.addRow("Tabela NBP:", self._tabela)
+        formularz.addRow("", self._etykieta_nbp)
         formularz.addRow("Wliczyć obcy VAT do kosztów:", self._vat_do_kosztow)
         formularz.addRow("Kolumna kosztu:", self._kolumna)
         formularz.addRow("Opis (opcjonalnie):", self._opis)
@@ -436,6 +481,16 @@ class ZakupZagranicznyDialog(QDialog):
         przyciski.accepted.connect(self.accept)
         przyciski.rejected.connect(self.reject)
         uklad.addWidget(przyciski)
+
+        self._przycisk_nbp.clicked.connect(self._pobierz_kurs_nbp)
+        # Odpowiedzi wątku przychodzą ROZGŁOSZENIOWO; własny id + `przyjmij`
+        # odsiewają cudze (ten sam wzorzec co kreator faktury).
+        self._watek.wynik_gotowy.connect(self._wynik_gotowy)
+        router = self._watek.router_bledow
+        router.zarejestruj(self._id_kurs_nbp, self._blad)
+        # Dialog o życiu krótszym niż aplikacja: bez wyrejestrowania ponowne
+        # otwarcie rzuciłoby `ValueError` w `RouterBledow.zarejestruj`.
+        self.finished.connect(self._wyrejestruj_bledy)
 
     def parametry(self) -> ParametryZakupuZagranicznego:
         """Argumenty `polecenia.dodaj_zakup_zagraniczny` (poza `cfg`,
@@ -461,6 +516,67 @@ class ZakupZagranicznyDialog(QDialog):
 
     def kolumna_kosztu(self) -> str:
         return str(self._kolumna.currentData())
+
+    def _pobierz_kurs_nbp(self) -> None:
+        """Pobranie kursu WYŁĄCZNIE na kliknięcie (nigdy w tle i nigdy
+        bez pytania o walutę i dzień): bez tych dwóch danych program nie
+        zgaduje, dla czego szukać ostatniego dnia roboczego. Wynik to
+        podmiana zawartości pól kursu i tabeli — do ksiąg trafia dopiero
+        po „Dodaj i zaksięguj”."""
+        waluta = self._waluta.text().strip().upper()
+        if not waluta:
+            self._etykieta_nbp.setText(
+                "Podaj walutę faktury — kurs pobieramy dla konkretnego kodu (np. EUR)."
+            )
+            return
+        if waluta == "PLN":
+            self._etykieta_nbp.setText(
+                "Faktura w PLN nie ma kursu NBP — zostaw pola kursu i tabeli puste."
+            )
+            return
+        dzien = self._data_wystawienia.wartosc()
+        if dzien is None:
+            self._etykieta_nbp.setText(
+                "Podaj datę wystawienia — kurs szukamy z ostatniego dnia roboczego "
+                "przed tą datą (art. 31a ust. 1 ustawy o VAT)."
+            )
+            return
+        self._przycisk_nbp.setEnabled(False)
+        self._etykieta_nbp.setText("Pobieranie z api.nbp.pl…")
+        self._kontekst.wyslij(
+            self._watek,
+            self._id_kurs_nbp,
+            polecenia.pobierz_kurs_nbp,
+            waluta=waluta,
+            na_dzien=dzien,
+            client=self._client,
+            opis=f"Pobranie kursu NBP dla {waluta} na dzień {dzien.isoformat()}",
+        )
+
+    def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
+        if id_polecenia != self._id_kurs_nbp:
+            return
+        # Zapadka na zaległe odpowiedzi (patrz `kontekst_powloki.py`).
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        self._przycisk_nbp.setEnabled(True)
+        assert isinstance(wynik, WynikKursu)
+        if wynik.blad is None:
+            # Podmiana pól to PROPOZYCJA od kliknięcia użytkownika: kurs
+            # wchodzi do faktury dopiero z potwierdzonym zapisem dialogu.
+            self._kurs.setText(wynik.kurs_do_wpisania or "")
+            self._tabela.setText(wynik.tabela or "")
+        self._etykieta_nbp.setText(wynik.komunikat)
+
+    def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        self._przycisk_nbp.setEnabled(True)
+        self._etykieta_nbp.setText(
+            f"NIE POBRANO kursu: {wyjatek} Nic nie zostało wpisane; spróbuj ponownie "
+            "albo wpisz kurs i numer tabeli ręcznie."
+        )
+
+    def _wyrejestruj_bledy(self) -> None:
+        self._watek.router_bledow.wyrejestruj(self._id_kurs_nbp)
 
 
 #: (kod, etykieta) — jak `_ODLICZENIA`, ale z placeholderem NA PIERWSZYM
