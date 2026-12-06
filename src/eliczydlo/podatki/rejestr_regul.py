@@ -543,6 +543,13 @@ GDZIE_SZUKAC: dict[str, str] = {
         "Ustaw); art. 79a ust. 1 pkt 1 i art. 81 ust. 2 ustawy o "
         "świadczeniach opieki zdrowotnej"
     ),
+    MINIMALNE_WYNAGRODZENIE: (
+        "minimalne wynagrodzenie za pracę na dany rok KALENDARZOWY: "
+        "rozporządzenie Rady Ministrów o minimalnym wynagrodzeniu "
+        "(Dziennik Ustaw); art. 2 ust. 4 ustawy o minimalnym wynagrodzeniu "
+        "za pracę. W programie służy tylko progowi odsetek za zwłokę "
+        "w ZUS: art. 23 ust. 1a ustawy o systemie ubezpieczeń społecznych"
+    ),
     SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY: (
         "obwieszczenie Ministra Finansów o kwocie składki zdrowotnej "
         "odliczanej od dochodu na dany rok (Monitor Polski); art. 30c "

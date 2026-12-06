@@ -720,9 +720,9 @@ def test_awaria_i_niedostepnosc_pozycja_otwarta_oraz_po_terminie(cfg, conn):
     (11-14.08 to wtorek-piątek, 15-16.08 weekend, 17-19.08 to
     poniedziałek-środa), a 29.08.2026 jest już po nim; niedostępność
     zakończona 27.08.2026 (czwartek) ma termin 28.08.2026 (piątek,
-    art. 106nh ust. 2) i też jest po nim; awaria zakończona 25.08.2026
-    (wtorek) ma termin 3.09.2026 (26-28.08 cztery dni robocze, 29-30.08
-    weekend, 31.08-2.09 trzy dni robocze, 3.09 siódmy), więc jeszcze nie
+    art. 106nh ust. 2) i też jest po nim; trzecia awaria ma termin
+    3.09.2026 (zakończona we wtorek 25.08.2026; 26-28.08 cztery dni
+    robocze, 29-30.08 weekend, 31.08-2.09 trzy dni robocze, 3.09 siódmy), więc jeszcze nie
     jest po terminie i pozycji nie dostaje."""
     awaria_otwarta = _dodaj_fakture_offline(
         conn,

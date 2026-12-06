@@ -123,9 +123,12 @@ def test_inwentarz_nazywa_brakujace_reguly_na_luty_2028():
         rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM,
         rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ,
         rejestr_regul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
+        rejestr_regul.MINIMALNE_WYNAGRODZENIE,
     }, (
         "brakuje dokładnie tego, co ZUS i Minister Finansów ogłaszają co "
-        "roku; stawki ustawowe (19%, 4,9%, 9%) są bezterminowe"
+        "roku (minimalne wynagrodzenie to to samo coroczne rozporządzenie "
+        "RM, co podstawa minimalnej składki); stawki ustawowe (19%, 4,9%, "
+        "9%) są bezterminowe"
     )
 
 
@@ -170,12 +173,17 @@ def test_styczen_2028_zna_jeszcze_minimum_skladki_nie_zna_limitu():
     assert rejestr_regul.wartosc(
         rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ, STYCZEN_2028
     ) == Decimal("4950.00")
+    # Próg odsetek w ZUS liczy się z minimalnego wynagrodzenia roku
+    # KALENDARZOWEGO, więc w styczniu 2028 ten klucz też jest już pusty,
+    # tak samo jak limit odliczenia.
 
     assert rejestr_regul.brakujace(STYCZEN_2028) == (
+        rejestr_regul.MINIMALNE_WYNAGRODZENIE,
         rejestr_regul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
     ), (
-        "w styczniu 2028 brakuje już limitu odliczenia (rok kalendarzowy), "
-        "ale minimalna składka i jej podstawa są jeszcze znane"
+        "w styczniu 2028 brakuje już minimalnego wynagrodzenia na 2028 r. "
+        "i limitu odliczenia (oba idzą za rokiem kalendarzowym), ale "
+        "minimalna składka i jej podstawa są jeszcze znane"
     )
 
 
