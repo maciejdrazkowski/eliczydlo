@@ -406,7 +406,26 @@ jobs:
           systemctl stop "eliczydlo-ksef-pull-$NIP.timer"
           [ "$(curl -sS -o /dev/null -w '%{http_code}' "https://$DOMENA/logowanie")" = 200 ]
 
-      - name: "14. Odinstalowanie"
+      - name: "14. Powrót do poprzedniej wersji po migracji"
+        run: |
+          # Zrzut robiony tutaj (najnowszy pod nazwą z instrukcji), potem
+          # zapis "po migracji" (wpis backup_zrzut), odtworzenie według
+          # instrukcji i sprawdzenie, że zapis po odtworzeniu zniknął.
+          przed="$(/usr/local/lib/eliczydlo/venv/bin/python -c "import sqlite3; print(sqlite3.connect('/var/lib/eliczydlo/dane/eliczydlo.db').execute('SELECT COUNT(*) FROM dziennik_zdarzen').fetchone()[0])")"
+          eliczydlo backup zrzut
+          [ "$(/usr/local/lib/eliczydlo/venv/bin/python -c "import sqlite3; print(sqlite3.connect('/var/lib/eliczydlo/dane/eliczydlo.db').execute('SELECT COUNT(*) FROM dziennik_zdarzen').fetchone()[0])")" -gt "$przed" ]
+          cp "$(ls -t /var/lib/eliczydlo/dane/backup/eliczydlo-*.db | head -n 1)" /var/lib/eliczydlo/dane/backup/eliczydlo-NIP-ZRZUT.db
+          systemctl stop eliczydlo-proxy.socket eliczydlo-worker.service eliczydlo-web.service
+          rm -f /var/lib/eliczydlo/dane/eliczydlo.db-wal /var/lib/eliczydlo/dane/eliczydlo.db-shm
+          install -o eliczydlo -g eliczydlo -m 0660 /var/lib/eliczydlo/dane/backup/eliczydlo-NIP-ZRZUT.db /var/lib/eliczydlo/dane/eliczydlo.db
+          stat -c %a /var/lib/eliczydlo/dane/eliczydlo.db
+          [ "$(stat -c %a /var/lib/eliczydlo/dane/eliczydlo.db)" = 660 ]
+          systemctl start eliczydlo-proxy.socket eliczydlo-worker.service eliczydlo-web.service
+          [ "$(/usr/local/lib/eliczydlo/venv/bin/python -c "import sqlite3; print(sqlite3.connect('/var/lib/eliczydlo/dane/eliczydlo.db').execute('SELECT COUNT(*) FROM dziennik_zdarzen').fetchone()[0])")" = "$przed" ]
+          for i in $(seq 1 30); do [ -S /run/eliczydlo-sock/web.sock ] && break; sleep 1; done
+          [ "$(curl -sS -o /dev/null -w '%{http_code}' "https://$DOMENA/logowanie")" = 200 ]
+
+      - name: "15. Odinstalowanie"
         run: |
           bash /usr/local/src/eliczydlo/deploy/instaluj.sh odinstaluj
           rm -f /etc/caddy/sites/eliczydlo.caddy

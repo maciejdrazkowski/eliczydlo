@@ -170,6 +170,25 @@ a nowy serwer wymaga nowych kont strony. Archiwum skopiuj poza serwer (np. `scp`
 ```bash
 tar -czf eliczydlo-klucze.tar.gz /etc/eliczydlo /var/lib/systemd/credential.secret
 ```
+Archiwum odtwarza wszystko poza kluczem hosta, więc osobno: utrata pliku
+`/var/lib/systemd/credential.secret` (reinstalacja serwera, uszkodzenie dysku) oznacza, że żaden
+`.cred` nie da się odszyfrować i usługi nie wystartują (`LoadCredentialEncrypted` odmawia). Klucz
+hosta nie wchodzi do żadnej kopii programu (kopia obejmuje zrzut bazy, eksport i pliki bieżące),
+więc odtwarzanie wygląda tak:
+
+1. Nowy klucz hosta powstaje sam, przy pierwszym `systemd-creds encrypt --with-key=host`.
+2. Usuń stare `/etc/eliczydlo/creds/*.cred` i uruchom `instaluj.sh` ponownie: wygeneruje nowe klucze
+   własne usług (`proxy_haslo`, `totp_klucz`, `sesja_klucz`). Skutki po stronie strony: sesje i
+   sekrety TOTP zaszyfrowane starym kluczem przestają działać, więc każde konto przechodzi
+   ponowną rejestrację drugiego składnika (`eliczydlo web konto-resetuj-2fa --login jan`, punkt 7).
+3. Sekrety podmiotu zaszyfruj na nowo z oryginałów: plik `.p12` z kopii przechowywanej poza
+   serwerem, hasło z menedżera haseł (punkt 9), potem
+   `bash /usr/local/src/eliczydlo/deploy/instaluj.sh poswiadczenia`.
+4. Gdy oryginału `.p12` nie ma albo mógł wyciec, unieważnij certyfikat KSeF i wygeneruj nowy
+   w panelu podatnika KSeF, zanim program znów pośnie się o podpisanie wysyłki.
+5. `rclone.conf` ginie razem z `/etc/eliczydlo`: autoryzacja usługi od nowa (`rclone authorize`
+   na swoim komputerze, krok wyżej) i remote `gdrive-crypt` z tym samym hasłem crypt, bo bez niego
+   stare kopie w chmurze są nieczytelne.
 
 ## 9. KSeF
 
@@ -313,6 +332,24 @@ systemctl start eliczydlo-proxy.socket eliczydlo-worker.service eliczydlo-web.se
 Trzy ostatnie wersje zostają w `/usr/local/lib/eliczydlo` (`venv-<commit>`); powrót do poprzedniej to
 `git checkout` starszego commita w `/usr/local/src/eliczydlo` i ponowne `instaluj.sh`. Okno na Windows
 pracujące z tym serwerem (punkt 10) trzeba potem zaktualizować do tej samej wersji programu.
+Gdy nowa wersja zdążyła już zmigrować bazę, starszej wersji nie otworzy jej `BazaNowszaNizProgramError`
+i sam powrót venva nie wystarczy: bazę trzeba odtworzyć ze zrzutu sprzed migracji. `eliczydlo serwis
+migruj` robi zrzut `VACUUM INTO` przed migracją, wypisuje jego ścieżkę i zapisuje ją w dzienniku
+zdarzeń (zrzut ląduje w `dane/backup/`, czyli w `/var/lib/eliczydlo/dane/backup/`). Odtworzenie gubi
+zapisy wykonane po migracji, więc zanim je zrobisz, upewnij się, że takie dane nie są już potrzebne.
+Przy zatrzymanych usługach:
+
+```bash
+systemctl stop eliczydlo-proxy.socket eliczydlo-worker.service eliczydlo-web.service
+rm -f /var/lib/eliczydlo/dane/eliczydlo.db-wal /var/lib/eliczydlo/dane/eliczydlo.db-shm
+install -o eliczydlo -g eliczydlo -m 0660 /var/lib/eliczydlo/dane/backup/eliczydlo-NIP-ZRZUT.db /var/lib/eliczydlo/dane/eliczydlo.db
+stat -c %a /var/lib/eliczydlo/dane/eliczydlo.db
+systemctl start eliczydlo-proxy.socket eliczydlo-worker.service eliczydlo-web.service
+```
+
+`install` a nie `cp`: zrzut `VACUUM INTO` powstaje z trybem 0640, a web po takim odtworzeniu straciłby
+prawo zapisu do bazy, więc `stat` ma pokazać `660`. Potem wracasz do starszego commita (`git checkout`
+i ponowne `instaluj.sh`) albo naprawiasz nową wersję w miejscu.
 
 ## Odinstalowanie
 
