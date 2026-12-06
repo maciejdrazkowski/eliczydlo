@@ -1,17 +1,17 @@
 """Kompozycja "wyślij JPK_V7M już wygenerowany + zapisz wynik/UPO".
-Wysyłka JPK jest
-nieodwracalna i idzie do urzędu. Bramka nie ma dziś tokenu, więc
-ścieżkę testujesz na atrapie transportu.
+Wysyłka JPK jest nieodwracalna i idzie do urzędu; sieć tylko w workera
+albo na polecenie. Transport biegnie na prawdziwym kontrakcie usługi
+e-Dokumenty MF (``jpk.bramka``), testy na atrapie transportu.
 
-Przed  ta orkiestracja (odczyt `sciezka_xml` z `jpk_v7m_deklaracja`,
+Przed tą orkiestracja (odczyt `sciezka_xml` z `jpk_v7m_deklaracja`,
 wywołanie `jpk.bramka.wyslij`, zapisanie UPO na dysk, zapis wiersza
 `jpk_v7m_wysylka` — także przy odrzuceniu) mieszkała WYŁĄCZNIE w
 `eliczydlo.__main__._polecenie_jpk_wyslij` — dokładnie ten sam rodzaj
-luki, jaką  zamykało dla siedmiu miejsc `_eksportuj_po_zmianie` (sekcja
+luki, jaką zamykało dla siedmiu miejsc `_eksportuj_po_zmianie` (sekcja
 0: "GUI powtarzające te kompozycje byłoby drugą implementacją
 tej samej logiki"). Ten moduł jest teraz JEDYNYM miejscem tej
-kompozycji — CLI jest w tym samym kroku przepięte na wołanie tej funkcji
-."""
+kompozycji — CLI jest w tym samym kroku przepięte na wołanie tej funkcji.
+"""
 
 from __future__ import annotations
 
@@ -33,7 +33,8 @@ from eliczydlo.jpk import st as jpk_st
 from eliczydlo.jpk import v7m as jpk_v7m
 from eliczydlo.jpk.bramka import TrybAutoryzacji, WynikWysylkiJPK
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
-from eliczydlo.bledy import nazwa_bledu
+from eliczydlo.bledy import VatJpkError, nazwa_bledu
+from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.uslugi.wejscie import operacja
 
 
@@ -104,7 +105,7 @@ def wyslij_v7m_i_zapisz(
     *,
     kontekst: Kontekst,
     srodowisko: str,
-    tryb_autoryzacji: TrybAutoryzacji = "token_eus",
+    tryb_autoryzacji: TrybAutoryzacji = "dane_autoryzujace",
     client: httpx.Client | None = None,
 ) -> WynikWysylkiIZapisu:
     """Wysyła do e-bramki JPK_VAT XML już wygenerowany przez `jpk.v7m
@@ -126,8 +127,8 @@ def wyslij_v7m_i_zapisz(
 
     Układ jest więc trzyczęściowy:
 
-    1. KRÓTKA transakcja — odczyt ścieżki XML, odmowa środowiska
-       produkcyjnego, sprawdzenie nierozstrzygniętej próby i zapis wiersza
+    1. KRÓTKA transakcja — odczyt ścieżki XML, odmowa nieznanego
+       środowiska, sprawdzenie nierozstrzygniętej próby i zapis wiersza
        `proba_wysylki_jpk` (migracja 0015). Zatwierdzony ZANIM cokolwiek
        poleci do urzędu, więc proces zabity w locie zostawia wiersz bez
        `zakonczono_ts` — czyli jawne „wyszliśmy i nie wiemy".
@@ -150,19 +151,24 @@ def wyslij_v7m_i_zapisz(
                 )
             sciezka_xml = Path(wiersz["sciezka_xml"])
 
-            # Odmowa środowiska produkcyjnego PRZED wierszem próby: odmowa nie
+            # Odmowa nieznanego środowiska PRZED wierszem próby: odmowa nie
             # jest nierozstrzygniętą wysyłką — nic nie wyszło, więc nie wolno
-            # zostawić po niej śladu blokującego kolejne podejście.
-            jpk_bramka.sprawdz_czy_wolno_wyslac(srodowisko, sciezka_xml=sciezka_xml)
+            # zostawić po niej śladu blokującego kolejne podejście. Odczyt
+            # adresu z configu tu w środku: brak wpisu `base_url_test` albo
+            # `base_url_prod` to ta sama odmowa konfiguracji, na tym samym
+            # miejscu (stan na ekranie to deklaracja, adres w configu jest
+            # jej warunkiem).
+            base_url = cfg.jpk_bramka_base_url(srodowisko)
+            jpk_bramka.sprawdz_srodowisko(srodowisko)
 
             # Odmowa trybu autoryzacji niedostępnego dla tej formy prawnej
             # — w tym samym miejscu i z tego samego powodu, co
-            # odmowa środowiska linijkę wyżej: nic nie wyszło, więc nie
+            # odmowa środowiska wyżej: nic nie wyszło, więc nie
             # wolno zostawić po tym wiersza próby, który zablokuje kolejne
             # podejście poprawnym trybem. Ta sama funkcja stoi jeszcze raz
-            # na wejściu do `bramka.wyslij` (w `_naglowki_autoryzacji`),
-            # żeby żadna inna droga do bramki nie omijała odmowy — dokładnie
-            # jak `sprawdz_czy_wolno_wyslac`.
+            # na wejściu do `bramka.wyslij`, żeby żadna inna droga do
+            # bramki nie omijała odmowy — dokładnie jak
+            # `sprawdz_srodowisko`.
             jpk_bramka.sprawdz_tryb_autoryzacji(cfg, tryb_autoryzacji)
 
             wiszaca = nierozstrzygnieta_proba(conn, okres, srodowisko)
@@ -187,6 +193,27 @@ def wyslij_v7m_i_zapisz(
             # wyszło. `RozliczenieError` (kod `rozliczenie.wysylka_zablokowana`) propaguje się bez zmiany
             # typu, tak jak `NierozstrzygnietaWysylkaJPKError` wyżej.
             uslugi_rozliczenie.waliduj_gotowosc_wysylki(cfg, conn, okres)
+            # Ponowna walidacja XSD PLIKU Z DYSKU: generator walidował XML
+            # w chwili generowania (`jpk.v7m.generuj_v7m`), ale między
+            # generowaniem a wysyłką plik mógł zostać zmieniony albo
+            # uszkodzony. InitUpload otwiera sesję urzędu — odmowa PO nim
+            # zostawiłaby sesję bez wyniku — więc to, co idzie do urzędu,
+            # przechodzi schemę jeszcze raz, TU, przed wierszem próby.
+            # Ten sam walidator co generator (`core.xsd`), nie druga
+            # implementacja tej samej reguły.
+            xml_bytes = sciezka_xml.read_bytes()
+            walidacja = WalidatorXSD(
+                cfg.sciezka("xsd") / "JPK_V7M(3)_schemat.xsd"
+            ).waliduj(xml_bytes)
+            if not walidacja.ok:
+                raise VatJpkError(
+                    f"Plik deklaracji {sciezka_xml} nie przechodzi schemy "
+                    "JPK_V7M(3) w chwili wysyłki — od momentu generowania "
+                    "został zmieniony albo uszkodzony. Wygeneruj deklarację "
+                    "jeszcze raz; pliku JPK nie edytuje się ręcznie.\n"
+                    f"Schemat: {walidacja.bledy[0]}",
+                    kod="jpk.wysylka_plik_poza_schematem",
+                )
 
             kursor_proby = conn.execute(
                 "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji) "
@@ -195,8 +222,6 @@ def wyslij_v7m_i_zapisz(
             )
             proba_id = kursor_proby.lastrowid
 
-        xml_bytes = sciezka_xml.read_bytes()
-        base_url = cfg.jpk_bramka_base_url(srodowisko)
 
         try:
             wynik = jpk_bramka.wyslij(
@@ -209,13 +234,15 @@ def wyslij_v7m_i_zapisz(
                 sciezka_xml=sciezka_xml,
             )
         except Exception as blad_wysylki:
-            # Wyjątek z warstwy HTTP nie rozstrzyga, czy żądanie doszło do
-            # urzędu: timeout i zerwane połączenie wyglądają po stronie klienta
-            # tak samo niezależnie od tego, co zdążył zrobić serwer. Dotyczy to
-            # także `BramkaJPKError` — ta sama klasa opisuje i odpowiedź 400
-            # („nie przyjęto"), i przekroczenie limitu czasu pollingu, gdy numer
-            # referencyjny został już nadany. Próba zostaje więc OTWARTA;
-            # zapisujemy wyłącznie treść błędu, do diagnozy.
+            # Wyjątek z warstwy transportu (zerwane połączenie, timeout) nie
+            # rozstrzyga, czy żądanie doszło do urzędu — po stronie klienta
+            # wygląda tak samo niezależnie od tego, co zdążył zrobić serwer.
+            # To samo dotyczy `TimeoutError` z wyczerpanego pollingu statusu:
+            # numer referencyjny istnieje, wyniku brak. Próba zostaje
+            # OTWARTA; zapisujemy wyłącznie treść błędu, do diagnozy.
+            # `BramkaJPKError` jest wprost przeciwny — bramka ODPOWIEDZIAŁA
+            # odmowną decyzją, więc oprócz treści błędu rejestr złożeń
+            # dostaje wiersz 'odrzucone' (audyt okresu).
             with transakcja(conn):
                 conn.execute(
                     "UPDATE proba_wysylki_jpk SET szczegoly = ? WHERE id = ?",

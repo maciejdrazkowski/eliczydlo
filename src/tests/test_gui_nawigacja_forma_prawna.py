@@ -553,16 +553,16 @@ def test_zdanie_o_zakresie_pol_zalezy_od_formy_prawnej(
 
 
 @pytest.mark.parametrize(
-    "forma, tryby",
-    [("jdg", ["token_eus", "dane_autoryzujace"]), ("sp_zoo", ["token_eus"])],
+    "forma",
+    ["jdg", "sp_zoo"],
 )
-def test_dialog_jpk_nie_oferuje_spolce_trybu_ktorego_bramka_odmowi(
-    qtbot, forma, tryby
-):
-    """`jpk.bramka.sprawdz_tryb_autoryzacji`
-    ODMAWIA trybu `dane_autoryzujace` podmiotowi innemu niż JDG, ale okno
-    potwierdzenia oferowało go wszystkim — czyli odmowa przychodziła
-    dopiero PO potwierdzeniu operacji nieodwracalnej.
+def test_dialog_jpk_pokazuje_jedyny_tryb_i_zastrzezenie_formy(qtbot, forma):
+    """`jpk.bramka.sprawdz_tryb_autoryzacji` odmawia trybu
+    `dane_autoryzujace` podmiotowi innemu niż JDG, ale okno potwierdzenia
+    pokazuje go OBU formom: potwierdzenie ma mówić prawdę o tym, co
+    zostanie wysłane. Dla spółki odmowa przychodzi z usługi PRZED wierszem
+    próby (nic nie wychodzi), a zdanie pod listą tłumaczy, czym spółka
+    autoryzuje się zamiast danych z PIT-u.
 
     Mierzone na `itemData`, a nie na napisie: napis wolno przeredagować,
     kod trybu jest kontraktem z `jpk.bramka`."""
@@ -579,16 +579,15 @@ def test_dialog_jpk_nie_oferuje_spolce_trybu_ktorego_bramka_odmowi(
     obecne = [
         dialog._combo_tryb.itemData(i) for i in range(dialog._combo_tryb.count())
     ]
-    assert obecne == tryby
-    # Zastrzeżenie formy stoi na etykiecie trybu, gdy tryb jest w ogóle
-    # oferowany — inaczej właściciel JDG nie wie, czemu ten wariant
-    # nazywa się zapasowym.
-    if forma == "jdg":
-        etykieta = dialog._combo_tryb.itemText(1)
-        assert "tylko osoba fizyczna" in etykieta
-    else:
-        zdanie = dialog.findChild(
-            QLabel, "jpk_potwierdzenie_bez_danych_autoryzujacych"
-        )
+    assert obecne == ["dane_autoryzujace"]
+    # Zastrzeżenie formy stoi na etykiecie trybu (jedyny tryb na liście).
+    assert "tylko osoba fizyczna" in dialog._combo_tryb.itemText(0)
+    # Spółka dostaje dodatkowo zdanie o podpisie zewnętrznym.
+    zdanie = dialog.findChild(
+        QLabel, "jpk_potwierdzenie_bez_danych_autoryzujacych"
+    )
+    if forma == "sp_zoo":
         assert zdanie is not None
         assert "spółka PIT-u nie składa" in zdanie.text()
+    else:
+        assert zdanie is None

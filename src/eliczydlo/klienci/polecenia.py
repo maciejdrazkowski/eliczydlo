@@ -1530,7 +1530,7 @@ def wyslij_jpk_v7m(
     *,
     kontekst: Kontekst,
     srodowisko: str,
-    tryb_autoryzacji: TrybAutoryzacji = "token_eus",
+    tryb_autoryzacji: TrybAutoryzacji = "dane_autoryzujace",
     client: httpx.Client | None = None,
 ) -> WynikWysylkiIZapisu:
     return uslugi_jpk.wyslij_v7m_i_zapisz(

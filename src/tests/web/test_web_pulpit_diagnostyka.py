@@ -209,7 +209,7 @@ def test_diagnostyka_rowna_sie_adapterowi(klient, csrf_sesji, ustawienia, baza_k
     assert "nie był jeszcze uruchomiony" not in tekst
     assert _zwin(f"Automat pobierania KSeF: {stan.automat.komunikat}") in tekst
     assert f"Zdarzenia (24h): {stan.zdarzenia_24h}." in tekst or "brak zdarzeń" in tekst
-    assert "Certyfikat KSeF" in tekst and "Token e-US" in tekst
+    assert "Certyfikat KSeF" in tekst
     for incydent in stan.nieudane_operacje or ("Brak zdarzeń w dzienniku.",):
         assert _zwin(incydent) in tekst
 

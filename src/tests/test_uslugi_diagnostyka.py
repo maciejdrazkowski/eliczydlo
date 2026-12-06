@@ -103,8 +103,6 @@ def test_stan_sekretow_brak_wszystkiego(cfg: Konfiguracja):
     assert stan.certyfikat_wygasa_tekst == ""
     assert stan.certyfikat_dni_do_wygasniecia is None
     assert stan.haslo_p12_zaszyfrowane is None
-    assert stan.token_eus_obecny is False
-    assert stan.token_eus_wygenerowano_tekst == ""
 
 
 def test_stan_sekretow_nie_niesie_pol_z_wartoscia_sekretu(cfg: Konfiguracja):
@@ -149,16 +147,6 @@ def test_stan_sekretow_haslo_jawne_daje_false(cfg: Konfiguracja):
     )
     stan = diagnostyka.stan_sekretow(cfg, "test")
     assert stan.haslo_p12_zaszyfrowane is False
-
-
-def test_stan_sekretow_token_eus_obecny(cfg: Konfiguracja):
-    (cfg.sekrety_katalog / "secrets.toml").write_text(
-        '[jpk]\ntoken_eus = "TOKEN-TAJNY"\ntoken_eus_wygenerowano = "2026-08-01"\n',
-        encoding="utf-8",
-    )
-    stan = diagnostyka.stan_sekretow(cfg, "test")
-    assert stan.token_eus_obecny is True
-    assert stan.token_eus_wygenerowano_tekst == "2026-08-01"
 
 
 # --- zdarzenia_od / nieudane_operacje / wersje_regul_zamknietych -----------

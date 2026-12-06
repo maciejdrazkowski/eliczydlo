@@ -97,20 +97,11 @@ kwota_przychodu_2024 = "50000.00"
 kod_urzedu_skarbowego = "{_KOD_URZEDU_TESTOWY}"
 
 [jpk.bramka]
-base_url_test = "https://mock-bramka.test/api"
+base_url_test = "https://mock-bramka.test"
 """,
         encoding="utf-8",
     )
     return plik
-
-
-def _zapisz_secrets_toml(tmp_path: Path) -> None:
-    katalog = tmp_path / "sekrety"
-    katalog.mkdir(parents=True, exist_ok=True)
-    (katalog / "secrets.toml").write_text(
-        '[jpk]\ntoken_eus = "TOKEN-ABC"\ntoken_eus_wygenerowano = "2026-08-01"\n',
-        encoding="utf-8",
-    )
 
 
 def _cfg(tmp_path, **kwargs):
@@ -135,12 +126,34 @@ def watek_gotowy(qtbot, tmp_path, pomost_zadan):
 
 
 def _mock_handler_sukces(request: httpx.Request) -> httpx.Response:
-    if request.url.path == "/api/deklaracje" and request.method == "POST":
-        return httpx.Response(200, json={"referenceNumber": _REF})
-    if request.url.path == f"/api/deklaracje/{_REF}/status":
-        return httpx.Response(200, json={"status": {"code": 200, "description": "OK"}})
-    if request.url.path == f"/api/deklaracje/{_REF}/upo":
-        return httpx.Response(200, content=_UPO_BYTES, headers={"X-UPO-Reference": "UPO-REF-1"})
+    """Kontrakt usługi e-Dokumenty MF (`jpk.bramka`): InitUploadSigned ->
+    Put Blob -> FinishUpload -> Status z UPO w polu `Upo`."""
+    sciezka = request.url.path
+    if sciezka == "/api/Storage/InitUploadSigned":
+        return httpx.Response(
+            200,
+            json={
+                "ReferenceNumber": _REF,
+                "RequestToUploadFileList": [
+                    {
+                        "BlobName": f"blob-{_REF}",
+                        "FileName": "czesc1.zip",
+                        "Url": f"https://magazyn.test/{_REF}/czesc1.zip",
+                        "Method": "PUT",
+                        "HeaderList": [{"Key": "x-ms-blob-type", "Value": "BlockBlob"}],
+                    }
+                ],
+            },
+        )
+    if sciezka.endswith(".zip"):
+        return httpx.Response(201)
+    if sciezka == "/api/Storage/FinishUpload":
+        return httpx.Response(200, json={})
+    if sciezka.startswith("/api/Storage/Status/"):
+        return httpx.Response(
+            200,
+            json={"Code": 200, "Description": "Przyjęto", "Details": "", "Upo": _UPO_BYTES.decode()},
+        )
     raise AssertionError(f"nieoczekiwane wywołanie: {request.method} {request.url}")
 
 
@@ -306,16 +319,9 @@ def test_generowanie_jpk_v7m_i_wysylka_z_potwierdzeniem(
         zrodlo_id=f_sprzedaz,
     )
 
-    # `watek_gotowy` (jak `_cfg`) tworzy config.toml pod TYM SAMYM
-    # `tmp_path`, w którym `[sekrety] katalog` wskazuje `tmp_path/sekrety`
-    # (patrz `_zapisz_config`) — `cfg.sekrety_katalog` zwraca już GOTOWĄ,
-    # pełną ścieżkę do tego katalogu, więc `_zapisz_secrets_toml` (który
-    # sam dokleja `/sekrety`) dostaje `tmp_path`, NIE `cfg.sekrety_katalog`
-    # — inaczej plik ląduje w złym katalogu (`.../sekrety/sekrety/`),
-    # wysyłka rzuca `KonfiguracjaError` (brak tokenu) i test wisi na
-    # niezamokowanym `pokaz_blad_domenowy` (`QMessageBox.exec` modalny
-    # pod offscreen nigdy się nie domyka).
-    _zapisz_secrets_toml(tmp_path)
+    # Wysyłka idzie danymi autoryzującymi z configu (`[podatnik]`,
+    # `[jpk] kwota_przychodu_2024`) — bramka e-Dokumenty nie czyta
+    # sekretów, więc `secrets.toml` nie jest tu potrzebny.
     monkeypatch.setattr(
         "eliczydlo.gui.screens.vat_jpk.QMessageBox.information", lambda *a, **k: None
     )
@@ -370,7 +376,7 @@ def _mock_handler_polaczenie_zerwane(request: httpx.Request) -> httpx.Response:
     zanim jakakolwiek odpowiedź wróciła. `httpx.MockTransport` przepuszcza
     wyjątek podniesiony w handlerze tak samo, jak prawdziwy transport
     podniósłby go przy realnym zerwaniu TCP."""
-    if request.url.path == "/api/deklaracje" and request.method == "POST":
+    if request.url.path == "/api/Storage/InitUploadSigned":
         raise httpx.ConnectError("Connection refused", request=request)
     raise AssertionError(f"nieoczekiwane wywołanie: {request.method} {request.url}")
 
@@ -417,7 +423,6 @@ def test_wysylka_bez_odpowiedzi_bramki_pokazuje_stan_nierozstrzygniety_i_blokuje
         zrodlo_id=f_sprzedaz,
     )
 
-    _zapisz_secrets_toml(tmp_path)
     monkeypatch.setattr(
         "eliczydlo.gui.screens.vat_jpk.QMessageBox.information", lambda *a, **k: None
     )

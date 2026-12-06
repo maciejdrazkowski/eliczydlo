@@ -182,7 +182,7 @@ def _zadania(conn):
 def test_wysylka_nie_dotyczy_firmy_niebedacej_czynnym_podatnikiem(klient, konto, zegar, ustawienia, baza_ksiegowa):
     csrf = zaloguj(klient, zegar)
     odp = klient.post(
-        "/vat-jpk/wyslij", data=_dane(csrf, okres=OKRES, potwierdzenie=f"WYSLIJ JPK {OKRES}", tryb="token_eus")
+        "/vat-jpk/wyslij", data=_dane(csrf, okres=OKRES, potwierdzenie=f"WYSLIJ JPK {OKRES}", tryb="dane_autoryzujace")
     )
     assert odp.status_code == 409
     assert "nie dotyczy tej firmy" in odp.text
@@ -217,7 +217,7 @@ def test_wysylka_czynnego_to_wiersz_w_kolejce_ze_srodowiskiem_z_sesji(klient, ko
 )
 def test_wysylka_zle_dane_to_400_bez_zadania(klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna, zle):
     csrf = zaloguj(klient, zegar)
-    dane = _dane(csrf, okres=OKRES, potwierdzenie=f"WYSLIJ JPK {OKRES}", tryb="token_eus")
+    dane = _dane(csrf, okres=OKRES, potwierdzenie=f"WYSLIJ JPK {OKRES}", tryb="dane_autoryzujace")
     assert klient.post("/vat-jpk/wyslij", data={**dane, **zle}).status_code == 400
     assert _zadania(baza_ksiegowa) == []
 

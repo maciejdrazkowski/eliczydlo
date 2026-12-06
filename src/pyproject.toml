@@ -244,6 +244,11 @@ eliczydlo = [
     "ksiegi/sprawozdanie_zal5.csv",
     "faktury/czcionki/*.ttf",
     "faktury/czcionki/LICENSE-IBMPlexSans.txt",
+    # Certyfikaty kluczy publicznych MF do szyfrowania klucza AES wysyłki
+    # JPK (`jpk/szyfrowanie.certyfikat_mf`): bez wpisu instalacja z koła
+    # nie ma pliku `mf-{test,prod}.pem` i każda wysyłka kończy się
+    # `VatJpkError` o braku certyfikatu, a nie wysyłką.
+    "jpk/certyfikaty/*.pem",
     # Strona: szablony Jinja i pliki statyczne czyta
     # `web/strony.py` z katalogu ZAINSTALOWANEGO pakietu — bez tych wpisów
     # serwer (instalacja z koła, nie edytowalna) startowałby bez szablonów

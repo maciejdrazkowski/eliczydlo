@@ -31,6 +31,7 @@ from eliczydlo.bledy import (
     RozliczenieError,
     SekretyError,
     UstawieniaError,
+    VatJpkError,
 )
 from eliczydlo import __version__
 from eliczydlo.zlozenia.model import (
@@ -2545,12 +2546,6 @@ def _polecenie_jpk_wyslij(args: argparse.Namespace) -> int:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
-    except jpk_bramka.WysylkaProdukcyjnaNiedostepnaError as e:
-        # Osobno od `BŁĄD (e-bramka)`: to nie jest usterka wysyłki, tylko
-        # świadoma odmowa. Etykieta ma tego nie zacierać.
-        print(f"WYSYŁKA NIEDOSTĘPNA: {e}")
-        conn.close()
-        return 1
     except uslugi_jpk.NierozstrzygnietaWysylkaJPKError as e:
         print(f"BŁĄD: {e}")
         conn.close()
@@ -2561,6 +2556,13 @@ def _polecenie_jpk_wyslij(args: argparse.Namespace) -> int:
         return 1
     except jpk_bramka.BramkaJPKError as e:
         print(f"BŁĄD (e-bramka): {e}")
+        conn.close()
+        return 1
+    except VatJpkError as e:
+        # Plik deklaracji nie przechodzi schemy w chwili wysyłki (zmieniony
+        # po generowaniu). To odmowa przed krokiem nieodwracalnym: żaden
+        # wiersz próby ani rejestru złożeń nie powstał.
+        print(f"BŁĄD (JPK): {e}")
         conn.close()
         return 1
 
@@ -8603,12 +8605,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
     jpk_wyslij_parser.add_argument(
         "--tryb-autoryzacji",
         dest="tryb_autoryzacji",
-        choices=["token_eus", "dane_autoryzujace"],
-        default="token_eus",
+        choices=["dane_autoryzujace"],
+        default="dane_autoryzujace",
         help=(
-            "token_eus (domyślnie, działa dla każdej formy prawnej) albo "
-            "dane_autoryzujace (wariant zapasowy WYŁĄCZNIE dla osoby fizycznej "
-            "— NIP + kwota przychodu z PIT; spółka dostaje odmowę)"
+            "dane autoryzujące osoby fizycznej (NIP + imię, nazwisko, data "
+            "urodzenia + kwota przychodu z zeznania za rok N-2) — jedyny "
+            "tryb bramki e-Dokumenty; spółka dostaje odmowę, bo autoryzuje "
+            "się podpisem kwalifikowanym poza programem"
         ),
     )
 

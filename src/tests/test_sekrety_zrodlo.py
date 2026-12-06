@@ -2,7 +2,7 @@
 
 Testy mierzą od strony
 odbiorcy: to, co dostaje `ksef.auth`/`jpk.bramka` (`wczytaj_certyfikat_ksef`,
-`wczytaj_token_eus`) i ekran Diagnostyki (`stan_sekretow`), a nie same
+`) i ekran Diagnostyki (`stan_sekretow`), a nie same
 ścieżki.
 """
 
@@ -78,8 +78,6 @@ def test_brak_klucza_zrodlo_to_odmowa_a_nie_domyslne_dpapi(tmp_path: Path) -> No
     cfg = _cfg(tmp_path, {"katalog": str(tmp_path / "sekrety")})
     with pytest.raises(KonfiguracjaError, match=r"\[sekrety\] zrodlo"):
         sekrety.wczytaj_certyfikat_ksef(cfg, "prod")
-    with pytest.raises(KonfiguracjaError, match=r"\[sekrety\] zrodlo"):
-        sekrety.wczytaj_token_eus(cfg)
 
 
 def test_nieznane_zrodlo_to_odmowa(tmp_path: Path) -> None:
@@ -138,21 +136,6 @@ def test_systemd_haslo_z_nowa_linia_to_odmowa_a_nie_obciecie(
     with pytest.raises(SekretyError, match="nowej linii") as blad:
         sekrety.wczytaj_certyfikat_ksef(cfg, "prod")
     assert HASLO.decode() not in str(blad.value)
-
-
-def test_systemd_token_eus_z_poswiadczenia_secrets_toml(
-    tmp_path: Path, poswiadczenia: Path
-) -> None:
-    (poswiadczenia / f"{NIP_TESTOWY}.secrets.toml").write_text(
-        '[jpk]\ntoken_eus = "T0K3N"\ntoken_eus_wygenerowano = "2026-09-01"\n',
-        encoding="utf-8",
-    )
-    cfg = _cfg(tmp_path, {"zrodlo": sekrety.ZRODLO_SYSTEMD})
-
-    token = sekrety.wczytaj_token_eus(cfg)
-
-    assert token is not None
-    assert token.token == "T0K3N"
 
 
 def test_systemd_zaszyfruj_haslo_odmawia_i_podaje_systemd_creds(

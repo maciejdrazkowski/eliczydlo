@@ -1,67 +1,106 @@
-"""Klient e-bramki JPK_VAT.
+"""Klient usługi e-Dokumenty MF (JPK): InitUpload, upload, FinishUpload,
+Status, UPO.
 
-Wysyłka JPK_V7M tokenem z e-Urzędu Skarbowego (wariant podstawowy) albo
-danymi autoryzującymi (wariant zapasowy: NIP + kwota przychodu z zeznania
-za 2024 r.). Budowany i testowany WYŁĄCZNIE na atrapie transportu
-(`httpx.MockTransport`, `tests/test_jpk_bramka.py`).
+Przepływ wysyłki JPK_V7M na bramkę (specyfikacja usługi e-Dokumenty;
+endpointy potwierdzone swaggerem środowiska testowego MF 5.8.0 i biegami
+integratorów):
 
-Wysyłka na środowisko inne niż testowe jest ODMAWIANA
-(`sprawdz_czy_wolno_wyslac` -> `WysylkaProdukcyjnaNiedostepnaError`), bo
-kontrakt REST bramki nie jest potwierdzony dokumentacją MF. Odmowa stoi
-PRZED kodem wysyłki, nie zamiast niego — kod zostaje gotowy do włączenia.
+1. ``POST {base_url}/api/Storage/InitUploadSigned`` z dokumentem
+   InitUpload (``jpk.metadane``) w treści ``application/xml``. Przy drodze
+   z danymi autoryzującymi (osoba fizyczna) metadane są niepodpisane, ale
+   niosą element ``AuthData``; przy drodze z podpisem kwalifikowanym ten
+   sam dokument jest wcześniej podpisywany XAdES-BES (poza programem).
+2. ``PUT`` zaszyfrowanej części na adres z odpowiedzi
+   (``RequestToUploadFileList``) z nagłówkami zwróconymi przez bramkę
+   (``x-ms-blob-type``, ``Content-MD5``). Piszemy raz, bez ponawiania:
+   wysyłka do urzędu nie jest idempotentna.
+3. ``POST {base_url}/api/Storage/FinishUpload`` — JSON z numerem
+   referencyjnym sesji; bez tego bramka traktuje sesję jako porzuconą.
+4. ``GET {base_url}/api/Storage/Status/{numer}`` w pętli do wyniku
+   ostatecznego: kody 100-199 to przetwarzanie w toku, 200 oznacza
+   przyjęcie i UPO w polu ``Upo``, 300 to nieznany numer, 4xx to odmowa.
+   Status potrafi przyjść z HTTP 400 (kody w JSON), więc JSON jest
+   czytany niezależnie od kodu HTTP; odpowiedzi 5xx trafiają w ten sam
+   budżet prób co przetwarzanie w toku.
 
-Blokada, którą ten moduł jawnie egzekwuje:
-ani token e-US, ani kwota przychodu za 2024 nie są znane na dziś. Obie
-wartości podnoszą `KonfiguracjaError` z instrukcją, skąd je wziąć —
-NIGDY cichego zera ani domyślnej wartości (błędna kwota autoryzująca =
-deklaracja odrzucona i traktowana jak niezłożona).
+Autoryzacja: wyłącznie dane autoryzujące osoby fizycznej (NIP + imię +
+nazwisko + data urodzenia + kwota przychodu z zeznania za rok N-2,
+zaszyfrowane w ``AuthData``). Token e-Urzędu Skarbowego, który stary
+zgadnięty kontrakt obsługiwał, nie istnieje w tej usłudze: bramka
+e-Dokumenty przyjmuje dokument autoryzujący albo podpis, nie token.
+Spółka z o.o. (brak danych osobowych do autoryzacji) dostaje odmowę w
+``sprawdz_tryb_autoryzacji`` z drogą wyjścia na podpis zewnętrzny.
 
-Druga blokada, dołożona przy wariant zapasowy `dane_autoryzujace`
-jest ODMAWIANY podmiotowi niebędącemu osobą fizyczną
-(`sprawdz_tryb_autoryzacji`). Tryb domyślny — token e-US — przechodzi dla
-obu form prawnych, bo token należy do podmiotu, nie do człowieka."""
+Testy: przepływ biegnie na atrapie transportu (``httpx.MockTransport``);
+bieg na środowisku testowym MF jest osobnym testem ``siec_test``.
+"""
 
 from __future__ import annotations
 
+import base64
 import time
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Literal
 
 import httpx
 
 from eliczydlo.bledy import KonfiguracjaError
-from eliczydlo.core import sekrety
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.jpk import metadane, szyfrowanie
 
-TrybAutoryzacji = Literal["token_eus", "dane_autoryzujace"]
+#: Jedyne tryby autoryzacji wysyłki. Na dziś jeden: dane autoryzujące.
+#: Podpis zewnętrzny (XAdES-BES nad InitUpload) jest planowaną drugą
+#: drogą i nie ma tu jeszcze swojej wartości.
+TrybAutoryzacji = Literal["dane_autoryzujace"]
 
-_HTTP_TIMEOUT_S = 30.0
-_POLL_PROBY = 20
-_POLL_ODSTEP_S = 3.0
+#: Środowiska bramki znane programowi (``config.toml [jpk.bramka]``
+#: base_url_test / base_url_prod). Inna wartość to odmowa konfiguracji
+#: zanim cokolwiek opuści proces — nigdy żaden host ułożony z reszty.
+SRODOWISKA = ("test", "prod")
 
-#: Jedyne środowisko, na które ten moduł wolno dziś wypuścić. Wszystko inne
-#: (w tym 'prod') przechodzi przez `sprawdz_czy_wolno_wyslac` i jest
-#: odmawiane — patrz uzasadnienie tam.
-SRODOWISKO_DOZWOLONE = "test"
+_HTTP_TIMEOUT_S = 60.0
+
+#: Budżet oczekiwania na wynik: 40 prób co 3 s = 2 min. JPK_V7M za
+#: pojedynczy miesiąc wraca z UPO zwykle w kilkadziesiąt sekund;
+#: wyczerpanie budżetu NIE jest odmową urzędu — próba zostaje
+#: nierozstrzygnięta (``TimeoutError``).
+_PROBY_POLLINGU = 40
+_ODSTEP_POLLINGU_S = 3.0
+
+#: Kody statusu w toku przetwarzania (100 przyjęto, 101 czeka, 120
+#: weryfikacja).
+_PRZETWARZANE_OD = 100
+_PRZETWARZANE_DO = 199
+
+#: Kody ostateczne odpowiedzi Status.
+_KOD_PRZYJETO = 200
+_KOD_NIEZNANY_NUMER = 300
 
 
 class BramkaJPKError(RuntimeError):
-    """Wysyłka JPK do e-bramki nieudana — API odrzuciło żądanie albo
-    przetwarzanie zakończyło się błędem po stronie bramki."""
+    """Bramka e-Dokumenty MF odpowiedziała odmownie i ta odmowa jest
+    ostateczna: odrzucone metadane wysyłki (sesja nie powstała), odrzucona
+    część na Azure Blob albo negatywny wynik przetworzenia dokumentu
+    (Status 300/4xx). W dwóch pierwszych przypadkach deklaracja na pewno
+    nie dotarła (nie ma sesji albo magazyn nie przyjął części); w trzecim
+    urząd zakończył przetwarzanie negatywnie i podał powód.
+
+    Inna sytuacja to przerwane połączenie albo wyczerpany budżet
+    pollingu — tam wynik jest NIEZNANY: wyjątkiem jest błąd transportu
+    albo ``TimeoutError``, nie ta klasa."""
 
 
-class WysylkaProdukcyjnaNiedostepnaError(RuntimeError):
-    """Program odmawia wysyłki deklaracji na środowisko inne niż testowe,
-    bo nie ma potwierdzonej specyfikacji bramki e-US.
+@dataclass(frozen=True)
+class InstrukcjaUploadu:
+    """Jedna część do wysłania na magazyn Azure (Put Blob)."""
 
-    To NIE jest awaria: kod klienta istnieje i przechodzi testy na atrapie
-    transportu, ale kontrakt REST (ścieżki, pola JSON, nagłówki) został
-    zaprojektowany przez analogię do KSeF, a nie odczytany z dokumentacji
-    MF. Wysyłka „udana" wobec zgadniętego kontraktu wygląda po stronie
-    programu tak samo jak wysyłka realna — i to jest właśnie ta wersja
-    błędu, która kosztuje najwięcej: właściciel uwierzyłby, że deklaracja
-    poszła."""
+    nazwa_bloba: str
+    nazwa_pliku: str
+    url: str
+    metoda: str
+    nagłówki: dict[str, str]
 
 
 @dataclass(frozen=True)
@@ -78,104 +117,49 @@ class WynikWysylkiJPK:
 
 
 def sprawdz_tryb_autoryzacji(cfg: Konfiguracja, tryb: TrybAutoryzacji) -> None:
-    """Bramka na TRYB autoryzacji: `dane_autoryzujace` istnieją wyłącznie
-    dla podatnika będącego osobą fizyczną.
+    """Dane autoryzujące istnieją wyłącznie dla podatnika będącego osobą
+    fizyczną.
 
-    Kwota przychodu z zeznania jest daną z PIT-u konkretnego człowieka —
-    spółka nie ma czym jej wypełnić, bo nie składa PIT-u. Autoryzuje się
-    tokenem e-US (tryb domyślny tego modułu, `wyslij`) albo podpisem
-    kwalifikowanym / pieczęcią elektroniczną poza programem.
+    Kwota przychodu z zeznania, imię, nazwisko i data urodzenia są
+    danymi z PIT-u konkretnego człowieka — spółka nie ma czym ich
+    wypełnić, bo PIT-u nie składa. Autoryzacja spółki to podpis
+    kwalifikowany albo pieczęć elektroniczna nad dokumentem InitUpload
+    (usługa przyjmuje ``InitUploadSigned`` z parametrem
+    ``enableValidateQualifiedSignature``) — tej drogi program jeszcze nie
+    ma, więc odmawia zanim cokolwiek opuści proces, a nie po
+    potwierdzeniu wysyłki.
 
-    Dlaczego to jest ODDZIELNA odmowa, a nie „i tak by się nie udało":
-    bez niej spółka dostaje komunikat z `Konfiguracja.kwota_przychodu_2024`
-    — „pole nie jest ustawione, sprawdź przychód w e-Urzędzie Skarbowym" —
-    czyli polecenie uzupełnienia pola, którego w jej `config.toml` nie ma i
-    nie będzie (`uslugi.inicjacja`, gałąź `sp_zoo` szablonu). Komunikat,
-    który każe zrobić rzecz niewykonalną, jest gorszy niż brak komunikatu:
-    właściciel wpisałby TAM JAKĄŚ KWOTĘ, a błędna kwota autoryzująca
-    oznacza deklarację odrzuconą i traktowaną jak niezłożoną
-.
-
-    Tryb `token_eus` NIE jest tu sprawdzany i to jest świadome: token
-    e-Urzędu Skarbowego należy do podmiotu, nie do osoby fizycznej, więc
-    przechodzi dla obu form prawnych bez pytania o `forma_prawna`.
-    Dokładnie dlatego ta funkcja nie odczytuje formy prawnej dla ścieżki
-    tokenowej — konfiguracja sprzed decyzji ma dalej działać na trybie
-    domyślnym."""
-    if tryb == "token_eus":
-        return
+    Forma prawna jest czytana BEZ wartości domyślnej razem z resztą
+    konfiguracji: podmiot bez ustalonej formy nie ma rozpoznawalnej
+    drogi autoryzacji i dostaje odmowę konfiguracji, nie przypisanie."""
     if cfg.forma_prawna == "jdg":
         return
     raise KonfiguracjaError(
         f"Tryb autoryzacji 'dane_autoryzujace' nie istnieje dla podmiotu o "
         f"forma_prawna = {cfg.forma_prawna!r}. Dane autoryzujące to NIP plus "
-        "kwota przychodu z zeznania PIT — dana osoby fizycznej, której "
-        "spółka nie ma i nie może mieć.\n"
-        "CO ZROBIĆ: wyślij deklarację tokenem e-Urzędu Skarbowego "
-        "(tryb_autoryzacji='token_eus', tryb domyślny — token wygenerujesz w "
-        "e-US: Płatności i deklaracje -> e-bramka JPK_VAT) albo podpisz plik "
-        "podpisem kwalifikowanym / pieczęcią elektroniczną spółki poza "
-        "programem.", kod="konfiguracja.jpk_tryb_autoryzacji_nieobslugiwany"
+        "imię, nazwisko, data urodzenia i kwota przychodu z zeznania PIT — "
+        "dane osoby fizycznej, której spółka nie ma i nie może mieć.\n"
+        "CO ZROBIĆ: złóż deklarację plikiem podpisanym podpisem "
+        "kwalifikowanym albo pieczęcią elektroniczną spółki (e-Urząd "
+        "Skarbowy, Płatności i deklaracje -> e-bramka JPK_VAT; aplikacja "
+        "Klient JPK 2.0). Wysyłka z programu za pomocą podpisu "
+        "zewnętrznego jest planowaną drugą drogą tej samej bramki.",
+        kod="konfiguracja.jpk_tryb_autoryzacji_nieobslugiwany",
     )
 
 
-def _naglowki_autoryzacji(cfg: Konfiguracja, tryb: TrybAutoryzacji) -> dict[str, str]:
-    sprawdz_tryb_autoryzacji(cfg, tryb)
-    if tryb == "token_eus":
-        token = sekrety.wczytaj_token_eus(cfg)
-        if token is None:
-            raise KonfiguracjaError(
-                "Brak tokenu e-US do e-bramki JPK_VAT — oczekiwano "
-                f"{sekrety.sciezka_sekretu(cfg, 'secrets.toml')} [jpk] token_eus + "
-                "token_eus_wygenerowano. Wygeneruj token w e-Urzędzie "
-                "Skarbowym (Płatności i deklaracje -> e-bramka JPK_VAT) i "
-                "zapisz oba pola w secrets.toml, albo wywołaj z "
-                "tryb_autoryzacji='dane_autoryzujace'.", kod="konfiguracja.jpk_brak_tokenu_eus"
-            )
-        return {"Authorization": f"Bearer {token.token}"}
-
-    # 'dane_autoryzujace': NIP + kwota przychodu za 2024 r.
-    # Konfiguracja.kwota_przychodu_2024 SAMA podnosi KonfiguracjaError,
-    # dopóki pole jest puste (core/config.py) — nigdy ciche 0.
-    kwota = cfg.kwota_przychodu_2024
-    return {"X-Auth-NIP": cfg.firma_nip, "X-Auth-KwotaPrzychodu2024": kwota}
-
-
-def sprawdz_czy_wolno_wyslac(srodowisko: str, *, sciezka_xml: Path | None = None) -> None:
-    """Bramka przed wysyłką: przepuszcza wyłącznie środowisko testowe.
-
-    Wołana w dwóch miejscach świadomie — w `uslugi.jpk.wyslij_v7m_i_zapisz`
-    (zanim powstanie wiersz próby, bo odmowa NIE jest nierozstrzygniętą
-    wysyłką: nic nie wyszło) i tutaj, na wejściu do `wyslij`, żeby żadna
-    inna droga do bramki nie omijała odmowy."""
-    if srodowisko == SRODOWISKO_DOZWOLONE:
-        return
-
-    gdzie_plik = (
-        f"Plik XML deklaracji jest wygenerowany i zwalidowany wobec schematu "
-        f"JPK_V7M(3) — leży tutaj:\n    {sciezka_xml}\n"
-        if sciezka_xml is not None
-        else "Plik XML deklaracji jest wygenerowany i zwalidowany wobec schematu "
-        "JPK_V7M(3) — ścieżkę pokazuje polecenie generujące (`jpk v7m --okres ...`) "
-        "oraz kolumna `sciezka_xml` w tabeli `jpk_v7m_deklaracja`.\n"
-    )
-    raise WysylkaProdukcyjnaNiedostepnaError(
-        f"Program NIE wyśle deklaracji na środowisko '{srodowisko}'. Nie ma "
-        "potwierdzonej specyfikacji bramki e-US: kontrakt REST użyty w "
-        "`eliczydlo/jpk/bramka.py` jest zaprojektowany przez analogię do KSeF, "
-        "a nie odczytany z dokumentacji Ministerstwa Finansów (otwarty punkt "
-        ").\n"
-        "To nie jest awaria programu — to odmowa udawania, że wysyłka doszła.\n"
-        f"{gdzie_plik}"
-        "CO ZROBIĆ: złóż deklarację ręcznie, plikiem który już masz — e-Urząd "
-        "Skarbowy (Płatności i deklaracje -> e-bramka JPK_VAT) albo aplikacja "
-        "Klient JPK 2.0 Ministerstwa Finansów. Tam plik zostaje podpisany "
-        "(profil zaufany / podpis kwalifikowany / dane autoryzujące) i to tam "
-        "powstaje UPO.\n"
-        "Wysyłka z programu zostanie włączona dopiero po potwierdzeniu "
-        f"specyfikacji bramki; środowisko '{SRODOWISKO_DOZWOLONE}' działa dalej "
-        "i służy do sprawdzania ścieżki."
-    )
+def sprawdz_srodowisko(srodowisko: str) -> None:
+    """Odmowa środowiska spoza ``SRODOWISKA`` — przed jakimkolwiek
+    żądaniem sieciowym. Wołana w ``uslugi.jpk`` przed wierszem próby
+    (odmowa nie zostawia śladu wysyłki) i tutaj, na wejściu do ``wyslij``,
+    żeby żadna inna droga do bramki nie omijała odmowy."""
+    if srodowisko not in SRODOWISKA:
+        raise KonfiguracjaError(
+            f"Środowisko bramki {srodowisko!r} nie istnieje — dozwolone: "
+            f"{', '.join(SRODOWISKA)}. Adresy są w config.toml "
+            "[jpk.bramka] (base_url_test, base_url_prod).",
+            kod="konfiguracja.jpk_srodowisko_nieznane",
+        )
 
 
 def wyslij(
@@ -184,73 +168,269 @@ def wyslij(
     *,
     cfg: Konfiguracja,
     srodowisko: str,
-    tryb_autoryzacji: TrybAutoryzacji = "token_eus",
+    tryb_autoryzacji: TrybAutoryzacji = "dane_autoryzujace",
     client: httpx.Client | None = None,
     sciezka_xml: Path | None = None,
+    rok_skladania: int | None = None,
+    proby_pollingu: int = _PROBY_POLLINGU,
+    odstep_pollingu_s: float = _ODSTEP_POLLINGU_S,
 ) -> WynikWysylkiJPK:
-    """Wysyła JPK_V7M do e-bramki: uwierzytelnienie -> wysyłka -> polling
-    statusu -> pobranie UPO.
+    """Wysyła wygenerowany plik JPK na bramkę e-Dokumenty MF.
 
-    `srodowisko` jest parametrem obowiązkowym, mimo że sam adres bramki
-    siedzi już w `base_url` — bez niego ten moduł nie miałby czym odróżnić
-    biegu na atrapie od biegu na urzędzie, a to jest jedyna różnica, która
-    tu naprawdę waży.
+    `base_url` to adres środowiska z ``config.toml [jpk.bramka]`` — host
+    usługi bez ścieżki ``/api``. `srodowisko` wybiera certyfikat MF do
+    zaszyfrowania klucza AES (każde środowisko ma własny klucz publiczny)
+    i jest sprawdzane przed pierwszym żądaniem. Wszystkie odmowy (forma
+    prawna, dane autoryzujące, nazwa pliku, certyfikat) stają PRZED
+    ``InitUpload`` — sesja wysyłki nie powstaje dla dokumentu, który nie
+    jest gotowy.
 
-    ZASTRZEŻENIE (powód odmowy w `sprawdz_czy_wolno_wyslac`): dokładny
-    kształt REST API e-bramki JPK_VAT (ścieżki, pola JSON) NIE jest w tym
-    repo zweryfikowany wprost z dokumentacją MF — kontrakt niżej jest
-    zaprojektowany analogicznie do już zweryfikowanego `ksef.wyslij` (ten
-    sam kształt: wyślij -> numer referencyjny -> polling statusu -> UPO).
-    Kod zostaje gotowy do włączenia; włącza go potwierdzenie specyfikacji,
-    nie usunięcie bramki."""
-    sprawdz_czy_wolno_wyslac(srodowisko, sciezka_xml=sciezka_xml)
-    naglowki = _naglowki_autoryzacji(cfg, tryb_autoryzacji)
+    `rok_skladania` domyślnie rok bieżący; decyduje, z którego zeznania
+    brana jest kwota autoryzująca (N-2). Parametry pollingu są tu dla
+    testów; program biegnie na domyślnych."""
+    sprawdz_srodowisko(srodowisko)
+    sprawdz_tryb_autoryzacji(cfg, tryb_autoryzacji)
+    rok = rok_skladania if rok_skladania is not None else date.today().year
+    dane_autoryzujace = metadane.dane_autoryzujace_z_konfiguracji(cfg, rok)
+    # Walidacja dokumentu autoryzującego PRZED utworzeniem sesji: odmowa
+    # kwoty, imienia czy daty po InitUpload zostawiłaby sesję bez wyniku.
+    dane_autoryzujace.xml()
+
+    nazwa_pliku = sciezka_xml.name if sciezka_xml is not None else "JPK_V7M.xml"
+    paczka = szyfrowanie.szyfruj_paczke(xml_bytes, srodowisko, nazwa_pliku)
+    init_upload = metadane.init_upload_z_paczki(xml_bytes, paczka, dane_autoryzujace)
 
     wlasny_klient = client is None
     http = client or httpx.Client(timeout=_HTTP_TIMEOUT_S)
     try:
-        r = http.post(
-            f"{base_url}/deklaracje",
-            content=xml_bytes,
-            headers={**naglowki, "Content-Type": "application/xml"},
+        numer_referencyjny, instrukcje = _init_upload(http, base_url, init_upload)
+        _wyslij_czesci(http, paczka, instrukcje)
+        _zakoncz(http, base_url, numer_referencyjny, instrukcje)
+
+        kod, opis, details, upo = _czekaj_na_status(
+            http, base_url, numer_referencyjny, proby_pollingu, odstep_pollingu_s
         )
-        if r.status_code >= 400:
-            raise BramkaJPKError(f"Wysyłka JPK odrzucona przez e-bramkę ({r.status_code}): {r.text}")
-        numer_referencyjny = r.json()["referenceNumber"]
-
-        status_kod: int | None = None
-        status_opis: str | None = None
-        for _ in range(_POLL_PROBY):
-            r = http.get(f"{base_url}/deklaracje/{numer_referencyjny}/status", headers=naglowki)
-            if r.status_code < 400:
-                dane = r.json()
-                status_kod = dane.get("status", {}).get("code")
-                status_opis = dane.get("status", {}).get("description")
-                if status_kod == 200:
-                    break
-                if isinstance(status_kod, int) and status_kod >= 400:
-                    raise BramkaJPKError(f"Przetwarzanie JPK zakończone błędem: {dane}")
-            time.sleep(_POLL_ODSTEP_S)
-        else:
-            raise BramkaJPKError(
-                f"Przekroczono limit czasu pollingu statusu e-bramki "
-                f"({_POLL_PROBY} prób co {_POLL_ODSTEP_S}s)."
-            )
-
-        upo_ref: str | None = None
-        upo_xml: bytes | None = None
-        r = http.get(f"{base_url}/deklaracje/{numer_referencyjny}/upo", headers=naglowki)
-        if r.status_code < 400:
-            upo_xml = r.content
-            upo_ref = r.headers.get("X-UPO-Reference")
-
         return WynikWysylkiJPK(
             numer_referencyjny=numer_referencyjny,
-            status_kod=status_kod,
-            status_opis=status_opis,
-            upo_ref=upo_ref,
-            upo_xml=upo_xml,
+            status_kod=kod,
+            status_opis=opis,
+            # Ta usługa nie daje osobnego numeru UPO: potwierdzenie
+            # przychodzi w polu Upo odpowiedzi Status.
+            upo_ref=None,
+            upo_xml=_upo_bajty(upo) if upo else None,
         )
     finally:
         if wlasny_klient:
             http.close()
+
+
+def _init_upload(
+    http: httpx.Client,
+    base_url: str,
+    init_upload: bytes,
+) -> tuple[str, list[InstrukcjaUploadu]]:
+    """Krok 1: otwarcie sesji wysyłki metadanymi InitUpload."""
+    odpowiedz = http.post(
+        f"{base_url}/api/Storage/InitUploadSigned",
+        content=init_upload,
+        headers={"Content-Type": "application/xml"},
+    )
+    if odpowiedz.status_code >= 400:
+        raise _blad_odpowiedzi(odpowiedz, "InitUpload")
+    dane = odpowiedz.json()
+    numer = dane.get("ReferenceNumber")
+    if not isinstance(numer, str) or not numer.strip():
+        raise _nieoczekiwana_odpowiedz("InitUpload", "ReferenceNumber", odpowiedz)
+    instrukcje: list[InstrukcjaUploadu] = []
+    for element in dane.get("RequestToUploadFileList") or []:
+        if not isinstance(element, dict):
+            continue
+        nagłówki = {
+            str(para["Key"]): str(para["Value"])
+            for para in element.get("HeaderList") or []
+            if isinstance(para, dict) and "Key" in para
+        }
+        url = element.get("Url")
+        if not isinstance(url, str) or not url:
+            raise _nieoczekiwana_odpowiedz(
+                "InitUpload", "RequestToUploadFileList/Url", odpowiedz
+            )
+        instrukcje.append(
+            InstrukcjaUploadu(
+                nazwa_bloba=str(element.get("BlobName", "")),
+                nazwa_pliku=str(element.get("FileName", "")),
+                url=url,
+                metoda=str(element.get("Method", "PUT")).upper() or "PUT",
+                nagłówki=nagłówki,
+            )
+        )
+    if not instrukcje:
+        raise _nieoczekiwana_odpowiedz("InitUpload", "RequestToUploadFileList", odpowiedz)
+    return numer, instrukcje
+
+
+def _wyslij_czesci(
+    http: httpx.Client,
+    paczka: szyfrowanie.PaczkaZaszyfrowana,
+    instrukcje: list[InstrukcjaUploadu],
+) -> None:
+    """Krok 2: Put Blob zaszyfrowanej części, nagłówkami z bramki.
+
+    Program deklaruje w metadanych dokładnie jedną część (limit w
+    ``szyfrowanie.szyfruj_paczke``); inna liczba adresów oznacza rozjazd
+    kontraktu i odmowę, bo wysłanie części pod zły adres pozostawiałoby
+    sesję, której bramka nie skompletuje."""
+    if len(instrukcje) != 1:
+        raise BramkaJPKError(
+            f"Bramka zwróciła {len(instrukcje)} adresów uploadu, a metadane "
+            "deklarują 1 część — rozjazd między InitUpload a odpowiedzią "
+            "bramki."
+        )
+    instrukcja = instrukcje[0]
+    odpowiedz = http.request(
+        instrukcja.metoda,
+        instrukcja.url,
+        content=paczka.zaszyfrowane,
+        headers=instrukcja.nagłówki,
+    )
+    if odpowiedz.status_code >= 400:
+        raise _blad_odpowiedzi(odpowiedz, "Put Blob")
+
+
+def _zakoncz(
+    http: httpx.Client,
+    base_url: str,
+    numer_referencyjny: str,
+    instrukcje: list[InstrukcjaUploadu],
+) -> None:
+    """Krok 3: domknięcie sesji listą nazw blobów (FinishUpload)."""
+    odpowiedz = http.post(
+        f"{base_url}/api/Storage/FinishUpload",
+        json={
+            "ReferenceNumber": numer_referencyjny,
+            "AzureBlobNameList": [i.nazwa_bloba for i in instrukcje],
+        },
+    )
+    if odpowiedz.status_code >= 400:
+        raise _blad_odpowiedzi(odpowiedz, "FinishUpload")
+
+
+def _status(
+    http: httpx.Client, base_url: str, numer_referencyjny: str
+) -> tuple[int, str, str, str | None] | None:
+    """Jedno pytanie o status.
+
+    Zwraca (kod, opis, details, upo), gdy odpowiedź jest czytelnym
+    statusem — kod siedzi w JSON niezależnie od HTTP 200/400. Zwraca
+    ``None`` dla odpowiedzi 5xx i bez JSON-a (serwer, nie decyzja o
+    dokumencie): takie pytanie nie rozstrzyga i trafia w budżet prób.
+    Odpowiedź 4xx bez czytelnego statusu jest natomiast ostateczna —
+    adres albo kontrakt nie działa i odpytywanie nic nie zmieni."""
+    odpowiedz = http.get(
+        f"{base_url}/api/Storage/Status/{numer_referencyjny}",
+        headers={"Accept": "application/json"},
+    )
+    try:
+        dane = odpowiedz.json()
+    except ValueError:
+        dane = None
+    kod = dane.get("Code") if isinstance(dane, dict) else None
+    if isinstance(kod, int):
+        return (
+            kod,
+            str(dane.get("Description", "")),
+            str(dane.get("Details", "")),
+            str(dane["Upo"]) if dane.get("Upo") else None,
+        )
+    # Odmowa ostateczna to wyłącznie 4xx bez kodu w JSON (adres albo
+    # kontrakt nie działa — odpytywanie nic nie zmieni). 5xx bez kodu to
+    # awaria serwera, nie decyzja o dokumencie: zwraca ``None`` i trafia
+    # w budżet prób, dokładnie jak odpowiedź bez JSON-a.
+    if 400 <= odpowiedz.status_code < 500:
+        raise _blad_odpowiedzi(odpowiedz, "Status")
+    return None
+
+
+def _czekaj_na_status(
+    http: httpx.Client,
+    base_url: str,
+    numer_referencyjny: str,
+    proby: int,
+    odstep_s: float,
+) -> tuple[int, str, str, str | None]:
+    """Krok 4: polling do wyniku ostatecznego albo wyczerpania budżetu.
+
+    Odmowa urzędu (kod 300 albo 4xx) to `BramkaJPKError` z opisem i
+    szczegółami urzędu. Wyczerpany budżet to `TimeoutError`: wynik
+    pozostaje NIEZNANY (deklaracja może być wciąż przetwarzana albo
+    przyjęta), więc próba po stronie programu zostaje nierozstrzygnięta
+    zamiast udawać odmowę — numer referencyjny pozwala dopytać ponownie."""
+    widziano_w_toku = False
+    for próba in range(max(1, proby)):
+        wynik = _status(http, base_url, numer_referencyjny)
+        if wynik is not None:
+            kod, opis, details, upo = wynik
+            if kod == _KOD_PRZYJETO:
+                return wynik
+            if kod >= _KOD_NIEZNANY_NUMER or kod >= 400:
+                raise BramkaJPKError(
+                    f"Bramka e-Dokumenty zakończyła przetwarzanie "
+                    f"deklaracji odmownie (Status {kod}: {opis})."
+                    + (f" Szczegóły urzędu: {details}" if details else "")
+                )
+            widziano_w_toku = True
+        if próba < proby - 1 and odstep_s > 0:
+            time.sleep(odstep_s)
+    if widziano_w_toku:
+        raise TimeoutError(
+            f"Bramka wciąż przetwarza deklarację (numer "
+            f"{numer_referencyjny}) po {proby} odpytaniach co {odstep_s:g} s "
+            "— budżet oczekiwania wyczerpany, wynik pozostaje "
+            "nierozstrzygnięty. Status dopytuje się tym samym numerem "
+            "referencyjnym."
+        )
+    raise TimeoutError(
+        f"Bramka nie zwróciła czytelnego statusu deklaracji "
+        f"({numer_referencyjny}) po {proby} próbach — wynik pozostaje "
+        "nierozstrzygnięty."
+    )
+
+
+def _upo_bajty(upo: str) -> bytes:
+    """Pole Upo odpowiedzi Status: XML potwierdzenia albo Base64 jego
+    bajtów (obie formy widzieli integratorzy w różnych wersjach usługi)."""
+    if upo.lstrip().startswith("<"):
+        return upo.encode("utf-8")
+    czyste = "".join(upo.split())
+    return base64.b64decode(czyste.encode("ascii"))
+
+
+def _blad_odpowiedzi(odpowiedz: httpx.Response, krok: str) -> BramkaJPKError:
+    """Odmowa z odpowiedzi HTTP: JSON bramki (Code/Message/RequestId)
+    albo surowe ciało (Azure Blob zwraca XML błędu)."""
+    try:
+        dane = odpowiedz.json()
+    except ValueError:
+        dane = None
+    if isinstance(dane, dict):
+        komunikat = dane.get("Message") or dane.get("Description") or ""
+        zlecenie = dane.get("RequestId", "")
+        return BramkaJPKError(
+            f"{krok}: bramka e-Dokumenty odpowiedziała HTTP "
+            f"{odpowiedz.status_code} (Code={dane.get('Code')}): {komunikat}"
+            + (f", RequestId={zlecenie}" if zlecenie else "")
+        )
+    treść = odpowiedz.text.strip().replace("\n", " ")[:200]
+    return BramkaJPKError(
+        f"{krok}: serwer odpowiedział HTTP {odpowiedz.status_code}: {treść}"
+    )
+
+
+def _nieoczekiwana_odpowiedz(
+    krok: str, pole: str, odpowiedz: httpx.Response
+) -> BramkaJPKError:
+    return BramkaJPKError(
+        f"{krok}: bramka e-Dokumenty nie zwróciła pola {pole} (HTTP "
+        f"{odpowiedz.status_code}) — odpowiedź nie pasuje do kontraktu "
+        "usługi."
+    )

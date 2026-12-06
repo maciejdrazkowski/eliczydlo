@@ -70,8 +70,6 @@ class StanSekretow:
     certyfikat_wygasa_tekst: str  # "" gdy nie udało się odczytać
     certyfikat_dni_do_wygasniecia: int | None
     haslo_p12_zaszyfrowane: bool | None  # None = brak wpisu
-    token_eus_obecny: bool
-    token_eus_wygenerowano_tekst: str
     #: Format zapisu hasła do `.p12`, nigdy wartość: `FORMAT_HASLA_DPAPI`,
     #: `FORMAT_HASLA_JAWNY`, `FORMAT_HASLA_SYSTEMD` albo `""` (brak wpisu).
     #: `haslo_p12_zaszyfrowane` zostaje dla okna laptopa, ale na serwerze
@@ -178,8 +176,6 @@ def stan_sekretow(cfg: Konfiguracja, srodowisko: str) -> StanSekretow:
         dni_do_wygasniecia = (wygasa.date() - date.today()).days
     # `certyfikat` (niesie klucz prywatny — `core.sekrety.CertyfikatKSeF.klucz`)
     # kończy życie tutaj: celowo NIE jest zwracany ani przypisany dalej.
-
-    token = core_sekrety.wczytaj_token_eus(cfg)
     format_hasla = _format_hasla_p12(cfg, srodowisko)
 
     return StanSekretow(
@@ -188,8 +184,6 @@ def stan_sekretow(cfg: Konfiguracja, srodowisko: str) -> StanSekretow:
         certyfikat_wygasa_tekst=wygasa_tekst,
         certyfikat_dni_do_wygasniecia=dni_do_wygasniecia,
         haslo_p12_zaszyfrowane=_haslo_p12_zaszyfrowane(format_hasla),
-        token_eus_obecny=token is not None,
-        token_eus_wygenerowano_tekst="" if token is None else token.wygenerowano.isoformat(),
         haslo_p12_format=format_hasla,
     )
 
@@ -365,8 +359,6 @@ def _sekrety_puste(srodowisko: str) -> StanSekretow:
         certyfikat_wygasa_tekst="",
         certyfikat_dni_do_wygasniecia=None,
         haslo_p12_zaszyfrowane=None,
-        token_eus_obecny=False,
-        token_eus_wygenerowano_tekst="",
         haslo_p12_format="",
     )
 

@@ -54,7 +54,6 @@ def widok_stanu(stan: Any) -> dict[str, Any]:
         )
         certyfikat = f"Certyfikat KSeF: {powod}"
         haslo = f"Format zapisu hasła .p12: {powod}"
-        token = f"Token e-US: {powod}"
     else:
         if sekrety.certyfikat_obecny:
             certyfikat = (
@@ -69,10 +68,6 @@ def widok_stanu(stan: Any) -> dict[str, Any]:
             haslo = f"Format zapisu hasła .p12: zaszyfrowane ({sekrety.haslo_p12_format})."
         else:
             haslo = "Format zapisu hasła .p12: JAWNY TEKST — zaszyfruj hasło (CLI: sekrety zaszyfruj-haslo-p12)."
-        if sekrety.token_eus_obecny:
-            token = f"Token e-US: obecny, wygenerowano {sekrety.token_eus_wygenerowano_tekst}."
-        else:
-            token = "Token e-US: brak."
     if stan.zdarzenia_blad:
         audyt = f"Zdarzenia (24h): nie udało się sprawdzić ({stan.zdarzenia_blad})."
     elif stan.zdarzenia_24h:
@@ -95,7 +90,7 @@ def widok_stanu(stan: Any) -> dict[str, Any]:
             }
             for p in stan.pozycje
         ],
-        "kafle": [automat, certyfikat, haslo, token, audyt],
+        "kafle": [automat, certyfikat, haslo, audyt],
         "incydenty": incydenty,
     }
 

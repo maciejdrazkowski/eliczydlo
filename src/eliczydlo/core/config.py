@@ -479,6 +479,20 @@ class Konfiguracja:
                 "Wymagana w JPK_V7M (Podmiot1/OsobaFizyczna/DataUrodzenia) — "
                 "uzupełnij przed pierwszym wygenerowaniem JPK_V7M.", kod="konfiguracja.podatnik_data_urodzenia"
             )
+        # Parser TOML daje `date` dla daty niecytowanej i napis dla
+        # zacytowanej; obie formy mają dawać tę samą wartość, więc napis
+        # jest normalizowany TUTAJ, a nie osobno u każdego konsumenta
+        # (`jpk.v7m` duck-typing, `jpk.metadane` dane autoryzujące).
+        if isinstance(wartosc, str):
+            try:
+                return date.fromisoformat(wartosc.strip())
+            except ValueError as exc:
+                raise KonfiguracjaError(
+                    f"config.toml [podatnik] data_urodzenia = {wartosc!r} nie ma "
+                    "postać RRRR-MM-DD. Popraw wpis (data bez cudzysłowów też jest "
+                    "poprawna: 1990-01-01).",
+                    kod="konfiguracja.podatnik_data_urodzenia",
+                ) from exc
         return wartosc
 
     @property
@@ -519,9 +533,9 @@ class Konfiguracja:
         return wartosc
 
     def jpk_bramka_base_url(self, srodowisko: str) -> str:
-        """Adres e-bramki JPK_VAT — NIEZWERYFIKOWANY
-        wprost z dokumentacją MF, patrz `config.toml [jpk.bramka]` i
-        `eliczydlo.jpk.bramka` (klient budowany na atrapie transportu)."""
+        """Host usługi e-Dokumenty MF dla `srodowisko` (`test` albo `prod`),
+        z `config.toml [jpk.bramka]`. To host bez ścieżki `/api` — ścieżki
+        endpointów (`/api/Storage/...`) dokleja `eliczydlo.jpk.bramka`."""
         wartosc: str | None = (
             self.dane_surowe.get("jpk", {}).get("bramka", {}).get(f"base_url_{srodowisko}")
         )
