@@ -764,6 +764,38 @@ def _reguly_jpk(
     return () if dotyczy is False else (terminarz_model.REGULA_JPK_VAT,)
 
 
+def _terminy_zmian_ksef(dzisiaj: date) -> tuple[terminarz_model.Termin, ...]:
+    """Terminy pakietu „KSeF od 2027" (grudzień 2026) jako jednorazowe
+    NIEPRZESUWANE daty ustawowe — te same daty, które niosą pozycje
+    Skrzynki z `_pozycje_zmian_ksef`. `terminy_podmiotu` jest JEDNYM
+    źródłem terminów dla Skrzynki i Pulpitu, więc koniec wyjątku
+    offline24 i wejście kar wchodzą też na Pulpit — inaczej ekrany
+    rozjeżdżają się co do tego, kiedy kończą się terminy (ogniwo 9
+    odbioru porównuje daty obu ekranów). Daty nieprzesuwane, bo pozycje
+    pokazują je bez przesunięcia na dzień roboczy."""
+    if dzisiaj.month != 12 or dzisiaj.year != ROK_ZMIAN_KSEF:
+        return ()
+    termin_roku = date(ROK_ZMIAN_KSEF, 12, 31)
+    nowy_rok = date(ROK_ZMIAN_KSEF + 1, 1, 1)
+    return (
+        terminarz_model.Termin(
+            termin_roku,
+            "Koniec wyjątku faktur poza KSeF (art. 145m ustawy o VAT)",
+            termin_roku,
+        ),
+        terminarz_model.Termin(
+            nowy_rok,
+            "Kary za faktury poza KSeF (art. 106ni ustawy o VAT)",
+            nowy_rok,
+        ),
+        terminarz_model.Termin(
+            nowy_rok,
+            "Numer KSeF w tytule przelewu (art. 108g ustawy o VAT)",
+            nowy_rok,
+        ),
+    )
+
+
 def terminy_podmiotu(
     cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
 ) -> list[terminarz_model.Termin]:
@@ -775,23 +807,32 @@ def terminy_podmiotu(
     `uwaga_terminow` niżej: sama lista dat milczy o tym, czego na niej
     brakuje i dlaczego."""
     if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
-        return _terminy_spolki(cfg, conn, dzisiaj)[0]
+        return sorted(
+            [*_terminy_spolki(cfg, conn, dzisiaj)[0], *_terminy_zmian_ksef(dzisiaj)],
+            key=lambda t: (t.data, t.opis),
+        )
     # Tor KPiR: DRA i zaliczka PIT-36L jako OSOBNE pozycje, JPK tylko gdy
     # dotyczy okresu, plus roczne terminy z `terminarz.model.roczne_kpir`.
     przesuwane, nieprzesuwane = terminarz_model.roczne_kpir(dzisiaj)
-    return najblizsze(
-        dzisiaj,
-        reguly_cykliczne=(
-            terminarz_model.REGULA_DRA,
-            terminarz_model.REGULA_ZALICZKA_PIT,
-            *_reguly_jpk(cfg, conn, dzisiaj),
-        ),
-        terminy_jednorazowe=(
-            terminarz_model.TERMIN_JPK_PKPIR_2026,
-            *przesuwane,
-            *uslugi_tpr.terminy_tpr(cfg, conn),
-        ),
-        terminy_jednorazowe_nieprzesuwane=tuple(nieprzesuwane),
+    return sorted(
+        [
+            *najblizsze(
+                dzisiaj,
+                reguly_cykliczne=(
+                    terminarz_model.REGULA_DRA,
+                    terminarz_model.REGULA_ZALICZKA_PIT,
+                    *_reguly_jpk(cfg, conn, dzisiaj),
+                ),
+                terminy_jednorazowe=(
+                    terminarz_model.TERMIN_JPK_PKPIR_2026,
+                    *przesuwane,
+                    *uslugi_tpr.terminy_tpr(cfg, conn),
+                ),
+                terminy_jednorazowe_nieprzesuwane=tuple(nieprzesuwane),
+            ),
+            *_terminy_zmian_ksef(dzisiaj),
+        ],
+        key=lambda t: (t.data, t.opis),
     )
 
 
