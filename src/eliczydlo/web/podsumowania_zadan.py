@@ -47,6 +47,33 @@ def _rachunek_dostawcy_sprawdz(wynik: dict[str, Any]) -> list[str]:
     return [tekst(wynik.get("komunikat"))]
 
 
+def _kontrahent_gus_sprawdz(wynik: dict[str, Any]) -> list[str]:
+    nip = tekst(wynik.get("nip"))
+    if wynik.get("blad"):
+        # Brak odpowiedzi nie jest „nieznaleziony": rejestr nie odpowiedział,
+        # więc program nie wie o tym NIP-ie nic.
+        return [f"NIP {nip}: NIE SPRAWDZONO — rejestr REGON (GUS) nie odpowiedział."]
+    if not wynik.get("znaleziony"):
+        return [f"NIP {nip}: NIEZNALEZIONY w rejestrze REGON (GUS)."]
+    return [
+        f"NIP {nip}: {tekst(wynik.get('nazwa'))}",
+        f"REGON: {tekst(wynik.get('regon'))}",
+        f"Adres: {tekst(wynik.get('adres'))}",
+    ]
+
+
+def _kontrahent_vies_sprawdz(wynik: dict[str, Any]) -> list[str]:
+    # `komunikat` (WynikVies) niesie w całości stan (także odmowę i awarię)
+    # plus dowód sprawdzenia; nazwa i adres idą osobno, bo komunikat ich nie
+    # wymienia.
+    linie = [tekst(wynik.get("komunikat"))]
+    if wynik.get("nazwa"):
+        linie.append(f"Nazwa: {tekst(wynik.get('nazwa'))}")
+    if wynik.get("adres"):
+        linie.append(f"Adres: {tekst(wynik.get('adres'))}")
+    return linie
+
+
 def _ksef_pull(wynik: dict[str, Any]) -> list[str]:
     linie = [f"Środowisko: {tekst(wynik.get('srodowisko'))}. Okno: {tekst(wynik.get('okno_od'))} → {tekst(wynik.get('okno_do'))}"]
     nowe, kwarantanna = _lista(wynik.get("nowe")), _lista(wynik.get("kwarantanna"))
@@ -159,6 +186,8 @@ PODSUMOWANIA: dict[str, Podsumowanie] = {
     "edeklaracje_wyslij_test_z_konfiguracji": _edeklaracje_status_test,
     "kurs_nbp_pobierz": _kurs_nbp_pobierz,
     "kontrahent_sprawdz": _kontrahent_sprawdz,
+    "kontrahent_gus_sprawdz": _kontrahent_gus_sprawdz,
+    "kontrahent_vies_sprawdz": _kontrahent_vies_sprawdz,
     "rachunek_dostawcy_sprawdz": _rachunek_dostawcy_sprawdz,
     "ksef_pull": _ksef_pull,
     "ksef_rozstrzygnij_probe": _ksef_rozstrzygnij_probe,

@@ -28,6 +28,8 @@ from eliczydlo.gui.screens.kontrahenci import EkranKontrahenci
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.test_kontrahenci_gus import _SID_ATRAPA, _koperta, _mtom, _raport_podmiotu
+from tests.test_kontrahenci_vies import _odpowiedz_wazna
 
 
 def _cfg(tmp_path) -> Konfiguracja:
@@ -1032,3 +1034,162 @@ def test_model_nie_oznacza_wpis_zweryfikowany_niedawno(qtbot):
     model = ModelKontrahenci((wiersz,))
     tlo = model.data(model.index(0, 4), Qt.ItemDataRole.BackgroundRole)
     assert tlo is None
+
+
+# ---: Rejestry urzędowe: GUS i VIES -----------------------------------------
+
+_NIP_GUS = "1111111111"
+
+
+def _handler_gus_znaleziony(request: httpx.Request) -> httpx.Response:
+    # Ten sam kształt odpowiedzi co tests/test_kontrahenci_gus.py: Zaloguj
+    # daje SID, każde inne wywołanie (szukanie, wylogowanie) dostaje raport
+    # podmiotu zawinięty w MTOM.
+    tresc = request.content.decode("utf-8")
+    if "Zaloguj</" in tresc:
+        return _mtom(
+            _koperta(
+                '<ZalogujResponse xmlns="http://CIS/BIR/PUBL/2014/07">'
+                f"<ZalogujResult>{_SID_ATRAPA}</ZalogujResult></ZalogujResponse>",
+                "ZalogujResponse",
+            )
+        )
+    return _mtom(_raport_podmiotu(_NIP_GUS))
+
+
+def _sprawdz_gus_z_mockiem(
+    qtbot, pomost_zadan, monkeypatch, ekran, czekaj_na="kontrahenci_lista"
+) -> None:
+    """Rdzeń testów GUS: podmienia `polecenia.sprawdz_kontrahenta_gus` na
+    wersję z wstrzykniętym mockiem HTTP, sygnatura co do znaku jak w
+    adapterze (ekran przekazuje `srodowisko` i kopertę kontekstu)."""
+    with httpx.Client(transport=httpx.MockTransport(_handler_gus_znaleziony)) as mock_client:
+
+        def _gus_z_mockiem(cfg, conn, nip, *, srodowisko, kontekst, client=None):
+            # Combo na starcie pokazuje środowisko testowe — tę deklarację
+            # sprawdzamy u odbiorcy, nie na etykiecie widgetu.
+            assert srodowisko == "test"
+            return polecenia.uslugi_kontrahenci.sprawdz_gus_i_zapisz_cache(
+                cfg, conn, nip, srodowisko=srodowisko, kontekst=kontekst, client=mock_client
+            )
+
+        monkeypatch.setattr(polecenia, "sprawdz_kontrahenta_gus", _gus_z_mockiem)
+        monkeypatch.setattr(
+            "eliczydlo.gui.screens.kontrahenci.QMessageBox.information", lambda *a, **k: None
+        )
+
+        ekran._pole_nip_gus.setText(_NIP_GUS)
+        with qtbot.waitSignal(
+            pomost_zadan.wynik_gotowy,
+            timeout=5000,
+            check_params_cb=lambda id_p, _w: id_p == czekaj_na,
+        ):
+            ekran._przycisk_sprawdz_gus.click()
+
+
+def test_sprawdz_gus_zapisuje_do_cache(qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch):
+    """DOWÓD ZAPISU: kontrahent z raportu GUS trafia do `kontrahenci_cache`
+    (ta sama lista co wyniki białej listy), czytany świeżym połączeniem."""
+    sciezka_bazy = tmp_path / "test.db"
+    cfg, watek = watek_gotowy
+    ekran = EkranKontrahenci(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    _sprawdz_gus_z_mockiem(qtbot, pomost_zadan, monkeypatch, ekran, czekaj_na="kontrahenci_sprawdz_gus")
+
+    rekord = _z_dysku(sciezka_bazy, lambda c: kontrahenci_cache.pobierz(c, _NIP_GUS))
+    assert rekord is not None
+    assert rekord.nazwa == "FIRMA TESTOWA SPÓŁKA Z OGRANICZONĄ ODPOWIEDZIALNOŚCIĄ"
+    assert rekord.adres == "ul. Test-Krucza 12, 02-674 Warszawa"
+
+
+def test_sprawdz_gus_odswieza_liste(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    """DOWÓD ODŚWIEŻENIA WIDOKU: lista startuje niepusta, po sprawdzeniu ma
+    dodatkowy wiersz z NIP-em z raportu GUS."""
+    cfg, watek = watek_gotowy
+    kontrahenci_cache.zapisz(
+        watek.conn,
+        nip="9999999999",
+        nazwa="Kontrahent wcześniejszy",
+        adres="ul. Zastana 1",
+        status_vat="Czynny",
+    )
+    ekran = EkranKontrahenci(cfg, watek)
+    qtbot.addWidget(ekran)
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        ekran.odswiez()
+    assert ekran._model.rowCount() == 1
+
+    _sprawdz_gus_z_mockiem(qtbot, pomost_zadan, monkeypatch, ekran)
+
+    assert ekran._model.rowCount() == 2
+    nipy = {ekran._model.wiersz(i).nip for i in range(ekran._model.rowCount())}
+    assert _NIP_GUS in nipy
+
+
+def test_sprawdz_vies_pokazuje_wynik_i_zostawia_dowod_w_dzienniku(
+    qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """VIES nie pisze do cache: dowód sprawdzenia to dialog z pełnym
+    `komunikat` oraz wpis `sprawdzenie_vies` w dzienniku zdarzeń."""
+    sciezka_bazy = tmp_path / "test.db"
+    cfg, watek = watek_gotowy
+    ekran = EkranKontrahenci(cfg, watek)
+    qtbot.addWidget(ekran)
+    pokazane = []
+
+    with httpx.Client(transport=httpx.MockTransport(lambda r: _odpowiedz_wazna())) as mock_client:
+
+        def _vies_z_mockiem(cfg, conn, kod_vat, *, kontekst, client=None):
+            return polecenia.uslugi_kontrahenci.sprawdz_vies(
+                cfg, conn, kod_vat, kontekst=kontekst, client=mock_client
+            )
+
+        monkeypatch.setattr(polecenia, "sprawdz_vies_kontrahenta", _vies_z_mockiem)
+        monkeypatch.setattr(
+            "eliczydlo.gui.screens.kontrahenci.QMessageBox.information",
+            lambda *a: pokazane.append(a),
+        )
+
+        ekran._pole_kod_vat.setText("IE6388047V")
+        with qtbot.waitSignal(
+            pomost_zadan.wynik_gotowy,
+            timeout=5000,
+            check_params_cb=lambda id_p, _w: id_p == "kontrahenci_sprawdz_vies",
+        ):
+            ekran._przycisk_sprawdz_vies.click()
+
+    assert len(pokazane) == 1
+    tresc = pokazane[0][-1]
+    assert "IE6388047V jest zarejestrowany jako podatnik VAT UE" in tresc
+    assert "GOOGLE IRELAND LIMITED" in tresc
+
+    wpisy = _z_dysku(
+        sciezka_bazy,
+        lambda c: c.execute(
+            "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'sprawdzenie_vies'"
+        ).fetchone()[0],
+    )
+    assert wpisy == 1
+
+
+def test_sprawdz_gus_i_vies_bez_pola_nie_wola_watku(qtbot, watek_gotowy, monkeypatch):
+    """Puste pole to ostrzeżenie i NIE zlecenie — dowód licznikiem na
+    `_kontekst.wyslij`, nie tylko oknem komunikatu."""
+    cfg, watek = watek_gotowy
+    ekran = EkranKontrahenci(cfg, watek)
+    qtbot.addWidget(ekran)
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.kontrahenci.QMessageBox.warning", lambda *a, **k: None
+    )
+    zlecenia = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: zlecenia.append((a, k)))
+
+    ekran._pole_nip_gus.setText("   ")
+    ekran._przycisk_sprawdz_gus.click()
+    ekran._pole_kod_vat.setText("")
+    ekran._przycisk_sprawdz_vies.click()
+
+    assert zlecenia == []
+    assert ekran._przycisk_sprawdz_gus.isEnabled()
+    assert ekran._przycisk_sprawdz_vies.isEnabled()

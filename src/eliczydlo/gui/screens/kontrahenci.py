@@ -43,7 +43,20 @@ przeznaczona PRZEDE WSZYSTKIM dla kafla tego samego tytułu na ekranie
 „VAT i JPK" (dziewięć stanów, w tym
 awaria usługi zewnętrznej). To wywołanie NIE zamyka tamtego zadania —
 jest tylko drugim, uzupełniającym odbiorcą tej samej funkcji odczytu,
-bez zmiany jej kontraktu."""
+bez zmiany jej kontraktu.
+
+## Czwarta sekcja: „Rejestry urzędowe: GUS i VIES"
+
+Sprawdzenie w REGON (GUS BIR1) i w VIES to dwie dalsze kontrole tej samej
+karty kontrahenta. Obie idą WYŁĄCZNIE na polecenie (przycisk), przez
+`WatekBazy`, wołając `polecenia.sprawdz_kontrahenta_gus` i
+`polecenia.sprawdz_vies_kontrahenta` — te same adaptery co CLI i strona.
+GUS działa domyślnie w środowisku testowym; wybór środowiska
+produkcyjnego jest na ekranie, bo wymaga sekretu (`klucz-gus.txt`), ale
+nigdy nie jest zapamiętywany. Podmiot znaleziony w GUS z adresem trafia
+do `kontrahenci_cache`, czyli na tę samą listę co wyniki białej listy,
+więc po jego wyniku ekran odświeża listę; VIES zostawia dowód sprawdzenia
+w dzienniku zdarzeń i niczego na ekranie nie zmienia."""
 
 from __future__ import annotations
 
@@ -51,6 +64,7 @@ from datetime import date
 
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QComboBox,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -83,6 +97,8 @@ from eliczydlo.gui.powloka import (
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kontrahenci.bialalista import WynikWeryfikacji
+from eliczydlo.kontrahenci.gus import SRODOWISKA, WynikGus
+from eliczydlo.kontrahenci.vies import WynikVies
 from eliczydlo.uslugi.kontrahenci import WierszKontrahenta, WpisWeryfikacji
 
 #: Etykieta, nazwa ikony i token koloru dla każdego z czterech kafelków
@@ -109,6 +125,8 @@ _POL_SPRAWDZ_RACHUNEK = "kontrahenci_sprawdz_rachunek"
 _POL_WIERSZE_KONTRAHENTOW = "kontrahenci_wiersze"
 _POL_HISTORIA_RACHUNKU = "kontrahenci_historia_rachunku"
 _POL_LICZNIKI = "kontrahenci_liczniki_bialej_listy"
+_POL_SPRAWDZ_GUS = "kontrahenci_sprawdz_gus"
+_POL_SPRAWDZ_VIES = "kontrahenci_sprawdz_vies"
 
 _KOLUMNY_DO_ZAPLATY: tuple[str, ...] = (
     "Faktura",
@@ -281,6 +299,29 @@ class EkranKontrahenci(QWidget):
         self._przycisk_historia_rachunku.setEnabled(False)
         self._werdykt_rachunkow = QLabel()
         self._werdykt_rachunkow.setWordWrap(True)
+        # ---: Rejestry urzędowe: GUS i VIES ---
+        # Combo zaczyna się na środowisku testowym i NIGDY nie zapamiętuje
+        # wyboru: sprawdzenie na prod wymaga sekretu `klucz-gus.txt`, więc
+        # jego wybór musi być świadomym poleceniem w tej chwili, nie
+        # ustawieniem zapamiętanym wstecz.
+        self._pole_nip_gus = QLineEdit()
+        self._pole_nip_gus.setPlaceholderText("NIP do sprawdzenia w REGON (GUS)")
+        self._srodowisko_gus = QComboBox()
+        self._srodowisko_gus.addItems(list(SRODOWISKA))
+        self._przycisk_sprawdz_gus = QPushButton("Sprawdź w GUS")
+
+        pasek_gus = QHBoxLayout()
+        pasek_gus.addWidget(self._pole_nip_gus)
+        pasek_gus.addWidget(self._srodowisko_gus)
+        pasek_gus.addWidget(self._przycisk_sprawdz_gus)
+
+        self._pole_kod_vat = QLineEdit()
+        self._pole_kod_vat.setPlaceholderText("Kod VAT UE do VIES (np. DE123456789)")
+        self._przycisk_sprawdz_vies = QPushButton("Sprawdź VIES")
+
+        pasek_vies = QHBoxLayout()
+        pasek_vies.addWidget(self._pole_kod_vat)
+        pasek_vies.addWidget(self._przycisk_sprawdz_vies)
 
         kafelki = QHBoxLayout()
         kafelki.setSpacing(styl.ODSTEP_M)
@@ -307,6 +348,9 @@ class EkranKontrahenci(QWidget):
         karta_rachunkow.dodaj(self._tabela_rachunkow)
         karta_rachunkow.dodaj(self._werdykt_rachunkow)
         karta_rachunkow.dodaj(self._przycisk_historia_rachunku)
+        karta_gus_vies = Karta("Rejestry urzędowe: GUS i VIES")
+        karta_gus_vies.dodaj(_owin(pasek_gus))
+        karta_gus_vies.dodaj(_owin(pasek_vies))
 
         tresc = QWidget()
         uklad_tresci = QVBoxLayout(tresc)
@@ -316,8 +360,9 @@ class EkranKontrahenci(QWidget):
         uklad_tresci.addWidget(karta_lista)
         uklad_tresci.addWidget(karta_do_zaplaty)
         uklad_tresci.addWidget(karta_rachunkow)
+        uklad_tresci.addWidget(karta_gus_vies)
 
-        # Trzy karty ze swoimi tabelami razem przerastają wysokość okna
+        # Cztery karty ze swoimi tabelami razem przerastają wysokość okna
         # (docelowo `1180 × 820`) —
         # ten sam powód i to samo lekarstwo co `screens/pulpit.py`: obszar
         # przewijania zamiast ucinania treści na dolnej krawędzi.
@@ -334,6 +379,8 @@ class EkranKontrahenci(QWidget):
         self._przycisk_odswiez.clicked.connect(self.odswiez)
         self._przycisk_sprawdz_rachunek.clicked.connect(self._sprawdz_rachunek)
         self._przycisk_historia_rachunku.clicked.connect(self._historia_rachunku)
+        self._przycisk_sprawdz_gus.clicked.connect(self._sprawdz_gus)
+        self._przycisk_sprawdz_vies.clicked.connect(self._sprawdz_vies)
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         router = self._watek.router_bledow
@@ -344,6 +391,9 @@ class EkranKontrahenci(QWidget):
         router.zarejestruj(_POL_WIERSZE_KONTRAHENTOW, self._blad)
         router.zarejestruj(_POL_HISTORIA_RACHUNKU, self._blad)
         router.zarejestruj(_POL_LICZNIKI, self._blad)
+
+        router.zarejestruj(_POL_SPRAWDZ_GUS, self._blad)
+        router.zarejestruj(_POL_SPRAWDZ_VIES, self._blad)
 
     def odswiez(self) -> None:
         self._kontekst.wyslij(self._watek, _POL_LISTA, polecenia.pobierz_kontrahentow)
@@ -443,6 +493,13 @@ class EkranKontrahenci(QWidget):
             self._ustaw_zajety(False)
             self._pokaz_wynik_rachunku(wynik)
             self.odswiez()
+        elif id_polecenia == _POL_SPRAWDZ_GUS:
+            self._ustaw_zajety(False)
+            self._pokaz_wynik_gus(wynik)  # type: ignore[arg-type]
+            self.odswiez()
+        elif id_polecenia == _POL_SPRAWDZ_VIES:
+            self._ustaw_zajety(False)
+            self._pokaz_wynik_vies(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_HISTORIA_RACHUNKU:
             self._ustaw_zajety(False)
             self._pokaz_historie_rachunku(wynik)  # type: ignore[arg-type]
@@ -454,7 +511,13 @@ class EkranKontrahenci(QWidget):
         # który nie jest już na ekranie.
         if not self._kontekst.przyjmij(id_polecenia):
             return
-        if id_polecenia in (_POL_SPRAWDZ, _POL_SPRAWDZ_RACHUNEK, _POL_HISTORIA_RACHUNKU):
+        if id_polecenia in (
+            _POL_SPRAWDZ,
+            _POL_SPRAWDZ_RACHUNEK,
+            _POL_HISTORIA_RACHUNKU,
+            _POL_SPRAWDZ_GUS,
+            _POL_SPRAWDZ_VIES,
+        ):
             self._ustaw_zajety(False)
         pokaz_blad_domenowy(self, wyjatek)
 
@@ -462,6 +525,8 @@ class EkranKontrahenci(QWidget):
         self._przycisk_sprawdz.setEnabled(not zajety)
         self._przycisk_odswiez.setEnabled(not zajety)
         self._przycisk_sprawdz_rachunek.setEnabled(not zajety)
+        self._przycisk_sprawdz_gus.setEnabled(not zajety)
+        self._przycisk_sprawdz_vies.setEnabled(not zajety)
         # WYŁĄCZNIE `enabled`, nigdy przemalowanie `_tabela_rachunkow` —
         # patrz `gui/README.md`, sekcja „Przemalowanie widgetu zależnego
         # od zaznaczenia".
@@ -508,6 +573,67 @@ class EkranKontrahenci(QWidget):
         for ostrzezenie in wynik.ostrzezenia:
             tresc += f"\nOSTRZEŻENIE: {ostrzezenie}"
         QMessageBox.information(self, "Wynik sprawdzenia", tresc)
+
+    def _sprawdz_gus(self) -> None:
+        nip = self._pole_nip_gus.text().strip()
+        if not nip:
+            QMessageBox.warning(self, "Brak danych", "Podaj NIP przed sprawdzeniem w GUS.")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_SPRAWDZ_GUS,
+            polecenia.sprawdz_kontrahenta_gus,
+            nip,
+            srodowisko=self._srodowisko_gus.currentText(),
+            opis=f"Sprawdzenie kontrahenta {nip} w REGON (GUS)",
+        )
+
+    def _sprawdz_vies(self) -> None:
+        kod = self._pole_kod_vat.text().strip()
+        if not kod:
+            QMessageBox.warning(self, "Brak danych", "Podaj kod VAT UE przed sprawdzeniem w VIES.")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_SPRAWDZ_VIES,
+            polecenia.sprawdz_vies_kontrahenta,
+            kod,
+            opis=f"Sprawdzenie numeru {kod} w VIES",
+        )
+
+    def _pokaz_wynik_gus(self, wynik: WynikGus) -> None:
+        if wynik.blad:
+            # Ta sama zasada co przy białej liście: brak odpowiedzi nie jest
+            # „nieznaleziony". Rejestr nie odpowiedział, więc program nie wie
+            # o tym NIP-ie nic.
+            tresc = (
+                f"NIP {wynik.nip}: NIE SPRAWDZONO — rejestr REGON (GUS) nie odpowiedział.\n"
+                f"{wynik.blad}"
+            )
+        elif wynik.znaleziony:
+            tresc = (
+                f"NIP {wynik.nip}: {wynik.nazwa}\n"
+                f"REGON: {wynik.regon or '-'}\n"
+                f"Adres: {wynik.adres or '-'}"
+            )
+        else:
+            tresc = f"NIP {wynik.nip}: NIEZNALEZIONY w rejestrze REGON (GUS)."
+        QMessageBox.information(
+            self,
+            "Wynik sprawdzenia w GUS",
+            f"Środowisko: {self._srodowisko_gus.currentText()}.\n{tresc}",
+        )
+
+    def _pokaz_wynik_vies(self, wynik: WynikVies) -> None:
+        # `komunikat` (kontrahenci.vies) niesie w całości stan (także odmowę
+        # i awarię) i instrukcję przed wystawieniem faktury — jak przy
+        # rachunku, bez skracania do jednego słowa.
+        tresc = wynik.komunikat
+        if wynik.nazwa:
+            tresc = f"Nazwa: {wynik.nazwa}\n{tresc}"
+        QMessageBox.information(self, "Wynik sprawdzenia w VIES", tresc)
 
     def _ustaw_status_bialej_listy(self, blad: str | None) -> None:
         """Stan 6 (usługa zewnętrzna niedostępna): biała lista MF jest odpytywana
