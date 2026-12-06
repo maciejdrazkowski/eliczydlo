@@ -4,7 +4,7 @@ na żądanie.
 
 Druga sekcja ekranu („Do zapłaty — rachunki do sprawdzenia")
 odpowiada na inne pytanie niż lista wyżej: nie „kto to jest", tylko „czy
-wolno przelać". Faktury od 15 000 zł, dla których nie ma jeszcze
+wolno przelać". Faktury powyżej 15 000 zł, dla których nie ma jeszcze
 potwierdzenia rachunku w wykazie MF, muszą być widoczne bez szukania —
 zapłata na rachunek spoza wykazu wyklucza wydatek z kosztów uzyskania
 przychodu, więc pominięta faktura kosztuje podatek, a nie wygodę.
@@ -401,7 +401,7 @@ class EkranKontrahenci(QWidget):
             self._watek,
             _POL_DO_ZAPLATY,
             polecenia.pobierz_faktury_do_sprawdzenia_rachunku,
-            opis="Faktury od 15 000 zł czekające na sprawdzenie rachunku",
+            opis="Faktury powyżej 15 000 zł czekające na sprawdzenie rachunku",
         )
         self._kontekst.wyslij(
             self._watek, _POL_WIERSZE_KONTRAHENTOW, polecenia.pobierz_wiersze_kontrahentow

@@ -42,7 +42,7 @@ class WynikWeryfikacji:
     blad: str | None = None  # ustawiony wyłącznie przy błędzie zapytania (sieć, 5xx, JSON)
     #: Identyfikator zapytania zwrócony przez API Ministerstwa
     #: Finansów. To NIE jest dana techniczna do logów: przy zapłacie
-    #: ≥ 15 000 zł jest dowodem sprawdzenia rachunku w wykazie, czyli
+    #: powyżej 15 000 zł jest dowodem sprawdzenia rachunku w wykazie, czyli
     #: tym, co chroni koszt przed wykluczeniem z KPiR. Bez zapisanego
     #: `request_id` sprawdzenie formalnie się nie odbyło.
     request_id: str | None = None

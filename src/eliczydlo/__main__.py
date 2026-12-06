@@ -9041,7 +9041,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     rachunek_parser = kontrahenci_sub.add_parser(
         "sprawdz-rachunek",
-        help="sprawdź rachunek dostawcy w wykazie MF (wymagane przy zapłacie od 15 000 zł)",
+        help="sprawdź rachunek dostawcy w wykazie MF (wymagane przy zapłacie powyżej 15 000 zł)",
     )
     rachunek_parser.add_argument("--nip", required=True, help="NIP dostawcy z faktury")
     rachunek_parser.add_argument("--rachunek", required=True, metavar="NRB", help="numer rachunku z faktury")
@@ -9060,7 +9060,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     kontrahenci_sub.add_parser(
         "do-zaplaty",
-        help="faktury zakupu od 15 000 zł bez potwierdzonego rachunku w wykazie MF",
+        help="faktury zakupu powyżej 15 000 zł bez potwierdzonego rachunku w wykazie MF",
     )
 
     # --- kursy NBP (api.nbp.pl, wyłącznie na polecenie) ---
