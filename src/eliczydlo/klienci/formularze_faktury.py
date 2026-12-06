@@ -38,8 +38,9 @@ from dataclasses import dataclass
 from datetime import date
 from typing import TYPE_CHECKING
 
+from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
 from eliczydlo.core import config as core_config
-from eliczydlo.core.kwoty import NieprawidlowaKwotaError, parsuj_kwote
+from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury, TrybVAT
 
 if TYPE_CHECKING:
@@ -125,7 +126,7 @@ def sprzedawca_z_konfiguracji(cfg: Konfiguracja) -> tuple[str, str]:
     w configu to odmowa (`Konfiguracja.firma_nazwa`), nie pusty napis."""
     try:
         return cfg.firma_nip, cfg.firma_nazwa
-    except (core_config.KonfiguracjaError, KeyError) as e:
+    except (KonfiguracjaError, KeyError) as e:
         raise BladFormularzaFakturyError("sprzedawca", f"brak danych firmy w konfiguracji: {e}") from e
 
 
@@ -168,7 +169,7 @@ def _liczba(pole: str, tekst: str, *, pozycja: int) -> Decimal:
         raise BladFormularzaFakturyError(pole, "pole jest wymagane i nie może być puste.", pozycja=pozycja)
     try:
         wartosc = parsuj_kwote(tekst)
-    except NieprawidlowaKwotaError as e:
+    except NieprawidloweDaneError as e:
         raise BladFormularzaFakturyError(
             pole,
             f"„{tekst}” nie jest liczbą — ilość i cena netto muszą być liczbami, "
@@ -214,7 +215,7 @@ def _wiersz_pusty(wiersz: WierszPozycji) -> bool:
         return True
     try:
         return parsuj_kwote(cena) == 0
-    except NieprawidlowaKwotaError:
+    except NieprawidloweDaneError:
         return False
 
 

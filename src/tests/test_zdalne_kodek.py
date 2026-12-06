@@ -30,11 +30,11 @@ import httpx
 import pytest
 
 import eliczydlo
+from eliczydlo.bledy import KodekZdalnyError
 from eliczydlo.klienci import polecenia, zdalne, zdalne_kodek as kodek
 from eliczydlo.klienci.zdalne_kodek import (
-    NieprawidlowaWiadomoscError,
+
     OdmowaZdalnaError,
-    TypNieobslugiwanyError,
     do_json,
     odkoduj,
     odkoduj_wyjatek,
@@ -84,15 +84,10 @@ PARAMETRY_SERWERA = {"cfg", "conn", "kontekst", "client", "http"}
 #: sprawdza ich klasę, ale nie przychodzą łączem, więc nie ma ich w rejestrze.
 WYNIKI_ODCZYTOW_LOKALNYCH = {"eliczydlo.jpk.uzgodnienie.RaportUzgodnienia"}
 
-#: Wyjątki zdefiniowane w oknie (Qt): powstają w oknie, nie przychodzą łączem,
-#: a kodek nie może ich importować.
-WYJATKI_OKNA = {
-    "eliczydlo.gui.przelaczanie.PrzelaczenieError",
-    # Powstaje w kliencie przy zerwanym po wysyłce połączeniu, serwer go nie zwraca.
-    "eliczydlo.klienci.zdalny_klient.WynikNierozstrzygniety",
-    # Powstaje w kliencie (albo w wątku okna), gdy serwera nie da się osiągnąć; serwer go nie zwraca.
-    "eliczydlo.klienci.zdalny_klient.PolaczenieZdalneError",
-}
+#: Po T0 żadnej: dawne oknowe odmowy (`PrzelaczenieError`,
+#: `PolaczenieZdalneError`, `WynikNierozstrzygniety`) mieszkają w
+#: `eliczydlo.bledy` i kodek przenosi je za łączem jak każde inne.
+WYJATKI_OKNA: set[str] = set()
 
 
 # ---------------------------------------------------------------------------
@@ -353,11 +348,14 @@ def test_skan_okna_znajduje_klasy_wyjatkow_z_ekranow():
     """Zabezpieczenie skanu: bez niego pozostałe testy mogłyby przejść na pustym zbiorze."""
     nazwy = set(_wyjatki_isinstance_okna())
     assert {
+        "eliczydlo.bledy.OknoError",
+        "eliczydlo.bledy.KonfiguracjaError",
+        "eliczydlo.bledy.BazaError",
+        "eliczydlo.bledy.BackupError",
+        "eliczydlo.bledy.NieprawidloweDaneError",
+        "eliczydlo.bledy.WynikNierozstrzygniety",
         "eliczydlo.core.stop_9a.RyzykoUtratyLiniowegoError",
         "eliczydlo.faktury.wystaw.WystawFakturyError",
-        "eliczydlo.core.kwoty.NieprawidlowaKwotaError",
-        "eliczydlo.core.backup.KonfiguracjaBackupuError",
-        "eliczydlo.core.backup.CelNiedostepnyError",
         "eliczydlo.uslugi.dokumenty.DuplikatDokumentuError",
         "httpx.TransportError",
         "httpx.RequestError",
@@ -514,7 +512,7 @@ def test_decimal_z_wykladnikiem_idzie_zapisem_pozycyjnym(kwota, na_drucie):
     "napis", ["1E+2", "1e2", "+1", " 1", "1 ", "1.", ".5", "١٢", "1_0", "--1", "", "0x10", "1,5", "NaN", "-Infinity"]
 )
 def test_kwota_na_drucie_musi_byc_dokladna_liczba_dziesietna(napis):
-    with pytest.raises(NieprawidlowaWiadomoscError):
+    with pytest.raises(KodekZdalnyError):
         odkoduj({"$t": "decimal", "v": napis})
 
 
@@ -531,13 +529,13 @@ def test_kwota_nigdy_nie_jest_liczba_json():
 
 @pytest.mark.parametrize("wartosc", [1.5, 0.0, float("nan"), float("inf"), [1.25], {"k": 2.5}])
 def test_float_jest_odmowa_po_stronie_nadawcy(wartosc):
-    with pytest.raises(TypNieobslugiwanyError, match="Decimal"):
+    with pytest.raises(KodekZdalnyError, match="Decimal"):
         zakoduj(wartosc)
 
 
 @pytest.mark.parametrize("wartosc", [Decimal("NaN"), Decimal("Infinity"), Decimal("-Infinity")])
 def test_decimal_nieskonczony_jest_odmowa(wartosc):
-    with pytest.raises(TypNieobslugiwanyError):
+    with pytest.raises(KodekZdalnyError):
         zakoduj(wartosc)
 
 
@@ -571,7 +569,7 @@ def test_decimal_nieskonczony_jest_odmowa(wartosc):
     ],
 )
 def test_odmowy_po_stronie_odbiorcy(tekst):
-    with pytest.raises(NieprawidlowaWiadomoscError):
+    with pytest.raises(KodekZdalnyError):
         z_json(tekst)
 
 
@@ -652,15 +650,15 @@ class _ObcaKlasa:
     "wartosc", [_ObcaDataclassa(1), _ObcaKlasa(), {1, 2}, frozenset({1}), 3 + 4j, object(), range(3), timedelta(1)]
 )
 def test_typ_spoza_rejestru_jest_odmowa_nadawcy(wartosc):
-    with pytest.raises(TypNieobslugiwanyError):
+    with pytest.raises(KodekZdalnyError):
         zakoduj(wartosc)
 
 
 def test_dataclassa_spoza_rejestru_w_wiadomosci_jest_odmowa_odbiorcy():
     obca = '{"$t":"dc","k":"os.system","v":{}}'
-    with pytest.raises(NieprawidlowaWiadomoscError, match="rejestr"):
+    with pytest.raises(KodekZdalnyError, match="rejestr"):
         z_json(obca)
-    with pytest.raises(NieprawidlowaWiadomoscError):
+    with pytest.raises(KodekZdalnyError):
         z_json('{"$t":"dc","k":"tests.test_zdalne_kodek._ObcaDataclassa","v":{"x":1}}')
 
 
@@ -669,11 +667,11 @@ def test_rozjazd_pol_dataclassy_jest_odmowa_a_nie_domyslna_wartoscia():
     klasa = _adnotacja(polecenia.pobierz_dane_firmy.__annotations__["return"], polecenia)
     pelne = json.loads(do_json(_fikcyjna_wartosc(klasa, polecenia)))
     del pelne["v"]["pkd"]
-    with pytest.raises(NieprawidlowaWiadomoscError, match="DaneFirmy"):
+    with pytest.raises(KodekZdalnyError, match="DaneFirmy"):
         odkoduj(pelne)
     pelne = json.loads(do_json(_fikcyjna_wartosc(klasa, polecenia)))
     pelne["v"]["nowe_pole"] = "x"
-    with pytest.raises(NieprawidlowaWiadomoscError, match=nazwa):
+    with pytest.raises(KodekZdalnyError, match=nazwa):
         odkoduj(pelne)
 
 
@@ -735,7 +733,7 @@ def _podklasy(korzen: type) -> set[type]:
 
 
 # Wykonawca na serwerze woła adaptery z `klienci/`, więc do okna wracają
-# tylko wyjątki domeny. Klasy z tych pakietów (np. `KonfiguracjaWebError`
+# tylko wyjątki domeny. Klasy z tych pakietów (np. `KonfiguracjaError`
 # strony) nie przechodzą łączem; test ich nie ładuje i nie liczy, nawet gdy
 # inny plik testów zaimportował je wcześniej w tym samym procesie.
 _POZA_DOMENA = ("eliczydlo.gui", "eliczydlo.web", "eliczydlo.worker", "eliczydlo.proxy", "eliczydlo.__main__")
@@ -843,7 +841,7 @@ def test_wyjatek_w_wiadomosci_o_zlym_ksztalcie_jest_odmowa():
         {k: v for k, v in dobry.items() if k != "tresc"},
         {**dobry, "obce": 1},
     ):
-        with pytest.raises(NieprawidlowaWiadomoscError):
+        with pytest.raises(KodekZdalnyError):
             odkoduj_wyjatek(zepsuty)
 
 

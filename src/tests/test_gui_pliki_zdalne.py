@@ -23,6 +23,7 @@ pytestmark = pytest.mark.gui
 
 from PySide6.QtWidgets import QDialog
 
+from eliczydlo.bledy import OknoError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import pliki_zdalne
@@ -34,13 +35,7 @@ from eliczydlo.gui.screens.faktury_zakup import EkranFakturyZakupu
 from eliczydlo.gui.screens.podatki import EkranPodatki
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
-from eliczydlo.gui.watek_zdalny import (
-    NieobslugiwaneWOknieZdalnymError,
-    PlikZLaptopa,
-    PlikZLaptopaError,
-    _bez_argumentow_serwera,
-    _Wywolanie,
-)
+from eliczydlo.gui.watek_zdalny import PlikZLaptopa, _bez_argumentow_serwera, _Wywolanie
 from eliczydlo.klienci import polecenia
 from eliczydlo.klienci.wykonawca_zdalny import KOD_PLIK_POZA_KORZENIAMI
 from eliczydlo.klienci.zdalny_klient import OdmowaSerweraError
@@ -256,7 +251,7 @@ def test_zalacznik_roczny_ze_zwykla_sciezka_jest_odmowa_przed_polaczeniem(qtbot,
 
     rodzaj, blad = _wyslij(okno, qtbot, "z2", polecenia.zarejestruj_zalacznik_roczny, str(zalacznik))
 
-    assert rodzaj == "blad" and isinstance(blad, NieobslugiwaneWOknieZdalnymError)
+    assert rodzaj == "blad" and isinstance(blad, OknoError)
     assert okno.lacze.wywolania == []
 
 
@@ -265,7 +260,7 @@ def test_brak_pliku_na_laptopie_jest_odmowa_przed_polaczeniem(qtbot, okno, lapto
         okno, qtbot, "z3", polecenia.zarejestruj_zalacznik_roczny, PlikZLaptopa(laptop / "brak.pdf", ROK)
     )
 
-    assert rodzaj == "blad" and isinstance(blad, PlikZLaptopaError)
+    assert rodzaj == "blad" and isinstance(blad, OknoError)
     assert "brak.pdf" in str(blad)
     assert okno.lacze.wywolania == []
 
@@ -283,7 +278,7 @@ def test_plik_z_laptopa_w_argumencie_nieplikowym_jest_odmowa(qtbot, okno, laptop
         kwota_przychodu=PlikZLaptopa(plik, ROK),
     )
 
-    assert rodzaj == "blad" and isinstance(blad, NieobslugiwaneWOknieZdalnymError)
+    assert rodzaj == "blad" and isinstance(blad, OknoError)
     assert okno.lacze.wywolania == []
 
 
@@ -398,7 +393,7 @@ def test_klient_http_okna_nie_przechodzi_przez_lacze():
         polecenia.wyslij_jpk_v7m, "wyslij_jpk_v7m", ("2026-01",), {"client": None, "srodowisko": "test"}, True
     )
 
-    with pytest.raises(NieobslugiwaneWOknieZdalnymError):
+    with pytest.raises(OknoError):
         _bez_argumentow_serwera(z_klientem)
     assert _bez_argumentow_serwera(bez_klienta) == {"srodowisko": "test"}
 

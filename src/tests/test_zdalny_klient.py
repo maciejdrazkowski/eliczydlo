@@ -28,12 +28,19 @@ from typing import Any
 
 import pytest
 
+from eliczydlo.bledy import (
+    KonfiguracjaError,
+    OknoError,
+    WynikNierozstrzygniety,
+)
+from eliczydlo.klienci.zdalne_kodek import OdmowaZdalnaError
 from eliczydlo import __version__
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.klienci import sesja, zdalne, zdalny_klient
 from eliczydlo.klienci import zdalne_kodek as kodek
 from eliczydlo.klienci.wykonawca_zdalny import (
+
     KOD_ARGUMENTY,
     KOD_BRAK_POTWIERDZENIA,
     KOD_COMMAND_ID_ZREALIZOWANY,
@@ -42,13 +49,7 @@ from eliczydlo.klienci.wykonawca_zdalny import (
     KOD_ROZJAZD_WERSJI,
     znacznik_swiezosci,
 )
-from eliczydlo.klienci.zdalny_klient import (
-    KlientZdalny,
-    LimityCzasu,
-    OdmowaSerweraError,
-    PolaczenieZdalneError,
-    WynikNierozstrzygniety,
-)
+from eliczydlo.klienci.zdalny_klient import KlientZdalny, LimityCzasu, OdmowaSerweraError
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 
 SRC = Path(__file__).resolve().parents[1]
@@ -312,20 +313,20 @@ def test_podmioty_oddaje_liste_serwera(st: Stanowisko) -> None:
 
 @pytest.mark.parametrize("klucz", sesja.KLUCZE_ZDALNY)
 def test_brak_klucza_w_zdalny_daje_odmowe_z_nazwa_klucza_bez_uruchamiania_ssh(st: Stanowisko, klucz: str) -> None:
-    with pytest.raises(sesja.KonfiguracjaSesjiError, match=rf"\[zdalny\] {klucz}"):
+    with pytest.raises(KonfiguracjaError, match=rf"\[zdalny\] {klucz}"):
         st.klient(**{klucz: None})  # type: ignore[arg-type]
     assert st.wywolania_ssh() == []
 
 
 def test_brak_sekcji_zdalny_daje_odmowe(st: Stanowisko) -> None:
     cfg = Konfiguracja(katalog_glowny=st.laptop, dane_surowe={"firma": {"nip": NIP_TESTOWY}})
-    with pytest.raises(sesja.KonfiguracjaSesjiError, match=r"\[zdalny\]"):
+    with pytest.raises(KonfiguracjaError, match=r"\[zdalny\]"):
         KlientZdalny(cfg)
 
 
 @pytest.mark.parametrize("host", ["-oProxyCommand=calc", "dwa slowa", "ho\nst"])
 def test_host_z_opcja_lub_spacja_jest_odrzucony(st: Stanowisko, host: str) -> None:
-    with pytest.raises(sesja.KonfiguracjaSesjiError, match="host"):
+    with pytest.raises(KonfiguracjaError, match="host"):
         st.klient(host=host)
 
 
@@ -340,7 +341,7 @@ def test_zerwanie_przed_wyslaniem_daje_polaczenie_zdalne_error_nawet_dla_zapisu(
     st: Stanowisko, tryb: str, fragment: str
 ) -> None:
     command_id = str(uuid.uuid4())
-    with pytest.raises(PolaczenieZdalneError, match=fragment) as e:
+    with pytest.raises(OknoError, match=fragment) as e:
         st.zapisz_srodowisko(st.klient(tryb), command_id=command_id)
     assert e.value.wyslano is False
     assert "Nic nie zostało wykonane" in str(e.value)
@@ -350,14 +351,14 @@ def test_zerwanie_przed_wyslaniem_daje_polaczenie_zdalne_error_nawet_dla_zapisu(
 
 def test_brak_pliku_ssh_daje_polaczenie_zdalne_error(st: Stanowisko) -> None:
     klient = st.klient(ssh=str(st.ssh.parent / "nie-ma-ssh.exe"))
-    with pytest.raises(PolaczenieZdalneError, match="Nie uruchomiono ssh") as e:
+    with pytest.raises(OknoError, match="Nie uruchomiono ssh") as e:
         klient.wersja()
     assert e.value.wyslano is False
 
 
 def test_limit_czasu_przed_wyslaniem_daje_polaczenie_zdalne_error(st: Stanowisko) -> None:
     start = time.monotonic()
-    with pytest.raises(PolaczenieZdalneError, match="limit czasu 2 s") as e:
+    with pytest.raises(OknoError, match="limit czasu 2 s") as e:
         st.zapisz_srodowisko(st.klient("zawieszenie_przed_wyslaniem", limity=LIMITY_CIASNE))
     assert e.value.wyslano is False
     assert time.monotonic() - start < 60
@@ -428,7 +429,7 @@ def test_niepelna_albo_zla_odpowiedz_na_zapis_to_wynik_nierozstrzygniety(st: Sta
 
 
 def test_zerwany_odczyt_po_wyslaniu_to_polaczenie_zdalne_error_do_powtorzenia(st: Stanowisko) -> None:
-    with pytest.raises(PolaczenieZdalneError, match="można powtórzyć") as e:
+    with pytest.raises(OknoError, match="można powtórzyć") as e:
         st.klient("zerwanie_po_wykonaniu").wersja()
     assert e.value.wyslano is True
 
@@ -489,14 +490,14 @@ def test_odswiezenie_po_zapisie_daje_kopie_z_wpisami_polecenia(st: Stanowisko) -
 def test_zla_kopia_daje_polaczenie_zdalne_error_a_poprzednia_zostaje(st: Stanowisko, tryb: str) -> None:
     st.klient().pobierz_kopie(NIP_TESTOWY).conn.close()
     przed = _stan_katalogu(st.katalog_kopii)
-    with pytest.raises(PolaczenieZdalneError):
+    with pytest.raises(OknoError):
         st.klient(tryb).pobierz_kopie(NIP_TESTOWY)
     assert _stan_katalogu(st.katalog_kopii) == przed
     assert [p.name for p in st.katalog_kopii.iterdir()] == [NIP_TESTOWY]
 
 
 def test_zla_kopia_przy_pierwszym_pobraniu_nie_zostawia_plikow(st: Stanowisko) -> None:
-    with pytest.raises(PolaczenieZdalneError, match="SHA-256"):
+    with pytest.raises(OknoError, match="SHA-256"):
         st.klient("odpowiedz_uszkodzona").pobierz_kopie(NIP_TESTOWY)
     assert list(st.katalog_kopii.rglob("*")) == []
 
@@ -602,7 +603,7 @@ def test_wyjatek_adaptera_z_rejestru_kodeka_wraca_jako_ta_sama_klasa(st: Stanowi
 
 
 def test_wyjatek_adaptera_spoza_rejestru_wraca_jako_odmowa_zdalna_z_typem_i_trescia(st: Stanowisko) -> None:
-    with pytest.raises(kodek.OdmowaZdalnaError, match="dozwolone test, prod") as e:
+    with pytest.raises(OdmowaZdalnaError, match="dozwolone test, prod") as e:
         st.klient().wykonaj(
             NIP_TESTOWY, "zmien_srodowisko_ksef", ("zle", "prod"), powod="t", wersja_kopii=st.znacznik()
         )
@@ -623,9 +624,9 @@ def test_argumenty_niepasujace_do_adaptera_to_odmowa_z_kodem(st: Stanowisko) -> 
 
 def test_adapter_lokalny_i_nieznany_to_odmowa_w_oknie_bez_ssh(st: Stanowisko) -> None:
     klient = st.klient()
-    with pytest.raises(zdalne.AdapterPozaListamiError):
+    with pytest.raises(OknoError):
         klient.wykonaj(NIP_TESTOWY, "pobierz_dane_pulpitu", (2026,), powod="t")
-    with pytest.raises(zdalne.AdapterPozaListamiError):
+    with pytest.raises(OknoError):
         klient.wykonaj(NIP_TESTOWY, "nie_ma_takiego_adaptera", powod="t")
     assert st.wywolania_ssh() == []
 
@@ -651,7 +652,7 @@ def test_log_ma_czas_wywolania_i_nie_ma_argumentow_ani_wynikow(
 ) -> None:
     klient = st.klient()
     with caplog.at_level(logging.DEBUG):
-        with pytest.raises(kodek.OdmowaZdalnaError):
+        with pytest.raises(OdmowaZdalnaError):
             klient.wykonaj(
                 NIP_TESTOWY,
                 "zmien_srodowisko_ksef",
@@ -675,7 +676,7 @@ def test_log_ma_czas_wywolania_i_nie_ma_argumentow_ani_wynikow(
 
 def test_log_zawiera_rodzaj_porazki(st: Stanowisko, caplog: pytest.LogCaptureFixture) -> None:
     with caplog.at_level(logging.INFO, logger=zdalny_klient.__name__):
-        with pytest.raises(PolaczenieZdalneError):
+        with pytest.raises(OknoError):
             st.klient("odmowa_polaczenia").wersja()
         with pytest.raises(WynikNierozstrzygniety):
             st.zapisz_srodowisko(st.klient("zerwanie_po_wykonaniu"))
@@ -721,7 +722,7 @@ def test_na_windows_ssh_exe_startuje_z_lista_argumentow_bez_powloki_i_flaga_bez_
         limity=LIMITY_LUZNE,
         plik_klucza=PureWindowsPath(r"C:\Users\Jan\.ssh\klucz"),  # type: ignore[arg-type]
     )
-    with pytest.raises(PolaczenieZdalneError, match="Nie uruchomiono ssh"):
+    with pytest.raises(OknoError, match="Nie uruchomiono ssh"):
         klient.wersja()  # ssh.exe nie istnieje na tym systemie; liczy się sposób uruchomienia
     assert len(zapisane) == 1
     wywolanie = zapisane[0]

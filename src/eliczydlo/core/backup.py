@@ -31,6 +31,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+from eliczydlo.bledy import BackupError
 from eliczydlo.core import db as core_db
 from eliczydlo.core.config import Konfiguracja
 
@@ -45,59 +46,6 @@ _RCLONE_TIMEOUT_S = 300
 #: (nie ma katalogu/pliku) i 7 (błąd krytyczny), które opisują trwały błąd
 #: po naszej stronie i mają zostać zwykłym `BackupError`.
 _RCLONE_KOD_BLAD_PRZEJSCIOWY = 5
-
-
-class BackupError(RuntimeError):
-    """Backup nieudany albo niezweryfikowany: rclone niedostępny, remote
-    crypt nieskonfigurowany, albo `rclone check` wykrył niezgodność."""
-
-
-class CelNiedostepnyError(BackupError):
-    """Zdalny cel backupu był NIEOSIĄGALNY — awaria przejściowa, nie błąd
-    konfiguracji ani niezgodność danych.
-
-    Istnieje wyłącznie po to, żeby warstwa interfejsu miała czym odróżnić
-    stan 6 (usługa zewnętrzna niedostępna) od stanu 5 (błąd).
-    Bez tego rozróżnienia zerwane łącze
-    do Drive'a wygląda na ekranie Backupu dokładnie tak samo jak źle
-    skonfigurowany remote crypt albo wykryta przez `rclone check`
-    niezgodność kopii, a to są trzy różne sytuacje z trzema różnymi
-    wnioskami dla właściciela: „poczekaj", „popraw config", „kopia jest
-    podejrzana".
-
-    Podklasa `BackupError`, a nie osobny typ, celowo: każdy dotychczasowy
-    `except BackupError` łapie ją dalej i nic w wołających się nie psuje.
-    Rozszerzenie jest ADDYTYWNE — kod, który tego rozróżnienia nie
-    potrzebuje, nie musi o nim wiedzieć.
-
-    Podnoszona w DWÓCH miejscach, oba w `_rclone_uruchom`/`_rclone_*`
-    niżej: przekroczony `_RCLONE_TIMEOUT_S` (proces rclone nie zdążył —
-    czyli po naszej stronie nie wiadomo nic ponad to, że nie odpowiedział)
-    oraz kod wyjścia 5 (rclone SAM nazywa to błędem przejściowym).
-
-    UWAGA na granicę interpretacji: timeout przy `copy` nie dowodzi, że
-    nic nie zostało wysłane — dowodzi tylko, że nie zostało to
-    ZWERYFIKOWANE. Dlatego komunikat na ekranie mówi „kopia nie jest
-    potwierdzona", nie „kopia nie powstała"; ta sama zasada, co przy
-    otwartej próbie wysyłki w `faktury/wystaw.py`."""
-
-
-class KonfiguracjaBackupuError(BackupError):
-    """`[backup].zrzuty_katalog_lokalny` nie istnieje w config.toml —
-    WYMAGANY klucz, bez wartości domyślnej, w odróżnieniu od `cele` i
-    `rclone_remote_crypt` (oba już chronione `.get(..., [])`/
-    `.get(..., None)` niżej w tym module): pusta lista celów uczciwie
-    znaczy „nie ma dokąd wysyłać", i program to pokazuje wprost
-. Ścieżka
-    katalogu zrzutów LOKALNYCH nie ma takiego bezpiecznego odpowiednika —
-    podstawiona wartość domyślna (np. `dane/backup`) byłaby programem,
-    który zaczyna zapisywać kopie tam, gdzie nikt mu nie kazał: wyglądałoby
-    to na działający backup, a właściciel dowiedziałby się, gdzie kopie
-    NAPRAWDĘ leżą, dopiero przy próbie odtworzenia. Backup w nieznanym
-    miejscu jest gorszy niż jego brak — daje spokój bez pokrycia. Dlatego
-    ten przypadek zatrzymuje operację (`katalog_zrzutow_lokalny` niżej)
-    zamiast zgadywać, symetrycznie do reguły „warunku niepotwierdzonego
-    nie wolno policzyć jako spełniony"."""
 
 
 @dataclass(frozen=True)
@@ -127,20 +75,20 @@ def katalog_zrzutow_lokalny(cfg: Konfiguracja) -> str:
     """`[backup].zrzuty_katalog_lokalny` — jedyne miejsce, które go czyta;
     `zrob_snapshot` (niżej) i `uslugi.backup.lista_zrzutow` wołają WYŁĄCZNIE
     to, żeby komunikat błędu nie rozjechał się między dwoma modułami. Rzuca
-    `KonfiguracjaBackupuError` zamiast pozwolić na goły `KeyError`, gdy
+    `BackupError` zamiast pozwolić na goły `KeyError`, gdy
     sekcja `[backup]` (albo sam ten klucz w niej) nie istnieje — stan
     świeżej instalacji, ZANIM ktokolwiek skonfigurował lokalizację zrzutów
-    (patrz docstring `KonfiguracjaBackupuError` — dlaczego to NIE dostaje
+    (patrz docstring `BackupError` — dlaczego to NIE dostaje
     wartości domyślnej)."""
     sekcja = cfg.dane_surowe.get("backup")
     if not isinstance(sekcja, dict) or "zrzuty_katalog_lokalny" not in sekcja:
-        raise KonfiguracjaBackupuError(
+        raise BackupError(
             'Brak sekcji [backup] (albo klucza "zrzuty_katalog_lokalny" w '
             "niej) w config.toml. Dopisz przed pierwszą kopią zapasową, "
             "np.:\n\n[backup]\nzrzuty_katalog_lokalny = \"dane/backup\"\n\n"
             "Program NIE zgaduje tej ścieżki — kopia zapisana w miejscu, "
             "którego nikt nie wskazał, wyglądałaby na działający backup, "
-            "a naprawdę nim nie jest."
+            "a naprawdę nim nie jest.", kod="backup.konfiguracja"
         )
     wartosc: str = sekcja["zrzuty_katalog_lokalny"]
     return wartosc
@@ -180,15 +128,15 @@ def segment_podmiotu(cfg: Konfiguracja) -> str:
     Brak NIP-u to odmowa z instrukcją, nie zrzut bez segmentu: kopia,
     o której nie wiadomo, czyjej księgi dotyczy, jest gorsza niż jej brak
     — daje spokój bez pokrycia (ten sam powód, dla którego katalog
-    zrzutów nie ma wartości domyślnej, patrz `KonfiguracjaBackupuError`)."""
+    zrzutów nie ma wartości domyślnej, patrz `BackupError`)."""
     try:
         return cfg.firma_nip
     except KeyError as blad:
-        raise KonfiguracjaBackupuError(
+        raise BackupError(
             "config.toml [firma] nip nie jest ustawiony — backup nie ma czym "
             "oznaczyć kopii. Bez segmentu podmiotu dwa podmioty wskazujące ten "
             "sam cel w chmurze nadpisują sobie zrzuty, a nazwa pliku nie mówi, "
-            "czyjej księgi dotyczy. Uzupełnij NIP przed pierwszą kopią zapasową."
+            "czyjej księgi dotyczy. Uzupełnij NIP przed pierwszą kopią zapasową.", kod="backup.konfiguracja"
         ) from blad
 
 
@@ -252,7 +200,7 @@ def _rclone_uruchom(cfg: Konfiguracja, argumenty: list[str]) -> subprocess.Compl
     except FileNotFoundError as exc:
         raise BackupError(
             f"Nie znaleziono programu rclone ('{exe}') — sprawdź "
-            "'rclone_exe' w config.toml [backup] albo czy rclone jest w PATH."
+            "'rclone_exe' w config.toml [backup] albo czy rclone jest w PATH.", kod="backup.brak_rclone"
         ) from exc
     except subprocess.TimeoutExpired as exc:
         # Do dziś ten wyjątek szedł SUROWY, obok `BackupError` — czyli
@@ -260,10 +208,10 @@ def _rclone_uruchom(cfg: Konfiguracja, argumenty: list[str]) -> subprocess.Compl
         # `subprocess`, którego żaden wołający nie spodziewa się łapać.
         # Na ekranie kończyło się to oknem błędu z nazwą klasy z biblioteki
         # standardowej: komunikatem o programie, nie o sieci.
-        raise CelNiedostepnyError(
+        raise BackupError(
             f"rclone nie odpowiedział w ciągu {_RCLONE_TIMEOUT_S} s "
             f"(polecenie: {' '.join(argumenty[:1])}) — zdalny cel backupu jest "
-            "nieosiągalny albo łącze jest zerwane."
+            "nieosiągalny albo łącze jest zerwane.", kod="backup.cel_niedostepny"
         ) from exc
 
 
@@ -272,7 +220,7 @@ def _blad_rclone(kod: int, komunikat: str) -> BackupError:
     zostaje ta sama, żeby zmiana była czysto typowa i nie ruszała ani
     jednego zdania, które właściciel już zna z ekranu."""
     if kod == _RCLONE_KOD_BLAD_PRZEJSCIOWY:
-        return CelNiedostepnyError(komunikat)
+        return BackupError(komunikat)
     return BackupError(komunikat)
 
 
@@ -301,7 +249,7 @@ def _upewnij_remote_crypt_gotowy(cfg: Konfiguracja) -> str:
         raise BackupError(
             "Brak 'rclone_remote_crypt' w config.toml [backup] — backup "
             "wymaga szyfrowania po stronie klienta i nie "
-            "wiadomo, jakiego remote'u crypt użyć."
+            "wiadomo, jakiego remote'u crypt użyć.", kod="backup.brak_remote_crypt"
         )
     if remote not in _rclone_remotes(cfg):
         raise BackupError(
@@ -312,7 +260,7 @@ def _upewnij_remote_crypt_gotowy(cfg: Konfiguracja) -> str:
             "polecenie „rclone config” i utwórz nim nowy remote typu crypt — "
             "krok po kroku opisuje to dokumentacja backupu, rozdział "
             "„Konfiguracja crypt”. Hasło crypt wpisujesz tam interaktywnie — "
-            "nigdy w pliku, nigdy w tym programie, nigdy w transkrypcie."
+            "nigdy w pliku, nigdy w tym programie, nigdy w transkrypcie.", kod="backup.remote_crypt_nieskonfigurowany"
         )
     return remote
 
@@ -356,17 +304,17 @@ def _rclone_wyslij_i_zweryfikuj(
         # i odwrotnie: uspokojenie go byłoby policzeniem warunku
         # niepotwierdzonego jako spełniony. Oba wnioski są fałszywe, więc
         # zdanie mówi dokładnie tyle, ile wiadomo.
-        raise CelNiedostepnyError(
+        raise BackupError(
             f"rclone check dla '{zdalna_sciezka}' nie doszedł do skutku "
             f"(kod {sprawdz.returncode}, błąd przejściowy) — kopia mogła zostać "
             "wysłana, ale NIE jest zweryfikowana: "
-            f"{sprawdz.stderr.strip() or sprawdz.stdout.strip()}"
+            f"{sprawdz.stderr.strip() or sprawdz.stdout.strip()}", kod="backup.cel_niedostepny"
         )
     if sprawdz.returncode != 0:
         raise BackupError(
             f"rclone check dla '{zdalna_sciezka}' wykrył niezgodność "
             f"(kod {sprawdz.returncode}) — backup NIE jest zweryfikowany: "
-            f"{sprawdz.stderr.strip() or sprawdz.stdout.strip()}"
+            f"{sprawdz.stderr.strip() or sprawdz.stdout.strip()}", kod="backup.rclone_check_niezgodnosc"
         )
 
 
@@ -596,7 +544,7 @@ def probne_odtworzenie(
     if katalog_probny.exists() and any(katalog_probny.iterdir()):
         raise BackupError(
             f"Katalog próbny {katalog_probny} nie jest pusty. Odtworzenie do "
-            "katalogu z danymi mogłoby je nadpisać — wskaż pusty katalog."
+            "katalogu z danymi mogłoby je nadpisać — wskaż pusty katalog.", kod="backup.katalog_probny_niepusty"
         )
     katalog_probny.mkdir(parents=True, exist_ok=True)
 

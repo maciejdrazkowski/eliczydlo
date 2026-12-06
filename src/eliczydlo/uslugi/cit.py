@@ -2,7 +2,6 @@
 ewidencji CIT.
 
 
-
 ## Dlaczego to jest OSOBNY moduł, a nie gałąź w `uslugi/podatki.py`
 
 `uslugi/podatki.py` liczy PIT osoby fizycznej i składkę zdrowotną
@@ -47,12 +46,14 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-from eliczydlo.core.config import Konfiguracja, KonfiguracjaError
+from eliczydlo.bledy import KonfiguracjaError
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi.model import OkresObrotowy
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki.cit import (
+
     CzestotliwoscZaliczek,
     DochodPodatkowy,
     EwidencjaRoczna,
@@ -70,7 +71,6 @@ __all__ = [
     "CzestotliwoscZaliczek",
     "DochodPodatkowy",
     "EwidencjaRoczna",
-    "FormaPrawnaBezCitError",
     "KorektaDochodu",
     "ProfilCit",
     "ProfilCitNieustalonyError",
@@ -102,10 +102,6 @@ __all__ = [
 RODZAJ_KSIEGI_CIT = "ksiegi_handlowe"
 
 
-class FormaPrawnaBezCitError(KonfiguracjaError):
-    """Podmiot nie płaci CIT — jest osobą fizyczną prowadzącą KPiR."""
-
-
 def wymagaj_cit(cfg: Konfiguracja) -> None:
     """Odmawia ewidencji CIT podmiotowi, który płaci PIT.
 
@@ -115,14 +111,14 @@ def wymagaj_cit(cfg: Konfiguracja) -> None:
     zera CIT-u byłoby zdaniem fałszywym, a nie brakiem danych."""
     if cfg.rodzaj_ksiegi == RODZAJ_KSIEGI_CIT:
         return
-    raise FormaPrawnaBezCitError(
+    raise KonfiguracjaError(
         f"Podmiot o forma_prawna = {cfg.forma_prawna!r} prowadzi "
         f"{cfg.rodzaj_ksiegi!r} i płaci podatek dochodowy od osób "
         "FIZYCZNYCH — CIT-u nie płaci wcale.\n"
         "CO ZROBIĆ: podatek dochodowy jednoosobowej działalności liczą "
         "`podatki zaliczka` i `podatki pit36l`. Forma prawna jest "
         "tożsamością podmiotu i nie zmienia się przełącznikiem — spółka to "
-        "osobny podmiot, założony `podmiot zaloz --forma sp_zoo`."
+        "osobny podmiot, założony `podmiot zaloz --forma sp_zoo`.", kod="konfiguracja.forma_prawna_bez_cit"
     )
 
 

@@ -22,8 +22,9 @@ from typing import Callable
 
 import httpx
 
+from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.core import dziennik
-from eliczydlo.core.config import Konfiguracja, KonfiguracjaError
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
 from eliczydlo.faktury import odtworz as faktury_odtworz

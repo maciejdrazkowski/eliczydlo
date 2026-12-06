@@ -19,11 +19,12 @@ from pathlib import Path
 import pytest
 from PySide6.QtCore import Qt
 
+from eliczydlo.bledy import BackupError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui.screens import centrum_backup as ekran_modul
 from eliczydlo.gui.screens.centrum_backup import EkranCentrumBackup
-from eliczydlo.uslugi.backup import BackupError, CelNiedostepnyError, ZrzutLokalny
+from eliczydlo.uslugi.backup import ZrzutLokalny
 from eliczydlo.gui.watek_bazy import WatekBazy
 from tests.conftest import NIP_TESTOWY
 
@@ -67,7 +68,7 @@ def watek_gotowy(qtbot, tmp_path, pomost_zadan):
 def test_brak_sekcji_backup_pokazuje_stan_zamiast_okna_bledu(qtbot, tmp_path, pomost_zadan):
     """u źródła od — dowód mutacyjny: cała sekcja `[backup]`
     NIEOBECNA w config.toml (stan świeżej instalacji, nie sztuczna sytuacja
-    testowa — patrz `uslugi.backup.KonfiguracjaBackupuError`,
+    testowa — patrz `BackupError` z kodem `backup.konfiguracja`,
     `core.backup.katalog_zrzutow_lokalny` i `_pokaz_brak_konfiguracji`).
     Przed naprawą `uslugi.backup.stan_kopii` -> `lista_zrzutow` rzucało
     gołym `KeyError('backup')`, który leciał przez `RouterBledow` jako
@@ -339,7 +340,7 @@ def test_wysylka_zablokowana_gdy_remote_crypt_nieskonfigurowany_lokalne_zrzuty_w
 #
 # Do tej pory ekran nie odróżniał awarii łącza od innych błędów backupu:
 # wszystko było `BackupError` i wszystko kończyło się tym samym oknem
-# komunikatu. `core.backup.CelNiedostepnyError` (timeout rclone albo jego
+# komunikatu. `BackupError` z kodem `backup.cel_niedostepny` (timeout rclone albo jego
 # kod wyjścia 5) daje ekranowi czym to rozdzielić.
 
 
@@ -361,7 +362,7 @@ def test_cel_nieosiagalny_pokazuje_stan_6_i_nie_otwiera_okna_bledu(
 
     ekran._blad(
         ekran_modul._POL_WYSLIJ,
-        CelNiedostepnyError("rclone nie odpowiedział w ciągu 300 s — cel nieosiągalny."),
+        BackupError("rclone nie odpowiedział w ciągu 300 s — cel nieosiągalny.", kod="backup.cel_niedostepny"),
     )
 
     assert ekran._cel_niedostepny != ""
@@ -409,7 +410,7 @@ def test_odswiez_zdejmuje_stan_6(qtbot, watek_gotowy, pomost_zadan):
     ekran = EkranCentrumBackup(cfg, watek)
     qtbot.addWidget(ekran)
 
-    ekran._blad(ekran_modul._POL_WYSLIJ, CelNiedostepnyError("cel nieosiągalny"))
+    ekran._blad(ekran_modul._POL_WYSLIJ, BackupError("cel nieosiągalny", kod="backup.cel_niedostepny"))
     assert ekran._cel_niedostepny != ""
 
     with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
@@ -427,7 +428,7 @@ def test_zmiana_podmiotu_czysci_stan_6(qtbot, watek_gotowy, pomost_zadan):
     ekran = EkranCentrumBackup(cfg, watek)
     qtbot.addWidget(ekran)
 
-    ekran._blad(ekran_modul._POL_WYSLIJ, CelNiedostepnyError("cel nieosiągalny"))
+    ekran._blad(ekran_modul._POL_WYSLIJ, BackupError("cel nieosiągalny", kod="backup.cel_niedostepny"))
     assert ekran._cel_niedostepny != ""
 
     ekran._podmiot_zmieniony("9999999999")

@@ -16,7 +16,8 @@ from pathlib import Path
 
 import pytest
 
-from eliczydlo.core.config import Konfiguracja, KonfiguracjaError
+from eliczydlo.bledy import KonfiguracjaError
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.uslugi import diagnostyka, harmonogram
 from tests.conftest import NIP_TESTOWY
 

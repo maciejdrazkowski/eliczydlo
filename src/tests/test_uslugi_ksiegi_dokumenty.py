@@ -32,10 +32,10 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import BazaError, KonfiguracjaError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.core.podmiot import NiezgodnyPodmiotError
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
@@ -44,6 +44,7 @@ from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty
 from tests.conftest import (
+
     NIP_TESTOWY,
     kontekst_testowy,
     wstaw_rachunek_wlasny_domyslny,
@@ -569,7 +570,7 @@ def test_jednoosobowa_dzialalnosc_dostaje_odmowe_z_instrukcja(
     jakikolwiek wiersz."""
     cfg, conn = jdg
     faktura_id = _wstaw_fakture_sprzedazy(conn)
-    with pytest.raises(ksiegi_dokumenty.FormaPrawnaBezKsiagError) as blad:
+    with pytest.raises(KonfiguracjaError) as blad:
         ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
             cfg,
             conn,
@@ -652,7 +653,7 @@ def test_dekretacja_na_cudzej_bazie_odmawia(
 ) -> None:
     cfg, conn = spolka
     faktura_id = _wstaw_fakture_sprzedazy(conn)
-    with pytest.raises(NiezgodnyPodmiotError):
+    with pytest.raises(BazaError):
         ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
             cfg,
             conn,
@@ -1016,7 +1017,7 @@ def test_kompozycja_odmawia_jednoosobowej_dzialalnosci(
     """Odmowa PRZED wystawieniem: żaden numer faktury nie ma prawa zginąć
     na tym, że ktoś zawołał kompozycję spółki dla JDG."""
     cfg, conn = jdg
-    with pytest.raises(ksiegi_dokumenty.FormaPrawnaBezKsiagError):
+    with pytest.raises(KonfiguracjaError):
         ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
             cfg,
             conn,
@@ -1077,7 +1078,7 @@ def test_prowadzi_ksiegi_handlowe_literowka_odmawia(tmp_path: Path) -> None:
     test jest jedynym miejscem, które tę różnicę mierzy."""
     cfg = _config_firmy(tmp_path, forma="sp_zo")
 
-    with pytest.raises(core_config.KonfiguracjaError, match="sp_zo"):
+    with pytest.raises(KonfiguracjaError, match="sp_zo"):
         ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
 
 

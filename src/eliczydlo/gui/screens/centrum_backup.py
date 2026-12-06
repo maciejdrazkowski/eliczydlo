@@ -24,6 +24,7 @@ from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtWidgets import (
+
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -36,6 +37,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from eliczydlo.bledy import BackupError
 from eliczydlo.core.backup import katalog_zrzutow_lokalny
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia, styl
@@ -43,6 +45,7 @@ from eliczydlo.gui.bez_polaczenia import BannerBezPolaczenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy, potwierdz_nieodwracalne
 from eliczydlo.gui.model_backup import ModelZrzutyBackup
 from eliczydlo.gui.powloka import (
+
     Karta,
     NakladkaZajetosci,
     PustyStan,
@@ -51,13 +54,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
-from eliczydlo.uslugi.backup import (
-    CelNiedostepnyError,
-    KonfiguracjaBackupuError,
-    StanKopii,
-    WynikProbnegoOdtworzenia,
-    ZrzutLokalny,
-)
+from eliczydlo.uslugi.backup import StanKopii, WynikProbnegoOdtworzenia, ZrzutLokalny
 
 _POL_STAN = "centrum_backup_stan"
 _POL_KOPIA = "centrum_backup_kopia"
@@ -255,7 +252,8 @@ class EkranCentrumBackup(QWidget):
         # brakujący klucz (patrz `_blad`/`_ustaw_stan_przyciskow`).
         self._brak_konfiguracji: str = ""
         # Stan 6 (usługa zewnętrzna niedostępna):
-        # zdalny cel backupu nieosiągalny — `core.backup.CelNiedostepnyError`.
+        # zdalny cel backupu nieosiągalny — `BackupError` z kodem
+        # `backup.cel_niedostepny`.
         # Niepusty napis -> ekran pokazuje powód w kaflu gotowości wysyłki i
         # wyszarza WYŁĄCZNIE „Wyślij do chmury".
         #
@@ -370,7 +368,7 @@ class EkranCentrumBackup(QWidget):
 
     def _pokaz_brak_konfiguracji(self, komunikat: str) -> None:
         """Stan 9: `[backup]` nieobecna w config.toml — patrz
-        `uslugi.backup.KonfiguracjaBackupuError`. Kafle mówią wprost, dlaczego nic
+        `BackupError` z kodem `backup.konfiguracja`. Kafle mówią wprost, dlaczego nic
         nie widać, zamiast udawać „pusty pierwotny" (stan 3), z którego
         użytkownik mógłby wywnioskować, że wystarczy kliknąć „+ Utwórz
         kopię" — a to by się rozbiło o ten sam brakujący klucz."""
@@ -534,33 +532,36 @@ class EkranCentrumBackup(QWidget):
         # awarią — ekran pokazuje to trwale w kaflach
         # (`_pokaz_brak_konfiguracji`), zamiast oknem błędu, które
         # właściciel musiałby zamknąć przy każdym uruchomieniu programu
-        # zanim cokolwiek zobaczy. `KonfiguracjaBackupuError` jest nazwaną
-        # odmową domenową podniesioną u źródła (`core.backup.
+        # zanim cokolwiek zobaczy. `BackupError` z kodem `backup.konfiguracja`
+        # jest nazwaną odmową domenową podniesioną u źródła (`core.backup.
         # katalog_zrzutow_lokalny`), nie zgadywaniem po typie wyjątku z
         # indeksowania słownika. Dotyczy wyłącznie `_POL_STAN` (odczyt
         # startowy) — akcje mutujące (`_POL_KOPIA`/`_POL_ODTWORZENIE`/
         # `_POL_WYSLIJ`) nie mogą już dostać tego wyjątku, bo przyciski są
         # wtedy wyłączone (patrz `_ustaw_stan_przyciskow`); gdyby mimo to
         # dostały, spadają na zwykłe okno błędu niżej.
-        if id_polecenia == _POL_STAN and isinstance(wyjatek, KonfiguracjaBackupuError):
+        if id_polecenia == _POL_STAN and (
+            isinstance(wyjatek, BackupError) and wyjatek.kod == "backup.konfiguracja"
+        ):
             self._pokaz_brak_konfiguracji(str(wyjatek))
             return
         # Tryb zdalny bez połączenia: o braku połączenia mówi pasek kopii,
         # ekran pokazuje stan zamiast okna błędu (patrz `gui.bez_polaczenia`).
         if id_polecenia == _POL_STAN and self._banner_polaczenia.pokaz_gdy_brak_polaczenia(wyjatek):
             return
-        # Stan 6, nie stan 5. `CelNiedostepnyError` (podklasa `BackupError`,
-        # podnoszona u źródła w `core.backup` przy timeoucie rclone i przy
-        # jego kodzie wyjścia 5) znaczy „zdalny cel nieosiągalny" — czyli
+        # Stan 6, nie stan 5. `BackupError` z kodem `backup.cel_niedostepny`,
+        # podnoszony u źródła w `core.backup` przy timeoucie rclone i przy
+        # jego kodzie wyjścia 5, znaczy „zdalny cel nieosiągalny" — czyli
         # awarię PRZEJŚCIOWĄ, po której nie ma czego poprawiać w programie
         # ani w config.toml. Trzy sytuacje, które do dziś wyglądały na tym
         # ekranie identycznie, mają teraz trzy różne wnioski: „poczekaj"
-        # (tu), „popraw config" (zwykły `BackupError` o remote crypt),
-        # „kopia jest podejrzana" (`rclone check` wykrył niezgodność).
+        # (tu), „popraw config" (`BackupError` z kodem `backup.konfiguracja`
+        # o remote crypt), „kopia jest podejrzana" (`rclone check` wykrył
+        # niezgodność).
         # Świadomie bez `pokaz_blad_domenowy`: w stanie 6 dane lokalne
         # zostają widoczne, a tabela zrzutów lokalnych jest
         # w czasie awarii chmury najważniejszą rzeczą na tym ekranie.
-        if isinstance(wyjatek, CelNiedostepnyError):
+        if isinstance(wyjatek, BackupError) and wyjatek.kod == "backup.cel_niedostepny":
             self._pokaz_cel_niedostepny(str(wyjatek))
             return
         pokaz_blad_domenowy(self, wyjatek)

@@ -39,24 +39,16 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
+from eliczydlo.bledy import BackupError, nazwa_bledu
 from eliczydlo.core import backup as core_backup
 from eliczydlo.core import dziennik
-from eliczydlo.core.backup import (
-    BackupError,
-    CelBackupu,
-    CelNiedostepnyError,
-    KonfiguracjaBackupuError,
-    WynikProbnegoOdtworzenia,
-)
+from eliczydlo.core.backup import CelBackupu, WynikProbnegoOdtworzenia
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.uslugi.wejscie import operacja
 
 __all__ = [
-    "BackupError",
-    "CelNiedostepnyError",
-    "KonfiguracjaBackupuError",
     "CelBackupu",
     "WynikProbnegoOdtworzenia",
     "ZrzutLokalny",
@@ -268,7 +260,7 @@ def lista_zrzutow(cfg: Konfiguracja) -> tuple[ZrzutLokalny, ...]:
     odświeżeniu ekranu.
 
     `core_backup.katalog_zrzutow_lokalny` (nie indeksowanie wprost) —
-    rzuca opisaną `KonfiguracjaBackupuError`, gdy `[backup]` nie istnieje
+    rzuca opisaną `BackupError`, gdy `[backup]` nie istnieje
     w config.toml, zamiast gołego `KeyError`; `gui.screens.
     centrum_backup` łapie ten typ i pokazuje stan „brak konfiguracji"
     zamiast okna błędu."""
@@ -466,7 +458,7 @@ def zastosuj_retencje(
                         f"Nie udało się skasować starego zrzutu {plik.name}: "
                         f"{blad}. Sprzątanie przerwane; nowa kopia i jej wpis w "
                         "dzienniku są bezpieczne, a to, co zdążyło zniknąć, "
-                        "zapisano w dzienniku jako `backup_retencja`."
+                        "zapisano w dzienniku jako `backup_retencja`.", kod="backup.retencja_kasowanie"
                     ) from blad
                 usuniete.append(plik.name)
         finally:
@@ -601,7 +593,7 @@ def testuj_odtworzenie(
                     f"{_OPERACJA_TESTU_ODTWORZENIA}.nieudana",
                     "backup",
                     dane_po={
-                        "blad": type(blad).__name__,
+                        "blad": nazwa_bledu(blad),
                         "komunikat": str(blad),
                         "sciezka_zrzutu": sciezka_zrzutu.name,
                     },
@@ -646,7 +638,7 @@ def wyslij(
                     "backup_wyslij.nieudana",
                     "backup",
                     dane_po={
-                        "blad": type(blad).__name__,
+                        "blad": nazwa_bledu(blad),
                         "komunikat": str(blad),
                         "zrzut": zrzut.name,
                     },
@@ -693,7 +685,7 @@ def wyslij_pliki(
 
     Odmawia, zanim cokolwiek wyśle, gdy:
     - brakuje klucza `[sciezki] biezace` albo `eksport` (reguła 5,
-      `KonfiguracjaBackupuError`);
+      `BackupError`);
     - któryś katalog nie istnieje (kopia „udana” bez dokumentów dawałaby
       spokój bez pokrycia);
     - aktywny cel nie wymaga szyfrowania: te pliki zawierają dane osobowe
@@ -707,9 +699,9 @@ def wyslij_pliki(
         try:
             sciezka = cfg.sciezka(klucz)
         except KeyError as blad:
-            raise KonfiguracjaBackupuError(
+            raise BackupError(
                 f"Brak klucza [sciezki] {klucz} w config.toml — `backup pliki` "
-                "nie wie, który katalog skopiować."
+                "nie wie, który katalog skopiować.", kod="backup.konfiguracja"
             ) from blad
         katalogi.append((podkatalog, sciezka))
     # Kopie załączników powstają dopiero z pierwszym przyjętym plikiem,
@@ -723,7 +715,7 @@ def wyslij_pliki(
                 if not sciezka.is_dir():
                     raise BackupError(
                         f"Katalog {sciezka} nie istnieje — kopia plików wstrzymana, "
-                        "bo pusty cel wyglądałby jak udana kopia."
+                        "bo pusty cel wyglądałby jak udana kopia.", kod="backup.katalog_plikow_nie_istnieje"
                     )
             wyslane: list[str] = []
             for cel in core_backup.cele_backupu(cfg):
@@ -733,7 +725,7 @@ def wyslij_pliki(
                     raise BackupError(
                         f"Cel '{cel.nazwa}' nie wymaga szyfrowania — pliki z "
                         "20_BIEZACE (dane osobowe i finansowe) jadą wyłącznie do "
-                        "celu z szyfrowaniem po stronie klienta (remote crypt)."
+                        "celu z szyfrowaniem po stronie klienta (remote crypt).", kod="backup.cel_bez_szyfrowania"
                     )
                 core_backup._upewnij_remote_crypt_gotowy(cfg)
                 gniazdo = f"{cel.sciezka.rstrip('/')}/{core_backup.segment_podmiotu(cfg)}"
@@ -744,7 +736,7 @@ def wyslij_pliki(
             if not wyslane:
                 raise BackupError(
                     "Żaden cel w [[backup.cele]] nie jest aktywny — pliki nie "
-                    "zostały nigdzie skopiowane."
+                    "zostały nigdzie skopiowane.", kod="backup.brak_aktywnego_celu"
                 )
         except BackupError as blad:
             with transakcja(conn):
@@ -752,7 +744,7 @@ def wyslij_pliki(
                     conn,
                     "backup_pliki.nieudana",
                     "backup",
-                    dane_po={"blad": type(blad).__name__, "komunikat": str(blad)},
+                    dane_po={"blad": nazwa_bledu(blad), "komunikat": str(blad)},
                 )
             raise
         with transakcja(conn):

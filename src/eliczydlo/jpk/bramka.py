@@ -30,8 +30,9 @@ from typing import Literal
 
 import httpx
 
+from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.core import sekrety
-from eliczydlo.core.config import Konfiguracja, KonfiguracjaError
+from eliczydlo.core.config import Konfiguracja
 
 TrybAutoryzacji = Literal["token_eus", "dane_autoryzujace"]
 
@@ -114,7 +115,7 @@ def sprawdz_tryb_autoryzacji(cfg: Konfiguracja, tryb: TrybAutoryzacji) -> None:
         "(tryb_autoryzacji='token_eus', tryb domyślny — token wygenerujesz w "
         "e-US: Płatności i deklaracje -> e-bramka JPK_VAT) albo podpisz plik "
         "podpisem kwalifikowanym / pieczęcią elektroniczną spółki poza "
-        "programem."
+        "programem.", kod="konfiguracja.jpk_tryb_autoryzacji_nieobslugiwany"
     )
 
 
@@ -129,7 +130,7 @@ def _naglowki_autoryzacji(cfg: Konfiguracja, tryb: TrybAutoryzacji) -> dict[str,
                 "token_eus_wygenerowano. Wygeneruj token w e-Urzędzie "
                 "Skarbowym (Płatności i deklaracje -> e-bramka JPK_VAT) i "
                 "zapisz oba pola w secrets.toml, albo wywołaj z "
-                "tryb_autoryzacji='dane_autoryzujace'."
+                "tryb_autoryzacji='dane_autoryzujace'.", kod="konfiguracja.jpk_brak_tokenu_eus"
             )
         return {"Authorization": f"Bearer {token.token}"}
 

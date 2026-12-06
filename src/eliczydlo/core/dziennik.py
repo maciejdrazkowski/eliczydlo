@@ -31,6 +31,7 @@ from typing import Any
 
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.kontekst import biezacy
+from eliczydlo.bledy import nazwa_bledu
 from eliczydlo.core.transakcja import po_wycofaniu, transakcja
 
 
@@ -135,7 +136,7 @@ def zapisz_probe(
                 f"{operacja}.nieudana",
                 encja,
                 dane_przed,
-                {"blad": type(awaria).__name__, "komunikat": str(awaria)},
+                {"blad": nazwa_bledu(awaria), "komunikat": str(awaria)},
                 encja_id,
             )
 

@@ -689,7 +689,7 @@ def test_krok7_spolki_domyka_miesiac_zamiast_pieczetowac_kpir(
     MUTACJA-DOWOD: w `_zamknij_miesiac` zamień `polecenia.domknij_miesiac`
     z powrotem na `polecenia.zamknij_miesiac` — asercja o wpisie
     `rozliczenie_miesiac_domkniety` czerwienieje (lista pusta), a
-    zlecenie kończy się `FormaPrawnaBezKpirError`. Druga mutacja: usuń
+    zlecenie kończy się `KonfiguracjaError`. Druga mutacja: usuń
     warunek `podsumowanie.okres_obrotowy_id is None` — okno spółki
     otwiera czerwone potwierdzenie i `pytest.fail` w atrapie `exec`
     zatrzymuje test."""

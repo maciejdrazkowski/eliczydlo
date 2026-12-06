@@ -21,6 +21,7 @@ from pathlib import Path
 from PySide6.QtCore import Signal
 from PySide6.QtGui import QResizeEvent
 from PySide6.QtWidgets import (
+
     QComboBox,
     QDialog,
     QDialogButtonBox,
@@ -34,12 +35,18 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from eliczydlo.bledy import (
+    nazwa_bledu,
+    BazaError,
+    InicjacjaError,
+    KonfiguracjaError,
+    OknoError,
+    RejestrError,
+)
 from eliczydlo.core import kontekst as core_kontekst
-from eliczydlo.core.config import ZMIENNA_SRODOWISKOWA_CONFIG, KonfiguracjaError
-from eliczydlo.core.db import ZapisDoProdukcjiWTestachError
+from eliczydlo.core.config import ZMIENNA_SRODOWISKOWA_CONFIG
 from eliczydlo.gui import powloka
 from eliczydlo.gui.logowanie import LOGGER_NAZWA
-from eliczydlo.gui.watek_zdalny import BladStartuZdalnegoError
 from eliczydlo.uslugi import inicjacja, rejestr_podmiotow
 
 _KROKI_ODTWORZENIA = """Baza (dane/eliczydlo.db) jest źródłem prawdy OPERACYJNEJ, ale nie
@@ -80,7 +87,7 @@ Co sprawdzić:
 
 
 def _rozpoznaj_przyczyne(wyjatek: BaseException) -> str:
-    if isinstance(wyjatek, BladStartuZdalnegoError):
+    if isinstance(wyjatek, OknoError):
         return (
             "Okno pracuje na kopii ksiąg z serwera i nie mogło jej przygotować: "
             "bez połączenia nie ma z czego czytać.\n\n"
@@ -94,7 +101,7 @@ def _rozpoznaj_przyczyne(wyjatek: BaseException) -> str:
             "istniejącego configu albo założenie nowego podmiotu."
             f"\n\nSzczegóły: {wyjatek}"
         )
-    if isinstance(wyjatek, ZapisDoProdukcjiWTestachError):
+    if isinstance(wyjatek, BazaError):
         # Nie powinno wystąpić poza testami — bezpiecznik reaguje tylko
         # pod pytest — ale rozpoznanie kosztuje nic, a ukrycie za
         # generycznym opisem niżej byłoby mylące, gdyby jednak wystąpiło.
@@ -113,7 +120,7 @@ def _rozpoznaj_przyczyne(wyjatek: BaseException) -> str:
             "przez inny proces (np. drugie uruchomienie programu).\n\n"
             f"Szczegóły: {wyjatek}"
         )
-    return f"Nierozpoznany błąd startu ({type(wyjatek).__name__}).\n\nSzczegóły: {wyjatek}"
+    return f"Nierozpoznany błąd startu ({nazwa_bledu(wyjatek)}).\n\nSzczegóły: {wyjatek}"
 
 
 def _katalog_wyznaczony_zmienna() -> Path | None:
@@ -220,7 +227,7 @@ class DialogNowegoPodmiotu(QDialog):
                 data_rozpoczecia=data_rozpoczecia,
                 forma_prawna=self.forma.currentData(),
             )
-        except (inicjacja.InicjacjaError, rejestr_podmiotow.RejestrError) as e:
+        except (InicjacjaError, RejestrError) as e:
             self.komunikat.setText(str(e))
             return
         logging.getLogger(LOGGER_NAZWA).info(
@@ -247,7 +254,7 @@ class EkranAwaryjny(QWidget):
         # odtworzenia zostają OSOBNYM `QTextEdit` niżej (nie w `punkty`
         # tej klasy) — to wielozdaniowa, numerowana procedura, nie
         # jednoakapitowe wypunktowanie, jakie `PustyStan` zna.
-        zdalny = isinstance(wyjatek, BladStartuZdalnegoError)
+        zdalny = isinstance(wyjatek, OknoError)
         self._stan_awarii = powloka.PustyStan(
             powloka.STAN_ZABLOKOWANE,
             "awaria-odzyskiwanie",

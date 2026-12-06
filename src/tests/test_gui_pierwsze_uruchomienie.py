@@ -27,6 +27,7 @@ pytestmark = pytest.mark.gui
 
 from PySide6.QtWidgets import QDialog
 
+from eliczydlo.bledy import InicjacjaError, KonfiguracjaError
 from eliczydlo import __main__ as cli
 from eliczydlo.core import config as core_config
 from eliczydlo.gui import aplikacja, ekran_awaryjny, logowanie
@@ -126,7 +127,7 @@ def test_start_bez_configu_zostawia_wpis_w_gui_log_w_katalogu_ze_zmiennej(
 
 
 def test_brak_configu_daje_ekran_z_obiema_drogami(qtbot):
-    ekran = EkranAwaryjny(core_config.KonfiguracjaError("brak configu"))
+    ekran = EkranAwaryjny(KonfiguracjaError("brak configu"))
     qtbot.addWidget(ekran)
 
     assert ekran.przycisk_wskaz.text().startswith("Wskaż istniejący config")
@@ -146,7 +147,7 @@ def test_wskazanie_configu_emituje_wybrana_sciezke(qtbot, tmp_path, monkeypatch)
     monkeypatch.setattr(
         ekran_awaryjny.QFileDialog, "getOpenFileName", lambda *a, **k: (str(wybrany), "")
     )
-    ekran = EkranAwaryjny(core_config.KonfiguracjaError("brak configu"))
+    ekran = EkranAwaryjny(KonfiguracjaError("brak configu"))
     qtbot.addWidget(ekran)
 
     with qtbot.waitSignal(ekran.config_wskazany, timeout=2000) as blok:
@@ -157,7 +158,7 @@ def test_wskazanie_configu_emituje_wybrana_sciezke(qtbot, tmp_path, monkeypatch)
 
 def test_anulowanie_wyboru_configu_nic_nie_emituje(qtbot, monkeypatch):
     monkeypatch.setattr(ekran_awaryjny.QFileDialog, "getOpenFileName", lambda *a, **k: ("", ""))
-    ekran = EkranAwaryjny(core_config.KonfiguracjaError("brak configu"))
+    ekran = EkranAwaryjny(KonfiguracjaError("brak configu"))
     qtbot.addWidget(ekran)
 
     with qtbot.assertNotEmitted(ekran.config_wskazany):
@@ -179,7 +180,7 @@ def test_nowy_podmiot_woła_zaloz_podmiot_z_tymi_samymi_argumentami_co_cli(
 
     def podstawiona(*args, **kwargs):
         wolania.append((args, kwargs))
-        raise inicjacja.InicjacjaError("podstawione, nic nie powstaje")
+        raise InicjacjaError("podstawione, nic nie powstaje")
 
     monkeypatch.setattr(inicjacja, "zaloz_podmiot", podstawiona)
     katalog = tmp_path / "nowy"
@@ -318,7 +319,7 @@ def test_przycisk_nowego_podmiotu_pokazuje_czynnosci_wlasciciela_i_oddaje_config
         return dialog.result()
 
     monkeypatch.setattr(DialogNowegoPodmiotu, "exec", wypelnij_i_zaloz)
-    ekran = EkranAwaryjny(core_config.KonfiguracjaError("brak configu"))
+    ekran = EkranAwaryjny(KonfiguracjaError("brak configu"))
     qtbot.addWidget(ekran)
     ekran.show()
 
@@ -348,7 +349,7 @@ def test_nowy_podmiot_bez_zmiennej_pyta_o_katalog(qtbot, tmp_path, monkeypatch, 
         return QDialog.DialogCode.Rejected
 
     monkeypatch.setattr(DialogNowegoPodmiotu, "exec", zapamietaj)
-    ekran = EkranAwaryjny(core_config.KonfiguracjaError("brak configu"))
+    ekran = EkranAwaryjny(KonfiguracjaError("brak configu"))
     qtbot.addWidget(ekran)
 
     ekran.przycisk_nowy.click()
@@ -381,7 +382,7 @@ def test_wskazany_config_chowa_ekran_i_startuje_okno(qtbot, tmp_path, rejestr, m
     plik = _config_na_dysku(tmp_path, rejestr)
     start: list[object] = []
     monkeypatch.setattr(aplikacja, "_wystartuj", lambda cfg, log, uchwyty: start.append(cfg))
-    ekran = EkranAwaryjny(core_config.KonfiguracjaError("brak configu"))
+    ekran = EkranAwaryjny(KonfiguracjaError("brak configu"))
     qtbot.addWidget(ekran)
     ekran.show()
 
@@ -396,7 +397,7 @@ def test_zly_wskazany_config_zostaje_na_ekranie_i_w_logu(qtbot, tmp_path, monkey
     sciezka_log = logowanie.skonfiguruj_logowanie(tmp_path / "logi")
     start: list[object] = []
     monkeypatch.setattr(aplikacja, "_wystartuj", lambda cfg, log, uchwyty: start.append(cfg))
-    ekran = EkranAwaryjny(core_config.KonfiguracjaError("brak configu"))
+    ekran = EkranAwaryjny(KonfiguracjaError("brak configu"))
     qtbot.addWidget(ekran)
     ekran.show()
     nie_ma = tmp_path / "nie-ma" / "config.toml"
@@ -421,7 +422,7 @@ def test_ekran_awaryjny_ze_startu_zwraca_config_do_startu_okna(qtbot, tmp_path, 
     )
     uchwyty: dict[str, object] = {}
 
-    aplikacja._pokaz_ekran_awaryjny(core_config.KonfiguracjaError("brak configu"), sciezka_log, uchwyty)
+    aplikacja._pokaz_ekran_awaryjny(KonfiguracjaError("brak configu"), sciezka_log, uchwyty)
 
     ekran = uchwyty["ekran_awaryjny"]
     qtbot.addWidget(ekran)  # type: ignore[arg-type]
@@ -447,7 +448,7 @@ def test_zmienna_na_plik_o_innej_nazwie_niz_config_toml_nie_wyznacza_katalogu(
         return QDialog.DialogCode.Rejected
 
     monkeypatch.setattr(DialogNowegoPodmiotu, "exec", zapamietaj)
-    ekran = EkranAwaryjny(core_config.KonfiguracjaError("brak configu"))
+    ekran = EkranAwaryjny(KonfiguracjaError("brak configu"))
     qtbot.addWidget(ekran)
 
     ekran.przycisk_nowy.click()

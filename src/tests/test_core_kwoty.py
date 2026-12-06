@@ -7,8 +7,9 @@ from decimal import Decimal
 
 import pytest
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.kwoty import (
-    NieprawidlowaKwotaError,
+
     formatuj_kwote,
     formatuj_procent,
     kwota_slownie,
@@ -47,7 +48,7 @@ def test_parsuj_kwote_poprawne(tekst, oczekiwana):
     ],
 )
 def test_parsuj_kwote_bledne_rzuca_wyjatek_dla_uzytkownika(tekst):
-    with pytest.raises(NieprawidlowaKwotaError) as exc_info:
+    with pytest.raises(NieprawidloweDaneError) as exc_info:
         parsuj_kwote(tekst)
     komunikat = str(exc_info.value)
     # Komunikat jest pisany pod użytkownika końcowego, nie pod
@@ -57,7 +58,7 @@ def test_parsuj_kwote_bledne_rzuca_wyjatek_dla_uzytkownika(tekst):
 
 
 def test_parsuj_kwote_wymaga_tekstu():
-    with pytest.raises(NieprawidlowaKwotaError):
+    with pytest.raises(NieprawidloweDaneError):
         parsuj_kwote(1234.56)  # type: ignore[arg-type]
 
 
@@ -98,7 +99,7 @@ def test_parsuj_procent_poprawne(tekst, oczekiwana):
 
 @pytest.mark.parametrize("tekst", ["", "   ", "abc", "12,34,56", "20%%"])
 def test_parsuj_procent_bledne_rzuca_wyjatek_dla_uzytkownika(tekst):
-    with pytest.raises(NieprawidlowaKwotaError) as exc_info:
+    with pytest.raises(NieprawidloweDaneError) as exc_info:
         parsuj_procent(tekst)
     komunikat = str(exc_info.value)
     assert "parametrem" not in komunikat.lower()
@@ -106,7 +107,7 @@ def test_parsuj_procent_bledne_rzuca_wyjatek_dla_uzytkownika(tekst):
 
 
 def test_parsuj_procent_wymaga_tekstu():
-    with pytest.raises(NieprawidlowaKwotaError):
+    with pytest.raises(NieprawidloweDaneError):
         parsuj_procent(20.5)  # type: ignore[arg-type]
 
 

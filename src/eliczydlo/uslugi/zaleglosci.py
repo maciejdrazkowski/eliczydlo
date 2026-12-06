@@ -90,6 +90,7 @@ from eliczydlo.podatki import wplaty
 from eliczydlo.podatki.stawki import BrakStawekDlaRokuError
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
+from eliczydlo.bledy import nazwa_bledu
 from eliczydlo.uslugi import podatki as uslugi_podatki
 
 __all__ = [
@@ -356,7 +357,7 @@ def zaleglosci(
                     Nieustalone(
                         okres,
                         obowiazek,
-                        f"{obowiazek}: {type(blad).__name__}: {blad}",
+                        f"{obowiazek}: {nazwa_bledu(blad)}: {blad}",
                     )
                 )
                 continue
@@ -512,7 +513,7 @@ def zaleglosci(
         except Exception as blad:  # noqa: BLE001 — szeroko celowo, jak wyżej
             nie_sprawdzono.append(
                 Nieustalone(
-                    okres, "wpłata VAT", f"wpłata VAT: {type(blad).__name__}: {blad}"
+                    okres, "wpłata VAT", f"wpłata VAT: {nazwa_bledu(blad)}: {blad}"
                 )
             )
             continue

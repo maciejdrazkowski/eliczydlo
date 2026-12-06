@@ -31,6 +31,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.core import config as core_config
 from eliczydlo.gui import logowanie
 from eliczydlo.gui.aplikacja import _wskazany_config, _zaloguj_i_zbuduj_ekran_awaryjny
@@ -159,12 +160,12 @@ def test_config_nieistniejacy_konczy_sie_odmowa_i_ekranem_awaryjnym(
     sciezka_log = logowanie.skonfiguruj_logowanie(tmp_path / "logi")
     sciezka_config = _wskazany_config(["--config", str(tmp_path / "nie-ma-takiego-pliku.toml")])
 
-    with pytest.raises(core_config.KonfiguracjaError, match="--config"):
+    with pytest.raises(KonfiguracjaError, match="--config"):
         core_config.wczytaj(sciezka_config=sciezka_config)
 
     try:
         core_config.wczytaj(sciezka_config=sciezka_config)
-    except core_config.KonfiguracjaError as e:
+    except KonfiguracjaError as e:
         ekran = _zaloguj_i_zbuduj_ekran_awaryjny(e, sciezka_log)
     qtbot.addWidget(ekran)
 

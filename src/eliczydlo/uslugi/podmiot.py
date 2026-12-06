@@ -15,15 +15,14 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 
+from eliczydlo.bledy import BazaError
 from eliczydlo.core import db
 from eliczydlo.core import podmiot as core_podmiot
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.core.podmiot import BrakPodmiotuError, NiezgodnyPodmiotError, Podmiot
+from eliczydlo.core.podmiot import Podmiot
 from eliczydlo.core.transakcja import transakcja
 
 __all__ = [
-    "NiezgodnyPodmiotError",
-    "BrakPodmiotuError",
     "Podmiot",
     "OpisSrodowiska",
     "zapewnij_podmiot",
@@ -42,12 +41,12 @@ def _nazwa_firmy(cfg: Konfiguracja) -> str:
 def zapewnij_podmiot(cfg: Konfiguracja, conn: sqlite3.Connection) -> Podmiot:
     """Zwraca właściciela bazy, zakładając go przy pierwszym otwarciu.
 
-    Podnosi `NiezgodnyPodmiotError`, gdy baza należy do innego NIP-u niż
+    Podnosi `BazaError`, gdy baza należy do innego NIP-u niż
     ten z `config.toml`."""
     istniejacy = core_podmiot.wczytaj(conn)
     if istniejacy is not None:
         if istniejacy.entity_id != cfg.firma_nip:
-            raise NiezgodnyPodmiotError(
+            raise BazaError(
                 f"Ta baza należy do podmiotu {istniejacy.entity_id} "
                 f"({istniejacy.nazwa}), a config.toml opisuje {cfg.firma_nip} "
                 f"({_nazwa_firmy(cfg)}).\n"
@@ -56,7 +55,7 @@ def zapewnij_podmiot(cfg: Konfiguracja, conn: sqlite3.Connection) -> Podmiot:
                 "Sprawdź, który config.toml jest w użyciu (`--config`, "
                 "zmienna środowiskowa ELICZYDLO_CONFIG) i jego "
                 "`[sciezki] baza_danych`, albo skrót, którym uruchomiono "
-                "program."
+                "program.", kod="baza.niezgodny_podmiot"
             )
         return istniejacy
 
@@ -101,15 +100,15 @@ def opis_srodowiska(cfg: Konfiguracja, conn: sqlite3.Connection) -> OpisSrodowis
     """Czysty odczyt (bez `kontekst` — nic nie mutuje): podmiot, ścieżka i rozmiar
     pliku bazy, `PRAGMA integrity_check`, stan migracji.
 
-    Podnosi `BrakPodmiotuError`, gdyby `podmiot` był pusty — stan spoza
+    Podnosi `BazaError`, gdyby `podmiot` był pusty — stan spoza
     normalnego biegu programu (baza podmieniona pod otwartym oknem), bo
     `gui/watek_bazy.py` woła `zapewnij_podmiot`
     przed pokazaniem okna głównego."""
     istniejacy = core_podmiot.wczytaj(conn)
     if istniejacy is None:
-        raise BrakPodmiotuError(
+        raise BazaError(
             "Ta baza nie ma zapisanego właściciela. Zamknij i otwórz "
-            "program ponownie."
+            "program ponownie.", kod="baza.brak_podmiotu"
         )
 
     sciezka_bazy = cfg.sciezka("baza_danych")

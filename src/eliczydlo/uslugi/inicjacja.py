@@ -29,16 +29,16 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
+from eliczydlo.bledy import InicjacjaError, KonfiguracjaError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db, dziennik
-from eliczydlo.core.config import Konfiguracja, KonfiguracjaError
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.uslugi import harmonogram, podmiot as uslugi_podmiot, wejscie
 from eliczydlo.uslugi import rejestr_podmiotow
 
 __all__ = [
-    "InicjacjaError",
     "WynikZalozenia",
     "SZABLON_CONFIG",
     "braki_konfiguracji",
@@ -46,14 +46,6 @@ __all__ = [
     "zaloz_podmiot",
     "zbuduj_config",
 ]
-
-
-class InicjacjaError(RuntimeError):
-    """Nie wolno założyć podmiotu w tym miejscu albo z tymi danymi.
-
-    Zawsze PRZED jakimkolwiek zapisem na dysk — procedura, która odmawia
-    w połowie, zostawia katalog z configiem i bez bazy, czyli dokładnie
-    ten stan pośredni, którego istnienie było powodem."""
 
 
 #: Szablon `config.toml` nowego podmiotu.
@@ -280,7 +272,7 @@ def zbuduj_config(
             f"{', '.join(repr(f) for f in core_config.FORMY_PRAWNE)}.\n"
             '"jdg" to jednoosobowa działalność gospodarcza (KPiR), "sp_zoo" '
             "to spółka z ograniczoną odpowiedzialnością (pełne księgi "
-            "rachunkowe)."
+            "rachunkowe).", kod="inicjacja.forma_prawna_nieznana"
         )
     bloki = {
         klucz: wartosc.format(data_rozpoczecia=data_rozpoczecia.isoformat())
@@ -407,7 +399,7 @@ def normalizuj_nip(nip: str) -> str:
             f"NIP {nip!r} nie ma dziesięciu cyfr. Podaj NIP podmiotu — to on "
             "jest identyfikatorem bazy (entity_id), segmentem katalogu "
             "sekretów, segmentem ścieżki kopii zapasowych i częścią nazwy "
-            "zadania w Harmonogramie Windows."
+            "zadania w Harmonogramie Windows.", kod="inicjacja.nip"
         )
     return cyfry
 
@@ -428,7 +420,7 @@ def _zapewnij_wolny_katalog(katalog: Path) -> None:
 
     Odruchowa droga na skróty — skopiuj katalog istniejącej firmy, zmień
     `config.toml`, skasuj bazę — kończy się ekranem awaryjnym
-    `BazaZnikNietaError`: plik bazy nie istnieje, a
+    `BazaError`: plik bazy nie istnieje, a
     `dane/eksport` przyszedł razem z kopią, więc program słusznie widzi
     UTRATĘ bazy, nie pierwsze uruchomienie. Odmowa TUTAJ mówi o tym
     zawczasu, zamiast zostawiać właścicielowi ekran awaryjny na dzień
@@ -439,7 +431,7 @@ def _zapewnij_wolny_katalog(katalog: Path) -> None:
     if not katalog.is_dir():
         raise InicjacjaError(
             f"{katalog} istnieje i nie jest katalogiem. Wskaż katalog, w "
-            "którym ma zamieszkać nowy podmiot."
+            "którym ma zamieszkać nowy podmiot.", kod="inicjacja.katalog_zajety"
         )
     zawartosc = sorted(p.name for p in katalog.iterdir() if not _jest_sladem_logu_okna(p))
     if zawartosc:
@@ -451,7 +443,7 @@ def _zapewnij_wolny_katalog(katalog: Path) -> None:
             "dane/eksport, a wtedy brak pliku bazy wygląda dla programu jak "
             "jej UTRATA (ekran awaryjny) — i słusznie, bo tak samo wygląda "
             "awaria dysku.\n"
-            "CO ZROBIĆ: wskaż nowy, pusty katalog."
+            "CO ZROBIĆ: wskaż nowy, pusty katalog.", kod="inicjacja.katalog_niepusty"
         )
 
 
@@ -479,7 +471,7 @@ def _zapewnij_brak_configu_nadrzednego(katalog: Path) -> None:
         "ZAŁOŻENIE ODMÓWIONE — program szuka config.toml IDĄC W GÓRĘ, więc "
         "uruchomienie bez `--config` i bez zmiennej ELICZYDLO_CONFIG "
         "trafiłoby w tamten podmiot, nie w nowy.\n"
-        "CO ZROBIĆ: wskaż katalog poza tamtym drzewem."
+        "CO ZROBIĆ: wskaż katalog poza tamtym drzewem.", kod="inicjacja.config_nadrzedny"
     )
 
 
@@ -650,7 +642,7 @@ def zaloz_podmiot(
             "rachunkowe). To nie jest ustawienie, które da się poprawić "
             "później: forma prawna jest tożsamością podmiotu, a jej zmiana "
             "znaczy nowy podmiot, nową bazę i nowy wpis w rejestrze.\n"
-            "CO ZROBIĆ: dodaj --forma jdg albo --forma sp_zoo."
+            "CO ZROBIĆ: dodaj --forma jdg albo --forma sp_zoo.", kod="inicjacja.forma_prawna_brak"
         )
     # Nieznana forma odrzucona TU, a nie dopiero w `zbuduj_config` niżej:
     # tamto wołanie jest już po `mkdir`, a odmowa po utworzeniu katalogu
@@ -659,7 +651,7 @@ def zaloz_podmiot(
         raise InicjacjaError(
             f"Forma prawna {forma_prawna!r} nieznana — dozwolone: "
             f"{', '.join(repr(f) for f in core_config.FORMY_PRAWNE)}.\n"
-            "ZAŁOŻENIE ODMÓWIONE, zanim cokolwiek powstało na dysku."
+            "ZAŁOŻENIE ODMÓWIONE, zanim cokolwiek powstało na dysku.", kod="inicjacja.forma_prawna_nieznana"
         )
     nip_znormalizowany = normalizuj_nip(nip)
 
@@ -668,14 +660,14 @@ def zaloz_podmiot(
             f"Koperta operacji mówi w imieniu podmiotu {kontekst.entity_id}, "
             f"a zakładany podmiot to {nip_znormalizowany}.\n"
             "ZAŁOŻENIE ODMÓWIONE — ślad w dzienniku zdarzeń nowej bazy "
-            "wskazywałby na cudzy podmiot."
+            "wskazywałby na cudzy podmiot.", kod="inicjacja.koperta_inny_podmiot"
         )
 
     if not nazwa.strip():
         raise InicjacjaError(
             "Nazwa podmiotu jest pusta. Nazwa trafia do tabeli `podmiot` i "
             "to ona pojawia się w komunikacie odmowy przy pomyłce o bazę — "
-            "sam NIP nie mówi człowiekowi, którą firmę właśnie otworzył."
+            "sam NIP nie mówi człowiekowi, którą firmę właśnie otworzył.", kod="inicjacja.nazwa_pusta"
         )
 
     katalog = Path(katalog)
@@ -685,7 +677,7 @@ def zaloz_podmiot(
                 f"Podmiot {nip_znormalizowany} jest już w rejestrze — jego "
                 f"config.toml to {wpis.plik_config}.\n"
                 "ZAŁOŻENIE ODMÓWIONE, zanim cokolwiek powstało na dysku. "
-                "Jeden NIP to jedna baza."
+                "Jeden NIP to jedna baza.", kod="inicjacja.podmiot_juz_w_rejestrze"
             )
 
     _zapewnij_wolny_katalog(katalog)

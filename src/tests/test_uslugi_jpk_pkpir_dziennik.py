@@ -26,6 +26,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import BazaError
 from eliczydlo.core import db, dziennik
 from eliczydlo.core import podmiot as core_podmiot
 from eliczydlo.core.kontekst import Kontekst
@@ -116,7 +117,7 @@ def test_generacja_pkpir_w_cudzej_bazie_odmowiona_bez_pliku_i_bez_wpisu(conn, cf
         entity_id=_NIP_OBCY, source="gui", reason="pomyłkowo wskazany plik bazy"
     )
 
-    with pytest.raises(core_podmiot.NiezgodnyPodmiotError):
+    with pytest.raises(BazaError):
         polecenia.generuj_jpk_pkpir(cfg, conn, _ROK, kontekst=obca_koperta)
 
     assert dziennik.wpisy(conn, encja="jpk_pkpir") == []

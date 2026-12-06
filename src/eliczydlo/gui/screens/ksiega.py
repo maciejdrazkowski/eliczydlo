@@ -83,6 +83,7 @@ from eliczydlo.gui.powloka import (
     naglowek_ekranu,
     zastosuj_wyglad_tabeli,
 )
+from eliczydlo.bledy import nazwa_bledu
 from eliczydlo.kpir.widok import WierszKpir
 
 _WSZYSTKIE_MIESIACE = "(wszystkie miesiące)"
@@ -376,7 +377,7 @@ class EkranKsiega(QWidget):
         self._filtr_miesiaca.setCurrentIndex(0)
         self._filtr_miesiaca.blockSignals(False)
         self._etykieta_stan.setText(
-            f"NIE WIADOMO — nie udało się wczytać księgi ({type(wyjatek).__name__}). "
+            f"NIE WIADOMO — nie udało się wczytać księgi ({nazwa_bledu(wyjatek)}). "
             "To NIE znaczy, że rok jest bez wpisów. Treść błędu: patrz okno "
             "komunikatu. Odśwież ekran, aby spróbować ponownie."
         )

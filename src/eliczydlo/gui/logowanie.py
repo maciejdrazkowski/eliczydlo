@@ -1,3 +1,4 @@
+
 """Log plikowy z rotacją + `sys.excepthook` (:
 "`pythonw` zjada wyjścia" — przy starcie bez konsoli `sys.stdout` jest
 `None`, więc ostrzeżenia drukowane w domenie znikają bezgłośnie, a
@@ -17,6 +18,8 @@ awaryjnym fallbackiem do katalogu tymczasowego systemu, gdyby repo nie
 dało się zlokalizować."""
 
 from __future__ import annotations
+
+from eliczydlo.bledy import KonfiguracjaError
 
 import logging
 import os
@@ -50,7 +53,7 @@ def znajdz_katalog_logow() -> Path:
     katalogu tymczasowym) trafiałby do PRAWDZIWEGO repo, znalezionego
     przez samo przeszukiwanie w górę od lokalizacji pakietu (dokładnie
     ten sam rodzaj pomyłki, który opisuje
-    `core.db.ZapisDoProdukcjiWTestachError`)."""
+    `BazaError` z kodem `baza.zapis_do_produkcji_w_testach`)."""
     from eliczydlo.core import config as core_config
 
     # Zmienna wyznacza katalog logu także wtedy, gdy wskazanego pliku jeszcze
@@ -63,7 +66,7 @@ def znajdz_katalog_logow() -> Path:
 
     try:
         root = core_config.znajdz_katalog_glowny()
-    except core_config.KonfiguracjaError:
+    except KonfiguracjaError:
         return Path(tempfile.gettempdir()) / "eliczydlo-gui-logi"
     return root / "dane" / "logi"
 

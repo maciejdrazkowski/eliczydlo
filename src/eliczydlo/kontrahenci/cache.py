@@ -53,7 +53,7 @@ def zapisz(
     1. Niezależność musiałaby iść przez `conn.commit`, a ten kasuje
        savepointy SQLite — wołający, który trzyma otwarty blok
        `core.transakcja.transakcja`, straciłby możliwość wycofania
-       CAŁEJ swojej operacji (`SavepointZniszczonyError`). Cena za
+       CAŁEJ swojej operacji (`BazaError`). Cena za
        zachowanie jednego wiersza cache to porzucone w połowie
        księgowanie faktury.
     2. Drugie połączenie też nie: `BEGIN IMMEDIATE` wołającego trzyma

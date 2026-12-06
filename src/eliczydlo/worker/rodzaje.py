@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, cast
 
+from eliczydlo.bledy import KolejkaError
 from eliczydlo.klienci import polecenia
 
 #: rodzaj -> nazwa funkcji w `eliczydlo.klienci.polecenia`.
@@ -29,18 +30,14 @@ ADAPTERY: dict[str, str] = {
 }
 
 
-class BrakAdapteraError(RuntimeError):
-    """Rodzaj z kolejki bez adaptera w `klienci/polecenia.py`."""
-
-
 def adapter(rodzaj: str) -> Callable[..., Any]:
     nazwa = ADAPTERY.get(rodzaj)
     if nazwa is None:
-        raise BrakAdapteraError(f"Rodzaj zadania {rodzaj!r} nie ma adaptera w mapie workera.")
+        raise KolejkaError(f"Rodzaj zadania {rodzaj!r} nie ma adaptera w mapie workera.", kod="kolejka.brak_adaptera")
     funkcja = getattr(polecenia, nazwa, None)
     if not callable(funkcja):
-        raise BrakAdapteraError(
-            f"Adapter {nazwa!r} (rodzaj {rodzaj!r}) nie istnieje w klienci/polecenia.py."
+        raise KolejkaError(
+            f"Adapter {nazwa!r} (rodzaj {rodzaj!r}) nie istnieje w klienci/polecenia.py.", kod="kolejka.brak_adaptera"
         )
     # `getattr` zwraca `Any`, a `callable` go nie zawęża; `cast` nazywa
     # to, co sprawdzenie wyżej już udowodniło (obiekt jest wywoływalny).

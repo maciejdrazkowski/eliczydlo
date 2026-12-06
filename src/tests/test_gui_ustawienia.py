@@ -50,6 +50,7 @@ from pathlib import Path
 import pytest
 from PySide6.QtWidgets import QDialog
 
+from eliczydlo.bledy import UstawieniaError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.gui import polecenia
@@ -57,7 +58,6 @@ from eliczydlo.gui.dialogi_ksef import PotwierdzenieZmianySrodowiskaDialog
 from eliczydlo.gui.screens.ustawienia import EkranUstawienia
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
-from eliczydlo.uslugi.ustawienia import UstawieniaError
 from tests.conftest import NIP_TESTOWY
 
 

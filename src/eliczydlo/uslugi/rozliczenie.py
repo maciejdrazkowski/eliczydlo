@@ -87,8 +87,9 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Literal
 
+from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.core import dziennik
-from eliczydlo.core.config import Konfiguracja, KonfiguracjaError
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.transakcja import transakcja
@@ -874,7 +875,6 @@ def _problemy_bank(conn: sqlite3.Connection, okres: str) -> list[Problem]:
     ]
 
 
-
 def _problemy_rozrachunkow(conn: sqlite3.Connection, okres: str) -> list[Problem]:
     """Krok 2 toru ksiąg — pozycja wyciągu, którą bank już dopasował do
     faktury, a której żadne rozliczenie rozrachunku jeszcze nie zdjęło.
@@ -1289,7 +1289,6 @@ def _krok(
     )
 
 
-
 def _stan_kroku_wyliczen_ksiegi(
     conn: sqlite3.Connection,
     okres: str,
@@ -1691,13 +1690,22 @@ def waliduj_gotowosc_roku(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int)
     obejmuje `rok` — bo rok podatkowy spółki mieszka w `okres_obrotowy
     .data_od`/`data_do` (migracja 0033) i wolno mu być dłuższy niż
     dwanaście miesięcy. Brak okresu jest odmową
-    (`BrakOkresuObrotowegoError`), nie cichym powrotem do kalendarza."""
+    (`KonfiguracjaError`), nie cichym powrotem do kalendarza."""
     if _prowadzi_ksiegi(cfg):
         okres_obrotowy = ksiegi_model.okres_dla_daty(
             conn, date(rok, 12, 31)
         ) or ksiegi_model.okres_dla_daty(conn, date(rok, 1, 1))
         if okres_obrotowy is None:
-            raise BrakOkresuObrotowegoError(rok)
+            raise KonfiguracjaError(
+                f"Rok {rok} nie należy do żadnego okresu obrotowego w tej bazie. "
+                "Księgi rachunkowe zamyka się za OKRES OBROTOWY, nie za rok "
+                "kalendarzowy — bez okresu nie wiadomo, które miesiące do niego "
+                "należą.\n"
+                "CO ZROBIĆ: `python -m eliczydlo ksiegi okres lista` pokazuje "
+                "okresy tej bazy; `ksiegi okres otworz --nazwa NAZWA --od "
+                "RRRR-MM-DD --do RRRR-MM-DD` zakłada brakujący.",
+                kod="konfiguracja.brak_okresu_obrotowego",
+            )
         miesiace = _miesiace_okresu_obrotowego(okres_obrotowy)
     else:
         miesiace = [f"{rok}-{numer:02d}" for numer in range(1, 13)]
@@ -1715,29 +1723,6 @@ def waliduj_gotowosc_roku(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int)
 
     if wg_miesiaca:
         raise RokNiegotowyError(rok, wg_miesiaca)
-
-
-class BrakOkresuObrotowegoError(KonfiguracjaError):
-    """Rok, o który pyta brama, nie ma w bazie okresu obrotowego.
-
-    Odmowa, nie podstawienie kalendarza. Wymaganie rokiem spółki
-    jest OKRES OBROTOWY (`okres_obrotowy.data_od`–`data_do`, migracja
-    0033), a nie dwanaście miesięcy nazwanych tak samo jak rok
-    kalendarzowy — pierwszy okres spółki założonej w drugiej połowie roku
-    wolno połączyć z rokiem następnym. Przyjęcie kalendarza „na wszelki
-    wypadek" pytałoby o miesiące, których księgi nie obejmują, i milczało
-    o miesiącach, które obejmują."""
-
-    def __init__(self, rok: int) -> None:
-        super().__init__(
-            f"Rok {rok} nie należy do żadnego okresu obrotowego w tej bazie. "
-            "Księgi rachunkowe zamyka się za OKRES OBROTOWY, nie za rok "
-            "kalendarzowy — bez okresu nie wiadomo, które miesiące do niego "
-            "należą.\n"
-            "CO ZROBIĆ: `python -m eliczydlo ksiegi okres lista` pokazuje "
-            "okresy tej bazy; `ksiegi okres otworz --nazwa NAZWA --od "
-            "RRRR-MM-DD --do RRRR-MM-DD` zakłada brakujący."
-        )
 
 
 class KontrolaNiegotowaError(RuntimeError):
@@ -1836,7 +1821,6 @@ class WyliczeniaMiesiaca:
     policzono_ts: str
     #: `razem_tekst` jako `Decimal` (`None`, gdy suma jest nieznana).
     razem: Decimal | None = None
-
 
 
 #: Zdania „nie dotyczy" dla spółki z o.o.
@@ -2379,7 +2363,6 @@ def _status_zobowiazania(
     return "czesciowo"
 
 
-
 def _zobowiazanie_cit(
     zaliczka_cit: podatki_cit.Zaliczka | None,
     *,
@@ -2897,7 +2880,6 @@ def _artefakt(nazwa: str, format_pliku: str, sciezka: Path | None) -> Artefakt:
     )
 
 
-
 def _sciezka_jpk_v7m(
     conn: sqlite3.Connection, okres: str, *, rok: int, biezace: Path | None
 ) -> Path | None:
@@ -3248,26 +3230,6 @@ def podsumowanie_zamkniecia(
     )
 
 
-class DomkniecieNieDotyczyError(KonfiguracjaError):
-    """`rozliczenie domknij` wołane na podmiocie prowadzącym KPiR.
-
-    Miękkie domknięcie istnieje dlatego, że ustawa o rachunkowości
-    nie zna zamknięcia miesiąca — zna zamknięcie ksiąg za rok obrotowy
-    (art. 12 ust. 2). Jednoosobowa działalność ma zamknięcie miesiąca
-    PRAWDZIWE, z pieczęcią i sumą kontrolną (`kpir.zamkniecie
-    .zamknij_miesiac`). Dołożenie jej drugiej, słabszej drogi domknięcia
-    dałoby dwie czynności o tej samej nazwie i różnej mocy — a to jest
-    dokładnie ten rodzaj rozjazdu, którego pilnuje reguła twarda 4."""
-
-    def __init__(self) -> None:
-        super().__init__(
-            "Miękkie domknięcie miesiąca dotyczy wyłącznie ksiąg rachunkowych. "
-            "Podatkowa księga przychodów i rozchodów ma zamknięcie miesiąca "
-            "PRAWDZIWE — z pieczęcią i sumą kontrolną.\n"
-            "CO ZROBIĆ: `python -m eliczydlo kpir zamknij --okres RRRR-MM`."
-        )
-
-
 def domknij_miesiac(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -3315,7 +3277,13 @@ def domknij_miesiac(
     nie dokłada, bo miękkie domknięcie nie ma stanu do przechowania:
     całą jego treścią jest to, że w danej chwili warunki były spełnione."""
     if not _prowadzi_ksiegi(cfg):
-        raise DomkniecieNieDotyczyError()
+        raise KonfiguracjaError(
+            "Miękkie domknięcie miesiąca dotyczy wyłącznie ksiąg rachunkowych. "
+            "Podatkowa księga przychodów i rozchodów ma zamknięcie miesiąca "
+            "PRAWDZIWE — z pieczęcią i sumą kontrolną.\n"
+            "CO ZROBIĆ: `python -m eliczydlo kpir zamknij --okres RRRR-MM`.",
+            kod="konfiguracja.domkniecie_nie_dotyczy",
+        )
 
     obchodzone = waliduj_gotowosc_miesiaca(
         cfg, conn, okres, mimo_ostrzezen=mimo_ostrzezen, uzasadnienie=uzasadnienie

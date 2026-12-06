@@ -1,7 +1,7 @@
 """Testy bezpiecznika `core.db.polacz`: pod pytest zapis do bazy POZA
 katalogiem tymczasowym systemu jest zablokowany bez jawnego opt-in
 (patrz `eliczydlo/core/db.py`, docstring
-`ZapisDoProdukcjiWTestachError`).
+`BazaError`).
 
 Testy NIE dotykają prawdziwego repo — żeby przetestować gałąź
 "ścieżka POZA katalogiem tymczasowym", podszywamy się pod
@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import BazaError
 from eliczydlo.core import db
 
 
@@ -29,7 +30,7 @@ def test_polacz_pod_pytest_blokuje_sciezke_spoza_tmp_bez_optin(tmp_path, monkeyp
 
     sciezka_wygladajaca_na_produkcje = tmp_path / "wyglada-jak-repo" / "eliczydlo.db"
 
-    with pytest.raises(db.ZapisDoProdukcjiWTestachError) as exc_info:
+    with pytest.raises(BazaError) as exc_info:
         db.polacz(sciezka_wygladajaca_na_produkcje)
 
     komunikat = str(exc_info.value)
@@ -104,5 +105,5 @@ def test_regresja_incydentu_25_08_2026_config_bez_argumentow_pod_pytest(monkeypa
     korzen_repo = Path(__file__).resolve().parents[2]
     assert sciezka_produkcyjna.resolve().is_relative_to(korzen_repo)
 
-    with pytest.raises(db.ZapisDoProdukcjiWTestachError):
+    with pytest.raises(BazaError):
         db.polacz(sciezka_produkcyjna)

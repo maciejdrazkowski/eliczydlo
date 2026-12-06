@@ -31,15 +31,13 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
+from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.core import dziennik
-from eliczydlo.core.config import Konfiguracja, KonfiguracjaError
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent, parsuj_kwote
 from eliczydlo.core.pliki import oznacz_plik_nieaktualny
-from eliczydlo.uslugi.okres_dzialalnosci import (
-    OkresPozaDzialalnosciaError,
-    sprawdz_okres_w_zakresie_dzialalnosci,
-)
+from eliczydlo.uslugi.okres_dzialalnosci import sprawdz_okres_w_zakresie_dzialalnosci
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.dokumenty.model import Dokument
@@ -49,6 +47,7 @@ from eliczydlo.kpir import stan as kpir_stan
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.podatki import (
+
     danina_solidarnosciowa,
     deklaracja,
     obliczenia,
@@ -1747,7 +1746,7 @@ def _data_rozpoczecia_dzialalnosci(cfg: Konfiguracja) -> date:
             "Bez niej program nie wie, od kiedy działalność istnieje — nie ma "
             "jak ustalić miesiąca startowego roku składkowego ani rozstrzygnąć, "
             "czy za wybrany rok w ogóle jest co rozliczać. Uzupełnij ją przed "
-            "otwarciem rozliczenia rocznego."
+            "otwarciem rozliczenia rocznego.", kod="konfiguracja.dzialalnosc_data_rozpoczecia"
         ) from blad
 
 
@@ -2539,7 +2538,7 @@ def _zeznanie_pit36l_xml_zapisz(
     except ValueError:
         # Bez wartości w komunikacie: to dana osobowa, a komunikat idzie na stronę.
         raise KonfiguracjaError(
-            "config.toml [podatnik] data_urodzenia: zły format RRRR-MM-DD."
+            "config.toml [podatnik] data_urodzenia: zły format RRRR-MM-DD.", kod="konfiguracja.podatnik_data_urodzenia_format"
         ) from None
     adres = cfg.podatnik_adres_zamieszkania
     kod_urzedu = podatki_profil.kod_urzedu_dla_okresu(

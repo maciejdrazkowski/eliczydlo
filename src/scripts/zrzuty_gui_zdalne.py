@@ -86,6 +86,7 @@ import httpx  # noqa: E402
 from PySide6.QtCore import QLocale, QPoint, QRect, Qt  # noqa: E402
 from PySide6.QtGui import QFont, QFontDatabase  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
+
     QApplication,
     QComboBox,
     QDialog,
@@ -94,6 +95,7 @@ from PySide6.QtWidgets import (  # noqa: E402
     QWidget,
 )
 
+from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.core import config as core_config  # noqa: E402
 from eliczydlo.core import db  # noqa: E402
 from eliczydlo.core.kontekst import Kontekst  # noqa: E402
@@ -403,7 +405,7 @@ def _pierwsze_uruchomienie() -> None:
     plik = Path(os.environ["ELICZYDLO_CONFIG"])
     try:
         core_config.wczytaj(sciezka_config=plik)
-    except core_config.KonfiguracjaError as odmowa:
+    except KonfiguracjaError as odmowa:
         wyjatek = odmowa
     else:
         raise RuntimeError("Config pierwszego uruchomienia istnieje, a nie powinien.")

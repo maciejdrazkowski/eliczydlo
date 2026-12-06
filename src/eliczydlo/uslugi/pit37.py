@@ -16,13 +16,15 @@ import sqlite3
 from datetime import date
 from decimal import Decimal
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
-from eliczydlo.core.kwoty import NieprawidlowaKwotaError, parsuj_kwote
+from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki import pit37
 from eliczydlo.podatki.pit37 import (
+
     InformacjaPit,
     NieprawidlowaInformacjaPitError,
     ZestawieniePit37,
@@ -51,7 +53,7 @@ def _kwota_pola(tekst: str | None, nazwa_pola: str) -> Decimal:
         )
     try:
         kwota = parsuj_kwote(tekst)
-    except NieprawidlowaKwotaError as blad:
+    except NieprawidloweDaneError as blad:
         raise NieprawidlowaInformacjaPitError(f"„{nazwa_pola}”: {blad}") from blad
     if not kwota.is_finite() or kwota != kwota.quantize(Decimal("0.01")):
         raise NieprawidlowaInformacjaPitError(

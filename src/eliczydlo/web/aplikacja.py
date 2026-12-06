@@ -27,6 +27,7 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.responses import PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
+from eliczydlo.bledy import BazaError, KonfiguracjaError
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.web import ekrany
 from eliczydlo.web.limity import LimitTresci
@@ -34,6 +35,7 @@ from eliczydlo.web.strony import KATALOG_STATYKOW, SZABLONY, przekieruj
 from eliczydlo.web.trasy import logowanie, zadania
 from eliczydlo.web.ustawienia import UstawieniaWeb
 from eliczydlo.web.zaleznosci import (
+
     WymaganeLogowanie,
     baza_kont,
     baza_podmiotu,
@@ -98,9 +100,8 @@ def zloz_aplikacje(ust: UstawieniaWeb) -> FastAPI:
 
     app.add_exception_handler(WymaganeLogowanie, wymagane_logowanie)
     for wyjatek in (
-        sesja_bazy.BazaNieprzygotowanaError,
-        sesja_bazy.BazaPrzeniesionaError,
-        sesja_bazy.KonfiguracjaSesjiError,
+        BazaError,
+        KonfiguracjaError,
     ):
         app.add_exception_handler(wyjatek, baza_niedostepna)
 

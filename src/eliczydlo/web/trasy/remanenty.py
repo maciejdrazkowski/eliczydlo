@@ -25,9 +25,10 @@ from typing import Any
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import Response
 
-from eliczydlo.core.kwoty import NieprawidlowaKwotaError
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.klienci import polecenia
 from eliczydlo.klienci.formularze_remanentu import (
+
     BrakPozycjiSpisuError,
     NiezgodnoscZArkuszemError,
     SpisRemanentu,
@@ -35,6 +36,7 @@ from eliczydlo.klienci.formularze_remanentu import (
 )
 from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import (
+
     Ekran,
     Kolumna,
     KontekstEkranu,
@@ -248,7 +250,7 @@ def podglad(
         data = _data_spisu(rodzaj, rok_i, data_spisu)
         try:
             spis = _spis(wiersze, bool(spis_pusty))
-        except (NieprawidlowaKwotaError, NiezgodnoscZArkuszemError, BrakPozycjiSpisuError) as blad:
+        except (NieprawidloweDaneError, NiezgodnoscZArkuszemError, BrakPozycjiSpisuError) as blad:
             widok = _widok(
                 kon,
                 rok_i,
@@ -309,7 +311,7 @@ def zapisz(
         data = _data_spisu(rodzaj, rok_i, data_spisu)
         try:
             spis = _spis(wiersze, bool(spis_pusty))
-        except (NieprawidlowaKwotaError, NiezgodnoscZArkuszemError, BrakPozycjiSpisuError) as blad:
+        except (NieprawidloweDaneError, NiezgodnoscZArkuszemError, BrakPozycjiSpisuError) as blad:
             raise HTTPException(status_code=400, detail=str(blad)) from blad
 
         def wykonaj() -> dict[str, Any]:

@@ -45,6 +45,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import BackupError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.uslugi import backup as uslugi_backup
@@ -390,7 +391,7 @@ def test_blad_kasowania_zostawia_slad_po_faktycznie_usunietych(
 
     monkeypatch.setattr(Path, "unlink", _unlink_odmawiajacy)
 
-    with pytest.raises(uslugi_backup.BackupError) as zlapany:
+    with pytest.raises(BackupError) as zlapany:
         uslugi_backup.zastosuj_retencje(cfg, conn, kontekst=kontekst, teraz=TERAZ)
 
     monkeypatch.undo()
@@ -436,7 +437,7 @@ def test_odmowa_na_pierwszym_pliku_nie_zostawia_pustego_wpisu(
 
     monkeypatch.setattr(Path, "unlink", _unlink_odmawiajacy)
 
-    with pytest.raises(uslugi_backup.BackupError):
+    with pytest.raises(BackupError):
         uslugi_backup.zastosuj_retencje(cfg, conn, kontekst=kontekst, teraz=TERAZ)
 
     monkeypatch.undo()

@@ -16,8 +16,9 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
+from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo import __version__
-from eliczydlo.core.config import Konfiguracja, KonfiguracjaError
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.pliki import oznacz_plik_nieaktualny
 from eliczydlo.podatki import deklaracja, rejestr_regul, skladka_roczna, stawki
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
@@ -82,7 +83,7 @@ def dra_kedu(
 
     Odmawia bez zapisu pliku: format okresu i kwiecień
     (`kedu.BrakWzoruKEDUError`), okres przed startem działalności
-    (`OkresPozaDzialalnosciaError`), brak reguł na okres
+    (`KonfiguracjaError`), brak reguł na okres
     (`rejestr_regul.BrakRegulyError` z nazwą reguły), brak danych płatnika
     (`DraKeduError`, `KonfiguracjaError`, `BrakOkresuUbezpieczeniaError`),
     kod tytułu inny niż 05 10 xx (`ZakresSkladekNieobslugiwanyError`:
@@ -184,7 +185,7 @@ def _dra_kedu_zapisz(
     except ValueError:
         # Bez wartości w komunikacie: to dana osobowa, a komunikat idzie na stronę.
         raise KonfiguracjaError(
-            "config.toml [podatnik] data_urodzenia: zły format RRRR-MM-DD."
+            "config.toml [podatnik] data_urodzenia: zły format RRRR-MM-DD.", kod="konfiguracja.podatnik_data_urodzenia_format"
         ) from None
     platnik = _platnik(conn)
     if not platnik.pesel:

@@ -46,6 +46,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import Response
 from markupsafe import Markup
 
+from eliczydlo.bledy import KolejkaError
 from eliczydlo.faktury.model import STAWKI_DOPUSZCZONE
 from eliczydlo.klienci import polecenia
 from eliczydlo.klienci.formularze_faktury import BladFormularzaFakturyError
@@ -53,6 +54,7 @@ from eliczydlo.rejestr_vat.model import OPISY_GTU
 from eliczydlo.uslugi import kolejka
 from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import (
+
     Ekran,
     Kolumna,
     dostepny,
@@ -64,6 +66,7 @@ from eliczydlo.web.ekrany import (
 )
 from eliczydlo.web.ekrany_gui import TOR_KSIEGI_HANDLOWE
 from eliczydlo.web.komponenty import (
+
     miesiac_z_zapytania,
     nr_ksef_html,
     plakietka_ksiegowania,
@@ -72,6 +75,7 @@ from eliczydlo.web.komponenty import (
     zakladki_miesiecy,
 )
 from eliczydlo.web.formularz_faktury import (
+
     ETYKIETY_STAWEK,
     ETYKIETY_TRYBOW,
     TRYBY_VAT,
@@ -223,8 +227,8 @@ def zapytaj_ksef(request: Request, proba_id: int, token_operacji: str = Form("")
                 {"proba_id": proba_id},
                 kontekst=kon.kontekst(f"strona: zapytanie KSeF o przerwaną wysyłkę faktury {proba['numer']}"),
             )
-        except kolejka.KolejkaError as blad:
-            status = 409 if isinstance(blad, kolejka.KonfliktTokenuError) else 400
+        except KolejkaError as blad:
+            status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
             return fragment_zadania(request, None, blad=str(blad), status=status)
     return fragment_zadania(request, zadanie)
 
@@ -626,8 +630,8 @@ def kreator_wystaw(
                 parametry,
                 kontekst=kon.kontekst(f"strona: wystawienie faktury sprzedaży dla NIP {f.nabywca_nip} ({srodowisko})"),
             )
-        except kolejka.KolejkaError as blad:
-            status = 409 if isinstance(blad, kolejka.KonfliktTokenuError) else 400
+        except KolejkaError as blad:
+            status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
             return fragment_zadania(request, None, blad=str(blad), status=status)
     return fragment_zadania(request, zadanie)
 

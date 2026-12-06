@@ -1143,7 +1143,7 @@ def test_zmiana_podmiotu_zeruje_zajetosc(qtbot, watek_gotowy, pomost_zadan):
 
 # --- Odmowy funkcji wspólnej w oknie kreatora ---
 #
-# Przed krokiem 2.0 okno łapało tylko `NieprawidlowaKwotaError`, więc ilość
+# Przed krokiem 2.0 okno łapało tylko `NieprawidloweDaneError`, więc ilość
 # `0` (odmowa `PozycjaFaktury`, zwykły `ValueError`) kończyła się wyjątkiem w
 # slocie, a wiersz z ceną i bez nazwy był po cichu pomijany. Teraz oba
 # przypadki to okno z odmową PRZED oknem potwierdzenia i przed rezerwacją

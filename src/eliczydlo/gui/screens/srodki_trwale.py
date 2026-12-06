@@ -20,6 +20,7 @@ zmienia się tylko to, jaki ślad nazywa jego komunikat
 from __future__ import annotations
 
 from PySide6.QtWidgets import (
+
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -34,11 +35,12 @@ from PySide6.QtWidgets import (
 from datetime import date
 from pathlib import Path
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.core.kwoty import NieprawidlowaKwotaError
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.dialogi_srodki_trwale import (
+
     PlanOdpisowDialog,
     PrzyjmijSrodekDialog,
     UzupelnijDaneJpkStDialog,
@@ -48,6 +50,7 @@ from eliczydlo.gui.dialogi_srodki_trwale import (
 from eliczydlo.gui.model_srodki_trwale import ModelSrodkiTrwale
 from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
 from eliczydlo.gui.powloka import (
+
     STAN_INFORMACJA,
     NakladkaZajetosci,
     PustyStan,
@@ -396,7 +399,7 @@ class EkranSrodkiTrwale(QWidget):
         try:
             wartosc = dialog.wartosc_poczatkowa()
             stawka = dialog.stawka_amortyzacji_roczna()
-        except NieprawidlowaKwotaError as e:
+        except NieprawidloweDaneError as e:
             QMessageBox.warning(self, "Nieprawidłowa wartość", str(e))
             return
 
@@ -458,7 +461,7 @@ class EkranSrodkiTrwale(QWidget):
             return
         try:
             przychod = dialog.przychod()
-        except NieprawidlowaKwotaError as e:
+        except NieprawidloweDaneError as e:
             QMessageBox.warning(self, "Nieprawidłowa wartość", str(e))
             return
 

@@ -20,6 +20,7 @@ import socket
 import sys
 from pathlib import Path
 
+from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.proxy.serwer import Proxy, wczytaj_liste_domen
 
 #: Nazwa poświadczenia z hasłem — ta sama, z której worker składa `HTTPS_PROXY`.
@@ -28,37 +29,33 @@ POSWIADCZENIE = "proxy_haslo"
 PIERWSZY_DESKRYPTOR = 3
 
 
-class StartProxyError(RuntimeError):
-    """Brak hasła, listy domen albo gniazda unix od systemd."""
-
-
 def haslo_z_poswiadczenia() -> str:
     katalog = os.environ.get("CREDENTIALS_DIRECTORY", "")
     if not katalog:
-        raise StartProxyError(
-            f"brak zmiennej CREDENTIALS_DIRECTORY: uruchom przez unit z LoadCredentialEncrypted={POSWIADCZENIE}:..."
+        raise KonfiguracjaError(
+            f"brak zmiennej CREDENTIALS_DIRECTORY: uruchom przez unit z LoadCredentialEncrypted={POSWIADCZENIE}:...", kod="konfiguracja.start_proxy"
         )
     plik = Path(katalog) / POSWIADCZENIE
     if not plik.is_file():
-        raise StartProxyError(f"brak poświadczenia {plik}")
+        raise KonfiguracjaError(f"brak poświadczenia {plik}", kod="konfiguracja.start_proxy")
     haslo = plik.read_bytes().decode("utf-8").rstrip("\r\n")
     if not haslo:
-        raise StartProxyError(f"poświadczenie {plik} jest puste")
+        raise KonfiguracjaError(f"poświadczenie {plik} jest puste", kod="konfiguracja.start_proxy")
     return haslo
 
 
 def gniazdo_z_systemd() -> socket.socket:
     """Jedno nasłuchujące gniazdo unix z aktywacji przez systemd (protokół sd_listen_fds)."""
     if os.environ.get("LISTEN_PID") != str(os.getpid()) or os.environ.get("LISTEN_FDS") != "1":
-        raise StartProxyError(
-            "brak gniazda od systemd (LISTEN_PID/LISTEN_FDS=1): uruchom przez eliczydlo-proxy.socket"
+        raise KonfiguracjaError(
+            "brak gniazda od systemd (LISTEN_PID/LISTEN_FDS=1): uruchom przez eliczydlo-proxy.socket", kod="konfiguracja.start_proxy"
         )
     for zmienna in ("LISTEN_PID", "LISTEN_FDS", "LISTEN_FDNAMES"):
         os.environ.pop(zmienna, None)
     gniazdo = socket.socket(fileno=PIERWSZY_DESKRYPTOR)
     if gniazdo.family != getattr(socket, "AF_UNIX", None) or gniazdo.type != socket.SOCK_STREAM:
         gniazdo.close()
-        raise StartProxyError("proxy nasłuchuje wyłącznie na gnieździe unix (ListenStream=/run/...), nie na porcie")
+        raise KonfiguracjaError("proxy nasłuchuje wyłącznie na gnieździe unix (ListenStream=/run/...), nie na porcie", kod="konfiguracja.start_proxy")
     return gniazdo
 
 
@@ -84,7 +81,7 @@ def main(argv: list[str] | None = None) -> int:
         domeny = wczytaj_liste_domen(Path(args.domeny).read_bytes().decode("utf-8"))
         proxy = Proxy(domeny, haslo_z_poswiadczenia())
         gniazdo = gniazdo_z_systemd()
-    except (StartProxyError, ValueError, OSError) as blad:
+    except (KonfiguracjaError, ValueError, OSError) as blad:
         print(f"BŁĄD: {blad}", file=sys.stderr)
         return 1
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")

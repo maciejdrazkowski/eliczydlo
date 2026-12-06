@@ -33,11 +33,13 @@ from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import Response
 from markupsafe import Markup
 
-from eliczydlo.core.kwoty import NieprawidlowaKwotaError, parsuj_procent
+from eliczydlo.bledy import KolejkaError, NieprawidloweDaneError
+from eliczydlo.core.kwoty import parsuj_procent
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import kolejka
 from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import (
+
     Ekran,
     Kolumna,
     dostepny,
@@ -49,6 +51,7 @@ from eliczydlo.web.ekrany import (
 from eliczydlo.web.ekrany_gui import TOR_KPIR, TOR_KSIEGI_HANDLOWE
 from eliczydlo.web.formaty import kwota, tekst
 from eliczydlo.web.komponenty import (
+
     miesiac_z_zapytania,
     nr_ksef_html,
     plakietka_statusu_zakupu,
@@ -174,8 +177,8 @@ def pobierz_z_ksef(
                 parametry,
                 kontekst=kon.kontekst("strona: pobranie faktur zakupu z KSeF"),
             )
-        except kolejka.KolejkaError as blad:
-            status = 409 if isinstance(blad, kolejka.KonfliktTokenuError) else 400
+        except KolejkaError as blad:
+            status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
             return fragment_zadania(request, None, blad=str(blad), status=status)
     return fragment_zadania(request, zadanie)
 
@@ -308,7 +311,7 @@ def _proporcja(odliczenie: str, napis: str) -> Any:
         return None
     try:
         return parsuj_procent(napis)
-    except NieprawidlowaKwotaError as blad:
+    except NieprawidloweDaneError as blad:
         raise HTTPException(status_code=400, detail=f"Proporcja odliczenia: {blad}") from blad
 
 

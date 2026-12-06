@@ -19,6 +19,7 @@ from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi.harmonogram import ostrzezenie_dla_pulpitu
+from eliczydlo.bledy import nazwa_bledu
 from eliczydlo.uslugi.rozliczenie import _blokady_uzytkownika, _miesiace_okresu_obrotowego
 
 #: Napisy `Konfiguracja.rodzaj_ksiegi` — brane z `core.config
@@ -130,7 +131,7 @@ def _terminy_izolowane(
             uslugi_skrzynka.uwaga_terminow(cfg, conn, dzisiaj),
         )
     except Exception as blad:  # noqa: BLE001 — izolacja awarii per źródło
-        return (), f"Terminów nie policzono: {type(blad).__name__}: {blad}"
+        return (), f"Terminów nie policzono: {nazwa_bledu(blad)}: {blad}"
 
 
 def _miesiace_bez_wpisow(

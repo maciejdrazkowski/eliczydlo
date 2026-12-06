@@ -10,7 +10,7 @@ trzyma usługa kluczy ssh (`ssh-add`) albo wskazuje go `plik_klucza`).
 
 Rodzaje porażki (każdy to osobny wyjątek, bo okno robi po nich co innego):
 
-- `PolaczenieZdalneError`: nic nie zostało zmienione na serwerze. Albo
+- `OknoError`: nic nie zostało zmienione na serwerze. Albo
   polecenie do serwera w ogóle nie poszło (brak `ssh`, brak sieci, odmowa
   klucza, limit czasu przed wysłaniem), albo poszło operacji bez skutku
   (odczyt, `kopia`, `plik`, `stan`), którą można powtórzyć.
@@ -55,6 +55,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any, Final, NoReturn
 
+from eliczydlo.bledy import (
+    nazwa_bledu,
+    KodekZdalnyError,
+    KonfiguracjaError,
+    OknoError,
+    WynikNierozstrzygniety,
+)
 from eliczydlo import __version__
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
@@ -66,8 +73,6 @@ __all__ = [
     "KlientZdalny",
     "LimityCzasu",
     "OdmowaSerweraError",
-    "PolaczenieZdalneError",
-    "WynikNierozstrzygniety",
 ]
 
 log = logging.getLogger(__name__)
@@ -82,27 +87,6 @@ _WIERSZY_BLEDU: Final = 20
 _DLUGOSC_WIERSZA: Final = 200
 _SENDING_COMMAND: Final = "Sending command:"
 _HOST: Final = re.compile(r"[A-Za-z0-9_][^\s\x00-\x1f]*")
-
-
-class PolaczenieZdalneError(RuntimeError):
-    """Z serwera nic nie zostało zmienione: polecenie nie ruszyło albo był to
-    odczyt, który można powtórzyć. `wyslano` mówi, czy polecenie dotarło do
-    serwera (odczyt zerwany po wysłaniu)."""
-
-    def __init__(self, tresc: str, *, wyslano: bool = False) -> None:
-        super().__init__(tresc)
-        self.wyslano = wyslano
-
-
-class WynikNierozstrzygniety(RuntimeError):
-    """Zapis wysłany, odpowiedzi brak: serwer mógł go wykonać. `command_id` i
-    `podmiot` wystarczą do zapytania `stan`."""
-
-    def __init__(self, tresc: str, *, command_id: str, podmiot: str, nazwa: str) -> None:
-        super().__init__(tresc)
-        self.command_id = command_id
-        self.podmiot = podmiot
-        self.nazwa = nazwa
 
 
 class OdmowaSerweraError(RuntimeError):
@@ -202,9 +186,9 @@ class KlientZdalny:
         self._cfg = cfg
         self._ustawienia = sesja.ustawienia_zdalne(cfg)
         if _HOST.fullmatch(self._ustawienia.host) is None:
-            raise sesja.KonfiguracjaSesjiError(
+            raise KonfiguracjaError(
                 f"config.toml [zdalny] host = {self._ustawienia.host!r}: nazwa hosta nie może zaczynać się od "
-                "myślnika ani zawierać spacji i znaków sterujących."
+                "myślnika ani zawierać spacji i znaków sterujących.", kod="konfiguracja.sesji"
             )
         self._limity = limity
         self._plik_klucza = plik_klucza
@@ -254,14 +238,14 @@ class KlientZdalny:
         except OdmowaSerweraError as blad:
             wynik = f"odmowa {blad.kod}"
             raise
-        except PolaczenieZdalneError:
-            wynik = "polaczenie"
-            raise
         except WynikNierozstrzygniety:
             wynik = "nierozstrzygniety"
             raise
+        except OknoError:
+            wynik = "polaczenie"
+            raise
         except Exception as blad:
-            wynik = f"wyjatek {type(blad).__name__}"
+            wynik = f"wyjatek {nazwa_bledu(blad)}"
             raise
         finally:
             log.info(
@@ -288,9 +272,9 @@ class KlientZdalny:
                 creationflags=_flagi_procesu(sys.platform),
             )
         except OSError as blad:
-            raise PolaczenieZdalneError(
+            raise OknoError(
                 f"Nie uruchomiono ssh ({self._ustawienia.ssh}): {blad.strerror or type(blad).__name__}. "
-                "Nic nie zostało wykonane."
+                "Nic nie zostało wykonane.", kod="okno.brak_polaczenia"
             ) from blad
         assert proces.stdin is not None and proces.stdout is not None and proces.stderr is not None
         stderr = _Stderr()
@@ -379,16 +363,16 @@ class KlientZdalny:
                 "Serwer mógł je wykonać: sprawdź stan polecenia, zanim cokolwiek powtórzysz.",
                 command_id=str(zadanie["command_id"]),
                 podmiot=str(zadanie["podmiot"]),
-                nazwa=nazwa,
+                nazwa=nazwa, kod="okno.wynik_nierozstrzygniety",
             )
         if wyslano:
-            raise PolaczenieZdalneError(
+            raise OknoError(
                 f"Połączenie z serwerem zerwało się w trakcie „{zadanie['op']}”: {opis}. "
                 "Nic nie zostało zmienione, operację można powtórzyć.",
-                wyslano=True,
+                wyslano=True, kod="okno.brak_polaczenia",
             )
-        raise PolaczenieZdalneError(
-            f"Nie połączono z serwerem: {opis}. Nic nie zostało wykonane.", wyslano=False
+        raise OknoError(
+            f"Nie połączono z serwerem: {opis}. Nic nie zostało wykonane.", wyslano=False, kod="okno.brak_polaczenia"
         )
 
     def _odbierz(
@@ -408,8 +392,8 @@ class KlientZdalny:
             raise _Zerwanie("odpowiedź urwana albo za duża") from None
         try:
             naglowek = kodek.z_json(linia.decode("utf-8"))
-        except (UnicodeDecodeError, kodek.KodekZdalnyError, RecursionError) as blad:
-            raise _Zerwanie(f"odpowiedź uszkodzona ({type(blad).__name__})") from blad
+        except (UnicodeDecodeError, KodekZdalnyError, RecursionError) as blad:
+            raise _Zerwanie(f"odpowiedź uszkodzona ({nazwa_bledu(blad)})") from blad
         if not isinstance(naglowek, dict) or not isinstance(naglowek.get("ok"), bool) or naglowek.get("op", op) != op:
             raise _Zerwanie("odpowiedź ma zły kształt") from None
         if "command_id" in zadanie and naglowek["ok"] and naglowek.get("command_id") != zadanie["command_id"]:
@@ -499,15 +483,15 @@ class KlientZdalny:
         """Wykonuje na serwerze adapter z `ZAPISY` albo `ODCZYTY_SERWERA`.
 
         Adapter spoza tych list (też odczyt lokalny) to odmowa w oknie
-        (`zdalne.AdapterPozaListamiError`), bez łączenia z serwerem. Zapis
+        (`OknoError` z kodem `okno.adapter_poza_listami`), bez łączenia z serwerem. Zapis
         wymaga `wersja_kopii` (znacznik kopii, na której użytkownik zdecydował).
         `potwierdzenie` idzie do serwera dokładnie takie, jakie poda
         wywołujący; klient go nie ustawia. `command_id` bez podania to nowy
         UUID; po `WynikNierozstrzygniety` ten sam `command_id` służy do `stan`."""
         rodzaj = zdalne.rodzaj_wywolania(nazwa)
         if rodzaj == "odczyt_lokalny":
-            raise zdalne.AdapterPozaListamiError(
-                f"Adapter „{nazwa}” okno liczy na lokalnej kopii, nie wysyła go na serwer."
+            raise OknoError(
+                f"Adapter „{nazwa}” okno liczy na lokalnej kopii, nie wysyła go na serwer.", kod="okno.adapter_poza_listami"
             )
         zapis = rodzaj == "zapis"
         if zapis and not (isinstance(wersja_kopii, str) and wersja_kopii):
@@ -551,7 +535,7 @@ class KlientZdalny:
             )
             nazwa = Path(str(naglowek.get("nazwa", ""))).name
             if not nazwa or nazwa in (".", ".."):
-                raise PolaczenieZdalneError("Serwer nie podał nazwy pliku.", wyslano=True)
+                raise OknoError("Serwer nie podał nazwy pliku.", wyslano=True, kod="okno.brak_polaczenia")
             cel = katalog / nazwa
             plik.replace(cel)
         return cel

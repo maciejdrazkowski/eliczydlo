@@ -50,9 +50,11 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 
-from eliczydlo.core.config import Konfiguracja, KonfiguracjaError
+from eliczydlo.bledy import KonfiguracjaError
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import kwota_slownie
 from eliczydlo.faktury.model import (
+
     STAWKI_DOPUSZCZONE,
     DaneFaktury,
     PozycjaFaktury,

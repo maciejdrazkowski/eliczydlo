@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 from lxml import etree
 
+from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.xsd import WalidatorXSD
@@ -505,7 +506,7 @@ kwota_przychodu_2024 = "1"
         encoding="utf-8",
     )
     cfg_bez_urzedu = core_config.wczytaj(sciezka_config=plik)
-    with pytest.raises(core_config.KonfiguracjaError, match="kod_urzedu_skarbowego"):
+    with pytest.raises(KonfiguracjaError, match="kod_urzedu_skarbowego"):
         v7m.generuj(conn, cfg_bez_urzedu, _OKRES, data_wytworzenia=datetime(2026, 11, 20))
 
 
@@ -609,7 +610,7 @@ def test_spolka_bez_emaila_odmawia_zamiast_wypuscic_plik_bez_obowiazkowego_pola(
     cfg_bez_emaila = core_config.wczytaj(
         sciezka_config=_zapisz_config_spolki(tmp_path, email="")
     )
-    with pytest.raises(core_config.KonfiguracjaError, match=r"\[spolka\] email"):
+    with pytest.raises(KonfiguracjaError, match=r"\[spolka\] email"):
         v7m.generuj(conn, cfg_bez_emaila, _OKRES, data_wytworzenia=datetime(2026, 11, 20))
 
 
@@ -620,7 +621,7 @@ def test_spolka_bez_nazwy_odmawia_zamiast_pustej_pelnej_nazwy(conn, tmp_path):
     cfg_bez_nazwy = core_config.wczytaj(
         sciezka_config=_zapisz_config_spolki(tmp_path, nazwa="")
     )
-    with pytest.raises(core_config.KonfiguracjaError, match=r"\[firma\] nazwa"):
+    with pytest.raises(KonfiguracjaError, match=r"\[firma\] nazwa"):
         v7m.generuj(conn, cfg_bez_nazwy, _OKRES, data_wytworzenia=datetime(2026, 11, 20))
 
 
@@ -643,5 +644,5 @@ def test_config_bez_formy_prawnej_odmawia_zamiast_zgadnac_osobe_fizyczna(conn, t
     plik.write_text(tresc.replace('forma_prawna = "jdg"\n', ""), encoding="utf-8")
 
     cfg_bez_formy = core_config.wczytaj(sciezka_config=plik)
-    with pytest.raises(core_config.KonfiguracjaError, match="forma_prawna"):
+    with pytest.raises(KonfiguracjaError, match="forma_prawna"):
         v7m.generuj(conn, cfg_bez_formy, _OKRES, data_wytworzenia=datetime(2026, 11, 20))

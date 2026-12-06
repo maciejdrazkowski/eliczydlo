@@ -27,6 +27,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.core import config as core_config, db
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from tests.conftest import NIP_TESTOWY, zasiej_zbieg_tytulow
@@ -124,7 +125,7 @@ def test_kod_pusty_faktycznie_rzuca_konfiguracjaerror_z_wlasciwosci(tmp_path: Pa
     zamiast „brak konfiguracji" dla świeżo zainstalowanego programu."""
     cfg, conn = _cfg_conn(tmp_path, kod_urzedu_skarbowego=None)
     try:
-        with pytest.raises(core_config.KonfiguracjaError):
+        with pytest.raises(KonfiguracjaError):
             cfg.kod_urzedu_skarbowego
     finally:
         conn.close()

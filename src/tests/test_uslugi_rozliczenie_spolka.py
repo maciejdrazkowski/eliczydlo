@@ -43,6 +43,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.__main__ import main
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
@@ -749,7 +750,7 @@ def test_domkniecie_nie_dotyczy_toru_kpir(jdg) -> None:
     pieczęcią i sumą kontrolną. Druga, słabsza droga o tej samej nazwie
     dałaby dwie czynności o różnej mocy, czyli dokładnie ten rozjazd,
     którego pilnuje reguła twarda 4."""
-    with pytest.raises(uslugi_rozliczenie.DomkniecieNieDotyczyError) as blad:
+    with pytest.raises(KonfiguracjaError) as blad:
         uslugi_rozliczenie.domknij_miesiac(
             jdg.cfg,
             jdg.conn,
@@ -853,7 +854,7 @@ def test_waliduj_gotowosc_roku_spolki_liczy_okresem_obrotowym(spolka) -> None:
     # Rok pokryty okresem 2026 przechodzi bez wyjątku.
     uslugi_rozliczenie.waliduj_gotowosc_roku(spolka.cfg, spolka.conn, 2026)
 
-    with pytest.raises(uslugi_rozliczenie.BrakOkresuObrotowegoError) as blad:
+    with pytest.raises(KonfiguracjaError) as blad:
         uslugi_rozliczenie.waliduj_gotowosc_roku(spolka.cfg, spolka.conn, 2030)
     assert "okresu obrotowego" in str(blad.value)
     assert "CO ZROBIĆ" in str(blad.value)

@@ -26,6 +26,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date
 
+from eliczydlo.bledy import UstawieniaError
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -35,7 +36,6 @@ from eliczydlo.podatki import urzedy as podatki_urzedy
 from eliczydlo.uslugi.wejscie import operacja
 
 __all__ = [
-    "UstawieniaError",
     "DaneFirmy",
     "ZmianaUstawienia",
     "WynikZapisu",
@@ -49,11 +49,6 @@ __all__ = [
 
 #: Środowiska KSeF, które wolno zapisać w śladzie przełączenia.
 _SRODOWISKA_KSEF = ("test", "prod")
-
-
-class UstawieniaError(RuntimeError):
-    """Zmiana ustawień firmy odmówiona — data obowiązywania nie da się
-    sparsować albo wypada w już zamkniętym miesiącu."""
 
 
 @dataclass(frozen=True)
@@ -179,7 +174,7 @@ def _sprawdz_zmiany_do_wklejenia(zmiany: tuple[ZmianaUstawienia, ...]) -> None:
             c and c.isascii() and c.replace("_", "").isalnum() for c in czesci
         ):
             raise UstawieniaError(
-                f"Klucz {zmiana.klucz!r} nie ma postaci `sekcja.pole` (litery, cyfry, podkreślenie)."
+                f"Klucz {zmiana.klucz!r} nie ma postaci `sekcja.pole` (litery, cyfry, podkreślenie).", kod="ustawienia.klucz"
             )
         niedozwolone = [
             znak
@@ -190,7 +185,7 @@ def _sprawdz_zmiany_do_wklejenia(zmiany: tuple[ZmianaUstawienia, ...]) -> None:
             raise UstawieniaError(
                 f"Pole {zmiana.klucz}: nowa wartość zawiera niedozwolony znak (cudzysłów, ukośnik "
                 "odwrotny albo znak sterujący, np. nową linię). Tekst do wklejenia do config.toml nie "
-                "może go zawierać — popraw wartość."
+                "może go zawierać — popraw wartość.", kod="ustawienia.znak_niedozwolony"
             )
 
 
@@ -253,7 +248,7 @@ def zapisz_dane_firmy(
     except ValueError as blad:
         raise UstawieniaError(
             f"Data obowiązywania {obowiazuje_od_tekst!r} nie jest poprawną "
-            "datą ISO (RRRR-MM-DD)."
+            "datą ISO (RRRR-MM-DD).", kod="ustawienia.data_obowiazywania"
         ) from blad
 
     okres = obowiazuje_od.strftime("%Y-%m")
@@ -261,7 +256,7 @@ def zapisz_dane_firmy(
         raise UstawieniaError(
             f"Miesiąc {okres} jest już zamknięty — zmiana ustawień "
             f"obowiązująca od {obowiazuje_od.isoformat()} nie może cofać "
-            "zamkniętego okresu rozliczeniowego."
+            "zamkniętego okresu rozliczeniowego.", kod="ustawienia.miesiac_zamkniety"
         )
 
     with operacja(conn, kontekst):
@@ -353,7 +348,7 @@ def zmien_srodowisko_ksef(
     for wartosc in (stare, nowe):
         if wartosc not in _SRODOWISKA_KSEF:
             raise UstawieniaError(
-                f"Środowisko KSeF: dozwolone {', '.join(_SRODOWISKA_KSEF)}, a jest {wartosc!r}."
+                f"Środowisko KSeF: dozwolone {', '.join(_SRODOWISKA_KSEF)}, a jest {wartosc!r}.", kod="ustawienia.srodowisko_ksef"
             )
     with operacja(conn, kontekst):
         with transakcja(conn):

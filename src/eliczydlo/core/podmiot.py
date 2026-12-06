@@ -1,3 +1,4 @@
+
 """Podmiot, do którego należy ta baza.
 
 Topologia multi-podmiot rozstrzygnięta wedle zasady:
@@ -16,24 +17,10 @@ z warstwy `uslugi/` (patrz `uslugi.podmiot.zapewnij_podmiot`)."""
 
 from __future__ import annotations
 
+from eliczydlo.bledy import BazaError
+
 import sqlite3
 from dataclasses import dataclass
-
-
-class PodmiotError(RuntimeError):
-    """Wspólna nadklasa błędów tożsamości bazy."""
-
-
-class BrakPodmiotuError(PodmiotError):
-    """Baza nie ma zapisanego właściciela.
-
-    Stan normalny wyłącznie dla bazy świeżo po migracjach — pierwsze
-    otwarcie przez `uslugi.podmiot.zapewnij_podmiot` go likwiduje."""
-
-
-class NiezgodnyPodmiotError(PodmiotError):
-    """Baza należy do innego podmiotu niż ten, w którego imieniu
-    działamy."""
 
 
 @dataclass(frozen=True)
@@ -78,18 +65,18 @@ def wymagaj_zgodny(conn: sqlite3.Connection, entity_id: str) -> Podmiot:
     niezgodności zostawia użytkownika bez odpowiedzi."""
     podmiot = wczytaj(conn)
     if podmiot is None:
-        raise BrakPodmiotuError(
+        raise BazaError(
             "Ta baza nie ma zapisanego właściciela. Otwórz ją raz przez "
-            "program (CLI albo okno), żeby zapisał podmiot z config.toml."
+            "program (CLI albo okno), żeby zapisał podmiot z config.toml.", kod="baza.brak_podmiotu"
         )
     if podmiot.entity_id != entity_id:
-        raise NiezgodnyPodmiotError(
+        raise BazaError(
             f"Ta baza należy do podmiotu {podmiot.entity_id} ({podmiot.nazwa}), "
             f"a polecenie przyszło w imieniu {entity_id}.\n"
             "ZAPIS ODMÓWIONY — inaczej dokument trafiłby do księgi innej "
             "firmy.\n"
             "Sprawdź, który config.toml jest w użyciu (`--config`, "
             "zmienna środowiskowa ELICZYDLO_CONFIG) i jego `[sciezki] "
-            "baza_danych`, albo skrót, którym uruchomiono program."
+            "baza_danych`, albo skrót, którym uruchomiono program.", kod="baza.niezgodny_podmiot"
         )
     return podmiot

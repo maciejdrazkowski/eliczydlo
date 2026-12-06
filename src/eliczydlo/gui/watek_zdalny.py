@@ -9,7 +9,7 @@ według list `klienci.zdalne`:
 - odczyt lokalny: adapter liczy na kopii i na configu serwera (z kopii);
 - odczyt serwera i zapis: wywołanie przez łącze (`klienci.zdalny_klient`),
   w imieniu podmiotu tego wątku;
-- funkcja spoza list: odmowa w oknie (`zdalne.AdapterPozaListamiError`), nigdy
+- funkcja spoza list: odmowa w oknie (`OknoError` z kodem `okno.adapter_poza_listami`), nigdy
   wykonanie lokalne.
 
 Zapis wymaga znacznika kopii, na której użytkownik zdecydował (serwer odmawia
@@ -26,7 +26,7 @@ do pracy z serwerem. Brak połączenia i brak zapisanej kopii kończy się
 `blad_startu` z przyczyną (ekran awaryjny). Stan kopii (`StanKopii`) wraca
 sygnałem `stan_kopii` i jest dostępny po starcie w `aktualny_stan_kopii`.
 
-Wyjątki łącza nie są tu tłumaczone: ekran dostaje `PolaczenieZdalneError`
+Wyjątki łącza nie są tu tłumaczone: ekran dostaje `OknoError`
 (nic nie zmieniono), `WynikNierozstrzygniety` (zapis wysłany, wyniku brak) i
 `OdmowaSerweraError` bez zmian typu, jak wyjątki domenowe w trybie lokalnym.
 """
@@ -45,6 +45,7 @@ from typing import Any, Protocol
 
 from PySide6.QtCore import Signal
 
+from eliczydlo.bledy import KodekZdalnyError, OknoError, WynikNierozstrzygniety
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.gui.stan_kopii import StanKopii
@@ -52,22 +53,12 @@ from eliczydlo.gui.watek_bazy import Polecenie, WatekBazy, _Zadanie
 from eliczydlo.klienci import polecenia, sesja, zdalne
 from eliczydlo.klienci.polecenia import PodmiotRejestru
 from eliczydlo.klienci.wykonawca_zdalny import KOD_KOPIA_NIEAKTUALNA
-from eliczydlo.klienci.zdalny_klient import (
-    KlientZdalny,
-    OdmowaSerweraError,
-    PolaczenieZdalneError,
-    WynikNierozstrzygniety,
-)
-from eliczydlo.klienci.zdalne_kodek import KodekZdalnyError, OdmowaZdalnaError
+from eliczydlo.klienci.zdalny_klient import KlientZdalny, OdmowaSerweraError
+from eliczydlo.klienci.zdalne_kodek import OdmowaZdalnaError
 
 __all__ = [
-    "BladStartuZdalnegoError",
-    "BrakPotwierdzeniaError",
-    "NieobslugiwaneWOknieZdalnymError",
     "PlikZLaptopa",
-    "PlikZLaptopaError",
     "Potwierdzone",
-    "TrybTylkoDoOdczytuError",
     "WatekZdalny",
     "potwierdzone",
     "potwierdzone_w_dialogu",
@@ -78,35 +69,6 @@ log = logging.getLogger(__name__)
 
 #: Najdłuższy powód zlecenia, jaki przyjmuje wykonawca na serwerze.
 _LIMIT_POWODU = 500
-
-
-class BladStartuZdalnegoError(RuntimeError):
-    """Okno nie mogło przygotować kopii ksiąg z serwera (brak połączenia i
-    brak zapisanej kopii, odmowa serwera, kopia nie do otwarcia, zły
-    `[zdalny]`). Treść mówi, co się stało i co sprawdzić; to ona idzie na
-    ekran awaryjny."""
-
-
-class BrakPotwierdzeniaError(RuntimeError):
-    """Zapis o skutku nieodwracalnym albo wychodzącym poza księgę (wysyłka do
-    KSeF albo bramki, zamknięcie okresu) zlecono bez jawnego potwierdzenia.
-    Nic nie zostało wysłane."""
-
-
-class TrybTylkoDoOdczytuError(RuntimeError):
-    """Okno nie ma połączenia z serwerem i pracuje na zapisanej kopii, więc
-    odmawia zapisów. Nic nie zostało wysłane."""
-
-
-class NieobslugiwaneWOknieZdalnymError(RuntimeError):
-    """Zlecenie, którego okno zdalne nie umie jeszcze przesłać na serwer
-    (argument plikowy z laptopa, `partial` z argumentami pozycyjnymi). Nic nie
-    zostało wysłane."""
-
-
-class PlikZLaptopaError(RuntimeError):
-    """Plik wskazany w oknie nie dał się wczytać z dysku laptopa. Nic nie
-    zostało wysłane."""
 
 
 @dataclass(frozen=True)
@@ -209,10 +171,10 @@ def _rozpakuj(polecenie: Polecenie, args: tuple[Any, ...], kwargs: dict[str, Any
             polecenie = polecenie.polecenie
         elif isinstance(polecenie, functools.partial):
             if polecenie.args:
-                raise NieobslugiwaneWOknieZdalnymError(
+                raise OknoError(
                     "Polecenie z argumentami pozycyjnymi związanymi w functools.partial nie przechodzi przez "
                     "łącze zdalne: związane argumenty trafiłyby przed konfigurację i połączenie. Zwiąż je "
-                    "jako nazwane."
+                    "jako nazwane.", kod="okno.nieobslugiwane_zdalnie"
                 )
             kwargs = {**polecenie.keywords, **kwargs}
             polecenie = polecenie.func
@@ -220,9 +182,9 @@ def _rozpakuj(polecenie: Polecenie, args: tuple[Any, ...], kwargs: dict[str, Any
             break
     nazwa = getattr(polecenie, "__name__", "")
     if not nazwa or getattr(polecenia, nazwa, None) is not polecenie:
-        raise zdalne.AdapterPozaListamiError(
+        raise OknoError(
             f"Funkcja „{nazwa or polecenie!r}” nie jest adapterem z klienci/polecenia.py, więc okno zdalne "
-            "jej nie wykona: ani na serwerze, ani lokalnie."
+            "jej nie wykona: ani na serwerze, ani lokalnie.", kod="okno.adapter_poza_listami"
         )
     return _Wywolanie(polecenie, nazwa, args, kwargs, jest_potwierdzone)
 
@@ -238,9 +200,9 @@ def _bez_argumentow_serwera(wywolanie: _Wywolanie) -> dict[str, Any]:
     nazwane = dict(wywolanie.kwargs)
     for parametr in opis.dokladane_na_serwerze if opis is not None else ():
         if nazwane.pop(parametr, None) is not None:
-            raise NieobslugiwaneWOknieZdalnymError(
+            raise OknoError(
                 f"Zapis „{wywolanie.nazwa}” dostał klienta HTTP okna w argumencie „{parametr}”, a ten "
-                "argument dokłada serwer. Nic nie zostało wysłane."
+                "argument dokłada serwer. Nic nie zostało wysłane.", kod="okno.nieobslugiwane_zdalnie"
             )
     return nazwane
 
@@ -378,29 +340,29 @@ class WatekZdalny(WatekBazy):
             self._lacze = self._fabryka_lacza(self._cfg)
             try:
                 kopia = self._lacze.pobierz_kopie(self._podmiot, check_same_thread=False)
-            except PolaczenieZdalneError as brak_sieci:
+            except OknoError as brak_sieci:
                 self._otworz_zapisana(brak_sieci)
             else:
                 self._przyjmij_kopie(kopia, bez_polaczenia=False)
                 self._pobierz_podmioty()
-        except BladStartuZdalnegoError:
+        except OknoError:
             raise
         except Exception as blad:
-            raise BladStartuZdalnegoError(
+            raise OknoError(
                 f"Okno nie przygotowało kopii ksiąg z serwera: {blad}\n"
                 "CO SPRAWDZIĆ: sekcję [zdalny] configu, połączenie ssh z serwerem (klucz w agencie) i to, "
-                "czy program na serwerze ma tę samą wersję co okno."
+                "czy program na serwerze ma tę samą wersję co okno.", kod="okno.start_zdalny"
             ) from blad
 
-    def _otworz_zapisana(self, brak_sieci: PolaczenieZdalneError) -> None:
+    def _otworz_zapisana(self, brak_sieci: OknoError) -> None:
         try:
             kopia = sesja.otworz_zapisana_kopie(self._cfg, entity_id=self._podmiot, check_same_thread=False)
-        except sesja.KopiaDoOdczytuError as brak_kopii:
-            raise BladStartuZdalnegoError(
+        except OknoError as brak_kopii:
+            raise OknoError(
                 f"Nie ma połączenia z serwerem i okno nie ma zapisanej kopii ksiąg podmiotu {self._podmiot}.\n"
                 f"Połączenie: {brak_sieci}\nKopia: {brak_kopii}\n"
                 "CO ZROBIĆ: połącz się z siecią i uruchom okno ponownie. Kopia zapisuje się przy pierwszym "
-                "udanym połączeniu."
+                "udanym połączeniu.", kod="okno.start_zdalny"
             ) from brak_sieci
         self._przyjmij_kopie(kopia, bez_polaczenia=True, przyczyna=str(brak_sieci))
 
@@ -423,7 +385,7 @@ class WatekZdalny(WatekBazy):
             return
         try:
             self._podmioty = tuple(self._lacze.podmioty())
-        except (PolaczenieZdalneError, OdmowaSerweraError, OdmowaZdalnaError, KodekZdalnyError) as blad:
+        except (OknoError, OdmowaSerweraError, OdmowaZdalnaError, KodekZdalnyError) as blad:
             log.warning("zdalny: nie pobrano listy podmiotów: %s", _pierwsze_zdanie(str(blad)))
 
     def _przeladuj_kopie(self) -> None:
@@ -445,7 +407,7 @@ class WatekZdalny(WatekBazy):
     def _przywroc_zapisana(self) -> None:
         try:
             kopia = sesja.otworz_zapisana_kopie(self._cfg, entity_id=self._podmiot, check_same_thread=False)
-        except sesja.KopiaDoOdczytuError as blad:
+        except OknoError as blad:
             log.error("zdalny: nie otwarto zapisanej kopii po nieudanym pobraniu: %s", blad)
             return
         self._kopia = kopia
@@ -509,7 +471,7 @@ class WatekZdalny(WatekBazy):
             self._przeladuj_kopie()
             if self._podmioty is None:
                 self._pobierz_podmioty()
-        except PolaczenieZdalneError as blad:
+        except OknoError as blad:
             self._ustaw_stan(
                 replace(self._stan_kopii, odswiezanie=False, bez_polaczenia=True, przyczyna=str(blad))
             )
@@ -545,10 +507,10 @@ class WatekZdalny(WatekBazy):
                 # Okno już wie, że serwera nie ma (pasek kopii to mówi): każdy
                 # ekran z danymi serwera nie próbuje łączyć się osobno, tylko
                 # dostaje ten sam typ co przy zerwanym łączu i pokazuje stan.
-                raise PolaczenieZdalneError(
+                raise OknoError(
                     "Okno nie ma połączenia z serwerem i pracuje tylko do odczytu na zapisanej kopii, a te "
                     "dane są tylko na serwerze. Nic nie zostało wysłane.\nCO ZROBIĆ: przywróć połączenie i "
-                    "użyj „Odśwież kopię”."
+                    "użyj „Odśwież kopię”.", kod="okno.brak_polaczenia"
                 )
             return self._wykonaj_na_serwerze(wywolanie, zadanie, wersja_kopii=None)
         return self._zapisz(wywolanie, zadanie)
@@ -568,9 +530,6 @@ class WatekZdalny(WatekBazy):
                 wersja_kopii=wersja_kopii,
                 potwierdzenie=wywolanie.potwierdzone and wywolanie.nazwa in zdalne.WYMAGAJA_POTWIERDZENIA,
             )
-        except PolaczenieZdalneError as blad:
-            self._ustaw_stan(replace(self._stan_kopii, bez_polaczenia=True, przyczyna=str(blad)))
-            raise
         except WynikNierozstrzygniety as blad:
             self._ustaw_stan(
                 replace(
@@ -580,17 +539,20 @@ class WatekZdalny(WatekBazy):
                 )
             )
             raise
+        except OknoError as blad:
+            self._ustaw_stan(replace(self._stan_kopii, bez_polaczenia=True, przyczyna=str(blad)))
+            raise
 
     def _zapisz(self, wywolanie: _Wywolanie, zadanie: _Zadanie) -> Any:
         if wywolanie.nazwa in zdalne.WYMAGAJA_POTWIERDZENIA and not wywolanie.potwierdzone:
-            raise BrakPotwierdzeniaError(
+            raise OknoError(
                 f"Zapis „{wywolanie.nazwa}” ma skutek nieodwracalny albo wychodzący poza księgę i wymaga "
-                "jawnego potwierdzenia użytkownika. Nic nie zostało wysłane."
+                "jawnego potwierdzenia użytkownika. Nic nie zostało wysłane.", kod="okno.brak_potwierdzenia"
             )
         if self._stan_kopii.bez_polaczenia:
-            raise TrybTylkoDoOdczytuError(
+            raise OknoError(
                 "Okno nie ma połączenia z serwerem i pracuje tylko do odczytu na zapisanej kopii. Nic nie "
-                "zostało wysłane.\nCO ZROBIĆ: przywróć połączenie i użyj „Odśwież kopię”."
+                "zostało wysłane.\nCO ZROBIĆ: przywróć połączenie i użyj „Odśwież kopię”.", kod="okno.tylko_do_odczytu"
             )
         wywolanie = self._wgraj_pliki_z_laptopa(wywolanie, zadanie)
         kopia = self._kopia_lub_blad()
@@ -617,15 +579,15 @@ class WatekZdalny(WatekBazy):
             wartosc = wiazanie.arguments.get(plik.parametr)
             if plik.rodzaj == zdalne.BAJTY_ZASTEPUJA_WYWOLANIE:
                 if not isinstance(wartosc, PlikZLaptopa):
-                    raise NieobslugiwaneWOknieZdalnymError(
+                    raise OknoError(
                         f"Zapis „{wywolanie.nazwa}” przyjmuje plik z laptopa, a dostał zwykłą ścieżkę. Plik z "
-                        "laptopa trzeba przekazać jako PlikZLaptopa (bajty idą na serwer). Nic nie zostało wysłane."
+                        "laptopa trzeba przekazać jako PlikZLaptopa (bajty idą na serwer). Nic nie zostało wysłane.", kod="okno.nieobslugiwane_zdalnie"
                     )
                 inne = set(wiazanie.arguments) - {"cfg", "conn", plik.parametr}
                 if inne:
-                    raise NieobslugiwaneWOknieZdalnymError(
+                    raise OknoError(
                         f"Zapis „{wywolanie.nazwa}” z plikiem z laptopa nie przenosi argumentów {sorted(inne)}. "
-                        "Nic nie zostało wysłane."
+                        "Nic nie zostało wysłane.", kod="okno.nieobslugiwane_zdalnie"
                     )
                 assert plik.zastepca is not None
                 bajty = self._wczytaj_plik_laptopa(wartosc.sciezka)
@@ -651,9 +613,9 @@ class WatekZdalny(WatekBazy):
         nazwane = dict(wiazanie.kwargs)
         for wartosc in (*argumenty, *nazwane.values()):
             if isinstance(wartosc, PlikZLaptopa):
-                raise NieobslugiwaneWOknieZdalnymError(
+                raise OknoError(
                     f"Zapis „{wywolanie.nazwa}” dostał plik z laptopa w argumencie, który nie jest plikowy. "
-                    "Nic nie zostało wysłane."
+                    "Nic nie zostało wysłane.", kod="okno.nieobslugiwane_zdalnie"
                 )
         return replace(wywolanie, args=argumenty, kwargs=nazwane)
 
@@ -662,8 +624,8 @@ class WatekZdalny(WatekBazy):
         try:
             return sciezka.read_bytes()
         except OSError as blad:
-            raise PlikZLaptopaError(
-                f"Nie udało się wczytać pliku {sciezka.name} z dysku laptopa: {blad}. Nic nie zostało wysłane."
+            raise OknoError(
+                f"Nie udało się wczytać pliku {sciezka.name} z dysku laptopa: {blad}. Nic nie zostało wysłane.", kod="okno.plik_z_laptopa"
             ) from blad
 
     def _odswiez_po_zapisie(self) -> None:

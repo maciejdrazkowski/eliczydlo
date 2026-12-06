@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.__main__ import main
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
@@ -111,7 +112,7 @@ def test_zly_format_daty_urodzenia_odmowa_bez_wartosci_w_komunikacie(tmp_path: P
     conn = db.polacz(cfg.sciezka("baza_danych"))
     db.migruj(conn)
 
-    with pytest.raises(core_config.KonfiguracjaError) as blad:
+    with pytest.raises(KonfiguracjaError) as blad:
         polecenia.zapisz_xml_pit36l(cfg, conn, 2026, kontekst=kontekst_testowy())
     conn.close()
 

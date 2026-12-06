@@ -1,3 +1,4 @@
+
 """SQLite + migracje jako zwykłe, numerowane pliki SQL.
 
 Żadnego ORM-a: `core/migrations/NNNN_opis.sql` stosowane po kolei,
@@ -7,6 +8,8 @@ eksportów.
 """
 
 from __future__ import annotations
+
+from eliczydlo.bledy import BackupError, BazaError
 
 import os
 import re
@@ -25,19 +28,6 @@ MIGRACJE_DIR = Path(__file__).parent / "migrations"
 #: uruchomiony pod pytest mógł otworzyć bazę SQLite POZA katalogiem
 #: tymczasowym systemu. Domyślnie brak = bezpiecznik aktywny.
 ZMIENNA_DOPUSC_PRODUKCJE_W_TESTACH = "ELICZYDLO_DOPUSC_PRODUKCJE_W_TESTACH"
-
-
-class ZapisDoProdukcjiWTestachError(RuntimeError):
-    """`db.polacz` wywołane pod pytest ze ścieżką POZA katalogiem
-    tymczasowym systemu, bez jawnego opt-in.
-
-    Powód istnienia : CLI smoke-test przygotował
-    izolowany katalog w `tmp`/scratch, ale `core.config.wczytaj` bez
-    jawnie wskazanej konfiguracji i tak znalazła prawdziwe repo (szukanie
-    w górę od lokalizacji zainstalowanego pakietu) i realny wpis poszedł
-    do prawdziwej `dane/eliczydlo.db`. Skończyło się dobrze tylko dlatego,
-    że wpisem był potrzebny i tak remanent. Ten wyjątek zamienia
-    "zależy, czy ktoś pamiętał, gdzie stoi" w twardy błąd."""
 
 
 def _czy_bezpiecznie_pod_pytest(sciezka_bazy: Path) -> bool:
@@ -99,7 +89,7 @@ def polacz(
     pull` z Harmonogramu Windows w trakcie otwartego GUI) kończy się
     natychmiastowym `database is locked` zamiast odczekania."""
     if not _czy_bezpiecznie_pod_pytest(sciezka_bazy):
-        raise ZapisDoProdukcjiWTestachError(
+        raise BazaError(
             "Test próbuje otworzyć bazę SQLite POZA katalogiem "
             f"tymczasowym systemu: {sciezka_bazy.resolve()}\n"
             "Pod pytest baza MUSI leżeć pod katalogiem tymczasowym "
@@ -109,7 +99,7 @@ def polacz(
             f"{tempfile.gettempdir()}) zamiast tej ścieżki. Jeśli to "
             "naprawdę zamierzone (świadomy test na realnej bazie), "
             "ustaw jawnie zmienną środowiskową "
-            f"{ZMIENNA_DOPUSC_PRODUKCJE_W_TESTACH}=1 dla tego uruchomienia."
+            f"{ZMIENNA_DOPUSC_PRODUKCJE_W_TESTACH}=1 dla tego uruchomienia.", kod="baza.zapis_do_produkcji_w_testach"
         )
     sciezka_bazy.parent.mkdir(parents=True, exist_ok=True)
     _utworz_plik_wedlug_umaski(sciezka_bazy)
@@ -248,23 +238,8 @@ def migruj(conn: sqlite3.Connection, katalog: Path = MIGRACJE_DIR) -> list[str]:
 ZMIENNA_ZALOZ_NOWA_BAZE_MIMO_SLADOW = "ELICZYDLO_ZALOZ_NOWA_BAZE_MIMO_SLADOW"
 
 
-class BazaZnikNietaError(RuntimeError):
-    """Plik bazy nie istnieje, ale w katalogu eksportu albo w katalogu kopii
-    zapasowych są ślady wcześniejszej pracy — to NIE wygląda na pierwsze
-    uruchomienie, tylko na UTRATĘ pliku bazy (awaria dysku, pomyłkowe
-    przeniesienie katalogu, literówka w `config.toml [sciezki]`).
-
-    bez tego sprawdzenia `db.polacz` + `db.migruj`
-    zakładały nową, pustą, w pełni zmigrowaną bazę w miejscu zniknionej —
-    program startował NORMALNIE, z pustą, sprawną księgą, i nic nie
-    krzyczało. Pusta księga pierwszego dnia pracy i pusta księga po
-    utracie wyglądają na ekranie IDENTYCZNIE — właściciel nie miał żadnego
-    powodu podejrzewać drugie, a gdyby zaczął w niej pracować, kopia
-    przestałaby być czystym punktem odtworzenia."""
-
-
 def zapewnij_baze_nie_zniknela(cfg: Konfiguracja, sciezka_bazy: Path) -> None:
-    """Rzuca `BazaZnikNietaError`, gdy `sciezka_bazy` nie istnieje, ale są
+    """Rzuca `BazaError`, gdy `sciezka_bazy` nie istnieje, ale są
     ślady wcześniejszej pracy — patrz docstring wyjątku.
 
     WOŁAĆ PRZED pierwszym `db.polacz(sciezka_bazy)` sesji: `sqlite3.
@@ -311,7 +286,7 @@ def zapewnij_baze_nie_zniknela(cfg: Konfiguracja, sciezka_bazy: Path) -> None:
     pliki_kopii: tuple[Path, ...] = ()
     try:
         podkatalog_kopii = core_backup.katalog_zrzutow_lokalny(cfg)
-    except core_backup.KonfiguracjaBackupuError:
+    except BackupError:
         podkatalog_kopii = None
     if podkatalog_kopii is not None:
         katalog_kopii = cfg.katalog_glowny / podkatalog_kopii
@@ -350,7 +325,7 @@ def zapewnij_baze_nie_zniknela(cfg: Konfiguracja, sciezka_bazy: Path) -> None:
             "utracony na dobre."
         )
 
-    raise BazaZnikNietaError(
+    raise BazaError(
         f"BAZA NIE ISTNIEJE pod ścieżką: {sciezka_bazy}\n"
         "Jednocześnie widać ślady wcześniejszej pracy:\n"
         f"{opis_sladow}\n"
@@ -363,7 +338,7 @@ def zapewnij_baze_nie_zniknela(cfg: Konfiguracja, sciezka_bazy: Path) -> None:
         "ślady wyżej pochodzą z przeniesionego/skopiowanego katalogu, nie z "
         "tej instalacji) i świadomie chcesz zacząć od pustej księgi, ustaw "
         "JAWNIE, tylko na to jedno uruchomienie:\n"
-        f"    {ZMIENNA_ZALOZ_NOWA_BAZE_MIMO_SLADOW}=1"
+        f"    {ZMIENNA_ZALOZ_NOWA_BAZE_MIMO_SLADOW}=1", kod="baza.zniknieta"
     )
 
 
@@ -377,44 +352,10 @@ def zapewnij_baze_nie_zniknela(cfg: Konfiguracja, sciezka_bazy: Path) -> None:
 ZMIENNA_OTWORZ_NOWSZA_BAZE_MIMO_TO = "ELICZYDLO_OTWORZ_NOWSZA_BAZE_MIMO_TO"
 
 
-class BazaNowszaNizProgramError(RuntimeError):
-    """`schema_migrations` bazy zawiera migracje, których NIE MA wśród
-    plików migracji tej instalacji programu — baza jest NOWSZA niż
-    program, który próbuje ją otworzyć.
-
-    baza STARSZA niż program jest sytuacją normalną —
-    `migruj` ją dogoni, nic nie ma prawa się odezwać. Problemem jest
-    wyłącznie odwrotność: program cofnięty (albo nie zaktualizowany) wobec
-    bazy, którą ktoś już zaktualizował. `db.migruj` sam tego nigdy nie
-    sprawdza — dogania bazę o migracje, których jej brakuje, i milczy o
-    migracjach zastosowanych, których nie rozpoznaje, bo z jego
-    perspektywy nie ma się do czego odnieść. Skutek: stara wersja otwiera
-    schemat, którego nie rozumie. W najlepszym razie operacja na
-    nieznanej tabeli/kolumnie od razu rzuci wyjątkiem silnika bazy; w
-    najgorszym — zapisze niekompletny wiersz, bo nie wie o kolumnie, którą
-    nowsza wersja już wymaga. Migracja 0029 (`core/migrations/
-    0029_wplata_vat.sql`) niesie w komentarzu opis dokładnie takiej
-    pomyłki, zanim trafiła do programu — dowód, że
-    ryzyko przebudowy tabeli jest realne, nie teoretyczne.
-
-    Rozstrzygnięcie ODMOWA, nie ostrzeżenie: ten sam powód co `BazaZnikNietaError`
-    wyżej — zapis starą wersją do nowszego schematu może uszkodzić
-    dane po cichu, a właściciel nie ma jak tego zauważyć w danym
-    momencie, tylko później, na zepsutej księdze. Ostrzeżenie, które można
-    przewinąć bez konsekwencji, jest w tym programie już regułą (m.in.
-    białą listę kontrahenta), tam gdzie skutek błędnej decyzji da się
-    cofnąć albo zauważyć od razu. Tu się nie da — SQLite nie ma
-    transakcji obejmującej „otwarcie programu", więc błędny zapis zostaje.
-    Właściciel MOŻE mieć uzasadniony powód, żeby jednak uruchomić starszą
-    wersję (np. diagnostyka, porównanie zachowania) — dlatego odmowa ma
-    jawną furtkę (`ZMIENNA_OTWORZ_NOWSZA_BAZE_MIMO_TO`), nie jest ślepą
-    ścianą."""
-
-
 def zapewnij_baze_nie_wyprzedzila_programu(
     conn: sqlite3.Connection, katalog: Path = MIGRACJE_DIR
 ) -> None:
-    """Rzuca `BazaNowszaNizProgramError`, gdy `conn` ma zastosowane
+    """Rzuca `BazaError`, gdy `conn` ma zastosowane
     migracje, których nie ma wśród plików w `katalog` (migracje TEJ
     instalacji programu) — patrz docstring wyjątku.
 
@@ -432,7 +373,7 @@ def zapewnij_baze_nie_wyprzedzila_programu(
     if not nieznane:
         return
 
-    raise BazaNowszaNizProgramError(
+    raise BazaError(
         f"BAZA JEST NOWSZA NIŻ TA INSTALACJA PROGRAMU — {len(nieznane)} "
         "zastosowanych migracji nie ma wśród migracji, które zna ta "
         "wersja:\n"
@@ -449,7 +390,7 @@ def zapewnij_baze_nie_wyprzedzila_programu(
         "Jeśli mimo to świadomie chcesz otworzyć bazę tą wersją (np. do "
         "diagnostyki, nie do zapisu), ustaw JAWNIE, tylko na to jedno "
         "uruchomienie:\n"
-        f"    {ZMIENNA_OTWORZ_NOWSZA_BAZE_MIMO_TO}=1"
+        f"    {ZMIENNA_OTWORZ_NOWSZA_BAZE_MIMO_TO}=1", kod="baza.nowsza_niz_program"
     )
 
 

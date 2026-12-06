@@ -29,7 +29,8 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
-from eliczydlo.core.kwoty import NieprawidlowaKwotaError, parsuj_kwote
+from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core.kwoty import parsuj_kwote
 
 _GROSZ = Decimal("0.01")
 
@@ -87,7 +88,7 @@ def _cena(wartosc: str | None) -> str:
         raise _brak("cena nabycia", flaga, wskazowka)
     try:
         kwota = parsuj_kwote(wartosc)
-    except NieprawidlowaKwotaError as blad:
+    except NieprawidloweDaneError as blad:
         raise WyposazenieError(
             f"{blad}\nCO ZROBIĆ: podaj {flaga} jako kwotę z dowodu zakupu."
         ) from None

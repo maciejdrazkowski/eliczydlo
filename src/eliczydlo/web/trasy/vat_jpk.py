@@ -23,10 +23,12 @@ from typing import Any
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import Response
 
+from eliczydlo.bledy import KolejkaError
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import kolejka
 from eliczydlo.web import ekrany_gui, operacje
 from eliczydlo.web.ekrany import (
+
     Ekran,
     Kolumna,
     KontekstEkranu,
@@ -286,8 +288,8 @@ def wyslij(
                 {"okres": napis, "srodowisko": srodowisko_ksef(kon.sesja, kon.cfg), "tryb_autoryzacji": tryb},
                 kontekst=kon.kontekst(f"strona: wysyłka JPK_V7M za {napis}"),
             )
-        except kolejka.KonfliktTokenuError as blad:
-            return fragment_zadania(request, None, blad=str(blad), status=409)
-        except kolejka.KolejkaError as blad:
+        except KolejkaError as blad:
+            if blad.kod == "kolejka.konflikt_tokenu":
+                return fragment_zadania(request, None, blad=str(blad), status=409)
             return fragment_zadania(request, None, blad=str(blad), status=400)
     return fragment_zadania(request, zadanie)

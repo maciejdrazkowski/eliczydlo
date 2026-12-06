@@ -16,12 +16,14 @@ Funkcja spoza list to odmowa w oknie, nigdy wykonanie lokalne. Adapter, którego
 argumentu nie da się przesłać (`Callable`), nie jest na żadnej liście i ma
 zdalny odpowiednik w `ZASTEPOWANE_ZDALNIE`.
 
-Moduł jest samymi danymi: nie koduje argumentów ani wyników i niczego nie
-importuje z programu. Czytają go kodek łącza, wykonawca na serwerze i wątek
+Moduł jest samymi danymi: nie koduje argumentów ani wyników i poza odmową
+`OknoError` z `eliczydlo.bledy` niczego nie importuje z programu. Czytają go kodek łącza, wykonawca na serwerze i wątek
 okna.
 """
 
 from __future__ import annotations
+
+from eliczydlo.bledy import OknoError
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -276,11 +278,6 @@ ZASTEPOWANE_ZDALNIE: Mapping[str, str] = MappingProxyType(
 )
 
 
-class AdapterPozaListamiError(ValueError):
-    """Okno poprosiło o adapter spoza list albo o taki, który zdalnie ma
-    odpowiednik. Nic nie zostało wykonane, ani lokalnie, ani na serwerze."""
-
-
 Rodzaj = Literal["odczyt_lokalny", "odczyt_serwera", "zapis"]
 
 
@@ -293,7 +290,7 @@ def rodzaj_wywolania(nazwa: str) -> Rodzaj:
     if nazwa in ZAPISY:
         return "zapis"
     if nazwa in ZASTEPOWANE_ZDALNIE:
-        raise AdapterPozaListamiError(
-            f"Adapter „{nazwa}” nie przechodzi przez łącze zdalne; zdalnie wołaj „{ZASTEPOWANE_ZDALNIE[nazwa]}”."
+        raise OknoError(
+            f"Adapter „{nazwa}” nie przechodzi przez łącze zdalne; zdalnie wołaj „{ZASTEPOWANE_ZDALNIE[nazwa]}”.", kod="okno.adapter_poza_listami"
         )
-    raise AdapterPozaListamiError(f"Adapter „{nazwa}” nie jest na żadnej liście wywołań zdalnych.")
+    raise OknoError(f"Adapter „{nazwa}” nie jest na żadnej liście wywołań zdalnych.", kod="okno.adapter_poza_listami")

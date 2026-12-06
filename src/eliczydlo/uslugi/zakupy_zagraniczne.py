@@ -92,7 +92,7 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
     ustawy o PIT; obowiązek podatkowy z dniem zapłaty równym wystawieniu).
     Odmowy: `import_uslug.ZakupPozaKSeFError` (dane faktury),
     `kpir_model.MiesiacZamknietyError`, `kpir_model.RemanentWymaganyError`,
-    `core.kwoty.NieprawidlowaKwotaError`, `FormaPrawnaBezKpirError`."""
+    `NieprawidloweDaneError` (kod `kwoty.nieprawidlowa_kwota`), `KonfiguracjaError`."""
     wymagaj_kpir(cfg)
     netto = parsuj_kwote(kwota_netto)
     vat = _opcjonalna_kwota(kwota_vat) or Decimal("0")

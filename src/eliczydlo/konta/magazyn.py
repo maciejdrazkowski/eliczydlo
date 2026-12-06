@@ -1,3 +1,4 @@
+
 """`web.db`: schemat i jednorazowe tokeny operacji lokalnych.
 
 Operacja lokalna (księgowanie, zamknięcie, wydruk) idzie w procesie
@@ -26,6 +27,8 @@ nie SQLite: testy wygaśnięcia sesji i blokady przesuwają zegar.
 """
 
 from __future__ import annotations
+
+from eliczydlo.bledy import KontoError
 
 import json
 import os
@@ -148,17 +151,13 @@ def ts(chwila: datetime) -> str:
     Ten sam format co `strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`, więc
     porównanie napisów porządkuje chwile."""
     if chwila.tzinfo is None:
-        raise MagazynError("Znacznik czasu bez strefy — magazyn przyjmuje tylko czas świadomy strefy.")
+        raise KontoError("Znacznik czasu bez strefy — magazyn przyjmuje tylko czas świadomy strefy.", kod="konto.magazyn")
     utc = chwila.astimezone(UTC)
     return utc.strftime("%Y-%m-%dT%H:%M:%S.") + f"{utc.microsecond // 1000:03d}Z"
 
 
 def z_ts(tekst: str) -> datetime:
     return datetime.strptime(tekst, "%Y-%m-%dT%H:%M:%S.%fZ").replace(tzinfo=UTC)
-
-
-class MagazynError(RuntimeError):
-    pass
 
 
 def _zaloz_plik_dla_grupy(sciezka: Path) -> None:
@@ -191,9 +190,9 @@ def otworz(sciezka: Path) -> sqlite3.Connection:
         conn.execute("PRAGMA journal_mode = WAL")
         wersja = int(conn.execute("PRAGMA user_version").fetchone()[0])
         if wersja > WERSJA_SCHEMATU:
-            raise MagazynError(
+            raise KontoError(
                 f"web.db ma schemat w wersji {wersja}, a program zna najwyżej "
-                f"{WERSJA_SCHEMATU}. Zaktualizuj program zamiast cofać plik."
+                f"{WERSJA_SCHEMATU}. Zaktualizuj program zamiast cofać plik.", kod="konto.magazyn"
             )
         for numer in range(wersja + 1, WERSJA_SCHEMATU + 1):
             conn.execute("BEGIN IMMEDIATE")
@@ -223,7 +222,7 @@ class StanTokenu:
 
 def zarezerwuj_token(conn: sqlite3.Connection, token: str) -> StanTokenu:
     if len(token) < 16:
-        raise MagazynError("Token operacji jest za krótki (co najmniej 16 znaków).")
+        raise KontoError("Token operacji jest za krótki (co najmniej 16 znaków).", kod="konto.magazyn")
     conn.execute("BEGIN IMMEDIATE")
     try:
         wiersz = conn.execute(
@@ -258,7 +257,7 @@ def zakoncz_token(conn: sqlite3.Connection, token: str, wynik: dict[str, Any]) -
             (json.dumps(wynik, ensure_ascii=False, sort_keys=True), token),
         ).rowcount
         if zmienione != 1:
-            raise MagazynError(f"Token {token[:8]}… nie czeka na wynik (brak rezerwacji albo już zakończony).")
+            raise KontoError(f"Token {token[:8]}… nie czeka na wynik (brak rezerwacji albo już zakończony).", kod="konto.magazyn")
     except BaseException:
         conn.execute("ROLLBACK")
         raise
@@ -439,7 +438,7 @@ def zakoncz_probe_hasla(
         (wynik, powod, wpis_id, PROBA_HASLA),
     ).rowcount
     if zmienione != 1:
-        raise MagazynError(f"Wpis logowania nr {wpis_id} nie jest próbą hasła w toku.")
+        raise KontoError(f"Wpis logowania nr {wpis_id} nie jest próbą hasła w toku.", kod="konto.magazyn")
 
 
 # --- konto ---------------------------------------------------------------
@@ -471,7 +470,7 @@ _KOLUMNY_KONTA = "id, login, haslo_hash, zablokowane_do, bledy_drugiego"
 
 def zaloz_konto(conn: sqlite3.Connection, login: str, haslo_hash: str, *, teraz: datetime) -> int:
     if konto_po_loginie(conn, login) is not None:
-        raise MagazynError(f"Konto {login!r} już istnieje.")
+        raise KontoError(f"Konto {login!r} już istnieje.", kod="konto.magazyn")
     kursor = conn.execute(
         "INSERT INTO konto (login, haslo_hash, utworzono_ts) VALUES (?, ?, ?)",
         (login, haslo_hash, ts(teraz)),
@@ -599,7 +598,7 @@ def zmien_haslo(conn: sqlite3.Connection, konto_id: int, haslo_hash: str) -> int
     conn.execute("BEGIN IMMEDIATE")
     try:
         if conn.execute("UPDATE konto SET haslo_hash = ? WHERE id = ?", (haslo_hash, konto_id)).rowcount != 1:
-            raise MagazynError(f"Nie ma konta nr {konto_id}.")
+            raise KontoError(f"Nie ma konta nr {konto_id}.", kod="konto.magazyn")
         sesje = conn.execute("DELETE FROM sesja WHERE konto_id = ?", (konto_id,)).rowcount
         conn.execute("DELETE FROM link_rejestracji WHERE konto_id = ? AND uzyto_ts IS NULL", (konto_id,))
     except BaseException:

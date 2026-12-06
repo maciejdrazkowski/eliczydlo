@@ -15,13 +15,14 @@ import httpx
 import pytest
 from lxml import etree
 
+from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.core import db
-from eliczydlo.core.config import KonfiguracjaError
 from eliczydlo.edeklaracje import bramka
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import edeklaracje as uslugi_edeklaracje
 from tests.conftest import kontekst_testowy, oznacz_podmiot
 from tests.test_edeklaracje_bramka import (
+
     _IMIE,
     _KWOTA,
     _NAZWISKO,

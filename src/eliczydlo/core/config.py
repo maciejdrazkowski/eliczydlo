@@ -1,3 +1,4 @@
+
 """Ładowanie `config.toml` z katalogu głównego repo.
 
 `config.toml` trzyma wyłącznie dane jawne (NIP, ścieżki, adresy API
@@ -7,16 +8,14 @@
 
 from __future__ import annotations
 
+from eliczydlo.bledy import KonfiguracjaError
+
 import os
 import tomllib
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
-
-
-class KonfiguracjaError(RuntimeError):
-    """Nie udało się znaleźć lub sparsować config.toml."""
 
 
 #: Zmienna środowiskowa ze ścieżką DO PLIKU config.toml — trzeci
@@ -65,7 +64,7 @@ def znajdz_katalog_glowny(start: Path | None = None) -> Path:
             return kandydat
     raise KonfiguracjaError(
         "Nie znaleziono config.toml w żadnym katalogu nadrzędnym "
-        f"względem {aktualny}"
+        f"względem {aktualny}", kod="konfiguracja.brak_pliku"
     )
 
 
@@ -113,7 +112,7 @@ class Konfiguracja:
         if not (regon.isascii() and regon.isdigit() and len(regon) in (9, 14)):
             raise KonfiguracjaError(
                 "config.toml [firma] regon: REGON ma 9 albo 14 cyfr, wpisz go "
-                "w cudzysłowie."
+                "w cudzysłowie.", kod="konfiguracja.firma_regon"
             )
         return regon
 
@@ -141,7 +140,7 @@ class Konfiguracja:
                 "config.toml [firma] nazwa nie jest ustawiona. Wymagana w "
                 "JPK_V7M podmiotu niebędącego osobą fizyczną "
                 "(Podmiot1/OsobaNiefizyczna/PelnaNazwa) — wpisz nazwę "
-                "dokładnie w brzmieniu z KRS, razem z formą prawną."
+                "dokładnie w brzmieniu z KRS, razem z formą prawną.", kod="konfiguracja.firma_nazwa"
             )
         return wartosc
 
@@ -163,7 +162,7 @@ class Konfiguracja:
                 "config.toml [spolka] email nie jest ustawiony. Wymagany w "
                 "JPK_V7M (Podmiot1/OsobaNiefizyczna/Email) — wpisz adres "
                 "kontaktowy SPÓŁKI, nie prywatny adres wspólnika: to on "
-                "trafia do urzędu razem z deklaracją."
+                "trafia do urzędu razem z deklaracją.", kod="konfiguracja.spolka_email"
             )
         return wartosc
 
@@ -196,12 +195,12 @@ class Konfiguracja:
                 "rachunkowe (spółka), a to nie jest różnica, którą da się "
                 "poprawić po fakcie.\n"
                 f"CO ZROBIĆ: wpisz w [firma] jedną z wartości: "
-                f"{', '.join(FORMY_PRAWNE)}."
+                f"{', '.join(FORMY_PRAWNE)}.", kod="konfiguracja.forma_prawna_brak"
             )
         if wartosc not in FORMY_PRAWNE:
             raise KonfiguracjaError(
                 f"config.toml [firma] forma_prawna={wartosc!r} nieznana — "
-                f"dozwolone: {', '.join(repr(f) for f in FORMY_PRAWNE)}."
+                f"dozwolone: {', '.join(repr(f) for f in FORMY_PRAWNE)}.", kod="konfiguracja.forma_prawna_nieznana"
             )
         return wartosc
 
@@ -228,7 +227,7 @@ class Konfiguracja:
             raise KonfiguracjaError(
                 "config.toml [spolka] krs nie jest ustawiony. Numer KRS "
                 "nadaje sąd rejestrowy przy wpisie spółki — przepisz go z "
-                "postanowienia o wpisie albo z wydruku z ekrs.ms.gov.pl."
+                "postanowienia o wpisie albo z wydruku z ekrs.ms.gov.pl.", kod="konfiguracja.spolka_krs"
             )
         return wartosc
 
@@ -247,7 +246,7 @@ class Konfiguracja:
             raise KonfiguracjaError(
                 "config.toml [spolka] kapital_zakladowy nie jest ustawiony. "
                 "Kapitał zakładowy z umowy spółki jest pierwszą pozycją "
-                "bilansu otwarcia — uzupełnij go przed pierwszym dekretem."
+                "bilansu otwarcia — uzupełnij go przed pierwszym dekretem.", kod="konfiguracja.spolka_kapital_zakladowy"
             )
         return wartosc
 
@@ -266,7 +265,7 @@ class Konfiguracja:
                 "config.toml [firma] adres nie jest ustawiony. Wymagany w "
                 "JPK_PKPiR (K_5B) dla wierszy księgi bez kontrahenta "
                 "(remanent, odpis amortyzacyjny, koszty B+R) — uzupełnij "
-                "adres siedziby działalności przed wygenerowaniem JPK_PKPiR."
+                "adres siedziby działalności przed wygenerowaniem JPK_PKPiR.", kod="konfiguracja.firma_adres"
             )
         return wartosc
 
@@ -376,7 +375,7 @@ class Konfiguracja:
                 "config.toml [jpk] kod_urzedu_skarbowego nie jest ustawiony. "
                 "Znajdź właściwy kod urzędu skarbowego (wg adresu siedziby "
                 "działalności) na podatki.gov.pl/urzedy-skarbowe/ i wpisz go "
-                "przed pierwszym wygenerowaniem JPK_V7M."
+                "przed pierwszym wygenerowaniem JPK_V7M.", kod="konfiguracja.kod_urzedu_skarbowego"
             )
         return wartosc
 
@@ -447,7 +446,7 @@ class Konfiguracja:
             raise KonfiguracjaError(
                 "config.toml [podatnik] data_urodzenia nie jest ustawiona. "
                 "Wymagana w JPK_V7M (Podmiot1/OsobaFizyczna/DataUrodzenia) — "
-                "uzupełnij przed pierwszym wygenerowaniem JPK_V7M."
+                "uzupełnij przed pierwszym wygenerowaniem JPK_V7M.", kod="konfiguracja.podatnik_data_urodzenia"
             )
         return wartosc
 
@@ -462,7 +461,7 @@ class Konfiguracja:
             raise KonfiguracjaError(
                 "config.toml [podatnik] email nie jest ustawiony. Wymagany w "
                 "JPK_V7M (Podmiot1/OsobaFizyczna/Email) — uzupełnij przed "
-                "pierwszym wygenerowaniem JPK_V7M."
+                "pierwszym wygenerowaniem JPK_V7M.", kod="konfiguracja.podatnik_email"
             )
         return wartosc
 
@@ -484,7 +483,7 @@ class Konfiguracja:
                 "Wymagany przy zeznaniu PIT-36L (urząd właściwy według miejsca "
                 "zamieszkania, art. 45 ust. 1b ustawy o PIT) i w DRA — wpisz "
                 'adres, np. adres_zamieszkania = "ul. Przykładowa 1, 00-000 '
-                'Miasto".'
+                'Miasto".', kod="konfiguracja.podatnik_adres_zamieszkania"
             )
         return wartosc
 
@@ -497,7 +496,7 @@ class Konfiguracja:
         )
         if not wartosc:
             raise KonfiguracjaError(
-                f"config.toml [jpk.bramka] base_url_{srodowisko} nie jest ustawiony."
+                f"config.toml [jpk.bramka] base_url_{srodowisko} nie jest ustawiony.", kod="konfiguracja.jpk_bramka_base_url"
             )
         return wartosc
 
@@ -517,7 +516,7 @@ class Konfiguracja:
         if wartosc not in ("niezarejestrowany", "czynny"):
             raise KonfiguracjaError(
                 f"config.toml [dzialalnosc] status_vat={wartosc!r} nieznany — "
-                "dozwolone: 'niezarejestrowany', 'czynny'."
+                "dozwolone: 'niezarejestrowany', 'czynny'.", kod="konfiguracja.status_vat_nieznany"
             )
         return wartosc
 
@@ -533,7 +532,7 @@ class Konfiguracja:
                 "config.toml [jpk] kwota_przychodu_2024 nie jest ustawiona. "
                 "Sprawdź rzeczywisty przychód za 2024 r. w e-Urzędzie "
                 "Skarbowym przed pierwszą wysyłką JPK — błędna kwota "
-                "autoryzująca oznacza deklarację traktowaną jak niezłożoną."
+                "autoryzująca oznacza deklarację traktowaną jak niezłożoną.", kod="konfiguracja.kwota_przychodu_2024"
             )
         return wartosc
 
@@ -548,13 +547,13 @@ class Konfiguracja:
         if not isinstance(wartosc, str):
             raise KonfiguracjaError(
                 f'config.toml [jpk] {klucz} ma być napisem w cudzysłowie (np. "12345.67"), '
-                "nie liczbą: kwota idzie do bramki dokładnie tak, jak ją przepisano."
+                "nie liczbą: kwota idzie do bramki dokładnie tak, jak ją przepisano.", kod="konfiguracja.kwota_przychodu_zly_format"
             )
         if not wartosc.strip():
             raise KonfiguracjaError(
                 f"config.toml [jpk] {klucz} nie jest ustawiona. Przepisz przychód z "
                 f"zeznania PIT za {rok} r. (e-Urząd Skarbowy) — błędna kwota autoryzująca "
-                "oznacza dokument traktowany jak niezłożony."
+                "oznacza dokument traktowany jak niezłożony.", kod="konfiguracja.kwota_przychodu_brak"
             )
         return wartosc
 
@@ -587,7 +586,7 @@ def wczytaj(
     if sciezka_config is not None:
         sciezka = Path(sciezka_config)
         if not sciezka.is_file():
-            raise KonfiguracjaError(f"--config wskazuje na nieistniejący plik: {sciezka}")
+            raise KonfiguracjaError(f"--config wskazuje na nieistniejący plik: {sciezka}", kod="konfiguracja.plik_config_nie_istnieje")
         root = sciezka.parent
     elif katalog_glowny is not None:
         root = katalog_glowny
@@ -597,7 +596,7 @@ def wczytaj(
         if not sciezka.is_file():
             raise KonfiguracjaError(
                 f"Zmienna {ZMIENNA_SRODOWISKOWA_CONFIG} wskazuje na "
-                f"nieistniejący plik: {sciezka}"
+                f"nieistniejący plik: {sciezka}", kod="konfiguracja.plik_config_nie_istnieje"
             )
         root = sciezka.parent
     else:
@@ -660,10 +659,10 @@ def wczytaj_config_serwera_do_odczytu(
     try:
         dane = tomllib.loads(tresc)
     except tomllib.TOMLDecodeError as exc:
-        raise KonfiguracjaError(f"Config serwera nie jest poprawnym TOML: {exc}") from exc
+        raise KonfiguracjaError(f"Config serwera nie jest poprawnym TOML: {exc}", kod="konfiguracja.serwer_zly_toml") from exc
     firma = dane.get("firma")
     if not isinstance(firma, dict) or not isinstance(firma.get("nip"), str):
-        raise KonfiguracjaError("Config serwera nie ma [firma] nip.")
+        raise KonfiguracjaError("Config serwera nie ma [firma] nip.", kod="konfiguracja.serwer_brak_nip")
     sciezki = dane.get("sciezki")
     sciezki = sciezki if isinstance(sciezki, dict) else {}
     wynik: dict[str, Any] = {

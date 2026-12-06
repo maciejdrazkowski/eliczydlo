@@ -18,8 +18,9 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.serialization import pkcs12
 from cryptography.x509.oid import NameOID
 
+from eliczydlo.bledy import KonfiguracjaError, SekretyError
 from eliczydlo.core import sekrety
-from eliczydlo.core.config import Konfiguracja, KonfiguracjaError
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.uslugi import diagnostyka
 from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA
 
@@ -92,7 +93,7 @@ def test_systemd_bez_zmiennej_katalogu_to_odmowa(
 ) -> None:
     monkeypatch.delenv(sekrety.ZMIENNA_KATALOGU_POSWIADCZEN, raising=False)
     cfg = _cfg(tmp_path, {"zrodlo": sekrety.ZRODLO_SYSTEMD})
-    with pytest.raises(sekrety.SekretyError, match="CREDENTIALS_DIRECTORY"):
+    with pytest.raises(SekretyError, match="CREDENTIALS_DIRECTORY"):
         sekrety.wczytaj_certyfikat_ksef(cfg, "prod")
 
 
@@ -134,7 +135,7 @@ def test_systemd_haslo_z_nowa_linia_to_odmowa_a_nie_obciecie(
     (poswiadczenia / f"{NIP_TESTOWY}.haslo_p12_prod").write_bytes(HASLO + b"\n")
     cfg = _cfg(tmp_path, {"zrodlo": sekrety.ZRODLO_SYSTEMD})
 
-    with pytest.raises(sekrety.SekretyError, match="nowej linii") as blad:
+    with pytest.raises(SekretyError, match="nowej linii") as blad:
         sekrety.wczytaj_certyfikat_ksef(cfg, "prod")
     assert HASLO.decode() not in str(blad.value)
 
@@ -158,7 +159,7 @@ def test_systemd_zaszyfruj_haslo_odmawia_i_podaje_systemd_creds(
     tmp_path: Path, poswiadczenia: Path
 ) -> None:
     cfg = _cfg(tmp_path, {"zrodlo": sekrety.ZRODLO_SYSTEMD})
-    with pytest.raises(sekrety.SekretyError, match="systemd-creds encrypt") as blad:
+    with pytest.raises(SekretyError, match="systemd-creds encrypt") as blad:
         sekrety.zaszyfruj_haslo_p12(cfg, "prod", "cokolwiek")
     assert f"{NIP_TESTOWY}.haslo_p12_prod" in str(blad.value)
     assert "cokolwiek" not in str(blad.value)

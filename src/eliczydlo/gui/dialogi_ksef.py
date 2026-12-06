@@ -46,6 +46,7 @@ from typing import TypedDict
 
 from PySide6.QtCore import QDate
 from PySide6.QtWidgets import (
+
     QCheckBox,
     QComboBox,
     QDateEdit,
@@ -249,7 +250,7 @@ class ZaksiegujZakupDialog(QDialog):
     def proporcja(self):
         """`None`, gdy prawo do odliczenia nie jest 'czesciowe' — inaczej
         `Decimal` gotowy z `core.kwoty.parsuj_procent` (ułamek 0-1).
-        Rzuca `NieprawidlowaKwotaError` (komunikat już pisany pod
+        Rzuca `NieprawidloweDaneError` (komunikat już pisany pod
         użytkownika w `core.kwoty`) na nieparsowalny tekst — wołający
         (ekran) łapie ten wyjątek i pokazuje go w oknie ostrzeżenia,
         zamiast wysyłać niepoprawną wartość na wątek roboczy."""
@@ -586,7 +587,7 @@ class ZadekretujFaktureZakupuDialog(QDialog):
     def proporcja(self):
         """`None`, gdy prawo do odliczenia nie jest 'czesciowe' — inaczej
         `Decimal` z `core.kwoty.parsuj_procent` (ułamek 0-1). Rzuca
-        `NieprawidlowaKwotaError` na nieparsowalny tekst, tak samo jak
+        `NieprawidloweDaneError` na nieparsowalny tekst, tak samo jak
         `ZaksiegujZakupDialog.proporcja` wyżej."""
         if self._combo_odliczenie.currentData() != "czesciowe":
             return None

@@ -24,9 +24,9 @@ from __future__ import annotations
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import Response
 
+from eliczydlo.bledy import BackupError, KolejkaError
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import kolejka
-from eliczydlo.uslugi.backup import KonfiguracjaBackupuError
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import potwierdz, uruchom
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
@@ -58,7 +58,7 @@ def backup(request: Request) -> Response:
     with otworz(request, EKRAN) as kon:
         try:
             stan = polecenia.pobierz_stan_kopii_lokalny(kon.cfg, kon.conn, kontekst=kon.kontekst("backup"))
-        except KonfiguracjaBackupuError as blad:
+        except BackupError as blad:
             return strona_ekranu(request, kon, "centrum/backup.html", {"brak_konfiguracji": str(blad)})
         zrzuty = [
             {"nazwa": z.nazwa_pliku, "data": z.data_tekst, "rozmiar": z.rozmiar_tekst, "sha256": z.sha256}
@@ -158,7 +158,7 @@ def wyslij_kopie(
             potwierdz(potwierdzenie, FRAZA_WYSYLKA)
             stan = polecenia.pobierz_stan_kopii_lokalny(kon.cfg, kon.conn, kontekst=kon.kontekst("backup: wysyłka"))
             sciezka = polecenia.sciezka_zrzutu_kopii(kon.cfg, stan.zrzuty, zrzut)
-        except (ValueError, KonfiguracjaBackupuError) as blad:
+        except (ValueError, BackupError) as blad:
             return fragment_zadania(request, None, blad=str(blad))
         try:
             zadanie = kolejka.zlec(
@@ -168,9 +168,9 @@ def wyslij_kopie(
                 {"zrzut": str(sciezka)},
                 kontekst=kon.kontekst("strona: wysyłka kopii do celów"),
             )
-        except kolejka.KonfliktTokenuError as blad:
-            return fragment_zadania(request, None, blad=str(blad), status=409)
-        except kolejka.KolejkaError as blad:
+        except KolejkaError as blad:
+            if blad.kod == "kolejka.konflikt_tokenu":
+                return fragment_zadania(request, None, blad=str(blad), status=409)
             return fragment_zadania(request, None, blad=str(blad), status=400)
     return fragment_zadania(request, zadanie)
 
@@ -190,8 +190,8 @@ def wyslij_pliki(request: Request, token_operacji: str = Form(""), potwierdzenie
                 {},
                 kontekst=kon.kontekst("strona: wysyłka plików do celów"),
             )
-        except kolejka.KonfliktTokenuError as blad:
-            return fragment_zadania(request, None, blad=str(blad), status=409)
-        except kolejka.KolejkaError as blad:
+        except KolejkaError as blad:
+            if blad.kod == "kolejka.konflikt_tokenu":
+                return fragment_zadania(request, None, blad=str(blad), status=409)
             return fragment_zadania(request, None, blad=str(blad), status=400)
     return fragment_zadania(request, zadanie)

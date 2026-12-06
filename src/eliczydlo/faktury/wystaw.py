@@ -60,6 +60,7 @@ from eliczydlo.faktury.model import DaneFaktury
 from eliczydlo.kontrahenci import bialalista
 from eliczydlo.ksef import auth as ksef_auth
 from eliczydlo.ksef import wyslij as ksef_wyslij
+from eliczydlo.bledy import nazwa_bledu
 from eliczydlo.ksef.proba import (
     NierozstrzygnietaWysylkaError,
     odmow_gdy_otwarta,
@@ -559,7 +560,7 @@ def wystaw(
         with transakcja(conn):
             conn.execute(
                 "UPDATE proba_wysylki_ksef SET szczegoly = ? WHERE id = ?",
-                (f"{type(blad_wysylki).__name__}: {blad_wysylki}", proba_id),
+                (f"{nazwa_bledu(blad_wysylki)}: {blad_wysylki}", proba_id),
             )
         raise
 

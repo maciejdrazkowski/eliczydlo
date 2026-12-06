@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Any
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 
+from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.klienci import sesja as sesja_bazy
@@ -81,10 +82,6 @@ class Zarejestrowany:
     modul: str
 
 
-class RejestrEkranowError(RuntimeError):
-    """Moduł ekranu łamie kontrakt rejestru — odmowa startu strony."""
-
-
 def zaladuj() -> tuple[Zarejestrowany, ...]:
     """Znajduje moduły ekranów w `web/trasy/` i sprawdza ich kontrakt.
 
@@ -101,22 +98,22 @@ def zaladuj() -> tuple[Zarejestrowany, ...]:
         ekran = getattr(modul, "EKRAN", None)
         router = getattr(modul, "router", None)
         if not isinstance(ekran, Ekran) or not isinstance(router, APIRouter):
-            raise RejestrEkranowError(
+            raise KonfiguracjaError(
                 f"web/trasy/{info.name}.py nie deklaruje `EKRAN = Ekran(...)` i `router = APIRouter()` "
-                "(moduł infrastruktury dopisuje się do `MODULY_INFRASTRUKTURY`)."
+                "(moduł infrastruktury dopisuje się do `MODULY_INFRASTRUKTURY`).", kod="konfiguracja.rejestr_ekranow_strony"
             )
         if ekran.klucz != info.name:
-            raise RejestrEkranowError(f"web/trasy/{info.name}.py: EKRAN.klucz={ekran.klucz!r}, oczekiwano {info.name!r}.")
+            raise KonfiguracjaError(f"web/trasy/{info.name}.py: EKRAN.klucz={ekran.klucz!r}, oczekiwano {info.name!r}.", kod="konfiguracja.rejestr_ekranow_strony")
         if ekran.klucz not in klucze_gui:
-            raise RejestrEkranowError(f"Ekranu {ekran.klucz!r} nie ma w tabeli web/ekrany_gui.py.")
+            raise KonfiguracjaError(f"Ekranu {ekran.klucz!r} nie ma w tabeli web/ekrany_gui.py.", kod="konfiguracja.rejestr_ekranow_strony")
         if not ekran.sciezka.startswith("/"):
-            raise RejestrEkranowError(f"{ekran.klucz}: sciezka {ekran.sciezka!r} musi zaczynać się od '/'.")
+            raise KonfiguracjaError(f"{ekran.klucz}: sciezka {ekran.sciezka!r} musi zaczynać się od '/'.", kod="konfiguracja.rejestr_ekranow_strony")
         brak = [k for k in ekran.pokrywa if k not in elementy]
         if brak:
-            raise RejestrEkranowError(f"{ekran.klucz}: `pokrywa` wskazuje nieznane elementy {brak}.")
+            raise KonfiguracjaError(f"{ekran.klucz}: `pokrywa` wskazuje nieznane elementy {brak}.", kod="konfiguracja.rejestr_ekranow_strony")
         for sciezka, limit in ekran.limity_wgrywania.items():
             if not sciezka.startswith("/") or limit <= 0:
-                raise RejestrEkranowError(f"{ekran.klucz}: zły limit wgrywania {sciezka!r}={limit!r}.")
+                raise KonfiguracjaError(f"{ekran.klucz}: zły limit wgrywania {sciezka!r}={limit!r}.", kod="konfiguracja.rejestr_ekranow_strony")
         wynik.append(Zarejestrowany(ekran=ekran, router=router, modul=info.name))
     return tuple(wynik)
 
@@ -126,7 +123,7 @@ def limity_wgrywania(rejestr: tuple[Zarejestrowany, ...]) -> dict[str, int]:
     for wpis in rejestr:
         for sciezka, limit in wpis.ekran.limity_wgrywania.items():
             if sciezka in limity:
-                raise RejestrEkranowError(f"Limit wgrywania dla {sciezka!r} zadeklarowany dwa razy.")
+                raise KonfiguracjaError(f"Limit wgrywania dla {sciezka!r} zadeklarowany dwa razy.", kod="konfiguracja.rejestr_ekranow_strony")
             limity[sciezka] = limit
     return limity
 

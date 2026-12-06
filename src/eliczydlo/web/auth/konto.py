@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING
 
+from eliczydlo.bledy import KontoError, NieprawidloweDaneError
 from eliczydlo.konta import magazyn
 from eliczydlo.web.auth import haslo as auth_haslo
 from eliczydlo.web.auth import polityka
@@ -32,15 +33,11 @@ _LOGIN = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 ADRES_CLI = "cli"
 
 
-class KontoError(RuntimeError):
-    pass
-
-
 def sprawdz_login(login: str) -> str:
     if not _LOGIN.fullmatch(login):
         raise KontoError(
             "Login: małe litery, cyfry, kropka, myślnik, podkreślnik; 1–64 znaki, "
-            "na początku litera albo cyfra."
+            "na początku litera albo cyfra.", kod="konto.login"
         )
     return login
 
@@ -82,7 +79,7 @@ def _serwis(conn: sqlite3.Connection, login: str, powod: str, *, teraz: datetime
 def _konto(conn: sqlite3.Connection, login: str) -> magazyn.Konto:
     konto = magazyn.konto_po_loginie(conn, login)
     if konto is None:
-        raise KontoError(f"Nie ma konta {login!r}.")
+        raise KontoError(f"Nie ma konta {login!r}.", kod="konto.nie_istnieje")
     return konto
 
 
@@ -92,11 +89,11 @@ def zaloz(conn: sqlite3.Connection, login: str, haslo: str, *, teraz: datetime) 
     sprawdz_login(login)
     try:
         auth_haslo.sprawdz_sile(haslo)
-    except auth_haslo.HasloError as blad:
-        raise KontoError(str(blad)) from blad
+    except NieprawidloweDaneError as blad:
+        raise KontoError(str(blad), kod="konto.haslo") from blad
     if magazyn.konto_po_loginie(conn, login) is not None:
         raise KontoError(
-            f"Konto {login!r} już istnieje. Nowy drugi składnik: `eliczydlo web konto-resetuj-2fa`."
+            f"Konto {login!r} już istnieje. Nowy drugi składnik: `eliczydlo web konto-resetuj-2fa`.", kod="konto.juz_istnieje"
         )
     konto_id = magazyn.zaloz_konto(conn, login, auth_haslo.skrot(haslo), teraz=teraz)
     link = _nowy_link(conn, konto_id, teraz=teraz)
@@ -124,8 +121,8 @@ def zmien_haslo(conn: sqlite3.Connection, login: str, haslo: str, *, teraz: date
     konto = _konto(conn, login)
     try:
         auth_haslo.sprawdz_sile(haslo)
-    except auth_haslo.HasloError as blad:
-        raise KontoError(str(blad)) from blad
+    except NieprawidloweDaneError as blad:
+        raise KontoError(str(blad), kod="konto.haslo") from blad
     usuniete = magazyn.zmien_haslo(conn, konto.id, auth_haslo.skrot(haslo))
     _serwis(conn, login, f"konto-zmien-haslo: usunięto sesji {usuniete}", teraz=teraz)
     return usuniete

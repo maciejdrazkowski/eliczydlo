@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import RejestrError
 from eliczydlo.uslugi import rejestr_podmiotow
 
 NIP_A = "1122003017"
@@ -40,7 +41,7 @@ def test_uszkodzony_rejestr_konczy_sie_odmowa_z_instrukcja(tmp_path: Path) -> No
     plik.parent.mkdir(parents=True)
     plik.write_text("to nie jest [[ TOML", encoding="utf-8")
 
-    with pytest.raises(rejestr_podmiotow.RejestrError) as e:
+    with pytest.raises(RejestrError) as e:
         rejestr_podmiotow.wczytaj(plik)
 
     assert "podmiot zarejestruj" in str(e.value), (
@@ -53,7 +54,7 @@ def test_wpis_bez_wymaganych_pol_konczy_sie_odmowa(tmp_path: Path) -> None:
     plik.parent.mkdir(parents=True)
     plik.write_text('[[podmiot]]\nentity_id = "1122003017"\n', encoding="utf-8")
 
-    with pytest.raises(rejestr_podmiotow.RejestrError) as e:
+    with pytest.raises(RejestrError) as e:
         rejestr_podmiotow.wczytaj(plik)
 
     assert "nazwa" in str(e.value)
@@ -120,7 +121,7 @@ def test_drugi_wpis_na_ten_sam_nip_konczy_sie_odmowa(tmp_path: Path) -> None:
     plik = _rejestr(tmp_path)
     rejestr_podmiotow.dopisz(NIP_A, "Firma A", tmp_path / "a" / "config.toml", sciezka=plik)
 
-    with pytest.raises(rejestr_podmiotow.RejestrError) as e:
+    with pytest.raises(RejestrError) as e:
         rejestr_podmiotow.dopisz(
             NIP_A, "Firma A bis", tmp_path / "a-bis" / "config.toml", sciezka=plik
         )
@@ -140,7 +141,7 @@ def test_drugi_wpis_na_ten_sam_config_konczy_sie_odmowa(tmp_path: Path) -> None:
     config = tmp_path / "a" / "config.toml"
     rejestr_podmiotow.dopisz(NIP_A, "Firma A", config, sciezka=plik)
 
-    with pytest.raises(rejestr_podmiotow.RejestrError) as e:
+    with pytest.raises(RejestrError) as e:
         rejestr_podmiotow.dopisz(NIP_B, "Firma B", config, sciezka=plik)
 
     assert NIP_A in str(e.value)
@@ -208,7 +209,7 @@ def test_zapis_poza_katalog_tymczasowy_jest_pod_pytest_odmowiony(
         rejestr_podmiotow, "sciezka_rejestru", lambda: Path.home() / "podmioty.toml"
     )
 
-    with pytest.raises(rejestr_podmiotow.RejestrError) as e:
+    with pytest.raises(RejestrError) as e:
         rejestr_podmiotow.dopisz(NIP_A, "Firma A", tmp_path / "a" / "config.toml")
 
     assert rejestr_podmiotow.ZMIENNA_REJESTR in str(e.value)

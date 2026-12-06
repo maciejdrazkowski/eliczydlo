@@ -47,7 +47,7 @@ def _cfg(tmp_path) -> Konfiguracja:
 def watek_gotowy(qtbot, tmp_path):
     """`WatekBazy` uruchomiony i połączony z pustą, zmigrowaną bazą
     fixture'ową w katalogu tymczasowym — nigdy nie dotyka
-    dane/eliczydlo.db (bezpiecznik `ZapisDoProdukcjiWTestachError`)."""
+    dane/eliczydlo.db (bezpiecznik `BazaError`)."""
     cfg = _cfg(tmp_path)
     watek = WatekBazy(cfg, tmp_path / "test.db")
     with qtbot.waitSignal(watek.gotowy, timeout=5000):

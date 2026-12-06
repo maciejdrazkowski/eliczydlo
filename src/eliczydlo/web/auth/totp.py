@@ -1,3 +1,4 @@
+
 """TOTP (`pyotp`) z sekretem zaszyfrowanym kluczem `totp_klucz`.
 
 Sekret TOTP w `web.db` leży jako AES-256-GCM pod kluczem z poświadczenia
@@ -13,6 +14,8 @@ drugi raz w tym samym oknie 30 s.
 
 from __future__ import annotations
 
+from eliczydlo.bledy import NieprawidloweDaneError
+
 import base64
 import hmac
 import os
@@ -26,10 +29,6 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 WYSTAWCA = "Księgowość kowalski.example"
 #: Dopuszczalne przesunięcie zegara telefonu: krok wcześniej i krok później.
 OKNO_KROKOW = 1
-
-
-class TotpError(ValueError):
-    pass
 
 
 def nowy_sekret() -> str:
@@ -57,9 +56,9 @@ def odszyfruj(klucz: bytes, konto_id: int, dane: dict[str, Any]) -> str:
             base64.b64decode(dane["nonce"]), base64.b64decode(dane["szyfrogram"]), _ad(konto_id)
         )
     except Exception as blad:  # noqa: BLE001 — InvalidTag, KeyError, zły base64
-        raise TotpError(
+        raise NieprawidloweDaneError(
             "Sekretu TOTP nie da się odszyfrować (inny klucz totp_klucz albo uszkodzony wpis). "
-            "CO ZROBIĆ: `eliczydlo web konto-resetuj-2fa` i ponowna rejestracja."
+            "CO ZROBIĆ: `eliczydlo web konto-resetuj-2fa` i ponowna rejestracja.", kod="konto.totp"
         ) from blad
     return jawne.decode("ascii")
 

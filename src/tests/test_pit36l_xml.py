@@ -16,10 +16,11 @@ from pathlib import Path
 import pytest
 from lxml import etree
 
+from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.__main__ import main
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
-from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE, KonfiguracjaError
+from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku

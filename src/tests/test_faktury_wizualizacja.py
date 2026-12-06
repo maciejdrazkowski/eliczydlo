@@ -15,7 +15,8 @@ import pytest
 from PIL import Image
 from reportlab.pdfgen import canvas as reportlab_canvas
 
-from eliczydlo.core.config import Konfiguracja, KonfiguracjaError
+from eliczydlo.bledy import KonfiguracjaError
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.faktury.wizualizacja import Marka, generuj_pdf, kod_i_url, marka_z_konfiguracji
 

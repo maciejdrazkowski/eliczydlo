@@ -89,6 +89,7 @@ from collections.abc import Iterator
 from pathlib import Path, PurePath
 from typing import Any, BinaryIO, Final
 
+from eliczydlo.bledy import KodekZdalnyError, OknoError, nazwa_bledu
 from eliczydlo import __version__
 from eliczydlo.core import backup as core_backup
 from eliczydlo.core import config as core_config
@@ -345,8 +346,8 @@ def _wczytaj_zadanie(wejscie: BinaryIO) -> dict[str, Any]:
         raise OdmowaWykonawcyError(KOD_ZADANIE_ZA_DUZE, f"Żądanie przekracza {LIMIT_ZADANIA} bajtów.")
     try:
         zadanie = kodek.z_json(surowe.decode("utf-8"))
-    except (UnicodeDecodeError, kodek.KodekZdalnyError, RecursionError) as blad:
-        raise OdmowaWykonawcyError(KOD_ZLE_ZADANIE, f"Żądania nie da się odczytać: {type(blad).__name__}.") from blad
+    except (UnicodeDecodeError, KodekZdalnyError, RecursionError) as blad:
+        raise OdmowaWykonawcyError(KOD_ZLE_ZADANIE, f"Żądania nie da się odczytać: {nazwa_bledu(blad)}.") from blad
     if not isinstance(zadanie, dict) or not all(isinstance(k, str) for k in zadanie):
         raise OdmowaWykonawcyError(KOD_ZLE_ZADANIE, "Żądanie musi być słownikiem o kluczach tekstowych.")
     op = zadanie.get("op")
@@ -668,7 +669,7 @@ def _op_wykonaj(wyjscie: _Wyjscie, zadanie: dict[str, Any], cfg_glowny: Konfigur
     nazwa = _tekst(zadanie, "nazwa")
     try:
         rodzaj = zdalne.rodzaj_wywolania(nazwa)
-    except zdalne.AdapterPozaListamiError as blad:
+    except OknoError as blad:
         raise OdmowaWykonawcyError(KOD_NIEZNANA_FUNKCJA, str(blad)) from blad
     if rodzaj == "odczyt_lokalny":
         raise OdmowaWykonawcyError(
@@ -732,10 +733,10 @@ def _op_wykonaj(wyjscie: _Wyjscie, zadanie: dict[str, Any], cfg_glowny: Konfigur
     log.info("zdalnie: wykonaj %s, command_id %s, ok", nazwa, command_id)
     try:
         kodek.zakoduj(wynik)
-    except kodek.KodekZdalnyError as blad:
+    except KodekZdalnyError as blad:
         raise OdmowaWykonawcyError(
             KOD_WYNIK_NIEPRZESYLALNY,
-            f"„{nazwa}” został wykonany, ale jego wyniku nie da się przesłać ({type(wynik).__name__}). Odśwież kopię.",
+            f"„{nazwa}” został wykonany, ale jego wyniku nie da się przesłać ({type(wynik)}). Odśwież kopię.",
         ) from blad
     wyjscie.naglowek({"ok": True, "op": "wykonaj", "command_id": command_id, "wynik": wynik})
 

@@ -34,6 +34,7 @@ import pytest
 # Pomocnik testów okna: ładuje się tylko z nich, a bez PySide6 ma je pominąć.
 pytest.importorskip("PySide6", reason="pomocnik testów GUI wymaga PySide6 (extras `gui`)")
 
+from eliczydlo.bledy import OknoError, WynikNierozstrzygniety
 from eliczydlo import __version__
 from eliczydlo.core import config as core_config
 from eliczydlo.core.config import Konfiguracja
@@ -44,6 +45,7 @@ from eliczydlo.klienci import zdalne_kodek as kodek
 from eliczydlo.klienci.polecenia import PodmiotRejestru
 from eliczydlo.klienci.korzenie_plikow import dozwolone_korzenie
 from eliczydlo.klienci.wykonawca_zdalny import (
+
     KOD_BRAK_POTWIERDZENIA,
     KOD_KOPIA_NIEAKTUALNA,
     OdmowaWykonawcyError,
@@ -51,7 +53,7 @@ from eliczydlo.klienci.wykonawca_zdalny import (
     _zwiaz_argumenty,
     znacznik_swiezosci,
 )
-from eliczydlo.klienci.zdalny_klient import OdmowaSerweraError, PolaczenieZdalneError, WynikNierozstrzygniety
+from eliczydlo.klienci.zdalny_klient import OdmowaSerweraError
 from eliczydlo.uslugi import rejestr_podmiotow as uslugi_rejestr_podmiotow
 
 
@@ -136,7 +138,7 @@ class UdawaneLacze:
 
     def _wymagaj_sieci(self) -> None:
         if self.rozlaczone:
-            raise PolaczenieZdalneError("Nie połączono z serwerem: udawane łącze jest rozłączone.")
+            raise OknoError("Nie połączono z serwerem: udawane łącze jest rozłączone.")
 
     def _otworz_serwer(self) -> sqlite3.Connection:
         return sesja.otworz_baze(
@@ -175,7 +177,7 @@ class UdawaneLacze:
     ) -> Any:
         rodzaj = zdalne.rodzaj_wywolania(nazwa)
         if rodzaj == "odczyt_lokalny":
-            raise zdalne.AdapterPozaListamiError(f"Adapter „{nazwa}” okno liczy lokalnie.")
+            raise OknoError(f"Adapter „{nazwa}” okno liczy lokalnie.")
         self._wymagaj_sieci()
         # Argumenty przechodzą przez kodek jak przez prawdziwe łącze: coś, czego
         # kodek nie przeniesie (np. plik z laptopa), kończy się błędem tu.
