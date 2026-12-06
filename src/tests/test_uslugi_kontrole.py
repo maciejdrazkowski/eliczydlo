@@ -1,0 +1,835 @@
+"""Testy `uslugi.kontrole` i ich przełożenia na pozycje skrzynki pracy.
+
+Kontrole końca miesiąca są deterministycznymi regułami z podstawą
+prawną, więc testy pilnują trzech rzeczy:
+
+1. **Fakty** — `uslugi.kontrole` liczy z bazy i z rejestru reguł, nigdy
+   z literału, i zwraca `None`/pustą listę tam, gdzie danych nie ma.
+2. **Granice** — progi udziału dochodu (80/95/100 procent progu skali)
+   testuje się na grosz przed, na równo i grosz po, tak jak prosi
+   wymagania kontrolki 14; granica 90 dni ulgi dłużnika i wierzyciela
+   dzień po dniu.
+3. **Przełożenie na wiersz skrzynki** — pozycja mówi to, co fakt, w tym
+   wprost to, czego program nie wie („nie prognozuje", „numer przepisu
+   niezweryfikowany"), i znika razem z powodem.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.ksiegi import dziennik, model as ksiegi_model, plan_kont
+from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
+from eliczydlo.ksiegi.dziennik import PozycjaDekretu
+from eliczydlo.podatki import cit as podatki_cit
+from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.uslugi import kontrole
+from eliczydlo.uslugi import skrzynka
+from tests.conftest import NIP_TESTOWY, oznacz_podmiot, zasiej_zbieg_tytulow
+
+GRUDZIEN_2026 = date(2026, 12, 8)
+LIPIEC_2026 = date(2026, 7, 8)
+STYCZEN_2027 = date(2027, 1, 5)
+
+
+@pytest.fixture
+def conn(tmp_path: Path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+def _cfg(tmp_path: Path, forma_prawna: str = "jdg") -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa", "nip": NIP_TESTOWY, "forma_prawna": forma_prawna},
+            "podatnik": {
+                "imie": "Jan",
+                "nazwisko": "Testowy",
+                "data_urodzenia": date(1980, 1, 1),
+                "email": "jan@testowy.pl",
+            },
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1)},
+            "podatki": {
+                "kod_urzedu_skarbowego": "2213",
+                "nip_pracodawcow": ["9999999999"],
+            },
+            "jpk": {"kwota_przychodu_2024": "1000"},
+        },
+    )
+
+
+@pytest.fixture
+def cfg_jdg(tmp_path: Path) -> Konfiguracja:
+    return _cfg(tmp_path, "jdg")
+
+
+@pytest.fixture
+def cfg_spolka(tmp_path: Path) -> Konfiguracja:
+    return _cfg(tmp_path, "sp_zoo")
+
+
+def _dodaj_wpis_dzialalnosci(conn: sqlite3.Connection, *, miesiac: str, kwota: str) -> None:
+    """Przychód w torze KPiR — kwota trafia do kolumny 11 (art. 14)."""
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=int(miesiac[:4]),
+        miesiac=miesiac,
+        data_zdarzenia=date(int(miesiac[:4]), int(miesiac[5:7]), 15),
+        nip_kontrahenta="1111111111",
+        nazwa_kontrahenta="Kontrahent Testowy",
+        opis="Usługa",
+        kwota_netto=Decimal(kwota),
+        nip_pracodawcow=["9999999999"],
+    )
+    conn.commit()
+
+
+# --- kontrola 5: licznik offline24 ------------------------------------------
+
+
+def _dodaj_fakture_sprzedazy_offline(
+    conn: sqlite3.Connection, *, rok: int = 2026, status: str, tryb: str
+) -> None:
+    nr = conn.execute(
+        "SELECT COALESCE(MAX(nr_w_roku), 0) + 1 FROM faktura_sprzedazy WHERE rok = ?",
+        (rok,),
+    ).fetchone()[0]
+    conn.execute(
+        """
+        INSERT INTO faktura_sprzedazy
+            (numer, rok, nr_w_roku, data_wystawienia, nabywca_nip, nabywca_nazwa,
+             nabywca_adres, netto, vat, brutto, status, tryb_wystawienia)
+        VALUES (?, ?, ?, ?, '2222222222', 'Nabywca', 'ul. Testowa 1',
+                '100.00', '23.00', '123.00', ?, ?)
+        """,
+        (f"FV/{rok}/{nr}", rok, nr, f"{rok}-06-10", status, tryb),
+    )
+    conn.commit()
+
+
+def test_faktury_offline24_liczy_wylacznie_tryb_offline(conn: sqlite3.Connection):
+    _dodaj_fakture_sprzedazy_offline(conn, status="offline", tryb="offline")
+    _dodaj_fakture_sprzedazy_offline(conn, status="przyjeta", tryb="offline")
+    _dodaj_fakture_sprzedazy_offline(conn, status="przyjeta", tryb="online")
+
+    fakty = kontrole.faktury_offline24(conn, rok=2026)
+
+    assert fakty == kontrole.FakturyOffline24(rok=2026, wystawiono=2, niedoslane=1)
+
+
+def test_faktury_offline24_inny_rok_jest_pusty(conn: sqlite3.Connection):
+    _dodaj_fakture_sprzedazy_offline(conn, rok=2025, status="offline", tryb="offline")
+
+    fakty = kontrole.faktury_offline24(conn, rok=2026)
+
+    assert fakty.wystawiono == 0
+    assert fakty.niedoslane == 0
+
+
+# --- kontrola 6: stan prawny kar KSeF ----------------------------------------
+
+
+def test_stan_prawny_kar_ksef_nie_ukrywa_niewiedzy():
+    stan = kontrole.stan_prawny_kar_ksef(sprawdzono=date(2026, 12, 6))
+
+    assert stan.termin == date(2027, 1, 1)
+    assert "06.12.2026" in stan.zdanie
+    assert "art. 106ni" in stan.zdanie
+    # Zdanie wprost każe nie ufać programowi: numer przepisu i nowelizacje
+    # program nie śledzi, więc nie może brzmieć jak pewnik.
+    assert "nie śledzi" in stan.zdanie
+    assert "sprawdź Dz.U." in stan.zdanie
+
+
+# --- kontrole 12/13: rozrachunki 90 dni po terminie --------------------------
+
+_START_OKRESU = date(2026, 1, 1)
+_NIP_DOSTAWCY = "1122003017"
+
+
+@pytest.fixture
+def conn_ksiegi(tmp_path: Path):
+    polaczenie = db.polacz(tmp_path / "ksiegi.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    plan_kont.zasiej_plan_kont(polaczenie, obowiazuje_od=_START_OKRESU)
+    ksiegi_model.otworz_okres(
+        polaczenie, nazwa="2026", data_od=_START_OKRESU, data_do=date(2026, 12, 31)
+    )
+    yield polaczenie
+    polaczenie.close()
+
+
+def _zapis_rozrachunkowy(
+    conn: sqlite3.Connection,
+    *,
+    strona: str,
+    nip: str = _NIP_DOSTAWCY,
+    kwota: str = "500.00",
+    data: date,
+) -> int:
+    konto = ksiegi_rozrachunki.zapewnij_konto_rozrachunkowe(
+        conn, nip=nip, obowiazuje_od=_START_OKRESU
+    )
+    if strona == "Ma":
+        pozycje = [
+            PozycjaDekretu("402", "Wn", Decimal(kwota)),
+            PozycjaDekretu(konto, "Ma", Decimal(kwota)),
+        ]
+    else:
+        pozycje = [
+            PozycjaDekretu(konto, "Wn", Decimal(kwota)),
+            PozycjaDekretu("700", "Ma", Decimal(kwota)),
+        ]
+    dekret_id = dziennik.zaksieguj(
+        conn,
+        data_operacji=data,
+        data_zaksiegowania=data,
+        opis="Faktura testowa",
+        pozycje=pozycje,
+    )
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT id FROM zapis WHERE dekret_id = ? AND konto_numer = ?",
+        (dekret_id, konto),
+    ).fetchone()
+    assert wiersz is not None
+    return int(wiersz["id"])
+
+
+def test_rozrachunki_po_terminie_granica_dziewiatej_dziesiatki(
+    conn_ksiegi: sqlite3.Connection,
+):
+    """Dzień 90. po terminie to jeszcze dzień bez ulgi; ulga od dnia 91.
+    Granica ma test dzień po dniu, bo przepisy (art. 26i ustawy o PIT,
+    art. 89b ustawy o VAT) liczą „niezapłacona w terminie 90 dni"."""
+    zobowiazanie = ksiegi_rozrachunki.otworz_rozrachunek(
+        conn_ksiegi,
+        zapis_id=_zapis_rozrachunkowy(
+            conn_ksiegi, strona="Ma", data=date(2026, 3, 1)
+        ),
+        termin=date(2026, 3, 10),
+    )
+    naleznosc = ksiegi_rozrachunki.otworz_rozrachunek(
+        conn_ksiegi,
+        zapis_id=_zapis_rozrachunkowy(
+            conn_ksiegi, strona="Wn", nip="9999999999", data=date(2026, 3, 2)
+        ),
+        termin=date(2026, 3, 10),
+    )
+    # 2026-03-10 + 90 dni = 2026-06-08: dzień dziewięćdziesiąty to jeszcze
+    # dzień bez ulgi; ulga od dnia 91.
+    assert kontrole.rozrachunki_po_terminie(conn_ksiegi, date(2026, 6, 8)) == []
+
+    wynik = kontrole.rozrachunki_po_terminie(conn_ksiegi, date(2026, 6, 9))
+    assert {r.id for r in wynik} == {zobowiazanie, naleznosc}
+    assert all(r.rodzaj in ("zobowiazanie", "naleznosc") for r in wynik)
+
+
+def test_rozrachunki_po_terminie_pomija_zamkniete_i_w_cczesci_liczy_reszte(
+    conn_ksiegi: sqlite3.Connection,
+):
+    rid = ksiegi_rozrachunki.otworz_rozrachunek(
+        conn_ksiegi,
+        zapis_id=_zapis_rozrachunkowy(
+            conn_ksiegi, strona="Ma", kwota="500.00", data=date(2026, 1, 5)
+        ),
+        termin=date(2026, 1, 10),
+    )
+    # Rozliczenie częściowe: 400 z 500 zdjęte, 100 zł zostaje otwarte.
+    konto = ksiegi_rozrachunki.zapewnij_konto_rozrachunkowe(
+        conn_ksiegi, nip=_NIP_DOSTAWCY, obowiazuje_od=_START_OKRESU
+    )
+    dekret_id = dziennik.zaksieguj(
+        conn_ksiegi,
+        data_operacji=date(2026, 2, 1),
+        data_zaksiegowania=date(2026, 2, 1),
+        opis="Częściowa wpłata",
+        pozycje=[
+            # Wpłata zobowiązania zdejmuje je stroną PRZECIWNĄ niż otwierający
+            # zapis Ma: Wn na koncie rozrachunkowym, Ma bank.
+            PozycjaDekretu(konto, "Wn", Decimal("400.00")),
+            PozycjaDekretu("130", "Ma", Decimal("400.00")),
+        ],
+    )
+    conn_ksiegi.row_factory = sqlite3.Row
+    zapis_wplaty = conn_ksiegi.execute(
+        "SELECT id FROM zapis WHERE dekret_id = ? AND konto_numer = ?",
+        (dekret_id, konto),
+    ).fetchone()
+    ksiegi_rozrachunki.rozlicz(
+        conn_ksiegi, rozrachunek_id=rid, zapis_id=int(zapis_wplaty["id"])
+    )
+
+    wynik = kontrole.rozrachunki_po_terminie(conn_ksiegi, date(2026, 6, 10))
+    assert len(wynik) == 1
+    assert wynik[0].pozostalo == Decimal("100.00")
+
+
+def test_rozrachunki_po_terminie_puste_w_torze_kpir(conn: sqlite3.Connection):
+    """Tor KPiR nie ma rozrachunków, więc pusta lista jest PRAWDZĄ (brak
+    danych o terminie płatności), a program nie wymyśla 90 dni."""
+    assert kontrole.rozrachunki_po_terminie(conn, date(2026, 6, 10)) == []
+
+
+# --- kontrola 14: próg skali --------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("dochod", "oczekiwany"),
+    [
+        ("0.00", "brak"),
+        ("95999.99", "brak"),  # grosz przed 80%
+        ("96000.00", "ostrzezenie"),  # równo 80%
+        ("113999.99", "ostrzezenie"),
+        ("114000.00", "pilne"),  # równo 95%
+        ("119999.99", "pilne"),
+        ("120000.00", "pilne"),  # równo progu: 32% jeszcze nie obowiązuje
+        ("120000.01", "przekroczony"),  # grosz po progu
+    ],
+)
+def test_stan_progu_skali_granice_na_grosz(dochod: str, oczekiwany: str):
+    assert kontrole.stan_progu_skali(Decimal(dochod), Decimal("120000.00")) == oczekiwany
+
+
+def test_stan_progu_skali_zly_prog_daje_brak():
+    assert kontrole.stan_progu_skali(Decimal("5000.00"), Decimal("0.00")) == "brak"
+
+
+def test_prog_skali_poza_skala_daje_none(conn: sqlite3.Connection):
+    """Na świeżej bazie (bez profilu, silnik liczy liniowo) kontrolka
+    progu skali nie istnieje: próg skali liniowego nie dotyczy."""
+    assert (
+        kontrole.prog_skali(
+            conn, dzisiaj=GRUDZIEN_2026, miesiac_startowy="2026-01"
+        )
+        is None
+    )
+
+
+@pytest.fixture
+def conn_skala(tmp_path: Path):
+    polaczenie = db.polacz(tmp_path / "skala.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    zasiej_zbieg_tytulow(polaczenie)
+    podatki_profil.zapisz(
+        polaczenie,
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        forma_opodatkowania="skala",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102",
+    )
+    kpir_model.zapisz_remanent_poczatkowy(
+        polaczenie, rok=2026, data_spisu=date(2026, 1, 14), wartosc=Decimal("0")
+    )
+    yield polaczenie
+    polaczenie.close()
+
+
+def test_prog_skali_liczy_z_kpir_i_znajduje_miesiac_przekroczenia(
+    conn_skala: sqlite3.Connection,
+):
+    """Dochód 130 000 zł narastająco: próg 120 000 zł przekroczony, a
+    miesiąc przekroczenia program WYZNACZA z księgi (pierwszy miesiąc,
+    w którym dochód narastająco był ponad próg), nie z prognozy."""
+    _dodaj_wpis_dzialalnosci(conn_skala, miesiac="2026-06", kwota="115000.00")
+    _dodaj_wpis_dzialalnosci(conn_skala, miesiac="2026-07", kwota="15000.00")
+
+    prog = kontrole.prog_skali(
+        conn_skala, dzisiaj=date(2026, 7, 20), miesiac_startowy="2026-01"
+    )
+
+    assert prog is not None
+    assert prog.miesiac_przekroczenia == "2026-07"
+    assert prog.dochod_narastajaco == Decimal("130000.00")
+    assert prog.pozostalo == Decimal("0.00")
+
+
+def test_prog_skali_nie_przekrojony_nie_zna_miesiaca(conn_skala: sqlite3.Connection):
+    _dodaj_wpis_dzialalnosci(conn_skala, miesiac="2026-06", kwota="96000.00")
+
+    prog = kontrole.prog_skali(
+        conn_skala, dzisiaj=date(2026, 6, 20), miesiac_startowy="2026-01"
+    )
+
+    assert prog is not None
+    assert prog.miesiac_przekroczenia is None
+    assert prog.pozostalo == Decimal("24000.00")
+
+
+# --- kontrolka 17: termin wyboru formy ----------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("dzisiaj", "oczekiwany"),
+    [
+        (date(2026, 12, 5), date(2026, 12, 20)),
+        (date(2026, 1, 2), date(2026, 1, 20)),
+        (date(2026, 6, 10), None),
+        (date(2026, 2, 1), None),
+    ],
+)
+def test_termin_wyboru_formy_opodatkowania(dzisiaj: date, oczekiwany: date | None):
+    assert kontrole.termin_wyboru_formy_opodatkowania(dzisiaj) == oczekiwany
+
+
+# --- kontrolka 23: kartoteka CIT ----------------------------------------------
+
+
+def test_profil_cit_brak_daje_powod(conn: sqlite3.Connection):
+    pokrywa, powod = kontrole.profil_cit_pokrywa_rok(conn, rok=2027)
+
+    assert pokrywa is False
+    assert powod is not None and "1 stycznia 2027" in powod
+
+
+def test_profil_cit_pokrywajacy_rok_daje_prawde(conn: sqlite3.Connection):
+    podatki_cit.ustal_profil(
+        conn,
+        obowiazuje_od=date(2027, 1, 1),
+        status_podatnika="maly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="przychód 2025 wg sprawozdania",
+    )
+
+    pokrywa, powod = kontrole.profil_cit_pokrywa_rok(conn, rok=2027)
+
+    assert pokrywa is True
+    assert powod is None
+
+
+def test_profil_cit_wygasajacy_w_pol_roku_daje_brak_pokrycia(conn: sqlite3.Connection):
+    """Kartoteka zamknięta w połowie roku (obowiazuje_do ustawione) i bez
+    następcy — stan osiągalny ręcznie, więc kontrola go rozpoznaje."""
+    podatki_cit.ustal_profil(
+        conn,
+        obowiazuje_od=date(2027, 1, 1),
+        status_podatnika="maly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="przychód 2025 wg sprawozdania",
+    )
+    conn.execute(
+        "UPDATE profil_cit SET obowiazuje_do = '2027-06-30' "
+        "WHERE obowiazuje_od = '2027-01-01'"
+    )
+    conn.commit()
+
+    pokrywa, powod = kontrole.profil_cit_pokrywa_rok(conn, rok=2027)
+
+    assert pokrywa is False
+    assert powod is not None and "31 grudnia 2027" in powod
+
+
+# --- przełożenie na pozycje skrzynki -----------------------------------------
+
+
+def _identyfikatory(wynik: skrzynka.Skrzynka) -> set[str]:
+    return {p.identyfikator for p in wynik.pozycje}
+
+
+def test_pakiet_ksef_2027_w_grudniu_z_licznikami_offline24(
+    cfg_jdg: Konfiguracja, conn: sqlite3.Connection
+):
+    _dodaj_fakture_sprzedazy_offline(conn, status="offline", tryb="offline")
+    _dodaj_fakture_sprzedazy_offline(conn, status="przyjeta", tryb="offline")
+    _dodaj_fakture_sprzedazy_offline(conn, status="przyjeta", tryb="online")
+
+    wynik = skrzynka.skrzynka_pracy(cfg_jdg, conn, dzisiaj=GRUDZIEN_2026)
+    identyfikatory = _identyfikatory(wynik)
+
+    assert "kontrola:offline24-koniec:2026" in identyfikatory
+    assert "kontrola:kary-ksef:2027" in identyfikatory
+    assert "kontrola:ksef-w-tytule-przelewu:2027" in identyfikatory
+    pozycja = next(
+        p for p in wynik.pozycje if p.identyfikator == "kontrola:offline24-koniec:2026"
+    )
+    assert pozycja.kategoria == "Terminy"
+    assert pozycja.termin == date(2026, 12, 31)
+    # Fakty programu w zdaniu: dwie offline24, jedna bez dosyłki, plus
+    # jawnie wypisana niewiedza o fakturach spoza programu.
+    assert "wystawił 2" in pozycja.zdanie
+    assert "1 wciąż bez" in pozycja.zdanie
+    assert "program nie widzi" in pozycja.zdanie
+    assert "nie jest w programie zweryfikowany" in pozycja.zdanie
+    # Zmiany KSeF nie dotyczą księgowości przyszłych lat: trzy pozycje to
+    # trzy kontrolki 5, 6, 11 z tej fali, reszta pozycji to Terminy
+    # cykliczne.
+    assert sum(1 for p in wynik.pozycje if p.zrodlo == "KSeF od 2027") == 3
+
+
+def test_pakiet_ksef_2027_poza_grudniem_i_po_2026_nie_istnieje(
+    cfg_jdg: Konfiguracja, conn: sqlite3.Connection
+):
+    wynik_lipiec = skrzynka.skrzynka_pracy(cfg_jdg, conn, dzisiaj=LIPIEC_2026)
+    assert not any(
+        i.startswith("kontrola:") for i in _identyfikatory(wynik_lipiec)
+    )
+
+    wynik_2027 = skrzynka.skrzynka_pracy(
+        cfg_jdg, conn, dzisiaj=date(2027, 12, 10)
+    )
+    assert "kontrola:offline24-koniec:2027" not in _identyfikatory(wynik_2027)
+    assert "kontrola:kary-ksef:2028" not in _identyfikatory(wynik_2027)
+
+
+def test_biala_lista_faktura_powyzej_progu_daje_pozycje(
+    cfg_jdg: Konfiguracja, conn: sqlite3.Connection
+):
+    kursor = conn.execute(
+        """
+        INSERT INTO faktura_zakupu
+            (nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa,
+             nabywca_nip, data_wystawienia, data_przyjecia_ksef,
+             data_nadania_numeru, data_trwalego_zapisu, waluta,
+             netto, vat, brutto, sciezka_xml, status_walidacji_xsd)
+        VALUES ('KSEF-1', 'FZ/1', '1122003017', 'Dostawca sp. z o.o.',
+                ?, '2026-08-20', '2026-08-20T10:00:00Z',
+                '2026-08-20T10:00:00Z', '2026-08-20T10:00:00Z', 'PLN',
+                '12295.08', '2747.92', '15043.00', 'x.xml', 'ok')
+        """,
+        (NIP_TESTOWY,),
+    )
+    conn.commit()
+    identyfikator = f"kontrola:biala-lista:{int(kursor.lastrowid or 0)}"
+
+    wynik = skrzynka.skrzynka_pracy(cfg_jdg, conn, dzisiaj=LIPIEC_2026)
+    assert identyfikator in _identyfikatory(wynik)
+
+    pozycja = next(p for p in wynik.pozycje if p.identyfikator == identyfikator)
+    assert pozycja.kategoria == "Do decyzji"
+    assert "art. 22p ust. 1 ustawy o PIT" in pozycja.zdanie
+    assert "art. 15d ustawy o CIT" in pozycja.zdanie
+    assert "art. 117ba Ordynacji podatkowej" in pozycja.zdanie
+    # Naprawa wołuje JEDNO polecenie z parsera CLI (`kontrahenci
+    # sprawdz-rachunek`), nie własną wymyśloną akcję.
+    assert pozycja.naprawa.startswith(
+        "python -m eliczydlo kontrahenci sprawdz-rachunek --nip 1122003017"
+    )
+
+    # Potwierdzona weryfikacja zdejmuje pozycję (ta sama reguła co w
+    # `kontrahenci do-zaplaty`).
+    conn.execute(
+        """
+        INSERT INTO weryfikacja_rachunku
+            (nip, rachunek, rachunek_znormalizowany, data_sprawdzenia,
+             przypisany, request_id, request_datetime, faktura_zakupu_id)
+        VALUES ('1122003017', 'PL01200', '01200', '2026-07-01', 1,
+                'req-1', '01-07-2026 09:00:00', ?)
+        """,
+        (int(kursor.lastrowid or 0),),
+    )
+    conn.commit()
+    wynik2 = skrzynka.skrzynka_pracy(cfg_jdg, conn, dzisiaj=LIPIEC_2026)
+    assert identyfikator not in _identyfikatory(wynik2)
+
+
+def test_biala_lista_faktura_ponizej_progu_nie_daje_pozycji(
+    cfg_jdg: Konfiguracja, conn: sqlite3.Connection
+):
+    conn.execute(
+        """
+        INSERT INTO faktura_zakupu
+            (nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa,
+             nabywca_nip, data_wystawienia, data_przyjecia_ksef,
+             data_nadania_numeru, data_trwalego_zapisu, waluta,
+             netto, vat, brutto, sciezka_xml, status_walidacji_xsd)
+        VALUES ('KSEF-2', 'FZ/2', '1122003017', 'Dostawca sp. z o.o.',
+                ?, '2026-08-20', '2026-08-20T10:00:00Z',
+                '2026-08-20T10:00:00Z', '2026-08-20T10:00:00Z', 'PLN',
+                '11463.41', '2536.59', '14000.00', 'x.xml', 'ok')
+        """,
+        (NIP_TESTOWY,),
+    )
+    conn.commit()
+
+    wynik = skrzynka.skrzynka_pracy(cfg_jdg, conn, dzisiaj=LIPIEC_2026)
+
+    assert not any(
+        i.startswith("kontrola:biala-lista:") for i in _identyfikatory(wynik)
+    )
+
+
+def test_ulga_90_dni_tylko_dla_toru_ksieg(
+    cfg_spolka: Konfiguracja,
+    conn_ksiegi: sqlite3.Connection,
+    cfg_jdg: Konfiguracja,
+    conn: sqlite3.Connection,
+):
+    rid = ksiegi_rozrachunki.otworz_rozrachunek(
+        conn_ksiegi,
+        zapis_id=_zapis_rozrachunkowy(
+            conn_ksiegi, strona="Ma", data=date(2026, 1, 5)
+        ),
+        termin=date(2026, 1, 10),
+    )
+
+    wynik_spolka = skrzynka.skrzynka_pracy(
+        cfg_spolka, conn_ksiegi, dzisiaj=date(2026, 6, 10)
+    )
+    d = next(p for p in wynik_spolka.pozycje if p.identyfikator == f"kontrola:dluznik-90:{rid}")
+    assert d.kategoria == "Do decyzji"
+    assert d.waga == "Wysoki"
+    assert "art. 26i ustawy o PIT" in d.zdanie
+    assert "art. 18f ustawy o CIT" in d.zdanie
+    assert "art. 89b ustawy o VAT" in d.zdanie
+    # Granica: decyzja i wyjątki po stronie człowieka, program nie każe.
+    assert "po stronie właściciela" in d.zdanie
+
+    # Ten sam tor KPiR: pozycji nie ma (brak danych o terminie płatności).
+    wynik_kpir = skrzynka.skrzynka_pracy(cfg_jdg, conn, dzisiaj=date(2026, 6, 10))
+    assert not any(
+        i.startswith("kontrola:dluznik-90:") for i in _identyfikatory(wynik_kpir)
+    )
+
+
+def test_ulga_90_dni_wierzyciel_ma_wariant_z_doradca(
+    cfg_spolka: Konfiguracja, conn_ksiegi: sqlite3.Connection
+):
+    rid = ksiegi_rozrachunki.otworz_rozrachunek(
+        conn_ksiegi,
+        zapis_id=_zapis_rozrachunkowy(
+            conn_ksiegi, strona="Wn", nip="9999999999", data=date(2026, 1, 5)
+        ),
+        termin=date(2026, 1, 10),
+    )
+
+    wynik = skrzynka.skrzynka_pracy(
+        cfg_spolka, conn_ksiegi, dzisiaj=date(2026, 6, 10)
+    )
+    w = next(p for p in wynik.pozycje if p.identyfikator == f"kontrola:wierzyciel-90:{rid}")
+    assert w.kategoria == "Do decyzji"
+    assert w.waga == "Średni"
+    assert "art. 89a ustawy o VAT" in w.zdanie
+    assert "doradcą podatkowym" in w.zdanie
+    assert "rekomendację" in w.naprawa
+
+
+def test_prog_skali_pozycja_w_granicy_osiemdziesieciu_procent(
+    cfg_jdg: Konfiguracja, tmp_path: Path
+):
+    """Grosz przed, równo i grosz po 80 procent progu: pozycja pojawia się
+    dopiero przy równo 80 procent (test przez silnik na prawdziwym progu
+    z rejestru reguł, nie przez zaślepkę)."""
+    prog_i = Decimal("120000.00")
+    for kwota, czy_ma_byc in (
+        (Decimal("95999.99"), False),
+        (Decimal("96000.00"), True),
+    ):
+        polaczenie = db.polacz(tmp_path / f"skala-{kwota}.db")
+        db.migruj(polaczenie)
+        oznacz_podmiot(polaczenie)
+        zasiej_zbieg_tytulow(polaczenie)
+        podatki_profil.zapisz(
+            polaczenie,
+            obowiazuje_od=date(2026, 1, 1),
+            obowiazuje_do=None,
+            forma_opodatkowania="skala",
+            status_vat="czynny",
+            czestotliwosc_jpk="miesieczna",
+            kod_urzedu_skarbowego="1435",
+            nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+            adres_urzedu="ul. Marszałkowska 100/102",
+        )
+        kpir_model.zapisz_remanent_poczatkowy(
+            polaczenie, rok=2026, data_spisu=date(2026, 1, 14), wartosc=Decimal("0")
+        )
+        _dodaj_wpis_dzialalnosci(polaczenie, miesiac="2026-07", kwota=str(kwota))
+
+        wynik = skrzynka.skrzynka_pracy(
+            cfg_jdg, polaczenie, dzisiaj=date(2026, 7, 20)
+        )
+        pozycje = [
+            p
+            for p in wynik.pozycje
+            if p.identyfikator == "kontrola:prog-skali:2026"
+        ]
+        if czy_ma_byc:
+            assert len(pozycje) == 1
+            assert pozycje[0].waga == "Średni"
+            assert pozycje[0].tytul == "Zbliżanie do progu skali podatkowej"
+            assert f"do progu zostało {prog_i - kwota} zł" in pozycje[0].zdanie
+            assert "decyzja programu, nie przepis" in pozycje[0].zdanie
+            assert "nie prognozuje miesiąca przekroczenia" in pozycje[0].zdanie
+        else:
+            assert pozycje == []
+        polaczenie.close()
+
+
+def test_prog_skali_przekroczenie_pokazuje_miesiac_stawki_wyzszej(
+    cfg_jdg: Konfiguracja, tmp_path: Path
+):
+    polaczenie = db.polacz(tmp_path / "skala-przekroczenie.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    zasiej_zbieg_tytulow(polaczenie)
+    podatki_profil.zapisz(
+        polaczenie,
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        forma_opodatkowania="skala",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102",
+    )
+    kpir_model.zapisz_remanent_poczatkowy(
+        polaczenie, rok=2026, data_spisu=date(2026, 1, 14), wartosc=Decimal("0")
+    )
+    _dodaj_wpis_dzialalnosci(polaczenie, miesiac="2026-06", kwota="115000.00")
+    _dodaj_wpis_dzialalnosci(polaczenie, miesiac="2026-07", kwota="10000.00")
+
+    wynik = skrzynka.skrzynka_pracy(cfg_jdg, polaczenie, dzisiaj=date(2026, 7, 20))
+    pozycja = next(
+        p for p in wynik.pozycje if p.identyfikator == "kontrola:prog-skali:2026"
+    )
+
+    assert pozycja.tytul == "Próg skali podatkowej przekroczony"
+    assert pozycja.waga == "Wysoki"
+    assert "przekroczony w 07.2026" in pozycja.zdanie
+    assert "stawką 32 procent" in pozycja.zdanie
+    polaczenie.close()
+
+
+def test_forma_opodatkowania_grudzien_ma_przesuniety_termin(
+    cfg_jdg: Konfiguracja, conn: sqlite3.Connection
+):
+    """20.12.2026 to niedziela: termin przesuwa się na 21.12 (art. 12 § 5
+    Ordynacji), a zdanie wyjaśnia przesunięcie."""
+    assert date(2026, 12, 20).weekday() == 6
+
+    wynik = skrzynka.skrzynka_pracy(cfg_jdg, conn, dzisiaj=GRUDZIEN_2026)
+    pozycja = next(
+        p
+        for p in wynik.pozycje
+        if p.identyfikator == "kontrola:forma-opodatkowania:2027"
+    )
+
+    assert pozycja.termin == date(2026, 12, 21)
+    assert "20.12.2026" in pozycja.zdanie
+    assert "przesunięty na 21.12.2026" in pozycja.zdanie
+    assert "art. 9a ust. 2 ustawy o PIT" in pozycja.zdanie
+    assert "ryczałtu nie liczy" in pozycja.zdanie
+    assert "od stycznia 2027 r." in pozycja.zdanie
+
+
+def test_forma_opodatkowania_styczen_wskazuje_luty(
+    cfg_jdg: Konfiguracja, conn: sqlite3.Connection
+):
+    wynik = skrzynka.skrzynka_pracy(cfg_jdg, conn, dzisiaj=STYCZEN_2027)
+    pozycja = next(
+        p
+        for p in wynik.pozycje
+        if p.identyfikator == "kontrola:forma-opodatkowania:2027"
+    )
+    assert pozycja.termin == date(2027, 1, 20)
+    assert "od lutego 2027 r." in pozycja.zdanie
+
+
+def test_forma_opodatkowania_nie_dotyczy_toru_ksieg(
+    cfg_spolka: Konfiguracja, conn: sqlite3.Connection
+):
+    """Spółka nie ma pozycji o formie opodatkowania: jej decyzją na rok
+    następny jest kartoteka CIT, nie oświadczenie z art. 9a ustawy o PIT."""
+    wynik = skrzynka.skrzynka_pracy(cfg_spolka, conn, dzisiaj=GRUDZIEN_2026)
+
+    assert not any(
+        i.startswith("kontrola:forma-opodatkowania:") for i in _identyfikatory(wynik)
+    )
+
+
+def test_profil_cit_poza_grudniem_nie_istnieje(
+    cfg_spolka: Konfiguracja, conn: sqlite3.Connection
+):
+    """Kartoteka na rok następny to decyzja grudnia: w lipcu pozycji nie
+    ma, żeby nie hałaślić miesiącami przed terminem."""
+    wynik = skrzynka.skrzynka_pracy(cfg_spolka, conn, dzisiaj=LIPIEC_2026)
+
+    assert not any(
+        i.startswith("kontrola:profil-cit:") for i in _identyfikatory(wynik)
+    )
+
+
+def test_forma_opodatkowania_poza_grudniem_i_styczniem_nie_istnieje(
+    cfg_jdg: Konfiguracja, conn: sqlite3.Connection
+):
+    wynik = skrzynka.skrzynka_pracy(cfg_jdg, conn, dzisiaj=LIPIEC_2026)
+    assert not any(
+        i.startswith("kontrola:forma-opodatkowania:") for i in _identyfikatory(wynik)
+    )
+
+
+def test_profil_cit_grudzien_dla_sp_zoo_bez_kartoteki(
+    cfg_spolka: Konfiguracja, conn: sqlite3.Connection
+):
+    wynik = skrzynka.skrzynka_pracy(cfg_spolka, conn, dzisiaj=GRUDZIEN_2026)
+    pozycja = next(
+        p for p in wynik.pozycje if p.identyfikator == "kontrola:profil-cit:2027"
+    )
+
+    assert pozycja.kategoria == "Do decyzji"
+    assert "Brak kartoteki obowiązującej od 1 stycznia 2027." in pozycja.zdanie
+    assert "art. 4a pkt 10 ustawy o CIT" in pozycja.zdanie
+    # Program NIE wybiera stawki za spółkę — pozycja to mówi wprost.
+    assert "przyjmuje od człowieka" in pozycja.zdanie
+    assert pozycja.naprawa.startswith(
+        "python -m eliczydlo cit profil ustal --od 2027-01-01"
+    )
+
+
+def test_profil_cit_po_zapisie_kartoteki_znika(
+    cfg_spolka: Konfiguracja, conn: sqlite3.Connection
+):
+    podatki_cit.ustal_profil(
+        conn,
+        obowiazuje_od=date(2027, 1, 1),
+        status_podatnika="maly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="przychód 2025 wg sprawozdania",
+    )
+
+    wynik = skrzynka.skrzynka_pracy(cfg_spolka, conn, dzisiaj=GRUDZIEN_2026)
+
+    assert "kontrola:profil-cit:2027" not in _identyfikatory(wynik)
+
+
+def test_profil_cit_nie_dotyczy_toru_kpir(
+    cfg_jdg: Konfiguracja, conn: sqlite3.Connection
+):
+    wynik = skrzynka.skrzynka_pracy(cfg_jdg, conn, dzisiaj=GRUDZIEN_2026)
+
+    assert not any(
+        i.startswith("kontrola:profil-cit:") for i in _identyfikatory(wynik)
+    )
+
+
+def test_kontrole_nie_mutuja_bazy(
+    cfg_jdg: Konfiguracja, conn: sqlite3.Connection, conn_ksiegi: sqlite3.Connection
+):
+    """Kontrolki są czystym odczytem: ani jednej zmiany w `total_changes`
+    bazy po pełnym wyliczeniu skrzynki, dwukrotnie, na obu torach
+    (kontrakt `skrzynka_pracy`: NIC nie mutuje)."""
+    for polaczenie in (conn, conn_ksiegi):
+        przed = polaczenie.total_changes
+        skrzynka.skrzynka_pracy(cfg_jdg, polaczenie, dzisiaj=GRUDZIEN_2026)
+        skrzynka.skrzynka_pracy(cfg_jdg, polaczenie, dzisiaj=LIPIEC_2026)
+        assert polaczenie.total_changes == przed
