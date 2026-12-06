@@ -327,8 +327,8 @@ def test_kwoty_z_kpir_dla_skali_i_liniowego(
 
 
 def test_strata_daje_plik_z_dochodem_zero_i_minimum(tmp_path: Path):
-    """Przypadek z pola (03.12.2026, DRA 10/2026): wrzesień ze stratą po
-    zaksięgowaniu kosztów. FAQ ZUS: dochód 0 zł, podstawa minimalna."""
+    """Wrzesień ze stratą po zaksięgowaniu kosztów. FAQ ZUS: dochód
+    0 zł, podstawa minimalna."""
     _plik_config, cfg, conn = _baza(tmp_path)
     _wpis_kpir(conn, "2026-08", "1000.00", "3000.00")
 

@@ -1,11 +1,8 @@
 """Cache adresów kontrahentów (tabela `kontrahenci_cache`, migracja
-`0010_kontrahenci_cache.sql`) — 
-(wpis "DECYZJA OTWARTA: skąd wziąć adres
-kontrahenta (K_5B) dla JPK_PKPiR").
+`0010_kontrahenci_cache.sql`).
 
-Zasilana przez CLI `kontrahenci sprawdz {nip}` (dane z białej listy VAT
-— docelowo też GUS BIR1, gdy ten klient powstanie; na dziś jedyne
-realne źródło to `kontrahenci.bialalista`). Odczytywana przez
+Zasilana przez CLI `kontrahenci sprawdz {nip}` (dane z białej listy VAT,
+źródło `kontrahenci.bialalista`). Odczytywana przez
 `jpk.pkpir` przy generowaniu K_5B — krawędź `jpk -> kontrahenci` jest
 jednostronna i WYŁĄCZNIE do odczytu: nic w tym module nie importuje
 `eliczydlo.jpk`.

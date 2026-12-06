@@ -1,7 +1,8 @@
 """DPAPI: szyfrowanie sekretów kluczem konta Windows.
 
-Do tego modułu hasło do pliku `.p12` z certyfikatem KSeF leżało jawnym
-tekstem w `secrets.toml`. Katalog sekretów jest poza repo, ale to chroni
+Hasło do pliku `.p12` z certyfikatem KSeF jest w tym module szyfrowane
+kluczem konta Windows zamiast leżeć jawnym tekstem w `secrets.toml`.
+Katalog sekretów jest poza repo, ale to chroni
 tylko przed przypadkowym commitem — nie przed kimkolwiek, kto ten plik
 przeczyta: kopią zapasową, indeksem wyszukiwania, procesem
 synchronizującym katalog domowy.
@@ -23,14 +24,13 @@ resecie hasła przez administratora klucz DPAPI przepada razem z profilem
 i szyfrogram jest nie do odzyskania. Hasło do `.p12` MUSI więc mieć
 niezależną kopię poza tą maszyną.
 
-## Zmierzone na tym stosie (Windows 11 Pro 26200)
+## Budowa szyfrogramu
 
-    haslo 33 bajty UTF-8 -> szyfrogram 262 bajty
-    podmiana jednego bajtu w szyfrogramie -> CryptUnprotectData zwraca 0
-
-Znaczniki czasu i entropia dodatkowa (`pOptionalEntropy`) nie są używane
-— szyfrogram jest zapisywany w base64 w `secrets.toml`, a jedynym
-sekretem wiążącym pozostaje konto Windows.
+DPAPI dokłada do szyfrogramu własny kod integralności: podmiana jednego
+bajtu kończy się odmową `CryptUnprotectData`, więc moduł nie dokłada
+własnej sumy kontrolnej. Znaczniki czasu i entropia dodatkowa
+(`pOptionalEntropy`) nie są używane — szyfrogram jest zapisywany w base64
+w `secrets.toml`, a jedynym sekretem wiążącym pozostaje konto Windows.
 """
 
 from __future__ import annotations
