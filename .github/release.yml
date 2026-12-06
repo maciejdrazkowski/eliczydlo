@@ -1,0 +1,24 @@
+# Grupy w opisie wydania generowanym przyciskiem „Generate release notes”.
+# Scalony pull request trafia do pierwszej grupy, której etykietę ma, a bez
+# etykiety do grupy „Inne zmiany”. Zmiany scalane bez pull requestu opisuje
+# CHANGELOG.md, nie ten plik.
+changelog:
+  exclude:
+    labels:
+      - duplicate
+      - invalid
+  categories:
+    - title: Naprawione błędy
+      labels:
+        - błąd
+        - bug
+    - title: Nowe funkcje i zmiany
+      labels:
+        - propozycja
+        - enhancement
+    - title: Dokumentacja
+      labels:
+        - documentation
+    - title: Inne zmiany
+      labels:
+        - "*"
