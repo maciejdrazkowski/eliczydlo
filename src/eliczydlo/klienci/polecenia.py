@@ -129,6 +129,7 @@ from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from eliczydlo.uslugi import edeklaracje as uslugi_edeklaracje
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import jpk as uslugi_jpk
+from eliczydlo.uslugi import kalendarz as uslugi_kalendarz
 from eliczydlo.uslugi import ksef as uslugi_ksef
 from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 from eliczydlo.uslugi import kpir as uslugi_kpir
@@ -3655,4 +3656,24 @@ def odnotuj_zlozenie_dra_kedu(
         identyfikator=identyfikator,
         plik_zlozony=uslugi_zus.sciezka_pliku(cfg, okres),
         oczekiwany_sha256=oczekiwany_sha256,
+    )
+
+
+# --- Kalendarz iCalendar terminów ---
+
+
+def zapisz_kalendarz(
+    cfg: Konfiguracja, conn: sqlite3.Connection, od_tekst: str, do_tekst: str, *, kontekst: Kontekst
+) -> uslugi_kalendarz.KalendarzIcs:
+    """Plik iCalendar (.ics) z terminami podmiotu od `od_tekst` do `do_tekst`
+    ('RRR-MM-DD') dla okna i strony: ta sama funkcja co CLI `rozliczenie
+    kalendarz`. Zapisuje plik w `20_BIEZACE/<rok>/kalendarz/` z terminami
+    ze Skrzynki pracy (jedno źródło z Pulpitem), kolejny eksport tego
+    samego okresu go nadpisuje, i niczego nie wysyła. Odmowa
+    (`ValueError`: zły format daty albo `od` po `do`) wychodzi wyjątkiem
+    z komunikatem pod odbiorcę, bez pliku. Operacja lokalna, bez kolejki;
+    koperta `kontekst` idzie do usługi, bo eksport zostawia wpis
+    `kalendarz_zapisany` w dzienniku zdarzeń."""
+    return uslugi_kalendarz.zapisz_kalendarz(
+        cfg, conn, od_tekst, do_tekst, kontekst=kontekst
     )

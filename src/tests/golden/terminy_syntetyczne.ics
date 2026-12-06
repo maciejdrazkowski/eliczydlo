@@ -1,0 +1,76 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//eLiczydlo//Terminarz//PL
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+BEGIN:VTIMEZONE
+TZID:Europe/Warsaw
+BEGIN:DAYLIGHT
+DTSTART:19700101T020000
+TZOFFSETFROM:+0100
+TZOFFSETTO:+0200
+TZNAME:CEST
+RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU
+END:DAYLIGHT
+BEGIN:STANDARD
+DTSTART:19700101T030000
+TZOFFSETFROM:+0200
+TZOFFSETTO:+0100
+TZNAME:CET
+RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU
+END:STANDARD
+END:VTIMEZONE
+BEGIN:VEVENT
+UID:termin-2026-09-20-9f8e7d6c5b4a3921@eliczydlo.pl
+DTSTAMP:20261206T080000Z
+DTSTART;TZID=Europe/Warsaw:20260921T090000
+DTEND;TZID=Europe/Warsaw:20260921T100000
+SUMMARY:ZUS DRA i składka zdrowotna za poprzedni miesiąc
+DESCRIPTION:Data ustawowa 2026-09-20\; termin przypadał w dzień wolny i p
+ rzesunął się na najbliższy dzień roboczy 2026-09-21.\nTermin liczy pr
+ ogram eLiczydło ze Skrzynki pracy.
+TRANSP:TRANSPARENT
+STATUS:CONFIRMED
+BEGIN:VALARM
+TRIGGER:-P1D
+ACTION:DISPLAY
+DESCRIPTION:ZUS DRA i składka zdrowotna za poprzedni miesiąc
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:termin-2026-09-25-0d3f5a7b9c1e2f34@eliczydlo.pl
+DTSTAMP:20261206T080000Z
+DTSTART;TZID=Europe/Warsaw:20260925T090000
+DTEND;TZID=Europe/Warsaw:20260925T100000
+SUMMARY:JPK_V7\, wpłata VAT\; za poprzedni miesiąc\ndotyczy okresu\, w kt
+ órym firma jest czynnym podatnikiem VAT
+DESCRIPTION:Termin liczy program eLiczydło ze Skrzynki pracy.\nDotyczy tyl
+ ko okresu\, w którym firma jest czynnym podatnikiem VAT\; sprawdź\, czy 
+ to ten miesiąc.
+TRANSP:TRANSPARENT
+STATUS:CONFIRMED
+BEGIN:VALARM
+TRIGGER:-P1D
+ACTION:DISPLAY
+DESCRIPTION:JPK_V7\, wpłata VAT\; za poprzedni miesiąc\ndotyczy okresu\, 
+ w którym firma jest czynnym podatnikiem VAT
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:termin-2026-10-20-1a2b3c4d5e6f7089@eliczydlo.pl
+DTSTAMP:20261206T080000Z
+DTSTART;TZID=Europe/Warsaw:20261020T090000
+DTEND;TZID=Europe/Warsaw:20261020T100000
+SUMMARY:Zaliczka PIT-36L za poprzedni miesiąc (2026-09) - Żółć gęśl
+ ą jaźń\, żeby sprawdzić łamanie długiej linii
+DESCRIPTION:Termin liczy program eLiczydło ze Skrzynki pracy.
+TRANSP:TRANSPARENT
+STATUS:CONFIRMED
+BEGIN:VALARM
+TRIGGER:-P1D
+ACTION:DISPLAY
+DESCRIPTION:Zaliczka PIT-36L za poprzedni miesiąc (2026-09) - Żółć gę
+ ślą jaźń\, żeby sprawdzić łamanie długiej linii
+END:VALARM
+END:VEVENT
+END:VCALENDAR

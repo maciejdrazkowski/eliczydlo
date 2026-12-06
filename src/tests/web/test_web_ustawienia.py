@@ -159,6 +159,56 @@ def test_zmiana_w_zamknietym_miesiacu_jest_odmowiona_z_miesiacem(klient, konto, 
     assert liczba_dziennika(ustawienia, "ustawienia_zapisz_dane_firmy") == 0
 
 
+# --- kod urzędu skarbowego: lista wyboru zamiast wpisywania -------------------
+
+
+def test_kod_urzedu_na_widoku_to_lista_z_wykazu(klient, konto, csrf_sesji):
+    """Pole kodu urzędu to <select> z pełnego wykazu XSD: opcja pusta na
+    początku (pusty config to stan „nie ustawiono", nie wybór pierwszego
+    kodu) i wpis urzędu z pliku MF na liście."""
+    strona = klient.get(FIRMA)
+    assert strona.status_code == 200
+    assert '<select id="jpk_kod_urzedu_skarbowego"' in strona.text
+    assert ">(nie ustawiono w config.toml)</option>" in strona.text
+    # kod z configu piaskownicy (0202) jest ZAZNACZONY na liście
+    assert 'value="0202" selected' in strona.text
+    assert ">0202 — URZĄD SKARBOWY W BOLESŁAWCU</option>" in strona.text
+
+
+def test_zapis_kodu_urzedu_spoza_wykazu_odmawia_bez_wpisu(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Kod podstawiony do formularza, którego wykaz nie zna: odmowa z
+    komunikatem i nazwą pliku wykazu, dziennik bez wpisu (MUTACJA-DOWOD:
+    wycięcie `_sprawdz_kody_urzedow` z `zapisz_dane_firmy` przepuszcza
+    zapis)."""
+    odp = _zapisz(
+        klient,
+        csrf_sesji,
+        ustawienia,
+        baza_ksiegowa,
+        {"jpk_kod_urzedu_skarbowego": "9999"},
+    )
+    assert "9999" in odp.text and "nie jest w wykazie urzędów" in odp.text
+    assert liczba_dziennika(ustawienia, "ustawienia_zapisz_dane_firmy") == 0
+
+
+def test_zapis_kodu_urzedu_z_wykazu_przechodzi(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Kod z pliku MF przechodzi tę samą drogą co inne pola: tekst do
+    wklejenia nosi nową wartość, dziennik ma wpis. 1435 jest w wykazie,
+    a różni się od kodu piaskownicy (0202), więc to jest PRAWDZIWA zmiana."""
+    odp = _zapisz(
+        klient,
+        csrf_sesji,
+        ustawienia,
+        baza_ksiegowa,
+        {"jpk_kod_urzedu_skarbowego": "1435"},
+    )
+    assert odp.status_code == 200
+    assert 'kod_urzedu_skarbowego = &#34;1435&#34;' in odp.text
+    assert liczba_dziennika(ustawienia, "ustawienia_zapisz_dane_firmy") == 1
+
+
 # --- Ustawienia: środowisko KSeF ---------------------------------------------
 
 

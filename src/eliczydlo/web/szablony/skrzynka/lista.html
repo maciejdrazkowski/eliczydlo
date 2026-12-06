@@ -26,4 +26,15 @@
 {% else %}
 <p class="pusty-stan"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#ok"/></svg>Nic nie czeka w tej kategorii.</p>
 {% endif %}
+<section aria-labelledby="naglowek-kalendarz">
+  <div class="karta-naglowek"><h2 id="naglowek-kalendarz"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#kalendarz"/></svg>Kalendarz terminów (.ics)</h2></div>
+  <p class="przytlumiony">Zapisuje plik iCalendar z terminami podmiotu za wybrany okres (dla miesiąca i dalej) w dokumentach bieżącego roku i pobiera go; kolejny eksport tego samego okresu go nadpisze. Ten sam plik co polecenie <code>rozliczenie kalendarz</code> i przycisk w oknie. Program niczego nie wysyła, plik importuje się do kalendarza.</p>
+  <form method="post" action="/skrzynka/kalendarz" class="w-wierszu">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_kalendarz }}">
+    <p class="pole"><label for="kalendarz-od">Od</label><input type="date" id="kalendarz-od" name="od" value="{{ kalendarz_od }}" required></p>
+    <p class="pole"><label for="kalendarz-do">Do</label><input type="date" id="kalendarz-do" name="do" value="{{ kalendarz_do }}" required></p>
+    <button type="submit">Zapisz kalendarz (.ics)</button>
+  </form>
+</section>
 {% endblock %}

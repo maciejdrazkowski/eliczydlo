@@ -59,9 +59,10 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.config import Konfiguracja, KonfiguracjaError
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.podatki import urzedy
 
 FORMY_OPODATKOWANIA: tuple[str, ...] = ("liniowy", "skala", "ryczalt")
 STATUSY_VAT: tuple[str, ...] = ("czynny", "zwolniony", "niezarejestrowany")
@@ -520,7 +521,12 @@ def kod_urzedu_dla_okresu(
     Gdy profil nie istnieje jeszcze dla żadnego z rozstrzygających dni,
     spada na `cfg.kod_urzedu_skarbowego` — który, jak PRZED, podnosi
     `KonfiguracjaError`, gdy `config.toml` [jpk].kod_urzedu_skarbowego też
-    jest puste (czytelny wyjątek, nigdy cichy pusty string).
+    jest puste (czytelny wyjątek, nigdy cichy pusty string), a gdy kod jest
+    ustawiony, lecz nie ma go w wykazie urzędów skarbowych (`podatki.urzedy`,
+    z katalogu wskazanego przez `[sciezki] xsd` tej konfiguracji), odmawia
+    `KonfiguracjaError` zamiast wysłać JPK do urzędu, którego program nie zna.
+    Kod z KARTOTEKI (profil) spoza wykazu nadal wraca bez odmowy: profil ma
+    własne ostrzeżenie o niezgodności nazwy.
 
     UWAGA — wcześniej ten akapit twierdził, że to jedyne miejsce
     w programie czytające `cfg.kod_urzedu_skarbowego` wprost; to zdanie
@@ -541,4 +547,14 @@ def kod_urzedu_dla_okresu(
             conn, pierwszy_dzien_okresu, ostatni_dzien_okresu, data_wytworzenia
         ).kod_urzedu_skarbowego
     except BrakProfiluError:
-        return cfg.kod_urzedu_skarbowego
+        kod = cfg.kod_urzedu_skarbowego
+        wynik = urzedy.znajdz(kod, wykaz=urzedy.wykaz_dla(cfg))
+        if not wynik.znaleziono:
+            raise KonfiguracjaError(
+                "config.toml [jpk] kod_urzedu_skarbowego: kod "
+                f"\"{kod}\" nie występuje w wykazie urzędów skarbowych "
+                f"({wynik.komunikat}). Sprawdź kod na podatki.gov.pl/"
+                "urzedy-skarbowe/ albo wyszukaj urząd poleceniem "
+                "python -m eliczydlo podatki urzedy --szukaj <miasto>."
+            ) from None
+        return kod

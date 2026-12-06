@@ -17,6 +17,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui.screens.centrum_ustawienia_firmy import EkranCentrumUstawieniaFirmy
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.podatki import urzedy as podatki_urzedy
 from tests.conftest import NIP_TESTOWY
 
 
@@ -144,3 +145,119 @@ def test_zapis_zmiany_zwraca_tekst_do_recznego_wklejenia_bez_dotykania_pliku(
     assert 'adres = "ul. Testowa 1, 00-001 Warszawa"' in tekst
     # Plik NADAL nie istnieje — usługa zwróciła tekst, nie zapisała pliku.
     assert not sciezka_config.exists()
+
+# --- kod urzędu skarbowego: lista wyboru zamiast wpisywania ---
+
+
+def test_kod_urzedu_to_lista_z_wykazu(qtbot, watek_gotowy):
+    """Pole kodu urzędu to QComboBox z pełnego wykazu XSD plus opcja pusta,
+    a nie pole wolnotekstowe (MUTACJA-DOWOD: wycięcie opcji pustej z
+    `_zbuduj_combo_kodu_urzedu` zmienia liczbę pozycji o jedną)."""
+    cfg, watek = watek_gotowy
+    ekran = EkranCentrumUstawieniaFirmy(cfg, watek)
+    qtbot.addWidget(ekran)
+    combo = ekran._combo_kodu_urzedu
+    assert combo.count() == len(podatki_urzedy.WYKAZ) + 1
+    assert str(combo.itemData(0)) == ""
+    assert combo.itemText(0) == "Nie ustawiono w config.toml"
+    assert combo.findData("0202") >= 0
+    assert combo.currentIndex() == 0
+
+
+def test_kod_urzedu_z_configu_pojawia_sie_na_liscie(qtbot, tmp_path):
+    """Kod ustawiony w config.toml jest WYBRANY na liście po odświeżeniu —
+    ekran pokazuje stan configu, nie pierwszą opcję listy."""
+    dane = dict(_cfg(tmp_path).dane_surowe)  # type: ignore[attr-defined]
+    dane["jpk"] = {"kod_urzedu_skarbowego": "0202"}
+    cfg = Konfiguracja(katalog_glowny=tmp_path, dane_surowe=dane)
+    sciezka_bazy = tmp_path / "test.db"
+    conn_setup = db.polacz(sciezka_bazy)
+    db.migruj(conn_setup)
+    conn_setup.close()
+    watek = WatekBazy(cfg, sciezka_bazy)
+    try:
+        ekran = EkranCentrumUstawieniaFirmy(cfg, watek)
+        qtbot.addWidget(ekran)
+        with qtbot.waitSignal(watek.wynik_gotowy, timeout=5000):
+            ekran.odswiez()
+        assert ekran._kod_urzedu_nowa() == "0202"
+        assert ekran._zmiany() == ()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def _ekran_z_kodem_w_configu(qtbot, tmp_path, pomost_zadan, kod: str):
+    dane = dict(_cfg(tmp_path).dane_surowe)  # type: ignore[attr-defined]
+    dane["jpk"] = {"kod_urzedu_skarbowego": kod}
+    cfg = Konfiguracja(katalog_glowny=tmp_path, dane_surowe=dane)
+    sciezka_bazy = tmp_path / "test.db"
+    conn_setup = db.polacz(sciezka_bazy)
+    db.migruj(conn_setup)
+    conn_setup.close()
+    watek = WatekBazy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    ekran = EkranCentrumUstawieniaFirmy(cfg, watek)
+    qtbot.addWidget(ekran)
+    return cfg, watek, ekran
+
+
+def test_kod_urzedu_z_configu_pojawia_sie_na_liscie(qtbot, tmp_path, pomost_zadan):
+    """Kod ustawiony w config.toml jest WYBRANY na liście po odświeżeniu —
+    ekran pokazuje stan configu, nie pierwszą opcję listy."""
+    _cfg_pom, watek, ekran = _ekran_z_kodem_w_configu(qtbot, tmp_path, pomost_zadan, "0202")
+    try:
+        with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+            ekran.odswiez()
+        assert ekran._kod_urzedu_nowa() == "0202"
+        assert ekran._zmiany() == ()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_kod_urzedu_spoza_wykazu_pokazany_z_adnotacja_a_zapis_przechodzi(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """Kod podstawiony ręcznie do config.toml, którego wykaz nie zna:
+    ekran pokazuje go UCZCIWIE z adnotacją „kod spoza wykazu", wybór
+    właściwego kodu buduje ZmianaUstawienia, a zapis PRZECHODZI (usługa
+    odmawia tylko kodów SPOZA wykazu; 0202 jest w pliku MF)."""
+    from eliczydlo.gui.screens import centrum_ustawienia_firmy as ekran_modul
+    from PySide6.QtWidgets import QDialog
+
+    _cfg_pom, watek, ekran = _ekran_z_kodem_w_configu(qtbot, tmp_path, pomost_zadan, "9999")
+    try:
+        with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+            ekran.odswiez()
+
+        combo = ekran._combo_kodu_urzedu
+        assert combo.itemText(combo.currentIndex()).endswith("kod spoza wykazu")
+        assert combo.currentData() == "9999"
+
+        ekran._combo_kodu_urzedu.setCurrentIndex(combo.findData("0202"))
+        zmiany = ekran._zmiany()
+        assert len(zmiany) == 1
+        assert zmiany[0].klucz == "jpk.kod_urzedu_skarbowego"
+        assert zmiany[0].na_wartosc == "0202"
+
+        monkeypatch.setattr(
+            ekran_modul._PotwierdzZapisDialog,
+            "exec",
+            lambda self: QDialog.DialogCode.Accepted,
+        )
+        wynik_dialogi = []
+        monkeypatch.setattr(
+            ekran_modul._DoRecznegoWklejeniaDialog,
+            "exec",
+            lambda self: wynik_dialogi.append(self) or QDialog.DialogCode.Accepted,
+        )
+        with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+            ekran._przycisk_zapisz.click()
+        assert len(wynik_dialogi) == 1
+        assert 'kod_urzedu_skarbowego = "0202"' in wynik_dialogi[0]._tekst.toPlainText()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()

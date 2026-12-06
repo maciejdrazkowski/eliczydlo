@@ -8,8 +8,13 @@
 
 {#- Wybór z listy. `opcje` = lista par (wartość, etykieta). Do 6 opcji: przełącznik
     segmentowy (radio, bez rozwijanej listy; `required`, żeby brak wyboru nie wysłał
-    pola w ogóle); więcej: <select>. -#}
-{% macro wybor(nazwa, etykieta, opcje, wybrana="", prefiks="", wymagane=True) %}
+    pola w ogóle); więcej: <select>.
+    `pusta` = napis pierwszej opcji o pustej wartości („wybierz z listy”); bez niej
+    select startuje z PIERWSZĄ opcją listy, co przy polu wymaganym wysłałoby ją
+    cicho jako wybór. Z `pusta` i `wymagane` select dostaje `required`: przeglądarka
+    blokuje wysłanie dopóki nie wybrano właściwej opcji, a serwer i tak sprawdza
+    drugi raz. -#}
+{% macro wybor(nazwa, etykieta, opcje, wybrana="", prefiks="", wymagane=True, pusta="") %}
 {% if opcje|length <= 6 %}
 <fieldset class="pole wybor-segmenty"><legend>{{ etykieta }}</legend>
   <div class="segmenty-radio">
@@ -18,7 +23,8 @@
 </fieldset>
 {% else %}
 <p class="pole"><label for="{{ prefiks ~ nazwa }}">{{ etykieta }}</label>
-<select id="{{ prefiks ~ nazwa }}" name="{{ nazwa }}">
+<select id="{{ prefiks ~ nazwa }}" name="{{ nazwa }}"{% if pusta and wymagane %} required{% endif %}>
+  {% if pusta %}<option value=""{% if not wybrana %} selected{% endif %}>{{ pusta }}</option>{% endif %}
   {% for wartosc, napis in opcje %}<option value="{{ wartosc }}"{% if wartosc == wybrana %} selected{% endif %}>{{ napis }}</option>{% endfor %}
 </select></p>
 {% endif %}

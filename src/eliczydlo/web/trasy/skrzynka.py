@@ -14,15 +14,19 @@ Pusta skrzynka z błędem źródła NIE jest „spokojem” — strona mówi to 
 from __future__ import annotations
 
 import re
+from datetime import date
+from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import Response
 
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi.skrzynka import KATEGORIE
-from eliczydlo.web.ekrany import Ekran, otworz, sciezka_ekranu, strona_ekranu
+from eliczydlo.web import operacje
+from eliczydlo.web.akcje import plik_po_operacji
+from eliczydlo.web.ekrany import Ekran, KontekstEkranu, otworz, sciezka_ekranu, strona_ekranu
 from eliczydlo.web.okres_miesiaca import nawigacja_okresu
 
 router = APIRouter()
@@ -141,5 +145,39 @@ def skrzynka(request: Request) -> Response:
             "ostrzezenie": ostrzezenie_zrodel(dane),
             "zdanie": zdanie_stanu(dane, kategoria, len(pozycje)),
             "pozycje": widoki,
+            "token_kalendarz": operacje.nowy_token(),
+            "kalendarz_od": date(kon.teraz.year, 1, 1).isoformat(),
+            "kalendarz_do": date(kon.teraz.year, 12, 31).isoformat(),
         },
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/kalendarz")
+def kalendarz(
+    request: Request,
+    token_operacji: str = Form(""),
+    od: str = Form(""),
+    do: str = Form(""),
+) -> Response:
+    """Zapisuje i pobiera plik .ics z terminami podmiotu za okres — TA
+    SAMA funkcja co CLI `rozliczenie kalendarz` i okno (`klienci.polecenia
+    .zapisz_kalendarz`). Plik powstaje w dokumentach bieżącego roku, kolejny
+    eksport tego samego okresu go nadpisuje; program niczego nie wysyła.
+    Odmowa (zły napis daty, `od` po `do`) to strona z komunikatem i kod 409,
+    nie pobranie."""
+
+    def wykonaj(kon: KontekstEkranu) -> Path:
+        wynik = polecenia.zapisz_kalendarz(
+            kon.cfg, kon.conn, od, do, kontekst=kon.kontekst("strona: eksport kalendarza terminów")
+        )
+        return wynik.sciezka
+
+    return plik_po_operacji(
+        request,
+        EKRAN,
+        operacja="skrzynka_kalendarz",
+        tytul="Eksport kalendarza",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        wroc=EKRAN.sciezka,
     )

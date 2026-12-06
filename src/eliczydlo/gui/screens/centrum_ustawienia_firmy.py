@@ -27,6 +27,7 @@ tak jest nazwany."""
 from __future__ import annotations
 
 from PySide6.QtWidgets import (
+    QComboBox,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
@@ -47,6 +48,7 @@ from eliczydlo.gui.bez_polaczenia import BannerBezPolaczenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.powloka import Karta, NakladkaZajetosci, naglowek_ekranu
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.podatki import urzedy as podatki_urzedy
 from eliczydlo.uslugi.ustawienia import DaneFirmy, WynikZapisu, ZmianaUstawienia
 
 _POL_DANE = "centrum_ustawienia_firmy_dane"
@@ -64,6 +66,13 @@ _POLA: tuple[tuple[str, str, str], ...] = (
     ("E-mail kontaktowy", "podatnik.email", "email"),
     ("PKD", "firma.pkd", "pkd"),
 )
+
+#: Klucz pola, które NIE jest polem wolnotekstowym: kod urzędu skarbowego
+#: wybiera się z wykazu (`podatki.urzedy`, plik MF z `[sciezki] xsd`),
+#: bo wpisany z ręki kod spoza wykazu odmawia dopiero przy pierwszym JPK
+#: albo przelewie (`uslugi.ustawienia._sprawdz_kody_urzedow` sprawdza
+#: dopiero zapis).
+_KLUCZ_KODU_URZEDU = "jpk.kod_urzedu_skarbowego"
 
 _BRAK_W_CONFIG = "Nie ustawiono w config.toml"
 
@@ -204,8 +213,18 @@ class EkranCentrumUstawieniaFirmy(QWidget):
 
         self._dane_biezace: DaneFirmy | None = None
         self._pola: dict[str, QLineEdit] = {}
+        #: Kod urzędu poza `self._pola`: to QComboBox, nie QLineEdit, a
+        #: `clear()` na comboboxie USUWAŁBY wpisy wykazu zamiast czyścić
+        #: wybór (patrz `_podmiot_zmieniony`).
+        self._combo_kodu_urzedu = self._zbuduj_combo_kodu_urzedu(cfg)
+        #: Indeks tymczasowego wpisu „kod spoza wykazu" w comboboxie
+        #: (kod podstawiony ręcznie do config.toml), `-1` gdy go nie ma.
+        self._indeks_kodu_spoza_wykazu = -1
         formularz = QFormLayout()
         for etykieta, klucz, _atrybut in _POLA:
+            if klucz == _KLUCZ_KODU_URZEDU:
+                formularz.addRow(f"{etykieta}:", self._combo_kodu_urzedu)
+                continue
             pole = QLineEdit()
             self._pola[klucz] = pole
             formularz.addRow(f"{etykieta}:", pole)
@@ -269,6 +288,19 @@ class EkranCentrumUstawieniaFirmy(QWidget):
         self._ustaw_zajety(True)
         self._kontekst.wyslij(self._watek, _POL_DANE, polecenia.pobierz_dane_firmy)
 
+    def _zbuduj_combo_kodu_urzedu(self, cfg: Konfiguracja) -> QComboBox:
+        """Lista wyboru kodu z wykazu urzędów skarbowych: PIERWSZA opcja
+        pusta („nie ustawiono w config.toml"), dalej wpisy wykazu w kolejności
+        kodów. Czyszczenie pola musi być JAWNĄ opcją, nie usuwaniem wpisu z
+        configu — pusty `config.toml` to ustawienie niepełne, które program
+        i tak odmówi przy pierwszym JPK (`Konfiguracja.kod_urzedu_skarbowego`)."""
+        combo = QComboBox()
+        combo.addItem(_BRAK_W_CONFIG, userData="")
+        for wpis in podatki_urzedy.wykaz_dla(cfg):
+            combo.addItem(f"{wpis.kod} — {wpis.nazwa}", userData=wpis.kod)
+        combo.setCurrentIndex(0)
+        return combo
+
     def _podmiot_zmieniony(self, entity_id: str) -> None:
         """`config.toml` jest ZWIĄZANY z procesem (jeden proces = jeden
         podmiot, ), więc dane firmy formalnie się
@@ -285,6 +317,7 @@ class EkranCentrumUstawieniaFirmy(QWidget):
         self._dane_biezace = None
         for pole in self._pola.values():
             pole.clear()
+        self._pokaz_kod_urzedu("")
         self._banner_polaczenia.hide()
         self._ustaw_zajety(False)
 
@@ -307,11 +340,37 @@ class EkranCentrumUstawieniaFirmy(QWidget):
         self._dane_biezace = dane
         for etykieta, klucz, atrybut in _POLA:
             wartosc = getattr(dane, atrybut)
+            if klucz == _KLUCZ_KODU_URZEDU:
+                self._pokaz_kod_urzedu(wartosc)
+                continue
             self._pola[klucz].setText(wartosc)
             self._pola[klucz].setPlaceholderText(_BRAK_W_CONFIG)
         from datetime import date
 
         self._pole_obowiazuje_od.setText(date.today().isoformat())
+
+    def _pokaz_kod_urzedu(self, kod: str) -> None:
+        """Pokazuje kod z configu na liście wyboru. Kod podstawiony ręcznie
+        do config.toml może być SPOZA wykazu: wtedy dostaje tymczasowy wpis
+        z adnotacją, bo ekran ma pokazywać stan configu uczciwie, a nie
+        udawać wyboru z listy, którego nie ma. Zapis takiego kodu i tak
+        odmawia (`uslugi.ustawienia._sprawdz_kody_urzedow`), a pole bez
+        zmiany nie trafia w ogóle do zapisu."""
+        combo = self._combo_kodu_urzedu
+        if self._indeks_kodu_spoza_wykazu >= 0:
+            combo.removeItem(self._indeks_kodu_spoza_wykazu)
+            self._indeks_kodu_spoza_wykazu = -1
+        indeks = combo.findData(kod)
+        if indeks >= 0:
+            combo.setCurrentIndex(indeks)
+            return
+        combo.addItem(f"{kod} — kod spoza wykazu", userData=kod)
+        self._indeks_kodu_spoza_wykazu = combo.count() - 1
+        combo.setCurrentIndex(self._indeks_kodu_spoza_wykazu)
+
+    def _kod_urzedu_nowa(self) -> str:
+        kod = self._combo_kodu_urzedu.currentData()
+        return str(kod) if kod else ""
 
     def _ustaw_zajety(self, zajety: bool) -> None:
         self._przycisk_zapisz.setEnabled(not zajety)
@@ -347,7 +406,10 @@ class EkranCentrumUstawieniaFirmy(QWidget):
         zmiany = []
         for _etykieta, klucz, atrybut in _POLA:
             wartosc_obecna = getattr(dane, atrybut)
-            wartosc_nowa = self._pola[klucz].text().strip()
+            if klucz == _KLUCZ_KODU_URZEDU:
+                wartosc_nowa = self._kod_urzedu_nowa()
+            else:
+                wartosc_nowa = self._pola[klucz].text().strip()
             if wartosc_nowa != wartosc_obecna:
                 zmiany.append(
                     ZmianaUstawienia(

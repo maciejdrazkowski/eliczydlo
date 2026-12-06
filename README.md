@@ -65,6 +65,7 @@ Składki ZUS program liczy tylko przy zbiegu tytułów do ubezpieczeń: przedsi�
 - kontrola miesiąca i rozliczenie miesiąca w siedmiu krokach;
 - kopie zapasowe bazy z szyfrowaniem po stronie klienta (rclone, remote typu `crypt`);
 - rejestr podmiotów: jedna instalacja obsługuje kilka firm, każda ma własną bazę.
+- eksport terminów podmiotu do kalendarza: plik iCalendar (.ics) z przypomnieniem dzień przed, ten sam przez CLI (`rozliczenie kalendarz`), przycisk w oknie i na stronie.
 
 Zasady, na których program stoi: nie zgaduje (brak wymaganej wartości to zatrzymanie z komunikatem), waliduje przed krokiem nieodwracalnym, a status na ekranie traktuje jako deklarację, nie dowód. Szczegóły w `AGENTS.md`.
 
@@ -182,7 +183,7 @@ Przykładowa konfiguracja z danymi fikcyjnymi leży w `config.toml` w korzeniu r
 | `[sekrety]` | katalog z certyfikatem KSeF i tokenami (poza repozytorium) |
 | `[ksef]` | środowisko domyślne (`test` albo `prod`) i adresy API |
 | `[backup]` | zrzuty lokalne, rclone, cele kopii |
-| `[jpk]` | kod urzędu skarbowego, dane autoryzujące bramkę |
+| `[jpk]` | kod urzędu skarbowego (lista z oficjalnego wykazu MF; kod spoza wykazu odmawia przy zapisie ustawień), dane autoryzujące bramkę |
 | `[zdalny]` | tylko w oknie z księgą na serwerze: `ssh`, `host`, `polecenie`, `katalog_kopii` |
 
 Program nie podstawia wartości domyślnych dla pól wymaganych: brak wartości kończy się komunikatem, co uzupełnić. Plik wskazujesz opcją `--config` albo zmienną środowiskową `ELICZYDLO_CONFIG`. Sekretów (certyfikaty `.p12`, hasła, tokeny) nie wpisuje się do `config.toml`, tylko do katalogu z sekcji `[sekrety]`.
@@ -202,8 +203,14 @@ python -m eliczydlo --config ../config.toml kpir --help
 
 Najczęstsze grupy: `faktury`, `ksef`, `kpir`, `ksiegi`, `cit`, `podatki`, `jpk`, `rejestr-vat`, `bank`, `dokumenty`, `zus`, `backup`, `diagnostyka`, `rozliczenie`, `podmiot`. Pełną listę pokazuje `--help`, a opis każdej grupy `python -m eliczydlo <grupa> --help`.
 
-**Okno**
+```bash
+python -m eliczydlo --config ../config.toml podatki urzady --szukaj bolesławiec
+python -m eliczydlo --config ../config.toml rozliczenie kalendarz --od 2026-01-01 --do 2026-12-31
+```
 
+Pierwsze polecenie pokazuje kody i nazwy urzędów skarbowych z oficjalnego wykazu Ministerstwa Finansów (`podatki urzady` bez `--szukaj` wypisuje całość), drugie zapisuje plik iCalendar (.ics) z terminami podmiotu za podany okres w dokumentach bieżącego roku i wypisuje jego ścieżkę.
+
+**Okno**
 ```bash
 cd src
 python -m eliczydlo.gui

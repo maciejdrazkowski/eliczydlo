@@ -127,8 +127,11 @@ MAPA: dict[str, Wpis] = {
     "wyslij_kopie_do_celow": Wpis("centrum_backup", "5"),
     "wyslij_pliki_do_celow": Wpis("centrum_backup", "5"),
     "zapisz_ustawienia_firmy": Wpis("centrum_ustawienia_firmy", "5"),
+    "zapisz_kalendarz": Wpis("skrzynka", "1e"),
     "zmien_srodowisko_ksef": Wpis("ustawienia", "5"),
 }
+
+
 
 #: Funkcje, które heurystyka nie wykrywa, a mutują (powód obowiązkowy).
 #: Dziś pusty: heurystyka łapie wszystkie zapisy plików i transakcje.

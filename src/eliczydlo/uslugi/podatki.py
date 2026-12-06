@@ -930,8 +930,9 @@ def odbiorca_urzedu_skarbowego(
        * `cfg.kod_urzedu_skarbowego` sam rzuca `KonfiguracjaError`, gdy
          `config.toml` [jpk] kod_urzedu_skarbowego jest puste — BRAK
          KONFIGURACJI: nic nie wpisano;
-       * kod jest ustawiony, ale spoza (celowo niepełnego) wykazu
-         `podatki.urzedy.WYKAZ` -> `WynikUrzedu.komunikat` mówi to wprost
+       * kod jest ustawiony, ale spoza wykazu `podatki.urzedy` (z katalogu
+         `[sciezki] xsd` tej konfiguracji, jak w `podatki.profil
+         .kod_urzedu_dla_okresu`) -> `WynikUrzedu.komunikat` mówi to wprost
          ("kod XXXX — brak w wykazie...") — BRAK W WYKAZIE: coś wpisano,
          wykaz tego nie zna.
        To jest właśnie to rozróżnienie; tu
@@ -964,7 +965,7 @@ def odbiorca_urzedu_skarbowego(
     # dotyczy TO wywołanie — przekazanie tu `data_wytworzenia` dawało błędne
     # „brak w wykazie” dla każdego `data_wytworzenia` sprzed `_DATA_WYKAZU`,
     # nawet gdy program woła to NA ŻYWO, dziś.
-    return podatki_urzedy.znajdz(kod).komunikat
+    return podatki_urzedy.znajdz(kod, wykaz=podatki_urzedy.wykaz_dla(cfg)).komunikat
 
 
 def dane_platnosci(
@@ -1267,17 +1268,18 @@ def _ostrzezenia_urzedu_profilu(
 ) -> tuple[str, ...]:
     """: profil pozwala wpisać nazwę/adres urzędu wolnym tekstem
      — i to ZOSTAJE źródłem NADRZĘDNYM, bo
-    niesie ADRES, którego `podatki.urzedy` (wykaz z XSD, dwie pozycje na
-    osiemset kodów `TKodUS`) nie ma i mieć nie będzie, a właściciel może
-    mieć urząd nieujęty w tym niepełnym wykazie.
+    niesie ADRES, którego `podatki.urzedy` (wykaz z XSD, same kody i
+    nazwy) nie ma i mieć nie będzie, a wykaz z XSD może nie znać
+    urzędu nowszego niż plik, z którego powstał.
 
     Ale kod, który program POTRAFI rozwinąć, a wpisana nazwa mu
     przeczy, jest cichym rozjazdem: profil mówi „US w Bolesławcu", kod
     mówi `1435` czyli Warszawa-Śródmieście — płatność pokazałaby jedną
     nazwę, JPK pojechałby do innego urzędu, a program nie miałby o tym
-    nic do powiedzenia. Stąd OSTRZEŻENIE, nigdy ODMOWA: wykaz jest
-    jawnie niepełny, właściciel ma prawo znać swój urząd lepiej niż
-    program, i odmowa zostawiłaby go bez drogi naprzód.
+    nic do powiedzenia. Stąd OSTRZEŻENIE, nigdy ODMOWA: wykaz bywa
+    nieaktualny (plik XSD ma datę pobrania), właściciel ma prawo znać
+    swój urząd lepiej niż program, i odmowa zostawiłaby go bez drogi
+    naprzód.
 
     TRZY stany, nie dwa: kod w wykazie + nazwa niezgodna -> ostrzeżenie;
     kod w wykazie + nazwa zgodna (porównanie `.strip.casefold`, bo

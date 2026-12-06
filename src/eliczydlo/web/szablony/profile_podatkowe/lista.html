@@ -16,7 +16,7 @@
   {{ wybor("forma_opodatkowania", "Forma opodatkowania", formy, prefiks=prefiks) }}
   {{ wybor("status_vat", "Status VAT", statusy_vat, prefiks=prefiks) }}
   {{ wybor("czestotliwosc_jpk", "Częstotliwość JPK", czestotliwosci_jpk, prefiks=prefiks) }}
-  {{ pole("kod_urzedu_skarbowego", "Kod urzędu skarbowego", prefiks=prefiks) }}
+  {{ wybor("kod_urzedu_skarbowego", "Kod urzędu skarbowego", urzedy, prefiks=prefiks, pusta="— wybierz urząd —") }}
   {{ pole("nazwa_urzedu", "Nazwa urzędu", prefiks=prefiks) }}
   {{ pole("adres_urzedu", "Adres urzędu", prefiks=prefiks) }}
   {{ pole("nip_urzedu", "NIP urzędu", wymagane=False, podpowiedz="opcjonalnie", prefiks=prefiks) }}

@@ -15,6 +15,7 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import Response
 
 from eliczydlo.klienci import polecenia
+from eliczydlo.podatki import urzedy as podatki_urzedy
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import data_z_napisu, fragment_historii, uruchom, uzupelnij
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
@@ -67,6 +68,10 @@ def profile_podatkowe(request: Request) -> Response:
             ("Zamknięte", str(len(dane.profile) - otwarte)),
         )
         ostrzezenie = tekst(dane.ostrzezenie_silnika)
+        opcje_urzedow = [
+            (wpis.kod, f"{wpis.kod} — {wpis.nazwa}")
+            for wpis in podatki_urzedy.wykaz_dla(kon.cfg)
+        ]
     return strona_ekranu(
         request,
         kon,
@@ -82,6 +87,7 @@ def profile_podatkowe(request: Request) -> Response:
             "formy": FORMY,
             "statusy_vat": STATUSY_VAT,
             "czestotliwosci_jpk": CZESTOTLIWOSCI_JPK,
+            "urzedy": opcje_urzedow,
             "token_dodaj": operacje.nowy_token(),
             "token_zaplanuj": operacje.nowy_token(),
         },

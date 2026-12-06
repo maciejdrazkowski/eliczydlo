@@ -21,6 +21,7 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import Response
 
 from eliczydlo.klienci import polecenia
+from eliczydlo.podatki import urzedy as podatki_urzedy
 from eliczydlo.uslugi.ustawienia import ZmianaUstawienia
 from eliczydlo.web import ekrany_gui, operacje
 from eliczydlo.web.akcje import Wynik, uruchom
@@ -63,11 +64,21 @@ def ustawienia_firmy(request: Request) -> Response:
         pola = [(nazwa, etykieta, getattr(dane, atrybut)) for nazwa, etykieta, _klucz, atrybut in POLA]
         zakres = ZAKRES_HANDLOWE if dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg) else ZAKRES_KPIR
         dzisiaj = kon.teraz.date().isoformat()
+        opcje_urzedow = [
+            (wpis.kod, f"{wpis.kod} — {wpis.nazwa}")
+            for wpis in podatki_urzedy.wykaz_dla(kon.cfg)
+        ]
     return strona_ekranu(
         request,
         kon,
         "centrum/ustawienia_firmy.html",
-        {"pola": pola, "zakres": zakres, "dzisiaj": dzisiaj, "token_zapisu": operacje.nowy_token()},
+        {
+            "pola": pola,
+            "zakres": zakres,
+            "dzisiaj": dzisiaj,
+            "token_zapisu": operacje.nowy_token(),
+            "urzedy": opcje_urzedow,
+        },
     )
 
 

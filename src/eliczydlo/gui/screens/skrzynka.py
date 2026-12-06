@@ -56,13 +56,20 @@ pusta, choć skrzynka pusta nie jest."""
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from datetime import date
+
+from PySide6.QtCore import QDate, Qt, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QDateEdit,
+    QDialog,
+    QDialogButtonBox,
+    QFormLayout,
     QHBoxLayout,
     QHeaderView,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -91,9 +98,11 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.uslugi import kalendarz as uslugi_kalendarz
 from eliczydlo.uslugi.skrzynka import KATEGORIE, PozycjaSkrzynki, Skrzynka
 
 _POL_SKRZYNKA = "skrzynka_pracy"
+_POL_KALENDARZ = "skrzynka_kalendarz"
 
 #: Etykieta zakładki „bez zawężania". Ta sama, którą `Skrzynka.liczniki`
 #: stawia jako parę pierwszą — trzymana tu jako stała, bo ekran filtruje
@@ -205,6 +214,46 @@ POWOD_BLAD_ODCZYTU = (
 )
 
 
+class _DialogKalendarza(QDialog):
+    """Zakres dat eksportu kalendarza (.ics). Domyślnie BIEŻĄCY rok: terminy
+    rozrzucone są po całym roku (JPK co miesiąc, PIT-36L wiosną, spis z
+    natury w grudniu), więc miesiąc byłby eksportem na pół gwizdka. Zakres
+    sprawdza dopiero funkcja usługowa (`uslugi.kalendarz.zapisz_kalendarz`):
+    „od" po „do" to odmowa z komunikatem, nie cisza."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Zapisz kalendarz terminów (.ics)")
+
+        rok = date.today().year
+        self._od = QDateEdit(QDate(rok, 1, 1))
+        self._od.setCalendarPopup(True)
+        self._od.setDisplayFormat("yyyy-MM-dd")
+        self._do = QDateEdit(QDate(rok, 12, 31))
+        self._do.setCalendarPopup(True)
+        self._do.setDisplayFormat("yyyy-MM-dd")
+
+        formularz = QFormLayout()
+        formularz.addRow("Od:", self._od)
+        formularz.addRow("Do:", self._do)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(formularz)
+        uklad.addWidget(przyciski)
+
+    def od_tekst(self) -> str:
+        return self._od.date().toString("yyyy-MM-dd")
+
+    def do_tekst(self) -> str:
+        return self._do.date().toString("yyyy-MM-dd")
+
+
 class EkranSkrzynka(QWidget):
     """Kolejka WYJĄTKÓW wymagających."""
 
@@ -245,6 +294,13 @@ class EkranSkrzynka(QWidget):
         self._pole_okres.setMaximumWidth(240)
         self._przycisk_pokaz = QPushButton("Pokaż")
         self._przycisk_pokaz.clicked.connect(self.odswiez)
+        self._przycisk_kalendarz = QPushButton("Zapisz kalendarz (.ics)")
+        self._przycisk_kalendarz.setToolTip(
+            "Plik iCalendar z terminami podmiotu za wybrany okres, do "
+            "zaimportowania w kalendarzu. Ten sam plik co polecenie "
+            "`rozliczenie kalendarz`; program niczego nie wysyła."
+        )
+        self._przycisk_kalendarz.clicked.connect(self._zapisz_kalendarz)
 
         self._zakladki = QTabBar()
         self._zakladki.setExpanding(False)
@@ -311,6 +367,7 @@ class EkranSkrzynka(QWidget):
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         self._watek.router_bledow.zarejestruj(_POL_SKRZYNKA, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_KALENDARZ, self._blad_kalendarza)
 
         self._ustaw_szczegoly(None)
         self._ustaw_zajety(False)
@@ -379,6 +436,7 @@ class EkranSkrzynka(QWidget):
         pasek_okres.addWidget(self._pole_okres)
         pasek_okres.addWidget(self._przycisk_pokaz)
         pasek_okres.addStretch(1)
+        pasek_okres.addWidget(self._przycisk_kalendarz)
 
         self._lewa = QWidget()
         kolumna_lewa = QVBoxLayout(self._lewa)
@@ -456,6 +514,25 @@ class EkranSkrzynka(QWidget):
             self._pole_okres.text(),
         )
 
+    def _zapisz_kalendarz(self) -> None:
+        """Otwiera dialog zakresu i zleca eksport. TA SAMA funkcja co CLI
+        `rozliczenie kalendarz` i strona (`klienci.polecenia.zapisz_kalendarz`).
+        Odmowa (zły zakres) wraca przez router błędów jako komunikat, nie
+        wyjątek na ekranie."""
+        dialog = _DialogKalendarza(parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._przycisk_kalendarz.setEnabled(False)
+        self._przycisk_pokaz.setEnabled(False)
+        self._zaslona.pokaz("Zapisywanie kalendarza…")
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_KALENDARZ,
+            polecenia.zapisz_kalendarz,
+            dialog.od_tekst(),
+            dialog.do_tekst(),
+        )
+
     def _podmiot_zmieniony(self, entity_id: str) -> None:
         """Przełączenie podmiotu czyści widok NATYCHMIAST — wzorzec z pozostałych ekranów.
 
@@ -467,6 +544,7 @@ class EkranSkrzynka(QWidget):
         self._wyczysc_widok()
         self._zdanie_stanu.setText(_TEKST_LADOWANIA)
         self._pokazano_wyniki(False)
+        self._ustaw_zajety(False)
 
     def _wyczysc_widok(self) -> None:
         self._widoczne = ()
@@ -482,10 +560,11 @@ class EkranSkrzynka(QWidget):
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
             return
-        if id_polecenia != _POL_SKRZYNKA:
-            return
-        self._ustaw_zajety(False)
-        self._pokaz_skrzynke(wynik)  # type: ignore[arg-type]
+        if id_polecenia == _POL_SKRZYNKA:
+            self._ustaw_zajety(False)
+            self._pokaz_skrzynke(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_KALENDARZ:
+            self._pokaz_kalendarz(wynik)  # type: ignore[arg-type]
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
@@ -506,6 +585,19 @@ class EkranSkrzynka(QWidget):
             # ma zostać widoczny, nie mylony ze stanem 3).
             self._pokazano_wyniki(True)
         pokaz_blad_domenowy(self, wyjatek)
+
+    def _pokaz_kalendarz(self, wynik: uslugi_kalendarz.KalendarzIcs) -> None:
+        self._ustaw_zajety(False)
+        QMessageBox.information(
+            self, "Kalendarz zapisany", uslugi_kalendarz.opis_wyniku(wynik)
+        )
+
+    def _blad_kalendarza(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        self._ustaw_zajety(False)
+        pokaz_blad_domenowy(self, wyjatek)
+
 
     # ------------------------------------------------------------------
     # Widok
@@ -731,6 +823,7 @@ class EkranSkrzynka(QWidget):
     def _ustaw_zajety(self, zajety: bool) -> None:
         self._przycisk_pokaz.setEnabled(not zajety)
         self._pole_okres.setEnabled(not zajety)
+        self._przycisk_kalendarz.setEnabled(not zajety)
         if zajety:
             self._zdanie_stanu.setText(_TEKST_LADOWANIA)
             self._zaslona.pokaz("Wczytywanie danych…")
