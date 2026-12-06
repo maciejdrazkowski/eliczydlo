@@ -180,6 +180,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "powiaz_dokument_z_encja",
     "przyjmij_srodek_trwaly",
     "rozstrzygnij_probe_ksef_recznie",
+    "sprawdz_aktualizacje_programu",
     "sprawdz_integralnosc_bazy",
     "ustaw_date_dokumentu",
     "ustaw_rachunek_domyslny",
@@ -212,6 +213,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zatwierdz_dopasowanie",
     "zbadz_skladnik",
     "zmien_srodowisko_ksef",
+    "zrob_kopie_przed_aktualizacja",
     "zrob_kopie_zapasowa",
 )
 
