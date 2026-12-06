@@ -142,7 +142,7 @@ def _sesja_ksef_prawdziwa() -> SesjaKSeF:
 def _podmien_wysylke(monkeypatch, wyniki: list) -> None:
     kolejka = list(wyniki)
 
-    def wyslij(base, sesja, xml, client=None):
+    def wyslij(base, sesja, xml, client=None, conn=None):
         return kolejka.pop(0)
 
     monkeypatch.setattr(

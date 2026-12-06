@@ -193,7 +193,7 @@ def dosylka(
         _odmow_gdy_ma_juz_numer(wiersz)
 
     srodowisko = srodowisko or cfg.ksef_srodowisko_domyslne
-    sesja = ksef_auth.uwierzytelnij(cfg, srodowisko=srodowisko, client=http)
+    sesja = ksef_auth.uwierzytelnij(cfg, srodowisko=srodowisko, client=http, conn=conn)
     base_url = cfg.ksef_base_url(srodowisko)
 
     wyniki: list[WynikDosylkiFaktury] = []
@@ -216,7 +216,9 @@ def dosylka(
             proba_id = otworz_probe(conn, wiersz["id"], wiersz["numer"], srodowisko)
 
         try:
-            wynik_wysylki = ksef_wyslij.wyslij_fakture(base_url, sesja, xml_bytes, client=http)
+            wynik_wysylki = ksef_wyslij.wyslij_fakture(
+                base_url, sesja, xml_bytes, client=http, conn=conn
+            )
         except Exception as blad_wysylki:
             # Próba zostaje OTWARTA (`zakonczono_ts` NULL): wyjątek z
             # warstwy HTTP nie rozstrzyga, czy żądanie doszło do KSeF.

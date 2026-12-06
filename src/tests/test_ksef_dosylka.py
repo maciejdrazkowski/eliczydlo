@@ -25,6 +25,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.ksef import dosylka as ksef_dosylka
+from eliczydlo.ksef import ponawianie
 from tests.conftest import wstaw_rachunek_wlasny_domyslny
 
 _SESSREF = "DOSYLKA-SESJA-1"
@@ -423,7 +424,7 @@ def test_dosylka_odrzucenie_jednej_faktury_nie_przerywa_partii(conn, cfg, monkey
 
     kolejka = [_WynikOdrzuconyDosylka(), _WynikPrzyjetyDosylka()]
 
-    def _wyslij_z_kolejki(base_url, sesja, xml, client=None):
+    def _wyslij_z_kolejki(base_url, sesja, xml, client=None, conn=None):
         return kolejka.pop(0)
 
     monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", _wyslij_z_kolejki)
@@ -483,7 +484,7 @@ def test_dosylka_faktura_odrzucona_jest_osiagalna_dla_zastepczej(conn, cfg, monk
 
     monkeypatch.setattr(
         ksef_dosylka.ksef_wyslij, "wyslij_fakture",
-        lambda base_url, sesja, xml, client=None: _WynikOdrzuconyDosylka(),
+        lambda base_url, sesja, xml, client=None, conn=None: _WynikOdrzuconyDosylka(),
     )
     with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
         wyniki = ksef_dosylka.dosylka(cfg, conn, srodowisko="test", http=client)
@@ -519,3 +520,48 @@ def test_dosylka_brak_pliku_xml_rzuca_czytelny_blad(conn, cfg):
     with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
         with pytest.raises(ksef_dosylka.DosylkaError, match=wynik.numer.replace("/", r"\/")):
             ksef_dosylka.dosylka(cfg, conn, srodowisko="test", http=client)
+
+
+def test_dosylka_po_429_na_wyslaniu_faktury_zostawia_probe_otwarta(conn, cfg, monkeypatch):
+    """HTTP 429 (nawet z `Retry-After`) na POST-cie faktury nie jest
+    ponawiany: jedna próba wysłania, żadnego czekania, a próba zostaje
+    OTWARTA ze śladem o odmowie, czyli na dotychczasowej drodze do
+    `ksef rozstrzygnij`."""
+    sny: list[float] = []
+    monkeypatch.setattr(ponawianie, "_spij", sny.append)
+    posty_faktury: list[httpx.Request] = []
+
+    def handler_429(request: httpx.Request) -> httpx.Response:
+        if (
+            request.url.path == f"/api/v2/sessions/online/{_SESSREF}/invoices"
+            and request.method == "POST"
+        ):
+            posty_faktury.append(request)
+            return httpx.Response(
+                429,
+                headers={"Retry-After": "30"},
+                json={"status": {"code": 429, "description": "Too Many Requests"}},
+            )
+        return _mock_handler(request)
+
+    with httpx.Client(transport=httpx.MockTransport(handler_429)) as klient_wystawienia:
+        wynik = faktury_wystaw.wystaw(
+            cfg, conn, zbuduj_dane=_zbuduj_dane, rok=2026,
+            nabywca_nip="1111111111", tryb="offline", http=klient_wystawienia,
+        )
+    assert wynik.status == "offline"
+
+    with httpx.Client(transport=httpx.MockTransport(handler_429)) as client:
+        with pytest.raises(
+            ksef_dosylka.ksef_wyslij.KSeFWyslijError, match=r"Wysyłka faktury odrzucona \(429\)"
+        ):
+            ksef_dosylka.dosylka(cfg, conn, srodowisko="test", http=client)
+
+    assert len(posty_faktury) == 1
+    assert sny == []
+    proba = conn.execute("SELECT zakonczono_ts, szczegoly FROM proba_wysylki_ksef").fetchone()
+    assert proba[0] is None
+    assert "429" in proba[1]
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'ksef_ponowienie'"
+    ).fetchone()[0] == 0

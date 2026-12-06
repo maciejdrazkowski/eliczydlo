@@ -543,10 +543,12 @@ def wystaw(
         proba_id = otworz_probe(conn, szkic.id, szkic.numer, srodowisko)
 
     try:
-        sesja = ksef_auth.uwierzytelnij(cfg, srodowisko=srodowisko, client=http)
+        sesja = ksef_auth.uwierzytelnij(
+            cfg, srodowisko=srodowisko, client=http, conn=conn
+        )
         base_url = cfg.ksef_base_url(srodowisko)
         wynik_wysylki = ksef_wyslij.wyslij_fakture(
-            base_url, sesja, xml_bytes, client=http
+            base_url, sesja, xml_bytes, client=http, conn=conn
         )
     except Exception as blad_wysylki:
         # Wyjątek z warstwy HTTP nie rozstrzyga, czy żądanie doszło do
