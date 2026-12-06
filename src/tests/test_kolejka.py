@@ -6,6 +6,7 @@ wiersze `kolejka_zadan` i `dziennik_zdarzen`."""
 
 from __future__ import annotations
 
+import email.message
 import os
 import sqlite3
 import subprocess
@@ -19,6 +20,7 @@ from eliczydlo.bledy import KolejkaError, KonfiguracjaError
 from eliczydlo.core import backup as core_backup
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
+from eliczydlo.faktury import numeracja
 from eliczydlo.klienci import polecenia, sesja
 from eliczydlo.uslugi import kolejka
 from eliczydlo.worker import __main__ as worker_main
@@ -155,6 +157,30 @@ def test_argumenty_zamienia_typy():
     assert kolejka.argumenty("backup_wyslij", {"zrzut": "dane/backup/z.db"}) == {
         "zrzut": Path("dane/backup/z.db")
     }
+
+
+def test_faktura_email_przyjmuje_odbiorcow_jako_liste_napisow():
+    wynik = kolejka.argumenty("faktura_email", {"faktura_id": 5, "odbiorcy": ["a@example.test", "b@example.test"]})
+    assert wynik == {"faktura_id": 5, "odbiorcy": ("a@example.test", "b@example.test")}
+    assert kolejka.argumenty("faktura_email", {"faktura_id": 5, "odbiorcy": ["a@example.test"], "tresc": None}) == {
+        "faktura_id": 5,
+        "odbiorcy": ("a@example.test",),
+    }
+
+
+@pytest.mark.parametrize(
+    "parametry",
+    [
+        {"faktura_id": 5},  # brak odbiorców
+        {"faktura_id": 5, "odbiorcy": []},  # pusta lista
+        {"faktura_id": 5, "odbiorcy": ["a@example.test", ""]},  # pusty adres na liście
+        {"faktura_id": 5, "odbiorcy": ["a@example.test", 2]},  # liczba zamiast adresu
+        {"odbiorcy": ["a@example.test"]},  # brak numeru faktury
+    ],
+)
+def test_faktura_email_odmawia_zlych_parametrow(parametry):
+    with pytest.raises(KolejkaError):
+        kolejka.argumenty("faktura_email", parametry)
 
 
 def test_pobierz_nastepne_bierze_najstarsze_i_tylko_raz(conn):
@@ -328,3 +354,79 @@ def test_wynik_zadania_niesie_wlasciwosci_dataclassy_jak_komunikat(cfg, conn, mo
     zapisany = zadanie.wynik["wynik"]
     assert zapisany["komunikat"] == wynik.komunikat and "ZAW-NR" in zapisany["komunikat"]
     assert zapisany["wolno_placic"] is False and zapisany["przypisany"] is False
+
+
+# --- rodzaj faktura_email ---------------------------------------------
+
+
+class _AtrapaSMTP:
+    """Transport SMTP wstrzyknięty przez `uslugi.mail._polacz` — zero sieci."""
+
+    def __init__(self) -> None:
+        self.zalogowano: tuple[str, str] | None = None
+        self.wyslane: list[email.message.EmailMessage] = []
+
+    def login(self, uzytkownik: str, haslo: str) -> None:
+        self.zalogowano = (uzytkownik, haslo)
+
+    def send_message(self, wiadomosc: email.message.EmailMessage) -> dict[str, object]:
+        self.wyslane.append(wiadomosc)
+        return {}
+
+    def quit(self) -> tuple[int, bytes]:
+        return (221, b"bye")
+
+
+def test_worker_wysyla_fakture_email_smtp(cfg, conn, tmp_path, monkeypatch):
+    """Pełny łańcuch rodzaju `faktura_email`: zlecenie, worker, adapter,
+    usługa SMTP na atrapie — faktura idzie z kompletem PDF+XML, a dziennik
+    dostaje `faktura_email_wyslana` z tym samym `command_id` co zlecenie."""
+    kredy = tmp_path / "creds"
+    kredy.mkdir()
+    (kredy / f"{NIP_TESTOWY}.haslo_smtp").write_bytes(b"haslo-smtp")
+    monkeypatch.setenv("CREDENTIALS_DIRECTORY", str(kredy))
+    cfg.dane_surowe["sekrety"] = {"zrodlo": "systemd-credentials"}
+    cfg.dane_surowe["mail"] = {
+        "host": "smtp.test.example",
+        "port": 587,
+        "nadawca": "firma@test.example",
+        "uzytkownik": "firma@test.example",
+        "bezpieczenstwo": "starttls",
+    }
+    from eliczydlo.uslugi import mail as uslugi_mail
+
+    atrapa = _AtrapaSMTP()
+    monkeypatch.setattr(uslugi_mail, "_polacz", lambda ust, timeout: atrapa)
+    katalog = cfg.sciezka("biezace") / "2026" / "sprzedaz"
+    katalog.mkdir(parents=True, exist_ok=True)
+    (katalog / "f.xml").write_bytes(b"<FA3>oryginal</FA3>")
+    (katalog / "f.pdf").write_bytes(b"%PDF-1.4 wizualizacja")
+    szkic = numeracja.zarezerwuj_numer(conn, 2026)
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET status = 'przyjeta', nr_ksef = 'KSEF-TEST-1', "
+        "sciezka_xml = ?, sciezka_pdf = ? WHERE id = ?",
+        (str(katalog / "f.xml"), str(katalog / "f.pdf"), szkic.id),
+    )
+    conn.commit()
+
+    zlecenie = kolejka.zlec(
+        conn,
+        TOKEN,
+        "faktura_email",
+        {"faktura_id": szkic.id, "odbiorcy": ["nabywca@example.test"], "tresc": "Proszę o potwierdzenie"},
+        kontekst=kontekst_testowy(),
+    )
+    zadanie = petla.obsluz_jedno(cfg, conn)
+
+    assert zadanie is not None and zadanie.stan == "zakonczone", zadanie
+    wynik = zadanie.wynik["wynik"]
+    assert wynik["numer"] == szkic.numer and wynik["odbiorcy"] == ["nabywca@example.test"]
+    assert wynik["zalaczniki"] == [f"{szkic.numer.replace('/', '_')}.pdf", f"{szkic.numer.replace('/', '_')}.xml"]
+    assert atrapa.zalogowano == ("firma@test.example", "haslo-smtp")
+    (wyslana,) = atrapa.wyslane
+    assert [z.get_filename() for z in wyslana.iter_attachments()] == wynik["zalaczniki"]
+    wpisy = conn.execute(
+        "SELECT operacja FROM dziennik_zdarzen WHERE command_id = ? ORDER BY id",
+        (zlecenie.command_id,),
+    ).fetchall()
+    assert [w[0] for w in wpisy] == ["kolejka_zlecono", "faktura_email_wyslana", "kolejka_zakonczono"]

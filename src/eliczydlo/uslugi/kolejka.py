@@ -64,6 +64,7 @@ RODZAJE: frozenset[str] = frozenset(
         "edeklaracje_wyslij_test",
         "edeklaracje_wyslij_test_z_konfiguracji",
         "edeklaracje_status_test",
+        "faktura_email",
     }
 )
 
@@ -95,13 +96,14 @@ RODZAJE_BEZ_DEKODERA: dict[str, str] = {
 #: `date`), `sciezka` (tekst, adapter dostaje `Path`), `kwota` (napis
 #: rozumiany przez `core.kwoty.parsuj_kwote`, adapter dostaje `Decimal`;
 #: liczba JSON jest odrzucana, bo `float` nie jest kwotą), `obiekt`
-#: (słownik napisów, wartości logicznych i `null`) i `lista_obiektow`
-#: (lista takich słowników) — dwa ostatnie to napisy formularza faktury,
-#: które zamienia dopiero adapter. `?` na końcu = pole wolno pominąć albo
-#: podać `null`. Nazwy to dokładnie argumenty adaptera z
-#: `klienci/polecenia.py` poza `cfg`, `conn` i `kontekst`, co sprawdza
-#: `tests/test_kolejka_zupelnosc.py`. Argumentów wstrzykiwanych w testach
-#: (`client`, `http`) kolejka nie przyjmuje.
+#: (słownik napisów, wartości logicznych i `null`), `lista_obiektow`
+#: (lista takich słowników) i `lista` (niepusta lista niepustych napisów,
+#: adapter dostaje krotkę — odbiorcy e-maila). Dwa pierwsze rodzaje kolekcji
+#: to napisy formularza faktury, które zamienia dopiero adapter. `?` na końcu
+#: = pole wolno pominąć albo podać `null`. Nazwy to dokładnie argumenty
+#: adaptera z `klienci/polecenia.py` poza `cfg`, `conn` i `kontekst`, co
+#: sprawdza `tests/test_kolejka_zupelnosc.py`. Argumentów wstrzykiwanych w
+#: testach (`client`, `http`, `klient`) kolejka nie przyjmuje.
 PARAMETRY: dict[str, dict[str, str]] = {
     "ksef_pull": {"srodowisko": "str", "od_daty": "data?"},
     "faktura_wystaw": {
@@ -139,6 +141,7 @@ PARAMETRY: dict[str, dict[str, str]] = {
     "edeklaracje_wyslij_test": {"sciezka_xml": "sciezka", "okres": "str?"},
     "edeklaracje_wyslij_test_z_konfiguracji": {"sciezka_xml": "sciezka", "okres": "str?", "sha256": "str?"},
     "edeklaracje_status_test": {"ref_id": "str", "sciezka_xml": "sciezka", "okres": "str?"},
+    "faktura_email": {"faktura_id": "int", "odbiorcy": "lista", "tresc": "str?"},
 }
 
 STANY_KONCOWE: frozenset[str] = frozenset({"zakonczone", "blad"})
@@ -232,6 +235,15 @@ def argumenty(rodzaj: str, parametry: dict[str, Any]) -> dict[str, Any]:
             and all(_obiekt_napisow(element) for element in wartosc)
         ):
             wynik[nazwa] = wartosc
+        elif (
+            typ == "lista"
+            and isinstance(wartosc, list)
+            and wartosc
+            and all(isinstance(element, str) and element for element in wartosc)
+        ):
+            # Krotka, nie lista: adapter odbiorców e-maila bierze niezmienne
+            # `tuple[str, ...]`, tak samo jak wołają go okno i wiersz poleceń.
+            wynik[nazwa] = tuple(wartosc)
         elif typ in ("str", "data", "sciezka", "kwota") and isinstance(wartosc, str) and wartosc:
             if typ == "data":
                 try:
