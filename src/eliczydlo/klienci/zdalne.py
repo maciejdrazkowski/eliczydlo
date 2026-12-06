@@ -187,6 +187,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zamknij_miesiac",
     "zamknij_rok",
     "zapisz_dra_kedu",
+    "zapisz_kalendarz",
     "zapisz_okres_ubezpieczenia",
     "zapisz_plik_zeznania_z_bajtow",
     "zapisz_profil_podatkowy",
