@@ -1,0 +1,48 @@
+# Czujka nowych wzorów dokumentów MF i ZUS oraz zgodności skopiowanych schem XSD.
+#
+# Biegnie co tydzień i ręcznie. Skrypt src/scripts/sprawdz_wzory.py czyta strony
+# indeksów u źródeł (gov.pl KAS, BIP ZUS, repozytorium dokumentacji KSeF), porównuje
+# skróty plików XSD programu z oficjalnymi adresami i zakłada zgłoszenie na każdą
+# zmianę. Błąd sieci daje ostrzeżenie w logu, nie zgłoszenie i nie czerwony bieg:
+# jedynym sygnałem dla człowieka ma być zgłoszenie. Skrypt używa tylko biblioteki
+# standardowej, więc Python bierze się z obrazu runnera.
+name: Czujka wzorów
+
+on:
+  schedule:
+    - cron: "37 4 * * 1" # poniedziałek 04:37 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: czujka-wzory
+  cancel-in-progress: false
+
+jobs:
+  sprawdz:
+    name: Wzory MF i ZUS
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Pobranie repozytorium
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Etykieta zgłoszeń
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh label create wzory-mf --color 1D76DB --description "Czujki wzorów MF, ZUS i OpenAPI KSeF" --force
+
+      - name: Sprawdzenie wzorów
+        env:
+          # Token workflow: zgłoszenia w tym repozytorium i podniesiony limit
+          # GitHub API przy listowaniu katalogu dokumentacji KSeF.
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 src/scripts/sprawdz_wzory.py --zglos

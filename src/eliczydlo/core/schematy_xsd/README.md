@@ -13,6 +13,40 @@ uruchamiane ręcznie — patrz uwaga na końcu).
 | `JPK_PKPiR(3).xsd` | JPK_PKPiR(3) v1-0 | 01.01.2026 | 25.08.2026 | [gov.pl/attachment/70b78fa0-9183-400d-a967-eeacdcb87e57](https://www.gov.pl/attachment/70b78fa0-9183-400d-a967-eeacdcb87e57) — strona źródłowa: [gov.pl/web/kas/struktury-jpk-w-podatkach-dochodowych](https://www.gov.pl/web/kas/struktury-jpk-w-podatkach-dochodowych) |
 | `JPK_ST(1)_v1-2.xsd` | JPK_ST(1) v1-2, `kodSystemowy="JPK_ST (1)"`, `wersjaSchemy="1-2"` | 01.01.2026 | 27.08.2026 | [gov.pl/attachment/aa2ea22c-afdf-42bb-a607-8907afd321a6](https://www.gov.pl/attachment/aa2ea22c-afdf-42bb-a607-8907afd321a6) — strona źródłowa: [gov.pl/web/kas/struktury-jpk-w-podatkach-dochodowych](https://www.gov.pl/web/kas/struktury-jpk-w-podatkach-dochodowych) |
 
+## Czujka nowych wzorów i OpenAPI KSeF
+
+O zmianach u źródła powiadamiają dwa workflow w `.github/workflows/`, oba opisują zgłoszenia etykietą `wzory-mf`:
+
+- `czujka-wzory.yml`: w poniedziałki (04:37 UTC) i na żądanie. Porównuje każdy plik `*.xsd` z tego
+  katalogu z oficjalnym adresem (adres wychodzi z `targetNamespace` albo z tablic źródeł w
+  `src/scripts/sprawdz_wzory.py`) i czyta indeksy nowych wariantów: identyfikatory CRD rodziny
+  JPK_V7M i JPK_V7K na stronie KAS „Struktury JPK”, załączniki XSD na stronie „Struktury JPK
+  w podatkach dochodowych”, katalogi schematów FA i UPO w `CIRFMF/ksef-api` oraz wersje
+  specyfikacji KEDU na BIP ZUS.
+- `czujka-ksef-openapi.yml`: codziennie (05:23 UTC) i na żądanie. Porównuje część strukturalną
+  dokumentu OpenAPI obu środowisk KSeF (test i produkcyjne) ze skrótami zapisanymi w
+  `src/scripts/ksef_openapi_skroty.json`; proza (`description`, `summary`, `example`) i numer
+  buildu nie wchodzą do skrótu, więc zgłoszenie znaczy zmianę kontraktu (ścieżki, operacje,
+  schematy, pola `required`, `enum`, `pattern`, `nullable` i inne ograniczenia).
+
+Zgłoszenie znaczy zmianę wzoru albo API po stronie MF lub ZUS, nie błąd programu. Czujka niczego
+sama nie pobiera do repozytorium i nie zmienia programu; błąd sieci to ostrzeżenie w logu biegu,
+nie zgłoszenie.
+
+Co zrobić po zgłoszeniu:
+
+1. Pobrać plik ze źródła podanego w treści zgłoszenia i porównać z kopią w tym katalogu.
+2. Zmienić kopię schematu i generator, jeśli zmiana dotyczy pól, które program wypełnia, i
+   uruchomić testy walidacji XSD (`src/tests/test_core_xsd_realne.py`,
+   `src/tests/test_core_xsd_offline.py`) oraz testy zmienionych modułów.
+3. Dla zgłoszenia OpenAPI: po dostosowaniu programu zapisać nowe skróty
+   (`python3 src/scripts/sprawdz_ksef_openapi.py --zapisz-skroty`) i zacommitować je razem ze
+   zmianą programu; dopiero zamknięcie zgłoszenia ucisza czujkę, bo do tego czasu nie zakłada ona
+   duplikatu.
+4. Dopisać nowy identyfikator albo nazwę załącznika do tablic znanych w
+   `src/scripts/sprawdz_wzory.py` (`ZNANE_ID_CRD_JPK_VAT`, `ZNANE_XSD_JPK_PD`,
+   `ZNANE_SCHEMATY_FA`, `ZNANE_SCHEMATY_UPO`, `ZNANA_WERSJA_KEDU`).
+
 ## Ustalenie wariantu — zamyka pytanie otwarte
 
 Pytanie otwarte "Bieżący wariant schemy JPK_V7M na 2026 (...) oraz wariant JPK_PKPiR" —
