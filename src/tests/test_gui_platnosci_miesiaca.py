@@ -357,8 +357,8 @@ def _zasiej_vat_okresu(sciezka_bazy) -> None:
 
 def test_adapter_zapisz_kod_qr_przelewu_zapisuje_png(tmp_path, conn, kontekst):
     """`gui.polecenia.zapisz_kod_qr_przelewu` to TEN SAM adapter, który woła
-    CLI (`podatki qr-przelew`) i strona: plik PNG w szufladzie przelewów,
-    wynik `KodPrzelewu` bez przerabiania po drodze."""
+    strona (CLI idzie wprost do `uslugi.przelew_qr.generuj`): plik PNG w
+    szufladzie przelewów, wynik `KodPrzelewu` bez przerabiania po drodze."""
     from eliczydlo.rejestr_vat import model as rv
     from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 

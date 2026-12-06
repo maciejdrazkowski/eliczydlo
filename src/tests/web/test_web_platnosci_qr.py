@@ -1,9 +1,10 @@
 """Kod QR przelewu (standard ZBP 2D) na stronie „Płatności” (krok 6).
 
 Przycisk w wierszu POST-uje `/platnosci/qr-przelew`, trasa woła TEN SAM
-adapter co CLI (`podatki qr-przelew`) i okno
-(`klienci.polecenia.zapisz_kod_qr_przelewu`), więc bajty odpowiedzi to
-bajty pliku z CLI, a skutek w bazie to wpis `qr_przelew_zapisany` w
+adapter co okno (`klienci.polecenia.zapisz_kod_qr_przelewu`), a CLI
+(`podatki qr-przelew`) funkcję `uslugi.przelew_qr.generuj` wprost, więc
+bajty odpowiedzi to bajty pliku z CLI, a skutek w bazie to wpis
+`qr_przelew_zapisany` w
 dzienniku zdarzeń. Odmowa domeny (kwota wyrównana, brak rachunku
 składkowego ZUS) to 409 z treścią odmowy i bez pliku.
 """

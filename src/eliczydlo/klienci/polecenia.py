@@ -2351,9 +2351,10 @@ def zapisz_kod_qr_przelewu(
     kontekst: Kontekst,
 ) -> uslugi_przelew_qr.KodPrzelewu:
     """Zapis kodu QR przelewu (PNG, standard ZBP 2D) dla JEDNEJ pozycji
-    kroku 6 — wspólna droga CLI (`podatki qr-przelew`), przycisku „Kod QR”
-    w oknie i przycisku pobrania na stronie. Wszystkie trzy powłki wołają
-    ten sam adapter, więc plik w `20_BIEZACE/<rok>/przelewy/`, wpis
+    kroku 6 — wspólna droga przycisku „Kod QR” w oknie i przycisku
+    pobrania na stronie; CLI (`podatki qr-przelew`) woła
+    `uslugi.przelew_qr.generuj` wprost, więc plik w
+    `20_BIEZACE/<rok>/przelewy/`, wpis
     `qr_przelew_zapisany` w dzienniku zdarzeń i tekst wyniku
     (`uslugi.przelew_qr.opis_wyniku`) są te same niezależnie od powłoki.
     Ekran podaje `okres`, który ma wpisany w polu, i `rodzaj` pozycji

@@ -23,9 +23,10 @@ przy pierwszej zmianie jednej z nich. „Oznacz jako rozliczone" nie ma
 oparcia w schemacie — `wplata`
 nie ma kolumny „rozliczona" — więc nie ma czego tu podłączyć.
 
-Przycisk „Kod QR" w ostatniej kolumnie woła TEN SAM adapter co CLI
-(`podatki qr-przelew`) i strona (`klienci.polecenia
-.zapisz_kod_qr_przelewu`): plik w `20_BIEZACE/<rok>/przelewy/`, wpis
+Przycisk „Kod QR” w ostatniej kolumnie woła TEN SAM adapter co strona
+(`klienci.polecenia.zapisz_kod_qr_przelewu`), a CLI (`podatki
+qr-przelew`) funkcję `uslugi.przelew_qr.generuj` wprost: plik w
+`20_BIEZACE/<rok>/przelewy/`, wpis
 `qr_przelew_zapisany` w dzienniku zdarzeń i tekst wyniku
 (`uslugi.przelew_qr.opis_wyniku`) są te same niezależnie od powłoki.
 Ekran podaje tylko okres z pola i rodzaj pozycji z klikniętego wiersza.
@@ -347,7 +348,8 @@ class EkranPlatnosciMiesiaca(QWidget):
     # --- kod QR przelewu ---------------------------------------------------
 
     def _zapisz_kod_qr(self, rodzaj_pozycji: str) -> None:
-        """Przycisk „Kod QR" wiersza: ten sam adapter co CLI i strona.
+        """Przycisk „Kod QR” wiersza: ten sam adapter co strona (CLI idzie
+        wprost do `uslugi.przelew_qr.generuj`).
         `rodzaj_pozycji` pochodzi z klikniętej pozycji kroku 6; okres — z
         tego samego pola, z którego wczytano tabelę."""
         if self._platnosci is None:

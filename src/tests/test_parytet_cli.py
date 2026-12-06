@@ -428,30 +428,10 @@ def _moduly_handlerow_cli() -> list[Path]:
 
 
 def _wolane_w_cli() -> dict[Klucz, int]:
-    """Funkcje pakietu osiągalne z wiersza poleceń: bezpośrednie wywołania
-    w `__main__.py` i w modułach handlerów, PLUS wywołania adapterów
-    (`klienci.polecenia.*`), które handler CLI woła — reguła „okno,
-    strona i CLI wołają tę samą funkcję" pozwala handlerowi skończyć na
-    adapterze, więc droga z CLI prowadzi przez jego własne wywołania
-    (przechodnio w obrębie modułu adaptera, jak `funkcje_wpiete_w_trasy`
-    w test_web_pokrycie dla strony)."""
     z_cli = _wolane_w_pliku(CLI)
     for sciezka in _moduly_handlerow_cli():
         for klucz, linia in _wolane_w_pliku(sciezka).items():
             z_cli.setdefault(klucz, linia)
-    modul_adaptera = ADAPTER.name.removesuffix(".py")
-    oczekujace = [k for k in z_cli if k[0] == f"eliczydlo.klienci.{modul_adaptera}"]
-    widziane = set(z_cli)
-    while oczekujace:
-        klucz = oczekujace.pop()
-        for nastepny in sorted(_wolane_w_funkcji(klucz)):
-            if nastepny in widziane:
-                continue
-            widziane.add(nastepny)
-            if nastepny[0] == f"eliczydlo.klienci.{modul_adaptera}":
-                oczekujace.append(nastepny)
-            else:
-                z_cli.setdefault(nastepny, z_cli[klucz])
     return z_cli
 
 
@@ -491,10 +471,8 @@ def test_kazda_funkcja_domenowa_adaptera_ma_droge_z_cli():
     brak = {k: linia for k, linia in _brakujace_w_cli().items() if k not in _TYLKO_OKNO}
     assert not brak, (
         f"{len(brak)} funkcji domenowych woła okno (`{ADAPTER.name}`), a "
-        "`__main__.py` nie ma ich na żadnej drodze (bezpośrednie wywołanie "
-        "albo adapter `klienci/polecenia.py`, który je woła). Dopisz "
-        "podpolecenie (reguła 9: z gałęzią w dyspozytorze), skieruj "
-        "istniejące na adapter, albo — TYLKO dla funkcji tylko do odczytu — "
+        "`__main__.py` nie woła ich wcale. Dopisz podpolecenie (reguła 9: z "
+        "gałęzią w dyspozytorze) albo, TYLKO dla funkcji tylko do odczytu, "
         "wpis z powodem w `_TYLKO_OKNO`:\n  "
         + "\n  ".join(
             f"{modul}.{nazwa}  (adapter :{linia}"

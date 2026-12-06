@@ -5976,19 +5976,17 @@ def _polecenie_podatki_qr_przelew(args: argparse.Namespace) -> int:
     """`podatki qr-przelew --okres RRRR-MM --rodzaj ...`: zapisuje plik PNG
     z kodem QR przelewu (standard ZBP 2D) dla jednego zobowiązania kroku 6
     i wypisuje kwotę, odbiorcę, tytuł, ścieżkę oraz SHA-256. Ta sama
-    funkcja i ten sam tekst co okno i strona (adapter
-    `klienci.polecenia.zapisz_kod_qr_przelewu`). Nieustawiony rachunek
-    składkowy ZUS
+    funkcja i ten sam tekst co w oknie i na stronie
+    (`uslugi.przelew_qr.generuj`). Nieustawiony rachunek składkowy ZUS
     wychodzi jako BŁĄD KONFIGURACJI, pozostałe odmowy jako ODMOWA — oba
     kończą polecenie kodem 1 i pliku nie zostawiają."""
     from eliczydlo.bledy import KonfiguracjaError, PodatkiError
-    from eliczydlo.klienci import polecenia
     from eliczydlo.podatki import stawki as podatki_stawki
     from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
 
     cfg, conn = _otworz_baze(args)
     try:
-        wynik = polecenia.zapisz_kod_qr_przelewu(
+        wynik = uslugi_przelew_qr.generuj(
             cfg,
             conn,
             args.okres,

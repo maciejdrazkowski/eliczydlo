@@ -6,8 +6,9 @@ nie liczy. Wpłatę rejestruje się na ekranie „Podatki” (ewidencja wpłat),
 nie tutaj.
 
 Kod QR przelewu (standard ZBP 2D) do pobrania: każdy wiersz ma przycisk,
-który POST-em woła ten sam adapter co CLI (`podatki qr-przelew`) i okno
-(`zapisz_kod_qr_przelewu`), a odpowiedź to PNG zapisany także w
+który POST-em woła ten sam adapter co okno (`zapisz_kod_qr_przelewu`),
+a CLI (`podatki qr-przelew`) funkcję `uslugi.przelew_qr.generuj` wprost;
+odpowiedź to PNG zapisany także w
 `20_BIEZACE/<rok>/przelewy/` — bajty odpowiedzi to bajty pliku, jak przy
 wydrukach ekranu „Podatki”. Odmowa domeny (kwota wyrównana, brak rachunku
 składkowego ZUS) to 409 z treścią odmowy, nie plik.
@@ -93,8 +94,9 @@ def kod_qr_przelewu(
     rodzaj: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
-    """Kod QR przelewu (PNG) jako załącznik: ten sam adapter co CLI i okno
-    (`polecenia.zapisz_kod_qr_przelewu`), ten sam plik na dysku. Powtórny
+    """Kod QR przelewu (PNG) jako załącznik: ten sam adapter co okno
+    (`polecenia.zapisz_kod_qr_przelewu`; CLI idzie wprost do
+    `uslugi.przelew_qr.generuj`), ten sam plik na dysku. Powtórny
     POST przepisuje plik tą samą treścią — jak wydruki ekranu „Podatki”."""
     okres_napis = okres_z_napisu(okres or None, "")
     if not okres_napis:
