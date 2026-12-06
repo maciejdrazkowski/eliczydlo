@@ -8,13 +8,13 @@ wołana przez `gui.polecenia.pobierz_platnosci_miesiaca`,
 tak samo jak `pobierz_wyliczenia_miesiaca`/`pobierz_wysylki_miesiaca` dla
 kroków 4 i 5.
 
-## Tylko odczyt
+## Odczyt plus jedna akcja: „Kod QR" w wierszu
 
 Ekran nie ma przycisków „Kopiuj dane przelewu",
-„Zarejestruj płatność" ani „Oznacz jako rozliczone". Ten ekran pokazuje
-WYŁĄCZNIE odczyt — zestawienie zobowiązań, tak jak `EkranWyliczeniaMiesiaca`
-(krok 4) jest czystym odczytem bez żadnej mutującej akcji poza
-odświeżeniem. „Zarejestruj płatność" woła ISTNIEJĄCY
+„Zarejestruj płatność" ani „Oznacz jako rozliczone". Poza przyciskiem
+„Kod QR" (niżej) ten ekran pokazuje WYŁĄCZNIE odczyt — zestawienie
+zobowiązań, tak jak `EkranWyliczeniaMiesiaca` (krok 4) jest czystym
+odczytem bez żadnej mutującej akcji poza odświeżeniem. „Zarejestruj płatność" woła ISTNIEJĄCY
 `gui.polecenia.zapisz_wplate`, ale ten adapter ma dziś inny, ustalony
 dom (ekran „Podatki”, zakładka ewidencji wpłat) — dublowanie tej samej
 akcji na dwóch ekranach naraz byłoby rozjazdem:
@@ -22,6 +22,19 @@ dwie drogi do tego samego zapisu rozjadą się
 przy pierwszej zmianie jednej z nich. „Oznacz jako rozliczone" nie ma
 oparcia w schemacie — `wplata`
 nie ma kolumny „rozliczona" — więc nie ma czego tu podłączyć.
+
+Przycisk „Kod QR" w ostatniej kolumnie woła TEN SAM adapter co CLI
+(`podatki qr-przelew`) i strona (`klienci.polecenia
+.zapisz_kod_qr_przelewu`): plik w `20_BIEZACE/<rok>/przelewy/`, wpis
+`qr_przelew_zapisany` w dzienniku zdarzeń i tekst wyniku
+(`uslugi.przelew_qr.opis_wyniku`) są te same niezależnie od powłoki.
+Ekran podaje tylko okres z pola i rodzaj pozycji z klikniętego wiersza.
+Podgląd to dialog z obrazem zapisanego pliku; w trybie zdalnym plik leży
+na serwerze, więc obraz przychodzi przez `PobieraczPlikow` (katalog
+podręczny), a ścieżka w tekście dostaje dopisek „na serwerze”
+(`opis_pliku`). Odmowa domeny (kwota wyrównana, brak rachunku
+składkowego ZUS) NIE czyści tabeli — obsługuje ją `_blad_kodu_qr`, nie
+ogólny `_blad`, bo odczyt kroku 6 na ekranie pozostaje aktualny.
 
 ## Odbiorca i rachunek — trzy stany, nie dwa (zastosowane tutaj)
 
@@ -53,9 +66,14 @@ ekranie."""
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QDialog,
+    QDialogButtonBox,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -71,6 +89,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.pliki_zdalne import PobieraczPlikow, opis_pliku
 from eliczydlo.gui.powloka import (
     STAN_INFORMACJA,
     Karta,
@@ -80,6 +99,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
 from eliczydlo.uslugi.rozliczenie import PlatnosciMiesiaca, ZobowiazanieDoZaplaty
 
 _POL_PLATNOSCI = "platnosci_dane"
@@ -93,9 +113,15 @@ _KOLUMNY = (
     "Rachunek / mikrorachunek",
     "Tytuł przelewu",
     "Status",
+    "Kod QR",
 )
 _INDEKS_NAZWA, _INDEKS_KWOTA, _INDEKS_ZAPLACONO, _INDEKS_TERMIN, \
     _INDEKS_ODBIORCA, _INDEKS_RACHUNEK, _INDEKS_TYTUL, _INDEKS_STATUS = range(8)
+_INDEKS_KOD_QR = 8
+
+#: Pole zlecenia generowania kodu QR — osobne od `_POL_PLATNOSCI`, bo
+#: odmowa kodu NIE czyści tabeli zobowiązań (patrz `_blad_kodu_qr` niżej).
+_POL_KOD_QR = "platnosci_kod_qr"
 
 #: Etykiety PL dla `ZobowiazanieDoZaplaty.status` (`Literal["nieoplacone",
 #: "czesciowo","oplacone"]`, `uslugi/rozliczenie.py`) — ekran nie pokazuje
@@ -116,6 +142,12 @@ class EkranPlatnosciMiesiaca(QWidget):
             self, watek, cfg.firma_nip, self._podmiot_zmieniony
         )
         self._platnosci: PlatnosciMiesiaca | None = None
+        # Przyciski „Kod QR" bieżącej tabeli: wyłączone na czas zlecenia,
+        # żeby dwuklik nie wystawił dwóch przelewów o tej samej treści.
+        self._przyciski_qr: list[QPushButton] = []
+        # Tryb zdalny: plik kodu leży na serwerze, obraz do podglądu
+        # przychodzi przez pobieracz do katalogu podręcznego.
+        self._pobieracz = PobieraczPlikow(self._watek, self) if self._watek.tryb_zdalny else None
 
         self._naglowek = naglowek_ekranu("Rozliczenie miesiąca — Płatności (krok 6 z 7)")
 
@@ -198,6 +230,7 @@ class EkranPlatnosciMiesiaca(QWidget):
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         router = self._watek.router_bledow
         router.zarejestruj(_POL_PLATNOSCI, self._blad)
+        router.zarejestruj(_POL_KOD_QR, self._blad_kodu_qr)
 
     def _pokazano_wyniki(self, pokazano: bool) -> None:
         self._pusty_stan.setVisible(not pokazano)
@@ -232,6 +265,7 @@ class EkranPlatnosciMiesiaca(QWidget):
         # puste" o danych, które jeszcze nie przyszły dla nowego
         # podmiotu. Ten sam neutralny tekst co przy starcie ekranu.
         self._platnosci = None
+        self._przyciski_qr.clear()
         self._baner.setText("Podaj okres (RRRR-MM) i kliknij „Pokaż”.")
         self._tabela.setRowCount(0)
         self._etykieta_razem.setText("Razem do zapłaty: —")
@@ -252,6 +286,8 @@ class EkranPlatnosciMiesiaca(QWidget):
         if id_polecenia == _POL_PLATNOSCI:
             self._ustaw_zajety(False)
             self._pokaz_platnosci(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_KOD_QR:
+            self._pokaz_kod_qr(wynik)  # type: ignore[arg-type]
 
     def _pokaz_platnosci(self, platnosci: PlatnosciMiesiaca) -> None:
         self._platnosci = platnosci
@@ -276,6 +312,7 @@ class EkranPlatnosciMiesiaca(QWidget):
 
     def _wypelnij_tabele(self, pozycje: tuple[ZobowiazanieDoZaplaty, ...]) -> None:
         self._tabela.setRowCount(len(pozycje))
+        self._przyciski_qr.clear()
         for wiersz, pozycja in enumerate(pozycje):
             self._tabela.setItem(wiersz, _INDEKS_NAZWA, QTableWidgetItem(pozycja.nazwa))
             self._tabela.setItem(wiersz, _INDEKS_KWOTA, QTableWidgetItem(pozycja.kwota_tekst))
@@ -295,6 +332,63 @@ class EkranPlatnosciMiesiaca(QWidget):
                 _INDEKS_STATUS,
                 QTableWidgetItem(_ETYKIETY_STATUSU.get(pozycja.status, pozycja.status)),
             )
+            # `setCellWidget`, nie `QTableWidgetItem` — jedyny sposób
+            # osadzenia przycisku w wierszu tabeli (wzorzec ekranu
+            # „Podatki", „Pokaż źródła ›"). Zamknięcie przechwytuje rodzaj
+            # POZYCJI, nie numer wiersza: tabela przebudowuje się przy
+            # każdym „Pokaż".
+            przycisk_qr = QPushButton("Kod QR…", self._tabela)
+            przycisk_qr.clicked.connect(
+                lambda _checked=False, r=pozycja.rodzaj: self._zapisz_kod_qr(r)
+            )
+            self._tabela.setCellWidget(wiersz, _INDEKS_KOD_QR, przycisk_qr)
+            self._przyciski_qr.append(przycisk_qr)
+
+    # --- kod QR przelewu ---------------------------------------------------
+
+    def _zapisz_kod_qr(self, rodzaj_pozycji: str) -> None:
+        """Przycisk „Kod QR" wiersza: ten sam adapter co CLI i strona.
+        `rodzaj_pozycji` pochodzi z klikniętej pozycji kroku 6; okres — z
+        tego samego pola, z którego wczytano tabelę."""
+        if self._platnosci is None:
+            return
+        self._ustaw_przyciski_qr(False)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_KOD_QR,
+            polecenia.zapisz_kod_qr_przelewu,
+            self._platnosci.okres,
+            rodzaj_pozycji,
+        )
+
+    def _ustaw_przyciski_qr(self, aktywne: bool) -> None:
+        for przycisk in self._przyciski_qr:
+            przycisk.setEnabled(aktywne)
+
+    def _pokaz_kod_qr(self, wynik: uslugi_przelew_qr.KodPrzelewu) -> None:
+        """Podgląd zapisanego kodu. Na lokalnej bazie obraz czyta plik z
+        dysku; w trybie zdalnym plik leży na serwerze, więc najpierw
+        pobranie do katalogu podręcznego, potem dialog z lokalną kopią."""
+        self._ustaw_przyciski_qr(True)
+        if self._pobieracz is None:
+            _KodQRDialog(wynik, tryb_zdalny=False, parent=self).exec()
+            return
+        self._pobieracz.pobierz(
+            wynik.sciezka,
+            lambda lokalna: _KodQRDialog(
+                wynik, tryb_zdalny=True, parent=self, obraz=lokalna
+            ).exec(),
+        )
+
+    def _blad_kodu_qr(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        # Zapadka jak wszędzie: odmowa zaległego zlecenia sprzed przełączenia
+        # podmiotu nie dotyka ekranu. Poza tym TYLKO włączenie przycisków i
+        # komunikat — tabela zobowiązań pozostaje, bo odczyt kroku 6 jest
+        # nadal aktualny (odmowa dotyczy jednej pozycji, nie widoku).
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        self._ustaw_przyciski_qr(True)
+        pokaz_blad_domenowy(self, wyjatek)
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         # Zapadka (`_wynik_gotowy` wyżej ma tę samą): błąd zaległego
@@ -334,3 +428,49 @@ class EkranPlatnosciMiesiaca(QWidget):
             self._zajetosc.pokaz("Wczytywanie…")
         else:
             self._zajetosc.ukryj()
+
+
+class _KodQRDialog(QDialog):
+    """Podgląd zapisanego kodu QR przelewu: obraz PNG z pliku, który zapisał
+    wspólny adapter (`uslugi.przelew_qr.generuj` przez
+    `klienci.polecenia.zapisz_kod_qr_przelewu`), i ten sam tekst wyniku co
+    CLI i strona. Nic tu nie jest liczone: `KodPrzelewu` przychodzi gotowy
+    z wątku roboczego, obraz — z dysku (albo z katalogu podręcznego, gdy
+    plik zapisał serwer: `tryb_zdalny`, `obraz` to wtedy lokalna kopia)."""
+
+    def __init__(
+        self,
+        wynik: uslugi_przelew_qr.KodPrzelewu,
+        *,
+        tryb_zdalny: bool,
+        parent: QWidget | None = None,
+        obraz: Path | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(f"Kod QR przelewu — {wynik.nazwa}, {wynik.okres}")
+        uklad = QVBoxLayout(self)
+
+        etykieta_obraz = QLabel(self)
+        piksmapa = QPixmap()
+        if piksmapa.loadFromData((obraz if obraz is not None else wynik.sciezka).read_bytes()):
+            etykieta_obraz.setPixmap(piksmapa)
+        else:
+            # Plik był chwilę wcześniej zapisany przez tę samą transakcję,
+            # która zwróciła wynik; brak obrazu nie ukradnie danych — tekst
+            # niżej niesie ścieżkę, odbiorcę i kwotę do ręcznego przelewu.
+            etykieta_obraz.setText("Nie udało się wczytać obrazu kodu.")
+        etykieta_obraz.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        uklad.addWidget(etykieta_obraz)
+
+        tekst = QLabel(uslugi_przelew_qr.opis_wyniku(wynik).replace(
+            f"Zapisano: {wynik.sciezka}",
+            f"Zapisano: {opis_pliku(wynik.sciezka, tryb_zdalny=tryb_zdalny)}",
+        ), self)
+        tekst.setWordWrap(True)
+        tekst.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        uklad.addWidget(tekst)
+
+        przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok)
+        przyciski.button(QDialogButtonBox.StandardButton.Ok).setText("Zamknij")
+        przyciski.accepted.connect(self.accept)
+        uklad.addWidget(przyciski)

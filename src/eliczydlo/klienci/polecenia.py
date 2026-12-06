@@ -146,6 +146,7 @@ from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import kursy as uslugi_kursy
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import podmiot as uslugi_podmiot
+from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
 from eliczydlo.uslugi import rejestr_podmiotow as uslugi_rejestr_podmiotow
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import zakupy_zagraniczne as uslugi_zakupy_zagraniczne
@@ -2339,6 +2340,26 @@ def pobierz_platnosci_miesiaca(
     zakładka „Podatki > Płatności” to osobne, wciąż
     niezrobione zadanie, zgłoszone, nie załatwione przy okazji tego."""
     return uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, okres)
+
+
+def zapisz_kod_qr_przelewu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    rodzaj: str,
+    *,
+    kontekst: Kontekst,
+) -> uslugi_przelew_qr.KodPrzelewu:
+    """Zapis kodu QR przelewu (PNG, standard ZBP 2D) dla JEDNEJ pozycji
+    kroku 6 — wspólna droga CLI (`podatki qr-przelew`), przycisku „Kod QR”
+    w oknie i przycisku pobrania na stronie. Wszystkie trzy powłki wołają
+    ten sam adapter, więc plik w `20_BIEZACE/<rok>/przelewy/`, wpis
+    `qr_przelew_zapisany` w dzienniku zdarzeń i tekst wyniku
+    (`uslugi.przelew_qr.opis_wyniku`) są te same niezależnie od powłoki.
+    Ekran podaje `okres`, który ma wpisany w polu, i `rodzaj` pozycji
+    z klikniętego wiersza tabeli — adapter niczego nie liczy i niczego
+    nie uzupełnia."""
+    return uslugi_przelew_qr.generuj(cfg, conn, okres, rodzaj, kontekst=kontekst)
 
 
 # --- Płatności ---

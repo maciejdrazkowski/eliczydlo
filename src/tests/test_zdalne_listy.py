@@ -42,7 +42,7 @@ from tests.test_architektura import PACKAGE_ROOT, _parsuj
 MODULY_POLECEN = {"eliczydlo.gui.polecenia", "eliczydlo.klienci.polecenia"}
 BAJTOWE = {BAJTY_PRZEZ_ZAPIS, BAJTY_ZASTEPUJA_WYWOLANIE}
 
-#: Zapisy okna z inwentarza (tabela wywołań okna, 64 wiersze). Odnotowanie
+#: Zapisy okna z inwentarza (tabela wywołań okna, 65 wiersze). Odnotowanie
 #: złożenia DRA w KEDU (`odnotuj_zlozenie_dra_kedu`) ma w wierszu poleceń tylko
 #: przybliżenie `zlozenia dodaj`, patrz `test_odnotowanie_dra_kedu_ma_swoje_wywolanie_w_cli`.
 ZAPISY_OKNA = frozenset(
@@ -93,6 +93,7 @@ ZAPISY_OKNA = frozenset(
         "zamknij_miesiac",
         "zamknij_rok",
         "zapisz_dra_kedu",
+        "zapisz_kod_qr_przelewu",
         "zapisz_okres_ubezpieczenia",
         "zapisz_profil_podatkowy",
         "zapisz_profil_ubezpieczonego",
@@ -251,7 +252,7 @@ def test_zapisy_nie_obejmuja_funkcji_niemutujacych():
 
 
 def test_zapisy_okna_z_inwentarza_sa_zapisami_albo_maja_zastepce():
-    assert len(ZAPISY_OKNA) == 64
+    assert len(ZAPISY_OKNA) == 65
     assert ZAPISY_OKNA <= MUTUJACE
     assert ZAPISY_OKNA <= set(UZYCIA)
     assert not sorted(ZAPISY_OKNA - set(ZAPISY) - set(ZASTEPOWANE_ZDALNIE))

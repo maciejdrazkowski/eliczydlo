@@ -11,7 +11,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Szablony zgłoszeń „Błąd w programie” i „Propozycja zmiany” z ostrzeżeniem o danych i obowiązkowym potwierdzeniem, że zgłoszenie nie zawiera prawdziwych danych. Pytania podatkowe kierowane do Krajowej Informacji Skarbowej.
 - `docs/PODPIS-KODU.md`: stan podpisu instalatora, role przy podpisie kodu i polityka prywatności. Strona i README mówią wprost, że program nie zastępuje księgowego.
 - Wzór opisu wydania (`.github/wzor_wydania.md`) i grupy zmian w automatycznie generowanym opisie wydania (`.github/release.yml`).
-- Kod QR przelewu w standardzie ZBP 2D (`podatki qr-przelew`) dla zobowiązań kroku 6: PIT-36L, VAT i zaliczka CIT na mikrorachunek podatkowy, składka zdrowotna na rachunek składkowy ZUS z config.toml. Kwota jest ta sama, co na ekranie Płatności, a plik PNG zapisuje się w dokumentach bieżącego roku, obok potwierdzeń przelewów.
+- Kod QR przelewu w standardzie ZBP 2D (`podatki qr-przelew`) dla zobowiązań kroku 6: PIT-36L, VAT i zaliczka CIT na mikrorachunek podatkowy, składka zdrowotna na rachunek składkowy ZUS z config.toml. Kwota jest ta sama, co na ekranie Płatności, a plik PNG zapisuje się w dokumentach bieżącego roku, obok potwierdzeń przelewów. Przycisk „Kod QR” przy każdym wierszu ekranu Płatności — w oknie (podgląd obrazu) i na stronie (pobranie PNG) — woła ten sam adapter co wiersz poleceń.
 
 ### Naprawiono
 
