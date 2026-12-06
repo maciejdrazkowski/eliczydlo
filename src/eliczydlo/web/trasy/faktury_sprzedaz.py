@@ -153,6 +153,7 @@ def faktury_sprzedaz(request: Request) -> Response:
             kon.cfg, kon.conn, rok, kontekst=kon.kontekst("faktury sprzedaży")
         )
         proby = polecenia.pobierz_otwarte_proby_ksef(kon.cfg, kon.conn, kontekst=kon.kontekst("przerwane wysyłki KSeF"))
+        plany = polecenia.pobierz_plany_faktur(kon.cfg, kon.conn, kontekst=kon.kontekst("plany faktur do zatwierdzenia"))
         widok = [widok_wiersza(w, str(rok)) for w in wiersze if w_miesiacu(w.data_wystawienia, miesiac)]
         zakladki = zakladki_miesiecy([w.data_wystawienia for w in wiersze], EKRAN.sciezka, str(rok), miesiac)
     return strona_ekranu(
@@ -168,6 +169,7 @@ def faktury_sprzedaz(request: Request) -> Response:
             "pusty": "Brak faktur sprzedaży w tym miesiącu." if miesiac else "Brak faktur sprzedaży w tym roku.",
             "liczba": str(len(wiersze)),
             "liczba_prob": str(len(proby)),
+            "liczba_planow": str(len(plany)),
         },
     )
 
@@ -357,6 +359,136 @@ def zapisz_stan_recznie(
 
         wynik, stan_operacji = operacje.jednorazowo(kon.ust, "ksef_zapisz_stan_recznie", token_operacji, wykonaj)
     return odpowiedz_operacji(request, "Zapis stanu z aplikacji KSeF", wynik, stan_operacji)
+
+
+# --- plany faktur do zatwierdzenia ------------------------------------------
+
+
+def _zrodlo_planu(plan: Any) -> str:
+    if plan.zrodlo == "cykliczna":
+        return f"cykliczna (szablon nr {plan.szablon_id}, termin {plan.termin})"
+    return f"podobna z {plan.numer_zrodlowy}"
+
+
+def _widok_planu(kon: Any, podglad: Any) -> dict[str, Any]:
+    """Wiersz sekcji planów: treść do podglądu i fraza potwierdzenia
+    budowane po stronie serwera, nigdy z formularza."""
+    plan = podglad.plan
+    srodowisko = srodowisko_ksef(kon.sesja, kon.cfg)
+    return {
+        "id": str(plan.id),
+        "zrodlo": _zrodlo_planu(plan),
+        "nabywca": f"{plan.pola['nabywca_nazwa']} (NIP {plan.nabywca_nip})",
+        "data_wystawienia": plan.pola["data_wystawienia"],
+        "data_sprzedazy": plan.pola["data_sprzedazy"],
+        "termin": (
+            "faktura bez terminu płatności"
+            if plan.termin_platnosci_dni is None
+            else f"{plan.termin_platnosci_dni} dni od daty wystawienia"
+        ),
+        "gtu": plan.gtu or "brak",
+        "tp": "tak" if plan.tp else "nie",
+        "budowlana": "tak" if plan.usluga_budowlana else "nie",
+        "suma": (
+            f"netto {kwota(podglad.netto)}, VAT {kwota(podglad.vat)}, "
+            f"brutto {kwota(podglad.brutto)}"
+        ),
+        "pozycje": [
+            {
+                "numer": str(numer),
+                "nazwa": w["nazwa"],
+                "ilosc": w["ilosc"],
+                "jm": w["jm"],
+                "cena": w["cena_netto"],
+                "stawka": w["stawka_vat"],
+                "zalacznik": "tak" if w["zalacznik_15"] else "nie",
+            }
+            for numer, w in enumerate(plan.pozycje, start=1)
+        ],
+        "srodowisko": srodowisko.upper(),
+        "fraza": fraza_wysylki(srodowisko, plan.nabywca_nip),
+        "token_wystaw": operacje.nowy_token(),
+        "token_odrzuc": operacje.nowy_token(),
+    }
+
+
+@router.get("/faktury-sprzedaz/plany")
+def plany_faktur(request: Request) -> Response:
+    """Plany (`plan_faktury`) czekające na zatwierdzenie: podgląd treści,
+    wystawienie przez worker (rodzaj `faktura_wystaw_z_planu`) i odrzucenie.
+    Ta sama trójka co w wierszu poleceń (`faktury plan lista`, `podgląd`,
+    `odrzuc`, `wystaw-z-planu`) i w oknie."""
+    with otworz(request, EKRAN) as kon:
+        plany = polecenia.pobierz_plany_faktur(kon.cfg, kon.conn, kontekst=kon.kontekst("plany faktur do zatwierdzenia"))
+        widok = [
+            _widok_planu(
+                kon,
+                polecenia.pobierz_plan_faktury(kon.cfg, kon.conn, plan.id, kontekst=kon.kontekst("podgląd planu")),
+            )
+            for plan in plany
+        ]
+    return strona_ekranu(request, kon, "faktury/plany.html", {"plany": widok})
+
+
+@router.post("/faktury-sprzedaz/plany/{plan_id}/wystaw")
+def wystaw_plan(
+    request: Request,
+    plan_id: int,
+    token_operacji: str = Form(""),
+    potwierdzenie: str = Form(""),
+    data_wystawienia: str = Form(""),
+) -> Response:
+    """Zatwierdzenie planu: zlecenie workerowi (rodzaj `faktura_wystaw_z_planu`),
+    ta sama droga wystawienia co kreator. Odmowy (stan planu, data wsteczna,
+    potwierdzenie) wychodzą PRZED kolejką; odmowy księgowe robi adapter
+    przed numerem i przed oznaczeniem planu."""
+    token = operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+        srodowisko = srodowisko_ksef(kon.sesja, kon.cfg)
+        podglad = polecenia.pobierz_plan_faktury(kon.cfg, kon.conn, plan_id, kontekst=kon.kontekst("podgląd planu"))
+        if podglad.plan.status != "czeka":
+            raise HTTPException(
+                status_code=400,
+                detail=f"Plan nr {plan_id} jest w stanie {podglad.plan.status!r} — wystawić można tylko plan czekający.",
+            )
+        sprawdz_potwierdzenie(potwierdzenie, fraza_wysylki(srodowisko, podglad.plan.nabywca_nip))
+        parametry: dict[str, Any] = {"plan_id": plan_id, "srodowisko": srodowisko}
+        if data_wystawienia.strip():
+            parametry["data_wystawienia_nadpisana"] = data_wystawienia.strip()
+        elif str(podglad.plan.pola["data_wystawienia"]) != kon.teraz.date().isoformat():
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Plan ma datę wystawienia {podglad.plan.pola['data_wystawienia']}, a dziś jest "
+                    f"{kon.teraz.date().isoformat()}. Podaj datę wystawienia albo przygotuj świeży plan."
+                ),
+            )
+        try:
+            zadanie = kolejka.zlec(
+                kon.conn,
+                token,
+                "faktura_wystaw_z_planu",
+                parametry,
+                kontekst=kon.kontekst(f"strona: zatwierdzenie planu nr {plan_id} ({srodowisko})"),
+            )
+        except KolejkaError as blad:
+            status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
+            return fragment_zadania(request, None, blad=str(blad), status=status)
+    return fragment_zadania(request, zadanie)
+
+
+@router.post("/faktury-sprzedaz/plany/{plan_id}/odrzuc")
+def odrzuc_plan(request: Request, plan_id: int, token_operacji: str = Form("")) -> Response:
+    """Odrzucenie planu (`porzuc_plan`): zapis lokalny, treść zostaje
+    w bazie, plan nie wraca na listę zatwierdzania."""
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            plan = polecenia.porzuc_plan(kon.cfg, kon.conn, plan_id, kontekst=kon.kontekst(f"strona: odrzucenie planu nr {plan_id}"))
+            return {"wynik": f"Plan nr {plan.id} porzucony (stan: {plan.status})."}
+
+        wynik, stan_operacji = operacje.jednorazowo(kon.ust, "plany_odrzuc", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Odrzucenie planu faktury", wynik, stan_operacji)
 
 
 # --- kreator wystawienia faktury ------------------------------------------

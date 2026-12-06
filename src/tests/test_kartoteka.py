@@ -1,0 +1,839 @@
+"""Kartoteka: pozycje faktur, kontrahent zapisany ręcznie, szablony
+faktur cyklicznych, plany do zatwierdzenia (`plan_faktury`) i ścieżka
+`faktury wystaw-z-planu`.
+
+Dowód GRANICY: nic w tym torze nie wystawia samo. Pozycja i szablon to
+tylko dane; `podobna` i `cykliczne uruchom` kończą się WIERSZEM
+`plan_faktury` w stanie `czeka` — bez numeru i bez wiersza w
+`faktura_sprzedazy`; wysyłka biegnie wyłącznie przez adapter
+`klienci.polecenia.wystaw_fakture_z_planu`, czyli tę samą ścieżkę
+formularza co `faktury wystaw`, i tylko raz na plan (stan `wystawiona`
+blokuje powtórne polecenie — nigdy druga taka sama faktura).
+
+Mutacje: M1 (`wiersz_pozycji_z_kartoteki` bez odmowy nieaktywnej),
+M2 (`przygotuj_plany_cykliczne` bez odczytu istniejących planów),
+M3 (`oznacz_wystawiona` bez numeru i faktury),
+M4 (`plan_podobnej` kopiuje bezwzględny termin zamiast liczby dni),
+M5 (adapter bez odmowy daty wstecznej),
+M6 (`zapisz_kontrahenta` gubi status VAT),
+M7 (`dodaj_szablon` przepuszcza dzień 29-31),
+M8 (`suma_wierszy` zamienia netto z VAT),
+M9 (adapter przepuszcza plan `wystawiona`),
+M10 (usługa `wymagaj_otwartego_miesiaca_przychodu` milczy na zamknięty
+miesiąc).
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.__main__ import main
+from eliczydlo.bledy import FakturyError
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.faktury import kartoteka as fak_kartoteka
+from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+
+NIP_NABYWCY = "5250001009"
+IBAN_WLASNY = "PL61109010140000071219812874"
+
+
+def _cfg(tmp_path: Path, **sekcje) -> Konfiguracja:
+    dane = {
+        "baza": {"migracja_przy_starcie": True},
+        "harmonogram": {"system": "schtasks"},
+        "firma": {"nazwa": "Testowa", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
+        "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1)},
+        "sciezki": {
+            "baza_danych": "dane/eliczydlo.db",
+            "eksport": "dane/eksport",
+            "biezace": "20_BIEZACE",
+        },
+    }
+    dane.update(sekcje)
+    return Konfiguracja(katalog_glowny=tmp_path, dane_surowe=dane)
+
+
+@pytest.fixture
+def conn(tmp_path: Path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+def _wiersz(nazwa: str = "Najem biura", cena: str = "3000.00", stawka: str = "zw") -> dict:
+    return {
+        "nazwa": nazwa,
+        "ilosc": "1",
+        "jm": "mies",
+        "cena_netto": cena,
+        "stawka_vat": stawka,
+        "zalacznik_15": False,
+    }
+
+
+def _szablon(conn, **nadpisania):
+    parametry = dict(
+        nazwa="Najem biura",
+        nabywca_nip=NIP_NABYWCY,
+        nabywca_nazwa="Najemca Sp. z o.o.",
+        nabywca_adres_l1="ul. Najemcy 2",
+        nabywca_adres_l2="00-002 Warszawa",
+        tryb_vat="zwolniony_113",
+        miejsce_wystawienia="Warszawa",
+        sprzedawca_adres_l1="ul. Własna 1",
+        sprzedawca_adres_l2="00-001 Warszawa",
+        termin_platnosci_dni=7,
+        pozycje=(_wiersz(),),
+        co_ile_miesiecy=1,
+        dzien_wystawienia=5,
+        od=date(2026, 1, 5),
+    )
+    parametry.update(nadpisania)
+    return uslugi_kartoteka.dodaj_szablon(conn, kontekst=kontekst_testowy("szablon"), **parametry)
+
+
+# ---------------------------------------------------------------------
+# Pozycje kartoteki
+# ---------------------------------------------------------------------
+
+
+def test_pozycja_dodana_z_dziennikiem_a_lista_od_najnowszych(conn):
+    uslugi_kartoteka.dodaj_pozycje(
+        conn, nazwa="Hosting", jm="mies", cena_netto="50.00", stawka_vat="23",
+        zalacznik_15=False, kontekst=kontekst_testowy("dodaj"),
+    )
+    stara = uslugi_kartoteka.dodaj_pozycje(
+        conn, nazwa="Szkolenie", jm="godz", cena_netto="200,00", stawka_vat="23",
+        zalacznik_15=False, kontekst=kontekst_testowy("dodaj"),
+    )
+
+    pozycje = uslugi_kartoteka.lista_pozycji(conn)
+
+    assert [p.id for p in pozycje] == [stara, 1]
+    assert pozycje[0].nazwa == "Szkolenie" and pozycje[0].cena_netto == Decimal("200.00")
+    wpisy = conn.execute(
+        "SELECT operacja, encja FROM dziennik_zdarzen ORDER BY id"
+    ).fetchall()
+    assert wpisy[0][0] == "pozycja_kartoteki_dodana" and wpisy[0][1] == "pozycja_kartoteki"
+
+
+@pytest.mark.parametrize(
+    "pole, wartosc, komunikat",
+    [
+        ("nazwa", "  ", "nazwa"),
+        ("jm", "", "jednostka miary"),
+        ("cena_netto", "nie jest kwotą", "cena netto"),
+        ("stawka_vat", "33", "Nieobsługiwana stawka"),
+    ],
+)
+def test_pozycja_odmowa_dla_zlych_danych_bez_zapisu(conn, pole, wartosc, komunikat):
+    dane = dict(
+        nazwa="Hosting", jm="mies", cena_netto="50.00", stawka_vat="23", zalacznik_15=False
+    )
+    dane[pole] = wartosc
+
+    with pytest.raises(ValueError, match=komunikat):
+        uslugi_kartoteka.dodaj_pozycje(
+            conn, kontekst=kontekst_testowy("dodaj"), **dane
+        )
+    assert uslugi_kartoteka.lista_pozycji(conn) == ()
+
+
+def test_cena_i_stan_pozycji_z_dziennikiem_i_odmowy(conn):
+    pozycja_id = uslugi_kartoteka.dodaj_pozycje(
+        conn, nazwa="Hosting", jm="mies", cena_netto="50.00", stawka_vat="23",
+        zalacznik_15=False, kontekst=kontekst_testowy("dodaj"),
+    )
+    kontekst = kontekst_testowy("cena")
+
+    nowa = uslugi_kartoteka.ustaw_cene(conn, pozycja_id, "65,50", kontekst=kontekst)
+    assert nowa.cena_netto == Decimal("65.50")
+    wpis = conn.execute(
+        "SELECT dane_przed, dane_po FROM dziennik_zdarzen "
+        "WHERE operacja = 'pozycja_kartoteki_cena'"
+    ).fetchone()
+    assert json.loads(wpis[0]) == {"cena_netto": "50.00"}
+    assert json.loads(wpis[1]) == {"cena_netto": "65.50"}
+
+    with pytest.raises(FakturyError, match="Nie ma pozycji nr 999"):
+        uslugi_kartoteka.ustaw_cene(conn, 999, "70.00", kontekst=kontekst)
+
+    wycofana = uslugi_kartoteka.zmien_stan_pozycji(
+        conn, pozycja_id, aktywna=False, kontekst=kontekst
+    )
+    assert wycofana.aktywna is False
+    with pytest.raises(FakturyError, match="już nieaktywna"):
+        uslugi_kartoteka.zmien_stan_pozycji(conn, pozycja_id, aktywna=False, kontekst=kontekst)
+    przywrocona = uslugi_kartoteka.zmien_stan_pozycji(
+        conn, pozycja_id, aktywna=True, kontekst=kontekst
+    )
+    assert przywrocona.aktywna is True
+
+
+def test_uzywcie_pozycji_z_kartoteki_to_migawka_ceny(conn):
+    pozycja_id = uslugi_kartoteka.dodaj_pozycje(
+        conn, nazwa="Hosting", jm="mies", cena_netto="50.00", stawka_vat="23",
+        zalacznik_15=False, kontekst=kontekst_testowy("dodaj"),
+    )
+
+    wiersz = fak_kartoteka.wiersz_pozycji_z_kartoteki(conn, pozycja_id, "3")
+
+    assert wiersz == {
+        "nazwa": "Hosting", "ilosc": "3", "jm": "mies",
+        "cena_netto": "50.00", "stawka_vat": "23", "zalacznik_15": False,
+    }
+    # M1: zmiana ceny PO migawce nie zmienia wiersza faktury.
+    uslugi_kartoteka.ustaw_cene(conn, pozycja_id, "99.00", kontekst=kontekst_testowy("cena"))
+    assert fak_kartoteka.wiersz_pozycji_z_kartoteki(conn, pozycja_id, "3")["cena_netto"] == "99.00"
+
+    uslugi_kartoteka.zmien_stan_pozycji(
+        conn, pozycja_id, aktywna=False, kontekst=kontekst_testowy("stan")
+    )
+    # M1: nieaktywna definicja to ODMOWA użycia, nie cisza.
+    with pytest.raises(ValueError, match="nieaktywna"):
+        fak_kartoteka.wiersz_pozycji_z_kartoteki(conn, pozycja_id, "3")
+    with pytest.raises(ValueError, match="Nie ma pozycji nr 77"):
+        fak_kartoteka.wiersz_pozycji_z_kartoteki(conn, 77, "3")
+    # Po przywróceniu do użycia kolejna odmowa to już ZŁA ILOŚĆ, nie stan.
+    uslugi_kartoteka.zmien_stan_pozycji(
+        conn, pozycja_id, aktywna=True, kontekst=kontekst_testowy("stan")
+    )
+    with pytest.raises(ValueError, match="nie jest poprawną kwotą"):
+        fak_kartoteka.wiersz_pozycji_z_kartoteki(conn, pozycja_id, "dużo")
+
+
+# ---------------------------------------------------------------------
+# Szablony cykliczne
+# ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("dzien", [29, 30, 31])
+def test_szablon_odmawia_dnia_29_31_i_rozjazdu_z_data_pierwszego_terminu(conn, dzien):
+    with pytest.raises(ValueError, match="1 do 28"):
+        _szablon(conn, dzien_wystawienia=dzien, od=date(2026, 1, 29))
+    with pytest.raises(ValueError, match="pierwszym terminem"):
+        _szablon(conn, dzien_wystawienia=5, od=date(2026, 1, 7))
+
+
+def test_szablon_odmawia_zlego_trybu_cyklu_terminu_i_gtu(conn):
+    with pytest.raises(ValueError, match="Tryb VAT"):
+        _szablon(conn, tryb_vat="22")
+    with pytest.raises(ValueError, match="liczbą miesięcy"):
+        _szablon(conn, co_ile_miesiecy=0)
+    with pytest.raises(ValueError, match="liczbą dni"):
+        _szablon(conn, termin_platnosci_dni=-3)
+    with pytest.raises(ValueError, match="GTU"):
+        _szablon(conn, gtu="01,99")
+
+
+def test_szablon_gtu_normalizuje_kody_a_tp_i_budowlana_ida_do_szablonu(conn):
+    sz_id = _szablon(conn, gtu="12,01", tp=True, usluga_budowlana=True)
+    szablon = fak_kartoteka.szablon_po_id(conn, sz_id)
+    assert szablon is not None
+    assert szablon.gtu == "01,12"
+    assert szablon.tp is True and szablon.usluga_budowlana is True
+
+
+def test_szablon_pozycje_wymagaja_ksztaltu_formularza(conn):
+    wiersz = _wiersz()
+    wiersz["kolor"] = "zielony"
+    with pytest.raises(ValueError, match="nieznane pola"):
+        _szablon(conn, pozycje=(wiersz,))
+    with pytest.raises(ValueError, match="nie jest szablonem"):
+        _szablon(conn, pozycje=())
+    with pytest.raises(ValueError, match="nie jest poprawną kwotą"):
+        _szablon(conn, pozycje=(_wiersz(cena="dużo"),))
+    sz_id = _szablon(conn, pozycje=(_wiersz(), _wiersz(nazwa="Media", cena="150,00")))
+    szablon = fak_kartoteka.szablon_po_id(conn, sz_id)
+    assert szablon is not None
+    assert [w["cena_netto"] for w in szablon.pozycje] == ["3000.00", "150,00"]
+
+
+def test_terminy_szablonu_krok_miesieczny_i_granica_do_dnia(conn):
+    sz_id = _szablon(conn, co_ile_miesiecy=3)
+    szablon = fak_kartoteka.szablon_po_id(conn, sz_id)
+    assert szablon is not None
+
+    assert fak_kartoteka.terminy_szablonu(szablon, date(2026, 6, 30)) == (
+        date(2026, 1, 5), date(2026, 4, 5),
+    )
+    # Granica do_dnia jest włączająca.
+    assert fak_kartoteka.terminy_szablonu(szablon, date(2026, 4, 5))[-1] == date(2026, 4, 5)
+
+
+# ---------------------------------------------------------------------
+# Plany cykliczne: przygotowanie i brzeg UNIQUE
+# ---------------------------------------------------------------------
+
+
+def test_przygotowanie_planow_wiersze_stan_i_powtorne_uruchomienie(conn):
+    sz_id = _szablon(conn, termin_platnosci_dni=7)
+
+    wyniki = uslugi_kartoteka.przygotuj_plany_cykliczne(
+        conn, do_dnia=date(2026, 3, 31), kontekst=kontekst_testowy("uruchom")
+    )
+
+    assert [(w.szablon_id, w.plany) for w in wyniki] == [
+        (
+            sz_id,
+            (
+                (date(2026, 1, 5), 1),
+                (date(2026, 2, 5), 2),
+                (date(2026, 3, 5), 3),
+            ),
+        )
+    ]
+    plan = fak_kartoteka.plan_po_id(conn, 1)
+    assert plan is not None
+    assert plan.zrodlo == "cykliczna" and plan.status == "czeka"
+    assert plan.numer is None and plan.faktura_id is None
+    assert plan.pola["data_wystawienia"] == "2026-01-05"
+    assert plan.pola["data_sprzedazy"] == "2026-01-05"
+    assert plan.pola["tryb_vat"] == "zwolniony_113"
+    assert plan.termin_platnosci_dni == 7
+    assert plan.pozycje == (_wiersz(),)
+    wpisy = conn.execute(
+        "SELECT operacja FROM dziennik_zdarzen WHERE operacja = 'plan_faktury_wstawiony'"
+    ).fetchall()
+    assert len(wpisy) == 3
+
+    # M2: powtórne uruchomienie NIE przygotowuje tych samych terminów
+    # drugi raz — brzegiem jest tabela planów (`UNIQUE szablon_id+termin`).
+    assert uslugi_kartoteka.przygotuj_plany_cykliczne(
+        conn, do_dnia=date(2026, 3, 31), kontekst=kontekst_testowy("uruchom")
+    ) == ()
+    nastepny = uslugi_kartoteka.przygotuj_plany_cykliczne(
+        conn, do_dnia=date(2026, 4, 5), kontekst=kontekst_testowy("uruchom")
+    )
+    assert [w.plany for w in nastepny] == [((date(2026, 4, 5), 4),)]
+
+    # Plan w stanie `porzucona` na dany termin JEST brzegiem: porzucenie
+    # nie przywraca terminu do przygotowania (właściciel odmówił).
+    uslugi_kartoteka.porzuc_plan(conn, 4, kontekst=kontekst_testowy("odrzuc"))
+    assert uslugi_kartoteka.przygotuj_plany_cykliczne(
+        conn, do_dnia=date(2026, 4, 5), kontekst=kontekst_testowy("uruchom")
+    ) == ()
+
+
+def test_zatrzymany_szablon_jest_pomijany_a_odmowy_stanu_sa_jawne(conn):
+    sz_id = _szablon(conn)
+    kontekst = kontekst_testowy("stan")
+
+    zatrzymany = uslugi_kartoteka.zatrzymaj_szablon(conn, sz_id, kontekst=kontekst)
+    assert zatrzymany.aktywny is False
+    with pytest.raises(FakturyError, match="już zatrzymany"):
+        uslugi_kartoteka.zatrzymaj_szablon(conn, sz_id, kontekst=kontekst)
+    with pytest.raises(FakturyError, match="Nie ma szablonu cyklicznego nr 9"):
+        uslugi_kartoteka.zatrzymaj_szablon(conn, 9, kontekst=kontekst)
+
+    assert uslugi_kartoteka.przygotuj_plany_cykliczne(
+        conn, do_dnia=date(2026, 3, 31), kontekst=kontekst_testowy("uruchom")
+    ) == ()
+
+    wznowiony = uslugi_kartoteka.wznow_szablon(conn, sz_id, kontekst=kontekst)
+    assert wznowiony.aktywny is True
+    with pytest.raises(FakturyError, match="już aktywny"):
+        uslugi_kartoteka.wznow_szablon(conn, sz_id, kontekst=kontekst)
+
+
+# ---------------------------------------------------------------------
+# Sumy planu i odmowy „podobnej”
+# ---------------------------------------------------------------------
+
+
+def test_suma_wierszy_liczy_jak_xml_a_zla_pozycja_ma_numer(conn):
+    wiersze = (
+        _wiersz(cena="1000.00", stawka="23"),
+        _wiersz(nazwa="Media", cena="364,80", stawka="8"),
+    )
+    netto, vat, brutto = uslugi_kartoteka.suma_planu(wiersze)
+    # 1000 netto + 230 VAT = 1230; 364,80 netto + 29,184 -> zaokrąglone
+    # 29,18 VAT = 393,98 brutto.
+    assert (netto, vat, brutto) == (
+        Decimal("1364.80"), Decimal("259.18"), Decimal("1623.98")
+    )
+
+    zle = _wiersz(nazwa="Zła stawka", cena="10.00", stawka="18")
+    with pytest.raises(ValueError, match="Pozycja 1"):
+        uslugi_kartoteka.suma_planu((zle, _wiersz(nazwa="Dobra", cena="10.00", stawka="23")))
+
+
+def test_plan_podobnej_odmawia_braku_faktury_i_korekty(conn):
+    kontekst = kontekst_testowy("podobna")
+
+    with pytest.raises(FakturyError, match="Nie ma faktury sprzedaży o numerze FV/2026/1"):
+        uslugi_kartoteka.plan_podobnej(
+            conn, numer_zrodlowy="FV/2026/1",
+            data_wystawienia=date(2026, 8, 1), data_sprzedazy=date(2026, 8, 1),
+            kontekst=kontekst,
+        )
+    conn.execute(
+        "INSERT INTO faktura_sprzedazy (numer, rok, nr_w_roku, seria, status) "
+        "VALUES ('FV/2026/9', 2026, 9, 'FV', 'przyjeta')"
+    )
+    conn.execute(
+        "INSERT INTO faktura_sprzedazy (numer, rok, nr_w_roku, seria, status, "
+        "koryguje_fakture_id, typ_korekty) "
+        "VALUES ('FK/2026/1', 2026, 1, 'FK', 'przyjeta', 1, 1)"
+    )
+    with pytest.raises(FakturyError, match="faktura korygująca"):
+        uslugi_kartoteka.plan_podobnej(
+            conn, numer_zrodlowy="FK/2026/1",
+            data_wystawienia=date(2026, 8, 1), data_sprzedazy=date(2026, 8, 1),
+            kontekst=kontekst,
+        )
+
+def test_podobna_gtu_tp_przy_zapisie_planu(repo, capsys):
+    """M8: GTU i TP to decyzje księgowe podane przy zapisie planu
+    „podobnej” (nie przechodzą ze źródła), a zła lista GTU to ODMOWA
+    zapisu — bez wiersza w `plan_faktury`. Przy zapisie przechodzi
+    normalizacja kodów: `--gtu 12,01` zapisuje plan jako `01,12`."""
+    _baza_do_wystawienia(repo, capsys)
+
+    assert _uruchom(
+        repo, "faktury", "podobna", "--faktura", "FV/2026/1",
+        "--data", "2026-07-01", "--gtu", "12,zle",
+    ) == 1
+    wydruk = capsys.readouterr().out
+    assert "ODMOWA" in wydruk and "Kody GTU" in wydruk
+    assert _zapytaj(repo, "SELECT id FROM plan_faktury") == []
+
+    assert _uruchom(
+        repo, "faktury", "podobna", "--faktura", "FV/2026/1",
+        "--data", "2026-07-01", "--gtu", "12,01", "--tp",
+    ) == 0
+    capsys.readouterr()
+    plan = _zapytaj(repo, "SELECT gtu, tp, usluga_budowlana FROM plan_faktury")[0]
+    assert plan["gtu"] == "01,12" and plan["tp"] == 1
+    # usluga_budowlana to cecha usługi ze źródła, nie decyzja księgowa.
+    assert plan["usluga_budowlana"] == 0
+
+# ---------------------------------------------------------------------
+# Kontrahent zapisany ręcznie
+# ---------------------------------------------------------------------
+
+
+def test_zapis_kontrahenta_reczny_zachowuje_status_vat_i_dziennik(conn):
+    from eliczydlo.kontrahenci import cache as kontrahenci_cache
+    from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
+
+    # Wpis pochodzący ze sprawdzenia białej listy: ma status VAT.
+    kontrahenci_cache.zapisz(
+        conn, nip=NIP_NABYWCY, nazwa="Stara Nazwa", adres="Stary adres",
+        na_dzien=date(2026, 5, 1), status_vat="Czynny",
+    )
+
+    nowy = uslugi_kontrahenci.zapisz_kontrahenta(
+        conn, nip=NIP_NABYWCY, nazwa="Najemca Sp. z o.o.", adres="ul. Najemcy 2",
+        kontekst=kontekst_testowy("dodaj"), dzisiaj=date(2026, 6, 1),
+    )
+    # M6: poprawienie nazwy i adresu NIE kasuje ostatnio znanego statusu VAT.
+    assert nowy.status_vat == "Czynny"
+    assert nowy.nazwa == "Najemca Sp. z o.o."
+    assert nowy.data_zapisu == "2026-06-01"
+    wpis = conn.execute(
+        "SELECT dane_przed, dane_po FROM dziennik_zdarzen "
+        "WHERE operacja = 'kontrahent_zapisany_recznie'"
+    ).fetchone()
+    assert json.loads(wpis[0])["nazwa"] == "Stara Nazwa"
+    assert json.loads(wpis[1]) == {"nazwa": "Najemca Sp. z o.o.", "adres": "ul. Najemcy 2"}
+
+    with pytest.raises(ValueError, match="Nazwa kontrahenta"):
+        uslugi_kontrahenci.zapisz_kontrahenta(
+            conn, nip="1111111111", nazwa="  ", adres="adres",
+            kontekst=kontekst_testowy("dodaj"),
+        )
+    with pytest.raises(ValueError, match="NIP kontrahenta"):
+        uslugi_kontrahenci.zapisz_kontrahenta(
+            conn, nip="", nazwa="X", adres="adres", kontekst=kontekst_testowy("dodaj")
+        )
+
+
+# ---------------------------------------------------------------------
+# CLI: main(argv) — ta sama droga co właściciel
+# ---------------------------------------------------------------------
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    (tmp_path / "dane").mkdir()
+    (tmp_path / "config.toml").write_text(
+        f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\nforma_prawna = "jdg"\n'
+        "[podatnik]\n"
+        'imie = "Jan"\nnazwisko = "Kowalski"\n'
+        'data_urodzenia = "1990-01-01"\nemail = "test@example.com"\n'
+        "[dzialalnosc]\ndata_rozpoczecia = 2026-07-14\n"
+        '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
+        'biezace = "biezace"\n'
+        '[ksef]\nsrodowisko_domyslne = "test"\n'
+        '[jpk]\nkod_urzedu_skarbowego = "0202"\n',
+        encoding="utf-8",
+    )
+    return tmp_path
+
+
+def _uruchom(repo: Path, *argv: str) -> int:
+    return main(["--config", str(repo / "config.toml"), *argv])
+
+
+def _zapytaj(repo: Path, sql: str, *parametry: object) -> list[sqlite3.Row]:
+    polaczenie = sqlite3.connect(repo / "dane" / "k.db")
+    polaczenie.row_factory = sqlite3.Row
+    try:
+        return polaczenie.execute(sql, parametry).fetchall()
+    finally:
+        polaczenie.close()
+
+
+def test_pozycje_przez_cli_z_dziennikiem(repo, capsys):
+    assert _uruchom(
+        repo, "pozycje", "dodaj", "--nazwa", "Hosting", "--jm", "mies",
+        "--cena", "50.00", "--stawka", "23",
+    ) == 0
+    assert _uruchom(
+        repo, "pozycje", "cena", "--id", "1", "--cena", "65,50",
+    ) == 0
+    assert "65.50" in capsys.readouterr().out
+    assert _uruchom(repo, "pozycje", "lista") == 0
+    wydruk = capsys.readouterr().out
+    assert "Hosting" in wydruk and "65.50" in wydruk
+    assert len(_zapytaj(repo, "SELECT id FROM pozycja_kartoteki")) == 1
+    assert len(
+        _zapytaj(repo, "SELECT id FROM dziennik_zdarzen WHERE operacja = 'pozycja_kartoteki_cena'")
+    ) == 1
+
+    assert _uruchom(repo, "pozycje", "dezaktywuj", "--id", "1") == 0
+    capsys.readouterr()
+    assert _uruchom(repo, "pozycje", "lista", "--aktywne") == 0
+    assert "Hosting" not in capsys.readouterr().out
+    assert _uruchom(repo, "pozycje", "aktywuj", "--id", "1") == 0
+
+    # Odmowy idą na terminal i NIE zapisują.
+    assert _uruchom(
+        repo, "pozycje", "dodaj", "--nazwa", "Zła", "--jm", "szt",
+        "--cena", "abc", "--stawka", "23",
+    ) == 1
+    assert len(_zapytaj(repo, "SELECT id FROM pozycja_kartoteki")) == 1
+    assert _uruchom(repo, "pozycje", "cena", "--id", "999", "--cena", "1.00") == 1
+
+
+def test_kontrahenci_dodaj_i_lista_przez_cli(repo, capsys):
+    assert _uruchom(
+        repo, "kontrahenci", "dodaj", "--nip", NIP_NABYWCY,
+        "--nazwa", "Najemca Sp. z o.o.", "--adres", "ul. Najemcy 2",
+    ) == 0
+    assert _uruchom(repo, "kontrahenci", "lista") == 0
+    wydruk = capsys.readouterr().out
+    assert "Najemca Sp. z o.o." in wydruk
+    assert "status VAT nieznany" in wydruk
+
+    assert _uruchom(
+        repo, "kontrahenci", "dodaj", "--nip", NIP_NABYWCY,
+        "--nazwa", "  ", "--adres", "adres",
+    ) == 1
+    with pytest.raises(SystemExit):
+        _uruchom(repo, "kontrahenci", "dodaj", "--nip", NIP_NABYWCY)
+
+
+def _baza_do_wystawienia(repo: Path, capsys) -> None:
+    """Rachunek domyślny + pusty remanent + faktura źródłowa offline:
+    warunek wstępny księgowania przez CLI w świeżej bazie (wzorzec
+    `test_cli_faktury_wystaw_ostrzezenie_bialej_listy`)."""
+    assert _uruchom(
+        repo, "bank", "rachunek", "dodaj", "--nazwa", "Firma Testowa",
+        "--iban", IBAN_WLASNY, "--domyslny",
+    ) == 0
+    assert _uruchom(
+        repo, "kpir", "remanent", "--rok", "2026", "--data", "2026-01-01",
+        "--wartosc", "0", "--spis-pusty",
+    ) == 0
+    assert _uruchom(
+        repo, "faktury", "wystaw", "--rok", "2026", "--data", "2026-06-01",
+        "--miejsce", "Warszawa", "--sprzedawca-adres-l1", "ul. Własna 1",
+        "--sprzedawca-adres-l2", "00-001 Warszawa",
+        "--nip", NIP_NABYWCY, "--nazwa", "Najemca Sp. z o.o.",
+        "--adres-l1", "ul. Najemcy 2", "--adres-l2", "00-002 Warszawa",
+        "--pozycja", "Najem biura:2:mies:3000.00:23",
+        "--pozycja", "Media:1:mies:150.00:8",
+        "--tryb-vat", "vat", "--termin", "2026-06-15",
+        "--tryb", "offline",
+    ) == 0
+    capsys.readouterr()
+
+
+def test_podobna_przygotowuje_plan_a_wystaw_z_planu_wystawia_i_ksieguje(repo, capsys):
+    """M4: podobna zapisuje termin źródła jako LICZBĘ DNI (faktura
+    1.06 -> termin 15.06 = 14 dni), a przy zatwierdzeniu liczony jest od
+    daty, która faktycznie idzie na fakturę. Plan NIE tworzy wiersza
+    `faktura_sprzedazy`; wystaw-z-planu biegnie tą samą ścieżką księgową
+    co `faktury wystaw` i plan kończy jako `wystawiona` z numerem."""
+    _baza_do_wystawienia(repo, capsys)
+
+    assert _uruchom(
+        repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", "2026-07-01",
+    ) == 0
+    wydruk = capsys.readouterr().out
+    assert "Plan nr 1 zapisany" in wydruk
+    assert "Nic nie wysłano" in wydruk
+    plany = _zapytaj(repo, "SELECT * FROM plan_faktury")
+    assert len(plany) == 1
+    assert plany[0]["status"] == "czeka" and plany[0]["numer"] is None
+    assert plany[0]["zrodlo"] == "podobna"
+    assert plany[0]["numer_zrodlowy"] == "FV/2026/1"
+    # M4: 14 dni, NIE bezwzględna data 2026-06-15 ze źródła.
+    assert plany[0]["termin_platnosci_dni"] == 14
+    pola = json.loads(plany[0]["pola"])
+    assert pola["data_wystawienia"] == "2026-07-01"
+    assert pola["sprzedawca_adres_l1"] == "ul. Własna 1"
+    assert json.loads(plany[0]["pozycje"]) == [
+        {"nazwa": "Najem biura", "ilosc": "2", "jm": "mies",
+         "cena_netto": "3000.00", "stawka_vat": "23", "zalacznik_15": False},
+        {"nazwa": "Media", "ilosc": "1", "jm": "mies",
+         "cena_netto": "150.00", "stawka_vat": "8", "zalacznik_15": False},
+    ]
+    assert len(_zapytaj(repo, "SELECT id FROM faktura_sprzedazy")) == 1
+
+    # M5: plan z datą inną niż dziś jest ODMAWIANY bez jawnego
+    # --data-wystawienia — i nie rezerwuje numeru.
+    assert _uruchom(repo, "faktury", "wystaw-z-planu", "--plan", "1", "--tryb", "offline") == 1
+    assert "datę wystawienia 2026-07-01" in capsys.readouterr().out
+    assert len(_zapytaj(repo, "SELECT id FROM faktura_sprzedazy")) == 1
+    assert _zapytaj(repo, "SELECT status FROM plan_faktury")[0]["status"] == "czeka"
+
+    # Zatwierdzenie z jawną datą: 1.07 + 14 dni = 15.07.
+    assert _uruchom(
+        repo, "faktury", "wystaw-z-planu", "--plan", "1",
+        "--data-wystawienia", "2026-07-01", "--tryb", "offline",
+    ) == 0
+    wydruk = capsys.readouterr().out
+    assert "Wystawiono fakturę FV/2026/2" in wydruk
+    assert "plan nr 1 oznaczony" in wydruk
+    faktury = _zapytaj(
+        repo, "SELECT numer, data_wystawienia, data_sprzedazy, "
+        "tryb_wystawienia FROM faktura_sprzedazy ORDER BY id"
+    )
+    assert [(w["numer"], w["data_wystawienia"], w["tryb_wystawienia"]) for w in faktury] == [
+        ("FV/2026/1", "2026-06-01", "offline"),
+        ("FV/2026/2", "2026-07-01", "offline"),
+    ]
+    assert faktury[1]["data_sprzedazy"] == "2026-07-01"
+    # Termin liczony przy zatwierdzeniu od daty, która faktycznie idzie
+    # na fakturę: 1.07 + 14 dni = 15.07 (widoczny w XML faktury).
+    polaczenie = sqlite3.connect(repo / "dane" / "k.db")
+    oznacz_podmiot(polaczenie)
+    try:
+        from eliczydlo.faktury import odtworz as faktury_odtworz
+
+        dane = faktury_odtworz.odtworz_z_bazy(polaczenie, 2)
+    finally:
+        polaczenie.close()
+    assert dane.termin_platnosci == date(2026, 7, 15)
+    pozycje = _zapytaj(
+        repo, "SELECT f.numer, p.nazwa, p.ilosc, p.cena_netto FROM "
+        "pozycja_faktury_sprzedazy p JOIN faktura_sprzedazy f ON f.id = p.faktura_id "
+        "ORDER BY f.id, p.id"
+    )
+    assert [(w["nazwa"], w["ilosc"], w["cena_netto"]) for w in pozycje if w["numer"] == "FV/2026/2"] == [
+        ("Najem biura", "2", "3000.00"), ("Media", "1", "150.00"),
+    ]
+    # Ta sama ścieżka księgowa co `faktury wystaw`.
+    assert len(
+        _zapytaj(repo, "SELECT id FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'")
+    ) == 2
+    assert len(_zapytaj(repo, "SELECT id FROM rejestr_vat_sprzedaz")) == 2
+    plan = _zapytaj(repo, "SELECT status, numer, faktura_id FROM plan_faktury")[0]
+    assert plan["status"] == "wystawiona" and plan["numer"] == "FV/2026/2"
+    assert plan["faktura_id"] == 2
+
+    # M9: powtórne zatwierdzenie wystawionego planu to ODMOWA — nigdy
+    # druga taka sama faktura.
+    assert _uruchom(
+        repo, "faktury", "wystaw-z-planu", "--plan", "1",
+        "--data-wystawienia", "2026-07-01", "--tryb", "offline",
+    ) == 1
+    assert "już wystawiony jako FV/2026/2" in capsys.readouterr().out
+    assert len(_zapytaj(repo, "SELECT id FROM faktura_sprzedazy")) == 2
+
+
+def test_wystaw_z_planu_odmawia_zamknietego_miesiaca_przed_numerem(repo, capsys):
+    """M10: miesiąc przychodu planu zamknięty -> odmowa PRZED rezerwacją
+    numeru (na zwykłej drodze ta odmowa przychodzi dopiero po KSeF)."""
+    from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
+
+    _baza_do_wystawienia(repo, capsys)
+    assert _uruchom(
+        repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", "2026-07-01",
+    ) == 0
+    capsys.readouterr()
+    polaczenie = sqlite3.connect(repo / "dane" / "k.db")
+    oznacz_podmiot(polaczenie)
+    try:
+        kpir_zamkniecie.zamknij_miesiac(polaczenie, "2026-07")
+    finally:
+        polaczenie.close()
+
+    assert _uruchom(
+        repo, "faktury", "wystaw-z-planu", "--plan", "1",
+        "--data-wystawienia", "2026-07-01", "--tryb", "offline",
+    ) == 1
+    wydruk = capsys.readouterr().out
+    assert "zamknięty" in wydruk
+    assert len(_zapytaj(repo, "SELECT id FROM faktura_sprzedazy")) == 1
+    assert _zapytaj(repo, "SELECT status FROM plan_faktury")[0]["status"] == "czeka"
+
+
+def test_plan_w_trakcie_blokuje_a_odrzuc_rozstrzyga(repo, capsys):
+    _baza_do_wystawienia(repo, capsys)
+    assert _uruchom(
+        repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", "2026-07-01",
+    ) == 0
+    capsys.readouterr()
+
+    # `wystawiana` bez wyniku blokuje ponowne zatwierdzenie...
+    polaczenie = sqlite3.connect(repo / "dane" / "k.db")
+    oznacz_podmiot(polaczenie)
+    from eliczydlo.core.kontekst import Kontekst
+
+    try:
+        uslugi_kartoteka.oznacz_wystawiana(
+            polaczenie, 1,
+            kontekst=Kontekst.nowy(entity_id=NIP_TESTOWY, source="test", reason="test"),
+        )
+    finally:
+        polaczenie.close()
+    assert _uruchom(
+        repo, "faktury", "wystaw-z-planu", "--plan", "1",
+        "--data-wystawienia", "2026-07-01", "--tryb", "offline",
+    ) == 1
+    assert "wystawianie w toku" in capsys.readouterr().out
+
+    # ...a jawne odrzucenie rozstrzyga i blokuje plan na zawsze.
+    assert _uruchom(repo, "faktury", "plan", "odrzuc", "--id", "1") == 0
+    assert _uruchom(
+        repo, "faktury", "wystaw-z-planu", "--plan", "1",
+        "--data-wystawienia", "2026-07-01", "--tryb", "offline",
+    ) == 1
+    assert "w stanie 'porzucona'" in capsys.readouterr().out
+    assert len(_zapytaj(repo, "SELECT id FROM faktura_sprzedazy")) == 1
+
+
+def test_plan_lista_podglad_odrzuc_przez_cli(repo, capsys):
+    _baza_do_wystawienia(repo, capsys)
+    assert _uruchom(
+        repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", "2026-07-01",
+    ) == 0
+    capsys.readouterr()
+
+    assert _uruchom(repo, "faktury", "plan", "lista") == 0
+    wydruk = capsys.readouterr().out
+    assert "[czeka]" in wydruk and "podobna z FV/2026/1" in wydruk
+
+    assert _uruchom(repo, "faktury", "plan", "podgląd", "--id", "1") == 0
+    wydruk = capsys.readouterr().out
+    assert "14 dni od daty wystawienia -> 2026-07-15" in wydruk
+    assert "Najem biura x 2 mies @ 3000.00 netto (VAT 23)" in wydruk
+    assert "wystawienie: faktury wystaw-z-planu --plan 1" in wydruk
+
+    assert _uruchom(repo, "faktury", "plan", "odrzuc", "--id", "1") == 0
+    assert _uruchom(repo, "faktury", "plan", "lista") == 0
+    assert "[czeka]" not in capsys.readouterr().out
+    assert _uruchom(repo, "faktury", "plan", "lista", "--wszystkie") == 0
+    assert "[porzucona]" in capsys.readouterr().out
+    # Porzucony drugi raz to odmowa.
+    assert _uruchom(repo, "faktury", "plan", "odrzuc", "--id", "1") == 1
+
+
+def test_cykliczne_dodaj_uruchom_wysyla_tylko_przez_plan(repo, capsys):
+    assert _uruchom(
+        repo, "bank", "rachunek", "dodaj", "--nazwa", "Firma Testowa",
+        "--iban", IBAN_WLASNY, "--domyslny",
+    ) == 0
+    assert _uruchom(
+        repo, "kpir", "remanent", "--rok", "2026", "--data", "2026-01-01",
+        "--wartosc", "0", "--spis-pusty",
+    ) == 0
+    assert _uruchom(
+        repo, "pozycje", "dodaj", "--nazwa", "Media wspólne", "--jm", "mies",
+        "--cena", "120.00", "--stawka", "23",
+    ) == 0
+
+    assert _uruchom(
+        repo, "faktury", "cykliczne", "dodaj", "--nazwa", "Najem biura",
+        "--nip", NIP_NABYWCY, "--nazwa-nabywcy", "Najemca Sp. z o.o.",
+        "--adres-l1", "ul. Najemcy 2", "--adres-l2", "00-002 Warszawa",
+        "--tryb-vat", "vat", "--miejsce", "Warszawa",
+        "--sprzedawca-adres-l1", "ul. Własna 1", "--sprzedawca-adres-l2", "00-001 Warszawa",
+        "--termin-dni", "7", "--gtu", "12,01", "--tp",
+        "--z-kartoteki", "1:1",
+        "--pozycja", "Najem biura:1:mies:3000.00:23",
+        "--co-ile-miesiecy", "1", "--dzien", "5", "--od", "2026-02-05",
+    ) == 0
+    # M7: dzień poza 1-28 jest odmawiany.
+    assert _uruchom(
+        repo, "faktury", "cykliczne", "dodaj", "--nazwa", "Zły dzień",
+        "--nip", NIP_NABYWCY, "--nazwa-nabywcy", "N",
+        "--adres-l1", "a", "--adres-l2", "b",
+        "--tryb-vat", "vat", "--miejsce", "Warszawa",
+        "--sprzedawca-adres-l1", "c", "--sprzedawca-adres-l2", "d",
+        "--pozycja", "Najem:1:mies:3000.00:23",
+        "--co-ile-miesiecy", "1", "--dzien", "31", "--od", "2026-01-31",
+    ) == 1
+    capsys.readouterr()
+
+    assert _uruchom(repo, "faktury", "cykliczne", "uruchom", "--do", "2026-03-31") == 0
+    wydruk = capsys.readouterr().out
+    assert "plan nr 1" in wydruk and "plan nr 2" in wydruk
+    assert "Nic nie wysłano" in wydruk
+    plany = _zapytaj(repo, "SELECT * FROM plan_faktury ORDER BY id")
+    assert [w["termin"] for w in plany] == ["2026-02-05", "2026-03-05"]
+    # Pozycja podana wprost, potem migawka z kartoteki z chwili zapisu
+    # szablonu; GTU z szablonu przechodzi do planu.
+    assert json.loads(plany[0]["pozycje"]) == [
+        {"nazwa": "Najem biura", "ilosc": "1", "jm": "mies",
+         "cena_netto": "3000.00", "stawka_vat": "23", "zalacznik_15": False},
+        {"nazwa": "Media wspólne", "ilosc": "1", "jm": "mies",
+         "cena_netto": "120.00", "stawka_vat": "23", "zalacznik_15": False},
+    ]
+    assert plany[0]["gtu"] == "01,12" and plany[0]["tp"] == 1
+
+    # Zatwierdzenie planu cyklicznego: 5.02 + 7 dni = 12.02; GTU 01 idzie
+    # do rejestru VAT (kolumna gtu_01), TP ustawione.
+    assert _uruchom(
+        repo, "faktury", "wystaw-z-planu", "--plan", "1",
+        "--data-wystawienia", "2026-02-05", "--tryb", "offline",
+    ) == 0
+    assert "Wystawiono fakturę FV/2026/1" in capsys.readouterr().out
+    polaczenie = sqlite3.connect(repo / "dane" / "k.db")
+    oznacz_podmiot(polaczenie)
+    try:
+        from eliczydlo.faktury import odtworz as faktury_odtworz
+
+        dane = faktury_odtworz.odtworz_z_bazy(polaczenie, 1)
+    finally:
+        polaczenie.close()
+    # 5.02 + 7 dni = 12.02 — liczba dni planu od daty wystawienia.
+    assert dane.termin_platnosci == date(2026, 2, 12)
+    rejestr = _zapytaj(repo, "SELECT gtu_01, gtu_12, tp FROM rejestr_vat_sprzedaz")[0]
+    assert rejestr["gtu_01"] == 1 and rejestr["gtu_12"] == 1 and rejestr["tp"] == 1
+
+    # M2 od strony CLI: drugie uruchomienie NIE duplikuje planów.
+    assert _uruchom(repo, "faktury", "cykliczne", "uruchom", "--do", "2026-03-31") == 0
+    assert "Brak terminów" in capsys.readouterr().out
+    assert len(_zapytaj(repo, "SELECT id FROM plan_faktury")) == 2
+
+    assert _uruchom(repo, "faktury", "cykliczne", "zatrzymaj", "--id", "1") == 0
+    assert _uruchom(repo, "faktury", "cykliczne", "zatrzymaj", "--id", "1") == 1
+    capsys.readouterr()
+    assert _uruchom(repo, "faktury", "cykliczne", "lista", "--aktywne") == 0
+    assert "Najem biura" not in capsys.readouterr().out
+    assert _uruchom(repo, "faktury", "cykliczne", "wznow", "--id", "1") == 0

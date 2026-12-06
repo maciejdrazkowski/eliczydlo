@@ -109,6 +109,8 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pobierz_otwarte_proby_ksef",
         "pobierz_plan_kont",
         "pobierz_plan_odpisow",
+        "pobierz_plan_faktury",
+        "pobierz_plany_faktur",
         "pobierz_platnosci_miesiaca",
         "pobierz_podsumowanie",
         "pobierz_podsumowanie_zamkniecia",
@@ -194,6 +196,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "pomin_fakture_zakupu",
     "potwierdz_monitoring",
     "powiaz_dokument_z_encja",
+    "porzuc_plan",
     "przyjmij_srodek_trwaly",
     "rozstrzygnij_probe_ksef_recznie",
     "rozstrzygnij_rozjazd_salda_bankowy",
@@ -267,6 +270,11 @@ _ZAPISY_Z_OPISEM: dict[str, OpisZapisu] = {
     # SMTP podsumowania miesiąca: ten sam kształt co `wyslij_fakture_email`
     # — transportu okno nie przesyła, list wychodzi z serwera.
     "wyslij_podsumowanie_email": OpisZapisu(dokladane_na_serwerze=("klient",)),
+
+    # Zatwierdzenie planu (`plan_faktury`) — ta sama droga wystawienia
+    # co `wystaw_fakture_z_formularza` i rodzaj kolejki
+    # `faktura_wystaw_z_planu`; klienta KSeF dokłada serwer.
+    "wystaw_fakture_z_planu": OpisZapisu(dokladane_na_serwerze=("http",)),
     # E-Deklaracje: plik XML leży na laptopie, na serwer idą jego bajty.
     # `kwota_przychodu` to dane autoryzujące.
     "wyslij_zeznanie_testowo_edeklaracje": OpisZapisu(
@@ -307,6 +315,7 @@ ZAPISY: Mapping[str, OpisZapisu] = MappingProxyType(
 WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
     {
         "wystaw_fakture_z_formularza",
+        "wystaw_fakture_z_planu",
         "wyslij_jpk_v7m",
         "zamknij_miesiac",
         "zamknij_rok",

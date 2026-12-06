@@ -1,0 +1,162 @@
+"""Sekcja planów faktur na stronie (`/faktury-sprzedaz/plany`): podgląd
+treści, zatwierdzenie przez kolejkę workera (rodzaj
+`faktura_wystaw_z_planu`) z pisemnym potwierdzeniem środowiska i NIP-u
+oraz odrzucenie (`porzuc_plan`). Ta sama trójka akcji co w wierszu
+poleceń i w oknie (`gui.dialogi_plany_faktur`).
+
+Dowodem jest wiersz w `kolejka_zadan` (strona niczego nie wystawia:
+numer rezerwuje dopiero worker), stan planu w bazie po odrzuceniu oraz
+odmowy przed kolejką (zła fraza, data wsteczna bez jawnego nadpisania).
+
+MUTACJA-DOWOD: w `trasy/faktury_sprzedaz.py::wystaw_plan` usunięcie
+`sprawdz_potwierdzenie` → czerwony
+`test_zatwierdzenie_planu_wymaga_pisemnego_potwierdzenia`; usunięcie
+pre-checku daty wstecznej → czerwony
+`test_plan_z_data_wsteczna_odmawia_przed_kolejka_bez_jawnej_daty`; w
+`klienci/polecenia.py::porzuc_plan` zamiana na `pass` → czerwony
+`test_odrzucenie_planu_zapisuje_stan_i_dziennik`; po cofnięciu zielono.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from tests.web.dane_faktur import TOKEN, liczba, wiersze
+from tests.web.mapa_pokrycia import pokrywa_mutacje
+
+NIP_NABYWCY = "1111111111"
+FRAZA = f"WYSLIJ TEST {NIP_NABYWCY}"
+
+_POLA = {
+    "data_wystawienia": "2026-10-01",
+    "data_sprzedazy": "2026-10-01",
+    "miejsce_wystawienia": "Warszawa",
+    "sprzedawca_adres_l1": "ul. Testowa 1",
+    "sprzedawca_adres_l2": "00-001 Warszawa",
+    "nabywca_nazwa": "Najemca Sp. z o.o.",
+    "nabywca_adres_l1": "ul. Najemcy 2",
+    "nabywca_adres_l2": "00-002 Warszawa",
+    "tryb_vat": "vat",
+    "usluga_budowlana": False,
+}
+
+
+def _wstaw_plan(baza_ksiegowa: Any, **zmiany) -> int:
+    from eliczydlo.faktury import kartoteka as fak_kartoteka
+
+    pola = dict(_POLA)
+    pola.update(zmiany.pop("pola", {}))
+    return fak_kartoteka.wstaw_plan(
+        baza_ksiegowa,
+        zrodlo="podobna",
+        szablon_id=None,
+        numer_zrodlowy="FV/2026/1",
+        termin=None,
+        nabywca_nip=NIP_NABYWCY,
+        pola=pola,
+        pozycje=[
+            {
+                "nazwa": "Najem biura",
+                "ilosc": "2",
+                "jm": "mies",
+                "cena_netto": "3000.00",
+                "stawka_vat": "23",
+                "zalacznik_15": False,
+            }
+        ],
+        termin_platnosci_dni=14,
+        gtu="",
+        tp=False,
+        usluga_budowlana=False,
+    )
+
+
+def test_strona_planow_pokazuje_podglad_i_frazy(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    _wstaw_plan(baza_ksiegowa)
+    odp = klient.get("/faktury-sprzedaz/plany")
+    assert odp.status_code == 200, odp.text
+    html = odp.text
+    assert "Plan nr 1" in html and "podobna z FV/2026/1" in html
+    assert "Najemca Sp. z o.o." in html and FRAZA in html
+    assert "14 dni od daty wystawienia" in html and "3000.00" in html
+    # Wpis na liście faktur sprzedaży nadal pokazuje liczbę planów.
+    glowna = klient.get("/faktury-sprzedaz")
+    assert "Plany do zatwierdzenia (1)" in glowna.text
+
+
+@pokrywa_mutacje("wystaw_fakture_z_planu")
+def test_zatwierdzenie_planu_wymaga_pisemnego_potwierdzenia(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    _wstaw_plan(baza_ksiegowa)
+    for potwierdzenie in ("", "wyslij", "WYSLIJ PROD 1111111111", FRAZA + " 9"):
+        odp = klient.post(
+            "/faktury-sprzedaz/plany/1/wystaw",
+            data={"csrf": csrf_sesji, "token_operacji": TOKEN, "potwierdzenie": potwierdzenie},
+        )
+        assert odp.status_code == 400, (potwierdzenie, odp.text)
+
+    odp = klient.post(
+        "/faktury-sprzedaz/plany/1/wystaw",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "potwierdzenie": FRAZA},
+    )
+    assert odp.status_code == 200, odp.text
+    zadania = wiersze(ustawienia, "SELECT rodzaj, stan, parametry FROM kolejka_zadan")
+    assert [(r, s) for r, s, _ in zadania] == [("faktura_wystaw_z_planu", "oczekuje")]
+    parametry = json.loads(zadania[0][2])
+    assert parametry["plan_id"] == 1 and parametry["srodowisko"] == "test"
+    # Strona niczego nie wystawia: plan nadal czeka i wiersza faktury nie ma.
+    stan = wiersze(ustawienia, "SELECT status, numer FROM plan_faktury")
+    assert [(s, n) for s, n in stan] == [("czeka", None)]
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_sprzedazy") == 0
+
+
+@pokrywa_mutacje("wystaw_fakture_z_planu")
+def test_plan_z_data_wsteczna_odmawia_przed_kolejka_bez_jawnej_daty(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    _wstaw_plan(baza_ksiegowa, pola={"data_wystawienia": "2026-09-01"})
+    odp = klient.post(
+        "/faktury-sprzedaz/plany/1/wystaw",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "potwierdzenie": FRAZA},
+    )
+    assert odp.status_code == 400 and "2026-09-01" in odp.text, odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
+
+    odp = klient.post(
+        "/faktury-sprzedaz/plany/1/wystaw",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "potwierdzenie": FRAZA,
+            "data_wystawienia": "2026-09-01",
+        },
+    )
+    assert odp.status_code == 200, odp.text
+    (parametry,) = [json.loads(w[0]) for w in wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")]
+    assert parametry["data_wystawienia_nadpisana"] == "2026-09-01"
+
+
+@pokrywa_mutacje("porzuc_plan")
+def test_odrzucenie_planu_zapisuje_stan_i_dziennik(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    _wstaw_plan(baza_ksiegowa)
+    odp = klient.post(
+        "/faktury-sprzedaz/plany/1/odrzuc",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN},
+    )
+    assert odp.status_code == 200, odp.text
+    stan = wiersze(ustawienia, "SELECT status, numer, faktura_id FROM plan_faktury")
+    assert [(s, n, f) for s, n, f in stan] == [("porzucona", None, None)]
+    assert (
+        liczba(
+            ustawienia,
+            "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'plan_faktury_porzucony'",
+        )
+        == 1
+    )
+    # Plan porzucony znika z listy zatwierdzania, ale zostaje w historii.
+    strona = klient.get("/faktury-sprzedaz/plany").text
+    assert "Plan nr 1" not in strona

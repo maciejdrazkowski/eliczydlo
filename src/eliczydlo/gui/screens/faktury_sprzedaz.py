@@ -32,6 +32,7 @@ from eliczydlo.gui.dialogi_ksef import (
     TerminDokonczeniaDekretacjiDialog,
     ZadekretujFaktureSprzedazyDialog,
 )
+from eliczydlo.gui.dialogi_plany_faktur import PlanyFakturDialog
 from eliczydlo.gui.dialogi_proby_ksef import PrzerwaneWysylkiDialog
 from eliczydlo.gui.dialogi_wezwanie import WezwanieDoZaplatyDialog
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
@@ -154,6 +155,12 @@ class EkranFakturySprzedazy(QWidget):
             "swoją fakturę, dopóki program nie ustali, czy dokument doszedł. "
             "Otwiera listę takich prób i pozwala je rozstrzygnąć."
         )
+        self._przycisk_plany = QPushButton("Plany do zatwierdzenia")
+        self._przycisk_plany.setToolTip(
+            "Plany to przygotowane szkice faktur („wystaw podobną”, faktury "
+            "cykliczne): żadna z nich nie ma numeru i nic nie poszło do KSeF. "
+            "Otwiera listę z podglądem, wystawieniem i odrzuceniem."
+        )
         # Tor ksiąg handlowych: wystawienie
         # faktury spółki NIE księguje jej — to robi dopiero dekret,
         # osobnym krokiem właściciela. Dla JDG ten przycisk jest ukryty:
@@ -182,6 +189,7 @@ class EkranFakturySprzedazy(QWidget):
         pasek.addWidget(self._przycisk_dokoncz)
         pasek.addWidget(self._przycisk_zadekretuj)
         pasek.addWidget(self._przycisk_przerwane_wysylki)
+        pasek.addWidget(self._przycisk_plany)
         pasek.addStretch()
         pasek.addWidget(self._przycisk_odswiez)
 
@@ -230,6 +238,7 @@ class EkranFakturySprzedazy(QWidget):
         self._przycisk_zadekretuj.clicked.connect(self._zadekretuj)
         self._przycisk_odswiez.clicked.connect(self.odswiez)
         self._przycisk_przerwane_wysylki.clicked.connect(self._otworz_przerwane_wysylki)
+        self._przycisk_plany.clicked.connect(self._otworz_plany)
         self._tabela.selectionModel().selectionChanged.connect(self._selekcja_zmieniona)
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
@@ -614,6 +623,18 @@ class EkranFakturySprzedazy(QWidget):
             http_klient_testowy=self._http_klient_testowy,
         )
         dialog.rozstrzygnieto.connect(self.odswiez)
+        dialog.exec()
+        # Ten sam powód co przy `KreatorFakturyDialog` w `_otworz_kreator`:
+        # rozłącza sygnały wątku roboczego od tego (zamkniętego już)
+        # dialogu natychmiast, żeby kolejne otwarcie w tej samej sesji nie
+        # zostawiało żywych, niewidocznych dialogów nadal nasłuchujących
+        # `wynik_gotowy`/`blad`.
+        dialog.deleteLater()
+        self.odswiez()
+
+    def _otworz_plany(self) -> None:
+        dialog = PlanyFakturDialog(self._cfg, self._watek, self._stan, parent=self)
+        dialog.plan_rozstrzygniety.connect(self.odswiez)
         dialog.exec()
         # Ten sam powód co przy `KreatorFakturyDialog` w `_otworz_kreator`:
         # rozłącza sygnały wątku roboczego od tego (zamkniętego już)

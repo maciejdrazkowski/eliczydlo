@@ -1,0 +1,66 @@
+{% extends "baza.html" %}
+{% block tytul %}Plany faktur do zatwierdzenia{% endblock %}
+{% block akcje %}<a class="przycisk" href="/faktury-sprzedaz"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#w-lewo"/></svg>Faktury sprzedaży</a>{% endblock %}
+{% block tresc %}
+<section>
+  <p>Plan to przygotowany szkic faktury: numer nie jest zarezerwowany i nic
+  nie poszło do KSeF. Zatwierdzenie wystawia fakturę tą samą drogą co
+  kreator, odrzucenie zostawia treść w bazie.</p>
+  {% if plany %}
+  {% for p in plany %}
+  <section id="plan-{{ p.id }}">
+    <h3>Plan nr {{ p.id }} — {{ p.zrodlo }}</h3>
+    <p>{{ p.nabywca }}. Data wystawienia: {{ p.data_wystawienia }}, data
+    sprzedaży: {{ p.data_sprzedazy }}, termin płatności: {{ p.termin }}.
+    GTU: {{ p.gtu }}, TP: {{ p.tp }}, usługa budowlana: {{ p.budowlana }}.</p>
+    <div class="tabela-przewijana">
+      <table class="tabela" id="pozycje-plan-{{ p.id }}">
+        <thead><tr><th scope="col">Lp.</th><th scope="col">Nazwa</th><th scope="col">Ilość</th><th scope="col">J.m.</th><th scope="col">Cena netto</th><th scope="col">Stawka VAT</th><th scope="col">Załącznik 15</th></tr></thead>
+        <tbody>
+        {% for w in p.pozycje %}
+        <tr>
+          <td data-label="Lp.">{{ w.numer }}</td>
+          <td data-label="Nazwa">{{ w.nazwa }}</td>
+          <td data-label="Ilość">{{ w.ilosc }}</td>
+          <td data-label="J.m.">{{ w.jm }}</td>
+          <td data-label="Cena netto">{{ w.cena }}</td>
+          <td data-label="Stawka VAT">{{ w.stawka }}</td>
+          <td data-label="Załącznik 15">{{ w.zalacznik }}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p>{{ p.suma }}.</p>
+
+    <form method="post" action="/faktury-sprzedaz/plany/{{ p.id }}/wystaw" hx-post="/faktury-sprzedaz/plany/{{ p.id }}/wystaw" hx-target="#wystawienie-{{ p.id }}" class="nieodwracalne">
+      <h4>Wystaw i wyślij</h4>
+      <p>Wysyłka idzie do KSeF w środowisku <strong>{{ p.srodowisko }}</strong>
+      przez worker; numer rezerwuje dopiero worker.</p>
+      <label for="data-wystawienia-{{ p.id }}">Data wystawienia (RRRR-MM-DD; wymagana, gdy plan ma datę inną niż dziś)</label>
+      <input type="text" id="data-wystawienia-{{ p.id }}" name="data_wystawienia" autocomplete="off" placeholder="{{ p.data_wystawienia }}">
+      <label for="potwierdzenie-{{ p.id }}">Aby potwierdzić, wpisz: <code>{{ p.fraza }}</code></label>
+      <input type="text" id="potwierdzenie-{{ p.id }}" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ p.token_wystaw }}">
+      <button type="submit" class="nieodwracalny">Wystaw fakturę z planu</button>
+    </form>
+    <div id="wystawienie-{{ p.id }}" aria-live="polite"></div>
+
+    <form method="post" action="/faktury-sprzedaz/plany/{{ p.id }}/odrzuc">
+      <h4>Odrzuć plan</h4>
+      <p>Plan traci stan „czeka”; treść zostaje w bazie do wglądu.</p>
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ p.token_odrzuc }}">
+      <button type="submit">Odrzuć plan</button>
+    </form>
+    <div id="odrzucenie-{{ p.id }}" aria-live="polite"></div>
+  </section>
+  {% endfor %}
+  {% else %}
+  <p class="przytlumiony">Brak planów czekających na zatwierdzenie. Plany
+  przygotowuje „wystaw podobną” na fakturze sprzedaży oraz „faktury
+  cykliczne uruchom” w wierszu poleceń.</p>
+  {% endif %}
+</section>
+{% endblock %}

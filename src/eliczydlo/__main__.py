@@ -7688,6 +7688,563 @@ def _polecenie_import_historii_lista(args: argparse.Namespace) -> int:
     return 0
 
 
+# ---------------------------------------------------------------------
+# Kartoteka: pozycje faktur, kontrahent zapisany ręcznie, plan
+# „wystaw podobną” i szablony faktur cyklicznych
+# ---------------------------------------------------------------------
+
+
+def _polecenie_pozycje_dodaj(args: argparse.Namespace) -> int:
+    from eliczydlo.bledy import NieprawidloweDaneError
+    from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        pozycja_id = uslugi_kartoteka.dodaj_pozycje(
+            conn,
+            nazwa=args.nazwa,
+            jm=args.jm,
+            cena_netto=args.cena,
+            stawka_vat=args.stawka,
+            zalacznik_15=args.zalacznik_15,
+            kontekst=_kontekst(cfg, "pozycje dodaj"),
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Zapisano pozycję kartoteki nr {pozycja_id}: {args.nazwa.strip()}.")
+    return 0
+
+
+def _polecenie_pozycje_lista(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
+
+    _cfg, conn = _otworz_baze(args)
+    try:
+        pozycje = uslugi_kartoteka.lista_pozycji(conn, tylko_aktywne=args.aktywne)
+    finally:
+        conn.close()
+    if not pozycje:
+        print("Kartoteka pozycji jest pusta.")
+        return 0
+    for p in pozycje:
+        stan = "" if p.aktywna else "  [NIEAKTYWNA]"
+        zalacznik = ", załącznik 15" if p.zalacznik_15 else ""
+        print(
+            f"{p.id:>4}  {p.nazwa} — {p.jm}, {p.cena_netto} netto, "
+            f"VAT {p.stawka_vat}{zalacznik}{stan}"
+        )
+    return 0
+
+
+def _polecenie_pozycje_cena(args: argparse.Namespace) -> int:
+    from eliczydlo.bledy import FakturyError, NieprawidloweDaneError
+    from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        pozycja = uslugi_kartoteka.ustaw_cene(
+            conn, args.id, args.cena, kontekst=_kontekst(cfg, "pozycje cena")
+        )
+    except (FakturyError, NieprawidloweDaneError) as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Cena pozycji nr {pozycja.id} ({pozycja.nazwa}): {pozycja.cena_netto} netto.")
+    return 0
+
+
+def _polecenie_pozycje_stan(args: argparse.Namespace, *, aktywna: bool) -> int:
+    from eliczydlo.bledy import FakturyError
+    from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        pozycja = uslugi_kartoteka.zmien_stan_pozycji(
+            conn, args.id, aktywna=aktywna, kontekst=_kontekst(cfg, "pozycje stan")
+        )
+    except FakturyError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(
+        f"Pozycja nr {pozycja.id} ({pozycja.nazwa}) "
+        f"{'aktywna' if pozycja.aktywna else 'nieaktywna'}."
+    )
+    return 0
+
+
+def _polecenie_kontrahenci_dodaj(args: argparse.Namespace) -> int:
+    from eliczydlo.bledy import NieprawidloweDaneError
+    from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        kontrahent = uslugi_kontrahenci.zapisz_kontrahenta(
+            conn,
+            nip=args.nip,
+            nazwa=args.nazwa,
+            adres=args.adres,
+            kontekst=_kontekst(cfg, "kontrahenci dodaj"),
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Zapisano kontrahenta {kontrahent.nip}: {kontrahent.nazwa}.")
+    print(f"  adres: {kontrahent.adres}")
+    if kontrahent.status_vat:
+        print(f"  status VAT (z ostatniego sprawdzenia białej listy): {kontrahent.status_vat}")
+    else:
+        print("  status VAT: nieznany (sprawdź `kontrahenci sprawdz`).")
+    return 0
+
+
+def _polecenie_kontrahenci_lista(args: argparse.Namespace) -> int:
+    from eliczydlo.kontrahenci import cache as kontrahenci_cache
+
+    _cfg, conn = _otworz_baze(args)
+    try:
+        kontrahenci = kontrahenci_cache.wszyscy(conn)
+    finally:
+        conn.close()
+    if not kontrahenci:
+        print("Kartoteka kontrahentów jest pusta.")
+        return 0
+    for k in kontrahenci:
+        status = k.status_vat or "status VAT nieznany"
+        print(f"{k.nip}  {k.nazwa or '(bez nazwy)'} — {k.adres} [{status}, {k.data_zapisu}]")
+    return 0
+
+
+def _polecenie_faktury_podobna(args: argparse.Namespace) -> int:
+    from eliczydlo.bledy import FakturyError, NieprawidloweDaneError
+    from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
+
+    cfg, conn = _otworz_baze(args)
+    # Domyślne daty jak w `faktury wystaw` („dziś”, sprzedaż =
+    # wystawienie); reszta treści przechodzi ze źródła. Zatwierdzenie
+    # planu z datą inną niż dzisiejsza będzie i tak wymagać jawnego
+    # --data-wystawienia przy `wystaw-z-planu`.
+    data_wystawienia = date.fromisoformat(args.data) if args.data else date.today()
+    data_sprzedazy = (
+        date.fromisoformat(args.data_sprzedazy) if args.data_sprzedazy else data_wystawienia
+    )
+    try:
+        plan_id = uslugi_kartoteka.plan_podobnej(
+            conn,
+            numer_zrodlowy=args.faktura,
+            data_wystawienia=data_wystawienia,
+            data_sprzedazy=data_sprzedazy,
+            gtu=args.gtu or "",
+            tp=args.tp,
+            kontekst=_kontekst(cfg, f"faktury podobna z {args.faktura}"),
+        )
+        plan = uslugi_kartoteka.plan_po_id(conn, plan_id)
+        netto, vat, brutto = uslugi_kartoteka.suma_planu(plan.pozycje)
+    except (FakturyError, NieprawidloweDaneError) as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    except ValueError as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Plan nr {plan_id} zapisany (stan: czeka).")
+    print(
+        f"  nabywca: {plan.pola['nabywca_nazwa']} (NIP {plan.nabywca_nip}), "
+        f"data wystawienia: {plan.pola['data_wystawienia']}, pozycji: {len(plan.pozycje)}"
+    )
+    print(f"  netto: {netto}  VAT: {vat}  brutto: {brutto}")
+    print("  Nic nie wysłano i numer nie został zarezerwowany.")
+    print(f"  treść planu: faktury plan podgląd --id {plan_id}")
+    print(
+        f"  wysyłka po zatwierdzeniu: faktury wystaw-z-planu --plan {plan_id} "
+        "[--tryb offline]"
+    )
+    print("  GTU i TP podaj przy zapisie planu (--gtu, --tp) albo szablonu cyklicznego — nie przechodzą ze źródła.")
+    return 0
+
+
+def _polecenie_faktury_wystaw_z_planu(args: argparse.Namespace) -> int:
+    from eliczydlo.bledy import FakturyError
+    from eliczydlo.core import stop_9a
+    from eliczydlo.faktury import wystaw as faktury_wystaw
+    from eliczydlo.klienci import formularze_faktury
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+    from eliczydlo.uslugi import faktury as uslugi_faktury
+
+    cfg, conn = _otworz_baze(args)
+
+    # Ta sama brama środowiska co `faktury wystaw`: plan ma być
+    # zatwierdzony TREŚCIĄ, a skąd wyjechał, decyduje osobno właściciel.
+    kod_odmowy = _wymus_potwierdzenie_srodowiska(cfg, args)
+    if kod_odmowy is not None:
+        conn.close()
+        return kod_odmowy
+
+    data_nadpisana = (
+        date.fromisoformat(args.data_wystawienia) if args.data_wystawienia else None
+    )
+    try:
+        wynik = klienci_polecenia.wystaw_fakture_z_planu(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"faktury wystaw-z-planu {args.plan}"),
+            plan_id=args.plan,
+            srodowisko=args.srodowisko,
+            potwierdzono_9a=args.potwierdz_9a,
+            tryb=args.tryb,
+            data_wystawienia_nadpisana=data_nadpisana,
+        )
+    except stop_9a.RyzykoUtratyLiniowegoError as e:
+        print(f"ZABLOKOWANE (art. 9a ust. 3 ustawy o PIT): {e}")
+        print(
+            "Jeśli zakres usług NIE pokrywa się z obowiązkami pracowniczymi, "
+            "powtórz polecenie z --potwierdz-9a."
+        )
+        conn.close()
+        return 1
+    except faktury_wystaw.FakturaOdrzuconaError as e:
+        print(f"KSeF ODRZUCIŁ fakturę {e.numer}.")
+        print(f"  powód: {e.powod or 'nie podano'}")
+        print("  Faktura NIE istnieje w KSeF i NIE została zaksięgowana.")
+        print(
+            f"  Plan nr {args.plan} jest oznaczony `odrzucona`; treść zostaje "
+            "w bazie do poprawki — przygotuj nowy plan (`faktury podobna`, "
+            f"`faktury cykliczne uruchom`) albo użyj `faktury wystaw "
+            f"--zastepuje {e.numer}`. Numer {e.numer} jest zużyty i nie wraca "
+            "do puli."
+        )
+        conn.close()
+        return 1
+    except (
+        FakturyError,
+        formularze_faktury.BladFormularzaFakturyError,
+        faktury_wystaw.WystawFakturyError,
+    ) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    wystawienie = wynik.wystawienie
+    print(f"Wystawiono fakturę {wystawienie.numer} — status: {wystawienie.status}")
+    if wystawienie.nr_ksef:
+        print(f"  numer KSeF: {wystawienie.nr_ksef}")
+    if wystawienie.sciezka_upo:
+        print(f"  UPO: {wystawienie.sciezka_upo}")
+    for ostrzezenie in wystawienie.ostrzezenia_bialej_listy:
+        print(f"  OSTRZEŻENIE: {ostrzezenie}")
+    for ostrzezenie in wystawienie.ostrzezenia_bezpieczenstwa:
+        print(f"  OSTRZEŻENIE (sekrety): {ostrzezenie}")
+    print(f"  PDF: {wynik.sciezka_pdf}")
+    if isinstance(wynik, uslugi_faktury.WynikWystawieniaIZaksiegowania):
+        print(
+            f"  zaksięgowano w KPIR: kpir_wpis id={wynik.kpir_wpis_id} "
+            f"(kol. 3 = {wystawienie.nr_ksef or '(puste — uzupełni ksef dosylka)'})"
+        )
+        print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
+        _wypisz_eksport(wynik.eksport)
+    else:
+        print(f"  dekret ksiąg rachunkowych: id={wynik.dekret_id}")
+        print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
+        if wynik.rozrachunek_id is not None:
+            print(f"  rozrachunek: id={wynik.rozrachunek_id}")
+    print(f"  plan nr {args.plan} oznaczony `wystawiona`.")
+
+    _zapisz_slad_srodowiska_cli(
+        cfg, args, opis="faktury wystaw-z-planu — jednorazowe środowisko", conn=conn
+    )
+    conn.close()
+    return 0
+
+
+def _wiersze_pozycji_szablonu(conn: sqlite3.Connection, args: argparse.Namespace) -> list[dict]:
+    """`--pozycja` i `--z-kartoteki` polecenia `faktury cykliczne dodaj`
+    -> wiersze w kształcie formularza. Najpierw idą wszystkie pozycje
+    podane wprost, potem migawki z kartoteki (cena z chwili zapisu
+    szablonu); kolejność wewnątrz każdej grupy z wiersza poleceń."""
+    from eliczydlo.faktury import kartoteka as fak_kartoteka
+
+    wiersze: list[dict] = []
+    uzycia = [(None, wpis) for wpis in args.pozycja] + [
+        (wpis, None) for wpis in (args.z_kartoteki or [])
+    ]
+    if not uzycia:
+        raise ValueError(
+            "Podaj co najmniej jedną pozycję: --pozycja NAZWA:ILOSC:JM:CENA:STAWKA[:ZALACZNIK] "
+            "albo --z-kartoteki ID:ILOSC."
+        )
+    for wpis_kartoteki, wpis_pozycji in uzycia:
+        if wpis_pozycji is not None:
+            for pozycja in _parsuj_pozycje([wpis_pozycji]):
+                wiersze.append(
+                    {
+                        "nazwa": pozycja.nazwa,
+                        "ilosc": str(pozycja.ilosc),
+                        "jm": pozycja.jm,
+                        "cena_netto": str(pozycja.cena_netto),
+                        "stawka_vat": pozycja.stawka_vat,
+                        "zalacznik_15": pozycja.zalacznik_15,
+                    }
+                )
+            continue
+        czesci = wpis_kartoteki.split(":", 1)
+        if len(czesci) != 2:
+            raise ValueError(
+                f"--z-kartoteki {wpis_kartoteki!r}: oczekiwano ID:ILOSC, np. 3:1."
+            )
+        id_tekst, ilosc = czesci
+        try:
+            pozycja_id = int(id_tekst)
+        except ValueError:
+            raise ValueError(
+                f"--z-kartoteki {wpis_kartoteki!r}: ID ma być liczbą całkowitą."
+            ) from None
+        wiersze.append(fak_kartoteka.wiersz_pozycji_z_kartoteki(conn, pozycja_id, ilosc))
+    return wiersze
+
+
+def _polecenie_faktury_cykliczne_dodaj(args: argparse.Namespace) -> int:
+    from eliczydlo.bledy import FakturyError, NieprawidloweDaneError
+    from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
+
+    try:
+        od = date.fromisoformat(args.od)
+    except ValueError:
+        print(f"BŁĄD: --od {args.od!r} nie jest datą RRRR-MM-DD.")
+        return 1
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        try:
+            wiersze = _wiersze_pozycji_szablonu(conn, args)
+        except (ValueError, FakturyError, NieprawidloweDaneError) as e:
+            print(f"BŁĄD: {e}")
+            return 1
+        try:
+            szablon_id = uslugi_kartoteka.dodaj_szablon(
+                conn,
+                nazwa=args.nazwa,
+                nabywca_nip=args.nip,
+                nabywca_nazwa=args.nazwa_nabywcy,
+                nabywca_adres_l1=args.adres_l1,
+                nabywca_adres_l2=args.adres_l2,
+                tryb_vat=args.tryb_vat,
+                miejsce_wystawienia=args.miejsce,
+                sprzedawca_adres_l1=args.sprzedawca_adres_l1,
+                sprzedawca_adres_l2=args.sprzedawca_adres_l2,
+                termin_platnosci_dni=args.termin_dni,
+                pozycje=wiersze,
+                gtu=args.gtu or "",
+                tp=args.tp,
+                usluga_budowlana=args.usluga_budowlana,
+                co_ile_miesiecy=args.co_ile_miesiecy,
+                dzien_wystawienia=args.dzien,
+                od=od,
+                kontekst=_kontekst(cfg, "faktury cykliczne dodaj"),
+            )
+        except (FakturyError, NieprawidloweDaneError) as e:
+            print(f"ODMOWA: {e}")
+            return 1
+    finally:
+        conn.close()
+    print(f"Zapisano szablon cykliczny nr {szablon_id}: {args.nazwa.strip()}.")
+    print(
+        f"  terminy co {args.co_ile_miesiecy} mies., dzień {args.dzien}, "
+        f"od {od.isoformat()}."
+    )
+    print("  Faktury nie wystawiają się same: `faktury cykliczne uruchom` "
+          "przygotowuje plany w bazie, wysyłka biegnie przez "
+          "`faktury wystaw-z-planu --plan <nr>`.")
+    return 0
+
+
+def _polecenie_faktury_cykliczne_lista(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
+
+    _cfg, conn = _otworz_baze(args)
+    try:
+        szablony = uslugi_kartoteka.lista_szablonow(conn, tylko_aktywne=args.aktywne)
+    finally:
+        conn.close()
+    if not szablony:
+        print("Brak szablonów faktur cyklicznych.")
+        return 0
+    for s in szablony:
+        stan = "" if s.aktywny else "  [ZATRZYMANY]"
+        print(
+            f"{s.id:>4}  {s.nazwa} — {s.nabywca_nazwa} (NIP {s.nabywca_nip}), "
+            f"co {s.co_ile_miesiecy} mies., dzień {s.dzien_wystawienia}, "
+            f"od {s.od.isoformat()}, pozycji: {len(s.pozycje)}{stan}"
+        )
+    return 0
+
+
+def _polecenie_faktury_cykliczne_stan(args: argparse.Namespace, *, zatrzymaj: bool) -> int:
+    from eliczydlo.bledy import FakturyError
+    from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        if zatrzymaj:
+            szablon = uslugi_kartoteka.zatrzymaj_szablon(
+                conn, args.id, kontekst=_kontekst(cfg, "faktury cykliczne zatrzymaj")
+            )
+        else:
+            szablon = uslugi_kartoteka.wznow_szablon(
+                conn, args.id, kontekst=_kontekst(cfg, "faktury cykliczne wznow")
+            )
+    except FakturyError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(
+        f"Szablon nr {szablon.id} ({szablon.nazwa}) "
+        f"{'zatrzymany' if not szablon.aktywny else 'aktywny'}."
+    )
+    return 0
+
+
+def _polecenie_faktury_cykliczne_uruchom(args: argparse.Namespace) -> int:
+    from eliczydlo.bledy import FakturyError
+    from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
+
+    cfg, conn = _otworz_baze(args)
+    do_dnia = date.fromisoformat(args.do) if args.do else date.today()
+    try:
+        wyniki = uslugi_kartoteka.przygotuj_plany_cykliczne(
+            conn, do_dnia=do_dnia, kontekst=_kontekst(cfg, "faktury cykliczne uruchom")
+        )
+    except FakturyError as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    if not wyniki:
+        print(
+            f"Brak terminów do {do_dnia.isoformat()} — wszystkie terminy mają "
+            "już plany albo szablony są zatrzymane."
+        )
+        return 0
+    liczba_planow = 0
+    for wynik in wyniki:
+        print(f"Szablon nr {wynik.szablon_id} ({wynik.szablon_nazwa}):")
+        for termin, plan_id in wynik.plany:
+            print(f"  plan nr {plan_id} na {termin.isoformat()} (stan: czeka)")
+        liczba_planow += len(wynik.plany)
+    print(
+        f"Przygotowano {liczba_planow} planów. Nic nie wysłano i numery nie "
+        "zostały zarezerwowane — każdą fakturę wystawia i wysyła "
+        "`faktury wystaw-z-planu --plan <nr>` po zatwierdzeniu treści "
+        "(`faktury plan podgląd --id <nr>`)."
+    )
+    return 0
+
+
+# --- Plan faktur: lista, podgląd, odrzucenie ------------------------
+
+
+def _polecenie_faktury_plan_lista(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
+
+    _cfg, conn = _otworz_baze(args)
+    try:
+        plany = uslugi_kartoteka.lista_planow(
+            conn, tylko_czekajace=not args.wszystkie
+        )
+    finally:
+        conn.close()
+    if not plany:
+        print("Brak planów czekających na zatwierdzenie." if not args.wszystkie
+              else "Brak planów.")
+        return 0
+    for p in plany:
+        if p.zrodlo == "cykliczna":
+            skad = f"cykliczna (szablon {p.szablon_id}, termin {p.termin})"
+        else:
+            skad = f"podobna z {p.numer_zrodlowy}"
+        numer = f", faktura {p.numer}" if p.numer else ""
+        print(
+            f"{p.id:>4}  [{p.status}] {skad} — {p.pola['nabywca_nazwa']} "
+            f"(NIP {p.nabywca_nip}), data wystawienia {p.pola['data_wystawienia']}"
+            f"{numer}"
+        )
+    return 0
+
+
+def _polecenie_faktury_plan_podglad(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        plan = uslugi_kartoteka.plan_po_id(conn, args.id)
+        netto, vat, brutto = uslugi_kartoteka.suma_planu(plan.pozycje)
+        termin = uslugi_kartoteka.termin_z_planu(
+            plan, date.fromisoformat(str(plan.pola["data_wystawienia"]))
+        )
+    finally:
+        conn.close()
+    if plan.zrodlo == "cykliczna":
+        skad = f"cykliczna (szablon nr {plan.szablon_id}, termin {plan.termin})"
+    else:
+        skad = f"podobna z {plan.numer_zrodlowy}"
+    print(f"Plan nr {plan.id} — stan: {plan.status} ({skad})")
+    p = plan.pola
+    print(f"  nabywca: {p['nabywca_nazwa']} (NIP {plan.nabywca_nip})")
+    print(f"    adres: {p['nabywca_adres_l1']} / {p['nabywca_adres_l2']}")
+    print(f"  data wystawienia: {p['data_wystawienia']}, data sprzedaży: {p['data_sprzedazy']}")
+    if plan.termin_platnosci_dni is None:
+        print("  termin płatności: faktura bez terminu")
+    else:
+        opis_terminu = (
+            f"{plan.termin_platnosci_dni} dni od daty wystawienia -> "
+            f"{termin.isoformat() if termin else '?'}"
+        )
+        print(f"  termin płatności: {opis_terminu}")
+    print(
+        f"  miejsce: {p['miejsce_wystawienia']}; tryb VAT: {p['tryb_vat']}; "
+        f"GTU: {plan.gtu or 'brak'}; TP: {'tak' if plan.tp else 'nie'}; "
+        f"usługa budowlana: {'tak' if plan.usluga_budowlana else 'nie'}"
+    )
+    print("  pozycje:")
+    for numer, w in enumerate(plan.pozycje, start=1):
+        print(
+            f"   {numer}. {w['nazwa']} x {w['ilosc']} {w['jm']} @ "
+            f"{w['cena_netto']} netto (VAT {w['stawka_vat']})"
+            + (", załącznik 15" if w["zalacznik_15"] else "")
+        )
+    print(f"  netto: {netto}  VAT: {vat}  brutto: {brutto}")
+    if plan.status == "czeka":
+        print(f"  wystawienie: faktury wystaw-z-planu --plan {plan.id}")
+        print(f"  odrzucenie:  faktury plan odrzuc --id {plan.id}")
+    return 0
+
+
+def _polecenie_faktury_plan_odrzuc(args: argparse.Namespace) -> int:
+    from eliczydlo.bledy import FakturyError
+    from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        plan = uslugi_kartoteka.porzuc_plan(
+            conn, args.id, kontekst=_kontekst(cfg, "faktury plan odrzuc")
+        )
+    except FakturyError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Plan nr {plan.id} porzucony (stan: {plan.status}).")
+    return 0
+
+
 def _polecenie_umowy_dodaj(args: argparse.Namespace) -> int:
     """`umowy dodaj` — umowa albo polisa z datą wygaśnięcia (albo jawnie
     bezterminowa), opcjonalnie z plikiem: kopia idzie do `dane/zalaczniki/`
@@ -9620,6 +10177,203 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="nabywca jest podmiotem powiązanym (art. 32 ust. 2 pkt 1 ustawy o VAT) — oznaczenie TP w rejestrze VAT",
     )
 
+    podobna_parser = faktury_sub.add_parser(
+        "podobna",
+        help=(
+            "przygotuj plan faktury „podobnej” do istniejącej (nabywca, pozycje, "
+            "termin z XML źródła) — plan do zatwierdzenia, bez rezerwacji numeru "
+            "i bez wysyłki"
+        ),
+    )
+    podobna_parser.add_argument("--faktura", required=True, metavar="NUMER", help="numer faktury źródłowej, np. FV/2026/5")
+    podobna_parser.add_argument("--data", default=None, metavar="YYYY-MM-DD", help="data wystawienia planu, domyślnie dziś")
+    podobna_parser.add_argument(
+        "--data-sprzedazy", default=None, metavar="YYYY-MM-DD", help="domyślnie = data wystawienia"
+    )
+    podobna_parser.add_argument(
+        "--gtu",
+        default=None,
+        metavar="01,02,...",
+        help="kody GTU tej faktury, oddzielone przecinkami — decyzja księgowa, nie przechodzą ze źródła",
+    )
+    podobna_parser.add_argument(
+        "--tp",
+        action="store_true",
+        help="nabywca jest podmiotem powiązanym (art. 32 ust. 2 pkt 1 ustawy o VAT) — oznaczenie TP w rejestrze VAT",
+    )
+
+    wystaw_z_planu_parser = faktury_sub.add_parser(
+        "wystaw-z-planu",
+        help=(
+            "wystaw i wyślij fakturę z ZATWIERDZONEGO planu (wiersz `plan_faktury`) "
+            "(`faktury podobna` albo `faktury cykliczne uruchom`) — ta sama "
+            "ścieżka wystawienia co `faktury wystaw`"
+        ),
+    )
+    wystaw_z_planu_parser.add_argument(
+        "--plan", type=int, required=True, metavar="NR",
+        help="numer planu z `faktury plan lista` (wiersz `plan_faktury` w stanie czeka)"
+    )
+    wystaw_z_planu_parser.add_argument(
+        "--data-wystawienia",
+        dest="data_wystawienia",
+        default=None,
+        metavar="YYYY-MM-DD",
+        help=(
+            "zatwierdź plan z datą wystawienia inną niż dziś — bez tej flagi "
+            "plan z datą wsteczną jest ODMAWIANY przed numerem"
+        ),
+    )
+    wystaw_z_planu_parser.add_argument("--tryb", choices=["online", "offline"], default="online")
+    wystaw_z_planu_parser.add_argument("--srodowisko", choices=["test", "prod"], default=None)
+    wystaw_z_planu_parser.add_argument(
+        "--potwierdzam-srodowisko",
+        dest="potwierdzam_srodowisko",
+        action="store_true",
+        help=(
+            "wymagane, gdy jawny --srodowisko odbiega od config.toml "
+            "[ksef].srodowisko_domyslne — jawnie potwierdzasz, dokąd pójdzie faktura"
+        ),
+    )
+    wystaw_z_planu_parser.add_argument(
+        "--potwierdz-9a",
+        action="store_true",
+        help="potwierdź świadomie, że kontrahent-pracodawca NIE odpowiada zakresowi etatu (art. 9a ust. 3 ustawy o PIT)",
+    )
+
+    cykliczne_parser = faktury_sub.add_parser(
+        "cykliczne",
+        help="szablony faktur powtarzanych co stały rytm miesięczny; przygotowanie planów, nigdy samo wysyłanie",
+    )
+    cykliczne_sub = cykliczne_parser.add_subparsers(dest="cykliczne_polecenie")
+
+    cykliczne_dodaj_parser = cykliczne_sub.add_parser(
+        "dodaj",
+        help="zapisz szablon faktury cyklicznej (nabywca, pozycje, rytm miesięczny)",
+    )
+    cykliczne_dodaj_parser.add_argument("--nazwa", required=True, help="własna nazwa szablonu")
+    cykliczne_dodaj_parser.add_argument("--nip", required=True, help="NIP nabywcy")
+    cykliczne_dodaj_parser.add_argument("--nazwa-nabywcy", required=True, help="nazwa nabywcy")
+    cykliczne_dodaj_parser.add_argument("--adres-l1", required=True, help="adres nabywcy, linia 1")
+    cykliczne_dodaj_parser.add_argument("--adres-l2", required=True, help="adres nabywcy, linia 2")
+    cykliczne_dodaj_parser.add_argument(
+        "--tryb-vat", required=True, choices=["vat", "zwolniony_113"]
+    )
+    cykliczne_dodaj_parser.add_argument("--miejsce", required=True, help="miejsce wystawienia (P_1M)")
+    cykliczne_dodaj_parser.add_argument(
+        "--sprzedawca-adres-l1", required=True, help="adres sprzedawcy na fakturze, linia 1"
+    )
+    cykliczne_dodaj_parser.add_argument(
+        "--sprzedawca-adres-l2", required=True, help="adres sprzedawcy na fakturze, linia 2"
+    )
+    cykliczne_dodaj_parser.add_argument(
+        "--termin-dni",
+        type=int,
+        default=None,
+        metavar="DNI",
+        help="termin płatności w dniach od wystawienia; pomiń dla faktury bez terminu",
+    )
+    cykliczne_dodaj_parser.add_argument(
+        "--pozycja",
+        action="append",
+        default=[],
+        metavar="NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT[:ZALACZNIK_15]",
+        help="pozycja szablonu, ten sam format co `faktury wystaw --pozycja`; powtarzaj",
+    )
+    cykliczne_dodaj_parser.add_argument(
+        "--z-kartoteki",
+        action="append",
+        default=[],
+        metavar="ID:ILOSC",
+        help="pozycja szablonu z kartoteki pozycji (migawka ceny z chwili zapisu szablonu); powtarzaj",
+    )
+    cykliczne_dodaj_parser.add_argument(
+        "--gtu",
+        default=None,
+        metavar="01,02,...",
+        help="kody GTU tych pozycji (oddzielone przecinkami) — idą do planu i do rejestru VAT",
+    )
+    cykliczne_dodaj_parser.add_argument(
+        "--tp",
+        action="store_true",
+        help="nabywca jest podmiotem powiązanym (art. 32 ust. 2 pkt 1 ustawy o VAT) — oznaczenie TP",
+    )
+    cykliczne_dodaj_parser.add_argument(
+        "--usluga-budowlana",
+        dest="usluga_budowlana",
+        action="store_true",
+        help="pozycje są usługą budowlaną (podatnik podatku odrobionego, art. 28 ustawy o VAT)",
+    )
+    cykliczne_dodaj_parser.add_argument(
+        "--co-ile-miesiecy", type=int, required=True, metavar="N", help="cykl w miesiącach, co najmniej 1"
+    )
+    cykliczne_dodaj_parser.add_argument(
+        "--dzien",
+        type=int,
+        required=True,
+        metavar="DZIEN",
+        help="dzień miesiąca wystawienia, 1-28 (dzień 29-31 nie istnieje w każdym miesiącu, więc jest odmawiany)",
+    )
+    cykliczne_dodaj_parser.add_argument(
+        "--od", required=True, metavar="YYYY-MM-DD", help="data PIERWSZEGO terminu wystawienia"
+    )
+
+    cykliczne_lista_parser = cykliczne_sub.add_parser(
+        "lista", help="szablony cykliczne, od najnowszych"
+    )
+    cykliczne_lista_parser.add_argument("--aktywne", action="store_true", help="tylko aktywne")
+
+    cykliczne_zatrzymaj_parser = cykliczne_sub.add_parser(
+        "zatrzymaj", help="zatrzymaj szablon: `uruchom` go pomija, wiersz zostaje"
+    )
+    cykliczne_zatrzymaj_parser.add_argument("--id", type=int, required=True, metavar="NR")
+
+    cykliczne_wznow_parser = cykliczne_sub.add_parser(
+        "wznow", help="wróć zatrzymany szablon do użytku"
+    )
+    cykliczne_wznow_parser.add_argument("--id", type=int, required=True, metavar="NR")
+
+    cykliczne_uruchom_parser = cykliczne_sub.add_parser(
+        "uruchom",
+        help=(
+            "przygotuj plany w bazie dla wszystkich terminów, których jeszcze "
+            "nie przygotowano; wysyłka każdej to osobne `faktury wystaw-z-planu`"
+        ),
+    )
+    cykliczne_uruchom_parser.add_argument(
+        "--do",
+        default=None,
+        metavar="YYYY-MM-DD",
+        help="końcowa data terminów (domyślnie dziś)",
+    )
+
+    plan_parser = faktury_sub.add_parser(
+        "plan",
+        help="plany faktur przygotowane do zatwierdzenia: lista, podgląd treści, odrzucenie",
+    )
+    plan_sub = plan_parser.add_subparsers(dest="plan_polecenie")
+
+    plan_lista_parser = plan_sub.add_parser(
+        "lista", help="plany czekające na zatwierdzenie (--wszystkie także wystawione i odrzucone)"
+    )
+    plan_lista_parser.add_argument(
+        "--wszystkie", action="store_true", help="pokaż także plany wystawione, odrzucone i porzucone"
+    )
+
+    plan_podglad_parser = plan_sub.add_parser(
+        "podgląd", help="cała treść planu: nagłówek, pozycje, sumy — przed wystawieniem"
+    )
+    plan_podglad_parser.add_argument("--id", type=int, required=True, metavar="NR")
+
+    plan_odrzuc_parser = plan_sub.add_parser(
+        "odrzuc",
+        help=(
+            "porzuć plan czekający (albo zablokowany `wystawiana`) — plan "
+            "wystawiony albo odrzucony przez KSeF porzucić się nie da"
+        ),
+    )
+    plan_odrzuc_parser.add_argument("--id", type=int, required=True, metavar="NR")
+
     koryguj_parser = faktury_sub.add_parser(
         "koryguj",
         help=(
@@ -10389,6 +11143,23 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--kwota", default=None, help="kwota zapłaty — zapisywana razem z dowodem sprawdzenia"
     )
 
+    kontrahenci_dodaj_parser = kontrahenci_sub.add_parser(
+        "dodaj",
+        help=(
+            "zapisz kontrahenta ręcznie (dla podmiotów bez adresu na białej "
+            "liście); dane trafiają tam samo, gdzie wynik `kontrahenci sprawdz`"
+        ),
+    )
+    kontrahenci_dodaj_parser.add_argument("--nip", required=True, help="NIP kontrahenta")
+    kontrahenci_dodaj_parser.add_argument(
+        "--nazwa", required=True, help="nazwa (idzie do K_5B JPK_PKPiR)"
+    )
+    kontrahenci_dodaj_parser.add_argument(
+        "--adres", required=True, help="adres, jedna linia albo dwie po znaku nowej linii"
+    )
+
+    kontrahenci_sub.add_parser("lista", help="kontrahenci w kartotece, po NIP-ie")
+
     kontrahenci_sub.add_parser(
         "do-zaplaty",
         help="faktury zakupu powyżej 15 000 zł bez potwierdzonego rachunku w wykazie MF",
@@ -10433,6 +11204,49 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="sprawdź numer VAT UE w VIES (potwierdzenie dla art. 42 ust. 1 pkt 3 ustawy o VAT)",
     )
     vies_parser.add_argument("kod_vat", help="np. PL1234567890 albo DE123456789; same cyfry = PL")
+
+    # --- pozycje (kartoteka pozycji faktur sprzedaży) ---
+    pozycje_parser = subparsers.add_parser(
+        "pozycje",
+        help="kartoteka pozycji faktur sprzedaży: nazwa, jednostka, cena netto, stawka VAT",
+    )
+    pozycje_sub = pozycje_parser.add_subparsers(dest="pozycje_polecenie")
+
+    pozycje_dodaj_parser = pozycje_sub.add_parser(
+        "dodaj",
+        help="dopisz definicję pozycji do kartoteki; przy użyciu na fakturze cena bierze się z tej definicji",
+    )
+    pozycje_dodaj_parser.add_argument("--nazwa", required=True, help="nazwa pozycji (P_7)")
+    pozycje_dodaj_parser.add_argument("--jm", required=True, help="jednostka miary (P_8A), np. szt, godz")
+    pozycje_dodaj_parser.add_argument("--cena", required=True, metavar="KWOTA", help="cena netto jednostki")
+    pozycje_dodaj_parser.add_argument(
+        "--stawka", required=True, metavar="STAWKA", help="kod stawki VAT: 23, 8, 5, 0 albo zw"
+    )
+    pozycje_dodaj_parser.add_argument(
+        "--zalacznik-15",
+        action="store_true",
+        help=(
+            "towar/usługa należy do załącznika nr 15 ustawy o VAT "
+            "(obowiązkowy MPP powyżej 15 000 zł brutto faktury)"
+        ),
+    )
+
+    pozycje_lista_parser = pozycje_sub.add_parser("lista", help="definicje pozycji, od najnowszych")
+    pozycje_lista_parser.add_argument("--aktywne", action="store_true", help="tylko aktywne")
+
+    pozycje_cena_parser = pozycje_sub.add_parser(
+        "cena", help="zmień cenę netto definicji; zmiana nie dotyka faktur już wystawionych"
+    )
+    pozycje_cena_parser.add_argument("--id", type=int, required=True, metavar="NR")
+    pozycje_cena_parser.add_argument("--cena", required=True, metavar="KWOTA")
+
+    pozycje_dezaktywuj_parser = pozycje_sub.add_parser(
+        "dezaktywuj", help="wycofaj definicję z użycia (na nowych fakturach odmowa użycia)"
+    )
+    pozycje_dezaktywuj_parser.add_argument("--id", type=int, required=True, metavar="NR")
+
+    pozycje_aktywuj_parser = pozycje_sub.add_parser("aktywuj", help="wróć definicją do użycia")
+    pozycje_aktywuj_parser.add_argument("--id", type=int, required=True, metavar="NR")
 
     zlozenia_parser = subparsers.add_parser(
         "zlozenia",
@@ -11375,6 +12189,36 @@ def _uruchom(argv: list[str] | None = None) -> int:
     if args.polecenie == "faktury" and getattr(args, "faktury_polecenie", None) == "wystaw":
         return _polecenie_faktury_wystaw(args)
 
+    if args.polecenie == "faktury" and getattr(args, "faktury_polecenie", None) == "podobna":
+        return _polecenie_faktury_podobna(args)
+
+    if (
+        args.polecenie == "faktury"
+        and getattr(args, "faktury_polecenie", None) == "wystaw-z-planu"
+    ):
+        return _polecenie_faktury_wystaw_z_planu(args)
+
+    if args.polecenie == "faktury" and getattr(args, "faktury_polecenie", None) == "cykliczne":
+        if args.cykliczne_polecenie == "dodaj":
+            return _polecenie_faktury_cykliczne_dodaj(args)
+        if args.cykliczne_polecenie == "lista":
+            return _polecenie_faktury_cykliczne_lista(args)
+        if args.cykliczne_polecenie == "zatrzymaj":
+            return _polecenie_faktury_cykliczne_stan(args, zatrzymaj=True)
+        if args.cykliczne_polecenie == "wznow":
+            return _polecenie_faktury_cykliczne_stan(args, zatrzymaj=False)
+        if args.cykliczne_polecenie == "uruchom":
+            return _polecenie_faktury_cykliczne_uruchom(args)
+
+    if args.polecenie == "faktury" and getattr(args, "faktury_polecenie", None) == "plan":
+        if args.plan_polecenie == "lista":
+            return _polecenie_faktury_plan_lista(args)
+        if args.plan_polecenie == "podgląd":
+            return _polecenie_faktury_plan_podglad(args)
+        if args.plan_polecenie == "odrzuc":
+            return _polecenie_faktury_plan_odrzuc(args)
+
+
     if args.polecenie == "faktury" and getattr(args, "faktury_polecenie", None) == "koryguj":
         # Korekta księguje różnicę w KPiR — tor ksiąg rachunkowych korekty
         # nie ma, więc odmowa przed otwarciem bazy.
@@ -11465,6 +12309,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
         return _polecenie_kontrahenci_sprawdz_rachunek(args)
 
     if args.polecenie == "kontrahenci" and (
+        getattr(args, "kontrahenci_polecenie", None) == "dodaj"
+    ):
+        return _polecenie_kontrahenci_dodaj(args)
+
+    if args.polecenie == "kontrahenci" and (
+        getattr(args, "kontrahenci_polecenie", None) == "lista"
+    ):
+        return _polecenie_kontrahenci_lista(args)
+
+    if args.polecenie == "kontrahenci" and (
         getattr(args, "kontrahenci_polecenie", None) == "do-zaplaty"
     ):
         return _polecenie_kontrahenci_do_zaplaty(args)
@@ -11480,6 +12334,19 @@ def _uruchom(argv: list[str] | None = None) -> int:
         getattr(args, "kontrahenci_polecenie", None) == "sprawdz-vies"
     ):
         return _polecenie_kontrahenci_sprawdz_vies(args)
+
+    if args.polecenie == "pozycje":
+        if args.pozycje_polecenie == "dodaj":
+            return _polecenie_pozycje_dodaj(args)
+        if args.pozycje_polecenie == "lista":
+            return _polecenie_pozycje_lista(args)
+        if args.pozycje_polecenie == "cena":
+            return _polecenie_pozycje_cena(args)
+        if args.pozycje_polecenie == "dezaktywuj":
+            return _polecenie_pozycje_stan(args, aktywna=False)
+        if args.pozycje_polecenie == "aktywuj":
+            return _polecenie_pozycje_stan(args, aktywna=True)
+
 
     if args.polecenie == "jpk":
         # Pod bramą stoi WYŁĄCZNIE `pkpir` — struktura JPK_PKPiR(3) jest

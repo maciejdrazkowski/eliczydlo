@@ -70,7 +70,7 @@ if TYPE_CHECKING:
 from eliczydlo.bank import reguly as bank_reguly
 from eliczydlo.bank import salda as bank_salda
 from eliczydlo.bank.dopasowanie import Kandydat, PozycjaNierozliczona, WierszDoPrzejrzenia
-from eliczydlo.bledy import KpirError
+from eliczydlo.bledy import FakturyError, KpirError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent, parsuj_kwote
@@ -86,7 +86,7 @@ from eliczydlo.faktury.widok import (
     faktury_roku,
     szkic_do_wznowienia,
 )
-from eliczydlo.faktury.wystaw import OfflinePrzypadek, TrybWystawienia
+from eliczydlo.faktury.wystaw import FakturaOdrzuconaError, OfflinePrzypadek, TrybWystawienia
 from eliczydlo.jpk import uzgodnienie as jpk_uzgodnienie
 from eliczydlo.jpk.bramka import TrybAutoryzacji
 from eliczydlo.jpk.dane import DaneOkresuJPK
@@ -146,6 +146,8 @@ from eliczydlo.uslugi import mail as uslugi_mail
 from eliczydlo.uslugi import ksef as uslugi_ksef
 from eliczydlo.uslugi import teka as uslugi_teka
 from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
+from eliczydlo.faktury import kartoteka as fak_kartoteka
+from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
@@ -444,7 +446,7 @@ def wystaw_fakture(
     kontekst: Kontekst,
     rok: int,
     nabywca_nip: str,
-    srodowisko: str,
+    srodowisko: str | None = None,
     potwierdzono_9a: bool = False,
     tryb: TrybWystawienia = "online",
     offline_przypadek: OfflinePrzypadek | None = None,
@@ -643,7 +645,7 @@ def wystaw_fakture_z_formularza(
     kontekst: Kontekst,
     rok: int,
     nabywca_nip: str,
-    srodowisko: str,
+    srodowisko: str | None = None,
     pola: dict[str, Any],
     pozycje: list[dict[str, Any]],
     potwierdzono_9a: bool = False,
@@ -689,6 +691,182 @@ def wystaw_fakture_z_formularza(
         http=http,
     )
 
+
+
+
+def wystaw_fakture_z_planu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    plan_id: int,
+    srodowisko: str | None = None,
+    potwierdzono_9a: bool = False,
+    tryb: TrybWystawienia = "online",
+    data_wystawienia_nadpisana: date | None = None,
+    http: httpx.Client | None = None,
+) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
+    """Zatwierdzenie planu (`plan_faktury`, stan `czeka`) — JEDYNA droga
+    z planu do faktury, wspólna dla wiersza poleceń, okna i strony
+    (reguła 4). Kolejność jest taka sama jak na stronie przy
+    `faktura_wystaw`, a odmowy PRZED rezerwacją numeru i PRZED oznaczeniem
+    planu:
+
+    1. plan w stanie innym niż `czeka` — odmowa (`wystawiana` bez wyniku
+       blokuje do jawnego rozstrzygnięcia, `wystawiona` już ma numer);
+    2. data wystawienia planu inna niż dzisiejsza BEZ jawnego
+       `data_wystawienia_nadpisana` (odpowiednik `--data` w `faktury
+       wystaw`; nadpisanie przesuwa też datę sprzedaży, jeśli plan miał
+       ją równą dacie wystawienia — to domyślne daty programu, nie
+       zgadywanie);
+    3. zamknięty miesiąc przychodu na torze KPiR
+       (`uslugi.kartoteka.wymagaj_otwartego_miesiaca_przychodu`);
+    4. cały formularz i GTU (`_przygotuj_dane_z_formularza`), art. 9a
+       i rachunek własny — w `wystaw_fakture`.
+
+    Termin płatności liczy się TUTAJ: liczba dni planu od daty
+    wystawienia, która faktycznie idzie na fakturę. Potem plan przechodzi
+    `wystawiana` i biegnie TA SAMA ścieżka co `faktury wystaw` (numer,
+    XML, XSD, KSeF, księgowanie); wynik wraca na plan jako `wystawiona`
+    (numer) albo `odrzucona` (KSeF odmówił). Każda inna awaria po
+    oznaczeniu `wystawiana` zostawia plan zablokowany do jawnego
+    rozstrzygnięcia (`faktury plan odrzuc`), wzorem otwartej próby KSeF —
+    nigdy druga taka sama faktura."""
+    plan = uslugi_kartoteka.plan_po_id(conn, plan_id)
+    if plan.status != "czeka":
+        if plan.status == "wystawiana":
+            raise FakturyError(
+                f"Plan nr {plan_id} ma wystawianie w toku bez wyniku — "
+                f"rozstrzygnij go jawnie (`faktury plan odrzuc --id {plan_id}`) "
+                "albo sprawdź, czy faktura nie powstała.",
+                kod="kartoteka.plan_w_trakcie",
+            )
+        if plan.status == "wystawiona":
+            raise FakturyError(
+                f"Plan nr {plan_id} jest już wystawiony jako {plan.numer} — "
+                "druga faktura z tego samego planu nie powstanie.",
+                kod="kartoteka.plan_juz_wystawiony",
+            )
+        raise FakturyError(
+            f"Plan nr {plan_id} jest w stanie {plan.status!r} — wystawić "
+            "można tylko plan `czeka`.",
+            kod="kartoteka.zly_stan_planu",
+        )
+
+    pola = dict(plan.pola)
+    data_planu = date.fromisoformat(str(pola["data_wystawienia"]))
+    if data_wystawienia_nadpisana is not None:
+        if str(pola["data_sprzedazy"]) == str(pola["data_wystawienia"]):
+            pola["data_sprzedazy"] = data_wystawienia_nadpisana.isoformat()
+        pola["data_wystawienia"] = data_wystawienia_nadpisana.isoformat()
+        data_planu = data_wystawienia_nadpisana
+    elif data_planu != date.today():
+        raise FakturyError(
+            f"Plan nr {plan_id} ma datę wystawienia {data_planu.isoformat()}, "
+            f"a dziś jest {date.today().isoformat()}. Zatwierdzenie planu z "
+            "datą inną niż dzisiejsza wymaga jawnego --data-wystawienia "
+            "(albo przygotowania świeżego planu).",
+            kod="kartoteka.plan_data_wsteczna",
+        )
+
+    termin = uslugi_kartoteka.termin_z_planu(plan, data_planu)
+    try:
+        kody_gtu = rv_model.kody_gtu(plan.gtu or "")
+    except ValueError as blad:
+        raise formularze_faktury.BladFormularzaFakturyError("GTU", str(blad)) from blad
+    uslugi_kartoteka.wymagaj_otwartego_miesiaca_przychodu(
+        conn,
+        cfg,
+        data_sprzedazy=date.fromisoformat(str(pola["data_sprzedazy"])),
+        data_wystawienia=data_planu,
+    )
+    zbuduj_dane, _pozycje = _przygotuj_dane_z_formularza(
+        cfg,
+        nabywca_nip=plan.nabywca_nip,
+        pola=pola,
+        pozycje=list(plan.pozycje),
+        termin=termin,
+    )
+    uslugi_kartoteka.oznacz_wystawiana(conn, plan_id, kontekst=kontekst)
+    try:
+        wynik = wystaw_fakture(
+            cfg,
+            conn,
+            zbuduj_dane,
+            kontekst=kontekst,
+            rok=data_planu.year,
+            nabywca_nip=plan.nabywca_nip,
+            srodowisko=srodowisko,
+            potwierdzono_9a=potwierdzono_9a,
+            tryb=tryb,
+            termin=termin,
+            gtu=kody_gtu,
+            tp=plan.tp,
+            http=http,
+        )
+    except FakturaOdrzuconaError:
+        uslugi_kartoteka.oznacz_odrzucona(conn, plan_id, kontekst=kontekst)
+        raise
+    uslugi_kartoteka.oznacz_wystawiona(
+        conn,
+        plan_id,
+        faktura_id=wynik.wystawienie.faktura_id,
+        numer=wynik.wystawienie.numer,
+        kontekst=kontekst,
+    )
+    return wynik
+
+
+@dataclass(frozen=True)
+class PodgladPlanu:
+    """Podgląd treści planu (`plan_faktury`) dla okna i strony: treść
+    planu plus sumy policzone tym samym licznikiem co XML faktury.
+    Czysty odczyt."""
+
+    plan: fak_kartoteka.PlanFaktury
+    netto: Decimal
+    vat: Decimal
+    brutto: Decimal
+
+
+def pobierz_plany_faktur(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    wszystkie: bool = False,
+) -> tuple[fak_kartoteka.PlanFaktury, ...]:
+    """Plany faktur do listy zatwierdzania (okno i strona wołają ten
+    sam odczyt co CLI). Plany są wierszami bazy, więc czyta je
+    lokalna kopia okna zdalnego tak samo jak baza lokalna. Domyślnie
+    tylko `czeka`: wystawione i odrzucone nie wracają na listę."""
+    return uslugi_kartoteka.lista_planow(conn, tylko_czekajace=not wszystkie)
+
+
+def pobierz_plan_faktury(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    plan_id: int,
+    *,
+    kontekst: Kontekst,
+) -> PodgladPlanu:
+    """Podgląd JEDNEGO planu z sumami (okno i strona); brak planu to
+    odmowa usługi, nie pusty ekran."""
+    plan = uslugi_kartoteka.plan_po_id(conn, plan_id)
+    netto, vat, brutto = uslugi_kartoteka.suma_planu(plan.pozycje)
+    return PodgladPlanu(plan=plan, netto=netto, vat=vat, brutto=brutto)
+
+
+def porzuc_plan(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    plan_id: int,
+    *,
+    kontekst: Kontekst,
+) -> fak_kartoteka.PlanFaktury:
+    """Odrzucenie planu przez właściciela (okno i strona) — to samo
+    przejście stanu co `faktury plan odrzuc` w wierszu poleceń."""
+    return uslugi_kartoteka.porzuc_plan(conn, plan_id, kontekst=kontekst)
 
 @dataclass(frozen=True)
 class PodsumowanieFaktury:
