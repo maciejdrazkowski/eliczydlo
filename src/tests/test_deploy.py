@@ -292,6 +292,7 @@ POLA_UZUPELNIANE_NA_SERWERZE = frozenset(
         ("podatnik", "adres_zamieszkania"),
         ("jpk", "kwota_przychodu_2024"),
         ("jpk", "kod_urzedu_skarbowego"),
+        ("zus", "rachunek_skladowy"),
     }
 )
 #: Znacznik w komentarzu bezpośrednio nad polem albo nad grupą następujących po sobie pól, do której ono należy.
@@ -330,7 +331,7 @@ def _pola_ze_znacznikiem(tekst: str) -> set[tuple[str, str]]:
 
 
 @pytest.mark.parametrize(
-    "sekcja", ["firma", "faktura", "podatnik", "dzialalnosc", "ksef", "podatki", "jpk"]
+    "sekcja", ["firma", "faktura", "podatnik", "dzialalnosc", "ksef", "podatki", "jpk", "zus"]
 )
 def test_pola_firmy_przepisane_z_configu_laptopa(cfg_serwera, sekcja):
     laptop = core_config.wczytaj(sciezka_config=REPO / "config.toml")

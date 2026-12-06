@@ -143,6 +143,14 @@ aktywny = true  # wysyłka zablokowana, dopóki rclone_remote_crypt nie istnieje
 # sprawdzenia i wymuszonego potwierdzenia przy księgowaniu faktury sprzedaży na taki NIP.
 nip_pracodawcow = []
 
+[zus]
+# Numer rachunku składkowego (NRS) płatnika w ZUS — nadaje go ZUS indywidualnie, jeden
+# rachunek na wszystkie składki, także zdrowotną (przepisz z decyzji ZUS albo z PUE/eZUS;
+# poniżej puste, żeby nie wyglądał na prawdziwy). Kod QR przelewu składki zdrowotnej
+# (`podatki qr-przelew --rodzaj skladka_zdrowotna`) odmawia, dopóki pole jest puste;
+# program numeru nie wylicza i nie zgaduje.
+rachunek_skladowy = ""
+
 [jpk]
 # Kwota przychodu z zeznania PIT za 2024 r. — dane autoryzujące do bramki JPK_V7M (autoryzacja bez
 # profilu zaufanego i certyfikatu). Pusty string = jawnie nieustalona; core.config odmawia zwrócić

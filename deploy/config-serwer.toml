@@ -133,6 +133,13 @@ aktywny = true
 # DO UZUPEŁNIENIA (jak na laptopie) — NIP-y pracodawców, art. 9a ust. 3 PIT.
 nip_pracodawcow = []
 
+[zus]
+# DO UZUPEŁNIENIA przy wdrożeniu — numer rachunku składkowego (NRS), który ZUS nadaje
+# płatnikowi indywidualnie; jeden rachunek na wszystkie składki, także zdrowotną.
+# Przepisz go z decyzji ZUS albo z PUE/eZUS. Kod QR przelewu składki zdrowotnej
+# odmawia dopóki pole jest puste; program numeru nie wylicza.
+rachunek_skladowy = ""
+
 [jpk]
 # DO UZUPEŁNIENIA przy wdrożeniu — przed pierwszą wysyłką JPK. Token e-bramki to sekret:
 # poświadczenie <NIP>.secrets.toml, nie ten plik.

@@ -806,7 +806,10 @@ def zapisz_wydruk_danina_solidarnosciowa(
 
 # --- Zakładka "Płatności" ---
 
-_ODBIORCA_ZUS = "Zakład Ubezpieczeń Społecznych"
+#: Nazwa odbiorcy wpłat składkowych — publiczna, bo kod QR przelewu
+#: (`uslugi.przelew_qr`) wpina ją do kodu ZBP 2D dla składki zdrowotnej:
+#: jedno źródło nazwy dla ekranu i dla kodu, nie dwa.
+ODBIORCA_ZUS = "Zakład Ubezpieczeń Społecznych"
 
 #: Numeru rachunku (mikrorachunek podatkowy, rachunek składkowy ZUS)
 #: program świadomie NIE generuje — to usługa urzędu/ZUS, nie dana
@@ -896,20 +899,23 @@ def _kwoty_dec(kwota: Decimal | None, wplacono: Decimal) -> tuple[Decimal | None
     return kwota, wplacono, max(kwota - wplacono, Decimal("0"))
 
 
-def odbiorca_urzedu_skarbowego(
+def rozstrzygnij_odbiorce_urzedu_skarbowego(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
     pierwszy_dzien_okresu: date,
     ostatni_dzien_okresu: date,
     data_wytworzenia: date,
-) -> str:
-    """Nazwa (i adres, gdy dostępny) urzędu skarbowego, właściwego dla
-    PIT-36L i VAT: jedna funkcja rozstrzygająca z jawną precedencją, wołana
-    z `dane_platnosci` i z `uslugi.rozliczenie._odbiorca_urzedu_skarbowego`.
-    Dwa źródła prawdy o urzędzie dawałyby dwie różne odpowiedzi na to samo
-    pytanie, a profil, gdy istnieje, niesie prawdziwą nazwę i adres, których
-    żaden XSD nigdy nie da.
+) -> tuple[str | None, str]:
+    """`(nazwa, komunikat)` urzędu skarbowego właściwego dla okresu, z
+    jawną precedencją — warstwa MASZYNOWA rozstrzygnięcia: `nazwa` jest
+    `None` dokładnie wtedy, gdy odbiorcy nie da się ustalić, a wtedy
+    `komunikat` niesie powód odmowy. Kod QR przelewu (`uslugi.przelew_qr`)
+    woła tę warstwę, bo odmowa ma tam ZATRZYMAĆ generowanie pliku; pozycje
+    ekranów wołają `odbiorca_urzedu_skarbowego` niżej, która odmowę
+    pokazuje jako zdanie. Dwa źródła prawdy o urzędzie dawałyby dwie
+    różne odpowiedzi na to samo pytanie, a profil, gdy istnieje, niesie
+    prawdziwą nazwę i adres, których żaden XSD nigdy nie da.
 
     Precedencja, TRZY poziomy:
 
@@ -925,7 +931,7 @@ def odbiorca_urzedu_skarbowego(
        `config.toml` jest źródłem zapasowym), a nazwę do tego kodu daje
        `podatki.urzedy.znajdz` — WYŁĄCZNIE nazwa, bez adresu (wykaz go
        dziś nie niesie).
-    3. Named odmowa, DWA różne komunikaty, nie jeden:
+    3. Odmowa, DWA różne komunikaty, nie jeden:
        * `cfg.kod_urzedu_skarbowego` sam rzuca `KonfiguracjaError`, gdy
          `config.toml` [jpk] kod_urzedu_skarbowego jest puste — BRAK
          KONFIGURACJI: nic nie wpisano;
@@ -938,7 +944,8 @@ def odbiorca_urzedu_skarbowego(
        zostaje JEDNO, nie osobno dla każdego wołającego.
 
     Jedyne miejsce liczące odbiorcę urzędu skarbowego w programie — wołane
-    z `dane_platnosci` niżej i z `uslugi.rozliczenie.platnosci_miesiaca`."""
+    przez `odbiorca_urzedu_skarbowego` niżej, przez `dane_platnosci` i z
+    `uslugi.rozliczenie.platnosci_miesiaca`."""
     try:
         profil = podatki_profil.obowiazujacy_dla_okresu(
             conn, pierwszy_dzien_okresu, ostatni_dzien_okresu, data_wytworzenia
@@ -946,12 +953,12 @@ def odbiorca_urzedu_skarbowego(
     except podatki_profil.BrakProfiluError:
         pass
     else:
-        return f"{profil.nazwa_urzedu}, {profil.adres_urzedu}"
+        return f"{profil.nazwa_urzedu}, {profil.adres_urzedu}", ""
 
     try:
         kod = cfg.kod_urzedu_skarbowego
     except KonfiguracjaError:
-        return (
+        return None, (
             "brak konfiguracji: config.toml [jpk] kod_urzedu_skarbowego "
             "jest puste — wpisz kod właściwego urzędu (podatki.gov.pl/"
             "urzedy-skarbowe/), zanim ktokolwiek wykona ten przelew"
@@ -964,7 +971,34 @@ def odbiorca_urzedu_skarbowego(
     # dotyczy TO wywołanie — przekazanie tu `data_wytworzenia` dawało błędne
     # „brak w wykazie” dla każdego `data_wytworzenia` sprzed `_DATA_WYKAZU`,
     # nawet gdy program woła to NA ŻYWO, dziś.
-    return podatki_urzedy.znajdz(kod, wykaz=podatki_urzedy.wykaz_dla(cfg)).komunikat
+    wynik = podatki_urzedy.znajdz(kod, wykaz=podatki_urzedy.wykaz_dla(cfg))
+    if not wynik.znaleziono or wynik.nazwa is None:
+        return None, wynik.komunikat
+    return wynik.nazwa, ""
+
+
+def odbiorca_urzedu_skarbowego(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    pierwszy_dzien_okresu: date,
+    ostatni_dzien_okresu: date,
+    data_wytworzenia: date,
+) -> str:
+    """Nazwa (i adres, gdy dostępny) urzędu skarbowego, właściwego dla
+    PIT-36L i VAT, do pokazania pod odbiorcę — opakowanie
+    `rozstrzygnij_odbiorce_urzedu_skarbowego` wyżej, które odmowę zwraca
+    jako czytelny komunikat zamiast wartości `None`: pozycja ekranu ma
+    powiedzieć, czemu odbiorcy brak, a nie być pusta. Kody i pliki, które
+    odmowa ma zatrzymać (kod QR przelewu), wołają warstwę maszynową."""
+    nazwa, komunikat = rozstrzygnij_odbiorce_urzedu_skarbowego(
+        cfg,
+        conn,
+        pierwszy_dzien_okresu=pierwszy_dzien_okresu,
+        ostatni_dzien_okresu=ostatni_dzien_okresu,
+        data_wytworzenia=data_wytworzenia,
+    )
+    return nazwa if nazwa is not None else komunikat
 
 
 def dane_platnosci(
@@ -1057,7 +1091,7 @@ def dane_platnosci(
             do_zaplaty=do_skl_str,
             termin_platnosci=termin_skl_str,
             status=status_skl,
-            odbiorca=_ODBIORCA_ZUS,
+            odbiorca=ODBIORCA_ZUS,
             nip=nip,
             symbol_formularza="DRA",
             instrukcja_rachunku=_INSTRUKCJA_RACHUNEK_SKLADKOWY,

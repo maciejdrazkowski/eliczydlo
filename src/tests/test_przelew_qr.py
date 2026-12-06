@@ -1,0 +1,551 @@
+"""Kod QR przelewu (standard ZBP 2D) — format ciągu, obraz PNG i usługa
+zapisu pliku dla zobowiązań kroku 6 (Płatności).
+
+Oczekiwane napisy ZBP liczone RĘCZNIE z §2.3 rekomendacji Związku Banków
+Polskich (grudzień 2013, wersja 1.0), nie przez wołanie testowanej
+funkcji drugi raz. Odczyt PNG przechodzi przez prawdziwy dekoder kodów QR
+(OpenCV — ta sama zależność w `requirements.lock`), żeby test potwierdzał
+to, co odczyta aplikacja banku, a nie tylko to, co zapisano w bajtach.
+Numery rachunków w testach są fikcyjne, ale mają POPRAWNĄ sumę kontrolną
+ISO 7064 (reguła 1 AGENTS.md), bo moduł odmawia numerów z błędną
+kontrolną."""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import cv2
+import numpy as np
+import pytest
+
+from eliczydlo.bledy import KonfiguracjaError, PodatkiError
+from eliczydlo.core import config as core_config, db
+from eliczydlo.podatki import mikrorachunek, przelew_qr
+from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
+from tests.conftest import kontekst_testowy, NIP_TESTOWY, oznacz_podmiot, zasiej_zbieg_tytulow
+
+OKRES = "2026-08"
+DZISIAJ = date(2026, 9, 1)
+
+#: Mikrorachunek podatkowy NIP_TESTOWY — NRB (26 cyfr, bez `PL`),
+#: pochodzący z `podatki.mikrorachunek`, zweryfikowanego na żywo
+#: generatorze MF (patrz docstring tamtego modułu).
+MIKRORACHUNEK = mikrorachunek.numer(NIP_TESTOWY)[2:]
+
+#: Fikcyjny rachunek składkowy ZUS: NRB mikrorachunku NIP 1111111111
+#: (`PL74 1010 0071 2222 1111 1111 1100`, stała regresyjna
+#: `test_podatki_mikrorachunek.py`) — poprawna suma kontrolna, do testu
+#: pola configu, nie do niczego księgowego.
+RACHUNEK_ZUS = mikrorachunek.numer("1111111111")[2:]
+
+
+def _config(
+    tmp_path: Path,
+    *,
+    rachunek_zus: str | None = None,
+    kod_urzedu_skarbowego: str = "0202",
+) -> tuple[core_config.Konfiguracja, sqlite3.Connection]:
+    """Ta sama konstrukcja co `test_uslugi_rozliczenie_procesy.py::cfg_conn`
+    (config.toml wczytany przez `core.config.wczytaj`), plus sekcja [zus],
+    którą ten moduł jest jedynym czytelnikiem."""
+    (tmp_path / "dane").mkdir(parents=True)
+    sekcja_zus = (
+        "" if rachunek_zus is None else f'\n[zus]\nrachunek_skladowy = "{rachunek_zus}"\n'
+    )
+    (tmp_path / "config.toml").write_text(
+        f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\nforma_prawna = "jdg"\n'
+        "[podatnik]\n"
+        'imie = "Jan"\nnazwisko = "Kowalski"\n'
+        'data_urodzenia = "1990-01-01"\nemail = "test@example.com"\n'
+        "[dzialalnosc]\ndata_rozpoczecia = 2026-07-14\n"
+        '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
+        'biezace = "biezace"\n'
+        f'[jpk]\nkod_urzedu_skarbowego = "{kod_urzedu_skarbowego}"\n'
+        f"{sekcja_zus}",
+        encoding="utf-8",
+    )
+    cfg = core_config.wczytaj(sciezka_config=str(tmp_path / "config.toml"))
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    db.migruj(conn)
+    zasiej_zbieg_tytulow(conn)
+    oznacz_podmiot(conn)
+    return cfg, conn
+
+
+def _zasiej_vat(cfg, conn) -> None:
+    """Faktura sprzedaży 1000 netto / 230 VAT w `2026-08`, zasila rejestr
+    VAT — ten sam zasiew, co `test_uslugi_rozliczenie_procesy.py`
+    (P_51 do zapłaty = 230,00 zł)."""
+    from eliczydlo.rejestr_vat import model as rv
+    from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
+
+    oznacz_podmiot(conn)
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/1", data="2026-08-05", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+
+
+# --- format: ciąg ZBP 2D (§2.3) --------------------------------------
+
+
+def test_lancuch_vat_policzony_recznie():
+    """Ręczne złożenie pól §2.3 dla VAT za `2026-08`: pole 1 puste
+    (odchylenie opisane w docstringu modułu), `PL`, mikrorachunek bez
+    `PL`, 230,00 zł = 23000 groszy z zerami wiodącymi do 6 cyfr, nazwa
+    urzędu ucięta na granicy wyrazu do 20 znaków, tytuł, trzy puste
+    pola rezerwy."""
+    lancuch = przelew_qr.lancuch(
+        rachunek=MIKRORACHUNEK,
+        kwota=Decimal("230.00"),
+        nazwa_odbiorcy="URZĄD SKARBOWY W BOLESŁAWCU",
+        tytul=przelew_qr.tytul_przelewu("VAT-7", "2026-08", NIP_TESTOWY),
+    )
+    assert lancuch == (
+        "|PL|79101000712222112200301700|023000|URZĄD SKARBOWY W"
+        "|VAT-7 08.2026 NIP 1122003017|||"
+    )
+
+
+def test_lancuch_zdrowotna_policzony_recznie():
+    """Składka zdrowotna: rachunek składkowy ZUS z configu, kwota
+    minimum składki 432,54 zł = 43254 groszy, nazwa ZUS ucięta do 20
+    znaków (pełna ma 31), tytuł „DRA 08.2026 NIP …" — symbol jak
+    `symbol_formularza` pozycji składki, okres liczbowy jak w polu
+    „Okres" formularzy bankowych (pełny tytuł kroku 6 ma 43 znaki,
+    limit pola 11 to 32)."""
+    lancuch = przelew_qr.lancuch(
+        rachunek=RACHUNEK_ZUS,
+        kwota=Decimal("432.54"),
+        nazwa_odbiorcy="Zakład Ubezpieczeń Społecznych",
+        tytul=przelew_qr.tytul_przelewu("DRA", "2026-08", NIP_TESTOWY),
+    )
+    assert lancuch == (
+        "|PL|74101000712222111111111100|043254|Zakład Ubezpieczeń"
+        "|DRA 08.2026 NIP 1122003017|||"
+    )
+
+
+def test_kwota_ponad_6_cyfr_zerami_wiodacymi_zgodnie_z_rekomendacja():
+    """§2.3, pole 7: „pole może zawierać więcej niż 6 cyfr" — kwota
+    123 456,78 zł idzie jako 12345678, bez obcinania i bez błędu."""
+    lancuch = przelew_qr.lancuch(
+        rachunek=MIKRORACHUNEK,
+        kwota=Decimal("123456.78"),
+        nazwa_odbiorcy="ZUS",
+        tytul="DRA 08.2026 NIP 1122003017",
+    )
+    assert lancuch.startswith("|PL|79101000712222112200301700|12345678|")
+
+
+def test_kwota_zero_odmowa_cyfra_000000_znaczy_reczne_wpisanie():
+    """Pole 7 o treści `000000` uruchamia RĘCZNE wpisanie kwoty w
+    aplikacji banku — kod z zerem byłby zaproszeniem do wpisania dowolnej
+    kwoty, więc 0,00 zł odmawia zamiast go wygenerować."""
+    with pytest.raises(PodatkiError, match="000000"):
+        przelew_qr.lancuch(
+            rachunek=MIKRORACHUNEK,
+            kwota=Decimal("0.00"),
+            nazwa_odbiorcy="ZUS",
+            tytul="DRA 08.2026 NIP 1122003017",
+        )
+
+
+def test_kwota_ujemna_i_nie_groszowa_odmowa():
+    for zla in (Decimal("-1.00"), Decimal("1.234")):
+        with pytest.raises(PodatkiError):
+            przelew_qr.lancuch(
+                rachunek=MIKRORACHUNEK,
+                kwota=zla,
+                nazwa_odbiorcy="ZUS",
+                tytul="DRA 08.2026 NIP 1122003017",
+            )
+
+
+def test_pusty_tytul_odmowa_pole_jest_obligatoryjne():
+    with pytest.raises(PodatkiError, match="obligatoryjny"):
+        przelew_qr.lancuch(
+            rachunek=MIKRORACHUNEK,
+            kwota=Decimal("1.00"),
+            nazwa_odbiorcy="ZUS",
+            tytul="  ",
+        )
+
+
+def test_pusta_nazwa_odmowa_pole_jest_obligatoryjne():
+    with pytest.raises(PodatkiError, match="obligatoryjne"):
+        przelew_qr.lancuch(
+            rachunek=MIKRORACHUNEK,
+            kwota=Decimal("1.00"),
+            nazwa_odbiorcy="   ",
+            tytul="Tytuł",
+        )
+
+
+def test_nazwa_do_kodu_ucina_na_granicy_wyrazu_nigdy_w_pol_wyrazu():
+    assert przelew_qr.nazwa_do_kodu("URZĄD SKARBOWY W BOLESŁAWCU") == "URZĄD SKARBOWY W"
+    assert przelew_qr.nazwa_do_kodu("Zakład Ubezpieczeń Społecznych") == "Zakład Ubezpieczeń"
+    # Krótkie nazwy przechodzą bez zmian:
+    assert przelew_qr.nazwa_do_kodu("ZUS") == "ZUS"
+    # Pierwszy wyraz dłuższy niż 20 znaków: twarde cięcie do limitu,
+    # bo pole ma być niepuste.
+    dlugi = "PrzedsiębiorstwoWieloosoboweSpółkaZOO"
+    assert przelew_qr.nazwa_do_kodu(dlugi) == dlugi[:20]
+    assert len(przelew_qr.nazwa_do_kodu(dlugi)) == 20
+
+
+def test_tytul_przelewu_format_i_limit_32_znaki():
+    """Te same dane co tytuł kroku 6, ale w układzie `symbol MM.RRRR NIP
+    nip`, mieszczącym się w 32 znakach pola 11 — pełne tytuły kroku 6
+    mają ponad 40. Okres liczbowy jak w polu „Okres" formularzy
+    bankowych, symbol jak w formularzu (DRA), nie jak nazwa pozycji."""
+    tytul = przelew_qr.tytul_przelewu("DRA", "2026-08", NIP_TESTOWY)
+    assert tytul == "DRA 08.2026 NIP 1122003017"
+    assert len(tytul) == 26
+    with pytest.raises(PodatkiError, match="32"):
+        przelew_qr.tytul_przelewu("Składka zdrowotna", "2026-08", NIP_TESTOWY)
+
+
+def test_rachunek_akceptuje_pl_prefiks_i_odstepy_odmawia_zla_kontrolna():
+    assert przelew_qr.normalizuj_rachunek(f"PL {MIKRORACHUNEK}") == MIKRORACHUNEK
+    assert przelew_qr.normalizuj_rachunek("74 1010 0071 2222 1111 1111 1100") == RACHUNEK_ZUS
+    zly = "11" + MIKRORACHUNEK[2:]  # te same cyfry, zepsuta kontrolna
+    with pytest.raises(PodatkiError, match="kontroln"):
+        przelew_qr.normalizuj_rachunek(zly)
+    with pytest.raises(PodatkiError, match="26 cyfr"):
+        przelew_qr.normalizuj_rachunek(MIKRORACHUNEK[:25])
+
+
+def test_znaki_spoza_zbioru_rekomendacji_odmowa():
+    with pytest.raises(PodatkiError, match="spoza zbioru"):
+        przelew_qr.lancuch(
+            rachunek=MIKRORACHUNEK,
+            kwota=Decimal("1.00"),
+            nazwa_odbiorcy="Urząd (centralny)",
+            tytul="Tytuł",
+        )
+
+
+# --- format: obraz PNG ------------------------------------------------
+
+
+def test_png_dekoduje_do_tego_samego_ciagu():
+    """Dowód od końca: PNG czytany dekoderem QR (jak aplikacja banku)
+    daje DOKŁADNIE ciąg, który zbudował `lancuch` — bez zgubionych
+    pustych pól na końcu (te trzymają rezerwy rekomendacji)."""
+    lancuch = przelew_qr.lancuch(
+        rachunek=MIKRORACHUNEK,
+        kwota=Decimal("230.00"),
+        nazwa_odbiorcy="URZĄD SKARBOWY W BOLESŁAWCU",
+        tytul=przelew_qr.tytul_przelewu("VAT-7", "2026-08", NIP_TESTOWY),
+    )
+    bajty = przelew_qr.png(lancuch)
+    assert bajty.startswith(b"\x89PNG\r\n\x1a\n")
+    obraz = cv2.imdecode(np.frombuffer(bajty, dtype=np.uint8), cv2.IMREAD_COLOR)
+    assert obraz is not None
+    odczyt, *_ = cv2.QRCodeDetector().detectAndDecode(obraz)
+    assert odczyt == lancuch
+
+
+# --- konfiguracja -----------------------------------------------------
+
+
+def test_zus_rachunek_skladowy_odmowa_bez_sekcji_i_przy_pustym(tmp_path):
+    """Brak sekcji [zus] i puste pole to ten sam stan „numeru nie wpisano"
+    — właściwość odmawia `KonfiguracjaError` z kodem, na wzór
+    `kod_urzedu_skarbowego`; czyta ją dziś wyłącznie droga kodu QR
+    przelewu składki, więc odmowa dotyka tylko tej pozycji."""
+    cfg, conn = _config(tmp_path)
+    try:
+        with pytest.raises(KonfiguracjaError, match="rachunek_skladowy"):
+            cfg.zus_rachunek_skladowy
+    finally:
+        conn.close()
+    cfg_pusty, conn_pusty = _config(tmp_path / "pusty", rachunek_zus="")
+    try:
+        with pytest.raises(KonfiguracjaError, match="PUE/eZUS"):
+            cfg_pusty.zus_rachunek_skladowy
+    finally:
+        conn_pusty.close()
+
+
+def test_zus_rachunek_skladowy_liczbowy_wraca_jako_napis(tmp_path):
+    """Wpis bez cudzysłowu (TOML czyta go jako liczbę) wraca jako napis,
+    jak `firma_regon` — pełny 26-cyfrowy NRB jako liczbę TOML nie
+    pomieści (int64), więc krótszy zapis też musi dojść do walidacji
+    formatu, a nie zgubić się po drodze."""
+    cfg, conn = _config(tmp_path, rachunek_zus="")
+    conn.close()
+    (tmp_path / "config.toml").write_text(
+        (tmp_path / "config.toml")
+        .read_text(encoding="utf-8")
+        .replace('rachunek_skladowy = ""', "rachunek_skladowy = 74101000712222"),
+        encoding="utf-8",
+    )
+    cfg_liczbowy = core_config.wczytaj(sciezka_config=str(tmp_path / "config.toml"))
+    assert cfg_liczbowy.zus_rachunek_skladowy == "74101000712222"
+
+
+# --- usługa: generowanie pliku ---------------------------------------
+
+
+def test_generuj_vat_zapisuje_png_i_wpis_dziennika(tmp_path):
+    cfg, conn = _config(tmp_path)
+    try:
+        _zasiej_vat(cfg, conn)
+        wynik = uslugi_przelew_qr.generuj(
+            cfg, conn, OKRES, "vat", kontekst=kontekst_testowy(), dzisiaj=DZISIAJ
+        )
+        assert wynik.kwota == Decimal("230.00")
+        assert wynik.rachunek == MIKRORACHUNEK
+        assert wynik.odbiorca == "URZĄD SKARBOWY W"
+        assert wynik.tytul == "VAT-7 08.2026 NIP 1122003017"
+        assert wynik.lancuch.startswith("|PL|")
+        assert wynik.ostrzezenie == ""  # mikrorachunek wylicza program z NIP-u
+        assert wynik.sciezka == (
+            tmp_path / "biezace" / "2026" / "przelewy" / "2026-08-qr-przelew-vat.png"
+        )
+        zawartosc = wynik.sciezka.read_bytes()
+        obraz = cv2.imdecode(np.frombuffer(zawartosc, dtype=np.uint8), cv2.IMREAD_COLOR)
+        odczyt, *_ = cv2.QRCodeDetector().detectAndDecode(obraz)
+        assert odczyt == wynik.lancuch
+        wiersz = conn.execute(
+            "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'qr_przelew_zapisany'"
+        ).fetchone()
+        assert wiersz is not None, "plik bez wpisu w dzienniku zdarzeń"
+        assert f'"sha256": "{wynik.sha256}"' in wiersz[0]
+        assert '"rodzaj": "vat"' in wiersz[0]
+        assert '"ostrzezenie": ""' in wiersz[0]
+    finally:
+        conn.close()
+
+
+def test_generuj_zdrowotna_bierze_rachunek_z_configu(tmp_path):
+    cfg, conn = _config(tmp_path, rachunek_zus=RACHUNEK_ZUS)
+    try:
+        wynik = uslugi_przelew_qr.generuj(
+            cfg,
+            conn,
+            OKRES,
+            "skladka_zdrowotna",
+            kontekst=kontekst_testowy(),
+            dzisiaj=DZISIAJ,
+        )
+        assert wynik.rachunek == RACHUNEK_ZUS
+        assert wynik.odbiorca == "Zakład Ubezpieczeń"
+        assert wynik.kwota == Decimal("432.54")
+        assert wynik.lancuch == (
+            "|PL|74101000712222111111111100|043254|Zakład Ubezpieczeń"
+            "|DRA 08.2026 NIP 1122003017|||"
+        )
+        # Fikcyjny rachunek kończy się „1111111111", nie NIP-em płatnika —
+        # ostrzeżenie jest, ale kod powstaje (kontrolna poprawna, a ZUS
+        # nie publikuje wzoru NRS, więc rozstrzyga właściciel).
+        assert "różni się od NIP 1122003017" in wynik.ostrzezenie
+        assert "PUE/eZUS" in uslugi_przelew_qr.opis_wyniku(wynik)
+    finally:
+        conn.close()
+
+
+def test_generuj_zdrowotna_bez_ostrzezenia_gdy_nip_na_koncu_nrb(tmp_path):
+    """NRB o poprawnej kontrolnej, którego ostatnie 10 cyfr to NIP
+    płatnika (korpus „10100071 222222" + NIP), przechodzi bez uwag —
+    ostrzeżenie dotyka wyłącznie rozbieżności."""
+    korpus = "10100071222222" + NIP_TESTOWY
+    nrb = mikrorachunek.suma_kontrolna(korpus) + korpus
+    assert nrb[-10:] == NIP_TESTOWY
+    cfg, conn = _config(tmp_path, rachunek_zus=nrb)
+    try:
+        wynik = uslugi_przelew_qr.generuj(
+            cfg,
+            conn,
+            OKRES,
+            "skladka_zdrowotna",
+            kontekst=kontekst_testowy(),
+            dzisiaj=DZISIAJ,
+        )
+        assert wynik.rachunek == nrb
+        assert wynik.ostrzezenie == ""
+    finally:
+        conn.close()
+
+
+def test_generuj_zdrowotna_odmowa_bez_rachunku_w_configu(tmp_path):
+    """Rachunku składkowego ZUS nie da się wyliczyć (ZUS nadaje go
+    indywidualnie) — puste pole configu to KonfiguracjaError z instrukcją
+    („skąd wziąć numer"), nigdy zgadnięty numer."""
+    cfg, conn = _config(tmp_path)
+    try:
+        with pytest.raises(KonfiguracjaError, match=r"rachunek_skladowy"):
+            uslugi_przelew_qr.generuj(
+                cfg,
+                conn,
+                OKRES,
+                "skladka_zdrowotna",
+                kontekst=kontekst_testowy(),
+                dzisiaj=DZISIAJ,
+            )
+    finally:
+        conn.close()
+
+
+def test_generuj_odmowa_gdy_nic_nie_zostalo_do_zaplaty(tmp_path):
+    from eliczydlo.uslugi import podatki as uslugi_p
+
+    cfg, conn = _config(tmp_path)
+    try:
+        _zasiej_vat(cfg, conn)
+        uslugi_p.zapisz_wplate(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy(),
+            rodzaj="vat",
+            data_tekst="2026-09-25",
+            okres=OKRES,
+            kwota_tekst="230",
+            uwagi="",
+        )
+        with pytest.raises(PodatkiError, match="wyrównane"):
+            uslugi_przelew_qr.generuj(
+                cfg, conn, OKRES, "vat", kontekst=kontekst_testowy(), dzisiaj=DZISIAJ
+            )
+    finally:
+        conn.close()
+
+
+def test_generuj_odmowa_nieznany_rodzaj_i_pozycja_poza_torem(tmp_path):
+    cfg, conn = _config(tmp_path)
+    try:
+        with pytest.raises(PodatkiError, match="nieznany"):
+            uslugi_przelew_qr.generuj(
+                cfg, conn, OKRES, "podatek_nieruchomosci", kontekst=kontekst_testowy()
+            )
+        # JDG nie ma zaliczki CIT (tor spółki):
+        with pytest.raises(PodatkiError, match="nie istnieje"):
+            uslugi_przelew_qr.generuj(
+                cfg, conn, OKRES, "zaliczka_cit", kontekst=kontekst_testowy()
+            )
+    finally:
+        conn.close()
+
+
+def test_generuj_odmowa_zly_format_okresu(tmp_path):
+    cfg, conn = _config(tmp_path)
+    try:
+        with pytest.raises(PodatkiError, match="RRRR-MM"):
+            uslugi_przelew_qr.generuj(
+                cfg, conn, "2026-8", "vat", kontekst=kontekst_testowy()
+            )
+    finally:
+        conn.close()
+
+
+def test_odmowa_nie_zostawia_pliku(tmp_path):
+    cfg, conn = _config(tmp_path)
+    try:
+        with pytest.raises((PodatkiError, KonfiguracjaError)):
+            uslugi_przelew_qr.generuj(
+                cfg,
+                conn,
+                OKRES,
+                "skladka_zdrowotna",
+                kontekst=kontekst_testowy(),
+                dzisiaj=DZISIAJ,
+            )
+        assert not (
+            tmp_path / "biezace" / "2026" / "przelewy"
+            / f"{OKRES}-qr-przelew-skladka_zdrowotna.png"
+        ).exists()
+    finally:
+        conn.close()
+
+
+# --- warstwa maszynowa rozstrzygnięcia odbiorcy -----------------------
+
+
+def test_rozstrzygnij_odbiorce_zwraca_nazwe_lub_komunikat(tmp_path):
+    """Trzy stany rozstrzygnięcia w warstwie maszynowej, i pewność, że
+    opakowanie `odbiorca_urzedu_skarbowego` zachowuje dawny tekst pozycji
+    ekranu (odmowa jako zdanie, nie `None`)."""
+    cfg, conn = _config(tmp_path)
+    try:
+        granice = (date(2026, 8, 1), date(2026, 8, 31))
+        nazwa, komunikat = uslugi_podatki.rozstrzygnij_odbiorce_urzedu_skarbowego(
+            cfg,
+            conn,
+            pierwszy_dzien_okresu=granice[0],
+            ostatni_dzien_okresu=granice[1],
+            data_wytworzenia=DZISIAJ,
+        )
+        assert nazwa == "URZĄD SKARBOWY W BOLESŁAWCU" and komunikat == ""
+        assert uslugi_podatki.odbiorca_urzedu_skarbowego(
+            cfg,
+            conn,
+            pierwszy_dzien_okresu=granice[0],
+            ostatni_dzien_okresu=granice[1],
+            data_wytworzenia=DZISIAJ,
+        ) == "URZĄD SKARBOWY W BOLESŁAWCU"
+    finally:
+        conn.close()
+    cfg, conn = _config(tmp_path / "z", kod_urzedu_skarbowego="9999")
+    try:
+        nazwa, komunikat = uslugi_podatki.rozstrzygnij_odbiorce_urzedu_skarbowego(
+            cfg,
+            conn,
+            pierwszy_dzien_okresu=date(2026, 8, 1),
+            ostatni_dzien_okresu=date(2026, 8, 31),
+            data_wytworzenia=DZISIAJ,
+        )
+        assert nazwa is None and "9999" in komunikat
+    finally:
+        conn.close()
+
+
+# --- wiersz poleceń ---------------------------------------------------
+
+
+def _uruchom(repo: Path, *argv: str) -> int:
+    from eliczydlo.__main__ import main
+
+    return main(["--config", str(repo / "config.toml"), *argv])
+
+
+def test_cli_qr_przelew_zapisuje_i_wypisuje_wynik(tmp_path, capsys):
+    cfg, conn = _config(tmp_path)
+    _zasiej_vat(cfg, conn)
+    conn.close()
+
+    kod = _uruchom(
+        tmp_path, "podatki", "qr-przelew", "--okres", OKRES, "--rodzaj", "vat"
+    )
+    wyjscie = capsys.readouterr().out
+    assert kod == 0
+    sciezka = tmp_path / "biezace" / "2026" / "przelewy" / "2026-08-qr-przelew-vat.png"
+    assert f"Zapisano: {sciezka}" in wyjscie
+    assert "230,00 zł" in wyjscie
+    assert sciezka.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+
+
+def test_cli_qr_przelew_odmowa_bez_rachunku_zus(tmp_path, capsys):
+    cfg, conn = _config(tmp_path)
+    conn.close()
+
+    kod = _uruchom(
+        tmp_path,
+        "podatki",
+        "qr-przelew",
+        "--okres",
+        OKRES,
+        "--rodzaj",
+        "skladka_zdrowotna",
+    )
+    wyjscie = capsys.readouterr().out
+    assert kod == 1
+    assert "BŁĄD KONFIGURACJI" in wyjscie
+    assert "rachunek_skladowy" in wyjscie
+    assert "PUE/eZUS" in wyjscie
+    assert "Plik NIE powstał." in wyjscie

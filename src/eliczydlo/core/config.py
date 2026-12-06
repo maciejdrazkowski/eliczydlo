@@ -392,6 +392,30 @@ class Konfiguracja:
         return list(self.dane_surowe.get("podatki", {}).get("nip_pracodawcow", []))
 
     @property
+    def zus_rachunek_skladowy(self) -> str:
+        """Numer rachunku składkowego (NRS) płatnika w ZUS — jeden rachunek
+        na wszystkie składki (społeczne, zdrowotną, FP, FGŚP, FS i FEP),
+        nadany przez ZUS indywidualnie. ZUS nie publikuje wzoru numeru,
+        więc program go TYLKO CZYTA i przepuszcza dalej w postaci wpisanej
+        (walidację formatu i sumy kontrolnej robi `podatki.przelew_qr
+        .normalizuj_rachunek` przed włożeniem do kodu QR). Zwraca
+        `KonfiguracjaError`, dopóki pole config.toml [zus]
+        rachunek_skladowy jest puste — czyta je dziś wyłącznie kod QR
+        przelewu składki (`uslugi.przelew_qr`), więc odmowa dotyka tylko
+        tej pozycji, a nie reszty programu; zgadnięty albo zepięty z
+        mikrorachunku numer skierowałby przelew pod cudzy adres."""
+        wartosc = self.dane_surowe.get("zus", {}).get("rachunek_skladowy", "")
+        if not wartosc:
+            raise KonfiguracjaError(
+                "config.toml [zus] rachunek_skladowy nie jest ustawiony. "
+                "Numer rachunku składkowego (NRS) nadaje ZUS indywidualnie "
+                "— przepisz go z decyzji ZUS albo z PUE/eZUS (kartoteka "
+                "płatnika) do config.toml, przed wygenerowaniem kodu QR "
+                "przelewu składki.", kod="konfiguracja.zus_rachunek_skladowy"
+            )
+        return str(wartosc).strip()
+
+    @property
     def kod_urzedu_skarbowego(self) -> str:
         """Kod właściwego urzędu skarbowego (`kus:TKodUS` w schemie
         JPK_V7M) — element `Naglowek/KodUrzedu`, wymagany w KAŻDYM JPK_V7M
