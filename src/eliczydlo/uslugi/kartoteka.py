@@ -233,7 +233,10 @@ def plan_podobnej(
     — to decyzje księgowe pod kolejną wysyłkę; podaje je właściciel już
     przy zapisie planu, a kody GTU sprawdza ten sam czytnik co przy
     wystawieniu (`rejestr_vat.model.kody_gtu`) — zła lista to odmowa
-    zapisu planu, nie cisza w rejestrze VAT."""
+    zapisu planu, nie cisza w rejestrze VAT. `usluga_budowlana` przeciwnie:
+    przechodzi ze źródła (cecha usługi), bo decyduje o obowiązku VAT z
+    art. 19a ust. 5 ustawy o VAT — trafia i do kolumny podglądu, i do
+    `pola`, z których formularz buduje fakturę."""
     from eliczydlo.faktury import odtworz
     from eliczydlo.uslugi import faktury as uslugi_faktury
     try:
@@ -305,7 +308,10 @@ def plan_podobnej(
                 termin_platnosci_dni=termin_dni,
                 gtu=gtu_zapis,
                 tp=tp,
-                usluga_budowlana=False,
+                # Cecha usługi ze źródła (ta sama wartość idzie w `pola`,
+                # z których formularz buduje fakturę), nie decyzja księgowa
+                # jak GTU i TP — podgląd planu pokazuje tę kolumnę.
+                usluga_budowlana=dane.usluga_budowlana,
             )
             dziennik.zapisz(
                 conn,

@@ -418,6 +418,34 @@ def test_podobna_gtu_tp_przy_zapisie_planu(repo, capsys):
     # usluga_budowlana to cecha usługi ze źródła, nie decyzja księgowa.
     assert plan["usluga_budowlana"] == 0
 
+
+def test_podobna_usluga_budowlana_przechodzi_ze_zrodla_do_planu(repo, capsys):
+    """Cecha usługi budowlanej ze źródła trafia do planu „podobnej” i do
+    kolumny (pokazywanej w podglądzie na stronie, w oknie i w CLI), i do
+    `pola`, z których formularz buduje fakturę — podgląd nie może pokazywać
+    których formularz buduje fakturę — podgląd nie może pokazywać innej
+    treści, którą właściciel zatwierdza."""
+    _baza_do_wystawienia(repo, capsys)
+    assert _uruchom(
+        repo, "faktury", "wystaw", "--rok", "2026", "--data", "2026-06-20",
+        "--miejsce", "Warszawa", "--sprzedawca-adres-l1", "ul. Własna 1",
+        "--sprzedawca-adres-l2", "00-001 Warszawa",
+        "--nip", NIP_NABYWCY, "--nazwa", "Budująca Sp. z o.o.",
+        "--adres-l1", "ul. Budowy 4", "--adres-l2", "00-003 Warszawa",
+        "--pozycja", "Remont dachu:1:kpl:50000.00:23",
+        "--tryb-vat", "vat", "--tryb", "offline", "--usluga-budowlana",
+    ) == 0
+    capsys.readouterr()
+
+    assert _uruchom(
+        repo, "faktury", "podobna", "--faktura", "FV/2026/2",
+        "--data", "2026-07-02",
+    ) == 0
+    capsys.readouterr()
+    plan = _zapytaj(repo, "SELECT usluga_budowlana, pola FROM plan_faktury")[0]
+    assert plan["usluga_budowlana"] == 1
+    assert json.loads(plan["pola"])["usluga_budowlana"] is True
+
 # ---------------------------------------------------------------------
 # Kontrahent zapisany ręcznie
 # ---------------------------------------------------------------------
