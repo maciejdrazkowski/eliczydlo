@@ -151,6 +151,7 @@ def faktury_zakup(request: Request) -> Response:
             "srodowisko": srodowisko.upper(),
             "token_pull": operacje.nowy_token(),
             "token_zagraniczna": operacje.nowy_token(),
+            "token_kurs_nbp": operacje.nowy_token(),
             "tor_kpir": dostepny(TOR_KPIR, kon.cfg),
             "kolumny_kosztu": KOLUMNY_KOSZTU,
         },
@@ -176,6 +177,54 @@ def pobierz_z_ksef(
                 "ksef_pull",
                 parametry,
                 kontekst=kon.kontekst("strona: pobranie faktur zakupu z KSeF"),
+            )
+        except KolejkaError as blad:
+            status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
+            return fragment_zadania(request, None, blad=str(blad), status=status)
+    return fragment_zadania(request, zadanie)
+
+
+@router.post("/faktury-zakup/kurs-nbp")
+def pobierz_kurs_nbp(
+    request: Request,
+    token_kurs_nbp: str = Form(""),
+    waluta: str = Form(""),
+    data_wystawienia: str = Form(""),
+) -> Response:
+    """Kurs NBP do formularza faktury zagranicznej: ZLECENIE workerowi
+    (strona nie ma sieci), wynik to propozycja do RĘCZNEGO przepisania —
+    trasa nie dotyka pól formularza. Przycisk idzie z
+    `hx-include="closest form"`, więc przychodzi tu cały formularz;
+    trasa czyta tylko walutę, datę wystawienia (dzień, dla którego
+    szukamy ostatniego dnia roboczego; art. 31a ust. 1 ustawy o VAT) i
+    osobny token `token_kurs_nbp` — taki sam jak `token_operacji`
+    księgowania utknąłby w konflikcie przy zapisie faktury."""
+    token = operacje.sprawdz_token(token_kurs_nbp)
+    kod = waluta.strip().upper()
+    if not kod:
+        return fragment_zadania(
+            request, None, blad="Podaj walutę faktury przed pobraniem kursu.", status=400
+        )
+    dzien = data_wystawienia.strip()
+    try:
+        if not dzien:
+            raise ValueError
+        dzien = date.fromisoformat(dzien).isoformat()
+    except ValueError:
+        return fragment_zadania(
+            request,
+            None,
+            blad="Podaj datę wystawienia — kurs szukamy z ostatniego dnia roboczego przed tą datą.",
+            status=400,
+        )
+    with otworz(request, EKRAN) as kon:
+        try:
+            zadanie = kolejka.zlec(
+                kon.conn,
+                token,
+                "kurs_nbp_pobierz",
+                {"waluta": kod, "na_dzien": dzien},
+                kontekst=kon.kontekst(f"strona: pobranie kursu NBP dla {kod} z dnia {dzien}"),
             )
         except KolejkaError as blad:
             status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400

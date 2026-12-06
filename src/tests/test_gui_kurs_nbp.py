@@ -1,0 +1,178 @@
+"""Okno: przycisk „Pobierz z NBP" w dialogu faktury zagranicznej.
+
+Dialog w testach dostaje `httpx.Client` z atrapą (ten sam wzorzec co
+`KreatorFakturyDialog` i `test_gui_kontrahenci.py`), więc sieć nie jest
+dotykana. Sprawdzane jest to, co widać: pobranie na kliknięcie PODSTAWIA
+propozycję do pól kursu i tabeli (zapis robi dopiero „Dodaj i
+zaksięguj"), odmowy idą do etykiety, a puste waluta/data nie zlecają
+niczego.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+
+import httpx
+import pytest
+
+pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
+pytestmark = pytest.mark.gui
+
+from PySide6.QtCore import QDate
+
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.gui.dialogi_ksef import ZakupZagranicznyDialog
+from eliczydlo.gui.watek_bazy import WatekBazy
+from tests.conftest import oznacz_podmiot
+from tests.gui.fikstury_qt import PomostZadan
+
+_PIATEK = "2026-11-27"
+_PONIEDZIALEK = "2026-11-30"
+
+
+def _cfg(tmp_path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa Firma", "nip": "1122003017"},
+            "podatnik": {"imie": "Jan", "nazwisko": "Testowy"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "sciezki": {"eksport": "eksport"},
+            "ksef": {"srodowisko_domyslne": "test"},
+            "podatki": {},
+            "jpk": {},
+        },
+    )
+
+
+def _transport_nbp():
+    tabele = {
+        "2026-11-27": ("231/A/NBP/2026", {"EUR": "4.4673"}),
+        "2026-11-30": ("232/A/NBP/2026", {"EUR": "4.4732"}),
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        dzien = str(request.url).split("/tables/A/")[1].split("/")[0]
+        wpis = tabele.get(dzien)
+        if wpis is None:
+            return httpx.Response(404, json={"code": 404, "message": "Not Found - Brak danych"})
+        numer, kursy = wpis
+        pozycje = ", ".join(f'{{"currency":"test","code":"{k}","mid":{v}}}' for k, v in kursy.items())
+        return httpx.Response(
+            200,
+            text=f'[{{"table":"A","no":"{numer}","effectiveDate":"{dzien}","rates":[{pozycje}]}}]',
+        )
+
+    return httpx.MockTransport(handler)
+
+
+@pytest.fixture
+def watek_gotowy(qtbot, tmp_path, pomost_zadan: PomostZadan):
+    cfg = _cfg(tmp_path)
+    sciezka_bazy = tmp_path / "test.db"
+    conn_setup = db.polacz(sciezka_bazy)
+    db.migruj(conn_setup)
+    oznacz_podmiot(conn_setup)
+    conn_setup.close()
+
+    watek = WatekBazy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    yield cfg, watek, tmp_path / "test.db"
+    watek.zatrzymaj()
+    watek.wait()
+
+
+def _dialog(qtbot, watek_gotowy, pomost_zadan: PomostZadan) -> tuple[ZakupZagranicznyDialog, object]:
+    cfg, watek, _sciezka = watek_gotowy
+    dialog = ZakupZagranicznyDialog(
+        cfg, watek, client_testowy=httpx.Client(transport=_transport_nbp())
+    )
+    qtbot.addWidget(dialog)
+    return dialog, pomost_zadan
+
+
+def test_pobranie_podstawia_propozycje_do_pol(qtbot, watek_gotowy, pomost_zadan):
+    dialog, _ = _dialog(qtbot, watek_gotowy, pomost_zadan)
+    dialog._waluta.setText("EUR")
+    dialog._data_wystawienia.setDate(QDate(2026, 12, 1))
+
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        dialog._pobierz_kurs_nbp()
+
+    assert dialog._kurs.text() == "4,4732"
+    assert dialog._tabela.text() == "232/A/NBP/2026"
+    assert "propozycja" in dialog._etykieta_nbp.text().lower()
+    assert "232/A/NBP/2026" in dialog._etykieta_nbp.text()
+    assert dialog._przycisk_nbp.isEnabled(), "przycisk wraca po odpowiedzi"
+
+
+def test_pobranie_schodzi_do_piatku_dla_poniedzialku(qtbot, watek_gotowy, pomost_zadan):
+    dialog, _ = _dialog(qtbot, watek_gotowy, pomost_zadan)
+    dialog._waluta.setText("EUR")
+    dialog._data_wystawienia.setDate(QDate(2026, 11, 30))
+
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        dialog._pobierz_kurs_nbp()
+
+    assert dialog._kurs.text() == "4,4673"
+    assert dialog._tabela.text() == "231/A/NBP/2026"
+
+
+def test_bez_waluty_nic_nie_zleca(qtbot, watek_gotowy, pomost_zadan):
+    dialog, pomost = _dialog(qtbot, watek_gotowy, pomost_zadan)
+    dialog._waluta.setText("")
+    dialog._data_wystawienia.setDate(QDate(2026, 12, 1))
+
+    dialog._pobierz_kurs_nbp()
+
+    assert "walutę" in dialog._etykieta_nbp.text().lower()
+    assert dialog._kurs.text() == ""
+    assert pomost.wyniki == [], "odmowa nie idzie do wątku roboczego"
+
+
+def test_bez_daty_nic_nie_zleca(qtbot, watek_gotowy, pomost_zadan):
+    dialog, pomost = _dialog(qtbot, watek_gotowy, pomost_zadan)
+    dialog._waluta.setText("EUR")
+    # Pole daty startuje puste ("— wybierz datę —") — niczego nie wpisujemy.
+
+    dialog._pobierz_kurs_nbp()
+
+    assert "art. 31a" in dialog._etykieta_nbp.text()
+    assert pomost.wyniki == []
+
+
+def test_pln_odmawia_bez_sieci(qtbot, watek_gotowy, pomost_zadan):
+    dialog, pomost = _dialog(qtbot, watek_gotowy, pomost_zadan)
+    dialog._waluta.setText("PLN")
+    dialog._data_wystawienia.setDate(QDate(2026, 12, 1))
+
+    dialog._pobierz_kurs_nbp()
+
+    assert "PLN nie ma kursu" in dialog._etykieta_nbp.text()
+    assert pomost.wyniki == []
+
+
+def test_awaria_sieci_pokazuje_komunikat_i_pola_zostaja_puste(qtbot, watek_gotowy, pomost_zadan):
+    cfg, watek, _sciezka = watek_gotowy
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500, text="Internal Server Error")
+
+    dialog = ZakupZagranicznyDialog(
+        cfg, watek, client_testowy=httpx.Client(transport=httpx.MockTransport(handler))
+    )
+    qtbot.addWidget(dialog)
+    dialog._waluta.setText("EUR")
+    dialog._data_wystawienia.setDate(QDate(2026, 12, 1))
+
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        dialog._pobierz_kurs_nbp()
+
+    assert "NIE POBRANO" in dialog._etykieta_nbp.text()
+    assert dialog._kurs.text() == "" and dialog._tabela.text() == ""
+    assert dialog._przycisk_nbp.isEnabled()

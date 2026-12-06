@@ -18,6 +18,7 @@
   <form method="post" action="/faktury-zakup/zagraniczna" hx-post="/faktury-zakup/zagraniczna" hx-target="#wynik-zagraniczna">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_zagraniczna }}">
+    <input type="hidden" name="token_kurs_nbp" value="{{ token_kurs_nbp }}">
     <label for="z_numer">Numer faktury</label>
     <input type="text" id="z_numer" name="numer_faktury" required>
     <label for="z_dostawca">Usługodawca</label>
@@ -40,6 +41,8 @@
     <input type="text" id="z_kurs" name="kurs_nbp" inputmode="decimal" placeholder="np. 4,3100">
     <label for="z_tabela">Numer tabeli NBP</label>
     <input type="text" id="z_tabela" name="tabela_nbp" placeholder="np. 123/A/NBP/2026">
+    <button type="button" hx-post="/faktury-zakup/kurs-nbp" hx-target="#wynik-kurs-nbp" hx-include="closest form">Pobierz kurs z NBP</button>
+    <p class="przytlumiony">Pobranie idzie przez worker (strona nie ma łączności z NBP); wynik pojawi się poniżej i tylko TY przepisujesz go do pól kursu i tabeli. Kurs szukamy z ostatniego dnia roboczego przed datą wystawienia (art. 31a ustawy o VAT).</p>
     <label for="z_vat_koszty">Wliczyć obcy VAT do kosztów (tylko gdy podano polski VAT)</label>
     <select id="z_vat_koszty" name="vat_do_kosztow">
       <option value="" selected>— wybierz —</option>
@@ -52,6 +55,7 @@
     <button type="submit">Dodaj i zaksięguj</button>
   </form>
   <div id="wynik-zagraniczna" aria-live="polite"></div>
+  <div id="wynik-kurs-nbp" aria-live="polite"></div>
 </section>
 {% endif %}
 

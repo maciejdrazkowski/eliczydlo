@@ -173,6 +173,7 @@ def test_lista_domen_z_deploy_to_hosty_z_kodu():
         "bramka.jpk.mf.gov.pl": frozenset({443}),
         "bramka-test.jpk.mf.gov.pl": frozenset({443}),
         "wl-api.mf.gov.pl": frozenset({443}),
+        "api.nbp.pl": frozenset({443}),
         "oauth2.googleapis.com": frozenset({443}),
         "www.googleapis.com": frozenset({443}),
     }

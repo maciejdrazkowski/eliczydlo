@@ -530,7 +530,7 @@ class EkranFakturyZakupu(QWidget):
         )
 
     def _dodaj_zagraniczny(self) -> None:
-        dialog = ZakupZagranicznyDialog(parent=self)
+        dialog = ZakupZagranicznyDialog(self._cfg, self._watek, parent=self)
         if dialog.exec() != ZakupZagranicznyDialog.DialogCode.Accepted:
             return
         parametry = dialog.parametry()

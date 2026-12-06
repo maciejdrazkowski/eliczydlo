@@ -79,6 +79,7 @@ Właściwa naprawa to dodanie `client: httpx.Client | None = None` do
 | `tests/test_kontrahenci_bialalista.py::test_realny_e2e_nieprawidlowy_nip_format` | `siec_test` | `wl-api.mf.gov.pl` — zapytanie o NIP `1234567890` o błędnej sumie kontrolnej | Jw. Sprawdza kontrakt na błąd, a nie na dane, ale i tak potrzebuje żywego API | Przed wydaniem dotykającym `kontrahenci/bialalista.py` — pilnuje zasady „weryfikacja OSTRZEGA, nigdy nie BLOKUJE": błąd 4xx z API nie ma prawa zamienić się w wyjątek przerywający wystawianie faktury | `cd src && ./.venv/Scripts/python.exe -m pytest -m siec_test tests/test_kontrahenci_bialalista.py -v -s` |
 | `tests/test_core_backup.py::test_wyslij_do_celow_prawdziwy_rclone_round_trip` | `rclone_test` | Lokalny `rclone` + prawdziwe konto Google Drive, podkatalog `_test` na remote typu `crypt`; sprząta po sobie (`rclone purge`) | Wymaga sieci, konta Google i ręcznie skonfigurowanego remote'a. Bez konfiguracji test **sam się pomija** (`pytest.skip` z komunikatem) zamiast przechodzić na zielono udając wysyłkę | Przed KAŻDYM wydaniem dotykającym `core/backup.py` — backup to jedyne zabezpieczenie księgi przed utratą danych, a jego zepsucie nie daje żadnego objawu aż do dnia, w którym kopia jest potrzebna. Uruchomić też po podbiciu wersji `rclone` | `cd src && ./.venv/Scripts/python.exe -m pytest -m rclone_test tests/test_core_backup.py -v -s` |
 | `tests/test_edeklaracje_bramka.py::test_realny_wsdl_bramki_testowej_ma_operacje_ze_specyfikacji` | `siec_test` | `test-bramka.edeklaracje.gov.pl` (bramka e-Deklaracji, środowisko testowe) — wyłącznie GET `?wsdl`, nic nie jest wysyłane | Wymaga sieci; wynik zależy od dostępności cudzej bramki | Przed wydaniem dotykającym `edeklaracje/bramka.py`: sprawdza, że WSDL nadal ma operacje i `soapAction` ze Specyfikacji We-Wy v2.4 | `cd src && ./.venv/Scripts/python.exe -m pytest -m siec_test tests/test_edeklaracje_bramka.py -v -s` |
+| `tests/test_kursy_nbp.py::test_realne_api_nbp_ustalona_tabela_historyczna` | `siec_test` | `api.nbp.pl` (kursy średnie, tabela A) — zapytanie o tabelę 232/A/NBP/2026, historyczną i przez NBP niezmienną (EUR 4,4732) | Wymaga sieci; test celuje w tabelę historyczną właśnie dlatego, że kursy bieżące zależą od dzisiejszej publikacji NBP i nie są deterministyczne | Przed wydaniem dotykającym `kursy/nbp.py` — jedyny dowód, że moduł czyta prawdziwy kształt odpowiedzi api.nbp.pl (Decimal, numer tabeli, data publikacji, schodzenie do dnia roboczego) | `cd src && ./.venv/Scripts/python.exe -m pytest -m siec_test tests/test_kursy_nbp.py -v -s` |
 
 ## Warunki wstępne
 
@@ -90,7 +91,7 @@ na TE i faktura do pobrania) zakłada sam test skryptem `scripts/ksef_testdata.p
 Potrzebna jest wyłącznie sieć i działające `api-test.ksef.mf.gov.pl`.
 
 **`siec_test`** — nic do ustawienia poza siecią. Zapytania do
-`wl-api.mf.gov.pl` są anonimowe.
+`wl-api.mf.gov.pl` i `api.nbp.pl` są anonimowe.
 
 **`rclone_test`** — wymaga remote'a `crypt` skonfigurowanego ręcznie wg
 `src/eliczydlo/core/README.md` (sekcja „Konfiguracja crypt") i wpisu

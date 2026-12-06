@@ -14,6 +14,9 @@ bramka-test.jpk.mf.gov.pl
 # Biała lista podatników VAT (kontrahenci/bialalista.py _BASE_URL, _BASE_URL_RACHUNEK)
 wl-api.mf.gov.pl
 
+# Kursy średnie NBP (kursy/nbp.py _BASE_URL; api.nbp.pl, bez sekretów)
+api.nbp.pl
+
 # Google Drive przez rclone
 oauth2.googleapis.com
 www.googleapis.com

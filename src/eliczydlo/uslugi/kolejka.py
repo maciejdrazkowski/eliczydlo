@@ -58,6 +58,7 @@ RODZAJE: frozenset[str] = frozenset(
         "jpk_wyslij_v7m",
         "kontrahent_sprawdz",
         "rachunek_dostawcy_sprawdz",
+        "kurs_nbp_pobierz",
         "backup_wyslij",
         "backup_pliki",
         "edeklaracje_wyslij_test",
@@ -131,6 +132,7 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "faktura_zakupu_id": "int?",
         "kwota": "kwota?",
     },
+    "kurs_nbp_pobierz": {"waluta": "str", "na_dzien": "data?"},
     "backup_wyslij": {"zrzut": "sciezka"},
     "backup_pliki": {},
     # Bez `kwota_przychodu`: tego rodzaju `zlec` nie przyjmuje (RODZAJE_BEZ_DEKODERA).

@@ -218,6 +218,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
 _ZAPISY_Z_OPISEM: dict[str, OpisZapisu] = {
     # Sieć: klienta HTTP dokłada wykonawca, okno przesyła tylko resztę.
     "sprawdz_kontrahenta": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
+    "pobierz_kurs_nbp": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     "sprawdz_rachunek_dostawcy": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     "rozstrzygnij_probe_ksef": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     "wykonaj_ksef_pull": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
