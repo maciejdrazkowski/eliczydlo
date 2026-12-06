@@ -132,6 +132,13 @@ MAPA: dict[str, Wpis] = {
     "zapisz_ustawienia_firmy": Wpis("centrum_ustawienia_firmy", "5"),
     "zapisz_kalendarz": Wpis("skrzynka", "1e"),
     "zmien_srodowisko_ksef": Wpis("ustawienia", "5"),
+    # Sprawdzenie nowej wersji: okno, strona i konsola wołają tę samą
+    # funkcję; na stronie sieć idzie przez kolejkę workera.
+    "sprawdz_aktualizacje_programu": Wpis("ustawienia", "5"),
+    # Kopia przed aktualizacją: okno i strona wołają tę samą funkcję co
+    # `aktualizacja kopia` w konsoli (lokalnie, bez sieci — jak kopia
+    # na ekranie Backup).
+    "zrob_kopie_przed_aktualizacja": Wpis("ustawienia", "5"),
 }
 
 

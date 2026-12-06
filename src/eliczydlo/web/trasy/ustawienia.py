@@ -18,11 +18,15 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import Response
 
 from eliczydlo import __version__
+from eliczydlo.bledy import KolejkaError
 from eliczydlo.klienci import polecenia
+from eliczydlo.uslugi import kolejka
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import potwierdz, uruchom
 from eliczydlo.web.ekrany import Ekran, KontekstEkranu, otworz, strona_ekranu
+from eliczydlo.web.operacje import sprawdz_token
 from eliczydlo.web.srodowisko_ksef import SRODOWISKA, srodowisko_ksef, ustaw_srodowisko_ksef
+from eliczydlo.web.trasy.zadania import fragment_zadania
 
 router = APIRouter()
 EKRAN = Ekran(
@@ -61,7 +65,70 @@ def ustawienia(request: Request) -> Response:
             "fraza": fraza_zmiany(docelowe),
             "o_programie": o_programie,
             "token_srodowiska": operacje.nowy_token(),
+            "token_aktualizacji": operacje.nowy_token(),
+            "token_kopii": operacje.nowy_token(),
         },
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/aktualizacja-sprawdz")
+def sprawdz_aktualizacje(
+    request: Request,
+    token_operacji: str = Form(""),
+) -> Response:
+    """Sprawdzenie GitHub Releases NA POLECENIE użytkownika strony.
+
+    Sieć na stronie idzie WYŁĄCZNIE przez kolejkę workera (ten sam
+    kontrakt co sprawdzenie białej listy): trasa tylko ZLECĄ zadanie
+    `aktualizacja_sprawdz` i zwraca fragment stanu, który odpytuje sam
+    siebie co 2 s. Stan zadania odpytuje `GET /zadania/{token}`; dowodem
+    sprawdzenia jest wpis `aktualizacja_sprawdz` w `dziennik_zdarzen`,
+    nie komunikat na stronie."""
+    token = sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+        try:
+            zadanie = kolejka.zlec(
+                kon.conn,
+                token,
+                "aktualizacja_sprawdz",
+                {},
+                kontekst=kon.kontekst("strona: sprawdzenie nowej wersji programu"),
+            )
+        except KolejkaError as blad:
+            return fragment_zadania(request, None, blad=str(blad), status=400)
+    return fragment_zadania(request, zadanie)
+
+
+@router.post(f"{EKRAN.sciezka}/aktualizacja-kopia")
+def kopia_przed_aktualizacja(
+    request: Request,
+    token_operacji: str = Form(""),
+    wersja: str = Form(""),
+) -> Response:
+    """Kopia bazy PRZED instalacją nowej wersji — operacja LOKALNA w
+    procesie strony (ten sam kontrakt co kopia na ekranie Backup):
+    bez sieci, z jednorazowym tokenem, ta sama funkcja co
+    `aktualizacja kopia` w konsoli i przycisk w oknie (reguła 4).
+    Numer wersji docelowej pochodzi od użytkownika z wyniku sprawdzenia;
+    odmowa przy pustym numerze jest wynikiem formularza, zanim ruszy
+    krok nieodwracalny (VACUUM INTO)."""
+
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        zrzut = polecenia.zrob_kopie_przed_aktualizacja(
+            kon.cfg, kon.conn, wersja, kontekst=kon.kontekst("strona: kopia przed aktualizacją")
+        )
+        return [
+            f"Kopia przed aktualizacją do {wersja.strip()}: {zrzut.nazwa_pliku} (SHA-256 {zrzut.sha256}).",
+            "Możesz uruchomić instalator nowej wersji.",
+        ]
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="aktualizacja_kopia",
+        tytul="Kopia przed aktualizacją",
+        token=token_operacji,
+        wykonaj=wykonaj,
     )
 
 

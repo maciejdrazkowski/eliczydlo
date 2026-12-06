@@ -180,6 +180,20 @@ def _kurs_nbp_pobierz(wynik: dict[str, Any]) -> list[str]:
         "zwykłą drogą — program sam niczego nie wpisuje.",
     ]
 
+def _aktualizacja_sprawdz(wynik: dict[str, Any]) -> list[str]:
+    najnowsza = tekst(wynik.get("najnowsza"))
+    lokalna = tekst(wynik.get("lokalna"))
+    if wynik.get("blad"):
+        return [f"Nie udało się sprawdzić: {tekst(wynik.get('blad'))}"]
+    if wynik.get("jest_nowa"):
+        return [
+            f"Dostępna nowa wersja: {najnowsza} (bieżąca: {lokalna}).",
+            f"Adres wydania: {tekst(wynik.get('adres'))}.",
+            "Zanim zainstalujesz, zrób kopię bazy: `aktualizacja kopia "
+            f"--wersja {najnowsza}` (albo przycisk na ekranie Backup).",
+        ]
+    return [f"Program jest aktualny (wersja {lokalna})."]
+
 
 PODSUMOWANIA: dict[str, Podsumowanie] = {
     "edeklaracje_status_test": _edeklaracje_status_test,
@@ -192,6 +206,7 @@ PODSUMOWANIA: dict[str, Podsumowanie] = {
     "ksef_pull": _ksef_pull,
     "ksef_rozstrzygnij_probe": _ksef_rozstrzygnij_probe,
     "faktura_wystaw": _faktura_wystaw,
+    "aktualizacja_sprawdz": _aktualizacja_sprawdz,
 }
 
 

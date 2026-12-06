@@ -1058,7 +1058,7 @@ def test_kazda_pozycja_menu_pod_awatarem_przelacza_na_istniejacy_ekran(
     okno = _okno_po_pierwszym_odczycie(qtbot, pomost_zadan, watek_gotowy)
 
     for klucz in okno._naglowek.menu_uzytkownika.klucze():
-        if klucz == okno_glowne._KLUCZ_O_PROGRAMIE:
+        if klucz in (okno_glowne._KLUCZ_O_PROGRAMIE, okno_glowne._KLUCZ_AKTUALIZACJA):
             continue
         okno._naglowek.menu_uzytkownika.pozycja_wybrana.emit(klucz)
         assert okno._stos_ekranow.currentIndex() == okno._numer_ekranu[klucz], (

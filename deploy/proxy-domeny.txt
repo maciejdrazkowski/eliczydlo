@@ -13,6 +13,8 @@ bramka-test.jpk.mf.gov.pl
 
 # Biała lista podatników VAT (kontrahenci/bialalista.py _BASE_URL, _BASE_URL_RACHUNEK)
 wl-api.mf.gov.pl
+# GitHub Releases (uslugi/aktualizacje.py _URL_NAJNOWSZE_WYDANIE)
+api.github.com
 
 # Kursy średnie NBP (kursy/nbp.py _BASE_URL; api.nbp.pl, bez sekretów)
 api.nbp.pl
