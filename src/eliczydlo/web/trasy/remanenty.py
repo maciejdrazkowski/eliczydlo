@@ -28,9 +28,6 @@ from fastapi.responses import Response
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.klienci import polecenia
 from eliczydlo.klienci.formularze_remanentu import (
-
-    BrakPozycjiSpisuError,
-    NiezgodnoscZArkuszemError,
     SpisRemanentu,
     zbierz_spis,
 )
@@ -250,7 +247,7 @@ def podglad(
         data = _data_spisu(rodzaj, rok_i, data_spisu)
         try:
             spis = _spis(wiersze, bool(spis_pusty))
-        except (NieprawidloweDaneError, NiezgodnoscZArkuszemError, BrakPozycjiSpisuError) as blad:
+        except NieprawidloweDaneError as blad:
             widok = _widok(
                 kon,
                 rok_i,
@@ -311,7 +308,7 @@ def zapisz(
         data = _data_spisu(rodzaj, rok_i, data_spisu)
         try:
             spis = _spis(wiersze, bool(spis_pusty))
-        except (NieprawidloweDaneError, NiezgodnoscZArkuszemError, BrakPozycjiSpisuError) as blad:
+        except NieprawidloweDaneError as blad:
             raise HTTPException(status_code=400, detail=str(blad)) from blad
 
         def wykonaj() -> dict[str, Any]:

@@ -65,7 +65,6 @@ _SPRZEDAZ = date(2026, 8, 10)
 _TERMIN = date(2026, 8, 24)
 _NIP_ODBIORCY = "1111111111"
 
-
 class Spolka:
     """Komplet uchwytów jednego podmiotu testowego.
 
@@ -85,7 +84,6 @@ class Spolka:
         self.conn = conn
         self.plik_config = plik_config
         self.sciezka_bazy = sciezka_bazy
-
 
 @pytest.fixture
 def spolka(tmp_path: Path):
@@ -124,7 +122,6 @@ def spolka(tmp_path: Path):
     yield Spolka(cfg, conn, wynik.plik_config, wynik.sciezka_bazy)
     conn.close()
 
-
 @pytest.fixture
 def jdg(tmp_path: Path):
     """Jednoosobowa działalność — druga gałąź tej samej funkcji."""
@@ -141,7 +138,6 @@ def jdg(tmp_path: Path):
     zasiej_zbieg_tytulow(conn)
     yield Spolka(cfg, conn, wynik.plik_config, wynik.sciezka_bazy)
     conn.close()
-
 
 def _wstaw_fakture_sprzedazy(
     conn: sqlite3.Connection, *, numer: str = "FV/2026/1"
@@ -200,7 +196,6 @@ def _wstaw_fakture_sprzedazy(
     conn.commit()
     return faktura_id
 
-
 def _wstaw_fakture_zakupu_z_ksef(
     conn: sqlite3.Connection, *, numer: str = "FZ/2026/7"
 ) -> int:
@@ -228,10 +223,8 @@ def _wstaw_fakture_zakupu_z_ksef(
     conn.commit()
     return int(kursor.lastrowid or 0)
 
-
 def _nazwy_pozycji(wyliczenia) -> tuple[str, ...]:
     return tuple(pozycja.nazwa for pozycja in wyliczenia.pozycje)
-
 
 def _wpisy_dziennika(sciezka_bazy: Path, operacja: str) -> list[dict[str, object]]:
     """Wiersze `dziennik_zdarzen` o danej operacji — odczytane NOWYM
@@ -260,11 +253,9 @@ def _wpisy_dziennika(sciezka_bazy: Path, operacja: str) -> list[dict[str, object
     finally:
         conn.close()
 
-
 # ---------------------------------------------------------------------
 # 1. Krok 4: bez PIT-36L i bez składki zdrowotnej
 # ---------------------------------------------------------------------
-
 
 def test_wyliczenia_spolki_nie_maja_pit_ani_skladki_zdrowotnej(spolka) -> None:
     """Kryterium odbioru nr 1.
@@ -289,7 +280,6 @@ def test_wyliczenia_spolki_nie_maja_pit_ani_skladki_zdrowotnej(spolka) -> None:
     assert "Składka zdrowotna" in wszystkie
     assert "PIT-36L" in wszystkie
     assert "art. 66 ust. 1" in wszystkie
-
 
 def test_brak_kartoteki_cit_nie_daje_zera(tmp_path: Path) -> None:
     """Reguła twarda 5 w miejscu, w którym najłatwiej ją złamać.
@@ -327,11 +317,9 @@ def test_brak_kartoteki_cit_nie_daje_zera(tmp_path: Path) -> None:
     assert "kartoteki podatkowej" in cit.zastrzezenie
     assert wyliczenia.razem_tekst == "—"
 
-
 # ---------------------------------------------------------------------
 # 2. Krok 3: zatwierdzony dekret zdejmuje blokadę
 # ---------------------------------------------------------------------
-
 
 def test_dekretacja_zdejmuje_fakture_sprzedazy_niekompletna(spolka) -> None:
     """Kryterium odbioru nr 2, mierzone w dwóch stanach tej
@@ -366,11 +354,9 @@ def test_dekretacja_zdejmuje_fakture_sprzedazy_niekompletna(spolka) -> None:
         p.kod for p in po.problemy if p.kod == "faktura_sprzedazy_niekompletna"
     ] == []
 
-
 # ---------------------------------------------------------------------
 # 3. Żadna podpowiedź nie odsyła do polecenia, które odmówi
 # ---------------------------------------------------------------------
-
 
 def test_zaden_problem_spolki_nie_odsyla_do_kpir_zaksieguj(spolka) -> None:
     """Kryterium odbioru nr 3 — jedna asercja pokrywająca OBIE
@@ -403,11 +389,9 @@ def test_zaden_problem_spolki_nie_odsyla_do_kpir_zaksieguj(spolka) -> None:
     assert any("ksiegi dekret zakup" in p.rozwiazanie for p in stan.problemy)
     assert any("ksiegi dekret sprzedaz" in p.rozwiazanie for p in stan.problemy)
 
-
 # ---------------------------------------------------------------------
 # 4. Krok 7 mówi o okresie obrotowym
 # ---------------------------------------------------------------------
-
 
 def test_podsumowanie_zamkniecia_mowi_o_okresie_obrotowym(spolka) -> None:
     """Kryterium odbioru nr 4.
@@ -425,7 +409,6 @@ def test_podsumowanie_zamkniecia_mowi_o_okresie_obrotowym(spolka) -> None:
     assert podsumowanie.okres_obrotowy_nazwa == "2026"
     assert tuple(nazwa for nazwa, _ in podsumowanie.kwoty) == ("Zaliczka CIT", "VAT")
 
-
 def test_podsumowanie_jdg_zostaje_bez_okresu_obrotowego(jdg) -> None:
     """Druga gałąź tej samej funkcji: jednoosobowa działalność okresów
     obrotowych nie ma i pola mają to mówić pustką, a nie liczbą z
@@ -442,11 +425,9 @@ def test_podsumowanie_jdg_zostaje_bez_okresu_obrotowego(jdg) -> None:
         "VAT",
     )
 
-
 # ---------------------------------------------------------------------
 # 5. Siedem kroków jedną funkcją, także z wiersza poleceń
 # ---------------------------------------------------------------------
-
 
 def test_stan_miesiaca_spolki_daje_siedem_krokow(spolka) -> None:
     """Wymaganie: `stan_miesiaca` jest JEDNYM wejściem obu form.
@@ -458,7 +439,6 @@ def test_stan_miesiaca_spolki_daje_siedem_krokow(spolka) -> None:
     assert len(stan.kroki) == 7
     assert [k.nazwa for k in stan.kroki] == list(uslugi_rozliczenie.NAZWY_KROKOW)
     assert stan.okres == _OKRES
-
 
 def test_krok_6_spolki_pyta_o_tor_cit_a_nie_o_skladke(spolka) -> None:
     """Krok 6 domyka się po wpłatach TORU CIT (`wplaty.RODZAJE_TORU_CIT`).
@@ -480,7 +460,6 @@ def test_krok_6_spolki_pyta_o_tor_cit_a_nie_o_skladke(spolka) -> None:
     stan = uslugi_rozliczenie.stan_miesiaca(spolka.cfg, spolka.conn, _OKRES)
     assert stan.kroki[5].status == "Zakończone"
 
-
 def test_platnosci_spolki_to_cit_i_vat(spolka) -> None:
     """Krok 6, model widoku: dwa zobowiązania toru CIT zamiast trzech
     toru PIT. `RODZAJ_ZALICZKA_CIT` (migracja 0037) dostaje tu swojego
@@ -501,7 +480,6 @@ def test_platnosci_spolki_to_cit_i_vat(spolka) -> None:
     # zeznaniem rocznym), okres w zapisie formularza i NIP spółki.
     assert platnosci.pozycje[0].tytul_przelewu == f"CIT 26M08 / NIP {spolka.cfg.firma_nip}"
     assert platnosci.pozycje[1].tytul_przelewu == f"JPK-V7M 26M08 / NIP {spolka.cfg.firma_nip}"
-
 
 def test_kwartalnik_nie_dostaje_zobowiazania_cit_za_sierpien(spolka) -> None:
     """Krok 6 po: miesiąc SPOZA kalendarza zaliczek nie
@@ -547,7 +525,6 @@ def test_kwartalnik_nie_dostaje_zobowiazania_cit_za_sierpien(spolka) -> None:
         wplaty.RODZAJ_VAT,
     ), [p.nazwa for p in wrzesien.pozycje]
     assert wrzesien.pozycje[0].termin == "2026-10-20"
-
 
 def test_status_kroku_4_nie_klamie_wobec_karty_zaliczki(spolka) -> None:
     """ krok 4 i karta „Zaliczka CIT" mają mówić to samo, bo obie
@@ -599,7 +576,6 @@ def test_status_kroku_4_nie_klamie_wobec_karty_zaliczki(spolka) -> None:
             assert kwota == "—", (opis, status, kwota)
     assert [s for _, s, _ in stany] == ["Zakończone", "Zablokowane"], stany
 
-
 def test_bez_kartoteki_zobowiazanie_cit_bez_terminu_i_z_powodem(spolka) -> None:
     """ od strony braku i reguła twarda 5: bez kartoteki podatkowej
     program nie zna ani kwoty, ani kalendarza zaliczek — więc nie wpisuje
@@ -621,7 +597,6 @@ def test_bez_kartoteki_zobowiazanie_cit_bez_terminu_i_z_powodem(spolka) -> None:
     assert cit.tytul_przelewu == "", cit
     assert cit.kwota_tekst == "—", cit
     assert "cit profil ustal" in cit.nazwa, cit.nazwa
-
 
 def test_cli_rozliczenie_status_spolki_konczy_sie_zerem(spolka, capsys) -> None:
     """Mierzone przez `main` —
@@ -652,11 +627,9 @@ def test_cli_rozliczenie_status_spolki_konczy_sie_zerem(spolka, capsys) -> None:
     assert "Można domknąć miesiąc: TAK" in wydruk
     assert "Można zamknąć miesiąc" not in wydruk
 
-
 # ---------------------------------------------------------------------
 # 6. Miękkie domknięcie zostawia ślad
 # ---------------------------------------------------------------------
-
 
 def test_domkniecie_zapisuje_wiersz_w_dzienniku_zdarzen(spolka) -> None:
     """Wymaganie i reguła twarda 3 naraz: dowodem domknięcia jest
@@ -690,7 +663,6 @@ def test_domkniecie_zapisuje_wiersz_w_dzienniku_zdarzen(spolka) -> None:
     # „starszy wpis nie miał jeszcze tego pola".
     assert dane_po["wbrew_czemu"] == []
 
-
 def test_domkniecie_wbrew_ostrzezeniom_zapisuje_wbrew_czemu(spolka) -> None:
     """Furtka jest ta sama, co przy zamknięciu miesiąca KPiR — razem z
     wymogiem uzasadnienia. Ślad ma powiedzieć, WBREW CZEMU miesiąc
@@ -720,7 +692,7 @@ def test_domkniecie_wbrew_ostrzezeniom_zapisuje_wbrew_czemu(spolka) -> None:
     assert any(p.kod == "duplikat_dokumentu" and p.obchodzalna for p in stan.problemy)
 
     # Bez uzasadnienia furtka jest zamknięta.
-    with pytest.raises(uslugi_rozliczenie.MiesiacNiegotowyError):
+    with pytest.raises(uslugi_rozliczenie.RozliczenieError):
         uslugi_rozliczenie.domknij_miesiac(
             spolka.cfg,
             spolka.conn,
@@ -748,7 +720,6 @@ def test_domkniecie_wbrew_ostrzezeniom_zapisuje_wbrew_czemu(spolka) -> None:
     assert [w["kod"] for w in dane_po["wbrew_czemu"]] == ["duplikat_dokumentu"]
     assert "ta sama faktura" in dane_po["uzasadnienie"]
 
-
 def test_domkniecie_nie_dotyczy_toru_kpir(jdg) -> None:
     """Jednoosobowa działalność ma zamknięcie miesiąca PRAWDZIWE — z
     pieczęcią i sumą kontrolną. Druga, słabsza droga o tej samej nazwie
@@ -763,11 +734,9 @@ def test_domkniecie_nie_dotyczy_toru_kpir(jdg) -> None:
         )
     assert "kpir zamknij" in str(blad.value)
 
-
 # ---------------------------------------------------------------------
 # 7. Dekret roboczy blokuje wysyłkę JPK_V7M
 # ---------------------------------------------------------------------
-
 
 def test_dekret_roboczy_blokuje_wysylke_jpk_v7m(spolka) -> None:
     """Wymaganie, mierzone SELECT-em i bramą naraz.
@@ -798,7 +767,7 @@ def test_dekret_roboczy_blokuje_wysylke_jpk_v7m(spolka) -> None:
     ).fetchone()[0]
     assert status == "roboczy"
 
-    with pytest.raises(uslugi_rozliczenie.WysylkaZablokowanaError) as blad:
+    with pytest.raises(uslugi_rozliczenie.RozliczenieError) as blad:
         uslugi_rozliczenie.waliduj_gotowosc_wysylki(spolka.cfg, spolka.conn, _OKRES)
     assert "roboczy" in str(blad.value).lower()
 
@@ -816,7 +785,6 @@ def test_dekret_roboczy_blokuje_wysylke_jpk_v7m(spolka) -> None:
         dekret_id=dekret_id,
     )
     uslugi_rozliczenie.waliduj_gotowosc_wysylki(spolka.cfg, spolka.conn, _OKRES)
-
 
 def test_brak_okresu_obrotowego_jest_zdaniem_a_nie_pusta_lista(
     tmp_path: Path,
@@ -847,7 +815,6 @@ def test_brak_okresu_obrotowego_jest_zdaniem_a_nie_pusta_lista(
     assert braki[0].blokuje_wysylke is True
     assert "ksiegi okres otworz" in braki[0].rozwiazanie
     assert stan.kroki[3].status == "Zablokowane"
-
 
 def test_waliduj_gotowosc_roku_spolki_liczy_okresem_obrotowym(spolka) -> None:
     """Wymaganie: rokiem spółki jest okres obrotowy, nie kalendarz.

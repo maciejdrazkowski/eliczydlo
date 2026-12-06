@@ -49,7 +49,6 @@ from tests.conftest import oznacz_podmiot
 
 ROK = 2026
 
-
 @pytest.fixture
 def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
@@ -57,7 +56,6 @@ def conn(tmp_path):
     oznacz_podmiot(polaczenie)
     yield polaczenie
     polaczenie.close()
-
 
 @pytest.fixture
 def cfg(tmp_path) -> Konfiguracja:
@@ -77,7 +75,6 @@ def cfg(tmp_path) -> Konfiguracja:
             "podatki": {"nip_pracodawcow": []},
         },
     )
-
 
 def _rok_gotowy_do_zamkniecia(conn: sqlite3.Connection) -> None:
     """Rok kompletny w rozumieniu `waliduj_kompletnosc_roku`: oba
@@ -110,7 +107,6 @@ def _rok_gotowy_do_zamkniecia(conn: sqlite3.Connection) -> None:
         conn, rok=ROK, data_spisu=date(ROK, 12, 31), wartosc=Decimal("0")
     )
 
-
 def _otwarta_proba_ksef(conn: sqlite3.Connection, data_wystawienia: str | None) -> int:
     """Próba wysyłki otwarta PO zamknięciu miesięcy — dokładnie ten
     porządek zdarzeń, który przechodził niezauważony."""
@@ -127,7 +123,6 @@ def _otwarta_proba_ksef(conn: sqlite3.Connection, data_wystawienia: str | None) 
     with transakcja(conn):
         return ksef_proba.otworz_probe(conn, faktura_id, "FV/2026/9", "test")
 
-
 def _dwa_zaksiegowane_dokumenty(conn: sqlite3.Connection, *, data: str) -> None:
     for i in (1, 2):
         conn.execute(
@@ -142,7 +137,6 @@ def _dwa_zaksiegowane_dokumenty(conn: sqlite3.Connection, *, data: str) -> None:
         )
     conn.commit()
 
-
 def test_rok_zamyka_sie_gdy_nic_nie_wisi(cfg, conn, kontekst):
     """Twierdzenie pozytywne po drugiej stronie: bramka roczna nie odmawia
     wszystkiego jak leci. Bez tego testu każda odmowa niżej przechodziłaby
@@ -154,7 +148,6 @@ def test_rok_zamyka_sie_gdy_nic_nie_wisi(cfg, conn, kontekst):
     assert wynik.rok == ROK
     assert kpir_zamkniecie_roku.czy_rok_zamkniety(conn, ROK) is True
 
-
 def test_proba_otwarta_po_zamknieciu_miesiaca_blokuje_rok(cfg, conn, kontekst):
     """Stan zmierzony — wtedy przechodził bez odmowy."""
     _rok_gotowy_do_zamkniecia(conn)
@@ -163,18 +156,21 @@ def test_proba_otwarta_po_zamknieciu_miesiaca_blokuje_rok(cfg, conn, kontekst):
     # Warunek wstępny: miesiąc JEST zamknięty, a mimo to coś w nim wisi.
     assert kpir_zamkniecie.czy_zamkniety(conn, f"{ROK}-09") is True
 
-    with pytest.raises(uslugi_rozliczenie.RokNiegotowyError) as awaria:
+    with pytest.raises(uslugi_rozliczenie.RozliczenieError) as awaria:
         uslugi_kpir.zamknij_rok_i_eksportuj(cfg, conn, ROK, kontekst=kontekst)
 
     assert f"{ROK}-09" in str(awaria.value)
     assert f"ksef rozstrzygnij --proba {proba_id}" in str(awaria.value)
-    assert list(awaria.value.problemy_wg_miesiaca) == [f"{ROK}-09"]
+    # Odmowa wymienia {ROK}-09 jako JEDYNY miesiąc z nieobchodzalnymi
+    # blokadami (scalonej klasie odmowy pola juz nie zostaly).
+    tresc = str(awaria.value)
+    assert f"  {ROK}-09:" in tresc
+    assert tresc.count(f"  {ROK}-") == 1
 
     # Twierdzenie pozytywne o skutku: pieczęci roku nie ma, a próba nadal
     # jest otwarta — nic się nie „rozwiązało" samo.
     assert kpir_zamkniecie_roku.czy_rok_zamkniety(conn, ROK) is False
     assert len(ksef_proba.otwarte_proby(conn)) == 1
-
 
 def test_proba_bez_daty_wystawienia_blokuje_rok(cfg, conn, kontekst):
     """Data nieznana należy do każdego okresu — także do każdego miesiąca
@@ -183,18 +179,17 @@ def test_proba_bez_daty_wystawienia_blokuje_rok(cfg, conn, kontekst):
     _rok_gotowy_do_zamkniecia(conn)
     _otwarta_proba_ksef(conn, None)
 
-    with pytest.raises(uslugi_rozliczenie.RokNiegotowyError):
+    with pytest.raises(uslugi_rozliczenie.RozliczenieError):
         uslugi_kpir.zamknij_rok_i_eksportuj(cfg, conn, ROK, kontekst=kontekst)
 
     assert kpir_zamkniecie_roku.czy_rok_zamkniety(conn, ROK) is False
-
 
 def test_rozstrzygnieta_proba_odblokowuje_rok(cfg, conn, kontekst):
     """Bramka ma puszczać po rozstrzygnięciu — inaczej instrukcja z
     komunikatu prowadziłaby donikąd, a rok byłby nie do zamknięcia."""
     _rok_gotowy_do_zamkniecia(conn)
     _otwarta_proba_ksef(conn, f"{ROK}-09-20")
-    with pytest.raises(uslugi_rozliczenie.RokNiegotowyError):
+    with pytest.raises(uslugi_rozliczenie.RozliczenieError):
         uslugi_kpir.zamknij_rok_i_eksportuj(cfg, conn, ROK, kontekst=kontekst)
 
     conn.execute(
@@ -206,7 +201,6 @@ def test_rozstrzygnieta_proba_odblokowuje_rok(cfg, conn, kontekst):
     uslugi_kpir.zamknij_rok_i_eksportuj(cfg, conn, ROK, kontekst=kontekst)
 
     assert kpir_zamkniecie_roku.czy_rok_zamkniety(conn, ROK) is True
-
 
 def test_duplikat_rozstrzygniety_przy_miesiacu_nie_blokuje_roku(cfg, conn, kontekst):
     """Blokada OBCHODZALNA nie wraca przy zamknięciu roku. Gdyby wracała,
@@ -232,14 +226,13 @@ def test_duplikat_rozstrzygniety_przy_miesiacu_nie_blokuje_roku(cfg, conn, konte
 
     assert kpir_zamkniecie_roku.czy_rok_zamkniety(conn, ROK) is True
 
-
 def test_odmowa_roku_nie_zostawia_polowy_pieczeci(cfg, conn, kontekst):
     """Bramka i pieczęć roczna są w jednej transakcji — po odmowie nie ma
     ani wiersza `zamkniecie_roku`, ani wpisu w dzienniku."""
     _rok_gotowy_do_zamkniecia(conn)
     _otwarta_proba_ksef(conn, f"{ROK}-09-20")
 
-    with pytest.raises(uslugi_rozliczenie.RokNiegotowyError):
+    with pytest.raises(uslugi_rozliczenie.RozliczenieError):
         uslugi_kpir.zamknij_rok_i_eksportuj(cfg, conn, ROK, kontekst=kontekst)
 
     assert (

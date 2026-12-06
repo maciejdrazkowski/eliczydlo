@@ -33,7 +33,6 @@ _UPOREF = "DOSYLKA-UPO-1"
 _KSEF_NUMBER = "DOSYLKA-KSEF-0001"
 _BL_REQUEST_ID = "DOSYLKA-BL-REQUEST-1"
 
-
 def _cert_mf_b64der() -> str:
     klucz = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     nazwa = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Mock MF")])
@@ -48,7 +47,6 @@ def _cert_mf_b64der() -> str:
         .sign(klucz, hashes.SHA256())
     )
     return base64.b64encode(cert.public_bytes(Encoding.DER)).decode()
-
 
 def _mock_handler(request: httpx.Request) -> httpx.Response:
     path = request.url.path
@@ -108,7 +106,6 @@ def _mock_handler(request: httpx.Request) -> httpx.Response:
         )
     raise AssertionError(f"Nieoczekiwane zapytanie w mocku: {request.method} {path}")
 
-
 @pytest.fixture
 def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
@@ -116,7 +113,6 @@ def conn(tmp_path):
     wstaw_rachunek_wlasny_domyslny(polaczenie)
     yield polaczenie
     polaczenie.close()
-
 
 @pytest.fixture
 def cfg(tmp_path) -> Konfiguracja:
@@ -139,7 +135,6 @@ def cfg(tmp_path) -> Konfiguracja:
         },
     )
 
-
 def _zbuduj_dane(numer: str) -> DaneFaktury:
     return DaneFaktury(
         numer=numer,
@@ -154,10 +149,8 @@ def _zbuduj_dane(numer: str) -> DaneFaktury:
         ),
     )
 
-
 def test_dosylka_bez_faktur_offline_zwraca_pusta_liste(conn, cfg):
     assert ksef_dosylka.dosylka(cfg, conn, srodowisko="test") == []
-
 
 def test_dosylka_bez_faktur_offline_nie_uwierzytelnia(conn, cfg, monkeypatch):
     """: inwariant, na którym stoi kolejność w `WynikDosylkiFaktury.
@@ -184,7 +177,6 @@ def test_dosylka_bez_faktur_offline_nie_uwierzytelnia(conn, cfg, monkeypatch):
     monkeypatch.setattr(ksef_dosylka.ksef_auth, "uwierzytelnij", _nie_wolno_uwierzytelniac)
 
     assert ksef_dosylka.dosylka(cfg, conn, srodowisko="test") == []
-
 
 def test_dosylka_wysyla_fakture_offline_i_aktualizuje_status(conn, cfg):
     # Wystawienie w trybie offline nie dotyka KSeF — ale `bialalista.sprawdz`
@@ -226,7 +218,6 @@ def test_dosylka_wysyla_fakture_offline_i_aktualizuje_status(conn, cfg):
 
     assert Path(wiersz["sciezka_upo"]).is_file()
 
-
 def test_termin_dosylki_offline24_daje_nastepny_dzien_roboczy():
     """art. 106nda ust. 2 ustawy o VAT: dosyłka „niepóźniej niż
     w NASTĘPNYM dniu roboczym po dniu wystawienia". Czwartek → piątek,
@@ -236,7 +227,6 @@ def test_termin_dosylki_offline24_daje_nastepny_dzien_roboczy():
     assert ksef_dosylka.termin_dosylki_offline24(date(2026, 8, 27)) == date(2026, 8, 28)
     assert ksef_dosylka.termin_dosylki_offline24(date(2026, 8, 28)) == date(2026, 8, 31)
     assert ksef_dosylka.termin_dosylki_offline24(date(2026, 4, 3)) == date(2026, 4, 7)
-
 
 def test_dzien_roboczy_numer_awaria_siodmy_dzien_omija_przeszkody():
     """art. 106nf ust. 4 ustawy o VAT: dosyłka w terminie 7 dni roboczych
@@ -250,7 +240,6 @@ def test_dzien_roboczy_numer_awaria_siodmy_dzien_omija_przeszkody():
     assert ksef_dosylka.dzien_roboczy_numer(date(2027, 4, 28), 7) == date(2027, 5, 10)
     assert ksef_dosylka.termin_dosylki_awarii(date(2027, 4, 28)) == date(2027, 5, 10)
 
-
 def test_termin_dosylki_niedostepnosci_nastepny_dzien_roboczy():
     """art. 106nh ust. 2 ustawy o VAT: dosyłka niepóźniej niż w
     następnym dniu roboczym po zakończeniu niedostępności — zakończenie
@@ -258,7 +247,6 @@ def test_termin_dosylki_niedostepnosci_nastepny_dzien_roboczy():
     7.08.2026 daje poniedziałek 10.08.2026 (weekend nie liczy się)."""
     assert ksef_dosylka.termin_dosylki_niedostepnosci(date(2026, 8, 6)) == date(2026, 8, 7)
     assert ksef_dosylka.termin_dosylki_niedostepnosci(date(2026, 8, 7)) == date(2026, 8, 10)
-
 
 def test_dosylka_pomina_fakture_z_przypadku_komunikat(conn, cfg, monkeypatch):
     """Przypadek 'komunikat' (awaria ogłoszona w środkach społecznego
@@ -301,7 +289,6 @@ def test_dosylka_pomina_fakture_z_przypadku_komunikat(conn, cfg, monkeypatch):
     assert wiersz["nr_ksef"] is None
     assert wiersz["offline_przypadek"] == "komunikat"
 
-
 def test_dosylka_za_fakture_z_deklarowana_awaria_wchodzi_na_liste(conn, cfg):
     """Przypadki 'awaria' i 'niedostepnosc' MAJĄ dosyłkę (art. 106nf
     ust. 4, art. 106nh ust. 2 ustawy o VAT), więc idą na listę dosyłki
@@ -323,7 +310,6 @@ def test_dosylka_za_fakture_z_deklarowana_awaria_wchodzi_na_liste(conn, cfg):
 
     assert [pozycja.faktura_id for pozycja in wyniki] == [wynik.faktura_id]
     assert wyniki[0].nr_ksef == _KSEF_NUMBER
-
 
 def _wygeneruj_p12(haslo: bytes | None) -> bytes:
     """Duplikat `test_core_sekrety.py::_wygeneruj_p12`/`test_ksef_auth.py
@@ -350,7 +336,6 @@ def _wygeneruj_p12(haslo: bytes | None) -> bytes:
             serialization.BestAvailableEncryption(haslo) if haslo else serialization.NoEncryption()
         ),
     )
-
 
 def test_dosylka_niesie_ostrzezenie_bezpieczenstwa_na_pierwszej_pozycji(conn, tmp_path):
     """: `uwierzytelnij` w `dosylka` biegnie RAZ, przed pętlą po
@@ -402,7 +387,6 @@ def test_dosylka_niesie_ostrzezenie_bezpieczenstwa_na_pierwszej_pozycji(conn, tm
     assert "jawnym tekstem" in ostrzezenia[0]
     assert "tajne-haslo" not in ostrzezenia[0]
 
-
 def test_dosylka_bez_wczesniejszego_numeru_dziala_jak_dotad(conn, cfg):
     # Kontrola pozytywna dla testu poniżej: faktura BEZ zapisanego numeru
     # KSeF przechodzi dosyłkę normalnie i dostaje numer z odpowiedzi KSeF.
@@ -426,7 +410,6 @@ def test_dosylka_bez_wczesniejszego_numeru_dziala_jak_dotad(conn, cfg):
 
     assert len(wyniki) == 1
     assert wyniki[0].nr_ksef == _KSEF_NUMBER
-
 
 def test_dosylka_z_juz_nadanym_numerem_odmawia_i_nie_nadpisuje(conn, cfg):
     # Zmierzony błąd: faktura ze statusem 'offline', która JUŻ ma zapisany
@@ -455,7 +438,7 @@ def test_dosylka_z_juz_nadanym_numerem_odmawia_i_nie_nadpisuje(conn, cfg):
     conn.commit()
 
     with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
-        with pytest.raises(ksef_dosylka.NumerKsefJuzNadanyError, match=stary_numer):
+        with pytest.raises(ksef_dosylka.KsefError, match=stary_numer):
             ksef_dosylka.dosylka(cfg, conn, srodowisko="test", http=client)
 
     conn.row_factory = sqlite3.Row
@@ -464,7 +447,6 @@ def test_dosylka_z_juz_nadanym_numerem_odmawia_i_nie_nadpisuje(conn, cfg):
     ).fetchone()
     assert wiersz["nr_ksef"] == stary_numer
     assert wiersz["status"] == "offline"
-
 
 class _WynikOdrzuconyDosylka:
     """Stub `WynikWysylki` — trzeci koniec wysyłki (patrz `WynikWysylki
@@ -483,7 +465,6 @@ class _WynikOdrzuconyDosylka:
     odrzucona = True
     powod_odrzucenia = "KSeF 415 — Niepoprawna struktura dokumentu — pole P_15"
 
-
 class _WynikPrzyjetyDosylka:
     session_ref = "DOSYLKA-SESJA-PRZYJETA"
     nr_ksef = "DOSYLKA-KSEF-PO-ODRZUCENIU"
@@ -494,7 +475,6 @@ class _WynikPrzyjetyDosylka:
     przyjeta = True
     odrzucona = False
     powod_odrzucenia = None
-
 
 def test_dosylka_odrzucenie_jednej_faktury_nie_przerywa_partii(conn, cfg, monkeypatch):
     """: `dosylka.py` czytał tylko `wynik_wysylki.przyjeta` — pole
@@ -568,7 +548,6 @@ def test_dosylka_odrzucenie_jednej_faktury_nie_przerywa_partii(conn, cfg, monkey
     ).fetchone()
     assert wpis_dziennika is not None, "odrzucenie w dosyłce musi mieć ten sam typ wpisu dziennika co online"
 
-
 def test_dosylka_faktura_odrzucona_jest_osiagalna_dla_zastepczej(conn, cfg, monkeypatch):
     """Warunek `faktury/wystaw.py:174` (`_sprawdz_zastepowana`) przepuszcza
     tylko fakturę ze statusem 'odrzucona'. Zanim to zostało naprawione,
@@ -601,7 +580,6 @@ def test_dosylka_faktura_odrzucona_jest_osiagalna_dla_zastepczej(conn, cfg, monk
     ).fetchone()
     assert wiersz["zastepuje_fakture_id"] == odrzucana.faktura_id
 
-
 def test_dosylka_brak_pliku_xml_rzuca_czytelny_blad(conn, cfg):
     with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as klient_wystawienia:
         wynik = faktury_wystaw.wystaw(
@@ -616,9 +594,8 @@ def test_dosylka_brak_pliku_xml_rzuca_czytelny_blad(conn, cfg):
     wynik.sciezka_xml.unlink()
 
     with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
-        with pytest.raises(ksef_dosylka.DosylkaError, match=wynik.numer.replace("/", r"\/")):
+        with pytest.raises(ksef_dosylka.KsefError, match=wynik.numer.replace("/", r"\/")):
             ksef_dosylka.dosylka(cfg, conn, srodowisko="test", http=client)
-
 
 def test_dosylka_po_429_na_wyslaniu_faktury_zostawia_probe_otwarta(conn, cfg, monkeypatch):
     """HTTP 429 (nawet z `Retry-After`) na POST-cie faktury nie jest
@@ -651,7 +628,7 @@ def test_dosylka_po_429_na_wyslaniu_faktury_zostawia_probe_otwarta(conn, cfg, mo
 
     with httpx.Client(transport=httpx.MockTransport(handler_429)) as client:
         with pytest.raises(
-            ksef_dosylka.ksef_wyslij.KSeFWyslijError, match=r"Wysyłka faktury odrzucona \(429\)"
+            ksef_dosylka.KsefError, match=r"Wysyłka faktury odrzucona \(429\)"
         ):
             ksef_dosylka.dosylka(cfg, conn, srodowisko="test", http=client)
 

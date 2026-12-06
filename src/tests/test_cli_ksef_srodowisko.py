@@ -49,7 +49,6 @@ from eliczydlo.uslugi import ksef as uslugi_ksef
 from eliczydlo.uslugi.jpk import WynikWysylkiIZapisu
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 
-
 def _repo(tmp_path: Path, *, srodowisko_domyslne: str) -> Path:
     (tmp_path / "dane").mkdir()
     (tmp_path / "config.toml").write_text(
@@ -71,15 +70,12 @@ def _repo(tmp_path: Path, *, srodowisko_domyslne: str) -> Path:
     polaczenie.close()
     return tmp_path
 
-
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
     return _repo(tmp_path, srodowisko_domyslne="test")
 
-
 def _uruchom(repo: Path, *argv: str) -> int:
     return main(["--config", str(repo / "config.toml"), *argv])
-
 
 def _wiersz_dziennika(repo: Path):
     """Ślad jednorazowego nadpisania środowiska z CLI. Operacja jest
@@ -95,7 +91,6 @@ def _wiersz_dziennika(repo: Path):
     finally:
         polaczenie.close()
 
-
 def _brak_trwalego_przelaczenia(repo: Path) -> bool:
     polaczenie = db.polacz(repo / "dane" / "k.db")
     try:
@@ -107,12 +102,10 @@ def _brak_trwalego_przelaczenia(repo: Path) -> bool:
     finally:
         polaczenie.close()
 
-
 def _atrapa_pull_i_zapisz(*args, **kwargs):
     raise AssertionError(
         "pull_i_zapisz nie powinien być wołany — brama miała zatrzymać polecenie wcześniej"
     )
-
 
 def test_pull_srodowisko_prod_bez_flagi_odmawia(repo, capsys, monkeypatch):
     monkeypatch.setattr(uslugi_ksef, "pull_i_zapisz", _atrapa_pull_i_zapisz)
@@ -125,7 +118,6 @@ def test_pull_srodowisko_prod_bez_flagi_odmawia(repo, capsys, monkeypatch):
     assert "ODMOWA" in wydruk
     assert "--potwierdzam-srodowisko" in wydruk
     assert _wiersz_dziennika(repo) is None
-
 
 def test_pull_srodowisko_prod_z_flaga_potwierdza_i_zapisuje_slad(repo, capsys, monkeypatch):
     def _atrapa(cfg, conn, *, kontekst, srodowisko, od_daty):
@@ -149,7 +141,6 @@ def test_pull_srodowisko_prod_z_flaga_potwierdza_i_zapisuje_slad(repo, capsys, m
     # — `config.toml` po tym biegu zostaje nietknięty.
     assert _brak_trwalego_przelaczenia(repo)
 
-
 def test_pull_bez_jawnego_srodowiska_nie_wymaga_flagi_mimo_prod_domyslnego(tmp_path, capsys, monkeypatch):
     """Regres na Harmonogram Windows: konfiguracja z domyślnym `prod`
     (realny podmiot po zakończeniu testów) i polecenie BEZ `--srodowisko`
@@ -168,7 +159,6 @@ def test_pull_bez_jawnego_srodowiska_nie_wymaga_flagi_mimo_prod_domyslnego(tmp_p
     assert "OSTRZEŻENIE" not in capsys.readouterr().out
     assert _wiersz_dziennika(repo) is None
 
-
 def test_pull_srodowisko_test_zgodne_z_domyslnym_nie_wymaga_flagi(repo, capsys, monkeypatch):
     def _atrapa(cfg, conn, *, kontekst, srodowisko, od_daty):
         return WynikPull(srodowisko=srodowisko, okno_od=datetime.now(), okno_do=datetime.now())
@@ -180,7 +170,6 @@ def test_pull_srodowisko_test_zgodne_z_domyslnym_nie_wymaga_flagi(repo, capsys, 
     assert kod == 0
     assert "OSTRZEŻENIE" not in capsys.readouterr().out
     assert _wiersz_dziennika(repo) is None
-
 
 def test_dosylka_srodowisko_prod_bez_flagi_odmawia(repo, capsys, monkeypatch):
     def _atrapa(*args, **kwargs):
@@ -199,7 +188,6 @@ def test_dosylka_srodowisko_prod_bez_flagi_odmawia(repo, capsys, monkeypatch):
     assert "ODMOWA" in wydruk
     assert _wiersz_dziennika(repo) is None
 
-
 def test_dosylka_srodowisko_prod_z_flaga_potwierdza_i_zapisuje_slad(repo, capsys, monkeypatch):
     monkeypatch.setattr(uslugi_ksef, "dosylka_i_eksportuj", lambda *a, **k: [])
 
@@ -213,13 +201,10 @@ def test_dosylka_srodowisko_prod_z_flaga_potwierdza_i_zapisuje_slad(repo, capsys
     assert '"prod"' in dane_po
     assert _brak_trwalego_przelaczenia(repo)
 
-
 # --- `faktury wystaw` i `jpk wyslij` — dwa polecenia, które wysyłają
 # dokument do URZĘDU ---
 
-
 _POZYCJA = "Usługa programistyczna:1:szt:2000.00:23"
-
 
 def _argv_wystaw(*dodatkowe: str) -> tuple[str, ...]:
     """Komplet argumentów wymaganych przez `faktury wystaw` (parser ma
@@ -251,7 +236,6 @@ def _argv_wystaw(*dodatkowe: str) -> tuple[str, ...]:
         *dodatkowe,
     )
 
-
 def test_faktury_wystaw_srodowisko_prod_bez_flagi_odmawia(repo, capsys, monkeypatch):
     """`faktury wystaw --srodowisko prod` bez flagi ma stanąć PRZED
     `uslugi.faktury.wystaw_i_zaksieguj` — czyli przed zbudowaniem FA(3),
@@ -275,7 +259,6 @@ def test_faktury_wystaw_srodowisko_prod_bez_flagi_odmawia(repo, capsys, monkeypa
     assert _wiersz_dziennika(repo) is None
     assert _brak_trwalego_przelaczenia(repo)
 
-
 def test_faktury_wystaw_z_flaga_dochodzi_do_uslugi_a_slad_czeka_na_sukces(
     repo, capsys, monkeypatch
 ):
@@ -292,7 +275,7 @@ def test_faktury_wystaw_z_flaga_dochodzi_do_uslugi_a_slad_czeka_na_sukces(
 
     def _atrapa(cfg, conn, zbuduj_dane, **kwargs):
         wywolania.append(kwargs["srodowisko"])
-        raise faktury_wystaw.WystawFakturyError("atrapa: dalej nie jedziemy")
+        raise faktury_wystaw.FakturyError("atrapa: dalej nie jedziemy")
 
     monkeypatch.setattr(uslugi_faktury, "wystaw_i_zaksieguj", _atrapa)
 
@@ -305,7 +288,6 @@ def test_faktury_wystaw_z_flaga_dochodzi_do_uslugi_a_slad_czeka_na_sukces(
     assert "OSTRZEŻENIE" in capsys.readouterr().out
     assert _wiersz_dziennika(repo) is None
     assert _brak_trwalego_przelaczenia(repo)
-
 
 def test_faktury_wystaw_offline_tez_przechodzi_przez_brame(repo, capsys, monkeypatch):
     """Tryb `offline` nie omija bramy: `--srodowisko` zapisane przy
@@ -322,7 +304,6 @@ def test_faktury_wystaw_offline_tez_przechodzi_przez_brame(repo, capsys, monkeyp
     assert kod == 1
     assert "ODMOWA" in capsys.readouterr().out
 
-
 def _atrapa_jpk_udana(cfg, conn, okres, **kwargs):
     assert kwargs["srodowisko"] == "prod"
     return WynikWysylkiIZapisu(
@@ -337,7 +318,6 @@ def _atrapa_jpk_udana(cfg, conn, okres, **kwargs):
         status="wyslane",
         sciezka_upo=None,
     )
-
 
 def test_jpk_wyslij_srodowisko_prod_bez_flagi_odmawia(repo, capsys, monkeypatch):
     """Wysyłka JPK_V7M jest nieodwracalna i idzie do urzędu — brama musi
@@ -360,7 +340,6 @@ def test_jpk_wyslij_srodowisko_prod_bez_flagi_odmawia(repo, capsys, monkeypatch)
     assert "--potwierdzam-srodowisko" in wydruk
     assert _wiersz_dziennika(repo) is None
     assert _brak_trwalego_przelaczenia(repo)
-
 
 def test_jpk_wyslij_z_flaga_wysyla_i_zapisuje_slad_jednorazowy(repo, capsys, monkeypatch):
     monkeypatch.setattr(uslugi_jpk, "wyslij_v7m_i_zapisz", _atrapa_jpk_udana)
@@ -385,7 +364,6 @@ def test_jpk_wyslij_z_flaga_wysyla_i_zapisuje_slad_jednorazowy(repo, capsys, mon
     assert '"test"' in dane_przed
     assert '"prod"' in dane_po
     assert _brak_trwalego_przelaczenia(repo)
-
 
 def test_jpk_wyslij_bez_jawnego_srodowiska_nie_wymaga_flagi(repo, capsys, monkeypatch):
     """Regres bliźniaczy do `ksef pull`: brak `--srodowisko` = brak

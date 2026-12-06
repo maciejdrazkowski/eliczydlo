@@ -43,7 +43,6 @@ from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 ROK = 2026
 OKRES = f"{ROK}-01"
 
-
 def _cfg(tmp_path) -> Konfiguracja:
     return Konfiguracja(
         katalog_glowny=tmp_path,
@@ -59,7 +58,6 @@ def _cfg(tmp_path) -> Konfiguracja:
             "jpk": {},
         },
     )
-
 
 def _dodaj_lezacy_dokument(
     conn: sqlite3.Connection,
@@ -85,10 +83,9 @@ def _dodaj_lezacy_dokument(
     conn.commit()
     return int(kursor.lastrowid or 0)
 
-
 def _dodaj_srodek_trwaly(conn: sqlite3.Connection) -> int:
     """Wiersz PRAWDZIWY w `srodek_trwaly` — od `powiaz_z_encja`
-    sprawdza istnienie encji naprawdę (`EncjaNieIstniejeError`,
+    sprawdza istnienie encji naprawdę (`DokumentyError`, `dokumenty.encja_nie_istnieje`,
     `_TABELA_ENCJI["srodek_trwaly"] == "srodek_trwaly"`), więc testy
     „Powiąż…" tej encji nie mogą już dłużej wskazywać zmyślonego id — to
     właśnie złapała kontrola po: dwa testy niżej wołały
@@ -103,7 +100,6 @@ def _dodaj_srodek_trwaly(conn: sqlite3.Connection) -> int:
         wartosc_poczatkowa=Decimal("1000"),
         stawka_amortyzacji_roczna=Decimal("0.20"),
     )
-
 
 def _dodaj_pare_duplikatu(
     conn: sqlite3.Connection, *, data_dokumentu: str
@@ -131,9 +127,7 @@ def _dodaj_pare_duplikatu(
     conn.commit()
     return identyfikatory[0], identyfikatory[1]
 
-
 # --- Adaptery (bez Qt) --------------------------------------------------
-
 
 @pytest.fixture
 def conn(tmp_path):
@@ -143,11 +137,9 @@ def conn(tmp_path):
     yield polaczenie
     polaczenie.close()
 
-
 @pytest.fixture
 def kontekst() -> Kontekst:
     return kontekst_testowy()
-
 
 def test_pobierz_dokumenty_lezace_zwraca_lezacy(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
@@ -158,7 +150,6 @@ def test_pobierz_dokumenty_lezace_zwraca_lezacy(tmp_path, conn, kontekst):
     assert len(lezace) == 1
     assert lezace[0].sciezka == "a.pdf"
 
-
 def test_pobierz_nierozstrzygniete_duplikaty_okresu_widzi_pare(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     _dodaj_pare_duplikatu(conn, data_dokumentu=f"{OKRES}-05")
@@ -168,7 +159,6 @@ def test_pobierz_nierozstrzygniete_duplikaty_okresu_widzi_pare(tmp_path, conn, k
     )
 
     assert len(duplikaty) == 1
-
 
 def test_para_znika_po_oznaczeniu_duplikatu(tmp_path, conn, kontekst):
     """Dowód mutacyjny na poziomie adaptera — dokładnie to, co uzasadnia
@@ -189,7 +179,6 @@ def test_para_znika_po_oznaczeniu_duplikatu(tmp_path, conn, kontekst):
     )
     assert po == []
 
-
 def test_para_znika_po_oznaczeniu_roznych_dokumentow(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     a_id, b_id = _dodaj_pare_duplikatu(conn, data_dokumentu=f"{OKRES}-05")
@@ -200,7 +189,6 @@ def test_para_znika_po_oznaczeniu_roznych_dokumentow(tmp_path, conn, kontekst):
         cfg, conn, OKRES, kontekst=kontekst
     )
     assert po == []
-
 
 def test_ustaw_date_dokumentu_ustawia_date(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
@@ -213,7 +201,6 @@ def test_ustaw_date_dokumentu_ustawia_date(tmp_path, conn, kontekst):
     lezace = polecenia.pobierz_dokumenty_lezace(cfg, conn, kontekst=kontekst)
     assert lezace[0].data_dokumentu == f"{OKRES}-12"
 
-
 def test_porownaj_duplikat_dokumentow_pokazuje_roznice(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     a_id, b_id = _dodaj_pare_duplikatu(conn, data_dokumentu=f"{OKRES}-05")
@@ -223,9 +210,7 @@ def test_porownaj_duplikat_dokumentow_pokazuje_roznice(tmp_path, conn, kontekst)
     assert "kwota_brutto" in porownanie.roznice
     assert "numer_dokumentu" in porownanie.zgodne_pola
 
-
 # --- Ekran (przez wątek roboczy) ----------------------------------------
-
 
 def _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj=None):
     cfg = _cfg(tmp_path)
@@ -244,7 +229,6 @@ def _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj=None):
         watek.start()
     return cfg, watek, sciezka_bazy
 
-
 @pytest.fixture
 def watek_gotowy(qtbot, tmp_path, pomost_zadan):
     cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
@@ -252,12 +236,10 @@ def watek_gotowy(qtbot, tmp_path, pomost_zadan):
     watek.zatrzymaj()
     watek.wait()
 
-
 def _pokaz_i_czekaj(qtbot, ekran) -> None:
     ekran._pole_okres.setText(OKRES)
     ekran._pokaz()
     qtbot.waitUntil(lambda: ekran._stan is not None, timeout=5000)
-
 
 def test_bramka_krok1_pusta_gdy_brak_lezacych(qtbot, watek_gotowy, pomost_zadan):
     cfg, watek, _ = watek_gotowy
@@ -268,7 +250,6 @@ def test_bramka_krok1_pusta_gdy_brak_lezacych(qtbot, watek_gotowy, pomost_zadan)
 
     assert ekran._tabela_problemow.rowCount() == 0
     assert "nie znalazł" in ekran._werdykt.text().lower()
-
 
 def test_panele_lezace_i_duplikaty_puste_pokazuja_zdanie_nie_pusta_tabele(
     qtbot, watek_gotowy, pomost_zadan
@@ -293,7 +274,6 @@ def test_panele_lezace_i_duplikaty_puste_pokazuja_zdanie_nie_pusta_tabele(
     assert "brak" in tekst_duplikaty.lower()
     assert OKRES in tekst_duplikaty
 
-
 def test_bramka_krok1_pokazuje_lezacy_dokument(qtbot, tmp_path, pomost_zadan):
     cfg, watek, _ = _uruchom_watek(
         qtbot,
@@ -312,7 +292,6 @@ def test_bramka_krok1_pokazuje_lezacy_dokument(qtbot, tmp_path, pomost_zadan):
     finally:
         watek.zatrzymaj()
         watek.wait()
-
 
 def test_panel_lezace_pokazuje_dokument_niezaleznie_od_okresu(
     qtbot, tmp_path, pomost_zadan
@@ -339,7 +318,6 @@ def test_panel_lezace_pokazuje_dokument_niezaleznie_od_okresu(
     finally:
         watek.zatrzymaj()
         watek.wait()
-
 
 def test_ustawienie_daty_z_ekranu_mutuje_i_odswieza(
     qtbot, tmp_path, pomost_zadan, monkeypatch
@@ -389,7 +367,6 @@ def test_ustawienie_daty_z_ekranu_mutuje_i_odswieza(
         watek.zatrzymaj()
         watek.wait()
 
-
 def test_oznaczenie_duplikatu_z_ekranu_usuwa_pare_z_panelu(
     qtbot, tmp_path, pomost_zadan, monkeypatch
 ):
@@ -429,7 +406,6 @@ def test_oznaczenie_duplikatu_z_ekranu_usuwa_pare_z_panelu(
     finally:
         watek.zatrzymaj()
         watek.wait()
-
 
 def test_oznaczenie_duplikatu_odrzucone_w_dialogu_nie_zmienia_bazy(
     qtbot, tmp_path, pomost_zadan, monkeypatch
@@ -479,7 +455,6 @@ def test_oznaczenie_duplikatu_odrzucone_w_dialogu_nie_zmienia_bazy(
         watek.zatrzymaj()
         watek.wait()
 
-
 def test_porownaj_z_ekranu_pokazuje_okno_z_roznicami(
     qtbot, tmp_path, pomost_zadan, monkeypatch
 ):
@@ -511,7 +486,6 @@ def test_porownaj_z_ekranu_pokazuje_okno_z_roznicami(
     finally:
         watek.zatrzymaj()
         watek.wait()
-
 
 def test_podmiot_zmieniony_czysci_widok(qtbot, tmp_path, pomost_zadan):
     cfg, watek, _ = _uruchom_watek(
@@ -546,7 +520,6 @@ def test_podmiot_zmieniony_czysci_widok(qtbot, tmp_path, pomost_zadan):
         watek.zatrzymaj()
         watek.wait()
 
-
 def test_podmiot_zmieniony_w_trakcie_zlecenia_zdejmuje_zaslone(
     qtbot, watek_gotowy, pomost_zadan
 ):
@@ -580,16 +553,14 @@ def test_podmiot_zmieniony_w_trakcie_zlecenia_zdejmuje_zaslone(
         "stałe — zaległa odpowiedź nigdy nie wróci do tego ekranu"
     )
 
-
 # --- Powiązanie z encją ---------------------------
-
 
 def test_powiaz_dokument_z_encja_zapisuje_powiazanie(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     dokument_id = _dodaj_lezacy_dokument(
         conn, sciezka="g.pdf", data_dokumentu=f"{OKRES}-10"
     )
-    #: encja MUSI istnieć naprawdę od (`EncjaNieIstniejeError`) —
+    #: encja MUSI istnieć naprawdę (`DokumentyError`, `dokumenty.encja_nie_istnieje`) —
     # id zmyślony (dawniej 42) odpada, zasiewamy prawdziwy wiersz.
     srodek_id = _dodaj_srodek_trwaly(conn)
 
@@ -606,7 +577,6 @@ def test_powiaz_dokument_z_encja_zapisuje_powiazanie(tmp_path, conn, kontekst):
     lezace = polecenia.pobierz_dokumenty_lezace(cfg, conn, kontekst=kontekst)
     assert lezace == []
 
-
 def test_powiaz_dokument_z_encja_nieznanego_dokumentu_przechodzi_przez_wrapper_bez_zmian(
     tmp_path, conn, kontekst
 ):
@@ -617,7 +587,6 @@ def test_powiaz_dokument_z_encja_nieznanego_dokumentu_przechodzi_przez_wrapper_b
         polecenia.powiaz_dokument_z_encja(
             cfg, conn, 999999, encja_typ="faktura_zakupu", encja_id=1, kontekst=kontekst
         )
-
 
 @pytest.mark.parametrize("rodzaj", ["wyciag_bankowy", "upo", "inny"])
 def test_bramka_krok1_pomija_dokument_rodzaju_niewymagajacego_ksiegowania(
@@ -653,7 +622,6 @@ def test_bramka_krok1_pomija_dokument_rodzaju_niewymagajacego_ksiegowania(
         watek.zatrzymaj()
         watek.wait()
 
-
 def test_powiazanie_z_ekranu_mutuje_i_odswieza(
     qtbot, tmp_path, pomost_zadan, monkeypatch
 ):
@@ -662,7 +630,7 @@ def test_powiazanie_z_ekranu_mutuje_i_odswieza(
     -> ekran woła `polecenia.powiaz_dokument_z_encja` przez wątek
     roboczy -> dokument znika z „Leżących" po odświeżeniu."""
     #: `encja_id` MUSI wskazywać wiersz, który naprawdę istnieje od
-    # (`EncjaNieIstniejeError`) — id zmyślony (dawniej 7) odpada.
+    # (odmowa `dokumenty.encja_nie_istnieje`) — id zmyślony (dawniej 7) odpada.
     # `przygotuj` biegnie na wątku roboczym PRZED jego startem, więc
     # rzeczywisty `id` łapiemy przez zamknięcie (`_srodek_id_pojemnik`),
     # nie zgadujemy go z kolejności autoinkrementu.

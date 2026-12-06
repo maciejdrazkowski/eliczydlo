@@ -6,8 +6,8 @@ Każda funkcja tego modułu robi DOKŁADNIE to, co robiła odpowiadająca
 funkcja CLI przed: woła funkcję domenową (`kpir.model`,
 `kpir.zamkniecie`, `rejestr_vat.model`), a po udanej mutacji —
 `uslugi.eksport.eksportuj_po_zmianie`. Wyjątki domenowe (np.
-`RemanentWymaganyError`, `MiesiacZamknietyError`, `stop_9a.
-RyzykoUtratyLiniowegoError`) propagują się bez zmiany typu — CLI (i
+`KpirError` (kody `kpir.remanent_wymagany`, `kpir.miesiac_zamkniety`),
+`PodatkiError` z kodem `podatki.ryzyko_utraty_liniowego`) propagują się bez zmiany typu — CLI (i
 przyszłe GUI) łapie je i decyduje, jak pokazać."""
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-from eliczydlo.bledy import KonfiguracjaError
+from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -80,13 +80,6 @@ def wymagaj_kpir(cfg: Konfiguracja) -> None:
         "podmiotu i nie zmienia się przełącznikiem — jednoosobowa "
         "działalność to osobny podmiot, założony `podmiot zaloz --forma jdg`.", kod="konfiguracja.forma_prawna_bez_kpir"
     )
-
-
-class BladRejestruVATError(ValueError):
-    """Owija `ValueError` zgłoszony przez `rejestr_vat.model.zasilanie_zakup`
-    — pozwala CLI odróżnić błąd zasilenia rejestru VAT od błędu
-    księgowania w KPIR bez zgadywania
-    po treści wyjątku."""
 
 
 @dataclass(frozen=True)
@@ -188,7 +181,7 @@ def zaksieguj_zakup_i_eksportuj(
                     srodek_trwaly=srodek_trwaly,
                 )
             except ValueError as e:
-                raise BladRejestruVATError(str(e)) from e
+                raise NieprawidloweDaneError(str(e), kod="kpir.blad_rejestru_vat") from e
 
         eksport = eksportuj_po_zmianie(cfg, conn, int(miesiac[:4]))
         return WynikZaksiegowaniaZakupu(
@@ -356,8 +349,8 @@ def zaksieguj_odpis_i_eksportuj(
     Ta funkcja jest JEDYNYM
     sposobem księgowania odpisu z GUI (i, docelowo, z CLI) — analogicznie
     do `zaksieguj_zakup_i_eksportuj` i `zaksieguj_przychod_i_eksportuj`
-    wyżej. Blokada zamkniętego miesiąca (`kpir_model.MiesiacZamknietyError`)
-    i wymóg remanentu (`kpir_model.RemanentWymaganyError`) są już
+    wyżej. Blokada zamkniętego miesiąca (`KpirError`, kod `kpir.miesiac_zamkniety`)
+    i wymóg remanentu (`kpir.remanent_wymagany`) są już
     wymuszone WEWNĄTRZ `srodki_trwale.zaksieguj_odpis` — ta funkcja
     dokłada wyłącznie brakujący eksport."""
     wymagaj_kpir(cfg)
@@ -692,7 +685,7 @@ def blokady_zamkniecia_miesiaca(
     zamknięcie” na ekranie Zamknięcia.
 
     Widok, nie druga bramka: `uslugi.rozliczenie.waliduj_gotowosc_miesiaca`
-    już jest tą bramką (rzuca `MiesiacNiegotowyError`, wołana wewnątrz
+    już jest tą bramką (rzuca `RozliczenieError`, wołana wewnątrz
     `zamknij_miesiac_i_eksportuj`) i już zna te same blokady przez
     `stan_miesiaca.problemy`. Ta funkcja niczego nie liczy od nowa —
     tylko wybiera z gotowego `stan_miesiaca` te problemy, które

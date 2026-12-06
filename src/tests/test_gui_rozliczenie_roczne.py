@@ -54,7 +54,6 @@ from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 #: Rok MINIONY — patrz docstring modułu.
 ROK = 2025
 
-
 def _wymagaj_ze_rok_minal() -> None:
     assert date.today() > date(ROK, 12, 31), (
         f"Ten test zakłada, że rok {ROK} już minął — inaczej brama "
@@ -62,7 +61,6 @@ def _wymagaj_ze_rok_minal() -> None:
         "i test przestaje sprawdzać to, co miał sprawdzać. Podbij stałą "
         "`ROK` albo sprawdź zegar maszyny."
     )
-
 
 def _cfg(tmp_path) -> Konfiguracja:
     return Konfiguracja(
@@ -79,7 +77,6 @@ def _cfg(tmp_path) -> Konfiguracja:
             "jpk": {},
         },
     )
-
 
 def _wpis_kosztowy(conn: sqlite3.Connection, *, miesiac: str) -> None:
     """Jeden wpis KPIR jako dowód wewnętrzny — wzorem
@@ -106,7 +103,6 @@ def _wpis_kosztowy(conn: sqlite3.Connection, *, miesiac: str) -> None:
     )
     conn.commit()
 
-
 def _rok_z_wpisami_bez_domkniecia(conn: sqlite3.Connection) -> None:
     """Stan 7 ekranu: księga ma treść, ale grudzień jest otwarty i nie
     ma remanentu końcowego — brama odmawia z powodem."""
@@ -114,7 +110,6 @@ def _rok_z_wpisami_bez_domkniecia(conn: sqlite3.Connection) -> None:
         conn, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0")
     )
     _wpis_kosztowy(conn, miesiac=f"{ROK}-01")
-
 
 def _rok_gotowy_do_zamkniecia(conn: sqlite3.Connection) -> None:
     """Rok kompletny wg `waliduj_kompletnosc_roku` — wzorem
@@ -125,7 +120,6 @@ def _rok_gotowy_do_zamkniecia(conn: sqlite3.Connection) -> None:
     kpir_zamkniecie_roku.zapisz_remanent_koncowy(
         conn, rok=ROK, data_spisu=date(ROK, 12, 31), wartosc=Decimal("0")
     )
-
 
 def _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj=None):
     cfg = _cfg(tmp_path)
@@ -144,14 +138,12 @@ def _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj=None):
         watek.start()
     return cfg, watek, sciezka_bazy
 
-
 @pytest.fixture
 def watek_gotowy(qtbot, tmp_path, pomost_zadan):
     cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
     yield cfg, watek, sciezka_bazy
     watek.zatrzymaj()
     watek.wait()
-
 
 @pytest.fixture
 def conn(tmp_path):
@@ -161,12 +153,10 @@ def conn(tmp_path):
     yield polaczenie
     polaczenie.close()
 
-
 def _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran, rok: int = ROK) -> None:
     ekran._pole_rok.setText(str(rok))
     with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_DANE):
         ekran._pokaz()
-
 
 def _z_dysku(sciezka_bazy, odczyt):
     """Odczyt stanu bazy ŚWIEŻYM, krótkotrwałym połączeniem — nigdy przez
@@ -178,16 +168,13 @@ def _z_dysku(sciezka_bazy, odczyt):
     finally:
         conn.close()
 
-
 def _statusy(ekran: EkranRozliczenieRoczne) -> list[str]:
     return [
         ekran._tabela_pozycji.item(wiersz, 2).text()
         for wiersz in range(ekran._tabela_pozycji.rowCount())
     ]
 
-
 # --- stany 3, 4, 7 ----------------------------------------------------
-
 
 def test_stan_3_rok_pusty_pokazuje_zdanie_i_zadnej_pozycji_gotowe(
     qtbot, watek_gotowy, pomost_zadan
@@ -213,7 +200,6 @@ def test_stan_3_rok_pusty_pokazuje_zdanie_i_zadnej_pozycji_gotowe(
     assert uslugi_podatki.STATUS_GOTOWE not in _statusy(ekran)
     assert not ekran._przycisk_przygotuj.isEnabled()
 
-
 def test_ekran_ma_dokladnie_jeden_przycisk_glowny(qtbot, watek_gotowy, pomost_zadan):
     """dokładnie JEDEN przycisk na ekranie ma
     `rola="glowny"` — „Przygotuj rozliczenie roczne", cel ekranu."""
@@ -231,7 +217,6 @@ def test_ekran_ma_dokladnie_jeden_przycisk_glowny(qtbot, watek_gotowy, pomost_za
     )
     assert glowne[0] is ekran._przycisk_przygotuj
 
-
 def test_stan_4_rok_przed_rozpoczeciem_dzialalnosci(qtbot, watek_gotowy, pomost_zadan):
     """Stan 4 ekranu — „pusty po filtrze”, inne zdanie niż stan 3."""
     cfg, watek, _ = watek_gotowy
@@ -246,7 +231,6 @@ def test_stan_4_rok_przed_rozpoczeciem_dzialalnosci(qtbot, watek_gotowy, pomost_
     assert ekran._tabela_pozycji.rowCount() == 0
     assert not ekran._przycisk_przygotuj.isEnabled()
     assert not ekran._przycisk_zalacznik.isEnabled()
-
 
 def test_stan_7_bramka_wylaczona_z_podanym_powodem_nigdy_ukryta(
     qtbot, tmp_path, pomost_zadan
@@ -284,9 +268,7 @@ def test_stan_7_bramka_wylaczona_z_podanym_powodem_nigdy_ukryta(
         watek.zatrzymaj()
         watek.wait()
 
-
 # --- stan 5 -----------------------------------------------------------
-
 
 def test_stan_5_blad_odczytu_kasuje_widok_sprzed_bledu(
     qtbot, tmp_path, pomost_zadan, monkeypatch, zapadka_okien_bledu
@@ -338,9 +320,7 @@ def test_stan_5_blad_odczytu_kasuje_widok_sprzed_bledu(
         watek.zatrzymaj()
         watek.wait()
 
-
 # --- przełączenie podmiotu --------------------------------------------
-
 
 def test_podmiot_zmieniony_czysci_widok(qtbot, tmp_path, pomost_zadan):
     _wymagaj_ze_rok_minal()
@@ -372,9 +352,7 @@ def test_podmiot_zmieniony_czysci_widok(qtbot, tmp_path, pomost_zadan):
         watek.zatrzymaj()
         watek.wait()
 
-
 # --- potwierdzenie zamknięcia roku ------------------------------------
-
 
 def _rok_zamkniety_w_bazie(sciezka_bazy) -> bool:
     return bool(
@@ -382,7 +360,6 @@ def _rok_zamkniety_w_bazie(sciezka_bazy) -> bool:
             sciezka_bazy, lambda c: kpir_zamkniecie_roku.czy_rok_zamkniety(c, ROK)
         )
     )
-
 
 def test_anulowanie_potwierdzenia_nie_zamyka_roku(
     qtbot, tmp_path, pomost_zadan, monkeypatch
@@ -430,7 +407,6 @@ def test_anulowanie_potwierdzenia_nie_zamyka_roku(
     finally:
         watek.zatrzymaj()
         watek.wait()
-
 
 def test_potwierdzone_zamkniecie_roku_mutuje_i_odswieza(
     qtbot, tmp_path, pomost_zadan, monkeypatch
@@ -488,9 +464,7 @@ def test_potwierdzone_zamkniecie_roku_mutuje_i_odswieza(
         watek.zatrzymaj()
         watek.wait()
 
-
 # --- załączniki --------------------------------------------------------
-
 
 def test_panel_zalacznikow_pokazuje_dokument_z_data_roku(
     qtbot, tmp_path, pomost_zadan
@@ -529,7 +503,6 @@ def test_panel_zalacznikow_pokazuje_dokument_z_data_roku(
         watek.zatrzymaj()
         watek.wait()
 
-
 def _liczba_dokumentow(sciezka_bazy) -> int:
     return int(
         _z_dysku(
@@ -537,7 +510,6 @@ def _liczba_dokumentow(sciezka_bazy) -> int:
             lambda c: c.execute("SELECT COUNT(*) FROM dokument").fetchone()[0],
         )
     )
-
 
 def test_dodanie_zalacznika_mutuje_baze_i_odswieza_ekran(
     qtbot, tmp_path, pomost_zadan, monkeypatch
@@ -610,7 +582,6 @@ def test_dodanie_zalacznika_mutuje_baze_i_odswieza_ekran(
         watek.zatrzymaj()
         watek.wait()
 
-
 def test_duplikat_zalacznika_jest_komunikatem_a_nie_awaria(
     qtbot, tmp_path, pomost_zadan, monkeypatch, zapadka_okien_bledu
 ):
@@ -664,9 +635,7 @@ def test_duplikat_zalacznika_jest_komunikatem_a_nie_awaria(
         watek.zatrzymaj()
         watek.wait()
 
-
 # --- stan 1 (ładowanie) -----------------------------------------------
-
 
 def test_stan_1_ladowanie_pokazuje_szesc_pozycji_sprawdzam(
     qtbot, watek_gotowy, pomost_zadan
@@ -692,7 +661,6 @@ def test_stan_1_ladowanie_pokazuje_szesc_pozycji_sprawdzam(
     assert not ekran._przycisk_przygotuj.isEnabled()
     assert not ekran._przycisk_zalacznik.isEnabled()
 
-
 def test_brak_roku_pokazuje_ostrzezenie_nie_wysyla_zlecenia(
     qtbot, watek_gotowy, pomost_zadan, zapadka_okien_bledu
 ):
@@ -709,7 +677,6 @@ def test_brak_roku_pokazuje_ostrzezenie_nie_wysyla_zlecenia(
 
     assert len(pomost_zadan.wyniki) == liczba_przed
     assert [w.metoda for w in zapadka_okien_bledu.statyczne] == ["warning"]
-
 
 def test_nieliczbowy_rok_pokazuje_ostrzezenie_nie_wysyla_zlecenia(
     qtbot, watek_gotowy, pomost_zadan, zapadka_okien_bledu

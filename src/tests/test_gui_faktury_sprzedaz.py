@@ -42,7 +42,6 @@ _UPOREF = "GUI-MOCK-UPO-1"
 _KSEF_NUMBER = "GUI-MOCK-KSEF-0000000001"
 _NABYWCA_NIP = "1111111111"
 
-
 def _cert_mf_b64der() -> str:
     import base64
 
@@ -65,7 +64,6 @@ def _cert_mf_b64der() -> str:
         .sign(klucz, hashes.SHA256())
     )
     return base64.b64encode(cert.public_bytes(Encoding.DER)).decode()
-
 
 def _mock_handler(request: httpx.Request) -> httpx.Response:
     path = request.url.path
@@ -147,12 +145,10 @@ def _mock_handler(request: httpx.Request) -> httpx.Response:
         )
     raise AssertionError(f"Nieoczekiwane zapytanie w mocku KSeF: {request.method} {path}")
 
-
 @pytest.fixture
 def mock_ksef_client():
     with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
         yield client
-
 
 def _cfg(tmp_path, *, nip_pracodawcow=None) -> Konfiguracja:
     return Konfiguracja(
@@ -181,7 +177,6 @@ def _cfg(tmp_path, *, nip_pracodawcow=None) -> Konfiguracja:
             "jpk": {},
         },
     )
-
 
 @pytest.fixture
 def watek_gotowy(qtbot, tmp_path, request, pomost_zadan):
@@ -213,7 +208,6 @@ def watek_gotowy(qtbot, tmp_path, request, pomost_zadan):
     watek.zatrzymaj()
     watek.wait()
 
-
 def _z_dysku(sciezka_bazy, odczyt):
     """Czyta stan bazy ŚWIEŻYM, krótkotrwałym połączeniem — nigdy przez
     `watek.conn` w chwili, gdy wątek roboczy może mieć własne zlecenie w
@@ -240,11 +234,9 @@ def _z_dysku(sciezka_bazy, odczyt):
     finally:
         conn.close()
 
-
 def _wypelnij_pierwsza_pozycje(dialog: KreatorFakturyDialog, nazwa: str, cena_netto: str) -> None:
     dialog._tabela_pozycji.item(0, kreator_modul._INDEKS_NAZWA).setText(nazwa)
     dialog._tabela_pozycji.item(0, kreator_modul._INDEKS_CENA).setText(cena_netto)
-
 
 def _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran) -> None:
     """`EkranFakturySprzedazy.odswiez` zleca DWA niezależne zadania
@@ -261,7 +253,6 @@ def _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran) -> None:
         "faktury_sprzedazy_otwarte_proby_ksef",
     ):
         ekran.odswiez()
-
 
 def test_ekran_lista_pokazuje_status_przerwana_i_przyjeta(qtbot, watek_gotowy, pomost_zadan):
     cfg, watek = watek_gotowy
@@ -286,7 +277,6 @@ def test_ekran_lista_pokazuje_status_przerwana_i_przyjeta(qtbot, watek_gotowy, p
     wiersz = ekran._model.wiersz(0)
     assert wiersz.status == "robocza"
     assert wiersz.status_opis == "przerwana — do dokończenia"
-
 
 def test_kreator_wykrywa_i_pokazuje_wznowienie_z_zalacznikiem_15(qtbot, watek_gotowy, pomost_zadan):
     cfg, watek = watek_gotowy
@@ -339,7 +329,6 @@ def test_kreator_wykrywa_i_pokazuje_wznowienie_z_zalacznikiem_15(qtbot, watek_go
     checkbox = dialog._tabela_pozycji.cellWidget(0, kreator_modul._INDEKS_ZAL15).checkbox
     assert checkbox.isChecked() is True
 
-
 def test_modal_9a_wymaga_zaznaczenia_checkboxa_przed_potwierdzeniem(qtbot):
     dialog = Modal9aDialog("Treść wyjaśnienia skutku dla użytkownika.")
     qtbot.addWidget(dialog)
@@ -349,7 +338,6 @@ def test_modal_9a_wymaga_zaznaczenia_checkboxa_przed_potwierdzeniem(qtbot):
 
     qtbot.mouseClick(dialog._checkbox, Qt.MouseButton.LeftButton)
     assert przycisk_ok.isEnabled() is True
-
 
 def test_potwierdzenie_wysylki_pokazuje_p18a_slownie_i_srodowisko(qtbot):
     sumy = Sumy(
@@ -369,7 +357,6 @@ def test_potwierdzenie_wysylki_pokazuje_p18a_slownie_i_srodowisko(qtbot):
     assert "20000,00" in polaczone
     assert "obowiązkowy mechanizm podzielonej płatności" in polaczone
     assert "TEST" in polaczone
-
 
 def test_pelne_wystawienie_z_mockiem_ksef_przez_kreator(
     qtbot, watek_gotowy, pomost_zadan, mock_ksef_client, monkeypatch
@@ -428,7 +415,6 @@ def test_pelne_wystawienie_z_mockiem_ksef_przez_kreator(
     assert wiersz["status"] == "przyjeta"
     assert wiersz["usluga_budowlana"] == 1
 
-
 # --- Ostrzeżenie o białej liście VAT w oknie kreatora ---
 #
 # Domknięcie: `WynikWystawienia.ostrzezenia_bialej_listy` istniało i
@@ -443,7 +429,6 @@ def test_pelne_wystawienie_z_mockiem_ksef_przez_kreator(
 # Ostrzeżenie, NIGDY blokada: obie ścieżki niżej kończą się fakturą
 # ZAPISANĄ w bazie ze statusem "przyjeta" — dokładnie tak, jak przy
 # urzędzie skarbowym w.
-
 
 def test_wystawienie_z_kontrahentem_poza_biala_lista_pokazuje_ostrzezenie_a_faktura_powstaje(
     qtbot, watek_gotowy, pomost_zadan, mock_ksef_client, monkeypatch
@@ -530,7 +515,6 @@ def test_wystawienie_z_kontrahentem_poza_biala_lista_pokazuje_ostrzezenie_a_fakt
     assert "biał" in tytul.lower()
     assert "Zwolniony" in tekst
 
-
 def test_wystawienie_z_kontrahentem_na_biala_liscie_bez_ostrzezenia(
     qtbot, watek_gotowy, pomost_zadan, mock_ksef_client, monkeypatch
 ):
@@ -592,13 +576,12 @@ def test_wystawienie_z_kontrahentem_na_biala_liscie_bez_ostrzezenia(
     assert wiersz["status"] == "przyjeta"
     assert wywolania_warning == []
 
-
 @pytest.mark.parametrize("watek_gotowy", [[_NABYWCA_NIP]], indirect=True)
 def test_stop_9a_pokazuje_modal_i_ponowienie_z_potwierdzeniem_zapisuje_dziennik(
     qtbot, watek_gotowy, pomost_zadan, mock_ksef_client, monkeypatch
 ):
     """Kontrahent = pracodawca (`nip_pracodawcow` w cfg) — pierwsza próba
-    ma się zablokować (`RyzykoUtratyLiniowegoError`), modal 9a ma się
+    ma się zablokować (`PodatkiError`, art. 9a), modal 9a ma się
     pokazać, a potwierdzenie ma ponowić wysyłkę z `potwierdzono_9a=True`
     i zostawić ślad w dzienniku zdarzeń (`faktury.wystaw.wystaw` —
 : "zapisywane w dzienniku zdarzeń")."""
@@ -615,7 +598,7 @@ def test_stop_9a_pokazuje_modal_i_ponowienie_z_potwierdzeniem_zapisuje_dziennik(
     # POWSTAŁ z właściwą treścią. Łapiemy PRAWDZIWĄ, skonstruowaną
     # instancję (nie pomijamy `__init__`, tak samo jak przy raporcie
     # pull w `test_gui_faktury_zakup.py`) i czytamy z
-    # niej NIP kontrahenta wprost z treści wyjątku `RyzykoUtratyLiniowegoError`
+    # niej NIP kontrahenta wprost z treści odmowy art. 9a (`PodatkiError`)
     # (`core/stop_9a.py`) — dowód, że modal pokazał TĘ konkretną sprawę,
     # nie generyczny tekst.
     modale_9a: list[kreator_modul.Modal9aDialog] = []
@@ -676,7 +659,6 @@ def test_stop_9a_pokazuje_modal_i_ponowienie_z_potwierdzeniem_zapisuje_dziennik(
     assert _NABYWCA_NIP in tresc
     assert "Art. 9a" in tresc
 
-
 def _zasiej_fakture_bez_ksiag(conn) -> int:
     """Faktura po wysyłce do KSeF, której księgowanie nie doszło do
     skutku — stan po awarii między wysyłką a zapisem (tryb awarii nr 2).
@@ -705,7 +687,6 @@ def _zasiej_fakture_bez_ksiag(conn) -> int:
     conn.commit()
     return int(szkic.id)
 
-
 def test_lista_pokazuje_brak_w_ksiegach_i_odblokowuje_przycisk(
     qtbot, watek_gotowy, pomost_zadan
 ):
@@ -730,7 +711,6 @@ def test_lista_pokazuje_brak_w_ksiegach_i_odblokowuje_przycisk(
     assert ekran._przycisk_dokoncz.isEnabled() is False
     ekran._tabela.selectRow(0)
     assert ekran._przycisk_dokoncz.isEnabled() is True
-
 
 def test_przycisk_dokancza_ksiegowanie_bez_dotykania_ksef(
     qtbot, tmp_path, watek_gotowy, pomost_zadan
@@ -804,7 +784,6 @@ def test_przycisk_dokancza_ksiegowanie_bez_dotykania_ksef(
     assert wpis["kol11_razem_przychod"] == "1000.00"
     assert rejestr is not None
 
-
 # ---: stan 3 (pusta ewidencja) ---
 #
 # NIE wymienia `faktury_sprzedaz.py`
@@ -817,7 +796,6 @@ def test_przycisk_dokancza_ksiegowanie_bez_dotykania_ksef(
 # (`_POL_WYSTAW` w `gui/kreator_faktury.py`) — stan 6 tego ekranu, jako
 # takiego, nie da się dziś wywołać, bo żaden jego adapter nie dotyka
 # sieci. Stan 3 (pusta ewidencja) da się i wymaga pokrycia niezależnie.
-
 
 def test_lista_pusta_pokazuje_zdanie_nie_pusta_tabele(qtbot, watek_gotowy, pomost_zadan):
     """Dowód od strony właściciela czyta ZDANIE widoczne w widoku, nie
@@ -838,7 +816,6 @@ def test_lista_pusta_pokazuje_zdanie_nie_pusta_tabele(qtbot, watek_gotowy, pomos
     assert "brak" in tekst.lower()
     assert "2026" in tekst
 
-
 def test_lista_niepusta_nie_pokazuje_zdania_pustej_ewidencji(
     qtbot, watek_gotowy, pomost_zadan
 ):
@@ -856,7 +833,6 @@ def test_lista_niepusta_nie_pokazuje_zdania_pustej_ewidencji(
     assert ekran._model.rowCount() == 1
     assert not ekran._pusty_stan.isVisibleTo(ekran)
     assert ekran._tabela.isVisibleTo(ekran)
-
 
 def test_podmiot_zmieniony_czysci_etykiete_pusto(qtbot, watek_gotowy):
     """Pułapka nazwana wprost w zadaniu: `_podmiot_zmieniony` MUSI
@@ -883,7 +859,6 @@ def test_podmiot_zmieniony_czysci_etykiete_pusto(qtbot, watek_gotowy):
     assert not ekran._pusty_stan.isVisibleTo(ekran)
     assert ekran._tabela.isVisibleTo(ekran)
 
-
 # --- Stan 6 w kreatorze: KSeF nie odpowiada w trakcie WYSYŁKI ---
 #
 # Najwyższa stawka . `httpx.TransportError` na wysyłce NIE znaczy
@@ -893,7 +868,6 @@ def test_podmiot_zmieniony_czysci_etykiete_pusto(qtbot, watek_gotowy):
 # tak samo niezależnie od tego, co zdążył zrobić serwer. Komunikat, który
 # powiedziałby "faktura nie została wysłana", byłby zaproszeniem do
 # wystawienia duplikatu w rejestrze urzędowym.
-
 
 def _klient_zrywajacy_polaczenie() -> httpx.Client:
     """Klient rzucający `ConnectError` na KAŻDE żądanie.
@@ -908,7 +882,6 @@ def _klient_zrywajacy_polaczenie() -> httpx.Client:
 
     return httpx.Client(transport=httpx.MockTransport(_handler))
 
-
 def _wypelnij_kreator(dialog: KreatorFakturyDialog) -> None:
     dialog._pole_nip.setText(_NABYWCA_NIP)
     dialog._pole_nazwa.setText("Gmina Testowa")
@@ -918,7 +891,6 @@ def _wypelnij_kreator(dialog: KreatorFakturyDialog) -> None:
     dialog._pole_sprzedawca_adres_l1.setText("ul. Testowa 1")
     dialog._pole_sprzedawca_adres_l2.setText("00-001 Warszawa")
     _wypelnij_pierwsza_pozycje(dialog, "Usługa programistyczna", "1000,00")
-
 
 def test_wysylka_bez_lacza_nie_twierdzi_ze_faktura_nie_poszla(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
@@ -964,7 +936,6 @@ def test_wysylka_bez_lacza_nie_twierdzi_ze_faktura_nie_poszla(
     # dane lokalne zostają).
     assert dialog.isVisible() or not dialog.result()
 
-
 def test_wysylka_bez_lacza_zostawia_probe_otwarta_w_bazie(
     qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
 ):
@@ -1003,7 +974,6 @@ def test_wysylka_bez_lacza_zostawia_probe_otwarta_w_bazie(
     assert len(otwarte) == 1, (
         "Ekran obiecuje otwartą próbę do rozstrzygnięcia — musi ona naprawdę istnieć."
     )
-
 
 def test_awaria_bialej_listy_nie_blokuje_wystawienia(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
@@ -1045,9 +1015,7 @@ def test_awaria_bialej_listy_nie_blokuje_wystawienia(
         "Awaria białej listy to INNA usługa niż KSeF — nie wolno jej wpisywać w stan 6 wysyłki."
     )
 
-
 # --- Stan 1 (Ładowanie) na ekranie Faktury sprzedaży ---
-
 
 def test_ekran_jest_zajety_w_trakcie_odswiezania(qtbot, watek_gotowy, pomost_zadan):
     """Bez stanu zajętości ekranu w
@@ -1075,7 +1043,6 @@ def test_ekran_jest_zajety_w_trakcie_odswiezania(qtbot, watek_gotowy, pomost_zad
     assert ekran._zajety is False
     assert ekran._przycisk_nowa.isEnabled() is True
     assert ekran._przycisk_odswiez.isEnabled() is True
-
 
 def test_zajetosc_schodzi_dopiero_po_obu_zleceniach(qtbot, watek_gotowy, pomost_zadan):
     """Zapadka na najłatwiejszy do popełnienia błąd tej naprawy: zdjęcie
@@ -1120,7 +1087,6 @@ def test_zajetosc_schodzi_dopiero_po_obu_zleceniach(qtbot, watek_gotowy, pomost_
     assert ekran._zajety is False
     assert ekran._zlecenia_w_locie == 0
 
-
 def test_zmiana_podmiotu_zeruje_zajetosc(qtbot, watek_gotowy, pomost_zadan):
     """Rodzina defektu: odpowiedzi poprzedniego podmiotu nigdy nie
     przejdą przez `przyjmij`, więc nie zmniejszą licznika. Bez jawnego
@@ -1140,7 +1106,6 @@ def test_zmiana_podmiotu_zeruje_zajetosc(qtbot, watek_gotowy, pomost_zadan):
     assert ekran._zajety is False
     assert ekran._przycisk_odswiez.isEnabled() is True
 
-
 # --- Odmowy funkcji wspólnej w oknie kreatora ---
 #
 # Przed krokiem 2.0 okno łapało tylko `NieprawidloweDaneError`, więc ilość
@@ -1148,7 +1113,6 @@ def test_zmiana_podmiotu_zeruje_zajetosc(qtbot, watek_gotowy, pomost_zadan):
 # slocie, a wiersz z ceną i bez nazwy był po cichu pomijany. Teraz oba
 # przypadki to okno z odmową PRZED oknem potwierdzenia i przed rezerwacją
 # numeru.
-
 
 def _kreator_do_odmowy(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
     cfg, watek = watek_gotowy
@@ -1170,7 +1134,6 @@ def _kreator_do_odmowy(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
     _wypelnij_kreator(dialog)
     return dialog, watek, ostrzezenia
 
-
 def test_ilosc_zero_to_okno_odmowy_a_nie_wyjatek_w_slocie(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch
 ):
@@ -1184,7 +1147,6 @@ def test_ilosc_zero_to_okno_odmowy_a_nie_wyjatek_w_slocie(
     assert tytul == "Nieprawidłowe dane faktury"
     assert "Pozycja 1" in tekst
     assert watek.conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 0
-
 
 def test_wiersz_z_cena_i_bez_nazwy_to_odmowa_nie_ciche_pominiecie(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch

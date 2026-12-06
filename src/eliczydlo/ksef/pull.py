@@ -66,6 +66,8 @@ from pathlib import Path, PurePosixPath
 
 import httpx
 
+from eliczydlo.bledy import KsefError
+
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.db import wymagany_lastrowid
@@ -84,13 +86,8 @@ _RETRY_429_ODSTEP_DOMYSLNY_S = 5.0
 FORMAT_FA3_XSD = "schemat_FA(3)_v1-0E.xsd"
 
 
-class KSeFPullError(RuntimeError):
-    """Błąd pull-a niemożliwy do obsłużenia per-faktura (auth, sieć,
-    błędna odpowiedź API na poziomie zapytania o metadane)."""
-
-
-def _blad_pull(_odpowiedz: httpx.Response, komunikat: str) -> KSeFPullError:
-    return KSeFPullError(komunikat)
+def _blad_pull(_odpowiedz: httpx.Response, komunikat: str) -> KsefError:
+    return KsefError(komunikat, kod="ksef.pull")
 
 
 @dataclass
@@ -210,9 +207,8 @@ def _zapytaj_metadane(
         conn=conn,
     )
     if r.status_code >= 400:
-        raise KSeFPullError(
-            f"POST /invoices/query/metadata nieudane ({r.status_code}): {r.text}"
-        )
+        raise KsefError(
+            f"POST /invoices/query/metadata nieudane ({r.status_code}): {r.text}", kod="ksef.pull")
     return r.json()
 
 
@@ -233,9 +229,8 @@ def _pobierz_fakture_xml(
         conn=conn,
     )
     if r.status_code >= 400:
-        raise KSeFPullError(
-            f"GET /invoices/ksef/{nr_ksef} nieudane ({r.status_code}): {r.text}"
-        )
+        raise KsefError(
+            f"GET /invoices/ksef/{nr_ksef} nieudane ({r.status_code}): {r.text}", kod="ksef.pull")
     return r.content, r.headers.get("x-ms-meta-hash")
 
 

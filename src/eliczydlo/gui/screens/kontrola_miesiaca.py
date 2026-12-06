@@ -21,7 +21,7 @@ który sprawdził się przy `gui/screens/zamkniecia.py`).
 
 `_ustaw_stan_przyciskow` gestuje „Oznacz kontrolę jako zakończoną"
 wyłącznie warunkiem `not stan.kroki[2].problemy` — TYM SAMYM, który
-sprawdza `oznacz_kontrole_zakonczona` (`KontrolaNiegotowaError`).
+sprawdza `oznacz_kontrole_zakonczona` (`RozliczenieError`, kod `rozliczenie.kontrola_niegotowa`).
 Świadomie NIE dodaje własnego warunku „miesiąc zamknięty" ani „poza
 zakresem księgi" — funkcja usługowa ich nie sprawdza (dziś wolno
 oznaczyć kontrolę zakończoną nawet dla miesiąca już zamkniętego, bo to

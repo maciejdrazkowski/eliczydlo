@@ -23,12 +23,13 @@ import pytest
 from lxml import etree
 
 from eliczydlo.core import db
+from eliczydlo.bledy import FakturyError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.faktury import numeracja
 from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.faktury.fa3 import buduj_fa3
-from eliczydlo.faktury.korekta import KorektaNiedozwolonaError
+
 from eliczydlo.faktury.model import DaneFaktury, DaneKorekty, Podmiot, PozycjaFaktury
 from eliczydlo.jpk import v7m
 from eliczydlo.kpir import model as kpir_model
@@ -61,7 +62,6 @@ _POWIAZANY = Podmiot(
     adres_l2="84-200 Wejherowo",
 )
 
-
 class _KSeF:
     """Mock KSeF i białej listy: kolejne wysyłki dostają kolejne numery
     KSeF (prawdziwy kształt `TNumerKSeF`, bo korekta wskazuje korygowaną
@@ -79,7 +79,6 @@ class _KSeF:
             return httpx.Response(200, json={"invoices": [{"ksefNumber": self.biezacy}]})
         return integracja._mock_handler(request)
 
-
 @pytest.fixture
 def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
@@ -93,7 +92,6 @@ def conn(tmp_path):
     )
     yield polaczenie
     polaczenie.close()
-
 
 @pytest.fixture
 def cfg(tmp_path) -> Konfiguracja:
@@ -121,7 +119,6 @@ def cfg(tmp_path) -> Konfiguracja:
         },
     )
 
-
 def _fv(numer: str, *, nabywca: Podmiot, netto: str, dzien: date, termin: date) -> DaneFaktury:
     return DaneFaktury(
         numer=numer,
@@ -143,7 +140,6 @@ def _fv(numer: str, *, nabywca: Podmiot, netto: str, dzien: date, termin: date) 
         termin_platnosci=termin,
     )
 
-
 def _wystaw_fv(cfg, conn, client, *, nabywca: Podmiot, netto: str, dzien: date, termin: date, tp: bool):
     return uslugi_faktury.wystaw_i_zaksieguj(
         cfg,
@@ -157,13 +153,11 @@ def _wystaw_fv(cfg, conn, client, *, nabywca: Podmiot, netto: str, dzien: date, 
         http=client,
     )
 
-
 @pytest.fixture
 def ksef():
     mock = _KSeF([_KSEF_FV1, _KSEF_FV2, _KSEF_FK1, "1122003017-20261020-0F0F0F000000-3B"])
     with httpx.Client(transport=httpx.MockTransport(mock)) as client:
         yield client
-
 
 @pytest.fixture
 def fv2(cfg, conn, ksef):
@@ -177,7 +171,6 @@ def fv2(cfg, conn, ksef):
     assert wynik.wystawienie.numer == "FV/2026/2"
     assert wynik.wystawienie.nr_ksef == _KSEF_FV2
     return wynik
-
 
 def _koryguj(cfg, conn, client, **zmiany):
     argumenty = dict(
@@ -194,13 +187,10 @@ def _koryguj(cfg, conn, client, **zmiany):
     argumenty.update(zmiany)
     return uslugi_faktury.koryguj_i_zaksieguj(cfg, conn, **argumenty)
 
-
 def _liczba_faktur(conn) -> int:
     return conn.execute("SELECT count(*) FROM faktura_sprzedazy").fetchone()[0]
 
-
 # --- Generator XML -------------------------------------------------------
-
 
 def _dane_korekty(numer: str = "FK/2026/1") -> DaneFaktury:
     przed = _fv("x", nabywca=_POWIAZANY, netto="600.00", dzien=date(2026, 10, 10),
@@ -226,7 +216,6 @@ def _dane_korekty(numer: str = "FK/2026/1") -> DaneFaktury:
         ),
     )
 
-
 def test_xml_korekty_przechodzi_xsd_i_ma_roznice_w_naglowku():
     xml = buduj_fa3(_dane_korekty())
     WalidatorXSD(_XSD_FA3).waliduj_lub_wyjatek(xml)
@@ -251,14 +240,12 @@ def test_xml_korekty_przechodzi_xsd_i_ma_roznice_w_naglowku():
     assert [w.findtext("f:P_11", namespaces=_NS) for w in wiersze] == ["600.00", "900.00"]
     assert [w.findtext("f:StanPrzed", namespaces=_NS) for w in wiersze] == ["1", None]
 
-
 def test_faktura_podstawowa_bez_zmian_rodzaj_vat_i_bez_stanprzed():
     xml = buduj_fa3(_fv("FV/2026/9", nabywca=_POWIAZANY, netto="600.00", dzien=date(2026, 10, 10),
                         termin=date(2026, 10, 17)))
     WalidatorXSD(_XSD_FA3).waliduj_lub_wyjatek(xml)
     assert b"<RodzajFaktury>VAT</RodzajFaktury>" in xml
     assert b"StanPrzed" not in xml and b"PrzyczynaKorekty" not in xml
-
 
 def test_model_stan_przed_tylko_w_korekcie():
     pozycja = _dane_korekty().pozycje[0]
@@ -268,7 +255,6 @@ def test_model_stan_przed_tylko_w_korekcie():
         replace(_dane_korekty(), pozycje=(replace(pozycja, stan_przed=False),))
     with pytest.raises(ValueError, match="Przyczyna"):
         replace(_dane_korekty().korekta, przyczyna="  ")
-
 
 def test_odtworzenie_xml_korekty_bajt_w_bajt():
     dane = _dane_korekty()
@@ -284,9 +270,7 @@ def test_odtworzenie_xml_korekty_bajt_w_bajt():
     assert [p.stan_przed for p in odtworzone.pozycje] == [True, False]
     faktury_odtworz.sprawdz_odtworzenie(odtworzone, xml)
 
-
 # --- Numeracja FK ----------------------------------------------------------
-
 
 def test_numeracja_fk_osobna_seria_ciagla_w_roku(conn):
     fv1 = numeracja.zarezerwuj_numer(conn, 2026)
@@ -297,7 +281,7 @@ def test_numeracja_fk_osobna_seria_ciagla_w_roku(conn):
     # Szkic FK nie blokuje serii FV i odwrotnie — każda seria ma swoje numery.
     fv2 = numeracja.zarezerwuj_numer(conn, 2026)
     assert fv2.numer == "FV/2026/2"
-    with pytest.raises(numeracja.NiedokonczonaFakturaError, match="FK/2026/1"):
+    with pytest.raises(numeracja.FakturyError, match="FK/2026/1"):
         numeracja.zarezerwuj_numer(conn, 2026, "FK", koryguje_fakture_id=fv1.id, typ_korekty=1)
     assert numeracja.niedokonczony_szkic(conn, 2026, "FK") == fk1
     assert numeracja.niedokonczony_szkic(conn, 2026) == fv2
@@ -308,14 +292,12 @@ def test_numeracja_fk_osobna_seria_ciagla_w_roku(conn):
     fk_2027 = numeracja.zarezerwuj_numer(conn, 2027, "FK", koryguje_fakture_id=fv1.id, typ_korekty=1)
     assert fk_2027.numer == "FK/2027/1"
 
-
 def test_numeracja_fk_wymaga_wskazania_korygowanej(conn):
     with pytest.raises(ValueError, match="FK wymaga"):
         numeracja.zarezerwuj_numer(conn, 2026, "FK")
     with pytest.raises(ValueError, match="FV nie może"):
         numeracja.zarezerwuj_numer(conn, 2026, koryguje_fakture_id=1, typ_korekty=1)
     assert _liczba_faktur(conn) == 0
-
 
 def test_unique_serii_fv_nadal_trzyma(conn):
     numeracja.zarezerwuj_numer(conn, 2026)
@@ -324,9 +306,7 @@ def test_unique_serii_fv_nadal_trzyma(conn):
             "INSERT INTO faktura_sprzedazy (numer, rok, nr_w_roku) VALUES ('FV/2026/1b', 2026, 1)"
         )
 
-
 # --- Pełna ścieżka: KSeF (mock), KPiR, rejestr VAT, JPK, PDF -------------
-
 
 def test_korekta_fv_2026_2_pierwsze_uzycie(cfg, conn, ksef, fv2, monkeypatch):
     teksty_pdf = _przechwyc_teksty(monkeypatch)
@@ -400,7 +380,6 @@ def test_korekta_fv_2026_2_pierwsze_uzycie(cfg, conn, ksef, fv2, monkeypatch):
     # Faktura i korekta nie zostały na liście niezaksięgowanych.
     assert uslugi_faktury.niezaksiegowane(conn) == []
 
-
 def test_jpk_v7m_z_korekta_przechodzi_xsd(cfg, conn, ksef, fv2):
     _koryguj(cfg, conn, ksef)
     wynik = v7m.generuj(conn, cfg, "2026-10")
@@ -430,7 +409,6 @@ def test_jpk_v7m_z_korekta_przechodzi_xsd(cfg, conn, ksef, fv2):
     assert raport.suma_kpir_kol9 == raport.suma_jpk_netto_sprzedaz == Decimal("1000.00")
     assert raport.roznica_niewyjasniona == 0 and raport.wyjasnienia == ()
 
-
 def test_dokonczenie_przerwanej_korekty_ksieguje_ja_jak_korekte(cfg, conn, ksef, fv2, monkeypatch):
     def wybuchnij(*_a, **_k):
         raise RuntimeError("awaria po wysyłce")
@@ -452,9 +430,7 @@ def test_dokonczenie_przerwanej_korekty_ksieguje_ja_jak_korekte(cfg, conn, ksef,
     rv = conn.execute("SELECT * FROM rejestr_vat_sprzedaz WHERE id = ?", (wynik.rejestr_vat_id,)).fetchone()
     assert (rv["k_19"], rv["k_20"], rv["tp"]) == ("300.00", "69.00", 1)
 
-
 # --- Odmowy przed rezerwacją numeru (reguła 8) ---------------------------
-
 
 @pytest.mark.parametrize(
     ("zmiany", "komunikat"),
@@ -477,35 +453,31 @@ def test_dokonczenie_przerwanej_korekty_ksieguje_ja_jak_korekte(cfg, conn, ksef,
 )
 def test_odmowy_nie_rezerwuja_numeru(cfg, conn, ksef, fv2, zmiany, komunikat):
     przed = _liczba_faktur(conn)
-    with pytest.raises(KorektaNiedozwolonaError, match=komunikat):
+    with pytest.raises(FakturyError, match=komunikat):
         _koryguj(cfg, conn, ksef, **zmiany)
     assert _liczba_faktur(conn) == przed
     assert numeracja.niedokonczony_szkic(conn, 2026, "FK") is None
 
-
 def test_odmowa_dla_faktury_nieprzyjetej_w_ksef(cfg, conn, ksef, fv2):
     conn.execute("UPDATE faktura_sprzedazy SET status = 'offline' WHERE numer = 'FV/2026/2'")
-    with pytest.raises(KorektaNiedozwolonaError, match="przyjętą w KSeF"):
+    with pytest.raises(FakturyError, match="przyjętą w KSeF"):
         _koryguj(cfg, conn, ksef)
     assert numeracja.niedokonczony_szkic(conn, 2026, "FK") is None
-
 
 def test_odmowa_drugiej_korekty_i_korekty_korekty(cfg, conn, ksef, fv2):
     _koryguj(cfg, conn, ksef)
     przed = _liczba_faktur(conn)
-    with pytest.raises(KorektaNiedozwolonaError, match="ma już korektę FK/2026/1"):
+    with pytest.raises(FakturyError, match="ma już korektę FK/2026/1"):
         _koryguj(cfg, conn, ksef, nowe_netto={1: Decimal("950.00")})
-    with pytest.raises(KorektaNiedozwolonaError, match="Korekty korekty"):
+    with pytest.raises(FakturyError, match="Korekty korekty"):
         _koryguj(cfg, conn, ksef, numer_korygowanej="FK/2026/1")
     assert _liczba_faktur(conn) == przed
 
-
 def test_odmowa_gdy_miesiac_korekty_zamkniety(cfg, conn, ksef, fv2):
     kpir_zamkniecie.zamknij_miesiac(conn, "2026-10")
-    with pytest.raises(KorektaNiedozwolonaError, match="2026-10.*zamknięty"):
+    with pytest.raises(FakturyError, match="2026-10.*zamknięty"):
         _koryguj(cfg, conn, ksef)
     assert numeracja.niedokonczony_szkic(conn, 2026, "FK") is None
-
 
 def test_odmowa_gdy_jpk_okresu_wyslany(cfg, conn, ksef, fv2):
     v7m.generuj(conn, cfg, "2026-10")
@@ -513,9 +485,8 @@ def test_odmowa_gdy_jpk_okresu_wyslany(cfg, conn, ksef, fv2):
         "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status) "
         "VALUES ('2026-10', 'dane_autoryzujace', 'prod', 'przetworzone')"
     )
-    with pytest.raises(KorektaNiedozwolonaError, match="JPK_V7M za 2026-10"):
+    with pytest.raises(FakturyError, match="JPK_V7M za 2026-10"):
         _koryguj(cfg, conn, ksef)
-
 
 def test_wysylka_jpk_na_bramke_testowa_nie_blokuje_korekty(cfg, conn, ksef, fv2):
     """Wysyłka testowa nie jest złożeniem (jak w `v_zlozenie`, migracja 0042)."""
@@ -525,7 +496,6 @@ def test_wysylka_jpk_na_bramke_testowa_nie_blokuje_korekty(cfg, conn, ksef, fv2)
         "VALUES ('2026-10', 'dane_autoryzujace', 'test', 'przetworzone')"
     )
     _koryguj(cfg, conn, ksef)
-
 
 # --- Wiersz poleceń `faktury koryguj` ------------------------------------
 
@@ -539,7 +509,6 @@ _ARGV_KORYGUJ = (
     "--termin", "2026-10-23",
 )
 
-
 def _podmiot_cli(tmp_path: Path, forma_prawna: str) -> Path:
     from eliczydlo.uslugi import inicjacja
 
@@ -552,7 +521,6 @@ def _podmiot_cli(tmp_path: Path, forma_prawna: str) -> Path:
         forma_prawna=forma_prawna,
     ).plik_config
 
-
 @pytest.fixture
 def wywolania(monkeypatch) -> list[dict]:
     """Podmienia usługę korekty — test CLI sprawdza parsowanie, bramy i
@@ -561,11 +529,10 @@ def wywolania(monkeypatch) -> list[dict]:
 
     def falszywa(cfg, conn, **kwargs):
         zapisane.append(kwargs)
-        raise KorektaNiedozwolonaError("odmowa z testu")
+        raise FakturyError("odmowa z testu", kod="faktury.korekta_niedozwolona")
 
     monkeypatch.setattr(uslugi_faktury, "koryguj_i_zaksieguj", falszywa)
     return zapisane
-
 
 def test_cli_koryguj_przekazuje_argumenty_do_uslugi(tmp_path, wywolania, capsys):
     from eliczydlo.__main__ import main
@@ -582,7 +549,6 @@ def test_cli_koryguj_przekazuje_argumenty_do_uslugi(tmp_path, wywolania, capsys)
     assert kwargs["termin_platnosci"] == date(2026, 10, 23)
     assert kwargs["srodowisko"] is None
 
-
 def test_cli_koryguj_brama_srodowiska_jak_faktury_wystaw(tmp_path, wywolania, capsys):
     from eliczydlo.__main__ import main
 
@@ -595,7 +561,6 @@ def test_cli_koryguj_brama_srodowiska_jak_faktury_wystaw(tmp_path, wywolania, ca
                  "--potwierdzam-srodowisko"]) == 1
     assert [k["srodowisko"] for k in wywolania] == ["prod"]
 
-
 @pytest.mark.parametrize("pozycja", ["1", "x:900", "1:abc", "1:NaN"])
 def test_cli_koryguj_zly_zapis_pozycji(tmp_path, wywolania, capsys, pozycja):
     from eliczydlo.__main__ import main
@@ -606,7 +571,6 @@ def test_cli_koryguj_zly_zapis_pozycji(tmp_path, wywolania, capsys, pozycja):
     assert main(["--config", str(plik), *argv]) == 1
     assert "BŁĄD: --pozycja" in capsys.readouterr().out
     assert wywolania == []
-
 
 def test_cli_koryguj_spolce_odmawia_przed_otwarciem_bazy(tmp_path, wywolania, capsys):
     from eliczydlo.__main__ import main

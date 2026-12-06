@@ -54,7 +54,7 @@ from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
 from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.ksef import auth as ksef_auth
 from eliczydlo.ksef import wyslij as ksef_wyslij
-from eliczydlo.bledy import nazwa_bledu
+from eliczydlo.bledy import KsefError, nazwa_bledu
 from eliczydlo.ksef.proba import odmow_gdy_otwarta, otworz_probe
 from eliczydlo.terminarz.swieta import swieta_ustawowe
 
@@ -116,29 +116,6 @@ def termin_dosylki_awarii(zakonczono: date) -> date:
     return dzien_roboczy_numer(zakonczono, 7)
 
 
-class DosylkaError(RuntimeError):
-    """Faktura ma status 'offline' w bazie, ale jej plik XML nie
-    istnieje na dysku — stan bazy i stan plików rozjechały się, dosyłka
-    nie może kontynuować w ciemno."""
-
-
-class NumerKsefJuzNadanyError(RuntimeError):
-    """Faktura wybrana do dosyłki (status 'offline') ma w bazie już
-    zapisany numer KSeF — z jakiegoś powodu nadany, zanim ta dosyłka
-    ruszyła (np. wcześniejsza wysyłka do innego środowiska KSeF, testowego
-    albo produkcyjnego, po której status w bazie nie został zaktualizowany).
-
-    W przeciwieństwie do `ksef.rozstrzygnij._zamknij` (który dopuszcza
-    ZAPISANIE TEGO SAMEGO numeru drugi raz, bo to nie jest podmiana) —
-    tutaj nowy numer jest jeszcze nieznany: dosyłka dostaje go dopiero z
-    ODPOWIEDZI KSeF, PO wysłaniu XML-a. Nie da się więc sprawdzić przed
-    wysyłką, czy nowy numer będzie taki sam jak stary — a HTTP do KSeF
-    nie da się cofnąć, gdyby się okazało, że jednak nie. Jedyne bezpieczne
-    miejsce na tę straż jest PRZED wysyłką, dla całej partii naraz, tak
-    jak `odmow_gdy_otwarta` — stąd odmowa bezwarunkowa, nie porównanie
-    numerów."""
-
-
 @dataclass(frozen=True)
 class WynikDosylkiFaktury:
     faktura_id: int
@@ -185,11 +162,11 @@ def _faktury_offline(conn: sqlite3.Connection) -> list[sqlite3.Row]:
 
 def _odmow_gdy_ma_juz_numer(wiersz: sqlite3.Row) -> None:
     """Straż PRZED uwierzytelnieniem i przed pierwszą wysyłką partii —
-    patrz `NumerKsefJuzNadanyError` po uzasadnienie, dlaczego tu, a nie
+    patrz odmowa `ksef.numer_ksef_juz_nadany` po uzasadnienie, dlaczego tu, a nie
     po powrocie z KSeF."""
     if not wiersz["nr_ksef"]:
         return
-    raise NumerKsefJuzNadanyError(
+    raise KsefError(
         f"Faktura {wiersz['numer']} (id={wiersz['id']}) ma status 'offline', "
         f"ale w bazie już ma zapisany numer KSeF: {wiersz['nr_ksef']}. Dosyłka "
         "nadałaby jej DRUGI numer i po cichu nadpisała nim ten pierwszy — "
@@ -205,8 +182,7 @@ def _odmow_gdy_ma_juz_numer(wiersz: sqlite3.Row) -> None:
         "poleceniem, dopiero potem powtórz dosyłkę dla pozostałych faktur. "
         "Jeśli numer w bazie jest pozostałością po czymś innym (np. ręcznej "
         "poprawce w środowisku testowym) — usuń go świadomie, też poza tym "
-        "poleceniem, zanim ponowisz dosyłkę."
-    )
+        "poleceniem, zanim ponowisz dosyłkę.", kod="ksef.numer_ksef_juz_nadany")
 
 
 def dosylka(
@@ -271,11 +247,10 @@ def dosylka(
     for wiersz in wiersze:
         sciezka_xml = Path(wiersz["sciezka_xml"])
         if not sciezka_xml.is_file():
-            raise DosylkaError(
+            raise KsefError(
                 f"Faktura {wiersz['numer']} (id={wiersz['id']}) ma status "
                 f"'offline', ale plik XML {sciezka_xml} nie istnieje — nie "
-                "da się dosłać bez zmiany treści faktury."
-            )
+                "da się dosłać bez zmiany treści faktury.", kod="ksef.dosylka")
         xml_bytes = sciezka_xml.read_bytes()
 
         # Straż na początku funkcji sprawdziła CAŁĄ partię, ale między nią

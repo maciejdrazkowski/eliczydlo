@@ -5,7 +5,7 @@ mimo_ostrzezen=, uzasadnienie=)` istniała WYŁĄCZNIE w warstwie usług —
 z terminala nie dało się jej użyć, a `MiesiacNiepewnyError` dochodził do
 właściciela jako nieprzechwycony traceback zamiast czytelnego komunikatu
 (ten sam wzorzec, którym `_polecenie_faktury_dokoncz_ksiegowanie` łapie
-`BrakNiedokonczonegoKsiegowaniaError`/`FakturaBezDatyWystawieniaError`).
+`faktury.brak_niedokonczonego_ksiegowania`/`faktury.bez_daty_wystawienia`).
 
 Testy jadą przez `main(argv)`, tą samą drogą co właściciel."""
 
@@ -21,7 +21,6 @@ from eliczydlo.core import db
 from tests.conftest import NIP_TESTOWY
 
 MIESIAC = "2026-08"
-
 
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
@@ -40,10 +39,8 @@ def repo(tmp_path: Path) -> Path:
     )
     return tmp_path
 
-
 def _uruchom(repo: Path, *argv: str) -> int:
     return main(["--config", str(repo / "config.toml"), *argv])
-
 
 def _dwa_dokumenty_o_tym_samym_numerze(repo: Path) -> None:
     """Blokada OBCHODZALNA (`kod=duplikat_dokumentu`,
@@ -73,7 +70,6 @@ def _dwa_dokumenty_o_tym_samym_numerze(repo: Path) -> None:
     conn.commit()
     conn.close()
 
-
 def _czy_zamkniety(repo: Path) -> bool:
     conn = db.polacz(repo / "dane" / "k.db")
     try:
@@ -83,7 +79,6 @@ def _czy_zamkniety(repo: Path) -> bool:
         return wiersz is not None
     finally:
         conn.close()
-
 
 def test_bez_flag_blokada_konczy_sie_kodem_1_i_czytelnym_bledem(repo, capsys):
     """Regres na `MiesiacNiepewnyError` docierający jako traceback: musi
@@ -97,7 +92,6 @@ def test_bez_flag_blokada_konczy_sie_kodem_1_i_czytelnym_bledem(repo, capsys):
     assert "duplikat" in wydruk.lower() or MIESIAC in wydruk
     assert not _czy_zamkniety(repo)
 
-
 def test_mimo_ostrzezen_bez_uzasadnienia_dalej_odmawia(repo, capsys):
     """`--mimo-ostrzezen` sam nie wystarcza — `uslugi.kpir
     .odmow_gdy_niepewny` wymaga też `--uzasadnienie`, inaczej ślad w
@@ -109,7 +103,6 @@ def test_mimo_ostrzezen_bez_uzasadnienia_dalej_odmawia(repo, capsys):
     assert kod == 1
     assert "BŁĄD" in capsys.readouterr().out
     assert not _czy_zamkniety(repo)
-
 
 def test_mimo_ostrzezen_z_uzasadnieniem_zamyka_miesiac(repo, capsys):
     """Furtka działa wyłącznie na blokadzie OBCHODZALNEJ — dokładnie ten
@@ -131,7 +124,6 @@ def test_mimo_ostrzezen_z_uzasadnieniem_zamyka_miesiac(repo, capsys):
     wydruk = capsys.readouterr().out
     assert f"Miesiąc {MIESIAC} zamknięty" in wydruk
     assert _czy_zamkniety(repo)
-
 
 def test_czysty_miesiac_zamyka_sie_bez_flag(repo, capsys):
     """Kontrapunkt: miesiąc bez żadnej blokady zamyka się normalnie, flagi

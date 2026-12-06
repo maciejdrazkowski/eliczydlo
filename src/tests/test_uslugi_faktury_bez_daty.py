@@ -39,7 +39,6 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from tests.conftest import oznacz_podmiot
 
-
 @pytest.fixture
 def conn(tmp_path):
     """Baza w `tmp_path`, nigdy produkcyjna — sfingowana faktura testowa
@@ -53,7 +52,6 @@ def conn(tmp_path):
     oznacz_podmiot(polaczenie)
     yield polaczenie
     polaczenie.close()
-
 
 def _wstaw_fakture(
     conn: sqlite3.Connection, *, numer: str, nr_w_roku: int, data: str | None
@@ -72,7 +70,6 @@ def _wstaw_fakture(
     conn.commit()
     return int(kursor.lastrowid or 0)
 
-
 def test_faktura_bez_daty_nie_wywraca_listy(conn):
     faktura_id = _wstaw_fakture(conn, numer="FV/2026/1", nr_w_roku=1, data=None)
 
@@ -89,7 +86,6 @@ def test_faktura_bez_daty_nie_wywraca_listy(conn):
     assert f.miesiac_zamkniety is False
     assert "daty wystawienia" in f.czego_brakuje
 
-
 def test_faktura_z_data_zachowuje_sie_bez_zmian(conn):
     """Kontrola pozytywna: poprawka nie mogła zmienić zachowania dla
     wierszy, które datę mają."""
@@ -105,7 +101,6 @@ def test_faktura_z_data_zachowuje_sie_bez_zmian(conn):
     assert "daty wystawienia" not in f.czego_brakuje
     assert "KPiR" in f.czego_brakuje
 
-
 def test_faktura_bez_daty_nie_zaslania_pozostalych(conn):
     """Jedna faktura bez daty nie może wyłączyć widoczności reszty —
     dokładnie tego skutku miał wcześniej `TypeError`, który przerywał
@@ -116,7 +111,6 @@ def test_faktura_bez_daty_nie_zaslania_pozostalych(conn):
     braki = uslugi_faktury.niezaksiegowane(conn)
 
     assert sorted(f.faktura_id for f in braki) == sorted([bez_daty, z_data])
-
 
 @pytest.mark.parametrize("status", ["wyslana", "przyjeta", "offline"])
 def test_kazdy_status_z_zapytania_przezywa_brak_daty(conn, status):
@@ -133,7 +127,6 @@ def test_kazdy_status_z_zapytania_przezywa_brak_daty(conn, status):
     (f,) = uslugi_faktury.niezaksiegowane(conn)
     assert f.status == status
     assert f.miesiac is None
-
 
 def test_dokonczenie_ksiegowania_bez_daty_odmawia_przed_transakcja(
     conn, tmp_path, kontekst
@@ -159,7 +152,7 @@ def test_dokonczenie_ksiegowania_bez_daty_odmawia_przed_transakcja(
         },
     )
 
-    with pytest.raises(uslugi_faktury.FakturaBezDatyWystawieniaError) as blad:
+    with pytest.raises(uslugi_faktury.FakturyError) as blad:
         uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst)
 
     assert "daty wystawienia" in str(blad.value)

@@ -47,12 +47,10 @@ from tests.conftest import wstaw_rachunek_wlasny_domyslny
 #: test zakłada, ma paść po sekundach, a nie wisieć do końca przebiegu.
 _LIMIT_BARIERY_S = 30.0
 
-
 class _ProcesZabityWTrakcieZadania(RuntimeError):
     """Stand-in za timeout / zerwane połączenie / zabity proces: wyjątek
     PO zapisie zamiaru wysyłki, a przed poznaniem wyniku. Zostawia próbę
     otwartą — dokładnie ten stan, którego dotyczy cały mechanizm."""
-
 
 @pytest.fixture(autouse=True)
 def _biala_lista_bez_sieci(monkeypatch):
@@ -75,7 +73,6 @@ def _biala_lista_bez_sieci(monkeypatch):
 
     monkeypatch.setattr(bialalista, "sprawdz", _bez_zapytania)
 
-
 @pytest.fixture
 def sciezka_bazy(tmp_path) -> Path:
     """Plik bazy, nie połączenie — każdy wątek otwiera własne."""
@@ -85,7 +82,6 @@ def sciezka_bazy(tmp_path) -> Path:
     wstaw_rachunek_wlasny_domyslny(polaczenie)
     polaczenie.close()
     return sciezka
-
 
 @pytest.fixture
 def cfg(tmp_path) -> Konfiguracja:
@@ -108,7 +104,6 @@ def cfg(tmp_path) -> Konfiguracja:
             "podatki": {"nip_pracodawcow": []},
         },
     )
-
 
 def _dane_faktury(numer: str) -> DaneFaktury:
     return DaneFaktury(
@@ -140,7 +135,6 @@ def _dane_faktury(numer: str) -> DaneFaktury:
         ),
     )
 
-
 def _otwarte_proby(sciezka: Path, faktura_id: int) -> list[sqlite3.Row]:
     conn = db.polacz(sciezka)
     try:
@@ -152,7 +146,6 @@ def _otwarte_proby(sciezka: Path, faktura_id: int) -> list[sqlite3.Row]:
         ).fetchall()
     finally:
         conn.close()
-
 
 def _zbierz(cel, liczba: int) -> list[BaseException | None]:
     """Puszcza `liczba` wątków na `cel(indeks)` i zwraca wyjątek z
@@ -176,11 +169,9 @@ def _zbierz(cel, liczba: int) -> list[BaseException | None]:
         assert not watek.is_alive(), "wątek nie skończył — zakleszczenie?"
     return awarie
 
-
 # --------------------------------------------------------------------------
 # Ścieżka 1: `faktury.wystaw` (online)
 # --------------------------------------------------------------------------
-
 
 def test_dwa_rownolegle_wystawienia_nie_otwieraja_dwoch_prob(
     sciezka_bazy, cfg, monkeypatch
@@ -242,21 +233,19 @@ def test_dwa_rownolegle_wystawienia_nie_otwieraja_dwoch_prob(
     # tą samą, wykonalną instrukcją co przy zwykłym sprawdzeniu.
     rodzaje = sorted(type(a).__name__ for a in awarie)
     assert rodzaje == [
-        "NierozstrzygnietaWysylkaError",
+        "KsefError",
         "_ProcesZabityWTrakcieZadania",
     ], rodzaje
     odmowa = next(
-        a for a in awarie if isinstance(a, ksef_proba.NierozstrzygnietaWysylkaError)
+        a for a in awarie if isinstance(a, ksef_proba.KsefError)
     )
     assert "ksef rozstrzygnij" in str(odmowa)
-
 
 # --------------------------------------------------------------------------
 # Migracja 0025 na bazie, w której już coś jest
 # --------------------------------------------------------------------------
 
 _SQL_0025 = db.MIGRACJE_DIR / "0025_jedna_otwarta_proba_ksef.sql"
-
 
 def _indeks_istnieje(conn: sqlite3.Connection) -> bool:
     return (
@@ -266,7 +255,6 @@ def _indeks_istnieje(conn: sqlite3.Connection) -> bool:
         ).fetchone()[0]
         == 1
     )
-
 
 def _baza_przed_0025(tmp_path, cfg, monkeypatch) -> tuple[sqlite3.Connection, int]:
     """Baza zmigrowana do 0024 włącznie — czyli taka, jaką ma dziś
@@ -300,11 +288,9 @@ def _baza_przed_0025(tmp_path, cfg, monkeypatch) -> tuple[sqlite3.Connection, in
     )
     return conn, wynik.faktura_id
 
-
 # --------------------------------------------------------------------------
 # Ścieżka 2: `ksef.dosylka` (offline24)
 # --------------------------------------------------------------------------
-
 
 def _wystaw_offline(cfg, sciezka_bazy: Path) -> int:
     conn = db.polacz(sciezka_bazy)
@@ -321,7 +307,6 @@ def _wystaw_offline(cfg, sciezka_bazy: Path) -> int:
         conn.close()
     assert wynik.status == "offline"
     return wynik.faktura_id
-
 
 def test_dwie_rownolegle_dosylki_nie_otwieraja_dwoch_prob(
     sciezka_bazy, cfg, monkeypatch
@@ -361,10 +346,9 @@ def test_dwie_rownolegle_dosylki_nie_otwieraja_dwoch_prob(
 
     rodzaje = sorted(type(a).__name__ for a in awarie)
     assert rodzaje == [
-        "NierozstrzygnietaWysylkaError",
+        "KsefError",
         "_ProcesZabityWTrakcieZadania",
     ], rodzaje
-
 
 def test_migracja_0025_odmawia_na_bazie_z_dwiema_otwartymi_probami(
     tmp_path, cfg, monkeypatch
@@ -414,7 +398,6 @@ def test_migracja_0025_odmawia_na_bazie_z_dwiema_otwartymi_probami(
     finally:
         conn.close()
 
-
 def test_migracja_0025_przechodzi_na_bazie_z_danymi(tmp_path, cfg, monkeypatch):
     """Migracja idzie na bazę, która już ma faktury i historię prób —
     zamknięte próby zostają nietknięte i wolno ich mieć wiele na jedną
@@ -461,7 +444,6 @@ def test_migracja_0025_przechodzi_na_bazie_z_danymi(tmp_path, cfg, monkeypatch):
     finally:
         conn.close()
 
-
 def test_dosylka_po_przerwanej_dosylce_odmawia_sekwencyjnie(
     sciezka_bazy, cfg, monkeypatch
 ):
@@ -487,7 +469,7 @@ def test_dosylka_po_przerwanej_dosylce_odmawia_sekwencyjnie(
             ksef_dosylka.dosylka(cfg, conn, srodowisko="test")
 
         with pytest.raises(
-            ksef_proba.NierozstrzygnietaWysylkaError, match="ksef rozstrzygnij"
+            ksef_proba.KsefError, match="ksef rozstrzygnij"
         ):
             ksef_dosylka.dosylka(cfg, conn, srodowisko="test")
     finally:

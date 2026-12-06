@@ -87,7 +87,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Literal
 
-from eliczydlo.bledy import KonfiguracjaError
+from eliczydlo.bledy import KonfiguracjaError, RozliczenieError
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -286,104 +286,71 @@ class StanRozliczenia:
     powod_odmowy_zamkniecia: str
 
 
-class MiesiacNiegotowyError(RuntimeError):
-    """Miesiąc ma nierozwiązane warunki i nie wolno go zamknąć.
+#: Treść odmowy miesiąca jest składana przy rzucie, bo zależy od drogi
+#: wołającego (ogon „wbrew ostrzeżeniom" albo „bez uzasadnienia").
 
-    Wzór: `kpir.zamkniecie_roku.RokNiekompletnyError`, rzucany przez
-    `waliduj_kompletnosc_roku`. Świadomie NIE pokrywa dwóch przypadków,
-    które mają już własne wyjątki i własne miejsce:
 
-    - miesiąc JUŻ zamknięty → `kpir.zamkniecie.MiesiacJuzZamknietyError`
-      (podnosi je `zamknij_miesiac`, niżej w stosie),
-    - miesiąc poza zakresem księgi → to nie jest warunek do spełnienia,
-      tylko pomyłka w wyborze okresu; ekran zna go z
-      `StanRozliczenia.poza_zakresem_ksiegi` i nie oferuje przycisku.
+def _komunikat_miesiac_niegotowy(
+    okres: str, problemy: tuple[Problem, ...], ogon: str
+) -> str:
+    """Treść odmowy zamknięcia miesiąca (kod `rozliczenie.miesiac_niegotowy`).
 
-    Dublowanie ich tutaj dałoby dwa wyjątki na jeden stan i dwa różne
-    komunikaty dla użytkownika."""
-
-    #: Zdanie zamykające komunikat, gdy wołający nie poda innego.
-    OGON_DOMYSLNY = (
-        "Zamknięcie pieczętuje treść księgi; miesiąc zamknięty z brakiem "
-        "wymagałby storna, nie poprawki."
+    Rozdzielenie treści od rzutu: ta sama odmowa ma inny ogon przy
+    zamknięciu wbrew ostrzeżeniom (dowolny, podany przez wołającego)
+    i przy braku uzasadnienia."""
+    return (
+        f"Nie można zamknąć miesiąca {okres} — "
+        f"{_liczebnik(len(problemy), 'warunek', 'warunki', 'warunków')} "
+        f"niespełnion{'y' if len(problemy) == 1 else 'e'}:\n"
+        f"{_wypunktowanie(problemy)}\n"
+        f"{ogon}"
     )
 
-    def __init__(
-        self, okres: str, problemy: tuple[Problem, ...], ogon: str = OGON_DOMYSLNY
-    ) -> None:
-        self.okres = okres
-        self.problemy = problemy
-        super().__init__(
-            f"Nie można zamknąć miesiąca {okres} — "
-            f"{_liczebnik(len(problemy), 'warunek', 'warunki', 'warunków')} "
-            f"niespełnion{'y' if len(problemy) == 1 else 'e'}:\n"
-            f"{_wypunktowanie(problemy)}\n"
-            f"{ogon}"
-        )
+
+def _komunikat_wysylka_zablokowana(okres: str, problemy: tuple[Problem, ...]) -> str:
+    """Treść odmowy wysyłki z niekompletnej księgi
+    (kod `rozliczenie.wysylka_zablokowana`)."""
+    wypunktowanie = _wypunktowanie(problemy)
+    return (
+        f"Wysyłka za {okres} zablokowana przez "
+        f"{_liczebnik(len(problemy), 'problem', 'problemy', 'problemów')} "
+        "wcześniejszych kroków:\n"
+        f"{wypunktowanie}\n"
+        "Deklaracja idzie do urzędu i nie da się jej cofnąć — musi opisywać "
+        "księgę kompletną."
+    )
 
 
-class WysylkaZablokowanaError(RuntimeError):
-    """Deklaracji za ten okres nie wolno wysłać, bo księga miesiąca jest
-    niekompletna.
-
-    To jest inny warunek niż `uslugi.jpk.NierozstrzygnietaWysylkaJPKError`
-    (poprzednia próba bez wyniku) i inny niż
-    `jpk.bramka.WysylkaProdukcyjnaNiedostepnaError` (środowisko) — tamte
-    dwa zostają tam, gdzie są. Ten mówi o TREŚCI: deklaracja złożona z
-    księgi, do której nie wszedł jeszcze dowód tego miesiąca, byłaby
-    nieprawdziwa wobec urzędu."""
-
-    def __init__(self, okres: str, problemy: tuple[Problem, ...]) -> None:
-        self.okres = okres
-        self.problemy = problemy
-        wypunktowanie = _wypunktowanie(problemy)
-        super().__init__(
-            f"Wysyłka za {okres} zablokowana przez "
-            f"{_liczebnik(len(problemy), 'problem', 'problemy', 'problemów')} "
-            "wcześniejszych kroków:\n"
-            f"{wypunktowanie}\n"
-            "Deklaracja idzie do urzędu i nie da się jej cofnąć — musi opisywać "
-            "księgę kompletną."
-        )
+def _komunikat_rok_niegotowy(rok: int, wg_miesiaca: dict[str, tuple[Problem, ...]]) -> str:
+    """Treść odmowy zamknięcia roku (kod `rozliczenie.rok_niegotowy`)."""
+    ile = sum(len(p) for p in wg_miesiaca.values())
+    czesci = [
+        f"Nie można zamknąć roku {rok} — "
+        f"{_liczebnik(ile, 'warunek', 'warunki', 'warunków')} "
+        f"niespełnion{'y' if ile == 1 else 'e'} w zamkniętych już "
+        "miesiącach:"
+    ]
+    for okres, problemy in wg_miesiaca.items():
+        czesci.append(f"  {okres}:")
+        czesci.append(_wypunktowanie(problemy))
+    czesci.append(
+        "Zamknięcia roku NIE DA SIĘ COFNĄĆ. Zamknięty miesiąc nie znaczy "
+        "„sprawdzony na zawsze” — próba wysyłki mogła się otworzyć po "
+        "zapieczętowaniu miesiąca i wtedy nikt jej już nie pyta."
+    )
+    return "\n".join(czesci)
 
 
-class RokNiegotowyError(RuntimeError):
-    """Roku nie wolno zamknąć, bo w którymś z jego miesięcy program ma
-    nierozstrzygnięte pytanie.
-
-    Osobny wyjątek od `MiesiacNiegotowyError`, mimo bliźniaczej treści:
-    komunikat „Nie można zamknąć miesiąca 2026-09" pokazany komuś, kto
-    prosił o zamknięcie ROKU, wygląda jak pomyłka programu. Osobny od
-    `kpir.zamkniecie_roku.RokNiekompletnyError`, bo tamten mówi o BRAKU
-    (nie ma remanentu, miesiąc niezamknięty), a ten o NIEWIEDZY: wszystko
-    jest na miejscu, tylko program nie wie, czy jest prawdziwe.
-
-    Powód istnienia: `waliduj_kompletnosc_roku`
-    wymaga wszystkich miesięcy zamkniętych, więc bramkę miesięczną
-    dziedziczy tranzytywnie — ale próba wysyłki otwarta PO zamknięciu
-    miesiąca nie była już sprawdzana nigdy. Log: *„wszystkie miesiące
-    zamknięte […] otwarte próby KSeF: 1 […] WOŁAM zamknij_rok… PRZESZŁO
-    BEZ ODMOWY […] otwarte próby KSeF NADAL: 1"*."""
-
-    def __init__(self, rok: int, wg_miesiaca: dict[str, tuple[Problem, ...]]) -> None:
-        self.rok = rok
-        self.problemy_wg_miesiaca = wg_miesiaca
-        ile = sum(len(p) for p in wg_miesiaca.values())
-        czesci = [
-            f"Nie można zamknąć roku {rok} — "
-            f"{_liczebnik(ile, 'warunek', 'warunki', 'warunków')} "
-            f"niespełnion{'y' if ile == 1 else 'e'} w zamkniętych już "
-            "miesiącach:"
-        ]
-        for okres, problemy in wg_miesiaca.items():
-            czesci.append(f"  {okres}:")
-            czesci.append(_wypunktowanie(problemy))
-        czesci.append(
-            "Zamknięcia roku NIE DA SIĘ COFNĄĆ. Zamknięty miesiąc nie znaczy "
-            "„sprawdzony na zawsze” — próba wysyłki mogła się otworzyć po "
-            "zapieczętowaniu miesiąca i wtedy nikt jej już nie pyta."
-        )
-        super().__init__("\n".join(czesci))
+def _komunikat_kontrola_niegotowa(okres: str, problemy: tuple[Problem, ...]) -> str:
+    """Treść odmowy oznaczenia kontroli miesiąca jako zakończonej
+    (kod `rozliczenie.kontrola_niegotowa`)."""
+    wypunktowanie = _wypunktowanie(problemy)
+    return (
+        f"Kontrola miesiąca {okres} ma "
+        f"{_liczebnik(len(problemy), 'nierozwiązany problem', 'nierozwiązane problemy', 'nierozwiązanych problemów')}"
+        f" — nie można jej oznaczyć jako zakończonej:\n"
+        f"{wypunktowanie}"
+    )
 
 
 def _wypunktowanie(problemy: tuple[Problem, ...]) -> str:
@@ -1617,15 +1584,20 @@ def waliduj_gotowosc_miesiaca(
                 '--uzasadnienie "co sprawdziłem"` — zamknięcie zapisze w '
                 "dzienniku, wbrew czemu poszło."
             )
-        raise MiesiacNiegotowyError(okres, blokujace, ogon)
+        raise RozliczenieError(
+            _komunikat_miesiac_niegotowy(okres, blokujace, ogon), kod="rozliczenie.miesiac_niegotowy"
+        )
 
     if not (uzasadnienie or "").strip():
-        raise MiesiacNiegotowyError(
-            okres,
-            blokujace,
-            f"Zamknięcie miesiąca {okres} wbrew ostrzeżeniom wymaga uzasadnienia "
-            "— bez niego ślad w dzienniku nie mówi, co sprawdziłeś. Dopisz "
-            '`--uzasadnienie "..."`.',
+        raise RozliczenieError(
+            _komunikat_miesiac_niegotowy(
+                okres,
+                blokujace,
+                f"Zamknięcie miesiąca {okres} wbrew ostrzeżeniom wymaga uzasadnienia "
+                "— bez niego ślad w dzienniku nie mówi, co sprawdziłeś. Dopisz "
+                '`--uzasadnienie "..."`.',
+            ),
+            kod="rozliczenie.miesiac_niegotowy",
         )
     return blokujace
 
@@ -1648,7 +1620,9 @@ def waliduj_gotowosc_wysylki(
     (`wyslij_v7m_i_zapisz`) i tak `cfg` ma."""
     blokujace = tuple(p for p in stan_miesiaca(cfg, conn, okres).problemy if p.blokuje_wysylke)
     if blokujace:
-        raise WysylkaZablokowanaError(okres, blokujace)
+        raise RozliczenieError(
+            _komunikat_wysylka_zablokowana(okres, blokujace), kod="rozliczenie.wysylka_zablokowana"
+        )
 
 
 def waliduj_gotowosc_roku(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> None:
@@ -1722,32 +1696,8 @@ def waliduj_gotowosc_roku(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int)
             wg_miesiaca[okres] = blokujace
 
     if wg_miesiaca:
-        raise RokNiegotowyError(rok, wg_miesiaca)
-
-
-class KontrolaNiegotowaError(RuntimeError):
-    """Kontroli miesiąca (krok 3) nie wolno oznaczyć zakończoną, dopóki
-    zostają jej własne, nierozwiązane problemy (ekran Kontrola).
-
-    Bez tego sprawdzenia funkcja pisałaby do dziennika „kontrola zakończona” nawet
-    gdy tabela „Wykryte problemy” pokazuje pięć wierszy — czyli dokładnie
-    ten sam błąd, przed którym ostrzega cały moduł `Problem`: zapis, który
-    mówi coś nieprawdziwego, jest gorszy niż brak zapisu. Blokuje TYLKO
-    problemy własne kroku 3 (`stan.kroki[2].problemy`, dziś:
-    `faktura_sprzedazy_niekompletna`, `zakup_kwarantanna_xsd`) — nie cały
-    `stan.problemy` — bo przycisk na ekranie Kontrola dotyczy TEGO ekranu, nie
-    całego procesu; odpowiednikiem dla całego procesu jest już
-    `waliduj_gotowosc_miesiaca`."""
-
-    def __init__(self, okres: str, problemy: tuple[Problem, ...]) -> None:
-        self.okres = okres
-        self.problemy = problemy
-        wypunktowanie = _wypunktowanie(problemy)
-        super().__init__(
-            f"Kontrola miesiąca {okres} ma "
-            f"{_liczebnik(len(problemy), 'nierozwiązany problem', 'nierozwiązane problemy', 'nierozwiązanych problemów')}"
-            f" — nie można jej oznaczyć jako zakończonej:\n"
-            f"{wypunktowanie}"
+        raise RozliczenieError(
+            _komunikat_rok_niegotowy(rok, wg_miesiaca), kod="rozliczenie.rok_niegotowy"
         )
 
 
@@ -1762,12 +1712,14 @@ def oznacz_kontrole_zakonczona(
     dzienniku) — nie dopisuje kolumny do `zamkniecie_miesiaca` ani nowej
     tabeli.
 
-    Odmawia z `KontrolaNiegotowaError`, gdy krok 3 ma własne otwarte
-    problemy (patrz docstring wyjątku)."""
+    Odmawia z `RozliczenieError` (kod `rozliczenie.kontrola_niegotowa`),
+    gdy krok 3 ma własne otwarte problemy."""
     stan = stan_miesiaca(cfg, conn, okres)
     problemy_kroku_3 = stan.kroki[2].problemy
     if problemy_kroku_3:
-        raise KontrolaNiegotowaError(okres, problemy_kroku_3)
+        raise RozliczenieError(
+            _komunikat_kontrola_niegotowa(okres, problemy_kroku_3), kod="rozliczenie.kontrola_niegotowa"
+        )
 
     with operacja(conn, kontekst):
         with transakcja(conn):

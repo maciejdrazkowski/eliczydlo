@@ -14,14 +14,12 @@ from eliczydlo.core import db, dziennik
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
 
-
 @pytest.fixture
 def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
     yield polaczenie
     polaczenie.close()
-
 
 def _dodaj_wpis_zakupu(conn: sqlite3.Connection, miesiac: str, nr_ksef: str, netto: str = "100.0") -> int:
     cur = conn.execute(
@@ -40,7 +38,6 @@ def _dodaj_wpis_zakupu(conn: sqlite3.Connection, miesiac: str, nr_ksef: str, net
     assert wpis_id is not None
     return wpis_id
 
-
 def _przygotuj_rok_kompletny(
     conn: sqlite3.Connection, rok: int, remanent_poczatkowy: Decimal, remanent_koncowy: Decimal
 ) -> None:
@@ -57,7 +54,6 @@ def _przygotuj_rok_kompletny(
         conn, rok=rok, data_spisu=date(rok, 12, 31), wartosc=remanent_koncowy
     )
 
-
 def test_zapisz_remanent_koncowy_wymaga_daty_31_12(conn: sqlite3.Connection):
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0")
@@ -67,13 +63,11 @@ def test_zapisz_remanent_koncowy_wymaga_daty_31_12(conn: sqlite3.Connection):
             conn, rok=2026, data_spisu=date(2026, 12, 30), wartosc=Decimal("100")
         )
 
-
 def test_zapisz_remanent_koncowy_wymaga_poczatkowego(conn: sqlite3.Connection):
     with pytest.raises(zamkniecie_roku.RokNiekompletnyError):
         zamkniecie_roku.zapisz_remanent_koncowy(
             conn, rok=2026, data_spisu=date(2026, 12, 31), wartosc=Decimal("100")
         )
-
 
 def test_zapisz_remanent_koncowy_podwojnie_odrzucone(conn: sqlite3.Connection):
     kpir_model.zapisz_remanent_poczatkowy(
@@ -87,7 +81,6 @@ def test_zapisz_remanent_koncowy_podwojnie_odrzucone(conn: sqlite3.Connection):
             conn, rok=2026, data_spisu=date(2026, 12, 31), wartosc=Decimal("200")
         )
 
-
 def test_dochod_roczny_wymaga_obu_remanentow(conn: sqlite3.Connection):
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0")
@@ -95,19 +88,16 @@ def test_dochod_roczny_wymaga_obu_remanentow(conn: sqlite3.Connection):
     with pytest.raises(zamkniecie_roku.RokNiekompletnyError):
         zamkniecie_roku.dochod_roczny(conn, 2026)
 
-
 def test_dochod_roczny_remanent_koncowy_wiekszy_zwieksza_dochod(conn: sqlite3.Connection):
     # Przychód 0, koszty 100 (jeden wpis kosztowy), remanent 0 -> 500.
     # Dochód bez korekty = -100. Korekta = +500 -> dochód = 400.
     _przygotuj_rok_kompletny(conn, 2026, Decimal("0"), Decimal("500"))
     assert zamkniecie_roku.dochod_roczny(conn, 2026) == Decimal("400")
 
-
 def test_dochod_roczny_remanent_poczatkowy_wiekszy_zmniejsza_dochod(conn: sqlite3.Connection):
     # Remanent 500 -> 0. Dochód bez korekty = -100. Korekta = -500 -> -600.
     _przygotuj_rok_kompletny(conn, 2027, Decimal("500"), Decimal("0"))
     assert zamkniecie_roku.dochod_roczny(conn, 2027) == Decimal("-600")
-
 
 def test_waliduj_kompletnosc_brak_remanentu_koncowego(conn: sqlite3.Connection):
     kpir_model.zapisz_remanent_poczatkowy(
@@ -117,7 +107,6 @@ def test_waliduj_kompletnosc_brak_remanentu_koncowego(conn: sqlite3.Connection):
     zamkniecie.zamknij_miesiac(conn, "2026-01")
     with pytest.raises(zamkniecie_roku.RokNiekompletnyError, match="remanentu końcowego"):
         zamkniecie_roku.waliduj_kompletnosc_roku(conn, 2026)
-
 
 def test_waliduj_kompletnosc_niezamkniety_miesiac(conn: sqlite3.Connection):
     kpir_model.zapisz_remanent_poczatkowy(
@@ -132,7 +121,6 @@ def test_waliduj_kompletnosc_niezamkniety_miesiac(conn: sqlite3.Connection):
     # obejmuje styczeń-grudzień) i nie są zamknięte.
     with pytest.raises(zamkniecie_roku.RokNiekompletnyError, match="niezamknięte miesiące"):
         zamkniecie_roku.waliduj_kompletnosc_roku(conn, 2026)
-
 
 def test_zamknij_rok_kompletny(conn: sqlite3.Connection):
     _przygotuj_rok_kompletny(conn, 2026, Decimal("0"), Decimal("500"))
@@ -150,9 +138,7 @@ def test_zamknij_rok_kompletny(conn: sqlite3.Connection):
     ostatni = [w for w in wpisy if w["operacja"] == "zamkniecie_roku"][-1]
     assert "400" in ostatni["dane_po"]
 
-
 # --- pieczęć zamknięcia roku: skrót SHA-256 treści księgi ---
-
 
 def test_hash_tresci_roku_deterministyczny_dwa_wywolania(conn: sqlite3.Connection):
     _przygotuj_rok_kompletny(conn, 2026, Decimal("0"), Decimal("500"))
@@ -160,7 +146,6 @@ def test_hash_tresci_roku_deterministyczny_dwa_wywolania(conn: sqlite3.Connectio
     drugi = zamkniecie_roku.hash_tresci_roku(conn, 2026)
     assert pierwszy == drugi
     assert len(pierwszy) == 64  # hex sha256
-
 
 def test_hash_tresci_roku_zmienia_sie_po_zmianie_daty_wpisu(conn: sqlite3.Connection):
     """Zmiana daty zdarzenia na wpisie (bez ruszania dochodu/remanentów)
@@ -178,7 +163,6 @@ def test_hash_tresci_roku_zmienia_sie_po_zmianie_daty_wpisu(conn: sqlite3.Connec
     po = zamkniecie_roku.hash_tresci_roku(conn, 2026)
     assert po != przed
 
-
 def test_hash_tresci_roku_zmienia_sie_po_zmianie_kontrahenta(conn: sqlite3.Connection):
     _przygotuj_rok_kompletny(conn, 2026, Decimal("0"), Decimal("500"))
     przed = zamkniecie_roku.hash_tresci_roku(conn, 2026)
@@ -191,7 +175,6 @@ def test_hash_tresci_roku_zmienia_sie_po_zmianie_kontrahenta(conn: sqlite3.Conne
 
     po = zamkniecie_roku.hash_tresci_roku(conn, 2026)
     assert po != przed
-
 
 def test_hash_tresci_roku_wykrywa_dopisanie_i_odjecie_wpisu_tej_samej_kwoty(
     conn: sqlite3.Connection,
@@ -233,13 +216,11 @@ def test_hash_tresci_roku_wykrywa_dopisanie_i_odjecie_wpisu_tej_samej_kwoty(
     po = zamkniecie_roku.hash_tresci_roku(conn, 2026)
     assert po != przed  # ale skrót ZAUWAŻA podmianę wpisu
 
-
 def test_zamknij_rok_podwojnie_blokowane(conn: sqlite3.Connection):
     _przygotuj_rok_kompletny(conn, 2026, Decimal("0"), Decimal("500"))
     zamkniecie_roku.zamknij_rok(conn, 2026)
-    with pytest.raises(zamkniecie_roku.RokJuzZamknietyError):
+    with pytest.raises(zamkniecie_roku.KpirError):
         zamkniecie_roku.zamknij_rok(conn, 2026)
-
 
 def test_zamknij_rok_niekompletny_blokowany(conn: sqlite3.Connection):
     kpir_model.zapisz_remanent_poczatkowy(
@@ -248,7 +229,6 @@ def test_zamknij_rok_niekompletny_blokowany(conn: sqlite3.Connection):
     with pytest.raises(zamkniecie_roku.RokNiekompletnyError):
         zamkniecie_roku.zamknij_rok(conn, 2026)
 
-
 def test_eksportuj_zamkniecie_roku(conn: sqlite3.Connection, tmp_path):
     _przygotuj_rok_kompletny(conn, 2026, Decimal("0"), Decimal("500"))
     zamkniecie_roku.zamknij_rok(conn, 2026)
@@ -256,7 +236,6 @@ def test_eksportuj_zamkniecie_roku(conn: sqlite3.Connection, tmp_path):
     tresc = sciezka.read_text(encoding="utf-8")
     assert "2026" in tresc
     assert "dochod_roczny" in tresc
-
 
 def test_hash_tresci_roku_zmienia_sie_po_zmianie_wylaczenia_ze_skladki(
     conn: sqlite3.Connection,

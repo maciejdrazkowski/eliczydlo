@@ -50,7 +50,6 @@ from tests.conftest import kontekst_testowy, oznacz_podmiot
 
 OKRES = "2026-08"
 
-
 @pytest.fixture
 def conn(tmp_path: Path):
     polaczenie = db.polacz(tmp_path / "test.db")
@@ -58,7 +57,6 @@ def conn(tmp_path: Path):
     oznacz_podmiot(polaczenie)
     yield polaczenie
     polaczenie.close()
-
 
 def _cfg(data_rozpoczecia: date = date(2026, 1, 1)) -> Konfiguracja:
     return Konfiguracja(
@@ -74,10 +72,8 @@ def _cfg(data_rozpoczecia: date = date(2026, 1, 1)) -> Konfiguracja:
         },
     )
 
-
 def _krok(stan: rozliczenie.StanRozliczenia, numer: int) -> rozliczenie.StanKroku:
     return stan.kroki[numer - 1]
-
 
 def _dwa_zaksiegowane_dokumenty(
     conn: sqlite3.Connection, *, data: str = "2026-08-15"
@@ -106,7 +102,6 @@ def _dwa_zaksiegowane_dokumenty(
     conn.commit()
     return identyfikatory[0], identyfikatory[1]
 
-
 def test_bramka_blokuje_nierozstrzygniety_duplikat(conn):
     """Punkt wyjścia, nie dowód: bez żadnego rozstrzygnięcia bramka
     ma pokazać `duplikat_dokumentu` jako blokadę obchodzalną — to samo
@@ -115,15 +110,17 @@ def test_bramka_blokuje_nierozstrzygniety_duplikat(conn):
     samą nierozstrzygniętą parę."""
     pierwszy, drugi = _dwa_zaksiegowane_dokumenty(conn)
 
-    with pytest.raises(rozliczenie.MiesiacNiegotowyError) as blad:
+    with pytest.raises(rozliczenie.RozliczenieError) as blad:
         rozliczenie.waliduj_gotowosc_miesiaca(_cfg(), conn, OKRES)
+    # Blokady z tego samego zrodla, co bramka (`stan_miesiaca`).
     (problem,) = [
-        p for p in blad.value.problemy if p.kod == "duplikat_dokumentu"
+        p
+        for p in rozliczenie.stan_miesiaca(_cfg(), conn, OKRES).problemy
+        if p.kod == "duplikat_dokumentu" and p.blokuje_zamkniecie
     ]
     assert str(pierwszy) in problem.opis and str(drugi) in problem.opis
     assert problem.blokuje_zamkniecie is True
     assert problem.obchodzalna is True
-
 
 def test_rozstrzygniecie_pary_faktycznie_zdejmuje_blokade_bramki(conn):
     """To jest: `oznacz_nie_duplikat` (przycisk „To różne dokumenty")

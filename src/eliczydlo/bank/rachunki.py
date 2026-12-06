@@ -8,7 +8,7 @@ najwyżej jeden rachunek domyślny" (indeks częściowy
 `uq_rachunek_bankowy_domyslny`), ale żaden kod w Pythonie do niej nie
 pisał — jedyny sposób wpisania wiersza był surowy SQL. A
 `faktury.wystaw.wystaw` ma TWARDY stop na braku domyślnego rachunku
-(`BrakDomyslnegoRachunkuError`) — bez tego modułu użytkownik nie miałby
+(`FakturyError`, kod `faktury.brak_domyslnego_rachunku`) — bez tego modułu użytkownik nie miałby
 jak ten brak usunąć, czyli program nie potrafiłby wystawić NAJCZĘŚCIEJ
 wystawianego dokumentu. `uslugi.bank.dodaj_rachunek`/`ustaw_rachunek_domyslny`/
 `dezaktywuj_rachunek` (warstwa usług, dziennik + koperta) delegują tu

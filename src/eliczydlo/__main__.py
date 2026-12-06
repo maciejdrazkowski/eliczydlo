@@ -9,14 +9,23 @@ from datetime import date
 from typing import TYPE_CHECKING, Callable
 
 from eliczydlo.bledy import (
-
     BackupError,
     BazaError,
+    BladFormularzaFakturyError,
+    DokumentyError,
+    DuplikatDokumentuError,
+    FakturaOdrzuconaError,
+    FakturyError,
     InicjacjaError,
     KonfiguracjaError,
     KontoError,
+    KpirError,
+    KsefError,
+    NieprawidloweDaneError,
+    PodatkiError,
     PrzeniesienieError,
     RejestrError,
+    RozliczenieError,
     SekretyError,
     UstawieniaError,
 )
@@ -510,19 +519,16 @@ def _polecenie_kpir_zaksieguj_zakup(args: argparse.Namespace) -> int:
             proporcja=Decimal(args.proporcja) if args.proporcja else None,
             srodek_trwaly=args.srodek_trwaly,
         )
-    except uslugi_kpir.BladRejestruVATError as e:
+    except NieprawidloweDaneError as e:
         print(f"BŁĄD (rejestr VAT): {e}")
         conn.close()
         return 1
     except (
         ValueError,
-        kpir_model.RemanentWymaganyError,
-        kpir_model.MiesiacZamknietyError,
-        # Faktura pominięta (migracja 0039). Bez tej
-        # gałęzi odmowa dochodziłaby do niego surowym tracebackiem —
-        # a jej treść niesie DROGĘ WYJŚCIA (`ksef cofnij-pominiecie`),
-        # więc jest dokładnie tym, co ma przeczytać.
-        kpir_model.FakturaZakupuPominietaError,
+        # Faktura pominięta (migracja 0039): odmowa z kodem
+        # `kpir.faktura_zakupu_pominieta` niesie DROGĘ WYJŚCIA
+        # (`ksef cofnij-pominiecie`) — dokładnie to, co ma przeczytać.
+        KpirError,
     ) as e:
         print(f"BŁĄD: {e}")
         conn.close()
@@ -574,8 +580,7 @@ def _polecenie_kpir_zaksieguj_zakup_zagraniczny(args: argparse.Namespace) -> int
     except (
         ValueError,
         KonfiguracjaError,
-        kpir_model.RemanentWymaganyError,
-        kpir_model.MiesiacZamknietyError,
+        KpirError,
     ) as e:
         print(f"BŁĄD: {e}")
         conn.close()
@@ -628,7 +633,9 @@ def _polecenie_kpir_zaksieguj_przychod(args: argparse.Namespace) -> int:
             potwierdzono_9a=args.potwierdz_9a,
             zrodlo_id=args.zrodlo_id,
         )
-    except stop_9a.RyzykoUtratyLiniowegoError as e:
+    except PodatkiError as e:
+        if e.kod != "podatki.ryzyko_utraty_liniowego":
+            raise
         print(f"ZABLOKOWANE (art. 9a ust. 3 ustawy o PIT): {e}")
         print(
             "Jeśli zakres usług NIE pokrywa się z obowiązkami pracowniczymi, "
@@ -638,8 +645,7 @@ def _polecenie_kpir_zaksieguj_przychod(args: argparse.Namespace) -> int:
         return 1
     except (
         ValueError,
-        kpir_model.RemanentWymaganyError,
-        kpir_model.MiesiacZamknietyError,
+        KpirError,
     ) as e:
         print(f"BŁĄD: {e}")
         conn.close()
@@ -666,11 +672,11 @@ def _polecenie_kpir_zamknij(args: argparse.Namespace) -> int:
             mimo_ostrzezen=args.mimo_ostrzezen,
             uzasadnienie=args.uzasadnienie,
         )
-    except zamkniecie.MiesiacJuzZamknietyError as e:
+    except KpirError as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
-    except uslugi_rozliczenie.MiesiacNiegotowyError as e:
+    except RozliczenieError as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
@@ -1742,10 +1748,10 @@ def _polecenie_podatki_wplata_dodaj(args: argparse.Namespace) -> int:
             uwagi=args.uwagi,
             plik=None if args.plik is None else Path(args.plik),
         )
-    except uslugi_dokumenty.DuplikatDokumentuError as e:
+    except DuplikatDokumentuError as e:
         print(f"ODMOWA: {e}")
         return 1
-    except (FileNotFoundError, uslugi_dokumenty.KolizjaNazwyKopiiError) as e:
+    except (FileNotFoundError, DokumentyError) as e:
         print(f"BŁĄD: {e}")
         return 1
     finally:
@@ -2019,7 +2025,7 @@ def _parsuj_pozycje(wpisy: list[str]):
         )
     try:
         return formularze_faktury.pozycje_z_wierszy(wiersze)
-    except formularze_faktury.BladFormularzaFakturyError as e:
+    except BladFormularzaFakturyError as e:
         if e.pozycja is None:
             raise
         raise ValueError(f"--pozycja {wpisy[e.pozycja - 1]!r}: {e.komunikat}") from e
@@ -2142,7 +2148,7 @@ def _wystaw_fakture_w_ksiegach(
             gtu=gtu,
             tp=args.tp,
         )
-    except faktury_wystaw.FakturaOdrzuconaError as e:
+    except FakturaOdrzuconaError as e:
         print(f"KSeF ODRZUCIŁ fakturę {e.numer}.")
         print(f"  powód: {e.powod or 'nie podano'}")
         print("  Faktura NIE istnieje w KSeF i NIE została zadekretowana.")
@@ -2153,7 +2159,7 @@ def _wystaw_fakture_w_ksiegach(
         )
         conn.close()
         return 1
-    except faktury_wystaw.WystawFakturyError as e:
+    except FakturyError as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
@@ -2247,7 +2253,7 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
             ),
             pozycje,
         )
-    except formularze_faktury.BladFormularzaFakturyError as e:
+    except BladFormularzaFakturyError as e:
         conn.close()
         print(f"BŁĄD: {e}")
         return 1
@@ -2307,7 +2313,9 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
             gtu=gtu,
             tp=args.tp,
         )
-    except stop_9a.RyzykoUtratyLiniowegoError as e:
+    except PodatkiError as e:
+        if e.kod != "podatki.ryzyko_utraty_liniowego":
+            raise
         print(f"ZABLOKOWANE (art. 9a ust. 3 ustawy o PIT): {e}")
         print(
             "Jeśli zakres usług NIE pokrywa się z obowiązkami pracowniczymi, "
@@ -2315,7 +2323,7 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
         )
         conn.close()
         return 1
-    except faktury_wystaw.FakturaOdrzuconaError as e:
+    except FakturaOdrzuconaError as e:
         # Odmowa jest już zapisana w bazie (status `odrzucona`, zamknięta
         # próba) — tu zostaje tylko powiedzieć człowiekowi, co dalej.
         print(f"KSeF ODRZUCIŁ fakturę {e.numer}.")
@@ -2328,7 +2336,7 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
         )
         conn.close()
         return 1
-    except faktury_wystaw.WystawFakturyError as e:
+    except FakturyError as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
@@ -2393,7 +2401,6 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
     from eliczydlo.core import stop_9a
     from eliczydlo.faktury import numeracja
     from eliczydlo.faktury import wystaw as faktury_wystaw
-    from eliczydlo.faktury.korekta import KorektaNiedozwolonaError
     from eliczydlo.rejestr_vat import model as rv_model
     from eliczydlo.uslugi import faktury as uslugi_faktury
 
@@ -2426,17 +2433,14 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
             srodowisko=args.srodowisko,
         )
     except (
-        KorektaNiedozwolonaError,
-        numeracja.NiedokonczonaFakturaError,
-        faktury_wystaw.NierozstrzygnietaWysylkaError,
-        faktury_wystaw.WystawFakturyError,
-        faktury_wystaw.BrakDomyslnegoRachunkuError,
-        stop_9a.RyzykoUtratyLiniowegoError,
+        FakturyError,
+        KsefError,
+        PodatkiError,
     ) as e:
         print(f"ODMOWA: {e}")
         conn.close()
         return 1
-    except faktury_wystaw.FakturaOdrzuconaError as e:
+    except FakturaOdrzuconaError as e:
         print(f"KSeF ODRZUCIŁ fakturę korygującą {e.numer}.")
         print(f"  powód: {e.powod or 'nie podano'}")
         print("  Korekta NIE istnieje w KSeF i NIE została zaksięgowana.")
@@ -2444,8 +2448,7 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
         conn.close()
         return 1
     except (
-        uslugi_faktury.FakturaWZamknietymMiesiacuError,
-        uslugi_faktury.KsiegowanieKorektyPoWysylceError,
+        FakturyError,
         rv_model.KorektaBezPodstawyError,
     ) as e:
         # Te odmowy padają już PO wysyłce do KSeF (warunki sprawdzone przed
@@ -3078,8 +3081,6 @@ def _polecenie_ksef_dosylka(args: argparse.Namespace) -> int:
 . Kompozycja (uzupełnienie kolumny 3 +
     eksport) mieszka w `uslugi.ksef.dosylka_i_eksportuj`; ta
     funkcja tylko drukuje wynik."""
-    from eliczydlo.ksef.dosylka import DosylkaError, NumerKsefJuzNadanyError
-    from eliczydlo.ksef.proba import NierozstrzygnietaWysylkaError
     from eliczydlo.uslugi import ksef as uslugi_ksef
 
     cfg, conn = _otworz_baze(args)
@@ -3096,7 +3097,7 @@ def _polecenie_ksef_dosylka(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, "ksef dosyłka"),
             srodowisko=args.srodowisko,
         )
-    except (NumerKsefJuzNadanyError, NierozstrzygnietaWysylkaError, DosylkaError) as e:
+    except KsefError as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
@@ -3331,16 +3332,7 @@ def _polecenie_faktury_dokoncz_ksiegowanie(args: argparse.Namespace) -> int:
                 gtu=gtu,
                 tp=tp,
             )
-    except uslugi_faktury.BrakNiedokonczonegoKsiegowaniaError as e:
-        print(str(e))
-        return 1
-    except uslugi_faktury.FakturaBezDatyWystawieniaError as e:
-        print(str(e))
-        return 1
-    except (
-        uslugi_faktury.FakturaWZamknietymMiesiacuError,
-        uslugi_faktury.KsiegowanieKorektyPoWysylceError,
-    ) as e:
+    except FakturyError as e:
         print(str(e))
         return 1
     except uslugi_ksiegi_dokumenty.BrakNiedokonczonejDekretacjiError as e:
@@ -3510,7 +3502,7 @@ def _polecenie_dokumenty_dodaj(args: argparse.Namespace) -> int:
             data_dokumentu=args.data,
             kwota_brutto=args.brutto,
         )
-    except uslugi_dokumenty.DuplikatDokumentuError as e:
+    except DuplikatDokumentuError as e:
         print(f"ODMOWA: {e}")
         return 1
     except FileNotFoundError as e:
@@ -3589,7 +3581,7 @@ def _polecenie_dokumenty_powiaz(args: argparse.Namespace) -> int:
             encja_id=args.encja_id,
             kontekst=_kontekst(cfg, f"dokumenty powiaz #{args.id}"),
         )
-    except (ValueError, uslugi_dokumenty.EncjaNieIstniejeError) as e:
+    except (ValueError, DokumentyError) as e:
         print(f"BŁĄD: {e}")
         return 1
     finally:
@@ -3619,8 +3611,7 @@ def _polecenie_dokumenty_ustaw_date(args: argparse.Namespace) -> int:
         )
     except (
         ValueError,
-        uslugi_dokumenty.DokumentZaksiegowanyError,
-        uslugi_dokumenty.DataWZamknietymMiesiacuError,
+        DokumentyError,
     ) as e:
         print(f"BŁĄD: {e}")
         conn.close()
@@ -3922,7 +3913,6 @@ def _polecenie_ksef_proby(args: argparse.Namespace) -> int:
 def _polecenie_ksef_rozstrzygnij(args: argparse.Namespace) -> int:
     """`ksef rozstrzygnij` — zapytanie do KSeF o rzeczywisty stan faktury
     z przerwanej wysyłki."""
-    from eliczydlo.ksef.rozstrzygnij import RozstrzygnijError
     from eliczydlo.uslugi import ksef as uslugi_ksef
 
     cfg, conn = _otworz_baze(args)
@@ -3930,7 +3920,7 @@ def _polecenie_ksef_rozstrzygnij(args: argparse.Namespace) -> int:
         wynik = uslugi_ksef.rozstrzygnij_probe(
             cfg, conn, args.proba, kontekst=_kontekst(cfg, "ksef rozstrzygnij próbę")
         )
-    except RozstrzygnijError as e:
+    except KsefError as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
@@ -3978,7 +3968,7 @@ def _polecenie_ksef_pomin(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     # `try/finally` wzorem sąsiednich handlerów: dawniej `conn.close`
     # stało na dwóch drogach wyjścia i na ŻADNEJ trzeciej. Wyjątek spoza
-    # `PominiecieFakturyZakupuError` (np. `sqlite3.OperationalError`
+    # poza odmową `ksef.pominiecie_faktury_zakupu` (np. `sqlite3.OperationalError`
     # z migracji) zostawiał otwarte połączenie — na Windowsie plik `.db`
     # trzymany do końca procesu.
     try:
@@ -3990,7 +3980,7 @@ def _polecenie_ksef_pomin(args: argparse.Namespace) -> int:
                 powod=args.powod,
                 kontekst=_kontekst(cfg, "ksef pomiń fakturę zakupu"),
             )
-        except uslugi_ksef.PominiecieFakturyZakupuError as e:
+        except KsefError as e:
             print(f"BŁĄD: {e}")
             return 1
     finally:
@@ -4020,7 +4010,7 @@ def _polecenie_ksef_cofnij_pominiecie(args: argparse.Namespace) -> int:
                 args.faktura_id,
                 kontekst=_kontekst(cfg, "ksef cofnij pominięcie faktury zakupu"),
             )
-        except uslugi_ksef.PominiecieFakturyZakupuError as e:
+        except KsefError as e:
             print(f"BŁĄD: {e}")
             return 1
     finally:
@@ -4036,7 +4026,6 @@ def _polecenie_ksef_rozstrzygnij_recznie(args: argparse.Namespace) -> int:
     """`ksef rozstrzygnij-recznie` — zapis stanu, który człowiek zastał w
     aplikacji KSeF. To jego decyzja, nie ustalenie programu, i tak trafia
     do dziennika zdarzeń."""
-    from eliczydlo.ksef.rozstrzygnij import RozstrzygnijError
     from eliczydlo.uslugi import ksef as uslugi_ksef
 
     cfg, conn = _otworz_baze(args)
@@ -4051,7 +4040,7 @@ def _polecenie_ksef_rozstrzygnij_recznie(args: argparse.Namespace) -> int:
             uzasadnienie=args.uzasadnienie,
             potwierdzono=args.potwierdzam,
         )
-    except RozstrzygnijError as e:
+    except KsefError as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
@@ -4600,7 +4589,7 @@ def _polecenie_rozliczenie_domknij(args: argparse.Namespace) -> int:
         )
     except (
         KonfiguracjaError,
-        uslugi_rozliczenie.MiesiacNiegotowyError,
+        RozliczenieError,
     ) as e:
         print(f"BŁĄD: {e}")
         conn.close()
@@ -5329,10 +5318,7 @@ def _odpis_w_kpir(cfg, conn, args: argparse.Namespace) -> int:
         )
     except (
         ValueError,
-        kpir_srodki_trwale.OdpisPozaPlanemError,
-        kpir_srodki_trwale.OdpisJuzIstniejeError,
-        kpir_model.RemanentWymaganyError,
-        kpir_model.MiesiacZamknietyError,
+        KpirError,
     ) as e:
         print(f"BŁĄD: {e}")
         conn.close()
@@ -5466,9 +5452,7 @@ def _polecenie_kpir_srodek_trwaly_zbycie(args: argparse.Namespace) -> int:
         )
     except (
         ValueError,
-        kpir_srodki_trwale.ZbycieNiemozliweError,
-        kpir_model.RemanentWymaganyError,
-        kpir_model.MiesiacZamknietyError,
+        KpirError,
     ) as e:
         print(f"BŁĄD: {e}")
         conn.close()
@@ -5773,7 +5757,7 @@ def _dodaj_podpolecenia_srodkow_trwalych(srodek_sub, *, z_eksportem: bool) -> No
 def _polecenie_rozliczenie_kontrola_zakoncz(args: argparse.Namespace) -> int:
     """`rozliczenie kontrola-zakoncz` — krok 3 procesu miesięcznego (ekran
     Kontrola, `uslugi.rozliczenie.oznacz_kontrole_zakonczona`). Odmowa
-    `KontrolaNiegotowaError`, gdy krok 3 ma otwarte problemy."""
+    `RozliczenieError` z kodem `rozliczenie.kontrola_niegotowa`, gdy krok 3 ma otwarte problemy."""
     from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 
     cfg, conn = _otworz_baze(args)
@@ -5784,7 +5768,7 @@ def _polecenie_rozliczenie_kontrola_zakoncz(args: argparse.Namespace) -> int:
             args.okres,
             kontekst=_kontekst(cfg, f"rozliczenie kontrola-zakoncz {args.okres}"),
         )
-    except uslugi_rozliczenie.KontrolaNiegotowaError as e:
+    except RozliczenieError as e:
         print(f"ODMOWA: {e}")
         return 1
     finally:
@@ -6047,7 +6031,7 @@ def _polecenie_dokumenty_duplikat(args: argparse.Namespace) -> int:
                 cfg, f"dokumenty duplikat {args.dokument} = {args.duplikat_z}"
             ),
         )
-    except (uslugi_dokumenty.EncjaNieIstniejeError, ValueError) as e:
+    except (DokumentyError, ValueError) as e:
         print(f"BŁĄD: {e}")
         return 1
     finally:
@@ -6072,7 +6056,7 @@ def _polecenie_dokumenty_nie_duplikat(args: argparse.Namespace) -> int:
                 cfg, f"dokumenty nie-duplikat {args.dokument} != {args.porownany_z}"
             ),
         )
-    except (uslugi_dokumenty.EncjaNieIstniejeError, ValueError) as e:
+    except (DokumentyError, ValueError) as e:
         print(f"BŁĄD: {e}")
         return 1
     finally:
@@ -6406,13 +6390,13 @@ def _polecenie_umowy_dodaj(args: argparse.Namespace) -> int:
             plik=None if args.plik is None else Path(args.plik),
             uwagi=args.uwagi,
         )
-    except uslugi_dokumenty.DuplikatDokumentuError as e:
+    except DuplikatDokumentuError as e:
         print(f"ODMOWA: {e}")
         return 1
     except (
-        uslugi_umowy.NieprawidlowaUmowaError,
+        NieprawidloweDaneError,
         FileNotFoundError,
-        uslugi_dokumenty.KolizjaNazwyKopiiError,
+        DokumentyError,
     ) as e:
         print(f"BŁĄD: {e}")
         return 1
@@ -6471,7 +6455,7 @@ def _polecenie_umowy_zamknij(args: argparse.Namespace) -> int:
             dzisiaj=date.today(),
             kontekst=_kontekst(cfg, "umowy zamknij"),
         )
-    except uslugi_umowy.NieprawidlowaUmowaError as e:
+    except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
         return 1
     finally:

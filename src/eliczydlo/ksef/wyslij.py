@@ -22,6 +22,8 @@ from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.x509 import load_der_x509_certificate
 
+from eliczydlo.bledy import KsefError
+
 from eliczydlo.ksef import ponawianie
 from eliczydlo.ksef.auth import SesjaKSeF
 
@@ -30,13 +32,8 @@ _POLL_PROBY = 30
 _POLL_ODSTEP_S = 3.0
 
 
-class KSeFWyslijError(RuntimeError):
-    """Wysyłka faktury do KSeF nieudana — sesja, szyfrowanie albo API
-    odrzuciło żądanie na którymś kroku."""
-
-
-def _blad_wyslij(_odpowiedz: httpx.Response, komunikat: str) -> KSeFWyslijError:
-    return KSeFWyslijError(komunikat)
+def _blad_wyslij(_odpowiedz: httpx.Response, komunikat: str) -> KsefError:
+    return KsefError(komunikat, kod="ksef.wyslij")
 
 
 @dataclass(frozen=True)
@@ -141,16 +138,15 @@ def _pobierz_klucz_symetryczny_mf(
     r.raise_for_status()
     kandydaci = [c for c in r.json() if "SymmetricKeyEncryption" in c.get("usage", [])]
     if not kandydaci:
-        raise KSeFWyslijError("Brak certyfikatu MF dla usage=SymmetricKeyEncryption")
+        raise KsefError("Brak certyfikatu MF dla usage=SymmetricKeyEncryption", kod="ksef.wyslij")
     wybrany = max(kandydaci, key=lambda c: c["validFrom"])
     cert_der = base64.b64decode(wybrany["certificate"])
     cert = load_der_x509_certificate(cert_der)
     klucz = cert.public_key()
     if not isinstance(klucz, RSAPublicKey):
-        raise KSeFWyslijError(
+        raise KsefError(
             f"Certyfikat MF (usage=SymmetricKeyEncryption) ma nieoczekiwany typ "
-            f"klucza publicznego ({type(klucz).__name__}) — oczekiwano RSA."
-        )
+            f"klucza publicznego ({type(klucz).__name__}) — oczekiwano RSA.", kod="ksef.wyslij")
     return klucz
 
 
@@ -168,7 +164,7 @@ def wyslij_fakture(
     Zwraca `WynikWysylki` nawet gdy `nr_ksef`/`upo_xml` wyszły puste
     (np. UPO jeszcze nieopublikowane w chwili odpytania) —
     `wynik.przyjeta` mówi wprost, czy faktura ma już numer KSeF.
-    Podnosi `KSeFWyslijError` tylko dla twardych odrzuceń API (4xx/5xx
+    Podnosi `KsefError` (kod `ksef.wyslij`) tylko dla twardych odrzuceń API (4xx/5xx
     na krytycznych krokach, sesja zakończona niepowodzeniem, timeout
     pollingu).
 
@@ -211,7 +207,7 @@ def wyslij_fakture(
             conn=conn,
         )
         if r.status_code >= 400:
-            raise KSeFWyslijError(f"/sessions/online odrzucone ({r.status_code}): {r.text}")
+            raise KsefError(f"/sessions/online odrzucone ({r.status_code}): {r.text}", kod="ksef.wyslij")
         session_ref = r.json()["referenceNumber"]
 
         szyfr_algorytm = algorithms.AES(aes_key)
@@ -245,7 +241,7 @@ def wyslij_fakture(
             headers=sesja.naglowek_autoryzacji,
         )
         if r.status_code >= 400:
-            raise KSeFWyslijError(f"Wysyłka faktury odrzucona ({r.status_code}): {r.text}")
+            raise KsefError(f"Wysyłka faktury odrzucona ({r.status_code}): {r.text}", kod="ksef.wyslij")
 
         r = ponawianie.wywolaj_z_ponowieniem(
             lambda: http.post(
@@ -258,7 +254,7 @@ def wyslij_fakture(
             conn=conn,
         )
         if r.status_code >= 400:
-            raise KSeFWyslijError(f"Zamknięcie sesji nieudane ({r.status_code}): {r.text}")
+            raise KsefError(f"Zamknięcie sesji nieudane ({r.status_code}): {r.text}", kod="ksef.wyslij")
 
         status_kod: int | None = None
         status_opis: str | None = None
@@ -292,9 +288,8 @@ def wyslij_fakture(
                         http, base_url, sesja, session_ref, conn
                     )
                     if powod is None:
-                        raise KSeFWyslijError(
-                            f"Sesja KSeF zakończona niepowodzeniem: {dane}"
-                        )
+                        raise KsefError(
+                            f"Sesja KSeF zakończona niepowodzeniem: {dane}", kod="ksef.wyslij")
                     return WynikWysylki(
                         session_ref=session_ref,
                         nr_ksef=None,
@@ -307,10 +302,9 @@ def wyslij_fakture(
                     )
             time.sleep(_POLL_ODSTEP_S)
         else:
-            raise KSeFWyslijError(
+            raise KsefError(
                 f"Przekroczono limit czasu pollingu statusu sesji ({_POLL_PROBY} prób "
-                f"co {_POLL_ODSTEP_S}s)"
-            )
+                f"co {_POLL_ODSTEP_S}s)", kod="ksef.wyslij")
 
         nr_ksef: str | None = None
         r = ponawianie.wywolaj_z_ponowieniem(

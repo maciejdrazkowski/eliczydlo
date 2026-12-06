@@ -22,14 +22,12 @@ import pytest
 from eliczydlo.core import db
 from eliczydlo.faktury import numeracja
 
-
 @pytest.fixture
 def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
     yield polaczenie
     polaczenie.close()
-
 
 def _oznacz_zakonczona(conn: sqlite3.Connection, szkic_id: int) -> None:
     """Symuluje dokończenie wystawiania (poza zakresem tego modułu —
@@ -39,12 +37,10 @@ def _oznacz_zakonczona(conn: sqlite3.Connection, szkic_id: int) -> None:
     )
     conn.commit()
 
-
 def test_pierwsza_faktura_dostaje_numer_1(conn):
     szkic = numeracja.zarezerwuj_numer(conn, rok=2026)
     assert szkic.numer == "FV/2026/1"
     assert szkic.nr_w_roku == 1
-
 
 class _PolaczenieZSymulowanaAwaria(sqlite3.Connection):
     """Podklasa `sqlite3.Connection`, żeby symulować awarię MIĘDZY
@@ -60,7 +56,6 @@ class _PolaczenieZSymulowanaAwaria(sqlite3.Connection):
             self.pada_przy_nastepnym_commit = False
             raise sqlite3.OperationalError("symulowana awaria przed zatwierdzeniem")
         super().commit()
-
 
 def test_przerwanie_przed_commitem_nie_marnuje_numeru(tmp_path):
     """Symuluje proces, który pada dokładnie między INSERT a COMMIT w
@@ -90,7 +85,6 @@ def test_przerwanie_przed_commitem_nie_marnuje_numeru(tmp_path):
     assert szkic.nr_w_roku == 1
     polaczenie.close()
 
-
 def test_przerwanie_po_commicie_zostawia_szkic_do_wznowienia_nie_dziure(conn):
     """Symulacja awarii PO commicie (proces padł zanim faktura została
     dokończona — treść/wysyłka to już `faktury.wystaw`, poza zakresem
@@ -100,7 +94,7 @@ def test_przerwanie_po_commicie_zostawia_szkic_do_wznowienia_nie_dziure(conn):
     szkic1 = numeracja.zarezerwuj_numer(conn, rok=2026)
     assert szkic1.numer == "FV/2026/1"
 
-    with pytest.raises(numeracja.NiedokonczonaFakturaError, match="FV/2026/1"):
+    with pytest.raises(numeracja.FakturyError, match="FV/2026/1"):
         numeracja.zarezerwuj_numer(conn, rok=2026)
 
     niedokonczony = numeracja.niedokonczony_szkic(conn, rok=2026)
@@ -113,7 +107,6 @@ def test_przerwanie_po_commicie_zostawia_szkic_do_wznowienia_nie_dziure(conn):
     szkic2 = numeracja.zarezerwuj_numer(conn, rok=2026)
     assert szkic2.numer == "FV/2026/2"
     assert szkic2.nr_w_roku == 2
-
 
 def test_petla_wielu_faktur_daje_ciaglosc_bez_dziur_i_duplikatow(conn):
     """Wariant testu warsztatowego z założeń ("100 faktur w pętli") w
@@ -138,7 +131,6 @@ def test_petla_wielu_faktur_daje_ciaglosc_bez_dziur_i_duplikatow(conn):
     # Unikalność numerów jako druga, niezależna linia dowodu (nie tylko
     # "lista równa się zakresowi", ale też "brak duplikatów" wprost).
     assert len({w["numer"] for w in wiersze}) == ILE
-
 
 def test_lata_maja_niezalezna_numeracje(conn):
     szkic_2026 = numeracja.zarezerwuj_numer(conn, rok=2026)

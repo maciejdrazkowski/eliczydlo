@@ -14,14 +14,12 @@ from eliczydlo.core import db, dziennik
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.core import stop_9a
 
-
 @pytest.fixture
 def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
     yield polaczenie
     polaczenie.close()
-
 
 def _wstaw_fakture_zakupu(
     conn: sqlite3.Connection,
@@ -57,9 +55,7 @@ def _wstaw_fakture_zakupu(
     conn.commit()
     return db.wymagany_lastrowid(cur)
 
-
 # --- Remanent jako pozycja 1 ---
-
 
 def test_remanent_zerowy_dopuszczalny_jako_pozycja_1(conn: sqlite3.Connection):
     wpis_id = kpir_model.zapisz_remanent_poczatkowy(
@@ -71,12 +67,10 @@ def test_remanent_zerowy_dopuszczalny_jako_pozycja_1(conn: sqlite3.Connection):
     assert wpis["zrodlo_typ"] == "remanent_poczatkowy"
     assert kpir_model.czy_remanent_istnieje(conn, 2026)
 
-
 def test_wpis_bez_remanentu_jest_zablokowany(conn: sqlite3.Connection):
     faktura_id = _wstaw_fakture_zakupu(conn, nr_ksef="K1", sprzedawca_nazwa="Firma X")
-    with pytest.raises(kpir_model.RemanentWymaganyError):
+    with pytest.raises(kpir_model.KpirError):
         kpir_model.zaksieguj_fakture_zakupu(conn, faktura_id, miesiac="2026-07")
-
 
 def test_remanent_drugi_raz_dla_tego_samego_roku_to_blad(conn: sqlite3.Connection):
     kpir_model.zapisz_remanent_poczatkowy(
@@ -87,9 +81,7 @@ def test_remanent_drugi_raz_dla_tego_samego_roku_to_blad(conn: sqlite3.Connectio
             conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("100")
         )
 
-
 # --- Filtr syntetycznej faktury testowej z api-test ---
-
 
 def test_faktura_testowa_seed_jest_odfiltrowana(conn: sqlite3.Connection):
     kpir_model.zapisz_remanent_poczatkowy(
@@ -104,7 +96,6 @@ def test_faktura_testowa_seed_jest_odfiltrowana(conn: sqlite3.Connection):
         "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu'"
     ).fetchone()[0]
     assert liczba_wpisow == 0
-
 
 def test_faktura_prawdziwa_ksiegowana_normalnie(conn: sqlite3.Connection):
     kpir_model.zapisz_remanent_poczatkowy(
@@ -127,7 +118,6 @@ def test_faktura_prawdziwa_ksiegowana_normalnie(conn: sqlite3.Connection):
     assert wpis["kol5_id_podatkowy_kraj"] == "PL1112223344"
     assert wpis["kol6_nazwa"] is None  # reguła 5-7: kol.5 wypełnione -> 6/7 puste
 
-
 def test_zaksiegowanie_ustawia_status_ksiegowania_zaksiegowana(conn: sqlite3.Connection):
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
@@ -148,7 +138,6 @@ def test_zaksiegowanie_ustawia_status_ksiegowania_zaksiegowana(conn: sqlite3.Con
     ).fetchone()
     assert po["status_ksiegowania"] == "zaksiegowana"
 
-
 def test_powtorne_zaksiegowanie_tej_samej_faktury_zablokowane(conn: sqlite3.Connection):
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
@@ -158,7 +147,7 @@ def test_powtorne_zaksiegowanie_tej_samej_faktury_zablokowane(conn: sqlite3.Conn
     )
     kpir_model.zaksieguj_fakture_zakupu(conn, faktura_id, miesiac="2026-07")
 
-    with pytest.raises(kpir_model.FakturaZakupuJuzZaksiegowanaError):
+    with pytest.raises(kpir_model.KpirError):
         kpir_model.zaksieguj_fakture_zakupu(conn, faktura_id, miesiac="2026-07")
 
     liczba_wpisow = conn.execute(
@@ -166,7 +155,6 @@ def test_powtorne_zaksiegowanie_tej_samej_faktury_zablokowane(conn: sqlite3.Conn
         (faktura_id,),
     ).fetchone()[0]
     assert liczba_wpisow == 1
-
 
 def test_koszty_ubocze_zakupu_nie_wchodza_do_kol16(conn: sqlite3.Connection):
     # Ręcznie: kolumna_kosztu='12' (zakup towarów) -> kol.16 (Razem
@@ -185,9 +173,7 @@ def test_koszty_ubocze_zakupu_nie_wchodza_do_kol16(conn: sqlite3.Connection):
     assert Decimal(wpis["kol12_zakup_towarow"]) == Decimal("2000.0")
     assert Decimal(wpis["kol16_razem_wydatki"]) == Decimal("0")
 
-
 # --- Stop art. 9a ust. 3 przy księgowaniu przychodu ---
-
 
 def test_ksiegowanie_przychodu_na_pracodawce_bez_potwierdzenia_blokuje(
     conn: sqlite3.Connection,
@@ -195,7 +181,7 @@ def test_ksiegowanie_przychodu_na_pracodawce_bez_potwierdzenia_blokuje(
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
     )
-    with pytest.raises(stop_9a.RyzykoUtratyLiniowegoError):
+    with pytest.raises(stop_9a.PodatkiError):
         kpir_model.zaksieguj_przychod(
             conn,
             rok=2026,
@@ -213,7 +199,6 @@ def test_ksiegowanie_przychodu_na_pracodawce_bez_potwierdzenia_blokuje(
         "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'"
     ).fetchone()[0]
     assert liczba == 0
-
 
 def test_ksiegowanie_przychodu_na_pracodawce_z_potwierdzeniem_przechodzi(
     conn: sqlite3.Connection,
@@ -242,7 +227,6 @@ def test_ksiegowanie_przychodu_na_pracodawce_z_potwierdzeniem_przechodzi(
     assert '"potwierdzono_9a": true' in ostatni["dane_po"]
     assert '"byl_na_liscie_pracodawcow": true' in ostatni["dane_po"]
 
-
 def test_ksiegowanie_przychodu_na_zwyklego_kontrahenta_nie_wymaga_potwierdzenia(
     conn: sqlite3.Connection,
 ):
@@ -263,9 +247,7 @@ def test_ksiegowanie_przychodu_na_zwyklego_kontrahenta_nie_wymaga_potwierdzenia(
     )
     assert wpis_id is not None
 
-
 # --- Sumy do wyliczenia dochodu (syntetyczny miesiąc) ---
-
 
 def test_sumy_miesiaca_zgodne_z_recznym_wyliczeniem(conn: sqlite3.Connection):
     kpir_model.zapisz_remanent_poczatkowy(

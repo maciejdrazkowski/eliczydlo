@@ -64,24 +64,13 @@ from eliczydlo.faktury.model import DaneFaktury
 from eliczydlo.kontrahenci import bialalista
 from eliczydlo.ksef import auth as ksef_auth
 from eliczydlo.ksef import wyslij as ksef_wyslij
-from eliczydlo.bledy import nazwa_bledu
-from eliczydlo.ksef.proba import (
-    NierozstrzygnietaWysylkaError,
-    odmow_gdy_otwarta,
-    otworz_probe,
-)
+from eliczydlo.bledy import FakturaOdrzuconaError, FakturyError, nazwa_bledu
+from eliczydlo.ksef.proba import odmow_gdy_otwarta, otworz_probe
 
-#: Re-eksport dla wołających, którzy przechwytują ten wyjątek po nazwie
-#: modułu `faktury.wystaw` (GUI, CLI, testy). Definicja i straż mieszkają
-#: w `ksef.proba` — patrz docstring tamtego modułu.
 __all__ = [
-    "BrakDomyslnegoRachunkuError",
     "OfflinePrzypadek",
-    "FakturaOdrzuconaError",
-    "NierozstrzygnietaWysylkaError",
     "TrybWystawienia",
     "WynikWystawienia",
-    "WystawFakturyError",
     "wystaw",
 ]
 
@@ -116,69 +105,6 @@ PRZYPADKI_OFFLINE: frozenset[str] = frozenset(
 )
 
 
-class WystawFakturyError(RuntimeError):
-    """Wystawienie faktury nieudane na etapie innym niż numeracja albo
-    art. 9a — np. numer zarezerwowanego szkicu nie zgadza się z numerem
-    w `DaneFaktury` dostarczonych przez wołającego (błąd budowniczego
-    faktury, nie stan bazy)."""
-
-
-class BrakDomyslnegoRachunkuError(RuntimeError):
-    """Nie ma skonfigurowanego domyślnego, aktywnego rachunku bankowego
-    firmy — faktury nie da się wystawić.
-
-    Faktura sprzedaży bez numeru rachunku nie jest wezwaniem do zapłaty:
-    nabywca musi dzwonić i pytać albo zgadywać z poprzedniej faktury.
-    Program nie drukuje pustego pola i nie zgaduje numeru — odmawia
-    wystawienia, zanim zarezerwuje numer, żeby brak rachunku nie
-    zostawił osieroconego szkicu.
-
-    Odmowa jest TWARDA, bo warunek nie jest potwierdzony: kartoteka
-    `rachunek_bankowy` (migracja 0026) albo nie ma żadnego wiersza
-    `wlasciciel_typ='wlasny'`, albo żaden taki wiersz nie jest oznaczony
-    jako `domyslny` i `aktywny` naraz. Program nie zgaduje, KTÓRY
-    rachunek jest tym właściwym, gdy jest ich więcej niż jeden bez
-    wskazanego domyślnego — to samo zasada co przy stawkach VAT na
-    2027 r. i przy statusie białej listy: nierozstrzygnięte nie liczy
-    się jako potwierdzone."""
-
-
-class FakturaOdrzuconaError(RuntimeError):
-    """KSeF odmówił przyjęcia tej faktury.
-
-    Wyjątek, a nie zwykły wynik, celowo: faktura odrzucona NIE ISTNIEJE w
-    KSeF, więc nie wolno jej zaksięgować w KPiR ani wpuścić do rejestru
-    VAT. Zwrócenie jej jako „wyniku wystawienia" znaczyłoby, że każdy
-    wołający musi PAMIĘTAĆ o sprawdzeniu statusu przed księgowaniem —
-    a pamiętanie zawodzi dokładnie tam, gdzie kosztuje najwięcej.
-
-    Odmowa jest już ZAPISANA w bazie w chwili podniesienia wyjątku:
-    faktura ma status `odrzucona` z powodem, próba wysyłki jest zamknięta.
-    Wyjątek przerywa księgowanie, nie zapis odmowy."""
-
-    def __init__(self, komunikat: str, *, faktura_id: int, numer: str, powod: str | None) -> None:
-        super().__init__(komunikat)
-        self.faktura_id = faktura_id
-        self.numer = numer
-        self.powod = powod
-
-    @classmethod
-    def z_odmowy(cls, *, faktura_id: int, numer: str, powod: str | None) -> FakturaOdrzuconaError:
-        """Wyjątek z treścią odmowy: ten sam tekst przy wystawieniu i w oknie,
-        które o odmowie dowiaduje się z wpisu dziennika `faktura_odrzucona_ksef`
-        (zapis bez odpowiedzi w trybie zdalnym)."""
-        return cls(
-            f"KSeF odrzucił fakturę {numer}: "
-            f"{powod or 'bez podanego powodu'}. "
-            "Faktura NIE istnieje w KSeF i nie została zaksięgowana. Popraw "
-            "dane i wystaw fakturę zastępczą — numer odrzuconej nie wraca "
-            "do puli (`faktury zastap`).",
-            faktura_id=faktura_id,
-            numer=numer,
-            powod=powod,
-        )
-
-
 @dataclass(frozen=True)
 class WynikWystawienia:
     faktura_id: int
@@ -194,7 +120,7 @@ class WynikWystawienia:
     #: `faktura_sprzedazy` w tym wywołaniu. `str`, nie `str | None`: ta
     #: klasa powstaje wyłącznie PO udanym odczycie rachunku (patrz
     #: `_rachunek_wlasny_domyslny` — bez niego funkcja kończy się
-    #: `BrakDomyslnegoRachunkuError` wcześniej). Wołający, którzy budują
+    #: `FakturyError` (kod `faktury.brak_domyslnego_rachunku`) wcześniej). Wołający, którzy budują
     #: `DaneFaktury` do PDF/eksportu z tego wyniku (np.
     #: `uslugi.faktury.wystaw_i_zaksieguj`), doklejają te pola przez
     #: `dataclasses.replace`.
@@ -219,23 +145,21 @@ def _sprawdz_zastepowana(conn: sqlite3.Connection, faktura_id: int) -> None:
         "SELECT numer, status FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
     ).fetchone()
     if wiersz is None:
-        raise WystawFakturyError(f"Nie ma faktury #{faktura_id} do zastąpienia.")
+        raise FakturyError(f"Nie ma faktury #{faktura_id} do zastąpienia.", kod="faktury.wystaw_faktury")
     numer, status = wiersz[0], wiersz[1]
     if status != "odrzucona":
-        raise WystawFakturyError(
+        raise FakturyError(
             f"Faktura {numer} ma status '{status}', nie 'odrzucona'. Zastępcza "
             "faktura jest wyjściem po odmowie KSeF — nie sposobem na "
-            "poprawienie faktury, która w KSeF jest."
-        )
+            "poprawienie faktury, która w KSeF jest.", kod="faktury.wystaw_faktury")
     juz = conn.execute(
         "SELECT numer FROM faktura_sprzedazy WHERE zastepuje_fakture_id = ?",
         (faktura_id,),
     ).fetchone()
     if juz is not None:
-        raise WystawFakturyError(
+        raise FakturyError(
             f"Faktura {numer} ma już fakturę zastępczą ({juz[0]}). Druga "
-            "oznaczałaby dwa przychody z jednej sprzedaży."
-        )
+            "oznaczałaby dwa przychody z jednej sprzedaży.", kod="faktury.wystaw_faktury")
 
 
 def _rachunek_wlasny_domyslny(conn: sqlite3.Connection) -> tuple[str, str | None]:
@@ -257,7 +181,7 @@ def _rachunek_wlasny_domyslny(conn: sqlite3.Connection) -> tuple[str, str | None
         "WHERE wlasciciel_typ = 'wlasny' AND aktywny = 1 AND domyslny = 1"
     ).fetchone()
     if wiersz is None:
-        raise BrakDomyslnegoRachunkuError(
+        raise FakturyError(
             "Nie ma domyślnego, aktywnego rachunku bankowego firmy — faktury "
             "sprzedaży nie da się wystawić bez numeru rachunku do zapłaty.\n"
             "CO ZROBIĆ: w kartotece rachunków bankowych (tabela "
@@ -265,8 +189,7 @@ def _rachunek_wlasny_domyslny(conn: sqlite3.Connection) -> tuple[str, str | None
             "(wlasciciel_typ='wlasny') i oznacz go jako domyślny "
             "(domyslny=1) oraz aktywny (aktywny=1) — dokładnie jeden taki "
             "wiersz naraz. Ekran kartoteki rachunków (nr 20) i polecenie "
-            "CLI do jej wypełniania są poza zakresem tej zmiany."
-        )
+            "CLI do jej wypełniania są poza zakresem tej zmiany.", kod="faktury.brak_domyslnego_rachunku")
     return wiersz[0], wiersz[1]
 
 
@@ -334,10 +257,9 @@ def wystaw(
     nieznanym przypadku — sprawdzenie biegnie przed rezerwacją numeru
     (reguła twarda 8)."""
     if (seria == "FK") != (koryguje_fakture_id is not None):
-        raise WystawFakturyError(
+        raise FakturyError(
             "Faktura serii FK musi wskazywać fakturę korygowaną, a faktura "
-            "serii FV nie może jej wskazywać."
-        )
+            "serii FV nie może jej wskazywać.", kod="faktury.wystaw_faktury")
     stop_9a_sprawdz(nabywca_nip, cfg.nip_pracodawcow, potwierdzono=potwierdzono_9a)
     rachunek_iban, rachunek_bank = _rachunek_wlasny_domyslny(conn)
 
@@ -352,20 +274,18 @@ def wystaw(
     # użycia, nie samego trybu offline.
     if offline_przypadek is not None:
         if tryb != "offline":
-            raise WystawFakturyError(
+            raise FakturyError(
                 "Deklaracja przypadku (--awaria) dotyczy wyłącznie trybu "
                 "offline: przy trybie online faktura idzie do KSeF od razu "
                 f"i nie ma czego deklarować. Podano: --awaria "
-                f"{offline_przypadek} przy --tryb {tryb}."
-            )
+                f"{offline_przypadek} przy --tryb {tryb}.", kod="faktury.wystaw_faktury")
         if offline_przypadek not in PRZYPADKI_OFFLINE:
-            raise WystawFakturyError(
+            raise FakturyError(
                 "Przypadek trybu offline musi być jednym z: awaria "
                 "(art. 106ne ust. 1 i art. 106nf ustawy o VAT), "
                 "niedostepnosc (art. 106nh), komunikat (art. 106ne ust. 3 "
                 "i art. 106ng) — każdy ma inną dosyłkę, więc program nie "
-                f"zgaduje. Podano: {offline_przypadek!r}."
-            )
+                f"zgaduje. Podano: {offline_przypadek!r}.", kod="faktury.wystaw_faktury")
 
     with transakcja(conn):
         szkic = numeracja.niedokonczony_szkic(conn, rok, seria)
@@ -393,23 +313,20 @@ def wystaw(
 
     dane = zbuduj_dane(szkic.numer)
     if dane.numer != szkic.numer:
-        raise WystawFakturyError(
+        raise FakturyError(
             f"Numer w DaneFaktury ({dane.numer!r}) nie zgadza się z numerem "
-            f"zarezerwowanego/wznawianego szkicu ({szkic.numer!r})."
-        )
+            f"zarezerwowanego/wznawianego szkicu ({szkic.numer!r}).", kod="faktury.wystaw_faktury")
     if dane.nabywca.nip != nabywca_nip:
-        raise WystawFakturyError(
+        raise FakturyError(
             f"NIP nabywcy w DaneFaktury ({dane.nabywca.nip!r}) nie zgadza się z "
-            f"nabywca_nip przekazanym do sprawdzenia art. 9a ({nabywca_nip!r})."
-        )
+            f"nabywca_nip przekazanym do sprawdzenia art. 9a ({nabywca_nip!r}).", kod="faktury.wystaw_faktury")
     if (dane.korekta is not None) != (seria == "FK") or (
         dane.korekta is not None and dane.korekta.typ != typ_korekty
     ):
-        raise WystawFakturyError(
+        raise FakturyError(
             f"DaneFaktury {dane.numer!r} nie pasują do serii {seria}: faktura "
             "korygująca (seria FK) ma treść korekty z tym samym typem korekty, "
-            "faktura podstawowa (seria FV) — nie."
-        )
+            "faktura podstawowa (seria FV) — nie.", kod="faktury.wystaw_faktury")
 
     # `dane` z `zbuduj_dane(numer)` NIE niesie rachunku bankowego —
     # wołający (CLI/GUI) nie ma go skąd wziąć, bo `wystaw` dopiero co

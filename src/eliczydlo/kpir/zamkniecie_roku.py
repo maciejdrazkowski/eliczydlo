@@ -48,17 +48,14 @@ from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Any
 
+from eliczydlo.bledy import KpirError
+
 from eliczydlo.core import db, dziennik
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import kolumny
 from eliczydlo.kpir import model as kpir_model
 
 _TYPY_REMANENTU = ("poczatkowy", "koncowy")
-
-
-class RokJuzZamknietyError(RuntimeError):
-    """Rok jest już zamknięty — `zamknij_rok` jest jednorazowe, tak jak
-    `zamkniecie.zamknij_miesiac` dla pojedynczego miesiąca."""
 
 
 class RokNiekompletnyError(RuntimeError):
@@ -425,12 +422,12 @@ class WynikZamknieciaRoku:
 def zamknij_rok(conn: sqlite3.Connection, rok: int) -> WynikZamknieciaRoku:
     """Zamyka rok: wymaga pełnej kompletności (`waliduj_kompletnosc_roku`),
     liczy dochód roczny i zapisuje sumę kontrolną w `zamkniecie_roku`.
-    Jednorazowe — `RokJuzZamknietyError` przy powtórnym wywołaniu.
+    Jednorazowe — odmowa `kpir.rok_juz_zamkniety` przy powtórnym wywołaniu.
 
     Blokada edycji roku wynika ze SKŁADU warunku kompletności: żeby
     zamknąć rok, KAŻDY jego miesiąc musi być już zamknięty (`zamkniecie.
     zamknij_miesiac`), a to JUŻ blokuje edycję wpisów KPIR tych miesięcy
-    (`kpir.model.MiesiacZamknietyError`) — `zamknij_rok` nie duplikuje
+    (odmowa `kpir.miesiac_zamkniety`) — `zamknij_rok` nie duplikuje
     tego mechanizmu, tylko go wymusza jako warunek wstępny i pieczętuje
     wynik (dochód roczny, remanenty) sumą kontrolną."""
     # Kontrola „rok już zamknięty", walidacja kompletności i policzenie
@@ -440,7 +437,7 @@ def zamknij_rok(conn: sqlite3.Connection, rok: int) -> WynikZamknieciaRoku:
     # z treścią księgi, którą rzekomo pieczętuje.
     with transakcja(conn):
         if czy_rok_zamkniety(conn, rok):
-            raise RokJuzZamknietyError(f"Rok {rok} jest już zamknięty.")
+            raise KpirError(f"Rok {rok} jest już zamknięty.", kod="kpir.rok_juz_zamkniety")
         waliduj_kompletnosc_roku(conn, rok)
 
         remanent_poczatkowy = wartosc_remanentu(conn, rok, "poczatkowy")

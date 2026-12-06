@@ -20,6 +20,8 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Literal
 
+from eliczydlo.bledy import KpirError
+
 from eliczydlo.core import db, dziennik, stop_9a
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import kolumny
@@ -31,44 +33,6 @@ from eliczydlo.kpir import kolumny
 NAZWA_SPRZEDAWCY_TESTOWEGO = "Seed Test Sprzedawca"
 
 _KOLUMNY_KOSZTU = {"12", "13", "14", "15"}
-
-
-class RemanentWymaganyError(RuntimeError):
-    """Próba wpisu do KPIR danego roku przed zapisaniem jego remanentu
-    początkowego — remanent musi być pozycją nr 1 księgi."""
-
-
-class MiesiacZamknietyError(RuntimeError):
-    """Miesiąc jest zamknięty — edycja zablokowana. Jedyny wyjątek: kol. 3
-    (nr KSeF), patrz `eliczydlo.kpir.zamkniecie.uzupelnij_nr_ksef`."""
-
-
-class FakturaZakupuJuzZaksiegowanaError(RuntimeError):
-    """`faktura_zakupu.status_ksiegowania` jest już `'zaksiegowana'` —
-    ponowne wywołanie `zaksieguj_fakture_zakupu` dla tej samej faktury
-    zostałoby zablokowane przez `UNIQUE (faktura_zakupu_id)` w
-    `rejestr_vat_zakup` (migracja 0005) DOPIERO na etapie zasilania
-    rejestru VAT, ale nic wcześniej nie chroniło samej `kpir_wpis` przed
-    powstaniem duplikatu — luka wykryta podczas (ekran Faktury
-    zakupu), zamknięta tutaj zamiast obejścia w GUI."""
-
-
-class FakturaZakupuPominietaError(RuntimeError):
-    """Faktura ma wiersz w `pominiecie_faktury_zakupu` (migracja 0039) —
-    właściciel postanowił jej NIE księgować.
-
-    Bramka stoi TUTAJ, nie piętro wyżej w `uslugi.kpir`, bo tu jest
-    jedyne przejście do księgi: CLI, okno i usługa wchodzą tą samą
-    funkcją. Bez niej `kpir zaksieguj zakup --faktura-id N` zaksięgowałby
-    fakturę pominiętą normalnie, zostawiając martwy wiersz pominięcia
-    z nieprawdziwym powodem obok `status_ksiegowania = 'zaksiegowana'` —
-    dwa sprzeczne zdania o tej samej fakturze, oba w bazie.
-
-    Odczyt tabeli spoza pakietu `kpir` jest tu świadomym wyjątkiem od
-    kierunku zależności: to gołe `SELECT` po nazwie
-    tabeli, bez importu z `ksef` ani `uslugi` — pakiet `kpir` nie zyskuje
-    zależności modułowej, tylko wiedzę o jednym wierszu w schemacie,
-    który sam współdzieli."""
 
 
 def _dec(wartosc: Any) -> Decimal:
@@ -216,11 +180,10 @@ def sprawdz_i_odnotuj_ciaglosc_remanentow(
 
 def _wymagaj_remanent(conn: sqlite3.Connection, rok: int) -> None:
     if not czy_remanent_istnieje(conn, rok, "poczatkowy"):
-        raise RemanentWymaganyError(
+        raise KpirError(
             f"Brak remanentu początkowego dla roku {rok}. Zapisz go najpierw "
             "przez zapisz_remanent_poczatkowy() — musi być pozycją nr 1 "
-            "księgi (docs, sekcja 5)."
-        )
+            "księgi (docs, sekcja 5).", kod="kpir.remanent_wymagany")
 
 
 def czy_miesiac_zamkniety(conn: sqlite3.Connection, miesiac: str) -> bool:
@@ -232,11 +195,10 @@ def czy_miesiac_zamkniety(conn: sqlite3.Connection, miesiac: str) -> bool:
 
 def _wymagaj_miesiac_otwarty(conn: sqlite3.Connection, miesiac: str) -> None:
     if czy_miesiac_zamkniety(conn, miesiac):
-        raise MiesiacZamknietyError(
+        raise KpirError(
             f"Miesiąc {miesiac} jest zamknięty — nie można dopisać nowego "
             "wpisu KPIR. Jedyny dozwolony wyjątek to uzupełnienie kolumny 3 "
-            "(nr KSeF) na już istniejącym wpisie — kpir.zamkniecie."
-        )
+            "(nr KSeF) na już istniejącym wpisie — kpir.zamkniecie.", kod="kpir.miesiac_zamkniety")
 
 
 def _nastepny_lp(conn: sqlite3.Connection, rok: int) -> int:
@@ -491,7 +453,7 @@ def zaksieguj_fakture_zakupu(
     zamknięta podczas ekran Faktury zakupu, który tej kolumny
     potrzebuje, żeby wiedzieć, które faktury pokazać jako gotowe do
     zaksięgowania). Powtórne wywołanie dla już zaksięgowanej faktury
-    rzuca `FakturaZakupuJuzZaksiegowanaError` zamiast tworzyć duplikat
+    rzuca `KpirError` (kod `kpir.faktura_zakupu_juz_zaksiegowana`) zamiast tworzyć duplikat
     wpisu w księdze.
     """
     if kolumna_kosztu not in _KOLUMNY_KOSZTU:
@@ -509,22 +471,20 @@ def zaksieguj_fakture_zakupu(
             raise ValueError(f"Brak faktury zakupu id={faktura_zakupu_id}")
 
         if row["status_ksiegowania"] == "zaksiegowana":
-            raise FakturaZakupuJuzZaksiegowanaError(
+            raise KpirError(
                 f"Faktura zakupu id={faktura_zakupu_id} jest już zaksięgowana — "
-                "ponowne zaksięgowanie utworzyłoby duplikat wpisu w księdze."
-            )
+                "ponowne zaksięgowanie utworzyłoby duplikat wpisu w księdze.", kod="kpir.faktura_zakupu_juz_zaksiegowana")
 
         pominiecie = conn.execute(
             "SELECT powod FROM pominiecie_faktury_zakupu WHERE faktura_zakupu_id = ?",
             (faktura_zakupu_id,),
         ).fetchone()
         if pominiecie is not None:
-            raise FakturaZakupuPominietaError(
+            raise KpirError(
                 f"Faktura zakupu id={faktura_zakupu_id} jest pominięta "
                 f"(powód: {pominiecie['powod']}). Jedno pojęcie, jedna droga: "
                 "żeby ją zaksięgować, najpierw cofnij decyzję poleceniem "
-                f"`ksef cofnij-pominiecie --faktura-id {faktura_zakupu_id}`."
-            )
+                f"`ksef cofnij-pominiecie --faktura-id {faktura_zakupu_id}`.", kod="kpir.faktura_zakupu_pominieta")
 
         if row["sprzedawca_nazwa"] == NAZWA_SPRZEDAWCY_TESTOWEGO:
             return None

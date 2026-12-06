@@ -28,7 +28,6 @@ from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from tests.conftest import oznacz_podmiot
 
-
 @pytest.fixture
 def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
@@ -36,7 +35,6 @@ def conn(tmp_path):
     oznacz_podmiot(polaczenie)
     yield polaczenie
     polaczenie.close()
-
 
 def _zarejestruj(
     conn: sqlite3.Connection,
@@ -57,17 +55,14 @@ def _zarejestruj(
     )
     return wynik.dokument_id
 
-
 def _data_w_bazie(conn: sqlite3.Connection, dokument_id: int) -> str | None:
     return conn.execute(
         "SELECT data_dokumentu FROM dokument WHERE id = ?", (dokument_id,)
     ).fetchone()[0]
 
-
 def _zamknij(conn: sqlite3.Connection, okres: str) -> None:
     with transakcja(conn):
         kpir_zamkniecie.zamknij_miesiac(conn, okres)
-
 
 def test_dokument_bez_daty_dostaje_date(conn, tmp_path, kontekst):
     dokument_id = _zarejestruj(
@@ -80,7 +75,6 @@ def test_dokument_bez_daty_dostaje_date(conn, tmp_path, kontekst):
 
     assert _data_w_bazie(conn, dokument_id) == "2026-08-15"
 
-
 def test_dokument_z_bledna_data_dostaje_poprawke(conn, tmp_path, kontekst):
     dokument_id = _zarejestruj(
         conn, tmp_path, kontekst, nazwa_pliku="zla-data.pdf", data_dokumentu="2026-08-01"
@@ -91,7 +85,6 @@ def test_dokument_z_bledna_data_dostaje_poprawke(conn, tmp_path, kontekst):
     )
 
     assert _data_w_bazie(conn, dokument_id) == "2026-08-31"
-
 
 def test_udana_zmiana_zostawia_slad_w_dzienniku(conn, tmp_path, kontekst):
     dokument_id = _zarejestruj(
@@ -115,13 +108,11 @@ def test_udana_zmiana_zostawia_slad_w_dzienniku(conn, tmp_path, kontekst):
     assert dane_po["data_przed"] == "2026-08-01"
     assert dane_po["data_po"] == "2026-08-09"
 
-
 def test_nieistniejacy_dokument_rzuca_value_error(conn, kontekst):
     with pytest.raises(ValueError, match="999"):
         uslugi_dokumenty.ustaw_date(
             conn, 999, data_dokumentu="2026-08-15", kontekst=kontekst
         )
-
 
 def test_dokument_zaksiegowany_odmawia_zmiany_daty(conn, tmp_path, kontekst):
     dokument_id = _zarejestruj(
@@ -146,14 +137,13 @@ def test_dokument_zaksiegowany_odmawia_zmiany_daty(conn, tmp_path, kontekst):
     )
 
     with pytest.raises(
-        uslugi_dokumenty.DokumentZaksiegowanyError, match=f"#{dokument_id}"
+        uslugi_dokumenty.DokumentyError, match=f"#{dokument_id}"
     ):
         uslugi_dokumenty.ustaw_date(
             conn, dokument_id, data_dokumentu="2026-09-01", kontekst=kontekst
         )
 
     assert _data_w_bazie(conn, dokument_id) == "2026-08-01"
-
 
 def test_obecna_data_w_zamknietym_miesiacu_odmawia_wyprowadzenia(conn, tmp_path, kontekst):
     """Dokument dostał datę zamkniętego miesiąca PO tym, jak ten miesiąc
@@ -165,13 +155,12 @@ def test_obecna_data_w_zamknietym_miesiacu_odmawia_wyprowadzenia(conn, tmp_path,
         conn, tmp_path, kontekst, nazwa_pliku="w-zamknietym.pdf", data_dokumentu="2026-07-20"
     )
 
-    with pytest.raises(uslugi_dokumenty.DataWZamknietymMiesiacuError, match="2026-07"):
+    with pytest.raises(uslugi_dokumenty.DokumentyError, match="2026-07"):
         uslugi_dokumenty.ustaw_date(
             conn, dokument_id, data_dokumentu="2026-08-01", kontekst=kontekst
         )
 
     assert _data_w_bazie(conn, dokument_id) == "2026-07-20"
-
 
 def test_nowa_data_w_zamknietym_miesiacu_odmawia_wprowadzenia(conn, tmp_path, kontekst):
     """Kontrapunkt: dokument z otwartego miesiąca nie może dostać daty
@@ -183,13 +172,12 @@ def test_nowa_data_w_zamknietym_miesiacu_odmawia_wprowadzenia(conn, tmp_path, ko
         conn, tmp_path, kontekst, nazwa_pliku="w-otwartym.pdf", data_dokumentu="2026-08-01"
     )
 
-    with pytest.raises(uslugi_dokumenty.DataWZamknietymMiesiacuError, match="2026-07"):
+    with pytest.raises(uslugi_dokumenty.DokumentyError, match="2026-07"):
         uslugi_dokumenty.ustaw_date(
             conn, dokument_id, data_dokumentu="2026-07-15", kontekst=kontekst
         )
 
     assert _data_w_bazie(conn, dokument_id) == "2026-08-01"
-
 
 def test_zmiana_miedzy_dwoma_otwartymi_miesiacami_dziala(conn, tmp_path, kontekst):
     """Kontrapunkt do obu testów wyżej: gdy ANI stara, ANI nowa data nie
@@ -204,7 +192,6 @@ def test_zmiana_miedzy_dwoma_otwartymi_miesiacami_dziala(conn, tmp_path, konteks
     )
 
     assert _data_w_bazie(conn, dokument_id) == "2026-09-01"
-
 
 @pytest.mark.parametrize(
     "zla_data",

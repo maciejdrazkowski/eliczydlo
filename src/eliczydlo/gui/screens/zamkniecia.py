@@ -82,9 +82,6 @@ from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.klienci.formularze_remanentu import (
-
-    BrakPozycjiSpisuError,
-    NiezgodnoscZArkuszemError,
     zbierz_spis,
 )
 from eliczydlo.kpir.model import PozycjaRemanentu
@@ -225,7 +222,6 @@ class _ZamknijMimoOstrzezenDialog(QDialog):
 
 #: Reguły spisu z natury (w tym odmowa przy niezgodności z arkuszem) mieszkają
 #: w `klienci/formularze_remanentu.py` — wspólne dla okna i strony.
-_NiezgodnoscZArkuszemError = NiezgodnoscZArkuszemError
 
 
 _KOLUMNY_POZYCJI_REMANENTU = (
@@ -339,8 +335,12 @@ def _zbierz_pozycje_remanentu(tabela: QTableWidget) -> list[PozycjaRemanentu]:
         wiersze.append((teksty[0], teksty[1], teksty[2], teksty[3], teksty[4]))
     try:
         return zbierz_spis(wiersze, spis_pusty=False).pozycje
-    except BrakPozycjiSpisuError:
-        return []
+    except NieprawidloweDaneError as blad:
+        # „spis pusty" zaznaczony przy wpisanych pozycjach to jedyna odmowa,
+        # którą ten poziom rozwiązuje sam (pusta lista); reszta idzie do dialogu
+        if blad.kod == "remanent.brak_pozycji_spisu":
+            return []
+        raise
 
 
 class _PotwierdzRemanentDialog(QDialog):
@@ -493,10 +493,10 @@ class _RemanentPoczatkowyDialog(QDialog):
         try:
             pozycje = _zbierz_pozycje_remanentu(self._tabela_pozycji)
         except NieprawidloweDaneError as e:
-            QMessageBox.warning(self, "Nieprawidłowa wartość", str(e))
-            return
-        except _NiezgodnoscZArkuszemError as e:
-            QMessageBox.warning(self, "Niezgodność z arkuszem", str(e))
+            if e.kod == "remanent.niezgodnosc_z_arkuszem":
+                QMessageBox.warning(self, "Niezgodność z arkuszem", str(e))
+            else:
+                QMessageBox.warning(self, "Nieprawidłowa wartość", str(e))
             return
         if not pozycje:
             QMessageBox.warning(
@@ -617,10 +617,10 @@ class _RemanentKoncowyDialog(QDialog):
         try:
             pozycje = _zbierz_pozycje_remanentu(self._tabela_pozycji)
         except NieprawidloweDaneError as e:
-            QMessageBox.warning(self, "Nieprawidłowa wartość", str(e))
-            return
-        except _NiezgodnoscZArkuszemError as e:
-            QMessageBox.warning(self, "Niezgodność z arkuszem", str(e))
+            if e.kod == "remanent.niezgodnosc_z_arkuszem":
+                QMessageBox.warning(self, "Niezgodność z arkuszem", str(e))
+            else:
+                QMessageBox.warning(self, "Nieprawidłowa wartość", str(e))
             return
         if not pozycje:
             QMessageBox.warning(

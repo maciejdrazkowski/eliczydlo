@@ -13,6 +13,8 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
+from eliczydlo.bledy import KpirError
+
 from eliczydlo.core import db, dziennik
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.dokumenty import model as dokumenty_model
@@ -21,18 +23,6 @@ from eliczydlo.kpir import kst as kst_slownik
 from eliczydlo.kpir import model as kpir_model
 
 _GROSZ = Decimal("0.01")
-
-
-class OdpisJuzIstniejeError(RuntimeError):
-    """Odpis za dany miesiąc dla danego środka trwałego już zaksięgowany
-    — jeden odpis miesięczny na środek, bez duplikatów."""
-
-
-class OdpisPozaPlanemError(RuntimeError):
-    """Miesiąc leży poza okresem amortyzacji tego składnika: przed
-    pierwszą ratą, po zrównaniu sumy odpisów z wartością początkową albo
-    po miesiącu zbycia. Wszystkie trzy granice stawia art. 22h ust. 1
-    pkt 1 ustawy o PIT."""
 
 
 #: Słownik `TNabycia` ze schemy `JPK_ST(1)` (G_6) — kody i ich znaczenie.
@@ -237,10 +227,9 @@ def zaksieguj_odpis(conn: sqlite3.Connection, srodek_trwaly_id: int, miesiac: st
             (srodek_trwaly_id, miesiac),
         ).fetchone()
         if istniejacy:
-            raise OdpisJuzIstniejeError(
+            raise KpirError(
                 f"Odpis za {miesiac} dla środka trwałego id={srodek_trwaly_id} "
-                "już istnieje."
-            )
+                "już istnieje.", kod="kpir.odpis_juz_istnieje")
 
         # Kwota bierze się Z PLANU, nie z samej stawki. Rata liczona wprost
         # ze stawki jest równa dla wszystkich miesięcy, a ostatnia ma być
@@ -261,10 +250,9 @@ def zaksieguj_odpis(conn: sqlite3.Connection, srodek_trwaly_id: int, miesiac: st
                 if plan
                 else "brak (składnik nie ma ani jednej raty)"
             )
-            raise OdpisPozaPlanemError(
+            raise KpirError(
                 f"Miesiąc {miesiac} leży poza planem amortyzacji składnika "
-                f"id={srodek_trwaly_id}. Plan obejmuje: {zakres}."
-            )
+                f"id={srodek_trwaly_id}. Plan obejmuje: {zakres}.", kod="kpir.odpis_poza_planem")
         kwota = pozycja_planu.kwota
 
         rok = int(miesiac[:4])
@@ -347,12 +335,6 @@ PRZYCZYNY_ZBYCIA = {
 #: uzyskania przychodu — art. 23 ust. 1 pkt 1 in fine ustawy o PIT mówi o
 #: „odpłatnym zbyciu".
 PRZYCZYNA_ODPLATNE_ZBYCIE = "S"
-
-
-class ZbycieNiemozliweError(RuntimeError):
-    """Zbycia nie da się zapisać tak, żeby wynik był prawdziwy: składnik
-    jest już zbyty, data jest sprzed przyjęcia, brakuje rat do miesiąca
-    zbycia albo wskazana faktura nie pasuje do tego zdarzenia."""
 
 
 @dataclass(frozen=True)
@@ -439,15 +421,13 @@ def zbadz_skladnik(
         if srodek is None:
             raise ValueError(f"Brak środka trwałego id={srodek_trwaly_id}")
         if srodek["data_zbycia"]:
-            raise ZbycieNiemozliweError(
+            raise KpirError(
                 f"Składnik id={srodek_trwaly_id} jest już zbyty "
-                f"({srodek['data_zbycia']}). Ewidencja nie zna cofania zbycia."
-            )
+                f"({srodek['data_zbycia']}). Ewidencja nie zna cofania zbycia.", kod="kpir.zbycie_niemozliwe")
         if data_zbycia < date.fromisoformat(srodek["data_przyjecia"]):
-            raise ZbycieNiemozliweError(
+            raise KpirError(
                 f"Data zbycia {data_zbycia.isoformat()} jest wcześniejsza niż "
-                f"data przyjęcia {srodek['data_przyjecia']}."
-            )
+                f"data przyjęcia {srodek['data_przyjecia']}.", kod="kpir.zbycie_niemozliwe")
 
         kpir_model._wymagaj_remanent(conn, data_zbycia.year)
         kpir_model._wymagaj_miesiac_otwarty(conn, miesiac)
@@ -458,12 +438,11 @@ def zbadz_skladnik(
             if p.miesiac <= miesiac and not p.zaksiegowany
         ]
         if brakujace:
-            raise ZbycieNiemozliweError(
+            raise KpirError(
                 f"Do miesiąca zbycia ({miesiac}) brakuje odpisów za: "
                 f"{', '.join(brakujace)}. Amortyzacja biegnie do końca miesiąca "
                 "zbycia włącznie (art. 22h ust. 1 pkt 1), więc bez tych rat "
-                "wartość niezamortyzowana wyszłaby zawyżona."
-            )
+                "wartość niezamortyzowana wyszłaby zawyżona.", kod="kpir.zbycie_niemozliwe")
 
         # Straż symetryczna do `brakujace`: odpis za miesiąc PO zbyciu jest
         # kosztem składnika, którego w firmie już nie ma. Nic go wcześniej nie
@@ -479,13 +458,12 @@ def zbadz_skladnik(
             ).fetchall()
         ]
         if po_zbyciu:
-            raise ZbycieNiemozliweError(
+            raise KpirError(
                 f"W księdze są odpisy tego składnika za miesiące PO zbyciu "
                 f"({miesiac}): {', '.join(po_zbyciu)}. Amortyzacja kończy się z "
                 "miesiącem zbycia włącznie (art. 22h ust. 1 pkt 1), więc te raty "
                 "są kosztem składnika, którego już nie ma — wystornuj je w "
-                "bieżącym otwartym miesiącu, zanim zapiszesz zbycie."
-            )
+                "bieżącym otwartym miesiącu, zanim zapiszesz zbycie.", kod="kpir.zbycie_niemozliwe")
 
         # Suma WYŁĄCZNIE do miesiąca zbycia. Straż wyżej i tak nie przepuści
         # późniejszych rat, ale wartość niezamortyzowana jest kwotą kosztu
@@ -510,16 +488,14 @@ def zbadz_skladnik(
                 (przychod_z_kpir_wpisu_id,),
             ).fetchone()
             if wpis_przychodu is None:
-                raise ZbycieNiemozliweError(
-                    f"Nie ma wpisu księgi id={przychod_z_kpir_wpisu_id}."
-                )
+                raise KpirError(
+                    f"Nie ma wpisu księgi id={przychod_z_kpir_wpisu_id}.", kod="kpir.zbycie_niemozliwe")
             if wpis_przychodu["miesiac"] != miesiac:
-                raise ZbycieNiemozliweError(
+                raise KpirError(
                     f"Wpis id={przychod_z_kpir_wpisu_id} jest z miesiąca "
                     f"{wpis_przychodu['miesiac']}, a zbycie z {miesiac}. Wyłączenie "
                     "z podstawy składki musi trafić w ten sam miesiąc co przychód, "
-                    "który wyłącza."
-                )
+                    "który wyłącza.", kod="kpir.zbycie_niemozliwe")
             kol11 = Decimal(wpis_przychodu["kol11_razem_przychod"])
             # Kwota wyłączana może być MNIEJSZA niż cały wpis: jedna faktura
             # bywa i za sprzedany sprzęt, i za usługę, a bywa też za dwa
@@ -538,13 +514,12 @@ def zbadz_skladnik(
                 Decimal("0"),
             )
             if juz_wylaczone + przychod_zbycia > kol11:
-                raise ZbycieNiemozliweError(
+                raise KpirError(
                     f"Wpis id={przychod_z_kpir_wpisu_id} ma przychód {kol11} zł, "
                     f"z czego {juz_wylaczone} zł jest już wyłączone z podstawy "
                     f"składki. Wyłączenie kolejnych {przychod_zbycia} zł "
                     "przekroczyłoby kwotę, która w ogóle jest w księdze. Podaj "
-                    "część przypadającą na ten składnik przez `--przychod`."
-                )
+                    "część przypadającą na ten składnik przez `--przychod`.", kod="kpir.zbycie_niemozliwe")
         else:
             przychod_zbycia = przychod
 
@@ -655,12 +630,11 @@ def zbadz_skladnik(
             Decimal("0"),
         )
         if przychod_wylaczony > przychod_ksiegi:
-            raise ZbycieNiemozliweError(
+            raise KpirError(
                 f"Po tym zbyciu wyłączony przychód miesiąca {miesiac} wyniósłby "
                 f"{przychod_wylaczony} zł przy {przychod_ksiegi} zł przychodu w "
                 "księdze. Nie da się wyłączyć z podstawy składki więcej, niż w "
-                "tym miesiącu w ogóle zaksięgowano."
-            )
+                "tym miesiącu w ogóle zaksięgowano.", kod="kpir.zbycie_niemozliwe")
 
         conn.execute(
             """

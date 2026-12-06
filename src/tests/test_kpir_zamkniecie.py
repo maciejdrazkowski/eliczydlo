@@ -14,7 +14,6 @@ from eliczydlo.core import db, dziennik
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie
 
-
 @pytest.fixture
 def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
@@ -24,7 +23,6 @@ def conn(tmp_path):
     )
     yield polaczenie
     polaczenie.close()
-
 
 def _dodaj_wpis_zakupu(conn: sqlite3.Connection, miesiac: str, nr_ksef: str) -> int:
     cur = conn.execute(
@@ -43,7 +41,6 @@ def _dodaj_wpis_zakupu(conn: sqlite3.Connection, miesiac: str, nr_ksef: str) -> 
     assert wpis_id is not None  # sprzedawca "Dostawca" != faktura testowa, nie filtrowana
     return wpis_id
 
-
 def test_zamkniecie_ustawia_flage_i_zapisuje_sume_kontrolna(conn: sqlite3.Connection):
     _dodaj_wpis_zakupu(conn, "2026-07", "ZAM-1")
     zamkniecie.zamknij_miesiac(conn, "2026-07")
@@ -55,18 +52,15 @@ def test_zamkniecie_ustawia_flage_i_zapisuje_sume_kontrolna(conn: sqlite3.Connec
     ).fetchall()
     assert all(w["miesiac_zamkniety"] == 1 for w in zamkniete)
 
-
 def test_podwojne_zamkniecie_blokowane(conn: sqlite3.Connection):
     zamkniecie.zamknij_miesiac(conn, "2026-07")
-    with pytest.raises(zamkniecie.MiesiacJuzZamknietyError):
+    with pytest.raises(zamkniecie.KpirError):
         zamkniecie.zamknij_miesiac(conn, "2026-07")
-
 
 def test_nowy_wpis_w_zamknietym_miesiacu_zablokowany(conn: sqlite3.Connection):
     zamkniecie.zamknij_miesiac(conn, "2026-07")
-    with pytest.raises(kpir_model.MiesiacZamknietyError):
+    with pytest.raises(kpir_model.KpirError):
         _dodaj_wpis_zakupu(conn, "2026-07", "PO-ZAMKNIECIU")
-
 
 def test_uzupelnienie_kol3_dziala_mimo_zamknietego_miesiaca(conn: sqlite3.Connection):
     wpis_id = _dodaj_wpis_zakupu(conn, "2026-07", "PRZED-ZAMKNIECIEM")
@@ -98,12 +92,10 @@ def test_uzupelnienie_kol3_dziala_mimo_zamknietego_miesiaca(conn: sqlite3.Connec
     ostatni = [w for w in wpisy_dziennika if w["operacja"] == "uzupelnienie_kol3_nr_ksef"][-1]
     assert "DOSLANY-PO-ZAMKNIECIU" in ostatni["dane_po"]
 
-
 def test_uzupelnienie_kol3_odrzuca_nadpisanie_juz_wypelnionej(conn: sqlite3.Connection):
     wpis_id = _dodaj_wpis_zakupu(conn, "2026-07", "MA-JUZ-NUMER")
-    with pytest.raises(zamkniecie.KolumnaJuzUzupelnionaError):
+    with pytest.raises(zamkniecie.KpirError):
         zamkniecie.uzupelnij_nr_ksef(conn, wpis_id, "INNY-NUMER")
-
 
 def test_zamkniecie_zapisuje_czym_policzono(conn: sqlite3.Connection):
     """. Suma kontrolna mówi, CO było w księdze. Wersja reguł mówi,

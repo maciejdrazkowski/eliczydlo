@@ -16,7 +16,7 @@ GUI jest cienkim klientem):
    wywołaniem wystawiającego (wysyłka do
    KSeF jest nieodwracalna).
 4. Po potwierdzeniu — `wystaw_fakture` na wątku roboczym. Wyjątek
-   `RyzykoUtratyLiniowegoError` (art. 9a) pokazuje `Modal9aDialog`
+   `PodatkiError` z art. 9a (kod `podatki.ryzyko_utraty_liniowego`) pokazuje `Modal9aDialog`
    zamiast zwykłego okna błędu; potwierdzenie w tym modalu ponawia
    wywołanie z `potwierdzono_9a=True` — dziennik zdarzeń zapisuje to
    sam `faktury.wystaw.wystaw`.
@@ -81,9 +81,15 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from eliczydlo.bledy import NieprawidloweDaneError, WynikNierozstrzygniety
+from eliczydlo.bledy import (
+    BladFormularzaFakturyError,
+    FakturaOdrzuconaError,
+    FakturyError,
+    NieprawidloweDaneError,
+    PodatkiError,
+    WynikNierozstrzygniety,
+)
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.core.stop_9a import RyzykoUtratyLiniowegoError
 from eliczydlo.faktury.model import (
 
     STAWKI_DOPUSZCZONE,
@@ -91,7 +97,6 @@ from eliczydlo.faktury.model import (
     PozycjaFaktury,
     podsumuj_pozycje,
 )
-from eliczydlo.faktury.wystaw import FakturaOdrzuconaError, WystawFakturyError
 from eliczydlo.gui import polecenia, powloka, styl
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.dialogi_faktury import Modal9aDialog, PotwierdzenieWysylkiDialog
@@ -100,8 +105,6 @@ from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import WatekZdalny, potwierdzone_w_dialogu
 from eliczydlo.klienci.formularze_faktury import (
-
-    BladFormularzaFakturyError,
     PolaFaktury,
     WierszPozycji,
     pozycje_z_wierszy,
@@ -1099,13 +1102,13 @@ class KreatorFakturyDialog(QDialog):
             )
             return
 
-        if isinstance(wyjatek, RyzykoUtratyLiniowegoError):
+        if isinstance(wyjatek, PodatkiError) and wyjatek.kod == "podatki.ryzyko_utraty_liniowego":
             modal = Modal9aDialog(str(wyjatek), parent=self)
             if modal.exec() == QDialog.DialogCode.Accepted:
                 self._wyslij(self._ostatni_nip, self._zbierz_pozycje_bezpiecznie(), potwierdzono_9a=True)
             return
 
-        if isinstance(wyjatek, (WystawFakturyError, NieprawidloweDaneError)):
+        if isinstance(wyjatek, (FakturyError, NieprawidloweDaneError)):
             pokaz_blad_domenowy(self, wyjatek)
             return
 

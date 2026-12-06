@@ -16,10 +16,10 @@ from decimal import Decimal
 import pytest
 
 from eliczydlo.core import db
+from eliczydlo.bledy import FakturyError
 from eliczydlo.faktury.fa3 import buduj_fa3
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.faktury.odtworz import (
-    OdtworzenieNiepewneError,
     dane_z_fa3,
     odtworz_z_bazy,
     sprawdz_odtworzenie,
@@ -40,14 +40,12 @@ _NABYWCA = Podmiot(
 )
 _WYTWORZENIE = datetime(2026, 8, 25, 12, 0, 0)
 
-
 @pytest.fixture
 def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
     yield polaczenie
     polaczenie.close()
-
 
 def test_round_trip_wiele_pozycji_kilka_stawek_vat():
     dane = DaneFaktury(
@@ -109,7 +107,6 @@ def test_round_trip_wiele_pozycji_kilka_stawek_vat():
     assert odtworzone == dane
     assert buduj_fa3(odtworzone, data_wytworzenia=_WYTWORZENIE) == xml
 
-
 def test_round_trip_zwolniony_113():
     dane = DaneFaktury(
         numer="FV/2026/2",
@@ -136,7 +133,6 @@ def test_round_trip_zwolniony_113():
     sprawdz_odtworzenie(odtworzone, xml)
     assert odtworzone == dane
     assert odtworzone.tryb_vat == "zwolniony_113"
-
 
 def test_round_trip_z_terminem_platnosci_i_bez():
     wspolne = dict(
@@ -173,7 +169,6 @@ def test_round_trip_z_terminem_platnosci_i_bez():
     sprawdz_odtworzenie(odtworzone_bez_terminu, xml_bez_terminu)
     assert odtworzone_bez_terminu.termin_platnosci is None
 
-
 def test_round_trip_pozycja_zalacznika_15_powyzej_progu_mpp_p18a_1():
     """Próg MPP: 15000 zł BRUTTO — pozycja poniżej testu wcześniej (kilka
     stawek) daje P_18A="1"; tu osobno sprawdzamy sam mechanizm P_18A="1"
@@ -206,7 +201,6 @@ def test_round_trip_pozycja_zalacznika_15_powyzej_progu_mpp_p18a_1():
     assert odtworzone.pozycje[0].zalacznik_15 is True
     assert odtworzone.czy_mpp_obowiazkowy is True
 
-
 def test_sprawdz_odtworzenie_odmawia_gdy_flaga_zalacznika_15_bledna():
     """Dowód, że straż DZIAŁA: ta sama faktura co w teście powyżej (P_18A
     zależy od zalacznik_15), ale `dane_z_fa3` dostaje BŁĘDNĄ flagę
@@ -235,9 +229,8 @@ def test_sprawdz_odtworzenie_odmawia_gdy_flaga_zalacznika_15_bledna():
 
     odtworzone_zle = dane_z_fa3(xml, zalacznik_15_wierszy=(False,), usluga_budowlana=False)
 
-    with pytest.raises(OdtworzenieNiepewneError, match="P_18A"):
+    with pytest.raises(FakturyError, match="P_18A"):
         sprawdz_odtworzenie(odtworzone_zle, xml)
-
 
 def test_dane_z_fa3_odmawia_gdy_liczba_flag_zalacznika_15_sie_nie_zgadza():
     dane = DaneFaktury(
@@ -262,7 +255,6 @@ def test_dane_z_fa3_odmawia_gdy_liczba_flag_zalacznika_15_sie_nie_zgadza():
 
     with pytest.raises(ValueError, match="zalacznik_15_wierszy"):
         dane_z_fa3(xml, zalacznik_15_wierszy=(), usluga_budowlana=False)
-
 
 def test_odtworz_z_bazy_czyta_xml_i_flagi_z_bazy(conn, tmp_path):
     """Zapisuje wiersz `faktura_sprzedazy`/`pozycja_faktury_sprzedazy` i
@@ -359,7 +351,6 @@ def _dane_do_xml(numer: str, termin: date | None) -> DaneFaktury:
         termin_platnosci=termin,
     )
 
-
 def _wstaw_fakture(
     conn: sqlite3.Connection, numer: str, sciezka_xml: str | None, nr_w_roku: int
 ) -> int:
@@ -371,7 +362,6 @@ def _wstaw_fakture(
     conn.commit()
     assert cur.lastrowid is not None
     return cur.lastrowid
-
 
 def test_termin_platnosci_z_xml_czyta_element_z_dokumentu(conn, tmp_path):
     """Raport rozrachunków bierze termin z DOKUMENTU faktury: prawdziwy

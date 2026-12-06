@@ -555,7 +555,7 @@ class PrzerwaneWysylkiDialog(QDialog):
         # `nierozstrzygniete`, więc `_POL_ZAPYTAJ` nie ma jak dostarczyć
         # tu `httpx.TransportError`. Obsługa stanu 6 siedzi w
         # `_pokaz_wynik_zapytania`. Do tej metody trafiają wyłącznie błędy
-        # domenowe (np. `RozstrzygnijError` dla próby już zamkniętej) i one
+        # domenowe (np. `KsefError` dla próby już zamkniętej) i one
         # mają prawo do zwykłego okna komunikatu.
         pokaz_blad_domenowy(self, wyjatek)
 

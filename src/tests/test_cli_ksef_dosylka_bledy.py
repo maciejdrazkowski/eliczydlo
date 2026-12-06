@@ -1,9 +1,9 @@
 """`ksef dosylka` z wiersza poleceń — obsługa wyjątków domenowych.
 
 Do tej zmiany `_polecenie_ksef_dosylka` nie łapał ŻADNEGO wyjątku z
-`uslugi.ksef.dosylka_i_eksportuj` — `ksef.dosylka.DosylkaError`,
-`ksef.proba.NierozstrzygnietaWysylkaError` i nowy `ksef.dosylka
-.NumerKsefJuzNadanyError` dochodziły do właściciela firmy jako surowy
+`uslugi.ksef.dosylka_i_eksportuj` — odmowy `KsefError` z kodami
+`ksef.dosylka`, `ksef.nierozstrzygnieta_wysylka` i
+`ksef.numer_ksef_juz_nadany` dochodziły do właściciela firmy jako surowy
 traceback zamiast czytelnego `BŁĄD: ...`. Zachowanie samej `dosylka
 _i_eksportuj` jest już pokryte w `test_ksef_dosylka.py`; tu mierzymy
 WYŁĄCZNIE CLI — że wołanie `main` łapie każdy z trzech wyjątków, drukuje
@@ -16,11 +16,10 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.__main__ import main
-from eliczydlo.ksef.dosylka import DosylkaError, NumerKsefJuzNadanyError
-from eliczydlo.ksef.proba import NierozstrzygnietaWysylkaError
+from eliczydlo.bledy import KsefError
+
 from eliczydlo.uslugi import ksef as uslugi_ksef
 from tests.conftest import NIP_TESTOWY
-
 
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
@@ -39,19 +38,17 @@ def repo(tmp_path: Path) -> Path:
     )
     return tmp_path
 
-
 def _uruchom(repo: Path, *argv: str) -> int:
     return main(["--config", str(repo / "config.toml"), *argv])
-
 
 @pytest.mark.parametrize(
     "wyjatek",
     [
-        NumerKsefJuzNadanyError("faktura FV/2026/7 ma już numer KSeF 9999"),
-        NierozstrzygnietaWysylkaError("próba wysyłki faktury FV/2026/7 nierozstrzygnięta"),
-        DosylkaError("plik XML faktury FV/2026/7 nie istnieje na dysku"),
+        KsefError("faktura FV/2026/7 ma już numer KSeF 9999", kod="ksef.numer_ksef_juz_nadany"),
+        KsefError("próba wysyłki faktury FV/2026/7 nierozstrzygnięta", kod="ksef.nierozstrzygnieta_wysylka"),
+        KsefError("plik XML faktury FV/2026/7 nie istnieje na dysku", kod="ksef.dosylka"),
     ],
-    ids=["NumerKsefJuzNadanyError", "NierozstrzygnietaWysylkaError", "DosylkaError"],
+    ids=["numer_ksef_juz_nadany", "nierozstrzygnieta_wysylka", "dosylka"],
 )
 def test_wyjatek_domenowy_konczy_sie_bledem_a_nie_tracebackiem(repo, capsys, monkeypatch, wyjatek):
     def _rzuc(*args, **kwargs):
@@ -65,7 +62,6 @@ def test_wyjatek_domenowy_konczy_sie_bledem_a_nie_tracebackiem(repo, capsys, mon
     wydruk = capsys.readouterr().out
     assert "BŁĄD" in wydruk
     assert str(wyjatek) in wydruk
-
 
 def test_brak_faktur_offline_dziala_jak_dotad(repo, capsys):
     """Regres na ścieżkę bez błędu — baza świeżo zmigrowana nie ma żadnej

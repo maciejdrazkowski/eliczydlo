@@ -184,7 +184,7 @@ def wyslij_v7m_i_zapisz(
             # której nie wszedł jeszcze dowód tego miesiąca, byłaby
             # nieprawdziwa wobec urzędu. Świadomie PRZED wierszem próby —
             # odmowa nie jest nierozstrzygniętą wysyłką, nic jeszcze nie
-            # wyszło. `WysylkaZablokowanaError` propaguje się bez zmiany
+            # wyszło. `RozliczenieError` (kod `rozliczenie.wysylka_zablokowana`) propaguje się bez zmiany
             # typu, tak jak `NierozstrzygnietaWysylkaJPKError` wyżej.
             uslugi_rozliczenie.waliduj_gotowosc_wysylki(cfg, conn, okres)
 

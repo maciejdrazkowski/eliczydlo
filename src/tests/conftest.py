@@ -43,7 +43,6 @@ from eliczydlo.uslugi import inicjacja, rejestr_podmiotow  # noqa: E402
 PYSIDE6_DOSTEPNY = importlib.util.find_spec("PySide6") is not None
 pytest_plugins = ["tests.gui.fikstury_qt"] if PYSIDE6_DOSTEPNY else []
 
-
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     """Testy z markerem `windows` (prawdziwe DPAPI, `schtasks`) poza
     Windows są POMIJANE z jawnym powodem, a nie cicho odznaczane: licznik
@@ -58,13 +57,11 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         if "windows" in item.keywords:
             item.add_marker(powod)
 
-
 #: NIP używany w testach jako podmiot bazy. Ten sam co w `config.toml`
 #: właściciela — testy budują konfigurację z tą wartością, więc koperta i
 #: wiersz `podmiot` muszą się zgadzać, inaczej `uslugi.wejscie.operacja`
 #: słusznie odmówi.
 NIP_TESTOWY = "1122003017"
-
 
 def oznacz_podmiot(conn, nip: str = NIP_TESTOWY, nazwa: str = "Testowa") -> None:
     """Zapisuje właściciela bazy w świeżo zmigrowanej bazie testowej.
@@ -81,7 +78,6 @@ def oznacz_podmiot(conn, nip: str = NIP_TESTOWY, nazwa: str = "Testowa") -> None
     with transakcja(conn):
         core_podmiot.zapisz_podmiot(conn, nip, nazwa)
 
-
 def wstaw_rachunek_wlasny_domyslny(
     conn,
     *,
@@ -95,7 +91,7 @@ def wstaw_rachunek_wlasny_domyslny(
 
     Każdy test wystawiający fakturę sprzedaży (`faktury.wystaw.wystaw`)
     tego potrzebuje od migracji 0027 — bez domyślnego rachunku funkcja
-    odmawia `BrakDomyslnegoRachunkuError` (faktura bez
+    odmawia `FakturyError` (kod `faktury.brak_domyslnego_rachunku`) (faktura bez
     numeru rachunku nie jest wezwaniem do zapłaty). Osobna funkcja
     zamiast fixture, z tego samego powodu co `oznacz_podmiot` obok: duża
     część testów buduje bazę własnym `db.polacz` + `db.migruj` w
@@ -108,11 +104,9 @@ def wstaw_rachunek_wlasny_domyslny(
     )
     conn.commit()
 
-
 #: Fikcyjny PESEL właściciela z `zasiej_zbieg_tytulow` (urodzony 1990-01-01,
 #: jak `data_urodzenia` w konfiguracjach testowych; cyfra kontrolna poprawna).
 PESEL_ZBIEGU_TYTULOW = "90010100016"
-
 
 def zasiej_zbieg_tytulow(
     conn, *, od: date = date(2020, 1, 1), kod_tytulu: str = "05 10 00"
@@ -140,7 +134,6 @@ def zasiej_zbieg_tytulow(
         zakres_skladek=("zdrowotne",),
     )
 
-
 def zasiej_zbieg_tytulow_w_pliku(sciezka_bazy) -> None:
     """`zasiej_zbieg_tytulow` dla testu CLI, który dostaje sam plik bazy:
     zakłada schemat, zapisuje okres i zamyka połączenie."""
@@ -154,18 +147,15 @@ def zasiej_zbieg_tytulow_w_pliku(sciezka_bazy) -> None:
     finally:
         conn.close()
 
-
 def kontekst_testowy(reason: str = "test", nip: str = NIP_TESTOWY):
     """Koperta kontekstu do wywołań warstwy usług w testach."""
     from eliczydlo.core.kontekst import Kontekst
 
     return Kontekst.nowy(entity_id=nip, source="test", reason=reason)
 
-
 @pytest.fixture
 def kontekst():
     return kontekst_testowy()
-
 
 class SiecZablokowanaError(httpx.ConnectError):
     """Test w domyślnym biegu spróbował wyjść na prawdziwą sieć przez
@@ -185,7 +175,6 @@ class SiecZablokowanaError(httpx.ConnectError):
     jak prawdziwa awaria sieci — czyli tak, jak zachowywał się ten kod
     zawsze wcześniej, zanim ktoś w teście zapomniał podstawić klienta."""
 
-
 def _komunikat_blokady_sieci(url: object) -> str:
     return (
         f"SIEĆ ZABLOKOWANA W TEŚCIE: próba połączenia z {url}.\n"
@@ -200,7 +189,6 @@ def _komunikat_blokady_sieci(url: object) -> str:
         "właściwym markerem (`ksef_test` / `siec_test` / `rclone_test`) "
         "i dopisz go do tabeli w `src/tests/POMINIETE.md`."
     )
-
 
 @pytest.fixture(autouse=True)
 def _zablokuj_siec_httpx(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch):
@@ -235,7 +223,6 @@ def _zablokuj_siec_httpx(request: pytest.FixtureRequest, monkeypatch: pytest.Mon
     monkeypatch.setattr(httpx.HTTPTransport, "handle_request", zablokowany_sync)
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", zablokowany_async)
 
-
 @pytest.fixture(autouse=True)
 def _rejestr_podmiotow_pod_tmp(tmp_path_factory, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Rejestr podmiotow wskazany na katalog tymczasowy w KAZDYM tescie.
@@ -253,7 +240,6 @@ def _rejestr_podmiotow_pod_tmp(tmp_path_factory, monkeypatch: pytest.MonkeyPatch
     plik = tmp_path_factory.mktemp("rejestr") / "podmioty.toml"
     monkeypatch.setenv(rejestr_podmiotow.ZMIENNA_REJESTR, str(plik))
     return plik
-
 
 # ---------------------------------------------------------------------------
 # Dwa podmioty obok siebie — JDG i spolka (odbiór)
@@ -294,7 +280,6 @@ _UZUPELNIENIA_KONFIGURACJI: dict[str, str] = {
     "email": "eliczydlo@example.test",
 }
 
-
 def uzupelnij_braki_konfiguracji(plik_config: Path) -> None:
     """Wypelnia w `config.toml` pola, ktore procedura startu zostawia
     puste jako „DO UZUPELNIENIA".
@@ -324,7 +309,6 @@ def uzupelnij_braki_konfiguracji(plik_config: Path) -> None:
             "podmiot testowy jest podmiotem, ktoremu program odmawia pracy."
         )
 
-
 class DwaPodmioty(NamedTuple):
     """Dwie firmy zalozone PROCEDURA, obok siebie.
 
@@ -343,7 +327,6 @@ class DwaPodmioty(NamedTuple):
     spolka: inicjacja.WynikZalozenia
     rejestr: Path
     sekrety_wspolne: Path
-
 
 @pytest.fixture
 def dwa_podmioty_jdg_i_spolka(tmp_path, _rejestr_podmiotow_pod_tmp) -> DwaPodmioty:
@@ -378,7 +361,6 @@ def dwa_podmioty_jdg_i_spolka(tmp_path, _rejestr_podmiotow_pod_tmp) -> DwaPodmio
         rejestr=rejestr,
         sekrety_wspolne=sekrety_wspolne,
     )
-
 
 @pytest.fixture
 def atrapa_2027(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
@@ -433,7 +415,6 @@ def atrapa_2027(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
         + atrapy_regul,
     )
     return modul
-
 
 if PYSIDE6_DOSTEPNY and os.environ.get("ELICZYDLO_TEST_WATEK") == "zdalny":
     # Na żądanie: istniejące testy ekranów na oknie w trybie zdalnym. Testy

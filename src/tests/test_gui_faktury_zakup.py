@@ -25,6 +25,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QDialog, QListWidget
 
 from eliczydlo.core import db
+from eliczydlo.bledy import KsefError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui import dialogi_ksef as dialogi_ksef_modul
@@ -35,7 +36,6 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.ksef.pull import WynikPull
 from eliczydlo.ksef.widok import faktury_zakupu_roku
-
 
 def _cfg(tmp_path) -> Konfiguracja:
     return Konfiguracja(
@@ -52,7 +52,6 @@ def _cfg(tmp_path) -> Konfiguracja:
             "jpk": {},
         },
     )
-
 
 @pytest.fixture
 def watek_gotowy(qtbot, tmp_path, pomost_zadan):
@@ -73,7 +72,6 @@ def watek_gotowy(qtbot, tmp_path, pomost_zadan):
     yield cfg, watek
     watek.zatrzymaj()
     watek.wait()
-
 
 def _z_dysku(sciezka_bazy, odczyt):
     """Czyta stan bazy ŚWIEŻYM, krótkotrwałym połączeniem — nigdy przez
@@ -101,7 +99,6 @@ def _z_dysku(sciezka_bazy, odczyt):
     finally:
         conn.close()
 
-
 def _wstaw_fakture_zakupu(
     conn: sqlite3.Connection, *, nr_ksef: str = "KSEF-ZAKUP-1", faktura_id: int = 1
 ) -> None:
@@ -120,7 +117,6 @@ def _wstaw_fakture_zakupu(
     )
     conn.commit()
 
-
 def test_lista_pokazuje_faktury_zakupu_i_status(qtbot, watek_gotowy, pomost_zadan):
     cfg, watek = watek_gotowy
     _wstaw_fakture_zakupu(watek.conn)
@@ -137,7 +133,6 @@ def test_lista_pokazuje_faktury_zakupu_i_status(qtbot, watek_gotowy, pomost_zada
     assert wiersz.nr_ksef == "KSEF-ZAKUP-1"
     assert wiersz.status_opis == "niezaksięgowana"
     assert wiersz.mozna_zaksiegowac is True
-
 
 def test_model_koloruje_kwarantanne(qtbot):
     from eliczydlo.ksef.widok import WierszFakturyZakupu
@@ -162,7 +157,6 @@ def test_model_koloruje_kwarantanne(qtbot):
     model = ModelFakturZakupu((wiersz,))
     tlo = model.data(model.index(0, 0), Qt.ItemDataRole.BackgroundRole)
     assert tlo is not None
-
 
 def test_zaksieguj_do_kpir_z_ekranu(qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch):
     # `tmp_path` jest tym samym obiektem, którego `watek_gotowy` użył do
@@ -209,7 +203,6 @@ def test_zaksieguj_do_kpir_z_ekranu(qtbot, tmp_path, watek_gotowy, pomost_zadan,
     faktura = _z_dysku(sciezka_bazy, _odczyt)
     assert faktura["status_ksiegowania"] == "zaksiegowana"
 
-
 def _wynik_pull_stub() -> WynikPull:
     return WynikPull(
         srodowisko="test",
@@ -219,7 +212,6 @@ def _wynik_pull_stub() -> WynikPull:
         kwarantanna=["KSEF-KWAR-1"],
         juz_znane_pominiete=2,
     )
-
 
 def test_pobierz_z_ksef_pokazuje_raport(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
     """Połowa pierwsza (rozdzielone z
@@ -277,7 +269,6 @@ def test_pobierz_z_ksef_pokazuje_raport(qtbot, watek_gotowy, pomost_zadan, monke
     assert lista.item(0).text() == "NOWA        KSEF-NOWA-1"
     assert lista.item(1).text() == "KWARANTANNA KSEF-KWAR-1"
 
-
 def test_pobierz_z_ksef_odswieza_liste(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
     """Połowa druga: DOWÓD ODŚWIEŻENIA.
 
@@ -325,7 +316,6 @@ def test_pobierz_z_ksef_odswieza_liste(qtbot, watek_gotowy, pomost_zadan, monkey
     assert len(wywolania_listy) == 2
     assert ekran._przycisk_pobierz.isEnabled()
 
-
 # ---: stan 6 (usługa zewnętrzna niedostępna) i stan 3 (pusta ewidencja) ---
 #
 # p. 2a: zero pokrycia stanu 6 na
@@ -339,13 +329,11 @@ def test_pobierz_z_ksef_odswieza_liste(qtbot, watek_gotowy, pomost_zadan, monkey
 # potrzebne, bo to ekran ma się zachować inaczej na DANY WYJĄTEK, nie
 # `ksef.pull.pull` mieć inny przebieg.
 
-
 def _polecenie_rzucajace(wyjatek: BaseException):
     def _wykonaj(cfg, conn, **kw):
         raise wyjatek
 
     return _wykonaj
-
 
 def test_pull_siec_niedostepna_pokazuje_zdanie_i_wylacza_pobierz(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
@@ -389,7 +377,6 @@ def test_pull_siec_niedostepna_pokazuje_zdanie_i_wylacza_pobierz(
     assert ekran._model.rowCount() == 1
     assert ekran._model.wiersz(0).nr_ksef == "KSEF-ZAKUP-1"
 
-
 def test_pull_siec_niedostepna_ustepuje_po_odswiez(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
 ):
@@ -427,7 +414,6 @@ def test_pull_siec_niedostepna_ustepuje_po_odswiez(
     assert ekran._przycisk_pobierz.toolTip() == ""
     assert len(zapadka_okien_bledu) == 0
 
-
 def test_pull_blad_inny_niz_siec_pokazuje_okno_i_nie_blokuje_przycisku(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
 ):
@@ -435,10 +421,9 @@ def test_pull_blad_inny_niz_siec_pokazuje_okno_i_nie_blokuje_przycisku(
     PULL, w którym KSeF ODPOWIEDZIAŁO — choćby odmownie — NIE jest stanem
     6 i ma iść starą drogą: generyczne okno `pokaz_blad_domenowy`, bez
     wyszarzania przycisku (połączenie DZIAŁA, więc nie ma czego blokować).
-    `KSeFPullError` jest dokładnie tym wyjątkiem, którym `ksef.pull.py`
+    `KsefError` jest dokładnie tym wyjątkiem, którym `ksef.pull.py`
     sygnalizuje odpowiedź API z kodem >= 400 (patrz `_zapytaj_metadane`),
     NIE problem transportu."""
-    from eliczydlo.ksef.pull import KSeFPullError
 
     cfg, watek = watek_gotowy
     stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
@@ -451,7 +436,7 @@ def test_pull_blad_inny_niz_siec_pokazuje_okno_i_nie_blokuje_przycisku(
     monkeypatch.setattr(
         polecenia,
         "wykonaj_ksef_pull",
-        _polecenie_rzucajace(KSeFPullError("POST /invoices/query/metadata nieudane (400): zły zakres dat")),
+        _polecenie_rzucajace(KsefError("POST /invoices/query/metadata nieudane (400): zły zakres dat")),
     )
     monkeypatch.setattr(
         dialogi_ksef_modul.PobierzZKSeFDialog, "exec", lambda self: QDialog.DialogCode.Accepted
@@ -463,7 +448,6 @@ def test_pull_blad_inny_niz_siec_pokazuje_okno_i_nie_blokuje_przycisku(
     assert len(zapadka_okien_bledu) == 1
     assert not ekran._pusty_stan_siec.isVisibleTo(ekran)
     assert ekran._przycisk_pobierz.isEnabled() is True
-
 
 def test_lista_pusta_pokazuje_zdanie_nie_pusta_tabele(qtbot, watek_gotowy, pomost_zadan):
     """ stan 3 (pusta ewidencja, nie stan 4 — ten ekran nie ma
@@ -487,7 +471,6 @@ def test_lista_pusta_pokazuje_zdanie_nie_pusta_tabele(qtbot, watek_gotowy, pomos
     assert "brak" in tekst.lower()
     assert "2026" in tekst
 
-
 def test_lista_niepusta_nie_pokazuje_zdania_pustej_ewidencji(qtbot, watek_gotowy, pomost_zadan):
     cfg, watek = watek_gotowy
     _wstaw_fakture_zakupu(watek.conn)
@@ -501,7 +484,6 @@ def test_lista_niepusta_nie_pokazuje_zdania_pustej_ewidencji(qtbot, watek_gotowy
     assert ekran._model.rowCount() == 1
     assert not ekran._pusty_stan.isVisibleTo(ekran)
     assert ekran._tabela.isVisibleTo(ekran)
-
 
 def test_podmiot_zmieniony_czysci_etykiety_pusto_i_siec(qtbot, watek_gotowy, pomost_zadan):
     """Pułapka nazwana wprost w zadaniu: `_podmiot_zmieniony` MUSI

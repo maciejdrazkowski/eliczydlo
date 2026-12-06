@@ -45,7 +45,6 @@ from tests.conftest import oznacz_podmiot
 
 MIESIAC = "2026-07"
 
-
 @pytest.fixture
 def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
@@ -56,7 +55,6 @@ def conn(tmp_path):
     )
     yield polaczenie
     polaczenie.close()
-
 
 @pytest.fixture
 def cfg(tmp_path) -> Konfiguracja:
@@ -76,7 +74,6 @@ def cfg(tmp_path) -> Konfiguracja:
             "podatki": {"nip_pracodawcow": []},
         },
     )
-
 
 def _wpis_w_ksiedze(conn: sqlite3.Connection, miesiac: str = MIESIAC) -> int:
     """Miesiąc musi mieć co zamykać — inaczej test mierzyłby zamknięcie
@@ -99,7 +96,6 @@ def _wpis_w_ksiedze(conn: sqlite3.Connection, miesiac: str = MIESIAC) -> int:
     assert wpis_id is not None
     return wpis_id
 
-
 def _otwarta_proba_ksef(conn: sqlite3.Connection, data_wystawienia: str | None) -> int:
     cur = conn.execute(
         """
@@ -113,7 +109,6 @@ def _otwarta_proba_ksef(conn: sqlite3.Connection, data_wystawienia: str | None) 
     conn.commit()
     with transakcja(conn):
         return ksef_proba.otworz_probe(conn, faktura_id, "FV/2026/7", "test")
-
 
 def _dwa_dokumenty_o_tym_samym_numerze(
     conn: sqlite3.Connection, *, data: str = f"{MIESIAC}-15"
@@ -142,7 +137,6 @@ def _dwa_dokumenty_o_tym_samym_numerze(
     conn.commit()
     return identyfikatory[0], identyfikatory[1]
 
-
 def _blokady(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str = MIESIAC
 ) -> tuple[uslugi_rozliczenie.Problem, ...]:
@@ -154,13 +148,10 @@ def _blokady(
         if p.blokuje_zamkniecie
     )
 
-
 def _kody(blokady) -> list[str]:
     return [b.kod for b in blokady]
 
-
 # --- 1. czysty odczyt: co widzi ekran -----------------------------------
-
 
 def test_czysty_miesiac_nie_ma_zadnych_blokad(cfg, conn: sqlite3.Connection):
     """Twierdzenie POZYTYWNE po drugiej stronie: bramka nie blokuje
@@ -168,7 +159,6 @@ def test_czysty_miesiac_nie_ma_zadnych_blokad(cfg, conn: sqlite3.Connection):
     także wtedy, gdyby bramka odmawiała zawsze."""
     _wpis_w_ksiedze(conn)
     assert _blokady(cfg, conn) == ()
-
 
 def test_otwarta_proba_ksef_jest_blokada_nieobchodzalna(cfg, conn: sqlite3.Connection):
     _wpis_w_ksiedze(conn)
@@ -184,7 +174,6 @@ def test_otwarta_proba_ksef_jest_blokada_nieobchodzalna(cfg, conn: sqlite3.Conne
     assert "FV/2026/7" in blokada.numer_dokumentu
     assert f"ksef rozstrzygnij --proba {proba_id}" in blokada.rozwiazanie
 
-
 def test_duplikat_dokumentu_jest_blokada_obchodzalna(cfg, conn: sqlite3.Connection):
     _wpis_w_ksiedze(conn)
     pierwszy, drugi = _dwa_dokumenty_o_tym_samym_numerze(conn)
@@ -196,7 +185,6 @@ def test_duplikat_dokumentu_jest_blokada_obchodzalna(cfg, conn: sqlite3.Connecti
     assert blokada.obchodzalna is True
     assert str(pierwszy) in blokada.opis and str(drugi) in blokada.opis
     assert "dokumenty wersje" in blokada.rozwiazanie
-
 
 def test_duplikat_blokuje_zamkniecie_ale_nie_wysylke(cfg, conn: sqlite3.Connection):
     """Trzy pola `Problem` są ortogonalne. Miękki duplikat NIE MOŻE
@@ -213,7 +201,6 @@ def test_duplikat_blokuje_zamkniecie_ale_nie_wysylke(cfg, conn: sqlite3.Connecti
 
     uslugi_rozliczenie.waliduj_gotowosc_wysylki(cfg, conn, MIESIAC)  # cicho
 
-
 def test_rozstrzygnieta_proba_juz_nie_blokuje(cfg, conn: sqlite3.Connection):
     """Blokada ma znikać po rozstrzygnięciu — inaczej instrukcja
     z komunikatu prowadziłaby donikąd."""
@@ -229,14 +216,12 @@ def test_rozstrzygnieta_proba_juz_nie_blokuje(cfg, conn: sqlite3.Connection):
 
     assert _blokady(cfg, conn) == ()
 
-
 def test_proba_z_innego_miesiaca_nie_blokuje_tego(cfg, conn: sqlite3.Connection):
     _wpis_w_ksiedze(conn)
     _otwarta_proba_ksef(conn, "2026-08-20")
 
     assert _blokady(cfg, conn) == ()
     assert _kody(_blokady(cfg, conn, "2026-08")) == ["ksef_otwarta_proba"]
-
 
 def test_proba_bez_daty_wystawienia_blokuje_kazdy_miesiac(
     cfg, conn: sqlite3.Connection
@@ -249,7 +234,6 @@ def test_proba_bez_daty_wystawienia_blokuje_kazdy_miesiac(
 
     assert _kody(_blokady(cfg, conn)) == ["ksef_otwarta_proba"]
     assert _kody(_blokady(cfg, conn, "2026-12")) == ["ksef_otwarta_proba"]
-
 
 def test_powiazane_wersje_nie_sa_duplikatem(cfg, conn: sqlite3.Connection):
     """Korekta o tym samym numerze to jeden łańcuch, nie dwa dowody tego
@@ -269,14 +253,12 @@ def test_powiazane_wersje_nie_sa_duplikatem(cfg, conn: sqlite3.Connection):
 
     assert _blokady(cfg, conn) == ()
 
-
 def test_duplikat_z_innego_miesiaca_nie_blokuje_tego(cfg, conn: sqlite3.Connection):
     _wpis_w_ksiedze(conn)
     _dwa_dokumenty_o_tym_samym_numerze(conn, data="2026-08-15")
 
     assert _blokady(cfg, conn) == ()
     assert _kody(_blokady(cfg, conn, "2026-08")) == ["duplikat_dokumentu"]
-
 
 def test_duplikat_bez_daty_liczy_sie_do_kazdego_miesiaca(
     cfg, conn: sqlite3.Connection
@@ -294,7 +276,6 @@ def test_duplikat_bez_daty_liczy_sie_do_kazdego_miesiaca(
 
     assert _kody(_blokady(cfg, conn)) == ["duplikat_dokumentu"]
     assert _kody(_blokady(cfg, conn, "2026-12")) == ["duplikat_dokumentu"]
-
 
 def test_nierozstrzygnieta_wysylka_jpk_za_ten_okres_blokuje(
     cfg, conn: sqlite3.Connection
@@ -321,7 +302,6 @@ def test_nierozstrzygnieta_wysylka_jpk_za_ten_okres_blokuje(
     assert _kody(blokady) == ["jpk_otwarta_proba"]
     assert blokady[0].obchodzalna is False
 
-
 def test_nierozstrzygnieta_wysylka_jpk_na_bramce_testowej_nie_blokuje(
     cfg, conn: sqlite3.Connection
 ):
@@ -345,20 +325,20 @@ def test_nierozstrzygnieta_wysylka_jpk_na_bramce_testowej_nie_blokuje(
 
     assert "jpk_otwarta_proba" not in _kody(_blokady(cfg, conn))
 
-
 # --- 2. odmowa: co robi bramka ------------------------------------------
-
 
 def test_zamkniecie_odmawia_przy_otwartej_probie(cfg, conn, kontekst):
     """To jest dokładnie stan zmierzony przed zmianą — wtedy przechodził."""
     _wpis_w_ksiedze(conn)
     _otwarta_proba_ksef(conn, f"{MIESIAC}-20")
 
-    with pytest.raises(uslugi_rozliczenie.MiesiacNiegotowyError) as awaria:
+    with pytest.raises(uslugi_rozliczenie.RozliczenieError) as awaria:
         uslugi_kpir.zamknij_miesiac_i_eksportuj(cfg, conn, MIESIAC, kontekst=kontekst)
 
     assert "ksef rozstrzygnij --proba" in str(awaria.value)
-    assert _kody(awaria.value.problemy) == ["ksef_otwarta_proba"]
+    # Blokady czytane z tego samego zrodla, ktore bramka odmowy uzywa
+    # (`stan_miesiaca`) — scalona klasa odmowy niesie juz tylko tresc.
+    assert _kody(_blokady(cfg, conn)) == ["ksef_otwarta_proba"]
     # Twierdzenie pozytywne o skutku, nie o braku wyjątku: miesiąc został
     # otwarty i nie ma pieczęci.
     assert kpir_zamkniecie.czy_zamkniety(conn, MIESIAC) is False
@@ -376,16 +356,14 @@ def test_zamkniecie_odmawia_przy_otwartej_probie(cfg, conn, kontekst):
         == 0
     )
 
-
 def test_zamkniecie_odmawia_przy_duplikacie(cfg, conn, kontekst):
     _wpis_w_ksiedze(conn)
     _dwa_dokumenty_o_tym_samym_numerze(conn)
 
-    with pytest.raises(uslugi_rozliczenie.MiesiacNiegotowyError):
+    with pytest.raises(uslugi_rozliczenie.RozliczenieError):
         uslugi_kpir.zamknij_miesiac_i_eksportuj(cfg, conn, MIESIAC, kontekst=kontekst)
 
     assert kpir_zamkniecie.czy_zamkniety(conn, MIESIAC) is False
-
 
 def test_czysty_miesiac_zamyka_sie_normalnie(cfg, conn, kontekst):
     """Bramka nie może zablokować zwykłego zamknięcia — bez tego
@@ -400,9 +378,7 @@ def test_czysty_miesiac_zamyka_sie_normalnie(cfg, conn, kontekst):
     assert kpir_zamkniecie.czy_zamkniety(conn, MIESIAC) is True
     assert eksport
 
-
 # --- 3. furtka: obejście z jawnym śladem --------------------------------
-
 
 def test_furtka_nie_przepuszcza_otwartej_proby(cfg, conn, kontekst):
     """Rozstrzygnięcie w sprawie furtki: obejść wolno wyłącznie miękki
@@ -412,7 +388,7 @@ def test_furtka_nie_przepuszcza_otwartej_proby(cfg, conn, kontekst):
     _wpis_w_ksiedze(conn)
     _otwarta_proba_ksef(conn, f"{MIESIAC}-20")
 
-    with pytest.raises(uslugi_rozliczenie.MiesiacNiegotowyError) as awaria:
+    with pytest.raises(uslugi_rozliczenie.RozliczenieError) as awaria:
         uslugi_kpir.zamknij_miesiac_i_eksportuj(
             cfg,
             conn,
@@ -425,7 +401,6 @@ def test_furtka_nie_przepuszcza_otwartej_proby(cfg, conn, kontekst):
     assert "nie da się pominąć" in str(awaria.value)
     assert kpir_zamkniecie.czy_zamkniety(conn, MIESIAC) is False
 
-
 def test_furtka_nie_przepuszcza_nieobchodzalnej_obok_obchodzalnej(cfg, conn, kontekst):
     """Blokada nieobchodzalna nie daje się przemycić w towarzystwie
     obchodzalnej: gdyby furtka patrzyła na „czy JAKAŚ blokada jest
@@ -434,7 +409,7 @@ def test_furtka_nie_przepuszcza_nieobchodzalnej_obok_obchodzalnej(cfg, conn, kon
     _dwa_dokumenty_o_tym_samym_numerze(conn)
     _otwarta_proba_ksef(conn, f"{MIESIAC}-20")
 
-    with pytest.raises(uslugi_rozliczenie.MiesiacNiegotowyError) as awaria:
+    with pytest.raises(uslugi_rozliczenie.RozliczenieError) as awaria:
         uslugi_kpir.zamknij_miesiac_i_eksportuj(
             cfg,
             conn,
@@ -445,25 +420,23 @@ def test_furtka_nie_przepuszcza_nieobchodzalnej_obok_obchodzalnej(cfg, conn, kon
         )
 
     assert "nie da się pominąć" in str(awaria.value)
-    assert sorted(_kody(awaria.value.problemy)) == [
+    assert sorted(_kody(_blokady(cfg, conn))) == [
         "duplikat_dokumentu",
         "ksef_otwarta_proba",
     ]
     assert kpir_zamkniecie.czy_zamkniety(conn, MIESIAC) is False
 
-
 def test_furtka_bez_uzasadnienia_odmawia(cfg, conn, kontekst):
     _wpis_w_ksiedze(conn)
     _dwa_dokumenty_o_tym_samym_numerze(conn)
 
-    with pytest.raises(uslugi_rozliczenie.MiesiacNiegotowyError) as awaria:
+    with pytest.raises(uslugi_rozliczenie.RozliczenieError) as awaria:
         uslugi_kpir.zamknij_miesiac_i_eksportuj(
             cfg, conn, MIESIAC, kontekst=kontekst, mimo_ostrzezen=True
         )
 
     assert "wymaga uzasadnienia" in str(awaria.value)
     assert kpir_zamkniecie.czy_zamkniety(conn, MIESIAC) is False
-
 
 def test_furtka_z_uzasadnieniem_zamyka_i_zostawia_slad_w_dzienniku(cfg, conn, kontekst):
     """Furtka bez śladu byłaby cichym obejściem reguły. Ślad ma nieść
@@ -493,7 +466,6 @@ def test_furtka_z_uzasadnieniem_zamyka_i_zostawia_slad_w_dzienniku(cfg, conn, ko
     assert "duplikat_dokumentu" in dane_po
     assert str(pierwszy) in dane_po and str(drugi) in dane_po
 
-
 def test_bez_furtki_dziennik_nie_dostaje_sladu_obejscia(cfg, conn, kontekst):
     """Dopełnienie testu wyżej: ślad ma powstawać TYLKO przy obejściu.
     Twierdzenie jest pozytywne po obu stronach — zwykłe zamknięcie ma
@@ -505,7 +477,6 @@ def test_bez_furtki_dziennik_nie_dostaje_sladu_obejscia(cfg, conn, kontekst):
     operacje = [w["operacja"] for w in dziennik.wpisy(conn, encja="zamkniecie_miesiaca")]
     assert "zamkniecie_miesiaca" in operacje
     assert "zamkniecie_miesiaca.mimo_ostrzezen" not in operacje
-
 
 def test_walidator_sam_nie_pisze_do_dziennika(cfg, conn):
     """`waliduj_gotowosc_miesiaca` jest CICHA także przy obejściu — pisze
@@ -523,7 +494,6 @@ def test_walidator_sam_nie_pisze_do_dziennika(cfg, conn):
     assert dziennik.wpisy(conn, encja="zamkniecie_miesiaca") == []
     assert kpir_zamkniecie.czy_zamkniety(conn, MIESIAC) is False
 
-
 def test_odmowa_wycofuje_wszystko_razem(cfg, conn, kontekst):
     """Bramka i zamknięcie są w jednej transakcji. Gdyby nie były, ślad
     obejścia mógłby zostać w dzienniku po zamknięciu, które się nie
@@ -532,7 +502,7 @@ def test_odmowa_wycofuje_wszystko_razem(cfg, conn, kontekst):
     _dwa_dokumenty_o_tym_samym_numerze(conn)
     _otwarta_proba_ksef(conn, f"{MIESIAC}-20")
 
-    with pytest.raises(uslugi_rozliczenie.MiesiacNiegotowyError):
+    with pytest.raises(uslugi_rozliczenie.RozliczenieError):
         uslugi_kpir.zamknij_miesiac_i_eksportuj(
             cfg,
             conn,

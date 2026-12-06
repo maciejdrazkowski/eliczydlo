@@ -27,6 +27,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QDialog, QDialogButtonBox
 
 from eliczydlo.core import db
+from eliczydlo.bledy import KsefError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import numeracja
 from eliczydlo.gui import dialogi as dialogi_modul
@@ -36,11 +37,9 @@ from eliczydlo.gui.screens import faktury_sprzedaz as ekran_modul
 from eliczydlo.gui.screens.faktury_sprzedaz import EkranFakturySprzedazy
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
-from eliczydlo.ksef.rozstrzygnij import RozstrzygnijError
 
 _NABYWCA_NIP = "1111111111"
 _FIRMA_NIP = "1122003017"
-
 
 def _cfg(tmp_path) -> Konfiguracja:
     return Konfiguracja(
@@ -66,7 +65,6 @@ def _cfg(tmp_path) -> Konfiguracja:
         },
     )
 
-
 @pytest.fixture
 def watek_gotowy(qtbot, tmp_path, pomost_zadan):
     cfg = _cfg(tmp_path)
@@ -89,7 +87,6 @@ def watek_gotowy(qtbot, tmp_path, pomost_zadan):
     yield cfg, watek
     watek.zatrzymaj()
     watek.wait()
-
 
 def _z_dysku(sciezka_bazy, odczyt):
     """Czyta stan bazy ŚWIEŻYM, krótkotrwałym połączeniem — nigdy przez
@@ -116,7 +113,6 @@ def _z_dysku(sciezka_bazy, odczyt):
     finally:
         conn.close()
 
-
 def _zasiej_otwarta_probe(
     conn: sqlite3.Connection,
     rok: int,
@@ -142,7 +138,6 @@ def _zasiej_otwarta_probe(
     )
     conn.commit()
     return int(szkic.id), int(kursor.lastrowid), szkic.numer
-
 
 def _mock_auth_i_metadane(faktury_metadanych: list[dict]):
     """Mock WYŁĄCZNIE łańcucha `ksef.auth.uwierzytelnij` + zapytania o
@@ -177,7 +172,6 @@ def _mock_auth_i_metadane(faktury_metadanych: list[dict]):
 
     return handler
 
-
 def _wycisz_okna(monkeypatch) -> None:
     """`QMessageBox.information/warning` są modalne (`exec` wewnętrznie)
     — bez wyciszenia zablokowałyby pętlę zdarzeń w teście bezekranowym.
@@ -187,9 +181,7 @@ def _wycisz_okna(monkeypatch) -> None:
     monkeypatch.setattr(proby_modul.QMessageBox, "information", lambda *a, **k: None)
     monkeypatch.setattr(proby_modul.QMessageBox, "warning", lambda *a, **k: None)
 
-
 # --- przycisk i licznik na ekranie ---
-
 
 def test_przycisk_przerwane_wysylki_wylaczony_gdy_brak_prob(qtbot, watek_gotowy, pomost_zadan):
     cfg, watek = watek_gotowy
@@ -206,7 +198,6 @@ def test_przycisk_przerwane_wysylki_wylaczony_gdy_brak_prob(qtbot, watek_gotowy,
 
     assert ekran._przycisk_przerwane_wysylki.isEnabled() is False
     assert ekran._przycisk_przerwane_wysylki.text() == "Przerwane wysyłki"
-
 
 def test_przycisk_pokazuje_licznik_dwoch_otwartych_prob(qtbot, watek_gotowy, pomost_zadan):
     cfg, watek = watek_gotowy
@@ -233,9 +224,7 @@ def test_przycisk_pokazuje_licznik_dwoch_otwartych_prob(qtbot, watek_gotowy, pom
     assert ekran._przycisk_przerwane_wysylki.isEnabled() is True
     assert ekran._przycisk_przerwane_wysylki.text() == "Przerwane wysyłki (2)"
 
-
 # --- formularz ręcznego rozstrzygnięcia: walidacja ---
-
 
 def test_zapisz_recznie_odmawia_pustego_uzasadnienia(qtbot, monkeypatch):
     ostrzezenia = []
@@ -254,7 +243,6 @@ def test_zapisz_recznie_odmawia_pustego_uzasadnienia(qtbot, monkeypatch):
     assert ostrzezenia, "Puste uzasadnienie miało wywołać ostrzeżenie."
     assert dialog.result() != QDialog.DialogCode.Accepted
 
-
 def test_zapisz_recznie_odmawia_doszla_bez_numeru_ksef(qtbot, monkeypatch):
     ostrzezenia = []
     monkeypatch.setattr(proby_modul.QMessageBox, "warning", lambda *a, **k: ostrzezenia.append(a))
@@ -271,7 +259,6 @@ def test_zapisz_recznie_odmawia_doszla_bez_numeru_ksef(qtbot, monkeypatch):
 
     assert ostrzezenia, "Brak numeru KSeF przy „doszła” miał wywołać ostrzeżenie."
     assert dialog.result() != QDialog.DialogCode.Accepted
-
 
 def test_zapisz_recznie_akceptuje_kompletny_formularz_nie_doszla(qtbot, monkeypatch):
     ostrzezenia = []
@@ -291,9 +278,7 @@ def test_zapisz_recznie_akceptuje_kompletny_formularz_nie_doszla(qtbot, monkeypa
     assert dialog.doszla() is False
     assert dialog.nr_ksef() is None
 
-
 # --- "Zapytaj KSeF": trzy wyniki rozróżnione ---
-
 
 def test_zapytaj_ksef_wynik_doszla(qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch):
     # `tmp_path` jest tym samym obiektem, którego `watek_gotowy` użył do
@@ -352,7 +337,6 @@ def test_zapytaj_ksef_wynik_doszla(qtbot, tmp_path, watek_gotowy, pomost_zadan, 
     assert faktura["status"] == "przyjeta"
     assert faktura["nr_ksef"] == "KSEF-MOCK-0001"
 
-
 def test_zapytaj_ksef_wynik_nie_doszla(qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch):
     # `tmp_path` jest tym samym obiektem, którego `watek_gotowy` użył do
     # zbudowania `sciezka_bazy` (fixture funkcyjny — jeden `tmp_path` na
@@ -409,7 +393,6 @@ def test_zapytaj_ksef_wynik_nie_doszla(qtbot, tmp_path, watek_gotowy, pomost_zad
     assert proba["wynik"] == "blad"
     assert faktura["status"] == "robocza"  # NIE zmienione na "przyjęta"
     assert faktura["nr_ksef"] is None
-
 
 def test_zapytaj_ksef_wynik_nierozstrzygniete_nie_zapisuje_nic(
     qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch
@@ -472,9 +455,7 @@ def test_zapytaj_ksef_wynik_nierozstrzygniete_nie_zapisuje_nic(
     assert proba["wynik"] is None
     assert faktura["status"] == "robocza"
 
-
 # --- "Zapisz stan z aplikacji KSeF": zapis ręczny end-to-end ---
-
 
 def test_zapisz_recznie_zapisuje_stan_i_odswieza_liste(
     qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch
@@ -551,9 +532,7 @@ def test_zapisz_recznie_zapisuje_stan_i_odswieza_liste(
     assert faktura["nr_ksef"] == "KSEF-RECZNIE-0001"
     assert len(dziennik) == 1
 
-
 # --- Routing błędu domenowego: próba znika między odświeżeniem a kliknięciem ---
-
 
 def test_zapytaj_ksef_gdy_proba_juz_rozstrzygnieta_pokazuje_blad_domenowy(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch
@@ -563,7 +542,7 @@ def test_zapytaj_ksef_gdy_proba_juz_rozstrzygnieta_pokazuje_blad_domenowy(
     kliknięciem, np. rozstrzygnięta w międzyczasie przez CLI
     (`ksef rozstrzygnij[-recznie]`) z innego procesu. Kliknięcie „Zapytaj
     KSeF" na takim, już nieaktualnym wierszu musi wywołać
-    `ksef.rozstrzygnij.RozstrzygnijError` (`wczytaj_probe`: „już
+    `KsefError` (`ksef.rozstrzygnij`, `wczytaj_probe`: „już
     rozstrzygnięta") i polecieć przez `RouterBledow` do dokładnie jednego
     okna `pokaz_blad_domenowy` (`gui/README.md`, sekcja "Wzorzec
     błędów") — NIE tracebackiem, NIE ciszą."""
@@ -617,16 +596,14 @@ def test_zapytaj_ksef_gdy_proba_juz_rozstrzygnieta_pokazuje_blad_domenowy(
     assert pomost_zadan.bledy, "Błąd miał trafić do WatekBazy.blad"
     id_bledu, wyjatek = pomost_zadan.bledy[-1]
     assert id_bledu == proby_modul._POL_ZAPYTAJ
-    assert isinstance(wyjatek, RozstrzygnijError)
+    assert isinstance(wyjatek, KsefError)
 
     # Dialog nie zostaje zablokowany w stanie "zajęty" po błędzie —
     # przyciski wracają do normalnego stanu (`_blad` woła `_ustaw_zajety(False)`).
     assert dialog._przycisk_zapytaj.isEnabled() is True
     assert dialog._przycisk_zapisz_recznie.isEnabled() is True
 
-
 # --- stan 6: KSeF nie odpowiada ---
-
 
 def _transport_zrywajacy(wyjatek: httpx.TransportError):
     """Klient HTTP, który na KAŻDE żądanie rzuca podanym wyjątkiem
@@ -641,7 +618,6 @@ def _transport_zrywajacy(wyjatek: httpx.TransportError):
         raise wyjatek
 
     return httpx.Client(transport=httpx.MockTransport(_handler))
-
 
 def test_zapytaj_ksef_niedostepny_pokazuje_zdanie_i_nie_otwiera_okna_bledu(
     qtbot, watek_gotowy, pomost_zadan, zapadka_okien_bledu
@@ -693,7 +669,6 @@ def test_zapytaj_ksef_niedostepny_pokazuje_zdanie_i_nie_otwiera_okna_bledu(
         "Stan 6 nie otwiera okna błędu domenowego — przesłoniłoby tabelę prób."
     )
 
-
 def test_zapisz_recznie_zostaje_czynny_gdy_ksef_niedostepny(
     qtbot, watek_gotowy, pomost_zadan, zapadka_okien_bledu
 ):
@@ -732,7 +707,6 @@ def test_zapisz_recznie_zostaje_czynny_gdy_ksef_niedostepny(
         "nie ryzyko; wyszarzenie zabrałoby właścicielowi jedyny gest „spróbuj ponownie”."
     )
     assert "Zapisz stan z aplikacji KSeF" in dialog._etykieta_siec.text()
-
 
 def test_zdanie_stanu_6_przezywa_automatyczne_odswiezenie_listy(
     qtbot, watek_gotowy, pomost_zadan, zapadka_okien_bledu
@@ -780,7 +754,6 @@ def test_zdanie_stanu_6_przezywa_automatyczne_odswiezenie_listy(
     )
     assert "KSeF nie odpowiada" in dialog._etykieta_siec.text()
     assert dialog._tabela.rowCount() == 1, "Próba miała zostać otwarta."
-
 
 def test_stan_6_ustepuje_przy_ponownym_zapytaniu(
     qtbot, watek_gotowy, pomost_zadan, zapadka_okien_bledu, monkeypatch

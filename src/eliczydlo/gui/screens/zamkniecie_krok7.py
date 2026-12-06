@@ -70,7 +70,7 @@ kogoś, kto nie trzyma myszy nad przyciskiem.
    `powod_odmowy`, przycisk wyłączony, lista kontrolna wskazuje kroki.
 8. **Okres zamknięty** — `zamkniety`: karta „{Miesiąc} zamknięty
    {data}", przycisk wyłączony z powodem „Miesiąc jest już zamknięty."
-   `MiesiacJuzZamknietyError` NIE ma prawa dojść do użytkownika jako
+   odmowa `kpir.miesiac_juz_zamkniety` NIE ma prawa dojść do użytkownika jako
    wyjątek — ekran wie o tym z `mozna_zamknac`, zanim ktokolwiek
    kliknie.
 9. **Brak reguły** — `ostrzezenie_regul`: pas ostrzegawczy, kwoty „—"
@@ -104,8 +104,8 @@ nazwanie luki.
   programie nie ma, więc nie ma też „Windows Hello".
 
 DECYZJA PROJEKTOWA: co robi użytkownik po OMYŁKOWYM zamknięciu
-miesiąca? Komunikat `MiesiacNiegotowyError
-.OGON_DOMYSLNY` mówi, że wyjściem jest storno — ale ścieżki storna
+miesiąca? Ogon odmowy zamknięcia (`rozliczenie.miesiac_niegotowy`)
+mówi, że wyjściem jest storno — ale ścieżki storna
 program nie ma w żadnej postaci: nie ma polecenia CLI, nie ma funkcji w
 `uslugi/`, nie ma kolumny w schemacie. Dialog potwierdzenia mówi więc
 wprost, że cofnięcie nie jest przewidziane, i to jest dziś cała
@@ -666,7 +666,7 @@ class EkranZamkniecieKrok7(QWidget):
         if podsumowanie is None:
             return self._powod_bez_danych
         if podsumowanie.zamkniety:
-            # Stan 8: `MiesiacJuzZamknietyError` nie ma prawa
+            # Stan 8: odmowa `kpir.miesiac_juz_zamkniety` nie ma prawa
             # dojść do użytkownika jako wyjątek — ekran wie to wcześniej.
             return "Miesiąc jest już zamknięty."
         return podsumowanie.powod_odmowy
