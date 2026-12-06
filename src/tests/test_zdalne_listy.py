@@ -11,7 +11,7 @@ z kodu (AST), nie przepisywanych ręcznie:
 - sygnatury adapterów: opis argumentów dokładanych na serwerze i plikowych
   zgadza się z parametrami (`httpx.Client`, `Path`, `Callable`).
 
-Golden `ZAPISY_OKNA` to zapisy okna z inwentarza wiersz po wierszu (64 adaptery
+Golden `ZAPISY_OKNA` to zapisy okna z inwentarza wiersz po wierszu (65 adaptery
 w oknie z `gui/**`), przepisane jako dane niezależne od klasyfikatora.
 """
 
@@ -81,6 +81,7 @@ ZAPISY_OKNA = frozenset(
         "ustaw_date_dokumentu",
         "ustaw_rachunek_domyslny",
         "uzupelnij_dane_jpk_st",
+        "wniosek_certyfikat_ksef",
         "wyslij_jpk_v7m",
         "wyslij_kopie_do_celow",
         "wyslij_zeznanie_testowo_edeklaracje",
