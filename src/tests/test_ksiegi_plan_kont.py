@@ -21,6 +21,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.ksiegi import dziennik, model, plan_kont
 
@@ -64,8 +65,9 @@ def test_seed_zaklada_plan_w_zakresie_z_decyzji_D1(conn: sqlite3.Connection):
 def test_seed_nie_dosiewa(zasiany: sqlite3.Connection):
     """Dosiewanie odebrałoby odpowiedź na pytanie „skąd wzięło się to
     konto" — część planu z wzorca sprzed roku, część z dzisiejszego."""
-    with pytest.raises(plan_kont.PlanKontJuzZasianyError):
+    with pytest.raises(KsiegiError) as exc:
         plan_kont.zasiej_plan_kont(zasiany, obowiazuje_od=_START)
+    assert exc.value.kod == "ksiegi.plan_kont_juz_zasiany"
 
 
 def test_seed_da_sie_podmienic_wlasnym_plikiem(conn: sqlite3.Connection, tmp_path: Path):
@@ -115,7 +117,7 @@ def test_analityka_wskazuje_konto_syntetyczne_z_numeru(zasiany: sqlite3.Connecti
 
 
 def test_analityka_bez_konta_syntetycznego_odmawia(zasiany: sqlite3.Connection):
-    with pytest.raises(plan_kont.KontoNieznaneError):
+    with pytest.raises(KsiegiError) as exc:
         plan_kont.dodaj_konto(
             zasiany,
             numer="299.1122003017",
@@ -124,11 +126,12 @@ def test_analityka_bez_konta_syntetycznego_odmawia(zasiany: sqlite3.Connection):
             typ_salda="dwustronne",
             obowiazuje_od=_START,
         )
+    assert exc.value.kod == "ksiegi.konto_nieznane"
     assert plan_kont.konto(zasiany, "299.1122003017") is None
 
 
 def test_numer_bez_cyfry_zespolu_odmawia(zasiany: sqlite3.Connection):
-    with pytest.raises(plan_kont.NiepoprawnyNumerKontaError):
+    with pytest.raises(NieprawidloweDaneError) as exc:
         plan_kont.dodaj_konto(
             zasiany,
             numer="XX1",
@@ -137,6 +140,7 @@ def test_numer_bez_cyfry_zespolu_odmawia(zasiany: sqlite3.Connection):
             typ_salda="Wn",
             obowiazuje_od=_START,
         )
+    assert exc.value.kod == "niepoprawny_numer_konta"
 
 
 def test_zespol_nie_da_sie_rozjechac_z_numerem(zasiany: sqlite3.Connection):
@@ -178,8 +182,9 @@ def test_konto_z_zapisami_nie_znika(zasiany: sqlite3.Connection):
 
 def test_zamkniete_konto_nie_przyjmuje_nowego_zapisu(zasiany: sqlite3.Connection):
     plan_kont.zamknij_konto(zasiany, numer="100", obowiazuje_do=date(2027, 6, 30))
-    with pytest.raises(plan_kont.KontoZamknieteError):
+    with pytest.raises(KsiegiError) as exc:
         plan_kont.wymagaj_konto_czynne(zasiany, "100", date(2027, 7, 1))
+    assert exc.value.kod == "ksiegi.konto_zamkniete"
     assert plan_kont.wymagaj_konto_czynne(zasiany, "100", date(2027, 5, 1)).numer == "100"
 
 
@@ -194,5 +199,6 @@ def test_konto_bez_znacznika_jpk_kr_zaklada_sie_bez_oporu(zasiany: sqlite3.Conne
 
 
 def test_znacznik_nieznanego_konta_odmawia(zasiany: sqlite3.Connection):
-    with pytest.raises(plan_kont.KontoNieznaneError):
+    with pytest.raises(KsiegiError) as exc:
         plan_kont.ustaw_znacznik_jpk_kr(zasiany, numer="999", znacznik="Cokolwiek")
+    assert exc.value.kod == "ksiegi.konto_nieznane"

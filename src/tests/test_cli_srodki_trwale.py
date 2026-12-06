@@ -288,6 +288,37 @@ def test_odpis_spolki_daje_dekret_i_zero_wpisow_kpir(
 
 
 @pytest.mark.parametrize("droga", _SCIEZKI_GRUPY, ids=lambda d: " ".join(d))
+def test_odpis_spolki_odmowa_zamiast_sladu_stosu(
+    spolka: Path, droga: tuple[str, ...], capsys
+) -> None:
+    """Odpis spółki bez stawki bilansowej kończy się odmową słowami i
+    kodem 1, nie śladem stosu: krotka w `__main__._odpis_w_ksiegach`
+    łapie klasy dziedziny ksiąg, więc każda odmowa tej grupy dochodzi
+    do właściciela jako komunikat. Bez KsiegiError w tej krotce odmowa
+    ksiąg ucieka tracebackiem — i to jest usterka, której ten test
+    pilnuje."""
+    baza = spolka.parent / "dane" / "eliczydlo.db"
+    assert main([
+        "--config", str(spolka), *droga, "przyjmij",
+        "--nazwa", "Serwer", "--kst", "491", "--data", "2027-01-15",
+        "--wartosc", "12000.00", "--stawka", "0.20",
+    ]) == 0
+    capsys.readouterr()
+
+    kod = main([
+        "--config", str(spolka), *droga, "odpis", "--id", "1", "--miesiac", "2027-02",
+    ])
+
+    assert kod == 1
+    wyjscie = capsys.readouterr().out
+    assert "BŁĄD" in wyjscie
+    assert "polityką rachunkowości" in wyjscie
+    assert "Traceback" not in wyjscie
+    assert _licz(baza, "odpis_amortyzacyjny") == 0
+    assert _licz(baza, "dekret") == 0
+
+
+@pytest.mark.parametrize("droga", _SCIEZKI_GRUPY, ids=lambda d: " ".join(d))
 def test_odpis_jdg_daje_wpis_kpir_i_zadnego_dekretu(
     repo: Path, droga: tuple[str, ...], capsys
 ) -> None:

@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import KsiegiError
 from eliczydlo.core import db
 from eliczydlo.ksiegi import model
 
@@ -82,8 +83,9 @@ def test_brak_okresu_dla_daty_konczy_sie_odmowa_a_nie_domyslnym_rokiem(
     Gdyby program dobudował okres „rok kalendarzowy tej daty", odebrałby
     właścicielowi decyzję, której nie da się cofnąć bez przeliczenia
     sprawozdania."""
-    with pytest.raises(model.OkresNieznanyError):
+    with pytest.raises(KsiegiError) as exc:
         model.wymagaj_okres_otwarty(conn, date(2027, 3, 1))
+    assert exc.value.kod == "ksiegi.okres_nieznany"
 
 
 def test_zamkniety_okres_nie_przyjmuje_ksiegowan(conn: sqlite3.Connection):
@@ -91,5 +93,6 @@ def test_zamkniety_okres_nie_przyjmuje_ksiegowan(conn: sqlite3.Connection):
         conn, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31)
     )
     conn.execute("UPDATE okres_obrotowy SET status = 'zamkniety'")
-    with pytest.raises(model.OkresZamknietyError):
+    with pytest.raises(KsiegiError) as exc:
         model.wymagaj_okres_otwarty(conn, date(2027, 3, 1))
+    assert exc.value.kod == "ksiegi.okres_zamkniety"

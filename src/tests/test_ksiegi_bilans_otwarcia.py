@@ -33,11 +33,8 @@ import pytest
 
 from eliczydlo.core import db
 from eliczydlo.ksiegi import bilans_otwarcia as ksiegi_bilans_otwarcia
-from eliczydlo.ksiegi.bilans_otwarcia import (
-    BilansOtwarciaJuzIstniejeError,
-    OkresNiePierwszyError,
-    PozycjaBilansuOtwarcia,
-)
+from eliczydlo.ksiegi.bilans_otwarcia import PozycjaBilansuOtwarcia
+from eliczydlo.bledy import KsiegiError
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
@@ -152,13 +149,14 @@ def test_drugi_bilans_otwarcia_odmowa(spolka) -> None:
         pozycje=_pozycje_kapitalu(),
     )
 
-    with pytest.raises(BilansOtwarciaJuzIstniejeError) as blad:
+    with pytest.raises(KsiegiError) as blad:
         uslugi_ksiegi.wprowadz_bilans_otwarcia(
             conn,
             kontekst=kontekst_testowy("bilans otwarcia drugi raz"),
             okres_id=okres_id,
             pozycje=_pozycje_kapitalu(),
         )
+    assert blad.value.kod == "ksiegi.bilans_otwarcia_juz_istnieje"
     assert "stornem" in str(blad.value)
 
     zestawienie = uslugi_ksiegi.obroty_i_salda(conn, okres_id=okres_id)
@@ -184,13 +182,14 @@ def test_bilans_otwarcia_drugiego_okresu_odmowa(spolka) -> None:
         data_do=_KONIEC_2028,
     )
 
-    with pytest.raises(OkresNiePierwszyError):
+    with pytest.raises(KsiegiError) as exc:
         uslugi_ksiegi.wprowadz_bilans_otwarcia(
             conn,
             kontekst=kontekst_testowy("bilans otwarcia 2028"),
             okres_id=okres_2028,
             pozycje=_pozycje_kapitalu(),
         )
+    assert exc.value.kod == "ksiegi.okres_nie_pierwszy"
 
     # A samoczynne przeniesienie działa: kapitał wchodzi w rok 2028 z
     # kolumny BO, bez ani jednego dekretu w tym okresie.
@@ -254,10 +253,10 @@ def test_bilans_otwarcia_niezbilansowany_nie_zostawia_wiersza(spolka) -> None:
     """Bilans otwarcia jest bilansem: aktywa równają się pasywom. Odmowa
     idzie przez tę samą bramkę, co każdy inny dekret, i tak samo nie
     zostawia w bazie ani dekretu roboczego, ani zapisu."""
-    from eliczydlo.ksiegi.dziennik import DekretNiezbilansowanyError
+    from eliczydlo.bledy import KsiegiError
 
     conn, okres_id = spolka
-    with pytest.raises(DekretNiezbilansowanyError):
+    with pytest.raises(KsiegiError) as exc:
         uslugi_ksiegi.wprowadz_bilans_otwarcia(
             conn,
             kontekst=kontekst_testowy("bilans otwarcia krzywy"),
@@ -271,6 +270,7 @@ def test_bilans_otwarcia_niezbilansowany_nie_zostawia_wiersza(spolka) -> None:
                 ),
             ],
         )
+    assert exc.value.kod == "ksiegi.dekret_niezbilansowany"
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
     assert conn.execute("SELECT COUNT(*) FROM zapis").fetchone()[0] == 0
 

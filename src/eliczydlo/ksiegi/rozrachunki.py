@@ -59,6 +59,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Literal
 
+from eliczydlo.bledy import KsiegiError
 from eliczydlo.core import db, dziennik as core_dziennik
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksiegi import plan_kont
@@ -89,50 +90,6 @@ _STATUSY_SQL = ", ".join("?" for _ in STATUSY_W_KSIEGACH)
 #: narzędziem windykacji, a nie obowiązkiem sprawozdawczym, więc próg da
 #: się zmienić argumentem bez konsekwencji dla ksiąg.
 PROGI_WIEKOWANIA: tuple[int, ...] = (30, 60, 90)
-
-
-class ZapisNieznanyError(RuntimeError):
-    """Nie ma zapisu o tym identyfikatorze."""
-
-
-class ZapisNieRozrachunkowyError(RuntimeError):
-    """Zapis nie stoi na koncie analitycznym zespołu 2.
-
-    Rozrachunek bez wskazania kontrahenta nie da się ani rozliczyć, ani
-    zawiekować — numer analityczny jest jedynym miejscem, w którym stoi
-    NIP dłużnika."""
-
-
-class ZapisPozaKsiegamiError(RuntimeError):
-    """Zapis należy do dekretu roboczego, więc księgi go jeszcze nie
-    widzą."""
-
-
-class RozrachunekJuzOtwartyError(RuntimeError):
-    """Na tym zapisie jest już rozrachunek. Dwa rozrachunki na jednym
-    zapisie znaczyłyby, że ta sama kwota jest winna dwa razy."""
-
-
-class RozrachunekNieznanyError(RuntimeError):
-    """Nie ma rozrachunku o tym identyfikatorze."""
-
-
-class RozliczenieNadmiaroweError(RuntimeError):
-    """Rozliczenie przekroczyłoby kwotę rozrachunku albo kwotę zapisu,
-    który je wnosi."""
-
-
-class RozliczenieNiespojneError(RuntimeError):
-    """Zapis rozliczający stoi na innym koncie albo działa w tę samą
-    stronę co zapis otwierający — nie zdejmuje długu, tylko go podwaja."""
-
-
-class RozliczenieNieznaneError(RuntimeError):
-    """Nie ma rozliczenia o tym identyfikatorze."""
-
-
-class RozrachunkiNiezgodneZKsiegaError(RuntimeError):
-    """Suma otwartych rozrachunków nie zgadza się z saldem konta."""
 
 
 def _ustaw_row_factory(conn: sqlite3.Connection) -> None:
@@ -197,17 +154,17 @@ def zapewnij_konto_rozrachunkowe(
     _ustaw_row_factory(conn)
     nadrzedne = plan_kont.konto(conn, konto_syntetyczne.strip())
     if nadrzedne is None:
-        raise plan_kont.KontoNieznaneError(
+        raise KsiegiError(
             f"W planie kont nie ma konta syntetycznego „{konto_syntetyczne}”. "
             "Analityka rozrachunków wisi pod kontem syntetycznym — załóż je "
-            "albo zasiej wzorcowy plan kont."
+            "albo zasiej wzorcowy plan kont.", kod="ksiegi.konto_nieznane"
         )
     if nadrzedne.zespol != ZESPOL_ROZRACHUNKOW:
-        raise ZapisNieRozrachunkowyError(
+        raise KsiegiError(
             f"Konto „{nadrzedne.numer}” należy do zespołu {nadrzedne.zespol}, "
             f"a rozrachunki mieszkają w zespole {ZESPOL_ROZRACHUNKOW}. "
             "Analityka po NIP-ie pod kontem kosztowym albo bankowym nie jest "
-            "rozrachunkiem."
+            "rozrachunkiem.", kod="ksiegi.zapis_nie_rozrachunkowy"
         )
 
     numer = numer_analityczny(nadrzedne.numer, nip)
@@ -288,7 +245,7 @@ def _zapis(conn: sqlite3.Connection, zapis_id: int) -> sqlite3.Row:
         (zapis_id,),
     ).fetchone()
     if wiersz is None:
-        raise ZapisNieznanyError(f"Nie ma zapisu o identyfikatorze {zapis_id}.")
+        raise KsiegiError(f"Nie ma zapisu o identyfikatorze {zapis_id}.", kod="ksiegi.zapis_nieznany")
     return wiersz
 
 
@@ -300,19 +257,19 @@ def _wymagaj_zapis_rozrachunkowy(conn: sqlite3.Connection, zapis_id: int) -> sql
     numer = str(wiersz["konto_numer"])
     konto = plan_kont.konto(conn, numer)
     if konto is None or konto.zespol != ZESPOL_ROZRACHUNKOW or "." not in numer:
-        raise ZapisNieRozrachunkowyError(
+        raise KsiegiError(
             f"Zapis {zapis_id} stoi na koncie „{numer}”, a rozrachunek otwiera "
             f"się wyłącznie na koncie analitycznym zespołu "
             f"{ZESPOL_ROZRACHUNKOW} (np. „200.1122003017”). Konto syntetyczne "
             "bez analityki nie wskazuje kontrahenta, a konto spoza zespołu 2 "
-            "nie jest kontem rozrachunkowym."
+            "nie jest kontem rozrachunkowym.", kod="ksiegi.zapis_nie_rozrachunkowy"
         )
     if str(wiersz["status_dekretu"]) not in STATUSY_W_KSIEGACH:
-        raise ZapisPozaKsiegamiError(
+        raise KsiegiError(
             f"Zapis {zapis_id} należy do dekretu o statusie "
             f"„{wiersz['status_dekretu']}”. Dekret roboczy wolno poprawić i "
             "skasować, więc rozrachunek na nim byłby należnością, której "
-            "księgi jeszcze nie widzą — zatwierdź dekret najpierw."
+            "księgi jeszcze nie widzą — zatwierdź dekret najpierw.", kod="ksiegi.zapis_poza_ksiegami"
         )
     return wiersz
 
@@ -340,10 +297,10 @@ def otworz_rozrachunek(
             "SELECT id FROM rozrachunek WHERE zapis_id = ?", (zapis_id,)
         ).fetchone()
         if istniejacy is not None:
-            raise RozrachunekJuzOtwartyError(
+            raise KsiegiError(
                 f"Na zapisie {zapis_id} jest już rozrachunek "
                 f"(id={istniejacy['id']}). Dwa rozrachunki na jednym zapisie "
-                "znaczyłyby, że ta sama kwota jest winna dwa razy."
+                "znaczyłyby, że ta sama kwota jest winna dwa razy.", kod="ksiegi.rozrachunek_juz_otwarty"
             )
         cur = conn.execute(
             "INSERT INTO rozrachunek (zapis_id, termin) VALUES (?, ?)",
@@ -469,8 +426,8 @@ def rozrachunek(conn: sqlite3.Connection, rozrachunek_id: int) -> Rozrachunek:
         _SQL_ROZRACHUNKI + " AND r.id = ?", (*STATUSY_W_KSIEGACH, rozrachunek_id)
     ).fetchone()
     if wiersz is None:
-        raise RozrachunekNieznanyError(
-            f"Nie ma rozrachunku o identyfikatorze {rozrachunek_id}."
+        raise KsiegiError(
+            f"Nie ma rozrachunku o identyfikatorze {rozrachunek_id}.", kod="ksiegi.rozrachunek_nieznany"
         )
     return _rozrachunek_z_wiersza(wiersz)
 
@@ -545,11 +502,11 @@ def rozlicz(
         docelowy = rozrachunek(conn, rozrachunek_id)
         wiersz_zapisu = _zapis(conn, zapis_id)
         if str(wiersz_zapisu["status_dekretu"]) not in STATUSY_W_KSIEGACH:
-            raise ZapisPozaKsiegamiError(
+            raise KsiegiError(
                 f"Zapis {zapis_id} należy do dekretu o statusie "
                 f"„{wiersz_zapisu['status_dekretu']}”. Wpłata zaksięgowana "
                 "dekretem roboczym jeszcze nie weszła do ksiąg, więc nie może "
-                "niczego z nich zdjąć."
+                "niczego z nich zdjąć.", kod="ksiegi.zapis_poza_ksiegami"
             )
 
         wiersz_otwarcia = _zapis(conn, docelowy.zapis_id)
@@ -560,19 +517,19 @@ def rozlicz(
             str(wiersz_zapisu["strona"]), int(wiersz_zapisu["kwota_grosze"])
         )
         if str(wiersz_zapisu["konto_numer"]) != docelowy.konto_numer:
-            raise RozliczenieNiespojneError(
+            raise KsiegiError(
                 f"Zapis {zapis_id} stoi na koncie "
                 f"„{wiersz_zapisu['konto_numer']}”, a rozrachunek "
                 f"{rozrachunek_id} na „{docelowy.konto_numer}”. Zapis z innego "
-                "konta nie zdejmuje tego długu — zdejmuje inny."
+                "konta nie zdejmuje tego długu — zdejmuje inny.", kod="ksiegi.rozliczenie_niespojne"
             )
         if wklad_otwarcia * wklad_zapisu >= 0:
-            raise RozliczenieNiespojneError(
+            raise KsiegiError(
                 f"Zapis {zapis_id} działa w tę samą stronę co zapis "
                 f"otwierający rozrachunek {rozrachunek_id} — nie zdejmuje "
                 "długu, tylko go podwaja. Rozliczeniem jest wpłata po "
                 "przeciwnej stronie albo storno czerwone (kwota ujemna po tej "
-                "samej stronie)."
+                "samej stronie).", kod="ksiegi.rozliczenie_niespojne"
             )
 
         pozostalo_g = abs(wklad_otwarcia) - _rozliczono_groszy(conn, rozrachunek_id)
@@ -582,30 +539,30 @@ def rozlicz(
         )
 
         if kwota_g <= 0:
-            raise RozliczenieNadmiaroweError(
+            raise KsiegiError(
                 f"Nie ma czego rozliczyć: z rozrachunku {rozrachunek_id} "
                 f"pozostało {z_groszy(pozostalo_g)}, a z zapisu {zapis_id} "
                 f"niewykorzystane {z_groszy(wolne_z_zapisu_g)}. Kwota "
                 "rozliczenia musi być dodatnia — kierunek zdejmowania długu "
-                "wynika ze stron obu zapisów, nie ze znaku tej liczby."
+                "wynika ze stron obu zapisów, nie ze znaku tej liczby.", kod="ksiegi.rozliczenie_nadmiarowe"
             )
         if kwota_g > pozostalo_g:
-            raise RozliczenieNadmiaroweError(
+            raise KsiegiError(
                 f"Rozliczenie {z_groszy(kwota_g)} przekracza to, co z "
                 f"rozrachunku {rozrachunek_id} pozostało "
                 f"({z_groszy(pozostalo_g)}) o "
                 f"{z_groszy(kwota_g - pozostalo_g)}. Rozrachunek rozliczony "
                 "ponad swoją kwotę pokazałby ujemne „pozostało”; nadwyżkę "
-                "wpłaty księguje się jako osobny rozrachunek (nadpłata)."
+                "wpłaty księguje się jako osobny rozrachunek (nadpłata).", kod="ksiegi.rozliczenie_nadmiarowe"
             )
         if kwota_g > wolne_z_zapisu_g:
-            raise RozliczenieNadmiaroweError(
+            raise KsiegiError(
                 f"Rozliczenie {z_groszy(kwota_g)} przekracza to, co z zapisu "
                 f"{zapis_id} zostało niewykorzystane "
                 f"({z_groszy(wolne_z_zapisu_g)}) o "
                 f"{z_groszy(kwota_g - wolne_z_zapisu_g)}. Jedna wpłata nie "
                 "domyka kilku faktur po tyle samo każda — suma otwartych "
-                "rozrachunków przestałaby się zgadzać z saldem konta."
+                "rozrachunków przestałaby się zgadzać z saldem konta.", kod="ksiegi.rozliczenie_nadmiarowe"
             )
 
         cur = conn.execute(
@@ -647,8 +604,8 @@ def cofnij_rozliczenie(conn: sqlite3.Connection, *, rozliczenie_id: int) -> None
             "SELECT * FROM rozliczenie_rozrachunku WHERE id = ?", (rozliczenie_id,)
         ).fetchone()
         if wiersz is None:
-            raise RozliczenieNieznaneError(
-                f"Nie ma rozliczenia o identyfikatorze {rozliczenie_id}."
+            raise KsiegiError(
+                f"Nie ma rozliczenia o identyfikatorze {rozliczenie_id}.", kod="ksiegi.rozliczenie_nieznane"
             )
         conn.execute(
             "DELETE FROM rozliczenie_rozrachunku WHERE id = ?", (rozliczenie_id,)
@@ -816,7 +773,7 @@ class ZgodnoscZKsiega:
         się zobaczyć, a nie tym, co ma przerwać pracę."""
         if self.zgodne:
             return
-        raise RozrachunkiNiezgodneZKsiegaError(
+        raise KsiegiError(
             f"Rozrachunki nie schodzą się z księgą na koncie "
             f"„{self.konto_numer}” dnia {self.na_dzien.isoformat()}: saldo "
             f"konta {self.saldo_ksiegi}, suma otwartych rozrachunków "
@@ -824,7 +781,7 @@ class ZgodnoscZKsiega:
             "jest kwotą zaksięgowaną na koncie rozrachunkowym, do której "
             "żaden rozrachunek się nie przyznaje — najczęściej nadpłatą "
             "jeszcze nierozdysponowaną albo dekretem, przy którym zapomniano "
-            "otworzyć rozrachunku."
+            "otworzyć rozrachunku.", kod="ksiegi.rozrachunki_niezgodne_z_ksiega"
         )
 
 

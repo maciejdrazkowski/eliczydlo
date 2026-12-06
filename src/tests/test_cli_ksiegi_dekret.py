@@ -522,7 +522,7 @@ def _wstaw_fakture_zakupu_testowa(plik: Path) -> int:
 def test_dekret_zakup_faktury_testowej_odmawia_kodem_1_z_droga_wyjscia(
     spolka: Path, capsys
 ) -> None:
-    """Bez `except FakturaTestowaError` w
+    """Bez `except FakturyError` (odmowa `faktury.faktura_testowa`) w
     handlerze `ksiegi dekret zakup` polecenie kończyło się ŚLADEM STOSU
     (`main` łapie wyłącznie trzy wyjątki bazy), a nie odmową — ten test
     czerwieni się wtedy na `pytest.raises` zamiast kodu 1.

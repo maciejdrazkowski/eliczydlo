@@ -27,6 +27,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import KsiegiError
 from eliczydlo.bank import model as bank_model
 from eliczydlo.core import db
 from eliczydlo.ksiegi import dziennik, model, plan_kont, rozrachunki as rozr
@@ -184,7 +185,7 @@ def test_konto_bez_nazwy_w_kartotece_dostaje_nip_a_nie_zmyslona_nazwe(
 def test_analityka_pod_kontem_spoza_zespolu_2_jest_odmowiona(
     conn: sqlite3.Connection,
 ):
-    with pytest.raises(rozr.ZapisNieRozrachunkowyError, match="zespołu"):
+    with pytest.raises(KsiegiError, match="zespołu"):
         rozr.zapewnij_konto_rozrachunkowe(
             conn, nip=_NIP_A, obowiazuje_od=_START, konto_syntetyczne="700"
         )
@@ -193,10 +194,11 @@ def test_analityka_pod_kontem_spoza_zespolu_2_jest_odmowiona(
 def test_analityka_pod_nieistniejacym_kontem_jest_odmowiona(
     conn: sqlite3.Connection,
 ):
-    with pytest.raises(plan_kont.KontoNieznaneError):
+    with pytest.raises(KsiegiError) as exc:
         rozr.zapewnij_konto_rozrachunkowe(
             conn, nip=_NIP_A, obowiazuje_od=_START, konto_syntetyczne="299"
         )
+    assert exc.value.kod == "ksiegi.konto_nieznane"
 
 
 # =====================================================================
@@ -260,7 +262,7 @@ def test_rozrachunek_na_koncie_syntetycznym_jest_odmowiony(conn: sqlite3.Connect
         ],
     )
     zapis_id = _zapis_konta(conn, dekret_id, "200")
-    with pytest.raises(rozr.ZapisNieRozrachunkowyError, match="analitycznym"):
+    with pytest.raises(KsiegiError, match="analitycznym"):
         rozr.otworz_rozrachunek(conn, zapis_id=zapis_id, termin=_TERMIN)
 
 
@@ -278,8 +280,9 @@ def test_rozrachunek_na_koncie_spoza_zespolu_2_jest_odmowiony(
         ],
     )
     zapis_id = _zapis_konta(conn, dekret_id, "402")
-    with pytest.raises(rozr.ZapisNieRozrachunkowyError):
+    with pytest.raises(KsiegiError) as exc:
         rozr.otworz_rozrachunek(conn, zapis_id=zapis_id, termin=_TERMIN)
+    assert exc.value.kod == "ksiegi.zapis_nie_rozrachunkowy"
 
 
 def test_rozrachunek_na_dekrecie_roboczym_jest_odmowiony(conn: sqlite3.Connection):
@@ -295,7 +298,7 @@ def test_rozrachunek_na_dekrecie_roboczym_jest_odmowiony(conn: sqlite3.Connectio
         ],
     )
     zapis_id = _zapis_konta(conn, dekret_id, konto)
-    with pytest.raises(rozr.ZapisPozaKsiegamiError, match="roboczy"):
+    with pytest.raises(KsiegiError, match="roboczy"):
         rozr.otworz_rozrachunek(conn, zapis_id=zapis_id, termin=_TERMIN)
 
 
@@ -318,7 +321,7 @@ def test_drugi_rozrachunek_na_tym_samym_zapisie_jest_odmowiony(
 ):
     zapis_id = _sprzedaz(conn)
     rozr.otworz_rozrachunek(conn, zapis_id=zapis_id, termin=_TERMIN)
-    with pytest.raises(rozr.RozrachunekJuzOtwartyError, match="dwa razy"):
+    with pytest.raises(KsiegiError, match="dwa razy"):
         rozr.otworz_rozrachunek(conn, zapis_id=zapis_id, termin=_TERMIN)
 
 
@@ -511,7 +514,7 @@ def test_rozliczenie_ponad_rozrachunek_jest_odmowione_przez_kod(
     )
     zapis_wplaty = _wplata(conn, kwota="1000.00")
 
-    with pytest.raises(rozr.RozliczenieNadmiaroweError, match="pozostało"):
+    with pytest.raises(KsiegiError, match="pozostało"):
         rozr.rozlicz(
             conn, rozrachunek_id=rid, zapis_id=zapis_wplaty, kwota=Decimal("500.00")
         )
@@ -548,7 +551,7 @@ def test_jedna_wplata_nie_domyka_dwoch_takich_samych_faktur_kod(
     zapis_wplaty = _wplata(conn, kwota="1230.00")
 
     rozr.rozlicz(conn, rozrachunek_id=r1, zapis_id=zapis_wplaty)
-    with pytest.raises(rozr.RozliczenieNadmiaroweError, match="Nie ma czego rozliczyć"):
+    with pytest.raises(KsiegiError, match="Nie ma czego rozliczyć"):
         rozr.rozlicz(conn, rozrachunek_id=r2, zapis_id=zapis_wplaty)
 
 
@@ -568,7 +571,7 @@ def test_rozliczenie_ponad_zapis_jest_odmowione_przez_kod(conn: sqlite3.Connecti
     rozr.rozlicz(conn, rozrachunek_id=r1, zapis_id=zapis_wplaty)
 
     with pytest.raises(
-        rozr.RozliczenieNadmiaroweError, match="zostało niewykorzystane"
+        KsiegiError, match="zostało niewykorzystane"
     ):
         rozr.rozlicz(
             conn, rozrachunek_id=r2, zapis_id=zapis_wplaty, kwota=Decimal("100.00")
@@ -598,7 +601,7 @@ def test_zapis_z_innego_konta_nie_rozlicza(conn: sqlite3.Connection):
     rid = rozr.otworz_rozrachunek(conn, zapis_id=_sprzedaz(conn), termin=_TERMIN)
     zapis_obcy = _wplata(conn, nip=_NIP_B)
 
-    with pytest.raises(rozr.RozliczenieNiespojneError, match="innego konta"):
+    with pytest.raises(KsiegiError, match="innego konta"):
         rozr.rozlicz(conn, rozrachunek_id=rid, zapis_id=zapis_obcy)
 
 
@@ -606,7 +609,7 @@ def test_zapis_w_te_sama_strone_nie_rozlicza(conn: sqlite3.Connection):
     rid = rozr.otworz_rozrachunek(conn, zapis_id=_sprzedaz(conn), termin=_TERMIN)
     zapis_drugiej_faktury = _sprzedaz(conn, opis="FV 2")
 
-    with pytest.raises(rozr.RozliczenieNiespojneError, match="podwaja"):
+    with pytest.raises(KsiegiError, match="podwaja"):
         rozr.rozlicz(conn, rozrachunek_id=rid, zapis_id=zapis_drugiej_faktury)
 
 
@@ -790,7 +793,7 @@ def test_kotwica_lapie_dekret_bez_otwartego_rozrachunku(conn: sqlite3.Connection
     wynik = rozr.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC, konto_syntetyczne="200")
     assert not wynik.zgodne
     assert wynik.roznica == Decimal("1230.00")
-    with pytest.raises(rozr.RozrachunkiNiezgodneZKsiegaError, match="nie przyznaje"):
+    with pytest.raises(KsiegiError, match="nie przyznaje"):
         wynik.sprawdz()
 
 

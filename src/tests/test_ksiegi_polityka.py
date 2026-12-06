@@ -34,6 +34,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import KsiegiError
 from eliczydlo.core import db
 from eliczydlo.ksiegi import polityka as ksiegi_polityka
 from eliczydlo.uslugi import inicjacja
@@ -98,8 +99,9 @@ def test_brak_polityki_jest_odmowa_a_nie_wariantem_domyslnym(spolka) -> None:
     """Dzień bez polityki nie dostaje „typowego" zestawu uproszczeń."""
     conn = spolka
     assert uslugi_ksiegi.polityka_rachunkowosci(conn, na_dzien=_START) is None
-    with pytest.raises(ksiegi_polityka.PolitykaNieustalonaError) as blad:
+    with pytest.raises(KsiegiError) as blad:
         ksiegi_polityka.obowiazujaca(conn, _START)
+    assert blad.value.kod == "ksiegi.polityka_nieustalona"
     assert "uchwał" in str(blad.value)
 
 

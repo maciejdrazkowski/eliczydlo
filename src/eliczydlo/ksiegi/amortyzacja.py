@@ -70,6 +70,7 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Mapping
 
+from eliczydlo.bledy import KsiegiError
 from eliczydlo.core import db, dziennik as core_dziennik
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksiegi import dekretacja
@@ -99,37 +100,14 @@ KONTO_UMORZENIA: Mapping[str | None, str] = {
 SCHEMAT_ODPISU = "amortyzacja_miesieczna"
 
 
-class SkladnikNieznanyError(RuntimeError):
-    """Nie ma składnika majątku o tym identyfikatorze."""
-
-
-class StawkaBilansowaNieustalonaError(RuntimeError):
-    """Składnik nie ma ustalonej stawki amortyzacji bilansowej.
-
-    Program jej NIE podstawia ze stawki podatkowej: równość obu stawek
-    jest polityką rachunkowości podmiotu, a polityka wpisana
-    przez program byłaby polityką, której nikt nie ustalił — patrz
-    docstring modułu."""
-
-
-class OdpisJuzZaksiegowanyError(RuntimeError):
-    """Odpis tego składnika za ten miesiąc jest już w księgach."""
-
-
-class OdpisPozaPlanemError(RuntimeError):
-    """Ten miesiąc nie ma raty amortyzacji: leży przed pierwszym
-    odpisem, po zrównaniu sumy odpisów z wartością początkową albo po
-    miesiącu zbycia składnika."""
-
-
 def _skladnik(conn: sqlite3.Connection, srodek_trwaly_id: int) -> sqlite3.Row:
     conn.row_factory = sqlite3.Row
     wiersz = conn.execute(
         "SELECT * FROM srodek_trwaly WHERE id = ?", (srodek_trwaly_id,)
     ).fetchone()
     if wiersz is None:
-        raise SkladnikNieznanyError(
-            f"Nie ma składnika majątku o identyfikatorze {srodek_trwaly_id}."
+        raise KsiegiError(
+            f"Nie ma składnika majątku o identyfikatorze {srodek_trwaly_id}.", kod="ksiegi.skladnik_nieznany"
         )
     return wiersz
 
@@ -372,13 +350,13 @@ def zaksieguj_odpis(
         wiersz = _skladnik(conn, srodek_trwaly_id)
         _, bilansowa = _stawki(wiersz)
         if bilansowa is None:
-            raise StawkaBilansowaNieustalonaError(
+            raise KsiegiError(
                 f"Składnik {srodek_trwaly_id} („{wiersz['nazwa']}”) nie ma "
                 "ustalonej stawki amortyzacji bilansowej. Program nie "
                 "podstawia jej ze stawki podatkowej: równość obu stawek jest "
                 "polityką rachunkowości spółki, a nie regułą programu — "
                 "wpisz ją poleceniem ustalenia stawki bilansowej, choćby "
-                "była tą samą liczbą."
+                "była tą samą liczbą.", kod="ksiegi.stawka_bilansowa_nieustalona"
             )
 
         istniejacy = conn.execute(
@@ -387,11 +365,11 @@ def zaksieguj_odpis(
             (srodek_trwaly_id, miesiac),
         ).fetchone()
         if istniejacy is not None:
-            raise OdpisJuzZaksiegowanyError(
+            raise KsiegiError(
                 f"Odpis składnika {srodek_trwaly_id} za {miesiac} jest już w "
                 f"księgach (odpis {istniejacy['id']}). Drugi zdjąłby z "
                 "wartości składnika kwotę, której zużycia w tym miesiącu nie "
-                "było. Poprawkę wprowadza się stornem dekretu."
+                "było. Poprawkę wprowadza się stornem dekretu.", kod="ksiegi.odpis_juz_zaksiegowany"
             )
 
         rata = next(
@@ -405,9 +383,9 @@ def zaksieguj_odpis(
                 if plan
                 else "brak (składnik nie ma ani jednej raty)"
             )
-            raise OdpisPozaPlanemError(
+            raise KsiegiError(
                 f"Miesiąc {miesiac} nie ma raty amortyzacji bilansowej "
-                f"składnika {srodek_trwaly_id}. Plan obejmuje: {zakres}."
+                f"składnika {srodek_trwaly_id}. Plan obejmuje: {zakres}.", kod="ksiegi.odpis_poza_planem"
             )
 
         konto_umorzenia = KONTO_UMORZENIA[wiersz["rodzaj_skladnika"]]

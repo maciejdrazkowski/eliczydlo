@@ -134,14 +134,15 @@ def test_odpis_bez_stawki_bilansowej_zatrzymuje_polecenie(spolka: Path) -> None:
     dotyka wszystkich jedenastu poleceń ksiąg, nie dwóch nowych.
     Test pilnuje tego, co dziś jest prawdą i co jest bezpieczne: odpisu
     NIE MA w księgach."""
-    from eliczydlo.ksiegi.amortyzacja import StawkaBilansowaNieustalonaError
+    from eliczydlo.bledy import KsiegiError
 
     srodek_id = _srodek(spolka)
-    with pytest.raises(StawkaBilansowaNieustalonaError):
+    with pytest.raises(KsiegiError) as exc:
         main([
             "--config", str(spolka), "ksiegi", "amortyzacja", "ksieguj",
             "--srodek", str(srodek_id), "--miesiac", "2027-02",
         ])
+    assert exc.value.kod == "ksiegi.stawka_bilansowa_nieustalona"
 
     conn = db.polacz(spolka.parent / "dane" / "eliczydlo.db")
     try:

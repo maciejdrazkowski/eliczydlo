@@ -33,7 +33,7 @@ sama czynność zamknięcia.
 
 To jest zdanie, które trzeba tu zapisać, bo brak kodu jest tu treścią, a
 nie przeoczeniem. `bilans_otwarcia.wprowadz_bilans_otwarcia` odmawia dla
-każdego okresu poza pierwszym (`OkresNiePierwszyError`), a bilans
+każdego okresu poza pierwszym (`ksiegi.okres_nie_pierwszy`), a bilans
 otwarcia okresu drugiego powstaje sam: `obroty_salda` liczy kolumnę BO
 jako netto ruchów sprzed `okres.data_od`. Zamknięcie okresu pierwszego
 nie kopiuje więc żadnych sald do okresu drugiego i nie ma prawa —
@@ -62,6 +62,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
+from eliczydlo.bledy import KsiegiError
 from eliczydlo.core import db, dziennik as core_dziennik
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksiegi import dziennik, model, obroty_salda, polityka
@@ -74,44 +75,6 @@ from eliczydlo.ksiegi.model import STATUSY_W_KSIEGACH, Strona, z_groszy
 from eliczydlo.podatki import rejestr_regul
 
 _STATUSY_SQL = ", ".join("?" for _ in STATUSY_W_KSIEGACH)
-
-
-class OkresJuzZamknietyError(RuntimeError):
-    """Okres obrotowy jest już zamknięty.
-
-    Zamknięcie jest jednorazowe — tak samo jak `zamknij_miesiac` w
-    KPiR. Drugie zamknięcie musiałoby albo nadpisać pieczęć (czyli
-    unieważnić ją jako pieczęć), albo dołożyć drugi dekret
-    przeksięgowania wyniku, który zdjąłby z kont wynikowych kwoty,
-    których tam już nie ma."""
-
-
-class OkresPoprzedniOtwartyError(RuntimeError):
-    """Wcześniejszy okres obrotowy jest jeszcze otwarty.
-
-    Nie da się zamknąć roku, którego poprzednik może się jeszcze
-    zmienić: bilans otwarcia tego okresu jest netto ruchów sprzed jego
-    granicy, więc każdy dekret dopisany wstecz przesunąłby salda już
-    zapieczętowane."""
-
-
-class OkresZDekretamiRoboczymiError(RuntimeError):
-    """W okresie są dekrety robocze.
-
-    Dekret roboczy w zamkniętym okresie byłby zapisem, którego nie da
-    się już ani zatwierdzić, ani usunąć (wyzwalacze migracji 0036) —
-    czyli wierszem, który zostaje w księdze na zawsze poza księgami.
-    Zatwierdź go albo usuń przed zamknięciem."""
-
-
-class OkresNiezamknietyError(RuntimeError):
-    """Okres nie ma pieczęci zamknięcia."""
-
-
-class BrakWynikuDoRozliczeniaError(RuntimeError):
-    """Konto 860 „Wynik finansowy" ma saldo zerowe — nie ma czego
-    przenieść. Dekret na zero nie jest operacją, jest wierszem bez
-    treści."""
 
 
 @dataclass(frozen=True)
@@ -151,7 +114,7 @@ def salda_wynikowe(
     przeksięgowania jest wyzerowanie konta, a nie zdjęcie z niego kwoty
     okresu. Rozbieżności między tymi dwiema liczbami nie ma, dopóki
     okresy zamyka się po kolei, i właśnie tego pilnuje
-    `OkresPoprzedniOtwartyError`."""
+    `ksiegi.okres_poprzedni_otwarty`."""
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
         f"""
@@ -246,11 +209,11 @@ def _wymagaj_brak_dekretow_roboczych(
     ).fetchall()
     if robocze:
         numery = ", ".join(str(w["numer"]) for w in robocze)
-        raise OkresZDekretamiRoboczymiError(
+        raise KsiegiError(
             f"Okres „{okres.nazwa}” ma dekrety robocze (nr {numery}). Po "
             "zamknięciu nie dałoby się ich ani zatwierdzić, ani usunąć — "
             "zostałyby w bazie na zawsze poza księgami. Zatwierdź je albo "
-            "usuń przed zamknięciem."
+            "usuń przed zamknięciem.", kod="ksiegi.okres_z_dekretami_roboczymi"
         )
 
 
@@ -264,12 +227,12 @@ def _wymagaj_poprzednie_zamkniete(
         (okres.data_od.isoformat(),),
     ).fetchone()
     if wiersz is not None:
-        raise OkresPoprzedniOtwartyError(
+        raise KsiegiError(
             f"Wcześniejszy okres obrotowy „{wiersz['nazwa']}” jest jeszcze "
             f"otwarty — nie da się zamknąć okresu „{okres.nazwa}” przed nim. "
             "Bilans otwarcia tego okresu jest netto ruchów sprzed jego "
             "granicy, więc dekret dopisany wstecz przesunąłby salda, które "
-            "pieczęć właśnie opisała."
+            "pieczęć właśnie opisała.", kod="ksiegi.okres_poprzedni_otwarty"
         )
 
 
@@ -353,10 +316,10 @@ def zamknij_okres(
     with transakcja(conn):
         okres = model.okres_po_id(conn, okres_id)
         if czy_zamkniety(conn, okres_id) or okres.status == "zamkniety":
-            raise OkresJuzZamknietyError(
+            raise KsiegiError(
                 f"Okres obrotowy „{okres.nazwa}” jest już zamknięty. "
                 "Zamknięcie jest jednorazowe: drugie przeksięgowanie wyniku "
-                "zdjęłoby z kont wynikowych kwoty, których tam już nie ma."
+                "zdjęłoby z kont wynikowych kwoty, których tam już nie ma.", kod="ksiegi.okres_juz_zamkniety"
             )
         _wymagaj_poprzednie_zamkniete(conn, okres)
         _wymagaj_brak_dekretow_roboczych(conn, okres)
@@ -453,12 +416,12 @@ def rozlicz_wynik(
             conn, konto_numer=KONTO_WYNIK_FINANSOWY, na_dzien=data_operacji
         )
         if saldo_g == 0:
-            raise BrakWynikuDoRozliczeniaError(
+            raise KsiegiError(
                 f"Konto {KONTO_WYNIK_FINANSOWY} „Wynik finansowy” ma na dzień "
                 f"{data_operacji.isoformat()} saldo zerowe — nie ma czego "
                 "przenieść. Wynik przeksięgowuje się na to konto przy "
                 "zamknięciu okresu (`ksiegi zamknij`); jeżeli okres nie "
-                "został zamknięty, przenosić nie ma jeszcze czego."
+                "został zamknięty, przenosić nie ma jeszcze czego.", kod="ksiegi.brak_wyniku_do_rozliczenia"
             )
         kwota = z_groszy(abs(saldo_g))
         zdejmujaca = _strona_zdejmujaca(saldo_g)
@@ -490,11 +453,6 @@ def rozlicz_wynik(
 __all__ = [
     "KONTO_ROZLICZENIE_WYNIKU",
     "KONTO_WYNIK_FINANSOWY",
-    "BrakWynikuDoRozliczeniaError",
-    "OkresJuzZamknietyError",
-    "OkresNiezamknietyError",
-    "OkresPoprzedniOtwartyError",
-    "OkresZDekretamiRoboczymiError",
     "WynikZamknieciaOkresu",
     "czy_zamkniety",
     "hash_tresci_okresu",

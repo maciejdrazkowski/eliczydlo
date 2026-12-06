@@ -15,6 +15,7 @@ import sqlite3
 
 import pytest
 
+from eliczydlo.bledy import FakturyError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi import faktury as uslugi_faktury
@@ -98,11 +99,12 @@ def test_dokoncz_dekretacje_tworzy_dekret_nie_wpis_kpir(
 def test_dokoncz_dekretacje_bez_braku_odmawia(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:
-    """Faktura bez niedokończonej dekretacji — `BrakNiedokonczonejDekretacjiError`,
+    """Faktura bez niedokończonej dekretacji — odmowa
+    `faktury.brak_niedokonczonej_dekretacji`,
     nie ciche „nic się nie stało"."""
     cfg, conn = spolka
     faktura_id = _wstaw_fakture_sprzedazy(conn)
-    with pytest.raises(ksiegi_dokumenty.BrakNiedokonczonejDekretacjiError):
+    with pytest.raises(FakturyError) as exc:
         ksiegi_dokumenty.dokoncz_dekretacje(
             cfg,
             conn,
@@ -110,3 +112,4 @@ def test_dokoncz_dekretacje_bez_braku_odmawia(
             kontekst=kontekst_testowy(),
             termin=_TERMIN,
         )
+    assert exc.value.kod == "faktury.brak_niedokonczonej_dekretacji"

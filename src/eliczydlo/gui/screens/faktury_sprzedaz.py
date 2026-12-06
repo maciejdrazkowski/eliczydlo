@@ -413,7 +413,7 @@ class EkranFakturySprzedazy(QWidget):
         (`polecenia.zadekretuj_fakture_sprzedazy` → `uslugi
         .ksiegi_dokumenty.zadekretuj_fakture_sprzedazy`).
         Faktura już zadekretowana odmawia z warstwy usług
-        (`DokumentJuzZadekretowanyError`) — ekran jej nie powtarza własną
+        (`ksiegi.dokument_juz_zadekretowany`) — ekran jej nie powtarza własną
         kontrolą, tylko pokazuje odmowę przez `pokaz_blad_domenowy`
         (reguła 5)."""
         wiersz = self._zaznaczony_wiersz()

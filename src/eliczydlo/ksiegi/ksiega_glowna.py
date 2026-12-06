@@ -46,6 +46,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
+from eliczydlo.bledy import KsiegiError
 from eliczydlo.ksiegi import plan_kont
 from eliczydlo.ksiegi.model import (
     STATUSY_W_KSIEGACH,
@@ -250,9 +251,9 @@ def ksiega_konta(
 
     konto = plan_kont.konto(conn, konto_numer)
     if konto is None:
-        raise plan_kont.KontoNieznaneError(
+        raise KsiegiError(
             f"W planie kont nie ma konta „{konto_numer}” — nie ma czego "
-            "wypisać z księgi głównej."
+            "wypisać z księgi głównej.", kod="ksiegi.konto_nieznane"
         )
 
     dzien_przed = date.fromordinal(okres.data_od.toordinal() - 1)

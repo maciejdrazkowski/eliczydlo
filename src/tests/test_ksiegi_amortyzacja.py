@@ -33,11 +33,7 @@ from eliczydlo.core import db
 from eliczydlo.ksiegi import amortyzacja as ksiegi_amortyzacja
 from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
-from eliczydlo.ksiegi.amortyzacja import (
-    OdpisJuzZaksiegowanyError,
-    OdpisPozaPlanemError,
-    StawkaBilansowaNieustalonaError,
-)
+from eliczydlo.bledy import KsiegiError
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
@@ -131,13 +127,14 @@ def test_stawka_bilansowa_nie_jest_kopia_podatkowej(spolka) -> None:
     assert all(r.kwota_bilansowa == Decimal("0") for r in plan)
     assert plan[0].kwota_podatkowa == _RATA
 
-    with pytest.raises(StawkaBilansowaNieustalonaError) as blad:
+    with pytest.raises(KsiegiError) as blad:
         uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
             conn,
             kontekst=kontekst_testowy("odpis bez stawki"),
             srodek_trwaly_id=srodek_id,
             miesiac=_PIERWSZY_MIESIAC,
         )
+    assert blad.value.kod == "ksiegi.stawka_bilansowa_nieustalona"
     assert "polityką rachunkowości" in str(blad.value)
 
 def test_obie_kolumny_istnieja_od_pierwszej_migracji(spolka) -> None:
@@ -422,13 +419,14 @@ def test_drugi_odpis_za_ten_sam_miesiac_odmowa(spolka) -> None:
         srodek_trwaly_id=srodek_id,
         miesiac=_PIERWSZY_MIESIAC,
     )
-    with pytest.raises(OdpisJuzZaksiegowanyError):
+    with pytest.raises(KsiegiError) as exc:
         uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
             conn,
             kontekst=kontekst_testowy("odpis drugi raz"),
             srodek_trwaly_id=srodek_id,
             miesiac=_PIERWSZY_MIESIAC,
         )
+    assert exc.value.kod == "ksiegi.odpis_juz_zaksiegowany"
 
     # Odmowa, a nie zapisany-i-zgłoszony: obroty nie urosły.
     zestawienie = uslugi_ksiegi.obroty_i_salda(conn, okres_id=okres_id)
@@ -439,13 +437,14 @@ def test_miesiac_przyjecia_nie_ma_raty(spolka) -> None:
     przyjęcia raty nie ma, choćby przyjęcie wypadło pierwszego dnia."""
     conn, _ = spolka
     srodek_id = _skladnik_ze_stawka(conn)
-    with pytest.raises(OdpisPozaPlanemError) as blad:
+    with pytest.raises(KsiegiError) as blad:
         uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
             conn,
             kontekst=kontekst_testowy("odpis za miesiąc przyjęcia"),
             srodek_trwaly_id=srodek_id,
             miesiac="2027-01",
         )
+    assert blad.value.kod == "ksiegi.odpis_poza_planem"
     assert _PIERWSZY_MIESIAC in str(blad.value)
 
 def test_zmiana_stawki_nie_rusza_rat_juz_zaksiegowanych(spolka) -> None:

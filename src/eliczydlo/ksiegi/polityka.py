@@ -44,6 +44,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Literal, TypeVar
 
+from eliczydlo.bledy import KsiegiError
 from eliczydlo.core import db, dziennik as core_dziennik
 from eliczydlo.core.transakcja import transakcja
 
@@ -55,15 +56,6 @@ Leasing = Literal["podatkowy", "bilansowy"]
 RachunekPrzeplywow = Literal["sporzadzany", "pominiety"]
 
 _KONIEC_SWIATA = "9999-12-31"
-
-
-class PolitykaNieustalonaError(RuntimeError):
-    """Dla wskazanego dnia nie ma polityki rachunkowości.
-
-    Odmowa, a nie polityka domyślna: wariant sprawozdania wybrany przez
-    program byłby uproszczeniem, którego nikt nie uchwalił, a
-    sprawozdanie w wariancie bez uchwały jest dokumentem złożonym
-    bezpodstawnie."""
 
 
 @dataclass(frozen=True)
@@ -210,13 +202,13 @@ def obowiazujaca(conn: sqlite3.Connection, na_dzien: date) -> PolitykaRachunkowo
     """Polityka obowiązująca danego dnia — albo odmowa."""
     polityka = obowiazujaca_lub_brak(conn, na_dzien)
     if polityka is None:
-        raise PolitykaNieustalonaError(
+        raise KsiegiError(
             f"Na dzień {na_dzien.isoformat()} nie ma ustalonej polityki "
             "rachunkowości. Program nie wybiera wariantu sprawozdania ani "
             "zakresu uproszczeń za jednostkę: uproszczenia jednostki małej "
             "stosuje się na podstawie uchwały organu zatwierdzającego, więc "
             "wariant przyjęty domyślnie byłby uproszczeniem, którego nikt nie "
-            "uchwalił. Zapisz politykę poleceniem `ksiegi polityka ustal`."
+            "uchwalił. Zapisz politykę poleceniem `ksiegi polityka ustal`.", kod="ksiegi.polityka_nieustalona"
         )
     return polityka
 
