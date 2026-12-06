@@ -54,6 +54,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
+from eliczydlo.bledy import BankError
 from eliczydlo.core import dziennik
 from eliczydlo.core.transakcja import transakcja
 
@@ -69,17 +70,6 @@ _GROSZ = Decimal("0.01")
 _RE_NUMER_FAKTURY_SPRZEDAZY = re.compile(r"(?<![A-Za-z0-9])(FV|FK)[\s/._-]*(\d{4})[\s/._-]+(\d+)", re.IGNORECASE)
 
 _STATUSY_FAKTURY_WYSTAWIONEJ = ("przyjeta", "wyslana", "offline")
-
-
-class NieznanaPozycjaWyciaguError(RuntimeError):
-    pass
-
-
-class PozycjaJuzRozstrzygnietaError(RuntimeError):
-    """`zatwierdz_dopasowanie`/`oznacz_bez_dopasowania`
-    wołane na pozycji, która ma już dopasowanie (FK ustawione) albo już
-    ma zapisane rozstrzygnięcie „brak dopasowania" — pozycja nie jest
-    (już) do przejrzenia, więc nie ma czego rozstrzygać po raz drugi."""
 
 
 @dataclass(frozen=True)
@@ -428,7 +418,9 @@ def dopasuj_pozycje(conn: sqlite3.Connection, pozycja_id: int) -> Kandydat | Non
     conn.row_factory = sqlite3.Row
     pozycja = conn.execute("SELECT * FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()
     if pozycja is None:
-        raise NieznanaPozycjaWyciaguError(f"Brak pozycji wyciągu id={pozycja_id}")
+        raise BankError(
+            f"Brak pozycji wyciągu id={pozycja_id}", kod="bank.nieznana_pozycja_wyciagu"
+        )
 
     kwota = _dec(pozycja["kwota"])
     opis = pozycja["opis"] or ""
@@ -568,17 +560,21 @@ def _pobierz_pozycje_do_rozstrzygniecia(conn: sqlite3.Connection, pozycja_id: in
     conn.row_factory = sqlite3.Row
     pozycja = conn.execute("SELECT * FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()
     if pozycja is None:
-        raise NieznanaPozycjaWyciaguError(f"Brak pozycji wyciągu id={pozycja_id}")
+        raise BankError(
+            f"Brak pozycji wyciągu id={pozycja_id}", kod="bank.nieznana_pozycja_wyciagu"
+        )
     if pozycja["faktura_sprzedazy_id"] is not None or pozycja["faktura_zakupu_id"] is not None:
-        raise PozycjaJuzRozstrzygnietaError(
-            f"Pozycja wyciągu id={pozycja_id} jest już dopasowana do faktury — nie jest do przejrzenia."
+        raise BankError(
+            f"Pozycja wyciągu id={pozycja_id} jest już dopasowana do faktury — nie jest do przejrzenia.",
+            kod="bank.pozycja_juz_rozstrzygnieta",
         )
     juz_bez_dopasowania = conn.execute(
         "SELECT 1 FROM wyciag_pozycja_bez_dopasowania WHERE pozycja_id = ?", (pozycja_id,)
     ).fetchone()
     if juz_bez_dopasowania is not None:
-        raise PozycjaJuzRozstrzygnietaError(
-            f"Pozycja wyciągu id={pozycja_id} ma już zapisane rozstrzygnięcie „brak dopasowania”."
+        raise BankError(
+            f"Pozycja wyciągu id={pozycja_id} ma już zapisane rozstrzygnięcie „brak dopasowania”.",
+            kod="bank.pozycja_juz_rozstrzygnieta",
         )
     return pozycja
 

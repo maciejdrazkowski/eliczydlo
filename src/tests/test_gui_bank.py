@@ -31,10 +31,7 @@ from PySide6.QtWidgets import QDialog, QMessageBox
 
 from decimal import Decimal
 
-from eliczydlo.bank.dopasowanie import (
-    NieznanaPozycjaWyciaguError,
-    PozycjaJuzRozstrzygnietaError,
-)
+from eliczydlo.bledy import BankError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -449,18 +446,20 @@ def test_zatwierdz_dopasowanie_juz_rozstrzygnietej_pozycji_przechodzi_przez_wrap
     )
     polecenia.oznacz_bez_dopasowania(cfg, conn, pozycja_id, kontekst=kontekst)
 
-    with pytest.raises(PozycjaJuzRozstrzygnietaError):
+    with pytest.raises(BankError) as exc:
         polecenia.zatwierdz_dopasowanie(
             cfg, conn, pozycja_id, faktura_id=faktura_id, typ="sprzedaz", kontekst=kontekst
         )
+    assert exc.value.kod == "bank.pozycja_juz_rozstrzygnieta"
 
 
 def test_oznacz_bez_dopasowania_nieznanej_pozycji_przechodzi_przez_wrapper_bez_zmian(
     tmp_path, conn, kontekst
 ):
     cfg = _cfg(tmp_path)
-    with pytest.raises(NieznanaPozycjaWyciaguError):
+    with pytest.raises(BankError) as exc:
         polecenia.oznacz_bez_dopasowania(cfg, conn, 999999, kontekst=kontekst)
+    assert exc.value.kod == "bank.nieznana_pozycja_wyciagu"
 
 
 def _monkeypatch_dialog_wybor(monkeypatch, wybor: tuple[str, int | None]) -> None:

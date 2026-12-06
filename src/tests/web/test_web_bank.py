@@ -215,7 +215,7 @@ def test_upload_uszkodzonego_pliku_odmawia_z_numerem_linii_i_nic_nie_zostaje(kli
     zly = FIXTURE_20.read_bytes().replace(b":61:", b":61:TO NIE JEST POPRAWNA POZYCJA", 1)
     odp = _wgraj(klient, csrf_sesji, "zly.sta", zly)
     assert odp.status_code == 200
-    assert "linii" in tekst_strony(odp) and "BladParsowaniaMT940" not in odp.text
+    assert "linii" in tekst_strony(odp) and "NieprawidloweDaneError" not in odp.text
     assert baza_ksiegowa.execute("SELECT count(*) FROM wyciag_pozycja").fetchone()[0] == 0
     assert _wyciagi(ustawienia) == []
 

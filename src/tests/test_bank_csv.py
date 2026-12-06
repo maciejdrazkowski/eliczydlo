@@ -11,6 +11,7 @@ from decimal import Decimal
 import pytest
 
 from eliczydlo.bank import csv_import as bcsv
+from eliczydlo.bledy import NieprawidloweDaneError
 
 CSV_DOMYSLNY = (
     "Data operacji;Data księgowania;Opis operacji;Kwota;Saldo po operacji;"
@@ -43,14 +44,15 @@ def test_rachunek_wlasny_domyslny_gdy_brak_kolumny_w_pliku():
 
 
 def test_brak_rachunku_wlasnego_rzuca_blad_jawny():
-    with pytest.raises(bcsv.BladWierszaCSVError, match="rachunku własnego"):
+    with pytest.raises(NieprawidloweDaneError, match="rachunku własnego"):
         bcsv.parsuj(CSV_DOMYSLNY, "wyciag.csv")
 
 
 def test_nieznany_naglowek_rzuca_wyjatek_z_lista_brakujacych_kolumn():
     zly_naglowek = "Kolumna A;Kolumna B\nx;y\n"
-    with pytest.raises(bcsv.NieznanyNaglowekCSVError) as exc_info:
+    with pytest.raises(NieprawidloweDaneError) as exc_info:
         bcsv.parsuj(zly_naglowek, "wyciag.csv")
+    assert exc_info.value.kod == "bank.csv_nieznany_naglowek"
     komunikat = str(exc_info.value)
     assert "Data operacji" in komunikat
     assert "Kolumna A" in komunikat  # kolumny faktycznie znalezione wymienione też
@@ -58,8 +60,9 @@ def test_nieznany_naglowek_rzuca_wyjatek_z_lista_brakujacych_kolumn():
 
 def test_blad_kwoty_w_wierszu_ma_numer_wiersza_i_tresc():
     zly_wiersz = CSV_DOMYSLNY.replace("1230,00", "NIE-LICZBA")
-    with pytest.raises(bcsv.BladWierszaCSVError) as exc_info:
+    with pytest.raises(NieprawidloweDaneError) as exc_info:
         bcsv.parsuj(zly_wiersz, "wyciag.csv", rachunek_wlasny_domyslny="PL00000000000000000000000000")
+    assert exc_info.value.kod == "bank.csv_zly_wiersz"
     komunikat = str(exc_info.value)
     assert "Wiersz 2" in komunikat
     assert "NIE-LICZBA" in komunikat
@@ -67,7 +70,7 @@ def test_blad_kwoty_w_wierszu_ma_numer_wiersza_i_tresc():
 
 def test_blad_daty_w_wierszu_jest_jawny():
     zly_wiersz = CSV_DOMYSLNY.replace("2026-09-01;2026-09-01", "31-13-2026;31-13-2026")
-    with pytest.raises(bcsv.BladWierszaCSVError, match="Wiersz 2"):
+    with pytest.raises(NieprawidloweDaneError, match="Wiersz 2"):
         bcsv.parsuj(zly_wiersz, "wyciag.csv", rachunek_wlasny_domyslny="PL00000000000000000000000000")
 
 
@@ -111,7 +114,7 @@ def test_wiersz_z_obiema_kwotami_naraz_jest_niejednoznaczny():
         kolumna_kwota_wyplyw="Obciazenie",
     )
     tresc = "Data;Opis;Uznanie;Obciazenie\n2026-09-01;Cos;100,00;50,00\n"
-    with pytest.raises(bcsv.BladWierszaCSVError, match="niejednoznaczne"):
+    with pytest.raises(NieprawidloweDaneError, match="niejednoznaczne"):
         bcsv.parsuj(tresc, "wyciag.csv", profil=profil, rachunek_wlasny_domyslny="PL0")
 
 
@@ -128,7 +131,7 @@ def test_kwota_anglosaska_przy_formacie_przecinkowym_jest_odmowa():
     # (Decimal("1.23456") — mniej o trzy rzędy wielkości). Ma być odmowa
     # jawna, wskazująca wiersz i wartość.
     zly_wiersz = CSV_DOMYSLNY.replace("1230,00", "1,234.56")
-    with pytest.raises(bcsv.BladWierszaCSVError) as exc_info:
+    with pytest.raises(NieprawidloweDaneError) as exc_info:
         bcsv.parsuj(zly_wiersz, "wyciag.csv", rachunek_wlasny_domyslny="PL00000000000000000000000000")
     komunikat = str(exc_info.value)
     assert "Wiersz 2" in komunikat
@@ -140,7 +143,7 @@ def test_kwota_z_kropka_bez_przecinka_przy_formacie_przecinkowym_jest_odmowa():
     # przecinkowym, jest niejednoznaczna (separator tysięcy czy dziesiętny?)
     # — odmowa, nie zgadywanie.
     zly_wiersz = CSV_DOMYSLNY.replace("1230,00", "1234.56")
-    with pytest.raises(bcsv.BladWierszaCSVError) as exc_info:
+    with pytest.raises(NieprawidloweDaneError) as exc_info:
         bcsv.parsuj(zly_wiersz, "wyciag.csv", rachunek_wlasny_domyslny="PL00000000000000000000000000")
     komunikat = str(exc_info.value)
     assert "Wiersz 2" in komunikat
@@ -149,7 +152,7 @@ def test_kwota_z_kropka_bez_przecinka_przy_formacie_przecinkowym_jest_odmowa():
 
 def test_kwota_z_wieloma_przecinkami_przy_formacie_przecinkowym_jest_odmowa():
     zly_wiersz = CSV_DOMYSLNY.replace("1230,00", "1,23,456")
-    with pytest.raises(bcsv.BladWierszaCSVError) as exc_info:
+    with pytest.raises(NieprawidloweDaneError) as exc_info:
         bcsv.parsuj(zly_wiersz, "wyciag.csv", rachunek_wlasny_domyslny="PL00000000000000000000000000")
     assert "Wiersz 2" in str(exc_info.value)
 

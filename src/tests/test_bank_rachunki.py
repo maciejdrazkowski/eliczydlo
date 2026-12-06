@@ -7,6 +7,7 @@ from __future__ import annotations
 import pytest
 
 from eliczydlo.bank import rachunki
+from eliczydlo.bledy import BankError
 from eliczydlo.core import db
 
 #: IBAN-y prawdziwie poprawne (suma kontrolna sprawdzona ręcznie, MOD 97
@@ -38,22 +39,23 @@ def test_waliduj_iban_akceptuje_numer_ze_spacjami_i_myslnikami():
 
 
 def test_waliduj_iban_odrzuca_zla_sume_kontrolna():
-    with pytest.raises(rachunki.RachunekBankowyError, match="sumy kontrolnej"):
+    with pytest.raises(BankError, match="sumy kontrolnej"):
         rachunki.waliduj_iban(_IBAN_ZLA_SUMA)
 
 
 def test_waliduj_iban_odrzuca_zla_dlugosc_dla_polski():
-    with pytest.raises(rachunki.RachunekBankowyError, match="28 znaków"):
+    with pytest.raises(BankError, match="28 znaków") as exc:
         rachunki.waliduj_iban("PL6110901014000007121981287")  # 27 znaków
+    assert exc.value.kod == "bank.rachunek_bankowy"
 
 
 def test_waliduj_iban_odrzuca_zbyt_krotki_lancuch():
-    with pytest.raises(rachunki.RachunekBankowyError, match="niepoprawną długość"):
+    with pytest.raises(BankError, match="niepoprawną długość"):
         rachunki.waliduj_iban("PL123")
 
 
 def test_waliduj_iban_odrzuca_brak_prefiksu_kraju():
-    with pytest.raises(rachunki.RachunekBankowyError, match="postaci IBAN"):
+    with pytest.raises(BankError, match="postaci IBAN"):
         rachunki.waliduj_iban("12" + _IBAN_OK_1[2:])
 
 
@@ -81,7 +83,7 @@ def test_wstaw_rachunek_zapisuje_wiersz_i_zwraca_id(conn):
 
 
 def test_wstaw_rachunek_odrzuca_zly_iban_bez_zapisu(conn):
-    with pytest.raises(rachunki.RachunekBankowyError):
+    with pytest.raises(BankError):
         rachunki.wstaw_rachunek(
             conn,
             wlasciciel_typ="wlasny",
@@ -99,7 +101,7 @@ def test_wstaw_rachunek_odrzuca_zly_iban_bez_zapisu(conn):
 def test_wstaw_rachunek_odrzuca_domyslny_na_rachunku_kontrahenta(conn):
     """Ten sam więz co CHECK w migracji 0026: domyślny może być
     wyłącznie rachunek WŁASNY."""
-    with pytest.raises(rachunki.RachunekBankowyError, match="WŁASNY"):
+    with pytest.raises(BankError, match="WŁASNY"):
         rachunki.wstaw_rachunek(
             conn,
             wlasciciel_typ="kontrahent",
@@ -161,13 +163,14 @@ def test_ustaw_domyslny_rachunek_odrzuca_rachunek_kontrahenta(conn):
         wlasciciel_nazwa="Gmina Testowa", iban=_IBAN_OK_1, nazwa_banku=None,
         waluta="PLN", zrodlo="recznie", domyslny=False,
     )
-    with pytest.raises(rachunki.RachunekBankowyError, match="WŁASNY"):
+    with pytest.raises(BankError, match="WŁASNY"):
         rachunki.ustaw_domyslny_rachunek(conn, kontrahent_id)
 
 
 def test_ustaw_domyslny_rachunek_odrzuca_nieistniejacy_id(conn):
-    with pytest.raises(rachunki.RachunekBankowyError, match="Nie ma rachunku"):
+    with pytest.raises(BankError, match="Nie ma rachunku") as exc:
         rachunki.ustaw_domyslny_rachunek(conn, 999)
+    assert exc.value.kod == "bank.rachunek_bankowy"
 
 
 def test_ustaw_domyslny_rachunek_odrzuca_nieaktywny(conn):
@@ -180,7 +183,7 @@ def test_ustaw_domyslny_rachunek_odrzuca_nieaktywny(conn):
         "UPDATE rachunek_bankowy SET aktywny = 0, powod_dezaktywacji = 'test' WHERE id = ?",
         (rachunek_id,),
     )
-    with pytest.raises(rachunki.RachunekBankowyError, match="nieaktywny"):
+    with pytest.raises(BankError, match="nieaktywny"):
         rachunki.ustaw_domyslny_rachunek(conn, rachunek_id)
 
 
@@ -194,7 +197,7 @@ def test_wstaw_rachunek_z_iban_juz_aktywnym_odmawia(conn):
         wlasciciel_nazwa="Testowa", iban=_IBAN_OK_1, nazwa_banku=None,
         waluta="PLN", zrodlo="recznie", domyslny=False,
     )
-    with pytest.raises(rachunki.RachunekBankowyError, match="AKTYWNY"):
+    with pytest.raises(BankError, match="AKTYWNY"):
         rachunki.wstaw_rachunek(
             conn, wlasciciel_typ="wlasny", wlasciciel_nip="1122003017",
             wlasciciel_nazwa="Testowa druga", iban=_IBAN_OK_1, nazwa_banku=None,
@@ -295,12 +298,12 @@ def test_dezaktywuj_rachunek_odrzuca_pusty_powod(conn):
         wlasciciel_nazwa="Gmina Testowa", iban=_IBAN_OK_1, nazwa_banku=None,
         waluta="PLN", zrodlo="recznie", domyslny=False,
     )
-    with pytest.raises(rachunki.RachunekBankowyError, match="powod"):
+    with pytest.raises(BankError, match="powod"):
         rachunki.dezaktywuj_rachunek(conn, rachunek_id, powod="   ")
 
 
 def test_dezaktywuj_rachunek_odrzuca_nieistniejacy_id(conn):
-    with pytest.raises(rachunki.RachunekBankowyError, match="Nie ma rachunku"):
+    with pytest.raises(BankError, match="Nie ma rachunku"):
         rachunki.dezaktywuj_rachunek(conn, 999, powod="cokolwiek")
 
 
@@ -310,7 +313,7 @@ def test_dezaktywuj_rachunek_odrzuca_domyslny(conn):
         wlasciciel_nazwa="Testowa", iban=_IBAN_OK_1, nazwa_banku=None,
         waluta="PLN", zrodlo="recznie", domyslny=True,
     )
-    with pytest.raises(rachunki.RachunekBankowyError, match="domyślny"):
+    with pytest.raises(BankError, match="domyślny"):
         rachunki.dezaktywuj_rachunek(conn, rachunek_id, powod="Zamknięty")
 
 
