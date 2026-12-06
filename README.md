@@ -48,7 +48,7 @@ Dane w tym repozytorium (firmy, NIP, adresy, rachunki, numery faktur) są fikcyj
 **Dla JDG**
 - księga przychodów i rozchodów, remanenty, środki trwałe i wyposażenie, zamknięcie roku;
 - wyliczenia PIT (liniowy, skala), składka zdrowotna, zaliczki, informacje od płatników (PIT-11) i zestawienie PIT-37, zeznanie PIT-36L w XML;
-- rejestr VAT sprzedaży i zakupu, JPK_V7M z walidacją względem schematu XSD; wysyłka do bramki JPK działa dziś tylko na środowisku testowym, plik do urzędu wysyła się ręcznie (np. Klient JPK_WEB Ministerstwa Finansów);
+- rejestr VAT sprzedaży i zakupu, JPK_V7M z walidacją względem schematu XSD; podgląd z samego pliku z kontrolą pól P_ wobec ewidencji i czytelny podgląd UPO e-Deklaracji; wysyłka do bramki JPK działa dziś tylko na środowisku testowym, plik do urzędu wysyła się ręcznie (np. Klient JPK_WEB Ministerstwa Finansów);
 - faktury sprzedaży w FA(3), wysyłka do KSeF, faktury korygujące, pobieranie faktur zakupu;
 - plik KEDU z deklaracją ZUS DRA zawierającą tylko składkę zdrowotną (kod tytułu ubezpieczenia 05 10).
 
@@ -63,6 +63,7 @@ Składki ZUS program liczy tylko przy zbiegu tytułów do ubezpieczeń: przedsi�
 - import wyciągów bankowych (MT940, CSV) i dopasowanie płatności do dokumentów;
 - rejestr dokumentów, umów i polis z terminami;
 - kontrola miesiąca i rozliczenie miesiąca w siedmiu krokach;
+- licznik limitu zwolnienia z VAT (art. 113): Skrzynka pracy ostrzega przy 80% i alarmuje przy 95% rocznego zużycia, a po przekroczeniu wskazuje obowiązek aktualizacji VAT-R przed dniem utraty prawa i skutek na rok następny (art. 113 ust. 1 i 11); gdy sprzedaż roku poprzedniego limit już przekroczyła, pozycja mówi wprost, że zwolnienie w tym roku nie przysługuje (szczegóły liczenia w docstringu `src/eliczydlo/uslugi/zwolnienie_vat.py`);
 - kopie zapasowe bazy z szyfrowaniem po stronie klienta (rclone, remote typu `crypt`);
 - rejestr podmiotów: jedna instalacja obsługuje kilka firm, każda ma własną bazę.
 - eksport terminów podmiotu do kalendarza: plik iCalendar (.ics) z przypomnieniem dzień przed, ten sam przez CLI (`rozliczenie kalendarz`), przycisk w oknie i na stronie.

@@ -52,6 +52,9 @@ MODULY_INFRASTRUKTURY = frozenset({"logowanie", "zadania"})
 LIMIT_FORMULARZA = 1024 * 1024
 #: Limity plików z założeń: wyciąg MT940 i załącznik roczny.
 LIMIT_MT940 = 1024 * 1024
+#: Wgrany plik JPK_V7M/UPO do czytelnego podglądu — plik za rok bywa
+#: większy niż wyciąg bankowy (setki wierszy ewidencji).
+LIMIT_PODGLAD_JPK = 8 * 1024 * 1024
 LIMIT_ZALACZNIK_ROCZNY = 10 * 1024 * 1024
 
 _ROK_MIN = 2000

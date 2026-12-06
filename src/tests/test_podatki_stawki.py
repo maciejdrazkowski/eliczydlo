@@ -102,12 +102,19 @@ def test_gotowosc_roku_2027_kompletna():
     assert gotowosc.opis_brakow() == ""
 
 
-def test_gotowosc_roku_2028_bez_modulu_i_z_czterema_brakami():
+def test_gotowosc_roku_2028_bez_modulu_i_z_piecioma_brakami():
+    """Nowe braki rokolarne to limit zwolnienia z VAT i minimalne
+    wynagrodzenie: obie reguły mają okna z końcem 31.12, więc grudzień
+    2027 pyta o 2028."""
     gotowosc = stawki.gotowosc_roku(2028)
 
     assert gotowosc.modul_dostepny is False
     assert gotowosc.kompletna is False
     assert [(b.klucz, b.miesiace) for b in gotowosc.braki] == [
+        (
+            rejestr_regul.LIMIT_ZWOLNIENIA_VAT_ART113,
+            tuple(range(1, 13)),
+        ),
         (
             rejestr_regul.MINIMALNE_WYNAGRODZENIE,
             tuple(range(1, 13)),
@@ -127,6 +134,7 @@ def test_gotowosc_roku_2028_bez_modulu_i_z_czterema_brakami():
     # Styczeń 2028 zna jeszcze minimum (koniec roku składkowego 2027/2028),
     # więc brak idzie od lutego; limit wygasł 31 grudnia, więc od stycznia.
     assert "minimalne_wynagrodzenie" in opis
+    assert "limit_zwolnienia_vat_art113" in opis
     assert "skladka_zdrowotna_minimum" in opis
     assert "2028-02 do 2028-12" in opis
     assert "2028-01 do 2028-12" in opis

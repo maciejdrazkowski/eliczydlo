@@ -92,7 +92,9 @@ _STAWKA_OGOLNA_UZYTA_DO_WYLICZENIA_MINIMUM: Decimal = rejestr_regul.wartosc(
 
 #: Roczny limit odliczenia zapłaconej składki zdrowotnej od podstawy
 #: zaliczki na PIT-36L (liniowy) w 2026 r.
-# Źródło:  
+#: Źródło: obwieszczenie Ministra Finansów o kwocie składki zdrowotnej
+#: odliczanej od dochodu na dany rok (Monitor Polski); w rejestrze reguł
+#: leży dokładny akt z pozycją (sprawdzone u źródła).
 SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY: Decimal = rejestr_regul.wartosc(
     rejestr_regul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY, _DZIEN_ODCZYTU
 )
@@ -104,3 +106,18 @@ SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY: Decimal = rejestr_regul.wartosc(
 #: Zaliczka i DRA sprawdzają ten kod w okresie ubezpieczenia właściciela
 #: (`podatki.ubezpieczenie.wymagaj_zbiegu_tytulow`) i przy innym odmawiają.
 SKLADKI_SPOLECZNE_Z_DZIALALNOSCI: Decimal = Decimal("0.00")
+
+#: Roczny limit zwolnienia podmiotowego z VAT (art. 113 ust. 1 ustawy o VAT)
+#: — sprzedaż bez podatku w poprzednim ani bieżącym roku podatkowym nie
+#: wyższa niż ta kwota. W roku rozpoczęcia działalności limit przyjmuje się
+#: w proporcji do okresu prowadzenia działalności (art. 113 ust. 9).
+#: ŹRÓDŁO: art. 113 ust. 1 ustawy o VAT w brzmieniu nadanym ustawą z
+#: 24.06.2025 r. (Dz.U. 2025 poz. 896, w życie od 1.01.2026), tekst
+#: jednolity Dz.U. 2026 poz. 1263 — 240 000 zł (do 31.12.2025 było to
+#: 200 000 zł); dokładny akt i okna obowiązywania leżą w rejestrze reguł.
+#: Reguła ma zakres INFORMACYJNY, więc nie zmienia stempla miesięcznego
+#: zamknięcia, a grudniowa karta gotowości roku pyta o brak na rok
+#: następny (`stawki.braki_roku`).
+LIMIT_ZWOLNIENIA_VAT_ART113: Decimal = rejestr_regul.wartosc(
+    rejestr_regul.LIMIT_ZWOLNIENIA_VAT_ART113, _DZIEN_ODCZYTU
+)

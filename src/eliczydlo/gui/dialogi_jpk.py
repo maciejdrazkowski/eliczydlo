@@ -21,7 +21,17 @@ musi znać wewnętrzną kolejność widżetów `OknoPotwierdzenia`."""
 
 from __future__ import annotations
 
-from PySide6.QtWidgets import QComboBox, QFormLayout, QLabel
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QFontDatabase
+from PySide6.QtWidgets import (
+    QComboBox,
+    QDialog,
+    QFormLayout,
+    QLabel,
+    QPlainTextEdit,
+    QPushButton,
+    QVBoxLayout,
+)
 
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui.dialogi import OknoPotwierdzenia
@@ -119,3 +129,31 @@ class PotwierdzenieWysylkiJPKDialog(OknoPotwierdzenia):
 
     def tryb_autoryzacji(self) -> str:
         return self._combo_tryb.currentData()
+
+
+class PodgladJPKDialog(QDialog):
+    """Czytelny podgląd z `jpk.podglad` (JPK_V7M albo UPO) w oknie z
+    czcionką o stałej szerokości: kolumny P_ i K_ są tylko czytelne, gdy
+    kwoty się wyrównują. Treść pochodzi gotowa z wątku roboczego
+    (`PodgladJPK.tekst()`/`PodgladUPO.tekst()`) — dialog niczego nie
+    czyta z XML i niczego nie liczy."""
+
+    def __init__(self, tytul: str, tekst: str, *, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(tytul)
+        self.setModal(True)
+        self.resize(780, 560)
+        uklad = QVBoxLayout(self)
+        pole = QPlainTextEdit()
+        # Atrybut pod testy (offscreen czyta `toPlainText()` zamiast
+        # pokazywać modalne okno) i pod ewentualne zaznaczanie treści.
+        self._pole = pole
+        pole.setPlainText(tekst)
+        pole.setReadOnly(True)
+        czcionka = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
+        pole.setFont(czcionka)
+        uklad.addWidget(pole)
+        przycisk = QPushButton("Zamknij")
+        przycisk.setDefault(True)
+        przycisk.clicked.connect(self.accept)
+        uklad.addWidget(przycisk, 0, Qt.AlignmentFlag.AlignRight)

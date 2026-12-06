@@ -147,6 +147,17 @@ _TYLKO_OKNO: dict[Klucz, str] = {
     ("eliczydlo.uslugi.historia", "dostepne_zrodla"): _HISTORIA,
     ("eliczydlo.uslugi.historia", "strona"): _HISTORIA,
     ("eliczydlo.uslugi.historia", "wpis"): _HISTORIA,
+    ("eliczydlo.uslugi.jpk", "podglad_upo_z_bajtow"): (
+        "podgląd UPO z pliku wskazanego w oknie — okno czyta plik po swojej "
+        "stronie i przesyła bajty (w trybie zdalnym serwer nie widzi dysku "
+        "okna); CLI czyta z dysku przez `jpk podglad-upo --plik` "
+        "(`podglad_upo_z_pliku`)"
+    ),
+    ("eliczydlo.uslugi.jpk", "podglad_v7m_z_bajtow"): (
+        "podgląd JPK_V7M z pliku wskazanego w oknie — okno czyta plik po "
+        "swej stronie i przesyła bajty; CLI czyta z dysku przez "
+        "`jpk podglad --plik` (`podglad_v7m_z_pliku`)"
+    ),
     ("eliczydlo.uslugi.kontrahenci", "historia_weryfikacji_rachunku"): _WIDOK,
     ("eliczydlo.uslugi.kontrahenci", "liczniki_bialej_listy"): _WIDOK,
     ("eliczydlo.uslugi.kontrahenci", "wiersze_kontrahentow"): _WIDOK,

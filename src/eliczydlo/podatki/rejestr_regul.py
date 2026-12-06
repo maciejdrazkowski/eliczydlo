@@ -76,11 +76,14 @@ class BrakRegulyError(RuntimeError):
 #: Własny stempel toru CIT liczy `wersja_regul_cit` niżej — z tych i
 #: tylko tych reguł.
 #:
-#: `INFORMACYJNY` — reguła, z której NIC nie jest liczone. Podaje liczbę
-#: na wydruk (próg odsetek za zwłokę w ZUS na wydruku zaliczki), więc nie
-#: należy do stempla żadnego toru. W `MIESIECZNY` zmieniłaby stempel
-#: każdego zamkniętego miesiąca bez jednej zmienionej kwoty; nie jest
-#: też rozliczeniem rocznym ani torem CIT.
+#: `INFORMACYJNY` — reguła, z której NIC nie jest liczone i żaden
+#: stempel nie zależy. Podaje liczbę do pozycji skrzynki albo na wydruk
+#: (np. próg odsetek za zwłokę w ZUS na wydruku zaliczki), więc
+#: wpuszczenie jej do `MIESIECZNY` zmieniałoby stempel każdego
+#: zamkniętego miesiąca bez jednej zmienionej kwoty; nie jest też
+#: rozliczeniem rocznym ani torem CIT. Okna ROKU KALENDARZOWEGO (od
+#: 1 stycznia do 31 grudnia), bo o tym, czy kwota „obowiązuje" w danym
+#: roku, rozstrzyga rok podatkowy, nie rok składkowy.
 ZAKRES_INFORMACYJNY = "informacyjny"
 ZAKRES_MIESIECZNY = "miesieczny"
 ZAKRES_ROCZNY = "roczny"
@@ -165,6 +168,15 @@ PIT_DANINA_SOLIDARNOSCIOWA_STAWKA = "pit_danina_solidarnosciowa_stawka"
 #: zlecona właścicielowi dla reguły, której nikt nie czyta.
 CIT_STAWKA_PODSTAWOWA = "cit_stawka_podstawowa"
 CIT_STAWKA_OBNIZONA = "cit_stawka_obnizona"
+#: Limit zwolnienia podmiotowego z VAT — art. 113 ust. 1 ustawy o VAT.
+#: Kwota z USTAWY (zmieniana nowelizacjami, nie ogłaszana co roku
+#: rozporządzeniem), więc okna mają końce rokolarne tylko po to, żeby
+#: grudniowa karta gotowości roku pytała o R+1 i nikt nie wciągnął
+#: starej kwoty w nowy rok bez sprawdzenia Dziennika Ustaw. Liczbę tę
+#: czyta wyłącznie licznik pozycji skrzynki (`uslugi.zwolnienie_vat`)
+#: i pozycja skrzynki (`uslugi.skrzynka`), więc zakres INFORMACYJNY:
+#: żadna kwota podatkowa i żaden stempel nie zależą od tej reguły.
+LIMIT_ZWOLNIENIA_VAT_ART113 = "limit_zwolnienia_vat_art113"
 
 REGULY: tuple[Regula, ...] = (
     Regula(
@@ -511,6 +523,41 @@ REGULY: tuple[Regula, ...] = (
         ),
         zakres=ZAKRES_CIT,
     ),
+    Regula(
+        klucz=LIMIT_ZWOLNIENIA_VAT_ART113,
+        wartosc=Decimal("240000.00"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=date(2026, 12, 31),
+        zrodlo=(
+            "art. 113 ust. 1 ustawy o VAT w brzmieniu nadanym ustawą z "
+            "24.06.2025 r. o zmianie ustawy o podatku od towarów i usług "
+            "(Dz.U. 2025 poz. 896), która weszła w życie z dniem "
+            "1 stycznia 2026 r.; tekst jednolity Dz.U. 2026 poz. 1263: "
+            "zwolnienie przysługuje, gdy wartość sprzedaży z wyłączeniem "
+            "podatku nie przekroczyła w poprzednim ani bieżącym roku "
+            "podatkowym kwoty 240 000 zł (do 31.12.2025 było to 200 000 zł). "
+            "Sprawdzone 06.12.2026"
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+    ),
+    Regula(
+        klucz=LIMIT_ZWOLNIENIA_VAT_ART113,
+        wartosc=Decimal("240000.00"),
+        obowiazuje_od=date(2027, 1, 1),
+        obowiazuje_do=date(2027, 12, 31),
+        zrodlo=(
+            "art. 113 ust. 1 ustawy o VAT (tekst jednolity Dz.U. 2026 "
+            "poz. 1263): kwota 240 000 zł na rok 2027 bez zmiany, ale "
+            "nowelizacja z Dz.U. 2026 poz. 1270 (art. 1 pkt 29, w życie "
+            "z 1.01.2027) dodała art. 113 ust. 1a: od 2027 r. do wartości "
+            "sprzedaży z ust. 1 wlicza się też czynności z art. 13 ust. 3 "
+            "(przemieszczenie własnych towarów do innego państwa UE); "
+            "za rok 2026 obowiązuje stara treść (art. 5 poz. 1270) — okno "
+            "ma koniec 31.12.2027, żeby grudzień 2027 zapytał o rok 2028. "
+            "Sprawdzone 06.12.2026"
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+    ),
 )
 
 #: Gdzie wziąć wartość klucza, gdy na pytany dzień jej brakuje. Jedno
@@ -568,6 +615,10 @@ GDZIE_SZUKAC: dict[str, str] = {
     PIT_DANINA_SOLIDARNOSCIOWA_STAWKA: "art. 30h ust. 1 ustawy o PIT",
     CIT_STAWKA_PODSTAWOWA: "art. 19 ust. 1 ustawy o CIT",
     CIT_STAWKA_OBNIZONA: "art. 19 ust. 1 ustawy o CIT",
+    LIMIT_ZWOLNIENIA_VAT_ART113: (
+        "art. 113 ust. 1 ustawy o VAT (limit zwolnienia podmiotowego; "
+        "tekst jednolity Dz.U. 2026 poz. 1263)"
+    ),
 }
 
 

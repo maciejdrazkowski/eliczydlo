@@ -26,6 +26,8 @@ Co jest ogłoszone na 2027 r.:
 * limit odliczenia składki zdrowotnej 15 100 zł — obwieszczenie Ministra
   Finansów i Gospodarki (M.P. 2026 poz. 1163), na podstawie
   art. 30c ust. 2c ustawy o PIT;
+* limit zwolnienia podmiotowego z VAT 240 000 zł — art. 113 ust. 1 ustawy
+  o VAT (t.j. Dz.U. 2026 poz. 1263), kwota niezmieniona wobec 2026 r.;
 * stawki ustawowe bezterminowe (19%, 4,9%, 9%) — t.j. Dz.U. 2026 poz. 592
   (ustawa o PIT) i Dz.U. 2025 poz. 1461 (ustawa o świadczeniach opieki
   zdrowotnej), bez zmian na 2027 r.
@@ -126,3 +128,15 @@ SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY: Decimal = rejestr_regul.wartosc(
 #: (`podatki.ubezpieczenie.wymagaj_zbiegu_tytulow`) i przy innym odmawiają.
 #: To decyzja programu, nie kwota z przepisu — bez zmian na 2027 r.
 SKLADKI_SPOLECZNE_Z_DZIALALNOSCI: Decimal = Decimal("0.00")
+#: Roczny limit zwolnienia podmiotowego z VAT (art. 113 ust. 1 ustawy o VAT)
+#: — sprzedaż bez podatku w poprzednim ani bieżącym roku podatkowym nie
+#: wyższa niż ta kwota. W roku rozpoczęcia działalności limit przyjmuje się
+#: w proporcji do okresu prowadzenia działalności (art. 113 ust. 9).
+#: ŹRÓDŁO: art. 113 ust. 1 ustawy o VAT (tekst jednolity Dz.U. 2026
+#: poz. 1263) — 240 000 zł, ta sama kwota co w 2026 r.; zmiany na 2027 r.
+#: nie ogłoszono, a reguła rejestru domyka rok datą 31.12.2027, żeby
+#: grudniowa karta gotowości roku zapytała o 2028. Czyta ją licznik
+#: pozycji skrzynki (`uslugi.zwolnienie_vat`), nic poza tym.
+LIMIT_ZWOLNIENIA_VAT_ART113: Decimal = rejestr_regul.wartosc(
+    rejestr_regul.LIMIT_ZWOLNIENIA_VAT_ART113, _DZIEN_ODCZYTU
+)

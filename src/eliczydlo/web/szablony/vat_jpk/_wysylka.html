@@ -1,3 +1,4 @@
+{% from "wspolne/makra.html" import formularz_wgrywania with context %}
 {#- Wysyłka JPK_V7M: tylko dla czynnego podatnika VAT. Zlecenie trafia do kolejki, sieć ma worker. -#}
 <p>Środowisko KSeF tej sesji: <strong>{{ srodowisko }}</strong>. Wysyłka jest NIEODWRACALNA i idzie przez kolejkę workera.</p>
 <form method="post" action="/vat-jpk/wyslij" hx-post="/vat-jpk/wyslij" hx-target="#zadanie-wysylki" class="nieodwracalne">
@@ -16,3 +17,5 @@
   <button type="submit" class="nieodwracalny">Zleć wysyłkę JPK_V7M</button>
 </form>
 <div id="zadanie-wysylki" aria-live="polite"></div>
+<p><a class="przycisk" href="/vat-jpk/podglad?okres={{ okres }}&amp;typ=upo">Podgląd UPO z wysyłki</a></p>
+{{ formularz_wgrywania("/vat-jpk/podglad-plik", token_podgladu, "plik-podglad-upo", ".xml", "8 MiB", "Podgląd UPO z pliku", [("typ", "upo")]) }}

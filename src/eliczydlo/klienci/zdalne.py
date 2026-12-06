@@ -128,6 +128,8 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pobierz_wysylki_miesiaca",
         "pobierz_zlozenia_miesiaca",
         "policz_zaliczke_cit",
+        "podglad_jpk_z_bajtow",
+        "podglad_upo_z_bajtow",
         "porownaj_duplikat_dokumentow",
         "rok_kwoty_autoryzujacej_edeklaracji",
         "uzgodnij_kpir_jpk",
@@ -143,6 +145,8 @@ ODCZYTY_SERWERA: frozenset[str] = frozenset(
         "pobierz_opis_srodowiska",
         "pobierz_podmioty_rejestru",
         "pobierz_stan_kopii",
+        "podglad_jpk_wygenerowanego",
+        "podglad_upo_wysylki",
     }
 )
 

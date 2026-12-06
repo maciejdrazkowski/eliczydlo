@@ -1,5 +1,5 @@
 {% extends "baza.html" %}
-{% from "wspolne/makra.html" import tabela, komunikat, przycisk_pobrania with context %}
+{% from "wspolne/makra.html" import tabela, komunikat, przycisk_pobrania, formularz_wgrywania with context %}
 {% from "rozliczenie/_wspolne.html" import wybor_okresu %}
 {% block tytul %}VAT i JPK{% endblock %}
 {% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/rozliczenie.css') }}"><link rel="stylesheet" href="{{ statyka('ekrany/vat_jpk.css') }}">{% endblock %}
@@ -36,7 +36,9 @@
     <div class="wiersz-przyciskow">
       {{ przycisk_pobrania("/vat-jpk/generuj-v7m", token_v7m, "Wygeneruj JPK_V7M i pobierz", [("okres", okres)]) }}
       <a class="przycisk" href="/vat-jpk?okres={{ okres }}&amp;uzgodnij=1">Uzgodnij KPiR z JPK</a>
+      <a class="przycisk" href="/vat-jpk/podglad?okres={{ okres }}&amp;typ=jpk">Podgląd JPK_V7M z pliku programu</a>
     </div>
+    {{ formularz_wgrywania("/vat-jpk/podglad-plik", token_podgladu, "plik-podglad-jpk", ".xml", "8 MiB", "Podgląd JPK_V7M z pliku", [("typ", "jpk")]) }}
     {% if raport %}
     {{ komunikat("ok" if raport_zgodne else "uwaga", "Uzgodnienie KPIR ↔ JPK") }}
     <pre class="raport">{{ raport }}</pre>
