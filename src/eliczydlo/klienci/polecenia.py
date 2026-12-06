@@ -117,6 +117,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.kpir.widok import WierszKpir, wiersze_roku
 from eliczydlo.ksiegi import model as ksiegi_model
+from eliczydlo.ksef import certyfikaty as ksef_certyfikaty
 from eliczydlo.ksef.pull import WynikPull
 from eliczydlo.ksef.widok import WierszFakturyZakupu, faktury_zakupu_roku
 from eliczydlo.kursy.nbp import WynikKursu
@@ -707,6 +708,38 @@ def rozstrzygnij_probe_ksef_recznie(
         uzasadnienie=uzasadnienie,
         nr_ksef=nr_ksef,
         potwierdzono=True,
+    )
+
+
+# --- KSeF: wniosek o certyfikat (wejście bez pliku .p12 z aplikacji web) ---
+
+
+def wniosek_certyfikat_ksef(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection | None,
+    *,
+    kontekst: Kontekst | None,
+    srodowisko: str,
+    typ: str,
+    nazwa: str = "",
+    referencja: str | None = None,
+    client: httpx.Client | None = None,
+) -> ksef_certyfikaty.WynikWniosku:
+    """Wniosek o certyfikat KSeF przez API (`ksef.certyfikaty.zloz_i_zapisz`):
+    uwierzytelnienie XAdES, CSR z danych DN podmiotu, zapis pary
+    certyfikat+klucz do katalogu sekretów. Okno woła go w wątku bazy,
+    strona przez kolejkę (rodzaj `ksef_wniosek_certyfikat`), CLI wprost.
+    `kontekst` wstrzykuje worker albo powłoka okna, ale wniosek sam nie
+    pisze dziennika zdarzeń: dowodem złożenia jest plik w sekretach i
+    stan zadania kolejki, nie wpis."""
+    return ksef_certyfikaty.zloz_i_zapisz(
+        cfg,
+        srodowisko,
+        typ,
+        nazwa,
+        numer_referencyjny=referencja,
+        conn=conn,
+        client=client,
     )
 
 
