@@ -684,3 +684,146 @@ def test_skrzynka_przemieszczenie_przy_utracie_wg_roku_utraty(
         "towarów do innego państwa UE (art. 113 ust. 1a ustawy o VAT)"
         in utrata_2027.zdanie
     )
+# --- granice progów licznika grosz po groszu ----------------------------------
+
+
+@pytest.mark.parametrize(
+    ("netto", "poziom", "procent"),
+    (
+        ("191999.99", "cisza", Decimal("79")),
+        ("192000.00", "ostrzezenie", Decimal("80")),
+        ("192000.01", "ostrzezenie", Decimal("80")),
+        ("227999.99", "ostrzezenie", Decimal("94")),
+        ("228000.00", "alarm", Decimal("95")),
+        ("228000.01", "alarm", Decimal("95")),
+        ("239999.99", "alarm", Decimal("99")),
+        ("240000.00", "przekroczony", Decimal("100")),
+        ("240000.01", "przekroczony", Decimal("100")),
+    ),
+)
+def test_granice_poziomow_przy_pelnym_limicie(
+    conn, tmp_path: Path, netto: str, poziom: str, procent: Decimal
+):
+    """Progi licznika przy pełnym limicie 240 000,00 zł, grosz po groszu:
+    192 000,00 zł (80% limitu) to pierwsza kwota „ostrzeżenia", 228 000,00
+    zł (95%) pierwsza „alarmu", 240 000,00 zł (limit) pierwsza
+    „przekroczonego". Równość z progiem wchodzi na poziom (porównanie
+    `>=`), grosz mniej zostaje pod poziomem, a grosz więcej nie podnosi
+    poziomu dalej; przy samym limicie równość to tylko klasyfikacja
+    poziomu, bo utrata prawa (art. 113 ust. 5) zaczyna się od KOLEJNEJ
+    sprzedaży."""
+    _profil_zwolniony(conn)
+    _sprzedaz(conn, "23", netto)
+    licznik = zwolnienie_vat.licznik(_cfg(tmp_path), conn, rok=ROK, dzisiaj=DZISIAJ)
+    assert licznik is not None
+    assert licznik.limit == LIMIT_2026
+    assert licznik.uzycie == Decimal(netto)
+    assert licznik.poziom == poziom
+    assert licznik.procent == procent
+
+
+@pytest.mark.parametrize(
+    ("netto", "poziom", "procent"),
+    (
+        ("96789.03", "cisza", Decimal("79")),
+        ("96789.04", "ostrzezenie", Decimal("80")),
+        ("96789.05", "ostrzezenie", Decimal("80")),
+        ("114936.98", "ostrzezenie", Decimal("94")),
+        ("114936.99", "alarm", Decimal("95")),
+        ("120986.30", "przekroczony", Decimal("100")),
+        ("120986.31", "przekroczony", Decimal("100")),
+    ),
+)
+def test_granice_poziomow_przy_limicie_z_proporcji(
+    conn, tmp_path: Path, netto: str, poziom: str, procent: Decimal
+):
+    """Te same granice przy limicie PO proporcji z art. 113 ust. 9:
+    start w połowie roku (ta sama data co w testach proporcji wyżej)
+    daje 184/365 × 240 000 = 120 986,30 zł, więc próg
+    ostrzeżenia to 96 789,04 zł (80%), a próg alarmu 120 986,30 × 95%
+    = 114 936,985 zł — kwota MIĘDZY groszami, więc granica w siatce
+    groszy jest ustalona: 114 936,98 zł zostaje „ostrzeżeniem" (94%),
+    a pierwszą kwotą alarmu jest 114 936,99 zł (95%). Równość
+    z zredukowanym limitem to poziom „przekroczony", grosz nad nim
+    — to samo."""
+    _profil_zwolniony(conn)
+    _sprzedaz(conn, "23", netto)
+    licznik = zwolnienie_vat.licznik(
+        _cfg(tmp_path, data_rozpoczecia=date(2026, 7, 1)),
+        conn,
+        rok=ROK,
+        dzisiaj=DZISIAJ,
+    )
+    assert licznik is not None
+    assert licznik.limit == Decimal("120986.30")
+    assert licznik.uzycie == Decimal(netto)
+    assert licznik.poziom == poziom
+    assert licznik.procent == procent
+
+
+def test_skrzynka_ostrzezenie_dokladnie_na_progu_80(conn, tmp_path: Path):
+    # Sprzedaż 192 000,00 zł = dokładnie 80% limitu: pierwsza kwota z
+    # pozycją „ostrzeżenie" (waga Średnia, próg w zdaniu); grosz mniej
+    # pozycji nie daje (cisza w testach granic powyżej).
+    _profil_zwolniony(conn)
+    _sprzedaz(conn, "23", "192000.00")
+    wynik = uslugi_skrzynka.skrzynka_pracy(_cfg(tmp_path), conn, dzisiaj=DZISIAJ)
+    pozycja = next(p for p in wynik.pozycje if p.identyfikator == "vat-limit:2026")
+    assert pozycja.waga == "Średni"
+    assert "próg ostrzeżenia 80%" in pozycja.zdanie
+    assert "(192000,00 z 240000,00 zł)" in pozycja.zdanie
+
+
+def test_skrzynka_alarm_dokladnie_na_progu_95(conn, tmp_path: Path):
+    # Sprzedaż 228 000,00 zł = dokładnie 95% limitu: pozycja „alarm" z
+    # progiem w zdaniu, jeszcze BEZ orzekania o roku następnym — to ma
+    # tylko poziom „przekroczony".
+    _profil_zwolniony(conn)
+    _sprzedaz(conn, "23", "228000.00")
+    wynik = uslugi_skrzynka.skrzynka_pracy(_cfg(tmp_path), conn, dzisiaj=DZISIAJ)
+    pozycja = next(p for p in wynik.pozycje if p.identyfikator == "vat-limit:2026")
+    assert pozycja.waga == "Wysoki"
+    assert "próg alarmu 95%" in pozycja.zdanie
+    assert "Skutek sięga roku następnego" not in pozycja.zdanie
+
+
+def test_skrzynka_grosz_nad_limitem_przekroczony(conn, tmp_path: Path):
+    # Sprzedaż 240 000,01 zł — grosz nad limitem: poziom „przekroczony"
+    # z pełnymi skutkami (skutek na rok następny, warunkowa aktualizacja
+    # VAT-R); sama równość 240 000,00 zł tych skutków nie ma.
+    _profil_zwolniony(conn)
+    _sprzedaz(conn, "23", "240000.01")
+    wynik = uslugi_skrzynka.skrzynka_pracy(_cfg(tmp_path), conn, dzisiaj=DZISIAJ)
+    pozycja = next(p for p in wynik.pozycje if p.identyfikator == "vat-limit:2026")
+    assert pozycja.tytul == (
+        "Sprzedaż roku 2026 przekroczył limit zwolnienia z VAT"
+    )
+    assert pozycja.zdanie.startswith(
+        "Według rejestru, bez wyłączeń z art. 113 ust. 2 ustawy o VAT"
+    )
+    assert "Skutek sięga roku następnego" in pozycja.zdanie
+    assert pozycja.naprawa.startswith("Jeżeli po wyłączeniach z art. 113 ust. 2")
+    assert pozycja.waga == "Wysoki"
+
+
+def test_skrzynka_rowne_limitowi_proporcji_doszlo_do_limitu(
+    conn, tmp_path: Path
+):
+    # Równość „doszła do limitu" przy limicie PO proporcji: start
+    # w połowie roku daje limit 120 986,30 zł i sprzedaż dokładnie tyle.
+    # Zaokrąglenie zredukowanego limitu (184/365, grosze HALF_UP) nie
+    # wyprowadza z gałęzi równości: bez orzekania o utracie prawa,
+    # o roku następnym i bez polecenia VAT-R, jak przy pełnym limicie.
+    _profil_zwolniony(conn)
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2026, 7, 1))
+    _sprzedaz(conn, "23", "120986.30")
+    wynik = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=DZISIAJ)
+    pozycja = next(p for p in wynik.pozycje if p.identyfikator == "vat-limit:2026")
+    assert pozycja.tytul == (
+        "Sprzedaż roku 2026 doszła do limitu zwolnienia z VAT"
+    )
+    assert "(120986,30 z 120986,30 zł)" in pozycja.zdanie
+    assert "Równość z limitem prawa jeszcze nie odbiera" in pozycja.zdanie
+    assert "Skutek sięga roku następnego" not in pozycja.zdanie
+    assert "VAT-R" not in pozycja.naprawa
+    assert pozycja.waga == "Wysoki"
