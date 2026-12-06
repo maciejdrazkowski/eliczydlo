@@ -211,6 +211,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zarejestruj_zalacznik_roczny_z_bajtow",
     "zatwierdz_dopasowanie",
     "zbadz_skladnik",
+    "zbuduj_teke_ksiegowa",
     "zmien_srodowisko_ksef",
     "zrob_kopie_zapasowa",
 )
@@ -226,6 +227,10 @@ _ZAPISY_Z_OPISEM: dict[str, OpisZapisu] = {
     # Odpowiednik `wystaw_fakture` z napisami formularza (ta sama droga co
     # rodzaj kolejki `faktura_wystaw`); klienta KSeF dokłada serwer.
     "wystaw_fakture_z_formularza": OpisZapisu(dokladane_na_serwerze=("http",)),
+    # SMTP: transportu okno nie przesyła (`klient` jest wstrzykiwany w
+    # testach, na serwerze połączenie buduje sama usługa), a list wychodzi
+    # poza księgę — potwierdzenie na liście niżej.
+    "wyslij_fakture_email": OpisZapisu(dokladane_na_serwerze=("klient",)),
     # E-Deklaracje: plik XML leży na laptopie, na serwer idą jego bajty.
     # `kwota_przychodu` to dane autoryzujące.
     "wyslij_zeznanie_testowo_edeklaracje": OpisZapisu(
@@ -259,7 +264,8 @@ ZAPISY: Mapping[str, OpisZapisu] = MappingProxyType(
 
 #: Zapisy o skutku nieodwracalnym albo wychodzącym poza księgę: wysyłka
 #: dokumentu do KSeF (wystawienie z wysyłką, dosyłka, korekta), wysyłka JPK do
-#: bramki, zamknięcie miesiąca i roku, ręczne rozstrzygnięcie próby KSeF.
+#: bramki, zamknięcie miesiąca i roku, ręczne rozstrzygnięcie próby KSeF,
+#: wysyłka faktury e-mailem do kontrahenta.
 #: Potwierdzenia tych kroków żyją w dialogach okna, więc wykonawca przyjmie je
 #: tylko z jawnym potwierdzeniem w żądaniu.
 WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
@@ -269,6 +275,7 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "zamknij_miesiac",
         "zamknij_rok",
         "rozstrzygnij_probe_ksef_recznie",
+        "wyslij_fakture_email",
     }
 )
 

@@ -268,11 +268,18 @@ def test_adapter_z_callable_nie_jest_na_zadnej_liscie_a_ma_zdalny_odpowiednik():
     assert "zbuduj_dane" not in _parametry(_funkcje_adaptera()["wystaw_fakture_z_formularza"])
 
 
-def test_dokladane_na_serwerze_to_dokladnie_klienci_http_z_sygnatur():
+def test_dokladane_na_serwerze_to_dokladnie_klienci_sieciowi_z_sygnatur():
+    """Transport (`httpx.Client` albo `KlientSMTP`) zawsze dokłada serwer:
+    okno przesyła napisy, liczby i daty, nigdy żywe połączenie."""
     funkcje = _funkcje_adaptera()
     for nazwa, opis in ZAPISY.items():
-        klienci = {p for p, adnotacja in _parametry(funkcje[nazwa]).items() if "httpx.Client" in adnotacja}
+        klienci = {
+            p
+            for p, adnotacja in _parametry(funkcje[nazwa]).items()
+            if "httpx.Client" in adnotacja or "KlientSMTP" in adnotacja
+        }
         assert set(opis.dokladane_na_serwerze) == klienci, f"{nazwa}: {opis.dokladane_na_serwerze} != {klienci}"
+    assert ZAPISY["wyslij_fakture_email"].dokladane_na_serwerze == ("klient",)
     assert ZAPISY["wystaw_fakture_z_formularza"].dokladane_na_serwerze == ("http",)
     assert ZAPISY["wykonaj_ksef_pull"].dokladane_na_serwerze == ("client",)
     assert ZAPISY["zrob_kopie_zapasowa"].dokladane_na_serwerze == ()
