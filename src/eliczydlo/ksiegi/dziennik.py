@@ -36,38 +36,11 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
+from eliczydlo.bledy import KsiegiError
 from eliczydlo.core import db, dziennik as core_dziennik
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksiegi import model, plan_kont
 from eliczydlo.ksiegi.model import RodzajDekretu, Strona, na_grosze, z_groszy
-
-
-class DekretNiezbilansowanyError(RuntimeError):
-    """Suma Wn nie równa się sumie Ma. Odmowa PRZED zapisem."""
-
-
-class DekretPustyError(RuntimeError):
-    """Dekret bez ani jednego zapisu — nie ma czego zatwierdzać."""
-
-
-class DekretNieznanyError(RuntimeError):
-    """Nie ma dekretu o tym identyfikatorze."""
-
-
-class DekretJuzZatwierdzonyError(RuntimeError):
-    """Dekret jest już zatwierdzony — poprawkę wprowadza się stornem."""
-
-
-class DekretNieZatwierdzonyError(RuntimeError):
-    """Stornować można wyłącznie dekret zatwierdzony.
-
-    Dekret roboczy poprawia się wprost: jeszcze nie jest zapisem w
-    księgach, więc storno byłoby śladem po błędzie, którego księgi nigdy
-    nie widziały."""
-
-
-class DekretJuzStornowanyError(RuntimeError):
-    """Do tego dekretu istnieje już storno."""
 
 
 @dataclass(frozen=True)
@@ -100,21 +73,21 @@ def _saldo_groszy(pozycje: list[PozycjaDekretu]) -> int:
 
 def _wymagaj_zbilansowany(pozycje: list[PozycjaDekretu]) -> None:
     if not pozycje:
-        raise DekretPustyError(
+        raise KsiegiError(
             "Dekret nie ma ani jednego zapisu. Zatwierdzony pusty dekret "
             "zająłby numer w dzienniku bez treści i nie dałoby się go już ani "
-            "wypełnić, ani usunąć."
+            "wypełnić, ani usunąć.", kod="ksiegi.dekret_pusty"
         )
     saldo = _saldo_groszy(pozycje)
     if saldo != 0:
         wn = sum(na_grosze(p.kwota) for p in pozycje if p.strona == "Wn")
         ma = sum(na_grosze(p.kwota) for p in pozycje if p.strona == "Ma")
-        raise DekretNiezbilansowanyError(
+        raise KsiegiError(
             f"Dekret jest niezbilansowany: Wn {z_groszy(wn)}, Ma {z_groszy(ma)}, "
             f"różnica {z_groszy(saldo)}. Zapis dwustronny bez równości "
             "Wn = Ma nie jest księgowaniem, tylko notatką — nie da się z niego "
             "zbudować ani bilansu, ani zestawienia obrotów i sald. Żaden "
-            "wiersz nie powstał."
+            "wiersz nie powstał.", kod="ksiegi.dekret_niezbilansowany"
         )
 
 
@@ -155,7 +128,7 @@ def pozycje_dekretu(conn: sqlite3.Connection, dekret_id: int) -> list[PozycjaDek
 def _wymagaj_dekret(conn: sqlite3.Connection, dekret_id: int) -> sqlite3.Row:
     wiersz = dekret(conn, dekret_id)
     if wiersz is None:
-        raise DekretNieznanyError(f"Nie ma dekretu o identyfikatorze {dekret_id}.")
+        raise KsiegiError(f"Nie ma dekretu o identyfikatorze {dekret_id}.", kod="ksiegi.dekret_nieznany")
     return wiersz
 
 
@@ -269,10 +242,10 @@ def zatwierdz_dekret(conn: sqlite3.Connection, dekret_id: int) -> None:
     with transakcja(conn):
         wiersz = _wymagaj_dekret(conn, dekret_id)
         if wiersz["status"] != "roboczy":
-            raise DekretJuzZatwierdzonyError(
+            raise KsiegiError(
                 f"Dekret {dekret_id} ma status „{wiersz['status']}” — "
                 "zatwierdza się wyłącznie dekret roboczy. Poprawkę "
-                "zatwierdzonego dekretu wprowadza się stornem."
+                "zatwierdzonego dekretu wprowadza się stornem.", kod="ksiegi.dekret_juz_zatwierdzony"
             )
         _wymagaj_zbilansowany(pozycje_dekretu(conn, dekret_id))
         conn.execute(
@@ -356,15 +329,15 @@ def stornuj_czerwonym(
     with transakcja(conn):
         wiersz = _wymagaj_dekret(conn, dekret_id)
         if wiersz["status"] == "roboczy":
-            raise DekretNieZatwierdzonyError(
+            raise KsiegiError(
                 f"Dekret {dekret_id} jest roboczy — popraw go wprost. Storno "
                 "dekretu, którego księgi nigdy nie widziały, byłoby śladem po "
-                "błędzie, którego nie było."
+                "błędzie, którego nie było.", kod="ksiegi.dekret_nie_zatwierdzony"
             )
         if wiersz["status"] == "stornowany":
-            raise DekretJuzStornowanyError(
+            raise KsiegiError(
                 f"Dekret {dekret_id} jest już stornowany. Drugie storno "
-                "zdjęłoby z kont kwoty, których tam nie ma."
+                "zdjęłoby z kont kwoty, których tam nie ma.", kod="ksiegi.dekret_juz_stornowany"
             )
 
         pierwotne = pozycje_dekretu(conn, dekret_id)

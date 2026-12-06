@@ -82,6 +82,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Literal
 
+from eliczydlo.bledy import KsiegiError
 from eliczydlo.ksiegi import polityka, zamkniecie
 from eliczydlo.ksiegi.model import (
     STATUSY_W_KSIEGACH,
@@ -107,37 +108,6 @@ TYTUL_WYNIK_NETTO = "Zysk (strata) netto"
 _ZERO = Decimal("0")
 _STATUSY_SQL = ", ".join("?" for _ in STATUSY_W_KSIEGACH)
 _POLA_MAPOWANIA = ("czesc", "pozycja", "tytul", "konta", "strona", "znak", "wplyw")
-
-
-class MapowanieNiepoprawneError(RuntimeError):
-    """Plik mapowania konto → pozycja jest niespójny.
-
-    To nie jest błąd użytkownika: plik mapowania jest dostarczany z
-    programem albo podstawiany świadomie. Odmowa pada przy WCZYTANIU, a
-    nie przy pierwszej rozbieżnej sumie — sprawozdanie policzone z
-    połowy mapowania byłoby dokumentem, który wygląda poprawnie."""
-
-
-class SprawozdanieNiepelneError(RuntimeError):
-    """Konto z niezerowym saldem nie trafiło do dokładnie jednej pozycji.
-
-    Odmowa, nie ostrzeżenie: pozycja, do której nikt nie doliczył
-    salda, jest liczbą mniejszą niż prawda, a sprawozdanie z taką
-    liczbą jest dokumentem składanym do rejestru."""
-
-
-class SprawozdanieNiezgodneError(RuntimeError):
-    """Aktywa nie równają się pasywom albo wynik z RZiS nie zgadza się z
-    saldami kont wynikowych.
-
-    Tak samo jak przy `obroty_salda.ZestawienieNiezgodneError`: to nie
-    jest stan do poprawienia wpisem, tylko dowód, że coś ominęło
-    zatwierdzenie dekretu albo że odczyt liczy źle."""
-
-
-class WariantBezMapowaniaError(RuntimeError):
-    """Polityka rachunkowości wskazuje wariant sprawozdania, dla którego
-    program nie ma pliku mapowania."""
 
 
 @dataclass(frozen=True)
@@ -232,11 +202,11 @@ class Sprawozdanie:
                 f"{self.wynik_netto - self.wynik_z_sald}) — to znaczy, że "
                 "któreś konto wynikowe ma w pliku mapowania odwrotny znak albo "
                 "odwrotny wpływ (konto POMINIĘTE w mapowaniu odbija się "
-                "wcześniej, o SprawozdanieNiepelneError)"
+                "wcześniej, o odmowę `ksiegi.sprawozdanie_niepelne`)"
             )
         if rozbiezne:
-            raise SprawozdanieNiezgodneError(
-                "Sprawozdanie się nie domyka — " + "; ".join(rozbiezne) + "."
+            raise KsiegiError(
+                "Sprawozdanie się nie domyka — " + "; ".join(rozbiezne) + ".", kod="ksiegi.sprawozdanie_niezgodne"
             )
 
 
@@ -253,9 +223,9 @@ def wczytaj_mapowanie(sciezka: Path = MAPOWANIE_ZAL5) -> tuple[ReguleMapowania, 
         czytnik = csv.DictReader(f)
         naglowki = tuple(czytnik.fieldnames or ())
         if naglowki != _POLA_MAPOWANIA:
-            raise MapowanieNiepoprawneError(
+            raise KsiegiError(
                 f"Plik mapowania {sciezka} ma nagłówek {naglowki}, oczekiwano "
-                f"{_POLA_MAPOWANIA}."
+                f"{_POLA_MAPOWANIA}.", kod="ksiegi.mapowanie_niepoprawne"
             )
         reguly: list[ReguleMapowania] = []
         tytuly: dict[tuple[str, str], str] = {}
@@ -270,47 +240,47 @@ def wczytaj_mapowanie(sciezka: Path = MAPOWANIE_ZAL5) -> tuple[ReguleMapowania, 
                 k.strip() for k in (wiersz["konta"] or "").split(";") if k.strip()
             )
             if czesc not in ("aktywa", "pasywa", "rzis"):
-                raise MapowanieNiepoprawneError(
+                raise KsiegiError(
                     f"{sciezka}, wiersz {nr}: „{czesc}” nie jest częścią "
-                    "sprawozdania (aktywa, pasywa, rzis)."
+                    "sprawozdania (aktywa, pasywa, rzis).", kod="ksiegi.mapowanie_niepoprawne"
                 )
             if strona not in ("Wn", "Ma", "obie"):
-                raise MapowanieNiepoprawneError(
+                raise KsiegiError(
                     f"{sciezka}, wiersz {nr}: „{strona}” nie jest stroną "
-                    "pozycji (Wn, Ma, obie)."
+                    "pozycji (Wn, Ma, obie).", kod="ksiegi.mapowanie_niepoprawne"
                 )
             if znak_txt not in ("1", "-1"):
-                raise MapowanieNiepoprawneError(
+                raise KsiegiError(
                     f"{sciezka}, wiersz {nr}: znak „{znak_txt}” — dozwolone są "
-                    "wyłącznie 1 i -1."
+                    "wyłącznie 1 i -1.", kod="ksiegi.mapowanie_niepoprawne"
                 )
             if not pozycja or not tytul or not konta:
-                raise MapowanieNiepoprawneError(
+                raise KsiegiError(
                     f"{sciezka}, wiersz {nr}: pozycja, tytuł i lista kont są "
                     "wymagane. Pozycja bez kont nie jest pozycją mapowania — "
-                    "jest pozycją wyliczaną, a takich w pliku nie ma."
+                    "jest pozycją wyliczaną, a takich w pliku nie ma.", kod="ksiegi.mapowanie_niepoprawne"
                 )
             wplyw: Wplyw | None
             if czesc == "rzis":
                 if wplyw_txt not in ("przychod", "koszt"):
-                    raise MapowanieNiepoprawneError(
+                    raise KsiegiError(
                         f"{sciezka}, wiersz {nr}: pozycja RZiS musi mieć wpływ "
                         "„przychod” albo „koszt” — bez tego nie da się z niej "
-                        "policzyć wyniku."
+                        "policzyć wyniku.", kod="ksiegi.mapowanie_niepoprawne"
                     )
                 wplyw = "przychod" if wplyw_txt == "przychod" else "koszt"
             else:
                 if wplyw_txt:
-                    raise MapowanieNiepoprawneError(
+                    raise KsiegiError(
                         f"{sciezka}, wiersz {nr}: pozycja bilansu nie ma wpływu "
-                        "na wynik — kolumna `wplyw` należy wyłącznie do RZiS."
+                        "na wynik — kolumna `wplyw` należy wyłącznie do RZiS.", kod="ksiegi.mapowanie_niepoprawne"
                     )
                 wplyw = None
             klucz = (czesc, pozycja)
             if tytuly.setdefault(klucz, tytul) != tytul:
-                raise MapowanieNiepoprawneError(
+                raise KsiegiError(
                     f"{sciezka}, wiersz {nr}: pozycja {pozycja} występuje pod "
-                    f"dwoma tytułami („{tytuly[klucz]}” i „{tytul}”)."
+                    f"dwoma tytułami („{tytuly[klucz]}” i „{tytul}”).", kod="ksiegi.mapowanie_niepoprawne"
                 )
             czesc_typ: CzescSprawozdania = (
                 "aktywa" if czesc == "aktywa" else "pasywa" if czesc == "pasywa" else "rzis"
@@ -330,7 +300,7 @@ def wczytaj_mapowanie(sciezka: Path = MAPOWANIE_ZAL5) -> tuple[ReguleMapowania, 
                 )
             )
     if not reguly:
-        raise MapowanieNiepoprawneError(f"Plik mapowania {sciezka} jest pusty.")
+        raise KsiegiError(f"Plik mapowania {sciezka} jest pusty.", kod="ksiegi.mapowanie_niepoprawne")
     return tuple(reguly)
 
 
@@ -414,19 +384,19 @@ def _dopasuj(
         return pasujace[0]
     strona = "Wn" if wartosc_groszy > 0 else "Ma"
     if not pasujace:
-        raise SprawozdanieNiepelneError(
+        raise KsiegiError(
             f"Konto {konto} ma saldo {z_groszy(wartosc_groszy)} po stronie "
             f"{strona}, a plik mapowania nie przypisuje go do żadnej pozycji "
             "sprawozdania. Sprawozdanie z pominiętym kontem domyka się albo "
             "nie domyka zależnie od tego, czy pominięte konto miało parę — "
             "więc pominięcia nie da się zobaczyć po samych sumach. Dopisz "
-            "konto do pliku mapowania."
+            "konto do pliku mapowania.", kod="ksiegi.sprawozdanie_niepelne"
         )
     pozycje = ", ".join(f"{r.czesc} {r.pozycja}" for r in pasujace)
-    raise SprawozdanieNiepelneError(
+    raise KsiegiError(
         f"Konto {konto} przy saldzie po stronie {strona} pasuje do kilku "
         f"pozycji sprawozdania ({pozycje}). Ta sama kwota weszłaby do "
-        "sprawozdania dwa razy."
+        "sprawozdania dwa razy.", kod="ksiegi.sprawozdanie_niepelne"
     )
 
 
@@ -454,19 +424,19 @@ def sporzadz(
         )
     polityka_okresu = polityka.obowiazujaca(conn, koniec)
     if polityka_okresu.zalacznik_sprawozdania != "5":
-        raise WariantBezMapowaniaError(
+        raise KsiegiError(
             f"Polityka rachunkowości wskazuje załącznik nr "
             f"{polityka_okresu.zalacznik_sprawozdania}, a program ma mapowanie "
             "wyłącznie dla załącznika nr 5 (jednostka mała). Przełączenie jest "
             "wymianą pliku mapowania, nie zmianą programu — ale plik dla tego "
-            "załącznika musi najpierw powstać."
+            "załącznika musi najpierw powstać.", kod="ksiegi.wariant_bez_mapowania"
         )
     if polityka_okresu.wariant_rzis != "porownawczy":
-        raise WariantBezMapowaniaError(
+        raise KsiegiError(
             f"Polityka rachunkowości wskazuje wariant RZiS "
             f"„{polityka_okresu.wariant_rzis}”, a program ma mapowanie wyłącznie "
             "dla wariantu porównawczego (: wariant kalkulacyjny "
-            "wymaga zespołu 5, którego plan kont tej spółki nie zawiera)."
+            "wymaga zespołu 5, którego plan kont tej spółki nie zawiera).", kod="ksiegi.wariant_bez_mapowania"
         )
 
     reguly = wczytaj_mapowanie(sciezka_mapowania)

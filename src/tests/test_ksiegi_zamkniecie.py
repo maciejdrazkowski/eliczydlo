@@ -38,8 +38,7 @@ import pytest
 from eliczydlo.core import db
 from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
-from eliczydlo.ksiegi.model import OkresZamknietyError
-from eliczydlo.ksiegi.polityka import PolitykaNieustalonaError
+from eliczydlo.bledy import KsiegiError
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
@@ -242,7 +241,7 @@ def test_okres_zamkniety_nie_przyjmuje_nowego_dekretu_z_uslug(spolka) -> None:
         conn, kontekst=kontekst_testowy("zamknięcie 2027"), okres_id=okres_1
     )
 
-    with pytest.raises(OkresZamknietyError) as blad:
+    with pytest.raises(KsiegiError) as blad:
         uslugi_ksiegi.zaksieguj_dekret(
             conn,
             kontekst=kontekst_testowy("spóźniony dokument"),
@@ -254,6 +253,7 @@ def test_okres_zamkniety_nie_przyjmuje_nowego_dekretu_z_uslug(spolka) -> None:
                 PozycjaDekretu(konto_numer="210", strona="Ma", kwota=Decimal("10.00")),
             ],
         )
+    assert blad.value.kod == "ksiegi.okres_zamkniety"
     assert "zamknięty" in str(blad.value)
 
 
@@ -302,10 +302,11 @@ def test_pieczec_jest_jednorazowa_i_niezmienna(spolka) -> None:
         conn, kontekst=kontekst_testowy("zamknięcie 2027"), okres_id=okres_1
     )
 
-    with pytest.raises(ksiegi_zamkniecie.OkresJuzZamknietyError):
+    with pytest.raises(KsiegiError) as exc:
         uslugi_ksiegi.zamknij_okres(
             conn, kontekst=kontekst_testowy("drugie zamknięcie"), okres_id=okres_1
         )
+    assert exc.value.kod == "ksiegi.okres_juz_zamkniety"
 
     pieczec = uslugi_ksiegi.pieczec_okresu(conn, okres_1)
     assert pieczec is not None
@@ -364,10 +365,11 @@ def test_zamkniecie_bez_polityki_rachunkowosci_odmawia(tmp_path: Path) -> None:
     )
     uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START)
     try:
-        with pytest.raises(PolitykaNieustalonaError):
+        with pytest.raises(KsiegiError) as exc:
             uslugi_ksiegi.zamknij_okres(
                 conn, kontekst=kontekst_testowy("zamknięcie"), okres_id=okres_id
             )
+        assert exc.value.kod == "ksiegi.polityka_nieustalona"
         # Okres ZOSTAJE otwarty: odmowa nie może zostawić po sobie
         # połowy zamknięcia.
         okres = next(o for o in uslugi_ksiegi.okresy(conn) if o.id == okres_id)
@@ -391,10 +393,11 @@ def test_zamkniecie_odmawia_przy_dekretach_roboczych(spolka) -> None:
             PozycjaDekretu(konto_numer="210", strona="Ma", kwota=Decimal("10.00")),
         ],
     )
-    with pytest.raises(ksiegi_zamkniecie.OkresZDekretamiRoboczymiError):
+    with pytest.raises(KsiegiError) as exc:
         uslugi_ksiegi.zamknij_okres(
             conn, kontekst=kontekst_testowy("zamknięcie 2027"), okres_id=okres_1
         )
+    assert exc.value.kod == "ksiegi.okres_z_dekretami_roboczymi"
 
 
 def test_okresu_nie_zamyka_sie_przed_poprzednim(spolka) -> None:
@@ -402,10 +405,11 @@ def test_okresu_nie_zamyka_sie_przed_poprzednim(spolka) -> None:
     bilansu otwarcia — każdy dekret dopisany wstecz przesunąłby salda
     już zapieczętowane."""
     conn, _, okres_2 = spolka
-    with pytest.raises(ksiegi_zamkniecie.OkresPoprzedniOtwartyError):
+    with pytest.raises(KsiegiError) as exc:
         uslugi_ksiegi.zamknij_okres(
             conn, kontekst=kontekst_testowy("zamknięcie 2028"), okres_id=okres_2
         )
+    assert exc.value.kod == "ksiegi.okres_poprzedni_otwarty"
 
 
 def test_rozliczenie_wyniku_przenosi_saldo_860_w_okresie_nastepnym(spolka) -> None:
@@ -439,7 +443,7 @@ def test_rozliczenie_wyniku_odmawia_przy_saldzie_zerowym(spolka) -> None:
     """Bez zamknięcia okresu na 860 nie ma jeszcze czego przenosić, a
     dekret na zero jest wierszem bez treści."""
     conn, _, _ = spolka
-    with pytest.raises(ksiegi_zamkniecie.BrakWynikuDoRozliczeniaError):
+    with pytest.raises(KsiegiError) as exc:
         uslugi_ksiegi.rozlicz_wynik_finansowy(
             conn,
             kontekst=kontekst_testowy("podział wyniku"),
@@ -447,3 +451,4 @@ def test_rozliczenie_wyniku_odmawia_przy_saldzie_zerowym(spolka) -> None:
             konto_docelowe="820",
             opis="Przedwczesny podział",
         )
+    assert exc.value.kod == "ksiegi.brak_wyniku_do_rozliczenia"

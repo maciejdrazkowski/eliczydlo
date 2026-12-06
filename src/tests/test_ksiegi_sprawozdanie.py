@@ -31,6 +31,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import KsiegiError
 from eliczydlo.core import config as core_config, db
 from eliczydlo.ksiegi import sprawozdanie as ksiegi_sprawozdanie
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
@@ -239,8 +240,9 @@ def test_konto_spoza_mapowania_jest_odmowa_a_nie_zerem(spolka) -> None:
             PozycjaDekretu(konto_numer="130", strona="Ma", kwota=Decimal("10.00")),
         ],
     )
-    with pytest.raises(ksiegi_sprawozdanie.SprawozdanieNiepelneError) as blad:
+    with pytest.raises(KsiegiError) as blad:
         uslugi_ksiegi.sprawozdanie(conn, okres_id=okres_id)
+    assert blad.value.kod == "ksiegi.sprawozdanie_niepelne"
     assert "015" in str(blad.value)
 
 
@@ -263,8 +265,9 @@ def test_wariant_bierze_sie_z_polityki_a_nie_z_argumentu(spolka) -> None:
         leasing="podatkowy",
         rachunek_przeplywow="pominiety",
     )
-    with pytest.raises(ksiegi_sprawozdanie.WariantBezMapowaniaError):
+    with pytest.raises(KsiegiError) as exc:
         uslugi_ksiegi.sprawozdanie(conn, okres_id=okres_id)
+    assert exc.value.kod == "ksiegi.wariant_bez_mapowania"
 
     # …a sprawozdanie na dzień, w którym obowiązywała jeszcze polityka
     # z załącznikiem nr 5, powstaje bez oporu. To jest cała treść
@@ -312,8 +315,9 @@ def test_mapowanie_z_bledem_odbija_sie_przy_wczytaniu(tmp_path: Path) -> None:
         "aktywa,A.I,Wartości niematerialne,020,Wn,2,\n",
         encoding="utf-8",
     )
-    with pytest.raises(ksiegi_sprawozdanie.MapowanieNiepoprawneError) as blad:
+    with pytest.raises(KsiegiError) as blad:
         ksiegi_sprawozdanie.wczytaj_mapowanie(sciezka)
+    assert blad.value.kod == "ksiegi.mapowanie_niepoprawne"
     assert "znak" in str(blad.value)
 
 

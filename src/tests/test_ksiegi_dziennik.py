@@ -26,6 +26,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.ksiegi import dziennik, model, plan_kont
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
@@ -80,7 +81,7 @@ def test_dekret_zbilansowany_przechodzi(conn: sqlite3.Connection):
 
 def test_dekret_niezbilansowany_jest_odmowiony_a_nie_zapisany(conn: sqlite3.Connection):
     """Rdzeń kryterium odbioru: odmowa, nie zapisany-i-zgłoszony."""
-    with pytest.raises(dziennik.DekretNiezbilansowanyError) as blad:
+    with pytest.raises(KsiegiError) as blad:
         dziennik.zaksieguj(
             conn,
             data_operacji=_OPERACJA,
@@ -91,13 +92,14 @@ def test_dekret_niezbilansowany_jest_odmowiony_a_nie_zapisany(conn: sqlite3.Conn
                 PozycjaDekretu("700", "Ma", Decimal("1000.00")),
             ],
         )
+    assert blad.value.kod == "ksiegi.dekret_niezbilansowany"
     assert "230" in str(blad.value)
     assert _ile(conn, "dekret") == 0, "po odmowie nie ma prawa zostać nawet dekret roboczy"
     assert _ile(conn, "zapis") == 0
 
 
 def test_pusty_dekret_nie_da_sie_zatwierdzic(conn: sqlite3.Connection):
-    with pytest.raises(dziennik.DekretPustyError):
+    with pytest.raises(KsiegiError) as exc:
         dziennik.zaksieguj(
             conn,
             data_operacji=_OPERACJA,
@@ -105,6 +107,7 @@ def test_pusty_dekret_nie_da_sie_zatwierdzic(conn: sqlite3.Connection):
             opis="pusty",
             pozycje=[],
         )
+    assert exc.value.kod == "ksiegi.dekret_pusty"
     assert _ile(conn, "dekret") == 0
 
 
@@ -120,8 +123,9 @@ def test_dekret_roboczy_wolno_miec_niezbilansowany(conn: sqlite3.Connection):
     )
     wiersz = dziennik.dekret(conn, dekret_id)
     assert wiersz is not None and wiersz["status"] == "roboczy"
-    with pytest.raises(dziennik.DekretNiezbilansowanyError):
+    with pytest.raises(KsiegiError) as exc:
         dziennik.zatwierdz_dekret(conn, dekret_id)
+    assert exc.value.kod == "ksiegi.dekret_niezbilansowany"
     wiersz = dziennik.dekret(conn, dekret_id)
     assert wiersz is not None and wiersz["status"] == "roboczy"
 
@@ -133,7 +137,7 @@ def test_suma_liczona_jest_ze_znakiem_a_nie_z_wartosci_bezwzglednych(
 
     Wn: 1230 i −1230 (razem 0). Ma: 1230. Na sumach wartości
     bezwzględnych obie strony dałyby 2460 i dekret by przeszedł."""
-    with pytest.raises(dziennik.DekretNiezbilansowanyError):
+    with pytest.raises(KsiegiError) as exc:
         dziennik.zaksieguj(
             conn,
             data_operacji=_OPERACJA,
@@ -145,12 +149,13 @@ def test_suma_liczona_jest_ze_znakiem_a_nie_z_wartosci_bezwzglednych(
                 PozycjaDekretu("700", "Ma", Decimal("1230.00")),
             ],
         )
+    assert exc.value.kod == "ksiegi.dekret_niezbilansowany"
 
 
 def test_kwota_drobniejsza_niz_grosz_jest_odmowiona(conn: sqlite3.Connection):
     """Zaokrąglenie kwoty pojedynczego zapisu potrafi rozbić Wn = Ma —
     program odmawia zamiast wstawiać wartość zastępczą."""
-    with pytest.raises(model.KwotaPozaGroszemError):
+    with pytest.raises(NieprawidloweDaneError) as exc:
         dziennik.zaksieguj(
             conn,
             data_operacji=_OPERACJA,
@@ -161,6 +166,7 @@ def test_kwota_drobniejsza_niz_grosz_jest_odmowiona(conn: sqlite3.Connection):
                 PozycjaDekretu("700", "Ma", Decimal("10.005")),
             ],
         )
+    assert exc.value.kod == "kwota_poza_groszem"
     assert _ile(conn, "dekret") == 0
 
 
@@ -177,7 +183,7 @@ def test_kwoty_wracaja_z_bazy_bez_straty_cyfr(conn: sqlite3.Connection):
 
 
 def test_ksiegowanie_poza_okresem_odmawia(conn: sqlite3.Connection):
-    with pytest.raises(model.OkresNieznanyError):
+    with pytest.raises(KsiegiError) as exc:
         dziennik.zaksieguj(
             conn,
             data_operacji=date(2029, 1, 5),
@@ -185,10 +191,11 @@ def test_ksiegowanie_poza_okresem_odmawia(conn: sqlite3.Connection):
             opis="poza okresem",
             pozycje=_sprzedaz(),
         )
+    assert exc.value.kod == "ksiegi.okres_nieznany"
 
 
 def test_ksiegowanie_na_nieznane_konto_odmawia(conn: sqlite3.Connection):
-    with pytest.raises(plan_kont.KontoNieznaneError):
+    with pytest.raises(KsiegiError) as exc:
         dziennik.zaksieguj(
             conn,
             data_operacji=_OPERACJA,
@@ -199,6 +206,7 @@ def test_ksiegowanie_na_nieznane_konto_odmawia(conn: sqlite3.Connection):
                 PozycjaDekretu("700", "Ma", Decimal("10.00")),
             ],
         )
+    assert exc.value.kod == "ksiegi.konto_nieznane"
     assert _ile(conn, "dekret") == 0
 
 
@@ -348,8 +356,9 @@ def test_zatwierdzenie_drugi_raz_odmawia(
     zatwierdzony: tuple[sqlite3.Connection, int],
 ):
     conn, dekret_id = zatwierdzony
-    with pytest.raises(dziennik.DekretJuzZatwierdzonyError):
+    with pytest.raises(KsiegiError) as exc:
         dziennik.zatwierdz_dekret(conn, dekret_id)
+    assert exc.value.kod == "ksiegi.dekret_juz_zatwierdzony"
 
 
 # =====================================================================
@@ -419,13 +428,14 @@ def test_storna_dekretu_roboczego_nie_ma(conn: sqlite3.Connection):
         opis="roboczy",
         pozycje=_sprzedaz(),
     )
-    with pytest.raises(dziennik.DekretNieZatwierdzonyError):
+    with pytest.raises(KsiegiError) as exc:
         dziennik.stornuj_czerwonym(
             conn,
             dekret_id=dekret_id,
             data_zaksiegowania=date(2027, 4, 1),
             opis="storno robocze",
         )
+    assert exc.value.kod == "ksiegi.dekret_nie_zatwierdzony"
 
 
 def test_drugie_storno_tego_samego_dekretu_odmawia(
@@ -435,13 +445,14 @@ def test_drugie_storno_tego_samego_dekretu_odmawia(
     dziennik.stornuj_czerwonym(
         conn, dekret_id=dekret_id, data_zaksiegowania=date(2027, 4, 1), opis="storno"
     )
-    with pytest.raises(dziennik.DekretJuzStornowanyError):
+    with pytest.raises(KsiegiError) as exc:
         dziennik.stornuj_czerwonym(
             conn,
             dekret_id=dekret_id,
             data_zaksiegowania=date(2027, 4, 2),
             opis="storno drugie",
         )
+    assert exc.value.kod == "ksiegi.dekret_juz_stornowany"
 
 
 def test_storno_czarne_nie_istnieje_jako_sciezka():

@@ -41,6 +41,7 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
+from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
 from eliczydlo.core import db, dziennik as core_dziennik
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksiegi.model import RodzajKonta, TypSalda
@@ -52,33 +53,6 @@ SEED_DOMYSLNY = Path(__file__).parent / "plan_kont_wzorcowy.csv"
 
 _RODZAJE: frozenset[str] = frozenset({"bilansowe", "wynikowe", "pozabilansowe"})
 _TYPY_SALDA: frozenset[str] = frozenset({"Wn", "Ma", "dwustronne"})
-
-
-class NiepoprawnyNumerKontaError(ValueError):
-    """Numer konta nie jest numerem konta — pusty, z niecyfrowym
-    początkiem albo z analityką bez konta syntetycznego przed kropką."""
-
-
-class KontoNieznaneError(RuntimeError):
-    """W planie kont nie ma konta o tym numerze."""
-
-
-class KontoZamknieteError(RuntimeError):
-    """Konto ma datę zamknięcia wcześniejszą niż data księgowania.
-
-    Konto z zapisami nigdy nie znika (broni tego wyzwalacz
-    `trg_konto_z_zapisami_nie_znika`, migracja 0033) — wychodzi z użycia
-    przez `obowiazuje_do`. Ten wyjątek jest odmową DALSZEGO księgowania
-    na nim, nie stwierdzeniem, że konta nie ma."""
-
-
-class PlanKontJuzZasianyError(RuntimeError):
-    """W bazie są już konta — seed nie dosiewa.
-
-    Dosiewanie brzmi niewinnie, ale odpowiedź na pytanie „skąd wzięło
-    się to konto" przestałaby istnieć: część planu pochodziłaby z
-    wzorca sprzed roku, część z dzisiejszego, i nic by tego nie
-    rozróżniało. Pojedyncze konto dodaje się `dodaj_konto`."""
 
 
 @dataclass(frozen=True)
@@ -106,15 +80,15 @@ def _zespol(numer: str) -> int:
     """Zespół to pierwsza cyfra numeru. Ta sama reguła stoi jako `CHECK`
     w migracji 0033 — kolumna i numer nie mają prawa się rozjechać."""
     if not numer or not numer[0].isdigit():
-        raise NiepoprawnyNumerKontaError(
+        raise NieprawidloweDaneError(
             f"„{numer}” nie jest numerem konta — numer zaczyna się cyfrą "
-            "zespołu (0–8), np. „100” albo „200.1122003017”."
+            "zespołu (0–8), np. „100” albo „200.1122003017”.", kod="niepoprawny_numer_konta"
         )
     zespol = int(numer[0])
     if zespol > 8:
-        raise NiepoprawnyNumerKontaError(
+        raise NieprawidloweDaneError(
             f"Konto „{numer}” należałoby do zespołu {zespol}, a plan kont ma "
-            "zespoły 0–8."
+            "zespoły 0–8.", kod="niepoprawny_numer_konta"
         )
     return zespol
 
@@ -129,10 +103,10 @@ def _rozbierz_numer(numer: str) -> tuple[str, str | None]:
         return oczyszczony, None
     nadrzedny, _, ogon = oczyszczony.rpartition(".")
     if not nadrzedny or not ogon:
-        raise NiepoprawnyNumerKontaError(
+        raise NieprawidloweDaneError(
             f"„{numer}” ma kropkę bez którejś ze stron. Numer analityczny to "
             "konto syntetyczne, kropka i klucz analityki, np. "
-            "„200.1122003017”."
+            "„200.1122003017”.", kod="niepoprawny_numer_konta"
         )
     return oczyszczony, nadrzedny
 
@@ -193,24 +167,24 @@ def wymagaj_konto_czynne(conn: sqlite3.Connection, numer: str, dzien: date) -> K
     """Konto istniejące i czynne w danym dniu — albo odmowa."""
     znalezione = konto(conn, numer)
     if znalezione is None:
-        raise KontoNieznaneError(
+        raise KsiegiError(
             f"W planie kont nie ma konta „{numer}”. Dopisz je do planu, "
             "zanim na nim zaksięgujesz — konto zakładane w locie przy "
             "dekretacji nie ma ani rodzaju, ani typu salda, więc nie da się "
-            "z niego zbudować żadnego zestawienia."
+            "z niego zbudować żadnego zestawienia.", kod="ksiegi.konto_nieznane"
         )
     if znalezione.obowiazuje_od > dzien:
-        raise KontoZamknieteError(
+        raise KsiegiError(
             f"Konto „{numer}” obowiązuje dopiero od "
             f"{znalezione.obowiazuje_od.isoformat()}, a księgowanie ma datę "
-            f"{dzien.isoformat()}."
+            f"{dzien.isoformat()}.", kod="ksiegi.konto_zamkniete"
         )
     if znalezione.obowiazuje_do is not None and znalezione.obowiazuje_do < dzien:
-        raise KontoZamknieteError(
+        raise KsiegiError(
             f"Konto „{numer}” zostało zamknięte "
             f"{znalezione.obowiazuje_do.isoformat()} i nie przyjmuje zapisów z "
             f"{dzien.isoformat()}. Zapisy sprzed tej daty zostają — konto z "
-            "zapisami nigdy nie znika z planu."
+            "zapisami nigdy nie znika z planu.", kod="ksiegi.konto_zamkniete"
         )
     return znalezione
 
@@ -252,11 +226,11 @@ def dodaj_konto(
 
     with transakcja(conn):
         if nadrzedny is not None and konto(conn, nadrzedny) is None:
-            raise KontoNieznaneError(
+            raise KsiegiError(
                 f"Konto analityczne „{pelny}” wskazuje na konto syntetyczne "
                 f"„{nadrzedny}”, którego nie ma w planie. Załóż najpierw "
                 "konto syntetyczne — analityka bez niego nie doliczy się do "
-                "żadnego zestawienia."
+                "żadnego zestawienia.", kod="ksiegi.konto_nieznane"
             )
         cur = conn.execute(
             """
@@ -295,7 +269,7 @@ def zamknij_konto(
     with transakcja(conn):
         istniejace = konto(conn, numer)
         if istniejace is None:
-            raise KontoNieznaneError(f"W planie kont nie ma konta „{numer}”.")
+            raise KsiegiError(f"W planie kont nie ma konta „{numer}”.", kod="ksiegi.konto_nieznane")
         if obowiazuje_do < istniejace.obowiazuje_od:
             raise ValueError(
                 f"Konto „{numer}” miałoby zostać zamknięte "
@@ -336,7 +310,7 @@ def ustaw_znacznik_jpk_kr(
     with transakcja(conn):
         istniejace = konto(conn, numer)
         if istniejace is None:
-            raise KontoNieznaneError(f"W planie kont nie ma konta „{numer}”.")
+            raise KsiegiError(f"W planie kont nie ma konta „{numer}”.", kod="ksiegi.konto_nieznane")
         conn.execute(
             "UPDATE konto SET znacznik_jpk_kr = ? WHERE numer = ?",
             (znacznik, numer),
@@ -375,7 +349,7 @@ def zasiej_plan_kont(
     """Zasiewa plan kont z pliku. Zwraca liczbę założonych kont.
 
     Odmawia, gdy w bazie jest już choć jedno konto — patrz
-    `PlanKontJuzZasianyError`. Konta syntetyczne idą przed analitycznymi
+    `ksiegi.plan_kont_juz_zasiany`. Konta syntetyczne idą przed analitycznymi
     (sortowanie po liczbie kropek), żeby analityka miała na co wskazać
     niezależnie od kolejności wierszy w pliku.
     """
@@ -384,10 +358,10 @@ def zasiej_plan_kont(
         _ustaw_row_factory(conn)
         ile_juz = conn.execute("SELECT COUNT(*) AS ile FROM konto").fetchone()["ile"]
         if ile_juz:
-            raise PlanKontJuzZasianyError(
+            raise KsiegiError(
                 f"W planie kont jest już {ile_juz} kont — seed nie dosiewa. "
                 "Pojedyncze konto dodaj osobno; cały plan zasiewa się raz, na "
-                "pustej księdze."
+                "pustej księdze.", kod="ksiegi.plan_kont_juz_zasiany"
             )
         for wiersz in sorted(wiersze, key=lambda w: w["numer"].count(".")):
             znacznik = (wiersz.get("znacznik_jpk_kr") or "").strip()

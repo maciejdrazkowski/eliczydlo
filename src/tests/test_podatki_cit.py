@@ -424,10 +424,10 @@ def test_korekta_drobniejsza_niz_grosz_konczy_sie_odmowa(spolka) -> None:
     """Zaokrąglenie w tym miejscu rozbiłoby kotwicę tak, że wszystkie
     liczby na wydruku dalej wyglądałyby rozsądnie — dlatego program
     ODMAWIA zamiast zaokrąglić (`ksiegi.model.na_grosze`)."""
-    from eliczydlo.ksiegi.model import KwotaPozaGroszemError
+    from eliczydlo.bledy import NieprawidloweDaneError
 
     conn, okres_id, _ = spolka
-    with pytest.raises(KwotaPozaGroszemError):
+    with pytest.raises(NieprawidloweDaneError) as exc:
         uslugi_cit.zapisz_roznice(
             conn,
             kontekst=kontekst_testowy("korekta z ułamkiem grosza"),
@@ -438,6 +438,7 @@ def test_korekta_drobniejsza_niz_grosz_konczy_sie_odmowa(spolka) -> None:
             opis="Kwota drobniejsza niż grosz",
             podstawa_prawna="art. 16 ust. 1 ustawy o CIT",
         )
+    assert exc.value.kod == "kwota_poza_groszem"
 
 
 def test_kwota_ujemna_konczy_sie_odmowa_bo_kierunek_jest_wlasnoscia_rodzaju(

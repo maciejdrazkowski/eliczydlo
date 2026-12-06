@@ -72,6 +72,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Literal, Mapping
 
+from eliczydlo.bledy import KsiegiError
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksiegi import dziennik, rozrachunki
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
@@ -110,62 +111,12 @@ ZrodloKwoty = Literal["netto", "vat", "brutto"]
 RolaRozrachunku = Literal["nie", "otwiera", "rozlicza"]
 
 
-class SchematNieznanyError(KeyError):
-    """Nie ma schematu dekretacji o tej nazwie."""
-
-
-class KontoRoliNiewskazaneError(RuntimeError):
-    """Schemat zostawia konto do wskazania, a wołający go nie podał.
-
-    To NIE jest brak wartości domyślnej do uzupełnienia — patrz docstring
-    modułu: faktura zakupu nie niesie informacji, na jakie konto kosztowe
-    idzie, i program nie ma prawa jej zmyślić."""
-
-
-class KontrahentNiewskazanyError(RuntimeError):
-    """Schemat prowadzi analitykę po NIP-ie, a NIP-u nie podano.
-
-    Konto rozrachunkowe bez analityki (`200` zamiast `200.1122003017`)
-    nie wskazuje kontrahenta, więc rozrachunku na nim nie da się ani
-    rozliczyć, ani zawiekować (`trg_rozrachunek_tylko_konto_
-    rozrachunkowe`, migracja 0034)."""
-
-
-class TerminNiewskazanyError(RuntimeError):
-    """Schemat otwiera rozrachunek, a terminu płatności nie podano.
-
-    Termin nie jest faktem księgowym i dziennik go nie zna — bez niego
-    nie ma wiekowania, bo „po terminie" nie ma miary."""
-
-
-class DokumentNiespojnyError(RuntimeError):
-    """Kwoty dokumentu nie składają się na dekret zbilansowany.
-
-    Odmowa pada TU, z komunikatem o DOKUMENCIE (netto, VAT, brutto), a
-    nie dopiero przy zatwierdzeniu dekretu, gdzie komunikat mówiłby o
-    sumach Wn i Ma — a to nie jest ta sama informacja dla kogoś, kto
-    trzyma w ręku fakturę."""
-
-
-class DokumentJuzZadekretowanyError(RuntimeError):
-    """Ten dokument ma już czynny dekret.
-
-    Drugi dekret na ten sam dokument zaksięgowałby tę samą sprzedaż
-    dwa razy. Poprawkę wprowadza się stornem (`stornuj_dokument`), a
-    dokument, którego dekret został stornowany, wolno zadekretować
-    ponownie."""
-
-
-class DokumentBezDekretuError(RuntimeError):
-    """Ten dokument nie ma czynnego dekretu — nie ma czego stornować."""
-
-
 @dataclass(frozen=True)
 class WierszSchematu:
     """Jeden wiersz polecenia księgowania, zapisany jako dane.
 
     `konto=None` znaczy „wskazuje wołający" (patrz
-    `KontoRoliNiewskazaneError`), a nie „jeszcze nie wiemy"."""
+    `ksiegi.konto_roli_niewskazane`), a nie „jeszcze nie wiemy"."""
 
     rola: Rola
     strona: Strona
@@ -317,10 +268,10 @@ def schemat(nazwa: str) -> SchematDekretu:
     try:
         return SCHEMATY[nazwa]
     except KeyError:
-        raise SchematNieznanyError(
+        raise KsiegiError(
             f"Nie ma schematu dekretacji „{nazwa}”. Znane schematy: "
             + ", ".join(sorted(SCHEMATY))
-            + "."
+            + ".", kod="ksiegi.schemat_nieznany"
         ) from None
 
 
@@ -357,21 +308,21 @@ def _numer_konta(wiersz: WierszSchematu, konta: Mapping[str, str], nip: str | No
     700."""
     numer = konta.get(wiersz.rola, wiersz.konto)
     if numer is None:
-        raise KontoRoliNiewskazaneError(
+        raise KsiegiError(
             f"Schemat zostawia konto dla roli „{wiersz.rola}” do wskazania, a "
             "wołający go nie podał. Program nie podstawia tu konta domyślnego: "
             "dokument nie niesie w sobie informacji, na które konto ma pójść ta "
             "kwota, a konto wybrane za człowieka trafiłoby do księgi bez jego "
-            "wiedzy."
+            "wiedzy.", kod="ksiegi.konto_roli_niewskazane"
         )
     if not wiersz.analityka_nip:
         return numer
     if not (nip or "").strip():
-        raise KontrahentNiewskazanyError(
+        raise KsiegiError(
             f"Wiersz roli „{wiersz.rola}” prowadzi analitykę po NIP-ie "
             f"kontrahenta (konto „{numer}”), a NIP-u nie podano. Konto "
             "syntetyczne bez analityki nie wskazuje kontrahenta, więc "
-            "rozrachunku na nim nie da się ani rozliczyć, ani zawiekować."
+            "rozrachunku na nim nie da się ani rozliczyć, ani zawiekować.", kod="ksiegi.kontrahent_niewskazany"
         )
     return rozrachunki.numer_analityczny(numer, str(nip))
 
@@ -425,12 +376,12 @@ def _wymagaj_spojne_kwoty(
     )
     if saldo == 0:
         return
-    raise DokumentNiespojnyError(
+    raise KsiegiError(
         f"Kwoty dokumentu nie składają się na dekret zbilansowany według "
         f"schematu „{wzor.nazwa}”: netto {kwoty.netto}, VAT {kwoty.vat}, "
         f"brutto {kwoty.brutto}, różnica {z_groszy(saldo)}. Sprawdź, czy "
         "brutto dokumentu równa się sumie netto i VAT — dekret z takiej "
-        "faktury byłby niezbilansowany, a żaden wiersz nie powstał."
+        "faktury byłby niezbilansowany, a żaden wiersz nie powstał.", kod="ksiegi.dokument_niespojny"
     )
 
 
@@ -507,29 +458,29 @@ def zadekretuj(
 
     `dokument_id` jest mostem do dowodu źródłowego. Podany dwa razy dla
     tego samego dokumentu kończy się odmową — patrz
-    `DokumentJuzZadekretowanyError`.
+    `ksiegi.dokument_juz_zadekretowany`.
     """
     wiersz_rozrachunku = wzor.wiersz_rozrachunku
     if wiersz_rozrachunku is not None and wiersz_rozrachunku.rozrachunek == "otwiera":
         if termin is None:
-            raise TerminNiewskazanyError(
+            raise KsiegiError(
                 f"Schemat „{wzor.nazwa}” otwiera rozrachunek, a terminu "
                 "płatności nie podano. Termin nie jest faktem księgowym — "
                 "dziennik zna datę operacji i datę zaksięgowania, dnia umówionej "
                 "zapłaty nie zna ani on, ani plan kont. Bez terminu nie ma "
-                "wiekowania, bo „po terminie” nie ma miary."
+                "wiekowania, bo „po terminie” nie ma miary.", kod="ksiegi.termin_niewskazany"
             )
 
     with transakcja(conn):
         if dokument_id is not None:
             istniejacy = dekret_dokumentu(conn, dokument_id)
             if istniejacy is not None:
-                raise DokumentJuzZadekretowanyError(
+                raise KsiegiError(
                     f"Dokument {dokument_id} jest już zadekretowany dekretem "
                     f"{istniejacy['id']} (nr {istniejacy['numer']}). Drugi dekret "
                     "zaksięgowałby tę samą operację po raz drugi. Poprawkę "
                     "wprowadza się stornem; po stornie ten sam dokument wolno "
-                    "zadekretować ponownie."
+                    "zadekretować ponownie.", kod="ksiegi.dokument_juz_zadekretowany"
                 )
 
         # Konto analityczne kontrahenta musi ISTNIEĆ, zanim powstanie na
@@ -608,10 +559,10 @@ def stornuj_dokument(
     with transakcja(conn):
         pierwotny = dekret_dokumentu(conn, dokument_id)
         if pierwotny is None:
-            raise DokumentBezDekretuError(
+            raise KsiegiError(
                 f"Dokument {dokument_id} nie ma czynnego dekretu — nie ma czego "
                 "stornować. Dokument, którego dekret już stornowano, wolno "
-                "zadekretować od nowa."
+                "zadekretować od nowa.", kod="ksiegi.dokument_bez_dekretu"
             )
         dekret_id = int(pierwotny["id"])
         otwarte = _rozrachunki_dekretu(conn, dekret_id)

@@ -29,6 +29,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import KsiegiError
 from eliczydlo.core import db
 from eliczydlo.ksiegi import dekretacja, model, plan_kont, rozrachunki
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
@@ -117,8 +118,9 @@ def test_schemat_zakupu_zostawia_konto_kosztowe_do_wskazania():
 
 
 def test_nieznany_schemat_wymienia_znane():
-    with pytest.raises(dekretacja.SchematNieznanyError) as blad:
+    with pytest.raises(KsiegiError) as blad:
         dekretacja.schemat("sprzedaz_wewnatrzwspolnotowa")
+    assert blad.value.kod == "ksiegi.schemat_nieznany"
     assert "sprzedaz_krajowa" in str(blad.value)
 
 
@@ -173,27 +175,30 @@ def test_brutto_niezgodne_z_netto_i_vat_odmawia_komunikatem_o_dokumencie():
     """Komunikat ma mówić o FAKTURZE (netto, VAT, brutto), nie o sumach
     Wn i Ma — dla kogoś, kto trzyma dokument w ręku, to nie jest ta sama
     informacja."""
-    with pytest.raises(dekretacja.DokumentNiespojnyError) as blad:
+    with pytest.raises(KsiegiError) as blad:
         dekretacja.zbuduj_pozycje(
             dekretacja.schemat("sprzedaz_krajowa"),
             _kwoty(netto="1000.00", vat="230.00", brutto="1230.01"),
             nip=_NIP_KONTRAHENTA,
         )
+    assert blad.value.kod == "ksiegi.dokument_niespojny"
     tekst = str(blad.value)
     assert "1230.01" in tekst and "brutto" in tekst
 
 
 def test_zakup_bez_wskazanego_konta_kosztu_odmawia():
-    with pytest.raises(dekretacja.KontoRoliNiewskazaneError) as blad:
+    with pytest.raises(KsiegiError) as blad:
         dekretacja.zbuduj_pozycje(
             dekretacja.schemat("zakup_krajowy"), _kwoty(), nip=_NIP_KONTRAHENTA
         )
+    assert blad.value.kod == "ksiegi.konto_roli_niewskazane"
     assert "koszt" in str(blad.value)
 
 
 def test_analityka_bez_nipu_odmawia():
-    with pytest.raises(dekretacja.KontrahentNiewskazanyError):
+    with pytest.raises(KsiegiError) as exc:
         dekretacja.zbuduj_pozycje(dekretacja.schemat("sprzedaz_krajowa"), _kwoty())
+    assert exc.value.kod == "ksiegi.kontrahent_niewskazany"
 
 
 # --- dekret z faktury ---
@@ -274,8 +279,9 @@ def test_zakup_otwiera_zobowiazanie_na_koncie_dostawcy(conn: sqlite3.Connection)
 def test_bez_terminu_schemat_otwierajacy_rozrachunek_odmawia(conn: sqlite3.Connection):
     """Termin nie jest faktem księgowym — dziennik go nie zna. Bez niego
     nie ma wiekowania, bo „po terminie" nie ma miary."""
-    with pytest.raises(dekretacja.TerminNiewskazanyError):
+    with pytest.raises(KsiegiError) as exc:
         _zadekretuj_sprzedaz(conn, termin=None)
+    assert exc.value.kod == "ksiegi.termin_niewskazany"
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
 
 
@@ -283,8 +289,9 @@ def test_faktura_niespojna_nie_zostawia_ani_jednego_wiersza(conn: sqlite3.Connec
     """Odmowa PRZED zapisem, tak jak przy dekrecie niezbilansowanym —
     dekret roboczy pozostawiony po nieudanej dekretacji zajmowałby numer
     w dzienniku bez treści."""
-    with pytest.raises(dekretacja.DokumentNiespojnyError):
+    with pytest.raises(KsiegiError) as exc:
         _zadekretuj_sprzedaz(conn, kwoty=_kwoty(brutto="1300.00"))
+    assert exc.value.kod == "ksiegi.dokument_niespojny"
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
     assert conn.execute("SELECT COUNT(*) FROM zapis").fetchone()[0] == 0
 
@@ -306,8 +313,9 @@ def test_drugi_dekret_tego_samego_dokumentu_odmawia(conn: sqlite3.Connection):
     zbilansowane."""
     dokument_id = _dowod(conn)
     _zadekretuj_sprzedaz(conn, dokument_id=dokument_id)
-    with pytest.raises(dekretacja.DokumentJuzZadekretowanyError):
+    with pytest.raises(KsiegiError) as exc:
         _zadekretuj_sprzedaz(conn, dokument_id=dokument_id)
+    assert exc.value.kod == "ksiegi.dokument_juz_zadekretowany"
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 1
 
 
@@ -393,10 +401,11 @@ def test_po_stornie_ten_sam_dokument_wolno_zadekretowac_ponownie(
 
 def test_storno_dokumentu_bez_dekretu_odmawia(conn: sqlite3.Connection):
     dokument_id = _dowod(conn)
-    with pytest.raises(dekretacja.DokumentBezDekretuError):
+    with pytest.raises(KsiegiError) as exc:
         dekretacja.stornuj_dokument(
             conn,
             dokument_id=dokument_id,
             data_zaksiegowania=date(2027, 4, 1),
             opis="Storno bez dekretu",
         )
+    assert exc.value.kod == "ksiegi.dokument_bez_dekretu"

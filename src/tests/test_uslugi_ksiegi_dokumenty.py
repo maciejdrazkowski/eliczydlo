@@ -32,7 +32,7 @@ from pathlib import Path
 
 import pytest
 
-from eliczydlo.bledy import BazaError, KonfiguracjaError
+from eliczydlo.bledy import BazaError, FakturyError, KonfiguracjaError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
@@ -513,7 +513,7 @@ def test_zakup_od_sprzedawcy_testowego_odmawia_i_nie_tworzy_dekretu(
         conn, sprzedawca_nazwa=ksiegi_dokumenty.NAZWA_SPRZEDAWCY_TESTOWEGO
     )
 
-    with pytest.raises(ksiegi_dokumenty.FakturaTestowaError):
+    with pytest.raises(FakturyError) as exc:
         ksiegi_dokumenty.zadekretuj_fakture_zakupu(
             cfg,
             conn,
@@ -525,6 +525,7 @@ def test_zakup_od_sprzedawcy_testowego_odmawia_i_nie_tworzy_dekretu(
             proporcja=None,
             srodek_trwaly=False,
         )
+    assert exc.value.kod == "faktury.faktura_testowa"
 
     conn.row_factory = None
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
@@ -546,7 +547,7 @@ def test_faktura_bez_dowodu_odmawia_zamiast_dekretowac_bez_mostu(
     zaksięgowałaby ją po raz drugi."""
     cfg, conn = spolka
     faktura_id = _wstaw_fakture_sprzedazy(conn, z_dowodem=False)
-    with pytest.raises(ksiegi_dokumenty.FakturaBezDowoduError):
+    with pytest.raises(FakturyError) as exc:
         ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
             cfg,
             conn,
@@ -554,6 +555,7 @@ def test_faktura_bez_dowodu_odmawia_zamiast_dekretowac_bez_mostu(
             faktura_id=faktura_id,
             termin=_TERMIN,
         )
+    assert exc.value.kod == "faktury.faktura_bez_dowodu"
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
 
 

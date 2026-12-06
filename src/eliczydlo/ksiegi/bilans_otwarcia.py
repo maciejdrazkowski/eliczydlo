@@ -61,6 +61,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
+from eliczydlo.bledy import KsiegiError
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksiegi import dziennik, model
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
@@ -79,24 +80,6 @@ KONTO_KAPITAL_ZAKLADOWY = "800"
 KONTO_KAPITAL_ZAPASOWY = "801"
 KONTO_ROZLICZENIE_WYNIKU = "820"
 KONTO_WYNIK_FINANSOWY = "860"
-
-
-class BilansOtwarciaJuzIstniejeError(RuntimeError):
-    """Ten okres ma już czynny dekret bilansu otwarcia.
-
-    Drugi bilans otwarcia nie jest „bilansem otwarcia w dwóch ratach" —
-    jest kapitałem zakładowym zaksięgowanym dwa razy. Poprawkę
-    wprowadza się stornem; po stornie bilans otwarcia wolno wprowadzić
-    od nowa."""
-
-
-class OkresNiePierwszyError(RuntimeError):
-    """Bilans otwarcia wpisuje się do PIERWSZEGO okresu spółki.
-
-    Bilans otwarcia każdego następnego okresu nie jest wpisem — jest
-    saldem zamknięcia poprzedniego, przenoszonym przez `obroty_salda`
-    samoczynnie. Wpisany ręcznie zdublowałby salda, które już się
-    przenoszą."""
 
 
 @dataclass(frozen=True)
@@ -142,12 +125,12 @@ def _wymagaj_okres_pierwszy(conn: sqlite3.Connection, okres: model.OkresObrotowy
     ).fetchone()
     if wczesniejszy is None:
         return
-    raise OkresNiePierwszyError(
+    raise KsiegiError(
         f"Okres „{okres.nazwa}” nie jest pierwszym okresem obrotowym tego "
         f"podmiotu — wcześniejszy to „{wczesniejszy[0]}”. Bilans otwarcia "
         "wpisuje się wyłącznie do okresu pierwszego; bilans otwarcia "
         "każdego następnego jest saldem zamknięcia poprzedniego i przenosi "
-        "się sam. Wpisany ręcznie zdublowałby salda, które już tam są."
+        "się sam. Wpisany ręcznie zdublowałby salda, które już tam są.", kod="ksiegi.okres_nie_pierwszy"
     )
 
 
@@ -175,20 +158,20 @@ def wprowadz_bilans_otwarcia(
     with transakcja(conn):
         okres = model.okres_po_id(conn, okres_id)
         if okres.status == "zamkniety":
-            raise model.OkresZamknietyError(
+            raise KsiegiError(
                 f"Okres obrotowy „{okres.nazwa}” jest zamknięty — nie da się "
-                "w nim wprowadzić bilansu otwarcia."
+                "w nim wprowadzić bilansu otwarcia.", kod="ksiegi.okres_zamkniety"
             )
         _wymagaj_okres_pierwszy(conn, okres)
 
         istniejacy = dekret_otwarcia(conn, okres_id)
         if istniejacy is not None:
-            raise BilansOtwarciaJuzIstniejeError(
+            raise KsiegiError(
                 f"Okres „{okres.nazwa}” ma już bilans otwarcia (dekret "
                 f"{istniejacy['id']}, nr {istniejacy['numer']}). Drugi "
                 "zaksięgowałby te same salda po raz drugi — kapitał zakładowy "
                 "wyszedłby podwójny. Poprawkę wprowadza się stornem; po "
-                "stornie bilans otwarcia wolno wprowadzić od nowa."
+                "stornie bilans otwarcia wolno wprowadzić od nowa.", kod="ksiegi.bilans_otwarcia_juz_istnieje"
             )
 
         return dziennik.zaksieguj(

@@ -21,6 +21,7 @@ from eliczydlo.bledy import (
     KontoError,
     KpirError,
     KsefError,
+    KsiegiError,
     NieprawidloweDaneError,
     PodatkiError,
     PrzeniesienieError,
@@ -979,7 +980,7 @@ def _polecenie_ksiegi_dekret_zakup(args: argparse.Namespace) -> int:
     i odmowę `rejestr_vat.model.zasilanie_zakup` (`ValueError`) przy
     `--odliczenie czesciowe` bez sensownej `--proporcja`.
 
-    JEDEN wyjątek od tej zasady: `FakturaTestowaError` (rozstrzygnięcie
+    JEDEN wyjątek od tej zasady: odmowa `faktury.faktura_testowa` (rozstrzygnięcie
      wariant A). Nie jest awarią programu ani błędem w danych
     wejściowych polecenia — jest ODPOWIEDZIĄ dla właściciela: ta
     faktura pochodzi ze środowiska testowego KSeF i do ksiąg nie
@@ -1004,7 +1005,7 @@ def _polecenie_ksiegi_dekret_zakup(args: argparse.Namespace) -> int:
             proporcja=proporcja,
             srodek_trwaly=args.srodek_trwaly == "tak",
         )
-    except ksiegi_dokumenty.FakturaTestowaError as e:
+    except FakturyError as e:
         conn.close()
         print(f"BŁĄD: {e}")
         return 1
@@ -1017,7 +1018,8 @@ def _polecenie_ksiegi_dekret_zakup(args: argparse.Namespace) -> int:
     # sprzedawcy testowego), kończy się teraz odmową wyżej — komunikat
     # "rejestr VAT NIE zasilony" był gałęzią martwą i mówił nieprawdę:
     # sugerował zadekretowany dokument bez podatku naliczonego, czyli
-    # dokładnie tę rozbieżność, której `FakturaTestowaError` zabrania.
+    # dokładnie tę rozbieżność, której zabrania odmowa
+    # `faktury.faktura_testowa`.
     print(f"  zasilono rejestr VAT (zakup): rejestr_vat_zakup id={wynik.rejestr_vat_id}")
     conn.close()
     return 0
@@ -3283,7 +3285,6 @@ def _polecenie_faktury_dokoncz_ksiegowanie(args: argparse.Namespace) -> int:
     zgaduje (reguła 5) — brak `--termin` kończy się odmową z
     komunikatem, nigdy próbą policzenia terminu samodzielnie."""
     from eliczydlo.core import config as core_config
-    from eliczydlo.ksiegi import model as ksiegi_model
     from eliczydlo.uslugi import faktury as uslugi_faktury
     from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 
@@ -3335,10 +3336,10 @@ def _polecenie_faktury_dokoncz_ksiegowanie(args: argparse.Namespace) -> int:
     except FakturyError as e:
         print(str(e))
         return 1
-    except uslugi_ksiegi_dokumenty.BrakNiedokonczonejDekretacjiError as e:
+    except FakturyError as e:
         print(str(e))
         return 1
-    except ksiegi_model.OkresZamknietyError as e:
+    except KsiegiError as e:
         print(str(e))
         return 1
     finally:
@@ -5343,9 +5344,6 @@ def _odpis_w_ksiegach(cfg, conn, args: argparse.Namespace) -> int:
     śladem stosu, zależnie od formy prawnej podmiotu. Ujednolicenie
     samej grupy `ksiegi` zostaje jej wypisanym punktem odłożonym
     (`test_cli_ksiegi_amortyzacja.py`)."""
-    from eliczydlo.ksiegi import amortyzacja as ksiegi_amortyzacja
-    from eliczydlo.ksiegi import model as ksiegi_model
-    from eliczydlo.ksiegi import plan_kont as ksiegi_plan_kont
     from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 
     try:
@@ -5359,13 +5357,7 @@ def _odpis_w_ksiegach(cfg, conn, args: argparse.Namespace) -> int:
         )
     except (
         ValueError,
-        ksiegi_amortyzacja.SkladnikNieznanyError,
-        ksiegi_amortyzacja.StawkaBilansowaNieustalonaError,
-        ksiegi_amortyzacja.OdpisJuzZaksiegowanyError,
-        ksiegi_amortyzacja.OdpisPozaPlanemError,
-        ksiegi_model.OkresNieznanyError,
-        ksiegi_model.OkresZamknietyError,
-        ksiegi_plan_kont.KontoNieznaneError,
+        KsiegiError,
     ) as e:
         print(f"BŁĄD: {e}")
         conn.close()

@@ -76,7 +76,7 @@ from typing import Callable, Mapping
 
 import httpx
 
-from eliczydlo.bledy import KonfiguracjaError
+from eliczydlo.bledy import FakturyError, KonfiguracjaError
 from eliczydlo.core import dziennik as core_dziennik
 from eliczydlo.core.config import FORMY_PRAWNE, RODZAJ_KSIEGI, Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -102,11 +102,7 @@ from eliczydlo.uslugi.faktury import FakturaNiezaksiegowana
 from eliczydlo.uslugi.wejscie import operacja
 
 __all__ = [
-    "BrakNiedokonczonejDekretacjiError",
     "DomkniecieRozrachunku",
-    "FakturaBezDowoduError",
-    "FakturaNieznanaError",
-    "FakturaTestowaError",
     "PominietaPozycja",
     "WynikDekretacjiFaktury",
     "WynikDekretacjiZakupu",
@@ -129,50 +125,6 @@ __all__ = [
 #: Rodzaj księgi, dla którego dekretacja ma sens. Pytanie idzie o
 #: `cfg.rodzaj_ksiegi`, nie o `cfg.forma_prawna` — patrz docstring modułu.
 RODZAJ_KSIEGI_DEKRETOWANEJ = "ksiegi_handlowe"
-
-
-class FakturaNieznanaError(RuntimeError):
-    """Nie ma faktury o tym identyfikatorze."""
-
-
-class FakturaBezDowoduError(RuntimeError):
-    """Faktura nie ma wiersza w rejestrze dokumentów.
-
-    Bez niego nie ma mostu do dekretu: `dekret.dokument_id` wskazuje
-    DOWÓD, a nie fakturę, i to on odpowiada na pytanie „czy ten dokument
-    jest już zaksięgowany". Faktura wystawiona przez ten program dostaje
-    dowód w chwili powstania XML-a (`faktury.wystaw`), a faktura zakupu —
-    przy pobraniu z KSeF (`ksef.pull`); brak dowodu znaczy wiersz
-    dopisany do bazy z pominięciem obu tych dróg."""
-
-
-class FakturaTestowaError(RuntimeError):
-    """Faktura pochodzi od sprzedawcy syntetycznego środowiska testowego
-    KSeF (`NAZWA_SPRZEDAWCY_TESTOWEGO`, `kpir.model`) i nie ma prawa wejść
-    do ksiąg.
-
-    Rozstrzygnięcie dekret bez wiersza
-    rejestru VAT zakupu dałby księgę, w której JPK_V7M pokazuje mniej
-    podatku, niż widzą księgi — dokładnie ta rozbieżność, której szuka
-    diagnostyka programu. Sprawdzenie biegnie PRZED `with
-    operacja`, więc odmowa nie zostawia w bazie żadnego śladu — ani
-    wiersza w `dekret`, ani w rejestrze VAT.
-
-    Ta odmowa jest NIEMA i taka ma zostać: nie pisze wiersza także do
-    `dziennik_zdarzen`. Reguła 8 architektury (`tests/
-    test_architektura.py`) mierzy odmowę jako „ani jednego nowego
-    wiersza w ŻADNEJ tabeli, w tym w dzienniku zdarzeń” — i to nie jest
-    sprzeczność z tamtą regułą, tylko ta sama zasada: dziennik zdarzeń
-    świadczy o tym, CO PROGRAM ZROBIŁ z księgami, a tutaj program nie
-    zrobił nic — nie otworzył nawet transakcji. Ślad po nieudanej
-    PRÓBIE zostawiają odmowy padające PO jej otwarciu
-    (`core.transakcja.po_wycofaniu`); ta pada przed nią."""
-
-
-class BrakNiedokonczonejDekretacjiError(RuntimeError):
-    """Wskazana faktura nie ma nic do dokończenia w torze ksiąg
-    rachunkowych — lustro `uslugi.faktury.
-    FakturyError` (kod `faktury.brak_niedokonczonego_ksiegowania`) dla dekretu zamiast wpisu KPiR."""
 
 
 def wymagaj_ksiegi_handlowe(cfg: Konfiguracja) -> None:
@@ -270,12 +222,12 @@ def _dowod_faktury(conn: sqlite3.Connection, *, encja_typ: str, encja_id: int) -
         (encja_typ, encja_id),
     ).fetchone()
     if wiersz is None:
-        raise FakturaBezDowoduError(
+        raise FakturyError(
             f"Faktura {encja_typ} #{encja_id} nie ma wiersza w rejestrze "
             "dokumentów, więc nie ma dowodu, na który dekret mógłby wskazać. "
             "Bez tego wskazania program nie odpowie później na pytanie, czy ta "
             "faktura jest już zaksięgowana — a druga dekretacja zaksięgowałaby "
-            "ją po raz drugi."
+            "ją po raz drugi.", kod="faktury.faktura_bez_dowodu"
         )
     return int(wiersz["id"])
 
@@ -305,7 +257,7 @@ class WynikDekretacjiZakupu(WynikDekretacjiFaktury):
     #: `int`: jedyna droga do `None` była faktura syntetyczna z
     #: api-test.ksef.mf.gov.pl (`NAZWA_SPRZEDAWCY_TESTOWEGO`), a tę
     #: `zadekretuj_fakture_zakupu` odcina wcześniej — sprawdzeniem PRZED
-    #: `with operacja`, które podnosi `FakturaTestowaError` i nie
+    #: `with operacja`, które podnosi odmowę `faktury.faktura_testowa` i nie
     #: tworzy dekretu. `rv_model.zasilanie_zakup` nie jest wtedy w ogóle
     #: wołany.
     rejestr_vat_id: int | None
@@ -319,7 +271,7 @@ def _wiersz_faktury(
         f"SELECT * FROM {tabela} WHERE id = ?", (faktura_id,)  # noqa: S608 — nazwa tabeli ze stałej
     ).fetchone()
     if wiersz is None:
-        raise FakturaNieznanaError(f"Nie ma faktury w `{tabela}` o id={faktura_id}.")
+        raise FakturyError(f"Nie ma faktury w `{tabela}` o id={faktura_id}.", kod="faktury.nieznana")
     return wiersz
 
 
@@ -541,7 +493,7 @@ def dokoncz_dekretacje(
     `zadekretuj_fakture_sprzedazy`: nie jest faktem księgowym, więc
     program go nie zgaduje (reguła 5).
 
-    Okres zamknięty kończy się `ksiegi.model.OkresZamknietyError` z
+    Okres zamknięty kończy się odmową `ksiegi.okres_zamkniety` z
     wnętrza `zadekretuj_fakture_sprzedazy` — bez własnego tłumaczenia
     na inny typ, dokładnie jak w `wystaw_zadekretuj_i_zasil_rejestr`."""
     wymagaj_ksiegi_handlowe(cfg)
@@ -550,10 +502,10 @@ def dokoncz_dekretacje(
             f for f in niezaksiegowane_w_ksiegach(conn) if f.faktura_id == faktura_id
         ]
         if not do_zrobienia:
-            raise BrakNiedokonczonejDekretacjiError(
+            raise FakturyError(
                 f"Faktura id={faktura_id} nie ma niedokończonej dekretacji w "
                 "księgach. Listę faktur do domknięcia pokazuje "
-                "`faktury niezaksiegowane`."
+                "`faktury niezaksiegowane`.", kod="faktury.brak_niedokonczonej_dekretacji"
             )
         faktura = do_zrobienia[0]
 
@@ -721,14 +673,14 @@ def zadekretuj_fakture_zakupu(
     widać, która księga odmówiła.
 
     Sprzedawcę testowego (`NAZWA_SPRZEDAWCY_TESTOWEGO`) sprawdza PRZED
-    `with operacja` i odmawia przez `FakturaTestowaError` (
+    `with operacja` i odmawia przez `faktury.faktura_testowa` (
     wariant A) — dekret dla takiej faktury NIE POWSTAJE, w tej funkcji
     ani w `rv_model.zasilanie_zakup`, do którego wywołanie w ogóle nie
     dochodzi."""
     wymagaj_ksiegi_handlowe(cfg)
     faktura = _wiersz_faktury(conn, tabela="faktura_zakupu", faktura_id=faktura_id)
     if faktura["sprzedawca_nazwa"] == NAZWA_SPRZEDAWCY_TESTOWEGO:
-        raise FakturaTestowaError(
+        raise FakturyError(
             f"Faktura zakupu id={faktura_id} pochodzi od sprzedawcy "
             f"{NAZWA_SPRZEDAWCY_TESTOWEGO!r} — syntetycznej faktury testowej "
             "ze środowiska api-test.ksef.mf.gov.pl. Faktura testowa ze "
@@ -741,7 +693,7 @@ def zadekretuj_fakture_zakupu(
             "Jeśli chodzi o PRAWDZIWĄ fakturę zakupu, pobierz ją na "
             "środowisku produkcyjnym (`ksef pull --srodowisko prod "
             "--potwierdzam-srodowisko`) — dokument ze środowiska "
-            "testowego nie stanie się prawdziwy przez zadekretowanie."
+            "testowego nie stanie się prawdziwy przez zadekretowanie.", kod="faktury.faktura_testowa"
         )
     podstawienia = dict(konta or {})
     podstawienia["koszt"] = konto_kosztu
@@ -865,7 +817,7 @@ def wystaw_zadekretuj_i_zasil_rejestr(
       `sp_zoo` szablonu `config.toml` tej sekcji nie ma).
     * Nie ma odpowiednika odmowy `faktury.w_zamknietym_miesiacu` z KPiR. Księgi
       rachunkowe odmawiają księgowania w ZAMKNIĘTYM OKRESIE
-      (`model.OkresZamknietyError`), a nie w zamkniętym miesiącu, i mówią
+      (`ksiegi.okres_zamkniety`), a nie w zamkniętym miesiącu, i mówią
       to własnym komunikatem — tłumaczenie go na wyjątek KPiR
       zaciemniałoby, która księga odmówiła.
 

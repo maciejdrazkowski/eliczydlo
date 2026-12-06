@@ -29,6 +29,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Literal
 
+from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
 from eliczydlo.core import db, dziennik as core_dziennik
 from eliczydlo.core.transakcja import transakcja
 
@@ -72,27 +73,6 @@ STATUSY_W_KSIEGACH: tuple[str, ...] = ("zatwierdzony", "stornowany")
 _STO = Decimal("100")
 
 
-class KwotaPozaGroszemError(ValueError):
-    """Kwota ma dokładność drobniejszą niż grosz.
-
-    Księga rachunkowa nie zna ułamka grosza, a zaokrąglenie w tym
-    miejscu byłoby wartością zastępczą wstawioną za człowieka — patrz
-    docstring modułu."""
-
-
-class OkresNieznanyError(RuntimeError):
-    """Dla wskazanej daty nie ma otwartego okresu obrotowego.
-
-    Program NIE zakłada okresu domyślnie i nie zgaduje, że chodzi o rok
-    kalendarzowy tej daty: pierwszy okres obrotowy spółki wolno połączyć
-    z rokiem następnym, więc granice okresu są odpowiedzią właściciela,
-    a nie funkcją daty."""
-
-
-class OkresZamknietyError(RuntimeError):
-    """Okres obrotowy jest zamknięty — nowy dekret w nim nie powstanie."""
-
-
 def na_grosze(kwota: Decimal) -> int:
     """Zamienia kwotę na liczbę groszy ze znakiem.
 
@@ -101,17 +81,17 @@ def na_grosze(kwota: Decimal) -> int:
     a nie błąd.
     """
     if not isinstance(kwota, Decimal):
-        raise KwotaPozaGroszemError(
-            f"Kwota zapisu musi być typu Decimal, otrzymano {type(kwota).__name__}."
+        raise NieprawidloweDaneError(
+            f"Kwota zapisu musi być typu Decimal, otrzymano {type(kwota).__name__}.", kod="kwota_poza_groszem"
         )
     pomnozona = kwota * _STO
     if pomnozona != pomnozona.to_integral_value():
-        raise KwotaPozaGroszemError(
+        raise NieprawidloweDaneError(
             f"Kwota {kwota} jest drobniejsza niż grosz. Księga rachunkowa "
             "nie zna ułamka grosza, a zaokrąglenie w tym miejscu potrafi "
             "rozbić równość Wn = Ma. Zaokrąglij kwotę tam, gdzie powstaje "
             "(przy podziale dokumentu na pozycje dekretu), i podaj tu "
-            "wartość z dokładnością do grosza."
+            "wartość z dokładnością do grosza.", kod="kwota_poza_groszem"
         )
     return int(pomnozona)
 
@@ -215,10 +195,6 @@ def okresy(conn: sqlite3.Connection) -> list[OkresObrotowy]:
     ]
 
 
-class OkresNieistniejeError(RuntimeError):
-    """Nie ma okresu obrotowego o tym identyfikatorze."""
-
-
 def okres_po_id(conn: sqlite3.Connection, okres_id: int) -> OkresObrotowy:
     """Okres wskazany identyfikatorem — albo odmowa.
 
@@ -233,9 +209,9 @@ def okres_po_id(conn: sqlite3.Connection, okres_id: int) -> OkresObrotowy:
         "SELECT * FROM okres_obrotowy WHERE id = ?", (okres_id,)
     ).fetchone()
     if wiersz is None:
-        raise OkresNieistniejeError(
+        raise KsiegiError(
             f"Nie ma okresu obrotowego o identyfikatorze {okres_id}. Otwarte "
-            "okresy pokazuje `ksiegi okres lista`."
+            "okresy pokazuje `ksiegi okres lista`.", kod="ksiegi.okres_nieistnieje"
         )
     return _z_wiersza(wiersz)
 
@@ -259,18 +235,18 @@ def wymagaj_okres_otwarty(conn: sqlite3.Connection, dzien: date) -> OkresObrotow
     odmowa — bez wartości zastępczej i bez zakładania okresu w locie."""
     okres = okres_dla_daty(conn, dzien)
     if okres is None:
-        raise OkresNieznanyError(
+        raise KsiegiError(
             f"Dzień {dzien.isoformat()} nie należy do żadnego okresu "
             "obrotowego. Program nie zakłada okresu za właściciela — "
             "granice pierwszego roku obrotowego (który wolno połączyć z "
-            "następnym) są jego decyzją. Otwórz okres obejmujący tę datę."
+            "następnym) są jego decyzją. Otwórz okres obejmujący tę datę.", kod="ksiegi.okres_nieznany"
         )
     if okres.status == "zamkniety":
-        raise OkresZamknietyError(
+        raise KsiegiError(
             f"Okres obrotowy „{okres.nazwa}” "
             f"({okres.data_od.isoformat()}–{okres.data_do.isoformat()}) jest "
             "zamknięty — nie da się w nim zaksięgować nowego dekretu. "
             "Dokument dotyczący zamkniętego okresu księguje się w okresie "
-            "bieżącym."
+            "bieżącym.", kod="ksiegi.okres_zamkniety"
         )
     return okres

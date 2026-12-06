@@ -13,8 +13,9 @@ nawigacji, nigdy jako `if spółka` w module domenowym.
 Sama forma prawna jest przedmiotem osobnej zmiany; ten moduł jest
 miejscem, w którym się o nią zapyta, gdy powstanie.
 
-Wyjątki domenowe (`DekretNiezbilansowanyError`, `OkresZamknietyError`,
-`KontoNieznaneError`, …) propagują się BEZ zmiany typu — wołający
+Wyjątki domenowe (`ksiegi.dekret_niezbilansowany`,
+`ksiegi.okres_zamkniety`, `ksiegi.konto_nieznane`, …) propagują się
+BEZ zmiany typu — wołający
 decyduje, jak je pokazać.
 """
 

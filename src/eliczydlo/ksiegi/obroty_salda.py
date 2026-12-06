@@ -67,6 +67,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
+from eliczydlo.bledy import KsiegiError
 from eliczydlo.ksiegi.model import (
     STATUSY_W_KSIEGACH,
     OkresObrotowy,
@@ -76,16 +77,6 @@ from eliczydlo.ksiegi.model import (
 
 _ZERO = Decimal("0")
 _STATUSY_SQL = ", ".join("?" for _ in STATUSY_W_KSIEGACH)
-
-
-class ZestawienieNiezgodneError(RuntimeError):
-    """Sumy kolumn zestawienia się nie domykają.
-
-    To NIE jest błąd użytkownika i nie da się go poprawić wpisem —
-    znaczy, że do księgi trafiła kwota z pominięciem zatwierdzenia
-    dekretu (ręczny SQL) albo że odczyt liczy źle. Zestawienie, które
-    się nie domyka, nie jest zestawieniem gorszej jakości; jest
-    dowodem, że kontrola przestała działać."""
 
 
 @dataclass(frozen=True)
@@ -189,14 +180,14 @@ class ZestawienieObrotowISald:
                 f"(różnica {self.suma_sald_wn - self.suma_sald_ma})"
             )
         if rozbiezne:
-            raise ZestawienieNiezgodneError(
+            raise KsiegiError(
                 "Zestawienie obrotów i sald się nie domyka — "
                 + "; ".join(rozbiezne)
                 + ". Każdy zatwierdzony dekret ma sumę Wn równą sumie Ma, więc "
                 "ta różnica nie może pochodzić z poprawnie zaksięgowanego "
                 "dokumentu: albo kwota trafiła do bazy z pominięciem "
                 "zatwierdzenia dekretu (ręczny SQL), albo odczyt liczy źle. "
-                "To nie jest stan do poprawienia wpisem."
+                "To nie jest stan do poprawienia wpisem.", kod="ksiegi.zestawienie_niezgodne"
             )
 
 

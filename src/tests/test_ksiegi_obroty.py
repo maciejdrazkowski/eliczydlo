@@ -34,7 +34,7 @@ from eliczydlo.core import db
 from eliczydlo.ksiegi import eksport as ksiegi_eksport
 from eliczydlo.ksiegi import ksiega_glowna, model, obroty_salda
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
-from eliczydlo.ksiegi.obroty_salda import ZestawienieNiezgodneError
+from eliczydlo.bledy import KsiegiError
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
@@ -386,17 +386,19 @@ def test_dzien_spoza_okresu_jest_odmawiany_a_nie_przycinany(
 
 
 def test_nieznany_okres_odmawia(conn: sqlite3.Connection):
-    with pytest.raises(model.OkresNieistniejeError):
+    with pytest.raises(KsiegiError) as exc:
         uslugi_ksiegi.obroty_i_salda(conn, okres_id=999)
+    assert exc.value.kod == "ksiegi.okres_nieistnieje"
 
 
 def test_ksiega_nieznanego_konta_odmawia(
     conn: sqlite3.Connection, okres: model.OkresObrotowy
 ):
-    from eliczydlo.ksiegi.plan_kont import KontoNieznaneError
+    from eliczydlo.bledy import KsiegiError
 
-    with pytest.raises(KontoNieznaneError):
+    with pytest.raises(KsiegiError) as exc:
         ksiega_glowna.ksiega_konta(conn, konto_numer="999", okres=okres)
+    assert exc.value.kod == "ksiegi.konto_nieznane"
 
 
 # --- analityka --------------------------------------------------------
@@ -519,8 +521,9 @@ def test_zestawienie_odmawia_gdy_kwota_ominela_zatwierdzenie(
 
     zestawienie = obroty_salda.zestawienie(conn, okres=okres)
     assert not zestawienie.zgadza_sie
-    with pytest.raises(ZestawienieNiezgodneError) as wyjatek:
+    with pytest.raises(KsiegiError) as wyjatek:
         zestawienie.sprawdz()
+    assert wyjatek.value.kod == "ksiegi.zestawienie_niezgodne"
     komunikat = str(wyjatek.value)
     assert "obroty okresu" in komunikat
     assert "salda" in komunikat

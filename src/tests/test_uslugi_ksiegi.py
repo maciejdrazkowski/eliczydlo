@@ -23,11 +23,11 @@ from pathlib import Path
 
 import pytest
 
-from eliczydlo.bledy import BazaError
+from eliczydlo.bledy import BazaError, KsiegiError
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
-from eliczydlo.ksiegi.dziennik import DekretNiezbilansowanyError, PozycjaDekretu
+from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
@@ -112,7 +112,7 @@ def test_odmowa_niezbilansowana_nie_zostawia_sladu_zmiany(gotowa: sqlite3.Connec
     """Ślad o zdarzeniu, do którego NIE DOSZŁO, byłby gorszy niż brak
     śladu — cała transakcja się wycofuje."""
     przed = gotowa.execute("SELECT COUNT(*) FROM dziennik_zdarzen").fetchone()[0]
-    with pytest.raises(DekretNiezbilansowanyError):
+    with pytest.raises(KsiegiError) as exc:
         uslugi_ksiegi.zaksieguj_dekret(
             gotowa,
             kontekst=kontekst_testowy(),
@@ -124,6 +124,7 @@ def test_odmowa_niezbilansowana_nie_zostawia_sladu_zmiany(gotowa: sqlite3.Connec
                 PozycjaDekretu("700", "Ma", Decimal("90.00")),
             ],
         )
+    assert exc.value.kod == "ksiegi.dekret_niezbilansowany"
     assert gotowa.execute("SELECT COUNT(*) FROM dziennik_zdarzen").fetchone()[0] == przed
 
 
@@ -247,7 +248,7 @@ def test_cli_odmawia_dekretu_niezbilansowanego(repo: Path):
     )
     _uruchom(repo, "ksiegi", "konto", "zasiej", "--od", "2027-01-01")
 
-    with pytest.raises(DekretNiezbilansowanyError):
+    with pytest.raises(KsiegiError) as exc:
         _uruchom(
             repo, "ksiegi", "dekret", "ksieguj",
             "--data-operacji", "2027-03-01",
@@ -256,6 +257,7 @@ def test_cli_odmawia_dekretu_niezbilansowanego(repo: Path):
             "--pozycja", "200:Wn:100,00",
             "--pozycja", "700:Ma:90,00",
         )
+    assert exc.value.kod == "ksiegi.dekret_niezbilansowany"
     conn = _baza(repo)
     try:
         assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
