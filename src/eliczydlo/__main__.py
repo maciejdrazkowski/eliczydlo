@@ -7930,7 +7930,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "do KSeF niepóźniej niż w następnym dniu roboczym po dniu "
             "wystawienia. Okresowy wyjątek pozwalający NIE dosyłać "
             "(sprzedaż do 10 000 zł w miesiącu, art. 145m ustawy o VAT, "
-            "Dz.U. 2025 poz. 1203) wygasł 31.12.2026. Zadeklarowaną "
+            "Dz.U. 2025 poz. 1203) obowiązuje do 31.12.2026. Zadeklarowaną "
             "awarię podaje --awaria"
         ),
     )

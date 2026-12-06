@@ -61,10 +61,13 @@ from eliczydlo.terminarz.swieta import swieta_ustawowe
 
 def _czy_dzien_roboczy(dzien: date) -> bool:
     """Nie sobota, nie niedziela, nie święto ustawowe — ten sam predykat,
-    na którym stoi `terminarz.model.przesun_na_dzien_roboczy` (art. 12
-    § 5 Ordynacji podatkowej, t.j. Dz.U. 2026 poz. 622: sobota jest
-    traktowana jak dzień ustawowo wolny; święta liczy
-    `terminarz.swieta.swieta_ustawowe`)."""
+    na którym stoi `terminarz.model.przesun_na_dzien_roboczy`. Dzień
+    roboczy to dzień niebędący sobotą, niedzielą ani dniem ustawowo
+    wolnym; święta liczy `terminarz.swieta.swieta_ustawowe`. W biegu
+    terminu liczonego w dniach roboczych dzień zdarzenia nie wchodzi
+    do biegu (art. 12 § 1 Ordynacji podatkowej, t.j. Dz.U. 2026
+    poz. 622), a § 5 przesuwa tylko ostatni dzień terminu przypadający
+    na dzień wolny."""
     if dzien.weekday() >= 5:
         return False
     return dzien not in swieta_ustawowe(dzien.year)

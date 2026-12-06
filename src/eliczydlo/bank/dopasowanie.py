@@ -280,7 +280,8 @@ def _dopasuj_sprzedaz(conn: sqlite3.Connection, kwota_abs: Decimal, opis: str) -
 #: numer identyfikujący fakturę w KSeF albo identyfikator zbiorczy
 #: (art. 108g ust. 1 ustawy o VAT, t.j. Dz.U. 2026 poz. 1263); przepis
 #: stosuje się do płatności dokonanych od 1.01.2027 (art. 17 ustawy
-#: nowelizującej z 5.08.2025 r., Dz.U. 2025 poz. 1203).
+#: z 16.06.2023 r., Dz.U. 2023 poz. 1598, w brzmieniu art. 2 pkt 3
+#: ustawy z 5.08.2025 r., Dz.U. 2025 poz. 1203).
 OD_KIEDY_NUMER_KSEF_W_TYTULE = date(2027, 1, 1)
 
 

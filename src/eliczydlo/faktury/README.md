@@ -59,7 +59,7 @@ nowa kolumna).
   przypadku to offline24 (art. 106nda ust. 1-2 ustawy o VAT, t.j. Dz.U. 2026 poz. 1263): legalny
   w każdym roku, z dosyłką do KSeF niepóźniej niż w następnym dniu roboczym po dniu wystawienia;
   okresowy wyjątek pozwalający NIE dosyłać (sprzedaż do 10 000 zł w miesiącu, art. 145m ustawy
-  o VAT, Dz.U. 2025 poz. 1203) obowiązywał tylko do 31.12.2026. Zadeklarowaną awarię podaje opcja
+  o VAT, Dz.U. 2025 poz. 1203) obowiązuje do 31.12.2026. Zadeklarowaną awarię podaje opcja
   `--awaria` o wartości: `awaria` (ogłoszona w Biuletynie Informacji Publicznej, art. 106ne ust. 1
   w zw. z art. 106nf, dosyłka 7 dni roboczych od zakończenia), `niedostepnosc` (art. 106nh, dosyłka
   następny dzień roboczy po zakończeniu) albo `komunikat` (ogłoszona w środkach przekazu,

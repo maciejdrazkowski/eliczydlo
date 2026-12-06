@@ -297,7 +297,7 @@ REGULY: tuple[Regula, ...] = (
             "2025 poz. 1242): od dnia 1 stycznia 2026 r. 4806 zł. Próg "
             "odsetek w ZUS to 1% tej kwoty (art. 23 ust. 1a ustawy o "
             "systemie ubezpieczeń społecznych, t.j. Dz.U. 2026 poz. 1474), "
-            "czyli 48,06 zł. Sprawdzone 6.12.2026 w tekstach ogłoszonych"
+            "czyli 48,06 zł (§ 1 rozporządzenia, Dz.U. 2025 poz. 1242)."
         ),
         zakres=ZAKRES_INFORMACYJNY,
     ),
@@ -311,8 +311,8 @@ REGULY: tuple[Regula, ...] = (
             "wysokości minimalnego wynagrodzenia za pracę w 2027 r. (Dz.U. "
             "2026 poz. 1213): od dnia 1 stycznia 2027 r. 4950 zł. Próg "
             "odsetek w ZUS to 1% tej kwoty (art. 23 ust. 1a ustawy o "
-            "systemie ubezpieczeń społecznych), czyli 49,50 zł. Sprawdzone "
-            "6.12.2026 w tekście ogłoszonym"
+            "systemie ubezpieczeń społecznych), czyli 49,50 zł (§ 1 "
+            "rozporządzenia, Dz.U. 2026 poz. 1213)."
         ),
         zakres=ZAKRES_INFORMACYJNY,
     ),
