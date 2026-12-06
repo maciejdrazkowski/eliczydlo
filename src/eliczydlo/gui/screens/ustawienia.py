@@ -37,9 +37,11 @@ przez dialog.
 ## Wniosek o certyfikat KSeF
 
 Karta „Certyfikat KSeF” zleca `polecenia.wniosek_certyfikat_ksef` —
-ten sam adapter, co `ksef certyfikat-wniosek` i strona — w wątku bazy,
-bo okno ma sieć tak samo, w jakiej wysyła JPK i pull (strona nie ma
-sieci i dlatego idzie przez kolejkę). Walidacja nazwy idzie PRZED
+ten sam adapter co strona (przez kolejkę workera) — w wątku bazy,
+bo okno ma sieć tak samo, w jakiej wysyła JPK i pull; `ksef
+certyfikat-wniosek` woła tę samą funkcję domenową
+(`ksef.certyfikaty.zloz_i_zapisz`) wprost, wzorem `jpk wyslij`.
+Walidacja nazwy idzie PRZED
 dialogiem potwierdzenia: wniosek tworzy zasób w KSeF i liczy się do
 limitu podmiotu, więc odmowa walidacji nie może nawet otwierać okna
 o skutku nieodwracalnym. Przycisk jest wyłączony od zlecenia do

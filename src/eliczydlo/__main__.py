@@ -4325,17 +4325,13 @@ def _polecenie_ksef_certyfikat_wniosek(args: argparse.Namespace) -> int:
         print("ODMOWA: podaj --nazwa (nowy wniosek) albo --referencja (kontynuacja).")
         return 1
 
-    from eliczydlo.klienci import polecenia as klienci_polecenia
-
     try:
-        wynik = klienci_polecenia.wniosek_certyfikat_ksef(
+        wynik = certyfikaty.zloz_i_zapisz(
             cfg,
-            None,
-            kontekst=None,
-            srodowisko=srodowisko,
-            typ=args.typ,
-            nazwa=args.nazwa or "",
-            referencja=args.referencja,
+            srodowisko,
+            args.typ,
+            args.nazwa or "",
+            numer_referencyjny=args.referencja,
         )
     except (KsefError, SekretyError) as e:
         print(f"BŁĄD: {e}")
