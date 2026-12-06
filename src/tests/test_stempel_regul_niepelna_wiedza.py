@@ -4,7 +4,7 @@
 ląduje w bazie przy zamknięciu miesiąca i ma tam przeleżeć pięć lat do
 ewentualnej kontroli. Wcześniej odpowiadała nieuczciwie: skrót
 liczony był z reguł, które akurat się znalazły, a milczenie o
-brakujących wyglądało dokładnie jak komplet. 15 lutego 2027 r. —
+brakujących wyglądało dokładnie jak komplet. 15 lutego 2028 r. —
 pierwszy dzień, którego program NIE umie policzyć — dostawał stempel
 nieodróżnialny formą od stempla dnia w pełni znanego.
 
@@ -44,8 +44,8 @@ from eliczydlo.podatki import rejestr_regul
 DZIEN_PELNY = date(2026, 7, 1)
 
 #: Pierwszy dzień, którego program nie umie policzyć: kwoty ZUS na rok
-#: składkowy 2027/2028 nie są ogłoszone.
-DZIEN_ZA_HORYZONTEM = date(2027, 2, 15)
+#: składkowy 2028/2029 nie są ogłoszone.
+DZIEN_ZA_HORYZONTEM = date(2028, 2, 15)
 
 #: Dzień z brakiem ZAMIERZONYM — patrz akapit 3 w nagłówku pliku.
 DZIEN_SPRZED_REJESTRU = date(2026, 1, 15)
@@ -200,21 +200,21 @@ def test_zamkniecie_miesiaca_bez_przepisow_stempluje_niepelna_wiedze(
     """Miejsce, w którym kłamstwo trafiało do danych na pięć lat.
 
     Stała tu kiedyś obsługa `BrakRegulyError`, która nie mogła się
-    odpalić nigdy, bo `wersja_regul` łykało brak w środku. Marzec 2027
-    zamykał się więc stemplem wyglądającym na porządny.
+    odpalić nigdy, bo `wersja_regul` łykało brak w środku. Miesiąc poza
+    horyzontem zamykał się więc stemplem wyglądającym na porządny.
 
     Zamknięcie ma nadal przechodzić — zamknięcie księgi to czynność
     księgowa i nie ma powodu wstrzymywać jej dlatego, że ZUS nie ogłosił
     jeszcze kwot — ale stempel ma mówić prawdę."""
-    zamkniecie.zamknij_miesiac(conn, "2027-03")
+    zamkniecie.zamknij_miesiac(conn, "2028-03")
 
-    stempel = _stempel_zamkniecia(conn, "2027-03")
+    stempel = _stempel_zamkniecia(conn, "2028-03")
     assert stempel is not None, (
         "brak stempla byłby cofnięciem się do NULL-a: zapisem, z którego "
         "nie wynika, czy nie było czego stemplować, czy ktoś zapomniał"
     )
     assert rejestr_regul.czy_stempel_niepelny(stempel) is True
-    assert stempel == rejestr_regul.wersja_regul(date(2027, 3, 1))
+    assert stempel == rejestr_regul.wersja_regul(date(2028, 3, 1))
 
 
 def test_zamkniecie_miesiaca_znanego_stempluje_bez_znacznika(conn: sqlite3.Connection):

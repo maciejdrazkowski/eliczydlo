@@ -161,11 +161,11 @@ def test_dochod_roczny_remanent_poczatkowy_wiekszy_zmniejsza_dochod(conn: sqlite
 
 def test_wylicz_rok_bez_stawek_rzuca_blad_czytelny_przed_remanentem(conn: sqlite3.Connection):
     # Defekt naprawiony: `wylicz` rozstrzyga stawki PRZED
-    # odczytem remanentów — brak stawki_2027.py ma dawać BrakStawekDlaRoku
-    # Error nawet bez ŻADNYCH danych KPIR zapisanych dla roku 2027 (nie
+    # odczytem remanentów — brak stawki_2028.py ma dawać BrakStawekDlaRoku
+    # Error nawet bez ŻADNYCH danych KPIR zapisanych dla roku 2028 (nie
     # RokNiekompletnyError, który wymagałby najpierw dotarcia do remanentu).
-    with pytest.raises(stawki.BrakStawekDlaRokuError, match="2027"):
-        pit36l_roczny.wylicz(conn, 2027)
+    with pytest.raises(stawki.BrakStawekDlaRokuError, match="2028"):
+        pit36l_roczny.wylicz(conn, 2028)
 
 
 def test_wylicz_bez_remanentu_koncowego_rzuca_niekompletny(conn: sqlite3.Connection):

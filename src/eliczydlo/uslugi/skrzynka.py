@@ -28,7 +28,7 @@ odhaczenie.
 
 ## Skąd biorą się pozycje
 
-Siedem źródeł, każde już istniejące — ten moduł niczego nie liczy sam,
+Dziesięć źródeł, każde już istniejące — ten moduł niczego nie liczy sam,
 tylko AGREGUJE (wzorzec: `uslugi.diagnostyka.stan_systemu`):
 
 | źródło | funkcja | co wnosi |
@@ -40,6 +40,9 @@ tylko AGREGUJE (wzorzec: `uslugi.diagnostyka.stan_systemu`):
 | Dziennik | `uslugi.diagnostyka.nieudane_operacje` | nieudane biegi backupu, eksportu, pobrań |
 | Automat KSeF | `uslugi.harmonogram.ostrzezenie_dla_pulpitu` | milczący albo przerwany automat pobierania |
 | Rozliczenie roczne | `uslugi.podatki.dane_rozliczenia_rocznego` | karta „Brakujące elementy" |
+| Zaległości | `uslugi.zaleglosci.zaleglosci` | wymagalne terminy zaliczki PIT i składki zdrowotnej bez pokrycia wpłatą |
+| Umowy i polisy | `uslugi.umowy.wygasajace` | umowy i polisy wygasające w progu z `config.toml` albo wygasłe i niezamknięte |
+| Stawki na nowy rok | `podatki.stawki.gotowosc_roku` | od 1 grudnia: brak modułu stawek albo reguł rejestru na rok następny, z aktami, z których wartość wziąć |
 
 Awaria JEDNEGO źródła nie gasi skrzynki — każde jest w osobnym
 `try/except`, a powód trafia do `Skrzynka.bledy_zrodel` (ten sam wzorzec
@@ -74,6 +77,7 @@ from typing import Literal
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.kpir.stan import stan_ksiegi
+from eliczydlo.podatki import stawki as podatki_stawki
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.terminarz.model import najblizsze
 from eliczydlo.uslugi import cit as uslugi_cit
@@ -163,8 +167,8 @@ class PozycjaSkrzynki:
     #: na ekranie. Pusty, gdy `termin` jest `None`.
     termin_tekst: str
     #: Skąd pozycja przyszła: 'KSeF', 'Bank', 'JPK', 'Terminarz',
-    #: 'Zamknięcia', 'Dziennik', 'Rozliczenie roczne', 'Konfiguracja'.
-    #: Pigułka przy wierszu na makiecie.
+    #: 'Zamknięcia', 'Dziennik', 'Rozliczenie roczne', 'Konfiguracja',
+    #: 'Stawki'. Pigułka przy wierszu na makiecie.
     zrodlo: str
     #: Nazwa ekranu, do którego odsyła wiersz — ta sama konwencja co
     #: `rozliczenie.Problem.cel_nawigacji` („Dokumenty", „Wysyłki").
@@ -1141,6 +1145,62 @@ def _pozycje_umow(
     )
 
 
+# --- źródło 9: stawki podatkowe na rok następny -----------------------------
+
+
+def _pozycje_stawek(dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
+    """Od 1 grudnia: czy program policzy każdy miesiąc roku następnego.
+
+    Pierwsza odmowa z braku stawek przychodzi w styczniu (DRA za styczeń)
+    albo lutym (zaliczka za styczeń), czyli gdy kwotę już trzeba zapłacić.
+    Grudzień jest ostatnim momentem, żeby ją uprzedzić. Pozycja pokazuje
+    brak modułu `stawki_{rok}.py` i każde pole rejestru, którego na ten rok
+    nie ma, z aktem, z którego wartość wziąć — liczy to
+    `podatki.stawki.gotowosc_roku`, to źródło tylko układa zdanie.
+    Rok kompletny nie daje nic: skrzynka nie ostrzega „na wszelki
+    wypadek"."""
+    if dzisiaj.month != 12:
+        return ()
+    rok = dzisiaj.year + 1
+    gotowosc = podatki_stawki.gotowosc_roku(rok)
+    if gotowosc.kompletna:
+        return ()
+    braki = gotowosc.opis_brakow()
+    if gotowosc.modul_dostepny:
+        tytul = f"Niekompletne stawki podatkowe na {rok} r."
+        zdanie = (
+            f"Moduł stawek na {rok} r. jest, ale rejestr reguł nie zna "
+            "części wartości, więc zaliczki i składki za część miesięcy "
+            f"tego roku nie policzą się: {braki}."
+        )
+    else:
+        tytul = f"Brak stawek podatkowych na {rok} r."
+        zdanie = (
+            f"Program nie policzy zaliczek PIT, składki zdrowotnej ani DRA "
+            f"za {rok} r.: {braki}."
+        )
+    termin = date(rok, 1, 1)
+    return (
+        PozycjaSkrzynki(
+            identyfikator=f"stawki:{rok}",
+            kategoria="Do decyzji",
+            waga="Wysoki",
+            tytul=tytul,
+            zdanie=zdanie,
+            termin=termin,
+            termin_tekst=_termin_tekst(termin, dzisiaj),
+            zrodlo="Stawki",
+            cel_nawigacji="Ustawienia firmy",
+            naprawa=(
+                f"Zaktualizuj program do wersji ze stawkami na {rok} r. "
+                f"(plik podatki/stawki_{rok}.py i rejestr reguł); stan reguł "
+                f"sprawdź: python -m eliczydlo podatki gotowosc "
+                f"--na-dzien {rok}-02-01"
+            ),
+        ),
+    )
+
+
 # --- agregat ---------------------------------------------------------------
 
 
@@ -1202,6 +1262,7 @@ def skrzynka_pracy(
         ("Automat KSeF", lambda: _pozycje_automatu(conn, teraz=teraz)),
         ("Rozliczenie roczne", lambda: _pozycje_roczne(cfg, conn, rok, dzisiaj)),
         ("Umowy i polisy", lambda: _pozycje_umow(cfg, conn, dzisiaj)),
+        ("Stawki na nowy rok", lambda: _pozycje_stawek(dzisiaj)),
     )
 
     for nazwa, policz in zrodla:

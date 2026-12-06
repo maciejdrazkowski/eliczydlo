@@ -98,8 +98,8 @@ def test_pobierz_dane_pit36_roczny_deleguje_do_modulu_domenowego(tmp_path, conn)
 
 
 def test_pobierz_dane_pit36_roczny_propaguje_bledy_bez_zmiany_typu(tmp_path, conn):
-    with pytest.raises(stawki.BrakStawekDlaRokuError, match="2027"):
-        uslugi_podatki.pobierz_dane_pit36_roczny(_cfg(tmp_path), conn, 2027)
+    with pytest.raises(stawki.BrakStawekDlaRokuError, match="2028"):
+        uslugi_podatki.pobierz_dane_pit36_roczny(_cfg(tmp_path), conn, 2028)
 
 
 def test_zapisz_wydruk_pit36_zapisuje_plik(tmp_path, conn):

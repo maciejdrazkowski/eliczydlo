@@ -382,11 +382,12 @@ def dwa_podmioty_jdg_i_spolka(tmp_path, _rejestr_podmiotow_pod_tmp) -> DwaPodmio
 
 @pytest.fixture
 def atrapa_2027(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
-    """ATRAPA modułu stawek 2027 i reguł rejestru ZUS od 2027-02-01 (modułu
-    `stawki_2027` jeszcze nie ma, czeka na obwieszczenie MF). Wartości są
-    CELOWO inne niż w `stawki_2026` (stawka 20%, limit odliczenia 250 zł,
-    składki społeczne 100 zł miesięcznie), żeby test padał, gdy silnik policzy
-    2027 modułem 2026. Nie są danymi podatkowymi. Zwraca moduł atrapy, żeby
+    """ATRAPA modułu stawek 2027 i reguł rejestru ZUS od 2027-02-01
+    (na miejsce prawdziwych, które od 06.12.2026 są w rejestrze). Wartości są
+    CELOWO inne niż w `stawki_2026` i w `stawki_2027` (stawka 20%, limit
+    odliczenia 250 zł, składki społeczne 100 zł miesięcznie, minimum 450 zł),
+    żeby test padał, gdy silnik policzy 2027 modułem 2026 albo modułem 2027
+    zamiast atrapy. Nie są danymi podatkowymi. Zwraca moduł atrapy, żeby
     test mógł nadpisać pojedynczą stałą."""
     modul = ModuleType("stawki_2027_atrapa")
     modul.PIT_LINIOWY_STAWKA = Decimal("0.20")  # type: ignore[attr-defined]
@@ -411,7 +412,26 @@ def atrapa_2027(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
             (rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ, "5000.00"),
         )
     )
-    monkeypatch.setattr(rejestr_regul, "REGULY", rejestr_regul.REGULY + atrapy_regul)
+    # Prawdziwe reguły roku składkowego 2027/2028 schodzą: przy dwóch regułach
+    # o tym samym początku `obowiazujaca` bierze tę wcześniejszą w rejestrze,
+    # czyli prawdziwą, i atrapa nie miałaby wpływu na wynik.
+    monkeypatch.setattr(
+        rejestr_regul,
+        "REGULY",
+        tuple(
+            r
+            for r in rejestr_regul.REGULY
+            if not (
+                r.klucz
+                in {
+                    rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM,
+                    rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ,
+                }
+                and r.obowiazuje_od >= date(2027, 2, 1)
+            )
+        )
+        + atrapy_regul,
+    )
     return modul
 
 
