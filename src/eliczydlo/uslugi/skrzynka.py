@@ -1401,29 +1401,60 @@ def _pozycje_stawek(dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
 _PROG_OSTRZEZENIA_PROCENT = int(uslugi_zwolnienie_vat.PROG_OSTRZEZENIA * 100)
 _PROG_ALARMU_PROCENT = int(uslugi_zwolnienie_vat.PROG_ALARMU * 100)
 
-#: Dopisek do każdej pozycji limitu: suma pochodzi z pełnego rejestru
-#: sprzedaży, bo rejestr nie oznacza sprzedaży wyłączonych z limitu
-#: (art. 113 ust. 2). Skutek: pozycja może wejść za wcześnie, nigdy za
-#: późno — ostrożne liczenie jest tu właściwe, ale musi być powiedziane
-#: wprost, żeby pozycja „przekroczony" nie brzmiała jak rozstrzygnięcie
-#: podatkowe, którym nie jest.
+#: Warunek otwierający pozycje „przekroczony" i „utrata": suma licznika
+#: pochodzi z pełnego rejestru sprzedaży, a rejestr nie oznacza sprzedaży
+#: wyłączonych z limitu (art. 113 ust. 2: dostawy i usługi zwolnione z
+#: art. 43 ust. 1 oraz środki trwałe mogą sumę zawyżać). Dopóki podatnik
+#: nie potwierdzi w ewidencji, że tych wyłączeń u niego nie ma, teksty nie
+#: orzekają o utracie prawa wprost, a polecenie rejestracji jako czynny
+#: podatnik jest warunkowe.
+_WARUNEK_REJESTRU = (
+    "Według rejestru, bez wyłączeń z art. 113 ust. 2 ustawy o VAT "
+    "(sprzedaż zwolniona z art. 43 ust. 1 i środki trwałe mogą sumę "
+    "zawyżać), "
+)
+
+#: Dopisek do pozycji „ostrzeżenie" i „alarm": suma pochodzi z pełnego
+#: rejestru sprzedaży, bo rejestr nie oznacza sprzedaży wyłączonych
+#: z limitu (art. 113 ust. 2). Pozycje „przekroczony" i „utrata" mówią ten
+#: sam warunek na swoim początku (`_WARUNEK_REJESTRU`), więc dopisek tylko
+#: tu się nie powtarza.
 _UWAGA_DO_SUMY_LIMITU = (
     " Suma pochodzi z pełnego rejestru sprzedaży, bez wyłączeń z art. 113 "
     "ust. 2 ustawy o VAT, więc bywa zawyżona — program ostrzega ostrożnie."
 )
 
 #: Skutek przekroczenia na rok NASTĘPNY — jedno źródło dla pozycji
-#: „przekroczony": art. 113 ust. 1 liczy sprzedaż łącznie w poprzednim
-#: ani bieżącym roku podatkowym, więc rok po przekroczeniu zwolnienia
-#: nie dostaje, a powrót jest możliwy najwcześniej po upływie roku
-#: licząc od końca roku, w którym prawo utracono (art. 113 ust. 11).
+#: „przekroczony": art. 113 ust. 1 ocenia limit osobno w poprzednim i
+#: osobno w bieżącym roku podatkowym, więc suma nad limit w tym roku
+#: pozbawia zwolnienia roku następnego, a powrót jest możliwy najwcześniej
+#: po upływie roku licząc od końca roku, w którym prawo utracono
+#: (art. 113 ust. 11).
 def _skutek_na_rok_nastepny(rok: int) -> str:
     return (
         f" Skutek sięga roku następnego: art. 113 ust. 1 liczy sprzedaż "
-        f"łącznie w poprzednim ani bieżącym roku podatkowym, więc w "
+        f"osobno w poprzednim i osobno w bieżącym roku podatkowym, więc w "
         f"{rok + 1} r. zwolnienie nie przysługuje, a ponowne skorzystanie "
         f"z niego jest możliwe najwcześniej od 1 stycznia {rok + 2} r. "
         "(art. 113 ust. 11)."
+    )
+
+
+#: Przypomnienie o przemieszczeniu własnych towarów (art. 113 ust. 1a,
+#: od 2027 r.): od tego roku do limitu wlicza się też czynności, których
+#: rejestr nie prowadzi (sprzedaż krajowa), więc suma może być zaniżona
+#: i właściciel musi doliczyć je sam. Warunek na roku SUMOWANYM
+#: (`licznik.rok` albo `licznik.rok_utraty`): za rok 2026 stara treść
+#: (art. 5 poz. 1270), więc pozycja 2027 oceniająca rok 2026 zdania nie
+#: dostaje.
+def _wzmianka_o_przemieszczeniu(rok_sumowany: int) -> str:
+    if rok_sumowany < uslugi_zwolnienie_vat.ROK_PRZEMIESZCZENIA_W_LIMICIE:
+        return ""
+    return (
+        " Od 2027 r. do limitu wlicza się też przemieszczenie własnych "
+        "towarów do innego państwa UE (art. 113 ust. 1a ustawy o VAT), "
+        "którego rejestr nie prowadzi; jeżeli je wykonujesz, dolicz je "
+        "do sumy ręcznie."
     )
 
 
@@ -1450,25 +1481,27 @@ def _pozycje_limitu_vat(
                 waga="Wysoki",
                 tytul=f"W {licznik.rok} r. zwolnienie z VAT nie przysługuje",
                 zdanie=(
-                    f"{licznik.zdanie_naruszenia()}. Prawo do zwolnienia "
-                    f"utracono w {licznik.rok_utraty} r. (art. 113 ust. 5), "
-                    "a art. 113 ust. 1 liczy sprzedaż łącznie w poprzednim "
-                    f"ani bieżącym roku podatkowym, więc w {licznik.rok} r. "
-                    "zwolnienie nie przysługuje: ceny i faktury z naliczonym "
-                    "VAT. Ponowne skorzystanie ze zwolnienia jest możliwe "
-                    "najwcześniej od 1 stycznia "
+                    _WARUNEK_REJESTRU
+                    + licznik.zdanie_naruszenia()
+                    + f". Prawo do zwolnienia utracono w {licznik.rok_utraty} "
+                    "r. (art. 113 ust. 5), a art. 113 ust. 1 liczy sprzedaż "
+                    "osobno w poprzednim i osobno w bieżącym roku podatkowym, "
+                    f"więc w {licznik.rok} r. zwolnienie nie przysługuje: ceny "
+                    "i faktury z naliczonym VAT. Ponowne skorzystanie ze "
+                    "zwolnienia jest możliwe najwcześniej od 1 stycznia "
                     f"{licznik.najwczesniejszy_powrot} r. (art. 113 ust. 11)."
-                    + _UWAGA_DO_SUMY_LIMITU
+                    + _wzmianka_o_przemieszczeniu(licznik.rok_utraty)
                 ),
                 termin=None,
                 termin_tekst="",
                 zrodlo="VAT",
                 cel_nawigacji="VAT i JPK",
                 naprawa=(
-                    "Naliczaj VAT w cenach i fakturach, zgłaszaj sprzedaż "
-                    "w JPK_V7M jako czynny podatnik i złóż aktualizację "
-                    "VAT-R (art. 96 ust. 5 pkt 2), jeśli nie została złożona "
-                    "przed dniem utraty prawa."
+                    "Jeżeli po wyłączeniach z art. 113 ust. 2 limit nadal jest "
+                    "przekroczony, naliczaj VAT w cenach i fakturach, zgłaszaj "
+                    "sprzedaż w JPK_V7M jako czynny podatnik i złóż "
+                    "aktualizację VAT-R (art. 96 ust. 5 pkt 2), jeśli nie "
+                    "została złożona przed dniem utraty prawa."
                 ),
             ),
         )
@@ -1482,6 +1515,7 @@ def _pozycje_limitu_vat(
             "resztę limitu, a od czynności, którą przekroczono limit, zwolnienie "
             "traci moc (art. 113 ust. 5 ustawy o VAT)."
             + _UWAGA_DO_SUMY_LIMITU
+            + _wzmianka_o_przemieszczeniu(licznik.rok)
         )
         naprawa = (
             "Rozważ rezygnację ze zwolnienia (zgłoszenie przed początkiem "
@@ -1495,6 +1529,7 @@ def _pozycje_limitu_vat(
             "(art. 113 ust. 5), a aktualizację zgłoszenia rejestracyjnego VAT-R "
             "trzeba złożyć PRZED dniem utraty prawa (art. 96 ust. 5 pkt 2)."
             + _UWAGA_DO_SUMY_LIMITU
+            + _wzmianka_o_przemieszczeniu(licznik.rok)
         )
         naprawa = (
             "Zrezygnuj ze zwolnienia przed początkiem miesiąca (art. 113 ust. 4) "
@@ -1502,17 +1537,55 @@ def _pozycje_limitu_vat(
             "(art. 96 ust. 5 pkt 2)."
         )
     else:
+        if licznik.uzycie == licznik.limit:
+            # Równość z limitem prawa nie odbiera (ust. 1 zwalnia, gdy
+            # sprzedaż limitu NIE przekroczyła), więc pozycja nie orzeka
+            # o utracie ani o roku następnym: limit doszedł, kolejna
+            # sprzedaż dopiero go przekroczy.
+            return (
+                PozycjaSkrzynki(
+                    identyfikator=f"vat-limit:{rok}",
+                    kategoria="Do decyzji",
+                    waga="Wysoki",
+                    tytul=(
+                        f"Sprzedaż roku {rok} doszła do limitu zwolnienia z VAT"
+                    ),
+                    zdanie=(
+                        _WARUNEK_REJESTRU
+                        + licznik.zdanie_naruszenia()
+                        + ". Równość z limitem prawa jeszcze nie odbiera "
+                        "(art. 113 ust. 1), ale od czynności, którą "
+                        "przekroczono limit, zwolnienie traci moc (art. 113 "
+                        "ust. 5 ustawy o VAT): kolejna sprzedaż będzie "
+                        "tą czynnością."
+                        + _wzmianka_o_przemieszczeniu(licznik.rok)
+                    ),
+                    termin=None,
+                    termin_tekst="",
+                    zrodlo="VAT",
+                    cel_nawigacji="VAT i JPK",
+                    naprawa=(
+                        "Rozważ rezygnację ze zwolnienia (zgłoszenie przed "
+                        "początkiem miesiąca, art. 113 ust. 4) albo "
+                        "zwolnienie tempa sprzedaży do końca roku."
+                    ),
+                ),
+            )
         zdanie = (
-            f"{licznik.zdanie_naruszenia()}. Zwolnienie traci moc od czynności, "
-            "którą przekroczono limit (art. 113 ust. 5 ustawy o VAT); aktualizację "
+            _WARUNEK_REJESTRU
+            + licznik.zdanie_naruszenia()
+            + ". Zwolnienie traci moc od czynności, którą przekroczono "
+            "limit (art. 113 ust. 5 ustawy o VAT); aktualizację "
             "zgłoszenia rejestracyjnego VAT-R składa się przed dniem utraty "
             "prawa (art. 96 ust. 5 pkt 2) — złóż ją, jeśli jeszcze tego nie zrobiono."
-            + _UWAGA_DO_SUMY_LIMITU
             + _skutek_na_rok_nastepny(rok)
+            + _wzmianka_o_przemieszczeniu(licznik.rok)
         )
         naprawa = (
-            "Złóż aktualizację zgłoszenia rejestracyjnego VAT-R (art. 96 ust. 5 "
-            "pkt 2) i od dnia przekroczenia naliczaj VAT w cenach i fakturach."
+            "Jeżeli po wyłączeniach z art. 113 ust. 2 limit nadal jest "
+            "przekroczony, złóż aktualizację zgłoszenia rejestracyjnego "
+            "VAT-R (art. 96 ust. 5 pkt 2) i od dnia przekroczenia naliczaj "
+            "VAT w cenach i fakturach."
         )
     return (
         PozycjaSkrzynki(

@@ -463,7 +463,10 @@ def test_skrzynka_przekroczony_mowi_o_skutku_na_rok_nastepny(
     wynik = uslugi_skrzynka.skrzynka_pracy(_cfg(tmp_path), conn, dzisiaj=DZISIAJ)
     pozycja = next(p for p in wynik.pozycje if p.identyfikator == "vat-limit:2026")
     assert "Skutek sięga roku następnego" in pozycja.zdanie
-    assert "poprzednim ani bieżącym roku podatkowym" in pozycja.zdanie
+    assert "osobno w poprzednim i osobno w bieżącym roku podatkowym" in (
+        pozycja.zdanie
+    )
+    assert "łącznie" not in pozycja.zdanie
     assert "w 2027 r. zwolnienie nie przysługuje" in pozycja.zdanie
     assert "najwcześniej od 1 stycznia 2028 r." in pozycja.zdanie
     assert "art. 113 ust. 11" in pozycja.zdanie
@@ -494,3 +497,190 @@ def test_skrzynka_utrata_prawa_pozycja(conn, tmp_path: Path):
     # Pozycji licznika roku 2027 przy utraconym prawie nie ma: jedno
     # zdanie o stanie prawa zamiast pozornego „zużycia".
     assert not [p for p in wynik.pozycje if p.identyfikator == "vat-limit:2027"]
+
+
+# --- poprawki po kontroli liczb -----------------------------------------------
+
+
+def test_zrodlo_limitu_2027_wskazuje_nowelizacje_poz_1270():
+    """Źródło limitu 2027 w rejestrze reguł wskazuje Dz.U. 2026 poz. 1270
+    (art. 1 pkt 29: nowy art. 113 ust. 1a — od 2027 r. w limicie są też
+    czynności z art. 13 ust. 3, czyli przemieszczenie własnych towarów
+    do innego państwa UE; art. 5: za 2026 r. stara treść) i wiąże
+    „bez zmiany" tylko z kwotą."""
+    regula = rejestr_regul.obowiazujaca(
+        rejestr_regul.LIMIT_ZWOLNIENIA_VAT_ART113, date(2027, 7, 1)
+    )
+    assert regula.wartosc == Decimal("240000.00")
+    assert "poz. 1270" in regula.zrodlo
+    assert "113 ust. 1a" in regula.zrodlo
+    assert "art. 13 ust. 3" in regula.zrodlo
+    assert "art. 5 poz. 1270" in regula.zrodlo
+
+
+def test_skrzynka_przekroczony_zaczyna_od_warunku_rejestru(
+    conn, tmp_path: Path
+):
+    # Suma 250 000,00 zł > limit 240 000,00 zł, ale program liczy z pełnego
+    # rejestru, bez wyłączeń z art. 113 ust. 2: pozycja zaczyna się od
+    # warunku „według rejestru" z nazwanymi wyłączeniami (art. 43 ust. 1,
+    # środki trwałe), a polecenie rejestracji jest warunkowe.
+    _profil_zwolniony(conn)
+    _sprzedaz(conn, "23", "250000.00")
+    wynik = uslugi_skrzynka.skrzynka_pracy(_cfg(tmp_path), conn, dzisiaj=DZISIAJ)
+    pozycja = next(p for p in wynik.pozycje if p.identyfikator == "vat-limit:2026")
+    assert pozycja.zdanie.startswith(
+        "Według rejestru, bez wyłączeń z art. 113 ust. 2 ustawy o VAT"
+    )
+    assert "art. 43 ust. 1" in pozycja.zdanie
+    assert "środki trwałe" in pozycja.zdanie
+    assert pozycja.naprawa.startswith("Jeżeli po wyłączeniach z art. 113 ust. 2")
+    assert "Skutek sięga roku następnego" in pozycja.zdanie
+
+
+def test_skrzynka_utrata_zaczyna_od_warunku_rejestru(conn, tmp_path: Path):
+    # Ta sama zasada dla pozycji utraty prawa z roku poprzedniego: warunek
+    # na początku, polecenie „zgłaszaj jako czynny podatnik" warunkowe.
+    _profil_zwolniony(conn)
+    _sprzedaz_2026_nad_limit(conn, "250000.00", "FV/2026/1")
+    wynik = uslugi_skrzynka.skrzynka_pracy(
+        _cfg(tmp_path), conn, dzisiaj=DZISIAJ_2027
+    )
+    pozycja = next(
+        p for p in wynik.pozycje if p.identyfikator == "vat-utrata:2027"
+    )
+    assert pozycja.zdanie.startswith(
+        "Według rejestru, bez wyłączeń z art. 113 ust. 2 ustawy o VAT"
+    )
+    assert "art. 43 ust. 1" in pozycja.zdanie
+    assert "środki trwałe" in pozycja.zdanie
+    assert pozycja.naprawa.startswith("Jeżeli po wyłączeniach z art. 113 ust. 2")
+    assert "czynny podatnik" in pozycja.naprawa
+
+
+def test_skrzynka_rowne_limitowi_doszlo_do_limitu(conn, tmp_path: Path):
+    # Sprzedaż 240 000,00 zł = limit: zwolnienie trwa (ust. 1 zwalnia, gdy
+    # sprzedaż limitu NIE przekroczyła), więc pozycja mówi „doszła do
+    # limitu", bez orzekania o utracie prawa i o roku następnym i bez
+    # polecenia VAT-R.
+    _profil_zwolniony(conn)
+    _sprzedaz(conn, "23", "240000.00")
+    wynik = uslugi_skrzynka.skrzynka_pracy(_cfg(tmp_path), conn, dzisiaj=DZISIAJ)
+    pozycja = next(p for p in wynik.pozycje if p.identyfikator == "vat-limit:2026")
+    assert pozycja.tytul == (
+        "Sprzedaż roku 2026 doszła do limitu zwolnienia z VAT"
+    )
+    assert pozycja.zdanie.startswith(
+        "Według rejestru, bez wyłączeń z art. 113 ust. 2 ustawy o VAT"
+    )
+    assert "Równość z limitem prawa jeszcze nie odbiera" in pozycja.zdanie
+    assert "Skutek sięga roku następnego" not in pozycja.zdanie
+    assert "nie przysługuje" not in pozycja.zdanie
+    assert "utracono" not in pozycja.zdanie
+    assert "VAT-R" not in pozycja.naprawa
+    assert pozycja.waga == "Wysoki"
+
+
+def test_skrzynka_utrata_limit_osobno_w_kazdym_roku(conn, tmp_path: Path):
+    # Art. 113 ust. 1 ocenia limit OSOBNO w każdym roku (tak też czyta
+    # poradnik MF „Zwolnienie podmiotowe od podatku VAT"): napis
+    # „łącznie" sugerowałby sumę sprzedaży dwóch lat.
+    _profil_zwolniony(conn)
+    _sprzedaz_2026_nad_limit(conn, "250000.00", "FV/2026/1")
+    wynik = uslugi_skrzynka.skrzynka_pracy(
+        _cfg(tmp_path), conn, dzisiaj=DZISIAJ_2027
+    )
+    utrata = next(
+        p for p in wynik.pozycje if p.identyfikator == "vat-utrata:2027"
+    )
+    assert "osobno w poprzednim i osobno w bieżącym roku podatkowym" in (
+        utrata.zdanie
+    )
+    assert "łącznie" not in utrata.zdanie
+
+
+def test_rok_utraty_2025_nie_traci_przez_stary_limit_200(
+    conn, tmp_path: Path, monkeypatch
+):
+    # Strażnik przejścia 2025→2026 (art. 2 ust. 1 i 2 Dz.U. 2025 poz. 896):
+    # suma 2025 r. 220 000,00 zł (powyżej starego limitu 200 000 zł, do
+    # 240 000 zł) zachowuje zwolnienie w 2026 r. Gdyby moduł stawek 2025
+    # doszedł ze starą kwotą 200 000 zł, porównanie z nim ogłaszałoby
+    # fałszywą utratę prawa; strażnik podnosi próg roku utraty 2025 do
+    # 240 000 zł.
+    _profil_zwolniony(conn)
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2025, 6, 1))
+    _sprzedaz(conn, "23", "220000.00", numer="FV/2025/1", data="2025-09-05")
+    oryginalny = zwolnienie_vat.limit_roku
+    monkeypatch.setattr(
+        zwolnienie_vat,
+        "limit_roku",
+        lambda rok: Decimal("200000.00") if rok == 2025 else oryginalny(rok),
+    )
+    licznik = zwolnienie_vat.licznik(cfg, conn, rok=2026, dzisiaj=DZISIAJ)
+    assert isinstance(licznik, zwolnienie_vat.LicznikZwolnienia)
+    # Nad 240 000 zł przejście już nie ratuje: utrata z progiem 240 000 zł,
+    # nie ze zredukowanego limitu modułu 2025.
+    _sprzedaz(conn, "23", "30000.00", numer="FV/2025/2", data="2025-10-05")
+    licznik_po = zwolnienie_vat.licznik(cfg, conn, rok=2026, dzisiaj=DZISIAJ)
+    assert isinstance(licznik_po, zwolnienie_vat.UtrataPrawaWRoku)
+    assert licznik_po.limit == Decimal("240000.00")
+    assert licznik_po.suma == Decimal("250000.00")
+    assert licznik_po.najwczesniejszy_powrot == 2027
+
+
+def test_skrzynka_bez_zdania_o_przemieszczeniu_w_2026(conn, tmp_path: Path):
+    # Rok sumowany 2026: art. 5 poz. 1270 daje starą treść, więc zdanie
+    # o przemieszczeniu własnych towarów w pozycjach licznika i utraty
+    # nie może się pojawić.
+    _profil_zwolniony(conn)
+    _sprzedaz(conn, "23", "250000.00")
+    wynik = uslugi_skrzynka.skrzynka_pracy(_cfg(tmp_path), conn, dzisiaj=DZISIAJ)
+    pozycja = next(p for p in wynik.pozycje if p.identyfikator == "vat-limit:2026")
+    assert "przemieszczenie" not in pozycja.zdanie
+
+
+def test_skrzynka_przemieszczenie_w_zdaniu_od_2027(conn, tmp_path: Path):
+    # Rok sumowany 2027: art. 113 ust. 1a (Dz.U. 2026 poz. 1270) wlicza
+    # do limitu przemieszczenie własnych towarów, którego rejestr nie
+    # prowadzi — pozycja każe doliczyć je ręcznie.
+    _profil_zwolniony(conn, od=date(2027, 1, 1))
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2027, 1, 1))
+    _sprzedaz(conn, "23", "250000.00", numer="FV/2027/9", data="2027-09-05")
+    wynik = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=DZISIAJ_2027)
+    pozycja = next(p for p in wynik.pozycje if p.identyfikator == "vat-limit:2027")
+    assert (
+        "Od 2027 r. do limitu wlicza się też przemieszczenie własnych "
+        "towarów do innego państwa UE (art. 113 ust. 1a ustawy o VAT)"
+        in pozycja.zdanie
+    )
+    assert "dolicz je do sumy ręcznie" in pozycja.zdanie
+
+
+def test_skrzynka_przemieszczenie_przy_utracie_wg_roku_utraty(
+    conn, tmp_path: Path
+):
+    # Warunek patrzy na rok SUMOWANY (rok utraty): utrata za 2026 r.
+    # (rok licznika 2027) zdania nie dostaje, utrata za 2027 r. (rok
+    # licznika 2028) już tak, zgodnie z art. 5 poz. 1270.
+    _profil_zwolniony(conn)
+    _sprzedaz_2026_nad_limit(conn, "250000.00", "FV/2026/1")
+    wynik_2027 = uslugi_skrzynka.skrzynka_pracy(
+        _cfg(tmp_path), conn, dzisiaj=DZISIAJ_2027
+    )
+    utrata_2026 = next(
+        p for p in wynik_2027.pozycje if p.identyfikator == "vat-utrata:2027"
+    )
+    assert "przemieszczenie" not in utrata_2026.zdanie
+    _sprzedaz(conn, "23", "250000.00", numer="FV/2027/1", data="2027-09-05")
+    wynik_2028 = uslugi_skrzynka.skrzynka_pracy(
+        _cfg(tmp_path), conn, dzisiaj=date(2028, 3, 15)
+    )
+    utrata_2027 = next(
+        p for p in wynik_2028.pozycje if p.identyfikator == "vat-utrata:2028"
+    )
+    assert (
+        "Od 2027 r. do limitu wlicza się też przemieszczenie własnych "
+        "towarów do innego państwa UE (art. 113 ust. 1a ustawy o VAT)"
+        in utrata_2027.zdanie
+    )

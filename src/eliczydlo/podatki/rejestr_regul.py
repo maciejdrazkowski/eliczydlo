@@ -547,9 +547,14 @@ REGULY: tuple[Regula, ...] = (
         obowiazuje_do=date(2027, 12, 31),
         zrodlo=(
             "art. 113 ust. 1 ustawy o VAT (tekst jednolity Dz.U. 2026 "
-            "poz. 1263): ta sama kwota 240 000 zł, na rok 2027 nie ogłoszono "
-            "zmiany — okno ma koniec 31.12.2027, żeby grudzień 2027 zapytał "
-            "o rok 2028. Sprawdzone 06.12.2026"
+            "poz. 1263): kwota 240 000 zł na rok 2027 bez zmiany, ale "
+            "nowelizacja z Dz.U. 2026 poz. 1270 (art. 1 pkt 29, w życie "
+            "z 1.01.2027) dodała art. 113 ust. 1a: od 2027 r. do wartości "
+            "sprzedaży z ust. 1 wlicza się też czynności z art. 13 ust. 3 "
+            "(przemieszczenie własnych towarów do innego państwa UE); "
+            "za rok 2026 obowiązuje stara treść (art. 5 poz. 1270) — okno "
+            "ma koniec 31.12.2027, żeby grudzień 2027 zapytał o rok 2028. "
+            "Sprawdzone 06.12.2026"
         ),
         zakres=ZAKRES_INFORMACYJNY,
     ),

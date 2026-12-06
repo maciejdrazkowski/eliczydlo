@@ -15,6 +15,13 @@ zużycie i ostrzec za wcześnie, nigdy za późno. Ten sam powód, dla którego
 do sumy wchodzą też faktury FP: to zwykła sprzedaż, tylko dokumentowana
 do paragonu.
 
+Od 1.01.2027 (Dz.U. 2026 poz. 1270, art. 1 pkt 29) art. 113 ust. 1a
+wlicza do wartości sprzedaży z ust. 1 także czynności z art. 13 ust. 3,
+czyli przemieszczenie własnych towarów przedsiębiorstwa do innego
+państwa UE; za 2026 r. obowiązuje stara treść (art. 5 poz. 1270).
+Program przemieszczenia towarów nie rejestruje, więc podatnik, który je
+stosuje, może mieć w programie sumę zaniżoną.
+
 
 Zwolnienie z art. 113 ust. 1 trzyma się na DWÓCH latach: sprzedaż nie może
 przekroczyć limitu w poprzednim ani bieżącym roku podatkowym. Dlatego
@@ -47,6 +54,7 @@ from eliczydlo.podatki import stawki
 __all__ = [
     "PROG_ALARMU",
     "PROG_OSTRZEZENIA",
+    "ROK_PRZEMIESZCZENIA_W_LIMICIE",
     "LicznikZwolnienia",
     "licznik",
     "UtrataPrawaWRoku",
@@ -72,6 +80,23 @@ PROG_ALARMU = Decimal("0.95")
 #: stawki z `_KOLUMNY_STAWKI` (`rejestr_vat.model`). Kolumn podatku (K_16,
 #: K_18, K_20) nie ma w limicie: liczy się sprzedaż BEZ podatku.
 _KOLUMNY_SPRZEDAZY = ("k_10", "k_13", "k_15", "k_17", "k_19")
+
+#: Przejście 2025→2026 (art. 2 ust. 1 i 2 ustawy z 24.06.2025 r., Dz.U.
+#: 2025 poz. 896): suma sprzedaży za 2025 r. wyższa niż 200 000 zł, ale
+#: nie wyższa niż 240 000 zł, nie odbiera zwolnienia w 2026 r. Prog utraty
+#: dla roku utraty 2025 jest więc 240 000 zł, choćby moduł stawek 2025
+#: (dziś nieistniejący) mówił starą kwotę 200 000 zł: porównanie z nią
+#: ogłaszałoby fałszywą utratę prawa dla 2026 r.
+_LIMIT_2025_PRZEJSCIOWY = Decimal("240000.00")
+
+#: Rok, od którego do wartości sprzedaży z ust. 1 wlicza się też czynności
+#: z art. 13 ust. 3, czyli przemieszczenie własnych towarów do innego
+#: państwa UE (art. 113 ust. 1a dodany ustawą z Dz.U. 2026 poz. 1270,
+#: art. 1 pkt 29, w życie z 1.01.2027 wg art. 9; art. 5 poz. 1270: za rok
+#: 2026 obowiązuje stara treść). Rejestr sprzedaży takich czynności nie
+#: prowadzi (sprzedaż krajowa), więc od tego roku suma licznika może być
+#: zaniżona, a pozycje skrzynki o tym przypominają.
+ROK_PRZEMIESZCZENIA_W_LIMICIE = 2027
 
 _GROSZ = Decimal("0.01")
 _ZERO = Decimal("0")
@@ -249,6 +274,9 @@ def licznik(
     w `rok` tej oceny nie dostaje — w roku poprzednim firmy nie było.
     Roku poprzedniego bez stawek nie da się ocenić: pomijam go bez
     zgadywania i zostaje licznik bieżącego roku.
+    Rok utraty 2025 jest wyjątkiem przejściowym: art. 2 ust. 1 i 2
+    Dz.U. 2025 poz. 896 zostawia zwolnienie w 2026 r., gdy suma 2025 r.
+    doszła do 240 000 zł, choć stary limit był 200 000 zł.
 
     Status czytany przez `podatki.profil.status_vat_biezacy` na `dzisiaj`:
     profil podatkowy wygrywa z `config.toml`, tak jak wszędzie. Wartości
@@ -267,6 +295,11 @@ def licznik(
         except stawki.BrakStawekDlaRokuError:
             pass
         else:
+            if rok_poprzedni == 2025:
+                # art. 2 ust. 1 i 2 Dz.U. 2025 poz. 896: suma 2025 r. do
+                # 240 000 zł zachowuje zwolnienie w 2026 r., choćby moduł
+                # stawek 2025 mówił starą kwotę 200 000 zł.
+                limit_poprzedni = max(limit_poprzedni, _LIMIT_2025_PRZEJSCIOWY)
             if suma_poprzednia > limit_poprzedni:
                 return UtrataPrawaWRoku(
                     rok=rok,
