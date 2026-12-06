@@ -29,7 +29,7 @@ eLiczydło to program księgowy dla jednoosobowej działalności gospodarczej (K
 ## Testy i kontrola jakości
 
 - Jak uruchomić program i testy, opisuje `CONTRIBUTING.md`.
-- Agent nie uruchamia testów ani `mypy` na maszynie, na której pracuje (serwer jest współdzielony): zmianę sprawdza GitHub Actions, `gh workflow run tests.yml --ref <gałąź>` i jeden `gh run watch`. Mutację sprawdza osobna gałąź z jedną mutacją przez ten sam workflow. Pełny zestaw biegnie też przy pushu na `main`.
+- Testów ani `mypy` nie uruchamiasz na współdzielonym serwerze: zmianę sprawdza GitHub Actions, `gh workflow run tests.yml --ref <gałąź>` i jeden `gh run watch`. Mutację sprawdza osobna gałąź z jedną mutacją przez ten sam workflow. Pełny zestaw biegnie też przy pushu na `main`.
 - Pełny bieg jest jednowątkowy celowo: testy okna (pytest-qt) przy równoległości przekraczają limity oczekiwania na sygnały. Padnięty test okna powtórz szeregowo, zanim uznasz go za regres.
 - Domyślne `addopts` pomija znaczniki `ksef_test`, `rclone_test`, `siec_test` (testy uderzające w prawdziwe usługi, patrz `src/tests/POMINIETE.md`). Bez PySide6 pliki testów okna pomijają się same.
 - Test, który ma udowodnić regułę, sprawdza obserwowalny skutek (wiersz, plik, odmowa), a nie istnienie funkcji. Liczby oczekiwane w testach liczysz ręcznie albo niezależnie od testowanej funkcji.
