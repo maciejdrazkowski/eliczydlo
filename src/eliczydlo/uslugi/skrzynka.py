@@ -1631,10 +1631,10 @@ def _pozycje_zmian_ksef(conn: sqlite3.Connection, dzisiaj: date) -> tuple[Pozycj
     faktur poza KSeF, stan prawny kar z art. 106ni ustawy o VAT i numer
     KSeF w tytule przelewu.
 
-    Wszystkie trzy mają termin i wszystkie trzy wprost piszą, czego
-    program NIE wie: numerów przepisów przejściowych program nie
-    zweryfikował w tekście jednolitym, a nowelizacji nie śledzi — pozycja
-    każe sprawdzić Dz.U. zamiast ufać swojemu zdaniu (reguła twarda 5)."""
+    Wszystkie trzy mają termin, wszystkie trzy cytują potwierdzone
+    numery przepisów (art. 145m, 106ni i 108g ustawy o VAT, Dz.U. 2026
+    poz. 1263) i wszystkie trzy każą sprawdzić Dz.U. przed datą:
+    program nowelizacji nie śledzi (reguła twarda 5)."""
     if dzisiaj.month != 12 or dzisiaj.year != ROK_ZMIAN_KSEF:
         return ()
     pozycje: list[PozycjaSkrzynki] = []
@@ -1649,15 +1649,28 @@ def _pozycje_zmian_ksef(conn: sqlite3.Connection, dzisiaj: date) -> tuple[Pozycj
             kategoria="Terminy",
             waga="Wysoki" if (termin_roku - dzisiaj).days <= DNI_TERMIN_PILNY else "Średni",
             tytul="Koniec wyjątku faktur poza KSeF 31.12.2026 r.",
+            tytul="Koniec wyjątku faktur poza KSeF 31.12.2026 r.",
             zdanie=(
-                "Przepis przejściowy ustawy o VAT wprowadzającej KSeF "
-                "(numer przepisu nie jest w programie zweryfikowany) pozwalał "
-                "wystawiać faktury poza KSeF do 31.12.2026 r.; od "
-                f"{nowy_rok.strftime('%d.%m.%Y')} r. obowiązek obejmuje też "
-                "faktury dla osób fizycznych. W tym roku program wystawił "
+                "Art. 145m ustawy o VAT (Dz.U. 2026 poz. 1263) pozwalał "
+                "w okresie 1.04–31.12.2026 r. wystawiać faktury poza KSeF "
+                "do limitu 10 000 zł łącznej wartości sprzedaży w "
+                "miesiącu; obowiązek KSeF objął fakturę, którą tę wartość "
+                f"przekroczono. Od {nowy_rok.strftime('%d.%m.%Y')} r. "
+                "obowiązek obejmuje też faktury dla osób fizycznych. "
+                "W tym roku program wystawił "
                 f"{offline.wystawiono} faktur w trybie offline24 (poza KSeF w "
                 f"chwili wystawienia), z tego {offline.niedoslane} wciąż bez "
-                "dosyłki; faktur wystawionych poza programem program nie widzi."
+                "dosyłki. Miesięczna łączna wartość brutto sprzedaży "
+                + (
+                    "przekroczyła limit w: "
+                    + ", ".join(
+                        f"{m[5:7]}.{m[:4]} r. ({w} zł)"
+                        for m, w in offline.miesiace_ponad_limit
+                    )
+                    if offline.miesiace_ponad_limit
+                    else "nie przekroczyła w żadnym miesiącu limitu 10 000 zł"
+                )
+                + ". Faktur wystawionych poza programem program nie widzi."
             ),
             termin=termin_roku,
             termin_tekst=_termin_tekst(termin_roku, dzisiaj),
@@ -1686,8 +1699,9 @@ def _pozycje_zmian_ksef(conn: sqlite3.Connection, dzisiaj: date) -> tuple[Pozycj
             zrodlo="KSeF od 2027",
             cel_nawigacji="",
             naprawa=(
-                "Sprawdź Dz.U. przed 1.01.2027 r.: czy kary z art. 106ni "
-                "ustawy o VAT wchodzą w życie, czy zostały odroczone."
+                "Sprawdź Dz.U. przed 1.01.2027 r., czy kary z art. 106ni "
+                "ustawy o VAT weszły w życie w tym terminie; program "
+                "nowelizacji nie śledzi."
             ),
         )
     )
@@ -1700,12 +1714,13 @@ def _pozycje_zmian_ksef(conn: sqlite3.Connection, dzisiaj: date) -> tuple[Pozycj
             waga="Średni",
             tytul="Numer KSeF w tytule przelewu od 1.01.2027 r.",
             zdanie=(
-                "Nowelizacja ustawy o VAT wprowadza obowiązek podawania "
-                "numeru KSeF w tytule przelewu za fakturę z KSeF (numer "
-                "artykułu nie jest w programie zweryfikowany — sprawdź "
-                "Dz.U.). Program nie generuje plików przelewów: przy "
-                "zapłacie faktur zakupu z KSeF dopisz numer KSeF w tytule "
-                "samodzielnie."
+                "Art. 108g ustawy o VAT (Dz.U. 2026 poz. 1263) wprowadza "
+                "obowiązek podawania numeru KSeF w tytule przelewu za "
+                "fakturę z KSeF — płatności od 1.01.2027 r., wyjątek w "
+                "art. 108g ust. 4. Program nie generuje plików przelewów: "
+                "przy zapłacie faktur zakupu z KSeF dopisz numer KSeF w "
+                "tytule samodzielnie, a przed tą datą sprawdź Dz.U. "
+                "(program nowelizacji nie śledzi)."
             ),
             termin=nowy_rok,
             termin_tekst=_termin_tekst(nowy_rok, dzisiaj),
@@ -1742,10 +1757,13 @@ def _pozycje_bialej_listy(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ..
                     f"Faktura zakupu {f.numer_faktury} ({f.sprzedawca_nazwa}, "
                     f"NIP {f.sprzedawca_nip}, {f.brutto} zł brutto, z "
                     f"{f.data_wystawienia}) nie ma potwierdzenia rachunku w "
-                    "wykazie MF. Zapłata od 15 000 zł na rachunek spoza "
-                    "wykazu oznacza brak kosztu (art. 22p ust. 1 ustawy o "
-                    "PIT, art. 15d ustawy o CIT), a rozstrzygnięcie ZAW-NR "
-                    "składa się w 7 dni (art. 117ba Ordynacji podatkowej)."
+                    "wykazie MF. Zapłata powyżej 15 000 zł na rachunek "
+                    "spoza wykazu oznacza brak kosztu (art. 22p ust. 1 "
+                    "ustawy o PIT, art. 15d ustawy o CIT), a ZAW-NR składa "
+                    "się w 7 dni od dnia zlecenia przelewu, przy pierwszej "
+                    "zapłacie na ten rachunek (art. 117ba § 3 pkt 2 "
+                    "Ordynacji podatkowej, na którą odsyła art. 22p ust. 4 "
+                    "pkt 1 ustawy o PIT)."
                 ),
                 termin=None,
                 termin_tekst="",
@@ -1790,20 +1808,22 @@ def _pozycje_ulgi_90_dni(
                     waga="Wysoki",
                     tytul="Zobowiązanie niezapłacone 90 dni po terminie",
                     zdanie=(
-                        f"{wspolne} Po 90 dniach od terminu koszty zwiększają "
-                        "dochód w zaliczce (art. 26i ustawy o PIT, art. 18f "
-                        "ustawy o CIT), a odliczony VAT podlega korekcie "
-                        "(art. 89b ustawy o VAT). Wyjątki (np. podmioty "
-                        "powiązane) i decyzja — po stronie właściciela."
+                        f"{wspolne} Po 90 dniach od terminu zwiększasz "
+                        "przychód (a przez to dochód) w zaliczce (art. 26i "
+                        "ustawy o PIT, art. 18f ustawy o CIT), a odliczony "
+                        "VAT podlega korekcie (art. 89b ustawy o VAT). "
+                        "Wyjątki (np. podmioty powiązane) i decyzja — po "
+                        "stronie właściciela."
                     ),
                     termin=None,
                     termin_tekst="",
                     zrodlo="Ulga 90 dni",
                     cel_nawigacji="Księgi",
                     naprawa=(
-                        "Zwiększ dochód w zaliczce albo udokumentuj wyjątek; "
-                        "korektę VAT pokaż w deklaracji za okres, w którym "
-                        "upłynęło 90 dni (art. 89b ustawy o VAT)."
+                        "Zwiększ przychód w zaliczce albo udokumentuj "
+                        "wyjątek; korektę VAT pokaż w deklaracji za "
+                        "miesiąc, w którym upłynął 90. dzień od terminu "
+                        "płatności (art. 89b ustawy o VAT)."
                     ),
                 )
             )
@@ -1815,22 +1835,28 @@ def _pozycje_ulgi_90_dni(
                     waga="Średni",
                     tytul="Należność niezapłacona 90 dni po terminie",
                     zdanie=(
-                        f"{wspolne} Po 90 dniach wolno obniżyć podatek "
-                        "należny o VAT od wierzytelności (art. 89a ustawy o "
-                        "VAT; przepis ma być zmieniony od 1.01.2027 r. — "
-                        "Dz.U. 2026 poz. 1270, zmiana niezweryfikowana w "
-                        "programie) i zaliczyć wierzytelność w koszty "
-                        "(art. 26i ustawy o PIT, art. 18f ustawy o CIT). "
-                        "Warunki ulgi sprawdź z doradcą podatkowym."
+                        f"{wspolne} Po 90 dniach możesz obniżyć przychód "
+                        "(art. 26i ustawy o PIT) albo podstawę "
+                        "opodatkowania (art. 18f ustawy o CIT) i "
+                        "skorygować podatek należny o VAT od "
+                        "wierzytelności (art. 89a ustawy o VAT). Od "
+                        "1.01.2027 r. dochodzi art. 89a ust. 3a (Dz.U. "
+                        "2026 poz. 1270): mały podatnik rozliczający się "
+                        "metodą kasową skoryguje nie wcześniej niż w "
+                        "rozliczeniu za okres, w którym powstał "
+                        "obowiązek podatkowy; zasada 90 dni się nie "
+                        "zmienia. Warunki ulgi sprawdź z doradcą "
+                        "podatkowym."
                     ),
                     termin=None,
                     termin_tekst="",
                     zrodlo="Ulga 90 dni",
                     cel_nawigacji="Księgi",
                     naprawa=(
-                        "Skoryguj VAT i koszt dopiero po decyzji z doradcą "
-                        "podatkowym; program pokazuje fakt niezapłacenia, "
-                        "nie rekomendację."
+                        "Skoryguj podatek należny i przychód albo "
+                        "podstawę opodatkowania dopiero po decyzji z "
+                        "doradcą podatkowym; program pokazuje fakt "
+                        "niezapłacenia, nie rekomendację."
                     ),
                 )
             )
@@ -1867,10 +1893,10 @@ def _pozycje_progu_skali(
         m = prog.miesiac_przekroczenia
         tytul = "Próg skali podatkowej przekroczony"
         zdanie = (
-            f"{kwoty} Próg przekroczony w {m[5:7]}.{m[:4]} r.: od tego "
-            f"miesiąca nadwyżka ponad {prog.prog} zł liczy się stawką 32 "
-            "procent (art. 27 ust. 1 ustawy o PIT). Program nie prognozuje "
-            "miesiąca przekroczenia."
+            f"{kwoty} Próg przekroczony w {m[5:7]}.{m[:4]} r.: w zaliczce "
+            "za ten miesiąc i w zeznaniu rocznym nadwyżka ponad "
+            f"{prog.prog} zł liczy się stawką 32 procent (art. 27 ust. 1 "
+            "ustawy o PIT). Program nie prognozuje miesiąca przekroczenia."
         )
     else:
         tytul = "Zbliżanie do progu skali podatkowej"

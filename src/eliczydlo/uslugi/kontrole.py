@@ -16,11 +16,11 @@ Trzy granice, wszystkie trzy z listy wymagań kontrolek:
    wymagałaby założenia o przyszłych dochodach — program jej NIE liczy i
    pisze to wprost. Próg 120 000 zł i stawki bierze z rejestru reguł
    (`podatki.rejestr_regul`), nigdy z literału.
-3. **Czego program nie wie, wypisuje wprost.** Zmiany prawa od
-   1.01.2027 (kary KSeF, numer KSeF w tytule przelewu, limit faktur
-   poza KSeF) są w punktach, których numerów program nie zweryfikował w
-   tekście jednolitym — pozycje mówią to wprost i każą sprawdzić
-   Dz.U., zamiast brzmieć jak pewnik.
+3. **Czego program nie wie, wypisuje wprost.** Numery przepisów o
+   zmianach prawa od 1.01.2027 (kary KSeF, numer KSeF w tytule
+   przelewu, limit faktur poza KSeF) są potwierdzone w Dz.U. 2026
+   poz. 1263 (art. 106ni, 108g, 145m), a pozycje i tak każą sprawdzić
+   Dz.U. przed tą datą: program nowelizacji nie śledzi.
 """
 
 from __future__ import annotations
@@ -50,22 +50,33 @@ __all__ = [
     "prog_skali",
     "termin_wyboru_formy_opodatkowania",
     "profil_cit_pokrywa_rok",
+    "KSEF_KARY_OD",
+    "LIMIT_OFFLINE24_MIESIECZNIE",
+    "miesiac_pierwszego_przychodu",
 ]
 
 
-#: 90 dni po terminie — wspólna miara trzech ulg: dłużnik zwiększa dochód
-#: (art. 26i ust. 1 pkt 1 ustawy o PIT, art. 18f ust. 1 ustawy o CIT) i
-#: koryguje odliczony VAT (art. 89b ust. 1 ustawy o VAT), a wierzyciel
-#: może obniżyć podatek (art. 89a ustawy o VAT) albo zaliczyć
-#: wierzytelność w koszty (art. 26i ust. 1 pkt 2 ustawy o PIT, art. 18f
-#: ust. 1 ustawy o CIT). Każdy przepis liczy termin swój (od wymagalności
-#: obowiązku podatkowego, od terminu płatności), więc 90 to MIARA
-#: WSPÓLNA i przybliżona: pozycja mówi „90 dni po terminie", nie „ulga
+#: 90 dni po terminie — wspólna miara trzech ulg: dłużnik zwiększa
+#: przychód, a przez to dochód i podstawę opodatkowania (art. 26i ust. 1
+#: ustawy o PIT, art. 18f ust. 1 ustawy o CIT) i koryguje odliczony VAT
+#: (art. 89b ust. 1 ustawy o VAT), a wierzyciel może obniżyć przychód
+#: albo podstawę opodatkowania (art. 26i ust. 1 ustawy o PIT, art. 18f
+#: ust. 1 ustawy o CIT) i skorygować podatek należny (art. 89a ustawy o
+#: VAT). Każdy przepis liczy termin swój (od wymagalności obowiązku
+#: podatkowego, od terminu płatności), więc 90 to MIARA WSPÓLNA i
+#: przybliżona: pozycja mówi „90 dni po terminie", nie „ulga
 #: przysługuje od dziś".
 DNI_90 = 90
 
 
 # --- kontrola 5: koniec wyjątku „faktury poza KSeF" --------------------------
+
+
+#: 10 000 zł miesięcznie — limit łącznej wartości sprzedaży, do którego
+#: art. 145m ustawy o VAT pozwalał w okresie 1.04–31.12.2026 r.
+#: wystawiać faktury poza KSeF; obowiązek KSeF objął fakturę, którą tę
+#: wartość przekroczono.
+LIMIT_OFFLINE24_MIESIECZNIE = Decimal("10000.00")
 
 
 @dataclass(frozen=True)
@@ -82,13 +93,30 @@ class FakturyOffline24:
     wystawiono: int
     #: Z nich wciąż bez dosyłki (status `offline`).
     niedoslane: int
+    #: Łączna wartość BRUTTO sprzedaży (wszystkie faktury programu) w
+    #: miesiącach roku ('RRRR-MM', rosnąco, tylko miesiące ze sprzedażą)
+    #: — art. 145m liczy łączną wartość sprzedaży w miesiącu, więc z
+    #: limitem porównuje się CAŁĄ sprzedaż, nie tylko offline24.
+    sprzedaz_miesiecznie: tuple[tuple[str, Decimal], ...] = ()
+
+    @property
+    def miesiace_ponad_limit(self) -> tuple[tuple[str, Decimal], ...]:
+        """Miesiące, w których łączna wartość sprzedaży przekroczyła
+        miesięczny limit z art. 145m ustawy o VAT (ścisłe
+        „przekroczyła" — sprzedaż równa limitowi limitu nie
+        przekracza)."""
+        return tuple(
+            (m, w)
+            for m, w in self.sprzedaz_miesiecznie
+            if w > LIMIT_OFFLINE24_MIESIECZNIE
+        )
 
 
 def faktury_offline24(conn: sqlite3.Connection, *, rok: int) -> FakturyOffline24:
-    """Liczby faktur offline24 za `rok` — czysty odczyt
-    `faktura_sprzedazy`. Korekty w trybie offline24 nie istnieją
-    (`uslugi.faktury` wystawia korekty wyłącznie online), więc tabeli
-    korekt tu nie ma."""
+    """Liczby faktur offline24 za `rok` i miesięczne wartości sprzedaży —
+    czysty odczyt `faktura_sprzedazy`. Korekty w trybie offline24 nie
+    istnieją (`uslugi.faktury` wystawia korekty wyłącznie online), więc
+    tabeli korekt tu nie ma."""
     wystawiono, niedoslane = conn.execute(
         """
         SELECT
@@ -100,11 +128,33 @@ def faktury_offline24(conn: sqlite3.Connection, *, rok: int) -> FakturyOffline24
         """,
         (str(rok),),
     ).fetchone()
-    return FakturyOffline24(rok=rok, wystawiono=int(wystawiono), niedoslane=int(niedoslane))
+    suma: dict[str, Decimal] = {}
+    for miesiac, brutto in conn.execute(
+        """
+        SELECT substr(data_wystawienia, 1, 7) AS miesiac, brutto
+          FROM faktura_sprzedazy
+         WHERE substr(data_wystawienia, 1, 4) = ?
+         ORDER BY miesiac
+        """,
+        (str(rok),),
+    ):
+        suma[miesiac] = suma.get(miesiac, Decimal("0.00")) + Decimal(brutto)
+    return FakturyOffline24(
+        rok=rok,
+        wystawiono=int(wystawiono),
+        niedoslane=int(niedoslane),
+        sprzedaz_miesiecznie=tuple(suma.items()),
+    )
 
 
 # --- kontrola 6: kary KSeF od 1.01.2027 --------------------------------------
 
+
+#: Dzień wejścia w życie kar z art. 106ni ustawy o VAT — potwierdzony
+#: w akcie: przypis 23 tekstu jednolitego („Wejdzie w życie z dniem
+#: 1 stycznia 2027 r.") i art. 23 pkt 4 ustawy zmieniającej (Dz.U. 2026
+#: poz. 1263). Stała, nie pochodna dnia odczytu: to fakt z aktu.
+KSEF_KARY_OD = date(2027, 1, 1)
 
 @dataclass(frozen=True)
 class StanPrawnyKSeF:
@@ -115,8 +165,8 @@ class StanPrawnyKSeF:
     życie. Data i treść są tu, w kodzie, żeby czytelnik widział je razem
     z pozycją, a nie tylko w opisie zmiany."""
 
-    #: Termin, od którego kary mają obowiązywać wg ostatniej wiedzy
-    #: programu (art. 106ni ustawy o VAT; data do potwierdzenia w Dz.U.).
+    #: Dzień wejścia w życie kar (`KSEF_KARY_OD`, art. 106ni ustawy o
+    #: VAT).
     termin: date
     #: Dzień odczytu źródeł, z którego pochodzi `zdanie`.
     sprawdzono: date
@@ -126,24 +176,24 @@ class StanPrawnyKSeF:
 def stan_prawny_kar_ksef(*, sprawdzono: date) -> StanPrawnyKSeF:
     """Stan prawny kar za faktury poza KSeF wg wiedzy programu.
 
-    Weryfikacje z dnia odczytu (06.12.2026): art. 106ni o karach jest w
-    tekście jednolitym ustawy o VAT (Dz.U. 2026 poz. 1263); w Dz.U. 2026
-    (przejrzane pozycje do 1596 z 02.12.2026) nie było ogłoszonej ustawy
-    odraczającej kary. Termin 1.01.2027 pochodzi z tej samej lektury i
-    NIE został potwierdzony w akcie o wejściu w życie — dlatego `zdanie`
-    wprost każe sprawdzić Dz.U. zamiast ufać programowi."""
-    termin = date(sprawdzono.year + 1, 1, 1)
+    Data wejścia w życie kar JEST potwierdzona w akcie (Dz.U. 2026
+    poz. 1263): przypis 23 tekstu jednolitego i art. 23 pkt 4 ustawy
+    zmieniającej dają 1.01.2027 r. Art. 106ni grozi karą do 100 procent
+    kwoty podatku, która byłaby należna, i do 18,7 procent kwoty
+    należności ogółem. Program nie śledzi nowelizacji, więc `zdanie` i
+    tak każe sprawdzić Dz.U. przed tą datą."""
     return StanPrawnyKSeF(
-        termin=termin,
+        termin=KSEF_KARY_OD,
         sprawdzono=sprawdzono,
         zdanie=(
-            "Kary za faktury poza KSeF (art. 106ni ustawy o VAT) mają "
-            f"obowiązywać od {termin.strftime('%d.%m.%Y')}, chyba że "
-            "wcześniej wejdzie w życie ustawa je odraczająca. Stan "
-            f"sprawdzony {sprawdzono.strftime('%d.%m.%Y')}: takiej ustawy "
-            "nie było jeszcze ogłoszonej w Dz.U. Program nie śledzi "
-            "nowelizacji — przed tą datą sprawdź Dz.U. i nie opieraj się "
-            "na tym zdaniu."
+            "Kary za faktury poza KSeF (art. 106ni ustawy o VAT) "
+            f"obowiązują od {KSEF_KARY_OD.strftime('%d.%m.%Y')} r.: do "
+            "100 procent kwoty podatku, która byłaby należna, i do 18,7 "
+            "procent kwoty należności ogółem. Data wejścia w życie jest "
+            "potwierdzona w akcie (przypis 23 i art. 23 pkt 4, Dz.U. 2026 "
+            f"poz. 1263; stan sprawdzony {sprawdzono.strftime('%d.%m.%Y')}). "
+            "Program nie śledzi nowelizacji — przed tą datą sprawdź Dz.U. "
+            "i nie opieraj się na tym zdaniu."
         ),
     )
 
@@ -163,10 +213,15 @@ def rozrachunki_po_terminie(
     program tylko z domysłu — dlatego dla ksiąg przychodów i rozchodów
     lista jest pusta i pozycji nie ma (nic milczeniem nie obiecuje).
 
-    `>` (ściśle), nie `>=`: dzień 90. po terminie to jeszcze dzień, w
-    który ulga nie przysługuje z samego upływu czasu — przepis liczy
-    „niezapłacona w terminie 90 dni", a test graniczny na dniu 90.
-    pilnuje tej granicy."""
+    `>` (ściśle), nie `>=`: pozycja pokazuje fakt NIEZAPŁACENIA po
+    upływie 90 dni od dnia upływu terminu płatności — dzień 90. to
+    ostatni dzień okresu, więc „po upływie 90 dni" jest dopiero dzień
+    91. Okres KOREKTY jest wcześniejszy niż dzień pokazania pozycji:
+    u dłużnika zwiększenie i u wierzyciela korekta VAT trafiają do
+    rozliczenia za miesiąc, w którym upłynął 90. dzień od terminu
+    płatności (art. 26i ust. 1 ustawy o PIT), nie za miesiąc, w którym
+    pozycja się pokazuje — naprawa w skrzynce mówi to wprost. Test
+    graniczny na dniu 90. pilnuje tej granicy."""
     return [
         r
         for r in ksiegi_rozrachunki.rozrachunki(conn, tylko_otwarte=True)
@@ -295,27 +350,61 @@ def prog_skali(
     )
 
 
-# --- kontrola 17: forma opodatkowania na rok następny -------------------------
+# --- kontrola 17: termin wyboru formy opodatkowania ---------------------------
 
 
-def termin_wyboru_formy_opodatkowania(dzisiaj: date) -> date | None:
-    """Najbliższy termin oświadczenia o formie opodatkowania albo `None`.
+def miesiac_pierwszego_przychodu(conn: sqlite3.Connection, *, rok: int) -> str | None:
+    """Miesiąc ('RRRR-MM') pierwszego przychodu w torze KPiR w `rok`
+    albo `None`, gdy księga nie ma w tym roku żadnego przychodu.
 
-    Art. 9a ust. 2 ustawy o PIT: oświadczenie składa się do 20. dnia
-    miesiąca poprzedzającego miesiąc, od którego forma ma obowiązywać.
-    Grudzień jest więc ostatnim momentem na skutek od stycznia
-    (20.12.R), a styczeń — na skutek od lutego (20.01.R+1). Poza tymi
-    dwoma miesiącami kontroli nie ma: w lutym o zmianie od marca decyduje
-    się w roku podatkowym, którego skrzynka nie przewiduje.
+    Odczyt z tej samej tabeli (`kpir_wpis`, kolumna 11), z której liczy
+    zaliczki `podatki.deklaracja` — kontrolka nie może znać miesiąca
+    przychodu, którego silnik zaliczek nie widzi. BEZ przychodu w księgach
+    terminu z art. 9a ust. 2 ustawy o PIT nie da się wyznaczyć (przepis
+    liczy go od miesiąca pierwszego przychodu), więc zwracane jest
+    `None` i kontrolka milczy: wpisany z domysłu miesiąc byłby
+    wypełniaczem w polu podatkowym (reguła twarda 5)."""
+    wiersz = conn.execute(
+        """
+        SELECT MIN(miesiac)
+          FROM kpir_wpis
+         WHERE substr(miesiac, 1, 4) = ?
+           AND CAST(kol11_razem_przychod AS REAL) > 0
+        """,
+        (str(rok),),
+    ).fetchone()
+    return wiersz[0] if wiersz is not None and wiersz[0] is not None else None
 
-    Data zwracana jest USTAWOWA (20. dzień); przesunięcie na dzień
-    roboczy robi wołający (`terminarz.przesun_na_dzien_roboczy`), tak jak
-    dla innych terminów podatkowych (art. 12 § 5 Ordynacji)."""
-    if dzisiaj.month == 12:
-        return date(dzisiaj.year, 12, 20)
-    if dzisiaj.month == 1:
-        return date(dzisiaj.year, 1, 20)
-    return None
+
+def termin_wyboru_formy_opodatkowania(miesiac_pierwszego_przychodu: str) -> date:
+    """Ustawowy termin oświadczenia o wyborze formy opodatkowania z
+    art. 9a ust. 2 ustawy o PIT dla roku podatkowego, w którym przypadał
+    pierwszy przychód (`miesiac_pierwszego_przychodu`, 'RRRR-MM').
+
+    Przepis: oświadczenie składa się „do 20. dnia miesiąca następującego
+    po miesiącu, w którym został osiągnięty pierwszy przychód z tego
+    tytułu w roku podatkowym, albo do końca roku podatkowego, jeżeli
+    pierwszy taki przychód został osiągnięty w grudniu tego roku
+    podatkowego" (t.j. Dz.U. 2022 poz. 2647; brzmienie z t.j. Dz.U. 2026
+    poz. 592 do potwierdzenia). Pierwszy przychód w listopadzie daje więc
+    20.12, w grudniu — 31.12, a w styczniu — 20.02.
+
+    Data zwracana jest USTAWOWA; przesunięcie na dzień roboczy robi
+    wołający (`terminarz.przesun_na_dzien_roboczy`), tak jak dla innych
+    terminów podatkowych (art. 12 § 5 Ordynacji)."""
+    rok = int(miesiac_pierwszego_przychodu[:4])
+    miesiac = int(miesiac_pierwszego_przychodu[5:7])
+    if miesiac == 12:
+        return date(rok, 12, 31)
+    return date(rok, miesiac + 1, 20)
+
+
+#: Miesiące roku w dopełniku — do powodu „brak kartoteki obowiązującej
+#: od 1 lipca 2027". Wskaźnik od zera: MIESIAC_DOPELNIK[miesiac - 1].
+MIESIAC_DOPELNIK = (
+    "stycznia", "lutego", "marca", "kwietnia", "maja", "czerwca",
+    "lipca", "sierpnia", "września", "października", "listopada", "grudnia",
+)
 
 
 # --- kontrola 23: kartoteka CIT na rok następny -------------------------------
@@ -329,13 +418,25 @@ def profil_cit_pokrywa_rok(
 
     Status małego podatnika program PRZYJMUJE od człowieka (`cit profil
     ustal`) i nie przelicza go z przychodu: próg z art. 4a pkt 10 ustawy
-    o CIT jest w euro i przeliczany kursem z października roku
-    poprzedniego, a przychodu za rok poprzedni ta baza nie musi znać
-    (księgi mogły być prowadzone gdzie indziej). Kontrola pyta więc tylko
-    o kompletność kartoteki, nie o prawdziwość statusu. `powod` wraca BEZ
-    kropki — zdanie skrzynki dokłada ją samo."""
-    if podatki_cit.profil_lub_brak(conn, date(rok, 1, 1)) is None:
-        return False, f"brak kartoteki obowiązującej od 1 stycznia {rok}"
+    o CIT (przychód ze sprzedaży wraz z VAT nieprzekraczający 2 mln euro,
+    przeliczanych po średnim kursie NBP z pierwszego dnia roboczego
+    października poprzedniego roku podatkowego, w zaokrągleniu do
+    1000 zł) jest w euro, a przychodu za rok poprzedni ta baza nie musi
+    znać (księgi mogły być prowadzone gdzie indziej). Kontrola pyta więc
+    tylko o kompletność kartoteki, nie o prawdziwość statusu.
+
+    Sprawdzany jest każdy pierwszy dzień miesiąca ORAZ 31 grudnia. Luka
+    w środku roku jest osiągalna ręczną edycją bazy (serwis `cit profil
+    ustal` zamyka poprzedni profil, więc sam luk nie tworzy) — kontrola
+    ma ją wyłapać, zamiast jej nie widzieć. `powod` wraca BEZ kropki —
+    zdanie skrzynki dokłada ją samo."""
+    for miesiac in range(1, 13):
+        dzien = date(rok, miesiac, 1)
+        if podatki_cit.profil_lub_brak(conn, dzien) is None:
+            return False, (
+                f"brak kartoteki obowiązującej od {dzien.day} "
+                f"{MIESIAC_DOPELNIK[dzien.month - 1]} {rok}"
+            )
     if podatki_cit.profil_lub_brak(conn, date(rok, 12, 31)) is None:
         return False, (
             f"brak kartoteki obowiązującej 31 grudnia {rok} — obecna kończy "
