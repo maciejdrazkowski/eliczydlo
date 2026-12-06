@@ -227,6 +227,104 @@ def test_dosylka_wysyla_fakture_offline_i_aktualizuje_status(conn, cfg):
     assert Path(wiersz["sciezka_upo"]).is_file()
 
 
+def test_termin_dosylki_offline24_daje_nastepny_dzien_roboczy():
+    """art. 106nda ust. 2 ustawy o VAT: dosyłka „niepóźniej niż
+    w NASTĘPNYM dniu roboczym po dniu wystawienia". Czwartek → piątek,
+    piątek → poniedziałek (sobota i niedziela nie są dniami roboczymi),
+    a piątek przed Wielkanocą → wtorek, bo poniedziałek wielkanocny jest
+    dniem ustawowo wolnym."""
+    assert ksef_dosylka.termin_dosylki_offline24(date(2026, 8, 27)) == date(2026, 8, 28)
+    assert ksef_dosylka.termin_dosylki_offline24(date(2026, 8, 28)) == date(2026, 8, 31)
+    assert ksef_dosylka.termin_dosylki_offline24(date(2026, 4, 3)) == date(2026, 4, 7)
+
+
+def test_dzien_roboczy_numer_awaria_siodmy_dzien_omija_przeszkody():
+    """art. 106nf ust. 4 ustawy o VAT: dosyłka w terminie 7 dni roboczych
+    od dnia zakończenia awarii; dzień zakończenia nie wchodzi do biegu
+    (art. 12 § 1 Ordynacji podatkowej, t.j. Dz.U. 2026 poz. 622).
+    Zakończenie w środę 28.04.2027: 29-30.04 to dni 1-2, 1.05 (sobota),
+    2.05 (niedziela) i 3.05 (święto Konstytucji 3 Maja) nie liczą się,
+    4-7.05 to dni 3-6, 8-9.05 weekend, więc siódmy dzień roboczy to
+    poniedziałek 10.05.2027 — naiwne „+7 dni kalendarzowych
+    i przesunięcie" dałoby 5.05.2027."""
+    assert ksef_dosylka.dzien_roboczy_numer(date(2027, 4, 28), 7) == date(2027, 5, 10)
+    assert ksef_dosylka.termin_dosylki_awarii(date(2027, 4, 28)) == date(2027, 5, 10)
+
+
+def test_termin_dosylki_niedostepnosci_nastepny_dzien_roboczy():
+    """art. 106nh ust. 2 ustawy o VAT: dosyłka niepóźniej niż w
+    następnym dniu roboczym po zakończeniu niedostępności — zakończenie
+    6.08.2026 (czwartek) daje piątek 7.08.2026, zakończenie w piątek
+    7.08.2026 daje poniedziałek 10.08.2026 (weekend nie liczy się)."""
+    assert ksef_dosylka.termin_dosylki_niedostepnosci(date(2026, 8, 6)) == date(2026, 8, 7)
+    assert ksef_dosylka.termin_dosylki_niedostepnosci(date(2026, 8, 7)) == date(2026, 8, 10)
+
+
+def test_dosylka_pomina_fakture_z_przypadku_komunikat(conn, cfg, monkeypatch):
+    """Przypadek 'komunikat' (awaria ogłoszona w środkach społecznego
+    przekazu, bo Biuletyn Informacji Publicznej był niedostępny,
+    art. 106ne ust. 3 ustawy o VAT) oznacza brak dosyłki w ogóle
+    (art. 106ng w zw. z art. 106nf ust. 7 i art. 106nha pkt 2): faktura
+    nie wraca na listę dosyłki, nie dostaje numeru KSeF i to jest jej
+    stan KOŃCOWY, nie zaległość."""
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as klient_wystawienia:
+        wynik = faktury_wystaw.wystaw(
+            cfg,
+            conn,
+            zbuduj_dane=_zbuduj_dane,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="offline",
+            offline_przypadek="komunikat",
+            http=klient_wystawienia,
+        )
+    assert wynik.status == "offline"
+
+    def _nie_wolno_uwierzytelniac(*args, **kwargs):
+        raise AssertionError(
+            "dosyłka uwierzytelniła się, choć jedyną fakturą offline "
+            "był przypadek 'komunikat', który dosyłki nie ma wcale."
+        )
+
+    monkeypatch.setattr(
+        ksef_dosylka.ksef_auth, "uwierzytelnij", _nie_wolno_uwierzytelniac
+    )
+    assert ksef_dosylka.dosylka(cfg, conn, srodowisko="test") == []
+
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT status, nr_ksef, offline_przypadek FROM faktura_sprzedazy "
+        "WHERE id = ?",
+        (wynik.faktura_id,),
+    ).fetchone()
+    assert wiersz["status"] == "offline"
+    assert wiersz["nr_ksef"] is None
+    assert wiersz["offline_przypadek"] == "komunikat"
+
+
+def test_dosylka_za_fakture_z_deklarowana_awaria_wchodzi_na_liste(conn, cfg):
+    """Przypadki 'awaria' i 'niedostepnosc' MAJĄ dosyłkę (art. 106nf
+    ust. 4, art. 106nh ust. 2 ustawy o VAT), więc idą na listę dosyłki
+    tak samo jak offline24 — wyłączenie dotyczy wyłącznie 'komunikat'."""
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as klient_wystawienia:
+        wynik = faktury_wystaw.wystaw(
+            cfg,
+            conn,
+            zbuduj_dane=_zbuduj_dane,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="offline",
+            offline_przypadek="niedostepnosc",
+            http=klient_wystawienia,
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        wyniki = ksef_dosylka.dosylka(cfg, conn, srodowisko="test", http=client)
+
+    assert [pozycja.faktura_id for pozycja in wyniki] == [wynik.faktura_id]
+    assert wyniki[0].nr_ksef == _KSEF_NUMBER
+
+
 def _wygeneruj_p12(haslo: bytes | None) -> bytes:
     """Duplikat `test_core_sekrety.py::_wygeneruj_p12`/`test_ksef_auth.py
     ::_wygeneruj_p12` — trzeci plik, trzecia warstwa (`ksef.dosylka`),

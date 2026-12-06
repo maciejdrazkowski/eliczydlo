@@ -83,7 +83,7 @@ from eliczydlo.faktury.widok import (
     faktury_roku,
     szkic_do_wznowienia,
 )
-from eliczydlo.faktury.wystaw import TrybWystawienia
+from eliczydlo.faktury.wystaw import OfflinePrzypadek, TrybWystawienia
 from eliczydlo.jpk import uzgodnienie as jpk_uzgodnienie
 from eliczydlo.jpk.bramka import TrybAutoryzacji
 from eliczydlo.jpk.dane import DaneOkresuJPK
@@ -309,6 +309,7 @@ def wystaw_fakture(
     srodowisko: str,
     potwierdzono_9a: bool = False,
     tryb: TrybWystawienia = "online",
+    offline_przypadek: OfflinePrzypadek | None = None,
     termin: date | None = None,
     gtu: frozenset[str] = frozenset(),
     tp: bool = False,
@@ -342,6 +343,7 @@ def wystaw_fakture(
             rok=rok,
             nabywca_nip=nabywca_nip,
             tryb=tryb,
+            offline_przypadek=offline_przypadek,
             srodowisko=srodowisko,
             potwierdzono_9a=potwierdzono_9a,
             gtu=gtu,
@@ -357,6 +359,7 @@ def wystaw_fakture(
         nabywca_nip=nabywca_nip,
         termin=uslugi_ksiegi_dokumenty.wymagaj_terminu_platnosci(termin),
         tryb=tryb,
+        offline_przypadek=offline_przypadek,
         srodowisko=srodowisko,
         gtu=gtu,
         tp=tp,
@@ -470,6 +473,7 @@ def wystaw_fakture_z_formularza(
     pozycje: list[dict[str, Any]],
     potwierdzono_9a: bool = False,
     tryb: TrybWystawienia = "online",
+    offline_przypadek: OfflinePrzypadek | None = None,
     termin: date | None = None,
     gtu: str | None = None,
     tp: bool = False,
@@ -503,6 +507,7 @@ def wystaw_fakture_z_formularza(
         srodowisko=srodowisko,
         potwierdzono_9a=potwierdzono_9a,
         tryb=tryb,
+        offline_przypadek=offline_przypadek,
         termin=termin,
         gtu=kody_gtu,
         tp=tp,

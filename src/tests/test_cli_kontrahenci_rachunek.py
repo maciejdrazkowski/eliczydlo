@@ -174,6 +174,20 @@ def test_do_zaplaty_podaje_gotowa_komende_sprawdzenia(repo, capsys):
     ), "komenda ma być gotowa do skopiowania, nie do złożenia z ręki"
 
 
+
+def test_do_zaplaty_podaje_tytul_przelewu_z_numerem_ksef(repo, capsys):
+    """Numer KSeF w tytule przelewu za fakturę ustrukturyzowaną jest
+    obowiązkiem od 1.01.2027 (art. 108g ustawy o VAT), więc lista
+    „do zapłaty" podaje gotowy tytuł do przepisania w banku, złożony tą
+    samą funkcją, której używa dopasowanie wyciągu (reguła twarda 4)."""
+    _zasiej_fakture_zakupu(repo)
+
+    assert _uruchom(repo, "kontrahenci", "do-zaplaty") == 0
+
+    wyjscie = capsys.readouterr().out
+    assert "tytuł przelewu: Za fakturę FZ/1; nr KSeF KSEF-FZ/1" in wyjscie
+    assert "art. 108g" in wyjscie
+
 def test_do_zaplaty_pomija_faktury_ponizej_progu(repo, capsys):
     _zasiej_fakture_zakupu(repo, brutto="14999.99", numer="FZ/2")
 

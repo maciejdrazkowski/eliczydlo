@@ -621,3 +621,66 @@ def test_zatwierdz_dopasowanie_zly_typ_rzuca_blad(conn):
     pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("1230.00"), opis="wplata bez tytulu")
     with pytest.raises(ValueError):
         dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=1, typ="cokolwiek")
+
+def test_pewne_zakup_gdy_numer_ksef_w_opisie(conn):
+    """Numer KSeF faktury w opisie płatności to potwierdzenie treści na
+    poziomie samej faktury: od 1.01.2027 właśnie on musi być w tytule
+    przelewu za fakturę ustrukturyzowaną (art. 108g ustawy o VAT), więc
+    nie ma sensowniejszego tekstu do zaklaimowania płatności."""
+    _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00")
+    pozycja_id = _dodaj_pozycje(
+        conn,
+        kwota=Decimal("-1230.00"),
+        opis="Zaplata za 9999999999-20260905-ABCDEF123456-A1",
+    )
+
+    kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
+
+    assert kandydat is not None
+    assert kandydat.pewnosc == "pewne"
+    assert "numer KSeF faktury w opisie" in kandydat.powod
+
+
+def test_zakup_od_2027_bez_numeru_ksef_w_tytule_dostaje_uwage_z_tytulem(conn):
+    """Kontrola z art. 108g ustawy o VAT: płatność od 1.01.2027 za fakturę
+    z numerem KSeF, której opis numeru nie niesie, dostaje dopisek
+    z przepisem i GOTOWYM tytułem do wpisania w banku."""
+    _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00")
+    pozycja_id = _dodaj_pozycje(
+        conn,
+        kwota=Decimal("-1230.00"),
+        opis="Przelew za F/1",
+        data_waluty="2027-01-15",
+    )
+
+    kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
+
+    assert kandydat is not None
+    assert "art. 108g" in kandydat.powod
+    assert "Za fakturę F/1; nr KSeF 9999999999-20260905-ABCDEF123456-A1" in kandydat.powod
+
+
+def test_zakup_do_2026_bez_numeru_ksef_w_tytule_bez_uwagi(conn):
+    """Do 31.12.2026 numer KSeF w tytule nie jest jeszcze obowiązkiem
+    (art. 108g stosuje się do płatności od 1.01.2027), więc kontrola
+    milczy — dopisek na płatnościach z 2026 r. wypomniałby właścicielowi
+    coś, czego wtedy nie mógł zrobić."""
+    _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00")
+    pozycja_id = _dodaj_pozycje(
+        conn,
+        kwota=Decimal("-1230.00"),
+        opis="Przelew za F/1",
+        data_waluty="2026-12-31",
+    )
+
+    kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
+
+    assert kandydat is not None
+    assert "art. 108g" not in kandydat.powod
+
+
+def test_tytul_przelewu_za_fakture_zakupu_odmawia_bez_numeru_ksef():
+    """Faktura spoza KSeF (np. import usług) nie ma numeru, więc tytuł
+    z numerem KSeF nie da się złożyć: odmowa, nie tytuł bez numeru."""
+    with pytest.raises(ValueError, match="nie ma numeru KSeF"):
+        dop.tytul_przelewu_za_fakture_zakupu("", "F/1")

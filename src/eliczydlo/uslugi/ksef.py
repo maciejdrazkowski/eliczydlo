@@ -1,6 +1,7 @@
-"""Kompozycja `ksef dosylka` + uzupełnienie kolumny 3 KPIR + eksport
-,
-oraz brama do rozstrzygania nierozstrzygniętych prób wysyłki.
+"""Kompozycja `ksef dosylka` + uzupełnienie kolumny 3 KPIR + eksport,
+brama do rozstrzygania nierozstrzygniętych prób wysyłki oraz deklaracja
+przypadku trybu offline i daty zakończenia przyczyny po wystawieniu
+(`zadeklaruj_przypadek_offline`, art. 106nha ustawy o VAT).
 
 Po udanej dosyłce faktury wystawionej w trybie offline24,
 uzupełnia kolumnę 3 (nr KSeF) odpowiadającego wpisu
@@ -27,6 +28,7 @@ from eliczydlo.core import dziennik, podmiot
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst, ustaw
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.faktury.wystaw import PRZYPADKI_OFFLINE
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.ksef import dosylka as ksef_dosylka
 from eliczydlo.ksef import proba as ksef_proba
@@ -244,6 +246,175 @@ def rozstrzygnij_probe_recznie(
                 else OdswiezenieWizualizacji()
             ),
         )
+
+
+class PrzypadekOfflineError(RuntimeError):
+    """Odmowa deklaracji albo zmiany przypadku trybu offline i daty
+    zakończenia przyczyny (art. 106nha ustawy o VAT). Jedna klasa na
+    wszystkie odmowy, bo wołający (CLI, a później okno i strona) z każdą
+    robi to samo: pokazuje treść i nic nie zmienia."""
+
+
+@dataclass(frozen=True)
+class ZadeklarowanyPrzypadek:
+    """Stan faktury po deklaracji: przypadek, data zakończenia przyczyny
+    z komunikatu MF (jeśli ma zastosowanie) i dzień graniczny dosyłki,
+    gdy da się go policzyć (offline24 ma go od daty wystawienia, awaria
+    i niedostępność dopiero od podanej daty zakończenia)."""
+
+    faktura_id: int
+    numer: str
+    offline_przypadek: str | None
+    zakonczono: date | None
+    #: Dzień graniczny dosyłki albo `None`, gdy nie da się go policzyć
+    #: (przypadek 'komunikat' nie ma dosyłki wcale; awaria i
+    #: niedostępność bez podanej daty zakończenia nie mają jeszcze
+    #: punktu startu biegu).
+    termin_dosylki: date | None
+
+
+def zadeklaruj_przypadek_offline(
+    conn: sqlite3.Connection,
+    *,
+    faktura_id: int,
+    offline_przypadek: str | None = None,
+    zakonczono: date | None = None,
+    dzisiaj: date,
+) -> ZadeklarowanyPrzypadek:
+    """Jedno wejście dla CLI, okna i strony (reguła twarda 4) do
+    zmiany przypadku trybu offline PO wystawieniu i wpisania daty
+    zakończenia przyczyny (art. 106nha ustawy o VAT, t.j. Dz.U. 2026
+    poz. 1263): kolejny komunikat w trakcie terminu przesuwa bieg
+    (art. 106nf ust. 5; art. 106nh ust. 3 pkt 1), komunikat w środkach
+    przekazu znosi obowiązek dosyłki (art. 106nf ust. 7; art. 106nh
+    ust. 3 pkt 2), a faktura offline24 może po wystawieniu stać się
+    'awarią' albo 'komunikatem'. Zapis idzie do kolumn
+    `offline_przypadek` / `offline_przypadek_zakonczono` (migracja 0052
+    i 0053) i do dziennika zdarzeń; skrzynka pracy przelicza pozycję
+    za stanem.
+
+    Data zakończenia pochodzi od użytkownika z komunikatu MF
+    (art. 106ne ust. 1 i 4: to komunikaty wyznaczają okres awarii albo
+    niedostępności), więc jest faktem, nie zgadywaniem — ale tylko
+    dla 'awaria' i 'niedostepnosc': offline24 liczy termin od daty
+    wystawienia, a 'komunikat' dosyłki nie ma, więc data dla nich jest
+    bezprzedmiotowa i zostaje odmówiona, razem z datą z przyszłości
+    (komunikat o zakończeniu podaje dzień miniony) i datą wcześniejszą
+    niż wystawienie."""
+    if offline_przypadek is None and zakonczono is None:
+        raise PrzypadekOfflineError(
+            "Podaj przypadek (--awaria awaria|niedostepnosc|komunikat) "
+            "albo datę zakończenia przyczyny (--zakonczono RRRR-MM-DD); "
+            "polecenie bez żadnej z nich niczego nie zmienia."
+        )
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT numer, status, data_wystawienia, offline_przypadek, "
+        "offline_przypadek_zakonczono FROM faktura_sprzedazy WHERE id = ?",
+        (faktura_id,),
+    ).fetchone()
+    if wiersz is None:
+        raise PrzypadekOfflineError(f"Faktura o id={faktura_id} nie istnieje.")
+    if wiersz["status"] != "offline":
+        raise PrzypadekOfflineError(
+            f"Faktura {wiersz['numer']} ma status {wiersz['status']!r}, "
+            "a deklaracja przypadku i daty zakończenia dotyczy wyłącznie "
+            "faktur czekających na dosyłkę (status 'offline')."
+        )
+
+    nowy_przypadek = offline_przypadek or wiersz["offline_przypadek"]
+    if offline_przypadek is not None and offline_przypadek not in PRZYPADKI_OFFLINE:
+        raise PrzypadekOfflineError(
+            "Przypadek trybu offline musi być jednym z: awaria "
+            "(art. 106ne ust. 1 i art. 106nf ustawy o VAT), niedostepnosc "
+            "(art. 106nh), komunikat (art. 106ne ust. 3 i art. 106ng). "
+            f"Podano: {offline_przypadek!r}."
+        )
+
+    data_wystawienia = (
+        date.fromisoformat(str(wiersz["data_wystawienia"]))
+        if wiersz["data_wystawienia"]
+        else None
+    )
+    if zakonczono is not None:
+        if nowy_przypadek not in ("awaria", "niedostepnosc"):
+            raise PrzypadekOfflineError(
+                "Data zakończenia przyczyny dotyczy wyłącznie przypadków "
+                "'awaria' (dosyłka 7 dni roboczych od zakończenia, "
+                "art. 106nf ust. 4 ustawy o VAT) i 'niedostepnosc' "
+                "(następny dzień roboczy, art. 106nh ust. 2). Offline24 "
+                "liczy termin od daty wystawienia (art. 106nda ust. 2), "
+                "a 'komunikat' dosyłki nie ma wcale (art. 106ng). "
+                f"Przypadek tej faktury jest teraz: {nowy_przypadek!r}."
+            )
+        if data_wystawienia is None:
+            raise PrzypadekOfflineError(
+                "Faktura nie ma zapisanej daty wystawienia, więc nie da "
+                "się sprawdzić, czy data zakończenia nie jest wcześniejsza "
+                "niż wystawienie — wpisz najpierw datę wystawienia."
+            )
+        if zakonczono > dzisiaj:
+            raise PrzypadekOfflineError(
+                f"Data zakończenia {zakonczono.isoformat()} jest z "
+                "przyszłości, a komunikat MF o zakończeniu awarii albo "
+                "niedostępności podaje dzień miniony (art. 106ne ust. 1 "
+                "i 4 ustawy o VAT). Sprawdź datę w komunikacie."
+            )
+        if zakonczono < data_wystawienia:
+            raise PrzypadekOfflineError(
+                f"Data zakończenia {zakonczono.isoformat()} jest "
+                "wcześniejsza niż data wystawienia faktury "
+                f"({data_wystawienia.isoformat()}) — faktura nie mogła "
+                "powstać przed zakończeniem przyczyny, która ją "
+                "usprawiedliwia. Sprawdź datę w komunikacie MF."
+            )
+
+    # Data ma sens tylko przy przypadkach z dosyłką liczoną od
+    # zakończenia: zmiana na 'komunikat' albo 'offline24' (NULL) czyści
+    # ją, żeby skrzynka nie liczyła terminu od daty, która przestała
+    # cokolwiek znaczyć.
+    nowa_data = zakonczono if nowy_przypadek in ("awaria", "niedostepnosc") else None
+    with transakcja(conn):
+        conn.execute(
+            "UPDATE faktura_sprzedazy SET offline_przypadek = ?, "
+            "offline_przypadek_zakonczono = ? WHERE id = ?",
+            (
+                nowy_przypadek,
+                nowa_data.isoformat() if nowa_data else None,
+                faktura_id,
+            ),
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="faktura_offline_przypadek",
+            encja="faktura_sprzedazy",
+            dane_przed={
+                "faktura_id": faktura_id,
+                "offline_przypadek": wiersz["offline_przypadek"],
+                "offline_przypadek_zakonczono": wiersz["offline_przypadek_zakonczono"],
+            },
+            dane_po={
+                "faktura_id": faktura_id,
+                "offline_przypadek": nowy_przypadek,
+                "offline_przypadek_zakonczono": nowa_data.isoformat() if nowa_data else None,
+            },
+        )
+
+    if nowy_przypadek == "awaria" and nowa_data is not None:
+        termin: date | None = ksef_dosylka.termin_dosylki_awarii(nowa_data)
+    elif nowy_przypadek == "niedostepnosc" and nowa_data is not None:
+        termin = ksef_dosylka.termin_dosylki_niedostepnosci(nowa_data)
+    elif nowy_przypadek is None and data_wystawienia is not None:
+        termin = ksef_dosylka.termin_dosylki_offline24(data_wystawienia)
+    else:
+        termin = None
+    return ZadeklarowanyPrzypadek(
+        faktura_id=faktura_id,
+        numer=str(wiersz["numer"]),
+        offline_przypadek=nowy_przypadek,
+        zakonczono=nowa_data,
+        termin_dosylki=termin,
+    )
 
 
 class PominiecieFakturyZakupuError(RuntimeError):

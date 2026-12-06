@@ -604,3 +604,219 @@ def test_identyfikator_nieustalonej_zaleglosci_nie_zalezy_od_tresci_powodu(
         identyfikatory.append(pozycja.identyfikator)
 
     assert identyfikatory == ["zalegle-nieustalone:2026-08:wpłata VAT"] * 2
+
+def test_koniec_poza_ksef_w_grudniu_2026_i_znika_przed_i_po(cfg, conn):
+    """Grudzień 2026 dostaje kartę o wygaśnięciu wyjątku na faktury poza
+    KSeF BEZ dosyłki (art. 145m ustawy o VAT, termin 31.12.2026), a
+    listopad i styczeń nie: w listopadzie karta byłaby szumem, a od
+    stycznia tryb offline zostaje jako offline24 z dosyłką (art. 106nda
+    ustawy o VAT) — mówią o tym --tryb i źródło „Dosyłki offline24"."""
+    grudzien = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2026, 12, 10))
+    pozycja = next(
+        (p for p in grudzien.pozycje if p.identyfikator == "ksef-poza-systemem-koniec"),
+        None,
+    )
+    assert pozycja is not None
+    assert pozycja.kategoria == "Do decyzji"
+    assert pozycja.termin is None
+    assert "31.12.2026" in pozycja.tytul
+    assert "art. 145m" in pozycja.zdanie
+    assert pozycja.naprawa.strip()
+
+    for dzien in (date(2026, 11, 20), date(2027, 1, 5)):
+        wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=dzien)
+        assert not any(
+            p.identyfikator == "ksef-poza-systemem-koniec" for p in wynik.pozycje
+        ), dzien
+
+
+def _dodaj_fakture_offline(
+    conn: sqlite3.Connection,
+    *,
+    numer: str,
+    data_wystawienia: str,
+    offline_przypadek: str | None = None,
+    offline_przypadek_zakonczono: str | None = None,
+    nr_ksef: str | None = None,
+) -> int:
+    """Wiersz faktury sprzedaży w stanie 'offline' tak, jak zostawia go
+    `faktury.wystaw` — wprost SQL-em, bo temat tego testu to kolumny
+    `offline_przypadek`, `offline_przypadek_zakonczono` i `nr_ksef`
+    widziane przez skrzynkę, nie droga
+    wystawienia (tę prowadzą testy `test_faktury_wystaw.py`)."""
+    kursor = conn.execute(
+        "INSERT INTO faktura_sprzedazy (numer, rok, nr_w_roku, data_wystawienia, "
+        "nabywca_nip, nabywca_nazwa, status, tryb_wystawienia, offline_przypadek, "
+        "offline_przypadek_zakonczono, nr_ksef) VALUES (?, 2026, ?, ?, "
+        "'1111111111', 'Gmina Testowa', 'offline', 'offline', ?, ?, ?)",
+        (
+            numer,
+            int(numer.rsplit("/", 1)[1]),
+            data_wystawienia,
+            offline_przypadek,
+            offline_przypadek_zakonczono,
+            nr_ksef,
+        ),
+    )
+    assert kursor.lastrowid is not None
+    return int(kursor.lastrowid)
+
+
+def test_offline24_niedoslana_po_terminie_daje_pozycje_z_data(cfg, conn):
+    """Faktura offline24 (przypadek NULL) niedosłana do KSeF po
+    następnym dniu roboczym od wystawienia (art. 106nda ust. 2 ustawy
+    o VAT) dostaje pozycję z TĄ datą — liczoną z daty wystawienia,
+    nie zgadniętą. Wystawiona 24.08.2026 (poniedziałek) ma termin
+    wtorek 25.08.2026; „dziś" 29.08.2026 znaczy po terminie. Faktura
+    z piątku 28.08.2026 ma termin poniedziałek 31.08.2026, więc jeszcze
+    się mieści. Dosłana (numer KSeF w bazie) pozycji nie dostaje."""
+    po_terminie = _dodaj_fakture_offline(
+        conn, numer="FV/2026/1", data_wystawienia="2026-08-24"
+    )
+    _dodaj_fakture_offline(conn, numer="FV/2026/2", data_wystawienia="2026-08-28")
+    _dodaj_fakture_offline(
+        conn, numer="FV/2026/3", data_wystawienia="2026-08-24", nr_ksef="KS/1"
+    )
+
+    wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=DZISIAJ)
+    trafione = [
+        i
+        for i in _identyfikatory(wynik)
+        if i.startswith("ksef-dosylka-po-terminie:")
+    ]
+    assert trafione == [f"ksef-dosylka-po-terminie:{po_terminie}"]
+
+    pozycja = next(
+        p
+        for p in wynik.pozycje
+        if p.identyfikator == f"ksef-dosylka-po-terminie:{po_terminie}"
+    )
+    assert pozycja.kategoria == "Terminy"
+    assert pozycja.termin == date(2026, 8, 25)
+    assert pozycja.termin_tekst == "Po terminie od 4 dni"
+    assert "art. 106nda" in pozycja.zdanie
+    assert "ksef dosylka" in pozycja.naprawa
+
+    # Dzień graniczny sam w sobie jeszcze nie jest „po terminie":
+    # dosyłka w dniu terminu jest na czas, pozycja pojawia się dopiero
+    # gdy ten dzień mija.
+    wynik_dnia_terminu = skrzynka.skrzynka_pracy(
+        cfg, conn, dzisiaj=date(2026, 8, 25)
+    )
+    assert not any(
+        i.startswith("ksef-dosylka-po-terminie:")
+        for i in _identyfikatory(wynik_dnia_terminu)
+    )
+
+
+def test_awaria_i_niedostepnosc_pozycja_otwarta_oraz_po_terminie(cfg, conn):
+    """Zadeklarowana awaria albo niedostępność BEZ daty zakończenia
+    dostaje pozycję BEZ terminu w kategorii „Do decyzji": bieg terminu
+    rusza od dnia zakończenia przyczyny z komunikatu MF (art. 106ne
+    ust. 1 i 4 ustawy o VAT), którego program nie zna, więc prosi o datę
+    zamiast milczeć (przemilczony obowiązek to kara z art. 106ni
+    ust. 1 pkt 3 od 1.01.2027). Z datą zakończenia: awaria z 10.08.2026
+    (poniedziałek) ma termin w SIÓDMYM dniu roboczym, czyli 19.08.2026
+    (11-14.08 to wtorek-piątek, 15-16.08 weekend, 17-19.08 to
+    poniedziałek-środa), a 29.08.2026 jest już po nim; niedostępność
+    zakończona 27.08.2026 (czwartek) ma termin 28.08.2026 (piątek,
+    art. 106nh ust. 2) i też jest po nim; trzecia awaria ma termin
+    3.09.2026 (zakończona we wtorek 25.08.2026; 26-28.08 cztery dni
+    robocze, 29-30.08 weekend, 31.08-2.09 trzy dni robocze, 3.09 siódmy), więc jeszcze nie
+    jest po terminie i pozycji nie dostaje."""
+    awaria_otwarta = _dodaj_fakture_offline(
+        conn,
+        numer="FV/2026/5",
+        data_wystawienia="2026-08-10",
+        offline_przypadek="awaria",
+    )
+    niedostepnosc_otwarta = _dodaj_fakture_offline(
+        conn,
+        numer="FV/2026/6",
+        data_wystawienia="2026-08-10",
+        offline_przypadek="niedostepnosc",
+    )
+
+    wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=DZISIAJ)
+    otwarte = {
+        p.identyfikator: p
+        for p in wynik.pozycje
+        if p.identyfikator.startswith("ksef-dosylka-otwarta:")
+    }
+    assert set(otwarte) == {
+        f"ksef-dosylka-otwarta:{awaria_otwarta}",
+        f"ksef-dosylka-otwarta:{niedostepnosc_otwarta}",
+    }
+    for pozycja in otwarte.values():
+        assert pozycja.kategoria == "Do decyzji"
+        assert pozycja.termin is None
+        assert pozycja.termin_tekst == ""
+        assert "art. 106ni" in pozycja.zdanie
+        assert "ksef przypadek" in pozycja.naprawa
+        assert "--zakonczono" in pozycja.naprawa
+
+    awaria_po_terminie = _dodaj_fakture_offline(
+        conn,
+        numer="FV/2026/7",
+        data_wystawienia="2026-08-10",
+        offline_przypadek="awaria",
+        offline_przypadek_zakonczono="2026-08-10",
+    )
+    niedostepnosc_po_terminie = _dodaj_fakture_offline(
+        conn,
+        numer="FV/2026/8",
+        data_wystawienia="2026-08-10",
+        offline_przypadek="niedostepnosc",
+        offline_przypadek_zakonczono="2026-08-27",
+    )
+    _dodaj_fakture_offline(
+        conn,
+        numer="FV/2026/9",
+        data_wystawienia="2026-08-10",
+        offline_przypadek="awaria",
+        offline_przypadek_zakonczono="2026-08-25",
+    )
+    # Komunikat w środkach przekazu (art. 106ng) dosyłki nie ma wcale —
+    # żadnej pozycji (ani otwartej, ani po terminie) dostawać nie może.
+    _dodaj_fakture_offline(
+        conn,
+        numer="FV/2026/10",
+        data_wystawienia="2026-08-10",
+        offline_przypadek="komunikat",
+    )
+
+    wynik_po_terminach = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=DZISIAJ)
+    otwarte_2 = sorted(
+        i
+        for i in _identyfikatory(wynik_po_terminach)
+        if i.startswith("ksef-dosylka-otwarta:")
+    )
+    assert otwarte_2 == sorted(
+        {
+            f"ksef-dosylka-otwarta:{awaria_otwarta}",
+            f"ksef-dosylka-otwarta:{niedostepnosc_otwarta}",
+        }
+    )
+    pozycja_awarii = next(
+        p
+        for p in wynik_po_terminach.pozycje
+        if p.identyfikator == f"ksef-dosylka-po-terminie:{awaria_po_terminie}"
+    )
+    assert pozycja_awarii.kategoria == "Terminy"
+    assert pozycja_awarii.termin == date(2026, 8, 19)
+    assert "art. 106nf" in pozycja_awarii.zdanie
+    pozycja_niedostepnosci = next(
+        p
+        for p in wynik_po_terminach.pozycje
+        if p.identyfikator
+        == f"ksef-dosylka-po-terminie:{niedostepnosc_po_terminie}"
+    )
+    assert pozycja_niedostepnosci.termin == date(2026, 8, 28)
+    assert pozycja_niedostepnosci.termin_tekst == "Po terminie od wczoraj"
+    assert "art. 106nh" in pozycja_niedostepnosci.zdanie
+    assert not any(
+        i.startswith("ksef-dosylka-po-terminie:")
+        and i != f"ksef-dosylka-po-terminie:{awaria_po_terminie}"
+        and i != f"ksef-dosylka-po-terminie:{niedostepnosc_po_terminie}"
+        for i in _identyfikatory(wynik_po_terminach)
+    )

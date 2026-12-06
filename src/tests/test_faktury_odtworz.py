@@ -23,6 +23,7 @@ from eliczydlo.faktury.odtworz import (
     dane_z_fa3,
     odtworz_z_bazy,
     sprawdz_odtworzenie,
+    termin_platnosci_z_xml,
 )
 
 _SPRZEDAWCA = Podmiot(
@@ -336,3 +337,68 @@ def test_odtworz_z_bazy_czyta_xml_i_flagi_z_bazy(conn, tmp_path):
 
     assert odtworzone == dane
     sprawdz_odtworzenie(odtworzone, xml)
+
+def _dane_do_xml(numer: str, termin: date | None) -> DaneFaktury:
+    return DaneFaktury(
+        numer=numer,
+        data_wystawienia=date(2026, 8, 25),
+        data_sprzedazy=date(2026, 8, 25),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=_SPRZEDAWCA,
+        nabywca=_NABYWCA,
+        tryb_vat="zw",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Usługa",
+                ilosc=Decimal("1"),
+                jm="szt",
+                cena_netto=Decimal("1000.00"),
+                stawka_vat="zw",
+            ),
+        ),
+        termin_platnosci=termin,
+    )
+
+
+def _wstaw_fakture(
+    conn: sqlite3.Connection, numer: str, sciezka_xml: str | None, nr_w_roku: int
+) -> int:
+    cur = conn.execute(
+        "INSERT INTO faktura_sprzedazy (numer, rok, nr_w_roku, seria, sciezka_xml) "
+        "VALUES (?, ?, ?, 'FV', ?)",
+        (numer, 2026, nr_w_roku, sciezka_xml),
+    )
+    conn.commit()
+    assert cur.lastrowid is not None
+    return cur.lastrowid
+
+
+def test_termin_platnosci_z_xml_czyta_element_z_dokumentu(conn, tmp_path):
+    """Raport rozrachunków bierze termin z DOKUMENTU faktury: prawdziwy
+    XML FA(3) z terminem daje tę datę, XML bez elementu daje None,
+    a brak pliku albo pusta ścieżka w bazie to odmowa z powodem —
+    nie zgadywana wartość."""
+    sciezka = tmp_path / "FV_2026_9.xml"
+    sciezka.write_bytes(
+        buduj_fa3(_dane_do_xml("FV/2026/9", date(2026, 9, 24)), data_wytworzenia=_WYTWORZENIE)
+    )
+    id_z_terminem = _wstaw_fakture(conn, "FV/2026/9", str(sciezka), 9)
+    assert termin_platnosci_z_xml(conn, id_z_terminem) == date(2026, 9, 24)
+
+    sciezka_bez = tmp_path / "FV_2026_10.xml"
+    sciezka_bez.write_bytes(
+        buduj_fa3(_dane_do_xml("FV/2026/10", None), data_wytworzenia=_WYTWORZENIE)
+    )
+    id_bez = _wstaw_fakture(conn, "FV/2026/10", str(sciezka_bez), 10)
+    assert termin_platnosci_z_xml(conn, id_bez) is None
+
+    id_brak_pliku = _wstaw_fakture(conn, "FV/2026/11", str(tmp_path / "nie-ma.xml"), 11)
+    with pytest.raises(ValueError, match="nie istnieje"):
+        termin_platnosci_z_xml(conn, id_brak_pliku)
+
+    id_bez_sciezki = _wstaw_fakture(conn, "FV/2026/12", None, 12)
+    with pytest.raises(ValueError, match="nie ma zapisanego XML"):
+        termin_platnosci_z_xml(conn, id_bez_sciezki)
+
+    with pytest.raises(ValueError, match="Nie ma faktury"):
+        termin_platnosci_z_xml(conn, 99999)

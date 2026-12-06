@@ -113,3 +113,41 @@ def numer_z_odstepami(nip: str) -> str:
     prefiks, reszta = surowy[:4], surowy[4:]
     grupy = [reszta[i : i + 4] for i in range(0, len(reszta), 4)]
     return prefiks + " " + " ".join(grupy)
+
+#: Symbol formularza (pole 12 formularza polecenia przelewu na rachunek
+#: organu podatkowego) dla zobowiązań zestawianych w kroku „Płatności”.
+#: Wynika z wykazu rodzajów podatków i opłat płaconych na mikrorachunek
+#: podatkowy (rozporządzenie MF z 25.09.2025, Dz.U. 2025 poz. 1305, od
+#: 1.01.2027 zastąpione rozporządzeniem z listopada 2026 r., Dz.U. 2026
+#: poz. 1510, z tymi samymi symbolami): zaliczka miesięczna podatku liniowego
+#: to `PPL`, zaliczka miesięczna CIT to `CIT`, deklaracja miesięczna VAT
+#: to `JPK-V7M`. Symbole `PIT-36L` i `CIT-8` należą do zeznań rocznych,
+#: a `VAT-7` do dawnej deklaracji „VAT”, więc przelew opisany nimi trafia
+#: w urzędzie na inne zobowiązanie niż to, które program wyliczył.
+SYMBOL_ZALICZKA_PIT_LINIOWY = "PPL"
+SYMBOL_ZALICZKA_CIT = "CIT"
+SYMBOL_VAT_MIESIECZNY = "JPK-V7M"
+
+
+def okres_przelewu(rok: int, miesiac: int) -> str:
+    """Pole „okres” przelewu na rachunek organu podatkowego za miesiąc.
+
+    Z objaśnień do wzoru formularza (rozporządzenie MF z 8.04.2026,
+    Dz.U. 2026 poz. 537): rok, typ okresu i numer okresu bez znaków
+    rozdzielających; `M` oznacza miesiąc, a numer okresu ma dwie cyfry
+    (wzór z objaśnień: `25M02` za luty 2025). Miesiąc spoza roku to błąd
+    wywołującego, nie wartość do zgadywania.
+    """
+    if not 1 <= miesiac <= 12:
+        raise ValueError(
+            f"Miesiąc {miesiac} nie istnieje, więc okresu przelewu nie da się zapisać."
+        )
+    return f"{rok % 100:02d}M{miesiac:02d}"
+
+
+def tytul_przelewu(symbol: str, rok: int, miesiac: int, nip: str) -> str:
+    """Tytuł przelewu podatkowego na mikrorachunek: symbol formularza,
+    okres i NIP zobowiązanego, czyli pola, po których urząd księguje
+    wpłatę. Okno, strona i wiersz poleceń pokazują tę samą pozycję kroku
+    „Płatności”, więc napis składa się w jednym miejscu."""
+    return f"{symbol} {okres_przelewu(rok, miesiac)} / NIP {nip}"

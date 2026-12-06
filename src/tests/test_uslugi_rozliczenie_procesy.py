@@ -355,17 +355,19 @@ def test_platnosci_terminy_20_i_25_kolejnego_miesiaca(cfg_conn):
     assert vat.termin == "2026-09-25"
 
 
-def test_platnosci_tytuly_przelewu_maja_nip_i_okres(cfg_conn):
+def test_platnosci_tytuly_przelewu_to_symbol_okres_i_nip(cfg_conn):
+    """Tytuł przelewu to symbol formularza, okres w zapisie formularza
+    (`26M08` za sierpień 2026) i NIP, bo tylko po tych polach urząd
+    księguje wpłatę. `PPL` to w wykazie mikrorachunku zaliczka podatku
+    liniowego (`PIT-36L` jest zeznaniem rocznym), `JPK-V7M` to deklaracja
+    miesięczna VAT (`VAT-7` i kwartalny `VAT-7K` nie są)."""
     cfg, conn = cfg_conn
     wynik = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2026-08")
     pit, skladka, vat = wynik.pozycje
 
-    assert pit.tytul_przelewu == f"PIT-36L za sierpień 2026 / NIP {NIP_TESTOWY}"
+    assert pit.tytul_przelewu == f"PPL 26M08 / NIP {NIP_TESTOWY}"
     assert skladka.tytul_przelewu == f"Składka zdrowotna VIII 2026, NIP {NIP_TESTOWY}"
-    # `VAT-7`, nie `VAT-7K`: program składa JPK_V7M (`jpk/v7m.py:151`
-    # wpisuje w deklarację `VAT-7`), a `VAT-7K` to formularz KWARTALNY —
-    #
-    assert vat.tytul_przelewu == f"VAT-7 za sierpień 2026 / NIP {NIP_TESTOWY}"
+    assert vat.tytul_przelewu == f"JPK-V7M 26M08 / NIP {NIP_TESTOWY}"
 
 
 def test_platnosci_odbiorca_urzedu_dla_pit_i_vat_pusty_dla_skladki(cfg_conn):

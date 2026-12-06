@@ -34,7 +34,11 @@ from eliczydlo.faktury import korekta as faktury_korekta
 from eliczydlo.faktury.korekta import KorektaNiedozwolonaError
 from eliczydlo.faktury.model import DaneFaktury
 from eliczydlo.faktury.widok import WierszFaktury, faktury_roku
-from eliczydlo.faktury.wystaw import TrybWystawienia, WynikWystawienia
+from eliczydlo.faktury.wystaw import (
+    OfflinePrzypadek,
+    TrybWystawienia,
+    WynikWystawienia,
+)
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.podatki.momenty import data_przychodu_pit, okres_miesieczny
@@ -611,6 +615,7 @@ def wystaw_i_zaksieguj(
     rok: int,
     nabywca_nip: str,
     tryb: TrybWystawienia = "online",
+    offline_przypadek: OfflinePrzypadek | None = None,
     srodowisko: str | None = None,
     potwierdzono_9a: bool = False,
     zastepuje_fakture_id: int | None = None,
@@ -640,6 +645,7 @@ def wystaw_i_zaksieguj(
             rok=rok,
             nabywca_nip=nabywca_nip,
             tryb=tryb,
+            offline_przypadek=offline_przypadek,
             srodowisko=srodowisko,
             potwierdzono_9a=potwierdzono_9a,
             zastepuje_fakture_id=zastepuje_fakture_id,

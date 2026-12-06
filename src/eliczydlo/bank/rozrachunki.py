@@ -11,25 +11,27 @@ Zgodnie z ograniczeniem krytycznym modułu `bank` (patrz README.md, sekcja
 WYNIKIEM JOIN-a z `wyciag_pozycja.faktura_sprzedazy_id` (ustawianym
 wyłącznie przez `bank.dopasowanie`), nigdy osobno przechowywanym stanem.
 
-## Termin płatności jest parametrem, nie polem faktury
+## Termin płatności pochodzi z dokumentu faktury
 
-`faktura_sprzedazy` (migracja 0004, moduł `faktury` — poza zakresem
-plików przydzielonych temu zadaniu) nie przechowuje indywidualnego
-terminu płatności per faktura. Zamiast dodawać kolumnę do cudzej
-tabeli, termin jest PARAMETREM raportu (`dni_platnosci`, domyślnie 14
-dni od daty wystawienia) — jednolity dla wszystkich faktur w jednym
-wywołaniu. Jeśli w przyszłości terminy zaczną się różnić per
-kontrahent/umowa, właściwym miejscem na tę informację jest tabela
-`faktura_sprzedazy` (rozszerzenie schematu należy do modułu `faktury`)."""
+Dni po terminie liczy się od terminu zapisanego W FAKTURZE: elementu
+FA(3) `Platnosc/TerminPlatnosci/Termin` odczytanego z pliku wskazanego
+przez `faktura_sprzedazy.sciezka_xml`
+(`faktury.odtworz.termin_platnosci_z_xml`). Faktura bez terminu w
+dokumencie zostaje na liście jako BEZ TERMINU, z powodem, i nie dostaje
+liczby dni po terminie — program nie zgaduje długości kredytu kupieckiego
+(reguła twarda 5 `AGENTS.md`). Wcześniejsza wersja raportu podstawiała
+jednolite 14 dni od daty wystawienia, więc faktury bez terminu
+wyglądały na przeterminowane, a faktury z dłuższym terminem — na
+zapłacone w terminie, choć nieopłacone."""
 
 from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 
-DNI_PLATNOSCI_DOMYSLNE = 14
+from eliczydlo.faktury import odtworz as faktury_odtworz
 
 
 def _dec(wartosc: object) -> Decimal:
@@ -42,8 +44,12 @@ class FakturaNieoplacona:
     nabywca_nazwa: str
     brutto: Decimal
     data_wystawienia: date
-    termin_platnosci: date
-    dni_po_terminie: int  # ujemne = jeszcze przed terminem
+    # Termin z dokumentu faktury; None = brak terminu w XML albo XML
+    # nieczytelny — wtedy `powod_bez_terminu` mówi, czego dokładnie brak,
+    # a `dni_po_terminie` zostaje None (nie ma od czego liczyć).
+    termin_platnosci: date | None
+    dni_po_terminie: int | None  # ujemne = jeszcze przed terminem
+    powod_bez_terminu: str | None
 
 
 @dataclass(frozen=True)
@@ -73,10 +79,9 @@ def _oplacone_faktury_sprzedazy_ids(conn: sqlite3.Connection) -> set[int]:
 def zbuduj_raport(
     conn: sqlite3.Connection,
     dzien_kontrolny: date,
-    dni_platnosci: int = DNI_PLATNOSCI_DOMYSLNE,
 ) -> RaportRozrachunkow:
     """Buduje raport rozrachunków na dany dzień — patrz docstring modułu
-    dla zasad "opłacona = JOIN" i "termin = parametr"."""
+    dla zasad "opłacona = JOIN" i "termin z dokumentu faktury"."""
     conn.row_factory = sqlite3.Row
     oplacone_ids = _oplacone_faktury_sprzedazy_ids(conn)
 
@@ -90,7 +95,19 @@ def zbuduj_raport(
         if f["id"] in oplacone_ids:
             continue
         data_wyst = date.fromisoformat(f["data_wystawienia"])
-        termin = data_wyst + timedelta(days=dni_platnosci)
+        try:
+            termin = faktury_odtworz.termin_platnosci_z_xml(conn, f["id"])
+            powod_bez_terminu = None
+        except (ValueError, OSError) as blad:
+            # Odmowa czytania terminu (brak pliku, pusta ścieżka, zły XML)
+            # nie zrzuca całego raportu: ta faktura zostaje BEZ TERMINU
+            # z powodem, pozostałe liczą się normalnie.
+            termin = None
+            powod_bez_terminu = str(blad)
+        if termin is None and powod_bez_terminu is None:
+            # Czytanie się udało i XML po prostu nie niesie terminu: faktura
+            # bez terminu płatności, raport odmawia liczby dni z powodem.
+            powod_bez_terminu = "faktura nie ma elementu TerminPlatnosci w XML"
         nieoplacone.append(
             FakturaNieoplacona(
                 numer=f["numer"],
@@ -98,7 +115,10 @@ def zbuduj_raport(
                 brutto=_dec(f["brutto"]),
                 data_wystawienia=data_wyst,
                 termin_platnosci=termin,
-                dni_po_terminie=(dzien_kontrolny - termin).days,
+                dni_po_terminie=(
+                    (dzien_kontrolny - termin).days if termin is not None else None
+                ),
+                powod_bez_terminu=powod_bez_terminu,
             )
         )
 
@@ -134,6 +154,14 @@ def sformatuj_tekstowo(raport: RaportRozrachunkow) -> str:
     if not raport.nieoplacone_faktury:
         linie.append("  (brak)")
     for f in raport.nieoplacone_faktury:
+        # Para (termin, dni) jest pełna albo pusta z konstrukcji w
+        # `zbuduj_raport`; sprawdzam oba pola, bo to osobne atrybuty.
+        if f.termin_platnosci is None or f.dni_po_terminie is None:
+            linie.append(
+                f"  {f.numer:<16} {f.nabywca_nazwa:<30} {f.brutto:>12} zł  "
+                f"BEZ TERMINU — dni po terminie nie liczą się: {f.powod_bez_terminu}"
+            )
+            continue
         etykieta = (
             f"{f.dni_po_terminie} dni po terminie"
             if f.dni_po_terminie > 0

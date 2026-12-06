@@ -932,6 +932,9 @@ def test_kompozycja_wystawia_dekretuje_i_zasila_rejestr_vat(
         nabywca_nip=_NIP_ODBIORCY,
         termin=_TERMIN,
         tryb="offline",
+        # Data 2027: tryb offline z jawnym przypadkiem awaryjnym
+        # (niedostępność KSeF, art. 106nh ustawy o VAT).
+        offline_przypadek="niedostepnosc",
     )
 
     zapisy = ksiegi_dziennik.pozycje_dekretu(conn, wynik.dekret_id)
@@ -993,6 +996,9 @@ def test_kompozycja_zostawia_zrzut_ksiag_w_katalogu_eksportu(
         nabywca_nip=_NIP_ODBIORCY,
         termin=_TERMIN,
         tryb="offline",
+        # Data 2027: tryb offline z jawnym przypadkiem awaryjnym
+        # (niedostępność KSeF, art. 106nh ustawy o VAT).
+        offline_przypadek="niedostepnosc",
     )
 
     # `is_dir` przed `iterdir`: bez eksportu katalog w ogóle nie

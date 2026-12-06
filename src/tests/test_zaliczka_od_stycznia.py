@@ -361,6 +361,13 @@ def test_a3_wydruk_lutego_liczy_zaleglosc_ze_stycznia_bez_grudnia_i_ma_zdanie(
     assert ZDANIE_O_LATACH in tresc
     # Zdanie o latach wcześniejszych stoi tuż przed sekcją zaległości.
     assert tresc.index(ZDANIE_O_LATACH) < tresc.index("## Zaległości")
+    # Próg odsetek ZUS na wydruku liczy się z minimalnego wynagrodzenia
+    # ROKU MIESIĄCA DOCELOWEGO, nie z roku zaległości: 1% z 4950 zł
+    # (rozporządzenie na 2027 r.) = 49,50 zł. Wydruk zawija wiersze, więc
+    # asercje celują w fragmenty nieprzecięte przełamaniem.
+    assert "w 2027 r. to 49,50 zł" in tresc
+    assert "wynagrodzeniu 4950,00 zł" in tresc
+    assert "6,60" not in tresc
 
 
 def test_a3_wydruk_za_miesiac_roku_startu_nie_ma_zdania_odsylajacego(
@@ -375,6 +382,31 @@ def test_a3_wydruk_za_miesiac_roku_startu_nie_ma_zdania_odsylajacego(
 
     assert "Zaległości z lat przed" not in tresc
     assert "Przychód narastająco (2026-08 – 2026-10)" in tresc
+
+
+def test_wydruk_2026_podaje_prog_odsetek_zus_z_minimalnego_wynagrodzenia_2026(
+    conn: sqlite3.Connection,
+):
+    """Nic nie wpłacono, więc zaliczka za sierpień jest zaległa na wydruku
+    za październik i sekcja zaległości się pojawia. Próg odsetek ZUS: 1% z
+    4806 zł (minimalne wynagrodzenie w 2026 r.) = 48,06 zł. Stała 6,60 zł,
+    którą wydruk podawał wcześniej, była w ustawie tylko do 17.09.2021 r.
+    Próg podatkowy nie jest kwotą z ustawy, więc wydruk odsyła do przepisu
+    i cennika operatora, zamiast podawać liczbę."""
+    _remanenty(conn, 2026)
+    _przychod(conn, "2026-08", "10000")
+
+    tresc = deklaracja.generuj_wydruk(
+        conn, miesiac_startowy="2026-08", miesiac_docelowy="2026-10", nip_firmy=NIP
+    )
+
+    assert "## Zaległości" in tresc
+    assert "w 2026 r. to 48,06 zł" in tresc
+    assert "wynagrodzeniu 4806,00 zł" in tresc
+    assert "art. 23 ust. 1a" in tresc
+    assert "art. 54 § 1 pkt" in tresc
+    assert "trzykrotność opłaty operatora pocztowego" in tresc
+    assert "6,60" not in tresc
 
 
 def test_a3_zmiana_formy_miedzy_latami_nie_odmawia_dla_calego_okresu(

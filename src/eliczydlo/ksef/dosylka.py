@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
+from datetime import date, timedelta
 from functools import partial
 from pathlib import Path
 
@@ -55,6 +56,64 @@ from eliczydlo.ksef import auth as ksef_auth
 from eliczydlo.ksef import wyslij as ksef_wyslij
 from eliczydlo.bledy import nazwa_bledu
 from eliczydlo.ksef.proba import odmow_gdy_otwarta, otworz_probe
+from eliczydlo.terminarz.swieta import swieta_ustawowe
+
+
+def _czy_dzien_roboczy(dzien: date) -> bool:
+    """Nie sobota, nie niedziela, nie święto ustawowe — ten sam predykat,
+    na którym stoi `terminarz.model.przesun_na_dzien_roboczy`. Dzień
+    roboczy to dzień niebędący sobotą, niedzielą ani dniem ustawowo
+    wolnym; święta liczy `terminarz.swieta.swieta_ustawowe`. W biegu
+    terminu liczonego w dniach roboczych dzień zdarzenia nie wchodzi
+    do biegu (art. 12 § 1 Ordynacji podatkowej, t.j. Dz.U. 2026
+    poz. 622), a § 5 przesuwa tylko ostatni dzień terminu przypadający
+    na dzień wolny."""
+    if dzien.weekday() >= 5:
+        return False
+    return dzien not in swieta_ustawowe(dzien.year)
+
+
+def dzien_roboczy_numer(od: date, numer: int) -> date:
+    """`numer`-ty dzień roboczy PO dacie `od` — dnia zdarzenia nie liczy
+    się (art. 12 § 1 Ordynacji podatkowej, t.j. Dz.U. 2026 poz. 622).
+    Pętla po dniach z pomijaniem sobót, niedziel i świąt (predykat
+    `_czy_dzien_roboczy`), a NIE „+n dni kalendarzowych i przesunięcie":
+    przeszkody w biegu terminu go wydłużają, więc siódmy dzień roboczy
+    od środy 28.04.2027 to 10.05.2027 (1.05 sobota, 3.05 święto,
+    8-9.05 weekend), a nie 5.05.2027."""
+    dzien = od
+    policzone = 0
+    while policzone < numer:
+        dzien += timedelta(days=1)
+        if _czy_dzien_roboczy(dzien):
+            policzone += 1
+    return dzien
+
+
+def termin_dosylki_offline24(data_wystawienia: date) -> date:
+    """Dzień graniczny dosyłki offline24: następny dzień roboczy po dniu
+    wystawienia (art. 106nda ust. 2 ustawy o VAT, t.j. Dz.U. 2026
+    poz. 1263: „niepóźniej niż w następnym dniu roboczym po dniu jej
+    wystawienia")."""
+    return dzien_roboczy_numer(data_wystawienia, 1)
+
+
+def termin_dosylki_niedostepnosci(zakonczono: date) -> date:
+    """Dzień graniczny dosyłki faktur wystawionych w stanie
+    niedostępności KSeF: następny dzień roboczy po dniu zakończenia
+    niedostępności wskazanym w Biuletynie Informacji Publicznej
+    (art. 106nh ust. 2 ustawy o VAT) — ta sama reguła liczenia co
+    offline24."""
+    return dzien_roboczy_numer(zakonczono, 1)
+
+
+def termin_dosylki_awarii(zakonczono: date) -> date:
+    """Dzień graniczny dosyłki faktur wystawionych podczas awarii KSeF
+    ogłoszonej w Biuletynie Informacji Publicznej: siódmy dzień roboczy
+    od dnia zakończenia awarii wskazanego w komunikacie o zakończeniu
+    (art. 106nf ust. 4 ustawy o VAT; dzień zdarzenia nie wchodzi do
+    biegu, art. 12 § 1 Ordynacji podatkowej)."""
+    return dzien_roboczy_numer(zakonczono, 7)
 
 
 class DosylkaError(RuntimeError):
@@ -109,9 +168,18 @@ class WynikDosylkiFaktury:
 
 def _faktury_offline(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     conn.row_factory = sqlite3.Row
+    # Przypadek 'komunikat' (awaria ogłoszona w środkach społecznego
+    # przekazu, bo Biuletyn Informacji Publicznej był niedostępny,
+    # art. 106ne ust. 3 ustawy o VAT) NIE wraca na listę: dosyłki nie ma
+    # wcale (art. 106ng w zw. z art. 106nf ust. 7 — po zakończeniu takiej
+    # awarii obowiązek dosyłki nie powstaje — i art. 106nha pkt 2).
+    # Faktura zostaje ze statusem 'offline' i bez numeru KSeF i to jest
+    # jej stan KOŃCOWY, nie zaległość.
     return conn.execute(
         "SELECT id, numer, sciezka_xml, nr_ksef FROM faktura_sprzedazy "
-        "WHERE status = 'offline' ORDER BY id"
+        "WHERE status = 'offline' "
+        "AND (offline_przypadek IS NULL OR offline_przypadek <> 'komunikat') "
+        "ORDER BY id"
     ).fetchall()
 
 
@@ -149,8 +217,10 @@ def dosylka(
     http: httpx.Client | None = None,
 ) -> list[WynikDosylkiFaktury]:
     """Wysyła do KSeF wszystkie faktury sprzedaży ze statusem
-    'offline'. Pusta lista wejściowa (brak faktur offline) zwraca pustą
-    listę wyników — nie jest błędem.
+    'offline' POZA przypadkiem 'komunikat' (wyłączenie w
+    `_faktury_offline`, z przepisem w komentarzu tamtego zapytania).
+    Pusta lista wejściowa (brak faktur offline) zwraca pustą listę
+    wyników — nie jest błędem.
 
     DECYZJA (odrzucenie w partii,): `WynikWysylki.odrzucona` (KSeF
     powiedział WPROST „nie" o TEJ fakturze — trzeci, w pełni

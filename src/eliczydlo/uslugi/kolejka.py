@@ -111,6 +111,12 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "pozycje": "lista_obiektow",
         "potwierdzono_9a": "bool?",
         "tryb": "str?",
+        # Zadeklarowany przypadek trybu offline (NULL = offline24,
+        # art. 106nda ustawy o VAT; 'awaria'/'niedostepnosc'/'komunikat'
+        # wg art. 106ne, 106nf, 106ng, 106nh, 106nha). Zapis o przypadkach
+        # awaryjnych idzie do kolumny `faktura_sprzedazy.offline_przypadek`
+        # (migracja 0052) i do dziennika zdarzeń.
+        "offline_przypadek": "str?",
         "termin": "data?",
         "gtu": "str?",
         "tp": "bool?",
