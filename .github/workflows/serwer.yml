@@ -408,13 +408,13 @@ jobs:
 
       - name: "14. Powrót do poprzedniej wersji po migracji"
         run: |
-          # Najnowszy zrzut z kopii zapasowej pod nazwą z instrukcji; zapis
-          # "po migracji" (wpis backup_zrzut), odtworzenie według instrukcji
-          # i sprawdzenie, że zapis po odtworzeniu zniknął.
-          cp "$(ls -t /var/lib/eliczydlo/dane/backup/eliczydlo-*.db | head -n 1)" /var/lib/eliczydlo/dane/backup/eliczydlo-NIP-ZRZUT.db
+          # Zrzut robiony tutaj (najnowszy pod nazwą z instrukcji), potem
+          # zapis "po migracji" (wpis backup_zrzut), odtworzenie według
+          # instrukcji i sprawdzenie, że zapis po odtworzeniu zniknął.
           przed="$(/usr/local/lib/eliczydlo/venv/bin/python -c "import sqlite3; print(sqlite3.connect('/var/lib/eliczydlo/dane/eliczydlo.db').execute('SELECT COUNT(*) FROM dziennik_zdarzen').fetchone()[0])")"
           eliczydlo backup zrzut
           [ "$(/usr/local/lib/eliczydlo/venv/bin/python -c "import sqlite3; print(sqlite3.connect('/var/lib/eliczydlo/dane/eliczydlo.db').execute('SELECT COUNT(*) FROM dziennik_zdarzen').fetchone()[0])")" -gt "$przed" ]
+          cp "$(ls -t /var/lib/eliczydlo/dane/backup/eliczydlo-*.db | head -n 1)" /var/lib/eliczydlo/dane/backup/eliczydlo-NIP-ZRZUT.db
           systemctl stop eliczydlo-proxy.socket eliczydlo-worker.service eliczydlo-web.service
           rm -f /var/lib/eliczydlo/dane/eliczydlo.db-wal /var/lib/eliczydlo/dane/eliczydlo.db-shm
           install -o eliczydlo -g eliczydlo -m 0660 /var/lib/eliczydlo/dane/backup/eliczydlo-NIP-ZRZUT.db /var/lib/eliczydlo/dane/eliczydlo.db
