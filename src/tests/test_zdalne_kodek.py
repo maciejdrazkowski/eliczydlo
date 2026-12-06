@@ -83,7 +83,13 @@ PARAMETRY_SERWERA = {"cfg", "conn", "kontekst", "client", "http"}
 
 #: Wyniki odczytów liczonych lokalnie na kopii (`uzgodnij_kpir_jpk`): ekran
 #: sprawdza ich klasę, ale nie przychodzą łączem, więc nie ma ich w rejestrze.
-WYNIKI_ODCZYTOW_LOKALNYCH = {"eliczydlo.jpk.uzgodnienie.RaportUzgodnienia"}
+WYNIKI_ODCZYTOW_LOKALNYCH = {
+    "eliczydlo.jpk.uzgodnienie.RaportUzgodnienia",
+    # Wniosek o certyfikat KSeF biegnie lokalnie (sekrety podmiotu, nie
+    # serwera), więc `WynikWniosku` nie przychodzi łączem zdalnym — ekran
+    # tylko sprawdza jego klasę przy pokazywaniu metadanych.
+    "eliczydlo.ksef.certyfikaty.WynikWniosku",
+}
 
 #: Po T0 żadnej: dawne oknowe odmowy (`PrzelaczenieError`,
 #: `PolaczenieZdalneError`, `WynikNierozstrzygniety`) mieszkają w
