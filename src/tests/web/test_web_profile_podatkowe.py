@@ -116,6 +116,19 @@ def test_widok_zgodny_z_adapterem_i_historia(klient, konto, csrf_sesji, ustawien
 def test_zla_data_widoku_to_400(klient, konto, csrf_sesji):
     assert klient.get("/profile-podatkowe", params={"na_dzien": "jutro"}).status_code == 400
 
+def test_kod_urzedu_jest_lista_z_wykazu_na_obu_formularzach(klient, konto, csrf_sesji):
+    """Kod urzędu wybiera się z listy (wykaz XSD), nie wpisuje: oba
+    formularze („+ Dodaj profil" i „Zaplanuj zmianę") mają select z opcją
+    pustą wymuszoną `required` — odmowa braku wyboru leży po stronie usługi
+    („Uzupełnij"), a przeglądarka łapie ją wcześniej."""
+    strona = klient.get("/profile-podatkowe")
+    assert strona.status_code == 200
+    for prefiks in ("dodaj", "zaplanuj"):
+        assert f'<select id="{prefiks}-kod_urzedu_skarbowego"' in strona.text
+    assert 'value="" required' in strona.text
+    assert ">— wybierz urząd —</option>" in strona.text
+    assert ">0202 — URZĄD SKARBOWY W BOLESŁAWCU</option>" in strona.text
+
 
 @pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
 def test_ekran_tylko_na_torze_kpir(klient, konto, csrf_sesji, forma_prawna):

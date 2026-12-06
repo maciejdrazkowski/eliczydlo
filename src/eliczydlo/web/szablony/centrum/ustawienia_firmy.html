@@ -1,6 +1,6 @@
 {% extends "baza.html" %}
 {% from "wspolne/makra.html" import komunikat with context %}
-{% from "kartoteki/_pola.html" import formularz with context %}
+{% from "kartoteki/_pola.html" import formularz, wybor with context %}
 {% block tytul %}Ustawienia firmy{% endblock %}
 {% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
 {% block podtytul %}<p class="podtytul">{{ zakres }}</p>{% endblock %}
@@ -10,8 +10,12 @@
   {{ komunikat("uwaga", "Strona NIE zapisuje config.toml. Po zatwierdzeniu dostaniesz gotowy tekst do ręcznego wklejenia (plik należy do właściciela), a zmiana zostanie odnotowana w dzienniku zdarzeń. Zmiana wpływa na treść PRZYSZŁYCH faktur i deklaracji.") }}
   {% call formularz("/centrum/ustawienia-firmy/zapisz", "wynik-ustawienia-firmy", token_zapisu, "Zapisz zmiany") %}
     {% for nazwa, etykieta, wartosc in pola %}
+    {% if nazwa == "jpk_kod_urzedu_skarbowego" %}
+    {{ wybor(nazwa, etykieta, urzedy, wybrana=wartosc, pusta="(nie ustawiono w config.toml)", wymagane=False) }}
+    {% else %}
     <p class="pole"><label for="{{ nazwa }}">{{ etykieta }}</label>
     <input type="text" id="{{ nazwa }}" name="{{ nazwa }}" value="{{ wartosc }}" placeholder="Nie ustawiono w config.toml" autocomplete="off"></p>
+    {% endif %}
     {% endfor %}
     <p class="pole"><label for="obowiazuje_od">Obowiązuje od</label>
     <input type="date" id="obowiazuje_od" name="obowiazuje_od" value="{{ dzisiaj }}" required></p>

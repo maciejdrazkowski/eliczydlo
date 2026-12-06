@@ -34,6 +34,7 @@ TYPY_PLIKOW: dict[str, str] = {
     ".md": "text/markdown; charset=utf-8",
     ".txt": "text/plain; charset=utf-8",
     ".json": "application/json",
+    ".ics": "text/calendar; charset=utf-8",
 }
 
 _NAZWA_NIEDOZWOLONA = re.compile(r"[\x00-\x1f\x7f/\\]")

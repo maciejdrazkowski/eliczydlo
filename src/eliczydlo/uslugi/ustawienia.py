@@ -31,6 +31,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
+from eliczydlo.podatki import urzedy as podatki_urzedy
 from eliczydlo.uslugi.wejscie import operacja
 
 __all__ = [
@@ -193,6 +194,42 @@ def _sprawdz_zmiany_do_wklejenia(zmiany: tuple[ZmianaUstawienia, ...]) -> None:
             )
 
 
+#: Klucz (w notacji `sekcja.pole`) kodu urzędu skarbowego — jedyny, którego
+#: nowa wartość jest sprawdzana wobec wykazu urzędów skarbowych.
+_KLUCZ_KODU_URZEDU = "jpk.kod_urzedu_skarbowego"
+
+
+def _sprawdz_kody_urzedow(cfg: Konfiguracja, zmiany: tuple[ZmianaUstawienia, ...]) -> None:
+    """Odmawia zmiany kodu urzędu skarbowego na kod spoza wykazu
+    (`podatki.urzedy`, z katalogu `[sciezki] xsd` tej konfiguracji).
+
+    Tekst do wklejenia właściciel wkleja ręcznie, bez czytania — kod spoza
+    wykazu trafiłby do `config.toml` i zatrzymałby pierwszy JPK albo
+    pierwszy przelew dopiero u celu, kiedy już nie ma drogi odwrotu.
+    Sprawdzana jest DOKŁADNIE ta wartość, która trafi do pliku (bez
+    `strip`), bo to ją program potem odczyta. Pusta wartość jest wolna:
+    to wyczyszczenie pola, a odmowa pustego kodu należy do miejsca, które
+    kodu używa (`Konfiguracja.kod_urzedu_skarbowego`)."""
+    do_sprawdzenia = tuple(
+        zmiana
+        for zmiana in zmiany
+        if zmiana.klucz == _KLUCZ_KODU_URZEDU and zmiana.na_wartosc != ""
+    )
+    if not do_sprawdzenia:
+        return
+    wykaz = podatki_urzedy.wykaz_dla(cfg)
+    for zmiana in do_sprawdzenia:
+        wynik = podatki_urzedy.znajdz(zmiana.na_wartosc, wykaz=wykaz)
+        if wynik.znaleziono:
+            continue
+        raise UstawieniaError(
+            f"Pole {zmiana.klucz}: kod \"{zmiana.na_wartosc}\" nie jest w wykazie urzędów "
+            f"skarbowych ({wynik.komunikat}). Sprawdź kod na podatki.gov.pl/"
+            "urzedy-skarbowe/ albo wyszukaj urząd poleceniem "
+            "podatki urzady --szukaj <miasto>."
+        )
+
+
 def zapisz_dane_firmy(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -203,10 +240,14 @@ def zapisz_dane_firmy(
 ) -> WynikZapisu:
     """`Zapisz zmiany`. Odmawia, gdy `obowiazuje_od_tekst` wypada w
     zamkniętym miesiącu (stan 8 ekranu: odmowa z podaniem miesiąca, nie
-    przemilczenie). NIE zapisuje `config.toml` (patrz docstring modułu) —
-    mutuje wyłącznie `dziennik_zdarzen`, żeby żądanie zmiany zostało
-    w audycie, nawet gdy plik trzeba wkleić ręcznie."""
+    przemilczenie) oraz gdy kod urzędu skarbowego ma być zmieniony na kod
+    spoza wykazu (patrz `_sprawdz_kody_urzedow`). NIE zapisuje
+    `config.toml` (patrz docstring modułu) — mutuje wyłącznie
+    `dziennik_zdarzen`, żeby żądanie zmiany zostało w audycie, nawet gdy
+    plik trzeba wkleić ręcznie. Każda odmowa pada PRZED wpisem do
+    dziennika."""
     _sprawdz_zmiany_do_wklejenia(zmiany)
+    _sprawdz_kody_urzedow(cfg, zmiany)
     try:
         obowiazuje_od = date.fromisoformat(obowiazuje_od_tekst)
     except ValueError as blad:

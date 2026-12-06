@@ -192,7 +192,7 @@ _KPIR_EKSPORTUJ_POZA_BRAMA: frozenset[str] = frozenset({"srodki-trwale"})
 # na poleceniu. Od argument ten przyjmuje także `zaliczka_cit`
 #:   (migracja 0037) i to dodatkowo umacnia wyjątek: ewidencja wpłat jest
 #:   JEDNA dla obu form prawnych, tak samo jak jedna jest tabela `wplata`.
-_PODATKI_POZA_BRAMA: frozenset[str] = frozenset({"reguly", "gotowosc", "wplata"})
+_PODATKI_POZA_BRAMA: frozenset[str] = frozenset({"reguly", "gotowosc", "wplata", "urzady"})
 
 
 def _zmiana_srodowiska_cli(cfg, args: argparse.Namespace) -> str | None:
@@ -3197,6 +3197,31 @@ def _polecenie_podatki_reguly(args: argparse.Namespace) -> int:
             f"podatki gotowosc --na-dzien {na_dzien.isoformat()}"
         )
     return 0
+def _polecenie_podatki_urzady(args: argparse.Namespace) -> int:
+    """`podatki urzady` — wykaz kodów urzędów skarbowych (`TKodUS`).
+
+    Jedyne źródło to plik MF wskazany przez `[sciezki] xsd` tego configu —
+    ten sam, z którego `podatki.urzedy` odmawia kodu spoza wykazu, więc
+    wydruk pokazuje dokładnie to, co program uznaje, nie drugą kopię.
+    `--szukaj` zawęża do wpisów, których kod albo nazwa zawierają napis
+    (bez względu na wielkość liter); bez `--szukaj` jest cały wykaz.
+    Bez bazy: wykaz to plik statyczny, nie dane podmiotu."""
+    from eliczydlo.core import config as core_config
+    from eliczydlo.podatki import urzedy
+
+    cfg = core_config.wczytaj(sciezka_config=args.config)
+    wpisy = urzedy.szukaj(args.szukaj, wykaz=urzedy.wykaz_dla(cfg))
+    if not wpisy:
+        print(f"Brak urzędów skarbowych dla szukania \"{args.szukaj}\".")
+        return 1
+    skrot = urzedy.sha256_zrodla(cfg.sciezka("xsd"))
+    print(
+        f"Wykaz urzędów skarbowych ({len(wpisy)} pozycji, "
+        f"plik {urzedy.PLIK_ZRODLOWY}, sha256 {skrot[:12]}):"
+    )
+    for wpis in wpisy:
+        print(f"{wpis.kod}  {wpis.nazwa}")
+    return 0
 
 
 def _polecenie_podatki_gotowosc(args: argparse.Namespace) -> int:
@@ -4530,6 +4555,35 @@ def _polecenie_rozliczenie_pulpit(args: argparse.Namespace) -> int:
 
     if dane.automat_pobierania:
         print(f"Automat pobierania KSeF: {dane.automat_pobierania}")
+    return 0
+
+
+def _polecenie_rozliczenie_kalendarz(args: argparse.Namespace) -> int:
+    """`rozliczenie kalendarz --od RRRR-MM-DD --do RRRR-MM-DD`: zapisuje
+    plik iCalendar (.ics) z terminami podmiotu za okres i wypisuje liczbę
+    wydarzeń, ścieżkę oraz SHA-256. Ta sama funkcja i ten sam tekst co w
+    oknie i na stronie (`klienci.polecenia.zapisz_kalendarz`); program
+    niczego nie wysyła, plik importuje się do kalendarza właściciela.
+    Odmowa (zły napis daty, `od` po `do`) kończy polecenie kodem 1 i
+    pliku nie zostawia."""
+    from eliczydlo.uslugi import kalendarz as uslugi_kalendarz
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_kalendarz.zapisz_kalendarz(
+            cfg,
+            conn,
+            args.od,
+            args.do,
+            kontekst=_kontekst(cfg, f"rozliczenie kalendarz od {args.od} do {args.do}"),
+        )
+    except ValueError as blad:
+        print(f"BŁĄD: {blad}")
+        print("Plik NIE powstał.")
+        return 1
+    finally:
+        conn.close()
+    print(uslugi_kalendarz.opis_wyniku(wynik))
     return 0
 
 
@@ -7386,6 +7440,24 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="dzień, na który pytamy o przepisy; domyślnie dzisiaj",
     )
     reguly_parser.set_defaults(podatki_polecenie="reguly")
+    urzady_parser = podatki_sub.add_parser(
+        "urzady",
+        help=(
+            "wykaz kodów urzędów skarbowych z pliku MF ([sciezki] xsd); "
+            "--szukaj zawęża do kodu albo nazwy zawierającej napis"
+        ),
+    )
+    urzady_parser.add_argument(
+        "--szukaj",
+        default="",
+        dest="szukaj",
+        metavar="NAPIS",
+        help=(
+            "tylko wpisy, których kod albo nazwa zawiera ten napis; "
+            "bez tego cały wykaz"
+        ),
+    )
+    urzady_parser.set_defaults(podatki_polecenie="urzady")
 
     gotowosc_parser = podatki_sub.add_parser(
         "gotowosc",
@@ -7647,6 +7719,21 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     rozliczenie_pulpit_parser.add_argument(
         "--rok", type=int, required=True, metavar="RRRR"
+    )
+
+    rozliczenie_kalendarz_parser = rozliczenie_sub.add_parser(
+        "kalendarz",
+        help=(
+            "eksport terminów podmiotu za okres do pliku iCalendar (.ics), "
+            "który importuje się do kalendarza (`uslugi.kalendarz.zapisz_kalendarz` "
+            "— ta sama funkcja, co okno i strona); program niczego nie wysyła"
+        ),
+    )
+    rozliczenie_kalendarz_parser.add_argument(
+        "--od", required=True, metavar="RRRR-MM-DD", help="pierwszy dzień okresu"
+    )
+    rozliczenie_kalendarz_parser.add_argument(
+        "--do", required=True, metavar="RRRR-MM-DD", help="ostatni dzień okresu"
     )
 
     rozliczenie_domknij_parser = rozliczenie_sub.add_parser(
@@ -8920,6 +9007,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
         if args.podatki_polecenie == "reguly":
             return _polecenie_podatki_reguly(args)
+        if args.podatki_polecenie == "urzady":
+            return _polecenie_podatki_urzady(args)
         if args.podatki_polecenie == "gotowosc":
             return _polecenie_podatki_gotowosc(args)
         if args.podatki_polecenie == "zaliczka":
@@ -8972,6 +9061,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_rozliczenie_zaleglosci(args)
         if args.rozliczenie_polecenie == "pulpit":
             return _polecenie_rozliczenie_pulpit(args)
+        if args.rozliczenie_polecenie == "kalendarz":
+            return _polecenie_rozliczenie_kalendarz(args)
         if args.rozliczenie_polecenie == "domknij":
             return _polecenie_rozliczenie_domknij(args)
 

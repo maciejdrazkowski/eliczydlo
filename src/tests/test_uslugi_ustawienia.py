@@ -186,6 +186,84 @@ def test_zapisz_dane_firmy_odmawia_niepoprawnej_daty(conn, cfg):
         )
 
 
+# --- kod urzędu skarbowego sprawdzany wobec wykazu ---
+
+
+def _policz_dziennik(conn) -> int:
+    return conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen").fetchone()[0]
+
+
+def _zmiana_kodu_urzedu(na: str) -> tuple[ZmianaUstawienia, ...]:
+    return (
+        ZmianaUstawienia(
+            klucz="jpk.kod_urzedu_skarbowego",
+            z_wartosci="",
+            na_wartosc=na,
+            obowiazuje_od="2026-09-01",
+        ),
+    )
+
+
+def test_zapisz_dane_firmy_odmawia_kodu_urzedu_spoza_wykazu_bez_sladu_w_dzienniku(conn, cfg):
+    """MUTACJA-DOWOD: usunięcie wywołania `_sprawdz_kody_urzedow` z
+    `zapisz_dane_firmy` przepuszcza `"9999"` (jest w dzienniku) i czerwieni
+    ten test. Komunikat nazywa pole, kod i wykaz; dziennik liczonego przed
+    i po nie przybywa ani jeden wiersz."""
+    przed = _policz_dziennik(conn)
+
+    with pytest.raises(UstawieniaError) as blad:
+        uslugi_ustawienia.zapisz_dane_firmy(
+            cfg, conn, _zmiana_kodu_urzedu("9999"),
+            kontekst=kontekst_testowy("zapisz ustawienia"), obowiazuje_od_tekst="2026-09-01"
+        )
+
+    komunikat = str(blad.value)
+    assert "jpk.kod_urzedu_skarbowego" in komunikat
+    assert '"9999"' in komunikat
+    assert "wykaz" in komunikat
+    assert "podatki urzady --szukaj" in komunikat
+    assert _policz_dziennik(conn) == przed
+
+
+def test_zapisz_dane_firmy_przyjmuje_kod_urzedu_z_wykazu(conn, cfg):
+    wynik = uslugi_ustawienia.zapisz_dane_firmy(
+        cfg, conn, _zmiana_kodu_urzedu("0202"),
+        kontekst=kontekst_testowy("zapisz ustawienia"), obowiazuje_od_tekst="2026-09-01"
+    )
+
+    assert wynik.zastosowane == _zmiana_kodu_urzedu("0202")
+    assert 'kod_urzedu_skarbowego = "0202"' in wynik.do_recznego_wklejenia
+    assert "[jpk]" in wynik.do_recznego_wklejenia
+
+
+def test_zapisz_dane_firmy_pozwala_wyczyscic_kod_urzedu(conn, cfg):
+    """Puste pole to wyczyszczenie, nie kod — ma przejść tak jak dotąd;
+    odmowa pustego kodu należy do miejsca, które go używa."""
+    wynik = uslugi_ustawienia.zapisz_dane_firmy(
+        cfg, conn, _zmiana_kodu_urzedu(""),
+        kontekst=kontekst_testowy("zapisz ustawienia"), obowiazuje_od_tekst="2026-09-01"
+    )
+
+    assert 'kod_urzedu_skarbowego = ""' in wynik.do_recznego_wklejenia
+
+
+def test_zapisz_dane_firmy_odmowa_kodu_urzedu_obejmuje_cala_paczke(conn, cfg):
+    """Odmowa kodu pada także wtedy, gdy w tej samej paczce jest poprawna
+    zmiana innego pola — i ŻADNA z nich nie trafia do dziennika. MUTACJA-
+    DOWOD: sprawdzenie kodu przeniesione za wpis do `dziennik_zdarzen`
+    (albo kontynuujące po odmowie) zostawia wiersz albo przepuszcza paczkę."""
+    przed = _policz_dziennik(conn)
+    zmiany = _zmiana() + _zmiana_kodu_urzedu("9999")
+
+    with pytest.raises(UstawieniaError, match="jpk.kod_urzedu_skarbowego"):
+        uslugi_ustawienia.zapisz_dane_firmy(
+            cfg, conn, zmiany,
+            kontekst=kontekst_testowy("zapisz ustawienia"), obowiazuje_od_tekst="2026-09-01"
+        )
+
+    assert _policz_dziennik(conn) == przed
+
+
 # --- wstrzyknięcie do tekstu wklejanego do config.toml ---
 
 #: Wartości, które po wklejeniu do config.toml dopisałyby obcy klucz albo

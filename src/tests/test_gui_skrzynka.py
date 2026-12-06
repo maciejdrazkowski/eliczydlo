@@ -894,3 +894,58 @@ def test_podmiot_zmieniony_czysci_widok(
     assert ekran.zaznaczona_pozycja() is None
     assert not ekran._przycisk_przejdz.isEnabled()
     assert not ekran._pas_zrodel.isVisibleTo(ekran)
+
+# --- eksport kalendarza (.ics) --------------------------------------------
+
+
+def test_przycisk_kalendarz_zapisuje_plik_i_pokazuje_sciezke(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    """Przycisk „Zapisz kalendarz (.ics)" idzie przez TĘ SAMĄ funkcję co
+    CLI i strona (`polecenia.zapisz_kalendarz`); plik powstaje w dokumentach
+    bieżącego roku, a okno pokazuje ścieżkę z wyniku usługi."""
+    from PySide6.QtWidgets import QDialog
+
+    cfg, watek, _ = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    monkeypatch.setattr(
+        modul_ekranu._DialogKalendarza, "exec", lambda self: QDialog.DialogCode.Accepted
+    )
+    monkeypatch.setattr(modul_ekranu._DialogKalendarza, "od_tekst", lambda self: "2026-09-01")
+    monkeypatch.setattr(modul_ekranu._DialogKalendarza, "do_tekst", lambda self: "2026-12-31")
+
+    with pomost_zadan.czekaj_na(qtbot, modul_ekranu._POL_KALENDARZ):
+        ekran._przycisk_kalendarz.click()
+
+    plik = cfg.sciezka("biezace") / "2026/kalendarz/terminy-2026-09-01_2026-12-31.ics"
+    assert plik.exists()
+    assert b"BEGIN:VCALENDAR" in plik.read_bytes()
+    okna = [w for w in zapadka_okien_bledu.statyczne if w.metoda == "information"]
+    assert okna and str(plik) in okna[0].tekst
+    # Przyciski wracają do życia po zakończeniu zlecenia.
+    assert ekran._przycisk_kalendarz.isEnabled()
+
+
+def test_kalendarz_odmawia_gdy_od_po_do_bez_pliku(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    """„Od" późniejsze niż „do" to odmowa z komunikatem usługi (ValueError
+    wraca routerem błędów) i plik NIE powstaje."""
+    from PySide6.QtWidgets import QDialog
+
+    cfg, watek, _ = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    monkeypatch.setattr(
+        modul_ekranu._DialogKalendarza, "exec", lambda self: QDialog.DialogCode.Accepted
+    )
+    monkeypatch.setattr(modul_ekranu._DialogKalendarza, "od_tekst", lambda self: "2026-12-31")
+    monkeypatch.setattr(modul_ekranu._DialogKalendarza, "do_tekst", lambda self: "2026-09-01")
+
+    ekran._przycisk_kalendarz.click()
+    qtbot.waitUntil(lambda: len(zapadka_okien_bledu) == 1, timeout=5000)
+
+    plik = cfg.sciezka("biezace") / "2026/kalendarz/terminy-2026-12-31_2026-09-01.ics"
+    assert not plik.exists()
+    assert not (cfg.sciezka("biezace") / "2026/kalendarz").exists()
+    assert "jest późniejszy niż koniec" in zapadka_okien_bledu[0].tekst
+    assert ekran._przycisk_kalendarz.isEnabled()

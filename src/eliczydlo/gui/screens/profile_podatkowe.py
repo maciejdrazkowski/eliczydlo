@@ -95,6 +95,8 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.podatki import urzedy as podatki_urzedy
+from eliczydlo.podatki.urzedy import WpisUrzedu
 from eliczydlo.uslugi.podatki import DaneProfiliPodatkowych, ProfilPodatkowy, WpisHistorii
 
 _POL_DANE = "profile_podatkowe_dane"
@@ -138,7 +140,13 @@ class _ProfilDialog(QDialog):
     profilu, patrz docstring modułu, sekcja „Zaplanuj zmianę to osobna
     czynność"."""
 
-    def __init__(self, tytul: str, tekst_info: str | None, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        tytul: str,
+        tekst_info: str | None,
+        wykaz_urzedow: tuple[WpisUrzedu, ...],
+        parent: QWidget | None = None,
+    ) -> None:
         super().__init__(parent)
         self.setWindowTitle(tytul)
 
@@ -154,7 +162,16 @@ class _ProfilDialog(QDialog):
         self._czestotliwosc_jpk = QComboBox()
         _wypelnij_combo(self._czestotliwosc_jpk, _CZESTOTLIWOSCI_JPK)
 
-        self._kod_urzedu = QLineEdit()
+        # Kod wybierany z WYKAZU (lista zamiast wpisywania), początkowo bez
+        # wyboru: program nie ma prawa zgadywać urzędu (reguła „Program nie
+        # zgaduje"), a odmowa pustego pola jest ta sama co po stronie CLI.
+        self._kod_urzedu = QComboBox()
+        self._nazwy_urzedow: dict[str, str] = {}
+        for wpis in wykaz_urzedow:
+            self._kod_urzedu.addItem(f"{wpis.kod} — {wpis.nazwa}", userData=wpis.kod)
+            self._nazwy_urzedow[wpis.kod] = wpis.nazwa
+        self._kod_urzedu.setCurrentIndex(-1)
+        self._kod_urzedu.currentIndexChanged.connect(self._kod_urzedu_zmieniony)
         self._nazwa_urzedu = QLineEdit()
         self._adres_urzedu = QLineEdit()
         self._nip_urzedu = QLineEdit()
@@ -192,7 +209,7 @@ class _ProfilDialog(QDialog):
         # pustego napisu w bazie w sposób mniej czytelny niż komunikat
         # tutaj.
         brakujace = []
-        if not self._kod_urzedu.text().strip():
+        if not self.kod_urzedu_skarbowego():
             brakujace.append("kod urzędu skarbowego")
         if not self._nazwa_urzedu.text().strip():
             brakujace.append("nazwa urzędu")
@@ -204,6 +221,19 @@ class _ProfilDialog(QDialog):
             )
             return
         self.accept()
+
+    def _kod_urzedu_zmieniony(self, wiersz: int) -> None:
+        """Wybranie kodu wypełnia pole „Nazwa urzędu" oficjalną nazwą
+        z wykazu — ale TYLKO gdy pole jest puste. Wpisana nazwa jest
+        nadrzędna wobec wykazu (profil niesie też adres, którego wykaz nie
+        ma; rozjazd kodu i nazwy pilnuje osobne ostrzeżenie w
+        `uslugi.podatki`), więc nadpisanie tego, co właściciel napisał
+        ręcznie, byłoby zgadywaniem za niego."""
+        if wiersz < 0:
+            return
+        kod = str(self._kod_urzedu.itemData(wiersz))
+        if kod and not self._nazwa_urzedu.text().strip():
+            self._nazwa_urzedu.setText(self._nazwy_urzedow.get(kod, ""))
 
     def obowiazuje_od_tekst(self) -> str:
         return self._obowiazuje_od.date().toString("yyyy-MM-dd")
@@ -218,7 +248,8 @@ class _ProfilDialog(QDialog):
         return str(self._czestotliwosc_jpk.currentData())
 
     def kod_urzedu_skarbowego(self) -> str:
-        return self._kod_urzedu.text().strip()
+        kod = self._kod_urzedu.currentData()
+        return str(kod) if kod else ""
 
     def nazwa_urzedu(self) -> str:
         return self._nazwa_urzedu.text().strip()
@@ -585,7 +616,12 @@ class EkranProfilePodatkowe(QWidget):
     # --- akcje ---
 
     def _dodaj_profil(self) -> None:
-        dialog = _ProfilDialog("Dodaj profil podatkowy", None, parent=self)
+        dialog = _ProfilDialog(
+            "Dodaj profil podatkowy",
+            None,
+            podatki_urzedy.wykaz_dla(self._cfg),
+            parent=self,
+        )
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         self._ustaw_zajety(True)
@@ -615,6 +651,7 @@ class EkranProfilePodatkowe(QWidget):
             "zamkniętych okresów — zmiana nie wpływa na dane i rozliczenia "
             "zakończonych miesięcy. W razie potrzeby skorzystaj z korekty "
             "deklaracji.",
+            podatki_urzedy.wykaz_dla(self._cfg),
             parent=self,
         )
         if dialog.exec() != QDialog.DialogCode.Accepted:

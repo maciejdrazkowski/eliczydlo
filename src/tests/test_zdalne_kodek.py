@@ -61,7 +61,7 @@ ADAPTERY_ZDALNE = (
     "cofnij_pominiecie_faktury_zakupu", "pomin_fakture_zakupu", "sprawdz_kontrahenta",
     "sprawdz_rachunek_dostawcy", "oznacz_kontrole_zakonczona", "generuj_jpk_v7m",
     "wyslij_jpk_v7m", "generuj_jpk_pkpir", "generuj_jpk_st", "odnotuj_zlozenie",
-    "zapisz_dra_kedu", "odnotuj_zlozenie_dra_kedu", "zapisz_xml_pit36l",
+    "zapisz_dra_kedu", "odnotuj_zlozenie_dra_kedu", "zapisz_xml_pit36l", "zapisz_kalendarz",
     "rozstrzygnij_probe_ksef", "rozstrzygnij_probe_ksef_recznie",
     "wystaw_fakture_z_formularza", "zapisz_wydruk_zaliczki", "zapisz_wydruk_skladki",
     "zapisz_wplate", "usun_wplate", "zapisz_wydruk_pit36l",

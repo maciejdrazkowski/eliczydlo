@@ -29,6 +29,7 @@ from eliczydlo.gui import polecenia
 from eliczydlo.gui.screens.profile_podatkowe import EkranProfilePodatkowe, _ProfilDialog
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import urzedy as podatki_urzedy
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 ROK = 2026
@@ -445,3 +446,57 @@ def test_historia_profilu_z_ekranu(qtbot, watek_gotowy, monkeypatch):
     # `zapisz_profil_podatkowy`), więc `core.dziennik` nie ma o nim wpisu
     # — historia jest pusta, i TO jest dowodzone tutaj.
     assert "Brak wpisów historii" in pokazane[0]
+
+# --- kod urzędu z LISTY (wykaz XSD zamiast wpisywania) ---
+
+
+def test_dialog_kod_urzedu_startuje_bez_wyboru(qtbot):
+    """Lista zaczyna się BEZ zaznaczenia: program nie zgaduje urzędu
+    (reguła „Program nie zgaduje"); getter oddaje pusty napis, a nie pierwszy
+    kod z wykazu."""
+    dialog = _ProfilDialog("Test", None, podatki_urzedy.WYKAZ)
+    qtbot.addWidget(dialog)
+    assert dialog._kod_urzedu.count() == len(podatki_urzedy.WYKAZ)
+    assert dialog._kod_urzedu.currentIndex() == -1
+    assert dialog.kod_urzedu_skarbowego() == ""
+
+
+def test_dialog_wybor_kodu_wypelnia_pusta_nazwe_oficjalna(qtbot):
+    """Wybranie kodu z listy wypełnia PUSTE pole nazwy nazwą z wykazu —
+    ta sama, którą program zna z pliku MF (MUTACJA-DOWOD: wycięcie
+    wypełniania w `_kod_urzedu_zmieniony` zostawia pole nazwy puste)."""
+    dialog = _ProfilDialog("Test", None, podatki_urzedy.WYKAZ)
+    qtbot.addWidget(dialog)
+    indeks = dialog._kod_urzedu.findData("0202")
+    assert indeks >= 0
+    dialog._kod_urzedu.setCurrentIndex(indeks)
+    assert dialog.kod_urzedu_skarbowego() == "0202"
+    assert dialog.nazwa_urzedu() == "URZĄD SKARBOWY W BOLESŁAWCU"
+
+
+def test_dialog_wybor_kodu_nie_nadpisuje_wpisanej_nazwy(qtbot):
+    """Nazwa wpisana ręcznie jest NADRZĘDNA wobec wykazu (profil niesie też
+    adres, którego wykaz nie ma); wybór kodu NIE MA prawa ją wymazać."""
+    dialog = _ProfilDialog("Test", None, podatki_urzedy.WYKAZ)
+    qtbot.addWidget(dialog)
+    dialog._nazwa_urzedu.setText("Moja własna nazwa urzędu")
+    dialog._kod_urzedu.setCurrentIndex(dialog._kod_urzedu.findData("0202"))
+    assert dialog.nazwa_urzedu() == "Moja własna nazwa urzędu"
+
+
+def test_dialog_bez_wyboru_kodu_odmawia_z_komunikatem(qtbot, monkeypatch):
+    """OK bez zaznaczonego kodu to odmowa „Uzupełnij", nie zapis pustego
+    albo pierwszego z listy kodu do bazy."""
+    dialog = _ProfilDialog("Test", None, podatki_urzedy.WYKAZ)
+    qtbot.addWidget(dialog)
+    dialog._nazwa_urzedu.setText("US Testowy")
+    dialog._adres_urzedu.setText("ul. Testowa 1, 00-001 Testowo")
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(
+        QMessageBox,
+        "warning",
+        lambda parent, tytul, tekst, *a, **kw: ostrzezenia.append(tekst),
+    )
+    dialog._sprobuj_zaakceptowac()
+    assert ostrzezenia and "kod urzędu skarbowego" in ostrzezenia[0]
+    assert dialog.result() != QDialog.DialogCode.Accepted
