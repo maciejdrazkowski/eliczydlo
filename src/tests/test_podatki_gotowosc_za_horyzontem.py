@@ -105,7 +105,7 @@ def test_obowiazujace_milczy_o_brakach_i_dlatego_nie_wolno_go_pytac_o_gotowosc()
     """Pinuje zachowanie, które łatwo wziąć za odpowiedź na inne pytanie.
 
     `obowiazujace` zwraca na luty 2028 reguły bezterminowe i NIC nie mówi
-    o brakujących trzech. Nie jest to defekt — funkcja służy do wypisania
+    o brakujących czterech. Nie jest to defekt — funkcja służy do wypisania
     listy, nie do liczenia — ale bywa mylona z inwentarzem, więc różnica
     jest tu przybita testem, a nie zdaniem w docstringu."""
     widok = rejestr_regul.obowiazujace(LUTY_2028)
@@ -123,12 +123,13 @@ def test_inwentarz_nazywa_brakujace_reguly_na_luty_2028():
         rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM,
         rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ,
         rejestr_regul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
+        rejestr_regul.LIMIT_ZWOLNIENIA_VAT_ART113,
         rejestr_regul.MINIMALNE_WYNAGRODZENIE,
     }, (
         "brakuje dokładnie tego, co ZUS i Minister Finansów ogłaszają co "
         "roku (minimalne wynagrodzenie to to samo coroczne rozporządzenie "
-        "RM, co podstawa minimalnej składki); stawki ustawowe (19%, 4,9%, "
-        "9%) są bezterminowe"
+        "RM, co podstawa minimalnej składki), oraz limitu VAT domkniętego "
+        "na koniec 2027 r.; stawki ustawowe (19%, 4,9%, 9%) są bezterminowe"
     )
 
 
@@ -164,9 +165,10 @@ def test_styczen_2028_zna_jeszcze_minimum_skladki_nie_zna_limitu():
     """Pułapka „nowy rok, nowe kwoty", połowa drogi.
 
     Styczeń 2028 to ostatni miesiąc roku składkowego 2027/2028: minimum
-    445,50 zł jeszcze obowiązuje, limit odliczenia na 2028 r. już nie
-    jest znany. Gdyby ktoś zamienił rejestr z powrotem na plik-na-rok-
-    kalendarzowy, ten test upadnie jako pierwszy."""
+    445,50 zł jeszcze obowiązuje, limit odliczenia na 2028 r. i limit
+    zwolnienia z VAT (okna rokolarne) już nie są znane. Gdyby ktoś
+    zamienił rejestr z powrotem na plik-na-rok-kalendarzowy, ten test
+    upadnie jako pierwszy."""
     assert rejestr_regul.wartosc(
         rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM, STYCZEN_2028
     ) == Decimal("445.50")
@@ -178,12 +180,13 @@ def test_styczen_2028_zna_jeszcze_minimum_skladki_nie_zna_limitu():
     # tak samo jak limit odliczenia.
 
     assert rejestr_regul.brakujace(STYCZEN_2028) == (
+        rejestr_regul.LIMIT_ZWOLNIENIA_VAT_ART113,
         rejestr_regul.MINIMALNE_WYNAGRODZENIE,
         rejestr_regul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
     ), (
-        "w styczniu 2028 brakuje już minimalnego wynagrodzenia na 2028 r. "
-        "i limitu odliczenia (oba idzą za rokiem kalendarzowym), ale "
-        "minimalna składka i jej podstawa są jeszcze znane"
+        "w styczniu 2028 brakuje już minimalnego wynagrodzenia na 2028 r., "
+        "limitu odliczenia i limitu VAT (wszystkie idzą za rokiem "
+        "kalendarzowym), ale minimalna składka i jej podstawa są jeszcze znane"
     )
 
 

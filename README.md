@@ -63,7 +63,7 @@ Składki ZUS program liczy tylko przy zbiegu tytułów do ubezpieczeń: przedsi�
 - import wyciągów bankowych (MT940, CSV) i dopasowanie płatności do dokumentów;
 - rejestr dokumentów, umów i polis z terminami;
 - kontrola miesiąca i rozliczenie miesiąca w siedmiu krokach;
-- licznik limitu zwolnienia z VAT (art. 113): Skrzynka pracy ostrzega przy 80% i alarmuje przy 95% rocznego zużycia, a po przekroczeniu wskazuje obowiązek aktualizacji VAT-R przed dniem utraty prawa (szczegóły liczenia w docstringu `src/eliczydlo/uslugi/zwolnienie_vat.py`);
+- licznik limitu zwolnienia z VAT (art. 113): Skrzynka pracy ostrzega przy 80% i alarmuje przy 95% rocznego zużycia, a po przekroczeniu wskazuje obowiązek aktualizacji VAT-R przed dniem utraty prawa i skutek na rok następny (art. 113 ust. 1 i 11); gdy sprzedaż roku poprzedniego limit już przekroczyła, pozycja mówi wprost, że zwolnienie w tym roku nie przysługuje (szczegóły liczenia w docstringu `src/eliczydlo/uslugi/zwolnienie_vat.py`);
 - kopie zapasowe bazy z szyfrowaniem po stronie klienta (rclone, remote typu `crypt`);
 - rejestr podmiotów: jedna instalacja obsługuje kilka firm, każda ma własną bazę.
 - eksport terminów podmiotu do kalendarza: plik iCalendar (.ics) z przypomnieniem dzień przed, ten sam przez CLI (`rozliczenie kalendarz`), przycisk w oknie i na stronie.

@@ -28,7 +28,7 @@ odhaczenie.
 
 ## Skąd biorą się pozycje
 
-Jedenaście źródeł, każde już istniejące — ten moduł niczego nie liczy sam,
+Dwanaście źródeł, każde już istniejące — ten moduł niczego nie liczy sam,
 tylko AGREGUJE (wzorzec: `uslugi.diagnostyka.stan_systemu`):
 
 | źródło | funkcja | co wnosi |
@@ -1412,6 +1412,20 @@ _UWAGA_DO_SUMY_LIMITU = (
     "ust. 2 ustawy o VAT, więc bywa zawyżona — program ostrzega ostrożnie."
 )
 
+#: Skutek przekroczenia na rok NASTĘPNY — jedno źródło dla pozycji
+#: „przekroczony": art. 113 ust. 1 liczy sprzedaż łącznie w poprzednim
+#: ani bieżącym roku podatkowym, więc rok po przekroczeniu zwolnienia
+#: nie dostaje, a powrót jest możliwy najwcześniej po upływie roku
+#: licząc od końca roku, w którym prawo utracono (art. 113 ust. 11).
+def _skutek_na_rok_nastepny(rok: int) -> str:
+    return (
+        f" Skutek sięga roku następnego: art. 113 ust. 1 liczy sprzedaż "
+        f"łącznie w poprzednim ani bieżącym roku podatkowym, więc w "
+        f"{rok + 1} r. zwolnienie nie przysługuje, a ponowne skorzystanie "
+        f"z niego jest możliwe najwcześniej od 1 stycznia {rok + 2} r. "
+        "(art. 113 ust. 11)."
+    )
+
 
 def _pozycje_limitu_vat(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, dzisiaj: date
@@ -1421,9 +1435,44 @@ def _pozycje_limitu_vat(
     nie dotyczy), poziom „cisza" (pod progiem ostrzeżenia licznik nie jest
     jeszcze decyzją, tylko ciekawostką) i odmowa stawek roku
     (`BrakStawekDlaRokuError` płynie do `bledy_zrodel` jak każda inna
-    awaria źródła — skrzynka nie przerywa liczenia pozostałych)."""
+    awaria źródła — skrzynka nie przerywa liczenia pozostałych).
+    Gdy sprzedaż roku POPRZEDNIEGO już przekroczyła limit, licznik zwraca
+    `UtrataPrawaWRoku` i pozycja mówi wprost: w tym roku zwolnienie nie
+    przysługuje."""
     licznik = uslugi_zwolnienie_vat.licznik(cfg, conn, rok=rok, dzisiaj=dzisiaj)
-    if licznik is None or licznik.poziom == "cisza":
+    if licznik is None:
+        return ()
+    if isinstance(licznik, uslugi_zwolnienie_vat.UtrataPrawaWRoku):
+        return (
+            PozycjaSkrzynki(
+                identyfikator=f"vat-utrata:{licznik.rok}",
+                kategoria="Do decyzji",
+                waga="Wysoki",
+                tytul=f"W {licznik.rok} r. zwolnienie z VAT nie przysługuje",
+                zdanie=(
+                    f"{licznik.zdanie_naruszenia()}. Prawo do zwolnienia "
+                    f"utracono w {licznik.rok_utraty} r. (art. 113 ust. 5), "
+                    "a art. 113 ust. 1 liczy sprzedaż łącznie w poprzednim "
+                    f"ani bieżącym roku podatkowym, więc w {licznik.rok} r. "
+                    "zwolnienie nie przysługuje: ceny i faktury z naliczonym "
+                    "VAT. Ponowne skorzystanie ze zwolnienia jest możliwe "
+                    "najwcześniej od 1 stycznia "
+                    f"{licznik.najwczesniejszy_powrot} r. (art. 113 ust. 11)."
+                    + _UWAGA_DO_SUMY_LIMITU
+                ),
+                termin=None,
+                termin_tekst="",
+                zrodlo="VAT",
+                cel_nawigacji="VAT i JPK",
+                naprawa=(
+                    "Naliczaj VAT w cenach i fakturach, zgłaszaj sprzedaż "
+                    "w JPK_V7M jako czynny podatnik i złóż aktualizację "
+                    "VAT-R (art. 96 ust. 5 pkt 2), jeśli nie została złożona "
+                    "przed dniem utraty prawa."
+                ),
+            ),
+        )
+    if licznik.poziom == "cisza":
         return ()
     tytul = f"Sprzedaż roku {rok} {uslugi_zwolnienie_vat.poziom_tekstem(licznik.poziom)}"
     if licznik.poziom == "ostrzezenie":
@@ -1459,6 +1508,7 @@ def _pozycje_limitu_vat(
             "zgłoszenia rejestracyjnego VAT-R składa się przed dniem utraty "
             "prawa (art. 96 ust. 5 pkt 2) — złóż ją, jeśli jeszcze tego nie zrobiono."
             + _UWAGA_DO_SUMY_LIMITU
+            + _skutek_na_rok_nastepny(rok)
         )
         naprawa = (
             "Złóż aktualizację zgłoszenia rejestracyjnego VAT-R (art. 96 ust. 5 "

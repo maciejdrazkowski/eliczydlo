@@ -22,6 +22,8 @@ import pytest
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import rejestr_regul
+from eliczydlo.podatki import stawki
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zwolnienie_vat
@@ -31,6 +33,8 @@ from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 DZISIAJ = date(2026, 8, 29)
 ROK = 2026
 LIMIT_2026 = Decimal("240000.00")
+LIMIT_2027 = Decimal("240000.00")
+DZISIAJ_2027 = date(2027, 3, 15)
 
 
 @pytest.fixture
@@ -306,3 +310,187 @@ def test_brak_stawek_roku_to_blad_zrodla_nie_awaria_skrzynki(
     assert "Brak zakodowanych stawek podatkowych dla roku 2025" in bledy_limitu[0][1]
     # Reszta skrzynki liczy się dalej.
     assert wynik.pozycje or wynik.bledy_zrodel
+
+# --- pole limitu na każdy rok ze stawkami -------------------------------------
+
+
+def test_limit_2027_z_rejestru_regul():
+    """Rejestr reguł zna limit zwolnienia z VAT na 2027 r. (ta sama kwota
+    i ten sam akt co w 2026: art. 113 ust. 1 ustawy o VAT, t.j. Dz.U.
+    2026 poz. 1263), więc `limit_roku(2027)` nie odmawia i licznik roku
+    2027 policzy się."""
+    assert zwolnienie_vat.limit_roku(2027) == LIMIT_2027
+
+
+def test_kazdy_rok_ze_stawkami_ma_pole_limitu():
+    """Rok z modułem stawek BEZ pola `LIMIT_ZWOLNIENIA_VAT_ART113` odmówi
+    dopiero w dniu użycia licznika; ten test pada od razu. MUTACJA-DOWOD:
+    usunięcie pola z `stawki_2026.py` czerwieni asercję na rok 2026."""
+    for rok in range(2026, 2036):
+        if not stawki.czy_dostepne(rok):
+            continue
+        modul = stawki.pobierz_modul_stawek(rok)
+        limit = getattr(modul, "LIMIT_ZWOLNIENIA_VAT_ART113", None)
+        assert isinstance(limit, Decimal), (
+            f"stawki_{rok} nie ma pola LIMIT_ZWOLNIENIA_VAT_ART113 — "
+            "licznik zwolnienia z VAT dla tego roku odmówi"
+        )
+
+
+def test_rejestr_ma_okna_limitu_na_2027_a_nie_na_2028():
+    """Grudniowa karta gotowości roku: 2027 jest kompletny (nic nie
+    ostrzega), 2028 ma brak limitu VAT — więc w grudniu 2027 skrzynka
+    każe sprawdzić Dziennik Ustaw, zanim program wciągnie starą kwotę
+    w nowy rok."""
+    assert rejestr_regul.brakujace(date(2027, 7, 1)) == ()
+    assert rejestr_regul.LIMIT_ZWOLNIENIA_VAT_ART113 in set(
+        rejestr_regul.brakujace(date(2028, 7, 1))
+    )
+
+
+def test_licznik_na_rok_2027_liczy_sie_z_rejestru(conn, tmp_path: Path):
+    # Limit 2027 = 240 000,00 zł z rejestru; sprzedaż 250 000,00 zł
+    # przekracza limit jeszcze w 2027 r. Sprzedaż roku poprzedniego (2026)
+    # jest pusta, więc zwolnienie w 2027 na ten moment obowiązuje.
+    _profil_zwolniony(conn, od=date(2027, 1, 1))
+    _sprzedaz(conn, "23", "250000.00", numer="FV/2027/1", data="2027-09-05")
+    licznik = zwolnienie_vat.licznik(
+        _cfg(tmp_path), conn, rok=2027, dzisiaj=DZISIAJ_2027
+    )
+    assert isinstance(licznik, zwolnienie_vat.LicznikZwolnienia)
+    assert licznik.limit == LIMIT_2027
+    assert licznik.uzycie == Decimal("250000.00")
+    assert licznik.poziom == "przekroczony"
+
+
+# --- rok poprzedni: utrata prawa ----------------------------------------------
+
+
+def _sprzedaz_2026_nad_limit(conn: sqlite3.Connection, netto: str, numer: str) -> None:
+    _sprzedaz(conn, "23", netto, numer=numer, data="2026-09-05")
+
+
+def test_utrata_prawa_z_roku_poprzedniego_zabiera_zwolnienie(
+    conn, tmp_path: Path
+):
+    # 2026: sprzedaż 250 000,00 zł > limit 240 000,00 zł — prawo utracone
+    # w 2026 r. (art. 113 ust. 5). 2027: zwolnienie nie przysługuje od
+    # 1 stycznia, bo art. 113 ust. 1 liczy sprzedaż w poprzednim ani
+    # bieżącym roku; licznik zwraca odmowę, nie „zużycie".
+    _profil_zwolniony(conn)
+    _sprzedaz_2026_nad_limit(conn, "250000.00", "FV/2026/1")
+    licznik = zwolnienie_vat.licznik(
+        _cfg(tmp_path), conn, rok=2027, dzisiaj=DZISIAJ_2027
+    )
+    assert isinstance(licznik, zwolnienie_vat.UtrataPrawaWRoku)
+    assert licznik.rok == 2027
+    assert licznik.rok_utraty == 2026
+    assert licznik.suma == Decimal("250000.00")
+    assert licznik.limit == Decimal("240000.00")
+    # Ręcznie: 250 000 / 240 000 = 104,16% → w dół 104%.
+    assert licznik.procent == Decimal("104")
+    # Powrót: koniec 2026 + rok = koniec 2027, więc najwcześniej 1.01.2028.
+    assert licznik.najwczesniejszy_powrot == 2028
+    assert licznik.zdanie_naruszenia() == (
+        "Sprzedaż narastająco w 2026 r. doszła 104% limitu zwolnienia "
+        "z VAT (250000,00 z 240000,00 zł)"
+    )
+
+
+def test_suma_rowna_limitowi_poprzedniego_roku_zachowuje_zwolnienie(
+    conn, tmp_path: Path
+):
+    # Art. 113 ust. 1 zwalnia, gdy sprzedaż limitu NIE przekroczyła:
+    # równość 240 000,00 zł z limitem prawa nie odbiera (granica
+    # prawna, ostrzejsza niż próg poziomu „przekroczony").
+    _profil_zwolniony(conn)
+    _sprzedaz_2026_nad_limit(conn, "240000.00", "FV/2026/1")
+    licznik = zwolnienie_vat.licznik(
+        _cfg(tmp_path), conn, rok=2027, dzisiaj=DZISIAJ_2027
+    )
+    assert isinstance(licznik, zwolnienie_vat.LicznikZwolnienia)
+
+
+def test_utrata_liczona_z_proporcja_roku_rozpoczecia(conn, tmp_path: Path):
+    # Start w połowie roku (jak w testach proporcji wyżej): limit 2026
+    # w proporcji 184/365 = 120 986,30 zł. Sprzedaż 125 000,00 zł
+    # przekracza ten zredukowany limit, choć pełne 240 000 zł nie zostało
+    # osiągnięte — i to wystarcza do utraty prawa na 2027 r.
+    _profil_zwolniony(conn)
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2026, 7, 1))
+    _sprzedaz_2026_nad_limit(conn, "125000.00", "FV/2026/1")
+    licznik = zwolnienie_vat.licznik(cfg, conn, rok=2027, dzisiaj=DZISIAJ_2027)
+    assert isinstance(licznik, zwolnienie_vat.UtrataPrawaWRoku)
+    assert licznik.limit == Decimal("120986.30")
+    assert licznik.suma == Decimal("125000.00")
+    assert licznik.procent == Decimal("103")  # 103,3% → w dół
+
+
+def test_dzialalnosc_rozpoczeta_w_roku_nie_ocenia_roku_poprzedniego(
+    conn, tmp_path: Path
+):
+    # Firma ruszyła 1.07.2027. W bazie został jednak wiersz sprzedaży z
+    # 2026 r. (skutek błędu importu albo korekty sprzed rozpoczęcia):
+    # strażnik `data_rozpoczecia.year <= rok - 1` ma taką danę pominąć —
+    # w roku poprzednim firmy nie było, więc limit proporcji byłby zerem
+    # i każda suma „przekraczała" zero.
+    _profil_zwolniony(conn, od=date(2027, 1, 1))
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2027, 7, 1))
+    _sprzedaz_2026_nad_limit(conn, "1000.00", "FV/2026/0")
+    licznik = zwolnienie_vat.licznik(cfg, conn, rok=2027, dzisiaj=DZISIAJ_2027)
+    assert isinstance(licznik, zwolnienie_vat.LicznikZwolnienia)
+
+
+def test_rok_poprzedni_bez_stawek_nie_wywala_licznika(conn, tmp_path: Path):
+    # Działalność od 1.06.2025, rok licznika 2026: rok poprzedni (2025)
+    # nie ma modułu stawek, więc nie da się go ocenić — program pomija go
+    # bez zgadywania i liczy 2026, zamiast odmówić albo wymyślić limit.
+    _profil_zwolniony(conn)
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2025, 6, 1))
+    licznik = zwolnienie_vat.licznik(cfg, conn, rok=ROK, dzisiaj=DZISIAJ)
+    assert isinstance(licznik, zwolnienie_vat.LicznikZwolnienia)
+    assert licznik.uzycie == Decimal("0.00")
+
+
+# --- pozycje skrzynki: rok następny i utrata prawa ---------------------------
+
+
+def test_skrzynka_przekroczony_mowi_o_skutku_na_rok_nastepny(
+    conn, tmp_path: Path
+):
+    _profil_zwolniony(conn)
+    _sprzedaz(conn, "23", "250000.00")
+    wynik = uslugi_skrzynka.skrzynka_pracy(_cfg(tmp_path), conn, dzisiaj=DZISIAJ)
+    pozycja = next(p for p in wynik.pozycje if p.identyfikator == "vat-limit:2026")
+    assert "Skutek sięga roku następnego" in pozycja.zdanie
+    assert "poprzednim ani bieżącym roku podatkowym" in pozycja.zdanie
+    assert "w 2027 r. zwolnienie nie przysługuje" in pozycja.zdanie
+    assert "najwcześniej od 1 stycznia 2028 r." in pozycja.zdanie
+    assert "art. 113 ust. 11" in pozycja.zdanie
+
+
+def test_skrzynka_utrata_prawa_pozycja(conn, tmp_path: Path):
+    _profil_zwolniony(conn)
+    _sprzedaz_2026_nad_limit(conn, "250000.00", "FV/2026/1")
+    wynik = uslugi_skrzynka.skrzynka_pracy(
+        _cfg(tmp_path), conn, dzisiaj=DZISIAJ_2027
+    )
+    pozycje = [p for p in wynik.pozycje if p.identyfikator == "vat-utrata:2027"]
+    assert len(pozycje) == 1
+    pozycja = pozycje[0]
+    assert pozycja.waga == "Wysoki"
+    assert pozycja.zrodlo == "VAT"
+    assert pozycja.cel_nawigacji == "VAT i JPK"
+    assert pozycja.tytul == "W 2027 r. zwolnienie z VAT nie przysługuje"
+    assert "104% limitu zwolnienia z VAT (250000,00 z 240000,00 zł)" in (
+        pozycja.zdanie
+    )
+    assert "utracono w 2026 r." in pozycja.zdanie
+    assert "w 2027 r. zwolnienie nie przysługuje" in pozycja.zdanie
+    assert "najwcześniej od 1 stycznia 2028 r." in pozycja.zdanie
+    assert "art. 113 ust. 11" in pozycja.zdanie
+    assert "VAT-R" in pozycja.naprawa
+    assert pozycja.termin is None
+    # Pozycji licznika roku 2027 przy utraconym prawie nie ma: jedno
+    # zdanie o stanie prawa zamiast pozornego „zużycia".
+    assert not [p for p in wynik.pozycje if p.identyfikator == "vat-limit:2027"]

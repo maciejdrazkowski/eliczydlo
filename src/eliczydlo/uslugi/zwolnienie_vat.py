@@ -15,6 +15,16 @@ zużycie i ostrzec za wcześnie, nigdy za późno. Ten sam powód, dla którego
 do sumy wchodzą też faktury FP: to zwykła sprzedaż, tylko dokumentowana
 do paragonu.
 
+
+Zwolnienie z art. 113 ust. 1 trzyma się na DWÓCH latach: sprzedaż nie może
+przekroczyć limitu w poprzednim ani bieżącym roku podatkowym. Dlatego
+`licznik` sprawdza też rok poprzedni i zamiast licznika zwraca
+`UtrataPrawaWRoku`, gdy sprzedaż roku poprzedniego limit już
+przekroczyła: wtedy zwolnienie w bieżącym roku nie przysługuje od
+1 stycznia i liczenie „zużycia" byłoby pozorem. Powrót do zwolnienia
+jest możliwy najwcześniej po upływie roku licząc od końca roku, w którym
+prawo utracono (art. 113 ust. 11).
+
 Moduł liczy i klasyfikuje, ale NIE składa pozycji skrzynki — teksty
 pozycji są kontraktem `uslugi.skrzynka` (jedna waga, jeden układ zdań
 ze wszystkimi pozostałymi źródłami).
@@ -39,6 +49,7 @@ __all__ = [
     "PROG_OSTRZEZENIA",
     "LicznikZwolnienia",
     "licznik",
+    "UtrataPrawaWRoku",
     "limit_roku",
     "poziom_tekstem",
 ]
@@ -115,9 +126,55 @@ class LicznikZwolnienia:
         )
 
 
+@dataclass(frozen=True)
+class UtrataPrawaWRoku:
+    """Prawo do zwolnienia utracone w ROKU POPRZEDNIM: w `rok` zwolnienie
+    z art. 113 ust. 1 nie przysługuje od 1 stycznia, bo ust. 1 liczy
+    sprzedaż „w poprzednim ani bieżącym roku podatkowym", a suma roku
+    `rok_utraty` limit już przekroczyła. `limit` to limit roku utraty
+    PO proporcji z ust. 9; ponowne skorzystanie ze zwolnienia jest
+    możliwe najwcześniej od 1 stycznia `najwczesniejszy_powrot`
+    (art. 113 ust. 11)."""
+
+    rok: int
+    rok_utraty: int
+    suma: Decimal
+    limit: Decimal
+
+    @property
+    def procent(self) -> Decimal:
+        """Zużycie limitu w roku utraty, w dół do pełnego procentu — suma
+        jest tu WIĘKSZA od limitu, więc procenty z przekroczenia zawsze
+        mają sens."""
+        if self.limit == _ZERO:
+            return Decimal("100")
+        return (self.suma / self.limit * 100).quantize(
+            Decimal("1"), rounding=ROUND_DOWN
+        )
+
+    @property
+    def najwczesniejszy_powrot(self) -> int:
+        """Pierwszy rok, w którym zwolnienie może znowu obowiązywać: prawo
+        utracone w roku R wraca najwcześniej po upływie roku licząc od
+        końca R, czyli 1 stycznia R+2 (art. 113 ust. 11)."""
+        return self.rok_utraty + 2
+
+    def zdanie_naruszenia(self) -> str:
+        """Liczby pozycji skrzynki jednym napisem — ta sama postać co
+        `LicznikZwolnienia.zdanie_naruszenia`, tylko o roku utraty:
+        „sprzedaż narastająco w 2026 r. doszła 104% limitu zwolnienia
+        z VAT (250 000,00 z 240 000,00 zł)"."""
+        return (
+            f"Sprzedaż narastająco w {self.rok_utraty} r. doszła "
+            f"{self.procent:.0f}% limitu zwolnienia z VAT "
+            f"({formatuj_kwote(self.suma)} z {formatuj_kwote(self.limit)} zł)"
+        )
+
+
 def limit_roku(rok: int) -> Decimal:
     """Limit z art. 113 ust. 1 dla roku — pole `LIMIT_ZWOLNIENIA_VAT_ART113`
-    modułu stawek. Brak modułu roku albo brak pola w module to
+    modułu stawek, czytane z rejestru reguł. Brak modułu roku, brak
+    reguły rejestru na ten rok albo brak pola w module to
     `BrakStawekDlaRokuError`: program nie zgaduje limitu (reguła twarda 5),
     bo zgadnięty limit byłby po cichu za niski albo za wysoki."""
     modul = stawki.pobierz_modul_stawek(rok)
@@ -127,7 +184,8 @@ def limit_roku(rok: int) -> Decimal:
             f"Moduł stawek roku {rok} nie ma pola LIMIT_ZWOLNIENIA_VAT_ART113 — "
             "dopisz je do podatki/stawki_"
             + str(rok)
-            + ".py, zanim program policzy zużycie limitu zwolnienia z VAT."
+            + ".py (widok czyta rejestr reguł), zanim program policzy "
+            "zużycie limitu zwolnienia z VAT."
         )
     return cast(Decimal, limit)
 
@@ -176,10 +234,21 @@ def _suma_sprzedazy_roku(conn: sqlite3.Connection, rok: int) -> Decimal:
 
 def licznik(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzisiaj: date
-) -> LicznikZwolnienia | None:
-    """Zużycie limitu zwolnienia z VAT roku albo `None` dla czynnego
-    podatnika VAT — pozycja limitu ma sens tylko tam, gdzie zwolnienie
-    jeszcze obowiązuje albo dopiero się kończy.
+) -> LicznikZwolnienia | UtrataPrawaWRoku | None:
+    """Zużycie limitu zwolnienia z VAT roku, odmowa prawa z roku
+    poprzedniego (`UtrataPrawaWRoku`) albo `None` dla czynnego podatnika
+    VAT — pozycja limitu ma sens tylko tam, gdzie zwolnienie jeszcze
+    obowiązuje albo dopiero się kończy.
+
+    Art. 113 ust. 1 liczy sprzedaż „w poprzednim ani bieżącym roku
+    podatkowym", więc najpierw rok poprzedni: gdy jego suma (naprawdę,
+    nie ostrzegawczo: ust. 1 zwalnia, gdy sprzedaż limitu NIE
+    przekroczyła, więc równość z limitem prawa nie odbiera) przekroczyła
+    limit tamtego roku, w `rok` zwolnienie nie przysługuje od 1 stycznia
+    i liczenie zużycia byłoby pozorem. Działalność rozpoczęta dopiero
+    w `rok` tej oceny nie dostaje — w roku poprzednim firmy nie było.
+    Roku poprzedniego bez stawek nie da się ocenić: pomijam go bez
+    zgadywania i zostaje licznik bieżącego roku.
 
     Status czytany przez `podatki.profil.status_vat_biezacy` na `dzisiaj`:
     profil podatkowy wygrywa z `config.toml`, tak jak wszędzie. Wartości
@@ -188,6 +257,23 @@ def licznik(
     status = podatki_profil.status_vat_biezacy(cfg, conn, dzisiaj)
     if status == "czynny":
         return None
+    rok_poprzedni = rok - 1
+    if cfg.data_rozpoczecia.year <= rok_poprzedni:
+        try:
+            limit_poprzedni = _limit_w_proporcji(
+                limit_roku(rok_poprzedni), cfg.data_rozpoczecia, rok_poprzedni
+            )
+            suma_poprzednia = _suma_sprzedazy_roku(conn, rok_poprzedni)
+        except stawki.BrakStawekDlaRokuError:
+            pass
+        else:
+            if suma_poprzednia > limit_poprzedni:
+                return UtrataPrawaWRoku(
+                    rok=rok,
+                    rok_utraty=rok_poprzedni,
+                    suma=suma_poprzednia,
+                    limit=limit_poprzedni,
+                )
     limit = _limit_w_proporcji(limit_roku(rok), cfg.data_rozpoczecia, rok)
     return LicznikZwolnienia(
         rok=rok, limit=limit, uzycie=_suma_sprzedazy_roku(conn, rok)
