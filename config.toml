@@ -149,7 +149,7 @@ nip_pracodawcow = []
 # poniżej puste, żeby nie wyglądał na prawdziwy). Kod QR przelewu składki zdrowotnej
 # (`podatki qr-przelew --rodzaj skladka_zdrowotna`) odmawia, dopóki pole jest puste;
 # program numeru nie wylicza i nie zgaduje.
-rachunek_skladowy = ""
+rachunek_skladkowy = ""
 
 [jpk]
 # Kwota przychodu z zeznania PIT za 2024 r. — dane autoryzujące do bramki JPK_V7M (autoryzacja bez

@@ -54,7 +54,7 @@ def _config(
     którą ten moduł jest jedynym czytelnikiem."""
     (tmp_path / "dane").mkdir(parents=True)
     sekcja_zus = (
-        "" if rachunek_zus is None else f'\n[zus]\nrachunek_skladowy = "{rachunek_zus}"\n'
+        "" if rachunek_zus is None else f'\n[zus]\nrachunek_skladkowy = "{rachunek_zus}"\n'
     )
     (tmp_path / "config.toml").write_text(
         f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\nforma_prawna = "jdg"\n'
@@ -254,26 +254,26 @@ def test_png_dekoduje_do_tego_samego_ciagu():
 # --- konfiguracja -----------------------------------------------------
 
 
-def test_zus_rachunek_skladowy_odmowa_bez_sekcji_i_przy_pustym(tmp_path):
+def test_zus_rachunek_skladkowy_odmowa_bez_sekcji_i_przy_pustym(tmp_path):
     """Brak sekcji [zus] i puste pole to ten sam stan „numeru nie wpisano"
     — właściwość odmawia `KonfiguracjaError` z kodem, na wzór
     `kod_urzedu_skarbowego`; czyta ją dziś wyłącznie droga kodu QR
     przelewu składki, więc odmowa dotyka tylko tej pozycji."""
     cfg, conn = _config(tmp_path)
     try:
-        with pytest.raises(KonfiguracjaError, match="rachunek_skladowy"):
-            cfg.zus_rachunek_skladowy
+        with pytest.raises(KonfiguracjaError, match="rachunek_skladkowy"):
+            cfg.zus_rachunek_skladkowy
     finally:
         conn.close()
     cfg_pusty, conn_pusty = _config(tmp_path / "pusty", rachunek_zus="")
     try:
         with pytest.raises(KonfiguracjaError, match="PUE/eZUS"):
-            cfg_pusty.zus_rachunek_skladowy
+            cfg_pusty.zus_rachunek_skladkowy
     finally:
         conn_pusty.close()
 
 
-def test_zus_rachunek_skladowy_liczbowy_wraca_jako_napis(tmp_path):
+def test_zus_rachunek_skladkowy_liczbowy_wraca_jako_napis(tmp_path):
     """Wpis bez cudzysłowu (TOML czyta go jako liczbę) wraca jako napis,
     jak `firma_regon` — pełny 26-cyfrowy NRB jako liczbę TOML nie
     pomieści (int64), więc krótszy zapis też musi dojść do walidacji
@@ -283,11 +283,11 @@ def test_zus_rachunek_skladowy_liczbowy_wraca_jako_napis(tmp_path):
     (tmp_path / "config.toml").write_text(
         (tmp_path / "config.toml")
         .read_text(encoding="utf-8")
-        .replace('rachunek_skladowy = ""', "rachunek_skladowy = 74101000712222"),
+        .replace('rachunek_skladkowy = ""', "rachunek_skladkowy = 74101000712222"),
         encoding="utf-8",
     )
     cfg_liczbowy = core_config.wczytaj(sciezka_config=str(tmp_path / "config.toml"))
-    assert cfg_liczbowy.zus_rachunek_skladowy == "74101000712222"
+    assert cfg_liczbowy.zus_rachunek_skladkowy == "74101000712222"
 
 
 # --- usługa: generowanie pliku ---------------------------------------
@@ -380,7 +380,7 @@ def test_generuj_zdrowotna_odmowa_bez_rachunku_w_configu(tmp_path):
     („skąd wziąć numer"), nigdy zgadnięty numer."""
     cfg, conn = _config(tmp_path)
     try:
-        with pytest.raises(KonfiguracjaError, match=r"rachunek_skladowy"):
+        with pytest.raises(KonfiguracjaError, match=r"rachunek_skladkowy"):
             uslugi_przelew_qr.generuj(
                 cfg,
                 conn,
@@ -546,6 +546,6 @@ def test_cli_qr_przelew_odmowa_bez_rachunku_zus(tmp_path, capsys):
     wyjscie = capsys.readouterr().out
     assert kod == 1
     assert "BŁĄD KONFIGURACJI" in wyjscie
-    assert "rachunek_skladowy" in wyjscie
+    assert "rachunek_skladkowy" in wyjscie
     assert "PUE/eZUS" in wyjscie
     assert "Plik NIE powstał." in wyjscie

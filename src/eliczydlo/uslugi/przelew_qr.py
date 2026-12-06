@@ -159,7 +159,7 @@ def _rachunek_odbiorcy(
                 kod="przelew_qr.brak_rachunku",
             )
         return rachunek_pozycji
-    return cfg.zus_rachunek_skladowy
+    return cfg.zus_rachunek_skladkowy
 
 
 def _ostrzezenie_rachunku(rachunek_nrb: str, nip: str, rodzaj: str) -> str:

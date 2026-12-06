@@ -211,7 +211,7 @@ python -m eliczydlo --config ../config.toml rozliczenie kalendarz --od 2026-01-0
 python -m eliczydlo --config ../config.toml podatki qr-przelew --okres 2026-08 --rodzaj vat
 ```
 
-Pierwsze polecenie pokazuje kody i nazwy urzędów skarbowych z oficjalnego wykazu Ministerstwa Finansów (`podatki urzady` bez `--szukaj` wypisuje całość), drugie zapisuje plik iCalendar (.ics) z terminami podmiotu za podany okres w dokumentach bieżącego roku i wypisuje jego ścieżkę, trzecie zapisuje kod QR przelewu (PNG, standard ZBP 2D) dla jednego zobowiązania kroku 6 — `--rodzaj` przyjmuje `zaliczka_pit`, `vat`, `zaliczka_cit` albo `skladka_zdrowotna`, a składka wymaga numeru rachunku składkowego w config.toml (`[zus] rachunek_skladowy`), którego ZUS nie pozwala wyliczyć.
+Pierwsze polecenie pokazuje kody i nazwy urzędów skarbowych z oficjalnego wykazu Ministerstwa Finansów (`podatki urzady` bez `--szukaj` wypisuje całość), drugie zapisuje plik iCalendar (.ics) z terminami podmiotu za podany okres w dokumentach bieżącego roku i wypisuje jego ścieżkę, trzecie zapisuje kod QR przelewu (PNG, standard ZBP 2D) dla jednego zobowiązania kroku 6 — `--rodzaj` przyjmuje `zaliczka_pit`, `vat`, `zaliczka_cit` albo `skladka_zdrowotna`, a składka wymaga numeru rachunku składkowego w config.toml (`[zus] rachunek_skladkowy`), którego ZUS nie pozwala wyliczyć.
 
 **Okno**
 ```bash

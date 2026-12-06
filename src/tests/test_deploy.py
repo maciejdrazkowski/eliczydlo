@@ -292,7 +292,7 @@ POLA_UZUPELNIANE_NA_SERWERZE = frozenset(
         ("podatnik", "adres_zamieszkania"),
         ("jpk", "kwota_przychodu_2024"),
         ("jpk", "kod_urzedu_skarbowego"),
-        ("zus", "rachunek_skladowy"),
+        ("zus", "rachunek_skladkowy"),
     }
 )
 #: Znacznik w komentarzu bezpośrednio nad polem albo nad grupą następujących po sobie pól, do której ono należy.

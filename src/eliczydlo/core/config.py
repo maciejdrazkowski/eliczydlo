@@ -392,7 +392,7 @@ class Konfiguracja:
         return list(self.dane_surowe.get("podatki", {}).get("nip_pracodawcow", []))
 
     @property
-    def zus_rachunek_skladowy(self) -> str:
+    def zus_rachunek_skladkowy(self) -> str:
         """Numer rachunku składkowego (NRS) płatnika w ZUS — jeden rachunek
         na wszystkie składki (społeczne, zdrowotną, FP, FGŚP, FS i FEP),
         nadany przez ZUS indywidualnie. ZUS nie publikuje wzoru numeru,
@@ -400,18 +400,18 @@ class Konfiguracja:
         (walidację formatu i sumy kontrolnej robi `podatki.przelew_qr
         .normalizuj_rachunek` przed włożeniem do kodu QR). Zwraca
         `KonfiguracjaError`, dopóki pole config.toml [zus]
-        rachunek_skladowy jest puste — czyta je dziś wyłącznie kod QR
+        rachunek_skladkowy jest puste — czyta je dziś wyłącznie kod QR
         przelewu składki (`uslugi.przelew_qr`), więc odmowa dotyka tylko
         tej pozycji, a nie reszty programu; zgadnięty albo zepięty z
         mikrorachunku numer skierowałby przelew pod cudzy adres."""
-        wartosc = self.dane_surowe.get("zus", {}).get("rachunek_skladowy", "")
+        wartosc = self.dane_surowe.get("zus", {}).get("rachunek_skladkowy", "")
         if not wartosc:
             raise KonfiguracjaError(
-                "config.toml [zus] rachunek_skladowy nie jest ustawiony. "
+                "config.toml [zus] rachunek_skladkowy nie jest ustawiony. "
                 "Numer rachunku składkowego (NRS) nadaje ZUS indywidualnie "
                 "— przepisz go z decyzji ZUS albo z PUE/eZUS (kartoteka "
                 "płatnika) do config.toml, przed wygenerowaniem kodu QR "
-                "przelewu składki.", kod="konfiguracja.zus_rachunek_skladowy"
+                "przelewu składki.", kod="konfiguracja.zus_rachunek_skladkowy"
             )
         return str(wartosc).strip()
 

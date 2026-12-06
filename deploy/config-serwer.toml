@@ -138,7 +138,7 @@ nip_pracodawcow = []
 # płatnikowi indywidualnie; jeden rachunek na wszystkie składki, także zdrowotną.
 # Przepisz go z decyzji ZUS albo z PUE/eZUS. Kod QR przelewu składki zdrowotnej
 # odmawia dopóki pole jest puste; program numeru nie wylicza.
-rachunek_skladowy = ""
+rachunek_skladkowy = ""
 
 [jpk]
 # DO UZUPEŁNIENIA przy wdrożeniu — przed pierwszą wysyłką JPK. Token e-bramki to sekret:
