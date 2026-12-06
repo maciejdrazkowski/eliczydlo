@@ -1,10 +1,9 @@
-"""Sekrety poza repo: na razie wyłącznie certyfikat KSeF.
+"""Sekrety poza repo: certyfikat KSeF i token e-bramki JPK_VAT.
 
 Jedyny punkt dostępu do katalogu sekretów z `config.toml [sekrety].katalog`
-(`C:\\Users\\uzytkownik\\.eliczydlo\\`, nigdy w repo). Ten pierwszy
-wycinek obsługuje parę cert+klucz KSeF z pliku `.p12`
- oraz `secrets.toml` obok
-niego. Tokeny GUS/CEIDG dochodzą razem z modułami, które ich potrzebują.
+(`C:\\Users\\uzytkownik\\.eliczydlo\\`, nigdy w repo). Moduł obsługuje
+parę cert+klucz KSeF z pliku `.p12` oraz `secrets.toml` obok niego.
+Tokeny GUS/CEIDG dochodzą razem z modułami, które ich potrzebują.
 
 Materiał leży w katalogu PODMIOTU (`{[sekrety].katalog}/{NIP}/`), nie
 wprost w katalogu wspólnym: certyfikat KSeF jest wydawany na NIP, a nazwy
@@ -19,7 +18,7 @@ płaskiego układu jednopodmiotowego.
 (`$CREDENTIALS_DIRECTORY/<NIP>.<nazwa>`, patrz `nazwa_poswiadczenia`).
 Brak klucza to odmowa, nie wartość domyślna.
 
-Dwie zasady, obie z zadanie:
+Moduł pilnuje dwóch zasad:
 
 - **Hasło do `.p12` nie leży jawnym tekstem.** Idzie przez DPAPI
   (`core.dpapi`), czyli jest czytelne wyłącznie z konta Windows, które je
@@ -65,14 +64,13 @@ class CertyfikatKSeF:
     Certyfikat jest publiczny, więc trzymamy go jako PEM. Klucz prywatny
     trzymamy jako OBIEKT `cryptography`, a nie jako PEM.
 
-    Do klucz był serializowany do PEM-u bez hasła
-    (`NoEncryption`) i przekazywany dalej jako `str`. Materiał klucza
-    lądował więc w pamięci procesu jako zwykły napis — a napisy w Pythonie
-    są niemutowalne, więc nie da się ich wyzerować, mogą przeżyć w cache'u
-    interpretera i trafiają do zrzutu pamięci przy każdej awarii.
-    Serializacja nie była do niczego potrzebna: `signxml.XAdESSigner.sign`
-    przyjmuje obiekt klucza wprost — sprawdzone, wynik podpisu bajt w bajt
-    tej samej długości co przy PEM-ie."""
+    Klucz prywatny zserializowany do PEM-u bez hasła (`NoEncryption`)
+    i przekazany dalej jako `str` lądowałby w pamięci procesu jako zwykły
+    napis — a napisy w Pythonie są niemutowalne, więc nie da się ich
+    wyzerować, mogą przeżyć w cache'u interpretera i trafiają do zrzutu
+    pamięci przy każdej awarii. Serializacja nie jest do niczego
+    potrzebna: `signxml.XAdESSigner.sign` przyjmuje obiekt klucza wprost,
+    a wynik podpisu ma tę samą długość co przy PEM-ie."""
 
     cert_pem: str
     klucz: KluczPodpisu
@@ -294,7 +292,7 @@ def _haslo_p12(cfg: Konfiguracja, srodowisko: str) -> tuple[bytes | None, str | 
     unieruchomić zmianą w programie — ale użycie jest głośno ostrzegane.
     Wpis DPAPI ma pierwszeństwo, jeśli oba istnieją.
 
-: ostrzeżenie wraca jako WARTOŚĆ, nie `print` — funkcja
+    Ostrzeżenie wraca jako WARTOŚĆ, nie `print` — funkcja
     domenowa nie wie, czy woła ją CLI czy wątek roboczy GUI (ten sam
     powód co dla białej listy VAT). `wczytaj_certyfikat_ksef` niżej
     niesie je dalej w `CertyfikatKSeF.ostrzezenie_bezpieczenstwa`.

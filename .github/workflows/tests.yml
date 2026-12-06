@@ -45,8 +45,9 @@ on:
 permissions:
   contents: read
 
-# Repozytorium jest prywatne, a minuty ponad darmowy limit są płatne: bieg
-# rusza tylko z pusha na `main` i ręcznie, bez macierzy i bez harmonogramu.
+# Repozytorium jest publiczne, więc minuty standardowych runnerów GitHuba są
+# bezpłatne. Bieg rusza tylko z pusha na `main` i ręcznie, bez macierzy i
+# bez harmonogramu.
 # Kolejny push na tę samą gałąź anuluje poprzedni bieg.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

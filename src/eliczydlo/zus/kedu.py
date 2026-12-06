@@ -155,7 +155,7 @@ def sprawdz_okres(okres: str) -> None:
 def dochod_do_bloku_xi(dochod_podstawy: Decimal) -> Decimal:
     """Kwota dochodu miesiąca poprzedzającego wpisywana do bloku XI (p2 na
     skali, p6 na liniowym). Przy stracie 0,00, nie kwota ujemna: ZUS, FAQ
-    „Zmiany od 2022 r.” (zus.pl, odczyt 03.12.2026): „Jeśli płatnik będzie
+    „Zmiany od 2022 r.” (zus.pl): „Jeśli płatnik będzie
     miał stratę to czy przyjmujemy jako dochód kwotę 0 zł? Tak. W polu
     dotyczącym dochodu (dla przedsiębiorcy opodatkowanego na zasadach
     ogólnych) należy wykazać kwotę 0 zł. Natomiast w podstawie wymiaru
