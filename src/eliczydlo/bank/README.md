@@ -136,7 +136,7 @@ Rozstrzygnięcie to co najmniej dwie różne czynności:
   dopasowania" jest faktem o pozycji, nie stopniem pewności JAKIEGOŚ
   dopasowania.
 
-Obie funkcje odmawiają (`PozycjaJuzRozstrzygnietaError`) na pozycji, która
+Obie funkcje odmawiają (kod `bank.pozycja_juz_rozstrzygnieta`) na pozycji, która
 ma już FK ustawione albo już ma zapisane rozstrzygnięcie „brak
 dopasowania" — rozstrzygnięcie nie jest do powtórzenia. Obie zapisują do
 `dziennik_zdarzen` (`dopasowanie_platnosci_reczne` /
@@ -163,8 +163,9 @@ góry. `csv_import.ProfilCSV` mapuje nazwy kolumn wymaganych przez model
 na nazwy kolumn w nagłówku pliku źródłowego; `PROFIL_DOMYSLNY` to punkt
 startu (typowe polskie nazwy kolumn), nie założenie o konkretnym banku.
 Nagłówek pliku, który nie zawiera wszystkich kolumn wymaganych przez
-wskazany profil, jest błędem jawnym (`NieznanyNaglowekCSVError`) z listą
-brakujących kolumn — parser nigdy nie zgaduje najbliższego dopasowania.
+wskazany profil, jest błędem jawnym (`NieprawidloweDaneError` z kodem
+`bank.csv_nieznany_naglowek`) z listą brakujących kolumn — parser nigdy
+nie zgaduje najbliższego dopasowania.
 
 ## Parser MT940 — dlaczego własny, nie biblioteka `mt-940`
 

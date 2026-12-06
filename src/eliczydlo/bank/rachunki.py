@@ -36,6 +36,8 @@ from __future__ import annotations
 
 import sqlite3
 
+from eliczydlo.bledy import BankError
+
 #: Wartości dopuszczone w `rachunek_bankowy.wlasciciel_typ` (CHECK,
 #: migracja 0026) — powtórzone tu jako źródło błędu CZYTELNEGO dla
 #: człowieka, zanim SQLite odmówi gołym `IntegrityError`.
@@ -58,13 +60,6 @@ _DLUGOSC_MIN_ISO13616 = 15
 _DLUGOSC_MAX_ISO13616 = 34
 
 
-class RachunekBankowyError(RuntimeError):
-    """Rachunek bankowy odrzucony — numer nie przechodzi walidacji IBAN
-    albo któreś pole narusza więzy `rachunek_bankowy` (migracja 0026).
-    Komunikat mówi wprost, co jest nie tak, zamiast zostawiać gołe
-    `sqlite3.IntegrityError` z nazwą kolumny."""
-
-
 def _tylko_alfanumeryczne_wielkimi(iban: str) -> str:
     return "".join(znak for znak in iban.upper() if znak.isalnum())
 
@@ -73,7 +68,8 @@ def waliduj_iban(iban: str) -> None:
     """Sprawdza `iban` jako IBAN: format (2 litery kraju + 2 cyfry
     kontrolne + BBAN alfanumeryczny) i sumę kontrolną ISO 7064 MOD 97-10.
 
-    Podnosi `RachunekBankowyError` z konkretnym powodem — nie zwraca
+    Podnosi `BankError` z kodem `bank.rachunek_bankowy` i konkretnym powodem
+    — nie zwraca
     `bool`, bo wołający i tak nie ma nic sensownego do zrobienia poza
     odmową, a treść błędu (ZŁA DŁUGOŚĆ kontra ZŁA SUMA KONTROLNA) jest
     tym, co ma trafić do użytkownika.
@@ -88,39 +84,40 @@ def waliduj_iban(iban: str) -> None:
     znormalizowany = _tylko_alfanumeryczne_wielkimi(iban)
 
     if not (_DLUGOSC_MIN_ISO13616 <= len(znormalizowany) <= _DLUGOSC_MAX_ISO13616):
-        raise RachunekBankowyError(
+        raise BankError(
             f"Numer rachunku {iban!r} ma niepoprawną długość jako IBAN "
             f"({len(znormalizowany)} znaków po usunięciu spacji/myślników — "
-            f"IBAN ma od {_DLUGOSC_MIN_ISO13616} do {_DLUGOSC_MAX_ISO13616})."
+            f"IBAN ma od {_DLUGOSC_MIN_ISO13616} do {_DLUGOSC_MAX_ISO13616}).",
+            kod="bank.rachunek_bankowy"
         )
     if not (znormalizowany[:2].isalpha() and znormalizowany[2:4].isdigit()):
-        raise RachunekBankowyError(
+        raise BankError(
             f"Numer rachunku {iban!r} nie ma postaci IBAN — pierwsze dwa "
             "znaki powinny być literami kraju (np. 'PL'), a kolejne dwa "
-            "cyframi kontrolnymi."
+            "cyframi kontrolnymi.", kod="bank.rachunek_bankowy"
         )
 
     kraj = znormalizowany[:2]
     oczekiwana_dlugosc = _DLUGOSC_IBAN.get(kraj)
     if oczekiwana_dlugosc is not None and len(znormalizowany) != oczekiwana_dlugosc:
-        raise RachunekBankowyError(
+        raise BankError(
             f"Numer rachunku {iban!r}: IBAN kraju {kraj} powinien mieć "
-            f"{oczekiwana_dlugosc} znaków, ma {len(znormalizowany)}."
+            f"{oczekiwana_dlugosc} znaków, ma {len(znormalizowany)}.", kod="bank.rachunek_bankowy"
         )
 
     przestawiony = znormalizowany[4:] + znormalizowany[:4]
     try:
         cyfrowo = "".join(str(int(znak, 36)) for znak in przestawiony)
     except ValueError as blad:
-        raise RachunekBankowyError(
-            f"Numer rachunku {iban!r} zawiera znak spoza liter/cyfr."
+        raise BankError(
+            f"Numer rachunku {iban!r} zawiera znak spoza liter/cyfr.", kod="bank.rachunek_bankowy"
         ) from blad
 
     if int(cyfrowo) % 97 != 1:
-        raise RachunekBankowyError(
+        raise BankError(
             f"Numer rachunku {iban!r} nie przechodzi sumy kontrolnej IBAN "
             "(MOD 97) — sprawdź, czy nie ma literówki albo przestawionych "
-            "cyfr."
+            "cyfr.", kod="bank.rachunek_bankowy"
         )
 
 
@@ -163,19 +160,23 @@ def wstaw_rachunek(
 
     Zwraca `id` wiersza (nowego albo reaktywowanego)."""
     if wlasciciel_typ not in WLASCICIEL_TYPY:
-        raise RachunekBankowyError(
+        raise BankError(
             f"wlasciciel_typ={wlasciciel_typ!r} nie jest jednym z "
-            f"{WLASCICIEL_TYPY}."
+            f"{WLASCICIEL_TYPY}.", kod="bank.rachunek_bankowy"
         )
     if zrodlo not in ZRODLA_RACHUNKU:
-        raise RachunekBankowyError(f"zrodlo={zrodlo!r} nie jest jednym z {ZRODLA_RACHUNKU}.")
+        raise BankError(
+            f"zrodlo={zrodlo!r} nie jest jednym z {ZRODLA_RACHUNKU}.",
+            kod="bank.rachunek_bankowy"
+        )
     if not wlasciciel_nazwa.strip():
-        raise RachunekBankowyError("wlasciciel_nazwa nie może być puste.")
+        raise BankError("wlasciciel_nazwa nie może być puste.", kod="bank.rachunek_bankowy")
     if domyslny and wlasciciel_typ != "wlasny":
-        raise RachunekBankowyError(
+        raise BankError(
             f"Rachunek domyślny może być wyłącznie WŁASNY (wlasciciel_typ="
             f"{wlasciciel_typ!r} nie kwalifikuje się) — ten sam więz pilnuje "
-            "tego w schemacie (migracja 0026, CHECK na kolumnie domyslny)."
+            "tego w schemacie (migracja 0026, CHECK na kolumnie domyslny).",
+            kod="bank.rachunek_bankowy"
         )
 
     waliduj_iban(iban)
@@ -203,10 +204,10 @@ def wstaw_rachunek(
     if istniejacy is not None:
         istniejacy_id, istniejacy_aktywny = int(istniejacy[0]), istniejacy[1]
         if istniejacy_aktywny:
-            raise RachunekBankowyError(
+            raise BankError(
                 f"Rachunek {iban!r} już jest w kartotece jako AKTYWNY "
                 f"(#{istniejacy_id}) — IBAN musi być unikalny "
-                "(uq_rachunek_bankowy_iban, migracja 0026)."
+                "(uq_rachunek_bankowy_iban, migracja 0026).", kod="bank.rachunek_bankowy"
             )
         # Nieaktywny wiersz o tym IBAN — REAKTYWACJA (nadpisanie danych
         # najnowszymi podanymi przez wołającego), nie nowy wiersz: nowy
@@ -273,17 +274,18 @@ def ustaw_domyslny_rachunek(conn: sqlite3.Connection, rachunek_id: int) -> None:
         (rachunek_id,),
     ).fetchone()
     if wiersz is None:
-        raise RachunekBankowyError(f"Nie ma rachunku bankowego #{rachunek_id}.")
+        raise BankError(f"Nie ma rachunku bankowego #{rachunek_id}.", kod="bank.rachunek_bankowy")
     wlasciciel_typ, aktywny = wiersz[0], wiersz[1]
     if wlasciciel_typ != "wlasny":
-        raise RachunekBankowyError(
+        raise BankError(
             f"Rachunek #{rachunek_id} nie jest rachunkiem WŁASNYM "
             f"(wlasciciel_typ={wlasciciel_typ!r}) — domyślny może być "
-            "wyłącznie rachunek własny."
+            "wyłącznie rachunek własny.", kod="bank.rachunek_bankowy"
         )
     if not aktywny:
-        raise RachunekBankowyError(
-            f"Rachunek #{rachunek_id} jest nieaktywny — nie może być domyślny."
+        raise BankError(
+            f"Rachunek #{rachunek_id} jest nieaktywny — nie może być domyślny.",
+            kod="bank.rachunek_bankowy"
         )
 
     conn.execute("UPDATE rachunek_bankowy SET domyslny = 0 WHERE domyslny = 1")
@@ -309,18 +311,18 @@ def dezaktywuj_rachunek(conn: sqlite3.Connection, rachunek_id: int, *, powod: st
     schematem, nie zgaduje, który więz odmówi. Wołający musi najpierw
     ustawić inny rachunek domyślny (`ustaw_domyslny_rachunek`)."""
     if not powod.strip():
-        raise RachunekBankowyError("powod dezaktywacji nie może być pusty.")
+        raise BankError("powod dezaktywacji nie może być pusty.", kod="bank.rachunek_bankowy")
 
     wiersz = conn.execute(
         "SELECT domyslny FROM rachunek_bankowy WHERE id = ?", (rachunek_id,)
     ).fetchone()
     if wiersz is None:
-        raise RachunekBankowyError(f"Nie ma rachunku bankowego #{rachunek_id}.")
+        raise BankError(f"Nie ma rachunku bankowego #{rachunek_id}.", kod="bank.rachunek_bankowy")
     if wiersz[0]:
-        raise RachunekBankowyError(
+        raise BankError(
             f"Rachunek #{rachunek_id} jest domyślny — ustaw inny rachunek "
             "domyślny (ustaw_domyslny_rachunek) przed dezaktywacją tego "
-            "(CHECK domyslny=0 OR aktywny=1, migracja 0026)."
+            "(CHECK domyslny=0 OR aktywny=1, migracja 0026).", kod="bank.rachunek_bankowy"
         )
 
     conn.execute(

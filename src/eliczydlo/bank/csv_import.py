@@ -12,9 +12,10 @@ rzeczywistego nagłówka.
 
 Zgodnie z zasadą modułu (nigdy cichego pomijania): nagłówek pliku, który
 nie zawiera WSZYSTKICH kolumn wymaganych przez wskazany profil, jest
-błędem jawnym (`NieznanyNaglowekCSVError`) z listą brakujących kolumn i
-pełną listą kolumn faktycznie znalezionych w pliku — nie próbą
-"zgadnięcia" najbliższego dopasowania.
+błędem jawnym (`NieprawidloweDaneError` z kodem
+`bank.csv_nieznany_naglowek`) z listą brakujących kolumn i pełną listą
+kolumn faktycznie znalezionych w pliku — nie próbą "zgadnięcia"
+najbliższego dopasowania.
 """
 
 from __future__ import annotations
@@ -26,23 +27,13 @@ from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 
 from eliczydlo.bank.model import PozycjaWyciagu
+from eliczydlo.bledy import NieprawidloweDaneError
 
 #: ISO-8859-2 jest kodowaniem "totalnym" — każdy bajt 0x00-0xFF ma w nim
 #: jakieś odwzorowanie — więc jako OSTATNIA próba w tej krotce zawsze się
 #: powiedzie. Gałąź "żadne kodowanie nie pasuje" w `_dekoduj` jest przez to
 #: w praktyce NIEOSIĄGALNA (patrz komentarz przy tym `raise`).
 _KODOWANIA_DO_PROBY: tuple[str, ...] = ("utf-8-sig", "utf-8", "cp1250", "iso-8859-2")
-
-
-class NieznanyNaglowekCSVError(ValueError):
-    """Nagłówek pliku CSV nie zawiera wszystkich kolumn wymaganych przez
-    wskazany `ProfilCSV` — parser odmawia zgadywać dopasowanie."""
-
-
-class BladWierszaCSVError(ValueError):
-    """Wiersz CSV, którego nie da się zinterpretować wg profilu (np. kwota
-    nie jest liczbą) — zawiera numer wiersza (1-indeksowany, licząc
-    nagłówek jako wiersz 1) i jego surową treść."""
 
 
 @dataclass(frozen=True)
@@ -137,9 +128,9 @@ def _dekoduj(zawartosc: bytes | str) -> str:
     # ISO-8859-2 (ewentualnie jako gibberish) i trafią do parsowania CSV,
     # gdzie brak dopasowania nagłówka/wiersza da błąd STRUKTURALNY zamiast
     # kodowego. Zostawiona na wypadek przyszłej zmiany `_KODOWANIA_DO_PROBY`.
-    raise NieznanyNaglowekCSVError(  # pragma: no cover — patrz komentarz wyżej
+    raise NieprawidloweDaneError(  # pragma: no cover — patrz komentarz wyżej
         "Nie udało się zdekodować pliku CSV żadnym ze znanych kodowań "
-        f"({', '.join(_KODOWANIA_DO_PROBY)}):\n" + "\n".join(bledy)
+        f"({', '.join(_KODOWANIA_DO_PROBY)}):\n" + "\n".join(bledy), kod="bank.csv_nieznany_naglowek",
     )
 
 
@@ -150,9 +141,9 @@ def _parsuj_date(tekst: str, format_daty: str, nr_wiersza: int, surowy_wiersz: s
     try:
         return datetime.datetime.strptime(tekst, format_daty).date().isoformat()
     except ValueError as exc:
-        raise BladWierszaCSVError(
+        raise NieprawidloweDaneError(
             f"Wiersz {nr_wiersza}: nie udało się sparsować daty {tekst!r} wg formatu "
-            f"{format_daty!r}: {exc}. Treść wiersza: {surowy_wiersz!r}"
+            f"{format_daty!r}: {exc}. Treść wiersza: {surowy_wiersz!r}", kod="bank.csv_zly_wiersz"
         ) from exc
 
 
@@ -168,31 +159,33 @@ def _parsuj_kwote(tekst: str, przecinek: bool, nr_wiersza: int, surowy_wiersz: s
         # (patrz historia tej funkcji: "1,234.56" dawało kiedyś 1.23456).
         liczba_przecinkow = tekst.count(",")
         if liczba_przecinkow > 1:
-            raise BladWierszaCSVError(
+            raise NieprawidloweDaneError(
                 f"Wiersz {nr_wiersza}: kwota {tekst!r} zawiera więcej niż jeden przecinek — nie do "
                 "pogodzenia z zadeklarowanym formatem przecinkowym (format_kwoty_przecinek=True). "
-                f"Treść wiersza: {surowy_wiersz!r}"
+                f"Treść wiersza: {surowy_wiersz!r}", kod="bank.csv_zly_wiersz"
             )
         if liczba_przecinkow == 1:
             if "." in tekst[tekst.index(","):]:
-                raise BladWierszaCSVError(
+                raise NieprawidloweDaneError(
                     f"Wiersz {nr_wiersza}: kwota {tekst!r} ma kropkę PO przecinku — wygląda na format "
                     "anglosaski (kropka jako separator dziesiętny), niezgodny z zadeklarowanym "
-                    f"formatem przecinkowym (format_kwoty_przecinek=True). Treść wiersza: {surowy_wiersz!r}"
+                    f"formatem przecinkowym (format_kwoty_przecinek=True). Treść wiersza: {surowy_wiersz!r}",
+                    kod="bank.csv_zly_wiersz",
                 )
             tekst = tekst.replace(".", "").replace(",", ".")
         elif "." in tekst:
-            raise BladWierszaCSVError(
+            raise NieprawidloweDaneError(
                 f"Wiersz {nr_wiersza}: kwota {tekst!r} zawiera kropkę, ale żadnego przecinka — przy "
                 "zadeklarowanym formacie przecinkowym (format_kwoty_przecinek=True) nie da się "
                 "rozstrzygnąć, czy kropka jest separatorem tysięcy czy dziesiętnym. "
-                f"Treść wiersza: {surowy_wiersz!r}"
+                f"Treść wiersza: {surowy_wiersz!r}", kod="bank.csv_zly_wiersz"
             )
     try:
         return Decimal(tekst)
     except InvalidOperation as exc:
-        raise BladWierszaCSVError(
-            f"Wiersz {nr_wiersza}: nie udało się sparsować kwoty {tekst!r}. Treść wiersza: {surowy_wiersz!r}"
+        raise NieprawidloweDaneError(
+            f"Wiersz {nr_wiersza}: nie udało się sparsować kwoty {tekst!r}. Treść wiersza: {surowy_wiersz!r}",
+            kod="bank.csv_zly_wiersz",
         ) from exc
 
 
@@ -204,20 +197,21 @@ def parsuj(
 ) -> list[PozycjaWyciagu]:
     """Parsuje treść pliku CSV wg `profil` na listę `PozycjaWyciagu`.
 
-    Rzuca `NieznanyNaglowekCSVError`, jeśli nagłówek nie zawiera
-    wszystkich kolumn wymaganych przez `profil` — nigdy nie próbuje
-    dopasować "najbliższego" nagłówka po cichu. Rzuca
-    `BladWierszaCSVError` z numerem wiersza i jego treścią przy każdym
-    wierszu niemożliwym do zinterpretowania (data/kwota nie do
-    sparsowania) — nigdy nie pomija wiersza przez `continue`."""
+    Rzuca `NieprawidloweDaneError` z kodem `bank.csv_nieznany_naglowek`,
+    jeśli nagłówek nie zawiera wszystkich kolumn wymaganych przez
+    `profil` — nigdy nie próbuje dopasować "najbliższego" nagłówka po
+    cichu. Rzuca `NieprawidloweDaneError` z kodem `bank.csv_zly_wiersz`,
+    numerem wiersza i jego treścią przy każdym wierszu niemożliwym do
+    zinterpretowania (data/kwota nie do sparsowania) — nigdy nie pomija
+    wiersza przez `continue`."""
     tekst = _dekoduj(zawartosc)
     czytnik = csv.DictReader(io.StringIO(tekst), delimiter=profil.separator)
     naglowek = czytnik.fieldnames or []
     brakujace = [k for k in profil.wymagane_kolumny() if k not in naglowek]
     if brakujace:
-        raise NieznanyNaglowekCSVError(
+        raise NieprawidloweDaneError(
             f"Nagłówek CSV nie zawiera kolumn wymaganych przez profil {profil.nazwa!r}: "
-            f"{brakujace}. Kolumny znalezione w pliku: {list(naglowek)}."
+            f"{brakujace}. Kolumny znalezione w pliku: {list(naglowek)}.", kod="bank.csv_nieznany_naglowek",
         )
 
     pozycje: list[PozycjaWyciagu] = []
@@ -233,9 +227,9 @@ def parsuj(
             wplyw = _parsuj_kwote(wplyw_tekst, profil.format_kwoty_przecinek, nr_wiersza, surowy) if wplyw_tekst else Decimal("0")
             wyplyw = _parsuj_kwote(wyplyw_tekst, profil.format_kwoty_przecinek, nr_wiersza, surowy) if wyplyw_tekst else Decimal("0")
             if wplyw and wyplyw:
-                raise BladWierszaCSVError(
+                raise NieprawidloweDaneError(
                     f"Wiersz {nr_wiersza}: wypełnione ZARÓWNO kolumna wpływu jak i wypływu — "
-                    f"niejednoznaczne. Treść wiersza: {surowy!r}"
+                    f"niejednoznaczne. Treść wiersza: {surowy!r}", kod="bank.csv_zly_wiersz"
                 )
             kwota = wplyw - wyplyw
 
@@ -254,10 +248,10 @@ def parsuj(
         if profil.kolumna_rachunek_wlasny:
             rachunek_wlasny = (wiersz.get(profil.kolumna_rachunek_wlasny) or rachunek_wlasny_domyslny)
         if not rachunek_wlasny:
-            raise BladWierszaCSVError(
+            raise NieprawidloweDaneError(
                 f"Wiersz {nr_wiersza}: brak numeru rachunku własnego — podaj kolumnę w profilu "
                 "(kolumna_rachunek_wlasny) albo parametr rachunek_wlasny_domyslny. "
-                f"Treść wiersza: {surowy!r}"
+                f"Treść wiersza: {surowy!r}", kod="bank.csv_zly_wiersz"
             )
 
         opis = re.sub(r"\s+", " ", (wiersz.get(profil.kolumna_opis) or "")).strip()

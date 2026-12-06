@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.bank import mt940
+from eliczydlo.bledy import NieprawidloweDaneError
 from tests.conftest import REPO_ROOT
 
 FIXTURE_20 = REPO_ROOT / "src" / "tests" / "fixtures" / "wyciag_syntetyczny_20.sta"
@@ -64,8 +65,9 @@ def test_nierozpoznana_pozycja_61_rzuca_wyjatek_z_numerem_linii_i_cytatem():
         ":61:2609020902C1230,00NTRFFV20261//12345",
         ":61:TO NIE JEST POPRAWNA POZYCJA",
     )
-    with pytest.raises(mt940.BladParsowaniaMT940) as exc_info:
+    with pytest.raises(NieprawidloweDaneError) as exc_info:
         mt940.parsuj(zly, "test.sta")
+    assert exc_info.value.kod == "bank.mt940_parsing"
     komunikat = str(exc_info.value)
     assert "linii 4" in komunikat
     assert "TO NIE JEST POPRAWNA POZYCJA" in komunikat
@@ -73,7 +75,7 @@ def test_nierozpoznana_pozycja_61_rzuca_wyjatek_z_numerem_linii_i_cytatem():
 
 def test_niezgodnosc_salda_zamkniecia_rzuca_wyjatek():
     zly = PRZYKLAD_PROSTY.replace("C260930PLN10730,00", "C260930PLN99999,00")
-    with pytest.raises(mt940.BladParsowaniaMT940, match="Saldo zamknięcia"):
+    with pytest.raises(NieprawidloweDaneError, match="Saldo zamknięcia"):
         mt940.parsuj(zly, "test.sta")
 
 
@@ -82,7 +84,7 @@ def test_linia_spoza_jakiegokolwiek_pola_rzuca_wyjatek():
     # niż linia po ':25:' (która jest legalną linią KONTYNUACJI tego pola
     # wg konwencji MT940, patrz test niżej).
     zly = "SAMOTNA LINIA BEZ TAGU\n:25:PL00000000000000000000000000\n"
-    with pytest.raises(mt940.BladParsowaniaMT940, match="spoza jakiegokolwiek pola"):
+    with pytest.raises(NieprawidloweDaneError, match="spoza jakiegokolwiek pola"):
         mt940.parsuj(zly, "test.sta")
 
 
@@ -102,19 +104,20 @@ def test_nieznany_tag_rzuca_wyjatek_zamiast_cichego_pominiecia():
     zly = PRZYKLAD_PROSTY.replace(":28C:", ":99:") if ":28C:" in PRZYKLAD_PROSTY else PRZYKLAD_PROSTY + ":99:cos\n"
     # PRZYKLAD_PROSTY nie ma :28C:, więc dopisujemy nieznany tag na końcu.
     zly = PRZYKLAD_PROSTY + ":99Z:nieznany wariant pola\n"
-    with pytest.raises(mt940.BladParsowaniaMT940, match="Nieznany tag"):
+    with pytest.raises(NieprawidloweDaneError, match="Nieznany tag") as exc:
         mt940.parsuj(zly, "test.sta")
+    assert exc.value.kod == "bank.mt940_parsing"
 
 
 def test_pole_86_bez_poprzedzajacej_pozycji_61_rzuca_wyjatek():
     zly = ":20:STMT0001\n:25:PL00000000000000000000000000\n:86:opis bez transakcji\n"
-    with pytest.raises(mt940.BladParsowaniaMT940, match=r":86:"):
+    with pytest.raises(NieprawidloweDaneError, match=r":86:"):
         mt940.parsuj(zly, "test.sta")
 
 
 def test_pozycja_61_przed_naglowkiem_wyciagu_rzuca_wyjatek():
     zly = ":20:STMT0001\n:61:2609020902C1230,00NTRFXXX//1\n"
-    with pytest.raises(mt940.BladParsowaniaMT940, match="przed polem"):
+    with pytest.raises(NieprawidloweDaneError, match="przed polem"):
         mt940.parsuj(zly, "test.sta")
 
 
@@ -172,5 +175,5 @@ def test_dekodowanie_niepoprawnych_bajtow_dochodzi_do_bledu_struktury_a_nie_cich
     # utratą treści: gibberish nie pasuje do żadnego rozpoznawanego pola
     # MT940, więc parser i tak kończy wyjątkiem strukturalnym — dokładnie
     # tym samym mechanizmem, który łapie każdą inną nierozpoznaną linię.
-    with pytest.raises(mt940.BladParsowaniaMT940, match="spoza jakiegokolwiek pola"):
+    with pytest.raises(NieprawidloweDaneError, match="spoza jakiegokolwiek pola"):
         mt940.parsuj(b"\x81\x83\x00\x01", "test.sta")

@@ -92,7 +92,8 @@ def importuj_mt940_i_eksportuj(
     regeneruje eksport wyciągów.
 
     Rachunek własny bierze się z pola `:25:` wyciągu — parser podnosi
-    `BladParsowaniaMT940`, gdy go brak, zamiast zgadywać."""
+    `NieprawidloweDaneError` z kodem `bank.mt940_parsing`, gdy go brak,
+    zamiast zgadywać."""
     from eliczydlo.bank import model as bank_model, mt940
 
     with operacja(conn, kontekst):

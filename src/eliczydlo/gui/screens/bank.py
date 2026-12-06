@@ -28,8 +28,8 @@ docstring `uslugi.bank.oznacz_bez_dopasowania` — bez zapisu pozycja
 wracałaby do przejrzenia w nieskończoność), więc ma dokładnie tyle samo
 miejsca na ekranie co pozostałe dwie.
 
-`PozycjaJuzRozstrzygnietaError`/`NieznanaPozycjaWyciaguError`
-(`eliczydlo.bank.dopasowanie`) przechodzą przez adaptery w
+Odmowy `bank.pozycja_juz_rozstrzygnieta`/`bank.nieznana_pozycja_wyciagu`
+(`eliczydlo.bledy`) przechodzą przez adaptery w
 `gui.polecenia` bez zmian — ten ekran łapie je tak samo jak każdy inny
 błąd domenowy, przez `router_bledow`/`_blad`/`pokaz_blad_domenowy`.
 Pierwsza pozycja rozstrzygnięta w dwóch oknach naraz (albo z CLI w

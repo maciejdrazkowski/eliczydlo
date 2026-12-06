@@ -42,7 +42,7 @@ gałąź `_POL_USTAW_DOMYSLNY`), nie tylko odświeża wiersz.
 dowiodło wprost (`test_domyslny_ale_nieaktywny_jest_odrzucany_juz_przez_
 schemat`, migracja 0026: `domyslny=0 OR aktywny=1`) —
 `bank.rachunki.dezaktywuj_rachunek` odmawia CZYTELNYM
-`RachunekBankowyError` PRZED CHECK-iem schematu. Ekran wyłącza przycisk
+`BankError` (kod `bank.rachunek_bankowy`) PRZED CHECK-iem schematu. Ekran wyłącza przycisk
 „Dezaktywuj…" PRZED kliknięciem dla wiersza domyślnego, z tooltipem
 tłumaczącym dlaczego (`_selekcja_zmieniona` — dokładnie ten sam wzorzec
 co „Zbądź" w `srodki_trwale.py`: „bramka widoczna PRZED kliknięciem jest
@@ -608,7 +608,7 @@ class EkranRachunkiBankowe(QWidget):
 
         # „Dezaktywuj…" — wymaganie (b): rachunek DOMYŚLNY jest
         # wyłączony Z POWODEM, zanim właściciel w ogóle kliknie, zamiast
-        # pokazać `RachunekBankowyError` dopiero po nieudanej próbie.
+        # pokazać `BankError` dopiero po nieudanej próbie.
         mozna_dezaktywowac = w is not None and w.aktywny and not w.domyslny
         self._przycisk_dezaktywuj.setEnabled(mozna_dezaktywowac)
         if w is None or mozna_dezaktywowac:

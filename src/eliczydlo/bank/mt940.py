@@ -42,7 +42,8 @@ Odporność na warianty banków:
   zostawiona jako świadoma asekuracja (patrz komentarz przy `raise` w
   `_dekoduj`), nie jako coś, co realny plik może dziś wywołać. Bajty
   spoza żadnego z tych trzech kodowań i tak kończą parsowanie błędem —
-  tyle że strukturalnym (`BladParsowaniaMT940` o nierozpoznanej linii),
+  tyle że strukturalnym (`NieprawidloweDaneError` z kodem
+  `bank.mt940_parsing`, o nierozpoznanej linii),
   bo zdekodowany gibberish nie dopasuje się do żadnego rozpoznawanego
   tagu (patrz `test_dekodowanie_niepoprawnych_bajtow_dochodzi_do_bledu_
   struktury_a_nie_cichej_utraty` w testach).
@@ -61,8 +62,9 @@ Odporność na warianty banków:
 
 Twardy wymóg (nie do obejścia): każda pozycja `:61:`, której nie da się
 dopasować do wzorca, oraz każda linia spoza jakiegokolwiek rozpoznanego
-kontekstu, kończy parsowanie wyjątkiem `BladParsowaniaMT940` z numerem
-linii i cytatem jej treści. Zero `continue` na nierozpoznanej pozycji.
+kontekstu, kończy parsowanie wyjątkiem `NieprawidloweDaneError` z kodem
+`bank.mt940_parsing`, numerem linii i cytatem jej treści. Zero `continue`
+na nierozpoznanej pozycji.
 """
 
 from __future__ import annotations
@@ -72,6 +74,7 @@ from dataclasses import replace
 from decimal import Decimal, InvalidOperation
 
 from eliczydlo.bank.model import PozycjaWyciagu
+from eliczydlo.bledy import NieprawidloweDaneError
 
 _KODOWANIA_DO_PROBY: tuple[str, ...] = ("utf-8", "cp1250", "iso-8859-2")
 
@@ -100,11 +103,6 @@ _RE_IBAN = re.compile(r"\bPL\d{26}\b")
 _TAGI_IGNOROWANE = frozenset({"13", "28", "28C", "34F", "64", "65", "NS"})
 
 
-class BladParsowaniaMT940(ValueError):
-    """Nierozpoznana linia/pozycja MT940 — komunikat zawiera zawsze
-    numer linii (1-indeksowany) i cytat jej treści."""
-
-
 def _dekoduj(zawartosc: bytes | str) -> str:
     if isinstance(zawartosc, str):
         return zawartosc
@@ -119,9 +117,9 @@ def _dekoduj(zawartosc: bytes | str) -> str:
     # wykonuje się dla żadnych realnych danych wejściowych (patrz akapit
     # "kodowanie" w docstringu modułu). Zostawiona na wypadek przyszłej
     # zmiany `_KODOWANIA_DO_PROBY`.
-    raise BladParsowaniaMT940(  # pragma: no cover — patrz komentarz wyżej
+    raise NieprawidloweDaneError(  # pragma: no cover — patrz komentarz wyżej
         "Nie udało się zdekodować pliku MT940 żadnym ze znanych kodowań "
-        f"({', '.join(_KODOWANIA_DO_PROBY)}):\n" + "\n".join(bledy)
+        f"({', '.join(_KODOWANIA_DO_PROBY)}):\n" + "\n".join(bledy), kod="bank.mt940_parsing"
     )
 
 
@@ -134,7 +132,9 @@ def _kwota(tekst: str) -> Decimal:
     try:
         return Decimal(tekst.replace(",", "."))
     except InvalidOperation as exc:  # pragma: no cover — regex już wymusza cyfry+przecinek
-        raise BladParsowaniaMT940(f"Nieprawidłowa kwota MT940: {tekst!r}") from exc
+        raise NieprawidloweDaneError(
+            f"Nieprawidłowa kwota MT940: {tekst!r}", kod="bank.mt940_parsing"
+        ) from exc
 
 
 def _normalizuj_opis(tresc: str) -> str:
@@ -149,9 +149,9 @@ class _ParserMT940:
         self._rachunek: str | None = None
         self._saldo_biezace: Decimal | None = None
 
-    def _blad(self, nr_linii: int, tresc_linii: str, kontekst: str) -> BladParsowaniaMT940:
-        return BladParsowaniaMT940(
-            f"Nierozpoznana pozycja MT940 w linii {nr_linii} ({kontekst}): {tresc_linii!r}"
+    def _blad(self, nr_linii: int, tresc_linii: str, kontekst: str) -> NieprawidloweDaneError:
+        return NieprawidloweDaneError(
+            f"Nierozpoznana pozycja MT940 w linii {nr_linii} ({kontekst}): {tresc_linii!r}", kod="bank.mt940_parsing"
         )
 
     def _resetuj_wyciag(self) -> None:
@@ -177,10 +177,11 @@ class _ParserMT940:
         if tag in ("62F", "62M"):
             saldo_zamkniecia = self._pole_saldo(tresc, nr_linii, tresc_linii, ":62F:/:62M: (saldo zamknięcia)")
             if self._saldo_biezace is not None and saldo_zamkniecia != self._saldo_biezace:
-                raise BladParsowaniaMT940(
+                raise NieprawidloweDaneError(
                     f"Saldo zamknięcia ({saldo_zamkniecia}) w linii {nr_linii} nie zgadza się z "
                     f"saldem otwarcia powiększonym o sumę pozycji ({self._saldo_biezace}) — "
-                    "to zwykle oznacza pominiętą albo błędnie sparsowaną pozycję :61:."
+                    "to zwykle oznacza pominiętą albo błędnie sparsowaną pozycję :61:.",
+                    kod="bank.mt940_parsing",
                 )
             self._resetuj_wyciag()
             return
@@ -192,9 +193,10 @@ class _ParserMT940:
             return
         if tag in _TAGI_IGNOROWANE:
             return
-        raise BladParsowaniaMT940(
+        raise NieprawidloweDaneError(
             f"Nieznany tag MT940 ':{tag}:' w linii {nr_linii}: {tresc_linii!r}. "
-            "Rozszerz `_TAGI_IGNOROWANE` albo dodaj obsługę, jeśli to legalny wariant banku."
+            "Rozszerz `_TAGI_IGNOROWANE` albo dodaj obsługę, jeśli to legalny wariant banku.",
+            kod="bank.mt940_parsing",
         )
 
     def _przetworz_61(self, tresc: str, nr_linii: int, tresc_linii: str) -> None:
@@ -202,9 +204,10 @@ class _ParserMT940:
         if not m:
             raise self._blad(nr_linii, tresc_linii, "pozycja transakcji :61:")
         if self._rachunek is None or self._saldo_biezace is None:
-            raise BladParsowaniaMT940(
+            raise NieprawidloweDaneError(
                 f"Pozycja :61: w linii {nr_linii} przed polem :25: (rachunek) albo "
-                ":60F:/:60M: (saldo otwarcia) — plik nie zaczyna się nagłówkiem wyciągu."
+                ":60F:/:60M: (saldo otwarcia) — plik nie zaczyna się nagłówkiem wyciągu.",
+                kod="bank.mt940_parsing",
             )
         znak = -1 if m.group("znak") in ("D", "RD") else 1
         kwota = znak * _kwota(m.group("kwota"))
@@ -234,8 +237,9 @@ class _ParserMT940:
 
     def _przetworz_86(self, tresc: str, nr_linii: int, tresc_linii: str) -> None:
         if not self._pozycje:
-            raise BladParsowaniaMT940(
-                f"Pole :86: w linii {nr_linii} bez poprzedzającej pozycji :61: — treść: {tresc_linii!r}"
+            raise NieprawidloweDaneError(
+                f"Pole :86: w linii {nr_linii} bez poprzedzającej pozycji :61: — treść: {tresc_linii!r}",
+                kod="bank.mt940_parsing",
             )
         opis = _normalizuj_opis(tresc)
         iban = _RE_IBAN.search(opis)
@@ -281,8 +285,9 @@ class _ParserMT940:
                 continue
 
             if biezacy_tag is None:
-                raise BladParsowaniaMT940(
-                    f"Linia {i} spoza jakiegokolwiek pola MT940 (brak poprzedzającego ':NN:'): {linia!r}"
+                raise NieprawidloweDaneError(
+                    f"Linia {i} spoza jakiegokolwiek pola MT940 (brak poprzedzającego ':NN:'): {linia!r}",
+                    kod="bank.mt940_parsing",
                 )
             biezaca_tresc.append(linia)
 
@@ -296,8 +301,8 @@ def parsuj(zawartosc: bytes | str, zrodlo_pliku: str) -> list[PozycjaWyciagu]:
     pliku. `zrodlo_pliku` trafia do `PozycjaWyciagu.zrodlo_pliku` (audyt
     pochodzenia) — zwykle nazwa/ścieżka importowanego pliku.
 
-    Rzuca `BladParsowaniaMT940` z numerem linii i cytatem treści przy
-    KAŻDEJ nierozpoznanej pozycji — nigdy nie pomija transakcji po cichu
-    (patrz docstring modułu)."""
+    Rzuca `NieprawidloweDaneError` z kodem `bank.mt940_parsing`, numerem
+    linii i cytatem treści przy KAŻDEJ nierozpoznanej pozycji — nigdy nie
+    pomija transakcji po cichu (patrz docstring modułu)."""
     tekst = _dekoduj(zawartosc)
     return _ParserMT940(tekst, zrodlo_pliku).parsuj()

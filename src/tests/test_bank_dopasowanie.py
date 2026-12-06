@@ -11,6 +11,7 @@ import pytest
 
 from eliczydlo.bank import dopasowanie as dop
 from eliczydlo.bank import model as bank_model
+from eliczydlo.bledy import BankError
 from eliczydlo.core import db
 from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu
 
@@ -419,8 +420,9 @@ def test_dopasuj_wszystkie_zapisuje_do_dziennika_zdarzen(conn):
 
 
 def test_dopasuj_nieznana_pozycje_rzuca_blad(conn):
-    with pytest.raises(dop.NieznanaPozycjaWyciaguError):
+    with pytest.raises(BankError) as exc:
         dop.dopasuj_pozycje(conn, 999999)
+    assert exc.value.kod == "bank.nieznana_pozycja_wyciagu"
 
 
 # --- pozycje_nierozliczone (odczyt, bez zapisu) ---
@@ -594,26 +596,27 @@ def test_zatwierdz_dopasowanie_juz_dopasowanej_pozycji_rzuca_blad(conn):
     pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("1230.00"), opis="Zaplata za FV/2026/1")
     dop.dopasuj_wszystkie(conn)  # zapisuje 'pewne' dopasowanie automatycznie
 
-    with pytest.raises(dop.PozycjaJuzRozstrzygnietaError):
+    with pytest.raises(BankError) as exc:
         dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="sprzedaz")
+    assert exc.value.kod == "bank.pozycja_juz_rozstrzygnieta"
 
 
 def test_oznacz_bez_dopasowania_juz_rozstrzygnietej_pozycji_rzuca_blad(conn):
     pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("77.00"), opis="cos niezrozumialego")
     dop.oznacz_bez_dopasowania(conn, pozycja_id)
 
-    with pytest.raises(dop.PozycjaJuzRozstrzygnietaError):
+    with pytest.raises(BankError):
         dop.oznacz_bez_dopasowania(conn, pozycja_id)
 
 
 def test_zatwierdz_dopasowanie_nieznana_pozycje_rzuca_blad(conn):
     faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
-    with pytest.raises(dop.NieznanaPozycjaWyciaguError):
+    with pytest.raises(BankError):
         dop.zatwierdz_dopasowanie(conn, 999999, faktura_id=faktura_id, typ="sprzedaz")
 
 
 def test_oznacz_bez_dopasowania_nieznana_pozycje_rzuca_blad(conn):
-    with pytest.raises(dop.NieznanaPozycjaWyciaguError):
+    with pytest.raises(BankError):
         dop.oznacz_bez_dopasowania(conn, 999999)
 
 

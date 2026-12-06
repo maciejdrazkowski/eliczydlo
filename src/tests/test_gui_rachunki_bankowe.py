@@ -204,18 +204,20 @@ def test_adapter_ustaw_rachunek_domyslny_mutuje(watek_gotowy):
 def test_adapter_dezaktywuj_rachunek_odmawia_dla_domyslnego(watek_gotowy):
     """ dowiodło CHECK-u schematu wprost; ten test dowodzi, że
     APLIKACYJNA straż `bank.rachunki.dezaktywuj_rachunek` (czytelny
-    `RachunekBankowyError`, zanim dojdzie do CHECK-u) jest osiągalna
+    `BankError` z kodem `bank.rachunek_bankowy`, zanim dojdzie do
+    CHECK-u) jest osiągalna
     PRZEZ ADAPTER GUI, nie tylko z warstwy usług."""
-    from eliczydlo.bank.rachunki import RachunekBankowyError
+    from eliczydlo.bledy import BankError
 
     cfg, watek, sciezka_bazy = watek_gotowy
     conn = db.polacz(sciezka_bazy)
     id_domyslny = _dodaj_rachunek_wprost(conn, cfg, domyslny=True)
 
-    with pytest.raises(RachunekBankowyError, match="domyślny"):
+    with pytest.raises(BankError, match="domyślny") as exc:
         polecenia.dezaktywuj_rachunek(
             cfg, conn, id_domyslny, kontekst=kontekst_testowy(), powod="test"
         )
+    assert exc.value.kod == "bank.rachunek_bankowy"
     conn.close()
 
 def test_adapter_dezaktywuj_rachunek_mutuje_dla_niedomyslnego(watek_gotowy):

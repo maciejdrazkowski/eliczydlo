@@ -2051,8 +2051,8 @@ def zatwierdz_dopasowanie(
     `uslugi.bank.zatwierdz_dopasowanie` — GUI-odpowiednik `bank
     rozstrzygnij --pozycja ... --faktura-sprzedaz/-zakup ...`.
 
-    `PozycjaJuzRozstrzygnietaError`/`NieznanaPozycjaWyciaguError`
-    (`eliczydlo.bank.dopasowanie`) przechodzą przez ten wrapper BEZ
+    Odmowy `bank.pozycja_juz_rozstrzygnieta`/`bank.nieznana_pozycja_wyciagu`
+    (`eliczydlo.bledy`) przechodzą przez ten wrapper BEZ
     ZMIAN — ekran łapie je przez zwykły mechanizm `router_bledow`/
     `_blad`, tak jak każdy inny błąd domenowy (`pokaz_blad_domenowy`).
     Pierwsza pozycja rozstrzygnięta w dwóch oknach naraz jest sytuacją
@@ -2219,8 +2219,9 @@ def dezaktywuj_rachunek(
     kontekst: Kontekst,
     powod: str,
 ) -> None:
-    """`bank.rachunki.dezaktywuj_rachunek` odmawia `RachunekBankowyError`
-    dla rachunku DOMYŚLNEGO zanim dojdzie do CHECK-u schematu
+    """`bank.rachunki.dezaktywuj_rachunek` odmawia `BankError` z kodem
+    `bank.rachunek_bankowy` dla rachunku DOMYŚLNEGO zanim dojdzie do
+    CHECK-u schematu
     (`domyslny=0 OR aktywny=1`, migracja 0026 — dowiedzione wprost w
 , `test_domyslny_ale_nieaktywny_jest_odrzucany_juz_przez_
     schemat`). Ekran wyłącza przycisk PRZED kliknięciem dla takiego

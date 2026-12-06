@@ -13,7 +13,7 @@ from decimal import Decimal
 
 import pytest
 
-from eliczydlo.bank.rachunki import RachunekBankowyError
+from eliczydlo.bledy import BankError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import wystaw as faktury_wystaw
@@ -150,12 +150,13 @@ def test_dodaj_rachunek_zapisuje_dziennik_zdarzen(conn, cfg):
 
 def test_dodaj_rachunek_z_blednym_iban_nie_zapisuje_nic(conn, cfg):
     kontekst = kontekst_testowy()
-    with pytest.raises(RachunekBankowyError):
+    with pytest.raises(BankError) as exc:
         uslugi_bank.dodaj_rachunek(
             cfg, conn, kontekst=kontekst,
             wlasciciel_typ="wlasny", wlasciciel_nazwa="kowalski.example",
             iban="PL02101000710000000000000099",  # zła suma kontrolna
         )
+    assert exc.value.kod == "bank.rachunek_bankowy"
     assert conn.execute("SELECT COUNT(*) FROM rachunek_bankowy").fetchone()[0] == 0
     assert (
         conn.execute(
@@ -256,10 +257,11 @@ def test_dezaktywuj_rachunek_odrzuca_domyslny_przez_usluge(conn, cfg):
         wlasciciel_typ="wlasny", wlasciciel_nazwa="kowalski.example",
         iban=_IBAN_A, domyslny=True,
     )
-    with pytest.raises(RachunekBankowyError, match="domy.lny"):
+    with pytest.raises(BankError, match="domy.lny") as exc:
         uslugi_bank.dezaktywuj_rachunek(
             cfg, conn, rachunek_id, kontekst=kontekst, powod="Zamkniety"
         )
+    assert exc.value.kod == "bank.rachunek_bankowy"
 
 def test_dodaj_rachunek_reaktywuje_zamiast_dublowac_po_dezaktywacji_przez_usluge(conn, cfg):
     """Ten sam dowod co w test_bank_rachunki.py, ale przez CALA warstwe

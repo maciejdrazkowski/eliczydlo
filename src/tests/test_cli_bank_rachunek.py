@@ -219,7 +219,7 @@ def test_dezaktywuj_rachunek_domyslny_odmawia(repo, capsys):
     fakturę; cicha dezaktywacja zostawiłaby program bez
     żadnego użytecznego rachunku. `bank.rachunki.dezaktywuj_rachunek`
     odmawia tego PRZED zapisem (sprawdzone w kodzie, nie założone) —
-    CLI ma tylko przepuścić `RachunekBankowyError` jako `BŁĄD:`, nie
+    CLI ma tylko przepuścić `BankError` jako `BŁĄD:`, nie
     duplikować reguły."""
     assert _uruchom(repo, "bank", "rachunek", "dodaj", "--nazwa", "A", "--iban", _IBAN_OK_1, "--domyslny") == 0
     capsys.readouterr()

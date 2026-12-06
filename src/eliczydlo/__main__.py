@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Callable
 
 from eliczydlo.bledy import (
     BackupError,
+    BankError,
     BazaError,
     BladFormularzaFakturyError,
     DokumentyError,
@@ -4944,10 +4945,6 @@ def _polecenie_bank_rozstrzygnij(args: argparse.Namespace) -> int:
     kandydatem, `--brak-dopasowania` zapisuje, że żaden nie pasuje (to
     też jest 
     zapisana, żeby pozycja nie wracała do przejrzenia w nieskończoność)."""
-    from eliczydlo.bank.dopasowanie import (
-        NieznanaPozycjaWyciaguError,
-        PozycjaJuzRozstrzygnietaError,
-    )
     from eliczydlo.uslugi import bank as uslugi_bank
 
     cfg, conn = _otworz_baze(args)
@@ -4969,7 +4966,7 @@ def _polecenie_bank_rozstrzygnij(args: argparse.Namespace) -> int:
             typ=typ,
             kontekst=_kontekst(cfg, powod),
         )
-    except (NieznanaPozycjaWyciaguError, PozycjaJuzRozstrzygnietaError) as e:
+    except BankError as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
@@ -5028,7 +5025,6 @@ def _polecenie_bank_rozrachunki(args: argparse.Namespace) -> int:
 
 
 def _polecenie_bank_rachunek_dodaj(args: argparse.Namespace) -> int:
-    from eliczydlo.bank import rachunki as bank_rachunki
     from eliczydlo.uslugi import bank as uslugi_bank
 
     cfg, conn = _otworz_baze(args)
@@ -5046,7 +5042,7 @@ def _polecenie_bank_rachunek_dodaj(args: argparse.Namespace) -> int:
             zrodlo="recznie",
             domyslny=args.domyslny,
         )
-    except bank_rachunki.RachunekBankowyError as e:
+    except BankError as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
@@ -5057,7 +5053,6 @@ def _polecenie_bank_rachunek_dodaj(args: argparse.Namespace) -> int:
 
 
 def _polecenie_bank_rachunek_ustaw_domyslny(args: argparse.Namespace) -> int:
-    from eliczydlo.bank import rachunki as bank_rachunki
     from eliczydlo.uslugi import bank as uslugi_bank
 
     cfg, conn = _otworz_baze(args)
@@ -5065,7 +5060,7 @@ def _polecenie_bank_rachunek_ustaw_domyslny(args: argparse.Namespace) -> int:
         uslugi_bank.ustaw_rachunek_domyslny(
             cfg, conn, args.id, kontekst=_kontekst(cfg, f"bank rachunek ustaw-domyslny #{args.id}")
         )
-    except bank_rachunki.RachunekBankowyError as e:
+    except BankError as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
@@ -5123,8 +5118,8 @@ def _polecenie_bank_rachunek_dezaktywuj(args: argparse.Namespace) -> int:
     zanim dojdzie do CHECK-u schematu (`domyslny=0 OR aktywny=1`,
     migracja 0026) — sprawdzone w kodzie tej funkcji, nie założone z
     docstringu. CLI nie dubluje tej reguły, tylko przepuszcza
-    `RachunekBankowyError` jako czytelny `BŁĄD:` zamiast tracebacku."""
-    from eliczydlo.bank import rachunki as bank_rachunki
+    `BankError` (kod `bank.rachunek_bankowy`) jako czytelny `BŁĄD:` zamiast
+    tracebacku."""
     from eliczydlo.uslugi import bank as uslugi_bank
 
     cfg, conn = _otworz_baze(args)
@@ -5136,7 +5131,7 @@ def _polecenie_bank_rachunek_dezaktywuj(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, f"bank rachunek dezaktywuj #{args.id}"),
             powod=args.powod,
         )
-    except bank_rachunki.RachunekBankowyError as e:
+    except BankError as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
