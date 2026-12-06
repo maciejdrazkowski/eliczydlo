@@ -1,7 +1,7 @@
 """Generator XML FA(3) z `DaneFaktury`.
 
 Budowany drzewem `lxml.etree` (nie string-formatowaniem jak w
-`scripts/zasiej_fakture_ksef_test.py` — tam bezpieczne, bo dane
+`scripts/_fa3_szablon_seed.xml` narzędzia `scripts/ksef_testdata.py` — tam
 syntetyczne i stałe; tu dane pochodzą od kontrahenta, więc nazwy/adresy
 muszą przejść przez prawidłowe escapowanie XML, nie interpolację
 łańcuchów).

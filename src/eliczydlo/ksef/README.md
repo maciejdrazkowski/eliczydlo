@@ -110,6 +110,48 @@ przez inny proces MIĘDZY odświeżeniem listy dialogu a kliknięciem — `wczyt
 (`tests/test_gui_ksef_rozstrzyganie.py`) — potwierdza, że taki błąd leci przez `RouterBledow` do
 DOKŁADNIE jednego okna `pokaz_blad_domenowy`, a dialog nie zostaje zablokowany w stanie „zajęty".
 
+## Ponawianie po HTTP 429 (`ponawianie.py`)
+
+KSeF limituje żądania w przesuwnym oknie dla pary kontekst i adres IP, a po
+przekroczeniu odpowiada `429 Too Many Requests` z nagłówkiem `Retry-After`
+(liczba sekund w OpenAPI KSeF 2.0; RFC 9110 dopuszcza też datę HTTP) i
+blokuje dostęp na ten czas, wydłużając blokadę przy każdym kolejnym
+przekroczeniu (`limity/limity-api.md` w CIRFMF/ksef-api). Dlatego wywołania
+bezpieczne czekają tyle, ile mówi KSeF, i ponawiają.
+
+- **Jedno miejsce:** `ksef/ponawianie.py`, funkcja `wywolaj_z_ponowieniem`.
+  Ponawia wyłącznie wywołania z listy `BEZPIECZNE_WYWOLANIA` (metoda i
+  ścieżka jak w OpenAPI): uwierzytelnienie (`/auth/*`), certyfikaty MF,
+  otwarcie i zamknięcie sesji, status sesji, listy faktur sesji, UPO,
+  `/invoices/query/metadata` i `/invoices/ksef/{ksefNumber}`. Wywołanie
+  spoza listy wraca z pierwszą odpowiedzią, także gdy jest to 429.
+- **Nigdy POST faktury:** wysłanie faktury
+  (`POST /sessions/online/{referenceNumber}/invoices`) idzie do KSeF wprost,
+  bez ponowienia. 429 na tym kroku kończy wysyłkę jak każde inne odrzucenie:
+  `KSeFWyslijError`, otwarta próba i rozstrzygnięcie przez `ksef rozstrzygnij`
+  (sekcja wyżej). Testy:
+  `test_post_faktury_z_429_nie_jest_ponawiany_i_konczy_sie_wyjatkiem_wysylki`
+  i `test_dosylka_po_429_na_wyslaniu_faktury_zostawia_probe_otwarta`.
+- **Czas:** `Retry-After` w sekundach albo jako data HTTP (różnica wobec
+  zegara; data z przeszłości to 0). Brak albo nieczytelny nagłówek: 5 s
+  (`ODSTEP_DOMYSLNY_S`), w dzienniku zapisane jako `zrodlo_czasu: "domyslny"`.
+- **Limity jednego wywołania:** najwyżej 5 ponowień (`MAKS_PROB`) i 120 s
+  łącznego czekania (`LIMIT_CZASU_S`); czekanie, które przekroczyłoby limit,
+  w ogóle się nie zaczyna. Po wyczerpaniu limitu wywołanie kończy się
+  wyjątkiem dziedziny wołającego (`KSeFAuthError`, `KSeFPullError`,
+  `KSeFWyslijError`, a w `rozstrzygnij` `httpx.HTTPStatusError`, czyli
+  „nierozstrzygniete") z komunikatem o liczbie ponowień, łącznym czekaniu
+  i limicie.
+- **Dziennik zdarzeń:** przed każdym czekaniem wpis `ksef_ponowienie`
+  (`encja = ksef`; `dane_po`: metoda, ścieżka, numer próby, czas czekania,
+  źródło czasu, surowy `Retry-After`). Wpis powstaje tylko, gdy wołający
+  podał `conn`: `pull`, `dosylka`, `rozstrzygnij` i `faktury.wystaw` podają,
+  narzędzia bez bazy (skrypty) nie.
+
+Testy: `tests/test_ksef_ponawianie.py` (atrapa transportu, zegar i sen
+podstawione, żaden test nie śpi) oraz po jednym teście w
+`tests/test_ksef_dosylka.py` i `tests/test_ksef_rozstrzygnij.py`.
+
 ## Wysyłka faktur sprzedaży
 
 Sesja interaktywna (`sesja-interaktywna.md`): pobranie klucza publicznego MF
@@ -120,8 +162,8 @@ Sesja interaktywna (`sesja-interaktywna.md`): pobranie klucza publicznego MF
 opublikowane w tej samej sesji — jeśli nie, `wynik.upo_xml` jest `None`, a `wynik.przyjeta` mówi
 wprost, czy numer KSeF już przyszedł).
 
-Mechanizm to ten sam łańcuch co narzędzie testowe `src/scripts/zasiej_fakture_ksef_test.py`,
-jako biblioteka produkcyjna z dodanym pobraniem UPO.
+Narzędzie danych testowych `src/scripts/ksef_testdata.py` wysyła faktury tym
+samym łańcuchem (patrz „Dane testowe środowiska testowego" niżej).
 
 ### Realny E2E — dowód
 
@@ -182,9 +224,39 @@ Szczegóły: [].
 
 `CIRFMF/ksef-api/srodowiska.md`: dane na `api-test.ksef.mf.gov.pl` **nie są odizolowane między
 integratorami** — `ksef pull --srodowisko test` może znaleźć faktury zaadresowane do naszego NIP-u
-przez kogokolwiek innego testującego integrację z KSeF, nie tylko nasze. Istnieje jedna taka faktura testowa, zasiana świadomie do
-weryfikacji E2E (`sprzedawca_nazwa = "Seed Test Sprzedawca"`), rozpoznawalna i nieprzeznaczona do
-księgowania.
+przez kogokolwiek innego testującego integrację z KSeF, nie tylko nasze. Faktury z
+`scripts/ksef_testdata.py` mają sprzedawcę „Seed Test Sprzedawca" i fikcyjny NIP; są
+rozpoznawalne i nieprzeznaczone do księgowania.
+
+## Dane testowe środowiska testowego (`scripts/ksef_testdata.py`)
+
+Z katalogu `src`: `python scripts/ksef_testdata.py [--nabywca-nip NIP] [--liczba-faktur N]`.
+Skrypt zakłada na środowisku testowym osobę nabywcy (NIP z `[firma] nip`) i fikcyjnego
+sprzedawcy (losowy NIP i PESEL z poprawną sumą kontrolną), potem wystawia faktury FA(3) od
+sprzedawcy do nabywcy łańcuchem `ksef.auth` i `ksef.wyslij`. Na wyjściu:
+`nr_ksef=... numer_faktury=... sprzedawca_nip=... nabywca_nip=...`. Test `ksef_test` w
+`tests/test_ksef_e2e.py` korzysta z niego, więc nie wymaga ręcznego przygotowania.
+
+- **Tylko środowisko testowe.** Skrypt zawsze chodzi do `[ksef.srodowiska.test]` i odmawia
+  (kod wyjścia 2), gdy ten adres wskazuje host produkcyjny (`api.ksef.mf.gov.pl`) albo
+  przedprodukcyjny (`api-demo.ksef.mf.gov.pl`). Z KSeF produkcyjnym nie łączy się żadną drogą.
+- **Kontrakt** (OpenAPI KSeF API TE w wersji v2, CIRFMF/ksef-api: `open-api.json`,
+  `dane-testowe-scenariusze.md`, `api-changelog.md`): `POST /testdata/person`
+  z `nip`, `pesel`, `isBailiff: false` i `description` tworzy osobę z uprawnieniem Owner
+  (scenariusz JDG); 400 z `exceptionCode` 30001 znaczy „już istnieje" i przy powtórnym
+  uruchomieniu jest sukcesem. Endpointu tworzącego faktury nie ma, dlatego faktura idzie
+  łańcuchem wysyłki. Operacje testdata nie wymagają tokenu.
+- **Bez osobnego nadawania uprawnień.** `POST /testdata/permissions` istnieje, ale dla
+  `authorizedIdentifier` równego NIP-owi kontekstu (tożsamość, którą loguje się program:
+  `SubjectIdentifier` typu Nip) brzeg KSeF odpowiada 503 (przy specyfikacji w wersji v2,
+  powtarzalny dla każdej pary NIP-NIP, także niezwiązanych z kontem programu). Wzorzec z
+  dokumentacji (uprawnienie dla osoby po PESEL) przechodzi, ale nie dotyczy tożsamości
+  typu Nip. Owner z `person` wystarcza do wysłania i pobrania faktury na
+  `api-test.ksef.mf.gov.pl` (wysyłka z nowo założonego NIP-u, `pull` nabywcy widzi
+  fakturę po 1 s).
+
+Testy bez sieci: `tests/test_scripts_ksef_testdata.py` (odmowa poza środowiskiem testowym,
+kontrakt ciała żądań, 30001, sumy kontrolne NIP i PESEL).
 
 ## Kody QR KOD I / KOD II (tryb offline24)
 

@@ -57,7 +57,7 @@ każde to nowa zależność i nowy plik konfiguracyjny, żeby wywołać dwa
 polecenia. Ten skrypt używa wyłącznie biblioteki standardowej, działa tym
 samym `python.exe`, którym został uruchomiony (więc na Windows nie ma
 sprawy z aktywacją venv) i leży obok pozostałych narzędzi deweloperskich
-repo (`zrzuty_gui.py`, `zasiej_fakture_ksef_test.py`).
+repo (`zrzuty_gui.py`, `ksef_testdata.py`).
 """
 
 from __future__ import annotations

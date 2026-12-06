@@ -29,6 +29,7 @@ from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.ksef import dosylka as ksef_dosylka
 from eliczydlo.ksef import proba as ksef_proba
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
+from eliczydlo.ksef import ponawianie
 from tests.conftest import oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 
 _NASZ_NIP = "1122003017"
@@ -328,7 +329,7 @@ def test_nie_doszla_odblokowuje_fakture(cfg, conn, monkeypatch):
     monkeypatch.setattr(
         faktury_wystaw.ksef_wyslij,
         "wyslij_fakture",
-        lambda base, sesja, xml, client=None: (wyslano.append(xml), _Wynik())[1],
+        lambda base, sesja, xml, client=None, conn=None: (wyslano.append(xml), _Wynik())[1],
     )
     with httpx.Client(transport=httpx.MockTransport(_mock_biala_lista_handler)) as klient_bl:
         ponowne = faktury_wystaw.wystaw(
@@ -981,3 +982,40 @@ def test_brama_uslug_domyka_ksiege_tak_samo_jak_dosylka(cfg, conn, monkeypatch, 
     assert wynik.kpir.brak_wpisu_kpir is True
     assert wynik.kpir.uzupelniono_teraz is False
     assert uslugi_ksef.otwarte_proby(conn) == []
+
+
+def test_rozstrzygnij_po_wyczerpaniu_prob_na_429_zostaje_nierozstrzygniete(cfg, conn, monkeypatch):
+    """KSeF przeciążony ponad limit: zapytanie o metadane czeka wg
+    `Retry-After` (zegar i sen podstawione), a po wyczerpaniu limitu
+    rozstrzygnięcie zostaje „nierozstrzygniete" z komunikatem o limicie;
+    próba i faktura nie są dotykane."""
+    proba_id = _przerwij_wysylke_online(cfg, conn, monkeypatch)
+    monkeypatch.setattr(ksef_rozstrzygnij.auth, "uwierzytelnij", lambda *a, **k: _SesjaMock())
+    sny: list[float] = []
+    monkeypatch.setattr(ponawianie, "_spij", sny.append)
+
+    def zawsze_429(request: httpx.Request) -> httpx.Response:
+        assert request.url.path.endswith("/invoices/query/metadata")
+        return httpx.Response(
+            429,
+            headers={"Retry-After": "60"},
+            json={"status": {"code": 429, "description": "Too Many Requests"}},
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(zawsze_429)) as klient:
+        wynik = ksef_rozstrzygnij.rozstrzygnij(cfg, conn, proba_id, http=klient)
+
+    assert wynik.wynik == "nierozstrzygniete"
+    assert "HTTP 429 po 2 ponowieniach (120 s" in wynik.powod
+    assert wynik.usluga_nieosiagalna is False
+    assert sny == [60.0, 60.0]
+    proba = conn.execute(
+        "SELECT zakonczono_ts FROM proba_wysylki_ksef WHERE id = ?", (proba_id,)
+    ).fetchone()
+    assert proba[0] is None
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_proba_rozstrzygnieta'"
+    ).fetchone()[0] == 0
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'ksef_ponowienie'"
+    ).fetchone()[0] == 2

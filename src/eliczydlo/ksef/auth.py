@@ -9,6 +9,7 @@ wymaga prawdziwego certyfikatu KSeF).
 
 from __future__ import annotations
 
+import sqlite3
 import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -27,6 +28,7 @@ from signxml.xades import XAdESSigner
 
 from eliczydlo.core import sekrety
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.ksef import ponawianie
 
 AUTH_NS = "http://ksef.mf.gov.pl/auth/token/2.1"
 _HTTP_TIMEOUT_S = 30.0
@@ -36,6 +38,10 @@ _POLL_ODSTEP_S = 2.0
 
 class KSeFAuthError(RuntimeError):
     """Uwierzytelnienie albo odświeżenie tokenu KSeF nieudane."""
+
+
+def _blad_auth(_odpowiedz: httpx.Response, komunikat: str) -> KSeFAuthError:
+    return KSeFAuthError(komunikat)
 
 
 @dataclass(frozen=True)
@@ -178,6 +184,7 @@ def uwierzytelnij(
     srodowisko: str | None = None,
     client: httpx.Client | None = None,
     nip: str | None = None,
+    conn: sqlite3.Connection | None = None,
 ) -> SesjaKSeF:
     """Pełny łańcuch: `/auth/challenge` -> podpis XAdES -> `/auth/xades-signature`
     -> polling `/auth/{referenceNumber}` -> `/auth/token/redeem`.
@@ -187,11 +194,14 @@ def uwierzytelnij(
     środowiska jawny w każdej komendzie).
 
     `nip` domyślnie `cfg.firma_nip` — parametr istnieje wyłącznie po to,
-    żeby narzędzia testowe (np. `src/scripts/zasiej_fakture_ksef_test.py`)
+    żeby narzędzia testowe (np. `src/scripts/ksef_testdata.py`)
     mogły uwierzytelnić się w kontekście innego, syntetycznego NIP-u na
     środowisku testowym (self-signed fallback), bez duplikowania tego
     łańcucha. Produkcja i tak wymaga prawdziwego certyfikatu, który sam
     niesie swój NIP — ten parametr nic tam nie zmienia.
+
+    `conn` (opcjonalny) służy wyłącznie do wpisu w dzienniku zdarzeń, gdy
+    któreś z żądań łańcucha musi czekać na KSeF po HTTP 429.
     """
     srodowisko = srodowisko or cfg.ksef_srodowisko_domyslne
     nip = nip or cfg.firma_nip
@@ -201,18 +211,31 @@ def uwierzytelnij(
     wlasny_klient = client is None
     http = client or httpx.Client(timeout=_HTTP_TIMEOUT_S)
     try:
-        r = http.post(f"{base_url}/auth/challenge")
-        r.raise_for_status()
+        r = ponawianie.wywolaj_z_ponowieniem(
+            lambda: http.post(f"{base_url}/auth/challenge"),
+            metoda="POST",
+            sciezka="/auth/challenge",
+            wyjatek=_blad_auth,
+            conn=conn,
+        )
+        if r.status_code >= 400:
+            raise KSeFAuthError(f"/auth/challenge odrzucone ({r.status_code}): {r.text}")
         challenge = r.json()["challenge"]
 
         unsigned = _zbuduj_auth_token_request(challenge, nip)
         signed_xml = _podpisz_xades(unsigned, cert_pem, klucz)
 
-        r = http.post(
-            f"{base_url}/auth/xades-signature",
-            params={"verifyCertificateChain": "false" if srodowisko == "test" else "true"},
-            content=signed_xml,
-            headers={"Content-Type": "application/xml"},
+        r = ponawianie.wywolaj_z_ponowieniem(
+            lambda: http.post(
+                f"{base_url}/auth/xades-signature",
+                params={"verifyCertificateChain": "false" if srodowisko == "test" else "true"},
+                content=signed_xml,
+                headers={"Content-Type": "application/xml"},
+            ),
+            metoda="POST",
+            sciezka="/auth/xades-signature",
+            wyjatek=_blad_auth,
+            conn=conn,
         )
         if r.status_code >= 400:
             raise KSeFAuthError(
@@ -224,9 +247,15 @@ def uwierzytelnij(
 
         status_koncowy: dict | None = None
         for _ in range(_POLL_PROBY):
-            r = http.get(
-                f"{base_url}/auth/{reference_number}",
-                headers={"Authorization": f"Bearer {auth_token}"},
+            r = ponawianie.wywolaj_z_ponowieniem(
+                lambda: http.get(
+                    f"{base_url}/auth/{reference_number}",
+                    headers={"Authorization": f"Bearer {auth_token}"},
+                ),
+                metoda="GET",
+                sciezka="/auth/{referenceNumber}",
+                wyjatek=_blad_auth,
+                conn=conn,
             )
             if r.status_code < 400:
                 status = r.json()
@@ -243,9 +272,15 @@ def uwierzytelnij(
                 f"({_POLL_PROBY} prób co {_POLL_ODSTEP_S}s)"
             )
 
-        r = http.post(
-            f"{base_url}/auth/token/redeem",
-            headers={"Authorization": f"Bearer {auth_token}"},
+        r = ponawianie.wywolaj_z_ponowieniem(
+            lambda: http.post(
+                f"{base_url}/auth/token/redeem",
+                headers={"Authorization": f"Bearer {auth_token}"},
+            ),
+            metoda="POST",
+            sciezka="/auth/token/redeem",
+            wyjatek=_blad_auth,
+            conn=conn,
         )
         if r.status_code >= 400:
             raise KSeFAuthError(f"/auth/token/redeem nieudane ({r.status_code}): {r.text}")
@@ -265,17 +300,25 @@ def odswiez(
     sesja: SesjaKSeF,
     srodowisko: str | None = None,
     client: httpx.Client | None = None,
+    conn: sqlite3.Connection | None = None,
 ) -> SesjaKSeF:
     """Odświeża `access_token` na podstawie ważnego `refresh_token` —
-    bez ponownego podpisu XAdES."""
+    bez ponownego podpisu XAdES. `conn` służy wyłącznie do wpisu
+    w dzienniku zdarzeń przy czekaniu po HTTP 429."""
     srodowisko = srodowisko or cfg.ksef_srodowisko_domyslne
     base_url = cfg.ksef_base_url(srodowisko)
     wlasny_klient = client is None
     http = client or httpx.Client(timeout=_HTTP_TIMEOUT_S)
     try:
-        r = http.post(
-            f"{base_url}/auth/token/refresh",
-            headers={"Authorization": f"Bearer {sesja.refresh_token.token}"},
+        r = ponawianie.wywolaj_z_ponowieniem(
+            lambda: http.post(
+                f"{base_url}/auth/token/refresh",
+                headers={"Authorization": f"Bearer {sesja.refresh_token.token}"},
+            ),
+            metoda="POST",
+            sciezka="/auth/token/refresh",
+            wyjatek=_blad_auth,
+            conn=conn,
         )
         if r.status_code >= 400:
             raise KSeFAuthError(f"/auth/token/refresh nieudane ({r.status_code}): {r.text}")
@@ -294,9 +337,10 @@ def zapewnij_swiezy_token(
     sesja: SesjaKSeF,
     srodowisko: str | None = None,
     client: httpx.Client | None = None,
+    conn: sqlite3.Connection | None = None,
 ) -> SesjaKSeF:
     """Zwraca `sesja` niezmienioną, jeśli `access_token` jest jeszcze
     ważny; w przeciwnym razie odświeża go."""
     if sesja.wygasa_wkrotce():
-        return odswiez(cfg, sesja, srodowisko=srodowisko, client=client)
+        return odswiez(cfg, sesja, srodowisko=srodowisko, client=client, conn=conn)
     return sesja

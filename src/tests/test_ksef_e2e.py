@@ -6,7 +6,7 @@ niezależnie od kodu).
 Celowo NIE dotyka prawdziwej `dane/eliczydlo.db` ani prawdziwego
 `20_BIEZACE/` — używa tego samego `config.toml` (NIP, XSD, adresy KSeF),
 ale z bazą i katalogami w `tmp_path`, żeby dane z pobrania testowego
-(w tym syntetyczna faktura zasiana `zasiej_fakture_ksef_test.py`) nigdy
+(w tym fikcyjna faktura z `scripts/ksef_testdata.py`) nigdy
 nie trafiły do prawdziwej księgi —
 środowisko testowe KSeF NIE jest izolowane między integratorami, więc
 `ksef pull --srodowisko test` na PRAWDZIWEJ bazie i tak może pobrać
@@ -15,9 +15,13 @@ zbliża się do realnej bazy, żeby nie być kolejnym źródłem takiego szumu."
 
 from __future__ import annotations
 
+import importlib.util
 import shutil
 import sqlite3
+import sys
+from types import ModuleType
 
+import httpx
 import pytest
 
 from eliczydlo.core import config, db
@@ -25,6 +29,21 @@ from eliczydlo.ksef import auth, pull as ksef_pull
 from tests.conftest import REPO_ROOT
 
 pytestmark = pytest.mark.ksef_test
+
+
+@pytest.fixture(scope="module")
+def _testdata() -> ModuleType:
+    """`scripts/ksef_testdata.py` ładowany po ścieżce (`scripts/` nie jest
+    pakietem). Zakłada dane testowe na TE, żeby ten plik nie wymagał
+    ręcznego przygotowania."""
+    spec = importlib.util.spec_from_file_location(
+        "ksef_testdata", REPO_ROOT / "src" / "scripts" / "ksef_testdata.py"
+    )
+    assert spec is not None and spec.loader is not None
+    modul = importlib.util.module_from_spec(spec)
+    sys.modules["ksef_testdata"] = modul
+    spec.loader.exec_module(modul)
+    return modul
 
 
 def _pull(cfg, **kwargs):
@@ -95,31 +114,33 @@ def test_uwierzytelnienie_prawdziwe_na_api_test(cfg_izolowany):
     assert sesja.refresh_token.token
 
 
-def test_pull_znajduje_fakture_zasiana_seed_skryptem_i_jest_idempotentny(cfg_izolowany):
-    """Faktura testowa
-    wystawiona z drugiego kontekstu (tu: `zasiej_fakture_ksef_test.py`,
-    ksefNumber 1122003052-20260825-8211D7C00000-19) pojawia się po pull-u jako plik XML + rekord w bazie;
-    drugi pull nie dubluje."""
+def test_pull_pobiera_fakture_z_danych_testowych_i_jest_idempotentny(cfg_izolowany, _testdata):
+    """Faktura wystawiona skryptem `scripts/ksef_testdata.py` (fikcyjny
+    sprzedawca, nabywca z `[firma] nip`; oba jako osoby testowe TE) pojawia
+    się po pull-u jako plik XML i rekord w bazie; drugi pull nie dubluje."""
+    with httpx.Client(timeout=30.0) as http:
+        faktura = _testdata.przygotuj(cfg_izolowany, http)[0]
+
     wynik1 = _pull(cfg_izolowany, srodowisko="test")
 
     # Może być więcej niż jedna — środowisko TE nie jest izolowane
     # (srodowiska.md), więc inni integratorzy mogli też zaadresować
-    # coś do tego NIP-u. Sprawdzamy, że NASZA zasiana faktura jest wśród nich.
-    assert "1122003052-20260825-8211D7C00000-19" in wynik1.nowe
+    # coś do tego NIP-u. Sprawdzamy, że NASZA faktura jest wśród nich.
+    assert faktura.nr_ksef in wynik1.nowe
 
     conn = db.polacz(cfg_izolowany.sciezka("baza_danych"))
     conn.row_factory = sqlite3.Row
     row = conn.execute(
         "SELECT * FROM faktura_zakupu WHERE nr_ksef = ?",
-        ("1122003052-20260825-8211D7C00000-19",),
+        (faktura.nr_ksef,),
     ).fetchone()
     conn.close()
     assert row is not None
-    assert row["sprzedawca_nip"] == "1122003052"
+    assert row["sprzedawca_nip"] == faktura.sprzedawca_nip
     assert row["status_walidacji_xsd"] == "ok"
     assert row["hash_sha256_zgodny"] == 1  # x-ms-meta-hash zgodny z pobranym XML
 
-    sciezka_xml = cfg_izolowany.katalog_glowny / "20_BIEZACE" / "2026" / "koszty" / "1122003052-20260825-8211D7C00000-19.xml"
+    sciezka_xml = cfg_izolowany.katalog_glowny / "20_BIEZACE" / "2026" / "koszty" / f"{faktura.nr_ksef}.xml"
     assert sciezka_xml.is_file()
     assert b"Seed Test Sprzedawca" in sciezka_xml.read_bytes()
 
@@ -129,12 +150,12 @@ def test_pull_znajduje_fakture_zasiana_seed_skryptem_i_jest_idempotentny(cfg_izo
     # okno drugiego pull-a jej w ogóle nie obejmuje), albo wciąż ją
     # obejmuje, ale `nr_ksef` jest już w bazie (juz_znane_pominiete).
     wynik2 = _pull(cfg_izolowany, srodowisko="test")
-    assert "1122003052-20260825-8211D7C00000-19" not in wynik2.nowe
+    assert faktura.nr_ksef not in wynik2.nowe
 
     conn2 = db.polacz(cfg_izolowany.sciezka("baza_danych"))
     liczba = conn2.execute(
         "SELECT COUNT(*) FROM faktura_zakupu WHERE nr_ksef = ?",
-        ("1122003052-20260825-8211D7C00000-19",),
+        (faktura.nr_ksef,),
     ).fetchone()[0]
     conn2.close()
     assert liczba == 1  # nie zduplikowana mimo dwóch pull-ów

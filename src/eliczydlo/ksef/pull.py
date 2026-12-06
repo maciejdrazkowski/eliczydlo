@@ -72,7 +72,7 @@ from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
 from eliczydlo.core.xsd import WalidatorXSD
-from eliczydlo.ksef import auth
+from eliczydlo.ksef import auth, ponawianie
 from eliczydlo.ksef.auth import SesjaKSeF
 
 _HTTP_TIMEOUT_S = 60.0
@@ -87,6 +87,10 @@ FORMAT_FA3_XSD = "schemat_FA(3)_v1-0E.xsd"
 class KSeFPullError(RuntimeError):
     """Błąd pull-a niemożliwy do obsłużenia per-faktura (auth, sieć,
     błędna odpowiedź API na poziomie zapytania o metadane)."""
+
+
+def _blad_pull(_odpowiedz: httpx.Response, komunikat: str) -> KSeFPullError:
+    return KSeFPullError(komunikat)
 
 
 @dataclass
@@ -184,8 +188,9 @@ def _zapytaj_metadane(
     okno_od: datetime,
     okno_do: datetime,
     page_offset: int,
+    conn: sqlite3.Connection | None = None,
 ) -> dict:
-    r = _z_retry_429(
+    r = ponawianie.wywolaj_z_ponowieniem(
         lambda: http.post(
             f"{base_url}/invoices/query/metadata",
             params={"pageOffset": page_offset, "pageSize": _STRONA_ROZMIAR, "sortOrder": "Asc"},
@@ -198,7 +203,11 @@ def _zapytaj_metadane(
                 },
             },
             headers=sesja.naglowek_autoryzacji,
-        )
+        ),
+        metoda="POST",
+        sciezka="/invoices/query/metadata",
+        wyjatek=_blad_pull,
+        conn=conn,
     )
     if r.status_code >= 400:
         raise KSeFPullError(
@@ -208,12 +217,20 @@ def _zapytaj_metadane(
 
 
 def _pobierz_fakture_xml(
-    http: httpx.Client, base_url: str, sesja: SesjaKSeF, nr_ksef: str
+    http: httpx.Client,
+    base_url: str,
+    sesja: SesjaKSeF,
+    nr_ksef: str,
+    conn: sqlite3.Connection | None = None,
 ) -> tuple[bytes, str | None]:
-    r = _z_retry_429(
+    r = ponawianie.wywolaj_z_ponowieniem(
         lambda: http.get(
             f"{base_url}/invoices/ksef/{nr_ksef}", headers=sesja.naglowek_autoryzacji
-        )
+        ),
+        metoda="GET",
+        sciezka="/invoices/ksef/{ksefNumber}",
+        wyjatek=_blad_pull,
+        conn=conn,
     )
     if r.status_code >= 400:
         raise KSeFPullError(
@@ -462,7 +479,7 @@ def pull(
     wlasny_klient = client is None
     http = client or httpx.Client(timeout=_HTTP_TIMEOUT_S)
     try:
-        sesja = auth.uwierzytelnij(cfg, srodowisko=srodowisko, client=http)
+        sesja = auth.uwierzytelnij(cfg, srodowisko=srodowisko, client=http, conn=conn)
         wynik.ostrzezenia_bezpieczenstwa = list(sesja.ostrzezenia_bezpieczenstwa)
         # Zamiar zapisany przed pierwszym zapytaniem o metadane — od tej
         # chwili wiadomo, że rozmowa z KSeF się zaczęła, nawet gdyby proces
@@ -474,11 +491,11 @@ def pull(
             )
 
         for okno_od, okno_do in _oknuj(start, teraz):
-            sesja = auth.zapewnij_swiezy_token(cfg, sesja, srodowisko=srodowisko, client=http)
+            sesja = auth.zapewnij_swiezy_token(cfg, sesja, srodowisko=srodowisko, client=http, conn=conn)
             hwm_okna: str | None = None
             page = 0
             while True:
-                strona = _zapytaj_metadane(http, base_url, sesja, okno_od, okno_do, page)
+                strona = _zapytaj_metadane(http, base_url, sesja, okno_od, okno_do, page, conn)
                 hwm_okna = strona.get("permanentStorageHwmDate") or hwm_okna
 
                 for meta in strona.get("invoices", []):
@@ -491,8 +508,8 @@ def pull(
                     # blokady pisarza przez czas rozmowy z KSeF wstrzymałoby
                     # każdy inny zapis na dziesiątki sekund, a samego GET-a
                     # i tak nie da się wycofać razem z bazą.
-                    sesja = auth.zapewnij_swiezy_token(cfg, sesja, srodowisko=srodowisko, client=http)
-                    xml_bytes, hash_naglowek = _pobierz_fakture_xml(http, base_url, sesja, nr_ksef)
+                    sesja = auth.zapewnij_swiezy_token(cfg, sesja, srodowisko=srodowisko, client=http, conn=conn)
+                    xml_bytes, hash_naglowek = _pobierz_fakture_xml(http, base_url, sesja, nr_ksef, conn)
                     sciezka_xml = _sciezka_xml(cfg, meta)
                     status_xsd, bledy_xsd = _waliduj_xsd(walidator, xml_bytes)
 

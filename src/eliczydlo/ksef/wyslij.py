@@ -2,15 +2,15 @@
 szyfrowanie AES-256-CBC + RSA-OAEP-SHA256 kluczem publicznym MF, wysyłka,
 zamknięcie sesji, polling statusu, odbiór numeru KSeF i UPO.
 
-Mechanizm zweryfikowany na żywo na środowisku testowym KSeF — ten sam
-łańcuch API co narzędzie `scripts/zasiej_fakture_ksef_test.py`, jako
-biblioteka wielokrotnego użytku, z dodanym pobraniem UPO.
+Mechanizm sprawdzony na środowisku testowym KSeF (`api-test.ksef.mf.gov.pl`); ten sam
+łańcuch służy narzędziu danych testowych `scripts/ksef_testdata.py`.
 """
 
 from __future__ import annotations
 
 import base64
 import os
+import sqlite3
 import time
 from dataclasses import dataclass
 from hashlib import sha256
@@ -22,6 +22,7 @@ from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.x509 import load_der_x509_certificate
 
+from eliczydlo.ksef import ponawianie
 from eliczydlo.ksef.auth import SesjaKSeF
 
 _HTTP_TIMEOUT_S = 30.0
@@ -32,6 +33,10 @@ _POLL_ODSTEP_S = 3.0
 class KSeFWyslijError(RuntimeError):
     """Wysyłka faktury do KSeF nieudana — sesja, szyfrowanie albo API
     odrzuciło żądanie na którymś kroku."""
+
+
+def _blad_wyslij(_odpowiedz: httpx.Response, komunikat: str) -> KSeFWyslijError:
+    return KSeFWyslijError(komunikat)
 
 
 @dataclass(frozen=True)
@@ -57,7 +62,11 @@ class WynikWysylki:
 
 
 def _powod_odrzucenia_faktury(
-    http: httpx.Client, base_url: str, sesja: SesjaKSeF, session_ref: str
+    http: httpx.Client,
+    base_url: str,
+    sesja: SesjaKSeF,
+    session_ref: str,
+    conn: sqlite3.Connection | None = None,
 ) -> str | None:
     """Powód odmowy dla konkretnej faktury albo `None`, gdy KSeF nic o
     niej nie mówi.
@@ -67,9 +76,14 @@ def _powod_odrzucenia_faktury(
     tu domyślnego „odrzucona" przy niedostępnym API byłoby zaproszeniem
     do ponownej wysyłki faktury, która w KSeF już jest."""
     try:
-        r = http.get(
-            f"{base_url}/sessions/{session_ref}/invoices",
-            headers=sesja.naglowek_autoryzacji,
+        r = ponawianie.wywolaj_z_ponowieniem(
+            lambda: http.get(
+                f"{base_url}/sessions/{session_ref}/invoices",
+                headers=sesja.naglowek_autoryzacji,
+            ),
+            metoda="GET",
+            sciezka="/sessions/{referenceNumber}/invoices",
+            conn=conn,
         )
     except httpx.HTTPError:
         return None
@@ -106,7 +120,9 @@ def _powod_odrzucenia_faktury(
     return " — ".join(czesci)
 
 
-def _pobierz_klucz_symetryczny_mf(http: httpx.Client, base_url: str) -> RSAPublicKey:
+def _pobierz_klucz_symetryczny_mf(
+    http: httpx.Client, base_url: str, conn: sqlite3.Connection | None = None
+) -> RSAPublicKey:
     """Certyfikat MF do szyfrowania klucza symetrycznego sesji —
     wybrany wg zalecenia dokumentacji: `usage=SymmetricKeyEncryption`,
     najpóźniejszy `validFrom`. Zwraca jawnie `RSAPublicKey` (nie ogólny
@@ -115,7 +131,13 @@ def _pobierz_klucz_symetryczny_mf(http: httpx.Client, base_url: str) -> RSAPubli
     (`cert.public_key` zwraca unię wielu typów kluczy) i realnym
     zabezpieczeniem: certyfikat MF z nie-RSA kluczem publicznym byłby
     cichym błędem szyfrowania gdzie indziej, tu jest czytelnym wyjątkiem."""
-    r = http.get(f"{base_url}/security/public-key-certificates")
+    r = ponawianie.wywolaj_z_ponowieniem(
+        lambda: http.get(f"{base_url}/security/public-key-certificates"),
+        metoda="GET",
+        sciezka="/security/public-key-certificates",
+        wyjatek=_blad_wyslij,
+        conn=conn,
+    )
     r.raise_for_status()
     kandydaci = [c for c in r.json() if "SymmetricKeyEncryption" in c.get("usage", [])]
     if not kandydaci:
@@ -137,6 +159,7 @@ def wyslij_fakture(
     sesja: SesjaKSeF,
     faktura_xml: bytes,
     client: httpx.Client | None = None,
+    conn: sqlite3.Connection | None = None,
 ) -> WynikWysylki:
     """Pełny łańcuch: klucz MF -> szyfrowanie AES -> otwarcie sesji
     online -> wysyłka faktury -> zamknięcie sesji -> polling statusu ->
@@ -147,11 +170,17 @@ def wyslij_fakture(
     `wynik.przyjeta` mówi wprost, czy faktura ma już numer KSeF.
     Podnosi `KSeFWyslijError` tylko dla twardych odrzuceń API (4xx/5xx
     na krytycznych krokach, sesja zakończona niepowodzeniem, timeout
-    pollingu)."""
+    pollingu).
+
+    Wysyłanie faktury jest jedynym żądaniem, które przy HTTP 429 nie czeka
+    i nie jest ponawiane (patrz komentarz przy tym POST-cie). Pozostałe
+    kroki czekają wg `Retry-After`; `conn` służy im wyłącznie do wpisu
+    w dzienniku zdarzeń o każdym czekaniu."""
     wlasny_klient = client is None
     http = client or httpx.Client(timeout=_HTTP_TIMEOUT_S)
     try:
-        klucz_publiczny_mf = _pobierz_klucz_symetryczny_mf(http, base_url)
+        klucz_publiczny_mf = _pobierz_klucz_symetryczny_mf(http, base_url, conn)
+        # NOOP
 
         aes_key = os.urandom(32)
         aes_iv = os.urandom(16)
@@ -164,16 +193,22 @@ def wyslij_fakture(
             ),
         )
 
-        r = http.post(
-            f"{base_url}/sessions/online",
-            json={
-                "formCode": {"systemCode": "FA (3)", "schemaVersion": "1-0E", "value": "FA"},
-                "encryption": {
-                    "encryptedSymmetricKey": base64.b64encode(encrypted_symmetric_key).decode(),
-                    "initializationVector": base64.b64encode(aes_iv).decode(),
+        r = ponawianie.wywolaj_z_ponowieniem(
+            lambda: http.post(
+                f"{base_url}/sessions/online",
+                json={
+                    "formCode": {"systemCode": "FA (3)", "schemaVersion": "1-0E", "value": "FA"},
+                    "encryption": {
+                        "encryptedSymmetricKey": base64.b64encode(encrypted_symmetric_key).decode(),
+                        "initializationVector": base64.b64encode(aes_iv).decode(),
+                    },
                 },
-            },
-            headers=sesja.naglowek_autoryzacji,
+                headers=sesja.naglowek_autoryzacji,
+            ),
+            metoda="POST",
+            sciezka="/sessions/online",
+            wyjatek=_blad_wyslij,
+            conn=conn,
         )
         if r.status_code >= 400:
             raise KSeFWyslijError(f"/sessions/online odrzucone ({r.status_code}): {r.text}")
@@ -192,6 +227,12 @@ def wyslij_fakture(
         invoice_hash = base64.b64encode(sha256(faktura_xml).digest()).decode()
         encrypted_hash = base64.b64encode(sha256(faktura_zaszyfrowana).digest()).decode()
 
+        # Jedyny POST idący do KSeF wprost, nie przez
+        # `ponawianie.wywolaj_z_ponowieniem`: wysłanie faktury nie jest
+        # wywołaniem bezpiecznym. Odpowiedź 429 (także z `Retry-After`)
+        # kończy wysyłkę jak każde inne odrzucenie: wyjątek zostawia próbę
+        # otwartą, a stan po stronie KSeF rozstrzyga `ksef.rozstrzygnij`.
+        # Ponowienie z tego miejsca dałoby w rejestrze krajowym duplikat.
         r = http.post(
             f"{base_url}/sessions/online/{session_ref}/invoices",
             json={
@@ -206,9 +247,15 @@ def wyslij_fakture(
         if r.status_code >= 400:
             raise KSeFWyslijError(f"Wysyłka faktury odrzucona ({r.status_code}): {r.text}")
 
-        r = http.post(
-            f"{base_url}/sessions/online/{session_ref}/close",
-            headers=sesja.naglowek_autoryzacji,
+        r = ponawianie.wywolaj_z_ponowieniem(
+            lambda: http.post(
+                f"{base_url}/sessions/online/{session_ref}/close",
+                headers=sesja.naglowek_autoryzacji,
+            ),
+            metoda="POST",
+            sciezka="/sessions/online/{referenceNumber}/close",
+            wyjatek=_blad_wyslij,
+            conn=conn,
         )
         if r.status_code >= 400:
             raise KSeFWyslijError(f"Zamknięcie sesji nieudane ({r.status_code}): {r.text}")
@@ -216,7 +263,15 @@ def wyslij_fakture(
         status_kod: int | None = None
         status_opis: str | None = None
         for _ in range(_POLL_PROBY):
-            r = http.get(f"{base_url}/sessions/{session_ref}", headers=sesja.naglowek_autoryzacji)
+            r = ponawianie.wywolaj_z_ponowieniem(
+                lambda: http.get(
+                    f"{base_url}/sessions/{session_ref}", headers=sesja.naglowek_autoryzacji
+                ),
+                metoda="GET",
+                sciezka="/sessions/{referenceNumber}",
+                wyjatek=_blad_wyslij,
+                conn=conn,
+            )
             if r.status_code < 400:
                 dane = r.json()
                 status_kod = dane.get("status", {}).get("code")
@@ -234,7 +289,7 @@ def wyslij_fakture(
                     # rejestrze krajowym. Wątpliwość kończy się wyjątkiem
                     # i otwartą próbą, nigdy uznaniem, że nie doszło.
                     powod = _powod_odrzucenia_faktury(
-                        http, base_url, sesja, session_ref
+                        http, base_url, sesja, session_ref, conn
                     )
                     if powod is None:
                         raise KSeFWyslijError(
@@ -258,8 +313,14 @@ def wyslij_fakture(
             )
 
         nr_ksef: str | None = None
-        r = http.get(
-            f"{base_url}/sessions/{session_ref}/invoices", headers=sesja.naglowek_autoryzacji
+        r = ponawianie.wywolaj_z_ponowieniem(
+            lambda: http.get(
+                f"{base_url}/sessions/{session_ref}/invoices", headers=sesja.naglowek_autoryzacji
+            ),
+            metoda="GET",
+            sciezka="/sessions/{referenceNumber}/invoices",
+            wyjatek=_blad_wyslij,
+            conn=conn,
         )
         if r.status_code < 400:
             faktury = r.json()
@@ -269,15 +330,29 @@ def wyslij_fakture(
 
         upo_ref: str | None = None
         upo_xml: bytes | None = None
-        r = http.get(f"{base_url}/sessions/{session_ref}", headers=sesja.naglowek_autoryzacji)
+        r = ponawianie.wywolaj_z_ponowieniem(
+            lambda: http.get(
+                f"{base_url}/sessions/{session_ref}", headers=sesja.naglowek_autoryzacji
+            ),
+            metoda="GET",
+            sciezka="/sessions/{referenceNumber}",
+            wyjatek=_blad_wyslij,
+            conn=conn,
+        )
         if r.status_code < 400:
             strony = (r.json().get("upo") or {}).get("pages") or []
             if strony:
                 upo_ref = strony[0].get("referenceNumber")
         if upo_ref:
-            r = http.get(
-                f"{base_url}/sessions/{session_ref}/upo/{upo_ref}",
-                headers=sesja.naglowek_autoryzacji,
+            r = ponawianie.wywolaj_z_ponowieniem(
+                lambda: http.get(
+                    f"{base_url}/sessions/{session_ref}/upo/{upo_ref}",
+                    headers=sesja.naglowek_autoryzacji,
+                ),
+                metoda="GET",
+                sciezka="/sessions/{referenceNumber}/upo/{upoReferenceNumber}",
+                wyjatek=_blad_wyslij,
+                conn=conn,
             )
             if r.status_code < 400:
                 upo_xml = r.content
