@@ -16,6 +16,9 @@
 # Job `mypy` biegnie po konfiguracji z `src/pyproject.toml`, na całym pakiecie.
 #
 # Sam odczyt repozytorium: żadnych sekretów, wdrożeń ani dostępu do usług.
+#
+# Gałęzie `mut-*` z mutacjami sprawdza osobny workflow `mutacje.yml`. Ręczny bieg
+# tego pliku na takiej gałęzi kończy się pominiętymi jobami: warunek `if` na każdym jobie.
 name: Testy
 
 on:
@@ -63,6 +66,7 @@ jobs:
   testy:
     name: pytest bez okna (Python 3.14)
     runs-on: ubuntu-24.04
+    if: ${{ !startsWith(github.ref_name, 'mut-') }}
     # Job trwa na runnerze ubuntu-24.04 ok. 20 do 31 minut, wliczając instalację
     # zależności. Limit 45 minut to zapas na wahania runnera. Bieg, który go
     # przekracza, zwykle stoi na zawieszonym teście, a nie na zbyt krótkim limicie.
@@ -105,6 +109,7 @@ jobs:
   okno:
     name: pytest okna (PySide6, szeregowo, Python 3.14)
     runs-on: ubuntu-24.04
+    if: ${{ !startsWith(github.ref_name, 'mut-') }}
     # Testy okna (pytest-qt) biegną szeregowo: przy równoległości przekraczają
     # limity oczekiwania na sygnały (AGENTS.md). Job trwa ok. 6 do 7 minut, więc
     # limit 30 minut to zapas na zawieszony test.
@@ -173,6 +178,7 @@ jobs:
   mypy:
     name: mypy (Python 3.14)
     runs-on: ubuntu-24.04
+    if: ${{ !startsWith(github.ref_name, 'mut-') }}
     # Konfiguracja z `src/pyproject.toml` (`[tool.mypy]`), bez własnych flag.
     # Bieg z extras gui: `eliczydlo/gui/` i `scripts/zrzuty_gui*` importują
     # PySide6, a bez niego mypy zgłosiłby je jako brak modułu. Tak samo biegnie
