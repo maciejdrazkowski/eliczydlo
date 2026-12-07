@@ -138,26 +138,54 @@ jobs:
           $exe = (Resolve-Path "../build/dist/$env:PAKIET_KATALOG/$env:PAKIET_CLI.exe").Path
           & $exe mcp --help
           if ($LASTEXITCODE -ne 0) { throw "mcp --help: kod $LASTEXITCODE" }
-          # Serwer czyta wejście do końca i kończy się kodem 0 tylko wtedy, gdy pakiet `mcp`
-          # się wczytał i protokół działa. Bez pakietu wraca kodem 1 z komunikatem.
+          # Klient jak prawdziwy host MCP: wysyła initialize, czeka na odpowiedź, dopiero
+          # potem wysyła tools/list i zamyka wejście po odpowiedzi na nie. Zamknięcie wejścia
+          # zaraz po wysłaniu wszystkiego kasuje odpowiedzi w SDK (mcp 1.30 zamyka strumień
+          # zapisu przy EOF), więc taki test byłby fałszywie czerwony. Serwer kończy się kodem 0,
+          # gdy pakiet `mcp` się wczytał i protokół działa; bez pakietu wraca kodem 1.
           # Konfiguracja jest minimalna: lista narzędzi jej nie czyta.
           $katalog = Join-Path $env:RUNNER_TEMP 'mcp-start'
           New-Item -ItemType Directory -Force -Path $katalog | Out-Null
           $config = Join-Path $katalog 'config.toml'
           Set-Content -Path $config -Value '[firma]', 'nip = "1122003017"' -Encoding utf8
-          $wejscie = Join-Path $katalog 'wejscie.jsonl'
-          Set-Content -Path $wejscie -Encoding utf8 -Value @(
-            '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"0"}}}',
-            '{"jsonrpc":"2.0","method":"notifications/initialized"}',
-            '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
-          )
-          $wyjscie = Join-Path $katalog 'wyjscie.txt'
-          $blad = Join-Path $katalog 'blad.txt'
-          $proces = Start-Process -FilePath $exe -ArgumentList @('--config', $config, 'mcp') -Wait -PassThru -NoNewWindow -RedirectStandardInput $wejscie -RedirectStandardOutput $wyjscie -RedirectStandardError $blad
-          Get-Content -Path $blad -ErrorAction SilentlyContinue | Write-Host
-          if ($proces.ExitCode -ne 0) { throw "eliczydlo mcp (tools/list): kod $($proces.ExitCode)" }
-          $odpowiedz = Get-Content -Path $wyjscie -Raw
-          if ($odpowiedz -notmatch '"name"\s*:\s*"pulpit"') { throw "tools/list bez narzędzia pulpit: $odpowiedz" }
+          $psi = [System.Diagnostics.ProcessStartInfo]::new()
+          $psi.FileName = $exe
+          $psi.Arguments = "--config `"$config`" mcp"
+          $psi.UseShellExecute = $false
+          $psi.RedirectStandardInput = $true
+          $psi.RedirectStandardOutput = $true
+          $psi.RedirectStandardError = $true
+          $utf8bez_bom = [System.Text.UTF8Encoding]::new($false)
+          $psi.StandardInputEncoding = $utf8bez_bom
+          $psi.StandardOutputEncoding = $utf8bez_bom
+          $psi.StandardErrorEncoding = $utf8bez_bom
+          $p = [System.Diagnostics.Process]::Start($psi)
+          $p.StandardInput.NewLine = "`n"
+          $bledy = $p.StandardError.ReadToEndAsync()
+          function Odczytaj-Linie($proces) {
+            $zadanie = $proces.StandardOutput.ReadLineAsync()
+            if (-not $zadanie.Wait(30000)) { $proces.Kill(); throw 'serwer MCP nie odpowiedział w 30 s' }
+            if ($null -eq $zadanie.Result) { throw "serwer MCP zamknął wyjście bez odpowiedzi (kod $($proces.ExitCode))" }
+            return $zadanie.Result
+          }
+          $p.StandardInput.WriteLine('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"0"}}}')
+          $p.StandardInput.Flush()
+          $init = Odczytaj-Linie $p
+          if ($init -notmatch '"id"\s*:\s*1\b') { $p.Kill(); throw "initialize bez odpowiedzi id 1: $init" }
+          $p.StandardInput.WriteLine('{"jsonrpc":"2.0","method":"notifications/initialized"}')
+          $p.StandardInput.WriteLine('{"jsonrpc":"2.0","id":2,"method":"tools/list"}')
+          $p.StandardInput.Flush()
+          $lista = $null
+          while ($null -eq $lista) {
+            $linia = Odczytaj-Linie $p
+            if ($linia -match '"id"\s*:\s*2\b') { $lista = $linia }
+          }
+          if ($lista -notmatch '"name"\s*:\s*"pulpit"') { $p.Kill(); throw "tools/list bez narzędzia pulpit: $lista" }
+          $p.StandardInput.Close()
+          if (-not $p.WaitForExit(30000)) { $p.Kill(); throw 'serwer MCP nie zakończył się po zamknięciu wejścia' }
+          $bledy.Wait() | Out-Null
+          if ($bledy.Result) { Write-Host $bledy.Result }
+          if ($p.ExitCode -ne 0) { throw "eliczydlo mcp (tools/list): kod $($p.ExitCode)" }
           Write-Host "OK: serwer MCP w programie zwraca listę narzędzi"
 
       - name: Licencje zależności do katalogu programu (pip-licenses)
