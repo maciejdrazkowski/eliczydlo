@@ -1,0 +1,50 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import komunikat, tabela, zakladki %}
+{% block tytul %}Ryczałt{% endblock %}
+{% block podtytul %}<p class="podtytul">Ewidencja przychodów ryczałtowca (art. 12 ust. 1 ustawy o zryczałtowanym podatku dochodowym) i JPK_EWP(4). Strona niczego nie wysyła do urzędu.</p>{% endblock %}
+{% block tresc %}
+<section aria-labelledby="naglowek-przychod">
+  <div class="karta-naglowek"><h2 id="naglowek-przychod">Dopisz przychód</h2></div>
+  <p class="przytlumiony">Stawka zapisuje się przy wpisie, według rejestru reguł na dzień uzyskania przychodu. Punkt, którego program nie przyjmuje, zostaje odrzucony z przepisem.</p>
+  {% if wynik_przychodu %}{{ komunikat("blad" if wynik_przychodu.blad else "ok", wynik_przychodu.tekst) }}{% endif %}
+  <form method="post" action="/ryczalt/przychod">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_przychod }}">
+    <label for="data-przychodu">Data uzyskania przychodu</label>
+    <input type="date" id="data-przychodu" name="data" required>
+    <label for="kwota-przychodu">Kwota (zł, dwa miejsca po przecinku)</label>
+    <input type="text" id="kwota-przychodu" name="kwota" required inputmode="decimal" autocomplete="off" placeholder="1234,56">
+    <label for="punkt-przychodu">Punkt art. 12 ust. 1</label>
+    <select id="punkt-przychodu" name="punkt" required>
+      {% for p in punkty %}<option value="{{ p.wartosc }}">{{ p.etykieta }}</option>{% endfor %}
+    </select>
+    <label for="dowod-przychodu">Numer dowodu (np. numer faktury)</label>
+    <input type="text" id="dowod-przychodu" name="dowod" required autocomplete="off">
+    <button type="submit" id="przycisk-przychod">Dopisz przychód</button>
+  </form>
+</section>
+
+<section aria-labelledby="naglowek-ewidencja">
+  <div class="karta-naglowek">
+    <h2 id="naglowek-ewidencja">Ewidencja — {{ rok_napis }}</h2>
+    <span class="plakietka plakietka-neutralny">{{ liczba }} wpisów, suma {{ suma }}</span>
+  </div>
+  {{ zakladki(zakladki_lat, "Rok") }}
+  {{ tabela(kolumny, wiersze, pusty="Ewidencja tego roku jest pusta.", id="tabela-ewidencji") }}
+</section>
+
+<section aria-labelledby="naglowek-jpk">
+  <div class="karta-naglowek"><h2 id="naglowek-jpk">JPK_EWP(4) za okres</h2></div>
+  <p class="przytlumiony">Plik powstaje lokalnie w katalogu bieżących plików i przed zapisem przechodzi walidację wobec schematu MF. Okres bez wpisów jest odmową: schemat nie przyjmuje pustego pliku.</p>
+  {% if wynik_jpk %}{{ komunikat("blad" if wynik_jpk.blad else "ok", wynik_jpk.tekst) }}{% endif %}
+  <form method="post" action="/ryczalt/jpk-ewp">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_jpk }}">
+    <label for="jpk-od">Początek okresu</label>
+    <input type="date" id="jpk-od" name="od" required>
+    <label for="jpk-do">Koniec okresu</label>
+    <input type="date" id="jpk-do" name="do" required>
+    <button type="submit" id="przycisk-jpk">Wygeneruj JPK_EWP(4)</button>
+  </form>
+</section>
+{% endblock %}

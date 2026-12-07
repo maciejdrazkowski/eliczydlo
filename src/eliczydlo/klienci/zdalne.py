@@ -86,6 +86,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pobierz_dokumenty_lezace",
         "pobierz_dziennik",
         "pobierz_ewidencje_roczna_cit",
+        "pobierz_ewidencje_ryczalt",
         "pobierz_ewidencje_wplat",
         "pobierz_faktury_do_sprawdzenia_rachunku",
         "pobierz_faktury_sprzedazy",
@@ -161,6 +162,7 @@ _KLIENT_HTTP = ("client",)
 _ZAPISY_PROSTE: tuple[str, ...] = (
     "cofnij_pominiecie_faktury_zakupu",
     "dezaktywuj_rachunek",
+    "dodaj_przychod_ryczalt",
     "dodaj_rachunek",
     "dodaj_zakup_zagraniczny",
     "dokoncz_ksiegowanie",
@@ -199,6 +201,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zamknij_miesiac",
     "zamknij_rok",
     "zapisz_dra_kedu",
+    "zapisz_jpk_ewp",
     "zapisz_kalendarz",
     "zapisz_kod_qr_przelewu",
     "zapisz_okres_ubezpieczenia",

@@ -6910,6 +6910,73 @@ def _polecenie_web_konto_zmien_haslo(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_ryczalt_dodaj(args: argparse.Namespace) -> int:
+    """`ryczalt przychod dodaj` — wpis przychodu do ewidencji ryczałtowca.
+    Ta sama usługa co okno i strona (`uslugi.ryczalt.dodaj_przychod`)."""
+    from datetime import date as _date
+
+    from eliczydlo.core.kwoty import parsuj_kwote
+    from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
+
+    cfg, conn = _otworz_baze(args)
+    wpis = uslugi_ryczalt.dodaj_przychod(
+        conn,
+        kontekst=_kontekst(cfg, f"ryczalt: wpis przychodu punkt {args.punkt}"),
+        data_uzyskania=_date.fromisoformat(args.data),
+        kwota=parsuj_kwote(args.kwota),
+        punkt=args.punkt,
+        numer_dowodu=args.dowod,
+        data_wpisu=_date.today(),
+    )
+    conn.close()
+    print(
+        f"Zapisano wpis {wpis.id}: uzyskanie {wpis.data_uzyskania.isoformat()}, punkt {wpis.punkt}, "
+        f"stawka {wpis.stawka_procent}%, kwota {wpis.kwota}, dowód {wpis.numer_dowodu}."
+    )
+    return 0
+
+
+def _polecenie_ryczalt_ewidencja(args: argparse.Namespace) -> int:
+    """`ryczalt ewidencja --rok` — przychody roku, od najstarszego."""
+    from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
+
+    _cfg, conn = _otworz_baze(args)
+    ewidencja = uslugi_ryczalt.ewidencja(conn, args.rok)
+    conn.close()
+    if not ewidencja.wiersze:
+        print(f"Brak przychodów w ewidencji ryczałtu za {args.rok} rok.")
+        return 0
+    for w in ewidencja.wiersze:
+        print(
+            f"{w.id}\t{w.data_uzyskania.isoformat()}\t{w.punkt}\t{w.stawka_procent}%\t"
+            f"{w.kwota}\t{w.numer_dowodu}"
+        )
+    print(f"Suma przychodów: {ewidencja.suma}")
+    return 0
+
+
+def _polecenie_ryczalt_jpk_ewp(args: argparse.Namespace) -> int:
+    """`ryczalt jpk-ewp --od --do` — JPK_EWP(4) za okres, z walidacją XSD przed zapisem."""
+    from datetime import date as _date
+    from datetime import datetime as _datetime
+
+    from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
+
+    cfg, conn = _otworz_baze(args)
+    wynik = uslugi_ryczalt.zapisz_jpk_ewp(
+        cfg,
+        conn,
+        kontekst=_kontekst(cfg, "ryczalt: JPK_EWP(4)"),
+        od=_date.fromisoformat(args.od),
+        do=_date.fromisoformat(args.do),
+        data_wytworzenia=_datetime.now(),
+    )
+    conn.close()
+    print(f"JPK_EWP(4) zapisany: {wynik.sciezka}")
+    print(f"Wierszy: {wynik.liczba_wierszy}, suma przychodów: {wynik.suma}, SHA-256: {wynik.sha256}")
+    return 0
+
+
 def _polecenie_import_historii_fa3(args: argparse.Namespace) -> int:
     """Podgląd partii plików FA(3), z --zatwierdz wstawienie do
     rejestru `faktura_import`. Bez --zatwierdz nic nie zapisuje."""
@@ -9911,6 +9978,27 @@ def _uruchom(argv: list[str] | None = None) -> int:
     pit37_zestawienie_parser.add_argument("--rok", type=int, required=True)
 
     # --- edeklaracje (parser) ---
+    ryczalt_parser = subparsers.add_parser(
+        "ryczalt", help="ewidencja przychodów ryczałtowca i JPK_EWP(4)"
+    )
+    ryczalt_sub = ryczalt_parser.add_subparsers(dest="ryczalt_polecenie")
+    ryczalt_przychod_parser = ryczalt_sub.add_parser("przychod", help="przychody w ewidencji")
+    ryczalt_przychod_sub = ryczalt_przychod_parser.add_subparsers(dest="ryczalt_przychod_polecenie")
+    ryczalt_dodaj = ryczalt_przychod_sub.add_parser(
+        "dodaj", help="zapisz przychód z punktem art. 12 ust. 1 ustawy o ryczalećcie"
+    )
+    ryczalt_dodaj.add_argument("--data", required=True, metavar="YYYY-MM-DD", help="data uzyskania przychodu")
+    ryczalt_dodaj.add_argument("--kwota", required=True, help="kwota przychodu, np. 1234,56")
+    ryczalt_dodaj.add_argument(
+        "--punkt", required=True, help="punkt art. 12 ust. 1: 1, 2, 2a, 2b, 3, 5, 6 albo 7"
+    )
+    ryczalt_dodaj.add_argument("--dowod", required=True, help="numer dowodu, np. numer faktury")
+    ryczalt_ewidencja_parser = ryczalt_sub.add_parser("ewidencja", help="przychody roku")
+    ryczalt_ewidencja_parser.add_argument("--rok", type=int, required=True)
+    ryczalt_jpk_parser = ryczalt_sub.add_parser("jpk-ewp", help="JPK_EWP(4) za okres")
+    ryczalt_jpk_parser.add_argument("--od", required=True, metavar="YYYY-MM-DD")
+    ryczalt_jpk_parser.add_argument("--do", required=True, metavar="YYYY-MM-DD")
+
     import_parser = subparsers.add_parser(
         "import-historii", help="import historii z innego programu (faktury FA(3))"
     )
@@ -10553,6 +10641,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_pit37_lista(args)
         if args.pit37_polecenie == "zestawienie":
             return _polecenie_pit37_zestawienie(args)
+
+    if args.polecenie == "ryczalt":
+        if args.ryczalt_polecenie == "przychod" and args.ryczalt_przychod_polecenie == "dodaj":
+            return _polecenie_ryczalt_dodaj(args)
+        if args.ryczalt_polecenie == "ewidencja":
+            return _polecenie_ryczalt_ewidencja(args)
+        if args.ryczalt_polecenie == "jpk-ewp":
+            return _polecenie_ryczalt_jpk_ewp(args)
 
     if args.polecenie == "import-historii" and args.import_polecenie is not None:
         if args.import_polecenie == "fa3":

@@ -1,0 +1,136 @@
+"""JPK_EWP(4): ewidencja przychodów ryczałtowca w schemacie MF.
+
+Generator buduje drzewo lxml z wierszy ewidencji i sum kontrolnych. Data
+wytworzenia jest WSTRZYKIWANA parametrem (zegar nie siedzi w generatorze), więc
+dwa wywołania z tymi samymi danymi dają ten sam bajt w bajt.
+
+Walidacja wobec schematu MF jest osobnym krokiem (`waliduj`) i wołana jest przed
+zapisem pliku: XML niewalidujący się nie wychodzi z programu.
+
+Pola K_5 (numer KSeF), K_6-K_7 (kraj i identyfikator kontrahenta) i K_10
+(uwagi) są opcjonalne w schemacie i tu nie są wypełniane.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date, datetime
+from decimal import Decimal
+from pathlib import Path
+
+from lxml import etree
+
+from eliczydlo.core.xsd import WalidatorXSD
+from eliczydlo.jpk import do_bajtow
+
+#: targetNamespace `JPK_EWP(4)_schemat.xsd` (wersja schematu 1-0).
+_NS_MAIN = "http://jpk.mf.gov.pl/wzor/2024/10/30/10301/"
+
+#: `etd:TIdentyfikatorOsobyFizycznej2` w tym schemacie idzie z wersji typów
+#: dziedzinowych z 2022/01/05 — ta sama, co w `jpk/pkpir.py`.
+_NS_ETD = "http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/01/05/eD/DefinicjeTypy/"
+
+#: Nazwa pliku schematu w `core/schematy_xsd/` (kopia bajt w bajt z MF).
+NAZWA_XSD = "JPK_EWP(4)_schemat.xsd"
+
+_ZERO = Decimal("0")
+_GROSZ = Decimal("0.01")
+
+
+@dataclass(frozen=True)
+class WierszEWP:
+    """Jeden zapis ewidencji w kształcie pól K_1–K_9 schematu."""
+
+    lp: int
+    data_wpisu: date
+    data_uzyskania: date
+    numer_dowodu: str
+    kwota: Decimal
+    #: Stawka w procentach jako napis (`17`, `8.5`), tak jak w K_9.
+    stawka_procent: str
+
+
+def _el(parent: etree._Element, tag: str, text: object = None, **attrib: str) -> etree._Element:
+    e = etree.SubElement(parent, tag, **attrib)
+    if text is not None:
+        e.text = str(text)
+    return e
+
+
+def _kwota(wartosc: Decimal) -> str:
+    return format(wartosc.quantize(_GROSZ), "f")
+
+
+def _naglowek(
+    root: etree._Element, data_od: date, data_do: date, kod_urzedu: str, wytworzenie: datetime
+) -> None:
+    naglowek = etree.SubElement(root, "Naglowek")
+    _el(naglowek, "KodFormularza", "JPK_EWP", kodSystemowy="JPK_EWP (4)", wersjaSchemy="1-0")
+    _el(naglowek, "WariantFormularza", "4")
+    _el(naglowek, "CelZlozenia", "1")  # 1 = złożenie po raz pierwszy (korekty poza zakresem)
+    _el(naglowek, "DataWytworzeniaJPK", wytworzenie.strftime("%Y-%m-%dT%H:%M:%SZ"))
+    _el(naglowek, "DataOd", data_od.isoformat())
+    _el(naglowek, "DataDo", data_do.isoformat())
+    _el(naglowek, "KodUrzedu", kod_urzedu)
+
+
+def _podmiot1(
+    root: etree._Element,
+    nip: str,
+    imie: str,
+    nazwisko: str,
+    data_urodzenia: date,
+    email: str | None,
+) -> None:
+    podmiot1 = etree.SubElement(root, "Podmiot1", rola="Podatnik")
+    osoba = etree.SubElement(podmiot1, "OsobaFizyczna")
+    _el(osoba, f"{{{_NS_ETD}}}NIP", nip)
+    _el(osoba, f"{{{_NS_ETD}}}ImiePierwsze", imie)
+    _el(osoba, f"{{{_NS_ETD}}}Nazwisko", nazwisko)
+    _el(osoba, f"{{{_NS_ETD}}}DataUrodzenia", data_urodzenia.isoformat())
+    if email:
+        _el(osoba, "Email", email)
+
+
+def _wiersz(parent: etree._Element, w: WierszEWP) -> None:
+    el = etree.SubElement(parent, "EWPWiersz")
+    _el(el, "K_1", str(w.lp))
+    _el(el, "K_2", w.data_wpisu.isoformat())
+    _el(el, "K_3", w.data_uzyskania.isoformat())
+    _el(el, "K_4", w.numer_dowodu)
+    _el(el, "K_8", _kwota(w.kwota))
+    _el(el, "K_9", w.stawka_procent)
+
+
+def buduj_xml(
+    wiersze: tuple[WierszEWP, ...],
+    *,
+    nip: str,
+    imie: str,
+    nazwisko: str,
+    data_urodzenia: date,
+    email: str | None,
+    kod_urzedu: str,
+    data_od: date,
+    data_do: date,
+    data_wytworzenia: datetime,
+) -> bytes:
+    """Gotowe bajty XML (UTF-8, z deklaracją) bez walidacji: ją robi `waliduj`."""
+    nsmap = {None: _NS_MAIN, "etd": _NS_ETD}
+    root = etree.Element("JPK", nsmap=nsmap)
+
+    _naglowek(root, data_od, data_do, kod_urzedu, data_wytworzenia)
+    _podmiot1(root, nip, imie, nazwisko, data_urodzenia, email)
+    for w in wiersze:
+        _wiersz(root, w)
+
+    ctrl = etree.SubElement(root, "EWPCtrl")
+    _el(ctrl, "LiczbaWierszy", str(len(wiersze)))
+    _el(ctrl, "SumaPrzychodow", _kwota(sum((w.kwota for w in wiersze), _ZERO)))
+
+    return do_bajtow(root)
+
+
+def waliduj(xml: bytes, xsd_sciezka: Path) -> None:
+    """Rzuca `xmlschema.XMLSchemaValidationError` przy pierwszym błędzie schematu."""
+    WalidatorXSD(xsd_sciezka).waliduj_lub_wyjatek(xml)

@@ -169,6 +169,22 @@ CIT_STAWKA_OBNIZONA = "cit_stawka_obnizona"
 #: i pozycja skrzynki (`uslugi.skrzynka`), więc zakres INFORMACYJNY:
 #: żadna kwota podatkowa i żaden stempel nie zależą od tej reguły.
 LIMIT_ZWOLNIENIA_VAT_ART113 = "limit_zwolnienia_vat_art113"
+#: Stawki ryczałtu od przychodów ewidencjonowanych — art. 12 ust. 1 ustawy
+#: o zryczałtowanym podatku dochodowym. Jeden klucz na punkt. Stawki liczy
+#: ewidencja przychodów (`podatki/ryczalt.py`), nie miesięczny stempel KPiR,
+#: więc zakres INFORMACYJNY: zamknięte miesiące nie mogą zmienić stempla przez
+#: dopisanie stawki, której KPiR nie używa. Punkt 1 ma dwie reguły pod tym
+#: samym kluczem, rozdzielone granicą 31.12.2026/1.01.2027 (zmiana z Dz.U.
+#: 2026 poz. 1585). Punktów 4 i 8 nie ma tu wcale: program je odmawia, a nie
+#: nie zna ich stawki (`podatki/ryczalt.py`).
+RYCZALT_STAWKA_PKT_1 = "ryczalt_stawka_pkt_1"
+RYCZALT_STAWKA_PKT_2 = "ryczalt_stawka_pkt_2"
+RYCZALT_STAWKA_PKT_2A = "ryczalt_stawka_pkt_2a"
+RYCZALT_STAWKA_PKT_2B = "ryczalt_stawka_pkt_2b"
+RYCZALT_STAWKA_PKT_3 = "ryczalt_stawka_pkt_3"
+RYCZALT_STAWKA_PKT_5 = "ryczalt_stawka_pkt_5"
+RYCZALT_STAWKA_PKT_6 = "ryczalt_stawka_pkt_6"
+RYCZALT_STAWKA_PKT_7 = "ryczalt_stawka_pkt_7"
 
 REGULY: tuple[Regula, ...] = (
     Regula(
@@ -555,6 +571,135 @@ REGULY: tuple[Regula, ...] = (
         ),
         zakres=ZAKRES_INFORMACYJNY,
     ),
+    # Punkt 1 przed 1.01.2027: wolne zawody (brzmienie z Dz.U. 2025 poz. 843).
+    # Koniec okna to granica zmiany z Dz.U. 2026 poz. 1585, nie koniec
+    # obowiązywania stawki — stawka 17% przechodzi na nowe brzmienie.
+    Regula(
+        klucz=RYCZALT_STAWKA_PKT_1,
+        wartosc=Decimal("0.17"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=date(2026, 12, 31),
+        zrodlo=(
+            "art. 12 ust. 1 pkt 1 ustawy o zryczałtowanym podatku dochodowym "
+            "od niektórych przychodów osiąganych przez osoby fizyczne (tekst "
+            "jednolity Dz.U. 2025 poz. 843; w 2026 r. art. 12 bez zmian wg "
+            "Dz.U. 2026 poz. 779, 1098 i 1541) — 17% przychodów osiąganych w "
+            "zakresie wolnych zawodów. Początek 2022-01-01 to początek kodowanego "
+            "stanu prawnego, nie pierwsza data obowiązywania stawki."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+    ),
+    # Punkt 1 od 1.01.2027: art. 3 pkt 3 lit. a ustawy z 5.11.2026 (Dz.U. 2026
+    # poz. 1585) zmienia lit. a na wolne zawody. Lit. b (17% z najmu, dzierżawy
+    # i własności intelektualnej od podmiotu powiązanego) nie jest tu zakodowana:
+    # program takiego wpisu nie przyjmuje (`podatki/ryczalt.py`).
+    Regula(
+        klucz=RYCZALT_STAWKA_PKT_1,
+        wartosc=Decimal("0.17"),
+        obowiazuje_od=date(2027, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 12 ust. 1 pkt 1 lit. a ustawy o zryczałtowanym podatku "
+            "dochodowym w brzmieniu z art. 3 pkt 3 lit. a ustawy z 5.11.2026 "
+            "(Dz.U. 2026 poz. 1585): 17% przychodów osiąganych w zakresie "
+            "wolnych zawodów. Ustawa wchodzi w życie 1.01.2027 (art. 6), a "
+            "stosuje się do przychodów uzyskanych od 1.01.2027 (art. 4 ust. 1)."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+    ),
+    Regula(
+        klucz=RYCZALT_STAWKA_PKT_2,
+        wartosc=Decimal("0.15"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 12 ust. 1 pkt 2 ustawy o zryczałtowanym podatku dochodowym "
+            "(Dz.U. 2025 poz. 843, bez zmian w 2026 r.): 15% przychodów ze "
+            "świadczenia usług wymienionych w lit. a–z (z lit. uchylonymi). "
+            "Początek 2022-01-01 to początek kodowanego stanu prawnego."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+    ),
+    Regula(
+        klucz=RYCZALT_STAWKA_PKT_2A,
+        wartosc=Decimal("0.14"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 12 ust. 1 pkt 2a ustawy o zryczałtowanym podatku dochodowym "
+            "(Dz.U. 2025 poz. 843, bez zmian w 2026 r.): 14% przychodów ze "
+            "świadczenia usług w zakresie opieki zdrowotnej, architektonicznych "
+            "i inżynierskich, specjalistycznego projektowania. Początek 2022-01-01 "
+            "to początek kodowanego stanu prawnego."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+    ),
+    Regula(
+        klucz=RYCZALT_STAWKA_PKT_2B,
+        wartosc=Decimal("0.12"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 12 ust. 1 pkt 2b ustawy o zryczałtowanym podatku dochodowym "
+            "(Dz.U. 2025 poz. 843, bez zmian w 2026 r.): 12% przychodów ze "
+            "świadczenia usług związanych z oprogramowaniem i sprzętem "
+            "komputerowym. Początek 2022-01-01 to początek kodowanego stanu prawnego."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+    ),
+    Regula(
+        klucz=RYCZALT_STAWKA_PKT_3,
+        wartosc=Decimal("0.10"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 12 ust. 1 pkt 3 ustawy o zryczałtowanym podatku dochodowym "
+            "(Dz.U. 2025 poz. 843, bez zmian w 2026 r.): 10% przychodów ze "
+            "świadczenia usług w zakresie kupna i sprzedaży nieruchomości na "
+            "własny rachunek. Początek 2022-01-01 to początek kodowanego stanu prawnego."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+    ),
+    Regula(
+        klucz=RYCZALT_STAWKA_PKT_5,
+        wartosc=Decimal("0.085"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 12 ust. 1 pkt 5 ustawy o zryczałtowanym podatku dochodowym "
+            "(Dz.U. 2025 poz. 843, bez zmian w 2026 r.): 8,5% przychodów z "
+            "działalności usługowej i pozostałych wymienionych w lit. a–h. "
+            "Początek 2022-01-01 to początek kodowanego stanu prawnego."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+    ),
+    Regula(
+        klucz=RYCZALT_STAWKA_PKT_6,
+        wartosc=Decimal("0.055"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 12 ust. 1 pkt 6 ustawy o zryczałtowanym podatku dochodowym "
+            "(Dz.U. 2025 poz. 843, bez zmian w 2026 r.): 5,5% przychodów z "
+            "działalności wytwórczej, robót budowlanych lub przewozów ładunków "
+            "taborem powyżej 2 ton, i pozostałych wymienionych w lit. a–c. "
+            "Początek 2022-01-01 to początek kodowanego stanu prawnego."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+    ),
+    Regula(
+        klucz=RYCZALT_STAWKA_PKT_7,
+        wartosc=Decimal("0.03"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 12 ust. 1 pkt 7 ustawy o zryczałtowanym podatku dochodowym "
+            "(Dz.U. 2025 poz. 843, bez zmian w 2026 r.): 3% przychodów wymienionych "
+            "w lit. a–g, m.in. z działalności gastronomicznej i handlu usługowego. "
+            "Początek 2022-01-01 to początek kodowanego stanu prawnego."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+    ),
 )
 
 #: Gdzie wziąć wartość klucza, gdy na pytany dzień jej brakuje. Jedno
@@ -616,6 +761,14 @@ GDZIE_SZUKAC: dict[str, str] = {
         "art. 113 ust. 1 ustawy o VAT (limit zwolnienia podmiotowego; "
         "tekst jednolity Dz.U. 2026 poz. 1263)"
     ),
+    RYCZALT_STAWKA_PKT_1: "art. 12 ust. 1 pkt 1 ustawy o zryczałtowanym podatku dochodowym (stawka 17%)",
+    RYCZALT_STAWKA_PKT_2: "art. 12 ust. 1 pkt 2 ustawy o zryczałtowanym podatku dochodowym (stawka 15%)",
+    RYCZALT_STAWKA_PKT_2A: "art. 12 ust. 1 pkt 2a ustawy o zryczałtowanym podatku dochodowym (stawka 14%)",
+    RYCZALT_STAWKA_PKT_2B: "art. 12 ust. 1 pkt 2b ustawy o zryczałtowanym podatku dochodowym (stawka 12%)",
+    RYCZALT_STAWKA_PKT_3: "art. 12 ust. 1 pkt 3 ustawy o zryczałtowanym podatku dochodowym (stawka 10%)",
+    RYCZALT_STAWKA_PKT_5: "art. 12 ust. 1 pkt 5 ustawy o zryczałtowanym podatku dochodowym (stawka 8,5%)",
+    RYCZALT_STAWKA_PKT_6: "art. 12 ust. 1 pkt 6 ustawy o zryczałtowanym podatku dochodowym (stawka 5,5%)",
+    RYCZALT_STAWKA_PKT_7: "art. 12 ust. 1 pkt 7 ustawy o zryczałtowanym podatku dochodowym (stawka 3%)",
 }
 
 
