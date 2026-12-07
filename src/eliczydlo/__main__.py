@@ -6804,6 +6804,8 @@ def _polecenie_web_konto_zmien_haslo(args: argparse.Namespace) -> int:
 def _polecenie_import_historii_fa3(args: argparse.Namespace) -> int:
     """Podgląd partii plików FA(3), z --zatwierdz wstawienie do
     rejestru `faktura_import`. Bez --zatwierdz nic nie zapisuje."""
+    from pathlib import Path
+
     from eliczydlo.uslugi import import_historii as uslugi_import
 
     sciezki = [Path(p) for p in args.pliki]
