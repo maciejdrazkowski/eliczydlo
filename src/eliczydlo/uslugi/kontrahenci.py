@@ -14,6 +14,7 @@ from datetime import date
 from decimal import Decimal
 
 import httpx
+from lxml import etree
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import dziennik, sekrety
@@ -549,3 +550,152 @@ def sprawdz_vies(
             },
         )
         return wynik
+
+@dataclass(frozen=True)
+class OstrzezenieZaplaty:
+    """Jedno ostrzeżenie PRZED zapłatą nieopłaconej faktury zakupu:
+    `spoza_wykazu` — najświeższe sprawdzenie rachunku w wykazie MF dało
+    wynik odmowny; `inny_rachunek` — rachunek z dokumentu faktury różni
+    się od rachunku, na który ostatnio zapłacono temu samemu sprzedawcy.
+    Ostrzeżenie, nie blokada: sprzedawca może mieć nowy rachunek albo
+    kilka rachunków, rozstrzyga człowiek."""
+
+    rodzaj: str
+    faktura_zakupu_id: int
+    numer_faktury: str
+    sprzedawca_nip: str
+    sprzedawca_nazwa: str
+    brutto: Decimal
+    rachunek: str
+    #: Tylko dla `inny_rachunek`: rachunek poprzedniej płatności.
+    rachunek_poprzedni: str | None = None
+
+
+def rachunki_faktury_zakupu(
+    conn: sqlite3.Connection, faktura_zakupu_id: int
+) -> tuple[str, ...]:
+    """Rachunki sprzedawcy prosto z DOKUMENTU faktury zakupu (elementy
+    FA `Platnosc/RachunekBankowy/NrRB`), znormalizowane do samych cyfr
+    tak samo jak przy zapisie sprawdzenia (`weryfikacja_rachunku`
+    .rachunek_znormalizowany). Schemat FA dopuszcza do stu rachunków,
+    a wersje schematu różnią się przestrzenią nazw, więc czytanie po
+    nazwach lokalnych. Faktura bez pliku XML albo bez elementu
+    `Platnosc` daje pustą krotkę: brak wiedzy, nigdy zgadywanie."""
+    wiersz = conn.execute(
+        "SELECT sciezka_xml FROM faktura_zakupu WHERE id = ?",
+        (faktura_zakupu_id,),
+    ).fetchone()
+    if wiersz is None or not wiersz["sciezka_xml"]:
+        return ()
+    try:
+        drzewo = etree.parse(str(wiersz["sciezka_xml"]))
+    except (OSError, etree.XMLSyntaxError):
+        return ()
+    rachunki = []
+    for element in drzewo.findall(
+        ".//{*}Platnosc/{*}RachunekBankowy/{*}NrRB"
+    ):
+        numer = "".join(
+            znak for znak in (element.text or "") if znak.isdigit()
+        )
+        if numer:
+            rachunki.append(numer)
+    return tuple(rachunki)
+
+
+def _najnowsze_sprawdzenie(
+    conn: sqlite3.Connection, nip: str, rachunek: str
+) -> sqlite3.Row | None:
+    poprzednie = conn.row_factory
+    conn.row_factory = sqlite3.Row
+    try:
+        return conn.execute(
+            "SELECT przypisany FROM weryfikacja_rachunku "
+            "WHERE nip = ? AND rachunek_znormalizowany = ? "
+            "ORDER BY data_sprawdzenia DESC, id DESC LIMIT 1",
+            (nip, rachunek),
+        ).fetchone()
+    finally:
+        conn.row_factory = poprzednie
+
+
+def _rachunek_poprzedniej_platnosci(
+    conn: sqlite3.Connection, nip: str
+) -> str | None:
+    """Rachunek z dokumentu ostatniej OPAŁCONEJ faktury tego sprzedawcy:
+    opłacona = ma pozycję wyciągu przypiętą przez dopasowanie
+    (`wyciag_pozycja.faktura_zakupu_id`), najnowsza po dacie waluty
+    pozycji. Faktury bez dokumentu XML wracają jako None — porównanie
+    bez dokumentu byłoby zgadywaniem."""
+    poprzednie = conn.row_factory
+    conn.row_factory = sqlite3.Row
+    try:
+        wiersz = conn.execute(
+            "SELECT f.id FROM faktura_zakupu AS f "
+            "JOIN wyciag_pozycja AS w ON w.faktura_zakupu_id = f.id "
+            "WHERE f.sprzedawca_nip = ? "
+            "ORDER BY w.data_waluty DESC, w.id DESC LIMIT 1",
+            (nip,),
+        ).fetchone()
+    finally:
+        conn.row_factory = poprzednie
+    if wiersz is None:
+        return None
+    rachunki = rachunki_faktury_zakupu(conn, wiersz["id"])
+    return rachunki[0] if rachunki else None
+
+
+def ostrzezenia_przed_zaplata_zakupow(
+    conn: sqlite3.Connection,
+) -> tuple[OstrzezenieZaplaty, ...]:
+    """Faktury zakupu NIEOPLACONE (bez pozycji wyciągu), których rachunek
+    z dokumentu ma odmowne sprawdzenie w wykazie MF albo różni się od
+    rachunku ostatniej płatności temu samemu sprzedawcy. Zapłata jest
+    krokiem nieodwracalnym, więc ostrzeżenie ma przyjść PRZED przelewem,
+    niezależnie od progu 15 000 zł: fałszywy rachunek kosztuje pieniądze
+    także poniżej progu kosztu z art. 22p."""
+    poprzednie = conn.row_factory
+    conn.row_factory = sqlite3.Row
+    try:
+        nieoplacone = conn.execute(
+            "SELECT id, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, brutto "
+            "FROM faktura_zakupu "
+            "WHERE id NOT IN ("
+            "  SELECT faktura_zakupu_id FROM wyciag_pozycja"
+            "  WHERE faktura_zakupu_id IS NOT NULL) "
+            "ORDER BY data_wystawienia, id"
+        ).fetchall()
+    finally:
+        conn.row_factory = poprzednie
+    ostrzezenia: list[OstrzezenieZaplaty] = []
+    for f in nieoplacone:
+        for rachunek in rachunki_faktury_zakupu(conn, f["id"]):
+            sprawdzenie = _najnowsze_sprawdzenie(conn, f["sprzedawca_nip"], rachunek)
+            if sprawdzenie is not None and sprawdzenie["przypisany"] == 0:
+                ostrzezenia.append(
+                    OstrzezenieZaplaty(
+                        rodzaj="spoza_wykazu",
+                        faktura_zakupu_id=f["id"],
+                        numer_faktury=f["numer_faktury"],
+                        sprzedawca_nip=f["sprzedawca_nip"],
+                        sprzedawca_nazwa=f["sprzedawca_nazwa"] or "",
+                        brutto=Decimal(str(f["brutto"])),
+                        rachunek=rachunek,
+                    )
+                )
+                continue
+            poprzedni = _rachunek_poprzedniej_platnosci(conn, f["sprzedawca_nip"])
+            if poprzedni is not None and poprzedni != rachunek:
+                ostrzezenia.append(
+                    OstrzezenieZaplaty(
+                        rodzaj="inny_rachunek",
+                        faktura_zakupu_id=f["id"],
+                        numer_faktury=f["numer_faktury"],
+                        sprzedawca_nip=f["sprzedawca_nip"],
+                        sprzedawca_nazwa=f["sprzedawca_nazwa"] or "",
+                        brutto=Decimal(str(f["brutto"])),
+                        rachunek=rachunek,
+                        rachunek_poprzedni=poprzedni,
+                    )
+                )
+    return tuple(ostrzezenia)
