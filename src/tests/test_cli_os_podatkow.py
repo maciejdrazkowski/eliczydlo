@@ -117,6 +117,10 @@ def test_os_progi_pokazuje_progi_i_terminy(repo, capsys):
     assert "zastrzeżenie: Dolne oszacowanie" in wydruk
     assert "Terminy z terminarza programu do 31.12.2026:" in wydruk
     assert "RÓWNEGO tempa" in wydruk  # założenie pokazane wprost
+    # LOW 3 recenzji 3: rzut VAT na wydruku. Zwolniony VAT bez sprzedaży ma tempo 0,00,
+    # więc prognoza końca roku to 0,00 zł i żadnego przekroczenia (próg 240 000 nie spada).
+    assert "prognoza końca roku przy tym tempie: 0,00 zł" in wydruk
+    assert "Limit zwolnienia z VAT (art. 113) — przed progiem" in wydruk
 
 
 def test_os_progi_rok_2028_to_nieznane_z_powodem(repo, capsys):
