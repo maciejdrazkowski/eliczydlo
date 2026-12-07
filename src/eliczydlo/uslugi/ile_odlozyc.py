@@ -255,7 +255,7 @@ def _pit_i_zdrowotna_miesiaca(
     samego źródła co zakładka Płatności (`dane_zaliczki`). Przed
     liczeniem sprawdzany jest profil: silnik ma zachowany fallback
     „brak profilu → liniowy”, ale rezerwa ma odpowiedzieć „nieznana”
-    zamiast zgadywać stawkę podatnika (treść zadania)."""
+    zamiast zgadywać stawkę podatnika."""
     if prowadzi_ksiegi:
         return (
             Skladnik.nie_dotyczy(

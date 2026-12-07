@@ -3838,7 +3838,6 @@ def _polecenie_podatki_ile_odlozyc(args: argparse.Namespace) -> int:
     return 0
 
 
-
 def _polecenie_faktury_odrzucone(args: argparse.Namespace) -> int:
     """`faktury odrzucone` — czego KSeF nie przyjął i co z tym zrobić.
 

@@ -2736,10 +2736,9 @@ def pobierz_prognoze_gotowki(
 def pobierz_ile_odlozyc(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
 ) -> uslugi_ile_odlozyc.DaneIleOdlozyc:
-    """Czysty odczyt rezerwy miesiąca (ekran „Ile odłożyć”) —
-    `uslugi.ile_odlozyc.ile_odlozyc` czyta wyłącznie bazę; kontrakt
-    `dzisiaj=None` (dziś) jest właściwy dla ekranu, testy podają dzień
-    jawny."""
+    """Czysty odczyt rezerwy miesiąca dla ekranu „Ile odłożyć” (okno i
+    strona): `uslugi.ile_odlozyc.ile_odlozyc`, ta sama funkcja co pod CLI
+    `podatki ile-odlozyc`."""
     return uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, okres)
 
 

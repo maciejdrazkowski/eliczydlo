@@ -10,7 +10,10 @@ LICZBY POLICZONE RĘCZNIE (stawki 2026 z `rejestr_regul`: PIT liniowy
   działalność od 2026-01-01, bez wpłat podatkowych, więc odliczenie
   zaliczki = 0.
 * PIT liniowy za marzec: 1000 × 19% = 190,00 zł (zaokrąglenie do pełnych
-  złotych nie rusza kwoty).
+  złotych nie rusza kwoty). Warunek: w ewidencji wpłat nie ma składki
+  zdrowotnej zapłaconej do marca — odliczeniu podlega wyłącznie składka
+  faktycznie zapłacona (art. 30c ust. 2 ustawy o PIT); zaliczka spada o 19%
+  kwoty odliczenia.
 * PIT skala za marzec: max(0, 1000 × 12% − 3600) = 0,00 zł — kwota
   zmniejszająca odejmowana w pełnej wysokości od pierwszego miesiąca
   z podstawą (patrz docstring `obliczenia.zaliczka_narastajaco_calkowita_skala`).
