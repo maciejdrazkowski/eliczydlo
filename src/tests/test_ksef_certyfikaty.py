@@ -1,0 +1,634 @@
+"""Testy `ksef.certyfikaty` — wniosek o certyfikat KSeF przez API, bez sieci.
+
+Kontrakt pochodzi z OpenAPI KSeF 2.0 (`/certificates/*`) i dokumentacji MF
+(`CIRFMF/ksef-api/certyfikaty-KSeF.md`): dane DN do CSR tylko z
+`/certificates/enrollments/data`, kolejność RDN według wzorca MF,
+`certificateType` Authentication albo Offline, statusy 100/200/400/500/550.
+Dowodem jest plik .p12 w katalogu sekretów, czytelny przez
+`core.sekrety.wczytaj_certyfikat_ksef` — nie status na ekranie.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import stat
+from datetime import date, datetime, timedelta, timezone
+
+import httpx
+import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.serialization import Encoding
+from cryptography.x509.oid import NameOID
+
+from eliczydlo.bledy import KsefError, SekretyError
+from eliczydlo.core import sekrety
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.ksef import certyfikaty
+
+_REF = "WNIOSEK-REF-0001"
+_SERIAL = "5EF1A2B3C4D5E6F7"
+
+
+@pytest.fixture
+def cfg(tmp_path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": "1122003017", "nazwa": "Firma Testowa sp. z o.o."},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "sciezki": {"biezace": "biezace"},
+            "sekrety": {"zrodlo": "dpapi", "katalog": str(tmp_path / "sekrety")},
+            "ksef": {
+                "srodowisko_domyslne": "test",
+                "srodowiska": {
+                    "test": {"base_url": "https://mock-ksef.test/api/v2"},
+                    "demo": {"base_url": "https://mock-ksef-demo.test/api/v2"},
+                },
+            },
+            "podatki": {"nip_pracodawcow": []},
+        },
+    )
+
+
+def _dane_osoby() -> certyfikaty.DaneWniosku:
+    return certyfikaty.DaneWniosku(
+        nazwa_powszechna="Jan Testowy",
+        kraj="PL",
+        nazwisko="Testowy",
+        imiona=("Jan", "Maria"),
+        numer_seryjny_podmiotu="22050299991",
+    )
+
+
+def _dane_organizacji() -> certyfikaty.DaneWniosku:
+    return certyfikaty.DaneWniosku(
+        nazwa_powszechna="Firma Testowa sp. z o.o.",
+        kraj="PL",
+        nazwa_organizacji="Firma Testowa sp. z o.o.",
+        identyfikator_organizacji="1122003017",
+    )
+
+
+def _tokeny() -> dict:
+    future = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+    return {
+        "accessToken": {"token": "ACCESS", "validUntil": future},
+        "refreshToken": {"token": "REFRESH", "validUntil": future},
+    }
+
+
+def _atrapa_auth(limity: dict, dane: dict, wnioski: list[httpx.Request]) -> httpx.MockTransport:
+    """Pełny łańcuch: auth (self-signed fallback działa tylko na `test`)
+    + limit + dane do wniosku + złożenie wniosku. Zbiera żądania złożenia
+    wniosku, żeby testy porównały kontrakt ciała."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("/auth/challenge"):
+            return httpx.Response(200, json={"challenge": "CH"})
+        if path.endswith("/auth/xades-signature"):
+            return httpx.Response(
+                200,
+                json={"referenceNumber": "AUTHREF", "authenticationToken": {"token": "AUTHTOK"}},
+            )
+        if path.endswith("/auth/AUTHREF"):
+            return httpx.Response(200, json={"status": {"code": 200}})
+        if path.endswith("/auth/token/redeem"):
+            return httpx.Response(200, json=_tokeny())
+        if path.endswith("/certificates/limits"):
+            return httpx.Response(200, json=limity)
+        if path.endswith("/certificates/enrollments/data"):
+            return httpx.Response(200, json=dane)
+        if path.endswith("/certificates/enrollments"):
+            wnioski.append(request)
+            return httpx.Response(
+                202, json={"referenceNumber": _REF, "timestamp": "2026-12-06T17:00:00Z"}
+            )
+        raise AssertionError(f"atrapa nie obsługuje {request.method} {path}")
+
+    return httpx.MockTransport(handler)
+
+
+def _atrapa_statusu_i_pobrania(statusy: list[dict], cert_der: bytes) -> httpx.MockTransport:
+    """Kontynuacja po złożonym wniosku: statusy w kolejności + pobranie."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("/auth/challenge"):
+            return httpx.Response(200, json={"challenge": "CH"})
+        if path.endswith("/auth/xades-signature"):
+            return httpx.Response(
+                200,
+                json={"referenceNumber": "AUTHREF", "authenticationToken": {"token": "AUTHTOK"}},
+            )
+        if path.endswith("/auth/AUTHREF"):
+            return httpx.Response(200, json={"status": {"code": 200}})
+        if path.endswith("/auth/token/redeem"):
+            return httpx.Response(200, json=_tokeny())
+        if path.endswith(f"/certificates/enrollments/{_REF}"):
+            return httpx.Response(200, json=statusy.pop(0))
+        if path.endswith("/certificates/retrieve"):
+            return httpx.Response(
+                200,
+                json={
+                    "certificates": [
+                        {
+                            "certificateSerialNumber": _SERIAL,
+                            "certificateName": "licencja-test-1",
+                            "certificateType": "Authentication",
+                            "certificate": base64.b64encode(cert_der).decode("ascii"),
+                        }
+                    ]
+                },
+            )
+        raise AssertionError(f"atrapa nie obsługuje {request.method} {path}")
+
+    return httpx.MockTransport(handler)
+
+
+def _cert_testowy(klucz, cn: str = "Test") -> bytes:
+    nazwa = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, cn), x509.NameAttribute(NameOID.COUNTRY_NAME, "PL")])
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(nazwa)
+        .issuer_name(nazwa)
+        .public_key(klucz.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(datetime.now(timezone.utc) - timedelta(days=1))
+        .not_valid_after(datetime.now(timezone.utc) + timedelta(days=365))
+        .sign(klucz, hashes.SHA256())
+    )
+    return cert.public_bytes(Encoding.DER)
+
+
+def test_dane_wniosku_mapuja_pola_i_liste_imion():
+    dane = certyfikaty.DaneWniosku.z_odpowiedzi(
+        {
+            "commonName": "Jan Testowy",
+            "countryName": "PL",
+            "surname": "Testowy",
+            "givenName": ["Jan", "Maria"],
+            "serialNumber": "22050299991",
+        }
+    )
+    assert dane.nazwa_powszechna == "Jan Testowy"
+    assert dane.imiona == ("Jan", "Maria")
+    assert dane.numer_seryjny_podmiotu == "22050299991"
+    assert dane.nazwa_organizacji is None
+
+
+def test_dane_wniosku_bez_commonname_odmawia():
+    with pytest.raises(KsefError, match="commonName"):
+        certyfikaty.DaneWniosku.z_odpowiedzi({"countryName": "PL"})
+
+
+def test_csr_osoby_ma_dn_w_kolejnosci_wzorca_mf():
+    klucz = certyfikaty.wygeneruj_klucz()
+    der = certyfikaty.zbuduj_csr(_dane_osoby(), klucz)
+    csr = x509.load_der_x509_csr(der)
+    assert csr.is_signature_valid
+    assert csr.public_key().public_numbers() == klucz.public_key().public_numbers()
+    assert [
+        (a.oid.dotted_string, str(a.value)) for a in csr.subject
+    ] == [
+        (NameOID.COMMON_NAME.dotted_string, "Jan Testowy"),
+        (NameOID.SURNAME.dotted_string, "Testowy"),
+        (NameOID.GIVEN_NAME.dotted_string, "Jan"),
+        (NameOID.GIVEN_NAME.dotted_string, "Maria"),
+        (NameOID.COUNTRY_NAME.dotted_string, "PL"),
+        (NameOID.SERIAL_NUMBER.dotted_string, "22050299991"),
+    ]
+
+
+def test_csr_organizacji_niesie_pola_firmowe():
+    klucz = certyfikaty.wygeneruj_klucz()
+    der = certyfikaty.zbuduj_csr(_dane_organizacji(), klucz)
+    csr = x509.load_der_x509_csr(der)
+    pary = {(a.oid.dotted_string, str(a.value)) for a in csr.subject}
+    assert (NameOID.ORGANIZATION_NAME.dotted_string, "Firma Testowa sp. z o.o.") in pary
+    assert (NameOID.ORGANIZATION_IDENTIFIER.dotted_string, "1122003017") in pary
+    # Atrybutów osoby fizycznej nie ma: DN musi być identyczny z danymi
+    # zwróconymi przez /certificates/enrollments/data.
+    assert not any(oid == NameOID.SURNAME.dotted_string for oid, _ in pary)
+
+
+def test_unikalny_identyfikator_trafia_do_csr(tmp_path):
+    dane = certyfikaty.DaneWniosku(
+        nazwa_powszechna="Jan Testowy", kraj="PL", unikalny_identyfikator="PL-9-test"
+    )
+    csr = x509.load_der_x509_csr(certyfikaty.zbuduj_csr(dane, certyfikaty.wygeneruj_klucz()))
+    pary = {(a.oid.dotted_string, str(a.value)) for a in csr.subject}
+    assert ("2.5.4.45", "PL-9-test") in pary
+
+
+def test_zloz_wniosek_wysyla_kontrakt_openapi(cfg):
+    wnioski: list[httpx.Request] = []
+    transport = _atrapa_auth(
+        {"canRequest": True}, {"commonName": "Jan Testowy", "countryName": "PL"}, wnioski
+    )
+    from eliczydlo.ksef.auth import SesjaKSeF, TokenSesyjny
+
+    sesja = SesjaKSeF(
+        access_token=TokenSesyjny(token="A", wazny_do=datetime.now(timezone.utc) + timedelta(minutes=5)),
+        refresh_token=TokenSesyjny(token="R", wazny_do=datetime.now(timezone.utc) + timedelta(minutes=5)),
+    )
+    klucz = certyfikaty.wygeneruj_klucz()
+    csr = certyfikaty.zbuduj_csr(_dane_osoby(), klucz)
+    with httpx.Client(transport=transport) as client:
+        zlozony = certyfikaty.zloz_wniosek(
+            cfg, "test", sesja, "authentication", "licencja-test-1", csr, client=client
+        )
+    assert zlozony.numer_referencyjny == _REF
+    assert len(wnioski) == 1
+    cialo = json.loads(wnioski[0].read())
+    assert cialo["certificateName"] == "licencja-test-1"
+    assert cialo["certificateType"] == "Authentication"
+    assert base64.b64decode(cialo["csr"]) == csr
+
+
+def test_zloz_wniosek_typ_offline_mapuje_na_wartosc_api(cfg):
+    wnioski: list[httpx.Request] = []
+    transport = _atrapa_auth(
+        {"canRequest": True}, {"commonName": "Firma Testowa", "countryName": "PL"}, wnioski
+    )
+    from eliczydlo.ksef.auth import SesjaKSeF, TokenSesyjny
+
+    sesja = SesjaKSeF(
+        access_token=TokenSesyjny(token="A", wazny_do=datetime.now(timezone.utc) + timedelta(minutes=5)),
+        refresh_token=TokenSesyjny(token="R", wazny_do=datetime.now(timezone.utc) + timedelta(minutes=5)),
+    )
+    with httpx.Client(transport=transport) as client:
+        certyfikaty.zloz_wniosek(
+            cfg, "test", sesja, "offline", "pieczec-offline", b"csr", client=client
+        )
+    assert json.loads(wnioski[0].read())["certificateType"] == "Offline"
+
+
+
+def test_odrzucenie_wniosku_niesie_kod_przyczyny_ksef(cfg):
+    """HTTP 400 z `exceptionDetailList` (kontrakt `ExceptionResponse`
+    z OpenAPI) — kod przyczyny MF trafia do pola `kod` wyjątku, żeby
+    wołający rozpoznawał odmowę po kodzie, nie po treści komunikatu."""
+    from eliczydlo.ksef.auth import SesjaKSeF, TokenSesyjny
+
+    sesja = SesjaKSeF(
+        access_token=TokenSesyjny(token="A", wazny_do=datetime.now(timezone.utc) + timedelta(minutes=5)),
+        refresh_token=TokenSesyjny(token="R", wazny_do=datetime.now(timezone.utc) + timedelta(minutes=5)),
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/certificates/enrollments"):
+            return httpx.Response(
+                400,
+                json={
+                    "exception": {
+                        "exceptionDetailList": [
+                            {"exceptionCode": 30001, "exceptionDescription": "CSR odrzucony."}
+                        ],
+                        "referenceNumber": _REF,
+                    }
+                },
+            )
+        raise AssertionError(request.url.path)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(KsefError, match="CSR odrzucony") as wyjatek:
+            certyfikaty.zloz_wniosek(
+                cfg, "test", sesja, "authentication", "licencja-test-1", b"csr", client=client
+            )
+    assert wyjatek.value.kod == "ksef.certyfikat_wniosek_odrzucony_30001"
+
+
+def test_zla_nazwa_odmawia_przed_siecia(cfg):
+    from eliczydlo.ksef.auth import SesjaKSeF, TokenSesyjny
+
+    sesja = SesjaKSeF(
+        access_token=TokenSesyjny(token="A", wazny_do=datetime.now(timezone.utc) + timedelta(minutes=5)),
+        refresh_token=TokenSesyjny(token="R", wazny_do=datetime.now(timezone.utc) + timedelta(minutes=5)),
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError(f"walidacja musiała odmówić przed siecią: {request.url.path}")
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(KsefError, match="5 do 100"):
+            certyfikaty.zloz_wniosek(cfg, "test", sesja, "authentication", "abc", b"x", client=client)
+        with pytest.raises(KsefError, match="litery"):
+            certyfikaty.zloz_wniosek(cfg, "test", sesja, "authentication", "zła nazwa!", b"x", client=client)
+
+
+def test_typ_nieznany_odmawia():
+    with pytest.raises(KsefError, match="Nieznany typ"):
+        certyfikaty._wartosc_api("kwalifikowany")
+
+
+def test_czekaj_na_wystawienie_od_100_do_200(cfg, monkeypatch):
+    monkeypatch.setattr(certyfikaty.ponawianie, "_spij", lambda sekundy: None)
+    from eliczydlo.ksef.auth import SesjaKSeF, TokenSesyjny
+
+    sesja = SesjaKSeF(
+        access_token=TokenSesyjny(token="A", wazny_do=datetime.now(timezone.utc) + timedelta(minutes=5)),
+        refresh_token=TokenSesyjny(token="R", wazny_do=datetime.now(timezone.utc) + timedelta(minutes=5)),
+    )
+    klucz = certyfikaty.wygeneruj_klucz()
+    statusy = [
+        {"requestDate": "2026-12-06T17:00:00Z", "status": {"code": 100, "description": "Wniosek przyjęty do realizacji"}},
+        {"requestDate": "2026-12-06T17:00:00Z", "status": {"code": 100, "description": "Wniosek przyjęty do realizacji"}},
+        {
+            "requestDate": "2026-12-06T17:00:00Z",
+            "status": {"code": 200, "description": "Wniosek obsłużony (certyfikat wygenerowany)"},
+            "certificateSerialNumber": _SERIAL,
+        },
+    ]
+    with httpx.Client(transport=_atrapa_statusu_i_pobrania(statusy, _cert_testowy(klucz))) as client:
+        assert certyfikaty.czekaj_na_wystawienie(cfg, "test", sesja, _REF, client=client) == _SERIAL
+
+
+def test_status_odrzucony_podaje_powod(cfg, monkeypatch):
+    monkeypatch.setattr(certyfikaty.ponawianie, "_spij", lambda sekundy: None)
+    from eliczydlo.ksef.auth import SesjaKSeF, TokenSesyjny
+
+    sesja = SesjaKSeF(
+        access_token=TokenSesyjny(token="A", wazny_do=datetime.now(timezone.utc) + timedelta(minutes=5)),
+        refresh_token=TokenSesyjny(token="R", wazny_do=datetime.now(timezone.utc) + timedelta(minutes=5)),
+    )
+    statusy = [
+        {
+            "requestDate": "2026-12-06T17:00:00Z",
+            "status": {
+                "code": 400,
+                "description": "Wniosek odrzucony",
+                "details": ["Klucz publiczny został już certyfikowany przez inny podmiot."],
+            },
+        }
+    ]
+    with httpx.Client(transport=_atrapa_statusu_i_pobrania(statusy, b"x")) as client:
+        with pytest.raises(KsefError, match="Klucz publiczny został już certyfikowany") as wyjatek:
+            certyfikaty.czekaj_na_wystawienie(cfg, "test", sesja, _REF, client=client)
+    assert wyjatek.value.kod == "ksef.certyfikat_status_odrzucony"
+
+
+def test_czekanie_przekroczone_wskazuje_referencje(cfg, monkeypatch):
+    monkeypatch.setattr(certyfikaty, "POLL_PROBY", 2)
+    monkeypatch.setattr(certyfikaty.ponawianie, "_spij", lambda sekundy: None)
+    from eliczydlo.ksef.auth import SesjaKSeF, TokenSesyjny
+
+    sesja = SesjaKSeF(
+        access_token=TokenSesyjny(token="A", wazny_do=datetime.now(timezone.utc) + timedelta(minutes=5)),
+        refresh_token=TokenSesyjny(token="R", wazny_do=datetime.now(timezone.utc) + timedelta(minutes=5)),
+    )
+    statusy = [
+        {"requestDate": "2026-12-06T17:00:00Z", "status": {"code": 100, "description": "Przyjęty"}},
+        {"requestDate": "2026-12-06T17:00:00Z", "status": {"code": 100, "description": "Przyjęty"}},
+    ]
+    with httpx.Client(transport=_atrapa_statusu_i_pobrania(statusy + [{"requestDate": "", "status": {"code": 100, "description": ""}}], b"x")) as client:
+        with pytest.raises(KsefError, match="--referencja") as wyjatek:
+            certyfikaty.czekaj_na_wystawienie(cfg, "test", sesja, _REF, client=client)
+    assert wyjatek.value.kod == "ksef.certyfikat_czekanie_przekroczone"
+
+
+def test_pobierz_certyfikat_zwraca_der_i_nazwe(cfg):
+    from eliczydlo.ksef.auth import SesjaKSeF, TokenSesyjny
+
+    sesja = SesjaKSeF(
+        access_token=TokenSesyjny(token="A", wazny_do=datetime.now(timezone.utc) + timedelta(minutes=5)),
+        refresh_token=TokenSesyjny(token="R", wazny_do=datetime.now(timezone.utc) + timedelta(minutes=5)),
+    )
+    klucz = certyfikaty.wygeneruj_klucz()
+    der = _cert_testowy(klucz, cn="Jan Testowy")
+    with httpx.Client(transport=_atrapa_statusu_i_pobrania([], der)) as client:
+        pobrany = certyfikaty.pobierz_certyfikat(cfg, "test", sesja, _SERIAL, client=client)
+    assert pobrany.der == der
+    assert pobrany.nazwa_wlasna == "licencja-test-1"
+
+
+def test_pobierz_certyfikat_bez_naszego_numeru_odmawia(cfg):
+    from eliczydlo.ksef.auth import SesjaKSeF, TokenSesyjny
+
+    sesja = SesjaKSeF(
+        access_token=TokenSesyjny(token="A", wazny_do=datetime.now(timezone.utc) + timedelta(minutes=5)),
+        refresh_token=TokenSesyjny(token="R", wazny_do=datetime.now(timezone.utc) + timedelta(minutes=5)),
+    )
+    klucz = certyfikaty.wygeneruj_klucz()
+    der = _cert_testowy(klucz)
+    transport = _atrapa_statusu_i_pobrania([], der)
+
+    def handler_z_blednym_numerem(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/certificates/retrieve"):
+            return httpx.Response(
+                200,
+                json={"certificates": [{"certificateSerialNumber": "0000000000000000", "certificate": base64.b64encode(der).decode(), "certificateName": "x", "certificateType": "Authentication"}]},
+            )
+        return transport.handler(request)
+
+    with httpx.Client(transport=httpx.MockTransport(handler_z_blednym_numerem)) as client:
+        with pytest.raises(KsefError, match=_SERIAL):
+            certyfikaty.pobierz_certyfikat(cfg, "test", sesja, _SERIAL, client=client)
+
+
+def test_zapisz_p12_ksef_da_sie_wczytac_i_ma_prawa_wlasciciela(cfg, tmp_path):
+    klucz = certyfikaty.wygeneruj_klucz()
+    der = _cert_testowy(klucz)
+    ostrzezenia = sekrety.zapisz_p12_ksef(cfg, "ksef-test.p12", cert_der=der, klucz=klucz)
+    assert ostrzezenia == ()
+    plik = sekrety.sciezka_sekretu(cfg, "ksef-test.p12")
+    assert plik.is_file()
+    assert stat.S_IMODE(plik.stat().st_mode) == 0o600
+    wczytany = sekrety.wczytaj_certyfikat_ksef(cfg, "test")
+    assert wczytany is not None
+    assert wczytany.cert_pem.startswith("-----BEGIN CERTIFICATE-----")
+    assert wczytany.klucz.public_key().public_numbers() == klucz.public_key().public_numbers()
+
+
+def test_zapisz_p12_ksef_odmawia_na_zrodle_systemd(tmp_path):
+    cfg_serwer = Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "firma": {"nip": "1122003017"},
+            "sekrety": {"zrodlo": "systemd-credentials", "katalog": str(tmp_path / "s")},
+            "ksef": {"srodowisko_domyslne": "test", "srodowiska": {}},
+            "harmonogram": {"system": "systemd"},
+            "sciezki": {"biezace": "biezace"},
+            "baza": {"migracja_przy_starcie": True},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "podatki": {"nip_pracodawcow": []},
+        },
+    )
+    klucz = certyfikaty.wygeneruj_klucz()
+    with pytest.raises(SekretyError, match="systemd-creds"):
+        sekrety.zapisz_p12_ksef(cfg_serwer, "ksef-test.p12", cert_der=_cert_testowy(klucz), klucz=klucz)
+
+
+def test_zloz_i_zapisz_pelna_droga_zapisuje_p12_i_kasuje_klucz_oczekujacy(cfg, monkeypatch):
+    monkeypatch.setattr(certyfikaty.ponawianie, "_spij", lambda sekundy: None)
+    wnioski: list[httpx.Request] = []
+    transport = _atrapa_auth(
+        {"canRequest": True, "enrollment": {"limit": 3, "remaining": 2}, "certificate": {"limit": 2, "remaining": 1}},
+        {"commonName": "Jan Testowy", "countryName": "PL", "surname": "Testowy", "givenName": ["Jan"], "serialNumber": "22050299991"},
+        wnioski,
+    )
+    csr_z_wniosku: list[bytes] = []
+    klucz_atrapy = certyfikaty.wygeneruj_klucz()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("/certificates/enrollments") and request.method == "POST":
+            csr_z_wniosku.append(base64.b64decode(json.loads(request.read())["csr"]))
+            return transport.handler(request)
+        if path.endswith(f"/certificates/enrollments/{_REF}"):
+            return httpx.Response(
+                200,
+                json={
+                    "requestDate": "2026-12-06T17:00:00Z",
+                    "status": {"code": 200, "description": "Wniosek obsłużony (certyfikat wygenerowany)"},
+                    "certificateSerialNumber": _SERIAL,
+                },
+            )
+        if path.endswith("/certificates/retrieve"):
+            csr = x509.load_der_x509_csr(csr_z_wniosku[0])
+            cert = (
+                x509.CertificateBuilder()
+                .subject_name(csr.subject)
+                .issuer_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Atrapa MF")]))
+                .public_key(csr.public_key())
+                .serial_number(x509.random_serial_number())
+                .not_valid_before(datetime.now(timezone.utc) - timedelta(days=1))
+                .not_valid_after(datetime.now(timezone.utc) + timedelta(days=365))
+                .sign(klucz_atrapy, hashes.SHA256())
+            )
+            return httpx.Response(
+                200,
+                json={
+                    "certificates": [
+                        {
+                            "certificateSerialNumber": _SERIAL,
+                            "certificateName": "licencja-test-1",
+                            "certificateType": "Authentication",
+                            "certificate": base64.b64encode(cert.public_bytes(Encoding.DER)).decode("ascii"),
+                        }
+                    ]
+                },
+            )
+        return transport.handler(request)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        wynik = certyfikaty.zloz_i_zapisz(cfg, "test", "authentication", "licencja-test-1", client=client)
+
+    assert wynik.numer_referencyjny == _REF
+    assert wynik.numer_seryjny == _SERIAL
+    assert wynik.sciezka_p12.is_file()
+    assert wynik.nazwa == "licencja-test-1"
+    # Klucz oczekujący zszedł z dysku po udanym zapisie .p12.
+    assert not certyfikaty._sciezka_klucza_oczekujacego(cfg, "test", "authentication").exists()
+    assert len(wnioski) == 1
+    # Plik .p12 czyta się narzędziem, które używa ksef.auth — dowód jest plikiem.
+    wczytany = sekrety.wczytaj_certyfikat_ksef(cfg, "test")
+    assert wczytany is not None
+
+
+def test_zloz_i_zapisz_odmawia_gdy_plik_juz_jest(cfg):
+    klucz = certyfikaty.wygeneruj_klucz()
+    sekrety.zapisz_p12_ksef(cfg, "ksef-test.p12", cert_der=_cert_testowy(klucz), klucz=klucz)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError(f"odmowa musiała paść przed siecią: {request.url.path}")
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(KsefError, match="nie nadpisuje sekretów") as wyjatek:
+            certyfikaty.zloz_i_zapisz(cfg, "test", "authentication", "licencja-test-1", client=client)
+    assert wyjatek.value.kod == "ksef.certyfikat_plik_istnieje"
+
+
+def test_zloz_i_zapisz_odmawia_produkcji(cfg):
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError(f"odmowa musiała paść przed siecią: {request.url.path}")
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(KsefError, match="Produkcja"):
+            certyfikaty.zloz_i_zapisz(cfg, "prod", "authentication", "licencja-test-1", client=client)
+
+
+def test_kontynuacja_referencja_uzywa_klucza_oczekujacego(cfg, monkeypatch):
+    """Przerwany bieg (klucz zapisany, wniosek złożony): dokończenie NIE
+    składa nowego wniosku, pisze .p12 kluczem z dysku i kasuje plik klucza."""
+    monkeypatch.setattr(certyfikaty.ponawianie, "_spij", lambda sekundy: None)
+    klucz = certyfikaty.wygeneruj_klucz()
+    sekrety.zapisz_klucz_pem(certyfikaty._sciezka_klucza_oczekujacego(cfg, "test", "authentication"), klucz)
+
+    zlozenia = 0
+    transport = _atrapa_statusu_i_pobrania(
+        [
+            {
+                "requestDate": "2026-12-06T17:00:00Z",
+                "status": {"code": 200, "description": "Wniosek obsłużony (certyfikat wygenerowany)"},
+                "certificateSerialNumber": _SERIAL,
+            }
+        ],
+        _cert_testowy(klucz, cn="Jan Testowy"),
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal zlozenia
+        if request.url.path.endswith("/certificates/enrollments"):
+            zlozenia += 1
+        return transport.handler(request)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        wynik = certyfikaty.zloz_i_zapisz(
+            cfg, "test", "authentication", "", numer_referencyjny=_REF, client=client
+        )
+
+    assert zlozenia == 0
+    assert wynik.sciezka_p12.is_file()
+    assert wynik.nazwa == "licencja-test-1"
+    wczytany = sekrety.wczytaj_certyfikat_ksef(cfg, "test")
+    assert wczytany is not None
+    assert wczytany.klucz.public_key().public_numbers() == klucz.public_key().public_numbers()
+    assert not certyfikaty._sciezka_klucza_oczekujacego(cfg, "test", "authentication").exists()
+
+
+def test_kontynuacja_bez_klucza_oczekujacego_odmawia(cfg, monkeypatch):
+    monkeypatch.setattr(certyfikaty.ponawianie, "_spij", lambda sekundy: None)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError(f"odmowa musiała paść przed siecią: {request.url.path}")
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(KsefError, match="klucza") as wyjatek:
+            certyfikaty.zloz_i_zapisz(
+                cfg, "test", "authentication", "", numer_referencyjny=_REF, client=client
+            )
+    assert wyjatek.value.kod == "ksef.certyfikat_klucz_oczekujacy_brak"
+
+
+def test_429_na_limity_ponawia_sie(cfg, monkeypatch):
+    monkeypatch.setattr(certyfikaty.ponawianie, "_spij", lambda sekundy: None)
+    from eliczydlo.ksef.auth import SesjaKSeF, TokenSesyjny
+
+    sesja = SesjaKSeF(
+        access_token=TokenSesyjny(token="A", wazny_do=datetime.now(timezone.utc) + timedelta(minutes=5)),
+        refresh_token=TokenSesyjny(token="R", wazny_do=datetime.now(timezone.utc) + timedelta(minutes=5)),
+    )
+    proby = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/certificates/limits"):
+            proby["n"] += 1
+            if proby["n"] == 1:
+                return httpx.Response(429, headers={"Retry-After": "1"}, json={})
+            return httpx.Response(200, json={"canRequest": True})
+        raise AssertionError(request.url.path)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        limity = certyfikaty.limity(cfg, "test", sesja, client=client)
+    assert limity["canRequest"] is True
+    assert proby["n"] == 2
+
+
+def test_nazwa_pliku_p12_rozdziela_typy():
+    assert certyfikaty.nazwa_pliku_p12("demo", "authentication") == "ksef-demo.p12"
+    assert certyfikaty.nazwa_pliku_p12("demo", "offline") == "ksef-offline-demo.p12"

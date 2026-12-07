@@ -143,6 +143,7 @@ MAPA: dict[str, Wpis] = {
     # `aktualizacja kopia` w konsoli (lokalnie, bez sieci — jak kopia
     # na ekranie Backup).
     "zrob_kopie_przed_aktualizacja": Wpis("ustawienia", "5"),
+    "wniosek_certyfikat_ksef": Wpis("ustawienia", "5"),
 }
 
 

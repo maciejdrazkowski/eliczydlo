@@ -12,10 +12,13 @@ siedem NIE mają tu zastosowania, i to jest zmierzone, nie założone:
 - 5 (Błąd odczytu) — `czy_dostepne` jest „predykatem bez wyjątku"
   (docstring `podatki/stawki.py::czy_dostepne`), więc na tym ekranie nie
   ma ścieżki wyjątku domenowego do pokazania.
-- 6 (Usługa zewnętrzna niedostępna) — zero importów sieciowych poza
-  wątkiem bazy (SQLite lokalny, nie KSeF/e-US/biała lista).
-- 7 (Blokada regulaminowa) — brak przycisków mutujących w ogóle na tym
-  ekranie (same selektory), więc nie ma czego blokować z powodem.
+- 6 (Usługa zewnętrzna niedostępna) — sieć wychodzi wyłącznie z wątku
+  bazy: wniosek o certyfikat woła adapter `wniosek_certyfikat_ksef`,
+  który w testach jest atrapą (zwracającą metadane albo rzucającą
+  odmowę domenową).
+- 7 (Blokada regulaminowa) — przycisk wniosku o certyfikat sam wyłącza
+  się na czas biegu (`setEnabled(False)` od zlecenia do odpowiedzi),
+  więc drugi wniosek w tym samym momencie nie ma jak wejść.
 - 8 (Okres zamknięty) — ekran nie dotyczy żadnego okresu księgowego.
 
 ##: przełącznik środowiska KSeF zleca `WatekBazy`
@@ -45,19 +48,22 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
+from datetime import datetime
 from pathlib import Path
 
 import pytest
 from PySide6.QtWidgets import QDialog
 
-from eliczydlo.bledy import UstawieniaError
+from eliczydlo.bledy import KsefError, UstawieniaError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi_ksef import PotwierdzenieZmianySrodowiskaDialog
+from eliczydlo.gui.screens import ustawienia as ekran_ustawien
 from eliczydlo.gui.screens.ustawienia import EkranUstawienia
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.ksef.certyfikaty import WynikWniosku
 from tests.conftest import NIP_TESTOWY
 
 
@@ -275,3 +281,169 @@ def test_blad_zapisu_sladu_cofa_stan_i_combo_a_dziennik_zostaje_pusty(
         "WHERE operacja = 'ksef_zmiana_srodowiska'"
     ).fetchone()
     assert ile == 0
+
+
+# ---: wniosek o certyfikat KSeF ---
+
+
+NAZWA_WNIOSKU = "licencja biura 2027"
+
+
+def _wynik_wniosku(tmp_path: Path) -> WynikWniosku:
+    """Metadane, które adapter zwraca po udanym biegu. `WynikWniosku`
+    nie niesie klucza prywatnego ani PEM (klucz zostaje w katalogu
+    sekretów), więc atrapa też go nie daje — okno dostaje wyłącznie to,
+    co wolno pokazać."""
+    return WynikWniosku(
+        typ="authentication",
+        nazwa=NAZWA_WNIOSKU,
+        numer_referencyjny="20261206-REF-0001",
+        numer_seryjny="1A2B3C4D",
+        sciezka_p12=tmp_path / "sekrety" / "ksef-test.p12",
+        wazne_do=datetime(2027, 12, 6, 12, 0, 0),
+    )
+
+
+def test_wniosek_zla_nazwa_odmawia_przed_dialogiem_i_bez_zlecenia(
+    qtbot, watek_gotowy, monkeypatch, zapadka_okien_bledu
+):
+    """Walidacja PRZED oknem potwierdzenia: wniosek tworzy zasób w KSeF
+    i liczy się do limitu podmiotu, więc odmowa walidacji nie może nawet
+    otwierać dialogu o skutku nieodwracalnym. Zlecenie nie wychodzi,
+    przycisk zostaje aktywny, a okno błędu pokazuje odmowę domenową."""
+    cfg, watek = watek_gotowy
+    ekran = EkranUstawienia(cfg, watek, _stan(entity_id="WNIOSEK-ZLA-NAZWA"))
+    qtbot.addWidget(ekran)
+    ekran._nazwa_wniosku.setText("abc")
+
+    dialogi: list[tuple[object, ...]] = []
+    monkeypatch.setattr(
+        ekran_ustawien, "potwierdz_nieodwracalne", lambda *a, **k: dialogi.append(a) or True
+    )
+    zlecenia: list[dict[str, object]] = []
+    monkeypatch.setattr(polecenia, "wniosek_certyfikat_ksef", lambda *a, **k: zlecenia.append(k))
+
+    ekran._wniosek_clicked()
+
+    assert dialogi == []
+    assert zlecenia == []
+    assert ekran._przycisk_wniosek.isEnabled()
+    assert len(zapadka_okien_bledu) == 1
+    assert "5 do 100 znaków" in zapadka_okien_bledu[0].tekst
+
+
+def test_wniosek_odrzucone_potwierdzenie_nie_zleca(qtbot, watek_gotowy, monkeypatch):
+    """Wysyłka tylko na polecenie użytkownika: brak potwierdzenia w
+    dialogu nie zleca adaptera i nie blokuje przycisku."""
+    cfg, watek = watek_gotowy
+    ekran = EkranUstawienia(cfg, watek, _stan(entity_id="WNIOSEK-BEZ-ZGODY"))
+    qtbot.addWidget(ekran)
+    ekran._nazwa_wniosku.setText(NAZWA_WNIOSKU)
+
+    monkeypatch.setattr(ekran_ustawien, "potwierdz_nieodwracalne", lambda *a, **k: False)
+    zlecenia: list[dict[str, object]] = []
+    monkeypatch.setattr(polecenia, "wniosek_certyfikat_ksef", lambda *a, **k: zlecenia.append(k))
+
+    ekran._wniosek_clicked()
+
+    assert zlecenia == []
+    assert ekran._przycisk_wniosek.isEnabled()
+
+
+def test_wniosek_zleca_adapter_nazwanie_i_gasi_przycisk_do_odpowiedzi(
+    qtbot, watek_gotowy, pomost_zadan, tmp_path, monkeypatch
+):
+    """Adapter wołany TYLKO argumentami nazwanymi (sygnatura po `*` ich
+    wymaga) z tym, co pokazuje formularz: typ offline, środowisko demo,
+    nazwa z pola. Przycisk gaśnie w kliknięciu, zanim odpowiedź wątku
+    bazy zdąży wrócić, i wraca dopiero z tą odpowiedzią."""
+    cfg, watek = watek_gotowy
+    ekran = EkranUstawienia(cfg, watek, _stan(entity_id="WNIOSEK-ZLECENIE"))
+    qtbot.addWidget(ekran)
+    ekran._nazwa_wniosku.setText(NAZWA_WNIOSKU)
+    ekran._typ_wniosku.setCurrentText("offline")
+    ekran._srodowisko_wniosku.setCurrentText("demo")
+
+    monkeypatch.setattr(ekran_ustawien, "potwierdz_nieodwracalne", lambda *a, **k: True)
+    zlecenia: list[dict[str, object]] = []
+
+    def _atrapa(*args, **kwargs):
+        zlecenia.append(kwargs)
+        return _wynik_wniosku(tmp_path)
+
+    monkeypatch.setattr(polecenia, "wniosek_certyfikat_ksef", _atrapa)
+
+    with pomost_zadan.czekaj_na(qtbot, ekran_ustawien._POL_WNIOSEK_CERTYFIKAT, timeout=5000):
+        ekran._wniosek_clicked()
+        assert not ekran._przycisk_wniosek.isEnabled()
+    qtbot.wait(50)
+
+    assert len(zlecenia) == 1
+    assert zlecenia[0].get("srodowisko") == "demo"
+    assert zlecenia[0].get("typ") == "offline"
+    assert zlecenia[0].get("nazwa") == NAZWA_WNIOSKU
+    assert "referencja" not in zlecenia[0] and "client" not in zlecenia[0]
+    assert ekran._przycisk_wniosek.isEnabled()
+
+
+def test_wniosek_wynik_zwraca_przycisk_i_pokazuje_metadane_bez_sekretow(
+    qtbot, watek_gotowy, pomost_zadan, tmp_path, monkeypatch, zapadka_okien_bledu
+):
+    """Po udanym wniosku okno pokazuje WYŁĄCZNIE metadane (plik, nazwa,
+    numery, ważność); materiał klucza prywatnego nie wraca z adaptera
+    i nie ma jak trafić na ekran. Dowodem złożenia jest plik w sekretach,
+    nie to okno — komunikat tylko wskazuje, gdzie ten plik jest."""
+    cfg, watek = watek_gotowy
+    ekran = EkranUstawienia(cfg, watek, _stan(entity_id="WNIOSEK-WYNIK"))
+    qtbot.addWidget(ekran)
+    ekran._nazwa_wniosku.setText(NAZWA_WNIOSKU)
+
+    monkeypatch.setattr(ekran_ustawien, "potwierdz_nieodwracalne", lambda *a, **k: True)
+    monkeypatch.setattr(
+        polecenia, "wniosek_certyfikat_ksef", lambda *a, **k: _wynik_wniosku(tmp_path)
+    )
+
+    with pomost_zadan.czekaj_na(qtbot, ekran_ustawien._POL_WNIOSEK_CERTYFIKAT, timeout=5000):
+        ekran._wniosek_clicked()
+    qtbot.wait(50)
+
+    assert ekran._przycisk_wniosek.isEnabled()
+    okna = zapadka_okien_bledu.statyczne
+    assert len(okna) == 1
+    assert okna[0].metoda == "information"
+    assert "ksef-test.p12" in okna[0].tekst
+    assert NAZWA_WNIOSKU in okna[0].tekst
+    assert "1A2B3C4D" in okna[0].tekst
+    assert "20261206-REF-0001" in okna[0].tekst
+    assert "2027-12-06" in okna[0].tekst
+    assert "PRIVATE KEY" not in okna[0].tekst and "BEGIN" not in okna[0].tekst
+
+
+def test_wniosek_blad_zwraca_przycisk_i_pokazuje_odmowe(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    """Odmowa wniosku (limit podmiotu, odrzucenie przez KSeF, brak
+    klucza oczekującego) wraca przez router błędów TEGO ekranu: okno
+    domenowe, przycisk znów aktywny, pole nazwy do poprawy — błąd nie
+    może zostawić ekranu z trwale zgaszonym przyciskiem."""
+    cfg, watek = watek_gotowy
+    ekran = EkranUstawienia(cfg, watek, _stan(entity_id="WNIOSEK-BLAD"))
+    qtbot.addWidget(ekran)
+    ekran._nazwa_wniosku.setText(NAZWA_WNIOSKU)
+    monkeypatch.setattr(ekran_ustawien, "potwierdz_nieodwracalne", lambda *a, **k: True)
+
+    def _rzuca(*args, **kwargs):
+        raise KsefError(
+            "atrapa: limit wniosków podmiotu wyczerpany",
+            kod="ksef.certyfikat_limit",
+        )
+
+    monkeypatch.setattr(polecenia, "wniosek_certyfikat_ksef", _rzuca)
+
+    with qtbot.waitSignal(pomost_zadan.blad, timeout=5000):
+        ekran._wniosek_clicked()
+    qtbot.wait(50)
+
+    assert ekran._przycisk_wniosek.isEnabled()
+    assert len(zapadka_okien_bledu) == 1
+    assert "limit wniosków" in zapadka_okien_bledu[0].tekst

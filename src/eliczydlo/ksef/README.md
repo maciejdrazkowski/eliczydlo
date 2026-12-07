@@ -5,7 +5,38 @@ offline24. Uwierzytelnianie i pobieranie (`auth.py`, `pull.py`) jest
 zweryfikowane na żywym `api-test.ksef.mf.gov.pl`. Wysyłka
 (`wyslij.py`) i dosyłka faktur offline24 (`dosylka.py`) też
 (patrz sekcje niżej). Jedyny pozostały brak to KOD II (certyfikat offline KSeF) — patrz
-`faktury/README.md`, sekcja "Blokady".
+(patrz sekcje niżej). Certyfikat do logowania i certyfikat offline (podpis KOD II) da się
+pozyskać samemu przez API (`certyfikaty.py`, sekcja niżej); brakiem pozostaje samo rysowanie
+KOD II na wydruku — patrz `faktury/README.md`, sekcja "Blokady".
+
+## Wnioski o certyfikaty (`certyfikaty.py`)
+
+`python -m eliczydlo ksef certyfikat-wniosek --typ authentication|offline --nazwa NAZWA
+[--srodowisko test|demo]` — droga wejścia do KSeF bez pliku .p12 z aplikacji web. Program
+uwierzytelnia się podpisem XAdES (certyfikat, który już ma), składa wniosek o certyfikat
+typu **Authentication** (logowanie) albo **Offline** (podpis KOD II przy fakturach
+offline24), czeka na wystawienie i zapisuje certyfikat z kluczem do katalogu sekretów:
+`ksef-{srodowisko}.p12` (czytany od razu przez `ksef.auth`) albo
+`ksef-offline-{srodowisko}.p12`. Plik czekający na wystawienie
+(`ksef-{srodowisko}-{typ}.wniosek.pem`) powstaje PRZED złożeniem wniosku; dokończenie
+przerwanego biegu to ta sama komenda z `--referencja NR` (bez `--nazwa`). Produkcja
+(`--srodowisko prod`) odmawia: pierwsza autoryzacja na produkcji wymaga osobnego
+sprawdzenia przed pierwszą wysyłką.
+
+Granice wynikające z dokumentacji MF i OpenAPI 2.0:
+
+- wniosek idzie wyłącznie po sesji z podpisu XAdES (token KSeF nie pozwala), a dane DN do CSR
+  pochodzą z `/certificates/enrollments/data`, czyli z certyfikatu użytego do uwierzytelnienia;
+  zmiana ich w CSR = odrzucenie wniosku;
+- przez API nie ma logowania Profilem Zaufanym, więc PIERWSZY certyfikat podmiotu wymaga
+  certyfikatu do podpisu z innego źródła (podpis kwalifikowany, pieczęć firmowa albo certyfikat
+  z aplikacji web). Każdy następny wniosek chodzi już z certyfikatu wewnętrznego KSeF;
+- limity wniosków i certyfikatów („canRequest") sprawdzone przed złożeniem; POST wniosku jest
+  celowo poza listą ponowień 429 (`ponawianie.BEZPIECZNE_WYWOLANIA`), bo tworzy zasób.
+
+Zweryfikowane E2E na żywym `api-test.ksef.mf.gov.pl` (testy `ksef_test` w
+`tests/test_ksef_certyfikaty_e2e.py`): Authentication i Offline kończą plikiem .p12, kolejne
+uwierzytelnienie biegnie z pliku, nie z fallbacku.
 
 ## Dosyłka faktur offline24
 

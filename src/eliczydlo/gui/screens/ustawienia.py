@@ -32,7 +32,21 @@ do wartości sprzed przełączenia: program przełączony na
 `prod` bez wiersza w dzienniku byłby ekranem twierdzącym coś, czego baza
 nie potwierdza. Ekran sam nie liczy treści ostrzeżenia — to
 `uslugi.ustawienia.ostrzezenie_zmiany_srodowiska` (domena), pokazywane
-przez dialog."""
+przez dialog.
+
+## Wniosek o certyfikat KSeF
+
+Karta „Certyfikat KSeF” zleca `polecenia.wniosek_certyfikat_ksef` —
+ten sam adapter co strona (przez kolejkę workera) — w wątku bazy,
+bo okno ma sieć tak samo, w jakiej wysyła JPK i pull; `ksef
+certyfikat-wniosek` woła tę samą funkcję domenową
+(`ksef.certyfikaty.zloz_i_zapisz`) wprost, wzorem `jpk wyslij`.
+Walidacja nazwy idzie PRZED
+dialogiem potwierdzenia: wniosek tworzy zasób w KSeF i liczy się do
+limitu podmiotu, więc odmowa walidacji nie może nawet otwierać okna
+o skutku nieodwracalnym. Przycisk jest wyłączony od zlecenia do
+odpowiedzi (`_wynik_gotowy`/`_blad_wniosku` go zwracają): drugi wniosek
+złożony w tym samym momencie zabrałby drugie miejsce limitu."""
 
 from __future__ import annotations
 
@@ -41,24 +55,35 @@ from PySide6.QtWidgets import (
     QComboBox,
     QFormLayout,
     QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
     QSpinBox,
     QVBoxLayout,
     QWidget,
 )
 
+from eliczydlo.bledy import KsefError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
-from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy, potwierdz_nieodwracalne
 from eliczydlo.gui.dialogi_ksef import PotwierdzenieZmianySrodowiskaDialog
 from eliczydlo.gui.powloka import Karta, naglowek_ekranu
 from eliczydlo.gui.stan_aplikacji import SRODOWISKA, StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.ksef.certyfikaty import (
+    SRODOWISKA_WNIOSKU,
+    TYPY,
+    WynikWniosku,
+    sprawdz_nazwe_wlasna,
+)
 from eliczydlo.podatki.stawki import czy_dostepne
 
 #: Identyfikator zlecenia wątku bazy — unikalny w skali programu (patrz
 #: `kontekst_powloki.KontekstPowloki.przyjmij`: zaległa odpowiedź obcego
 #: polecenia o tym samym `id` zostałaby przyjęta jako własna).
 _POL_ZMIEN_SRODOWISKO = "ustawienia_zmien_srodowisko_ksef"
+_POL_WNIOSEK_CERTYFIKAT = "ustawienia_wniosek_certyfikat_ksef"
 
 
 class EkranUstawienia(QWidget):
@@ -106,16 +131,39 @@ class EkranUstawienia(QWidget):
         pojemnik_formularz.setLayout(formularz)
         karta.dodaj(pojemnik_formularz)
 
+        # --- Certyfikat KSeF: wniosek przez API ---
+        self._typ_wniosku = QComboBox()
+        self._typ_wniosku.addItems(list(TYPY))
+        self._srodowisko_wniosku = QComboBox()
+        self._srodowisko_wniosku.addItems(list(SRODOWISKA_WNIOSKU))
+        self._nazwa_wniosku = QLineEdit()
+        self._nazwa_wniosku.setPlaceholderText("np. licencja biura 2027")
+        self._przycisk_wniosek = QPushButton("Złóż wniosek o certyfikat")
+
+        formularz_wniosku = QFormLayout()
+        formularz_wniosku.addRow("Typ certyfikatu:", self._typ_wniosku)
+        formularz_wniosku.addRow("Środowisko wniosku:", self._srodowisko_wniosku)
+        formularz_wniosku.addRow("Nazwa własna:", self._nazwa_wniosku)
+        pojemnik_wniosku = QWidget()
+        pojemnik_wniosku.setLayout(formularz_wniosku)
+
+        karta_wniosek = Karta("Certyfikat KSeF")
+        karta_wniosek.dodaj(pojemnik_wniosku)
+        karta_wniosek.dodaj(self._przycisk_wniosek)
+
         uklad = QVBoxLayout(self)
         uklad.addWidget(naglowek_ekranu("Ustawienia"))
         uklad.addWidget(karta)
+        uklad.addWidget(karta_wniosek)
         uklad.addStretch()
 
         self._selektor_roku.valueChanged.connect(self._rok_zmieniony)
         self._selektor_srodowiska.currentTextChanged.connect(self._srodowisko_zmienione)
+        self._przycisk_wniosek.clicked.connect(self._wniosek_clicked)
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         self._watek.router_bledow.zarejestruj(_POL_ZMIEN_SRODOWISKO, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_WNIOSEK_CERTYFIKAT, self._blad_wniosku)
 
         self._odswiez_status_stawek(stan.rok_podatkowy)
 
@@ -167,6 +215,10 @@ class EkranUstawienia(QWidget):
         # `_POL_ZMIEN_SRODOWISKO`: ślad już zapisany w dzienniku, nic do
         # pokazania na ekranie — `StanAplikacji`/`QComboBox` zmienione
         # od razu przy potwierdzeniu, patrz `_srodowisko_zmienione`.
+        if id_polecenia == _POL_WNIOSEK_CERTYFIKAT:
+            self._przycisk_wniosek.setEnabled(True)
+            self._pokaz_wniosek(wynik)
+            return
         self._srodowisko_przed_zleceniem = None
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
@@ -197,4 +249,63 @@ class EkranUstawienia(QWidget):
             # PRODUKCJA, a `StanAplikacji` `test`.
             self.srodowisko_zmienione.emit(poprzednie)
 
+        pokaz_blad_domenowy(self, wyjatek)
+
+    def _wniosek_clicked(self) -> None:
+        """Wniosek o certyfikat: walidacja nazwy PRZED dialogiem (odmowa bez
+        sieci), potwierdzenie nieodwracalności (wniosek liczy się do limitu
+        podmiotu), zlecenie adaptera w wątku bazy. Przycisk znika na czas
+        biegu: drugi wniosek w tym samym momencie zabrałby dwa miejsca
+        limitu."""
+        nazwa = self._nazwa_wniosku.text().strip()
+        try:
+            sprawdz_nazwe_wlasna(nazwa)
+        except KsefError as wyjatek:
+            pokaz_blad_domenowy(self, wyjatek)
+            return
+        typ = self._typ_wniosku.currentText()
+        srodowisko = self._srodowisko_wniosku.currentText()
+        if not potwierdz_nieodwracalne(
+            self,
+            "Złożyć wniosek o certyfikat KSeF?",
+            podtytul=f"Typ {typ}, środowisko {srodowisko}, nazwa „{nazwa}”.",
+            skutki=(
+                "Wniosek tworzy zasób w KSeF i liczy się do limitu wniosków "
+                "podmiotu. Wystawiony certyfikat z kluczem prywatnym program "
+                "zapisze w katalogu sekretów."
+            ),
+            napis_potwierdzenia="Złóż wniosek",
+        ):
+            return
+        self._przycisk_wniosek.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_WNIOSEK_CERTYFIKAT,
+            polecenia.wniosek_certyfikat_ksef,
+            srodowisko=srodowisko,
+            typ=typ,
+            nazwa=nazwa,
+            opis=f"Wniosek o certyfikat KSeF ({typ}, {srodowisko})",
+        )
+
+    def _pokaz_wniosek(self, wynik: object) -> None:
+        """Metadane wystawionego certyfikatu: plik, nazwa własna, numery,
+        ważność. Dowodem złożenia jest plik w katalogu sekretów, nie to
+        okno — komunikat tylko wskazuje, gdzie ten plik jest."""
+        assert isinstance(wynik, WynikWniosku)
+        tresc = (
+            f"Certyfikat {wynik.typ} wystawiony i zapisany:\n{wynik.sciezka_p12}\n\n"
+            f"Nazwa własna: {wynik.nazwa}\n"
+            f"Numer seryjny: {wynik.numer_seryjny}\n"
+            f"Numer referencyjny wniosku: {wynik.numer_referencyjny}\n"
+            f"Ważny do: {wynik.wazne_do.date().isoformat()}"
+        )
+        QMessageBox.information(self, "Wniosek o certyfikat KSeF", tresc)
+
+    def _blad_wniosku(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        """Odmowa wniosku (limity, odrzucenie przez KSeF, brak pliku .p12):
+        komunikat domenowy, przycisk wraca, pole nazwy zostaje do poprawy."""
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        self._przycisk_wniosek.setEnabled(True)
         pokaz_blad_domenowy(self, wyjatek)

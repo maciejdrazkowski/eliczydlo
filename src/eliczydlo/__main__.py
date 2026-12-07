@@ -4290,6 +4290,72 @@ def _polecenie_ksef_cofnij_pominiecie(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_ksef_certyfikat_wniosek(args: argparse.Namespace) -> int:
+    """`ksef certyfikat-wniosek` — wniosek o certyfikat KSeF typu
+    Authentication albo Offline przez API, z zapisem do katalogu sekretów.
+
+    Celowo nie otwiera bazy: wniosek składa się zwykle przed pierwszą
+    księgą, a jego dowodem jest plik w katalogu sekretów, nie wiersz w
+    bazie."""
+    from eliczydlo.bledy import KsefError, SekretyError
+    from eliczydlo.core import config as core_config
+    from eliczydlo.ksef import certyfikaty
+
+    cfg = core_config.wczytaj(sciezka_config=args.config)
+    srodowisko = args.srodowisko or cfg.ksef_srodowisko_domyslne
+    if srodowisko not in certyfikaty.SRODOWISKA_WNIOSKU:
+        print(
+            "ODMOWA: wniosek o certyfikat KSeF wolno złożyć tylko na "
+            f"{', '.join(certyfikaty.SRODOWISKA_WNIOSKU)}; środowisko "
+            f"{srodowisko!r} (domyślne z configu: {cfg.ksef_srodowisko_domyslne}) "
+            "jest poza tym zakresem — produkcja wymaga osobnej decyzji o "
+            "pierwszej autoryzacji."
+        )
+        return 1
+    kod_odmowy = _wymus_potwierdzenie_srodowiska(cfg, args)
+    if kod_odmowy is not None:
+        return kod_odmowy
+    if args.referencja and args.nazwa:
+        print(
+            "ODMOWA: --referencja i --nazwa nie idą razem — kontynuacja używa "
+            "wniosku już złożonego w KSeF i nie składa nowego."
+        )
+        return 1
+    if not args.referencja and not args.nazwa:
+        print("ODMOWA: podaj --nazwa (nowy wniosek) albo --referencja (kontynuacja).")
+        return 1
+
+    try:
+        wynik = certyfikaty.zloz_i_zapisz(
+            cfg,
+            srodowisko,
+            args.typ,
+            args.nazwa or "",
+            numer_referencyjny=args.referencja,
+        )
+    except (KsefError, SekretyError) as e:
+        print(f"BŁĄD: {e}")
+        return 1
+
+    for ostrzezenie in wynik.ostrzezenia:
+        print(f"OSTRZEŻENIE (sekrety): {ostrzezenie}")
+    print(f"Certyfikat {wynik.typ} wystawiony i zapisany: {wynik.sciezka_p12}")
+    print(f"  nazwa własna:    {wynik.nazwa}")
+    print(f"  numer seryjny:   {wynik.numer_seryjny}")
+    print(f"  wniosek:         {wynik.numer_referencyjny}")
+    print(f"  ważny do:        {wynik.wazne_do.isoformat()}")
+    if wynik.typ == "authentication":
+        print(
+            "  Od tego biegu uwierzytelnienie KSeF (wysyłka, pull, dosyłka) "
+            "podpisuje tym certyfikatem."
+        )
+    else:
+        print(
+            "  Certyfikat offline nie uwierzytelnia — służy podpisowi KOD II "
+            "na fakturach wystawionych w trybie offline24."
+        )
+    return 0
+
 def _polecenie_ksef_rozstrzygnij_recznie(args: argparse.Namespace) -> int:
     """`ksef rozstrzygnij-recznie` — zapis stanu, który człowiek zastał w
     aplikacji KSeF. To jego decyzja, nie ustalenie programu, i tak trafia
@@ -7112,6 +7178,63 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="id faktury zakupu wcześniej pominiętej",
     )
 
+    certyfikat_wniosek_parser = ksef_sub.add_parser(
+        "certyfikat-wniosek",
+        help=(
+            "złóż wniosek o certyfikat KSeF (typ Authentication albo Offline) "
+            "przez API i zapisz go do katalogu sekretów"
+        ),
+        description=(
+            "Droga wejścia do KSeF bez pliku .p12 z aplikacji web: program "
+            "uwierzytelnia się podpisem XAdES, składa wniosek o certyfikat "
+            "typu Authentication (logowanie) albo Offline (KOD II przy "
+            "fakturach offline24) i zapisuje certyfikat z kluczem do katalogu "
+            "sekretów. Wniosek idzie na środowisko test albo demo; przez API "
+            "nie ma logowania Profilem Zaufanym, więc PIERWSZY certyfikat "
+            "podmiotu wymaga certyfikatu do podpisu z aplikacji web albo "
+            "podpisu kwalifikowanego."
+        ),
+    )
+    certyfikat_wniosek_parser.add_argument(
+        "--typ",
+        required=True,
+        choices=["authentication", "offline"],
+        help="Authentication = certyfikat do logowania, Offline = podpis KOD II",
+    )
+    certyfikat_wniosek_parser.add_argument(
+        "--nazwa",
+        default=None,
+        metavar="NAZWA",
+        help=(
+            "nazwa własna certyfikatu (5-100 znaków: litery, cyfry, spacje, "
+            "myślniki, podkreślenia); wymagana przy nowym wniosku"
+        ),
+    )
+    certyfikat_wniosek_parser.add_argument(
+        "--referencja",
+        default=None,
+        metavar="NR",
+        help=(
+            "dokończenie wniosku już złożonego w KSeF (po przerwaniu albo "
+            "przekroczonym czekaniu): numer referencyjny z poprzedniego biegu"
+        ),
+    )
+    certyfikat_wniosek_parser.add_argument(
+        "--srodowisko",
+        choices=["test", "demo"],
+        default=None,
+        help="środowisko KSeF (domyślnie z config.toml [ksef].srodowisko_domyslne)",
+    )
+    certyfikat_wniosek_parser.add_argument(
+        "--potwierdzam-srodowisko",
+        dest="potwierdzam_srodowisko",
+        action="store_true",
+        help=(
+            "wymagane, gdy jawny --srodowisko odbiega od config.toml "
+            "[ksef].srodowisko_domyslne"
+        ),
+    )
+
     # --- kpir ---
     kpir_parser = subparsers.add_parser("kpir", help="księga przychodów i rozchodów")
     kpir_sub = kpir_parser.add_subparsers(dest="kpir_polecenie")
@@ -9508,6 +9631,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
         and getattr(args, "ksef_polecenie", None) == "cofnij-pominiecie"
     ):
         return _polecenie_ksef_cofnij_pominiecie(args)
+
+    if (
+        args.polecenie == "ksef"
+        and getattr(args, "ksef_polecenie", None) == "certyfikat-wniosek"
+    ):
+        return _polecenie_ksef_certyfikat_wniosek(args)
 
     if args.polecenie == "srodki-trwale":
         wynik_srodkow = _dyspozytor_srodkow_trwalych(args)

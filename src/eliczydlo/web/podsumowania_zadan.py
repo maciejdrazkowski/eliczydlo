@@ -147,6 +147,20 @@ def _faktura_wystaw(wynik: dict[str, Any]) -> list[str]:
     return linie
 
 
+def _ksef_wniosek_certyfikat(wynik: dict[str, Any]) -> list[str]:
+    linie = [
+        f"Certyfikat {tekst(wynik.get('typ'))} wystawiony: {tekst(wynik.get('nazwa'))}",
+        f"Plik: {tekst(wynik.get('sciezka_p12'))}",
+        f"Numer seryjny: {tekst(wynik.get('numer_seryjny'))}, wniosek: {tekst(wynik.get('numer_referencyjny'))}",
+    ]
+    wazne_do = tekst(wynik.get("wazne_do"))
+    if wazne_do:
+        linie.append(f"Ważny do: {wazne_do}")
+    for ostrzezenie in _lista(wynik.get("ostrzezenia")):
+        linie.append(f"OSTRZEŻENIE: {tekst(ostrzezenie)}")
+    return linie
+
+
 #: Zdanie stałe pod każdym wynikiem bramki testowej e-Deklaracji: UPO testowe
 #: wygląda jak prawdziwe, a złożeniem nie jest.
 NIE_JEST_ZLOZENIEM = (
@@ -205,6 +219,7 @@ PODSUMOWANIA: dict[str, Podsumowanie] = {
     "rachunek_dostawcy_sprawdz": _rachunek_dostawcy_sprawdz,
     "ksef_pull": _ksef_pull,
     "ksef_rozstrzygnij_probe": _ksef_rozstrzygnij_probe,
+    "ksef_wniosek_certyfikat": _ksef_wniosek_certyfikat,
     "faktura_wystaw": _faktura_wystaw,
     "aktualizacja_sprawdz": _aktualizacja_sprawdz,
 }

@@ -6,6 +6,7 @@
 # KSeF API 2.0 (config.toml [ksef.srodowiska.*] base_url; ksef/auth.py, pull.py, wyslij.py, rozstrzygnij.py)
 api.ksef.mf.gov.pl
 api-test.ksef.mf.gov.pl
+api-demo.ksef.mf.gov.pl
 
 # e-bramka JPK: usługa e-Dokumenty MF (config.toml [jpk.bramka] base_url_*;
 # host testowy potwierdzony swaggerem 5.8.0, produkcyjny komunikatem MF o

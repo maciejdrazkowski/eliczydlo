@@ -20,6 +20,28 @@
       <input type="text" id="potwierdzenie" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false"></p>
     {% endcall %}
   </section>
+  <section aria-labelledby="naglowek-certyfikat">
+    <div class="karta-naglowek">
+      <h2 id="naglowek-certyfikat"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#zebatka"/></svg>Certyfikat KSeF</h2>
+    </div>
+    <p class="przytlumiony">Wniosek o certyfikat KSeF przez API: program uwierzytelnia się podpisem XAdES, składa wniosek i zapisuje certyfikat z kluczem w katalogu sekretów. PIERWSZY certyfikat podmiotu wymaga certyfikatu do podpisu z aplikacji web albo podpisu kwalifikowanego; każdy następny składa już program. Wniosek idzie na środowisko test albo demo i liczy się do limitu wniosków podmiotu.</p>
+    {% call formularz("/ustawienia/certyfikat-wniosek", "wynik-wniosku-certyfikat", token_wniosku, "Złóż wniosek o certyfikat") %}
+      <p class="pole"><label for="wniosek-typ">Typ certyfikatu</label>
+      <select id="wniosek-typ" name="typ">
+        <option value="authentication">Authentication (certyfikat do logowania)</option>
+        <option value="offline">Offline (podpis KOD II przy fakturach offline24)</option>
+      </select></p>
+      <p class="pole"><label for="wniosek-srodowisko">Środowisko</label>
+      <select id="wniosek-srodowisko" name="srodowisko">
+        <option value="test">test</option>
+        <option value="demo">demo</option>
+      </select></p>
+      <p class="pole"><label for="wniosek-nazwa">Nazwa własna certyfikatu (5-100 znaków: litery, cyfry, spacje, myślniki, podkreślenia)</label>
+      <input type="text" id="wniosek-nazwa" name="nazwa" required autocomplete="off" spellcheck="false"></p>
+      <p class="pole"><label for="wniosek-potwierdzenie">Aby potwierdzić, wpisz: <code>{{ fraza_wniosku }}</code></label>
+      <input type="text" id="wniosek-potwierdzenie" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false"></p>
+    {% endcall %}
+  </section>
   <div>
     <section aria-labelledby="naglowek-rok">
       <div class="karta-naglowek"><h2 id="naglowek-rok"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#kalendarz"/></svg>Rok podatkowy</h2></div>
