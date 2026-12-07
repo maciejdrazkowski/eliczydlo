@@ -1780,9 +1780,16 @@ def _polecenie_podatki_wplata_usun(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import podatki as uslugi_podatki
 
     cfg, conn = _otworz_baze(args)
-    uslugi_podatki.usun_wplate(
-        cfg, conn, args.id, kontekst=_kontekst(cfg, "podatki wpłata usuń")
-    )
+    try:
+        uslugi_podatki.usun_wplate(
+            cfg, conn, args.id, kontekst=_kontekst(cfg, "podatki wpłata usuń")
+        )
+    except NieprawidloweDaneError as e:
+        # Odmowa bramki (zeznanie, potwierdzenie, nieznana wpłata) to zdanie z kodem wyjścia 1,
+        # nie wyjątek: tak samo jak `kpir zaksięguj`.
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
     print(f"Usunięto wpłatę nr {args.id}.")
     conn.close()
     return 0
