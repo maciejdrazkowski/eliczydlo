@@ -76,7 +76,7 @@ def test_liczby_widoku_zgodne_z_adapterem(klient, csrf_sesji, ustawienia, baza_k
         w.skladka_zdrowotna_narastajaco,
         zaliczka.odliczenie_skladki_zdrowotnej,
         w.zaliczka_narastajaco,
-        w.zaliczka_zaplacona_wczesniej,
+        w.zaliczki_nalezne_wczesniej,
     ):
         assert kwota(wartosc) in tekst
     assert f"Zaliczka do zapłaty za {OKRES}: {kwota_do_przelewu(w.zaliczka_biezaca)} zł" in tekst

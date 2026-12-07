@@ -27,15 +27,15 @@ nie daje zaległości.
 Zaliczka PIT (tor KPiR) jest wyjątkiem: liczy się narastająco, z progiem
 (art. 44 ust. 15 ustawy o PIT, t.j. Dz.U. 2026 poz. 592, także dla
 liniowca przez odesłanie do ust. 3f). Obowiązek ustala się NA DZIEŃ
-TERMINU miesiąca m: różnica = podatek należny narastająco od początku
-roku (`zaliczka_narastajaco`) minus zaliczki wpłacone ZA okresy od
-stycznia do m z datą wpłaty nie późniejszą niż termin m. Różnica do 1000
-zł włącznie — brak obowiązku; powyżej — wpłacie podlegała CAŁA różnica,
+TERMINU miesiąca m: różnica = suma zaliczek NALEŻNYCH narastająco od początku
+roku do m (`zaliczki_nalezne_narastajaco`, art. 44 ust. 3f) minus zaliczki wpłacone
+ZA okresy od stycznia do m z datą wpłaty nie późniejszą niż termin m. Różnica do
+1000 zł włącznie — brak obowiązku; powyżej — wpłacie podlegała CAŁA różnica,
 nie nadwyżka ponad próg. Wpłata po terminie nie cofa obowiązku, tylko
-zmniejsza zaległość: niewpłacone za m = `zaliczka_narastajaco` minus
-wszystkie wpłaty za okresy do m z datą do dziś. Pozycja trwa, dopóki ta
-kwota jest dodatnia, także gdy w późniejszym miesiącu podatek
-narastająco spadł (strata) i obowiązek w nim już nie występuje.
+zmniejsza zaległość: niewpłacone za m = `zaliczki_nalezne_narastajaco` minus
+wszystkie wpłaty za okresy do m z datą do dziś. Suma należnych nie maleje w
+miesiącu ze stratą (zaliczka miesiąca nie bywa ujemna), więc zaległość za
+wcześniejszy miesiąc nie znika, gdy podatek narastająco w późniejszym miesiącu spadnie.
 Bez podwójnego liczenia: narastająco kolejne miesiące zawierają kwoty
 wcześniejszych, więc na rok przypada JEDNA pozycja. Jej okres to
 pierwszy miesiąc z niewpłaconą zaległością (stabilny identyfikator w
@@ -392,11 +392,11 @@ def zaleglosci(
             # powyżej — cała różnica).
             rok = int(okres[:4])
             termin_zaliczki = terminy_zaliczki[okres]
-            nalezne_w_terminie = wynik.zaliczka_narastajaco - _wplacono_zaliczek_do_dnia(
+            nalezne_w_terminie = wynik.zaliczki_nalezne_narastajaco - _wplacono_zaliczek_do_dnia(
                 conn, okres, termin_zaliczki.data
             )
             if nalezne_w_terminie > _PROG_ZALICZKI_PIT:
-                niewplacone = wynik.zaliczka_narastajaco - _wplacono_zaliczek_do_dnia(
+                niewplacone = wynik.zaliczki_nalezne_narastajaco - _wplacono_zaliczek_do_dnia(
                     conn, okres, dzisiaj
                 )
                 if niewplacone > 0:
@@ -423,8 +423,8 @@ def zaleglosci(
                     pozycja,
                     zdanie=(
                         f"{obowiazek} za {okres}: na dzień terminu "
-                        f"{termin.data.strftime('%d.%m.%Y')} podatek narastająco od "
-                        "początku roku przewyższał wpłacone zaliczki o więcej niż "
+                        f"{termin.data.strftime('%d.%m.%Y')} suma zaliczek należnych od "
+                        "początku roku przewyższyła wpłacone zaliczki o więcej niż "
                         "1 000 zł, więc wpłacie podlegała cała różnica (art. 44 ust. "
                         f"15 ustawy o PIT); do dziś brakuje {formatuj_kwote(niewplacone)} "
                         f"zł, termin minął {pozycja.dni_po_terminie} dni temu."

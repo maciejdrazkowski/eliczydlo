@@ -172,11 +172,33 @@ def test_strata_odmowa():
         pit36l_xml.pozycje(dane, _zaliczki(), stawka_pit=_D("0.19"))
 
 
-def test_suma_zaliczek_miesiecznych_inna_niz_narastajaca_odmowa():
+def test_suma_zaliczek_miesiecznych_inna_niz_narastajaca_to_blad_programu():
+    # Suma należnych miesięcznych i zaliczka narastająco za grudzień liczą się z tej
+    # samej sumy (art. 44 ust. 3f), więc rozbieżność to błąd kodu, nie dane do odmowy.
     zaliczki = _zaliczki()
     zaliczki[0] = pit36l_xml.ZaliczkaMiesiaca(8, _D("1900"), _D("1600"))
-    with pytest.raises(PodatkiError, match="poz. 115"):
+    with pytest.raises(AssertionError, match="należnych"):
         pit36l_xml.pozycje(_dane(2026), zaliczki, stawka_pit=_D("0.19"))
+
+
+def test_miesiac_ze_strata_zaliczka_zero_nie_blokuje_zeznania():
+    # Art. 44 ust. 3f: zaliczka miesiąca ze stratą to 0, nie ujemna różnica, więc
+    # suma należnych równa się zaliczce narastająco za grudzień i XML powstaje.
+    # Ręcznie: VIII 1807 + IX–XI 0 + XII 7228 = 9035 = P_32 = P_115.
+    zaliczki = [
+        pit36l_xml.ZaliczkaMiesiaca(8, _D("1807"), _D("1600")),
+        pit36l_xml.ZaliczkaMiesiaca(9, _D("0"), _D("1600")),
+        pit36l_xml.ZaliczkaMiesiaca(10, _D("0"), _D("1600")),
+        pit36l_xml.ZaliczkaMiesiaca(11, _D("0"), _D("1600")),
+        pit36l_xml.ZaliczkaMiesiaca(12, _D("7228"), _D("1600")),
+    ]
+    dane = _dane(2026)
+    poz = pit36l_xml.pozycje(dane, zaliczki, stawka_pit=_D("0.19"))
+    xml = pit36l_xml.buduj_xml(poz, _PODATNIK, wzor_dla_roku(2026), katalog_xsd=SCHEMATY_XSD_DOMYSLNE)
+
+    assert _wartosc(xml, "P_32") == _D("9035")
+    assert _wartosc(xml, "P_115") == _D("9035")
+    assert _wartosc(xml, "P_114") == _D("7228")
 
 
 def test_zaplacona_zaliczka_z_groszami_odmowa():

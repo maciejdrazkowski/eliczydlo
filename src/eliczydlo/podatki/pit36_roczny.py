@@ -52,12 +52,10 @@ from eliczydlo.bledy import PodatkiError
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.podatki import deklaracja, obliczenia, rejestr_regul, stawki
-
-_ZLOTY = Decimal("1")
 
 
 @dataclass(frozen=True)
@@ -187,9 +185,7 @@ def wylicz(conn: sqlite3.Connection, rok: int) -> DaneRoczneP36:
     # do pełnych złotych") — ten sam moment zaokrąglenia co w
     # `pit36l_roczny.wylicz`. BEZ odliczenia składki zdrowotnej (punkt 1
     # docstringu modułu — Polski Ład, od 2022 r., dotyczy skali).
-    podstawa_opodatkowania = max(dochod_roczny, Decimal("0")).quantize(
-        _ZLOTY, rounding=ROUND_HALF_UP
-    )
+    podstawa_opodatkowania = obliczenia.podstawa_skali(dochod_roczny)
     # Ta sama funkcja, którą `wylicz_narastajaco` woła dla zaliczki
     # miesiąc po miesiącu — tu wywołana RAZ, na podstawie już
     # skorygowanej remanentowo, zamiast na dochodzie narastająco
@@ -202,7 +198,9 @@ def wylicz(conn: sqlite3.Connection, rok: int) -> DaneRoczneP36:
         kwota_zmniejszajaca_roczna=kwota_zmniejszajaca,
     )
 
-    zaliczki_nalezne_rocznie = wynik_grudzien.zaliczka_narastajaco
+    # Suma zaliczek NALEŻNYCH za rok (art. 44 ust. 3 pkt 3 ustawy o PIT), nie
+    # podatek narastająco: przy miesiącu ze stratą te dwie wielkości różnią się.
+    zaliczki_nalezne_rocznie = wynik_grudzien.zaliczki_nalezne_narastajaco
     zaliczki_zaplacone_rocznie = wynik_grudzien.zaliczki_zaplacone_narastajaco
     kwota_do_doplaty = podatek_nalezny_roczny - zaliczki_zaplacone_rocznie
 

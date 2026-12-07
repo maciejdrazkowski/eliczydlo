@@ -33,7 +33,7 @@ def test_zdanie_dla_dra_ma_kwoty_bez_separatora_tysiecy():
         dochod_narastajaco=Decimal("0"),
         skladka_zdrowotna_narastajaco=Decimal("0"),
         zaliczka_narastajaco=Decimal("0"),
-        zaliczka_zaplacona_wczesniej=Decimal("0"),
+        zaliczki_nalezne_wczesniej=Decimal("0"),
     )
     dane = SimpleNamespace(
         wynik=w,
