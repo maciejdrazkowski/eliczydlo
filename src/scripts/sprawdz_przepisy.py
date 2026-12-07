@@ -135,7 +135,7 @@ class FrazaTytulow:
 
 #: Trafienia wyszukiwarki ELI liczone od pierwszej strony wyników (najnowsze
 #: na górze), więc nowy akt zawsze na niej wyląduje; lista `znane` obejmuje
-#: strony pierwsze próbek z 7.12.2026 i starsze pozycje z tych stron.
+#: strony pierwsze próbek i starsze pozycje z tych stron.
 FRAZY_TYTULOW: Sequence[FrazaTytulow] = (
     FrazaTytulow(
         "kwoty składki na ubezpieczenie zdrowotne",

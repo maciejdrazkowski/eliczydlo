@@ -1,7 +1,7 @@
 """Testy czujki przepisów (`scripts/sprawdz_przepisy.py`) na złotych próbkach u źródeł.
 
 Próbki w `dane/czujka_przepisy/` to rzeczywiste odpowiedzi API ELI Sejmu, kanałów
-RSS i wydania CIRFMF/ksef-api z 7.12.2026 (dane publiczne urzędowe, bez danych
+RSS i wydania CIRFMF/ksef-api (dane publiczne urzędowe, bez danych
 osobowych). Każdy test podstawia własny pobieracz (słownik adres -> bajty), więc
 nic nie wychodzi do sieci. Liczby w asercjach policzone ręcznie z treści próbek:
 złota próbka zmian ELI ma 5 pozycji, z których żadna nie dotyka aktów bazowych;
@@ -42,8 +42,8 @@ def _zaladuj(nazwa: str) -> ModuleType:
 sprawdz_przepisy = _zaladuj("sprawdz_przepisy")
 
 KATALOG_DANYCH = Path(__file__).resolve().parent / "dane" / "czujka_przepisy"
-#: Okno delty w testach: próbka zmian ELI ma wpisy z 3.12.2026, więc `since`
-#: musi sięgać przed tę datę, żeby próbka była pełna.
+#: Okno delty w testach: `since` musi sięgać przed najnowsze wpisy próbki
+#: zmian ELI, żeby próbka była pełna.
 OD = "2026-11-28T00:00:00"
 
 
@@ -126,7 +126,7 @@ def zrodla_zlote() -> FikcyjneZrodla:
     zrodla.dodaj(sprawdz_przepisy.ADRES_RSS_GUS, _zloty("gus-komunikaty-rss.xml"))
     zrodla.dodaj(sprawdz_przepisy.ADRESY_RSS_ZUS[0][0], _zloty("zus-aktualnosci-rss.xml"))
     zrodla.dodaj(sprawdz_przepisy.ADRESY_RSS_ZUS[1][0], _zloty("zus-komunikaty-techniczne-rss.xml"))
-    # Trzeci kanał ZUS (bieżące wyjaśnienia) nie ma próbki z 7.12.2026.
+    # Trzeci kanał ZUS (bieżące wyjaśnienia) nie ma złotej próbki.
     zrodla.dodaj(sprawdz_przepisy.ADRESY_RSS_ZUS[2][0], kanal_rss("Fikcyjne wyjaśnienie komórki merytorycznej"))
     zrodla.dodaj(sprawdz_przepisy.ADRES_RELEASEY_KSEF, _zloty("ksef-api-releases.json"))
     return zrodla
@@ -160,7 +160,7 @@ def test_akt_zmieniajacy_bazowy_daje_jedno_zgloszenie_z_eli_i_data() -> None:
 
 
 def test_probka_zmian_bez_falszywych_trafien() -> None:
-    """Pięć prawdziwych zmian z 3.12.2026, w tym akty notarialne, żadna nie dotyka aktów bazowych."""
+    """Pięć prawdziwych zmian ze złotej próbki, w tym akty notarialne, żadna nie dotyka aktów bazowych."""
     zrodla = FikcyjneZrodla()
     zrodla.dodaj(sprawdz_przepisy.adres_zmian(OD), _zloty("eli-changes-acts-since.json"))
     raport = _czujka.Raport()
@@ -234,7 +234,7 @@ def test_rozporzadzenie_min_wyn_nowe_a_poprzednicy_znane() -> None:
     assert [z.tytul for z in raport.zmiany] == [
         "Przepisy: nowy akt dla frazy „minimalnego wynagrodzenia” — Dz.U. 2026 poz. 1213 (DU/2026/1213)"
     ]
-    # Wejście w życie 2027-01-01 i podstawa z próbki szczegółów.
+    # Wejście w życie i podstawa prawna z próbek — obie wartości w asercjach niżej.
     assert "2027-01-01" in raport.zmiany[0].tresc
     assert "art. 2 ust. 5" in raport.zmiany[0].tresc
     assert all("DU/2025/1242" not in z.tytul for z in raport.zmiany)
@@ -358,7 +358,7 @@ def test_token_github_idzie_w_naglowku_wydani(monkeypatch: pytest.MonkeyPatch) -
 
 
 def test_akty_bazowe_pokryte_weryfikacja_z_api_eli() -> None:
-    """Każdy akt bazowy z listy skryptu ma identyfikator potwierdzony zapytaniem z 7.12.2026."""
+    """Każdy akt bazowy z listy skryptu ma identyfikator potwierdzony z prawdziwej odpowiedzi API ELI."""
     weryfikacja = _zloty_json("eli-akty-bazowe-weryfikacja.json")
     assert set(sprawdz_przepisy.AKTY_BAZOWE) <= set(weryfikacja)
 
