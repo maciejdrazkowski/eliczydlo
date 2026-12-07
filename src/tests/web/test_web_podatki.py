@@ -120,8 +120,9 @@ def test_karta_progi_pokazuje_os_i_terminy(klient, csrf_sesji, ustawienia, baza_
     assert "forma nieznana" in tekst
     assert "Brak profilu podatkowego obejmującego 1.12.2026" in tekst
     assert "RÓWNEGO tempa" in tekst  # założenie prognozy wprost
-    # Zastrzeżenie dochodu z księgi w widocznej komórce tabeli, nie w atrybucie.
-    assert "Dolne oszacowanie" in tekst
+    # Bez formy nie liczy się dochód skali i daniny, więc nie ma zastrzeżenia
+    # „Dolne oszacowanie”: strona nie pokazuje kwoty, której program nie policzył.
+    assert "Dolne oszacowanie" not in tekst
     assert "Terminy z terminarza programu do 31.12.2026" in tekst
 
 
