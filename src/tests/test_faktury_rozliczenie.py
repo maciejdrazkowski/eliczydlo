@@ -166,7 +166,6 @@ def test_roz_odmawia_gdy_zaliczki_przekraczaja_zamowienie():
 
 
 @pytest.fixture
-@pytest.fixture
 def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "rozliczenie.db")
     db.migruj(polaczenie)
