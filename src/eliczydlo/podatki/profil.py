@@ -480,6 +480,32 @@ def status_vat_biezacy(cfg: Konfiguracja, conn: sqlite3.Connection, na_dzien: da
         return cfg.status_vat
 
 
+def czynny_w_okresie(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    pierwszy_dzien: date,
+    ostatni_dzien: date,
+) -> bool:
+    """Czy podatnik był czynnym podatnikiem VAT w KTÓRYMKOLWIEK dniu okresu
+    `pierwszy_dzien`..`ostatni_dzien` (oba włącznie).
+
+    Zmiana statusu w środku okresu nie wybiera jednego dnia. Firma
+    wyrejestrowana od 15 października była czynna do 14 października, więc
+    październik nadal ma pozycję VAT. Firma zarejestrowana od 15 października
+    nie była czynna we wrześniu, więc wrzesień jej nie ma.
+
+    Każdy dzień idzie przez `status_vat_biezacy`. Dzień bez profilu liczy się
+    z `config.toml` tak samo jak tam: dla okresu sprzed pierwszego profilu
+    status pochodzi z configu, a nie z profilu."""
+    dzien = pierwszy_dzien
+    while dzien <= ostatni_dzien:
+        if status_vat_biezacy(cfg, conn, dzien) == "czynny":
+            return True
+        dzien += timedelta(days=1)
+    return False
+
+
 def kod_urzedu_dla_okresu(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

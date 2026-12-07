@@ -1,0 +1,134 @@
+"""Ekran „Rozliczenie miesiąca — Podsumowanie" (PySide6, przez prawdziwy
+wątek roboczy).
+
+Dowód od strony ODBIORCY: właściciel wpisuje okres i klika „Pokaż”, a
+okno pokazuje DOKŁADNIE ten tekst, który zwraca adapter
+(`pobierz_podsumowanie`), z banerem „WSTĘPNE” dla miesiąca otwartego.
+Błąd odczytu zdejmuje wynik sprzed błędu — tekst z zaległego zlecenia
+nie jest „aktualnym wynikiem”.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+
+import pytest
+
+pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
+pytestmark = pytest.mark.gui
+
+from eliczydlo.bledy import KonfiguracjaError
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.gui import polecenia
+from eliczydlo.gui.screens.podsumowanie_miesiaca import (
+    _POL_DANE,
+    EkranPodsumowanieMiesiaca,
+)
+from eliczydlo.gui.watek_bazy import WatekBazy
+from tests.conftest import (
+    NIP_TESTOWY,
+    kontekst_testowy,
+    oznacz_podmiot,
+    zasiej_zbieg_tytulow,
+)
+from tests.test_podsumowanie_miesiaca import _wpis
+
+ROK = 2026
+OKRES = "2026-07"
+
+
+def _cfg(tmp_path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa Firma", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
+            "podatnik": {
+                "imie": "Jan",
+                "nazwisko": "Testowy",
+                "data_urodzenia": "1990-01-01",
+                "email": "test@example.com",
+            },
+            "dzialalnosc": {"data_rozpoczecia": date(ROK, 7, 14)},
+            "sciezki": {"eksport": "eksport", "baza_danych": "test.db", "biezace": "biezace"},
+            "ksef": {"srodowisko_domyslne": "test"},
+            "podatki": {},
+            "jpk": {"kod_urzedu_skarbowego": "0202"},
+        },
+    )
+
+
+def _uruchom_watek(qtbot, pomost_zadan, tmp_path):
+    cfg = _cfg(tmp_path)
+    sciezka_bazy = tmp_path / "test.db"
+
+    conn_setup = db.polacz(sciezka_bazy)
+    db.migruj(conn_setup)
+    zasiej_zbieg_tytulow(conn_setup)
+    oznacz_podmiot(conn_setup)
+    _wpis(conn_setup, okres=OKRES, przychod="1000.00")
+    conn_setup.close()
+
+    watek = WatekBazy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    return cfg, watek, sciezka_bazy
+
+
+def test_okno_pokazuje_ten_sam_tekst_co_adapter_z_banerem_wstepne(
+    qtbot, tmp_path, pomost_zadan
+):
+    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    try:
+        ekran = EkranPodsumowanieMiesiaca(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        ekran._pole_okres.setText(OKRES)
+        with pomost_zadan.czekaj_na(qtbot, _POL_DANE):
+            ekran._pokaz()
+        assert ekran._dane is not None
+
+        # Miesiąc lipiec nie jest zamknięty — baner mówi WSTĘPNE, a przyciski
+        # PDF i e-mail stają się dostępne dopiero z danymi.
+        assert "WSTĘPNE" in ekran._baner.text()
+        assert ekran._przycisk_pdf.isEnabled() is True
+        assert ekran._przycisk_email.isEnabled() is True
+
+        conn = db.polacz(sciezka_bazy)
+        try:
+            dane = polecenia.pobierz_podsumowanie(
+                cfg, conn, OKRES, kontekst=kontekst_testowy("test GUI podsumowania")
+            )
+        finally:
+            conn.close()
+        assert ekran._tekst.toPlainText() == dane.tekst
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_blad_odczytu_zdejmuje_wynik_sprzed_bledu(qtbot, tmp_path, pomost_zadan):
+    """Wołane wprost (wzorem `test_gui_platnosci_miesiaca`): po błędzie
+    odczytu ekran NIE MA prawa zostawić tekstu poprzedniego okresu."""
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    try:
+        ekran = EkranPodsumowanieMiesiaca(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        ekran._pole_okres.setText(OKRES)
+        with pomost_zadan.czekaj_na(qtbot, _POL_DANE):
+            ekran._pokaz()
+        assert ekran._dane is not None
+
+        ekran._blad(_POL_DANE, KonfiguracjaError("awaria odczytu"))
+
+        assert ekran._dane is None
+        assert ekran._tekst.toPlainText() == ""
+        assert ekran._przycisk_pdf.isEnabled() is False
+        assert ekran._przycisk_email.isEnabled() is False
+    finally:
+        watek.zatrzymaj()
+        watek.wait()

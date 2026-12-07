@@ -107,6 +107,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pobierz_plan_kont",
         "pobierz_plan_odpisow",
         "pobierz_platnosci_miesiaca",
+        "pobierz_podsumowanie",
         "pobierz_podsumowanie_zamkniecia",
         "pobierz_pozycje_remanentu",
         "pobierz_prognoze_gotowki",
@@ -201,6 +202,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_kod_qr_przelewu",
     "zapisz_okres_ubezpieczenia",
     "zapisz_plik_zeznania_z_bajtow",
+    "zapisz_podsumowanie_pdf",
     "zapisz_profil_podatkowy",
     "zapisz_profil_ubezpieczonego",
     "zapisz_remanent_koncowy",
@@ -243,6 +245,9 @@ _ZAPISY_Z_OPISEM: dict[str, OpisZapisu] = {
     # testach, na serwerze połączenie buduje sama usługa), a list wychodzi
     # poza księgę — potwierdzenie na liście niżej.
     "wyslij_fakture_email": OpisZapisu(dokladane_na_serwerze=("klient",)),
+    # SMTP podsumowania miesiąca: ten sam kształt co `wyslij_fakture_email`
+    # — transportu okno nie przesyła, list wychodzi z serwera.
+    "wyslij_podsumowanie_email": OpisZapisu(dokladane_na_serwerze=("klient",)),
     # E-Deklaracje: plik XML leży na laptopie, na serwer idą jego bajty.
     # `kwota_przychodu` to dane autoryzujące.
     "wyslij_zeznanie_testowo_edeklaracje": OpisZapisu(
@@ -277,7 +282,7 @@ ZAPISY: Mapping[str, OpisZapisu] = MappingProxyType(
 #: Zapisy o skutku nieodwracalnym albo wychodzącym poza księgę: wysyłka
 #: dokumentu do KSeF (wystawienie z wysyłką, dosyłka, korekta), wysyłka JPK do
 #: bramki, zamknięcie miesiąca i roku, ręczne rozstrzygnięcie próby KSeF,
-#: wysyłka faktury e-mailem do kontrahenta.
+#: wysyłka faktury e-mailem do kontrahenta i podsumowania miesiąca mailem.
 #: Potwierdzenia tych kroków żyją w dialogach okna, więc wykonawca przyjmie je
 #: tylko z jawnym potwierdzeniem w żądaniu.
 WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
@@ -288,6 +293,7 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "zamknij_rok",
         "rozstrzygnij_probe_ksef_recznie",
         "wyslij_fakture_email",
+        "wyslij_podsumowanie_email",
     }
 )
 

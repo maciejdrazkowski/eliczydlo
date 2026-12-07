@@ -151,6 +151,7 @@ from eliczydlo.uslugi import kursy as uslugi_kursy
 from eliczydlo.uslugi import prognoza_gotowki as uslugi_prognoza_gotowki
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import podmiot as uslugi_podmiot
+from eliczydlo.uslugi import podsumowanie as uslugi_podsumowanie
 from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
 from eliczydlo.uslugi import rejestr_podmiotow as uslugi_rejestr_podmiotow
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
@@ -2477,6 +2478,66 @@ def zapisz_kod_qr_przelewu(
     z klikniętego wiersza tabeli — adapter niczego nie liczy i niczego
     nie uzupełnia."""
     return uslugi_przelew_qr.generuj(cfg, conn, okres, rodzaj, kontekst=kontekst)
+
+
+def pobierz_podsumowanie(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    kontekst: Kontekst,
+    dzisiaj: date | None = None,
+) -> uslugi_podsumowanie.DanePodsumowania:
+    """Czysty odczyt podsumowania miesiąca (`uslugi.podsumowanie
+    .dane_podsumowania`) — tekst jest w wyniku, więc okno i strona
+    pokazują dokładnie ten sam napis co CLI i PDF. `dzisiaj` pozwala
+    stronie podać dzień swojego zegara; puste znaczy „dziś”."""
+    return uslugi_podsumowanie.dane_podsumowania(cfg, conn, okres, dzisiaj=dzisiaj)
+
+
+def zapisz_podsumowanie_pdf(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    kontekst: Kontekst,
+    dzisiaj: date | None = None,
+) -> Path:
+    """PDF podsumowania miesiąca (`uslugi.podsumowanie.zapisz_pdf`) —
+    wspólna droga przycisku w oknie i POST-u na stronie; CLI woła tę samą
+    funkcję wprost, więc plik w `20_BIEZACE/<rok>/podsumowania/`, wpis
+    `podsumowanie_pdf_zapisane` w dzienniku zdarzeń i treść dokumentu są
+    te same niezależnie od powłoki."""
+    return uslugi_podsumowanie.zapisz_pdf(
+        cfg, conn, okres, kontekst=kontekst, dzisiaj=dzisiaj
+    )
+
+
+def wyslij_podsumowanie_email(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    odbiorcy: tuple[str, ...],
+    *,
+    kontekst: Kontekst,
+    tresc: str | None = None,
+    klient: uslugi_mail.KlientSMTP | None = None,
+) -> uslugi_mail.WynikWysylkiWiadomosci:
+    """Podsumowanie miesiąca mailem — `uslugi.podsumowanie.wyslij_email`.
+    `klient` to transport wstrzykiwany w testach; kolejka i okno go nie
+    podają. Strona zleca ten adapter rodzajem `podsumowanie_email` przez
+    `uslugi.kolejka.zlec` (strona nie ma sieci), okno i wiersz poleceń
+    wołają go wprost — połączenie SMTP następuje wyłącznie na polecenie
+    właściciela, rodzaj nie jest nigdzie zaplanowany w tle."""
+    return uslugi_podsumowanie.wyslij_email(
+        cfg,
+        conn,
+        okres,
+        odbiorcy=odbiorcy,
+        kontekst=kontekst,
+        tresc=tresc,
+        klient=klient,
+    )
 
 
 # --- Płatności ---

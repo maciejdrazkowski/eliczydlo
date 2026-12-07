@@ -67,6 +67,7 @@ RODZAJE: frozenset[str] = frozenset(
         "edeklaracje_wyslij_test_z_konfiguracji",
         "edeklaracje_status_test",
         "faktura_email",
+        "podsumowanie_email",
         "aktualizacja_sprawdz",
         "ksef_wniosek_certyfikat",
     }
@@ -158,6 +159,7 @@ PARAMETRY: dict[str, dict[str, str]] = {
     "edeklaracje_wyslij_test_z_konfiguracji": {"sciezka_xml": "sciezka", "okres": "str?", "sha256": "str?"},
     "edeklaracje_status_test": {"ref_id": "str", "sciezka_xml": "sciezka", "okres": "str?"},
     "faktura_email": {"faktura_id": "int", "odbiorcy": "lista", "tresc": "str?"},
+    "podsumowanie_email": {"okres": "str", "odbiorcy": "lista", "tresc": "str?"},
 }
 
 STANY_KONCOWE: frozenset[str] = frozenset({"zakonczone", "blad"})

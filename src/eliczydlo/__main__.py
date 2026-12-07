@@ -93,7 +93,9 @@ def _kontekst(cfg: Konfiguracja, powod: str) -> Kontekst:
 
 
 def _brama_rodzaju_ksiegi(
-    args: argparse.Namespace, wymagaj: Callable[[Konfiguracja], None]
+    args: argparse.Namespace,
+    wymagaj: Callable[[Konfiguracja], None],
+    prefiks: str = "BŁĄD",
 ) -> int | None:
     """Kod wyjścia odmowy, gdy polecenie nie należy do tego podmiotu —
     albo `None`, gdy wolno je wykonać.
@@ -110,13 +112,17 @@ def _brama_rodzaju_ksiegi(
     na zdanie i kod 1 — bez traceback, bo to jest odpowiedź dla
     właściciela, a nie awaria programu. Ten sam kształt ma odmowa
     podmiotu bez pola `forma_prawna` w `config.toml`: `cfg.rodzaj_ksiegi`
-    nie zgaduje księgi, a program nie ma prawa jej zgadnąć za niego."""
+    nie zgaduje księgi, a program nie ma prawa jej zgadnąć za niego.
+
+    `prefiks` to słowo przed dwukropkiem w zdaniu odmowy. Tor podsumowania
+    podaje `ODMOWA`, jak każda inna odmowa podsumowania; pozostałe tory
+    zostają przy `BŁĄD`."""
     from eliczydlo.core import config as core_config
 
     try:
         wymagaj(core_config.wczytaj(sciezka_config=args.config))
     except KonfiguracjaError as e:
-        print(f"BŁĄD: {e}")
+        print(f"{prefiks}: {e}")
         return 1
     return None
 
@@ -144,12 +150,12 @@ def _odmowa_po_otwarciu_bazy(conn: sqlite3.Connection, blad: Exception) -> int:
     return 1
 
 
-def _brama_kpir(args: argparse.Namespace) -> int | None:
+def _brama_kpir(args: argparse.Namespace, prefiks: str = "BŁĄD") -> int | None:
     """Tor KPiR: księga podatkowa, remanenty, zamknięcia miesiąca i roku,
     PIT-36L/PIT-36, składka zdrowotna przedsiębiorcy, JPK_PKPiR."""
     from eliczydlo.uslugi import kpir as uslugi_kpir
 
-    return _brama_rodzaju_ksiegi(args, uslugi_kpir.wymagaj_kpir)
+    return _brama_rodzaju_ksiegi(args, uslugi_kpir.wymagaj_kpir, prefiks)
 
 
 def _brama_ksiegi_handlowe(args: argparse.Namespace) -> int | None:
@@ -6324,6 +6330,82 @@ def _polecenie_podatki_qr_przelew(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_podsumowanie_miesiac(args: argparse.Namespace) -> int:
+    """`podsumowanie miesiac --okres RRRR-MM`: tekst miesiąca prostym
+    językiem — te same zdania, które pokazują okno i strona oraz niosą
+    PDF i list (`uslugi.podsumowanie.dane_podsumowania` składa istniejące
+    wyliczenia; żaden model językowy nie bierze w tym udziału)."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.uslugi import podsumowanie as uslugi_podsumowanie
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        dane = uslugi_podsumowanie.dane_podsumowania(cfg, conn, args.okres)
+    except BladProgramuError as blad:
+        print(f"ODMOWA: {blad}")
+        return 1
+    finally:
+        conn.close()
+    print(dane.tekst)
+    return 0
+
+
+def _polecenie_podsumowanie_pdf(args: argparse.Namespace) -> int:
+    """`podsumowanie pdf --okres RRRR-MM`: PDF z tym samym tekstem co
+    okno, strona i CLI. Plik trafia do `20_BIEZACE/<rok>/podsumowania/`,
+    a dowodem zapisu jest wpis `podsumowanie_pdf_zapisane` w
+    dziennik_zdarzen, nie napis w konsoli."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.uslugi import podsumowanie as uslugi_podsumowanie
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        sciezka = uslugi_podsumowanie.zapisz_pdf(
+            cfg,
+            conn,
+            args.okres,
+            kontekst=_kontekst(cfg, f"podsumowanie pdf {args.okres}"),
+        )
+    except BladProgramuError as blad:
+        print(f"ODMOWA: {blad}")
+        print("Plik NIE powstał.")
+        return 1
+    finally:
+        conn.close()
+    print(f"Zapisano: {sciezka}")
+    print("Dowód:     wpis podsumowanie_pdf_zapisane w dziennik_zdarzen")
+    return 0
+
+
+def _polecenie_podsumowanie_email(args: argparse.Namespace) -> int:
+    """`podsumowanie email --okres RRRR-MM --do ADRES`: podsumowanie z PDF
+    w załączniku przez SMTP (`uslugi.mail`). Połączenie z serwerem
+    pocztowym powstaje TYLKO w tym poleceniu; strona wysyła to samo przez
+    kolejkę (rodzaj `podsumowanie_email`), okno adapterem
+    `klienci.polecenia.wyslij_podsumowanie_email`. Dowodem wysyłki jest
+    wpis `podsumowanie_email_wyslane` w dziennik_zdarzen."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.uslugi import podsumowanie as uslugi_podsumowanie
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_podsumowanie.wyslij_email(
+            cfg,
+            conn,
+            args.okres,
+            odbiorcy=tuple(args.do),
+            kontekst=_kontekst(cfg, f"podsumowanie email {args.okres}"),
+            tresc=args.tresc,
+        )
+    except BladProgramuError as blad:
+        print(f"ODMOWA: {blad}")
+        return 1
+    finally:
+        conn.close()
+    print(uslugi_podsumowanie.opis_wysylki(wynik))
+    return 0
+
+
 #: Pola `ustawienia firma --zmien KLUCZ=WARTOŚĆ`: klucz `sekcja.pole`
 #: z `config.toml` -> pole `uslugi.ustawienia.DaneFirmy`, z którego CLI
 #: bierze wartość PRZED zmianą. Ten sam zestaw co `_POLA` ekranu
@@ -8547,6 +8629,40 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="co sprawdzono przed obejściem blokady — wymagane razem z --mimo-ostrzezen",
     )
 
+    # --- podsumowanie miesiąca ---
+    podsumowanie_parser = subparsers.add_parser(
+        "podsumowanie",
+        help="tekst miesiąca dla właściciela: księga, podatki i składki, zmiany, skrzynka pracy",
+    )
+    podsumowanie_sub = podsumowanie_parser.add_subparsers(dest="podsumowanie_polecenie")
+
+    podsumowanie_miesiac_parser = podsumowanie_sub.add_parser(
+        "miesiac", help="wypisz tekst podsumowania miesiąca"
+    )
+    podsumowanie_miesiac_parser.add_argument("--okres", required=True, metavar="RRRR-MM")
+
+    podsumowanie_pdf_parser = podsumowanie_sub.add_parser(
+        "pdf", help="zapisz podsumowanie miesiąca jako PDF"
+    )
+    podsumowanie_pdf_parser.add_argument("--okres", required=True, metavar="RRRR-MM")
+
+    podsumowanie_email_parser = podsumowanie_sub.add_parser(
+        "email", help="wyślij podsumowanie miesiąca mailem (PDF w załączniku)"
+    )
+    podsumowanie_email_parser.add_argument("--okres", required=True, metavar="RRRR-MM")
+    podsumowanie_email_parser.add_argument(
+        "--do",
+        action="append",
+        required=True,
+        metavar="ADRES",
+        help="adres odbiorcy; argument powtarzalne",
+    )
+    podsumowanie_email_parser.add_argument(
+        "--tresc",
+        default=None,
+        help="dopisek na początku treści listu",
+    )
+
     # --- faktury ---
     faktury_parser = subparsers.add_parser("faktury", help="faktury sprzedaży, FA(3), wysyłka KSeF")
     faktury_sub = faktury_parser.add_subparsers(dest="faktury_polecenie")
@@ -10291,6 +10407,19 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_podatki_wydruk_skladki(args)
         if args.podatki_polecenie == "qr-przelew":
             return _polecenie_podatki_qr_przelew(args)
+    if args.polecenie == "podsumowanie":
+        # Tor KPiR: dochód księgi, zaliczka PIT i składka przedsiębiorcy
+        # są pojęciami księgi podatkowej — spółka dostaje odmowę z bramy,
+        # zanim cokolwiek policzy się albo otworzy.
+        odmowa = _brama_kpir(args, prefiks="ODMOWA")
+        if odmowa is not None:
+            return odmowa
+        if args.podsumowanie_polecenie == "miesiac":
+            return _polecenie_podsumowanie_miesiac(args)
+        if args.podsumowanie_polecenie == "pdf":
+            return _polecenie_podsumowanie_pdf(args)
+        if args.podsumowanie_polecenie == "email":
+            return _polecenie_podsumowanie_email(args)
     if args.polecenie == "dokumenty":
         if getattr(args, "dokumenty_polecenie", None) == "duplikat":
             return _polecenie_dokumenty_duplikat(args)

@@ -107,7 +107,7 @@ _EKRANY_CELOW = {
 }
 #: Ekrany, które biorą okres z `?okres=` — odsyłacz niesie wybrany miesiąc.
 _EKRANY_Z_OKRESEM = frozenset(
-    {"bank", "kontrola_miesiaca", "wyliczenia_miesiaca", "wysylki_miesiaca", "platnosci_miesiaca", "podatki", "zamkniecie_krok7"}
+    {"bank", "kontrola_miesiaca", "wyliczenia_miesiaca", "wysylki_miesiaca", "platnosci_miesiaca", "podsumowanie_miesiaca", "podatki", "zamkniecie_krok7"}
 )
 
 _RODZAJ_PRIORYTETU = {"Wysoki": "blad", "Średni": "uwaga", "Niski": "neutralny"}

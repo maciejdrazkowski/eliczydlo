@@ -32,6 +32,7 @@ ADAPTERY: dict[str, str] = {
     "edeklaracje_wyslij_test_z_konfiguracji": "wyslij_zeznanie_testowo_edeklaracje_z_konfiguracji",
     "edeklaracje_status_test": "sprawdz_status_zeznania_testowo_edeklaracje",
     "faktura_email": "wyslij_fakture_email",
+    "podsumowanie_email": "wyslij_podsumowanie_email",
     "aktualizacja_sprawdz": "sprawdz_aktualizacje_programu",
 }
 

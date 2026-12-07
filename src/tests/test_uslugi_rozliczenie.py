@@ -644,4 +644,4 @@ def test_obie_wplaty_za_okres_koncza_krok_platnosci(conn):
 def test_liczebnik_odmienia_sie_po_polsku(ile, oczekiwane):
     """„3 warunek niespełniony" wygląda jak usterka programu i podważa
     zaufanie do reszty komunikatu, który mówi o pieczętowaniu księgi."""
-    assert rozliczenie._liczebnik(ile, "warunek", "warunki", "warunków") == oczekiwane
+    assert rozliczenie.liczebnik(ile, "warunek", "warunki", "warunków") == oczekiwane

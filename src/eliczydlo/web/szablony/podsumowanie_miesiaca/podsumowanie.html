@@ -1,0 +1,43 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import komunikat, przycisk_pobrania with context %}
+{% from "rozliczenie/_wspolne.html" import wybor_okresu %}
+{% block tytul %}Podsumowanie miesiąca{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/rozliczenie.css') }}">{% endblock %}
+{% block podtytul %}<p class="podtytul">{{ okres_nazwa }}{% if dane and dane.wstepne %} — wstępne{% endif %}</p>{% endblock %}
+{% block akcje %}{{ wybor_okresu(okres) }}{% endblock %}
+{% block tresc %}
+{% if odmowa %}
+<section>
+  {{ komunikat("blad", "Nie udało się złożyć podsumowania za ten okres. " ~ odmowa) }}
+</section>
+{% elif dane %}
+<section aria-labelledby="naglowek-podsumowania">
+  <h2 id="naglowek-podsumowania">Tekst miesiąca</h2>
+  <p class="przytlumiony">{{ dane.baner }}</p>
+  <div class="podsumowanie-tekst">{{ dane.tekst }}</div>
+  <div class="podsumowanie-akcje">
+    <form method="post" action="/podsumowanie/pdf" hx-post="/podsumowanie/pdf" hx-target="#wynik-pdf" class="form-w-linii">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="okres" value="{{ okres }}">
+      <input type="hidden" name="token_operacji" value="{{ token_pdf }}">
+      <button type="submit">Zapisz PDF</button>
+      <span class="przytlumiony">Plik trafia też do dokumentów bieżącego roku; odpowiedź to pobieranie.</span>
+    </form>
+    <form method="post" action="/podsumowanie/email" hx-post="/podsumowanie/email" hx-target="#wynik-email">
+      <h3>Wyślij e-mailem</h3>
+      <p class="przytlumiony">List z PDF w załączniku idzie przez kolejkę workera; odmowy (zły adres, brak konfiguracji albo hasła SMTP) pokażą się poniżej po sprawdzeniu stanu zadania.</p>
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="okres" value="{{ okres }}">
+      <input type="hidden" name="token_operacji" value="{{ token_email }}">
+      <label for="odbiorcy-podsumowania">Odbiorcy (adresy rozdzielone przecinkiem)</label>
+      <input type="text" id="odbiorcy-podsumowania" name="odbiorcy" placeholder="wlasciciel@example.test" required autocomplete="off">
+      <label for="dopisek-podsumowania">Dopisek na początku treści (opcjonalny)</label>
+      <textarea id="dopisek-podsumowania" name="tresc" rows="3"></textarea>
+      <button type="submit">Wyślij e-mailem</button>
+    </form>
+    <div id="wynik-pdf" aria-live="polite"></div>
+    <div id="wynik-email" aria-live="polite"></div>
+  </div>
+</section>
+{% endif %}
+{% endblock %}

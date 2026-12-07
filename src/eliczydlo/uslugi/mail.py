@@ -31,7 +31,7 @@ from email.message import EmailMessage
 from collections.abc import Mapping, Sequence
 from typing import Literal, Protocol
 
-from eliczydlo.bledy import FakturyError, KonfiguracjaError, NieprawidloweDaneError
+from eliczydlo.bledy import BladProgramuError, FakturyError, KonfiguracjaError, NieprawidloweDaneError
 from eliczydlo.core import dziennik, sekrety
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -156,6 +156,30 @@ def _odbiorcy(odbiorcy: Sequence[str]) -> tuple[str, ...]:
             f"coś@domena.domena): {', '.join(repr(o) for o in zle)}.",
             kod="faktury.email_zly_adres",
         )
+    return czyste
+
+
+def _haslo_smtp(cfg: Konfiguracja) -> str:
+    haslo = sekrety.wczytaj_haslo_smtp(cfg)
+    if haslo is None:
+        raise KonfiguracjaError(
+            "Brak hasła konta SMTP. Na laptopie (źródło sekretów dpapi): "
+            "uruchom `python -m eliczydlo sekrety zaszyfruj-haslo-smtp` i "
+            "wklej wypisany wpis do secrets.toml w sekcji [mail]. Na "
+            "serwerze: zaszyfruj hasło poleceniem systemd-creds jako "
+            "poświadczenie <NIP>.haslo_smtp.", kod="konfiguracja.mail_brak_hasla"
+        )
+    return haslo
+
+
+def sprawdz_wysylke(cfg: Konfiguracja, odbiorcy: Sequence[str]) -> tuple[str, ...]:
+    """Odmowy, które stoją przed każdą wysyłką: adresy, sekcja `[mail]` i
+    hasło. Wołający, który buduje załącznik PRZED wysyłką, woła to najpierw —
+    odmowa nie zostawia wtedy pliku ani wpisu o załączniku. Zwraca adresy
+    oczyszczone tak jak `wyslij_wiadomosc`."""
+    czyste = _odbiorcy(odbiorcy)
+    ustawienia_mail(cfg)
+    _haslo_smtp(cfg)
     return czyste
 
 
@@ -358,4 +382,124 @@ def wyslij_fakture(
                 nazwa_zalacznika_faktury(numer, "pdf"),
                 nazwa_zalacznika_faktury(numer, "xml"),
             ),
+        )
+
+
+@dataclass(frozen=True)
+class WynikWysylkiWiadomosci:
+    """Wynik `wyslij_wiadomosc` — list z jednym załącznikiem, poza tor
+    faktury (podsumowanie miesiąca i przyszłe listy tego kształtu)."""
+
+    temat: str
+    odbiorcy: tuple[str, ...]
+    zalaczniki: tuple[str, ...]
+
+
+def _wiadomosc_z_zalacznikiem(
+    ust: UstawieniaMail,
+    odbiorcy: tuple[str, ...],
+    temat: str,
+    tresc: str,
+    zalacznik_nazwa: str,
+    zalacznik_bajty: bytes,
+    maintype: str,
+    subtype: str,
+) -> EmailMessage:
+    wiadomosc = EmailMessage()
+    wiadomosc["From"] = ust.nadawca
+    wiadomosc["To"] = ", ".join(odbiorcy)
+    wiadomosc["Subject"] = temat
+    wiadomosc.set_content(tresc)
+    wiadomosc.add_attachment(
+        zalacznik_bajty, maintype=maintype, subtype=subtype, filename=zalacznik_nazwa
+    )
+    return wiadomosc
+
+
+def wyslij_wiadomosc(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    temat: str,
+    tresc: str,
+    zalacznik_nazwa: str,
+    zalacznik_bajty: bytes,
+    zalacznik_typ: tuple[str, str],
+    odbiorcy: Sequence[str],
+    kontekst: Kontekst,
+    rodzaj_wpisu: str,
+    klient: KlientSMTP | None = None,
+    timeout: float = _SMTP_TIMEOUT_S,
+) -> WynikWysylkiWiadomosci:
+    """Jeden list z jednym załącznikiem — wspólna maszyna SMTP toru
+    faktur (`ustawienia_mail`, `_odbiorcy`, `_polacz`, wpis dziennika w
+    TEJ SAMEJ transakcji co wysyłka), bez wiedzy o fakturach. Nazwa wpisu
+    dziennika (`rodzaj_wpisu`) należy do wołającego, bo dowód wysyłki
+    opisuje jego operację (`uslugi.podsumowanie` pisze
+    `podsumowanie_email_wyslane`). Odmowy (adresy, konfiguracja, hasło)
+    stoją PRZED połączeniem, jak w `wyslij_fakture`; `klient` i `timeout`
+    są wstrzykiwane w testach, kolejka i wiersz poleceń ich nie podają."""
+    czyste = _odbiorcy(odbiorcy)
+    ust = ustawienia_mail(cfg)
+    haslo = _haslo_smtp(cfg)
+    maintype, subtype = zalacznik_typ
+    wiadomosc = _wiadomosc_z_zalacznikiem(
+        ust, czyste, temat, tresc, zalacznik_nazwa, zalacznik_bajty, maintype, subtype
+    )
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            dziennik.zapisz_probe(
+                conn,
+                operacja=rodzaj_wpisu,
+                encja="mail",
+                dane_przed={
+                    "temat": temat,
+                    "odbiorcy": list(czyste),
+                    "zalacznik": zalacznik_nazwa,
+                    "host": ust.host,
+                    "port": ust.port,
+                },
+            )
+            odrzucone: Mapping[str, object]
+            try:
+                if klient is not None:
+                    # Transport wstrzyknięty (test) NIE jest zamykany:
+                    # jego cyklem życia zarządza ten, który go podał.
+                    klient.login(ust.uzytkownik, haslo)
+                    odrzucone = klient.send_message(wiadomosc)
+                else:
+                    polaczenie = _polacz(ust, timeout)
+                    try:
+                        polaczenie.login(ust.uzytkownik, haslo)
+                        odrzucone = polaczenie.send_message(wiadomosc)
+                    finally:
+                        polaczenie.quit()
+            except (smtplib.SMTPException, OSError) as blad:
+                raise BladProgramuError(
+                    f"Wysyłka e-maila do serwera {ust.host}:{ust.port} nie "
+                    f"powiodła się: {blad}. Nic nie wysłano; wpis o próbie "
+                    "został w dzienniku zdarzeń.",
+                    kod="mail.wysylka",
+                ) from blad
+            if odrzucone:
+                raise BladProgramuError(
+                    f"Serwer {ust.host} odrzucił odbiorców: "
+                    f"{', '.join(sorted(odrzucone))}. Reszta nie doszła — "
+                    "powtórz wysyłkę po poprawieniu adresów.",
+                    kod="mail.odbiorcy_odrzuceni",
+                )
+            dziennik.zapisz(
+                conn,
+                rodzaj_wpisu,
+                encja="mail",
+                dane_po={
+                    "temat": temat,
+                    "odbiorcy": list(czyste),
+                    "zalacznik": zalacznik_nazwa,
+                    "host": ust.host,
+                    "port": ust.port,
+                },
+            )
+        return WynikWysylkiWiadomosci(
+            temat=temat, odbiorcy=czyste, zalaczniki=(zalacznik_nazwa,)
         )

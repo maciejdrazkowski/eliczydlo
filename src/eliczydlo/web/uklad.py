@@ -29,6 +29,7 @@ IKONY_EKRANOW: dict[str, str] = {
     "wysylki_miesiaca": "wysylka",
     "platnosci_miesiaca": "portfel",
     "zamkniecie_krok7": "klodka",
+    "podsumowanie_miesiaca": "raport",
     "ksiega": "ksiega",
     "srodki_trwale": "paczka",
     "remanenty": "spis",
