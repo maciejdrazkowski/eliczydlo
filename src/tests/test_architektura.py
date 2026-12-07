@@ -2615,7 +2615,9 @@ def test_regula_8_pit37_listy_wyczerpuja_publiczne_funkcje():
 # ---------------------------------------------------------------------
 # Reguła 20: klasa wyjątku w pakiecie ma jedno
 # z trzech miejsc: listę dziedzin w `eliczydlo/bledy.py`, listę klas
-# poza taksonomią albo łapacz w produkcji
+# poza taksonomią albo łapacz w produkcji. Nazwa z listy dziedzin poza
+# `bledy.py` to naruszenie zawsze: łapacz liczy się po nazwie, więc nie
+# odróżni drugiej klasy o tej samej nazwie.
 #
 # Porządek klas błędów: baza `BladProgramuError`, 23 klasy dziedzin
 # i 5 klas z polami żyją wyłącznie w `bledy.py`; klasy protokołu okna
@@ -2753,19 +2755,25 @@ def _lapane_nazwy(drzewo: ast.Module) -> set[str]:
 
 def _naruszenia_20(korzen: Path) -> list[str]:
     """Klasy błędów poza porządkiem: w `bledy.py` tylko lista dziedzin,
-    klas z polami i baza; poza `bledy.py` lista poza taksonomią albo łapacz
-    w produkcji."""
+    klas z polami i baza. Poza `bledy.py` nazwa z tej listy to naruszenie
+    zawsze, nawet z łapaczem, bo łapacz liczy się po nazwie i nie odróżni
+    drugiej klasy o tej samej nazwie. Pozostałe klasy: lista poza
+    taksonomią albo łapacz w tym samym drzewie."""
+    dziedziny = _DZIEDZINY | _Z_POLAMI | {"BladProgramuError"}
     lapacze: set[str] = set()
-    for sciezka in _wszystkie_pliki_py(PACKAGE_ROOT):
+    for sciezka in _wszystkie_pliki_py(korzen):
         lapacze |= _lapane_nazwy(_parsuj(sciezka))
     naruszenia = []
     for wzgledna, linia, nazwa in _klasy_wyjatkow_z_ast(korzen):
         pelna = f"{wzgledna}:{linia}"
-        if wzgledna.endswith("bledy.py"):
-            if nazwa not in _DZIEDZINY | _Z_POLAMI | {"BladProgramuError"}:
+        if wzgledna == "bledy.py":
+            if nazwa not in dziedziny:
                 naruszenia.append(
                     f"{pelna}: klasa w `bledy.py` poza listą dziedzin, klas z polami i bazą"
                 )
+            continue
+        if nazwa in dziedziny:
+            naruszenia.append(f"{pelna}: nazwa dziedziny błędu poza `bledy.py`")
             continue
         if nazwa in _POZA:
             continue
@@ -2780,7 +2788,7 @@ def test_regula_20_klasy_bledow_sa_na_liscie_albo_maja_lapacza():
     miejsce w produkcji, które ją łapie po nazwie (`except` albo
     `isinstance`). Nowa odmowa programu bez miejsca w taksonomii czerwieni
     ten test zamiast po cichu rosnąć jako kolejna klasa-zdanie. Przypadki
-    odrzucane (klasa bez łapacza, klasa w `bledy.py` poza listą) są w
+    odrzucane (klasa bez łapacza, nazwa dziedziny poza `bledy.py`, klasa w `bledy.py` poza listą) są w
     `test_regula_20_mutacja_czerwieni`."""
     naruszenia = _naruszenia_20(PACKAGE_ROOT)
     assert not naruszenia, "Klasy błędów poza porządkiem:\n  " + "\n  ".join(naruszenia)
@@ -2791,6 +2799,11 @@ def test_regula_20_klasy_bledow_sa_na_liscie_albo_maja_lapacza():
     [
         ("uslugi/proba.py", "class ProbnyBladError(Exception):\n    pass\n"),
         ("bledy.py", "class ProbnyBladError(Exception):\n    pass\n"),
+        ("uslugi/xbledy.py", "class KsiegiError(Exception):\n    pass\n"),
+        (
+            "uslugi/proba.py",
+            "class KsiegiError(Exception):\n    pass\n\ntry:\n    pass\nexcept KsiegiError:\n    pass\n",
+        ),
     ],
 )
 def test_regula_20_mutacja_czerwieni(tmp_path, plik, tresc):
@@ -2800,13 +2813,16 @@ def test_regula_20_mutacja_czerwieni(tmp_path, plik, tresc):
 
 def test_regula_20_przepuszcza_liste_i_lapacza(tmp_path):
     """Druga strona dowodu: dziedzina z listy w `bledy.py`, klasa z listy
-    poza taksonomią i klasa łapana po nazwie w produkcji przechodzą."""
+    poza taksonomią i klasa łapana po nazwie w tym samym drzewie przechodzą.
+    Łapacz jest w drzewie tymczasowym, nie w produkcji, więc test nie zależy
+    od tego, co produkcja łapie."""
     korzen = _drzewo_tymczasowe(
         tmp_path,
         {
             "bledy.py": "class RozliczenieError(Exception):\n    pass\n",
             "klienci/proba.py": "class OdmowaSerweraError(Exception):\n    pass\n",
-            "uslugi/proba.py": "class KsiegiError(Exception):\n    pass\n",
+            "uslugi/proba.py": "class ProbaLapanaError(Exception):\n    pass\n",
+            "__main__.py": "try:\n    pass\nexcept ProbaLapanaError:\n    pass\n",
         },
     )
     assert _naruszenia_20(korzen) == [], _naruszenia_20(korzen)
