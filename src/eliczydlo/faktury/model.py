@@ -228,6 +228,20 @@ def podsumuj_pozycje(pozycje: tuple["PozycjaFaktury", ...]) -> Sumy:
     )
 
 
+def dzien_kursu_vat(data_sprzedazy: date, data_wystawienia: date) -> date:
+    """Dzień, przed którym ma być opublikowana tabela kursu VAT (art. 31a ust. 1
+    ustawy o VAT). Program nie zna dnia powstania obowiązku z pewnością, więc
+    bierze wcześniejszą z dat: odmowa jest zachowawcza. Propozycję kursu w
+    formularzu liczy z tego samego dnia."""
+    return min(data_sprzedazy, data_wystawienia)
+
+
+def dzien_kursu_pit(data_sprzedazy: date, data_wystawienia: date) -> date:
+    """Dzień uzyskania przychodu, przed którym ma być opublikowana tabela kursu do
+    KPiR (art. 11a ust. 1 ustawy o PIT). Dzień wyznacza ta sama reguła, którą liczy KPiR."""
+    return data_przychodu_pit(data_sprzedazy, data_wystawienia)
+
+
 @dataclass(frozen=True)
 class KursNbp:
     """Kurs średni NBP zatwierdzony przez użytkownika dla faktury w walucie
@@ -242,8 +256,8 @@ class KursNbp:
     def __post_init__(self) -> None:
         if not re.fullmatch(r"[A-Z]{3}", self.waluta) or self.waluta == "PLN":
             raise ValueError(f"Kurs NBP dotyczy waluty obcej, otrzymano {self.waluta!r}.")
-        if self.kurs <= 0:
-            raise ValueError("Kurs NBP musi być dodatni.")
+        if not self.kurs.is_finite() or self.kurs <= 0:
+            raise ValueError("Kurs NBP musi być skończoną liczbą dodatnią.")
         if not re.fullmatch(r"\d{1,3}/A/NBP/\d{4}", self.tabela):
             raise ValueError(
                 f"Numer tabeli NBP {self.tabela!r} nie ma kształtu '173/A/NBP/2026'."
@@ -276,6 +290,17 @@ class Podmiot:
             raise ValueError(
                 f"Numer VAT UE wymaga kraju z UE, otrzymano {self.kod_kraju!r}."
             )
+        if self.rodzaj_id == "vat_ue":
+            # Wzorzec NrVatUE z XSD FA(3): 1-12 znaków, cyfry i wielkie litery, bez spacji.
+            if not re.fullmatch(r"[0-9A-Z+*]{1,12}", self.nip):
+                raise ValueError(
+                    f"Numer VAT UE {self.nip!r} ma zły kształt: 1-12 cyfr i wielkich liter, bez spacji i myślników."
+                )
+            prefiks = prefiks_vat_ue(self.kod_kraju)
+            if self.nip.startswith(prefiks):
+                raise ValueError(
+                    f"Numer VAT UE podaje się bez prefiksu kraju, a {self.nip!r} zaczyna się od {prefiks!r}."
+                )
 
 
 @dataclass(frozen=True)
@@ -415,7 +440,7 @@ class DaneFaktury:
         # Kurs VAT: z ostatniego dnia roboczego przed dniem powstania obowiązku
         # podatkowego (art. 31a ust. 1). Program nie zna tego dnia z pewnością,
         # więc bierze wcześniejszą z dat faktury i sprzedaży.
-        dzien_obowiazku = min(self.data_sprzedazy, self.data_wystawienia)
+        dzien_obowiazku = dzien_kursu_vat(self.data_sprzedazy, self.data_wystawienia)
         if self.kurs.data_publikacji >= dzien_obowiazku:
             raise ValueError(
                 "Kurs VAT musi pochodzić z tabeli opublikowanej przed dniem powstania "
@@ -423,7 +448,7 @@ class DaneFaktury:
             )
         # Kurs KPiR: z dnia poprzedzającego dzień uzyskania przychodu (art. 11a
         # ust. 1 ustawy o PIT). Dzień przychodu wyznacza ta sama reguła co KPiR.
-        dzien_przychodu = data_przychodu_pit(self.data_sprzedazy, self.data_wystawienia)
+        dzien_przychodu = dzien_kursu_pit(self.data_sprzedazy, self.data_wystawienia)
         if self.kurs_pit.data_publikacji >= dzien_przychodu:
             raise ValueError(
                 "Kurs KPiR musi pochodzić z tabeli opublikowanej przed dniem uzyskania "
@@ -437,7 +462,7 @@ class DaneFaktury:
         if zle:
             raise ValueError(
                 f"Faktura w walucie obcej przyjmuje tylko stawki {list(STAWKI_ZAGRANICZNE)}, "
-                f"a podano {zle}. Podatek w walucie obcej dołączy się w osobnej wersji."
+                f"a podano {zle}. Stawki z podatkiem w walucie obcej nie są obsługiwane."
             )
         if any(p.zalacznik_15 for p in self.pozycje):
             raise ValueError(

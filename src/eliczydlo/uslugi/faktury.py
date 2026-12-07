@@ -842,8 +842,8 @@ def _przygotuj_korekte(
     """Wszystkie odmowy korekty — przed rezerwacją numeru (reguła 8)."""
     conn.row_factory = sqlite3.Row
     f = conn.execute(
-        "SELECT id, seria, status, nr_ksef, data_wystawienia, potwierdzono_9a "
-        "FROM faktura_sprzedazy WHERE numer = ?",
+        "SELECT id, seria, status, nr_ksef, data_wystawienia, potwierdzono_9a, "
+        "waluta, nabywca_kod_kraju FROM faktura_sprzedazy WHERE numer = ?",
         (numer_korygowanej,),
     ).fetchone()
     if f is None:
@@ -860,6 +860,16 @@ def _przygotuj_korekte(
             "'przyjeta', z numerem KSeF) — korekta wskazuje ją numerem KSeF. "
             "Faktura odrzucona dostaje fakturę zastępczą (`faktury wystaw --zastepuje`), "
             "nie korektę.", kod="faktury.korekta_niedozwolona")
+    # Odtworzenie treści z XML nie czyta waluty ani identyfikatora nabywcy
+    # zagranicznego, więc stan „przed” byłby zbudowany z PLN i polskiego NIP-u.
+    # Odmowa przed rezerwacją numeru, nie błąd po wysyłce.
+    if f["waluta"] != "PLN" or f["nabywca_kod_kraju"] != "PL":
+        raise FakturyError(
+            f"Korekta faktury {numer_korygowanej} w walucie {f['waluta']!r} albo dla "
+            f"nabywcy spoza Polski ({f['nabywca_kod_kraju']!r}) nie jest jeszcze "
+            "obsługiwana: program nie odtwarza z XML waluty ani identyfikatora nabywcy "
+            "zagranicznego. Nic nie zostało wysłane ani zarezerwowane.",
+            kod="faktury.korekta_niedozwolona")
     juz = conn.execute(
         "SELECT numer, status FROM faktura_sprzedazy "
         "WHERE koryguje_fakture_id = ? AND status IN ('wyslana', 'przyjeta', 'offline')",
