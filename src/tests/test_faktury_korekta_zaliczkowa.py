@@ -20,6 +20,7 @@ from lxml import etree
 import eliczydlo
 from eliczydlo.bledy import FakturyError
 from eliczydlo.core.xsd import WalidatorXSD
+from eliczydlo.faktury import korekta as faktury_korekta
 from eliczydlo.faktury.fa3 import _NS_MAIN, buduj_fa3
 from eliczydlo.faktury.model import (
     DaneFaktury,
@@ -37,6 +38,8 @@ _NS = {"f": _NS_MAIN}
 _XSD = Path(eliczydlo.__file__).resolve().parent / "core" / "schematy_xsd" / "schemat_FA(3)_v1-0E.xsd"
 
 _DATA_ZAL = date(2026, 3, 10)
+_KSEF_ZAL = "1122003017-20260310-1A2B3C400000-11"
+_KSEF_ROZ = "1122003017-20260402-8B7671800000-23"
 _DATA_KOR = date(2026, 4, 2)
 
 
@@ -92,7 +95,7 @@ def _kor_zal(nowa_kwota: str) -> DaneFaktury:
             typ=2,
             data_wystawienia_korygowanej=_DATA_ZAL,
             numer_korygowanej="ZAL/2026/1",
-            nr_ksef_korygowanej="KSEF-ZAL-1",
+            nr_ksef_korygowanej=_KSEF_ZAL,
             rodzaj_korygowanej="ZAL",
             zaliczka_przed=przed,
         ),
@@ -125,7 +128,7 @@ def _kor_roz() -> DaneFaktury:
             typ=2,
             data_wystawienia_korygowanej=_DATA_KOR,
             numer_korygowanej="ROZ/2026/1",
-            nr_ksef_korygowanej="KSEF-ROZ-1",
+            nr_ksef_korygowanej=_KSEF_ROZ,
             rodzaj_korygowanej="ROZ",
         ),
     )
@@ -178,6 +181,93 @@ def test_korekta_zaliczki_bez_nowej_zaliczki_jest_odmowa():
     dane = _kor_zal("615.00")
     with pytest.raises(ValueError, match="KOR_ZAL"):
         replace(dane, zaliczka=None)
+
+
+def _roz_oryginal() -> DaneFaktury:
+    return DaneFaktury(
+        numer="ROZ/2026/1",
+        data_wystawienia=_DATA_KOR,
+        data_sprzedazy=_DATA_KOR,
+        miejsce_wystawienia="Testowo",
+        sprzedawca=_podmiot("1234563218", "Sprzedawca Testowy"),
+        nabywca=_podmiot("5260250274", "Nabywca Testowy"),
+        tryb_vat="vat",
+        pozycje=(_zamowienie_netto("3000.00"),),
+        rozliczone_zaliczki=(_zaliczka_do_rozliczenia(),),
+    )
+
+
+def test_przygotuj_korekte_zaliczki_daje_kor_zal_z_roznica_i_przechodzi_xsd():
+    korygowana = _faktura_zal(DaneZaliczki(kwota_zaplaty=Decimal("1230.00"), stawka="23", data_otrzymania=_DATA_ZAL))
+    zbuduj = faktury_korekta.przygotuj_korekte_zaliczki(
+        korygowana,
+        nr_ksef_korygowanej=_KSEF_ZAL,
+        nowa_kwota_zaplaty=Decimal("615.00"),
+        przyczyna="Zmiana wysokosci zaliczki",
+        typ_korekty=2,
+        data_wystawienia=_DATA_KOR,
+        termin_platnosci=None,
+    )
+    dane = zbuduj("FK/2026/1")
+    assert dane.korekta.rodzaj_korygowanej == "ZAL"
+    assert dane.korekta.zaliczka_przed.kwota_zaplaty == Decimal("1230.00")
+    assert dane.zaliczka.kwota_zaplaty == Decimal("615.00")
+    assert dane.brutto == Decimal("-615.00")
+    # Zamówienie bez zmian: wiersz przed (StanPrzed) i po, z tą samą wartością.
+    assert [p.stan_przed for p in dane.pozycje] == [True, False]
+    WalidatorXSD(_XSD).waliduj_lub_wyjatek(buduj_fa3(dane))
+
+
+def test_przygotuj_korekte_zaliczki_odmawia_zera_braku_zmiany_i_obnizenia_z_typem_1():
+    korygowana = _faktura_zal(DaneZaliczki(kwota_zaplaty=Decimal("1230.00"), stawka="23", data_otrzymania=_DATA_ZAL))
+
+    def proba(kwota: str, typ: int = 2):
+        return faktury_korekta.przygotuj_korekte_zaliczki(
+            korygowana,
+            nr_ksef_korygowanej=_KSEF_ZAL,
+            nowa_kwota_zaplaty=Decimal(kwota),
+            przyczyna="x",
+            typ_korekty=typ,
+            data_wystawienia=_DATA_KOR,
+            termin_platnosci=None,
+        )
+
+    with pytest.raises(FakturyError, match="nie ma czego"):
+        proba("1230.00")
+    with pytest.raises(FakturyError, match="dodatni"):
+        proba("0.00")
+    with pytest.raises(FakturyError, match="TypKorekty=1"):
+        proba("615.00", typ=1)
+
+
+def test_przygotuj_korekte_roz_daje_kor_roz_z_roznica_pozycji():
+    zbuduj = faktury_korekta.przygotuj_korekte(
+        _roz_oryginal(),
+        nr_ksef_korygowanej=_KSEF_ROZ,
+        nowe_netto={1: Decimal("2500.00")},
+        przyczyna="Zmiana wartosci uslugi",
+        typ_korekty=2,
+        data_wystawienia=_DATA_KOR,
+        termin_platnosci=None,
+    )
+    dane = zbuduj("FK/2026/2")
+    assert dane.korekta.rodzaj_korygowanej == "ROZ"
+    assert dane.netto == Decimal("-500.00")
+    assert dane.kwota_przed_korekty == Decimal("2460.00")
+    WalidatorXSD(_XSD).waliduj_lub_wyjatek(buduj_fa3(dane))
+
+
+def test_przygotuj_korekte_zaliczki_odmawia_faktury_nie_zaliczkowej():
+    with pytest.raises(FakturyError, match="nie jest fakturą zaliczkową"):
+        faktury_korekta.przygotuj_korekte_zaliczki(
+            _roz_oryginal(),
+            nr_ksef_korygowanej=_KSEF_ROZ,
+            nowa_kwota_zaplaty=Decimal("615.00"),
+            przyczyna="x",
+            typ_korekty=2,
+            data_wystawienia=_DATA_KOR,
+            termin_platnosci=None,
+        )
 
 
 def test_seria_fk_dla_korekt_i_odmowa_dla_zlej_serii():

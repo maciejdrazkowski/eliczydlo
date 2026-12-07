@@ -256,6 +256,16 @@ def _sprawdz_zaliczki_do_rozliczenia(
             raise FakturyError(
                 f"Zaliczka {numer} ma status {status!r}. Rozlicza się wyłącznie zaliczkę "
                 "faktycznie wystawioną.", kod="faktury.wystaw_faktury")
+        korekta = conn.execute(
+            "SELECT numer FROM faktura_sprzedazy WHERE koryguje_fakture_id = ? "
+            "AND status NOT IN ('odrzucona', 'robocza')",
+            (zaliczka_id,),
+        ).fetchone()
+        if korekta is not None:
+            raise FakturyError(
+                f"Zaliczka {numer} ma korektę {korekta[0]}. Rozliczenie zaliczki po korekcie nie jest "
+                "obsługiwane: faktura rozliczeniowa liczyłaby kwoty sprzed korekty.",
+                kod="faktury.wystaw_faktury")
         juz = conn.execute(
             "SELECT f.numer FROM rozliczenie_zaliczki AS rz "
             "JOIN faktura_sprzedazy AS f ON f.id = rz.rozliczenie_id "

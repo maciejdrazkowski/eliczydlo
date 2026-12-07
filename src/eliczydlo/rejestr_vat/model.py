@@ -159,7 +159,12 @@ def zasilanie_sprzedaz(
         # (`faktury.model.podsumuj_pozycje`), więc rejestr i dokument w KSeF
         # nie mogą się rozjechać. Faktura podstawowa nie ma takich wierszy.
         sumy: dict[str, tuple[Decimal, Decimal]] = {}
-        if faktura["seria"] == "ZAL":
+        # Korekta zaliczki (KOR_ZAL, seria FK) też niesie zaliczkę w nagłówku: różnicę netto i VAT.
+        # Jej pozycje (zamówienie przed i po) dawałyby zero, więc bierze się nagłówek.
+        korygowana_zal = faktura["seria"] == "FK" and conn.execute(
+            "SELECT seria FROM faktura_sprzedazy WHERE id = ?", (faktura["koryguje_fakture_id"],)
+        ).fetchone()[0] == "ZAL"
+        if faktura["seria"] == "ZAL" or korygowana_zal:
             # Faktura zaliczkowa: do rejestru idzie KWOTA ZALICZKI z nagłówka
             # (netto = Z_B minus K_P, vat = K_P), nie suma pozycji zamówienia.
             # Wszystkie pozycje mają stawkę zaliczki (`faktury.model.DaneFaktury`),

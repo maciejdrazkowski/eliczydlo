@@ -334,6 +334,27 @@ def dane_z_fa3(
     )
 
 
+def _zaliczki_rozliczone(conn: sqlite3.Connection, faktura_id: int) -> tuple[ZaliczkaRozliczana, ...]:
+    """Zaliczki, które rozlicza faktura `faktura_id` (ROZ, KOR_ROZ): numer i numer KSeF z
+    `faktura_sprzedazy`, treść z XML zaliczki (ZAL). Pusta krotka dla pozostałych faktur."""
+    zaliczki: list[ZaliczkaRozliczana] = []
+    for wiersz in conn.execute(
+        "SELECT z.id, z.numer, z.nr_ksef FROM rozliczenie_zaliczki AS rz "
+        "JOIN faktura_sprzedazy AS z ON z.id = rz.zaliczka_id "
+        "WHERE rz.rozliczenie_id = ? ORDER BY z.id",
+        (faktura_id,),
+    ).fetchall():
+        zaliczka = odtworz_z_bazy(conn, wiersz["id"]).zaliczka
+        if zaliczka is None:
+            raise ValueError(
+                f"Zaliczka {wiersz['numer']} nie jest fakturą zaliczkową (ZAL), więc nie ma z czego odtworzyć rozliczenia."
+            )
+        zaliczki.append(
+            ZaliczkaRozliczana(numer=wiersz["numer"], nr_ksef=wiersz["nr_ksef"], zaliczka=zaliczka)
+        )
+    return tuple(zaliczki)
+
+
 def odtworz_z_bazy(conn: sqlite3.Connection, faktura_id: int) -> DaneFaktury:
     """Odtwarza `DaneFaktury` faktury `faktura_id`, czytając jej XML z
     `faktura_sprzedazy.sciezka_xml` i uzupełniając to, czego XML nie
@@ -362,19 +383,7 @@ def odtworz_z_bazy(conn: sqlite3.Connection, faktura_id: int) -> DaneFaktury:
 
     # Zaliczki rozliczone tym dokumentem (ROZ, KOR_ROZ): z tabeli, a ich treść z XML
     # zaliczki (ZAL). Korekta ZAL zmienia zaliczkę, więc taki ZAL nie trafia tu (odmowa w `uslugi`).
-    zaliczki_rozliczane = tuple(
-        ZaliczkaRozliczana(
-            numer=wiersz["numer"],
-            nr_ksef=wiersz["nr_ksef"],
-            zaliczka=odtworz_z_bazy(conn, wiersz["id"]).zaliczka,
-        )
-        for wiersz in conn.execute(
-            "SELECT z.id, z.numer, z.nr_ksef FROM rozliczenie_zaliczki AS rz "
-            "JOIN faktura_sprzedazy AS z ON z.id = rz.zaliczka_id "
-            "WHERE rz.rozliczenie_id = ? ORDER BY z.id",
-            (faktura_id,),
-        ).fetchall()
-    )
+    zaliczki_rozliczane = _zaliczki_rozliczone(conn, faktura_id)
     sciezka = Path(naglowek["sciezka_xml"])
     if not sciezka.is_file():
         raise ValueError(

@@ -208,6 +208,8 @@ _POLA_KLASY: dict[tuple[str, str], Any] = {
 _POLA_BEZ_WARTOSCI_FIKCYJNEJ = {
     "eliczydlo.faktury.model:DaneFaktury.zaliczka",
     "eliczydlo.faktury.model:DaneFaktury.rozliczone_zaliczki",
+    # Stan zaliczki przed korektą tylko dla KOR_ZAL: spójność z `rodzaj_korygowanej` pilnuje `DaneKorekty`.
+    "eliczydlo.faktury.model:DaneKorekty.zaliczka_przed",
 }
 
 def _fikcyjna_wartosc(adnotacja: Any, modul: types.ModuleType, nazwa_pola: str = "") -> Any:
