@@ -538,10 +538,13 @@ def test_faktura_w_walucie_idzie_do_zlecenia_z_dziewiecioma_polami_walutowymi(
     # Kurs i tabela wpisane tak, jak przepisuje je użytkownik po pobraniu z NBP.
     # Zlecenie ma nieść wszystkie dziewięć pól, bo okno i strona nie zakładają
     # wartości domyślnych po stronie serwera.
+    # Waluta obca przyjmuje tylko tryb VAT i stawki zagraniczne (domena, `_sprawdz_walute`).
     dane = _dane_wystawienia(
         csrf_sesji,
         _podsumowanie(klient, csrf_sesji),
         waluta="EUR",
+        tryb_vat="vat",
+        poz_stawka_vat=["0 WDT", "zw"],
         nabywca_kod_kraju="DE",
         nabywca_rodzaj_id="vat_ue",
         nabywca_nip="123456789",
@@ -552,7 +555,8 @@ def test_faktura_w_walucie_idzie_do_zlecenia_z_dziewiecioma_polami_walutowymi(
         tabela_pit="172/A/NBP/2026",
         data_publikacji_pit="2026-09-30",
     )
-    assert klient.post("/faktury-sprzedaz/nowa/wystaw", data=dane).status_code == 200
+    odp = klient.post("/faktury-sprzedaz/nowa/wystaw", data=dane)
+    assert odp.status_code == 200, odp.text
     (zadanie,) = wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")
     pola = json.loads(zadanie[0])["pola"]
     assert pola["waluta"] == "EUR"
