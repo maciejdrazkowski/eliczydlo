@@ -230,8 +230,9 @@ def _sprawdz_zaliczki_do_rozliczenia(
     conn: sqlite3.Connection, seria: numeracja.Seria, zaliczki_ids: tuple[int, ...]
 ) -> None:
     """Faktura ROZ rozlicza zaliczki wystawione (seria ZAL), a każda zaliczka tylko
-    raz (art. 106f ust. 3). Szkic ROZ w statusie 'robocza' pomijam: to ten sam
-    niedokończony szkic, który `wystaw` podejmuje od nowa, a nie drugi dokument."""
+    raz (art. 106f ust. 3). Zaliczka po korekcie (KOR_ZAL) jest rozliczana w stanie po tej
+    korekcie (`uslugi.faktury.zaliczki_do_rozliczenia`). Szkic ROZ w statusie 'robocza' pomijam:
+    to ten sam niedokończony szkic, który `wystaw` podejmuje od nowa, a nie drugi dokument."""
     if seria == "FK":
         # Korekta ROZ (KOR_ROZ) niesie zaliczki korygowanej faktury rozliczeniowej. Są już
         # rozliczone tą fakturą, więc blokada „już rozliczona” ich nie dotyczy.
@@ -256,16 +257,6 @@ def _sprawdz_zaliczki_do_rozliczenia(
             raise FakturyError(
                 f"Zaliczka {numer} ma status {status!r}. Rozlicza się wyłącznie zaliczkę "
                 "faktycznie wystawioną.", kod="faktury.wystaw_faktury")
-        korekta = conn.execute(
-            "SELECT numer FROM faktura_sprzedazy WHERE koryguje_fakture_id = ? "
-            "AND status NOT IN ('odrzucona', 'robocza')",
-            (zaliczka_id,),
-        ).fetchone()
-        if korekta is not None:
-            raise FakturyError(
-                f"Zaliczka {numer} ma korektę {korekta[0]}. Rozliczenie zaliczki po korekcie nie jest "
-                "obsługiwane: faktura rozliczeniowa liczyłaby kwoty sprzed korekty.",
-                kod="faktury.wystaw_faktury")
         juz = conn.execute(
             "SELECT f.numer FROM rozliczenie_zaliczki AS rz "
             "JOIN faktura_sprzedazy AS f ON f.id = rz.rozliczenie_id "

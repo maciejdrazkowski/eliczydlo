@@ -31,7 +31,7 @@ from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.faktury import wizualizacja
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury import korekta as faktury_korekta
-from eliczydlo.faktury.model import DaneFaktury, DaneZaliczki, ZaliczkaRozliczana
+from eliczydlo.faktury.model import DaneFaktury, ZaliczkaRozliczana
 from eliczydlo.faktury.numeracja import Seria
 from eliczydlo.faktury.widok import WierszFaktury, faktury_roku
 from eliczydlo.faktury.wystaw import (
@@ -623,40 +623,21 @@ def zaliczki_do_rozliczenia(
     conn: sqlite3.Connection, zaliczki_ids: tuple[int, ...]
 ) -> tuple[ZaliczkaRozliczana, ...]:
     """Zaliczki ZAL z bazy w postaci, z której `DaneFaktury` odlicza je w ROZ
-    (art. 106f ust. 3). Kwota zapłaty to brutto wiersza ZAL, stawka to jedyna stawka
-    jego pozycji, a data otrzymania to data sprzedaży (P_6)."""
+    (art. 106f ust. 3). Stan zaliczki to stan PO jej przyjętej korekcie (KOR_ZAL), a bez
+    korekty XML zaliczki (`faktury.odtworz.zaliczka_do_rozliczenia`)."""
     wynik: list[ZaliczkaRozliczana] = []
     for zaliczka_id in zaliczki_ids:
         wiersz = conn.execute(
-            "SELECT numer, nr_ksef, data_sprzedazy, brutto FROM faktura_sprzedazy "
-            "WHERE id = ? AND seria = 'ZAL'",
-            (zaliczka_id,),
+            "SELECT numer, seria FROM faktura_sprzedazy WHERE id = ?", (zaliczka_id,)
         ).fetchone()
         if wiersz is None:
             raise FakturyError(
                 f"Nie ma faktury zaliczkowej #{zaliczka_id}.", kod="faktury.wystaw_faktury")
-        stawki = [
-            p[0]
-            for p in conn.execute(
-                "SELECT DISTINCT stawka_vat FROM pozycja_faktury_sprzedazy WHERE faktura_id = ?",
-                (zaliczka_id,),
-            ).fetchall()
-        ]
-        if len(stawki) != 1:
+        if wiersz[1] != "ZAL":
             raise FakturyError(
-                f"Zaliczka {wiersz[0]} ma pozycje z kilkoma stawkami {stawki}, a rozliczenie "
-                "odejmuje zaliczkę jedną stawką.", kod="faktury.wystaw_faktury")
-        wynik.append(
-            ZaliczkaRozliczana(
-                numer=wiersz[0],
-                nr_ksef=wiersz[1],
-                zaliczka=DaneZaliczki(
-                    kwota_zaplaty=Decimal(wiersz[3]),
-                    stawka=stawki[0],
-                    data_otrzymania=date.fromisoformat(wiersz[2]),
-                ),
-            )
-        )
+                f"{wiersz[0]} nie jest fakturą zaliczkową (seria {wiersz[1]}), więc nie da się jej rozliczyć.",
+                kod="faktury.wystaw_faktury")
+        wynik.append(faktury_odtworz.zaliczka_do_rozliczenia(conn, zaliczka_id))
     return tuple(wynik)
 
 
@@ -1019,8 +1000,10 @@ def _przygotuj_korekte(
         ).fetchone()
         if rozliczona is not None:
             raise FakturyError(
-                f"Zaliczka {numer_korygowanej} jest już rozliczona fakturą {rozliczona[0]}. Korekta "
-                "zaliczki po rozliczeniu nie jest obsługiwana: rozliczenie liczyłoby kwotę sprzed korekty.",
+                f"Zaliczka {numer_korygowanej} jest już rozliczona fakturą {rozliczona[0]}. Korektę "
+                f"zaliczki po rozliczeniu wystawia się jako korektę faktury rozliczeniowej (KOR_ROZ) "
+                f"na {rozliczona[0]}. Taka korekta zmienia pozycje zamówienia, a kwoty zaliczek zostają "
+                "jak w rozliczeniu; zmiany kwoty zaliczki po rozliczeniu program nie obsługuje.",
                 kod="faktury.korekta_niedozwolona")
     try:
         korygowana = faktury_odtworz.odtworz_z_bazy(conn, f["id"])

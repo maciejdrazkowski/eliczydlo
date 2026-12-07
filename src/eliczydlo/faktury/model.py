@@ -367,46 +367,74 @@ class ZaliczkaRozliczana:
     zaliczka: DaneZaliczki
 
 
-def podsumuj_rozliczenie(
-    pozycje: tuple["PozycjaFaktury", ...], zaliczki: tuple[ZaliczkaRozliczana, ...]
-) -> Sumy:
-    """Sumy faktury rozliczeniowej (ROZ): wartość CAŁEGO zamówienia minus zaliczki,
-    per stawka. Art. 106f ust. 3: suma wartości i kwota podatku pomniejszają się o
-    wartość i podatek otrzymanych części zapłaty. Pozycje są pełne, więc ta suma
-    nie wynika z sumy pozycji, tylko z odjęcia zaliczek."""
-    per_stawka: dict[str, tuple[Decimal, Decimal, Decimal]] = dict(
-        podsumuj_pozycje(pozycje).per_stawka
-    )
-    for rozliczana in zaliczki:
-        z = rozliczana.zaliczka
-        netto, vat, brutto = per_stawka.get(z.stawka, (Decimal("0.00"),) * 3)
-        per_stawka[z.stawka] = (
-            netto - z.netto,
-            vat - z.kwota_podatku,
-            brutto - z.kwota_zaplaty,
-        )
-    for stawka, (netto, vat, _brutto) in per_stawka.items():
-        if netto < 0 or vat < 0:
-            raise ValueError(
-                f"Zaliczki przekraczają wartość zamówienia w stawce {stawka}: "
-                f"po odjęciu zostaje netto {netto}, VAT {vat}."
-            )
+def _rozbij_brutto(stawka: str, brutto: Decimal) -> tuple[Decimal, Decimal, Decimal]:
+    """Netto i VAT kwoty brutto jednej stawki: netto = brutto / (1 + S), VAT = brutto − netto."""
+    procent = Decimal("0") if stawka in ("zw", "0") else Decimal(stawka) / Decimal("100")
+    netto = _zaokr(brutto / (Decimal("1") + procent))
+    return netto, brutto - netto, brutto
+
+
+_ZERO3: tuple[Decimal, Decimal, Decimal] = (Decimal("0.00"),) * 3
+
+
+def _sumy_z_stawek(per_stawka: dict[str, tuple[Decimal, Decimal, Decimal]]) -> Sumy:
+    """Sumy dokumentu z gotowych kwot per stawka (netto, VAT, brutto)."""
     netto = sum((n for n, _v, _b in per_stawka.values()), Decimal("0.00"))
     vat = sum((v for _n, v, _b in per_stawka.values()), Decimal("0.00"))
-    brutto = netto + vat
-    if brutto <= 0:
-        raise ValueError(
-            "Po odjęciu zaliczek nic nie zostaje do zapłaty. Faktura rozliczeniowa "
-            "wymaga części, która jeszcze nie została zapłacona."
-        )
     return Sumy(
         per_stawka=per_stawka,
         netto=netto,
         vat=vat,
-        brutto=brutto,
+        brutto=netto + vat,
         mpp_obowiazkowy=False,
         mpp_obowiazkowy_opis="mechanizm podzielonej płatności nieobowiązkowy",
     )
+
+
+def podsumuj_rozliczenie(
+    pozycje: tuple["PozycjaFaktury", ...], zaliczki: tuple[ZaliczkaRozliczana, ...]
+) -> Sumy:
+    """Sumy faktury rozliczeniowej (ROZ, art. 106f ust. 3): kwota pozostała do zapłaty, czyli
+    brutto CAŁEGO zamówienia minus brutto zaliczek, rozdzielona na stawki PROPORCJĄ brutto
+    zamówienia według stawek. Tak liczy MF w przykładzie 14 broszury FA(3): P_13_x i P_14_x
+    wynikają z proporcji, w jakiej brutto zamówienia według stawki pozostaje w brutto
+    zamówienia, w odniesieniu do kwoty pozostałej do zapłaty. Odjęcie zaliczki stawka po
+    stawce dałoby inne kwoty, gdy zaliczka i zamówienie mają różne stawki. Ostatnia stawka
+    (wg kodu) dostaje resztę po zaokrągleniu, więc suma zgadza się co do grosza."""
+    zamowienie = podsumuj_pozycje(pozycje)
+    brutto_zamowienia = zamowienie.brutto
+    pozostalo = brutto_zamowienia - sum(
+        (z.zaliczka.kwota_zaplaty for z in zaliczki), Decimal("0.00")
+    )
+    if pozostalo <= 0:
+        raise ValueError(
+            "Po odjęciu zaliczek nic nie zostaje do zapłaty. Faktura rozliczeniowa "
+            "wymaga części, która jeszcze nie została zapłacona."
+        )
+    stawki = sorted(zamowienie.per_stawka)
+    per_stawka: dict[str, tuple[Decimal, Decimal, Decimal]] = {}
+    rozdzielone = Decimal("0.00")
+    for stawka in stawki[:-1]:
+        brutto = _zaokr(pozostalo * zamowienie.per_stawka[stawka][2] / brutto_zamowienia)
+        rozdzielone += brutto
+        per_stawka[stawka] = _rozbij_brutto(stawka, brutto)
+    ostatnia = stawki[-1]
+    per_stawka[ostatnia] = _rozbij_brutto(ostatnia, pozostalo - rozdzielone)
+    return _sumy_z_stawek(per_stawka)
+
+
+def podsumuj_roznice_rozliczenia(po: Sumy, przed: Sumy) -> Sumy:
+    """Sumy KOR_ROZ: różnica sum faktury rozliczeniowej po i przed korektą, per stawka.
+    Zaliczki się nie zmieniają, więc różnica wynika wyłącznie z zamówienia. Stawka bez
+    zmiany nie trafia do sum."""
+    per_stawka: dict[str, tuple[Decimal, Decimal, Decimal]] = {}
+    for stawka in sorted(set(po.per_stawka) | set(przed.per_stawka)):
+        n1, v1, b1 = po.per_stawka.get(stawka, _ZERO3)
+        n0, v0, b0 = przed.per_stawka.get(stawka, _ZERO3)
+        roznica = (n1 - n0, v1 - v0, b1 - b0)
+        if any(roznica):
+            per_stawka[stawka] = roznica
+    return _sumy_z_stawek(per_stawka)
 
 
 def podsumuj_korekte_zaliczki(po: DaneZaliczki, przed: DaneZaliczki) -> Sumy:
@@ -633,12 +661,6 @@ class DaneFaktury:
                     "Faktura zaliczkowa z pozycją z załącznika nr 15 wymaga obsługi MPP, "
                     "której program jeszcze nie prowadzi."
                 )
-            zle = [p.stawka_vat for p in self.pozycje if p.stawka_vat != self.zaliczka.stawka]
-            if zle:
-                raise ValueError(
-                    f"Pozycje zamówienia muszą mieć stawkę zaliczki {self.zaliczka.stawka!r}, "
-                    f"znaleziono: {zle}."
-                )
         if self.korekta is not None and (self.korekta.rodzaj_korygowanej == "ZAL") != (self.zaliczka is not None):
             raise ValueError("Korekta zaliczki (KOR_ZAL) niesie nową zaliczkę, a inna korekta nie.")
         if self.korekta is not None and (self.korekta.rodzaj_korygowanej == "ROZ") != bool(
@@ -670,6 +692,13 @@ class DaneFaktury:
                     "Faktura w trybie 'vat' nie może mieć pozycji ze stawką 'zw' — "
                     "użyj tryb_vat='zwolniony_113', jeśli sprzedaż jest zwolniona."
                 )
+
+    def _pozycje_kor_roz(self) -> tuple[tuple["PozycjaFaktury", ...], tuple["PozycjaFaktury", ...]]:
+        """KOR_ROZ: pozycje PO korekcie (bez wierszy stan_przed) i PRZED korektą (wiersze
+        stan_przed, bez znacznika). Każda pozycja zamówienia ma oba wiersze."""
+        po = tuple(p for p in self.pozycje if not p.stan_przed)
+        przed = tuple(replace(p, stan_przed=False) for p in self.pozycje if p.stan_przed)
+        return po, przed
 
     @property
     def czy_wdt(self) -> bool:
@@ -849,8 +878,12 @@ class DaneFaktury:
             return podsumuj_korekte_zaliczki(self.zaliczka, self.korekta.zaliczka_przed)
         if self.rozliczone_zaliczki:
             if self.korekta is not None:
-                # KOR_ROZ: zaliczki są takie same przed i po, więc się znoszą; zostaje różnica pozycji.
-                return podsumuj_pozycje(self.pozycje)
+                # KOR_ROZ: zaliczki są takie same przed i po, więc sumy to różnica dwóch rozliczeń.
+                po, przed = self._pozycje_kor_roz()
+                return podsumuj_roznice_rozliczenia(
+                    podsumuj_rozliczenie(po, self.rozliczone_zaliczki),
+                    podsumuj_rozliczenie(przed, self.rozliczone_zaliczki),
+                )
             return podsumuj_rozliczenie(self.pozycje, self.rozliczone_zaliczki)
         if self.zaliczka is not None:
             return podsumuj_zaliczke(self.zaliczka)
@@ -897,7 +930,7 @@ class DaneFaktury:
             assert self.korekta.zaliczka_przed is not None
             return self.korekta.zaliczka_przed.kwota_zaplaty
         if self.korekta.rodzaj_korygowanej == "ROZ":
-            przed = tuple(replace(p, stan_przed=False) for p in self.pozycje if p.stan_przed)
+            _po, przed = self._pozycje_kor_roz()
             return podsumuj_rozliczenie(przed, self.rozliczone_zaliczki).brutto
         return None
 

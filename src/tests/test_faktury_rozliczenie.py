@@ -21,6 +21,8 @@ import eliczydlo
 from eliczydlo.bledy import FakturyError
 from eliczydlo.core import db
 from eliczydlo.core.xsd import WalidatorXSD
+from eliczydlo.faktury import korekta as faktury_korekta
+from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury.fa3 import _NS_MAIN, buduj_fa3
 from eliczydlo.faktury.model import (
@@ -32,6 +34,7 @@ from eliczydlo.faktury.model import (
 )
 from eliczydlo.faktury.numeracja import zarezerwuj_numer
 from eliczydlo.rejestr_vat import model as rv_model
+from eliczydlo.uslugi import faktury as faktury_uslugi
 
 _NS = {"f": _NS_MAIN}
 _XSD = Path(eliczydlo.__file__).resolve().parent / "core" / "schematy_xsd" / "schemat_FA(3)_v1-0E.xsd"
@@ -47,6 +50,18 @@ _ZAMOWIENIE = (
     ),
 )
 _ZALICZKA = DaneZaliczki(kwota_zaplaty=Decimal("1230.00"), stawka="23", data_otrzymania=date(2026, 3, 10))
+
+# Zamówienie z przykładu 14 broszury MF FA(3): 4500,00 zł netto przy 23% (brutto 5535,00) i
+# 307500,00 zł netto przy 8% (brutto 332100,00), razem 337635,00 zł brutto.
+_ZAMOWIENIE_MF = (
+    PozycjaFaktury(
+        nazwa="usługi dodatkowe", ilosc=Decimal("1"), jm="szt.", cena_netto=Decimal("4500.00"), stawka_vat="23"
+    ),
+    PozycjaFaktury(
+        nazwa="mieszkanie 50m2", ilosc=Decimal("1"), jm="szt.", cena_netto=Decimal("307500.00"), stawka_vat="8"
+    ),
+)
+_NR_KSEF_ZAL_KOR = "1234563218-20260310-ABCDEF123456-AB"
 
 
 def _podmiot(nip: str, nazwa: str) -> Podmiot:
@@ -151,6 +166,7 @@ def test_roz_odmawia_gdy_zaliczki_przekraczaja_zamowienie():
 
 
 @pytest.fixture
+@pytest.fixture
 def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "rozliczenie.db")
     db.migruj(polaczenie)
@@ -158,27 +174,86 @@ def conn(tmp_path):
     polaczenie.close()
 
 
-def _wystawiona_zaliczka(conn, *, data_otrzymania: str, data_wystawienia: str) -> int:
-    """Wiersz ZAL tak, jak zapisuje go `faktury.wystaw`: nagłówek to kwoty zaliczki,
-    pozycje to zamówienie."""
+def _zapisz_xml(conn, tmp_path: Path, faktura_id: int, dane: DaneFaktury) -> None:
+    """XML faktury tak, jak zapisuje go `faktury.wystaw`, i wskazanie na niego w bazie. Rejestr VAT
+    i odtwarzanie rozliczenia czytają kwoty z tego dokumentu (`faktury.odtworz`)."""
+    sciezka = tmp_path / f"faktura-{faktura_id}.xml"
+    sciezka.write_bytes(buduj_fa3(dane))
+    conn.execute("UPDATE faktura_sprzedazy SET sciezka_xml = ? WHERE id = ?", (str(sciezka), faktura_id))
+
+
+def _wystawiona_zaliczka(
+    conn,
+    tmp_path: Path,
+    *,
+    data_otrzymania: str,
+    data_wystawienia: str,
+    kwota: str = "1230.00",
+    stawka: str = "23",
+    pozycje: tuple[PozycjaFaktury, ...] = _ZAMOWIENIE,
+    nr_ksef: str | None = None,
+) -> int:
+    """Wiersz ZAL tak, jak zapisuje go `faktury.wystaw`: nagłówek to kwoty zaliczki, pozycje to
+    zamówienie. Domyślnie zaliczka 1230,00 zł brutto przy 23% (netto 1000,00, VAT 230,00)."""
+    zaliczka = DaneZaliczki(
+        kwota_zaplaty=Decimal(kwota), stawka=stawka, data_otrzymania=date.fromisoformat(data_otrzymania)
+    )
     szkic = zarezerwuj_numer(conn, 2026, "ZAL")
     conn.execute(
         "UPDATE faktura_sprzedazy SET status = 'przyjeta', data_wystawienia = ?, data_sprzedazy = ?, "
         "sprzedawca_nip = '1234563218', nabywca_nip = '5260250274', nabywca_nazwa = 'Nabywca Testowy', "
-        "tryb_vat = 'vat', netto = '1000.00', vat = '230.00', brutto = '1230.00' WHERE id = ?",
-        (data_wystawienia, data_otrzymania, szkic.id),
+        "tryb_vat = 'vat', netto = ?, vat = ?, brutto = ?, nr_ksef = ? WHERE id = ?",
+        (
+            data_wystawienia,
+            data_otrzymania,
+            str(zaliczka.netto),
+            str(zaliczka.kwota_podatku),
+            str(zaliczka.kwota_zaplaty),
+            nr_ksef,
+            szkic.id,
+        ),
     )
-    conn.execute(
-        "INSERT INTO pozycja_faktury_sprzedazy (faktura_id, lp, nazwa, ilosc, jm, cena_netto, "
-        "wartosc_netto, stawka_vat, kwota_vat, wartosc_brutto, zalacznik_15, stan_przed) "
-        "VALUES (?, 1, 'Projekt instalacji', '1', 'szt.', '3000.00', '3000.00', '23', '690.00', '3690.00', 0, 0)",
-        (szkic.id,),
+    for lp, p in enumerate(pozycje, start=1):
+        conn.execute(
+            "INSERT INTO pozycja_faktury_sprzedazy (faktura_id, lp, nazwa, ilosc, jm, cena_netto, "
+            "wartosc_netto, stawka_vat, kwota_vat, wartosc_brutto, zalacznik_15, stan_przed) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0)",
+            (
+                szkic.id,
+                lp,
+                p.nazwa,
+                str(p.ilosc),
+                p.jm,
+                str(p.cena_netto),
+                str(p.wartosc_netto),
+                p.stawka_vat,
+                str(p.kwota_vat),
+                str(p.wartosc_brutto),
+            ),
+        )
+    _zapisz_xml(
+        conn,
+        tmp_path,
+        szkic.id,
+        DaneFaktury(
+            numer=szkic.numer,
+            data_wystawienia=date.fromisoformat(data_wystawienia),
+            data_sprzedazy=zaliczka.data_otrzymania,
+            miejsce_wystawienia="Testowo",
+            sprzedawca=_podmiot("1234563218", "Sprzedawca Testowy"),
+            nabywca=_podmiot("5260250274", "Nabywca Testowy"),
+            tryb_vat="vat",
+            pozycje=pozycje,
+            zaliczka=zaliczka,
+        ),
     )
     return szkic.id
 
 
-def test_zaliczka_wplacona_w_marcu_a_wystawiona_w_kwietniu_idzie_do_marca(conn):
-    faktura_id = _wystawiona_zaliczka(conn, data_otrzymania="2026-03-10", data_wystawienia="2026-04-02")
+def test_zaliczka_wplacona_w_marcu_a_wystawiona_w_kwietniu_idzie_do_marca(conn, tmp_path):
+    faktura_id = _wystawiona_zaliczka(
+        conn, tmp_path, data_otrzymania="2026-03-10", data_wystawienia="2026-04-02"
+    )
     rv_model.zasilanie_sprzedaz(conn, faktura_id)
     okres = conn.execute(
         "SELECT okres FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (faktura_id,)
@@ -187,8 +262,10 @@ def test_zaliczka_wplacona_w_marcu_a_wystawiona_w_kwietniu_idzie_do_marca(conn):
     assert okres == "2026-03"
 
 
-def test_rejestr_vat_roz_odejmuje_zaliczke_od_pelnego_zamowienia(conn):
-    zaliczka_id = _wystawiona_zaliczka(conn, data_otrzymania="2026-03-10", data_wystawienia="2026-03-10")
+def test_rejestr_vat_roz_odejmuje_zaliczke_od_pelnego_zamowienia(conn, tmp_path):
+    zaliczka_id = _wystawiona_zaliczka(
+        conn, tmp_path, data_otrzymania="2026-03-10", data_wystawienia="2026-03-10"
+    )
     roz = zarezerwuj_numer(conn, 2026, "ROZ")
     conn.execute(
         "UPDATE faktura_sprzedazy SET status = 'przyjeta', data_wystawienia = '2026-04-30', "
@@ -207,6 +284,7 @@ def test_rejestr_vat_roz_odejmuje_zaliczke_od_pelnego_zamowienia(conn):
         "INSERT INTO rozliczenie_zaliczki (rozliczenie_id, zaliczka_id) VALUES (?, ?)",
         (roz.id, zaliczka_id),
     )
+    _zapisz_xml(conn, tmp_path, roz.id, _roz())
     rv_model.zasilanie_sprzedaz(conn, roz.id)
     wiersz = conn.execute(
         "SELECT k_19, k_20 FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (roz.id,)
@@ -215,8 +293,10 @@ def test_rejestr_vat_roz_odejmuje_zaliczke_od_pelnego_zamowienia(conn):
     assert tuple(wiersz) == ("2000.00", "460.00")
 
 
-def test_zaliczka_nie_rozlicza_sie_dwa_razy(conn):
-    zaliczka_id = _wystawiona_zaliczka(conn, data_otrzymania="2026-03-10", data_wystawienia="2026-03-10")
+def test_zaliczka_nie_rozlicza_sie_dwa_razy(conn, tmp_path):
+    zaliczka_id = _wystawiona_zaliczka(
+        conn, tmp_path, data_otrzymania="2026-03-10", data_wystawienia="2026-03-10"
+    )
     pierwsze = zarezerwuj_numer(conn, 2026, "ROZ")
     conn.execute("UPDATE faktura_sprzedazy SET status = 'przyjeta' WHERE id = ?", (pierwsze.id,))
     conn.execute(
@@ -233,3 +313,130 @@ def test_roz_bez_zaliczek_i_zaliczka_w_serii_fv_sa_odmowa(conn):
         faktury_wystaw._sprawdz_zaliczki_do_rozliczenia(conn, "ROZ", ())
     with pytest.raises(FakturyError):
         faktury_wystaw._sprawdz_zaliczki_do_rozliczenia(conn, "FV", (1,))
+
+
+# --- ROZ: pozostała kwota rozdzielona proporcją brutto zamówienia (przykład 14 MF) --------
+
+
+def test_roz_rozdziela_pozostala_kwote_proporcja_brutto_jak_w_przykladzie_14_mf():
+    """Zamówienie brutto 337635,00 minus zaliczka 30000,00 = pozostało 307635,00. Proporcja brutto
+    zamówienia: 23% dostaje 307635 × 5535 / 337635 = 5043,20 (netto 4100,16, VAT 943,04); 8% dostaje
+    resztę 302591,80 (netto 280177,59, VAT 22414,21). Te same liczby są w P_13_x/P_14_x przykładu 14
+    broszury MF FA(3). Odjęcie zaliczki stawka po stawce dałoby 23%: netto 4500,00 i 8%: netto
+    280000,00 (zaliczka w 8%), czyli co innego."""
+    dane = DaneFaktury(
+        numer="ROZ/2026/1",
+        data_wystawienia=date(2026, 4, 30),
+        data_sprzedazy=date(2026, 4, 30),
+        miejsce_wystawienia="Testowo",
+        sprzedawca=_podmiot("1234563218", "Sprzedawca Testowy"),
+        nabywca=_podmiot("5260250274", "Nabywca Testowy"),
+        tryb_vat="vat",
+        pozycje=_ZAMOWIENIE_MF,
+        rozliczone_zaliczki=(
+            ZaliczkaRozliczana(
+                numer="ZAL/2026/1",
+                nr_ksef=None,
+                zaliczka=DaneZaliczki(kwota_zaplaty=Decimal("30000.00"), stawka="8", data_otrzymania=date(2026, 3, 10)),
+            ),
+        ),
+    )
+    assert dane.sumy_per_stawka() == {
+        "23": (Decimal("4100.16"), Decimal("943.04")),
+        "8": (Decimal("280177.59"), Decimal("22414.21")),
+    }
+    assert dane.brutto == Decimal("307635.00")
+    # Przychód w KPiR to pełne netto zamówienia, zaliczka go nie zmniejsza (art. 14 ust. 3 pkt 1 PIT).
+    assert dane.netto_do_przychodu == Decimal("312000.00")
+    xml = buduj_fa3(dane)
+    fa = etree.fromstring(xml).find("f:Fa", _NS)
+    assert fa.findtext("f:P_13_1", namespaces=_NS) == "4100.16"
+    assert fa.findtext("f:P_14_1", namespaces=_NS) == "943.04"
+    assert fa.findtext("f:P_13_2", namespaces=_NS) == "280177.59"
+    assert fa.findtext("f:P_14_2", namespaces=_NS) == "22414.21"
+    assert fa.findtext("f:P_15", namespaces=_NS) == "307635.00"
+    WalidatorXSD(_XSD).waliduj_lub_wyjatek(xml)
+
+
+# --- ROZ na zaliczce po korekcie: stan z XML KOR_ZAL -------------------------------
+
+
+def test_roz_odlicza_zaliczke_po_korekcie_kor_zal_z_xml(conn, tmp_path):
+    """Zaliczka 20000,00 zł brutto przy 8% skorygowana KOR_ZAL do 30000,00 zł (ta sama stawka).
+    ROZ rozlicza stan PO korekcie, z XML KOR_ZAL, a nie 20000,00 sprzed korekty. Numer i numer
+    KSeF w rozliczeniu to zaliczka ZAL, nie jej korekta. Liczby jak w przykładzie 14 broszury MF."""
+    zal_id = _wystawiona_zaliczka(
+        conn,
+        tmp_path,
+        data_otrzymania="2026-03-10",
+        data_wystawienia="2026-03-10",
+        kwota="20000.00",
+        stawka="8",
+        pozycje=_ZAMOWIENIE_MF,
+        nr_ksef=_NR_KSEF_ZAL_KOR,
+    )
+    zbuduj = faktury_korekta.przygotuj_korekte_zaliczki(
+        faktury_odtworz.odtworz_z_bazy(conn, zal_id),
+        nr_ksef_korygowanej=_NR_KSEF_ZAL_KOR,
+        nowa_kwota_zaplaty=Decimal("30000.00"),
+        przyczyna="Zaniżona kwota zaliczki",
+        typ_korekty=2,
+        data_wystawienia=date(2026, 4, 2),
+        termin_platnosci=None,
+    )
+    kor = zarezerwuj_numer(conn, 2026, "FK")
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET status = 'przyjeta', koryguje_fakture_id = ?, typ_korekty = 2, "
+        "data_wystawienia = '2026-04-02', data_sprzedazy = '2026-03-10', nr_ksef = ? WHERE id = ?",
+        (zal_id, "1234563218-20260402-FEDCBA654321-CD", kor.id),
+    )
+    _zapisz_xml(conn, tmp_path, kor.id, zbuduj(kor.numer))
+
+    (zaliczka,) = faktury_uslugi.zaliczki_do_rozliczenia(conn, (zal_id,))
+    assert zaliczka.numer == "ZAL/2026/1"
+    assert zaliczka.nr_ksef == _NR_KSEF_ZAL_KOR
+    assert zaliczka.zaliczka.kwota_zaplaty == Decimal("30000.00")
+    assert zaliczka.zaliczka.stawka == "8"
+    # Po korekcie rozliczenie jest dozwolone (odmowa z poprzednich wersji została zdjęta).
+    faktury_wystaw._sprawdz_zaliczki_do_rozliczenia(conn, "ROZ", (zal_id,))
+    roz = DaneFaktury(
+        numer="ROZ/2026/1",
+        data_wystawienia=date(2026, 4, 30),
+        data_sprzedazy=date(2026, 4, 30),
+        miejsce_wystawienia="Testowo",
+        sprzedawca=_podmiot("1234563218", "Sprzedawca Testowy"),
+        nabywca=_podmiot("5260250274", "Nabywca Testowy"),
+        tryb_vat="vat",
+        pozycje=_ZAMOWIENIE_MF,
+        rozliczone_zaliczki=(zaliczka,),
+    )
+    assert roz.sumy_per_stawka() == {
+        "23": (Decimal("4100.16"), Decimal("943.04")),
+        "8": (Decimal("280177.59"), Decimal("22414.21")),
+    }
+    assert roz.brutto == Decimal("307635.00")
+
+
+def test_korekta_zaliczki_po_rozliczeniu_odmawia_i_wskazuje_kor_roz(conn, tmp_path):
+    zal_id = _wystawiona_zaliczka(
+        conn, tmp_path, data_otrzymania="2026-03-10", data_wystawienia="2026-03-10", nr_ksef=_NR_KSEF_ZAL_KOR
+    )
+    roz = zarezerwuj_numer(conn, 2026, "ROZ")
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET status = 'przyjeta', nr_ksef = ? WHERE id = ?",
+        ("1234563218-20260430-0A0B0C0D0E0F-EF", roz.id),
+    )
+    conn.execute(
+        "INSERT INTO rozliczenie_zaliczki (rozliczenie_id, zaliczka_id) VALUES (?, ?)", (roz.id, zal_id)
+    )
+    with pytest.raises(FakturyError, match="korektę faktury rozliczeniowej \\(KOR_ROZ\\)"):
+        faktury_uslugi._przygotuj_korekte(
+            conn,
+            numer_korygowanej="ZAL/2026/1",
+            nowe_netto=None,
+            nowa_kwota_zaplaty=Decimal("30000.00"),
+            przyczyna="Zaniżona kwota zaliczki",
+            typ_korekty=2,
+            data_wystawienia=date(2026, 4, 2),
+            termin_platnosci=None,
+        )

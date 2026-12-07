@@ -334,25 +334,40 @@ def dane_z_fa3(
     )
 
 
+def zaliczka_do_rozliczenia(conn: sqlite3.Connection, zaliczka_id: int) -> ZaliczkaRozliczana:
+    """Zaliczka ZAL w postaci, z której ROZ ją odlicza (art. 106f ust. 3). Kwota to stan PO
+    ostatniej korekcie: gdy zaliczkę przyjęto KOR_ZAL (co najwyżej jedna, patrz
+    `uslugi.faktury._przygotuj_korekte`), jej `zaliczka` z XML korekty niesie `P_15ZK` + `P_15`.
+    Bez korekty bierze się XML zaliczki. Numer i numer KSeF to numer ZAL: rozliczenie wskazuje
+    fakturę zaliczkową, nie jej korektę (broszura FA(3), przykład 14)."""
+    wiersz = conn.execute(
+        "SELECT numer, nr_ksef FROM faktura_sprzedazy WHERE id = ? AND seria = 'ZAL'",
+        (zaliczka_id,),
+    ).fetchone()
+    if wiersz is None:
+        raise ValueError(f"Nie ma faktury zaliczkowej (ZAL) #{zaliczka_id}.")
+    korekta = conn.execute(
+        "SELECT id FROM faktura_sprzedazy WHERE koryguje_fakture_id = ? AND seria = 'FK' "
+        "AND status IN ('wyslana', 'przyjeta', 'offline') ORDER BY id DESC LIMIT 1",
+        (zaliczka_id,),
+    ).fetchone()
+    zrodlo = korekta[0] if korekta is not None else zaliczka_id
+    zaliczka = odtworz_z_bazy(conn, zrodlo).zaliczka
+    if zaliczka is None:
+        raise ValueError(f"Zaliczka {wiersz[0]} nie ma treści zaliczki w XML.")
+    return ZaliczkaRozliczana(numer=wiersz[0], nr_ksef=wiersz[1], zaliczka=zaliczka)
+
+
 def _zaliczki_rozliczone(conn: sqlite3.Connection, faktura_id: int) -> tuple[ZaliczkaRozliczana, ...]:
-    """Zaliczki, które rozlicza faktura `faktura_id` (ROZ, KOR_ROZ): numer i numer KSeF z
-    `faktura_sprzedazy`, treść z XML zaliczki (ZAL). Pusta krotka dla pozostałych faktur."""
-    zaliczki: list[ZaliczkaRozliczana] = []
-    for wiersz in conn.execute(
-        "SELECT z.id, z.numer, z.nr_ksef FROM rozliczenie_zaliczki AS rz "
-        "JOIN faktura_sprzedazy AS z ON z.id = rz.zaliczka_id "
-        "WHERE rz.rozliczenie_id = ? ORDER BY z.id",
-        (faktura_id,),
-    ).fetchall():
-        zaliczka = odtworz_z_bazy(conn, wiersz["id"]).zaliczka
-        if zaliczka is None:
-            raise ValueError(
-                f"Zaliczka {wiersz['numer']} nie jest fakturą zaliczkową (ZAL), więc nie ma z czego odtworzyć rozliczenia."
-            )
-        zaliczki.append(
-            ZaliczkaRozliczana(numer=wiersz["numer"], nr_ksef=wiersz["nr_ksef"], zaliczka=zaliczka)
-        )
-    return tuple(zaliczki)
+    """Zaliczki, które rozlicza faktura `faktura_id` (ROZ, KOR_ROZ), w stanie z
+    `zaliczka_do_rozliczenia`. Pusta krotka dla pozostałych faktur."""
+    return tuple(
+        zaliczka_do_rozliczenia(conn, wiersz[0])
+        for wiersz in conn.execute(
+            "SELECT zaliczka_id FROM rozliczenie_zaliczki WHERE rozliczenie_id = ? ORDER BY zaliczka_id",
+            (faktura_id,),
+        ).fetchall()
+    )
 
 
 def odtworz_z_bazy(conn: sqlite3.Connection, faktura_id: int) -> DaneFaktury:
@@ -381,8 +396,8 @@ def odtworz_z_bazy(conn: sqlite3.Connection, faktura_id: int) -> DaneFaktury:
     ).fetchall()
     zalacznik_15_wierszy = tuple(bool(w["zalacznik_15"]) for w in wiersze_pozycji)
 
-    # Zaliczki rozliczone tym dokumentem (ROZ, KOR_ROZ): z tabeli, a ich treść z XML
-    # zaliczki (ZAL). Korekta ZAL zmienia zaliczkę, więc taki ZAL nie trafia tu (odmowa w `uslugi`).
+    # Zaliczki rozliczone tym dokumentem (ROZ, KOR_ROZ): z tabeli, w stanie po korekcie
+    # KOR_ZAL, jeśli zaliczka była korygowana (`zaliczka_do_rozliczenia`).
     zaliczki_rozliczane = _zaliczki_rozliczone(conn, faktura_id)
     sciezka = Path(naglowek["sciezka_xml"])
     if not sciezka.is_file():

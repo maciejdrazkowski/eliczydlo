@@ -107,12 +107,28 @@ def test_sumy_faktury_zaliczkowej_sa_kwotami_zaliczki_a_nie_zamowienia():
     assert dane.sumy_per_stawka() == {"23": (Decimal("100.00"), Decimal("23.00"))}
 
 
-def test_pozycje_zamowienia_musza_miec_stawke_zaliczki():
-    with pytest.raises(ValueError):
+def test_zamowienie_w_kilku_stawkach_przy_zaliczce_w_jednej_jest_dozwolone_przyklad_10_mf():
+    """Przykład 10 broszury MF FA(3): zaliczka ma jedną stawkę (art. 106f ust. 1 pkt 3), a zamówienie
+    może mieć kilka: pozycja 1000,00 zł netto przy 23% i 100,00 zł netto przy 8%. Zamówienie brutto
+    to 1230,00 + 108,00 = 1338,00, zaliczka 123,00 zł brutto przy 23% (netto 100,00, VAT 23,00)."""
+    pozycje = (
+        PozycjaFaktury(nazwa="mieszkanie 50m^2", ilosc=Decimal("1"), jm="szt.", cena_netto=Decimal("1000.00"), stawka_vat="23"),
+        PozycjaFaktury(nazwa="garaż", ilosc=Decimal("1"), jm="szt.", cena_netto=Decimal("100.00"), stawka_vat="8"),
+    )
+    xml = buduj_fa3(
         _faktura_zal(
             DaneZaliczki(kwota_zaplaty=Decimal("123.00"), stawka="23", data_otrzymania=date(2026, 3, 10)),
-            pozycje=_zamowienie(stawka="8"),
+            pozycje=pozycje,
         )
+    )
+    fa = etree.fromstring(xml).find("f:Fa", _NS)
+    assert fa.find("f:P_13_1", _NS).text == "100.00"
+    assert fa.find("f:P_14_1", _NS).text == "23.00"
+    assert fa.find("f:P_13_2", _NS) is None
+    zamowienie = fa.find("f:Zamowienie", _NS)
+    assert zamowienie.find("f:WartoscZamowienia", _NS).text == "1338.00"
+    assert [w.find("f:P_12Z", _NS).text for w in zamowienie.findall("f:ZamowienieWiersz", _NS)] == ["23", "8"]
+    WalidatorXSD(_XSD).waliduj_lub_wyjatek(xml)
 
 
 # --- FA(3) ---------------------------------------------------------------------
@@ -168,7 +184,14 @@ def test_zaliczka_nie_moze_wskazywac_korygowanej_faktury(conn):
         )
 
 
-def _przyjeta_zaliczka(conn) -> int:
+def _zapisz_xml(conn, tmp_path: Path, faktura_id: int, dane: DaneFaktury) -> None:
+    """XML faktury tak, jak zapisuje go `faktury.wystaw`: rejestr VAT czyta kwoty zaliczki z dokumentu."""
+    sciezka = tmp_path / f"faktura-{faktura_id}.xml"
+    sciezka.write_bytes(buduj_fa3(dane))
+    conn.execute("UPDATE faktura_sprzedazy SET sciezka_xml = ? WHERE id = ?", (str(sciezka), faktura_id))
+
+
+def _przyjeta_zaliczka(conn, tmp_path: Path) -> int:
     szkic = zarezerwuj_numer(conn, 2026, "ZAL")
     conn.execute(
         "UPDATE faktura_sprzedazy SET status = 'przyjeta', data_wystawienia = '2026-03-10', "
@@ -183,11 +206,17 @@ def _przyjeta_zaliczka(conn) -> int:
         "VALUES (?, 1, 'Projekt instalacji', '1', 'szt.', '1000.00', '1000.00', '23', '230.00', '1230.00', 0, 0)",
         (szkic.id,),
     )
+    _zapisz_xml(
+        conn,
+        tmp_path,
+        szkic.id,
+        _faktura_zal(DaneZaliczki(kwota_zaplaty=Decimal("100.00"), stawka="23", data_otrzymania=date(2026, 3, 10))),
+    )
     return szkic.id
 
 
-def test_rejestr_vat_zaliczki_bierze_kwoty_zaliczki_nie_zamowienia(conn):
-    faktura_id = _przyjeta_zaliczka(conn)
+def test_rejestr_vat_zaliczki_bierze_kwoty_zaliczki_nie_zamowienia(conn, tmp_path):
+    faktura_id = _przyjeta_zaliczka(conn, tmp_path)
     rv_model.zasilanie_sprzedaz(conn, faktura_id)
     wiersz = conn.execute(
         "SELECT okres, k_19, k_20 FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?",
@@ -197,8 +226,8 @@ def test_rejestr_vat_zaliczki_bierze_kwoty_zaliczki_nie_zamowienia(conn):
     assert tuple(wiersz) == ("2026-03", "81.30", "18.70")
 
 
-def test_zaliczka_nie_trafia_do_wpisow_brakujacych_w_kpir(conn):
-    faktura_id = _przyjeta_zaliczka(conn)
+def test_zaliczka_nie_trafia_do_wpisow_brakujacych_w_kpir(conn, tmp_path):
+    faktura_id = _przyjeta_zaliczka(conn, tmp_path)
     rv_model.zasilanie_sprzedaz(conn, faktura_id)
     # Zaliczka ma wiersz w rejestrze VAT i brak wpisu w KPiR z założenia: nie
     # może być zgłoszona jako niezaksięgowana.

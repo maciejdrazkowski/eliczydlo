@@ -22,6 +22,7 @@ from typing import Literal
 
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury.model import przelicz_na_pln
+from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.kpir.model import NAZWA_SPRZEDAWCY_TESTOWEGO
 from eliczydlo.podatki.momenty import data_obowiazku_vat, dzien_w_polsce, okres_miesieczny
 
@@ -153,31 +154,29 @@ def zasilanie_sprzedaz(
             (faktura_sprzedazy_id,),
         ).fetchall()
 
-        # Faktura korygująca (seria FK, migracja 0041) ma wiersze „przed" i
-        # „po" — do rejestru idzie RÓŻNICA, czyli wiersz `stan_przed` ze
-        # znakiem minus. Tak samo liczy P_13_x/P_14_x w XML
-        # (`faktury.model.podsumuj_pozycje`), więc rejestr i dokument w KSeF
-        # nie mogą się rozjechać. Faktura podstawowa nie ma takich wierszy.
+        # Rodzaj dokumentu, który niesie kwoty: dla korekty (seria FK) rodzaj korygowanej faktury.
+        rodzaj = faktura["seria"]
+        if rodzaj == "FK":
+            rodzaj = conn.execute(
+                "SELECT seria FROM faktura_sprzedazy WHERE id = ?",
+                (faktura["koryguje_fakture_id"],),
+            ).fetchone()[0]
         sumy: dict[str, tuple[Decimal, Decimal]] = {}
-        # Korekta zaliczki (KOR_ZAL, seria FK) też niesie zaliczkę w nagłówku: różnicę netto i VAT.
-        # Jej pozycje (zamówienie przed i po) dawałyby zero, więc bierze się nagłówek.
-        korygowana_zal = faktura["seria"] == "FK" and conn.execute(
-            "SELECT seria FROM faktura_sprzedazy WHERE id = ?", (faktura["koryguje_fakture_id"],)
-        ).fetchone()[0] == "ZAL"
-        if faktura["seria"] == "ZAL" or korygowana_zal:
-            # Faktura zaliczkowa: do rejestru idzie KWOTA ZALICZKI z nagłówka
-            # (netto = Z_B minus K_P, vat = K_P), nie suma pozycji zamówienia.
-            # Wszystkie pozycje mają stawkę zaliczki (`faktury.model.DaneFaktury`),
-            # więc stawka jest jedna.
-            stawki = {p["stawka_vat"] for p in pozycje}
-            if len(stawki) != 1:
-                raise VatJpkError(
-                    f"Faktura zaliczkowa {faktura['numer']} ma pozycje z kilkoma stawkami "
-                    f"({sorted(stawki)}) — rejestr VAT nie wie, którą stawkę zaliczki zapisać.",
-                    kod="rejestr_vat.zaliczka_stawki",
-                )
-            sumy[stawki.pop()] = (_dec(faktura["netto"]), _dec(faktura["vat"]))
+        if rodzaj in ("ZAL", "ROZ"):
+            # Faktury zaliczkowe i rozliczeniowe, także ich korekty KOR_ZAL i KOR_ROZ, niosą kwoty
+            # policzone w `faktury.model`: zaliczkę wzorem z art. 106f ust. 1 pkt 3, rozliczenie
+            # proporcją z art. 106f ust. 3 (przykład 14 broszury FA(3)). Biorę je z dokumentu
+            # odtworzonego z XML, czyli te same liczby co P_13_x/P_14_x, więc rejestr i dokument
+            # nie mogą się rozjechać. Korekta niesie RÓŻNICĘ, którą liczy `faktury.model`.
+            sumy = dict(
+                faktury_odtworz.odtworz_z_bazy(conn, faktura_sprzedazy_id).sumy_per_stawka()
+            )
         else:
+            # Faktura korygująca (seria FK, migracja 0041) ma wiersze „przed" i
+            # „po" — do rejestru idzie RÓŻNICA, czyli wiersz `stan_przed` ze
+            # znakiem minus. Tak samo liczy P_13_x/P_14_x w XML
+            # (`faktury.model.podsumuj_pozycje`), więc rejestr i dokument w KSeF
+            # nie mogą się rozjechać. Faktura podstawowa nie ma takich wierszy.
             for p in pozycje:
                 znak = Decimal("-1") if p["stan_przed"] else Decimal("1")
                 netto, vat = sumy.get(p["stawka_vat"], (Decimal("0"), Decimal("0")))
@@ -185,35 +184,6 @@ def zasilanie_sprzedaz(
                     netto + znak * _dec(p["wartosc_netto"]),
                     vat + znak * _dec(p["kwota_vat"]),
                 )
-
-        if faktura["seria"] == "ROZ":
-            # Faktura rozliczeniowa: pozycje to PEŁNE zamówienie, a do rejestru idzie
-            # reszta po odjęciu zaliczek, per stawka (art. 106f ust. 3 ustawy o VAT).
-            # Każda rozliczona zaliczka ma jedną stawkę (pozycje zamówienia tej
-            # samej stawki), więc jej netto i VAT odejmuję od tej stawki.
-            zaliczki = conn.execute(
-                "SELECT z.id, z.numer, z.netto, z.vat FROM rozliczenie_zaliczki AS rz "
-                "JOIN faktura_sprzedazy AS z ON z.id = rz.zaliczka_id "
-                "WHERE rz.rozliczenie_id = ?",
-                (faktura_sprzedazy_id,),
-            ).fetchall()
-            for zal in zaliczki:
-                stawki_zal = {
-                    p["stawka_vat"]
-                    for p in conn.execute(
-                        "SELECT stawka_vat FROM pozycja_faktury_sprzedazy WHERE faktura_id = ?",
-                        (zal["id"],),
-                    ).fetchall()
-                }
-                if len(stawki_zal) != 1:
-                    raise VatJpkError(
-                        f"Zaliczka {zal['numer']} ma pozycje z kilkoma stawkami ({sorted(stawki_zal)}), "
-                        "więc rozliczenie nie wie, którą stawkę pomniejszyć.",
-                        kod="rejestr_vat.zaliczka_stawki",
-                    )
-                stawka = stawki_zal.pop()
-                netto, vat = sumy.get(stawka, (Decimal("0"), Decimal("0")))
-                sumy[stawka] = (netto - _dec(zal["netto"]), vat - _dec(zal["vat"]))
 
         # Faktura w walucie obcej: podstawa i VAT w złotych po kursie VAT z faktury,
         # tym samym wzorem co `faktury.model.DaneFaktury.netto_pln_per_stawka` i
