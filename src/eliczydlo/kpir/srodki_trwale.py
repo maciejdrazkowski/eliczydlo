@@ -75,8 +75,14 @@ def przyjmij_srodek_trwaly(
     data_nabycia: date | None = None,
     sposob_nabycia: str | None = None,
     dokument_przyjecia: str | None = None,
+    faktura_zakupu_id: int | None = None,
 ) -> int:
     """Przyjmuje środek trwały albo WNiP do ewidencji.
+
+    `faktura_zakupu_id`: faktura zakupu, której ten środek jest kosztem
+    (migracja 0068). Zamyka pozycję skrzynki tej faktury. Sprawdzenie, czy
+    faktura istnieje i czy wartość nie jest za niska, robi usługa przed
+    wywołaniem; tu tylko zapis klucza.
 
     Cztery ostatnie parametry są danymi, których wymaga `JPK_ST(1)`
     (migracja 0022) — `rodzaj_skladnika`, `data_nabycia` i
@@ -98,8 +104,9 @@ def przyjmij_srodek_trwaly(
             """
             INSERT INTO srodek_trwaly (
                 nazwa, kst, data_przyjecia, wartosc_poczatkowa, stawka_amortyzacji_roczna,
-                rodzaj_skladnika, data_nabycia, sposob_nabycia, dokument_przyjecia
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                rodzaj_skladnika, data_nabycia, sposob_nabycia, dokument_przyjecia,
+                faktura_zakupu_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 nazwa,
@@ -111,6 +118,7 @@ def przyjmij_srodek_trwaly(
                 data_nabycia.isoformat() if data_nabycia is not None else None,
                 sposob_nabycia,
                 dokument_przyjecia,
+                faktura_zakupu_id,
             ),
         )
         srodek_id = db.wymagany_lastrowid(cur)
@@ -128,6 +136,7 @@ def przyjmij_srodek_trwaly(
                 "data_nabycia": data_nabycia.isoformat() if data_nabycia is not None else None,
                 "sposob_nabycia": sposob_nabycia,
                 "dokument_przyjecia": dokument_przyjecia,
+                "faktura_zakupu_id": faktura_zakupu_id,
             },
         )
     return srodek_id

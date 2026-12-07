@@ -398,10 +398,34 @@ def test_vat_nieodliczony_odmawia_zlej_proporcji(odliczenie, proporcja):
         rv_model.vat_nieodliczony(Decimal("230.00"), odliczenie, proporcja)
 
 
-# --- skrzynka pracy: zakup powyżej progu czeka, aż środek trafi do ewidencji ---
+# --- skrzynka pracy: pozycja zamyka się tylko powiązaniem z fakturą ---
 
 
-def test_skrzynka_pokazuje_zakup_powyzej_progu_bez_przyjetego_srodka(conn, cfg):
+def _przyjmij_z_faktura(
+    conn: sqlite3.Connection,
+    cfg: Konfiguracja,
+    faktura_id: int | None,
+    wartosc: str,
+    data: date,
+) -> None:
+    uslugi_kpir.przyjmij_srodek_trwaly_i_eksportuj(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy(),
+        nazwa="Ploter",
+        kst="491",
+        data_przyjecia=data,
+        wartosc_poczatkowa=Decimal(wartosc),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+        faktura_zakupu_id=faktura_id,
+    )
+
+
+def _pozycje_ids(conn: sqlite3.Connection) -> list[str]:
+    return [p.identyfikator for p in skrzynka._pozycje_srodkow_do_przyjecia(conn)]
+
+
+def test_skrzynka_pokazuje_zakup_powyzej_progu_bez_powiazanego_srodka(conn, cfg):
     f = _faktura(conn, nr="SK1", netto="12300.00", vat="2829.00")
     _ksieguj(conn, cfg, f, srodek=True)
     pozycje = skrzynka._pozycje_srodkow_do_przyjecia(conn)
@@ -410,53 +434,173 @@ def test_skrzynka_pokazuje_zakup_powyzej_progu_bez_przyjetego_srodka(conn, cfg):
     assert pozycja.identyfikator == f"kontrola:srodek-do-przyjecia:{f}"
     assert (pozycja.kategoria, pozycja.waga) == ("Do decyzji", "Wysoki")
     assert pozycja.cel_nawigacji == "Środki trwałe"
-    assert "12300.00" in pozycja.zdanie
-    assert "--wartosc 12300.00" in pozycja.naprawa
+    assert "15129.00" not in pozycja.zdanie  # brutto nie jest wartością
+    assert "12300.00" in pozycja.tytul
+    assert f"--faktura-id {f}" in pozycja.naprawa
+    assert "nie-srodek" in pozycja.naprawa
 
 
-def test_skrzynka_zamyka_pozycje_dopiero_srodkiem_o_dokladnej_wartosci(conn, cfg):
+def test_skrzynka_zamyka_pozycje_srodkiem_powiazanym_z_faktura_o_innej_wartosci(conn, cfg):
+    # Transport i montaż wchodzą do wartości początkowej (art. 22g ust. 1 PIT):
+    # środek za 13 500 zł przy fakturze 12 300 + VAT 2 829 zł nie ma być równy kwocie.
     f = _faktura(conn, nr="SK2", netto="12300.00", vat="2829.00")
     _ksieguj(conn, cfg, f, srodek=True)
-    _przyjmij_srodek(conn, "12300.01", date(2026, 8, 5))
-    assert len(skrzynka._pozycje_srodkow_do_przyjecia(conn)) == 1
-    _przyjmij_srodek(conn, "12300", date(2026, 8, 5))
+    _przyjmij_z_faktura(conn, cfg, f, "13500.00", date(2026, 8, 5))
     assert skrzynka._pozycje_srodkow_do_przyjecia(conn) == ()
 
 
-def test_skrzynka_srodek_przyjety_przed_data_faktury_nie_zamyka_pozycji(conn, cfg):
-    f = _faktura(conn, nr="SK3", netto="12300.00", vat="2829.00")
+def test_skrzynka_zamyka_pozycje_srodkiem_przyjetym_przed_data_faktury(conn, cfg):
+    # Dostawa 28.12, faktura 03.01: środek przyjęty do używania przed datą faktury.
+    f = _faktura(conn, nr="SK3", netto="12300.00", vat="2829.00", data="2027-01-03")
     _ksieguj(conn, cfg, f, srodek=True)
-    _przyjmij_srodek(conn, "12300.00", date(2026, 8, 4))
-    assert len(skrzynka._pozycje_srodkow_do_przyjecia(conn)) == 1
+    _przyjmij_z_faktura(conn, cfg, f, "12300.00", date(2026, 12, 28))
+    assert skrzynka._pozycje_srodkow_do_przyjecia(conn) == ()
 
 
-def test_skrzynka_dwa_takie_same_zakupy_wymagaja_dwoch_srodkow(conn, cfg):
-    f1 = _faktura(conn, nr="SK4A", netto="12300.00", vat="2829.00")
-    f2 = _faktura(conn, nr="SK4B", netto="12300.00", vat="2829.00")
+def test_skrzynka_cudzy_srodek_o_tej_samej_wartosci_nie_zamyka_pozycji(conn, cfg):
+    # Środek bez powiązania (leasing, zakup z innego źródła) o tej samej kwocie
+    # nie jest tym zakupem: pozycja zostaje.
+    f = _faktura(conn, nr="SK4", netto="12300.00", vat="2829.00")
+    _ksieguj(conn, cfg, f, srodek=True)
+    _przyjmij_z_faktura(conn, cfg, None, "12300.00", date(2026, 8, 6))
+    assert _pozycje_ids(conn) == [f"kontrola:srodek-do-przyjecia:{f}"]
+
+
+def test_skrzynka_dwa_zakupy_o_tej_samej_wartosci_kazdy_wymaga_wlasnego_srodka(conn, cfg):
+    f1 = _faktura(conn, nr="SK5A", netto="12300.00", vat="2829.00")
+    f2 = _faktura(conn, nr="SK5B", netto="12300.00", vat="2829.00")
     _ksieguj(conn, cfg, f1, srodek=True)
     _ksieguj(conn, cfg, f2, srodek=True)
-    _przyjmij_srodek(conn, "12300.00", date(2026, 8, 6))
-    pozostale = skrzynka._pozycje_srodkow_do_przyjecia(conn)
-    assert [p.identyfikator for p in pozostale] == [f"kontrola:srodek-do-przyjecia:{f2}"]
+    _przyjmij_z_faktura(conn, cfg, f2, "12300.00", date(2026, 8, 6))
+    assert _pozycje_ids(conn) == [f"kontrola:srodek-do-przyjecia:{f1}"]
 
 
-def test_skrzynka_liczy_wartosc_z_vat_nieodliczonym_z_rejestru(conn, cfg):
-    f = _faktura(conn, nr="SK5", netto="9000.00", vat="2070.00")
+def test_przyjecie_odmawia_wartosci_nizszej_niz_netto_plus_vat_nieodliczony(conn, cfg):
+    f = _faktura(conn, nr="SK6", netto="9000.00", vat="2070.00")
     _ksieguj(conn, cfg, f, odliczenie="brak", srodek=True)
-    pozycje = skrzynka._pozycje_srodkow_do_przyjecia(conn)
-    assert len(pozycje) == 1, pozycje
-    (pozycja,) = pozycje
-    assert "11070.00" in pozycja.tytul
-    # Sam netto to nie jest wartość początkowa: środek za 9 000 zł nie zamyka pozycji.
-    _przyjmij_srodek(conn, "9000.00", date(2026, 8, 6))
+    # netto + VAT nieodliczony = 11 070 zł; 9 000 zł to za mało.
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _przyjmij_z_faktura(conn, cfg, f, "9000.00", date(2026, 8, 6))
+    assert blad.value.kod == "kpir.wartosc_srodka_za_niska"
+    assert conn.execute("SELECT count(*) FROM srodek_trwaly").fetchone()[0] == 0
+    assert _pozycje_ids(conn) == [f"kontrola:srodek-do-przyjecia:{f}"]
+
+
+def test_przyjecie_z_wartoscia_rowna_minimum_zamyka_pozycje(conn, cfg):
+    f = _faktura(conn, nr="SK7", netto="9000.00", vat="2070.00")
+    _ksieguj(conn, cfg, f, odliczenie="brak", srodek=True)
+    _przyjmij_z_faktura(conn, cfg, f, "11070.00", date(2026, 8, 6))
+    assert skrzynka._pozycje_srodkow_do_przyjecia(conn) == ()
+
+
+def test_faktura_nie_moze_miec_dwoch_srodkow(conn, cfg):
+    f = _faktura(conn, nr="SK8", netto="12300.00", vat="2829.00")
+    _ksieguj(conn, cfg, f, srodek=True)
+    _przyjmij_z_faktura(conn, cfg, f, "12300.00", date(2026, 8, 6))
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _przyjmij_z_faktura(conn, cfg, f, "13000.00", date(2026, 8, 7))
+    assert blad.value.kod == "kpir.faktura_juz_przypisana_srodkowi"
+    assert conn.execute("SELECT count(*) FROM srodek_trwaly").fetchone()[0] == 1
+
+
+def test_przyjecie_z_faktura_bez_flagi_srodka_odmawia(conn, cfg):
+    f = _faktura(conn, nr="SK9", netto="9000.00", vat="2070.00")
+    _ksieguj(conn, cfg, f, srodek=False)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _przyjmij_z_faktura(conn, cfg, f, "11070.00", date(2026, 8, 6))
+    assert blad.value.kod == "kpir.srodek_bez_faktury"
+
+
+def test_nie_srodek_zamyka_pozycje_wpisem_w_dzienniku_bez_zmiany_kosztu(conn, cfg):
+    f = _faktura(conn, nr="SK10", netto="12300.00", vat="2829.00")
+    _ksieguj(conn, cfg, f, srodek=True)
+    koszt_przed = _kolumny(conn, f)
+    uslugi_kpir.oznacz_zakup_jako_nie_srodek(
+        conn,
+        kontekst=kontekst_testowy(),
+        faktura_zakupu_id=f,
+        uzasadnienie="materiał zużyty w produkcji",
+    )
+    assert skrzynka._pozycje_srodkow_do_przyjecia(conn) == ()
+    assert _kolumny(conn, f) == koszt_przed  # koszt w KPiR bez zmian
+    wpis = conn.execute(
+        "SELECT operacja, encja_id, dane_po FROM dziennik_zdarzen WHERE operacja = 'zakup_nie_srodek'"
+    ).fetchone()
+    assert wpis[1] == f
+    assert json.loads(wpis[2])["uzasadnienie"] == "materiał zużyty w produkcji"
+
+
+def test_nie_srodek_bez_uzasadnienia_odmawia_bez_wpisu(conn, cfg):
+    f = _faktura(conn, nr="SK11", netto="12300.00", vat="2829.00")
+    _ksieguj(conn, cfg, f, srodek=True)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_kpir.oznacz_zakup_jako_nie_srodek(
+            conn, kontekst=kontekst_testowy(), faktura_zakupu_id=f, uzasadnienie="   "
+        )
+    assert blad.value.kod == "kpir.brak_uzasadnienia"
+    assert conn.execute(
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'zakup_nie_srodek'"
+    ).fetchone()[0] == 0
     assert len(skrzynka._pozycje_srodkow_do_przyjecia(conn)) == 1
-    _przyjmij_srodek(conn, "11070.00", date(2026, 8, 6))
-    assert skrzynka._pozycje_srodkow_do_przyjecia(conn) == ()
 
 
-def test_skrzynka_nie_pokazuje_zakupu_do_progu_ani_bez_flagi(conn, cfg):
-    do_progu = _faktura(conn, nr="SK6A", netto="9000.00", vat="2070.00")
-    _ksieguj(conn, cfg, do_progu, srodek=True)
-    bez_flagi = _faktura(conn, nr="SK6B", netto="20000.00", vat="4600.00")
-    _ksieguj(conn, cfg, bez_flagi, srodek=False)
-    assert skrzynka._pozycje_srodkow_do_przyjecia(conn) == ()
+def test_nie_srodek_dla_faktury_ze_srodkiem_odmawia(conn, cfg):
+    f = _faktura(conn, nr="SK12", netto="12300.00", vat="2829.00")
+    _ksieguj(conn, cfg, f, srodek=True)
+    _przyjmij_z_faktura(conn, cfg, f, "12300.00", date(2026, 8, 6))
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_kpir.oznacz_zakup_jako_nie_srodek(
+            conn, kontekst=kontekst_testowy(), faktura_zakupu_id=f, uzasadnienie="pomyłka"
+        )
+    assert blad.value.kod == "kpir.faktura_juz_przypisana_srodkowi"
+
+
+def test_zakup_zagraniczny_z_flaga_trafia_do_skrzynki(conn, cfg):
+    # Import usług z flagą środka: dawniej `zrodlo = 'ksef'` wykluczało go z pozycji.
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru, data_trwalego_zapisu,
+            netto, vat, brutto, waluta, sciezka_xml, zrodlo,
+            netto_pln, kraj_dostawcy, dostawca_nr_vat, kurs_nbp, tabela_nbp, data_zaplaty
+        ) VALUES ('POZA-KSEF/IE1234567FA/ZG1', 'ZG1', '', 'Dostawca Alfa', '1122003017',
+                  '2026-08-05', '2026-08-05', '2026-08-05', '2026-08-05',
+                  '12300.00', '0', '12300.00', 'PLN', '', 'poza_ksef',
+                  '12300.00', 'IE', 'IE1234567FA', NULL, NULL, '2026-08-05')
+        """
+    )
+    conn.commit()
+    f = db.wymagany_lastrowid(cur)
+    kpir_model.zaksieguj_fakture_zakupu(
+        conn, f, miesiac="2026-08", kolumna_kosztu="15", srodek_trwaly=True
+    )
+    assert _pozycje_ids(conn) == [f"kontrola:srodek-do-przyjecia:{f}"]
+
+
+def test_import_uslug_z_flaga_srodka_idzie_do_k40_k41(conn, cfg):
+    # Ta sama reguła co KSeF: środek to K_40/K_41, zwykły zakup to K_42/K_43.
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru, data_trwalego_zapisu,
+            netto, vat, brutto, waluta, sciezka_xml, zrodlo,
+            netto_pln, podatek_import_pln, kraj_dostawcy, dostawca_nr_vat, kurs_nbp,
+            tabela_nbp, data_zaplaty
+        ) VALUES ('POZA-KSEF/IE1234567FA/ZG2', 'ZG2', '', 'Dostawca Alfa', '1122003017',
+                  '2026-08-05', '2026-08-05', '2026-08-05', '2026-08-05',
+                  '12300.00', '0', '12300.00', 'PLN', '', 'poza_ksef',
+                  '12300.00', '2829.00', 'IE', 'IE1234567FA', NULL, NULL, '2026-08-05')
+        """
+    )
+    conn.commit()
+    f = db.wymagany_lastrowid(cur)
+    from eliczydlo.rejestr_vat import import_uslug
+
+    import_uslug.zasilanie_import_uslug(conn, f, srodek_trwaly=True)
+    k40_41 = conn.execute(
+        "SELECT k_40, k_41, k_42, k_43, srodek_trwaly FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+        (f,),
+    ).fetchone()
+    assert (k40_41[0], k40_41[1], k40_41[2], k40_41[3], k40_41[4]) == ("12300.00", "2829.00", None, None, 1)

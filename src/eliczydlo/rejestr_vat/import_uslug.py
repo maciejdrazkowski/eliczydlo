@@ -316,7 +316,9 @@ def zapisz_fakture(
         return wymagany_lastrowid(cur)
 
 
-def zasilanie_import_uslug(conn: sqlite3.Connection, faktura_zakupu_id: int) -> tuple[int, int]:
+def zasilanie_import_uslug(
+    conn: sqlite3.Connection, faktura_zakupu_id: int, *, srodek_trwaly: bool = False
+) -> tuple[int, int]:
     """Wpisuje import usług z faktury `poza_ksef` po obu stronach rejestru VAT
     jednym zapisem: `rejestr_vat_import_uslug` (K_27/K_28 albo K_29/K_30) i
     `rejestr_vat_zakup` (K_42/K_43, prawo do odliczenia pełne). Zwraca
@@ -367,13 +369,16 @@ def zasilanie_import_uslug(conn: sqlite3.Connection, faktura_zakupu_id: int) -> 
                 podatek,
             ),
         )
+        # Ta sama reguła co KSeF: środek trwały idzie do K_40/K_41, zwykły zakup
+        # do K_42/K_43. Import ma pełne odliczenie (VAT naliczony = VAT należny).
+        kol_netto, kol_vat = ("k_40", "k_41") if srodek_trwaly else ("k_42", "k_43")
         cur_zakup = conn.execute(
-            """
+            f"""
             INSERT INTO rejestr_vat_zakup (
                 okres, faktura_zakupu_id, nr_dostawcy, kod_kraju_tin, nazwa_dostawcy,
                 dowod_zakupu, data_zakupu, nr_ksef, off, bfk, imp,
-                prawo_do_odliczenia, srodek_trwaly, k_42, k_43
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 0, 1, 0, 'pelne', 0, ?, ?)
+                prawo_do_odliczenia, srodek_trwaly, {kol_netto}, {kol_vat}
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 0, 1, 0, 'pelne', ?, ?, ?)
             """,
             (
                 okres,
@@ -383,6 +388,7 @@ def zasilanie_import_uslug(conn: sqlite3.Connection, faktura_zakupu_id: int) -> 
                 f["sprzedawca_nazwa"],
                 f["numer_faktury"],
                 f["data_wystawienia"],
+                1 if srodek_trwaly else 0,
                 podstawa,
                 podatek,
             ),

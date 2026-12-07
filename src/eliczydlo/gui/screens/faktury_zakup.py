@@ -544,6 +544,7 @@ class EkranFakturyZakupu(QWidget):
             partial(
                 polecenia.dodaj_zakup_zagraniczny,
                 kolumna_kosztu=dialog.kolumna_kosztu(),
+                srodek_trwaly=dialog.srodek_trwaly(),
                 **parametry,
             ),
             opis=f"Dodanie faktury zagranicznej {parametry['numer_faktury']}",

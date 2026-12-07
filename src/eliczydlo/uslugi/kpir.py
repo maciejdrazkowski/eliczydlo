@@ -185,13 +185,13 @@ class ZakupSrodkaDoPrzyjecia:
 
 def zakupy_bez_przyjetego_srodka(conn: sqlite3.Connection) -> tuple[ZakupSrodkaDoPrzyjecia, ...]:
     """Zakupy oznaczone jako środek trwały, których wartość przekracza próg,
-    a w ewidencji nie ma jeszcze środka o dokładnie tej wartości.
+    a które nie mają powiązanego środka i nie zostały oznaczone jako towar.
 
-    Funkcja tylko czyta stan bazy (skrzynka nic nie mutuje). Zakup ma w KPiR
-    koszt zerowy, bo wszystkie kolumny kosztów są zerami, a wartość liczy się
-    z `rejestr_vat_zakup` (prawo odliczenia i proporcja z chwili księgowania).
-    Każdy środek zamyka co najwyżej jeden zakup, w kolejności dat, a środek
-    przyjęty przed datą faktury nie zamyka go wcale."""
+    Zamknięcie idzie po powiązaniu (`srodek_trwaly.faktura_zakupu_id`, migracja
+    0068) albo po decyzji „to nie środek” w dzienniku (`zakup_nie_srodek`).
+    Wartość środka NIE zamyka pozycji: może być wyższa od faktury (koszty
+    dodatkowe), a cudzy środek o tej samej kwocie nie jest tym zakupem.
+    Funkcja tylko czyta stan bazy."""
     wiersze = conn.execute(
         """
         SELECT f.id, f.numer_faktury, f.sprzedawca_nazwa, f.data_wystawienia,
@@ -200,21 +200,20 @@ def zakupy_bez_przyjetego_srodka(conn: sqlite3.Connection) -> tuple[ZakupSrodkaD
           JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = f.id
           JOIN kpir_wpis k ON k.zrodlo_typ = 'faktura_zakupu' AND k.zrodlo_id = f.id
          WHERE r.srodek_trwaly = 1
-           AND f.zrodlo = 'ksef'
            AND CAST(f.netto AS REAL) > 0
            AND CAST(k.kol12_zakup_towarow AS REAL) = 0
            AND CAST(k.kol13_koszty_uboczne_zakupu AS REAL) = 0
            AND CAST(k.kol14_wynagrodzenia AS REAL) = 0
            AND CAST(k.kol15_pozostale_wydatki AS REAL) = 0
+           AND NOT EXISTS (
+               SELECT 1 FROM srodek_trwaly s WHERE s.faktura_zakupu_id = f.id)
+           AND NOT EXISTS (
+               SELECT 1 FROM dziennik_zdarzen d
+                WHERE d.operacja = 'zakup_nie_srodek'
+                  AND d.encja = 'faktura_zakupu' AND d.encja_id = f.id)
          ORDER BY f.data_wystawienia, f.id
         """
     ).fetchall()
-    wolne = [
-        (Decimal(wartosc), data_przyjecia)
-        for wartosc, data_przyjecia in conn.execute(
-            "SELECT wartosc_poczatkowa, data_przyjecia FROM srodek_trwaly ORDER BY data_przyjecia, id"
-        ).fetchall()
-    ]
     otwarte: list[ZakupSrodkaDoPrzyjecia] = []
     for faktura_id, numer, sprzedawca, data_wystawienia, netto, vat, prawo, proporcja in wiersze:
         wartosc = Decimal(netto) + rv_model.vat_nieodliczony(
@@ -222,21 +221,69 @@ def zakupy_bez_przyjetego_srodka(conn: sqlite3.Connection) -> tuple[ZakupSrodkaD
             prawo,
             Decimal(proporcja) if proporcja is not None else None,
         )
-        for indeks, (wartosc_srodka, data_przyjecia) in enumerate(wolne):
-            if wartosc_srodka == wartosc and data_przyjecia >= data_wystawienia:
-                del wolne[indeks]
-                break
-        else:
-            otwarte.append(
-                ZakupSrodkaDoPrzyjecia(
-                    faktura_zakupu_id=faktura_id,
-                    numer_faktury=numer,
-                    sprzedawca_nazwa=sprzedawca,
-                    data_wystawienia=data_wystawienia,
-                    wartosc=wartosc,
-                )
+        otwarte.append(
+            ZakupSrodkaDoPrzyjecia(
+                faktura_zakupu_id=faktura_id,
+                numer_faktury=numer,
+                sprzedawca_nazwa=sprzedawca,
+                data_wystawienia=data_wystawienia,
+                wartosc=wartosc,
             )
+        )
     return tuple(otwarte)
+
+
+def oznacz_zakup_jako_nie_srodek(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    faktura_zakupu_id: int,
+    uzasadnienie: str,
+) -> None:
+    """Decyzja „to był towar, nie środek trwały” dla zakupu z flagą środka.
+
+    Zamyka pozycję skrzynki wpisem w dzienniku (`zakup_nie_srodek`), bo ten
+    stan nie da się odtworzyć z tabel. Koszt w KPiR NIE zmienia się i nie
+    może się zmienić: wpis jest zaksięgowany, a program nie ma przeksięgowania
+    (decyzja właściciela w NOTATKACH). Uzasadnienie jest obowiązkowe."""
+    uzasadnienie = uzasadnienie.strip()
+    if not uzasadnienie:
+        raise NieprawidloweDaneError(
+            "Podaj uzasadnienie, dlaczego zakup nie jest środkiem trwałym.",
+            kod="kpir.brak_uzasadnienia",
+        )
+    wiersz = conn.execute(
+        "SELECT f.numer_faktury FROM faktura_zakupu f "
+        "JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = f.id "
+        "WHERE f.id = ? AND r.srodek_trwaly = 1",
+        (faktura_zakupu_id,),
+    ).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(
+            f"Faktura zakupu id={faktura_zakupu_id} nie jest oznaczona jako środek trwały.",
+            kod="kpir.srodek_bez_faktury",
+        )
+    if conn.execute(
+        "SELECT 1 FROM srodek_trwaly WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
+    ).fetchone() is not None:
+        raise NieprawidloweDaneError(
+            f"Faktura zakupu id={faktura_zakupu_id} ma przyjęty środek; nie można jej "
+            "oznaczyć jako towar.",
+            kod="kpir.faktura_juz_przypisana_srodkowi",
+        )
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            dziennik.zapisz(
+                conn,
+                operacja="zakup_nie_srodek",
+                encja="faktura_zakupu",
+                encja_id=faktura_zakupu_id,
+                dane_po={
+                    "numer_faktury": wiersz[0],
+                    "uzasadnienie": uzasadnienie,
+                    "koszt_w_kpir_bez_zmian": True,
+                },
+            )
 
 
 def _vat_nieodliczony_z_faktury(
@@ -681,6 +728,32 @@ class WynikPrzyjeciaSrodkaTrwalego:
     eksport: list[Path]
 
 
+def wartosc_zakupu_jako_srodka(conn: sqlite3.Connection, faktura_zakupu_id: int) -> Decimal:
+    """Minimalna wartość początkowa środka z tej faktury: netto plus VAT
+    nieodliczony (art. 22g ust. 3 PIT), liczony z rejestru VAT tak samo jak
+    skrzynka. Wartość środka może być wyższa (koszty dodatkowe, art. 22g ust. 1),
+    niższa nie."""
+    wiersz = conn.execute(
+        """
+        SELECT f.netto, f.vat, r.prawo_do_odliczenia, r.proporcja_odliczenia
+          FROM faktura_zakupu f
+          JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = f.id
+         WHERE f.id = ? AND r.srodek_trwaly = 1
+        """,
+        (faktura_zakupu_id,),
+    ).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(
+            f"Faktura zakupu id={faktura_zakupu_id} nie jest oznaczona jako środek trwały "
+            "w rejestrze VAT, więc nie ma do czego przypisać środka.",
+            kod="kpir.srodek_bez_faktury",
+        )
+    netto, vat, prawo, proporcja = wiersz
+    return Decimal(netto) + rv_model.vat_nieodliczony(
+        Decimal(vat), prawo, Decimal(proporcja) if proporcja is not None else None
+    )
+
+
 def przyjmij_srodek_trwaly_i_eksportuj(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -695,6 +768,7 @@ def przyjmij_srodek_trwaly_i_eksportuj(
     data_nabycia: date | None = None,
     sposob_nabycia: str | None = None,
     dokument_przyjecia: str | None = None,
+    faktura_zakupu_id: int | None = None,
 ) -> WynikPrzyjeciaSrodkaTrwalego:
     """Przyjęcie środka trwałego do ewidencji + eksport audytowy.
 
@@ -713,6 +787,25 @@ def przyjmij_srodek_trwaly_i_eksportuj(
     biegnie WEWNĄTRZ tej grupy: bramę mają `zaksieguj_odpis_i_eksportuj`
     i `zbadz_skladnik_i_eksportuj`, bo one KSIĘGUJĄ w KPiR.
     """
+    if faktura_zakupu_id is not None:
+        powiazany = conn.execute(
+            "SELECT id FROM srodek_trwaly WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
+        ).fetchone()
+        if powiazany is not None:
+            raise NieprawidloweDaneError(
+                f"Faktura zakupu id={faktura_zakupu_id} ma już przyjęty środek id={powiazany[0]}. "
+                "Jeden zakup to jeden środek.",
+                kod="kpir.faktura_juz_przypisana_srodkowi",
+            )
+        minimum = wartosc_zakupu_jako_srodka(conn, faktura_zakupu_id)
+        if wartosc_poczatkowa < minimum:
+            raise NieprawidloweDaneError(
+                f"Wartość początkowa {wartosc_poczatkowa:.2f} zł jest niższa niż netto plus "
+                f"VAT nieodliczony z faktury ({minimum:.2f} zł). Wartość środka nie może być "
+                "niższa od wydatku z faktury; wyższa jest dopuszczalna, gdy doszły koszty "
+                "dodatkowe (art. 22g ust. 1 ustawy o PIT).",
+                kod="kpir.wartosc_srodka_za_niska",
+            )
     with operacja(conn, kontekst):
         srodek_id = kpir_srodki_trwale.przyjmij_srodek_trwaly(
             conn,
@@ -725,6 +818,7 @@ def przyjmij_srodek_trwaly_i_eksportuj(
             data_nabycia=data_nabycia,
             sposob_nabycia=sposob_nabycia,
             dokument_przyjecia=dokument_przyjecia,
+            faktura_zakupu_id=faktura_zakupu_id,
         )
         eksport = eksportuj_po_zmianie(cfg, conn, data_przyjecia.year)
         return WynikPrzyjeciaSrodkaTrwalego(srodek_trwaly_id=srodek_id, eksport=eksport)

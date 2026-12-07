@@ -249,6 +249,7 @@ def dodaj_zagraniczna(
     tabela_nbp: str = Form(""),
     vat_do_kosztow: str = Form(""),
     kolumna_kosztu: str = Form(""),
+    srodek_trwaly: str = Form(""),
     opis: str = Form(""),
 ) -> Response:
     """Faktura zagranicznego usługodawcy spoza KSeF: ta sama funkcja usługowa
@@ -285,6 +286,8 @@ def dodaj_zagraniczna(
                 vat_do_kosztow=None if not vat_koszty else vat_koszty == "tak",
                 opis=opis.strip() or None,
                 kolumna_kosztu=kolumna,
+                # Pusty wybór = zwykły zakup: formularz zagraniczny nie miał tego pola.
+                srodek_trwaly=srodek_trwaly.strip() == "tak",
             )
             return {
                 "wynik": (

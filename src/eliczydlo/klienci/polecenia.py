@@ -1508,10 +1508,12 @@ def dodaj_zakup_zagraniczny(
     vat_do_kosztow: bool | None = None,
     opis: str | None = None,
     kolumna_kosztu: str = "15",
+    srodek_trwaly: bool = False,
 ) -> uslugi_zakupy_zagraniczne.WynikZakupuZagranicznego:
     """Faktura zakupu spoza KSeF od zagranicznego usługodawcy: ta sama
     funkcja usługowa, którą woła `kpir zaksieguj zakup-zagraniczny` (reguła 4).
-    Kwoty i kurs idą jako napisy z formularza — parsuje je usługa."""
+    Kwoty i kurs idą jako napisy z formularza — parsuje je usługa.
+    `srodek_trwaly`: zakup dotyczy środka (K_40/K_41, próg art. 22d) — jak przy KSeF."""
     return uslugi_zakupy_zagraniczne.dodaj_i_zaksieguj_zakup_zagraniczny(
         cfg,
         conn,
@@ -1530,6 +1532,7 @@ def dodaj_zakup_zagraniczny(
         vat_do_kosztow=vat_do_kosztow,
         opis=opis,
         kolumna_kosztu=kolumna_kosztu,
+        srodek_trwaly=srodek_trwaly,
     )
 
 
@@ -1749,6 +1752,7 @@ def przyjmij_srodek_trwaly(
     # Kwoty gotowe z ekranu (`core.kwoty`), tu tylko przekazywane.
     wartosc_poczatkowa: Decimal,
     stawka_amortyzacji_roczna: Decimal,
+    faktura_zakupu_id: int | None = None,
 ) -> int:
     return uslugi_kpir.przyjmij_srodek_trwaly_i_eksportuj(
         cfg,
@@ -1759,7 +1763,35 @@ def przyjmij_srodek_trwaly(
         data_przyjecia=data_przyjecia,
         wartosc_poczatkowa=wartosc_poczatkowa,
         stawka_amortyzacji_roczna=stawka_amortyzacji_roczna,
+        faktura_zakupu_id=faktura_zakupu_id,
     ).srodek_trwaly_id
+
+
+def faktury_zakupu_do_przyjecia_srodka(cfg: Konfiguracja, conn: sqlite3.Connection) -> list[tuple[int, str]]:
+    """Faktury zakupu, których kosztem może być nowy środek: oznaczone jako
+    środek, bez przyjętego środka i bez decyzji „to nie środek”. Lista do
+    wyboru w oknie i na stronie (`uslugi.kpir.zakupy_bez_przyjetego_srodka`)."""
+    return [
+        (z.faktura_zakupu_id, f"{z.numer_faktury}, {z.sprzedawca_nazwa or 'bez nazwy'}, "
+                              f"z {z.data_wystawienia}, netto+VAT nieodl. {z.wartosc:.2f} zł")
+        for z in uslugi_kpir.zakupy_bez_przyjetego_srodka(conn)
+    ]
+
+
+def oznacz_zakup_jako_nie_srodek(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    faktura_zakupu_id: int,
+    uzasadnienie: str,
+) -> None:
+    uslugi_kpir.oznacz_zakup_jako_nie_srodek(
+        conn,
+        kontekst=kontekst,
+        faktura_zakupu_id=faktura_zakupu_id,
+        uzasadnienie=uzasadnienie,
+    )
 
 
 def zaksieguj_odpis(

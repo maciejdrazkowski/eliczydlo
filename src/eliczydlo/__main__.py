@@ -606,6 +606,7 @@ def _polecenie_kpir_zaksieguj_zakup_zagraniczny(args: argparse.Namespace) -> int
             vat_do_kosztow=args.vat_do_kosztow,
             opis=args.opis,
             kolumna_kosztu=args.kolumna,
+            srodek_trwaly=args.srodek_trwaly,
         )
     except (
         ValueError,
@@ -6354,6 +6355,7 @@ def _polecenie_kpir_srodek_przyjmij(args: argparse.Namespace) -> int:
             ),
             sposob_nabycia=args.sposob_nabycia,
             dokument_przyjecia=args.dokument,
+            faktura_zakupu_id=args.faktura_id,
         )
     except ValueError as e:
         print(f"BŁĄD: {e}")
@@ -6633,6 +6635,32 @@ def _dyspozytor_srodkow_trwalych(args: argparse.Namespace) -> int | None:
     return None
 
 
+def _polecenie_kpir_srodek_nie_srodek(args: argparse.Namespace) -> int:
+    """`kpir srodek-trwaly nie-srodek` — decyzja, że zakup oznaczony jako
+    środek był towarem. Zamyka pozycję skrzynki wpisem w dzienniku; koszt
+    w KPiR zostaje jaki jest (zaksięgowany wpis nie ma przeksięgowania)."""
+    from eliczydlo.uslugi import kpir as uslugi_kpir
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_kpir.oznacz_zakup_jako_nie_srodek(
+            conn,
+            kontekst=_kontekst(cfg, "kpir srodek-trwaly nie-srodek"),
+            faktura_zakupu_id=args.faktura_id,
+            uzasadnienie=args.uzasadnienie,
+        )
+    except ValueError as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    print(
+        f"Zakup id={args.faktura_id} oznaczony jako nie-środek. Pozycja skrzynki zamknięta; "
+        "koszt w KPiR bez zmian."
+    )
+    conn.close()
+    return 0
+
+
 def _polecenie_kpir_srodek_trwaly_zbycie(args: argparse.Namespace) -> int:
     """`srodki-trwale zbycie` (i alias `kpir srodek-trwaly zbycie`)
     — wyjście składnika majątku z firmy.
@@ -6869,6 +6897,26 @@ def _dodaj_podpolecenia_srodkow_trwalych(srodek_sub, *, z_eksportem: bool) -> No
     )
     srodek_przyjmij.add_argument(
         "--dokument", help="numer dokumentu przyjęcia, np. OT/1/2026 (JPK_ST G_5, opcjonalny)"
+    )
+    srodek_przyjmij.add_argument(
+        "--faktura-id",
+        type=int,
+        default=None,
+        metavar="ID",
+        help=(
+            "id faktury zakupu (`faktura_zakupu.id`), której ten środek jest kosztem; "
+            "zamyka pozycję skrzynki. Wartość może być wyższa niż netto plus VAT "
+            "nieodliczony (koszty dodatkowe), niższa jest odrzucana"
+        ),
+    )
+
+    srodek_nie = srodek_sub.add_parser(
+        "nie-srodek",
+        help="zakup oznaczony jako środek był towarem: zamyka pozycję skrzynki, koszt w KPiR bez zmian",
+    )
+    srodek_nie.add_argument("--faktura-id", type=int, required=True, metavar="ID")
+    srodek_nie.add_argument(
+        "--uzasadnienie", required=True, help="dlaczego zakup nie jest środkiem trwałym (wpis w dzienniku)"
     )
 
     srodek_uzupelnij = srodek_sub.add_parser(
@@ -9650,6 +9698,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
     zagraniczny_parser.add_argument("--opis", default=None)
     zagraniczny_parser.add_argument(
         "--kolumna", default="15", choices=["12", "13", "14", "15"], help="kolumna kosztu KPIR, domyślnie 15"
+    )
+    zagraniczny_parser.add_argument(
+        "--srodek-trwaly",
+        action="store_true",
+        help=(
+            "zakup dotyczy środka trwałego (rejestr VAT: K_40/K_41 zamiast K_42/K_43); "
+            "powyżej 10 000 zł wartości początkowej koszt nie idzie do KPiR, tylko odpisami"
+        ),
     )
 
     przychod_parser = zaksieguj_sub.add_parser("przychod", help="zaksięguj przychód (fakturę sprzedaży)")

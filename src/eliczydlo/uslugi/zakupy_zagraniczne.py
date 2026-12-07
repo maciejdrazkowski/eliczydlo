@@ -80,6 +80,7 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
     vat_do_kosztow: bool | None = None,
     opis: str | None = None,
     kolumna_kosztu: str = "15",
+    srodek_trwaly: bool = False,
 ) -> WynikZakupuZagranicznego:
     """Dodaje fakturę zakupu spoza KSeF i księguje ją (KPiR + rejestr VAT).
 
@@ -121,7 +122,11 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
         with transakcja(conn):
             faktura_id = import_uslug.zapisz_fakture(conn, zakup, nabywca_nip=cfg.firma_nip)
             ksiegowanie = kpir_model.zaksieguj_fakture_zakupu(
-                conn, faktura_id, miesiac=okres, kolumna_kosztu=kolumna_kosztu
+                conn,
+                faktura_id,
+                miesiac=okres,
+                kolumna_kosztu=kolumna_kosztu,
+                srodek_trwaly=srodek_trwaly,
             )
             if ksiegowanie is None:
                 raise RuntimeError(
@@ -129,7 +134,7 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
                     "nie danych."
                 )
             rejestr_import_id, rejestr_zakup_id = import_uslug.zasilanie_import_uslug(
-                conn, faktura_id
+                conn, faktura_id, srodek_trwaly=srodek_trwaly
             )
         eksport = eksportuj_po_zmianie(cfg, conn, zakup.data_wystawienia.year)
 

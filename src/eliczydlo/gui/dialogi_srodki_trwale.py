@@ -49,7 +49,14 @@ from eliczydlo.kpir.srodki_trwale import (
 
 
 class PrzyjmijSrodekDialog(QDialog):
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        *,
+        faktury_zakupu: list[tuple[int, str]] | None = None,
+    ) -> None:
+        """`faktury_zakupu`: (id, opis) faktur zakupu, których kosztem może być
+        ten środek. Listy nie czyta dialog: podaje ją ekran z usługi."""
         super().__init__(parent)
         self.setWindowTitle("Przyjęcie środka trwałego do ewidencji")
 
@@ -62,13 +69,18 @@ class PrzyjmijSrodekDialog(QDialog):
         self._pole_wartosc.setPlaceholderText("np. 12 000,00")
         self._pole_stawka = QLineEdit()
         self._pole_stawka.setPlaceholderText("np. 20 (% rocznie)")
+        self._faktura = QComboBox()
+        self._faktura.addItem("— brak (środek bez faktury w programie) —", None)
+        for id_faktury, opis in faktury_zakupu or []:
+            self._faktura.addItem(opis, id_faktury)
 
         formularz = QFormLayout()
         formularz.addRow("Nazwa:", self._pole_nazwa)
-        formularz.addRow("KŚT:", self._pole_kst)
+        formularz.addRow("KŚ T:", self._pole_kst)
         formularz.addRow("Data przyjęcia:", self._data_przyjecia)
         formularz.addRow("Wartość początkowa:", self._pole_wartosc)
         formularz.addRow("Stawka amortyzacji roczna (%):", self._pole_stawka)
+        formularz.addRow("Faktura zakupu, z której wynika:", self._faktura)
 
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok
@@ -102,6 +114,45 @@ class PrzyjmijSrodekDialog(QDialog):
     def stawka_amortyzacji_roczna(self):
         """`Decimal` (ułamek 0-1) gotowy z `core.kwoty.parsuj_procent`."""
         return parsuj_procent(self._pole_stawka.text())
+
+    def faktura_zakupu_id(self) -> int | None:
+        return self._faktura.currentData()
+
+
+class ZakupNieSrodekDialog(QDialog):
+    """Wybór zakupu oznaczonego jako środek, który był towarem, i uzasadnienie.
+    Lista (id, opis) idzie z ekranu z usługi; dialog nie czyta bazy."""
+
+    def __init__(self, faktury: list[tuple[int, str]], parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Zakup oznaczony jako środek, a to towar")
+        self._faktura = QComboBox()
+        for id_faktury, opis in faktury:
+            self._faktura.addItem(opis, id_faktury)
+        self._uzasadnienie = QLineEdit()
+        self._uzasadnienie.setPlaceholderText("np. materiał zużyty w produkcji, nie wyposażenie")
+
+        formularz = QFormLayout()
+        formularz.addRow("Zakup:", self._faktura)
+        formularz.addRow("Dlaczego to nie środek trwały:", self._uzasadnienie)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok
+        )
+        przyciski.button(QDialogButtonBox.StandardButton.Ok).setText("Zapisz decyzję")
+        przyciski.button(QDialogButtonBox.StandardButton.Cancel).setText("Anuluj")
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(formularz)
+        uklad.addWidget(przyciski)
+
+    def faktura_zakupu_id(self) -> int | None:
+        return self._faktura.currentData()
+
+    def uzasadnienie(self) -> str:
+        return self._uzasadnienie.text().strip()
 
 
 class PlanOdpisowDialog(QDialog):
