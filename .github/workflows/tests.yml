@@ -63,7 +63,7 @@ jobs:
   testy:
     name: pytest bez okna (Python 3.14)
     runs-on: ubuntu-24.04
-    # Job trwa na runnerze ubuntu-24.04 ok. 27 do 31 minut, wliczając instalację
+    # Job trwa na runnerze ubuntu-24.04 ok. 20 do 31 minut, wliczając instalację
     # zależności. Limit 45 minut to zapas na wahania runnera. Bieg, który go
     # przekracza, zwykle stoi na zawieszonym teście, a nie na zbyt krótkim limicie.
     timeout-minutes: 45
@@ -101,7 +101,7 @@ jobs:
     name: pytest okna (PySide6, szeregowo, Python 3.14)
     runs-on: ubuntu-24.04
     # Testy okna (pytest-qt) biegną szeregowo: przy równoległości przekraczają
-    # limity oczekiwania na sygnały (AGENTS.md). Job trwa ok. 7 minut, więc
+    # limity oczekiwania na sygnały (AGENTS.md). Job trwa ok. 6 do 7 minut, więc
     # limit 30 minut to zapas na zawieszony test.
     timeout-minutes: 30
     defaults:
