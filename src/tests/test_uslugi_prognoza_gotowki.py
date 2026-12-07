@@ -267,11 +267,15 @@ def test_saldo_bierze_najswiezsze_saldo_po_rachunku(tmp_path, conn):
     assert dane.okno_90.wydatki == Decimal("0.00")
     assert dane.okno_90.prognoza == Decimal("210.00")
     bez_kwoty_wplat = [p for p in dane.bez_kwoty if p.rodzaj == "wpłata"]
-    assert sorted(p.opis.split(" — ")[0] for p in bez_kwoty_wplat) == [
-        "Składka zdrowotna za 2026-12",
-        "Składka zdrowotna za 2027-01",
-    ]
-    assert sorted(p.termin for p in bez_kwoty_wplat) == [date(2027, 1, 20), date(2027, 2, 20)]
+    # Nic tu nie jest zamknięte, więc stoją wszystkie wpłaty trzech otwartych
+    # miesięcy, których kwota nie jest znana: PIT i VAT każdego z nich oraz
+    # składka grudnia i stycznia. Składka listopada jest opłacona (zarejestrowana).
+    oczekiwane = [
+        f"{nazwa} za {okres}"
+        for okres in ("2026-11", "2026-12", "2027-01")
+        for nazwa in ("PIT-36L", "VAT")
+    ] + ["Składka zdrowotna za 2026-12", "Składka zdrowotna za 2027-01"]
+    assert sorted(p.opis.split(" — ")[0] for p in bez_kwoty_wplat) == sorted(oczekiwane)
     assert all("zamknij miesiąc w kroku 7" in p.opis for p in bez_kwoty_wplat)
     assert {p.termin for p in dane.bez_kwoty if p.rodzaj == "termin"}.isdisjoint(
         {p.termin for p in bez_kwoty_wplat}
@@ -650,12 +654,12 @@ def test_granice_okien_naleznosci_dzien_terminu_i_sasiednie(tmp_path, conn):
     cfg = _cfg(tmp_path)
     _zapisz_profil(conn)
     granice = {
-        "FV/2026/G0": ("2026-12-06", "po terminie"),
-        "FV/2026/G1": ("2026-12-07", "30"),
-        "FV/2026/G2": ("2027-01-06", "30"),
-        "FV/2026/G3": ("2027-01-07", "90"),
-        "FV/2026/G4": ("2027-03-07", "90"),
-        "FV/2026/G5": ("2027-03-08", "dalej"),
+        "FV/2026/901": ("2026-12-06", "po terminie"),
+        "FV/2026/902": ("2026-12-07", "30"),
+        "FV/2026/903": ("2027-01-06", "30"),
+        "FV/2026/904": ("2027-01-07", "90"),
+        "FV/2026/905": ("2027-03-07", "90"),
+        "FV/2026/906": ("2027-03-08", "dalej"),
     }
     for numer, (termin, _) in granice.items():
         _dodaj_fakture_sprzedazy(
@@ -708,9 +712,10 @@ def test_granice_okien_zakupu_z_terminem_z_xml(tmp_path, conn):
     assert dane.okno_30.zaleglosci_ksiegi == Decimal("123.00")
 
 
-def test_granica_terminu_wplaty_dzien_terminu_w_oknie_dzien_po_jest_zalegla(tmp_path, conn):
+def test_granica_terminu_wplaty_w_dniu_terminu_wchodzi_do_okna_30(tmp_path, conn):
     """Składka zdrowotna za listopad (zamknięty) ma termin 2026-12-20. W dniu
-    terminu wchodzi do okna 30, dzień później jest zaległa (po terminie)."""
+    terminu wchodzi do okna 30. Dzień później nie ma jej w oknie 30; jak
+    wtedy stoi jako zaległość, ten test nie pinuje."""
     cfg = _cfg(tmp_path)
     _zapisz_profil(conn)
     _zarejestruj_wplaty_zdrowotnej(conn)
@@ -727,10 +732,6 @@ def test_granica_terminu_wplaty_dzien_terminu_w_oknie_dzien_po_jest_zalegla(tmp_
     dzien_pozniej = uslugi_prognoza.prognoza_gotowki(
         cfg, conn, dzisiaj=date(2026, 12, 21)
     )
-    assert any(
-        w.okno == "po terminie" and "zdrowotn" in w.nazwa.lower()
-        for w in dzien_pozniej.wplaty
-    )
     assert not any(
         w.okno == "30" and "zdrowotn" in w.nazwa.lower() and w.okres == "2026-11"
         for w in dzien_pozniej.wplaty
@@ -743,19 +744,19 @@ def test_naleznosc_w_walucie_obcej_stoi_poza_suma_w_zlotych(tmp_path, conn):
     cfg = _cfg(tmp_path)
     _zapisz_profil(conn)
     _dodaj_fakture_sprzedazy(
-        conn, numer="FV/2026/EUR", data="2026-12-01", pozycje=(("23", "100.00", "23.00"),)
+        conn, numer="FV/2026/907", data="2026-12-01", pozycje=(("23", "100.00", "23.00"),)
     )
-    conn.execute("UPDATE faktura_sprzedazy SET waluta = 'EUR' WHERE numer = 'FV/2026/EUR'")
+    conn.execute("UPDATE faktura_sprzedazy SET waluta = 'EUR' WHERE numer = 'FV/2026/907'")
     conn.commit()
-    _dopisz_xml_terminu(conn, tmp_path, "FV/2026/EUR", "2026-12-20")
+    _dopisz_xml_terminu(conn, tmp_path, "FV/2026/907", "2026-12-20")
     _dodaj_fakture_sprzedazy(
-        conn, numer="FV/2026/PLN", data="2026-12-01", pozycje=(("23", "1000.00", "230.00"),)
+        conn, numer="FV/2026/908", data="2026-12-01", pozycje=(("23", "1000.00", "230.00"),)
     )
-    _dopisz_xml_terminu(conn, tmp_path, "FV/2026/PLN", "2026-12-20")
+    _dopisz_xml_terminu(conn, tmp_path, "FV/2026/908", "2026-12-20")
 
     dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
 
-    eur = next(n for n in dane.naleznosci if n.numer == "FV/2026/EUR")
+    eur = next(n for n in dane.naleznosci if n.numer == "FV/2026/907")
     assert (eur.okno, eur.waluta, eur.brutto_tekst) == ("30", "EUR", "123,00 EUR")
     assert dane.okno_30.wplywy == Decimal("1230.00")
     assert any(

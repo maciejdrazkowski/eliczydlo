@@ -5280,20 +5280,15 @@ def _polecenie_bank_rozrachunki(args: argparse.Namespace) -> int:
 def _polecenie_prognoza_gotowki(args: argparse.Namespace) -> int:
     """`prognoza gotowki` — saldo z wyciągów, wpływy z nieopłaconych
     faktur sprzedaży, wydatki z faktur zakupu i z wpłat podatków oraz
-    ZUS z terminarza, w oknach 30 i 90 dni. Czysty odczyt tą samą drogą
-    co ekran i strona (`klienci.polecenia.pobierz_prognoze_gotowki`);
+    ZUS z terminarza, w oknach 30 i 90 dni. Czysty odczyt tą samą usługą
+    co ekran i strona (`uslugi.prognoza_gotowki.prognoza_gotowki`);
     kwoty idą jako gotowe napisy `*_tekst`, bez liczenia tutaj."""
-    from eliczydlo.klienci import polecenia as klienci_polecenia
+    from eliczydlo.uslugi import prognoza_gotowki as uslugi_prognoza_gotowki
 
-    na_dzien = date.fromisoformat(args.na_dzien) if args.na_dzien else None
+    na_dzien = date.fromisoformat(args.na_dzien) if args.na_dzien else date.today()
     cfg, conn = _otworz_baze(args)
     try:
-        dane = klienci_polecenia.pobierz_prognoze_gotowki(
-            cfg,
-            conn,
-            kontekst=_kontekst(cfg, "prognoza gotowki"),
-            dzisiaj=na_dzien,
-        )
+        dane = uslugi_prognoza_gotowki.prognoza_gotowki(cfg, conn, dzisiaj=na_dzien)
     finally:
         conn.close()
 

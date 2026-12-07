@@ -1,7 +1,7 @@
 """`prognoza gotowki` z wiersza poleceń: wydruk bierze kwoty z gotowych
-napisów usługi (`brutto_tekst`, `saldo_tekst`) i idzie tą samą drogą co
-ekran i strona, `klienci.polecenia.pobierz_prognoze_gotowki`. Dzień
-prognozy jest jawny (`--na-dzien`), więc wydruk jest powtarzalny."""
+napisów usługi (`brutto_tekst`, `saldo_tekst`, `szacunek_tekst`) i woła tę
+samą usługę co ekran i strona, `uslugi.prognoza_gotowki.prognoza_gotowki`.
+Dzień prognozy jest jawny (`--na-dzien`), więc wydruk jest powtarzalny."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ _DZIEN = "2026-12-07"
 def repo(tmp_path: Path) -> Path:
     (tmp_path / "dane").mkdir()
     (tmp_path / "config.toml").write_text(
-        f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\n'
+        f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\nforma_prawna = "jdg"\n'
         "[podatnik]\n"
         'imie = "Jan"\nnazwisko = "Kowalski"\n'
         'data_urodzenia = "1990-01-01"\nemail = "test@example.com"\n'
