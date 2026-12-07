@@ -192,7 +192,7 @@ def test_brak_publikacji_w_granicy_limitu_odmawia():
     wynik = nbp.pobierz("EUR", _WTOREK, client=httpx.Client(transport=_transport({}, zapytania)))
     assert wynik.blad is not None
     assert "art. 31a" in wynik.blad
-    # L4 z kontroli: komunikat nazywa zakres danych API zamiast
+    # Komunikat nazywa zakres danych API zamiast
     # „poczekaj na publikację" dla daty sprzed 2002-01-02.
     assert "2002-01-02" in wynik.blad
     assert len(zapytania) == nbp.MAX_DNI_WSTECZ
@@ -273,7 +273,7 @@ def test_podsumowanie_kursu_dla_strony():
     )
     assert "4,4732" in linie[0]
     assert "232/A/NBP/2026" in linie[0]
-    # M2 z kontroli: zadanie jest asynchroniczne, a formularz da się
+    # Zadanie jest asynchroniczne, a formularz da się
     # zmienić w międzyczasie — strona musi mówić, DLA KTOREGO dnia
     # liczono kurs, nie tylko datę publikacji tabeli.
     assert "dla zdarzenia z dnia 2026-12-01" in linie[0]
