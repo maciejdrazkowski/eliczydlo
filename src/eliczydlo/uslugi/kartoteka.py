@@ -30,7 +30,6 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury import kartoteka as fak_kartoteka
 from eliczydlo.faktury.model import DaneFaktury
-from eliczydlo.faktury.odtworz import OdtworzenieNiepewneError
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -265,12 +264,6 @@ def plan_podobnej(
             )
         try:
             dane = odtworz.odtworz_z_bazy(conn, faktura_id)
-        except OdtworzenieNiepewneError as e:
-            raise FakturyError(
-                f"XML faktury {numer_zrodlowy} nie odtwarza się do danych "
-                f"wyjściowych: {e}",
-                kod="kartoteka.zrodlo_nieczytelny",
-            ) from e
         except ValueError as e:
             raise FakturyError(
                 f"Faktury {numer_zrodlowy} nie da się odtworzyć z XML: {e}",
