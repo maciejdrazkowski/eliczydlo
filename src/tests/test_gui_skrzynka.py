@@ -983,7 +983,9 @@ def test_przycisk_potwierdz_idzie_przez_te_sama_usluge_co_cli_i_strona(
     assert ekran._przycisk_potwierdz.isVisibleTo(ekran)
     assert ekran._przycisk_potwierdz.isEnabled()
 
-    with pomost_zadan.czekaj_na(qtbot, modul_ekranu._POL_POTWIERDZ):
+    # Po potwierdzeniu ekran od razu odświeża listę i trzyma blokadę do jej
+    # powrotu. Bez czekania na `_POL_SKRZYNKA` asercja trafiałaby w ten odcinek.
+    with pomost_zadan.czekaj_na(qtbot, modul_ekranu._POL_POTWIERDZ, _POL_SKRZYNKA):
         ekran._przycisk_potwierdz.click()
 
     assert wywolania == [_ID_KALENDARZA]
@@ -1077,5 +1079,7 @@ def test_odmowa_potwierdzenia_odblokowuje_przycisk_i_pokazuje_powod(
 
     qtbot.waitUntil(lambda: len(zapadka_okien_bledu) == 1, timeout=5000)
     assert "nie jest dziś w skrzynce" in zapadka_okien_bledu[0].tekst
-    assert not ekran._zajety
+    # Odmowa odświeża listę i trzyma blokadę do powrotu skrzynki, więc czekamy
+    # na zdjęcie blokady, a nie na sam komunikat.
+    qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
     assert ekran._przycisk_potwierdz.isEnabled()
