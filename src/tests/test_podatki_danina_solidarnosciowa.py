@@ -16,7 +16,7 @@ import pytest
 from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
-from eliczydlo.podatki import danina_solidarnosciowa, pit36_roczny, profil as podatki_profil, stawki
+from eliczydlo.podatki import danina_solidarnosciowa, pit36_roczny, profil as podatki_profil, stawki, wplaty
 from tests.conftest import zasiej_zbieg_tytulow
 
 
@@ -93,6 +93,20 @@ def _zamknij_rok(
     )
 
 
+def _wplac_zdrowotna(conn: sqlite3.Connection, rok: int, kwota_miesieczna: str) -> None:
+    """Składka zdrowotna za każdy miesiąc roku, wpłacona 20. dnia tego
+    samego miesiąca. Wpłaty roku `rok` wchodzą do odliczenia tego roku
+    (składka zapłacona w roku podatkowym)."""
+    for m in range(1, 13):
+        wplaty.zapisz(
+            conn,
+            rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+            data_wplaty=date(rok, m, 20),
+            okres=f"{rok}-{m:02d}",
+            kwota=Decimal(kwota_miesieczna),
+        )
+
+
 # --- stan normalny: "nie należy się" -------------------------------------
 
 
@@ -131,6 +145,9 @@ def test_ponizej_progu_wydruk_mowi_wprost_ze_nie_nalezna(conn: sqlite3.Connectio
     assert "NIE JEST należna" in wydruk
     assert "50000" in wydruk
     assert "1000000" in wydruk
+    # Wynik z danych programu, nie „brak danych”: program nie zna dochodu z pracy.
+    assert "nie brak danych" not in wydruk
+    assert "program nie zna" in wydruk
 
 
 # --- stan normalny: danina należna, obie formy ----------------------------
@@ -214,7 +231,7 @@ def test_odmawia_dla_roku_o_formie_mieszanej(conn: sqlite3.Connection):
 
 def test_odmawia_dla_roku_na_ryczalcie(conn: sqlite3.Connection):
     """Forma JEDNOLITA przez cały rok, ale inna niż skala/liniowy — danina
-    sumuje tylko te dwie z definicji art. 30h ust. 2 pkt 1 i 2, więc
+    sumuje tylko te dwie z definicji art. 30h ust. 2, więc
     ryczałt odmawia dokładnie tak samo jak forma mieszana."""
     rok = 2026
     _profil(conn, forma_opodatkowania="ryczalt")
@@ -320,3 +337,170 @@ def test_danina_nalezna_nadwyzka_realistyczna_dokladna_kwota(conn: sqlite3.Conne
     # 1 450 000 x 4% = 58 000,00 dokładnie — żadnej cyfry po drugim
     # miejscu po przecinku, więc quantize niżej nie ma czego zaokrąglać.
     assert dane.danina_nalezna == Decimal("58000.00")
+
+
+# --- rok 2027: podstawa po Dz.U. 2026 poz. 1585 (art. 30h ust. 2 i 2a) ------
+
+
+def test_skala_2027_wplaty_zdrowotnej_nie_pomniejszaja_podstawy_daniny(conn: sqlite3.Connection):
+    """Od daniny za rok 2027 katalog pomniejszeń jest zamknięty (ust. 2a).
+    Składka zdrowotna z art. 30c ust. 2 pkt 2 dotyczy dochodu liniowego;
+    program jej na skali nie odlicza. Wpłacone 18 000 zł nie zmienia więc
+    podstawy 1 200 000 zł. Ręcznie: 1 200 000 - 1 000 000 = 200 000;
+    200 000 x 4% = 8 000,00. Art. 30c ust. 2 pkt 2 lit. a obejmuje tę składkę
+    tylko z działalności liniowej, więc wynik wynika z ustawy."""
+    rok = 2027
+    _profil(conn, forma_opodatkowania="skala")
+    _remanent_poczatkowy(conn, rok)
+    _zaksieguj_przychod(conn, f"{rok}-01", "1200000.00", 1)
+    _zamknij_rok(conn, rok)
+    _wplac_zdrowotna(conn, rok, "1500.00")
+
+    dane = danina_solidarnosciowa.wylicz(conn, rok)
+
+    assert dane.forma == "skala"
+    assert dane.podstawa_zrodlowa == Decimal("1200000")
+    assert dane.nadwyzka == Decimal("200000")
+    assert dane.danina_nalezna == Decimal("8000.00")
+
+
+def test_skala_2026_wplaty_zdrowotnej_nie_pomniejszaja_podstawy_daniny(conn: sqlite3.Connection):
+    """Ten sam przepis co dla 2027: składka z art. 30c ust. 2 pkt 2 lit. a
+    dotyczy tylko działalności liniowej, więc na skali w 2026 też nic nie
+    odlicza. Ręcznie: 1 200 000 - 1 000 000 = 200 000; 200 000 x 4% = 8 000,00."""
+    rok = 2026
+    _profil(conn, forma_opodatkowania="skala")
+    _remanent_poczatkowy(conn, rok)
+    _zaksieguj_przychod(conn, f"{rok}-01", "1200000.00", 1)
+    _zamknij_rok(conn, rok)
+    _wplac_zdrowotna(conn, rok, "1500.00")
+
+    dane = danina_solidarnosciowa.wylicz(conn, rok)
+
+    assert dane.forma == "skala"
+    assert dane.podstawa_zrodlowa == Decimal("1200000")
+    assert dane.danina_nalezna == Decimal("8000.00")
+
+
+def test_liniowy_2026_odlicza_zdrowotna_tylko_do_limitu_art_30c_ust_2_pkt_2(conn: sqlite3.Connection):
+    """Składka zapłacona 18 000 zł, limit roczny 14 100 zł (rok 2026).
+    Ręcznie: podstawa 1 200 000 - 14 100 = 1 185 900; nadwyżka 185 900;
+    danina 185 900 x 4% = 7 436,00. Odliczenie całej wpłaty dałoby 7 280,00,
+    więc test rozstrzyga, że liczy się kwota odliczona, a nie zapłacona."""
+    rok = 2026
+    _profil(conn, forma_opodatkowania="liniowy")
+    _remanent_poczatkowy(conn, rok)
+    _zaksieguj_przychod(conn, f"{rok}-01", "1200000.00", 1)
+    _zamknij_rok(conn, rok)
+    _wplac_zdrowotna(conn, rok, "1500.00")
+
+    dane = danina_solidarnosciowa.wylicz(conn, rok)
+
+    assert dane.forma == "liniowy"
+    assert dane.podstawa_zrodlowa == Decimal("1185900")
+    assert dane.nadwyzka == Decimal("185900")
+    assert dane.danina_nalezna == Decimal("7436.00")
+
+
+def test_liniowy_2027_odlicza_zdrowotna_do_limitu_2027(conn: sqlite3.Connection):
+    """Ten sam scenariusz co dla 2026, limit roczny 15 100 zł z rejestru (2027).
+    Ręcznie: podstawa 1 200 000 - 15 100 = 1 184 900; nadwyżka 184 900;
+    danina 184 900 x 4% = 7 396,00."""
+    rok = 2027
+    _profil(conn, forma_opodatkowania="liniowy")
+    _remanent_poczatkowy(conn, rok)
+    _zaksieguj_przychod(conn, f"{rok}-01", "1200000.00", 1)
+    _zamknij_rok(conn, rok)
+    _wplac_zdrowotna(conn, rok, "1500.00")
+
+    dane = danina_solidarnosciowa.wylicz(conn, rok)
+
+    assert dane.forma == "liniowy"
+    assert dane.podstawa_zrodlowa == Decimal("1184900")
+    assert dane.nadwyzka == Decimal("184900")
+    assert dane.danina_nalezna == Decimal("7396.00")
+
+
+def _punkt_wydruku(wydruk: str, poczatek: str) -> str:
+    """Jeden punkt listy wydruku (od „- “ do następnego punktu), który
+    zaczyna się od `poczatek`. Kierunek błędu sprawdza się w tym punkcie,
+    a nie w całym wydruku: samo słowo ZAWYŻONA gdzieś w wydruku nie mówi,
+    przy której pozycji stoi."""
+    punkty = [p for p in wydruk.split("\n- ") if p.startswith(poczatek)]
+    assert len(punkty) == 1, poczatek
+    return punkty[0]
+
+
+def test_wydruk_2027_nazywa_straty_ip_box_i_dochod_z_umowy_o_prace(conn: sqlite3.Connection):
+    """Pozycje, których program nie liczy, mają być w wydruku z kierunkiem
+    błędu, a nie cichym zerem. Stary akapit o składkach z art. 30h ust. 3
+    (zła numeracja) ma zniknąć."""
+    rok = 2027
+    _profil(conn, forma_opodatkowania="skala")
+    _remanent_poczatkowy(conn, rok)
+    _zaksieguj_przychod(conn, f"{rok}-01", "1200000.00", 1)
+    _zamknij_rok(conn, rok)
+
+    wydruk = danina_solidarnosciowa.formatuj_wydruk(
+        danina_solidarnosciowa.wylicz(conn, rok)
+    )
+
+    assert "art. 30h ust. 3" not in wydruk
+    assert "art. 30c ust. 2 pkt 2 lit. a" in wydruk
+    assert "ZAWYŻONA" in _punkt_wydruku(wydruk, "Straty z art. 9")
+    assert "IP Box" in _punkt_wydruku(wydruk, "Dochodu z kapitałów")
+    assert "ZANIŻONA" in _punkt_wydruku(wydruk, "Dochodu z kapitałów")
+    assert "odmawia" in _punkt_wydruku(wydruk, "Składki społeczne z działalności")
+    assert "ZANIŻONA" in _punkt_wydruku(wydruk, "Dochodów ze skali z innych źródeł")
+
+
+def test_wydruk_liniowy_2026_mowi_o_odliczeniu_i_stratach_nierozstrzygnietych(
+    conn: sqlite3.Connection,
+):
+    """Wydruk roku 2026 na liniowym: składka zdrowotna jest odliczana do
+    limitu, a straty za 2026 wprost nierozstrzygnięte. Kwota tego nie pokaże,
+    więc sprawdzają to zdania w treści."""
+    rok = 2026
+    _profil(conn, forma_opodatkowania="liniowy")
+    _remanent_poczatkowy(conn, rok)
+    _zaksieguj_przychod(conn, f"{rok}-01", "1200000.00", 1)
+    _zamknij_rok(conn, rok)
+
+    wydruk = danina_solidarnosciowa.formatuj_wydruk(
+        danina_solidarnosciowa.wylicz(conn, rok)
+    )
+    # Akapity są łamane wierszami, więc zdanie sprawdza się po ujednoliceniu spacji.
+    zwykly = " ".join(wydruk.split())
+
+    assert "Na liniowym odlicza się składkę zdrowotną" in zwykly
+    assert "Składka zdrowotna na skali:" in zwykly
+    assert "nie rozstrzyga" in _punkt_wydruku(wydruk, "Straty z art. 9")
+
+
+@pytest.fixture
+def conn_bez_zbiegu(tmp_path):
+    """Jak `conn`, ale okres ubezpieczenia podatnika ma kod inny niż zbieg
+    tytułów 05 10 (tu 05 70)."""
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    zasiej_zbieg_tytulow(polaczenie, kod_tytulu="05 70 00")
+    yield polaczenie
+    polaczenie.close()
+
+
+def test_odmawia_dla_innego_tytulu_ubezpieczenia_nie_podaje_kwoty(
+    conn_bez_zbiegu: sqlite3.Connection,
+):
+    """Składki społeczne z działalności są zerem tylko przy zbiegu tytułów
+    05 10. Przy innym kodzie program nie podaje daniny z zerowymi składkami:
+    `wylicz` odmawia kodem, którym odmawia zaliczka PIT i DRA."""
+    rok = 2026
+    _profil(conn_bez_zbiegu, forma_opodatkowania="skala")
+    _remanent_poczatkowy(conn_bez_zbiegu, rok)
+    _zaksieguj_przychod(conn_bez_zbiegu, f"{rok}-01", "1200000.00", 1)
+    _zamknij_rok(conn_bez_zbiegu, rok)
+
+    with pytest.raises(PodatkiError) as blad:
+        danina_solidarnosciowa.wylicz(conn_bez_zbiegu, rok)
+
+    assert blad.value.kod == "podatki.zakres_skladek_nieobslugiwany"
