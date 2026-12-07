@@ -551,6 +551,7 @@ def test_srodowisko_wysylki_jpk_czyta_sekcje_jpk_nie_ksef(tmp_path):
 def test_brak_jpk_srodowisko_domyslne_odmawia_z_nazwa_klucza(tmp_path):
     """Brak klucza to odmowa z jego nazwą; program nie dziedziczy `[ksef]`."""
     cfg = _cfg(tmp_path)
+    cfg.dane_surowe["jpk"].pop("srodowisko_domyslne")
     cfg.dane_surowe["ksef"] = {"srodowisko_domyslne": "prod"}
     with pytest.raises(KonfiguracjaError, match="srodowisko_domyslne"):
         uslugi_jpk.srodowisko_wysylki_jpk(cfg)

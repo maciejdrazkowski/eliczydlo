@@ -343,7 +343,10 @@ def test_jpk_wyslij_srodowisko_prod_bez_flagi_odmawia(repo, capsys, monkeypatch)
     assert _wiersz_dziennika(repo) is None
     assert _brak_trwalego_przelaczenia(repo)
 
-def test_jpk_wyslij_z_flaga_wysyla_i_zapisuje_slad_jednorazowy(repo, capsys, monkeypatch):
+def test_jpk_wyslij_z_flaga_nie_zapisuje_sladu_ksef(repo, capsys, monkeypatch):
+    """JPK ma własne środowisko (`[jpk] srodowisko_domyslne`): jednorazowe
+    `--srodowisko` przy `jpk wyslij` nie tworzy śladu `ksef_srodowisko_jednorazowe`,
+    bo bramka MF nie jest KSeF. Ostrzeżenie o bramce MF jest wypisane."""
     monkeypatch.setattr(uslugi_jpk, "wyslij_v7m_i_zapisz", _atrapa_jpk_udana)
 
     kod = _uruchom(
@@ -359,12 +362,7 @@ def test_jpk_wyslij_z_flaga_wysyla_i_zapisuje_slad_jednorazowy(repo, capsys, mon
 
     assert kod == 0
     assert "OSTRZEŻENIE" in capsys.readouterr().out
-
-    wiersz = _wiersz_dziennika(repo)
-    assert wiersz is not None
-    dane_przed, dane_po = wiersz
-    assert '"test"' in dane_przed
-    assert '"prod"' in dane_po
+    assert _wiersz_dziennika(repo) is None
     assert _brak_trwalego_przelaczenia(repo)
 
 def test_jpk_wyslij_bez_jawnego_srodowiska_nie_wymaga_flagi(repo, capsys, monkeypatch):
