@@ -155,6 +155,8 @@ aktywny = false  # DO UZUPEŁNIENIA: włączyć po skonfigurowaniu remote'u cryp
 # Kod właściwego urzędu skarbowego (Naglowek/KodUrzedu) — zależy od adresu
 # siedziby. DO UZUPEŁNIENIA (podatki.gov.pl/urzedy-skarbowe/).
 kod_urzedu_skarbowego = ""
+# Środowisko bramki e-Dokumenty MF: własne, nie dziedziczone z [ksef].
+srodowisko_domyslne = "test"
 
 [jpk.bramka]
 # Hosty usługi e-Dokumenty MF (klient dopisuje ścieżki /api/Storage/...).
