@@ -726,7 +726,7 @@ def wystaw_fakture_z_planu(
     4. cały formularz i GTU (`_przygotuj_dane_z_formularza`), art. 9a
        i rachunek własny — w `wystaw_fakture`.
 
-    Przed numerem sprawdza się też tor ksiąg handlowych (odmowa planu, kod
+    Przed numerem sprawdza się też tor ksiąg handlowych (odmowa planu; kod
     `kartoteka.plan_ksiegi_handlowe`) oraz wspólne sprawdzenie przedstartowe
     `uslugi.faktury.sprawdz_przed_numerem` (art. 9a, rachunek własny, `[faktura]`
     w configu, otwarta próba KSeF), wszystko przed oznaczeniem planu jako
@@ -773,7 +773,7 @@ def wystaw_fakture_z_planu(
             f"Plan nr {plan_id} ma datę wystawienia {data_planu.isoformat()}, "
             f"a dziś jest {date.today().isoformat()}. Zatwierdzenie planu z "
             "datą inną niż dzisiejsza wymaga jawnego --data-wystawienia "
-            "(albo przygotowania świeżego planu).",
+            "lub przygotowania świeżego planu.",
             kod="kartoteka.plan_data_wsteczna",
         )
 

@@ -433,7 +433,7 @@ def _moduly_handlerow_cli() -> list[Path]:
 _MODUL_ADAPTERA = "eliczydlo.klienci.polecenia"
 
 #: Adaptery, których wywołania bezpośrednie liczą się jako droga z CLI. Każdy
-#: wpis to adapter, który `__main__.py` woła wprost, a jego odmowy (stan planu,
+#: wpis to adapter, który `__main__.py` woła wprost, a jego odmowy (stan planu;
 #: tor spółki, miesiąc, KSeF) wychodzą PRZED wywołaniami domenowymi, więc
 #: wywołanie za odmową prowadzi z CLI tylko na torze, na którym odmowy nie ma.
 #: Wywołania z adapterów spoza tego zbioru nie dowodzą drogi (np. `wystaw_fakture`

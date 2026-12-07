@@ -150,7 +150,7 @@ def wymagaj_planu_na_kpir(cfg: Konfiguracja) -> None:
     """Plany faktur istnieją tylko na torze KPiR (JDG). Na spółce plan nie
     powstaje i nie wystawia się: zamknięty okres ksiąg handlowych sprawdza się
     dopiero po numerze i KSeF, a predykatu takiego okresu dla spółki nie ma.
-    Jeden predykat dla zapisu planu, wystawienia i wznowienia. Odmowa idzie
+    Jeden predykat dla zapisu, wystawienia i wznowienia planu. Odmowa idzie
     przed numerem, zanim wołający zrobi cokolwiek domenowego."""
     if prowadzi_ksiegi_handlowe(cfg):
         raise FakturyError(

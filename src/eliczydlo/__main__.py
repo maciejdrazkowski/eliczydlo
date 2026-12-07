@@ -10252,7 +10252,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
     podobna_parser.add_argument("--faktura", required=True, metavar="NUMER", help="numer faktury źródłowej, np. FV/2026/5")
-    podobna_parser.add_argument("--data", default=None, metavar="YYYY-MM-DD", help="data wystawienia planu, domyślnie dziś")
+    podobna_parser.add_argument("--data", default=None, metavar="YYYY-MM-DD", help="data wystawienia planu (domyślnie dziś)")
     podobna_parser.add_argument(
         "--data-sprzedazy", default=None, metavar="YYYY-MM-DD", help="domyślnie = data wystawienia"
     )

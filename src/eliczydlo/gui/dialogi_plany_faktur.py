@@ -247,7 +247,7 @@ class PlanyFakturDialog(QDialog):
         self._odswiez_przyciski()
 
     def _odswiez_przyciski(self, zajety: bool = False) -> None:
-        """Przyciski wg stanu planu: wystawić i odrzucić można plan czekający,
+        """Przyciski zależą od stanu planu: wystawić i odrzucić można plan czekający,
         wznowić wyłącznie plan `wystawiana` (przerwane wystawienie)."""
         plan = self._zaznaczony_plan()
         aktywny = not zajety and plan is not None
@@ -465,7 +465,7 @@ class PlanyFakturDialog(QDialog):
         self._oczekujace_cykliczne = None
         if zalegle:
             opis = "\n".join(
-                f"szablon nr {z.szablon_id} ({z.szablon_nazwa}): {z.liczba} zaległych terminów bez planu, "
+                f"szablon nr {z.szablon_id} ({z.szablon_nazwa}): {z.liczba} zaległych terminów bez planu: "
                 f"od {z.pierwszy_dzien_miesiaca.isoformat()}, najstarszy {z.najstarszy.isoformat()}"
                 for z in zalegle
             )

@@ -124,7 +124,7 @@ potwierdzenia, zanim plan trafi do kolejki. CLI: `faktury wystaw-z-planu --potwi
 Ponowienie `faktury podobna` z tą samą fakturą i datą wystawienia jest odmawiane, dopóki pierwszy
 plan czeka (`kartoteka.plan_juz_czeka`). Drugi plan dałby drugą taką samą fakturę.
 
-`faktury cykliczne uruchom` drukuje przed zapisem zaległe terminy: bez planu, sprzed miesiąca
+`faktury cykliczne uruchom` drukuje przed zapisem zaległe terminy bez planu; sprzed miesiąca
 `--do`. Program nie wie, czy wystawiono je poza nim, więc przygotuje plan na każdy z nich. Okno i strona
 pokazują te same terminy przed zapisem i wymagają potwierdzenia, zanim cokolwiek zapiszą. Zbędny plan
 odrzuca `faktury plan odrzuc --id`; odrzucony termin nie wraca.

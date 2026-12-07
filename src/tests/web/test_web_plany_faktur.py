@@ -307,7 +307,7 @@ def test_wznow_odmawia_poza_wystawiana_i_bez_potwierdzenia(
 def test_cykliczne_z_zaleglymi_terminami_wymaga_potwierdzenia_przed_zapisem(
     klient, csrf_sesji, ustawienia, monkeypatch
 ):
-    """Zaległe terminy szablonów odmawiają PRZED zapisem planu, dopóki nie są potwierdzone."""
+    """Zaległe terminy szablonów odmawiają PRZED zapisem, dopóki nie są potwierdzone."""
     from eliczydlo.klienci import polecenia
 
     zalegle = [

@@ -435,7 +435,7 @@ def _zalegle_na_stronie(kon: Any, do_dnia: date) -> tuple[list[dict[str, str]], 
         {
             "szablon": f"nr {z.szablon_id} ({z.szablon_nazwa})",
             "opis": (
-                f"{z.liczba} zaległych terminów bez planu, od "
+                f"{z.liczba} zaległych terminów bez planu: od "
                 f"{z.pierwszy_dzien_miesiaca.isoformat()}, najstarszy {z.najstarszy.isoformat()}"
             ),
         }
@@ -485,7 +485,7 @@ def wystaw_plan(
     potwierdzam_9a: str = Form(""),
 ) -> Response:
     """Zatwierdzenie planu: zlecenie workerowi (rodzaj `faktura_wystaw_z_planu`),
-    ta sama droga wystawienia co kreator. Odmowy (stan planu, potwierdzenie,
+    ta sama droga wystawienia co kreator. Odmowy (stan planu; potwierdzenie,
     potwierdzenie art. 9a) wychodzą PRZED kolejką, bo token jest jednorazowy;
     odmowy księgowe robą adapter przed numerem i przed oznaczeniem planu."""
     token = operacje.sprawdz_token(token_operacji)
@@ -547,7 +547,7 @@ def wznow_plan(
 ) -> Response:
     """Wznowienie planu `wystawiana` po przerwanym wystawieniu: zlecenie workerowi
     (rodzaj `faktura_wznow_planu`). Worker pyta KSeF o numer, domyka księgi albo
-    cofa plan do `czeka`; faktury nigdy nie wysyła ponownie. Odmowy (stan planu,
+    cofa plan do `czeka`; faktury nigdy nie wysyła ponownie. Odmowy (stan planu;
     potwierdzenie) wychodzą PRZED kolejką, bo token jest jednorazowy."""
     token = operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
@@ -640,7 +640,7 @@ def uruchom_cykliczne(
     """Plany szablonów cyklicznych do dnia: ta sama usługa co
     `faktury cykliczne uruchom`. Szkice w stanie czeka, każdy do zatwierdzenia
     na liście planów; nic nie idzie do KSeF. Zaległe terminy (sprzed miesiąca
-    `do`, bez planu) odmawiają PRZED zapisem, dopóki nie są potwierdzone."""
+    `do`) bez planu odmawiają PRZED zapisem, dopóki nie są potwierdzone."""
     with otworz(request, EKRAN) as kon:
         do = _data_formularza(do_dnia, kon.teraz.date())
         zalegle, blad = _zalegle_na_stronie(kon, do)

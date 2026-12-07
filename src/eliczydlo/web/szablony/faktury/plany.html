@@ -92,7 +92,7 @@
       przez worker; numer rezerwuje dopiero worker.</p>
       <label for="data-wystawienia-{{ p.id }}">Data wystawienia (RRRR-MM-DD; wymagana, gdy plan ma datę inną niż dziś)</label>
       <input type="text" id="data-wystawienia-{{ p.id }}" name="data_wystawienia" autocomplete="off" placeholder="{{ p.data_wystawienia }}">
-      <label for="data-sprzedazy-{{ p.id }}">Data sprzedaży (RRRR-MM-DD; puste = data z planu). Ta data decyduje o przychodzie PIT i okresie VAT.</label>
+      <label for="data-sprzedazy-{{ p.id }}">Data sprzedaży: RRRR-MM-DD; puste = data z planu. Ta data decyduje o przychodzie PIT i okresie VAT.</label>
       <input type="text" id="data-sprzedazy-{{ p.id }}" name="data_sprzedazy" autocomplete="off">
       <label><input type="checkbox" name="potwierdzam_9a" value="on"> Potwierdzam art. 9a: zaznacz tylko po ocenie zakresu usług, gdy nabywca jest na liście pracodawców. Bez zaznaczenia odmowa pokaże ostrzeżenie.</label>
       <label for="potwierdzenie-{{ p.id }}">Aby potwierdzić, wpisz: <code>{{ p.fraza }}</code></label>

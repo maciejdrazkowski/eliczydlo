@@ -40,7 +40,7 @@ class WynikPlanow:
 
     szablon_id: int
     szablon_nazwa: str
-    #: Pary (termin cyklu, id wstawionego planu).
+    #: Pary: termin cyklu i id wstawionego planu.
     plany: tuple[tuple[date, int], ...]
 
 
@@ -230,9 +230,9 @@ def plan_podobnej(
     data — konkretna data liczy się dopiero przy zatwierdzeniu, od daty,
     która faktycznie idzie na fakturę. GTU i TP NIE przechodzą ze źródła
     — to decyzje księgowe pod kolejną wysyłkę; podaje je właściciel już
-    przy zapisie planu, a kody GTU sprawdza ten sam czytnik co przy
+    przy zapisie planu; a kody GTU sprawdza ten sam czytnik co przy
     wystawieniu (`rejestr_vat.model.kody_gtu`) — zła lista to odmowa
-    zapisu planu, nie cisza w rejestrze VAT. `usluga_budowlana` przeciwnie:
+    zapisu planu; nie cisza w rejestrze VAT. `usluga_budowlana` przeciwnie:
     przechodzi ze źródła (cecha usługi), bo decyduje o obowiązku VAT z
     art. 19a ust. 5 ustawy o VAT — trafia i do kolumny podglądu, i do
     `pola`, z których formularz buduje fakturę."""
@@ -497,7 +497,7 @@ class ZalegleTerminy:
 def _brakujace_terminy(
     conn: sqlite3.Connection, szablon: fak_kartoteka.SzablonCykliczny, do_dnia: date
 ) -> list[date]:
-    """Terminy szablonu do `do_dnia` bez planu, rosnąco."""
+    """Terminy szablonu do `do_dnia` bez planu; rosnąco."""
     zajete = fak_kartoteka.terminy_z_planami(conn, szablon.id)
     return [t for t in fak_kartoteka.terminy_szablonu(szablon, do_dnia) if t not in zajete]
 

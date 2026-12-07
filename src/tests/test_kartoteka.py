@@ -998,7 +998,7 @@ def _liczniki_przed_numerem(repo: Path) -> tuple[int, int, int]:
 
 @pytest.mark.parametrize("przypadek", ["rachunek", "faktura_w_configu", "proba_otwarta", "remanent"])
 def test_odmowa_przed_numerem_zostawia_plan_czekajacy(repo, capsys, przypadek):
-    """HIGH 1 i 2 recenzji: każda odmowa, która dawniej padała PO oznaczeniu
+    """Każda odmowa, która dawniej padała PO oznaczeniu
     planu albo PO wysyłce do KSeF, pada teraz przed rezerwacją numeru. Plan
     zostaje `czeka`, nie ma wiersza faktury, próby wysyłki ani oznaczenia."""
     from eliczydlo.core.transakcja import transakcja

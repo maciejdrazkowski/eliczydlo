@@ -75,7 +75,7 @@ class SzablonCykliczny:
     miejsce_wystawienia: str
     #: Adres sprzedawcy na fakturze z tego szablonu (linie FA(3) P_1).
     #: NIP i nazwa sprzedawcy nie są tu trzymane: idą z configu podmiotu
-    #: w chwili zatwierdzenia planu, bo to one są wtedy prawdziwe.
+    #: w chwili zatwierdzenia planu; bo to one są wtedy prawdziwe.
     sprzedawca_adres_l1: str
     sprzedawca_adres_l2: str
     #: Liczba dni między wystawieniem a terminem płatności; `None` =
