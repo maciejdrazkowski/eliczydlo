@@ -219,7 +219,8 @@ def test_jpk_v7m_pkpir_st_i_upo_maja_przyciski_pobrania(qtbot, okno, otwarte):
     ekran._wynik_gotowy(
         vat_jpk_modul._POL_WYSLIJ,
         _wynik(
-            WynikWysylkiIZapisu, okres="2026-03", wynik=SimpleNamespace(numer_referencyjny="REF"),
+            WynikWysylkiIZapisu, okres="2026-03", srodowisko="prod",
+            wynik=SimpleNamespace(numer_referencyjny="REF"),
             status="przyjete", sciezka_upo=upo,
         ),
     )
@@ -245,7 +246,7 @@ def test_nowe_generowanie_v7m_chowa_upo_poprzedniej_wysylki(qtbot, okno):
     v7m = _plik_serwera(okno, "2026", "jpk", "JPK_V7M-nowy.xml", tresc=b"<JPK/>")
     ekran._wynik_gotowy(
         vat_jpk_modul._POL_WYSLIJ,
-        _wynik(WynikWysylkiIZapisu, okres="2026-02", wynik=SimpleNamespace(numer_referencyjny="R"), status="przyjete", sciezka_upo=upo),
+        _wynik(WynikWysylkiIZapisu, okres="2026-02", srodowisko="prod", wynik=SimpleNamespace(numer_referencyjny="R"), status="przyjete", sciezka_upo=upo),
     )
     assert not ekran._panel_upo.isHidden()
 
