@@ -16,8 +16,14 @@ Moduł składa się z trzech kroków, każdy w osobnej funkcji:
   dekretów roboczych, najwyżej 12 miesięcy. Rok obrotowy i rok podatkowy
   są równe okresowi (program tak liczy wszędzie; `profil_cit` nie ma dat
   roku podatkowego). Okres po pierwszym jest odmawiany.
-* ZOiS: wybór `ZOiS7` (jednostki pozostałe). Program nie ma flagi MSSF
-  ani estońskiego CIT, więc wybór jest założeniem, nie ustaleniem.
+* ZOiS: zawsze `ZOiS7` (jednostki pozostałe). Zweryfikowane w XSD: `ZOiS7`
+  ma `S_12_1` typu `TMapKontaPOZ`, a to jest słownik Załącznika nr 7 do
+  rozp. MF 1314/2024 „dla pozostałych jednostek”. Polityka rachunkowości
+  w programie obejmuje tylko UoR (`zalacznik_sprawozdania` 1/4/5), więc MSSF
+  (`ZOiS8`, typ `TZnakowyJPK`) nie jest reprezentowalne. Nieobsługiwany jest
+  wariant `ZOiS3` (Załącznik nr 3, jednostki z art. 3 ust. 2 ustawy o pożytku
+  publicznym), czyli społka non-profit: program nie ma danych, żeby go wykryć.
+  Estoński CIT: program nie ma flagi, ten przypadek nie jest rozpoznawany.
 * S_3 (konto nadrzędne) to `konto.numer_nadrzedny`. Konto bez nadrzędnego
   dostaje własny numer. Konwencja MF dla takiego konta nie jest w
   schemacie ani w opisie elementów, więc wymaga potwierdzenia w FAQ MF
