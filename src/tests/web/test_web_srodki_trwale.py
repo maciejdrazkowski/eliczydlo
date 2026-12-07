@@ -27,6 +27,7 @@ from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.kpir import model as kpir_model
 from tests.web.dane_ekranow import ROK, liczba
+from tests.web.dane_faktur import wiersz, wstaw_fakture_zakupu
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze import zaloguj
 
@@ -241,3 +242,42 @@ def test_odpis_spolki_idzie_dekretem_a_nie_wpisem_kpir(klient, konto, zegar, ust
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM kpir_wpis") == 0  # tor spółki nigdy nie pisze do KPiR
     assert "Dekret" in odp.text and "Bez wpisu w KPiR" in odp.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dekret") == 1
+
+
+@pokrywa_mutacje("oznacz_zakup_jako_nie_srodek")
+def test_nie_srodek_zamyka_pozycje_wpisem_w_dzienniku_i_nie_rusza_kosztu(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    faktura = wstaw_fakture_zakupu(baza_ksiegowa, faktura_id=7, netto="12300.00", vat="2829.00", brutto="15129.00")
+    polecenia.zaksieguj_fakture_zakupu(
+        ustawienia.cfg,
+        baza_ksiegowa,
+        faktura,
+        kontekst=_kontekst(ustawienia),
+        miesiac=f"{ROK}-03",
+        srodek_trwaly=True,
+    )
+    koszt_przed = wiersz(ustawienia, "SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE zrodlo_id = ?", (faktura,))
+    csrf = zaloguj(klient, zegar)
+
+    odp = klient.post(
+        "/srodki-trwale/nie-srodek",
+        data=_dane(csrf, token=TOKEN + "nie", faktura_zakupu=str(faktura), uzasadnienie="materia\u0142 zu\u017cyty"),
+    )
+
+    assert odp.status_code == 200, odp.text[:200]
+    assert liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'zakup_nie_srodek' AND encja_id = ?", (faktura,)) == 1
+    assert wiersz(ustawienia, "SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE zrodlo_id = ?", (faktura,)) == koszt_przed
+
+
+def test_nie_srodek_bez_uzasadnienia_to_400_i_nic_nie_powstaje(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    faktura = wstaw_fakture_zakupu(baza_ksiegowa, faktura_id=8, netto="12300.00", vat="2829.00", brutto="15129.00")
+    csrf = zaloguj(klient, zegar)
+
+    odp = klient.post(
+        "/srodki-trwale/nie-srodek",
+        data=_dane(csrf, token=TOKEN + "bez", faktura_zakupu=str(faktura), uzasadnienie="   "),
+    )
+
+    assert odp.status_code == 400, odp.text[:200]
+    assert liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'zakup_nie_srodek'") == 0
