@@ -2715,7 +2715,7 @@ def _polecenie_jpk_przenies_upo(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        wynik = klienci_polecenia.przenies_stare_upo_testowe(
+        wynik = uslugi_jpk.przenies_stare_upo_testowe(
             cfg, conn, kontekst=_kontekst(cfg, "jpk przenies-upo")
         )
     except VatJpkError as e:
@@ -2747,7 +2747,7 @@ def _polecenie_jpk_zamknij_probe(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        proba_id = klienci_polecenia.zamknij_probe_wysylki_jpk(
+        proba_id = uslugi_jpk.zamknij_probe_odrzucona(
             conn, args.okres, args.srodowisko, kontekst=_kontekst(cfg, "jpk zamknij-probe")
         )
     except VatJpkError as e:

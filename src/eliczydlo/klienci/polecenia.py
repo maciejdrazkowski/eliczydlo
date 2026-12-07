@@ -1650,18 +1650,6 @@ def generuj_jpk_st(
     return uslugi_jpk.generuj_st(cfg, conn, rok, kontekst=kontekst)
 
 
-def przenies_stare_upo_testowe(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
-) -> uslugi_jpk.WynikPrzeniesieniaUPO:
-    return uslugi_jpk.przenies_stare_upo_testowe(cfg, conn, kontekst=kontekst)
-
-
-def zamknij_probe_wysylki_jpk(
-    conn: sqlite3.Connection, okres: str, srodowisko: str, *, kontekst: Kontekst
-) -> int:
-    return uslugi_jpk.zamknij_probe_odrzucona(conn, okres, srodowisko, kontekst=kontekst)
-
-
 def uzgodnij_kpir_jpk(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
 ) -> RaportUzgodnienia:
