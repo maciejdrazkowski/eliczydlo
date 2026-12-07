@@ -65,7 +65,9 @@ jobs:
     runs-on: ubuntu-24.04
     # Zestaw bez okna trwał na serwerze ok. 3,5 minuty (2435 testów). Runner
     # GitHuba jest wolniejszy, a do tego dochodzi instalacja zależności.
-    timeout-minutes: 30
+    # Rozrost zestawu i wolny runner: pełny bieg potrafi zbliżyć się do
+    # 30 minut, więc limit podniesiony, żeby bieg nie umierał na 97%.
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: src
