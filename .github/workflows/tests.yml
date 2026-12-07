@@ -16,6 +16,11 @@
 # Job `mypy` biegnie po konfiguracji z `src/pyproject.toml`, na całym pakiecie.
 #
 # Sam odczyt repozytorium: żadnych sekretów, wdrożeń ani dostępu do usług.
+#
+# Gałęzie `mut-*` z mutacjami sprawdza osobny workflow `mutacje.yml`. Na takiej gałęzi
+# pełne joby są pominięte warunkiem `if`, a job `mutacje` tylko wskazuje `mutacje.yml`.
+# Czerwienieje, gdy tego pliku w gałęzi brakuje albo prefiks ma wielkie litery.
+# Push na taką gałąź nie uruchamia tego joba, więc czerwień widać przy ręcznym uruchomieniu.
 name: Testy
 
 on:
@@ -63,6 +68,7 @@ jobs:
   testy:
     name: pytest bez okna (Python 3.14)
     runs-on: ubuntu-24.04
+    if: ${{ !startsWith(github.ref_name, 'mut-') }}
     # Job trwa na runnerze ubuntu-24.04 ok. 20 do 31 minut, wliczając instalację
     # zależności. Limit 45 minut to zapas na wahania runnera. Bieg, który go
     # przekracza, zwykle stoi na zawieszonym teście, a nie na zbyt krótkim limicie.
@@ -105,6 +111,7 @@ jobs:
   okno:
     name: pytest okna (PySide6, szeregowo, Python 3.14)
     runs-on: ubuntu-24.04
+    if: ${{ !startsWith(github.ref_name, 'mut-') }}
     # Testy okna (pytest-qt) biegną szeregowo: przy równoległości przekraczają
     # limity oczekiwania na sygnały (AGENTS.md). Job trwa ok. 6 do 7 minut, więc
     # limit 30 minut to zapas na zawieszony test.
@@ -173,6 +180,7 @@ jobs:
   mypy:
     name: mypy (Python 3.14)
     runs-on: ubuntu-24.04
+    if: ${{ !startsWith(github.ref_name, 'mut-') }}
     # Konfiguracja z `src/pyproject.toml` (`[tool.mypy]`), bez własnych flag.
     # Bieg z extras gui: `eliczydlo/gui/` i `scripts/zrzuty_gui*` importują
     # PySide6, a bez niego mypy zgłosiłby je jako brak modułu. Tak samo biegnie
@@ -212,3 +220,33 @@ jobs:
       - name: mypy
         run: |
           python -m mypy
+
+  mutacje:
+    # Testy mutacji biegną w `mutacje.yml`, nie tutaj. Ten job na gałęzi `mut-*` wskazuje to
+    # przy ręcznym uruchomieniu, żeby bieg nie wyglądał jak pełny zestaw. Czerwienieje, gdy
+    # `mutacje.yml` w gałęzi brakuje albo prefiks ma wielkie litery: `startsWith` w `if` nie
+    # rozróżnia wielkości liter, a filtr gałęzi w `mutacje.yml` tak.
+    name: mutacje biegną w mutacje.yml
+    if: ${{ startsWith(github.ref_name, 'mut-') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Pobranie repozytorium
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Wskazanie mutacje.yml
+        run: |
+          case "$GITHUB_REF_NAME" in
+            mut-*) ;;
+            *)
+              echo "::error::Gałąź ${GITHUB_REF_NAME}: prefiks mut- pisze się małymi literami. Mutacje biegną tylko na takiej nazwie."
+              exit 1
+              ;;
+          esac
+          if [ ! -f .github/workflows/mutacje.yml ]; then
+            echo "::error::Gałąź mutacji bez .github/workflows/mutacje.yml: nikt nie sprawdzi mutacji. Wytnij mutację z gałęzi po rebase na main."
+            exit 1
+          fi
+          echo "::notice::Gałąź ${GITHUB_REF_NAME}: testy mutacji biegną w mutacje.yml. Pełny zestaw tests.yml jest tu pominięty."

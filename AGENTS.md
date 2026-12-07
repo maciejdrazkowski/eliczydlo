@@ -24,12 +24,12 @@ eLiczydło to program księgowy dla jednoosobowej działalności gospodarczej (K
 - `src/packaging/windows/`: instalator Windows (PyInstaller, Inno Setup). Instrukcja dla użytkownika: `docs/INSTALACJA-WINDOWS.md`.
 - `docs/INSTALACJA-SERWERA.md`: instalacja serwisu na własnym serwerze. Bloki `bash` muszą występować dosłownie i w tej samej kolejności w `.github/workflows/serwer.yml` (pilnuje `src/tests/test_deploy.py`), więc zmiana instrukcji to zmiana testu instalacji i odwrotnie.
 - `config.toml`: przykładowa konfiguracja z danymi fikcyjnymi. Wczytuje ją `core.config`.
-- `.github/workflows/`: `tests.yml` (testy), `strona.yml` (sprawdzenie i publikacja strony), `instalator-windows.yml` (budowa i test instalatora na czystym Windows, wydanie przy tagu `v*`), `serwer.yml` (instalacja serwera na czystym Ubuntu).
+- `.github/workflows/`: `tests.yml` (testy), `mutacje.yml` (mutacja testów na gałęziach `mut-*`, instrukcja w `docs/MUTACJE.md`), `strona.yml` (sprawdzenie i publikacja strony), `instalator-windows.yml` (budowa i test instalatora na czystym Windows, wydanie przy tagu `v*`), `serwer.yml` (instalacja serwera na czystym Ubuntu).
 
 ## Testy i kontrola jakości
 
 - Jak uruchomić program i testy, opisuje `CONTRIBUTING.md`.
-- Testów ani `mypy` nie uruchamiasz na współdzielonym serwerze: zmianę sprawdza GitHub Actions, `gh workflow run tests.yml --ref <gałąź>` i jeden `gh run watch`. Mutację sprawdza osobna gałąź z jedną mutacją przez ten sam workflow. Pełny zestaw biegnie też przy pushu na `main`.
+- Testów ani `mypy` nie uruchamiasz na współdzielonym serwerze: zmianę sprawdza GitHub Actions: `gh workflow run tests.yml --ref <gałąź>`. Stan biegu czyta się wyłącznie przez `gh run view <id> --json status,conclusion` co 3 minuty. Mutację sprawdza osobna gałąź `mut-*` z jedną zmianą przez `mutacje.yml` (`docs/MUTACJE.md`). Twarda reguła: mutację wycina się tylko z gałęzi, która zawiera `.github/workflows/mutacje.yml` (po rebase na `main` ze scaloną tą zmianą). Gałąź bez tego pliku nie dostaje biegu, więc brak wyniku nie jest sukcesem. Pełny zestaw biegnie też przy pushu na `main`.
 - Pełny bieg jest jednowątkowy celowo: testy okna (pytest-qt) przy równoległości przekraczają limity oczekiwania na sygnały. Padnięty test okna powtórz szeregowo, zanim uznasz go za regres.
 - Domyślne `addopts` pomija znaczniki `ksef_test`, `rclone_test`, `siec_test` (testy uderzające w prawdziwe usługi, patrz `src/tests/POMINIETE.md`). Bez PySide6 pliki testów okna pomijają się same.
 - Test, który ma udowodnić regułę, sprawdza obserwowalny skutek (wiersz, plik, odmowa), a nie istnienie funkcji. Liczby oczekiwane w testach liczysz ręcznie albo niezależnie od testowanej funkcji.
