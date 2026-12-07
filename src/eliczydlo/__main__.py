@@ -49,7 +49,6 @@ if TYPE_CHECKING:
     from eliczydlo.core.config import Konfiguracja
     from eliczydlo.core.kontekst import Kontekst
     from eliczydlo.kpir import model as kpir_model
-    from eliczydlo.uslugi.zaleglosci import Zaleglosci
     from eliczydlo.uslugi.ile_odlozyc import Skladnik as SkladnikIleOdlozyc
     from eliczydlo.uslugi.zaleglosci import Zaleglosci
 

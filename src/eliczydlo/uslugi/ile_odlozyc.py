@@ -42,18 +42,13 @@ from datetime import date
 from decimal import Decimal
 from typing import Literal
 
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.podatki import profil as podatki_profil
-from eliczydlo.podatki import rejestr_regul, stawki, wplaty
-from eliczydlo.podatki.cit import DzienPozaOkresemError, ProfilCitNieustalonyError
-from eliczydlo.podatki.deklaracja import FormaOpodatkowaniaNieobslugiwanaError
-from eliczydlo.podatki.ubezpieczenie import (
-    BrakOkresuUbezpieczeniaError,
-    ZakresSkladekNieobslugiwanyError,
-)
+from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import ksiegi_dokumenty
 from eliczydlo.uslugi import podatki as uslugi_podatki
@@ -66,12 +61,19 @@ from eliczydlo.uslugi.okres_dzialalnosci import (
 #: reguła co w `uslugi.podatki` (patrz komentarz przy liście kontrolnej
 #: rozliczenia rocznego): ekran ma pokazać stan „nie wiem”, gdy domena
 #: odmowę przewidziała, i spaść, gdy nie.
-_POWODY_NIEZNANEJ = (
-    stawki.BrakStawekDlaRokuError,
-    rejestr_regul.BrakRegulyError,
-    FormaOpodatkowaniaNieobslugiwanaError,
-    BrakOkresuUbezpieczeniaError,
-    ZakresSkladekNieobslugiwanyError,
+#: Odmowy nazywa kodami powodów (`eliczydlo.bledy`), nie klasami
+#: imiennymi — ten sam świat co reszta programu.
+_KODY_NIEZNANEJ: frozenset[str] = frozenset(
+    {
+        "podatki.brak_stawek_dla_roku",
+        "podatki.brak_reguly",
+        "podatki.forma_opodatkowania_nieobslugiwana",
+        "podatki.brak_okresu_ubezpieczenia",
+        "podatki.zakres_skladek_nieobslugiwany",
+    }
+)
+_KODY_NIEZNANEJ_CIT: frozenset[str] = frozenset(
+    {"podatki.profil_cit_nieustalony", "podatki.cit_dzien_poza_okresem"}
 )
 
 Status = Literal["kwota", "nieznana", "nie_dotyczy"]
@@ -267,11 +269,15 @@ def _pit_i_zdrowotna_miesiaca(
         )
     try:
         podatki_profil.obowiazujacy(conn, _pierwszy_dzien(okres))
-    except podatki_profil.BrakProfiluError as blad:
+    except PodatkiError as blad:
+        if blad.kod != "podatki.brak_profilu":
+            raise
         return Skladnik.nieznana(str(blad)), Skladnik.nieznana(str(blad))
     try:
         wynik = uslugi_podatki.dane_zaliczki(cfg, conn, okres).wynik
-    except _POWODY_NIEZNANEJ as blad:
+    except (PodatkiError, NieprawidloweDaneError) as blad:
+        if blad.kod not in _KODY_NIEZNANEJ:
+            raise
         return Skladnik.nieznana(str(blad)), Skladnik.nieznana(str(blad))
     return (
         Skladnik.kwota_z(wynik.zaliczka_biezaca),
@@ -395,11 +401,15 @@ def _zaliczka_miesiaca(
     nie klasa błędów programu: nie wychodzi poza moduł)."""
     try:
         podatki_profil.obowiazujacy(conn, _pierwszy_dzien(okres))
-    except podatki_profil.BrakProfiluError as blad:
+    except PodatkiError as blad:
+        if blad.kod != "podatki.brak_profilu":
+            raise
         raise _NieznanaMiesiaca(str(blad)) from blad
     try:
         wynik = uslugi_podatki.dane_zaliczki(cfg, conn, okres).wynik
-    except _POWODY_NIEZNANEJ as blad:
+    except (PodatkiError, NieprawidloweDaneError) as blad:
+        if blad.kod not in _KODY_NIEZNANEJ:
+            raise
         raise _NieznanaMiesiaca(str(blad)) from blad
     return wynik.zaliczka_biezaca, wynik.skladka_zdrowotna
 
@@ -470,7 +480,9 @@ def _cit_wiersz(
                 conn, okres_id=okres_obrotowy.id, miesiac=zaliczka_months[-1]
             ).do_zaplaty
         )
-    except (ProfilCitNieustalonyError, DzienPozaOkresemError) as blad:
+    except (PodatkiError, NieprawidloweDaneError) as blad:
+        if blad.kod not in _KODY_NIEZNANEJ_CIT:
+            raise
         return Skladnik.nieznana(str(blad))
 
 
