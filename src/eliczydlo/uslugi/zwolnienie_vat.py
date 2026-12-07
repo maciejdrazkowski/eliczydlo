@@ -39,8 +39,6 @@ ze wszystkimi pozostałymi źródłami).
 
 from __future__ import annotations
 
-from typing import cast
-
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
@@ -50,7 +48,7 @@ from eliczydlo.bledy import PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.podatki import profil as podatki_profil
-from eliczydlo.podatki import stawki
+from eliczydlo.podatki import rejestr_regul
 
 __all__ = [
     "PROG_ALARMU",
@@ -198,23 +196,25 @@ class UtrataPrawaWRoku:
 
 
 def limit_roku(rok: int) -> Decimal:
-    """Limit z art. 113 ust. 1 dla roku — pole `LIMIT_ZWOLNIENIA_VAT_ART113`
-    modułu stawek, czytane z rejestru reguł. Brak modułu roku, brak
-    reguły rejestru na ten rok albo brak pola w module to
-    `podatki.brak_stawek_dla_roku`: program nie zgaduje limitu (reguła twarda 5),
-    bo zgadnięty limit byłby po cichu za niski albo za wysoki."""
-    modul = stawki.pobierz_modul_stawek(rok)
-    limit = getattr(modul, "LIMIT_ZWOLNIENIA_VAT_ART113", None)
-    if limit is None:
-        raise PodatkiError(
-            f"Moduł stawek roku {rok} nie ma pola LIMIT_ZWOLNIENIA_VAT_ART113 — "
-            "dopisz je do podatki/stawki_"
-            + str(rok)
-            + ".py (widok czyta rejestr reguł), zanim program policzy "
-            "zużycie limitu zwolnienia z VAT.",
-            kod="podatki.brak_stawek_dla_roku",
+    """Limit z art. 113 ust. 1 dla roku, z rejestru reguł na 1 stycznia roku.
+
+    Nie przez moduł stawek roku: moduł niesie stawki osoby fizycznej, więc brak
+    jednej z nich (np. PIT) odmówiłby limitu także spółce, która PIT nie płaci.
+    Limit jest roczny (okno 1.01–31.12), więc każdy dzień roku daje tę samą kwotę,
+    a 1 stycznia to początek roku z art. 113 ust. 9. Brak reguły na ten rok to
+    `podatki.brak_stawek_dla_roku` z nazwą klucza i źródłem: program nie zgaduje
+    limitu (reguła twarda 5), bo zgadnięty byłby po cichu za niski albo za wysoki."""
+    try:
+        return rejestr_regul.wartosc(
+            rejestr_regul.LIMIT_ZWOLNIENIA_VAT_ART113, date(rok, 1, 1)
         )
-    return cast(Decimal, limit)
+    except PodatkiError as blad:
+        if blad.kod != "podatki.brak_reguly":
+            raise
+        raise PodatkiError(
+            f"Brak limitu zwolnienia z VAT na {rok} r. w rejestrze reguł. {blad}",
+            kod="podatki.brak_stawek_dla_roku",
+        ) from blad
 
 
 def _limit_w_proporcji(limit: Decimal, data_rozpoczecia: date, rok: int) -> Decimal:

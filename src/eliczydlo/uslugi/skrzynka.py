@@ -45,7 +45,7 @@ tylko AGREGUJE (wzorzec: `uslugi.diagnostyka.stan_systemu`):
 | Automat KSeF | `uslugi.harmonogram.ostrzezenie_dla_pulpitu` | milczący albo przerwany automat pobierania |
 | Rozliczenie roczne | `uslugi.podatki.dane_rozliczenia_rocznego` | karta „Brakujące elementy" |
 | Umowy i polisy | `uslugi.umowy.wygasajace` | umowy i polisy wygasające w progu z `config.toml` albo wygasłe i niezamknięte |
-| Stawki na nowy rok | `podatki.stawki.gotowosc_roku` | od 1 grudnia: brak modułu stawek albo reguł rejestru na rok następny, z aktami, z których wartość wziąć |
+| Stawki na nowy rok | `podatki.stawki` (`gotowosc_roku` dla osoby fizycznej, `braki_roku` dla spółki) | od 1 grudnia: osoba fizyczna dostaje brak modułu `stawki_{rok}` albo reguł PIT, składki zdrowotnej i ZUS na rok następny; spółka dostaje brak reguły CIT albo limitu zwolnienia z VAT w rejestrze, z aktami, z których wartość wziąć |
 | Limit zwolnienia VAT | `uslugi.zwolnienie_vat.licznik` | zużycie rocznego limitu zwolnienia podmiotowego z VAT (art. 113): ostrzeżenie przy 80%, alarm przy 95%, odmowa stawek roku płynie do błędów źródeł |
 | KSeF od 2027 | `uslugi.kontrole` | grudzień 2026: koniec wyjątku faktur poza KSeF (liczby offline24; limitu 10 000 zł z art. 145m program nie liczy, bo przepis liczy tylko sprzedaż udokumentowaną fakturami poza KSeF, których program nie wystawia), stan prawny kar z art. 106ni, numer KSeF w tytule przelewu (art. 108g) — każda każe sprawdzić Dz.U. przed 1.01.2027, bo program nowelizacji nie śledzi |
 | Biała lista | `uslugi.kontrahenci.faktury_wymagajace_sprawdzenia` | faktury zakupu powyżej 15 000 zł bez potwierdzonego rachunku w wykazie MF |
@@ -64,9 +64,9 @@ osobnego pola ekran pokazałby „nic nie czeka" tam, gdzie prawda brzmi
 
 ## Rodzaj księgi rozstrzyga TUTAJ
 
-Trzy źródła mają dwie
-gałęzie — `Terminarz`, `Zamknięcia` i `Rozliczenie roczne` — i wszystkie
-trzy pytają o rodzaj księgi w TYM module, przez
+Cztery źródła mają dwie
+gałęzie — `Terminarz`, `Zamknięcia`, `Rozliczenie roczne` i `Stawki na nowy rok` —
+i wszystkie cztery pytają o rodzaj księgi w TYM module, przez
 `uslugi.ksiegi_dokumenty.prowadzi_ksiegi_handlowe`. `terminarz.model`
 zostaje katalogiem dat bez wiedzy o formie prawnej, a ekran
 Skrzynki nie filtruje niczego sam (reguła twarda 4: okno woła tę samą
@@ -82,7 +82,7 @@ from __future__ import annotations
 import hashlib
 import sqlite3
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 
@@ -1410,21 +1410,86 @@ def _pozycje_umow(
 # --- źródło 9: stawki podatkowe na rok następny -----------------------------
 
 
-def _pozycje_stawek(dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
+#: Klucze rejestru, które liczy OSOBA FIZYCZNA: PIT (w tym ryczałt od
+#: przychodów ewidencjonowanych, art. 12 ustawy o PIT, tylko osoba fizyczna),
+#: składka zdrowotna i
+#: ZUS (ulga na start i minimalne wynagrodzenie, od których liczą się
+#: składki społeczne). Moduł `stawki_{rok}` czyta ich część, więc brak
+#: jednego z nich zamyka moduł dla osoby fizycznej. Spółka ich nie czyta, więc
+#: ich brak nie jest jej sprawą.
+_KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
+    {
+        rejestr_regul.PIT_LINIOWY_STAWKA,
+        rejestr_regul.PIT_SKALA_STAWKA_I,
+        rejestr_regul.PIT_SKALA_STAWKA_II,
+        rejestr_regul.PIT_SKALA_PROG,
+        rejestr_regul.PIT_SKALA_KWOTA_ZMNIEJSZAJACA_ROCZNA,
+        rejestr_regul.PIT_DANINA_SOLIDARNOSCIOWA_PROG,
+        rejestr_regul.PIT_DANINA_SOLIDARNOSCIOWA_STAWKA,
+        rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA,
+        rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA_OGOLNA,
+        rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM,
+        rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ,
+        rejestr_regul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
+        rejestr_regul.MINIMALNE_WYNAGRODZENIE,
+        rejestr_regul.ULGA_NA_START_LIMIT_MIESIECY,
+        rejestr_regul.RYCZALT_STAWKA_PKT_1,
+        rejestr_regul.RYCZALT_STAWKA_PKT_2,
+        rejestr_regul.RYCZALT_STAWKA_PKT_2A,
+        rejestr_regul.RYCZALT_STAWKA_PKT_2B,
+        rejestr_regul.RYCZALT_STAWKA_PKT_3,
+        rejestr_regul.RYCZALT_STAWKA_PKT_5,
+        rejestr_regul.RYCZALT_STAWKA_PKT_6,
+        rejestr_regul.RYCZALT_STAWKA_PKT_7,
+    }
+)
+#: Klucze, które liczy SPÓŁKA: stawki CIT. `podatki.cit` czyta je wprost
+#: z rejestru, nie przez moduł stawek roku.
+_KLUCZE_SPOLKI = frozenset(
+    {rejestr_regul.CIT_STAWKA_PODSTAWOWA, rejestr_regul.CIT_STAWKA_OBNIZONA}
+)
+#: Klucze wspólne obu formom. Limit zwolnienia z VAT (art. 113) obie formy
+#: czytają wprost z rejestru (`uslugi.zwolnienie_vat.limit_roku`), nie przez
+#: moduł stawek roku. Odsetki za opóźnienie w transakcjach handlowych są stopą
+#: dla transakcji obu form; ich zakres to okna półroczne, więc leżą poza
+#: gotowością roku (`rejestr_regul._klucze_gotowosci`) i karta ich nie zgłasza.
+_KLUCZE_WSPOLNE = frozenset(
+    {
+        rejestr_regul.LIMIT_ZWOLNIENIA_VAT_ART113,
+        rejestr_regul.ODSETEKI_HANDLOWE_STOPA,
+    }
+)
+
+
+def _pozycje_stawek(cfg: Konfiguracja, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
     """Od 1 grudnia: czy program policzy każdy miesiąc roku następnego.
 
     Pierwsza odmowa z braku stawek przychodzi w styczniu (DRA za styczeń)
     albo lutym (zaliczka za styczeń), czyli gdy kwotę już trzeba zapłacić.
     Grudzień jest ostatnim momentem, żeby ją uprzedzić. Pozycja pokazuje
-    brak modułu `stawki_{rok}.py` i każde pole rejestru, którego na ten rok
-    nie ma, z aktem, z którego wartość wziąć — liczy to
-    `podatki.stawki.gotowosc_roku`, to źródło tylko układa zdanie.
+    brak modułu `stawki_{rok}.py` (osoba fizyczna) albo pola rejestru, którego
+    na ten rok nie ma (spółka), z aktem, z którego wartość wziąć. Liczy to
+    `podatki.stawki` (`gotowosc_roku`, `braki_roku`), to źródło tylko układa zdanie.
     Rok kompletny nie daje nic: skrzynka nie ostrzega „na wszelki
-    wypadek"."""
+    wypadek".
+
+    Który podatek brakuje w zdaniu, zależy od formy prawnej tym samym
+    predykatem co reszta programu. Każda forma czyta swoje stawki inną drogą:
+    osoba fizyczna przez moduł `stawki_{rok}` (PIT, składka zdrowotna, ZUS),
+    spółka wprost z rejestru (CIT i limit zwolnienia z VAT). Brak jednej drogi
+    nie zamyka drugiej."""
     if dzisiaj.month != 12:
         return ()
     rok = dzisiaj.year + 1
-    gotowosc = podatki_stawki.gotowosc_roku(rok)
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        return _stawki_spolki(rok, dzisiaj)
+    return _stawki_osoby_fizycznej(rok, dzisiaj)
+
+
+def _stawki_osoby_fizycznej(rok: int, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
+    gotowosc = _zawez_do_formy(
+        podatki_stawki.gotowosc_roku(rok), _KLUCZE_OSOBY_FIZYCZNEJ | _KLUCZE_WSPOLNE
+    )
     if gotowosc.kompletna:
         return ()
     braki = gotowosc.opis_brakow()
@@ -1432,8 +1497,7 @@ def _pozycje_stawek(dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
         tytul = f"Niekompletne stawki podatkowe na {rok} r."
         zdanie = (
             f"Moduł stawek na {rok} r. jest, ale rejestr reguł nie zna "
-            "części wartości, więc zaliczki i składki za część miesięcy "
-            f"tego roku nie policzą się: {braki}."
+            f"części wartości: {braki}."
         )
     else:
         tytul = f"Brak stawek podatkowych na {rok} r."
@@ -1441,25 +1505,62 @@ def _pozycje_stawek(dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
             f"Program nie policzy zaliczek PIT, składki zdrowotnej ani DRA "
             f"za {rok} r.: {braki}."
         )
+    naprawa = (
+        f"Zaktualizuj program do wersji ze stawkami na {rok} r. "
+        f"(plik podatki/stawki_{rok}.py i rejestr reguł); stan reguł "
+        f"sprawdź: python -m eliczydlo podatki gotowosc --na-dzien {rok}-02-01"
+    )
+    return (_pozycja_stawek(rok, dzisiaj, tytul, zdanie, naprawa),)
+
+
+def _stawki_spolki(rok: int, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
+    """Spółka czyta CIT i limit zwolnienia z VAT wprost z rejestru, bez modułu
+    `stawki_{rok}`. Moduł niesie PIT i składkę zdrowotną, których spółka nie
+    płaci, więc ich brak zamykałby go także jej. Zdanie nazywa brakujący klucz,
+    nigdy plik modułu."""
+    klucze = _KLUCZE_SPOLKI | _KLUCZE_WSPOLNE
+    braki = tuple(b for b in podatki_stawki.braki_roku(rok) if b.klucz in klucze)
+    if not braki:
+        return ()
+    tytul = f"Niekompletne stawki na {rok} r. dla spółki"
+    zdanie = (
+        f"Program nie zna na {rok} r. części wartości, których liczy spółka: "
+        f"{podatki_stawki.opis_brakow_roku(rok, braki)}."
+    )
+    naprawa = (
+        f"Zaktualizuj program do wersji z wartościami na {rok} r. (rejestr reguł "
+        f"podatki/rejestr_regul.py: CIT i limit zwolnienia z VAT); stan reguł "
+        f"sprawdź: python -m eliczydlo podatki gotowosc --na-dzien {rok}-01-01"
+    )
+    return (_pozycja_stawek(rok, dzisiaj, tytul, zdanie, naprawa),)
+
+
+def _zawez_do_formy(
+    gotowosc: podatki_stawki.GotowoscRoku, klucze: frozenset[str]
+) -> podatki_stawki.GotowoscRoku:
+    """Zostawia braki tylko kluczy danej formy. Moduł i jego dostępność
+    zostają bez zmian, więc `kompletna` i `opis_brakow` liczą się jak dla
+    całego roku, a zdanie nie wymienia podatku, którego ta forma nie płaci."""
+    return replace(
+        gotowosc, braki=tuple(b for b in gotowosc.braki if b.klucz in klucze)
+    )
+
+
+def _pozycja_stawek(
+    rok: int, dzisiaj: date, tytul: str, zdanie: str, naprawa: str
+) -> PozycjaSkrzynki:
     termin = date(rok, 1, 1)
-    return (
-        PozycjaSkrzynki(
-            identyfikator=f"stawki:{rok}",
-            kategoria="Do decyzji",
-            waga="Wysoki",
-            tytul=tytul,
-            zdanie=zdanie,
-            termin=termin,
-            termin_tekst=_termin_tekst(termin, dzisiaj),
-            zrodlo="Stawki",
-            cel_nawigacji="Ustawienia firmy",
-            naprawa=(
-                f"Zaktualizuj program do wersji ze stawkami na {rok} r. "
-                f"(plik podatki/stawki_{rok}.py i rejestr reguł); stan reguł "
-                f"sprawdź: python -m eliczydlo podatki gotowosc "
-                f"--na-dzien {rok}-02-01"
-            ),
-        ),
+    return PozycjaSkrzynki(
+        identyfikator=f"stawki:{rok}",
+        kategoria="Do decyzji",
+        waga="Wysoki",
+        tytul=tytul,
+        zdanie=zdanie,
+        termin=termin,
+        termin_tekst=_termin_tekst(termin, dzisiaj),
+        zrodlo="Stawki",
+        cel_nawigacji="Ustawienia firmy",
+        naprawa=naprawa,
     )
 
 
@@ -2293,7 +2394,7 @@ def skrzynka_pracy(
         ("Automat KSeF", lambda: _pozycje_automatu(conn, teraz=teraz)),
         ("Rozliczenie roczne", lambda: _pozycje_roczne(cfg, conn, rok, dzisiaj)),
         ("Umowy i polisy", lambda: _pozycje_umow(cfg, conn, dzisiaj)),
-        ("Stawki na nowy rok", lambda: _pozycje_stawek(dzisiaj)),
+        ("Stawki na nowy rok", lambda: _pozycje_stawek(cfg, dzisiaj)),
         ("Limit zwolnienia VAT", lambda: _pozycje_limitu_vat(cfg, conn, rok, dzisiaj)),
         ("KSeF od 2027", lambda: _pozycje_zmian_ksef(conn, dzisiaj)),
         ("Biała lista", lambda: _pozycje_bialej_listy(conn)),
