@@ -389,7 +389,28 @@ def test_roz_odlicza_zaliczke_po_korekcie_kor_zal_z_xml(conn, tmp_path):
         "data_wystawienia = '2026-04-02', data_sprzedazy = '2026-03-10', nr_ksef = ? WHERE id = ?",
         (zal_id, "1234563218-20260402-FEDCBA654321-CD", kor.id),
     )
-    _zapisz_xml(conn, tmp_path, kor.id, zbuduj(kor.numer))
+    # Korekta ma w bazie te same wiersze co XML: po korekcie i przed (stan_przed), jak zapisuje `wystaw`.
+    dane_kor = zbuduj(kor.numer)
+    for lp, p in enumerate(dane_kor.pozycje, start=1):
+        conn.execute(
+            "INSERT INTO pozycja_faktury_sprzedazy (faktura_id, lp, nazwa, ilosc, jm, cena_netto, "
+            "wartosc_netto, stawka_vat, kwota_vat, wartosc_brutto, zalacznik_15, stan_przed) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)",
+            (
+                kor.id,
+                lp,
+                p.nazwa,
+                str(p.ilosc),
+                p.jm,
+                str(p.cena_netto),
+                str(p.wartosc_netto),
+                p.stawka_vat,
+                str(p.kwota_vat),
+                str(p.wartosc_brutto),
+                1 if p.stan_przed else 0,
+            ),
+        )
+    _zapisz_xml(conn, tmp_path, kor.id, dane_kor)
 
     (zaliczka,) = faktury_uslugi.zaliczki_do_rozliczenia(conn, (zal_id,))
     assert zaliczka.numer == "ZAL/2026/1"
