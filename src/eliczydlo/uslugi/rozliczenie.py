@@ -1065,7 +1065,7 @@ def _problemy_kontrola(
     faktury_bez_wpisu = (
         uslugi_ksiegi_dokumenty.niezaksiegowane_w_ksiegach(conn)
         if ksiegi_handlowe
-        else uslugi_faktury.niezaksiegowane(conn)
+        else uslugi_faktury.niezaksiegowane(cfg, conn)
     )
     for faktura in faktury_bez_wpisu:
         # `miesiac is None` znaczy „faktura bez daty wystawienia" — kolumna

@@ -39,7 +39,6 @@ from eliczydlo.faktury.wystaw import (
     WynikWystawienia,
 )
 from eliczydlo.kpir import model as kpir_model
-from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.podatki.momenty import data_przychodu_pit, okres_miesieczny
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
@@ -209,7 +208,7 @@ ORDER BY f.rok, f.nr_w_roku
 """
 
 
-def niezaksiegowane(conn: sqlite3.Connection) -> list[FakturaNiezaksiegowana]:
+def niezaksiegowane(cfg: Konfiguracja, conn: sqlite3.Connection) -> list[FakturaNiezaksiegowana]:
     """Tryb awarii nr 2 ścieżki faktury: faktura wyszła do
     KSeF (albo została wystawiona w trybie offline24), ale księgowanie
     nie doszło do końca.
@@ -228,6 +227,9 @@ def niezaksiegowane(conn: sqlite3.Connection) -> list[FakturaNiezaksiegowana]:
 
     Status `robocza` jest tu POZA zakresem celowo: szkic bez wysyłki to
     tryb 1 i 3 (`ksef proby`, `ksef rozstrzygnij`), nie ten."""
+    # Import leniwy: `uslugi.ksiegi_dokumenty` (przez predykat) importuje ten moduł.
+    from eliczydlo.uslugi import zamkniecie_okresu
+
     poprzednie_row_factory = conn.row_factory
     conn.row_factory = sqlite3.Row
     try:
@@ -275,7 +277,7 @@ def niezaksiegowane(conn: sqlite3.Connection) -> list[FakturaNiezaksiegowana]:
                 # `False` mowi „nie twierdze, ze zamkniety", a nie „otwarty" —
                 # wlasciwa informacja idzie do uzytkownika przez `czego_brakuje`.
                 miesiac_zamkniety=(
-                    kpir_zamkniecie.czy_zamkniety(conn, miesiac)
+                    zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, miesiac)
                     if miesiac is not None
                     else False
                 ),
@@ -300,7 +302,7 @@ def wiersze_roku_z_brakami(
     podatkowej, więc podmiotowi na księgach rachunkowych ta kolumna
     mówiłaby o księdze, której on nie prowadzi."""
     _wymagaj_kpir(cfg)
-    braki = {f.faktura_id: f.czego_brakuje for f in niezaksiegowane(conn)}
+    braki = {f.faktura_id: f.czego_brakuje for f in niezaksiegowane(cfg, conn)}
     return tuple(
         replace(w, braki_ksiegowania=braki.get(w.id, ""))
         for w in faktury_roku(conn, rok)
@@ -359,7 +361,7 @@ def dokoncz_ksiegowanie(
     nie ma tu wyjątku, bo tryb awarii nie zmienia stanu ksiąg."""
     _wymagaj_kpir(cfg)
     with operacja(conn, kontekst):
-        do_zrobienia = [f for f in niezaksiegowane(conn) if f.faktura_id == faktura_id]
+        do_zrobienia = [f for f in niezaksiegowane(cfg, conn) if f.faktura_id == faktura_id]
         if not do_zrobienia:
             raise FakturyError(
                 f"Faktura id={faktura_id} nie ma niedokończonego księgowania. "
@@ -830,6 +832,7 @@ def _zaksieguj_korekte_w_kpir(cfg: Konfiguracja, conn: sqlite3.Connection, faktu
 
 
 def _przygotuj_korekte(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
     numer_korygowanej: str,
@@ -902,7 +905,9 @@ def _przygotuj_korekte(
         typ_korekty=typ_korekty,
         data_wystawienia=data_wystawienia,
     )
-    if kpir_zamkniecie.czy_zamkniety(conn, miesiac_kpir):
+    from eliczydlo.uslugi import zamkniecie_okresu
+
+    if zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, miesiac_kpir):
         raise FakturyError(
             f"Miesiąc {miesiac_kpir}, w którym ma być ujęta korekta, jest zamknięty. "
             "Korekta wysłana do KSeF nie miałaby wpisu w księdze — dlatego odmowa "
@@ -979,6 +984,7 @@ def koryguj_i_zaksieguj(
     zapłaty i biała lista — jak przy każdej fakturze (`faktury.wystaw`)."""
     _wymagaj_kpir(cfg)
     plan = _przygotuj_korekte(
+        cfg,
         conn,
         numer_korygowanej=numer_korygowanej,
         nowe_netto=nowe_netto,

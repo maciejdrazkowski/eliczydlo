@@ -3536,7 +3536,7 @@ def _polecenie_faktury_niezaksiegowane(args: argparse.Namespace) -> int:
     braki = (
         uslugi_ksiegi_dokumenty.niezaksiegowane_w_ksiegach(conn)
         if w_ksiegach
-        else uslugi_faktury.niezaksiegowane(conn)
+        else uslugi_faktury.niezaksiegowane(cfg, conn)
     )
     conn.close()
 

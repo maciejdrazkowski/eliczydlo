@@ -57,7 +57,7 @@ def test_faktura_zadekretowana_znika_z_toru_ksiag_a_zostaje_w_torze_kpir(
     # WIDZENIA TEGO ZAPYTANIA faktura nadal wygląda na niedokończoną —
     # to jest właśnie stary, błędny odczyt, teraz izolowany do
     # funkcji, której nikt już po tej poprawce dla spółki nie woła.
-    braki_kpir = uslugi_faktury.niezaksiegowane(conn)
+    braki_kpir = uslugi_faktury.niezaksiegowane(cfg, conn)
     assert len(braki_kpir) == 1
     assert braki_kpir[0].faktura_id == faktura_id
 

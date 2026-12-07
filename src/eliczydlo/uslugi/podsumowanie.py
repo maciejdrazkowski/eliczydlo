@@ -14,7 +14,7 @@ z funkcji, które program ma:
 | porównanie z poprzednim miesiącem | te same funkcje dla miesiąca poprzedniego |
 | otwarte sprawy | `uslugi.skrzynka.skrzynka_pracy` |
 | pozycja VAT (czy jest) | `podatki.profil.czynny_w_okresie`: czynny w którymkolwiek dniu okresu, a dla okresu trwającego do dziś |
-| czy miesiąc jest zamknięty | `kpir.zamkniecie.czy_zamkniety` dla miesiąca i każdego wcześniejszego od początku roku (albo od rozpoczęcia działalności) — oznaczenie „wstępne" dostaje miesiąc, gdy którykolwiek z nich jest otwarty |
+| czy miesiąc jest zamknięty | `uslugi.zamkniecie_okresu.czy_miesiac_zamkniety` dla miesiąca i każdego wcześniejszego od początku roku (albo od rozpoczęcia działalności) — oznaczenie „wstępne" dostaje miesiąc, gdy którykolwiek z nich jest otwarty |
 
 Tekst składa się z szablonów zdań (`tekst_podsumowania`) z liczb, które
 dały powyższe funkcje. Żadnego modelu językowego tu nie ma i być nie
@@ -58,7 +58,6 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent
 from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
-from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.kpir.stan import StanKsiegi, stan_ksiegi
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
@@ -67,6 +66,7 @@ from eliczydlo.uslugi import mail as uslugi_mail
 from eliczydlo.uslugi import okres_dzialalnosci
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
+from eliczydlo.uslugi import zamkniecie_okresu
 from eliczydlo.uslugi.rozliczenie import ZobowiazanieDoZaplaty, liczebnik
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -241,7 +241,7 @@ def _wczesniejsze_otwarte(
     otwarte: list[str] = []
     miesiac = _poprzedni(okres)
     while miesiac >= poczatek:
-        if not kpir_zamkniecie.czy_zamkniety(conn, miesiac):
+        if not zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, miesiac):
             otwarte.append(miesiac)
         miesiac = _poprzedni(miesiac)
     return tuple(reversed(otwarte))
@@ -325,7 +325,7 @@ def dane_podsumowania(
     dzisiaj = dzisiaj or date.today()
     _sprawdz_okres(cfg, okres, dzisiaj)
 
-    zamkniety = kpir_zamkniecie.czy_zamkniety(conn, okres)
+    zamkniety = zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, okres)
     rok = int(okres[:4])
     stan = stan_ksiegi(conn, rok)
     otwarte_wczesniejsze = _wczesniejsze_otwarte(cfg, conn, okres)

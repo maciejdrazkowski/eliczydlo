@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import sqlite3
 from datetime import date
+from pathlib import Path
 
 import pytest
 
@@ -38,6 +39,10 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from tests.conftest import oznacz_podmiot
+
+# Podmiot JDG: lista bierze gałąź KPiR, a predykat zamknięcia czyta z niej tylko formę.
+_CFG_JDG = Konfiguracja(katalog_glowny=Path("."), dane_surowe={"firma": {"forma_prawna": "jdg"}})
+
 
 @pytest.fixture
 def conn(tmp_path):
@@ -73,7 +78,7 @@ def _wstaw_fakture(
 def test_faktura_bez_daty_nie_wywraca_listy(conn):
     faktura_id = _wstaw_fakture(conn, numer="FV/2026/1", nr_w_roku=1, data=None)
 
-    braki = uslugi_faktury.niezaksiegowane(conn)
+    braki = uslugi_faktury.niezaksiegowane(_CFG_JDG, conn)
 
     assert [f.faktura_id for f in braki] == [faktura_id], (
         "faktura bez daty ma zostać na liście — po cichu znikająca faktura "
@@ -93,7 +98,7 @@ def test_faktura_z_data_zachowuje_sie_bez_zmian(conn):
         conn, numer="FV/2026/2", nr_w_roku=2, data="2026-08-11"
     )
 
-    (f,) = uslugi_faktury.niezaksiegowane(conn)
+    (f,) = uslugi_faktury.niezaksiegowane(_CFG_JDG, conn)
 
     assert f.faktura_id == faktura_id
     assert f.miesiac == "2026-08"
@@ -108,7 +113,7 @@ def test_faktura_bez_daty_nie_zaslania_pozostalych(conn):
     bez_daty = _wstaw_fakture(conn, numer="FV/2026/1", nr_w_roku=1, data=None)
     z_data = _wstaw_fakture(conn, numer="FV/2026/2", nr_w_roku=2, data="2026-08-11")
 
-    braki = uslugi_faktury.niezaksiegowane(conn)
+    braki = uslugi_faktury.niezaksiegowane(_CFG_JDG, conn)
 
     assert sorted(f.faktura_id for f in braki) == sorted([bez_daty, z_data])
 
@@ -124,7 +129,7 @@ def test_kazdy_status_z_zapytania_przezywa_brak_daty(conn, status):
     )
     conn.commit()
 
-    (f,) = uslugi_faktury.niezaksiegowane(conn)
+    (f,) = uslugi_faktury.niezaksiegowane(_CFG_JDG, conn)
     assert f.status == status
     assert f.miesiac is None
 
