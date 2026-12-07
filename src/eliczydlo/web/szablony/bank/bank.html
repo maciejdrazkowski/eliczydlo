@@ -73,6 +73,214 @@
   {% endif %}
 </section>
 
+<section aria-labelledby="naglowek-propozycji">
+  <div class="karta-naglowek">
+    <h2 id="naglowek-propozycji"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#bank"/></svg>Propozycje wpisów — pozycje bez faktury</h2>
+    {% if propozycje %}<span class="plakietka plakietka-uwaga">{{ propozycje|length }} propozycji</span>{% else %}<span class="plakietka plakietka-ok">brak propozycji</span>{% endif %}
+  </div>
+  <p class="przytlumiony">Pozycje bez dopasowanej faktury rozpoznane po twardych cechach: mikrorachunek podatkowy z NIP, rachunek składkowy ZUS albo reguła tytułu. Program niczego tu nie księguje — zatwierdzenie tworzy wpłatę w ewidencji wpłat (dla prowizji samą klasyfikację), odrzucenie zdejmuje pozycję z listy.</p>
+  {% if propozycje %}
+    <div class="tabela-przewijana">
+      <table class="tabela tabela-rozwijana" id="propozycje-wpisow">
+        <thead><tr><th scope="col">Data</th><th scope="col" class="liczba">Kwota</th><th scope="col">Opis</th><th scope="col">Propozycja</th><th scope="col"><span class="wizualnie-ukryty">Działanie</span></th></tr></thead>
+        {% for p in propozycje %}
+        <tbody class="wiersz-rozwijany">
+          <tr>
+            <td data-label="Data">{{ p.data }}</td>
+            <td data-label="Kwota" class="liczba">{{ p.kwota }} zł</td>
+            <td data-label="Opis">{{ p.opis }}</td>
+            <td data-label="Propozycja"><span class="plakietka plakietka-uwaga">{{ p.rodzaj }}</span>{% if p.rodzaj == "prowizja" %} klasyfikacja, bez wpłaty{% else %} okres {{ p.okres }}, rodzaj wpłaty: {{ p.rodzaj_wplaty }}{% endif %}</td>
+            <td class="kolumna-akcji"><details class="przelacznik-wiersza"><summary>Rozstrzygnij<span class="wizualnie-ukryty"> propozycję {{ p.data }} {{ p.opis }}</span></summary></details></td>
+          </tr>
+          <tr class="szczegoly-wiersza">
+            <td colspan="5">
+              <p class="przypis">{{ p.uzasadnienie }}</p>
+              <form method="post" action="/bank/propozycja-zatwierdz" hx-post="/bank/propozycja-zatwierdz" hx-target="#wynik-propozycji-{{ p.id }}" class="rozstrzygniecie">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <input type="hidden" name="token_operacji" value="{{ p.token }}">
+                <input type="hidden" name="pozycja_id" value="{{ p.id }}">
+                {% if p.rodzaj != "prowizja" %}
+                <div class="pole">
+                  <label for="rw-{{ p.id }}">Rodzaj wpłaty (puste = z propozycji)</label>
+                  <select id="rw-{{ p.id }}" name="rodzaj_wplaty">
+                    {% for r in rodzaje_wplat %}<option value="{{ r }}">{{ r or "z propozycji" }}</option>{% endfor %}
+                  </select>
+                </div>
+                <div class="pole">
+                  <label for="ok-{{ p.id }}">{% if p.okres == "nieznany" %}Okres wpłaty RRRR-MM (wymagany: propozycja go nie podaje){% else %}Okres wpłaty RRRR-MM (puste = z propozycji, dziś: {{ p.okres }}){% endif %}</label>
+                  <input type="text" id="ok-{{ p.id }}" name="okres" placeholder="RRRR-MM">
+                </div>
+                <div class="pole">
+                  <label for="dw-{{ p.id }}">Data wpłaty (puste = z propozycji)</label>
+                  <input type="date" id="dw-{{ p.id }}" name="data_wplaty">
+                </div>
+                {% endif %}
+                {% if p.rodzaj == "zus" %}
+                <div class="pole">
+                  <label for="kz-{{ p.id }}">Składka zdrowotna z tego przelewu (wymagana, bez wartości domyślnej; przelew może obejmować też składki społeczne)</label>
+                  <input type="text" id="kz-{{ p.id }}" name="kwota_zdrowotnej" inputmode="decimal" placeholder="np. 314,96">
+                </div>
+                {% endif %}
+                <button type="submit">Zatwierdź</button>
+              </form>
+              <details class="potwierdzenie">
+                <summary>Odrzuć propozycję</summary>
+                <form method="post" action="/bank/propozycja-odrzuc" hx-post="/bank/propozycja-odrzuc" hx-target="#wynik-propozycji-{{ p.id }}" class="rozstrzygniecie">
+                  <input type="hidden" name="csrf" value="{{ csrf }}">
+                  <input type="hidden" name="token_operacji" value="{{ p.token }}odr">
+                  <input type="hidden" name="pozycja_id" value="{{ p.id }}">
+                  <p class="przypis">Odrzucenie zdejmuje pozycję z listy i z dopasowania do faktur. Cofnąć je można w sekcji „Rozstrzygnięte propozycje”.</p>
+                  <button type="submit">Potwierdź odrzucenie</button>
+                </form>
+              </details>
+              <div id="wynik-propozycji-{{ p.id }}" aria-live="polite"></div>
+            </td>
+          </tr>
+        </tbody>
+        {% endfor %}
+      </table>
+    </div>
+  {% else %}
+    <p class="pusty-stan">Brak propozycji: pozycje bez faktury nie pasują do mikrorachunku podatkowego, rachunku składkowego ani żadnej reguły tytułu.</p>
+  {% endif %}
+</section>
+
+<section aria-labelledby="naglowek-decyzji">
+  <div class="karta-naglowek">
+    <h2 id="naglowek-decyzji"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#bank"/></svg>Rozstrzygnięte propozycje wpisów</h2>
+    {% if decyzje %}<span class="plakietka">{{ decyzje|length }} w miesiącu</span>{% else %}<span class="plakietka plakietka-ok">brak</span>{% endif %}
+  </div>
+  <p class="przytlumiony">Zatwierdzenie i odrzucenie zostają w rejestrze, dopóki ich nie cofniesz. Cofnięcie wraca pozycję do nierozliczonych i usuwa wpłatę utworzoną przez zatwierdzenie; wpłatę tylko dowiązaną odpina i zostawia.</p>
+  {% if decyzje %}
+    <div class="tabela-przewijana">
+      <table class="tabela" id="decyzje-wpisow">
+        <thead><tr><th scope="col">Data</th><th scope="col" class="liczba">Kwota</th><th scope="col">Opis</th><th scope="col">Decyzja</th><th scope="col">Wpłata</th><th scope="col"><span class="wizualnie-ukryty">Działanie</span></th></tr></thead>
+        <tbody>
+        {% for d in decyzje %}
+          <tr>
+            <td data-label="Data">{{ d.data }}</td>
+            <td data-label="Kwota" class="liczba">{{ d.kwota }} zł</td>
+            <td data-label="Opis">{{ d.opis }}</td>
+            <td data-label="Decyzja">{{ d.decyzja }}{% if d.decyzja == "zatwierdzona" %}: {{ d.rodzaj_wplaty }}, okres {{ d.okres }}{% endif %}</td>
+            <td data-label="Wpłata">{{ d.wplata }}</td>
+            <td class="kolumna-akcji">
+              <details class="potwierdzenie">
+                <summary>Cofnij decyzję<span class="wizualnie-ukryty"> {{ d.data }} {{ d.opis }}</span></summary>
+                <form method="post" action="/bank/propozycja-cofnij" hx-post="/bank/propozycja-cofnij" hx-target="#wynik-decyzji-{{ d.id }}" class="rozstrzygniecie">
+                  <input type="hidden" name="csrf" value="{{ csrf }}">
+                  <input type="hidden" name="token_operacji" value="{{ d.token }}">
+                  <input type="hidden" name="pozycja_id" value="{{ d.id }}">
+                  <p class="przypis">{{ d.skutek }}</p>
+                  <button type="submit">Potwierdź cofnięcie</button>
+                </form>
+                <div id="wynik-decyzji-{{ d.id }}" aria-live="polite"></div>
+              </details>
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="pusty-stan">Brak rozstrzygniętych propozycji w tym miesiącu.</p>
+  {% endif %}
+</section>
+
+<section aria-labelledby="naglowek-regul">
+  <div class="karta-naglowek"><h2 id="naglowek-regul"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#kontrola"/></svg>Reguły tytułów</h2></div>
+  <p class="przytlumiony">Fragment tytułu przelewu (bez rozróżniania wielkości liter), po którym pozycja bez faktury dostaje propozycję. Dopasowanie to „zawiera”, nie wyrażenie regularne.</p>
+  {% if reguly %}
+    <div class="tabela-przewijana">
+      <table class="tabela" id="reguly-tytulow">
+        <thead><tr><th scope="col">Wzorzec</th><th scope="col">Rodzaj</th><th scope="col">Etykieta</th><th scope="col"><span class="wizualnie-ukryty">Działanie</span></th></tr></thead>
+        <tbody>
+        {% for r in reguly %}
+          <tr>
+            <td data-label="Wzorzec">„{{ r.wzorzec }}”</td>
+            <td data-label="Rodzaj">{{ r.rodzaj }}</td>
+            <td data-label="Etykieta">{{ r.etykieta }}</td>
+            <td class="kolumna-akcji">
+              <form method="post" action="/bank/regula-usun" hx-post="/bank/regula-usun" hx-target="#wynik-regul">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <input type="hidden" name="token_operacji" value="{{ r.token }}">
+                <input type="hidden" name="regula_id" value="{{ r.id }}">
+                <button type="submit">Usuń</button>
+              </form>
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="pusty-stan">Brak reguł tytułów — dopisz pierwszą poniżej.</p>
+  {% endif %}
+  <form method="post" action="/bank/regula-dodaj" hx-post="/bank/regula-dodaj" hx-target="#wynik-regul" class="rozstrzygniecie">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_regula }}">
+    <div class="pole">
+      <label for="wz-reguly">Wzorzec (fragment tytułu)</label>
+      <input type="text" id="wz-reguly" name="wzorzec" placeholder="np. prowizja za prowadzenie">
+    </div>
+    <div class="pole">
+      <label for="rd-reguly">Rodzaj propozycji</label>
+      <select id="rd-reguly" name="rodzaj">
+        <option value="prowizja">prowizja</option>
+        <option value="podatek">podatek</option>
+        <option value="zus">zus</option>
+      </select>
+    </div>
+    <div class="pole">
+      <label for="et-reguly">Etykieta (opcjonalna)</label>
+      <input type="text" id="et-reguly" name="etykieta" placeholder="np. Prowizja za prowadzenie rachunku">
+    </div>
+    <button type="submit">Dodaj regułę</button>
+  </form>
+  <div id="wynik-regul" aria-live="polite"></div>
+</section>
+
+<section aria-labelledby="naglowek-sald">
+  <div class="karta-naglowek">
+    <h2 id="naglowek-sald"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#bank"/></svg>Salda wyciągów</h2>
+    {% if rozjazdy %}<span class="plakietka plakietka-uwaga">{{ rozjazdy|length }} rozjazdów</span>{% else %}<span class="plakietka plakietka-ok">salda zgodne</span>{% endif %}
+  </div>
+  <p class="przytlumiony">Kontrola łańcucha sald wyciągów (MT940): saldo otwarcia musi się zbiegać z saldem zamknięcia poprzedniego wyciągu tego samego rachunku. Zgodność salda zamknięcia z pozycjami sprawdza import i odmawia wyciągu, który się nie zgadza. Rozjazd łańcucha rozstrzyga użytkownik w oknie Bank albo poleceniem <code>bank salda rozstrzygnij</code>; pozycje nie są przepinane.</p>
+  {% if rozjazdy %}
+    <div class="tabela-przewijana">
+      <table class="tabela" id="rozjazdy-sald">
+        <thead><tr><th scope="col">Wyciąg</th><th scope="col">Rachunek</th><th scope="col" class="liczba">Różnica</th></tr></thead>
+        <tbody>
+        {% for r in rozjazdy %}
+          <tr>
+            <td data-label="Wyciąg">#{{ r.wyciag_id }}</td>
+            <td data-label="Rachunek">{{ r.rachunek }}</td>
+            <td data-label="Różnica" class="liczba">{{ r.roznica }} zł</td>
+          </tr>
+          <tr>
+            <td colspan="3">
+              <p class="przypis">{{ r.opis }}</p>
+              <form method="post" action="/bank/salda-rozstrzygnij" hx-post="/bank/salda-rozstrzygnij" hx-target="#wynik-salda-{{ r.wyciag_id }}" class="rozstrzygniecie">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <input type="hidden" name="token_operacji" value="{{ r.token }}">
+                <input type="hidden" name="wyciag_id" value="{{ r.wyciag_id }}">
+                <div class="pole">
+                  <label for="uz-{{ r.wyciag_id }}">Uzasadnienie: dlaczego salda się różnią i co zrobiono (pozycje nie są przepinane)</label>
+                  <input type="text" id="uz-{{ r.wyciag_id }}" name="uzasadnienie" required>
+                </div>
+                <button type="submit">Rozstrzygnij rozjazd</button>
+              </form>
+              <div id="wynik-salda-{{ r.wyciag_id }}" aria-live="polite"></div>
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="pusty-stan">Łańcuch sald wyciągów jest spójny. Wyciągi CSV nie mają sald i nie biorą udziału w tej kontroli.</p>
+  {% endif %}
+</section>
+
 <div class="siatka-2">
   <section id="wgraj-wyciag" aria-labelledby="naglowek-mt940">
     <div class="karta-naglowek"><h2 id="naglowek-mt940"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plik"/></svg>Wgraj wyciąg MT940</h2></div>

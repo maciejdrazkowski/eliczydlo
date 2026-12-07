@@ -16,9 +16,10 @@ Zakres: pojedynczy plik może zawierać jeden lub więcej wyciągów
 (statement) rozdzielonych linią `-` (konwencja SWIFT). Rozpoznawane
 pola: `:20:`, `:25:`, `:60F:`/`:60M:` (saldo otwarcia), `:61:`
 (pozycja transakcji), `:86:` (opis pozycji — dowiązywany do
-POPRZEDZAJĄCEJ `:61:`), `:62F:`/`:62M:` (saldo zamknięcia — użyte do
-kontroli spójności sumy). Pola `:28C:`, `:64:`, `:65:`, `:34F:`, `:NS:`
-są rozpoznawane jako istniejące, ale świadomie ignorowane (informacyjne,
+POPRZEDZAJĄCEJ `:61:`), `:62F:`/`:62M:` (saldo zamknięcia — zapisywane
+do wiersza wyciągu w `bank_wyciag`, migracja 0059; zgodność z pozycjami
+sprawdza parser, łańcuch sald: `bank.salda` nad bazą). Pola `:28C:`, `:64:`, `:65:`,
+`:34F:`, `:NS:` są rozpoznawane jako istniejące, ale świadomie ignorowane (informacyjne,
 nie wpływają na listę transakcji). `:NS:` (blok danych niestandardowych,
 spotykany w eksportach części banków PL) NIE ma kształtu zwykłego tagu
 SWIFT (dwie cyfry + do dwóch liter) — same litery, zero cyfr — więc
@@ -73,7 +74,7 @@ import re
 from dataclasses import replace
 from decimal import Decimal, InvalidOperation
 
-from eliczydlo.bank.model import PozycjaWyciagu
+from eliczydlo.bank.model import PozycjaWyciagu, WyciagBankowy
 from eliczydlo.bledy import NieprawidloweDaneError
 
 _KODOWANIA_DO_PROBY: tuple[str, ...] = ("utf-8", "cp1250", "iso-8859-2")
@@ -146,7 +147,17 @@ class _ParserMT940:
         self._linie = tekst.splitlines()
         self._zrodlo_pliku = zrodlo_pliku
         self._pozycje: list[PozycjaWyciagu] = []
+        self._wyciagi: list[WyciagBankowy] = []
         self._rachunek: str | None = None
+        self._saldo_otwarcia: Decimal | None = None
+        self._numer: str | None = None
+        self._data_otwarcia: str | None = None
+        # Indeks pierwszej pozycji OTWARTEGO wyciągu na wspólnej liście
+        # `self._pozycje` — wyciąg zamykany na :62F: bierze z tej listy
+        # wycinek, więc pole :86:, które przyjdzie PO zamknięciu, nie
+        # doklei się do pozycji poprzedniego wyciągu (wcześniej przydryło
+        # się cicho do ostatniej pozycji całą pliku).
+        self._start_wyciagu = 0
         self._saldo_biezace: Decimal | None = None
 
     def _blad(self, nr_linii: int, tresc_linii: str, kontekst: str) -> NieprawidloweDaneError:
@@ -156,34 +167,73 @@ class _ParserMT940:
 
     def _resetuj_wyciag(self) -> None:
         self._rachunek = None
+        self._saldo_otwarcia = None
         self._saldo_biezace = None
+        self._numer = None
+        self._data_otwarcia = None
+        self._start_wyciagu = len(self._pozycje)
 
-    def _pole_saldo(self, tresc: str, nr_linii: int, tresc_linii: str, nazwa_pola: str) -> Decimal:
+    def _zamknij_wyciag(
+        self, saldo_zamkniecia: Decimal | None, data_zamkniecia: str | None, nr_linii: int | None
+    ) -> None:
+        """Zamyka OTWARTY wyciąg (nagłówek :25: + :60F:) wierszem
+        `WyciagBankowy`. Gdy plik podaje saldo zamknięcia (:62F:/:62M:),
+        a suma pozycji z saldem otwarcia go nie daje, cały plik jest odrzucony
+        przed zapisem: niezgodność pliku to błąd pliku, a nie rozjazd między
+        wyciągami. Rozjazd łańcucha sald (`bank.salda`) dotyczy wyłącznie
+        zgodności kolejnych wyciągów. Wyciąg bez :60F: nie powstaje wcale:
+        saldo otwarcia jest nieznane, a zgadywać go nie wolno."""
+        if self._rachunek is not None and self._saldo_otwarcia is not None:
+            if saldo_zamkniecia is not None and saldo_zamkniecia != self._saldo_biezace:
+                roznica = saldo_zamkniecia - self._saldo_biezace
+                raise NieprawidloweDaneError(
+                    f"Saldo zamknięcia ({saldo_zamkniecia}) w linii {nr_linii} nie zgadza się "
+                    f"z saldem otwarcia powiększonym o sumę pozycji ({self._saldo_biezace}), "
+                    f"różnica {roznica}. Plik nie został zaimportowany — sprawdź wyciąg w banku.",
+                    kod="bank.mt940_saldo",
+                )
+            self._wyciagi.append(
+                WyciagBankowy(
+                    rachunek_wlasny=self._rachunek,
+                    numer=self._numer,
+                    saldo_otwarcia=self._saldo_otwarcia,
+                    saldo_zamkniecia=saldo_zamkniecia,
+                    data_otwarcia=self._data_otwarcia,
+                    data_zamkniecia=data_zamkniecia,
+                    pozycje=tuple(self._pozycje[self._start_wyciagu :]),
+                    zrodlo_pliku=self._zrodlo_pliku,
+                )
+            )
+        self._resetuj_wyciag()
+
+    def _pole_saldo(
+        self, tresc: str, nr_linii: int, tresc_linii: str, nazwa_pola: str
+    ) -> tuple[Decimal, str | None]:
         m = _RE_SALDO.match(tresc.strip())
         if not m:
             raise self._blad(nr_linii, tresc_linii, f"saldo {nazwa_pola}")
         znak = 1 if m.group("znak") == "C" else -1
-        return znak * _kwota(m.group("kwota"))
+        return znak * _kwota(m.group("kwota")), _data_iso(m.group("data"))
 
     def _przetworz_pole(self, tag: str, tresc: str, nr_linii: int, tresc_linii: str) -> None:
         if tag == "20":
-            return  # referencja wyciągu — nieużywana, ale rozpoznana
+            # referencja wyciągu — do `bank_wyciag.numer` (migracja 0059)
+            self._numer = tresc.strip() or None
+            return
         if tag == "25":
             self._rachunek = tresc.strip()
             return
         if tag in ("60F", "60M"):
-            self._saldo_biezace = self._pole_saldo(tresc, nr_linii, tresc_linii, ":60F:/:60M: (saldo otwarcia)")
+            saldo, data = self._pole_saldo(tresc, nr_linii, tresc_linii, ":60F:/:60M: (saldo otwarcia)")
+            self._saldo_otwarcia = saldo
+            self._saldo_biezace = saldo
+            self._data_otwarcia = data
             return
         if tag in ("62F", "62M"):
-            saldo_zamkniecia = self._pole_saldo(tresc, nr_linii, tresc_linii, ":62F:/:62M: (saldo zamknięcia)")
-            if self._saldo_biezace is not None and saldo_zamkniecia != self._saldo_biezace:
-                raise NieprawidloweDaneError(
-                    f"Saldo zamknięcia ({saldo_zamkniecia}) w linii {nr_linii} nie zgadza się z "
-                    f"saldem otwarcia powiększonym o sumę pozycji ({self._saldo_biezace}) — "
-                    "to zwykle oznacza pominiętą albo błędnie sparsowaną pozycję :61:.",
-                    kod="bank.mt940_parsing",
-                )
-            self._resetuj_wyciag()
+            saldo_zamkniecia, data_zamkniecia = self._pole_saldo(
+                tresc, nr_linii, tresc_linii, ":62F:/:62M: (saldo zamknięcia)"
+            )
+            self._zamknij_wyciag(saldo_zamkniecia, data_zamkniecia, nr_linii)
             return
         if tag == "61":
             self._przetworz_61(tresc, nr_linii, tresc_linii)
@@ -209,7 +259,8 @@ class _ParserMT940:
                 ":60F:/:60M: (saldo otwarcia) — plik nie zaczyna się nagłówkiem wyciągu.",
                 kod="bank.mt940_parsing",
             )
-        znak = -1 if m.group("znak") in ("D", "RD") else 1
+        # SWIFT: RC (storno uznania) obciąża rachunek, RD (storno obciążenia) uznaje.
+        znak = -1 if m.group("znak") in ("D", "RC") else 1
         kwota = znak * _kwota(m.group("kwota"))
         self._saldo_biezace = self._saldo_biezace + kwota
 
@@ -236,7 +287,10 @@ class _ParserMT940:
         )
 
     def _przetworz_86(self, tresc: str, nr_linii: int, tresc_linii: str) -> None:
-        if not self._pozycje:
+        # :86: dowiązuje się wyłącznie do pozycji OTWARTEGO wyciągu —
+        # po :62F:/:62M: wyciąg jest zamknięty, a ostatnia pozycja listy
+        # należałaby już do POPRZEDNIEGO wyciągu.
+        if self._saldo_otwarcia is None or len(self._pozycje) <= self._start_wyciagu:
             raise NieprawidloweDaneError(
                 f"Pole :86: w linii {nr_linii} bez poprzedzającej pozycji :61: — treść: {tresc_linii!r}",
                 kod="bank.mt940_parsing",
@@ -250,7 +304,13 @@ class _ParserMT940:
             kontrahent_rachunek=iban.group(0) if iban else ostatnia.kontrahent_rachunek,
         )
 
-    def parsuj(self) -> list[PozycjaWyciagu]:
+    def parsuj_wyciagi(self) -> list[WyciagBankowy]:
+        """Parsuje linie na listę ZAMKNIĘTYCH wyciągów (`WyciagBankowy`)
+        w kolejności występowania w pliku; płaską listą pozycji dzieli się
+        `parsuj` (modułowa funkcja poniżej). Wyciąg zamyka :62F:/:62M:
+        albo linia `-`; plik kończący się bez żadnego z nich zamknięcie
+        dostaje na końcu, z saldem zamknięcia NIEZNANYM (None) — brak
+        danych to brak asercji, nie zgadywanie."""
         biezacy_tag: str | None = None
         biezaca_tresc: list[str] = []
         biezacy_nr_linii = 0
@@ -272,7 +332,7 @@ class _ParserMT940:
                 zamknij_pole()
                 biezacy_tag = None
                 biezaca_tresc = []
-                self._resetuj_wyciag()
+                self._zamknij_wyciag(None, None, None)
                 continue
 
             m = _RE_TAG.match(linia)
@@ -292,17 +352,29 @@ class _ParserMT940:
             biezaca_tresc.append(linia)
 
         zamknij_pole()
-        return self._pozycje
+        self._zamknij_wyciag(None, None, None)
+        return self._wyciagi
 
 
-def parsuj(zawartosc: bytes | str, zrodlo_pliku: str) -> list[PozycjaWyciagu]:
+def parsuj_wyciagi(zawartosc: bytes | str, zrodlo_pliku: str) -> list[WyciagBankowy]:
     """Parsuje treść pliku MT940 (jeden lub więcej wyciągów rozdzielonych
-    linią `-`) na listę `PozycjaWyciagu`, w kolejności występowania w
-    pliku. `zrodlo_pliku` trafia do `PozycjaWyciagu.zrodlo_pliku` (audyt
-    pochodzenia) — zwykle nazwa/ścieżka importowanego pliku.
+    linią `-`) na listę `WyciagBankowy` — wyciągów z saldami otwarcia i
+    zamknięcia oraz przynależnymi pozycjami, w kolejności występowania w
+    pliku. Droga importu w `uslugi.bank`; `parsuj` niżej dzieli z nią
+    parser i zwraca samą płaską listę pozycji.
 
-    Rzuca `NieprawidloweDaneError` z kodem `bank.mt940_parsing`, numerem
+    Rzuca `NieprawidloweDaneError` z kodem `bank.mt940_parsing` (a przy
+    niezgodnym saldzie zamknięcia z kodem `bank.mt940_saldo`), numerem
     linii i cytatem treści przy KAŻDEJ nierozpoznanej pozycji — nigdy nie
     pomija transakcji po cichu (patrz docstring modułu)."""
     tekst = _dekoduj(zawartosc)
-    return _ParserMT940(tekst, zrodlo_pliku).parsuj()
+    return _ParserMT940(tekst, zrodlo_pliku).parsuj_wyciagi()
+
+
+def parsuj(zawartosc: bytes | str, zrodlo_pliku: str) -> list[PozycjaWyciagu]:
+    """Płaska lista pozycji z `parsuj_wyciagi` — ten sam parser, ta sama
+    kolejność, bez wierszy wyciągów. Zostaje dla wywołań, które sald nie
+    potrzebują (testy, dopasowanie pojedynczych pozycji)."""
+    return [
+        pozycja for wyciag in parsuj_wyciagi(zawartosc, zrodlo_pliku) for pozycja in wyciag.pozycje
+    ]

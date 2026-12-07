@@ -634,3 +634,58 @@ def test_rozstrzygniecie_pozycji_juz_rozstrzygnietej_pokazuje_komunikat_a_nie_wy
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+def test_propozycje_wpisow_widoczne_na_ekranie_i_niczego_nie_ksieguja_sam(
+    qtbot, tmp_path, pomost_zadan
+):
+    """Pozycja na mikrorachunku podatkowym trafia do karty „Propozycje
+    wpisów" po SAMEJ twardej cesze (numer rachunku odbiorcy) — ekran
+    pokazuje ją z uzasadnieniem i NIE księguje niczego bez decyzji
+    właściciela: przyciski zostają nieczynne bez zaznaczenia wiersza, a
+    tabela `wplata` w bazie pozostaje pusta."""
+    from eliczydlo.podatki import mikrorachunek
+
+    def przygotuj(conn: sqlite3.Connection) -> None:
+        _dodaj_pozycje(
+            conn,
+            kwota=Decimal("-1073.00"),
+            opis="PPL 26M11 / NIP 1122003017",
+            kontrahent_rachunek=mikrorachunek.numer(NIP_TESTOWY),
+            data_waluty=f"{OKRES}-15",
+        )
+
+    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj)
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_propozycji.rowCount() == 1, timeout=5000)
+
+        wiersz = ekran._propozycje[0]
+        assert wiersz.rodzaj == "podatek"
+        assert wiersz.rodzaj_wplaty == "zaliczka_pit"
+        assert wiersz.okres == "2026-11"
+        assert "mikrorachunkiem" in wiersz.uzasadnienie
+        assert "podatek" in ekran._tabela_propozycji.item(0, 3).text()
+        # Bez decyzji właściciela program niczego nie księguje.
+        assert not ekran._przycisk_zatwierdz.isEnabled()
+        assert not ekran._przycisk_odrzucz.isEnabled()
+        polaczenie = db.polacz(sciezka_bazy)
+        try:
+            assert polaczenie.execute("SELECT count(*) FROM wplata").fetchone()[0] == 0
+            assert (
+                polaczenie.execute(
+                    "SELECT count(*) FROM bank_propozycja_decyzja"
+                ).fetchone()[0]
+                == 0
+            )
+        finally:
+            polaczenie.close()
+        ekran._tabela_propozycji.selectRow(0)
+        assert ekran._przycisk_zatwierdz.isEnabled()
+        assert ekran._przycisk_odrzucz.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()

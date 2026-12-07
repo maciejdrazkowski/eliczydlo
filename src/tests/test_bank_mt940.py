@@ -73,10 +73,89 @@ def test_nierozpoznana_pozycja_61_rzuca_wyjatek_z_numerem_linii_i_cytatem():
     assert "TO NIE JEST POPRAWNA POZYCJA" in komunikat
 
 
-def test_niezgodnosc_salda_zamkniecia_rzuca_wyjatek():
+def test_niezgodnosc_salda_zamkniecia_odrzuca_caly_plik():
+    """Decyzja właściciela 5: saldo zamknięcia niezgodne z saldem otwarcia
+    powiększonym o sumę pozycji to błąd PLIKU. Parser rzuca wyjątek przed
+    zwróceniem jakiegokolwiek wyciągu, więc import nie zapisze żadnego wiersza."""
     zly = PRZYKLAD_PROSTY.replace("C260930PLN10730,00", "C260930PLN99999,00")
-    with pytest.raises(NieprawidloweDaneError, match="Saldo zamknięcia"):
-        mt940.parsuj(zly, "test.sta")
+    with pytest.raises(NieprawidloweDaneError, match="Saldo zamknięcia") as exc_info:
+        mt940.parsuj_wyciagi(zly, "test.sta")
+    assert exc_info.value.kod == "bank.mt940_saldo"
+    assert "99999" in str(exc_info.value)
+
+
+def test_storno_rc_obciaza_a_rd_uznaje_rachunek_zgodnie_z_saldem():
+    # SWIFT: RC = storno uznania (obciąża), RD = storno obciążenia (uznaje).
+    # Saldo zamknięcia 9950 zgadza się tylko z tym znakiem; odwrócony znak
+    # odrzuciłby cały plik (bank.mt940_saldo) albo dał złą kwotę pozycji.
+    tresc = (
+        ":20:STMT0002\n"
+        ":25:PL61109010140000071219812874\n"
+        ":60F:C260901PLN10000,00\n"
+        ":61:2609020902RC100,00NTRFXXX//1\n"
+        ":86:Storno uznania\n"
+        ":61:2609030903RD50,00NTRFXXX//2\n"
+        ":86:Storno obciazenia\n"
+        ":62F:C260930PLN9950,00\n"
+        "-\n"
+    )
+    wyciagi = mt940.parsuj_wyciagi(tresc, "test.sta")
+    pozycje = wyciagi[0].pozycje
+    assert [p.kwota for p in pozycje] == [Decimal("-100.00"), Decimal("50.00")]
+    assert [p.saldo_po for p in pozycje] == [Decimal("9900.00"), Decimal("9950.00")]
+
+
+def test_drugi_wyciag_z_niezgodnym_saldem_odrzuca_caly_plik():
+    # Plik z dwoma wyciągami: błąd w drugim to błąd pliku. Pierwszy wyciąg nie
+    # może zostać zwrócony osobno, więc import nie zapisze nic.
+    zly_drugi = PRZYKLAD_PROSTY.replace("C260930PLN10730,00", "C260930PLN99999,00")
+    with pytest.raises(NieprawidloweDaneError, match="Saldo zamknięcia") as exc_info:
+        mt940.parsuj_wyciagi(PRZYKLAD_PROSTY + zly_drugi, "test.sta")
+    assert exc_info.value.kod == "bank.mt940_saldo"
+
+
+def test_zgodne_saldo_zamkniecia_przechodzi():
+    wyciagi = mt940.parsuj_wyciagi(PRZYKLAD_PROSTY, "test.sta")
+    assert wyciagi[0].saldo_zamkniecia == Decimal("10730.00")
+
+
+def test_wyciag_z_naglowka_20_25_60f_62f():
+    wyciagi = mt940.parsuj_wyciagi(PRZYKLAD_PROSTY, "test.sta")
+    assert len(wyciagi) == 1
+    wyciag = wyciagi[0]
+    assert wyciag.numer == "STMT0001"
+    assert wyciag.rachunek_wlasny == "PL61109010140000071219812874"
+    assert wyciag.saldo_otwarcia == Decimal("10000.00")
+    assert wyciag.saldo_zamkniecia == Decimal("10730.00")
+    assert wyciag.data_otwarcia == "2026-09-01"
+    assert wyciag.data_zamkniecia == "2026-09-30"
+    assert len(wyciag.pozycje) == 2
+    assert wyciag.zrodlo_pliku == "test.sta"
+
+
+def test_dwa_wyciagi_w_jednym_pliku_maja_osobne_pozycje_i_salda():
+    wyciagi = mt940.parsuj_wyciagi(PRZYKLAD_PROSTY + PRZYKLAD_PROSTY, "test.sta")
+    assert len(wyciagi) == 2
+    assert all(len(w.pozycje) == 2 for w in wyciagi)
+    assert all(w.saldo_otwarcia == Decimal("10000.00") for w in wyciagi)
+
+
+def test_plik_konczacy_sie_bez_62f_ma_nieznane_saldo_zamkniecia():
+    """Brak danych to brak asercji, nie zgadywanie: plik bez :62F: zapisuje
+    wyciąg z saldem zamknięcia None — `bank.salda` wtedy nie twierdzi nic
+    o zamknięciu i o łańcuchu (patrz `test_rozjazd_ciagu`)."""
+    bez_zamkniecia = PRZYKLAD_PROSTY.replace(":62F:C260930PLN10730,00\n", "")
+    wyciagi = mt940.parsuj_wyciagi(bez_zamkniecia, "test.sta")
+    assert len(wyciagi) == 1
+    assert wyciagi[0].saldo_zamkniecia is None
+    assert len(wyciagi[0].pozycje) == 2
+
+
+def test_parsuj_pozycje_zgodne_z_parsuj_wyciagi():
+    caly_plik = PRZYKLAD_PROSTY + PRZYKLAD_PROSTY
+    pozycje = mt940.parsuj(caly_plik, "test.sta")
+    wyciagi = mt940.parsuj_wyciagi(caly_plik, "test.sta")
+    assert pozycje == [p for w in wyciagi for p in w.pozycje]
 
 
 def test_linia_spoza_jakiegokolwiek_pola_rzuca_wyjatek():

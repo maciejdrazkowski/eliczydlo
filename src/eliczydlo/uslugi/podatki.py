@@ -452,6 +452,19 @@ def usun_wplate(
         # Odczyt wewnątrz transakcji: stan, który trafia do `dane_przed`,
         # to stan z chwili usunięcia, nie sprzed `BEGIN IMMEDIATE`.
         istniejaca = next((w for w in wplaty.lista(conn) if w.id == id_wplaty), None)
+        # Wpłata wskazana przez decyzję o propozycji bankowej: klucz obcy nie pozwoli
+        # jej usunąć, a surowy błąd SQLite nie mówi, co zrobić. Jedyną drogą jest
+        # cofnięcie decyzji, które usuwa wpłatę utworzoną albo tylko odpina dowiązaną.
+        z_decyzji = conn.execute(
+            "SELECT pozycja_id FROM bank_propozycja_decyzja WHERE wplata_id = ?", (id_wplaty,)
+        ).fetchone()
+        if z_decyzji is not None:
+            raise NieprawidloweDaneError(
+                f"Wpłata {id_wplaty} jest wskazana przez decyzję o propozycji bankowej (pozycja "
+                f"wyciągu #{z_decyzji[0]}). Cofnij tę decyzję: python -m eliczydlo bank propozycje "
+                f"cofnij --pozycja {z_decyzji[0]}.",
+                kod="podatki.wplata_z_decyzji_bankowej",
+            )
         wplaty.usun(conn, id_wplaty)
         # Potwierdzenia przelewu zostają w rejestrze, ale nie wskazują już
         # wpłaty, której nie ma: wracają do leżących, a ten sam plik przy

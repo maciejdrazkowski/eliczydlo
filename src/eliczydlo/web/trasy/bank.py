@@ -59,6 +59,56 @@ EKRAN = Ekran(
 ROZSZERZENIA_MT940 = frozenset({".mt940", ".sta"})
 _TYPY_FAKTUR = {"sprzedaz", "zakup"}
 _KROK = 2
+_RODZAJE_WPLAT_FORMULARZ = (
+    "",
+    "zaliczka_pit",
+    "vat",
+    "zaliczka_cit",
+    "skladka_zdrowotna",
+)
+
+
+def _wiersz_propozycji(p: Any) -> dict[str, str]:
+    """Wiersz propozycji do szablonu: id, data, kwota, rodzaj, okres
+    (może być nieznany), rodzaj wpłaty (może być „do wyboru") i pełne
+    uzasadnienie — twarda cecha plus odczyt tytułu."""
+    return {
+        "id": str(p.pozycja_id),
+        "data": p.data_wplaty,
+        "kwota": kwota(p.kwota),
+        "opis": p.opis,
+        "rodzaj": p.rodzaj,
+        "okres": p.okres if p.okres is not None else "nieznany",
+        "rodzaj_wplaty": p.rodzaj_wplaty if p.rodzaj_wplaty is not None else "do wyboru",
+        "uzasadnienie": p.uzasadnienie,
+        "token": operacje.nowy_token(),
+    }
+
+
+def _wiersz_decyzji(d: Any) -> dict[str, str]:
+    """Wiersz rozstrzygniętej propozycji do szablonu: co zdecydowano i jaka wpłata
+    z tego wynika (utworzona albo dowiązana), z przyciskiem cofnięcia."""
+    if d.wplata_id is None:
+        wplata = "—"
+        skutek = "Pozycja wróci do nierozliczonych."
+    elif d.wplata_utworzona:
+        wplata = f"id={d.wplata_id} (utworzona)"
+        skutek = "Wpłata utworzona przez zatwierdzenie zostanie usunięta; pozycja wróci do nierozliczonych."
+    else:
+        wplata = f"id={d.wplata_id} (dowiązana)"
+        skutek = "Wpłata zostanie odpięta od pozycji i zostanie w ewidencji; pozycja wróci do nierozliczonych."
+    return {
+        "id": str(d.pozycja_id),
+        "data": d.data,
+        "kwota": kwota(d.kwota),
+        "opis": d.opis,
+        "decyzja": d.decyzja,
+        "rodzaj_wplaty": d.rodzaj_wplaty or "—",
+        "okres": d.okres or "—",
+        "wplata": wplata,
+        "skutek": skutek,
+        "token": operacje.nowy_token(),
+    }
 
 
 def _opis_kandydata(kandydat: Any) -> str:
@@ -81,17 +131,43 @@ def _strona(
     pozycje, odmowa_pozycji = odczyt_lub_odmowa(
         lambda: polecenia.pobierz_nierozliczone_pozycje_wyciagu(kon.cfg, kon.conn, okres, kontekst=kontekst_polecenia)
     )
+    propozycje, odmowa_propozycji = odczyt_lub_odmowa(
+        lambda: polecenia.pobierz_propozycje_bankowe(
+            kon.cfg, kon.conn, okres, kontekst=kon.kontekst("bank: propozycje wpisów")
+        )
+    )
+    decyzje, odmowa_decyzji = odczyt_lub_odmowa(
+        lambda: polecenia.pobierz_decyzje_propozycji_bankowe(
+            kon.cfg, kon.conn, okres, kontekst=kon.kontekst("bank: rozstrzygnięte propozycje wpisów")
+        )
+    )
+    rozjazdy, odmowa_sald = odczyt_lub_odmowa(
+        lambda: polecenia.pobierz_rozjazdy_sald(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("bank: rozjazdy sald wyciągów")
+        )
+    )
+    reguly, odmowa_regul = odczyt_lub_odmowa(
+        lambda: polecenia.pobierz_reguly_bankowe(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("bank: reguły tytułów")
+        )
+    )
     kontekst: dict[str, Any] = {
         "okres": okres,
         "okres_nazwa": nazwa_miesiaca(okres),
-        "odmowa": odmowa or odmowa_pozycji,
+        "odmowa": odmowa or odmowa_pozycji or odmowa_propozycji or odmowa_decyzji or odmowa_sald or odmowa_regul,
         "stan": None,
         "pozycje": [],
         "liczba_pozycji": "0",
+        "propozycje": [],
+        "decyzje": [],
+        "rozjazdy": [],
+        "reguly": [],
+        "rodzaje_wplat": _RODZAJE_WPLAT_FORMULARZ,
         "ksiegi_handlowe": dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg),
         "token_dopasuj": operacje.nowy_token(),
         "token_domknij": operacje.nowy_token(),
         "token_mt940": operacje.nowy_token(),
+        "token_regula": operacje.nowy_token(),
         "limit_mt940": "1 MiB",
         "wynik_importu": wynik_importu,
     }
@@ -115,6 +191,32 @@ def _strona(
             for p in pozycje
         ]
         kontekst["liczba_pozycji"] = str(len(pozycje))
+    if propozycje is not None:
+        kontekst["propozycje"] = [_wiersz_propozycji(p) for p in propozycje]
+    if decyzje is not None:
+        kontekst["decyzje"] = [_wiersz_decyzji(d) for d in decyzje]
+    if rozjazdy is not None:
+        kontekst["rozjazdy"] = [
+            {
+                "wyciag_id": str(r.wyciag_id),
+                "rachunek": r.rachunek_wlasny,
+                "roznica": kwota(r.roznica),
+                "opis": r.opis,
+                "token": operacje.nowy_token(),
+            }
+            for r in rozjazdy
+        ]
+    if reguly is not None:
+        kontekst["reguly"] = [
+            {
+                "id": str(r.regula_id),
+                "wzorzec": r.wzorzec,
+                "rodzaj": r.rodzaj,
+                "etykieta": r.etykieta,
+                "token": operacje.nowy_token(),
+            }
+            for r in reguly
+        ]
     return strona_ekranu(request, kon, "bank/bank.html", kontekst, status=status)
 
 
@@ -252,3 +354,198 @@ async def wgraj_mt940(
             "powtorka": stan == "powtorka",
         }
         return _strona(request, kon, okres_widoku, wynik_importu, status=409 if stan == "w_toku" else 200)
+
+
+@router.post("/bank/propozycja-zatwierdz")
+def zatwierdz_propozycje(
+    request: Request,
+    pozycja_id: str = Form(""),
+    rodzaj_wplaty: str = Form(""),
+    okres: str = Form(""),
+    data_wplaty: str = Form(""),
+    kwota_zdrowotnej: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Zatwierdzenie JEDNEJ propozycji wpisu (jak CLI `bank propozycje
+    zatwierdz`): dla podatku i składki zdrowotnej tworzy wpłatę w
+    ewidencji `wplata`, dla prowizji zapisuje klasyfikację. Puste pola
+    korekt znaczą „weź z propozycji"; okres/rodzaj wpłaty nieznane z
+    tytułu są odmawiane z komunikatem, nigdy nie zgadywane."""
+    if not pozycja_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator pozycji wyciągu.")
+    if rodzaj_wplaty not in _RODZAJE_WPLAT_FORMULARZ:
+        raise HTTPException(
+            status_code=400,
+            detail="Rodzaj wpłaty: zaliczka_pit, vat, zaliczka_cit albo skladka_zdrowotna.",
+        )
+    pozycja = int(pozycja_id)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            wynik = polecenia.zatwierdz_propozycje_bankowa(
+                kon.cfg,
+                kon.conn,
+                pozycja,
+                kontekst=kon.kontekst(f"strona: zatwierdzenie propozycji wpisu, pozycja wyciągu #{pozycja}"),
+                okres=okres or None,
+                rodzaj_wplaty=rodzaj_wplaty or None,
+                data_wplaty=data_wplaty or None,
+                kwota_zdrowotnej=kwota_zdrowotnej or None,
+            )
+            if wynik.wplata_id is not None:
+                return {
+                    "tekst": (
+                        f"pozycja #{wynik.pozycja_id}: zatwierdzona — "
+                        f"{'dowiązano istniejącą wpłatę' if wynik.dowiazana else 'wpłata'} id={wynik.wplata_id} "
+                        f"({wynik.rodzaj_wplaty}, okres {wynik.okres})."
+                    )
+                }
+            return {"tekst": f"pozycja #{wynik.pozycja_id}: zapisano klasyfikację „{wynik.rodzaj}”."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, f"bank_propozycja_zatwierdz:{pozycja}", token_operacji, wykonaj
+        )
+    return odpowiedz_wyniku(request, "Zatwierdzenie propozycji wpisu", wynik, stan)
+
+
+@router.post("/bank/propozycja-odrzuc")
+def odrzuc_propozycje(
+    request: Request,
+    pozycja_id: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Odrzucenie JEDNEJ propozycji (jak CLI `bank propozycje odrzuc`):
+    pozycja nie wraca na listę propozycji, dopóki decyzja zostaje w bazie."""
+    if not pozycja_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator pozycji wyciągu.")
+    pozycja = int(pozycja_id)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.odrzuc_propozycje_bankowa(
+                kon.cfg,
+                kon.conn,
+                pozycja,
+                kontekst=kon.kontekst(f"strona: odrzucenie propozycji wpisu, pozycja wyciągu #{pozycja}"),
+            )
+            return {"tekst": f"pozycja #{pozycja}: propozycja odrzucona — nie wróci na listę."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, f"bank_propozycja_odrzuc:{pozycja}", token_operacji, wykonaj
+        )
+    return odpowiedz_wyniku(request, "Odrzucenie propozycji wpisu", wynik, stan)
+
+
+@router.post("/bank/propozycja-cofnij")
+def cofnij_decyzje_propozycji(
+    request: Request,
+    pozycja_id: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Cofnięcie rozstrzygniętej propozycji (jak CLI `bank propozycje cofnij`):
+    pozycja wraca do nierozliczonych. Wpłata utworzona przez zatwierdzenie znika,
+    wpłata tylko dowiązana zostaje w ewidencji, odpięta od pozycji."""
+    if not pozycja_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator pozycji wyciągu.")
+    pozycja = int(pozycja_id)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.cofnij_decyzje_propozycji_bankowa(
+                kon.cfg,
+                kon.conn,
+                pozycja,
+                kontekst=kon.kontekst(f"strona: cofnięcie decyzji o propozycji, pozycja wyciągu #{pozycja}"),
+            )
+            return {"tekst": f"pozycja #{pozycja}: decyzja cofnięta — pozycja wróciła do nierozliczonych."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, f"bank_propozycja_cofnij:{pozycja}", token_operacji, wykonaj
+        )
+    return odpowiedz_wyniku(request, "Cofnięcie decyzji o propozycji", wynik, stan)
+
+
+@router.post("/bank/salda-rozstrzygnij")
+def rozstrzygnij_salde(
+    request: Request,
+    wyciag_id: str = Form(""),
+    uzasadnienie: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Rozstrzygnięcie AKTUALNEGO rozjazdu łańcucha sald (jak CLI `bank salda
+    rozstrzygnij`): decyzja dla pary (wyciąg, poprzednik) z uzasadnieniem. Pozycje
+    nie są przepinane; pusty powód odmawia."""
+    if not wyciag_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator wyciągu.")
+    wyciag = int(wyciag_id)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.rozstrzygnij_rozjazd_salda_bankowy(
+                kon.cfg,
+                kon.conn,
+                wyciag,
+                uzasadnienie=uzasadnienie,
+                kontekst=kon.kontekst(f"strona: rozstrzygnięcie rozjazdu sald, wyciąg #{wyciag}"),
+            )
+            return {"tekst": f"wyciąg #{wyciag}: rozjazd rozstrzygnięty — pozycje nie zostały przepięte."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, f"bank_salda_rozstrzygnij:{wyciag}", token_operacji, wykonaj
+        )
+    return odpowiedz_wyniku(request, "Rozstrzygnięcie rozjazdu sald", wynik, stan)
+
+
+@router.post("/bank/regula-dodaj")
+def dodaj_regule(
+    request: Request,
+    wzorzec: str = Form(""),
+    rodzaj: str = Form(""),
+    etykieta: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Dodanie reguły tytułu (jak CLI `bank regula dodaj`); walidacja
+    wzorca/rodzaju i odmowy powtórzonego wzorca idą z `bank.reguly`."""
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            regula_id = polecenia.dodaj_regule_bankowa(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: dodanie reguły tytułu „{wzorzec}”"),
+                wzorzec=wzorzec,
+                rodzaj=rodzaj,
+                etykieta=etykieta,
+            )
+            return {"tekst": f"Reguła #{regula_id} dodana."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "bank_regula_dodaj", token_operacji, wykonaj)
+    return odpowiedz_wyniku(request, "Dodanie reguły tytułu", wynik, stan)
+
+
+@router.post("/bank/regula-usun")
+def usun_regule(
+    request: Request,
+    regula_id: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Usunięcie reguły tytułu (jak CLI `bank regula usun`); nieznane id
+    to odmowa `bank.regula_nieznana`."""
+    if not regula_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator reguły.")
+    identyfikator = int(regula_id)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.usun_regule_bankowa(
+                kon.cfg,
+                kon.conn,
+                identyfikator,
+                kontekst=kon.kontekst(f"strona: usunięcie reguły tytułu #{identyfikator}"),
+            )
+            return {"tekst": f"Reguła #{identyfikator} usunięta."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, f"bank_regula_usun:{identyfikator}", token_operacji, wykonaj
+        )
+    return odpowiedz_wyniku(request, "Usunięcie reguły tytułu", wynik, stan)

@@ -820,8 +820,13 @@ def _problemy_bank(conn: sqlite3.Connection, okres: str) -> list[Problem]:
     przy okazji ZAPISUJE dopasowania „pewne" i wpis do dziennika, więc
     wołanie jej przy rysowaniu ekranu mutowałoby bazę od patrzenia.
 
-    Nie blokują — uzasadnienie w docstringu `Problem`."""
-    return [
+    Nie blokują — uzasadnienie w docstringu `Problem`.
+
+    Zatwierdzona PROWIZJA znika z tej listy (rozstrzygnięta), ale wpisu KPiR
+    z wyciągu nie tworzy: koszt jej miesiąca nie jest w księgach. Ten problem
+    to jedyny ślad tego, czego program nie zapisuje, więc krok Bank go pokazuje.
+    Komunikat nie obiecuje ścieżki księgowania, której w programie nie ma."""
+    problemy = [
         Problem(
             kod="bank_nierozliczona_pozycja",
             krok=2,
@@ -840,6 +845,30 @@ def _problemy_bank(conn: sqlite3.Connection, okres: str) -> list[Problem]:
         )
         for pozycja in uslugi_bank.nierozliczone_pozycje(conn, okres)
     ]
+    problemy.extend(
+        Problem(
+            kod="bank_prowizja_bez_kosztu",
+            krok=2,
+            priorytet="Średni",
+            numer_dokumentu=f"pozycja wyciągu #{decyzja.pozycja_id}",
+            opis=(
+                f"Prowizja bankowa z {decyzja.data} ({decyzja.opis}) zatwierdzona jako "
+                "klasyfikacja: program nie wpisał jej do KPiR, więc jej koszt nie jest w księgach tego miesiąca."
+            ),
+            etykieta_akcji="Przejdź do Banku",
+            cel_nawigacji="Bank",
+            blokuje_zamkniecie=False,
+            blokuje_wysylke=False,
+            obchodzalna=False,
+            rozwiazanie=(
+                "decyzja właściciela: wyciąg nie tworzy kosztu prowizji; jeśli to nie była prowizja, "
+                f"cofnij decyzję: python -m eliczydlo bank propozycje cofnij --pozycja {decyzja.pozycja_id}"
+            ),
+        )
+        for decyzja in uslugi_bank.decyzje_propozycji(conn, okres=okres)
+        if decyzja.decyzja == "zatwierdzona" and decyzja.rodzaj == "prowizja"
+    )
+    return problemy
 
 
 def _problemy_rozrachunkow(conn: sqlite3.Connection, okres: str) -> list[Problem]:

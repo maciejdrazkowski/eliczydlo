@@ -23,8 +23,9 @@ from decimal import Decimal
 import pytest
 
 from eliczydlo.klienci import polecenia
+from eliczydlo.podatki import mikrorachunek
 from eliczydlo.web.ekrany import LIMIT_MT940
-from tests.conftest import REPO_ROOT
+from tests.conftest import NIP_TESTOWY, REPO_ROOT
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _dodaj_pozycje
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_miesiaca import OKRES, TOKEN, kontekst, tekst_strony
@@ -267,3 +268,357 @@ def test_upload_bez_csrf_i_bez_tokenu_odmawia(klient, csrf_sesji):
         files={"plik": ("w.sta", tresc, "application/octet-stream")},
     )
     assert zly_token.status_code == 400
+
+
+# --- Propozycje wpisów, reguły tytułów i salda wyciągów (migracja 0059) ---
+
+MIKRO = mikrorachunek.numer(NIP_TESTOWY)
+
+
+def test_widok_pokazuje_propozycje_rozjazdy_i_puste_reguly(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    from eliczydlo.bank import model as bank_model
+
+    opis = "PPL 26M11 / NIP 1122003017"
+    pozycja_id = _dodaj_pozycje(
+        baza_ksiegowa,
+        kwota=Decimal("-1073.00"),
+        opis=opis,
+        kontrahent_rachunek=MIKRO,
+        data_waluty="2026-09-15",
+    )
+    # Rozjazd łańcucha: poprzedni wyciąg zamyka się na 995,00, a ten otwiera na 999,00,
+    # różnica 4,00.
+    bank_model.zapisz_wyciagi(
+        baza_ksiegowa,
+        [
+            bank_model.WyciagBankowy(
+                rachunek_wlasny="PL61109010140000071219812874",
+                numer="STMT0",
+                saldo_otwarcia=Decimal("500.00"),
+                saldo_zamkniecia=Decimal("995.00"),
+                data_otwarcia="2026-08-01",
+                data_zamkniecia="2026-08-31",
+                pozycje=(),
+                zrodlo_pliku="test.sta",
+            )
+        ],
+    )
+    pozycja_wyciagu = bank_model.PozycjaWyciagu(
+        rachunek_wlasny="PL0",
+        data_waluty="2026-09-20",
+        kwota=Decimal("-5.00"),
+        opis="obca pozycja bez cech rozpoznania",
+        zrodlo_pliku="test.sta",
+        typ_zrodla="mt940",
+    )
+    bank_model.importuj(baza_ksiegowa, [pozycja_wyciagu])
+    bank_model.zapisz_wyciagi(
+        baza_ksiegowa,
+        [
+            bank_model.WyciagBankowy(
+                rachunek_wlasny="PL61109010140000071219812874",
+                numer="STMT1",
+                saldo_otwarcia=Decimal("999.00"),
+                saldo_zamkniecia=Decimal("994.00"),
+                data_otwarcia="2026-09-01",
+                data_zamkniecia="2026-09-30",
+                pozycje=(pozycja_wyciagu,),
+                zrodlo_pliku="test.sta",
+            )
+        ],
+    )
+
+    odp = klient.get(f"/bank?okres={OKRES}")
+    assert odp.status_code == 200
+    tekst = tekst_strony(odp)
+    assert "Propozycje wpisów" in tekst
+    assert opis in tekst and "podatek" in tekst
+    assert "mikrorachunkiem podatkowym" in tekst
+    assert "Reguły tytułów" in tekst
+    assert "Salda wyciągów" in tekst and "1 rozjazdów" in tekst
+    assert "4,00" in tekst
+    # Pozycja z propozycją nadal jest pozycją bez dopasowania — obie sekcje ją pokazują.
+    assert 'action="/bank/propozycja-zatwierdz"' in odp.text
+    assert f'value="{pozycja_id}"' in odp.text
+
+
+@pokrywa_mutacje("zatwierdz_propozycje_bankowa")
+def test_zatwierdzenie_propozycji_tworzy_wplate_i_decyzje(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    from eliczydlo.podatki import wplaty
+
+    pozycja_id = _dodaj_pozycje(
+        baza_ksiegowa,
+        kwota=Decimal("-1073.00"),
+        opis="PPL 26M11 / NIP 1122003017",
+        kontrahent_rachunek=MIKRO,
+        data_waluty="2026-09-15",
+    )
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN,
+        "pozycja_id": str(pozycja_id),
+        "rodzaj_wplaty": "",
+        "okres": "",
+        "data_wplaty": "",
+    }
+    pierwszy = klient.post("/bank/propozycja-zatwierdz", data=dane)
+    assert pierwszy.status_code == 200 and "wpłata id=" in pierwszy.text
+    assert "zaliczka_pit" in pierwszy.text and "2026-11" in pierwszy.text
+    wiersz = wplaty.lista(baza_ksiegowa, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT)
+    assert len(wiersz) == 1 and wiersz[0].okres == "2026-11"
+    assert tuple(
+        baza_ksiegowa.execute(
+            "SELECT decyzja, rodzaj, rodzaj_wplaty, okres, wplata_id FROM bank_propozycja_decyzja WHERE pozycja_id = ?",
+            (pozycja_id,),
+        ).fetchone()
+    ) == ("zatwierdzona", "podatek", "zaliczka_pit", "2026-11", wiersz[0].id)
+    # Ten sam token drugi raz: jeden skutek.
+    powtorka = klient.post("/bank/propozycja-zatwierdz", data=dane)
+    assert "nie została wykonana drugi raz" in powtorka.text
+    assert len(wplaty.lista(baza_ksiegowa, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT)) == 1
+    # Pozycja po decyzji nie wraca na listę propozycji (sama pozycja
+    # zostaje w tabeli „do wyjaśnienia", dopóki nie ma dopasowania).
+    tekst = tekst_strony(klient.get(f"/bank?okres={OKRES}"))
+    assert "brak propozycji" in tekst
+
+
+@pokrywa_mutacje("odrzuc_propozycje_bankowa")
+def test_odrzucenie_propozycji_zdejmuje_pozycje_z_listy(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Propozycja z reguły tytułu (bez rachunku odbiorcy) po odrzuceniu
+    znika z listy i nigdy nie wraca, dopóki decyzja leży w bazie."""
+    opis = "DRA 26M09 bez rachunku"
+    pozycja_id = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("-15.00"), opis=opis)
+    klient.post(
+        "/bank/regula-dodaj",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "wzorzec": "DRA 26M09",
+            "rodzaj": "prowizja",
+            "etykieta": "",
+        },
+    )
+    przed = tekst_strony(klient.get(f"/bank?okres={OKRES}"))
+    assert opis in przed and "prowizja" in przed
+
+    odp = klient.post(
+        "/bank/propozycja-odrzuc",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "pozycja_id": str(pozycja_id)},
+    )
+    assert odp.status_code == 200 and "odrzucona" in odp.text
+    assert tuple(
+        baza_ksiegowa.execute(
+            "SELECT decyzja FROM bank_propozycja_decyzja WHERE pozycja_id = ?", (pozycja_id,)
+        ).fetchone()
+    ) == ("odrzucona",)
+    # Druga decyzja (nowy token): odmowa domeny jako komunikat.
+    ponowna = klient.post(
+        "/bank/propozycja-odrzuc",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "b",
+            "pozycja_id": str(pozycja_id),
+        },
+    )
+    assert "ma już rozstrzygniętą propozycję" in ponowna.text
+    assert "Error" not in ponowna.text
+    assert baza_ksiegowa.execute(
+        "SELECT count(*) FROM bank_propozycja_decyzja WHERE pozycja_id = ?", (pozycja_id,)
+    ).fetchone()[0] == 1
+    tekst = tekst_strony(klient.get(f"/bank?okres={OKRES}"))
+    assert "brak propozycji" in tekst
+
+
+@pokrywa_mutacje("dodaj_regule_bankowa", "usun_regule_bankowa")
+def test_regula_dodanie_i_usuniecie_zapisuje_w_bazie(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    odp = klient.post(
+        "/bank/regula-dodaj",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "wzorzec": "Prowizja za prowadzenie",
+            "rodzaj": "prowizja",
+            "etykieta": "Prowizja bankowa",
+        },
+    )
+    assert odp.status_code == 200 and "Reguła #1 dodana" in odp.text
+    wiersz = baza_ksiegowa.execute(
+        "SELECT wzorzec, rodzaj, etykieta FROM bank_regula WHERE id = 1"
+    ).fetchone()
+    assert tuple(wiersz) == ("prowizja za prowadzenie", "prowizja", "prowizja bankowa")
+    assert 'action="/bank/regula-usun"' in klient.get(f"/bank?okres={OKRES}").text
+
+    usuniecie = klient.post(
+        "/bank/regula-usun",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "u", "regula_id": "1"},
+    )
+    assert usuniecie.status_code == 200 and "Reguła #1 usunięta" in usuniecie.text
+    assert baza_ksiegowa.execute("SELECT count(*) FROM bank_regula").fetchone()[0] == 0
+    # Odmowa zamiast cichego nicnierobienia (nieznane id).
+    ponowne = klient.post(
+        "/bank/regula-usun",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "v", "regula_id": "1"},
+    )
+    assert "nie istnieje" in ponowne.text
+
+
+def test_zatwierdzenie_propozycji_bez_okresu_to_komunikat_odmowy(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Tytuł bez okresu i bez korekty w formularzu: odmowa z komunikatem,
+    wpłaty nie ma, propozycja zostaje na liście — program nie zapisuje
+    wpłaty za pusty okres i nie zgaduje."""
+    pozycja_id = _dodaj_pozycje(
+        baza_ksiegowa,
+        kwota=Decimal("-1073.00"),
+        opis="PPL",
+        kontrahent_rachunek=MIKRO,
+        data_waluty="2026-09-15",
+    )
+    odp = klient.post(
+        "/bank/propozycja-zatwierdz",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "pozycja_id": str(pozycja_id),
+            "rodzaj_wplaty": "",
+            "okres": "",
+            "data_wplaty": "",
+        },
+    )
+    assert odp.status_code == 200 and "Okres wpłaty" in odp.text
+    assert baza_ksiegowa.execute("SELECT count(*) FROM wplata").fetchone()[0] == 0
+    assert baza_ksiegowa.execute("SELECT count(*) FROM bank_propozycja_decyzja").fetchone()[0] == 0
+
+
+@pokrywa_mutacje("zatwierdz_propozycje_bankowa")
+def test_skladka_zus_na_stronie_wymaga_kwoty_zdrowotnej_i_zapisuje_tylko_ja(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Uwaga 1 na stronie: przelew na ZUS bez kwoty zdrowotnej to odmowa bez zapisu;
+    z kwotą wpłata ma tę kwotę, a nie cały przelew. Rodzaj ZUS daje reguła tytułu,
+    bo konfiguracja testowa nie ma rachunku składkowego."""
+    from eliczydlo.bank import reguly as bank_reguly
+    from eliczydlo.podatki import wplaty
+
+    bank_reguly.wstaw_regule(baza_ksiegowa, wzorzec="skladka zdrowotna", rodzaj="zus", etykieta="")
+    pozycja_id = _dodaj_pozycje(
+        baza_ksiegowa,
+        kwota=Decimal("-314.96"),
+        opis="skladka zdrowotna DRA 26M11",
+        data_waluty="2026-11-07",
+    )
+    dane = {
+        "csrf": csrf_sesji,
+        "pozycja_id": str(pozycja_id),
+        "rodzaj_wplaty": "",
+        "okres": "2026-11",
+        "data_wplaty": "",
+    }
+    odmowa = klient.post("/bank/propozycja-zatwierdz", data={**dane, "token_operacji": TOKEN})
+    assert odmowa.status_code == 200 and "składki zdrowotnej" in odmowa.text
+    assert baza_ksiegowa.execute("SELECT count(*) FROM wplata").fetchone()[0] == 0
+    assert baza_ksiegowa.execute("SELECT count(*) FROM bank_propozycja_decyzja").fetchone()[0] == 0
+
+    odp = klient.post(
+        "/bank/propozycja-zatwierdz",
+        data={**dane, "token_operacji": TOKEN + "2", "kwota_zdrowotnej": "200,00"},
+    )
+    assert odp.status_code == 200 and "wpłata id=" in odp.text
+    wiersze = wplaty.lista(baza_ksiegowa, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA)
+    assert len(wiersze) == 1 and wiersze[0].kwota == Decimal("200.00")
+    assert baza_ksiegowa.execute("SELECT count(*) FROM wplata").fetchone()[0] == 1
+
+
+@pokrywa_mutacje("cofnij_decyzje_propozycji_bankowa")
+def test_cofniecie_zatwierdzenia_na_stronie_usuwa_wplate_i_wraca_pozycje(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Strona: zatwierdzenie tworzy wpłatę, sekcja „Rozstrzygnięte propozycje wpisów” ja pokazuje,
+    a cofnięcie usuwa wpłatę utworzoną przez zatwierdzenie i zwraca pozycję do propozycji."""
+    from eliczydlo.podatki import wplaty
+
+    pozycja_id = _dodaj_pozycje(
+        baza_ksiegowa,
+        kwota=Decimal("-1073.00"),
+        opis="PPL 26M11 / NIP 1122003017",
+        kontrahent_rachunek=MIKRO,
+        data_waluty="2026-09-15",
+    )
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN,
+        "pozycja_id": str(pozycja_id),
+        "rodzaj_wplaty": "",
+        "okres": "",
+        "data_wplaty": "",
+    }
+    assert klient.post("/bank/propozycja-zatwierdz", data=dane).status_code == 200
+    assert len(wplaty.lista(baza_ksiegowa, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT)) == 1
+    z_decyzja = tekst_strony(klient.get(f"/bank?okres={OKRES}"))
+    assert "Rozstrzygnięte propozycje wpisów" in z_decyzja and "(utworzona)" in z_decyzja
+
+    odp = klient.post(
+        "/bank/propozycja-cofnij",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "cof", "pozycja_id": str(pozycja_id)},
+    )
+    assert odp.status_code == 200 and "decyzja cofnięta" in odp.text
+    assert wplaty.lista(baza_ksiegowa, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT) == []
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM bank_propozycja_decyzja").fetchone()[0] == 0
+    po_cofnieciu = tekst_strony(klient.get(f"/bank?okres={OKRES}"))
+    assert "Brak rozstrzygniętych propozycji w tym miesiącu." in po_cofnieciu
+
+
+@pokrywa_mutacje("rozstrzygnij_rozjazd_salda_bankowy")
+def test_rozstrzygniecie_rozjazdu_sald_zapisuje_decyzje_bez_przepinania(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Skutek w bazie: decyzja dla pary (wyciąg, poprzednik) z uzasadnieniem, rozjazd znika
+    z listy. Pusty powód odmawia bez zapisu."""
+    from eliczydlo.bank import model as bank_model
+    from eliczydlo.bank import salda as bank_salda
+
+    rachunek = "PL61109010140000071219812874"
+    bank_model.zapisz_wyciagi(
+        baza_ksiegowa,
+        [
+            bank_model.WyciagBankowy(
+                rachunek_wlasny=rachunek,
+                numer="STMT0",
+                saldo_otwarcia=Decimal("500.00"),
+                saldo_zamkniecia=Decimal("995.00"),
+                data_otwarcia="2026-08-01",
+                data_zamkniecia="2026-08-31",
+                pozycje=(),
+                zrodlo_pliku="test.sta",
+            )
+        ],
+    )
+    wyciag_id = bank_model.zapisz_wyciagi(
+        baza_ksiegowa,
+        [
+            bank_model.WyciagBankowy(
+                rachunek_wlasny=rachunek,
+                numer="STMT1",
+                saldo_otwarcia=Decimal("999.00"),
+                saldo_zamkniecia=Decimal("994.00"),
+                data_otwarcia="2026-09-01",
+                data_zamkniecia="2026-09-30",
+                pozycje=(),
+                zrodlo_pliku="test.sta",
+            )
+        ],
+    )[0]
+    assert len(bank_salda.rozjazdy(baza_ksiegowa)) == 1
+
+    bez_powodu = klient.post(
+        "/bank/salda-rozstrzygnij",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "a", "wyciag_id": str(wyciag_id), "uzasadnienie": "  "},
+    )
+    assert "uzasadnienia" in bez_powodu.text
+    assert baza_ksiegowa.execute("SELECT count(*) FROM bank_rozjazd_decyzja").fetchone()[0] == 0
+
+    odp = klient.post(
+        "/bank/salda-rozstrzygnij",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "b",
+            "wyciag_id": str(wyciag_id),
+            "uzasadnienie": "bank poprawi wyciąg w kolejnym dniu",
+        },
+    )
+    assert odp.status_code == 200 and "rozstrzygnięty" in odp.text
+    assert baza_ksiegowa.execute("SELECT count(*) FROM bank_rozjazd_decyzja WHERE wyciag_id = ?", (wyciag_id,)).fetchone()[0] == 1
+    assert bank_salda.rozjazdy(baza_ksiegowa) == ()
