@@ -850,6 +850,7 @@ class KreatorFakturyDialog(QDialog):
                 data_sprzedazy,
                 data_wystawienia,
                 usluga_budowlana=self._checkbox_usluga_budowlana.isChecked(),
+                wdt=any(w.stawka_vat == "0 WDT" for w in self._zbierz_wiersze()),
             )
             id_polecenia = _POL_KURS_VAT
         else:

@@ -345,8 +345,8 @@ def test_numer_vat_ue_z_prefiksem_kraju_to_odmowa():
 
 
 def test_kurs_vat_z_dnia_sprzedazy_przy_pozniejszej_fakturze_to_odmowa():
-    # Sprzedaż 20.08, faktura 25.08: obowiązek powstaje 20.08 (art. 19a ust. 1), więc
-    # kurs pochodzi z dnia roboczego przed 20.08, czyli 19.08. Tabela z 20.08 jest odrzucona.
+    # Czynność bez WDT (np. usługa zwykła): sprzedaż 20.08, faktura 25.08, obowiązek 20.08
+    # (art. 19a ust. 1), kurs z dnia roboczego przed 20.08, czyli 19.08. Tabela z 20.08 odrzucona.
     assert dzien_kursu_vat(date(2026, 8, 20), date(2026, 8, 25), usluga_budowlana=False) == date(2026, 8, 19)
     z_dnia_sprzedazy = KursNbp(
         waluta="EUR", kurs=Decimal("4.2500"), tabela="161/A/NBP/2026", data_publikacji=date(2026, 8, 20)
@@ -357,14 +357,70 @@ def test_kurs_vat_z_dnia_sprzedazy_przy_pozniejszej_fakturze_to_odmowa():
     )
     with pytest.raises(ValueError, match="art. 31a"):
         _faktura(
-            pozycje=(_poz("0 WDT", "100.00"),), kurs=z_dnia_sprzedazy, kurs_pit=kpir_z_19_08,
+            pozycje=(_poz("np I", "100.00"),), kurs=z_dnia_sprzedazy, kurs_pit=kpir_z_19_08,
             data=date(2026, 8, 25), data_sprzedazy=date(2026, 8, 20),
         )
     z_wczoraj = KursNbp(
         waluta="EUR", kurs=Decimal("4.2500"), tabela="161/A/NBP/2026", data_publikacji=date(2026, 8, 19)
     )
     dane = _faktura(
-        pozycje=(_poz("0 WDT", "100.00"),), kurs=z_wczoraj, kurs_pit=kpir_z_19_08,
+        pozycje=(_poz("np I", "100.00"),), kurs=z_wczoraj, kurs_pit=kpir_z_19_08,
         data=date(2026, 8, 25), data_sprzedazy=date(2026, 8, 20),
     )
     assert dane.netto_pln == Decimal("425.00")
+
+
+def test_wdt_z_fakturą_po_dostawie_liczy_kurs_z_wystawienia_art_20():
+    # art. 20 ust. 1: WDT, dostawa 20.08 (czwartek), faktura 25.08 (wtorek). Obowiązek
+    # powstaje z wystawieniem faktury, czyli 25.08. Kurs z dnia roboczego przed nim: 24.08.
+    # Kurs z 19.08 (wczorajszy wg dostawy) jest odrzucony.
+    assert dzien_kursu_vat(
+        date(2026, 8, 20), date(2026, 8, 25), usluga_budowlana=False, wdt=True
+    ) == date(2026, 8, 24)
+    z_dnia_dostawy = KursNbp(
+        waluta="EUR", kurs=Decimal("4.2500"), tabela="161/A/NBP/2026", data_publikacji=date(2026, 8, 19)
+    )
+    # KPiR (art. 14 ust. 1c PIT): przychód 20.08, więc kurs z 19.08 (osobny od VAT).
+    kpir_z_19_08 = KursNbp(
+        waluta="EUR", kurs=Decimal("4.2600"), tabela="161/A/NBP/2026", data_publikacji=date(2026, 8, 19)
+    )
+    with pytest.raises(ValueError, match="art. 31a"):
+        _faktura(
+            pozycje=(_poz("0 WDT", "100.00"),), kurs=z_dnia_dostawy, kurs_pit=kpir_z_19_08,
+            data=date(2026, 8, 25), data_sprzedazy=date(2026, 8, 20),
+        )
+    z_dnia_wystawienia = KursNbp(
+        waluta="EUR", kurs=Decimal("4.2500"), tabela="161/A/NBP/2026", data_publikacji=date(2026, 8, 24)
+    )
+    dane = _faktura(
+        pozycje=(_poz("0 WDT", "100.00"),), kurs=z_dnia_wystawienia, kurs_pit=kpir_z_19_08,
+        data=date(2026, 8, 25), data_sprzedazy=date(2026, 8, 20),
+    )
+    assert dane.netto_pln == Decimal("425.00")
+
+
+def test_wdt_obowiazek_do_15_dnia_nastepnego_miesiaca_nie_do_dostawy():
+    # Dostawa 29.10.2026 (czwartek), faktura 4.11.2026 (środa). Obowiązek 4.11, okres 2026-11.
+    # Gdyby liczono od dostawy, okres wyszedłby 2026-10. Faktura po 15.11 nie przesuwa
+    # obowiązku na 15.11, bo obowiązek to min(wystawienie, 15. dzień następnego miesiąca).
+    assert dzien_kursu_vat(
+        date(2026, 10, 29), date(2026, 11, 4), usluga_budowlana=False, wdt=True
+    ) == date(2026, 11, 3)
+    assert dzien_kursu_vat(
+        date(2026, 10, 29), date(2026, 11, 20), usluga_budowlana=False, wdt=True
+    ) == date(2026, 11, 13)
+
+
+def test_faktura_wdt_z_inna_stawka_to_odmowa_bo_jeden_kurs_jednej_reguly():
+    # Jedna faktura nie może mieć WDT i pozycji z inną stawką zagraniczną (np I): obowiązek
+    # WDT liczy się inaczej (art. 20 ust. 1), a kurs jest jeden. Kursy podane poprawnie dla
+    # dostawy 20.08 i wystawienia 25.08, żeby odmowa dotyczyła wyłącznie mieszanki.
+    kpir_z_19_08 = KursNbp(
+        waluta="EUR", kurs=Decimal("4.2600"), tabela="161/A/NBP/2026", data_publikacji=date(2026, 8, 19)
+    )
+    with pytest.raises(ValueError, match="0 WDT"):
+        _faktura(
+            pozycje=(_poz("0 WDT", "100.00"), _poz("np I", "50.00")),
+            kurs=_KURS_VAT, kurs_pit=kpir_z_19_08,
+            data=date(2026, 8, 25), data_sprzedazy=date(2026, 8, 20),
+        )

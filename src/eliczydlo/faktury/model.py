@@ -230,27 +230,41 @@ def podsumuj_pozycje(pozycje: tuple["PozycjaFaktury", ...]) -> Sumy:
 
 
 def dzien_powstania_kursu_vat(
-    data_sprzedazy: date, data_wystawienia: date, *, usluga_budowlana: bool
+    data_sprzedazy: date,
+    data_wystawienia: date,
+    *,
+    usluga_budowlana: bool,
+    wdt: bool = False,
 ) -> date:
     """Dzień, przed którym liczy się kurs VAT (art. 31a ust. 1 i 2 ustawy o VAT):
     wcześniejszy z dnia powstania obowiązku podatkowego (`momenty.data_obowiazku_vat`)
     i dnia wystawienia faktury. Tabela kursu pochodzi z dnia roboczego PRZED tym
     dniem (`dzien_kursu_vat`). To ten dzień przekazuje się do `kursy.nbp.pobierz`,
-    który sam cofa się o dzień roboczy."""
+    który sam cofa się o dzień roboczy.
+
+    `wdt=True` to wewnątrzwspólnotowa dostawa towarów: obowiązek powstaje z chwilą
+    wystawienia, najpóźniej 15. dnia miesiąca po dostawie (art. 20 ust. 1)."""
     obowiazek = data_obowiazku_vat(
-        data_sprzedazy, data_wystawienia, usluga_budowlana=usluga_budowlana
+        data_sprzedazy,
+        data_wystawienia,
+        usluga_budowlana=usluga_budowlana,
+        wewnatrzwspolnotowa_dostawa=wdt,
     )
     return min(obowiazek, data_wystawienia)
 
 
 def dzien_kursu_vat(
-    data_sprzedazy: date, data_wystawienia: date, *, usluga_budowlana: bool
+    data_sprzedazy: date,
+    data_wystawienia: date,
+    *,
+    usluga_budowlana: bool,
+    wdt: bool = False,
 ) -> date:
     """Data tabeli NBP, z której musi pochodzić kurs VAT: ostatni dzień roboczy przed
     `dzien_powstania_kursu_vat` (art. 31a ust. 1 i 2 ustawy o VAT)."""
     return ostatni_dzien_roboczy_przed(
         dzien_powstania_kursu_vat(
-            data_sprzedazy, data_wystawienia, usluga_budowlana=usluga_budowlana
+            data_sprzedazy, data_wystawienia, usluga_budowlana=usluga_budowlana, wdt=wdt
         )
     )
 
@@ -445,6 +459,11 @@ class DaneFaktury:
                     "użyj tryb_vat='zwolniony_113', jeśli sprzedaż jest zwolniona."
                 )
 
+    @property
+    def czy_wdt(self) -> bool:
+        """Faktura dokumentuje wewnątrzwspólnotową dostawę towarów (stawka 0 WDT)."""
+        return any(p.stawka_vat == "0 WDT" for p in self.pozycje)
+
     def _sprawdz_walute(self) -> None:
         if not re.fullmatch(r"[A-Z]{3}", self.waluta):
             raise ValueError(f"Kod waluty {self.waluta!r} nie jest trzyliterowym kodem ISO 4217.")
@@ -464,8 +483,20 @@ class DaneFaktury:
                 )
         # Kurs VAT: tabela z ostatniego dnia roboczego przed dniem powstania
         # obowiązku podatkowego albo wystawienia faktury (art. 31a ust. 1 i 2).
+        # WDT ma własną regułę obowiązku (art. 20 ust. 1), więc faktura z WDT
+        # musi być jednorodna: samą WDT albo bez niej.
+        wdt = self.czy_wdt
+        if wdt and any(p.stawka_vat != "0 WDT" for p in self.pozycje):
+            raise ValueError(
+                "Faktura z WDT (stawka 0 WDT) nie może mieć innych stawek w tej samej "
+                "fakturze: obowiązek WDT (art. 20 ust. 1 ustawy o VAT) liczy się inaczej "
+                "niż dla pozostałych czynności, a kurs jest jeden."
+            )
         oczekiwany_vat = dzien_kursu_vat(
-            self.data_sprzedazy, self.data_wystawienia, usluga_budowlana=self.usluga_budowlana
+            self.data_sprzedazy,
+            self.data_wystawienia,
+            usluga_budowlana=self.usluga_budowlana,
+            wdt=wdt,
         )
         if self.kurs.data_publikacji != oczekiwany_vat:
             raise ValueError(

@@ -70,6 +70,7 @@ def data_obowiazku_vat(
     *,
     usluga_budowlana: bool,
     data_zaplaty: date | None = None,
+    wewnatrzwspolnotowa_dostawa: bool = False,
 ) -> date:
     """Dzień powstania obowiązku podatkowego w VAT.
 
@@ -92,9 +93,24 @@ def data_obowiazku_vat(
     tu gotowa, znacznikiem."""
     if data_zaplaty is not None and data_zaplaty < data_wykonania:
         return data_zaplaty
+    if wewnatrzwspolnotowa_dostawa:
+        return obowiazek_wdt(data_wykonania, data_wystawienia)
     if not usluga_budowlana:
         return data_wykonania
     return min(data_wystawienia, data_wykonania + TERMIN_FAKTURY_BUDOWLANEJ)
+
+
+def obowiazek_wdt(data_dostawy: date, data_wystawienia: date) -> date:
+    """Obowiązek podatkowy w wewnątrzwspólnotowej dostawie towarów — art. 20 ust. 1
+    ustawy o VAT: z chwilą wystawienia faktury, najpóźniej 15. dnia miesiąca
+    następującego po miesiącu dostawy. Art. 19a ust. 1 odsyła tu wprost ("z
+    zastrzeżeniem ... art. 20"), więc chwila dostawy nie jest tu miarodajna.
+    Płatność z góry (art. 19a ust. 8) obsługuje `data_obowiazku_vat` przed tą gałęzią."""
+    if data_dostawy.month == 12:
+        termin = date(data_dostawy.year + 1, 1, 15)
+    else:
+        termin = date(data_dostawy.year, data_dostawy.month + 1, 15)
+    return min(data_wystawienia, termin)
 
 
 def _ostatnia_niedziela(rok: int, miesiac: int) -> date:

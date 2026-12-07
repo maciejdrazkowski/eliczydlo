@@ -246,12 +246,15 @@ def pobierz_kurs_nbp(
     data_wystawienia: str = Form(""),
     data_sprzedazy: str = Form(""),
     usluga_budowlana: str = Form("nie"),
+    poz_stawka_vat: list[str] = Form([]),
 ) -> Response:
     """Kurs NBP do kursu VAT albo KPiR: ZLECENIE workerowi (strona nie ma sieci).
     Dzień szukania wyznacza domena, tak samo jak w oknie: `dzien_powstania_kursu_vat`
     dla VAT (art. 31a ust. 1 i 2 ustawy o VAT) i `dzien_powstania_kursu_pit` dla KPiR
-    (art. 11a ust. 1 ustawy o PIT). Usługa budowlana przesuwa obowiązek na datę wystawienia. Wynik to propozycja do RĘCZNEGO przepisania w polach kursu: trasa nie
-    dotyka plól formularza."""
+    (art. 11a ust. 1 ustawy o PIT). Usługa budowlana przesuwa obowiązek na datę
+    wystawienia, a WDT (stawka 0 WDT na pozycji) ma własną regułę z art. 20 ust. 1.
+    Wynik to propozycja do RĘCZNEGO przepisania w polach kursu: trasa nie dotyka pól
+    formularza."""
     token = operacje.sprawdz_token(token_kurs_nbp)
     kod = waluta.strip().upper()
     if not kod or kod == "PLN":
@@ -276,7 +279,10 @@ def pobierz_kurs_nbp(
         )
     if rodzaj == "vat":
         dzien = dzien_powstania_kursu_vat(
-            sprzedaz, wystawienie, usluga_budowlana=usluga_budowlana == "tak"
+            sprzedaz,
+            wystawienie,
+            usluga_budowlana=usluga_budowlana == "tak",
+            wdt="0 WDT" in poz_stawka_vat,
         )
     else:
         dzien = dzien_powstania_kursu_pit(sprzedaz, wystawienie)

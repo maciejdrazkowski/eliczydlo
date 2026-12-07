@@ -205,11 +205,15 @@ def zasilanie_sprzedaz(
             faktura["data_sprzedazy"] or faktura["data_wystawienia"]
         )
         data_wystawienia = date.fromisoformat(faktura["data_wystawienia"])
+        # WDT (stawka 0 WDT) ma obowiązek z art. 20 ust. 1: okres to miesiąc wystawienia
+        # albo 15. dzień następnego miesiąca, a nie miesiąc dostawy.
+        wdt = any(p["stawka_vat"] == "0 WDT" for p in pozycje)
         okres = okres_miesieczny(
             data_obowiazku_vat(
                 data_wykonania,
                 data_wystawienia,
                 usluga_budowlana=bool(faktura["usluga_budowlana"]),
+                wewnatrzwspolnotowa_dostawa=wdt,
             )
         )
         if faktura["seria"] == "FK":

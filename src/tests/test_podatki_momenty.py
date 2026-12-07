@@ -19,8 +19,28 @@ from eliczydlo.podatki.momenty import (
     data_obowiazku_vat,
     data_przychodu_pit,
     dzien_w_polsce,
+    obowiazek_wdt,
     okres_miesieczny,
 )
+
+
+@pytest.mark.parametrize(
+    ("dostawa", "wystawienie", "oczekiwany"),
+    [
+        # Wystawienie przed 15. dniem następnego miesiąca: obowiązek z wystawienia.
+        (date(2026, 10, 29), date(2026, 11, 4), date(2026, 11, 4)),
+        # Wystawienie po 15.: obowiązek ogranicza termin 15. dnia następnego miesiąca.
+        (date(2026, 10, 29), date(2026, 11, 20), date(2026, 11, 15)),
+        # Przełom roku: dostawa w grudniu, termin 15 stycznia następnego roku.
+        (date(2026, 12, 20), date(2027, 1, 20), date(2027, 1, 15)),
+        # Dostawa w grudniu, wystawienie w styczniu przed 15.: obowiązek z wystawienia.
+        (date(2026, 12, 20), date(2027, 1, 5), date(2027, 1, 5)),
+    ],
+)
+def test_obowiazek_wdt_min_z_wystawienia_i_15_dnia_nastepnego_miesiaca(dostawa, wystawienie, oczekiwany):
+    # art. 20 ust. 1 ustawy o VAT. Pokrywa datę granicy i przełom roku, bo tu
+    # łatwo o pomyłkę z miesiącem (dawny błąd: obowiązek liczony od dostawy).
+    assert obowiazek_wdt(dostawa, wystawienie) == oczekiwany
 
 
 @pytest.mark.parametrize(
