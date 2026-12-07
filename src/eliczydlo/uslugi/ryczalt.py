@@ -3,7 +3,8 @@
 Droga wspólna dla CLI, okna i strony (`klienci/polecenia.py` i wiersz poleceń).
 Wpis zapisuje punkt art. 12 ust. 1 i stawkę z rejestru reguł na dzień uzyskania
 przychodu. Korekta to osobny wpis z kwotą ujemną, który wskazuje wpis korygowany
-(rozporządzenie MFiG z 6.09.2025, Dz.U. 2025 poz. 1294, § 4 ust. 5). Niczego nie
+(rozporządzenie MFiG z 6.09.2025, Dz.U. 2025 poz. 1294, § 3 ust. 4 pkt 3 i § 4 ust. 4
+i 5 przez analogię; sam znak minus to decyzja programu). Niczego nie
 wysyła: plik JPK zostaje w katalogu bieżących plików.
 
 Daty (wpisu, dzisiejsza, wytworzenia pliku) podaje wołający. Usługa nie czyta
@@ -158,9 +159,11 @@ def _wymaga_formy_ryczalt(conn: sqlite3.Connection, na_dzien: date) -> None:
 
 
 def _obowiazek_jpk_ewp(profil: podatki_profil.ProfilPodatkowy, rok: int) -> bool:
-    """Czy podatnik podlega obowiązkowi JPK_EWP(4) w roku `rok` wg profilu z 1 stycznia
-    tego roku. Od 2027 r. każdy podatnik ryczałtu. W 2026 r. tylko płatnik JPK_V7M, czyli
-    VAT czynny z rozliczeniem miesięcznym. Przed 2026 r. obowiązku nie ma."""
+    """Czy podatnik podlega obowiązkowi JPK_EWP(4) w roku `rok` wg profilu obowiązującego
+    na koniec tego roku (`obowiazujacy_na_koniec_roku`). Od 2027 r. każdy podatnik ryczałtu.
+    W 2026 r. tylko płatnik JPK_V7M, czyli VAT czynny z rozliczeniem miesięcznym. Przed
+    2026 r. obowiązku nie ma. Przyjęte założenie: stan na koniec roku, bo przepis nie
+    rozstrzyga, kiedy oceniać „obowiązany przesyłać” w trakcie roku (patrz README)."""
     if rok >= _ROK_OBOWIAZKU_DLA_WSZYSTKICH:
         return True
     if rok == _ROK_PIERWSZEGO_OBOWIAZKU:
@@ -292,10 +295,11 @@ def skoryguj_przychod(
     dzisiaj: date,
 ) -> PrzychodRyczaltu:
     """Wpis korygujący `id_wpisu`. Kwotę podaje się dodatnią, a program zapisuje ją ze
-    znakiem minus, z punktem i stawką wpisu korygowanego. Odmawia przed zapisem, gdy:
-    wpisu nie ma albo jest korektą, korekta ma datę uzyskania z innego roku podatkowego
-    niż wpis, korekta przekroczyłaby to, co zostało z wpisu po wcześniejszych korektach,
-    albo profil nie ma formy ryczałtu."""
+    znakiem minus, z punktem i stawką wpisu korygowanego. Korekta może mieć datę uzyskania
+    w dowolnym roku (wiersz trafia do pliku roku swojej daty uzyskania), ale nie wcześniejszą niż
+    wpis korygowany. Odmawia przed zapisem, gdy: wpisu nie ma albo jest korektą, data uzyskania
+    jest przed datą wpisu, korekta przekroczyłaby to, co zostało z wpisu po wcześniejszych
+    korektach, albo profil nie ma formy ryczałtu."""
     kwota, numer = _sprawdz_wpis(kwota, numer_dowodu, "korekty")
     _sprawdz_daty(data_uzyskania=data_uzyskania, data_wpisu=data_wpisu, dzisiaj=dzisiaj)
 
@@ -312,12 +316,12 @@ def skoryguj_przychod(
                     "Korektę koryguje się wpisem pierwotnym.",
                     kod="ryczalt.korekta_korekty",
                 )
-            if data_uzyskania.year != wpis.data_uzyskania.year:
+            if data_uzyskania < wpis.data_uzyskania:
                 raise NieprawidloweDaneError(
-                    f"Korekta wpisu nr {id_wpisu} z roku {wpis.data_uzyskania.year} musi mieć datę "
-                    "uzyskania w tym samym roku podatkowym. Korekta przychodu z innego roku "
-                    "to osobne zadanie.",
-                    kod="ryczalt.korekta_inny_rok",
+                    f"Korekta wpisu nr {id_wpisu} nie może mieć daty uzyskania "
+                    f"{data_uzyskania.isoformat()} wcześniejszej niż wpis korygowany "
+                    f"({wpis.data_uzyskania.isoformat()}).",
+                    kod="ryczalt.korekta_przed_wpisem",
                 )
             dostepne = wpis.kwota + _suma_korekt(conn, id_wpisu)
             if kwota > dostepne:
@@ -338,8 +342,8 @@ def skoryguj_przychod(
                 data_uzyskania=data_uzyskania,
                 numer_dowodu=numer,
                 kwota=kwota_zapisu,
-                punkt=wpis.punkt,
-                stawka_procent=wpis.stawka_procent,
+                punkt=punkt,
+                stawka_procent=stawka,
                 korygowany_id=id_wpisu,
             )
             dziennik.zapisz(
@@ -351,7 +355,7 @@ def skoryguj_przychod(
                     "korygowany_id": id_wpisu,
                     "data_uzyskania": data_uzyskania.isoformat(),
                     "kwota": format(kwota_zapisu, "f"),
-                    "stawka_procent": wpis.stawka_procent,
+                    "stawka_procent": stawka,
                 },
             )
     return PrzychodRyczaltu(
@@ -417,7 +421,7 @@ def _sprawdz_pierwsze_zlozenie(conn: sqlite3.Connection, *, od: date, do: date, 
             "przysługuje po zakończeniu roku podatkowego.",
             kod="ryczalt.pierwsze_zlozenie_rok_niezakonczony",
         )
-    profil = podatki_profil.obowiazujacy(conn, date(rok, 1, 1))
+    profil = podatki_profil.obowiazujacy_na_koniec_roku(conn, rok)
     if not _obowiazek_jpk_ewp(profil, rok):
         raise NieprawidloweDaneError(
             f"Podatnik nie podlega obowiązkowi JPK_EWP(4) za {rok} r. Obowiązek: za 2026 r. "
@@ -446,8 +450,9 @@ def zapisz_jpk_ewp(
     Wymaga pełnego, zakończonego roku, za który podatnik podlega obowiązkowi. Bez tej flagi
     plik ma CelZlozenia 0 (na żądanie).
 
-    Ponowne wygenerowanie tego samego okresu i celu nadpisuje plik. Każdy zapis ma wpis
-    w dzienniku z SHA-256 pliku. Czas wytworzenia musi mieć strefę (`jpk_ewp.czas_utc`)."""
+    Plik nazywa się z okresem i celem, więc ponowne wygenerowanie tego samego okresu
+    i celu nadpisuje plik, a inny cel tworzy osobny plik. Każdy zapis ma wpis w dzienniku
+    z SHA-256 pliku. Czas wytworzenia musi mieć strefę (`jpk_ewp.czas_utc`)."""
     wytworzenie = jpk_ewp.czas_utc(data_wytworzenia)
     if do < od:
         raise NieprawidloweDaneError(
@@ -462,8 +467,6 @@ def zapisz_jpk_ewp(
     cel = jpk_ewp.CEL_PIERWSZE_ZLOZENIE if pierwsze_zlozenie else jpk_ewp.CEL_NA_ZADANIE
     if pierwsze_zlozenie:
         _sprawdz_pierwsze_zlozenie(conn, od=od, do=do, dzisiaj=dzisiaj)
-    _wymaga_formy_ryczalt(conn, od)
-    _wymaga_formy_ryczalt(conn, do)
 
     wybrane = tuple(
         jpk_ewp.WierszEWP(
@@ -484,6 +487,11 @@ def zapisz_jpk_ewp(
             "wpisów byłby odrzucony; program go nie zapisuje.",
             kod="ryczalt.jpk_ewp_brak_wpisow",
         )
+    # Forma sprawdzana na dacie uzyskania każdego wiersza, który trafia do pliku. Profil
+    # zaczynający się w trakcie roku nie blokuje więc pliku, a wiersz z czasu bez ryczałtu
+    # (po zmianie historii profili) nie przejdzie cicho.
+    for dzien in sorted({w.data_uzyskania for w in wybrane}):
+        _wymaga_formy_ryczalt(conn, dzien)
 
     suma = sum((w.kwota for w in wybrane), Decimal("0"))
     if abs(suma) > _MAKS_KWOTA:
@@ -518,7 +526,14 @@ def zapisz_jpk_ewp(
     jpk_ewp.waliduj(xml, cfg.sciezka("xsd") / jpk_ewp.NAZWA_XSD)
 
     skrot = hashlib.sha256(xml).hexdigest()
-    sciezka = cfg.sciezka("biezace") / str(od.year) / "jpk" / f"JPK_EWP_{od.isoformat()}_{do.isoformat()}.xml"
+    # Cel w nazwie: plik CelZlozenia 1 i plik CelZlozenia 0 za ten sam okres to dwa osobne
+    # pliki, nie nadpisanie jednego drugim.
+    sciezka = (
+        cfg.sciezka("biezace")
+        / str(od.year)
+        / "jpk"
+        / f"JPK_EWP_{od.isoformat()}_{do.isoformat()}_cel{cel}.xml"
+    )
 
     with operacja(conn, kontekst):
         # Plik przed wpisem, jak w `generuj_pkpir`: wpis o pliku, którego nie ma, byłby gorszy

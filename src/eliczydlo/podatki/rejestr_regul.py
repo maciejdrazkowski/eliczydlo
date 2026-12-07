@@ -589,8 +589,8 @@ REGULY: tuple[Regula, ...] = (
         ),
         zakres=ZAKRES_INFORMACYJNY,
     ),
-    # Punkt 1 od 1.01.2027: art. 3 pkt 3 lit. a ustawy z 5.11.2026 (Dz.U. 2026
-    # poz. 1585) zmienia lit. a na wolne zawody. Lit. b (17% z najmu, dzierżawy
+    # Punkt 1 od 1.01.2027: art. 3 pkt 3 lit. a ustawy (Dz.U. 2026 poz. 1585)
+    # zmienia lit. a na wolne zawody. Lit. b (17% z najmu, dzierżawy
     # i własności intelektualnej od podmiotu powiązanego) nie jest tu zakodowana:
     # program takiego wpisu nie przyjmuje (`podatki/ryczalt.py`).
     Regula(

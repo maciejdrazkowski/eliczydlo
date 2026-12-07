@@ -41,6 +41,7 @@ from eliczydlo.gui.powloka import (
     naglowek_ekranu,
     zastosuj_wyglad_tabeli,
 )
+from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi.ryczalt import EwidencjaRyczaltu, PrzychodRyczaltu, WynikJpkEwp, punkty_do_wyboru
 
@@ -170,14 +171,16 @@ class _KorektaDialog(QDialog):
 class _OkresJpkDialog(QDialog):
     """Okres JPK_EWP(4): początek i koniec, obie daty włącznie."""
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, rok: int, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("JPK_EWP(4) za okres")
+        self.setWindowTitle(f"JPK_EWP(4) za {rok} r.")
 
+        # Domyślny okres to rok z nagłówka: od 1 stycznia, do końca roku albo dziś, jeśli rok trwa.
         dzisiaj = QDate.currentDate()
-        self._od = QDateEdit(QDate(dzisiaj.year(), 1, 1))
+        koniec_roku = QDate(rok, 12, 31)
+        self._od = QDateEdit(QDate(rok, 1, 1))
         self._od.setCalendarPopup(True)
-        self._do = QDateEdit(dzisiaj)
+        self._do = QDateEdit(koniec_roku if koniec_roku < dzisiaj else dzisiaj)
         self._do.setCalendarPopup(True)
         self._pierwsze = QCheckBox("Pierwsze złożenie (CelZlozenia 1): tylko za pełny, zakończony rok z obowiązkiem")
 
@@ -214,6 +217,16 @@ def _data_z_pola(pole: QDateEdit) -> date:
     return wynik
 
 
+def tekst_jpk_zapisany(plik: WynikJpkEwp) -> str:
+    """Komunikat po zapisie pliku: wiersze, suma i CelZlozenia, żeby użytkownik widział,
+    czy plik jest pierwszym złożeniem, czy na żądanie. Program niczego nie wysyła."""
+    return (
+        f"Plik {plik.sciezka.name}: wierszy {plik.liczba_wierszy}, suma przychodów "
+        f"{formatuj_kwote(plik.suma)}, CelZlozenia {plik.cel_zlozenia}. "
+        "Plik nie został wysłany do urzędu."
+    )
+
+
 def _pole_daty_wpisu() -> tuple[QCheckBox, QDateEdit]:
     """Domyślnie data wpisu to dziś. Zaznaczenie pozwala podać inną (wpis zaległy)."""
     wpis_inny = QCheckBox("Data wpisu inna niż dziś (wpis zaległy)")
@@ -229,12 +242,17 @@ def _data_wpisu_z_pola(wpis_inny: QCheckBox, data_wpisu: QDateEdit) -> date | No
 
 
 class EkranRyczalt(QWidget):
-    def __init__(self, cfg: Konfiguracja, watek: WatekBazy, parent=None) -> None:
+    """Rok ewidencji bierze się z nagłówka (`stan.rok_podatkowy`), jak na ekranie Podatki.
+    Dane ćciągane są w `odswiez`, które woła `OknoGlowne._odswiez_dane`. Konstruktor
+    niczego nie zleca: wtedy powłoka okna jeszcze nie jest podpięta i wątek dostałby prywatną."""
+
+    def __init__(self, cfg: Konfiguracja, watek: WatekBazy, stan: StanAplikacji, parent=None) -> None:
         super().__init__(parent)
         self._cfg = cfg
         self._watek = watek
+        self._stan = stan
         self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip, self._podmiot_zmieniony)
-        self._rok = date.today().year
+        self._rok = stan.rok_podatkowy
 
         self._naglowek = naglowek_ekranu("Podatki — Ryczałt od przychodów ewidencjonowanych")
         self._zaslona = NakladkaZajetosci(self)
@@ -262,6 +280,7 @@ class EkranRyczalt(QWidget):
         pasek_akcji.addStretch()
 
         karta = Karta(f"Ewidencja {self._rok}")
+        self.tytul_karty = karta.tytul
         karta.dodaj(_owin(pasek_akcji))
         karta.dodaj(self._tabela)
         karta.dodaj(self._suma)
@@ -285,13 +304,13 @@ class EkranRyczalt(QWidget):
         for id_polecenia in (_POL_LISTA, _POL_DODAJ, _POL_KORYGUJ, _POL_JPK):
             router.zarejestruj(id_polecenia, self._blad)
 
-        # Po podłączeniu sygnałów i routera, jak w `rachunki_bankowe`: odpowiedź
-        # nie może wrócić przed słuchaczem.
-        self._pokaz()
-
     # --- pobieranie danych ---
 
-    def _pokaz(self) -> None:
+    def odswiez(self) -> None:
+        """Wołane przez `OknoGlowne._odswiez_dane` po starcie i po zmianie roku w nagłówku."""
+        self._rok = self._stan.rok_podatkowy
+        if self.tytul_karty is not None:
+            self.tytul_karty.setText(f"Ewidencja {self._rok}")
         self._ustaw_zajety(True)
         self._kontekst.wyslij(self._watek, _POL_LISTA, polecenia.pobierz_ewidencje_ryczalt, self._rok)
 
@@ -299,7 +318,7 @@ class EkranRyczalt(QWidget):
         self._zaslona.ukryj()
         self._tabela.setRowCount(0)
         self._suma.clear()
-        self._pokaz()
+        self.odswiez()
 
     def _pokaz_dane(self, ewidencja: EwidencjaRyczaltu) -> None:
         self._tabela.setRowCount(len(ewidencja.wiersze))
@@ -361,7 +380,7 @@ class EkranRyczalt(QWidget):
         )
 
     def _jpk_ewp(self) -> None:
-        dialog = _OkresJpkDialog(parent=self)
+        dialog = _OkresJpkDialog(self._rok, parent=self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         self._ustaw_zajety(True)
@@ -390,7 +409,7 @@ class EkranRyczalt(QWidget):
                 f"Zapisano wpis nr {wpis.id}: punkt {wpis.punkt}, stawka {wpis.stawka_procent} %, "
                 f"kwota {formatuj_kwote(wpis.kwota)}.",
             )
-            self._pokaz()
+            self.odswiez()
         elif id_polecenia == _POL_KORYGUJ:
             korekta: PrzychodRyczaltu = wynik  # type: ignore[assignment]
             self._ustaw_zajety(False)
@@ -400,16 +419,11 @@ class EkranRyczalt(QWidget):
                 f"Korekta nr {korekta.id} wpisu nr {korekta.korygowany_id} na kwotę "
                 f"{formatuj_kwote(-korekta.kwota)}.",
             )
-            self._pokaz()
+            self.odswiez()
         elif id_polecenia == _POL_JPK:
             plik: WynikJpkEwp = wynik  # type: ignore[assignment]
             self._ustaw_zajety(False)
-            QMessageBox.information(
-                self,
-                "JPK_EWP(4) zapisany",
-                f"Plik {plik.sciezka.name}: wierszy {plik.liczba_wierszy}, suma przychodów "
-                f"{formatuj_kwote(plik.suma)}. Plik nie został wysłany do urzędu.",
-            )
+            QMessageBox.information(self, "JPK_EWP(4) zapisany", tekst_jpk_zapisany(plik))
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):

@@ -15,6 +15,7 @@ pytestmark = pytest.mark.gui
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui.screens.ryczalt import EkranRyczalt
+from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from tests.conftest import kontekst_testowy, oznacz_podmiot
@@ -82,9 +83,44 @@ def test_ekran_pokazuje_wpis_roku_z_bazy(qtbot, watek_gotowy):
     )
     conn.close()
 
-    ekran = EkranRyczalt(cfg, watek)
+    stan = StanAplikacji(rok_domyslny=date.today().year, srodowisko_domyslne="test")
+    ekran = EkranRyczalt(cfg, watek, stan)
+    ekran.odswiez()
     qtbot.waitUntil(lambda: ekran._tabela.rowCount() == 1, timeout=5000)
     assert ekran._tabela.item(0, 3).text() == "1"
     assert ekran._tabela.item(0, 4).text() == "17 %"
     assert ekran._tabela.item(0, 6).text() == "FV/2026/1"
     assert "Wpisów: 1" in ekran._suma.text()
+
+
+def test_dialog_jpk_bierze_rok_z_naglowka(qtbot):
+    """Rok okna to rok z nagłówka, nie rok systemowy: domyślny okres to 1 stycznia tego roku
+    i koniec roku (albo dziś, gdy rok trwa). Dialog nie wywołuje `exec`, więc test go nie blokuje."""
+    from PySide6.QtCore import QDate
+
+    from eliczydlo.gui.screens.ryczalt import _OkresJpkDialog
+
+    dialog = _OkresJpkDialog(2025)
+    qtbot.addWidget(dialog)
+    assert dialog._od.date() == QDate(2025, 1, 1)
+    assert dialog._do.date() == QDate(2025, 12, 31)
+    assert "2025" in dialog.windowTitle()
+    assert dialog.pierwsze_zlozenie() is False
+
+
+def test_komunikat_jpk_podaje_cel_zlozenia(tmp_path):
+    """LOW 3: po zapisie pliku użytkownik widzi CelZlozenia, tak jak na stronie i w CLI."""
+    from eliczydlo.gui.screens.ryczalt import tekst_jpk_zapisany
+    from eliczydlo.uslugi.ryczalt import WynikJpkEwp
+
+    wynik = WynikJpkEwp(
+        sciezka=tmp_path / "JPK_EWP_2026-01-01_2026-12-31_cel1.xml",
+        liczba_wierszy=2,
+        suma=Decimal("1250.50"),
+        sha256="0" * 64,
+        cel_zlozenia=1,
+    )
+    tekst = tekst_jpk_zapisany(wynik)
+    assert "CelZlozenia 1" in tekst
+    assert "1250,50" in tekst
+    assert "nie został wysłany" in tekst

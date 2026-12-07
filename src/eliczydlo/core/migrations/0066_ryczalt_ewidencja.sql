@@ -7,10 +7,11 @@
 -- przepisuje zapisanych przychodów, a JPK generuje się z tego, co zapisano.
 --
 -- Ewidencja jest tylko dopisywana (zasada dziennika). Korekta to osobny wiersz z
--- kwotą ujemną (rozporządzenie MFiG z 6.09.2025, Dz.U. 2025 poz. 1294, § 4 ust. 5),
+-- kwotą ujemną (rozporządzenie MFiG z 6.09.2025, Dz.U. 2025 poz. 1294, § 3 ust. 4 pkt 3 i § 4 ust. 4
+-- i 5 przez analogię; sam znak minus to decyzja programu, bo rozporządzenie nie zawiera ogólnej reguły),
 -- który w `korygowany_id` wskazuje wiersz pierwotny (wiersz nie-korektę, z kwotą
 -- dodatnią). Korekty korekty nie ma: baza to odrzuca wyzwalaczem. Ograniczenia
--- sumy korekt i roku podatkowego pilnuje usługa `uslugi.ryczalt`.
+-- sumy korekt i daty korekty (nie wcześniejszej niż wpis) pilnuje usługa `uslugi.ryczalt`.
 -- Kwota jako napis dziesiętny (jak w `faktura_sprzedazy.netto`), data jako ISO.
 -- `entity_id` wiąże wiersz z podmiotem tak jak w `faktura_import`.
 --

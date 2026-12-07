@@ -50,7 +50,14 @@ def _cfg(tmp_path) -> Konfiguracja:
     )
 
 
-def _zbuduj_baze(tmp_path, *, forma: str = "ryczalt", status_vat: str = "czynny", czestotliwosc: str = "miesieczna"):
+def _zbuduj_baze(
+    tmp_path,
+    *,
+    forma: str = "ryczalt",
+    status_vat: str = "czynny",
+    czestotliwosc: str = "miesieczna",
+    obowiazuje_od: date = date(2025, 1, 1),
+):
     """Baza z podmiotem i profilem podatkowym od 1.01.2025. Domyślny profil to ryczałt
     płatnika JPK_V7M, więc obowiązek JPK_EWP za 2026 r. jest spełniony."""
     cfg = _cfg(tmp_path)
@@ -59,7 +66,7 @@ def _zbuduj_baze(tmp_path, *, forma: str = "ryczalt", status_vat: str = "czynny"
     oznacz_podmiot(conn)
     podatki_profil.zapisz(
         conn,
-        obowiazuje_od=date(2025, 1, 1),
+        obowiazuje_od=obowiazuje_od,
         forma_opodatkowania=forma,
         status_vat=status_vat,
         czestotliwosc_jpk=czestotliwosc,
@@ -227,7 +234,7 @@ def test_stawka_z_dnia_uzyskania_a_nie_z_dnia_wpisu(baza, monkeypatch):
         data_uzyskania=date(2026, 12, 31),
         kwota=Decimal("100"),
         punkt="1",
-        numer_dowodu="FV/G1",
+        numer_dowodu="FV/granica-przed",
         data_wpisu=date(2027, 1, 2),
         dzisiaj=date(2027, 1, 2),
     )
@@ -237,7 +244,7 @@ def test_stawka_z_dnia_uzyskania_a_nie_z_dnia_wpisu(baza, monkeypatch):
         data_uzyskania=date(2027, 1, 1),
         kwota=Decimal("100"),
         punkt="1",
-        numer_dowodu="FV/G2",
+        numer_dowodu="FV/granica-od",
         data_wpisu=date(2027, 1, 2),
         dzisiaj=date(2027, 1, 2),
     )
@@ -488,12 +495,88 @@ def test_korekty_korekty_odmawia(baza):
     assert blad.value.kod == "ryczalt.korekta_korekty"
 
 
-def test_korekta_w_innym_roku_podatkowym_odmawia(baza):
+def test_korekta_z_data_w_nastepnym_roku_trafia_do_pliku_tego_roku(tmp_path):
+    """Korekta przychodu 2026 wykryta w 2027 ma datę uzyskania z 2027 (K_3 zgodne ze
+    zdarzeniem). Wiersz trafia do pliku 2027, a plik 2026 go nie zawiera."""
+    cfg, conn = _zbuduj_baze(tmp_path)
+    pierwotny = _dodaj(conn, kwota="1000", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+    korekta = _skoryguj(conn, pierwotny.id, kwota="100", data_uzyskania=date(2027, 1, 4), data_wpisu=date(2027, 1, 4))
+    assert korekta.data_uzyskania == date(2027, 1, 4)
+    assert korekta.stawka_procent == pierwotny.stawka_procent
+    assert uslugi_ryczalt.ewidencja(conn, 2026).suma == Decimal("1000")
+    plik_2026 = _zapisz(cfg, conn, od=date(2026, 1, 1), do=date(2026, 12, 31))
+    assert plik_2026.suma == Decimal("1000")
+    assert plik_2026.liczba_wierszy == 1
+    plik_2027 = _zapisz(cfg, conn, od=date(2027, 1, 1), do=date(2027, 12, 31), dzisiaj=date(2028, 1, 10))
+    assert plik_2027.liczba_wierszy == 1
+    assert plik_2027.suma == Decimal("-100")
+    korzen = etree.fromstring(plik_2027.sciezka.read_bytes())
+    assert korzen.findtext("jpk:EWPWiersz/jpk:K_8", namespaces=_NS) == "-100.00"
+
+
+def test_korekta_przed_wpisem_odmawia_a_rowna_dacie_wpisu_przechodzi(baza):
     _cfg_, conn = baza
-    pierwotny = _dodaj(conn, kwota="1000")
+    pierwotny = _dodaj(conn, kwota="1000", data_uzyskania=date(2026, 3, 10))
     with pytest.raises(NieprawidloweDaneError) as blad:
-        _skoryguj(conn, pierwotny.id, kwota="10", data_uzyskania=date(2027, 1, 2), data_wpisu=date(2027, 1, 2))
-    assert blad.value.kod == "ryczalt.korekta_inny_rok"
+        _skoryguj(conn, pierwotny.id, kwota="10", data_uzyskania=date(2026, 3, 9), data_wpisu=date(2026, 3, 9))
+    assert blad.value.kod == "ryczalt.korekta_przed_wpisem"
+    assert _liczba(conn, "SELECT count(*) FROM ryczalt_przychod") == 1
+    korekta = _skoryguj(conn, pierwotny.id, kwota="10", data_uzyskania=date(2026, 3, 10), data_wpisu=date(2026, 3, 10))
+    assert korekta.data_uzyskania == date(2026, 3, 10)
+
+
+def test_pierwsze_zlozenie_liczy_obowiazek_wg_profilu_na_koniec_roku(tmp_path):
+    """Podatnik, który zaczął ryczałt 14.07.2026, nie ma profilu 1 stycznia. Obowiązek za
+    2026 r. ocenia się na koniec roku, więc plik CelZlozenia 1 przechodzi, o ile profil
+    z 31.12 to VAT czynny z miesięcznym rozliczeniem. Przed zmianą tu było brak_profilu."""
+    cfg, conn = _zbuduj_baze(tmp_path, obowiazuje_od=date(2026, 7, 14))
+    _dodaj(conn, data_uzyskania=date(2026, 7, 20), dowod="FV/1")
+    wynik = _zapisz(cfg, conn, pierwsze_zlozenie=True)
+    assert wynik.cel_zlozenia == 1
+    assert wynik.sciezka.name == "JPK_EWP_2026-01-01_2026-12-31_cel1.xml"
+
+
+def test_profil_zamkniety_przed_koncem_roku_nie_blokuje_pliku(tmp_path):
+    """Profil ryczałtowy zamknięty 30.09, a od 1.10 liniowy. Wpisy są tylko z czasu ryczałtu,
+    więc plik za rok (CelZlozenia 0) nie jest blokowany brakiem profilu na 1 stycznia
+    ani 31 grudnia: forma jest sprawdzana na dacie każdego wiersza."""
+    cfg, conn = _zbuduj_baze(tmp_path, obowiazuje_od=date(2026, 1, 1))
+    podatki_profil.zaplanuj_zmiane(
+        conn,
+        obowiazuje_od=date(2026, 10, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1",
+    )
+    _dodaj(conn, data_uzyskania=date(2026, 3, 1), dowod="FV/1")
+    wynik = _zapisz(cfg, conn)
+    assert wynik.liczba_wierszy == 1
+    assert wynik.cel_zlozenia == 0
+
+
+def test_wiersz_z_czasu_bez_ryczaltu_odmawia_pliku_przed_zapisem(tmp_path):
+    """Wpis z 10 marca 2026 zostaje w bazie, a profil zmieniono na liniowy od 1.03.2026
+    (retroaktywnie). Plik za rok ma wtedy odmówić `forma_nie_ryczalt`, bez pliku i wpisu."""
+    cfg, conn = _zbuduj_baze(tmp_path, obowiazuje_od=date(2026, 1, 1))
+    _dodaj(conn, data_uzyskania=date(2026, 3, 10), dowod="FV/1")
+    podatki_profil.zaplanuj_zmiane(
+        conn,
+        obowiazuje_od=date(2026, 3, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1",
+    )
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz(cfg, conn)
+    assert blad.value.kod == "ryczalt.forma_nie_ryczalt"
+    assert not any(cfg.sciezka("biezace").rglob("JPK_EWP_*"))
+    assert _liczba(conn, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'ryczalt_jpk_ewp_zapisz'") == 0
 
 
 def test_korekta_nieistniejacego_wpisu_odmawia(baza):
@@ -525,3 +608,22 @@ def test_blad_zapisu_pliku_daje_kod_bez_wpisu_w_dzienniku(baza):
         _zapisz(cfg, conn)
     assert blad.value.kod == "ryczalt.jpk_ewp_zapis"
     assert _liczba(conn, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'ryczalt_jpk_ewp_zapisz'") == 0
+
+
+def test_lista_roku_wybiera_po_dacie_uzyskania_nie_wpisu(baza):
+    """Lista roku (`ewidencja`, CLI, okno, strona) filtruje po dacie uzyskania tak jak plik JPK.
+    Wpis z 31.12.2026 zapisany 15.01.2027 jest w roku 2026, a wpis z 4.01.2027 nie."""
+    _cfg_, conn = baza
+    _dodaj(
+        conn, kwota="100", dowod="FV/1", data_uzyskania=date(2026, 12, 31), data_wpisu=date(2027, 1, 15),
+        dzisiaj=date(2027, 1, 15),
+    )
+    _dodaj(
+        conn, kwota="200", dowod="FV/2", data_uzyskania=date(2027, 1, 4), data_wpisu=date(2027, 1, 15),
+        dzisiaj=date(2027, 1, 15),
+    )
+    lista_2026 = uslugi_ryczalt.ewidencja(conn, 2026)
+    lista_2027 = uslugi_ryczalt.ewidencja(conn, 2027)
+    assert [w.numer_dowodu for w in lista_2026.wiersze] == ["FV/1"]
+    assert lista_2026.suma == Decimal("100")
+    assert [w.numer_dowodu for w in lista_2027.wiersze] == ["FV/2"]

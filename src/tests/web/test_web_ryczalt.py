@@ -102,8 +102,8 @@ def test_post_jpk_zapisuje_plik_i_dziennik(klient, csrf_sesji, baza_ksiegowa, us
         data={"csrf": csrf_sesji, "token_operacji": TOKEN, "od": "2026-01-01", "do": "2026-12-31"},
     )
     assert odp.status_code == 200
-    assert "JPK_EWP(4) zapisany jako JPK_EWP_2026-01-01_2026-12-31.xml" in odp.text
-    plik = ustawienia.cfg.sciezka("biezace") / "2026" / "jpk" / "JPK_EWP_2026-01-01_2026-12-31.xml"
+    assert "JPK_EWP(4) zapisany jako JPK_EWP_2026-01-01_2026-12-31_cel0.xml" in odp.text
+    plik = ustawienia.cfg.sciezka("biezace") / "2026" / "jpk" / "JPK_EWP_2026-01-01_2026-12-31_cel0.xml"
     assert plik.is_file()
     assert liczba_dziennika(ustawienia, "ryczalt_jpk_ewp_zapisz") == 1
 

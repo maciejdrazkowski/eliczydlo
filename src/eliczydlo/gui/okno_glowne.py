@@ -624,7 +624,7 @@ class OknoGlowne(QMainWindow):
         self._ekran_import_historii = EkranImportHistorii(cfg, watek)
         self._ekran_srodki_trwale = EkranSrodkiTrwale(cfg, watek)
         self._ekran_podatki = EkranPodatki(cfg, watek, stan) if kpir else None
-        self._ekran_ryczalt = EkranRyczalt(cfg, watek) if kpir else None
+        self._ekran_ryczalt = EkranRyczalt(cfg, watek, stan) if kpir else None
         self._ekran_rachunki_bankowe = EkranRachunkiBankowe(cfg, watek)
         self._ekran_prognoza_gotowki = EkranPrognozaGotowki(cfg, watek)
         self._ekran_profile_podatkowe = (
@@ -969,6 +969,8 @@ class OknoGlowne(QMainWindow):
         self._ekran_srodki_trwale.odswiez()
         if self._ekran_podatki is not None:
             self._ekran_podatki.odswiez()
+        if self._ekran_ryczalt is not None:
+            self._ekran_ryczalt.odswiez()
         # Ekrany ksiąg handlowych — istnieją wyłącznie na spółce, więc na
         # KPiR nie kosztują ani jednego zlecenia. Trzy osobne warunki, a
         # nie pętla po krotce: `odswiez` jest tu metodą trzech NIEZWIĄZANYCH
