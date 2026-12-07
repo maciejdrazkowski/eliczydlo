@@ -46,11 +46,16 @@ UZYTKOWNIK = "eliczydlo"
 #: Wzorce nazw wpisywane na liście jako `wzorzec:<nazwa>`. Zbiór zamknięty w kodzie: plik listy
 #: wybiera wzorzec, nie może dopisać nowego. Magazyny Azure Blob MF: krok Put Blob wysyłki JPK
 #: (`jpk/bramka.py`) wgrywa część na adres z odpowiedzi bramki, więc hosta nie da się wpisać z góry.
-#: Nazwy z dokumentacji MF (specyfikacja JPK 5.6.0): `taxdocumentstorageNN` (produkcja) i
-#: `taxdocumentstorageNNtst` (test), NN to dwie cyfry. Zakotwiczenie obu końców: bez niego
-#: `xtaxdocumentstorage07...` albo `...net.evil.com` przeszłyby jako podciąg.
+#: Dwa wzorce, bo produkcja i test mają różne zbiory nazw (specyfikacja JPK 5.6.0). Produkcja:
+#: `taxdocumentstorage00`..`99`, wszystkie istnieją w DNS. Test: tylko 01..20. Nazwy 00tst i 21tst..99tst
+#: nie istnieją, więc mogłaby je zarejestrować obca osoba i otworzyć kanał wypływu z workera. `[0-9]`
+#: pasuje wyłącznie do cyfr ASCII. Zakotwiczenie obu końców: bez niego `xtaxdocumentstorage07...`
+#: albo `...net.evil.com` przeszłyby jako podciąg.
 WZORCE_MAGAZYNOW: dict[str, re.Pattern[str]] = {
-    "mf-magazyn-jpk": re.compile(r"^taxdocumentstorage[0-9]{2}(?:tst)?\.blob\.core\.windows\.net\Z"),
+    "mf-magazyn-jpk": re.compile(r"^taxdocumentstorage[0-9]{2}\.blob\.core\.windows\.net\Z"),
+    "mf-magazyn-jpk-tst": re.compile(
+        r"^taxdocumentstorage(?:0[1-9]|1[0-9]|20)tst\.blob\.core\.windows\.net\Z"
+    ),
 }
 PREFIKS_WZORCA = "wzorzec:"
 

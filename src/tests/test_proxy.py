@@ -168,7 +168,8 @@ def test_pusta_lista_domen_to_blad():
 
 
 MAGAZYN = "taxdocumentstorage07.blob.core.windows.net"
-DOMENY_Z_WZORCEM = wczytaj_liste_domen("wzorzec:mf-magazyn-jpk\n")
+DOMENY_Z_WZORCEM = wczytaj_liste_domen("wzorzec:mf-magazyn-jpk\nwzorzec:mf-magazyn-jpk-tst\n")
+TESTOWE = wczytaj_liste_domen("wzorzec:mf-magazyn-jpk-tst\n")
 
 
 @pytest.mark.parametrize(
@@ -177,12 +178,33 @@ DOMENY_Z_WZORCEM = wczytaj_liste_domen("wzorzec:mf-magazyn-jpk\n")
         "taxdocumentstorage00.blob.core.windows.net",
         "taxdocumentstorage07.blob.core.windows.net",
         "taxdocumentstorage99.blob.core.windows.net",
+        "taxdocumentstorage01tst.blob.core.windows.net",
         "taxdocumentstorage07tst.blob.core.windows.net",
-        "taxdocumentstorage99tst.blob.core.windows.net",
+        "taxdocumentstorage20tst.blob.core.windows.net",
     ],
 )
 def test_wzorzec_przepuszcza_nazwy_magazynow_mf(host):
     assert DOMENY_Z_WZORCEM.porty_hosta(host) == frozenset({443})
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        # Testowe nazwy bez konta w DNS (MF używa 01..20): nie wolno ich otworzyć.
+        "taxdocumentstorage00tst.blob.core.windows.net",
+        "taxdocumentstorage21tst.blob.core.windows.net",
+        "taxdocumentstorage99tst.blob.core.windows.net",
+    ],
+)
+def test_wzorzec_testowy_odrzuca_nazwy_bez_konta(host):
+    assert TESTOWE.porty_hosta(host) is None
+
+
+def test_rozdzial_produkcji_i_testu_na_dwa_wzorce():
+    """Jeden wzorzec na oba środowiska wpuściłby nazwy testowe na produkcji (i odwrotnie)."""
+    produkcja = wczytaj_liste_domen("wzorzec:mf-magazyn-jpk\n")
+    assert produkcja.porty_hosta("taxdocumentstorage07tst.blob.core.windows.net") is None
+    assert TESTOWE.porty_hosta("taxdocumentstorage07.blob.core.windows.net") is None
 
 
 @pytest.mark.parametrize(
@@ -197,6 +219,12 @@ def test_wzorzec_przepuszcza_nazwy_magazynow_mf(host):
         "taxdocumentstorage07.blob.core.windows.net\n",
         "taxdocumentstorage07-blob.core.windows.net",
         "blob.core.windows.net",
+        "taxdocumentstorage00tst.blob.core.windows.net",
+        "taxdocumentstorage21tst.blob.core.windows.net",
+        "taxdocumentstorage99tst.blob.core.windows.net",
+        # Cyfry spoza ASCII: `[0-9]` w regexie ich nie przyjmuje, `\d` przyjąłby (Unicode).
+        "taxdocumentstorage\u0660\u0667.blob.core.windows.net",
+        "taxdocumentstorage\uff10\uff17.blob.core.windows.net",
     ],
 )
 def test_wzorzec_odrzuca_obce_nazwy(host):
@@ -263,7 +291,7 @@ def test_lista_domen_z_deploy_to_hosty_z_kodu():
     """`deploy/proxy-domeny.txt` (instalowany jako lista proxy) = hosty, z którymi łączy się
     kod + Drive z A0. Domena dopisana albo zgubiona w jednym miejscu czerwieni test."""
     domeny = wczytaj_liste_domen((DEPLOY / "proxy-domeny.txt").read_bytes().decode("utf-8"))
-    assert domeny.wzorce == frozenset({"mf-magazyn-jpk"})
+    assert domeny.wzorce == frozenset({"mf-magazyn-jpk", "mf-magazyn-jpk-tst"})
     assert domeny.dokladne == {
         "api.ksef.mf.gov.pl": frozenset({443}),
         "api-test.ksef.mf.gov.pl": frozenset({443}),

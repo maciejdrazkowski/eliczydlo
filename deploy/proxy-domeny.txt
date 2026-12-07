@@ -17,8 +17,11 @@ e-dokumenty.mf.gov.pl
 test-e-dokumenty.mf.gov.pl
 
 # Magazyny Azure Blob MF: krok Put Blob wysyłki JPK (jpk/bramka.py) wgrywa część na adres z odpowiedzi
-# bramki, więc hostów nie da się wpisać z góry. Wzorzec z dokumentacji MF (specyfikacja JPK 5.6.0).
+# bramki, więc hostów nie da się wpisać z góry. Dwa wzorce z dokumentacji MF (specyfikacja JPK 5.6.0):
+# produkcja 00..99, test tylko 01..20 (00tst i 21tst..99tst nie istnieją w DNS, więc zaweżone, żeby nie
+# otwierać nazwy, którą może zająć obce konto Azure).
 wzorzec:mf-magazyn-jpk
+wzorzec:mf-magazyn-jpk-tst
 
 # Biała lista podatników VAT (kontrahenci/bialalista.py _BASE_URL, _BASE_URL_RACHUNEK)
 wl-api.mf.gov.pl

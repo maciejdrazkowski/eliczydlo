@@ -530,6 +530,34 @@ def test_drop_in_dns_proxy_tylko_przy_resolverze_systemd(tmp_path, resolv, drop_
     assert ("IPAddressDeny", "127.0.0.0/8 ::1/128") in _service("eliczydlo-proxy.service")
 
 
+@tylko_linux
+def test_lista_domen_wchodzi_dopiero_po_przelaczeniu_kodu(tmp_path):
+    """Wpis `wzorzec:` wchodzi na dysk po `kod` (przełączenie venv), nie w `katalogi`: stary kod z nową listą
+    nie wstaje, więc lista nie może wyprzedzić kodu. Kolejność wywołań `main` to kolejność instalacji."""
+    (tmp_path / "resolv.conf").write_text("nameserver 192.0.2.1\n", encoding="utf-8")
+    wynik = _instaluj_sh(
+        tmp_path,
+        f"""
+wymagaj_roota() {{ :; }}
+dziennik() {{ echo "$1" >>"$T/kolejnosc"; }}
+uzytkownicy() {{ dziennik uzytkownicy; }}
+katalogi() {{ dziennik katalogi; }}
+sekrety_wlasne() {{ dziennik sekrety; }}
+kod() {{ dziennik kod; }}
+lista_domen_proxy() {{ dziennik lista; }}
+unity() {{ dziennik unity; }}
+main {shlex.quote(str(REPO))}
+""",
+    )
+    assert wynik.returncode == 0, wynik.stderr
+    kolejnosc = (tmp_path / "kolejnosc").read_text(encoding="utf-8").split()
+    assert kolejnosc == ["uzytkownicy", "katalogi", "sekrety", "kod", "lista", "unity"]
+    # Prawdziwe `katalogi` nie kopiują listy (wykonać go tu nie można: kopiuje do /etc i tworzy katalogi systemowe).
+    tekst = (DEPLOY / "instaluj.sh").read_bytes().decode("utf-8")
+    katalogi_tekst = tekst.split("\nkatalogi() {\n", 1)[1].split("\n}\n", 1)[0]
+    assert "proxy-domeny" not in katalogi_tekst
+
+
 # --- instrukcja serwera i test instalacji ------------------------------------------------------------
 
 INSTRUKCJA = REPO / "docs" / "INSTALACJA-SERWERA.md"
