@@ -180,16 +180,15 @@ def _rok_ze_strata(conn, rok: int, koszt: str) -> None:
 
 
 def test_rok_2025_bez_odliczenia_bez_zmian(conn):
-    # Rok 2025: brak odliczenia straty w ewidencji, zaliczka i podatek jak dotąd.
-    # Strata z 2025 nie jest odliczana za 2025 (okres zaczyna się od roku 2026).
+    # Rok 2025 nie dostaje odliczenia z ewidencji: okres odliczenia zaczyna się od roku
+    # po roku powstania (2026), więc suma odliczeń 2025 jest zerem, a PIT-36L 2025 nie
+    # ma odliczonej straty. Zaliczki 2025 nie liczymy: program nie ma stawek tego roku
+    # (`stawki_2025` nie istnieje) i nie zgaduje ich.
     rok = 2025
     _rok_z_dochodem(conn, rok, "liniowy", "80000.00")
-    przed = deklaracja.wylicz_narastajaco(conn, f"{rok}-01", f"{rok}-12")
     _strata_2025(conn)
-    po = deklaracja.wylicz_narastajaco(conn, f"{rok}-01", f"{rok}-12")
-    assert po.zaliczka_narastajaco == przed.zaliczka_narastajaco == D("15200")
-    assert pit36l_roczny.wylicz(conn, rok).strata_odliczona == D("0")
-
+    assert straty.suma_odliczen_roku(conn, rok) == D("0")
+    assert straty.odliczone_w_roku(conn, rok) == D("0")
 
 def test_odliczenie_ponad_dochod_roku_odmowa_w_zaliczce_nie_blokuje_a_w_zeznaniu_tak(conn):
     # Odliczenie za rok 2026 większe niż dochód roku 2026 (80 000 zł): zaliczka miesięczna
@@ -204,8 +203,10 @@ def test_odliczenie_ponad_dochod_roku_odmowa_w_zaliczce_nie_blokuje_a_w_zeznaniu
 
 
 def test_zmiana_ksiag_po_wyliczeniu_straty_odmowa_nie_cicha_roznica(conn):
-    # Strata wyliczona z ksiąg (-dochód), potem zmieniony wpis: zaliczka i zeznanie
-    # muszą odmówić, a nie policzyć z nieaktualnej straty.
+    # Strata 100 000 zł wyliczona z ksiąg roku 2025, odliczenie 50 000 zł za 2026. Potem
+    # zmieniony wpis kosztowy 2025: dochód roku powstania to −60 000 zł, a strata zapisana
+    # 100 000 zł. Zgodność z księgami jest sprawdzana przed limitem, więc odmowa dotyczy
+    # rozjazdu, nie kwoty odliczenia (50 000 zł nadal mieści się w 50% zapisanej straty).
     rok_powstania = 2025
     _rok_ze_strata(conn, rok_powstania, "100000.00")
     strata_id = straty.wstaw_strate(
@@ -217,9 +218,7 @@ def test_zmiana_ksiag_po_wyliczeniu_straty_odmowa_nie_cicha_roznica(conn):
         uwagi=None,
     )
     straty.wstaw_odliczenie(conn, strata_id=strata_id, rok=2026, kwota=D("50000"), jednorazowe=False)
-    # Zmiana księgi roku powstania: dochód 2025 zmieniony na -60 000 zł. Ta sama
-    # ścieżka co `wylicz`: księgi roku są już zamknięte, więc porównanie kwoty ze stratą
-    # odmawia (program nie cicho przelicza straty).
-    conn.execute("UPDATE strata_z_lat SET kwota = '60000.00' WHERE id = ?", (strata_id,))
+    conn.execute("UPDATE kpir_wpis SET kol12_zakup_towarow = '60000.00' WHERE rok = ?", (rok_powstania,))
+    conn.commit()
     with pytest.raises(PodatkiError, match="nie zgadza się z księgami"):
         deklaracja.wylicz_narastajaco(conn, "2026-01", "2026-12")

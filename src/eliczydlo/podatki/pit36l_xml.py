@@ -116,10 +116,12 @@ class Pozycja:
 @dataclass(frozen=True)
 class PozycjaTekstowa:
     """Pozycja tekstowa (`TZnakowy`), np. źródło straty (poz. 38). Nie wchodzi
-    do sum ani do wydruku kwot: ma własne pole w `PozycjeZeznania`."""
+    do sum ani do wydruku kwot. `przed` to numer pozycji z kwotą, przed którą
+    pozycja tekstowa stoi w sekwencji schematu (P_38 przed P_39)."""
 
     poz: str
     tekst: str
+    przed: str
 
 
 @dataclass(frozen=True)
@@ -312,7 +314,7 @@ def pozycje(
     ]
     tekstowe: list[PozycjaTekstowa] = []
     if strata != _ZERO:
-        tekstowe.append(PozycjaTekstowa("P_38", "pozarolnicza działalność gospodarcza"))
+        tekstowe.append(PozycjaTekstowa("P_38", "pozarolnicza działalność gospodarcza", "P_39"))
         zeznanie.append(Pozycja("P_39", "Straty z lat ubiegłych", strata))
     if p41 > _ZERO:
         zeznanie.append(
@@ -433,9 +435,10 @@ def buduj_xml(
     el(osoba, "DataUrodzenia", podatnik.data_urodzenia.isoformat(), poz="P_10")
 
     szczegoly = el(root, "PozycjeSzczegolowe")
-    for t in poz.tekstowe:
-        el(szczegoly, t.poz, t.tekst)
     for p in poz.zeznanie:
+        for t in poz.tekstowe:
+            if t.przed == p.poz:
+                el(szczegoly, t.poz, t.tekst)
         el(szczegoly, p.poz, _tekst(p.poz, p.kwota))
     # Poz. 178: „W poz. 178–189 należy podać liczbę załączników” — jeden PIT/B.
     el(szczegoly, "P_178", "1")
