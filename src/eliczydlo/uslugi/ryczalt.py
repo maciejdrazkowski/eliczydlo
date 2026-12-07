@@ -328,6 +328,10 @@ def skoryguj_przychod(
                 )
             _wymaga_formy_ryczalt(conn, data_uzyskania)
             kwota_zapisu = -kwota
+            # Poza blokiem `with` mypy nie zawęża `wpis` do wartości (menedżer kontekstu może
+            # połknąć wyjątek), więc pola wpisu bierzemy tu, gdzie `wpis` jest pewny.
+            punkt = wpis.punkt
+            stawka = wpis.stawka_procent
             id_korekty = _wstaw_wiersz(
                 conn,
                 data_wpisu=data_wpisu,
@@ -356,8 +360,8 @@ def skoryguj_przychod(
         data_uzyskania=data_uzyskania,
         numer_dowodu=numer,
         kwota=kwota_zapisu,
-        punkt=wpis.punkt,
-        stawka_procent=wpis.stawka_procent,
+        punkt=punkt,
+        stawka_procent=stawka,
         korygowany_id=id_wpisu,
     )
 
