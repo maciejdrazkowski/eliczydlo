@@ -197,6 +197,33 @@ def test_ekran_ma_dokladnie_jeden_przycisk_glowny(qtbot, watek_gotowy):
     assert glowne[0] is ekran._przycisk_wyslij
 
 
+def test_ustaw_metode_tri_stan_wylacza_jpk_i_nie_zgaduje_miesiecznej(qtbot, watek_gotowy):
+    """Tri-stan `_ustaw_metode`: „nie dotyczy” (VAT nie dotyczy) i „nieznana”
+    (brak profilu) wyłączają przyciski JPK i nie podają miesięcznego formularza;
+    metoda z profilu nazywa formularz, który powstanie (JPK_V7K albo JPK_V7M)."""
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranVatJpk(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+
+    ekran._ustaw_metode("nie_dotyczy")
+    assert ekran._grupa_okres.title() == "Rejestry VAT za okres (VAT nie dotyczy)"
+    assert not ekran._przycisk_generuj_v7m.isEnabled()
+    assert not ekran._przycisk_wyslij.isEnabled()
+    assert ekran._przycisk_generuj_v7m.toolTip().startswith("Wyłączony: VAT za ten okres")
+
+    ekran._ustaw_metode(None)
+    assert ekran._grupa_okres.title() == "Rejestry VAT za okres (metoda JPK nieznana)"
+    assert not ekran._przycisk_generuj_v7m.isEnabled()
+    assert ekran._przycisk_generuj_v7m.toolTip().startswith("Wyłączony, dopóki profil")
+
+    ekran._ustaw_metode("kwartalna")
+    assert ekran._przycisk_generuj_v7m.text() == "Generuj JPK_V7K"
+
+    ekran._ustaw_metode("miesieczna")
+    assert ekran._przycisk_generuj_v7m.text() == "Generuj JPK_V7M"
+
+
 def test_baner_pokazuje_status_czynny_gdy_skonfigurowany(qtbot, tmp_path):
     cfg = _cfg(tmp_path, status_vat="czynny")
     sciezka_bazy = tmp_path / "test.db"
