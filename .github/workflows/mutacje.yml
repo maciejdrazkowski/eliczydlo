@@ -143,12 +143,12 @@ jobs:
                   print(f"BŁĄD KONFIGURACJI: zbieranie listy zakończyło się kodem {int(kod)}. Nieznany identyfikator daje kod 4, brak testów kod 5.")
                   return 1
               if zbieranie.odznaczone:
-                  print(f"BŁĄD KONFIGURACJI: {zbieranie.odznaczone} test(y) z listy odznaczono znacznikiem z addopts (ksef_test, rclone_test, siec_test). Odznaczony test nie dowodzi niczego.")
+                  print(f"BŁĄD KONFIGURACJI: odznaczono znacznikiem z addopts (ksef_test, rclone_test, siec_test) testów: {zbieranie.odznaczone}. Odznaczony test nie dowodzi niczego.")
                   return 1
               if zbieranie.zebrane != liczba:
-                  print(f"BŁĄD KONFIGURACJI: z {liczba} identyfikatorów zebrano {zbieranie.zebrane} testów. Każdy wpis ma być dokładnie jednym testem, parametryzowany test podaj z nawiasami przypadku.")
+                  print(f"BŁĄD KONFIGURACJI: zebrano testów: {zbieranie.zebrane}, wpisów w liście: {liczba}. Każdy wpis ma być dokładnie jednym testem, parametryzowany test podaj z nawiasami przypadku.")
                   return 1
-              print(f"Zebrano {zbieranie.zebrane} testów z {liczba} identyfikatorów.")
+              print(f"Zebrano testów: {zbieranie.zebrane}, wpisów w liście: {liczba}.")
               return 0
 
 
@@ -162,13 +162,13 @@ jobs:
               pominiete = int(zestaw.get("skipped", "0"))
               bledy = int(zestaw.get("failures", "0")) + int(zestaw.get("errors", "0"))
               if pominiete:
-                  print(f"BŁĄD KONFIGURACJI: {pominiete} test(y) pominięto w biegu. Pominięty test nie dowodzi niczego.")
+                  print(f"BŁĄD KONFIGURACJI: pominięto w biegu testów: {pominiete}. Pominięty test nie dowodzi niczego.")
                   return 1
               if uruchomione != liczba:
-                  print(f"BŁĄD KONFIGURACJI: uruchomiono {uruchomione} testów z {liczba} identyfikatorów.")
+                  print(f"BŁĄD KONFIGURACJI: uruchomionych testów: {uruchomione}, wpisów w liście: {liczba}.")
                   return 1
               if bledy:
-                  print(f"BŁĄD: {bledy} test(y) z listy padło.")
+                  print(f"BŁĄD: testów z listy, które padły: {bledy}.")
                   return 1
               return 0
 
@@ -243,7 +243,7 @@ jobs:
             echo "BŁĄD KONFIGURACJI: odniesienie nie uruchomiło wszystkich testów z listy (szczegóły wyżej)." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
-          echo "Odniesienie zielone: $liczba identyfikatorów przeszło bez mutacji." | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Odniesienie zielone: przeszły wszystkie wpisy z listy bez mutacji (wpisów: $liczba)." | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Testy mutacji (commit z mutacją)
         # Działa tylko po zielonym odniesieniu. Kod pytest 1 to wykrycie, 0 to przeżycie
@@ -273,7 +273,7 @@ jobs:
           case "$kod" in
             0)
               if python "$RUNNER_TEMP/mutacja_pomocnik.py" junit "$RUNNER_TEMP/junit-mutacja.xml" "$liczba"; then
-                echo "MUTACJA PRZEŻYŁA: wszystkie testy z listy przeszły (identyfikatorów: $liczba). Test nie wykrywa tej mutacji, trzeba go poprawić." | tee -a "$GITHUB_STEP_SUMMARY"
+                echo "MUTACJA PRZEŻYŁA: wszystkie testy z listy przeszły (wpisów w liście: $liczba). Test nie wykrywa tej mutacji, trzeba go poprawić." | tee -a "$GITHUB_STEP_SUMMARY"
                 exit 0
               fi
               exit 1
