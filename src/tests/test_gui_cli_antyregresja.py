@@ -41,6 +41,7 @@ def test_gui_i_cli_dają_te_same_kwoty_dla_tych_samych_danych(conn, tmp_path):
         rok=2026,
         miesiac="2026-08",
         data_zdarzenia=date(2026, 8, 20),
+        kraj_kontrahenta="PL",
         nip_kontrahenta="1111111111",
         nazwa_kontrahenta="Gmina Testowa",
         opis="Faktura testowa",

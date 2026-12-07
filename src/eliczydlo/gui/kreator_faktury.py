@@ -1160,6 +1160,14 @@ class KreatorFakturyDialog(QDialog):
                 "Faktura wystawiona — sprawdź białą listę VAT",
                 "\n\n".join(wystawienie.ostrzezenia_bialej_listy),
             )
+        # 0 WDT i np II: przypomnienie o informacji podsumowującej VAT UE (art. 100 ust. 3).
+        # Faktura już powstała, więc to ostrzeżenie, nie blokada.
+        if wystawienie.ostrzezenia_vat_ue:
+            QMessageBox.warning(
+                self,
+                "Faktura wystawiona — VAT UE",
+                "\n\n".join(wystawienie.ostrzezenia_vat_ue),
+            )
         #: bliźniak /, ten sam mechanizm dla innego ostrzeżenia —
         # `ostrzezenia_bezpieczenstwa` jedzie w `WynikWystawienia` od 
         # (usunięty stamtąd `print` w `core/sekrety.py` — plaintext hasło do

@@ -76,7 +76,7 @@ from typing import Callable, Mapping
 
 import httpx
 
-from eliczydlo.bledy import FakturyError, KonfiguracjaError
+from eliczydlo.bledy import BladFormularzaFakturyError, FakturyError, KonfiguracjaError
 from eliczydlo.core import dziennik as core_dziennik
 from eliczydlo.core.config import FORMY_PRAWNE, RODZAJ_KSIEGI, Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -783,6 +783,20 @@ class WynikWystawieniaIZadekretowania:
     rejestr_vat_id: int
 
 
+def sprawdz_walute_ksiegowa(waluta: str) -> None:
+    """Księgi handlowe księgują kwoty jak złote, więc faktura w walucie obcej nie ma dekretu.
+
+    `BladFormularzaFakturyError`, nie `FakturyError`: okno i strona pokazują ją przy polu
+    „waluta”, a CLI drukuje ją jak pozostałe odmowy formularza. Wołane przed rezerwacją numeru
+    i wysyłką, w domenie i w adapterze."""
+    if waluta != "PLN":
+        raise BladFormularzaFakturyError(
+            "waluta",
+            "faktura w walucie obcej nie jest jeszcze obsługiwana na księgach handlowych "
+            "(spółka): dekret nie przelicza kwot na złote. Nic nie zostało wysłane.",
+        )
+
+
 def wystaw_zadekretuj_i_zasil_rejestr(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -829,6 +843,7 @@ def wystaw_zadekretuj_i_zasil_rejestr(
     tylko o KPiR — po było nieprawdą, a `dane/eksport/` spółki
     zostawał pusty po `faktury wystaw`."""
     wymagaj_ksiegi_handlowe(cfg)
+    sprawdz_walute_ksiegowa(zbuduj_dane("PROBA").waluta)
     # Szata graficzna PDF czytana PRZED wysyłką do KSeF: zły wpis [faktura]
     # w config.toml ma odmówić, zanim faktura trafi do rejestru krajowego,
     # a nie zostawić jej tam bez wizualizacji.

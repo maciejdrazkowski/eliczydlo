@@ -236,6 +236,8 @@ def zaksieguj_przychod_i_eksportuj(
             rok=rok,
             miesiac=miesiac,
             data_zdarzenia=data_zdarzenia,
+            # Ręczny wpis przychodu przyjmuje tylko NIP (CLI `--nip`): kontrahent krajowy.
+            kraj_kontrahenta="PL",
             nip_kontrahenta=nip_kontrahenta,
             nazwa_kontrahenta=nazwa_kontrahenta,
             opis=opis,

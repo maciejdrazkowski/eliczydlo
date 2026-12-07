@@ -87,6 +87,8 @@ class WierszDoPrzejrzenia:
     kwota: Decimal
     opis: str
     kandydat: Kandydat | None  # None = program nie ma ŻADNEJ propozycji
+    #: Dlaczego nie ma propozycji z przyczyny rachunku (brak w kartotece, brak waluty); pusty, gdy waluta znana.
+    powod_braku: str = ""
 
 
 @dataclass(frozen=True)
@@ -435,6 +437,27 @@ def _waluta_wyciagu(conn: sqlite3.Connection, rachunek_wlasny: str) -> str | Non
     return None if wiersz is None else wiersz["waluta"]
 
 
+def _powod_braku_waluty(conn: sqlite3.Connection, rachunek_wlasny: str) -> str:
+    """Powód, dla którego rachunek własny nie daje waluty do dopasowania. Pusty napis = waluta znana.
+
+    Program nie zgaduje PLN (migracja 0026): rachunek bez wpisu w kartotece albo bez waluty to
+    odmowa, a ten napis mówi, która z dwóch rzeczy jest prawdą."""
+    if not rachunek_wlasny.strip():
+        return "wyciąg nie podaje numeru rachunku własnego"
+    wiersz = conn.execute(
+        "SELECT id, waluta FROM rachunek_bankowy WHERE iban_znormalizowany = ?",
+        (_klucz_iban(rachunek_wlasny),),
+    ).fetchone()
+    if wiersz is None:
+        return "rachunku nie ma w kartotece bankowej (bank rachunek dodaj)"
+    if wiersz[1] is None:
+        return (
+            f"rachunek w kartotece nie ma waluty; ustaw ją: bank rachunek ustaw-walute "
+            f"--id {wiersz[0]} --waluta KOD. Program nie zgaduje PLN."
+        )
+    return ""
+
+
 def dopasuj_pozycje(conn: sqlite3.Connection, pozycja_id: int) -> Kandydat | None:
     """Zwraca propozycję dopasowania dla jednej pozycji wyciągu — albo
     `None`, gdy program nie ma żadnego kandydata. NIE zapisuje niczego do
@@ -489,7 +512,7 @@ def _wiersze_nierozliczone(conn: sqlite3.Connection, *, okres: str | None = None
         warunki.append("substr(data_waluty, 1, 7) = ?")
         parametry.append(okres)
     sql = (
-        "SELECT id, data_waluty, kwota, opis FROM wyciag_pozycja "
+        "SELECT id, data_waluty, kwota, opis, rachunek_wlasny FROM wyciag_pozycja "
         f"WHERE {' AND '.join(warunki)} ORDER BY id"
     )
     return conn.execute(sql, parametry).fetchall()
@@ -571,8 +594,15 @@ def dopasuj_wszystkie(conn: sqlite3.Connection) -> RaportDopasowania:
                         "UPDATE wyciag_pozycja SET pewnosc_dopasowania = 'niepewne' WHERE id = ?",
                         (p["id"],),
                     )
+                powod_braku = "" if kandydat is not None else _powod_braku_waluty(conn, p["rachunek_wlasny"])
                 do_przejrzenia.append(
-                    WierszDoPrzejrzenia(pozycja_id=p["id"], kwota=kwota, opis=p["opis"] or "", kandydat=kandydat)
+                    WierszDoPrzejrzenia(
+                        pozycja_id=p["id"],
+                        kwota=kwota,
+                        opis=p["opis"] or "",
+                        kandydat=kandydat,
+                        powod_braku=powod_braku,
+                    )
                 )
 
     return RaportDopasowania(dopasowane_automatycznie=tuple(dopasowane), do_przejrzenia=tuple(do_przejrzenia))

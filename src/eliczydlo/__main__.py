@@ -2170,7 +2170,7 @@ def _wystaw_fakture_w_ksiegach(
         )
         conn.close()
         return 1
-    except FakturyError as e:
+    except (FakturyError, BladFormularzaFakturyError) as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
@@ -2195,6 +2195,8 @@ def _wystaw_fakture_w_ksiegach(
         print(f"  OSTRZEŻENIE: {ostrzezenie}")
     for ostrzezenie in wystawienie.ostrzezenia_bezpieczenstwa:
         print(f"  OSTRZEŻENIE (sekrety): {ostrzezenie}")
+    for ostrzezenie in wystawienie.ostrzezenia_vat_ue:
+        print(f"  UWAGA VAT UE: {ostrzezenie}")
 
     print(f"  PDF: {wynik.sciezka_pdf}")
     print(f"  zadekretowano w dzienniku księgowań: dekret id={wynik.dekret_id}")
@@ -2375,6 +2377,8 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
         print(f"  OSTRZEŻENIE: {ostrzezenie}")
     for ostrzezenie in wystawienie.ostrzezenia_bezpieczenstwa:
         print(f"  OSTRZEŻENIE (sekrety): {ostrzezenie}")
+    for ostrzezenie in wystawienie.ostrzezenia_vat_ue:
+        print(f"  UWAGA VAT UE: {ostrzezenie}")
 
     print(f"  PDF: {wynik.sciezka_pdf}")
     print(
@@ -2498,6 +2502,8 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
         print(f"  OSTRZEŻENIE: {ostrzezenie}")
     for ostrzezenie in wystawienie.ostrzezenia_bezpieczenstwa:
         print(f"  OSTRZEŻENIE (sekrety): {ostrzezenie}")
+    for ostrzezenie in wystawienie.ostrzezenia_vat_ue:
+        print(f"  UWAGA VAT UE: {ostrzezenie}")
     print(f"  PDF: {wynik.sciezka_pdf}")
     print(f"  zaksięgowano w KPIR: kpir_wpis id={wynik.kpir_wpis_id}")
     print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
@@ -5515,6 +5521,27 @@ def _polecenie_bank_rachunek_dodaj(args: argparse.Namespace) -> int:
         return 1
 
     print(f"Rachunek #{rachunek_id} dodany do kartoteki.")
+    conn.close()
+    return 0
+
+
+def _polecenie_bank_rachunek_ustaw_walute(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import bank as uslugi_bank
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_bank.ustaw_walute_rachunku(
+            conn,
+            args.id,
+            args.waluta,
+            kontekst=_kontekst(cfg, f"bank rachunek ustaw-walute #{args.id}"),
+        )
+    except BankError as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(f"Rachunek #{args.id}: waluta {args.waluta}.")
     conn.close()
     return 0
 
@@ -9819,6 +9846,17 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--id", type=int, required=True, help="numer rachunku w kartotece"
     )
 
+    bank_rachunek_ustaw_walute_parser = bank_rachunek_sub.add_parser(
+        "ustaw-walute",
+        help="ustaw walutę rachunku, który jej nie ma (wyciąg jej nie podaje); znanej nie zmienia",
+    )
+    bank_rachunek_ustaw_walute_parser.add_argument(
+        "--id", type=int, required=True, help="numer rachunku w kartotece"
+    )
+    bank_rachunek_ustaw_walute_parser.add_argument(
+        "--waluta", required=True, help="kod ISO 4217 wielkimi literami, np. PLN albo EUR"
+    )
+
     bank_rachunek_lista_parser = bank_rachunek_sub.add_parser(
         "lista", help="wypisz kartotekę rachunków bankowych"
     )
@@ -11032,6 +11070,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_bank_rachunek_dodaj(args)
             if args.rachunek_polecenie == "ustaw-domyslny":
                 return _polecenie_bank_rachunek_ustaw_domyslny(args)
+            if args.rachunek_polecenie == "ustaw-walute":
+                return _polecenie_bank_rachunek_ustaw_walute(args)
             if args.rachunek_polecenie == "lista":
                 return _polecenie_bank_rachunek_lista(args)
             if args.rachunek_polecenie == "dezaktywuj":

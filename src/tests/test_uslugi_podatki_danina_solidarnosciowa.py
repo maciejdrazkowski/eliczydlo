@@ -75,6 +75,7 @@ def _rok_2026_skala_gotowy(conn: sqlite3.Connection, *, przychod: str = "50000.0
         rok=2026,
         miesiac="2026-01",
         data_zdarzenia=date(2026, 1, 10),
+        kraj_kontrahenta="PL",
         nip_kontrahenta="9990001122",
         nazwa_kontrahenta="Kontrahent",
         opis="Faktura 1",

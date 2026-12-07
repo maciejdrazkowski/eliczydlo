@@ -42,6 +42,7 @@ def _baza(tmp_path: Path) -> tuple[Path, core_config.Konfiguracja, sqlite3.Conne
         rok=2026,
         miesiac="2026-08",
         data_zdarzenia=date(2026, 8, 20),
+        kraj_kontrahenta="PL",
         nip_kontrahenta="1111111111",
         nazwa_kontrahenta="Kontrahent Testowy",
         opis="Faktura testowa",

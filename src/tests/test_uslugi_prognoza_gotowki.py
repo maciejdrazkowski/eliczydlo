@@ -154,6 +154,7 @@ def _zaksieguj_listopad(conn) -> int:
         rok=2026,
         miesiac="2026-11",
         data_zdarzenia=date(2026, 11, 10),
+        kraj_kontrahenta="PL",
         nip_kontrahenta="1111111111",
         nazwa_kontrahenta="Gmina Testowa",
         opis="Usługa",

@@ -232,6 +232,85 @@ def _ustal_adres(
     return rekord.adres
 
 
+def _kontrahent_zagraniczny(
+    conn: sqlite3.Connection,
+    *,
+    lp: int,
+    rok: int,
+    zrodlo_typ: str | None,
+    zrodlo_id: int | None,
+) -> tuple[str, str]:
+    """K_5A (nazwa) i K_5B (adres) kontrahenta spoza Polski, czyli wiersza, którego kol.5
+    niesie kod kraju inny niż PL.
+
+    Cache `kontrahenci` zna wyłącznie NIP, więc dla numeru zagranicznego nie ma w nim
+    adresu. Adres i nazwę bierze się z faktury, z której wiersz powstał
+    (`faktura_sprzedazy.nabywca_nazwa` i `nabywca_adres`, ten sam zapis co na PDF).
+    Wiersz bez faktury źródłowej nie ma skąd wziąć adresu: program odmawia,
+    zamiast wstawić cokolwiek zastępczego."""
+    if zrodlo_typ != "faktura_sprzedazy" or zrodlo_id is None:
+        raise VatJpkError(
+            f"Wiersz lp={lp} (rok {rok}): kontrahent zagraniczny bez faktury sprzedaży jako "
+            "źródła. Adres kontrahenta (K_5B) bierze się tylko z faktury, a program nie "
+            "zgaduje adresu. Generowanie JPK_PKPiR PRZERWANE.",
+            kod="jpk.brak_adresu_kontrahenta",
+        )
+    rekord = conn.execute(
+        "SELECT nabywca_nazwa, nabywca_adres FROM faktura_sprzedazy WHERE id = ?",
+        (zrodlo_id,),
+    ).fetchone()
+    if rekord is None:
+        raise VatJpkError(
+            f"Wiersz lp={lp} (rok {rok}): faktura źródłowa id={zrodlo_id} nie istnieje.",
+            kod="jpk.brak_adresu_kontrahenta",
+        )
+    return rekord[0] or "", rekord[1] or ""
+
+
+def _wiersz_pkpir(conn: sqlite3.Connection, cfg: Konfiguracja, w: sqlite3.Row) -> WierszPKPIR:
+    """Jeden wiersz KPiR z bazy do obiektu w pamięci (K_5A/K_5B ustalane tu, nie w bazie)."""
+    kraj, _ = _rozbij_identyfikator(w["kol5_id_podatkowy_kraj"])
+    if kraj is not None and kraj != "PL":
+        kol6_nazwa, kol7_adres = _kontrahent_zagraniczny(
+            conn,
+            lp=w["lp"],
+            rok=w["rok"],
+            zrodlo_typ=w["zrodlo_typ"],
+            zrodlo_id=w["zrodlo_id"],
+        )
+    else:
+        kol6_nazwa = w["kol6_nazwa"]
+        kol7_adres = _ustal_adres(
+            conn,
+            cfg,
+            lp=w["lp"],
+            rok=w["rok"],
+            kol5_id_podatkowy_kraj=w["kol5_id_podatkowy_kraj"],
+        )
+    return WierszPKPIR(
+        lp=w["lp"],
+        rok=w["rok"],
+        data_zdarzenia=w["data_zdarzenia"],
+        kol3_nr_ksef=w["kol3_nr_ksef"],
+        kol4_nr_dowodu=w["kol4_nr_dowodu"],
+        kol5_id_podatkowy_kraj=w["kol5_id_podatkowy_kraj"],
+        kol6_nazwa=kol6_nazwa,
+        kol7_adres=kol7_adres,
+        kol8_opis=w["kol8_opis"],
+        kol9=_dec(w["kol9_wartosc_sprzedanych_towarow"]),
+        kol10=_dec(w["kol10_pozostale_przychody"]),
+        kol11=_dec(w["kol11_razem_przychod"]),
+        kol12=_dec(w["kol12_zakup_towarow"]),
+        kol13=_dec(w["kol13_koszty_uboczne_zakupu"]),
+        kol14=_dec(w["kol14_wynagrodzenia"]),
+        kol15=_dec(w["kol15_pozostale_wydatki"]),
+        kol16=_dec(w["kol16_razem_wydatki"]),
+        kol17_wolna=_dec(w["kol17_wolna"]) if w["kol17_wolna"] is not None else None,
+        kol18_koszty_br=_dec(w["kol18_koszty_br"]),
+        kol19_uwagi=w["kol19_uwagi"],
+    )
+
+
 def zbierz(conn: sqlite3.Connection, cfg: Konfiguracja, rok: int) -> DaneRokuPKPIR:
     """Zbiera wiersze `kpir_wpis` danego roku (`ORDER BY lp` —
     deterministyczne, tożsame z kolejnością zapisu do księgi) i dane
@@ -259,37 +338,7 @@ def zbierz(conn: sqlite3.Connection, cfg: Konfiguracja, rok: int) -> DaneRokuPKP
     rows = conn.execute(
         "SELECT * FROM kpir_wpis WHERE rok = ? ORDER BY lp", (rok,)
     ).fetchall()
-    wiersze = tuple(
-        WierszPKPIR(
-            lp=w["lp"],
-            rok=w["rok"],
-            data_zdarzenia=w["data_zdarzenia"],
-            kol3_nr_ksef=w["kol3_nr_ksef"],
-            kol4_nr_dowodu=w["kol4_nr_dowodu"],
-            kol5_id_podatkowy_kraj=w["kol5_id_podatkowy_kraj"],
-            kol6_nazwa=w["kol6_nazwa"],
-            kol7_adres=_ustal_adres(
-                conn,
-                cfg,
-                lp=w["lp"],
-                rok=w["rok"],
-                kol5_id_podatkowy_kraj=w["kol5_id_podatkowy_kraj"],
-            ),
-            kol8_opis=w["kol8_opis"],
-            kol9=_dec(w["kol9_wartosc_sprzedanych_towarow"]),
-            kol10=_dec(w["kol10_pozostale_przychody"]),
-            kol11=_dec(w["kol11_razem_przychod"]),
-            kol12=_dec(w["kol12_zakup_towarow"]),
-            kol13=_dec(w["kol13_koszty_uboczne_zakupu"]),
-            kol14=_dec(w["kol14_wynagrodzenia"]),
-            kol15=_dec(w["kol15_pozostale_wydatki"]),
-            kol16=_dec(w["kol16_razem_wydatki"]),
-            kol17_wolna=_dec(w["kol17_wolna"]) if w["kol17_wolna"] is not None else None,
-            kol18_koszty_br=_dec(w["kol18_koszty_br"]),
-            kol19_uwagi=w["kol19_uwagi"],
-        )
-        for w in rows
-    )
+    wiersze = tuple(_wiersz_pkpir(conn, cfg, w) for w in rows)
 
     return DaneRokuPKPIR(
         rok=rok,
@@ -394,10 +443,8 @@ def _kontrahent_adres(w: WierszPKPIR) -> str:
 def _rozbij_identyfikator(kol5: str | None) -> tuple[str | None, str | None]:
     """K_4A (kod kraju) / K_4B (nr identyfikacji podatkowej) — schema
     dzieli na dwa pola to, co `kpir.model` zapisuje razem w kol.5 jako
-    jeden ciąg 'PL{nip}' (nie przewiduje osobnej kolumny na
-    kod kraju). Zakres programu to wyłącznie kontrahenci krajowi
-    — pierwsze dwa znaki 'PL' to jedyny oczekiwany
-    prefiks."""
+    jeden ciąg: kod kraju ISO (dwa znaki) i numer bez prefiksu. Dla
+    kontrahenta krajowego to 'PL{nip}', dla zagranicznego np. 'DE{numer VAT UE}'."""
     if not kol5:
         return None, None
     return kol5[:2], kol5[2:]

@@ -655,6 +655,13 @@ class _Uklad:
             c.drawString(_LEWY + 3 * mm, y, tekst)
             y -= 9 * mm
 
+        if d.czy_odwrotne_obciazenie:
+            # Napis wymagany art. 106e ust. 1 pkt 18 ustawy o VAT: np II, podatek rozlicza nabywca.
+            y -= 1.5 * mm
+            y = self._akapit(
+                c, _LEWY, y, "odwrotne obciążenie", _POGRUBIONA, 8.5, szer, 4 * mm,
+            )
+
         if d.tryb_vat == "zwolniony_113":
             y -= 1.5 * mm
             c.setFillColor(_SZARY)

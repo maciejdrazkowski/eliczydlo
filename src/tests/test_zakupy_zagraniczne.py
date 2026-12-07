@@ -204,6 +204,7 @@ def test_zaliczka_pit_za_pazdziernik_0_a_za_listopad_107(cfg, conn):
             rok=2026,
             miesiac=miesiac,
             data_zdarzenia=date.fromisoformat(f"{miesiac}-10"),
+            kraj_kontrahenta="PL",
             nip_kontrahenta="9990001122",
             nazwa_kontrahenta="Kontrahent",
             opis="Faktura",

@@ -301,6 +301,26 @@ def dodaj_rachunek(
         return rachunek_id
 
 
+def ustaw_walute_rachunku(
+    conn: sqlite3.Connection, rachunek_id: int, waluta: str, *, kontekst: Kontekst
+) -> None:
+    """Ustawia walutę rachunku własnego, który jej nie ma. Waluta NULL to odmowa dopasowania,
+    a nie zgadywany PLN (migracja 0026), więc użytkownik podaje ją jawnie. Znanej waluty nie
+    zmienia się w miejscu: dopasowania już policzono w tej walucie."""
+    from eliczydlo.bank import rachunki as bank_rachunki
+
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            bank_rachunki.ustaw_walute_rachunku(conn, rachunek_id, waluta)
+            dziennik.zapisz(
+                conn,
+                operacja="rachunek_bankowy_ustaw_walute",
+                encja="rachunek_bankowy",
+                encja_id=rachunek_id,
+                dane_po={"waluta": waluta},
+            )
+
+
 def ustaw_rachunek_domyslny(
     cfg: Konfiguracja, conn: sqlite3.Connection, rachunek_id: int, *, kontekst: Kontekst
 ) -> None:

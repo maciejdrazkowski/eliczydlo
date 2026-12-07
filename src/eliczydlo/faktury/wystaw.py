@@ -132,6 +132,8 @@ class WynikWystawienia:
     #: `offline` (brak uwierzytelnienia w ogóle) i w normalnym przebiegu
     #: online (DPAPI/self-signed testowy).
     ostrzezenia_bezpieczenstwa: list[str] = field(default_factory=list)
+    #: Przypomnienie o informacji podsumowującej VAT UE przy 0 WDT i np II (`DaneFaktury.ostrzezenia_vat_ue`).
+    ostrzezenia_vat_ue: list[str] = field(default_factory=list)
 
 
 def _sprawdz_zastepowana(conn: sqlite3.Connection, faktura_id: int) -> None:
@@ -550,6 +552,7 @@ def wystaw(
             ostrzezenia_bialej_listy=ostrzezenia_bialej,
             rachunek_iban=rachunek_iban,
             rachunek_bank=rachunek_bank,
+            ostrzezenia_vat_ue=list(dane.ostrzezenia_vat_ue),
         )
 
     srodowisko = srodowisko or cfg.ksef_srodowisko_domyslne
@@ -699,4 +702,5 @@ def wystaw(
         rachunek_iban=rachunek_iban,
         rachunek_bank=rachunek_bank,
         ostrzezenia_bezpieczenstwa=list(sesja.ostrzezenia_bezpieczenstwa),
+        ostrzezenia_vat_ue=list(dane.ostrzezenia_vat_ue),
     )

@@ -261,6 +261,7 @@ def _przychod(conn: sqlite3.Connection, miesiac: str, kwota: str, nr: int) -> No
         rok=2026,
         miesiac=miesiac,
         data_zdarzenia=date.fromisoformat(f"{miesiac}-10"),
+        kraj_kontrahenta="PL",
         nip_kontrahenta="9990001122",
         nazwa_kontrahenta="Kontrahent",
         opis=f"Faktura {nr}",

@@ -487,11 +487,7 @@ def wystaw_fakture(
         )
     # Księgi handlowe (spółka) księgują kwoty jak złote: dekret i rozrachunek
     # wzięłyby kwotę w walucie za złotówki. Odmowa przed numerem i wysyłką.
-    if zbuduj_dane("PROBA").waluta != "PLN":
-        raise BladFormularzaFakturyError(
-            "waluta",
-            "faktura w walucie obcej nie jest jeszcze obsługiwana na księgach handlowych "
-            "(spółka): dekret nie przelicza kwot na złote. Nic nie zostało wysłane.")
+    uslugi_ksiegi_dokumenty.sprawdz_walute_ksiegowa(zbuduj_dane("PROBA").waluta)
     return uslugi_ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
         cfg,
         conn,

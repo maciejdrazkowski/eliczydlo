@@ -101,6 +101,7 @@ def zaksieguj_przychod_z_faktury(
         rok=dzien_przychodu.year,
         miesiac=okres_miesieczny(dzien_przychodu),
         data_zdarzenia=dzien_przychodu,
+        kraj_kontrahenta=dane.nabywca.kod_kraju,
         nip_kontrahenta=dane.nabywca.nip,
         nazwa_kontrahenta=dane.nabywca.nazwa,
         opis=f"Faktura {wynik.numer}",
@@ -166,6 +167,7 @@ class FakturaNiezaksiegowana:
     netto: Decimal
     nabywca_nip: str
     nabywca_nazwa: str
+    nabywca_kod_kraju: str
     potwierdzono_9a: bool
     brak_kpir: bool
     brak_rejestru_vat: bool
@@ -195,6 +197,7 @@ SELECT
     COALESCE(f.netto_pln_kpir, f.netto) AS netto,
     f.nabywca_nip       AS nabywca_nip,
     f.nabywca_nazwa     AS nabywca_nazwa,
+    f.nabywca_kod_kraju AS nabywca_kod_kraju,
     f.potwierdzono_9a   AS potwierdzono_9a,
     (k.id IS NULL)      AS brak_kpir,
     (r.id IS NULL)      AS brak_rejestru_vat
@@ -267,6 +270,7 @@ def niezaksiegowane(conn: sqlite3.Connection) -> list[FakturaNiezaksiegowana]:
                 netto=Decimal(w["netto"] or "0"),
                 nabywca_nip=w["nabywca_nip"] or "",
                 nabywca_nazwa=w["nabywca_nazwa"] or "",
+                nabywca_kod_kraju=w["nabywca_kod_kraju"],
                 potwierdzono_9a=bool(w["potwierdzono_9a"]),
                 brak_kpir=bool(w["brak_kpir"]),
                 brak_rejestru_vat=bool(w["brak_rejestru_vat"]),
@@ -413,6 +417,7 @@ def dokoncz_ksiegowanie(
                             rok=faktura.rok,
                             miesiac=miesiac,
                             data_zdarzenia=data_wystawienia,
+                            kraj_kontrahenta=faktura.nabywca_kod_kraju,
                             nip_kontrahenta=faktura.nabywca_nip,
                             nazwa_kontrahenta=faktura.nabywca_nazwa,
                             opis=f"Faktura {faktura.numer}",
@@ -789,7 +794,7 @@ def _zaksieguj_korekte_w_kpir(cfg: Konfiguracja, conn: sqlite3.Connection, faktu
     w = conn.execute(
         """
         SELECT k.numer, k.nr_ksef, k.netto, k.typ_korekty, k.data_wystawienia,
-               k.nabywca_nip, k.nabywca_nazwa, k.potwierdzono_9a,
+               k.nabywca_nip, k.nabywca_nazwa, k.nabywca_kod_kraju, k.potwierdzono_9a,
                f.id AS korygowana_id, f.numer AS numer_korygowanej
           FROM faktura_sprzedazy AS k
           JOIN faktura_sprzedazy AS f ON f.id = k.koryguje_fakture_id
@@ -820,6 +825,7 @@ def _zaksieguj_korekte_w_kpir(cfg: Konfiguracja, conn: sqlite3.Connection, faktu
         rok=rok,
         miesiac=miesiac,
         data_zdarzenia=data_zdarzenia,
+        kraj_kontrahenta=w["nabywca_kod_kraju"],
         nip_kontrahenta=w["nabywca_nip"],
         nazwa_kontrahenta=w["nabywca_nazwa"],
         opis=f"Korekta {w['numer']} do {w['numer_korygowanej']}",

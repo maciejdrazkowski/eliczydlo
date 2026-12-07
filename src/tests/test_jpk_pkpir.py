@@ -181,6 +181,7 @@ def _zbuduj_rok_syntetyczny(conn: sqlite3.Connection) -> int:
         rok=rok,
         miesiac="2026-09",
         data_zdarzenia=date(2026, 9, 10),
+        kraj_kontrahenta="PL",
         nip_kontrahenta=_NIP_GMINY,
         nazwa_kontrahenta="Gmina Testowa",
         opis="Usługi doradcze wg umowy 1/2026",

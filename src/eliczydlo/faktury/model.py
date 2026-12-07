@@ -297,6 +297,13 @@ class KursNbp:
             raise ValueError(f"Kurs NBP dotyczy waluty obcej, otrzymano {self.waluta!r}.")
         if not self.kurs.is_finite() or self.kurs <= 0:
             raise ValueError("Kurs NBP musi być skończoną liczbą dodatnią.")
+        # Kurs trafia do `KursWaluty` FA(3): zwykły zapis dziesiętny, do 6 miejsc po
+        # przecinku (`fractionDigits=6`, wzorzec `-?([1-9]\d{0,15}|0)(\.\d{1,6})?`).
+        if not re.fullmatch(r"(?:[1-9]\d{0,15}|0)(?:\.\d{1,6})?", str(self.kurs)):
+            raise ValueError(
+                f"Kurs NBP {self.kurs} ma więcej niż 6 miejsc po przecinku albo zapis z wykładnikiem; "
+                "KSeF przyjmuje zwykły zapis dziesiętny do 6 miejsc."
+            )
         if not re.fullmatch(r"\d{1,3}/A/NBP/\d{4}", self.tabela):
             raise ValueError(
                 f"Numer tabeli NBP {self.tabela!r} nie ma kształtu '173/A/NBP/2026'."
@@ -464,6 +471,35 @@ class DaneFaktury:
         """Faktura dokumentuje wewnątrzwspólnotową dostawę towarów (stawka 0 WDT)."""
         return any(p.stawka_vat == "0 WDT" for p in self.pozycje)
 
+    @property
+    def czy_odwrotne_obciazenie(self) -> bool:
+        """Usługa z art. 100 ust. 1 pkt 4 (np II): podatek rozlicza usługobiorca, więc
+        na fakturze jest napis „odwrotne obciążenie” (art. 106e ust. 1 pkt 18) i P_18 = 1."""
+        return any(p.stawka_vat == "np II" for p in self.pozycje)
+
+    @property
+    def ostrzezenia_vat_ue(self) -> tuple[str, ...]:
+        """Ostrzeżenia przy stawkach 0 WDT i np II. Program nie składa informacji podsumowującej
+        i nie sprawdza numeru VAT UE w VIES, więc może tylko przypomnieć o tym obowiązku:
+        art. 100 ust. 1 pkt 1 i 4 oraz ust. 3 ustawy o VAT (termin: 25. dzień miesiąca następującego
+        po okresie). Stawka 0% WDT zależy też od rejestracji sprzedawcy jako podatnika VAT UE (art. 42 ust. 1)."""
+        ostrzezenia: list[str] = []
+        if self.czy_wdt:
+            ostrzezenia.append(
+                "faktura z 0 WDT: stawka 0% wymaga, że sprzedawca jest zarejestrowany jako podatnik VAT UE "
+                "i nabywca ma ważny numer VAT UE (art. 42 ust. 1 ustawy o VAT). Program tego nie sprawdza w VIES."
+            )
+        if self.czy_odwrotne_obciazenie:
+            ostrzezenia.append(
+                "faktura z np II (usługa z art. 28b): podatek rozlicza nabywca, a program nie sprawdza rejestracji."
+            )
+        if ostrzezenia:
+            ostrzezenia.append(
+                "informację podsumowującą VAT UE składasz sam (art. 100 ust. 1 pkt 1 i 4 ustawy o VAT), "
+                "do 25. dnia miesiąca następującego po okresie (art. 100 ust. 3)."
+            )
+        return tuple(ostrzezenia)
+
     def _sprawdz_walute(self) -> None:
         if not re.fullmatch(r"[A-Z]{3}", self.waluta):
             raise ValueError(f"Kod waluty {self.waluta!r} nie jest trzyliterowym kodem ISO 4217.")
@@ -546,6 +582,12 @@ class DaneFaktury:
             )
         if {"np I", "np II"} & stawki and nabywca.kod_kraju == "PL":
             raise ValueError("Stawki np I i np II dotyczą nabywcy spoza Polski.")
+        if "np II" in stawki and (nabywca.rodzaj_id != "vat_ue" or nabywca.kod_kraju not in KRAJE_UE):
+            raise ValueError(
+                "Stawka np II (art. 100 ust. 1 pkt 4 ustawy o VAT) dotyczy usług na rzecz "
+                "podatnika z numerem VAT UE z innego państwa członkowskiego. Dla pozostałych "
+                "nabywców zagranicznych właściwa jest np I."
+            )
 
     def _netto_w_zlotych(self, kurs: KursNbp | None) -> dict[str, Decimal]:
         netto = {stawka: n for stawka, (n, _vat) in self.sumy_per_stawka().items()}

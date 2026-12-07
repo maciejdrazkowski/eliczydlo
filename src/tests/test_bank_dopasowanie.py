@@ -121,6 +121,50 @@ def test_brak_dopasowania_gdy_waluta_rachunku_nieznana(conn):
     assert dop.dopasuj_pozycje(conn, pozycja_id) is None
 
 
+def test_powod_braku_gdy_rachunek_bez_waluty_w_kartotece(conn):
+    _rachunek_wlasny(conn, "PL99", None)
+    _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+    _dodaj_pozycje(conn, rachunek_wlasny="PL99", kwota=Decimal("1230.00"), opis="Zaplata za FV/2026/1")
+
+    raport = dop.dopasuj_wszystkie(conn)
+
+    assert [w.kandydat for w in raport.do_przejrzenia] == [None]
+    assert "nie ma waluty" in raport.do_przejrzenia[0].powod_braku
+
+
+def test_powod_braku_gdy_rachunku_nie_ma_w_kartotece(conn):
+    _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+    _dodaj_pozycje(conn, rachunek_wlasny="PL98", kwota=Decimal("1230.00"), opis="Zaplata za FV/2026/1")
+
+    raport = dop.dopasuj_wszystkie(conn)
+
+    assert "nie ma w kartotece" in raport.do_przejrzenia[0].powod_braku
+
+
+def test_ustawienie_waluty_rachunku_bez_waluty_odblokowuje_dopasowanie(conn):
+    from eliczydlo.bank import rachunki as bank_rachunki
+
+    _rachunek_wlasny(conn, "PL99", None)
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    pozycja_id = _dodaj_pozycje(
+        conn, rachunek_wlasny="PL99", kwota=Decimal("1230.00"), opis="Zaplata za FV/2026/1"
+    )
+    assert dop.dopasuj_pozycje(conn, pozycja_id) is None
+
+    rachunek_id = conn.execute("SELECT id FROM rachunek_bankowy").fetchone()[0]
+    bank_rachunki.ustaw_walute_rachunku(conn, rachunek_id, "PLN")
+
+    kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
+    assert kandydat is not None
+    assert kandydat.faktura_id == faktura_id
+
+    # Znanej waluty nie zmienia się w miejscu: dopasowania liczono w PLN.
+    with pytest.raises(BankError, match="ma już walutę PLN"):
+        bank_rachunki.ustaw_walute_rachunku(conn, rachunek_id, "EUR")
+
+
 def test_faktura_w_obcej_walucie_nie_dopasowana_do_rachunku_pln(conn):
     # Kwota wyciągu w PLN nie jest kwotą faktury w EUR, nawet przy tym samym brutto.
     _dodaj_fakture_sprzedazy(

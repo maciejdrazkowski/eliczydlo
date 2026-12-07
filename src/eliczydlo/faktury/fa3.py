@@ -192,7 +192,8 @@ def buduj_fa3(dane: DaneFaktury, data_wytworzenia: datetime | None = None) -> by
     adnotacje = etree.SubElement(fa, "Adnotacje")
     _el(adnotacje, "P_16", "2")  # metoda kasowa: nie
     _el(adnotacje, "P_17", "2")  # samofakturowanie: nie
-    _el(adnotacje, "P_18", "2")  # odwrotne obciążenie: nie
+    # Odwrotne obciążenie (XSD: "1" gdy nabywca rozlicza podatek): tylko np II, art. 100 ust. 1 pkt 4.
+    _el(adnotacje, "P_18", "1" if dane.czy_odwrotne_obciazenie else "2")
     # Obowiązkowy MPP (zadanie, art. 106e ust. 1 pkt 18a
     # ustawy o VAT): "1" gdy jakakolwiek pozycja jest z załącznika nr 15
     # ORAZ wartość brutto CAŁEJ faktury przekracza próg — patrz

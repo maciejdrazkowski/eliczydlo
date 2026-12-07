@@ -6,7 +6,11 @@ Liczby policzone ręcznie, nie odczytane z kodu: WDT 1000 EUR przy kursie VAT
 
 from __future__ import annotations
 
+import base64
+import re
+import zlib
 from datetime import date, datetime
+from pathlib import Path
 from decimal import Decimal
 from typing import Any
 
@@ -424,3 +428,87 @@ def test_faktura_wdt_z_inna_stawka_to_odmowa_bo_jeden_kurs_jednej_reguly():
             kurs=_KURS_VAT, kurs_pit=kpir_z_19_08,
             data=date(2026, 8, 25), data_sprzedazy=date(2026, 8, 20),
         )
+
+
+def _tresc_pdf(sciezka: Path) -> bytes:
+    """Strumienie PDF rozpakowane z Flate i ASCII85 (reportlab), jak w `test_faktury_rachunek_bankowy`."""
+    polaczone = b""
+    for strumien in re.findall(rb"stream\r?\n(.*?)endstream", sciezka.read_bytes(), re.DOTALL):
+        try:
+            polaczone += zlib.decompress(base64.a85decode(strumien.strip(), adobe=True))
+        except (zlib.error, ValueError):
+            continue
+    return polaczone
+
+
+def test_np_ii_tylko_dla_numeru_vat_ue_z_kraju_ue():
+    # art. 100 ust. 1 pkt 4: np II to usługi dla podatnika z numerem VAT UE z innego państwa członkowskiego.
+    nabywca_bez_vat_ue = Podmiot(
+        nip="A1B2C3", nazwa="Kunde AG", adres_l1="Weg 2", adres_l2="80331 Monachium",
+        kod_kraju="DE", rodzaj_id="nr_id",
+    )
+    with pytest.raises(ValueError, match="np II"):
+        _faktura(pozycje=(_poz("np II", "100.00"),), nabywca=nabywca_bez_vat_ue)
+    with pytest.raises(ValueError, match="np II"):
+        _faktura(pozycje=(_poz("np II", "100.00"),), nabywca=_NABYWCA_SPOZA_UE)
+    assert _faktura(pozycje=(_poz("np II", "100.00"),)).czy_odwrotne_obciazenie
+
+
+def test_p18_odwrotne_obciazenie_tylko_dla_np_ii(walidator):
+    xml_np_ii = buduj_fa3(_faktura(pozycje=(_poz("np II", "100.00"),)), data_wytworzenia=_CZAS)
+    xml_np_i = buduj_fa3(_faktura(pozycje=(_poz("np I", "100.00"),)), data_wytworzenia=_CZAS)
+
+    def p18(xml: bytes) -> str | None:
+        wezly = etree.fromstring(xml).xpath("//*[local-name()='P_18']")
+        assert len(wezly) == 1
+        return wezly[0].text
+
+    assert p18(xml_np_ii) == "1"
+    assert p18(xml_np_i) == "2"
+    assert walidator.waliduj(xml_np_ii).ok
+
+
+def test_pdf_np_ii_niesie_napis_odwrotne_obciazenie(tmp_path):
+    np_ii = generuj_pdf(
+        _faktura(pozycje=(_poz("np II", "100.00"),)), b"<Faktura/>",
+        srodowisko="test", nr_ksef=None, sciezka_wyjsciowa=tmp_path / "np_ii.pdf",
+    )
+    np_i = generuj_pdf(
+        _faktura(pozycje=(_poz("np I", "100.00"),)), b"<Faktura/>",
+        srodowisko="test", nr_ksef=None, sciezka_wyjsciowa=tmp_path / "np_i.pdf",
+    )
+    assert b"odwrotne" in _tresc_pdf(np_ii)
+    assert b"odwrotne" not in _tresc_pdf(np_i)
+
+
+def test_kurs_nbp_ponad_6_miejsc_albo_wykladnik_to_odmowa():
+    # KursWaluty w FA(3): fractionDigits=6 i zwykły zapis. Odmowa przed numerem, nie po XSD.
+    for zly in (Decimal("4.1234567"), Decimal("1E+1")):
+        with pytest.raises(ValueError, match="6 miejsc"):
+            KursNbp(waluta="EUR", kurs=zly, tabela="171/A/NBP/2026", data_publikacji=date(2026, 8, 24))
+    KursNbp(waluta="EUR", kurs=Decimal("4.123456"), tabela="171/A/NBP/2026", data_publikacji=date(2026, 8, 24))
+
+
+def test_odtworz_nabywca_zagraniczny_bez_nip_to_odmowa_z_powodem():
+    """XML nabywcy z numerem VAT UE nie ma NIP. Odtworzenie PDF ma odmówić z powodem,
+    a nie zgłosić brak elementu, który w takim pliku celowo nie występuje."""
+    from eliczydlo.faktury import odtworz
+
+    ns = odtworz._NS["f"]
+    podmiot = etree.fromstring(
+        f'<Podmiot2 xmlns="{ns}"><DaneIdentyfikacyjne><KodUE>DE</KodUE>'
+        "<NrVatUE>123456789</NrVatUE><Nazwa>Muster GmbH</Nazwa></DaneIdentyfikacyjne>"
+        "<Adres><KodKraju>DE</KodKraju><AdresL1>Hauptstr. 1</AdresL1></Adres></Podmiot2>"
+    )
+
+    with pytest.raises(ValueError, match="bez NIP"):
+        odtworz._podmiot(podmiot, nip_opcjonalny=True)
+
+
+def test_ostrzezenia_vat_ue_tylko_dla_wdt_i_np_ii():
+    wdt = _faktura(pozycje=(_poz("0 WDT", "100.00"),))
+    assert any("VAT UE" in o for o in wdt.ostrzezenia_vat_ue)
+    assert any("25. dnia" in o for o in wdt.ostrzezenia_vat_ue)
+    np_ii = _faktura(pozycje=(_poz("np II", "100.00"),))
+    assert any("np II" in o for o in np_ii.ostrzezenia_vat_ue)
+    assert _faktura(pozycje=(_poz("np I", "100.00"),)).ostrzezenia_vat_ue == ()
