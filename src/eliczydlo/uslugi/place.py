@@ -338,7 +338,7 @@ def _slownik_umowy(
     oswiadczenie: str | None,
     oswiadczenie_data: date | None,
     zakres: tuple[str, ...],
-) -> dict:
+) -> dict[str, object]:
     """Stan umowy do dziennika. PESEL tu nie trafia."""
     return {
         "ubezpieczony_id": ubezpieczony_id,

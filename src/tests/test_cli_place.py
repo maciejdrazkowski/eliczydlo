@@ -20,7 +20,7 @@ from eliczydlo.__main__ import main
 from tests.conftest import NIP_TESTOWY
 
 PESEL_ANNA = "90010100009"  # 1990-01-01, pracownik
-PESEL_STUDENTKA = "0022290027"  # 2000-02-29, student do 26 lat
+PESEL_STUDENTKA = "05261500209"  # 2005-06-15, student do 26 lat (granica 2031-06-15)
 
 
 @pytest.fixture

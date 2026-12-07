@@ -368,11 +368,12 @@ def test_normalizacja_stopy():
 
 
 # Daty w PESEL (fikcyjne numery z poprawną sumą kontrolną, daty policzone i sprawdzone
-# przez `data_urodzenia_z_pesel`): 0022290027 = 2000-02-29 (rok przestępny),
-# 9001010027 = 1990-01-01, 0032310023 = 2000-12-31.
-PESEL_STUDENTKA_29_LUTEGO = "0022290027"
-PESEL_1990 = "9001010027"
-PESEL_31_GRUDNIA = "0032310023"
+# przez `data_urodzenia_z_pesel`): 00222900207 = 2000-02-29 (rok przestępny),
+# 90010100207 = 1990-01-01, 00323100203 = 2000-12-31.
+PESEL_STUDENTKA_29_LUTEGO = "00222900207"
+PESEL_1990 = "90010100207"
+PESEL_31_GRUDNIA = "00323100203"
+PESEL_STUDENTKA_2005 = "05261500209"  # 2005-06-15, granica 26 lat: 2031-06-15
 
 
 def test_data_urodzenia_z_pesel_czyta_miesiac_i_stulecie():
@@ -452,7 +453,7 @@ def test_student_do_26_zakres_zdrowotne_gdy_umowa_konczy_sie_przed_urodzinami(co
         cfg,
         conn,
         kontekst,
-        pesel=PESEL_STUDENTKA_29_LUTEGO,
+        pesel=PESEL_STUDENTKA_2005,
         rodzaj="umowa_zlecenia",
         od="2026-01-01",
         do="2026-06-30",
@@ -472,7 +473,7 @@ def test_student_bez_daty_konca_to_odmowa_bo_zakres_nie_jest_jednoznaczny(conn, 
             cfg,
             conn,
             kontekst,
-            pesel=PESEL_STUDENTKA_29_LUTEGO,
+            pesel=PESEL_STUDENTKA_2005,
             rodzaj="umowa_zlecenia",
             od="2026-01-01",
             do=None,
@@ -605,3 +606,22 @@ def test_zakonczenie_stopy_i_jej_korekta_maja_dziennik(conn, kontekst, tmp_path)
             "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = ?", (operacja,)
         ).fetchone()[0] == 1, operacja
 
+
+def test_student_urodzony_29_lutego_bez_granicy_w_roku_zwyklym_odmawia(conn, kontekst, tmp_path):
+    # Student z 2000-02-29: 26. urodziny to 2026-02-29, którego nie ma. Program nie zgaduje
+    # dnia granicy, więc odmawia, zamiast wybrać 28 lutego albo 1 marca.
+    cfg = _cfg(tmp_path)
+    przed = _stan(conn)
+    with pytest.raises(NieprawidloweDaneError, match="nie istnieje w tym roku"):
+        _umowa(
+            cfg,
+            conn,
+            kontekst,
+            pesel=PESEL_STUDENTKA_29_LUTEGO,
+            rodzaj="umowa_zlecenia",
+            od="2026-01-01",
+            do="2026-06-30",
+            oswiadczenie="student_do_26",
+            oswiadczenie_data_tekst="2026-01-01",
+        )
+    assert _stan(conn) == przed

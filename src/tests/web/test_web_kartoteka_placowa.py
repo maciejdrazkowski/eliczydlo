@@ -14,6 +14,7 @@ from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, wiersze
 
 PESEL = "90010100009"
+PESEL_STUDENTKA = "05261500209"  # 2005-06-15, student do 26 lat
 URL = "/kartoteka-placowa"
 
 
@@ -294,6 +295,7 @@ def test_student_do_26_z_oswiadczeniem_daje_zakres_zdrowotne_bez_pesel_w_dzienni
     odp = _umowa(
         klient,
         csrf_sesji,
+        pesel=PESEL_STUDENTKA,
         rodzaj="umowa_zlecenia",
         kod_tytulu="041100",
         kup="procent20",
@@ -304,5 +306,6 @@ def test_student_do_26_z_oswiadczeniem_daje_zakres_zdrowotne_bez_pesel_w_dzienni
     )
     assert "Zapisano umowę" in odp.text, odp.text
     assert wiersze(ustawienia, "SELECT skladka FROM zakres_skladek_umowy") == [("zdrowotne",)]
-    assert PESEL not in odp.text
-    assert PESEL not in str(wiersze(ustawienia, "SELECT dane_po FROM dziennik_zdarzen"))
+    # PESEL studentki (ten, który poszedł do formularza) nie wraca ani na stronę, ani do dziennika.
+    assert PESEL_STUDENTKA not in odp.text
+    assert PESEL_STUDENTKA not in str(wiersze(ustawienia, "SELECT * FROM dziennik_zdarzen"))
