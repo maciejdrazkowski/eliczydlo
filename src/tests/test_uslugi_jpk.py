@@ -134,6 +134,11 @@ def _mock_handler_odrzucenie(request: httpx.Request) -> httpx.Response:
     raise AssertionError(f"nieoczekiwane żądanie: {request.method} {request.url}")
 
 
+def _mock_handler_nie_wolno(request: httpx.Request) -> httpx.Response:
+    """Każde żądanie to błąd: test używa go tam, gdzie straż ma odmówić przed siecią."""
+    raise AssertionError(f"żądanie nie powinno dojść do bramki: {request.method} {request.url}")
+
+
 def _mock_handler_zerwane_polaczenie(request: httpx.Request) -> httpx.Response:
     raise httpx.ConnectTimeout("połączenie zerwane w trakcie żądania", request=request)
 
@@ -643,25 +648,29 @@ def test_odmowa_proxy_nazywa_kod_i_wskazowke_innej_tresci(tmp_path, conn, kontek
 
 
 def test_straz_upo_odmawia_gdy_plik_wskazany_przez_inne_srodowisko(tmp_path, conn, kontekst):
-    """Plik `JPK_V7M_<okres>-UPO.xml` już wskazany przez wiersz produkcyjny nie może
-    być nadpisany wysyłką testową: straż odmawia przed wysyłką, bez wiersza próby."""
+    """Stary wiersz testowy wskazuje plik o nazwie produkcyjnej (`JPK_V7M_<okres>-UPO.xml`).
+    Wysyłka produkcyjna nie może go nadpisać: straż odmawia przed siecią, bez wiersza próby."""
     cfg = _cfg(tmp_path)
     _wstaw_deklaracje(conn, tmp_path, "2026-08")
     katalog = cfg.sciezka("biezace") / "2026" / "jpk"
     katalog.mkdir(parents=True)
-    plik_prod = katalog / "JPK_V7M_2026-08-UPO.xml"
-    plik_prod.write_bytes(b"<UPO>produkcyjne</UPO>")
+    plik_stary = katalog / "JPK_V7M_2026-08-UPO.xml"
+    plik_stary.write_bytes(b"<UPO>testowe</UPO>")
     conn.execute(
         "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status, sciezka_upo) "
-        "VALUES ('2026-08', 'dane_autoryzujace', 'prod', 'przetworzone', ?)",
-        (str(plik_prod),),
+        "VALUES ('2026-08', 'dane_autoryzujace', 'test', 'przetworzone', ?)",
+        (str(plik_stary),),
     )
     conn.commit()
 
-    with pytest.raises(VatJpkError, match="jpk.upo_kolizja_srodowisk|nadpisa"):
-        uslugi_jpk.wyslij_v7m_i_zapisz(cfg, conn, "2026-08", srodowisko="prod", kontekst=kontekst)
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler_nie_wolno)) as client:
+        with pytest.raises(VatJpkError, match="jpk.upo_kolizja_srodowisk|nadpisa") as blad:
+            uslugi_jpk.wyslij_v7m_i_zapisz(
+                cfg, conn, "2026-08", srodowisko="prod", client=client, kontekst=kontekst
+            )
 
-    assert plik_prod.read_bytes() == b"<UPO>produkcyjne</UPO>"
+    assert blad.value.kod == "jpk.upo_kolizja_srodowisk"
+    assert plik_stary.read_bytes() == b"<UPO>testowe</UPO>"
     assert _proby(conn) == []
 
 
@@ -673,6 +682,7 @@ def test_przenies_stare_upo_przenosi_plik_i_jest_idempotentne(tmp_path, conn, ko
     katalog.mkdir(parents=True)
     stary = katalog / "JPK_V7M_2026-08-UPO.xml"
     stary.write_bytes(b"<UPO>testowe</UPO>")
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
     conn.execute(
         "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status, sciezka_upo) "
         "VALUES ('2026-08', 'dane_autoryzujace', 'test', 'przetworzone', ?)",
@@ -707,6 +717,7 @@ def test_przenies_stare_upo_odmawia_gdy_cel_istnieje(tmp_path, conn, kontekst):
     stary.write_bytes(b"<UPO>stare</UPO>")
     cel = katalog / "JPK_V7M_2026-08-TEST-UPO.xml"
     cel.write_bytes(b"<UPO>inne</UPO>")
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
     conn.execute(
         "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status, sciezka_upo) "
         "VALUES ('2026-08', 'dane_autoryzujace', 'test', 'przetworzone', ?)",
@@ -724,6 +735,7 @@ def test_zamknij_probe_wymaga_nierozstrzygnietej_proby_i_zapisuje_dziennik(tmp_p
     """Zamknięcie ręczne zamyka tylko otwartą próbę jako odrzuconą i zostawia ślad
     w dzienniku z treścią pierwotnego błędu; bez próby odmawia."""
     cfg = _cfg(tmp_path)
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
     with pytest.raises(VatJpkError, match="jpk.brak_nierozstrzygnietej_proby|Nie ma"):
         uslugi_jpk.zamknij_probe_odrzucona(conn, "2026-08", "test", kontekst=kontekst)
 

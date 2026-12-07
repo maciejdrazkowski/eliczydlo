@@ -258,7 +258,7 @@ def test_status_odmowa_urzedu_jest_bramka_jpk_error_z_opisem(tmp_path):
 
     assert "Błąd walidacji" in str(blad.value)
     assert "P_14" in str(blad.value)
-    assert blad.value.kod == "jpk.bramka"
+    assert blad.value.kod == "jpk.bramka.odrzucenie"
 
 
 def test_status_nieznany_numer_300_to_odmowa(tmp_path):
@@ -317,7 +317,7 @@ def test_init_upload_odrzucony_daje_bramka_jpk_error_z_kodem_i_requestid(tmp_pat
     komunikat = str(blad.value)
     assert "InitUpload" in komunikat and "Metadane odrzucone" in komunikat and "REQ-77" in komunikat
     assert atrapa.metody_i_sciezki() == [("POST", "/api/Storage/InitUploadSigned")]
-    assert blad.value.kod == "jpk.bramka"
+    assert blad.value.kod == "jpk.bramka.odrzucenie"
 
 
 def test_init_upload_bez_numeru_referencyjnego_to_odmowa_kontraktu(tmp_path):
