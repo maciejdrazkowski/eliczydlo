@@ -285,6 +285,7 @@ class EkranSkrzynka(QWidget):
         #: (chwila po przefiltrowaniu) i przycisk „Przejdź" pyta o TO
         #: pole, nie o `currentRow`.
         self._zaznaczona: PozycjaSkrzynki | None = None
+        self._zajety = False
 
         # `naglowek_ekranu` (rola `tytul-ekranu`) zamiast
         # gołego `QLabel` + `<h2>` — stopień/grubość/kolor mają brać się
@@ -776,7 +777,9 @@ class EkranSkrzynka(QWidget):
         self._zaznaczona = pozycja
         kalendarzowa = self._zaznaczona_kalendarzowa()
         self._przycisk_potwierdz.setVisible(kalendarzowa)
-        self._przycisk_potwierdz.setEnabled(kalendarzowa)
+        # Zmiana zaznaczenia w czasie zlecenia nie może odblokować przycisku:
+        # drugie zlecenie tej samej pozycji skończyłoby się odmową.
+        self._przycisk_potwierdz.setEnabled(kalendarzowa and not self._zajety)
         if pozycja is None:
             self._szczegoly_tytul.setText("")
             self._pigulka_kategorii.ustaw(STAN_NIEZNANY, "—")
@@ -864,6 +867,7 @@ class EkranSkrzynka(QWidget):
         return pozycja is not None and pozycja.identyfikator.startswith(uslugi_monitoring.PREFIKS_POZYCJI)
 
     def _ustaw_zajety(self, zajety: bool) -> None:
+        self._zajety = zajety
         self._przycisk_pokaz.setEnabled(not zajety)
         self._pole_okres.setEnabled(not zajety)
         self._przycisk_kalendarz.setEnabled(not zajety)

@@ -3,24 +3,25 @@ ich przeglądu.
 
 Czujka przepisów (GitHub Actions, `src/scripts/sprawdz_przepisy.py`) pilnuje
 ŚWIATA: zgłasza nowelizacje i nowości w Dzienniku Ustaw. Ten moduł pilnuje
-REJESTRU: roczne publikacje mają zwyczajowe okna (rozporządzenie o
-minimalnym wynagrodzeniu do 15 września, komunikat ZUS do października,
-obwieszczenie o kwocie zdrowotnej do końca grudnia), a ich brak widać
-wyłącznie tu, na instancji użytkownika. Gdy okno minęło, a `podatki.
-rejestr_regul` nadal nie zna wartości na rok, do którego program je
-potrzebuje, skrzynka pracy dostaje pozycję „brak publikacji" z podstawą
-prawną terminu.
+REJESTRU: roczne publikacje mają swoje terminy (rozporządzenie o minimalnym
+wynagrodzeniu do 15 września, obwieszczenie o kwocie zdrowotnej do końca
+grudnia), a ich brak widać wyłącznie tu, na instancji użytkownika.
+
+Pozycja skrzynki pracy pojawia się od dnia alarmu publikacji, gdy rejestr
+reguł nie zna wartości na rok, do którego program ją potrzebuje. Dopóki okno
+publikacji trwa, jest to „ostrzeżenie"; po jego końcu „brak". Od dnia odmowy
+program liczy bez tej wartości, więc pozycja mówi już, że program odmawia.
 
 Program NICZEGO tu nie pobiera z sieci: czyta tylko rejestr reguł i tabelę
-potwierdzeń (migracja 0064). Pozycja znika sama, gdy rejestr dostanie
-regułę, albo na potwierdzenie przeglądu (`potwierdz`), które zostawia ślad
-w dzienniku zdarzeń. Rok następny dostaje własny identyfikator, więc
+potwierdzeń (migracja 0064). Potwierdzenie przeglądu ucisza pozycję do dnia
+odmowy, a potem pozycja wraca. Rok następny dostaje własny identyfikator, więc
 potwierdzenie ucisza wyłącznie rok, którego dotyczyło.
 
-Kalendarz prowadzi wyłącznie publikacje zasilające KLUCZE REJESTRU.
-Kwoty ZUS składkowe, progi ryczałtu, 30-krotność i wskaźnik waloryzacji
-kluczy w rejestrze nie mają, więc ich braku ten moduł nie widzi: pilnuje
-ich czujka i karty gotowości roku (`podatki.stawki.gotowosc_roku`)."""
+Kalendarz prowadzi wyłącznie publikacje zasilające KLUCZE REJESTRU i tylko
+dla osoby fizycznej: spółka czyta księgi handlowe, a te klucze jej nie
+dotyczą. Kwoty ZUS składkowe, progi ryczałtu, 30-krotność i wskaźnik
+waloryzacji nie mają klucza w rejestrze, więc ich braku ten moduł nie widzi:
+pilnuje ich czujka i karty gotowości roku (`podatki.stawki.gotowosc_roku`)."""
 
 from __future__ import annotations
 
@@ -30,10 +31,12 @@ from datetime import date
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import dziennik
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
-from eliczydlo.podatki import rejestr_regul
-from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.podatki import rejestr_regul
+from eliczydlo.uslugi import ksiegi_dokumenty
+from eliczydlo.uslugi.wejscie import operacja
 
 __all__ = [
     "Brak",
@@ -73,8 +76,8 @@ class KluczPublikacji:
 
 @dataclass(frozen=True)
 class Publikacja:
-    """Jedna roczna publikacja: okno, w którym się zwykle ukazuje, przepis
-    wyznaczający termin (albo jego brak) i klucze rejestru, które zasila."""
+    """Jedna roczna publikacja: okno, w którym się zwykle ukazuje, dzień
+    alarmu, przepis wyznaczający termin i klucze rejestru, które zasila."""
 
     identyfikator: str
     nazwa_krotka: str
@@ -82,8 +85,11 @@ class Publikacja:
     #: (miesiąc, dzień) początku i końca okna w roku publikacji.
     od: tuple[int, int]
     do: tuple[int, int]
-    #: Podstawa prawna terminu; dla publikacji bez terminu ustawowego zdanie
-    #: o zwyczajowym oknie.
+    #: (miesiąc, dzień) w roku publikacji, od którego pozycja pojawia się, gdy
+    #: rejestr nie zna wartości. Zwykle dzień po `do`; obwieszczenie alarmuje
+    #: przed końcem okna, żeby program ostrzegł, zanim zacznie odmawiać.
+    alarm: tuple[int, int]
+    #: Podstawa prawna terminu i data ogłoszenia, z której wynika okno.
     przepis_terminu: str
     klucze: tuple[KluczPublikacji, ...]
 
@@ -99,11 +105,16 @@ KALENDARZ: tuple[Publikacja, ...] = (
         ),
         od=(9, 1),
         do=(9, 15),
+        alarm=(9, 16),
         przepis_terminu=(
             "art. 2 ust. 5 ustawy z 10.10.2002 r. o minimalnym wynagrodzeniu "
             "za pracę (Dz.U. 2002 nr 200 poz. 1679): ogłoszenie do 15 "
             "września roku poprzedzającego (promulgacje 2022-2026: 15.09, "
-            "15.09, 13.09, 15.09, 15.09)"
+            "15.09, 13.09, 15.09, 15.09). Te same klucze składki zdrowotnej "
+            "ogłasza też ZUS w komunikacie (art. 81 ust. 2 ustawy o "
+            "świadczeniach opieki zdrowotnej, t.j. Dz.U. 2025 poz. 1461); "
+            "ustawa nie wiąże go z datą, więc osobnej pozycji dla komunikatu "
+            "nie ma"
         ),
         klucze=(
             KluczPublikacji(
@@ -124,36 +135,6 @@ KALENDARZ: tuple[Publikacja, ...] = (
         ),
     ),
     Publikacja(
-        identyfikator="komunikat-zus-zdrowotna",
-        nazwa_krotka="komunikat ZUS o składce zdrowotnej",
-        nazwa=(
-            "komunikat ZUS o podstawie wymiaru i kwocie składki na "
-            "ubezpieczenie zdrowotne"
-        ),
-        od=(8, 1),
-        do=(10, 31),
-        przepis_terminu=(
-            "art. 81 ust. 2 i 2d oraz art. 79a ust. 1 ustawy o "
-            "świadczeniach opieki zdrowotnej finansowanych ze środków "
-            "publicznych (t.j. Dz.U. 2025 poz. 1461); samej daty komunikatu "
-            "ustawa nie wyznacza, okno sierpień-październik jest zwyczajowe "
-            "(2026: 25 sierpnia), a alarm trwa do 31 stycznia, bo rok "
-            "składkowy zaczyna się 1 lutego"
-        ),
-        klucze=(
-            KluczPublikacji(
-                klucz=rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM,
-                odmowa=(2, 1),
-                co="minimalnej składki zdrowotnej",
-            ),
-            KluczPublikacji(
-                klucz=rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ,
-                odmowa=(2, 1),
-                co="minimalnej podstawy wymiaru składki zdrowotnej",
-            ),
-        ),
-    ),
-    Publikacja(
         identyfikator="obwieszczenie-kwota-zdrowotna",
         nazwa_krotka="obwieszczenie o kwocie zdrowotnej",
         nazwa=(
@@ -163,10 +144,12 @@ KALENDARZ: tuple[Publikacja, ...] = (
         ),
         od=(11, 1),
         do=(12, 31),
+        alarm=(12, 1),
         przepis_terminu=(
             "art. 30c ust. 2c ustawy o PIT (t.j. Dz.U. 2026 poz. 592): "
             "ogłoszenie do końca roku poprzedzającego (2027: M.P. 2026 poz. "
-            "1163 z 16.11.2026; 2026: M.P. 2025 poz. 1274 z 12.12.2025)"
+            "1163 z dnia 16.11.2026, ogł. 20.11.2026; 2026: M.P. 2025 poz. "
+            "1274 z dnia 12.12.2025, ogł. 17.12.2025)"
         ),
         klucze=(
             KluczPublikacji(
@@ -191,15 +174,18 @@ class BrakujacyKlucz:
 
 @dataclass(frozen=True)
 class Brak:
-    """Oczekiwana publikacja nie nadeszła po dacie granicznej."""
+    """Pozycja kalendarza widoczna w skrzynce: publikacja nie nadeszła, a rejestr
+    nie zna jej wartości. Stan "ostrzezenie" albo "brak"."""
 
     #: Kształt `monitoring:<publikacja>:<rok_graniczny>` — identyfikator
     #: pozycji skrzynki i potwierdzenia.
     identyfikator: str
     publikacja: Publikacja
-    #: Rok, którego okno publikacji minęło bez reguły na rok następny.
+    #: Rok publikacji, którego alarm już nastąpił (wartości potrzebne są na
+    #: rok następny).
     rok_graniczny: int
     brakujace: tuple[BrakujacyKlucz, ...]
+    stan: str
 
     @property
     def termin_odmowy(self) -> date:
@@ -216,25 +202,37 @@ class StanPublikacji:
     identyfikator: str
     publikacja: Publikacja
     rok_graniczny: int
-    #: "ok": rejestr zna wartości na rok odmowy. "brak": nie zna i nikt
-    #: nie potwierdził przeglądu. "potwierdzony": nie zna, a przegląd
-    #: potwierdzono (pozycji w skrzynce nie ma).
+    #: "ok": rejestr zna wartości na rok odmowy. "ostrzezenie": nie zna, okno
+    #: jeszcze trwa. "brak": nie zna, okno minęło albo program już odmawia.
+    #: "potwierdzony": nie zna, przegląd potwierdzono, a dzień odmowy jeszcze
+    #: nie nastąpił (pozycji w skrzynce nie ma).
     stan: str
     brakujace: tuple[BrakujacyKlucz, ...]
+    #: Data potwierdzenia przeglądu, jeśli był; zostaje także po dniu odmowy.
     potwierdzone_ts: str | None
+    #: Najwcześniejszy dzień odmowy spośród brakujących kluczy; None, gdy nic
+    #: nie brakuje.
+    termin_odmowy: date | None
 
 
-def _rok_graniczny(dzisiaj: date, koniec_okna: tuple[int, int]) -> int:
-    """Rok, którego data graniczna okna ostatnio minęła.
+def _dzis() -> date:
+    """Dzień kalendarzowy, gdy `potwierdz` dostaje go bez jawnej wartości.
+    Jedyne miejsce, które czyta zegar: testy podmieniają tę funkcję, a nie
+    nazwę `date` w module."""
+    return date.today()
 
-    Wymiar kalendarzowy, nie "rok bieżący": w listopadzie 2026 okno
-    obwieszczenia (grudzień) jeszcze trwa, więc ostatnio minęła granica
-    roku 2025 i pytamy o rok 2026; w połowie września okno rozporządzenia
-    (15.09) dopiero co minęło i pytamy już o rok następny."""
 
-    miesiac, dzien = koniec_okna
-    granica = date(dzisiaj.year, miesiac, dzien)
-    return dzisiaj.year if dzisiaj > granica else dzisiaj.year - 1
+def _rok_graniczny(dzisiaj: date, alarm: tuple[int, int]) -> int:
+    """Rok publikacji, której dzień alarmu ostatnio nastąpił.
+
+    Wymiar kalendarzowy, nie „rok bieżący": alarm rozporządzenia na rok Y
+    przypada 16 września roku Y, więc 15 września jeszcze pytamy o rok
+    poprzedni. Obwieszczenie alarmuje 1 grudnia, więc od tego dnia pytamy o
+    rok bieżący, a 30 listopada jeszcze o poprzedni."""
+    miesiac, dzien = alarm
+    if dzisiaj >= date(dzisiaj.year, miesiac, dzien):
+        return dzisiaj.year
+    return dzisiaj.year - 1
 
 
 def _znane_klucze(na_dzien: date) -> frozenset[str]:
@@ -254,16 +252,19 @@ def _potwierdzone(conn: sqlite3.Connection) -> dict[str, str]:
 
 
 def stan_kalendarza(
-    conn: sqlite3.Connection, *, dzisiaj: date
+    conn: sqlite3.Connection, *, cfg: Konfiguracja, dzisiaj: date
 ) -> tuple[StanPublikacji, ...]:
-    """Stan CAŁEGO kalendarza: każda publikacja z jednym z trzech stanów.
+    """Stan CAŁEGO kalendarza: każda publikacja z jednym ze stanów.
 
-    Publikacje "ok" i "potwierdzony" nie dają pozycji skrzynki, ale wydruk
-    stanu bez nich udawałby, że kalendarz jest krótszy, niż jest."""
+    Spółka kalendarza nie dostaje, więc pusty wynik znaczy „nie dotyczy", a nie
+    „wszystko w porządku". Publikacje "ok" i "potwierdzony" nie dają pozycji
+    skrzynki, ale wydruk stanu bez nich udawałby, że kalendarz jest krótszy."""
+    if ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        return ()
     potwierdzone = _potwierdzone(conn)
     wynik: list[StanPublikacji] = []
     for pub in KALENDARZ:
-        rok = _rok_graniczny(dzisiaj, pub.do)
+        rok = _rok_graniczny(dzisiaj, pub.alarm)
         identyfikator = f"{PREFIKS_POZYCJI}{pub.identyfikator}:{rok}"
         # Każdy klucz sprawdzany w swój dzień odmowy: publikacja może zasilać
         # klucze o różnych terminach, a znane na jeden dzień nie znaczy znane
@@ -284,35 +285,47 @@ def stan_kalendarza(
                     stan="ok",
                     brakujace=(),
                     potwierdzone_ts=None,
+                    termin_odmowy=None,
                 )
             )
             continue
+        termin = min(k.odmowa for k in brakujace)
         ts = potwierdzone.get(identyfikator)
+        if ts is not None and dzisiaj < termin:
+            stan = "potwierdzony"
+        elif dzisiaj <= date(rok, *pub.do):
+            stan = "ostrzezenie"
+        else:
+            stan = "brak"
         wynik.append(
             StanPublikacji(
                 identyfikator=identyfikator,
                 publikacja=pub,
                 rok_graniczny=rok,
-                stan="potwierdzony" if ts else "brak",
+                stan=stan,
                 brakujace=brakujace,
                 potwierdzone_ts=ts,
+                termin_odmowy=termin,
             )
         )
     return tuple(wynik)
 
 
-def braki(conn: sqlite3.Connection, *, dzisiaj: date) -> tuple[Brak, ...]:
-    """Oczekiwane publikacje, których brak po dacie granicznej jest widoczny
-    w rejestrze i niepotwierdzony — dane pozycji skrzynki pracy."""
+def braki(
+    conn: sqlite3.Connection, *, cfg: Konfiguracja, dzisiaj: date
+) -> tuple[Brak, ...]:
+    """Pozycje skrzynki pracy: ostrzeżenia i braki, których nikt nie potwierdził
+    przed dniem odmowy."""
     return tuple(
         Brak(
             identyfikator=s.identyfikator,
             publikacja=s.publikacja,
             rok_graniczny=s.rok_graniczny,
             brakujace=s.brakujace,
+            stan=s.stan,
         )
-        for s in stan_kalendarza(conn, dzisiaj=dzisiaj)
-        if s.stan == "brak"
+        for s in stan_kalendarza(conn, cfg=cfg, dzisiaj=dzisiaj)
+        if s.stan in ("ostrzezenie", "brak")
     )
 
 
@@ -320,30 +333,50 @@ def _data_odmowy_napis(dzien: date) -> str:
     return dzien.strftime("%d.%m.%Y")
 
 
+def _skutek(brak: Brak, dzisiaj: date) -> str:
+    """„program odmówi X od D" przed dniem odmowy, „program już odmawia X od D"
+    po nim: zdanie nie może czytać przeszłej daty jako przyszłej."""
+    czesci = []
+    for k in brak.brakujace:
+        czasownik = "już odmawia" if k.odmowa <= dzisiaj else "odmówi"
+        czesci.append(f"program {czasownik} {k.co} od {_data_odmowy_napis(k.odmowa)}")
+    return " oraz ".join(czesci)
+
+
 def tytul_braku(brak: Brak) -> str:
     rok_odmowy = brak.brakujace[0].odmowa.year
+    if brak.stan == "ostrzezenie":
+        return f"Ostrzeżenie: {brak.publikacja.nazwa_krotka} na {rok_odmowy} r."
     return f"Brak publikacji: {brak.publikacja.nazwa_krotka} na {rok_odmowy} r."
 
 
-def zdanie_braku(brak: Brak) -> str:
-    """„Brak publikacji X na rok R, program odmówi Y od D" z przepisem —
-    jedno zdanie o skutku, jedno o podstawie terminu."""
-    czesci = " oraz ".join(
-        f"{k.co} od {_data_odmowy_napis(k.odmowa)}" for k in brak.brakujace
-    )
+def zdanie_braku(brak: Brak, dzisiaj: date) -> str:
+    """Zdanie o skutku i zdanie o podstawie terminu. W oknie publikacji zamiast
+    twierdzenia o braku mówi, do kiedy okno trwa i co się stanie po nim."""
+    if brak.stan == "ostrzezenie":
+        koniec = _data_odmowy_napis(date(brak.rok_graniczny, *brak.publikacja.do))
+        return (
+            f"Okno publikacji trwa do {koniec}, a rejestr reguł nie zna jej "
+            f"wartości na {brak.rok_graniczny + 1} r. Jeśli publikacja nie "
+            f"nadejdzie, {_skutek(brak, dzisiaj)}. Podstawa terminu: "
+            f"{brak.publikacja.przepis_terminu}."
+        )
     return (
-        f"Oczekiwana publikacja nie nadeszła po dacie granicznej, a rejestr "
-        f"reguł nie zna jej wartości: program odmówi {czesci}. Podstawa "
+        "Oczekiwana publikacja nie nadeszła po dacie granicznej, a rejestr "
+        f"reguł nie zna jej wartości: {_skutek(brak, dzisiaj)}. Podstawa "
         f"terminu: {brak.publikacja.przepis_terminu}."
     )
 
 
-def naprawa_braku(brak: Brak) -> str:
-    """Czym pozycję zdjąć: reguła w rejestrze (program liczy dalej) albo
-    potwierdzenie przeglądu (człowiek przyjął do wiadomości)."""
+def naprawa_braku(brak: Brak, dzisiaj: date) -> str:
+    """Czym pozycję zdjąć: reguła w rejestrze (program liczy dalej) albo, dopóki
+    program jeszcze nie odmawia, potwierdzenie przeglądu (człowiek przyjął do
+    wiadomości). Po dniu odmowy potwierdzenie już nie działa, więc go nie podaje."""
+    regula = "Dopisz reguły do rejestru (podatki/rejestr_regul.py i moduł stawki)"
+    if dzisiaj >= brak.termin_odmowy:
+        return regula
     return (
-        "Dopisz reguły do rejestru (podatki/rejestr_regul.py i moduł "
-        f"stawki) albo potwierdź przegląd: python -m eliczydlo monitoring "
+        f"{regula} albo potwierdź przegląd: python -m eliczydlo monitoring "
         f"potwierdz --pozycja {brak.identyfikator}"
     )
 
@@ -352,28 +385,39 @@ def potwierdz(
     conn: sqlite3.Connection,
     identyfikator: str,
     *,
+    cfg: Konfiguracja,
     dzisiaj: date | None = None,
     kontekst: Kontekst,
 ) -> int:
     """Potwierdzenie przeglądu JEDNEJ pozycji kalendarza.
 
-    Odmowa, gdy pozycja o takim identyfikatorze dziś nie istnieje: rok bez
-    okna, rok z regułami w rejestrze albo pozycja już potwierdzona. Bez tej
-    odmowy `potwierdz` z dowolnym napisem uciszałby przyszłe lata, których
-    nikt jeszcze nie przejrzał. Ślad przeglądu zostaje w dzienniku."""
+    Odmowa, gdy pozycja dziś nie jest w skrzynce: rok bez okna, rok z regułami w
+    rejestrze, spółka, przegląd już potwierdzony albo dzień odmowy, od którego
+    potwierdzenie nie działa. Bez tej odmowy `potwierdz` z dowolnym napisem
+    uciszałby przyszłe lata, których nikt jeszcze nie przejrzał. Ślad przeglądu
+    zostaje w dzienniku zdarzeń."""
+    dzien = dzisiaj if dzisiaj is not None else _dzis()
     with operacja(conn, kontekst), transakcja(conn):
         # Stan liczony w tej samej transakcji co INSERT: gdyby odczyt był przed
         # BEGIN IMMEDIATE, drugie połączenie mogłoby potwierdzić tę pozycję
         # wężej, a UNIQUE dałby `IntegrityError` zamiast odmowy domenowej.
         stan = {
             s.identyfikator: s
-            for s in stan_kalendarza(conn, dzisiaj=dzisiaj or date.today())
+            for s in stan_kalendarza(conn, cfg=cfg, dzisiaj=dzien)
         }
         biezacy = stan.get(identyfikator)
-        if biezacy is None or biezacy.stan != "brak":
+        termin = biezacy.termin_odmowy if biezacy is not None else None
+        if (
+            biezacy is None
+            or biezacy.stan not in ("ostrzezenie", "brak")
+            or biezacy.potwierdzone_ts is not None
+            or termin is None
+            or dzien >= termin
+        ):
             raise NieprawidloweDaneError(
-                f"Pozycja {identyfikator} nie jest dziś w skrzynce: rok bez "
-                "okna, rok już znany rejestrowi albo przegląd już potwierdzony.",
+                f"Pozycja {identyfikator} nie jest dziś w skrzynce: rok bez okna, "
+                "rok już znany rejestrowi, spółka, przegląd już potwierdzony "
+                "albo dzień odmowy.",
                 kod="monitoring.pozycja_nieaktualna",
             )
         kursor = conn.execute(
@@ -392,14 +436,18 @@ def potwierdz(
 
 
 def raport_kalendarza(
-    conn: sqlite3.Connection, *, dzisiaj: date
+    conn: sqlite3.Connection, *, cfg: Konfiguracja, dzisiaj: date
 ) -> tuple[str, ...]:
     """Gotowe wiersze `monitoring stan` — każdy stan ma własną treść, bo
     „ok" bez uzasadnienia wyglądałoby jak ozdobnik."""
-    wiersze = [
-        f"Kalendarz publikacji na dzień {dzisiaj.isoformat()}"
-    ]
-    for s in stan_kalendarza(conn, dzisiaj=dzisiaj):
+    wiersze = [f"Kalendarz publikacji na dzień {dzisiaj.isoformat()}"]
+    if ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        wiersze.append(
+            "Kalendarz nie dotyczy spółki: publikacje zasilają klucze toru "
+            "osoby fizycznej."
+        )
+        return tuple(wiersze)
+    for s in stan_kalendarza(conn, cfg=cfg, dzisiaj=dzisiaj):
         granica = date(s.rok_graniczny, *s.publikacja.do)
         okno = (
             f"{date(s.rok_graniczny, *s.publikacja.od).strftime('%d.%m')}"
@@ -423,10 +471,12 @@ def raport_kalendarza(
                 publikacja=s.publikacja,
                 rok_graniczny=s.rok_graniczny,
                 brakujace=s.brakujace,
+                stan=s.stan,
             )
+            etykieta = "[ostrzezenie]  " if s.stan == "ostrzezenie" else "[brak]         "
             wiersze.append(
-                f"[brak]         {s.publikacja.nazwa_krotka} (okno {okno}): "
-                + zdanie_braku(brak)
+                f"{etykieta}{s.publikacja.nazwa_krotka} (okno {okno}): "
+                + zdanie_braku(brak, dzisiaj)
             )
-            wiersze.append(f"               {naprawa_braku(brak)}")
+            wiersze.append(f"               {naprawa_braku(brak, dzisiaj)}")
     return tuple(wiersze)

@@ -4051,7 +4051,8 @@ def potwierdz_monitoring(
     CLI (`monitoring potwierdz`) woła tę samą usługę wprost, jak `rozliczenie
     kalendarz` woła `uslugi.kalendarz`; parytet pilnuje `test_parytet_cli.py`.
 
-    `cfg` jest w sygnaturze, bo wątek bazy zawsze podaje `cfg, conn` jako
-    dwa pierwsze argumenty (`gui/watek_bazy.py`); sama usługa go nie czyta."""
-    return uslugi_monitoring.potwierdz(conn, identyfikator, kontekst=kontekst)
+    `cfg` idzie do usługi, która rozstrzyga tor księgowy (spółka kalendarza
+    nie ma); wątek bazy podaje `cfg, conn` jako dwa pierwsze argumenty
+    (`gui/watek_bazy.py`)."""
+    return uslugi_monitoring.potwierdz(conn, identyfikator, cfg=cfg, kontekst=kontekst)
 

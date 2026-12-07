@@ -987,6 +987,7 @@ def test_przycisk_potwierdz_idzie_przez_te_sama_usluge_co_cli_i_strona(
         ekran._przycisk_potwierdz.click()
 
     assert wywolania == [_ID_KALENDARZA]
+    assert not ekran._zajety
 
 
 def test_przycisk_potwierdz_jest_tylko_przy_pozycji_kalendarza(
@@ -1024,4 +1025,57 @@ def test_przycisk_potwierdz_zablokowany_w_czasie_zlecenia(
     ekran._ustaw_zajety(True)
     assert not ekran._przycisk_potwierdz.isEnabled()
     ekran._ustaw_zajety(False)
+    assert ekran._przycisk_potwierdz.isEnabled()
+
+
+def test_zmiana_zaznaczenia_w_czasie_zlecenia_nie_odblokowuje_przycisku(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """Zaznaczenie pozycji kalendarza w trakcie zlecenia nie zdejmuje blokady:
+    drugi klik trafiłby w to samo potwierdzenie. Blokadę zdejmuje dopiero
+    koniec zlecenia."""
+    cfg, watek, _ = watek_gotowy
+    _podmien(
+        monkeypatch,
+        _skrzynka_sztuczna(
+            (_pozycja(identyfikator=_ID_KALENDARZA, zrodlo="Kalendarz publikacji", cel_nawigacji=""),)
+        ),
+    )
+    ekran = _ekran(qtbot, cfg, watek)
+    with pomost_zadan.czekaj_na(qtbot, _POL_SKRZYNKA):
+        ekran.odswiez()
+
+    ekran._ustaw_zajety(True)
+    ekran._ustaw_szczegoly(_pozycja(identyfikator=_ID_KALENDARZA, zrodlo="Kalendarz publikacji", cel_nawigacji=""))
+    assert not ekran._przycisk_potwierdz.isEnabled()
+
+
+def test_odmowa_potwierdzenia_odblokowuje_przycisk_i_pokazuje_powod(
+    qtbot, watek_gotowy, monkeypatch, zapadka_okien_bledu
+):
+    """Odmowa usługi (pozycja nie jest już w skrzynce) wraca routerem błędów
+    do `_blad_potwierdzenia`: blokada znika, a komunikat pokazuje się w oknie."""
+    from eliczydlo.bledy import NieprawidloweDaneError
+
+    cfg, watek, _ = watek_gotowy
+    _podmien(
+        monkeypatch,
+        _skrzynka_sztuczna(
+            (_pozycja(identyfikator=_ID_KALENDARZA, zrodlo="Kalendarz publikacji", cel_nawigacji=""),)
+        ),
+    )
+
+    def odmowa(cfg, conn, identyfikator, *, kontekst):
+        raise NieprawidloweDaneError("Pozycja nie jest dziś w skrzynce.", kod="monitoring.pozycja_nieaktualna")
+
+    monkeypatch.setattr(polecenia, "potwierdz_monitoring", odmowa)
+    ekran = _ekran(qtbot, cfg, watek)
+    ekran.odswiez()
+    qtbot.waitUntil(lambda: ekran._przycisk_potwierdz.isEnabled(), timeout=5000)
+
+    ekran._przycisk_potwierdz.click()
+
+    qtbot.waitUntil(lambda: len(zapadka_okien_bledu) == 1, timeout=5000)
+    assert "nie jest dziś w skrzynce" in zapadka_okien_bledu[0].tekst
+    assert not ekran._zajety
     assert ekran._przycisk_potwierdz.isEnabled()

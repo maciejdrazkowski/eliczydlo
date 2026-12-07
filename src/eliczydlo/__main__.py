@@ -6579,9 +6579,9 @@ def _polecenie_monitoring_stan(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import monitoring as uslugi_monitoring
 
     dzien = date.fromisoformat(args.na_dzien) if args.na_dzien else date.today()
-    _, conn = _otworz_baze(args)
+    cfg, conn = _otworz_baze(args)
     try:
-        wiersze = uslugi_monitoring.raport_kalendarza(conn, dzisiaj=dzien)
+        wiersze = uslugi_monitoring.raport_kalendarza(conn, cfg=cfg, dzisiaj=dzien)
     finally:
         conn.close()
     for wiersz in wiersze:
@@ -6598,8 +6598,11 @@ def _polecenie_monitoring_potwierdz(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         wiersz_id = uslugi_monitoring.potwierdz(
-            conn, args.pozycja, kontekst=_kontekst(cfg, "monitoring potwierdz")
+            conn, args.pozycja, cfg=cfg, kontekst=_kontekst(cfg, "monitoring potwierdz")
         )
+    except NieprawidloweDaneError as e:
+        print(f"BŁĄD (kalendarz publikacji): {e}")
+        return 1
     finally:
         conn.close()
     print(f"Przegląd pozycji {args.pozycja} potwierdzony (wpis {wiersz_id}).")
