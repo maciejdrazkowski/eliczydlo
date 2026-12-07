@@ -774,7 +774,7 @@ class EkranSkrzynka(QWidget):
 
     def _ustaw_szczegoly(self, pozycja: PozycjaSkrzynki | None) -> None:
         self._zaznaczona = pozycja
-        kalendarzowa = pozycja is not None and pozycja.identyfikator.startswith(uslugi_monitoring.PREFIKS_POZYCJI)
+        kalendarzowa = self._zaznaczona_kalendarzowa()
         self._przycisk_potwierdz.setVisible(kalendarzowa)
         self._przycisk_potwierdz.setEnabled(kalendarzowa)
         if pozycja is None:
@@ -845,6 +845,9 @@ class EkranSkrzynka(QWidget):
             return
         self._ustaw_zajety(False)
         pokaz_blad_domenowy(self, wyjatek)
+        # Odmowa (pozycja już nie jest w skrzynce) znaczy, że lista na ekranie
+        # jest nieaktualna: czytamy ją od nowa, zamiast zostawiać znikniętą pozycję.
+        self.odswiez()
 
     def _przejdz(self) -> None:
         pozycja = self._zaznaczona
@@ -856,10 +859,17 @@ class EkranSkrzynka(QWidget):
     # Stan kontrolek
     # ------------------------------------------------------------------
 
+    def _zaznaczona_kalendarzowa(self) -> bool:
+        pozycja = self._zaznaczona
+        return pozycja is not None and pozycja.identyfikator.startswith(uslugi_monitoring.PREFIKS_POZYCJI)
+
     def _ustaw_zajety(self, zajety: bool) -> None:
         self._przycisk_pokaz.setEnabled(not zajety)
         self._pole_okres.setEnabled(not zajety)
         self._przycisk_kalendarz.setEnabled(not zajety)
+        # Drugi klik w czasie zlecenia wysłałby drugie potwierdzenie tej samej
+        # pozycji i skończyłby się odmową „pozycja nieaktualna”.
+        self._przycisk_potwierdz.setEnabled(not zajety and self._zaznaczona_kalendarzowa())
         if zajety:
             self._zdanie_stanu.setText(_TEKST_LADOWANIA)
             self._zaslona.pokaz("Wczytywanie danych…")
