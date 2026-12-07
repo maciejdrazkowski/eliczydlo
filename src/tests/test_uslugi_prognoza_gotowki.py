@@ -219,12 +219,16 @@ def _rachunek_kartoteki(conn, iban: str, waluta: str | None) -> None:
 
 def _udzial_zakupow_w_wydatkach_okna_30(dane) -> Decimal:
     """Wydatki okna 30 minus wpłaty podatków i ZUS tego okna: to, co
-    dołożyły faktury zakupu. Same wpłaty sprawdzają testy silnika."""
+    dołożyły faktury zakupu. Wpłaty `poza_suma` (zaległa składka
+    zdrowotna) nie są w wydatkach, więc też nie są odejmowane. Same
+    wpłaty sprawdzają testy silnika."""
     wplaty_30 = sum(
         (
             w.pozostalo
             for w in dane.wplaty
-            if w.okno in ("30", "po terminie") and w.pozostalo is not None
+            if w.okno in ("30", "po terminie")
+            and not w.poza_suma
+            and w.pozostalo is not None
         ),
         Decimal("0"),
     )
