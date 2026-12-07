@@ -462,7 +462,7 @@ def test_upo_bajty_base64_dekoduje_do_xml():
 
 
 def test_status_http_400_z_message_bez_kodu_to_odmowa_ostateczna(tmp_path):
-    """Kształt odpowiedzi widziany na żywo 2026-12-06 (środ. testowe MF):
+    """Kształt odpowiedzi środowiska testowego MF:
     HTTP 400 z JSON-em bez pola Code, tylko Message. Bramka ODPOWIAŁA,
     więc odmowa jest ostateczna — bez ponawiania."""
     atrapa = AtrapaBramki(

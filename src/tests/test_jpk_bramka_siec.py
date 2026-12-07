@@ -17,8 +17,8 @@ import httpx
 import pytest
 
 #: Host środowiska testowego usługi e-Dokumenty MF — potwierdzony
-#: swaggerem `https://test-e-dokumenty.mf.gov.pl/swagger/5.8.0/swagger.json`
-#: (odczyt 2026-12-06). Host produkcyjny tego testu NIE dotyka.
+#: swaggerem `https://test-e-dokumenty.mf.gov.pl/swagger/5.8.0/swagger.json`.
+#: Host produkcyjny tego testu NIE dotyka.
 _ADRES_TEST = "https://test-e-dokumenty.mf.gov.pl"
 
 
@@ -35,8 +35,8 @@ def test_status_nieznaneho_numeru_zwraca_kod_300_w_json_niezaleznie_od_http():
     assert isinstance(dane, dict)
     assert odpowiedz.status_code == 400
     # Treść odmowy siedzi w JSON niezależnie od kodu HTTP. Kształt pola
-    # zmiennał między odczytami (2026-11-04: Code=300 + Description,
-    # 2026-12-06: tylko Message) — stała jest treść po polsku i JSON, nie
+    # bywał różny — raz Code=300 + Description, raz tylko Message —
+    # stała jest treść po polsku i JSON, nie
     # nazwa pola; klient czyta Code, a gdy go nie ma, Message
     # (`jpk.bramka._status` + `_blad_odpowiedzi`).
     napisy = " ".join(str(v) for v in dane.values())
