@@ -153,41 +153,20 @@ def test_potwierdzenie_jest_powiazane_z_wplata_a_nie_lezace(repo):
         conn.close()
 
 
-def test_usuniecie_i_ponowne_dodanie_z_tym_samym_plikiem_uzywa_dokumentu(repo, capsys):
+def test_ponowne_dodanie_tego_samego_pliku_po_odmowie_nie_tworzy_drugiego_dokumentu(repo, capsys):
+    """Wpłata z plikiem nie znika, więc ten sam plik nie wraca do leżących. Drugie dodanie z tym
+    samym plikiem odmawia i nie tworzy drugiej kopii ani drugiej wpłaty."""
     potwierdzenie = repo / "potwierdzenie.pdf"
     potwierdzenie.write_bytes(b"%PDF przelew")
     assert _dodaj(repo, "--plik", str(potwierdzenie)) == 0
-    _cfg, conn = _baza(repo)
-    try:
-        (pierwsza,) = wplaty.lista(conn)
-    finally:
-        conn.close()
-    assert pierwsza.dokument_id is not None
-
-    assert _uruchom(repo, "podatki", "wplata", "usun", "--id", str(pierwsza.id)) == 0
-    _cfg, conn = _baza(repo)
-    try:
-        dokument = dokumenty_model.po_id(conn, pierwsza.dokument_id)
-        assert dokument is not None and dokument.encja_typ is None  # nie wskazuje widma
-    finally:
-        conn.close()
     capsys.readouterr()
 
-    assert _dodaj(repo, "--plik", str(potwierdzenie), kwota="1234,57") == 0
+    assert _dodaj(repo, "--plik", str(potwierdzenie), kwota="1234,57") == 1
 
     _cfg, conn = _baza(repo)
     try:
-        (druga,) = wplaty.lista(conn)
-        assert druga.dokument_id == pierwsza.dokument_id
+        assert len(wplaty.lista(conn)) == 1
         assert conn.execute("SELECT count(*) FROM dokument").fetchone()[0] == 1
-        dokument = dokumenty_model.po_id(conn, pierwsza.dokument_id)
-        assert dokument is not None
-        assert (dokument.encja_typ, dokument.encja_id) == ("wplata", druga.id)
-        assert '"dokument_ponownie_uzyty": true' in conn.execute(
-            "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'wplata_zapisana' "
-            "AND encja_id = ?",
-            (druga.id,),
-        ).fetchone()[0]
     finally:
         conn.close()
     assert len(list((repo / "dane" / "zalaczniki").iterdir())) == 1
@@ -206,34 +185,40 @@ def test_plik_innej_wplaty_to_odmowa_z_jej_numerem(repo, capsys):
 # --- Poprawki, ciąg dalszy ------------------------------------------------
 
 
-def test_usuniecie_wplaty_odwiazuje_potwierdzenie_i_zostawia_slad_w_dzienniku(repo):
+def test_usuniecie_wplaty_z_potwierdzeniem_odmawia_i_zostawia_wiersz_i_plik(repo, capsys):
     potwierdzenie = repo / "potwierdzenie.pdf"
     potwierdzenie.write_bytes(b"%PDF przelew")
     assert _dodaj(repo, "--plik", str(potwierdzenie)) == 0
     _cfg, conn = _baza(repo)
     try:
         (wpl,) = wplaty.lista(conn)
+        dokument_przed = dokumenty_model.po_id(conn, wpl.dokument_id)
     finally:
         conn.close()
+    capsys.readouterr()
 
-    assert _uruchom(repo, "podatki", "wplata", "usun", "--id", str(wpl.id)) == 0
+    assert _uruchom(repo, "podatki", "wplata", "usun", "--id", str(wpl.id)) == 1
+    assert "CO ZROBIĆ" in capsys.readouterr().out
 
     _cfg, conn = _baza(repo)
     try:
-        wpisy = conn.execute(
-            "SELECT encja, encja_id, dane_przed FROM dziennik_zdarzen "
-            "WHERE operacja = 'dokument_odwiazany'"
-        ).fetchall()
-        assert [(w[0], w[1]) for w in wpisy] == [("dokument", wpl.dokument_id)]
-        assert json.loads(wpisy[0][2]) == {"encja_typ": "wplata", "encja_id": wpl.id}
+        (zostala,) = wplaty.lista(conn)
+        assert zostala.dokument_id == wpl.dokument_id
+        dokument = dokumenty_model.po_id(conn, wpl.dokument_id)
+        assert dokument is not None and dokument.sciezka == dokument_przed.sciezka
+        assert conn.execute(
+            "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'dokument_odwiazany'"
+        ).fetchone()[0] == 0
+        assert conn.execute(
+            "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'wplata_usunieta'"
+        ).fetchone()[0] == 0
     finally:
         conn.close()
 
 
-def test_usuniecie_wplaty_odwiazuje_tez_dokument_powiazany_recznie(repo):
-    """Powiązanie z ekranu Dokumenty (`dokumenty powiaz`) ustawia tylko
-    `dokument.encja_*`, nie `wplata.dokument_id` — usunięcie wpłaty nie
-    może zostawić dokumentu wskazującego widmo."""
+def test_wplata_z_recznym_powiazaniem_dokumentu_tez_odmawia_usuniecia(repo, capsys):
+    """Powiązanie z ekranu Dokumenty (`dokumenty powiaz`) ustawia tylko `dokument.encja_*`, nie
+    `wplata.dokument_id`. Odmowa liczy oba wskazania, więc wpłata z takim dokumentem też zostaje."""
     assert _dodaj(repo) == 0
     _cfg, conn = _baza(repo)
     try:
@@ -247,18 +232,14 @@ def test_usuniecie_wplaty_odwiazuje_tez_dokument_powiazany_recznie(repo):
         conn.commit()
     finally:
         conn.close()
+    capsys.readouterr()
 
-    assert _uruchom(repo, "podatki", "wplata", "usun", "--id", str(wpl.id)) == 0
+    assert _uruchom(repo, "podatki", "wplata", "usun", "--id", str(wpl.id)) == 1
 
     _cfg, conn = _baza(repo)
     try:
+        assert [w.id for w in wplaty.lista(conn)] == [wpl.id]
         dokument = dokumenty_model.po_id(conn, dokument_id)
-        assert dokument is not None
-        assert (dokument.encja_typ, dokument.encja_id) == (None, None)
-        assert conn.execute(
-            "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'dokument_odwiazany' "
-            "AND encja_id = ?",
-            (dokument_id,),
-        ).fetchone()[0] == 1
+        assert (dokument.encja_typ, dokument.encja_id) == ("wplata", wpl.id)
     finally:
         conn.close()

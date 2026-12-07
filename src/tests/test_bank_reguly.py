@@ -790,6 +790,23 @@ def test_reczna_wplata_innego_okresu_przy_zgodnej_kwocie_i_dacie_odmawia(cfg, co
     assert bank_reguly.decyzja_pozycji(conn, pozycja_id) is None
 
 
+def test_ta_sama_data_i_okres_przy_innej_kwocie_odmawia_bliskosci(cfg, conn):
+    """Ten sam okres i ta sama data przy innej kwocie to wpłata bliska (odmowa), a nie druga wpłata."""
+    reczna = wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+        data_wplaty=date(2026, 11, 7),
+        okres="2026-11",
+        kwota=Decimal("1000.00"),
+    )
+    pozycja_id = _pozycja(conn, kwota=Decimal("-1073.00"), opis="PPL 26M11 / NIP 1122003017", rachunek=MIKRO)
+    with pytest.raises(BankError) as wyjatek:
+        uslugi_bank.zatwierdz_propozycje(cfg, conn, pozycja_id, kontekst=_kontekst("inna kwota, ten sam okres"))
+    assert wyjatek.value.kod == "bank.wplata_bliska"
+    assert [w.id for w in wplaty.lista(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT)] == [reczna]
+    assert bank_reguly.decyzja_pozycji(conn, pozycja_id) is None
+
+
 def test_reczna_skladka_zdrowotna_tego_samego_przelewu_zostaje_dowiazana(cfg, conn):
     """Uwaga 2, wariant ZUS: składka wpisana ręcznie za ten przelew zostaje dowiązana."""
     reczna = wplaty.zapisz(
@@ -989,6 +1006,17 @@ def _usun(cfg: Konfiguracja, conn: sqlite3.Connection, wplata_id: int) -> None:
     uslugi_podatki.usun_wplate(cfg, conn, wplata_id, kontekst=_kontekst("usunięcie wpłaty"))
 
 
+def _zapisz(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, rodzaj: str, data_tekst: str, okres: str, kwota_tekst: str
+) -> int:
+    """Zapis przez tę samą usługę co `podatki wplata dodaj` i zatwierdzenie propozycji: tylko tu jest bramka zapisu."""
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    return uslugi_podatki.zapisz_wplate(
+        cfg, conn, kontekst=_kontekst("zapis wpłaty"), rodzaj=rodzaj, data_tekst=data_tekst, okres=okres, kwota_tekst=kwota_tekst
+    )
+
+
 def _id_wplat(conn: sqlite3.Connection, rodzaj: str) -> list[int]:
     return [w.id for w in wplaty.lista(conn, rodzaj=rodzaj)]
 
@@ -1089,16 +1117,115 @@ def test_zlozenie_odrzucone_nie_blokuje_usuniecia(cfg, conn):
     assert wplata_id not in _id_wplat(conn, wplaty.RODZAJ_ZALICZKA_PIT)
 
 
-def test_zamkniety_miesiac_blokuje_usuniecie_wplaty(cfg, conn):
-    """Zamknięcie miesiąca okresu wpłaty blokuje usunięcie (VAT tak samo jak zaliczka)."""
-    wplata_id = wplaty.zapisz(
+def test_zamkniety_miesiac_nie_blokuje_usuniecia_ani_zapisu_wplaty(cfg, conn):
+    """Wpłata jest zdarzeniem kasowym, a nie zapisem księgi. Zamknięcie miesiąca KPiR, zarówno
+    okresu, jak i miesiąca daty wpłaty, nie blokuje usunięcia ani zapisu, dopóki nie ma złożonego zeznania."""
+    conn.execute("INSERT INTO zamkniecie_miesiaca (okres) VALUES ('2026-11'), ('2026-12')")
+    vat = wplaty.zapisz(
         conn, rodzaj=wplaty.RODZAJ_VAT, data_wplaty=date(2026, 12, 20), okres="2026-11", kwota=Decimal("500.00")
     )
-    conn.execute("INSERT INTO zamkniecie_miesiaca (okres) VALUES ('2026-11')")
+    _usun(cfg, conn, vat)
+    assert vat not in _id_wplat(conn, wplaty.RODZAJ_VAT)
+    skladka = _zapisz(
+        cfg, conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, data_tekst="2026-12-07", okres="2026-11", kwota_tekst="200,00"
+    )
+    _usun(cfg, conn, skladka)
+    assert skladka not in _id_wplat(conn, wplaty.RODZAJ_SKLADKA_ZDROWOTNA)
+
+
+def test_zapis_skladki_do_zlozonego_pit36l_odmawia_a_rok_nastepny_dziala(cfg, conn):
+    """Zapis jest symetryczny z usunięciem: wpłata wchodząca do złożonego zeznania nie powstaje.
+    Składka zapłacona w stycznii następnego roku wchodzi do zeznania tego roku."""
+    _zloz(conn, kanal="edeklaracje", rodzaj="PIT-36L", okres="2026")
+    with pytest.raises(NieprawidloweDaneError) as wyjatek:
+        _zapisz(
+            cfg, conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, data_tekst="2026-05-10", okres="2026-04", kwota_tekst="200,00"
+        )
+    assert wyjatek.value.kod == "podatki.wplata_zlozone_zeznanie"
+    assert "PIT-36L za 2026" in str(wyjatek.value)
+    assert _id_wplat(conn, wplaty.RODZAJ_SKLADKA_ZDROWOTNA) == []
+    w_2027 = _zapisz(
+        cfg, conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, data_tekst="2027-01-15", okres="2026-12", kwota_tekst="200,00"
+    )
+    assert _id_wplat(conn, wplaty.RODZAJ_SKLADKA_ZDROWOTNA) == [w_2027]
+
+
+def test_zeznanie_pit28_blokuje_zaliczke_pit_przy_usunieciu_i_zapisie(cfg, conn):
+    """PIT-28 (ryczałt) rozlicza zaliczki PIT per okres, więc jego złożenie blokuje wpłatę za rok
+    w obu kierunkach: usunięcie istniejącej i zapis nowej."""
+    wplata_id = wplaty.zapisz(
+        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, data_wplaty=date(2026, 11, 7), okres="2026-11", kwota=Decimal("1073.00")
+    )
+    _zloz(conn, kanal="edeklaracje", rodzaj="PIT-28", okres="2026")
+    with pytest.raises(NieprawidloweDaneError) as usuniecie:
+        _usun(cfg, conn, wplata_id)
+    assert usuniecie.value.kod == "podatki.wplata_zlozone_zeznanie"
+    assert "PIT-28 za 2026" in str(usuniecie.value)
+    with pytest.raises(NieprawidloweDaneError) as zapis:
+        _zapisz(cfg, conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, data_tekst="2026-12-07", okres="2026-12", kwota_tekst="1073,00")
+    assert zapis.value.kod == "podatki.wplata_zlozone_zeznanie"
+    assert _id_wplat(conn, wplaty.RODZAJ_ZALICZKA_PIT) == [wplata_id]
+
+
+def test_skladka_przy_zlozonym_pit36_skalowym_da_sie_usunac(cfg, conn):
+    """Zeznanie skalowe PIT-36 nie odlicza składki zdrowotnej, więc jego złożenie nie blokuje składki.
+    Blokuje ją wyłącznie PIT-36L (LOW 3 recenzji 4)."""
+    wplata_id = wplaty.zapisz(
+        conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, data_wplaty=date(2026, 3, 10), okres="2026-02", kwota=Decimal("200.00")
+    )
+    _zloz(conn, kanal="edeklaracje", rodzaj="PIT-36", okres="2026")
+    _usun(cfg, conn, wplata_id)
+    assert wplata_id not in _id_wplat(conn, wplaty.RODZAJ_SKLADKA_ZDROWOTNA)
+
+
+def test_zaliczka_cit_wchodzi_do_cit8_za_rok_poczatku_okresu_obrotowego(cfg, conn):
+    """Zaliczka CIT liczy się per okres do ewidencji CIT-8 za rok początku okresu obrotowego. CIT-8 za
+    poprzedni rok nie blokuje zaliczki bieżącego roku."""
+    from eliczydlo.ksiegi import model as ksiegi_model
+
+    ksiegi_model.otworz_okres(conn, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31))
+    _zloz(conn, kanal="edeklaracje", rodzaj="CIT-8", okres="2025")
+    zaliczka = _zapisz(
+        cfg, conn, rodzaj=wplaty.RODZAJ_ZALICZKA_CIT, data_tekst="2026-12-05", okres="2026-11", kwota_tekst="500,00"
+    )
+    _usun(cfg, conn, zaliczka)
+    assert zaliczka not in _id_wplat(conn, wplaty.RODZAJ_ZALICZKA_CIT)
+
+
+def test_zaliczka_cit_do_zlozonego_cit8_odmawia_usuniecia_i_zapisu(cfg, conn):
+    from eliczydlo.ksiegi import model as ksiegi_model
+
+    ksiegi_model.otworz_okres(conn, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31))
+    zaliczka = wplaty.zapisz(
+        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_CIT, data_wplaty=date(2026, 12, 5), okres="2026-11", kwota=Decimal("500.00")
+    )
+    _zloz(conn, kanal="edeklaracje", rodzaj="CIT-8", okres="2026")
+    with pytest.raises(NieprawidloweDaneError) as usuniecie:
+        _usun(cfg, conn, zaliczka)
+    assert usuniecie.value.kod == "podatki.wplata_zlozone_zeznanie"
+    assert "CIT-8 za 2026" in str(usuniecie.value)
+    with pytest.raises(NieprawidloweDaneError) as zapis:
+        _zapisz(cfg, conn, rodzaj=wplaty.RODZAJ_ZALICZKA_CIT, data_tekst="2026-12-06", okres="2026-10", kwota_tekst="450,00")
+    assert zapis.value.kod == "podatki.wplata_zlozone_zeznanie"
+    assert _id_wplat(conn, wplaty.RODZAJ_ZALICZKA_CIT) == [zaliczka]
+
+
+def test_wplata_z_dolaczonym_potwierdzeniem_odmawia_usuniecia_bez_zeznania(cfg, conn):
+    """Potwierdzenie przelewu jest dowodem zapłaty. Usunięcie odmawia nawet bez złożonego zeznania,
+    a powiązanie dokumentu z wpłatą liczy się tak samo jak plik przy zapisie."""
+    from eliczydlo.dokumenty import model as dokumenty_model
+
+    wplata_id = wplaty.zapisz(
+        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, data_wplaty=date(2026, 11, 7), okres="2026-11", kwota=Decimal("1073.00")
+    )
+    dokument_id = dokumenty_model.zapisz_dokument(
+        conn, rodzaj="inny", sciezka="przelew.pdf", zrodlo="recznie", hash_sha256="h-przelew", rozmiar_bajtow=3
+    )
+    dokumenty_model.powiaz_z_encja(conn, dokument_id, encja_typ="wplata", encja_id=wplata_id)
     with pytest.raises(NieprawidloweDaneError) as wyjatek:
         _usun(cfg, conn, wplata_id)
-    assert wyjatek.value.kod == "podatki.wplata_zamkniety_miesiac"
-    assert wplata_id in _id_wplat(conn, wplaty.RODZAJ_VAT)
+    assert wyjatek.value.kod == "podatki.wplata_z_potwierdzeniem"
+    assert wplata_id in _id_wplat(conn, wplaty.RODZAJ_ZALICZKA_PIT)
 
 
 def test_skladka_po_zlozeniu_dra_da_sie_usunac_bo_dra_nie_czyta_wplat(cfg, conn):

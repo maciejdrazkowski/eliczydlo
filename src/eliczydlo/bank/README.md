@@ -198,8 +198,11 @@ Propozycja niczego nie księguje.
 - Prowizja: zatwierdzenie zapisuje tylko klasyfikację. Nie tworzy wpłaty ani wpisu
   w KPiR, dlatego pola okresu, rodzaju, daty i kwoty muszą być puste.
 - Wpłata: istniejąca niepowiązana wpłata o tym samym rodzaju, okresie, kwocie i dacie
-  zostaje dowiązana (`wplata.wyciag_pozycja_id`), a nie duplikowana. Wpłata zgodna
-  tylko kwotą albo tylko datą odmawia zapisu, a dwie zgodne są niejednoznaczne.
+  zostaje dowiązana (`wplata.wyciag_pozycja_id`), a nie duplikowana. Odmawia
+  zapisu (`bank.wplata_bliska`) wpłata tego samego rodzaju, która zgadza się kwotą i datą
+  przy innym okresie, albo ma ten sam okres i zgadza się kwotą lub datą. Sama zgodna kwota
+  albo sama data przy innym okresie nie odmawia. Dokładnie zgodne (kwota, data i okres naraz)
+  dowiązują, a więcej niż jedna taka wpłata jest niejednoznaczna.
 - Pozycja z decyzją (zatwierdzona albo odrzucona) znika z listy nierozliczonych
   kroku Bank.
 
@@ -273,7 +276,7 @@ python -m eliczydlo bank propozycje zatwierdz --pozycja ID [--okres RRRR-MM] [--
     dublowana. Odmowę `bank.wplata_bliska` daje wpłata tego samego rodzaju, która
     zgadza się kwotą i datą naraz przy innym okresie, albo ma ten sam okres i zgadza
     się kwotą lub datą. Sama zgodna kwota przy innym okresie nie odmawia: stała
-    składka zdrowotna co miesiąc to osobne wpłaty. Odmowa domeny na stronie zwalnia
+    składka zdrowotna co miesiąc to osobne wpłaty. Zatwierdzenie tworzy wpłatę tą samą bramką zapisu co ręczny wpis: gdy wpłata weszłaby do złożonego zeznania rocznego, odmowa zostawia pozycję bez decyzji. Odmowa domeny na stronie zwalnia
     token formularza, więc poprawione pole można wysłać ponownie tym samym tokenem.
 
 python -m eliczydlo bank propozycje odrzuc --pozycja ID
@@ -284,11 +287,16 @@ python -m eliczydlo bank propozycje cofnij --pozycja ID
     utworzona przez zatwierdzenie zostaje usunięta (jednym przebiegiem z decyzją);
     wpłata tylko dowiązana zostaje w ewidencji, odpięta od pozycji. Ten sam
     skutek daje przycisk „Cofnij decyzję” w oknie i na stronie Banku.
-    Usunięcie wpłaty utworzonej odmawia, gdy jej miesiąc jest zamknięty albo gdy
-    za rok wpłaty złożono PIT-36L albo PIT-36 (składka zdrowotna: rok daty wpłaty,
-    zaliczka PIT: rok okresu). Odmowa cofa też kasowanie decyzji: pozycja zostaje
-    rozstrzygnięta, a wpłata na miejscu. DRA i JPK nie blokują, bo wpłata nie
-    wchodzi do tych deklaracji. Odpięcie wpłaty dowiązanej nie jest blokowane.
+    Usunięcie wpłaty utworzonej odmawia, gdy wpłata ma dołączone potwierdzenie przelewu
+    (plik) albo gdy wchodzi do złożonego zeznania rocznego: składka zdrowotna do PIT-36L za
+    rok daty wpłaty, zaliczka PIT do PIT-36L, PIT-36 albo PIT-28 za rok okresu, zaliczka CIT
+    do CIT-8 za rok początku okresu obrotowego. Zamknięcie miesiąca KPiR nie blokuje, bo
+    wpłata jest zdarzeniem kasowym. Odmowa cofa też kasowanie decyzji: pozycja zostaje
+    rozstrzygnięta, a wpłata na miejscu. DRA i JPK nie blokują, bo wpłata nie wchodzi do
+    tych deklaracji. Odpięcie wpłaty dowiązanej nie jest blokowane: wpłata zostaje z tą
+    samą kwotą, okresem i datą. Skutek uboczny: pozycja wraca do nierozliczonych także w
+    zamkniętym miesiącu (krok Bank wraca do „Wymaga uwagi”), a ponowne zatwierdzenie z inną
+    kwotą lub datą może utworzyć drugą wpłatę.
 
 python -m eliczydlo bank propozycje decyzje [--okres RRRR-MM]
     Wypisuje rozstrzygnięte propozycje (zatwierdzone i odrzucone) z numerem pozycji

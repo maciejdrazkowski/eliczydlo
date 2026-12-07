@@ -53,10 +53,16 @@ _SHA256 = re.compile(r"[0-9a-f]{64}")
 
 #: Dokumenty roczne (rodzaj po normalizacji: wielkie litery, bez spacji i
 #: myślników) → nazwa w komunikacie. Okres miesiąca albo brak okresu przy
-#: nich zrywa dopasowanie złożenia do roku (zaległość PIT-36L, bramka wpłat
-#: PIT-36 w formie skalowej). PIT-36 dopisany, bo zeznanie skalowe zużywa
-#: zaliczki tak samo jak liniowe.
-_RODZAJE_ROCZNE: dict[str, str] = {"PIT36L": "PIT-36L", "PIT36": "PIT-36", "PIT11": "PIT-11"}
+#: nich zrywa dopasowanie złożenia do roku, za który zeznanie jest składane
+#: (zaległość PIT-36L, bramka wpłat). PIT-36, PIT-28 i CIT-8 mają okres roczny,
+#: bo do nich wchodzą zaliczki liczone per okres.
+_RODZAJE_ROCZNE: dict[str, str] = {
+    "PIT36L": "PIT-36L",
+    "PIT36": "PIT-36",
+    "PIT28": "PIT-28",
+    "CIT8": "CIT-8",
+    "PIT11": "PIT-11",
+}
 
 
 @dataclass(frozen=True)
@@ -282,15 +288,19 @@ def zestawienie(
 
 
 #: Warunki SQL na widoku `v_zlozenie`: „złożono ten obowiązek”. Są w jednym
-#: miejscu, żeby zaległości (`uslugi.zaleglosci`) i bramka usunięcia wpłaty
-#: (`uslugi.podatki._sprawdz_usuniecie_wplaty`) liczyły złożenie tak samo.
+#: miejscu, żeby zaległości (`uslugi.zaleglosci`) i bramka wpłat
+#: (`uslugi.podatki._zeznanie_obejmujace_wplate`) liczyły złożenie tak samo.
 WARUNEK_DRA = "kanal = 'zus_dra'"
 WARUNEK_JPK = "kanal = 'jpk_v7m' OR rodzaj = 'JPK_V7M'"
-#: Zeznanie liniowe PIT-36L: obowiązek zaległości.
+#: Zeznanie liniowe PIT-36L: obowiązek zaległości i zeznanie, do którego wchodzi
+#: odliczona składka zdrowotna oraz zaliczki PIT.
 WARUNEK_PIT36L = "upper(replace(replace(rodzaj, ' ', ''), '-', '')) = 'PIT36L'"
-#: Zeznanie roczne obu form (PIT-36L liniowa, PIT-36 skalowa): do takiego
-#: zeznania wchodzą zaliczki i odliczona składka zdrowotna.
-WARUNEK_PIT_ROCZNY = "upper(replace(replace(rodzaj, ' ', ''), '-', '')) IN ('PIT36L', 'PIT36')"
+#: Zeznanie skalowe PIT-36: do niego wchodzą zaliczki PIT.
+WARUNEK_PIT36 = "upper(replace(replace(rodzaj, ' ', ''), '-', '')) = 'PIT36'"
+#: Zeznanie ryczałtowe PIT-28: do niego wchodzą zaliczki PIT.
+WARUNEK_PIT28 = "upper(replace(replace(rodzaj, ' ', ''), '-', '')) = 'PIT28'"
+#: Zeznanie roczne CIT-8: do ewidencji CIT wchodzą zaliczki CIT.
+WARUNEK_CIT8 = "upper(replace(replace(rodzaj, ' ', ''), '-', '')) = 'CIT8'"
 
 
 def zlozono_warunkiem(conn: sqlite3.Connection, warunek: str, okres: str) -> bool:

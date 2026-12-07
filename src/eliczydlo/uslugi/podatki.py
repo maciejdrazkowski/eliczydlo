@@ -42,11 +42,11 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.dokumenty.model import Dokument
 from eliczydlo.jpk import dane as jpk_dane
-from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.kpir import stan as kpir_stan
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
+from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.podatki import (
 
     danina_solidarnosciowa,
@@ -386,6 +386,18 @@ def zapisz_wplate(
     kwota = parsuj_kwote(kwota_tekst)
     uwagi_oczyszczone = (uwagi or "").strip() or None
     with operacja(conn, kontekst), transakcja(conn):
+        # Okres sprawdza się przed bramką, bo bramka wyciąga z niego rok. Bramka idzie
+        # przed kopią pliku: kopia zostaje na dysku, nawet gdy transakcja się wycofa.
+        wplaty.sprawdz_okres(okres_oczyszczony)
+        zeznanie = _zeznanie_obejmujace_wplate(conn, rodzaj=rodzaj, data_wplaty=data_wplaty, okres=okres_oczyszczony)
+        if zeznanie is not None:
+            nazwa, rok = zeznanie
+            raise NieprawidloweDaneError(
+                f"Nie zapisano wpłaty: weszłaby do złożonego zeznania {nazwa} za {rok}.\n"
+                "CO ZROBIĆ: wpisz wpłatę w roku, którego zeznanie nie jest złożone; zmiana "
+                "złożonego zeznania wymaga korekty poza programem.",
+                kod="podatki.wplata_zlozone_zeznanie",
+            )
         dokument_id: int | None = None
         ponownie_uzyty = False
         if plik is not None:
@@ -436,44 +448,71 @@ def zapisz_wplate(
         return id_nowy
 
 
-def _sprawdz_usuniecie_wplaty(conn: sqlite3.Connection, wplata: wplaty.Wplata) -> None:
-    """Odmawia usunięcia albo cofnięcia wpłaty, która weszła do zamkniętego miesiąca
-    albo do złożonego zeznania rocznego (PIT-36L albo PIT-36).
+def _zeznanie_obejmujace_wplate(
+    conn: sqlite3.Connection, *, rodzaj: str, data_wplaty: date, okres: str
+) -> tuple[str, int] | None:
+    """Złożone zeznanie roczne, do którego wpłata wchodzi kwotą: jego nazwa i rok.
 
-    Zeznanie roczne to jedyny dokument, do którego wpłata wchodzi kwotą
-    (`podatki/wplaty.py`, `suma_zaplacona_*`). Składka zdrowotna odlicza się kasowo
-    w roku daty wpłaty, więc sprawdza rok tej daty oraz zamknięcie miesiąca okresu
-    i miesiąca daty wpłaty. Zaliczka PIT liczy się za rok okresu. VAT i zaliczka CIT
-    sprawdzają tylko zamknięcie okresu.
-
-    Świadomie NIE blokowane: wpłaty za DRA i JPK_V7M (te deklaracje nie czytają
-    wpłat, a odmowa zostawiłaby błędną wpłatę bez wyjścia) oraz kwartalny JPK_V7K
-    (brak predykatu złożenia). Spółka: domknięcie miesiąca w księgach handlowych
-    nie zapisuje `zamkniecie_miesiaca`, więc ta gałąź jej nie widzi.
+    Każdy rodzaj liczy się do innego zeznania, zgodnie z sumami w `podatki/wplaty.py`.
+    Składka zdrowotna odlicza się kasowo w roku daty wpłaty i tylko w PIT-36L (zeznanie
+    skalowe jej nie odlicza). Zaliczka PIT liczy się per okres w roku okresu i wchodzi do
+    PIT-36L, PIT-36 albo PIT-28. Zaliczka CIT liczy się per okres w roku początku okresu
+    obrotowego i wchodzi do CIT-8. VAT i DRA nie wchodzą do żadnego zeznania rocznego.
+    `okres` musi być już sprawdzony przez `wplaty.sprawdz_okres`.
     """
-    miesiace = {wplata.okres}
-    if wplata.rodzaj == wplaty.RODZAJ_SKLADKA_ZDROWOTNA:
-        miesiace.add(wplata.data_wplaty.strftime("%Y-%m"))
-    for miesiac in sorted(miesiace):
-        if kpir_model.czy_miesiac_zamkniety(conn, miesiac):
-            raise NieprawidloweDaneError(
-                f"Wpłata {wplata.id} wchodzi w zamknięty miesiąc {miesiac}. Program nie usuwa "
-                "ani nie cofa wpłaty w zamkniętym miesiącu.\nCO ZROBIĆ: wpłata zostaje w rejestrze; "
-                "zmiana wymaga decyzji poza programem.",
-                kod="podatki.wplata_zamkniety_miesiac",
-            )
-    if wplata.rodzaj == wplaty.RODZAJ_SKLADKA_ZDROWOTNA:
-        rok = wplata.data_wplaty.year
-    elif wplata.rodzaj == wplaty.RODZAJ_ZALICZKA_PIT:
-        rok = int(wplata.okres[:4])
+    if rodzaj == wplaty.RODZAJ_SKLADKA_ZDROWOTNA:
+        rok = data_wplaty.year
+        kandydaci = ((zlozenia_model.WARUNEK_PIT36L, "PIT-36L"),)
+    elif rodzaj == wplaty.RODZAJ_ZALICZKA_PIT:
+        rok = int(okres[:4])
+        kandydaci = (
+            (zlozenia_model.WARUNEK_PIT36L, "PIT-36L"),
+            (zlozenia_model.WARUNEK_PIT36, "PIT-36"),
+            (zlozenia_model.WARUNEK_PIT28, "PIT-28"),
+        )
+    elif rodzaj == wplaty.RODZAJ_ZALICZKA_CIT:
+        okres_obrotowy = ksiegi_model.okres_dla_daty(conn, date(int(okres[:4]), int(okres[5:]), 1))
+        if okres_obrotowy is None:
+            return None
+        rok = okres_obrotowy.data_od.year
+        kandydaci = ((zlozenia_model.WARUNEK_CIT8, "CIT-8"),)
     else:
-        return
-    if zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_PIT_ROCZNY, str(rok)):
+        return None
+    for warunek, nazwa in kandydaci:
+        if zlozenia_model.zlozono_warunkiem(conn, warunek, str(rok)):
+            return nazwa, rok
+    return None
+
+
+def _sprawdz_usuniecie_wplaty(conn: sqlite3.Connection, wplata: wplaty.Wplata) -> None:
+    """Odmawia usunięcia albo cofnięcia wpłaty z dołączonym potwierdzeniem przelewu albo
+    wchodzącej do złożonego zeznania rocznego.
+
+    Zamknięcie miesiąca KPiR tego nie zmienia: wpłata jest zdarzeniem kasowym, a nie zapisem
+    księgi. Potwierdzenie to dowód zapłaty. Wpłata z nim nie znika z rejestru, bo sprawdza się
+    zarówno `wplata.dokument_id` (plik przy zapisie), jak każde powiązanie dokumentu z wpłatą
+    (`dokument.encja_*`). Odmowa podaje, co zrobić: zmianę zeznania robi się korektą poza programem.
+    """
+    if wplata.dokument_id is not None or bool(
+        dokumenty_model.po_encji(conn, encja_typ="wplata", encja_id=wplata.id)
+    ):
         raise NieprawidloweDaneError(
-            f"Wpłata {wplata.id} ({wplata.rodzaj}) weszła do zeznania rocznego za {rok} "
-            "(PIT-36L albo PIT-36), które jest złożone. Program nie usuwa ani nie cofa wpłaty "
-            "wchodzącej do złożonego zeznania.\nCO ZROBIĆ: wpłata zostaje w rejestrze; zmiana "
-            "podstawy zeznania wymaga korekty zeznania poza programem.",
+            f"Wpłata {wplata.id} ma dołączone potwierdzenie przelewu (plik). Program nie usuwa ani "
+            "nie cofa wpłaty z potwierdzeniem, bo potwierdzenie jest dowodem zapłaty.\n"
+            "CO ZROBIĆ: wpłata zostaje w rejestrze; błędną kwotę albo okres poprawia się korektą "
+            "zeznania poza programem, jeśli wpłata weszła do złożonego zeznania.",
+            kod="podatki.wplata_z_potwierdzeniem",
+        )
+    zeznanie = _zeznanie_obejmujace_wplate(
+        conn, rodzaj=wplata.rodzaj, data_wplaty=wplata.data_wplaty, okres=wplata.okres
+    )
+    if zeznanie is not None:
+        nazwa, rok = zeznanie
+        raise NieprawidloweDaneError(
+            f"Wpłata {wplata.id} ({wplata.rodzaj}) weszła do złożonego zeznania {nazwa} za {rok}. "
+            "Program nie usuwa ani nie cofa wpłaty wchodzącej do złożonego zeznania.\n"
+            "CO ZROBIĆ: wpłata zostaje w rejestrze; zmiana podstawy zeznania wymaga korekty zeznania "
+            "poza programem.",
             kod="podatki.wplata_zlozone_zeznanie",
         )
 
@@ -513,24 +552,6 @@ def usun_wplate(
         if istniejaca is not None:
             _sprawdz_usuniecie_wplaty(conn, istniejaca)
         wplaty.usun(conn, id_wplaty)
-        # Potwierdzenia przelewu zostają w rejestrze, ale nie wskazują już
-        # wpłaty, której nie ma: wracają do leżących, a ten sam plik przy
-        # ponownym `wplata dodaj --plik` jest użyty ponownie
-        # (`uslugi.dokumenty.kopia_dla_wpisu`). Odwiązujemy KAŻDY dokument
-        # wskazujący tę wpłatę (`encja_typ = 'wplata'`), także powiązany
-        # ręcznie z ekranu Dokumenty — takie powiązanie nie ustawia
-        # `wplata.dokument_id`. Każde odwiązanie zostaje w dzienniku.
-        for dokument in dokumenty_model.po_encji(
-            conn, encja_typ="wplata", encja_id=id_wplaty
-        ):
-            dokumenty_model.odwiaz(conn, dokument.id)
-            dziennik.zapisz(
-                conn,
-                operacja="dokument_odwiazany",
-                encja="dokument",
-                encja_id=dokument.id,
-                dane_przed={"encja_typ": "wplata", "encja_id": id_wplaty},
-            )
         dziennik.zapisz(
             conn,
             operacja="wplata_usunieta",
