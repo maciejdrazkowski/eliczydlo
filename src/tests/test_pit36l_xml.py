@@ -668,11 +668,13 @@ def _zaplac_zaliczke(conn: sqlite3.Connection, okres: str, dzien: date, kwota: s
 
 
 def _ksiega_2026(conn: sqlite3.Connection, zdarzenia: list[tuple[str, str]]) -> None:
-    """Rok 2026 jak w księdze: zerowy remanent początkowy, wpisy w kolejności
-    (kwota dodatnia to przychód, ujemna to koszt), wszystkie miesiące zamknięte
-    i zerowy remanent końcowy. Tego wymaga `pit36l_roczny.wylicz`."""
+    """Rok 2026 jak w księdze: zerowy remanent początkowy datowany na pierwszy dzień
+    najwcześniejszego miesiąca wpisów (ten miesiąc ustala start roku, `miesiac_startowy_roku`),
+    wpisy w kolejności (kwota dodatnia to przychód, ujemna to koszt), wszystkie
+    miesiące zamknięte i zerowy remanent końcowy. Tego wymaga `pit36l_roczny.wylicz`."""
+    start = min(miesiac for miesiac, _ in zdarzenia)
     kpir_model.zapisz_remanent_poczatkowy(
-        conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=_D("0")
+        conn, rok=2026, data_spisu=date.fromisoformat(f"{start}-01"), wartosc=_D("0")
     )
     for nr, (miesiac, kwota) in enumerate(zdarzenia, start=1):
         if _D(kwota) > 0:
