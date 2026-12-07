@@ -112,7 +112,12 @@ def _zasiej_remanent(conn: sqlite3.Connection, rok: int) -> None:
 
 
 def _dodaj_fakture_sprzedazy_offline(
-    conn: sqlite3.Connection, *, rok: int = 2026, status: str, tryb: str
+    conn: sqlite3.Connection,
+    *,
+    rok: int = 2026,
+    status: str,
+    tryb: str,
+    offline_przypadek: str | None = None,
 ) -> None:
     nr = conn.execute(
         "SELECT COALESCE(MAX(nr_w_roku), 0) + 1 FROM faktura_sprzedazy WHERE rok = ?",
@@ -122,11 +127,20 @@ def _dodaj_fakture_sprzedazy_offline(
         """
         INSERT INTO faktura_sprzedazy
             (numer, rok, nr_w_roku, data_wystawienia, nabywca_nip, nabywca_nazwa,
-             nabywca_adres, netto, vat, brutto, status, tryb_wystawienia)
+             nabywca_adres, netto, vat, brutto, status, tryb_wystawienia,
+             offline_przypadek)
         VALUES (?, ?, ?, ?, '2222222222', 'Nabywca', 'ul. Testowa 1',
-                '100.00', '23.00', '123.00', ?, ?)
+                '100.00', '23.00', '123.00', ?, ?, ?)
         """,
-        (f"FV/{rok}/{nr}", rok, nr, f"{rok}-06-10", status, tryb),
+        (
+            f"FV/{rok}/{nr}",
+            rok,
+            nr,
+            f"{rok}-06-10",
+            status,
+            tryb,
+            offline_przypadek,
+        ),
     )
     conn.commit()
 
@@ -141,6 +155,26 @@ def test_faktury_offline24_liczy_wylacznie_tryb_offline(conn: sqlite3.Connection
     assert fakty == kontrole.FakturyOffline24(
         rok=2026,
         wystawiono=2,
+        niedoslane=1,
+    )
+
+
+def test_faktury_offline24_nie_liczy_faktur_z_przypadkiem_awaryjnym(
+    conn: sqlite3.Connection,
+):
+    """Przypadek awaryjny (art. 106ne do 106nha ustawy o VAT) ma własny
+    reżim dosyłki, więc taka faktura nie jest offline24: licznik jej nie
+    liczy, a zdanie skrzynki mówi wtedy tylko o offline24."""
+    _dodaj_fakture_sprzedazy_offline(
+        conn, status="przyjeta", tryb="offline", offline_przypadek="awaria"
+    )
+    _dodaj_fakture_sprzedazy_offline(conn, status="offline", tryb="offline")
+
+    fakty = kontrole.faktury_offline24(conn, rok=2026)
+
+    assert fakty == kontrole.FakturyOffline24(
+        rok=2026,
+        wystawiono=1,
         niedoslane=1,
     )
 
@@ -583,8 +617,7 @@ def test_pakiet_ksef_2027_w_grudniu_z_licznikami_offline24(
     # (Dz.U. 2026 poz. 1263 o nich nie mówi w tym kontekście).
     assert "osób fizycznych" not in pozycja.zdanie
     # Zmiany KSeF nie dotyczą księgowości przyszłych lat: trzy pozycje to
-    # trzy kontrolki 5, 6, 11 z tej fali, reszta pozycji to Terminy
-    # cykliczne.
+    # kontrolki pakietu grudnia 2026, reszta pozycji to Terminy cykliczne.
     assert sum(1 for p in wynik.pozycje if p.zrodlo == "KSeF od 2027") == 3
 
 

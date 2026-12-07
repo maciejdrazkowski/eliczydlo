@@ -48,7 +48,7 @@ tylko AGREGUJE (wzorzec: `uslugi.diagnostyka.stan_systemu`):
 | KSeF od 2027 | `uslugi.kontrole` | grudzień 2026: koniec wyjątku faktur poza KSeF (liczby offline24; limitu 10 000 zł z art. 145m program nie liczy, bo przepis liczy tylko sprzedaż udokumentowaną fakturami poza KSeF, których program nie wystawia), stan prawny kar z art. 106ni, numer KSeF w tytule przelewu (art. 108g) — każda każe sprawdzić Dz.U. przed 1.01.2027, bo program nowelizacji nie śledzi |
 | Biała lista | `uslugi.kontrahenci.faktury_wymagajace_sprawdzenia` | faktury zakupu powyżej 15 000 zł bez potwierdzonego rachunku w wykazie MF |
 | Ulga 90 dni | `uslugi.kontrole.rozrachunki_po_terminie` | rozrachunki ksiąg niezapłacone 90 dni po terminie: dłużnik (zwiększenie przychodu, korekta odliczonego VAT) i wierzyciel (obniżenie przychodu albo podstawy opodatkowania, korekta podatku należnego) |
-| Próg skali | `uslugi.kontrole.prog_skali` | dochód narastająco wobec progu 120 000 zł (80 i 95 procent udziału), tor skali |
+| Próg skali | `uslugi.kontrole.prog_skali` | dochód narastająco wobec progu 120 000 zł (80 i 95 procent udziału); pozycja tylko przy formie wg skali |
 | Forma opodatkowania | `uslugi.kontrole.termin_wyboru_formy_opodatkowania` | miesiąc pierwszego przychodu z ksiąg wyznacza termin oświadczenia o formie (art. 9a ust. 2 ustawy o PIT: 20. dzień miesiąca następnego, pierwszy przychód w grudniu — koniec roku) |
 | CIT na nowy rok | `uslugi.kontrole.profil_cit_pokrywa_rok` | grudzień: kartoteka podatkowa spółki nie obejmuje roku następnego |
 
@@ -887,7 +887,7 @@ def _pozycja_konca_poza_ksef(dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
     """Karta tylko GRUDNIA 2026: ostatni dzień faktur poza KSeF bez
     obowiązku dosyłki przy sprzedaży do 10 000 zł w miesiącu (art. 145m
     ustawy o VAT). Od 1.01.2027 faktura krajowa B2B musi być
-    ustrukturyzowana (art. 106na ustawy o VAT), a poza systemem idzie
+    ustrukturyzowana (art. 106ga ust. 1 ustawy o VAT), a poza systemem idzie
     tylko: offline24 z dosyłką do następnego dnia roboczego po
     wystawieniu (art. 106nda), stan awarii albo niedostępności z dosyłką
     po ustaniu przyczyny (art. 106nf, 106nh) albo awaria ogłoszona
@@ -1704,17 +1704,19 @@ def _pozycje_zmian_ksef(conn: sqlite3.Connection, dzisiaj: date) -> tuple[Pozycj
             waga="Wysoki" if (termin_roku - dzisiaj).days <= DNI_TERMIN_PILNY else "Średni",
             tytul="Koniec wyjątku faktur poza KSeF 31.12.2026 r.",
             zdanie=(
-                "Art. 145m ustawy o VAT (Dz.U. 2026 poz. 1263) pozwalał "
-                "w okresie 1.04–31.12.2026 r. wystawiać faktury "
+                "Art. 145m ustawy o VAT (Dz.U. 2026 poz. 1263) pozwala "
+                "do 31.12.2026 r. wystawiać faktury "
                 "elektroniczne lub papierowe, jeżeli łączna wartość "
                 "sprzedaży wraz z kwotą podatku udokumentowana TYMI "
                 "fakturami wystawionymi w danym miesiącu jest mniejsza "
-                "lub równa 10 000 zł; obowiązek KSeF objął fakturę, "
+                "lub równa 10 000 zł; obowiązek KSeF obejmuje fakturę, "
                 f"którą tę wartość przekroczono. Od "
                 f"{nowy_rok.strftime('%d.%m.%Y')} r. kończy się też "
-                "wyjątek z art. 145n ustawy o VAT (faktury z kas "
-                "rejestrujących i paragony z NIP muszą być "
-                "ustrukturyzowane). W tym roku program wystawił "
+                "wyjątek z art. 145n ustawy o VAT (od tego dnia faktury "
+                "z kas rejestrujących i paragony z NIP wystawiane "
+                "podatnikom muszą być ustrukturyzowane). Przed "
+                "1.01.2027 sprawdź Dz.U., program nowelizacji nie "
+                "śledzi. W tym roku program wystawił "
                 f"{offline.wystawiono} faktur w trybie offline24 (poza KSeF w "
                 f"chwili wystawienia), z tego {offline.niedoslane} wciąż bez "
                 "dosyłki. Limitu 10 000 zł program nie liczy: przepis "

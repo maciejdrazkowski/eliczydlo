@@ -102,12 +102,17 @@ def faktury_offline24(conn: sqlite3.Connection, *, rok: int) -> FakturyOffline24
     """Liczby faktur offline24 za `rok` — czysty odczyt
     `faktura_sprzedazy`. Korekty w trybie offline24 nie istnieją
     (`uslugi.faktury` wystawia korekty wyłącznie online), więc tabeli
-    korekt tu nie ma."""
+    korekt tu nie ma. Tryb offline z zadeklarowanym przypadkiem
+    awaryjnym (art. 106ne do 106nha ustawy o VAT) ma własne reżimy
+    dosyłki, więc do obu liczb nie wchodzi: offline24 to wyłącznie
+    tryb offline bez przypadku (art. 106nda)."""
     wystawiono, niedoslane = conn.execute(
         """
         SELECT
-            COUNT(*) FILTER (WHERE tryb_wystawienia = 'offline'),
             COUNT(*) FILTER (WHERE tryb_wystawienia = 'offline'
+                              AND offline_przypadek IS NULL),
+            COUNT(*) FILTER (WHERE tryb_wystawienia = 'offline'
+                              AND offline_przypadek IS NULL
                               AND status = 'offline')
           FROM faktura_sprzedazy
          WHERE substr(data_wystawienia, 1, 4) = ?
