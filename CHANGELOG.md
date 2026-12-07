@@ -6,6 +6,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Dodano
 
+- Składki społeczne z działalności według kodu tytułu ZUS (05 10, 05 12, 05 40, 05 70, 05 90): zaliczka PIT, DRA i rozliczenie składki zdrowotnej odejmują je z kartoteki ubezpieczeń, a Fundusz Pracy i Fundusz Solidarnościowy liczy się od podstawy co najmniej minimalnego wynagrodzenia. Program odmawia, gdy brakuje zadeklarowanej podstawy, okres zaczyna się w trakcie miesiąca albo okresy jednego miesiąca mają różny tytuł, podstawę lub zakres składek.
 - `SECURITY.md`: prywatne zgłaszanie luk przez GitHuba, spis rzeczy do zgłoszenia, danych, których nie wklejać, wspierane wersje i opis tego, co program robi z sekretami.
 - `CONTRIBUTING.md`: jak uruchomić program i testy, jak przygotować zmianę i dlaczego nazwy w kodzie są po polsku.
 - Szablony zgłoszeń „Błąd w programie” i „Propozycja zmiany” z ostrzeżeniem o danych i obowiązkowym potwierdzeniem, że zgłoszenie nie zawiera prawdziwych danych. Pytania podatkowe kierowane do Krajowej Informacji Skarbowej.
