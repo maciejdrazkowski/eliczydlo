@@ -1739,20 +1739,13 @@ def _pozycja_nieustalona(
 ) -> PozycjaSkrzynki:
     """Przekroczenie bez pokrycia w profilach: program nie wie, czy w dniu
     przekroczenia firma była zwolniona, i nie zgaduje tego."""
-    przekroczenie = nieustalona.przekroczenie
-    dzien = przekroczenie.data.isoformat()
+    dzien = nieustalona.przekroczenie.data.isoformat()
     return PozycjaSkrzynki(
         identyfikator=f"vat-limit:{rok}",
         kategoria="Do decyzji",
         waga="Wysoki",
         tytul="Nie wiadomo, od kiedy firma jest czynnym podatnikiem VAT",
-        zdanie=(
-            _WARUNEK_REJESTRU
-            + przekroczenie.zdanie()
-            + f". Żaden profil podatkowy nie obejmuje dnia {dzien}, a w konfiguracji "
-            "jest status „czynny”. Bez profilu nie wiadomo, czy zwolnienie działało "
-            "w tym dniu, więc program nie orzeka o utracie."
-        ),
+        zdanie=_WARUNEK_REJESTRU + nieustalona.zdanie(),
         termin=None,
         termin_tekst="",
         zrodlo="VAT",

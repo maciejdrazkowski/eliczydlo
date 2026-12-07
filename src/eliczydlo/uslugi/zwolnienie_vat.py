@@ -157,6 +157,16 @@ class NieustalonaUtrata:
 
     przekroczenie: Przekroczenie
 
+    def zdanie(self) -> str:
+        """Przekroczenie i brak profilu obejmującego dzień: program nie orzeka o utracie."""
+        dzien = self.przekroczenie.data.isoformat()
+        return (
+            self.przekroczenie.zdanie()
+            + f". Żaden profil podatkowy nie obejmuje dnia {dzien}, a w konfiguracji "
+            "jest status „czynny”. Bez profilu nie wiadomo, czy zwolnienie działało "
+            "w tym dniu, więc program nie orzeka o utracie."
+        )
+
 
 @dataclass(frozen=True)
 class LicznikZwolnienia:

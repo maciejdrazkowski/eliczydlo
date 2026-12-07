@@ -1004,6 +1004,15 @@ def _pozycja_vat(
                 f"{licznik.najwczesniejszy_powrot} r. (art. 113 ust. 11)."
             ),
         )
+    if isinstance(licznik, uslugi_zwolnienie_vat.NieustalonaUtrata):
+        return _pozycja_bez_liczb(
+            status=STATUS_NIEZNANY,
+            nazwa=nazwa,
+            klucz=klucz,
+            przepis=przepis,
+            miesiace=miesiace,
+            powod=licznik.zdanie(),
+        )
     baza = uslugi_zwolnienie_vat.sprzedaz_okresow(conn, zamkniete)
     ostatni_wpisany = max(
         _ostatni_numer(zamkniete),
