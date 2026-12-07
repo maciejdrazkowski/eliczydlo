@@ -404,6 +404,7 @@ def test_cli_zaksieguj_zakup_zagraniczny_drukuje_kwoty_i_zapisuje_koszt(cfg, tmp
     wydruk = capsys.readouterr().out
     assert kod == 0, wydruk
     assert "koszt 775.80 zł" in wydruk
+    assert "Koszt w KPiR: 775.80 zł." in wydruk
     assert "K_29/K_30" in wydruk and "178.43" in wydruk
     baza = db.polacz(sciezka_bazy)
     try:

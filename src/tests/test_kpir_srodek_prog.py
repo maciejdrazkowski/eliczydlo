@@ -404,7 +404,9 @@ def test_vat_nieodliczony_odmawia_zlej_proporcji(odliczenie, proporcja):
 def test_skrzynka_pokazuje_zakup_powyzej_progu_bez_przyjetego_srodka(conn, cfg):
     f = _faktura(conn, nr="SK1", netto="12300.00", vat="2829.00")
     _ksieguj(conn, cfg, f, srodek=True)
-    (pozycja,) = skrzynka._pozycje_srodkow_do_przyjecia(conn)
+    pozycje = skrzynka._pozycje_srodkow_do_przyjecia(conn)
+    assert len(pozycje) == 1, pozycje
+    (pozycja,) = pozycje
     assert pozycja.identyfikator == f"kontrola:srodek-do-przyjecia:{f}"
     assert (pozycja.kategoria, pozycja.waga) == ("Do decyzji", "Wysoki")
     assert pozycja.cel_nawigacji == "Środki trwałe"
@@ -441,7 +443,9 @@ def test_skrzynka_dwa_takie_same_zakupy_wymagaja_dwoch_srodkow(conn, cfg):
 def test_skrzynka_liczy_wartosc_z_vat_nieodliczonym_z_rejestru(conn, cfg):
     f = _faktura(conn, nr="SK5", netto="9000.00", vat="2070.00")
     _ksieguj(conn, cfg, f, odliczenie="brak", srodek=True)
-    (pozycja,) = skrzynka._pozycje_srodkow_do_przyjecia(conn)
+    pozycje = skrzynka._pozycje_srodkow_do_przyjecia(conn)
+    assert len(pozycje) == 1, pozycje
+    (pozycja,) = pozycje
     assert "11070.00" in pozycja.tytul
     # Sam netto to nie jest wartość początkowa: środek za 9 000 zł nie zamyka pozycji.
     _przyjmij_srodek(conn, "9000.00", date(2026, 8, 6))

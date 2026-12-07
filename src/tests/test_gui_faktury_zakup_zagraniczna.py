@@ -132,6 +132,7 @@ def test_dodaj_fakture_zagraniczna_ksieguje_kpir_i_oba_rejestry_vat(
     assert [o.metoda for o in zapadka_okien_bledu.statyczne] == ["information"]
     komunikat = zapadka_okien_bledu.statyczne[0].tekst
     assert "775.80" in komunikat and "178.43" in komunikat
+    assert "Koszt w KPiR: 775.80 zł." in komunikat
 
     def _odczyt(c):
         return {
