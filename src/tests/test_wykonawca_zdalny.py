@@ -210,7 +210,7 @@ def test_kopia_i_wykonaj_odmawiaja_przy_innym_skrocie_rejestru(repo: Path) -> No
     kod, naglowek, _ = wywolaj(repo, {"op": "kopia", "podmiot": NIP_TESTOWY, **rozjazd})
     _odmowa(naglowek, KOD_ROZJAZD_WERSJI)
     assert "różne kompilacje" in str(naglowek["wyjatek"])
-    kod, naglowek, _ = _wykonaj(repo, "sprawdz_integralnosc_bazy", zgodnosc=rozjazd)
+    naglowek, _ = _wykonaj(repo, "sprawdz_integralnosc_bazy", zgodnosc=rozjazd)
     _odmowa(naglowek, KOD_ROZJAZD_WERSJI)
 
 
@@ -323,10 +323,10 @@ def test_kopia_przez_rure_procesu_przechodzi_bajt_w_bajt(repo: Path, tmp_path: P
 
 
 def test_kopia_odmawia_przy_rozjezdzie_wersji_i_nieznanym_podmiocie(repo: Path) -> None:
-    _, naglowek, reszta = wywolaj(repo, {"op": "kopia", "podmiot": NIP_TESTOWY, "wersja_programu": "9.9.9", "migracje": _migracje()})
+    _, naglowek, reszta = wywolaj(repo, {"op": "kopia", "podmiot": NIP_TESTOWY, "wersja_programu": "9.9.9", "migracje": _migracje(), "skrot_rejestru": kodek.skrot_rejestru()})
     _odmowa(naglowek, KOD_ROZJAZD_WERSJI)
     assert reszta == b""
-    _, naglowek, _ = wywolaj(repo, {"op": "kopia", "podmiot": NIP_TESTOWY, "wersja_programu": __version__, "migracje": _migracje()[:-1]})
+    _, naglowek, _ = wywolaj(repo, {"op": "kopia", "podmiot": NIP_TESTOWY, "wersja_programu": __version__, "migracje": _migracje()[:-1], "skrot_rejestru": kodek.skrot_rejestru()})
     _odmowa(naglowek, KOD_ROZJAZD_WERSJI)
     _, naglowek, _ = wywolaj(repo, {"op": "kopia", "podmiot": "1132988884", **_zgodnosc()})
     _odmowa(naglowek, KOD_PODMIOT)
@@ -419,7 +419,7 @@ def test_zapis_nieodwracalny_bez_potwierdzenia_jest_odrzucona_przed_jakimkolwiek
         nazwane=_NAZWANE_FAKTURY,
         command_id=command_id,
         wersja_kopii=None,
-        zgodnosc={"wersja_programu": "0.0.0", "migracje": []},
+        zgodnosc={"wersja_programu": "0.0.0", "migracje": [], "skrot_rejestru": kodek.skrot_rejestru()},
         potwierdzenie=False,
     )
     _odmowa(naglowek, KOD_BRAK_POTWIERDZENIA)
@@ -590,7 +590,7 @@ def test_funkcja_spoza_list_i_odczyt_lokalny_to_odmowa_bez_dotkniecia_bazy(repo:
 
 
 def test_rozjazd_wersji_w_wykonaj(repo: Path) -> None:
-    _, naglowek = _wykonaj(repo, "sprawdz_integralnosc_bazy", zgodnosc={"wersja_programu": "0.0.1", "migracje": _migracje()})
+    _, naglowek = _wykonaj(repo, "sprawdz_integralnosc_bazy", zgodnosc={"wersja_programu": "0.0.1", "migracje": _migracje(), "skrot_rejestru": kodek.skrot_rejestru()})
     _odmowa(naglowek, KOD_ROZJAZD_WERSJI)
 
 

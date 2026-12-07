@@ -125,10 +125,12 @@ wynik = subprocess.run(
     check=False,
 ).stdout
 if tryb == "wersja_bez_skrotu":
+    # Nagłówek idzie koderem kodeka, więc pole zdejmuje się po zdekodowaniu.
+    from eliczydlo.klienci import zdalne_kodek as kodek_udawanego_serwera
     linia, _, reszta = wynik.partition(b"\\n")
-    naglowek = json.loads(linia)
+    naglowek = kodek_udawanego_serwera.z_json(linia.decode("utf-8"))
     naglowek.pop("skrot_rejestru", None)
-    wynik = json.dumps(naglowek).encode() + b"\\n" + reszta
+    wynik = kodek_udawanego_serwera.do_json(naglowek).encode("utf-8") + b"\\n" + reszta
 
 if tryb == "ok":
     sys.stdout.buffer.write(wynik)
