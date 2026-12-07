@@ -1,6 +1,8 @@
 # Lista hostów, do których proxy księgowości (eliczydlo-proxy.service, 127.0.0.1:3129) wpuszcza CONNECT.
 # Instaluje deploy/instaluj.sh jako /etc/eliczydlo/proxy-domeny.txt (root:root 0644). Zmiana listy: commit,
-# instalacja, `systemctl restart eliczydlo-proxy`. Format: host[:port[,port...]], bez portu 443, bez `*.`.
+# instalacja, `systemctl restart eliczydlo-proxy`. Format: host[:port[,port...]], bez portu 443, bez `*.`,
+# albo `wzorzec:<nazwa>` z zamkniętego zbioru WZORCE_MAGAZYNOW w src/eliczydlo/proxy/serwer.py (plik wybiera
+# wzorzec, nie dopisze nowego).
 # Pilnuje tego src/tests/test_proxy.py (lista = hosty z kodu) i test_deploy.py (hosty z configów).
 
 # KSeF API 2.0 (config.toml [ksef.srodowiska.*] base_url; ksef/auth.py, pull.py, wyslij.py, rozstrzygnij.py)
@@ -13,6 +15,10 @@ api-demo.ksef.mf.gov.pl
 # aktualizacji certyfikatu; jpk/bramka.py)
 e-dokumenty.mf.gov.pl
 test-e-dokumenty.mf.gov.pl
+
+# Magazyny Azure Blob MF: krok Put Blob wysyłki JPK (jpk/bramka.py) wgrywa część na adres z odpowiedzi
+# bramki, więc hostów nie da się wpisać z góry. Wzorzec z dokumentacji MF (specyfikacja JPK 5.6.0).
+wzorzec:mf-magazyn-jpk
 
 # Biała lista podatników VAT (kontrahenci/bialalista.py _BASE_URL, _BASE_URL_RACHUNEK)
 wl-api.mf.gov.pl

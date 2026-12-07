@@ -387,7 +387,7 @@ def test_lista_domen_obejmuje_hosty_z_kodu_i_configow(cfg_serwera):
     hosty |= {urlsplit(bialalista._BASE_URL).hostname, urlsplit(bialalista._BASE_URL_RACHUNEK).hostname}
     hosty |= {urlsplit(adres).hostname for adres in gus._ADRESY.values()}
     hosty |= {urlsplit(vies._BASE_URL).hostname}
-    assert hosty <= set(domeny), hosty - set(domeny)
+    assert hosty <= set(domeny.dokladne), hosty - set(domeny.dokladne)
 
 
 # --- pliki wykonywane na serwerze ------------------------------------------------------------------

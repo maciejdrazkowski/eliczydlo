@@ -62,7 +62,10 @@ def gniazdo_z_systemd() -> socket.socket:
 async def _pracuj(proxy: Proxy, gniazdo: socket.socket) -> None:
     serwer = await proxy.uruchom(gniazdo)
     logging.getLogger("eliczydlo.proxy").info(
-        "proxy nasłuchuje na %s, hosty: %s", gniazdo.getsockname(), ", ".join(sorted(proxy.domeny))
+        "proxy nasłuchuje na %s, hosty: %s, wzorce: %s",
+        gniazdo.getsockname(),
+        ", ".join(sorted(proxy.domeny.dokladne)),
+        ", ".join(sorted(proxy.domeny.wzorce)),
     )
     stop = asyncio.Event()
     petla = asyncio.get_running_loop()
