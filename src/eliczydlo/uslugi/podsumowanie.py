@@ -9,11 +9,11 @@ z funkcji, które program ma:
 |---|---|
 | przychód, koszty miesiąca | `kpir.stan.stan_ksiegi` (te same sumy, które widzi Pulpit i `kpir status`) |
 | dochód | różnica powyższych — dokładnie ta para kolumn, którą `kpir.kolumny.koszty_do_dochodu` nazywa kosztami do dochodu |
-| kwoty narastająco | suma miesięcznych sum `stan_ksiegi` od stycznia do `okres` (ta sama arytmetyka prezentacyjna co w tabeli „Podsumowanie miesięczne" wydruku księgi, `kpir.wydruk`) |
+| kwoty narastająco | suma miesięcznych sum `stan_ksiegi` od stycznia do `okres` (ta sama metoda co wydruk księgi, `kpir.wydruk`) |
 | podatki i składki z terminami i rachunkami | `uslugi.rozliczenie.platnosci_miesiaca` (krok 6 — ta sama pozycja co ekran Płatności) |
 | porównanie z poprzednim miesiącem | te same funkcje dla miesiąca poprzedniego |
 | otwarte sprawy | `uslugi.skrzynka.skrzynka_pracy` |
-| czy miesiąc jest zamknięty | `kpir.zamkniecie.czy_zamkniety` — oznaczenie „wstępne" dostaje miesiąc otwarty oraz miesiąc, którego kwoty narastająco obejmują otwarty wcześniejszy miesiąc |
+| czy miesiąc jest zamknięty | `kpir.zamkniecie.czy_zamkniety` dla miesiąca i każdego wcześniejszego od początku roku (albo od rozpoczęcia działalności) — oznaczenie „wstępne" dostaje miesiąc, gdy którykolwiek z nich jest otwarty |
 
 Tekst składa się z szablonów zdań (`tekst_podsumowania`) z liczb, które
 dały powyższe funkcje. Żadnego modelu językowego tu nie ma i być nie
@@ -58,12 +58,14 @@ from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent
 from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.kpir.stan import StanKsiegi, stan_ksiegi
+from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import mail as uslugi_mail
 from eliczydlo.uslugi import okres_dzialalnosci
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
-from eliczydlo.uslugi.rozliczenie import ZobowiazanieDoZaplaty, _liczebnik
+from eliczydlo.uslugi.rozliczenie import ZobowiazanieDoZaplaty, liczebnik
 from eliczydlo.uslugi.wejscie import operacja
 
 __all__ = [
@@ -187,8 +189,7 @@ def _kwoty_do_okresu(
 ) -> tuple[Decimal | None, Decimal | None]:
     """`(przychód, koszty)` narastająco od stycznia roku `okres` do jego
     końca; `None`, gdy roku nie ma ani jednego wpisu. Suma miesięcznych
-    sum — te same kwoty, które tabela „Podsumowanie miesięczne" wydruku
-    księgi (`kpir.wydruk`) pokazuje w wierszu „narastająco"."""
+    sum `stan_ksiegi`, ta sama metoda co wydruk księgi; koszty to 12+13+16."""
     rok = int(okres[:4])
     stan = stan_ksiegi(conn, rok)
     przychod = Decimal("0")
@@ -202,18 +203,18 @@ def _kwoty_do_okresu(
     return (przychod, koszty) if znaleziono else (None, None)
 
 
-def _narastajaco_z_otwartym_wczesniejszym(
-    conn: sqlite3.Connection, stan: StanKsiegi, okres: str
-) -> bool:
-    """`True`, gdy którykolwiek WCZEŚNIEJSZY miesiąc tego roku z wpisem
-    jest otwarty — sumy narastające i wyliczone z nich podatki mogą się
-    wtedy jeszcze zmienić, choć sam `okres` jest zamknięty: zamknięcie
-    miesiąca nie wymaga zamknięcia wcześniejszych. `stan_ksiegi`
-    wymienia tylko miesiące z wpisami, więc pusty miesiąc kwot
-    narastających nie zmienia i o nim tu nie pytamy."""
-    for m in stan.miesiace:
-        if m.miesiac < okres and not kpir_zamkniecie.czy_zamkniety(conn, m.miesiac):
+def _wczesniejsze_otwarte(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> bool:
+    """`True`, gdy którykolwiek miesiąc od początku roku `okres` (albo od
+    rozpoczęcia działalności, jeśli ta jest późniejsza) PRZED `okres` nie jest
+    zamknięty — także pusty. Zamknięcie miesiąca nie wymaga zamknięcia
+    wcześniejszych, a pusty otwarty miesiąc może dostać wpis po wytworzeniu
+    podsumowania i zmienić kwoty narastająco oraz zaliczkę PIT."""
+    poczatek = max(f"{okres[:4]}-01", cfg.data_rozpoczecia.strftime("%Y-%m"))
+    miesiac = _poprzedni(okres)
+    while miesiac >= poczatek:
+        if not kpir_zamkniecie.czy_zamkniety(conn, miesiac):
             return True
+        miesiac = _poprzedni(miesiac)
     return False
 
 
@@ -231,8 +232,8 @@ def _porownania_zobowiazan(
 ) -> tuple[Porownanie, ...]:
     """Kwoty „do zapłaty" tego samego rodzaju zobowiązania w dwóch
     miesiącach. Rodzaj bez pary albo z niepoliczoną kwotą którejkolwiek
-    strony nie dostaje porównania — brak opisuje zdanie w `uwagi`
-    („program nie zgaduje", nigdy różnica z połowy danych)."""
+    strony nie dostaje porównania — program nie zgaduje różnicy z połowy
+    danych."""
     klucze_wczesniej = {p.rodzaj: p for p in wczesniej}
     wynik: list[Porownanie] = []
     for pozycja in teraz:
@@ -289,7 +290,7 @@ def dane_podsumowania(
     zamkniety = kpir_zamkniecie.czy_zamkniety(conn, okres)
     rok = int(okres[:4])
     stan = stan_ksiegi(conn, rok)
-    otwarte_wczesniejsze = _narastajaco_z_otwartym_wczesniejszym(conn, stan, okres)
+    otwarte_wczesniejsze = _wczesniejsze_otwarte(cfg, conn, okres)
     teraz = _wpis_miesiaca(stan, okres)
     przychod_narastajaco, koszty_narastajaco = _kwoty_do_okresu(conn, okres)
 
@@ -322,15 +323,31 @@ def dane_podsumowania(
             f"się nie powiodły: {nazwa_bledu(blad)}: {blad}"
         )
 
+    # VAT tylko dla czynnego podatnika. Dla pozostałych nie ma pozycji VAT,
+    # terminu ani tytułu JPK_V7M, więc podsumowanie ich nie podaje, a „razem”
+    # składa z pozostałych pozycji.
+    status_vat = podatki_profil.status_vat_biezacy(cfg, conn, dzisiaj)
+    if status_vat != "czynny":
+        uwagi.append(
+            f"VAT nie dotyczy: firma nie jest czynnym podatnikiem VAT "
+            f"(status VAT: {status_vat})."
+        )
+        if zobowiazania:
+            zobowiazania = tuple(p for p in zobowiazania if p.rodzaj != wplaty.RODZAJ_VAT)
+            razem_tekst = _razem_pozycji(zobowiazania)
+
     # Porównanie z poprzednim miesiącem — te same funkcje dla miesiąca
     # poprzedniego, więc porównanie pokazuje DOKŁADNIE te kwoty, które
     # podsumowanie tamtego miesiąca by pokazało.
     poprzedni = _poprzedni(okres)
+    # Pierwszy miesiąc działalności nie ma poprzednika: wyliczenia za miesiąc
+    # sprzed działalności odmawiają z przyczyny, która nie jest awarią.
+    pierwszy_miesiac = cfg.data_rozpoczecia.strftime("%Y-%m") == okres
     stan_poprzedni = stan_ksiegi(conn, int(poprzedni[:4]))
     wpisy_poprzednie = _wpis_miesiaca(stan_poprzedni, poprzedni)
     porownania_ksiegi: list[Porownanie | None] = []
     if teraz is None or wpisy_poprzednie is None:
-        if cfg.data_rozpoczecia.strftime("%Y-%m") == okres:
+        if pierwszy_miesiac:
             uwagi.append(
                 "Porównania z poprzednim miesiącem nie ma — to pierwszy miesiąc "
                 "działalności."
@@ -349,23 +366,24 @@ def dane_podsumowania(
         porownania_ksiegi.append(_porownanie("Przychód", teraz[0], wpisy_poprzednie[0]))
         porownania_ksiegi.append(_porownanie("Koszty", teraz[1], wpisy_poprzednie[1]))
         porownania_ksiegi.append(
-            _porownanie("Dochód", dochod, wpisy_poprzednie[0] - wpisy_poprzednie[1])
+            _porownanie("Dochód z księgi", dochod, wpisy_poprzednie[0] - wpisy_poprzednie[1])
         )
     porownania = tuple(p for p in porownania_ksiegi if p is not None)
 
-    try:
-        platnosci_poprzednie = uslugi_rozliczenie.platnosci_miesiaca(
-            cfg, conn, poprzedni, dzisiaj=dzisiaj
-        )
-        porownania_zobowiazan = _porownania_zobowiazan(
-            zobowiazania, platnosci_poprzednie.pozycje
-        )
-    except Exception as blad:  # noqa: BLE001 — jw.
-        porownania_zobowiazan = ()
-        uwagi.append(
-            f"Porównania zobowiązań z poprzednim miesiącem nie ma, bo wyliczenia "
-            f"za {poprzedni} się nie powiodły: {nazwa_bledu(blad)}: {blad}"
-        )
+    porownania_zobowiazan: tuple[Porownanie, ...] = ()
+    if not pierwszy_miesiac:
+        try:
+            platnosci_poprzednie = uslugi_rozliczenie.platnosci_miesiaca(
+                cfg, conn, poprzedni, dzisiaj=dzisiaj
+            )
+            porownania_zobowiazan = _porownania_zobowiazan(
+                zobowiazania, platnosci_poprzednie.pozycje
+            )
+        except Exception as blad:  # noqa: BLE001 — izolacja awarii jak wyżej
+            uwagi.append(
+                f"Porównania zobowiązań z poprzednim miesiącem nie ma, bo wyliczenia "
+                f"za {poprzedni} się nie powiodły: {nazwa_bledu(blad)}: {blad}"
+            )
 
     skrzynka = uslugi_skrzynka.skrzynka_pracy(
         cfg, conn, okres=okres, rok=rok, dzisiaj=dzisiaj
@@ -393,6 +411,23 @@ def dane_podsumowania(
         tekst="",
     )
     return replace(szkielet, tekst=tekst_podsumowania(szkielet))
+
+
+def _wynik_ksiegi(kwota: Decimal) -> str:
+    """„dochód z księgi”, a gdy koszty przerosły przychód — „strata z księgi”.
+    Kwota idzie bez znaku, żeby minus nie wyglądał jak usterka programu."""
+    if kwota < 0:
+        return f"strata z księgi (przychód minus koszty): {formatuj_kwote(-kwota)} zł"
+    return f"dochód z księgi (przychód minus koszty): {formatuj_kwote(kwota)} zł"
+
+
+def _razem_pozycji(pozycje: tuple[ZobowiazanieDoZaplaty, ...]) -> str:
+    """„Razem” z pozycji kroku 6 tak samo jak w kroku 6: „—", gdy któraś
+    kwota jest nieznana."""
+    if any(p.kwota is None for p in pozycje):
+        return "—"
+    suma = sum((p.kwota for p in pozycje if p.kwota is not None), Decimal("0"))
+    return f"{formatuj_kwote(suma)} zł"
 
 
 def _zdanie_zmiany(porownanie: Porownanie) -> str:
@@ -441,6 +476,11 @@ def _zdanie_zobowiazania(pozycja: ZobowiazanieDoZaplaty) -> str:
         zdanie += f" Zapłacono: {pozycja.zaplacono_tekst} — wpłaty pokrywają część."
     else:
         zdanie += f" Zapłacono: {pozycja.zaplacono_tekst}."
+    if not pozycja.rachunek and pozycja.rodzaj == wplaty.RODZAJ_SKLADKA_ZDROWOTNA:
+        zdanie += (
+            " Rachunek składkowy przydziela ZUS indywidualnie, więc program nie "
+            "podaje numeru rachunku ani tytułu przelewu."
+        )
     return zdanie
 
 
@@ -475,8 +515,7 @@ def tekst_podsumowania(dane: DanePodsumowania) -> str:
     else:
         akapity.append(
             f"Przychód: {formatuj_kwote(ksiega.przychod)} zł, koszty: "
-            f"{formatuj_kwote(ksiega.koszty)} zł, dochód: "
-            f"{formatuj_kwote(ksiega.dochod)} zł."
+            f"{formatuj_kwote(ksiega.koszty)} zł, {_wynik_ksiegi(ksiega.dochod)}."
         )
     if ksiega.przychod_narastajaco is None:
         akapity.append("Od początku roku księga nie ma żadnych kwot.")
@@ -484,8 +523,8 @@ def tekst_podsumowania(dane: DanePodsumowania) -> str:
         akapity.append(
             f"Od początku roku do końca miesiąca: przychód "
             f"{formatuj_kwote(ksiega.przychod_narastajaco)} zł, koszty "
-            f"{formatuj_kwote(ksiega.koszty_narastajaco)} zł, dochód "
-            f"{formatuj_kwote(ksiega.dochod_narastajaco)} zł."
+            f"{formatuj_kwote(ksiega.koszty_narastajaco)} zł, "
+            f"{_wynik_ksiegi(ksiega.dochod_narastajaco)}."
         )
 
     for porownanie in dane.porownania:
@@ -500,7 +539,7 @@ def tekst_podsumowania(dane: DanePodsumowania) -> str:
 
     if dane.sprawy:
         akapity.append(
-            f"Skrzynka pracy ma {_liczebnik(len(dane.sprawy), 'otwartą sprawę', 'otwarte sprawy', 'otwartych spraw')}:"
+            f"Skrzynka pracy ma {liczebnik(len(dane.sprawy), 'otwartą sprawę', 'otwarte sprawy', 'otwartych spraw')}:"
         )
         for sprawa in dane.sprawy:
             termin = f" Termin: {sprawa.termin_tekst}." if sprawa.termin_tekst else ""
@@ -515,6 +554,12 @@ def tekst_podsumowania(dane: DanePodsumowania) -> str:
 
     akapity.extend(dane.uwagi)
     return "\n\n".join(akapity)
+
+
+def _temat(dane: DanePodsumowania) -> str:
+    """Temat listu: nazwa miesiąca, a przy liczbach wstępnych ten sam dopisek co w tekście."""
+    dopisek = " (wstępne)" if dane.wstepne else ""
+    return f"Podsumowanie miesiąca {nazwa_miesiaca(dane.okres)}{dopisek}"
 
 
 def sciezka_pdf(cfg: Konfiguracja, okres: str) -> Path:
@@ -626,7 +671,11 @@ def wyslij_email(
     tekst podsumowania w treści listu. Maszyna SMTP jest wspólna z toru
     faktur e-mailem (`uslugi.mail.wyslij_wiadomosc`), połączenie powstaje
     wyłącznie na polecenie właściciela — okno i CLI wołają tę funkcję
-    wprost, strona zleca ją rodzajem `podsumowanie_email` przez kolejkę."""
+    wprost, strona zleca ją rodzajem `podsumowanie_email` przez kolejkę.
+
+    Adresy, `[mail]` i hasło sprawdza się PRZED zapisem PDF-u i wpisem
+    dziennika, więc odmowa nie zostawia pliku ani wpisu o załączniku."""
+    uslugi_mail.sprawdz_wysylke(cfg, odbiorcy)
     dane = dane_podsumowania(cfg, conn, okres, dzisiaj=dzisiaj)
     zawartosc = _buduj_pdf(dane)
     sciezka = sciezka_pdf(cfg, okres)
@@ -651,7 +700,7 @@ def wyslij_email(
     return uslugi_mail.wyslij_wiadomosc(
         cfg,
         conn,
-        temat=f"Podsumowanie miesiąca {nazwa_miesiaca(okres)}",
+        temat=_temat(dane),
         tresc=tresc_listu,
         zalacznik_nazwa=f"{okres}-podsumowanie.pdf",
         zalacznik_bajty=zawartosc,

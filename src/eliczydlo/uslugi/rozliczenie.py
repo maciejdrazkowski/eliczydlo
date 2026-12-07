@@ -300,7 +300,7 @@ def _komunikat_miesiac_niegotowy(
     i przy braku uzasadnienia."""
     return (
         f"Nie można zamknąć miesiąca {okres} — "
-        f"{_liczebnik(len(problemy), 'warunek', 'warunki', 'warunków')} "
+        f"{liczebnik(len(problemy), 'warunek', 'warunki', 'warunków')} "
         f"niespełnion{'y' if len(problemy) == 1 else 'e'}:\n"
         f"{_wypunktowanie(problemy)}\n"
         f"{ogon}"
@@ -313,7 +313,7 @@ def _komunikat_wysylka_zablokowana(okres: str, problemy: tuple[Problem, ...]) ->
     wypunktowanie = _wypunktowanie(problemy)
     return (
         f"Wysyłka za {okres} zablokowana przez "
-        f"{_liczebnik(len(problemy), 'problem', 'problemy', 'problemów')} "
+        f"{liczebnik(len(problemy), 'problem', 'problemy', 'problemów')} "
         "wcześniejszych kroków:\n"
         f"{wypunktowanie}\n"
         "Deklaracja idzie do urzędu i nie da się jej cofnąć — musi opisywać "
@@ -326,7 +326,7 @@ def _komunikat_rok_niegotowy(rok: int, wg_miesiaca: dict[str, tuple[Problem, ...
     ile = sum(len(p) for p in wg_miesiaca.values())
     czesci = [
         f"Nie można zamknąć roku {rok} — "
-        f"{_liczebnik(ile, 'warunek', 'warunki', 'warunków')} "
+        f"{liczebnik(ile, 'warunek', 'warunki', 'warunków')} "
         f"niespełnion{'y' if ile == 1 else 'e'} w zamkniętych już "
         "miesiącach:"
     ]
@@ -347,7 +347,7 @@ def _komunikat_kontrola_niegotowa(okres: str, problemy: tuple[Problem, ...]) -> 
     wypunktowanie = _wypunktowanie(problemy)
     return (
         f"Kontrola miesiąca {okres} ma "
-        f"{_liczebnik(len(problemy), 'nierozwiązany problem', 'nierozwiązane problemy', 'nierozwiązanych problemów')}"
+        f"{liczebnik(len(problemy), 'nierozwiązany problem', 'nierozwiązane problemy', 'nierozwiązanych problemów')}"
         f" — nie można jej oznaczyć jako zakończonej:\n"
         f"{wypunktowanie}"
     )
@@ -370,7 +370,7 @@ def _wypunktowanie(problemy: tuple[Problem, ...]) -> str:
     return "\n".join(wiersze)
 
 
-def _liczebnik(ile: int, jeden: str, kilka: str, wiele: str) -> str:
+def liczebnik(ile: int, jeden: str, kilka: str, wiele: str) -> str:
     """Polska odmiana po liczbie: 1 warunek, 2–4 warunki, 5+ warunków.
 
     Komunikat wyjątku czyta człowiek, a „3 warunek niespełniony" wygląda
@@ -1419,7 +1419,7 @@ def stan_miesiaca(
         status_5: Status = "Zablokowane"
         powod_5 = (
             f"Wysyłki zablokowane przez "
-            f"{_liczebnik(len(blokujace_wysylke), 'problem', 'problemy', 'problemów')} "
+            f"{liczebnik(len(blokujace_wysylke), 'problem', 'problemy', 'problemów')} "
             "wcześniejszych kroków."
         )
     else:
@@ -1471,7 +1471,7 @@ def stan_miesiaca(
         status_7 = "Zablokowane"
         mozna_zamknac = False
         powod_odmowy = (
-            f"{_liczebnik(len(blokujace_zamkniecie), 'warunek', 'warunki', 'warunków')} "
+            f"{liczebnik(len(blokujace_zamkniecie), 'warunek', 'warunki', 'warunków')} "
             f"niespełnion{'y' if len(blokujace_zamkniecie) == 1 else 'e'} — rozwiąż "
             f"problemy z listy kontrolnej przed {czynnosc}m miesiąca."
         )

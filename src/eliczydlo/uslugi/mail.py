@@ -159,6 +159,30 @@ def _odbiorcy(odbiorcy: Sequence[str]) -> tuple[str, ...]:
     return czyste
 
 
+def _haslo_smtp(cfg: Konfiguracja) -> str:
+    haslo = sekrety.wczytaj_haslo_smtp(cfg)
+    if haslo is None:
+        raise KonfiguracjaError(
+            "Brak hasła konta SMTP. Na laptopie (źródło sekretów dpapi): "
+            "uruchom `python -m eliczydlo sekrety zaszyfruj-haslo-smtp` i "
+            "wklej wypisany wpis do secrets.toml w sekcji [mail]. Na "
+            "serwerze: zaszyfruj hasło poleceniem systemd-creds jako "
+            "poświadczenie <NIP>.haslo_smtp.", kod="konfiguracja.mail_brak_hasla"
+        )
+    return haslo
+
+
+def sprawdz_wysylke(cfg: Konfiguracja, odbiorcy: Sequence[str]) -> tuple[str, ...]:
+    """Odmowy, które stoją przed każdą wysyłką: adresy, sekcja `[mail]` i
+    hasło. Wołający, który buduje załącznik PRZED wysyłką, woła to najpierw —
+    odmowa nie zostawia wtedy pliku ani wpisu o załączniku. Zwraca adresy
+    oczyszczone tak jak `wyslij_wiadomosc`."""
+    czyste = _odbiorcy(odbiorcy)
+    ustawienia_mail(cfg)
+    _haslo_smtp(cfg)
+    return czyste
+
+
 def nazwa_zalacznika_faktury(numer: str, rozszerzenie: str) -> str:
     return f"{_ZNAKI_PLIKOWE.sub('_', numer)}.{rozszerzenie}"
 
@@ -417,15 +441,7 @@ def wyslij_wiadomosc(
     są wstrzykiwane w testach, kolejka i wiersz poleceń ich nie podają."""
     czyste = _odbiorcy(odbiorcy)
     ust = ustawienia_mail(cfg)
-    haslo = sekrety.wczytaj_haslo_smtp(cfg)
-    if haslo is None:
-        raise KonfiguracjaError(
-            "Brak hasła konta SMTP. Na laptopie (źródło sekretów dpapi): "
-            "uruchom `python -m eliczydlo sekrety zaszyfruj-haslo-smtp` i "
-            "wklej wypisany wpis do secrets.toml w sekcji [mail]. Na "
-            "serwerze: zaszyfruj hasło poleceniem systemd-creds jako "
-            "poświadczenie <NIP>.haslo_smtp.", kod="konfiguracja.mail_brak_hasla"
-        )
+    haslo = _haslo_smtp(cfg)
     maintype, subtype = zalacznik_typ
     wiadomosc = _wiadomosc_z_zalacznikiem(
         ust, czyste, temat, tresc, zalacznik_nazwa, zalacznik_bajty, maintype, subtype

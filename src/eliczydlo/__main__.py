@@ -6392,7 +6392,7 @@ def _polecenie_podsumowanie_email(args: argparse.Namespace) -> int:
             tresc=args.tresc,
         )
     except BladProgramuError as blad:
-        print(f"BŁĄD: {blad}")
+        print(f"ODMOWA: {blad}")
         return 1
     finally:
         conn.close()

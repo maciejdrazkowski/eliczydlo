@@ -73,7 +73,7 @@ class PodsumowanieMailaDialog(QDialog):
         self._pole_odbiorcy.setPlaceholderText("wlasciciel@example.test, ksiegowa@example.test")
         self._pole_dopisek = QPlainTextEdit()
         self._pole_dopisek.setPlaceholderText(
-            "Domyślnie list nosisz sam tekst podsumowania (PDF w załączniku)."
+            "Domyślnie list niesie sam tekst podsumowania (PDF w załączniku)."
         )
 
         formularz = QFormLayout()
