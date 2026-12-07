@@ -375,7 +375,7 @@ def test_rss_pozycja_z_okna_daje_zgloszenie_a_bez_daty_zostaje() -> None:
     pozycje = (
         f'<item><title>Komunikat w sprawie przeciętnego wynagrodzenia w czwartym kwartale</title>'
         f"<pubDate>{DATA_W_OKNIE}</pubDate></item>"
-        "<item><title>Obwieszczenie o przeciętnym wynagrodzeniu w sektorze przedsiębiorstw</title></item>"
+        "<item><title>Obwieszczenie w sprawie przeciętnego wynagrodzenia w sektorze przedsiębiorstw</title></item>"
     )
     kanal = f'<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>Fikcyjny</title>{pozycje}</channel></rss>'.encode()
     zrodla = FikcyjneZrodla()
@@ -386,7 +386,7 @@ def test_rss_pozycja_z_okna_daje_zgloszenie_a_bez_daty_zostaje() -> None:
     )
     assert [z.tytul for z in raport.zmiany] == [
         "Przepisy (GUS komunikaty i obwieszczenia): Komunikat w sprawie przeciętnego wynagrodzenia w czwartym kwartale",
-        "Przepisy (GUS komunikaty i obwieszczenia): Obwieszczenie o przeciętnym wynagrodzeniu w sektorze przedsiębiorstw",
+        "Przepisy (GUS komunikaty i obwieszczenia): Obwieszczenie w sprawie przeciętnego wynagrodzenia w sektorze przedsiębiorstw",
     ]
     assert raport.ostrzezenia == []
 
