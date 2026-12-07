@@ -144,11 +144,21 @@ CREATE INDEX idx_faktura_sprzedazy_koryguje
 CREATE TABLE rozliczenie_zaliczki (
     rozliczenie_id INTEGER NOT NULL REFERENCES faktura_sprzedazy (id),
     zaliczka_id INTEGER NOT NULL REFERENCES faktura_sprzedazy (id),
+    entity_id TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (rozliczenie_id, zaliczka_id)
 );
 
 CREATE INDEX idx_rozliczenie_zaliczki_zaliczka
     ON rozliczenie_zaliczki (zaliczka_id);
+
+CREATE TRIGGER trg_rozliczenie_zaliczki_entity_id
+AFTER INSERT ON rozliczenie_zaliczki
+WHEN NEW.entity_id = '' AND EXISTS (SELECT 1 FROM podmiot)
+BEGIN
+    UPDATE rozliczenie_zaliczki
+       SET entity_id = (SELECT entity_id FROM podmiot)
+     WHERE rowid = NEW.rowid;
+END;
 
 CREATE TRIGGER trg_faktura_sprzedazy_entity_id
 AFTER INSERT ON faktura_sprzedazy

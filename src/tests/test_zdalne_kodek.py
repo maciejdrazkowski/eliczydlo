@@ -205,7 +205,10 @@ _POLA_KLASY: dict[tuple[str, str], Any] = {
 #: Pola, których wartość fikcyjna to `None`, bo wypełnienie ich razem z drugim
 #: polem odrzuca `__post_init__`: faktura zaliczkowa i korygująca się wykluczają.
 #: ZAL wewnątrz `DaneFaktury` sprawdza `test_faktura_zaliczkowa_przechodzi_lacze`.
-_POLA_BEZ_WARTOSCI_FIKCYJNEJ = {"eliczydlo.faktury.model:DaneFaktury.zaliczka"}
+_POLA_BEZ_WARTOSCI_FIKCYJNEJ = {
+    "eliczydlo.faktury.model:DaneFaktury.zaliczka",
+    "eliczydlo.faktury.model:DaneFaktury.rozliczone_zaliczki",
+}
 
 def _fikcyjna_wartosc(adnotacja: Any, modul: types.ModuleType, nazwa_pola: str = "") -> Any:
     """Wartość fikcyjna zgodna z adnotacją (dla dataclass: rekurencyjnie)."""
@@ -436,6 +439,42 @@ def test_faktura_zaliczkowa_przechodzi_lacze_bez_zmian():
             ),
         ),
         zaliczka=DaneZaliczki(kwota_zaplaty=Decimal("123.00"), stawka="23", data_otrzymania=date(2026, 3, 10)),
+    )
+    assert _identyczne(faktura, _wokol(faktura))
+
+
+def test_faktura_rozliczeniowa_przechodzi_lacze_bez_zmian():
+    """ROZ przez łącze: generator wyżej nie wypełnia `rozliczone_zaliczki` (ROZ nie ma
+    `korekta` ani `zaliczka`, a model to odrzuca), więc ta ścieżka ma własny test."""
+    from eliczydlo.faktury.model import DaneFaktury, DaneZaliczki, Podmiot, PozycjaFaktury, ZaliczkaRozliczana
+
+    podmiot = Podmiot(nip="1234563218", nazwa="Podmiot Testowy", adres_l1="ul. Testowa 1", adres_l2="00-001 Testowo")
+    faktura = DaneFaktury(
+        numer="ROZ/2026/1",
+        data_wystawienia=date(2026, 4, 30),
+        data_sprzedazy=date(2026, 4, 30),
+        miejsce_wystawienia="Testowo",
+        sprzedawca=podmiot,
+        nabywca=podmiot,
+        tryb_vat="vat",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Projekt instalacji",
+                ilosc=Decimal("1"),
+                jm="szt.",
+                cena_netto=Decimal("3000.00"),
+                stawka_vat="23",
+            ),
+        ),
+        rozliczone_zaliczki=(
+            ZaliczkaRozliczana(
+                numer="ZAL/2026/1",
+                nr_ksef=None,
+                zaliczka=DaneZaliczki(
+                    kwota_zaplaty=Decimal("1230.00"), stawka="23", data_otrzymania=date(2026, 3, 10)
+                ),
+            ),
+        ),
     )
     assert _identyczne(faktura, _wokol(faktura))
 

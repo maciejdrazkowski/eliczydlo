@@ -164,6 +164,7 @@ def _wystawiona_zaliczka(conn, *, data_otrzymania: str, data_wystawienia: str) -
     szkic = zarezerwuj_numer(conn, 2026, "ZAL")
     conn.execute(
         "UPDATE faktura_sprzedazy SET status = 'przyjeta', data_wystawienia = ?, data_sprzedazy = ?, "
+        "sprzedawca_nip = '1234563218', nabywca_nip = '5260250274', nabywca_nazwa = 'Nabywca Testowy', "
         "tryb_vat = 'vat', netto = '1000.00', vat = '230.00', brutto = '1230.00' WHERE id = ?",
         (data_wystawienia, data_otrzymania, szkic.id),
     )
@@ -191,7 +192,8 @@ def test_rejestr_vat_roz_odejmuje_zaliczke_od_pelnego_zamowienia(conn):
     roz = zarezerwuj_numer(conn, 2026, "ROZ")
     conn.execute(
         "UPDATE faktura_sprzedazy SET status = 'przyjeta', data_wystawienia = '2026-04-30', "
-        "data_sprzedazy = '2026-04-30', tryb_vat = 'vat', netto = '2000.00', vat = '460.00', "
+        "data_sprzedazy = '2026-04-30', sprzedawca_nip = '1234563218', nabywca_nip = '5260250274', "
+        "nabywca_nazwa = 'Nabywca Testowy', tryb_vat = 'vat', netto = '2000.00', vat = '460.00', "
         "brutto = '2460.00', netto_przychodu = '3000.00' WHERE id = ?",
         (roz.id,),
     )
