@@ -20,7 +20,7 @@ def _zbieg_tytulow(baza_ksiegowa):
     zasiej_zbieg_tytulow(baza_ksiegowa)
 
 
-def test_strona_ile_odlozyc_pokazuje_napisy_z_adaptera(klient, ustawienia, podmiot_web, baza_ksiegowa):
+def test_strona_ile_odlozyc_pokazuje_napisy_z_adaptera(klient, csrf_sesji, ustawienia, podmiot_web, baza_ksiegowa):
     dane = polecenia.pobierz_ile_odlozyc(ustawienia.cfg, baza_ksiegowa, OKRES, kontekst=kontekst())
 
     odp = klient.get(f"/ile-odlozyc?okres={OKRES}")
