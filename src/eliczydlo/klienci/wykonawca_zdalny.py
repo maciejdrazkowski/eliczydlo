@@ -368,7 +368,7 @@ def _wczytaj_zadanie(wejscie: BinaryIO) -> dict[str, Any]:
             raise OdmowaWykonawcyError(
                 KOD_ROZJAZD_WERSJI,
                 "Okno nie podaje skrótu rejestru odmów, więc działa na kompilacji programu sprzed tego pola: "
-                f"zaktualizuj program na obu stronach do tego samego wydania ({__version__}).",
+                "zaktualizuj program na obu stronach do tej samej kompilacji (zainstaluj okno z tego samego wydania co serwer).",
             )
         raise OdmowaWykonawcyError(
             KOD_ZLE_ZADANIE, f"Operacja „{op}” wymaga dokładnie kluczy {sorted(klucze)}."
@@ -414,7 +414,7 @@ def _sprawdz_zgodnosc(zadanie: dict[str, Any]) -> None:
             KOD_ROZJAZD_WERSJI,
             "Okno i serwer to różne kompilacje programu (inna wersja, inne "
             "migracje albo inny rejestr odmów): zaktualizuj program na obu "
-            f"stronach do tego samego wydania ({__version__}).",
+            "stronach do tej samej kompilacji (zainstaluj okno z tego samego wydania co serwer).",
         )
 
 

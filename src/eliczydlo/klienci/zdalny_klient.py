@@ -450,27 +450,18 @@ class KlientZdalny:
         }
 
     def wersja(self) -> dict[str, Any]:
-        """Wersja programu i migracje serwera (`wersja_programu`, `migracje`).
+        """Wersja programu, migracje i skrót rejestru kodeka serwera, tak jak je podał.
 
-        Serwer podaje też skrót swojego rejestru kodeka; różnica albo brak
-        pola znaczy, że serwer działa na innej kompilacji programu niż okno
-        — odmowa, nie tolerancja."""
+        Diagnostyka ręczna: w produkcji nie ma wywołań. Rozjazd kompilacji
+        odrzuca serwer przy `kopia` i `wykonaj`. Skrót bywa `None`, gdy
+        serwer jest starszy niż to pole."""
         naglowek = self._rozmowa(
             {"op": "wersja"}, nazwa="-", limit_s=self._limity.odpowiedz_s, zapis=False
         )
-        skrot = naglowek.get("skrot_rejestru")
-        if not isinstance(skrot, str) or skrot != kodek.skrot_rejestru():
-            raise OknoError(
-                "Serwer działa na innej kompilacji programu niż okno (inny "
-                "rejestr odmów): zaktualizuj program na obu stronach do tego "
-                "samego wydania.",
-                wyslano=True,
-                kod="okno.rozjazd_rejestru",
-            )
         return {
             "wersja_programu": naglowek["wersja_programu"],
             "migracje": naglowek["migracje"],
-            "skrot_rejestru": skrot,
+            "skrot_rejestru": naglowek.get("skrot_rejestru"),
         }
 
     def podmioty(self) -> Any:
