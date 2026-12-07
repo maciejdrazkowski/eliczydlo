@@ -230,13 +230,12 @@ def test_nazwa_do_kodu_ucina_na_granicy_wyrazu_nigdy_w_pol_wyrazu():
 
 
 def test_tytul_przelewu_format_i_limit_32_znaki():
-    """Te same dane co tytuł kroku 6, ale w układzie `symbol MM.RRRR NIP
-    nip`, mieszczącym się w 32 znakach pola 11 — pełne tytuły kroku 6
-    mają ponad 40. Okres liczbowy jak w polu „Okres" formularzy
-    bankowych, symbol jak w formularzu (DRA), nie jak nazwa pozycji."""
+    """Ten sam tytuł co krok 6, w układzie `symbol RRMMM / NIP nip` (okres bez
+    znaków rozdzielających, Dz.U. 2026 poz. 537, pole 11). Mieści się w 32 znakach
+    pola 11. Symbol jak w formularzu (DRA), nie jak nazwa pozycji."""
     assert TYTUL_ZDROWOTNA_SKROCONY == f"DRA 26M08 / NIP {NIP_TESTOWY}"
-    assert len(TYTUL_ZDROWOTNA_SKROCONY) == 30
-    assert len(TYTUL_VAT_KWARTAL) == 31
+    assert len(TYTUL_ZDROWOTNA_SKROCONY) == 26
+    assert len(TYTUL_VAT_KWARTAL) == 30
     # Limit pola 11 pilnuje `lancuch`: tytuł o pełnej nazwie pozycji nie wchodzi, a nie jest ucinany.
     dlugi = f"Składka zdrowotna VIII 2026, NIP {NIP_TESTOWY}"
     assert len(dlugi) > 32

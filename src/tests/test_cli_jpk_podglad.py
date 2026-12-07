@@ -16,7 +16,7 @@ import pytest
 from eliczydlo.__main__ import main
 from eliczydlo.core import db, dziennik
 from eliczydlo.rejestr_vat import model as rv
-from tests.conftest import NIP_TESTOWY, XSD_DIR
+from tests.conftest import NIP_TESTOWY, XSD_DIR, oznacz_profil_vat
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 
 _OKRES = "2026-10"
@@ -64,6 +64,8 @@ def _zasiej_i_wygeneruj(repo: Path) -> Path:
     P_37 = 15000, P_38 = 2300, P_42 = 1000, P_43 = 230, P_48 = 230,
     P_51 = 2070."""
     polaczenie = _polacz(repo)
+    # Metoda JPK z profilu (art. 99 ust. 2 i 3): generacja za październik wymaga wiersza.
+    oznacz_profil_vat(polaczenie)
     f_sprzedaz = _dodaj_fakture_sprzedazy(
         polaczenie,
         numer="FV/2026/1",

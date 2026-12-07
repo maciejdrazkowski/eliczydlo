@@ -146,7 +146,7 @@ def test_zly_okres_to_400(klient, konto, zegar, ustawienia, baza_ksiegowa, zly):
 
 
 @pokrywa_mutacje("generuj_jpk_v7m")
-def test_v7m_z_strony_to_bajty_adaptera(klient, konto, zegar, ustawienia, baza_ksiegowa, zamrozone_wytworzenie):
+def test_v7m_z_strony_to_bajty_adaptera(klient, konto, zegar, ustawienia, baza_ksiegowa, zamrozone_wytworzenie, firma_czynna):
     csrf = zaloguj(klient, zegar)
     przed = liczba(baza_ksiegowa, "SELECT count(*) FROM jpk_v7m_deklaracja")
     odp = klient.post("/vat-jpk/generuj-v7m", data=_dane(csrf, okres=OKRES))
@@ -302,11 +302,26 @@ def firma_czynna(baza_ksiegowa):
     )
 
 
+@pytest.fixture
+def firma_niezarejestrowana(baza_ksiegowa):
+    """Profil niezarejestrowanego podatnika VAT: okres dostaje „VAT nie dotyczy”, nie „metodę nieznaną”."""
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="niezarejestrowany",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+
+
 def _zadania(conn):
     return conn.execute("SELECT rodzaj, parametry, stan FROM kolejka_zadan").fetchall()
 
 
-def test_wysylka_nie_dotyczy_firmy_niebedacej_czynnym_podatnikiem(klient, konto, zegar, ustawienia, baza_ksiegowa):
+def test_wysylka_nie_dotyczy_firmy_niebedacej_czynnym_podatnikiem(klient, konto, zegar, ustawienia, baza_ksiegowa, firma_niezarejestrowana):
     csrf = zaloguj(klient, zegar)
     odp = klient.post(
         "/vat-jpk/wyslij", data=_dane(csrf, okres=OKRES, potwierdzenie=f"WYSLIJ JPK {OKRES}", tryb="dane_autoryzujace")
@@ -372,7 +387,7 @@ def test_wysylka_v7k_czynnego_to_wiersz_w_kolejce(klient, konto, zegar, ustawien
     assert len(_zadania(baza_ksiegowa)) == 1
 
 
-def test_wysylka_v7k_nie_dotyczy_firmy_niebedacej_czynnym_podatnikiem(klient, konto, zegar, ustawienia, baza_ksiegowa):
+def test_wysylka_v7k_nie_dotyczy_firmy_niebedacej_czynnym_podatnikiem(klient, konto, zegar, ustawienia, baza_ksiegowa, firma_niezarejestrowana):
     csrf = zaloguj(klient, zegar)
     odp = klient.post(
         "/vat-jpk/wyslij-v7k", data=_dane(csrf, okres=OKRES, potwierdzenie=f"WYSLIJ JPK_V7K {OKRES}", tryb="dane_autoryzujace")
@@ -393,7 +408,7 @@ def test_wysylka_zle_dane_to_400_bez_zadania(klient, konto, zegar, ustawienia, b
     assert _zadania(baza_ksiegowa) == []
 
 def test_podglad_jpk_z_strony_to_tekst_adaptera(
-    klient, konto, zegar, ustawienia, baza_ksiegowa, zamrozone_wytworzenie
+    klient, konto, zegar, ustawienia, baza_ksiegowa, zamrozone_wytworzenie, firma_czynna
 ):
     """Podgląd za okres czyta plik zapisany przez generowanie: tekst na
     stronie jest bajt w bajt tym, co zwraca ten sam adapter (`podglad_jpk

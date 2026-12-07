@@ -54,6 +54,7 @@ from tests.conftest import (
     NIP_TESTOWY,
     kontekst_testowy,
     oznacz_podmiot,
+    oznacz_profil_vat,
     zasiej_zbieg_tytulow,
 )
 from tests.web.pomocnicze_miesiaca import (
@@ -525,6 +526,8 @@ def test_zamkniety_miesiac_zobowiazania_z_terminami_i_rachunkami(cfg_conn):
     i składka idą 21.09, VAT 25.09 (piątek); rachunek PIT i VAT to
     mikrorachunek podatkowy z NIP-u, składka nie ma go w zasiewie."""
     cfg, conn = cfg_conn
+    # Metoda VAT z profilu (art. 99 ust. 2 i 3): bez wiersza krok 6 nie rozstrzyga VAT.
+    oznacz_profil_vat(conn)
     _wpis(conn, okres=LIPCIE, przychod="1000.00")
     _wpis(conn, okres=OKRES, przychod="700.00")
     _wpis(conn, okres=OKRES, przychod="800.00", koszt="200.00")
@@ -907,6 +910,7 @@ def test_porownania_zobowiazan_liczone_tymi_samymi_wywolaniami(cfg_conn):
     z dwóch niezależnych wołań `dane_zaliczki` — podsumowanie nie może
     dorabiać różnicy z połowy danych."""
     cfg, conn = cfg_conn
+    oznacz_profil_vat(conn)
     _wpis(conn, okres=LIPCIE, przychod="1000.00")
     _wpis(conn, okres=OKRES, przychod="700.00")
     _wpis(conn, okres=OKRES, przychod="800.00", koszt="200.00")

@@ -213,7 +213,11 @@ def test_zmiana_czestotliwosci_w_srodku_miesiaca_nie_zgaduje_metody(tmp_path):
     # sierpień ma dni z dwiema, więc `jpk_kwartalny` zwraca None, a nie wybiera.
     cfg, conn = _zasiej_podmiot(tmp_path, "kwartalna", od=date(2026, 7, 14))
     try:
-        podatki_profil.zaplanuj_zmiane(
+        # Dwa wiersze jak z danych sprzed reguły zmiany metody (`zaplanuj_zmiane` odmawia
+        # zmiany w środku kwartału): zamknięty kwartalny i otwarty miesięczny od 15.08.
+        conn.execute("UPDATE profil_podatkowy SET obowiazuje_do = '2026-08-14' WHERE obowiazuje_do IS NULL")
+        conn.commit()
+        podatki_profil.zapisz(
             conn,
             obowiazuje_od=date(2026, 8, 15),
             forma_opodatkowania="liniowy",

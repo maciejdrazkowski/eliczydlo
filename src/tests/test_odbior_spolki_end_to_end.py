@@ -284,6 +284,8 @@ def spolka_po_pelnym_obiegu(tmp_path: Path):
     cfg = core_config.wczytaj(sciezka_config=wynik_zalozenia.plik_config)
     conn = db.polacz(wynik_zalozenia.sciezka_bazy)
     kontekst = kontekst_testowy("odbior", nip=NIP_SPOLKI_ODBIORCZEJ)
+    # Metoda JPK z profilu (art. 99 ust. 2 i 3): generacja za 2027 wymaga wiersza.
+    oznacz_profil_vat(conn)
 
     # --- Księgi: okres obrotowy, plan kont, polityka rachunkowości ---
     okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
