@@ -677,6 +677,28 @@ class Konfiguracja:
             )
         return producent
 
+    @property
+    def aktualizacja_sprawdzaj_przy_starcie(self) -> bool:
+        """Czy przy starcie okna sprawdzać GitHub Releases o nową wersję.
+
+        Wartość z config.toml `[aktualizacja] sprawdzaj_przy_starcie`,
+        DOMYŚLNIE False: połączenie z GitHubem powstaje na polecenie
+        użytkownika (`aktualizacja sprawdz`, przycisk okna i strony), a
+        przy starcie wyłącznie wtedy, gdy sam je włączył. Klucz prawdziwy
+        typu bool: napis "false" z cudzysłowem to w TOML napis, nie
+        flaga, i cichy traktowanie go jako prawdy odwróciłoby sens
+        przełącznika."""
+        wartosc = self.dane_surowe.get("aktualizacja", {}).get(
+            "sprawdzaj_przy_starcie", False
+        )
+        if not isinstance(wartosc, bool):
+            raise KonfiguracjaError(
+                "config.toml [aktualizacja] sprawdzaj_przy_starcie ma być "
+                "prawdziwą flagą TOML (true albo false, bez cudzysłowu), "
+                f"nie {wartosc!r}.", kod="konfiguracja.aktualizacja_przy_starcie"
+            )
+        return wartosc
+
 
 def wczytaj(
     katalog_glowny: Path | None = None,

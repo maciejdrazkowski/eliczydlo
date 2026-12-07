@@ -29,6 +29,15 @@
       <div class="karta-naglowek"><h2 id="naglowek-program"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#info"/></svg>O programie</h2></div>
       {{ dane(o_programie) }}
     </section>
+    <section aria-labelledby="naglowek-aktualizacja">
+      <div class="karta-naglowek"><h2 id="naglowek-aktualizacja"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#puls"/></svg>Nowa wersja</h2></div>
+      <p class="przytlumiony">Jedno zapytanie do GitHub Releases, tylko na to polecenie. Zanim zainstalujesz nową wersję, zrób kopię bazy (`aktualizacja kopia --wersja vX.Y.Z`).</p>
+      {% call formularz("/ustawienia/aktualizacja-sprawdz", "wynik-aktualizacji", token_aktualizacji, "Sprawdź nową wersję") %}{% endcall %}
+      {% call formularz("/ustawienia/aktualizacja-kopia", "wynik-kopii-przed-aktualizacji", token_kopii, "Zrób kopię przed aktualizacją") %}
+        <p class="pole"><label for="wersja-docelowa">Numer wersji docelowej (tag wydania z wyniku sprawdzenia, na przykład v0.2.0)</label>
+        <input type="text" id="wersja-docelowa" name="wersja" required autocomplete="off" autocapitalize="off" spellcheck="false"></p>
+      {% endcall %}
+    </section>
   </div>
 </div>
 {% endblock %}

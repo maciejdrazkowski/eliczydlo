@@ -173,6 +173,7 @@ def test_lista_domen_z_deploy_to_hosty_z_kodu():
         "e-dokumenty.mf.gov.pl": frozenset({443}),
         "test-e-dokumenty.mf.gov.pl": frozenset({443}),
         "wl-api.mf.gov.pl": frozenset({443}),
+        "api.github.com": frozenset({443}),
         "api.nbp.pl": frozenset({443}),
         "wyszukiwarkaregontest.stat.gov.pl": frozenset({443}),
         "wyszukiwarkaregon.stat.gov.pl": frozenset({443}),

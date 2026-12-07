@@ -72,7 +72,7 @@ markers = [
     "qt_no_exception_capture: marker pytest-qt (wyłącza przechwytywanie wyjątków Qt)",
     "ksef_test: uderza w prawdziwe ksef-test.mf.gov.pl, uruchamiać ręcznie (pytest -m ksef_test), nie w każdym runie",
     "rclone_test: uderza w prawdziwe rclone/Google Drive, uruchamiać ręcznie (pytest -m rclone_test), nie w każdym runie",
-    "siec_test: uderza w inne prawdziwe zewnętrzne API poza KSeF (biała lista wl-api.mf.gov.pl, kursy api.nbp.pl), uruchamiać ręcznie (pytest -m siec_test), nie w każdym runie",
+    "siec_test: uderza w inne prawdziwe zewnętrzne API poza KSeF (biała lista wl-api.mf.gov.pl, GitHub Releases api.github.com, kursy api.nbp.pl), uruchamiać ręcznie (pytest -m siec_test), nie w każdym runie",
 ]
 
 # ---------------------------------------------------------------------------

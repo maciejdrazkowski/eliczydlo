@@ -11,7 +11,7 @@ wątku roboczego), wynik wraca sygnałem `wynik_gotowy`/`blad`.
 
 from __future__ import annotations
 
-from typing import NamedTuple, Sequence
+from typing import NamedTuple, Sequence, cast
 
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
@@ -76,6 +76,8 @@ from eliczydlo.gui.screens.zamkniecie_krok7 import EkranZamkniecieKrok7
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import WatekZdalny
+from eliczydlo.uslugi.aktualizacje import WynikSprawdzenia
+from eliczydlo.uslugi.backup import ZrzutLokalny
 
 #: Rodzaje ksiąg, które program zna — te same dwa napisy, które oddaje
 #: `Konfiguracja.rodzaj_ksiegi` (mapa `core.config.RODZAJ_KSIEGI`).
@@ -446,6 +448,12 @@ def klucze_ekranow(grupy: tuple[Grupa, ...]) -> tuple[str, ...]:
 #: budowie okna (ta sama, która sprawdza pozostałe pozycje menu).
 _KLUCZ_O_PROGRAMIE = "o_programie"
 
+#: Druga pozycja menu pod awatarem, która NIE prowadzi do ekranu:
+#: sprawdzenie GitHub Releases o nową wersję. Rozłączny z kluczami
+#: ekranów, jak `_KLUCZ_O_PROGRAMIE`; pilnuje tego asercja przy budowie
+#: okna.
+_KLUCZ_AKTUALIZACJA = "sprawdz_aktualizacje"
+
 #: Menu pod awatarem. `None` znaczy
 #: separator.
 #:
@@ -459,6 +467,7 @@ _MENU_UZYTKOWNIKA: tuple[tuple[str, str] | None, ...] = (
     ("centrum_diagnostyka", "Diagnostyka"),
     None,
     (_KLUCZ_O_PROGRAMIE, "O programie…"),
+    (_KLUCZ_AKTUALIZACJA, "Sprawdź nową wersję…"),
 )
 
 #: Id poleceń wysyłanych do `WatekBazy` — routing wyniku w
@@ -466,6 +475,12 @@ _MENU_UZYTKOWNIKA: tuple[tuple[str, str] | None, ...] = (
 _POL_PULPIT = "pulpit"
 _POL_KSIEGA = "ksiega"
 _POL_EKSPORT = "eksport_ksiega"
+_POL_AKTUALIZACJA = "aktualizacja_sprawdz"
+_POL_AKTUALIZACJA_KOPIA = "aktualizacja_kopia"
+#: Sprawdzenie przy starcie (`[aktualizacja] sprawdzaj_przy_starcie`) ma
+#: własne id, bo jego skutek na ekranie jest inny niż ręcznego: pasek
+#: statusu zamiast okna komunikatu.
+_POL_AKTUALIZACJA_START = "aktualizacja_przy_starcie"
 
 
 def _osoba_z_konfiguracji(cfg: Konfiguracja, zapasowo: str) -> str:
@@ -779,7 +794,10 @@ class OknoGlowne(QMainWindow):
         bez_ekranu = [
             klucz
             for klucz in self._naglowek.menu_uzytkownika.klucze()
-            if klucz != _KLUCZ_O_PROGRAMIE and klucz not in self._numer_ekranu
+            if (
+                klucz not in (_KLUCZ_O_PROGRAMIE, _KLUCZ_AKTUALIZACJA)
+                and klucz not in self._numer_ekranu
+            )
         ]
         assert not bez_ekranu, (
             f"menu pod awatarem prowadzi do nieistniejących ekranów: {bez_ekranu} — "
@@ -851,6 +869,9 @@ class OknoGlowne(QMainWindow):
         router.zarejestruj(_POL_PULPIT, self._blad)
         router.zarejestruj(_POL_KSIEGA, self._blad)
         router.zarejestruj(_POL_EKSPORT, self._blad)
+        router.zarejestruj(_POL_AKTUALIZACJA, self._blad)
+        router.zarejestruj(_POL_AKTUALIZACJA_KOPIA, self._blad)
+        router.zarejestruj(_POL_AKTUALIZACJA_START, self._blad)
         # `OknoGlowne` żyje przez cały czas działania aplikacji — jest
         # naturalnym odbiorcą ostatniej instancji dla `id_polecenia` bez
         # zarejestrowanego właściciela (patrz `router_bledow.py`,
@@ -881,6 +902,15 @@ class OknoGlowne(QMainWindow):
         self._watek.ustaw_powloke(self.kontekst_powloki)
 
         self._odswiez_dane()
+
+        # Sprawdzenie nowej wersji przy starcie: WYŁĄCZNIE, gdy użytkownik
+        # włączył flagę (domyślnie okno w ogóle nie łączy się z siecią).
+        # Właściwość
+        # `aktualizacja_sprawdzaj_przy_starcie` odmawia dla wartości nie-bool,
+        # więc zły klucz w configu wywraca start komunikatem o configu, a nie
+        # cichym pominięciem sprawdzenia (program nie zgaduje).
+        if cfg.aktualizacja_sprawdzaj_przy_starcie:
+            self._sprawdz_aktualizacje(przy_starcie=True)
 
     # --- pobieranie danych (wątek roboczy) ---
 
@@ -1003,6 +1033,9 @@ class OknoGlowne(QMainWindow):
         if klucz == _KLUCZ_O_PROGRAMIE:
             pokaz_o_programie(self, self._fakty_o_programie())
             return
+        if klucz == _KLUCZ_AKTUALIZACJA:
+            self._sprawdz_aktualizacje(przy_starcie=False)
+            return
         self._pokaz_ekran(klucz)
 
     def _fakty_o_programie(self) -> list[tuple[str, str]]:
@@ -1034,6 +1067,105 @@ class OknoGlowne(QMainWindow):
                 "działalności, nie zalogowaną osobę",
             ),
         ]
+
+
+    # --- aktualizacja programu (menu pod awatarem, start z flagą) ---
+
+    def _sprawdz_aktualizacje(self, *, przy_starcie: bool) -> None:
+        """Zleca sprawdzenie GitHub Releases przez wątek bazy.
+
+        Sieć idzie przez `WatekBazy` jak każde polecenie: wątek
+        interfejsu nie łączy się z niczym sam. Różne id polecenia
+        (`_POL_AKTUALIZACJA` vs `_POL_AKTUALIZACJA_START`) biorą się z
+        różnych SKUTKÓW na ekranie: ręczne sprawdzenie pokazuje wynik w
+        oknie komunikatu, startowe tylko w pasku statusu.
+        """
+        id_polecenia = (
+            _POL_AKTUALIZACJA_START if przy_starcie else _POL_AKTUALIZACJA
+        )
+        if not przy_starcie:
+            self._naglowek.status.pracuje("Sprawdzanie nowej wersji…")
+        self.kontekst_powloki.wyslij(
+            self._watek,
+            id_polecenia,
+            polecenia.sprawdz_aktualizacje_programu,
+            opis="Sprawdzenie nowej wersji programu (GitHub Releases)",
+        )
+
+    def _pokaz_wynik_aktualizacji(
+        self, wynik: WynikSprawdzenia, *, przy_starcie: bool
+    ) -> None:
+        """Wynik sprawdzenia: okno komunikatu po ręcznym zleceniu, pasek
+        statusu po startowym. Sprawdzenie niczego nie zmienia, więc
+        porażka (sieć, odpowiedź bez numeru) jest komunikatem, nie
+        wyjątkiem — szczegół zostawia wpis `aktualizacja_sprawdz` w
+        dzienniku.
+        """
+        if wynik.blad is not None or wynik.najnowsza is None:
+            powod = wynik.blad or "odpowiedź GitHuba nie zawiera numeru wersji"
+            if przy_starcie:
+                self._naglowek.status.blad(
+                    "Sprawdzenie nowej wersji się nie powiodło."
+                )
+            else:
+                QMessageBox.warning(
+                    self,
+                    "Sprawdzanie nowej wersji",
+                    f"Nie udało się sprawdzić: {powod}",
+                )
+                self._naglowek.status.gotowe("Sprawdzanie zakończone.")
+            return
+        if not wynik.jest_nowa:
+            self._naglowek.status.gotowe(
+                f"Program jest aktualny ({wynik.lokalna})."
+            )
+            if not przy_starcie:
+                QMessageBox.information(
+                    self,
+                    "Sprawdzanie nowej wersji",
+                    f"Program jest aktualny (wersja {wynik.lokalna}).",
+                )
+            return
+        if przy_starcie:
+            # Bez okna komunikatu na starcie: program dopiero się otwiera,
+            # a modal kazałby go odklikać, zanim cokolwiek widać. Pasek
+            # statusu nie wygasa (stan błędu), więc informacja zostaje.
+            self._naglowek.status.blad(
+                f"Dostępna nowa wersja {wynik.najnowsza} — menu użytkownika → "
+                "Sprawdź nową wersję."
+            )
+            return
+        okno = QMessageBox(self)
+        okno.setWindowTitle("Nowa wersja programu")
+        okno.setText(
+            f"Dostępna nowa wersja: {wynik.najnowsza} (bieżąca: {wynik.lokalna}).\n\n"
+            "Zanim zainstalujesz nową wersję, zrób kopię bazy.\n"
+            f"{wynik.adres or ''}"
+        )
+        przycisk_kopii = okno.addButton(
+            "Zrób kopię przed aktualizacją", QMessageBox.ButtonRole.AcceptRole
+        )
+        okno.addButton("Zamknij", QMessageBox.ButtonRole.RejectRole)
+        okno.exec()
+        if okno.clickedButton() is przycisk_kopii:
+            self._zrob_kopie_przed_aktualizacja(wynik.najnowsza)
+
+    def _zrob_kopie_przed_aktualizacja(self, wersja_docelowa: str) -> None:
+        """Zlecenie kopii PRZED aktualizacją — ta sama funkcja co
+        `aktualizacja kopia` w konsoli (reguła 4); wersja docelowa pochodzi
+        z wyniku sprawdzenia, którego przycisk otworzył ten przepływ.
+        """
+        self._naglowek.status.pracuje(
+            f"Kopia bazy przed aktualizacją do {wersja_docelowa}…"
+        )
+        self.kontekst_powloki.wyslij(
+            self._watek,
+            _POL_AKTUALIZACJA_KOPIA,
+            polecenia.zrob_kopie_przed_aktualizacja,
+            wersja_docelowa,
+            opis=f"Kopia bazy przed aktualizacją do {wersja_docelowa}",
+        )
+
 
     # --- routing wyników ---
 
@@ -1067,6 +1199,21 @@ class OknoGlowne(QMainWindow):
                 f"Zapisano: {opis_pliku(str(wynik), tryb_zdalny=self._watek.tryb_zdalny)}",
             )
             self._naglowek.status.gotowe("Eksport zakończony.")
+        elif id_polecenia in (_POL_AKTUALIZACJA, _POL_AKTUALIZACJA_START):
+            self._pokaz_wynik_aktualizacji(
+                cast(WynikSprawdzenia, wynik),
+                przy_starcie=id_polecenia == _POL_AKTUALIZACJA_START,
+            )
+        elif id_polecenia == _POL_AKTUALIZACJA_KOPIA:
+            zrzut = cast(ZrzutLokalny, wynik)
+            QMessageBox.information(
+                self,
+                "Kopia przed aktualizacją",
+                f"Zrobiono kopię bazy: {zrzut.nazwa_pliku} "
+                f"(SHA-256 {zrzut.sha256}).\n"
+                "Możesz uruchomić instalator nowej wersji.",
+            )
+            self._naglowek.status.gotowe("Kopia przed aktualizacją zrobiona.")
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         # Błąd zaległego zlecenia RÓWNIEŻ jest przemilczany, i to z tego

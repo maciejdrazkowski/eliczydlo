@@ -156,6 +156,8 @@ from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi import ustawienia as uslugi_ustawienia
 from eliczydlo.uslugi import wydruk_pit36l_xml as uslugi_wydruk_pit36l_xml
 from eliczydlo.uslugi import zus as uslugi_zus
+from eliczydlo.uslugi import aktualizacje as uslugi_aktualizacje
+from eliczydlo.uslugi.aktualizacje import WynikSprawdzenia
 from eliczydlo.uslugi.backup import StanKopii, WynikProbnegoOdtworzenia, ZrzutLokalny
 from eliczydlo.uslugi.bank import WierszRachunku, WynikDopasowania
 from eliczydlo.uslugi.diagnostyka import StanSystemu
@@ -1817,6 +1819,28 @@ def wyslij_pliki_do_celow(
     """Kopia plików do aktywnych celów — ta
     sama usługa co `eliczydlo backup pliki`."""
     return uslugi_backup.wyslij_pliki(cfg, conn, kontekst=kontekst)
+
+
+def sprawdz_aktualizacje_programu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> WynikSprawdzenia:
+    """`aktualizacja sprawdz` i przycisk okna i strony: jedno zapytanie do
+    GitHub Releases o nową wersję, z wpisem w dzienniku."""
+    return uslugi_aktualizacje.sprawdz_i_odnotuj(cfg, conn, kontekst=kontekst)
+
+
+def zrob_kopie_przed_aktualizacja(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    wersja_docelowa: str,
+    *,
+    kontekst: Kontekst,
+) -> ZrzutLokalny:
+    """`aktualizacja kopia` i przycisk okna: zrzut bazy z wpisem
+    `aktualizacja_kopia` przed instalacją nowej wersji."""
+    return uslugi_aktualizacje.kopia_przed_aktualizacja(
+        cfg, conn, kontekst=kontekst, wersja_docelowa=wersja_docelowa
+    )
 
 
 # --- Centrum systemu: Diagnostyka ---

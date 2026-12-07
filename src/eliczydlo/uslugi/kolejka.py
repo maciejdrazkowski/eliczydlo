@@ -67,6 +67,7 @@ RODZAJE: frozenset[str] = frozenset(
         "edeklaracje_wyslij_test_z_konfiguracji",
         "edeklaracje_status_test",
         "faktura_email",
+        "aktualizacja_sprawdz",
     }
 )
 
@@ -141,6 +142,10 @@ PARAMETRY: dict[str, dict[str, str]] = {
     "kurs_nbp_pobierz": {"waluta": "str", "na_dzien": "data?"},
     "backup_wyslij": {"zrzut": "sciezka"},
     "backup_pliki": {},
+    # Sprawdzenie GitHub Releases nie ma parametrów: wersja programu jest
+    # znana wątkowi workera, a adres wydań jest stałą modułu, nie daną
+    # formularza.
+    "aktualizacja_sprawdz": {},
     # Bez `kwota_przychodu`: tego rodzaju `zlec` nie przyjmuje (RODZAJE_BEZ_DEKODERA).
     "edeklaracje_wyslij_test": {"sciezka_xml": "sciezka", "okres": "str?"},
     "edeklaracje_wyslij_test_z_konfiguracji": {"sciezka_xml": "sciezka", "okres": "str?", "sha256": "str?"},

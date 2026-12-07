@@ -4020,6 +4020,75 @@ def _polecenie_backup_zrzut(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_aktualizacja_sprawdz(args: argparse.Namespace) -> int:
+    """`aktualizacja sprawdz` — jedno zapytanie do GitHub Releases.
+
+    Połączenie powstaje WYŁĄCZNIE na to polecenie: żadne zadanie nocne
+    ani automat nie ma prawa go uruchomić. Kod wyjścia mówi, czy
+    sprawdzenie się odbyło, nie czy jest nowa wersja — o nowej wersji
+    świadczy wypisany wynik i wiersz `aktualizacja_sprawdz` w
+    `dziennik_zdarzen` (reguła 3)."""
+    from eliczydlo.uslugi import aktualizacje as uslugi_aktualizacje
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_aktualizacje.sprawdz_i_odnotuj(
+            cfg, conn, kontekst=_kontekst(cfg, "aktualizacja sprawdz")
+        )
+    finally:
+        conn.close()
+
+    if wynik.blad is not None:
+        print(f"BŁĄD: sprawdzenie się nie powiodło: {wynik.blad}")
+        return 1
+    print(f"Wersja programu: {wynik.lokalna}")
+    print(f"Najnowsze wydanie: {wynik.najnowsza} ({wynik.opublikowana or 'data nieznana'})")
+    if wynik.adres:
+        print(f"Adres wydania: {wynik.adres}")
+    if wynik.jest_nowa:
+        print()
+        print("Jest nowa wersja. Zanim zainstalujesz, zrób kopię bazy:")
+        print(f"  eliczydlo aktualizacja kopia --wersja {wynik.najnowsza}")
+    else:
+        print("Program jest aktualny.")
+    return 0
+
+
+def _polecenie_aktualizacja_kopia(args: argparse.Namespace) -> int:
+    """`aktualizacja kopia` — zrzut bazy przed instalacją nowej wersji.
+
+    Ta sama machina co `backup zrzut` (VACUUM INTO, retencja) plus
+    wiersz `aktualizacja_kopia` wiążący zrzut z wersją docelową.
+    Idzie przez `uslugi.aktualizacje.kopia_przed_aktualizacja`, więc okno
+    woła dokładnie tę samą funkcję (reguła 4)."""
+    from eliczydlo.uslugi import aktualizacje as uslugi_aktualizacje
+    from eliczydlo.uslugi import backup as uslugi_backup
+
+    cfg, conn = _otworz_baze(args)
+    kontekst = _kontekst(cfg, "aktualizacja kopia")
+    try:
+        try:
+            zrzut = uslugi_aktualizacje.kopia_przed_aktualizacja(
+                cfg, conn, kontekst=kontekst, wersja_docelowa=args.wersja
+            )
+        except BackupError as e:
+            print(f"BŁĄD: {e}")
+            for nazwa in uslugi_backup.usuniete_przez_retencje(
+                conn, kontekst.command_id
+            ):
+                print(f"  retencja zdążyła usunąć: {nazwa}")
+            return 1
+        sciezka = uslugi_backup.katalog_zrzutow_lokalnych(cfg) / zrzut.nazwa_pliku
+        print(f"Kopia przed aktualizacją do {args.wersja}: {sciezka}")
+        print(f"SHA-256 zrzutu: {zrzut.sha256}")
+        for nazwa in uslugi_backup.usuniete_przez_retencje(conn, kontekst.command_id):
+            print(f"  retencja usunęła: {nazwa}")
+        print("Możesz uruchomić instalator nowej wersji.")
+        return 0
+    finally:
+        conn.close()
+
+
 def _polecenie_backup_sprawdz(args: argparse.Namespace) -> int:
     """`backup sprawdz` — próbne odtworzenie zrzutu na czystym katalogu.
 
@@ -8618,6 +8687,27 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="pusty katalog na odtworzenie; domyślnie katalog tymczasowy",
     )
 
+    # --- aktualizacja ---
+    aktualizacja_parser = subparsers.add_parser(
+        "aktualizacja", help="sprawdzenie nowej wersji i kopia bazy przed aktualizacją"
+    )
+    aktualizacja_sub = aktualizacja_parser.add_subparsers(dest="aktualizacja_polecenie")
+
+    aktualizacja_sub.add_parser(
+        "sprawdz",
+        help="sprawdź GitHub Releases, czy jest wydanie nowsze niż ten program",
+    )
+
+    aktualizacja_kopia_parser = aktualizacja_sub.add_parser(
+        "kopia", help="zrób kopię bazy przed instalacją nowej wersji"
+    )
+    aktualizacja_kopia_parser.add_argument(
+        "--wersja",
+        required=True,
+        metavar="WER",
+        help="wersja docelowa z wyniku `aktualizacja sprawdz` (na przykład v0.2.0); trafia do dziennika",
+    )
+
     # --- jpk ---
     jpk_parser = subparsers.add_parser("jpk", help="JPK_V7M: generator, wysyłka, uzgodnienie")
     jpk_sub = jpk_parser.add_subparsers(dest="jpk_polecenie")
@@ -9669,6 +9759,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_backup_zrzut(args)
         if getattr(args, "backup_polecenie", None) == "sprawdz":
             return _polecenie_backup_sprawdz(args)
+
+    if args.polecenie == "aktualizacja":
+        if getattr(args, "aktualizacja_polecenie", None) == "sprawdz":
+            return _polecenie_aktualizacja_sprawdz(args)
+        if getattr(args, "aktualizacja_polecenie", None) == "kopia":
+            return _polecenie_aktualizacja_kopia(args)
 
     if args.polecenie == "faktury" and getattr(args, "faktury_polecenie", None) == "wystaw":
         return _polecenie_faktury_wystaw(args)

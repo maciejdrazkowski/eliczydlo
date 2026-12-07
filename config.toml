@@ -78,6 +78,14 @@ xsd = "src/eliczydlo/core/schematy_xsd"
 # `eliczydlo serwis migruj`.
 migracja_przy_starcie = true
 
+[aktualizacja]
+# Sprawdzenie GitHub Releases o nową wersję PRZY STARCIE okna. Domyślnie
+# false: program łączy się z GitHubem tylko na polecenie (`aktualizacja
+# sprawdz`, przycisk w oknie i na stronie). true = jedno zapytanie także
+# przy starcie okna. Kopia bazy przed aktualizacją: `aktualizacja kopia
+# --wersja vX.Y.Z` albo przycisk w oknie po sprawdzeniu.
+sprawdzaj_przy_starcie = false
+
 [sekrety]
 # Katalog poza repozytorium (sekrety nigdy w repo).
 katalog = "C:\\Users\\uzytkownik\\.eliczydlo"
