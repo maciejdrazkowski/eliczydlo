@@ -20,6 +20,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 
+- VAT i JPK: podatnik ze statusem zwolnionym albo niezarejestrowanym widzi „VAT nie dotyczy” z kwotą 0 zamiast komunikatu o braku profilu. Tytuł przelewu i kod QR VAT miesięcznego mają symbol JPK-V7M zamiast VAT-7.
 - Danina solidarnościowa na osi progów dla formy liniowej odejmuje składkę zdrowotną zapłaconą w roku (art. 30h ust. 2 pkt 1 ustawy o PIT), tak jak zeznanie roczne.
 - Oś progów: bieżący, częściowo wpisany miesiąc VAT dolicza brakujące tempo do prognozy (wcześniej liczył się jako pełny), a rok zakończony pokazuje zużycie bez prognozy i bez miesiąca przekroczenia.
 - DRA: miesiąc poprzedzający ze stratą nie blokuje już deklaracji. W bloku XI dochód wynosi 0,00 zł, podstawa wymiaru to minimalne wynagrodzenie, a składka jest minimalna, zgodnie z FAQ ZUS.
