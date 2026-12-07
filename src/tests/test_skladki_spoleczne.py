@@ -748,7 +748,7 @@ def _profil_skala(conn: sqlite3.Connection) -> None:
 
 
 def test_reczna_suma_odblokowuje_zaliczke_i_karte_za_pierwszy_miesiac(tmp_path: Path):
-    """Pełny ZUS od 13 lipca z podstawą 5 652,00 zł: bez ręcznej sumy zaliczka i karta
+    """Pełny ZUS od 13. dnia miesiąca z podstawą 5 652,00 zł: bez ręcznej sumy zaliczka i karta
     odmawiają. Po wpisaniu sumy za lipiec program odlicza właśnie tę kwotę, a grudzień
     dalej liczy się z kartoteki. Karta składki zdrowotnej czyta ten sam odczyt za miesiąc
     (`odliczenie_miesiaca`). Całej karty roku składkowego 2026 tu nie liczymy: sięga
