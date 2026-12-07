@@ -249,6 +249,7 @@ _WYJATKI: tuple[tuple[str, str], ...] = (
     ("eliczydlo.bledy:FakturaOdrzuconaError", "atrybuty"),
     ("eliczydlo.bledy:FakturyError", "atrybuty"),
     ("eliczydlo.bledy:KsefError", "atrybuty"),
+    ("eliczydlo.podatki.skladki_spoleczne:OdmowaPierwszegoMiesiaca", "atrybuty"),
     ("eliczydlo.bledy:RozliczenieError", "atrybuty"),
 )
 

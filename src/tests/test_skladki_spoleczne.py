@@ -748,11 +748,12 @@ def _profil_skala(conn: sqlite3.Connection) -> None:
 
 
 def test_reczna_suma_odblokowuje_zaliczke_i_karte_za_pierwszy_miesiac(tmp_path: Path):
-    """Pełny ZUS od 13.07 z podstawą 5 652,00 zł: bez ręcznej sumy zaliczka i karta
+    """Pełny ZUS od 13.07 z podstawą 6 019,80 zł: bez ręcznej sumy zaliczka i karta
     odmawiają. Po wpisaniu sumy za lipiec program odlicza właśnie tę kwotę, a grudzień
-    dalej liczy się z kartoteki."""
+    dalej liczy się z kartoteki. Podstawa to dolna granica na 2027 r.: karta roku
+    składkowego 2026 sięga stycznia 2027, a niższa podstawa tam byłaby odmową."""
     conn, uid = _baza(tmp_path)
-    _okres(conn, uid, "05 10 00", od=date(2026, 7, 13), podstawa="5652.00")
+    _okres(conn, uid, "05 10 00", od=date(2026, 7, 13), podstawa="6019.80")
     _profil_skala(conn)
 
     with pytest.raises(PodatkiError, match="zaliczkę PIT"):

@@ -11,7 +11,7 @@ z kodu (AST), nie przepisywanych ręcznie:
 - sygnatury adapterów: opis argumentów dokładanych na serwerze i plikowych
   zgadza się z parametrami (`httpx.Client`, `Path`, `Callable`).
 
-Golden `ZAPISY_OKNA` to zapisy okna z inwentarza wiersz po wierszu (73 adapterów
+Golden `ZAPISY_OKNA` to zapisy okna z inwentarza wiersz po wierszu (74 adapterów
 w oknie z `gui/**`), przepisane jako dane niezależne od klasyfikatora.
 """
 
@@ -261,7 +261,7 @@ def test_zapisy_nie_obejmuja_funkcji_niemutujacych():
 
 
 def test_zapisy_okna_z_inwentarza_sa_zapisami_albo_maja_zastepce():
-    assert len(ZAPISY_OKNA) == 73
+    assert len(ZAPISY_OKNA) == 74
     assert ZAPISY_OKNA <= MUTUJACE
     assert ZAPISY_OKNA <= set(UZYCIA)
     assert not sorted(ZAPISY_OKNA - set(ZAPISY) - set(ZASTEPOWANE_ZDALNIE))

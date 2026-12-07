@@ -160,10 +160,11 @@ def test_skladka_reczna_za_pierwszy_miesiac_zapisuje_wiersz(
 ):
     _osoba(klient, csrf_sesji)
     osoba = _id_osoby(ustawienia)
-    _okres(
+    okres = _okres(
         klient, csrf_sesji, osoba, kod_tytulu="05 10 00",
-        podstawa_deklarowana="5652,00", obowiazuje_od="2026-07-13",
+        podstawa_deklarowana="5652.00", obowiazuje_od="2026-07-13",
     )
+    assert "Zapisano okres ubezpieczenia" in okres.text, okres.text
     dane = {
         "csrf": csrf_sesji,
         "token_operacji": TOKEN + "r",

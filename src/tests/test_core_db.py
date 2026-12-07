@@ -93,6 +93,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0056_okres_podstawa_deklarowana",
         "0064_monitoring_potwierdzenia",
         "0066_ryczalt_ewidencja",
+        "0070_skladka_reczna_miesiaca",
     ]
     assert druga_runda == []  # nic nowego do zastosowania
 
