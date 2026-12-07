@@ -291,7 +291,7 @@ def test_wysylka_v7k_czynnego_to_wiersz_w_kolejce(klient, konto, zegar, ustawien
 def test_wysylka_v7k_nie_dotyczy_firmy_niebedacej_czynnym_podatnikiem(klient, konto, zegar, ustawienia, baza_ksiegowa):
     csrf = zaloguj(klient, zegar)
     odp = klient.post(
-        "/vat-jpk/wyslij-v7k", data=_dane(csrf, okres=OKRES, potwierdzenie=f"WYSLIJ JPK_V7K {OKRES}", tryb="token_eus")
+        "/vat-jpk/wyslij-v7k", data=_dane(csrf, okres=OKRES, potwierdzenie=f"WYSLIJ JPK_V7K {OKRES}", tryb="dane_autoryzujace")
     )
     assert odp.status_code == 409
     assert "nie dotyczy tej firmy" in odp.text

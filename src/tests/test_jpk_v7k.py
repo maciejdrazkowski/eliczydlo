@@ -406,7 +406,7 @@ def _profil_od(conn, *, obowiazuje_od: date, status_vat: str = "czynny") -> None
         status_vat=status_vat,
         czestotliwosc_jpk="kwartalna",
         kod_urzedu_skarbowego=_KOD_URZEDU_TESTOWY,
-        nazwa_urzedu="Urząd Skarbowy w Boleśawcu",
+        nazwa_urzedu="Urząd Skarbowy w Bolesławcu",
         adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
     )
 

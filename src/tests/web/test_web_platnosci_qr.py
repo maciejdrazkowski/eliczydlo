@@ -31,12 +31,33 @@ def _zbieg_tytulow(baza_ksiegowa):
     zasiej_zbieg_tytulow(baza_ksiegowa)
 
 
-def _zasiej_vat(conn) -> None:
+def _zasiej_profil_miesieczny(conn) -> None:
+    """Profil czynny MIESIĘCZNY od początku działalności: kwota VAT za miesiąc liczy się
+    tylko przy znanej metodzie (tri-stan `jpk_kwartalny`), więc zasiew podaje ją wprost."""
+    from datetime import date
+
+    from eliczydlo.podatki import profil as podatki_profil
+
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 7, 14),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy w Bolesławcu",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+
+
+def _zasiej_vat(conn, *, z_profilem: bool = True) -> None:
     """Faktura sprzedaży 1000 netto / 230 VAT w okresie testowym — ten sam
     zasiew co `tests/test_przelew_qr.py` (P_51 do zapłaty = 230,00 zł)."""
     from eliczydlo.rejestr_vat import model as rv
     from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 
+    if z_profilem:
+        _zasiej_profil_miesieczny(conn)
     faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/9")
     rv.zasilanie_sprzedaz(conn, faktura_id)
 
@@ -108,6 +129,20 @@ def test_odmowa_wyrownanego_zobowiazania_i_zlego_rodzaju(klient, csrf_sesji, ust
     zly = _post(klient, csrf_sesji, "/platnosci/qr-przelew", okres=OKRES, rodzaj="nie-ma-takiego")
     assert zly.status_code == 409
     assert "nieznany" in zly.text
+
+
+def test_bez_profilu_kod_qr_vat_to_409_i_zaden_plik(
+    klient, csrf_sesji, ustawienia, podmiot_web, baza_ksiegowa, capsys
+):
+    """Bez profilu metoda VAT jest nieznana (tri-stan): kwoty nie ma, więc odmowa
+    (409) ma nazwać profil, a pliku PNG nie może być."""
+    _zasiej_vat(baza_ksiegowa, z_profilem=False)
+
+    odp = _post(klient, csrf_sesji, "/platnosci/qr-przelew", okres=OKRES, rodzaj="vat")
+
+    assert odp.status_code == 409
+    assert "profil" in odp.text
+    assert not _plik(ustawienia.cfg).exists()
 
 
 def test_zle_wejscie_i_tylko_post(klient, csrf_sesji):

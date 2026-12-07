@@ -46,6 +46,9 @@ def _cfg(tmp_path: Path, *, forma_prawna: str | None = "jdg") -> Konfiguracja:
                 "imie": "Jan",
                 "nazwisko": "Testowy",
                 "data_urodzenia": "1990-01-01",
+                # Wymagany w JPK_V7M/V7K (Podmiot1/OsobaFizyczna/Email); bez niego
+                # generator odmawia, zanim dojdzie do wysyłki.
+                "email": "test@example.com",
             },
             "sciezki": {"biezace": "biezace"},
             "sekrety": {"zrodlo": "dpapi", "katalog": str(tmp_path / "sekrety")},
@@ -217,7 +220,7 @@ def _profil_v7k(conn: sqlite3.Connection, *, czestotliwosc: str) -> None:
         status_vat="czynny",
         czestotliwosc_jpk=czestotliwosc,
         kod_urzedu_skarbowego="0202",
-        nazwa_urzedu="Urząd Skarbowy w Boleśawcu",
+        nazwa_urzedu="Urząd Skarbowy w Bolesławcu",
         adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
     )
 

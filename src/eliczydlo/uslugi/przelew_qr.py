@@ -249,7 +249,8 @@ def generuj(
     if pozycja.kwota is None or pozycja.zaplacono is None:
         raise PodatkiError(
             f"Kwoty zobowiązania „{pozycja.nazwa}” za {okres} nie da się "
-            "policzyć (stawek na ten rok jeszcze nie ma) — kod QR bez "
+            "policzyć (brak stawek na ten rok albo profil podatkowy nie rozstrzyga "
+            "metody JPK — uzupełnij kartotekę „Profile podatkowe”) — kod QR bez "
             "kwoty nie powstanie.",
             kod="przelew_qr.kwota_nieznana",
         )

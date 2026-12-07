@@ -76,7 +76,28 @@ def _config(
     return cfg, conn
 
 
-def _zasiej_vat(cfg, conn) -> None:
+def _zasiej_profil_miesieczny(conn) -> None:
+    """Profil czynny MIESIĘCZNY od początku działalności. Kwota VAT za miesiąc liczy się
+    tylko przy znanej metodzie (tri-stan `jpk_kwartalny`), więc test seje metodę z
+    jawną częstotliwością zamiast zakładać ją po cichu. Konwencja jak w
+    `test_uslugi_rozliczenie_procesy.py::_zasiej_podmiot`."""
+    from eliczydlo.podatki import profil as podatki_profil
+
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 7, 14),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        # Nazwa z wykazu dla kodu 0202: profil ma pierwszeństwo przed wykazem,
+        # więc inna nazwa zmieniłaby odbiorcę przelewu, o który pytają testy.
+        nazwa_urzedu="Urząd Skarbowy w Bolesławcu",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+
+
+def _zasiej_vat(cfg, conn, *, z_profilem: bool = True) -> None:
     """Faktura sprzedaży 1000 netto / 230 VAT w `2026-08`, zasila rejestr
     VAT — ten sam zasiew, co `test_uslugi_rozliczenie_procesy.py`
     (P_51 do zapłaty = 230,00 zł)."""
@@ -84,6 +105,8 @@ def _zasiej_vat(cfg, conn) -> None:
     from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 
     oznacz_podmiot(conn)
+    if z_profilem:
+        _zasiej_profil_miesieczny(conn)
     faktura_id = _dodaj_fakture_sprzedazy(
         conn, numer="FV/2026/1", data="2026-08-05", pozycje=(("23", "1000.00", "230.00"),)
     )
@@ -512,6 +535,21 @@ def _uruchom(repo: Path, *argv: str) -> int:
     from eliczydlo.__main__ import main
 
     return main(["--config", str(repo / "config.toml"), *argv])
+
+
+def test_vat_bez_profilu_odmawia_kodu_i_nazywa_profil(tmp_path):
+    """Bez profilu metoda VAT jest nieznana, więc kwoty nie ma i kod QR nie powstaje.
+    Odmowa ma nazwać profil podatkowy, a nie stawki (zob. `przelew_qr`)."""
+    cfg, conn = _config(tmp_path)
+    try:
+        _zasiej_vat(cfg, conn, z_profilem=False)
+        with pytest.raises(PodatkiError, match="profil") as wyjatek:
+            uslugi_przelew_qr.generuj(
+                cfg, conn, OKRES, "vat", kontekst=kontekst_testowy(), dzisiaj=DZISIAJ
+            )
+        assert wyjatek.value.kod == "przelew_qr.kwota_nieznana"
+    finally:
+        conn.close()
 
 
 def test_cli_qr_przelew_zapisuje_i_wypisuje_wynik(tmp_path, capsys):
