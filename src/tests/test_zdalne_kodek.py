@@ -189,7 +189,15 @@ def _adnotacje_adapterow(nazwy: tuple[str, ...]) -> list[tuple[Any, types.Module
     return wynik
 
 #: Pola napisowe z walidacją w `__post_init__` dataclass.
-_NAPISY_SZCZEGOLNE = {"stawka_vat": "23"}
+# Pola z regułami w domenie (`Podmiot`, `KursNbp`): generator nie zna reguł, więc dostają
+# wartości, które je przechodzą (krajowy NIP i waluta obca z tabelą w poprawnym kształcie).
+_NAPISY_SZCZEGOLNE = {
+    "stawka_vat": "23",
+    "kod_kraju": "PL",
+    "rodzaj_id": "nip",
+    "waluta": "EUR",
+    "tabela": "172/A/NBP/2026",
+}
 
 def _fikcyjna_wartosc(adnotacja: Any, modul: types.ModuleType, nazwa_pola: str = "") -> Any:
     """Wartość fikcyjna zgodna z adnotacją (dla dataclass: rekurencyjnie)."""

@@ -346,9 +346,12 @@ def _dane_wystawienia(csrf: str, html_podsumowania: str, **zmiany) -> dict:
     dane = {
         **_formularz(csrf),
         "token_operacji": TOKEN,
-        "potwierdzenie": f"WYSLIJ {_srodowisko_na_stronie(html_podsumowania)} {NIP}",
     }
     dane.update(zmiany)
+    # Fraza potwierdzenia niesie NIP, który faktycznie idzie w żądaniu (może być
+    # zmieniony przez test), inaczej serwer słusznie odrzuca wysyłkę.
+    if "potwierdzenie" not in zmiany:
+        dane["potwierdzenie"] = f"WYSLIJ {_srodowisko_na_stronie(html_podsumowania)} {dane['nabywca_nip']}"
     return dane
 
 
