@@ -1,0 +1,362 @@
+"""Informacje VAT-UE i VAT-UEK: liczby z rejestru, walidacja XSD, odmowy,
+korekta względem stanu ZŁOŻONEGO i rejestr złożeń.
+
+Liczby są z jednego okresu i jednej wersji reguł; każda asercja liczbowa
+jest policzona ręcznie w komentarzu, nie odtworzona z kodu. Mutacje, które
+te testy mają wyłapać (zapisane w WYNIK-vat-ue.md, nie uruchomione lokalnie):
+  * zły znak korekty — korekta zmniejszająca ma dać JEST < BYŁO; odwrócony
+    znak da JEST > BYŁO i `test_korekta_wdt_...` zawiedzie;
+  * pominięty rodzaj transakcji — brak Grupa3 (usługi art. 28b) albo brak
+    flagi pośrednika; `test_xml_niesie_wszystkie_rodzaje...` zawiedzie.
+
+Dane testowe: NIP-y są zmyślone (NIP testowy z conftest, numery VAT UE
+kontrahentów wymyślone, bez sumy kontrolnej — schema ich nie sprawdza).
+"""
+
+from __future__ import annotations
+
+import hashlib
+from datetime import date, datetime
+
+import pytest
+from lxml import etree
+
+from eliczydlo.bledy import VatUeError
+from eliczydlo.core import config as core_config
+from eliczydlo.core import db
+from eliczydlo.core.xsd import WalidatorXSD
+from eliczydlo.rejestr_vat import model as rv
+from eliczydlo.terminarz import model as terminarz_model
+from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
+from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
+from eliczydlo.vat_ue import dane as vat_dane
+from eliczydlo.vat_ue import xml as vat_xml
+from eliczydlo.vat_ue.model import zmiany as roznica_stanow
+from tests.conftest import REPO_ROOT, kontekst_testowy, oznacz_podmiot
+from tests.test_jpk_v7m import _zapisz_config
+
+_XSD = REPO_ROOT / "src" / "eliczydlo" / "core" / "schematy_xsd"
+_OKRES = "2026-09"
+_TNS_VAT_UE = vat_xml.TNS_VAT_UE
+_TNS_VAT_UEK = vat_xml.TNS_VAT_UEK
+_WYTWORZONO = datetime(2026, 10, 5, 8, 0, 0)
+
+
+@pytest.fixture
+def cfg_i_baza(tmp_path):
+    cfg = core_config.wczytaj(sciezka_config=_zapisz_config(tmp_path))
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    yield cfg, conn
+    conn.close()
+
+
+def _faktura(
+    conn,
+    nr: int,
+    *,
+    data: str = "2026-09-15",
+    nabywca_nip: str = "123456789",
+    kod: str = "DE",
+    rodzaj: str = "vat_ue",
+    pozycje: tuple[tuple[str, str], ...] = (("0 WDT", "1000.00"),),
+    posrednik: int = 0,
+) -> int:
+    """Faktura sprzedaży w PLN z pozycjami, zasilona rejestrem tak jak w
+    produkcji (`rv.zasilanie_sprzedaz`). Data wystawienia = data sprzedaży,
+    więc okres nie zależy od sporu o datę obowiązku (WYNIK, blokada WDT)."""
+    numer = f"FV/2026/{nr}"
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_sprzedazy (
+            numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy,
+            sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres,
+            tryb_vat, netto, vat, brutto, status, nr_ksef,
+            nabywca_kod_kraju, nabywca_rodzaj_id, vat_ue_posrednik
+        ) VALUES (?, 2026, ?, ?, ?, '1122003017', ?, 'Kontrahent', 'ul. Testowa 1',
+                  'vat', '0', '0', '0', 'przyjeta', ?, ?, ?, ?)
+        """,
+        (numer, nr, data, data, nabywca_nip, f"KSEF-{nr}", kod, rodzaj, posrednik),
+    )
+    faktura_id = db.wymagany_lastrowid(cur)
+    for lp, (stawka, netto) in enumerate(pozycje, start=1):
+        conn.execute(
+            """
+            INSERT INTO pozycja_faktury_sprzedazy (
+                faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto,
+                stawka_vat, kwota_vat, wartosc_brutto
+            ) VALUES (?, ?, 'Usługa', '1', 'szt', ?, ?, ?, '0', ?)
+            """,
+            (faktura_id, lp, netto, netto, stawka, netto),
+        )
+    conn.commit()
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+    return faktura_id
+
+
+def _zestaw_wrzesniowy(conn) -> None:
+    """Wrzesień 2026: dwóch kontrahentów z UE, jedna usługa art. 28b i jedna
+    dostawa w procedurze trójstronnej. Plus nabywca spoza UE (poza zakresem)."""
+    _faktura(conn, 1, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),))
+    _faktura(conn, 2, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "2500.40"),))
+    _faktura(conn, 3, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "500.00"),), posrednik=1)
+    _faktura(conn, 4, nabywca_nip="12345678901", kod="FR", pozycje=(("0 WDT", "4000.50"),))
+    _faktura(conn, 5, nabywca_nip="123456789", kod="DE", pozycje=(("np II", "999.50"),))
+    _faktura(conn, 6, nabywca_nip="US123", kod="US", rodzaj="nr_id", pozycje=(("np II", "700.00"),))
+
+
+def _grupy(root: etree._Element, tns: str, nazwa: str) -> list[etree._Element]:
+    return root.findall(f"{{{tns}}}PozycjeSzczegolowe/{{{tns}}}{nazwa}")
+
+
+def _tekst(el: etree._Element, tns: str, pole: str) -> str:
+    return el.find(f"{{{tns}}}{pole}").text
+
+
+# --- liczby z rejestru ---
+
+
+def test_stan_z_rejestru_sumuje_per_pozycje_i_zaokragla_raz(cfg_i_baza):
+    _cfg, conn = cfg_i_baza
+    _zestaw_wrzesniowy(conn)
+
+    stan = vat_dane.zbierz(conn, _OKRES)
+
+    # DE, WDT zwykła: 1000,00 + 2500,40 = 3500,40 zł -> 3500 (half-up, raz).
+    # DE, WDT pośrednik (flaga 2): 500,00 zł -> 500. Ten sam kontrahent,
+    # inna flaga, osobna pozycja (xsd:unique w schemie).
+    # FR, WDT zwykła: 4000,50 zł -> 4001 (half-up na .50).
+    # DE, usługa art. 28b (np II): 999,50 zł -> 1000.
+    # US, np II z nabywcą spoza UE: NIE wchodzi do VAT-UE.
+    assert stan.pozycje == {
+        ("WDT", "DE", "123456789", 1): 3500,
+        ("WDT", "DE", "123456789", 2): 500,
+        ("WDT", "FR", "12345678901", 1): 4001,
+        ("USL", "DE", "123456789", 0): 1000,
+    }
+    assert stan.ostrzezenia == ()
+
+
+def test_zaokraglenie_jest_raz_na_sumie_a_nie_na_fakturach(cfg_i_baza):
+    _cfg, conn = cfg_i_baza
+    for nr in (1, 2, 3):
+        _faktura(conn, nr, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "0.50"),))
+
+    # Trzy faktury po 0,50 zł: suma 1,50 zł -> 2 zł. Zaokrąglenie per faktura
+    # dałoby 1+1+1 = 3 zł; to błąd, który doradca wskazał w q3.
+    assert vat_dane.zbierz(conn, _OKRES).pozycje == {("WDT", "DE", "123456789", 1): 2}
+
+
+def test_wdt_bez_numeru_vat_ue_jest_odmowa(cfg_i_baza):
+    _cfg, conn = cfg_i_baza
+    _faktura(conn, 1, nabywca_nip="123456789", kod="US", rodzaj="nr_id", pozycje=(("0 WDT", "100.00"),))
+
+    with pytest.raises(VatUeError) as blad:
+        vat_dane.zbierz(conn, _OKRES)
+    assert blad.value.kod == "vat_ue.brak_numeru_vat_ue"
+
+
+def test_ujemna_suma_kontrahenta_jest_odmowa(cfg_i_baza):
+    _cfg, conn = cfg_i_baza
+    _faktura(conn, 1, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "-300.00"),))
+
+    # Zły znak: korekta zmniejszająca nie może wejść do okresu jako ujemna
+    # pozycja. Program odmawia, zamiast wysłać -300.
+    with pytest.raises(VatUeError) as blad:
+        vat_dane.zbierz(conn, _OKRES)
+    assert blad.value.kod == "vat_ue.ujemna_pozycja"
+
+
+# --- XML i XSD ---
+
+
+def test_xml_niesie_wszystkie_rodzaje_i_przechodzi_xsd(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _zestaw_wrzesniowy(conn)
+
+    wynik = uslugi_vat_ue.generuj(
+        cfg, conn, _OKRES, "VAT-UE", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO
+    )
+
+    xml = wynik.sciezka_xml.read_bytes()
+    assert WalidatorXSD(_XSD / vat_xml.PLIK_XSD_VAT_UE).waliduj(xml).ok
+    root = etree.fromstring(xml)
+    assert root.tag == f"{{{_TNS_VAT_UE}}}Deklaracja"
+    naglowek = root.find(f"{{{_TNS_VAT_UE}}}Naglowek")
+    assert _tekst(naglowek, _TNS_VAT_UE, "KodFormularza") == "VAT-UE"
+    assert _tekst(naglowek, _TNS_VAT_UE, "Miesiac") == "9"
+    assert _tekst(naglowek, _TNS_VAT_UE, "CelZlozenia") == "1"
+
+    # Grupa1 (WDT): trzy pozycje, w tym flaga 2 (pośrednik) przy DE.
+    wdt = [(_tekst(g, _TNS_VAT_UE, "P_Da"), _tekst(g, _TNS_VAT_UE, "P_Db"),
+            _tekst(g, _TNS_VAT_UE, "P_Dc"), _tekst(g, _TNS_VAT_UE, "P_Dd"))
+           for g in _grupy(root, _TNS_VAT_UE, "Grupa1")]
+    assert wdt == [
+        ("DE", "123456789", "3500", "1"),
+        ("DE", "123456789", "500", "2"),
+        ("FR", "12345678901", "4001", "1"),
+    ]
+    # Grupa3 (usługa art. 28b): jedna pozycja, bez flagi.
+    uslugi = [(_tekst(g, _TNS_VAT_UE, "P_Ua"), _tekst(g, _TNS_VAT_UE, "P_Ub"),
+               _tekst(g, _TNS_VAT_UE, "P_Uc"))
+              for g in _grupy(root, _TNS_VAT_UE, "Grupa3")]
+    assert uslugi == [("DE", "123456789", "1000")]
+
+
+def test_xml_vat_uek_przechodzi_xsd_i_niesie_byl_jest(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _zestaw_wrzesniowy(conn)
+    wynik_pierwotny = uslugi_vat_ue.generuj(
+        cfg, conn, _OKRES, "VAT-UE", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO
+    )
+    uslugi_vat_ue.odnotuj(
+        conn, kontekst=kontekst_testowy(), okres=_OKRES, sha256=wynik_pierwotny.sha256, zlozono="2026-10-10"
+    )
+
+    # Po złożeniu: DE flaga 1 rośnie o 1000 zł (3500 -> 4500); FR maleje o 1000 zł
+    # (4001 -> 3001). Korekta ma dwie zmiany, nie trzy: usługa nie zmieniła się.
+    _faktura(conn, 7, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),))
+    _faktura(conn, 8, nabywca_nip="12345678901", kod="FR", pozycje=(("0 WDT", "-1000.00"),))
+
+    wynik = uslugi_vat_ue.generuj(
+        cfg, conn, _OKRES, "VAT-UEK", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO
+    )
+
+    assert wynik.zmiany == (
+        (("WDT", "DE", "123456789", 1), 3500, 4500),
+        (("WDT", "FR", "12345678901", 1), 4001, 3001),
+    )
+    xml = wynik.sciezka_xml.read_bytes()
+    assert WalidatorXSD(_XSD / vat_xml.PLIK_XSD_VAT_UEK).waliduj(xml).ok
+    root = etree.fromstring(xml)
+    assert root.find(f"{{{_TNS_VAT_UEK}}}Naglowek/{{{_TNS_VAT_UEK}}}KodFormularza").text == "VAT-UEK"
+    pary = [(_tekst(g, _TNS_VAT_UEK, "P_DBc"), _tekst(g, _TNS_VAT_UEK, "P_DJc"))
+            for g in _grupy(root, _TNS_VAT_UEK, "Grupa1")]
+    # Znak: JEST po korekcie zmniejszającej jest MNIEJSZE od BYŁO (3001 < 4001).
+    assert pary == [("3500", "4500"), ("4001", "3001")]
+    assert wynik.sciezka_xml.name == "VAT-UEK_2026-09_02.xml"
+
+
+def test_zmiany_bez_roznicy_nie_wchodza(cfg_i_baza):
+    _cfg, _conn = cfg_i_baza
+    byly = {("WDT", "DE", "123456789", 1): 3500}
+    assert roznica_stanow(byly, dict(byly)) == ()
+    # Pozycja, która zniknęła w JEST, ma kwotę 0 po stronie JEST.
+    assert roznica_stanow(byly, {}) == ((("WDT", "DE", "123456789", 1), 3500, 0),)
+
+
+# --- odmowy i stan złożony ---
+
+
+def test_vat_ue_bez_transakcji_nie_powstaje(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    with pytest.raises(VatUeError) as blad:
+        uslugi_vat_ue.generuj(cfg, conn, "2026-08", "VAT-UE", kontekst=kontekst_testowy())
+    assert blad.value.kod == "vat_ue.brak_transakcji"
+
+
+def test_vat_uek_bez_zlozonej_informacji_jest_odmowa(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _zestaw_wrzesniowy(conn)
+    uslugi_vat_ue.generuj(cfg, conn, _OKRES, "VAT-UE", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO)
+    with pytest.raises(VatUeError) as blad:
+        uslugi_vat_ue.generuj(cfg, conn, _OKRES, "VAT-UEK", kontekst=kontekst_testowy())
+    assert blad.value.kod == "vat_ue.brak_zlozonej"
+
+
+def test_druga_vat_ue_po_zlozeniu_jest_odmowa(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _zestaw_wrzesniowy(conn)
+    wynik = uslugi_vat_ue.generuj(cfg, conn, _OKRES, "VAT-UE", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO)
+    uslugi_vat_ue.odnotuj(conn, kontekst=kontekst_testowy(), okres=_OKRES, sha256=wynik.sha256, zlozono="2026-10-10")
+    with pytest.raises(VatUeError) as blad:
+        uslugi_vat_ue.generuj(cfg, conn, _OKRES, "VAT-UE", kontekst=kontekst_testowy())
+    assert blad.value.kod == "vat_ue.juz_zlozona"
+
+
+def test_odnotowanie_zapisuje_zlozenie_i_odrzuca_obcy_skrot(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _zestaw_wrzesniowy(conn)
+    wynik = uslugi_vat_ue.generuj(cfg, conn, _OKRES, "VAT-UE", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO)
+
+    with pytest.raises(VatUeError) as blad:
+        uslugi_vat_ue.odnotuj(conn, kontekst=kontekst_testowy(), okres=_OKRES, sha256="0" * 64, zlozono="2026-10-10")
+    assert blad.value.kod == "vat_ue.brak_informacji"
+
+    id_wpisu = uslugi_vat_ue.odnotuj(
+        conn, kontekst=kontekst_testowy(), okres=_OKRES, sha256=wynik.sha256, zlozono="2026-10-10", identyfikator="UPO-1"
+    )
+    kanal, rodzaj, zrodlo = conn.execute(
+        "SELECT kanal, rodzaj, zrodlo FROM zlozenie WHERE id = ?", (id_wpisu,)
+    ).fetchone()
+    assert (kanal, rodzaj, zrodlo) == ("inny", "VAT-UE", "recznie")
+    assert uslugi_vat_ue.zlozona(conn, _OKRES)
+
+    # Drugie odnotowanie tego samego pliku: informacja już złożona, odmowa.
+    with pytest.raises(VatUeError):
+        uslugi_vat_ue.odnotuj(conn, kontekst=kontekst_testowy(), okres=_OKRES, sha256=wynik.sha256, zlozono="2026-10-11")
+
+
+def test_flaga_posrednika_tylko_na_wdt_z_numerem_vat_ue(cfg_i_baza):
+    _cfg, conn = cfg_i_baza
+    uslugowa = _faktura(conn, 1, nabywca_nip="123456789", kod="DE", pozycje=(("np II", "100.00"),))
+    with pytest.raises(VatUeError) as blad:
+        uslugi_vat_ue.ustaw_posrednika(conn, kontekst=kontekst_testowy(), faktura_id=uslugowa, posrednik=True)
+    assert blad.value.kod == "vat_ue.posrednik_nie_wdt"
+
+    wdt = _faktura(conn, 2, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "200.00"),))
+    uslugi_vat_ue.ustaw_posrednika(conn, kontekst=kontekst_testowy(), faktura_id=wdt, posrednik=True)
+    assert conn.execute("SELECT vat_ue_posrednik FROM faktura_sprzedazy WHERE id = ?", (wdt,)).fetchone()[0] == 1
+
+
+# --- terminarz i skrzynka ---
+
+
+def test_termin_vat_ue_przypada_na_25_i_przesuwa_sie_na_dzien_roboczy():
+    # 25.10.2026 to niedziela; art. 12 § 5 Ordynacji przesuwa na poniedziałek 26.10.
+    termin = terminarz_model.termin_vat_ue("2026-09")
+    assert termin.data_ustawowa == date(2026, 10, 25)
+    assert termin.data == date(2026, 10, 26)
+
+
+def test_skrzynka_pokazuje_vat_ue_za_poprzedni_miesiac_dopoki_nie_zlozony(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _zestaw_wrzesniowy(conn)
+    dzisiaj = date(2026, 10, 5)
+
+    skrzynka = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=dzisiaj, okres="2026-10")
+    tytuly = [p.identyfikator for p in skrzynka.pozycje]
+    assert "vat-ue:2026-09" in tytuly
+
+    wynik = uslugi_vat_ue.generuj(cfg, conn, _OKRES, "VAT-UE", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO)
+    uslugi_vat_ue.odnotuj(conn, kontekst=kontekst_testowy(), okres=_OKRES, sha256=wynik.sha256, zlozono="2026-10-10")
+
+    skrzynka = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=dzisiaj, okres="2026-10")
+    assert "vat-ue:2026-09" not in [p.identyfikator for p in skrzynka.pozycje]
+
+
+def test_okres_zly_kszta_t_jest_odmowa():
+    with pytest.raises(VatUeError) as blad:
+        uslugi_vat_ue.sprawdz_okres("2026-13")
+    assert blad.value.kod == "vat_ue.zly_okres"
+
+
+def test_plik_i_wpis_informacji_opisuja_ten_sam_stan(cfg_i_baza):
+    # Plik i wiersz informacji powstają razem: skrót w bazie zgadza się z bajtami
+    # pliku, a pozycje w bazie sumują się do tego, co trafiło do XML.
+    cfg, conn = cfg_i_baza
+    _zestaw_wrzesniowy(conn)
+    wynik = uslugi_vat_ue.generuj(cfg, conn, _OKRES, "VAT-UE", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO)
+
+    wpisy = uslugi_vat_ue.stan(conn, _OKRES)
+    assert [w.sha256 for w in wpisy] == [wynik.sha256]
+    assert hashlib.sha256(wynik.sciezka_xml.read_bytes()).hexdigest() == wynik.sha256
+
+    # 3500 + 500 + 4001 + 1000 = 9001 zł: suma pozycji wpisanych do bazy.
+    suma_w_bazie = conn.execute(
+        "SELECT SUM(kwota) FROM vat_ue_informacja_pozycja WHERE informacja_id = ?",
+        (wpisy[0].id,),
+    ).fetchone()[0]
+    assert suma_w_bazie == 9001
+    assert sum(kwota for _klucz, kwota in wynik.stan) == 9001

@@ -138,6 +138,11 @@ class KsefError(BladProgramuError):
     """KSeF: uwierzytelnienie, wysyłka, dosyłka, rozstrzyganie, pominięcia."""
 
 
+class VatUeError(BladProgramuError):
+    """Informacja VAT-UE i VAT-UEK (art. 100-101 ustawy o VAT): odmowa przed
+    zapisem pliku albo przed odnotowaniem złożenia (kody `vat_ue.*`)."""
+
+
 class VatJpkError(BladProgramuError):
     """Rejestr VAT, JPK_V7M, JPK_PKPiR, JPK_ST i bramka JPK (kody z
     prefiksami `rejestr_vat.` i `jpk.`)."""
