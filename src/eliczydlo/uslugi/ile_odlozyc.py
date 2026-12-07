@@ -651,7 +651,7 @@ def zestawienie_roczne(
         conn, rodzaj=wplaty.RODZAJ_ZALICZKA_CIT, rok=rok, do_miesiaca=f"{rok}-12"
     )
 
-    wiersze = []
+    wiersze_zestawienia: list[WierszZestawienia] = []
     for nazwa, nalezne, wplacone in (
         ("VAT", vat_nalezne, vat_wplacone),
         ("PIT — zaliczki", pit_nalezne, pit_wplacone),
@@ -659,7 +659,7 @@ def zestawienie_roczne(
         ("CIT — zaliczki", cit_nalezne, cit_wplacone),
     ):
         roznica_tekst, roznica = _roznica(nalezne, wplacone)
-        wiersze.append(
+        wiersze_zestawienia.append(
             WierszZestawienia(
                 nazwa=nazwa,
                 nalezne=nalezne,
@@ -683,6 +683,6 @@ def zestawienie_roczne(
     return DaneZestawieniaRocznego(
         rok=rok,
         do_miesiaca=do_miesiaca,
-        wiersze=tuple(wiersze),
+        wiersze=tuple(wiersze_zestawienia),
         uwagi=tuple(uwagi),
     )

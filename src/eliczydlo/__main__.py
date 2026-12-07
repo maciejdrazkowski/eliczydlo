@@ -3828,10 +3828,10 @@ def _polecenie_podatki_ile_odlozyc(args: argparse.Namespace) -> int:
 
     print()
     print(f"Należne a wpłacone w {zestawienie.rok} (należne do {zestawienie.do_miesiaca or '—'}):")
-    for w in zestawienie.wiersze:
+    for wz in zestawienie.wiersze:
         print(
-            f"  {w.nazwa:<20} należne {_skladnik_cli(w.nalezne):<24}"
-            f"wpłacone {w.wplacone_tekst():>12} — {w.roznica_tekst}"
+            f"  {wz.nazwa:<20} należne {_skladnik_cli(wz.nalezne):<24}"
+            f"wpłacone {wz.wplacone_tekst():>12} — {wz.roznica_tekst}"
         )
     for uwaga in zestawienie.uwagi:
         print(f"  Uwaga: {uwaga}")
