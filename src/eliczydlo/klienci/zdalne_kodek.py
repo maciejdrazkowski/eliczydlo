@@ -177,6 +177,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.ksiegi_dokumenty:WynikDomkniecia",
     "eliczydlo.uslugi.ksiegi_dokumenty:WynikWystawieniaIZadekretowania",
     "eliczydlo.uslugi.mail:WynikWysylkiMaila",
+    "eliczydlo.uslugi.mail:WynikWysylkiWiadomosci",
     "eliczydlo.uslugi.podatki:WynikZapisuProfilu",
     "eliczydlo.uslugi.podatki:ZeznaniePit36LXml",
     "eliczydlo.uslugi.podmiot:OpisSrodowiska",

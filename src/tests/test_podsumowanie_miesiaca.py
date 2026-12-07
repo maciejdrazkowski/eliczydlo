@@ -120,6 +120,9 @@ def _wpis(
 
 
 def _operacje_dziennika(conn: sqlite3.Connection) -> list[str]:
+    # `db.polacz` nie ustawia fabryki wierszy — robimy to w miejscu, jak
+    # robi to `dziennik.wpisy`.
+    conn.row_factory = sqlite3.Row
     return [
         str(w["operacja"])
         for w in conn.execute(
@@ -533,7 +536,11 @@ def test_skrzynka_pracy_wchodzi_do_tekstu_i_nie_przerabiana(cfg_conn):
     if dane.sprawy:
         assert any(a.startswith("Skrzynka pracy ma ") for a in akapity)
         for sprawa in dane.sprawy:
-            assert f"- {sprawa.tytul}: {sprawa.zdanie}" in akapity
+            # Wiersz skrzynki może mieć dopisek terminu — treść i tytuł
+            # wchodzą w początek akapitu bez przeróbki.
+            assert any(
+                a.startswith(f"- {sprawa.tytul}: {sprawa.zdanie}") for a in akapity
+            )
     else:
         assert "Skrzynka pracy: nic nie czeka." in akapity
 
@@ -673,8 +680,13 @@ def test_email_pdf_w_zalaczniku_i_wpisy_dziennika(cfg_mail):
     }
     sciezka = cfg.sciezka("biezace") / "2026" / "podsumowania" / "2026-07-podsumowanie.pdf"
     assert zalaczniki == {"2026-07-podsumowanie.pdf": sciezka.read_bytes()}
-    assert list_.get_content().startswith("Proszę o rzut oka.")
-    assert "Przychód: 1000,00 zł" in list_.get_content()
+    tresc_listu = next(
+        czesc.get_content()
+        for czesc in list_.walk()
+        if czesc.get_content_type() == "text/plain"
+    )
+    assert tresc_listu.startswith("Proszę o rzut oka.")
+    assert "Przychód: 1000,00 zł" in tresc_listu
 
     assert wynik.temat == "Podsumowanie miesiąca lipiec 2026"
     assert wynik.odbiorcy == ("wlasciciel@example.test",)
