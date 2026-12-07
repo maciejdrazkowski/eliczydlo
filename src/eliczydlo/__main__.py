@@ -2121,6 +2121,7 @@ def _wystaw_fakture_w_ksiegach(
     *,
     gtu: frozenset[str],
     zastepowana_id: int | None,
+    ostrzezenia_limitu: list[str],
 ) -> int:
     """Tor ksiąg rachunkowych polecenia `faktury wystaw`.
     Zamiast wpisu KPiR powstaje dekret, rozrachunek i wiersz
@@ -2232,7 +2233,7 @@ def _wystaw_fakture_w_ksiegach(
         print(f"  OSTRZEŻENIE (sekrety): {ostrzezenie}")
     for ostrzezenie in wystawienie.ostrzezenia_vat_ue:
         print(f"  UWAGA VAT UE: {ostrzezenie}")
-    for ostrzezenie in wystawienie.ostrzezenia_limitu_vat:
+    for ostrzezenie in ostrzezenia_limitu:
         print(f"  OSTRZEŻENIE (limit zwolnienia z VAT): {ostrzezenie}")
 
     print(f"  PDF: {wynik.sciezka_pdf}")
@@ -2317,6 +2318,14 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
         print(f"BŁĄD: {e}")
         return 1
 
+    from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
+
+    # Ostrzeżenia o limicie zwolnienia z VAT liczy ten sam owijacz, co okno i
+    # web: zanim faktura pójdzie do KSeF, wypisuje je CLI.
+    zbuduj_dane, ostrzezenia_limitu = uslugi_zwolnienie_vat.z_ostrzezeniami_limitu(
+        cfg, conn, zbuduj_dane
+    )
+
     from eliczydlo.rejestr_vat import model as rv_model
 
     # Kody GTU sprawdzone PRZED wysyłką: rejestr VAT zasila się dopiero po
@@ -2353,7 +2362,13 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
         return 1
     if tor_ksiag:
         return _wystaw_fakture_w_ksiegach(
-            cfg, conn, args, zbuduj_dane, gtu=gtu, zastepowana_id=zastepowana_id
+            cfg,
+            conn,
+            args,
+            zbuduj_dane,
+            gtu=gtu,
+            zastepowana_id=zastepowana_id,
+            ostrzezenia_limitu=ostrzezenia_limitu,
         )
 
     try:
@@ -2416,7 +2431,7 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
         print(f"  OSTRZEŻENIE (sekrety): {ostrzezenie}")
     for ostrzezenie in wystawienie.ostrzezenia_vat_ue:
         print(f"  UWAGA VAT UE: {ostrzezenie}")
-    for ostrzezenie in wystawienie.ostrzezenia_limitu_vat:
+    for ostrzezenie in ostrzezenia_limitu:
         print(f"  OSTRZEŻENIE (limit zwolnienia z VAT): {ostrzezenie}")
 
     print(f"  PDF: {wynik.sciezka_pdf}")

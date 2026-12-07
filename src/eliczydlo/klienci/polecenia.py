@@ -502,12 +502,9 @@ def wystaw_fakture(
     odpowiedź — przedtem `cfg.rodzaj_ksiegi` odmawiał (`Konfiguracja
     Error`) tam, gdzie `prowadzi_ksiegi_handlowe` spokojnie zwracał
     `False`."""
-    ostrzezenia: list[str] = []
-
-    def zbuduj_z_limitem(numer: str) -> DaneFaktury:
-        dane = zbuduj_dane(numer)
-        ostrzezenia[:] = uslugi_zwolnienie_vat.ostrzezenia_dla_faktury(cfg, conn, dane)
-        return dane
+    zbuduj_z_limitem, ostrzezenia = uslugi_zwolnienie_vat.z_ostrzezeniami_limitu(
+        cfg, conn, zbuduj_dane
+    )
 
     if not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         wynik_zaksiegowany = uslugi_faktury.wystaw_i_zaksieguj(

@@ -1687,7 +1687,7 @@ def _pozycja_utraty_w_roku(
     if zadeklarowany_od is None:
         vat_r = (
             " Profil podatkowy nie zawiera VAT od tego dnia, więc VAT-R nie była "
-            f"zgłoszona przed {dzien}."
+            f"zgłoszona przed {dzien} (art. 96 ust. 5 pkt 2)."
         )
     elif utrata.spozniona:
         vat_r = (

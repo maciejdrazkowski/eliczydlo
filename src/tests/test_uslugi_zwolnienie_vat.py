@@ -1013,3 +1013,18 @@ def test_faktura_z_vat_nie_dostaje_ostrzezen_limitu(conn, tmp_path: Path):
         )
         == ()
     )
+
+
+def test_z_ostrzezeniami_limitu_zbiera_ostrzezenie_przed_wysylka(conn, tmp_path: Path):
+    # Okno, web i CLI wystawiają fakturę tym samym owijaczem: ostrzeżenie o
+    # limicie powstaje przy budowie danych, czyli przed wysyłką do KSeF.
+    # Suma 239 000,00 zł + 2 000,00 zł = 241 000,00 zł > 240 000,00 zł.
+    _profil_zwolniony(conn)
+    _sprzedaz(conn, "23", "239000.00", numer="FV/2026/1", data="2026-08-05")
+    zbuduj, ostrzezenia = zwolnienie_vat.z_ostrzezeniami_limitu(
+        _cfg(tmp_path), conn, lambda numer: _faktura_do_ostrzezenia(DZISIAJ, "2000.00")
+    )
+    assert ostrzezenia == []
+    zbuduj("FV/2026/2")
+    assert len(ostrzezenia) == 1
+    assert "241000,00 z 240000,00 zł" in ostrzezenia[0]

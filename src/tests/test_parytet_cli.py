@@ -126,7 +126,6 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "tabela faktur zakupu w oknie; CLI daje `rejestr-vat eksportuj-zakup`"
     ),
     ("eliczydlo.ksiegi.model", "okres_dla_daty"): _POMOCNIK,
-    ("eliczydlo.podatki.profil", "status_vat_biezacy"): _POMOCNIK,
     ("eliczydlo.uslugi.backup", "stan_kopii"): (
         "kafle ekranu Backup; stan kopii sprawdza `backup sprawdz`, a "
         "gotowość crypt `backup zrzut --wyslij`"

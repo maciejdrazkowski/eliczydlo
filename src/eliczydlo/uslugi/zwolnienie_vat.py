@@ -48,6 +48,8 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from eliczydlo.faktury.model import DaneFaktury
 
 __all__ = [
@@ -64,6 +66,7 @@ __all__ = [
     "ostrzezenia_dla_faktury",
     "poziom_tekstem",
     "status_vat_na_dzien",
+    "z_ostrzezeniami_limitu",
 ]
 
 #: Poziomy zużycia limitu, od najspokojniejszego. „Cisza" nie daje pozycji
@@ -629,3 +632,22 @@ def ostrzezenia_dla_faktury(cfg: Konfiguracja, conn: sqlite3.Connection, dane: D
                 f"{dzien.isoformat()} (art. 96 ust. 5 pkt 2).",
             )
     return ()
+
+
+def z_ostrzezeniami_limitu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    zbuduj_dane: Callable[[str], DaneFaktury],
+) -> tuple[Callable[[str], DaneFaktury], list[str]]:
+    """Owija `zbuduj_dane` sprawdzeniem limitu zwolnienia. Okno, web i CLI
+    wystawiają fakturę tym samym owijaczem: ostrzeżenia powstają przy budowie
+    danych, czyli przed wysyłką do KSeF. Zwrócona lista jest uzupełniana
+    przy każdym wywołaniu funkcji owijającej."""
+    ostrzezenia: list[str] = []
+
+    def zbuduj(numer: str) -> DaneFaktury:
+        dane = zbuduj_dane(numer)
+        ostrzezenia[:] = ostrzezenia_dla_faktury(cfg, conn, dane)
+        return dane
+
+    return zbuduj, ostrzezenia
