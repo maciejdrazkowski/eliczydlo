@@ -275,6 +275,7 @@ def test_wystaw_zapisuje_pdf_i_wpis_dziennika_bez_rekompensaty(conn, cfg, tmp_pa
         conn,
         faktura_id,
         na_dzien=NA_DZIEN,
+        dzien_wystawienia=NA_DZIEN,
         kontekst=kontekst_testowy(),
     )
 
@@ -472,7 +473,7 @@ def test_nabywca_bez_nip_dostaje_odmowe_przed_zapisem(conn, cfg, tmp_path, zamie
         )
     assert wystawienie.value.kod == "wezwanie.brak_nip"
 
-    assert not wezwania.sciezka_pliku(cfg, "FV/2026/7/1", NA_DZIEN).exists()
+    assert not wezwania.sciezka_pliku(cfg, "FV/2026/7/1", date.today()).exists()
     assert conn.total_changes == zmiany_przed
     assert (
         int(conn.execute("SELECT count(*) FROM dziennik_zdarzen").fetchone()[0])

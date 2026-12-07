@@ -123,11 +123,13 @@ def test_wystawienie_zapisuje_pdf_i_wpis_dziennika_jeden_raz_na_token(
 
     assert odp.status_code == 200
     assert "Zapisano" in odp.text
+    # Trasa nie podaje dnia wystawienia: dokument nosi dzień, w którym wystawiono
+    # (dziś), a dzień naliczenia odsetek (NA_DZIEN) jest tylko w treści.
     cel = (
         ustawienia.cfg.sciezka("biezace")
         / "2026"
         / "wezwania"
-        / "FV_2026_1-wezwanie-2026-07-19.pdf"
+        / f"FV_2026_1-wezwanie-{date.today().isoformat()}.pdf"
     )
     assert cel.is_file()
     assert cel.read_bytes().startswith(b"%PDF-")
