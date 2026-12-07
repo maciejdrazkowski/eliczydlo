@@ -227,7 +227,7 @@ odczytu, a każde zlecenie kieruje według list `klienci/zdalne.py`:
 - odczyt lokalny: adapter liczy na kopii i na configu serwera z kopii (`watek.cfg_okna`);
 - odczyt serwera i zapis: wywołanie przez łącze (`klienci.zdalny_klient.KlientZdalny`, po
   stronie serwera `eliczydlo zdalnie`);
-- adapter spoza list: odmowa w oknie (`zdalne.AdapterPozaListamiError`), nigdy wykonanie lokalne.
+- adapter spoza list: odmowa w oknie (`OknoError` z kodem `okno.adapter_poza_listami`), nigdy wykonanie lokalne.
 
 **Kopia i jej stan.** Stan kopii to `stan_kopii.StanKopii` (`pobrano`, `bez_polaczenia`,
 `nieaktualna`, `odswiezanie`, `przyczyna`), emitowany sygnałem `stan_kopii` i dostępny w
@@ -250,19 +250,19 @@ KSeF, wysyłka JPK_V7M, zamknięcie miesiąca i roku, ręczne rozstrzygnięcie p
 z `potwierdzenie: true` wyłącznie wtedy, gdy ekran owinął polecenie w `potwierdzone(...)` po
 odpowiedzi użytkownika w dialogu. Ekrany robią to przez `potwierdzone_w_dialogu(watek, polecenie)`,
 które w trybie lokalnym oddaje polecenie bez zmian. Bez owinięcia wątek odmawia
-(`BrakPotwierdzeniaError`), zanim cokolwiek wyśle; sam potwierdzenia nigdy nie ustawia.
+(kod `okno.brak_potwierdzenia`), zanim cokolwiek wyśle; sam potwierdzenia nigdy nie ustawia.
 
 **Bez połączenia.** Okno wstaje z zapisanej kopii z `bez_polaczenia = True` i odmawia zapisów
-(`TrybTylkoDoOdczytuError`, „Nic nie zostało wysłane”); „Odśwież kopię” próbuje wrócić do pracy
+(kod `okno.tylko_do_odczytu`, „Nic nie zostało wysłane”); „Odśwież kopię” próbuje wrócić do pracy
 z serwerem. Bez połączenia i bez zapisanej kopii start kończy się `blad_startu`
-(`BladStartuZdalnegoError`) i ekranem awaryjnym z przyczyną. Odczyty z `zdalne.ODCZYTY_SERWERA`
-bez połączenia kończą się w wątku `PolaczenieZdalneError` bez próby łączenia; o braku połączenia
+(kod `okno.start_zdalny`) i ekranem awaryjnym z przyczyną. Odczyty z `zdalne.ODCZYTY_SERWERA`
+bez połączenia kończą się w wątku odmową z kodem `okno.brak_polaczenia` bez próby łączenia; o braku połączenia
 mówi jeden komunikat, pasek kopii, a ekrany Centrum systemu z danymi serwera (Podmioty, Ustawienia
 firmy, Backup, Diagnostyka) pokazują zamiast okna błędu banner „Wymaga połączenia z serwerem”
 (`bez_polaczenia.BannerBezPolaczenia`), zdejmowany przy pierwszym udanym odczycie.
 
 **Wyjątki łącza** przechodzą do ekranów bez tłumaczenia, jak wyjątki domenowe w trybie lokalnym:
-`PolaczenieZdalneError` (nic nie zmieniono), `WynikNierozstrzygniety` (zapis wysłany, wyniku brak)
+`OknoError` z kodem `okno.brak_polaczenia` (nic nie zmieniono), `WynikNierozstrzygniety` (zapis wysłany, wyniku brak)
 i `OdmowaSerweraError`. Po `WynikNierozstrzygniety` nic nie jest ponawiane samo: kreator faktury
 zostawia formularz, wyłącza „Wystaw fakturę”, pokazuje „NIE WIADOMO, czy serwer wystawił tę
 fakturę…” i przycisk „Sprawdź stan polecenia”, który woła `watek.sprawdz_stan_polecenia` (operacja
@@ -272,8 +272,8 @@ samo co po `FakturaOdrzuconaError` z wystawienia: okno odmowy z tym samym tekste
 (`FakturaOdrzuconaError.z_odmowy`), formularz zostaje, „Wystaw fakturę” znowu aktywne.
 
 **Pliki.** Plik wskazany na laptopie ekran przekazuje jako `PlikZLaptopa`; wątek wysyła jego bajty,
-nigdy ścieżkę laptopa (błąd odczytu: `PlikZLaptopaError`). Zlecenie, którego okno zdalne nie umie
-przesłać, kończy się `NieobslugiwaneWOknieZdalnymError`. Pliki z serwera trafiają do katalogu
+nigdy ścieżkę laptopa (błąd odczytu: `OknoError` z kodem `okno.plik_z_laptopa`). Zlecenie, którego
+okno zdalne nie umie przesłać, kończy się odmową z kodem `okno.nieobslugiwane_zdalnie`. Pliki z serwera trafiają do katalogu
 podręcznego `katalog_kopii/_pobrane/` (`watek.pobierz_plik`, sygnały `plik_pobrany`/`plik_blad`).
 Plik wyniku zapisu (eksport, wydruk, JPK, UPO, KEDU, XML PIT-36L, PDF po próbie KSeF) komunikat
 ekranu podaje przez `pliki_zdalne.opis_pliku`: lokalnie pełną ścieżką, w trybie zdalnym samą nazwą

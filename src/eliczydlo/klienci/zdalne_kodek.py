@@ -41,6 +41,7 @@ from eliczydlo.bledy import KodekZdalnyError
 import base64
 import binascii
 import functools
+import hashlib
 import importlib
 import json
 import os
@@ -62,6 +63,7 @@ __all__ = [
     "nazwa_typu",
     "odkoduj",
     "odkoduj_wyjatek",
+    "skrot_rejestru",
     "z_json",
     "zakoduj",
     "zakoduj_wyjatek",
@@ -235,11 +237,24 @@ _WYJATKI: tuple[tuple[str, str], ...] = (
     ("eliczydlo.bledy:DuplikatDokumentuError", "atrybuty"),
     ("eliczydlo.bledy:FakturaOdrzuconaError", "atrybuty"),
     ("eliczydlo.bledy:FakturyError", "atrybuty"),
-    ("eliczydlo.jpk.podglad:PlikJPKError", "atrybuty"),
-    ("eliczydlo.jpk.podglad:PlikUPOError", "atrybuty"),
     ("eliczydlo.bledy:KsefError", "atrybuty"),
     ("eliczydlo.bledy:RozliczenieError", "atrybuty"),
 )
+
+
+def skrot_rejestru() -> str:
+    """Skrót kompilacji okna zdalnego: pierwsze 12 znaków SHA-256 po
+    POSORTOWANYCH wpisach `_WYJATKI` (`modul:Klasa` z trybem) i `_DANE`.
+
+    Okno i serwer tej samej kompilacji mają identyczny rejestr kodeka, więc
+    i identyczny skrót; różnica albo brak pola `skrot_rejestru` po drugiej
+    stronie znaczy dwie różne kompilacje programu i jest odmową rozjazdu
+    wersji, nie tolerancją."""
+    skrot = hashlib.sha256()
+    for wpis in sorted((*_DANE, *(f"{opis}|{tryb}" for opis, tryb in _WYJATKI))):
+        skrot.update(wpis.encode("utf-8"))
+        skrot.update(b"\n")
+    return skrot.hexdigest()[:12]
 
 
 def nazwa_typu(klasa: type) -> str:

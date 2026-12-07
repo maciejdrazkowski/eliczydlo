@@ -109,7 +109,7 @@ ewidencji (LiczbaWierszySprzedazy, PodatekNalezny = suma K_16..K_34 minus
 K_35, K_36, K_360 bez wierszy FP; PodatekNaliczony = suma K_41..K_47).
 Rozbieżności wypisane po polsku, per pole. `przejrz_upo` wyciąga z UPO
 numer referencyjny, datę wpływu i skrót dokumentu — bez nich UPO nie
-da się pokazać (`PlikUPOError`).
+da się pokazać (kod `jpk.podglad_nie_upo`).
 
 Funkcje czytają plik z dysku (`przejrz_jpk(bytes)`) albo bajty; adaptery
 dla okna, strony i CLI (`uslugi.jpk.podglad_*`) sięgają po ścieżkę pliku

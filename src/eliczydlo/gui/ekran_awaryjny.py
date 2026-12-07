@@ -79,8 +79,9 @@ Co sprawdzić:
    `ssh <host z config.toml [zdalny]>` łączy się z serwerem.
 3. Czy w config.toml sekcja [zdalny] ma wszystkie cztery klucze: ssh, host,
    polecenie, katalog_kopii.
-4. Czy program na serwerze ma tę samą wersję co okno (komunikat o rozjeździe
-   wersji mówi, którą zainstalować).
+4. Czy program na serwerze i okno pochodzą z tego samego wydania (ta sama
+   kompilacja; numer z `eliczydlo --version` tego nie rozstrzyga). Komunikat
+   o rozjeździe prosi o aktualizację obu stron.
 5. Kopia zapisuje się w katalogu_kopii przy pierwszym udanym połączeniu;
    dopiero z nią okno startuje bez sieci, tylko do odczytu.
 """

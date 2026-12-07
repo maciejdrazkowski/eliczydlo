@@ -79,7 +79,7 @@ def test_wymuszony_wyjatek_woluje_okno_bledu(tmp_path, logger_wyczyszczony):
 
 
 def test_znajdz_katalog_logow_respektuje_zmienna_srodowiskowa(tmp_path, monkeypatch):
-    """Zob. (`core.db.ZapisDoProdukcjiWTestachError`,
+    """Zob. (`BazaError` z kodem `baza.zapis_do_produkcji_w_testach`,
     docstring): izolowane uruchomienie z jawnie wskazanym `config.toml`
     NIE może wylądować logiem w prawdziwym repo znalezionym samym
     przeszukiwaniem w górę od lokalizacji pakietu."""

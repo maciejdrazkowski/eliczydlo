@@ -32,18 +32,9 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from lxml import etree
 
+from eliczydlo.bledy import VatJpkError
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.jpk.dane import pole_deklaracji
-
-
-class PlikJPKError(RuntimeError):
-    """Plik nie jest JPK_VAT z częścią deklaracyjną i ewidencją (albo nie da
-    się go odczytać jako XML) — nie ma czego pokazać ani kontrolować."""
-
-
-class PlikUPOError(RuntimeError):
-    """Plik nie jest UPO e-Deklaracji: brak numeru referencyjnego, daty wpływu
-    albo skrótu dokumentu, czyli tego, co UPO ma mówić."""
 
 
 #: Nazwy pól deklaracji według objaśnień MF do wzoru: adnotacje
@@ -350,20 +341,23 @@ def _kwota(kod: str, tekst: str | None) -> Decimal:
     try:
         return Decimal(tekst)
     except InvalidOperation as blad:
-        raise PlikJPKError(
+        raise VatJpkError(
             f"Pole {kod} ma wartość {tekst!r}, która nie jest kwotą — plik nie jest "
-            "poprawnym JPK_VAT."
+            "poprawnym JPK_VAT.",
+            kod="jpk.podglad_nie_jpk",
         ) from blad
 
 
-def _parsuj(bajty: bytes, nazwa_pliku: str, blad: type[RuntimeError]) -> etree._Element:
+def _parsuj(bajty: bytes, nazwa_pliku: str, kod_powodu: str) -> etree._Element:
     # Plik wskazany przez użytkownika jest obcego pochodzenia: bez encji
     # zewnętrznych, bez DTD i bez sieci — lxml nie ma prawa niczego dociągać.
     parser = etree.XMLParser(resolve_entities=False, no_network=True, load_dtd=False)
     try:
         return etree.fromstring(bajty, parser=parser)
     except etree.XMLSyntaxError as wyjatek:
-        raise blad(f"Plik {nazwa_pliku} nie jest poprawnym XML: {wyjatek}") from wyjatek
+        raise VatJpkError(
+            f"Plik {nazwa_pliku} nie jest poprawnym XML: {wyjatek}", kod=kod_powodu
+        ) from wyjatek
 
 
 def _pelne_zlote(kwota: Decimal) -> str:
@@ -581,26 +575,29 @@ def przejrz_jpk(bajty: bytes, *, nazwa_pliku: str = "JPK_V7M") -> PodgladJPK:
     Elementy czytane są po nazwie lokalnej (jak wizualizacje MF): wzór z 2026 r.
     ma inną przestrzeń nazw niż wzór z 2023 r., a układ elementów jest ten sam.
     """
-    root = _parsuj(bajty, nazwa_pliku, PlikJPKError)
+    root = _parsuj(bajty, nazwa_pliku, "jpk.podglad_nie_jpk")
     if _lokalna(root.tag) != "JPK":
-        raise PlikJPKError(
+        raise VatJpkError(
             f"Plik {nazwa_pliku} nie jest JPK_VAT: element główny to {_lokalna(root.tag)!r}, "
-            "a powinien być „JPK”."
+            "a powinien być „JPK”.",
+            kod="jpk.podglad_nie_jpk",
         )
     deklaracja = _dziecko(root, "Deklaracja")
     ewidencja = _dziecko(root, "Ewidencja")
     if deklaracja is None or ewidencja is None:
         brak = "Deklaracja" if deklaracja is None else "Ewidencja"
-        raise PlikJPKError(
-            f"Plik {nazwa_pliku} nie jest JPK_VAT z deklaracją: brakuje elementu „{brak}”."
+        raise VatJpkError(
+            f"Plik {nazwa_pliku} nie jest JPK_VAT z deklaracją: brakuje elementu „{brak}”.",
+            kod="jpk.podglad_nie_jpk",
         )
     naglowek_dekl = _dziecko(deklaracja, "Naglowek")
     pozycje = _dziecko(deklaracja, "PozycjeSzczegolowe")
     if naglowek_dekl is None or pozycje is None:
         brak = "Naglowek" if naglowek_dekl is None else "PozycjeSzczegolowe"
-        raise PlikJPKError(
+        raise VatJpkError(
             f"Plik {nazwa_pliku} ma uszkodzoną część deklaracyjną: brakuje elementu "
-            f"„{brak}” w „Deklaracja”."
+            f"„{brak}” w „Deklaracja”.",
+            kod="jpk.podglad_nie_jpk",
         )
 
     sumy_k, liczba_fp, wiersze_sprzedazy, wiersze_zakupu = _sumy_ewidencji(ewidencja)
@@ -637,14 +634,15 @@ def przejrz_upo(bajty: bytes, *, nazwa_pliku: str = "UPO") -> PodgladUPO:
     Elementy czytane są po nazwie lokalnej: schema UPO zmienia przestrzeń nazw
     z wersji na wersję, a układ pól jest ten sam.
     """
-    root = _parsuj(bajty, nazwa_pliku, PlikUPOError)
+    root = _parsuj(bajty, nazwa_pliku, "jpk.podglad_nie_upo")
     potwierdzenie = (
         root if _lokalna(root.tag) == "Potwierdzenie" else _dziecko(root, "Potwierdzenie")
     )
     if potwierdzenie is None:
-        raise PlikUPOError(
+        raise VatJpkError(
             f"Plik {nazwa_pliku} nie jest UPO: element główny to {_lokalna(root.tag)!r}, "
-            "a powinno być „Potwierdzenie”."
+            "a powinno być „Potwierdzenie”.",
+            kod="jpk.podglad_nie_upo",
         )
     pola: list[tuple[str, str]] = []
     for nazwa, element in (
@@ -663,8 +661,9 @@ def przejrz_upo(bajty: bytes, *, nazwa_pliku: str = "UPO") -> PodgladUPO:
         if tekst is not None:
             pola.append((nazwa, tekst))
         elif nazwa in _WYMAGANE_UPO:
-            raise PlikUPOError(
-                f"Plik {nazwa_pliku} nie jest UPO e-Deklaracji: brak pola „{nazwa}”."
+            raise VatJpkError(
+                f"Plik {nazwa_pliku} nie jest UPO e-Deklaracji: brak pola „{nazwa}”.",
+                kod="jpk.podglad_nie_upo",
             )
     return PodgladUPO(pola=tuple(pola))
 

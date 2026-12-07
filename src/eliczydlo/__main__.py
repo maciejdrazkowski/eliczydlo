@@ -2597,7 +2597,6 @@ def _polecenie_jpk_podglad(args: argparse.Namespace) -> int:
     1 znaczy „są rozbieżności" — tak jak przy `jpk uzgodnij`."""
     from pathlib import Path
 
-    from eliczydlo.jpk import podglad as jpk_podglad
     from eliczydlo.uslugi import jpk as uslugi_jpk
 
     cfg, conn = _otworz_baze(args)
@@ -2609,7 +2608,7 @@ def _polecenie_jpk_podglad(args: argparse.Namespace) -> int:
         else:
             print("Podaj --okres RRRR-MM albo --plik ŚCIEŻKA.", file=sys.stderr)
             return 1
-    except (VatJpkError, jpk_podglad.PlikJPKError) as blad:
+    except VatJpkError as blad:
         print(f"BŁĄD: {blad}")
         return 1
     finally:
@@ -2646,7 +2645,7 @@ def _polecenie_jpk_podglad_upo(args: argparse.Namespace) -> int:
             print("Podaj --okres RRRR-MM albo --plik ŚCIEŻKA.", file=sys.stderr)
             return 1
         print(wynik.tekst())
-    except (VatJpkError, jpk_podglad.PlikUPOError) as blad:
+    except VatJpkError as blad:
         print(f"BŁĄD: {blad}")
         return 1
     finally:
@@ -3267,7 +3266,6 @@ def _polecenie_ksef_przypadek(args: argparse.Namespace) -> int:
     tę samą później zawołają okno i strona (reguła twarda 4); ta funkcja
     tylko drukuje wynik."""
     from eliczydlo.uslugi import ksef as uslugi_ksef
-    from eliczydlo.uslugi.ksef import PrzypadekOfflineError
 
     cfg, conn = _otworz_baze(args)
     try:
@@ -3289,7 +3287,7 @@ def _polecenie_ksef_przypadek(args: argparse.Namespace) -> int:
             zakonczono=zakonczono,
             dzisiaj=date.today(),
         )
-    except PrzypadekOfflineError as e:
+    except KsefError as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1

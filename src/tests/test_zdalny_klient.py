@@ -124,7 +124,6 @@ wynik = subprocess.run(
     stdout=subprocess.PIPE,
     check=False,
 ).stdout
-
 if tryb == "ok":
     sys.stdout.buffer.write(wynik)
 elif tryb == "zerwanie_po_wykonaniu":
@@ -301,6 +300,7 @@ def test_wersja_przechodzi_przez_ssh_z_ustawieniami_z_configu(st: Stanowisko) ->
     wynik = st.klient(host="alias-z-configu").wersja()
     assert wynik["wersja_programu"] == __version__
     assert wynik["migracje"] == sorted(p.stem for p in db.dostepne_migracje())
+    assert wynik["skrot_rejestru"] == kodek.skrot_rejestru()
     wywolanie = st.wywolania_ssh()[0]
     assert wywolanie["host"] == "alias-z-configu"
     assert wywolanie["polecenie"] == "eliczydlo zdalnie"
@@ -466,6 +466,7 @@ def test_kopia_jest_pobrana_i_otwarta_tylko_do_odczytu_z_metadanymi_serwera(st: 
         "podmiot": NIP_TESTOWY,
         "wersja_programu": __version__,
         "migracje": sorted(p.stem for p in db.dostepne_migracje()),
+        "skrot_rejestru": kodek.skrot_rejestru(),
     }
 
 
@@ -591,7 +592,8 @@ def test_rozjazd_wersji_to_odmowa_serwera_z_kodem(st: Stanowisko, monkeypatch: p
     with pytest.raises(OdmowaSerweraError) as e:
         st.klient().pobierz_kopie(NIP_TESTOWY)
     assert e.value.kod == KOD_ROZJAZD_WERSJI
-    assert __version__ in str(e.value)
+    assert "zaktualizuj program" in str(e.value)
+    assert __version__ not in str(e.value)
 
 
 def test_wyjatek_adaptera_z_rejestru_kodeka_wraca_jako_ta_sama_klasa(st: Stanowisko) -> None:

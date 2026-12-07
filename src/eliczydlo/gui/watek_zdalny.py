@@ -351,7 +351,7 @@ class WatekZdalny(WatekBazy):
             raise OknoError(
                 f"Okno nie przygotowało kopii ksiąg z serwera: {blad}\n"
                 "CO SPRAWDZIĆ: sekcję [zdalny] configu, połączenie ssh z serwerem (klucz w agencie) i to, "
-                "czy program na serwerze ma tę samą wersję co okno.", kod="okno.start_zdalny"
+                "czy program na serwerze jest z tego samego wydania co okno (ta sama kompilacja).", kod="okno.start_zdalny"
             ) from blad
 
     def _otworz_zapisana(self, brak_sieci: OknoError) -> None:

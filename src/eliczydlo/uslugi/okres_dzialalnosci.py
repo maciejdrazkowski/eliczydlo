@@ -1,7 +1,7 @@
 """Sprawdzenie, że okres ('YYYY-MM') nie wypada przed startem działalności.
 
 Wspólne dla `uslugi.podatki` (PIT, składka zdrowotna) i `uslugi.zus` (DRA).
-Błąd jest też dostępny jako `uslugi.podatki.OkresPozaDzialalnosciaError`."""
+Odmowa idzie jako `KonfiguracjaError` z kodem `konfiguracja.okres_poza_dzialalnoscia`."""
 
 from __future__ import annotations
 

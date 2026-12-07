@@ -13,7 +13,10 @@ Protokół
 w całości ze stdin, z limitem rozmiaru (`LIMIT_ZADANIA`) i limitem czasu
 (`CZAS_ODCZYTU_S`). Niczego nie bierze się z argumentów wiersza poleceń ani
 ze zmiennej `SSH_ORIGINAL_COMMAND`, więc nic nie przechodzi przez powłokę.
-Klucze żądania są zamknięte (`_KLUCZE`): nieznany klucz to odmowa.
+Klucze żądania są zamknięte (`_KLUCZE`): nieznany klucz to odmowa. Stare
+okno, które nie podaje `skrot_rejestru` (dokładnie zestaw sprzed tego pola),
+dostaje odmowę rozjazdu wersji; każdy inny brak albo nadmiar klucza to zwykła
+odmowa żądania.
 
 Odpowiedź to jedna linia JSON (kodek) i, tylko dla `kopia` i `plik`, dalej
 `rozmiar` surowych bajtów o SHA-256 podanym w nagłówku. Nagłówek ma
@@ -160,13 +163,14 @@ KOD_WYJATEK: Final = "wyjatek"
 _KLUCZE: Final[dict[str, frozenset[str]]] = {
     "wersja": frozenset({"op"}),
     "podmioty": frozenset({"op"}),
-    "kopia": frozenset({"op", "podmiot", "wersja_programu", "migracje"}),
+    "kopia": frozenset({"op", "podmiot", "wersja_programu", "migracje", "skrot_rejestru"}),
     "wykonaj": frozenset(
         {
             "op",
             "podmiot",
             "wersja_programu",
             "migracje",
+            "skrot_rejestru",
             "nazwa",
             "argumenty",
             "nazwane",
@@ -179,6 +183,9 @@ _KLUCZE: Final[dict[str, frozenset[str]]] = {
     "plik": frozenset({"op", "podmiot", "plik"}),
     "stan": frozenset({"op", "podmiot", "command_id"}),
 }
+
+#: Operacje, które przed wykonaniem porównują skrót rejestru (`_sprawdz_zgodnosc`).
+_OPERACJE_ZGODNOSCI: Final = frozenset({"kopia", "wykonaj"})
 
 #: Parametry adaptera, które dokłada serwer; okno ich nie przesyła.
 _ZAREZERWOWANE: Final = frozenset({"cfg", "conn", "kontekst"})
@@ -355,6 +362,14 @@ def _wczytaj_zadanie(wejscie: BinaryIO) -> dict[str, Any]:
     if klucze is None:
         raise OdmowaWykonawcyError(KOD_ZLE_ZADANIE, "Nieznana albo brakująca operacja żądania.")
     if set(zadanie) != klucze:
+        # Stare okno ma dokładnie zestaw sprzed pola skrótu: to rozjazd wersji z prośbą
+        # o aktualizację. Każdy inny brak kluczy to zwykłe złe żądanie.
+        if op in _OPERACJE_ZGODNOSCI and set(zadanie) == klucze - {"skrot_rejestru"}:
+            raise OdmowaWykonawcyError(
+                KOD_ROZJAZD_WERSJI,
+                "Okno nie podaje skrótu rejestru odmów, więc działa na kompilacji programu sprzed tego pola: "
+                "zaktualizuj program na obu stronach do tej samej kompilacji (zainstaluj okno z tego samego wydania co serwer).",
+            )
         raise OdmowaWykonawcyError(
             KOD_ZLE_ZADANIE, f"Operacja „{op}” wymaga dokładnie kluczy {sorted(klucze)}."
         )
@@ -387,14 +402,19 @@ def _migracje_programu() -> list[str]:
 
 def _sprawdz_zgodnosc(zadanie: dict[str, Any]) -> None:
     migracje = zadanie["migracje"]
+    skrot = zadanie["skrot_rejestru"]
     if (
         zadanie["wersja_programu"] != __version__
         or not isinstance(migracje, list)
         or migracje != _migracje_programu()
+        or not isinstance(skrot, str)
+        or skrot != kodek.skrot_rejestru()
     ):
         raise OdmowaWykonawcyError(
             KOD_ROZJAZD_WERSJI,
-            f"Program na serwerze ma wersję {__version__} i inne migracje niż okno: zaktualizuj program do wersji {__version__}.",
+            "Okno i serwer to różne kompilacje programu (inna wersja, inne "
+            "migracje albo inny rejestr odmów): zaktualizuj program na obu "
+            "stronach do tej samej kompilacji (zainstaluj okno z tego samego wydania co serwer).",
         )
 
 
@@ -468,7 +488,13 @@ def _wyslij_plik(wyjscie: _Wyjscie, naglowek: dict[str, Any], fd: int) -> None:
 
 def _op_wersja(wyjscie: _Wyjscie, _zadanie: dict[str, Any], _cfg: Konfiguracja) -> None:
     wyjscie.naglowek(
-        {"ok": True, "op": "wersja", "wersja_programu": __version__, "migracje": _migracje_programu()}
+        {
+            "ok": True,
+            "op": "wersja",
+            "wersja_programu": __version__,
+            "migracje": _migracje_programu(),
+            "skrot_rejestru": kodek.skrot_rejestru(),
+        }
     )
 
 

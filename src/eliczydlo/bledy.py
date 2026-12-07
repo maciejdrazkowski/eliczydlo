@@ -200,9 +200,9 @@ class OknoError(BladProgramuError):
     kopia. Powstaje po stronie okna i klienta łącza, nie przychodzi
     z serwera.
 
-    Pole `wyslano` pochodzi ze zlanego `PolaczenieZdalneError`: mówi, czy
-    polecenie dotarło do serwera (odczyt zerwany po wysłaniu da się
-    powtórzyć bezpiecznie)."""
+    Pole `wyslano` mówi, czy polecenie dotarło do serwera (odczyt zerwany
+    po wysłaniu da się powtórzyć bezpiecznie); odmowa bez połączenia
+    niesie kod `okno.brak_polaczenia`."""
 
     def __init__(self, tresc: str, *, kod: str = "", wyslano: bool = False) -> None:
         super().__init__(tresc, kod=kod)

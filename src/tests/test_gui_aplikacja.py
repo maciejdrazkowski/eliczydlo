@@ -1,7 +1,7 @@
 """`aplikacja._zaloguj_i_zbuduj_ekran_awaryjny`
 (start przez `pythonw` na uszkodzonej bazie): ekran
 awaryjny pokazywał się poprawnie, ale start złapany przez
-`WatekBazy.blad_startu` (albo przez `core.config.KonfiguracjaError`
+`WatekBazy.blad_startu` (albo przez `bledy.KonfiguracjaError`
 przed startem wątku) omija `sys.excepthook`, więc bez jawnego logowania
 tutaj `gui.log` zostawał pusty mimo realnej awarii startu — użytkownik
 widziałby okno, ale ścieżka do logu w nim wskazywałaby na plik bez
@@ -155,7 +155,7 @@ def test_config_nieistniejacy_konczy_sie_odmowa_i_ekranem_awaryjnym(
     qtbot, tmp_path, logger_wyczyszczony
 ):
     """Ta sama para wywołań co w `uruchom` (parsowanie -> `wczytaj` ->
-    `except core_config.KonfiguracjaError` -> ekran awaryjny) — program
+    `except KonfiguracjaError` -> ekran awaryjny) — program
     ma ODMÓWIĆ z instrukcją, nigdy wystartować z wartością zastępczą."""
     sciezka_log = logowanie.skonfiguruj_logowanie(tmp_path / "logi")
     sciezka_config = _wskazany_config(["--config", str(tmp_path / "nie-ma-takiego-pliku.toml")])

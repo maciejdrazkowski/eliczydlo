@@ -85,9 +85,10 @@ PARAMETRY_SERWERA = {"cfg", "conn", "kontekst", "client", "http"}
 #: sprawdza ich klasę, ale nie przychodzą łączem, więc nie ma ich w rejestrze.
 WYNIKI_ODCZYTOW_LOKALNYCH = {"eliczydlo.jpk.uzgodnienie.RaportUzgodnienia"}
 
-#: Po T0 żadnej: dawne oknowe odmowy (`PrzelaczenieError`,
-#: `PolaczenieZdalneError`, `WynikNierozstrzygniety`) mieszkają w
-#: `eliczydlo.bledy` i kodek przenosi je za łączem jak każde inne.
+#: Po porządku klas błędów żadnej: dawne oknowe odmowy (`okno.przelaczenie`,
+#: `okno.brak_polaczenia`, `okno.wynik_nierozstrzygniety`) mieszkają w
+#: `eliczydlo.bledy` (`OknoError` i jego podklasy) i kodek przenosi je
+#: za łączem jak każde inne.
 WYJATKI_OKNA: set[str] = set()
 
 # ---------------------------------------------------------------------------
@@ -827,3 +828,20 @@ def test_rejestry_nie_maja_powtorzen_i_dataclassy_sa_dataclassami():
     assert len(kodek.klasy_danych()) == len(set(kodek.klasy_danych())) == len(kodek._DANE)
     assert len(kodek.klasy_wyjatkow()) == len(set(kodek.klasy_wyjatkow())) == len(kodek._WYJATKI)
     assert all(dataclasses.is_dataclass(k) for k in kodek.klasy_danych())
+
+
+def test_skrot_rejestru_jest_krotki_szesnastkowy_i_zalezy_od_rejestru(monkeypatch):
+    """Skrót to jedyne, co okno i serwer porównują przy `kopia` i `wykonaj`:
+    ma być stały dla tej samej kompilacji, niezależny od kolejności wpisów
+    i zmieniać się, gdy zmieni się wpis rejestru."""
+    skrot = kodek.skrot_rejestru()
+    assert len(skrot) == 12 and set(skrot) <= set("0123456789abcdef")
+    assert kodek.skrot_rejestru() == skrot
+    dane, wyjatki = kodek._DANE, kodek._WYJATKI
+    monkeypatch.setattr(kodek, "_DANE", tuple(reversed(dane)))
+    assert kodek.skrot_rejestru() == skrot
+    monkeypatch.setattr(kodek, "_WYJATKI", (*wyjatki, ("builtins:KeyError", "atrybuty")))
+    assert kodek.skrot_rejestru() != skrot
+    monkeypatch.setattr(kodek, "_WYJATKI", wyjatki)
+    monkeypatch.setattr(kodek, "_DANE", (*dane, "eliczydlo.proba:Proba"))
+    assert kodek.skrot_rejestru() != skrot

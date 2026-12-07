@@ -103,7 +103,11 @@ def wywolaj(repo: Path, zadanie: dict[str, Any] | None, *, surowe: bytes | None 
 
 
 def _zgodnosc() -> dict[str, Any]:
-    return {"wersja_programu": __version__, "migracje": _migracje()}
+    return {
+        "wersja_programu": __version__,
+        "migracje": _migracje(),
+        "skrot_rejestru": kodek.skrot_rejestru(),
+    }
 
 
 def _kopia(repo: Path, podmiot: str = NIP_TESTOWY) -> tuple[dict[str, Any], bytes]:
@@ -189,10 +193,36 @@ def _odmowa(naglowek: dict[str, Any], kod: str) -> None:
 # --- wersja, podmioty, stan ---------------------------------------------------
 
 
-def test_wersja_oddaje_wersje_programu_i_migracje(repo: Path) -> None:
+def test_wersja_oddaje_wersje_programu_migracje_i_skrot_rejestru(repo: Path) -> None:
     kod, naglowek, reszta = wywolaj(repo, {"op": "wersja"})
     assert kod == 0 and reszta == b""
-    assert naglowek == {"ok": True, "op": "wersja", "wersja_programu": __version__, "migracje": _migracje()}
+    assert naglowek == {
+        "ok": True,
+        "op": "wersja",
+        "wersja_programu": __version__,
+        "migracje": _migracje(),
+        "skrot_rejestru": kodek.skrot_rejestru(),
+    }
+
+
+def test_kopia_i_wykonaj_odmawiaja_przy_innym_skrocie_rejestru(repo: Path) -> None:
+    rozjazd = {**_zgodnosc(), "skrot_rejestru": "0" * 12}
+    kod, naglowek, _ = wywolaj(repo, {"op": "kopia", "podmiot": NIP_TESTOWY, **rozjazd})
+    _odmowa(naglowek, KOD_ROZJAZD_WERSJI)
+    assert "różne kompilacje" in str(naglowek["wyjatek"])
+    _, naglowek = _wykonaj(repo, "sprawdz_integralnosc_bazy", zgodnosc=rozjazd)
+    _odmowa(naglowek, KOD_ROZJAZD_WERSJI)
+
+
+def test_stare_okno_bez_skrotu_rejestru_dostaje_odmowe_z_prosba_o_aktualizacje(repo: Path) -> None:
+    bez_skrotu = {k: v for k, v in _zgodnosc().items() if k != "skrot_rejestru"}
+    _, naglowek, reszta = wywolaj(repo, {"op": "kopia", "podmiot": NIP_TESTOWY, **bez_skrotu})
+    _odmowa(naglowek, KOD_ROZJAZD_WERSJI)
+    assert reszta == b""
+    assert "zaktualizuj program" in str(naglowek["wyjatek"])
+    _, naglowek = _wykonaj(repo, "sprawdz_integralnosc_bazy", zgodnosc=bez_skrotu)
+    _odmowa(naglowek, KOD_ROZJAZD_WERSJI)
+    assert "zaktualizuj program" in str(naglowek["wyjatek"])
 
 
 def test_podmioty_oddaje_liste_z_configu_i_rejestru(repo: Path) -> None:
@@ -297,10 +327,10 @@ def test_kopia_przez_rure_procesu_przechodzi_bajt_w_bajt(repo: Path, tmp_path: P
 
 
 def test_kopia_odmawia_przy_rozjezdzie_wersji_i_nieznanym_podmiocie(repo: Path) -> None:
-    _, naglowek, reszta = wywolaj(repo, {"op": "kopia", "podmiot": NIP_TESTOWY, "wersja_programu": "9.9.9", "migracje": _migracje()})
+    _, naglowek, reszta = wywolaj(repo, {"op": "kopia", "podmiot": NIP_TESTOWY, "wersja_programu": "9.9.9", "migracje": _migracje(), "skrot_rejestru": kodek.skrot_rejestru()})
     _odmowa(naglowek, KOD_ROZJAZD_WERSJI)
     assert reszta == b""
-    _, naglowek, _ = wywolaj(repo, {"op": "kopia", "podmiot": NIP_TESTOWY, "wersja_programu": __version__, "migracje": _migracje()[:-1]})
+    _, naglowek, _ = wywolaj(repo, {"op": "kopia", "podmiot": NIP_TESTOWY, "wersja_programu": __version__, "migracje": _migracje()[:-1], "skrot_rejestru": kodek.skrot_rejestru()})
     _odmowa(naglowek, KOD_ROZJAZD_WERSJI)
     _, naglowek, _ = wywolaj(repo, {"op": "kopia", "podmiot": "1132988884", **_zgodnosc()})
     _odmowa(naglowek, KOD_PODMIOT)
@@ -393,7 +423,7 @@ def test_zapis_nieodwracalny_bez_potwierdzenia_jest_odrzucona_przed_jakimkolwiek
         nazwane=_NAZWANE_FAKTURY,
         command_id=command_id,
         wersja_kopii=None,
-        zgodnosc={"wersja_programu": "0.0.0", "migracje": []},
+        zgodnosc={"wersja_programu": "0.0.0", "migracje": [], "skrot_rejestru": kodek.skrot_rejestru()},
         potwierdzenie=False,
     )
     _odmowa(naglowek, KOD_BRAK_POTWIERDZENIA)
@@ -564,7 +594,7 @@ def test_funkcja_spoza_list_i_odczyt_lokalny_to_odmowa_bez_dotkniecia_bazy(repo:
 
 
 def test_rozjazd_wersji_w_wykonaj(repo: Path) -> None:
-    _, naglowek = _wykonaj(repo, "sprawdz_integralnosc_bazy", zgodnosc={"wersja_programu": "0.0.1", "migracje": _migracje()})
+    _, naglowek = _wykonaj(repo, "sprawdz_integralnosc_bazy", zgodnosc={"wersja_programu": "0.0.1", "migracje": _migracje(), "skrot_rejestru": kodek.skrot_rejestru()})
     _odmowa(naglowek, KOD_ROZJAZD_WERSJI)
 
 

@@ -84,7 +84,7 @@ def cfg_bez_backupu(tmp_path: Path) -> Konfiguracja:
     """Cała sekcja `[backup]` NIEOBECNA w config.toml — stan świeżej
     instalacji (`[backup].zrzuty_katalog_lokalny` nie ma wartości
     domyślnej, w odróżnieniu od `cele` w `cfg_bez_celow` wyżej — patrz
-    `core.backup.KonfiguracjaBackupuError`), NIE sztuczna sytuacja
+    `BackupError` z kodem `backup.konfiguracja`), NIE sztuczna sytuacja
     testowa. `sciezki.baza_danych` wskazuje ten sam plik co fixture
     `cfg` (dzielą `tmp_path`), więc fixture `conn` (zbudowana na `cfg`)
     pasuje też do testów wołanych z tym cfg."""

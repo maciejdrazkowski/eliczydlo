@@ -227,7 +227,7 @@ def test_odpis_spolki_idzie_dekretem_a_nie_wpisem_kpir(klient, konto, zegar, ust
     dane = _dane(csrf, id=str(srodek), miesiac=f"{ROK}-02", potwierdzenie=f"ODPIS {ROK}-02")
     brak = klient.post("/srodki-trwale/odpis", data=dane)  # reguła 5: bez stawki bilansowej odmowa, nie domyślna
     assert brak.status_code == 409 and "ustalonej stawki amortyzacji bilansowej" in brak.text
-    assert "StawkaBilansowaNieustalonaError" not in brak.text
+    assert "KsiegiError" not in brak.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM odpis_amortyzacyjny") == 0
     uslugi_ksiegi.otworz_okres_obrotowy(
         baza_ksiegowa, kontekst=_kontekst(ustawienia), nazwa=str(ROK), data_od=date(ROK, 1, 1), data_do=date(ROK, 12, 31)
