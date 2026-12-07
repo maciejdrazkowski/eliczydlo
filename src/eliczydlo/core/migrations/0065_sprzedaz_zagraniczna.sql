@@ -13,7 +13,8 @@
 -- to numer VAT UE (`vat_ue`), czy inny identyfikator spoza UE (`nr_id`).
 -- `nabywca_kod_kraju` jest potrzebny do odtworzenia XML FA(3) z bazy
 -- (`faktury.odtworz`); faktury sprzed tej migracji są krajowe.
-ALTER TABLE faktura_sprzedazy ADD COLUMN waluta TEXT NOT NULL DEFAULT 'PLN';
+-- `waluta` (`NOT NULL DEFAULT 'PLN'`) jest już w `faktura_sprzedazy` od migracji 0004,
+-- więc tu jej nie dodajemy (drugi ADD COLUMN kończy się błędem `duplicate column`).
 -- Podstawa w PLN po kursie KPiR (art. 11a PIT): przychód wpisywany do KPiR. Dla faktury
 -- w PLN równa `netto`; faktury sprzed tej migracji mają NULL i czyta się `netto`.
 ALTER TABLE faktura_sprzedazy ADD COLUMN netto_pln_kpir TEXT;
