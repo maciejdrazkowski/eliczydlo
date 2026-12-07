@@ -34,7 +34,7 @@ DATA_WYTWORZENIA = datetime(2026, 2, 1, 10, 0, 0)
 
 
 def _dane(*, obroty_wn_konta_400: int = 12300) -> kr_pd.DaneKrPd:
-    """Jeden dekret: zakup 123,00 zł, Wn 400 / Ma 201. Wartości ZOiS
+    """Jeden dekret: zakup 123,00 zł, Wn 400 / Ma 210. Wartości ZOiS
     zgadzają się z dziennikiem, chyba że test podaje inny obrót."""
     # Znacznik musi być z listy TMapKontaPOZ w tym samym XSD, którym
     # waliduje program, a nie z kopii w kodzie testu.
@@ -52,7 +52,7 @@ def _dane(*, obroty_wn_konta_400: int = 12300) -> kr_pd.DaneKrPd:
         d_12_ksef=None,
         zapisy=(
             kr_pd.ZapisKr(lp=1, opis="Zakup usług", konto="400", strona="Wn", kwota_grosze=12300),
-            kr_pd.ZapisKr(lp=2, opis="Zakup usług", konto="201", strona="Ma", kwota_grosze=12300),
+            kr_pd.ZapisKr(lp=2, opis="Zakup usług", konto="210", strona="Ma", kwota_grosze=12300),
         ),
     )
     zois = (
@@ -69,7 +69,7 @@ def _dane(*, obroty_wn_konta_400: int = 12300) -> kr_pd.DaneKrPd:
             saldo_ma_grosze=0,
         ),
         kr_pd.WierszZoisKr(
-            konto="201",
+            konto="210",
             nazwa="Rozrachunki",
             nadrzedne="2",
             znacznik=znacznik,
@@ -199,7 +199,7 @@ def spolka_jpk(tmp_path: Path):
         data_od=date(_ROK, 1, 1), data_do=date(_ROK, 12, 31),
     )
     # Znaczniki JPK_KR_PD: seed ich nie ma, a każde konto w zapisach musi je mieć.
-    for numer, znacznik in (("100", "Kasa"), ("201", "Rozrachunki"), ("400", "Koszty"), ("700", "Przychody")):
+    for numer, znacznik in (("100", "Kasa"), ("210", "Rozrachunki"), ("400", "Koszty"), ("700", "Przychody")):
         ksiegi.ustaw_znacznik_jpk_kr(conn, kontekst=kontekst, numer=numer, znacznik=znacznik)
     yield cfg, conn, okres_id
     conn.close()
