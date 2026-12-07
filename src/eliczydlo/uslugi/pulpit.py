@@ -234,6 +234,18 @@ def _stan_ksiag(rok: int) -> StanKsiegi:
     return StanKsiegi(rok=rok, remanent_istnieje=True, miesiace=())
 
 
+def _dzis() -> date:
+    """Dzień, względem którego pulpit liczy, gdy wywołujący go nie podał.
+    Jedyne miejsce pulpitu, które czyta zegar systemowy: testy podmieniają tę funkcję."""
+    return date.today()
+
+
+def _teraz() -> datetime:
+    """Chwila dla ostrzeżenia automatu pobierania. Jedyne miejsce pulpitu, które
+    czyta zegar systemowy: testy podmieniają tę funkcję."""
+    return datetime.now(UTC)
+
+
 def dane_pulpitu(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -241,7 +253,7 @@ def dane_pulpitu(
     *,
     dzisiaj: date | None = None,
 ) -> DanePulpitu:
-    dzisiaj = dzisiaj or date.today()
+    dzisiaj = dzisiaj or _dzis()
     # O TOR pyta ten sam predykat, co reszta usług — nie `cfg.rodzaj_
     # ksiegi`, która ODMAWIA (`KonfiguracjaError`) na configu sprzed pola
     # `[firma] forma_prawna`. Do stały tu oba naraz: właściwość
@@ -293,9 +305,7 @@ def dane_pulpitu(
         terminy=terminy,
         miesiace_bez_wpisow=miesiace_bez,
         blokady=blokady,
-        automat_pobierania=ostrzezenie_dla_pulpitu(
-            conn, teraz=datetime.now(UTC)
-        ),
+        automat_pobierania=ostrzezenie_dla_pulpitu(conn, teraz=_teraz()),
         rodzaj_ksiegi=rodzaj_ksiegi,
         terminy_uwaga=terminy_uwaga,
         zaleglosci=_zaleglosci_izolowane(cfg, conn, dzisiaj),

@@ -99,10 +99,12 @@ from eliczydlo.gui.powloka import (
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi import kalendarz as uslugi_kalendarz
+from eliczydlo.uslugi import monitoring as uslugi_monitoring
 from eliczydlo.uslugi.skrzynka import KATEGORIE, PozycjaSkrzynki, Skrzynka
 
 _POL_SKRZYNKA = "skrzynka_pracy"
 _POL_KALENDARZ = "skrzynka_kalendarz"
+_POL_POTWIERDZ = "skrzynka_potwierdz_monitoring"
 
 #: Etykieta zakładki „bez zawężania". Ta sama, którą `Skrzynka.liczniki`
 #: stawia jako parę pierwszą — trzymana tu jako stała, bo ekran filtruje
@@ -283,6 +285,7 @@ class EkranSkrzynka(QWidget):
         #: (chwila po przefiltrowaniu) i przycisk „Przejdź" pyta o TO
         #: pole, nie o `currentRow`.
         self._zaznaczona: PozycjaSkrzynki | None = None
+        self._zajety = False
 
         # `naglowek_ekranu` (rola `tytul-ekranu`) zamiast
         # gołego `QLabel` + `<h2>` — stopień/grubość/kolor mają brać się
@@ -368,6 +371,7 @@ class EkranSkrzynka(QWidget):
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         self._watek.router_bledow.zarejestruj(_POL_SKRZYNKA, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_KALENDARZ, self._blad_kalendarza)
+        self._watek.router_bledow.zarejestruj(_POL_POTWIERDZ, self._blad_potwierdzenia)
 
         self._ustaw_szczegoly(None)
         self._ustaw_zajety(False)
@@ -411,6 +415,9 @@ class EkranSkrzynka(QWidget):
         self._przycisk_przejdz = QPushButton("Przejdź do ekranu")
         self._przycisk_przejdz.setEnabled(False)
         self._przycisk_przejdz.clicked.connect(self._przejdz)
+        self._przycisk_potwierdz = QPushButton("Potwierdź przegląd")
+        self._przycisk_potwierdz.setVisible(False)
+        self._przycisk_potwierdz.clicked.connect(self._potwierdz_przeglad)
         # rola `glowny` — „Przejdź do
         # ekranu: …" jest pierwszorzędną czynnością TEGO panelu (naprawa
         # pozycji, nie samo jej wczytanie). `glowny` ma TAKŻE
@@ -426,6 +433,7 @@ class EkranSkrzynka(QWidget):
         karta.dodaj(self._szczegoly_fakty)
         karta.dodaj(self._szczegoly_naprawa)
         karta.dodaj(self._przycisk_przejdz)
+        karta.dodaj(self._przycisk_potwierdz)
         karta.uklad.addStretch(1)
         return karta
 
@@ -565,6 +573,8 @@ class EkranSkrzynka(QWidget):
             self._pokaz_skrzynke(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_KALENDARZ:
             self._pokaz_kalendarz(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_POTWIERDZ:
+            self._potwierdzono()
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
@@ -765,6 +775,11 @@ class EkranSkrzynka(QWidget):
 
     def _ustaw_szczegoly(self, pozycja: PozycjaSkrzynki | None) -> None:
         self._zaznaczona = pozycja
+        kalendarzowa = self._zaznaczona_kalendarzowa()
+        self._przycisk_potwierdz.setVisible(kalendarzowa)
+        # Zmiana zaznaczenia w czasie zlecenia nie może odblokować przycisku:
+        # drugie zlecenie tej samej pozycji skończyłoby się odmową.
+        self._przycisk_potwierdz.setEnabled(kalendarzowa and not self._zajety)
         if pozycja is None:
             self._szczegoly_tytul.setText("")
             self._pigulka_kategorii.ustaw(STAN_NIEZNANY, "—")
@@ -810,6 +825,33 @@ class EkranSkrzynka(QWidget):
                 "opisanym wyżej."
             )
 
+    def _potwierdz_przeglad(self) -> None:
+        """Potwierdzenie przeglądu pozycji kalendarza publikacji: ta sama usługa
+        co CLI i strona (`klienci.polecenia.potwierdz_monitoring`), w wątku bazy."""
+        pozycja = self._zaznaczona
+        if pozycja is None or not pozycja.identyfikator.startswith(uslugi_monitoring.PREFIKS_POZYCJI):
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_POTWIERDZ,
+            polecenia.potwierdz_monitoring,
+            pozycja.identyfikator,
+        )
+
+    def _potwierdzono(self) -> None:
+        self._ustaw_zajety(False)
+        self.odswiez()
+
+    def _blad_potwierdzenia(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        self._ustaw_zajety(False)
+        pokaz_blad_domenowy(self, wyjatek)
+        # Odmowa (pozycja już nie jest w skrzynce) znaczy, że lista na ekranie
+        # jest nieaktualna: czytamy ją od nowa, zamiast zostawiać znikniętą pozycję.
+        self.odswiez()
+
     def _przejdz(self) -> None:
         pozycja = self._zaznaczona
         if pozycja is None or not pozycja.cel_nawigacji:
@@ -820,10 +862,18 @@ class EkranSkrzynka(QWidget):
     # Stan kontrolek
     # ------------------------------------------------------------------
 
+    def _zaznaczona_kalendarzowa(self) -> bool:
+        pozycja = self._zaznaczona
+        return pozycja is not None and pozycja.identyfikator.startswith(uslugi_monitoring.PREFIKS_POZYCJI)
+
     def _ustaw_zajety(self, zajety: bool) -> None:
+        self._zajety = zajety
         self._przycisk_pokaz.setEnabled(not zajety)
         self._pole_okres.setEnabled(not zajety)
         self._przycisk_kalendarz.setEnabled(not zajety)
+        # Drugi klik w czasie zlecenia wysłałby drugie potwierdzenie tej samej
+        # pozycji i skończyłby się odmową „pozycja nieaktualna”.
+        self._przycisk_potwierdz.setEnabled(not zajety and self._zaznaczona_kalendarzowa())
         if zajety:
             self._zdanie_stanu.setText(_TEKST_LADOWANIA)
             self._zaslona.pokaz("Wczytywanie danych…")

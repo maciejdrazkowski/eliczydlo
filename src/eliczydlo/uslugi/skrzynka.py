@@ -26,9 +26,11 @@ dokładnie wtedy, gdy stan, który ją powołał, przestaje istnieć. Nie ma
 czego „odhaczać" i nie ma jak zgubić pozycji przez przypadkowe
 odhaczenie.
 
+Źródło „Kalendarz publikacji” czyta tabelę `monitoring_potwierdzenia`. Zapisuje ją nie skrzynka, tylko `uslugi.monitoring.potwierdz` (przycisk w oknie, trasa strony i CLI `monitoring potwierdz`); skrzynka widzi skutek przy następnym odczycie.
+
 ## Skąd biorą się pozycje
 
-Osiemnaście źródeł, każde już istniejące — ten moduł niczego nie liczy sam,
+Dziewiętnaście źródeł, każde już istniejące — ten moduł niczego nie liczy sam,
 tylko AGREGUJE (wzorzec: `uslugi.diagnostyka.stan_systemu`):
 
 | źródło | funkcja | co wnosi |
@@ -51,6 +53,7 @@ tylko AGREGUJE (wzorzec: `uslugi.diagnostyka.stan_systemu`):
 | Próg skali | `uslugi.kontrole.prog_skali` | dochód narastająco wobec progu 120 000 zł (80 i 95 procent udziału); pozycja tylko przy formie wg skali |
 | Forma opodatkowania | `uslugi.kontrole.termin_wyboru_formy_opodatkowania` | miesiąc pierwszego przychodu z ksiąg wyznacza termin oświadczenia o formie (art. 9a ust. 2 ustawy o PIT: 20. dzień miesiąca następnego, pierwszy przychód w grudniu — koniec roku) |
 | CIT na nowy rok | `uslugi.kontrole.profil_cit_pokrywa_rok` | grudzień: kartoteka podatkowa spółki nie obejmuje roku następnego |
+| Kalendarz publikacji | `uslugi.monitoring.braki` | roczna publikacja przepisowa (minimalne wynagrodzenie, obwieszczenie o kwocie zdrowotnej) nie nadeszła, a rejestr reguł nie zna jej wartości: od 1 grudnia ostrzeżenie, po oknie brak; pozycja znika po regule w rejestrze albo po potwierdzeniu przeglądu, które działa do dnia odmowy; tylko tor osoby fizycznej (rozstrzyga usługa) |
 
 Awaria JEDNEGO źródła nie gasi skrzynki — każde jest w osobnym
 `try/except`, a powód trafia do `Skrzynka.bledy_zrodel` (ten sam wzorzec
@@ -71,7 +74,8 @@ funkcję co wiersz poleceń).
 
 Spółka nie dostaje tu terminów toru KPiR (składka ZUS, zaliczka PIT-36L,
 JPK_PKPiR), podpowiedzi `kpir zamknij` ani karty rozliczenia rocznego osoby
-fizycznej."""
+ fizycznej. Spółka nie dostaje też źródła „Kalendarz publikacji”: wszystkie trzy
+ publikacje zasilają klucze czytane wyłącznie przez tor osoby fizycznej."""
 
 from __future__ import annotations
 
@@ -105,6 +109,7 @@ from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 from eliczydlo.uslugi import kontrole as uslugi_kontrole
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
+from eliczydlo.uslugi import monitoring as uslugi_monitoring
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import tpr as uslugi_tpr
@@ -187,8 +192,8 @@ class PozycjaSkrzynki:
     termin_tekst: str
     #: Skąd pozycja przyszła: 'KSeF', 'Bank', 'JPK', 'Terminarz',
     #: 'Zamknięcia', 'Dziennik', 'Rozliczenie roczne', 'Konfiguracja',
-    #: 'Stawki', 'VAT'.
-    #: Pigułka przy wierszu na makiecie.
+    #: 'Stawki', 'Kalendarz publikacji', 'VAT'. Pigułka przy wierszu
+    #: na makiecie.
     zrodlo: str
     #: Nazwa ekranu, do którego odsyła wiersz — ta sama konwencja co
     #: `rozliczenie.Problem.cel_nawigacji` („Dokumenty", „Wysyłki").
@@ -2098,6 +2103,41 @@ def _pozycje_profilu_cit(
         ),
     )
 
+# --- źródło 19: kalendarz roczny publikacji przepisowych ---------------------
+
+
+def _pozycje_monitoringu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
+) -> tuple[PozycjaSkrzynki, ...]:
+    """Oczekiwane roczne publikacje (rozporządzenie o minimalnym
+    wynagrodzeniu, obwieszczenie o kwocie zdrowotnej), których rejestr reguł
+    nie zna na rok następny — liczone przez `uslugi.monitoring`, tu tylko
+    przełożone na wiersze skrzynki. Pozycja znika, gdy rejestr dostanie
+    regułę, albo gdy użytkownik potwierdzi przegląd (`monitoring potwierdz`)
+    przed dniem odmowy; rok następny dostaje własny identyfikator, więc
+    potwierdzenie nie ucisza go na przyszłość.
+
+    Spółka tego źródła nie dostaje: tor księgowy rozstrzyga usługa, tak samo
+    dla skrzynki, CLI i okna, więc skrzynka nie zadaje tego pytania sama."""
+    return tuple(
+        PozycjaSkrzynki(
+            identyfikator=brak.identyfikator,
+            kategoria="Do decyzji",
+            waga="Wysoki",
+            tytul=uslugi_monitoring.tytul_braku(brak),
+            zdanie=uslugi_monitoring.zdanie_braku(brak, dzisiaj),
+            termin=brak.termin_odmowy,
+            termin_tekst=_termin_tekst(brak.termin_odmowy, dzisiaj),
+            zrodlo="Kalendarz publikacji",
+            # Naprawa jest w repozytorium programu albo w potwierdzeniu
+            # przeglądu — żaden ekran instancji jej nie wykona, więc
+            # pozycja nie kłamie przyciskiem „Przejdź".
+            cel_nawigacji="",
+            naprawa=uslugi_monitoring.naprawa_braku(brak, dzisiaj),
+        )
+        for brak in uslugi_monitoring.braki(conn, cfg=cfg, dzisiaj=dzisiaj)
+    )
+
 
 # --- agregat ---------------------------------------------------------------
 
@@ -2121,6 +2161,18 @@ def _klucz_sortowania(pozycja: PozycjaSkrzynki) -> tuple[int, str, int, str]:
     )
 
 
+def _dzis() -> date:
+    """Dzień, na który liczy skrzynka, gdy wywołujący go nie podał. Jedyne
+    miejsce skrzynki, które czyta zegar systemowy: testy podmieniają tę funkcję."""
+    return date.today()
+
+
+def _teraz() -> datetime:
+    """Chwila dla automatu pobierania. Jedyne miejsce skrzynki, które czyta
+    zegar systemowy: testy podmieniają tę funkcję."""
+    return datetime.now(UTC)
+
+
 def skrzynka_pracy(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -2142,10 +2194,10 @@ def skrzynka_pracy(
 
     Awaria pojedynczego źródła zostaje w `bledy_zrodel` i nie przerywa
     pozostałych — patrz docstring modułu."""
-    dzisiaj = dzisiaj or date.today()
+    dzisiaj = dzisiaj or _dzis()
     okres = okres or _okres_z_daty(dzisiaj)
     rok = rok if rok is not None else dzisiaj.year
-    teraz = datetime.now(UTC)
+    teraz = _teraz()
 
     pozycje: list[PozycjaSkrzynki] = []
     bledy: list[tuple[str, str]] = []
@@ -2169,6 +2221,7 @@ def skrzynka_pracy(
         ("Próg skali", lambda: _pozycje_progu_skali(cfg, conn, dzisiaj)),
         ("Forma opodatkowania", lambda: _pozycje_formy_opodatkowania(cfg, conn, dzisiaj)),
         ("CIT na nowy rok", lambda: _pozycje_profilu_cit(cfg, conn, dzisiaj)),
+        ("Kalendarz publikacji", lambda: _pozycje_monitoringu(cfg, conn, dzisiaj)),
     )
 
     for nazwa, policz in zrodla:

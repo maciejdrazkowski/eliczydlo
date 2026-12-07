@@ -19,6 +19,7 @@
     <span class="zadanie-meta">{{ p.termin }} · {{ p.zrodlo }} · {{ p.kategoria }}</span>
     <p>{{ p.zdanie }}</p>
     {% if p.naprawa %}<p>Czym to zdjąć: <code class="polecenie">{{ p.naprawa }}</code></p>{% endif %}
+    {% if p.potwierdz_id %}<form method="post" action="/skrzynka/monitoring" class="w-wierszu"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="identyfikator" value="{{ p.potwierdz_id }}"><button class="przycisk" type="submit">Potwierdź przegląd</button></form>{% endif %}
     {% if p.cel_adres %}<a class="przycisk" href="{{ p.cel_adres }}">Przejdź do ekranu: {{ p.cel }}<svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#w-prawo"/></svg></a>{% endif %}
   </li>
   {% endfor %}

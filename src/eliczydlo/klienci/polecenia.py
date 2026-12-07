@@ -198,6 +198,7 @@ from eliczydlo.uslugi.pulpit import DanePulpitu, dane_pulpitu
 # użyje.
 from eliczydlo.uslugi import historia as uslugi_historia
 from eliczydlo.uslugi import import_historii as uslugi_import_historii
+from eliczydlo.uslugi import monitoring as uslugi_monitoring
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi.ustawienia import DaneFirmy, WynikZapisu, ZmianaUstawienia
 
@@ -3219,7 +3220,7 @@ def pobierz_skrzynke_pracy(
 
     Pusty `okres` znaczy „miesiąc bieżący" i jest zamieniany na `None`
     TUTAJ, a nie na ekranie: `uslugi.skrzynka.skrzynka_pracy` bierze
-    wtedy `date.today`, a data dzisiejsza jest faktem chwili wykonania,
+    wtedy dzień z `_dzis()`, a data dzisiejsza jest faktem chwili wykonania,
     nie daną z formularza — ten sam podział, co przy `dzis=date.today`
     w `pobierz_dane_rozliczenia_rocznego` wyżej. `gui/**` nie ma prawa
     czytać zegara, żeby nie stać się drugim miejscem, które rozstrzyga,
@@ -4032,3 +4033,26 @@ def zapisz_kalendarz(
     return uslugi_kalendarz.zapisz_kalendarz(
         cfg, conn, od_tekst, do_tekst, kontekst=kontekst
     )
+
+
+# --- Kalendarz publikacji: potwierdzenie przeglądu (zapis) ---
+
+
+def potwierdz_monitoring(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    identyfikator: str,
+    *,
+    kontekst: Kontekst,
+) -> int:
+    """Potwierdzenie przeglądu pozycji kalendarza publikacji z okna i ze strony
+    skrzynki. Ślad zostaje w `monitoring_potwierdzenia` i w dzienniku zdarzeń.
+
+    CLI (`monitoring potwierdz`) woła tę samą usługę wprost, jak `rozliczenie
+    kalendarz` woła `uslugi.kalendarz`; parytet pilnuje `test_parytet_cli.py`.
+
+    `cfg` idzie do usługi, która rozstrzyga tor księgowy (spółka kalendarza
+    nie ma); wątek bazy podaje `cfg, conn` jako dwa pierwsze argumenty
+    (`gui/watek_bazy.py`)."""
+    return uslugi_monitoring.potwierdz(conn, identyfikator, cfg=cfg, kontekst=kontekst)
+

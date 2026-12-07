@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import io
 import sqlite3
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -19,6 +20,11 @@ from tests.conftest import NIP_TESTOWY, zasiej_zbieg_tytulow_w_pliku
 
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
+    return _zbuduj_repo(tmp_path)
+
+
+def _zbuduj_repo(tmp_path: Path) -> Path:
+    tmp_path.mkdir(parents=True, exist_ok=True)
     (tmp_path / "dane").mkdir()
     (tmp_path / "biezace").mkdir()
     (tmp_path / "config.toml").write_text(
@@ -199,3 +205,105 @@ def test_backup_integralnosc_zapisuje_dziennik(repo):
     wpisy = _dziennik(repo, "backup_sprawdz_integralnosc")
     assert len(wpisy) == 1
     assert '"ok"' in wpisy[0]["dane_po"]
+
+
+# --- kalendarz publikacji: `monitoring stan` i `monitoring potwierdz` ---------
+
+_ID_ROZPORZADZENIA_2027 = "monitoring:rozporzadzenie-minimalne-wynagrodzenie:2027"
+
+
+def _slad_kalendarza(repo: Path) -> tuple[list[str], list[str]]:
+    """Potwierdzenia i wpisy dziennika przeglądu. `reason`, `source` i
+    `command_id` pomijam: zależą od tego, kto wywołał, a porównanie ma dowodzić
+    tego samego skutku."""
+    potwierdzenia = [
+        w["identyfikator"]
+        for w in _zapytaj(repo, "SELECT identyfikator FROM monitoring_potwierdzenia ORDER BY id")
+    ]
+    wpisy = [
+        f"{w['operacja']}|{w['encja']}|{w['encja_id']}|{w['dane_po']}"
+        for w in _dziennik(repo, "monitoring_potwierdzony")
+    ]
+    return potwierdzenia, wpisy
+
+
+def test_monitoring_stan_pokazuje_brak_i_nic_nie_zapisuje(repo, rejestr_do_konca_2027, capsys):
+    rejestr_do_konca_2027()
+    assert _uruchom(repo, "monitoring", "stan", "--na-dzien", "2027-09-16") == 0
+    wyjscie = capsys.readouterr().out
+    assert "[brak]" in wyjscie
+    assert f"monitoring potwierdz --pozycja {_ID_ROZPORZADZENIA_2027}" in wyjscie
+    assert _slad_kalendarza(repo) == ([], [])
+
+
+def test_monitoring_stan_bez_na_dzien_bierze_dzien_z_zegara_uslugi(
+    repo, rejestr_do_konca_2027, monkeypatch, capsys
+):
+    """Bez `--na-dzien` dzień bierze się z tego samego zegara co potwierdzenie
+    (`uslugi.monitoring._dzis`), więc podmiana zegara obejmuje obie komendy."""
+    rejestr_do_konca_2027()
+    monkeypatch.setattr("eliczydlo.uslugi.monitoring._dzis", lambda: date(2027, 9, 16))
+    assert _uruchom(repo, "monitoring", "stan") == 0
+    wyjscie = capsys.readouterr().out
+    assert "Kalendarz publikacji na dzień 2027-09-16" in wyjscie
+    assert "[brak]" in wyjscie
+
+
+def test_monitoring_potwierdz_zapisuje_slad_w_dzienniku(repo, rejestr_do_konca_2027, monkeypatch):
+    rejestr_do_konca_2027()
+    monkeypatch.setattr("eliczydlo.uslugi.monitoring._dzis", lambda: date(2027, 9, 16))
+    assert _uruchom(repo, "monitoring", "potwierdz", "--pozycja", _ID_ROZPORZADZENIA_2027) == 0
+    potwierdzenia, wpisy = _slad_kalendarza(repo)
+    assert potwierdzenia == [_ID_ROZPORZADZENIA_2027]
+    assert len(wpisy) == 1
+
+
+def test_monitoring_potwierdz_odmawia_z_kodem_i_bez_zapisu(
+    repo, rejestr_do_konca_2027, monkeypatch, capsys
+):
+    """Rok bez okna nie jest pozycją skrzynki: CLI wypisuje odmowę i zwraca 1,
+    zamiast rzucać wyjątek przez `main`."""
+    rejestr_do_konca_2027()
+    monkeypatch.setattr("eliczydlo.uslugi.monitoring._dzis", lambda: date(2027, 9, 16))
+    assert _uruchom(
+        repo, "monitoring", "potwierdz", "--pozycja",
+        "monitoring:rozporzadzenie-minimalne-wynagrodzenie:2016",
+    ) == 1
+    assert "BŁĄD (kalendarz publikacji)" in capsys.readouterr().out
+    assert _slad_kalendarza(repo) == ([], [])
+
+
+def test_potwierdzenie_z_cli_i_z_polecenia_zapisuje_ten_sam_slad(
+    tmp_path, rejestr_do_konca_2027, monkeypatch
+):
+    """Parytet: CLI i adapter klienta (`klienci.polecenia.potwierdz_monitoring`,
+    także okno i strona) na dwóch bliźnięczych bazach zostawiają ten sam
+    wiersz potwierdzenia i ten sam wpis dziennika."""
+    from eliczydlo.core import config as core_config
+    from eliczydlo.core import db
+    from eliczydlo.klienci import polecenia
+    from tests.conftest import kontekst_testowy
+
+    rejestr_do_konca_2027()
+    monkeypatch.setattr("eliczydlo.uslugi.monitoring._dzis", lambda: date(2027, 9, 16))
+    cli = _zbuduj_repo(tmp_path / "cli")
+    klient = _zbuduj_repo(tmp_path / "klient")
+
+    assert _uruchom(cli, "monitoring", "potwierdz", "--pozycja", _ID_ROZPORZADZENIA_2027) == 0
+
+    # Baza klienta powstaje i migruje się tym samym poleceniem `stan`.
+    assert _uruchom(klient, "monitoring", "stan", "--na-dzien", "2027-09-16") == 0
+    cfg = core_config.wczytaj(sciezka_config=klient / "config.toml")
+    conn = db.polacz(klient / "dane" / "k.db")
+    try:
+        polecenia.potwierdz_monitoring(
+            cfg, conn, _ID_ROZPORZADZENIA_2027,
+            kontekst=kontekst_testowy("potwierdzenie przeglądu kalendarza"),
+        )
+    finally:
+        conn.close()
+
+    potwierdzenia_cli, wpisy_cli = _slad_kalendarza(cli)
+    assert potwierdzenia_cli == [_ID_ROZPORZADZENIA_2027]
+    assert len(wpisy_cli) == 1
+    assert _slad_kalendarza(klient) == (potwierdzenia_cli, wpisy_cli)

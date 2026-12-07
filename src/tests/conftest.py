@@ -1,3 +1,4 @@
+import dataclasses
 import sys
 from datetime import date
 from decimal import Decimal
@@ -156,6 +157,36 @@ def kontekst_testowy(reason: str = "test", nip: str = NIP_TESTOWY):
 @pytest.fixture
 def kontekst():
     return kontekst_testowy()
+
+
+@pytest.fixture
+def rejestr_do_konca_2027(monkeypatch: pytest.MonkeyPatch):
+    """Rejestr reguł, który zna wartości tylko do końca 2027 r.
+
+    Testy kalendarza publikacji liczą braki względem tego, czego rejestr nie
+    zna. Prawdziwy rejestr dostanie kiedyś wartości na 2028 r., a wtedy testy
+    oparte na dacie 2027-09-16 zmieniłyby wynik bez zmiany kodu, więc granica
+    jest tu ustalona. `minimalne_do` skraca regułę minimalnego wynagrodzenia na
+    2027 r., żeby odmowy kluczy wypadły w różne dni. Funkcja wraca do
+    wołającego, bo ponowne ustawienie nadpisuje wcześniejsze; `monkeypatch`
+    cofa wszystko po teście."""
+
+    def ustaw(minimalne_do: date | None = None) -> None:
+        reguly = []
+        for regula in rejestr_regul.REGULY:
+            if regula.obowiazuje_od >= date(2028, 1, 1):
+                continue
+            if (
+                minimalne_do is not None
+                and regula.klucz == rejestr_regul.MINIMALNE_WYNAGRODZENIE
+                and regula.obowiazuje_od == date(2027, 1, 1)
+            ):
+                regula = dataclasses.replace(regula, obowiazuje_do=minimalne_do)
+            reguly.append(regula)
+        monkeypatch.setattr(rejestr_regul, "REGULY", tuple(reguly))
+
+    ustaw()
+    return ustaw
 
 class SiecZablokowanaError(httpx.ConnectError):
     """Test w domyślnym biegu spróbował wyjść na prawdziwą sieć przez
