@@ -36,6 +36,7 @@ def _okres(conn, uid, **nadpisz):
         obowiazuje_do=None,
         podstawa_zdrowotnej="dochod",
         zakres_skladek=("zdrowotne",),
+        podstawa_deklarowana=None,
     )
     pola.update(nadpisz)
     return ub.zapisz_okres(conn, **pola)

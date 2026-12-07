@@ -1421,11 +1421,19 @@ def test_ogniwo09_pulpit_niesie_te_same_terminy_co_skrzynka(
         date.fromisoformat(d)
         for d in re.findall(r"^  (\d{4}-\d{2}-\d{2})  ", pulpit, flags=re.MULTILINE)
     }
+    # Pozycja „... stawki podatkowe na NASTĘPNY rok" (źródło „Stawki na
+    # nowy rok") ma termin 1 stycznia, ale to nie jest termin PODMIOTU —
+    # to data, od której program przestaje znać stawki. Pulpit celowo jej
+    # nie niesie (sama Skrzynka ją pokazuje), więc przy porównaniu ją
+    # pomijamy; reszta terminów Skrzynki ma się zgadzać co do jednej.
+    bloki = re.split(r"(?=^  \[)", skrzynka, flags=re.MULTILINE)
+    bloki = [b for b in bloki if "stawki podatkowe na" not in b.split("\n")[0]]
+    bez_stawek = "\n".join(bloki)
     terminy_skrzynki = {
         date(int(r), int(m), int(dz))
         for dz, m, r in re.findall(
             r"^    termin:  (\d{2})\.(\d{2})\.(\d{4})\s*$",
-            skrzynka,
+            bez_stawek,
             flags=re.MULTILINE,
         )
     }

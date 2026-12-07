@@ -79,7 +79,13 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.kpir import zamkniecie_roku
-from eliczydlo.podatki import deklaracja, rejestr_regul, stawki, wplaty
+from eliczydlo.podatki import (
+    deklaracja,
+    rejestr_regul,
+    skladki_spoleczne,
+    stawki,
+    wplaty,
+)
 
 #: Rok składkowy zaczyna się 1 lutego i kończy 31 stycznia roku
 #: następnego — art. 81 ust. 2 ustawy o świadczeniach opieki zdrowotnej.
@@ -241,12 +247,13 @@ def skladki_miesieczne(
         return ()
 
     biezacy_miesiac = dzis.strftime("%Y-%m")
-    skladki_spoleczne = _skladki_spoleczne_z_dzialalnosci(rok_skladkowy)
+    biezacy_miesiac = dzis.strftime("%Y-%m")
 
     wynik: list[SkladkaMiesieczna] = []
     for miesiac in objete:
+        odliczenie = skladki_spoleczne.odliczenie_miesiaca(conn, miesiac)
         w = deklaracja.skladka_za_miesiac_wg_profilu(
-            conn, miesiac, skladki_spoleczne=skladki_spoleczne
+            conn, miesiac, skladki_spoleczne=odliczenie.odliczenie_pit
         )
         wynik.append(
             SkladkaMiesieczna(
@@ -261,23 +268,6 @@ def skladki_miesieczne(
             )
         )
     return tuple(wynik)
-
-
-def _skladki_spoleczne_z_dzialalnosci(rok_skladkowy: int) -> Decimal:
-    """Składki społeczne pomniejszające dochód dla celów zdrowotnej.
-
-    Zbieg tytułów: przedsiębiorca ma umowę o pracę, więc z działalności
-    opłaca wyłącznie zdrowotną i ta kwota jest zerowa. Inny tytuł
-    ubezpieczenia kończy się odmową w `deklaracja
-    .skladka_za_miesiac_wg_profilu` (`podatki.ubezpieczenie
-    .wymagaj_zbiegu_tytulow`). Wydzielone jako funkcja, żeby miejsce do
-    zmiany było jedno, gdy program zacznie liczyć pełne składki.
-
-    Czytane z modułu stawek roku, w którym rok składkowy się ZACZYNA —
-    tego samego, którego używa wydruk miesięczny."""
-    modul = stawki.pobierz_modul_stawek(rok_skladkowy)
-    wartosc: Decimal = modul.SKLADKI_SPOLECZNE_Z_DZIALALNOSCI
-    return wartosc
 
 
 def _sumy_zbycia_majatku_roku(

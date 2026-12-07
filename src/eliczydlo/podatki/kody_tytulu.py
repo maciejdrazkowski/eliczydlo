@@ -1,27 +1,39 @@
 """Słownik kodów tytułu ubezpieczenia ZUS — rozwinięcie słowne kodu
 kanonicznego z `okres_ubezpieczenia.kod_tytulu` (migracja 0026,
-sześć cyfr bez spacji, np. `'051100'`).
+sześć cyfr bez spacji, np. `'057000'`).
 
 ## Świadomie MAŁY słownik
 
-Pełny wykaz kodów tytułu ubezpieczenia liczy kilkadziesiąt pozycji
-(rozporządzenie ZUS w sprawie kodów tytułu ubezpieczenia) i obejmuje m.in.
-etaty, umowy zlecenia, KRUS — żadnego z nich ten program nie obsługuje i
-nie ma jak wiarygodnie sprawdzić ich opisu z tego miejsca. Zakodowane są
-wyłącznie dwa kody rzeczywiście używane w tym programie — `KOD_TYTULU
-_UBEZPIECZENIA_DRA` w `uslugi/podatki.py` (`"05 10"`) i kod z ekranu
-Profile ubezpieczeniowe (`"05 11 00"`) — plus ich najbliżsi sąsiedzi z
-tej samej grupy (prowadzący działalność gospodarczą), bo te są
-potwierdzone w rozporządzeniu i w istniejącym kodzie.
+Pełny wykaz kodów tytułu ubezpieczenia liczy kilkadziesiąt pozycji i
+obejmuje m.in. etaty, umowy zlecenia, KRUS — żadnego z nich ten program
+nie obsługuje i nie ma jak wiarygodnie sprawdzić ich opisu z tego
+miejsca. Zakodowane są wyłącznie kody grupy `05` (osoby prowadzące
+pozarolniczą działalność), których używa dispatch trybu składek
+(`podatki.skladki_spoleczne`).
+
+KOD 05 11 TO NIE KOD WŁAŚCICIELA DZIAŁALNOŚCI — to osoba WSPÓŁPRACUJĄCA
+z osobą prowadzącą działalność. Dawniejsza wersja tego słownika
+opisywała `051100` jako „osoba prowadząca pozarolniczą działalność
+gospodarczą”, a `051000` jako „zbieg tytułów, zgłoszenie ZZA” — oba opisy
+były błędne i poprawiono je wg wykazu: 05 10 to prowadzący działalność
+z podstawą nie niższą niż 60% przeciętnego wynagrodzenia (pełny ZUS;
+przy zbiegu z etatem przedsiębiorca zgłasza ten sam kod 05 10, opłacając
+z działalności wyłącznie zdrowotną — rozstrzyga to stan faktyczny, nie
+sam kod), a 05 12 to ta sama osoba prowadząca z ustalonym prawem do renty.
 
 **Kod bez wpisu tutaj NIE jest błędem kodu** — `opis` zwraca `None`, a
 warstwa usług pokazuje kod surowy zamiast zgadniętego rozwinięcia. Nigdy
 odwrotnie: nie ma tu żadnego wpisu wymyślonego na zapas.
 
-Źródło: rozporządzenie Ministra Pracy i Polityki Społecznej z 21.01.2013
-r. w sprawie szczegółowych zasad i trybu postępowania w sprawach
-rozliczania składek (Dz.U. 2022 poz. 2264 t.j.), załącznik — kody tytułu
-ubezpieczenia grupy `05` (osoby prowadzące pozarolniczą działalność).
+Źródło: wykaz kodów tytułu ubezpieczenia publikowany przez ZUS
+(Instrukcja składania i wypełniania dokumentów ubezpieczeniowych,
+zus.pl). Pozycje grupy 05 zgodne z opisami na stronach zus.pl
+(„Mały ZUS plus — zgłoszenie do ubezpieczeń”: kody 05 90/05 92 i
+wyrejestrowanie z 05 10/05 12; „Składki preferencyjne”: podstawa 30%
+minimalnego). Kopie stron i wykaz kodów tytułu (pit.pl) trzymane są poza repozytorium. Dawniejsze `zrodlo` tego
+słownika („Dz.U. 2022 poz. 2264, rozporządzenie z 21.01.2013 r.”) było
+błędne — Dz.U. 2022 poz. 2264 to rozporządzenie Ministra Zdrowia o
+dokumentacji medycznej, sprawdzone w ELI, i kodów tytułu nie ogłasza.
 """
 
 from __future__ import annotations
@@ -29,11 +41,52 @@ from __future__ import annotations
 #: klucz: kod KANONICZNY (sześć cyfr, bez spacji) -> opis słowny.
 _OPISY: dict[str, str] = {
     "051000": (
-        "Osoba prowadząca pozarolniczą działalność gospodarczą, dla której "
-        "zbieg tytułów do ubezpieczeń ogranicza obowiązek do ubezpieczenia "
-        "zdrowotnego (zgłoszenie ZUS ZZA)"
+        "Osoba prowadząca pozarolniczą działalność gospodarczą bez "
+        "ustalonego prawa do renty, dla której podstawa wymiaru składek "
+        "społecznych stanowi zadeklarowana kwota nie niższa niż 60% "
+        "przeciętnego miesięcznego wynagrodzenia (składki standardowe)"
     ),
-    "051100": "Osoba prowadząca pozarolniczą działalność gospodarczą",
+    "051100": (
+        "Osoba współpracująca z osobą prowadzącą pozarolniczą działalność "
+        "gospodarczą (nie tytuł właściciela działalności)"
+    ),
+    "051200": (
+        "Osoba prowadząca pozarolniczą działalność gospodarczą z ustalonym "
+        "prawem do renty z tytułu niezdolności do pracy, dla której "
+        "podstawa wymiaru składek społecznych stanowi zadeklarowana kwota "
+        "nie niższa niż 60% przeciętnego miesięcznego wynagrodzenia "
+        "(składki standardowe)"
+    ),
+    "054000": (
+        "Osoba niepodlegająca ubezpieczeniom społecznym i podlegająca "
+        "ubezpieczeniu zdrowotnemu zgodnie z art. 18 ust. 1 ustawy z "
+        "6.03.2018 r. — Prawo przedsiębiorców (ulga na start)"
+    ),
+    "057000": (
+        "Osoba prowadząca pozarolniczą działalność gospodarczą bez "
+        "ustalonego prawa do renty, dla której podstawa wymiaru składek "
+        "społecznych stanowi zadeklarowana kwota nie niższa niż 30% "
+        "minimalnego wynagrodzenia (składki preferencyjne)"
+    ),
+    "057200": (
+        "Osoba prowadząca pozarolniczą działalność gospodarczą z ustalonym "
+        "prawem do renty z tytułu niezdolności do pracy, dla której "
+        "podstawa wymiaru składek społecznych stanowi zadeklarowana kwota "
+        "nie niższa niż 30% minimalnego wynagrodzenia (składki "
+        "preferencyjne)"
+    ),
+    "059000": (
+        "Osoba prowadząca pozarolniczą działalność gospodarczą bez "
+        "ustalonego prawa do renty, dla której podstawa wymiaru składek "
+        "społecznych uzależniona jest od dochodu (Mały ZUS plus, "
+        "art. 18c u.s.u.s.)"
+    ),
+    "059200": (
+        "Osoba prowadząca pozarolniczą działalność gospodarczą z ustalonym "
+        "prawem do renty z tytułu niezdolności do pracy, dla której "
+        "podstawa wymiaru składek społecznych uzależniona jest od dochodu "
+        "(Mały ZUS plus, art. 18c u.s.u.s.)"
+    ),
 }
 
 

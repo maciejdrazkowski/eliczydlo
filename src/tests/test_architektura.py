@@ -900,6 +900,13 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
         zakres_skladek=("zdrowotna",),
         podstawa_zdrowotnej="liniowy",
     ),
+    "zapisz_skladke_reczna": lambda cfg, conn: uslugi_podatki.zapisz_skladke_reczna(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("reguła 8"),
+        miesiac="2026-07",
+        kwota_tekst="1234,56",
+    ),
     "zapisz_ulge_skladkowa": lambda cfg, conn: uslugi_podatki.zapisz_ulge_skladkowa(
         cfg,
         conn,
@@ -922,6 +929,12 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
     # zeznanie PIT-36L osoby fizycznej.
     "zeznanie_pit36l_xml": lambda cfg, conn: uslugi_podatki.zeznanie_pit36l_xml(
         cfg, conn, 2026, dzis=_R8_DZIS
+    ),
+    # MZP to tytuł JDG (art. 8 ust. 6 pkt 1 u.s.u.s.); na spółce odmawia
+    # od razu, bo profil podatkowy (forma opodatkowania roku poprzedniego)
+    # nie istnieje.
+    "wylicz_podstawe_mzp": lambda cfg, conn: uslugi_podatki.wylicz_podstawe_mzp(
+        cfg, conn, rok=2027
     ),
 }
 
@@ -1129,13 +1142,17 @@ def test_regula_8_obie_listy_wyczerpuja_publiczne_funkcje_modulu():
         f"  bez przypisania (dopisz do jednej z list, z powodem): {sorted(publiczne - opisane)}\n"
         f"  na liście, a nie ma ich w module (wykreśl): {sorted(opisane - publiczne)}"
     )
-    assert len(_R8_POD_BRAMA) == 20 and len(_R8_JAWNIE_WSPOLNE) == 6, (
-        "Zestawienie wylicza 19 funkcji pod bramą i 5 jawnie wspólnych; "
-        "zeznanie PIT-36L w XML dokłada `zeznanie_pit36l_xml` pod bramę, a "
-        "warstwa maszynowa rozstrzygnięcia odbiorcy dokłada "
+    assert len(_R8_POD_BRAMA) == 22 and len(_R8_JAWNIE_WSPOLNE) == 6, (
+        "Zestawienie wylicza 20 funkcji pod bramą i 5 jawnie wspólnych; "
+        "ręczna suma składek za pierwszy niepełny miesiąc "
+        "`zapisz_skladke_reczna` jest pod bramą, bo zapisuje składkę "
+        "przedsiębiorcy, a spółka jej nie ma; "
+        "zeznanie PIT-36L w XML dokłada `zeznanie_pit36l_xml` pod bramę, "
+        "wyliczenie podstawy Małego ZUS Plus dokłada `wylicz_podstawe_mzp` "
+        "pod bramę, a warstwa maszynowa rozstrzygnięcia odbiorcy dokłada "
         "`rozstrzygnij_odbiorce_urzedu_skarbowego` do wspólnych (opakowanie "
         "ekranowe jest już na liście, QR woła tę samą precedencję dla obu "
-        "form prawnych) — zmiana tych liczb jest decyzją wymagającą "
+        "form prawnych) — zmiana tych liczb jest decyzją wymagająca "
         "uzasadnienia, nie poprawką w teście."
     )
 

@@ -9,7 +9,10 @@ from eliczydlo.podatki import kody_tytulu
 
 
 def test_opis_znanego_kodu():
-    assert kody_tytulu.opis("051100") == "Osoba prowadząca pozarolniczą działalność gospodarczą"
+    assert kody_tytulu.opis("051100") == (
+        "Osoba współpracująca z osobą prowadzącą pozarolniczą działalność "
+        "gospodarczą (nie tytuł właściciela działalności)"
+    )
 
 
 def test_opis_nieznanego_kodu_zwraca_none_nie_zgaduje():

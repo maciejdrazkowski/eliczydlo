@@ -8,11 +8,11 @@ To jest zapis STANU podatnika wobec ZUS — kto jest ubezpieczony, pod
 jakim kodem tytułu i od kiedy. Ten moduł nie liczy żadnej składki
 (`podatki/obliczenia.py`), nie wysyła niczego do ZUS i nie tworzy plików
 KEDU — plik KEDU z DRA tworzy `zus/kedu.py` przez `uslugi/zus.py`
-(`zus dra-kedu`), który czyta stąd PESEL płatnika i kod tytułu przez
-`obowiazujacy_okres`; import do ePłatnika robi właściciel. `uslugi/podatki.py` ma dziś jeden zaszyty napis
-`KOD_TYTULU_UBEZPIECZENIA_DRA`, bez daty i bez historii —
-`obowiazujacy_okres` jest funkcją, którą TA warstwa mogłaby zacząć
-wołać zamiast tej stałej; dziś tego nie robi.
+(`zus dra-kedu`), który czyta stąd PESEL płatnika i kod tytułu; import
+do ePłatnika robi właściciel. Kwoty składek wylicza z tych zapisów
+`podatki.skladki_spoleczne.tryb_skladek_w_miesiacu` (kod tytułu, ulgi,
+zadeklarowana podstawa); stąd PESEL właściciela zasila też próg wiekowy
+składki na Fundusz Pracy.
 
 ## Effective dating i blokady — jak w `podatki.profil`
 
@@ -50,6 +50,7 @@ from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 import sqlite3
 from dataclasses import dataclass
 from datetime import date, timedelta
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.transakcja import transakcja
@@ -61,28 +62,30 @@ PODSTAWY_ZDROWOTNEJ: tuple[str, ...] = ("dochod", "przychod", "ryczalt")
 SKLADKI: tuple[str, ...] = ("emerytalne", "rentowe", "wypadkowe", "chorobowe", "zdrowotne")
 RODZAJE_ULG: tuple[str, ...] = ("ulga_na_start", "preferencyjne_skladki", "maly_zus_plus")
 
-#: Pierwsze cztery cyfry kodu tytułu ubezpieczenia przy zbiegu tytułów:
-#: osoba prowadząca działalność, która z niej opłaca tylko składkę
-#: zdrowotną (zgłoszenie ZUS ZZA), bo ubezpieczenia społeczne ma z umowy
-#: o pracę.
+#: Kod standardowego tytułu działalności (wykaz kodów tytułu: 05 10 =
+#: prowadzący działalność z podstawą nie niższą niż 60% przeciętnego
+#: wynagrodzenia, bez ustalonego prawa do renty). Przy zbiegu tytułów
+#: (etat + działalność) przedsiębiorca zgłasza TEN SAM kod 05 10,
+#: opłacając z działalności wyłącznie zdrowotną — zbieg rozstrzyga stan
+#: faktyczny, nie kod; program rozpoznaje go po zakresie składek okresu.
 KOD_ZBIEGU_TYTULOW = "0510"
 
 #: Zakres programu w składkach ZUS, jednym zdaniem dla użytkownika. Ten sam
 #: tekst stoi w odmowie zaliczki i DRA, w oknie, na stronie i w konsoli.
 ZAKRES_SKLADEK = (
-    "Program liczy składki ZUS tylko przy zbiegu tytułów do ubezpieczeń: "
-    "przedsiębiorca ma umowę o pracę z wynagrodzeniem co najmniej minimalnym, "
-    "a z działalności opłaca wyłącznie składkę zdrowotną (zgłoszenie ZUS ZZA, "
-    "kod tytułu ubezpieczenia 05 10 xx). Pełnych składek społecznych z "
-    "działalności program nie obsługuje."
+    "Program liczy składki ZUS z działalności dla tytułów: 05 10 xx i "
+    "05 12 xx (składki standardowe albo zbieg tytułów — rozstrzyga kartoteka: "
+    "zapisana podstawa znaczy pełny ZUS z Funduszem Pracy, zakres wyłącznie "
+    "zdrowotny znaczy zbieg), 05 40 xx (ulga na start), 05 70 xx i 05 72 xx "
+    "(preferencyjna podstawa), 05 90 xx i 05 92 xx (Mały ZUS Plus, art. 18c "
+    "u.s.u.s.). Kod 05 11 xx to współpracujący — odmowa."
 )
 
 #: Co uzupełnić, gdy program nie zna tytułu ubezpieczenia właściciela.
-_CO_UZUPELNIC = (
+CO_UZUPELNIC = (
     "Uzupełnij profil ubezpieczeniowy: osobę w roli właściciela i jej okres "
-    "ubezpieczenia z kodem tytułu 05 10 xx (okno: Podatki, profil "
-    "ubezpieczeniowy; CLI: `podatki profil-ubezpieczonego` i `podatki "
-    "okres-ubezpieczenia`)."
+    "ubezpieczenia (okno: Podatki, profil ubezpieczeniowy; CLI: `podatki "
+    "profil-ubezpieczonego` i `podatki okres-ubezpieczenia`)."
 )
 
 _PODPIS_NAKLADANIE_OKRES = "nachodzi na istniejący okres tej osoby"
@@ -110,6 +113,12 @@ class OkresUbezpieczenia:
     obowiazuje_od: date
     obowiazuje_do: date | None
     podstawa_zdrowotnej: str
+    #: Zadeklarowana podstawa wymiaru składek społecznych w tym okresie
+    #: (art. 18 ust. 8, art. 18a, art. 18c u.s.u.s.); `None` = nie
+    #: zdeklarowana — tryb wymagający podstawy odmówi zamiast przyjąć
+    #: najniższą dopuszczalną kwotę. Kwota zapisana napisem dziesiętnym
+    #: (konwencja kwot programu: TEXT, nigdy REAL).
+    podstawa_deklarowana: str | None
     zakres_skladek: tuple[str, ...]
 
     def obowiazuje(self, dzien: date) -> bool:
@@ -230,8 +239,39 @@ def _z_wiersza_okresu(conn: sqlite3.Connection, r: sqlite3.Row) -> OkresUbezpiec
         obowiazuje_od=date.fromisoformat(r["obowiazuje_od"]),
         obowiazuje_do=date.fromisoformat(r["obowiazuje_do"]) if r["obowiazuje_do"] else None,
         podstawa_zdrowotnej=r["podstawa_zdrowotnej"],
+        podstawa_deklarowana=r["podstawa_deklarowana"],
         zakres_skladek=_zakres_skladek_okresu(conn, int(r["id"])),
     )
+
+
+def _zweryfikuj_podstawe_deklarowana(
+    podstawa_deklarowana: str | None,
+) -> str | None:
+    """Napis kwoty znormalizowany do dwóch miejsc po przecinku albo `None`.
+    Odrzuca śmieci na wejściu zamiast pozwolić SQLite na ciszę: ujemna
+    podstawa i zero nie są deklaracją, a nieparsowalny napis nie dojdzie
+    do czytelnika w zrozumiałej formie."""
+    if podstawa_deklarowana is None:
+        return None
+    oczyszczona = podstawa_deklarowana.replace(" ", "").replace("zł", "")
+    try:
+        kwota = Decimal(oczyszczona)
+    except InvalidOperation:
+        raise NieprawidloweDaneError(
+            f"Podstawa deklarowana „{podstawa_deklarowana}” nie jest liczbą "
+            "— zapisz kwotę dziesiętnie, np. 1441.80.", kod="podatki.okres_ubezpieczenia"
+        ) from None
+    if kwota <= 0:
+        raise NieprawidloweDaneError(
+            f"Podstawa deklarowana {kwota} zł jest pusta albo ujemna — "
+            "deklaracja podstawy to kwota dodatnia.", kod="podatki.okres_ubezpieczenia"
+        )
+    if kwota != kwota.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP):
+        raise NieprawidloweDaneError(
+            f"Podstawa deklarowana {kwota} ma więcej niż dwa miejsca po "
+            "przecinku — podstawa wymiaru jest kwotą do grosza.", kod="podatki.okres_ubezpieczenia"
+        )
+    return f"{kwota.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)}"
 
 
 def zapisz_okres(
@@ -242,12 +282,16 @@ def zapisz_okres(
     obowiazuje_od: date,
     obowiazuje_do: date | None,
     podstawa_zdrowotnej: str,
+    podstawa_deklarowana: str | None,
     zakres_skladek: tuple[str, ...],
 ) -> int:
     """Zapisuje okres podlegania ubezpieczeniu wraz z zakresem składek i
     zwraca `id` okresu. `kod_tytulu` przyjmuje dowolny zapis (ze spacjami
     albo bez) i normalizuje go do postaci kanonicznej PRZED wysłaniem do
-    bazy — baza spacji nie przepuści (CHECK GLOB sześciu cyfr)."""
+    bazy — baza spacji nie przepuści (CHECK GLOB sześciu cyfr).
+    `podstawa_deklarowana` to kwota albo `None` (nie zdeklarowana); napis
+    jest normalizowany do dwóch miejsc po przecinku, żeby w bazie nie
+    stanęły dwa zapisy tej samej kwoty."""
     kod_kanoniczny = znormalizuj(kod_tytulu)
     if podstawa_zdrowotnej not in PODSTAWY_ZDROWOTNEJ:
         raise NieprawidloweDaneError(
@@ -271,18 +315,21 @@ def zapisz_okres(
             + ", ".join(SKLADKI) + ".", kod="podatki.okres_ubezpieczenia"
         )
 
+    podstawa_baza = _zweryfikuj_podstawe_deklarowana(podstawa_deklarowana)
     with transakcja(conn):
         try:
             kursor = conn.execute(
                 "INSERT INTO okres_ubezpieczenia "
                 "(ubezpieczony_id, kod_tytulu, obowiazuje_od, obowiazuje_do, "
-                "podstawa_zdrowotnej) VALUES (?, ?, ?, ?, ?)",
+                "podstawa_zdrowotnej, podstawa_deklarowana) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
                 (
                     ubezpieczony_id,
                     kod_kanoniczny,
                     obowiazuje_od.isoformat(),
                     obowiazuje_do.isoformat() if obowiazuje_do else None,
                     podstawa_zdrowotnej,
+                    podstawa_baza,
                 ),
             )
         except sqlite3.IntegrityError as kolizja:
@@ -384,7 +431,7 @@ def wymagaj_zbiegu_tytulow(
             "Kartoteka ubezpieczonych nie ma aktywnej osoby w roli właściciela, "
             f"więc program nie zna tytułu ubezpieczenia od {miesiac_od} do "
             f"{miesiac_do} i nie policzy zaliczki PIT ani DRA. "
-            f"{ZAKRES_SKLADEK} {_CO_UZUPELNIC}", kod="podatki.brak_okresu_ubezpieczenia"
+            f"{ZAKRES_SKLADEK} {CO_UZUPELNIC}", kod="podatki.brak_okresu_ubezpieczenia"
         )
     if len(wlasciciele) > 1:
         raise NieprawidloweDaneError(
@@ -431,7 +478,7 @@ def wymagaj_zbiegu_tytulow(
                 f"Okresy ubezpieczenia właściciela nie obejmują całego {miesiac}, "
                 "więc program nie wie, czy w tym miesiącu zachodzi zbieg "
                 f"tytułów, i nie policzy zaliczki PIT ani DRA. {ZAKRES_SKLADEK} "
-                f"{_CO_UZUPELNIC}", kod="podatki.brak_okresu_ubezpieczenia"
+                f"{CO_UZUPELNIC}", kod="podatki.brak_okresu_ubezpieczenia"
             )
 
 
@@ -519,6 +566,44 @@ def zapisz_ulge(
             ),
         )
         return wymagany_lastrowid(kursor)
+
+
+def skladka_reczna(
+    conn: sqlite3.Connection, *, ubezpieczony_id: int, miesiac: str
+) -> Decimal | None:
+    """Kwota składek społecznych za `miesiac` wpisana ręcznie, albo None."""
+    wiersz = conn.execute(
+        "SELECT kwota FROM skladka_reczna_miesiaca "
+        "WHERE ubezpieczony_id = ? AND miesiac = ?",
+        (ubezpieczony_id, miesiac),
+    ).fetchone()
+    return Decimal(wiersz[0]) if wiersz else None
+
+
+def zapisz_skladke_reczna(
+    conn: sqlite3.Connection,
+    *,
+    ubezpieczony_id: int,
+    miesiac: str,
+    kwota: Decimal,
+) -> int:
+    """Zapisuje albo poprawia kwotę składek za miesiąc i zwraca `id` wpisu.
+    Kwota idzie do bazy napisem dziesiętnym z dwoma miejscami (konwencja
+    kwot programu: TEXT, nigdy REAL). Walidację miesiąca i zakresu odmowy
+    robi `podatki.skladki_spoleczne.zapisz_skladke_reczna`."""
+    with transakcja(conn):
+        conn.execute(
+            "INSERT INTO skladka_reczna_miesiaca (ubezpieczony_id, miesiac, kwota) "
+            "VALUES (?, ?, ?) "
+            "ON CONFLICT (ubezpieczony_id, miesiac) DO UPDATE SET kwota = excluded.kwota",
+            (ubezpieczony_id, miesiac, f"{kwota:.2f}"),
+        )
+        wiersz = conn.execute(
+            "SELECT id FROM skladka_reczna_miesiaca "
+            "WHERE ubezpieczony_id = ? AND miesiac = ?",
+            (ubezpieczony_id, miesiac),
+        ).fetchone()
+    return int(wiersz[0])
 
 
 def ulgi_okresu(

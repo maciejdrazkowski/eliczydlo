@@ -51,6 +51,7 @@ def _platnik(conn, *, kod_tytulu: str = "05 10 00") -> None:
         obowiazuje_do=None,
         podstawa_zdrowotnej="dochod",
         zakres_skladek=("zdrowotne",),
+        podstawa_deklarowana=None,
     )
     conn.commit()
 
@@ -124,8 +125,8 @@ def test_odmowa_innego_kodu_tytulu_to_409_bez_pliku_i_bez_danych_osobowych(
 
     assert odp.status_code == 409
     tekst = tekst_strony(odp)
-    assert "Plik DRA nie powstał" in tekst and "05 10" in tekst
-    assert podatki_ubezpieczenie.ZAKRES_SKLADEK in tekst
+    assert "Plik DRA nie powstał" in tekst and "05 70 00" in tekst
+    assert "nie ma zapisanej ulgi" in tekst
     assert polecenia.ZDANIE_IMPORT_DRA_KEDU in tekst
     assert "Pobierz plik KEDU" not in tekst and "Odnotuj złożenie DRA" not in tekst
     assert not _plik(ustawienia.cfg).exists()
@@ -249,6 +250,7 @@ def test_zly_pesel_platnika_to_409_bez_wartosci_peselu(klient, csrf_sesji, ustaw
         obowiazuje_do=None,
         podstawa_zdrowotnej="dochod",
         zakres_skladek=("zdrowotne",),
+        podstawa_deklarowana=None,
     )
     baza_ksiegowa.commit()
 

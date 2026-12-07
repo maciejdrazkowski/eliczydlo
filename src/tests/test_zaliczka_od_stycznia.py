@@ -143,13 +143,13 @@ def test_a1_zaliczka_za_styczen_nie_bierze_dochodu_ani_zaliczek_poprzedniego_rok
     conn: sqlite3.Connection, atrapa_2027
 ):
     # Start 2026-08, przychody w obu latach, atrapa 2027 (stawka 20%, limit
-    # odliczenia 250 zł, składki społeczne 100 zł/mies.). Ręcznie dla 2027-01:
-    #   dochód narastająco (od stycznia 2027) = 5000 - 100 = 4900
+    # odliczenia 250 zł). Składki społeczne pochodzą z KARTOTEKI (tryb:
+    # zbieg — 0 zł/mies.), nie z modułu stawek. Ręcznie dla 2027-01:
+    #   dochód narastająco (od stycznia 2027) = 5000 - 0 = 5000
     #   składka zdrowotna zapłacona w 2027 (przelew 10.01.2027 za 2026-12) = 300,
     #   odliczenie = min(300; 250) = 250
-    #   podstawa = 4900 - 250 = 4650; zaliczka = round(4650 * 0,20) = 930
-    # Bez przycięcia dochód z 2026 (10000 + 40000) wszedłby do podstawy; z
-    # modułem 2026 zamiast atrapy wyszłoby round(4700 * 0,19) = 893.
+    #   podstawa = 5000 - 250 = 4750; zaliczka = round(4750 * 0,20) = 950
+    # Bez przycięcia dochód z 2026 (10000 + 40000) wszedłby do podstawy.
     _remanenty(conn, 2026, 2027)
     _przychod(conn, "2026-08", "10000")
     _przychod(conn, "2026-12", "40000")
@@ -165,10 +165,10 @@ def test_a1_zaliczka_za_styczen_nie_bierze_dochodu_ani_zaliczek_poprzedniego_rok
     wynik = deklaracja.wylicz_narastajaco(conn, "2026-08", "2027-01")
 
     assert wynik.przychod_narastajaco == Decimal("5000")
-    assert wynik.dochod_narastajaco == Decimal("4900")
+    assert wynik.dochod_narastajaco == Decimal("5000")
     assert wynik.skladka_zdrowotna_zaplacona_narastajaco == Decimal("300")
-    assert wynik.zaliczka_narastajaco == Decimal("930")
-    assert wynik.zaliczka_biezaca == Decimal("930")
+    assert wynik.zaliczka_narastajaco == Decimal("950")
+    assert wynik.zaliczka_biezaca == Decimal("950")
     assert wynik.zaleglosc_zaliczek == Decimal("0")
     assert wynik.zaleglosc_skladki_zdrowotnej == Decimal("0")
 
@@ -409,12 +409,12 @@ def test_a3_wydruk_stycznia_nie_ma_zaleglosci_z_poprzedniego_roku_ma_zdanie_odsy
     assert "## Zaległości" not in tresc
     assert ZDANIE_O_LATACH in tresc
     assert "patrz `rozliczenie zaleglosci`" in tresc
-    # Ręcznie: dochód narastająco 2027-01 = 3000 - 100 = 2900 (bez 2026), brak
-    # wpłaconej składki zdrowotnej, zaliczka round(2900 * 0,20) = 580. Podstawa
-    # składki za 2027-01 to dochód 2026-12: 10000 - 100 = 9900.
+    # Ręcznie: dochód narastająco 2027-01 = 3000 - 0 = 3000 (bez 2026), brak
+    # wpłaconej składki zdrowotnej, zaliczka round(3000 * 0,20) = 600. Podstawa
+    # składki za 2027-01 to dochód 2026-12: 10000 - 0 = 10000.
     assert "Przychód narastająco (2027-01 – 2027-01) | 3000" in tresc
-    assert "| Dochód za 2026-12 (podstawa naliczenia) | 9900" in tresc
-    assert "**Zaliczka do zapłaty za 2027-01** | **580 zł**" in tresc
+    assert "| Dochód za 2026-12 (podstawa naliczenia) | 10000" in tresc
+    assert "**Zaliczka do zapłaty za 2027-01** | **600 zł**" in tresc
 
 
 def test_a3_rozliczenie_zaleglosci_zglasza_grudzien_2026_w_lutym(
@@ -443,13 +443,13 @@ def test_a3_wydruk_lutego_liczy_zaleglosc_ze_stycznia_bez_grudnia_i_ma_zdanie(
         conn, miesiac_startowy="2026-08", miesiac_docelowy="2027-02", nip_firmy=NIP
     )
 
-    # Ręcznie: zaliczka za 2027-01 = round((3000 - 100) * 0,20) = 580,
+    # Ręcznie: zaliczka za 2027-01 = round((3000 - 0) * 0,20) = 600,
     # niewpłacona; składka za 2027-01 = 4,9% z grudniowego dochodu
-    # (10000 - 100) = 9900 * 0,049 = 485,10, niewpłacona. Niewpłaconych pozycji
+    # (10000 - 0) = 10000 * 0,049 = 490,00, niewpłacona. Niewpłaconych pozycji
     # z grudnia 2026 (zaliczka 1900, składka 432,54) nie ma w sumach.
-    assert w.zaleglosc_zaliczek == Decimal("580")
-    assert w.zaleglosc_skladki_zdrowotnej == Decimal("485.10")
-    assert "| Zaliczki PIT-36L za okresy wymagalne | **580 zł** |" in tresc
+    assert w.zaleglosc_zaliczek == Decimal("600")
+    assert w.zaleglosc_skladki_zdrowotnej == Decimal("490.00")
+    assert "| Zaliczki PIT-36L za okresy wymagalne | **600 zł** |" in tresc
     assert ZDANIE_O_LATACH in tresc
     # Zdanie o latach wcześniejszych stoi tuż przed sekcją zaległości.
     assert tresc.index(ZDANIE_O_LATACH) < tresc.index("## Zaległości")
@@ -506,12 +506,12 @@ def test_a3_zmiana_formy_miedzy_latami_nie_odmawia_dla_calego_okresu(
 ):
     # Liniowy w 2026, skala od 2027-01-01. Forma jest sprawdzana per rok:
     # okno 2027 ma jedną formę, więc zaliczka za 2027-03 się liczy; 2026-12
-    # nadal liniowa. Ręcznie dla 2027-03 (atrapa: składki społeczne 100 zł
-    # w każdym z trzech miesięcy okna): dochód 4000 - 3 * 100 = 3700; skala:
-    # 3700 * 0,12 = 444 < kwota zmniejszająca 3600, więc zaliczka 0 (składka
-    # zdrowotna nie pomniejsza podstawy na skali). Składka zdrowotna 9%
+    # nadal liniowa. Ręcznie dla 2027-03 (kartoteka: zbieg, składki
+    # społeczne 0 zł w każdym z trzech miesięcy okna): dochód 4000 - 0 = 4000;
+    # skala: 4000 * 0,12 = 480 < kwota zmniejszająca 3600, więc zaliczka 0
+    # (składka zdrowotna nie pomniejsza podstawy na skali). Składka zdrowotna 9%
     # narastająco: styczeń minimum 432,54 (dochód 2026-12 ujemny), luty
-    # max(9% * 3900 = 351,00; minimum atrapy 450,00) = 450,00, marzec (dochód
+    # max(9% * 4000 = 360,00; minimum atrapy 450,00) = 450,00, marzec (dochód
     # lutego ujemny) 450,00; razem 1332,54.
     _profil(conn, "liniowy", date(2026, 7, 14))
     _zmiana_formy(conn, "skala", date(2027, 1, 1))
@@ -524,7 +524,7 @@ def test_a3_zmiana_formy_miedzy_latami_nie_odmawia_dla_calego_okresu(
 
     assert grudzien.zaliczka_narastajaco == Decimal("1900")
     assert marzec.miesiac == "2027-03"
-    assert marzec.dochod_narastajaco == Decimal("3700")
+    assert marzec.dochod_narastajaco == Decimal("4000")
     assert marzec.zaliczka_narastajaco == Decimal("0")
     assert marzec.skladka_zdrowotna_narastajaco == Decimal("1332.54")
 

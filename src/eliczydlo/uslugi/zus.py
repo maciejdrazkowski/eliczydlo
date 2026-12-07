@@ -20,7 +20,8 @@ from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
 from eliczydlo import __version__
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.pliki import oznacz_plik_nieaktualny
-from eliczydlo.podatki import deklaracja, rejestr_regul, skladka_roczna, stawki
+from eliczydlo.podatki import deklaracja, rejestr_regul
+from eliczydlo.podatki import skladki_spoleczne as podatki_skladki_spoleczne
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
@@ -55,6 +56,10 @@ class PlikDraKedu:
     dochod_podstawy: Decimal
     podstawa: Decimal
     skladka: Decimal
+    #: Cała kwota do zapłaty z IX.02 DRA: składka zdrowotna plus składki
+    #: społeczne i FP/FS, jeśli miesiąc je niesie. Równa `skladka` przy
+    #: zbiegu tytułów i uldze na start.
+    do_zaplaty: Decimal = Decimal("0.00")
     #: Sześć cyfr bez spacji (np. '051000'), z okresu ubezpieczenia płatnika.
     kod_tytulu: str = ""
 
@@ -75,7 +80,9 @@ def dra_kedu(
     Kwoty: składka zdrowotna z `deklaracja.skladka_za_miesiac_wg_profilu`
     (jedno źródło), podstawa = dochód miesiąca poprzedzającego, nie mniej
     niż `PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ` z rejestru reguł; składki
-    społeczne zerowe (kod 05 10). Płatnik: `[firma] nip`, `regon`,
+    społeczne, ich podstawy i FP/FS z `tryb_skladek_w_miesiacu` (zerowe
+    przy zbiegu i uldze na start, pełne przy 05 10/05 12 bez zbiegu,
+    preferencyjne i MZP według kodu). Płatnik: `[firma] nip`, `regon`,
     `[podatnik] imie`, `nazwisko`, `data_urodzenia`, PESEL z kartoteki
     ubezpieczonych (rola 'wlasciciel'), kod tytułu z okresu ubezpieczenia
     obowiązującego pierwszego dnia `okres`. Nagłówek KEDU
@@ -88,8 +95,9 @@ def dra_kedu(
     (`KonfiguracjaError`), brak reguł na okres
     (`podatki.brak_reguly` z nazwą reguły), brak danych płatnika
     (`zus.dra_kedu`, `KonfiguracjaError`, `podatki.brak_okresu_ubezpieczenia`),
-    kod tytułu inny niż 05 10 xx (`podatki.zakres_skladek_nieobslugiwany`:
-    program liczy składki tylko przy zbiegu tytułów), niezgodność z XSD. Po odmowie wcześniejszy plik tego okresu dostaje
+    kod tytułu poza zakresem generatora
+    (`podatki.zakres_skladek_nieobslugiwany`), niezgodność z XSD. Po
+    odmowie wcześniejszy plik tego okresu dostaje
     nazwę `….nieaktualny`, żeby stare kwoty nie leżały pod nazwą bieżącej
     deklaracji.
 
@@ -193,26 +201,18 @@ def _dra_kedu_zapisz(
     if not platnik.pesel:
         raise NieprawidloweDaneError("Brak PESEL płatnika w kartotece ubezpieczonych.", kod="zus.dra_kedu")
     kedu.sprawdz_pesel(platnik.pesel, data_urodzenia)
-    # Zbieg tytułów przed odczytem kodu: DRA bez składek społecznych jest
-    # prawdziwa tylko przy kodzie 05 10, a odmowa ma powiedzieć to wprost.
-    podatki_ubezpieczenie.wymagaj_zbiegu_tytulow(conn, okres, okres)
-    okres_ubezpieczenia = podatki_ubezpieczenie.obowiazujacy_okres(
-        conn, ubezpieczony_id=platnik.id, na_dzien=pierwszy_dzien
-    )
-
-    skladki_spoleczne = stawki.pobierz_modul_stawek(
-        skladka_roczna.rok_skladkowy_dla(okres)
-    ).SKLADKI_SPOLECZNE_Z_DZIALALNOSCI
-    if skladki_spoleczne != 0:
-        raise NieprawidloweDaneError(
-            "Moduł stawek podaje niezerowe składki społeczne z działalności, a "
-            "generator buduje DRA tylko ze składką zdrowotną (kod 05 10).", kod="zus.dra_kedu"
-        )
+    # Tryb składek z kartoteki: jeden rozsądek dla DRA, PIT i okna — kod
+    # tytułu okresu rozstrzyga, czy DRA ma same zdrowotne (zbieg z etatem
+    # 05 10/05 12 z zakresem wyłącznie zdrowotnym, ulga na start 05 40),
+    # czy pełne społeczne (pełny ZUS 05 10/05 12 z podstawą, preferencyjna
+    # 05 70/05 72, Mały ZUS Plus 05 90/05 92). Brak okresu i 05 11
+    # (współpracujący) odmawiają w środku, zanim cokolwiek trafi do pliku.
+    tryb = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, okres)
     wynik = deklaracja.skladka_za_miesiac_wg_profilu(
-        conn, okres, skladki_spoleczne=skladki_spoleczne
+        conn, okres, skladki_spoleczne=tryb.odliczenie_pit
     )
     podstawa = max(wynik.dochod_podstawy, podstawa_minimalna)
-    # Kontrola niezależna od `deklaracja`: składka = stopa × podstawa, nie
+    # Sprawdzenie niezależne od `deklaracja`: składka = stopa × podstawa, nie
     # mniej niż minimum, HALF_UP do grosza. Rozjazd podstawy i składki
     # ma zaczerwienić, nie trafić do pliku.
     oczekiwana = max(
@@ -233,13 +233,24 @@ def _dra_kedu_zapisz(
         nazwisko=nazwisko,
         imie=imie,
         data_urodzenia=data_urodzenia,
-        kod_tytulu=okres_ubezpieczenia.kod_tytulu,
+        kod_tytulu=tryb.kod_tytulu,
         forma=wynik.forma,
         # Strata nie jest zerowana: `kedu` odmówi z nazwaną stratą, bo
         # Załącznik 1 nie mówi, jak ją wpisać w XI.
         dochod_podstawy=wynik.dochod_podstawy,
         podstawa=podstawa,
         skladka=wynik.skladka,
+        fp_fs=tryb.fp_fs,
+        # Składki społeczne i podstawy bloku X — pełny ZUS (05 10/05 12
+        # bez zbiegu, 05 70/05 72, 05 90/05 92) daje kwoty niezerowe;
+        # przy zbiegu i uldze na start tryb ma je zerowe i te same
+        # defaults generatora wystarczają.
+        podstawa_spol=tryb.podstawa,
+        podstawa_chorobowej_spol=tryb.podstawa_chorobowej,
+        emerytalne=tryb.emerytalne,
+        rentowe=tryb.rentowe,
+        chorobowe=tryb.chorobowe,
+        wypadkowe=tryb.wypadkowe,
         data_wypelnienia=dzis,
         producent=cfg.zus_producent_programu,
         symbol=SYMBOL_PROGRAMU,
@@ -273,7 +284,8 @@ def _dra_kedu_zapisz(
         dochod_podstawy=dane.dochod_podstawy,
         podstawa=podstawa,
         skladka=wynik.skladka,
-        kod_tytulu=okres_ubezpieczenia.kod_tytulu,
+        do_zaplaty=tryb.suma_do_zaplaty + wynik.skladka,
+        kod_tytulu=tryb.kod_tytulu,
     )
 
 
@@ -298,7 +310,8 @@ def opis_wyniku(wynik: PlikDraKedu) -> str:
             f"ZUS DRA 01 za {wynik.okres} (KEDU 5.7), kod tytułu {_kod_z_spacjami(wynik.kod_tytulu)}, forma: {wynik.forma}",
             _wiersz_dochodu(wynik.dochod_podstawy),
             f"Podstawa składki zdrowotnej: {wynik.podstawa:.2f} zł",
-            f"Składka zdrowotna (do zapłaty, IX.02): {wynik.skladka:.2f} zł",
+            f"Do zapłaty (IX.02): {wynik.do_zaplaty:.2f} zł, w tym składka "
+            f"zdrowotna {wynik.skladka:.2f} zł",
             f"Zapisano: {wynik.sciezka}",
             f"SHA-256: {wynik.sha256}",
             ZDANIE_IMPORT_EPLATNIKA,

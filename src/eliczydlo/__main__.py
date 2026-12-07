@@ -1977,9 +1977,9 @@ def _polecenie_podatki_zaliczka(args: argparse.Namespace) -> int:
             nip_firmy=cfg.firma_nip,
         )
     except (ValueError, RuntimeError) as e:
-        # Odmowy domeny: brak reguł albo stawek, forma bez wydruku, brak
-        # zbiegu tytułów do ubezpieczeń (`podatki.ubezpieczenie
-        # .wymagaj_zbiegu_tytulow`). Ten sam tekst co w oknie i na stronie.
+        # Odmowy domeny: brak reguł albo stawek, forma bez wydruku, tryb
+        # składek miesiąca nierozstrzygnięty (`podatki.skladki_spoleczne
+        # .tryb_skladek_w_miesiacu`). Ten sam tekst co w oknie i na stronie.
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
@@ -4865,8 +4865,8 @@ def _polecenie_podatki_skladka_roczna(args: argparse.Namespace) -> int:
         )
     except PodatkiError as e:
         if e.kod != "podatki.rozliczenie_niemozliwe":
-            # Pozostałe odmowy domeny: brak stawek albo reguł, brak zbiegu
-            # tytułów do ubezpieczeń (`podatki.ubezpieczenie.wymagaj_zbiegu_tytulow`).
+            # Pozostałe odmowy domeny: brak stawek albo reguł, tryb składek
+            # miesiąca nierozstrzygnięty (`podatki.skladki_spoleczne.tryb_skladek_w_miesiacu`).
             conn.close()
             print(f"BŁĄD: {e}")
             return 1
@@ -6356,6 +6356,7 @@ def _polecenie_podatki_okres_ubezpieczenia(args: argparse.Namespace) -> int:
             obowiazuje_do_tekst=args.do,
             zakres_skladek=tuple(args.zakres),
             podstawa_zdrowotnej=args.podstawa_zdrowotnej,
+            podstawa_deklarowana=args.podstawa_deklarowana,
         )
     except (
         NieprawidloweDaneError,
@@ -6394,6 +6395,78 @@ def _polecenie_podatki_ulga_skladkowa(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     print(f"Zapisano ulgę składkową nr {nowy_id} ({args.rodzaj}) od {args.od}.")
+    return 0
+
+
+def _polecenie_podatki_mzp_podstawa(args: argparse.Namespace) -> int:
+    """`podatki mzp-podstawa` — wyliczenie podstawy Małego ZUS Plus na
+    `--rok` z danych za rok poprzedni (wzór art. 18c ust. 3–4 u.s.u.s.).
+    Kwota WYŁĄCZNIE do zatwierdzenia: zapis w kartotece robi właściciel
+    przez `podatki okres-ubezpieczenia --podstawa-deklarowana`."""
+    from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+    from decimal import Decimal, InvalidOperation
+
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    def _kwota(napis: str | None) -> Decimal | None:
+        if napis is None:
+            return None
+        try:
+            return Decimal(napis.replace(" ", "").replace("zł", ""))
+        except InvalidOperation:
+            raise SystemExit(
+                f"BŁĄD: kwota „{napis}” nie jest liczbą — zapisz dziesiętnie, "
+                "np. 60000 albo 60000.00."
+            ) from None
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_podatki.wylicz_podstawe_mzp(
+            cfg,
+            conn,
+            rok=args.rok,
+            forma_opodatkowania=args.forma,
+            dochod_roczny=_kwota(args.dochod),
+            przychod_roczny=_kwota(args.przychod),
+            dni=args.dni,
+        )
+    except (PodatkiError, NieprawidloweDaneError) as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Podstawa Małego ZUS Plus na {args.rok} (wzór art. 18c ust. 3–4): "
+          f"{wynik.wyliczona} zł")
+    print(f"Widełki art. 18c ust. 2: od {wynik.dolna} zł "
+          f"do {wynik.gorna} zł.")
+    print("Podstawą z art. 18c ust. 8 może być tylko kwota nie niższa niż "
+          "wynik wzoru; program tego nie pilnuje przy zapisie z ręki — "
+          "o wysokości podstawy decyduje wyłącznie właściciel.")
+    print("Zatwierdzenie: `podatki okres-ubezpieczenia --podstawa-deklarowana "
+          f"{wynik.wyliczona}` w okresie z kodem 05 90/05 92.")
+    return 0
+
+
+def _polecenie_podatki_skladka_reczna(args: argparse.Namespace) -> int:
+    """`podatki skladka-reczna`: suma składek społecznych za pierwszy niepełny
+    miesiąc wpisana przez właściciela (okno i strona robią to samo)."""
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        id_wpisu = uslugi_podatki.zapisz_skladke_reczna(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"podatki skladka-reczna {args.miesiac}"),
+            miesiac=args.miesiac,
+            kwota_tekst=args.kwota,
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Zapisano składki za {args.miesiac}: {args.kwota} zł (wpis nr {id_wpisu}).")
     return 0
 
 
@@ -10054,6 +10127,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="zakres składek okresu (jedna lub więcej nazw)",
     )
     okres_ubezp_parser.add_argument("--podstawa-zdrowotnej", required=True)
+    okres_ubezp_parser.add_argument(
+        "--podstawa-deklarowana", default=None, metavar="KWOTA",
+        help="zadeklarowana podstawa wymiaru składek społecznych "
+        "(05 10/05 12 — nie niższa niż 60%% prognozy: 5652.00 zł w 2026 r., "
+        "6019.80 zł w 2027 r.; 05 70/05 72 "
+        "— nie niższa niż 30%% minimalnego; 05 90/05 92 — nie niższa niż "
+        "wyliczenie wzoru art. 18c); pusta = brak deklaracji i odmowa trybu",
+    )
 
     ulga_parser = podatki_sub.add_parser(
         "ulga-skladkowa", help="dodaj ulgę składkową do okresu ubezpieczenia"
@@ -10063,6 +10144,18 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ulga_parser.add_argument("--od", required=True, metavar="RRRR-MM-DD")
     ulga_parser.add_argument("--do", default=None, metavar="RRRR-MM-DD")
     ulga_parser.add_argument("--podstawa-prawna", required=True)
+
+    skladka_reczna_parser = podatki_sub.add_parser(
+        "skladka-reczna",
+        help=(
+            "wpisz sumę składek społecznych za pierwszy niepełny miesiąc "
+            "(odblokowuje zaliczkę PIT i kartę składki zdrowotnej; DRA poza programem)"
+        ),
+    )
+    skladka_reczna_parser.add_argument("--miesiac", required=True, metavar="RRRR-MM")
+    skladka_reczna_parser.add_argument(
+        "--kwota", required=True, metavar="ZŁ", help="suma czterech składników, np. 1234.56"
+    )
 
     wydruk_skladki_parser = podatki_sub.add_parser(
         "wydruk-skladki",
@@ -10085,6 +10178,36 @@ def _uruchom(argv: list[str] | None = None) -> int:
         # (i w `podatki.wplaty.RODZAJE`): kod QR powstaje tylko dla
         # zobowiązań, które krok 6 umie policzyć.
         choices=["skladka_zdrowotna", "zaliczka_pit", "vat", "zaliczka_cit"],
+    )
+    mzp_parser = podatki_sub.add_parser(
+        "mzp-podstawa",
+        help="wylicz podstawę Małego ZUS Plus na dany rok (art. 18c ust. 3–4)",
+    )
+    mzp_parser.add_argument(
+        "--rok", type=int, required=True, metavar="RRRR",
+        help="rok, na który ustala się podstawę (dane z roku poprzedniego)",
+    )
+    mzp_parser.add_argument(
+        "--forma", default=None,
+        help="forma opodatkowania w roku poprzednim: skala, liniowy, "
+        "ryczalt, karta; bez tego z profilu podatnika",
+    )
+    mzp_parser.add_argument(
+        "--dochod", default=None, metavar="KWOTA",
+        help="roczny dochód z działalności za rok poprzedni, powiększony "
+        "o składki społeczne zaliczone w KUP (art. 18c ust. 4a); bez tego "
+        "z zamknięcia roku KPiR",
+    )
+    mzp_parser.add_argument(
+        "--przychod", default=None, metavar="KWOTA",
+        help="roczny przychód z działalności za rok poprzedni (limit "
+        "120 000 zł, art. 18c ust. 1); przy ryczałcie i karcie podatkowej "
+        "wymagany wprost",
+    )
+    mzp_parser.add_argument(
+        "--dni", type=int, default=None, metavar="LICZBA",
+        help="dni prowadzenia działalności w roku poprzednim; bez tego "
+        "z kartoteki okresów ubezpieczenia",
     )
 
     duplikat_parser = dokumenty_sub.add_parser(
@@ -10886,10 +11009,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_podatki_okres_ubezpieczenia(args)
         if args.podatki_polecenie == "ulga-skladkowa":
             return _polecenie_podatki_ulga_skladkowa(args)
+        if args.podatki_polecenie == "skladka-reczna":
+            return _polecenie_podatki_skladka_reczna(args)
         if args.podatki_polecenie == "wydruk-skladki":
             return _polecenie_podatki_wydruk_skladki(args)
         if args.podatki_polecenie == "qr-przelew":
             return _polecenie_podatki_qr_przelew(args)
+        if args.podatki_polecenie == "mzp-podstawa":
+            return _polecenie_podatki_mzp_podstawa(args)
     if args.polecenie == "podsumowanie":
         # Tor KPiR: dochód księgi, zaliczka PIT i składka przedsiębiorcy
         # są pojęciami księgi podatkowej — spółka dostaje odmowę z bramy,

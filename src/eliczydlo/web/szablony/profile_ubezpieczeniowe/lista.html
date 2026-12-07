@@ -60,7 +60,8 @@
     <p class="przytlumiony">Zakłada okres dla istniejącej osoby; nie tworzy osoby przy okazji.</p>
     {% call formularz("/profile-ubezpieczeniowe/okres", "wynik-okres", token_okres, "Dodaj okres ubezpieczenia") %}
       {{ wybor("ubezpieczony_id", "Osoba", osoby_do_wyboru, prefiks="okres-") }}
-      {{ pole("kod_tytulu", "Kod tytułu ubezpieczenia", podpowiedz="np. 05 11 00") }}
+      {{ pole("kod_tytulu", "Kod tytułu ubezpieczenia", podpowiedz="np. 05 70 00") }}
+      {{ pole("podstawa_deklarowana", "Podstawa deklarowana (składek społecznych)", podpowiedz="np. 4 806,00; puste = brak deklaracji") }}
       {{ zaznaczane("zakres_skladek", "Zakres składek", skladki) }}
       {{ wybor("podstawa_zdrowotnej", "Podstawa składki zdrowotnej", podstawy) }}
       {{ pole("obowiazuje_od", "Obowiązuje od", dzisiaj, typ="date", prefiks="okres-") }}
@@ -81,5 +82,13 @@
     {% endcall %}
   </details>
   {% endif %}
+  <details class="sekcja">
+    <summary>Wpisz składki za miesiąc (pierwszy niepełny)</summary>
+    <p class="przytlumiony">Suma czterech składników (emerytalne, rentowe, chorobowe, wypadkowe) za miesiąc, który program odmawia. Odblokowuje zaliczkę PIT i kartę składki zdrowotnej za ten miesiąc. Nie tworzy DRA: ten złóż w e-Płatniku albo PUE ZUS.</p>
+    {% call formularz("/profile-ubezpieczeniowe/skladka-reczna", "wynik-skladka-reczna", token_skladka_reczna, "Zapisz składki za miesiąc") %}
+      {{ pole("miesiac", "Miesiąc", podpowiedz="RRRR-MM, np. 2026-07") }}
+      {{ pole("kwota", "Suma składek (zł)", podpowiedz="np. 1 234,56") }}
+    {% endcall %}
+  </details>
 </section>
 {% endblock %}

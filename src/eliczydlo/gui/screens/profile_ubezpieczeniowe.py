@@ -94,6 +94,7 @@ _POL_DANE = "profile_ubezpieczeniowe_dane"
 _POL_DODAJ_PROFIL = "profile_ubezpieczeniowe_dodaj_profil"
 _POL_DODAJ_OKRES = "profile_ubezpieczeniowe_dodaj_okres"
 _POL_DODAJ_ULGE = "profile_ubezpieczeniowe_dodaj_ulge"
+_POL_SKLADKA_RECZNA = "profile_ubezpieczeniowe_skladka_reczna"
 _POL_HISTORIA = "profile_ubezpieczeniowe_historia"
 
 _KOLUMNY_OSOBY = ("Imię", "Nazwisko", "PESEL", "Rola", "Aktywny")
@@ -281,7 +282,7 @@ class _OkresUbezpieczeniaDialog(QDialog):
         self.setWindowTitle(f"Dodaj okres ubezpieczenia — {opis_osoby}")
 
         self._kod_tytulu = QLineEdit()
-        self._kod_tytulu.setPlaceholderText("np. 05 11 00")
+        self._kod_tytulu.setPlaceholderText("np. 05 70 00")
 
         self._lista_skladek = QListWidget()
         self._lista_skladek.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
@@ -295,16 +296,21 @@ class _OkresUbezpieczeniaDialog(QDialog):
         self._podstawa_zdrowotnej = QComboBox()
         _wypelnij_combo(self._podstawa_zdrowotnej, _PODSTAWY_ZDROWOTNEJ)
 
+        self._podstawa_deklarowana = QLineEdit()
+        self._podstawa_deklarowana.setPlaceholderText("np. 5652,00; puste = bez deklaracji")
+
         self._obowiazuje_od = QDateEdit(QDate.currentDate())
         self._obowiazuje_od.setCalendarPopup(True)
         self._obowiazuje_do = _DataOpcjonalnaWidget(QDate.currentDate())
 
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("Kod tytułu ubezpieczenia:", self._kod_tytulu)
+        uklad_formularza.addRow("Podstawa deklarowana:", self._podstawa_deklarowana)
         uklad_formularza.addRow("Zakres składek:", self._lista_skladek)
         uklad_formularza.addRow("Podstawa składki zdrowotnej:", self._podstawa_zdrowotnej)
         uklad_formularza.addRow("Obowiązuje od:", self._obowiazuje_od)
         uklad_formularza.addRow("Obowiązuje do:", self._obowiazuje_do)
+
 
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -329,6 +335,11 @@ class _OkresUbezpieczeniaDialog(QDialog):
 
     def kod_tytulu(self) -> str:
         return self._kod_tytulu.text().strip()
+
+    def podstawa_deklarowana(self) -> str:
+        """Zawartość pola bez spacji brzegowych; pusty napis znaczy
+        „bez deklaracji" — kwotę zweryfikuje warstwa domenowa."""
+        return self._podstawa_deklarowana.text().strip()
 
     def zakres_skladek(self) -> tuple[str, ...]:
         wybrane = []
@@ -397,6 +408,47 @@ class _UlgaDialog(QDialog):
 
     def podstawa_prawna(self) -> str:
         return self._podstawa_prawna.text().strip()
+
+
+class _SkladkaRecznaDialog(QDialog):
+    """„+ Składki za miesiąc": suma czterech składników za pierwszy niepełny
+    miesiąc, który program odmawia (art. 18 ust. 9 u.s.u.s.). Walidację i
+    zakres robi usługa; dialog tylko zbiera tekst."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Składki za miesiąc wpisane ręcznie")
+
+        self._miesiac = QLineEdit()
+        self._miesiac.setPlaceholderText("RRRR-MM, np. 2026-07")
+        self._kwota = QLineEdit()
+        self._kwota.setPlaceholderText("suma czterech składników, np. 1234,56")
+
+        uklad_formularza = QFormLayout()
+        uklad_formularza.addRow("Miesiąc:", self._miesiac)
+        uklad_formularza.addRow("Suma składek (zł):", self._kwota)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self._sprobuj_zaakceptowac)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(uklad_formularza)
+        uklad.addWidget(przyciski)
+
+    def _sprobuj_zaakceptowac(self) -> None:
+        if not self._miesiac.text().strip() or not self._kwota.text().strip():
+            QMessageBox.warning(self, "Brak danych", "Podaj miesiąc i sumę składek.")
+            return
+        self.accept()
+
+    def miesiac(self) -> str:
+        return self._miesiac.text().strip()
+
+    def kwota(self) -> str:
+        return self._kwota.text().strip()
 
 
 class EkranProfileUbezpieczeniowe(QWidget):
@@ -489,6 +541,8 @@ class EkranProfileUbezpieczeniowe(QWidget):
         self._przycisk_dodaj_okres = QPushButton("+ Dodaj okres ubezpieczenia…")
         self._przycisk_dodaj_okres.setEnabled(False)
         self._przycisk_dodaj_okres.clicked.connect(self._dodaj_okres)
+        self._przycisk_skladka_reczna = QPushButton("+ Składki za miesiąc…")
+        self._przycisk_skladka_reczna.clicked.connect(self._dodaj_skladke_reczna)
         self._werdykt_okresy = QLabel()
         self._werdykt_okresy.setWordWrap(True)
 
@@ -497,6 +551,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
         karta_okresy.dodaj(self._werdykt_okresy)
         pasek_okresy = QHBoxLayout()
         pasek_okresy.addWidget(self._przycisk_dodaj_okres)
+        pasek_okresy.addWidget(self._przycisk_skladka_reczna)
         pasek_okresy.addStretch()
         karta_okresy.dodaj(_owin(pasek_okresy))
 
@@ -557,6 +612,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
             _POL_DODAJ_PROFIL,
             _POL_DODAJ_OKRES,
             _POL_DODAJ_ULGE,
+            _POL_SKLADKA_RECZNA,
             _POL_HISTORIA,
         ):
             router.zarejestruj(id_polecenia, self._blad)
@@ -628,7 +684,12 @@ class EkranProfileUbezpieczeniowe(QWidget):
         if id_polecenia == _POL_DANE:
             self._ustaw_zajety(False)
             self._pokaz_dane(wynik)  # type: ignore[arg-type]
-        elif id_polecenia in (_POL_DODAJ_PROFIL, _POL_DODAJ_OKRES, _POL_DODAJ_ULGE):
+        elif id_polecenia in (
+            _POL_DODAJ_PROFIL,
+            _POL_DODAJ_OKRES,
+            _POL_DODAJ_ULGE,
+            _POL_SKLADKA_RECZNA,
+        ):
             self._ustaw_zajety(False)
             self._pokaz()
         elif id_polecenia == _POL_HISTORIA:
@@ -892,11 +953,13 @@ class EkranProfileUbezpieczeniowe(QWidget):
             self._przycisk_historia.setEnabled(False)
             self._przycisk_dodaj_okres.setEnabled(False)
             self._przycisk_dodaj_ulge.setEnabled(False)
+            self._przycisk_skladka_reczna.setEnabled(False)
         else:
             osoba = self._zaznaczona_osoba()
             self._przycisk_historia.setEnabled(osoba is not None)
             self._przycisk_dodaj_okres.setEnabled(osoba is not None)
             self._przycisk_dodaj_ulge.setEnabled(self._zaznaczony_okres() is not None)
+            self._przycisk_skladka_reczna.setEnabled(True)
 
     def _ustaw_zajety(self, zajety: bool) -> None:
         self._ustaw_stan_przyciskow(zajety)
@@ -942,6 +1005,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
             obowiazuje_do_tekst=dialog.obowiazuje_do_tekst(),
             zakres_skladek=dialog.zakres_skladek(),
             podstawa_zdrowotnej=dialog.podstawa_zdrowotnej(),
+            podstawa_deklarowana=dialog.podstawa_deklarowana() or None,
         )
 
     def _dodaj_ulge(self) -> None:
@@ -962,6 +1026,20 @@ class EkranProfileUbezpieczeniowe(QWidget):
             obowiazuje_od_tekst=dialog.obowiazuje_od_tekst(),
             obowiazuje_do_tekst=dialog.obowiazuje_do_tekst(),
             podstawa_prawna=dialog.podstawa_prawna(),
+        )
+
+    def _dodaj_skladke_reczna(self) -> None:
+        dialog = _SkladkaRecznaDialog(parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_SKLADKA_RECZNA,
+            polecenia.zapisz_skladke_reczna,
+            opis=f"Składki społeczne za {dialog.miesiac()} wpisane ręcznie.",
+            miesiac=dialog.miesiac(),
+            kwota_tekst=dialog.kwota(),
         )
 
     def _pokaz_historie(self) -> None:

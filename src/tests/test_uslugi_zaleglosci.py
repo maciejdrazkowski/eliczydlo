@@ -895,16 +895,16 @@ def test_zaliczka_w_roku_po_rozpoczeciu_liczy_sie_jak_w_pierwszym_roku(tmp_path,
 
 def test_zaliczka_za_okres_2027_prawdziwy_silnik_liczy_od_stycznia_2027_bez_dochodu_2026(tmp_path, conn, atrapa_2027
 ):
-    # Bez monkeypatch `dane_zaliczki`, atrapa stawek 2027 (stawka 20%, składki
-    # społeczne 100 zł/mies., limit odliczenia 250 zł). Przychód 10000 w
+    # Bez monkeypatch `dane_zaliczki`, atrapa stawek 2027 (stawka 20%,
+    # składki społeczne z kartoteki: tryb zbieg — 0 zł/mies.). Przychód 10000 w
     # 2026-08 i 6000 w 2027-01, żadnych wpłat. Ręcznie:
     #   2026: dochód 10000 (składki społeczne 2026 = 0), zaliczka 1900 -> pozycja
     #     2026-08 na 1900 (kontrola, że 2026 liczy się nadal modułem 2026);
-    #   2027-01: dochód od stycznia 6000 - 100 = 5900, zaliczka round(5900 * 0,20)
-    #     = 1180 (bez 2026; z modułem 2026 byłoby 1140, z dochodem 2026 więcej);
-    #   2027-02: dochód 6000 - 200 = 5800, zaliczka 1160 < 1180.
+    #   2027-01: dochód od stycznia 6000 - 0 = 6000, zaliczka round(6000 * 0,20)
+    #     = 1200 (bez 2026; z dochodem 2026 więcej);
+    #   2027-02: dochód 6000 - 0 = 6000, zaliczka 1200 = 1200.
     # Jedna pozycja na rok: okres = pierwszy niewpłacony miesiąc, kwota =
-    # największa niewpłacona, więc 2027-01 / 1180.
+    # największa niewpłacona, więc 2027-01 / 1200.
     cfg = _cfg(tmp_path)
     _profile_vat_od_wrzesnia(conn)
     for rok in (2026, 2027):
@@ -926,7 +926,7 @@ def test_zaliczka_za_okres_2027_prawdziwy_silnik_liczy_od_stycznia_2027_bez_doch
 
     assert [(z.okres, z.brakuje) for z in _pozycje_zaliczki(wynik)] == [
         ("2026-08", Decimal("1900")),
-        ("2027-01", Decimal("1180")),
+        ("2027-01", Decimal("1200")),
     ]
     assert [n for n in wynik.nie_sprawdzono if n.obowiazek.endswith("zaliczka PIT")] == []
 

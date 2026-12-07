@@ -444,8 +444,8 @@ class EkranPodatki(QWidget):
         # zakładki dzieliły jedno pole na ekranie).
         #
         # Świadomie NIE pokazuje tu drugi raz `wyjasnienie_skladek_
-        # spolecznych`/`zastrzezenie_skladka_zdrowotna` — to te same stałe
-        # napisy (`WYJASNIENIE_SKLADEK_SPOLECZNYCH_ZEROWYCH`, `deklaracja
+        # spolecznych`/`zastrzezenie_skladka_zdrowotna` — to te same
+        # napisy (z `uslugi.podatki.dane_zaliczki` i `deklaracja
         # .ZASTRZEZENIE_SKLADKA_NALEZNA_NIE_ZAPLACONA`), już widoczne wyżej
         # w sekcji „Zaliczka” — drugi egzemplarz tego samego zdania na tym
         # samym ekranie byłby szumem, nie informacją.

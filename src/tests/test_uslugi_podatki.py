@@ -87,7 +87,8 @@ def test_dane_zaliczki_wyjasniaja_zerowe_skladki_spoleczne(tmp_path, conn):
     dane = uslugi_podatki.dane_zaliczki(cfg, conn, "2026-08")
 
     assert dane.skladki_spoleczne_miesiac == Decimal("0.00")
-    assert "zbieg tytułów" in dane.skladki_spoleczne_wyjasnienie.lower()
+    assert "0.00 zł" in dane.skladki_spoleczne_wyjasnienie
+    assert "05 10 00" in dane.skladki_spoleczne_wyjasnienie
     assert "05 10" in dane.kod_tytulu_ubezpieczenia_dra
 
 

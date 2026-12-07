@@ -34,7 +34,7 @@ Pomijane, bo program ich nie prowadzi (pozycje opcjonalne w schemacie):
 korekta (P_7), informacje dodatkowe (P_11–P_21), zwolnienia (P_22–P_27),
 działy specjalne (P_33–P_37), składki społeczne (P_40 — z działalności
 zero, zbieg tytułów, kod 05 10, README, sekcja „Co robi”; inny kod
-tytułu to odmowa w `podatki.ubezpieczenie.wymagaj_zbiegu_tytulow`), ulgi P_42–P_49, część G.1–G.3 i G.5
+tytułu to odmowa w `podatki.skladki_spoleczne.tryb_skladek_w_miesiacu`), ulgi P_42–P_49, część G.1–G.3 i G.5
 (P_51–P_66, P_68, P_69, P_71), doliczenia i podatek zagraniczny (P_75–
 P_77), PIT/O (P_79), podatek z art. 30g (P_91–P_102, P_116–P_129, P_138),
 P_139–P_144, część M (P_147–P_170), P_171, OPP (P_172–P_175), kontakt i

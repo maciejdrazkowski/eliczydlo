@@ -68,7 +68,7 @@ ADAPTERY_ZDALNE = (
     "zapisz_wplate", "usun_wplate", "zapisz_wydruk_pit36l", "zapisz_kod_qr_przelewu",
     "wyslij_zeznanie_testowo_edeklaracje", "zapisz_plik_zeznania_z_bajtow",
     "zapisz_profil_podatkowy", "zaplanuj_zmiane_profilu_podatkowego",
-    "zapisz_profil_ubezpieczonego", "zapisz_okres_ubezpieczenia", "zapisz_ulge_skladkowa",
+    "zapisz_profil_ubezpieczonego", "zapisz_okres_ubezpieczenia", "zapisz_ulge_skladkowa", "zapisz_skladke_reczna",
     "dodaj_rachunek", "ustaw_rachunek_domyslny", "dezaktywuj_rachunek",
     "eksportuj_remanenty", "zapisz_remanent_poczatkowy", "zapisz_remanent_koncowy",
     "zamknij_rok", "zarejestruj_zalacznik_roczny", "zarejestruj_zalacznik_roczny_z_bajtow",
@@ -640,6 +640,9 @@ def _wyjatek_testowy(klasa: type[BaseException]) -> BaseException:
     podpis = inspect.signature(klasa.__init__)
     args, kwargs = [], {}
     for nazwa, parametr in list(podpis.parameters.items())[1:]:
+        if parametr.kind is inspect.Parameter.VAR_POSITIONAL:
+            args.append("Komunikat testowy: brak danych")
+            continue
         if parametr.default is not inspect.Parameter.empty:
             continue
         wartosc = _fikcyjna_wartosc(parametr.annotation, modul, nazwa)

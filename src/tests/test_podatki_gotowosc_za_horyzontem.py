@@ -120,16 +120,23 @@ def test_inwentarz_nazywa_brakujace_reguly_na_luty_2028():
     braki = set(rejestr_regul.brakujace(LUTY_2028))
 
     assert braki == {
+        rejestr_regul.FP_STAWKA,
+        rejestr_regul.FS_STAWKA,
         rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM,
         rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ,
         rejestr_regul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
         rejestr_regul.LIMIT_ZWOLNIENIA_VAT_ART113,
         rejestr_regul.MINIMALNE_WYNAGRODZENIE,
+        rejestr_regul.ZUS_KWOTA_OGRANICZENIA_ROCZNEJ,
+        rejestr_regul.ZUS_PROGNOZOWANE_WYNAGRODZENIE,
     }, (
         "brakuje dokładnie tego, co ZUS i Minister Finansów ogłaszają co "
         "roku (minimalne wynagrodzenie to to samo coroczne rozporządzenie "
-        "RM, co podstawa minimalnej składki), oraz limitu VAT domkniętego "
-        "na koniec 2027 r.; stawki ustawowe (19%, 4,9%, 9%) są bezterminowe"
+        "RM, co podstawa minimalnej składki; prognoza i kwota ograniczenia "
+        "też są tylko zakodowane do końca 2027 r.), limitu VAT domkniętego "
+        "na koniec 2027 r. oraz FP i FS z ustawy budżetowej na rok 2027, "
+        "którą 06.12.2026 jeszcze nie ogłoszono (dwa klucze); stawki ustawowe "
+        "(19%, 4,9%, 9%) są bezterminowe"
     )
 
 
@@ -170,7 +177,9 @@ def test_styczen_2028_zna_jeszcze_minimum_skladki_nie_zna_limitu():
 
     Styczeń 2028 to ostatni miesiąc roku składkowego 2027/2028: minimum
     445,50 zł jeszcze obowiązuje, limit odliczenia na 2028 r. i limit
-    zwolnienia z VAT (okna rokolarne) już nie są znane. Gdyby ktoś
+    zwolnienia z VAT (okna rokolarne) już nie są znane. FP+FS z ustawy
+    budżetowej też już nie są znane na 2028 r. (okno reguły kończy się
+    31.12.2026), choć i tak wcześniej odmówiłyby od 2027 r. Gdyby ktoś
     zamienił rejestr z powrotem na plik-na-rok-kalendarzowy, ten test
     upadnie jako pierwszy."""
     assert rejestr_regul.wartosc(
@@ -181,16 +190,23 @@ def test_styczen_2028_zna_jeszcze_minimum_skladki_nie_zna_limitu():
     ) == Decimal("4950.00")
     # Próg odsetek w ZUS liczy się z minimalnego wynagrodzenia roku
     # KALENDARZOWEGO, więc w styczniu 2028 ten klucz też jest już pusty,
-    # tak samo jak limit odliczenia.
+    # tak samo jak limit odliczenia. Prognoza i kwota ograniczenia rocznej
+    # podstawy mają okna domknięte na koniec 2027 r. — z tej samej przyczyny.
 
     assert rejestr_regul.brakujace(STYCZEN_2028) == (
+        rejestr_regul.FP_STAWKA,
+        rejestr_regul.FS_STAWKA,
         rejestr_regul.LIMIT_ZWOLNIENIA_VAT_ART113,
         rejestr_regul.MINIMALNE_WYNAGRODZENIE,
         rejestr_regul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
+        rejestr_regul.ZUS_KWOTA_OGRANICZENIA_ROCZNEJ,
+        rejestr_regul.ZUS_PROGNOZOWANE_WYNAGRODZENIE,
     ), (
         "w styczniu 2028 brakuje już minimalnego wynagrodzenia na 2028 r., "
-        "limitu odliczenia i limitu VAT (wszystkie idzą za rokiem "
-        "kalendarzowym), ale minimalna składka i jej podstawa są jeszcze znane"
+        "limitu odliczenia, limitu VAT (wszystkie idzą za rokiem "
+        "kalendarzowym), FP+FS (okno reguły zamknięte na 2026 r.) oraz "
+        "prognozy i kwoty ograniczenia (zakodowane do 2027 r.), ale "
+        "minimalna składka i jej podstawa są jeszcze znane"
     )
 
 
@@ -200,14 +216,20 @@ def test_styczen_2027_liczy_sie_jeszcze_kwota_roku_skladkowego_2026_2027():
     Styczeń 2027 to ostatni miesiąc roku składkowego 2026/2027 i liczy
     się kwotą 432,54 zł, choć luty 2027 ma już 445,50 zł. Limit odliczenia
     na 2027 r. jest już ogłoszony, więc styczeń 2027 jest dniem
-    PEŁNYM — nic nie brakuje."""
+    PEŁNYM dla składki zdrowotnej. Jedyne braki to FP i FS — ustawa
+    budżetowa na 2027 r. nie jest jeszcze ogłoszona (patrz
+    `FP_STAWKA` i `FS_STAWKA`), więc FP za 2027 program nie policzy,
+    choć składkę zdrowotną tak."""
     assert rejestr_regul.wartosc(
         rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM, STYCZEN_2027
     ) == Decimal("432.54")
     assert rejestr_regul.wartosc(
         rejestr_regul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY, STYCZEN_2027
     ) == Decimal("15100.00")
-    assert rejestr_regul.brakujace(STYCZEN_2027) == ()
+    assert rejestr_regul.brakujace(STYCZEN_2027) == (
+        rejestr_regul.FP_STAWKA,
+        rejestr_regul.FS_STAWKA,
+    )
 
 
 def test_raport_gotowosci_mowi_wprost_o_odmowie_i_nazywa_zrodla():
@@ -223,9 +245,20 @@ def test_raport_gotowosci_mowi_wprost_o_odmowie_i_nazywa_zrodla():
     assert "ZUS" in tekst, "wydruk ma nazwać źródło, w którym szukać kwoty"
     assert "Obwieszczenie" in tekst
 
-    czysty = "\n".join(rejestr_regul.raport_gotowosci(date(2027, 7, 1)))
+    # Grudzień 2026 to ostatni dzień „czysty": wszystkie klucze znane,
+    # wydruk nie straszy.
+    czysty = "\n".join(rejestr_regul.raport_gotowosci(date(2026, 12, 1)))
     assert "ODMÓWI" not in czysty
     assert "BRAK " not in czysty
+
+    # Od 2027 r. jedynym stałym brakiem jest FP+FS — raport mówi to
+    # wprost i każe szukać ustawy budżetowej.
+    czeka_na_ustawe = "\n".join(rejestr_regul.raport_gotowosci(date(2027, 7, 1)))
+    assert "ODMÓWI" in czeka_na_ustawe
+    assert "fp_stawka" in czeka_na_ustawe
+    assert "ustawy budżetowej" in czeka_na_ustawe
+    assert "fs_stawka" in czeka_na_ustawe
+    assert "DO ZDOBYCIA" in czeka_na_ustawe
 
 
 def test_modul_stawek_na_rok_nie_moze_wyprzedzic_rejestru():
@@ -242,8 +275,12 @@ def test_modul_stawek_na_rok_nie_moze_wyprzedzic_rejestru():
     for rok in range(2026, 2036):
         if not stawki.czy_dostepne(rok):
             continue
+        # FP i FS to jedyne knowingly-niekompletne klucze: stawki idą z
+        # ustawy budżetowej, która na rok przyszły jeszcze nie musi być
+        # ogłoszona, a moduł stawek (składka zdrowotna) FP i FS nie czyta.
+        # Odmowę za to branie bierze `_skladka_fp_fs`, nie moduł stawek.
         braki = rejestr_regul.brakujace(date(rok, 7, 1))
-        assert not braki, (
+        assert set(braki) <= {rejestr_regul.FP_STAWKA, rejestr_regul.FS_STAWKA}, (
             f"rok {rok} uznany za dostępny, ale rejestr nie zna na niego "
             f"reguł: {', '.join(braki)}"
         )
@@ -261,10 +298,12 @@ def test_kanarek_dzisiejsze_reguly_sa_kompletne():
     policzyć DZIŚ" — i dopóki `date.today` mieści się w zakodowanych
     oknach dat, jest zielony razem z resztą pakietu.
 
-    Pierwsza reguła, której zakodowany koniec mija, to limit odliczenia
-    składki zdrowotnej — 31.12.2027 (rok kalendarzowy, nie składkowy;
-    patrz `SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY` w rejestrze). Jeżeli
-    nikt nie dopisze reguły na 2028 r., ten test zaczerwieni się SAM,
+    Pierwsze reguły, których zakodowany koniec mija, to limit odliczenia
+    składki zdrowotnej, prognoza i kwota ograniczenia rocznej podstawy —
+    wszystkie 31.12.2027 (rok kalendarzowy, nie składkowy; patrz
+    `SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY`, `ZUS_PROGNOZOWANE_WYNAGRODZENIE`
+    i `ZUS_KWOTA_OGRANICZENIA_ROCZNEJ` w rejestrze). Jeżeli
+    nikt nie dopisze reguł na 2028 r., ten test zaczerwieni się SAM,
     bez zmiany choćby jednej linijki kodu, w dniu, w którym `date.today`
     przekroczy tę granicę — czyli już 1 stycznia 2028 r., a nie dopiero
     1 lutego, kiedy wygasają minimalna składka i jej podstawa."""

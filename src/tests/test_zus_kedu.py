@@ -25,6 +25,7 @@ from eliczydlo.__main__ import main
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.podatki import skladki_spoleczne as podatki_skladki_spoleczne
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi import zus as uslugi_zus
@@ -40,21 +41,31 @@ NS = {"k": kedu.PRZESTRZEN_NAZW}
 _SHA_ABC = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 
 
-def _baza(tmp_path: Path, *, platnik: bool = True, kod_tytulu: str = "05 10 00"):
+def _baza(
+    tmp_path: Path,
+    *,
+    platnik: bool = True,
+    kod_tytulu: str = "05 10 00",
+    pesel: str = PESEL_TESTOWY,
+    data_urodzenia: str = "1944-05-14",
+    zakres: tuple[str, ...] = ("zdrowotne",),
+    podstawa_deklarowana: str | None = None,
+):
     plik_config = _config(tmp_path)
     # Data urodzenia zgodna z PESEL-em testowym (DRA sprawdza zgodność).
-    plik_config.write_text(
-        plik_config.read_text(encoding="utf-8").replace(
-            'data_urodzenia = "1990-01-01"', 'data_urodzenia = "1944-05-14"'
-        ),
-        encoding="utf-8",
-    )
+    if data_urodzenia != "1990-01-01":
+        plik_config.write_text(
+            plik_config.read_text(encoding="utf-8").replace(
+                'data_urodzenia = "1990-01-01"', f'data_urodzenia = "{data_urodzenia}"'
+            ),
+            encoding="utf-8",
+        )
     cfg = core_config.wczytaj(sciezka_config=plik_config)
     conn = db.polacz(cfg.sciezka("baza_danych"))
     db.migruj(conn)
     if platnik:
         uid = podatki_ubezpieczenie.zapisz_ubezpieczonego(
-            conn, imie="Jan", nazwisko="Testowy", pesel=PESEL_TESTOWY, rola="wlasciciel"
+            conn, imie="Jan", nazwisko="Testowy", pesel=pesel, rola="wlasciciel"
         )
         podatki_ubezpieczenie.zapisz_okres(
             conn,
@@ -63,7 +74,8 @@ def _baza(tmp_path: Path, *, platnik: bool = True, kod_tytulu: str = "05 10 00")
             obowiazuje_od=date(2026, 7, 14),
             obowiazuje_do=None,
             podstawa_zdrowotnej="dochod",
-            zakres_skladek=("zdrowotne",),
+            zakres_skladek=zakres,
+            podstawa_deklarowana=podstawa_deklarowana,
         )
     return plik_config, cfg, conn
 
@@ -117,6 +129,65 @@ def test_d1_kwoty_wzorca_wrzesien_2026(tmp_path: Path, monkeypatch: pytest.Monke
     assert x == FIXTURE.read_bytes()
 
 
+@pytest.mark.parametrize(
+    ("kod_tytulu", "kod_dra"),
+    [("05 10 00", "0510"), ("05 12 00", "0512")],
+)
+def test_d2_dra_pelny_zus_bez_zbiegu_wrzesien_2026(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kod_tytulu: str, kod_dra: str
+):
+    """Pełny ZUS bez zbiegu: 05 10 albo 05 12 (renta) z zadeklarowaną podstawą 5 652,00 zł
+    (60% prognozy, art. 18 ust. 8 u.s.u.s.) i kodem, przy którym składki
+    społeczne NIE są zerowe. Blok IV niesie pełne składki, blok X ich
+    podstawy (X.02–X.04), zdrowotna liczona nadal z dochodu (max z 0 i
+    podstawy minimalnej), a IX.02 = IV.37 + VI.07 + VII.03, nie sama
+    zdrowotna. Mężczyzna ur. 1975-03-15 — przed progiem FP (art. 261)."""
+    monkeypatch.setattr(uslugi_zus, "__version__", "0.1.0")
+    _plik_config, cfg, conn = _baza(
+        tmp_path,
+        kod_tytulu=kod_tytulu,
+        pesel="75031500005",
+        data_urodzenia="1975-03-15",
+        zakres=("emerytalne", "rentowe", "chorobowe", "wypadkowe"),
+        podstawa_deklarowana="5652.00",
+    )
+
+    wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+    conn.close()
+
+    x = wynik.xml
+    # Dochód zero minus odliczone składki społeczne daje ujemne
+    # dochod_podstawy; podstawa wymiaru spada na minimum (art. 81b ust. 2
+    # ryczałtówki: dochód pomniejszony o składki społeczne, nie niższy niż
+    # 60% prognozy), więc zdrowotna i tak wychodzi 432,54 zł.
+    assert (wynik.forma, wynik.dochod_podstawy, wynik.podstawa, wynik.skladka) == (
+        "liniowy",
+        Decimal("-1788.29"),
+        Decimal("4806.00"),
+        Decimal("432.54"),
+    )
+    assert wynik.do_zaplaty == Decimal("2359.30")
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:IV/k:p1") == "1103.27"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:IV/k:p2") == "452.16"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:IV/k:p3") == "1555.43"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:IV/k:p19") == "138.47"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:IV/k:p20") == "94.39"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:IV/k:p37") == "1788.29"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:VI/k:p2") == "432.54"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:VI/k:p7") == "432.54"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:VII/k:p1") == "138.47"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:VII/k:p3") == "138.47"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:IX/k:p2") == "2359.30"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:X/k:p1/k:p1") == kod_dra
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:X/k:p2") == "5652.00"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:X/k:p3") == "5652.00"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:X/k:p4") == "5652.00"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:X/k:p5") == "4806.00"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:XI/k:p6") == "0.00"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:XI/k:p7") == "4806.00"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:XI/k:p8") == "432.54"
+
+
 def test_fixture_przechodzi_xsd_i_nie_ma_cudzego_peselu():
     from eliczydlo.core.xsd import WalidatorXSD
 
@@ -147,8 +218,8 @@ def test_cli_kod_inny_niz_0510_odmowa_zdaniem_o_zakresie(tmp_path: Path, capsys)
 
     wyjscie = capsys.readouterr().out
     assert kod == 1
-    assert "BŁĄD: Okres ubezpieczenia właściciela obowiązujący w 2026-09 ma kod tytułu 05 70 00" in wyjscie
-    assert podatki_ubezpieczenie.ZAKRES_SKLADEK in wyjscie
+    assert "BŁĄD: Okres ubezpieczenia od 2026-07-14 ma kod tytułu preferencyjnej podstawy (05 70 00)" in wyjscie
+    assert "`podatki ulga-skladkowa`" in wyjscie
     assert "Plik DRA NIE powstał." in wyjscie
     assert not _sciezka(cfg, "2026-09").exists()
 
@@ -210,8 +281,9 @@ def test_kod_tytulu_inny_niz_0510_odmowa(tmp_path: Path):
         uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
     conn.close()
     assert "05 70 00" in str(blad.value)
-    assert "tylko przy zbiegu tytułów" in str(blad.value)
-    assert "Pełnych składek społecznych z działalności program nie obsługuje" in str(blad.value)
+    assert "nie ma zapisanej ulgi" in str(blad.value)
+    assert "`podatki ulga-skladkowa`" in str(blad.value)
+    assert "Zapisz ulgę" in str(blad.value)
     assert not _sciezka(cfg, "2026-09").exists()
 
 
@@ -240,7 +312,7 @@ def test_wlasciciel_bez_okresu_w_miesiacu_odmowa_mowi_co_uzupelnic(tmp_path: Pat
     with pytest.raises(PodatkiError) as blad:
         uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
     conn.close()
-    assert "nie obejmują całego 2026-09" in str(blad.value)
+    assert "nie obejmują całego miesiąca 2026-09" in str(blad.value)
     assert podatki_ubezpieczenie.ZAKRES_SKLADEK in str(blad.value)
     assert "Uzupełnij profil ubezpieczeniowy" in str(blad.value)
     assert not _sciezka(cfg, "2026-09").exists()
@@ -316,7 +388,7 @@ def test_kwoty_z_kpir_dla_skali_i_liniowego(
         Decimal(podstawa),
         Decimal(skladka),
     )
-    # Kontrola niezależna od `deklaracja`: max(HALF_UP(podstawa * stopa), minimum).
+    # Sprawdzenie niezależne od `deklaracja`: max(HALF_UP(podstawa * stopa), minimum).
     stopa = Decimal("0.049") if forma == "liniowy" else Decimal("0.09")
     minimum = Decimal("432.54")
     assert wynik.skladka == max(
@@ -693,3 +765,20 @@ def test_cli_zlozenia_dodaj_z_plikiem_zlozonym(tmp_path: Path, capsys):
 
     assert main(["--config", str(plik_config), "zlozenia", "lista"]) == 0
     assert f"SHA-256 pliku: {wynik.sha256}" in capsys.readouterr().out
+
+
+def test_dra_nie_bierze_recznej_sumy_za_pierwszy_miesiac(tmp_path: Path):
+    """Ręczna suma czterech składników odblokowuje zaliczkę i kartę, nie DRA:
+    DRA wymaga podziału na składniki, którego suma nie ma. Za miesiąc z ręczną
+    sumą DRA odmawia i pliku KEDU nie tworzy."""
+    _plik, cfg, conn = _baza(
+        tmp_path, zakres=("emerytalne", "zdrowotne"), podstawa_deklarowana="5652.00"
+    )
+    podatki_skladki_spoleczne.zapisz_skladke_reczna(
+        conn, miesiac="2026-07", kwota=Decimal("1234.56")
+    )
+
+    with pytest.raises(PodatkiError):
+        uslugi_zus.dra_kedu(cfg, conn, "2026-07", dzis=DZIS)
+    conn.close()
+    assert not _sciezka(cfg, "2026-07").exists()

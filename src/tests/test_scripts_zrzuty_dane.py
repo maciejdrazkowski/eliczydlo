@@ -26,7 +26,7 @@ import pytest
 
 from eliczydlo.bledy import PodatkiError
 from eliczydlo.core import config as core_config
-from eliczydlo.podatki.ubezpieczenie import wymagaj_zbiegu_tytulow
+from eliczydlo.podatki.skladki_spoleczne import tryb_skladek_w_miesiacu
 
 #: `scripts/` celowo nie jest pakietem (ten sam wzorzec co
 #: `test_scripts_zrzuty_stany.py`): ładowanie po ścieżce, nie `import`.
@@ -234,11 +234,12 @@ def test_zasiew_daje_fikcyjne_dane_i_zbieg_tytulow(dane: ModuleType, tmp_path: P
         okresy = conn.execute(
             "SELECT kod_tytulu, obowiazuje_od, obowiazuje_do FROM okres_ubezpieczenia"
         ).fetchall()
-        # Straż zbiegu tytułów na bazie po zasiewie: miesiące działalności
-        # przechodzą, miesiące przed okresem ubezpieczenia odmawiają.
-        wymagaj_zbiegu_tytulow(conn, cfg.data_rozpoczecia.strftime("%Y-%m"), dane.OKRES_PRZYKLADOWY)
+        # Straż rozstrzygania składek na bazie po zasiewie: miesiące
+        # działalności przechodzą (zbieg, same zdrowotne), miesiące przed
+        # okresem ubezpieczenia odmawiają.
+        tryb_skladek_w_miesiacu(conn, cfg.data_rozpoczecia.strftime("%Y-%m"))
         with pytest.raises(PodatkiError):
-            wymagaj_zbiegu_tytulow(conn, "2026-06", "2026-06")
+            tryb_skladek_w_miesiacu(conn, "2026-06")
     finally:
         conn.close()
 

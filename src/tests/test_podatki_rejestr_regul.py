@@ -250,33 +250,35 @@ def test_prog_odsetek_zus_odmawia_poza_zakodowanymi_latami():
         rejestr_regul.prog_odsetek_zus(date(2028, 1, 1))
 
 
-def test_minimalne_wynagrodzenie_nie_wchodzi_do_zadnego_stempla(
+def test_minimalne_wynagrodzenie_wchodzi_do_stempla_miesiecznego_a_nie_cit(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Reguła informacyjna realnie obowiązuje i `obowiazujace` ją zwraca,
-    ale nie wolno jej zmieniać stempla zamkniętego miesiąca ani stempla
-    CIT, bo z niej nic nie jest liczone. Dowód przez usunięcie: stempel z
-    regułami informacyjnymi i bez nich jest ten sam, a widok reguł
+    """`minimalne_wynagrodzenie` liczy się z siebie (próg FP — art. 259
+    ust. 2 ustawy o rynku pracy, dolne granice podstaw preferencyjnej
+    i MZP), więc ma zakres MIESIĘCZNY: jego zmiana MUSI zmienić stempel
+    zamkniętego miesiąca. Stempel CIT zostaje ten sam — CIT z tej kwoty
+    niczego nie liczy. Dowód przez usunięcie: stempel z regułą i bez niej
+    różni się dla miesiąca i jest ten sam dla CIT, a widok reguł
     obowiązkowo się różni (inaczej test niczego nie usuwałby)."""
     dzien = date(2026, 7, 1)
-    bez_informacyjnych = tuple(
+    bez_minimalnego = tuple(
         r
         for r in rejestr_regul.REGULY
-        if r.zakres != rejestr_regul.ZAKRES_INFORMACYJNY
+        if r.klucz != rejestr_regul.MINIMALNE_WYNAGRODZENIE
     )
-    assert len(bez_informacyjnych) < len(rejestr_regul.REGULY)
+    assert len(bez_minimalnego) < len(rejestr_regul.REGULY)
     assert rejestr_regul.MINIMALNE_WYNAGRODZENIE in {
         r.klucz for r in rejestr_regul.obowiazujace(dzien)
     }
     stempel_miesieczny = rejestr_regul.wersja_regul(dzien)
     stempel_cit = rejestr_regul.wersja_regul_cit(dzien)
 
-    monkeypatch.setattr(rejestr_regul, "REGULY", bez_informacyjnych)
+    monkeypatch.setattr(rejestr_regul, "REGULY", bez_minimalnego)
 
     assert rejestr_regul.MINIMALNE_WYNAGRODZENIE not in {
         r.klucz for r in rejestr_regul.obowiazujace(dzien)
     }
-    assert rejestr_regul.wersja_regul(dzien) == stempel_miesieczny
+    assert rejestr_regul.wersja_regul(dzien) != stempel_miesieczny
     assert rejestr_regul.wersja_regul_cit(dzien) == stempel_cit
 
 
