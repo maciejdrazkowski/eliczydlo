@@ -91,6 +91,7 @@ EKRANY: tuple[EkranGui, ...] = (
     EkranGui("faktury_zakup", "faktury_zakup", "Faktury zakupu", "Dokumenty", TOR_OBA, "1e",
              "lista w 1e; pobranie z KSeF i księgowanie w etapie 2"),
     EkranGui("bank", "bank", "Bank", "", TOR_OBA, "3"),
+    EkranGui("prognoza_gotowki", "prognoza_gotowki", "Prognoza gotówki", "", TOR_OBA, "3"),
     EkranGui("kontrola_miesiaca", "kontrola", "Kontrola", "Rozliczenie miesiąca", TOR_OBA, "3"),
     EkranGui("wyliczenia_miesiaca", "wyliczenia", "Wyliczenia", "Rozliczenie miesiąca", TOR_OBA, "3"),
     EkranGui("wysylki_miesiaca", "wysylki", "Wysyłki", "Rozliczenie miesiąca", TOR_OBA, "3"),

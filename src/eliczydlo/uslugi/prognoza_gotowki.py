@@ -1,0 +1,916 @@
+"""Prognoza gotówki na 30 i 90 dni: saldo z wyciągów bankowych, wpływy
+z nieopłaconych faktur sprzedaży, wydatki z faktur zakupu i z wpłat
+podatków oraz ZUS z terminarza.
+
+Funkcja `prognoza_gotowki` jest CZYSTYM ODCZYTEM i nie liczy podatków
+sama. Kwoty wpłat bierze z `uslugi.rozliczenie.platnosci_miesiaca`
+(ten sam silnik co krok 6 rozliczenia miesiąca i ekran „Płatności"),
+terminy obowiązków z `uslugi.skrzynka.terminy_podmiotu` (jedno źródło
+terminów Skrzynki i Pulpitu), zaległości z `uslugi.zaleglosci
+.zaleglosci`, a nieopłacone faktury sprzedaży z `bank.rozrachunki
+.zbuduj_raport`. Nic z tego nie otwiera połączenia sieciowego.
+
+## Konwencje prognozy
+
+- Okno 30 dni to przedział od `na_dzien` do `na_dzien + 30` włącznie,
+  okno 90 dni — od dnia następnego po oknie 30 do `na_dzien + 90`.
+  Sumy okna 90 są narastająco od dziś, czyli obejmują też okno 30.
+- Saldo: najświeższa pozycja `wyciag_pozycja` z zapisanym `saldo_po`,
+  osobno dla każdego rachunku własnego, w kolejności daty księgowania
+  (a gdy bank jej nie poda — daty waluty), przy remisie po numerze
+  wiersza. Źródłem liczby jest wyłącznie wyciąg; kartoteka
+  `rachunek_bankowy` saldo nie przechowuje.
+- Zaległości z `uslugi.zaleglosci` są już po terminie, więc płatne
+  natychmiast: ich brakujące kwoty wliczają się do wydatków okna 30
+  dni. Pozycje „złożenie" kwoty nie mają i do sum nie wchodzą.
+- Należności po terminie NIE wliczają się do wpływów okien: przyjście
+  przeterminowanej faktury nie jest pewne. Stoją osobno, z sumą w
+  uwadze pod prognozą.
+- Nieopłacone faktury zakupu mają termin z dokumentu KSeF (FA(3)
+  `Platnosc/TerminPlatnosci/Termin`, ten sam odczyt co dla sprzedaży).
+  Termin w oknie albo przeterminowany wchodzi do wydatków okna; bez
+  terminu w dokumencie, bez czytelnego pliku, w walucie obcej albo za
+  90 dni stoi poza sumą z powodem.
+- Wpłata bez kwoty (odmowa silnika, zaliczka CIT bez kartoteki) i
+  terminy obowiązków bez kwoty stoją na listach, nie wliczają się do
+  sum, a prognoza wymienia je wprost jako to, czego suma nie obejmuje.
+
+## Miesiąc otwarty
+
+Kwota miesiąca, którego program nie zamknął (`uslugi.rozliczenie
+.stan_miesiaca`, krok 7: pieczęć miesiąca KPiR albo ślad miękkiego
+domknięcia ksiąg), zawsze może jeszcze zmienić. Taka wpłata dostaje
+kwotę z miesiąca poprzedniego z flagą `szacunek=True` — ekran i wydruk
+piszą przy niej „szacunek z poprzedniego miesiąca". Gdy i miesiąc
+poprzedni nie daje kwoty, pozycja zostaje bez kwoty z powodem. Kwoty
+z zamkniętych miesięcy są kwotami księgi, nie szacunkiem.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass
+from datetime import date, timedelta
+from decimal import Decimal
+from typing import Literal
+
+from eliczydlo.bank import rozrachunki as bank_rozrachunki
+from eliczydlo.bledy import PodatkiError
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kwoty import formatuj_kwote
+from eliczydlo.faktury import odtworz as faktury_odtworz
+from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
+from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
+
+__all__ = [
+    "NaleznoscPrognozy",
+    "OknoPrognozy",
+    "PozycjaBezKwoty",
+    "PrognozaGotowki",
+    "SaldoRachunku",
+    "WplataPrognozy",
+    "ZakupNieoplaccony",
+    "prognoza_gotowki",
+]
+
+#: Po jakiej liczbie dni od `na_dzien` kończy się krótkie okno. Długie
+#: okno liczy się od tego horyzontu (wyłącznie) do `HORYZONT_DNI`.
+OKNO_KROTKIE_DNI = 30
+#: Po jakiej liczbie dni od `na_dzien` kończy się cała prognoza.
+HORYZONT_DNI = 90
+
+Okno = Literal["30", "90", "po terminie"]
+
+OknoTerminu = Literal["30", "90", "po terminie", "dalej", "bez terminu"]
+
+
+@dataclass(frozen=True)
+class SaldoRachunku:
+    """Saldo jednego rachunku własnego z wyciągów.
+
+    `saldo` jest `None`, gdy rachunek ma pozycje, ale żadna nie niesie
+    `saldo_po` (import CSV bez tej kolumny) — wtedy `powod` mówi, czego
+    brak, a suma prognozy tego rachunku nie obejmuje."""
+
+    rachunek: str
+    saldo: Decimal | None
+    #: `saldo` jako napis do pokazania, z walutą rachunku; pusty, gdy salda
+    #: brak. Rachunek w walucie obcej ma tu kwotę w jego walucie, a `saldo`
+    #: pozostaje `None`, więc nie wchodzi do sumy.
+    saldo_tekst: str
+    na_dzien: date | None
+    powod: str
+    #: Rachunek bez waluty w kartotece: saldo liczy się w zł, a prognoza
+    #: mówi o tym w uwagach (użytkownik ustawia walutę w kartotece).
+    waluta_nieustalona: bool = False
+
+
+@dataclass(frozen=True)
+class WplataPrognozy:
+    """Jedna wpłata podatku albo składki z terminem w prognozie.
+
+    `kwota` to należność miesiąca, `pozostalo` — kwota do wpłaty po
+    odjęciu zarejestrowanych wpłat (`max(kwota - zaplacono, 0)`).
+    `szacunek=True` oznacza kwotę z miesiąca poprzedniego, bo miesiąc,
+    którego dotyczy wpłata, jest w księdze jeszcze otwarty. `kwota`
+    jest `None` wyłącznie razem z niepustym `powod` — wtedy pozycja
+    stoi na liście bez kwoty i do sum nie wchodzi."""
+
+    nazwa: str
+    okres: str
+    termin: date
+    okno: Okno
+    kwota: Decimal | None
+    zaplacono: Decimal | None
+    pozostalo: Decimal | None
+    szacunek: bool
+    status: str
+    odbiorca: str
+    rachunek: str
+    tytul_przelewu: str
+    #: Kwoty jako napisy do pokazania; puste, gdy kwoty brak.
+    kwota_tekst: str = ""
+    pozostalo_tekst: str = ""
+    powod: str = ""
+
+
+@dataclass(frozen=True)
+class NaleznoscPrognozy:
+    """Jedna nieopłacona faktura sprzedaży z terminem z dokumentu."""
+
+    numer: str
+    kontrahent: str
+    brutto: Decimal
+    #: `brutto` jako napis do pokazania.
+    brutto_tekst: str
+    termin: date | None
+    okno: OknoTerminu
+    powod_bez_terminu: str | None
+
+
+@dataclass(frozen=True)
+class ZakupNieoplaccony:
+    """Jedna nieopłacona faktura zakupu. Kwota jest znana; termin pochodzi
+    z dokumentu KSeF, a gdy go tam nie ma, `powod_bez_terminu` mówi dlaczego."""
+
+    numer: str
+    sprzedawca: str
+    brutto: Decimal
+    #: `brutto` jako napis do pokazania.
+    brutto_tekst: str
+    waluta: str
+    termin: date | None
+    okno: OknoTerminu
+    powod_bez_terminu: str | None
+
+
+@dataclass(frozen=True)
+class PozycjaBezKwoty:
+    """Termin obowiązku albo zaległe złożenie — pozycja bez kwoty.
+
+    Do sum prognozy nie wchodzi; stoi na liście, żeby dzień w oknie nie
+    wyglądał na wolny, gdy faktycznie wpada w niego obowiązek."""
+
+    rodzaj: str
+    opis: str
+    termin: date | None
+
+
+@dataclass(frozen=True)
+class OknoPrognozy:
+    """Sumy jednego okna i prognoza salda na jego koniec.
+
+    `prognoza` jest `None`, gdy saldo startowe jest nieznane. `uzupel
+    nienia` wymienia, czego sumy okna NIE obejmują — prognoza bez tej
+    listy twierdziłaby, że suma jest pełna."""
+
+    etykieta: str
+    do_dnia: date
+    wplywy: Decimal
+    wydatki: Decimal
+    prognoza: Decimal | None
+    #: Te same kwoty jako napisy do pokazania; `prognoza_tekst` jest
+    #: myślnikiem, gdy saldo startowe jest nieznane.
+    wplywy_tekst: str
+    wydatki_tekst: str
+    prognoza_tekst: str
+    uzupelnienia: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class PrognozaGotowki:
+    """Komplet prognozy — wynik jednego wywołania `prognoza_gotowki`."""
+
+    na_dzien: date
+    horyzont: date
+    salda: tuple[SaldoRachunku, ...]
+    saldo_razem: Decimal | None
+    #: `saldo_razem` jako napis do pokazania; myślnik, gdy salda brak.
+    saldo_razem_tekst: str
+    saldo_powod: str
+    wplaty: tuple[WplataPrognozy, ...]
+    naleznosci: tuple[NaleznoscPrognozy, ...]
+    zakupy: tuple[ZakupNieoplaccony, ...]
+    bez_kwoty: tuple[PozycjaBezKwoty, ...]
+    okno_30: OknoPrognozy
+    okno_90: OknoPrognozy
+    nie_sprawdzono: tuple[str, ...]
+    uwagi: tuple[str, ...]
+
+
+def _dec(wartosc: object) -> Decimal:
+    return wartosc if isinstance(wartosc, Decimal) else Decimal(str(wartosc))
+
+
+def _kwota_w_walucie(kwota: Decimal, waluta: str) -> str:
+    """Kwota z oznaczeniem waluty: „zł” dla PLN, kod ISO dla reszty.
+    Kwota w walucie obcej nigdy nie dostaje „zł”, bo to podałoby ją jako
+    złote."""
+    return f"{formatuj_kwote(kwota)} {'zł' if waluta == 'PLN' else waluta}"
+
+
+def _miesiac_daty(dzien: date) -> str:
+    return f"{dzien.year:04d}-{dzien.month:02d}"
+
+
+def _miesiac_poprzedni(okres: str) -> str:
+    rok, mies = int(okres[:4]), int(okres[5:7])
+    return f"{rok - 1:04d}-12" if mies == 1 else f"{rok:04d}-{mies - 1:02d}"
+
+
+def _miesiace_okien(na_dzien: date) -> list[str]:
+    """Miesiące, których wpłaty mogą mieć termin w prognozie: za każdy
+    miesiąc wpłata przypada w miesiącu następnym (20. i 25. dnia), więc
+    wystarczy zakres od miesiąca poprzedzającego `na_dzien` do miesiąca
+    horyzontu. Rok 2026→2027 przechodzi przez arytmetykę dat, nie przez
+    napisy."""
+    pierwszy = date(na_dzien.year, na_dzien.month, 1) - timedelta(days=1)
+    horyzont = na_dzien + timedelta(days=HORYZONT_DNI)
+    wynik: list[str] = []
+    biezacy = pierwszy
+    while biezacy <= horyzont:
+        wynik.append(_miesiac_daty(biezacy))
+        biezacy = date(
+            biezacy.year + (1 if biezacy.month == 12 else 0),
+            1 if biezacy.month == 12 else biezacy.month + 1,
+            1,
+        )
+    return wynik
+
+
+def _salda(conn: sqlite3.Connection) -> tuple[tuple[SaldoRachunku, ...], Decimal | None, str]:
+    """Salda z wyciągów: najświeższe `saldo_po` per rachunek własny.
+
+    Kolejność „najświeższe": data księgowania, a gdy bank jej nie poda —
+    data waluty; remis rozstrzyga numer wiersza (kolejność z pliku
+    importu). Walutę rachunku bierze z kartoteki (`rachunek_bankowy`):
+    rachunek w walucie obcej wychodzi z sumy zł z powodem, a rachunek bez
+    waluty w kartotece liczy się w zł i dostaje uwagę w prognozie."""
+    conn.row_factory = sqlite3.Row
+    wiersze = conn.execute(
+        """
+        SELECT w.rachunek_wlasny, w.saldo_po,
+               COALESCE(w.data_ksiegowania, w.data_waluty) AS data_sort,
+               (SELECT rb.waluta FROM rachunek_bankowy AS rb
+                 WHERE rb.iban_znormalizowany = (
+                           CASE WHEN upper(replace(replace(replace(w.rachunek_wlasny, ' ', ''), '-', ''), '.', '')) LIKE 'PL%'
+                                THEN substr(upper(replace(replace(replace(w.rachunek_wlasny, ' ', ''), '-', ''), '.', '')), 3)
+                                ELSE upper(replace(replace(replace(w.rachunek_wlasny, ' ', ''), '-', ''), '.', ''))
+                           END)
+                   AND rb.wlasciciel_typ = 'wlasny') AS waluta
+          FROM wyciag_pozycja AS w
+         WHERE w.saldo_po IS NOT NULL
+         ORDER BY w.rachunek_wlasny, data_sort, w.id
+        """
+    ).fetchall()
+    if not wiersze:
+        pozycje = conn.execute("SELECT COUNT(*) AS n FROM wyciag_pozycja").fetchone()
+        if pozycje is not None and int(pozycje["n"]) > 0:
+            return (
+                (),
+                None,
+                "Wyciągi w bazie są, ale żadna pozycja nie ma zapisanego salda "
+                "(import bez kolumny salda po operacji) — saldo prognozy nieznane.",
+            )
+        return (), None, "Brak wyciągów bankowych w bazie (`bank import-mt940`) — saldo prognozy nieznane."
+
+    najnowsze: dict[str, sqlite3.Row] = {}
+    rachunki: list[str] = []
+    for wiersz in wiersze:
+        rachunek = str(wiersz["rachunek_wlasny"])
+        if rachunek not in najnowsze:
+            rachunki.append(rachunek)
+        najnowsze[rachunek] = wiersz
+
+    salda: list[SaldoRachunku] = []
+    znane: list[Decimal] = []
+    for rachunek in rachunki:
+        wiersz = najnowsze[rachunek]
+        waluta = wiersz["waluta"]
+        if waluta is not None and waluta != "PLN":
+            salda.append(
+                SaldoRachunku(
+                    rachunek=rachunek,
+                    saldo=None,
+                    saldo_tekst=_kwota_w_walucie(_dec(wiersz["saldo_po"]), waluta),
+                    na_dzien=date.fromisoformat(str(wiersz["data_sort"])),
+                    powod=(
+                        f"rachunek w walucie {waluta} — saldo nie wchodzi do "
+                        "sumy w zł, program nie przelicza go kursem"
+                    ),
+                )
+            )
+            continue
+        saldo = _dec(wiersz["saldo_po"])
+        znane.append(saldo)
+        salda.append(
+            SaldoRachunku(
+                rachunek=rachunek,
+                saldo=saldo,
+                saldo_tekst=f"{formatuj_kwote(saldo)} zł",
+                na_dzien=date.fromisoformat(str(wiersz["data_sort"])),
+                powod="",
+                waluta_nieustalona=waluta is None,
+            )
+        )
+    if not znane:
+        return (
+            tuple(salda),
+            None,
+            "Wszystkie rachunki z wyciągami są w walucie obcej — saldo w zł nieznane.",
+        )
+    return tuple(salda), sum(znane, Decimal("0")), ""
+
+
+def _okresy_do_prognozy(cfg: Konfiguracja, na_dzien: date) -> list[str]:
+    """Miesiące kandydujące, w granicach prowadzonej księgi.
+
+    Wpłata za miesiąc `okres` przypada najwcześniej 20. dnia miesiąca
+    następnego (przesunięcie na dzień roboczy ją tylko odpycha), więc
+    gdy ten dwudziesty jest już za horyzontem, miesiąc nie może dać
+    pozycji w oknach i silnik kwot nie jest dla niego wołany."""
+    start = cfg.data_rozpoczecia.strftime("%Y-%m")
+    koniec_90 = na_dzien + timedelta(days=HORYZONT_DNI)
+    wynik: list[str] = []
+    for okres in _miesiace_okien(na_dzien):
+        if okres < start:
+            continue
+        rok, mies = int(okres[:4]), int(okres[5:7])
+        nastepny = date(rok + 1, 1, 20) if mies == 12 else date(rok, mies + 1, 20)
+        if nastepny > koniec_90:
+            continue
+        wynik.append(okres)
+    return wynik
+
+
+def _zamknietosc_okresu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
+) -> bool:
+    """Czy miesiąc `okres` jest w księdze zamknięty: pieczęć miesiąca
+    toru KPiR albo ślad miękkiego domknięcia ksiąg spółki — krok 7
+    `uslugi.rozliczenie.stan_miesiaca` rozstrzyga obie formy prawne."""
+    stan = uslugi_rozliczenie.stan_miesiaca(cfg, conn, okres)
+    return stan.kroki[6].status == "Zakończone"
+
+
+def _wplaty_miesiaca(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    na_dzien: date,
+    koniec_30: date,
+    koniec_90: date,
+    *,
+    tryb: Literal["okno", "szacunek"],
+) -> tuple[tuple[WplataPrognozy, ...], tuple[PozycjaBezKwoty, ...], str]:
+    """Wpłaty miesiąca `okres` z `platnosci_miesiaca` w jednym z dwóch
+    trybów.
+
+    `okno` bierze wpłaty z terminem w prognozie, pomija już opłacone i
+    wpłatę bez terminu (zaliczka CIT bez kartoteki — `uslugi.rozliczenie
+    ._zobowiazanie_cit` nie daje jej ani terminu) kieruje na listę „bez
+    kwoty". `szacunek` bierze kwoty miesiąca jako wzorzec szacunku:
+    bez filtra okien i z pozycjami opłaconymi, bo kwota należna jest
+    źródłem szacunku niezależnie od tego, czy ją już wpłacono.
+
+    Odmowa silnika kwot (`bledy.PodatkiError`) zdejmuje kwoty pozycji
+    tego miesiąca i przechodzi w `powod` — jak na ekranach: żadna inna
+    odmowa domeny nie jest łapana, więc błąd programu leci w górę."""
+    try:
+        platnosci = uslugi_rozliczenie.platnosci_miesiaca(
+            cfg, conn, okres, dzisiaj=na_dzien
+        )
+    except PodatkiError as blad:
+        return (), (), str(blad)
+
+    wplaty: list[WplataPrognozy] = []
+    bez_kwoty: list[PozycjaBezKwoty] = []
+    for pozycja in platnosci.pozycje:
+        if tryb == "szacunek":
+            if pozycja.termin == "" or pozycja.kwota is None:
+                continue
+            wplaty.append(
+                WplataPrognozy(
+                    nazwa=pozycja.nazwa.split(" — ")[0],
+                    okres=okres,
+                    termin=date.fromisoformat(pozycja.termin),
+                    okno="90",
+                    kwota=pozycja.kwota,
+                    zaplacono=pozycja.zaplacono,
+                    pozostalo=pozycja.kwota,
+                    szacunek=False,
+                    status=pozycja.status,
+                    odbiorca=pozycja.odbiorca,
+                    rachunek=pozycja.rachunek,
+                    tytul_przelewu=pozycja.tytul_przelewu,
+                    kwota_tekst=f"{formatuj_kwote(pozycja.kwota)} zł",
+                    pozostalo_tekst=f"{formatuj_kwote(pozycja.kwota)} zł",
+                )
+            )
+            continue
+        if pozycja.termin == "":
+            bez_kwoty.append(
+                PozycjaBezKwoty(
+                    rodzaj="wpłata",
+                    opis=f"{pozycja.nazwa} za {okres}",
+                    termin=None,
+                )
+            )
+            continue
+        termin = date.fromisoformat(pozycja.termin)
+        if termin < na_dzien or termin > koniec_90:
+            continue
+        if pozycja.status == "oplacone":
+            continue
+        kwota_nalezna = pozycja.kwota
+        pozostalo = (
+            max(kwota_nalezna - (pozycja.zaplacono or Decimal("0")), Decimal("0"))
+            if kwota_nalezna is not None
+            else None
+        )
+        wplaty.append(
+            WplataPrognozy(
+                nazwa=pozycja.nazwa,
+                okres=okres,
+                termin=termin,
+                okno="30" if termin <= koniec_30 else "90",
+                kwota=kwota_nalezna,
+                zaplacono=pozycja.zaplacono,
+                pozostalo=pozostalo,
+                szacunek=False,
+                status=pozycja.status,
+                odbiorca=pozycja.odbiorca,
+                rachunek=pozycja.rachunek,
+                tytul_przelewu=pozycja.tytul_przelewu,
+                kwota_tekst=(
+                    f"{formatuj_kwote(kwota_nalezna)} zł"
+                    if kwota_nalezna is not None
+                    else ""
+                ),
+                pozostalo_tekst=(
+                    f"{formatuj_kwote(pozostalo)} zł" if pozostalo is not None else ""
+                ),
+            )
+        )
+    return tuple(wplaty), tuple(bez_kwoty), ""
+
+
+def _wplaty_prognozy(
+    cfg: Konfiguracja, conn: sqlite3.Connection, na_dzien: date
+) -> tuple[tuple[WplataPrognozy, ...], tuple[PozycjaBezKwoty, ...], tuple[str, ...]]:
+    """Wpłaty podatków i ZUS z terminami w obu oknach.
+
+    Każdy miesiąc, którego wpłata może wpaść w prognozę, dostaje trzy
+    odczyty: stan zamknięcia (`_zamknietosc_okresu`), wpłaty
+    (`platnosci_miesiaca`) i — dla miesiąca otwartego — kwoty miesiąca
+    poprzedniego jako szacunek. Odmowa dla miesiąca otwartego zdejmuje
+    pozycję w całości do „bez kwoty": podstawienie kwoty innego miesiąca
+    przy odmowie silnika byłoby zgadywaniem, którego szacunek nie
+    pokrywa."""
+    koniec_30 = na_dzien + timedelta(days=OKNO_KROTKIE_DNI)
+    koniec_90 = na_dzien + timedelta(days=HORYZONT_DNI)
+
+    wplaty: list[WplataPrognozy] = []
+    bez_kwoty: list[PozycjaBezKwoty] = []
+    powody: list[str] = []
+    for okres in _okresy_do_prognozy(cfg, na_dzien):
+        otwarty = not _zamknietosc_okresu(cfg, conn, okres)
+        wplaty_miesiaca, bez_kwoty_miesiaca, powod = _wplaty_miesiaca(
+            cfg, conn, okres, na_dzien, koniec_30, koniec_90, tryb="okno"
+        )
+        bez_kwoty.extend(bez_kwoty_miesiaca)
+        if powod:
+            powody.append(f"Wpłaty za {okres}: {powod}")
+            continue
+        if not otwarty or not wplaty_miesiaca:
+            wplaty.extend(wplaty_miesiaca)
+            continue
+
+        okres_poprzedni = _miesiac_poprzedni(okres)
+        wplaty_poprzedniego, _, powod_poprzedniego = _wplaty_miesiaca(
+            cfg, conn, okres_poprzedni, na_dzien, koniec_30, koniec_90, tryb="szacunek"
+        )
+        if powod_poprzedniego:
+            # Szacunku nie ma z czego wziąć: pozycje miesiąca otwartego
+            # zostają bez kwoty z oboma powodami.
+            for pozycja in wplaty_miesiaca:
+                bez_kwoty.append(
+                    PozycjaBezKwoty(
+                        rodzaj="wpłata",
+                        opis=(
+                            f"{pozycja.nazwa} za {okres} — miesiąc otwarty, a "
+                            f"kwoty miesiąca poprzedniego nieznane: "
+                            f"{powod_poprzedniego}"
+                        ),
+                        termin=pozycja.termin,
+                    )
+                )
+            continue
+        szacunki_rodzajami = {w.nazwa: w for w in wplaty_poprzedniego}
+        for pozycja in wplaty_miesiaca:
+            wzor = szacunki_rodzajami.get(pozycja.nazwa.split(" — ")[0])
+            if wzor is None or wzor.kwota is None:
+                bez_kwoty.append(
+                    PozycjaBezKwoty(
+                        rodzaj="wpłata",
+                        opis=(
+                            f"{pozycja.nazwa} za {okres} — miesiąc otwarty, a "
+                            "miesiąc poprzedni nie ma kwoty tej wpłaty "
+                            "(szacunek z poprzedniego miesiąca niemożliwy)"
+                        ),
+                        termin=pozycja.termin,
+                    )
+                )
+                continue
+            zaplacono = pozycja.zaplacono or Decimal("0")
+            wplaty.append(
+                WplataPrognozy(
+                    nazwa=pozycja.nazwa,
+                    okres=pozycja.okres,
+                    termin=pozycja.termin,
+                    okno=pozycja.okno,
+                    kwota=wzor.kwota,
+                    zaplacono=zaplacono if zaplacono > 0 else None,
+                    pozostalo=max(wzor.kwota - zaplacono, Decimal("0")),
+                    szacunek=True,
+                    status=pozycja.status,
+                    odbiorca=pozycja.odbiorca,
+                    rachunek=pozycja.rachunek,
+                    tytul_przelewu=pozycja.tytul_przelewu,
+                    kwota_tekst=f"{formatuj_kwote(wzor.kwota)} zł",
+                    pozostalo_tekst=(
+                        f"{formatuj_kwote(max(wzor.kwota - zaplacono, Decimal('0')))} zł"
+                    ),
+                )
+            )
+    wplaty.sort(key=lambda w: (w.termin, w.nazwa, w.okres))
+    return tuple(wplaty), tuple(bez_kwoty), tuple(powody)
+
+
+def _zaleglosci_prognozy(
+    cfg: Konfiguracja, conn: sqlite3.Connection, na_dzien: date
+) -> tuple[tuple[WplataPrognozy, ...], tuple[PozycjaBezKwoty, ...], tuple[str, ...]]:
+    """Zaległości jako wpłaty „po terminie" (kwotowe) i pozycje bez
+    kwoty (złożenia). Zaległość kwotowa jest płatna natychmiast, więc
+    do prognozy wchodzi jak wydatek okna 30 dni."""
+    raport = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=na_dzien)
+    wplaty: list[WplataPrognozy] = []
+    bez_kwoty: list[PozycjaBezKwoty] = []
+    for z in raport.pozycje:
+        if z.brakuje is None:
+            bez_kwoty.append(
+                PozycjaBezKwoty(rodzaj="zaległość", opis=z.zdanie, termin=z.termin)
+            )
+            continue
+        wplaty.append(
+            WplataPrognozy(
+                nazwa=f"{z.obowiazek} (po terminie)",
+                okres=z.okres,
+                termin=z.termin,
+                okno="po terminie",
+                kwota=z.brakuje,
+                zaplacono=None,
+                pozostalo=z.brakuje,
+                szacunek=False,
+                status="po terminie",
+                odbiorca="",
+                rachunek="",
+                tytul_przelewu="",
+                kwota_tekst=f"{formatuj_kwote(z.brakuje)} zł",
+                pozostalo_tekst=f"{formatuj_kwote(z.brakuje)} zł",
+            )
+        )
+    return (
+        tuple(wplaty),
+        tuple(bez_kwoty),
+        tuple(f"{n.obowiazek}: {n.powod}" for n in raport.nie_sprawdzono),
+    )
+
+
+def _naleznosci_prognozy(
+    conn: sqlite3.Connection, na_dzien: date
+) -> tuple[NaleznoscPrognozy, ...]:
+    """Nieopłacone faktury sprzedaży z terminem z dokumentu, ułożone do
+    okien. Źródło jedno: raport rozrachunków, ten sam co `bank
+    rozrachunki` — prognoza nie pisze tego zapytania drugi raz."""
+    raport = bank_rozrachunki.zbuduj_raport(conn, na_dzien)
+    wynik: list[NaleznoscPrognozy] = []
+    for f in raport.nieoplacone_faktury:
+        wynik.append(
+            NaleznoscPrognozy(
+                numer=f.numer,
+                kontrahent=f.nabywca_nazwa,
+                brutto=f.brutto,
+                brutto_tekst=f"{formatuj_kwote(f.brutto)} zł",
+                termin=f.termin_platnosci,
+                okno=_okno_terminu(f.termin_platnosci, na_dzien),
+                powod_bez_terminu=f.powod_bez_terminu,
+            )
+        )
+    wynik.sort(key=lambda n: (n.termin or date.max, n.numer))
+    return tuple(wynik)
+
+
+def _okno_terminu(termin: date | None, na_dzien: date) -> OknoTerminu:
+    """Okno prognozy, w którym wpada płatność z terminem `termin`."""
+    if termin is None:
+        return "bez terminu"
+    if termin < na_dzien:
+        return "po terminie"
+    if termin <= na_dzien + timedelta(days=OKNO_KROTKIE_DNI):
+        return "30"
+    if termin <= na_dzien + timedelta(days=HORYZONT_DNI):
+        return "90"
+    return "dalej"
+
+
+def _termin_zakupu(
+    conn: sqlite3.Connection, faktura_zakupu_id: int
+) -> tuple[date | None, str | None]:
+    """Termin płatności faktury zakupu z dokumentu KSeF albo powód jego
+    braku. Odmowa odczytu (brak pliku, zły XML, brak elementu) zostaje
+    powodem na liście, nie wyjątkiem i nie podstawioną datą."""
+    try:
+        termin = faktury_odtworz.termin_platnosci_zakupu_z_xml(conn, faktura_zakupu_id)
+    except (ValueError, OSError) as blad:
+        return None, str(blad)
+    if termin is None:
+        return None, "faktura nie ma elementu TerminPlatnosci w XML"
+    return termin, None
+
+
+def _zakupy_prognozy(
+    conn: sqlite3.Connection, na_dzien: date
+) -> tuple[ZakupNieoplaccony, ...]:
+    """Nieopłacone faktury zakupu: bez dopasowanej pozycji wyciągu i bez
+    pominięcia. Termin czyta z dokumentu KSeF (`_termin_zakupu`), tak jak
+    raport rozrachunków czyta termin sprzedaży; bez terminu nie ma daty."""
+    conn.row_factory = sqlite3.Row
+    wiersze = conn.execute(
+        """
+        SELECT id, numer_faktury, sprzedawca_nazwa, brutto, waluta
+          FROM faktura_zakupu AS f
+         WHERE NOT EXISTS (
+                   SELECT 1 FROM wyciag_pozycja AS w
+                    WHERE w.faktura_zakupu_id = f.id
+               )
+           AND NOT EXISTS (
+                   SELECT 1 FROM pominiecie_faktury_zakupu AS p
+                    WHERE p.faktura_zakupu_id = f.id
+               )
+         ORDER BY f.data_wystawienia, f.id
+        """
+    ).fetchall()
+    wynik: list[ZakupNieoplaccony] = []
+    for w in wiersze:
+        termin, powod = _termin_zakupu(conn, int(w["id"]))
+        brutto = _dec(w["brutto"])
+        wynik.append(
+            ZakupNieoplaccony(
+                numer=str(w["numer_faktury"]),
+                sprzedawca=str(w["sprzedawca_nazwa"] or ""),
+                brutto=brutto,
+                brutto_tekst=_kwota_w_walucie(brutto, str(w["waluta"])),
+                waluta=str(w["waluta"]),
+                termin=termin,
+                okno=_okno_terminu(termin, na_dzien),
+                powod_bez_terminu=powod,
+            )
+        )
+    return tuple(wynik)
+
+
+def _terminy_bez_kwoty(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    na_dzien: date,
+    wplaty: tuple[WplataPrognozy, ...],
+) -> tuple[PozycjaBezKwoty, ...]:
+    """Terminy obowiązków podmiotu w prognozie, których wpłata już nie
+    nazywa: złożenia deklaracji, CIT-8, sprawozdanie finansowe i inne
+    terminy z `uslugi.skrzynka.terminy_podmiotu`. Termin z pozycją
+    wpłaty tego samego dnia odpada — deadline jest wtedy widoczny przy
+    kwocie, a drugi wiersz o tym samym dniu uczyłby przewijania bez
+    czytania."""
+    koniec_90 = na_dzien + timedelta(days=HORYZONT_DNI)
+    zajete_dni = {w.termin for w in wplaty}
+    wynik: list[PozycjaBezKwoty] = []
+    for termin in uslugi_skrzynka.terminy_podmiotu(cfg, conn, na_dzien):
+        if termin.data > koniec_90 or termin.data in zajete_dni:
+            continue
+        przesuniecie = (
+            f" (przesunięty z {termin.data_ustawowa.strftime('%d.%m.%Y')}, "
+            "bo termin ustawowy przypadał w dzień wolny)"
+            if termin.data != termin.data_ustawowa
+            else ""
+        )
+        wynik.append(
+            PozycjaBezKwoty(
+                rodzaj="termin",
+                opis=f"{termin.opis}{przesuniecie}",
+                termin=termin.data,
+            )
+        )
+    wynik.sort(key=lambda p: (p.termin or date.max, p.opis))
+    return tuple(wynik)
+
+
+def _okno(
+    etykieta: str,
+    na_dzien: date,
+    do_dnia: date,
+    saldo_razem: Decimal | None,
+    wplaty: tuple[WplataPrognozy, ...],
+    naleznosci: tuple[NaleznoscPrognozy, ...],
+    zakupy: tuple[ZakupNieoplaccony, ...],
+    bez_kwoty: tuple[PozycjaBezKwoty, ...],
+) -> OknoPrognozy:
+    """Sumy jednego okna: wpływy z należności z kwotą i terminem w
+    oknie, wydatki z wpłat (`pozostalo`, także szacunków i zaległości
+    „po terminie"). Wszystko poza sumami wymienia się w `uzupelnienia`."""
+    if etykieta == "30 dni":
+        wplaty_okna = [w for w in wplaty if w.okno in ("30", "po terminie")]
+        naleznosci_okna = [n for n in naleznosci if n.okno == "30"]
+        zakupy_terminy: tuple[OknoTerminu, ...] = ("30", "po terminie")
+    else:
+        wplaty_okna = [w for w in wplaty if w.okno in ("30", "90", "po terminie")]
+        naleznosci_okna = [n for n in naleznosci if n.okno in ("30", "90")]
+        zakupy_terminy = ("30", "90", "po terminie")
+    zakupy_okna = [z for z in zakupy if z.waluta == "PLN" and z.okno in zakupy_terminy]
+    wplywy = sum((n.brutto for n in naleznosci_okna), Decimal("0"))
+    wydatki = sum(
+        (w.pozostalo for w in wplaty_okna if w.pozostalo is not None), Decimal("0")
+    ) + sum((z.brutto for z in zakupy_okna), Decimal("0"))
+    prognoza = (
+        saldo_razem + wplywy - wydatki if saldo_razem is not None else None
+    )
+
+    uzupelnienia: list[str] = []
+    if saldo_razem is None:
+        uzupelnienia.append("saldo startowe nieznane — prognoza niepoliczalna")
+    bez_kwoty_wplat = [w for w in wplaty_okna if w.kwota is None]
+    if bez_kwoty_wplat:
+        uzupelnienia.append(
+            "wpłaty bez kwoty ("
+            + ", ".join(f"{w.nazwa} za {w.okres}" for w in bez_kwoty_wplat)
+            + ") poza sumą"
+        )
+    pozycje_bez_kwoty = [
+        p
+        for p in bez_kwoty
+        if p.termin is not None and na_dzien <= p.termin <= do_dnia
+    ]
+    if pozycje_bez_kwoty:
+        uzupelnienia.append(
+            f"Pozycje bez kwoty (złożenia i terminy obowiązków) w oknie: "
+            f"{len(pozycje_bez_kwoty)} — poza sumą"
+        )
+    bez_terminu = [z for z in zakupy if z.okno == "bez terminu"]
+    if bez_terminu:
+        suma = sum((z.brutto for z in bez_terminu if z.waluta == "PLN"), Decimal("0"))
+        uzupelnienia.append(
+            f"faktury zakupu bez terminu w dokumencie ({len(bez_terminu)}, "
+            f"{formatuj_kwote(suma)} zł PLN) poza sumą"
+        )
+    obce = sorted({z.waluta for z in zakupy if z.waluta != "PLN" and z.okno in zakupy_terminy})
+    if obce:
+        uzupelnienia.append(
+            f"faktury zakupu w walucie obcej ({', '.join(obce)}) poza sumą: "
+            "program nie przelicza ich kursem"
+        )
+    if etykieta == "90 dni":
+        po_terminie = [n for n in naleznosci if n.okno == "po terminie"]
+        if po_terminie:
+            suma = sum((n.brutto for n in po_terminie), Decimal("0"))
+            uzupelnienia.append(
+                f"należności po terminie ({len(po_terminie)}, "
+                f"{formatuj_kwote(suma)} zł) NIE wliczone — przyjście niepewne"
+            )
+        dalej_zakupy = [z for z in zakupy if z.okno == "dalej"]
+        if dalej_zakupy:
+            suma = sum((z.brutto for z in dalej_zakupy if z.waluta == "PLN"), Decimal("0"))
+            uzupelnienia.append(
+                f"faktury zakupu dalej niż {do_dnia.strftime('%d.%m.%Y')} "
+                f"({len(dalej_zakupy)}, {formatuj_kwote(suma)} zł PLN) poza prognozą"
+            )
+        dalej = [n for n in naleznosci if n.okno == "dalej"]
+        if dalej:
+            suma = sum((n.brutto for n in dalej), Decimal("0"))
+            uzupelnienia.append(
+                f"należności dalej niż {do_dnia.strftime('%d.%m.%Y')} "
+                f"({len(dalej)}, {formatuj_kwote(suma)} zł) poza prognozą"
+            )
+    return OknoPrognozy(
+        etykieta=etykieta,
+        do_dnia=do_dnia,
+        wplywy=wplywy,
+        wydatki=wydatki,
+        prognoza=prognoza,
+        wplywy_tekst=f"{formatuj_kwote(wplywy)} zł",
+        wydatki_tekst=f"{formatuj_kwote(wydatki)} zł",
+        prognoza_tekst=(
+            f"{formatuj_kwote(prognoza)} zł" if prognoza is not None else "—"
+        ),
+        uzupelnienia=tuple(uzupelnienia),
+    )
+
+
+def prognoza_gotowki(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, dzisiaj: date | None = None
+) -> PrognozaGotowki:
+    """Prognoza gotówki na 30 i 90 dni — czysty odczyt, patrz docstring
+    modułu. `dzisiaj` jest jawnym dniem prognozy (domyślnie z zegara);
+    testy podają dzień jawny, żeby wynik był powtarzalny."""
+    na_dzien = dzisiaj if dzisiaj is not None else date.today()
+    koniec_30 = na_dzien + timedelta(days=OKNO_KROTKIE_DNI)
+    koniec_90 = na_dzien + timedelta(days=HORYZONT_DNI)
+
+    salda, saldo_razem, saldo_powod = _salda(conn)
+    wplaty, bez_kwoty_wplat, powody_wplat = _wplaty_prognozy(cfg, conn, na_dzien)
+    zaleglosci_wplaty, bez_kwoty_zaleglosci, nie_sprawdzono = _zaleglosci_prognozy(
+        cfg, conn, na_dzien
+    )
+    wplaty = tuple(sorted((*wplaty, *zaleglosci_wplaty), key=lambda w: (w.termin, w.nazwa, w.okres)))
+    bez_kwoty = (*bez_kwoty_wplat, *bez_kwoty_zaleglosci)
+    bez_kwoty_terminy = _terminy_bez_kwoty(cfg, conn, na_dzien, wplaty)
+    bez_kwoty = (*bez_kwoty, *bez_kwoty_terminy)
+
+    naleznosci = _naleznosci_prognozy(conn, na_dzien)
+    zakupy = _zakupy_prognozy(conn, na_dzien)
+
+    okno_30 = _okno(
+        "30 dni",
+        na_dzien,
+        koniec_30,
+        saldo_razem,
+        wplaty,
+        naleznosci,
+        zakupy,
+        bez_kwoty,
+    )
+    okno_90 = _okno(
+        "90 dni",
+        na_dzien,
+        koniec_90,
+        saldo_razem,
+        wplaty,
+        naleznosci,
+        zakupy,
+        bez_kwoty,
+    )
+
+    uwagi: list[str] = [
+        "Kwoty wpłat pochodzą z rozliczenia miesiąca (`uslugi.rozliczenie"
+        ".platnosci_miesiaca`), terminy obowiązków z tego samego źródła "
+        "co Skrzynka i Pulpit; prognoza nie liczy podatku sama.",
+    ]
+    if saldo_powod:
+        uwagi.append(saldo_powod)
+    for saldo in salda:
+        if saldo.waluta_nieustalona:
+            uwagi.append(
+                f"Rachunek {saldo.rachunek}: waluta rachunku nieustalona w "
+                "kartotece, przyjęto zł; ustaw walutę w Rachunkach bankowych."
+            )
+    uwagi.extend(powody_wplat)
+    uwagi.extend(nie_sprawdzono)
+
+    return PrognozaGotowki(
+        na_dzien=na_dzien,
+        horyzont=koniec_90,
+        salda=salda,
+        saldo_razem=saldo_razem,
+        saldo_razem_tekst=(
+            f"{formatuj_kwote(saldo_razem)} zł" if saldo_razem is not None else "—"
+        ),
+        saldo_powod=saldo_powod,
+        wplaty=wplaty,
+        naleznosci=naleznosci,
+        zakupy=zakupy,
+        bez_kwoty=bez_kwoty,
+        okno_30=okno_30,
+        okno_90=okno_90,
+        nie_sprawdzono=nie_sprawdzono,
+        uwagi=tuple(uwagi),
+    )

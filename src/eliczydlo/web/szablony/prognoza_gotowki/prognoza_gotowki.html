@@ -1,0 +1,131 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import komunikat with context %}
+{% block tytul %}Prognoza gotówki{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/rozliczenie.css') }}">{% endblock %}
+{% block podtytul %}<p class="podtytul">Saldo z wyciągów i ruchy oczekiwane w oknach 30 i 90 dni</p>{% endblock %}
+{% block tresc %}
+{% if odmowa %}
+<section>
+  {{ komunikat("blad", "Nie udało się wczytać prognozy. " ~ odmowa) }}
+</section>
+{% elif dane %}
+<section aria-labelledby="naglowek-prognozy">
+  <div class="karta-naglowek"><h2 id="naglowek-prognozy">Podsumowanie na {{ dane.na_dzien }}</h2></div>
+  <div class="kafelki kafelki-wyliczen" id="kafle-prognoza">
+    <div class="kafelek">
+      <span class="kafelek-ikona" aria-hidden="true"><svg class="ikona"><use href="{{ statyka('ikony.svg') }}#bank"/></svg></span>
+      <div class="podpis">Saldo z wyciągów<span class="wizualnie-ukryty">: </span></div>
+      <div class="wartosc">{{ dane.saldo_razem }}</div>
+    </div>
+    <div class="kafelek">
+      <span class="kafelek-ikona" aria-hidden="true"><svg class="ikona"><use href="{{ statyka('ikony.svg') }}#portfel"/></svg></span>
+      <div class="podpis">Prognoza na {{ dane.okno_30.etykieta }} (do {{ dane.okno_30.do_dnia }})<span class="wizualnie-ukryty">: </span></div>
+      <div class="wartosc">{{ dane.okno_30.prognoza }}</div>
+    </div>
+    <div class="kafelek">
+      <span class="kafelek-ikona" aria-hidden="true"><svg class="ikona"><use href="{{ statyka('ikony.svg') }}#kalendarz"/></svg></span>
+      <div class="podpis">Prognoza na {{ dane.okno_90.etykieta }} (do {{ dane.okno_90.do_dnia }})<span class="wizualnie-ukryty">: </span></div>
+      <div class="wartosc">{{ dane.okno_90.prognoza }}</div>
+    </div>
+  </div>
+  {% for saldo in dane.salda %}
+    <p class="podtytul">Rachunek {{ saldo.rachunek }}: {{ saldo.saldo }}{% if saldo.na_dzien %} (stan {{ saldo.na_dzien }}){% endif %}</p>
+    {% if saldo.powod %}<p class="podtytul">{{ saldo.rachunek }}: {{ saldo.powod }}</p>{% endif %}
+  {% endfor %}
+  {% for okno in (dane.okno_30, dane.okno_90) %}
+    <p class="podtytul">{{ okno.etykieta }}: wpływy {{ okno.wplywy }}, wydatki {{ okno.wydatki }}.</p>
+    {% for u in okno.uzupelnienia %}<p class="podtytul">Poza sumą ({{ okno.etykieta }}): {{ u }}.</p>{% endfor %}
+  {% endfor %}
+  {% for uwaga in dane.uwagi %}<p class="podtytul">{{ uwaga }}</p>{% endfor %}
+</section>
+<section aria-labelledby="naglowek-wplat">
+  <div class="karta-naglowek"><h2 id="naglowek-wplat">Wpłaty podatków i ZUS</h2></div>
+  {% if not dane.wplaty %}
+    {{ komunikat("info", "Brak wpłat podatków i ZUS z terminem w oknach prognozy.") }}
+  {% else %}
+    <div class="tabela-przewijana">
+      <table class="tabela" id="prognoza-wplaty">
+        <thead><tr><th scope="col">Termin</th><th scope="col">Okno</th><th scope="col">Wpłata</th><th scope="col" class="liczba">Do zapłaty</th><th scope="col">Uwaga</th></tr></thead>
+        <tbody>
+        {% for w in dane.wplaty %}
+          <tr>
+            <td data-label="Termin">{{ w.termin }}</td>
+            <td data-label="Okno">{{ w.okno }}</td>
+            <td data-label="Wpłata">{{ w.nazwa }}</td>
+            <td data-label="Do zapłaty" class="liczba">{{ w.do_zaplaty }}</td>
+            <td data-label="Uwaga">{{ w.uwaga }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+</section>
+<section aria-labelledby="naglowek-naleznosci">
+  <div class="karta-naglowek"><h2 id="naglowek-naleznosci">Należności — nieopłacone faktury sprzedaży</h2></div>
+  {% if not dane.naleznosci %}
+    {{ komunikat("info", "Brak nieopłaconych faktur sprzedaży.") }}
+  {% else %}
+    <div class="tabela-przewijana">
+      <table class="tabela" id="prognoza-naleznosci">
+        <thead><tr><th scope="col">Termin</th><th scope="col">Okno</th><th scope="col">Faktura</th><th scope="col">Kontrahent</th><th scope="col" class="liczba">Kwota</th></tr></thead>
+        <tbody>
+        {% for n in dane.naleznosci %}
+          <tr>
+            <td data-label="Termin">{{ n.termin }}</td>
+            <td data-label="Okno">{{ n.okno }}</td>
+            <td data-label="Faktura">{{ n.numer }}</td>
+            <td data-label="Kontrahent">{{ n.kontrahent }}</td>
+            <td data-label="Kwota" class="liczba">{{ n.kwota }}</td>
+          </tr>
+          {% if n.powod_bez_terminu %}<tr><td colspan="5">{{ n.powod_bez_terminu }}</td></tr>{% endif %}
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+</section>
+<section aria-labelledby="naglowek-bez-kwoty">
+  <div class="karta-naglowek"><h2 id="naglowek-bez-kwoty">Faktury zakupu nieopłacone i pozycje bez kwoty</h2></div>
+  {% if dane.zakupy %}
+    <div class="tabela-przewijana">
+      <table class="tabela" id="prognoza-zakupy">
+        <thead><tr><th scope="col">Termin</th><th scope="col">Okno</th><th scope="col">Faktura zakupu</th><th scope="col">Sprzedawca</th><th scope="col" class="liczba">Kwota</th><th scope="col">Uwaga</th></tr></thead>
+        <tbody>
+        {% for z in dane.zakupy %}
+          <tr>
+            <td data-label="Termin">{{ z.termin }}</td>
+            <td data-label="Okno">{{ z.okno }}</td>
+            <td data-label="Faktura zakupu">{{ z.numer }}</td>
+            <td data-label="Sprzedawca">{{ z.sprzedawca }}</td>
+            <td data-label="Kwota" class="liczba">{{ z.kwota }}</td>
+            <td data-label="Uwaga">{{ z.powod_bez_terminu }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="podtytul">Faktury zakupu z terminem z dokumentu KSeF wchodzą do wydatków okna, w którym termin wpada. Bez terminu, w walucie obcej albo dalej niż 90 dni stoją poza sumą.</p>
+  {% else %}
+    <p class="podtytul">Nieopłacone faktury zakupu: brak.</p>
+  {% endif %}
+  {% if dane.bez_kwoty %}
+    <div class="tabela-przewijana">
+      <table class="tabela" id="prognoza-bez-kwoty">
+        <thead><tr><th scope="col">Termin</th><th scope="col">Rodzaj</th><th scope="col">Opis</th></tr></thead>
+        <tbody>
+        {% for p in dane.bez_kwoty %}
+          <tr>
+            <td data-label="Termin">{{ p.termin }}</td>
+            <td data-label="Rodzaj">{{ p.rodzaj }}</td>
+            <td data-label="Opis">{{ p.opis }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="podtytul">Złożenia, terminy obowiązków i wpłaty bez kwoty stoją na tej liście i nie wchodzą do sum okien.</p>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

@@ -109,6 +109,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pobierz_platnosci_miesiaca",
         "pobierz_podsumowanie_zamkniecia",
         "pobierz_pozycje_remanentu",
+        "pobierz_prognoze_gotowki",
         "pobierz_profil_cit",
         "pobierz_regule_obowiazujaca",
         "pobierz_remanenty_roku",

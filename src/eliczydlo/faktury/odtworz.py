@@ -294,24 +294,52 @@ def termin_platnosci_z_xml(conn: sqlite3.Connection, faktura_id: int) -> date | 
             f"Faktura sprzedaży #{faktura_id} nie ma zapisanego XML "
             "(sciezka_xml jest pusta), więc nie ma z czego przeczytać terminu."
         )
-    sciezka = Path(wiersz["sciezka_xml"])
+    return _termin_z_dokumentu(
+        Path(wiersz["sciezka_xml"]), f"faktury sprzedaży #{faktura_id}"
+    )
+
+
+def termin_platnosci_zakupu_z_xml(
+    conn: sqlite3.Connection, faktura_zakupu_id: int
+) -> date | None:
+    """Termin płatności z DOKUMENTU faktury zakupu (KSeF, FA(3)) — ten sam
+    odczyt co dla sprzedaży. Brak wiersza, pustej ścieżki, pliku albo
+    poprawnego XML to `ValueError` z powodem; brak elementu terminu to
+    `None`, a wołający nie podstawia wtedy daty."""
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT sciezka_xml FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
+    ).fetchone()
+    if wiersz is None:
+        raise ValueError(f"Nie ma faktury zakupu #{faktura_zakupu_id}.")
+    if not wiersz["sciezka_xml"]:
+        raise ValueError(
+            f"Faktura zakupu #{faktura_zakupu_id} nie ma zapisanego XML "
+            "(sciezka_xml jest pusta), więc nie ma z czego przeczytać terminu."
+        )
+    return _termin_z_dokumentu(
+        Path(wiersz["sciezka_xml"]), f"faktury zakupu #{faktura_zakupu_id}"
+    )
+
+
+def _termin_z_dokumentu(sciezka: Path, opis: str) -> date | None:
+    """Wspólny odczyt `Platnosc/TerminPlatnosci/Termin` z pliku FA(3)."""
     if not sciezka.is_file():
         raise ValueError(
-            f"Plik XML faktury sprzedaży #{faktura_id} ({sciezka}) nie istnieje, "
+            f"Plik XML {opis} ({sciezka}) nie istnieje, "
             "więc nie ma z czego przeczytać terminu."
         )
     try:
         root = etree.fromstring(sciezka.read_bytes())
     except etree.XMLSyntaxError as blad:
         raise ValueError(
-            f"Plik XML faktury sprzedaży #{faktura_id} ({sciezka}) nie jest "
-            f"poprawnym XML: {blad}"
+            f"Plik XML {opis} ({sciezka}) nie jest poprawnym XML: {blad}"
         ) from blad
     fa = root.find("f:Fa", _NS)
     if fa is None:
         raise ValueError(
-            f"Plik XML faktury sprzedaży #{faktura_id} ({sciezka}) nie ma "
-            "elementu Fa — to nie wygląda na FA(3) tego programu."
+            f"Plik XML {opis} ({sciezka}) nie ma elementu Fa — to nie wygląda "
+            "na FA(3) tego programu."
         )
     termin = _tekst_opcjonalny(fa, _SCIEZKA_TERMINU)
     return date.fromisoformat(termin) if termin is not None else None

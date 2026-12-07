@@ -5279,6 +5279,89 @@ def _polecenie_bank_rozrachunki(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_prognoza_gotowki(args: argparse.Namespace) -> int:
+    """`prognoza gotowki` — saldo z wyciągów, wpływy z nieopłaconych
+    faktur sprzedaży, wydatki z faktur zakupu i z wpłat podatków oraz
+    ZUS z terminarza, w oknach 30 i 90 dni. Czysty odczyt; kwoty bierze
+    z tych samych funkcji co ekran „Płatności" i Skrzynka."""
+    from eliczydlo.uslugi import prognoza_gotowki as uslugi_prognoza_gotowki
+    from eliczydlo.core.kwoty import formatuj_kwote
+
+    na_dzien = date.fromisoformat(args.na_dzien) if args.na_dzien else date.today()
+    cfg, conn = _otworz_baze(args)
+    try:
+        dane = uslugi_prognoza_gotowki.prognoza_gotowki(cfg, conn, dzisiaj=na_dzien)
+    finally:
+        conn.close()
+
+    print(f"Prognoza gotówki na {dane.na_dzien.isoformat()} (horyzont {dane.horyzont.isoformat()})")
+    if dane.saldo_razem is not None:
+        print(f"  saldo z wyciągów: {formatuj_kwote(dane.saldo_razem)} zł")
+        for saldo in dane.salda:
+            stan = f" (stan {saldo.na_dzien.isoformat()})" if saldo.na_dzien else ""
+            print(f"    {saldo.rachunek}: {saldo.saldo_tekst}{stan}")
+            if saldo.powod:
+                print(f"      {saldo.powod}")
+    else:
+        print(f"  saldo z wyciągów: — ({dane.saldo_powod})")
+    for okno in (dane.okno_30, dane.okno_90):
+        print(f"  okno {okno.etykieta} (do {okno.do_dnia.isoformat()}):")
+        print(f"    wpływy: {formatuj_kwote(okno.wplywy)} zł")
+        print(f"    wydatki: {formatuj_kwote(okno.wydatki)} zł")
+        prognoza = (
+            f"{formatuj_kwote(okno.prognoza)} zł" if okno.prognoza is not None else "—"
+        )
+        print(f"    prognoza salda: {prognoza}")
+        for uzupelnienie in okno.uzupelnienia:
+            print(f"    poza sumą: {uzupelnienie}")
+    for uwaga in dane.uwagi:
+        print(f"  uwaga: {uwaga}")
+
+    if dane.wplaty:
+        print("Wpłaty podatków i ZUS:")
+        for w in dane.wplaty:
+            do_zaplaty = (
+                f"{formatuj_kwote(w.pozostalo)} zł" if w.pozostalo is not None else "—"
+            )
+            dopisek = " [szacunek z poprzedniego miesiąca]" if w.szacunek else ""
+            print(
+                f"  [{w.okno}] {w.termin.isoformat()}  {w.nazwa} za {w.okres} "
+                f"— do zapłaty {do_zaplaty}{dopisek}"
+            )
+    else:
+        print("Wpłaty podatków i ZUS: brak w oknach prognozy.")
+    if dane.naleznosci:
+        print("Należności (nieopłacone faktury sprzedaży):")
+        for n in dane.naleznosci:
+            termin = n.termin.isoformat() if n.termin else "bez terminu"
+            print(
+                f"  [{n.okno}] {termin}  {n.numer}  {n.kontrahent} "
+                f"— {formatuj_kwote(n.brutto)} zł"
+            )
+            if n.powod_bez_terminu:
+                print(f"    bez terminu: {n.powod_bez_terminu}")
+    else:
+        print("Należności: brak nieopłaconych faktur sprzedaży.")
+    if dane.zakupy:
+        print("Faktury zakupu nieopłacone (termin z dokumentu KSeF):")
+        for z in dane.zakupy:
+            termin = z.termin.isoformat() if z.termin else "bez terminu"
+            print(
+                f"  [{z.okno}] {termin}  {z.numer}  {z.sprzedawca} — "
+                f"{formatuj_kwote(z.brutto)} zł ({z.waluta})"
+            )
+            if z.powod_bez_terminu:
+                print(f"    bez terminu: {z.powod_bez_terminu}")
+    else:
+        print("Faktury zakupu nieopłacone: brak.")
+    if dane.bez_kwoty:
+        print("Bez kwoty (złożenia, terminy obowiązków, wpłaty bez kwoty):")
+        for p in dane.bez_kwoty:
+            termin = p.termin.isoformat() if p.termin else "—"
+            print(f"  [{p.rodzaj}] {termin}  {p.opis}")
+    return 0
+
+
 def _polecenie_bank_rachunek_dodaj(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import bank as uslugi_bank
 
@@ -6721,6 +6804,8 @@ def _polecenie_web_konto_zmien_haslo(args: argparse.Namespace) -> int:
 def _polecenie_import_historii_fa3(args: argparse.Namespace) -> int:
     """Podgląd partii plików FA(3), z --zatwierdz wstawienie do
     rejestru `faktura_import`. Bez --zatwierdz nic nie zapisuje."""
+    from pathlib import Path
+
     from eliczydlo.uslugi import import_historii as uslugi_import
 
     sciezki = [Path(p) for p in args.pliki]
@@ -9096,6 +9181,27 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--powod", required=True, help="powód wycofania rachunku z użycia"
     )
 
+    # --- prognoza ---
+    prognoza_parser = subparsers.add_parser(
+        "prognoza", help="prognoza gotówki na 30 i 90 dni"
+    )
+    prognoza_sub = prognoza_parser.add_subparsers(dest="prognoza_polecenie")
+
+    prognoza_gotowki_parser = prognoza_sub.add_parser(
+        "gotowki",
+        help=(
+            "saldo z wyciągów, wpływy z nieopłaconych faktur sprzedaży, "
+            "wydatki z faktur zakupu i z wpłat podatków oraz ZUS z terminarza"
+        ),
+    )
+    prognoza_gotowki_parser.add_argument(
+        "--na-dzien",
+        default=None,
+        dest="na_dzien",
+        metavar="YYYY-MM-DD",
+        help="dzień prognozy; domyślnie dzisiaj",
+    )
+
     # --- rejestr VAT ---
     rejestr_vat_parser = subparsers.add_parser(
         "rejestr-vat", help="eksport audytowy rejestru VAT sprzedaży i zakupu"
@@ -10150,6 +10256,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_bank_rachunek_lista(args)
             if args.rachunek_polecenie == "dezaktywuj":
                 return _polecenie_bank_rachunek_dezaktywuj(args)
+
+    if args.polecenie == "prognoza":
+        if args.prognoza_polecenie == "gotowki":
+            return _polecenie_prognoza_gotowki(args)
 
     if args.polecenie == "rejestr-vat":
         if args.rejestr_vat_polecenie == "eksportuj-sprzedaz":
