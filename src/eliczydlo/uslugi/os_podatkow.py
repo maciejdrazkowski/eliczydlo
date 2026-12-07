@@ -93,6 +93,9 @@ KOD_BRAK_STAWEK_DLA_ROKU = "podatki.brak_stawek_dla_roku"
 #: wynik idzie wprost do okna, strony i wydruku.
 FORMA_NIEZNANA = "nieznana"
 
+#: Forma ryczałtu ewidencjonowanego, tak jak zapisuje ją profil (`profil.FORMY_OPODATKOWANIA`).
+FORMA_RYCZALT = "ryczalt"
+
 #: Formy, dla których silnik liczy dochód z księgi. Ryczałt ma przychód poza
 #: tym wyliczeniem, więc dochodu dla niego nie liczymy.
 _FORMY_Z_DOCHODEM = ("skala", "liniowy")
@@ -107,7 +110,9 @@ ZALOZENIE_TEMPA = (
     "ostatnim miesiącu z wpisem. Zamknięty miesiąc z wpisem liczy się jako wpisany "
     "w całości. Otwarty bieżący miesiąc VAT, już częściowo wpisany, liczy się jako "
     "większa z kwot: wpisane w nim albo tempo. Dla dochodu z księgi prognoza to "
-    "tempo razy 12. W roku zakończonym prognozy nie ma: wynik roku to zużycie. "
+    "tempo razy 12; dla daniny liniowej tempo razy 12 minus odliczenie składki "
+    "zdrowotnej, które w każdym miesiącu jest ucięte limitem roku. W roku zakończonym "
+    "prognozy nie ma: wynik roku to zużycie. "
     "To opis tego, co już wpisałeś do księgi, nie obietnica."
 )
 
@@ -135,7 +140,7 @@ _ZASTRZEZENIE_KSIEGA = (
 )
 
 _ZASTRZEZENIE_DANINA_LINIOWY = (
-    "Dolne oszacowanie: liczony jest tylko dochod z księgi za zamknięte miesiące "
+    "Dolne oszacowanie: liczony jest tylko dochód z księgi za zamknięte miesiące "
     "(wpisy z miesięcy otwartych nie wchodzą do dochodu). Podstawa jest pomniejszona o "
     "składkę zdrowotną zapłaconą do końca miesiąca odczytu, nie więcej niż limit roku "
     "(art. 30h ust. 2 pkt 1 ustawy o PIT). Dochody spoza księgi (np. etat, najem) mogą "
@@ -336,16 +341,61 @@ def _numer_miesiaca_przekroczenia(
     return max(pelne + 1, ostatni + 1)
 
 
+@dataclass(frozen=True)
+class _SeriaDaniny:
+    """Prognoza daniny liniowej z jednej serii: kwota na koniec roku, miesiąc
+    przekroczenia i tempo dochodu wyświetlane obok. Wszystkie trzy wynikają z
+    `P(n) = dochod / m * n - min(zaplacone_zamkniete + tempo_wplat * (n - ostatni), limit)`,
+    czyli z tej samej definicji, nie z dwóch modeli."""
+
+    prognoza_konca: Decimal
+    numer_przekroczenia: int | None
+    tempo_dochodu: Decimal
+
+
+def _seria_daniny_liniowej(
+    *,
+    prog: Decimal,
+    dochod: Decimal,
+    miesiace: int,
+    ostatni: int,
+    zaplacone_zamkniete: Decimal,
+    limit: Decimal,
+) -> _SeriaDaniny:
+    """Seria `P(n)` dla n = ostatni+1 .. 12 (patrz `_SeriaDaniny`). Odliczenie w każdym
+    miesiącu jest ucięte limitem roku, więc wpłata roczna z góry nie rośnie ponad limit.
+    Wywołujący gwarantuje `miesiace > 0`."""
+    tempo_dochodu = dochod / Decimal(miesiace)
+    tempo_wplat = zaplacone_zamkniete / Decimal(miesiace)
+
+    def podstawa(n: int) -> Decimal:
+        odliczenie = min(zaplacone_zamkniete + tempo_wplat * Decimal(n - ostatni), limit)
+        return tempo_dochodu * Decimal(n) - odliczenie
+
+    numer = next(
+        (n for n in range(ostatni + 1, 13) if podstawa(n) > prog),
+        None,
+    )
+    return _SeriaDaniny(
+        prognoza_konca=podstawa(12),
+        numer_przekroczenia=numer,
+        tempo_dochodu=tempo_dochodu,
+    )
+
+
 def _numer_przekroczenia_rzutu(
     prog: Decimal, uzycie: Decimal, tempo: Decimal, ostatni: int
 ) -> int | None:
-    """Numer pierwszego miesiąca roku, w którym zużycie wpisane plus tempo na
-    kolejne miesiące bez wpisu PRZEKRACZA próg. `ostatni` to numer ostatniego
-    miesiąca z wpisem; tempo dolicza się od następnego. None, gdy tempo nie
-    rośnie albo przekroczenie wypadłoby po grudniu."""
+    """Numer pierwszego miesiąca roku, w którym seria `S(n)` PRZEKRACZA próg, gdzie
+    `S(ostatni)` to zużycie (w tym dopełnienie bieżącego miesiąca) i każdy miesiąc
+    po `ostatni` dokłada tempo. Jeśli zużycie już przekracza próg, przekroczenie wypadło
+    w miesiącu `ostatni` (bieżącym), a nie w następnym. None, gdy tempo nie rośnie albo
+    przekroczenie wypadłoby po grudniu."""
+    if uzycie > prog:
+        return ostatni
     if tempo <= 0:
         return None
-    k = max(int((prog - uzycie) // tempo), 0) + 1
+    k = int((prog - uzycie) // tempo) + 1
     numer = ostatni + k
     return numer if numer <= 12 else None
 
@@ -371,7 +421,7 @@ def _prognoza(
     skutek_przekroczenia: str | None = None,
     dopelnienie_biezacego: Decimal = _ZERO,
     rok_zakonczony: bool = False,
-    prognoza_nadpisana: Decimal | None = None,
+    seria: _SeriaDaniny | None = None,
 ) -> tuple[Decimal | None, str | None, str | None]:
     """(prognoza_konca_roku, miesiac_przekroczenia, opis), zawsze spójne ze
     statusem. Bez zamkniętych miesięcy tempa nie ma, więc nie ma prognozy.
@@ -383,7 +433,7 @@ def _prognoza(
     poniżej zużycia już wpisanego. Dla dochodu z księgi (`z_ksiegi`) nie ma
     takiej podłogi, bo dochód może być ujemny, a zdania mówią „przy tempie z
     księgi" i „nie wiadomo bez innych dochodów"."""
-    tempo = _tempo(baza, miesiace)
+    tempo = _tempo(baza, miesiace) if seria is None else seria.tempo_dochodu
     if tempo is None:
         return None, None, None
     if rok_zakonczony:
@@ -396,11 +446,9 @@ def _prognoza(
         return uzycie.quantize(_GROSZ), None, (
             "rok zakończony: zużycie to wynik roku, bez prognozy"
         )
-    if prognoza_nadpisana is not None:
-        # Danina liniowa: prognoza podstawy to dochod z tempa razy 12 minus prognoza
-        # odliczenia z limitem (nie tempo podstawy razy 12, bo to ekstrapolowałoby odliczenie
-        # bez cięcia limitem).
-        prognoza_konca = prognoza_nadpisana.quantize(_GROSZ)
+    if seria is not None:
+        # Danina liniowa: kwota, miesiąc i tempo z jednej serii `_SeriaDaniny`.
+        prognoza_konca = seria.prognoza_konca.quantize(_GROSZ)
     elif z_ksiegi:
         prognoza_konca = (tempo * Decimal("12")).quantize(_GROSZ)
     else:
@@ -424,7 +472,9 @@ def _prognoza(
             )
         return prognoza_konca, None, opis
 
-    if z_ksiegi:
+    if seria is not None:
+        numer = seria.numer_przekroczenia
+    elif z_ksiegi:
         numer = _numer_miesiaca_przekroczenia(prog, baza, miesiace, ostatni) if baza > 0 else None
     else:
         numer = _numer_przekroczenia_rzutu(
@@ -508,7 +558,7 @@ def _pozycja_z_prog(
     skutek_przekroczenia: str | None = None,
     dopelnienie_biezacego: Decimal = _ZERO,
     rok_zakonczony: bool = False,
-    prognoza_nadpisana: Decimal | None = None,
+    seria: _SeriaDaniny | None = None,
 ) -> PozycjaProgu:
     """Pozycja liczbowa: status z porównania PEŁNEGO zużycia z progiem, zapas i
     prognoza z tempa (`baza` z zamkniętych miesięcy).
@@ -535,7 +585,7 @@ def _pozycja_z_prog(
         else:
             status = STATUS_PRZED_PROGIEM
 
-    tempo = _tempo(baza, miesiace)
+    tempo = _tempo(baza, miesiace) if seria is None else seria.tempo_dochodu
     prognoza_konca, miesiac, opis = _prognoza(
         status=status,
         prog=prog,
@@ -548,7 +598,7 @@ def _pozycja_z_prog(
         skutek_przekroczenia=skutek_przekroczenia,
         dopelnienie_biezacego=dopelnienie_biezacego,
         rok_zakonczony=rok_zakonczony,
-        prognoza_nadpisana=prognoza_nadpisana,
+        seria=seria,
     )
     return PozycjaProgu(
         nazwa=nazwa,
@@ -734,20 +784,19 @@ def _pozycja_limit_zdrowotnej(
 
 def _odliczenie_zdrowotnej(
     conn: sqlite3.Connection, *, forma: str, rok: int, dzisiaj: date, zamkniete: tuple[str, ...]
-) -> tuple[Decimal | None, Decimal | None, Decimal | None, str | None]:
+) -> tuple[Decimal | None, Decimal | None, Decimal | None, Decimal | None, str | None]:
     """Odliczenie składki zdrowotnej, które danina odejmuje od dochodu (art. 30h ust. 2
-    pkt 1 ustawy o PIT): (do dnia odczytu, z wpłat zamkniętych miesięcy, prognoza
-    odliczenia na rok, powód braku). Liczy je ta sama funkcja co zeznanie roczne,
-    `obliczenia.odliczenie_skladki_zdrowotnej`, z limitem roku czytanym na 1 grudnia.
-    Prognoza odliczenia to zapłacone w zamkniętych miesiącach plus tempo wpłat na miesiące
-    bez wpisu, ale nigdy ponad limit roku (LOW recenzji 3: wpłata roczna z góry nie może
-    być ekstrapolowana bez cięcia). Odliczenie ma tylko forma liniowa."""
+    pkt 1 ustawy o PIT): (do dnia odczytu, z wpłat zamkniętych miesięcy po limicie, suma
+    wpłat zamkniętych miesięcy PRZED limitem, limit roku, powód braku). Liczy je ta sama
+    funkcja co zeznanie roczne, `obliczenia.odliczenie_skladki_zdrowotnej`, z limitem roku
+    czytanym na 1 grudnia. Prognozy odliczenia nie liczy tu: liczy ją seria daniny, z tej
+    samej sumy i limitu. Odliczenie ma tylko forma liniowa."""
     if forma != "liniowy":
-        return _ZERO, _ZERO, _ZERO, None
+        return _ZERO, _ZERO, _ZERO, _ZERO, None
     klucz = rejestr_regul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY
     limit, powod = _prog_z_rejestru(klucz, rok)
     if limit is None:
-        return None, None, None, powod or "—"
+        return None, None, None, None, powod or "—"
     granica = _granica_wplat_zdrowotnych(rok, dzisiaj)
     zaplacona_do_dnia = (
         wplaty.suma_zaplacona_do_miesiaca(
@@ -760,20 +809,11 @@ def _odliczenie_zdrowotnej(
     odliczenie_zamknietych = obliczenia.odliczenie_skladki_zdrowotnej(
         zaplacona_zamknietych, limit_roczny=limit
     )
-    miesiace = len(zamkniete)
-    if miesiace == 0:
-        prognoza_odliczenia = odliczenie_zamknietych
-    else:
-        tempo_wplat = zaplacona_zamknietych / Decimal(miesiace)
-        ostatni = _ostatni_numer(zamkniete)
-        prognoza_odliczenia = obliczenia.odliczenie_skladki_zdrowotnej(
-            zaplacona_zamknietych + tempo_wplat * Decimal(12 - ostatni),
-            limit_roczny=limit,
-        )
     return (
         obliczenia.odliczenie_skladki_zdrowotnej(zaplacona_do_dnia, limit_roczny=limit),
         odliczenie_zamknietych,
-        prognoza_odliczenia.quantize(_GROSZ),
+        zaplacona_zamknietych,
+        limit,
         None,
     )
 
@@ -785,7 +825,8 @@ def _pozycja_danina(
     powod_dochodu: str | None,
     odliczenie_do_dnia: Decimal | None,
     odliczenie_zamknietych: Decimal | None,
-    prognoza_odliczenia: Decimal | None,
+    zaplacona_zamknietych: Decimal | None,
+    limit_zdrowotnej: Decimal | None,
     powod_odliczenia: str | None,
     miesiace: int,
     ostatni: int,
@@ -803,6 +844,22 @@ def _pozycja_danina(
             przepis=przepis,
             miesiace=miesiace,
             powod=_POWOD_BRAK_PROFILU.format(rok=rok),
+        )
+    if forma == FORMA_RYCZALT:
+        # Podstawa daniny (art. 30h ust. 2) to dochody z art. 27 ust. 1, 9, 9a, 30b, 30c i 30f.
+        # Przychód z ryczałtu ewidencjonowanego ma osobny regłamentację (ustawa o zryczałtowanym
+        # podatku dochodowym) i do tej podstawy nie wchodzi, więc danina z tej formy wynosi zero.
+        return _pozycja_bez_liczb(
+            status=STATUS_NIE_DOTYCZY,
+            nazwa=nazwa,
+            klucz=klucz,
+            przepis=przepis,
+            miesiace=miesiace,
+            powod=(
+                "Forma ryczałt: przychód z ryczałtu nie wchodzi do podstawy daniny solidarnościowej "
+                "(art. 30h ust. 2 ustawy o PIT: podstawa to dochody z art. 27 ust. 1, 9, 9a, "
+                "art. 30b, art. 30c i art. 30f)."
+            ),
         )
     if forma not in _FORMY_Z_DOCHODEM:
         return _pozycja_bez_liczb(
@@ -837,13 +894,14 @@ def _pozycja_danina(
         )
     uzycie_daniny = dochod
     baza_daniny = dochod
-    prognoza_nadpisana: Decimal | None = None
+    seria: _SeriaDaniny | None = None
     dopisek = ""
     if forma == "liniowy":
         if (
             odliczenie_do_dnia is None
             or odliczenie_zamknietych is None
-            or prognoza_odliczenia is None
+            or zaplacona_zamknietych is None
+            or limit_zdrowotnej is None
         ):
             return _pozycja_bez_liczb(
                 status=STATUS_NIEZNANY,
@@ -856,10 +914,13 @@ def _pozycja_danina(
         uzycie_daniny = max(dochod - odliczenie_do_dnia, _ZERO)
         baza_daniny = max(dochod - odliczenie_zamknietych, _ZERO)
         if miesiace > 0:
-            # Prognoza podstawy: dochod z tempa razy 12 minus prognoza odliczenia z limitem.
-            # Dochod z tempa to `dochod / n * 12`, bo `dochod` to suma zamkniętych miesięcy.
-            prognoza_nadpisana = max(
-                dochod / Decimal(miesiace) * Decimal("12") - prognoza_odliczenia, _ZERO
+            seria = _seria_daniny_liniowej(
+                prog=prog,
+                dochod=dochod,
+                miesiace=miesiace,
+                ostatni=ostatni,
+                zaplacone_zamkniete=zaplacona_zamknietych,
+                limit=limit_zdrowotnej,
             )
         dopisek = (
             "; podstawa pomniejszona o składkę zdrowotną zapłaconą do dnia odczytu, nie "
@@ -885,7 +946,7 @@ def _pozycja_danina(
             _ZASTRZEZENIE_DANINA_LINIOWY if forma == "liniowy" else _ZASTRZEZENIE_KSIEGA
         ),
         rok_zakonczony=rok_zakonczony,
-        prognoza_nadpisana=prognoza_nadpisana,
+        seria=seria,
     )
 
 
@@ -951,12 +1012,14 @@ def _pozycja_vat(
     dopelnienie = _ZERO
     if (
         rok == dzisiaj.year
-        and ostatni_wpisany == dzisiaj.month
+        and ostatni_wpisany >= dzisiaj.month
         and _ostatni_numer(zamkniete) < dzisiaj.month
     ):
-        # Bieżący miesiąc jest ostatnim wpisanym, więc `12 - ostatni` go nie obejmuje,
-        # a jest on zwykle tylko częściowo wpisany (HIGH recenzji 3). Gdy bieżący miesiąc
-        # nie ma wpisu, pełne tempo już jest w `12 - ostatni`, więc nie dopisujemy go drugi raz.
+        # Bieżący miesiąc jest otwarty i leży na lub przed ostatnim wpisanym, więc `12 - ostatni`
+        # go nie obejmuje, a jest on zwykle tylko częściowo wpisany: brakująca część tempa
+        # dochodzi do niego. Gdy bieżący miesiąc nie ma wpisu i nie ma późniejszego, ostatni
+        # wpisany jest wcześniejszy, a pełne tempo już jest w `12 - ostatni`, więc nie
+        # dopisujemy go drugi raz. Wpisy późniejsze niż bieżący miesiąc są w zużyciu jako wpisane.
         wpisane_biezacy = uslugi_zwolnienie_vat.sprzedaz_okresow(
             conn, (f"{rok}-{dzisiaj.month:02d}",)
         )
@@ -1066,8 +1129,14 @@ def os_podatkow(
     miesiace = len(zamkniete)
     ostatni = _ostatni_numer(zamkniete)
     dochod, powod_dochodu = _dochod_z_ksiegi(conn, rok, zamkniete, forma)
-    odliczenie_do_dnia, odliczenie_zamknietych, prognoza_odliczenia, powod_odliczenia = (
-        _odliczenie_zdrowotnej(conn, forma=forma, rok=rok, dzisiaj=dzisiaj, zamkniete=zamkniete)
+    (
+        odliczenie_do_dnia,
+        odliczenie_zamknietych,
+        zaplacona_zamknietych,
+        limit_zdrowotnej,
+        powod_odliczenia,
+    ) = _odliczenie_zdrowotnej(
+        conn, forma=forma, rok=rok, dzisiaj=dzisiaj, zamkniete=zamkniete
     )
 
     rok_zakonczony = rok < dzisiaj.year
@@ -1090,7 +1159,8 @@ def os_podatkow(
             powod_dochodu=powod_dochodu,
             odliczenie_do_dnia=odliczenie_do_dnia,
             odliczenie_zamknietych=odliczenie_zamknietych,
-            prognoza_odliczenia=prognoza_odliczenia,
+            zaplacona_zamknietych=zaplacona_zamknietych,
+            limit_zdrowotnej=limit_zdrowotnej,
             powod_odliczenia=powod_odliczenia,
             miesiace=miesiace,
             ostatni=ostatni,

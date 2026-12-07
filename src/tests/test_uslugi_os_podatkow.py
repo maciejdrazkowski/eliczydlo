@@ -152,6 +152,24 @@ def _rok_skala(
     _zamknij_trzy_miesiace(conn, ile=ile)
 
 
+def _vat_sprzedaz_miesiecy(
+    conn: sqlite3.Connection, *, netto_na_miesiac: dict[int, str], zamknij_do: int
+) -> None:
+    """Faktury sprzedaży VAT (netto na miesiąc, stawka 23 %), a potem zamknięcie
+    miesięcy od stycznia do `zamknij_do`. Miesiące po `zamknij_do` zostają otwarte."""
+    for numer, netto in sorted(netto_na_miesiac.items()):
+        vat = str((Decimal(netto) * Decimal("0.23")).quantize(Decimal("0.01")))
+        faktura_id = _dodaj_fakture_sprzedazy(
+            conn,
+            numer=f"FV/{ROK}/{numer}",
+            data=f"{ROK}-{numer:02d}-05",
+            pozycje=(("23", netto, vat),),
+        )
+        rv.zasilanie_sprzedaz(conn, faktura_id)
+    for numer in range(1, zamknij_do + 1):
+        zamkniecie.zamknij_miesiac(conn, f"{ROK}-{numer:02d}")
+
+
 def _pozycja(dane: os_podatkow.DaneOsiPodatkow, fragment_nazwy: str) -> os_podatkow.PozycjaProgu:
     pasujace = [p for p in dane.pozycje if fragment_nazwy in p.nazwa]
     assert len(pasujace) == 1, [p.nazwa for p in dane.pozycje]
@@ -310,11 +328,37 @@ def test_danina_liniowa_odejmuje_skladke_zdrowotna(tmp_path, conn):
     assert danina.uzycie == Decimal("990900.00")
     assert danina.status == os_podatkow.STATUS_PRZED_PROGIEM_WG_KSIEGI
     assert danina.zastrzezenie is not None and danina.zastrzezenie.startswith("Dolne oszacowanie")
-    # MEDIUM 3 recenzji 3: odjęcie zdrowotnej ma być widoczne w zastrzeżeniu, nie tylko w tooltipie
-    # (dla liniowego zastrzeżenie mówi o odjęciu i nie mówi już o „odliczeniach” ogólnie).
+    # Odjęcie składki zdrowotnej ma być widoczne w zastrzeżeniu, nie tylko w podpowiedzi;
+    # dla liniowego zastrzeżenie mówi o odjęciu, a nie o „odliczeniach” ogólnie.
     assert "składkę zdrowotną" in danina.zastrzezenie
     assert "art. 30h ust. 2 pkt 1" in danina.zastrzezenie
     assert "odliczeń" not in danina.zastrzezenie
+
+
+def test_danina_liniowa_prognoza_miesiac_i_tempo_z_jednej_serii(tmp_path, conn):
+    # Jeden zamknięty miesiąc (styczeń): dochód z księgi 85 000 zł, wpłata składki
+    # zdrowotnej 14 100 zł (limit odliczenia 2026: 14 100 zł).
+    # Seria dla n = miesiąc koniec roku:
+    #   P(n) = 85 000 * n - min(14 100 + 14 100 * (n - 1), 14 100) = 85 000 * n - 14 100
+    # P(11) = 920 900 <= 1 000 000 < P(12) = 1 005 900, więc przekroczenie wypada w grudniu.
+    # Kolumna tempo to tempo dochodu, 85 000 zł, z tego samego wzoru co prognoza, a nie
+    # dochód po odjęciu składki (70 900 zł) z innego modelu.
+    _profil(conn, forma="liniowy", status_vat="zwolniony")
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0")
+    )
+    _wpis(conn, miesiac=f"{ROK}-01", przychod="85000.00", koszty="0.00")
+    _zamknij_trzy_miesiace(conn, ile=1)
+    _wplata_zdrowotnej(conn, data="2026-01-20", kwota="14100.00")
+
+    dane = os_podatkow.os_podatkow(_cfg(tmp_path, forma="liniowy"), conn, ROK, dzisiaj=DZISIAJ)
+    danina = _pozycja(dane, "Danina")
+
+    assert danina.tempo == Decimal("85000.00")
+    assert danina.prognoza_konca_roku == Decimal("1005900.00")
+    assert danina.prognoza_konca_roku == Decimal("85000.00") * 12 - Decimal("14100.00")
+    assert danina.miesiac_przekroczenia == "2026-12"
+    assert "2026-12" in (danina.prognoza_opis or "")
 
 
 # --- VAT: czynny podatnik, zużycie limitu, rok bez wartości --------------
@@ -489,7 +533,7 @@ def test_formatuj_pokazuje_statusy_powody_i_zalozenie(tmp_path, conn):
     assert dane.zalozenie_tempa in wydruk
 
 
-# --- BLOCKER 1: rejestr i forma czytane na 1 grudnia roku osi ---------------
+# --- rejestr i forma czytane na 1 grudnia roku osi -------------------------
 
 
 def test_rok_osi_czyta_limit_zdrowotnej_z_1_grudnia_tego_roku(tmp_path, conn):
@@ -535,7 +579,7 @@ def test_brak_profilu_na_1_grudnia_roku_to_forma_nieznana(tmp_path, conn):
         assert pozycja.powod and "1.12.2025" in pozycja.powod, fragment
 
 
-# --- BLOCKER 2: tempo ujemne albo zerowe nie daje miesiąca przekroczenia -----
+# --- tempo ujemne albo zerowe nie daje miesiąca przekroczenia ---------------
 
 
 @pytest.mark.parametrize(("przychod", "koszty"), [("10000.00", "20000.00"), ("0.00", "0.00")])
@@ -564,7 +608,7 @@ def test_strata_daje_ujemna_prognoze_konca_roku_bez_przekroczenia(tmp_path, conn
     assert skala.prognoza_konca_roku == Decimal("-120000.00")
 
 
-# --- HIGH 3: zastrzeżenie dochodu z księgi widoczne i statusy „wg księgi” -----
+# --- zastrzeżenie dochodu z księgi widoczne i statusy „wg księgi” ----------
 
 
 def test_dochod_z_ksiegi_ma_widoczne_zastrzezenie_i_status_wg_ksiegi(tmp_path, conn):
@@ -587,7 +631,7 @@ def test_dochod_z_ksiegi_ma_widoczne_zastrzezenie_i_status_wg_ksiegi(tmp_path, c
     assert "przed progiem wg księgi" in wydruk
 
 
-# --- MEDIUM 1 i 2: mianownik tempa z zamkniętych miesięcy, wpłaty po dacie -----
+# --- mianownik tempa z zamkniętych miesięcy, wpłaty po dacie ---------------
 
 
 def _wplata_zdrowotnej(conn: sqlite3.Connection, *, data: str, kwota: str) -> None:
@@ -598,10 +642,10 @@ def _wplata_zdrowotnej(conn: sqlite3.Connection, *, data: str, kwota: str) -> No
 
 
 def test_prognoza_danina_liniowa_nie_ekstrapoluje_odliczenia_ponad_limit(tmp_path, conn):
-    # LOW recenzji 3, liczby z recenzji. Jeden zamknięty miesiąc (styczeń) z dochodem 1 000 000,
-    # wpłata roczna zdrowotnej 14 100 w styczniu (= limit). Prognoza podstawy: dochód z tempa
-    # 12 000 000 minus odliczenie z limitem, 14 100 (nie 14 100 + 14 100 × 11 = 169 100 ponad
-    # limit): 12 000 000 − 14 100 = 11 985 900. Stara ekstrapolacja dawała 11 830 800.
+    # Jeden zamknięty miesiąc (styczeń) z dochodem 1 000 000, wpłata roczna zdrowotnej 14 100
+    # w styczniu (= limit). Prognoza podstawy: dochód z tempa 12 000 000 minus odliczenie ucięte
+    # limitem, 14 100 (nie 14 100 + 14 100 × 11 = 169 200 ponad limit): 12 000 000 − 14 100 = 11 985 900.
+    # Ekstrapolacja bez cięcia dałaby 11 830 800.
     _profil(conn, forma="liniowy", status_vat="zwolniony")
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0")
@@ -664,13 +708,13 @@ def test_tempo_wplat_pomija_wplate_za_zamkniety_miesiac_zaplacona_w_otwartym(tmp
 
     assert zdrowotna.uzycie == Decimal("900.00")
     assert zdrowotna.tempo == Decimal("200.00")
-    # MEDIUM 2 recenzji 3: ostatni miesiąc z wpisem to KWIECIEŃ (wpłata 5.04), nie marzec.
+    # Ostatni miesiąc z wpisem to kwiecień (wpłata w kwietniu), nie marzec.
     # Rzut: 900 wpisane plus 200 za każdy z ośmiu miesięcy (V–XII) = 2 500. Przy `ostatni` = 3
-    # wyszłoby 900 + 200 × 9 = 2 700, więc asercja rozstrzyga o tej gałęzi `max(...)`.
+    # wyszłoby 900 + 200 × 9 = 2 700, więc asercja rozstrzyga o gałęzi `max(...)`.
     assert zdrowotna.prognoza_konca_roku == Decimal("2500.00")
 
 
-# --- MEDIUM 5: ryczałt nie odmawia osi i nie potrzebuje zbiegu tytułów -----
+# --- ryczałt nie odmawia osi i nie potrzebuje zbiegu tytułów ---------------
 
 
 def test_ryczalt_dostaje_os_bez_zbiegu_tytulow(tmp_path, conn):
@@ -693,14 +737,17 @@ def test_ryczalt_dostaje_os_bez_zbiegu_tytulow(tmp_path, conn):
     assert dane.forma_opodatkowania == "ryczalt"
     assert _pozycja(dane, "skali").status == os_podatkow.STATUS_NIE_DOTYCZY
     assert _pozycja(dane, "zdrowotnej").status == os_podatkow.STATUS_NIE_DOTYCZY
+    # Danina z ryczałtu: przychód z ryczałtu nie wchodzi do podstawy (art. 30h ust. 2), więc
+    # pozycja jest „nie dotyczy” z podstawą w powodzie, a nie „nieznany”.
     danina = _pozycja(dane, "Danina")
-    assert danina.status == os_podatkow.STATUS_NIEZNANY
-    assert "ryczalt" in (danina.powod or "")
+    assert danina.status == os_podatkow.STATUS_NIE_DOTYCZY
+    assert danina.uzycie is None and danina.prog is None
+    assert "art. 30h ust. 2" in (danina.powod or "")
     # Rejestr sprzedaży pusty: licznik VAT liczy 0, więc pozycja jest liczbowa i przed progiem.
     assert _pozycja(dane, "VAT").status == os_podatkow.STATUS_PRZED_PROGIEM
 
 
-# --- LOW 7: dochod z księgi zaokrąglony do złotych przed porownaniem --------
+# --- dochód z księgi zaokrąglony do złotych przed porównaniem --------------
 
 
 def test_dochod_z_ksiegi_zaokraglony_do_zlotych_przed_progiem(tmp_path, conn):
@@ -828,13 +875,13 @@ def test_vat_prognoza_nie_spada_ponizej_zuzycia_z_miesiecy_otwartych(tmp_path, c
     assert "2026-11" in (vat.prognoza_opis or "")
 
 
-def test_vat_biezacy_miesiac_czesciowo_wpisany_dolicza_tempo_recenzja_3(tmp_path, conn):
-    # HIGH recenzji 3, liczby z recenzji. Zamknięte I–X po 20 000 zł netto (200 000, tempo
-    # 20 000). Listopad otwarty z wpisem 20 000. Grudzień (bieżący, 7.12) z JEDNĄ fakturą
-    # 1 000: zużycie 221 000. Bieżący miesiąc jest tylko częściowo wpisany, więc do niego
-    # dolicza się brakujące tempo: 20 000 − 1 000 = 19 000, prognoza 240 000 (na progu).
-    # Stary model liczył grudzień jako pełny: prognoza 221 000, a wiersz mówił o bezpiecznym
-    # zapasie, którego nie było. Mutacja „bieżący miesiąc jako pełny” musi tu paść.
+def test_vat_biezacy_miesiac_czesciowo_wpisany_dolicza_tempo(tmp_path, conn):
+    # Zamknięte I–X po 20 000 zł netto (200 000, tempo 20 000). Listopad otwarty z wpisem
+    # 20 000. Grudzień (bieżący miesiąc) z JEDNĄ fakturą 1 000: zużycie 221 000. Bieżący
+    # miesiąc jest tylko częściowo wpisany, więc do niego dolicza się brakujące tempo:
+    # 20 000 − 1 000 = 19 000, prognoza 240 000 (na progu). Model, w którym bieżący miesiąc liczy się
+    # jako pełny, dałby prognozę 221 000 i zapewniałby zapas, którego nie ma. Mutacja „bieżący
+    # miesiąc jako pełny” musi tu paść.
     _profil(conn, forma="skala", status_vat="zwolniony")
     for numer in range(1, 11):
         faktura_id = _dodaj_fakture_sprzedazy(
@@ -867,10 +914,122 @@ def test_vat_biezacy_miesiac_czesciowo_wpisany_dolicza_tempo_recenzja_3(tmp_path
     assert "nie zostanie przekroczony" in (vat.prognoza_opis or "")
 
 
+def test_vat_dopelnienie_przekracza_prog_miesiac_przekroczenia_to_biezacy(tmp_path, conn):
+    # Zamknięte I–X po 20 000 zł netto (tempo 20 000), listopad otwarty 25 000, grudzień
+    # (bieżący) z jedną fakturą 1 000. Zużycie 226 000 jest pod progiem, ale z dopełnieniem
+    # 19 000 do bieżącego miesiąca wynosi 245 000 > 240 000. Przekroczenie wypada w grudniu, czyli
+    # w miesiącu odczytu, nie w „ostatni + 1” (tam już nie ma miesiąca), i zdanie o braku
+    # przekroczenia byłoby fałszywe. Prognoza to 245 000.
+    _profil(conn, forma="skala", status_vat="zwolniony")
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0")
+    )
+    netto = {m: "20000.00" for m in range(1, 11)}
+    netto.update({11: "25000.00", 12: "1000.00"})
+    _vat_sprzedaz_miesiecy(conn, netto_na_miesiac=netto, zamknij_do=10)
+
+    dane = os_podatkow.os_podatkow(_cfg(tmp_path), conn, ROK, dzisiaj=date(ROK, 12, 7))
+    vat = _pozycja(dane, "VAT")
+
+    assert vat.uzycie == Decimal("226000.00")
+    assert vat.prognoza_konca_roku == Decimal("245000.00")
+    assert vat.miesiac_przekroczenia == "2026-12"
+    assert "2026-12" in (vat.prognoza_opis or "")
+    assert "nie zostanie przekroczony" not in (vat.prognoza_opis or "")
+
+
+def test_vat_przekroczenie_w_biezacym_miesiacu_z_dopelnieniem(tmp_path, conn):
+    # Zamknięte I–IX po 20 000 zł netto (tempo 20 000), październik otwarty 45 000, listopad
+    # (bieżący, 15.11) z 5 000. Zużycie 230 000 pod progiem, a z dopełnieniem 15 000 do
+    # listopada 245 000 > 240 000. Przekroczenie wypada w listopadzie (`2026-11`), a nie w grudniu.
+    _profil(conn, forma="skala", status_vat="zwolniony")
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0")
+    )
+    netto = {m: "20000.00" for m in range(1, 10)}
+    netto.update({10: "45000.00", 11: "5000.00"})
+    _vat_sprzedaz_miesiecy(conn, netto_na_miesiac=netto, zamknij_do=9)
+
+    dane = os_podatkow.os_podatkow(_cfg(tmp_path), conn, ROK, dzisiaj=date(ROK, 11, 15))
+    vat = _pozycja(dane, "VAT")
+
+    assert vat.uzycie == Decimal("230000.00")
+    assert vat.miesiac_przekroczenia == "2026-11"
+    assert vat.prognoza_konca_roku == Decimal("265000.00")
+
+
+def test_vat_dopelnienie_biezacego_gdy_wpis_pozniejszy_niz_biezacy(tmp_path, conn):
+    # Zamknięte I–X po 20 000 zł (tempo 20 000), listopad (bieżący, otwarty) 5 000, grudzień 1 000
+    # wpisany pozniej niż miesiąc odczytu. Zużycie z całego roku to 206 000. Listopad dostaje brakującą
+    # część tempa (15 000), a grudzień jako ostatni wpisany jest już w zużyciu, więc prognoza to
+    # 206 000 + 15 000 = 221 000 zł. Próg 240 000 nie jest przekroczony, bez miesiąca.
+    _profil(conn, forma="skala", status_vat="zwolniony")
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0")
+    )
+    netto = {m: "20000.00" for m in range(1, 11)}
+    netto.update({11: "5000.00", 12: "1000.00"})
+    _vat_sprzedaz_miesiecy(conn, netto_na_miesiac=netto, zamknij_do=10)
+
+    dane = os_podatkow.os_podatkow(_cfg(tmp_path), conn, ROK, dzisiaj=date(ROK, 11, 15))
+    vat = _pozycja(dane, "VAT")
+
+    assert vat.uzycie == Decimal("206000.00")
+    assert vat.prognoza_konca_roku == Decimal("221000.00")
+    assert vat.miesiac_przekroczenia is None
+
+
+@pytest.mark.parametrize(
+    ("biezacy", "wpisane_biezacy"),
+    [
+        (miesiac, Decimal(wpis))
+        for miesiac in range(2, 13)
+        for wpis in ("0", "1000", "5000", "19000", "20000", "25000", "45000")
+    ],
+)
+def test_vat_niezmiennik_brak_miesiaca_iff_prognoza_nie_przekracza_progu(
+    tmp_path, conn, biezacy, wpisane_biezacy
+):
+    # Niezmiennik dla KAŻDEGO miesiąca odczytu 2–12 (grudzień włącznie) i dla wpisu w nim od 0 do
+    # ponad tempo: miesiąc przekroczenia jest None dokładnie wtedy, gdy prognoza końca roku nie
+    # przekracza progu. Zamknięte miesiące 1–(bieżący − 1) po 20 000 (tempo 20 000); bieżący
+    # ma wpis `wpisane_biezacy` (0 = brak wpisu, wtedy nie ma dopełnienia i miesiąc bieżący nie jest
+    # ostatnim wpisanym).
+    _profil(conn, forma="skala", status_vat="zwolniony")
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0")
+    )
+    netto = {m: "20000.00" for m in range(1, biezacy)}
+    if wpisane_biezacy > 0:
+        netto[biezacy] = str(wpisane_biezacy)
+    _vat_sprzedaz_miesiecy(conn, netto_na_miesiac=netto, zamknij_do=biezacy - 1)
+
+    dane = os_podatkow.os_podatkow(_cfg(tmp_path), conn, ROK, dzisiaj=date(ROK, biezacy, 7))
+    vat = _pozycja(dane, "VAT")
+    assert vat.prog is not None and vat.uzycie is not None
+    assert vat.prognoza_konca_roku is not None
+
+    if vat.uzycie > vat.prog:
+        # Zużycie już przekracza próg: przekroczenie minêło, więc miesiąc przyszły to None
+        # z założenia (status „po progu”). Niezmiennik dotyczy tylko przyszłego przekroczenia.
+        assert vat.status == os_podatkow.STATUS_PO_PROGU
+        assert vat.miesiac_przekroczenia is None
+        assert vat.prognoza_konca_roku > vat.prog
+        return
+
+    przekracza = vat.prognoza_konca_roku > vat.prog
+    assert (vat.miesiac_przekroczenia is None) == (not przekracza), (
+        biezacy,
+        wpisane_biezacy,
+        vat.prognoza_konca_roku,
+        vat.miesiac_przekroczenia,
+    )
+
+
 def test_rok_zakonczony_nie_ma_prognozy_ani_miesiaca_przekroczenia(tmp_path, conn):
-    # MEDIUM 1 recenzji 3, liczby z recenzji. Rok 2026 już zakończony (dzień odczytu 2027-02-10).
-    # Zamknięte 1–11 po 20 000 zł netto: zużycie 220 000, tempo 20 000, ostatni 11. Stary rzut dał
-    # 220 000 + 20 000 × 1 = 240 000 i przekroczenie „w grudniu”, czyli prognozę na miesiące, które
+    # Rok 2026 już zakończony (odczyt 2027-02-10). Zamknięte 1–11 po 20 000 zł netto:
+    # zużycie 220 000, tempo 20 000, ostatni 11. Gdyby rzut został policzony, wyszłoby
+    # 220 000 + 20 000 × 1 = 240 000 i przekroczenie w grudniu, czyli prognoza na miesiące, które
     # już minęły. Wynik roku to zużycie, bez miesiąca przyszłego.
     _profil(conn, forma="skala", status_vat="zwolniony")
     # Remanent jest pozycją nr 1 księgi, więc idzie przed wpisami (jak w `_rok_skala`).
@@ -898,6 +1057,42 @@ def test_rok_zakonczony_nie_ma_prognozy_ani_miesiaca_przekroczenia(tmp_path, con
     assert vat.miesiac_przekroczenia is None
 
 
+@pytest.mark.parametrize(
+    ("forma", "fragment", "przychod", "wplata_zdrowotnej"),
+    [
+        ("skala", "Próg skali", "12000.00", None),
+        ("liniowy", "zdrowotnej", "0.00", "2500.00"),
+        ("liniowy", "Danina", "120000.00", None),
+    ],
+)
+def test_rok_zakonczony_bez_rzutu_w_skali_skladce_i_daninie(
+    tmp_path, conn, forma, fragment, przychod, wplata_zdrowotnej
+):
+    # Rok 2026 zakończony (odczyt 2027-02-10), zamknięte 1–5. Każda z tych pozycji jest pod progiem,
+    # a tempo z pięciu miesięcy dałoby przekroczenie w 2026: skala w miesiącu 11 (60 000 + 12 000 × n,
+    # próg 120 000), składka w miesiącu 6 (12 500 + 2 500 × n, limit 14 100), danina w miesiącu 9
+    # (seria 120 000 × n, próg 1 000 000). Dla roku zakończonego wynik to zużycie, bez miesiąca.
+    _profil(conn, forma=forma, status_vat="zwolniony")
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0")
+    )
+    for numer in range(1, 6):
+        _wpis(conn, miesiac=f"{ROK}-{numer:02d}", przychod=przychod, koszty="0.00")
+        if wplata_zdrowotnej is not None:
+            _wplata_zdrowotnej(conn, data=f"{ROK}-{numer:02d}-20", kwota=wplata_zdrowotnej)
+    _zamknij_trzy_miesiace(conn, ile=5)
+
+    dane = os_podatkow.os_podatkow(
+        _cfg(tmp_path, forma=forma), conn, ROK, dzisiaj=date(2027, 2, 10)
+    )
+    pozycja = _pozycja(dane, fragment)
+
+    assert pozycja.uzycie is not None
+    assert pozycja.prognoza_konca_roku == pozycja.uzycie
+    assert pozycja.miesiac_przekroczenia is None
+    assert "rok zakończony" in (pozycja.prognoza_opis or "")
+
+
 def test_luka_w_zamknietych_nie_daje_miesiaca_juz_zamknietego(tmp_path, conn):
     # Zamknięte styczeń i marzec, po 5 000 zł składki zdrowotnej w każdym: wpisane 10 000.
     # Tempo 5 000 na kolejny miesiąc daje 15 000 > 14 100 w kwietniu. Marzec jest już zamknięty
@@ -923,9 +1118,9 @@ def test_luka_w_zamknietych_nie_daje_miesiaca_juz_zamknietego(tmp_path, conn):
 
 
 def test_status_vat_czytany_na_dzien_odczytu_nie_na_1_grudnia(tmp_path, conn):
-    # Zwolniony od 1.01.2026 do 31.08.2026, czynny od 1.09.2026. Odczyt 10.04.2026 widzi
-    # zwolnienie (licznik liczbowy), odczyt 10.10.2026 widzi czynnego podatnika. Forma i
-    # rejestr czytane są na 1.12, status VAT na dzień odczytu.
+    # Zwolnienie do końca sierpnia, czynny podatnik od września. Odczyt w kwietniu widzi zwolnienie
+    # (licznik liczbowy), odczyt w październiku widzi czynnego podatnika. Forma i rejestr czytane są na
+    # koniec roku, status VAT na dzień odczytu.
     _profil(conn, forma="skala", status_vat="zwolniony")
     podatki_profil.zaplanuj_zmiane(
         conn,

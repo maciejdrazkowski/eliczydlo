@@ -121,8 +121,8 @@ def test_karta_progi_pokazuje_os_i_terminy(klient, csrf_sesji, ustawienia, baza_
     assert "Brak profilu podatkowego obejmującego 1.12.2026" in _tabela_progi(odp)
     assert kwota(Decimal("240000")) in tekst  # limit zwolnienia z VAT (art. 113 ust. 1)
     assert "przed progiem" in tekst
-    # Scenariusz nie zakłada profilu podatkowego na 1.12.2026: forma jest NIEZNANA
-    # (dawniej po cichu „liniowy”), więc pozycje formy mają powód, nie zgadniętą kwotę.
+    # Scenariusz nie zakłada profilu podatkowego na koniec roku: forma jest NIEZNANA, więc
+    # pozycje formy mają powód, nie zgadniętą kwotę.
     assert "forma nieznana" in tekst
     assert "Brak profilu podatkowego obejmującego 1.12.2026" in tekst
     assert "RÓWNEGO tempa" in tekst  # założenie prognozy wprost
@@ -142,7 +142,7 @@ def _tabela_progi(odp) -> str:
 
 
 def _profil_i_trzy_zamkniete_miesiace(ustawienia, baza_ksiegowa, forma: str) -> None:
-    """Profil na 1.12.2026 i trzy zamknięte miesiące po 20 000 zł: dochód z księgi 60 000 zł
+    """Profil na koniec roku i trzy zamknięte miesiące po 20 000 zł: dochód z księgi 60 000 zł
     (dolne oszacowanie), tempo 20 000 zł miesięcznie, przekroczenie 120 000 zł wypada w lipcu."""
     podatki_profil.zapisz(
         baza_ksiegowa,
@@ -168,7 +168,7 @@ def test_karta_progi_skala_pokazuje_dolne_oszacowanie_w_kolumnie_powodu(
     klient, csrf_sesji, ustawienia, baza_ksiegowa
 ):
     """Zastrzeżenie „Dolne oszacowanie” ma być w kolumnie Powód tabeli progi, a status
-    „przed progiem wg księgi”: profil skala, trzy zamknięte miesiące (MEDIUM 3 recenzji)."""
+    „przed progiem wg księgi”: profil skala, trzy zamknięte miesiące."""
     _profil_i_trzy_zamkniete_miesiace(ustawienia, baza_ksiegowa, "skala")
     odp = klient.get("/podatki?okres=2026-09&rok=2026&karta=progi")
     assert odp.status_code == 200
@@ -181,18 +181,18 @@ def test_karta_progi_liniowy_pokazuje_limit_zdrowotnej_i_dolne_oszacowanie(
     klient, csrf_sesji, ustawienia, baza_ksiegowa
 ):
     """Profil liniowy: limit składki zdrowotnej 14 100 zł z rejestru jest w tabeli progi
-    (zapas i „z 14 100,00 zł”), a danina z dochodem z księgi ma zastrzeżenie (MEDIUM 2 recenzji)."""
+    (zapas i „z 14 100,00 zł”), a danina z dochodem z księgi ma zastrzeżenie."""
     _profil_i_trzy_zamkniete_miesiace(ustawienia, baza_ksiegowa, "liniowy")
     odp = klient.get("/podatki?okres=2026-09&rok=2026&karta=progi")
     assert odp.status_code == 200
     tabela = _tabela_progi(odp)
     assert kwota(Decimal("14100")) in tabela
     assert 'data-label="Powód">Dolne oszacowanie' in tabela
-    # MEDIUM 3 recenzji 3: w kolumnie zastrzeżenia daniny widoczne jest odjęcie składki zdrowotnej.
+    # W kolumnie zastrzeżenia daniny widoczne jest odjęcie składki zdrowotnej.
     assert "składkę zdrowotną" in tabela
     assert "art. 30h ust. 2 pkt 1" in tabela
-    # LOW 3 recenzji 3: kwota prognozy na stronie. Tempo z trzech miesięcy po 20 000 to 20 000,
-    # dochod z tempa na rok to 240 000 (kolumna Prognoza, prognoza końca roku).
+    # Kwota prognozy na stronie: tempo z trzech miesięcy po 20 000 to 20 000, dochód z tempa na rok
+    # to 240 000 (kolumna Prognoza, prognoza końca roku).
     assert f"prognoza końca roku {kwota(Decimal('240000'))}" in tabela
 
 

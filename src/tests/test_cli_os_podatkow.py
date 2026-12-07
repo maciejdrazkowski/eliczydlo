@@ -25,8 +25,9 @@ from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.rejestr_vat import model as rv
 from tests.conftest import NIP_TESTOWY, zasiej_zbieg_tytulow
-from eliczydlo.__main__ import main
+from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 
 
 @pytest.fixture
@@ -46,9 +47,11 @@ def repo(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def _zasiej_rok_2026(repo: Path) -> None:
+def _zasiej_rok_2026(repo: Path, *, sprzedaz_vat_miesiecznie: str | None = None) -> None:
     """Trzy zamknięte miesiące po 20 000 zł (skala, zwolniony VAT) w bazie
-    z piaskownicy — zapis bez CLI, żeby test brał wydruk z CLI w całości."""
+    z piaskownicy — zapis bez CLI, żeby test brał wydruk z CLI w całości.
+    Przy `sprzedaz_vat_miesiecznie` każdy z tych miesięcy dostaje jeszcze fakturę
+    sprzedaży netto w tej kwocie, żeby rzut VAT miał zużycie z rejestru."""
     cfg = core_config.wczytaj(sciezka_config=repo / "config.toml")
     conn = db.polacz(cfg.sciezka("baza_danych"))
     try:
@@ -88,6 +91,24 @@ def _zasiej_rok_2026(repo: Path) -> None:
                 """,
                 (2026, lp, miesiac, f"{miesiac}-15"),
             )
+            if sprzedaz_vat_miesiecznie is not None:
+                faktura_id = _dodaj_fakture_sprzedazy(
+                    conn,
+                    numer=f"FV/2026/{numer}",
+                    data=f"{miesiac}-05",
+                    pozycje=(
+                        (
+                            "23",
+                            sprzedaz_vat_miesiecznie,
+                            str(
+                                (Decimal(sprzedaz_vat_miesiecznie) * Decimal("0.23")).quantize(
+                                    Decimal("0.01")
+                                )
+                            ),
+                        ),
+                    ),
+                )
+                rv.zasilanie_sprzedaz(conn, faktura_id)
             zamkniecie.zamknij_miesiac(conn, miesiac)
         conn.commit()
     finally:
@@ -117,10 +138,25 @@ def test_os_progi_pokazuje_progi_i_terminy(repo, capsys):
     assert "zastrzeżenie: Dolne oszacowanie" in wydruk
     assert "Terminy z terminarza programu do 31.12.2026:" in wydruk
     assert "RÓWNEGO tempa" in wydruk  # założenie pokazane wprost
-    # LOW 3 recenzji 3: rzut VAT na wydruku. Zwolniony VAT bez sprzedaży ma tempo 0,00,
-    # więc prognoza końca roku to 0,00 zł i żadnego przekroczenia (próg 240 000 nie spada).
+    # Zwolniony VAT bez sprzedaży ma tempo 0,00, więc rzut na koniec roku to 0,00 zł i
+    # żadnego przekroczenia (próg 240 000 nie spada).
     assert "prognoza końca roku przy tym tempie: 0,00 zł" in wydruk
     assert "Limit zwolnienia z VAT (art. 113) — przed progiem" in wydruk
+
+
+def test_os_progi_vat_z_niezerowa_sprzedaza_pokazuje_rzut(repo, capsys):
+    # Trzy zamknięte miesiące po 10 000 zł netto sprzedaży: zużycie VAT 30 000, tempo 10 000,
+    # rzut na koniec roku 30 000 + 10 000 × 9 = 120 000 zł. Wartość inna niż prognoza skali
+    # (240 000), więc linia trafia wyłącznie w VAT.
+    _zasiej_rok_2026(repo, sprzedaz_vat_miesiecznie="10000.00")
+
+    kod = _uruchom(
+        repo, "podatki", "os-progi", "--rok", "2026", "--na-dzien", "2026-04-10"
+    )
+
+    assert kod == 0
+    wydruk = capsys.readouterr().out
+    assert "prognoza końca roku przy tym tempie: 120000,00 zł" in wydruk
 
 
 def test_os_progi_rok_2028_to_nieznane_z_powodem(repo, capsys):
