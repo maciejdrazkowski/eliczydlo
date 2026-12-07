@@ -127,6 +127,15 @@ def test_data_wpisu_z_przyszlosci_z_cli_odmawia(repo, capsys):
     assert _wiersze_w_bazie(repo) == 0
 
 
+def test_korekta_z_cli_odmawia_okres_czesciowy_bez_pliku(repo, capsys):
+    assert _dodaj_przychod(repo, "1", "FV/1") == 0
+    capsys.readouterr()
+    argv = ["ryczalt", "jpk-ewp", "--od", "2026-01-01", "--do", "2026-03-31", "--korekta"]
+    assert _uruchom(repo, *argv) == 1
+    assert "obejmuje cały rok podatkowy" in capsys.readouterr().out
+    assert not list((repo / "biezace").rglob("JPK_EWP_*"))
+
+
 def test_pierwsze_zlozenie_z_cli_odmawia_okres_czesciowy(repo, capsys):
     assert _dodaj_przychod(repo, "1", "FV/1") == 0
     capsys.readouterr()

@@ -30,10 +30,12 @@ from eliczydlo.jpk import do_bajtow
 #: targetNamespace `JPK_EWP(4)_schemat.xsd` (wersja schematu 1-0).
 _NS_MAIN = "http://jpk.mf.gov.pl/wzor/2024/10/30/10301/"
 
-#: TCelZlozenia w schemacie: 0 = złożenie na żądanie, 1 = złożenie po raz pierwszy
-#: (obligatoryjne JPK). Wartość 2 (korekta JPK) tu nie jest obsługiwana.
+#: TCelZlozenia w schemacie i broszurze MF (JPK_EWP(4), pole CelZlozenia): 0 = złożenie
+#: na żądanie, 1 = złożenie po raz pierwszy, 2 = złożenie korekty. Kod 2 dotyczy wyłącznie
+#: obligatoryjnego JPK, więc korektę za rok składa tylko podatnik z obowiązkiem.
 CEL_NA_ZADANIE = 0
 CEL_PIERWSZE_ZLOZENIE = 1
+CEL_KOREKTA = 2
 
 #: `etd:TIdentyfikatorOsobyFizycznej2` w tym schemacie idzie z wersji typów
 #: dziedzinowych z 2022/01/05 — ta sama, co w `jpk/pkpir.py`.
@@ -142,7 +144,7 @@ def buduj_xml(
     cel_zlozenia: int,
 ) -> bytes:
     """Gotowe bajty XML (UTF-8, z deklaracją) bez walidacji: ją robi `waliduj`."""
-    if cel_zlozenia not in (CEL_NA_ZADANIE, CEL_PIERWSZE_ZLOZENIE):
+    if cel_zlozenia not in (CEL_NA_ZADANIE, CEL_PIERWSZE_ZLOZENIE, CEL_KOREKTA):
         raise ValueError(f"CelZlozenia {cel_zlozenia} nie jest obsługiwany przez ten generator")
     nsmap = {None: _NS_MAIN, "etd": _NS_ETD}
     root = etree.Element("JPK", nsmap=nsmap)

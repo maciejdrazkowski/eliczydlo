@@ -119,6 +119,10 @@ zapisem (`core/schematy_xsd/JPK_EWP(4)_schemat.xsd`, kopia MF).
   miesięczne), od 2027 r. każdy podatnik ryczałtu. `--pierwsze-zlozenie` (CelZlozenia 1)
   odmawia, gdy okres nie jest pełnym zakończonym rokiem albo podatnik nie ma obowiązku.
   Bez tej flagi plik ma CelZlozenia 0 (na żądanie). Program niczego nie wysyła.
+- `--korekta` (CelZlozenia 2, korekta obligatoryjnego JPK): broszura MF dopuszcza kod 2
+  tylko dla obligatoryjnego pliku. Usługa odmawia, gdy okres nie jest pełnym zakończonym
+  rokiem, podatnik nie ma obowiązku albo w dzienniku nie ma pierwszego pliku
+  (CelZlozenia 1) za ten rok. Plik ma ten sam okres i ten sam XSD co pierwsze złożenie.
 - Założenie: obowiązek ocenia się wg profilu obowiązującego na koniec roku, bo przepis
   nie rozstrzyga, kiedy oceniać „obowiązany przesyłać” w trakcie roku (zmiana VAT albo
   częstotliwości w maju nie jest brana pod uwagę przed 31 grudnia).

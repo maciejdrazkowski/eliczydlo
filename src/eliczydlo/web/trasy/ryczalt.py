@@ -211,6 +211,7 @@ def post_jpk_ewp(
     od: str = Form(""),
     do: str = Form(""),
     pierwsze_zlozenie: str = Form(""),
+    korekta: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
     """JPK_EWP(4) za okres: generowanie, walidacja wobec schematu MF i zapis pliku."""
@@ -224,6 +225,7 @@ def post_jpk_ewp(
                 od=_data(od),
                 do=_data(do),
                 pierwsze_zlozenie=pierwsze_zlozenie == "on",
+                korekta=korekta == "on",
                 kontekst=kon.kontekst("strona: JPK_EWP(4)"),
             )
             return {

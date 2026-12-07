@@ -7247,6 +7247,7 @@ def _polecenie_ryczalt_jpk_ewp(args: argparse.Namespace) -> int:
             data_wytworzenia=datetime.now(UTC),
             dzisiaj=date.today(),
             pierwsze_zlozenie=args.pierwsze_zlozenie,
+            korekta=args.korekta,
         )
     except BladProgramuError as blad:
         print(f"BŁĄD: {blad}")
@@ -10435,6 +10436,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--pierwsze-zlozenie",
         action="store_true",
         help="CelZlozenia 1 (obligatoryjne złożenie po raz pierwszy): tylko za pełny, zakończony rok z obowiązkiem",
+    )
+    ryczalt_jpk_parser.add_argument(
+        "--korekta",
+        action="store_true",
+        help="CelZlozenia 2 (korekta obligatoryjnego JPK za rok): tylko po zapisanym pierwszym pliku za ten rok",
     )
 
     import_parser = subparsers.add_parser(

@@ -167,3 +167,57 @@ def test_komunikat_jpk_podaje_cel_zlozenia(tmp_path):
     assert "CelZlozenia 1" in tekst
     assert "1250,50" in tekst
     assert "nie został wysłany" in tekst
+
+
+def test_dialog_korekty_zwraca_nr_kwote_dowod_i_date_wpisu(qtbot):
+    """LOW 3: `_KorektaDialog` oddaje nr wpisu bez spacji, kwotę jak wpisano, dowód i datę wpisu.
+    Domyślnie wpis jest dzisiejszy (`data_wpisu` to None), a zaznaczenie pola daje podaną datę."""
+    from PySide6.QtCore import QDate
+
+    from eliczydlo.gui.screens.ryczalt import _KorektaDialog
+
+    dialog = _KorektaDialog()
+    qtbot.addWidget(dialog)
+    dialog._nr.setText(" 12 ")
+    dialog._kwota.setText("250,50")
+    dialog._dowod.setText(" FV/K/1 ")
+    assert dialog.nr() == "12"
+    assert dialog.kwota() == "250,50"
+    assert dialog.dowod() == "FV/K/1"
+    assert dialog.data_wpisu() is None
+    dialog._wpis_inny.setChecked(True)
+    dialog._data_wpisu.setDate(QDate(2026, 3, 2))
+    assert dialog.data_wpisu() == date(2026, 3, 2)
+
+
+def test_dialog_przychodu_zwraca_punkt_z_odmowa_kwote_i_date_wpisu(qtbot):
+    """LOW 3: punkt 1b, 4 i 8 są na liście wyboru (odmowa ma wyjść z usługi, nie z okna),
+    a kwota i dowód wracają tak, jak wpisano."""
+    from PySide6.QtCore import QDate
+
+    from eliczydlo.gui.screens.ryczalt import _PrzychodDialog
+
+    dialog = _PrzychodDialog()
+    qtbot.addWidget(dialog)
+    for punkt in ("1b", "4", "8"):
+        assert dialog._punkt.findData(punkt) >= 0, punkt
+    dialog._punkt.setCurrentIndex(dialog._punkt.findData("1b"))
+    dialog._kwota.setText("1234,56")
+    dialog._dowod.setText(" FV/2026/9 ")
+    assert dialog.punkt() == "1b"
+    assert dialog.kwota() == "1234,56"
+    assert dialog.dowod() == "FV/2026/9"
+    assert dialog.data_wpisu() is None
+    dialog._wpis_inny.setChecked(True)
+    dialog._data_wpisu.setDate(QDate(2026, 3, 2))
+    assert dialog.data_wpisu() == date(2026, 3, 2)
+
+
+def test_dialog_jpk_korekta_domyslnie_wylaczona_i_zwracana(qtbot):
+    from eliczydlo.gui.screens.ryczalt import _OkresJpkDialog
+
+    dialog = _OkresJpkDialog(2025)
+    qtbot.addWidget(dialog)
+    assert dialog.korekta() is False
+    dialog._korekta.setChecked(True)
+    assert dialog.korekta() is True

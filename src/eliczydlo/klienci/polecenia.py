@@ -4189,11 +4189,13 @@ def zapisz_jpk_ewp(
     od: date,
     do: date,
     pierwsze_zlozenie: bool = False,
+    korekta: bool = False,
     kontekst: Kontekst,
 ) -> uslugi_ryczalt.WynikJpkEwp:
     """JPK_EWP(4) za okres [od, do]: generuje, waliduje wobec schematu MF i
     zapisuje plik w katalogu bieżących plików. `pierwsze_zlozenie` daje
     CelZlozenia 1 i działa tylko dla pełnego, zakończonego roku z obowiązkiem.
+    `korekta` daje CelZlozenia 2 i wymaga wcześniej zapisanego pierwszego pliku za ten rok.
     Okno, strona i CLI `ryczalt jpk-ewp` wołają tę samą usługę."""
     return uslugi_ryczalt.zapisz_jpk_ewp(
         cfg,
@@ -4204,6 +4206,7 @@ def zapisz_jpk_ewp(
         data_wytworzenia=datetime.now(UTC),
         dzisiaj=date.today(),
         pierwsze_zlozenie=pierwsze_zlozenie,
+        korekta=korekta,
     )
 
 

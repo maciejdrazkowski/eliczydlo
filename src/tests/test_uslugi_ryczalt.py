@@ -115,6 +115,7 @@ def _zapisz(
     od: date = date(2026, 1, 1),
     do: date = date(2026, 12, 31),
     pierwsze_zlozenie: bool = False,
+    korekta: bool = False,
     dzisiaj: date = DZISIAJ,
 ):
     return uslugi_ryczalt.zapisz_jpk_ewp(
@@ -126,6 +127,7 @@ def _zapisz(
         data_wytworzenia=_WYTWORZONO,
         dzisiaj=dzisiaj,
         pierwsze_zlozenie=pierwsze_zlozenie,
+        korekta=korekta,
     )
 
 
@@ -627,3 +629,79 @@ def test_lista_roku_wybiera_po_dacie_uzyskania_nie_wpisu(baza):
     assert [w.numer_dowodu for w in lista_2026.wiersze] == ["FV/1"]
     assert lista_2026.suma == Decimal("100")
     assert [w.numer_dowodu for w in lista_2027.wiersze] == ["FV/2"]
+
+
+def test_korekta_po_pierwszym_zlozeniu_ma_cel_dwa_i_wpis_w_dzienniku(baza):
+    cfg, conn = baza
+    _dodaj(conn)
+    _zapisz(cfg, conn, pierwsze_zlozenie=True)
+    wynik = _zapisz(cfg, conn, korekta=True)
+    assert wynik.cel_zlozenia == 2
+    assert _cel_w_pliku(wynik.sciezka) == "2"
+    assert _liczba(conn, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'ryczalt_jpk_ewp_zapisz'") == 2
+
+
+def test_korekta_bez_pierwszego_pliku_odmawia_bez_pliku(baza, tmp_path):
+    cfg, conn = baza
+    _dodaj(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz(cfg, conn, korekta=True)
+    assert blad.value.kod == "ryczalt.korekta_bez_pierwotnego"
+    assert not any(tmp_path.rglob("JPK_EWP_*"))
+    assert _liczba(conn, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'ryczalt_jpk_ewp_zapisz'") == 0
+
+
+def test_korekta_nie_uznaje_pliku_na_zadanie_za_pierwotny(baza, tmp_path):
+    """Plik CelZlozenia 0 za ten rok to nie pierwsze złożenie: korekta bez CelZlozenia 1 odmawia."""
+    cfg, conn = baza
+    _dodaj(conn)
+    _zapisz(cfg, conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz(cfg, conn, korekta=True)
+    assert blad.value.kod == "ryczalt.korekta_bez_pierwotnego"
+
+
+def test_korekta_odmawia_okres_czesciowy(baza, tmp_path):
+    cfg, conn = baza
+    _dodaj(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz(cfg, conn, od=date(2026, 1, 1), do=date(2026, 3, 31), korekta=True)
+    assert blad.value.kod == "ryczalt.korekta_niepelny_rok"
+    assert not any(tmp_path.rglob("JPK_EWP_*"))
+
+
+def test_korekta_odmawia_rok_jeszcze_niezakonczony(baza, tmp_path):
+    cfg, conn = baza
+    _dodaj(conn)
+    _zapisz(cfg, conn, pierwsze_zlozenie=True)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz(cfg, conn, korekta=True, dzisiaj=date(2026, 12, 31))
+    assert blad.value.kod == "ryczalt.korekta_rok_niezakonczony"
+
+
+def test_korekta_odmawia_za_2026_bez_obowiazku_jpk_v7m(tmp_path):
+    cfg, conn = _zbuduj_baze(tmp_path, status_vat="zwolniony", czestotliwosc="kwartalna")
+    _dodaj(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz(cfg, conn, korekta=True)
+    assert blad.value.kod == "ryczalt.korekta_bez_obowiazku"
+    assert not any(tmp_path.rglob("JPK_EWP_*"))
+
+
+def test_pierwsze_zlozenie_razem_z_korekta_odmawia(baza, tmp_path):
+    cfg, conn = baza
+    _dodaj(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz(cfg, conn, pierwsze_zlozenie=True, korekta=True)
+    assert blad.value.kod == "ryczalt.cel_sprzeczny"
+    assert not any(tmp_path.rglob("JPK_EWP_*"))
+
+
+def test_lista_roku_odcina_wpis_z_pierwszego_dnia_nastepnego_roku(baza):
+    """LOW 5: `ewidencja` (lista roku w oknie, CLI i na stronie) filtruje po dacie uzyskania.
+    Wpis z 31.12 należy do roku, wpis z 1.01 następnego roku już nie."""
+    cfg, conn = baza
+    _dodaj(conn, data_uzyskania=date(2026, 12, 31), dowod="FV/26")
+    _dodaj(conn, data_uzyskania=date(2027, 1, 1), dowod="FV/27")
+    assert [w.numer_dowodu for w in uslugi_ryczalt.ewidencja(conn, 2026).wiersze] == ["FV/26"]
+    assert [w.numer_dowodu for w in uslugi_ryczalt.ewidencja(conn, 2027).wiersze] == ["FV/27"]

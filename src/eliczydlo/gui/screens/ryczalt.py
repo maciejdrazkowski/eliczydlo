@@ -183,11 +183,13 @@ class _OkresJpkDialog(QDialog):
         self._do = QDateEdit(koniec_roku if koniec_roku < dzisiaj else dzisiaj)
         self._do.setCalendarPopup(True)
         self._pierwsze = QCheckBox("Pierwsze złożenie (CelZlozenia 1): tylko za pełny, zakończony rok z obowiązkiem")
+        self._korekta = QCheckBox("Korekta (CelZlozenia 2): tylko za rok z pierwszym plikiem w dzienniku")
 
         formularz = QFormLayout()
         formularz.addRow("Początek okresu", self._od)
         formularz.addRow("Koniec okresu", self._do)
         formularz.addRow(self._pierwsze)
+        formularz.addRow(self._korekta)
 
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -207,6 +209,9 @@ class _OkresJpkDialog(QDialog):
 
     def pierwsze_zlozenie(self) -> bool:
         return self._pierwsze.isChecked()
+
+    def korekta(self) -> bool:
+        return self._korekta.isChecked()
 
 
 def _data_z_pola(pole: QDateEdit) -> date:
@@ -391,6 +396,7 @@ class EkranRyczalt(QWidget):
             od=dialog.od(),
             do=dialog.do(),
             pierwsze_zlozenie=dialog.pierwsze_zlozenie(),
+            korekta=dialog.korekta(),
         )
 
     # --- odpowiedzi ---

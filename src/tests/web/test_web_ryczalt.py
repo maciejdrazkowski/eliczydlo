@@ -72,9 +72,11 @@ def test_post_przychodu_zapisuje_wiersz_ze_stawka_i_dziennik(klient, csrf_sesji,
     assert liczba_dziennika(ustawienia, "ryczalt_przychod_dodaj") == 1
 
 
-def test_punkt_poza_wersja_odmawia_i_nie_zapisuje(klient, csrf_sesji, baza_ksiegowa):
-    odp = _przychod(klient, csrf_sesji, punkt="4")
+@pytest.mark.parametrize(("punkt", "przepis"), [("1b", "Punkt 1 lit. b"), ("4", "Punkt 4"), ("8", "Punkt 8")])
+def test_punkt_poza_wersja_odmawia_i_nie_zapisuje(klient, csrf_sesji, baza_ksiegowa, punkt, przepis):
+    odp = _przychod(klient, csrf_sesji, punkt=punkt)
     assert odp.status_code == 200
+    assert przepis in odp.text, "odmowa na stronie ma nazwać przepis punktu"
     assert "Wpis nie został zapisany." in odp.text
     assert _liczba(baza_ksiegowa, "SELECT count(*) FROM ryczalt_przychod") == 0
 
@@ -165,6 +167,22 @@ def test_jpk_pierwsze_zlozenie_okres_czesciowy_odmawia_bez_pliku(klient, csrf_se
             "od": "2026-01-01",
             "do": "2026-03-31",
             "pierwsze_zlozenie": "on",
+        },
+    )
+    assert odp.status_code == 200
+    assert "obejmuje cały rok podatkowy" in odp.text
+    assert liczba_dziennika(ustawienia, "ryczalt_jpk_ewp_zapisz") == 0
+
+
+def test_jpk_korekta_okres_czesciowy_odmawia_bez_pliku(klient, csrf_sesji, ustawienia):
+    odp = klient.post(
+        "/ryczalt/jpk-ewp",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "od": "2026-01-01",
+            "do": "2026-03-31",
+            "korekta": "on",
         },
     )
     assert odp.status_code == 200
