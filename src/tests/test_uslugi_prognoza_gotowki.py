@@ -1,0 +1,416 @@
+"""Testy `uslugi.prognoza_gotowki`: saldo z wyciągów, okna 30/90 dni i
+konwencje sum.
+
+LICZBY POLICZONE RĘCZNIE (profil liniowy, status VAT „czynny”, działalność
+od 2026-01-01, przychód 1000 zł netto w księdze i rejestrze VAT za
+listopad, wpłaty składki zdrowotnej za miesiące styczeń–październik
+zarejestrowane w `podatki.wplaty`):
+
+* PIT liniowy za listopad: kwota bierze się z `dane_zaliczki` — 0,00 zł,
+  bo wpłacona składka zdrowotna odlicza się od podstawy zaliczki
+  (art. 26 ust. 1h ustawy o PIT); test kotwiczy ją na silniku, nie na
+  własnej arytmetyce;
+* składka zdrowotna za listopad: podstawa = dochód października = 0,
+  więc minimum składkowe (432,54 zł od lutego 2026);
+* VAT za listopad: 23% z pozycji = 230,00 zł (= P_51 z `jpk.dane.zbierz`);
+* wydatki okna 30: 432,54 + 230,00 = 662,54 zł; kwoty za grudzień są
+  SZACUNKIEM z miesiąca poprzedniego (grudzień nie jest zamknięty), a za
+  styczeń — szacunkiem z grudnia, więc wydatki okna 90 to
+  662,54 + 662,54 + 432,54 = 1757,62 zł przy saldzie 1000 zł.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.bank import model as bank_model
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.jpk import dane as jpk_dane
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
+from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import wplaty
+from eliczydlo.rejestr_vat import model as rv
+from eliczydlo.uslugi import prognoza_gotowki as uslugi_prognoza
+from eliczydlo.uslugi import podatki as uslugi_podatki
+from tests.conftest import oznacz_podmiot, zasiej_zbieg_tytulow
+from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy
+
+_NA_DZIEN = date(2026, 12, 7)
+
+
+def _zarejestruj_wplaty_zdrowotnej(conn) -> None:
+    """Zarejestrowane wpłaty składki zdrowotnej za miesiące, których
+    terminy już minęły (minimum: 314,96 zł za styczeń, 432,54 zł od
+    lutego) — bez tego zaległość zdrowotnej każdego z tych miesięcy
+    legalnie wchodzi do wydatków prognozy i zaciemnia asercje."""
+    for okres, kwota in (
+        ("2026-01", "314.96"),
+        *[(f"2026-{m:02d}", "432.54") for m in range(2, 11)],
+    ):
+        wplaty.zapisz(
+            conn,
+            rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+            data_wplaty=date(2026, 1, 1),
+            okres=okres,
+            kwota=Decimal(kwota),
+        )
+
+
+_SZABLON_XML = (
+    '<?xml version="1.0" encoding="UTF-8"?>'
+    '<Faktura xmlns="http://crd.gov.pl/wzor/2025/06/25/13775/">'
+    '<Fa id="FA"><Platnosc><TerminPlatnosci>'
+    "<Termin>{termin}</Termin></TerminPlatnosci></Platnosc></Fa></Faktura>"
+)
+
+
+def _cfg(tmp_path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa Firma", "nip": "1122003017", "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1)},
+            "sciezki": {"eksport": "eksport", "biezace": "biezace"},
+            "jpk": {},
+        },
+    )
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    zasiej_zbieg_tytulow(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+def _zapisz_profil(conn, *, forma: str = "liniowy") -> None:
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        forma_opodatkowania=forma,
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Pierwszy Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Jagiellońska 15, 03-719 Warszawa",
+    )
+
+
+def _pozycja(conn, *, rachunek: str, data: str, kwota: str, saldo: str | None) -> None:
+    pozycja = bank_model.PozycjaWyciagu(
+        rachunek_wlasny=rachunek,
+        data_waluty=data,
+        data_ksiegowania=data,
+        kwota=Decimal("100.00"),
+        opis="",
+        zrodlo_pliku="test.sta",
+        typ_zrodla="mt940",
+        saldo_po=Decimal(saldo) if saldo is not None else None,
+    )
+    bank_model.importuj(conn, [pozycja])
+
+
+def _zaksieguj_listopad(conn) -> int:
+    """Księga i rejestr VAT za listopad 2026: przychód 1000 zł netto
+    plus faktura 1000 zł netto + 230 zł VAT podpierająca rejestr."""
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0")
+    )
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/11", data="2026-11-10", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2026,
+        miesiac="2026-11",
+        data_zdarzenia=date(2026, 11, 10),
+        nip_kontrahenta="1111111111",
+        nazwa_kontrahenta="Gmina Testowa",
+        opis="Usługa",
+        kwota_netto=Decimal("1000"),
+        nip_pracodawcow=[],
+    )
+    return faktura_id
+
+
+def _dopisz_xml_terminu(conn, katalog: Path, numer: str, termin: str) -> None:
+    """Dopisuje fakturze plik XML z terminem płatności — tyle, ile
+    raport rozrachunków z tego pliku czyta."""
+    id_faktury, _ = conn.execute(
+        "SELECT id, sciezka_xml FROM faktura_sprzedazy WHERE numer = ?", (numer,)
+    ).fetchone()
+    sciezka = katalog / f"{numer.replace('/', '_')}.xml"
+    sciezka.write_bytes(_SZABLON_XML.format(termin=termin).encode("utf-8"))
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET sciezka_xml = ? WHERE id = ?",
+        (str(sciezka), id_faktury),
+    )
+    conn.commit()
+
+
+def _faktura_zakupu(conn, *, numer: str, data: str, brutto: str) -> None:
+    conn.execute(
+        """
+        INSERT INTO faktura_zakupu
+            (nr_ksef, numer_faktury, data_wystawienia, data_przyjecia_ksef,
+             data_nadania_numeru, data_trwalego_zapisu, netto, vat, brutto, waluta,
+             sciezka_xml, status_walidacji_xsd, status_ksiegowania,
+             sprzedawca_nip, sprzedawca_nazwa)
+        VALUES (?, ?, ?, ?, ?, ?, 100.00, 23.00, ?, 'PLN', 'x.xml', 'ok',
+                'niezaksiegowana', '9999999999', 'Dostawca Testowy')
+        """,
+        (f"KSEF-{numer}", numer, data, data, data, data, brutto),
+    )
+    conn.commit()
+
+
+def _po_oknach(dane, okno):
+    """Wpłaty danego okna w kolejności terminów — czytelniejsze asercje."""
+    return [w for w in dane.wplaty if w.okno == okno]
+
+
+# --- saldo -----------------------------------------------------------------
+
+
+def test_saldo_bierze_najswiezsze_saldo_po_rachunku(tmp_path, conn):
+    _zarejestruj_wplaty_zdrowotnej(conn)
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=date(2026, 12, 1),
+        okres="2026-11",
+        kwota=Decimal("432.54"),
+    )
+    _pozycja(conn, rachunek="PLAAAA", data="2026-12-01", kwota="100.00", saldo="100.00")
+    _pozycja(conn, rachunek="PLAAAA", data="2026-12-05", kwota="150.00", saldo="250.00")
+    _pozycja(conn, rachunek="PLBBBB", data="2026-12-03", kwota="-40.00", saldo="-40.00")
+
+    dane = uslugi_prognoza.prognoza_gotowki(_cfg(tmp_path), conn, dzisiaj=_NA_DZIEN)
+
+    assert dane.saldo_razem == Decimal("210.00")
+    assert dane.saldo_razem_tekst == "210,00 zł"
+    assert [(s.rachunek, s.saldo, s.saldo_tekst) for s in dane.salda] == [
+        ("PLAAAA", Decimal("250.00"), "250,00 zł"),
+        ("PLBBBB", Decimal("-40.00"), "-40,00 zł"),
+    ]
+    assert dane.okno_30.prognoza == Decimal("210.00")
+    # Okno 90 dochodzi szacunków za grudzień i styczeń (miesiące otwarte):
+    # po 432,54 zł składki z miesiąca poprzedniego, bez PIT i VAT.
+    assert dane.okno_90.prognoza == Decimal("-655.08")
+
+
+def test_saldo_bez_zapisanego_salda_jest_nieznane_z_powodem(tmp_path, conn):
+    _pozycja(conn, rachunek="PLAAAA", data="2026-12-01", kwota="100.00", saldo=None)
+
+    dane = uslugi_prognoza.prognoza_gotowki(_cfg(tmp_path), conn, dzisiaj=_NA_DZIEN)
+
+    assert dane.saldo_razem is None
+    assert "saldo" in dane.saldo_powod.lower()
+    assert dane.okno_30.prognoza is None
+    assert any(
+        "saldo startowe nieznane" in u for u in dane.okno_30.uzupelnienia
+    )
+
+
+# --- wpłaty z rozliczenia miesiąca ------------------------------------------
+
+
+def test_kwoty_z_platnosci_miesiaca_szacunek_dla_miesiaca_otwartego(tmp_path, conn):
+    """Listopad zamknięty → kwoty pewne w oknie 30; grudzień i styczeń
+    otwarte → te same pozycje z kwotą miesiąca poprzedniego w oknie 90.
+    Kwoty bierze z `platnosci_miesiaca`, nie z własnej arytmetyki:
+    PIT-36L za listopad jest równy zaliczce bieżącej z `dane_zaliczki`
+    (0,00 zł — wpłacona składka zdrowotna odlicza się od podstawy,
+    art. 26 ust. 1h ustawy o PIT), składka to minimum 432,54 zł, a VAT
+    230,00 zł = P_51 z rejestru."""
+    cfg = _cfg(tmp_path)
+    _zapisz_profil(conn)
+    _zarejestruj_wplaty_zdrowotnej(conn)
+    _zaksieguj_listopad(conn)
+    kpir_zamkniecie.zamknij_miesiac(conn, "2026-11")
+    _pozycja(conn, rachunek="PLAAAA", data="2026-12-01", kwota="100.00", saldo="1000.00")
+
+    dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
+
+    pit_za_listopad = uslugi_podatki.dane_zaliczki(cfg, conn, "2026-11").wynik.zaliczka_biezaca
+    pit_za_grudzien = uslugi_podatki.dane_zaliczki(cfg, conn, "2026-12").wynik.zaliczka_biezaca
+    wplaty_30 = _po_oknach(dane, "30")
+    assert [(w.nazwa, w.kwota, w.szacunek) for w in wplaty_30] == [
+        ("PIT-36L", pit_za_listopad, False),
+        ("Składka zdrowotna", Decimal("432.54"), False),
+        ("VAT", Decimal("230.00"), False),
+    ]
+    # Kotwica na źródło VAT: kwota prognozy = P_51 miesiąca, ta sama
+    # liczba co na Płatnościach.
+    assert wplaty_30[2].kwota == jpk_dane.zbierz(conn, "2026-11").p_51_do_zaplaty
+    wplaty_90 = _po_oknach(dane, "90")
+    assert [(w.nazwa, w.okres, w.kwota, w.szacunek) for w in wplaty_90] == [
+        ("PIT-36L", "2026-12", pit_za_listopad, True),
+        ("Składka zdrowotna", "2026-12", Decimal("432.54"), True),
+        ("VAT", "2026-12", Decimal("230.00"), True),
+        ("PIT-36L", "2027-01", pit_za_grudzien, True),
+        ("Składka zdrowotna", "2027-01", Decimal("432.54"), True),
+        ("VAT", "2027-01", Decimal("0.00"), True),
+    ]
+    assert dane.okno_30.wydatki == Decimal("662.54")
+    assert dane.okno_90.wydatki == Decimal("1757.62")
+    assert dane.okno_30.prognoza == Decimal("337.46")
+    assert dane.okno_90.prognoza == Decimal("-757.62")
+
+
+def test_brak_profilu_zaleglosci_nie_sprawdzono_w_uwagach(tmp_path, conn):
+    """Brak profilu podatkowego: zaległości JPK/VAT nie da się ustalić, więc
+    okres trafia do `nie_sprawdzono` i do uwag prognozy — nie do milczenia."""
+    cfg = _cfg(tmp_path)
+    _zaksieguj_listopad(conn)
+
+    dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
+
+    assert any(
+        "żaden profil podatkowy nie obejmuje" in u for u in dane.uwagi
+    )
+
+
+def test_brak_stawek_dla_roku_odmowa_w_uwagach(tmp_path, conn):
+    """Rok bez zakodowanych stawek: silnik kwot odmawia i odmowa przechodzi
+    w uwagi — żadna pozycja nie dostaje kwoty z powietrza."""
+    dane_surowe = {
+        "baza": {"migracja_przy_starcie": True},
+        "harmonogram": {"system": "schtasks"},
+        "firma": {"nazwa": "Testowa Firma", "nip": "1122003017", "forma_prawna": "jdg"},
+        "dzialalnosc": {"data_rozpoczecia": date(2028, 1, 1)},
+        "sciezki": {"eksport": "eksport", "biezace": "biezace"},
+        "jpk": {},
+    }
+    cfg = Konfiguracja(katalog_glowny=tmp_path, dane_surowe=dane_surowe)
+
+    dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=date(2028, 1, 5))
+
+    assert any("Wpłaty za 2028-01" in u for u in dane.uwagi)
+    assert any("stawek" in u for u in dane.uwagi)
+
+
+# --- należności ---------------------------------------------------------------
+
+
+def test_naleznosc_w_oknie_wlicza_sie_po_terminie_nie(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+    _zapisz_profil(conn)
+    _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/12", data="2026-12-01", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/10", data="2026-10-05", pozycje=(("23", "500.00", "115.00"),)
+    )
+    _dopisz_xml_terminu(conn, tmp_path, "FV/2026/12", "2026-12-20")
+    _dopisz_xml_terminu(conn, tmp_path, "FV/2026/10", "2026-11-15")
+
+    dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
+
+    okna = {n.numer: (n.okno, n.brutto) for n in dane.naleznosci}
+    assert okna["FV/2026/12"] == ("30", Decimal("1230.00"))
+    assert okna["FV/2026/10"] == ("po terminie", Decimal("615.00"))
+    assert dane.okno_30.wplywy == Decimal("1230.00")
+    assert dane.okno_90.wplywy == Decimal("1230.00")
+    assert any("po terminie" in u for u in dane.okno_90.uzupelnienia)
+
+
+def test_faktura_bez_terminu_w_xml_stoi_bez_okna(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+    _zapisz_profil(conn)
+    _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/9", data="2026-09-01", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    id_faktury, _ = conn.execute(
+        "SELECT id, sciezka_xml FROM faktura_sprzedazy WHERE numer = 'FV/2026/9'"
+    ).fetchone()
+    sciezka = tmp_path / "FV_2026_9_bez_terminu.xml"
+    sciezka.write_bytes(
+        (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<Faktura xmlns="http://crd.gov.pl/wzor/2025/06/25/13775/">'
+            '<Fa id="FA"></Fa></Faktura>'
+        ).encode("utf-8")
+    )
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET sciezka_xml = ? WHERE id = ?",
+        (str(sciezka), id_faktury),
+    )
+    conn.commit()
+
+    dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
+
+    assert dane.naleznosci[0].okno == "bez terminu"
+    assert dane.naleznosci[0].powod_bez_terminu
+    assert dane.okno_30.wplywy == Decimal("0")
+
+
+# --- zaległości ---------------------------------------------------------------
+
+
+def test_zaleglosc_vat_wlicza_sie_do_wydatkow_okna_30(tmp_path, conn):
+    """VAT za październik nieopłacony jest po terminie, więc płatny
+    natychmiast: wchodzi do wydatków okna 30 jako pozycja „po terminie”."""
+    cfg = _cfg(tmp_path)
+    _zapisz_profil(conn)
+    _zarejestruj_wplaty_zdrowotnej(conn)
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/10", data="2026-10-05", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+
+    dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
+
+    po_terminie = _po_oknach(dane, "po terminie")
+    assert any(
+        w.okres == "2026-10" and w.pozostalo == Decimal("230.00") for w in po_terminie
+    )
+    assert sum((w.pozostalo for w in po_terminie), Decimal("0")) == Decimal("230.00")
+
+
+# --- zakupy i pozycje bez kwoty ------------------------------------------------
+
+
+def test_zakup_nieoplacony_poza_suma_pominiecie_i_wplata_zdejmuja(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+    _zapisz_profil(conn)
+    _faktura_zakupu(conn, numer="FZ/2026/1", data="2026-12-01", brutto="123.00")
+
+    dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
+    assert [z.numer for z in dane.zakupy] == ["FZ/2026/1"]
+    assert any("faktury zakupu" in u for u in dane.okno_90.uzupelnienia)
+
+    conn.execute(
+        "INSERT INTO pominiecie_faktury_zakupu (faktura_zakupu_id, powod) "
+        "VALUES ((SELECT id FROM faktura_zakupu WHERE numer_faktury = 'FZ/2026/1'), "
+        "'zakup firmowy poza księgą')",
+    )
+    conn.commit()
+    dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
+    assert dane.zakupy == ()
+
+
+def test_terminy_obowiazkow_stoja_bez_kwoty(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+    _zapisz_profil(conn)
+
+    dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
+
+    terminy = [p for p in dane.bez_kwoty if p.rodzaj == "termin"]
+    assert terminy, "w horyzoncie od 2026-12-07 są terminy obowiązków"
+    assert all(
+        _NA_DZIEN <= p.termin <= dane.horyzont for p in terminy if p.termin is not None
+    )

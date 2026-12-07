@@ -63,6 +63,7 @@ from eliczydlo.gui.screens.platnosci_miesiaca import EkranPlatnosciMiesiaca
 from eliczydlo.gui.screens.pulpit import KROKI as KROKI_PULPITU
 from eliczydlo.gui.screens.pulpit import EkranPulpit
 from eliczydlo.gui.screens.rachunki_bankowe import EkranRachunkiBankowe
+from eliczydlo.gui.screens.prognoza_gotowki import EkranPrognozaGotowki
 from eliczydlo.gui.screens.remanenty import EkranRemanenty
 from eliczydlo.gui.screens.rozliczenie_roczne import EkranRozliczenieRoczne
 from eliczydlo.gui.screens.skrzynka import EkranSkrzynka
@@ -210,6 +211,7 @@ _GRUPY: tuple[Grupa, ...] = (
         ),
     ),
     Grupa("Bank", "bank", "bank"),
+    Grupa("Prognoza gotówki", "bank", "prognoza_gotowki"),
     Grupa(
         "Rozliczenie miesiąca",
         "rozliczenie",
@@ -612,6 +614,7 @@ class OknoGlowne(QMainWindow):
         self._ekran_srodki_trwale = EkranSrodkiTrwale(cfg, watek)
         self._ekran_podatki = EkranPodatki(cfg, watek, stan) if kpir else None
         self._ekran_rachunki_bankowe = EkranRachunkiBankowe(cfg, watek)
+        self._ekran_prognoza_gotowki = EkranPrognozaGotowki(cfg, watek)
         self._ekran_profile_podatkowe = (
             EkranProfilePodatkowe(cfg, watek) if kpir else None
         )
@@ -659,6 +662,7 @@ class OknoGlowne(QMainWindow):
             "zamkniecia": self._ekran_zamkniecia,
             "dokumenty": self._ekran_dokumenty,
             "bank": self._ekran_bank,
+            "prognoza_gotowki": self._ekran_prognoza_gotowki,
             "kontrola": self._ekran_kontrola_miesiaca,
             "wyliczenia": self._ekran_wyliczenia_miesiaca,
             "wysylki": self._ekran_wysylki_miesiaca,

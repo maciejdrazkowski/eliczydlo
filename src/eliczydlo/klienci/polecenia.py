@@ -148,6 +148,7 @@ from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import kursy as uslugi_kursy
+from eliczydlo.uslugi import prognoza_gotowki as uslugi_prognoza_gotowki
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import podmiot as uslugi_podmiot
 from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
@@ -2445,6 +2446,16 @@ def pobierz_platnosci_miesiaca(
     zakładka „Podatki > Płatności” to osobne, wciąż
     niezrobione zadanie, zgłoszone, nie załatwione przy okazji tego."""
     return uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, okres)
+
+
+def pobierz_prognoze_gotowki(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> uslugi_prognoza_gotowki.PrognozaGotowki:
+    """Czysty odczyt prognozy gotówki na 30 i 90 dni (ekran „Prognoza
+    gotówki”) — `uslugi.prognoza_gotowki.prognoza_gotowki` czyta
+    wyłącznie bazę i woła istniejące wyliczenia programu; ta sama
+    funkcja co CLI `prognoza gotowki`."""
+    return uslugi_prognoza_gotowki.prognoza_gotowki(cfg, conn)
 
 
 def zapisz_kod_qr_przelewu(
