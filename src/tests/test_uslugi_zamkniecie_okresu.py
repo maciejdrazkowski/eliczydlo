@@ -28,6 +28,7 @@ from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import ustawienia as uslugi_ustawienia
 from eliczydlo.uslugi import zamkniecie_okresu
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
@@ -164,25 +165,61 @@ def test_spolka_miesiac_w_otwartym_okresie_jest_otwarty(spolka: Spolka):
     assert zamkniecie_okresu.czy_miesiac_zamkniety(spolka.cfg, spolka.conn, _OKRES_ZAMKNIETY)
 
 
-def test_spolka_okres_nie_kalendarzowy_zamyka_swoje_miesiace(spolka: Spolka):
-    """Okres obrotowy od lipca do czerwca: zamknięty zamyka miesiące od
-    lipca do czerwca, a nie rok kalendarzowy, i nie obejmuje miesiąca poza sobą."""
+def test_spolka_miekkie_domkniecie_miesiaca_nie_zamyka_go(spolka: Spolka):
+    """Miękkie domknięcie miesiąca spółki zostawia ślad w dzienniku, a predykat
+    nie uznaje za to miesiąca za zamknięty: zamknięcie jest tylko pieczęcią okresu."""
+    uslugi_rozliczenie.domknij_miesiac(
+        spolka.cfg,
+        spolka.conn,
+        _OKRES_ZAMKNIETY,
+        kontekst=kontekst_testowy("miękkie domknięcie sierpnia"),
+        mimo_ostrzezen=True,
+        uzasadnienie="test: miękkie domknięcie nie zamyka miesiąca",
+    )
+    assert not zamkniecie_okresu.czy_miesiac_zamkniety(spolka.cfg, spolka.conn, _OKRES_ZAMKNIETY)
+    assert spolka.conn.execute("SELECT COUNT(*) FROM zamkniecie_miesiaca").fetchone()[0] == 0
+    assert (
+        spolka.conn.execute(
+            "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = ?",
+            (uslugi_rozliczenie.ZDARZENIE_DOMKNIECIE_MIESIACA,),
+        ).fetchone()[0]
+        == 1
+    )
+
+
+def _okres_po_nazwie(conn: sqlite3.Connection, nazwa: str):
+    return next(o for o in uslugi_ksiegi.okresy(conn) if o.nazwa == nazwa)
+
+
+def test_spolka_miesiac_przeciety_granica_okresow_nalezy_do_okresu_konczacego(spolka: Spolka):
+    """Okres I kończy się 15 czerwca, okres II zaczyna się 16 czerwca. Czerwiec
+    należy do okresu, w którym się KOŃCZY (II, otwartego), nie do I (zamkniętego).
+    Gdyby predykat patrzył na pierwszy dzień miesiąca, czerwiec byłby zamknięty."""
     _zamknij_okres_2026(spolka)
     uslugi_ksiegi.otworz_okres_obrotowy(
         spolka.conn,
-        kontekst=kontekst_testowy("okres nie kalendarzowy"),
-        nazwa="2027/2028",
-        data_od=date(2027, 7, 1),
+        kontekst=kontekst_testowy("okres I"),
+        nazwa="2027-I",
+        data_od=date(2027, 1, 1),
+        data_do=date(2027, 6, 15),
+    )
+    uslugi_ksiegi.zamknij_okres(
+        spolka.conn,
+        kontekst=kontekst_testowy("zamknięcie okresu I"),
+        okres_id=_okres_po_nazwie(spolka.conn, "2027-I").id,
+    )
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        spolka.conn,
+        kontekst=kontekst_testowy("okres II"),
+        nazwa="2027-II",
+        data_od=date(2027, 6, 16),
         data_do=date(2028, 6, 30),
     )
-    okres = next(o for o in uslugi_ksiegi.okresy(spolka.conn) if o.nazwa == "2027/2028")
-    uslugi_ksiegi.zamknij_okres(
-        spolka.conn, kontekst=kontekst_testowy("zamknięcie okresu"), okres_id=okres.id
-    )
     czy = zamkniecie_okresu.czy_miesiac_zamkniety
-    assert czy(spolka.cfg, spolka.conn, "2027-07")
-    assert czy(spolka.cfg, spolka.conn, "2028-06")
+    assert czy(spolka.cfg, spolka.conn, "2027-05")
     assert not czy(spolka.cfg, spolka.conn, "2027-06")
+    assert not czy(spolka.cfg, spolka.conn, "2027-07")
+    assert not czy(spolka.cfg, spolka.conn, "2028-06")
     assert not czy(spolka.cfg, spolka.conn, "2028-07")
     assert not czy(spolka.cfg, spolka.conn, "2025-03")
 
