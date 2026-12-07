@@ -9,7 +9,8 @@ przeniesieniem / zerowy), plus determinizm (dwa wywołania z tym samym
 from __future__ import annotations
 
 import sqlite3
-from datetime import datetime
+from dataclasses import replace
+from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -24,6 +25,7 @@ from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import v7m
 from eliczydlo.rejestr_vat import model as rv
 from tests.conftest import REPO_ROOT
+from tests.test_faktury_rozliczenie import _roz, _zal, _zapisz_xml
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 
 _XSD_SCIEZKA = REPO_ROOT / "src" / "eliczydlo" / "core" / "schematy_xsd" / "JPK_V7M(3)_schemat.xsd"
@@ -648,24 +650,26 @@ def test_config_bez_formy_prawnej_odmawia_zamiast_zgadnac_osobe_fizyczna(conn, t
         v7m.generuj(conn, cfg_bez_formy, _OKRES, data_wytworzenia=datetime(2026, 11, 20))
 
 
-def _zaliczka_marcowa(conn) -> int:
-    """ZAL: wpłata 10.03, faktura wystawiona 02.04. Netto 1000,00 i VAT 230,00 to kwoty
-    zaliczki z wzoru art. 106f ust. 1 pkt 3 dla 1230,00 brutto przy 23%."""
+def _zaliczka_marcowa(conn, tmp_path) -> int:
+    """ZAL: wpłata 10.03, faktura wystawiona 02.04. Zamówienie 3000,00 zł netto przy 23%, zaliczka
+    1230,00 zł brutto: netto 1000,00 i VAT 230,00 z wzoru art. 106f ust. 1 pkt 3. Rejestr VAT czyta
+    te kwoty z XML, więc XML jest zapisany tak, jak robi to `faktury.wystaw`."""
     zal = _dodaj_fakture_sprzedazy(
-        conn, numer="ZAL/2026/1", data="2026-04-02", pozycje=(("23", "1000.00", "230.00"),)
+        conn, numer="ZAL/2026/1", data="2026-04-02", pozycje=(("23", "3000.00", "690.00"),)
     )
     conn.execute(
         "UPDATE faktura_sprzedazy SET seria = 'ZAL', data_sprzedazy = '2026-03-10', "
         "netto = '1000.00', vat = '230.00', brutto = '1230.00' WHERE id = ?",
         (zal,),
     )
+    _zapisz_xml(conn, tmp_path, zal, replace(_zal(), data_wystawienia=date(2026, 4, 2)))
     conn.commit()
     rv.zasilanie_sprzedaz(conn, zal)
     return zal
 
 
-def test_zaliczka_wplacona_w_marcu_a_wystawiona_w_kwietniu_jest_w_deklaracji_za_marzec(conn, cfg, walidator):
-    _zaliczka_marcowa(conn)
+def test_zaliczka_wplacona_w_marcu_a_wystawiona_w_kwietniu_jest_w_deklaracji_za_marzec(conn, cfg, walidator, tmp_path):
+    _zaliczka_marcowa(conn, tmp_path)
 
     marzec = v7m.generuj(conn, cfg, "2026-03", data_wytworzenia=datetime(2026, 4, 20, 8, 0, 0))
     assert walidator.waliduj(marzec.xml_bytes).ok is True
@@ -679,8 +683,8 @@ def test_zaliczka_wplacona_w_marcu_a_wystawiona_w_kwietniu_jest_w_deklaracji_za_
     assert len(kwiecien.dane.sprzedaz) == 0
 
 
-def test_rozliczenie_w_kwietniu_wnosi_do_jpk_tylko_pozostala_czesc(conn, cfg, walidator):
-    zal = _zaliczka_marcowa(conn)
+def test_rozliczenie_w_kwietniu_wnosi_do_jpk_tylko_pozostala_czesc(conn, cfg, walidator, tmp_path):
+    zal = _zaliczka_marcowa(conn, tmp_path)
     roz = _dodaj_fakture_sprzedazy(
         conn, numer="ROZ/2026/1", data="2026-04-30", pozycje=(("23", "3000.00", "690.00"),)
     )
@@ -692,6 +696,7 @@ def test_rozliczenie_w_kwietniu_wnosi_do_jpk_tylko_pozostala_czesc(conn, cfg, wa
     conn.execute(
         "INSERT INTO rozliczenie_zaliczki (rozliczenie_id, zaliczka_id) VALUES (?, ?)", (roz, zal)
     )
+    _zapisz_xml(conn, tmp_path, roz, _roz())
     conn.commit()
     rv.zasilanie_sprzedaz(conn, roz)
 

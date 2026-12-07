@@ -48,7 +48,7 @@ from tests.test_faktury_rachunek_bankowy import _tekst_widoczny_w_pdf
 
 _SESSREF = "INTEGRACJA-SESJA-1"
 _UPOREF = "INTEGRACJA-UPO-1"
-_KSEF_NUMBER = "INTEGRACJA-KSEF-0001"
+_KSEF_NUMBER = "1122003017-20260825-A1B2C3D4E5F6-AB"
 _BL_REQUEST_ID = "INTEGRACJA-BL-REQUEST-1"
 
 def _mock_handler(request: httpx.Request) -> httpx.Response:
@@ -785,12 +785,6 @@ def test_bez_znacznika_budowlanego_vat_idzie_za_wykonaniem(conn, cfg, kontekst):
 
 # --- korekty i rozliczenie zaliczki przez usługę: KSeF w atrapie, KPiR, rejestr VAT, PDF ---
 
-# Numery KSeF wstawiane do XML korekty i rozliczenia muszą przejść wzorzec `TNumerKSeF`; atrapa
-# zwraca `INTEGRACJA-KSEF-0001`, więc po wystawieniu podmieniam numer w bazie na poprawny.
-_KSEF_ZAL_INT = "1122003017-20260825-1A2B3C400000-11"
-_KSEF_ROZ_INT = "1122003017-20260825-2B3C4D500000-22"
-
-
 def _wystaw_zaliczke_przez_usluge(conn, cfg, kontekst):
     """ZAL 123,00 zł brutto przy 23% (zamówienie 1000,00 zł netto) przez `wystaw_i_zaksieguj`."""
     with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
@@ -806,10 +800,6 @@ def _wystaw_zaliczke_przez_usluge(conn, cfg, kontekst):
             kontekst=kontekst,
             seria="ZAL",
         )
-    conn.execute(
-        "UPDATE faktura_sprzedazy SET nr_ksef = ? WHERE id = ?",
-        (_KSEF_ZAL_INT, wynik.wystawienie.faktura_id),
-    )
     return wynik
 
 
@@ -838,10 +828,6 @@ def _wystaw_rozliczenie_przez_usluge(conn, cfg, kontekst, zal):
             seria="ROZ",
             zaliczki_ids=(zal.wystawienie.faktura_id,),
         )
-    conn.execute(
-        "UPDATE faktura_sprzedazy SET nr_ksef = ? WHERE id = ?",
-        (_KSEF_ROZ_INT, wynik.wystawienie.faktura_id),
-    )
     return wynik
 
 
