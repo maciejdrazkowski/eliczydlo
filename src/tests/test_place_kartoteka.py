@@ -607,6 +607,124 @@ def test_zakonczenie_stopy_i_jej_korekta_maja_dziennik(conn, kontekst, tmp_path)
         ).fetchone()[0] == 1, operacja
 
 
+def _data_iso(rok: int, miesiac: int, dzien: int) -> str:
+    """Data RRRR-MM-DD z osobno podanych składowych (granice poza rokiem 2026)."""
+    return f"{rok:04d}-{miesiac:02d}-{dzien:02d}"
+
+
+def _zlozenie_dra(conn, okres: str) -> None:
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('zus_dra', 'ZUS DRA', ?, '2026-04-10T10:00:00Z', 'wyslane', 'program')",
+        (okres,),
+    )
+
+
+def test_zakonczenie_umowy_w_dra_to_odmowa_z_okresem(conn, kontekst, tmp_path):
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2026-01-01")
+    _zlozenie_dra(conn, "2026-03")
+    with pytest.raises(NieprawidloweDaneError, match="2026-03"):
+        uslugi_place.zakoncz_umowe_placowa(
+            cfg, conn, kontekst=kontekst, umowa_id=umowa_id, obowiazuje_do_tekst="2026-02-28"
+        )
+    assert uslugi_place.lista_umow_placowych(conn)[0].obowiazuje_do is None
+
+
+def test_zakonczenie_umowy_w_ostatnim_dniu_okresu_dra_to_odmowa(conn, kontekst, tmp_path):
+    # Umowa od ostatniego dnia okresu DRA już ten okres obejmuje.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2026-01-31")
+    _zlozenie_dra(conn, "2026-01")
+    with pytest.raises(NieprawidloweDaneError, match="2026-01"):
+        uslugi_place.zakoncz_umowe_placowa(
+            cfg, conn, kontekst=kontekst, umowa_id=umowa_id, obowiazuje_do_tekst="2026-01-31"
+        )
+    assert uslugi_place.lista_umow_placowych(conn)[0].obowiazuje_do is None
+
+
+def test_zakonczenie_umowy_od_dnia_po_okresie_dra_przechodzi(conn, kontekst, tmp_path):
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2026-02-01")
+    _zlozenie_dra(conn, "2026-01")
+    uslugi_place.zakoncz_umowe_placowa(
+        cfg, conn, kontekst=kontekst, umowa_id=umowa_id, obowiazuje_do_tekst="2026-02-28"
+    )
+    assert uslugi_place.lista_umow_placowych(conn)[0].obowiazuje_do == date(2026, 2, 28)
+
+
+def test_zakonczenie_stopy_w_dra_to_odmowa_z_okresem(conn, kontekst, tmp_path):
+    cfg = _cfg(tmp_path)
+    stopa_id = uslugi_place.zapisz_stope_wypadkowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        stopa_tekst="1,67",
+        podstawa="art. 28 ust. 1 ustawy wypadkowej",
+    )
+    _zlozenie_dra(conn, "2026-03")
+    with pytest.raises(NieprawidloweDaneError, match="2026-03"):
+        uslugi_place.zakoncz_stope_wypadkowa(
+            cfg, conn, kontekst=kontekst, stopa_id=stopa_id, obowiazuje_do_tekst="2026-02-28"
+        )
+    assert uslugi_place.lista_stop_wypadkowych(conn)[0].obowiazuje_do is None
+
+
+def test_student_konczy_sie_w_dniu_26_urodzin_to_odmowa(conn, kontekst, tmp_path):
+    # Urodzony 2005-06-15: 26. urodziny to 2031-06-15, a koniec w tym dniu już sięga granicy.
+    cfg = _cfg(tmp_path)
+    przed = _stan(conn)
+    with pytest.raises(NieprawidloweDaneError, match="przed jego 26. urodzinami"):
+        _umowa(
+            cfg,
+            conn,
+            kontekst,
+            pesel=PESEL_STUDENTKA_2005,
+            rodzaj="umowa_zlecenia",
+            od="2026-01-01",
+            do=_data_iso(2031, 6, 15),
+            oswiadczenie="student_do_26",
+            oswiadczenie_data_tekst="2026-01-01",
+        )
+    assert _stan(conn) == przed
+
+
+def test_student_konczy_sie_dzien_przed_26_urodzinami_zapisuje_zakres(conn, kontekst, tmp_path):
+    cfg = _cfg(tmp_path)
+    _umowa(
+        cfg,
+        conn,
+        kontekst,
+        pesel=PESEL_STUDENTKA_2005,
+        rodzaj="umowa_zlecenia",
+        od="2026-01-01",
+        do=_data_iso(2031, 6, 14),
+        oswiadczenie="student_do_26",
+        oswiadczenie_data_tekst="2026-01-01",
+    )
+    assert uslugi_place.lista_umow_placowych(conn)[0].zakres == ("zdrowotne",)
+
+
+def test_student_od_dnia_26_urodzin_to_odmowa(conn, kontekst, tmp_path):
+    cfg = _cfg(tmp_path)
+    przed = _stan(conn)
+    with pytest.raises(NieprawidloweDaneError, match="ma już 26 lat"):
+        _umowa(
+            cfg,
+            conn,
+            kontekst,
+            pesel=PESEL_STUDENTKA_2005,
+            rodzaj="umowa_zlecenia",
+            od=_data_iso(2031, 6, 15),
+            do=_data_iso(2031, 12, 31),
+            oswiadczenie="student_do_26",
+            oswiadczenie_data_tekst=_data_iso(2031, 6, 15),
+        )
+    assert _stan(conn) == przed
+
+
 def test_student_urodzony_29_lutego_bez_granicy_w_roku_zwyklym_odmawia(conn, kontekst, tmp_path):
     # Student z 2000-02-29: 26. urodziny to 2026-02-29, którego nie ma. Program nie zgaduje
     # dnia granicy, więc odmawia, zamiast wybrać 28 lutego albo 1 marca.
