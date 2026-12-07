@@ -59,7 +59,7 @@ def _faktura_zal(zaliczka: DaneZaliczki, pozycje=None) -> DaneFaktury:
     return DaneFaktury(
         numer="ZAL/2026/1",
         data_wystawienia=date(2026, 3, 10),
-        data_sprzedazy=date(2026, 3, 10),
+        data_sprzedazy=zaliczka.data_otrzymania,
         miejsce_wystawienia="Testowo",
         sprzedawca=_podmiot("1234563218", "Sprzedawca Testowy"),
         nabywca=_podmiot("5260250274", "Nabywca Testowy"),
@@ -83,23 +83,23 @@ def _faktura_zal(zaliczka: DaneZaliczki, pozycje=None) -> DaneFaktury:
     ],
 )
 def test_podatek_zaliczki_z_wzoru_art_106f(zb, stawka, kp, netto):
-    zaliczka = DaneZaliczki(kwota_zaplaty=Decimal(zb), stawka=stawka)
+    zaliczka = DaneZaliczki(kwota_zaplaty=Decimal(zb), stawka=stawka, data_otrzymania=date(2026, 3, 10))
     assert zaliczka.kwota_podatku == Decimal(kp)
     assert zaliczka.netto == Decimal(netto)
 
 
 def test_zaliczka_na_sprzedaz_zwolniona_jest_odmowa():
     with pytest.raises(ValueError):
-        DaneZaliczki(kwota_zaplaty=Decimal("123.00"), stawka="zw")
+        DaneZaliczki(kwota_zaplaty=Decimal("123.00"), stawka="zw", data_otrzymania=date(2026, 3, 10))
 
 
 def test_zaliczka_bez_dodatniej_kwoty_jest_odmowa():
     with pytest.raises(ValueError):
-        DaneZaliczki(kwota_zaplaty=Decimal("0"), stawka="23")
+        DaneZaliczki(kwota_zaplaty=Decimal("0"), stawka="23", data_otrzymania=date(2026, 3, 10))
 
 
 def test_sumy_faktury_zaliczkowej_sa_kwotami_zaliczki_a_nie_zamowienia():
-    dane = _faktura_zal(DaneZaliczki(kwota_zaplaty=Decimal("123.00"), stawka="23"))
+    dane = _faktura_zal(DaneZaliczki(kwota_zaplaty=Decimal("123.00"), stawka="23", data_otrzymania=date(2026, 3, 10)))
     # Zamówienie na 1000,00 zł netto nie wchodzi do sum: zaliczka to 123,00 zł brutto.
     assert dane.netto == Decimal("100.00")
     assert dane.vat == Decimal("23.00")
@@ -110,7 +110,7 @@ def test_sumy_faktury_zaliczkowej_sa_kwotami_zaliczki_a_nie_zamowienia():
 def test_pozycje_zamowienia_musza_miec_stawke_zaliczki():
     with pytest.raises(ValueError):
         _faktura_zal(
-            DaneZaliczki(kwota_zaplaty=Decimal("123.00"), stawka="23"),
+            DaneZaliczki(kwota_zaplaty=Decimal("123.00"), stawka="23", data_otrzymania=date(2026, 3, 10)),
             pozycje=_zamowienie(stawka="8"),
         )
 
@@ -119,7 +119,7 @@ def test_pozycje_zamowienia_musza_miec_stawke_zaliczki():
 
 
 def test_fa3_zaliczki_ma_rodzaj_zal_i_kwoty_z_wzoru():
-    dane = _faktura_zal(DaneZaliczki(kwota_zaplaty=Decimal("100.00"), stawka="23"))
+    dane = _faktura_zal(DaneZaliczki(kwota_zaplaty=Decimal("100.00"), stawka="23", data_otrzymania=date(2026, 3, 10)))
     xml = buduj_fa3(dane)
     root = etree.fromstring(xml)
     fa = root.find("f:Fa", _NS)
@@ -127,22 +127,23 @@ def test_fa3_zaliczki_ma_rodzaj_zal_i_kwoty_z_wzoru():
     assert fa.find("f:P_13_1", _NS).text == "81.30"
     assert fa.find("f:P_14_1", _NS).text == "18.70"
     assert fa.find("f:P_15", _NS).text == "100.00"
-    # Pozycje zamówienia zostają jako wiersze FA(3): nazwa i wartość zamówienia.
-    wiersze = fa.findall("f:FaWiersz", _NS)
+    # Pozycje zamówienia idą do `Zamowienie`, a nie do `FaWiersz` (art. 106f ust. 1 pkt 4).
+    assert fa.find("f:FaWiersz", _NS) is None
+    wiersze = fa.findall("f:Zamowienie/f:ZamowienieWiersz", _NS)
     assert len(wiersze) == 1
-    assert wiersze[0].find("f:P_11", _NS).text == "1000.00"
+    assert wiersze[0].find("f:P_11NettoZ", _NS).text == "1000.00"
 
 
 def test_fa3_zaliczki_przechodzi_walidacje_xsd():
-    dane = _faktura_zal(DaneZaliczki(kwota_zaplaty=Decimal("123.00"), stawka="23"))
+    dane = _faktura_zal(DaneZaliczki(kwota_zaplaty=Decimal("123.00"), stawka="23", data_otrzymania=date(2026, 3, 10)))
     WalidatorXSD(_XSD).waliduj_lub_wyjatek(buduj_fa3(dane))
 
 
 def test_odtworzenie_z_xml_zachowuje_zaliczke_i_bajty():
-    dane = _faktura_zal(DaneZaliczki(kwota_zaplaty=Decimal("100.00"), stawka="23"))
+    dane = _faktura_zal(DaneZaliczki(kwota_zaplaty=Decimal("100.00"), stawka="23", data_otrzymania=date(2026, 3, 10)))
     xml = buduj_fa3(dane)
     odtworzona = dane_z_fa3(xml, zalacznik_15_wierszy=[False], usluga_budowlana=False)
-    assert odtworzona.zaliczka == DaneZaliczki(kwota_zaplaty=Decimal("100.00"), stawka="23")
+    assert odtworzona.zaliczka == DaneZaliczki(kwota_zaplaty=Decimal("100.00"), stawka="23", data_otrzymania=date(2026, 3, 10))
     sprawdz_odtworzenie(odtworzona, xml)
 
 

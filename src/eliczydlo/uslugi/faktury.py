@@ -31,7 +31,7 @@ from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.faktury import wizualizacja
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury import korekta as faktury_korekta
-from eliczydlo.faktury.model import DaneFaktury
+from eliczydlo.faktury.model import DaneFaktury, DaneZaliczki, ZaliczkaRozliczana
 from eliczydlo.faktury.numeracja import Seria
 from eliczydlo.faktury.widok import WierszFaktury, faktury_roku
 from eliczydlo.faktury.wystaw import (
@@ -197,7 +197,7 @@ SELECT
     f.data_sprzedazy    AS data_sprzedazy,
     f.status            AS status,
     f.nr_ksef           AS nr_ksef,
-    COALESCE(f.netto_pln_kpir, f.netto) AS netto,
+    COALESCE(f.netto_pln_kpir, f.netto_przychodu, f.netto) AS netto,
     f.nabywca_nip       AS nabywca_nip,
     f.nabywca_nazwa     AS nabywca_nazwa,
     f.nabywca_kod_kraju AS nabywca_kod_kraju,
@@ -618,6 +618,47 @@ def sprawdz_przed_numerem(
     )
 
 
+def zaliczki_do_rozliczenia(
+    conn: sqlite3.Connection, zaliczki_ids: tuple[int, ...]
+) -> tuple[ZaliczkaRozliczana, ...]:
+    """Zaliczki ZAL z bazy w postaci, z której `DaneFaktury` odlicza je w ROZ
+    (art. 106f ust. 3). Kwota zapłaty to brutto wiersza ZAL, stawka to jedyna stawka
+    jego pozycji, a data otrzymania to data sprzedaży (P_6)."""
+    wynik: list[ZaliczkaRozliczana] = []
+    for zaliczka_id in zaliczki_ids:
+        wiersz = conn.execute(
+            "SELECT numer, nr_ksef, data_sprzedazy, brutto FROM faktura_sprzedazy "
+            "WHERE id = ? AND seria = 'ZAL'",
+            (zaliczka_id,),
+        ).fetchone()
+        if wiersz is None:
+            raise FakturyError(
+                f"Nie ma faktury zaliczkowej #{zaliczka_id}.", kod="faktury.wystaw_faktury")
+        stawki = [
+            p[0]
+            for p in conn.execute(
+                "SELECT DISTINCT stawka_vat FROM pozycja_faktury_sprzedazy WHERE faktura_id = ?",
+                (zaliczka_id,),
+            ).fetchall()
+        ]
+        if len(stawki) != 1:
+            raise FakturyError(
+                f"Zaliczka {wiersz[0]} ma pozycje z kilkoma stawkami {stawki}, a rozliczenie "
+                "odejmuje zaliczkę jedną stawką.", kod="faktury.wystaw_faktury")
+        wynik.append(
+            ZaliczkaRozliczana(
+                numer=wiersz[0],
+                nr_ksef=wiersz[1],
+                zaliczka=DaneZaliczki(
+                    kwota_zaplaty=Decimal(wiersz[3]),
+                    stawka=stawki[0],
+                    data_otrzymania=date.fromisoformat(wiersz[2]),
+                ),
+            )
+        )
+    return tuple(wynik)
+
+
 def wystaw_i_zaksieguj(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -634,6 +675,7 @@ def wystaw_i_zaksieguj(
     seria: Seria = "FV",
     gtu: frozenset[str] = frozenset(),
     tp: bool = False,
+    zaliczki_ids: tuple[int, ...] = (),
     http: httpx.Client | None = None,
 ) -> WynikWystawieniaIZaksiegowania:
     """Wystawienie faktury, wysyłka (albo tryb offline24), zapis PDF,
@@ -663,6 +705,7 @@ def wystaw_i_zaksieguj(
             potwierdzono_9a=potwierdzono_9a,
             zastepuje_fakture_id=zastepuje_fakture_id,
             seria=seria,
+            zaliczki_ids=zaliczki_ids,
             http=http,
         )
 

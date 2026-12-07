@@ -328,6 +328,10 @@ class DaneZaliczki:
 
     kwota_zaplaty: Decimal
     stawka: StawkaZaliczki
+    #: Data otrzymania zapłaty (art. 19a ust. 8 ustawy o VAT). Od niej liczy się
+    #: okres JPK_V7M, a nie od daty wystawienia, bo zaliczkę można wystawić
+    #: później niż w miesiącu wpłaty. Na fakturze to `P_6` (`data_sprzedazy`).
+    data_otrzymania: date
 
     def __post_init__(self) -> None:
         if self.stawka not in STAWKI_ZALICZKI:
@@ -347,6 +351,59 @@ class DaneZaliczki:
     @property
     def netto(self) -> Decimal:
         return self.kwota_zaplaty - self.kwota_podatku
+
+
+@dataclass(frozen=True)
+class ZaliczkaRozliczana:
+    """Faktura zaliczkowa (seria ZAL), którą rozlicza faktura ROZ (art. 106f ust. 3
+    ustawy o VAT). `numer` i `nr_ksef` wskazują ją w `FakturaZaliczkowa`; `zaliczka`
+    niesie kwoty liczone tym samym wzorem co na samej fakturze ZAL."""
+
+    numer: str
+    nr_ksef: str | None
+    zaliczka: DaneZaliczki
+
+
+def podsumuj_rozliczenie(
+    pozycje: tuple["PozycjaFaktury", ...], zaliczki: tuple[ZaliczkaRozliczana, ...]
+) -> Sumy:
+    """Sumy faktury rozliczeniowej (ROZ): wartość CAŁEGO zamówienia minus zaliczki,
+    per stawka. Art. 106f ust. 3: suma wartości i kwota podatku pomniejszają się o
+    wartość i podatek otrzymanych części zapłaty. Pozycje są pełne, więc ta suma
+    nie wynika z sumy pozycji, tylko z odjęcia zaliczek."""
+    per_stawka: dict[str, tuple[Decimal, Decimal, Decimal]] = dict(
+        podsumuj_pozycje(pozycje).per_stawka
+    )
+    for rozliczana in zaliczki:
+        z = rozliczana.zaliczka
+        netto, vat, brutto = per_stawka.get(z.stawka, (Decimal("0.00"),) * 3)
+        per_stawka[z.stawka] = (
+            netto - z.netto,
+            vat - z.kwota_podatku,
+            brutto - z.kwota_zaplaty,
+        )
+    for stawka, (netto, vat, _brutto) in per_stawka.items():
+        if netto < 0 or vat < 0:
+            raise ValueError(
+                f"Zaliczki przekraczają wartość zamówienia w stawce {stawka}: "
+                f"po odjęciu zostaje netto {netto}, VAT {vat}."
+            )
+    netto = sum((n for n, _v, _b in per_stawka.values()), Decimal("0.00"))
+    vat = sum((v for _n, v, _b in per_stawka.values()), Decimal("0.00"))
+    brutto = netto + vat
+    if brutto <= 0:
+        raise ValueError(
+            "Po odjęciu zaliczek nic nie zostaje do zapłaty. Faktura rozliczeniowa "
+            "wymaga części, która jeszcze nie została zapłacona."
+        )
+    return Sumy(
+        per_stawka=per_stawka,
+        netto=netto,
+        vat=vat,
+        brutto=brutto,
+        mpp_obowiazkowy=False,
+        mpp_obowiazkowy_opis="mechanizm podzielonej płatności nieobowiązkowy",
+    )
 
 
 def podsumuj_zaliczke(zaliczka: DaneZaliczki) -> Sumy:
@@ -496,15 +553,42 @@ class DaneFaktury:
     #: faktury podstawowej i korekty. Gdy ustawiona, sumy faktury są kwotami
     #: zaliczki (`podsumuj_zaliczke`), a pozycje są opisem zamówienia.
     zaliczka: DaneZaliczki | None = None
+    #: Faktury zaliczkowe, które rozlicza ta faktura (`RodzajFaktury=ROZ`, seria ROZ).
+    #: Pusta krotka dla każdej innej faktury. Pozycje ROZ są PEŁNYM zamówieniem, a sumy
+    #: są pomniejszone o te zaliczki (`podsumuj_rozliczenie`).
+    rozliczone_zaliczki: tuple[ZaliczkaRozliczana, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.pozycje:
             raise ValueError("Faktura musi mieć co najmniej jedną pozycję.")
+<<<<<<< HEAD
         self._sprawdz_walute()
         self._sprawdz_nabywce_wzgledem_stawek()
+=======
+        if self.rozliczone_zaliczki:
+            if self.korekta is not None or self.zaliczka is not None:
+                raise ValueError("Faktura rozliczeniowa nie może być jednocześnie korektą ani zaliczką.")
+            if self.tryb_vat != "vat":
+                raise ValueError("Faktura rozliczeniowa wymaga trybu VAT (nie zwolnienia art. 113).")
+            if any(p.stan_przed for p in self.pozycje):
+                raise ValueError("Faktura rozliczeniowa nie ma wierszy stanu przed korektą.")
+            if any(p.zalacznik_15 for p in self.pozycje):
+                raise ValueError(
+                    "Faktura rozliczeniowa z pozycją z załącznika nr 15 wymaga obsługi MPP, "
+                    "której program jeszcze nie prowadzi."
+                )
+            # Odmowa (zaliczki przekraczają zamówienie, nic nie zostaje) pada tu,
+            # a nie przy pierwszym odczycie sum.
+            _ = self._sumy
+>>>>>>> 9ac37fba (Zamowienie w FA(3) dla ZAL i faktura rozliczeniowa ROZ)
         if self.zaliczka is not None:
             if self.korekta is not None:
                 raise ValueError("Faktura zaliczkowa nie może być jednocześnie korektą.")
+            if self.data_sprzedazy != self.zaliczka.data_otrzymania:
+                raise ValueError(
+                    "Faktura zaliczkowa ma datę sprzedaży (P_6) równą dacie otrzymania "
+                    "zapłaty, a nie dacie wystawienia."
+                )
             if self.tryb_vat != "vat":
                 raise ValueError("Faktura zaliczkowa wymaga trybu VAT (nie zwolnienia art. 113).")
             if any(p.stan_przed for p in self.pozycje):
@@ -717,6 +801,8 @@ class DaneFaktury:
         liczące sumy i regułę MPP, żeby ścieżka `wystaw`/`fa3` (poniższe
         właściwości) i szew „przygotuj / wyślij" w GUI nie miały dwóch
         niezależnych implementacji tej samej arytmetyki."""
+        if self.rozliczone_zaliczki:
+            return podsumuj_rozliczenie(self.pozycje, self.rozliczone_zaliczki)
         if self.zaliczka is not None:
             return podsumuj_zaliczke(self.zaliczka)
         return podsumuj_pozycje(self.pozycje)
@@ -724,6 +810,16 @@ class DaneFaktury:
     @property
     def netto(self) -> Decimal:
         return self._sumy.netto
+
+    @property
+    def netto_do_przychodu(self) -> Decimal:
+        """Netto wchodzące do KPiR (art. 14 ust. 3 pkt 1 ustawy o PIT). Zaliczka nie
+        jest przychodem, więc dla ZAL i KPiR nie dotyczy. Przychodem jest pełna
+        wartość wykonanej usługi, czyli dla ROZ pełne netto zamówienia, a nie
+        pozostała część z sum faktury (ta idzie do VAT)."""
+        if self.rozliczone_zaliczki:
+            return podsumuj_pozycje(self.pozycje).netto
+        return self.netto
 
     @property
     def vat(self) -> Decimal:

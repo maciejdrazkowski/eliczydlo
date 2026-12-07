@@ -155,7 +155,10 @@ def _korekta_z_fa(fa: etree._Element) -> DaneKorekty | None:
     if rodzaj in ("VAT", "ZAL"):
         return None
     if rodzaj != "KOR":
-        raise ValueError(f"XML FA(3): RodzajFaktury={rodzaj!r} — program wystawia tylko VAT, KOR i ZAL.")
+        raise ValueError(
+            f"XML FA(3): RodzajFaktury={rodzaj!r} — program odtwarza tylko VAT, KOR i ZAL "
+            "(faktury rozliczeniowe ROZ nie mają jeszcze odtwarzania z XML)."
+        )
     typ = int(_tekst(fa, "f:TypKorekty"))
     if typ not in TYPY_KOREKTY:
         raise ValueError(f"XML FA(3): nieznany TypKorekty={typ}.")
@@ -191,7 +194,14 @@ def _zaliczka_z_fa(fa: etree._Element) -> DaneZaliczki | None:
         raise ValueError(
             "XML FA(3): faktura zaliczkowa musi mieć jedną grupę P_13_x · stawka 23, 8, 5 albo 0."
         )
-    return DaneZaliczki(kwota_zaplaty=Decimal(_tekst(fa, "f:P_15")), stawka=stawka)
+    # `P_6` niesie datę otrzymania zapłaty, gdy różni się od daty wystawienia
+    # (`faktury.fa3`); bez niego data otrzymania jest datą wystawienia.
+    data_otrzymania = _tekst_opcjonalny(fa, "f:P_6") or _tekst(fa, "f:P_1")
+    return DaneZaliczki(
+        kwota_zaplaty=Decimal(_tekst(fa, "f:P_15")),
+        stawka=stawka,
+        data_otrzymania=date.fromisoformat(data_otrzymania),
+    )
 
 
 def dane_z_fa3(
@@ -239,21 +249,29 @@ def dane_z_fa3(
     termin = _tekst_opcjonalny(fa, _SCIEZKA_TERMINU)
     termin_platnosci = date.fromisoformat(termin) if termin is not None else None
 
-    wiersze = fa.findall("f:FaWiersz", _NS)
-    wiersze_posortowane = sorted(wiersze, key=lambda w: int(_tekst(w, "f:NrWierszaFa")))
+    # Pozycje: `FaWiersz` dla VAT i KOR; dla ZAL zamówienie w `Zamowienie` (art. 106f ust. 1
+    # pkt 4), z polami w wariancie „Z” i numerem `NrWierszaZam` (patrz `faktury.fa3._zamowienie`).
+    zaliczkowa = _tekst(fa, "f:RodzajFaktury") == "ZAL"
+    if zaliczkowa:
+        wiersze = fa.findall("f:Zamowienie/f:ZamowienieWiersz", _NS)
+        nr_wiersza, sufiks = "f:NrWierszaZam", "Z"
+    else:
+        wiersze = fa.findall("f:FaWiersz", _NS)
+        nr_wiersza, sufiks = "f:NrWierszaFa", ""
+    wiersze_posortowane = sorted(wiersze, key=lambda w: int(_tekst(w, nr_wiersza)))
     if len(wiersze_posortowane) != len(zalacznik_15_wierszy):
         raise ValueError(
             f"XML FA(3) ma {len(wiersze_posortowane)} pozycji, ale "
             f"zalacznik_15_wierszy ma {len(zalacznik_15_wierszy)} elementów — "
-            "muszą się zgadzać 1:1 wg NrWierszaFa."
+            "muszą się zgadzać 1:1 wg numeru wiersza."
         )
     pozycje = tuple(
         PozycjaFaktury(
-            nazwa=_tekst(wiersz, "f:P_7"),
-            ilosc=Decimal(_tekst(wiersz, "f:P_8B")),
-            jm=_tekst(wiersz, "f:P_8A"),
-            cena_netto=Decimal(_tekst(wiersz, "f:P_9A")),
-            stawka_vat=_kod_stawki_z_linii(_tekst(wiersz, "f:P_12")),
+            nazwa=_tekst(wiersz, f"f:P_7{sufiks}"),
+            ilosc=Decimal(_tekst(wiersz, f"f:P_8B{sufiks}")),
+            jm=_tekst(wiersz, f"f:P_8A{sufiks}"),
+            cena_netto=Decimal(_tekst(wiersz, f"f:P_9A{sufiks}")),
+            stawka_vat=_kod_stawki_z_linii(_tekst(wiersz, f"f:P_12{sufiks}")),
             zalacznik_15=zalacznik_15_wierszy[i],
             stan_przed=_tekst_opcjonalny(wiersz, "f:StanPrzed") == "1",
         )

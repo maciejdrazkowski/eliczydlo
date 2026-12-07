@@ -632,7 +632,7 @@ def _zbuduj_zaliczke(numer: str) -> DaneFaktury:
                 stawka_vat="23",
             ),
         ),
-        zaliczka=DaneZaliczki(kwota_zaplaty=Decimal("123.00"), stawka="23"),
+        zaliczka=DaneZaliczki(kwota_zaplaty=Decimal("123.00"), stawka="23", data_otrzymania=date(2026, 8, 25)),
     )
 
 

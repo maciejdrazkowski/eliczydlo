@@ -54,6 +54,11 @@ CREATE TABLE faktura_sprzedazy_nowa (
     netto TEXT,
     vat TEXT,
     brutto TEXT,
+    -- Netto wchodzące do KPiR (art. 14 ust. 3 pkt 1 ustawy o PIT). Dla ROZ to pełne
+    -- netto zamówienia, a `netto` to tylko część po odjęciu zaliczek (art. 106f ust. 3).
+    -- Dla pozostałych faktur równe `netto`. Zaliczka nie trafia do KPiR, więc jej
+    -- wartość jest informacyjna.
+    netto_przychodu TEXT,
     waluta TEXT NOT NULL DEFAULT 'PLN',
     -- Statusy: patrz migracja 0041. Dla faktury zaliczkowej `netto`, `vat`
     -- i `brutto` są kwotami ZALICZKI (netto = ZB − KP, vat = KP, brutto = ZB),
@@ -102,7 +107,7 @@ CREATE TABLE faktura_sprzedazy_nowa (
 
 INSERT INTO faktura_sprzedazy_nowa (
     id, numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy, sprzedawca_nip,
-    nabywca_nip, nabywca_nazwa, nabywca_adres, tryb_vat, netto, vat, brutto, waluta,
+    nabywca_nip, nabywca_nazwa, nabywca_adres, tryb_vat, netto, vat, brutto, netto_przychodu, waluta,
     status, tryb_wystawienia, nr_ksef, ksef_session_ref, upo_ref, sciezka_xml,
     sciezka_upo, sciezka_pdf, weryfikacja_bialej_listy, potwierdzono_9a,
     utworzono_ts, zaktualizowano_ts, entity_id, usluga_budowlana, powod_odrzucenia,
@@ -111,7 +116,7 @@ INSERT INTO faktura_sprzedazy_nowa (
 )
 SELECT
     id, numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy, sprzedawca_nip,
-    nabywca_nip, nabywca_nazwa, nabywca_adres, tryb_vat, netto, vat, brutto, waluta,
+    nabywca_nip, nabywca_nazwa, nabywca_adres, tryb_vat, netto, vat, brutto, netto, waluta,
     status, tryb_wystawienia, nr_ksef, ksef_session_ref, upo_ref, sciezka_xml,
     sciezka_upo, sciezka_pdf, weryfikacja_bialej_listy, potwierdzono_9a,
     utworzono_ts, zaktualizowano_ts, entity_id, usluga_budowlana, powod_odrzucenia,
@@ -131,6 +136,19 @@ CREATE INDEX idx_faktura_sprzedazy_zastepuje
 
 CREATE INDEX idx_faktura_sprzedazy_koryguje
     ON faktura_sprzedazy (koryguje_fakture_id);
+
+-- Faktura rozliczeniowa ROZ (art. 106f ust. 3) wskazuje zaliczki ZAL, które rozlicza.
+-- Ten sam wiersz nie może wystąpić dwa razy w jednym rozliczeniu, a zaliczkę
+-- rozlicza co najwyżej jedna faktura nieodrzucona (`faktury.wystaw` sprawdza to
+-- przed rezerwacją numeru). Straż wyjścia poniżej pilnuje obu kluczy.
+CREATE TABLE rozliczenie_zaliczki (
+    rozliczenie_id INTEGER NOT NULL REFERENCES faktura_sprzedazy (id),
+    zaliczka_id INTEGER NOT NULL REFERENCES faktura_sprzedazy (id),
+    PRIMARY KEY (rozliczenie_id, zaliczka_id)
+);
+
+CREATE INDEX idx_rozliczenie_zaliczki_zaliczka
+    ON rozliczenie_zaliczki (zaliczka_id);
 
 CREATE TRIGGER trg_faktura_sprzedazy_entity_id
 AFTER INSERT ON faktura_sprzedazy

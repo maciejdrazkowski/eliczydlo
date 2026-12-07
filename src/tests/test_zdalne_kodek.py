@@ -435,7 +435,7 @@ def test_faktura_zaliczkowa_przechodzi_lacze_bez_zmian():
                 stawka_vat="23",
             ),
         ),
-        zaliczka=DaneZaliczki(kwota_zaplaty=Decimal("123.00"), stawka="23"),
+        zaliczka=DaneZaliczki(kwota_zaplaty=Decimal("123.00"), stawka="23", data_otrzymania=date(2026, 3, 10)),
     )
     assert _identyczne(faktura, _wokol(faktura))
 

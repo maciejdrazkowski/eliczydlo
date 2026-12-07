@@ -181,6 +181,35 @@ def zasilanie_sprzedaz(
                     vat + znak * _dec(p["kwota_vat"]),
                 )
 
+        if faktura["seria"] == "ROZ":
+            # Faktura rozliczeniowa: pozycje to PEŁNE zamówienie, a do rejestru idzie
+            # reszta po odjęciu zaliczek, per stawka (art. 106f ust. 3 ustawy o VAT).
+            # Każda rozliczona zaliczka ma jedną stawkę (pozycje zamówienia tej
+            # samej stawki), więc jej netto i VAT odejmuję od tej stawki.
+            zaliczki = conn.execute(
+                "SELECT z.id, z.numer, z.netto, z.vat FROM rozliczenie_zaliczki AS rz "
+                "JOIN faktura_sprzedazy AS z ON z.id = rz.zaliczka_id "
+                "WHERE rz.rozliczenie_id = ?",
+                (faktura_sprzedazy_id,),
+            ).fetchall()
+            for zal in zaliczki:
+                stawki_zal = {
+                    p["stawka_vat"]
+                    for p in conn.execute(
+                        "SELECT stawka_vat FROM pozycja_faktury_sprzedazy WHERE faktura_id = ?",
+                        (zal["id"],),
+                    ).fetchall()
+                }
+                if len(stawki_zal) != 1:
+                    raise VatJpkError(
+                        f"Zaliczka {zal['numer']} ma pozycje z kilkoma stawkami ({sorted(stawki_zal)}), "
+                        "więc rozliczenie nie wie, którą stawkę pomniejszyć.",
+                        kod="rejestr_vat.zaliczka_stawki",
+                    )
+                stawka = stawki_zal.pop()
+                netto, vat = sumy.get(stawka, (Decimal("0"), Decimal("0")))
+                sumy[stawka] = (netto - _dec(zal["netto"]), vat - _dec(zal["vat"]))
+
         # Faktura w walucie obcej: podstawa i VAT w złotych po kursie VAT z faktury,
         # tym samym wzorem co `faktury.model.DaneFaktury.netto_pln_per_stawka` i
         # `vat_pln_per_stawka` (art. 106e ust. 11 ustawy o VAT).

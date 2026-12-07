@@ -23,7 +23,7 @@ from datetime import datetime
 
 from lxml import etree
 
-from eliczydlo.faktury.model import _GRUPA_STAWKI, DaneFaktury, Podmiot, prefiks_vat_ue
+from eliczydlo.faktury.model import _GRUPA_STAWKI, DaneFaktury, Podmiot, podsumuj_pozycje, prefiks_vat_ue
 
 _NS_MAIN = "http://crd.gov.pl/wzor/2025/06/25/13775/"
 _NS_ETD = "http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/01/05/eD/DefinicjeTypy/"
@@ -217,13 +217,21 @@ def buduj_fa3(dane: DaneFaktury, data_wytworzenia: datetime | None = None) -> by
         # Faktura zaliczkowa (art. 106b ust. 1 pkt 4 ustawy o VAT): P_13_x i P_14_x
         # to kwoty zaliczki, P_15 to zapłacona kwota, pozycje to zamówienie.
         _el(fa, "RodzajFaktury", "ZAL")
+    elif dane.rozliczone_zaliczki:
+        # Faktura rozliczeniowa (art. 106f ust. 3): sumy pomniejszone o zaliczki,
+        # numery zaliczek w `FakturaZaliczkowa` przed `FaWiersz`.
+        _el(fa, "RodzajFaktury", "ROZ")
+        _faktura_zaliczkowa(fa, dane)
     elif dane.korekta is None:
         _el(fa, "RodzajFaktury", "VAT")  # faktura podstawowa
     else:
         _el(fa, "RodzajFaktury", "KOR")  # faktura korygująca
         _korekta(fa, dane)
 
-    for lp, pozycja in enumerate(dane.pozycje, start=1):
+    # Faktura zaliczkowa nie ma `FaWiersz`: jej pozycje to zamówienie w `Zamowienie`
+    # (art. 106f ust. 1 pkt 4), dopisane na końcu, za `Platnosc`.
+    pozycje_faktury = () if dane.zaliczka is not None else dane.pozycje
+    for lp, pozycja in enumerate(pozycje_faktury, start=1):
         wiersz = etree.SubElement(fa, "FaWiersz")
         _el(wiersz, "NrWierszaFa", str(lp))
         _el(wiersz, "P_7", pozycja.nazwa)
@@ -280,4 +288,39 @@ def buduj_fa3(dane: DaneFaktury, data_wytworzenia: datetime | None = None) -> by
             if dane.rachunek_bank:
                 _el(rachunek_bankowy, "NazwaBanku", dane.rachunek_bank)
 
+    if dane.zaliczka is not None:
+        _zamowienie(fa, dane)
+
     return etree.tostring(root, xml_declaration=True, encoding="UTF-8")
+
+
+def _faktura_zaliczkowa(fa: etree._Element, dane: DaneFaktury) -> None:
+    """Numery faktur zaliczkowych rozliczanych fakturą ROZ (art. 106f ust. 3 i 4
+    ustawy o VAT). Zaliczka w KSeF jest wskazana numerem KSeF; poza KSeF
+    znacznikiem `NrKSeFZN` i numerem faktury. `FakturaZaliczkowa` stoi w
+    `xsd:sequence` elementu `Fa` przed `FaWiersz`."""
+    for rozliczana in dane.rozliczone_zaliczki:
+        fz = etree.SubElement(fa, "FakturaZaliczkowa")
+        if rozliczana.nr_ksef is not None:
+            _el(fz, "NrKSeFFaZaliczkowej", rozliczana.nr_ksef)
+        else:
+            _el(fz, "NrKSeFZN", "1")
+            _el(fz, "NrFaZaliczkowej", rozliczana.numer)
+
+
+def _zamowienie(fa: etree._Element, dane: DaneFaktury) -> None:
+    """Zamówienie faktury zaliczkowej (`Fa/Zamowienie`, art. 106f ust. 1 pkt 4).
+    `WartoscZamowienia` to wartość z uwzględnieniem kwoty podatku, a każdy wiersz
+    podaje netto i podatek osobno. Kolejność elementów wg `xsd:sequence` w schemie."""
+    zamowienie = etree.SubElement(fa, "Zamowienie")
+    _el(zamowienie, "WartoscZamowienia", str(podsumuj_pozycje(dane.pozycje).brutto))
+    for lp, pozycja in enumerate(dane.pozycje, start=1):
+        wiersz = etree.SubElement(zamowienie, "ZamowienieWiersz")
+        _el(wiersz, "NrWierszaZam", str(lp))
+        _el(wiersz, "P_7Z", pozycja.nazwa)
+        _el(wiersz, "P_8AZ", pozycja.jm)
+        _el(wiersz, "P_8BZ", str(pozycja.ilosc))
+        _el(wiersz, "P_9AZ", str(pozycja.cena_netto))
+        _el(wiersz, "P_11NettoZ", str(pozycja.wartosc_netto))
+        _el(wiersz, "P_11VatZ", str(pozycja.kwota_vat))
+        _el(wiersz, "P_12Z", _kod_stawki_linii(pozycja.stawka_vat))

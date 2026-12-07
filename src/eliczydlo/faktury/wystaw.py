@@ -226,6 +226,45 @@ def sprawdz_przed_numerem(
         odmow_gdy_otwarta(conn, szkic.id, szkic.numer)
 
 
+def _sprawdz_zaliczki_do_rozliczenia(
+    conn: sqlite3.Connection, seria: numeracja.Seria, zaliczki_ids: tuple[int, ...]
+) -> None:
+    """Faktura ROZ rozlicza zaliczki wystawione (seria ZAL), a każda zaliczka tylko
+    raz (art. 106f ust. 3). Szkic ROZ w statusie 'robocza' pomijam: to ten sam
+    niedokończony szkic, który `wystaw` podejmuje od nowa, a nie drugi dokument."""
+    if (seria == "ROZ") != bool(zaliczki_ids):
+        raise FakturyError(
+            "Fakturę ROZ wystawia się wyłącznie z zaliczkami do rozliczenia, a zaliczki "
+            "wskazuje tylko seria ROZ.", kod="faktury.wystaw_faktury")
+    for zaliczka_id in zaliczki_ids:
+        wiersz = conn.execute(
+            "SELECT numer, seria, status FROM faktura_sprzedazy WHERE id = ?", (zaliczka_id,)
+        ).fetchone()
+        if wiersz is None:
+            raise FakturyError(
+                f"Nie ma faktury zaliczkowej #{zaliczka_id}.", kod="faktury.wystaw_faktury")
+        numer, rodzaj, status = wiersz[0], wiersz[1], wiersz[2]
+        if rodzaj != "ZAL":
+            raise FakturyError(
+                f"{numer} nie jest fakturą zaliczkową (seria {rodzaj}), więc nie da się jej rozliczyć.",
+                kod="faktury.wystaw_faktury")
+        if status not in ("przyjeta", "wyslana", "offline"):
+            raise FakturyError(
+                f"Zaliczka {numer} ma status {status!r}. Rozlicza się wyłącznie zaliczkę "
+                "faktycznie wystawioną.", kod="faktury.wystaw_faktury")
+        juz = conn.execute(
+            "SELECT f.numer FROM rozliczenie_zaliczki AS rz "
+            "JOIN faktura_sprzedazy AS f ON f.id = rz.rozliczenie_id "
+            "WHERE rz.zaliczka_id = ? AND f.status NOT IN ('odrzucona', 'robocza')",
+            (zaliczka_id,),
+        ).fetchone()
+        if juz is not None:
+            raise FakturyError(
+                f"Zaliczka {numer} jest już rozliczona fakturą {juz[0]}. Druga faktura "
+                "rozliczająca taką zaliczkę zliczałaby VAT dwa razy.",
+                kod="faktury.wystaw_faktury")
+
+
 def _sprawdz_zgodnosc_serii(
     dane: DaneFaktury, seria: numeracja.Seria, typ_korekty: int | None
 ) -> None:
@@ -244,6 +283,10 @@ def _sprawdz_zgodnosc_serii(
         raise FakturyError(
             f"Treść faktury nie pasuje do serii {seria}: zaliczkę (`zaliczka`) "
             "ma wyłącznie faktura w serii ZAL.", kod="faktury.wystaw_faktury")
+    if bool(dane.rozliczone_zaliczki) != (seria == "ROZ"):
+        raise FakturyError(
+            f"Treść faktury nie pasuje do serii {seria}: zaliczki do rozliczenia "
+            "ma wyłącznie faktura w serii ROZ.", kod="faktury.wystaw_faktury")
 
 
 def wystaw(
@@ -261,6 +304,7 @@ def wystaw(
     seria: numeracja.Seria = "FV",
     koryguje_fakture_id: int | None = None,
     typ_korekty: int | None = None,
+    zaliczki_ids: tuple[int, ...] = (),
     http: httpx.Client | None = None,
 ) -> WynikWystawienia:
     """Wystawia (i w trybie online — wysyła) fakturę sprzedaży.
@@ -346,6 +390,7 @@ def wystaw(
     # numeru (reguła twarda 8). `zbuduj_dane` to czysta funkcja danych formularza,
     # więc próbna budowa z numerem o właściwym kształcie nic nie zapisuje.
     # Numer z bazy nadal ustala rezerwacja, a właściwa treść powstaje niżej.
+    _sprawdz_zaliczki_do_rozliczenia(conn, seria, zaliczki_ids)
     probe = zbuduj_dane(f"{seria}/{rok}/0")
     _sprawdz_zgodnosc_serii(probe, seria, typ_korekty)
     WalidatorXSD(cfg.sciezka("xsd") / "schemat_FA(3)_v1-0E.xsd").waliduj_lub_wyjatek(
@@ -442,7 +487,7 @@ def wystaw(
             UPDATE faktura_sprzedazy SET
                 data_wystawienia = ?, data_sprzedazy = ?, sprzedawca_nip = ?,
                 nabywca_nip = ?, nabywca_nazwa = ?, nabywca_adres = ?, tryb_vat = ?,
-                netto = ?, vat = ?, brutto = ?, sciezka_xml = ?,
+                netto = ?, vat = ?, brutto = ?, netto_przychodu = ?, sciezka_xml = ?,
                 waluta = ?, netto_pln_kpir = ?,
                 kurs_nbp = ?, tabela_nbp = ?, data_publikacji_kursu = ?,
                 kurs_pit_nbp = ?, tabela_pit_nbp = ?, data_publikacji_pit_kursu = ?,
@@ -467,6 +512,7 @@ def wystaw(
                 str(dane.netto),
                 str(dane.vat),
                 str(dane.brutto),
+                str(dane.netto_do_przychodu),
                 str(sciezka_xml),
                 dane.waluta,
                 str(dane.netto_pln_kpir),
@@ -496,6 +542,14 @@ def wystaw(
                 szkic.id,
             ),
         )
+        # Powiązanie ROZ z zaliczkami (art. 106f ust. 3). DELETE+INSERT, bo wznowiony
+        # szkic może rozliczać inne zaliczki niż za pierwszym razem.
+        conn.execute("DELETE FROM rozliczenie_zaliczki WHERE rozliczenie_id = ?", (szkic.id,))
+        for zaliczka_id in zaliczki_ids:
+            conn.execute(
+                "INSERT INTO rozliczenie_zaliczki (rozliczenie_id, zaliczka_id) VALUES (?, ?)",
+                (szkic.id, zaliczka_id),
+            )
         # Pozycje faktury (tabela `pozycja_faktury_sprzedazy`, migracja 0004) —
         # źródło dla `rejestr_vat` (zadanie: rozbicie sprzedaży per
         # stawka VAT bez ponownego parsowania XML). DELETE+INSERT zamiast
