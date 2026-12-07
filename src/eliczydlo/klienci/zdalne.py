@@ -111,6 +111,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pobierz_plan_odpisow",
         "pobierz_plan_faktury",
         "pobierz_plany_faktur",
+        "pobierz_zalegle_terminy",
         "pobierz_platnosci_miesiaca",
         "pobierz_podsumowanie",
         "pobierz_podsumowanie_zamkniecia",
@@ -277,6 +278,9 @@ _ZAPISY_Z_OPISEM: dict[str, OpisZapisu] = {
     # co `wystaw_fakture_z_formularza` i rodzaj kolejki
     # `faktura_wystaw_z_planu`; klienta KSeF dokłada serwer.
     "wystaw_fakture_z_planu": OpisZapisu(dokladane_na_serwerze=("http",)),
+    # Wznowienie planu po przerwanym wystawieniu: pyta KSeF o numer i domyka
+    # księgi, bez wysyłki. Klienta KSeF dokłada serwer, tak jak przy wysyłce.
+    "wznow_plan_faktury": OpisZapisu(dokladane_na_serwerze=("http",)),
     # E-Deklaracje: plik XML leży na laptopie, na serwer idą jego bajty.
     # `kwota_przychodu` to dane autoryzujące.
     "wyslij_zeznanie_testowo_edeklaracje": OpisZapisu(
@@ -309,7 +313,8 @@ ZAPISY: Mapping[str, OpisZapisu] = MappingProxyType(
 )
 
 #: Zapisy o skutku nieodwracalnym albo wychodzącym poza księgę: wysyłka
-#: dokumentu do KSeF (wystawienie z wysyłką, dosyłka, korekta), wysyłka JPK do
+#: dokumentu do KSeF (wystawienie z wysyłką, dosyłka, korekta), wznowienie planu
+#: (księgi dokanczane po wysyłce), wysyłka JPK do
 #: bramki, zamknięcie miesiąca i roku, ręczne rozstrzygnięcie próby KSeF,
 #: wysyłka faktury e-mailem do kontrahenta i podsumowania miesiąca mailem.
 #: Potwierdzenia tych kroków żyją w dialogach okna, więc wykonawca przyjmie je
@@ -318,6 +323,7 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
     {
         "wystaw_fakture_z_formularza",
         "wystaw_fakture_z_planu",
+        "wznow_plan_faktury",
         "wyslij_jpk_v7m",
         "zamknij_miesiac",
         "zamknij_rok",

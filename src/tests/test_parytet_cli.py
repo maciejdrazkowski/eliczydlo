@@ -432,12 +432,21 @@ def _moduly_handlerow_cli() -> list[Path]:
 
 _MODUL_ADAPTERA = "eliczydlo.klienci.polecenia"
 
-#: Adaptery, których wywołania liczą się jako droga z CLI przechodnio.
-#: Tylko `wystaw_fakture_z_planu`: jego odmowy (stan planu, miesiąc, KSeF)
-#: wychodzą przed numerem, więc wywołania za nimi są drogą z CLI. Inny
-#: adapter, który CLI woła wprost, ma odmowę wcześniej albo wcale, a jego
-#: wywołania za odmową nie dowodzą drogi (np. `wystaw_fakture` przy spółce).
-_ADAPTERY_Z_DROGA_CLI = frozenset({(_MODUL_ADAPTERA, "wystaw_fakture_z_planu")})
+#: Adaptery, których wywołania bezpośrednie liczą się jako droga z CLI. Każdy
+#: wpis to adapter, który `__main__.py` woła wprost, a jego odmowy (stan planu,
+#: tor spółki, miesiąc, KSeF) wychodzą PRZED wywołaniami domenowymi, więc
+#: wywołanie za odmową prowadzi z CLI tylko na torze, na którym odmowy nie ma.
+#: Wywołania z adapterów spoza tego zbioru nie dowodzą drogi (np. `wystaw_fakture`
+#: przy spółce).
+_ADAPTERY_Z_DROGA_CLI = frozenset(
+    {
+        (_MODUL_ADAPTERA, "wystaw_fakture_z_planu"),
+        (_MODUL_ADAPTERA, "wznow_plan_faktury"),
+        (_MODUL_ADAPTERA, "zaplanuj_podobna"),
+        (_MODUL_ADAPTERA, "przygotuj_plany_cykliczne"),
+        (_MODUL_ADAPTERA, "pobierz_zalegle_terminy"),
+    }
+)
 
 
 def _wolane_w_cli() -> dict[Klucz, int]:
@@ -505,10 +514,31 @@ def test_wystawienie_z_planu_domyka_droge_z_cli_przez_adapter():
         "wymagaj_ksiegowania_przychodu_przed_numerem",
         "migawka_ksef",
         "cofnij_wystawianie_przed_ksef",
+        "zwiaz_plan_z_faktura",
     ):
         assert ("eliczydlo.uslugi.kartoteka", nazwa) in z_cli, nazwa
     assert ("eliczydlo.uslugi.kartoteka", "oznacz_wystawiana") not in _wolane_w_pliku(CLI)
     assert ("eliczydlo.faktury.model", "podsumuj_pozycje") not in z_cli
+
+
+def test_wznowienie_planu_domyka_droge_z_cli_przez_adapter():
+    """`faktury plan wznow` woła tylko adapter `wznow_plan_faktury`. Ścieżki
+    rozstrzygnięcia KSeF i domknięcia ksiąg muszą być osiągalne z CLI, a
+    bezpośredni wywołujący wysyłki (`wystaw`, `dosylka`) nie może być w
+    samym adapterze wznowienia: wznowienie nie wysyła."""
+    z_cli = _wolane_w_cli()
+    for klucz in (
+        ("eliczydlo.uslugi.kartoteka", "cofnij_plan_do_czeka"),
+        ("eliczydlo.uslugi.kartoteka", "oznacz_wystawiona"),
+        ("eliczydlo.uslugi.kartoteka", "oznacz_odrzucona"),
+        ("eliczydlo.uslugi.ksef", "rozstrzygnij_probe"),
+        ("eliczydlo.uslugi.ksef", "uzupelnij_nr_ksef_z_sesji"),
+        ("eliczydlo.uslugi.faktury", "dokoncz_ksiegowanie"),
+    ):
+        assert klucz in z_cli, klucz
+    assert ("eliczydlo.ksef.wyslij", "wyslij_fakture") not in _wolane_w_funkcji(
+        (_MODUL_ADAPTERA, "wznow_plan_faktury")
+    )
 
 
 def test_kazda_funkcja_domenowa_adaptera_ma_droge_z_cli():

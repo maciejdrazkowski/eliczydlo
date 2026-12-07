@@ -7836,6 +7836,7 @@ def _data_z_argumentu(nazwa: str, tekst: str | None) -> date | None:
 
 def _polecenie_faktury_podobna(args: argparse.Namespace) -> int:
     from eliczydlo.bledy import FakturyError, NieprawidloweDaneError
+    from eliczydlo.klienci import polecenia as klienci_polecenia
     from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
 
     # Domyślne daty jak w `faktury wystaw` („dziś”, sprzedaż =
@@ -7852,7 +7853,8 @@ def _polecenie_faktury_podobna(args: argparse.Namespace) -> int:
         return 1
     cfg, conn = _otworz_baze(args)
     try:
-        plan_id = uslugi_kartoteka.plan_podobnej(
+        plan_id = klienci_polecenia.zaplanuj_podobna(
+            cfg,
             conn,
             numer_zrodlowy=args.faktura,
             data_wystawienia=data_wystawienia,
@@ -8144,7 +8146,7 @@ def _polecenie_faktury_cykliczne_stan(args: argparse.Namespace, *, zatrzymaj: bo
 
 def _polecenie_faktury_cykliczne_uruchom(args: argparse.Namespace) -> int:
     from eliczydlo.bledy import FakturyError
-    from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
+    from eliczydlo.klienci import polecenia as klienci_polecenia
 
     try:
         do_dnia = _data_z_argumentu("--do", args.do) or date.today()
@@ -8153,7 +8155,10 @@ def _polecenie_faktury_cykliczne_uruchom(args: argparse.Namespace) -> int:
         return 1
     cfg, conn = _otworz_baze(args)
     try:
-        for zalegle in uslugi_kartoteka.zalegle_terminy(conn, do_dnia=do_dnia):
+        zalegle_terminy = klienci_polecenia.pobierz_zalegle_terminy(
+            cfg, conn, do_dnia=do_dnia, kontekst=_kontekst(cfg, "faktury cykliczne uruchom")
+        )
+        for zalegle in zalegle_terminy:
             print(
                 f"UWAGA: szablon nr {zalegle.szablon_id} ({zalegle.szablon_nazwa}): "
                 f"zaległe terminy bez planu: {zalegle.liczba} (sprzed "
@@ -8162,8 +8167,8 @@ def _polecenie_faktury_cykliczne_uruchom(args: argparse.Namespace) -> int:
                 "wystawiono poza nim, więc przygotuje plan na każdy z nich. Zbędny "
                 "plan odrzuć: `faktury plan odrzuc --id <nr>`; odrzucony termin nie wróci."
             )
-        wyniki = uslugi_kartoteka.przygotuj_plany_cykliczne(
-            conn, do_dnia=do_dnia, kontekst=_kontekst(cfg, "faktury cykliczne uruchom")
+        wyniki = klienci_polecenia.przygotuj_plany_cykliczne(
+            cfg, conn, do_dnia=do_dnia, kontekst=_kontekst(cfg, "faktury cykliczne uruchom")
         )
     except FakturyError as e:
         print(f"BŁĄD: {e}")
@@ -8267,6 +8272,24 @@ def _polecenie_faktury_plan_podglad(args: argparse.Namespace) -> int:
     if plan.status == "czeka":
         print(f"  wystawienie: faktury wystaw-z-planu --plan {plan.id}")
         print(f"  odrzucenie:  faktury plan odrzuc --id {plan.id}")
+    return 0
+
+
+def _polecenie_faktury_plan_wznow(args: argparse.Namespace) -> int:
+    from eliczydlo.bledy import FakturyError, KpirError, KsefError
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = klienci_polecenia.wznow_plan_faktury(
+            cfg, conn, args.id, kontekst=_kontekst(cfg, f"faktury plan wznow {args.id}")
+        )
+    except (FakturyError, KsefError, KpirError) as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Plan nr {wynik.plan_id} (stan: {wynik.stan}). {wynik.opis}")
     return 0
 
 
@@ -10400,7 +10423,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     plan_parser = faktury_sub.add_parser(
         "plan",
-        help="plany faktur przygotowane do zatwierdzenia: lista, podgląd treści, odrzucenie",
+        help="plany faktur przygotowane do zatwierdzenia: lista, podgląd treści, odrzucenie, wznowienie",
     )
     plan_sub = plan_parser.add_subparsers(dest="plan_polecenie")
 
@@ -10419,11 +10442,20 @@ def _uruchom(argv: list[str] | None = None) -> int:
     plan_odrzuc_parser = plan_sub.add_parser(
         "odrzuc",
         help=(
-            "porzuć plan czekający (albo zablokowany `wystawiana`) — plan "
-            "wystawiony albo odrzucony przez KSeF porzucić się nie da"
+            "porzuć plan czekający albo zablokowany `wystawiana` bez faktury; plan "
+            "z fakturą w toku wznów, a wystawiony albo odrzucony przez KSeF porzucić się nie da"
         ),
     )
     plan_odrzuc_parser.add_argument("--id", type=int, required=True, metavar="NR")
+
+    plan_wznow_parser = plan_sub.add_parser(
+        "wznow",
+        help=(
+            "wznowić plan `wystawiana` po przerwanym wystawieniu: pyta KSeF po numerze "
+            "i domyka księgi albo cofa plan do `czeka`; faktury nigdy nie wysyła ponownie"
+        ),
+    )
+    plan_wznow_parser.add_argument("--id", type=int, required=True, metavar="NR")
 
     koryguj_parser = faktury_sub.add_parser(
         "koryguj",
@@ -12268,6 +12300,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_faktury_plan_podglad(args)
         if args.plan_polecenie == "odrzuc":
             return _polecenie_faktury_plan_odrzuc(args)
+        if args.plan_polecenie == "wznow":
+            return _polecenie_faktury_plan_wznow(args)
 
 
     if args.polecenie == "faktury" and getattr(args, "faktury_polecenie", None) == "koryguj":

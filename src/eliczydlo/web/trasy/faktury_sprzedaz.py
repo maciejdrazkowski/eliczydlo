@@ -46,7 +46,11 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import Response
 from markupsafe import Markup
 
-from eliczydlo.bledy import BladFormularzaFakturyError, KolejkaError
+from eliczydlo.bledy import (
+    BladFormularzaFakturyError,
+    FakturyError,
+    KolejkaError,
+)
 from eliczydlo.faktury.model import (
     STAWKI_DOPUSZCZONE,
     dzien_powstania_kursu_pit,
@@ -407,9 +411,37 @@ def _widok_planu(kon: Any, podglad: Any) -> dict[str, Any]:
         ],
         "srodowisko": srodowisko.upper(),
         "fraza": fraza_wysylki(srodowisko, plan.nabywca_nip),
+        "status": plan.status,
         "token_wystaw": operacje.nowy_token(),
+        "token_wznow": operacje.nowy_token(),
         "token_odrzuc": operacje.nowy_token(),
     }
+
+
+def _zalegle_na_stronie(kon: Any, do_dnia: date) -> tuple[list[dict[str, str]], str]:
+    """Zaległe terminy szablonów do dnia: ostrzeżenie przed zapisem planów
+    cyklicznych, ten sam adapter co okno. Odmowa adaptera (na spółce planów
+    faktur nie ma) wraca jako tekst, nie jako błąd strony."""
+    try:
+        zalegle = polecenia.pobierz_zalegle_terminy(
+            kon.cfg,
+            kon.conn,
+            do_dnia=do_dnia,
+            kontekst=kon.kontekst("plany cykliczne: zaległe terminy"),
+        )
+    except FakturyError as blad:
+        return [], str(blad)
+    widok = [
+        {
+            "szablon": f"nr {z.szablon_id} ({z.szablon_nazwa})",
+            "opis": (
+                f"{z.liczba} zaległych terminów bez planu, od "
+                f"{z.pierwszy_dzien_miesiaca.isoformat()}, najstarszy {z.najstarszy.isoformat()}"
+            ),
+        }
+        for z in zalegle
+    ]
+    return widok, ""
 
 
 @router.get("/faktury-sprzedaz/plany")
@@ -427,12 +459,15 @@ def plany_faktur(request: Request) -> Response:
             )
             for plan in plany
         ]
+        zalegle, blad_cykliczne = _zalegle_na_stronie(kon, kon.teraz.date())
     return strona_ekranu(
         request,
         kon,
         "faktury/plany.html",
         {
             "plany": widok,
+            "zalegle": zalegle,
+            "blad_cykliczne": blad_cykliczne,
             "token_podobna": operacje.nowy_token(),
             "token_cykliczne": operacje.nowy_token(),
         },
@@ -503,6 +538,52 @@ def odrzuc_plan(request: Request, plan_id: int, token_operacji: str = Form("")) 
     return odpowiedz_operacji(request, "Odrzucenie planu faktury", wynik, stan_operacji)
 
 
+@router.post("/faktury-sprzedaz/plany/{plan_id}/wznow")
+def wznow_plan(
+    request: Request,
+    plan_id: int,
+    token_operacji: str = Form(""),
+    potwierdzam_wznow: str = Form(""),
+) -> Response:
+    """Wznowienie planu `wystawiana` po przerwanym wystawieniu: zlecenie workerowi
+    (rodzaj `faktura_wznow_planu`). Worker pyta KSeF o numer, domyka księgi albo
+    cofa plan do `czeka`; faktury nigdy nie wysyła ponownie. Odmowy (stan planu,
+    potwierdzenie) wychodzą PRZED kolejką, bo token jest jednorazowy."""
+    token = operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+        podglad = polecenia.pobierz_plan_faktury(
+            kon.cfg, kon.conn, plan_id, kontekst=kon.kontekst("podgląd planu")
+        )
+        if podglad.plan.status != "wystawiana":
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Plan nr {plan_id} jest w stanie {podglad.plan.status!r} — wznowić "
+                    "można tylko plan `wystawiana`, czyli wystawianie przerwane bez wyniku."
+                ),
+            )
+        if not potwierdzam_wznow.strip():
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "Zaznacz potwierdzenie wznowienia. Program zapyta KSeF o numer faktury "
+                    "i nie wyśle jej ponownie."
+                ),
+            )
+        try:
+            zadanie = kolejka.zlec(
+                kon.conn,
+                token,
+                "faktura_wznow_planu",
+                {"plan_id": plan_id},
+                kontekst=kon.kontekst(f"strona: wznowienie planu nr {plan_id}"),
+            )
+        except KolejkaError as blad:
+            status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
+            return fragment_zadania(request, None, blad=str(blad), status=status)
+    return fragment_zadania(request, zadanie)
+
+
 def _data_formularza(tekst: str, domyslna: date) -> date:
     """Pusta data znaczy domyślną; zła postać to odmowa przed zapisem, nie
     błąd programu (`jednorazowo` zamienia każdy wyjątek na ogólny komunikat)."""
@@ -550,12 +631,32 @@ def zaplanuj_podobna_plan(
 
 
 @router.post("/faktury-sprzedaz/plany/cykliczne")
-def uruchom_cykliczne(request: Request, do_dnia: str = Form(""), token_operacji: str = Form("")) -> Response:
+def uruchom_cykliczne(
+    request: Request,
+    do_dnia: str = Form(""),
+    potwierdzam_zalegle: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
     """Plany szablonów cyklicznych do dnia: ta sama usługa co
     `faktury cykliczne uruchom`. Szkice w stanie czeka, każdy do zatwierdzenia
-    na liście planów; nic nie idzie do KSeF."""
+    na liście planów; nic nie idzie do KSeF. Zaległe terminy (sprzed miesiąca
+    `do`, bez planu) odmawiają PRZED zapisem, dopóki nie są potwierdzone."""
     with otworz(request, EKRAN) as kon:
         do = _data_formularza(do_dnia, kon.teraz.date())
+        zalegle, blad = _zalegle_na_stronie(kon, do)
+        if blad:
+            raise HTTPException(status_code=400, detail=blad)
+        if zalegle and not potwierdzam_zalegle.strip():
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "Zaległe terminy szablonów do "
+                    + do.isoformat()
+                    + ": "
+                    + "; ".join(f"{z['szablon']}: {z['opis']}" for z in zalegle)
+                    + ". Zaznacz potwierdzenie, aby przygotować plany także na nie."
+                ),
+            )
 
         def wykonaj() -> dict[str, Any]:
             wyniki = polecenia.przygotuj_plany_cykliczne(

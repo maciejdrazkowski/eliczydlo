@@ -638,11 +638,11 @@ def wymagaj_ksiegowania_przychodu_przed_numerem(
 
 
 def porzuc_plan(conn: sqlite3.Connection, plan_id: int, *, kontekst: Kontekst) -> fak_kartoteka.PlanFaktury:
-    """Jawne odrzucenie planu przez właściciela (`porzucona`) — także
-    rozstrzygnięcie `wystawiana` bez wyniku (awaria między oznaczeniem
-    a wystawieniem blokuje plan do tego momentu). Plan `wystawiona` albo
-    `odrzucona` już JEST fakturą (albo odmową KSeF) i porzucić się nie
-    da — ma numer i historię w dzienniku."""
+    """Jawne odrzucenie planu przez właściciela (`porzucona`). Plan `wystawiana`
+    bez faktury (przerwane przed numerem) porzuca się od razu. Plan `wystawiana`
+    Z fakturą nie: faktura mogła już wyjść do KSeF, więc rozstrzyga ją
+    `wznow_plan_faktury`. Plan `wystawiona` albo `odrzucona` już JEST fakturą
+    (albo odmową KSeF) i porzucić się nie da."""
     with operacja(conn, kontekst), transakcja(conn):
         plan = _plan_lub_odmowa(conn, plan_id)
         if plan.status not in ("czeka", "wystawiana"):
@@ -650,6 +650,13 @@ def porzuc_plan(conn: sqlite3.Connection, plan_id: int, *, kontekst: Kontekst) -
                 f"Plan nr {plan_id} jest w stanie {plan.status!r} — porzucić "
                 "można plan `czeka` albo zablokowany `wystawiana`.",
                 kod="kartoteka.stan_bez_zmiany",
+            )
+        if plan.status == "wystawiana" and plan.faktura_id is not None:
+            raise FakturyError(
+                f"Plan nr {plan_id} ma fakturę w toku wystawiania (id={plan.faktura_id}) "
+                "i nie wolno go porzucić: faktura mogła już wyjść do KSeF. "
+                f"Wznów plan: `faktury plan wznow --id {plan_id}`.",
+                kod="kartoteka.plan_ma_fakture",
             )
         fak_kartoteka.ustaw_status_planu(conn, plan_id, status="porzucona")
         dziennik.zapisz(
@@ -678,6 +685,43 @@ def migawka_ksef(conn: sqlite3.Connection) -> tuple[int, int]:
     return int(proby), int(poza_robocza)
 
 
+def _zapisz_powrot_do_czeka(conn: sqlite3.Connection, plan_id: int, *, powod: str) -> bool:
+    """Zapis `wystawiana` -> `czeka` z wyczyszczeniem powiązania z fakturą
+    (plan `czeka` nie ma faktury). Wołający trzyma transakcję. Zwraca, czy
+    stan się zmienił."""
+    cur = conn.execute(
+        "UPDATE plan_faktury SET status = 'czeka', faktura_id = NULL, numer = NULL, "
+        "zaktualizowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') "
+        "WHERE id = ? AND status = 'wystawiana'",
+        (plan_id,),
+    )
+    if not cur.rowcount:
+        return False
+    dziennik.zapisz(
+        conn,
+        operacja="plan_faktury_cofniety",
+        encja="plan_faktury",
+        encja_id=plan_id,
+        dane_przed={"status": "wystawiana"},
+        dane_po={"status": "czeka", "powod": powod},
+    )
+    return True
+
+
+def cofnij_plan_do_czeka(
+    conn: sqlite3.Connection, plan_id: int, *, powod: str, kontekst: Kontekst
+) -> None:
+    """Jawny powrót planu `wystawiana` do `czeka`, gdy wiadomo, że faktura do
+    KSeF nie doszła (albo nigdy nie wyszła): `wznow_plan_faktury` po
+    rozstrzygnięciu. Tylko z tym dowodem; bez niego plan zostaje `wystawiana`."""
+    with operacja(conn, kontekst), transakcja(conn):
+        if not _zapisz_powrot_do_czeka(conn, plan_id, powod=powod):
+            raise FakturyError(
+                f"Plan nr {plan_id} nie jest w trakcie wystawiania, więc nie ma czego cofnąć.",
+                kod="kartoteka.zly_stan_planu",
+            )
+
+
 def cofnij_wystawianie_przed_ksef(
     conn: sqlite3.Connection,
     plan_id: int,
@@ -695,23 +739,46 @@ def cofnij_wystawianie_przed_ksef(
         with operacja(conn, kontekst), transakcja(conn):
             if migawka_ksef(conn) != migawka:
                 return
-            cur = conn.execute(
-                "UPDATE plan_faktury SET status = 'czeka', "
-                "zaktualizowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') "
-                "WHERE id = ? AND status = 'wystawiana'",
-                (plan_id,),
-            )
-            if cur.rowcount:
-                dziennik.zapisz(
-                    conn,
-                    operacja="plan_faktury_cofniety",
-                    encja="plan_faktury",
-                    encja_id=plan_id,
-                    dane_przed={"status": "wystawiana"},
-                    dane_po={"status": "czeka"},
-                )
+            _zapisz_powrot_do_czeka(conn, plan_id, powod="awaria przed wysyłką do KSeF")
     except Exception:
         return
+
+
+def zwiaz_plan_z_faktura(conn: sqlite3.Connection, plan_id: int, numer: str) -> None:
+    """Zapisuje, która faktura należy do planu w trakcie wystawiania.
+
+    `wystaw` rezerwuje numer (wiersz `robocza`) i dopiero potem buduje treść
+    przez `zbuduj_dane(numer)`; PRÓBA KSeF otwiera się po tym, więc
+    wpisany tu związek przychodzi przed jakąkolwiek wysyłką. Bez niego
+    plan `wystawiana` nie wie, którą fakturę sprawdzić przy wznowieniu.
+    Plan jest wyznaczony po numerze, nie po zgadywaniu z ostatniego wiersza."""
+    with transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT id FROM faktura_sprzedazy WHERE numer = ?", (numer,)
+        ).fetchone()
+        if wiersz is None:
+            raise FakturyError(
+                f"Nie ma faktury o numerze {numer} do powiązania z planem nr {plan_id}.",
+                kod="kartoteka.brak_faktury",
+            )
+        cur = conn.execute(
+            "UPDATE plan_faktury SET faktura_id = ?, "
+            "zaktualizowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') "
+            "WHERE id = ? AND status = 'wystawiana'",
+            (wiersz[0], plan_id),
+        )
+        if not cur.rowcount:
+            raise FakturyError(
+                f"Plan nr {plan_id} nie jest w trakcie wystawiania, więc nie wiąże się go z fakturą {numer}.",
+                kod="kartoteka.zly_stan_planu",
+            )
+        dziennik.zapisz(
+            conn,
+            operacja="plan_faktury_powiazany",
+            encja="plan_faktury",
+            encja_id=plan_id,
+            dane_po={"faktura_id": wiersz[0], "numer": numer},
+        )
 
 
 def oznacz_wystawiana(conn: sqlite3.Connection, plan_id: int, *, kontekst: Kontekst) -> None:

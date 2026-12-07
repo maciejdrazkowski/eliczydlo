@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 
@@ -33,6 +33,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import kartoteka as fak_kartoteka
 from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.test_cli_ksef_rozstrzyganie import _KSEF_NUMBER, _mock_metadanych
 from tests.test_uslugi_ksiegi_dokumenty import spolka
 
 NIP_NABYWCY = "5250001009"
@@ -1093,6 +1094,193 @@ def test_awaria_przed_wysylka_cofa_plan_do_czekajacego(repo, capsys, monkeypatch
     ) == 0
     assert "Wystawiono fakturę FV/2026/2" in capsys.readouterr().out
     assert _zapytaj(repo, "SELECT status FROM plan_faktury")[0]["status"] == "wystawiona"
+
+
+def _wznow(repo: Path, plan_id: int = 1) -> int:
+    return _uruchom(repo, "faktury", "plan", "wznow", "--id", str(plan_id))
+
+
+def _konfiguracja_ksef(repo: Path) -> None:
+    """Adres środowiska testowego, którego wymaga zapytanie o metadane przy
+    rozstrzyganiu. Sieci nie ma: `_mock_metadanych` ją zaślepia."""
+    with (repo / "config.toml").open("a", encoding="utf-8") as plik:
+        plik.write('[ksef.srodowiska.test]\nbase_url = "https://mock-ksef.test/api/v2"\n')
+
+
+def _postarz_otwarta_probe(repo: Path) -> None:
+    """Próba starsza niż karencja rozstrzygania (30 min), jak po przerwie w
+    pracy. Świeża próba dostaje `nierozstrzygniete`, nie `nie_doszla`."""
+    stara = (datetime.now(timezone.utc) - timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    polaczenie = sqlite3.connect(repo / "dane" / "k.db")
+    try:
+        polaczenie.execute(
+            "UPDATE proba_wysylki_ksef SET rozpoczeto_ts = ? WHERE zakonczono_ts IS NULL",
+            (stara,),
+        )
+        polaczenie.commit()
+    finally:
+        polaczenie.close()
+
+
+def _przerwana_wysylka_planu(repo: Path, capsys, monkeypatch) -> None:
+    """Plan 1 w `wystawiana` po zerwaniu połączenia z KSeF w trakcie żądania:
+    próba otwarta, faktura `robocza` z numerem FV/2026/2."""
+    from eliczydlo.ksef import auth as ksef_auth
+
+    def zerwanie(*_argumenty, **_nadpisania):
+        raise RuntimeError("test: zerwanie połączenia z KSeF")
+
+    _konfiguracja_ksef(repo)
+    _baza_do_wystawienia(repo, capsys)
+    assert _uruchom(repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", "2026-07-01") == 0
+    capsys.readouterr()
+    monkeypatch.setattr(ksef_auth, "uwierzytelnij", zerwanie)
+    with pytest.raises(RuntimeError, match="zerwanie"):
+        _uruchom(repo, "faktury", "wystaw-z-planu", "--plan", "1", "--data-wystawienia", "2026-07-01")
+    assert _zapytaj(repo, "SELECT status FROM plan_faktury")[0]["status"] == "wystawiana"
+    assert _zapytaj(repo, "SELECT status FROM faktura_sprzedazy WHERE numer = ?", "FV/2026/2")[0]["status"] == "robocza"
+    assert len(_zapytaj(repo, "SELECT id FROM proba_wysylki_ksef WHERE zakonczono_ts IS NULL")) == 1
+    _postarz_otwarta_probe(repo)
+    capsys.readouterr()
+
+
+def test_wznow_odmawia_planu_spoza_wystawiana(repo, capsys):
+    _baza_do_wystawienia(repo, capsys)
+    assert _uruchom(repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", "2026-07-01") == 0
+    capsys.readouterr()
+    assert _wznow(repo) == 1
+    assert "wystawiana" in capsys.readouterr().out
+    assert _zapytaj(repo, "SELECT status FROM plan_faktury")[0]["status"] == "czeka"
+
+
+def test_wznow_offline_domyka_ksiegi_bez_wysylki(repo, capsys, monkeypatch):
+    """Awaria po wysyłce offline: faktura `offline` już istnieje, zaksięgowanie
+    przychodu padło, więc plan zostaje `wystawiana`. Wznowienie domyka księgi tej
+    samej faktury, plan dostaje jej numer i nic nie idzie do KSeF."""
+    from eliczydlo.bledy import KpirError
+    from eliczydlo.ksef import wyslij as ksef_wyslij
+    from eliczydlo.uslugi import faktury as uslugi_faktury
+
+    def zaksieguj_padnie(*_argumenty, **_nadpisania):
+        raise KpirError("test: zaksięgowanie przychodu padło po wystawieniu")
+
+    _baza_do_wystawienia(repo, capsys)
+    assert _uruchom(repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", "2026-07-01") == 0
+    capsys.readouterr()
+    monkeypatch.setattr(uslugi_faktury, "zaksieguj_przychod_z_faktury", zaksieguj_padnie)
+    assert _uruchom(
+        repo, "faktury", "wystaw-z-planu", "--plan", "1", "--data-wystawienia", "2026-07-01",
+        "--tryb", "offline",
+    ) == 1
+    capsys.readouterr()
+    assert _zapytaj(repo, "SELECT status FROM plan_faktury")[0]["status"] == "wystawiana"
+    monkeypatch.undo()
+
+    wyslano: list[object] = []
+    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", lambda *a, **k: wyslano.append(a))
+    assert _wznow(repo) == 0
+    assert wyslano == []
+    assert "Plan nr 1 (stan: wystawiona)" in capsys.readouterr().out
+    plan = _zapytaj(repo, "SELECT status, faktura_id, numer FROM plan_faktury")[0]
+    faktura = _zapytaj(repo, "SELECT id, status FROM faktura_sprzedazy WHERE numer = ?", "FV/2026/2")[0]
+    assert plan["status"] == "wystawiona" and plan["numer"] == "FV/2026/2"
+    assert plan["faktura_id"] == faktura["id"]
+    assert faktura["status"] == "offline"
+    assert len(_zapytaj(
+        repo,
+        "SELECT id FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ?",
+        faktura["id"],
+    )) == 1
+
+
+def test_wznow_robocza_bez_proby_wraca_do_czeka_z_tym_samym_numerem(repo, capsys, monkeypatch):
+    """Przerwanie po rezerwacji numeru, przed próbą KSeF: szkic `robocza` ma numer
+    przydzielony trwale. Wznowienie cofa plan do `czeka` bez zmiany numeru i nie
+    wysyła nic."""
+    from eliczydlo.kontrahenci import bialalista
+    from eliczydlo.ksef import wyslij as ksef_wyslij
+
+    def weryfikacja_padnie(*_argumenty, **_nadpisania):
+        raise RuntimeError("test: awaria przed KSeF")
+
+    _baza_do_wystawienia(repo, capsys)
+    assert _uruchom(repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", "2026-07-01") == 0
+    capsys.readouterr()
+    monkeypatch.setattr(bialalista, "sprawdz", weryfikacja_padnie)
+    with pytest.raises(RuntimeError, match="awaria przed KSeF"):
+        _uruchom(
+            repo, "faktury", "wystaw-z-planu", "--plan", "1", "--data-wystawienia", "2026-07-01",
+            "--tryb", "offline",
+        )
+    monkeypatch.undo()
+    # Stan po przerwaniu między powiązaniem a próbą: plan `wystawiana` z fakturą
+    # szkicu, bez otwartej próby.
+    polaczenie = db.polacz(repo / "dane" / "k.db")
+    try:
+        uslugi_kartoteka.oznacz_wystawiana(polaczenie, 1, kontekst=kontekst_testowy("test"))
+        uslugi_kartoteka.zwiaz_plan_z_faktura(polaczenie, 1, "FV/2026/2")
+    finally:
+        polaczenie.close()
+
+    wyslano: list[object] = []
+    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", lambda *a, **k: wyslano.append(a))
+    assert _wznow(repo) == 0
+    assert wyslano == []
+    assert "nie doszla do KSeF" in capsys.readouterr().out
+    plan = _zapytaj(repo, "SELECT status, faktura_id FROM plan_faktury")[0]
+    assert plan["status"] == "czeka" and plan["faktura_id"] is None
+    assert [w["numer"] for w in _zapytaj(repo, "SELECT numer FROM faktura_sprzedazy WHERE status = 'robocza'")] == [
+        "FV/2026/2"
+    ]
+    assert len(_zapytaj(repo, "SELECT id FROM proba_wysylki_ksef")) == 0
+
+
+def test_wznow_nie_doszla_wraca_do_czeka_bez_wysylki(repo, capsys, monkeypatch):
+    """KSeF nie zna faktury z przerwanej próby (wynik nie_doszla). Faktura zostaje
+    `robocza` z tym samym numerem, plan wraca do `czeka` i nic nie idzie do KSeF.
+    Następne wystawienie wznowi ten sam szkic: bez nowego numeru i bez drugiej wysyłki."""
+    from eliczydlo.ksef import wyslij as ksef_wyslij
+
+    _przerwana_wysylka_planu(repo, capsys, monkeypatch)
+    _mock_metadanych(monkeypatch, [])
+    wyslano: list[object] = []
+    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", lambda *a, **k: wyslano.append(a))
+    assert _wznow(repo) == 0
+    assert wyslano == []
+    plan = _zapytaj(repo, "SELECT status, faktura_id FROM plan_faktury")[0]
+    assert plan["status"] == "czeka" and plan["faktura_id"] is None
+    faktura = _zapytaj(repo, "SELECT status, nr_ksef FROM faktura_sprzedazy WHERE numer = ?", "FV/2026/2")[0]
+    assert faktura["status"] == "robocza" and faktura["nr_ksef"] is None
+    assert _zapytaj(repo, "SELECT wynik FROM proba_wysylki_ksef")[0]["wynik"] == "blad"
+
+
+def test_wznow_doszla_domyka_ksiegi_bez_wysylki(repo, capsys, monkeypatch):
+    """KSeF ma fakturę z przerwanej próby (wynik doszla). Wznowienie zapisuje numer
+    KSeF i domyka księgi (KPiR i rejestr VAT). Plan dostaje numer, faktury nie
+    wysyła ponownie."""
+    from eliczydlo.ksef import wyslij as ksef_wyslij
+
+    _przerwana_wysylka_planu(repo, capsys, monkeypatch)
+    _mock_metadanych(
+        monkeypatch,
+        [{"invoiceNumber": "FV/2026/2", "ksefNumber": _KSEF_NUMBER, "seller": {"nip": NIP_TESTOWY}}],
+    )
+    wyslano: list[object] = []
+    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", lambda *a, **k: wyslano.append(a))
+    assert _wznow(repo) == 0
+    assert wyslano == []
+    plan = _zapytaj(repo, "SELECT status, numer FROM plan_faktury")[0]
+    assert plan["status"] == "wystawiona" and plan["numer"] == "FV/2026/2"
+    faktura = _zapytaj(repo, "SELECT id, status, nr_ksef FROM faktura_sprzedazy WHERE numer = ?", "FV/2026/2")[0]
+    assert faktura["status"] == "przyjeta" and faktura["nr_ksef"] == _KSEF_NUMBER
+    assert len(_zapytaj(
+        repo,
+        "SELECT id FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ?",
+        faktura["id"],
+    )) == 1
+    assert len(_zapytaj(
+        repo, "SELECT id FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", faktura["id"]
+    )) == 1
 
 
 def test_data_wystawienia_nie_przesuwa_daty_sprzedazy(repo, capsys):

@@ -32,6 +32,34 @@ _POLL_PROBY = 30
 _POLL_ODSTEP_S = 3.0
 
 
+def nr_ksef_z_sesji(
+    http: httpx.Client,
+    base_url: str,
+    sesja: SesjaKSeF,
+    session_ref: str,
+    conn: sqlite3.Connection,
+) -> str | None:
+    """Numer KSeF faktury z listy faktur sesji, albo `None`, gdy KSeF jeszcze go
+    nie podał. Odczyt bez zapisu: wysyłka po zamknięciu sesji i wznowienie planu
+    po przerwanej wysyłce pytają KSeF tą samą drogą."""
+    r = ponawianie.wywolaj_z_ponowieniem(
+        lambda: http.get(
+            f"{base_url}/sessions/{session_ref}/invoices", headers=sesja.naglowek_autoryzacji
+        ),
+        metoda="GET",
+        sciezka="/sessions/{referenceNumber}/invoices",
+        wyjatek=_blad_wyslij,
+        conn=conn,
+    )
+    if r.status_code >= 400:
+        return None
+    faktury = r.json()
+    lista = faktury.get("invoices") if isinstance(faktury, dict) else faktury
+    if not lista:
+        return None
+    return lista[0].get("ksefNumber")
+
+
 def _blad_wyslij(_odpowiedz: httpx.Response, komunikat: str) -> KsefError:
     return KsefError(komunikat, kod="ksef.wyslij")
 
@@ -306,21 +334,7 @@ def wyslij_fakture(
                 f"Przekroczono limit czasu pollingu statusu sesji ({_POLL_PROBY} prób "
                 f"co {_POLL_ODSTEP_S}s)", kod="ksef.wyslij")
 
-        nr_ksef: str | None = None
-        r = ponawianie.wywolaj_z_ponowieniem(
-            lambda: http.get(
-                f"{base_url}/sessions/{session_ref}/invoices", headers=sesja.naglowek_autoryzacji
-            ),
-            metoda="GET",
-            sciezka="/sessions/{referenceNumber}/invoices",
-            wyjatek=_blad_wyslij,
-            conn=conn,
-        )
-        if r.status_code < 400:
-            faktury = r.json()
-            lista = faktury.get("invoices") if isinstance(faktury, dict) else faktury
-            if lista:
-                nr_ksef = lista[0].get("ksefNumber")
+        nr_ksef = nr_ksef_z_sesji(http, base_url, sesja, session_ref, conn)
 
         upo_ref: str | None = None
         upo_xml: bytes | None = None

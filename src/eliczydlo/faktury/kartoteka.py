@@ -697,13 +697,14 @@ def plan_po_id(conn: sqlite3.Connection, plan_id: int) -> PlanFaktury | None:
 def plany(
     conn: sqlite3.Connection, *, tylko_czekajace: bool = True
 ) -> tuple[PlanFaktury, ...]:
-    """Plany do listy, od najnowszych. Domyślnie TYLKO `czeka`: wystawione
-    i odrzucone nie wracają na listę czekających, bo są już fakturami
-    (albo odmowami KSeF) i mają własne ekrany."""
+    """Plany do listy, od najnowszych. Domyślnie `czeka` i `wystawiana`:
+    plan `wystawiana` to wystawianie przerwane bez wyniku, które właściciel
+    musi widzieć i wznowić. Wystawione i odrzucone nie wracają na listę,
+    bo są już fakturami (albo odmowami KSeF) i mają własne ekrany."""
     conn.row_factory = sqlite3.Row
     zapytanie = "SELECT * FROM plan_faktury"
     if tylko_czekajace:
-        zapytanie += " WHERE status = 'czeka'"
+        zapytanie += " WHERE status IN ('czeka', 'wystawiana')"
     wiersze = conn.execute(zapytanie + " ORDER BY id DESC").fetchall()
     return tuple(_plan_z_wiersza(w) for w in wiersze)
 

@@ -50,6 +50,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.ksef import auth, ponawianie
+from eliczydlo.ksef import wyslij as ksef_wyslij
 from eliczydlo.bledy import KsefError, nazwa_bledu
 from eliczydlo.ksef.auth import SesjaKSeF
 
@@ -519,6 +520,73 @@ def rozstrzygnij(
         ),
         ostrzezenia_bezpieczenstwa=ostrzezenia_bezpieczenstwa,
     )
+
+
+def przyjmij_nr_ksef_z_sesji(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_id: int,
+    *,
+    http: httpx.Client | None = None,
+) -> str | None:
+    """Pyta KSeF o numer faktury `wyslana` w jej sesji (`ksef_session_ref`).
+
+    Gdy KSeF numer zna, zapisuje go tak samo jak rozstrzygnięcie „doszła”
+    (status `przyjeta`, numer KSeF w fakturze i w dokumentach) i zwraca go.
+    Gdy nie zna, zwraca `None` i nic nie zapisuje: brak numeru nie dowodzi,
+    że faktura nie doszła, więc wznowienie planu go nie cofa. Awaria
+    rozmowy idzie wyjątkiem, a stan zostaje nietknięty."""
+    wiersz = conn.execute(
+        "SELECT f.ksef_session_ref, p.srodowisko FROM faktura_sprzedazy AS f "
+        "LEFT JOIN proba_wysylki_ksef AS p ON p.faktura_id = f.id "
+        "WHERE f.id = ? ORDER BY p.id DESC LIMIT 1",
+        (faktura_id,),
+    ).fetchone()
+    if wiersz is None or not wiersz[0] or not wiersz[1]:
+        raise KsefError(
+            f"Faktura id={faktura_id} nie ma zapisanej sesji wysyłki, więc nie ma "
+            "jak zapytać KSeF o numer.",
+            kod="ksef.brak_sesji",
+        )
+    session_ref, srodowisko = wiersz[0], wiersz[1]
+    wlasny_klient = http is None
+    klient = http or httpx.Client(timeout=_HTTP_TIMEOUT_S)
+    try:
+        sesja = auth.uwierzytelnij(cfg, srodowisko=srodowisko, client=klient, conn=conn)
+        nr_ksef = ksef_wyslij.nr_ksef_z_sesji(
+            klient, cfg.ksef_base_url(srodowisko), sesja, session_ref, conn
+        )
+    finally:
+        if wlasny_klient:
+            klient.close()
+    if nr_ksef is None:
+        return None
+    with transakcja(conn):
+        cur = conn.execute(
+            """
+            UPDATE faktura_sprzedazy SET
+                status = 'przyjeta', nr_ksef = ?,
+                zaktualizowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+            WHERE id = ? AND status = 'wyslana'
+            """,
+            (nr_ksef, faktura_id),
+        )
+        if not cur.rowcount:
+            raise KsefError(
+                f"Faktura id={faktura_id} nie jest w stanie `wyslana`, więc numer "
+                "KSeF nie został zapisany.",
+                kod="ksef.rozstrzygnij",
+            )
+        dokumenty_model.ustaw_nr_ksef(
+            conn, encja_typ="faktura_sprzedazy", encja_id=faktura_id, nr_ksef=nr_ksef
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="faktura_nr_ksef_z_sesji",
+            encja="faktura_sprzedazy",
+            dane_po={"faktura_id": faktura_id, "nr_ksef": nr_ksef, "session_ref": session_ref},
+        )
+    return nr_ksef
 
 
 def rozstrzygnij_recznie(

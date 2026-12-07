@@ -47,8 +47,11 @@ _POL_WYSTAW = "plany_faktur_wystaw"
 _POL_ODRZUC = "plany_faktur_odrzuc"
 _POL_PODOBNA = "plany_faktur_podobna"
 _POL_CYKLICZNE = "plany_faktur_cykliczne"
+_POL_ZALEGLE = "plany_faktur_zalegle"
+_POL_PRZED_WYSTAWIENIEM = "plany_faktur_przed_wystawieniem"
+_POL_WZNOW = "plany_faktur_wznow"
 
-_NAGLOWKI = ("Nr", "Skąd", "Nabywca", "Data wystawienia", "Termin płatności")
+_NAGLOWKI = ("Nr", "Skąd", "Nabywca", "Data wystawienia", "Termin płatności", "Stan")
 
 
 def _zrodlo_planu(plan) -> str:
@@ -75,6 +78,9 @@ class PlanyFakturDialog(QDialog):
         self._stan = stan
         self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip)
         self._plany: list = []
+        # Dane kroku pośredniego, zanim plan dostanie wynik z wątku roboczego.
+        self._oczekujace_wystawienie: tuple | None = None
+        self._oczekujace_cykliczne: date | None = None
 
         self.setWindowTitle("Plany faktur do zatwierdzenia")
         self.resize(860, 460)
@@ -110,12 +116,28 @@ class PlanyFakturDialog(QDialog):
         )
         self._przycisk_odswiez = QPushButton("Odśwież")
         self._przycisk_zamknij = QPushButton("Zamknij")
-        for przycisk in (self._przycisk_podglad, self._przycisk_wystaw, self._przycisk_odrzuc):
+        self._przycisk_wznow = QPushButton("Wznów przerwane wystawienie")
+        self._przycisk_wznow.setToolTip(
+            "Plan ma fakturę, której wysyłka została przerwana. Pyta KSeF o numer: "
+            "jeśli faktura doszła, domyka księgi; jeśli nie, cofa plan do czekających. "
+            "Nie wysyła faktury ponownie."
+        )
+        self._pole_data_sprzedazy = QLineEdit()
+        self._pole_data_sprzedazy.setPlaceholderText("RRRR-MM-DD, puste = data z planu")
+        for przycisk in (
+            self._przycisk_podglad,
+            self._przycisk_wystaw,
+            self._przycisk_odrzuc,
+            self._przycisk_wznow,
+        ):
             przycisk.setEnabled(False)
 
         pasek = QHBoxLayout()
         pasek.addWidget(self._przycisk_podglad)
+        pasek.addWidget(QLabel("Data sprzedaży:"))
+        pasek.addWidget(self._pole_data_sprzedazy)
         pasek.addWidget(self._przycisk_wystaw)
+        pasek.addWidget(self._przycisk_wznow)
         pasek.addWidget(self._przycisk_odrzuc)
         pasek.addStretch()
         pasek.addWidget(self._przycisk_odswiez)
@@ -166,6 +188,7 @@ class PlanyFakturDialog(QDialog):
 
         self._przycisk_podglad.clicked.connect(self._podglad)
         self._przycisk_wystaw.clicked.connect(self._wystaw)
+        self._przycisk_wznow.clicked.connect(self._wznow)
         self._przycisk_odrzuc.clicked.connect(self._odrzuc)
         self._przycisk_podobna.clicked.connect(self._podobna)
         self._przycisk_cykliczne.clicked.connect(self._cykliczne)
@@ -180,6 +203,9 @@ class PlanyFakturDialog(QDialog):
         self._watek.router_bledow.zarejestruj(_POL_ODRZUC, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_PODOBNA, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_CYKLICZNE, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_ZALEGLE, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_PRZED_WYSTAWIENIEM, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_WZNOW, self._blad)
         self.odswiez()
 
     # --- wczytywanie listy ---
@@ -204,6 +230,7 @@ class PlanyFakturDialog(QDialog):
                     else f"{plan.termin_platnosci_dni} dni od wystawienia"
                 ),
             )
+            self._tabela.setItem(wiersz, 5, QTableWidgetItem(str(plan.status)))
         self._selekcja_zmieniona()
 
     def _zaznaczony_plan(self):
@@ -213,13 +240,23 @@ class PlanyFakturDialog(QDialog):
         return self._plany[indeksy[0].row()]
 
     def _selekcja_zmieniona(self) -> None:
-        zaznaczono = self._zaznaczony_plan() is not None
-        for przycisk in (self._przycisk_podglad, self._przycisk_wystaw, self._przycisk_odrzuc):
-            przycisk.setEnabled(zaznaczono)
+        plan = self._zaznaczony_plan()
+        if plan is not None:
+            self._pole_data_sprzedazy.setText(str(plan.pola["data_sprzedazy"]))
+        self._odswiez_przyciski()
+
+    def _odswiez_przyciski(self, zajety: bool = False) -> None:
+        """Przyciski wg stanu planu: wystawić i odrzucić można plan czekający,
+        wznowić wyłącznie plan `wystawiana` (przerwane wystawienie)."""
+        plan = self._zaznaczony_plan()
+        aktywny = not zajety and plan is not None
+        self._przycisk_podglad.setEnabled(aktywny)
+        self._przycisk_odrzuc.setEnabled(aktywny)
+        self._przycisk_wystaw.setEnabled(aktywny and plan.status == "czeka")
+        self._przycisk_wznow.setEnabled(aktywny and plan.status == "wystawiana")
 
     def _ustaw_zajety(self, zajety: bool, komunikat: str = "") -> None:
-        for przycisk in (self._przycisk_podglad, self._przycisk_wystaw, self._przycisk_odrzuc):
-            przycisk.setEnabled(not zajety and self._zaznaczony_plan() is not None)
+        self._odswiez_przyciski(zajety)
         self._przycisk_odswiez.setEnabled(not zajety)
         self._etykieta_status.setText(komunikat)
 
@@ -286,6 +323,47 @@ class PlanyFakturDialog(QDialog):
                     "Data nie jest napisem RRRR-MM-DD — nic nie zostało zlecone.",
                 )
                 return
+        sprzedaz = self._pole_data_sprzedazy.text().strip()
+        nadpisana_sprzedazy: date | None = None
+        if sprzedaz and sprzedaz != str(plan.pola["data_sprzedazy"]):
+            try:
+                nadpisana_sprzedazy = date.fromisoformat(sprzedaz)
+            except ValueError:
+                QMessageBox.warning(
+                    self,
+                    "Zła data sprzedaży",
+                    "Data sprzedaży nie jest napisem RRRR-MM-DD — nic nie zostało zlecone.",
+                )
+                return
+        # Podgląd planu idzie przed pytaniem o wysyłkę: ostrzeżenie art. 9a jest
+        # z niego, a zlecenie wysyłki dopiero po odpowiedzi na nie.
+        self._oczekujace_wystawienie = (plan, nadpisana, nadpisana_sprzedazy)
+        self._ustaw_zajety(True, f"Sprawdzanie planu nr {plan.id} przed wystawieniem…")
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_PRZED_WYSTAWIENIEM,
+            polecenia.pobierz_plan_faktury,
+            plan.id,
+            opis=f"Podgląd planu nr {plan.id} przed wystawieniem",
+        )
+
+    def _dokoncz_wystawienie(self, podglad) -> None:
+        """Drugi krok `_wystaw`: ostrzeżenie art. 9a z podglądu, potem pytanie o wysyłkę.
+        Bez zgody na każdym kroku nic nie idzie do wątku roboczego."""
+        plan, nadpisana, nadpisana_sprzedazy = self._oczekujace_wystawienie
+        self._oczekujace_wystawienie = None
+        self._ustaw_zajety(False)
+        potwierdzono_9a = False
+        if podglad.ostrzezenie_9a:
+            odpowiedz9a = QMessageBox.question(
+                self,
+                "Art. 9a: kontrahent z listy pracodawców",
+                f"{podglad.ostrzezenie_9a}\n\nWystawić fakturę mimo ostrzeżenia? "
+                "Potwierdzasz art. 9a dopiero po ocenie zakresu usług.",
+            )
+            if odpowiedz9a != QMessageBox.StandardButton.Yes:
+                return
+            potwierdzono_9a = True
         odpowiedz = QMessageBox.question(
             self,
             "Wystawić fakturę z planu?",
@@ -303,7 +381,9 @@ class PlanyFakturDialog(QDialog):
             opis=f"Zatwierdzenie planu nr {plan.id}",
             plan_id=plan.id,
             srodowisko=self._stan.ksef_srodowisko,
+            potwierdzono_9a=potwierdzono_9a,
             data_wystawienia_nadpisana=nadpisana,
+            data_sprzedazy_nadpisana=nadpisana_sprzedazy,
         )
 
     def _pokaz_wynik_wystawienia(self, wynik) -> None:
@@ -358,6 +438,38 @@ class PlanyFakturDialog(QDialog):
         if do_dnia is None:
             return
         self._przycisk_cykliczne.setEnabled(False)
+        # Zaległe terminy są pokazywane PRZED zapisem planów: zgody na nie nie ma
+        # w samym zapisie, więc najpierw czytamy je i pytamy.
+        self._oczekujace_cykliczne = do_dnia
+        self._ustaw_zajety(True, f"Zaległe terminy szablonów do {do_dnia.isoformat()}…")
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZALEGLE,
+            polecenia.pobierz_zalegle_terminy,
+            do_dnia=do_dnia,
+            opis=f"Zaległe terminy do {do_dnia.isoformat()}",
+        )
+
+    def _po_zalegle(self, zalegle) -> None:
+        """Ostrzeżenie o zaległych terminach przed zapisem planów cyklicznych."""
+        do_dnia = self._oczekujace_cykliczne
+        self._oczekujace_cykliczne = None
+        if zalegle:
+            opis = "\n".join(
+                f"szablon nr {z.szablon_id} ({z.szablon_nazwa}): {z.liczba} zaległych terminów bez planu, "
+                f"od {z.pierwszy_dzien_miesiaca.isoformat()}, najstarszy {z.najstarszy.isoformat()}"
+                for z in zalegle
+            )
+            odpowiedz = QMessageBox.question(
+                self,
+                "Zaległe terminy szablonów",
+                f"{opis}\n\nProgram nie wie, czy te faktury wystawiono poza nim, więc przygotuje "
+                "plan na każdy z nich. Przygotować plany?",
+            )
+            if odpowiedz != QMessageBox.StandardButton.Yes:
+                self._przycisk_cykliczne.setEnabled(True)
+                self._ustaw_zajety(False, "Plany cykliczne nie zostały przygotowane.")
+                return
         self._ustaw_zajety(True, f"Plany cykliczne do {do_dnia.isoformat()}…")
         self._kontekst.wyslij(
             self._watek,
@@ -365,6 +477,28 @@ class PlanyFakturDialog(QDialog):
             polecenia.przygotuj_plany_cykliczne,
             do_dnia=do_dnia,
             opis=f"Plany cykliczne do {do_dnia.isoformat()}",
+        )
+
+    def _wznow(self) -> None:
+        plan = self._zaznaczony_plan()
+        if plan is None:
+            return
+        odpowiedz = QMessageBox.question(
+            self,
+            "Wznowić wystawienie?",
+            f"Plan nr {plan.id} ma wysyłkę przerwaną po otwarciu żądania do KSeF. Program zapyta KSeF "
+            "o numer tej faktury: jeśli dotarła, domknie księgi, jeśli nie, cofnie plan do czekających. "
+            "Nie wysyła faktury ponownie. Kontynuować?",
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
+        self._ustaw_zajety(True, f"Wznawianie planu nr {plan.id}…")
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_WZNOW,
+            potwierdzone_w_dialogu(self._watek, polecenia.wznow_plan_faktury),
+            opis=f"Wznowienie planu nr {plan.id}",
+            plan_id=plan.id,
         )
 
     def _data_pola(self, tekst: str, domyslna: date) -> date | None:
@@ -398,6 +532,15 @@ class PlanyFakturDialog(QDialog):
             QMessageBox.information(self, "Plan odrzucony", str(wynik))
             self.odswiez()
             self.plan_rozstrzygniety.emit()
+        elif id_polecenia == _POL_PRZED_WYSTAWIENIEM:
+            self._dokoncz_wystawienie(wynik)
+        elif id_polecenia == _POL_ZALEGLE:
+            self._po_zalegle(wynik)
+        elif id_polecenia == _POL_WZNOW:
+            self._ustaw_zajety(False)
+            QMessageBox.information(self, "Wznowienie planu", wynik.opis)
+            self.odswiez()
+            self.plan_rozstrzygniety.emit()
         elif id_polecenia == _POL_PODOBNA:
             self._przycisk_podobna.setEnabled(True)
             self._ustaw_zajety(False)
@@ -422,7 +565,9 @@ class PlanyFakturDialog(QDialog):
             return
         if id_polecenia == _POL_PODOBNA:
             self._przycisk_podobna.setEnabled(True)
-        if id_polecenia == _POL_CYKLICZNE:
+        if id_polecenia in (_POL_CYKLICZNE, _POL_ZALEGLE):
             self._przycisk_cykliczne.setEnabled(True)
+        if id_polecenia == _POL_PRZED_WYSTAWIENIEM:
+            self._oczekujace_wystawienie = None
         self._ustaw_zajety(False)
         pokaz_blad_domenowy(self, wyjatek)

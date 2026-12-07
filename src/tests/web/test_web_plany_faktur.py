@@ -16,6 +16,8 @@ Usunięcie tej kontroli czerwieni odpowiedni test.
 from __future__ import annotations
 
 import json
+from datetime import date
+from types import SimpleNamespace
 from typing import Any
 
 from eliczydlo.core.config import Konfiguracja
@@ -239,3 +241,88 @@ def test_odrzucenie_planu_zapisuje_stan_i_dziennik(
     # Plan porzucony znika z listy zatwierdzania, ale zostaje w historii.
     strona = klient.get("/faktury-sprzedaz/plany").text
     assert "Plan nr 1" not in strona
+
+
+def _ustaw_wystawiana(baza_ksiegowa: Any) -> None:
+    """Plan 1 w stanie `wystawiana`, jak po przerwanej wysyłce."""
+    baza_ksiegowa.execute("UPDATE plan_faktury SET status = 'wystawiana' WHERE id = 1")
+    baza_ksiegowa.commit()
+
+
+def test_strona_planow_pokazuje_wystawiana_z_wznowieniem(klient, ustawienia, baza_ksiegowa):
+    """Plan w `wystawiana` jest na liście, bez przycisku wystawienia, z wznowieniem."""
+    _wstaw_plan(baza_ksiegowa)
+    _ustaw_wystawiana(baza_ksiegowa)
+    html = klient.get("/faktury-sprzedaz/plany").text
+    assert "Plan nr 1" in html and "(stan: wystawiana)" in html
+    assert "Wznów przerwane wystawienie" in html
+    assert 'action="/faktury-sprzedaz/plany/1/wystaw"' not in html
+
+
+@pokrywa_mutacje("wznow_plan_faktury")
+def test_wznow_planu_wystawiana_idzie_do_kolejki_bez_wysylki(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Wznowienie zlecone workerowi (rodzaj `faktura_wznow_planu`). Strona nie
+    wysyła i nie zmienia stanu planu: rozstrzyga worker, a plan zostaje `wystawiana`."""
+    _wstaw_plan(baza_ksiegowa)
+    _ustaw_wystawiana(baza_ksiegowa)
+    odp = klient.post(
+        "/faktury-sprzedaz/plany/1/wznow",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "potwierdzam_wznow": "on"},
+    )
+    assert odp.status_code == 200, odp.text
+    zadania = wiersze(ustawienia, "SELECT rodzaj, parametry FROM kolejka_zadan")
+    assert [r for r, _ in zadania] == ["faktura_wznow_planu"]
+    assert json.loads(zadania[0][1]) == {"plan_id": 1}
+    assert wiersze(ustawienia, "SELECT status FROM plan_faktury") == [("wystawiana",)]
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_sprzedazy") == 0
+
+
+def test_wznow_odmawia_poza_wystawiana_i_bez_potwierdzenia(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    _wstaw_plan(baza_ksiegowa)
+    odp = klient.post(
+        "/faktury-sprzedaz/plany/1/wznow",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "potwierdzam_wznow": "on"},
+    )
+    assert odp.status_code == 400, odp.text
+    assert "wystawiana" in odp.text
+
+    _ustaw_wystawiana(baza_ksiegowa)
+    odp = klient.post(
+        "/faktury-sprzedaz/plany/1/wznow",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN},
+    )
+    assert odp.status_code == 400, odp.text
+    assert wiersze(ustawienia, "SELECT rodzaj FROM kolejka_zadan") == []
+
+
+@pokrywa_mutacje("przygotuj_plany_cykliczne")
+def test_cykliczne_z_zaleglymi_terminami_wymaga_potwierdzenia_przed_zapisem(
+    klient, csrf_sesji, ustawienia, monkeypatch
+):
+    """Zaległe terminy szablonów odmawiają PRZED zapisem planu, dopóki nie są potwierdzone."""
+    from eliczydlo.klienci import polecenia
+
+    zalegle = [
+        SimpleNamespace(
+            szablon_id=2,
+            szablon_nazwa="Najem",
+            liczba=3,
+            pierwszy_dzien_miesiaca=date(2026, 5, 1),
+            najstarszy=date(2026, 5, 10),
+        )
+    ]
+    monkeypatch.setattr(polecenia, "pobierz_zalegle_terminy", lambda *_a, **_k: zalegle)
+    przed = liczba(ustawienia, "SELECT count(*) FROM plan_faktury")
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "do_dnia": "2026-07-31"}
+    odp = klient.post("/faktury-sprzedaz/plany/cykliczne", data=dane)
+    assert odp.status_code == 400, odp.text
+    assert "Najem" in odp.text and "3 zaległych terminów" in odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM plan_faktury") == przed
+
+    odp = klient.post("/faktury-sprzedaz/plany/cykliczne", data={**dane, "potwierdzam_zalegle": "on"})
+    assert odp.status_code == 200, odp.text
+    assert "Przygotowano 0" in odp.text
