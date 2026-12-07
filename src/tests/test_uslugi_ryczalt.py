@@ -572,7 +572,7 @@ def test_wiersz_z_czasu_bez_ryczaltu_odmawia_pliku_przed_zapisem(tmp_path):
         nazwa_urzedu="Urząd Skarbowy Testowy",
         adres_urzedu="ul. Testowa 1",
     )
-    with pytest.raises(NieprawidloweDaneError) as blad:
+    with pytest.raises(PodatkiError) as blad:
         _zapisz(cfg, conn)
     assert blad.value.kod == "ryczalt.forma_nie_ryczalt"
     assert not any(cfg.sciezka("biezace").rglob("JPK_EWP_*"))
