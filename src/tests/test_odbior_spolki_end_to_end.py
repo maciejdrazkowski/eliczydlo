@@ -59,6 +59,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.conftest import oznacz_profil_vat
+
 from eliczydlo.__main__ import main
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
@@ -948,21 +950,6 @@ def zbuduj_spolke_przez_wiersz_polecen(katalog: Path) -> PrzebiegCli:
     if plik_config.is_file():
         uzupelnij_braki_konfiguracji(plik_config)
 
-    # Profil VAT zakłada użytkownik, zanim cokolwiek trafi do JPK: metodę
-    # rozstrzyga profil z okresu (art. 99 ust. 2 i 3 ustawy o VAT), a nie status
-    # z konfiguracji. Bez wiersza profilu bramka JPK_V7M odmawia.
-    z_configiem(
-        "podatki profil zapisz",
-        "podatki", "profil", "zapisz",
-        "--od", _START_CLI.isoformat(),
-        "--forma-opodatkowania", "liniowy",
-        "--status-vat", "czynny",
-        "--czestotliwosc-jpk", "miesieczna",
-        "--kod-urzedu-skarbowego", "1435",
-        "--nazwa-urzedu", "Urząd Skarbowy Warszawa-Śródmieście",
-        "--adres-urzedu", "ul. Marszałkowska 100/102, 00-017 Warszawa",
-    )
-
     # --- 2. ksiegi okres otworz + zasiej plan kont --------------------
     z_configiem(
         "ksiegi okres otworz",
@@ -975,6 +962,15 @@ def zbuduj_spolke_przez_wiersz_polecen(katalog: Path) -> PrzebiegCli:
         "ksiegi konto zasiej",
         "ksiegi", "konto", "zasiej", "--od", _START_CLI.isoformat(),
     )
+    # Profil VAT społki zakłada się wprost w bazie, jak `oznacz_profil_vat` w conftest:
+    # CLI `podatki profil zapisz` odmawia podmiotom bez KPiR (`uslugi.kpir.wymagaj_kpir`),
+    # a spółka KPiR nie ma. Brama JPK_V7M rozstrzyga metodę z profilu, więc bez
+    # tego wiersza generacja za okres odmawia.
+    konto_profilu = db.polacz(sciezka_bazy)
+    try:
+        oznacz_profil_vat(konto_profilu)
+    finally:
+        konto_profilu.close()
 
     # --- 3. cit profil ustal ------------------------------------------
     z_configiem(
