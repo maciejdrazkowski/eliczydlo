@@ -16,12 +16,12 @@ Gałęzie `mut-*` nie uruchamiają `tests.yml`: push na nie go nie rusza, a ręc
    ```
 
 4. Wypchnij gałąź: `git push -u origin mut-<gałąź>-<n>`. Bieg „Mutacje” rusza sam.
-5. Sprawdzaj stan co 3 minuty, nie częściej:
+5. Sprawdzaj stan co 3 minuty, nie częściej. Polecenia `gh` uruchamiaj w katalogu repozytorium, bo `gh` sam odczytuje je z gita:
 
    ```bash
-   gh run list --repo maciejdrazkowski/eliczydlo --workflow mutacje.yml --branch mut-<gałąź>-<n> --limit 1
-   gh run view <id> --repo maciejdrazkowski/eliczydlo --json status,conclusion
-   gh run view <id> --repo maciejdrazkowski/eliczydlo --log-failed
+   gh run list --workflow mutacje.yml --branch mut-<gałąź>-<n> --limit 1
+   gh run view <id> --json status,conclusion
+   gh run view <id> --log-failed
    ```
 
 6. Odczytaj wynik:
