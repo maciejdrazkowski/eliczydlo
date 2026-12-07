@@ -562,3 +562,26 @@ def test_wystaw_bez_potwierdzenia_zalozen_odmawia_przed_zapisem(conn, cfg, tmp_p
         int(conn.execute("SELECT count(*) FROM dziennik_zdarzen").fetchone()[0])
         == wpisow_przed
     )
+
+
+def test_drugie_wystawienie_tego_samego_dnia_nie_nadpisuje_pliku(conn, cfg, tmp_path):
+    """Recenzja 07.12, LOW: plik wezwania mógł wyjść do dłużnika, więc drugie
+    wystawienie za tę samą fakturę tego samego dnia odmawia i nie rusza
+    pierwszego dokumentu ani jego wpisu w dzienniku."""
+    faktura_id = _zasiej_fakture(conn, tmp_path)
+    pierwszy = _wystaw(
+        cfg, conn, faktura_id, na_dzien=NA_DZIEN, dzien_wystawienia=NA_DZIEN,
+        kontekst=kontekst_testowy(),
+    )
+    bajty = pierwszy.sciezka.read_bytes()
+    zapis = "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'wezwanie_wystawiono'"
+    wpisow = int(conn.execute(zapis).fetchone()[0])
+
+    with pytest.raises(NieprawidloweDaneError, match="nie nadpisuje"):
+        _wystaw(
+            cfg, conn, faktura_id, na_dzien=NA_DZIEN, dzien_wystawienia=NA_DZIEN,
+            kontekst=kontekst_testowy(),
+        )
+
+    assert pierwszy.sciezka.read_bytes() == bajty
+    assert int(conn.execute(zapis).fetchone()[0]) == wpisow
