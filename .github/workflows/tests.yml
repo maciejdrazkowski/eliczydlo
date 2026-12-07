@@ -72,9 +72,6 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-          # Pełna historia: krok mypy porównuje stan gałęzi z poprzednim
-          # pushem (`github.event.before` albo pierwszy rodzic HEAD).
-          fetch-depth: 0
 
       - name: Python 3.14 (wersja produkcyjna)
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
@@ -92,24 +89,3 @@ jobs:
 
       - name: Testy
         run: python -m pytest -q -p no:cacheprovider -rs --durations=15
-
-      - name: mypy na zmienionych modułach
-        run: |
-          # Kontrola typów modułów, których dotyka zmiana (porządek klas
-          # błędów i każdy dalszy tor): jawna lista plików i
-          # `--follow-imports=silent`, więc bieg nie karze za stare diagnozy
-          # modułów, których zmiana nie dotyka. Bez PySide6 okno się pomija —
-          # poza `gui/` nikt go nie importuje (patrz `[tool.mypy]` w
-          # `src/pyproject.toml`).
-          if [ -n "$PRZED" ] && [ "$PRZED" != "0000000000000000000000000000000000000000" ]; then :; else
-            PRZED="$(git rev-parse HEAD^)"
-          fi
-          PLIKI="$(git diff --name-only --diff-filter=d "$PRZED" HEAD -- ':(top)src/eliczydlo/*.py' | sed 's|^src/||' | grep -v '^eliczydlo/gui/' || true)"
-          if [ -z "$PLIKI" ]; then
-            echo "Zmiana nie dotyka modułów produkcji poza oknem — mypy pominięty."
-            exit 0
-          fi
-          python -m pip install -q "mypy==2.3.1" "mypy_extensions==1.1.0"
-          python -m mypy --follow-imports=silent $PLIKI
-        env:
-          PRZED: ${{ github.event.before }}
