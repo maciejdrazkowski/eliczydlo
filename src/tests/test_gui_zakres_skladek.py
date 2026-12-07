@@ -83,8 +83,17 @@ def _odmowa_uslugi(cfg, watek) -> str:
     return str(blad.value)
 
 
-@pytest.mark.parametrize("kod", ["05 70 00", None])
-def test_przelicz_bez_zbiegu_tytulow_pokazuje_odmowe_uslugi(qtbot, ekran_z_kodem, bez_okien, kod):
+@pytest.mark.parametrize(
+    ("kod", "fragment"),
+    [
+        ("05 70 00", "preferencyjne_skladki"),
+        ("05 11 00", podatki_ubezpieczenie.ZAKRES_SKLADEK),
+        (None, podatki_ubezpieczenie.ZAKRES_SKLADEK),
+    ],
+)
+def test_przelicz_bez_zbiegu_tytulow_pokazuje_odmowe_uslugi(
+    qtbot, ekran_z_kodem, bez_okien, kod, fragment
+):
     cfg, watek, ekran = ekran_z_kodem(kod)
 
     ekran._pole_miesiac.setText("2026-08")
@@ -93,7 +102,7 @@ def test_przelicz_bez_zbiegu_tytulow_pokazuje_odmowe_uslugi(qtbot, ekran_z_kodem
     qtbot.waitUntil(ekran._przycisk_przelicz.isEnabled, timeout=5000)
 
     assert bez_okien == [_odmowa_uslugi(cfg, watek)]
-    assert podatki_ubezpieczenie.ZAKRES_SKLADEK in bez_okien[0]
+    assert fragment in bez_okien[0]
     assert "zbieg tytułów" not in ekran._etykieta_skladki_spoleczne.text().lower()
 
 

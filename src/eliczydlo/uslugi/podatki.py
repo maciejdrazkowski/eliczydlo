@@ -157,6 +157,30 @@ class DaneZaliczki:
     mikrorachunek_nip: str
 
 
+def _zdanie_o_zerowych_skladkach(kod_tytulu: str, kwota: Decimal) -> str:
+    """Powód zerowej składki społecznej, dopisany do wyjaśnienia.
+
+    Zero bez powodu wygląda jak błąd. Opisujemy tylko dwa przypadki, w których
+    zero wynika z przepisu: zbieg tytułów (05 10/05 12 bez składek społecznych
+    przy etacie) i ulga na start (05 40). Przy innym kodzie zero nie jest znane
+    z góry, więc zdania nie dopisujemy.
+    """
+    if kwota != 0:
+        return ""
+    kod = kod_tytulu[:4]
+    if kod in skladki_spoleczne.KOD_STANDARADOWE:
+        return (
+            " Zero to zbieg tytułów: przy zbiegu z etatem składki społeczne z "
+            "działalności nie są należne, a w DRA idzie tylko składka zdrowotna."
+        )
+    if kod == skladki_spoleczne.KOD_ULGA_NA_START:
+        return (
+            " Zero to ulga na start: w tym miesiącu składki społeczne z "
+            "działalności nie są należne, a składka zdrowotna jest płatna normalnie."
+        )
+    return ""
+
+
 def dane_zaliczki(cfg: Konfiguracja, conn: sqlite3.Connection, miesiac_docelowy: str) -> DaneZaliczki:
     """Liczy komplet danych ekranu Podatki dla `miesiac_docelowy`
     ('YYYY-MM') — narastająco od `cfg.data_rozpoczecia` albo od stycznia
@@ -185,6 +209,9 @@ def dane_zaliczki(cfg: Konfiguracja, conn: sqlite3.Connection, miesiac_docelowy:
         limit_roczny=modul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
     )
 
+    zdanie_zerowe = _zdanie_o_zerowych_skladkach(
+        wynik.kod_tytulu_skladek, wynik.skladki_spoleczne_miesiac
+    )
     return DaneZaliczki(
         wynik=wynik,
         skladki_spoleczne_miesiac=wynik.skladki_spoleczne_miesiac,
@@ -196,7 +223,7 @@ def dane_zaliczki(cfg: Konfiguracja, conn: sqlite3.Connection, miesiac_docelowy:
             f"{podatki_kody_tytulu.sformatuj_do_czytania(wynik.kod_tytulu_skladek)}"
             "). Przez to samo rozstrzygnięcie przechodzi DRA (`uslugi.zus`) "
             "i rozliczenie roczne składki zdrowotnej."
-        ),
+        ) + zdanie_zerowe,
         odliczenie_skladki_zdrowotnej=odliczenie,
         kod_tytulu_ubezpieczenia_dra=podatki_kody_tytulu.sformatuj_do_czytania(
             wynik.kod_tytulu_skladek
@@ -658,6 +685,8 @@ def dane_skladki_zdrowotnej(
             f"{wynik.miesiac}: {wynik.skladki_spoleczne_miesiac} zł "
             f"(kod tytułu {wynik.kod_tytulu_skladek} — rozstrzygnięcie "
             "wspólne dla zaliczki, DRA i tego rozliczenia)."
+        ) + _zdanie_o_zerowych_skladkach(
+            wynik.kod_tytulu_skladek, wynik.skladki_spoleczne_miesiac
         ),
         zastrzezenie_skladka_zdrowotna=deklaracja.ZASTRZEZENIE_SKLADKA_NALEZNA_NIE_ZAPLACONA,
         kod_tytulu_ubezpieczenia_dra=(

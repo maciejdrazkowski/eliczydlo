@@ -48,6 +48,7 @@ def _ekran(qtbot, tmp_path: Path, pomost_zadan, *, kod_tytulu: str = "05 10 00")
         obowiazuje_od=date(2026, 7, 14),
         obowiazuje_do=None,
         podstawa_zdrowotnej="dochod",
+        podstawa_deklarowana=None,
         zakres_skladek=("zdrowotne",),
     )
     conn.commit()
