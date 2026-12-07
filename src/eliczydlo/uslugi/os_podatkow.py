@@ -43,11 +43,12 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, ROUND_FLOOR
 
+from eliczydlo.bledy import PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
-from eliczydlo.podatki import deklaracja
 from eliczydlo.podatki import obliczenia
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import stawki
 from eliczydlo.podatki import wplaty
@@ -72,6 +73,20 @@ __all__ = [
 
 _GROSZ = Decimal("0.01")
 _ZERO = Decimal("0.00")
+_ZLOTY = Decimal("1")
+
+KOD_BRAK_PROFILU = "podatki.brak_profilu"
+KOD_BRAK_STAWEK_DLA_ROKU = "podatki.brak_stawek_dla_roku"
+
+#: Forma, gdy profil nie obejmuje 1 grudnia roku osi. Napis, nie None, bo
+#: wynik idzie wprost do okna, strony i wydruku.
+FORMA_NIEZNANA = "nieznana"
+
+_POWOD_BRAK_PROFILU = (
+    "Brak profilu podatkowego obejmującego 1.12.{rok}: program nie zna formy "
+    "opodatkowania na ten dzień, więc tej pozycji nie liczy. Załóż profil "
+    "podatkowy obejmujący ten dzień."
+)
 
 #: Założenie prognozy, pokazywane wprost obok wyniku w oknie, na stronie i
 #: w CLI. Jedno zdanie dla całej osi: każda pozycja ma własny opis licznika
@@ -135,6 +150,21 @@ class DaneOsiPodatkow:
     pozycje: tuple[PozycjaProgu, ...]
     terminy: tuple[Termin, ...]
     zalozenie_tempa: str
+
+
+def _forma_na_1_grudnia(conn: sqlite3.Connection, rok: int) -> str:
+    """Forma opodatkowania z profilu obowiazujacego 1 grudnia roku osi.
+
+    Wielkosci roczne czyta sie na tym dniu (konwencja `podatki.pit36_roczny`
+    i `podatki.danina_solidarnosciowa`), a nie na dzien odczytu. Brak profilu
+    na ten dzien zwraca FORMA_NIEZNANA: `deklaracja.forma_na_dzien` po cichu
+    zaklada "liniowy", a osi nie wolno zgadnac formy."""
+    try:
+        return podatki_profil.obowiazujacy(conn, date(rok, 12, 1)).forma_opodatkowania
+    except PodatkiError as blad:
+        if blad.kod != KOD_BRAK_PROFILU:
+            raise
+        return FORMA_NIEZNANA
 
 
 def _miesiace_zamkniete(conn: sqlite3.Connection, rok: int, dzisiaj: date) -> tuple[str, ...]:
@@ -327,6 +357,15 @@ def _pozycja_prog_skaly(
     nazwa = "Próg skali podatkowej"
     klucz = rejestr_regul.PIT_SKALA_PROG
     przepis = rejestr_regul.gdzie_szukac(klucz)
+    if forma == FORMA_NIEZNANA:
+        return _pozycja_bez_liczb(
+            status=STATUS_NIEZNANY,
+            nazwa=nazwa,
+            klucz=klucz,
+            przepis=przepis,
+            miesiace=miesiace,
+            powod=_POWOD_BRAK_PROFILU.format(rok=rok),
+        )
     if forma != "skala":
         return _pozycja_bez_liczb(
             status=STATUS_NIE_DOTYCZY,
@@ -335,21 +374,23 @@ def _pozycja_prog_skaly(
             przepis=przepis,
             miesiace=miesiace,
             powod=(
-                f"Forma opodatkowania na {dzisiaj.isoformat()} to {forma} — progresja "
+                f"Forma opodatkowania na 1.12.{rok} to {forma} — progresja "
                 "12%/32% powyżej progu dotyczy wyłącznie skali; podatek liniowy "
                 "(19% bez progu) jej nie rozstrzyga."
             ),
         )
     try:
-        prog = rejestr_regul.wartosc(klucz, dzisiaj)
-    except rejestr_regul.BrakRegulyError as blad:
+        prog = rejestr_regul.wartosc(klucz, date(rok, 12, 1))
+    except PodatkiError as blad:
+        if blad.kod != "podatki.brak_reguly":
+            raise
         return _pozycja_bez_liczb(
             status=STATUS_NIEZNANY,
             nazwa=nazwa,
             klucz=klucz,
             przepis=przepis,
             miesiace=miesiace,
-            powod=f"Brak wartości w rejestrze reguł na {dzisiaj.isoformat()}: {blad}",
+            powod=f"Brak wartości w rejestrze reguł na 1.12.{rok}: {blad}",
         )
     if dochod is None or powod_dochodu is not None:
         return _pozycja_bez_liczb(
@@ -381,6 +422,15 @@ def _pozycja_limit_zdrowotnej(
     nazwa = "Limit odliczenia składki zdrowotnej (liniowy)"
     klucz = rejestr_regul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY
     przepis = rejestr_regul.gdzie_szukac(klucz)
+    if forma == FORMA_NIEZNANA:
+        return _pozycja_bez_liczb(
+            status=STATUS_NIEZNANY,
+            nazwa=nazwa,
+            klucz=klucz,
+            przepis=przepis,
+            miesiace=miesiace,
+            powod=_POWOD_BRAK_PROFILU.format(rok=rok),
+        )
     if forma != "liniowy":
         return _pozycja_bez_liczb(
             status=STATUS_NIE_DOTYCZY,
@@ -389,21 +439,23 @@ def _pozycja_limit_zdrowotnej(
             przepis=przepis,
             miesiace=miesiace,
             powod=(
-                f"Forma opodatkowania na {dzisiaj.isoformat()} to {forma} — odliczenie "
+                f"Forma opodatkowania na 1.12.{rok} to {forma} — odliczenie "
                 "składki zdrowotnej od dochodu przysługuje wyłącznie na liniowym "
                 "(art. 30c ust. 2c ustawy o PIT); na skali składka nie jest odliczana."
             ),
         )
     try:
-        prog = rejestr_regul.wartosc(klucz, dzisiaj)
-    except rejestr_regul.BrakRegulyError as blad:
+        prog = rejestr_regul.wartosc(klucz, date(rok, 12, 1))
+    except PodatkiError as blad:
+        if blad.kod != "podatki.brak_reguly":
+            raise
         return _pozycja_bez_liczb(
             status=STATUS_NIEZNANY,
             nazwa=nazwa,
             klucz=klucz,
             przepis=przepis,
             miesiace=miesiace,
-            powod=f"Brak wartości w rejestrze reguł na {dzisiaj.isoformat()}: {blad}",
+            powod=f"Brak wartości w rejestrze reguł na 1.12.{rok}: {blad}",
         )
     granica = _granica_wplat_zdrowotnych(rok, dzisiaj)
     uzycie = (
@@ -440,6 +492,15 @@ def _pozycja_danina(
     nazwa = "Danina solidarnościowa"
     klucz = rejestr_regul.PIT_DANINA_SOLIDARNOSCIOWA_PROG
     przepis = rejestr_regul.gdzie_szukac(klucz)
+    if forma == FORMA_NIEZNANA:
+        return _pozycja_bez_liczb(
+            status=STATUS_NIEZNANY,
+            nazwa=nazwa,
+            klucz=klucz,
+            przepis=przepis,
+            miesiace=miesiace,
+            powod=_POWOD_BRAK_PROFILU.format(rok=rok),
+        )
     if forma not in ("skala", "liniowy"):
         return _pozycja_bez_liczb(
             status=STATUS_NIEZNANY,
@@ -448,21 +509,23 @@ def _pozycja_danina(
             przepis=przepis,
             miesiace=miesiace,
             powod=(
-                f"Forma opodatkowania na {dzisiaj.isoformat()} to {forma} — silnik "
+                f"Forma opodatkowania na 1.12.{rok} to {forma} — silnik "
                 "programu nie liczy dochodu tej formy, więc porównanie z progiem "
                 "daniny byłoby zgadnięciem."
             ),
         )
     try:
-        prog = rejestr_regul.wartosc(klucz, dzisiaj)
-    except rejestr_regul.BrakRegulyError as blad:
+        prog = rejestr_regul.wartosc(klucz, date(rok, 12, 1))
+    except PodatkiError as blad:
+        if blad.kod != "podatki.brak_reguly":
+            raise
         return _pozycja_bez_liczb(
             status=STATUS_NIEZNANY,
             nazwa=nazwa,
             klucz=klucz,
             przepis=przepis,
             miesiace=miesiace,
-            powod=f"Brak wartości w rejestrze reguł na {dzisiaj.isoformat()}: {blad}",
+            powod=f"Brak wartości w rejestrze reguł na 1.12.{rok}: {blad}",
         )
     if dochod is None or powod_dochodu is not None:
         return _pozycja_bez_liczb(
@@ -497,7 +560,9 @@ def _pozycja_vat(
     przepis = rejestr_regul.gdzie_szukac(klucz)
     try:
         licznik = uslugi_zwolnienie_vat.licznik(cfg, conn, rok=rok, dzisiaj=dzisiaj)
-    except stawki.BrakStawekDlaRokuError as blad:
+    except PodatkiError as blad:
+        if blad.kod != KOD_BRAK_STAWEK_DLA_ROKU:
+            raise
         return _pozycja_bez_liczb(
             status=STATUS_NIEZNANY,
             nazwa=nazwa,
@@ -565,15 +630,19 @@ def os_podatkow(
     czytanym bezpośrednio z rejestru liczą się dalej."""
     uslugi_kpir.wymagaj_kpir(cfg)
 
-    forma = deklaracja.forma_na_dzien(conn, dzisiaj)
+    forma = _forma_na_1_grudnia(conn, rok)
     zamkniete = _miesiace_zamkniete(conn, rok, dzisiaj)
     miesiace = len(zamkniete)
 
     dochod: Decimal | None
     powod_dochodu: str | None
+    dochod: Decimal | None
+    powod_dochodu: str | None
     try:
         modul_stawek = stawki.pobierz_modul_stawek(rok)
-    except stawki.BrakStawekDlaRokuError:
+    except PodatkiError as blad:
+        if blad.kod != KOD_BRAK_STAWEK_DLA_ROKU:
+            raise
         modul_stawek = None
     if modul_stawek is None:
         dochod = None
@@ -592,12 +661,15 @@ def os_podatkow(
             przychod_m, koszty_m = _sumy_miesiaca(conn, okres)
             przychod += przychod_m
             koszty += koszty_m
+        # SKLADKI_SPOLECZNE_Z_DZIALALNOSCI jest kwota MIESIECZNA (deklaracja.py,
+        # skladki_spoleczne_miesiac), wiec odejmuje sie ja za kazdy zamkniety miesiac.
+        skladki = modul_stawek.SKLADKI_SPOLECZNE_Z_DZIALALNOSCI * len(zamkniete)
         dochod = obliczenia.dochod(
             przychod,
             koszty,
             Decimal("0"),
             Decimal("0"),
-            modul_stawek.SKLADKI_SPOLECZNE_Z_DZIALALNOSCI,
+            skladki,
         ).quantize(_GROSZ)
         powod_dochodu = None
 
