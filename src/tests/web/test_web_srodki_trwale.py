@@ -268,7 +268,7 @@ def test_nie_srodek_zamyka_pozycje_wpisem_w_dzienniku_i_nie_rusza_kosztu(
     )
 
     assert odp.status_code == 200, odp.text[:200]
-    assert liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'zakup_nie_srodek' AND encja_id = ?", (faktura,)) == 1
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'zakup_nie_srodek' AND encja_id = ?", faktura) == 1
     assert wiersz(ustawienia, "SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE zrodlo_id = ?", (faktura,)) == koszt_przed
 
 
@@ -283,4 +283,4 @@ def test_nie_srodek_bez_uzasadnienia_to_400_i_nic_nie_powstaje(klient, konto, ze
     )
 
     assert odp.status_code == 400, odp.text[:200]
-    assert liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'zakup_nie_srodek'") == 0
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'zakup_nie_srodek'") == 0
