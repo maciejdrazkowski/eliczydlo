@@ -628,11 +628,18 @@ def test_pakiet_ksef_2027_daty_bez_kopii_z_terminarza(
     je z `terminy_podmiotu`)."""
     wynik = skrzynka.skrzynka_pracy(cfg_jdg, conn, dzisiaj=GRUDZIEN_2026)
 
-    assert not any(
-        p.zrodlo == "Terminarz"
-        and p.termin in (date(2026, 12, 31), date(2027, 1, 1))
-        for p in wynik.pozycje
+    # Terminy PAKIETU KSeF nie wracają przez Terminarz; 31.12 może mieć
+    # własny, prawdziwy termin (spis z natury) i ten zostaje.
+    tytuly_pakietu = (
+        "Koniec wyjątku faktur poza KSeF (art. 145m ustawy o VAT)",
+        "Kary za faktury poza KSeF (art. 106ni ustawy o VAT)",
+        "Numer KSeF w tytule przelewu (art. 108g ustawy o VAT)",
     )
+    for tytul in tytuly_pakietu:
+        assert not any(
+            p.zrodlo == "Terminarz" and p.tytul == tytul
+            for p in wynik.pozycje
+        ), tytul
     daty_ksef = {
         p.termin for p in wynik.pozycje if p.zrodlo == "KSeF od 2027"
     }
