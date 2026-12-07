@@ -310,7 +310,7 @@ def ostatni_miesiac_wplat(
     późniejszy niż `do_miesiaca` (0, gdy takiej wpłaty nie ma). Ta sama granica co w
     `suma_zaplacona_do_miesiaca`: ten miesiąc liczy się do zużycia jako wpisany."""
     _sprawdz_rodzaj(rodzaj)
-    _sprawdz_okres(do_miesiaca)
+    sprawdz_okres(do_miesiaca)
     granica_gorna = min(_ostatni_dzien_miesiaca(do_miesiaca), f"{rok:04d}-12-31")
     dzien = conn.execute(
         "SELECT MAX(data_wplaty) FROM wplata "
