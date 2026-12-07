@@ -2433,6 +2433,8 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
         return 1
     except FakturyError as e:
         print(f"BŁĄD: {e}")
+        for ostrzezenie in ostrzezenia_limitu:
+            print(f"  OSTRZEŻENIE (limit zwolnienia z VAT): {ostrzezenie}")
         conn.close()
         return 1
 

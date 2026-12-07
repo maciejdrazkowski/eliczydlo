@@ -1834,18 +1834,12 @@ def pobierz_status_vat_biezacy(
     kontekst: Kontekst,
     dzisiaj: date | None = None,
 ) -> str:
-    """Status VAT NA DZIŚ, z pierwszeństwem profilu podatkowego
-    (`podatki.profil.status_vat_biezacy`) nad `config.toml [dzialalnosc]
-    status_vat`. Ekran „VAT i JPK" czytał `cfg.status_vat`
-    WPROST (`gui/screens/vat_jpk.py`), z pominięciem profilu; to był
-    jedyny pozostały taki czytelnik w programie (`podatki/profil.py`,
-    komentarz przy `status_vat_biezacy`, nazywał to zadanie po numerze
-    zanim powstało). Ekran działa na wątku GUI bez `conn`, więc podmiana
-    idzie przez wzorzec poleceń, nie przez samą zamianę wywołania —
-    `status_vat_biezacy` sam spada na `cfg.status_vat`, gdy tabela
-    `profil_podatkowy` nie ma jeszcze wiersza obejmującego dziś (dziś
-    ZAWSZE, dopóki ekran kartoteki „Profile podatkowe" — — nie
-    istnieje i nikt profilu nie założył)."""
+    """Status VAT na dziś do ekranu i strony: `uslugi.zwolnienie_vat.status_vat_na_dzien`.
+
+    Wynik to `czynny`, `zwolniony`, `niezarejestrowany` z profilu, a przy utracie
+    zwolnienia także `utrata` (bez VAT-R przed dniem utraty) i `nieustalony` (brak
+    profilu obejmującego dzień). Status z profilu idzie przez `status_vat_biezacy`,
+    który bez profilu spada na `config.toml`."""
     return uslugi_zwolnienie_vat.status_vat_na_dzien(cfg, conn, dzisiaj or date.today())
 
 

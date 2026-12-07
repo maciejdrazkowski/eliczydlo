@@ -22,9 +22,8 @@ samo zdanie drugi raz.
 ## Skąd baner bierze status VAT
 
 Baner idzie przez `polecenia.pobierz_status_vat_biezacy`
-(`podatki.profil.status_vat_biezacy` — profil podatkowy PIERWSZEŃSTWEM
-nad `config.toml`, `config.toml` tylko jako źródło zapasowe, gdy żaden
-profil jeszcze nie obejmuje dzisiejszego dnia) — jak KAŻDE inne czytanie
+(`uslugi.zwolnienie_vat.status_vat_na_dzien`: profil podatkowy PIERWSZEŃSTWEM
+nad `config.toml`, a przy utracie zwolnienia `utrata` albo `nieustalony`) — jak KAŻDE inne czytanie
 tego ekranu, przez wątek roboczy, nie synchronicznie w konstruktorze.
 `config.toml` pozostaje dziś jedynym źródłem w praktyce (tabela
 `profil_podatkowy` jest pusta, dopóki nikt nie zapisze profilu na ekranie
