@@ -111,6 +111,7 @@ from pathlib import Path
 
 from lxml import etree
 
+from eliczydlo.core import zegar
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import do_bajtow
@@ -348,7 +349,7 @@ def _naglowek(root: etree._Element, rok: int, kod_urzedu: str, wytworzenie: date
     )
     _el(naglowek, "WariantFormularza", "1")
     _el(naglowek, "CelZlozenia", "1")  # 1 = złożenie po raz pierwszy (korekty poza zakresem)
-    _el(naglowek, "DataWytworzeniaJPK", wytworzenie.strftime("%Y-%m-%dT%H:%M:%SZ"))
+    _el(naglowek, "DataWytworzeniaJPK", zegar.czas_xsd_utc(wytworzenie))
     _el(naglowek, "DataOd", f"{rok}-01-01")
     _el(naglowek, "DataDo", f"{rok}-12-31")
     _el(naglowek, "KodUrzedu", kod_urzedu)
@@ -438,7 +439,7 @@ def buduj_xml(
     `data_wytworzenia`: WSTRZYKIWANA — do testów determinizmu wołający
     MUSI podać wartość jawnie (domyślnie `datetime.now` tylko gdy
     `None`, tak jak w `jpk.pkpir.buduj_xml`)."""
-    wytworzenie = data_wytworzenia or datetime.now()
+    wytworzenie = data_wytworzenia or zegar.teraz()
 
     nsmap = {None: _NS_MAIN, "etd": _NS_ETD}
     root = etree.Element("JPK", nsmap=nsmap)
@@ -470,12 +471,11 @@ def generuj(
 ) -> WynikGeneracjiST:
     """Pełny łańcuch `jpk st --rok`: zbiera ewidencję, buduje XML,
     waliduje wobec `JPK_ST(1)_v1-2.xsd` (podschematy rozwiązywane
-    lokalnie, bez sieci) i zapisuje do `20_BIEZACE/{rok}/jpk/`.
-    Idempotentne na poziomie zapisu — wywołanie dla roku już
-    wygenerowanego NADPISUJE poprzedni plik (ten sam wzorzec co
-    `jpk.pkpir.generuj`)."""
+    lokalnie, bez sieci) i zwraca bajty wraz ze ścieżką `20_BIEZACE/{rok}/jpk/`.
+    Niczego nie zapisuje na dysk: zapis robi `uslugi.jpk.generuj_st` przez
+    `core.plik_wyniku`, z wpisem w dzienniku."""
     dane = zbierz(conn, rok)
-    wytworzenie = data_wytworzenia or datetime.now()
+    wytworzenie = data_wytworzenia or zegar.teraz()
 
     # Kolejność walidacji configu jest umowna, ale ŚWIADOMA — patrz
     # `jpk.v7m.generuj` (ten sam wzorzec, tam z komentarzem odsyłającym
@@ -510,9 +510,6 @@ def generuj(
     xsd_sciezka = cfg.sciezka("xsd") / "JPK_ST(1)_v1-2.xsd"
     WalidatorXSD(xsd_sciezka).waliduj_lub_wyjatek(xml_bytes)
 
-    katalog = cfg.sciezka("biezace") / str(rok) / "jpk"
-    katalog.mkdir(parents=True, exist_ok=True)
-    sciezka_xml = katalog / f"JPK_ST_{rok}.xml"
-    sciezka_xml.write_bytes(xml_bytes)
+    sciezka_xml = cfg.sciezka("biezace") / str(rok) / "jpk" / f"JPK_ST_{rok}.xml"
 
     return WynikGeneracjiST(rok=rok, sciezka_xml=sciezka_xml, dane=dane, xml_bytes=xml_bytes)

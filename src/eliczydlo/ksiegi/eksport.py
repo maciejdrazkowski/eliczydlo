@@ -35,6 +35,7 @@ zaczyna się cyfrą).
 from __future__ import annotations
 
 import csv
+import io
 from decimal import Decimal
 from pathlib import Path
 
@@ -174,7 +175,7 @@ def eksportuj_ksiege_konta(ksiega: KsiegaKonta, sciezka: Path) -> Path:
 _POLA_SPRAWOZDANIA: tuple[str, ...] = ("czesc", "pozycja", "tytul", "kwota")
 
 
-def eksportuj_sprawozdanie(sprawozdanie: Sprawozdanie, sciezka: Path) -> Path:
+def sprawozdanie_csv(sprawozdanie: Sprawozdanie) -> bytes:
     """Bilans i RZiS w JEDNYM pliku, rozdzielone kolumną `czesc`.
 
     Jeden plik, a nie trzy, bo te trzy części są jednym dokumentem i
@@ -189,8 +190,7 @@ def eksportuj_sprawozdanie(sprawozdanie: Sprawozdanie, sciezka: Path) -> Path:
 
     Sprawozdanie NIE jest tu sprawdzane: `sprawdz` należy do
     wołającego, dokładnie jak przy zestawieniu obrotów i sald."""
-    sciezka.parent.mkdir(parents=True, exist_ok=True)
-    with sciezka.open("w", encoding="utf-8", newline="") as f:
+    with io.StringIO(newline="") as f:
         writer = csv.writer(f, lineterminator="\n")
         writer.writerow(_POLA_SPRAWOZDANIA)
         for w in sprawozdanie.aktywa:
@@ -204,7 +204,7 @@ def eksportuj_sprawozdanie(sprawozdanie: Sprawozdanie, sciezka: Path) -> Path:
         writer.writerow(
             ["rzis", "WYNIK", "Zysk (strata) netto", _kwota(sprawozdanie.wynik_netto)]
         )
-    return sciezka
+        return f.getvalue().encode("utf-8")
 
 
 def nazwa_pliku_sprawozdania(sprawozdanie: Sprawozdanie) -> str:

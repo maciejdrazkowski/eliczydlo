@@ -34,8 +34,10 @@ from pathlib import Path
 
 from lxml import etree
 
+from eliczydlo.core import zegar
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
+from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import do_bajtow
@@ -85,7 +87,7 @@ def _naglowek_jpk(root: etree._Element, dane: DaneOkresuJPK, kod_urzedu: str, wy
     naglowek = etree.SubElement(root, "Naglowek")
     _el(naglowek, "KodFormularza", "JPK_VAT", kodSystemowy="JPK_V7M (3)", wersjaSchemy="1-0E")
     _el(naglowek, "WariantFormularza", "3")
-    _el(naglowek, "DataWytworzeniaJPK", wytworzenie.strftime("%Y-%m-%dT%H:%M:%SZ"))
+    _el(naglowek, "DataWytworzeniaJPK", zegar.czas_xsd_utc(wytworzenie))
     _el(naglowek, "NazwaSystemu", "Eliczydlo")
     # 1 = złożenie pierwotne, 2 = korekta okresu, za który istnieje złożenie
     # przyjęte przez urząd (`jpk.dane.zbierz`). Schema nie wymaga przy korekcie
@@ -350,7 +352,7 @@ def buduj_xml(
     return _zbuduj_dokument(
         dane,
         kod_urzedu,
-        data_wytworzenia or datetime.now(),
+        data_wytworzenia or zegar.teraz(),
         lambda root: _podmiot1_osoba_fizyczna(root, nip, imie, nazwisko, data_urodzenia, email),
     )
 
@@ -374,7 +376,7 @@ def buduj_xml_osoba_niefizyczna(
     return _zbuduj_dokument(
         dane,
         kod_urzedu,
-        data_wytworzenia or datetime.now(),
+        data_wytworzenia or zegar.teraz(),
         lambda root: _podmiot1_osoba_niefizyczna(root, nip, pelna_nazwa, email),
     )
 
@@ -397,8 +399,9 @@ def generuj(
     """Orkiestracja pełnego łańcucha `jpk v7m --okres`: zbiera dane
     z rejestrów VAT (`jpk.dane.zbierz`, czysty
     konsument), buduje XML, waliduje wobec XSD (XML niewalidujący się
-    nigdy nie wychodzi z programu —), zapisuje do
-    `20_BIEZACE/{rok}/jpk/` i persystuje wiersz `jpk_v7m_deklaracja`
+    nigdy nie wychodzi z programu —), wylicza plik w
+    `20_BIEZACE/{rok}/jpk/`, zapisuje go przez `core.plik_wyniku` i persystuje wiersz
+    `jpk_v7m_deklaracja`
     (ciągłość P_39 dla następnego okresu + dane dla uzgodnienia KPIR<->JPK,
     zadanie). Idempotentne na poziomie zapisu: wywołanie dla okresu
     już wygenerowanego NADPISUJE poprzedni plik i wiersz — JPK nie jest
@@ -410,13 +413,13 @@ def generuj(
     a wpuszczenie między nie równoległego pisarza rozjechałoby kwoty
     P_xx w bazie z kwotami w XML-u.
 
-    Sam zapis pliku idzie przez `po_zatwierdzeniu` i wykonuje się
+    Zapis pliku idzie przez `core.plik_wyniku.zapisz_wpis_z_plikiem` i wykonuje się
     dopiero po commicie. Inaczej wycofanie transakcji zostawiałoby na
     dysku XML z danymi, których w bazie nie ma — a przy powtórnym
     generowaniu poprzedni, poprawny plik byłby już nadpisany."""
     with transakcja(conn):
         dane = jpk_dane.zbierz(conn, okres)
-        wytworzenie = data_wytworzenia or datetime.now()
+        wytworzenie = data_wytworzenia or zegar.teraz()
 
         rok_okresu, miesiac_okresu = int(okres[:4]), int(okres[5:7])
 
@@ -493,11 +496,14 @@ def generuj(
         sufiks = "_korekta" if dane.cel_zlozenia == 2 else ""
         sciezka_xml = katalog / f"JPK_V7M_{okres}{sufiks}.xml"
 
-        def zapisz_plik() -> None:
-            katalog.mkdir(parents=True, exist_ok=True)
-            sciezka_xml.write_bytes(xml_bytes)
-
-        po_zatwierdzeniu(conn, zapisz_plik)
+        zapisz_wpis_z_plikiem(
+            conn,
+            operacja="generacja_jpk_v7m",
+            encja="jpk_v7m",
+            sciezka=sciezka_xml,
+            bajty=xml_bytes,
+            dane_po={"okres": okres, "cel_zlozenia": dane.cel_zlozenia},
+        )
 
         conn.execute(
             """

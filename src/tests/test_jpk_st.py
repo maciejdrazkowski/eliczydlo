@@ -182,7 +182,7 @@ def test_wygenerowany_plik_przechodzi_walidacje_realna_schema(conn, cfg):
     # przechodzi) — powtórzenie wprost, żeby test padał na walidacji, a
     # nie dopiero na zapisie pliku.
     WalidatorXSD(_XSD_SCIEZKA).waliduj_lub_wyjatek(wynik.xml_bytes)
-    assert wynik.sciezka_xml.is_file()
+    assert not wynik.sciezka_xml.exists(), "generator niczego nie zapisuje; plik zapisuje usługa"
     assert wynik.sciezka_xml.name == "JPK_ST_2026.xml"
 
 

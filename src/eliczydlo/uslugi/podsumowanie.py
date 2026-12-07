@@ -42,10 +42,8 @@ okna i z wiersza poleceń, dokładnie jak `faktura_email`.
 from __future__ import annotations
 
 import calendar
-import contextlib
 import hashlib
 import io
-import os
 import re
 import sqlite3
 from dataclasses import dataclass, replace
@@ -54,11 +52,11 @@ from decimal import Decimal
 from pathlib import Path
 from xml.sax.saxutils import escape
 from eliczydlo.bledy import KpirError, NieprawidloweDaneError, nazwa_bledu
-from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent
-from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
+from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir.stan import StanKsiegi, stan_ksiegi
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
@@ -687,22 +685,6 @@ def sciezka_pdf(cfg: Konfiguracja, okres: str) -> Path:
     return cfg.sciezka("biezace") / okres[:4] / "podsumowania" / f"{okres}-podsumowanie.pdf"
 
 
-def _zapisz(sciezka: Path, zawartosc: bytes) -> None:
-    """Zapis atomowy: plik tymczasowy obok celu, potem `os.replace` —
-    ten sam mechanizm co `uslugi.przelew_qr._zapisz` (cel zajęty przez
-    otwartą przeglądarkę PDF nie niszczy starego pliku)."""
-    sciezka.parent.mkdir(parents=True, exist_ok=True)
-    tymczasowa = sciezka.with_name(sciezka.name + ".tmp")
-    try:
-        with open(tymczasowa, "wb") as strumien:
-            strumien.write(zawartosc)
-        os.replace(tymczasowa, sciezka)
-    except BaseException:
-        with contextlib.suppress(OSError):
-            os.unlink(tymczasowa)
-        raise
-
-
 def _buduj_pdf(dane: DanePodsumowania) -> bytes:
     """PDF A4 pionowo — ten sam mechanizm co wydruk księgi (`kpir.wydruk`):
     ReportLab, te same pliki czcionek IBM Plex z `faktury/czcionki`,
@@ -759,10 +741,12 @@ def zapisz_pdf(
     sciezka = sciezka_pdf(cfg, okres)
     with operacja(conn, kontekst):
         with transakcja(conn):
-            dziennik.zapisz(
+            zapisz_wpis_z_plikiem(
                 conn,
-                "podsumowanie_pdf_zapisane",
-                "podsumowanie",
+                operacja="podsumowanie_pdf_zapisane",
+                encja="podsumowanie",
+                sciezka=sciezka,
+                bajty=zawartosc,
                 dane_po={
                     "okres": okres,
                     "wstepne": dane.wstepne,
@@ -770,7 +754,6 @@ def zapisz_pdf(
                     "sha256": hashlib.sha256(zawartosc).hexdigest(),
                 },
             )
-            po_zatwierdzeniu(conn, lambda: _zapisz(sciezka, zawartosc))
     return sciezka
 
 
@@ -799,10 +782,12 @@ def wyslij_email(
     sciezka = sciezka_pdf(cfg, okres)
     with operacja(conn, kontekst):
         with transakcja(conn):
-            dziennik.zapisz(
+            zapisz_wpis_z_plikiem(
                 conn,
-                "podsumowanie_pdf_zapisane",
-                "podsumowanie",
+                operacja="podsumowanie_pdf_zapisane",
+                encja="podsumowanie",
+                sciezka=sciezka,
+                bajty=zawartosc,
                 dane_po={
                     "okres": okres,
                     "wstepne": dane.wstepne,
@@ -811,7 +796,6 @@ def wyslij_email(
                     "powod": "załącznik wysyłki e-mail",
                 },
             )
-            po_zatwierdzeniu(conn, lambda: _zapisz(sciezka, zawartosc))
     tresc_listu = dane.tekst
     if tresc:
         tresc_listu = tresc.rstrip() + "\n\n" + tresc_listu

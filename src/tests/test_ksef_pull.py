@@ -17,6 +17,14 @@ from eliczydlo.core import config, db
 from eliczydlo.ksef import pull as ksef_pull
 
 
+def _eksportuj_csv(cfg, conn):
+    """Zapis indeksu faktur zakupu z bazy na dysk, tak jak po pobraniu."""
+    sciezka = ksef_pull.sciezka_csv(cfg)
+    sciezka.parent.mkdir(parents=True, exist_ok=True)
+    sciezka.write_bytes(ksef_pull.csv_faktur_zakupu(cfg, conn))
+    return sciezka
+
+
 def _pull(cfg, **kwargs):
     """`ksef.pull.pull` dostaje połączenie od wołającego
     test otwiera je tak jak klient: zmigrowana baza pod `cfg`."""
@@ -639,7 +647,7 @@ def test_eksport_csv_ma_sciezke_wzgledna_nie_dyskowa(cfg):
     )
     conn.commit()
 
-    sciezka_csv = ksef_pull.eksportuj_csv(cfg, conn)
+    sciezka_csv = _eksportuj_csv(cfg, conn)
     conn.close()
 
     tresc = sciezka_csv.read_text(encoding="utf-8")
@@ -680,7 +688,7 @@ def test_eksport_csv_zostawia_sciezke_spoza_katalogu_glownego(cfg, tmp_path):
     )
     conn.commit()
 
-    sciezka_csv = ksef_pull.eksportuj_csv(cfg, conn)
+    sciezka_csv = _eksportuj_csv(cfg, conn)
     conn.close()
 
     assert str(obca) in sciezka_csv.read_text(encoding="utf-8")
@@ -721,7 +729,7 @@ def test_eksport_csv_dziala_przy_wzglednym_katalogu_glownym(tmp_path, monkeypatc
     )
     conn.commit()
 
-    sciezka_csv = ksef_pull.eksportuj_csv(cfg_wzgledny, conn)
+    sciezka_csv = _eksportuj_csv(cfg_wzgledny, conn)
     conn.close()
 
     tresc = sciezka_csv.read_text(encoding="utf-8")

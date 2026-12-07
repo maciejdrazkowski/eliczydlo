@@ -290,73 +290,83 @@ def test_drugie_pominiecie_nadpisuje_powod_i_wskazuje_wlasny_wiersz(conn, cfg):
     assert "pomyłka w kwalifikacji" in (wpisy[1][2] or "")
 
 def _atrapa_eksportu_rzucajaca(monkeypatch) -> None:
-    """Podmienia regenerację CSV na `OSError` — katalog tylko do odczytu,
-    dysk pełny, plik trzymany przez inny program."""
-    from eliczydlo.ksef import pull as ksef_pull
+    """Podmienia zapis pliku na `OSError` — katalog tylko do odczytu, dysk
+    pełny, plik trzymany przez inny program. Wpis i bajty pliku są już
+    w bazie, więc zapis zostaje do ponowienia."""
 
-    def wybuch(cfg, conn):
+    def wybuch(*_argumenty, **_slowa):
         raise OSError(13, "Permission denied")
 
-    monkeypatch.setattr(ksef_pull, "eksportuj_csv", wybuch)
+    monkeypatch.setattr("eliczydlo.core.pliki.os.replace", wybuch)
 
-def test_nieudany_eksport_po_pominieciu_zostawia_slad_i_nazywa_rozjazd(
+
+def test_nieudany_zapis_csv_po_pominieciu_zostawia_wpis_do_ponowienia(
     conn, cfg, monkeypatch
 ):
-    """Eksport idzie PO commicie — błąd zapisu pliku zostawia rozjazd:
-    decyzja jest w bazie, CSV pokazuje stan sprzed niej. Dotąd wychodził
-    `OSError`-em, którego handler CLI nie łapie, i nie zostawiał ANI
-    JEDNEGO wiersza mówiącego, że rozjazd zaistniał."""
+    """Decyzja i jej wpis w dzienniku idą w jednej transakcji z bajtami CSV.
+    Zapis na dysk pada po commicie: decyzja zostaje, a plik czeka w
+    `plik_oczekujacy` na `eliczydlo plik ponow`."""
+    import json
+
+    from eliczydlo.core.plik_wyniku import PlikWynikuError
+
     faktura_id = _wstaw_fakture_zakupu(conn)
     _atrapa_eksportu_rzucajaca(monkeypatch)
 
-    with pytest.raises(uslugi_ksef.KsefError) as wyjatek:
+    with pytest.raises(PlikWynikuError) as wyjatek:
         uslugi_ksef.pomin_fakture_zakupu(
             cfg, conn, faktura_id, powod="wydatek prywatny", kontekst=kontekst_testowy()
         )
 
-    # Decyzja ZOSTAŁA — commit był przed eksportem, nic się nie wycofuje.
+    assert wyjatek.value.kod == "dziennik.plik_niezapisany"
     assert (
         conn.execute("SELECT COUNT(*) FROM pominiecie_faktury_zakupu").fetchone()[0] == 1
     )
-    # Rozjazd ma własny wiersz w dzienniku, nie tylko napis w wyjątku.
     (wpis,) = conn.execute(
-        "SELECT encja_id, dane_po FROM dziennik_zdarzen "
-        "WHERE operacja = 'eksport_faktur_zakupu_nieudany'"
+        "SELECT id, dane_po FROM dziennik_zdarzen "
+        "WHERE operacja = 'faktura_zakupu_pominieta'"
     ).fetchall()
-    assert wpis[0] == faktura_id
-    assert "faktury-zakup.csv" in (wpis[1] or "")
-    assert "Permission denied" in (wpis[1] or "")
-    # Komunikat nazywa rozjazd i podaje drogę wyjścia.
+    assert wpis[0] == wyjatek.value.wpis_id
+    assert json.loads(wpis[1])["plik_wynikowy"]["sciezka"].endswith("faktury-zakup.csv")
+    assert (
+        conn.execute(
+            "SELECT COUNT(*) FROM plik_oczekujacy WHERE wpis_id = ?", (wpis[0],)
+        ).fetchone()[0]
+        == 1
+    )
     komunikat = str(wyjatek.value)
-    assert "NIE został odświeżony" in komunikat
-    assert "ksef pull" in komunikat
-    # Dziedziczy z klasy, którą handlery CLI już łapią — kod 1, nie traceback.
-    assert isinstance(wyjatek.value, uslugi_ksef.KsefError)
+    assert "NIE został zapisany" in komunikat
+    assert "plik ponow" in komunikat
 
-def test_nieudany_eksport_po_cofnieciu_zostawia_slad(conn, cfg, monkeypatch):
-    """Drugie miejsce wołania eksportu — droga powrotna. Ten sam rozjazd
-    i ten sam ślad; bez własnego testu gałąź `cofnij_pominiecie` mogłaby
-    zostać przy gołym `eksportuj_csv`."""
+
+def test_nieudany_zapis_csv_po_cofnieciu_zostawia_wpis_do_ponowienia(
+    conn, cfg, monkeypatch
+):
+    """Droga powrotna idzie tą samą drogą: cofnięcie zostaje w bazie,
+    a CSV czeka w `plik_oczekujacy`."""
+    from eliczydlo.core.plik_wyniku import PlikWynikuError
+
     faktura_id = _wstaw_fakture_zakupu(conn)
     uslugi_ksef.pomin_fakture_zakupu(
         cfg, conn, faktura_id, powod="wydatek prywatny", kontekst=kontekst_testowy()
     )
     _atrapa_eksportu_rzucajaca(monkeypatch)
 
-    with pytest.raises(uslugi_ksef.KsefError):
+    with pytest.raises(PlikWynikuError):
         uslugi_ksef.cofnij_pominiecie(cfg, conn, faktura_id, kontekst=kontekst_testowy())
 
-    # Cofnięcie ZOSTAŁO w bazie.
     assert (
         conn.execute("SELECT COUNT(*) FROM pominiecie_faktury_zakupu").fetchone()[0] == 0
     )
     assert (
         conn.execute(
             "SELECT COUNT(*) FROM dziennik_zdarzen "
-            "WHERE operacja = 'eksport_faktur_zakupu_nieudany'"
+            "WHERE operacja = 'faktura_zakupu_pominiecie_cofniete'"
         ).fetchone()[0]
         == 1
     )
+    assert conn.execute("SELECT COUNT(*) FROM plik_oczekujacy").fetchone()[0] == 1
+
 
 def test_eksport_csv_niesie_decyzje_poza_baze(conn, cfg):
     """Odpowiedź dla urzędu ma istnieć POZA plikiem `.db` — w pliku,

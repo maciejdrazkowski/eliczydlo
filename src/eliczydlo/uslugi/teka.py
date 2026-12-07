@@ -24,9 +24,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from eliczydlo.bledy import NieprawidloweDaneError
-from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.rejestr_vat import eksport as rv_eksport
 from eliczydlo.uslugi.mail import nazwa_zalacznika_faktury
@@ -170,20 +170,21 @@ def zbuduj_teke_ksiegowa(
         ]
         braki = (*braki_faktur, *braki_jpk)
 
-        katalog = cfg.sciezka("eksport")
-        katalog.mkdir(parents=True, exist_ok=True)
-        sciezka_zip = katalog / f"teka-ksiegowa-{okres}.zip"
-        with zipfile.ZipFile(sciezka_zip, "w", compression=zipfile.ZIP_DEFLATED) as teka:
+        sciezka_zip = cfg.sciezka("eksport") / f"teka-ksiegowa-{okres}.zip"
+        bufor = io.BytesIO()
+        with zipfile.ZipFile(bufor, "w", compression=zipfile.ZIP_DEFLATED) as teka:
             for wpis in wpisy:
                 teka.write(wpis.zrodlo, arcname=wpis.nazwa)
             teka.writestr("spis.csv", _spis(wpisy))
         nazwy = (*[wpis.nazwa for wpis in wpisy], "spis.csv")
 
         with transakcja(conn):
-            dziennik.zapisz(
+            zapisz_wpis_z_plikiem(
                 conn,
-                "teka_ksiegowa",
+                operacja="teka_ksiegowa",
                 encja="teka_ksiegowa",
+                sciezka=sciezka_zip,
+                bajty=bufor.getvalue(),
                 dane_po={
                     "okres": okres,
                     "pliki": list(nazwy),

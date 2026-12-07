@@ -32,10 +32,11 @@ wycofuje się razem z bazą:
    NIE zamyka próby (timeout wygląda po stronie klienta tak samo
    niezależnie od tego, co zdążył zrobić serwer), zapisuje tylko treść
    błędu do diagnozy.
-3. transakcja „wynik": nowy status i numer KSeF na `faktura_sprzedazy`,
-   zamknięcie próby, wpis do dziennika. Plik UPO zapisuje się przez
-   `po_zatwierdzeniu`, żeby wycofanie tej transakcji nie zostawiało UPO
-   na dysku bez odpowiadającej mu kolumny `sciezka_upo`.
+3. transakcja „wynik”: nowy status i numer KSeF na `faktura_sprzedazy`,
+   zamknięcie próby, wpis do dziennika. Plik UPO idzie przez
+   `core.plik_wyniku.zapisz_wpis_z_plikiem`: wpis i bajty w tej samej
+   transakcji, plik po commicie, a przy awarii zapisu wpis zostaje do
+   ponowienia.
 """
 
 from __future__ import annotations
@@ -43,14 +44,14 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 from datetime import date, timedelta
-from functools import partial
 from pathlib import Path
 
 import httpx
 
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
+from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.ksef import auth as ksef_auth
 from eliczydlo.ksef import wyslij as ksef_wyslij
@@ -368,20 +369,29 @@ def dosylka(
                 encja_id=wiersz["id"],
                 nr_ksef=wynik_wysylki.nr_ksef,
             )
+            dane_po_dosylki = {
+                "faktura_id": wiersz["id"],
+                "numer": wiersz["numer"],
+                "nr_ksef": wynik_wysylki.nr_ksef,
+                "status": status_koncowy,
+            }
             upo_xml = wynik_wysylki.upo_xml
             if sciezka_upo is not None and upo_xml is not None:
-                po_zatwierdzeniu(conn, partial(sciezka_upo.write_bytes, upo_xml))
-            dziennik.zapisz(
-                conn,
-                operacja="faktura_dosylka_ksef",
-                encja="faktura_sprzedazy",
-                dane_po={
-                    "faktura_id": wiersz["id"],
-                    "numer": wiersz["numer"],
-                    "nr_ksef": wynik_wysylki.nr_ksef,
-                    "status": status_koncowy,
-                },
-            )
+                zapisz_wpis_z_plikiem(
+                    conn,
+                    operacja="faktura_dosylka_ksef",
+                    encja="faktura_sprzedazy",
+                    sciezka=sciezka_upo,
+                    bajty=upo_xml,
+                    dane_po=dane_po_dosylki,
+                )
+            else:
+                dziennik.zapisz(
+                    conn,
+                    operacja="faktura_dosylka_ksef",
+                    encja="faktura_sprzedazy",
+                    dane_po=dane_po_dosylki,
+                )
         wyniki.append(
             WynikDosylkiFaktury(
                 faktura_id=wiersz["id"],

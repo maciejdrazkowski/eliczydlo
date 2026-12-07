@@ -17,19 +17,17 @@ już nie pokazuje (albo odwrotnie)."""
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
-import os
 import re
 import sqlite3
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
-from eliczydlo.core import dziennik as core_dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
-from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
+from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.terminarz import ics as terminarz_ics
 from eliczydlo.terminarz.model import Termin
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
@@ -186,15 +184,13 @@ def zapisz_kalendarz(
     `wytworzone` (moment `DTSTAMP`) domyślnie to teraz w UTC, a testy
     podają własny, żeby plik był porównywalny.
 
-    Zapis idzie przez plik tymczasowy i `os.replace`, więc przerwany
-    zapis nie zostawia uciętego pliku; przy każdym błędzie plik
-    tymczasowy znika, a wyjątek leci dalej. `sha256` liczy się z tych
-    samych bajtów, które trafiają na dysk. Kontekst jest wymagany, bo
+    Zapis idzie przez `core.plik_wyniku.zapisz_wpis_z_plikiem`: atomowo
+    (`core.pliki.zapisz_atomowo`), a `sha256` liczy się z tych samych
+    bajtów, które trafiają na dysk. Kontekst jest wymagany, bo
     eksport zostawia wpis `kalendarz_zapisany` w dzienniku zdarzeń, tak
     samo jak eksport sprawozdania: plik na dysku jest dowodem, a wpis
-    mówi, kiedy i po co go zapisano. Sam plik idzie przez
-    `po_zatwierdzeniu`, więc nieudany wpis nie zostawia dokumentu, o
-    którym baza nic nie wie."""
+    mówi, kiedy i po co go zapisano. Wpis i bajty pliku idą w jednej
+    transakcji, a plik na dysk po jej zatwierdzeniu."""
 
     od = _data_z_tekstu(od_tekst, "od")
     do = _data_z_tekstu(do_tekst, "do")
@@ -227,10 +223,12 @@ def zapisz_kalendarz(
                 ).isoformat(),
             }
         with transakcja(conn):
-            core_dziennik.zapisz(
+            zapisz_wpis_z_plikiem(
                 conn,
-                "kalendarz_zapisany",
-                "kalendarz",
+                operacja="kalendarz_zapisany",
+                encja="kalendarz",
+                sciezka=sciezka,
+                bajty=zawartosc,
                 dane_przed=poprzedni,
                 dane_po={
                     "sciezka": str(sciezka),
@@ -241,7 +239,6 @@ def zapisz_kalendarz(
                     "nadpisanie": poprzedni is not None,
                 },
             )
-            po_zatwierdzeniu(conn, lambda: _zapisz(sciezka, zawartosc))
     return KalendarzIcs(
         od=od,
         do=do,
@@ -250,20 +247,6 @@ def zapisz_kalendarz(
         liczba_wydarzen=len(wydarzenia),
         uids=tuple(w.uid for w in wydarzenia),
     )
-
-
-def _zapisz(sciezka: Path, zawartosc: bytes) -> None:
-    """Zapis atomowy: najpierw plik tymczasowy obok celu, potem
-    `os.replace` (na tym samym systemie plików jest atomowy)."""
-    sciezka.parent.mkdir(parents=True, exist_ok=True)
-    tymczasowy = sciezka.with_name(sciezka.name + ".tmp")
-    try:
-        tymczasowy.write_bytes(zawartosc)
-        os.replace(tymczasowy, sciezka)
-    except BaseException:
-        with contextlib.suppress(OSError):
-            tymczasowy.unlink(missing_ok=True)
-        raise
 
 
 def opis_wyniku(wynik: KalendarzIcs) -> str:

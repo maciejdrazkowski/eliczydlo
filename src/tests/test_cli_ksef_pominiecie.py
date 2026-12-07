@@ -212,12 +212,10 @@ def test_nieudany_eksport_konczy_sie_kodem_1_a_nie_tracebackiem(repo, monkeypatc
     decyzji" ma DOJŚĆ do właściciela jako zdanie i kod 1 — dopóki
     wychodził gołym `OSError`-em, handler go nie łapał, a zadanie
     wołające CLI widziało traceback."""
-    from eliczydlo.ksef import pull as ksef_pull
-
-    def wybuch(cfg, conn):
+    def wybuch(*_argumenty, **_slowa):
         raise OSError(13, "Permission denied")
 
-    monkeypatch.setattr(ksef_pull, "eksportuj_csv", wybuch)
+    monkeypatch.setattr("eliczydlo.core.pliki.os.replace", wybuch)
 
     kod = _uruchom(
         repo, "ksef", "pomin", "--faktura-id", "1", "--powod", "wydatek prywatny"
@@ -225,7 +223,7 @@ def test_nieudany_eksport_konczy_sie_kodem_1_a_nie_tracebackiem(repo, monkeypatc
     wyjscie = capsys.readouterr().out
     assert kod == 1
     assert wyjscie.startswith("BŁĄD:")
-    assert "NIE został odświeżony" in wyjscie
+    assert "NIE został zapisany" in wyjscie
 
     # Decyzja ZOSTAŁA w bazie — komunikat mówi prawdę, a nie „nic się nie stało".
     conn = _polaczenie(repo)
@@ -234,7 +232,7 @@ def test_nieudany_eksport_konczy_sie_kodem_1_a_nie_tracebackiem(repo, monkeypatc
     ).fetchone()[0]
     slad = conn.execute(
         "SELECT COUNT(*) FROM dziennik_zdarzen "
-        "WHERE operacja = 'eksport_faktur_zakupu_nieudany'"
+        "WHERE operacja = 'faktura_zakupu_pominieta'"
     ).fetchone()[0]
     conn.close()
     assert zapisane == 1

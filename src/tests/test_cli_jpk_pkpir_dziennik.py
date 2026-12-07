@@ -100,7 +100,7 @@ def test_generacja_pkpir_z_terminala_zostawia_wpis_w_dzienniku(repo: Path, capsy
 
     dane_po = json.loads(wpis["dane_po"])
     assert dane_po["rok"] == _ROK
-    assert Path(dane_po["sciezka_xml"]).is_file(), (
+    assert Path(dane_po["plik_wynikowy"]["sciezka"]).is_file(), (
         "wpis ma opisywać plik, który NAPRAWDĘ powstał — inaczej dziennik "
         "kłamie w drugą stronę"
     )

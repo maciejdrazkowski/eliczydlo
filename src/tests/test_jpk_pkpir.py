@@ -475,7 +475,7 @@ def test_generuj_syntetyczny_rok_przechodzi_xsd(conn: sqlite3.Connection, cfg):
     rok = _zbuduj_rok_syntetyczny(conn)
     _uzupelnij_kontrahentow_cache(conn)
     wynik = pkpir.generuj(conn, cfg, rok, data_wytworzenia=_ZNACZNIK)
-    assert wynik.sciezka_xml.is_file()
+    assert not wynik.sciezka_xml.exists(), "generator niczego nie zapisuje; plik zapisuje usługa"
     assert wynik.xml_bytes == _GOLDEN.read_bytes()
 
 

@@ -1,0 +1,130 @@
+"""Plik wynikowy z wpisem w dzienniku: jedna droga zapisu.
+
+Reguła: wpis dziennika zatwierdza się PIERWSZY, a plik idzie na dysk PO
+commicie, atomowo (`core.pliki.zapisz_atomowo`). Bajty pliku leżą w
+`plik_oczekujacy` w tej samej transakcji co wpis, więc gdy zapis na dysk
+się nie uda, nie zostaje ani wpis bez pliku bez sposobu jego dokończenia,
+ani plik bez wpisu: wiersz czeka na ponowienie (`ponow_oczekujace`,
+polecenie `eliczydlo plik ponow`).
+
+Miejsca zapisu pliku z wpisem dziennika wołają `zapisz_wpis_z_plikiem`.
+Nie składają `dziennik.zapisz` i `po_zatwierdzeniu` osobno, bo wtedy
+kolejność i ponowienie zależałyby od każdego wołającego z osobna.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import sqlite3
+from pathlib import Path
+from typing import Any
+
+from eliczydlo.bledy import BazaError
+from eliczydlo.core import dziennik
+from eliczydlo.core.db import wymagany_lastrowid
+from eliczydlo.core.pliki import zapisz_atomowo
+from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
+
+
+class PlikWynikuError(BazaError):
+    """Wpis w dzienniku zapisany, plik na dysku NIE.
+
+    Wpis i bajty pliku są w bazie, więc zapis da się ponowić poleceniem
+    `eliczydlo plik ponow`. Na podstawie tego wyjątku nie wolno uznać, że
+    plik istnieje."""
+
+    kod = "dziennik.plik_niezapisany"
+
+    def __init__(self, *, wpis_id: int, sciezka: Path, przyczyna: OSError) -> None:
+        self.wpis_id = wpis_id
+        self.sciezka = sciezka
+        self.przyczyna = przyczyna
+        super().__init__(
+            f"Wpis w dzienniku zdarzeń (id {wpis_id}) jest zapisany, ale plik "
+            f"{sciezka} NIE został zapisany: {przyczyna}. Plik czeka w bazie. "
+            "Zamknij program, który może go blokować, i uruchom `eliczydlo plik ponow`."
+        )
+
+
+def zapisz_wpis_z_plikiem(
+    conn: sqlite3.Connection,
+    *,
+    operacja: str,
+    encja: str,
+    sciezka: Path,
+    bajty: bytes,
+    dane_po: dict[str, Any] | None = None,
+    dane_przed: dict[str, Any] | None = None,
+    encja_id: int | None = None,
+) -> int:
+    """Dopisuje wpis dziennika opisujący plik i planuje jego zapis po commicie.
+
+    Zwraca id wpisu. Wpis niesie w `dane_po.plik_wynikowy` ścieżkę, sumę SHA-256 i
+    rozmiar bajtów, czyli dowód, co miało trafić na dysk. Wołać można w bloku
+    `transakcja` albo bez niego; blok otwiera się sam (zagnieżdżony jako
+    savepoint). Gdy zapis na dysk padnie po commicie, rzuca `PlikWynikuError`
+    z id wpisu, a wiersz z bajtami zostaje do ponowienia."""
+    suma = hashlib.sha256(bajty).hexdigest()
+    opis_pliku = {"sciezka": str(sciezka), "sha256": suma, "bajtow": len(bajty)}
+    with transakcja(conn):
+        wpis_id = dziennik.zapisz(
+            conn,
+            operacja,
+            encja,
+            dane_przed=dane_przed,
+            dane_po={**(dane_po or {}), "plik_wynikowy": opis_pliku},
+            encja_id=encja_id,
+        )
+        kursor = conn.execute(
+            "INSERT INTO plik_oczekujacy (wpis_id, sciezka, bajty) VALUES (?, ?, ?)",
+            (wpis_id, str(sciezka), sqlite3.Binary(bajty)),
+        )
+        oczekujacy_id = wymagany_lastrowid(kursor)
+        po_zatwierdzeniu(
+            conn,
+            lambda: _zapisz_i_zwolnij(conn, oczekujacy_id, wpis_id, sciezka, bajty),
+        )
+    return wpis_id
+
+
+def _zapisz_i_zwolnij(
+    conn: sqlite3.Connection,
+    oczekujacy_id: int,
+    wpis_id: int,
+    sciezka: Path,
+    bajty: bytes,
+) -> None:
+    """Zapis atomowy na dysk, a po nim usunięcie wiersza oczekującego.
+
+    Wiersz znika dopiero po udanym zapisie. Gdyby usunięcie padło po zapisie,
+    wiersz zostanie, a ponowienie napisze ten sam plik drugi raz, bez szkody."""
+    try:
+        zapisz_atomowo(sciezka, bajty)
+    except OSError as blad:
+        raise PlikWynikuError(wpis_id=wpis_id, sciezka=sciezka, przyczyna=blad) from blad
+    with transakcja(conn):
+        conn.execute("DELETE FROM plik_oczekujacy WHERE id = ?", (oczekujacy_id,))
+
+
+def ponow_oczekujace(conn: sqlite3.Connection) -> tuple[list[Path], list[PlikWynikuError]]:
+    """Ponawia zapis wszystkich plików czekających w `plik_oczekujacy`.
+
+    Zwraca ścieżki zapisanych plików i błędy tych, które znów padły. Pliki
+    przechodzą w kolejności id, a każdy błąd jest zbierany, nie przerywa reszty."""
+    conn.row_factory = sqlite3.Row
+    wiersze = conn.execute(
+        "SELECT id, wpis_id, sciezka, bajty FROM plik_oczekujacy ORDER BY id"
+    ).fetchall()
+    zapisane: list[Path] = []
+    bledy: list[PlikWynikuError] = []
+    for wiersz in wiersze:
+        sciezka = Path(wiersz["sciezka"])
+        try:
+            _zapisz_i_zwolnij(
+                conn, wiersz["id"], wiersz["wpis_id"], sciezka, bytes(wiersz["bajty"])
+            )
+        except PlikWynikuError as blad:
+            bledy.append(blad)
+            continue
+        zapisane.append(sciezka)
+    return zapisane, bledy

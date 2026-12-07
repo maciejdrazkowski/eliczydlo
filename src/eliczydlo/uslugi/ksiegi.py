@@ -26,10 +26,10 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
-from eliczydlo.core import dziennik as core_dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
-from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
+from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksiegi import amortyzacja as ksiegi_amortyzacja
 from eliczydlo.ksiegi import bilans_otwarcia as ksiegi_bilans_otwarcia
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
@@ -794,9 +794,7 @@ def eksportuj_sprawozdanie(
     odnotowane w `dane_przed` (rozmiar i czas poprzedniego pliku),
     wynik w `dane_po`.
 
-    Zapis pliku idzie przez `po_zatwierdzeniu`, więc nieudany wpis do
-    dziennika nie zostawia na dysku dokumentu, o którym baza nic nie
-    wie (`core.transakcja`, sekcja „Zapisy na dysk”)."""
+    Zapis pliku idzie przez `core.plik_wyniku.zapisz_wpis_z_plikiem`: wpis i bajty w jednej transakcji, plik po commicie."""
     katalog = cfg.sciezka("biezace") / str(sprawozdanie.na_dzien.year) / "sprawozdanie"
     sciezka = katalog / ksiegi_eksport.nazwa_pliku_sprawozdania(sprawozdanie)
     with operacja(conn, kontekst):
@@ -811,10 +809,12 @@ def eksportuj_sprawozdanie(
                 ).isoformat(),
             }
         with transakcja(conn):
-            core_dziennik.zapisz(
+            zapisz_wpis_z_plikiem(
                 conn,
-                "sprawozdanie_eksport",
-                "sprawozdanie",
+                operacja="sprawozdanie_eksport",
+                encja="sprawozdanie",
+                sciezka=sciezka,
+                bajty=ksiegi_eksport.sprawozdanie_csv(sprawozdanie),
                 dane_przed=poprzedni,
                 dane_po={
                     "sciezka": str(sciezka),
@@ -822,9 +822,5 @@ def eksportuj_sprawozdanie(
                     "zgadza_sie": sprawozdanie.zgadza_sie,
                     "nadpisanie": poprzedni is not None,
                 },
-            )
-            po_zatwierdzeniu(
-                conn,
-                lambda: ksiegi_eksport.eksportuj_sprawozdanie(sprawozdanie, sciezka),
             )
     return sciezka

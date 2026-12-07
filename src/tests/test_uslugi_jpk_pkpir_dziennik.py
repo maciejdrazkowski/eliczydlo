@@ -107,7 +107,7 @@ def test_generacja_pkpir_z_okna_zostawia_wpis_w_dzienniku(conn, cfg):
 
     dane_po = json.loads(wpis["dane_po"])
     assert dane_po["rok"] == _ROK
-    assert Path(dane_po["sciezka_xml"]) == wynik.sciezka_xml
+    assert Path(dane_po["plik_wynikowy"]["sciezka"]) == wynik.sciezka_xml
     assert dane_po["liczba_wierszy"] == len(wynik.dane.wiersze)
 
 
