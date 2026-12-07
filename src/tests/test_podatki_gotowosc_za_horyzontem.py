@@ -217,7 +217,7 @@ def test_styczen_2027_liczy_sie_jeszcze_kwota_roku_skladkowego_2026_2027():
     się kwotą 432,54 zł, choć luty 2027 ma już 445,50 zł. Limit odliczenia
     na 2027 r. jest już ogłoszony, więc styczeń 2027 jest dniem
     PEŁNYM dla składki zdrowotnej. Jedyne braki to FP i FS — ustawa
-    budżetowa na 2027 r. nie została 06.12.2026 ogłoszona (patrz
+    budżetowa na 2027 r. nie jest jeszcze ogłoszona (patrz
     `FP_STAWKA` i `FS_STAWKA`), więc FP za 2027 program nie policzy,
     choć składkę zdrowotną tak."""
     assert rejestr_regul.wartosc(

@@ -346,7 +346,7 @@ def test_dwa_okresy_0510_rozne_podstawy_odmowa(tmp_path: Path):
 
 
 def test_pierwszy_miesiac_niepelny_pelny_zus_odmowa(tmp_path: Path):
-    """Pełny ZUS od 13.07.2026: składki za lipiec, który okres pokrywa tylko
+    """Pełny ZUS, okres od 13. dnia miesiąca: składki za lipiec, który okres pokrywa tylko
     od połowy, to odmowa. Art. 18 ust. 9 u.s.u.s. zmniejsza najniższą podstawę
     za część miesiąca proporcjonalnie do dni; program nie liczy tego pełną
     podstawą po cichu."""
@@ -360,7 +360,7 @@ def test_pierwszy_miesiac_niepelny_pelny_zus_odmowa(tmp_path: Path):
 
 
 def test_pierwszy_miesiac_zbieg_bez_odmowy(tmp_path: Path):
-    """Zbieg tytułów od 13.07.2026 (zakres wyłącznie zdrowotny, bez podstawy)
+    """Zbieg tytułów od 13. dnia miesiąca (zakres wyłącznie zdrowotny, bez podstawy)
     za lipiec: składki społeczne zerowe, bez odmowy. Kwoty właściciela się nie
     zmieniają."""
     conn, uid = _baza(tmp_path)
@@ -373,7 +373,7 @@ def test_pierwszy_miesiac_zbieg_bez_odmowy(tmp_path: Path):
 
 
 def test_pierwszy_miesiac_preferencyjna_odmowa(tmp_path: Path):
-    """Preferencyjna podstawa od 13.07.2026 (05 70): za część miesiąca
+    """Preferencyjna podstawa od 13. dnia miesiąca (05 70): za część miesiąca
     program nie liczy składek społecznych, bo art. 18 ust. 9 u.s.u.s.
     zmniejsza najniższą podstawę proporcjonalnie do dni, a tego nie liczy."""
     conn, uid = _baza(tmp_path)
@@ -387,7 +387,7 @@ def test_pierwszy_miesiac_preferencyjna_odmowa(tmp_path: Path):
 
 
 def test_pierwszy_miesiac_maly_zus_plus_odmowa(tmp_path: Path):
-    """Mały ZUS Plus od 13.07.2026 z podstawą 2 465,76 zł (w widełkach
+    """Mały ZUS Plus od 13. dnia miesiąca z podstawą 2 465,76 zł (w widełkach
     art. 18c ust. 2): za część miesiąca odmowa z art. 18 ust. 9, a nie
     z warunków ust. 11."""
     conn, uid = _baza(tmp_path)
@@ -492,7 +492,7 @@ def test_zakres_rozny_w_miesiacu_maly_zus_plus_odmowa(tmp_path: Path):
 
 
 def test_odmowa_pierwszego_miesiaca_blokuje_zaliczke_i_karte(tmp_path: Path):
-    """Pełny ZUS od 13.07.2026: odmowa za lipiec dotyczy też zaliczki PIT
+    """Pełny ZUS od 13. dnia miesiąca: odmowa za lipiec dotyczy też zaliczki PIT
     do grudnia i rocznego podglądu składki zdrowotnej. Program tych kwot nie
     wylicza, więc komunikat odmowy ma to mówić wprost."""
     conn, uid = _baza(tmp_path)

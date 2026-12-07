@@ -116,7 +116,7 @@ def test_stemple_juz_lezace_w_bazie_daja_sie_nadal_odtworzyc():
     wychwycić (patrz docstring pliku, pkt 2). Nowe wartości policzone
     wprost `rejestr_regul.wersja_regul` na tym stosie, nie
     przepisane z czerwonego przebiegu bez sprawdzenia przyczyny. Kolejna
-    zmiana (fala składek pełnych): do rejestru doszły `fp_stawka` 1,0% i
+    zmiana (składki pełne, druga część): do rejestru doszły `fp_stawka` 1,0% i
     `fs_stawka` 1,45% na 2026 (art. 25 i art. 26 ustawy budżetowej,
     Dz.U. 2026 poz. 62 — rozbiłem złączoną regułę `fp_fs_stawka` 2,45%
     na stawki art. 25 i art. 26 ustawy budżetowej) i `zus_mzp_limit_rocznej_bazy`

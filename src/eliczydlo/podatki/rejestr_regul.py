@@ -600,7 +600,7 @@ REGULY: tuple[Regula, ...] = (
     # „Wysokość składek…” (2,45% od podstawy 5 652 zł = 138,47 zł, kopia w
     # katalogu źródeł). Prog wiekowy (kobiety 55+, mężczyźni 60+) i
     # wyłączenia pilnuje `podatki.skladki_spoleczne`. Na 2027 r. ustawy
-    # budżetowej nie ma (ELI, stan 06.12.2026; projekt budżetu to druk
+    # budżetowej nie ma (ELI: aktu brak; projekt budżetu to druk
     # sejmowy 3150, a druk aktem nie jest) — reguł nie wolno założyć,
     # program odmówi za każdy miesiąc 2027 i czeka na ogłoszenie
     # (w 2026 r. ustawa: uchwalona 9.01, ogłoszona 20.01).
@@ -637,7 +637,7 @@ REGULY: tuple[Regula, ...] = (
     # z proporcjonalnym skróceniem do dni prowadzenia działalności
     # (ust. 7). Stała ustawowa — data to początek obowiązywania art. 18c
     # (ustawa z 29.10.2021 r., Dz.U. poz. 1951, w mocy od 1.11.2021), nie
-    # data kodowania; t.j. Dz.U. 2026 poz. 1474. Sprawdzone 06.12.2026.
+    # data kodowania; t.j. Dz.U. 2026 poz. 1474.
     Regula(
         klucz=ZUS_MZP_LIMIT_ROCZNEJ_BAZY,
         wartosc=Decimal("120000.00"),

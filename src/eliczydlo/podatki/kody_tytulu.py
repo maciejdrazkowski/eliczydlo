@@ -19,7 +19,7 @@ były błędne i poprawiono je wg wykazu: 05 10 to prowadzący działalność
 z podstawą nie niższą niż 60% przeciętnego wynagrodzenia (pełny ZUS;
 przy zbiegu z etatem przedsiębiorca zgłasza ten sam kod 05 10, opłacając
 z działalności wyłącznie zdrowotną — rozstrzyga to stan faktyczny, nie
-sam kod), a 05 12 to ten sam prowadzący z ustalonym prawem do renty.
+sam kod), a 05 12 to ta sama osoba prowadząca z ustalonym prawem do renty.
 
 **Kod bez wpisu tutaj NIE jest błędem kodu** — `opis` zwraca `None`, a
 warstwa usług pokazuje kod surowy zamiast zgadniętego rozwinięcia. Nigdy
@@ -27,13 +27,10 @@ odwrotnie: nie ma tu żadnego wpisu wymyślonego na zapas.
 
 Źródło: wykaz kodów tytułu ubezpieczenia publikowany przez ZUS
 (Instrukcja składania i wypełniania dokumentów ubezpieczeniowych,
-zus.pl). Pozycje grupy 05 potwierdzone 06.12.2026 na stronach zus.pl
+zus.pl). Pozycje grupy 05 zgodne z opisami na stronach zus.pl
 („Mały ZUS plus — zgłoszenie do ubezpieczeń”: kody 05 90/05 92 i
 wyrejestrowanie z 05 10/05 12; „Składki preferencyjne”: podstawa 30%
-minimalnego) — kopie stron w `/var/tmp/eliczydlo-2026-12-06
-/zrodla-skladki-pelne/` — oraz w pełnym wykazie kopii (pit.pl
-`/kody-tytulow-ubezpieczen`, plik
-`wykaz-kodow-tytulu-pit-pl-kopia.html`). Dawniejsze `zrodlo` tego
+minimalnego). Kopie stron i wykaz kodów tytułu (pit.pl) trzymane są poza repozytorium. Dawniejsze `zrodlo` tego
 słownika („Dz.U. 2022 poz. 2264, rozporządzenie z 21.01.2013 r.”) było
 błędne — Dz.U. 2022 poz. 2264 to rozporządzenie Ministra Zdrowia o
 dokumentacji medycznej, sprawdzone w ELI, i kodów tytułu nie ogłasza.
