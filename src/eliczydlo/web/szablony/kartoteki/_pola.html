@@ -14,8 +14,8 @@
     cicho jako wybór. Z `pusta` i `wymagane` select dostaje `required`: przeglądarka
     blokuje wysłanie dopóki nie wybrano właściwej opcji, a serwer i tak sprawdza
     drugi raz. -#}
-{% macro wybor(nazwa, etykieta, opcje, wybrana="", prefiks="", wymagane=True, pusta="") %}
-{% if opcje|length <= 6 %}
+{% macro wybor(nazwa, etykieta, opcje, wybrana="", prefiks="", wymagane=True, pusta="", radio_do=6) %}
+{% if opcje|length <= radio_do %}
 <fieldset class="pole wybor-segmenty"><legend>{{ etykieta }}</legend>
   <div class="segmenty-radio">
     {% for wartosc, napis in opcje %}<label><input type="radio" name="{{ nazwa }}" value="{{ wartosc }}"{% if wymagane %} required{% endif %}{% if wartosc == wybrana or (not wybrana and loop.first) %} checked{% endif %}><span>{{ napis }}</span></label>{% endfor %}

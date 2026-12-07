@@ -110,7 +110,7 @@
     {{ pole("data_przyjecia", "Data przyjęcia", typ="date") }}
     {{ pole("wartosc_poczatkowa", "Wartość początkowa", tryb="decimal") }}
     {{ pole("stawka", "Stawka amortyzacji roczna (%)", tryb="decimal") }}
-    {{ wybor_faktury("faktura_zakupu", "Faktura zakupu, z której wynika (opcjonalnie)", faktury, wymagane=False, pusta="— brak (środek bez faktury w programie) —") }}
+    {{ wybor_faktury("faktura_zakupu", "Faktura zakupu, z której wynika (opcjonalnie)", faktury, wymagane=False, pusta="— brak (środek bez faktury w programie) —", radio_do=0) }}
     <button type="submit">Przyjmij do ewidencji</button>
   </form>
 </section>
@@ -121,7 +121,7 @@
   <form method="post" action="/srodki-trwale/nie-srodek">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_nie_srodek }}">
-    {{ wybor_faktury("faktura_zakupu", "Zakup", faktury) }}
+    {{ wybor_faktury("faktura_zakupu", "Zakup", faktury, pusta="— wybierz zakup —", radio_do=0) }}
     {{ pole("uzasadnienie", "Dlaczego to nie jest środek trwały") }}
     <button type="submit">Zapisz decyzję</button>
   </form>

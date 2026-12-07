@@ -300,7 +300,11 @@ def test_strona_podaje_zakup_do_wyboru_i_znika_po_przyjeciu_z_ta_faktura(klient,
         srodek_trwaly=True,
     )
     zaloguj(klient, zegar)
-    assert f'<option value="{faktura}"' in klient.get("/srodki-trwale").text
+    strona = klient.get("/srodki-trwale").text
+    assert f'<option value="{faktura}"' in strona
+    # Zakup nie jest wybrany z góry: domyślnie opcja „brak”, nie pierwsza faktura.
+    assert f'<option value="{faktura}" selected' not in strona
+    assert '<option value="" selected>' in strona
 
     polecenia.przyjmij_srodek_trwaly(
         ustawienia.cfg,
