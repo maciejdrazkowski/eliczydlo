@@ -8,8 +8,9 @@ pliku zapisanego także w `20_BIEZACE/<rok>/podsumowania/` (jak wydruki
 i kod QR). E-mail jest jedyną operacją sieciową i NIE wychodzi z
 procesu strony: trasa tylko ZLECA rodzaj `podsumowanie_email` do
 kolejki workera (`uslugi.kolejka.zlec`), który woła ten sam adapter co
-okno i CLI. Miesiąc otwarty dostaje w nagłówku dopisek „wstępne” —
-decyzję o tym podejmuje warstwa usług (`DanePodsumowania.wstepne`), nie
+okno i CLI. Liczby wstępne dostają w nagłówku dopisek „wstępne”, a zdanie o przyczynie
+banera podaje `DanePodsumowania.baner` —
+decyzje podejmuje warstwa usług (`DanePodsumowania.wstepne` i `baner`), nie
 szablon.
 """
 
