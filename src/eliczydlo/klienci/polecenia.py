@@ -1767,7 +1767,9 @@ def przyjmij_srodek_trwaly(
     ).srodek_trwaly_id
 
 
-def faktury_zakupu_do_przyjecia_srodka(cfg: Konfiguracja, conn: sqlite3.Connection) -> list[tuple[int, str]]:
+def faktury_zakupu_do_przyjecia_srodka(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> list[tuple[int, str]]:
     """Faktury zakupu, których kosztem może być nowy środek: oznaczone jako
     środek, bez przyjętego środka i bez decyzji „to nie środek”. Lista do
     wyboru w oknie i na stronie (`uslugi.kpir.zakupy_bez_przyjetego_srodka`)."""

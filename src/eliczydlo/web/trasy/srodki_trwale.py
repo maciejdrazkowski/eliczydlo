@@ -120,7 +120,9 @@ def _widok(kon: KontekstEkranu, wybrany: int | None, *, wynik: dict[str, str] | 
         "kolumny": _KOLUMNY,
         "wiersze": wiersze,
         "wybor": [{"id": str(s.id), "etykieta": f"{s.nazwa} ({s.kst}), przyjęty {s.data_przyjecia}"} for s in srodki],
-        "faktury": polecenia.faktury_zakupu_do_przyjecia_srodka(kon.cfg, kon.conn),
+        "faktury": polecenia.faktury_zakupu_do_przyjecia_srodka(
+            kon.cfg, kon.conn, kontekst=kontekst
+        ),
         "wybrany": None,
         "plan": [],
         "kolumny_planu": _KOLUMNY_PLANU,
