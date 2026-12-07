@@ -242,6 +242,7 @@ _WYJATKI: tuple[tuple[str, str], ...] = (
     ("eliczydlo.bledy:BladFormularzaFakturyError", "atrybuty"),
     ("eliczydlo.bledy:DeklaracjeError", "atrybuty"),
     ("eliczydlo.bledy:KonfiguracjaError", "atrybuty"),
+    ("eliczydlo.bledy:KsiegiError", "atrybuty"),
     ("eliczydlo.bledy:NieprawidloweDaneError", "atrybuty"),
     ("eliczydlo.bledy:OdpytywanieUPOError", "atrybuty"),
     ("eliczydlo.bledy:OknoError", "atrybuty"),

@@ -2576,52 +2576,85 @@ def _polecenie_jpk_v7m(args: argparse.Namespace) -> int:
     return 0
 
 
-def _polecenie_jpk_kr_pd(args: argparse.Namespace) -> int:
-    """JPK_KR_PD(1): generowanie, podgląd i potwierdzenie zer. Każde polecenie
-    woła adapter z `klienci.polecenia` (ten sam co okno i strona)."""
-    from eliczydlo.bledy import KonfiguracjaError, KsiegiError, NieprawidloweDaneError
-    from eliczydlo.klienci import polecenia as klienci_polecenia
+def _jpk_kr_pd_generuj(args: argparse.Namespace) -> int:
+    """JPK_KR_PD(1) za zamknięty okres. Woła usługę wprost, jak pozostałe
+    polecenia JPK. Odmowa generatora to komunikat i kod wyjścia 1."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.uslugi import jpk_kr_pd as uslugi_jpk_kr_pd
 
     cfg, conn = _otworz_baze(args)
     try:
-        if args.jpk_kr_pd_polecenie == "generuj":
-            wynik = klienci_polecenia.generuj_jpk_kr_pd(
-                cfg,
-                conn,
-                args.okres_id,
-                kontekst=_kontekst(cfg, "jpk kr-pd generuj"),
-                nadpisz=args.nadpisz,
-            )
-            print(f"Zapisano JPK_KR_PD: {wynik.sciezka_xml}")
-            print(f"  dekrety: {len(wynik.dane.dzienniki)}, zapisy: {sum(len(d.zapisy) for d in wynik.dane.dzienniki)}")
-            for ostrzezenie in wynik.ostrzezenia:
-                print(f"OSTRZEŻENIE: {ostrzezenie}")
-        elif args.jpk_kr_pd_polecenie == "podglad":
-            podglad = klienci_polecenia.podglad_jpk_kr_pd(
-                cfg, conn, args.okres_id, kontekst=_kontekst(cfg, "jpk kr-pd podglad")
-            )
-            print(f"JPK_KR_PD: {podglad.okres_od} – {podglad.okres_do}, urząd {podglad.kod_urzedu}")
-            print(f"  Dziennik: {podglad.liczba_dekretow} dekretów, {podglad.liczba_zapisow} zapisów")
-            print(f"  Ctrl: C_1={podglad.c_1} C_2={podglad.c_2} C_3={podglad.c_3} C_4={podglad.c_4} C_5={podglad.c_5}")
-            for pole, wartosc in podglad.rpd.items():
-                print(f"  RPD {pole} = {wartosc}")
-            if podglad.niezgodnosci:
-                for niezgodnosc in podglad.niezgodnosci:
-                    print(f"NIEZGODNOŚĆ: {niezgodnosc}")
-            else:
-                print("Sumy kontrolne zgodne z zapisami.")
-        else:
-            pola = [p.strip() for p in args.pola.split(",") if p.strip()]
-            stan = klienci_polecenia.potwierdz_zera_jpk_kr_pd(
-                cfg, conn, args.okres_id, pola, kontekst=_kontekst(cfg, "jpk kr-pd potwierdz-zera")
-            )
-            print(f"Potwierdzono zera w dzienniku: {', '.join(pola)}")
-            if stan.do_potwierdzenia:
-                print(f"Jeszcze do potwierdzenia: {', '.join(stan.do_potwierdzenia)}")
-    except (KonfiguracjaError, KsiegiError, NieprawidloweDaneError) as e:
-        print(f"BŁĄD: {e}")
+        wynik = uslugi_jpk_kr_pd.generuj(
+            cfg,
+            conn,
+            args.okres_id,
+            kontekst=_kontekst(cfg, "jpk kr-pd generuj"),
+            nadpisz=args.nadpisz,
+        )
+    except BladProgramuError as blad:
+        print(f"BŁĄD: {blad}")
         conn.close()
         return 1
+    zapisy = sum(len(d.zapisy) for d in wynik.dane.dzienniki)
+    print(f"Zapisano JPK_KR_PD: {wynik.sciezka_xml}")
+    print(f"  dekrety: {len(wynik.dane.dzienniki)}, zapisy: {zapisy}")
+    for ostrzezenie in wynik.ostrzezenia:
+        print(f"OSTRZEŻENIE: {ostrzezenie}")
+    conn.close()
+    return 0
+
+
+def _jpk_kr_pd_podglad(args: argparse.Namespace) -> int:
+    """Stan zer w RPD i podgląd sum z pliku za okres. Sumy liczone z pliku."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.uslugi import jpk_kr_pd as uslugi_jpk_kr_pd
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        stan = uslugi_jpk_kr_pd.stan_zer(conn, args.okres_id)
+        print("Pola RPD równe zero: " + (", ".join(stan.zera) or "brak"))
+        if stan.do_potwierdzenia:
+            print("Do potwierdzenia w dzienniku: " + ", ".join(stan.do_potwierdzenia))
+        podglad = uslugi_jpk_kr_pd.podglad_zapisanego(cfg, conn, args.okres_id)
+    except BladProgramuError as blad:
+        print(f"BŁĄD: {blad}")
+        conn.close()
+        return 1
+    print(f"JPK_KR_PD: {podglad.okres_od} – {podglad.okres_do}, urząd {podglad.kod_urzedu}")
+    print(f"  dekrety: {podglad.liczba_dekretow}, zapisy: {podglad.liczba_zapisow}")
+    print(f"  C_1={podglad.c_1} C_2={podglad.c_2} C_3={podglad.c_3} C_4={podglad.c_4} C_5={podglad.c_5}")
+    for pole, wartosc in podglad.rpd.items():
+        print(f"  RPD {pole} = {wartosc}")
+    for niezgodnosc in podglad.niezgodnosci:
+        print(f"NIEZGODNOŚĆ: {niezgodnosc}")
+    if not podglad.niezgodnosci:
+        print("Sumy kontrolne zgodne z zapisami.")
+    conn.close()
+    return 0
+
+
+def _jpk_kr_pd_potwierdz_zera(args: argparse.Namespace) -> int:
+    """Potwierdzenie zer w polach RPD za zamknięty okres (wpis w dzienniku)."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.uslugi import jpk_kr_pd as uslugi_jpk_kr_pd
+
+    pola = [p.strip() for p in args.pola.split(",") if p.strip()]
+    cfg, conn = _otworz_baze(args)
+    try:
+        stan = uslugi_jpk_kr_pd.potwierdz_zera(
+            cfg,
+            conn,
+            args.okres_id,
+            pola,
+            kontekst=_kontekst(cfg, "jpk kr-pd potwierdz-zera"),
+        )
+    except BladProgramuError as blad:
+        print(f"BŁĄD: {blad}")
+        conn.close()
+        return 1
+    print(f"Potwierdzono zera w dzienniku: {', '.join(pola)}")
+    if stan.do_potwierdzenia:
+        print(f"Jeszcze do potwierdzenia: {', '.join(stan.do_potwierdzenia)}")
     conn.close()
     return 0
 
@@ -11916,8 +11949,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_jpk_przenies_upo(args)
         if args.jpk_polecenie == "zamknij-probe":
             return _polecenie_jpk_zamknij_probe(args)
-        if args.jpk_polecenie == "kr-pd":
-            return _polecenie_jpk_kr_pd(args)
+        if args.jpk_polecenie == "kr-pd" and args.jpk_kr_pd_polecenie == "generuj":
+            return _jpk_kr_pd_generuj(args)
+        if args.jpk_polecenie == "kr-pd" and args.jpk_kr_pd_polecenie == "podglad":
+            return _jpk_kr_pd_podglad(args)
+        if args.jpk_polecenie == "kr-pd" and args.jpk_kr_pd_polecenie == "potwierdz-zera":
+            return _jpk_kr_pd_potwierdz_zera(args)
 
     if args.polecenie == "bank":
         if args.bank_polecenie in ("import-mt940", "import-csv"):
