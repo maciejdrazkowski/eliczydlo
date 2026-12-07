@@ -948,6 +948,21 @@ def zbuduj_spolke_przez_wiersz_polecen(katalog: Path) -> PrzebiegCli:
     if plik_config.is_file():
         uzupelnij_braki_konfiguracji(plik_config)
 
+    # Profil VAT zakłada użytkownik, zanim cokolwiek trafi do JPK: metodę
+    # rozstrzyga profil z okresu (art. 99 ust. 2 i 3 ustawy o VAT), a nie status
+    # z konfiguracji. Bez wiersza profilu bramka JPK_V7M odmawia.
+    z_configiem(
+        "podatki profil zapisz",
+        "podatki", "profil", "zapisz",
+        "--od", _START_CLI.isoformat(),
+        "--forma-opodatkowania", "liniowy",
+        "--status-vat", "czynny",
+        "--czestotliwosc-jpk", "miesieczna",
+        "--kod-urzedu-skarbowego", "1435",
+        "--nazwa-urzedu", "Urząd Skarbowy Warszawa-Śródmieście",
+        "--adres-urzedu", "ul. Marszałkowska 100/102, 00-017 Warszawa",
+    )
+
     # --- 2. ksiegi okres otworz + zasiej plan kont --------------------
     z_configiem(
         "ksiegi okres otworz",
