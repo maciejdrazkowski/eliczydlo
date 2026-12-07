@@ -9,8 +9,9 @@ Różnice wobec zwykłego proxy wyjścia na tym samym serwerze:
 - **hasło** (`Proxy-Authorization: Basic`, użytkownik `eliczydlo`): druga zapora obok praw do
   gniazda. Hasło sprawdzane PRZED listą domen, żeby obcy proces nie poznał listy po kodach
   odpowiedzi;
-- lista domen to dokładne nazwy hostów (bez `*.domena`): kod łączy się z pięcioma hostami MF
-  i dwoma Google (`deploy/proxy-domeny.txt`), poddomeny nie są potrzebne.
+- lista domen to dokładne nazwy hostów (bez `*.domena`) oraz wzorce z zamkniętego zbioru
+  `WZORCE_MAGAZYNOW` (`wzorzec:<nazwa>`): plik listy wybiera wzorzec, ale nie dopisze nowego.
+  Kod łączy się z hostami z `deploy/proxy-domeny.txt`, poddomeny nie są potrzebne.
 
 Obrona jak we wzorze: wyłącznie metoda CONNECT; nazwa rozwiązywana RAZ i każdy zwrócony adres
 musi być publiczny (prywatne, loopback, link-local, multicast i zarezerwowane odpadają, także
@@ -18,7 +19,8 @@ w postaci IPv4-mapped), a połączenie idzie na SPRAWDZONY adres, nie na nazwę 
 zapytania DNS, więc bez DNS rebinding); limity połączeń i czasów. Odmowy trafiają do logu
 (host, port, powód), nigdy nagłówek z hasłem.
 
-Plik listy: jeden wpis na wiersz, `host[:port[,port...]]`, `#` zaczyna komentarz, bez portu 443.
+Plik listy: jeden wpis na wiersz, `host[:port[,port...]]` albo `wzorzec:<nazwa>`, `#` zaczyna
+komentarz, bez portu 443.
 """
 
 from __future__ import annotations
@@ -30,6 +32,7 @@ import contextlib
 import hmac
 import ipaddress
 import logging
+import re
 import socket
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -40,6 +43,21 @@ DOMYSLNY_PORT = 443
 MAKS_NAGLOWEK_B = 8192
 #: Użytkownik w `Proxy-Authorization` — ten sam, który składa `klienci.sesja`.
 UZYTKOWNIK = "eliczydlo"
+#: Wzorce nazw wpisywane na liście jako `wzorzec:<nazwa>`. Zbiór zamknięty w kodzie: plik listy
+#: wybiera wzorzec, nie może dopisać nowego. Magazyny Azure Blob MF: krok Put Blob wysyłki JPK
+#: (`jpk/bramka.py`) wgrywa część na adres z odpowiedzi bramki, więc hosta nie da się wpisać z góry.
+#: Dwa wzorce, bo produkcja i test mają różne zbiory nazw (specyfikacja JPK 5.6.0). Produkcja:
+#: `taxdocumentstorage00`..`99`, wszystkie istnieją w DNS. Test: tylko 01..20. Nazwy 00tst i 21tst..99tst
+#: nie istnieją, więc mogłaby je zarejestrować obca osoba i otworzyć kanał wypływu z workera. `[0-9]`
+#: pasuje wyłącznie do cyfr ASCII. Zakotwiczenie obu końców: bez niego `xtaxdocumentstorage07...`
+#: albo `...net.evil.com` przeszłyby jako podciąg.
+WZORCE_MAGAZYNOW: dict[str, re.Pattern[str]] = {
+    "mf-magazyn-jpk": re.compile(r"^taxdocumentstorage[0-9]{2}\.blob\.core\.windows\.net\Z"),
+    "mf-magazyn-jpk-tst": re.compile(
+        r"^taxdocumentstorage(?:0[1-9]|1[0-9]|20)tst\.blob\.core\.windows\.net\Z"
+    ),
+}
+PREFIKS_WZORCA = "wzorzec:"
 
 Resolver = Callable[[str, int], Awaitable[list[str]]]
 Laczenie = Callable[[str, int], Awaitable[tuple[asyncio.StreamReader, asyncio.StreamWriter]]]
@@ -64,13 +82,38 @@ class Odmowa(Exception):
         self.powod = powod
 
 
-def wczytaj_liste_domen(tekst: str) -> dict[str, frozenset[int]]:
-    """`{host: dozwolone_porty}` z treści pliku listy. Zły wpis to wyjątek: proxy z listą
-    przyciętą po cichu odmawiałoby domen, które właściciel uważa za dozwolone."""
-    wynik: dict[str, frozenset[int]] = {}
+@dataclass(frozen=True)
+class ListaDomen:
+    """Lista proxy: dokładne hosty z dozwolonymi portami i nazwy wzorców z `WZORCE_MAGAZYNOW`."""
+
+    dokladne: dict[str, frozenset[int]]
+    wzorce: frozenset[str]
+
+    def porty_hosta(self, host: str) -> frozenset[int] | None:
+        """Dozwolone porty hosta albo None, gdy hosta nie ma na liście. Host już znormalizowany:
+        małe litery, bez kropki końcowej."""
+        porty = self.dokladne.get(host)
+        if porty is not None:
+            return porty
+        if any(WZORCE_MAGAZYNOW[nazwa].search(host) for nazwa in self.wzorce):
+            return frozenset({DOMYSLNY_PORT})
+        return None
+
+
+def wczytaj_liste_domen(tekst: str) -> ListaDomen:
+    """Lista z treści pliku. Zły wpis to wyjątek: proxy z listą przyciętą po cichu odmawiałoby
+    domen, które właściciel uważa za dozwolone."""
+    dokladne: dict[str, frozenset[int]] = {}
+    wzorce: set[str] = set()
     for surowy in tekst.splitlines():
         wiersz = surowy.split("#", 1)[0].strip().lower()
         if not wiersz:
+            continue
+        if wiersz.startswith(PREFIKS_WZORCA):
+            nazwa = wiersz.removeprefix(PREFIKS_WZORCA)
+            if nazwa not in WZORCE_MAGAZYNOW:
+                raise ValueError(f"nieznany wzorzec na liście domen: {surowy!r}")
+            wzorce.add(nazwa)
             continue
         host, _, porty = wiersz.partition(":")
         host = host.strip().rstrip(".")
@@ -82,10 +125,10 @@ def wczytaj_liste_domen(tekst: str) -> dict[str, frozenset[int]]:
             raise ValueError(f"zły port na liście domen: {surowy!r}") from None
         if any(not 0 < p < 65536 for p in zbior):
             raise ValueError(f"port poza zakresem: {surowy!r}")
-        wynik[host] = wynik.get(host, frozenset()) | zbior
-    if not wynik:
+        dokladne[host] = dokladne.get(host, frozenset()) | zbior
+    if not dokladne and not wzorce:
         raise ValueError("lista domen jest pusta")
-    return wynik
+    return ListaDomen(dokladne, frozenset(wzorce))
 
 
 def adres_publiczny(adres: str) -> bool:
@@ -153,7 +196,7 @@ def _naglowki(surowy: bytes) -> tuple[str, dict[str, str]]:
 class Proxy:
     def __init__(
         self,
-        domeny: dict[str, frozenset[int]],
+        domeny: ListaDomen,
         haslo: str,
         *,
         resolver: Resolver = rozwiaz_systemowo,
@@ -172,7 +215,7 @@ class Proxy:
 
     async def sprawdz_cel(self, host: str, port: int) -> list[str]:
         """Lista SPRAWDZONYCH adresów IP celu albo `Odmowa`."""
-        porty = self.domeny.get(host)
+        porty = self.domeny.porty_hosta(host)
         if porty is None:
             raise Odmowa(403, "host spoza listy domen")
         if port not in porty:

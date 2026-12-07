@@ -324,6 +324,12 @@ do domen z listy. Skrypt sprawdza to z ich piaskownicy i kończy się kodem 0, g
 bash /usr/local/lib/eliczydlo/deploy/sprawdz_siec.sh
 ```
 
+Ryzyko szczątkowe przyjęte jako akceptowalne: domain fronting. Proxy widzi tylko cel CONNECT (`host:443`).
+Nazwa w TLS (SNI) i nagłówek `Host` leżą wewnątrz zaszyfrowanego tunelu, więc po otwarciu tunelu na adres
+magazynu MF klient może w tym samym tunelu poprosić o inne konto na tym samym froncie Azure. Wzorzec magazynów
+tego nie zamyka, a ta sama klasa ryzyka dotyczy `www.googleapis.com` na liście. Zamknięcie wymagałoby inspekcji TLS
+po stronie proxy, czyli zmiany poza tym wdrożeniem.
+
 ## Aktualizacja
 
 `instaluj.sh` buduje nową wersję obok działającej i zatrzymuje usługi tylko na czas przełączenia;
@@ -337,7 +343,9 @@ systemctl start eliczydlo-proxy.socket eliczydlo-worker.service eliczydlo-web.se
 ```
 
 Trzy ostatnie wersje zostają w `/usr/local/lib/eliczydlo` (`venv-<commit>`); powrót do poprzedniej to
-`git checkout` starszego commita w `/usr/local/src/eliczydlo` i ponowne `instaluj.sh`. Okno na Windows
+`git checkout` starszego commita w `/usr/local/src/eliczydlo` i ponowne `instaluj.sh`. Samo przestawienie dowiązania `venv` nie wystarcza: lista domen wchodzi razem z kodem tylko
+przez `instaluj.sh`, a stary kod z nową listą nie wstaje. Gdy `instaluj.sh` przy powrocie padnie w połowie, nie startuj
+jednostek ręcznie: najpierw ponów `instaluj.sh` ze starego commita, aż wypisze `OK`, dopiero potem `systemctl start`. Okno na Windows
 pracujące z tym serwerem (punkt 10) trzeba potem zainstalować z tego samego wydania co serwer, bo okno
 z innej kompilacji nie wstaje (punkt 10, „Ta sama kompilacja”).
 Gdy nowa wersja zdążyła już zmigrować bazę, starszej wersji nie otworzy jej (odmowa `baza.nowsza_niz_program`)

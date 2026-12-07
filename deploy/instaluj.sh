@@ -7,10 +7,10 @@
 #   bash deploy/instaluj.sh odinstaluj       zatrzymanie i usunięcie programu, jednostek i wrappera; dane
 #                                            (/var/lib/eliczydlo), klucze (/etc/eliczydlo) i użytkownicy zostają
 #
-# Instalacja: użytkownicy i grupy, katalogi (tmpfiles), lista domen proxy, klucze własne usług (proxy_haslo,
+# Instalacja: użytkownicy i grupy, katalogi (tmpfiles), klucze własne usług (proxy_haslo,
 # totp_klucz, sesja_klucz; losowe, `systemd-creds --with-key=host`, TPM niepotrzebny), Python 3.14 (systemowy
 # albo z uv w /usr/local/lib/eliczydlo/python), koło programu z checkoutu w nowym venv `venv-<sha>` (bez -e,
-# bez PySide6) + przełączenie dowiązania `venv`, jednostki i drop-iny, jednostki podmiotu (timery KSeF i kopii)
+# bez PySide6) + przełączenie dowiązania `venv`, lista domen proxy, jednostki i drop-iny, jednostki podmiotu (timery KSeF i kopii)
 # dla NIP-u z /var/lib/eliczydlo/config.toml, `systemd-analyze verify`, `daemon-reload`, wrapper
 # /usr/local/bin/eliczydlo.
 #
@@ -88,6 +88,13 @@ katalogi() {
 	install -d -o root -g root -m 0700 "$CREDS"
 	zainstaluj_plik "$repo/deploy/tmpfiles.d/eliczydlo.conf" /etc/tmpfiles.d/eliczydlo.conf 0644 || true
 	systemd-tmpfiles --create /etc/tmpfiles.d/eliczydlo.conf
+}
+
+# Lista domen proxy wchodzi PO przełączeniu venv (`kod`). Dawny `wczytaj_liste_domen` rozbija wpis `wzorzec:`
+# na host i port i pada na `int()`, więc stary kod z nową listą nie wstaje. Dzięki kolejności lista na dysku
+# nigdy nie wyprzedza kodu, który ją czyta. Gdy `kod` padnie przed przełączeniem, zostaje stara lista ze starym kodem.
+lista_domen_proxy() {
+	local repo="$1"
 	if zainstaluj_plik "$repo/deploy/proxy-domeny.txt" "$ETC/proxy-domeny.txt" 0644; then
 		ZMIANA_DOMEN=1
 	fi
@@ -201,7 +208,8 @@ kod() {
 	chmod -R u=rwX,go=rX "$LIB/deploy.nowy"
 	rm -rf "$LIB/deploy"
 	mv "$LIB/deploy.nowy" "$LIB/deploy"
-	# Trzy najnowsze venv zostają (powrót = przestawienie dowiązania), starsze idą do kosza.
+	# Trzy najnowsze venv zostają, starsze idą do kosza. Powrót tylko przez `instaluj.sh` ze starego commita:
+	# samo przestawienie dowiązania `venv` zostawia nową listę domen, a stary kod z nią nie wstaje.
 	local stary
 	for stary in $(find "$LIB" -maxdepth 1 -name 'venv-*' -printf '%T@ %p\n' | sort -rn | tail -n +4 | cut -d' ' -f2-); do
 		[ "$(basename "$stary")" = "venv-$krotki" ] || rm -rf "$stary"
@@ -389,6 +397,7 @@ main() {
 	katalogi "$repo"
 	sekrety_wlasne
 	kod "$repo"
+	lista_domen_proxy "$repo"
 	unity "$repo"
 	if [ "$ZMIANA_DOMEN" = 1 ] && systemctl is-active --quiet eliczydlo-proxy.service; then
 		systemctl restart eliczydlo-proxy.service

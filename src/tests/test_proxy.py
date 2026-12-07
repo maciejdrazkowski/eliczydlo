@@ -22,7 +22,7 @@ import pytest
 
 import eliczydlo
 from eliczydlo.proxy import __main__ as proxy_main
-from eliczydlo.proxy.serwer import Proxy, adres_publiczny, wczytaj_liste_domen
+from eliczydlo.proxy.serwer import ListaDomen, Proxy, adres_publiczny, wczytaj_liste_domen
 
 HASLO = "p@ss:wo rd%"
 DOMENY = wczytaj_liste_domen("api-test.ksef.mf.gov.pl\nwl-api.mf.gov.pl\n")
@@ -34,7 +34,11 @@ def _auth(uzytkownik: str = "eliczydlo", haslo: str = HASLO) -> bytes:
 
 
 async def _rozmowa(
-    zadanie: bytes, *, adresy: list[str] | None = None, wyslij_po: bytes = b""
+    zadanie: bytes,
+    *,
+    adresy: list[str] | None = None,
+    wyslij_po: bytes = b"",
+    domeny: ListaDomen = DOMENY,
 ) -> tuple[bytes, list[tuple[str, int]]]:
     """Odpowiedź proxy na `zadanie` (+ echo `wyslij_po` przez tunel) i lista połączeń do celu."""
     proby: list[tuple[str, int]] = []
@@ -54,7 +58,7 @@ async def _rozmowa(
         proby.append((ip, port))
         return await asyncio.open_connection("127.0.0.1", port_echa)
 
-    proxy = Proxy(DOMENY, HASLO, resolver=resolver, polacz=polacz)
+    proxy = Proxy(domeny, HASLO, resolver=resolver, polacz=polacz)
     serwer = await proxy.uruchom(socket.create_server(("127.0.0.1", 0)))
     port = serwer.sockets[0].getsockname()[1]
     try:
@@ -163,11 +167,125 @@ def test_pusta_lista_domen_to_blad():
         wczytaj_liste_domen("# sam komentarz\n\n")
 
 
+MAGAZYN = "taxdocumentstorage07.blob.core.windows.net"
+DOMENY_Z_WZORCEM = wczytaj_liste_domen("wzorzec:mf-magazyn-jpk\nwzorzec:mf-magazyn-jpk-tst\n")
+PRODUKCJA = wczytaj_liste_domen("wzorzec:mf-magazyn-jpk\n")
+TESTOWE = wczytaj_liste_domen("wzorzec:mf-magazyn-jpk-tst\n")
+
+
+@pytest.mark.parametrize("numer", range(0, 100))
+def test_wzorzec_produkcji_przepuszcza_numery_00_99(numer):
+    """Produkcja MF: wszystkie 100 kont istnieje w DNS, więc każdy numer przechodzi."""
+    host = f"taxdocumentstorage{numer:02d}.blob.core.windows.net"
+    assert PRODUKCJA.porty_hosta(host) == frozenset({443})
+
+
+@pytest.mark.parametrize("numer", range(1, 21))
+def test_wzorzec_testowy_przepuszcza_numery_01_20(numer):
+    """Test MF: konta 01..20, w tym 10..19. Mutacja gubiąca część zakresu czerwieni ten test."""
+    host = f"taxdocumentstorage{numer:02d}tst.blob.core.windows.net"
+    assert TESTOWE.porty_hosta(host) == frozenset({443})
+
+
+@pytest.mark.parametrize("numer", [0, *range(21, 100)])
+def test_wzorzec_testowy_odrzuca_numery_bez_konta(numer):
+    """Nazwy 00tst i 21tst..99tst nie mają konta w DNS (MF używa 01..20): nie wolno ich otworzyć."""
+    host = f"taxdocumentstorage{numer:02d}tst.blob.core.windows.net"
+    assert TESTOWE.porty_hosta(host) is None
+
+
+def test_rozdzial_produkcji_i_testu_na_dwa_wzorce():
+    """Jeden wzorzec na oba środowiska wpuściłby nazwy testowe na produkcji (i odwrotnie)."""
+    assert PRODUKCJA.porty_hosta("taxdocumentstorage07tst.blob.core.windows.net") is None
+    assert TESTOWE.porty_hosta("taxdocumentstorage07.blob.core.windows.net") is None
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        "evil.blob.core.windows.net",
+        "taxdocumentstorage7.blob.core.windows.net",
+        "taxdocumentstorage007.blob.core.windows.net",
+        "taxdocumentstorage07.blob.core.windows.net.evil.com",
+        "xtaxdocumentstorage07.blob.core.windows.net",
+        "taxdocumentstorage07tsttst.blob.core.windows.net",
+        "taxdocumentstorage07.blob.core.windows.net\n",
+        "taxdocumentstorage07-blob.core.windows.net",
+        "blob.core.windows.net",
+        "taxdocumentstorage00tst.blob.core.windows.net",
+        "taxdocumentstorage21tst.blob.core.windows.net",
+        "taxdocumentstorage99tst.blob.core.windows.net",
+        # Cyfry spoza ASCII: `[0-9]` w regexie ich nie przyjmuje, `\d` przyjąłby (Unicode).
+        "taxdocumentstorage\u0660\u0667.blob.core.windows.net",
+        "taxdocumentstorage\uff10\uff17.blob.core.windows.net",
+    ],
+)
+def test_wzorzec_odrzuca_obce_nazwy(host):
+    assert DOMENY_Z_WZORCEM.porty_hosta(host) is None
+
+
+def test_wzorzec_magazynu_przechodzi_tunelem_na_sprawdzony_adres():
+    odpowiedz, proby = asyncio.run(
+        _rozmowa(_connect(f"{MAGAZYN}:443", _auth()), wyslij_po=b"put-blob", domeny=DOMENY_Z_WZORCEM)
+    )
+    assert odpowiedz.startswith(b"HTTP/1.1 200 Connection established\r\n\r\n")
+    assert odpowiedz.endswith(b"ECHO:put-blob")
+    assert proby == [("93.184.216.34", 443)]
+
+
+def test_wzorzec_z_kropka_koncowa_przechodzi_po_normalizacji():
+    odpowiedz, proby = asyncio.run(_rozmowa(_connect(f"{MAGAZYN}.:443", _auth()), domeny=DOMENY_Z_WZORCEM))
+    assert odpowiedz.startswith(b"HTTP/1.1 200 ")
+    assert proby == [("93.184.216.34", 443)]
+
+
+def test_wzorzec_tylko_na_porcie_443():
+    odpowiedz, proby = asyncio.run(_rozmowa(_connect(f"{MAGAZYN}:80", _auth()), domeny=DOMENY_Z_WZORCEM))
+    assert odpowiedz.startswith(b"HTTP/1.1 403 ")
+    assert proby == []
+
+
+def test_wzorzec_z_adresem_prywatnym_403():
+    odpowiedz, proby = asyncio.run(
+        _rozmowa(_connect(f"{MAGAZYN}:443", _auth()), adresy=["10.0.0.5"], domeny=DOMENY_Z_WZORCEM)
+    )
+    assert odpowiedz.startswith(b"HTTP/1.1 403 ")
+    assert proby == []
+
+
+@pytest.mark.parametrize(
+    "cel",
+    [
+        "evil.blob.core.windows.net:443",
+        "taxdocumentstorage07.blob.core.windows.net.evil.com:443",
+        "xtaxdocumentstorage07.blob.core.windows.net:443",
+        "taxdocumentstorage07.blob.core.windows.net\n:443",
+    ],
+)
+def test_obca_nazwa_azure_403_bez_polaczenia(cel):
+    odpowiedz, proby = asyncio.run(_rozmowa(_connect(cel, _auth()), domeny=DOMENY_Z_WZORCEM))
+    assert odpowiedz.startswith(b"HTTP/1.1 403 ")
+    assert proby == []
+
+
+def test_wzorzec_bez_hostow_to_wazna_lista():
+    assert wczytaj_liste_domen("wzorzec:mf-magazyn-jpk\nWZORZEC:mf-magazyn-jpk\n") == ListaDomen(
+        {}, frozenset({"mf-magazyn-jpk"})
+    )
+
+
+@pytest.mark.parametrize("wpis", ["wzorzec:nieznany", "wzorzec:mf-magazyn-jpk:443", "wzorzec:", "wzorzec:*"])
+def test_nieznany_wzorzec_to_blad(wpis):
+    with pytest.raises(ValueError, match="nieznany wzorzec"):
+        wczytaj_liste_domen(wpis)
+
+
 def test_lista_domen_z_deploy_to_hosty_z_kodu():
     """`deploy/proxy-domeny.txt` (instalowany jako lista proxy) = hosty, z którymi łączy się
     kod + Drive z A0. Domena dopisana albo zgubiona w jednym miejscu czerwieni test."""
     domeny = wczytaj_liste_domen((DEPLOY / "proxy-domeny.txt").read_bytes().decode("utf-8"))
-    assert domeny == {
+    assert domeny.wzorce == frozenset({"mf-magazyn-jpk", "mf-magazyn-jpk-tst"})
+    assert domeny.dokladne == {
         "api.ksef.mf.gov.pl": frozenset({443}),
         "api-test.ksef.mf.gov.pl": frozenset({443}),
         "api-demo.ksef.mf.gov.pl": frozenset({443}),
