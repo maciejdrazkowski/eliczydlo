@@ -181,7 +181,7 @@ def _pokaz_okres(ekran, okres: str) -> None:
     ],
 )
 def test_zalegla_odpowiedz_nie_zostawia_martwego_przycisku(
-    ekran, okno_z_powloka, okna, id_polecenia, przycisk
+    ekran, okno_z_powloka, okna, id_polecenia, przycisk, watek, monkeypatch
 ):
     """Użytkownik klika, przełącza podmiot zanim wynik wróci.
 
@@ -218,8 +218,15 @@ def test_zalegla_odpowiedz_nie_zostawia_martwego_przycisku(
         "przycisk został martwy — użytkownik nie ma jak powtórzyć operacji "
         "i nie dostał żadnego sygnału, że coś poszło nie tak"
     )
+    # Klik zleca pracę workerowi NIP_A, a kontekst jest już na NIP_B. Worker nie ma
+    # tu czego wykonywać, a prawdziwa generacja w tym układzie zawisała bieg CI (30 min).
+    # Podmieniamy wyłącznie oddanie zadania; rejestr rewizji, czyli to, co test
+    # sprawdza, zostaje prawdziwy.
+    zlecone: list[object] = []
+    monkeypatch.setattr(watek, "wykonaj", lambda *a, **k: zlecone.append(a[0]))
     przed = len(ekran._kontekst._wlasny._rewizje_w_locie.get(id_polecenia, ()))
     getattr(ekran, przycisk).click()
+    assert id_polecenia in zlecone
     assert len(ekran._kontekst._wlasny._rewizje_w_locie.get(id_polecenia, ())) == przed + 1, (
         "kliknięcie po przełączeniu podmiotu nie zleciło pracy"
     )
