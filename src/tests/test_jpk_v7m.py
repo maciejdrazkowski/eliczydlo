@@ -646,3 +646,58 @@ def test_config_bez_formy_prawnej_odmawia_zamiast_zgadnac_osobe_fizyczna(conn, t
     cfg_bez_formy = core_config.wczytaj(sciezka_config=plik)
     with pytest.raises(KonfiguracjaError, match="forma_prawna"):
         v7m.generuj(conn, cfg_bez_formy, _OKRES, data_wytworzenia=datetime(2026, 11, 20))
+
+
+def _zaliczka_marcowa(conn) -> int:
+    """ZAL: wpłata 10.03, faktura wystawiona 02.04. Netto 1000,00 i VAT 230,00 to kwoty
+    zaliczki z wzoru art. 106f ust. 1 pkt 3 dla 1230,00 brutto przy 23%."""
+    zal = _dodaj_fakture_sprzedazy(
+        conn, numer="ZAL/2026/1", data="2026-04-02", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET seria = 'ZAL', data_sprzedazy = '2026-03-10', "
+        "netto = '1000.00', vat = '230.00', brutto = '1230.00' WHERE id = ?",
+        (zal,),
+    )
+    conn.commit()
+    rv.zasilanie_sprzedaz(conn, zal)
+    return zal
+
+
+def test_zaliczka_wplacona_w_marcu_a_wystawiona_w_kwietniu_jest_w_deklaracji_za_marzec(conn, cfg, walidator):
+    _zaliczka_marcowa(conn)
+
+    marzec = v7m.generuj(conn, cfg, "2026-03", data_wytworzenia=datetime(2026, 4, 20, 8, 0, 0))
+    assert walidator.waliduj(marzec.xml_bytes).ok is True
+    # Data otrzymania zapłaty (P_6) idzie do DataSprzedazy, data wystawienia zostaje osobno.
+    assert b"<DataWystawienia>2026-04-02</DataWystawienia>" in marzec.xml_bytes
+    assert b"<DataSprzedazy>2026-03-10</DataSprzedazy>" in marzec.xml_bytes
+    assert b"<K_19>1000.00</K_19>" in marzec.xml_bytes
+    assert b"<K_20>230.00</K_20>" in marzec.xml_bytes
+
+    kwiecien = v7m.generuj(conn, cfg, "2026-04", data_wytworzenia=datetime(2026, 5, 20, 8, 0, 0))
+    assert len(kwiecien.dane.sprzedaz) == 0
+
+
+def test_rozliczenie_w_kwietniu_wnosi_do_jpk_tylko_pozostala_czesc(conn, cfg, walidator):
+    zal = _zaliczka_marcowa(conn)
+    roz = _dodaj_fakture_sprzedazy(
+        conn, numer="ROZ/2026/1", data="2026-04-30", pozycje=(("23", "3000.00", "690.00"),)
+    )
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET seria = 'ROZ', netto = '2000.00', vat = '460.00', "
+        "brutto = '2460.00', netto_przychodu = '3000.00' WHERE id = ?",
+        (roz,),
+    )
+    conn.execute(
+        "INSERT INTO rozliczenie_zaliczki (rozliczenie_id, zaliczka_id) VALUES (?, ?)", (roz, zal)
+    )
+    conn.commit()
+    rv.zasilanie_sprzedaz(conn, roz)
+
+    kwiecien = v7m.generuj(conn, cfg, "2026-04", data_wytworzenia=datetime(2026, 5, 20, 8, 0, 0))
+    assert walidator.waliduj(kwiecien.xml_bytes).ok is True
+    # Pełne zamówienie 3000,00 minus zaliczka 1000,00 netto; VAT 690,00 minus 230,00.
+    assert b"<K_19>2000.00</K_19>" in kwiecien.xml_bytes
+    assert b"<K_20>460.00</K_20>" in kwiecien.xml_bytes
+    assert b"<DowodSprzedazy>ROZ/2026/1</DowodSprzedazy>" in kwiecien.xml_bytes
