@@ -13,7 +13,7 @@ z funkcji, które program ma:
 | podatki i składki z terminami i rachunkami | `uslugi.rozliczenie.platnosci_miesiaca` (krok 6 — ta sama pozycja co ekran Płatności) |
 | porównanie z poprzednim miesiącem | te same funkcje dla miesiąca poprzedniego |
 | otwarte sprawy | `uslugi.skrzynka.skrzynka_pracy` |
-| czy miesiąc jest zamknięty | `kpir.zamkniecie.czy_zamkniety` — miesiąc otwarty dostaje oznaczenie „wstępne" |
+| czy miesiąc jest zamknięty | `kpir.zamkniecie.czy_zamkniety` — oznaczenie „wstępne" dostaje miesiąc otwarty oraz miesiąc, którego kwoty narastająco obejmują otwarty wcześniejszy miesiąc |
 
 Tekst składa się z szablonów zdań (`tekst_podsumowania`) z liczb, które
 dały powyższe funkcje. Żadnego modelu językowego tu nie ma i być nie
@@ -127,8 +127,12 @@ class DanePodsumowania:
     """Komplet podsumowania jednego miesiąca + gotowy tekst."""
 
     okres: str
-    #: `True` = miesiąc otwarty albo trwa — liczby są WSTĘPNE.
+    #: `True` = liczby są WSTĘPNE: miesiąc otwarty ALBO kwoty narastająco
+    #: obejmują otwarty wcześniejszy miesiąc roku.
     wstepne: bool
+    #: `True` = SAM miesiąc jest zamknięty. Rozdziela powód `wstepne`,
+    #: żeby pierwsze zdanie tekstu mówiło o prawdziwej przyczynie.
+    miesiac_zamkniety: bool
     ksiega: KwotyKsiegi
     #: Pozycje kroku 6 (Płatności) — kwoty, terminy, odbiorcy i rachunki
     #: są w nich gotowe; pozycja z niepoliczoną kwotą niesie powód w
@@ -198,6 +202,21 @@ def _kwoty_do_okresu(
     return (przychod, koszty) if znaleziono else (None, None)
 
 
+def _narastajaco_z_otwartym_wczesniejszym(
+    conn: sqlite3.Connection, stan: StanKsiegi, okres: str
+) -> bool:
+    """`True`, gdy którykolwiek WCZEŚNIEJSZY miesiąc tego roku z wpisem
+    jest otwarty — sumy narastające i wyliczone z nich podatki mogą się
+    wtedy jeszcze zmienić, choć sam `okres` jest zamknięty: zamknięcie
+    miesiąca nie wymaga zamknięcia wcześniejszych. `stan_ksiegi`
+    wymienia tylko miesiące z wpisami, więc pusty miesiąc kwot
+    narastających nie zmienia i o nim tu nie pytamy."""
+    for m in stan.miesiace:
+        if m.miesiac < okres and not kpir_zamkniecie.czy_zamkniety(conn, m.miesiac):
+            return True
+    return False
+
+
 def _porownanie(
     nazwa: str, teraz: Decimal | None, wczesniej: Decimal | None
 ) -> Porownanie | None:
@@ -254,9 +273,10 @@ def dane_podsumowania(
     dzisiaj: date | None = None,
 ) -> DanePodsumowania:
     """Komplet podsumowania miesiąca `okres` ('RRRR-MM') — czysty ODCZYT
-    składający istniejące funkcje. Miesiąc otwarty dostaje `wstepne=True`
-    i odpowiednie zdanie w tekście; spółka dostaje odmowę od bramy
-    `wymagaj_kpir`, nie pół podsumowania.
+    składający istniejące funkcje. `wstepne=True` dostaje miesiąc otwarty
+    oraz miesiąc zamknięty, którego kwoty narastająco obejmują otwarty
+    wcześniejszy miesiąc roku (`miesiac_zamkniety` rozstrzyga powód);
+    spółka dostaje odmowę od bramy `wymagaj_kpir`, nie pół podsumowania.
 
     `dzisiaj` jest datą wytworzenia (testy podają własną; domyślnie
     zegar komputera). Awaria JEDNEGO źródła nie gasi podsumowania:
@@ -269,6 +289,7 @@ def dane_podsumowania(
     zamkniety = kpir_zamkniecie.czy_zamkniety(conn, okres)
     rok = int(okres[:4])
     stan = stan_ksiegi(conn, rok)
+    otwarte_wczesniejsze = _narastajaco_z_otwartym_wczesniejszym(conn, stan, okres)
     teraz = _wpis_miesiaca(stan, okres)
     przychod_narastajaco, koszty_narastajaco = _kwoty_do_okresu(conn, okres)
 
@@ -352,7 +373,8 @@ def dane_podsumowania(
 
     szkielet = DanePodsumowania(
         okres=okres,
-        wstepne=not zamkniety,
+        wstepne=not zamkniety or otwarte_wczesniejsze,
+        miesiac_zamkniety=zamkniety,
         ksiega=KwotyKsiegi(
             przychod=teraz[0] if teraz is not None else None,
             koszty=teraz[1] if teraz is not None else None,
@@ -429,11 +451,19 @@ def tekst_podsumowania(dane: DanePodsumowania) -> str:
     teście porównuje wynik bajt w bajt."""
     nazwa = nazwa_miesiaca(dane.okres)
     akapity: list[str] = []
-    stan = (
-        "Liczby są wstępne — miesiąc nie jest zamknięty i może się jeszcze zmienić."
-        if dane.wstepne
-        else "Miesiąc jest zamknięty, liczby są ostateczne."
-    )
+    if not dane.wstepne:
+        stan = "Miesiąc jest zamknięty, liczby są ostateczne."
+    elif dane.miesiac_zamkniety:
+        stan = (
+            "Miesiąc jest zamknięty, ale kwoty od początku roku obejmują "
+            "jeszcze otwarte wcześniejsze miesiące — sumy narastające i "
+            "policzone z nich podatki są wstępne."
+        )
+    else:
+        stan = (
+            "Liczby są wstępne — miesiąc nie jest zamknięty i może się "
+            "jeszcze zmienić."
+        )
     akapity.append(f"Podsumowanie miesiąca {nazwa}. {stan}")
 
     ksiega = dane.ksiega

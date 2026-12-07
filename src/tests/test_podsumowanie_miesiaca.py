@@ -196,6 +196,7 @@ def test_tekst_podsumowania_zloty_wzorzec_calego_tekstu():
     dane = DanePodsumowania(
         okres=OKRES,
         wstepne=False,
+        miesiac_zamkniety=True,
         ksiega=KwotyKsiegi(
             przychod=Decimal("2500.00"),
             koszty=Decimal("300.00"),
@@ -301,6 +302,7 @@ def test_tekst_podsumowania_miesiac_wstepny_i_pusty():
     dane = DanePodsumowania(
         okres="2026-09",
         wstepne=True,
+        miesiac_zamkniety=False,
         ksiega=KwotyKsiegi(
             przychod=None,
             koszty=None,
@@ -336,10 +338,12 @@ def test_tekst_podsumowania_miesiac_wstepny_i_pusty():
 
 
 def test_zamkniety_miesiac_akapity_z_recznie_policzonymi_kwotami(cfg_conn):
-    """Sierpień zamknięty: przychód 700 + 800 = 1500, koszty 200, dochód
-    1300; narastająco z lipcem (1000) = 2500 / 200 / 2300. Porównania
-    liczone z tych samych liczb: +500 (50,00%), +200 (procent nie ma
-    podstawy — poprzedni miesiąc miał 0 kosztów), +300 (30,00%)."""
+    """Sierpień zamknięty, ale lipiec z wpisem jeszcze otwarty: przychód
+    700 + 800 = 1500, koszty 200, dochód 1300; narastająco z lipcem
+    (1000) = 2500 / 200 / 2300. Porównania liczone z tych samych liczb:
+    +500 (50,00%), +200 (procent nie ma podstawy — poprzedni miesiąc
+    miał 0 kosztów), +300 (30,00%). Kwoty miesiąca są ostateczne, ale
+    narastająco obejmuje otwarty lipiec, więc liczby są „wstępne”."""
     cfg, conn = cfg_conn
     _wpis(conn, okres=LIPCIE, przychod="1000.00")
     _wpis(conn, okres=OKRES, przychod="700.00")
@@ -351,10 +355,13 @@ def test_zamkniety_miesiac_akapity_z_recznie_policzonymi_kwotami(cfg_conn):
     dane = podsumowanie.dane_podsumowania(cfg, conn, OKRES, dzisiaj=date(2026, 9, 1))
     akapity = dane.tekst.split("\n\n")
 
-    assert dane.wstepne is False
+    assert dane.wstepne is True
+    assert dane.miesiac_zamkniety is True
     assert akapity[0] == (
         "Podsumowanie miesiąca sierpień 2026. "
-        "Miesiąc jest zamknięty, liczby są ostateczne."
+        "Miesiąc jest zamknięty, ale kwoty od początku roku obejmują "
+        "jeszcze otwarte wcześniejsze miesiące — sumy narastające i "
+        "policzone z nich podatki są wstępne."
     )
     assert akapity[1] == (
         "Przychód: 1500,00 zł, koszty: 200,00 zł, dochód: 1300,00 zł."
@@ -380,6 +387,54 @@ def test_zamkniety_miesiac_akapity_z_recznie_policzonymi_kwotami(cfg_conn):
         ("Koszty", Decimal("200.00"), Decimal("0.00")),
         ("Dochód", Decimal("1300.00"), Decimal("1000.00")),
     ]
+
+
+def test_zamkniety_miesiac_z_otwartym_wczesniejszym_ma_liczby_wstepne(cfg_conn):
+    """Sierpień zamknięty, lipiec z wpisem otwarty: kwoty narastająco
+    obejmują otwarty miesiąc, więc liczby są „wstępne”, choć SAM sierpień
+    jest zamknięty — pierwsze zdanie mówi o otwartych wcześniejszych,
+    nie o sierpniu."""
+    cfg, conn = cfg_conn
+    _wpis(conn, okres=LIPCIE, przychod="1000.00")
+    _wpis(conn, okres=OKRES, przychod="700.00")
+    uslugi_kpir.zamknij_miesiac_i_eksportuj(
+        cfg, conn, OKRES, kontekst=kontekst_testowy("test podsumowania")
+    )
+
+    dane = podsumowanie.dane_podsumowania(cfg, conn, OKRES, dzisiaj=date(2026, 9, 1))
+
+    assert dane.miesiac_zamkniety is True
+    assert dane.wstepne is True
+    assert dane.tekst.split("\n\n")[0] == (
+        "Podsumowanie miesiąca sierpień 2026. "
+        "Miesiąc jest zamknięty, ale kwoty od początku roku obejmują "
+        "jeszcze otwarte wcześniejsze miesiące — sumy narastające i "
+        "policzone z nich podatki są wstępne."
+    )
+
+
+def test_zamkniety_rok_z_podrzadem_ma_liczby_ostateczne(cfg_conn):
+    """Lipiec i sierpień oba zamknięte: kwoty narastających nie obejmują
+    żadnego otwartego miesiąca, więc sierpień nie jest „wstępny” — flaga
+    nie zapala się od samego zamknięcia miesiąca."""
+    cfg, conn = cfg_conn
+    _wpis(conn, okres=LIPCIE, przychod="1000.00")
+    _wpis(conn, okres=OKRES, przychod="700.00")
+    uslugi_kpir.zamknij_miesiac_i_eksportuj(
+        cfg, conn, LIPCIE, kontekst=kontekst_testowy("test podsumowania")
+    )
+    uslugi_kpir.zamknij_miesiac_i_eksportuj(
+        cfg, conn, OKRES, kontekst=kontekst_testowy("test podsumowania")
+    )
+
+    dane = podsumowanie.dane_podsumowania(cfg, conn, OKRES, dzisiaj=date(2026, 9, 1))
+
+    assert dane.miesiac_zamkniety is True
+    assert dane.wstepne is False
+    assert dane.tekst.split("\n\n")[0] == (
+        "Podsumowanie miesiąca sierpień 2026. "
+        "Miesiąc jest zamknięty, liczby są ostateczne."
+    )
 
 
 def test_zamkniety_miesiac_zobowiazania_z_terminami_i_rachunkami(cfg_conn):
