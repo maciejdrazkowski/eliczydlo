@@ -8,7 +8,7 @@ WYŁĄCZNIE przełożenie argumentów na wywołanie funkcji domenowej — zero
 logiki, zero decyzji, żeby kolejka wątku roboczego mogła wołać wszystko
 jednym, jednolitym protokołem.
 
-SIEDEM wyjątków, nazwanych i POLICZONYCH (— nagłówek
+OSIEM wyjątków, nazwanych i POLICZONYCH (— nagłówek
 mówił „DWA", a rozgałęzień było cztery, i dwie funkcje nazywały się
 „DRUGI wyjątek").
 
@@ -24,6 +24,10 @@ mówił „DWA", a rozgałęzień było cztery, i dwie funkcje nazywały się
 7. `wystaw_fakture_z_planu` — sprawdzenie przed numerem po torze faktury:
    owijka KPiR albo lustro toru ksiąg (`uslugi.ksiegi_dokumenty
    .sprawdz_przed_numerem`).
+8. `wystaw_zaliczke_lub_rozliczenie` — ZAL i ROZ istnieją tylko w KPiR, więc
+   spółka dostaje odmowę (`faktury.zaliczka_tylko_kpir`) PRZED rezerwacją
+   numeru i wysyłką. To jedyne wejście do wystawienia ZAL/ROZ, więc odmowa
+   zostaje tu, a nie tylko w powłoce: okno i CLI nie mogą jej ominąć.
 
 Każdy z nich wybiera kompozycję toru księgowego po `cfg`, bo tor KPiR i
 tor ksiąg rachunkowych mają dla tych czynności DWIE różne kompozycje w

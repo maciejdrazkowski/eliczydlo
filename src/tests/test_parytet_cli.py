@@ -72,6 +72,11 @@ _HISTORIA = (
     "`dane/eksport/dziennik-zdarzen.jsonl` albo z bazy"
 )
 _TYLKO_OKNO: dict[Klucz, str] = {
+    ("eliczydlo.uslugi.faktury", "zaliczki_do_rozliczenia"): (
+        "odczyt zaliczek do ROZ (SELECT i odtworzenie, bez zapisu); wołane przez "
+        "`wystaw_zaliczke_lub_rozliczenie`, które CLI woła z `zaliczki_ids`; "
+        "`faktury rozliczenie` podaje numery, adapter rozwiązuje je sam"
+    ),
     ("eliczydlo.core.kwoty", "formatuj_procent"): _POMOCNIK,
     ("eliczydlo.uslugi.straty", "wiersze_roku"): (
         "zestawienie wierszy strat dla okna i strony, złożone z `lista_strat` i "
