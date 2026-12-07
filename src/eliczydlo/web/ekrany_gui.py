@@ -110,6 +110,7 @@ EKRANY: tuple[EkranGui, ...] = (
     EkranGui("ryczalt", "ryczalt", "Ryczałt", "Podatki i deklaracje", TOR_KPIR, "2"),
     EkranGui("cit", "cit", "Podatek CIT", "Podatki i deklaracje", TOR_KSIEGI_HANDLOWE, "4"),
     EkranGui("vat_jpk", "vat_jpk", "VAT i JPK", "Podatki i deklaracje", TOR_OBA, "4"),
+    EkranGui("ile_odlozyc", "ile_odlozyc", "Ile odłożyć", "Podatki i deklaracje", TOR_OBA, "3"),
     EkranGui("rozliczenie_roczne", "rozliczenie_roczne", "Rozliczenie roczne", "Podatki i deklaracje", TOR_KPIR, "4"),
     EkranGui("kontrahenci", "kontrahenci", "Kontrahenci", "Kartoteki", TOR_OBA, "2"),
     EkranGui("rachunki_bankowe", "rachunki_bankowe", "Rachunki bankowe", "Kartoteki", TOR_OBA, "5"),

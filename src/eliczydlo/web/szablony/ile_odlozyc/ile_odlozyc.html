@@ -1,0 +1,90 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import komunikat with context %}
+{% from "rozliczenie/_wspolne.html" import wybor_okresu %}
+{% block tytul %}Ile odłożyć{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/rozliczenie.css') }}">{% endblock %}
+{% block podtytul %}<p class="podtytul">Rezerwa podatkowa przy wpłatach klientów — {{ okres_nazwa }}</p>{% endblock %}
+{% block akcje %}{{ wybor_okresu(okres) }}{% endblock %}
+{% block tresc %}
+{% if odmowa %}
+<section>
+  {{ komunikat("blad", "Nie udało się wczytać rezerwy za ten okres. " ~ odmowa) }}
+</section>
+{% elif dane %}
+<section aria-labelledby="naglowek-wplat">
+  <div class="karta-naglowek"><h2 id="naglowek-wplat">Wpłaty klientów w {{ okres }}</h2></div>
+  {% if not dane.wiersze %}
+    {{ komunikat("info", "Brak wpłat klientów w wyciągach za " ~ okres ~ ". Rezerwa miesiąca poniżej liczy się dalej z księgi i rejestrów.") }}
+  {% else %}
+    <div class="tabela-przewijana">
+      <table class="tabela" id="ile-odlozyc-wplaty">
+        <thead><tr><th scope="col">Data</th><th scope="col" class="liczba">Kwota</th><th scope="col">Faktura</th><th scope="col" class="liczba">VAT z faktury</th></tr></thead>
+        <tbody>
+        {% for w in dane.wiersze %}
+          <tr>
+            <td data-label="Data">{{ w.data }}</td>
+            <td data-label="Kwota" class="liczba">{{ w.kwota }}</td>
+            <td data-label="Faktura">{{ w.faktura }}</td>
+            <td data-label="VAT z faktury" class="liczba">{{ w.vat }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+  <div class="kafelki kafelki-wyliczen" id="kafle-odlozyc">
+    <div class="kafelek">
+      <span class="kafelek-ikona" aria-hidden="true"><svg class="ikona"><use href="{{ statyka('ikony.svg') }}#portfel"/></svg></span>
+      <div class="podpis">VAT z dopasowanych wpłat<span class="wizualnie-ukryty">: </span></div>
+      <div class="wartosc">{{ dane.vat.napis }}</div>
+    </div>
+    <div class="kafelek">
+      <span class="kafelek-ikona" aria-hidden="true"><svg class="ikona"><use href="{{ statyka('ikony.svg') }}#podatek"/></svg></span>
+      <div class="podpis">PIT — zaliczka miesiąca<span class="wizualnie-ukryty">: </span></div>
+      <div class="wartosc">{{ dane.pit.napis }}</div>
+    </div>
+    <div class="kafelek">
+      <span class="kafelek-ikona" aria-hidden="true"><svg class="ikona"><use href="{{ statyka('ikony.svg') }}#puls"/></svg></span>
+      <div class="podpis">Składka zdrowotna<span class="wizualnie-ukryty">: </span></div>
+      <div class="wartosc">{{ dane.zdrowotna.napis }}</div>
+    </div>
+    <div class="kafelek kafelek-ok">
+      <span class="kafelek-ikona" aria-hidden="true"><svg class="ikona"><use href="{{ statyka('ikony.svg') }}#ok"/></svg></span>
+      <div class="podpis">Odłóż razem<span class="wizualnie-ukryty">: </span></div>
+      <div class="wartosc">{{ dane.razem.napis }}</div>
+    </div>
+  </div>
+  {% if dane.pit.powod %}<p class="podtytul">PIT i składka: {{ dane.pit.powod }}</p>{% endif %}
+  {% if dane.vat.powod %}<p class="podtytul">VAT: {{ dane.vat.powod }}.</p>{% endif %}
+  {% for uwaga in dane.uwagi %}<p class="podtytul">{{ uwaga }}</p>{% endfor %}
+</section>
+{% endif %}
+{% if odmowa_zestawienia %}
+<section>
+  {{ komunikat("blad", "Nie udało się wczytać zestawienia roku. " ~ odmowa_zestawienia) }}
+</section>
+{% elif zestawienie %}
+<section aria-labelledby="naglowek-zestawienia">
+  <div class="karta-naglowek"><h2 id="naglowek-zestawienia">Należne a wpłacone w {{ zestawienie.rok }}</h2></div>
+  <div class="tabela-przewijana">
+    <table class="tabela" id="ile-odlozyc-zestawienie">
+      <thead><tr><th scope="col">Podatek / składka</th><th scope="col" class="liczba">Należne na dziś</th><th scope="col" class="liczba">Wpłacone</th><th scope="col" class="liczba">Różnica</th></tr></thead>
+      <tbody>
+      {% for w in zestawienie.wiersze %}
+        <tr>
+          <td data-label="Podatek / składka">{{ w.nazwa }}</td>
+          <td data-label="Należne na dziś" class="liczba">{{ w.nalezne.napis }}</td>
+          <td data-label="Wpłacone" class="liczba">{{ w.wplacone }}</td>
+          <td data-label="Różnica" class="liczba">{{ w.roznica }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% for uwaga in zestawienie.uwagi %}<p class="podtytul">{{ uwaga }}</p>{% endfor %}
+  {% for w in zestawienie.wiersze %}
+    {% if w.nalezne.powod %}<p class="podtytul">{{ w.nazwa }}: {{ w.nalezne.powod }}</p>{% endif %}
+  {% endfor %}
+</section>
+{% endif %}
+{% endblock %}

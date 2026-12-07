@@ -52,6 +52,7 @@ from eliczydlo.gui.screens.historia import EkranHistoria
 from eliczydlo.gui.screens.import_historii import EkranImportHistorii
 from eliczydlo.gui.screens.kontrahenci import EkranKontrahenci
 from eliczydlo.gui.screens.kontrola_miesiaca import EkranKontrolaMiesiaca
+from eliczydlo.gui.screens.ile_odlozyc import EkranIleOdlozyc
 from eliczydlo.gui.screens.ksiega import EkranKsiega
 from eliczydlo.gui.screens.ksiegi_dziennik import EkranDziennik
 from eliczydlo.gui.screens.ksiegi_obroty_salda import EkranObrotySalda
@@ -290,6 +291,10 @@ _GRUPY: tuple[Grupa, ...] = (
             # „Podatki" powyżej, tylko dla spółki.
             Pozycja("Podatek CIT", "podatki", "cit", TYLKO_KSIEGI_HANDLOWE),
             Pozycja("VAT i JPK", "wyliczenia", "vat_jpk"),
+            # Rezerwa przy wpłatach i zestawienie „należne a wpłacone"
+            # — dla OBU form prawnych: JDG liczy PIT i składkę, spółka
+            # CIT; VAT wspólny.
+            Pozycja("Ile odłożyć", "podatki", "ile_odlozyc"),
             Pozycja(
                 "Rozliczenie roczne",
                 "kalendarz",
@@ -623,6 +628,7 @@ class OknoGlowne(QMainWindow):
         self._ekran_kontrahenci = EkranKontrahenci(cfg, watek)
         self._ekran_import_historii = EkranImportHistorii(cfg, watek)
         self._ekran_srodki_trwale = EkranSrodkiTrwale(cfg, watek)
+        self._ekran_ile_odlozyc = EkranIleOdlozyc(cfg, watek)
         self._ekran_podatki = EkranPodatki(cfg, watek, stan) if kpir else None
         self._ekran_ryczalt = EkranRyczalt(cfg, watek, stan) if kpir else None
         self._ekran_rachunki_bankowe = EkranRachunkiBankowe(cfg, watek)
@@ -690,6 +696,7 @@ class OknoGlowne(QMainWindow):
             "srodki_trwale": self._ekran_srodki_trwale,
             "podatki": self._ekran_podatki,
             "ryczalt": self._ekran_ryczalt,
+            "ile_odlozyc": self._ekran_ile_odlozyc,
             "rachunki_bankowe": self._ekran_rachunki_bankowe,
             "profile_podatkowe": self._ekran_profile_podatkowe,
             "profile_ubezpieczeniowe": self._ekran_profile_ubezpieczeniowe,

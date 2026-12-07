@@ -145,6 +145,7 @@ from eliczydlo.uslugi import kalendarz as uslugi_kalendarz
 from eliczydlo.uslugi import mail as uslugi_mail
 from eliczydlo.uslugi import ksef as uslugi_ksef
 from eliczydlo.uslugi import teka as uslugi_teka
+from eliczydlo.uslugi import ile_odlozyc as uslugi_ile_odlozyc
 from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
@@ -2730,6 +2731,25 @@ def pobierz_prognoze_gotowki(
     wyłącznie bazę i woła istniejące wyliczenia programu; ta sama
     funkcja co CLI `prognoza gotowki`."""
     return uslugi_prognoza_gotowki.prognoza_gotowki(cfg, conn)
+
+
+def pobierz_ile_odlozyc(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
+) -> uslugi_ile_odlozyc.DaneIleOdlozyc:
+    """Czysty odczyt rezerwy miesiąca (ekran „Ile odłożyć”) —
+    `uslugi.ile_odlozyc.ile_odlozyc` czyta wyłącznie bazę; kontrakt
+    `dzisiaj=None` (dziś) jest właściwy dla ekranu, testy podają dzień
+    jawny."""
+    return uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, okres)
+
+
+def pobierz_zestawienie_nalezne_wplacone(
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst
+) -> uslugi_ile_odlozyc.DaneZestawieniaRocznego:
+    """Czysty odczyt zestawienia „należne a wpłacone na dziś” za `rok` —
+    `uslugi.ile_odlozyc.zestawienie_roczne`, ta sama funkcja co pod CLI
+    `podatki ile-odlozyc`."""
+    return uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, rok)
 
 
 def zapisz_kod_qr_przelewu(

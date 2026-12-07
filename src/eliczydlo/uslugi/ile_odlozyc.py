@@ -1,0 +1,600 @@
+"""„Ile odłożyć” — rezerwa podatkowa przy wpłacie klienta i zestawienie
+należne a wpłacone na dziś.
+
+Funkcje tego modułu są CZYSTYM ODCZYTEM: czytają bazę i wołają wyłącznie
+istniejące wyliczenia programu (`uslugi.podatki.dane_zaliczki`,
+`jpk.dane.zbierz`, `uslugi.cit.zaliczka`, `podatki.wplaty`). Niczego nie
+liczą drugi raz i nie otwierają żadnego połączenia sieciowego — ten sam
+kontrakt co `uslugi.rozliczenie.platnosci_miesiaca`, z którego tu
+korzysta ekran „Ile odłożyć” (okno, strona i CLI `podatki ile-odlozyc`).
+
+## Co jest kwotą WPŁATY, a co kwotą MIESIĄCA
+
+Z wpłaty klienta program umie powiedzieć DOKŁADNIE jedno: ile VAT-u
+niesie faktura, którą ta wpłata rozlicza (`faktura_sprzedazy.vat`,
+policzony przy wystawieniu). Zaliczka PIT i składka zdrowotna NIE DAJĄ
+się uczciwie przypisać do pojedynczej wpłaty: przychód wchodzi do KPiR
+z datą faktury, składka ma miesięczne minimum (432,54 zł w 2026 r.),
+a zaliczka zaokrągla się do pełnych złotych — każde „przyrostowe”
+dzielenie byłoby drugim silnikiem podatkowym albo zgadywaniem. Dlatego
+rezerwa PIT i zdrowotnej jest tu kwotą ZA CAŁY MIESIĄC wpłaty, liczoną
+tym samym silnikiem co zakładka Płatności, i ekran mówi to wprost.
+
+## Braki danych to „nieznana”, nie zero
+
+Składnik ma trzy stany: `kwota` (znana), `nieznana` (program odmawia z
+powodem — brak profilu, brak stawek na rok, ryczałt, zmiana formy w
+ciągu roku, brak zbiegu tytułów, wpłata bez dopasowanej faktury) i
+`nie_dotyczy` (spółka nie płaci PIT ani składki zdrowotnej
+przedsiębiorcy, JDG nie płaci zaliczek CIT). Zero pojawia się wyłącznie
+tam, gdzie jest FAKTEM z rejestrów: pusty miesiąc VAT w rejestrach to
+prawdziwe zero należnego, wpłata bez dopasowanej faktury to NIE jest
+zero VAT-u.
+"""
+
+from __future__ import annotations
+
+import calendar
+import sqlite3
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+from typing import Literal
+
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kwoty import formatuj_kwote
+from eliczydlo.jpk import dane as jpk_dane
+from eliczydlo.ksiegi import model as ksiegi_model
+from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import rejestr_regul, stawki, wplaty
+from eliczydlo.podatki.cit import DzienPozaOkresemError, ProfilCitNieustalonyError
+from eliczydlo.podatki.deklaracja import FormaOpodatkowaniaNieobslugiwanaError
+from eliczydlo.podatki.ubezpieczenie import (
+    BrakOkresuUbezpieczeniaError,
+    ZakresSkladekNieobslugiwanyError,
+)
+from eliczydlo.uslugi import cit as uslugi_cit
+from eliczydlo.uslugi import ksiegi_dokumenty
+from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.uslugi.okres_dzialalnosci import (
+    sprawdz_okres_w_zakresie_dzialalnosci,
+)
+
+#: Odmowy silnika zaliczki/składki, które ekran pokazuje jako „nieznana”
+#: z powodem. Każdy INNY wyjątek leci w górę nietknięty — ta sama
+#: reguła co w `uslugi.podatki` (patrz komentarz przy liście kontrolnej
+#: rozliczenia rocznego): ekran ma pokazać stan „nie wiem”, gdy domena
+#: odmowę przewidziała, i spaść, gdy nie.
+_POWODY_NIEZNANEJ = (
+    stawki.BrakStawekDlaRokuError,
+    rejestr_regul.BrakRegulyError,
+    FormaOpodatkowaniaNieobslugiwanaError,
+    BrakOkresuUbezpieczeniaError,
+    ZakresSkladekNieobslugiwanyError,
+)
+
+Status = Literal["kwota", "nieznana", "nie_dotyczy"]
+
+
+@dataclass(frozen=True)
+class Skladnik:
+    """Jedna kwota zestawienia albo jej brak z powodem.
+
+    `powod` jest niepusty WYŁĄCZNIE przy statusie innym niż `kwota` —
+    to zdanie dla właściciela („dlaczego nie widzę liczby”), nie
+    opis pozycji."""
+
+    status: Status
+    kwota: Decimal | None
+    powod: str
+
+    @classmethod
+    def kwota_z(cls, kwota: Decimal) -> "Skladnik":
+        return cls(status="kwota", kwota=kwota, powod="")
+
+    @classmethod
+    def nieznana(cls, powod: str) -> "Skladnik":
+        return cls(status="nieznana", kwota=None, powod=powod)
+
+    @classmethod
+    def nie_dotyczy(cls, powod: str) -> "Skladnik":
+        return cls(status="nie_dotyczy", kwota=None, powod=powod)
+
+    def napis(self) -> str:
+        """Gotowy napis do komórki: kwota, „—” albo „nie dotyczy”.
+        Zero wypisuje się jak każda kwota — jest twierdzeniem z
+        rejestrów, myślnik jest brakiem wiedzy."""
+        if self.status == "kwota":
+            assert self.kwota is not None
+            return f"{formatuj_kwote(self.kwota)} zł"
+        if self.status == "nie_dotyczy":
+            return "nie dotyczy"
+        return "—"
+
+
+def _zsumuj(skladniki: tuple[Skladnik, ...]) -> Skladnik:
+    """Suma składników: liczona tylko wtedy, gdy żaden nie jest
+    „nieznana” — suma z nieznanym składnikiem nie jest sumą („VAT + 0”
+    twierdziłoby, że nieznany składnik wynosi zero). „Nie dotyczy”
+    wchodzi jako prawdziwe zero tego podmiotu."""
+    for s in skladniki:
+        if s.status == "nieznana":
+            return Skladnik.nieznana(s.powod)
+    suma = sum((s.kwota for s in skladniki if s.kwota is not None), Decimal("0"))
+    return Skladnik.kwota_z(suma)
+
+
+def _pierwszy_dzien(okres: str) -> date:
+    return date(int(okres[:4]), int(okres[5:7]), 1)
+
+
+def _ostatni_dzien(okres: str) -> date:
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    return date(rok, miesiac, calendar.monthrange(rok, miesiac)[1])
+
+
+# ---------------------------------------------------------------------
+# Rezerwa przy wpłatach klienta za miesiąc
+# ---------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class WierszWplatyKlienta:
+    """Jedna wpłata klienta (wpływ w wyciągu) miesiąca.
+
+    `vat` to kwota VAT z dopasowanej faktury sprzedaży — dokładnie ta
+    sama liczba, którą program policzył przy wystawieniu, nigdy podział
+    brutto „z głowy”. `faktura` jest pusta, gdy wpłata nie ma
+    dopasowania (wtedy `vat` jest „nieznana”). Kwoty jako `Decimal`:
+    okno i strona biorą `vat_tekst`/`kwota_tekst`, których nie wolno im
+    liczyć (reguła 3 testu architektury)."""
+
+    pozycja_id: int
+    data: str
+    kwota_tekst: str
+    faktura: str
+    vat_tekst: str
+    vat: Decimal | None
+    powod_vat: str
+
+
+@dataclass(frozen=True)
+class DaneIleOdlozyc:
+    """Komplet ekranu „Ile odłożyć” za miesiąc: wpłaty klientów z VAT-em
+    per wpłata, rezerwa miesiąca (VAT, PIT, zdrowotna) i uwagi.
+
+    `pit`/`zdrowotna` są kwotami ZA CAŁY miesiąc (`uwagi` niesie to
+    zdanie); `vat` sumuje VAT z faktur dopasowanych do wpłat miesiąca i
+    jest „nieznana”, gdy CHOĆ JEDNA wpłata nie ma dopasowania — suma z
+    nieznanym składnikiem nie jest sumą. `razem` łączy trzy składniki i
+    znika w „—”, gdy którykolwiek jest nieznany."""
+
+    okres: str
+    wplaty: tuple[WierszWplatyKlienta, ...]
+    vat: Skladnik
+    pit: Skladnik
+    zdrowotna: Skladnik
+    razem: Skladnik
+    uwagi: tuple[str, ...]
+
+
+def _wplaty_klientow(
+    conn: sqlite3.Connection, okres: str
+) -> tuple[tuple[WierszWplatyKlienta, ...], Skladnik]:
+    """Wpływy miesiąca z `wyciag_pozycja` i ich VAT z dopasowanych
+    faktur. `(wiersze, składnik-sumy-VAT)`; składnik sumy jest
+    „nieznana”, gdy którakolwiek wpłata nie ma pewnej kwoty VAT."""
+    conn.row_factory = sqlite3.Row
+    wiersze = conn.execute(
+        """
+        SELECT w.id, w.data_waluty, w.kwota, f.numer, f.vat
+          FROM wyciag_pozycja AS w
+          LEFT JOIN faktura_sprzedazy AS f ON f.id = w.faktura_sprzedazy_id
+         WHERE substr(w.data_waluty, 1, 7) = ?
+         ORDER BY w.data_waluty, w.id
+        """,
+        (okres,),
+    ).fetchall()
+    # Filtr „wpływ” w PYTHONIE, nie w SQL: `kwota` to TEXT, a SQLite
+    # porównuje napis z liczbą zawsze na korzyść napisu ("−500" > 0
+    # wyszłoby prawdą). Dokładną decyzję bierze Decimal, jak w
+    # `bank.dopasowanie.dopasuj_pozycje`.
+    wiersze = [w for w in wiersze if Decimal(str(w["kwota"])) > 0]
+    gotowe: list[WierszWplatyKlienta] = []
+    suma_vat = Decimal("0")
+    suma_znana = True
+    powod_nieznanej = ""
+    for w in wiersze:
+        vat: Decimal | None
+        if w["faktura_sprzedazy_id"] is None:
+            vat = None
+            powod = "wpłata nie jest dopasowana do żadnej faktury sprzedaży"
+            suma_znana = False
+            powod_nieznanej = powod
+        elif w["vat"] in (None, ""):
+            vat = None
+            powod = "dopasowana faktura nie ma kwoty VAT"
+            suma_znana = False
+            powod_nieznanej = powod
+        else:
+            vat = Decimal(str(w["vat"]))
+            powod = ""
+            suma_vat += vat
+        gotowe.append(
+            WierszWplatyKlienta(
+                pozycja_id=int(w["id"]),
+                data=str(w["data_waluty"]),
+                kwota_tekst=f"{formatuj_kwote(Decimal(str(w['kwota'])))} zł",
+                faktura=str(w["numer"]) if w["numer"] else "",
+                vat_tekst=(
+                    f"{formatuj_kwote(vat)} zł" if vat is not None else "—"
+                ),
+                vat=vat,
+                powod_vat=powod,
+            )
+        )
+    if suma_znana:
+        # Brak wpłat w miesiącu to też znany wynik: żadna wpłata nie
+        # niesie VAT-u do odłożenia, zero jest faktem z wyciągów.
+        return tuple(gotowe), Skladnik.kwota_z(suma_vat)
+    return tuple(gotowe), Skladnik.nieznana(powod_nieznanej)
+
+
+def _pit_i_zdrowotna_miesiaca(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    prowadzi_ksiegi: bool,
+) -> tuple[Skladnik, Skladnik]:
+    """`(zaliczka PIT, składka zdrowotna)` za miesiąc — kwoty z tego
+    samego źródła co zakładka Płatności (`dane_zaliczki`). Przed
+    liczeniem sprawdzany jest profil: silnik ma zachowany fallback
+    „brak profilu → liniowy”, ale rezerwa ma odpowiedzieć „nieznana”
+    zamiast zgadywać stawkę podatnika (treść zadania)."""
+    if prowadzi_ksiegi:
+        return (
+            Skladnik.nie_dotyczy(
+                "spółka nie płaci zaliczki PIT-36L ani składki zdrowotnej "
+                "przedsiębiorcy — jej podatkiem dochodowym jest CIT"
+            ),
+            Skladnik.nie_dotyczy(
+                "składkę zdrowotną płaci osoba fizyczna prowadząca "
+                "działalność, nie spółka"
+            ),
+        )
+    try:
+        podatki_profil.obowiazujacy(conn, _pierwszy_dzien(okres))
+    except podatki_profil.BrakProfiluError as blad:
+        return Skladnik.nieznana(str(blad)), Skladnik.nieznana(str(blad))
+    try:
+        wynik = uslugi_podatki.dane_zaliczki(cfg, conn, okres).wynik
+    except _POWODY_NIEZNANEJ as blad:
+        return Skladnik.nieznana(str(blad)), Skladnik.nieznana(str(blad))
+    return (
+        Skladnik.kwota_z(wynik.zaliczka_biezaca),
+        Skladnik.kwota_z(wynik.skladka_zdrowotna),
+    )
+
+
+def ile_odlozyc(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    dzisiaj: date | None = None,
+) -> DaneIleOdlozyc:
+    """Rezerwa podatkowa za miesiąc `okres` ('RRRR-MM') — „z wpłat
+    klientów odłóż…”. Czysty odczyt, bez sieci.
+
+    Kwoty miesiąca pochodzą wyłącznie z wyliczeń, które program już
+    robi dla zakładki Płatności i kroków 4/6 rozliczenia; wpłaty
+    klienta czytane są z wyciągów (`wyciag_pozycja`, wpływy). `dzisiaj`
+    (domyślnie dziś) służy tylko opisowi „szacunek na dzień” — kwoty
+    miesiąca od daty nie zależą."""
+    dzis = dzisiaj if dzisiaj is not None else date.today()
+    prowadzi_ksiegi = ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
+    if not prowadzi_ksiegi:
+        sprawdz_okres_w_zakresie_dzialalnosci(cfg, okres)
+
+    wplaty_klientow, vat = _wplaty_klientow(conn, okres)
+    pit, zdrowotna = _pit_i_zdrowotna_miesiaca(
+        cfg, conn, okres, prowadzi_ksiegi=prowadzi_ksiegi
+    )
+    razem = _zsumuj((vat, pit, zdrowotna))
+
+    uwagi = [
+        "Kwoty liczone z bieżącej treści księgi i rejestrów VAT na "
+        f"{dzis.isoformat()} — dla miesiąca niezamkniętego to szacunek."
+    ]
+    if prowadzi_ksiegi:
+        uwagi.append(
+            "Zaliczka CIT nie jest rezerwą przy wpłacie — liczy się "
+            "narastająco w zestawieniu rocznym poniżej."
+        )
+    else:
+        uwagi.append(
+            "PIT i składka zdrowotna to kwoty ZA CAŁY miesiąc wyliczone "
+            "przez program: przy kilku wpłatach w miesiącu nie sumuje "
+            "się ich po wierszach."
+        )
+    bez_dopasowania = [w for w in wplaty_klientow if w.powod_vat]
+    if bez_dopasowania:
+        uwagi.append(
+            f"Bez kwoty VAT jest {len(bez_dopasowania)} wpłata — dopasuj "
+            "je do faktur na ekranie Bank, żeby rezerwa była pełna."
+        )
+    return DaneIleOdlozyc(
+        okres=okres,
+        wplaty=wplaty_klientow,
+        vat=vat,
+        pit=pit,
+        zdrowotna=zdrowotna,
+        razem=razem,
+        uwagi=tuple(uwagi),
+    )
+
+
+# ---------------------------------------------------------------------
+# Należne a wpłacone w roku
+# ---------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class WierszZestawienia:
+    """Jedna pozycja zestawienia „należne a wpłacone na dziś” (VAT, PIT,
+    zdrowotna, CIT): należne narastająco do `do_miesiaca`, wpłacone z
+    ewidencji wpłat ZA miesiące roku i różnica ze znakiem.
+
+    `roznica` = należne − wpłacone: dodatnia znaczy „brakuje”, ujemna
+    „nadpłata”, zero „wyrównane”. Przy `nieznana`/`nie_dotyczy`
+    `roznica` jest None i `roznica_tekst` odpowiada statusem."""
+
+    nazwa: str
+    nalezne: Skladnik
+    wplacone: Decimal
+    roznica_tekst: str
+    roznica: Decimal | None
+
+    def wplacone_tekst(self) -> str:
+        return f"{formatuj_kwote(self.wplacone)} zł"
+
+
+def _roznica(nalezne: Skladnik, wplacone: Decimal) -> tuple[str, Decimal | None]:
+    """Napis różnicy ze znakiem i opisem — jedyna liczba tego ekranu,
+    którą właściciel czyta jako polecenie („tyle jeszcze brakuje”)."""
+    if nalezne.status != "kwota":
+        return nalezne.napis(), None
+    assert nalezne.kwota is not None
+    roznica = nalezne.kwota - wplacone
+    if roznica > 0:
+        return f"brakuje {formatuj_kwote(roznica)} zł", roznica
+    if roznica < 0:
+        return f"nadpłata {formatuj_kwote(-roznica)} zł", roznica
+    return "wyrównane", roznica
+
+
+@dataclass(frozen=True)
+class DaneZestawieniaRocznego:
+    """Komplet zestawienia roku: cztery wiersze (VAT, PIT, zdrowotna,
+    CIT) i opis, do którego miesiąca liczone są należne."""
+
+    rok: int
+    do_miesiaca: str
+    wiersze: tuple[WierszZestawienia, ...]
+    uwagi: tuple[str, ...]
+
+
+def _zaliczka_miesiaca(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
+) -> tuple[Decimal, Decimal]:
+    """`(zaliczka PIT, składka)` miesiąca — z odmowami przewidzianymi
+    jako `NieznanaMiesiaca` (wyjątek wewnętrzny tej funkcji zbierania,
+    nie klasa błędów programu: nie wychodzi poza moduł)."""
+    try:
+        podatki_profil.obowiazujacy(conn, _pierwszy_dzien(okres))
+    except podatki_profil.BrakProfiluError as blad:
+        raise _NieznanaMiesiaca(str(blad)) from blad
+    try:
+        wynik = uslugi_podatki.dane_zaliczki(cfg, conn, okres).wynik
+    except _POWODY_NIEZNANEJ as blad:
+        raise _NieznanaMiesiaca(str(blad)) from blad
+    return wynik.zaliczka_biezaca, wynik.skladka_zdrowotna
+
+
+class _NieznanaMiesiaca(Exception):
+    """Wewnętrzny sygnał odmowy dla jednego miesiąca zestawienia.
+    Treść idzie 1:1 do `Skladnik.powod` wiersza."""
+
+
+def _miesiace_zakresu(cfg: Konfiguracja, rok: int, do_m: int) -> list[str]:
+    """Miesiące roku `rok` włączone do należnych PIT/zdrowotnej: od
+    początku działalności (w roku rozpoczęcia) do `do_m` — miesiące
+    sprzed działalności nie istnieją dla silnika zaliczki. Rok wcześniejszy
+    niż rok rozpoczęcia daje pustą listę: należne zero jest wtedy faktem
+    (działalność nie istniała), nie brakiem wiedzy."""
+    if cfg.data_rozpoczecia.year > rok:
+        return []
+    start = cfg.data_rozpoczecia.month if cfg.data_rozpoczecia.year == rok else 1
+    return [f"{rok}-{m:02d}" for m in range(start, do_m + 1)]
+
+
+def _vat_nalezny(conn: sqlite3.Connection, rok: int, do_m: int) -> Decimal:
+    """Suma P_51 miesięcy styczeń..`do_m` — ta sama wielkość, którą
+    pokazuje zakładka Płatności i krok 4/6. Puste rejestry miesiąca to
+    prawdziwe zero należnego."""
+    suma = Decimal("0")
+    for m in range(1, do_m + 1):
+        suma += jpk_dane.zbierz(conn, f"{rok}-{m:02d}").p_51_do_zaplaty
+    return suma
+
+
+def _okres_obrotowy_miesiaca(
+    conn: sqlite3.Connection, okres: str
+) -> ksiegi_model.OkresObrotowy | None:
+    """Okres obrotowy miesiąca — ta sama reguła co w
+    `uslugi.rozliczenie` (pytany najpierw OSTATNI dzień miesiąca,
+    bo pierwszy okres spółki wolno połączyć z rokiem następnym)."""
+    znaleziony = ksiegi_model.okres_dla_daty(conn, _ostatni_dzien(okres))
+    if znaleziony is not None:
+        return znaleziony
+    return ksiegi_model.okres_dla_daty(conn, _pierwszy_dzien(okres))
+
+
+def _cit_wiersz(
+    conn: sqlite3.Connection, rok: int, do_m: int
+) -> Skladnik:
+    """Należne CIT na dziś: saldo (`do_zaplaty`) zaliczki narastająco za
+    OSTATNI miesiąc zaliczkowy kartoteki CIT w zasięgu — kwartalnik
+    nie ma czego płacić, dopóki nie minie kwartał, więc brak miesiąca
+    zaliczkowego to prawdziwe zero, nie „nieznana”."""
+    ostatni_miesiac = f"{rok}-{do_m:02d}"
+    okres_obrotowy = _okres_obrotowy_miesiaca(conn, ostatni_miesiac)
+    if okres_obrotowy is None:
+        return Skladnik.nieznana(
+            f"Miesiąc {ostatni_miesiac} nie należy do żadnego okresu "
+            "obrotowego (`ksiegi okres otworz`) — nie ma okresu, w którym "
+            "liczyłaby się zaliczka CIT."
+        )
+    try:
+        miesiace = uslugi_cit.miesiace_zaliczek(
+            conn, okres_id=okres_obrotowy.id
+        )
+        zaliczka_months = [m for m in miesiace if m <= ostatni_miesiac]
+        if not zaliczka_months:
+            return Skladnik.kwota_z(Decimal("0"))
+        return Skladnik.kwota_z(
+            uslugi_cit.zaliczka(
+                conn, okres_id=okres_obrotowy.id, miesiac=zaliczka_months[-1]
+            ).do_zaplaty
+        )
+    except (ProfilCitNieustalonyError, DzienPozaOkresemError) as blad:
+        return Skladnik.nieznana(str(blad))
+
+
+def zestawienie_roczne(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    rok: int,
+    *,
+    dzisiaj: date | None = None,
+) -> DaneZestawieniaRocznego:
+    """„Należne a wpłacone na dziś” za rok `rok` — VAT, PIT (zaliczki),
+    składka zdrowotna i CIT (spółka). Czysty odczyt, bez sieci.
+
+    Należne są sumą za miesiące DO bieżącego miesiąca (rok bieżący) albo
+    za cały rok (lata zamknięte); miesiące przyszłe nie są wliczane i
+    `uwagi` mówi do kiedy liczone. Wpłacone zawsze czytane z ewidencji
+    wpłat ZA miesiące roku (`podatki.wplaty`), niezależnie od daty
+    przelewu. Formy prawne rozstrzyga
+    `uslugi.ksiegi_dokumenty.prowadzi_ksiegi_handlowe` — jeden predykat,
+    nie `cfg.rodzaj_ksiegi` (reguła twarda 6)."""
+    dzis = dzisiaj if dzisiaj is not None else date.today()
+    prowadzi_ksiegi = ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
+    if rok > dzis.year:
+        # Rok, który jeszcze nie trwa, nie ma „należnych na dziś”:
+        # każda liczba byłaby prognozą, a ten ekran prognoz nie obiecuje.
+        nieznany_rok = Skladnik.nieznana(
+            f"Rok {rok} jeszcze nie trwa — kwoty na dziś nie istnieją."
+        )
+        wiersze = tuple(
+            WierszZestawienia(nazwa, nieznany_rok, Decimal("0"), "—", None)
+            for nazwa in ("VAT", "PIT — zaliczki", "Składka zdrowotna", "CIT — zaliczki")
+        )
+        return DaneZestawieniaRocznego(
+            rok=rok,
+            do_miesiaca="",
+            wiersze=wiersze,
+            uwagi=(nieznany_rok.powod,),
+        )
+    do_m = dzis.month if rok == dzis.year else 12
+    do_miesiaca = f"{rok}-{do_m:02d}"
+
+    vat_nalezne = Skladnik.kwota_z(_vat_nalezny(conn, rok, do_m))
+    vat_wplacone = wplaty.suma_zaplacona_za_okresy_do(
+        conn, rodzaj=wplaty.RODZAJ_VAT, rok=rok, do_miesiaca=f"{rok}-12"
+    )
+
+    # PIT i zdrowotna: suma należnych per miesiąc; odmowa dowolnego
+    # miesiąca czyni CAŁY wiersz „nieznaną” — suma z nieznanym
+    # składnikiem nie jest sumą.
+    def _suma_pit_i_zdrowotnej(
+        wybierz: Callable[[tuple[Decimal, Decimal]], Decimal],
+    ) -> Skladnik:
+        suma = Decimal("0")
+        for okres in _miesiace_zakresu(cfg, rok, do_m):
+            try:
+                suma += wybierz(_zaliczka_miesiaca(cfg, conn, okres))
+            except _NieznanaMiesiaca as blad:
+                return Skladnik.nieznana(
+                    f"{blad} (przy liczeniu miesiąca {okres})"
+                )
+        return Skladnik.kwota_z(suma)
+
+    if prowadzi_ksiegi:
+        powod_fizyczna = (
+            "spółka nie płaci zaliczek PIT ani składki zdrowotnej "
+            "przedsiębiorcy"
+        )
+        pit_nalezne = Skladnik.nie_dotyczy(powod_fizyczna)
+        zdrowotna_nalezne = Skladnik.nie_dotyczy(powod_fizyczna)
+    else:
+        pit_nalezne = _suma_pit_i_zdrowotnej(lambda p: p[0])
+        zdrowotna_nalezne = _suma_pit_i_zdrowotnej(lambda p: p[1])
+    pit_wplacone = wplaty.suma_zaplacona_za_okresy_do(
+        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok, do_miesiaca=f"{rok}-12"
+    )
+    zdrowotna_wplacone = wplaty.suma_zaplacona_za_okresy_do(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        rok=rok,
+        do_miesiaca=f"{rok}-12",
+    )
+
+    cit_nalezne = (
+        _cit_wiersz(conn, rok, do_m)
+        if prowadzi_ksiegi
+        else Skladnik.nie_dotyczy(
+            "zaliczki CIT płaci spółka, nie działalność jednoosobowa"
+        )
+    )
+    cit_wplacone = wplaty.suma_zaplacona_za_okresy_do(
+        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_CIT, rok=rok, do_miesiaca=f"{rok}-12"
+    )
+
+    wiersze = []
+    for nazwa, nalezne, wplacone in (
+        ("VAT", vat_nalezne, vat_wplacone),
+        ("PIT — zaliczki", pit_nalezne, pit_wplacone),
+        ("Składka zdrowotna", zdrowotna_nalezne, zdrowotna_wplacone),
+        ("CIT — zaliczki", cit_nalezne, cit_wplacone),
+    ):
+        roznica_tekst, roznica = _roznica(nalezne, wplacone)
+        wiersze.append(
+            WierszZestawienia(
+                nazwa=nazwa,
+                nalezne=nalezne,
+                wplacone=wplacone,
+                roznica_tekst=roznica_tekst,
+                roznica=roznica,
+            )
+        )
+
+    uwagi = [
+        "Należne liczone za miesiące od rozpoczęcia działalności do "
+        f"{do_miesiaca}; miesiące późniejsze nie są jeszcze należne.",
+        "Wpłacone to suma z ewidencji wpłat ZA miesiące tego roku "
+        "(`podatki wplata`), bez odczytu mikrorachunku.",
+    ]
+    if rok == dzis.year:
+        uwagi.append(
+            "Miesiąc bieżący jest niezamknięty — jego kwoty są szacunkiem "
+            "na dziś i zmienią się do zamknięcia."
+        )
+    return DaneZestawieniaRocznego(
+        rok=rok,
+        do_miesiaca=do_miesiaca,
+        wiersze=tuple(wiersze),
+        uwagi=tuple(uwagi),
+    )
