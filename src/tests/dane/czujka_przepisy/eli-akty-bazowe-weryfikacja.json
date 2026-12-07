@@ -1,0 +1,100 @@
+{
+  "DU/1991/350": {
+    "opis_programowy": "ustawa o PIT",
+    "tytul": "Ustawa z dnia 26 lipca 1991 r. o podatku dochodowym od osób fizycznych.",
+    "displayAddress": "Dz.U. 1991 nr 80 poz. 350",
+    "status": "akt posiada tekst jednolity",
+    "ma_tekst_jednolity": false
+  },
+  "DU/1992/86": {
+    "opis_programowy": "ustawa o CIT",
+    "tytul": "Ustawa z dnia 15 lutego 1992 r. o podatku dochodowym od osób prawnych",
+    "displayAddress": "Dz.U. 1992 nr 21 poz. 86",
+    "status": "akt posiada tekst jednolity",
+    "ma_tekst_jednolity": false
+  },
+  "DU/1997/926": {
+    "opis_programowy": "Ordynacja podatkowa",
+    "tytul": "Ustawa z dnia 29 sierpnia 1997 r. - Ordynacja podatkowa.",
+    "displayAddress": "Dz.U. 1997 nr 137 poz. 926",
+    "status": "akt posiada tekst jednolity",
+    "ma_tekst_jednolity": false
+  },
+  "DU/1998/887": {
+    "opis_programowy": "ustawa o sus",
+    "tytul": "Ustawa z dnia 13 października 1998 r. o systemie ubezpieczeń społecznych.",
+    "displayAddress": "Dz.U. 1998 nr 137 poz. 887",
+    "status": "akt posiada tekst jednolity",
+    "ma_tekst_jednolity": false
+  },
+  "DU/1998/930": {
+    "opis_programowy": "ustawa o ryczalcie",
+    "tytul": "Ustawa z dnia 20 listopada 1998 r. o zryczałtowanym podatku dochodowym od niektórych przychodów osiąganych przez osoby fizyczne.",
+    "displayAddress": "Dz.U. 1998 nr 144 poz. 930",
+    "status": "akt posiada tekst jednolity",
+    "ma_tekst_jednolity": false
+  },
+  "DU/2004/535": {
+    "opis_programowy": "ustawa o VAT",
+    "tytul": "Ustawa z dnia 11 marca 2004 r. o podatku od towarów i usług",
+    "displayAddress": "Dz.U. 2004 nr 54 poz. 535",
+    "status": "akt posiada tekst jednolity",
+    "ma_tekst_jednolity": false
+  },
+  "DU/2004/2135": {
+    "opis_programowy": "ustawa o swiadczeniach opieki zdrowotnej",
+    "tytul": "Ustawa z dnia 27 sierpnia 2004 r. o świadczeniach opieki zdrowotnej finansowanych ze środków publicznych",
+    "displayAddress": "Dz.U. 2004 nr 210 poz. 2135",
+    "status": "akt posiada tekst jednolity",
+    "ma_tekst_jednolity": false
+  },
+  "DU/1994/591": {
+    "opis_programowy": "ustawa o rachunkowosci",
+    "tytul": "Ustawa z dnia 29 września 1994 r. o rachunkowości.",
+    "displayAddress": "Dz.U. 1994 nr 121 poz. 591",
+    "status": "akt posiada tekst jednolity",
+    "ma_tekst_jednolity": false
+  },
+  "DU/2018/646": {
+    "opis_programowy": "Prawo przedsiebiorcow",
+    "tytul": "Ustawa z dnia 6 marca 2018 r. - Prawo przedsiębiorców",
+    "displayAddress": "Dz.U. 2018 poz. 646",
+    "status": "akt posiada tekst jednolity",
+    "ma_tekst_jednolity": false
+  },
+  "DU/2002/1679": {
+    "opis_programowy": "ustawa o minimalnym wynagrodzeniu",
+    "tytul": "Ustawa z dnia 10 października 2002 r. o minimalnym wynagrodzeniu za pracę.",
+    "displayAddress": "Dz.U. 2002 nr 200 poz. 1679",
+    "status": "akt posiada tekst jednolity",
+    "ma_tekst_jednolity": false
+  },
+  "DU/2004/1001": {
+    "opis_programowy": "ustawa o promocji zatrudnienia i instytucjach rynku pracy",
+    "tytul": "Ustawa z dnia 20 kwietnia 2004 r. o promocji zatrudnienia i instytucjach rynku pracy",
+    "displayAddress": "Dz.U. 2004 nr 99 poz. 1001",
+    "status": "uchylony",
+    "ma_tekst_jednolity": false
+  },
+  "DU/1974/141": {
+    "opis_programowy": "Kodeks pracy",
+    "tytul": "Ustawa z dnia 26 czerwca 1974 r. Kodeks pracy.",
+    "displayAddress": "Dz.U. 1974 nr 24 poz. 141",
+    "status": "akt posiada tekst jednolity",
+    "ma_tekst_jednolity": false
+  },
+  "DU/2005/1373": {
+    "opis_programowy": "rozporzadzenie o naliczaniu odsetek za zwloke",
+    "tytul": "Rozporządzenie Ministra Finansów z dnia 22 sierpnia 2005 r. w sprawie naliczania odsetek za zwłokę oraz opłaty prolongacyjnej, a także zakresu informacji, które muszą być zawarte w rachunkach",
+    "displayAddress": "Dz.U. 2005 nr 165 poz. 1373",
+    "status": "akt posiada tekst jednolity",
+    "ma_tekst_jednolity": false
+  },
+  "DU/2000/718": {
+    "opis_programowy": "ustawa o ogloszaniu aktow normatywnych",
+    "tytul": "Ustawa z dnia 20 lipca 2000 r. o ogłaszaniu aktów normatywnych i niektórych innych aktów prawnych.",
+    "displayAddress": "Dz.U. 2000 nr 62 poz. 718",
+    "status": "akt posiada tekst jednolity",
+    "ma_tekst_jednolity": false
+  }
+}
