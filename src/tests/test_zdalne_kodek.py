@@ -459,9 +459,11 @@ def test_golden_wynik_z_kwotami_krotkami_i_sciezkami():
         koszt_pln=Decimal("1000.10"),
         podatek_import_pln=Decimal("230.02"),
         eksport=[Path("/var/lib/eliczydlo/dane/eksport/kpir_2026.csv")],
+        opis_kosztu="Koszt w KPiR: 1000.10 zł.",
     )
     surowe = json.loads(do_json(wartosc))
     assert surowe["v"]["netto_pln"] == {"$t": "decimal", "v": "1000.10"}
+    assert surowe["v"]["opis_kosztu"] == "Koszt w KPiR: 1000.10 zł."
     assert surowe["v"]["eksport"] == [
         {"$t": "path_posix", "v": "/var/lib/eliczydlo/dane/eksport/kpir_2026.csv"}
     ]
