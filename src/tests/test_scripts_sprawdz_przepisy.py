@@ -198,7 +198,9 @@ def test_status_poza_zgloszeniowym_pomija_akt_zmieniajacy() -> None:
     raport = _czujka.Raport()
     sprawdz_przepisy.sprawdz_zmiany_eli(raport, zrodla, od=OD)
     assert raport.zmiany == []
-    assert len(raport.sprawdzone) == 1 and "pominięto" in raport.sprawdzone[0] and "akt objęty tekstem jednolitym" in raport.sprawdzone[0]
+    # Wpis o pominięciu i podsumowanie biegu (żadna zmiana nie dotyka aktów bazowych).
+    assert len(raport.sprawdzone) == 2
+    assert "pominięto" in raport.sprawdzone[0] and "akt objęty tekstem jednolitym" in raport.sprawdzone[0]
 
 
 # --- Tytuły ELI (dane z próbek wyszukiwania) ---
