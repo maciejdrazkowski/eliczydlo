@@ -9,11 +9,12 @@ czyta z niego te same liczby, które go zbudowały.
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import UTC, date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from lxml import etree
 
 from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
 from eliczydlo.core import config as core_config
@@ -30,7 +31,8 @@ from tests.conftest import NIP_TESTOWY, kontekst_testowy, uzupelnij_braki_konfig
 
 SCHEMAT = SCHEMATY_XSD_DOMYSLNE / kr_pd.NAZWA_SCHEMATU
 WALIDATOR = WalidatorXSD(SCHEMAT)
-DATA_WYTWORZENIA = datetime(2026, 2, 1, 10, 0, 0)
+# Czas ze strefą Warszawy (zima, UTC+1). Plik ma nieść 09:00 UTC, nie 10:00.
+DATA_WYTWORZENIA = datetime(2026, 2, 1, 10, 0, 0, tzinfo=timezone(timedelta(hours=1)))
 
 
 def _dane(*, obroty_wn_konta_400: int = 12300) -> kr_pd.DaneKrPd:
@@ -113,6 +115,17 @@ def _dane(*, obroty_wn_konta_400: int = 12300) -> kr_pd.DaneKrPd:
 
 def _xml(dane: kr_pd.DaneKrPd) -> bytes:
     return kr_pd.buduj_xml(dane, kod_urzedu="2213", data_wytworzenia=DATA_WYTWORZENIA)
+
+
+def test_data_wytworzenia_idzie_jako_utc_a_naiwny_czas_odmawia():
+    # Czas lokalny z literą Z przesunąłby plik o godzinę (zima) albo dwie (lato).
+    # Ze strefą Warszawy 10:00 to 09:00 UTC; naiwny czas nie może cicho dać `Z`.
+    xml = _xml(_dane())
+    naglowek = etree.fromstring(xml).find(f"{{{kr_pd.TNS}}}Naglowek")
+    wytworzenie = naglowek.findtext(f"{{{kr_pd.TNS}}}DataWytworzeniaJPK")
+    assert wytworzenie == "2026-02-01T09:00:00Z", wytworzenie
+    with pytest.raises(ValueError):
+        kr_pd.buduj_xml(_dane(), kod_urzedu="2213", data_wytworzenia=datetime(2026, 2, 1, 10, 0, 0))
 
 
 def test_dokument_z_generatora_przechodzi_xsd_mf():
@@ -287,6 +300,136 @@ def test_sciezka_z_baza_generuje_plik_zgodny_z_xsd_i_podgladem(spolka_jpk):
     assert podglad.liczba_zapisow == zapisy_w_pliku
     assert podglad.niezgodnosci == ()
     assert podglad.kod_urzedu == cfg.kod_urzedu_skarbowego
+
+
+def _dodaj_bilans_otwarcia_testowy(conn, kontekst, okres_id) -> None:
+    """Bilans otwarcia 500,00 (kasa 100 Wn / kapitał 800 Ma). Dekret rodzaju
+    `bilans_otwarcia` nie wchodzi do dziennika, ale wchodzi do BO w ZOiS."""
+    ksiegi.wprowadz_bilans_otwarcia(
+        conn,
+        kontekst=kontekst,
+        okres_id=okres_id,
+        pozycje=[
+            ksiegi.PozycjaBilansuOtwarcia(konto_numer="100", strona="Wn", kwota=Decimal("500.00")),
+            ksiegi.PozycjaBilansuOtwarcia(konto_numer="800", strona="Ma", kwota=Decimal("500.00")),
+        ],
+    )
+
+
+def _wiersze_zois(xml: bytes) -> dict[str, dict[str, str]]:
+    """ZOiS7 z pliku jako {konto: {pole: wartość}}. Czyta z XML, nie z obiektów."""
+    wynik: dict[str, dict[str, str]] = {}
+    for el in etree.fromstring(xml).iter():
+        if isinstance(el.tag, str) and etree.QName(el).localname == "ZOiS7":
+            pola = {etree.QName(c).localname: c.text for c in el}
+            wynik[pola["S_1"]] = pola
+    return wynik
+
+
+def _ctrl(xml: bytes) -> dict[str, str]:
+    ctrl = next(el for el in etree.fromstring(xml) if etree.QName(el).localname == "Ctrl")
+    return {etree.QName(c).localname: c.text for c in ctrl}
+
+
+def test_bilans_otwarcia_i_zamkniecie_daja_salda_zgodne_z_reczna_kontrola(spolka_jpk):
+    """Scenariusz z recenzji, liczby policzone RĘCZNIE, nie z kodu:
+      BO: 100 Wn 500,00, 800 Ma 500,00.
+      zakup: 400 Wn 123,00 / 100 Ma 123,00.
+      sprzedaż: 100 Wn 1000,00 / 700 Ma 1000,00.
+      zamknięcie: 700 Wn 1000,00 / 400 Ma 123,00 / 860 Ma 877,00.
+    Kontrola: Wn ogółem = Ma ogółem = 2623,00 (BO 500 + 123 + 1000 + 1000).
+    ZOiS: 100 BO Wn 500, obroty Wn 1000 Ma 123, saldo Wn 1377;
+          800 BO Ma 500, saldo Ma 500; 400 i 700 saldo 0; 860 obroty Ma 877, saldo Ma 877.
+    Ctrl: C_1=3 dekrety, C_2=2123,00 (123+1000+1000), C_3=7 zapisów, C_4=C_5=2123,00."""
+    cfg, conn, okres_id = spolka_jpk
+    kontekst = kontekst_testowy(_KONTEKST_TESTU)
+    _dodaj_bilans_otwarcia_testowy(conn, kontekst, okres_id)
+    _dodaj_dekrety_testowe(conn, kontekst)
+    ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+    wynik = uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_id, kontekst=kontekst, data_wytworzenia=DATA_WYTWORZENIA
+    )
+
+    zois = _wiersze_zois(wynik.xml_bytes)
+    assert zois["100"]["S_4"] == "500.00" and zois["100"]["S_5"] == "0.00"
+    assert zois["100"]["S_6"] == "1000.00" and zois["100"]["S_7"] == "123.00"
+    assert zois["100"]["S_8"] == "1000.00" and zois["100"]["S_9"] == "123.00"
+    assert zois["100"]["S_10"] == "1377.00" and zois["100"]["S_11"] == "0.00"
+    assert zois["800"]["S_4"] == "0.00" and zois["800"]["S_5"] == "500.00"
+    assert zois["800"]["S_10"] == "0.00" and zois["800"]["S_11"] == "500.00"
+    assert zois["400"]["S_10"] == "0.00" and zois["400"]["S_11"] == "0.00"
+    assert zois["700"]["S_10"] == "0.00" and zois["700"]["S_11"] == "0.00"
+    assert zois["860"]["S_7"] == "877.00" and zois["860"]["S_11"] == "877.00"
+
+    ctrl = _ctrl(wynik.xml_bytes)
+    assert ctrl["C_1"] == "3"
+    assert ctrl["C_2"] == "2123.00"
+    assert ctrl["C_3"] == "7"
+    assert ctrl["C_4"] == "2123.00"
+    assert ctrl["C_5"] == "2123.00"
+
+
+def _odmowa_bez_skutku(cfg, conn, okres_id, kod: str) -> None:
+    """Odmowa generatora: wskazany kod, brak pliku i brak nowego wpisu w dzienniku."""
+    przed = conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen").fetchone()[0]
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_jpk_kr_pd.generuj(
+            cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+            data_wytworzenia=DATA_WYTWORZENIA,
+        )
+    assert blad.value.kod == kod, (blad.value.kod, str(blad.value))
+    katalog = cfg.sciezka("biezace") / str(_ROK) / "jpk"
+    pliki = list(katalog.glob("JPK_KR_PD_*.xml")) if katalog.exists() else []
+    assert pliki == [], pliki
+    assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen").fetchone()[0] == przed
+
+
+def test_konto_bez_znacznika_odmawia_bez_pliku_i_bez_wpisu(spolka_jpk):
+    # Konto 210 traci znacznik: generator ma odmówić, a nie zgadywać mapowanie.
+    cfg, conn, okres_id = spolka_jpk
+    _dodaj_dekrety_testowe(conn, kontekst_testowy(_KONTEKST_TESTU))
+    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+    ksiegi.ustaw_znacznik_jpk_kr(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), numer="210", znacznik=None)
+    _odmowa_bez_skutku(cfg, conn, okres_id, "ksiegi.jpk_kr_pd_brak_znacznika")
+
+
+def test_znacznik_spoza_slownika_odmawia_bez_pliku_i_bez_wpisu(spolka_jpk):
+    cfg, conn, okres_id = spolka_jpk
+    _dodaj_dekrety_testowe(conn, kontekst_testowy(_KONTEKST_TESTU))
+    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+    ksiegi.ustaw_znacznik_jpk_kr(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), numer="210", znacznik="NIEMA_TAKIEGO")
+    _odmowa_bez_skutku(cfg, conn, okres_id, "ksiegi.jpk_kr_pd_znacznik_spoza_slownika")
+
+
+def test_okres_otwarty_odmawia_bez_pliku_i_bez_wpisu(spolka_jpk):
+    cfg, conn, okres_id = spolka_jpk
+    _dodaj_dekrety_testowe(conn, kontekst_testowy(_KONTEKST_TESTU))
+    _odmowa_bez_skutku(cfg, conn, okres_id, "ksiegi.jpk_kr_pd_okres_otwarty")
+
+
+def test_nie_pierwszy_okres_odmawia_bez_pliku_i_bez_wpisu(spolka_jpk):
+    cfg, conn, okres_id = spolka_jpk
+    _dodaj_dekrety_testowe(conn, kontekst_testowy(_KONTEKST_TESTU))
+    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+    # Wcześniejszy okres (2025) sprawia, że 2026 nie jest pierwszym.
+    ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), nazwa="2025",
+        data_od=date(2025, 1, 1), data_do=date(2025, 12, 31),
+    )
+    _odmowa_bez_skutku(cfg, conn, okres_id, "ksiegi.jpk_kr_pd_nie_pierwszy_okres")
+
+
+def test_okres_dluzszy_niz_rok_odmawia_bez_pliku_i_bez_wpisu(spolka_jpk):
+    cfg, conn, okres_id = spolka_jpk
+    _dodaj_dekrety_testowe(conn, kontekst_testowy(_KONTEKST_TESTU))
+    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
+    # Okres 2026 ma 12 miesięcy. Przedłużenie koniec na 2027-06-30 daje 18.
+    conn.execute("UPDATE okres_obrotowy SET data_do = ? WHERE id = ?", (date(2027, 6, 30).isoformat(), okres_id))
+    _odmowa_bez_skutku(cfg, conn, okres_id, "ksiegi.jpk_kr_pd_okres_dluzszy_niz_rok")
 
 
 def test_zera_bez_potwierdzenia_odmawiaja_bez_pliku_i_bez_wpisu(spolka_jpk):

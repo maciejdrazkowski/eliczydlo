@@ -16,7 +16,7 @@ import json
 import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 from eliczydlo.bledy import KonfiguracjaError, KsiegiError, NieprawidloweDaneError
@@ -139,7 +139,7 @@ def generuj(
                 kod="ksiegi.jpk_kr_pd_zera_bez_potwierdzenia",
             )
 
-        wytworzenie = data_wytworzenia or datetime.now()
+        wytworzenie = data_wytworzenia or datetime.now(UTC)
         xml_bytes = jpk_kr_pd.buduj_xml(
             dane, kod_urzedu=_kod_urzedu(cfg), data_wytworzenia=wytworzenie
         )

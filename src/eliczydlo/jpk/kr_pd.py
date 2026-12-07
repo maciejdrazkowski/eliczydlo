@@ -80,6 +80,7 @@ from lxml import etree
 
 from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
 from eliczydlo.jpk import do_bajtow
+from eliczydlo.jpk.ewp import czas_utc
 from eliczydlo.ksiegi import obroty_salda
 from eliczydlo.ksiegi.model import STATUSY_W_KSIEGACH, OkresObrotowy, na_grosze
 from eliczydlo.podatki import cit as podatki_cit
@@ -624,7 +625,7 @@ def buduj_xml(dane: DaneKrPd, *, kod_urzedu: str, data_wytworzenia: datetime) ->
     _el(naglowek, "KodFormularza", "JPK_KR_PD", kodSystemowy="JPK_KR_PD (1)", wersjaSchemy="1-1")
     _el(naglowek, "WariantFormularza", "1")
     _el(naglowek, "CelZlozenia", "1")
-    _el(naglowek, "DataWytworzeniaJPK", data_wytworzenia.strftime("%Y-%m-%dT%H:%M:%SZ"))
+    _el(naglowek, "DataWytworzeniaJPK", czas_utc(data_wytworzenia).strftime("%Y-%m-%dT%H:%M:%SZ"))
     _el(naglowek, "DataOd", dane.okres_od.isoformat())
     _el(naglowek, "DataDo", dane.okres_do.isoformat())
     _el(naglowek, "RokDataOd", dane.okres_od.isoformat())
