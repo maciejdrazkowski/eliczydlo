@@ -396,6 +396,9 @@ _CELE_SKRZYNKI: dict[str, str] = {
 _CELE_SKRZYNKI_KSIEGI_HANDLOWE: dict[str, str | None] = {
     "Podatki i deklaracje": "vat_jpk",
     "Rozliczenie roczne": None,
+    # Ekran ZAL/ROZ istnieje tylko dla KPiR (`EkranFakturyZaliczkowej` jest `None`
+    # dla ksiąg handlowych), więc przycisk nawigacji nie prowadzi nigdzie.
+    "Faktura zaliczkowa i rozliczeniowa": None,
 }
 
 
