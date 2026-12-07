@@ -596,7 +596,7 @@ def wyslij_v7k_i_zapisz(
     *,
     kontekst: Kontekst,
     srodowisko: str,
-    tryb_autoryzacji: TrybAutoryzacji = "token_eus",
+    tryb_autoryzacji: TrybAutoryzacji = "dane_autoryzujace",
     client: httpx.Client | None = None,
 ) -> WynikWysylkiIZapisu:
     """Wysyła do e-bramki JPK_VAT plik JPK_V7K już wygenerowany przez

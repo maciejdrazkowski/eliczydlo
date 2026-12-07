@@ -11369,12 +11369,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
     jpk_wyslij_v7k_parser.add_argument(
         "--tryb-autoryzacji",
         dest="tryb_autoryzacji",
-        choices=["token_eus", "dane_autoryzujace"],
-        default="token_eus",
+        choices=["dane_autoryzujace"],
+        default="dane_autoryzujace",
         help=(
-            "token_eus (domyślnie, działa dla każdej formy prawnej) albo "
-            "dane_autoryzujace (wariant zapasowy WYŁĄCZNIE dla osoby fizycznej "
-            "— NIP + kwota przychodu z PIT; spółka dostaje odmowę)"
+            "dane autoryzujące osoby fizycznej (NIP + imię, nazwisko, data "
+            "urodzenia + kwota przychodu z zeznania za rok N-2) — jedyny "
+            "tryb bramki e-Dokumenty; spółka dostaje odmowę, bo autoryzuje "
+            "się podpisem kwalifikowanym poza programem"
         ),
     )
 

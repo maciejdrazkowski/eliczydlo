@@ -203,7 +203,7 @@ python -m eliczydlo jpk v7k --okres 2026-12
     zapisuje do 20_BIEZACE/{rok}/jpk/JPK_V7K_{okres}.xml; korekta po
     przyjętym złożeniu idzie do osobnego pliku `_korekta`.
 
-python -m eliczydlo jpk wyslij-v7k --okres 2026-12 [--srodowisko test|prod] [--tryb-autoryzacji token_eus|dane_autoryzujace]
+python -m eliczydlo jpk wyslij-v7k --okres 2026-12 [--srodowisko test|prod] [--tryb-autoryzacji dane_autoryzujace]
     Wysyła wygenerowany plik JPK_V7K do e-bramki JPK_VAT; środowisko i
     tryb autoryzacji jak przy `jpk wyslij` (nietakie środowisko wymaga
     `--potwierdzam-srodowisko`). Operacja NIEODWRACALNA.
