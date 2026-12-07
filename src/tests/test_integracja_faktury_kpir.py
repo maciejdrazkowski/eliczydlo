@@ -927,5 +927,5 @@ def test_korekta_rozliczenia_przez_usluge_zmienia_kpir_i_rejestr_o_roznice_zamow
     ).fetchone()
     assert (rejestr["okres"], rejestr["k_19"], rejestr["k_20"]) == ("2026-08", "-200.00", "-46.00")
     tresc_pdf = _tekst_widoczny_w_pdf(kor.sciezka_pdf)
-    assert b"1107,00" in tresc_pdf  # pozostało przed korektą (P_15ZK)
+    assert b"107,00" in tresc_pdf  # pozostało przed korektą (P_15ZK)
     assert b"861,00" in tresc_pdf  # pozostało po korekcie

@@ -383,7 +383,7 @@ def test_roz_odlicza_zaliczke_po_korekcie_kor_zal_z_xml(conn, tmp_path):
         data_wystawienia=date(2026, 4, 2),
         termin_platnosci=None,
     )
-    kor = zarezerwuj_numer(conn, 2026, "FK")
+    kor = zarezerwuj_numer(conn, 2026, "FK", koryguje_fakture_id=zal_id, typ_korekty=2)
     conn.execute(
         "UPDATE faktura_sprzedazy SET status = 'przyjeta', koryguje_fakture_id = ?, typ_korekty = 2, "
         "data_wystawienia = '2026-04-02', data_sprzedazy = '2026-03-10', nr_ksef = ? WHERE id = ?",
