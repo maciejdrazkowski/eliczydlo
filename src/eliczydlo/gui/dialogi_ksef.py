@@ -439,8 +439,15 @@ class ZakupZagranicznyDialog(QDialog):
         self._tabela.setPlaceholderText("np. 123/A/NBP/2026")
         self._przycisk_nbp = QPushButton("Pobierz z NBP")
         self._przycisk_nbp.setToolTip(
-            "Kurs średni NBP tabeli A z ostatniego dnia roboczego przed datą "
-            "wystawienia (art. 31a ustawy o VAT). Podstawia PROPOZYCJĘ do pól "
+            "Przepis: kurs średni NBP z ostatniego dnia roboczego przed dniem powstania "
+            "obowiązku podatkowego (art. 31a ust. 1 ustawy o VAT); przy fakturze wystawionej "
+            "przed powstaniem obowiązku — przed dniem jej wystawienia (art. 31a ust. 2). "
+            "Ta wersja bierze datę wystawienia z formularza i przyjmuje zapłatę w dniu "
+            "wystawienia, a usługę wykonaną po zapłacie (art. 19a ust. 8 ustawy o VAT): "
+            "dzień wystawienia jest wtedy dniem obowiązku podatkowego i dniem poniesienia "
+            "kosztu (art. 22 ust. 6b ustawy o PIT; ten sam kurs z art. 11a ust. 2 ustawy "
+            "o PIT). Faktura za usługę wykonaną przed zapłatą wymaga kursu sprzed dnia "
+            "wykonania usługi — tej wersji nie obsługujemy. Podstawia PROPOZYCJĘ do pól "
             "kursu i tabeli; zapis następuje dopiero po „Dodaj i zaksięguj”."
         )
         self._etykieta_nbp = QLabel("")
@@ -538,7 +545,9 @@ class ZakupZagranicznyDialog(QDialog):
         if dzien is None:
             self._etykieta_nbp.setText(
                 "Podaj datę wystawienia — kurs szukamy z ostatniego dnia roboczego "
-                "przed tą datą (art. 31a ust. 1 ustawy o VAT)."
+                "przed tą datą (art. 31a ustawy o VAT; ta wersja przyjmuje obowiązek "
+                "podatkowy w dniu wystawienia, czyli zapłatę przed wykonaniem usługi — "
+                "art. 19a ust. 8)."
             )
             return
         self._przycisk_nbp.setEnabled(False)

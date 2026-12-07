@@ -186,10 +186,11 @@ def _edeklaracje_status_test(wynik: dict[str, Any]) -> list[str]:
 def _kurs_nbp_pobierz(wynik: dict[str, Any]) -> list[str]:
     if wynik.get("blad"):
         # Ten sam trójstan co w oknie: awaria sieci nie jest odpowiedzią „nie ma kursu”.
-        return [f"NIE POBRANO kursu {tekst(wynik.get('waluta'))}: {tekst(wynik.get('blad'))}"]
+        return [f"NIE POBRANO kursu {tekst(wynik.get('waluta'))} na dzień {tekst(wynik.get('na_dzien'))}: {tekst(wynik.get('blad'))}"]
     return [
         f"Kurs {tekst(wynik.get('waluta'))} do przepisania: {tekst(wynik.get('kurs_do_wpisania'))} "
-        f"(tabela {tekst(wynik.get('tabela'))}, z dnia {tekst(wynik.get('data_publikacji'))}).",
+        f"(tabela {tekst(wynik.get('tabela'))}, z dnia {tekst(wynik.get('data_publikacji'))}) — "
+        f"dla zdarzenia z dnia {tekst(wynik.get('na_dzien'))}.",
         "Przepisz tę wartość do pól „Kurs NBP” i „Numer tabeli NBP” formularza i zapisz je "
         "zwykłą drogą — program sam niczego nie wpisuje.",
     ]

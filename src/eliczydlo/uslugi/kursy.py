@@ -35,7 +35,8 @@ def pobierz_kurs_nbp(
     client: httpx.Client | None = None,
 ) -> nbp.WynikKursu:
     """Kurs średni NBP tabeli A z ostatniego dnia roboczego poprzedzającego
-    `na_dzien` (domyślnie dziś), z numerem tabeli i datą publikacji —
+    `na_dzien` (bez podania — dziś; mówią o tym help CLI `kurs nbp` i
+    komunikat wyniku), z numerem tabeli i datą publikacji —
     PROPOZYCJA do zatwierdzenia, nigdy zapis do dokumentu. Błąd sieci albo
     brak tabeli wraca w `wynik.blad`, nie wyjątkiem (jak
     `kontrahenci.bialalista`)."""

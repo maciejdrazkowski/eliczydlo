@@ -447,6 +447,13 @@ def test_formularz_zagraniczny_ma_przycisk_kursu_nbp(klient, csrf_sesji, baza_ks
     assert 'name="token_kurs_nbp"' in klient.get("/faktury-zakup?rok=2026").text
     # Uczciwa umowa na stronie: pobrany kurs przepisuje CZŁOWIEK.
     assert "tylko TY przepisujesz" in tekst
+    # M1 z kontroli: tekst mówi to, co przepis — regułę dnia obowiązku
+    # podatkowego (art. 31a ust. 1), regułę faktury wystawionej przed
+    # obowiązkiem (art. 31a ust. 2) oraz nieobsługiwany przypadek
+    # usługi wykonanej przed zapłatą.
+    assert "art. 31a ust. 2" in tekst
+    assert "art. 19a ust. 8" in tekst
+    assert "tej wersji nie obsługujemy" in tekst
 
 
 @pokrywa_mutacje("pobierz_kurs_nbp")
