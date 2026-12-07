@@ -14,6 +14,9 @@ LICZBY POLICZONE RĘCZNIE (stawki 2026 z `rejestr_regul`: PIT liniowy
   zdrowotnej zapłaconej do marca — odliczeniu podlega wyłącznie składka
   faktycznie zapłacona (art. 30c ust. 2 ustawy o PIT); zaliczka spada o 19%
   kwoty odliczenia.
+* ten sam miesiąc ze składką zdrowotną 432,54 zł zapłaconą 15.03.2026
+  (za luty): (1000 − 432,54) × 19% = 107,82 zł, zaokrąglone do pełnych
+  złotych = 108,00 zł; razem 230,00 + 108,00 + 432,54 = 770,54 zł.
 * PIT skala za marzec: max(0, 1000 × 12% − 3600) = 0,00 zł — kwota
   zmniejszająca odejmowana w pełnej wysokości od pierwszego miesiąca
   z podstawą (patrz docstring `obliczenia.zaliczka_narastajaco_calkowita_skala`).
@@ -35,13 +38,16 @@ from decimal import Decimal
 
 import pytest
 
+from eliczydlo.bledy import PodatkiError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import wplaty
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import ile_odlozyc as uslugi_ile_odlozyc
+from eliczydlo.uslugi import podatki as uslugi_podatki
 from tests.conftest import oznacz_podmiot, zasiej_zbieg_tytulow
 
 _DZISIAJ = date(2026, 3, 25)
@@ -71,11 +77,13 @@ def conn(tmp_path):
     polaczenie.close()
 
 
-def _zapisz_profil(conn, *, forma: str = "liniowy") -> None:
+def _zapisz_profil(
+    conn, *, forma: str = "liniowy", od: date = date(2026, 1, 1), do: date | None = None
+) -> None:
     podatki_profil.zapisz(
         conn,
-        obowiazuje_od=date(2026, 1, 1),
-        obowiazuje_do=None,
+        obowiazuje_od=od,
+        obowiazuje_do=do,
         forma_opodatkowania=forma,
         status_vat="czynny",
         czestotliwosc_jpk="miesieczna",
@@ -224,6 +232,82 @@ def test_rezerwa_brak_profilu_to_nieznana_nie_gadanie_liniowego(tmp_path, conn):
     assert dane.razem.status == "nieznana"
 
 
+def test_rezerwa_pit_liniowy_odlicza_zaplacona_skladke(tmp_path, conn):
+    """Składka zdrowotna ZAPŁACONA 15.03.2026 za luty (432,54 zł) wchodzi do
+    odliczenia od podstawy zaliczki marca (art. 30c ust. 2 ustawy o PIT):
+    (1000,00 − 432,54) × 19% = 107,82 zł, zaokrąglone do pełnych złotych
+    = 108,00 zł. Składka należna za marzec zostaje 432,54 zł, więc razem
+    230,00 + 108,00 + 432,54 = 770,54 zł."""
+    cfg = _cfg(tmp_path)
+    _zapisz_profil(conn)
+    _zaksieguj_marzec(conn)
+    _wplata_klienta(conn, faktura_id=1)
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=date(2026, 3, 15),
+        okres="2026-02",
+        kwota=Decimal("432.54"),
+    )
+
+    dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
+
+    assert dane.pit.status == "kwota" and dane.pit.kwota == Decimal("108")
+    assert dane.zdrowotna.kwota == Decimal("432.54")
+    assert dane.razem.kwota == Decimal("770.54")
+
+
+def test_rezerwa_ryczalt_to_nieznana_z_powodem(tmp_path, conn):
+    """Ryczałt: silnik zaliczki zna tylko liniowy i skalę, więc PIT i składka
+    są „nieznana” z nazwą formy w powodzie, a VAT z faktury zostaje policzony."""
+    cfg = _cfg(tmp_path)
+    _zapisz_profil(conn, forma="ryczalt")
+    _zaksieguj_marzec(conn)
+    _wplata_klienta(conn, faktura_id=1)
+
+    dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
+
+    assert dane.vat.kwota == Decimal("230.00")
+    assert dane.pit.status == "nieznana" and "'ryczalt'" in dane.pit.powod
+    assert dane.zdrowotna.status == "nieznana"
+    assert dane.razem.status == "nieznana"
+
+
+def test_zmiana_formy_w_roku_to_nieznana_z_miesiacem(tmp_path, conn):
+    """Liniowy do 28.02, skala od 01.03: silnik liczy narastająco jedną formą,
+    więc marzec (przebieg przez obie formy) jest „nieznana”, a zestawienie
+    mówi, który miesiąc odmówił."""
+    cfg = _cfg(tmp_path)
+    _zapisz_profil(conn, forma="liniowy", do=date(2026, 2, 28))
+    _zapisz_profil(conn, forma="skala", od=date(2026, 3, 1))
+    _zaksieguj_marzec(conn)
+
+    dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=_DZISIAJ)
+
+    pit = dane.wiersze[1]
+    assert pit.nalezne.status == "nieznana"
+    assert "2026-03" in pit.nalezne.powod
+    rezerwa = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
+    assert rezerwa.pit.status == "nieznana"
+
+
+def test_odmowa_spoza_zbioru_wychodzi_w_gore(tmp_path, conn, monkeypatch):
+    """Odmowa, której ekran nie przewidział (kod spoza `_KODY_NIEZNANEJ`), nie
+    staje się „nieznana”: wyjątek leci dalej, bo to błąd, nie stan."""
+    cfg = _cfg(tmp_path)
+    _zapisz_profil(conn)
+    _zaksieguj_marzec(conn)
+
+    def _odmowa(*_args, **_kwargs):
+        raise PodatkiError("odmowa testowa", kod="podatki.nieprzewidziana_testowa")
+
+    monkeypatch.setattr(uslugi_podatki, "dane_zaliczki", _odmowa)
+
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
+    assert blad.value.kod == "podatki.nieprzewidziana_testowa"
+
+
 # --- zestawienie należne a wpłacone ----------------------------------------
 
 
@@ -250,8 +334,6 @@ def test_zestawienie_2026_do_marca_liczby_recznie(tmp_path, conn):
 def test_zestawienie_wplacone_odejmuje_od_naleznych(tmp_path, conn):
     """Wpłata VAT 230 zł ZA marzec i PIT 190 zł ZA marzec domykają dwie
     różnice do zera; składka zostaje niedopłacona (1180,04 − 432,54)."""
-    from eliczydlo.podatki import wplaty
-
     cfg = _cfg(tmp_path)
     _zapisz_profil(conn)
     _zaksieguj_marzec(conn)
