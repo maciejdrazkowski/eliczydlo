@@ -48,6 +48,7 @@ from datetime import UTC, date, datetime
 from glob import escape as glob_escape
 from pathlib import Path
 from dataclasses import dataclass
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Callable
 
 # `Decimal`, `httpx` i wiersz sprawozdania domeny TYLKO dla adnotacji
@@ -93,6 +94,7 @@ from eliczydlo.jpk import uzgodnienie as jpk_uzgodnienie
 from eliczydlo.jpk.bramka import TrybAutoryzacji
 from eliczydlo.jpk.dane import DaneOkresuJPK
 from eliczydlo.jpk.dane import zbierz as jpk_zbierz
+from eliczydlo.jpk.kr_pd import PodgladKrPd
 from eliczydlo.jpk.podglad import PodgladJPK, PodgladUPO
 from eliczydlo.jpk.pkpir import WynikGeneracjiPKPIR
 from eliczydlo.jpk.st import WynikGeneracjiST
@@ -143,6 +145,7 @@ from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from eliczydlo.uslugi import edeklaracje as uslugi_edeklaracje
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import jpk as uslugi_jpk
+from eliczydlo.uslugi import jpk_kr_pd as uslugi_jpk_kr_pd
 from eliczydlo.uslugi import kalendarz as uslugi_kalendarz
 from eliczydlo.uslugi import mail as uslugi_mail
 from eliczydlo.uslugi import ksef as uslugi_ksef
@@ -181,6 +184,7 @@ from eliczydlo.uslugi.faktury import (
     WynikWystawieniaIZaksiegowania,
 )
 from eliczydlo.uslugi.jpk import WynikWysylkiIZapisu
+from eliczydlo.uslugi.jpk_kr_pd import StanZer, WynikGeneracjiKrPd
 from eliczydlo.uslugi.kontrahenci import FakturaDoSprawdzenia
 from eliczydlo.uslugi.kontrahenci import WierszKontrahenta, WpisWeryfikacji
 from eliczydlo.uslugi.ksiegi_dokumenty import WynikWystawieniaIZadekretowania
@@ -1667,6 +1671,31 @@ def podglad_jpk_wygenerowanego(
     PLIKU, nie z bazy: widać, co naprawdę pójdzie do urzędu, łącznie z
     rozbieżnościami pól P_ wobec ewidencji."""
     return uslugi_jpk.podglad_v7m_wygenerowanego(conn, okres)
+
+
+def generuj_jpk_kr_pd(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int, *, kontekst: Kontekst, nadpisz: bool = False
+) -> WynikGeneracjiKrPd:
+    """JPK_KR_PD za zamknięty okres. Odmawia z przyczyną, gdy cokolwiek nie
+    przechodzi (okres, dekrety, konta, adres, zera bez potwierdzenia)."""
+    return uslugi_jpk_kr_pd.generuj(cfg, conn, okres_id, kontekst=kontekst, nadpisz=nadpisz)
+
+
+def potwierdz_zera_jpk_kr_pd(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int, pola: Sequence[str], *, kontekst: Kontekst
+) -> StanZer:
+    """Zapisuje w dzienniku potwierdzenie zer w podanych polach RPD."""
+    return uslugi_jpk_kr_pd.potwierdz_zera(conn, okres_id, pola, kontekst=kontekst)
+
+
+def stan_zer_jpk_kr_pd(cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int) -> StanZer:
+    """Które zera RPD czekają na potwierdzenie, a które są już potwierdzone."""
+    return uslugi_jpk_kr_pd.stan_zer(conn, okres_id)
+
+
+def podglad_jpk_kr_pd(cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int) -> PodgladKrPd:
+    """Podgląd wygenerowanego JPK_KR_PD za okres — sumy z samego pliku."""
+    return uslugi_jpk_kr_pd.podglad_zapisanego(cfg, conn, okres_id)
 
 
 def podglad_jpk_z_bajtow(

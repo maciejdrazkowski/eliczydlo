@@ -1,0 +1,750 @@
+"""Generator XML JPK_KR_PD(1): księgi handlowe spółki z o.o. (`jpk kr-pd`).
+
+Moduł składa się z trzech kroków, każdy w osobnej funkcji:
+
+* `zbierz` czyta księgi okresu i albo zwraca `DaneKrPd`, albo odmawia
+  (`KsiegiError`, `KonfiguracjaError`). Nie pisze do bazy i nie widzi
+  potwierdzeń zer, bo to sprawdza usługa `uslugi.jpk_kr_pd`.
+* `buduj_xml` składa drzewo lxml z `DaneKrPd`. Jest czysta: ta sama dana i
+  ta sama `data_wytworzenia` dają ten sam bajt w bajt.
+* `podglad` czyta gotowy plik i liczy sumy kontrolne z zapisów, a nie z
+  tego, co program zamierzał zapisać.
+
+## Założenia, które kontrola zapyta o nie pierwsze
+
+* Okres: wyłącznie PIERWSZY okres obrotowy podmiotu, zamknięty, bez
+  dekretów roboczych, najwyżej 12 miesięcy. Rok obrotowy i rok podatkowy
+  są równe okresowi (program tak liczy wszędzie; `profil_cit` nie ma dat
+  roku podatkowego). Okres po pierwszym jest odmawiany.
+* ZOiS: wybór `ZOiS7` (jednostki pozostałe). Program nie ma flagi MSSF
+  ani estońskiego CIT, więc wybór jest założeniem, nie ustaleniem.
+* S_3 (konto nadrzędne) to `konto.numer_nadrzedny`. Konto bez nadrzędnego
+  dostaje własny numer. Konwencja MF dla takiego konta nie jest w
+  schemacie ani w opisie elementów, więc wymaga potwierdzenia w FAQ MF
+  przed pierwszym użyciem produkcyjnym (`_numer_nadrzedny_do_zois`).
+* S_12_1 (znacznik konta): `konto.znacznik_jpk_kr`, a konto analityczne
+  bez znacznika dziedziczy znacznik konta nadrzędnego. Odmowa wymienia
+  wszystkie konta bez znacznika naraz.
+* Dziennik: zapisy zatwierdzonych i stornowanych dekretów rodzaju zwykłego
+  z datą w okresie. Ten sam zbiór co `ksiegi.obroty_salda.zestawienie`,
+  więc Z_4 sumuje się do S_6, a Z_7 do S_7. Dekret otwarcia (rodzaj
+  `bilans_otwarcia`) jest w bilansie otwarcia, nie w dzienniku.
+* D_1 to numer dekretu w okresie. Daty zaksięgowania muszą rosnąć wraz z
+  numerem, inaczej odmowa.
+* D_2 to stała „Dziennik”. D_9 to `[firma] osoba_odpowiedzialna`.
+* D_3 i Kontrahent (T_1..T_3) to NIP kontrahenta z dokumentu źródłowego.
+* D_4, D_5, D_7 dla dekretu bez dokumentu: numer wewnętrzny „DW-<numer>”,
+  rodzaj „Dowód wewnętrzny” i data operacji. Decyzja właściciela (dekrety
+  wewnętrzne). Dekret z dokumentem wymaga numeru i daty dokumentu.
+* D_12 (numer KSeF): wymagany dla dokumentu `zrodlo` `ksef` albo
+  `wystawienie`, odmowa, gdy go brak. Dla `import` i `recznie` pomijany.
+* RPD: K_2 z przychodu niepodatkowego, K_4 z kosztu niestanowiącego
+  kosztu (`nkup`, decyzja właściciela; ewidencja nie rozróżnia różnic
+  trwałych od czasowych, więc to ostrzeżenie), K_7 z przychodu spoza ksiąg,
+  K_8 z kosztu spoza ksiąg, K_5 z amortyzacji zwiększającej dochód, K_8
+  z amortyzacji zmniejszającej dochód (`_pole_korekty`). K_1, K_3, K_6
+  nie mają źródła w ewidencji: zawsze zero, wymagają potwierdzenia.
+* Każde zero w RPD wymaga potwierdzenia w dzienniku zdarzeń per okres i
+  per pole (sprawdza usługa).
+* Grupa VAT: program nie zna trybu rozliczeń VAT spółki. Stałe ostrzeżenie
+  w wyniku, nie odmowa (decyzja właściciela).
+
+## Obowiązek i termin
+
+Podstawa: art. 9 ust. 1c ustawy o CIT w brzmieniu z Dz.U. 2026 poz. 779
+(art. 2 pkt 1 lit. a, wejście w życie 1.07.2026, art. 5): do końca siódmego
+miesiąca po zakończeniu roku podatkowego. Dla roku kalendarzowego 2026 to
+31.07.2027. Struktura i zakres danych: rozporządzenie MF z 16.08.2024
+(Dz.U. 2024 poz. 1314). Pełne źródła: `zrodla-jpk-kr-pd/ZRODLA.md`.
+Obowiązek i termin są wyłącznie informacją w podglądzie; program nie
+wysyła pliku.
+"""
+
+from __future__ import annotations
+
+import calendar
+import re
+import sqlite3
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+from pathlib import Path
+
+from lxml import etree
+
+from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
+from eliczydlo.jpk import do_bajtow
+from eliczydlo.ksiegi import obroty_salda
+from eliczydlo.ksiegi.model import STATUSY_W_KSIEGACH, OkresObrotowy, na_grosze
+from eliczydlo.podatki import cit as podatki_cit
+
+TNS = "http://jpk.mf.gov.pl/wzor/2024/09/04/09041/"
+ETD = "http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/01/05/eD/DefinicjeTypy/"
+KUS = "http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/01/05/eD/KodyUrzedowSkarbowych/"
+
+NAZWA_SCHEMATU = "Schemat_JPK_KR_PD_1_1.xsd"
+ZNACZNIK_TYPU = "TMapKontaPOZ"
+
+POLA_RPD: tuple[str, ...] = ("K_1", "K_2", "K_3", "K_4", "K_5", "K_6", "K_7", "K_8")
+#: Pola RPD bez źródła w ewidencji `roznica_podatkowa` (brak rodzaju).
+POLA_BEZ_ZRODLA: tuple[str, ...] = ("K_1", "K_3", "K_6")
+OPIS_POL_RPD: dict[str, str] = {
+    "K_1": "przychody zwolnione z opodatkowania",
+    "K_2": "przychody niepodlegające opodatkowaniu",
+    "K_3": "przychody podlegające opodatkowaniu ujęte w księgach lat ubiegłych",
+    "K_4": "koszty niestanowiące kosztów uzyskania przychodów",
+    "K_5": "koszty nieuznawane za koszty uzyskania przychodów w roku",
+    "K_6": "koszty uznawane za koszty uzyskania przychodów ujęte w księgach lat ubiegłych",
+    "K_7": "przychody podlegające opodatkowaniu nieujęte w księgach",
+    "K_8": "koszty uznawane za koszty uzyskania przychodów nieujęte w księgach",
+}
+#: Rodzaj korekty z ewidencji `roznica_podatkowa` → pole RPD. Amortyzacja
+#: jest rozstrzygana po kierunku (`_pole_korekty`), nie tutaj.
+POLE_RODZAJU_ROZNICY: dict[str, str] = {
+    "nkup": "K_4",
+    "przychod_niepodatkowy": "K_2",
+    "koszt_podatkowy_spoza_ksiag": "K_8",
+    "przychod_podatkowy_spoza_ksiag": "K_7",
+}
+
+OSTRZEZENIE_VAT_KWARTALNY = (
+    "Program nie zna trybu rozliczeń VAT tego podmiotu. Wg harmonogramu MF "
+    "spółki rozliczające VAT kwartalnie (JPK_V7K) składają JPK_KR_PD od "
+    "1.01.2027; sprawdź obowiązek przed wysyłką."
+)
+OSTRZEZENIE_NKUP = (
+    "K_4 zawiera koszty niestanowiące kosztu uzyskania przychodu bez "
+    "rozróżnienia różnic trwałych i czasowych (decyzja właściciela: nkup "
+    "→ K_4). Sprawdź klasyfikację przed wysyłką."
+)
+OSTRZEZENIE_AMORTYZACJA = (
+    "K_5 i K_8 zawierają różnice amortyzacji bilansowej i podatkowej z "
+    "kartoteki środków trwałych. Mapowanie zwiększającej na K_5 i "
+    "zmniejszającej na K_8 wybrała decyzja właściciela."
+)
+
+_MAX_OPIS_DEKRETU = 512
+_MAX_OPIS_ZAPISU = 512
+_MAX_TEKST = 256
+_STATUSY_SQL = ", ".join("?" for _ in STATUSY_W_KSIEGACH)
+_RODZAJ_DOWODU: dict[str, str] = {
+    "faktura_sprzedazy": "Faktura",
+    "faktura_zakupu": "Faktura",
+    "wyciag_bankowy": "Wyciąg bankowy",
+    "upo": "Potwierdzenie UPO",
+    "inny": "Inny dokument",
+}
+_WZOR_NIP = re.compile(r"^[0-9]{10}$")
+_WZOR_KSEF = re.compile(
+    r"([1-9]((\d[1-9])|([1-9]\d))\d{7}|M\d{9}|[A-Z]{3}\d{7})-(20[2-9][0-9]|2[1-9][0-9]{2}|[3-9][0-9]{3})"
+    r"(0[1-9]|1[0-2])(0[1-9]|[1-2][0-9]|3[0-1])-([0-9A-F]{6})-?([0-9A-F]{6})-([0-9A-F]{2})"
+)
+
+
+@dataclass(frozen=True)
+class Siedziba:
+    """Adres siedziby z kluczy `[firma] siedziba_*` (AdresPol)."""
+
+    wojewodztwo: str
+    powiat: str
+    gmina: str
+    miejscowosc: str
+    kod_pocztowy: str
+    nr_domu: str
+    ulica: str | None
+    nr_lokalu: str | None
+
+
+@dataclass(frozen=True)
+class Podmiot:
+    nip: str
+    nazwa: str
+    regon: str | None
+    siedziba: Siedziba
+    osoba_odpowiedzialna: str
+
+
+@dataclass(frozen=True)
+class ZapisKr:
+    """KontoZapis: jedna pozycja dekretu po jednej stronie jednego konta."""
+
+    lp: int
+    opis: str
+    konto: str
+    strona: str
+    kwota_grosze: int
+
+
+@dataclass(frozen=True)
+class DekretKr:
+    """Dziennik: jeden zatwierdzony (lub stornowany) dekret okresu."""
+
+    numer: int
+    d_3_kontrahent: str | None
+    d_4: str
+    d_5: str
+    d_6: date
+    d_7: date
+    d_8: date
+    d_10: str
+    d_11_grosze: int
+    d_12_ksef: str | None
+    zapisy: tuple[ZapisKr, ...]
+
+
+@dataclass(frozen=True)
+class WierszZoisKr:
+    """ZOiS7: saldo i obroty jednego konta ostatecznego zapisu."""
+
+    konto: str
+    nazwa: str
+    nadrzedne: str
+    znacznik: str
+    bo_wn_grosze: int
+    bo_ma_grosze: int
+    obroty_wn_grosze: int
+    obroty_ma_grosze: int
+    saldo_wn_grosze: int
+    saldo_ma_grosze: int
+
+
+@dataclass(frozen=True)
+class DaneKrPd:
+    okres_id: int
+    okres_od: date
+    okres_do: date
+    podmiot: Podmiot
+    kontrahenci: tuple[str, ...]
+    zois: tuple[WierszZoisKr, ...]
+    dzienniki: tuple[DekretKr, ...]
+    rpd_grosze: dict[str, int]
+    #: Pola RPD równe zero: wymagają potwierdzenia w dzienniku zdarzeń.
+    zera: tuple[str, ...]
+    ostrzezenia: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class PodgladKrPd:
+    """Stan pliku JPK_KR_PD odczytany z samego pliku (nie z bazy)."""
+
+    okres_od: str
+    okres_do: str
+    kod_urzedu: str
+    liczba_dekretow: int
+    liczba_zapisow: int
+    suma_d_11: Decimal
+    suma_z_4: Decimal
+    suma_z_7: Decimal
+    c_1: int
+    c_2: Decimal
+    c_3: int
+    c_4: Decimal
+    c_5: Decimal
+    rpd: dict[str, Decimal]
+    niezgodnosci: tuple[str, ...]
+
+
+def _grosze_na_tekst(grosze: int) -> str:
+    return f"{Decimal(grosze) / 100:.2f}"
+
+
+def _koniec_okresu_12_miesiecy(od: date) -> date:
+    """Ostatni dzień okresu trwającego dokładnie dwanaście miesięcy od `od`."""
+    rok = od.year + 1
+    dzien = min(od.day, calendar.monthrange(rok, od.month)[1])
+    return date(rok, od.month, dzien) - timedelta(days=1)
+
+
+def _enum_znacznikow(sciezka_xsd: Path) -> frozenset[str]:
+    """Wartości `TMapKontaPOZ` z pliku schematu. Czytane z XSD, nie z kopii
+    w kodzie, więc zmiana słownika MF nie wymaga zmiany programu."""
+    drzewo = etree.parse(str(sciezka_xsd))
+    wartosci = drzewo.xpath(
+        "//xsd:simpleType[@name=$nazwa]/xsd:restriction/xsd:enumeration/@value",
+        namespaces={"xsd": "http://www.w3.org/2001/XMLSchema"},
+        nazwa=ZNACZNIK_TYPU,
+    )
+    if not wartosci:
+        raise NieprawidloweDaneError(
+            f"W schemacie {sciezka_xsd.name} nie ma słownika {ZNACZNIK_TYPU}.",
+            kod="jpk.kr_pd_brak_slownika",
+        )
+    return frozenset(str(w) for w in wartosci)
+
+
+def _numer_nadrzedny_do_zois(numer: str, nadrzedne: str | None) -> str:
+    """S_3: konto nadrzędne, a dla konta bez nadrzędnego jego własny numer.
+
+    Konwencja do potwierdzenia w FAQ MF przed pierwszym użyciem
+    produkcyjnym. Schemat wymaga tylko niepustego identyfikatora."""
+    return nadrzedne if nadrzedne else numer
+
+
+def _pole_korekty(rodzaj: str, kierunek: str) -> str:
+    if rodzaj == podatki_cit.RODZAJ_AMORTYZACJA:
+        return "K_5" if kierunek == "zwieksza" else "K_8"
+    return POLE_RODZAJU_ROZNIC[rodzaj]
+
+
+def _odmow(komunikat: str, kod: str) -> KsiegiError:
+    return KsiegiError(komunikat, kod=f"ksiegi.jpk_kr_pd_{kod}")
+
+
+def _sprawdz_okres(conn: sqlite3.Connection, okres: OkresObrotowy) -> None:
+    if okres.status != "zamkniety":
+        raise _odmow(
+            f"Okres „{okres.nazwa}” nie jest zamknięty. JPK_KR_PD generuje się "
+            "wyłącznie z zamkniętego okresu, bo tylko wtedy dekrety i salda są "
+            "ostateczne. Zamknij okres i spróbuj ponownie.",
+            "okres_otwarty",
+        )
+    wczesniejszy = conn.execute(
+        "SELECT 1 FROM okres_obrotowy WHERE data_od < ? LIMIT 1",
+        (okres.data_od.isoformat(),),
+    ).fetchone()
+    if wczesniejszy is not None:
+        raise _odmow(
+            f"Okres „{okres.nazwa}” nie jest pierwszym okresem obrotowym "
+            "podmiotu. Generator obsługuje wyłącznie pierwszy okres: dla "
+            "kolejnych dochodzi bilans otwarcia z poprzedniego okresu, którego "
+            "ta wersja nie buduje.",
+            "nie_pierwszy_okres",
+        )
+    if okres.data_do > _koniec_okresu_12_miesiecy(okres.data_od):
+        raise _odmow(
+            f"Okres „{okres.nazwa}” jest dłuższy niż dwanaście miesięcy. "
+            "Rok obrotowy w pliku nie może obejmować dłuższego okresu.",
+            "okres_dluzszy_niz_rok",
+        )
+    robocze = conn.execute(
+        "SELECT COUNT(*) FROM dekret WHERE okres_id = ? AND status = 'roboczy'",
+        (okres.id,),
+    ).fetchone()[0]
+    if robocze:
+        raise _odmow(
+            f"W okresie „{okres.nazwa}” jest {robocze} dekretów roboczych. "
+            "Plik nie może zawierać niezatwierdzonych zapisów: zatwierdź je "
+            "albo usuń przed generowaniem.",
+            "dekrety_robocze",
+        )
+
+
+def _konta(conn: sqlite3.Connection) -> dict[str, sqlite3.Row]:
+    conn.row_factory = sqlite3.Row
+    return {
+        str(w["numer"]): w
+        for w in conn.execute(
+            "SELECT numer, nazwa, numer_nadrzedny, znacznik_jpk_kr FROM konto"
+        ).fetchall()
+    }
+
+
+def _zois(
+    conn: sqlite3.Connection, okres: OkresObrotowy, konta: dict[str, sqlite3.Row], dozwolone: frozenset[str]
+) -> tuple[WierszZoisKr, ...]:
+    zestawienie = obroty_salda.zestawienie(conn, okres=okres, syntetycznie=False)
+    zestawienie.sprawdz()
+    numery = {w.konto_numer for w in zestawienie.wiersze}
+
+    # Konto syntetyczne, które ma własne zapisy i jednocześnie analitykę z
+    # zapisami, nie jest ani kontem ostatecznym, ani czystym nadrzędnym.
+    # ZOiS nie rozstrzyga tego sam, więc program odmawia zamiast zgadywać.
+    rodzice = {
+        str(konta[n]["numer_nadrzedny"]) for n in numery if n in konta and konta[n]["numer_nadrzedny"]
+    }
+    mieszane = sorted(numery & rodzice)
+    if mieszane:
+        raise _odmow(
+            "Konta syntetyczne mają jednocześnie własne zapisy i zapisy na "
+            f"analityce: {', '.join(mieszane)}. Przenieś zapisy na analitykę "
+            "albo na konto syntetyczne, zanim wygeneruje się ZOiS.",
+            "konto_syntetyczne_z_zapisami",
+        )
+
+    def znacznik(numer: str) -> str | None:
+        wiersz = konta[numer]
+        if wiersz["znacznik_jpk_kr"]:
+            return str(wiersz["znacznik_jpk_kr"])
+        nadrzedne = wiersz["numer_nadrzedny"]
+        if nadrzedne and nadrzedne in konta and konta[nadrzedne]["znacznik_jpk_kr"]:
+            return str(konta[nadrzedne]["znacznik_jpk_kr"])
+        return None
+
+    bez_znacznika = sorted(n for n in numery if znacznik(n) is None)
+    if bez_znacznika:
+        raise _odmow(
+            "Konta bez znacznika JPK_KR (S_12_1): " + ", ".join(bez_znacznika)
+            + ". Ustaw znacznik każdego konta w planie kont albo jego konta nadrzędnego.",
+            "brak_znacznika",
+        )
+    niepoprawne = sorted(n for n in numery if znacznik(n) not in dozwolone)
+    if niepoprawne:
+        raise _odmow(
+            "Znaczniki kont spoza słownika MF (TMapKontaPOZ): "
+            + ", ".join(f"{n}={znacznik(n)}" for n in niepoprawne),
+            "znacznik_spoza_slownika",
+        )
+
+    wiersze: list[WierszZoisKr] = []
+    for w in zestawienie.wiersze:
+        wiersz_konta = konta[w.konto_numer]
+        nadrzedne = wiersz_konta["numer_nadrzedny"]
+        wiersze.append(
+            WierszZoisKr(
+                konto=w.konto_numer,
+                nazwa=w.konto_nazwa or w.konto_numer,
+                nadrzedne=_numer_nadrzedny_do_zois(w.konto_numer, nadrzedne),
+                znacznik=str(znacznik(w.konto_numer)),
+                bo_wn_grosze=na_grosze(w.bo_wn),
+                bo_ma_grosze=na_grosze(w.bo_ma),
+                obroty_wn_grosze=na_grosze(w.obroty_wn),
+                obroty_ma_grosze=na_grosze(w.obroty_ma),
+                saldo_wn_grosze=na_grosze(w.saldo_wn),
+                saldo_ma_grosze=na_grosze(w.saldo_ma),
+            )
+        )
+    if not wiersze:
+        raise _odmow("W okresie nie ma żadnego konta z obrotem ani saldem.", "zois_pusty")
+    return tuple(wiersze)
+
+
+def _dzienniki(conn: sqlite3.Connection, okres: OkresObrotowy) -> tuple[DekretKr, ...]:
+    """Dziennik okresu. Ten sam warunek na dekrety co zestawienie: status z
+    `STATUSY_W_KSIEGACH`, rodzaj inny niż bilans otwarcia, data operacji w
+    okresie. Dzięki temu Z_4 i Z_7 sumują się do S_6 i S_7."""
+    conn.row_factory = sqlite3.Row
+    wiersze = conn.execute(
+        f"""
+        SELECT d.id AS dekret_id, d.numer, d.data_operacji, d.data_zaksiegowania,
+               d.opis AS dekret_opis, d.dokument_id,
+               doc.rodzaj AS dok_rodzaj, doc.numer_dokumentu, doc.data_dokumentu,
+               doc.nr_ksef, doc.kontrahent_nip, doc.zrodlo,
+               z.lp, z.konto_numer, z.strona, z.kwota_grosze, z.opis AS zapis_opis
+          FROM dekret AS d
+          JOIN zapis AS z ON z.dekret_id = d.id
+          LEFT JOIN dokument AS doc ON doc.id = d.dokument_id
+         WHERE d.okres_id = ?
+           AND d.status IN ({_STATUSY_SQL})
+           AND d.rodzaj <> 'bilans_otwarcia'
+           AND d.data_operacji >= ? AND d.data_operacji <= ?
+         ORDER BY d.numer, z.lp
+        """,
+        (okres.id, *STATUSY_W_KSIEGACH, okres.data_od.isoformat(), okres.data_do.isoformat()),
+    ).fetchall()
+
+    grupy: dict[int, list[sqlite3.Row]] = {}
+    for w in wiersze:
+        grupy.setdefault(int(w["dekret_id"]), []).append(w)
+
+    dzienniki: list[DekretKr] = []
+    poprzednia: tuple[int, date] | None = None
+    for dekret_id in sorted(grupy, key=lambda i: int(grupy[i][0]["numer"])):
+        grupa = grupy[dekret_id]
+        glowny = grupa[0]
+        numer = int(glowny["numer"])
+        zaksiegowano = date.fromisoformat(str(glowny["data_zaksiegowania"]))
+        if poprzednia is not None and zaksiegowano < poprzednia[1]:
+            raise _odmow(
+                f"Dekret nr {numer} ma datę zaksięgowania {zaksiegowano.isoformat()} "
+                f"wcześniejszą niż dekret nr {poprzednia[0]}. Plik wymaga kolejności "
+                "dat zapisów zgodnej z numeracją (art. 14 ust. 2 UoR).",
+                "chronologia",
+            )
+        poprzednia = (numer, zaksiegowano)
+        dzienniki.append(_dekret_kr(glowny, grupa, numer, zaksiegowano))
+    if not dzienniki:
+        raise _odmow("W okresie nie ma zatwierdzonych zapisów do dziennika.", "dziennik_pusty")
+    return tuple(dzienniki)
+
+
+def _dekret_kr(glowny: sqlite3.Row, grupa: list[sqlite3.Row], numer: int, zaksiegowano: date) -> DekretKr:
+    opis_dekretu = str(glowny["dekret_opis"] or "").strip()
+    if len(opis_dekretu) > _MAX_OPIS_DEKRETU:
+        raise _odmow(f"Opis dekretu nr {numer} ma więcej niż {_MAX_OPIS_DEKRETU} znaków.", "opis_za_dlugi")
+    if not opis_dekretu:
+        raise _odmow(f"Dekret nr {numer} nie ma opisu (D_10 jest wymagany).", "opis_pusty")
+
+    if glowny["dokument_id"] is None:
+        d_4 = f"DW-{numer}"
+        d_5 = "Dowód wewnętrzny"
+        d_7 = date.fromisoformat(str(glowny["data_operacji"]))
+        kontrahent = None
+        ksef = None
+    else:
+        if not glowny["numer_dokumentu"]:
+            raise _odmow(f"Dekret nr {numer} ma dokument bez numeru (D_4).", "brak_numeru_dokumentu")
+        if not glowny["data_dokumentu"]:
+            raise _odmow(f"Dekret nr {numer} ma dokument bez daty (D_7).", "brak_daty_dokumentu")
+        d_4 = str(glowny["numer_dokumentu"])
+        d_5 = _RODZAJ_DOWODU.get(str(glowny["dok_rodzaj"]), "Inny dokument")
+        d_7 = date.fromisoformat(str(glowny["data_dokumentu"]))
+        kontrahent = glowny["kontrahent_nip"]
+        zrodlo = str(glowny["zrodlo"])
+        nr_ksef = glowny["nr_ksef"]
+        if nr_ksef and not _WZOR_KSEF.fullmatch(str(nr_ksef)):
+            raise _odmow(
+                f"Numer KSeF dekretu nr {numer} ({nr_ksef}) nie pasuje do wzorca TNumerKSeF.",
+                "nr_ksef_zly",
+            )
+        if zrodlo in ("ksef", "wystawienie") and not nr_ksef:
+            raise _odmow(
+                f"Dekret nr {numer} dotyczy faktury ze źródła „{zrodlo}” bez numeru KSeF (D_12). "
+                "Dla faktury offline albo odrzuconej nie wpisuj pliku, dopóki nie ma numeru.",
+                "brak_nr_ksef",
+            )
+        ksef = str(nr_ksef) if nr_ksef else None
+
+    zapisy: list[ZapisKr] = []
+    wn = 0
+    for w in grupa:
+        opis = str(w["zapis_opis"] or opis_dekretu).strip()
+        if not opis:
+            raise _odmow(f"Zapis {w['lp']} dekretu nr {numer} nie ma opisu (Z_2).", "opis_zapisu_pusty")
+        if len(opis) > _MAX_OPIS_ZAPISU:
+            raise _odmow(f"Opis zapisu {w['lp']} dekretu nr {numer} ma więcej niż 512 znaków.", "opis_zapisu_za_dlugi")
+        kwota = int(w["kwota_grosze"])
+        if w["strona"] == "Wn":
+            wn += kwota
+        zapisy.append(
+            ZapisKr(lp=int(w["lp"]), opis=opis, konto=str(w["konto_numer"]),
+                    strona=str(w["strona"]), kwota_grosze=kwota)
+        )
+    return DekretKr(
+        numer=numer,
+        d_3_kontrahent=str(kontrahent) if kontrahent else None,
+        d_4=d_4,
+        d_5=d_5,
+        d_6=date.fromisoformat(str(glowny["data_operacji"])),
+        d_7=d_7,
+        d_8=zaksiegowano,
+        d_10=opis_dekretu,
+        d_11_grosze=wn,
+        d_12_ksef=ksef,
+        zapisy=tuple(zapisy),
+    )
+
+
+def _rpd(conn: sqlite3.Connection, okres: OkresObrotowy) -> tuple[dict[str, int], list[str]]:
+    dochod = podatki_cit.dochod_podatkowy(conn, okres=okres, na_dzien=okres.data_do)
+    rpd = {pole: 0 for pole in POLA_RPD}
+    ostrzezenia: list[str] = []
+    for korekta in dochod.korekty:
+        pole = _pole_korekty(korekta.rodzaj, korekta.kierunek)
+        rpd[pole] += korekta.kwota_grosze
+        if korekta.rodzaj == "nkup" and OSTRZEZENIE_NKUP not in ostrzezenia:
+            ostrzezenia.append(OSTRZEZENIE_NKUP)
+        if korekta.rodzaj == podatki_cit.RODZAJ_AMORTYZACJA and OSTRZEZENIE_AMORTYZACJA not in ostrzezenia:
+            ostrzezenia.append(OSTRZEZENIE_AMORTYZACJA)
+    return rpd, ostrzezenia
+
+
+def stan_rpd(conn: sqlite3.Connection, okres: OkresObrotowy) -> dict[str, int]:
+    """Pola RPD w groszach z ewidencji i amortyzacji, bez odmów zbierania.
+    Potwierdzenie zer czyta tylko to, więc nie wymaga pełnej konfiguracji."""
+    return _rpd(conn, okres)[0]
+
+
+def zbierz(
+    conn: sqlite3.Connection,
+    *,
+    okres: OkresObrotowy,
+    podmiot: Podmiot,
+    sciezka_xsd: Path,
+) -> DaneKrPd:
+    """Dane pliku za okres albo odmowa z przyczyną. Bez zapisu do bazy."""
+    _sprawdz_okres(conn, okres)
+    konta = _konta(conn)
+    zois = _zois(conn, okres, konta, _enum_znacznikow(sciezka_xsd))
+    dzienniki = _dzienniki(conn, okres)
+
+    # Dziennik i ZOiS liczą to samo, więc sumy muszą się zgadzać. Różnica
+    # oznacza błąd spójności w danych, a nie coś do naprawienia w pliku.
+    suma_wn_dziennika = sum(z.kwota_grosze for d in dzienniki for z in d.zapisy if z.strona == "Wn")
+    suma_obrotow_wn = sum(w.obroty_wn_grosze for w in zois)
+    if suma_wn_dziennika != suma_obrotow_wn:
+        raise _odmow(
+            f"Suma Wn w dzienniku ({_grosze_na_tekst(suma_wn_dziennika)}) różni się od sumy "
+            f"obrotów Wn w ZOiS ({_grosze_na_tekst(suma_obrotow_wn)}). Plik nie zostanie "
+            "zbudowany, dopóki księgi się nie zgadzają.",
+            "niezgodnosc_dziennik_zois",
+        )
+
+    rpd, ostrzezenia_rpd = _rpd(conn, okres)
+    kontrahenci = tuple(sorted({d.d_3_kontrahent for d in dzienniki if d.d_3_kontrahent}))
+    zera = tuple(pole for pole in POLA_RPD if rpd[pole] == 0)
+    return DaneKrPd(
+        okres_id=okres.id,
+        okres_od=okres.data_od,
+        okres_do=okres.data_do,
+        podmiot=podmiot,
+        kontrahenci=kontrahenci,
+        zois=zois,
+        dzienniki=dzienniki,
+        rpd_grosze=rpd,
+        zera=zera,
+        ostrzezenia=(OSTRZEZENIE_VAT_KWARTALNY, *ostrzezenia_rpd),
+    )
+
+
+def _el(parent: etree._Element, tag: str, tekst: object = None, **atrybuty: str) -> etree._Element:
+    e = etree.SubElement(parent, tag, **atrybuty)
+    if tekst is not None:
+        e.text = str(tekst)
+    return e
+
+
+def _adres(podmiot_el: etree._Element, siedziba: Siedziba) -> None:
+    adres = etree.SubElement(podmiot_el, "Adres")
+    pol = etree.SubElement(adres, "AdresPol")
+    _el(pol, f"{{{ETD}}}KodKraju", "PL")
+    _el(pol, f"{{{ETD}}}Wojewodztwo", siedziba.wojewodztwo)
+    _el(pol, f"{{{ETD}}}Powiat", siedziba.powiat)
+    _el(pol, f"{{{ETD}}}Gmina", siedziba.gmina)
+    if siedziba.ulica:
+        _el(pol, f"{{{ETD}}}Ulica", siedziba.ulica)
+    _el(pol, f"{{{ETD}}}NrDomu", siedziba.nr_domu)
+    if siedziba.nr_lokalu:
+        _el(pol, f"{{{ETD}}}NrLokalu", siedziba.nr_lokalu)
+    _el(pol, f"{{{ETD}}}Miejscowosc", siedziba.miejscowosc)
+    _el(pol, f"{{{ETD}}}KodPocztowy", siedziba.kod_pocztowy)
+
+
+def buduj_xml(dane: DaneKrPd, *, kod_urzedu: str, data_wytworzenia: datetime) -> bytes:
+    """Plik JPK_KR_PD(1). `data_wytworzenia` jest parametrem, nie zegarem,
+    dzięki czemu wynik jest deterministyczny."""
+    root = etree.Element("JPK", nsmap={None: TNS, "etd": ETD, "kus": KUS})
+
+    naglowek = etree.SubElement(root, "Naglowek")
+    _el(naglowek, "KodFormularza", "JPK_KR_PD", kodSystemowy="JPK_KR_PD (1)", wersjaSchemy="1-1")
+    _el(naglowek, "WariantFormularza", "1")
+    _el(naglowek, "CelZlozenia", "1")
+    _el(naglowek, "DataWytworzeniaJPK", data_wytworzenia.strftime("%Y-%m-%dT%H:%M:%SZ"))
+    _el(naglowek, "DataOd", dane.okres_od.isoformat())
+    _el(naglowek, "DataDo", dane.okres_do.isoformat())
+    _el(naglowek, "RokDataOd", dane.okres_od.isoformat())
+    _el(naglowek, "RokDataDo", dane.okres_do.isoformat())
+    _el(naglowek, "DomyslnyKodWaluty", "PLN")
+    _el(naglowek, "KodUrzedu", kod_urzedu)
+
+    podmiot = dane.podmiot
+    podmiot1 = etree.SubElement(root, "Podmiot1")
+    identyfikator = etree.SubElement(podmiot1, "IdentyfikatorPodmiotu")
+    _el(identyfikator, f"{{{ETD}}}NIP", podmiot.nip)
+    _el(identyfikator, f"{{{ETD}}}PelnaNazwa", podmiot.nazwa)
+    if podmiot.regon:
+        _el(identyfikator, f"{{{ETD}}}REGON", podmiot.regon)
+    _adres(podmiot1, podmiot.siedziba)
+
+    for nip in dane.kontrahenci:
+        kontrahent = etree.SubElement(root, "Kontrahent")
+        _el(kontrahent, "T_1", nip)
+        _el(kontrahent, "T_2", "PL")
+        _el(kontrahent, "T_3", nip)
+
+    zois = etree.SubElement(root, "ZOiS")
+    for w in dane.zois:
+        wiersz = etree.SubElement(zois, "ZOiS7")
+        _el(wiersz, "S_1", w.konto)
+        _el(wiersz, "S_2", w.nazwa)
+        _el(wiersz, "S_3", w.nadrzedne)
+        _el(wiersz, "S_4", _grosze_na_tekst(w.bo_wn_grosze))
+        _el(wiersz, "S_5", _grosze_na_tekst(w.bo_ma_grosze))
+        _el(wiersz, "S_6", _grosze_na_tekst(w.obroty_wn_grosze))
+        _el(wiersz, "S_7", _grosze_na_tekst(w.obroty_ma_grosze))
+        _el(wiersz, "S_8", _grosze_na_tekst(w.obroty_wn_grosze))
+        _el(wiersz, "S_9", _grosze_na_tekst(w.obroty_ma_grosze))
+        _el(wiersz, "S_10", _grosze_na_tekst(w.saldo_wn_grosze))
+        _el(wiersz, "S_11", _grosze_na_tekst(w.saldo_ma_grosze))
+        _el(wiersz, "S_12_1", w.znacznik)
+
+    for d in dane.dzienniki:
+        dziennik = etree.SubElement(root, "Dziennik")
+        _el(dziennik, "D_1", str(d.numer))
+        _el(dziennik, "D_2", "Dziennik")
+        if d.d_3_kontrahent:
+            _el(dziennik, "D_3", d.d_3_kontrahent)
+        _el(dziennik, "D_4", d.d_4)
+        _el(dziennik, "D_5", d.d_5)
+        _el(dziennik, "D_6", d.d_6.isoformat())
+        _el(dziennik, "D_7", d.d_7.isoformat())
+        _el(dziennik, "D_8", d.d_8.isoformat())
+        _el(dziennik, "D_9", podmiot.osoba_odpowiedzialna)
+        _el(dziennik, "D_10", d.d_10)
+        _el(dziennik, "D_11", _grosze_na_tekst(d.d_11_grosze))
+        if d.d_12_ksef:
+            _el(dziennik, "D_12", d.d_12_ksef)
+        for z in d.zapisy:
+            kontoz = etree.SubElement(dziennik, "KontoZapis")
+            _el(kontoz, "Z_1", str(z.lp))
+            _el(kontoz, "Z_2", z.opis)
+            _el(kontoz, "Z_3", z.konto)
+            kwota = _grosze_na_tekst(z.kwota_grosze)
+            _el(kontoz, "Z_4" if z.strona == "Wn" else "Z_7", kwota)
+
+    wn_suma = sum(z.kwota_grosze for d in dane.dzienniki for z in d.zapisy if z.strona == "Wn")
+    ma_suma = sum(z.kwota_grosze for d in dane.dzienniki for z in d.zapisy if z.strona == "Ma")
+    liczba_zapisow = sum(len(d.zapisy) for d in dane.dzienniki)
+    ctrl = etree.SubElement(root, "Ctrl")
+    _el(ctrl, "C_1", str(len(dane.dzienniki)))
+    _el(ctrl, "C_2", _grosze_na_tekst(sum(d.d_11_grosze for d in dane.dzienniki)))
+    _el(ctrl, "C_3", str(liczba_zapisow))
+    _el(ctrl, "C_4", _grosze_na_tekst(wn_suma))
+    _el(ctrl, "C_5", _grosze_na_tekst(ma_suma))
+
+    rpd = etree.SubElement(root, "RPD")
+    for pole in POLA_RPD:
+        _el(rpd, pole, _grosze_na_tekst(dane.rpd_grosze[pole]))
+
+    return do_bajtow(root)
+
+
+def podglad(bajty: bytes) -> PodgladKrPd:
+    """Stan pliku z samego pliku: liczba wierszy, sumy kontrolne wobec zapisów."""
+    drzewo = etree.fromstring(bajty)
+    przestrzen = {"t": TNS}
+    dzienniki = drzewo.findall("t:Dziennik", przestrzen)
+    zapisy = drzewo.findall("t:Dziennik/t:KontoZapis", przestrzen)
+    suma_d_11 = sum((Decimal(d.findtext("t:D_11", namespaces=przestrzen)) for d in dzienniki), Decimal("0"))
+    suma_z_4 = sum(
+        (Decimal(z.findtext("t:Z_4", namespaces=przestrzen)) for z in zapisy if z.find("t:Z_4", przestrzen) is not None),
+        Decimal("0"),
+    )
+    suma_z_7 = sum(
+        (Decimal(z.findtext("t:Z_7", namespaces=przestrzen)) for z in zapisy if z.find("t:Z_7", przestrzen) is not None),
+        Decimal("0"),
+    )
+    ctrl = drzewo.find("t:Ctrl", przestrzen)
+    c = {k: ctrl.findtext(f"t:{k}", namespaces=przestrzen) for k in ("C_1", "C_2", "C_3", "C_4", "C_5")}
+    rpd = {pole: Decimal(drzewo.findtext(f"t:RPD/t:{pole}", namespaces=przestrzen)) for pole in POLA_RPD}
+    s_6 = sum((Decimal(w.findtext("t:S_6", namespaces=przestrzen)) for w in drzewo.findall("t:ZOiS/t:ZOiS7", przestrzen)), Decimal("0"))
+    s_7 = sum((Decimal(w.findtext("t:S_7", namespaces=przestrzen)) for w in drzewo.findall("t:ZOiS/t:ZOiS7", przestrzen)), Decimal("0"))
+
+    niezgodnosci: list[str] = []
+    if int(c["C_1"]) != len(dzienniki):
+        niezgodnosci.append(f"C_1={c['C_1']}, w pliku dekretów {len(dzienniki)}")
+    if int(c["C_3"]) != len(zapisy):
+        niezgodnosci.append(f"C_3={c['C_3']}, w pliku zapisów {len(zapisy)}")
+    if Decimal(c["C_2"]) != suma_d_11:
+        niezgodnosci.append(f"C_2={c['C_2']} wobec sumy D_11={suma_d_11}")
+    if Decimal(c["C_4"]) != suma_z_4 or suma_z_4 != s_6:
+        niezgodnosci.append(f"C_4={c['C_4']}, suma Z_4={suma_z_4}, suma S_6={s_6}")
+    if Decimal(c["C_5"]) != suma_z_7 or suma_z_7 != s_7:
+        niezgodnosci.append(f"C_5={c['C_5']}, suma Z_7={suma_z_7}, suma S_7={s_7}")
+
+    return PodgladKrPd(
+        okres_od=drzewo.findtext("t:Naglowek/t:DataOd", namespaces=przestrzen) or "",
+        okres_do=drzewo.findtext("t:Naglowek/t:DataDo", namespaces=przestrzen) or "",
+        kod_urzedu=drzewo.findtext("t:Naglowek/t:KodUrzedu", namespaces=przestrzen) or "",
+        liczba_dekretow=len(dzienniki),
+        liczba_zapisow=len(zapisy),
+        suma_d_11=suma_d_11,
+        suma_z_4=suma_z_4,
+        suma_z_7=suma_z_7,
+        c_1=int(c["C_1"]),
+        c_2=Decimal(c["C_2"]),
+        c_3=int(c["C_3"]),
+        c_4=Decimal(c["C_4"]),
+        c_5=Decimal(c["C_5"]),
+        rpd=rpd,
+        niezgodnosci=tuple(niezgodnosci),
+    )

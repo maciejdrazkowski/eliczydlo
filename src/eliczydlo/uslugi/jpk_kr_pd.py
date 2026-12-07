@@ -1,0 +1,268 @@
+"""Usługa JPK_KR_PD: generowanie pliku, potwierdzanie zer, podgląd.
+
+Jedyne miejsce, które zapisuje do bazy i pisze plik dla JPK_KR_PD. CLI,
+okno i strona wołają funkcje stąd przez `klienci.polecenia`.
+
+Kolejność generowania: odczyt i wszystkie odmowy (okres, dekrety, konta,
+zera bez potwierdzenia) → budowa XML → walidacja XSD → zapis wpisu w
+dzienniku zdarzeń → plik po commicie (`po_zatwierdzeniu`, jak w `jpk.v7m`).
+Odmowa przed zapisem pliku oznacza, że nic nie powstaje na dysku ani w bazie.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import sqlite3
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+
+from eliczydlo.bledy import KonfiguracjaError, KsiegiError, NieprawidloweDaneError
+from eliczydlo.core import dziennik
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
+from eliczydlo.core.xsd import WalidatorXSD
+from eliczydlo.jpk import kr_pd as jpk_kr_pd
+from eliczydlo.ksiegi.model import OkresObrotowy, okres_po_id
+
+ENCJA_PLIKU = "jpk_kr_pd"
+ENCJA_ZER = "jpk_kr_pd_zera"
+
+
+@dataclass(frozen=True)
+class WynikGeneracjiKrPd:
+    okres_id: int
+    sciezka_xml: Path
+    xml_bytes: bytes
+    dane: jpk_kr_pd.DaneKrPd
+    ostrzezenia: tuple[str, ...]
+    nadpisano: bool
+
+
+@dataclass(frozen=True)
+class StanZer:
+    """Pola RPD równe zero: które są już potwierdzone, a które czekają."""
+
+    zera: tuple[str, ...]
+    potwierdzone: tuple[str, ...]
+    do_potwierdzenia: tuple[str, ...]
+
+
+def _podmiot(cfg: Konfiguracja) -> jpk_kr_pd.Podmiot:
+    siedziba = cfg.firma_siedziba
+    wymagane: dict[str, str] = {}
+    for klucz in ("wojewodztwo", "powiat", "gmina", "miejscowosc", "kod_pocztowy", "nr_domu"):
+        wartosc = siedziba[klucz]
+        if wartosc is None:
+            raise KonfiguracjaError(
+                f"config.toml [firma] siedziba_{klucz} nie jest ustawiony.",
+                kod="konfiguracja.firma_siedziba",
+            )
+        wymagane[klucz] = wartosc
+    return jpk_kr_pd.Podmiot(
+        nip=cfg.firma_nip,
+        nazwa=cfg.firma_nazwa,
+        regon=cfg.firma_regon,
+        siedziba=jpk_kr_pd.Siedziba(
+            wojewodztwo=wymagane["wojewodztwo"],
+            powiat=wymagane["powiat"],
+            gmina=wymagane["gmina"],
+            miejscowosc=wymagane["miejscowosc"],
+            kod_pocztowy=wymagane["kod_pocztowy"],
+            nr_domu=wymagane["nr_domu"],
+            ulica=siedziba["ulica"],
+            nr_lokalu=siedziba["nr_lokalu"],
+        ),
+        osoba_odpowiedzialna=cfg.firma_osoba_odpowiedzialna,
+    )
+
+
+def _sciezka_pliku(cfg: Konfiguracja, okres: OkresObrotowy) -> Path:
+    """Plik za okres w `biezace/<rok>/jpk`. Rok z końca okresu, jak w
+    `uslugi.cit`. Nazwa niesie daty okresu, więc dwa okresy nie kolidują."""
+    katalog = cfg.sciezka("biezace") / str(okres.data_do.year) / "jpk"
+    return katalog / f"JPK_KR_PD_{okres.data_od.isoformat()}_{okres.data_do.isoformat()}.xml"
+
+
+def _potwierdzone_zera(conn: sqlite3.Connection, okres_id: int) -> frozenset[str]:
+    potwierdzone: set[str] = set()
+    for wpis in dziennik.wpisy_encji(conn, encja=ENCJA_ZER, encja_id=okres_id):
+        potwierdzone.update(json.loads(str(wpis["dane_po"]))["pola"])
+    return frozenset(potwierdzone)
+
+
+def _sciezka_xsd(cfg: Konfiguracja) -> Path:
+    return cfg.sciezka("xsd") / jpk_kr_pd.NAZWA_SCHEMATU
+
+
+def generuj(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres_id: int,
+    *,
+    kontekst: Kontekst,
+    nadpisz: bool = False,
+    data_wytworzenia: datetime | None = None,
+) -> WynikGeneracjiKrPd:
+    """Generuje JPK_KR_PD za okres. Odmowa z przyczyną, gdy cokolwiek nie
+    przechodzi: okres, dekrety, konta, adres, zera bez potwierdzenia, plik
+    istniejący bez `nadpisz`, błąd XSD."""
+    with transakcja(conn):
+        okres = okres_po_id(conn, okres_id)
+        dane = jpk_kr_pd.zbierz(
+            conn, okres=okres, podmiot=_podmiot(cfg), sciezka_xsd=_sciezka_xsd(cfg)
+        )
+
+        potwierdzone = _potwierdzone_zera(conn, okres.id)
+        brak = [pole for pole in dane.zera if pole not in potwierdzone]
+        if brak:
+            opisy = "; ".join(f"{p} ({jpk_kr_pd.OPIS_POL_RPD[p]})" for p in brak)
+            raise KsiegiError(
+                f"Pola RPD równe zero bez potwierdzenia: {opisy}. Zero w RPD wymaga "
+                "wpisu w dzienniku zdarzeń. Potwierdź je poleceniem `jpk kr-pd "
+                f"potwierdz-zera --okres-id {okres.id} --pola {','.join(brak)}`.",
+                kod="ksiegi.jpk_kr_pd_zera_bez_potwierdzenia",
+            )
+
+        wytworzenie = data_wytworzenia or datetime.now()
+        xml_bytes = jpk_kr_pd.buduj_xml(
+            dane, kod_urzedu=_kod_urzedu(cfg), data_wytworzenia=wytworzenie
+        )
+
+        wynik_xsd = WalidatorXSD(_sciezka_xsd(cfg)).waliduj(xml_bytes)
+        if not wynik_xsd.ok:
+            raise NieprawidloweDaneError(
+                "Plik JPK_KR_PD nie przechodzi walidacji XSD: " + wynik_xsd.bledy[0],
+                kod="jpk.kr_pd_xsd",
+            )
+
+        sciezka = _sciezka_pliku(cfg, okres)
+        istnieje = sciezka.exists()
+        if istnieje and not nadpisz:
+            raise KsiegiError(
+                f"Plik {sciezka.name} już istnieje. Nie nadpisuję go po cichu: "
+                "podaj --nadpisz, a zostanie to zapisane w dzienniku zdarzeń.",
+                kod="ksiegi.jpk_kr_pd_plik_istnieje",
+            )
+
+        sha256 = hashlib.sha256(xml_bytes).hexdigest()
+        dziennik.zapisz(
+            conn,
+            "jpk.kr_pd.nadpisanie" if istnieje else "jpk.kr_pd.generuj",
+            ENCJA_PLIKU,
+            dane_po={
+                "sciezka": str(sciezka),
+                "sha256": sha256,
+                "dekrety": len(dane.dzienniki),
+                "zapisy": sum(len(d.zapisy) for d in dane.dzienniki),
+                "osoba_odpowiedzialna": dane.podmiot.osoba_odpowiedzialna,
+                "potwierdzone_zera": sorted(potwierdzone & set(dane.zera)),
+                "ostrzezenia": list(dane.ostrzezenia),
+            },
+            encja_id=okres.id,
+        )
+
+        def zapisz_plik() -> None:
+            sciezka.parent.mkdir(parents=True, exist_ok=True)
+            sciezka.write_bytes(xml_bytes)
+
+        po_zatwierdzeniu(conn, zapisz_plik)
+
+    return WynikGeneracjiKrPd(
+        okres_id=okres.id,
+        sciezka_xml=sciezka,
+        xml_bytes=xml_bytes,
+        dane=dane,
+        ostrzezenia=dane.ostrzezenia,
+        nadpisano=istnieje,
+    )
+
+
+def _kod_urzedu(cfg: Konfiguracja) -> str:
+    return cfg.kod_urzedu_skarbowego
+
+
+def stan_zer(conn: sqlite3.Connection, okres_id: int) -> StanZer:
+    okres = okres_po_id(conn, okres_id)
+    rpd = jpk_kr_pd.stan_rpd(conn, okres)
+    zera = tuple(pole for pole in jpk_kr_pd.POLA_RPD if rpd[pole] == 0)
+    potwierdzone = _potwierdzone_zera(conn, okres.id)
+    return StanZer(
+        zera=zera,
+        potwierdzone=tuple(p for p in zera if p in potwierdzone),
+        do_potwierdzenia=tuple(p for p in zera if p not in potwierdzone),
+    )
+
+
+def potwierdz_zera(
+    conn: sqlite3.Connection,
+    okres_id: int,
+    pola: Sequence[str],
+    *,
+    kontekst: Kontekst,
+) -> StanZer:
+    """Zapisuje w dzienniku, że użytkownik potwierdza zero w podanych polach
+    RPD za zamknięty okres. Niezerowe pole to odmowa: potwierdzać można
+    wyłącznie zero, a nie kwotę."""
+    if not pola:
+        raise NieprawidloweDaneError("Nie podano pól RPD do potwierdzenia.", kod="ksiegi.jpk_kr_pd_brak_pol")
+    nieznane = [p for p in pola if p not in jpk_kr_pd.POLA_RPD]
+    if nieznane:
+        raise NieprawidloweDaneError(
+            f"Nieznane pola RPD: {', '.join(nieznane)}. Dozwolone: {', '.join(jpk_kr_pd.POLA_RPD)}.",
+            kod="ksiegi.jpk_kr_pd_nieznane_pole",
+        )
+    with transakcja(conn):
+        okres = okres_po_id(conn, okres_id)
+        if okres.status != "zamkniety":
+            raise KsiegiError(
+                f"Okres „{okres.nazwa}” nie jest zamknięty. Zera w RPD potwierdza się "
+                "za zamknięty okres.",
+                kod="ksiegi.jpk_kr_pd_okres_otwarty",
+            )
+        rpd = jpk_kr_pd.stan_rpd(conn, okres)
+        niezerowe = [p for p in pola if rpd[p] != 0]
+        if niezerowe:
+            raise NieprawidloweDaneError(
+                "Potwierdzać można wyłącznie zero, a pola "
+                + ", ".join(niezerowe)
+                + " mają wartość różną od zera.",
+                kod="ksiegi.jpk_kr_pd_potwierdzenie_niezerowe",
+            )
+        liczba_wpisow = conn.execute(
+            "SELECT COUNT(*) FROM roznica_podatkowa WHERE okres_id = ?", (okres.id,)
+        ).fetchone()[0]
+        dziennik.zapisz(
+            conn,
+            "jpk.kr_pd.potwierdz_zera",
+            ENCJA_ZER,
+            dane_po={
+                "pola": sorted(set(pola)),
+                "stan": {
+                    "wartosci_grosze": rpd,
+                    "wpisy_ewidencji_roznic": liczba_wpisow,
+                },
+            },
+            encja_id=okres.id,
+        )
+    return stan_zer(conn, okres_id)
+
+
+def podglad_zapisanego(cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int) -> jpk_kr_pd.PodgladKrPd:
+    """Podgląd pliku wygenerowanego za okres: sumy liczone z samego pliku."""
+    okres = okres_po_id(conn, okres_id)
+    sciezka = _sciezka_pliku(cfg, okres)
+    if not sciezka.exists():
+        raise KsiegiError(
+            f"Nie ma pliku JPK_KR_PD za okres „{okres.nazwa}”. Najpierw wygeneruj go.",
+            kod="ksiegi.jpk_kr_pd_brak_pliku",
+        )
+    return jpk_kr_pd.podglad(sciezka.read_bytes())
+
+
+def podglad_z_bajtow(bajty: bytes) -> jpk_kr_pd.PodgladKrPd:
+    """Podgląd pliku wskazanego przez użytkownika (bajty z dysku)."""
+    return jpk_kr_pd.podglad(bajty)

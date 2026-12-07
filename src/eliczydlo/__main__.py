@@ -2576,6 +2576,54 @@ def _polecenie_jpk_v7m(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_jpk_kr_pd(args: argparse.Namespace) -> int:
+    """JPK_KR_PD(1): generowanie, podgląd i potwierdzenie zer. Każde polecenie
+    woła adapter z `klienci.polecenia` (ten sam co okno i strona)."""
+    from eliczydlo.bledy import KonfiguracjaError, KsiegiError, NieprawidloweDaneError
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        if args.jpk_kr_pd_polecenie == "generuj":
+            wynik = klienci_polecenia.generuj_jpk_kr_pd(
+                cfg,
+                conn,
+                args.okres_id,
+                kontekst=_kontekst(cfg, "jpk kr-pd generuj"),
+                nadpisz=args.nadpisz,
+            )
+            print(f"Zapisano JPK_KR_PD: {wynik.sciezka_xml}")
+            print(f"  dekrety: {len(wynik.dane.dzienniki)}, zapisy: {sum(len(d.zapisy) for d in wynik.dane.dzienniki)}")
+            for ostrzezenie in wynik.ostrzezenia:
+                print(f"OSTRZEŻENIE: {ostrzezenie}")
+        elif args.jpk_kr_pd_polecenie == "podglad":
+            podglad = klienci_polecenia.podglad_jpk_kr_pd(cfg, conn, args.okres_id)
+            print(f"JPK_KR_PD: {podglad.okres_od} – {podglad.okres_do}, urząd {podglad.kod_urzedu}")
+            print(f"  Dziennik: {podglad.liczba_dekretow} dekretów, {podglad.liczba_zapisow} zapisów")
+            print(f"  Ctrl: C_1={podglad.c_1} C_2={podglad.c_2} C_3={podglad.c_3} C_4={podglad.c_4} C_5={podglad.c_5}")
+            for pole, wartosc in podglad.rpd.items():
+                print(f"  RPD {pole} = {wartosc}")
+            if podglad.niezgodnosci:
+                for niezgodnosc in podglad.niezgodnosci:
+                    print(f"NIEZGODNOŚĆ: {niezgodnosc}")
+            else:
+                print("Sumy kontrolne zgodne z zapisami.")
+        else:
+            pola = [p.strip() for p in args.pola.split(",") if p.strip()]
+            stan = klienci_polecenia.potwierdz_zera_jpk_kr_pd(
+                cfg, conn, args.okres_id, pola, kontekst=_kontekst(cfg, "jpk kr-pd potwierdz-zera")
+            )
+            print(f"Potwierdzono zera w dzienniku: {', '.join(pola)}")
+            if stan.do_potwierdzenia:
+                print(f"Jeszcze do potwierdzenia: {', '.join(stan.do_potwierdzenia)}")
+    except (KonfiguracjaError, KsiegiError, NieprawidloweDaneError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    conn.close()
+    return 0
+
+
 def _polecenie_jpk_wyslij(args: argparse.Namespace) -> int:
     from eliczydlo.core import config as core_config
     from eliczydlo.core.plik_wyniku import PlikWynikuError
@@ -10367,6 +10415,26 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="tylko wypisz P_1–P_4 na stdout, bez zapisu pliku i bez walidacji XSD",
     )
 
+    jpk_kr_pd_parser = jpk_sub.add_parser(
+        "kr-pd",
+        help="JPK_KR_PD(1) spółki z o.o. na księgach handlowych: generuj, podglad, potwierdz-zera",
+    )
+    kr_pd_sub = jpk_kr_pd_parser.add_subparsers(dest="jpk_kr_pd_polecenie", required=True)
+    kr_pd_generuj = kr_pd_sub.add_parser("generuj", help="wygeneruj plik za zamknięty okres obrotowy")
+    kr_pd_generuj.add_argument("--okres-id", type=int, required=True)
+    kr_pd_generuj.add_argument(
+        "--nadpisz",
+        action="store_true",
+        help="nadpisz istniejący plik za okres (zapisywane w dzienniku zdarzeń)",
+    )
+    kr_pd_podglad = kr_pd_sub.add_parser("podglad", help="podgląd pliku za okres: sumy z pliku wobec zapisów")
+    kr_pd_podglad.add_argument("--okres-id", type=int, required=True)
+    kr_pd_zera = kr_pd_sub.add_parser(
+        "potwierdz-zera", help="potwierdź zero w polach RPD za zamknięty okres (wpis w dzienniku)"
+    )
+    kr_pd_zera.add_argument("--okres-id", type=int, required=True)
+    kr_pd_zera.add_argument("--pola", required=True, metavar="K_1,K_3", help="pola RPD z zerem, po przecinku")
+
     jpk_st_parser = jpk_sub.add_parser(
         "st",
         help="wygeneruj JPK_ST(1) — ewidencję środków trwałych i WNiP za rok podatkowy",
@@ -11846,6 +11914,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_jpk_przenies_upo(args)
         if args.jpk_polecenie == "zamknij-probe":
             return _polecenie_jpk_zamknij_probe(args)
+        if args.jpk_polecenie == "kr-pd":
+            return _polecenie_jpk_kr_pd(args)
 
     if args.polecenie == "bank":
         if args.bank_polecenie in ("import-mt940", "import-csv"):
