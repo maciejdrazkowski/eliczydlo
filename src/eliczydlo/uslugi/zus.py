@@ -202,8 +202,10 @@ def _dra_kedu_zapisz(
         raise NieprawidloweDaneError("Brak PESEL płatnika w kartotece ubezpieczonych.", kod="zus.dra_kedu")
     kedu.sprawdz_pesel(platnik.pesel, data_urodzenia)
     # Tryb składek z kartoteki: jeden rozsądek dla DRA, PIT i okna — kod
-    # tytułu okresu rozstrzyga, czy DRA ma same zdrowotne (05 10, 05 40),
-    # czy też pełne społeczne (05 70/05 90). Brak okresu i 05 11
+    # tytułu okresu rozstrzyga, czy DRA ma same zdrowotne (zbieg z etatem
+    # 05 10/05 12 z zakresem wyłącznie zdrowotnym, ulga na start 05 40),
+    # czy pełne społeczne (pełny ZUS 05 10/05 12 z podstawą, preferencyjna
+    # 05 70/05 72, Mały ZUS Plus 05 90/05 92). Brak okresu i 05 11
     # (współpracujący) odmawiają w środku, zanim cokolwiek trafi do pliku.
     tryb = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, okres)
     wynik = deklaracja.skladka_za_miesiac_wg_profilu(

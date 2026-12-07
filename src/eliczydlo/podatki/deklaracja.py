@@ -581,9 +581,9 @@ def wylicz_narastajaco(
     # Każdy miesiąc przebiegu dostaje składki społeczne z kartoteki
     # ubezpieczeń (`podatki.skladki_spoleczne.tryb_skladek_w_miesiacu` —
     # kod tytułu okresu + rejestr reguł); brak okresu, kod 05 11
-    # (pełny ZUS z Funduszem Pracy) albo 05 90/05 92 (Mały ZUS Plus,
-    # art. 18c u.s.u.s.) przerywa liczenie zamiast cicho liczyć złe
-    # odliczenie.
+    # (współpracujący) albo tytuł poza zakresem generatora przerywa
+    # liczenie zamiast cicho liczyć złe odliczenie. Pełny ZUS i Mały ZUS
+    # Plus (05 90/05 92, art. 18c u.s.u.s.) liczą się z kartoteki.
 
     if forma == "skala":
         skala_stawka_i = rejestr_regul.wartosc(
