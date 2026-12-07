@@ -13,6 +13,7 @@ empirycznie, nie przez wybór jednego z dwóch sprzecznych opisów."""
 
 from __future__ import annotations
 
+from eliczydlo.bledy import NieprawidloweDaneError
 import pytest
 
 from eliczydlo.podatki import mikrorachunek
@@ -52,12 +53,12 @@ def test_numer_akceptuje_nip_z_myslnikami_i_spacjami():
 
 
 def test_numer_odrzuca_nip_o_zlej_dlugosci():
-    with pytest.raises(mikrorachunek.NieprawidlowyNipError, match="10 cyfr"):
+    with pytest.raises(NieprawidloweDaneError, match="10 cyfr"):
         mikrorachunek.numer("123456789")  # 9 cyfr
 
 
 def test_numer_odrzuca_nip_z_literami():
-    with pytest.raises(mikrorachunek.NieprawidlowyNipError):
+    with pytest.raises(NieprawidloweDaneError):
         mikrorachunek.numer("11220030AB")
 
 

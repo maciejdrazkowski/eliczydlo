@@ -6,6 +6,7 @@ było). Oczekiwane kwoty policzone RĘCZNIE, nie testowaną funkcją."""
 
 from __future__ import annotations
 
+from eliczydlo.bledy import PodatkiError
 import sqlite3
 from datetime import date
 from decimal import Decimal
@@ -189,7 +190,7 @@ def test_wylicz_narastajaco_rok_bez_stawek_rzuca_blad_czytelny(conn: sqlite3.Con
     # Defekt naprawiony: silnik NIE może po cichu policzyć
     # zaliczki roku 2028 stawkami 2027 — brak stawki_2028.py ma dawać
     # twardy, czytelny błąd, zanim cokolwiek się policzy.
-    with pytest.raises(stawki.BrakStawekDlaRokuError, match="2028"):
+    with pytest.raises(PodatkiError, match="2028"):
         deklaracja.wylicz_narastajaco(conn, "2028-01", "2028-01")
 
 
@@ -502,7 +503,7 @@ def test_odmawia_gdy_forma_zmienia_sie_w_srodku_przebiegu(conn: sqlite3.Connecti
         adres_urzedu="ul. Marszałkowska 100/102",
     )
 
-    with pytest.raises(deklaracja.FormaOpodatkowaniaNieobslugiwanaError) as wyjatek:
+    with pytest.raises(PodatkiError) as wyjatek:
         deklaracja.wylicz_narastajaco(conn, "2026-01", "2026-04")
     assert "skala" in str(wyjatek.value)
     assert "liniowy" in str(wyjatek.value)

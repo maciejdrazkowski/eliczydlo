@@ -43,7 +43,7 @@ wyglądać wiarygodnie, a nie nosić przedrostków w rodzaju „DEMO”.
 
 Osobno: remanent KOŃCOWY na 31.12.2026 o wartości zero. W prawdziwej
 księdze pojawia się dopiero po spisie z natury; tutaj jest tylko po to, żeby
-ekran PIT-36L roczny miał co policzyć zamiast podnieść `RokNiekompletnyError`.
+ekran PIT-36L roczny miał co policzyć zamiast podnieść odmowę `kpir.rok_niekompletny`.
 
 ## Modalne okna
 

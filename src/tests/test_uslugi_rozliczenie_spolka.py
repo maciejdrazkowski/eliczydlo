@@ -92,7 +92,7 @@ def spolka(tmp_path: Path):
     czym odpowiedzieć.
 
     Kartoteka CIT nie jest ozdobą fixture'a: bez niej `podatki.cit
-    .zaliczka` odmawia (`ProfilCitNieustalonyError`), bo nie wiadomo, czy
+    .zaliczka` odmawia (`podatki.profil_cit_nieustalony`), bo nie wiadomo, czy
     stawka to 9% czy 19%. Fixture ustawia ją, żeby testy mierzyły
     ROZGAŁĘZIENIE, a nie brak danych — brak danych ma własny test
     (`test_brak_kartoteki_cit_nie_daje_zera`)."""
@@ -538,7 +538,7 @@ def test_status_kroku_4_nie_klamie_wobec_karty_zaliczki(spolka) -> None:
     Uwaga do dowodu mutacyjnego: cofnięcie samego (powrót do
     `profil_lub_brak` jako przesłanki) NIE czerwieni tego testu i nie
     powinno — obie drogi pytają dziś o kartotekę tego samego dnia
-    (`min(koniec miesiąca, okres.data_do)`), a `DzienPozaOkresemError`
+    (`min(koniec miesiąca, okres.data_do)`), a odmowa `podatki.cit_dzien_poza_okresem`
     jest z `_okres_obrotowy_miesiaca` nieosiągalny. Ten test jest więc
     ZAPADKĄ na przyszłość, nie dowodem zmiany zachowania; zmianą jest
     to, że rozjazd przestał być możliwy z konstrukcji."""

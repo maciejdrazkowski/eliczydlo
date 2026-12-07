@@ -23,7 +23,7 @@ ROK = 2026
 OKRES = f"{ROK}-08"
 #: Rok bez modułu `podatki.stawki_{rok}` — stan 9. Zmierzone, nie
 #: założone: `stawki.czy_dostepne(2028) is False`, a `wyliczenia_miesiaca`
-#: dla tego roku podnosi `BrakStawekDlaRokuError`.
+#: dla tego roku podnosi `podatki.brak_stawek_dla_roku`.
 ROK_BEZ_STAWEK = 2028
 OKRES_BEZ_STAWEK = f"{ROK_BEZ_STAWEK}-08"
 
@@ -201,7 +201,7 @@ def test_rok_bez_stawek_daje_myslniki_nie_zera_i_nie_blokuje(tmp_path, conn):
 
     Zmierzone przed napisaniem tego testu: `stawki.czy_dostepne(2028)` to
     `False`, a `wyliczenia_miesiaca` dla 2028 podnosi
-    `BrakStawekDlaRokuError` z wnętrza `uslugi.podatki.dane_zaliczki` —
+    `podatki.brak_stawek_dla_roku` z wnętrza `uslugi.podatki.dane_zaliczki` —
     więc `podsumowanie_zamkniecia` MUSI ten wyjątek złapać, inaczej cały
     ekran (razem z listą kontrolną, która ze stawkami nie ma nic
     wspólnego) padnie na stanie 5.
@@ -211,7 +211,8 @@ def test_rok_bez_stawek_daje_myslniki_nie_zera_i_nie_blokuje(tmp_path, conn):
     twierdzi „nic nie należne", myślnik mówi „program nie wie"; podmiana
     jednego na drugie jest zmyśleniem kwoty podatkowej.
     Druga mutacja, którą ten test łapie: usunięcie `except stawki
-    .BrakStawekDlaRokuError` z `_kwoty_zamkniecia` — wtedy wywołanie
+    Druga mutacja, którą ten test łapie: usunięcie `except` odmowy `podatki
+    .brak_stawek_dla_roku` z `_kwoty_zamkniecia` — wtedy wywołanie
     kończy się wyjątkiem, nie wynikiem."""
     cfg = _cfg(tmp_path, data_rozpoczecia=date(ROK, 1, 1))
 

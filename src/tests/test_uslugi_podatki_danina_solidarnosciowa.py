@@ -5,6 +5,7 @@ _pit36_roczny.py` dla PIT-36."""
 
 from __future__ import annotations
 
+from eliczydlo.bledy import KpirError, PodatkiError
 import sqlite3
 from datetime import date
 from decimal import Decimal
@@ -98,7 +99,7 @@ def test_pobierz_dane_danina_deleguje_do_modulu_domenowego(tmp_path, conn):
 
 
 def test_pobierz_dane_danina_propaguje_bledy_bez_zmiany_typu(tmp_path, conn):
-    with pytest.raises(stawki.BrakStawekDlaRokuError, match="2028"):
+    with pytest.raises(PodatkiError, match="2028"):
         uslugi_podatki.pobierz_dane_danina_solidarnosciowa(_cfg(tmp_path), conn, 2028)
 
 
@@ -135,7 +136,7 @@ def test_zapisz_wydruk_danina_rok_niekompletny_odmawia_bez_zapisu_pliku(tmp_path
         conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0")
     )
     # Remanent końcowy brakuje -> rok niekompletny.
-    with pytest.raises(zamkniecie_roku.RokNiekompletnyError):
+    with pytest.raises(KpirError):
         uslugi_podatki.zapisz_wydruk_danina_solidarnosciowa(cfg, conn, 2026)
     assert not (
         cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-danina-solidarnosciowa.md"

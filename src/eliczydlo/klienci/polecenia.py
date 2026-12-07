@@ -68,6 +68,7 @@ if TYPE_CHECKING:
     from eliczydlo.uslugi.podatki import DaneEwidencjiWplat
 
 from eliczydlo.bank.dopasowanie import Kandydat, PozycjaNierozliczona, WierszDoPrzejrzenia
+from eliczydlo.bledy import KpirError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent
@@ -1280,7 +1281,7 @@ def zapisz_profil_podatkowy(
     nip_urzedu: str | None = None,
 ) -> WynikZapisuProfilu:
     """„+ Dodaj profil" — zakłada profil OTWARTY;
-    baza odmówi (`podatki.profil.NakladanieOkresowProfiluError`), gdy
+    baza odmówi (`podatki.nakladanie_okresow_profilu`), gdy
     profil otwarty już jest. Wyjątek przechodzi przez ten wrapper BEZ
     ZMIAN — tak samo jak `zatwierdz_dopasowanie`/`oznacz_bez_dopasowania`
      i `powiaz_dokument_z_encja`: łapie go `router_bledow`
@@ -1380,8 +1381,8 @@ def zapisz_profil_ubezpieczonego(
     PESEL do bazy; `uslugi.podatki.zapisz_profil_ubezpieczonego` sam
     nigdy nie zwraca pełnego numeru z powrotem (`ProfilUbezpieczonego.
     pesel_zamaskowany` jedyną drogą odczytu), więc ten wrapper nie ma
-    czego dodatkowo maskować. Wyjątki (`NieprawidlowyUbezpieczonyError`,
-    `ZdublowanyPeselError`) przechodzą bez zmian — łapie je
+    czego dodatkowo maskować. Wyjątki (`podatki.ubezpieczony`,
+    `podatki.zdublowany_pesel`) przechodzą bez zmian — łapie je
     `router_bledow`, ten sam wzorzec co //."""
     return uslugi_podatki.zapisz_profil_ubezpieczonego(
         cfg, conn, kontekst=kontekst, imie=imie, nazwisko=nazwisko, pesel=pesel, rola=rola
@@ -1403,8 +1404,8 @@ def zapisz_okres_ubezpieczenia(
     """„+ Dodaj okres ubezpieczenia" — CZYNNOŚĆ
     ODDZIELNA od „+ Dodaj profil ubezpieczonego": zakłada okres dla JUŻ
     ISTNIEJĄCEJ osoby (`ubezpieczony_id`), nigdy nie tworzy osoby przy
-    okazji. `NakladanieOkresowUbezpieczeniaError`/
-    `NieprawidlowyOkresUbezpieczeniaError` przechodzą bez zmian."""
+    okazji. `podatki.nakladanie_okresow_ubezpieczenia`/
+    `podatki.okres_ubezpieczenia` przechodzą bez zmian."""
     return uslugi_podatki.zapisz_okres_ubezpieczenia(
         cfg,
         conn,
@@ -1433,8 +1434,8 @@ def zapisz_ulge_skladkowa(
     czynności właściciela w tej kartotece: osoba -> okres -> ulga, każda
     swoim przyciskiem, nigdy jedna pod etykietą innej (ten sam test
     uczciwości, którym rozstrzygnęło „Dodaj profil" vs „Zaplanuj
-    zmianę"). `NieprawidlowaUlgaError`/`UlgaPrzekraczaLimitError`/
-    `rejestr_regul.BrakRegulyError` przechodzą bez zmian."""
+    zmianę"). `podatki.ulga`/`podatki.ulga_przekracza_limit`/
+    `podatki.brak_reguly` przechodzą bez zmian."""
     return uslugi_podatki.zapisz_ulge_skladkowa(
         cfg,
         conn,
@@ -1619,7 +1620,7 @@ def wyslij_zeznanie_testowo_edeklaracje(
 ) -> WynikWyslania:
     """`edeklaracje wyslij --srodowisko test`. Kwota przychodu przychodzi
     z formularza okna i idzie wprost do usługi (bez wartości domyślnej;
-    pusta to `DaneAutoryzujaceError` przed jakimkolwiek zapisem). `teraz`
+    pusta to `edeklaracje.dane_autoryzujace` przed jakimkolwiek zapisem). `teraz`
     to chwila składania; bez niej usługa bierze zegar systemowy. `sha256`
     (plik z wydruku kontrolnego) to `oczekiwany_sha256` usługi: inny plik
     na dysku to odmowa bez wysyłki."""
@@ -2347,7 +2348,7 @@ def pobierz_wyliczenia_miesiaca(
     `stan.kroki[3]` (z `pobierz_stan_rozliczenia_miesiaca`, już
     istniejącym) PRZED zleceniem tego polecenia — brak stawek (stan 9
     ekranu) i miesiąc poza zakresem księgi (stan 4) nie wołają tej
-    funkcji w ogóle, więc `BrakStawekDlaRokuError` nie musi tu być
+    funkcji w ogóle, więc `podatki.brak_stawek_dla_roku` nie musi tu być
     łapany osobno."""
     return uslugi_rozliczenie.wyliczenia_miesiaca(cfg, conn, okres)
 
@@ -2556,7 +2557,7 @@ def zapisz_wydruk_skladki(
 def pobierz_miesiace_roku(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst
 ) -> list[str]:
-    """`kpir.zamkniecie_roku.miesiace_roku` rzuca `RokNiekompletnyError`
+    """`kpir.zamkniecie_roku.miesiace_roku` rzuca `kpir.rok_niekompletny`
     (nie zwraca pustej listy), gdy rok nie ma JESZCZE żadnego wpisu KPIR
     — stan początku roku, nie awaria. Bez tego złapania każde eager
     odświeżenie tego ekranu na świeżej księdze pokazywałoby okno błędu
@@ -2571,7 +2572,7 @@ def pobierz_miesiace_roku(
     właśnie jako grudzień, nie jako "ostatni z treścią"."""
     try:
         return kpir_zamkniecie_roku.miesiace_roku(conn, rok)
-    except kpir_zamkniecie_roku.RokNiekompletnyError:
+    except KpirError:
         return []
 
 
@@ -2706,7 +2707,7 @@ class GotowoscRoku:
     remanent_poczatkowy_blokada: str
     #: (okres, zamkniety) dla każdego miesiąca roku w zakresie księgi.
     miesiace: tuple[tuple[str, bool], ...]
-    #: Komunikat `RokNiekompletnyError` — puste, gdy rok jest kompletny
+    #: Komunikat `kpir.rok_niekompletny` — puste, gdy rok jest kompletny
     #: (oba remanenty + wszystkie miesiące zamknięte).
     powod_niekompletnosci: str
     #: Komunikat odmowy roku (`rozliczenie.rok_niegotowy`) — puste, gdy nie ma nierozstrzygniętych
@@ -2737,7 +2738,7 @@ def pobierz_gotowosc_roku(
             (okres, kpir_model.czy_miesiac_zamkniety(conn, okres))
             for okres in kpir_zamkniecie_roku.miesiace_roku(conn, rok)
         )
-    except kpir_zamkniecie_roku.RokNiekompletnyError:
+    except KpirError:
         miesiace = ()
 
     remanent_poczatkowy_blokada = ""
@@ -2753,7 +2754,7 @@ def pobierz_gotowosc_roku(
     if not zamkniety:
         try:
             kpir_zamkniecie_roku.waliduj_kompletnosc_roku(conn, rok)
-        except kpir_zamkniecie_roku.RokNiekompletnyError as blad:
+        except KpirError as blad:
             powod_niekompletnosci = str(blad)
 
     powod_niegotowosci = ""
@@ -3829,7 +3830,7 @@ def zapisz_xml_pit36l(
     co `eliczydlo.__main__._polecenie_podatki_pit36l_xml` (CLI `podatki
     pit36l-xml --rok`). Zapisuje plik w `20_BIEZACE/<rok>/deklaracje/`,
     waliduje go XSD przed zapisem i niczego nie wysyła. Odmowa
-    (`ZeznanieNieobslugiwaneError`, brak klucza configu, rok bez wzoru)
+    (`podatki.zeznanie_nieobslugiwane`, brak klucza configu, rok bez wzoru)
     wychodzi wyjątkiem domenowym z komunikatem pod odbiorcę, bez pliku.
     Operacja lokalna — bez sieci, więc bez rodzaju w kolejce."""
     return uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, rok, dzis=date.today())
@@ -3882,7 +3883,7 @@ def odnotuj_zlozenie_dra_kedu(
     "ZUS DRA" --okres … --plik-zlozony <plik z zus dra-kedu>`. Program sam
     liczy SHA-256 pliku z dysku; `oczekiwany_sha256` to skrót z wydruku,
     który widział właściciel — inny plik na dysku to odmowa
-    (`PlikZlozonyZmienionyError`) bez wpisu. `zrodlo` na sztywno
+    (`zlozenia.plik_zlozony_zmieniony`) bez wpisu. `zrodlo` na sztywno
     `'recznie'`: import i wysyłkę zrobił człowiek."""
     return uslugi_zlozenia.odnotuj(
         conn,

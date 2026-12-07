@@ -33,6 +33,7 @@ każda jest osobna:
 
 from __future__ import annotations
 
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 import sqlite3
 from datetime import date
 from decimal import Decimal
@@ -447,7 +448,7 @@ def test_kwota_ujemna_konczy_sie_odmowa_bo_kierunek_jest_wlasnoscia_rodzaju(
     """Minus przy kwocie odwróciłby korektę po cichu. Kierunek bierze
     się z RODZAJU i nie ma innej drogi, żeby go zmienić."""
     conn, okres_id, _ = spolka
-    with pytest.raises(podatki_cit.NieprawidlowaRoznicaError) as blad:
+    with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_cit.zapisz_roznice(
             conn,
             kontekst=kontekst_testowy("korekta ujemna"),
@@ -465,7 +466,7 @@ def test_korekta_bez_podstawy_prawnej_konczy_sie_odmowa(spolka) -> None:
     """Wpis bez podstawy prawnej jest liczbą dopisaną do dochodu bez
     powodu — a to jest pierwszy wiersz, o który zapyta kontrola."""
     conn, okres_id, _ = spolka
-    with pytest.raises(podatki_cit.NieprawidlowaRoznicaError):
+    with pytest.raises(NieprawidloweDaneError):
         uslugi_cit.zapisz_roznice(
             conn,
             kontekst=kontekst_testowy("korekta bez podstawy"),
@@ -500,7 +501,7 @@ def test_bez_kartoteki_podatkowej_program_odmawia_zamiast_wybrac_stawke(
     uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START)
 
     assert uslugi_cit.profil_lub_brak(conn, na_dzien=_KONIEC) is None
-    with pytest.raises(podatki_cit.ProfilCitNieustalonyError) as blad:
+    with pytest.raises(PodatkiError) as blad:
         uslugi_cit.zaliczka(conn, okres_id=okres_id, miesiac="2027-06")
     assert "cit profil ustal" in str(blad.value)
     conn.close()
@@ -510,7 +511,7 @@ def test_dzien_spoza_okresu_konczy_sie_odmowa(spolka) -> None:
     """Dochód narastająco „do dnia spoza okresu" albo pomija część roku,
     albo wciąga rok następny — obie odpowiedzi wyglądają jak liczba."""
     conn, okres_id, _ = spolka
-    with pytest.raises(podatki_cit.DzienPozaOkresemError):
+    with pytest.raises(NieprawidloweDaneError):
         uslugi_cit.dochod_podatkowy(
             conn, okres_id=okres_id, na_dzien=date(2028, 3, 31)
         )
@@ -842,7 +843,7 @@ def test_stawka_obnizona_nie_siega_przed_2019(spolka) -> None:
     assert rejestr_regul.wartosc(
         rejestr_regul.CIT_STAWKA_OBNIZONA, date(2019, 1, 1)
     ) == Decimal("0.09")
-    with pytest.raises(rejestr_regul.BrakRegulyError):
+    with pytest.raises(PodatkiError):
         rejestr_regul.wartosc(
             rejestr_regul.CIT_STAWKA_OBNIZONA, date(2018, 12, 31)
         )

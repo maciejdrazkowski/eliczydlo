@@ -13,6 +13,7 @@ i `kolumna_kosztu` (`kpir.model`)."""
 
 from __future__ import annotations
 
+from eliczydlo.bledy import VatJpkError
 import sqlite3
 from collections.abc import Iterable
 from datetime import date
@@ -81,33 +82,6 @@ def kody_gtu(kody: str | Iterable[str]) -> frozenset[str]:
     return wynik
 
 
-class FakturaNieznanaError(RuntimeError):
-    pass
-
-
-class FakturaNieprzyjetaError(RuntimeError):
-    """Faktura sprzedaży w statusie 'robocza'/'odrzucona' — nie może
-    zasilić rejestru VAT (nie jest faktycznie wystawioną fakturą)."""
-
-
-class FakturaBezDatyWystawieniaError(RuntimeError):
-    """Faktura sprzedaży bez `data_wystawienia` — okresu deklaracji nie
-    ma z czego policzyć.
-
-    Kolumna jest NULLowalna (migracja 0004), a okres wyznacza moment
-    powstania obowiązku podatkowego, liczony z daty wystawienia. Bez
-    niej `date.fromisoformat` dostaje `None` i wywraca się `TypeError`
-    w jednej z dwóch linii, zależnie od tego, czy `data_sprzedazy` też
-    jest pusta — dlatego straż stoi przed obiema."""
-
-
-class KorektaBezPodstawyError(RuntimeError):
-    """Faktury korygującej nie da się ująć w rejestrze VAT: brakuje wiersza
-    rejestru faktury korygowanej (z niego bierze się okres przy
-    `TypKorekty`=1 oraz oznaczenia GTU/TP), typ korekty jest nieobsługiwany
-    albo wołający podał oznaczenia sprzeczne z fakturą korygowaną."""
-
-
 def _dec(wartosc: object) -> Decimal:
     return wartosc if isinstance(wartosc, Decimal) else Decimal(str(wartosc))
 
@@ -156,12 +130,12 @@ def zasilanie_sprzedaz(
             "SELECT * FROM faktura_sprzedazy WHERE id = ?", (faktura_sprzedazy_id,)
         ).fetchone()
         if faktura is None:
-            raise FakturaNieznanaError(f"Brak faktury sprzedaży id={faktura_sprzedazy_id}")
+            raise VatJpkError(f"Brak faktury sprzedaży id={faktura_sprzedazy_id}", kod="rejestr_vat.faktura_nieznana")
         if faktura["status"] not in ("przyjeta", "wyslana", "offline"):
-            raise FakturaNieprzyjetaError(
+            raise VatJpkError(
                 f"Faktura {faktura['numer']} ma status {faktura['status']!r} — "
                 "rejestr VAT przyjmuje tylko faktury faktycznie wystawione "
-                "(przyjeta/wyslana/offline), nie robocze ani odrzucone."
+                "(przyjeta/wyslana/offline), nie robocze ani odrzucone.", kod="rejestr_vat.faktura_nieprzyjeta"
             )
 
         pozycje = conn.execute(
@@ -198,11 +172,11 @@ def zasilanie_sprzedaz(
         # był zawsze dzień sprzedaży — przy przełomie miesiąca faktura
         # trafiała do JPK_V7M o miesiąc za wcześnie.
         if faktura["data_wystawienia"] is None:
-            raise FakturaBezDatyWystawieniaError(
+            raise VatJpkError(
                 f"Faktura {faktura['numer']} (id={faktura_sprzedazy_id}) nie ma "
                 "daty wystawienia, a z niej liczy się okres obowiązku "
                 "podatkowego. Uzupełnij datę wystawienia, potem powtórz "
-                "zasilenie rejestru VAT."
+                "zasilenie rejestru VAT.", kod="rejestr_vat.bez_daty_wystawienia"
             )
 
         data_wykonania = date.fromisoformat(
@@ -280,10 +254,10 @@ def _okres_i_oznaczenia_korekty(
         (faktura["koryguje_fakture_id"],),
     ).fetchone()
     if korygowana is None:
-        raise KorektaBezPodstawyError(
+        raise VatJpkError(
             f"Faktura korygująca {faktura['numer']} wskazuje fakturę "
             f"id={faktura['koryguje_fakture_id']}, która nie ma wiersza w rejestrze "
-            "VAT sprzedaży — nie ma z czego wziąć okresu ani oznaczeń GTU/TP."
+            "VAT sprzedaży — nie ma z czego wziąć okresu ani oznaczeń GTU/TP.", kod="rejestr_vat.korekta_bez_podstawy"
         )
     gtu_korygowanej = frozenset(
         pole[-2:] for pole in _GTU_POLA if korygowana[pole] == 1
@@ -291,11 +265,11 @@ def _okres_i_oznaczenia_korekty(
     tp_korygowanej = bool(korygowana["tp"])
     podane = kody_gtu(gtu)
     if (podane or tp) and (podane != gtu_korygowanej or tp != tp_korygowanej):
-        raise KorektaBezPodstawyError(
+        raise VatJpkError(
             f"Oznaczenia podane dla korekty {faktura['numer']} (GTU {sorted(podane)}, "
             f"TP={tp}) różnią się od oznaczeń faktury korygowanej "
             f"{korygowana['dowod_sprzedazy']} (GTU {sorted(gtu_korygowanej)}, "
-            f"TP={tp_korygowanej}). Korekta przejmuje je z faktury korygowanej."
+            f"TP={tp_korygowanej}). Korekta przejmuje je z faktury korygowanej.", kod="rejestr_vat.korekta_bez_podstawy"
         )
 
     typ = faktura["typ_korekty"]
@@ -304,10 +278,10 @@ def _okres_i_oznaczenia_korekty(
     elif typ == 2:
         okres = okres_miesieczny(date.fromisoformat(faktura["data_wystawienia"]))
     else:
-        raise KorektaBezPodstawyError(
+        raise VatJpkError(
             f"Faktura korygująca {faktura['numer']} ma TypKorekty={typ}. Rejestr VAT "
             "obsługuje 1 (okres faktury pierwotnej) i 2 (okres wystawienia korekty); "
-            "dla 3 („data inna”) FA(3) nie niesie daty, a program jej nie zgaduje."
+            "dla 3 („data inna”) FA(3) nie niesie daty, a program jej nie zgaduje.", kod="rejestr_vat.korekta_bez_podstawy"
         )
     return okres, gtu_korygowanej, tp_korygowanej
 
@@ -373,7 +347,7 @@ def zasilanie_zakup(
             "SELECT * FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
         ).fetchone()
         if faktura is None:
-            raise FakturaNieznanaError(f"Brak faktury zakupu id={faktura_zakupu_id}")
+            raise VatJpkError(f"Brak faktury zakupu id={faktura_zakupu_id}", kod="rejestr_vat.faktura_nieznana")
         if faktura["sprzedawca_nazwa"] == NAZWA_SPRZEDAWCY_TESTOWEGO:
             return None
 

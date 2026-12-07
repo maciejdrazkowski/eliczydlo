@@ -14,6 +14,7 @@ i nie są danymi podatkowymi. Oczekiwane kwoty policzone RĘCZNIE."""
 
 from __future__ import annotations
 
+from eliczydlo.bledy import PodatkiError
 import sqlite3
 from datetime import date
 from decimal import Decimal
@@ -444,5 +445,5 @@ def test_a3_zmiana_formy_w_srodku_roku_docelowego_nadal_odmawia(
     _zmiana_formy(conn, "skala", date(2027, 2, 1))
     _remanenty(conn, 2026, 2027)
 
-    with pytest.raises(deklaracja.FormaOpodatkowaniaNieobslugiwanaError):
+    with pytest.raises(PodatkiError):
         deklaracja.wylicz_narastajaco(conn, "2026-08", "2027-03")

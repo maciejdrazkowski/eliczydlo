@@ -15,6 +15,7 @@ czyli w przełom roku. Kwoty liczone ręcznie, nie testowaną funkcją.
 
 from __future__ import annotations
 
+from eliczydlo.bledy import NieprawidloweDaneError
 import sqlite3
 from datetime import date
 from decimal import Decimal
@@ -64,9 +65,9 @@ def test_zapisana_wplata_wraca_z_listy_bez_zmiany_kwoty(conn: sqlite3.Connection
 def test_kwota_zerowa_i_ujemna_sa_odrzucane(conn: sqlite3.Connection):
     # Ujemna „wpłata" weszłaby cicho do odliczenia i je zaniżyła — zwrot
     # nadpłaty nie jest wpłatą ze znakiem minus.
-    with pytest.raises(wplaty.NieprawidlowaWplataError, match="dodatnia"):
+    with pytest.raises(NieprawidloweDaneError, match="dodatnia"):
         _wplac(conn, wplaty.RODZAJ_ZALICZKA_PIT, date(2026, 8, 20), "2026-07", "-1.00")
-    with pytest.raises(wplaty.NieprawidlowaWplataError, match="dodatnia"):
+    with pytest.raises(NieprawidloweDaneError, match="dodatnia"):
         _wplac(conn, wplaty.RODZAJ_ZALICZKA_PIT, date(2026, 8, 20), "2026-07", "0")
     assert wplaty.lista(conn) == []
 
@@ -75,11 +76,11 @@ def test_zly_rodzaj_i_zly_okres_daja_komunikat_pod_odbiorce(conn: sqlite3.Connec
     # "vat" był tu przykładem NIEZNANEGO rodzaju do (migracja 0029) —
     # od tej migracji jest rodzajem znanym (`wplaty.RODZAJ_VAT`), więc
     # przykład zmienia się na coś, co nadal nie jest w `wplaty.RODZAJE`.
-    with pytest.raises(wplaty.NieprawidlowaWplataError, match="Nieznany rodzaj"):
+    with pytest.raises(NieprawidloweDaneError, match="Nieznany rodzaj"):
         _wplac(conn, "cos_zupelnie_innego", date(2026, 8, 20), "2026-07", "100")
-    with pytest.raises(wplaty.NieprawidlowaWplataError, match="RRRR-MM"):
+    with pytest.raises(NieprawidloweDaneError, match="RRRR-MM"):
         _wplac(conn, wplaty.RODZAJ_ZALICZKA_PIT, date(2026, 8, 20), "07/2026", "100")
-    with pytest.raises(wplaty.NieprawidlowaWplataError, match="od 01 do 12"):
+    with pytest.raises(NieprawidloweDaneError, match="od 01 do 12"):
         _wplac(conn, wplaty.RODZAJ_ZALICZKA_PIT, date(2026, 8, 20), "2026-13", "100")
 
 
@@ -88,7 +89,7 @@ def test_usuniecie_nieistniejacej_wplaty_jest_bledem_nie_cichym_sukcesem(
 ):
     # Literówka w numerze nie może wyglądać jak udane usunięcie — użytkownik
     # zostałby wtedy z niepoprawionym wpisem i przekonaniem, że go nie ma.
-    with pytest.raises(wplaty.NieprawidlowaWplataError, match="numerze 999"):
+    with pytest.raises(NieprawidloweDaneError, match="numerze 999"):
         wplaty.usun(conn, 999)
 
 

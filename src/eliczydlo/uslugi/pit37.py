@@ -23,18 +23,13 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki import pit37
-from eliczydlo.podatki.pit37 import (
-
-    InformacjaPit,
-    NieprawidlowaInformacjaPitError,
-    ZestawieniePit37,
-)
+from eliczydlo.podatki.pit37 import InformacjaPit, ZestawieniePit37
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi.wejscie import operacja
 
 __all__ = [
     "InformacjaPit",
-    "NieprawidlowaInformacjaPitError",
+    "NieprawidloweDaneError",
     "ZestawieniePit37",
     "lista_informacji",
     "usun_informacje",
@@ -47,17 +42,17 @@ def _kwota_pola(tekst: str | None, nazwa_pola: str) -> Decimal:
     """Kwota z dokumentu płatnika. Brak napisu to odmowa z nazwą pola —
     nigdy zero ani wartość wyliczona przez program."""
     if tekst is None or not tekst.strip():
-        raise NieprawidlowaInformacjaPitError(
+        raise NieprawidloweDaneError(
             f"Brak kwoty „{nazwa_pola}”. Przepisz ją z informacji od płatnika; "
-            "gdy dokument wykazuje zero, wpisz 0."
+            "gdy dokument wykazuje zero, wpisz 0.", kod="podatki.pit37_informacja"
         )
     try:
         kwota = parsuj_kwote(tekst)
     except NieprawidloweDaneError as blad:
-        raise NieprawidlowaInformacjaPitError(f"„{nazwa_pola}”: {blad}") from blad
+        raise NieprawidloweDaneError(f"„{nazwa_pola}”: {blad}", kod="podatki.pit37_informacja") from blad
     if not kwota.is_finite() or kwota != kwota.quantize(Decimal("0.01")):
-        raise NieprawidlowaInformacjaPitError(
-            f"„{nazwa_pola}”: podaj kwotę w złotych i groszach, np. „1234,56”."
+        raise NieprawidloweDaneError(
+            f"„{nazwa_pola}”: podaj kwotę w złotych i groszach, np. „1234,56”.", kod="podatki.pit37_informacja"
         )
     return kwota
 

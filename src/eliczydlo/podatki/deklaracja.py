@@ -41,6 +41,7 @@ zerowa i składka wychodzi z minimum — tak samo jak liczy to ZUS."""
 
 from __future__ import annotations
 
+from eliczydlo.bledy import PodatkiError
 import sqlite3
 import textwrap
 from dataclasses import dataclass
@@ -89,18 +90,6 @@ ZASTRZEZENIE_ZALICZKI_NALEZNE_NIE_ZAPLACONE = (
     "własnego terminu — dopłacenie jej razem z bieżącą zaliczką nie cofa "
     "odsetek."
 )
-
-
-class FormaOpodatkowaniaNieobslugiwanaError(RuntimeError):
-    """Profil podatkowy (`podatki.profil`) wskazuje formę opodatkowania,
-    dla której ten silnik nie ma jeszcze wyliczenia.
-
-    Podnoszona zamiast policzenia zaliczki złą metodą — silnik ma dwie
-    zaimplementowane ścieżki (liniowy, skala); ryczałt ODMAWIA z nazwaną
-    przyczyną, bo jego stawka zależy od rodzaju działalności, którego
-    `profil_podatkowy` dziś nie przechowuje. Policzona zaliczka według
-    złej formy jest gorsza niż odmowa — podatnik by ją zapłacił i
-    dowiedział się dopiero przy rozliczeniu rocznym."""
 
 
 @dataclass(frozen=True)
@@ -363,14 +352,14 @@ def forma_na_dzien(conn: sqlite3.Connection, dzien: date) -> str:
     Publiczna (bez `_`) od: `podatki.pit36_roczny.wylicz` — CZWARTE
     miejsce potrzebujące tej samej decyzji, tym razem w INNYM module —
     woła ją stąd zamiast kopiować rozgałęzienie albo powielać `try/except
-    BrakProfiluError` po raz trzeci. Import międzymodułowy (`podatki.
+    odmowy `podatki.brak_profilu` po raz trzeci. Import międzymodułowy (`podatki.
     pit36_roczny` -> `podatki.deklaracja`) jest zgodny z kierunkiem
     zależności `podatki -> podatki` (nie zabrania modułom
     tej samej warstwy wołać się nawzajem, tylko odwracania `podatki ->
     uslugi`/`podatki -> gui`)."""
     try:
         return podatki_profil.obowiazujacy(conn, dzien).forma_opodatkowania
-    except podatki_profil.BrakProfiluError:
+    except PodatkiError:
         # RUSZTOWANIE Z TERMINEM, NIE DOCELOWE ZACHOWANIE.
         # Domyślnie przyjęta forma opodatkowania jest zgadnięciem o
         # skutkach finansowych — dokładnie tym, czego ten program
@@ -426,17 +415,17 @@ def skladka_za_miesiac_wg_profilu(
     narastającej, więc nie ma powodu, żeby jeden odczyt formy miał
     obowiązywać dwanaście niezależnych miesięcy.
 
-    Podnosi `FormaOpodatkowaniaNieobslugiwanaError` dla ryczałtu i każdej
+    Podnosi `podatki.forma_opodatkowania_nieobslugiwana` dla ryczałtu i każdej
     formy poza 'liniowy'/'skala' — ten sam refuz co `wylicz_narastajaco`,
     z tego samego powodu (stawka ryczałtu zależy od danych, których
     profil dziś nie ma)."""
     pierwszy_dzien = date(int(miesiac[:4]), int(miesiac[5:7]), 1)
     forma = forma_na_dzien(conn, pierwszy_dzien)
     if forma == "ryczalt" or forma not in ("liniowy", "skala"):
-        raise FormaOpodatkowaniaNieobslugiwanaError(
+        raise PodatkiError(
             f"Profil podatkowy wskazuje formę {forma!r}, dla której silnik "
             "nie ma jeszcze wyliczenia składki zdrowotnej. Zaimplementowane: "
-            "'liniowy', 'skala'."
+            "'liniowy', 'skala'.", kod="podatki.forma_opodatkowania_nieobslugiwana"
         )
     # Podstawa składki zdrowotnej przyjmuje zerowe składki społeczne, a to
     # jest prawdą tylko przy zbiegu tytułów (`podatki.ubezpieczenie
@@ -487,7 +476,7 @@ def wylicz_narastajaco(
     jawnie, to rok `miesiac_docelowy` (ten sam wzorzec, jakim CLI i
     `uslugi.podatki` już wyprowadzają rok z miesiąca dla ścieżki pliku
     wydruku). Brak modułu stawek dla tego roku podnosi
-    `BrakStawekDlaRokuError` tu, zanim pętla poniżej przeliczy choćby
+    `podatki.brak_stawek_dla_roku` tu, zanim pętla poniżej przeliczy choćby
     jeden miesiąc — nigdy cichy powrót do stawek innego roku.
     `skladki_spoleczne_miesiac`, jeśli nie podane, pochodzi z tego samego
     rozstrzygniętego modułu (`SKLADKI_SPOLECZNE_Z_DZIALALNOSCI`).
@@ -499,7 +488,7 @@ def wylicz_narastajaco(
     zgadniętą formą podatnika — to zachowanie sprzed wprowadzenia profili
     (silnik liczy liniowo), zachowane dla wstecznej zgodności, dopóki
     nikt nie zapisał profilu; gdy profil istnieje, silnik go słucha.
-    Profil wskazujący ryczałt podnosi `FormaOpodatkowaniaNieobslugiwanaError`
+    Profil wskazujący ryczałt podnosi `podatki.forma_opodatkowania_nieobslugiwana`
     — stawka ryczałtu zależy od rodzaju działalności, którego profil dziś
     nie przechowuje, więc policzenie czegokolwiek byłoby zgadywaniem.
 
@@ -515,7 +504,7 @@ def wylicz_narastajaco(
     `uslugi.podatki.dane_zaliczki`, bez żadnej bramki po drodze. Teraz
     sprawdzane PRZED pętlą niżej: forma musi być TĄ SAMĄ dla KAŻDEGO
     miesiąca w `_zakres_miesiecy(miesiac_startowy, miesiac_docelowy)`,
-    inaczej `FormaOpodatkowaniaNieobslugiwanaError` — ten sam wyjątek,
+    inaczej `podatki.forma_opodatkowania_nieobslugiwana` — ten sam wyjątek,
     który ta funkcja już podnosi kilka linii wyżej dla ryczałtu/formy
     nieznanej, nie nowy typ dla pokrewnego pytania."""
     rok_efektywny = rok if rok is not None else int(miesiac_docelowy[:4])
@@ -529,10 +518,10 @@ def wylicz_narastajaco(
     )
     forma = forma_na_dzien(conn, pierwszy_dzien_docelowy)
     if forma == "ryczalt" or forma not in ("liniowy", "skala"):
-        raise FormaOpodatkowaniaNieobslugiwanaError(
+        raise PodatkiError(
             f"Profil podatkowy wskazuje formę {forma!r}, dla której silnik "
             "nie ma jeszcze wyliczenia zaliczki. Zaimplementowane: "
-            "'liniowy', 'skala'."
+            "'liniowy', 'skala'.", kod="podatki.forma_opodatkowania_nieobslugiwana"
         )
 
     formy_w_zakresie = [
@@ -554,11 +543,11 @@ def wylicz_narastajaco(
                 poczatek_segmentu = m
             poprzedni_miesiac = m
         segmenty.append(f"{poczatek_segmentu} – {poprzedni_miesiac}: {forma_segmentu!r}")
-        raise FormaOpodatkowaniaNieobslugiwanaError(
+        raise PodatkiError(
             f"Okres {miesiac_startowy} – {miesiac_docelowy} obejmuje więcej niż "
             f"jedną formę opodatkowania: {'; '.join(segmenty)} — ten silnik "
             "liczy narastająco JEDNĄ, niezmienną formą dla całego przebiegu "
-            "i nie umie dziś rozdzielić okresu na fragmenty wg formy."
+            "i nie umie dziś rozdzielić okresu na fragmenty wg formy.", kod="podatki.forma_opodatkowania_nieobslugiwana"
         )
 
     # Każdy miesiąc przebiegu wnosi do dochodu zerowe składki społeczne,
@@ -815,10 +804,10 @@ def generuj_wydruk(
     )
     forma_wydruku = forma_na_dzien(conn, pierwszy_dzien_docelowy)
     if forma_wydruku != "liniowy":
-        raise FormaOpodatkowaniaNieobslugiwanaError(
+        raise PodatkiError(
             f"Profil podatkowy wskazuje formę {forma_wydruku!r} — ten wydruk "
             "istnieje wyłącznie dla podatku liniowego (tekst i wzór "
-            "PIT-36L). Wydruk dla tej formy nie jest jeszcze napisany."
+            "PIT-36L). Wydruk dla tej formy nie jest jeszcze napisany.", kod="podatki.forma_opodatkowania_nieobslugiwana"
         )
     w = wylicz_narastajaco(conn, miesiac_startowy, miesiac_docelowy)
     modul = stawki.pobierz_modul_stawek(int(miesiac_docelowy[:4]))

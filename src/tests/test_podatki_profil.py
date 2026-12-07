@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import date
 
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 import pytest
 
 from eliczydlo.core import db
@@ -59,7 +60,7 @@ def test_obowiazuje_do_none_znaczy_naleza_do_kazdego_pozniejszego_dnia(tmp_path,
 def test_brak_profilu_na_dzien_rzuca_brak_profilu_error(tmp_path, conn):
     _zapisz(conn, obowiazuje_od=date(2026, 6, 1), obowiazuje_do=None)
 
-    with pytest.raises(profil.BrakProfiluError, match="2026-01-01"):
+    with pytest.raises(PodatkiError, match="2026-01-01"):
         profil.obowiazujacy(conn, date(2026, 1, 1))
 
 
@@ -67,19 +68,19 @@ def test_nakladajace_sie_okresy_rzucaja_czytelny_blad_nie_integrity_error(tmp_pa
     _zapisz(conn, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=date(2026, 6, 30))
 
     # Nowy profil zaczyna się W ŚRODKU istniejącego zamkniętego okresu.
-    with pytest.raises(profil.NakladanieOkresowProfiluError, match="nachodzi"):
+    with pytest.raises(PodatkiError, match="nachodzi"):
         _zapisz(conn, obowiazuje_od=date(2026, 3, 1), obowiazuje_do=None)
 
 
 def test_dwa_otwarte_profile_odmawiaja(tmp_path, conn):
     _zapisz(conn, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=None)
 
-    with pytest.raises(profil.NakladanieOkresowProfiluError):
+    with pytest.raises(PodatkiError):
         _zapisz(conn, obowiazuje_od=date(2026, 6, 1), obowiazuje_do=None)
 
 
 def test_nieznana_forma_opodatkowania_odmawia_przed_baza(tmp_path, conn):
-    with pytest.raises(profil.NieprawidlowyProfilError, match="ryczalt_uproszczony"):
+    with pytest.raises(NieprawidloweDaneError, match="ryczalt_uproszczony"):
         _zapisz(conn, forma_opodatkowania="ryczalt_uproszczony")
 
 

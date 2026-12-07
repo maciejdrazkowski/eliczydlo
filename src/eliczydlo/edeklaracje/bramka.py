@@ -37,17 +37,16 @@ from typing import Literal
 import httpx
 from lxml import etree
 
+from eliczydlo.bledy import DeklaracjeError, NieprawidloweDaneError, OdpytywanieUPOError
+
 __all__ = [
     "ADRESY",
     "ADRES_PROD",
     "ADRES_TEST",
-    "BramkaEDeklaracjiError",
     "DaneAutoryzujace",
-    "DaneAutoryzujaceError",
     "OdpytywanieUPOError",
     "SRODOWISKO_DOZWOLONE",
     "WynikBramki",
-    "WysylkaProdukcyjnaNiedostepnaError",
     "dolacz_dane_autoryzujace",
     "rok_kwoty_autoryzujacej",
     "sprawdz_czy_wolno_wyslac",
@@ -89,40 +88,6 @@ _MAX_IMIE = 30
 _MAX_NAZWISKO = 81
 
 
-class WysylkaProdukcyjnaNiedostepnaError(RuntimeError):
-    """Program odmawia wysyłki na środowisko inne niż testowe. Własny typ
-    pakietu: klient e-Deklaracji nie zależy od `jpk` dla jednego wyjątku.
-    To nie awaria, tylko odmowa udawania, że wysyłka doszła."""
-
-
-class BramkaEDeklaracjiError(RuntimeError):
-    """Bramka e-Deklaracji odrzuciła żądanie SOAP, zwróciła odpowiedź spoza
-    kontraktu albo dokument nie nadaje się do wysłania. Komunikat nie
-    zawiera danych autoryzujących."""
-
-
-class OdpytywanieUPOError(BramkaEDeklaracjiError):
-    """Bramka przyjęła dokument do przetwarzania (jest numer referencyjny),
-    ale odpytywanie `requestUPO` padło (sieć, SOAP Fault, nie-XML). Numer
-    jest w `ref_id` i w komunikacie, żeby stan dało się sprawdzić później."""
-
-    def __init__(self, ref_id: str, srodowisko: str, przyczyna: str) -> None:
-        self.ref_id = ref_id
-        self.srodowisko = srodowisko
-        self.przyczyna = przyczyna
-        super().__init__(
-            f"Dokument wysłany, numer referencyjny: {ref_id}. Odpytywanie o UPO "
-            f"przerwane: {przyczyna} Sprawdź stan później poleceniem "
-            f"`edeklaracje status --plik <plik> --numer {ref_id} "
-            f"--srodowisko {srodowisko}`."
-        )
-
-
-class DaneAutoryzujaceError(ValueError):
-    """Dane autoryzujące łamią XSD `DaneAutoryzujace`. Komunikat nazywa
-    pole, nigdy jego wartość (dane osobowe nie trafiają do wyjątków)."""
-
-
 @dataclass(frozen=True)
 class DaneAutoryzujace:
     """Element `DaneAutoryzujace`.
@@ -143,21 +108,21 @@ class DaneAutoryzujace:
         if self.typ_identyfikatora not in ("NIP", "PESEL") or not wzorzec.match(
             self.identyfikator
         ):
-            raise DaneAutoryzujaceError(
+            raise NieprawidloweDaneError(
                 f"Pole {self.typ_identyfikatora} danych autoryzujących ma "
-                "niepoprawny format (XSD DaneAutoryzujace)."
+                "niepoprawny format (XSD DaneAutoryzujace).", kod="edeklaracje.dane_autoryzujace"
             )
         if not 1 <= len(self.imie.strip()) <= _MAX_IMIE:
-            raise DaneAutoryzujaceError(
-                f"Pole ImiePierwsze musi mieć od 1 do {_MAX_IMIE} znaków."
+            raise NieprawidloweDaneError(
+                f"Pole ImiePierwsze musi mieć od 1 do {_MAX_IMIE} znaków.", kod="edeklaracje.dane_autoryzujace"
             )
         if not 1 <= len(self.nazwisko.strip()) <= _MAX_NAZWISKO:
-            raise DaneAutoryzujaceError(
-                f"Pole Nazwisko musi mieć od 1 do {_MAX_NAZWISKO} znaków."
+            raise NieprawidloweDaneError(
+                f"Pole Nazwisko musi mieć od 1 do {_MAX_NAZWISKO} znaków.", kod="edeklaracje.dane_autoryzujace"
             )
         if self.data_urodzenia < date(1900, 1, 1):
-            raise DaneAutoryzujaceError(
-                "Pole DataUrodzenia nie może być wcześniejsze niż 1900-01-01."
+            raise NieprawidloweDaneError(
+                "Pole DataUrodzenia nie może być wcześniejsze niż 1900-01-01.", kod="edeklaracje.dane_autoryzujace"
             )
         # `quantize` dla liczby ponad precyzję kontekstu (np. 1e999) podnosi
         # InvalidOperation; ma to być ten sam błąd pola co dla NaN i Infinity.
@@ -171,9 +136,9 @@ class DaneAutoryzujace:
         except (AttributeError, InvalidOperation):
             kwota_ok = False
         if not kwota_ok:
-            raise DaneAutoryzujaceError(
+            raise NieprawidloweDaneError(
                 "Pole Kwota musi być liczbą nieujemną z najwyżej dwoma miejscami "
-                "po przecinku i najwyżej 16 cyframi."
+                "po przecinku i najwyżej 16 cyframi.", kod="edeklaracje.dane_autoryzujace"
             )
 
     def __repr__(self) -> str:
@@ -247,7 +212,7 @@ def sprawdz_czy_wolno_wyslac(srodowisko: str) -> None:
     oraz w warstwie usług, zanim cokolwiek zostanie zapisane."""
     if srodowisko == SRODOWISKO_DOZWOLONE and ADRESY.get(srodowisko):
         return
-    raise WysylkaProdukcyjnaNiedostepnaError(
+    raise DeklaracjeError(
         f"Program NIE wyśle zeznania na środowisko '{srodowisko}' "
         f"({ADRES_PROD}).\n"
         "Brak dokumentu MF z datą, który potwierdza, że bramka SOAP "
@@ -260,7 +225,7 @@ def sprawdz_czy_wolno_wyslac(srodowisko: str) -> None:
         "UPO wpisz poleceniem `zlozenia dodaj ... --potwierdzenie`. "
         f"Środowisko '{SRODOWISKO_DOZWOLONE}' działa dalej i służy do "
         "sprawdzenia ścieżki; włączenie produkcji wymaga decyzji "
-        "właściciela po udanym teście."
+        "właściciela po udanym teście.", kod="edeklaracje.wysylka_produkcyjna_niedostepna"
     )
 
 
@@ -294,18 +259,18 @@ def dolacz_dane_autoryzujace(xml: bytes, dane: DaneAutoryzujace) -> bytes:
     try:
         korzen = etree.fromstring(xml, parser=_bezpieczny_parser())
     except etree.XMLSyntaxError as blad:
-        raise BramkaEDeklaracjiError(
-            f"Dokument nie jest poprawnym XML-em ({blad.msg})."
+        raise DeklaracjeError(
+            f"Dokument nie jest poprawnym XML-em ({blad.msg}).", kod="edeklaracje.bramka"
         ) from None
     if _lokalna(korzen.tag) != "Deklaracja":
-        raise BramkaEDeklaracjiError(
+        raise DeklaracjeError(
             "Korzeniem dokumentu e-Deklaracji musi być element Deklaracja "
-            f"(jest: {_lokalna(korzen.tag) or '?'})."
+            f"(jest: {_lokalna(korzen.tag) or '?'}).", kod="edeklaracje.bramka"
         )
     if any(_lokalna(dziecko.tag) == "DaneAutoryzujace" for dziecko in korzen):
-        raise BramkaEDeklaracjiError(
+        raise DeklaracjeError(
             "Dokument ma już element DaneAutoryzujace; program dokłada go "
-            "sam, tuż przed wysyłką, i nie zapisuje go w pliku."
+            "sam, tuż przed wysyłką, i nie zapisuje go w pliku.", kod="edeklaracje.bramka"
         )
     oczekiwane = {
         dane.typ_identyfikatora: dane.identyfikator,
@@ -319,9 +284,9 @@ def dolacz_dane_autoryzujace(xml: bytes, dane: DaneAutoryzujace) -> bytes:
         for element in podmiot.iter():
             pole = _lokalna(element.tag)
             if pole in oczekiwane and (element.text or "").strip() != oczekiwane[pole]:
-                raise BramkaEDeklaracjiError(
+                raise DeklaracjeError(
                     f"Pole {pole} w Podmiot1 dokumentu różni się od danych "
-                    "autoryzujących; bramka odrzuciłaby dokument statusem 412."
+                    "autoryzujących; bramka odrzuciłaby dokument statusem 412.", kod="edeklaracje.bramka"
                 )
 
     # Nagłówek `nsmap` z prefiksem `podp`, jak w przykładzie specyfikacji 2.11.
@@ -366,26 +331,26 @@ def _wywolaj(
             },
         )
     except httpx.HTTPError as blad:
-        raise BramkaEDeklaracjiError(
-            f"Błąd połączenia z bramką e-Deklaracji ({type(blad).__name__})."
+        raise DeklaracjeError(
+            f"Błąd połączenia z bramką e-Deklaracji ({type(blad).__name__}).", kod="edeklaracje.bramka"
         ) from None
     try:
         korzen = etree.fromstring(r.content, parser=_bezpieczny_parser())
     except etree.XMLSyntaxError:
-        raise BramkaEDeklaracjiError(
-            f"Bramka zwróciła odpowiedź, która nie jest XML-em (HTTP {r.status_code})."
+        raise DeklaracjeError(
+            f"Bramka zwróciła odpowiedź, która nie jest XML-em (HTTP {r.status_code}).", kod="edeklaracje.bramka"
         ) from None
     for element in korzen.iter():
         if _lokalna(element.tag) == f"{operacja}Response":
             return element
     for element in korzen.iter():
         if _lokalna(element.tag) in ("faultstring", "Text"):
-            raise BramkaEDeklaracjiError(
+            raise DeklaracjeError(
                 f"SOAP Fault z bramki (HTTP {r.status_code}): "
-                f"{(element.text or '').strip()[:200]}"
+                f"{(element.text or '').strip()[:200]}", kod="edeklaracje.bramka"
             )
-    raise BramkaEDeklaracjiError(
-        f"Odpowiedź bramki bez elementu {operacja}Response (HTTP {r.status_code})."
+    raise DeklaracjeError(
+        f"Odpowiedź bramki bez elementu {operacja}Response (HTTP {r.status_code}).", kod="edeklaracje.bramka"
     )
 
 
@@ -403,8 +368,8 @@ def _wynik(odpowiedz: etree._Element, *, srodowisko: str, adres: str) -> WynikBr
     try:
         status = int(tresci["status"])
     except (KeyError, ValueError):
-        raise BramkaEDeklaracjiError(
-            "Odpowiedź bramki nie zawiera liczbowego statusu."
+        raise DeklaracjeError(
+            "Odpowiedź bramki nie zawiera liczbowego statusu.", kod="edeklaracje.bramka"
         ) from None
     return WynikBramki(
         ref_id=tresci.get("refId") or None,
@@ -466,7 +431,7 @@ def wyslij(
     (odrzucone), 1xx (błąd żądania) albo 3xx / 200 bez UPO po wyczerpaniu
     prób (numer referencyjny pozwala sprawdzić stan później).
     Odpowiedź 1xx na wysyłkę (błędny SOAP, prośba o ponowne przesłanie)
-    to `BramkaEDeklaracjiError`; awaria w trakcie odpytywania to
+    to `edeklaracje.bramka`; awaria w trakcie odpytywania to
     `OdpytywanieUPOError` z numerem referencyjnym."""
     adres = _adres(srodowisko)
     tresc = dolacz_dane_autoryzujace(xml, dane)
@@ -485,9 +450,9 @@ def wyslij(
             adres=adres,
         )
         if wysylka.ref_id is None or 100 <= wysylka.status <= 199 or wysylka.status >= 400:
-            raise BramkaEDeklaracjiError(
+            raise DeklaracjeError(
                 f"Bramka nie przyjęła dokumentu do przetwarzania "
-                f"(status {wysylka.status}: {wysylka.status_opis})."
+                f"(status {wysylka.status}: {wysylka.status_opis}).", kod="edeklaracje.bramka"
             )
         if przy_numerze is not None:
             przy_numerze(wysylka)
@@ -499,7 +464,7 @@ def wyslij(
                 ostatni = sprawdz_status(
                     wysylka.ref_id, srodowisko=srodowisko, client=http
                 )
-            except BramkaEDeklaracjiError as blad:
+            except DeklaracjeError as blad:
                 raise OdpytywanieUPOError(wysylka.ref_id, srodowisko, str(blad)) from None
             if not (ostatni.w_trakcie or ostatni.upo_niedostepne):
                 return ostatni

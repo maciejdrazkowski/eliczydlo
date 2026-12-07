@@ -22,6 +22,7 @@ mutacje łączy w jednej transakcji `uslugi.zakupy_zagraniczne`."""
 
 from __future__ import annotations
 
+from eliczydlo.bledy import NieprawidloweDaneError
 import re
 import sqlite3
 from dataclasses import dataclass
@@ -57,11 +58,6 @@ _NR_IDENTYFIKACYJNY = re.compile(r"[A-Z0-9]{2,50}")
 PREFIKS_NR_KSEF = "POZA-KSEF/"
 
 
-class ZakupPozaKSeFError(ValueError):
-    """Dane faktury spoza KSeF nie nadają się do zapisu albo do rejestru VAT.
-    Komunikat jest pisany dla właściciela i niesie drogę wyjścia."""
-
-
 @dataclass(frozen=True)
 class Dostawca:
     kraj: str
@@ -83,28 +79,28 @@ def klasyfikuj_dostawce(kraj: str, nr_vat: str) -> Dostawca:
     użytkownika."""
     kraj_n = (kraj or "").strip().upper()
     if not re.fullmatch(r"[A-Z]{2}", kraj_n):
-        raise ZakupPozaKSeFError(
-            f"Kraj usługodawcy {kraj!r} to nie dwuliterowy kod ISO (np. IE, US, DE)."
+        raise NieprawidloweDaneError(
+            f"Kraj usługodawcy {kraj!r} to nie dwuliterowy kod ISO (np. IE, US, DE).", kod="rejestr_vat.zakup_poza_ksef"
         )
     if kraj_n == "PL":
-        raise ZakupPozaKSeFError(
+        raise NieprawidloweDaneError(
             "Usługodawca z Polski nie jest importem usług: jego faktura idzie przez "
-            "KSeF (`ksef pull`), a nie przez ręczne dodanie faktury spoza KSeF."
+            "KSeF (`ksef pull`), a nie przez ręczne dodanie faktury spoza KSeF.", kod="rejestr_vat.zakup_poza_ksef"
         )
     nr = re.sub(r"[\s.\-]", "", nr_vat or "").upper()
     if not _NR_IDENTYFIKACYJNY.fullmatch(nr):
-        raise ZakupPozaKSeFError(
+        raise NieprawidloweDaneError(
             f"Numer VAT / identyfikacyjny usługodawcy {nr_vat!r} jest pusty albo ma znaki "
-            "inne niż litery i cyfry. Przepisz go z faktury (np. IE1234567FA)."
+            "inne niż litery i cyfry. Przepisz go z faktury (np. IE1234567FA).", kod="rejestr_vat.zakup_poza_ksef"
         )
     if kraj_n in KRAJE_UE:
         prefiks = _PREFIKS_VAT_UE.get(kraj_n, kraj_n)
         if not nr.startswith(prefiks) or len(nr) <= len(prefiks):
-            raise ZakupPozaKSeFError(
+            raise NieprawidloweDaneError(
                 f"Usługodawca z kraju {kraj_n} (UE) musi mieć numer VAT UE z przedrostkiem "
                 f"{prefiks} (np. {prefiks}1234567), a podano {nr_vat!r}. Bez numeru VAT UE "
                 "program nie rozstrzyga, czy to podatnik, więc nie wybiera K_29/K_30 za "
-                "użytkownika."
+                "użytkownika.", kod="rejestr_vat.zakup_poza_ksef"
             )
         return Dostawca(kraj_n, nr, prefiks, nr[len(prefiks):], True)
     return Dostawca(kraj_n, nr, None, nr, False)
@@ -118,8 +114,8 @@ def _data(nazwa: str, tekst: str) -> date:
     try:
         return date.fromisoformat(tekst)
     except (TypeError, ValueError):
-        raise ZakupPozaKSeFError(
-            f"{nazwa} {tekst!r} nie jest datą w formacie RRRR-MM-DD."
+        raise NieprawidloweDaneError(
+            f"{nazwa} {tekst!r} nie jest datą w formacie RRRR-MM-DD.", kod="rejestr_vat.zakup_poza_ksef"
         ) from None
 
 
@@ -183,65 +179,65 @@ def przygotuj(
     numer = (numer_faktury or "").strip()
     nazwa = (nazwa_dostawcy or "").strip()
     if not numer:
-        raise ZakupPozaKSeFError("Podaj numer faktury usługodawcy.")
+        raise NieprawidloweDaneError("Podaj numer faktury usługodawcy.", kod="rejestr_vat.zakup_poza_ksef")
     if not nazwa:
-        raise ZakupPozaKSeFError("Podaj nazwę usługodawcy.")
+        raise NieprawidloweDaneError("Podaj nazwę usługodawcy.", kod="rejestr_vat.zakup_poza_ksef")
     dostawca = klasyfikuj_dostawce(kraj_dostawcy, nr_vat_dostawcy)
 
     d_wyst = _data("Data wystawienia", data_wystawienia)
     d_zapl = _data("Data zapłaty", data_zaplaty)
     if d_zapl != d_wyst:
-        raise ZakupPozaKSeFError(
+        raise NieprawidloweDaneError(
             f"Data zapłaty ({d_zapl.isoformat()}) różni się od daty wystawienia "
             f"({d_wyst.isoformat()}). Ta wersja programu obsługuje tylko fakturę płaconą w "
             "dniu wystawienia (np. abonament z góry): obowiązek podatkowy powstaje wtedy w "
             "jednym dniu, a kurs dla VAT (art. 31a) i dla PIT (art. 11a) jest ten sam. "
-            "Program nie zgaduje kursu ani okresu dla faktury z inną datą zapłaty."
+            "Program nie zgaduje kursu ani okresu dla faktury z inną datą zapłaty.", kod="rejestr_vat.zakup_poza_ksef"
         )
 
     waluta_n = (waluta or "").strip().upper()
     if not _KOD_WALUTY.fullmatch(waluta_n):
-        raise ZakupPozaKSeFError(f"Waluta {waluta!r} to nie trzyliterowy kod (np. EUR, USD, PLN).")
+        raise NieprawidloweDaneError(f"Waluta {waluta!r} to nie trzyliterowy kod (np. EUR, USD, PLN).", kod="rejestr_vat.zakup_poza_ksef")
     if kwota_netto <= 0:
-        raise ZakupPozaKSeFError("Kwota netto musi być większa od zera.")
+        raise NieprawidloweDaneError("Kwota netto musi być większa od zera.", kod="rejestr_vat.zakup_poza_ksef")
     if kwota_vat_obcego < 0:
-        raise ZakupPozaKSeFError("Kwota VAT z faktury nie może być ujemna.")
+        raise NieprawidloweDaneError("Kwota VAT z faktury nie może być ujemna.", kod="rejestr_vat.zakup_poza_ksef")
 
     tabela = (tabela_nbp or "").strip() or None
     if waluta_n == "PLN":
         if kurs is not None or tabela is not None:
-            raise ZakupPozaKSeFError(
-                "Faktura w PLN nie ma kursu ani tabeli NBP — usuń je albo popraw walutę."
+            raise NieprawidloweDaneError(
+                "Faktura w PLN nie ma kursu ani tabeli NBP — usuń je albo popraw walutę.", kod="rejestr_vat.zakup_poza_ksef"
             )
         netto_pln = _zaokr(kwota_netto)
         vat_pln = _zaokr(kwota_vat_obcego)
     else:
         if kurs is None or tabela is None:
-            raise ZakupPozaKSeFError(
+            raise NieprawidloweDaneError(
                 f"Faktura w {waluta_n} wymaga kursu średniego NBP i numeru tabeli A z "
                 "ostatniego dnia roboczego przed dniem wystawienia faktury (np. 4,3100 i "
-                "173/A/NBP/2026). Program nie ma dostępu do NBP i kursu nie zgaduje."
+                "173/A/NBP/2026). Program nie ma dostępu do NBP i kursu nie zgaduje.", kod="rejestr_vat.zakup_poza_ksef"
             )
         if kurs <= 0:
-            raise ZakupPozaKSeFError("Kurs NBP musi być większy od zera.")
+            raise NieprawidloweDaneError("Kurs NBP musi być większy od zera.", kod="rejestr_vat.zakup_poza_ksef")
         if not _TABELA_NBP.fullmatch(tabela):
-            raise ZakupPozaKSeFError(
+            raise NieprawidloweDaneError(
                 f"Numer tabeli NBP {tabela!r} nie ma postaci „173/A/NBP/2026” (tabela A kursów "
-                "średnich: numer/A/NBP/rok)."
+                "średnich: numer/A/NBP/rok).", kod="rejestr_vat.zakup_poza_ksef"
             )
         netto_pln = _zaokr(kwota_netto * kurs)
         vat_pln = _zaokr(kwota_vat_obcego * kurs)
 
     if kwota_vat_obcego > 0 and vat_obcy_do_kosztow is None:
-        raise ZakupPozaKSeFError(
+        raise NieprawidloweDaneError(
             f"Na fakturze jest VAT ({kwota_vat_obcego} {waluta_n}) wykazany przez zagraniczną "
             "firmę. Nie podlega odliczeniu (art. 88 ust. 3a pkt 7 ustawy o VAT); do kosztów PIT "
             "wchodzi tylko, gdy wprost tak zdecydujesz (art. 23 ust. 1 pkt 43 lit. a tiret "
-            "drugie ustawy o PIT). Wskaż, czy wliczyć go do kosztów."
+            "drugie ustawy o PIT). Wskaż, czy wliczyć go do kosztów.", kod="rejestr_vat.zakup_poza_ksef"
         )
     if kwota_vat_obcego == 0 and vat_obcy_do_kosztow:
-        raise ZakupPozaKSeFError(
-            "Wybrano wliczenie VAT do kosztów, ale na fakturze nie ma kwoty VAT."
+        raise NieprawidloweDaneError(
+            "Wybrano wliczenie VAT do kosztów, ale na fakturze nie ma kwoty VAT.", kod="rejestr_vat.zakup_poza_ksef"
         )
 
     return ZakupPozaKSeF(
@@ -276,9 +272,9 @@ def zapisz_fakture(
             (zakup.nr_ksef_techniczny,),
         ).fetchone()
         if istnieje is not None:
-            raise ZakupPozaKSeFError(
+            raise NieprawidloweDaneError(
                 f"Faktura {zakup.numer_faktury} usługodawcy {zakup.dostawca.nr_vat} jest już w "
-                f"programie (faktura zakupu id={istnieje['id']}). Drugi raz jej nie dodaję."
+                f"programie (faktura zakupu id={istnieje['id']}). Drugi raz jej nie dodaję.", kod="rejestr_vat.zakup_poza_ksef"
             )
         wystawiona = zakup.data_wystawienia.isoformat()
         cur = conn.execute(
@@ -334,16 +330,16 @@ def zasilanie_import_uslug(conn: sqlite3.Connection, faktura_zakupu_id: int) -> 
             "SELECT * FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
         ).fetchone()
         if f is None:
-            raise ZakupPozaKSeFError(f"Brak faktury zakupu id={faktura_zakupu_id}.")
+            raise NieprawidloweDaneError(f"Brak faktury zakupu id={faktura_zakupu_id}.", kod="rejestr_vat.zakup_poza_ksef")
         if f["zrodlo"] != "poza_ksef":
-            raise ZakupPozaKSeFError(
+            raise NieprawidloweDaneError(
                 f"Faktura zakupu id={faktura_zakupu_id} pochodzi z KSeF — import usług dotyczy "
-                "tylko faktur dodanych spoza KSeF."
+                "tylko faktur dodanych spoza KSeF.", kod="rejestr_vat.zakup_poza_ksef"
             )
         if f["data_zaplaty"] != f["data_wystawienia"]:
-            raise ZakupPozaKSeFError(
+            raise NieprawidloweDaneError(
                 f"Faktura zakupu id={faktura_zakupu_id} ma datę zapłaty inną niż datę "
-                "wystawienia — tej wersji programu nie obsługujemy."
+                "wystawienia — tej wersji programu nie obsługujemy.", kod="rejestr_vat.zakup_poza_ksef"
             )
         dostawca = klasyfikuj_dostawce(f["kraj_dostawcy"], f["dostawca_nr_vat"])
         okres = f["data_zaplaty"][:7]

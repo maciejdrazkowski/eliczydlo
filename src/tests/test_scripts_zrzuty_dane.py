@@ -24,11 +24,9 @@ from types import ModuleType
 
 import pytest
 
+from eliczydlo.bledy import PodatkiError
 from eliczydlo.core import config as core_config
-from eliczydlo.podatki.ubezpieczenie import (
-    BrakOkresuUbezpieczeniaError,
-    wymagaj_zbiegu_tytulow,
-)
+from eliczydlo.podatki.ubezpieczenie import wymagaj_zbiegu_tytulow
 
 #: `scripts/` celowo nie jest pakietem (ten sam wzorzec co
 #: `test_scripts_zrzuty_stany.py`): ładowanie po ścieżce, nie `import`.
@@ -239,7 +237,7 @@ def test_zasiew_daje_fikcyjne_dane_i_zbieg_tytulow(dane: ModuleType, tmp_path: P
         # Straż zbiegu tytułów na bazie po zasiewie: miesiące działalności
         # przechodzą, miesiące przed okresem ubezpieczenia odmawiają.
         wymagaj_zbiegu_tytulow(conn, cfg.data_rozpoczecia.strftime("%Y-%m"), dane.OKRES_PRZYKLADOWY)
-        with pytest.raises(BrakOkresuUbezpieczeniaError):
+        with pytest.raises(PodatkiError):
             wymagaj_zbiegu_tytulow(conn, "2026-06", "2026-06")
     finally:
         conn.close()

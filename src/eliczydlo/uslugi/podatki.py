@@ -31,7 +31,7 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-from eliczydlo.bledy import KonfiguracjaError
+from eliczydlo.bledy import KonfiguracjaError, KpirError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -185,7 +185,7 @@ def dane_zaliczki(cfg: Konfiguracja, conn: sqlite3.Connection, miesiac_docelowy:
     Stawki są rozstrzygane PRZED jakimkolwiek liczeniem przez
     `podatki.stawki.pobierz_modul_stawek(rok)`, gdzie `rok` to rok
     `miesiac_docelowy` — brak modułu stawek dla tego roku podnosi
-    `BrakStawekDlaRokuError` tu, zanim `deklaracja.wylicz_narastajaco`
+    `podatki.brak_stawek_dla_roku` tu, zanim `deklaracja.wylicz_narastajaco`
     (która rozstrzyga ten sam moduł niezależnie, dla tego samego roku)
     zdąży cokolwiek policzyć. Nigdy cichy powrót do stawek innego roku."""
     uslugi_kpir.wymagaj_kpir(cfg)
@@ -681,7 +681,7 @@ def zrodla_reguly(
     rejestru reguł wprost, tylko wołać ten adapter warstwy usług, tak jak
     już robi to z modułem stawek rocznych.
 
-    Rzuca `podatki.rejestr_regul.BrakRegulyError`, gdy dla `klucz` nie ma
+    Rzuca `podatki.brak_reguly`, gdy dla `klucz` nie ma
     zakodowanej wartości na `na_dzien` — bez cichego podstawienia."""
     return (rejestr_regul.obowiazujaca(klucz, na_dzien),)
 
@@ -709,10 +709,10 @@ def zapisz_wydruk_skladki(
         conn, rok_skladkowy=rok_skladkowy, miesiac_startowy=miesiac_startowy, dzis=dzis
     )
     if not miesiace:
-        raise skladka_roczna.RozliczenieNiemozliweError(
+        raise PodatkiError(
             f"Działalność zaczyna się w {miesiac_startowy}, czyli po końcu roku "
             f"składkowego {rok_skladkowy}/{rok_skladkowy + 1} — nie ma czego "
-            "wydrukować."
+            "wydrukować.", kod="podatki.rozliczenie_niemozliwe"
         )
     powod = (
         "ten ekran pokazuje wyłącznie składki miesiąc po miesiącu — pełne "
@@ -742,10 +742,9 @@ def pobierz_dane_pit36_roczny(
     kształt co `zrodla_reguly` wyżej. `cfg` przyjmuje WYŁĄCZNIE po to,
     żeby zapytać bramę `uslugi.kpir.wymagaj_kpir`: PIT-36 to
     podatek osoby fizycznej, a odmowa musi paść w usłudze, nie dopiero
-    w dyspozytorze CLI. Podnosi `stawki.BrakStawekDlaRokuError`, `kpir.
-    zamkniecie_roku.RokNiekompletnyError` i `pit36_roczny.
-    RokOFormieNiejednolitejError` bez zmiany typu — wołający (CLI/GUI)
-    łapie je i pokazuje pod odbiorcę."""
+    w dyspozytorze CLI. Podnosi odmowy `podatki.brak_stawek_dla_roku`,
+    `kpir.rok_niekompletny` i `podatki.rok_o_formie_niejednolitej` bez
+    zmiany typu — wołający (CLI/GUI) łapie je i pokazuje pod odbiorcę."""
     uslugi_kpir.wymagaj_kpir(cfg)
     return pit36_roczny.wylicz(conn, rok)
 
@@ -773,10 +772,9 @@ def pobierz_dane_danina_solidarnosciowa(
     """Danina solidarnościowa za `rok` — ten sam kształt co `pobierz_
     dane_pit36_roczny` wyżej: bez `kontekst` celowo, bo
     `danina_solidarnosciowa.wylicz` jest WYŁĄCZNIE odczytem, a `cfg`
-    wyłącznie dla bramy `uslugi.kpir.wymagaj_kpir`. Podnosi
-    `stawki.BrakStawekDlaRokuError`, `kpir.zamkniecie_roku.
-    RokNiekompletnyError`, `podatki.rejestr_regul.BrakRegulyError` i
-    `podatki.pit36_roczny.RokOFormieNiejednolitejError` bez zmiany typu —
+    wyłącznie dla bramy `uslugi.kpir.wymagaj_kpir`. Podnosi odmowy
+    `podatki.brak_stawek_dla_roku`, `kpir.rok_niekompletny`,
+    `podatki.brak_reguly` i `podatki.rok_o_formie_niejednolitej` bez zmiany typu —
     wołający (CLI/GUI) łapie je i pokazuje pod odbiorcę. Stan „danina nie
     jest należna" NIE jest wyjątkiem — to prawdziwa, częsta odpowiedź
     (`DaninaSolidarnosciowa.czy_nalezna is False`), patrz docstring tamtej
@@ -867,7 +865,7 @@ def _pozycja_kwotowa(
     w wiersz `Zobowiazanie`.
 
     `kwota=None` znaczy „stawek na ten rok jeszcze nie ma”
-    (`podatki.stawki.BrakStawekDlaRokuError`) — wtedy WSZYSTKIE kwoty
+    (`podatki.brak_stawek_dla_roku`) — wtedy WSZYSTKIE kwoty
     pokazują „—”, nigdy 0,00 zł (pryncypium: brak danych = odmowa, nie
     wartość zastępcza). Termin zostaje policzony normalnie — to fakt
     kalendarzowy, niezależny od tego, czy stawki są znane."""
@@ -926,7 +924,7 @@ def rozstrzygnij_odbiorce_urzedu_skarbowego(
        `nazwa_urzedu` ORAZ `adres_urzedu` (oba pola NIEPUSTE z
        konstrukcji — `profil._sprawdz_pola` odmawia zapisu profilu bez
        nich), czego żaden wykaz kodowy nie niesie.
-    2. Profil nie istnieje dla tego okresu (`BrakProfiluError`) -> kod
+    2. Profil nie istnieje dla tego okresu (`podatki.brak_profilu`) -> kod
        spada na `cfg.kod_urzedu_skarbowego` (profil ma pierwszeństwo,
        `config.toml` jest źródłem zapasowym), a nazwę do tego kodu daje
        `podatki.urzedy.znajdz` — WYŁĄCZNIE nazwa, bez adresu (wykaz go
@@ -950,8 +948,9 @@ def rozstrzygnij_odbiorce_urzedu_skarbowego(
         profil = podatki_profil.obowiazujacy_dla_okresu(
             conn, pierwszy_dzien_okresu, ostatni_dzien_okresu, data_wytworzenia
         )
-    except podatki_profil.BrakProfiluError:
-        pass
+    except PodatkiError as blad:
+        if blad.kod != "podatki.brak_profilu":
+            raise
     else:
         return f"{profil.nazwa_urzedu}, {profil.adres_urzedu}", ""
 
@@ -1037,7 +1036,9 @@ def dane_platnosci(
         wynik = dane_zaliczki(cfg, conn, okres).wynik
         kwota_pit = wynik.zaliczka_biezaca
         kwota_skladka = wynik.skladka_zdrowotna
-    except stawki.BrakStawekDlaRokuError:
+    except PodatkiError as blad:
+        if blad.kod != "podatki.brak_stawek_dla_roku":
+            raise
         kwota_pit = None
         kwota_skladka = None
 
@@ -1200,7 +1201,7 @@ def _etykieta_formy(forma: str, na_dzien: date) -> str:
     if forma == "liniowy":
         try:
             stawka = rejestr_regul.wartosc(rejestr_regul.PIT_LINIOWY_STAWKA, na_dzien)
-        except rejestr_regul.BrakRegulyError:
+        except PodatkiError:
             return "PIT liniowy"
         return f"PIT liniowy {formatuj_procent(stawka)}"
     return _ETYKIETY_FORMY_BEZ_STAWKI.get(forma, forma)
@@ -1259,7 +1260,7 @@ def dane_profili_podatkowych(
     )
     try:
         biezacy_id: int | None = podatki_profil.obowiazujacy(conn, na_dzien).id
-    except podatki_profil.BrakProfiluError:
+    except PodatkiError:
         biezacy_id = None
     return DaneProfiliPodatkowych(
         profile=profile,
@@ -1350,7 +1351,7 @@ def zapisz_profil_podatkowy(
 ) -> WynikZapisuProfilu:
     """`+ Dodaj profil` (kartoteka „Profile podatkowe") — zakłada profil OTWARTY
     (`obowiazuje_do=None`); baza odmówi
-    (`podatki.profil.NakladanieOkresowProfiluError`), jeżeli już jest
+    (`podatki.nakladanie_okresow_profilu`), jeżeli już jest
     otwarty profil, bo dwa otwarte okresy zawsze się nakładają.
 
     Zwraca `WynikZapisuProfilu` — `ostrzezenia` niesie niezgodność
@@ -1359,7 +1360,7 @@ def zapisz_profil_podatkowy(
     uslugi_kpir.wymagaj_kpir(cfg)
     obowiazuje_od = _parsuj_date_pola(
         obowiazuje_od_tekst,
-        blad=podatki_profil.NieprawidlowyProfilError,
+        blad=NieprawidloweDaneError,
         nazwa_pola="Obowiązuje od",
     )
     with operacja(conn, kontekst), transakcja(conn):
@@ -1416,7 +1417,7 @@ def zaplanuj_zmiane_profilu(
     uslugi_kpir.wymagaj_kpir(cfg)
     obowiazuje_od = _parsuj_date_pola(
         obowiazuje_od_tekst,
-        blad=podatki_profil.NieprawidlowyProfilError,
+        blad=NieprawidloweDaneError,
         nazwa_pola="Obowiązuje od",
     )
     with operacja(conn, kontekst), transakcja(conn):
@@ -1623,17 +1624,17 @@ def zapisz_okres_ubezpieczenia(
     przyjmuje dowolny zapis (`'05 11 00'` albo `'051100'`), normalizacja
     do postaci kanonicznej siedzi w `podatki.ubezpieczenie.zapisz_okres`.
     Odmawia przy nakładających się okresach tej samej osoby (baza,
-    `podatki.ubezpieczenie.NakladanieOkresowUbezpieczeniaError`)."""
+    `podatki.nakladanie_okresow_ubezpieczenia`)."""
     uslugi_kpir.wymagaj_kpir(cfg)
     obowiazuje_od = _parsuj_date_pola(
         obowiazuje_od_tekst,
-        blad=podatki_ubezpieczenie.NieprawidlowyOkresUbezpieczeniaError,
+        blad=NieprawidloweDaneError,
         nazwa_pola="Obowiązuje od",
     )
     obowiazuje_do = (
         _parsuj_date_pola(
             obowiazuje_do_tekst,
-            blad=podatki_ubezpieczenie.NieprawidlowyOkresUbezpieczeniaError,
+            blad=NieprawidloweDaneError,
             nazwa_pola="Obowiązuje do",
         )
         if obowiazuje_do_tekst
@@ -1683,13 +1684,13 @@ def zapisz_ulge_skladkowa(
     uslugi_kpir.wymagaj_kpir(cfg)
     obowiazuje_od = _parsuj_date_pola(
         obowiazuje_od_tekst,
-        blad=podatki_ubezpieczenie.NieprawidlowaUlgaError,
+        blad=NieprawidloweDaneError,
         nazwa_pola="Obowiązuje od",
     )
     obowiazuje_do = (
         _parsuj_date_pola(
             obowiazuje_do_tekst,
-            blad=podatki_ubezpieczenie.NieprawidlowaUlgaError,
+            blad=NieprawidloweDaneError,
             nazwa_pola="Obowiązuje do",
         )
         if obowiazuje_do_tekst
@@ -1752,9 +1753,9 @@ def pobierz_historie_ubezpieczenia(
 # Stan 5 ekranu: częściowa lista jest tu NIEDOPUSZCZALNA — pozycja
 # pokazana jako ✓Gotowe, gdy jej sprawdzenie padło, jest gorsza niż brak
 # listy. Dlatego `dane_rozliczenia_rocznego` łapie WYŁĄCZNIE wyjątki
-# domenowe, które NAZYWAJĄ powód (`RozliczenieNiemozliweError`,
-# `RokNiekompletnyError`, `BrakStawekDlaRokuError`, `BrakRegulyError`,
-# `RokOFormieNiejednolitejError`, `FormaOpodatkowaniaNieobslugiwanaError`)
+# domenowe, które NAZYWAJĄ powód (`podatki.rozliczenie_niemozliwe`,
+# `kpir.rok_niekompletny`, `podatki.brak_stawek_dla_roku`, `podatki.brak_reguly`,
+# `podatki.rok_o_formie_niejednolitej`, `podatki.forma_opodatkowania_nieobslugiwana`)
 # i zamienia je na `powod` pozycji. Każdy INNY wyjątek — czyli każdy,
 # którego domena nie przewidziała — leci w GÓRĘ nietknięty, a ekran
 # pokazuje stan 5 („stan nieznany”) zamiast listy z jedną dziurą
@@ -1818,10 +1819,10 @@ def rozliczenie_roczne_skladki(
     wylądowałaby w `gui/**`, gdzie reguł być nie wolno.
 
     Wyjątki idą w górę BEZ zmiany typu — `skladka_roczna
-    .RozliczenieNiemozliweError` (rok składkowy jeszcze trwa albo rok
+    .rozliczenie_niemozliwe` (rok składkowy jeszcze trwa albo rok
     dochodu nie jest domknięty), `deklaracja
-    .FormaOpodatkowaniaNieobslugiwanaError` (rok obejmuje formę inną niż
-    liniowa) i `stawki.BrakStawekDlaRokuError`. Każdy z nich NAZYWA
+    .forma_opodatkowania_nieobslugiwana` (rok obejmuje formę inną niż
+    liniowa) i `podatki.brak_stawek_dla_roku`. Każdy z nich NAZYWA
     powód, więc wołający ma co pokazać człowiekowi; zamiana ich tutaj na
     wspólny typ zabrałaby tę informację i niczego nie dała."""
     uslugi_kpir.wymagaj_kpir(cfg)
@@ -2054,12 +2055,7 @@ def _pozycja_pit36l(
         )
     try:
         pit36l_roczny.wylicz(conn, rok)
-    except (
-        stawki.BrakStawekDlaRokuError,
-        kpir_zamkniecie_roku.RokNiekompletnyError,
-        pit36_roczny.RokOFormieNiejednolitejError,
-        rejestr_regul.BrakRegulyError,
-    ) as blad:
+    except (KpirError, PodatkiError) as blad:
         return PozycjaListyKontrolnej(
             nazwa=POZYCJA_PIT36L,
             opis=opis,
@@ -2085,7 +2081,7 @@ def _pozycja_skladka_roczna(
 
     Rozróżnienie „Niedostępne przed końcem roku” od „Wymaga
     uzupełnienia” jest liczone z granic roku składkowego, NIE zgadywane
-    z treści komunikatu wyjątku: `RozliczenieNiemozliweError` niesie oba
+    z treści komunikatu wyjątku: `podatki.rozliczenie_niemozliwe` niesie oba
     powody („okres jeszcze trwa” i „rok dochodu nie jest domknięty”) i
     czytanie ich przez `in str(blad)` rozsypałoby się przy pierwszej
     poprawce brzmienia. Sam `powod` pochodzi zawsze z wyjątku — domena
@@ -2106,12 +2102,7 @@ def _pozycja_skladka_roczna(
     )
     try:
         rozliczenie_roczne_skladki(cfg, conn, rok_skladkowy=rok, dzis=dzis)
-    except (
-        skladka_roczna.RozliczenieNiemozliweError,
-        deklaracja.FormaOpodatkowaniaNieobslugiwanaError,
-        stawki.BrakStawekDlaRokuError,
-        rejestr_regul.BrakRegulyError,
-    ) as blad:
+    except PodatkiError as blad:
         return PozycjaListyKontrolnej(
             nazwa=POZYCJA_SKLADKA_ROCZNA,
             opis=opis,
@@ -2314,7 +2305,7 @@ def _brama_rozliczenia_rocznego(
         )
     try:
         kpir_zamkniecie_roku.waliduj_kompletnosc_roku(conn, rok)
-    except kpir_zamkniecie_roku.RokNiekompletnyError as blad:
+    except KpirError as blad:
         return str(blad)
     return ""
 
@@ -2429,7 +2420,7 @@ def dane_rozliczenia_rocznego(
         dochod = (
             f"{formatuj_kwote(kpir_zamkniecie_roku.dochod_roczny(conn, rok))} zł"
         )
-    except kpir_zamkniecie_roku.RokNiekompletnyError:
+    except KpirError:
         # Dochód roczny bez OBU remanentów nie jest „przychód minus
         # koszty” — brakuje korekty remanentowej (art. 24 ust. 2 ustawy
         # o PIT). Pusty napis (ekran rysuje „—”) mówi „nie wiadomo”;
@@ -2521,10 +2512,10 @@ def zeznanie_pit36l_xml(
     podatnika NIP-em; PESEL i adres do pliku nie wchodzą.
 
     Odmawia bez zapisu pliku: forma prawna bez KPiR (`wymagaj_kpir`), rok
-    bez wzoru (`BrakWzoruDlaRokuError`), brak pola konfiguracji
+    bez wzoru (`podatki.brak_wzoru_dla_roku`), brak pola konfiguracji
     (`KonfiguracjaError` z nazwą klucza), błędy `pit36l_roczny.wylicz`,
-    pozycje nieobsługiwane (`pit36l_xml.ZeznanieNieobslugiwaneError`),
-    niezgodność z XSD (`pit36l_xml.ZeznanieNiezgodneZSchematemError`).
+    pozycje nieobsługiwane (`podatki.zeznanie_nieobslugiwane`),
+    niezgodność z XSD (`podatki.zeznanie_niezgodne_z_schematem`).
 
     Plik: `cfg.sciezka("biezace") / rok / "deklaracje" / "{rok}-pit36l.xml"`
     — ten sam katalog co wydruk `podatki pit36l`; kolejne wywołanie
@@ -2585,11 +2576,11 @@ def _zeznanie_pit36l_xml_zapisz(
 
     dane = pit36l_roczny.wylicz(conn, rok)
     if pit36l_xml.zbycie_skladnika_w_roku(conn, rok):
-        raise pit36l_xml.ZeznanieNieobslugiwaneError(
+        raise PodatkiError(
             f"W {rok} r. zaksięgowano zbycie składnika majątku. PIT/B wymaga wtedy "
             "wydzielenia przychodów i kosztów zbycia (poz. 36 i 37), a roczny "
             "silnik programu ich nie rozdziela — złóż zeznanie ręcznie z wydruku "
-            "`podatki pit36l --rok`."
+            "`podatki pit36l --rok`.", kod="podatki.zeznanie_nieobslugiwane"
         )
     zaliczki = pit36l_xml.zaliczki_miesieczne(conn, rok)
     pozycje = pit36l_xml.pozycje(

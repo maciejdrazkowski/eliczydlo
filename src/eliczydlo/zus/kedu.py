@@ -34,11 +34,12 @@ Pola pomijane i dlaczego:
   opcjonalne; nie zgadujemy brzmienia z rejestru ZUS;
 * III.p3 (stopa wypadkowa), X.p6 — puste na wydruku wzorcowym;
 * XI poza formą obowiązującą w miesiącu, XII (roczne rozliczenie) — patrz
-  `BrakWzoruKEDUError`.
+  `zus.brak_wzoru_kedu`.
 """
 
 from __future__ import annotations
 
+from eliczydlo.bledy import NieprawidloweDaneError
 import re
 from dataclasses import dataclass
 from datetime import date
@@ -66,21 +67,6 @@ _OKRES = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
 _PESEL_WAGI = (1, 3, 7, 9, 1, 3, 7, 9, 1, 3)
 #: Dziesiątki w polu miesiąca PESEL-u (mm // 20) -> stulecie urodzenia.
 _PESEL_STULECIA = {0: 1900, 1: 2000, 2: 2100, 3: 2200, 4: 1800}
-
-
-class DraKeduError(ValueError):
-    """Deklaracji nie da się zbudować z tych danych — plik nie powstaje."""
-
-
-class BrakWzoruKEDUError(DraKeduError):
-    """Okres, dla którego DRA ma treść, której generator nie zna.
-
-    DRA za kwiecień niesie roczne rozliczenie składki zdrowotnej (blok
-    XII), a generator buduje tylko deklarację miesięczną bez XII."""
-
-
-class DraNiezgodnaZSchematemError(DraKeduError):
-    """Zbudowany XML nie przechodzi `kedu_5_7.xsd`."""
 
 
 @dataclass(frozen=True)
@@ -112,12 +98,12 @@ class DaneDRA:
 
 def _kwota(nazwa: str, wartosc: Decimal) -> str:
     if wartosc < 0:
-        raise DraKeduError(
+        raise NieprawidloweDaneError(
             f"{nazwa} = {wartosc} zł: kwota ujemna. Typy kwot KEDU nie "
-            "dopuszczają minusa, a Załącznik 1 nie mówi, jak zapisać stratę."
+            "dopuszczają minusa, a Załącznik 1 nie mówi, jak zapisać stratę.", kod="zus.dra_kedu"
         )
     if wartosc != wartosc.quantize(_GROSZ):
-        raise DraKeduError(f"{nazwa} = {wartosc}: więcej niż dwa miejsca po przecinku.")
+        raise NieprawidloweDaneError(f"{nazwa} = {wartosc}: więcej niż dwa miejsca po przecinku.", kod="zus.dra_kedu")
     return f"{wartosc.quantize(_GROSZ):.2f}"
 
 
@@ -125,30 +111,30 @@ def sprawdz_pesel(pesel: str, data_urodzenia: date) -> None:
     """Cyfra kontrolna i zgodność z datą urodzenia. Komunikaty bez wartości:
     to dana osobowa, a komunikat idzie na stronę."""
     if len(pesel) != 11 or not (pesel.isascii() and pesel.isdigit()):
-        raise DraKeduError("PESEL płatnika nie ma 11 cyfr.")
+        raise NieprawidloweDaneError("PESEL płatnika nie ma 11 cyfr.", kod="zus.dra_kedu")
     cyfry = [int(c) for c in pesel]
     if (10 - sum(w * c for w, c in zip(_PESEL_WAGI, cyfry[:10], strict=True)) % 10) % 10 != cyfry[10]:
-        raise DraKeduError("PESEL płatnika ma błędną cyfrę kontrolną.")
+        raise NieprawidloweDaneError("PESEL płatnika ma błędną cyfrę kontrolną.", kod="zus.dra_kedu")
     miesiac_pola = int(pesel[2:4])
     stulecie = _PESEL_STULECIA.get(miesiac_pola // 20)
     if stulecie is None or (
         stulecie + int(pesel[0:2]), miesiac_pola % 20, int(pesel[4:6])
     ) != (data_urodzenia.year, data_urodzenia.month, data_urodzenia.day):
-        raise DraKeduError(
+        raise NieprawidloweDaneError(
             "Data urodzenia z config.toml [podatnik] nie zgadza się z datą "
-            "zakodowaną w PESEL-u płatnika. Popraw jedno z nich."
+            "zakodowaną w PESEL-u płatnika. Popraw jedno z nich.", kod="zus.dra_kedu"
         )
 
 
 def sprawdz_okres(okres: str) -> None:
     """Odmowy zależne od samego okresu (format, kwiecień)."""
     if not _OKRES.fullmatch(okres):
-        raise DraKeduError(f"Okres {okres!r} nie ma postaci RRRR-MM.")
+        raise NieprawidloweDaneError(f"Okres {okres!r} nie ma postaci RRRR-MM.", kod="zus.dra_kedu")
     if okres.endswith("-04"):
-        raise BrakWzoruKEDUError(
+        raise NieprawidloweDaneError(
             f"DRA za {okres} zawiera roczne rozliczenie składki zdrowotnej "
             "(blok XII), którego generator nie buduje. Wypełnij tę deklarację "
-            "w e-Płatniku."
+            "w e-Płatniku.", kod="zus.brak_wzoru_kedu"
         )
 
 
@@ -170,13 +156,13 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
     Deterministyczny: te same dane dają te same bajty."""
     sprawdz_okres(dane.okres)
     if dane.kod_tytulu[:4] != KOD_UBEZPIECZENIA_ZDROWOTNE or len(dane.kod_tytulu) != 6:
-        raise DraKeduError(
+        raise NieprawidloweDaneError(
             f"Kod tytułu ubezpieczenia {dane.kod_tytulu!r} to nie 05 10 xx. "
             "Generator buduje DRA tylko ze składką zdrowotną, a przy innym "
-            "tytule składki społeczne nie są zerowe."
+            "tytule składki społeczne nie są zerowe.", kod="zus.dra_kedu"
         )
     if dane.forma not in ("liniowy", "skala"):
-        raise DraKeduError(f"Forma opodatkowania {dane.forma!r} nie jest obsługiwana.")
+        raise NieprawidloweDaneError(f"Forma opodatkowania {dane.forma!r} nie jest obsługiwana.", kod="zus.dra_kedu")
 
     skladka = _kwota("Składka zdrowotna", dane.skladka)
     podstawa = _kwota("Podstawa składki zdrowotnej", dane.podstawa)
@@ -186,8 +172,8 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
     zero = _kwota("zero", _ZERO)
 
     if dane.podstawa < dane.dochod_podstawy:
-        raise DraKeduError(
-            f"Podstawa {podstawa} zł jest niższa od dochodu {dochod} zł."
+        raise NieprawidloweDaneError(
+            f"Podstawa {podstawa} zł jest niższa od dochodu {dochod} zł.", kod="zus.dra_kedu"
         )
 
     ns = PRZESTRZEN_NAZW
@@ -290,9 +276,9 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
     # Spójność wpisanych sum ze składką, z której formularz powstał.
     do_zaplaty = _suma(blok_ix, "p2")
     if do_zaplaty != dane.skladka or _suma(blok_xi, f"p{pierwsze + 3}") != do_zaplaty:
-        raise DraKeduError(
+        raise NieprawidloweDaneError(
             f"Sumy DRA za {dane.okres} nie zgadzają się ze składką zdrowotną "
-            f"({dane.skladka} zł): do zapłaty IX.02 = {do_zaplaty} zł."
+            f"({dane.skladka} zł): do zapłaty IX.02 = {do_zaplaty} zł.", kod="zus.dra_kedu"
         )
 
     blok_xiii = el(dra, "XIII")
@@ -301,8 +287,8 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
     tresc = b'<?xml version="1.0" encoding="UTF-8"?>\n' + etree.tostring(root, encoding="UTF-8")
     wynik = WalidatorXSD(katalog_xsd / PLIK_XSD).waliduj(tresc)
     if not wynik.ok:
-        raise DraNiezgodnaZSchematemError(
+        raise NieprawidloweDaneError(
             f"KEDU z DRA za {dane.okres} nie przechodzi schematu {PLIK_XSD} — "
-            "plik nie powstał:\n  " + "\n  ".join(wynik.bledy[:10])
+            "plik nie powstał:\n  " + "\n  ".join(wynik.bledy[:10]), kod="zus.dra_niezgodna_z_schematem"
         )
     return tresc

@@ -608,7 +608,7 @@ class EkranWysylkiMiesiaca(QWidget):
         if id_polecenia == _POL_WYSLIJ:
             if isinstance(wyjatek, httpx.TransportError):
                 # Stan 6: bramka nie ODPOWIADA (timeout, połączenie
-                # zerwane) — to nie jest odrzucenie (`BramkaJPKError`, które
+                # zerwane) — to nie jest odrzucenie (odmowa `jpk.bramka`, która
                 # WCIĄŻ idzie do `pokaz_blad_domenowy` niżej, bo tam usługa
                 # odpowiedziała i ma coś do powiedzenia). Właściciel ma
                 # dostać zdanie NAZYWAJĄCE usługę, nie okno z surową nazwą

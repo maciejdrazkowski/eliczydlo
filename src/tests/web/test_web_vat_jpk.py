@@ -147,7 +147,7 @@ def test_pkpir_bez_remanentow_to_409_a_nie_plik(klient, konto, zegar, ustawienia
     assert odp.status_code == 409
     # Odmowa jako zdanie po polsku, bez nazwy wyjątku na ekranie.
     assert "Rok nie jest jeszcze kompletny" in odp.text
-    assert "RokNiekompletnyError" not in odp.text
+    assert "kpir.rok_niekompletny" not in odp.text
     assert "attachment" not in odp.headers.get("content-disposition", "")
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'generacja_jpk_pkpir'") == 0
 

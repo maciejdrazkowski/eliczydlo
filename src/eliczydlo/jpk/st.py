@@ -54,11 +54,11 @@ Schema wymaga trzech danych, których tabela `srodek_trwaly` (migracja
   tabeli, nie zapisując, który to który.
 
 Środek przyjęty przed migracją 0022 ma tam NULL. Generator wtedy
-ODMAWIA (`BrakDanychSrodkaTrwalegoError`) i mówi, którego środka
+ODMAWIA (`jpk.brak_danych_srodka_trwalego`) i mówi, którego środka
 brakuje oraz jakim poleceniem go uzupełnić. Nie zgaduje: „pewnie kupione
 tego samego dnia, co przyjęte" i „pewnie faktura" to wymyślanie treści
 deklaracji składanej do urzędu — ta sama zasada, co
-`BrakAdresuKontrahentaError` w `jpk/pkpir.py`.
+`jpk.brak_adresu_kontrahenta` w `jpk/pkpir.py`.
 
 ## G_18–G_20 — wykreślenie z ewidencji (dodane wraz ze zbyciem)
 
@@ -102,6 +102,7 @@ trójka jest w XML-u NIEOBECNA (opcjonalna sekwencja), nie pusta.
 
 from __future__ import annotations
 
+from eliczydlo.bledy import VatJpkError
 import sqlite3
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -142,16 +143,6 @@ _ELEMENT_DATY_NABYCIA = {"srodek_trwaly": "G_2", "wnip": "G_3"}
 #: na wypadek gdyby CHECK obszedł ktoś tak jak w
 #: `test_nieznana_metoda_amortyzacji_konczy_sie_odmowa`.
 _KODY_WYKRESLENIA = frozenset({"S", "X", "K", "D", "N", "I"})
-
-
-class BrakDanychSrodkaTrwalegoError(Exception):
-    """Środek trwały nie ma danych, których wymaga `JPK_ST(1)`.
-
-    Dotyczy środków przyjętych przed migracją 0022 (kolumny
-    `rodzaj_skladnika`, `data_nabycia`, `sposob_nabycia` mają NULL) —
-    tych danych nikt wtedy nie zbierał. Generator ODMAWIA wygenerowania
-    pliku zamiast wpisać w deklarację wartość zmyśloną; komunikat
-    wskazuje konkretny środek i polecenie, które go uzupełni."""
 
 
 def _dec(wartosc: object) -> Decimal:
@@ -216,14 +207,14 @@ def _wymagaj_dane(w: sqlite3.Row) -> None:
         )
     if not braki:
         return
-    raise BrakDanychSrodkaTrwalegoError(
+    raise VatJpkError(
         f"Środek trwały id={w['id']} ({w['nazwa']}) nie ma danych "
         f"wymaganych przez JPK_ST(1): {'; '.join(braki)}. "
         "Ewidencja zaczęła je zbierać dopiero od migracji 0022, więc "
         "środki przyjęte wcześniej mają tu pusto — program nie wpisuje w "
         "deklarację wartości zmyślonej. Uzupełnij: "
         f"`srodki-trwale uzupelnij --id {w['id']} --rodzaj ... "
-        "--data-nabycia YYYY-MM-DD --sposob-nabycia ...`."
+        "--data-nabycia YYYY-MM-DD --sposob-nabycia ...`.", kod="jpk.brak_danych_srodka_trwalego"
     )
 
 
@@ -249,24 +240,24 @@ def _wymagaj_zbycie_kompletne(w: sqlite3.Row) -> None:
         braki.append("numer dokumentu wykreślenia (G_20)")
     if not braki:
         return
-    raise BrakDanychSrodkaTrwalegoError(
+    raise VatJpkError(
         f"Środek trwały id={w['id']} ({w['nazwa']}) ma datę zbycia "
         f"({w['data_zbycia']}), ale brakuje: {'; '.join(braki)}. G_18/G_19/G_20 "
         "są w schemie JPK_ST(1) sekwencją \"wszystko albo nic\" — program nie "
-        "wypełni daty zbycia bez przyczyny i dokumentu."
+        "wypełni daty zbycia bez przyczyny i dokumentu.", kod="jpk.brak_danych_srodka_trwalego"
     )
 
 
 def _metoda(w: sqlite3.Row) -> str:
     metoda = _METODY_AMORTYZACJI.get(w["metoda_amortyzacji"])
     if metoda is None:
-        raise BrakDanychSrodkaTrwalegoError(
+        raise VatJpkError(
             f"Środek trwały id={w['id']} ({w['nazwa']}) ma metodę "
             f"amortyzacji {w['metoda_amortyzacji']!r}, której program nie "
             "umie przełożyć na słownik TMetodaAmortyzacji ze schemy "
             "JPK_ST(1) (D degresywna, L liniowa, J jednorazowa, I inna, "
             "X brak amortyzacji). Program obsługuje wyłącznie amortyzację "
-            "liniową i nie zgaduje kodu."
+            "liniową i nie zgaduje kodu.", kod="jpk.brak_danych_srodka_trwalego"
         )
     return metoda
 

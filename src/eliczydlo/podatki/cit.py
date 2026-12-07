@@ -83,6 +83,7 @@ a nie przechowywany.
 
 from __future__ import annotations
 
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
@@ -161,33 +162,6 @@ RODZAJE_ROZNIC: dict[RodzajRoznicy, OpisRodzaju] = {
         nazwa="przychód podatkowy nieujęty w księgach tego okresu",
     ),
 }
-
-
-class ProfilCitNieustalonyError(RuntimeError):
-    """Dla wskazanego dnia nie ma kartoteki podatkowej spółki.
-
-    Odmowa, a nie stawka domyślna. 9% i 19% różnią się o ponad połowę
-    podatku, a wybór między nimi zależy od faktu, którego program nie
-    zna (przychód roku poprzedniego wobec limitu małego podatnika).
-    Stawka przyjęta domyślnie byłaby zgadywaniem tego faktu — i w
-    jedną, tańszą stronę."""
-
-
-class RoznicaNieznanaError(RuntimeError):
-    """Nie ma wiersza ewidencji różnic o tym identyfikatorze."""
-
-
-class NieprawidlowaRoznicaError(ValueError):
-    """Wpisu nie da się zapisać — komunikat pisany pod odbiorcę w oknie
-    albo terminalu (co jest nie tak z WPISANĄ WARTOŚCIĄ)."""
-
-
-class DzienPozaOkresemError(ValueError):
-    """Dzień, na który pytamy o dochód, leży poza okresem obrotowym.
-
-    Odmowa, nie przycięcie do granicy: dochód narastająco „do dnia
-    spoza okresu" albo pomija część roku, albo wciąga rok następny, a
-    obie odpowiedzi wyglądają jak liczba."""
 
 
 _T = TypeVar("_T", bound=str)
@@ -284,12 +258,12 @@ def profil(conn: sqlite3.Connection, na_dzien: date) -> ProfilCit:
     """Kartoteka obowiązująca danego dnia — albo odmowa."""
     wynik = profil_lub_brak(conn, na_dzien)
     if wynik is None:
-        raise ProfilCitNieustalonyError(
+        raise PodatkiError(
             f"Na dzień {na_dzien.isoformat()} nie ma kartoteki podatkowej "
             "spółki, więc nie wiadomo, czy podatek liczy się stawką 9% czy "
             "19%. Program nie wybiera stawki za spółkę: status małego "
             "podatnika zależy od przychodu roku poprzedniego, którego ta "
-            "baza nie zna. Zapisz kartotekę poleceniem `cit profil ustal`."
+            "baza nie zna. Zapisz kartotekę poleceniem `cit profil ustal`.", kod="podatki.profil_cit_nieustalony"
         )
     return wynik
 
@@ -320,11 +294,11 @@ def ustal_profil(
     nadal policzony dziewięcioma procentami, a nadpisanie wiersza
     odebrałoby mu to bez śladu."""
     if not podstawa.strip():
-        raise NieprawidlowaRoznicaError(
+        raise NieprawidloweDaneError(
             "Kartoteka podatkowa wymaga podstawy: skąd wiadomo, że spółka ma "
             "taki status. Wpis bez podstawy jest cudzą pamięcią, nie "
             "ustaleniem — a to jest pierwsza rzecz, o którą pyta kontrola "
-            "przy stawce 9%."
+            "przy stawce 9%.", kod="podatki.cit_roznica"
         )
     with transakcja(conn):
         conn.row_factory = sqlite3.Row
@@ -334,12 +308,12 @@ def ustal_profil(
         if otwarty is not None:
             poprzedni_od = date.fromisoformat(str(otwarty["obowiazuje_od"]))
             if poprzedni_od >= obowiazuje_od:
-                raise NieprawidlowaRoznicaError(
+                raise NieprawidloweDaneError(
                     f"Otwarta kartoteka podatkowa obowiązuje od "
                     f"{poprzedni_od.isoformat()}, czyli nie wcześniej niż nowa "
                     f"({obowiazuje_od.isoformat()}). Nowa zaczyna się PO "
                     "poprzedniej — inaczej nie dałoby się rozstrzygnąć, która "
-                    "obowiązuje w dniach wspólnych."
+                    "obowiązuje w dniach wspólnych.", kod="podatki.cit_roznica"
                 )
             koniec = date.fromordinal(obowiazuje_od.toordinal() - 1)
             conn.execute(
@@ -438,27 +412,27 @@ def zapisz_roznice(
       różnicą wyników co do grosza, a zaokrąglona korekta zgadza się
       tylko przypadkiem."""
     if not opis.strip():
-        raise NieprawidlowaRoznicaError(
+        raise NieprawidloweDaneError(
             "Korekta dochodu wymaga opisu — czego dotyczy. Wiersz bez opisu "
-            "jest liczbą dopisaną do dochodu bez powodu."
+            "jest liczbą dopisaną do dochodu bez powodu.", kod="podatki.cit_roznica"
         )
     if not podstawa_prawna.strip():
-        raise NieprawidlowaRoznicaError(
+        raise NieprawidloweDaneError(
             "Korekta dochodu wymaga podstawy prawnej. To jest pierwszy "
             "wiersz, o który zapyta kontrola, i program nie wpisze go za "
-            "księgowego."
+            "księgowego.", kod="podatki.cit_roznica"
         )
     if rodzaj not in RODZAJE_ROZNIC:
-        raise NieprawidlowaRoznicaError(
+        raise NieprawidloweDaneError(
             f"Nieznany rodzaj różnicy „{rodzaj}”. Dopuszczalne: "
             + ", ".join(RODZAJE_ROZNIC)
-            + "."
+            + ".", kod="podatki.cit_roznica"
         )
     if kwota <= 0:
-        raise NieprawidlowaRoznicaError(
+        raise NieprawidloweDaneError(
             f"Kwota korekty musi być dodatnia, podano {kwota} zł. Kierunek "
             "korekty bierze się z jej RODZAJU, nie ze znaku kwoty — minus "
-            "odwróciłby korektę po cichu."
+            "odwróciłby korektę po cichu.", kod="podatki.cit_roznica"
         )
     grosze = na_grosze(kwota)
 
@@ -518,8 +492,8 @@ def usun_roznice(conn: sqlite3.Connection, roznica_id: int) -> None:
             "DELETE FROM roznica_podatkowa WHERE id = ?", (roznica_id,)
         )
         if kursor.rowcount == 0:
-            raise RoznicaNieznanaError(
-                f"Nie ma korekty dochodu o numerze {roznica_id} — nic nie usunięto."
+            raise PodatkiError(
+                f"Nie ma korekty dochodu o numerze {roznica_id} — nic nie usunięto.", kod="podatki.roznica_nieznana"
             )
         core_dziennik.zapisz(
             conn,
@@ -587,13 +561,13 @@ class KorektaDochodu:
 
 def _wymagaj_dzien_w_okresie(okres: OkresObrotowy, na_dzien: date) -> None:
     if not okres.data_od <= na_dzien <= okres.data_do:
-        raise DzienPozaOkresemError(
+        raise NieprawidloweDaneError(
             f"Dzień {na_dzien.isoformat()} leży poza okresem obrotowym "
             f"„{okres.nazwa}” ({okres.data_od.isoformat()} – "
             f"{okres.data_do.isoformat()}). Dochód narastająco liczony na "
             "dzień spoza okresu albo pomija część roku, albo wciąga rok "
             "następny — obie odpowiedzi wyglądają jak liczba, więc program "
-            "odmawia zamiast którąś podać."
+            "odmawia zamiast którąś podać.", kod="podatki.cit_dzien_poza_okresem"
         )
 
 
@@ -1129,16 +1103,14 @@ __all__ = [
     "STATUSY_PODATNIKA",
     "CzestotliwoscZaliczek",
     "DochodPodatkowy",
-    "DzienPozaOkresemError",
     "EwidencjaRoczna",
     "Kierunek",
     "KorektaDochodu",
-    "NieprawidlowaRoznicaError",
+    "NieprawidloweDaneError",
     "OpisRodzaju",
+    "PodatkiError",
     "ProfilCit",
-    "ProfilCitNieustalonyError",
     "RodzajRoznicy",
-    "RoznicaNieznanaError",
     "RoznicaPodatkowa",
     "StatusPodatnika",
     "Zaliczka",

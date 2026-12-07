@@ -39,7 +39,7 @@ K_5B (`_ustal_adres`) z dwóch źródeł zależnie od tego, czy wiersz ma
 kontrahenta (kolumna 5 = NIP): Z kontrahentem — adres z
 `kontrahenci.cache` (nowa zależność `jpk -> kontrahenci`, wyłącznie do
 odczytu; cache zasilany przez CLI `kontrahenci sprawdz {nip}`), brak
-wpisu w cache = odmowa (`BrakAdresuKontrahentaError`, treść wskazuje
+wpisu w cache = odmowa (`jpk.brak_adresu_kontrahenta`, treść wskazuje
 NIP i komendę do uzupełnienia). BEZ kontrahenta (remanent, odpis
 amortyzacyjny, koszty B+R) — adres własnej firmy z `config.toml [firma]
 adres` (`Konfiguracja.firma_adres`), puste pole = `KonfiguracjaError`.
@@ -68,7 +68,7 @@ obsługiwany.
 `G_6` (sposób nabycia, słownik `TNabycia`: S/D/N/W/F/I) i rozstrzygnięcie
 środek trwały vs WNiP (`xsd:choice` między `G_2` a `G_3`). Migracja 0022
 dodała odpowiednie kolumny do `srodek_trwaly` jako NULL-owalne; środek
-bez tych danych powoduje `BrakDanychSrodkaTrwalegoError` — generator
+bez tych danych powoduje odmowę `jpk.brak_danych_srodka_trwalego` — generator
 ODMAWIA i wskazuje, którego środka to dotyczy oraz jak go uzupełnić
 Ta sama zasada, co przy `K_5B` w
 `jpk.pkpir`: żadnej treści zastępczej w polu deklaracji.
@@ -114,7 +114,7 @@ da się pokazać (`PlikUPOError`).
 Funkcje czytają plik z dysku (`przejrz_jpk(bytes)`) albo bajty; adaptery
 dla okna, strony i CLI (`uslugi.jpk.podglad_*`) sięgają po ścieżkę pliku
 WYŁĄCZNIE z wierszy `jpk_v7m_deklaracja`/`jpk_v7m_wysylka` (odmowa
-`BrakWygenerowanegoJPKError`, gdy pliku nie ma) — nigdy z dysku
+`jpk.brak_wygenerowanego`, gdy pliku nie ma) — nigdy z dysku
 użytkownika. Nic nie zapisuje.
 
 ### Polecenia CLI (zarejestrowane w `__main__.py`)

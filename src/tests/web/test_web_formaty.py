@@ -6,7 +6,7 @@ from __future__ import annotations
 from decimal import Decimal
 from types import SimpleNamespace
 
-from eliczydlo.kpir.zamkniecie_roku import RokNiekompletnyError
+from eliczydlo.bledy import KpirError
 from eliczydlo.web.formaty import kwota, kwota_do_przelewu, opis_odmowy
 from eliczydlo.web.trasy.podatki import _widok_zaliczki
 
@@ -53,9 +53,10 @@ def test_zdanie_dla_dra_ma_kwoty_bez_separatora_tysiecy():
 
 
 def test_opis_odmowy_dodaje_wstep_wedlug_klasy_wyjatku_a_nie_jej_nazwy():
-    class RokNiekompletnyBlad(RokNiekompletnyError):
+    class RokNiekompletnyBlad(KpirError):
         pass
 
-    assert opis_odmowy(RokNiekompletnyError("brak 03")) == "Rok nie jest jeszcze kompletny. brak 03."
-    assert opis_odmowy(RokNiekompletnyBlad("brak 03")).startswith("Rok nie jest jeszcze kompletny. ")
+    assert opis_odmowy(KpirError("brak 03", kod="kpir.rok_niekompletny")) == "Rok nie jest jeszcze kompletny. brak 03."
+    assert opis_odmowy(RokNiekompletnyBlad("brak 03", kod="kpir.rok_niekompletny")).startswith("Rok nie jest jeszcze kompletny. ")
     assert opis_odmowy(RuntimeError("Miesiąc zamknięty")) == "Miesiąc zamknięty."
+    assert opis_odmowy(KpirError("brak 03")) == "brak 03."

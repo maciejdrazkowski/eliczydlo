@@ -72,6 +72,7 @@ pochłaniają go w pierwszej kolejności (ust. 2q).
 
 from __future__ import annotations
 
+from eliczydlo.bledy import KpirError, PodatkiError
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
@@ -89,10 +90,6 @@ MIESIAC_POCZATKU_ROKU_SKLADKOWEGO = 2
 #: Podstawy wymiaru NIE zaokrągla się do pełnych złotych: to reguła z
 #: ustawy o PIT i do składki zdrowotnej się nie stosuje.
 _GROSZE = Decimal("0.01")
-
-
-class RozliczenieNiemozliweError(RuntimeError):
-    """Danych nie ma albo okres jeszcze trwa — liczenie byłoby zmyślaniem."""
 
 
 @dataclass(frozen=True)
@@ -318,21 +315,21 @@ def wylicz(
     zapłacenia, a nią nie jest."""
     okres_od, okres_do = granice_roku_skladkowego(rok_skladkowy)
     if dzis <= okres_do:
-        raise RozliczenieNiemozliweError(
+        raise PodatkiError(
             f"Rok składkowy {okres_od.isoformat()} – {okres_do.isoformat()} "
             f"jeszcze trwa (dziś {dzis.isoformat()}). Rozliczenie roczne "
             "składki liczy się po jego zakończeniu; podgląd składek "
-            "miesięcznych jest dostępny osobno."
+            "miesięcznych jest dostępny osobno.", kod="podatki.rozliczenie_niemozliwe"
         )
 
     miesiace = skladki_miesieczne(
         conn, rok_skladkowy=rok_skladkowy, miesiac_startowy=miesiac_startowy, dzis=dzis
     )
     if not miesiace:
-        raise RozliczenieNiemozliweError(
+        raise PodatkiError(
             f"Działalność zaczyna się w {miesiac_startowy}, czyli po końcu "
             f"roku składkowego {rok_skladkowy}/{rok_skladkowy + 1} — nie ma "
-            "czego rozliczać."
+            "czego rozliczać.", kod="podatki.rozliczenie_niemozliwe"
         )
 
     #: `miesiace` (wyżej) jest już świadome formy per miesiąc, ale wzór
@@ -346,13 +343,13 @@ def wylicz(
     # naprawy w `skladki_miesieczne` — nie rozszerzeniem zadania.
     formy_wystepujace = {m.forma for m in miesiace}
     if formy_wystepujace != {"liniowy"}:
-        raise deklaracja.FormaOpodatkowaniaNieobslugiwanaError(
+        raise PodatkiError(
             f"Rok składkowy {rok_skladkowy}/{rok_skladkowy + 1} obejmuje "
             f"formę/formy opodatkowania {sorted(formy_wystepujace)!r}, dla "
             "których roczne rozliczenie składki (art. 79a ust. 1 pkt 2) nie "
             "jest jeszcze policzone — ten wzór istnieje dziś WYŁĄCZNIE dla "
             "podatku liniowego. Rozliczenie roczne dla skali to osobne, "
-            "nieukończone zadanie."
+            "nieukończone zadanie.", kod="podatki.forma_opodatkowania_nieobslugiwana"
         )
 
     # Roczna podstawa to dochód za rok KALENDARZOWY, w którym rok składkowy
@@ -363,15 +360,15 @@ def wylicz(
     # wyłącznie oba remanenty (`dochod_roczny` sam), więc rok z zapomnianym,
     # niezamkniętym miesiącem przechodził jako kompletny i liczył roczną
     # podstawę od niepełnego dochodu, cicho. Jeden `except` łapie oba
-    # źródła `RokNiekompletnyError`, bo obie funkcje rzucają ten sam typ.
+    # źródła `kpir.rok_niekompletny`, bo obie funkcje rzucają ten sam typ.
     rok_dochodu = rok_skladkowy
     try:
         zamkniecie_roku.waliduj_kompletnosc_roku(conn, rok_dochodu)
         roczna_podstawa = zamkniecie_roku.dochod_roczny(conn, rok_dochodu)
-    except zamkniecie_roku.RokNiekompletnyError as blad:
-        raise RozliczenieNiemozliweError(
+    except KpirError as blad:
+        raise PodatkiError(
             f"Rok {rok_dochodu} nie jest domknięty, a roczna podstawa wymiaru "
-            f"bierze się z jego dochodu: {blad}"
+            f"bierze się z jego dochodu: {blad}", kod="podatki.rozliczenie_niemozliwe"
         ) from blad
 
     # Zbycie składników majątku wychodzi z podstawy rocznej tak samo jak z

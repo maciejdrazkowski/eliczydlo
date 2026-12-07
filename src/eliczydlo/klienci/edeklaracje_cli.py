@@ -18,7 +18,12 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from eliczydlo.bledy import KonfiguracjaError
+from eliczydlo.bledy import (
+    DeklaracjeError,
+    KonfiguracjaError,
+    NieprawidloweDaneError,
+    OdpytywanieUPOError,
+)
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.edeklaracje.bramka import rok_kwoty_autoryzujacej
@@ -26,9 +31,8 @@ from eliczydlo.uslugi import edeklaracje as uslugi_edeklaracje
 from eliczydlo.uslugi.edeklaracje import WynikWyslania
 
 _BLEDY = (
-    uslugi_edeklaracje.WysylkaProdukcyjnaNiedostepnaError,
-    uslugi_edeklaracje.BramkaEDeklaracjiError,
-    uslugi_edeklaracje.DaneAutoryzujaceError,
+    DeklaracjeError,
+    NieprawidloweDaneError,
     KonfiguracjaError,
 )
 
@@ -100,7 +104,7 @@ def wyslij(
             okres=str(args.rok) if args.rok is not None else None,
             teraz=teraz,
         )
-    except uslugi_edeklaracje.OdpytywanieUPOError as blad:
+    except OdpytywanieUPOError as blad:
         print(str(blad), file=sys.stderr)
         print(f"Numer referencyjny: {blad.ref_id}")
         print(f"Sprawdź stan: {_polecenie_status(args.plik, blad.ref_id, blad.srodowisko)}.")

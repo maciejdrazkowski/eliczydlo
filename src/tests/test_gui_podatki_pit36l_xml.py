@@ -19,6 +19,7 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QDialog, QMessageBox
 
+from eliczydlo.bledy import PodatkiError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import dialogi_pit36l_xml, pliki_zdalne, polecenia
@@ -26,7 +27,6 @@ from eliczydlo.gui.screens import podatki as podatki_modul
 from eliczydlo.gui.screens.podatki import EkranPodatki
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
-from eliczydlo.podatki.pit36l_xml import ZeznanieNieobslugiwaneError
 from tests.test_pit36l_xml import _GOLDEN_2026, _zbuduj_rok_2026
 
 _ADRES = "ul. Testowa 1, 00-001 Testowo"
@@ -180,7 +180,7 @@ def test_notatka_uslugi_o_nieaktualnym_pliku_jest_w_oknie_i_pod_przyciskiem(
     panel = ekran.panel_xml_pit36l
 
     def odmowa(*_args, **_kwargs):
-        blad = ZeznanieNieobslugiwaneError("Rok 2026 kończy się stratą.")
+        blad = PodatkiError("Rok 2026 kończy się stratą.")
         blad.add_note("Poprzedni plik zmieniono na 2026-pit36l.xml.nieaktualny — nie składaj go.")
         raise blad
 
@@ -281,7 +281,7 @@ def test_odmowa_przy_ponownym_zapisie_gasi_przycisk_wysylki(
     assert ekran._przycisk_wyslij_xml.isEnabled()
 
     monkeypatch.setattr(
-        polecenia, "zapisz_xml_pit36l", lambda *_a, **_k: (_ for _ in ()).throw(ZeznanieNieobslugiwaneError("Rok bez wzoru."))
+        polecenia, "zapisz_xml_pit36l", lambda *_a, **_k: (_ for _ in ()).throw(PodatkiError("Rok bez wzoru."))
     )
     monkeypatch.setattr(QMessageBox, "exec", lambda self: QMessageBox.StandardButton.Ok)
     with qtbot.waitSignal(pomost_zadan.blad, timeout=10000):

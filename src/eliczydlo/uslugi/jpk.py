@@ -22,10 +22,12 @@ from pathlib import Path
 
 import httpx
 
+from eliczydlo.bledy import VatJpkError, nazwa_bledu
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
+from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import bramka as jpk_bramka
 from eliczydlo.jpk import podglad as jpk_podglad
 from eliczydlo.jpk import pkpir as jpk_pkpir
@@ -34,25 +36,7 @@ from eliczydlo.jpk import szyfrowanie as jpk_szyfrowanie
 from eliczydlo.jpk import v7m as jpk_v7m
 from eliczydlo.jpk.bramka import TrybAutoryzacji, WynikWysylkiJPK
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
-from eliczydlo.bledy import VatJpkError, nazwa_bledu
-from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.uslugi.wejscie import operacja
-
-
-class BrakWygenerowanegoJPKError(RuntimeError):
-    """Brak wiersza `jpk_v7m_deklaracja` dla żądanego okresu — nie ma co
-    wysłać. Komunikat pisany pod odbiorcę w oknie/terminalu: wskazuje
-    dokładnie, co uruchomić najpierw."""
-
-
-class NierozstrzygnietaWysylkaJPKError(RuntimeError):
-    """Poprzednia próba wysyłki deklaracji za ten okres nie ma zapisanego
-    wyniku — program nie wie, czy deklaracja w urzędzie jest, czy jej nie
-    ma.
-
-    Nie wolno wtedy ani wysłać ponownie (ryzyko drugiej deklaracji za ten
-    sam okres), ani uznać okresu za niezłożony. Rozstrzyga sprawdzenie
-    stanu po stronie urzędu."""
 
 
 def nierozstrzygnieta_proba(
@@ -113,7 +97,7 @@ def wyslij_v7m_i_zapisz(
     .generuj` dla `okres` i zapisuje wynik (`jpk_v7m_wysylka`, UPO na
     dysk gdy dostępne) — WYŁĄCZNIE po zewnętrznym, świadomym potwierdzeniu
     (operacja nieodwracalna, idzie do urzędu). Odrzucenie przez bramkę
-    (`jpk.bramka.BramkaJPKError`) jest też zapisywane jako wiersz
+    (`jpk.bramka`) jest też zapisywane jako wiersz
     'odrzucone' (audyt próby), po czym wyjątek propaguje się dalej BEZ
     zmiany typu.
 
@@ -145,10 +129,10 @@ def wyslij_v7m_i_zapisz(
                 "SELECT sciezka_xml FROM jpk_v7m_deklaracja WHERE okres = ?", (okres,)
             ).fetchone()
             if wiersz is None:
-                raise BrakWygenerowanegoJPKError(
+                raise VatJpkError(
                     f"Brak wygenerowanego JPK_V7M za {okres} — wygeneruj go najpierw "
                     "(ekran „VAT i JPK”, przycisk „Generuj JPK_V7M”, albo `jpk v7m "
-                    f"--okres {okres}` w CLI)."
+                    f"--okres {okres}` w CLI).", kod="jpk.brak_wygenerowanego"
                 )
             sciezka_xml = Path(wiersz["sciezka_xml"])
 
@@ -185,7 +169,7 @@ def wyslij_v7m_i_zapisz(
 
             wiszaca = nierozstrzygnieta_proba(conn, okres, srodowisko)
             if wiszaca is not None:
-                raise NierozstrzygnietaWysylkaJPKError(
+                raise VatJpkError(
                     f"Deklaracja JPK_V7M za {okres} była już wysyłana "
                     f"({wiszaca['srodowisko']}, {wiszaca['rozpoczeto_ts']}) i program nie "
                     "zna wyniku tej próby — proces przerwał się w trakcie żądania.\n"
@@ -195,7 +179,7 @@ def wyslij_v7m_i_zapisz(
                     f"{okres} jest zarejestrowana. Ślad próby (z treścią błędu, jeżeli "
                     f"jakiś wrócił) to wiersz id={wiszaca['id']} w tabeli "
                     "`proba_wysylki_jpk`; dopóki nie ma w nim `zakonczono_ts`, program "
-                    "nie wyśle deklaracji drugi raz."
+                    "nie wyśle deklaracji drugi raz.", kod="jpk.nierozstrzygnieta_wysylka"
                 )
 
             # Bramka na TREŚĆ księgi (V-9): deklaracja złożona z księgi, do
@@ -203,7 +187,7 @@ def wyslij_v7m_i_zapisz(
             # nieprawdziwa wobec urzędu. Świadomie PRZED wierszem próby —
             # odmowa nie jest nierozstrzygniętą wysyłką, nic jeszcze nie
             # wyszło. `RozliczenieError` (kod `rozliczenie.wysylka_zablokowana`) propaguje się bez zmiany
-            # typu, tak jak `NierozstrzygnietaWysylkaJPKError` wyżej.
+            # typu, tak jak `VatJpkError` (kod `jpk.nierozstrzygnieta_wysylka`) wyżej.
             uslugi_rozliczenie.waliduj_gotowosc_wysylki(cfg, conn, okres)
             # Ponowna walidacja XSD PLIKU Z DYSKU: generator walidował XML
             # w chwili generowania (`jpk.v7m.generuj_v7m`), ale między
@@ -252,15 +236,20 @@ def wyslij_v7m_i_zapisz(
             # To samo dotyczy `TimeoutError` z wyczerpanego pollingu statusu:
             # numer referencyjny istnieje, wyniku brak. Próba zostaje
             # OTWARTA; zapisujemy wyłącznie treść błędu, do diagnozy.
-            # `BramkaJPKError` jest wprost przeciwny — bramka ODPOWIEDZIAŁA
-            # odmowną decyzją, więc oprócz treści błędu rejestr złożeń
-            # dostaje wiersz 'odrzucone' (audyt okresu).
+            # `VatJpkError` z kodem `jpk.bramka` jest wprost przeciwny —
+            # bramka ODPOWIEDZIAŁA odmowną decyzją, więc oprócz treści błędu
+            # rejestr złożeń dostaje wiersz 'odrzucone' (audyt okresu).
+            # Odmowy PRZED sesją (`jpk.szyfrowanie.*`, `jpk.metadane.*`)
+            # nie dostają wiersza 'odrzucone': sesja urzędu nie powstała.
             with transakcja(conn):
                 conn.execute(
                     "UPDATE proba_wysylki_jpk SET szczegoly = ? WHERE id = ?",
                     (f"{nazwa_bledu(blad_wysylki)}: {blad_wysylki}", proba_id),
                 )
-                if isinstance(blad_wysylki, jpk_bramka.BramkaJPKError):
+                if (
+                    isinstance(blad_wysylki, VatJpkError)
+                    and blad_wysylki.kod == "jpk.bramka"
+                ):
                     # Rejestr złożeń dostaje wiersz 'odrzucone' — bramka
                     # odpowiedziała, więc jest co pokazać w historii okresu.
                     conn.execute(
@@ -467,9 +456,10 @@ def podglad_v7m_wygenerowanego(conn: sqlite3.Connection, okres: str) -> jpk_podg
         "SELECT sciezka_xml FROM jpk_v7m_deklaracja WHERE okres = ?", (okres,)
     ).fetchone()
     if wiersz is None:
-        raise BrakWygenerowanegoJPKError(
+        raise VatJpkError(
             f"Za okres {okres} nie ma wygenerowanego JPK_V7M. Najpierw zbuduj plik "
-            "(„Generuj JPK_V7M” na ekranie VAT i JPK albo `jpk v7m --okres {okres}`)."
+            "(„Generuj JPK_V7M” na ekranie VAT i JPK albo `jpk v7m --okres {okres}`).",
+            kod="jpk.brak_wygenerowanego",
         )
     return podglad_v7m_z_pliku(Path(wiersz["sciezka_xml"]))
 

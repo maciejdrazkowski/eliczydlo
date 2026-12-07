@@ -30,8 +30,8 @@ from decimal import Decimal
 
 import pytest
 
+from eliczydlo.bledy import PodatkiError
 from eliczydlo.podatki import deklaracja, rejestr_regul, stawki, stawki_2027, wplaty
-from eliczydlo.podatki.rejestr_regul import BrakRegulyError
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import zus as uslugi_zus
 from tests.test_uslugi_podatki_skladka_i_platnosci import _cfg, conn  # noqa: F401 — fikstura `conn`
@@ -104,7 +104,7 @@ def test_minimalna_skladka_obowiazuje_w_roku_skladkowym_nie_kalendarzowym():
     assert minimum(rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM, date(2028, 1, 31)) == Decimal(
         "445.50"
     )
-    with pytest.raises(BrakRegulyError):
+    with pytest.raises(PodatkiError):
         minimum(rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM, date(2028, 2, 1))
 
     podstawa = rejestr_regul.wartosc
@@ -130,7 +130,7 @@ def test_limit_odliczenia_obowiazuje_w_roku_kalendarzowym():
     assert limit(
         rejestr_regul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY, date(2027, 12, 31)
     ) == Decimal("15100.00")
-    with pytest.raises(BrakRegulyError):
+    with pytest.raises(PodatkiError):
         limit(
             rejestr_regul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY, date(2028, 1, 1)
         )
@@ -290,7 +290,7 @@ def test_zaliczka_za_rok_bez_modulu_odmawia_nazywajac_braki_i_zrodla(
     których wartość wziąć."""
     cfg = _cfg(tmp_path)
 
-    with pytest.raises(stawki.BrakStawekDlaRokuError) as wyjatek:
+    with pytest.raises(PodatkiError) as wyjatek:
         uslugi_podatki.dane_zaliczki(cfg, conn, f"{ROK_BEZ_STAWEK}-02")
 
     komunikat = str(wyjatek.value)
@@ -308,7 +308,7 @@ def test_dra_za_rok_bez_przepisow_odmawia_przed_zapisem_pliku(tmp_path):
 
     _plik, cfg, conn = _baza(tmp_path)
     try:
-        with pytest.raises(BrakRegulyError) as wyjatek:
+        with pytest.raises(PodatkiError) as wyjatek:
             uslugi_zus.dra_kedu(cfg, conn, f"{ROK_BEZ_STAWEK}-02", dzis=date(2028, 3, 10))
         sciezka = uslugi_zus.sciezka_pliku(cfg, f"{ROK_BEZ_STAWEK}-02")
     finally:

@@ -82,15 +82,14 @@ from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal
 
+from eliczydlo.bledy import PodatkiError, nazwa_bledu
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
-from eliczydlo.podatki.stawki import BrakStawekDlaRokuError
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
-from eliczydlo.bledy import nazwa_bledu
 from eliczydlo.uslugi import podatki as uslugi_podatki
 
 __all__ = [
@@ -168,7 +167,7 @@ def jpk_dotyczy_okresu(
     for dzien in _dni_okresu(okres, od_dzialalnosci):
         try:
             statusy.append(podatki_profil.obowiazujacy(conn, dzien).status_vat)
-        except podatki_profil.BrakProfiluError:
+        except PodatkiError:
             statusy.append(None)
     if "czynny" in statusy:
         return True
@@ -185,7 +184,7 @@ def _jpk_kwartalny(conn: sqlite3.Connection, okres: str, od_dzialalnosci: date) 
     for dzien in _dni_okresu(okres, od_dzialalnosci):
         try:
             profil = podatki_profil.obowiazujacy(conn, dzien)
-        except podatki_profil.BrakProfiluError:
+        except PodatkiError:
             continue
         if profil.status_vat == "czynny" and profil.czestotliwosc_jpk == "kwartalna":
             return True
@@ -276,7 +275,7 @@ def _forma_opodatkowania(
         return podatki_profil.obowiazujacy(
             conn, _dni_okresu(okres, od_dzialalnosci)[0]
         ).forma_opodatkowania
-    except podatki_profil.BrakProfiluError:
+    except PodatkiError:
         return None
 
 
@@ -348,7 +347,7 @@ def zaleglosci(
                 # rozjechałby się z nimi. Lista nie ma paść przez jeden
                 # okres, a typ wyjątku w powodzie odróżnia odmowę od błędu
                 # programu.
-                if isinstance(blad, BrakStawekDlaRokuError):
+                if isinstance(blad, PodatkiError) and blad.kod == "podatki.brak_stawek_dla_roku":
                     if int(okres[:4]) in lata_bez_stawek:
                         continue
                     lata_bez_stawek.add(int(okres[:4]))

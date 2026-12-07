@@ -39,7 +39,7 @@ połączenie, timeout, DNS), `uslugi.jpk.wyslij_v7m_i_zapisz` zostawia próbę
 OTWARTĄ (`proba_wysylki_jpk.zakonczono_ts IS NULL`) zamiast zapisać wynik —
 program nie wie, czy żądanie dotarło do urzędu (komentarz w
 `uslugi/jpk.py`: timeout i zerwane połączenie wyglądają po stronie klienta
-identycznie). `_blad` odróżnia to od zwykłego `jpk.bramka.BramkaJPKError`
+identycznie). `_blad` odróżnia to od zwykłej odmowy bramki (`jpk.bramka`)
 (bramka ODPOWIEDZIAŁA odrzuceniem — zawsze zapisuje rozstrzygnięty wiersz
 'odrzucone', to zwykły błąd domenowy, stan 5): dla `httpx.RequestError`
 ekran NIE pokazuje modalnego okna, tylko trwałe zdanie przy przycisku
@@ -818,7 +818,7 @@ class EkranVatJpk(QWidget):
         elif id_polecenia == _POL_WYSLIJ:
             # Stan 6 (docstring modułu): bramka nie ODPOWIEDZIAŁA wcale —
             # `httpx.RequestError` i jego podklasy (`ConnectError`,
-            # `TimeoutException`, ...) — odróżnione od `BramkaJPKError`,
+            # `TimeoutException`, ...) — odróżnione od odmowy `jpk.bramka`,
             # które opisuje ODPOWIEDŹ bramki (odrzucenie), zawsze już
             # rozstrzygniętą i zapisaną. Tylko ten pierwszy przypadek
             # dostaje trwałe zdanie na ekranie zamiast modalnego okna —
@@ -844,7 +844,7 @@ class EkranVatJpk(QWidget):
         ŚWIADOMIE, nie przez zapomnienie: ponowna próba na ślepo grozi
         drugą deklaracją za ten sam okres w urzędzie, gdy tamta pierwsza
         jednak doszła — dokładnie to, przed czym broni domenowy
-        `uslugi.jpk.NierozstrzygnietaWysylkaJPKError` przy kolejnej
+        `jpk.nierozstrzygnieta_wysylka` przy kolejnej
         próbie wysłania."""
         okres = self._ostatni_wynik_v7m.okres if self._ostatni_wynik_v7m is not None else "ten okres"
         self._etykieta_stan_wysylki.setText(

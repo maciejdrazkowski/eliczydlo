@@ -2,7 +2,7 @@
 
 Rok podatkowy wskazuje dokładnie jeden wariant wzoru i jedną wersję
 schematu XML z Centralnego Repozytorium Wzorów (CRD). Dla roku bez wpisu
-niżej program odmawia (`BrakWzoruDlaRokuError`) i nie przypisuje
+niżej program odmawia (`podatki.brak_wzoru_dla_roku`) i nie przypisuje
 najbliższego znanego wzoru — ta sama zasada co `podatki.stawki` (README,
 reguła twarda 5).
 
@@ -22,10 +22,7 @@ wyłącznie z testu generatora, nie z bazy.
 from __future__ import annotations
 
 from dataclasses import dataclass
-
-
-class BrakWzoruDlaRokuError(RuntimeError):
-    """Program nie zna wzoru PIT-36L dla tego roku podatkowego."""
+from eliczydlo.bledy import PodatkiError
 
 
 @dataclass(frozen=True)
@@ -52,11 +49,11 @@ def wzor_dla_roku(rok: int) -> WzorPit36L:
     try:
         return wzory[rok]
     except KeyError:
-        raise BrakWzoruDlaRokuError(
+        raise PodatkiError(
             f"Program nie zna wzoru zeznania PIT-36L za rok {rok} (znane lata: "
             f"{', '.join(str(r) for r in sorted(wzory))}). Wzór i schemat XML "
             "publikuje Ministerstwo Finansów w Centralnym Repozytorium Wzorów "
             "(crd.gov.pl) — program nie użyje wzoru z innego roku. Zeznanie "
             "złóż ręcznie z wydruku `podatki pit36l --rok`, albo dodaj moduł "
-            "wzoru w `podatki/wzory_pit36l/` po publikacji schematu."
+            "wzoru w `podatki/wzory_pit36l/` po publikacji schematu.", kod="podatki.brak_wzoru_dla_roku"
         ) from None

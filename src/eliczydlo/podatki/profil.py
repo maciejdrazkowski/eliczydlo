@@ -55,6 +55,7 @@ zamienia na czytelny wyjątek domenowy, tak samo jak `ksef.proba
 
 from __future__ import annotations
 
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 import sqlite3
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -75,25 +76,6 @@ CZESTOTLIWOSCI_JPK: tuple[str, ...] = ("miesieczna", "kwartalna")
 #: Rozpoznawanie po TREŚCI, nie po nazwie wyzwalacza, bo `IntegrityError`
 #: żadnej nazwy nie podaje.
 _PODPIS_NAKLADANIE = "nachodzi na istniejący profil"
-
-
-class NieprawidlowyProfilError(ValueError):
-    """Dane profilu się nie zgadzają — komunikat pod odbiorcę w oknie,
-    zanim cokolwiek trafi do bazy."""
-
-
-class NakladanieOkresowProfiluError(RuntimeError):
-    """Nowy albo zmieniony okres profilu nachodzi na inny profil —
-    tłumaczenie `sqlite3.IntegrityError` z wyzwalacza bazy
-    (`trg_profil_podatkowy_nakladanie_*`) na czytelny wyjątek domenowy."""
-
-
-class BrakProfiluError(RuntimeError):
-    """Żaden profil podatkowy nie obejmuje żądanego dnia.
-
-    To NIE jest błąd techniczny — znaczy, że program nie zna formy
-    opodatkowania ani statusu VAT na ten dzień i odmawia zamiast zgadywać,
-    tak samo jak `podatki.rejestr_regul.BrakRegulyError` dla stawek."""
 
 
 @dataclass(frozen=True)
@@ -149,26 +131,26 @@ def _sprawdz_pola(
     adres_urzedu: str,
 ) -> None:
     if forma_opodatkowania not in FORMY_OPODATKOWANIA:
-        raise NieprawidlowyProfilError(
+        raise NieprawidloweDaneError(
             f"Forma opodatkowania „{forma_opodatkowania}” jest nieznana. Dopuszczalne: "
-            + ", ".join(FORMY_OPODATKOWANIA) + "."
+            + ", ".join(FORMY_OPODATKOWANIA) + ".", kod="podatki.profil"
         )
     if status_vat not in STATUSY_VAT:
-        raise NieprawidlowyProfilError(
+        raise NieprawidloweDaneError(
             f"Status VAT „{status_vat}” jest nieznany. Dopuszczalne: "
-            + ", ".join(STATUSY_VAT) + "."
+            + ", ".join(STATUSY_VAT) + ".", kod="podatki.profil"
         )
     if czestotliwosc_jpk not in CZESTOTLIWOSCI_JPK:
-        raise NieprawidlowyProfilError(
+        raise NieprawidloweDaneError(
             f"Częstotliwość JPK „{czestotliwosc_jpk}” jest nieznana. Dopuszczalne: "
-            + ", ".join(CZESTOTLIWOSCI_JPK) + "."
+            + ", ".join(CZESTOTLIWOSCI_JPK) + ".", kod="podatki.profil"
         )
     if not kod_urzedu_skarbowego.strip():
-        raise NieprawidlowyProfilError("Kod urzędu skarbowego nie może być pusty.")
+        raise NieprawidloweDaneError("Kod urzędu skarbowego nie może być pusty.", kod="podatki.profil")
     if not nazwa_urzedu.strip():
-        raise NieprawidlowyProfilError("Nazwa urzędu skarbowego nie może być pusta.")
+        raise NieprawidloweDaneError("Nazwa urzędu skarbowego nie może być pusta.", kod="podatki.profil")
     if not adres_urzedu.strip():
-        raise NieprawidlowyProfilError("Adres urzędu skarbowego nie może być pusty.")
+        raise NieprawidloweDaneError("Adres urzędu skarbowego nie może być pusty.", kod="podatki.profil")
 
 
 def _wstaw(
@@ -196,9 +178,9 @@ def _wstaw(
         adres_urzedu=adres_urzedu,
     )
     if obowiazuje_do is not None and obowiazuje_do < obowiazuje_od:
-        raise NieprawidlowyProfilError(
+        raise NieprawidloweDaneError(
             f"Data końca {obowiazuje_do.isoformat()} jest wcześniejsza niż data "
-            f"początku {obowiazuje_od.isoformat()}."
+            f"początku {obowiazuje_od.isoformat()}.", kod="podatki.profil"
         )
     try:
         kursor = conn.execute(
@@ -221,7 +203,7 @@ def _wstaw(
     except sqlite3.IntegrityError as kolizja:
         if _PODPIS_NAKLADANIE not in str(kolizja):
             raise
-        raise NakladanieOkresowProfiluError(str(kolizja)) from kolizja
+        raise PodatkiError(str(kolizja), kod="podatki.nakladanie_okresow_profilu") from kolizja
     return wymagany_lastrowid(kursor)
 
 
@@ -294,11 +276,11 @@ def zaplanuj_zmiane(
             dzien_domkniecia = obowiazuje_od - timedelta(days=1)
             poczatek_otwartego = date.fromisoformat(otwarty["obowiazuje_od"])
             if dzien_domkniecia < poczatek_otwartego:
-                raise NieprawidlowyProfilError(
+                raise NieprawidloweDaneError(
                     f"Nowy profil od {obowiazuje_od.isoformat()} zaczynałby się przed "
                     f"albo w dniu rozpoczęcia bieżącego profilu "
                     f"({poczatek_otwartego.isoformat()}) — data początku nowego profilu "
-                    "musi być późniejsza."
+                    "musi być późniejsza.", kod="podatki.profil"
                 )
             conn.execute(
                 "UPDATE profil_podatkowy SET obowiazuje_do = ? WHERE id = ?",
@@ -345,7 +327,7 @@ def obowiazujacy(conn: sqlite3.Connection, na_dzien: date) -> ProfilPodatkowy:
     nierozstrzygniętą decyzją pozostaje TYLKO to, czy zapisana
     forma jest w ogóle skutecznie wybrana — patrz docstring modułu.
 
-    Podnosi `BrakProfiluError` zamiast zwrócić `None` albo profil
+    Podnosi `podatki.brak_profilu` zamiast zwrócić `None` albo profil
     domyślny — warunku niepotwierdzonego (istnienie profilu na ten dzień)
     nie wolno policzyć jako spełniony."""
     conn.row_factory = sqlite3.Row
@@ -357,9 +339,9 @@ def obowiazujacy(conn: sqlite3.Connection, na_dzien: date) -> ProfilPodatkowy:
         (dzien, dzien),
     ).fetchone()
     if wiersz is None:
-        raise BrakProfiluError(
+        raise PodatkiError(
             f"Żaden profil podatkowy nie obejmuje dnia {na_dzien.isoformat()} — "
-            "program nie zna formy opodatkowania ani statusu VAT na ten dzień."
+            "program nie zna formy opodatkowania ani statusu VAT na ten dzień.", kod="podatki.brak_profilu"
         )
     return _z_wiersza(wiersz)
 
@@ -416,7 +398,7 @@ def obowiazujacy_dla_okresu(
     jest tu uwzględniony. Dotyczy to wyłącznie podatnika już objętego
     kontrolą/postępowaniem za dany okres w chwili przeprowadzki.
 
-    Podnosi `BrakProfiluError`, gdy pierwszy dzień okresu albo dzień
+    Podnosi `podatki.brak_profilu`, gdy pierwszy dzień okresu albo dzień
     wytworzenia nie jest objęty żadnym profilem — ten sam wyjątek co
     `obowiazujacy`, bo znaczenie jest identyczne: program nie zna stanu
     podatnika na dzień, który musi znać."""
@@ -494,7 +476,7 @@ def status_vat_biezacy(cfg: Konfiguracja, conn: sqlite3.Connection, na_dzien: da
     wracają do pełnej postaci „jedyny czytelnik”."""
     try:
         return obowiazujacy(conn, na_dzien).status_vat
-    except BrakProfiluError:
+    except PodatkiError:
         return cfg.status_vat
 
 
@@ -546,7 +528,7 @@ def kod_urzedu_dla_okresu(
         return obowiazujacy_dla_okresu(
             conn, pierwszy_dzien_okresu, ostatni_dzien_okresu, data_wytworzenia
         ).kod_urzedu_skarbowego
-    except BrakProfiluError:
+    except PodatkiError:
         kod = cfg.kod_urzedu_skarbowego
         wynik = urzedy.znajdz(kod, wykaz=urzedy.wykaz_dla(cfg))
         if not wynik.znaleziono:

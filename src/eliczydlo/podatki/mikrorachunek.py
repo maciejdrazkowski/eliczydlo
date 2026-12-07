@@ -60,6 +60,7 @@ Cyfra kontrolna liczona jak przy IBAN: do 24-cyfrowego korpusu (bez
 prowizoryczne `00`, całość dzieli się przez 97, a wynik odejmuje od 98."""
 
 from __future__ import annotations
+from eliczydlo.bledy import NieprawidloweDaneError
 
 _BANK_ROZLICZENIOWY = "10100071"
 _NUMER_UZUPELNIAJACY = "222"
@@ -69,18 +70,12 @@ _IDENTYFIKATOR_NIP = "2"
 _KRAJ_PL_I_ZERA = "252100"
 
 
-class NieprawidlowyNipError(ValueError):
-    """NIP nie ma dokładnie 10 cyfr — mikrorachunku nie da się z niego
-    złożyć. Komunikat pisany pod odbiorcę w oknie/terminalu, jak każdy
-    inny wyjątek domenowy w tym programie."""
-
-
 def _oczysc_nip(nip: str) -> str:
     oczyszczony = nip.strip().replace("-", "").replace(" ", "")
     if len(oczyszczony) != 10 or not oczyszczony.isdigit():
-        raise NieprawidlowyNipError(
+        raise NieprawidloweDaneError(
             f"NIP „{nip}” musi mieć dokładnie 10 cyfr, żeby policzyć "
-            "mikrorachunek podatkowy."
+            "mikrorachunek podatkowy.", kod="podatki.mikrorachunek_nip"
         )
     return oczyszczony
 

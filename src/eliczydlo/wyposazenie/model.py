@@ -35,10 +35,6 @@ from eliczydlo.core.kwoty import parsuj_kwote
 _GROSZ = Decimal("0.01")
 
 
-class WyposazenieError(ValueError):
-    """Dane pozycji ewidencji nie nadają się do zapisu."""
-
-
 @dataclass(frozen=True)
 class Wyposazenie:
     """Jedna pozycja ewidencji wyposażenia."""
@@ -55,8 +51,8 @@ class Wyposazenie:
     uwagi: str | None
 
 
-def _brak(pole: str, flaga: str, wskazowka: str) -> WyposazenieError:
-    return WyposazenieError(
+def _brak(pole: str, flaga: str, wskazowka: str) -> NieprawidloweDaneError:
+    return NieprawidloweDaneError(
         f"Brak pola „{pole}”. Program nie wpisuje wartości domyślnej.\n"
         f"CO ZROBIĆ: podaj {flaga} — {wskazowka}."
     )
@@ -68,10 +64,10 @@ def _data(wartosc: str | None, pole: str, flaga: str, wskazowka: str) -> date:
     try:
         return date.fromisoformat(wartosc.strip())
     except ValueError:
-        raise WyposazenieError(
+        raise NieprawidloweDaneError(
             f"Pole „{pole}” ma wartość {wartosc!r}, która nie jest datą "
             "'RRRR-MM-DD'.\n"
-            f"CO ZROBIĆ: podaj {flaga} w formacie 'RRRR-MM-DD', np. 2026-09-15."
+            f"CO ZROBIĆ: podaj {flaga} w formacie 'RRRR-MM-DD', np. 2026-09-15.", kod="wyposazenie.zle_dane"
         ) from None
 
 
@@ -89,19 +85,19 @@ def _cena(wartosc: str | None) -> str:
     try:
         kwota = parsuj_kwote(wartosc)
     except NieprawidloweDaneError as blad:
-        raise WyposazenieError(
-            f"{blad}\nCO ZROBIĆ: podaj {flaga} jako kwotę z dowodu zakupu."
+        raise NieprawidloweDaneError(
+            f"{blad}\nCO ZROBIĆ: podaj {flaga} jako kwotę z dowodu zakupu.", kod="wyposazenie.zle_dane"
         ) from None
     if kwota <= 0:
-        raise WyposazenieError(
+        raise NieprawidloweDaneError(
             f"Cena nabycia {wartosc!r} nie jest dodatnia.\n"
-            f"CO ZROBIĆ: podaj {flaga} — {wskazowka}."
+            f"CO ZROBIĆ: podaj {flaga} — {wskazowka}.", kod="wyposazenie.zle_dane"
         )
     if kwota != kwota.quantize(_GROSZ, rounding=ROUND_HALF_UP):
-        raise WyposazenieError(
+        raise NieprawidloweDaneError(
             f"Cena nabycia {wartosc!r} ma więcej niż dwa miejsca po przecinku.\n"
             "CO ZROBIĆ: przepisz kwotę z dowodu zakupu co do grosza; program "
-            "nie zaokrągla ceny sam."
+            "nie zaokrągla ceny sam.", kod="wyposazenie.zle_dane"
         )
     return f"{kwota.quantize(_GROSZ):.2f}"
 
@@ -133,11 +129,11 @@ def zapisz(
         "datę przyjęcia wyposażenia do używania w działalności",
     )
     if przyjecie < nabycie:
-        raise WyposazenieError(
+        raise NieprawidloweDaneError(
             f"Data przyjęcia {przyjecie.isoformat()} jest wcześniejsza niż data "
             f"nabycia {nabycie.isoformat()}.\n"
             "CO ZROBIĆ: sprawdź obie daty na dowodzie zakupu i w protokole "
-            "przyjęcia."
+            "przyjęcia.", kod="wyposazenie.zle_dane"
         )
     dowod = _tekst(
         numer_dowodu_zakupu,

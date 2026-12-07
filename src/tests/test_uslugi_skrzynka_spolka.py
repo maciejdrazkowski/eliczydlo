@@ -430,7 +430,7 @@ def test_bez_kartoteki_zaden_termin_zaliczki_tylko_powod(
     płaci miesięcznie, czy kwartalnie — więc nie wpisuje żadnej daty i
     mówi, czego mu brakuje (reguła twarda 5).
 
-    MUTACJA-DOWOD: zastąpienie gałęzi `ProfilCitNieustalonyError`
+    MUTACJA-DOWOD: zastąpienie gałęzi `podatki.profil_cit_nieustalony`
     zwrotem terminu 20. dnia następnego miesiąca czerwieni ten test na
     asercji `terminy == []`."""
     terminy = [

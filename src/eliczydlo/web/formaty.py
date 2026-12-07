@@ -11,10 +11,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from eliczydlo.bledy import BladProgramuError, KpirError
 from eliczydlo.core.kwoty import formatuj_kwote
-from eliczydlo.jpk.pkpir import BrakAdresuKontrahentaError
-from eliczydlo.jpk.st import BrakDanychSrodkaTrwalegoError
-from eliczydlo.kpir.zamkniecie_roku import RokNiekompletnyError
 
 WALUTA = "zł"
 
@@ -70,22 +68,20 @@ def tak_nie(wartosc: bool | None) -> str:
 
 
 #: Wstęp zdania dla odmów, których treść sama nie mówi, czego dotyczy.
-#: Nazwa klasy wyjątku nie trafia na ekran — tu jest jej
-#: polski odpowiednik; nieznana klasa pokazuje samą treść odmowy.
-_WSTEP_ODMOWY: tuple[tuple[type[BaseException], str], ...] = (
-    (RokNiekompletnyError, "Rok nie jest jeszcze kompletny. "),
+#: Dopasowanie idzie po klasie dziedziny i kodzie powodu (nazwa klasy
+#: wyjątku nie trafia na ekran); nieznany kod pokazuje samą treść odmowy.
+_WSTEP_ODMOWY: tuple[tuple[type[BaseException], str, str], ...] = (
+    (KpirError, "kpir.rok_niekompletny", "Rok nie jest jeszcze kompletny. "),
 )
 
 #: Odmowy domenowe (brak stawek, miesiąc niegotowy, zły napis kwoty…) to
-#: wyjątki usług dziedziczące po `RuntimeError` albo `ValueError` oraz dwie
-#: klasy odmów generatorów JPK (dziedziczą po `Exception`). Każdy inny
+#: odmowy programu (`BladProgramuError` dziedziczy po `RuntimeError`, a
+#: `NieprawidloweDaneError` dodatkowo po `ValueError`). Każdy inny
 #: wyjątek (`TypeError`, `KeyError`, `sqlite3.Error`…) to błąd programu:
 #: strona nie pokazuje jego treści, tylko odsyła do logu.
 ODMOWY_DOMENOWE: tuple[type[Exception], ...] = (
     RuntimeError,
     ValueError,
-    BrakAdresuKontrahentaError,
-    BrakDanychSrodkaTrwalegoError,
 )
 
 BLAD_PROGRAMU = "Błąd programu — szczegóły w logu."
@@ -96,5 +92,13 @@ def opis_odmowy(blad: BaseException) -> str:
     tresc = str(blad).strip() or "Operacja została odrzucona."
     if tresc[-1] not in ".!?…":
         tresc += "."
-    wstep = next((tekst for klasa, tekst in _WSTEP_ODMOWY if isinstance(blad, klasa)), "")
+    kod = blad.kod if isinstance(blad, BladProgramuError) else ""
+    wstep = next(
+        (
+            tekst
+            for klasa, kod_wzorca, tekst in _WSTEP_ODMOWY
+            if isinstance(blad, klasa) and kod == kod_wzorca
+        ),
+        "",
+    )
     return wstep + tresc

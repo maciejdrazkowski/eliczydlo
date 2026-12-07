@@ -10,7 +10,7 @@ wyglądałby normalnie, trafiłby do zaliczki i do księgi, a rozjazd
 wyszedłby dopiero przy rozliczeniu rocznym albo przy kontroli. Odmowa
 jest niewygodna i widoczna — i o to chodzi.
 
-Mechanizm odmowy (`BrakRegulyError`) istniał w rejestrze od początku; te
+Mechanizm odmowy (`podatki.brak_reguly`) istniał w rejestrze od początku; te
 testy dokładają mu pokrycie na dacie, która naprawdę nadejdzie, oraz
 pokrywają dołożony inwentarz braków. Pierwszym dniem poza horyzontem był
 15 lutego 2027 r., gdy rejestr nie znał jeszcze roku składkowego 2027/2028
@@ -26,8 +26,8 @@ from decimal import Decimal
 
 import pytest
 
+from eliczydlo.bledy import PodatkiError
 from eliczydlo.podatki import rejestr_regul, stawki
-from eliczydlo.podatki.rejestr_regul import BrakRegulyError
 
 #: Dzień z lutego 2028 r. — pierwszy miesiąc roku składkowego 2028/2029,
 #: czyli pierwszy miesiąc, którego program NIE umie policzyć.
@@ -44,7 +44,7 @@ STYCZEN_2027 = date(2027, 1, 15)
 
 def test_kwota_spoza_zakresu_konczy_sie_odmowa_a_nie_stara_stawka():
     """Sedno: 445,50 zł NIE MOŻE wyciec na luty 2028."""
-    with pytest.raises(BrakRegulyError) as wyjatek:
+    with pytest.raises(PodatkiError) as wyjatek:
         rejestr_regul.wartosc(rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM, LUTY_2028)
 
     komunikat = str(wyjatek.value)
@@ -65,7 +65,7 @@ def test_odmowa_mowi_skad_wziac_brakujaca_wartosc():
     terminach."""
 
     def komunikat(klucz: str) -> str:
-        with pytest.raises(BrakRegulyError) as wyjatek:
+        with pytest.raises(PodatkiError) as wyjatek:
             rejestr_regul.wartosc(klucz, LUTY_2028)
         return str(wyjatek.value)
 
@@ -95,9 +95,9 @@ def test_odmawia_kazda_sciezka_odczytu_kwoty():
     Gdyby domknięta była tylko jedna, wystarczyłoby wywołać drugą, żeby
     obejść odmowę — a jest ona wołana wprost w `podatki/deklaracja.py`."""
     for klucz in rejestr_regul.brakujace(LUTY_2028):
-        with pytest.raises(BrakRegulyError):
+        with pytest.raises(PodatkiError):
             rejestr_regul.wartosc(klucz, LUTY_2028)
-        with pytest.raises(BrakRegulyError):
+        with pytest.raises(PodatkiError):
             rejestr_regul.obowiazujaca(klucz, LUTY_2028)
 
 
@@ -229,8 +229,8 @@ def test_modul_stawek_na_rok_nie_moze_wyprzedzic_rejestru():
 
     `stawki_{rok}.py` jest widokiem na rejestr i czyta go przy imporcie.
     Gdyby ktoś dodał `stawki_2028.py`, zanim w rejestrze pojawią się reguły
-    na 2028 r., import odmówiłby przez `BrakRegulyError`, a
-    `stawki.pobierz_modul_stawek` zamienia go na `BrakStawekDlaRokuError` —
+    na 2028 r., import odmówiłby przez `podatki.brak_reguly`, a
+    `stawki.pobierz_modul_stawek` zamienia go na `podatki.brak_stawek_dla_roku` —
     czyli `czy_dostepne(2028)` mówi „nie", zanim jakiekolwiek wyliczenie
     sięgnie po stawkę. Ten test wiąże jedno z drugim: rok uznany za
     dostępny ⇒ rejestr zna na niego komplet kluczy."""

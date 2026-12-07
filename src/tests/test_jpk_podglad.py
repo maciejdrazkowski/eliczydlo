@@ -25,6 +25,7 @@ from pathlib import Path
 import pytest
 from lxml import etree
 
+from eliczydlo.bledy import VatJpkError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.jpk import podglad
@@ -496,7 +497,7 @@ def test_plik_wygenerowany_przez_program_jest_zgodny(conn, cfg):
 
 
 def test_usluga_czyta_wygenerowany_plik_i_odmawia_bez_niego(conn):
-    with pytest.raises(uslugi_jpk.BrakWygenerowanegoJPKError) as odmowa:
+    with pytest.raises(VatJpkError) as odmowa:
         uslugi_jpk.podglad_v7m_wygenerowanego(conn, _OKRES)
     assert _OKRES in str(odmowa.value)
     assert uslugi_jpk.podglad_upo_wysylki(conn, _OKRES) is None

@@ -12,7 +12,7 @@ rozstrzyga, czy w ogóle WOLNO zawołać `wyliczenia_miesiaca`:
   wyłączone.
 * **brak stawek dla roku** (`stan.kroki[3].status == "Zablokowane"`,
   stan 9) — `uslugi_podatki.dane_zaliczki` podniosłaby
-  `BrakStawekDlaRokuError`, ale ekran nie czeka na wyjątek: `stan_
+  `podatki.brak_stawek_dla_roku`, ale ekran nie czeka na wyjątek: `stan_
   miesiaca` już to sprawdziło (`podatki.stawki.czy_dostepne`) i zostawiło
   gotowy powód w `stan.kroki[3].powod_blokady` — DOKŁADNIE ten sam
   warunek, ten sam tekst. Karty „—", nie

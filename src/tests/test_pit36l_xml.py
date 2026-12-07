@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 from lxml import etree
 
-from eliczydlo.bledy import KonfiguracjaError
+from eliczydlo.bledy import KonfiguracjaError, PodatkiError
 from eliczydlo.__main__ import main
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
@@ -26,7 +26,8 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
 from eliczydlo.podatki import pit36l_roczny, pit36l_xml, wplaty
 from eliczydlo.podatki.pit36l_roczny import DaneRoczneP36L
-from eliczydlo.podatki.wzory_pit36l import BrakWzoruDlaRokuError, wzor_dla_roku
+from eliczydlo.bledy import PodatkiError
+from eliczydlo.podatki.wzory_pit36l import wzor_dla_roku
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from tests.conftest import REPO_ROOT, zasiej_zbieg_tytulow
 
@@ -161,20 +162,20 @@ def test_dwa_przebiegi_bajt_w_bajt_i_zloty_plik_2025():
 
 def test_korekta_remanentowa_odmowa():
     dane = _dane(2026, remanent_koncowy=_D("500"), korekta_remanentowa=_D("500"))
-    with pytest.raises(pit36l_xml.ZeznanieNieobslugiwaneError, match="korektę remanentową"):
+    with pytest.raises(PodatkiError, match="korektę remanentową"):
         pit36l_xml.pozycje(dane, _zaliczki(), stawka_pit=_D("0.19"))
 
 
 def test_strata_odmowa():
     dane = _dane(2026, koszty_roczne=_D("70000.00"), dochod_roczny=_D("-10000.00"))
-    with pytest.raises(pit36l_xml.ZeznanieNieobslugiwaneError, match="stratą"):
+    with pytest.raises(PodatkiError, match="stratą"):
         pit36l_xml.pozycje(dane, _zaliczki(), stawka_pit=_D("0.19"))
 
 
 def test_suma_zaliczek_miesiecznych_inna_niz_narastajaca_odmowa():
     zaliczki = _zaliczki()
     zaliczki[0] = pit36l_xml.ZaliczkaMiesiaca(8, _D("1900"), _D("1600"))
-    with pytest.raises(pit36l_xml.ZeznanieNieobslugiwaneError, match="poz. 115"):
+    with pytest.raises(PodatkiError, match="poz. 115"):
         pit36l_xml.pozycje(_dane(2026), zaliczki, stawka_pit=_D("0.19"))
 
 
@@ -182,14 +183,14 @@ def test_zaplacona_zaliczka_z_groszami_odmowa():
     zaliczki = _zaliczki()
     zaliczki[0] = pit36l_xml.ZaliczkaMiesiaca(8, _D("1807"), _D("1599.50"))
     zaliczki[1] = pit36l_xml.ZaliczkaMiesiaca(9, _D("1807"), _D("1600.50"))
-    with pytest.raises(pit36l_xml.ZeznanieNieobslugiwaneError, match="grosze"):
+    with pytest.raises(PodatkiError, match="grosze"):
         pit36l_xml.pozycje(_dane(2026), zaliczki, stawka_pit=_D("0.19"))
 
 
 def test_xml_niezgodny_z_xsd_odmowa():
     poz = pit36l_xml.pozycje(_dane(2026), _zaliczki(), stawka_pit=_D("0.19"))
     zly = pit36l_xml.DanePodatnika("123", "Jan", "Testowy", date(1990, 1, 1), "0202")
-    with pytest.raises(pit36l_xml.ZeznanieNiezgodneZSchematemError, match="nie przechodzi"):
+    with pytest.raises(PodatkiError, match="nie przechodzi"):
         pit36l_xml.buduj_xml(poz, zly, wzor_dla_roku(2026), katalog_xsd=SCHEMATY_XSD_DOMYSLNE)
 
 
@@ -198,7 +199,7 @@ def test_xml_niezgodny_z_xsd_odmowa():
 
 @pytest.mark.parametrize("rok", [2024, 2027])
 def test_rok_bez_wzoru_odmowa(rok: int):
-    with pytest.raises(BrakWzoruDlaRokuError, match=f"za rok {rok}"):
+    with pytest.raises(PodatkiError, match=f"za rok {rok}"):
         wzor_dla_roku(rok)
 
 
@@ -367,7 +368,7 @@ def test_brak_pola_konfiguracji_odmowa_z_nazwa_klucza_bez_pliku(tmp_path: Path, 
 
 def test_usluga_rok_bez_wzoru_bez_pliku(jdg):
     cfg, conn = jdg
-    with pytest.raises(BrakWzoruDlaRokuError):
+    with pytest.raises(PodatkiError):
         uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2027, dzis=_DZIS)
     assert not (cfg.sciezka("biezace") / "2027").exists()
 
@@ -419,7 +420,7 @@ def test_odmowa_zmienia_nazwe_starego_pliku_na_nieaktualny(jdg, monkeypatch):
     assert not nieaktualny.exists()
 
     _wymus_zbycie(monkeypatch)
-    with pytest.raises(pit36l_xml.ZeznanieNieobslugiwaneError) as blad:
+    with pytest.raises(PodatkiError) as blad:
         uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
 
     assert not wynik.sciezka.exists()
@@ -433,14 +434,14 @@ def test_druga_odmowa_nadpisuje_poprzedni_nieaktualny(jdg, monkeypatch):
     pierwszy = uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
     with monkeypatch.context() as m:
         _wymus_zbycie(m)
-        with pytest.raises(pit36l_xml.ZeznanieNieobslugiwaneError):
+        with pytest.raises(PodatkiError):
             uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
     nieaktualny = pierwszy.sciezka.with_name(pierwszy.sciezka.name + ".nieaktualny")
     nieaktualny.write_bytes(b"stary nieaktualny")
     drugi = uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
 
     _wymus_zbycie(monkeypatch)
-    with pytest.raises(pit36l_xml.ZeznanieNieobslugiwaneError):
+    with pytest.raises(PodatkiError):
         uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
 
     assert nieaktualny.read_bytes() == drugi.xml
@@ -451,7 +452,7 @@ def test_odmowa_bez_starego_pliku_bez_notatki_i_bez_nieaktualnego(jdg, monkeypat
     _zbuduj_rok_2026(conn)
     _wymus_zbycie(monkeypatch)
 
-    with pytest.raises(pit36l_xml.ZeznanieNieobslugiwaneError) as blad:
+    with pytest.raises(PodatkiError) as blad:
         uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
 
     assert not getattr(blad.value, "__notes__", [])
@@ -502,7 +503,7 @@ def test_odmowa_przy_zajetym_starym_pliku_nie_jest_zasloniona_przez_permission_e
         raise PermissionError("plik otwarty w innym programie")
 
     monkeypatch.setattr(uslugi_podatki.os, "replace", zajety)
-    with pytest.raises(pit36l_xml.ZeznanieNieobslugiwaneError) as blad:
+    with pytest.raises(PodatkiError) as blad:
         uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
 
     assert wynik.sciezka.exists()
@@ -574,7 +575,7 @@ def test_zaliczka_nalezna_z_groszami_odmowa_bez_slowa_o_wplacie():
     zaliczki = _zaliczki()
     zaliczki[0] = pit36l_xml.ZaliczkaMiesiaca(8, _D("1806.50"), _D("1600"))
     zaliczki[1] = pit36l_xml.ZaliczkaMiesiaca(9, _D("1807.50"), _D("1600"))
-    with pytest.raises(pit36l_xml.ZeznanieNieobslugiwaneError, match="grosze") as blad:
+    with pytest.raises(PodatkiError, match="grosze") as blad:
         pit36l_xml.pozycje(_dane(2026), zaliczki, stawka_pit=_D("0.19"))
 
     tresc = str(blad.value)

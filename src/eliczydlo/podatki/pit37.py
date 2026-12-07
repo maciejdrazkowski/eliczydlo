@@ -26,6 +26,7 @@ pisanym przez warstwę usług)."""
 
 from __future__ import annotations
 
+from eliczydlo.bledy import NieprawidloweDaneError
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
@@ -55,11 +56,6 @@ NAZWY_ZRODEL = {
     ZRODLO_EMERYTURA_RENTA: "emerytury i renty",
     ZRODLO_INNE: "inne źródła (np. zasiłek z ZUS)",
 }
-
-
-class NieprawidlowaInformacjaPitError(ValueError):
-    """Informacji nie da się zapisać — komunikat pod człowieka, który
-    przepisuje dokument od płatnika."""
 
 
 @dataclass(frozen=True)
@@ -127,12 +123,12 @@ def sprawdz_rok(rok: int, dzisiaj: date) -> None:
     literówka (np. `20226`), nie dokument. Datę podaje wołający (usługa) —
     model nie czyta zegara."""
     if rok < 2000:
-        raise NieprawidlowaInformacjaPitError(f"Rok {rok} jest sprzed 2000.")
+        raise NieprawidloweDaneError(f"Rok {rok} jest sprzed 2000.", kod="podatki.pit37_informacja")
     biezacy = dzisiaj.year
     if rok > biezacy:
-        raise NieprawidlowaInformacjaPitError(
+        raise NieprawidloweDaneError(
             f"Rok {rok} jest późniejszy niż bieżący ({biezacy}). Podaj rok podatkowy, "
-            "którego dotyczy informacja od płatnika."
+            "którego dotyczy informacja od płatnika.", kod="podatki.pit37_informacja"
         )
 
 
@@ -140,8 +136,8 @@ def normalizuj_nip(nip: str) -> str:
     """NIP płatnika bez kresek i spacji; odmowa, gdy nie zostaje 10 cyfr."""
     oczyszczony = nip.replace("-", "").replace(" ", "").strip()
     if len(oczyszczony) != 10 or not oczyszczony.isdigit():
-        raise NieprawidlowaInformacjaPitError(
-            f"NIP płatnika „{nip}” nie ma 10 cyfr. Przepisz go z informacji od płatnika."
+        raise NieprawidloweDaneError(
+            f"NIP płatnika „{nip}” nie ma 10 cyfr. Przepisz go z informacji od płatnika.", kod="podatki.pit37_informacja"
         )
     return oczyszczony
 
@@ -171,18 +167,18 @@ def zapisz(
     rozbieżność to odmowa, nie zapis „jak w dokumencie” (patrz niżej)."""
     sprawdz_rok(rok, dzisiaj)
     if rodzaj_informacji not in RODZAJE_INFORMACJI:
-        raise NieprawidlowaInformacjaPitError(
+        raise NieprawidloweDaneError(
             f"Nieznany rodzaj informacji „{rodzaj_informacji}”. Dopuszczalne: "
             + ", ".join(RODZAJE_INFORMACJI)
-            + "."
+            + ".", kod="podatki.pit37_informacja"
         )
     if zrodlo not in ZRODLA:
-        raise NieprawidlowaInformacjaPitError(
-            f"Nieznane źródło przychodu „{zrodlo}”. Dopuszczalne: " + ", ".join(ZRODLA) + "."
+        raise NieprawidloweDaneError(
+            f"Nieznane źródło przychodu „{zrodlo}”. Dopuszczalne: " + ", ".join(ZRODLA) + ".", kod="podatki.pit37_informacja"
         )
     nazwa = platnik_nazwa.strip()
     if not nazwa:
-        raise NieprawidlowaInformacjaPitError("Podaj nazwę płatnika z informacji.")
+        raise NieprawidloweDaneError("Podaj nazwę płatnika z informacji.", kod="podatki.pit37_informacja")
     nip = normalizuj_nip(platnik_nip)
     for pole, kwota in (
         ("przychód", przychod),
@@ -191,8 +187,8 @@ def zapisz(
         ("składki społeczne", skladki_spoleczne),
     ):
         if kwota < 0:
-            raise NieprawidlowaInformacjaPitError(
-                f"Kwota „{pole}” nie może być ujemna, podano {kwota} zł."
+            raise NieprawidloweDaneError(
+                f"Kwota „{pole}” nie może być ujemna, podano {kwota} zł.", kod="podatki.pit37_informacja"
             )
 
     # Art. 9 ust. 2 ustawy o PIT (ELI Dz.U. 2026 poz. 592): dochód ze źródła
@@ -202,14 +198,14 @@ def zapisz(
     # rejestr nie obsługuje) — nie wolno jej zapisać po cichu, bo zestawienie
     # sumuje dochód, a nie liczy go z przychodu i kosztów.
     if dochod != przychod - koszty_uzyskania:
-        raise NieprawidlowaInformacjaPitError(
+        raise NieprawidloweDaneError(
             f"Dochód {dochod} zł nie zgadza się z przychodem i kosztami: "
             f"przychód {przychod} zł − koszty uzyskania {koszty_uzyskania} zł "
             f"= {przychod - koszty_uzyskania} zł. Sprawdź trzy kwoty z informacji "
             "od płatnika i wpisz je ponownie. Gdy koszty są wyższe od przychodu, "
             "dochód wpisuje się jako przychód − koszty, czyli liczbę ujemną "
             "(strata, np. „-500,00”, nie „0”); zestawienie PIT-37 wykazuje "
-            "straty osobno od dochodów."
+            "straty osobno od dochodów.", kod="podatki.pit37_informacja"
         )
 
     with transakcja(conn):
@@ -244,8 +240,8 @@ def usun(conn: sqlite3.Connection, id_informacji: int) -> InformacjaPit:
             f"SELECT {_KOLUMNY} FROM informacja_pit WHERE id = ?", (id_informacji,)
         ).fetchone()
         if wiersz is None:
-            raise NieprawidlowaInformacjaPitError(
-                f"Nie ma informacji od płatnika o numerze {id_informacji} — nic nie usunięto."
+            raise NieprawidloweDaneError(
+                f"Nie ma informacji od płatnika o numerze {id_informacji} — nic nie usunięto.", kod="podatki.pit37_informacja"
             )
         conn.execute("DELETE FROM informacja_pit WHERE id = ?", (id_informacji,))
     return _z_wiersza(wiersz)

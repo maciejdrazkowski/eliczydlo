@@ -46,6 +46,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
 
+from eliczydlo.bledy import PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.podatki import profil as podatki_profil
@@ -200,17 +201,18 @@ def limit_roku(rok: int) -> Decimal:
     """Limit z art. 113 ust. 1 dla roku — pole `LIMIT_ZWOLNIENIA_VAT_ART113`
     modułu stawek, czytane z rejestru reguł. Brak modułu roku, brak
     reguły rejestru na ten rok albo brak pola w module to
-    `BrakStawekDlaRokuError`: program nie zgaduje limitu (reguła twarda 5),
+    `podatki.brak_stawek_dla_roku`: program nie zgaduje limitu (reguła twarda 5),
     bo zgadnięty limit byłby po cichu za niski albo za wysoki."""
     modul = stawki.pobierz_modul_stawek(rok)
     limit = getattr(modul, "LIMIT_ZWOLNIENIA_VAT_ART113", None)
     if limit is None:
-        raise stawki.BrakStawekDlaRokuError(
+        raise PodatkiError(
             f"Moduł stawek roku {rok} nie ma pola LIMIT_ZWOLNIENIA_VAT_ART113 — "
             "dopisz je do podatki/stawki_"
             + str(rok)
             + ".py (widok czyta rejestr reguł), zanim program policzy "
-            "zużycie limitu zwolnienia z VAT."
+            "zużycie limitu zwolnienia z VAT.",
+            kod="podatki.brak_stawek_dla_roku",
         )
     return cast(Decimal, limit)
 
@@ -292,8 +294,9 @@ def licznik(
                 limit_roku(rok_poprzedni), cfg.data_rozpoczecia, rok_poprzedni
             )
             suma_poprzednia = _suma_sprzedazy_roku(conn, rok_poprzedni)
-        except stawki.BrakStawekDlaRokuError:
-            pass
+        except PodatkiError as blad:
+            if blad.kod != "podatki.brak_stawek_dla_roku":
+                raise
         else:
             if rok_poprzedni == 2025:
                 # art. 2 ust. 1 i 2 Dz.U. 2025 poz. 896: suma 2025 r. do

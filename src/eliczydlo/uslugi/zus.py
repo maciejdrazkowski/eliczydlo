@@ -16,7 +16,7 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
-from eliczydlo.bledy import KonfiguracjaError
+from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
 from eliczydlo import __version__
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.pliki import oznacz_plik_nieaktualny
@@ -26,7 +26,7 @@ from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi.okres_dzialalnosci import sprawdz_okres_w_zakresie_dzialalnosci
 from eliczydlo.zus import kedu
-from eliczydlo.zus.kedu import DaneDRA, DraKeduError
+from eliczydlo.zus.kedu import DaneDRA
 
 SYMBOL_PROGRAMU = "eliczydlo"
 
@@ -84,11 +84,11 @@ def dra_kedu(
     pola i wartość domyślną opisuje `core.config.zus_producent_programu`.
 
     Odmawia bez zapisu pliku: format okresu i kwiecień
-    (`kedu.BrakWzoruKEDUError`), okres przed startem działalności
+    (`zus.brak_wzoru_kedu`), okres przed startem działalności
     (`KonfiguracjaError`), brak reguł na okres
-    (`rejestr_regul.BrakRegulyError` z nazwą reguły), brak danych płatnika
-    (`DraKeduError`, `KonfiguracjaError`, `BrakOkresuUbezpieczeniaError`),
-    kod tytułu inny niż 05 10 xx (`ZakresSkladekNieobslugiwanyError`:
+    (`podatki.brak_reguly` z nazwą reguły), brak danych płatnika
+    (`zus.dra_kedu`, `KonfiguracjaError`, `podatki.brak_okresu_ubezpieczenia`),
+    kod tytułu inny niż 05 10 xx (`podatki.zakres_skladek_nieobslugiwany`:
     program liczy składki tylko przy zbiegu tytułów), niezgodność z XSD. Po odmowie wcześniejszy plik tego okresu dostaje
     nazwę `….nieaktualny`, żeby stare kwoty nie leżały pod nazwą bieżącej
     deklaracji.
@@ -148,14 +148,14 @@ def _platnik(conn: sqlite3.Connection) -> podatki_ubezpieczenie.Ubezpieczony:
         if u.rola == "wlasciciel"
     ]
     if not wlasciciele:
-        raise DraKeduError(
+        raise NieprawidloweDaneError(
             "Brak PESEL płatnika: kartoteka ubezpieczonych nie ma aktywnej osoby "
-            "w roli 'wlasciciel'. Dodaj ją w profilu ubezpieczeniowym."
+            "w roli 'wlasciciel'. Dodaj ją w profilu ubezpieczeniowym.", kod="zus.dra_kedu"
         )
     if len(wlasciciele) > 1:
-        raise DraKeduError(
+        raise NieprawidloweDaneError(
             "Kartoteka ubezpieczonych ma więcej niż jedną aktywną osobę w roli "
-            "'wlasciciel' — program nie wie, czyj PESEL wpisać do DRA."
+            "'wlasciciel' — program nie wie, czyj PESEL wpisać do DRA.", kod="zus.dra_kedu"
         )
     return wlasciciele[0]
 
@@ -170,7 +170,7 @@ def _dra_kedu_zapisz(
     sprawdz_okres_w_zakresie_dzialalnosci(cfg, okres)
     pierwszy_dzien = date(int(okres[:4]), int(okres[5:7]), 1)
     # Reguły przed modułem stawek: brak przepisów na okres ma wyjść jako
-    # `BrakRegulyError` z nazwą reguły, nie jako brak pliku stawek.
+    # `podatki.brak_reguly` z nazwą reguły, nie jako brak pliku stawek.
     podstawa_minimalna = rejestr_regul.wartosc(
         rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ, pierwszy_dzien
     )
@@ -178,9 +178,9 @@ def _dra_kedu_zapisz(
     imie = cfg.podatnik_imie.strip()
     nazwisko = cfg.podatnik_nazwisko.strip()
     if not imie or not nazwisko:
-        raise DraKeduError(
+        raise NieprawidloweDaneError(
             "config.toml [podatnik] imie i nazwisko muszą być wypełnione — "
-            "DRA identyfikuje płatnika nazwiskiem i imieniem."
+            "DRA identyfikuje płatnika nazwiskiem i imieniem.", kod="zus.dra_kedu"
         )
     try:
         data_urodzenia = date.fromisoformat(str(cfg.podatnik_data_urodzenia))
@@ -191,7 +191,7 @@ def _dra_kedu_zapisz(
         ) from None
     platnik = _platnik(conn)
     if not platnik.pesel:
-        raise DraKeduError("Brak PESEL płatnika w kartotece ubezpieczonych.")
+        raise NieprawidloweDaneError("Brak PESEL płatnika w kartotece ubezpieczonych.", kod="zus.dra_kedu")
     kedu.sprawdz_pesel(platnik.pesel, data_urodzenia)
     # Zbieg tytułów przed odczytem kodu: DRA bez składek społecznych jest
     # prawdziwa tylko przy kodzie 05 10, a odmowa ma powiedzieć to wprost.
@@ -204,9 +204,9 @@ def _dra_kedu_zapisz(
         skladka_roczna.rok_skladkowy_dla(okres)
     ).SKLADKI_SPOLECZNE_Z_DZIALALNOSCI
     if skladki_spoleczne != 0:
-        raise DraKeduError(
+        raise NieprawidloweDaneError(
             "Moduł stawek podaje niezerowe składki społeczne z działalności, a "
-            "generator buduje DRA tylko ze składką zdrowotną (kod 05 10)."
+            "generator buduje DRA tylko ze składką zdrowotną (kod 05 10).", kod="zus.dra_kedu"
         )
     wynik = deklaracja.skladka_za_miesiac_wg_profilu(
         conn, okres, skladki_spoleczne=skladki_spoleczne
@@ -220,9 +220,9 @@ def _dra_kedu_zapisz(
         rejestr_regul.wartosc(rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM, pierwszy_dzien),
     )
     if wynik.skladka != oczekiwana:
-        raise DraKeduError(
+        raise NieprawidloweDaneError(
             f"Składka {wynik.skladka} zł z modułu deklaracji nie zgadza się z "
-            f"podstawą {podstawa} zł × {wynik.stopa} (oczekiwano {oczekiwana} zł)."
+            f"podstawą {podstawa} zł × {wynik.stopa} (oczekiwano {oczekiwana} zł).", kod="zus.dra_kedu"
         )
 
     dane = DaneDRA(
@@ -249,10 +249,10 @@ def _dra_kedu_zapisz(
     skrot = hashlib.sha256(xml).hexdigest()
     zlozone = _skroty_zlozone(conn, okres)
     if zlozone and skrot not in zlozone:
-        raise DraKeduError(
+        raise NieprawidloweDaneError(
             f"DRA za {okres} jest już złożona (rejestr złożeń ma jej SHA-256), a "
             "z obecnych danych wychodzi inny plik. Korekty DRA (numer 02 i "
-            "dalej) są poza zakresem generatora; plik złożony zostaje bez zmian."
+            "dalej) są poza zakresem generatora; plik złożony zostaje bez zmian.", kod="zus.dra_kedu"
         )
 
     sciezka.parent.mkdir(parents=True, exist_ok=True)

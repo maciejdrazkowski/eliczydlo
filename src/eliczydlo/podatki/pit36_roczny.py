@@ -48,6 +48,7 @@ o tej samej nazwie: `test_odmawia_dla_roku_z_niezamknietym_miesiacem`."""
 
 from __future__ import annotations
 
+from eliczydlo.bledy import PodatkiError
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
@@ -57,15 +58,6 @@ from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.podatki import deklaracja, obliczenia, rejestr_regul, stawki
 
 _ZLOTY = Decimal("1")
-
-
-class RokOFormieNiejednolitejError(RuntimeError):
-    """Rok obejmuje więcej niż jedną formę opodatkowania (albo formę inną
-    niż 'skala') — PIT-36 dla takiego roku wymagałby złożenia go z
-    fragmentu 'skala' i fragmentu innej deklaracji (np. PIT-36L), czego
-    ten silnik jeszcze nie liczy. Ta sama zasada, którą `podatki.
-    skladka_roczna.wylicz` już stosuje do rozliczenia rocznego składki
-    (/) — nie druga reguła dla tego samego zjawiska."""
 
 
 @dataclass(frozen=True)
@@ -134,7 +126,7 @@ def wylicz(conn: sqlite3.Connection, rok: int) -> DaneRoczneP36:
     'skala'. Wymaga:
 
     1. modułu stawek dla `rok` (`podatki.stawki.pobierz_modul_stawek`,
-       rozstrzygane PRZED czymkolwiek innym — `BrakStawekDlaRokuError`
+       rozstrzygane PRZED czymkolwiek innym — `podatki.brak_stawek_dla_roku`
        zanim ruszy choćby odczyt remanentów);
     2. KOMPLETNEGO roku (`kpir_zamkniecie_roku.waliduj_kompletnosc_roku`
        — oba remanenty I każdy miesiąc formalnie zamknięty; patrz
@@ -146,11 +138,11 @@ def wylicz(conn: sqlite3.Connection, rok: int) -> DaneRoczneP36:
 
     formy = formy_wystepujace_w_roku(conn, rok)
     if formy != {"skala"}:
-        raise RokOFormieNiejednolitejError(
+        raise PodatkiError(
             f"Rok {rok} obejmuje formę/formy opodatkowania {sorted(formy)!r}, "
             "nie wyłącznie 'skala' — PIT-36 dla roku o mieszanej formie (albo "
             "formie innej niż skala) wymagałby złożenia go z zeznań za "
-            "poszczególne fragmenty roku, czego ten silnik jeszcze nie liczy."
+            "poszczególne fragmenty roku, czego ten silnik jeszcze nie liczy.", kod="podatki.rok_o_formie_niejednolitej"
         )
 
     remanent_poczatkowy = kpir_zamkniecie_roku.wartosc_remanentu(conn, rok, "poczatkowy")

@@ -15,7 +15,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from eliczydlo.bledy import KonfiguracjaError
+from eliczydlo.bledy import KonfiguracjaError, VatJpkError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.jpk import bramka, szyfrowanie
 
@@ -253,11 +253,12 @@ def test_status_odmowa_urzedu_jest_bramka_jpk_error_z_opisem(tmp_path):
         statusy=[httpx.Response(200, json={"Code": 400, "Description": "Błąd walidacji", "Details": "P_14", "Upo": ""})]
     )
 
-    with pytest.raises(bramka.BramkaJPKError, match="400") as blad:
+    with pytest.raises(VatJpkError, match="400") as blad:
         _wyslij(tmp_path, atrapa)
 
     assert "Błąd walidacji" in str(blad.value)
     assert "P_14" in str(blad.value)
+    assert blad.value.kod == "jpk.bramka"
 
 
 def test_status_nieznany_numer_300_to_odmowa(tmp_path):
@@ -265,7 +266,7 @@ def test_status_nieznany_numer_300_to_odmowa(tmp_path):
         statusy=[httpx.Response(400, json={"Code": 300, "Description": "Nieprawidłowy numer referencyjny", "Details": "", "Upo": ""})]
     )
 
-    with pytest.raises(bramka.BramkaJPKError, match="300"):
+    with pytest.raises(VatJpkError, match="300"):
         _wyslij(tmp_path, atrapa)
 
 
@@ -274,14 +275,14 @@ def test_http_400_bez_kodu_w_json_to_odmowa_ostateczna(tmp_path):
         statusy=[httpx.Response(400, text="nie-JSON")],
     )
 
-    with pytest.raises(bramka.BramkaJPKError, match="Status"):
+    with pytest.raises(VatJpkError, match="Status"):
         _wyslij(tmp_path, atrapa)
     assert len(atrapa.metody_i_sciezki()) == 4  # bez ponawiania
 
 
 def test_wyczerpany_budzet_pollingu_to_timeout_z_numerem_referencyjnym(tmp_path):
     """Wynik NIEZNANY, nie odmowa: deklaracja może być wciąż przetwarzana,
-    więc wyjątkiem jest TimeoutError, nie `BramkaJPKError`."""
+    więc wyjątkiem jest `TimeoutError`, nie `VatJpkError` (kod `jpk.bramka`)."""
     atrapa = AtrapaBramki(
         statusy=[httpx.Response(200, json={"Code": 120, "Description": "Weryfikacja", "Details": "", "Upo": ""})]
     )
@@ -289,7 +290,7 @@ def test_wyczerpany_budzet_pollingu_to_timeout_z_numerem_referencyjnym(tmp_path)
     with pytest.raises(TimeoutError, match=_REF):
         _wyslij(tmp_path, atrapa, proby_pollingu=3)
 
-    assert not issubclass(TimeoutError, bramka.BramkaJPKError)
+    assert not issubclass(TimeoutError, VatJpkError)
 
 
 def test_odpowiedzi_5xx_z_bramki_trafaja_w_budzet_i_koncza_timeoutem(tmp_path):
@@ -310,25 +311,26 @@ def test_init_upload_odrzucony_daje_bramka_jpk_error_z_kodem_i_requestid(tmp_pat
         )
     )
 
-    with pytest.raises(bramka.BramkaJPKError) as blad:
+    with pytest.raises(VatJpkError) as blad:
         _wyslij(tmp_path, atrapa)
 
     komunikat = str(blad.value)
     assert "InitUpload" in komunikat and "Metadane odrzucone" in komunikat and "REQ-77" in komunikat
     assert atrapa.metody_i_sciezki() == [("POST", "/api/Storage/InitUploadSigned")]
+    assert blad.value.kod == "jpk.bramka"
 
 
 def test_init_upload_bez_numeru_referencyjnego_to_odmowa_kontraktu(tmp_path):
     atrapa = AtrapaBramki(init=httpx.Response(200, json={"ReferenceNumber": "  "}))
 
-    with pytest.raises(bramka.BramkaJPKError, match="ReferenceNumber"):
+    with pytest.raises(VatJpkError, match="ReferenceNumber"):
         _wyslij(tmp_path, atrapa)
 
 
 def test_init_upload_bez_adresow_uploadu_to_odmowa_kontraktu(tmp_path):
     atrapa = AtrapaBramki(init=httpx.Response(200, json={"ReferenceNumber": _REF, "RequestToUploadFileList": []}))
 
-    with pytest.raises(bramka.BramkaJPKError, match="RequestToUploadFileList"):
+    with pytest.raises(VatJpkError, match="RequestToUploadFileList"):
         _wyslij(tmp_path, atrapa)
 
 
@@ -340,14 +342,14 @@ def test_wiecej_adresow_niz_zadeklarowanych_czesci_to_odmowa(tmp_path):
     dane["RequestToUploadFileList"].append(dict(dane["RequestToUploadFileList"][0], BlobName="blob-2"))
     atrapa = AtrapaBramki(init=httpx.Response(200, json=dane))
 
-    with pytest.raises(bramka.BramkaJPKError, match="2 adresów"):
+    with pytest.raises(VatJpkError, match="2 adresów"):
         _wyslij(tmp_path, atrapa)
 
 
 def test_odrzucenie_czesci_na_magazynie_to_bramka_jpk_error(tmp_path):
     atrapa = AtrapaBramki(put=httpx.Response(500, text="magazyn padł"))
 
-    with pytest.raises(bramka.BramkaJPKError, match="Put Blob"):
+    with pytest.raises(VatJpkError, match="Put Blob"):
         _wyslij(tmp_path, atrapa)
 
 
@@ -356,7 +358,7 @@ def test_odrzucenie_finishupload_to_bramka_jpk_error(tmp_path):
         finish=httpx.Response(400, json={"Code": 30001, "Message": "Sesja zamknięta"})
     )
 
-    with pytest.raises(bramka.BramkaJPKError, match="FinishUpload"):
+    with pytest.raises(VatJpkError, match="FinishUpload"):
         _wyslij(tmp_path, atrapa)
 
 
@@ -469,7 +471,7 @@ def test_status_http_400_z_message_bez_kodu_to_odmowa_ostateczna(tmp_path):
         statusy=[httpx.Response(400, json={"Message": "Nieprawidłowy numer referencyjny"})]
     )
 
-    with pytest.raises(bramka.BramkaJPKError, match="Nieprawidłowy numer referencyjny"):
+    with pytest.raises(VatJpkError, match="Nieprawidłowy numer referencyjny"):
         _wyslij(tmp_path, atrapa)
 
     assert len(atrapa.metody_i_sciezki()) == 4

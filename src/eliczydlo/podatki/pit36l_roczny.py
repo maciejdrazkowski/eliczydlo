@@ -35,9 +35,9 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
+from eliczydlo.bledy import PodatkiError
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.podatki import deklaracja, obliczenia, pit36_roczny, stawki
-from eliczydlo.podatki.pit36_roczny import RokOFormieNiejednolitejError
 
 _ZLOTY = Decimal("1")
 
@@ -114,7 +114,7 @@ def wylicz(conn: sqlite3.Connection, rok: int) -> DaneRoczneP36L:
 
     Stawki są rozstrzygane PRZED jakimkolwiek liczeniem przez
     `podatki.stawki.pobierz_modul_stawek(rok)` — brak modułu stawek dla
-    `rok` podnosi `BrakStawekDlaRokuError` tu, zanim ruszy choćby odczyt
+    `rok` podnosi `podatki.brak_stawek_dla_roku` tu, zanim ruszy choćby odczyt
     remanentów. Nigdy cichy powrót do stawek innego roku.
 
     NAPRAWIONE (ten sam kształt braku co wyżej):
@@ -126,7 +126,7 @@ def wylicz(conn: sqlite3.Connection, rok: int) -> DaneRoczneP36L:
     `pit36_roczny.wylicz`/`skladka_roczna.wylicz`/`danina_solidarnosciowa
     .wylicz` (te trzy już odmawiały) — ten moduł był jedynym z czterech
     rocznych funkcji w 'podatki/' bez niej. Wymaga jednolitej formy
-    'liniowy' przez cały rok (`RokOFormieNiejednolitejError` inaczej,
+    'liniowy' przez cały rok (`podatki.rok_o_formie_niejednolitej` inaczej,
     wspólny wyjątek z `pit36_roczny` — nie nowy typ dla tego samego
     pytania)."""
     modul = stawki.pobierz_modul_stawek(rok)
@@ -149,12 +149,12 @@ def wylicz(conn: sqlite3.Connection, rok: int) -> DaneRoczneP36L:
                 poczatek_segmentu = m
             poprzedni_miesiac = m
         segmenty.append(f"{poczatek_segmentu} – {poprzedni_miesiac}: {forma_segmentu!r}")
-        raise RokOFormieNiejednolitejError(
+        raise PodatkiError(
             f"Rok {rok} obejmuje formę/formy opodatkowania {sorted(formy)!r} "
             f"({'; '.join(segmenty)}), nie wyłącznie 'liniowy' — PIT-36L "
             "dla roku o mieszanej formie (albo formie innej niż liniowy) "
             "wymagałby złożenia go z zeznań za poszczególne fragmenty "
-            "roku, czego ten silnik jeszcze nie liczy."
+            "roku, czego ten silnik jeszcze nie liczy.", kod="podatki.rok_o_formie_niejednolitej"
         )
 
     remanent_poczatkowy = kpir_zamkniecie_roku.wartosc_remanentu(conn, rok, "poczatkowy")

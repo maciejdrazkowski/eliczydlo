@@ -76,6 +76,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 
+from eliczydlo.bledy import PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.kpir.stan import stan_ksiegi
@@ -653,7 +654,9 @@ def _termin_zaliczki_cit(
         )
     try:
         miesiace = uslugi_cit.miesiace_zaliczek(conn, okres_id=okres.id)
-    except uslugi_cit.ProfilCitNieustalonyError:
+    except PodatkiError as blad:
+        if blad.kod != "podatki.profil_cit_nieustalony":
+            raise
         return None, _BRAK_KARTOTEKI_CIT
 
     dzien_terminu, opis = terminarz_model.REGULA_ZALICZKA_CIT
@@ -1465,7 +1468,7 @@ def _pozycje_limitu_vat(
     pozycja albo nic. Nic ma trzy powody: czynny podatnik VAT (limit go
     nie dotyczy), poziom „cisza" (pod progiem ostrzeżenia licznik nie jest
     jeszcze decyzją, tylko ciekawostką) i odmowa stawek roku
-    (`BrakStawekDlaRokuError` płynie do `bledy_zrodel` jak każda inna
+    (`podatki.brak_stawek_dla_roku` płynie do `bledy_zrodel` jak każda inna
     awaria źródła — skrzynka nie przerywa liczenia pozostałych).
     Gdy sprzedaż roku POPRZEDNIEGO już przekroczyła limit, licznik zwraca
     `UtrataPrawaWRoku` i pozycja mówi wprost: w tym roku zwolnienie nie

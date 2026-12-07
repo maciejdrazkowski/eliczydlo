@@ -5,6 +5,7 @@ testy budują wprost wiersze `faktura_sprzedazy`/`pozycja_faktury_sprzedazy`/
 
 from __future__ import annotations
 
+from eliczydlo.bledy import VatJpkError
 import sqlite3
 from decimal import Decimal
 
@@ -122,7 +123,7 @@ def test_zasilanie_sprzedaz_idempotentne(conn):
 
 def test_zasilanie_sprzedaz_robocza_odrzucona(conn):
     faktura_id = _dodaj_fakture_sprzedazy(conn, status="robocza")
-    with pytest.raises(rv.FakturaNieprzyjetaError):
+    with pytest.raises(VatJpkError):
         rv.zasilanie_sprzedaz(conn, faktura_id)
 
 def test_zasilanie_sprzedaz_offline_ustawia_flage_off(conn):
@@ -155,7 +156,7 @@ def test_kody_gtu_z_napisu_i_z_listy_dwucyfrowe_a_nieznany_to_odmowa():
         rv.kody_gtu("12,14")
 
 def test_zasilanie_sprzedaz_nieznana_faktura(conn):
-    with pytest.raises(rv.FakturaNieznanaError):
+    with pytest.raises(VatJpkError):
         rv.zasilanie_sprzedaz(conn, 999)
 
 # --- zakup ---
@@ -279,7 +280,7 @@ def test_zasilanie_sprzedaz_bez_daty_wystawienia_odmawia(conn, data_sprzedazy):
         conn, faktura_id, data_wystawienia=None, data_sprzedazy=data_sprzedazy
     )
 
-    with pytest.raises(rv.FakturaBezDatyWystawieniaError) as blad:
+    with pytest.raises(VatJpkError) as blad:
         rv.zasilanie_sprzedaz(conn, faktura_id)
 
     assert "daty wystawienia" in str(blad.value)

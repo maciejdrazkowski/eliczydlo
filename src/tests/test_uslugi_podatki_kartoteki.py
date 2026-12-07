@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from datetime import date
 
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 import pytest
 
 from eliczydlo.core import db
@@ -122,7 +123,7 @@ def test_zapisz_profil_podatkowy_etykieta_formy_skala_bez_liczby(tmp_path, conn,
 
 def test_zapisz_profil_podatkowy_zle_sformatowana_data_odmawia(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
-    with pytest.raises(podatki_profil.NieprawidlowyProfilError, match="poprawną datą"):
+    with pytest.raises(NieprawidloweDaneError, match="poprawną datą"):
         uslugi_podatki.zapisz_profil_podatkowy(
             cfg,
             conn,
@@ -273,7 +274,7 @@ def test_zapisz_okres_ubezpieczenia_nakladajacy_sie_odmawia(tmp_path, conn, kont
         zakres_skladek=("zdrowotne",), podstawa_zdrowotnej="dochod",
     )
 
-    with pytest.raises(podatki_ubezpieczenie.NakladanieOkresowUbezpieczeniaError):
+    with pytest.raises(PodatkiError):
         uslugi_podatki.zapisz_okres_ubezpieczenia(
             cfg, conn, kontekst=kontekst, ubezpieczony_id=osoba_id, kod_tytulu="05 10 00",
             obowiazuje_od_tekst="2026-03-01", obowiazuje_do_tekst=None,
@@ -295,7 +296,7 @@ def test_zapisz_ulge_skladkowa_na_start_przekracza_limit_odmawia(tmp_path, conn,
     dane = uslugi_podatki.dane_profili_ubezpieczeniowych(cfg, conn, na_dzien=date(2026, 6, 1))
     okres_id = dane[0].okresy[0].id
 
-    with pytest.raises(podatki_ubezpieczenie.UlgaPrzekraczaLimitError):
+    with pytest.raises(NieprawidloweDaneError):
         uslugi_podatki.zapisz_ulge_skladkowa(
             cfg,
             conn,

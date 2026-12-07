@@ -15,8 +15,8 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import PodatkiError
 from eliczydlo.klienci import polecenia
-from eliczydlo.podatki.pit36l_xml import ZeznanieNieobslugiwaneError, ZeznanieNiezgodneZSchematemError
 from eliczydlo.web.podsumowania_zadan import NIE_JEST_ZLOZENIEM
 from tests.conftest import zasiej_zbieg_tytulow
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -163,7 +163,7 @@ def test_blad_schematu_nie_wypuszcza_danych_osobowych(klient, csrf_sesji, ustawi
     zasiej_przychod(ustawienia.cfg, baza_ksiegowa, rok_kompletny=True)
 
     def odmowa(*_args, **_kwargs):
-        raise ZeznanieNiezgodneZSchematemError(
+        raise PodatkiError(
             "XML zeznania PIT-36L za 2026 nie przechodzi schematu x.xsd — plik nie powstał:\n"
             "  Element 'Nazwisko': 'Kowalewski-Testowy' nie jest dozwolone\n"
             "  Element 'NIP': '1122003017' zła wartość\n"
@@ -187,7 +187,7 @@ def test_notatka_uslugi_o_nieaktualnym_pliku_jest_na_stronie(klient, csrf_sesji,
     dopisuje o tym notatkę do wyjątku (`add_note`); właściciel ma ją zobaczyć."""
 
     def odmowa(*_args, **_kwargs):
-        blad = ZeznanieNieobslugiwaneError("Rok 2026 kończy się stratą.")
+        blad = PodatkiError("Rok 2026 kończy się stratą.")
         blad.add_note("Poprzedni plik zmieniono na 2026-pit36l.xml.nieaktualny — nie składaj go.")
         raise blad
 

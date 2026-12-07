@@ -22,7 +22,7 @@ from pathlib import Path
 
 import pytest
 
-from eliczydlo.bledy import KonfiguracjaError
+from eliczydlo.bledy import KonfiguracjaError, PodatkiError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
@@ -169,7 +169,7 @@ def test_rozliczenie_roczne_skladki_odmawia_gdy_rok_skladkowy_jeszcze_trwa(
     przed końcem roku” z powodem."""
     cfg = _cfg(tmp_path)
 
-    with pytest.raises(skladka_roczna.RozliczenieNiemozliweError) as odmowa:
+    with pytest.raises(PodatkiError) as odmowa:
         uslugi_podatki.rozliczenie_roczne_skladki(
             cfg, conn, rok_skladkowy=ROK, dzis=date(2026, 8, 29)
         )
@@ -192,7 +192,7 @@ def test_rozliczenie_roczne_skladki_bierze_miesiac_startowy_z_konfiguracji(
     miesiąc startowy, który dostała."""
     cfg = _cfg(tmp_path, data_rozpoczecia=date(2027, 6, 1))
 
-    with pytest.raises(skladka_roczna.RozliczenieNiemozliweError) as odmowa:
+    with pytest.raises(PodatkiError) as odmowa:
         uslugi_podatki.rozliczenie_roczne_skladki(
             cfg, conn, rok_skladkowy=ROK, dzis=date(2027, 3, 1)
         )
@@ -440,7 +440,7 @@ def test_dane_roku_zamknietego_niosa_sume_kontrolna_i_bramke_odmowy(tmp_path, co
 
 def test_dochod_bez_obu_remanentow_jest_pusty_a_nie_zerowy(tmp_path, conn):
     """MUTACJA-DOWOD: zastąpienie w `dane_rozliczenia_rocznego`
-    gałęzi `except RokNiekompletnyError: dochod = ""` podstawieniem
+    gałęzi `except `kpir.rok_niekompletny`: dochod = ""` podstawieniem
     `formatuj_kwote(przychod - koszty)` — kafel „Dochód” pokazywałby
     wtedy liczbę BEZ korekty remanentowej (art. 24 ust. 2 ustawy o PIT)
     jako dochód roczny, czyli twierdzenie o kwocie zamiast przyznania

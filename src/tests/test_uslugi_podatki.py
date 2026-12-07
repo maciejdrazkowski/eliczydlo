@@ -13,6 +13,7 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
+from eliczydlo.bledy import PodatkiError
 import pytest
 
 from eliczydlo.core import db
@@ -101,11 +102,11 @@ def test_dane_zaliczki_mikrorachunek_nip_z_konfiguracji(tmp_path, conn):
 
 def test_dane_zaliczki_rok_bez_stawek_rzuca_blad_czytelny(tmp_path, conn):
     # Ekran Podatki (GUI) i CLI wołają tę samą funkcję — brak stawki_2028.py
-    # ma dawać BrakStawekDlaRokuError tu, zanim `deklaracja.wylicz_
+    # ma dawać `podatki.brak_stawek_dla_roku` tu, zanim `deklaracja.wylicz_
     # narastajaco` cokolwiek policzy, niezależnie od tego, czy w KPIR są
     # jakiekolwiek dane dla 2028.
     cfg = _cfg(tmp_path)
-    with pytest.raises(stawki.BrakStawekDlaRokuError, match="2028"):
+    with pytest.raises(PodatkiError, match="2028"):
         uslugi_podatki.dane_zaliczki(cfg, conn, "2028-01")
 
 

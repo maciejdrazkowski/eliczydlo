@@ -2,8 +2,8 @@
 obsługa braku reguł/stawek przepisowych.
 
 Worker `stawki-2027` zbudował odmowę dla okresu, na który program nie zna
-kwot przepisowych (`rejestr_regul.BrakRegulyError`,
-`stawki.BrakStawekDlaRokuError` — obie dziedziczą po `RuntimeError`), ale
+kwot przepisowych (`podatki.brak_reguly`,
+`podatki.brak_stawek_dla_roku` — obie dziedziczą po `RuntimeError`), ale
 zmierzył, że w tych dwóch poleceniach odmowa leci tracebackiem zamiast
 czytelnego `BŁĄD: ...`. `podatki zaliczka` jest komendą, która realnie
 policzy zaliczkę w lutym 2027 — jeżeli do stycznia nikt nie dopisze reguł
@@ -17,6 +17,7 @@ przepisowej (`src/eliczydlo/podatki/**` nie jest moim zakresem)."""
 
 from __future__ import annotations
 
+from eliczydlo.bledy import PodatkiError
 from pathlib import Path
 
 import pytest
@@ -51,7 +52,7 @@ def _uruchom(repo: Path, *argv: str) -> int:
 def test_zaliczka_bez_regul_konczy_sie_bledem_a_nie_tracebackiem(repo, capsys, monkeypatch):
     """Regres na luty 2027: bez reguł program ma odmówić czytelnie, nie
     tracebackiem."""
-    wyjatek = rejestr_regul.BrakRegulyError(
+    wyjatek = PodatkiError(
         "brak reguły składki zdrowotnej na 2027-02-15"
     )
 
@@ -69,11 +70,11 @@ def test_zaliczka_bez_regul_konczy_sie_bledem_a_nie_tracebackiem(repo, capsys, m
 
 
 def test_zaliczka_bez_stawek_konczy_sie_bledem_a_nie_tracebackiem(repo, capsys, monkeypatch):
-    """`BrakStawekDlaRokuError` też dziedziczy po `RuntimeError` — ten sam
-    `except` ma go złapać, nie tylko `BrakRegulyError`."""
+    """`podatki.brak_stawek_dla_roku` też dziedziczy po `RuntimeError` — ten sam
+    `except` ma go złapać, nie tylko `podatki.brak_reguly`."""
     from eliczydlo.podatki import stawki
 
-    wyjatek = stawki.BrakStawekDlaRokuError("brak modułu stawek dla 2027")
+    wyjatek = PodatkiError("brak modułu stawek dla 2027")
 
     def _rzuc(*args, **kwargs):
         raise wyjatek
@@ -90,9 +91,9 @@ def test_zaliczka_bez_stawek_konczy_sie_bledem_a_nie_tracebackiem(repo, capsys, 
 
 def test_skladka_roczna_bez_reguly_konczy_sie_bledem_a_nie_tracebackiem(repo, capsys, monkeypatch):
     """Wąska dziura: `skladka-roczna` łapał już
-    `BrakStawekDlaRokuError` i `RozliczenieNiemozliweError`, ale nie
-    gołego `BrakRegulyError` z `rejestr_regul.wartosc`."""
-    wyjatek = rejestr_regul.BrakRegulyError(
+    `podatki.brak_stawek_dla_roku` i `podatki.rozliczenie_niemozliwe`, ale nie
+    gołego `podatki.brak_reguly` z `rejestr_regul.wartosc`."""
+    wyjatek = PodatkiError(
         "brak reguły podstawy minimalnej składki na 2026-02-01"
     )
 

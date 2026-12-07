@@ -14,8 +14,8 @@ from decimal import Decimal
 
 import pytest
 
+from eliczydlo.bledy import PodatkiError
 from eliczydlo.podatki import rejestr_regul, stawki_2026
-from eliczydlo.podatki.rejestr_regul import BrakRegulyError
 
 
 def test_minimalna_skladka_trzyma_sie_roku_skladkowego():
@@ -55,14 +55,14 @@ def test_reguly_bezterminowe_nie_maja_konca():
 def test_brak_reguly_na_dzien_konczy_sie_odmowa_a_nie_zgadywaniem():
     """Wyliczenie na dniu bez zakodowanej reguły byłoby liczeniem stawką,
     o której nie wiadomo, czy obowiązuje."""
-    with pytest.raises(BrakRegulyError, match="2028-06-01"):
+    with pytest.raises(PodatkiError, match="2028-06-01"):
         rejestr_regul.wartosc(
             rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM, date(2028, 6, 1)
         )
 
 
 def test_nieznany_klucz_wymienia_znane():
-    with pytest.raises(BrakRegulyError, match="Znane klucze"):
+    with pytest.raises(PodatkiError, match="Znane klucze"):
         rejestr_regul.wartosc("stawka_ktorej_nie_ma", date(2026, 7, 1))
 
 
@@ -235,7 +235,7 @@ def test_prog_odsetek_zus_to_jeden_procent_minimalnego_wynagrodzenia_roku():
 
 
 def test_prog_odsetek_zus_odmawia_poza_zakodowanymi_latami():
-    with pytest.raises(BrakRegulyError, match="minimalne_wynagrodzenie"):
+    with pytest.raises(PodatkiError, match="minimalne_wynagrodzenie"):
         rejestr_regul.prog_odsetek_zus(date(2028, 1, 1))
 
 

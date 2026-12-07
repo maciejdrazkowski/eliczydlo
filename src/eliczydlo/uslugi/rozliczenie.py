@@ -87,7 +87,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Literal
 
-from eliczydlo.bledy import KonfiguracjaError, RozliczenieError
+from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError, RozliczenieError
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -1176,7 +1176,7 @@ def _problemy_wysylki(conn: sqlite3.Connection, okres: str) -> list[Problem]:
     Blokują ZAMKNIĘCIE, nie wysyłkę. Program nie wie, czy dokument jest u
     odbiorcy; zapieczętowanie miesiąca utrwaliłoby tę niewiedzę na stałe.
     Wysyłki nie blokują, bo przed powtórną wysyłką broni już
-    `uslugi.jpk.NierozstrzygnietaWysylkaJPKError` — druga bramka na ten
+    `jpk.nierozstrzygnieta_wysylka` — druga bramka na ten
     sam warunek dawałaby dwa różne komunikaty o jednej rzeczy."""
     problemy: list[Problem] = []
 
@@ -1274,7 +1274,7 @@ def _stan_kroku_wyliczen_ksiegi(
     Uczciwie o zakresie tej zmiany: rozjazd obu torów jest DZIŚ
     nieosiągalny i zostało to sprawdzone, a nie założone. Obie drogi
     pytają o kartotekę tego samego dnia (`min(koniec miesiąca, okres
-    .data_do)`), a `DzienPozaOkresemError` — uznany za
+    .data_do)`), a `podatki.cit_dzien_poza_okresem` — uznany za
     szczelinę — nie zachodzi dla okresu wybranego przez
     `_okres_obrotowy_miesiaca`, bo ta funkcja bierze okres zawierający
     ostatni albo pierwszy dzień miesiąca, więc przycięty `na_dzien` leży
@@ -1298,9 +1298,9 @@ def _stan_kroku_wyliczen_ksiegi(
     Nowego trybu awarii to nie dodaje i zostało sprawdzone, a nie
     założone: obie reguły stawki CIT w `podatki.rejestr_regul` mają
     `obowiazuje_do=None` (od 2004 i od 2019), więc `rejestr_regul
-    .wartosc` nie ma jak podnieść tu `BrakRegulyError` — inaczej niż na
+    .wartosc` nie ma jak podnieść tu `podatki.brak_reguly` — inaczej niż na
     torze PIT, gdzie stawki kończą się z rokiem i `_kwoty_zamkniecia`
-    musi łapać `BrakStawekDlaRokuError`."""
+    musi łapać `podatki.brak_stawek_dla_roku`."""
     if okres_obrotowy is None:
         return (
             "Zablokowane",
@@ -1394,7 +1394,7 @@ def stan_miesiaca(
     # Tor ksiąg pyta o co innego, bo o co innego mu chodzi: nie o stawki
     # PIT i wpisy KPiR, tylko o okres obrotowy, kartotekę podatkową spółki
     # (bez niej nie wiadomo, czy stawka CIT to 9% czy 19% — `podatki.cit
-    # .ProfilCitNieustalonyError`) i o dekrety miesiąca.
+    # .profil_cit_nieustalony`) i o dekrety miesiąca.
     status_4: Status
     powod_4: str
     if ksiegi_handlowe:
@@ -1809,10 +1809,10 @@ def _zaliczka_cit_lub_powod(
     Dwa powody, dla których zaliczki CIT nie da się policzyć, i oba są
     ODMOWĄ z nazwanym brakiem, nie zerem: miesiąc poza okresami
     obrotowymi oraz brak kartoteki podatkowej spółki na ten dzień
-    (`podatki.cit.ProfilCitNieustalonyError` — bez niej nie wiadomo, czy
+    (`podatki.profil_cit_nieustalony` — bez niej nie wiadomo, czy
     stawka to 9% czy 19%, a to różnica ponad połowy podatku).
 
-    `DzienPozaOkresemError` łapany jest MIMO wyszukania okresu po dacie:
+    `podatki.cit_dzien_poza_okresem` łapany jest MIMO wyszukania okresu po dacie:
     `podatki.cit.zaliczka` przycina dzień do `okres.data_do` i sprawdza
     go po swojemu, więc miesiąc przecięty granicą okresów może tam
     jeszcze odpaść. Przepuszczenie tego wyjątku zabrałoby właścicielowi
@@ -1830,8 +1830,8 @@ def _zaliczka_cit_lub_powod(
             "",
         )
     except (
-        podatki_cit.ProfilCitNieustalonyError,
-        podatki_cit.DzienPozaOkresemError,
+        PodatkiError,
+        NieprawidloweDaneError,
     ) as blad:
         return None, str(blad)
 
@@ -1856,7 +1856,7 @@ def _miesiace_zaliczek_lub_powod(
         return (), "miesiąc poza okresami obrotowymi (`ksiegi okres otworz`)"
     try:
         return uslugi_cit.miesiace_zaliczek(conn, okres_id=okres_obrotowy.id), ""
-    except podatki_cit.ProfilCitNieustalonyError:
+    except PodatkiError:
         return (), "brak kartoteki podatkowej spółki (`cit profil ustal`)"
 
 
@@ -2417,7 +2417,7 @@ def _platnosci_miesiaca_ksiegi(
 
     try:
         mikrorachunek = podatki_mikrorachunek.numer_z_odstepami(nip)
-    except podatki_mikrorachunek.NieprawidlowyNipError:
+    except NieprawidloweDaneError:
         mikrorachunek = ""
 
     dzien_wytworzenia = dzisiaj if dzisiaj is not None else date.today()
@@ -2598,7 +2598,7 @@ def platnosci_miesiaca(
 
     try:
         mikrorachunek = podatki_mikrorachunek.numer_z_odstepami(nip)
-    except podatki_mikrorachunek.NieprawidlowyNipError:
+    except NieprawidloweDaneError:
         # `cfg.firma_nip` powinien być zawsze 10-cyfrowym NIP-em (walidacja
         # przy wczytaniu konfiguracji) — ta gałąź jest obroną w głąb, nie
         # oczekiwanym stanem: pusty `rachunek` zamiast zepsutego numeru,
@@ -2982,7 +2982,7 @@ def _kwoty_zamkniecia(
     KSIĘGOWĄ, nie podatkową (stan 9; tak samo `kpir.zamkniecie
     .zamknij_miesiac` dopuszcza miesiąc spoza zakresu reguł).
 
-    Wyjątek `BrakStawekDlaRokuError` jest łapany MIMO sprawdzenia
+    Wyjątek `podatki.brak_stawek_dla_roku` jest łapany MIMO sprawdzenia
     predykatem — nie na wszelki wypadek, tylko dlatego, że zostało
     ZMIERZONE: `wyliczenia_miesiaca` dla 2027 r. podnosi go z wnętrza
     `uslugi.podatki.dane_zaliczki`. Predykat i wyjątek pytają o to samo,
@@ -3029,8 +3029,9 @@ def _kwoty_zamkniecia(
     if ksiegi_handlowe or stawki.czy_dostepne(rok):
         try:
             wyliczenia = wyliczenia_miesiaca(cfg, conn, okres)
-        except stawki.BrakStawekDlaRokuError:
-            pass
+        except PodatkiError as blad:
+            if blad.kod != "podatki.brak_stawek_dla_roku":
+                raise
         else:
             return (
                 tuple((p.nazwa, p.kwota_tekst) for p in wyliczenia.pozycje),

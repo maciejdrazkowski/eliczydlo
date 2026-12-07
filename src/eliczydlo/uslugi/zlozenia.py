@@ -16,19 +16,13 @@ import hashlib
 import sqlite3
 from pathlib import Path
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import dziennik
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.zlozenia import model
-from eliczydlo.zlozenia.model import (
-    KANALY,
-    STATUSY,
-    ZRODLA,
-    PozycjaZestawienia,
-    Zlozenie,
-    ZlozenieError,
-)
+from eliczydlo.zlozenia.model import KANALY, STATUSY, ZRODLA, PozycjaZestawienia, Zlozenie
 
 __all__ = [
     "KANALY",
@@ -36,17 +30,12 @@ __all__ = [
     "ZRODLA",
     "PozycjaZestawienia",
     "Zlozenie",
-    "PlikZlozonyZmienionyError",
-    "ZlozenieError",
+    "NieprawidloweDaneError",
     "czy_zlozono",
     "lista",
     "odnotuj",
     "zestawienie",
 ]
-
-
-class PlikZlozonyZmienionyError(ZlozenieError):
-    """Plik złożony ma inny SHA-256 niż plik z wydruku kontrolnego."""
 
 
 def odnotuj(
@@ -81,7 +70,7 @@ def odnotuj(
 
     `oczekiwany_sha256`: skrót z wydruku kontrolnego, który widział
     właściciel. Plik na dysku o innym skrócie
-    to odmowa `PlikZlozonyZmienionyError` przed zapisem: wpis ma wskazywać
+    to odmowa `zlozenia.plik_zlozony_zmieniony` przed zapisem: wpis ma wskazywać
     plik, który sprawdzono, a nie nowszy, zapisany w międzyczasie. Skrót
     służy tylko do porównania; w bazie ląduje skrót policzony z bajtów.
 
@@ -89,27 +78,27 @@ def odnotuj(
     ślad o odnotowaniu, którego nie ma w rejestrze, byłby gorszy niż
     brak śladu."""
     if plik_zlozony is not None and sha256_pliku is not None:
-        raise ZlozenieError(
-            "Podaj plik złożony ALBO gotowy skrót SHA-256, nie oba naraz."
+        raise NieprawidloweDaneError(
+            "Podaj plik złożony ALBO gotowy skrót SHA-256, nie oba naraz.", kod="zlozenia.zle_dane"
         )
     if plik_zlozony is not None:
         try:
             with plik_zlozony.open("rb") as strumien:
                 sha256_pliku = hashlib.file_digest(strumien, "sha256").hexdigest()
         except OSError as e:
-            raise ZlozenieError(
+            raise NieprawidloweDaneError(
                 f"Nie da się odczytać pliku złożonego {plik_zlozony}: {e}\n"
                 "CO ZROBIĆ: wskaż plik, który faktycznie złożono, albo odnotuj "
-                "złożenie bez --plik-zlozony."
+                "złożenie bez --plik-zlozony.", kod="zlozenia.zle_dane"
             ) from e
     if oczekiwany_sha256 is not None:
         if plik_zlozony is None:
             raise ValueError("oczekiwany_sha256 bez plik_zlozony: nie ma czego porównać.")
         if sha256_pliku != oczekiwany_sha256.lower():
-            raise PlikZlozonyZmienionyError(
+            raise NieprawidloweDaneError(
                 f"Plik {plik_zlozony} ma inny SHA-256 niż plik z wydruku kontrolnego: "
                 "zapisano go od tego czasu na nowo. Wpis nie powstał. Wygeneruj plik "
-                "jeszcze raz, sprawdź wydruk i odnotuj złożenie pliku, który zaimportowano."
+                "jeszcze raz, sprawdź wydruk i odnotuj złożenie pliku, który zaimportowano.", kod="zlozenia.plik_zlozony_zmieniony"
             )
     with operacja(conn, kontekst):
         with transakcja(conn):
