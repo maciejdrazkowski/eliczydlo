@@ -21,19 +21,22 @@ from decimal import Decimal
 
 import httpx
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import QDialog, QDialogButtonBox, QLabel, QMessageBox
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import numeracja
+from eliczydlo.faktury import wezwanie as faktury_wezwanie
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury, Sumy
 from eliczydlo.faktury.odtworz import buduj_fa3
 from eliczydlo.gui import kreator_faktury as kreator_modul
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.screens import faktury_sprzedaz as ekran_modul
 from eliczydlo.uslugi.mail import WynikWysylkiMaila
+from eliczydlo.uslugi.wezwania import PropozycjaWezwania
 from eliczydlo.gui.dialogi_faktury import Modal9aDialog, PotwierdzenieWysylkiDialog
+from eliczydlo.gui.dialogi_wezwanie import WezwanieDoZaplatyDialog
 from eliczydlo.gui.kreator_faktury import KreatorFakturyDialog
 from eliczydlo.gui.screens.faktury_sprzedaz import EkranFakturySprzedazy
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
@@ -1390,6 +1393,7 @@ def test_wezwanie_z_okna_zapisuje_pdf_i_wpis_dziennika(
             "tabela": "041/A/NBP/2026",
             "data_kursu_tekst": "2026-05-29",
             "termin_dni": 7,
+            "zalozenia_potwierdzone": True,
         },
     )
     komunikaty: list[tuple[str, str]] = []
@@ -1403,7 +1407,8 @@ def test_wezwanie_z_okna_zapisuje_pdf_i_wpis_dziennika(
         ekran._przycisk_wezwanie.click()
 
     katalog = cfg.sciezka("biezace") / "2026" / "wezwania"
-    pliki = list(katalog.glob("*wezwanie-2026-07-19.pdf"))
+    # Dokument nosi dzień wystawienia (dziś), nie dzień naliczenia odsetek.
+    pliki = list(katalog.glob(f"*wezwanie-{date.today().isoformat()}.pdf"))
     assert len(pliki) == 1
     assert pliki[0].read_bytes().startswith(b"%PDF-")
     assert len(komunikaty) == 1
@@ -1413,3 +1418,71 @@ def test_wezwanie_z_okna_zapisuje_pdf_i_wpis_dziennika(
     ).fetchall()
     assert len(wpisy) == 1
     assert ekran._przycisk_wezwanie.isEnabled() is True
+
+
+def _propozycja_wezwania() -> PropozycjaWezwania:
+    odsetki = faktury_wezwanie.odsetki_handlowe(
+        Decimal("1000.00"), date(2026, 6, 29), date(2026, 7, 19)
+    )
+    return PropozycjaWezwania(
+        faktura_id=1,
+        numer="FV/1/2026",
+        nabywca_nazwa="Gmina Testowa",
+        nabywca_nip=_NABYWCA_NIP,
+        zaleglosc=Decimal("1000.00"),
+        termin_platnosci=date(2026, 6, 29),
+        na_dzien=date(2026, 7, 19),
+        odsetki=odsetki,
+        rekompensata_euro=Decimal("40"),
+        rekompensata_prog="wartość świadczenia nie przekracza 5 000 zł",
+        dzien_pobrania_kursu=date(2026, 6, 1),
+        rachunek="PL61109010140000071219812874",
+        rachunek_bank=None,
+    )
+
+
+def test_dialog_wezwania_nie_przyjmuje_bez_potwierdzenia_zalozen(qtbot, watek_gotowy):
+    """Recenzja 07.12, R3: bez potwierdzenia założeń okno nie zamyka się
+    akceptacją, a komunikat mówi, czego brakuje."""
+    cfg, watek = watek_gotowy
+    dialog = WezwanieDoZaplatyDialog(cfg, watek, _propozycja_wezwania())
+    qtbot.addWidget(dialog)
+
+    dialog._zatwierdz()
+
+    assert dialog.result() != int(QDialog.DialogCode.Accepted)
+    assert "potwierdzenia założeń" in dialog._etykieta_nbp.text()
+
+    dialog._zalozenia.setChecked(True)
+    dialog._zatwierdz()
+
+    assert dialog.result() == int(QDialog.DialogCode.Accepted)
+    assert dialog.wartosci()["zalozenia_potwierdzone"] is True
+
+
+def test_dialog_wezwania_wymaga_dnia_publikacji_i_przekazuje_kurs(qtbot, watek_gotowy):
+    """Recenzja 07.12, HIGH 1: rekompensata bez dnia publikacji tabeli to
+    odmowa okna. Zatwierdzone pola (kurs, tabela, dzień) idą do wystawienia
+    bez zmian."""
+    cfg, watek = watek_gotowy
+    dialog = WezwanieDoZaplatyDialog(cfg, watek, _propozycja_wezwania())
+    qtbot.addWidget(dialog)
+    dialog._zalozenia.setChecked(True)
+    dialog._rekompensata.setChecked(True)
+    dialog._kurs.setText("4,2322")
+    dialog._tabela.setText("103/A/NBP/2026")
+
+    dialog._zatwierdz()
+
+    assert dialog.result() != int(QDialog.DialogCode.Accepted)
+    assert "dnia publikacji" in dialog._etykieta_nbp.text()
+
+    dialog._data_kursu.setDate(QDate(2026, 5, 29))
+    dialog._zatwierdz()
+
+    assert dialog.result() == int(QDialog.DialogCode.Accepted)
+    wartosci = dialog.wartosci()
+    assert wartosci["z_rekompensata"] is True
+    assert wartosci["kurs_tekst"] == "4,2322"
+    assert wartosci["tabela"] == "103/A/NBP/2026"
+    assert wartosci["data_kursu_tekst"] == "2026-05-29"

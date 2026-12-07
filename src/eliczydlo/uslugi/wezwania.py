@@ -397,7 +397,7 @@ def wystaw(
             f"wystawienia i nie może być {termin_dni}."
         )
     wystawiono = dzien_wystawienia or date.today()
-    kurs_rekompensaty = None
+    kurs_rekompensaty: tuple[Decimal, str, date] | None = None
     if z_rekompensata:
         kurs_rekompensaty = _parsuj_kurs_rekompensaty(
             kurs_tekst, tabela, data_kursu_tekst
@@ -405,8 +405,10 @@ def wystaw(
     termin_zaplaty = wystawiono + timedelta(days=termin_dni)
     with operacja(conn, kontekst), transakcja(conn):
         dane, propozycja = _propozycja(conn, faktura_id, na_dzien)
-        rekompensata_zl = None
-        kurs = tabela_nbp = dzien_kursu = None
+        rekompensata_zl: Decimal | None = None
+        kurs: Decimal | None = None
+        tabela_nbp: str | None = None
+        dzien_kursu: date | None = None
         if kurs_rekompensaty is not None:
             kurs, tabela_nbp, dzien_kursu = kurs_rekompensaty
             wlasciwy = wezwanie.dzien_kursu_wezwania(dane.termin_platnosci)
