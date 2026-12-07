@@ -21,7 +21,7 @@ obowiązuje ust. 2 z t.j. Dz.U. 2026 poz. 592. Program nie odlicza niczego
 spoza katalogu, więc ust. 2a nie zmienia jego wyniku. Straty i IP Box
 zmieniają podstawę, a program ich nie ma (sekcje niżej).
 
-## Zakres: odliczenia od dochodu (art. 30h ust. 2 pkt 1 lit. b i c)
+## Zakres: odliczenia od dochodu (art. 30h ust. 2 pkt 1; od daniny za rok 2027 lit. b i c)
 
 Składki społeczne z art. 26 ust. 1 pkt 2 i 2a program NIE ewidencjonuje.
 Składki społeczne z działalności są w programie zerem (stała
@@ -32,16 +32,16 @@ społeczne nie ma więc w liczbie wyjściowej.
 Składka zdrowotna z art. 30c ust. 2 pkt 2 odlicza się od dochodu
 liniowego, do limitu rocznego z rejestru reguł (14 100 zł za 2026,
 15 100 zł za 2027). To odliczenie robi `pit36l_roczny`. Program nie
-odlicza składki zdrowotnej od dochodu skali. Czy art. 30h ust. 2 pkt 1
-lit. c obejmuje ją także na skali, program nie rozstrzyga; przyjmuje, że
-nie, i mówi o tym w `formatuj_wydruk`.
+odlicza składki zdrowotnej od dochodu skali: art. 30c ust. 2 pkt 2 lit. a
+obejmuje składkę tylko z działalności opodatkowanej liniowo. Mówi o tym
+`formatuj_wydruk`.
 
 ## Zakres: straty (art. 9), IP Box i ust. 2a
 
 Od daniny za rok 2027 straty z art. 9 pomniejszają podstawę wprost
 (art. 30h ust. 2 pkt 1 lit. a i pkt 2 w brzmieniu z Dz.U. 2026 poz.
-1585). Ust. 2a zamyka katalog pomniejszeń: nic spoza katalogu podstawy nie
-pomniejsza. Program nie ma ewidencji strat z lat ubiegłych, także dla
+1585). Ust. 2a zamyka katalog pomniejszeń: poza wymienionymi w ust. 2 nie
+pomniejsza się niczego. Program nie ma ewidencji strat z lat ubiegłych, także dla
 PIT-36 i PIT-36L, więc straty nie pomniejszają podstawy w żadnym roku. Za
 rok 2026 dawne brzmienie ust. 2 strat nie wymienia; program nie rozstrzyga,
 czy odliczać je w tym roku.
@@ -114,7 +114,8 @@ class DaninaSolidarnosciowa:
     forma: str
     #: `podstawa_opodatkowania` z `DaneRoczneP36`/`DaneRoczneP36L` tej
     #: formy — patrz "Rok o mieszanej formie" w docstringu modułu dla
-    #: uzasadnienia, dlaczego to dziś jest CAŁA suma z art. 30h ust. 2,
+    #: uzasadnienia, dlaczego to dziś jest CAŁA suma kategorii, które program
+    #: prowadzi (skala i liniowy),
     #: nie jeden z dwóch składników.
     podstawa_zrodlowa: Decimal
     prog: Decimal
@@ -271,21 +272,22 @@ program NIE ujmuje poniższego:
   (art. 30ca ust. 3). Program nie prowadzi ewidencji tych dochodów. Kwota jest przez to
   ZANIŻONA, jeżeli podatnik takie dochody miał.
 - Straty z art. 9. Od daniny za rok 2027 pomniejszają podstawę (art. 30h ust.
-  2 pkt 1 lit. a i pkt 2, brzmienie z Dz.U. 2026 poz. 1585). Program nie ma
-  ewidencji strat, więc kwota jest przez to ZAWYŻONA o pomniejszenie, którego
+  2 pkt 1 lit. a i pkt 2 w brzmieniu z Dz.U. 2026 poz. 1585). Program nie ma
+  ewidencji strat, więc za rok 2027 kwota jest ZAWYŻONA o pomniejszenie, którego
   nie zna. Za rok 2026 dawne brzmienie ust. 2 strat nie wymienia; program nie
-  rozstrzyga, czy odliczać je w tym roku.
+  ewidencjonuje strat i nie rozstrzyga, czy dochód z tego roku jest już po ich odliczeniu.
 - Składki społeczne z działalności (art. 26 ust. 1 pkt 2 i 2a). Program
   przyjmuje je jako zero, bo przy zbiegu tytułów z umową o pracę ich nie ma.
   W innej sytuacji kwota byłaby ZAWYŻONA.
 - Dochodu z umowy o pracę (PIT-11). Art. 27 ust. 1 obejmuje cały dochód skali,
   także z umowy o pracę. Program tego dochodu nie sumuje, więc kwota jest
   ZANIŻONA, jeżeli łączny dochód przekracza próg. Przy zbliżeniu do
-  1 000 000 zł daninę trzeba przeliczyć ręcznie, z pełnym dochodem.
+  1 000 000 zł daninę trzeba przeliczyć ręcznie, z dochodem z umowy o pracę
+  po odliczeniu składek społecznych (PIT-11).
 
-Składka zdrowotna na skali: program jej nie odlicza od podstawy daniny.
-Czy art. 30h ust. 2 pkt 1 lit. c obejmuje ją także na skali, program nie
-rozstrzyga; wynik zakłada, że nie.
+Składka zdrowotna na skali: program jej nie odlicza od podstawy daniny i
+zgodnie z ustawą: art. 30c ust. 2 pkt 2 lit. a obejmuje składkę tylko z
+działalności opodatkowanej liniowo (ust. 1 tego artykułu).
 
 Rok musi mieć JEDNOLITĄ formę opodatkowania (skala ALBO liniowy) przez
 cały okres — silnik dziś nie umie rozdzielić roku mieszanego na dwa

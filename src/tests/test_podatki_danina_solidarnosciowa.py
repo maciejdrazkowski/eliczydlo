@@ -344,8 +344,8 @@ def test_skala_2027_wplaty_zdrowotnej_nie_pomniejszaja_podstawy_daniny(conn: sql
     Składka zdrowotna z art. 30c ust. 2 pkt 2 dotyczy dochodu liniowego;
     program jej na skali nie odlicza. Wpłacone 18 000 zł nie zmienia więc
     podstawy 1 200 000 zł. Ręcznie: 1 200 000 - 1 000 000 = 200 000;
-    200 000 x 4% = 8 000,00. To założenie programu, zaznaczone w wydruku,
-    a nie wprost z przepisu."""
+    200 000 x 4% = 8 000,00. Art. 30c ust. 2 pkt 2 lit. a obejmuje tę składkę
+    tylko z działalności liniowej, więc wynik wynika z ustawy."""
     rok = 2027
     _profil(conn, forma_opodatkowania="skala")
     _remanent_poczatkowy(conn, rok)
@@ -358,6 +358,24 @@ def test_skala_2027_wplaty_zdrowotnej_nie_pomniejszaja_podstawy_daniny(conn: sql
     assert dane.forma == "skala"
     assert dane.podstawa_zrodlowa == Decimal("1200000")
     assert dane.nadwyzka == Decimal("200000")
+    assert dane.danina_nalezna == Decimal("8000.00")
+
+
+def test_skala_2026_wplaty_zdrowotnej_nie_pomniejszaja_podstawy_daniny(conn: sqlite3.Connection):
+    """Ten sam przepis co dla 2027: składka z art. 30c ust. 2 pkt 2 lit. a
+    dotyczy tylko działalności liniowej, więc na skali w 2026 też nic nie
+    odlicza. Ręcznie: 1 200 000 - 1 000 000 = 200 000; 200 000 x 4% = 8 000,00."""
+    rok = 2026
+    _profil(conn, forma_opodatkowania="skala")
+    _remanent_poczatkowy(conn, rok)
+    _zaksieguj_przychod(conn, f"{rok}-01", "1200000.00", 1)
+    _zamknij_rok(conn, rok)
+    _wplac_zdrowotna(conn, rok, "1500.00")
+
+    dane = danina_solidarnosciowa.wylicz(conn, rok)
+
+    assert dane.forma == "skala"
+    assert dane.podstawa_zrodlowa == Decimal("1200000")
     assert dane.danina_nalezna == Decimal("8000.00")
 
 
@@ -400,6 +418,16 @@ def test_liniowy_2027_odlicza_zdrowotna_do_limitu_2027(conn: sqlite3.Connection)
     assert dane.danina_nalezna == Decimal("7396.00")
 
 
+def _punkt_wydruku(wydruk: str, poczatek: str) -> str:
+    """Jeden punkt listy wydruku (od „- “ do następnego punktu), który
+    zaczyna się od `poczatek`. Kierunek błędu sprawdza się w tym punkcie,
+    a nie w całym wydruku: samo słowo ZAWYŻONA gdzieś w wydruku nie mówi,
+    przy której pozycji stoi."""
+    punkty = [p for p in wydruk.split("\n- ") if p.startswith(poczatek)]
+    assert len(punkty) == 1, poczatek
+    return punkty[0]
+
+
 def test_wydruk_2027_nazywa_straty_ip_box_i_dochod_z_umowy_o_prace(conn: sqlite3.Connection):
     """Pozycje, których program nie liczy, mają być w wydruku z kierunkiem
     błędu, a nie cichym zerem. Stary akapit o składkach z art. 30h ust. 3
@@ -414,9 +442,10 @@ def test_wydruk_2027_nazywa_straty_ip_box_i_dochod_z_umowy_o_prace(conn: sqlite3
         danina_solidarnosciowa.wylicz(conn, rok)
     )
 
-    assert "Straty z art. 9" in wydruk
-    assert "art. 30ca ust. 3" in wydruk
-    assert "umowy o pracę" in wydruk
-    assert "ZAWYŻONA" in wydruk
-    assert "ZANIŻONA" in wydruk
     assert "art. 30h ust. 3" not in wydruk
+    assert "art. 30c ust. 2 pkt 2 lit. a" in wydruk
+    assert "ZAWYŻONA" in _punkt_wydruku(wydruk, "Straty z art. 9")
+    assert "IP Box" in _punkt_wydruku(wydruk, "Dochodu z kapitałów")
+    assert "ZANIŻONA" in _punkt_wydruku(wydruk, "Dochodu z kapitałów")
+    assert "ZAWYŻONA" in _punkt_wydruku(wydruk, "Składki społeczne z działalności")
+    assert "ZANIŻONA" in _punkt_wydruku(wydruk, "Dochodu z umowy o pracę")

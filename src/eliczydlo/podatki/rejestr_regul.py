@@ -461,7 +461,7 @@ REGULY: tuple[Regula, ...] = (
             "art. 30h ust. 1 i 2 ustawy o PIT: do daniny za rok 2026 ust. 2 w "
             "brzmieniu t.j. Dz.U. 2026 poz. 592; od daniny za rok 2027 ust. 2 "
             "w brzmieniu art. 1 pkt 14 lit. a ustawy z 5.11.2026 (Dz.U. 2026 "
-            "poz. 1585) i ust. 2a dodany lit. b tej ustawy, stosowane po raz "
+            "poz. 1585) i ust. 2a dodany przez lit. b tej ustawy, stosowane po raz "
             "pierwszy do daniny z terminem zapłaty 2.05.2028, czyli za rok 2027 "
             "(art. 4 ust. 1 pkt 4 tej ustawy). Próg 1 000 000 zł niezmieniony od "
             "wprowadzenia przepisu (ustawa z 23.10.2018 r., Dz.U. 2018 poz. 2192, "
