@@ -1814,7 +1814,6 @@ _POLECENIA_Z_ROZGALEZIENIEM_TORU: frozenset[str] = frozenset(
         "wystaw_fakture",
         "zaksieguj_odpis",
         "domknij_miesiac",
-        "wystaw_fakture_z_planu",
     }
 )
 

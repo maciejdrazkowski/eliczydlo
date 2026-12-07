@@ -1226,7 +1226,7 @@ def test_wznow_robocza_bez_proby_wraca_do_czeka_z_tym_samym_numerem(repo, capsys
     monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", lambda *a, **k: wyslano.append(a))
     assert _wznow(repo) == 0
     assert wyslano == []
-    assert "nie doszla do KSeF" in capsys.readouterr().out
+    assert "nie dotarła do KSeF" in capsys.readouterr().out
     plan = _zapytaj(repo, "SELECT status, faktura_id FROM plan_faktury")[0]
     assert plan["status"] == "czeka" and plan["faktura_id"] is None
     assert [w["numer"] for w in _zapytaj(repo, "SELECT numer FROM faktura_sprzedazy WHERE status = 'robocza'")] == [

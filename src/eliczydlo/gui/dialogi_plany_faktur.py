@@ -15,6 +15,7 @@ czytają lokalną kopię okna zdalnego tak samo jak bazę lokalną."""
 from __future__ import annotations
 
 from datetime import date
+from typing import Any
 
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
@@ -79,7 +80,7 @@ class PlanyFakturDialog(QDialog):
         self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip)
         self._plany: list = []
         # Dane kroku pośredniego, zanim plan dostanie wynik z wątku roboczego.
-        self._oczekujace_wystawienie: tuple | None = None
+        self._oczekujace_wystawienie: tuple[Any, date | None, date | None] | None = None
         self._oczekujace_cykliczne: date | None = None
 
         self.setWindowTitle("Plany faktur do zatwierdzenia")
@@ -350,7 +351,10 @@ class PlanyFakturDialog(QDialog):
     def _dokoncz_wystawienie(self, podglad) -> None:
         """Drugi krok `_wystaw`: ostrzeżenie art. 9a z podglądu, potem pytanie o wysyłkę.
         Bez zgody na każdym kroku nic nie idzie do wątku roboczego."""
-        plan, nadpisana, nadpisana_sprzedazy = self._oczekujace_wystawienie
+        oczekujace = self._oczekujace_wystawienie
+        if oczekujace is None:
+            return
+        plan, nadpisana, nadpisana_sprzedazy = oczekujace
         self._oczekujace_wystawienie = None
         self._ustaw_zajety(False)
         potwierdzono_9a = False
@@ -385,6 +389,9 @@ class PlanyFakturDialog(QDialog):
             data_wystawienia_nadpisana=nadpisana,
             data_sprzedazy_nadpisana=nadpisana_sprzedazy,
         )
+
+    def _pokaz_wznowienie(self, wynik) -> None:
+        QMessageBox.information(self, "Wznowienie planu", wynik.opis)
 
     def _pokaz_wynik_wystawienia(self, wynik) -> None:
         wystawienie = wynik.wystawienie
@@ -453,6 +460,8 @@ class PlanyFakturDialog(QDialog):
     def _po_zalegle(self, zalegle) -> None:
         """Ostrzeżenie o zaległych terminach przed zapisem planów cyklicznych."""
         do_dnia = self._oczekujace_cykliczne
+        if do_dnia is None:
+            return
         self._oczekujace_cykliczne = None
         if zalegle:
             opis = "\n".join(
@@ -538,7 +547,7 @@ class PlanyFakturDialog(QDialog):
             self._po_zalegle(wynik)
         elif id_polecenia == _POL_WZNOW:
             self._ustaw_zajety(False)
-            QMessageBox.information(self, "Wznowienie planu", wynik.opis)
+            self._pokaz_wznowienie(wynik)
             self.odswiez()
             self.plan_rozstrzygniety.emit()
         elif id_polecenia == _POL_PODOBNA:

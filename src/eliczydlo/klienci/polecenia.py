@@ -8,7 +8,7 @@ WYŁĄCZNIE przełożenie argumentów na wywołanie funkcji domenowej — zero
 logiki, zero decyzji, żeby kolejka wątku roboczego mogła wołać wszystko
 jednym, jednolitym protokołem.
 
-SZEŚĆ wyjątków, nazwanych i POLICZONYCH (— nagłówek
+PIĘĆ wyjątków, nazwanych i POLICZONYCH (— nagłówek
 mówił „DWA", a rozgałęzień było cztery, i dwie funkcje nazywały się
 „DRUGI wyjątek"):
 
@@ -19,9 +19,6 @@ mówił „DWA", a rozgałęzień było cztery, i dwie funkcje nazywały się
 4. `zaksieguj_odpis` — kolumna 15 KPiR albo dekret Wn 400 / Ma 070.
 5. `domknij_miesiac` — pieczęć miesiąca KPiR albo miękkie domknięcie
    miesiąca spółki.
-6. `wystaw_fakture_z_planu` — odmowa planu na księgach handlowych przed
-   numerem (kod `kartoteka.plan_ksiegi_handlowe`), bo zamknięty okres spółki
-   sprawdza się dopiero po numerze i KSeF.
 
 Każdy z nich wybiera kompozycję toru księgowego po `cfg`, bo tor KPiR i
 tor ksiąg rachunkowych mają dla tych czynności DWIE różne kompozycje w
@@ -29,7 +26,7 @@ warstwie usług, a żadna z nich nie ma prawa zawołać drugiej —
 uzasadnienie w docstringach tamtych funkcji. Wybór jest tam, gdzie w
 wierszu poleceń: w powłoce, nie w module domenowym. Pytanie o tor idzie
 w KAŻDYM z nich przez `uslugi.ksiegi_dokumenty.prowadzi_ksiegi_handlowe`
-— jeden predykat, nie `cfg.rodzaj_ksiegi`. Poza tymi sześcioma
+— jeden predykat, nie `cfg.rodzaj_ksiegi`. Poza tymi pięcioma
 miejscami zasada „zero decyzji" obowiązuje bez wyjątku, a zupełności tej
 listy pilnuje `test_architektura.py`.
 
@@ -787,7 +784,7 @@ def wystaw_fakture_z_planu(
         kody_gtu = rv_model.kody_gtu(plan.gtu or "")
     except ValueError as blad:
         raise BladFormularzaFakturyError("GTU", str(blad)) from blad
-    _wymagaj_planu_na_kpir(cfg)
+    uslugi_ksiegi_dokumenty.wymagaj_planu_na_kpir(cfg)
     uslugi_kartoteka.wymagaj_ksiegowania_przychodu_przed_numerem(
         conn,
         data_sprzedazy=date.fromisoformat(str(pola["data_sprzedazy"])),
@@ -807,7 +804,7 @@ def wystaw_fakture_z_planu(
         nabywca_nip=plan.nabywca_nip,
         potwierdzono_9a=potwierdzono_9a,
     )
-    def zbuduj_dane_planu(numer: str):
+    def zbuduj_dane_planu(numer: str) -> DaneFaktury:
         # `wystaw` woła to PO rezerwacji numeru, a PRZED otwarciem próby KSeF:
         # plan dostaje swoją fakturę, zanim cokolwiek wyjdzie do KSeF.
         uslugi_kartoteka.zwiaz_plan_z_faktura(conn, plan_id, numer)
@@ -898,7 +895,7 @@ def wznow_plan_faktury(
     5. faktura `wyslana` bez numeru: pytamy sesję; numer domyka księgi, brak numeru odmawia;
     6. `przyjeta`, `wyslana` z numerem i `offline`: dokańczamy księgi (jeśli brakuje),
        bez wysyłki, i plan dostaje `wystawiona`."""
-    _wymagaj_planu_na_kpir(cfg)
+    uslugi_ksiegi_dokumenty.wymagaj_planu_na_kpir(cfg)
     plan = uslugi_kartoteka.plan_po_id(conn, plan_id)
     if plan.status != "wystawiana":
         raise FakturyError(
@@ -1068,20 +1065,6 @@ def porzuc_plan(
     return uslugi_kartoteka.porzuc_plan(conn, plan_id, kontekst=kontekst)
 
 
-def _wymagaj_planu_na_kpir(cfg: Konfiguracja) -> None:
-    """Plany faktur istnieją tylko na torze KPiR (JDG). Na spółce plan nie
-    powstaje i nie wystawia się: zamknięty okres ksiąg handlowych sprawdza się
-    dopiero po numerze i KSeF, a predykatu takiego okresu dla spółki nie ma.
-    To jest jeden predykat dla zapisu planu, wystawienia i wznowienia."""
-    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
-        raise FakturyError(
-            "Plany faktur są tylko dla JDG (KPiR). Na spółce z o.o. plan nie "
-            "powstaje ani nie wystawia się, bo zamknięty okres ksiąg handlowych "
-            "sprawdza się dopiero po numerze i KSeF.",
-            kod="kartoteka.plan_ksiegi_handlowe",
-        )
-
-
 def zaplanuj_podobna(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -1096,7 +1079,7 @@ def zaplanuj_podobna(
     """Plan „wystaw podobną” z faktury źródłowej (okno, strona i CLI wołają ten
     sam zapis). Nic nie wysyła i nie rezerwuje numeru. Odmawia na spółce przed
     zapisem planu."""
-    _wymagaj_planu_na_kpir(cfg)
+    uslugi_ksiegi_dokumenty.wymagaj_planu_na_kpir(cfg)
     return uslugi_kartoteka.plan_podobnej(
         conn,
         numer_zrodlowy=numer_zrodlowy,
@@ -1118,7 +1101,7 @@ def przygotuj_plany_cykliczne(
     """Plany szablonów cyklicznych do dnia włącznie (okno, strona i CLI wołają
     ten sam zapis). Szkice do zatwierdzenia: nic nie wysyła i nie rezerwuje numeru.
     Odmawia na spółce przed zapisem."""
-    _wymagaj_planu_na_kpir(cfg)
+    uslugi_ksiegi_dokumenty.wymagaj_planu_na_kpir(cfg)
     return uslugi_kartoteka.przygotuj_plany_cykliczne(conn, do_dnia=do_dnia, kontekst=kontekst)
 
 
@@ -1133,7 +1116,7 @@ def pobierz_zalegle_terminy(
     odczyt: okno i strona pokazują je przed `przygotuj_plany_cykliczne`, bo
     ten zapis generuje wszystkie terminy, tak samo jak CLI. Na spółce odmawia
     tak jak zapis, bo ostrzeżenie o planach nie ma tam zastosowania."""
-    _wymagaj_planu_na_kpir(cfg)
+    uslugi_ksiegi_dokumenty.wymagaj_planu_na_kpir(cfg)
     return uslugi_kartoteka.zalegle_terminy(conn, do_dnia=do_dnia)
 
 

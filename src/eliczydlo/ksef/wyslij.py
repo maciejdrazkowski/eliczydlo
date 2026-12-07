@@ -37,7 +37,7 @@ def nr_ksef_z_sesji(
     base_url: str,
     sesja: SesjaKSeF,
     session_ref: str,
-    conn: sqlite3.Connection,
+    conn: sqlite3.Connection | None,
 ) -> str | None:
     """Numer KSeF faktury z listy faktur sesji, albo `None`, gdy KSeF jeszcze go
     nie podał. Odczyt bez zapisu: wysyłka po zamknięciu sesji i wznowienie planu

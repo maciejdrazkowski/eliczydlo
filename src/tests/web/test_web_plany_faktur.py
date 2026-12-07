@@ -249,11 +249,15 @@ def _ustaw_wystawiana(baza_ksiegowa: Any) -> None:
     baza_ksiegowa.commit()
 
 
-def test_strona_planow_pokazuje_wystawiana_z_wznowieniem(klient, ustawienia, baza_ksiegowa):
+def test_strona_planow_pokazuje_wystawiana_z_wznowieniem(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
     """Plan w `wystawiana` jest na liście, bez przycisku wystawienia, z wznowieniem."""
     _wstaw_plan(baza_ksiegowa)
     _ustaw_wystawiana(baza_ksiegowa)
-    html = klient.get("/faktury-sprzedaz/plany").text
+    odp = klient.get("/faktury-sprzedaz/plany")
+    assert odp.status_code == 200, odp.text
+    html = odp.text
     assert "Plan nr 1" in html and "(stan: wystawiana)" in html
     assert "Wznów przerwane wystawienie" in html
     assert 'action="/faktury-sprzedaz/plany/1/wystaw"' not in html
