@@ -234,10 +234,14 @@ def test_przyjecie_srodka_trwalego_z_ekranu(qtbot, tmp_path, watek_gotowy, pomos
     # `pomost_zadan.wyniki` zapisuje każde zakończone zlecenie, więc czekamy na
     # konkretne `id`, a nie na pierwszy sygnał (to była lista, nie zapis).
     ekran._przycisk_przyjmij.click()
+    # Lista faktur ma zakończyć się wynikiem albo błędem; przy błędzie
+    # asercja pokazuje jego treść, a nie ogólny timeout.
     qtbot.waitUntil(
-        lambda: any(i == _POL_LISTA_FAKTUR for i, _ in pomost_zadan.wyniki),
+        lambda: any(i == _POL_LISTA_FAKTUR for i, _ in pomost_zadan.wyniki)
+        or any(i == _POL_LISTA_FAKTUR for i, _ in pomost_zadan.bledy),
         timeout=5000,
     )
+    assert pomost_zadan.bledy == [], pomost_zadan.bledy
     qtbot.waitUntil(
         lambda: any(i == _POL_PRZYJMIJ for i, _ in pomost_zadan.wyniki),
         timeout=5000,
