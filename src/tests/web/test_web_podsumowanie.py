@@ -16,6 +16,7 @@ import json
 import pytest
 
 from eliczydlo.klienci import polecenia
+from eliczydlo.uslugi import kpir as uslugi_kpir
 from tests.web.dane_faktur import liczba, wiersze
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_miesiaca import (
@@ -55,10 +56,11 @@ def test_podsumowanie_zgodne_z_adapterem(klient, csrf_sesji, ustawienia, baza_ks
         kontekst=kontekst(),
         dzisiaj=ustawienia.zegar().date(),
     )
-    # Miesiąc 2026-09 nie jest zamknięty, więc dane są wstępne. Słowa
-    # „wstępne” na stronie nie sprawdzam: stoi też w tekście akapitu, więc
-    # asercja nic by nie dowodziła. Baner poniżej pokrywa stronę.
+    # Miesiąc 2026-09 nie jest zamknięty, więc dane są wstępne. Dopisek w
+    # podtytule sprawdzam wprost, a nie słowem „wstępne” w tekście, bo to słowo
+    # stoi też w akapicie. Baner pokrywa resztę strony.
     assert dane.wstepne is True
+    assert " — wstępne</p>" in odp.text
     # Baner strony to ten sam napis co w oknie (`DanePodsumowania.baner`).
     assert dane.baner in tekst
     for akapit in dane.tekst.split("\n\n"):
@@ -74,6 +76,25 @@ def test_podsumowanie_przed_dzialalnoscia_to_odmowa_na_stronie(klient, csrf_sesj
     odp = klient.get(f"/podsumowanie?okres={OKRES_PRZED_DZIALALNOSCIA}")
     assert odp.status_code == 200
     assert "Nie udało się złożyć podsumowania" in tekst_strony(odp)
+
+
+def test_zamkniety_miesiac_z_otwartym_wczesniejszym_ma_wstepny_podtytul(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Wrzesień zamknięty, a miesiące od początku działalności (1 stycznia)
+    do sierpnia otwarte: kwoty narastająco są wstępne, więc podtytuł też, a
+    zdanie o zamknięciu wymienia otwarte miesiące."""
+    zasiej_przychod(ustawienia.cfg, baza_ksiegowa)
+    uslugi_kpir.zamknij_miesiac_i_eksportuj(
+        ustawienia.cfg, baza_ksiegowa, OKRES, kontekst=kontekst()
+    )
+    odp = klient.get(f"/podsumowanie?okres={OKRES}")
+    assert odp.status_code == 200
+    assert " — wstępne</p>" in odp.text
+    assert (
+        "jeszcze otwarte wcześniejsze miesiące (2026-01, 2026-02, 2026-03, "
+        "2026-04, 2026-05, 2026-06, 2026-07, 2026-08)." in tekst_strony(odp)
+    )
 
 
 # --- PDF -----------------------------------------------------------------

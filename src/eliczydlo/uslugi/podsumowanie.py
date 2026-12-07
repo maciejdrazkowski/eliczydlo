@@ -13,7 +13,7 @@ z funkcji, które program ma:
 | podatki i składki z terminami i rachunkami | `uslugi.rozliczenie.platnosci_miesiaca` (krok 6 — ta sama pozycja co ekran Płatności) |
 | porównanie z poprzednim miesiącem | te same funkcje dla miesiąca poprzedniego |
 | otwarte sprawy | `uslugi.skrzynka.skrzynka_pracy` |
-| status VAT (czy jest pozycja VAT) | `podatki.profil.status_vat_biezacy` na koniec okresu, a dla okresu trwającego na dziś |
+| pozycja VAT (czy jest) | `podatki.profil.czynny_w_okresie`: czynny w którymkolwiek dniu okresu, a dla okresu trwającego do dziś |
 | czy miesiąc jest zamknięty | `kpir.zamkniecie.czy_zamkniety` dla miesiąca i każdego wcześniejszego od początku roku (albo od rozpoczęcia działalności) — oznaczenie „wstępne" dostaje miesiąc, gdy którykolwiek z nich jest otwarty |
 
 Tekst składa się z szablonów zdań (`tekst_podsumowania`) z liczb, które
@@ -252,6 +252,10 @@ def _ostatni_dzien_okresu(okres: str) -> date:
     return date(rok, miesiac, calendar.monthrange(rok, miesiac)[1])
 
 
+def _pierwszy_dzien_okresu(okres: str) -> date:
+    return date(int(okres[:4]), int(okres[5:7]), 1)
+
+
 def _porownanie(
     nazwa: str, teraz: Decimal | None, wczesniej: Decimal | None
 ) -> Porownanie | None:
@@ -357,16 +361,20 @@ def dane_podsumowania(
             f"się nie powiodły: {nazwa_bledu(blad)}: {blad}"
         )
 
-    # VAT tylko dla czynnego podatnika. Dla pozostałych nie ma pozycji VAT,
-    # terminu ani tytułu JPK_V7M, więc podsumowanie ich nie podaje, a „razem”
-    # składa z pozostałych pozycji. Status jest z końca okresu, a dla okresu,
-    # który trwa, z dziś: firma, która straciła status czynny później, zachowuje
-    # pozycję VAT w miesiącu, który go wymagał.
-    status_vat = podatki_profil.status_vat_biezacy(
-        cfg, conn, min(dzisiaj, _ostatni_dzien_okresu(okres))
-    )
-    if status_vat != "czynny":
-        uwagi.append(_zdanie_bez_vat(status_vat))
+    # VAT tylko dla podatnika czynnego w KTÓRYMKOLWIEK dniu okresu (dla okresu,
+    # który trwa, do dziś). Dla pozostałych nie ma pozycji VAT, terminu ani
+    # tytułu JPK_V7M, więc podsumowanie ich nie podaje, a „razem” składa z
+    # pozostałych pozycji. Firma, która zmieniła status w środku miesiąca,
+    # zachowuje pozycję VAT tego miesiąca, bo obowiązek VAT za ten miesiąc
+    # powstał, gdy była czynna. Zdanie o braku wyjaśnia status z końca okresu.
+    koniec = min(dzisiaj, _ostatni_dzien_okresu(okres))
+    if not podatki_profil.czynny_w_okresie(
+        cfg,
+        conn,
+        pierwszy_dzien=_pierwszy_dzien_okresu(okres),
+        ostatni_dzien=koniec,
+    ):
+        uwagi.append(_zdanie_bez_vat(podatki_profil.status_vat_biezacy(cfg, conn, koniec)))
         if zobowiazania:
             zobowiazania = tuple(p for p in zobowiazania if p.rodzaj != wplaty.RODZAJ_VAT)
             razem_tekst = _razem_pozycji(zobowiazania)

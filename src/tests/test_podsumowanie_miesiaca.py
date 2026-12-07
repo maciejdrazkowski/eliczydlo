@@ -654,6 +654,153 @@ def test_status_vat_bierze_sie_z_konca_okresu(tmp_path: Path):
     assert any(u.startswith("Pozycji VAT nie podano") for u in listopad.uwagi)
 
 
+def test_wyrejestrowanie_w_srodku_miesiaca_zachowuje_vat_tego_miesiaca(tmp_path: Path):
+    """Firma czynna do 14 października, od 15 października niezarejestrowana.
+    Październik ma pozycję VAT, bo był w nim czynny podatnik. Listopad, już bez
+    statusu czynnego, pozycji nie ma. Status z końca października zgubiłby pozycję."""
+    _ustaw_config(tmp_path)
+    cfg = core_config.wczytaj(sciezka_config=str(tmp_path / "config.toml"))
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    try:
+        db.migruj(conn)
+        zasiej_zbieg_tytulow(conn)
+        oznacz_podmiot(conn)
+        podatki_profil.zapisz(
+            conn,
+            obowiazuje_od=date(2026, 1, 1),
+            forma_opodatkowania="liniowy",
+            status_vat="czynny",
+            czestotliwosc_jpk="miesieczna",
+            kod_urzedu_skarbowego="0202",
+            nazwa_urzedu="Urząd Skarbowy W Bolesławcu",
+            adres_urzedu="ul. Testowa 1",
+        )
+        podatki_profil.zaplanuj_zmiane(
+            conn,
+            obowiazuje_od=date(2026, 10, 15),
+            forma_opodatkowania="liniowy",
+            status_vat="niezarejestrowany",
+            czestotliwosc_jpk="miesieczna",
+            kod_urzedu_skarbowego="0202",
+            nazwa_urzedu="Urząd Skarbowy W Bolesławcu",
+            adres_urzedu="ul. Testowa 1",
+        )
+        _wpis(conn, okres="2026-10", przychod="1000.00")
+        _wpis(conn, okres="2026-11", przychod="500.00")
+        dzisiaj = date(2026, 12, 7)
+        pazdziernik = podsumowanie.dane_podsumowania(cfg, conn, "2026-10", dzisiaj=dzisiaj)
+        listopad = podsumowanie.dane_podsumowania(cfg, conn, "2026-11", dzisiaj=dzisiaj)
+    finally:
+        conn.close()
+
+    assert "VAT" in [p.nazwa for p in pazdziernik.zobowiazania]
+    assert not any(u.startswith(("VAT nie dotyczy", "Pozycji VAT")) for u in pazdziernik.uwagi)
+    assert "VAT" not in [p.nazwa for p in listopad.zobowiazania]
+    assert any(u.startswith("VAT nie dotyczy") for u in listopad.uwagi)
+
+
+def test_rejestracja_w_srodku_miesiaca_daje_vat_od_tego_miesiaca(tmp_path: Path):
+    """Firma niezarejestrowana do 14 października, od 15 października czynna.
+    Październik ma pozycję VAT, bo był w nim czynny podatnik. Wrzesień, cały
+    przed rejestracją, pozycji nie ma."""
+    _ustaw_config(tmp_path)
+    cfg = core_config.wczytaj(sciezka_config=str(tmp_path / "config.toml"))
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    try:
+        db.migruj(conn)
+        zasiej_zbieg_tytulow(conn)
+        oznacz_podmiot(conn)
+        podatki_profil.zapisz(
+            conn,
+            obowiazuje_od=date(2026, 1, 1),
+            forma_opodatkowania="liniowy",
+            status_vat="niezarejestrowany",
+            czestotliwosc_jpk="miesieczna",
+            kod_urzedu_skarbowego="0202",
+            nazwa_urzedu="Urząd Skarbowy W Bolesławcu",
+            adres_urzedu="ul. Testowa 1",
+        )
+        podatki_profil.zaplanuj_zmiane(
+            conn,
+            obowiazuje_od=date(2026, 10, 15),
+            forma_opodatkowania="liniowy",
+            status_vat="czynny",
+            czestotliwosc_jpk="miesieczna",
+            kod_urzedu_skarbowego="0202",
+            nazwa_urzedu="Urząd Skarbowy W Bolesławcu",
+            adres_urzedu="ul. Testowa 1",
+        )
+        _wpis(conn, okres="2026-09", przychod="900.00")
+        _wpis(conn, okres="2026-10", przychod="1000.00")
+        dzisiaj = date(2026, 12, 7)
+        wrzesien = podsumowanie.dane_podsumowania(cfg, conn, "2026-09", dzisiaj=dzisiaj)
+        pazdziernik = podsumowanie.dane_podsumowania(cfg, conn, "2026-10", dzisiaj=dzisiaj)
+    finally:
+        conn.close()
+
+    assert "VAT" not in [p.nazwa for p in wrzesien.zobowiazania]
+    assert any(u.startswith("VAT nie dotyczy") for u in wrzesien.uwagi)
+    assert "VAT" in [p.nazwa for p in pazdziernik.zobowiazania]
+
+
+def test_okres_przed_pierwszym_profilem_bierze_status_z_configu(tmp_path: Path):
+    """Pierwszy profil zaczyna się 1 października, a sierpień nie ma żadnego.
+    Dni bez profilu liczą się z `config.toml` (tu `czynny`), zgodnie z
+    docstringiem `czynny_w_okresie`, więc sierpień był czynny."""
+    _ustaw_config(tmp_path)
+    cfg = core_config.wczytaj(sciezka_config=str(tmp_path / "config.toml"))
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    try:
+        db.migruj(conn)
+        zasiej_zbieg_tytulow(conn)
+        oznacz_podmiot(conn)
+        podatki_profil.zapisz(
+            conn,
+            obowiazuje_od=date(2026, 10, 1),
+            forma_opodatkowania="liniowy",
+            status_vat="niezarejestrowany",
+            czestotliwosc_jpk="miesieczna",
+            kod_urzedu_skarbowego="0202",
+            nazwa_urzedu="Urząd Skarbowy W Bolesławcu",
+            adres_urzedu="ul. Testowa 1",
+        )
+        czynny = podatki_profil.czynny_w_okresie(
+            cfg, conn, pierwszy_dzien=date(2026, 8, 1), ostatni_dzien=date(2026, 8, 31)
+        )
+    finally:
+        conn.close()
+
+    assert czynny is True
+
+
+def test_otwarte_wczesniejsze_miesiace_rosnaco_w_polu_i_w_zdaniu(tmp_path: Path):
+    """Działalność od 1 czerwca, czerwiec i lipiec otwarte, sierpień zamknięty.
+    Lista otwartych wcześniejszych idzie rosnąco, tak samo w polu i w zdaniu;
+    odwrócona kolejność nie przechodzi."""
+    _ustaw_config(
+        tmp_path,
+        tresc=_CONFIG.replace("data_rozpoczecia = 2026-07-14", "data_rozpoczecia = 2026-06-01"),
+    )
+    cfg = core_config.wczytaj(sciezka_config=str(tmp_path / "config.toml"))
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    try:
+        db.migruj(conn)
+        zasiej_zbieg_tytulow(conn)
+        oznacz_podmiot(conn)
+        _wpis(conn, okres="2026-06", przychod="100.00")
+        _wpis(conn, okres=LIPCIE, przychod="200.00")
+        _wpis(conn, okres=OKRES, przychod="300.00")
+        uslugi_kpir.zamknij_miesiac_i_eksportuj(
+            cfg, conn, OKRES, kontekst=kontekst_testowy("test podsumowania")
+        )
+        dane = podsumowanie.dane_podsumowania(cfg, conn, OKRES, dzisiaj=date(2026, 12, 7))
+    finally:
+        conn.close()
+
+    assert dane.otwarte_wczesniejsze == ("2026-06", "2026-07")
+    assert "(2026-06, 2026-07)" in dane.tekst
+
+
 def test_porownania_zobowiazan_liczone_tymi_samymi_wywolaniami(cfg_conn):
     """Porównanie „do zapłaty” sierpnia z lipcem: pary (teraz, wcześniej)
     z dwóch niezależnych wołań `dane_zaliczki` — podsumowanie nie może
