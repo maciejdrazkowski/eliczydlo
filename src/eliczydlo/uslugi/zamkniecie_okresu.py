@@ -20,15 +20,11 @@ from datetime import date
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.ksiegi import model as ksiegi_model
+from eliczydlo.uslugi import ksiegi_dokumenty
 
 
 def czy_miesiac_zamkniety(cfg: Konfiguracja, conn: sqlite3.Connection, miesiac: str) -> bool:
     """Czy miesiąc `miesiac` ('RRRR-MM') jest zamknięty dla tego podmiotu."""
-    # Import leniwy: `uslugi.ksiegi_dokumenty` ciągnie za sobą `uslugi.faktury`,
-    # a ten moduł jest importowany przez usługi, które same korzystają z tego
-    # predykatu. Na górze pliku powstałby cykl (tak samo w `uslugi.eksport`).
-    from eliczydlo.uslugi import ksiegi_dokumenty
-
     if not ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return kpir_model.czy_miesiac_zamkniety(conn, miesiac)
     okres = okres_obrotowy_miesiaca(conn, miesiac)

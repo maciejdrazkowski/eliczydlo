@@ -72,7 +72,7 @@ def spolka(tmp_path: Path):
         conn,
         kontekst=kontekst,
         obowiazuje_od=_START,
-        uchwala_data=date(2026, 12, 15),
+        uchwala_data=date(2025, 12, 15),
         uchwala_oznaczenie="Uchwała nr 1/2026 Zgromadzenia Wspólników",
         zalacznik_sprawozdania="5",
         wariant_rzis="porownawczy",
@@ -162,6 +162,29 @@ def test_spolka_miesiac_w_otwartym_okresie_jest_otwarty(spolka: Spolka):
     )
     assert not zamkniecie_okresu.czy_miesiac_zamkniety(spolka.cfg, spolka.conn, _OKRES_NOWY)
     assert zamkniecie_okresu.czy_miesiac_zamkniety(spolka.cfg, spolka.conn, _OKRES_ZAMKNIETY)
+
+
+def test_spolka_okres_nie_kalendarzowy_zamyka_swoje_miesiace(spolka: Spolka):
+    """Okres obrotowy od lipca do czerwca: zamknięty zamyka miesiące od
+    lipca do czerwca, a nie rok kalendarzowy, i nie obejmuje miesiąca poza sobą."""
+    _zamknij_okres_2026(spolka)
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        spolka.conn,
+        kontekst=kontekst_testowy("okres nie kalendarzowy"),
+        nazwa="2027/2028",
+        data_od=date(2027, 7, 1),
+        data_do=date(2028, 6, 30),
+    )
+    okres = next(o for o in uslugi_ksiegi.okresy(spolka.conn) if o.nazwa == "2027/2028")
+    uslugi_ksiegi.zamknij_okres(
+        spolka.conn, kontekst=kontekst_testowy("zamknięcie okresu"), okres_id=okres.id
+    )
+    czy = zamkniecie_okresu.czy_miesiac_zamkniety
+    assert czy(spolka.cfg, spolka.conn, "2027-07")
+    assert czy(spolka.cfg, spolka.conn, "2028-06")
+    assert not czy(spolka.cfg, spolka.conn, "2027-06")
+    assert not czy(spolka.cfg, spolka.conn, "2028-07")
+    assert not czy(spolka.cfg, spolka.conn, "2025-03")
 
 
 def test_spolka_zmiana_daty_dokumentu_w_zamknietym_okresie_odmowa(spolka: Spolka, tmp_path: Path):
