@@ -219,7 +219,7 @@ def _profil_v7k(conn: sqlite3.Connection, *, czestotliwosc: str) -> None:
 
     podatki_profil.zaplanuj_zmiane(
         conn,
-        obowiazuje_od=date(2026, 7, 14),
+        obowiazuje_od=date(2026, 7, 1),
         forma_opodatkowania="liniowy",
         status_vat="czynny",
         czestotliwosc_jpk=czestotliwosc,
@@ -290,10 +290,10 @@ def test_v7m_odmawia_przy_metodzie_z_okresu_bez_wiersza_proby(
     tmp_path, conn, kontekst, status_vat, czestotliwosc, kod
 ):
     """Brama JPK_V7M patrzy na stan z OKRESU, nie na dzisiejszy status VAT. Okres
-    sierpnia 2026 trafia w profil kwartalny albo zwolniony (od 1.08), więc generacja i
+    sierpnia 2026 trafia w profil kwartalny albo zwolniony (od 1.07), więc generacja i
     wysyłka V7M odmawiają przed wierszem próby, a plik nie idzie do urzędu."""
     cfg = _cfg(tmp_path)
-    _profil_v7m_od(conn, status_vat=status_vat, czestotliwosc=czestotliwosc, od=date(2026, 8, 1))
+    _profil_v7m_od(conn, status_vat=status_vat, czestotliwosc=czestotliwosc, od=date(2026, 7, 1))
     _wstaw_deklaracje(conn, tmp_path, "2026-08")
 
     with pytest.raises(VatJpkError) as info:
