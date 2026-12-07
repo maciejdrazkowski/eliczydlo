@@ -42,6 +42,7 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.dokumenty.model import Dokument
 from eliczydlo.jpk import dane as jpk_dane
+from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.kpir import stan as kpir_stan
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
@@ -73,6 +74,7 @@ from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi.wejscie import operacja
+from eliczydlo.zlozenia import model as zlozenia_model
 
 
 
@@ -434,6 +436,48 @@ def zapisz_wplate(
         return id_nowy
 
 
+def _sprawdz_usuniecie_wplaty(conn: sqlite3.Connection, wplata: wplaty.Wplata) -> None:
+    """Odmawia usunięcia albo cofnięcia wpłaty, która weszła do zamkniętego miesiąca
+    albo do złożonego zeznania rocznego (PIT-36L albo PIT-36).
+
+    Zeznanie roczne to jedyny dokument, do którego wpłata wchodzi kwotą
+    (`podatki/wplaty.py`, `suma_zaplacona_*`). Składka zdrowotna odlicza się kasowo
+    w roku daty wpłaty, więc sprawdza rok tej daty oraz zamknięcie miesiąca okresu
+    i miesiąca daty wpłaty. Zaliczka PIT liczy się za rok okresu. VAT i zaliczka CIT
+    sprawdzają tylko zamknięcie okresu.
+
+    Świadomie NIE blokowane: wpłaty za DRA i JPK_V7M (te deklaracje nie czytają
+    wpłat, a odmowa zostawiłaby błędną wpłatę bez wyjścia) oraz kwartalny JPK_V7K
+    (brak predykatu złożenia). Spółka: domknięcie miesiąca w księgach handlowych
+    nie zapisuje `zamkniecie_miesiaca`, więc ta gałąź jej nie widzi.
+    """
+    miesiace = {wplata.okres}
+    if wplata.rodzaj == wplaty.RODZAJ_SKLADKA_ZDROWOTNA:
+        miesiace.add(wplata.data_wplaty.strftime("%Y-%m"))
+    for miesiac in sorted(miesiace):
+        if kpir_model.czy_miesiac_zamkniety(conn, miesiac):
+            raise NieprawidloweDaneError(
+                f"Wpłata {wplata.id} wchodzi w zamknięty miesiąc {miesiac}. Program nie usuwa "
+                "ani nie cofa wpłaty w zamkniętym miesiącu.\nCO ZROBIĆ: wpłata zostaje w rejestrze; "
+                "zmiana wymaga decyzji poza programem.",
+                kod="podatki.wplata_zamkniety_miesiac",
+            )
+    if wplata.rodzaj == wplaty.RODZAJ_SKLADKA_ZDROWOTNA:
+        rok = wplata.data_wplaty.year
+    elif wplata.rodzaj == wplaty.RODZAJ_ZALICZKA_PIT:
+        rok = int(wplata.okres[:4])
+    else:
+        return
+    if zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_PIT_ROCZNY, str(rok)):
+        raise NieprawidloweDaneError(
+            f"Wpłata {wplata.id} ({wplata.rodzaj}) weszła do zeznania rocznego za {rok} "
+            "(PIT-36L albo PIT-36), które jest złożone. Program nie usuwa ani nie cofa wpłaty "
+            "wchodzącej do złożonego zeznania.\nCO ZROBIĆ: wpłata zostaje w rejestrze; zmiana "
+            "podstawy zeznania wymaga korekty zeznania poza programem.",
+            kod="podatki.wplata_zlozone_zeznanie",
+        )
+
+
 def usun_wplate(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -462,9 +506,12 @@ def usun_wplate(
             raise NieprawidloweDaneError(
                 f"Wpłata {id_wplaty} jest wskazana przez decyzję o propozycji bankowej (pozycja "
                 f"wyciągu #{z_decyzji[0]}). Cofnij tę decyzję: python -m eliczydlo bank propozycje "
-                f"cofnij --pozycja {z_decyzji[0]}.",
+                f"cofnij --pozycja {z_decyzji[0]}, albo na ekranie Bank w sekcji „Rozstrzygnięte propozycje "
+                "wpisów” (przycisk „Cofnij decyzję”).",
                 kod="podatki.wplata_z_decyzji_bankowej",
             )
+        if istniejaca is not None:
+            _sprawdz_usuniecie_wplaty(conn, istniejaca)
         wplaty.usun(conn, id_wplaty)
         # Potwierdzenia przelewu zostają w rejestrze, ale nie wskazują już
         # wpłaty, której nie ma: wracają do leżących, a ten sam plik przy

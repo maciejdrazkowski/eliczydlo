@@ -662,11 +662,14 @@ def _wplata_do_dowiazania(
 ) -> int | None:
     """Id wpłaty z ewidencji, która JEST tym przelewem: niepowiązana, ten
     sam rodzaj, kwota równa, data z zestawu `daty` (waluty, księgowania albo
-    z formularza) i ten sam okres. Wpłata tego samego rodzaju, która zgadza się
-    kwotą albo datą, ale nie we wszystkim, odmawia zapisu: druga wpłata za ten
-    sam przelew to błąd uwagi 2, a wybór jednej z kilku to zgadywanie. Okres
-    nie jest filtrem: wpłata z innym okresem przy zgodnej kwocie i dacie też
-    jest odmową, a nie drugą wpłatą."""
+    z formularza) i ten sam okres.
+
+    Bliska (odmowa `bank.wplata_bliska`) jest wpłata tego samego rodzaju, która
+    zgadza się kwotą i datą naraz przy innym okresie, albo która ma ten sam
+    okres i zgadza się kwotą lub datą. Sama zgodna kwota przy innym okresie nie
+    jest bliskością: stała składka zdrowotna ma tę samą kwotę co miesiąc, a
+    każdy miesiąc to osobna wpłata. Druga wpłata za ten sam przelew to błąd
+    uwagi 2, a wybór jednej z kilku to zgadywanie."""
     dokladne: list[int] = []
     bliskie: list[int] = []
     for w in conn.execute(
@@ -678,7 +681,7 @@ def _wplata_do_dowiazania(
         okres_zgodny = str(w["okres"]) == okres
         if kwota_zgodna and data_zgodna and okres_zgodny:
             dokladne.append(int(w["id"]))
-        elif kwota_zgodna or data_zgodna:
+        elif (kwota_zgodna and data_zgodna) or (okres_zgodny and (kwota_zgodna or data_zgodna)):
             bliskie.append(int(w["id"]))
     if len(dokladne) > 1:
         raise BankError(

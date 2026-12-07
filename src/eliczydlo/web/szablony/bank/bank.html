@@ -108,7 +108,7 @@
                 </div>
                 <div class="pole">
                   <label for="ok-{{ p.id }}">{% if p.okres == "nieznany" %}Okres wpłaty RRRR-MM (wymagany: propozycja go nie podaje){% else %}Okres wpłaty RRRR-MM (puste = z propozycji, dziś: {{ p.okres }}){% endif %}</label>
-                  <input type="text" id="ok-{{ p.id }}" name="okres" placeholder="RRRR-MM">
+                  <input type="text" id="ok-{{ p.id }}" name="okres" placeholder="RRRR-MM"{% if p.okres == "nieznany" %} required{% endif %}>
                 </div>
                 <div class="pole">
                   <label for="dw-{{ p.id }}">Data wpłaty (puste = z propozycji)</label>
@@ -118,7 +118,7 @@
                 {% if p.rodzaj == "zus" %}
                 <div class="pole">
                   <label for="kz-{{ p.id }}">Składka zdrowotna z tego przelewu (wymagana, bez wartości domyślnej; przelew może obejmować też składki społeczne)</label>
-                  <input type="text" id="kz-{{ p.id }}" name="kwota_zdrowotnej" inputmode="decimal" placeholder="np. 314,96">
+                  <input type="text" id="kz-{{ p.id }}" name="kwota_zdrowotnej" inputmode="decimal" placeholder="np. 314,96" required>
                 </div>
                 {% endif %}
                 <button type="submit">Zatwierdź</button>

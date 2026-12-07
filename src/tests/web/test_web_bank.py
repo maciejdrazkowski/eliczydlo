@@ -516,13 +516,20 @@ def test_skladka_zus_na_stronie_wymaga_kwoty_zdrowotnej_i_zapisuje_tylko_ja(klie
     assert baza_ksiegowa.execute("SELECT count(*) FROM wplata").fetchone()[0] == 0
     assert baza_ksiegowa.execute("SELECT count(*) FROM bank_propozycja_decyzja").fetchone()[0] == 0
 
+    # Uwaga 3 (MEDIUM): poprawione wysłanie idzie TYM SAMYM tokenem, bo odmowa domeny
+    # zwalnia token. Trzecie wysłanie po sukcesie to powtórka, a nie druga wpłata.
     odp = klient.post(
         "/bank/propozycja-zatwierdz",
-        data={**dane, "token_operacji": TOKEN + "2", "kwota_zdrowotnej": "200,00"},
+        data={**dane, "token_operacji": TOKEN, "kwota_zdrowotnej": "200,00"},
     )
     assert odp.status_code == 200 and "wpłata id=" in odp.text
     wiersze = wplaty.lista(baza_ksiegowa, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA)
     assert len(wiersze) == 1 and wiersze[0].kwota == Decimal("200.00")
+    powtorka = klient.post(
+        "/bank/propozycja-zatwierdz",
+        data={**dane, "token_operacji": TOKEN, "kwota_zdrowotnej": "200,00"},
+    )
+    assert "nie została wykonana drugi raz" in powtorka.text
     assert baza_ksiegowa.execute("SELECT count(*) FROM wplata").fetchone()[0] == 1
 
 

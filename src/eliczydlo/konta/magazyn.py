@@ -264,6 +264,23 @@ def zakoncz_token(conn: sqlite3.Connection, token: str, wynik: dict[str, Any]) -
     conn.execute("COMMIT")
 
 
+def zwolnij_token(conn: sqlite3.Connection, token: str) -> None:
+    """Zwalnia rezerwację `w_toku` po odmowie, która nic nie zmieniła. Poprawione
+    ponowne wysłanie z tym samym tokenem wykonuje operację od nowa. Token bez
+    rezerwacji `w_toku` to odmowa, jak w `zakoncz_token`."""
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        zmienione = conn.execute(
+            "DELETE FROM token_operacji WHERE token = ? AND stan = 'w_toku'", (token,)
+        ).rowcount
+        if zmienione != 1:
+            raise KontoError(f"Token {token[:8]}… nie czeka na wynik (brak rezerwacji albo już zakończony).", kod="konto.magazyn")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    conn.execute("COMMIT")
+
+
 def zapisz_logowanie(
     conn: sqlite3.Connection,
     *,

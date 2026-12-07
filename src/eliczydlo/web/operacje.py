@@ -17,6 +17,7 @@ from typing import Any, Literal
 
 from fastapi import HTTPException
 
+from eliczydlo.bledy import BazaError
 from eliczydlo.konta import magazyn
 from eliczydlo.web.formaty import BLAD_PROGRAMU, ODMOWY_DOMENOWE, opis_odmowy
 from eliczydlo.web.ustawienia import UstawieniaWeb
@@ -40,7 +41,12 @@ def sprawdz_token(token: str) -> str:
 
 
 def jednorazowo(
-    ust: UstawieniaWeb, operacja: str, token: str, wykonaj: Callable[[], dict[str, Any]]
+    ust: UstawieniaWeb,
+    operacja: str,
+    token: str,
+    wykonaj: Callable[[], dict[str, Any]],
+    *,
+    odmowa_zwalnia_token: bool = False,
 ) -> tuple[dict[str, Any], StanOperacji]:
     """Wykonuje operację lokalną najwyżej raz na token.
 
@@ -48,7 +54,13 @@ def jednorazowo(
     zwróci wyniku innej. Odmowa operacji (wyjątek) też jest wynikiem i
     powtórka dostaje tę samą odmowę. Treść odmowy pokazuje tylko wyjątek
     domenowy (`ODMOWY_DOMENOWE`); inny wyjątek to „Błąd programu”, a jego
-    ślad trafia do logu."""
+    ślad trafia do logu.
+
+    `odmowa_zwalnia_token` (tylko trasa, której serwis jest atomowy i idempotentny
+    domenowo, np. zatwierdzenie propozycji banku): odmowa domeny zwalnia token zamiast
+    go zamyka, bo nic nie zostało zapisane i poprawione wysłanie ma wykonać się.
+    Odmowa `BazaError` (może oznaczać częściowy zapis) i błąd programu zawsze
+    zamykają token."""
     klucz = f"{operacja}:{sprawdz_token(token)}"
     with baza_kont(ust) as web:
         stan = magazyn.zarezerwuj_token(web, klucz)
@@ -67,6 +79,10 @@ def jednorazowo(
         wynik = wykonaj()
     except ODMOWY_DOMENOWE as blad:  # odmowa domeny też jest wynikiem tokenu
         wynik = {"blad": opis_odmowy(blad)}
+        if odmowa_zwalnia_token and not isinstance(blad, BazaError):
+            with baza_kont(ust) as web:
+                magazyn.zwolnij_token(web, klucz)
+            return wynik, "wykonano"
     except Exception:  # noqa: BLE001 — błąd programu też zamyka token, ale bez treści wyjątku na ekranie
         log.exception("Operacja %s: błąd programu", klucz.partition(":")[0])
         wynik = {"blad": BLAD_PROGRAMU}

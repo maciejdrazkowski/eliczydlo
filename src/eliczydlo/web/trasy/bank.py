@@ -402,8 +402,15 @@ def zatwierdz_propozycje(
                 }
             return {"tekst": f"pozycja #{wynik.pozycja_id}: zapisano klasyfikację „{wynik.rodzaj}”."}
 
+        # Odmowa domeny zwalnia token: serwis odmawia przed zapisem (transakcja się
+        # wycofuje), a idempotencja decyzji (`bank.propozycja_rozstrzygnieta`) chroni
+        # przed podwójną wpłatą. Dzięki temu poprawione pole wysyła się tym samym tokenem.
         wynik, stan = operacje.jednorazowo(
-            kon.ust, f"bank_propozycja_zatwierdz:{pozycja}", token_operacji, wykonaj
+            kon.ust,
+            f"bank_propozycja_zatwierdz:{pozycja}",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
         )
     return odpowiedz_wyniku(request, "Zatwierdzenie propozycji wpisu", wynik, stan)
 

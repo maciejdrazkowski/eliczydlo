@@ -270,7 +270,11 @@ python -m eliczydlo bank propozycje zatwierdz --pozycja ID [--okres RRRR-MM] [--
     Zatwierdza propozycję: wpłata (podatek albo składka zdrowotna) albo
     klasyfikacja prowizji. Składka ZUS wymaga `--kwota-zdrowotnej`. Wpłata
     ręczna o tym samym rodzaju, kwocie, dacie i okresie zostaje dowiązana, nie
-    dublowana; wpłata zgodna tylko w części odmawia zapisu.
+    dublowana. Odmowę `bank.wplata_bliska` daje wpłata tego samego rodzaju, która
+    zgadza się kwotą i datą naraz przy innym okresie, albo ma ten sam okres i zgadza
+    się kwotą lub datą. Sama zgodna kwota przy innym okresie nie odmawia: stała
+    składka zdrowotna co miesiąc to osobne wpłaty. Odmowa domeny na stronie zwalnia
+    token formularza, więc poprawione pole można wysłać ponownie tym samym tokenem.
 
 python -m eliczydlo bank propozycje odrzuc --pozycja ID
     Odrzuca propozycję; pozycja znika z listy, a decyzję cofa `propozycje cofnij`.
@@ -280,6 +284,11 @@ python -m eliczydlo bank propozycje cofnij --pozycja ID
     utworzona przez zatwierdzenie zostaje usunięta (jednym przebiegiem z decyzją);
     wpłata tylko dowiązana zostaje w ewidencji, odpięta od pozycji. Ten sam
     skutek daje przycisk „Cofnij decyzję” w oknie i na stronie Banku.
+    Usunięcie wpłaty utworzonej odmawia, gdy jej miesiąc jest zamknięty albo gdy
+    za rok wpłaty złożono PIT-36L albo PIT-36 (składka zdrowotna: rok daty wpłaty,
+    zaliczka PIT: rok okresu). Odmowa cofa też kasowanie decyzji: pozycja zostaje
+    rozstrzygnięta, a wpłata na miejscu. DRA i JPK nie blokują, bo wpłata nie
+    wchodzi do tych deklaracji. Odpięcie wpłaty dowiązanej nie jest blokowane.
 
 python -m eliczydlo bank propozycje decyzje [--okres RRRR-MM]
     Wypisuje rozstrzygnięte propozycje (zatwierdzone i odrzucone) z numerem pozycji
