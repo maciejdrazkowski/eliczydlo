@@ -263,7 +263,8 @@ def test_spolka_nie_dostaje_kalendarza(spolka, rejestr_do_konca_2027):
 
     with pytest.raises(NieprawidloweDaneError) as blad:
         monitoring.potwierdz(
-            spolka.conn, ROZPORZADZENIE_2027, cfg=spolka.cfg, dzisiaj=dzien, kontekst=_kontekst()
+            spolka.conn, ROZPORZADZENIE_2027, cfg=spolka.cfg, dzisiaj=dzien,
+            kontekst=kontekst_testowy("potwierdzenie przeglądu kalendarza", nip=spolka.nip),
         )
     assert blad.value.kod == "monitoring.pozycja_nieaktualna"
     assert spolka.conn.execute("SELECT count(*) FROM monitoring_potwierdzenia").fetchone()[0] == 0

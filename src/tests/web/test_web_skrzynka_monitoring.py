@@ -72,7 +72,6 @@ def test_pozycja_spoza_skrzynki_daje_409_bez_wpisu(klient, csrf_sesji, ustawieni
     assert liczba_dziennika(ustawienia, "monitoring_potwierdzony") == przed
 
 
-@pokrywa_mutacje("potwierdz_monitoring")
 def test_strona_skrzynki_pokazuje_przycisk_przegladu_przy_pozycji_kalendarza(
     klient, csrf_sesji, monkeypatch, rejestr_do_konca_2027
 ):
