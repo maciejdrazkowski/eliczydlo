@@ -35,6 +35,7 @@ zero VAT-u.
 from __future__ import annotations
 
 import calendar
+import re
 import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -77,6 +78,9 @@ _KODY_NIEZNANEJ_CIT: frozenset[str] = frozenset(
 )
 
 Status = Literal["kwota", "nieznana", "nie_dotyczy"]
+
+_OKRES = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
+_POWOD_BEZ_FAKTURY = "wpłata nie jest dopasowana do żadnej faktury sprzedaży"
 
 
 @dataclass(frozen=True)
@@ -143,14 +147,16 @@ def _ostatni_dzien(okres: str) -> date:
 
 @dataclass(frozen=True)
 class WierszWplatyKlienta:
-    """Jedna wpłata klienta (wpływ w wyciągu) miesiąca.
+    """Jeden wiersz wpłat klienta miesiąca: wpłaty jednej faktury sprzedaży
+    (suma w `kwota_tekst`) albo jedna wpłata bez dopasowania do faktury.
 
-    `vat` to kwota VAT z dopasowanej faktury sprzedaży — dokładnie ta
-    sama liczba, którą program policzył przy wystawieniu, nigdy podział
-    brutto „z głowy”. `faktura` jest pusta, gdy wpłata nie ma
-    dopasowania (wtedy `vat` jest „nieznana”). Kwoty jako `Decimal`:
-    okno i strona biorą `vat_tekst`/`kwota_tekst`, których nie wolno im
-    liczyć (reguła 3 testu architektury)."""
+    `vat` to kwota VAT tej faktury — dokładnie ta sama liczba, którą
+    program policzył przy wystawieniu, nigdy podział brutto „z głowy”.
+    Liczy się raz na fakturę, nie raz na wpłatę. `faktura` jest pusta,
+    gdy wpłata nie ma dopasowania (wtedy `vat` jest `None` i `powod_vat`
+    mówi dlaczego). Kwoty jako `Decimal`: okno i strona biorą
+    `vat_tekst`/`kwota_tekst`, których nie wolno im liczyć (reguła 3
+    testu architektury)."""
 
     pozycja_id: int
     data: str
@@ -167,10 +173,11 @@ class DaneIleOdlozyc:
     per wpłata, rezerwa miesiąca (VAT, PIT, zdrowotna) i uwagi.
 
     `pit`/`zdrowotna` są kwotami ZA CAŁY miesiąc (`uwagi` niesie to
-    zdanie); `vat` sumuje VAT z faktur dopasowanych do wpłat miesiąca i
-    jest „nieznana”, gdy CHOĆ JEDNA wpłata nie ma dopasowania — suma z
-    nieznanym składnikiem nie jest sumą. `razem` łączy trzy składniki i
-    znika w „—”, gdy którykolwiek jest nieznany."""
+    zdanie); `vat` sumuje VAT faktur wpłaconych w miesiącu i jest
+    „nieznana”, gdy CHOĆ JEDNA faktura jest wpłacona częściowo, nadpłacona
+    albo wpłata nie ma dopasowania — suma z nieznanym składnikiem nie jest
+    sumą. `razem` łączy trzy składniki i znika w „—”, gdy którykolwiek jest
+    nieznany."""
 
     okres: str
     wplaty: tuple[WierszWplatyKlienta, ...]
@@ -181,17 +188,72 @@ class DaneIleOdlozyc:
     uwagi: tuple[str, ...]
 
 
+def _wiersz_bez_faktury(w: sqlite3.Row) -> WierszWplatyKlienta:
+    """Wpłata bez dopasowanej faktury: VAT nie wiadomo, bo nie wiadomo, z czego."""
+    return WierszWplatyKlienta(
+        pozycja_id=int(w["id"]),
+        data=str(w["data_waluty"]),
+        kwota_tekst=f"{formatuj_kwote(Decimal(str(w['kwota'])))} zł",
+        faktura="",
+        vat_tekst="—",
+        vat=None,
+        powod_vat=_POWOD_BEZ_FAKTURY,
+    )
+
+
+def _wiersz_faktury(wplaty: list[sqlite3.Row]) -> WierszWplatyKlienta:
+    """Faktura z jej wpłatami miesiąca. Kwota to SUMA wpłat za nią, a VAT
+    faktury jest pewny tylko wtedy, gdy ta suma równa się brutto faktury.
+    Wpłata częściowa albo nadpłata to „nieznana” z powodem: VAT proporcjonalny
+    do wpłaty byłby drugim silnikiem podatkowym."""
+    pierwsza = wplaty[0]
+    suma = sum((Decimal(str(w["kwota"])) for w in wplaty), Decimal("0"))
+    numer = str(pierwsza["numer"]) if pierwsza["numer"] else ""
+    vat: Decimal | None
+    powod = ""
+    if pierwsza["vat"] in (None, "") or pierwsza["brutto"] in (None, ""):
+        vat = None
+        powod = "dopasowana faktura nie ma kwoty VAT"
+    elif Decimal(str(pierwsza["brutto"])) != suma:
+        vat = None
+        brutto = Decimal(str(pierwsza["brutto"]))
+        powod = (
+            f"wpłaty za fakturę {numer} w tym miesiącu dają "
+            f"{formatuj_kwote(suma)} zł, a jej brutto to "
+            f"{formatuj_kwote(brutto)} zł; VAT z faktury liczy się dopiero, "
+            "gdy wpłaty pokrywają ją w całości"
+        )
+    else:
+        vat = Decimal(str(pierwsza["vat"]))
+    liczba = len(wplaty)
+    return WierszWplatyKlienta(
+        pozycja_id=int(pierwsza["id"]),
+        data=max(str(w["data_waluty"]) for w in wplaty),
+        kwota_tekst=f"{formatuj_kwote(suma)} zł",
+        faktura=numer if liczba == 1 else f"{numer}, wpłat: {liczba}",
+        vat_tekst=f"{formatuj_kwote(vat)} zł" if vat is not None else "—",
+        vat=vat,
+        powod_vat=powod,
+    )
+
+
 def _wplaty_klientow(
     conn: sqlite3.Connection, okres: str
-) -> tuple[tuple[WierszWplatyKlienta, ...], Skladnik]:
-    """Wpływy miesiąca z `wyciag_pozycja` i ich VAT z dopasowanych
-    faktur. `(wiersze, składnik-sumy-VAT)`; składnik sumy jest
-    „nieznana”, gdy którakolwiek wpłata nie ma pewnej kwoty VAT."""
+) -> tuple[tuple[WierszWplatyKlienta, ...], Skladnik, int]:
+    """Wpływy miesiąca z `wyciag_pozycja`, zebrane w wiersze PO FAKTURZE, i VAT
+    tych faktur. Zwraca `(wiersze, składnik sumy VAT, liczba wpływów
+    oznaczonych w wyciągu jako „brak dopasowania”)`. Oznaczone wpływy nie są
+    wpłatami klientów: pomijane w wierszach i w rezerwie.
+
+    Wiersz to faktura, nie pojedyncza wpłata, więc VAT faktury wchodzi do sumy
+    raz, choćby za nią były dwie wpłaty (zaliczka i reszta)."""
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
         """
         SELECT w.id, w.data_waluty, w.kwota, w.faktura_sprzedazy_id,
-               f.numer, f.vat
+               f.numer, f.vat, f.brutto,
+               EXISTS (SELECT 1 FROM wyciag_pozycja_bez_dopasowania AS b
+                        WHERE b.pozycja_id = w.id) AS brak_dopasowania
           FROM wyciag_pozycja AS w
           LEFT JOIN faktura_sprzedazy AS f ON f.id = w.faktura_sprzedazy_id
          WHERE substr(w.data_waluty, 1, 7) = ?
@@ -204,44 +266,36 @@ def _wplaty_klientow(
     # wyszłoby prawdą). Dokładną decyzję bierze Decimal, jak w
     # `bank.dopasowanie.dopasuj_pozycje`.
     wiersze = [w for w in wiersze if Decimal(str(w["kwota"])) > 0]
-    gotowe: list[WierszWplatyKlienta] = []
-    suma_vat = Decimal("0")
-    suma_znana = True
-    powod_nieznanej = ""
+    oznaczone = [w for w in wiersze if w["brak_dopasowania"]]
+    wiersze = [w for w in wiersze if not w["brak_dopasowania"]]
+    po_fakturze: dict[int, list[sqlite3.Row]] = {}
     for w in wiersze:
-        vat: Decimal | None
+        if w["faktura_sprzedazy_id"] is not None:
+            po_fakturze.setdefault(int(w["faktura_sprzedazy_id"]), []).append(w)
+
+    gotowe: list[WierszWplatyKlienta] = []
+    widziane: set[int] = set()
+    for w in wiersze:
         if w["faktura_sprzedazy_id"] is None:
-            vat = None
-            powod = "wpłata nie jest dopasowana do żadnej faktury sprzedaży"
-            suma_znana = False
-            powod_nieznanej = powod
-        elif w["vat"] in (None, ""):
-            vat = None
-            powod = "dopasowana faktura nie ma kwoty VAT"
-            suma_znana = False
-            powod_nieznanej = powod
+            gotowe.append(_wiersz_bez_faktury(w))
+            continue
+        faktura_id = int(w["faktura_sprzedazy_id"])
+        if faktura_id not in widziane:
+            widziane.add(faktura_id)
+            gotowe.append(_wiersz_faktury(po_fakturze[faktura_id]))
+
+    suma_vat = Decimal("0")
+    powod_nieznanej = ""
+    for wiersz in gotowe:
+        if wiersz.vat is None:
+            powod_nieznanej = powod_nieznanej or wiersz.powod_vat
         else:
-            vat = Decimal(str(w["vat"]))
-            powod = ""
-            suma_vat += vat
-        gotowe.append(
-            WierszWplatyKlienta(
-                pozycja_id=int(w["id"]),
-                data=str(w["data_waluty"]),
-                kwota_tekst=f"{formatuj_kwote(Decimal(str(w['kwota'])))} zł",
-                faktura=str(w["numer"]) if w["numer"] else "",
-                vat_tekst=(
-                    f"{formatuj_kwote(vat)} zł" if vat is not None else "—"
-                ),
-                vat=vat,
-                powod_vat=powod,
-            )
-        )
-    if suma_znana:
-        # Brak wpłat w miesiącu to też znany wynik: żadna wpłata nie
-        # niesie VAT-u do odłożenia, zero jest faktem z wyciągów.
-        return tuple(gotowe), Skladnik.kwota_z(suma_vat)
-    return tuple(gotowe), Skladnik.nieznana(powod_nieznanej)
+            suma_vat += wiersz.vat
+    # Brak wpłat w miesiącu to też znany wynik: żadna wpłata nie niesie VAT-u
+    # do odłożenia, zero jest faktem z wyciągów.
+    if powod_nieznanej:
+        return tuple(gotowe), Skladnik.nieznana(powod_nieznanej), len(oznaczone)
+    return tuple(gotowe), Skladnik.kwota_z(suma_vat), len(oznaczone)
 
 
 def _pit_i_zdrowotna_miesiaca(
@@ -285,6 +339,17 @@ def _pit_i_zdrowotna_miesiaca(
     )
 
 
+def sprawdz_okres(okres: str) -> None:
+    """Okres ekranu musi mieć postać RRRR-MM. Napis w innym kształcie
+    (np. „2026-3”) porównany jako tekst daje puste wpłaty i zero VAT-u
+    tam, gdzie wpłaty są, więc odmowa zamiast zgadywania."""
+    if not _OKRES.fullmatch(okres):
+        raise NieprawidloweDaneError(
+            f"Okres {okres!r} nie ma postaci RRRR-MM.",
+            kod="ile_odlozyc.okres_niepoprawny",
+        )
+
+
 def ile_odlozyc(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -300,12 +365,13 @@ def ile_odlozyc(
     klienta czytane są z wyciągów (`wyciag_pozycja`, wpływy). `dzisiaj`
     (domyślnie dziś) służy tylko opisowi „szacunek na dzień” — kwoty
     miesiąca od daty nie zależą."""
+    sprawdz_okres(okres)
     dzis = dzisiaj if dzisiaj is not None else date.today()
     prowadzi_ksiegi = ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
     if not prowadzi_ksiegi:
         sprawdz_okres_w_zakresie_dzialalnosci(cfg, okres)
 
-    wplaty_klientow, vat = _wplaty_klientow(conn, okres)
+    wplaty_klientow, vat, oznaczone = _wplaty_klientow(conn, okres)
     pit, zdrowotna = _pit_i_zdrowotna_miesiaca(
         cfg, conn, okres, prowadzi_ksiegi=prowadzi_ksiegi
     )
@@ -326,11 +392,17 @@ def ile_odlozyc(
             "przez program: przy kilku wpłatach w miesiącu nie sumuje "
             "się ich po wierszach."
         )
-    bez_dopasowania = [w for w in wplaty_klientow if w.powod_vat]
-    if bez_dopasowania:
+    bez_pewnego_vat = [w for w in wplaty_klientow if w.powod_vat]
+    if bez_pewnego_vat:
         uwagi.append(
-            f"Bez kwoty VAT jest {len(bez_dopasowania)} wpłata — dopasuj "
-            "je do faktur na ekranie Bank, żeby rezerwa była pełna."
+            f"Pozycje bez pewnej kwoty VAT: {len(bez_pewnego_vat)} (powód przy "
+            "każdej w kolumnie VAT). Dopasowanie wpłaty do faktury robi się na "
+            "ekranie Bank; rezerwa VAT jest pełna dopiero po ich rozstrzygnięciu."
+        )
+    if oznaczone:
+        uwagi.append(
+            "Wpływy oznaczone w wyciągu jako „brak dopasowania” do faktury "
+            f"({oznaczone}) nie są wpłatami klientów i nie wchodzą do rezerwy."
         )
     return DaneIleOdlozyc(
         okres=okres,
@@ -456,8 +528,9 @@ def _okres_obrotowy_miesiaca(
 def _cit_wiersz(
     conn: sqlite3.Connection, rok: int, do_m: int
 ) -> Skladnik:
-    """Należne CIT na dziś: saldo (`do_zaplaty`) zaliczki narastająco za
-    OSTATNI miesiąc zaliczkowy kartoteki CIT w zasięgu — kwartalnik
+    """Należne CIT na dziś: podatek narastająco do OSTATNIEGO miesiąca
+    zaliczkowego kartoteki CIT w zasięgu (`podatek_narastajaco` z tej samej
+    funkcji co zakładka CIT), przed odjęciem zaliczek zapłaconych. Kwartalnik
     nie ma czego płacić, dopóki nie minie kwartał, więc brak miesiąca
     zaliczkowego to prawdziwe zero, nie „nieznana”."""
     ostatni_miesiac = f"{rok}-{do_m:02d}"
@@ -475,11 +548,13 @@ def _cit_wiersz(
         zaliczka_months = [m for m in miesiace if m <= ostatni_miesiac]
         if not zaliczka_months:
             return Skladnik.kwota_z(Decimal("0"))
-        return Skladnik.kwota_z(
-            uslugi_cit.zaliczka(
-                conn, okres_id=okres_obrotowy.id, miesiac=zaliczka_months[-1]
-            ).do_zaplaty
+        zaliczka = uslugi_cit.zaliczka(
+            conn, okres_id=okres_obrotowy.id, miesiac=zaliczka_months[-1]
         )
+        # Należne PRZED odjęciem zaliczek zapłaconych: je odejmuje `_roznica`
+        # od wpłat roku. `do_zaplaty` już je odejmuje, więc byłoby drugie
+        # odjęcie tej samej wpłaty.
+        return Skladnik.kwota_z(zaliczka.podatek_narastajaco)
     except (PodatkiError, NieprawidloweDaneError) as blad:
         if blad.kod not in _KODY_NIEZNANEJ_CIT:
             raise

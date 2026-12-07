@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
@@ -47,7 +48,11 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
-from eliczydlo.uslugi.ile_odlozyc import DaneIleOdlozyc, DaneZestawieniaRocznego
+from eliczydlo.uslugi.ile_odlozyc import (
+    DaneIleOdlozyc,
+    DaneZestawieniaRocznego,
+    sprawdz_okres,
+)
 
 _POL_WPLATY = "ile_odlozyc_wplaty"
 _POL_ZESTAWIENIE = "ile_odlozyc_zestawienie"
@@ -69,6 +74,8 @@ class EkranIleOdlozyc(QWidget):
         )
         self._dane: DaneIleOdlozyc | None = None
         self._zestawienie: DaneZestawieniaRocznego | None = None
+        # Ile odczytów z bieżącego „Pokaż” jeszcze nie wróciło (wynik albo błąd).
+        self._odczyty_w_toku = 0
 
         self._naglowek = naglowek_ekranu("Ile odłożyć")
 
@@ -186,6 +193,15 @@ class EkranIleOdlozyc(QWidget):
         okres = self._okres()
         if okres is None:
             return
+        try:
+            sprawdz_okres(okres)
+        except NieprawidloweDaneError as blad:
+            # Zły okres nie zakłada zasłony: żaden odczyt nie zostanie wysłany.
+            pokaz_blad_domenowy(self, blad)
+            return
+        self._dane = None
+        self._zestawienie = None
+        self._odczyty_w_toku = 2
         self._pokazano_wyniki(True)
         self._ustaw_zajety(True)
         # Dwa odczyty tej samej funkcji domenowej co strona i CLI; żaden
@@ -209,16 +225,17 @@ class EkranIleOdlozyc(QWidget):
         if id_polecenia == _POL_WPLATY:
             self._dane = wynik  # type: ignore[assignment]
             self._pokaz_wplaty(wynik)  # type: ignore[arg-type]
-            self._moze_ukryj_zajetosc()
+            self._zakoncz_odczyt()
         elif id_polecenia == _POL_ZESTAWIENIE:
             self._zestawienie = wynik  # type: ignore[assignment]
             self._pokaz_zestawienie(wynik)  # type: ignore[arg-type]
-            self._moze_ukryj_zajetosc()
+            self._zakoncz_odczyt()
 
-    def _moze_ukryj_zajetosc(self) -> None:
-        # Zasłona znika dopiero, gdy oba odczyty wrócą — pośredni stan
-        # bez jednej z kart wyglądałby jak wynik, a jest półproduktem.
-        if self._dane is not None and self._zestawienie is not None:
+    def _zakoncz_odczyt(self) -> None:
+        # Zasłona schodzi, gdy zakończą się OBA odczyty, każdy wynikiem albo
+        # błędem. Błąd jednego nie może zostawić ekranu pod „Wczytywanie…”.
+        self._odczyty_w_toku = max(self._odczyty_w_toku - 1, 0)
+        if self._odczyty_w_toku == 0:
             self._ustaw_zajety(False)
 
     def _pokaz_wplaty(self, dane: DaneIleOdlozyc) -> None:
@@ -259,9 +276,12 @@ class EkranIleOdlozyc(QWidget):
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:
         # Zapadka: wynik zaległego zlecenia sprzed przełączenia podmiotu
-        # nie dotyka ekranu (patrz `_blad_wplat`).
+        # nie dotyka ekranu (patrz `_blad_wplat`), więc nie wróci i nie zejmie
+        # zasłony: licznik zerujemy tu, zasłona schodzi od razu.
         self._dane = None
         self._zestawienie = None
+        self._odczyty_w_toku = 0
+        self._ustaw_zajety(False)
         self._tabela_wplat.setRowCount(0)
         self._tabela_zestawienia.setRowCount(0)
         self._baner.setText(
@@ -284,7 +304,7 @@ class EkranIleOdlozyc(QWidget):
         self._etykieta_zdrowotna.setText("Składka zdrowotna: NIE WIADOMO — błąd wczytywania.")
         self._etykieta_razem.setText("Odłóż razem: NIE WIADOMO — błąd wczytywania.")
         self._etykieta_uwagi.setText("")
-        self._moze_ukryj_zajetosc()
+        self._zakoncz_odczyt()
         pokaz_blad_domenowy(self, wyjatek)
 
     def _blad_zestawienia(self, id_polecenia: object, wyjatek: BaseException) -> None:
@@ -295,7 +315,7 @@ class EkranIleOdlozyc(QWidget):
         self._etykieta_zestawienie_uwagi.setText(
             "NIE WIADOMO — błąd wczytywania zestawienia. Zmień okres albo spróbuj ponownie."
         )
-        self._moze_ukryj_zajetosc()
+        self._zakoncz_odczyt()
         pokaz_blad_domenowy(self, wyjatek)
 
     # --- stan przycisków ---

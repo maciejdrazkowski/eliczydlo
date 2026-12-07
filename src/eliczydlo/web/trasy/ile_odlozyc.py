@@ -85,7 +85,11 @@ def ile_odlozyc(request: Request) -> Response:
         okres = okres_ekranu(request, kon.teraz)
         dane, odmowa = odczyt_lub_odmowa(
             lambda: polecenia.pobierz_ile_odlozyc(
-                kon.cfg, kon.conn, okres, kontekst=kon.kontekst("ile odłożyć")
+                kon.cfg,
+                kon.conn,
+                okres,
+                kontekst=kon.kontekst("ile odłożyć"),
+                dzisiaj=kon.teraz.date(),
             )
         )
         zestawienie, odmowa_zestawienia = odczyt_lub_odmowa(
@@ -94,6 +98,7 @@ def ile_odlozyc(request: Request) -> Response:
                 kon.conn,
                 int(okres[:4]),
                 kontekst=kon.kontekst("należne a wpłacone w roku"),
+                dzisiaj=kon.teraz.date(),
             )
         )
         kontekst: dict[str, object] = {

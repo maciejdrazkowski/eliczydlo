@@ -48,13 +48,14 @@
       <div class="podpis">Składka zdrowotna<span class="wizualnie-ukryty">: </span></div>
       <div class="wartosc">{{ dane.zdrowotna.napis }}</div>
     </div>
-    <div class="kafelek kafelek-ok">
+    <div class="kafelek {% if dane.razem.nieznana == 'True' %}kafelek-uwaga{% else %}kafelek-ok{% endif %}">
       <span class="kafelek-ikona" aria-hidden="true"><svg class="ikona"><use href="{{ statyka('ikony.svg') }}#ok"/></svg></span>
       <div class="podpis">Odłóż razem<span class="wizualnie-ukryty">: </span></div>
       <div class="wartosc">{{ dane.razem.napis }}</div>
     </div>
   </div>
-  {% if dane.pit.powod %}<p class="podtytul">PIT i składka: {{ dane.pit.powod }}</p>{% endif %}
+  {% if dane.pit.powod %}<p class="podtytul">PIT (zaliczka): {{ dane.pit.powod }}</p>{% endif %}
+  {% if dane.zdrowotna.powod %}<p class="podtytul">Składka zdrowotna: {{ dane.zdrowotna.powod }}</p>{% endif %}
   {% if dane.vat.powod %}<p class="podtytul">VAT: {{ dane.vat.powod }}.</p>{% endif %}
   {% for uwaga in dane.uwagi %}<p class="podtytul">{{ uwaga }}</p>{% endfor %}
 </section>

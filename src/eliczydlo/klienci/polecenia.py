@@ -2734,21 +2734,32 @@ def pobierz_prognoze_gotowki(
 
 
 def pobierz_ile_odlozyc(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    kontekst: Kontekst,
+    dzisiaj: date | None = None,
 ) -> uslugi_ile_odlozyc.DaneIleOdlozyc:
     """Czysty odczyt rezerwy miesiąca dla ekranu „Ile odłożyć” (okno i
     strona): `uslugi.ile_odlozyc.ile_odlozyc`, ta sama funkcja co pod CLI
-    `podatki ile-odlozyc`."""
-    return uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, okres)
+    `podatki ile-odlozyc`. `dzisiaj` podaje wołający (strona: zegar strony),
+    domyślnie zegar systemu."""
+    return uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, okres, dzisiaj=dzisiaj)
 
 
 def pobierz_zestawienie_nalezne_wplacone(
-    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    rok: int,
+    *,
+    kontekst: Kontekst,
+    dzisiaj: date | None = None,
 ) -> uslugi_ile_odlozyc.DaneZestawieniaRocznego:
     """Czysty odczyt zestawienia „należne a wpłacone na dziś” za `rok` —
     `uslugi.ile_odlozyc.zestawienie_roczne`, ta sama funkcja co pod CLI
-    `podatki ile-odlozyc`."""
-    return uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, rok)
+    `podatki ile-odlozyc`. `dzisiaj` jak w `pobierz_ile_odlozyc`."""
+    return uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, rok, dzisiaj=dzisiaj)
 
 
 def zapisz_kod_qr_przelewu(
