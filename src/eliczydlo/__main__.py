@@ -6571,6 +6571,41 @@ def _polecenie_dokumenty_nie_duplikat(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_monitoring_stan(args: argparse.Namespace) -> int:
+    """`monitoring stan` — kalendarz publikacji na dzień, czysty odczyt
+    (`uslugi.monitoring.raport_kalendarza`)."""
+    from datetime import date
+
+    from eliczydlo.uslugi import monitoring as uslugi_monitoring
+
+    dzien = date.fromisoformat(args.na_dzien) if args.na_dzien else date.today()
+    _, conn = _otworz_baze(args)
+    try:
+        wiersze = uslugi_monitoring.raport_kalendarza(conn, dzisiaj=dzien)
+    finally:
+        conn.close()
+    for wiersz in wiersze:
+        print(wiersz)
+    return 0
+
+
+def _polecenie_monitoring_potwierdz(args: argparse.Namespace) -> int:
+    """`monitoring potwierdz --pozycja …` — człowiek przejrzał publikację
+    (`uslugi.monitoring.potwierdz`): pozycja znika ze skrzynki, ślad zostaje
+    w dzienniku zdarzeń."""
+    from eliczydlo.uslugi import monitoring as uslugi_monitoring
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wiersz_id = uslugi_monitoring.potwierdz(
+            conn, args.pozycja, kontekst=_kontekst(cfg, "monitoring potwierdz")
+        )
+    finally:
+        conn.close()
+    print(f"Przegląd pozycji {args.pozycja} potwierdzony (wpis {wiersz_id}).")
+    return 0
+
+
 def _polecenie_diagnostyka_stan(args: argparse.Namespace) -> int:
     """`diagnostyka stan` — to samo co ekran Diagnostyka
     (`uslugi.diagnostyka.stan_systemu`). Czysty odczyt; wartości sekretów
@@ -8294,6 +8329,36 @@ def _uruchom(argv: list[str] | None = None) -> int:
         action="store_true",
         help="zapisz zestawienie do `20_BIEZACE/{rok}/cit/` jako plik CSV",
     )
+
+    monitoring_parser = subparsers.add_parser(
+        "monitoring",
+        help="kalendarz roczny publikacji przepisowych: stan i potwierdzenie przeglądu",
+    )
+    monitoring_sub = monitoring_parser.add_subparsers(dest="monitoring_polecenie")
+    monitoring_stan_parser = monitoring_sub.add_parser(
+        "stan",
+        help="publikacje kalendarza na dzień: ok, brak albo potwierdzony przegląd",
+    )
+    monitoring_stan_parser.add_argument(
+        "--na-dzien",
+        default=None,
+        dest="na_dzien",
+        metavar="RRRR-MM-DD",
+        help="dzień, na który liczymy kalendarz; domyślnie dzisiaj",
+    )
+    monitoring_stan_parser.set_defaults(monitoring_polecenie="stan")
+    monitoring_potwierdz_parser = monitoring_sub.add_parser(
+        "potwierdz",
+        help="potwierdź przegląd jednej pozycji kalendarza (zostaje ślad w dzienniku)",
+    )
+    monitoring_potwierdz_parser.add_argument(
+        "--pozycja",
+        required=True,
+        dest="pozycja",
+        metavar="IDENTYFIKATOR",
+        help="identyfikator pozycji z `monitoring stan`, kształt monitoring:<publikacja>:<rok>",
+    )
+    monitoring_potwierdz_parser.set_defaults(monitoring_polecenie="potwierdz")
 
     podatki_parser = subparsers.add_parser("podatki", help="wyliczenia PIT-36L i dane do DRA")
     podatki_sub = podatki_parser.add_subparsers(dest="podatki_polecenie")
@@ -10441,6 +10506,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_ustawienia_firma(args)
         if args.ustawienia_polecenie == "srodowisko-ksef":
             return _polecenie_ustawienia_srodowisko_ksef(args)
+    if args.polecenie == "monitoring":
+        if args.monitoring_polecenie == "stan":
+            return _polecenie_monitoring_stan(args)
+        if args.monitoring_polecenie == "potwierdz":
+            return _polecenie_monitoring_potwierdz(args)
     if args.polecenie == "diagnostyka" and args.diagnostyka_polecenie == "stan":
         return _polecenie_diagnostyka_stan(args)
     if args.polecenie == "serwis":

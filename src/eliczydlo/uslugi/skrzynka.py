@@ -105,6 +105,7 @@ from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 from eliczydlo.uslugi import kontrole as uslugi_kontrole
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
+from eliczydlo.uslugi import monitoring as uslugi_monitoring
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import tpr as uslugi_tpr
@@ -187,8 +188,8 @@ class PozycjaSkrzynki:
     termin_tekst: str
     #: Skąd pozycja przyszła: 'KSeF', 'Bank', 'JPK', 'Terminarz',
     #: 'Zamknięcia', 'Dziennik', 'Rozliczenie roczne', 'Konfiguracja',
-    #: 'Stawki', 'VAT'.
-    #: Pigułka przy wierszu na makiecie.
+    #: 'Stawki', 'Kalendarz publikacji', 'VAT'. Pigułka przy wierszu
+    #: na makiecie.
     zrodlo: str
     #: Nazwa ekranu, do którego odsyła wiersz — ta sama konwencja co
     #: `rozliczenie.Problem.cel_nawigacji` („Dokumenty", „Wysyłki").
@@ -2098,6 +2099,39 @@ def _pozycje_profilu_cit(
         ),
     )
 
+# --- źródło 18: kalendarz roczny publikacji przepisowych ---------------------
+
+
+def _pozycje_monitoringu(
+    conn: sqlite3.Connection, dzisiaj: date
+) -> tuple[PozycjaSkrzynki, ...]:
+    """Oczekiwane roczne publikacje (rozporządzenie o minimalnym
+    wynagrodzeniu, komunikat ZUS o składce zdrowotnej, obwieszczenie o
+    kwocie zdrowotnej), których okno minęło bez reguły w rejestrze na rok
+    nastepny — liczone przez `uslugi.monitoring`, tu tylko przełożone na
+    wiersze skrzynki. Pozycja znika, gdy rejestr dostanie regułę, albo gdy
+    użytkownik potwierdzi przegląd (`monitoring potwierdz`); rok następny
+    dostaje własny identyfikator, więc potwierdzenie nie ucisza go
+    na przyszłość."""
+    return tuple(
+        PozycjaSkrzynki(
+            identyfikator=brak.identyfikator,
+            kategoria="Do decyzji",
+            waga="Wysoki",
+            tytul=uslugi_monitoring.tytul_braku(brak),
+            zdanie=uslugi_monitoring.zdanie_braku(brak),
+            termin=brak.termin_odmowy,
+            termin_tekst=_termin_tekst(brak.termin_odmowy, dzisiaj),
+            zrodlo="Kalendarz publikacji",
+            # Naprawa jest w repozytorium programu albo w potwierdzeniu
+            # przeglądu — żaden ekran instancji jej nie wykona, więc
+            # pozycja nie kłamie przyciskiem „Przejdź".
+            cel_nawigacji="",
+            naprawa=uslugi_monitoring.naprawa_braku(brak),
+        )
+        for brak in uslugi_monitoring.braki(conn, dzisiaj=dzisiaj)
+    )
+
 
 # --- agregat ---------------------------------------------------------------
 
@@ -2169,6 +2203,7 @@ def skrzynka_pracy(
         ("Próg skali", lambda: _pozycje_progu_skali(cfg, conn, dzisiaj)),
         ("Forma opodatkowania", lambda: _pozycje_formy_opodatkowania(cfg, conn, dzisiaj)),
         ("CIT na nowy rok", lambda: _pozycje_profilu_cit(cfg, conn, dzisiaj)),
+        ("Kalendarz publikacji", lambda: _pozycje_monitoringu(conn, dzisiaj)),
     )
 
     for nazwa, policz in zrodla:
