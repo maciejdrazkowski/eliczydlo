@@ -11,7 +11,7 @@ przełącznik to `tryb_vat="vat"`, bez zmiany kodu.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal, get_args
@@ -47,6 +47,9 @@ def prefiks_vat_ue(kod_kraju: str) -> str:
 #: korygującej, 3 — w dacie innej.
 TypKorekty = Literal[1, 2, 3]
 TYPY_KOREKTY: tuple[int, ...] = (1, 2, 3)
+#: Rodzaj korygowanej faktury: `VAT` (FV, RodzajFaktury=KOR), `ZAL` (faktura zaliczkowa,
+#: KOR_ZAL) albo `ROZ` (faktura rozliczeniowa, KOR_ROZ).
+RodzajKorygowanej = Literal["VAT", "ZAL", "ROZ"]
 
 #: Kody stawek dopuszczone w tym generatorze — podzbiór pełnego
 #: wyliczenia `TStawkaPodatku` ze schemy FA(3). Kod to wprost wartość P_12
@@ -406,6 +409,27 @@ def podsumuj_rozliczenie(
     )
 
 
+def podsumuj_korekte_zaliczki(po: DaneZaliczki, przed: DaneZaliczki) -> Sumy:
+    """Sumy korekty zaliczki (KOR_ZAL): różnica sum zaliczki po i przed korektą. Każda strona
+    liczy K_P ze wzoru na już zaokrąglonych kwotach, więc P_13 + P_14 = P_15 dokładnie, a VAT po
+    korekcie zgadza się z tym, co trafia do rejestru."""
+    if po.stawka != przed.stawka:
+        raise ValueError(f"Korekta zaliczki nie może zmienić stawki ({przed.stawka!r} na {po.stawka!r}).")
+    s_po = podsumuj_zaliczke(po)
+    s_przed = podsumuj_zaliczke(przed)
+    netto = s_po.netto - s_przed.netto
+    vat = s_po.vat - s_przed.vat
+    brutto = s_po.brutto - s_przed.brutto
+    return Sumy(
+        per_stawka={po.stawka: (netto, vat, brutto)},
+        netto=netto,
+        vat=vat,
+        brutto=brutto,
+        mpp_obowiazkowy=False,
+        mpp_obowiazkowy_opis="mechanizm podzielonej płatności nieobowiązkowy",
+    )
+
+
 def podsumuj_zaliczke(zaliczka: DaneZaliczki) -> Sumy:
     """Sumy faktury zaliczkowej: kwoty ZALICZKI, nie zamówienia. Netto to
     Z_B minus K_P, podatek to K_P, brutto to Z_B. Pozycje zamówienia są
@@ -474,6 +498,10 @@ class DaneKorekty:
     data_wystawienia_korygowanej: date
     numer_korygowanej: str
     nr_ksef_korygowanej: str
+    #: Jaką fakturę koryguje (wyznacza RodzajFaktury: KOR, KOR_ZAL, KOR_ROZ).
+    rodzaj_korygowanej: RodzajKorygowanej = "VAT"
+    #: KOR_ZAL: stan zaliczki PRZED korektą (`P_15ZK` i podatek z wzoru). Inne korekty: None.
+    zaliczka_przed: DaneZaliczki | None = None
 
     def __post_init__(self) -> None:
         if not self.przyczyna.strip():
@@ -482,6 +510,10 @@ class DaneKorekty:
             raise ValueError(f"Nieznany typ korekty {self.typ!r} — dopuszczone: {TYPY_KOREKTY}.")
         if not self.numer_korygowanej.strip() or not self.nr_ksef_korygowanej.strip():
             raise ValueError("Korekta wymaga numeru i numeru KSeF faktury korygowanej.")
+        if (self.rodzaj_korygowanej == "ZAL") != (self.zaliczka_przed is not None):
+            raise ValueError(
+                "Korekta zaliczki (KOR_ZAL) niesie stan zaliczki przed korektą, a inna korekta nie."
+            )
 
 
 @dataclass(frozen=True)
@@ -561,16 +593,17 @@ class DaneFaktury:
     def __post_init__(self) -> None:
         if not self.pozycje:
             raise ValueError("Faktura musi mieć co najmniej jedną pozycję.")
-<<<<<<< HEAD
         self._sprawdz_walute()
         self._sprawdz_nabywce_wzgledem_stawek()
-=======
         if self.rozliczone_zaliczki:
-            if self.korekta is not None or self.zaliczka is not None:
-                raise ValueError("Faktura rozliczeniowa nie może być jednocześnie korektą ani zaliczką.")
+            kor_roz = self.korekta is not None and self.korekta.rodzaj_korygowanej == "ROZ"
+            if self.zaliczka is not None or (self.korekta is not None and not kor_roz):
+                raise ValueError(
+                    "Faktura rozliczeniowa może być co najwyżej korektą faktury rozliczeniowej (KOR_ROZ)."
+                )
             if self.tryb_vat != "vat":
                 raise ValueError("Faktura rozliczeniowa wymaga trybu VAT (nie zwolnienia art. 113).")
-            if any(p.stan_przed for p in self.pozycje):
+            if not kor_roz and any(p.stan_przed for p in self.pozycje):
                 raise ValueError("Faktura rozliczeniowa nie ma wierszy stanu przed korektą.")
             if any(p.zalacznik_15 for p in self.pozycje):
                 raise ValueError(
@@ -578,12 +611,16 @@ class DaneFaktury:
                     "której program jeszcze nie prowadzi."
                 )
             # Odmowa (zaliczki przekraczają zamówienie, nic nie zostaje) pada tu,
-            # a nie przy pierwszym odczycie sum.
-            _ = self._sumy
->>>>>>> 9ac37fba (Zamowienie w FA(3) dla ZAL i faktura rozliczeniowa ROZ)
+            # a nie przy pierwszym odczycie sum. Dla KOR_ROZ liczy się stan PO korekcie.
+            if kor_roz:
+                podsumuj_rozliczenie(
+                    tuple(p for p in self.pozycje if not p.stan_przed), self.rozliczone_zaliczki
+                )
+            else:
+                _ = self._sumy
         if self.zaliczka is not None:
-            if self.korekta is not None:
-                raise ValueError("Faktura zaliczkowa nie może być jednocześnie korektą.")
+            if self.korekta is not None and self.korekta.rodzaj_korygowanej != "ZAL":
+                raise ValueError("Faktura zaliczkowa może być korektą wyłącznie zaliczki (KOR_ZAL).")
             if self.data_sprzedazy != self.zaliczka.data_otrzymania:
                 raise ValueError(
                     "Faktura zaliczkowa ma datę sprzedaży (P_6) równą dacie otrzymania "
@@ -591,8 +628,6 @@ class DaneFaktury:
                 )
             if self.tryb_vat != "vat":
                 raise ValueError("Faktura zaliczkowa wymaga trybu VAT (nie zwolnienia art. 113).")
-            if any(p.stan_przed for p in self.pozycje):
-                raise ValueError("Faktura zaliczkowa nie ma wierszy stanu przed korektą.")
             if any(p.zalacznik_15 for p in self.pozycje):
                 raise ValueError(
                     "Faktura zaliczkowa z pozycją z załącznika nr 15 wymaga obsługi MPP, "
@@ -604,6 +639,14 @@ class DaneFaktury:
                     f"Pozycje zamówienia muszą mieć stawkę zaliczki {self.zaliczka.stawka!r}, "
                     f"znaleziono: {zle}."
                 )
+        if self.korekta is not None and (self.korekta.rodzaj_korygowanej == "ZAL") != (self.zaliczka is not None):
+            raise ValueError("Korekta zaliczki (KOR_ZAL) niesie nową zaliczkę, a inna korekta nie.")
+        if self.korekta is not None and (self.korekta.rodzaj_korygowanej == "ROZ") != bool(
+            self.rozliczone_zaliczki
+        ):
+            raise ValueError(
+                "Korekta faktury rozliczeniowej (KOR_ROZ) niesie zaliczki do rozliczenia, a inna korekta nie."
+            )
         if self.korekta is None and any(p.stan_przed for p in self.pozycje):
             raise ValueError(
                 "Wiersz „stan przed korektą” (StanPrzed) jest dozwolony wyłącznie "
@@ -801,7 +844,13 @@ class DaneFaktury:
         liczące sumy i regułę MPP, żeby ścieżka `wystaw`/`fa3` (poniższe
         właściwości) i szew „przygotuj / wyślij" w GUI nie miały dwóch
         niezależnych implementacji tej samej arytmetyki."""
+        if self.korekta is not None and self.korekta.rodzaj_korygowanej == "ZAL":
+            assert self.zaliczka is not None and self.korekta.zaliczka_przed is not None
+            return podsumuj_korekte_zaliczki(self.zaliczka, self.korekta.zaliczka_przed)
         if self.rozliczone_zaliczki:
+            if self.korekta is not None:
+                # KOR_ROZ: zaliczki są takie same przed i po, więc się znoszą; zostaje różnica pozycji.
+                return podsumuj_pozycje(self.pozycje)
             return podsumuj_rozliczenie(self.pozycje, self.rozliczone_zaliczki)
         if self.zaliczka is not None:
             return podsumuj_zaliczke(self.zaliczka)
@@ -837,6 +886,20 @@ class DaneFaktury:
         faktury ("kwota należności ogółem"), nie samych pozycji z
         załącznika 15 (patrz komentarz źródłowy przy stałej progu)."""
         return self._sumy.mpp_obowiazkowy
+
+    @property
+    def kwota_przed_korekty(self) -> Decimal | None:
+        """`P_15ZK`: kwota zapłaty przed korektą (KOR_ZAL) albo kwota pozostała do zapłaty
+        przed korektą (KOR_ROZ, art. 106f ust. 3). `None` dla korekty FV i dla nie-korekt."""
+        if self.korekta is None:
+            return None
+        if self.korekta.rodzaj_korygowanej == "ZAL":
+            assert self.korekta.zaliczka_przed is not None
+            return self.korekta.zaliczka_przed.kwota_zaplaty
+        if self.korekta.rodzaj_korygowanej == "ROZ":
+            przed = tuple(replace(p, stan_przed=False) for p in self.pozycje if p.stan_przed)
+            return podsumuj_rozliczenie(przed, self.rozliczone_zaliczki).brutto
+        return None
 
     def sumy_per_stawka(self) -> dict[str, tuple[Decimal, Decimal]]:
         """{stawka: (suma_netto, suma_vat)} tylko dla stawek faktycznie

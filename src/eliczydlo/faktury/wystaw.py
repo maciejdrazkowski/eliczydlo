@@ -232,6 +232,10 @@ def _sprawdz_zaliczki_do_rozliczenia(
     """Faktura ROZ rozlicza zaliczki wystawione (seria ZAL), a każda zaliczka tylko
     raz (art. 106f ust. 3). Szkic ROZ w statusie 'robocza' pomijam: to ten sam
     niedokończony szkic, który `wystaw` podejmuje od nowa, a nie drugi dokument."""
+    if seria == "FK":
+        # Korekta ROZ (KOR_ROZ) niesie zaliczki korygowanej faktury rozliczeniowej. Są już
+        # rozliczone tą fakturą, więc blokada „już rozliczona” ich nie dotyczy.
+        return
     if (seria == "ROZ") != bool(zaliczki_ids):
         raise FakturyError(
             "Fakturę ROZ wystawia się wyłącznie z zaliczkami do rozliczenia, a zaliczki "
@@ -271,22 +275,19 @@ def _sprawdz_zgodnosc_serii(
     """Treść dokumentu musi pasować do serii, zanim zarezerwuje się numer:
     seria FK niesie korektę o tym samym typie, seria ZAL niesie zaliczkę,
     pozostałe serie nie niosą ani jednej, ani drugiej."""
-    if (dane.korekta is not None) != (seria == "FK") or (
-        dane.korekta is not None and dane.korekta.typ != typ_korekty
-    ):
+    if dane.korekta is not None:
+        # Każda korekta (KOR, KOR_ZAL, KOR_ROZ) idzie w serii FK z tym samym typem korekty.
+        if seria != "FK" or dane.korekta.typ != typ_korekty:
+            raise FakturyError(
+                f"Treść faktury nie pasuje do serii {seria}: korekta (seria FK) ma typ "
+                f"korekty {dane.korekta.typ}, a rezerwowany jest typ {typ_korekty}.",
+                kod="faktury.wystaw_faktury")
+        return
+    oczekiwana = "ZAL" if dane.zaliczka is not None else "ROZ" if dane.rozliczone_zaliczki else "FV"
+    if seria != oczekiwana:
         raise FakturyError(
-            f"Treść faktury nie pasuje do serii {seria}: faktura korygująca "
-            "(seria FK) ma treść korekty z tym samym typem korekty, faktura "
-            "podstawowa (seria FV) i zaliczkowa (seria ZAL) — nie.",
+            f"Treść faktury nie pasuje do serii {seria}: ta treść należy do serii {oczekiwana}.",
             kod="faktury.wystaw_faktury")
-    if (dane.zaliczka is not None) != (seria == "ZAL"):
-        raise FakturyError(
-            f"Treść faktury nie pasuje do serii {seria}: zaliczkę (`zaliczka`) "
-            "ma wyłącznie faktura w serii ZAL.", kod="faktury.wystaw_faktury")
-    if bool(dane.rozliczone_zaliczki) != (seria == "ROZ"):
-        raise FakturyError(
-            f"Treść faktury nie pasuje do serii {seria}: zaliczki do rozliczenia "
-            "ma wyłącznie faktura w serii ROZ.", kod="faktury.wystaw_faktury")
 
 
 def wystaw(

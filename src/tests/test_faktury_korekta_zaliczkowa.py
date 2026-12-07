@@ -1,0 +1,246 @@
+"""Korekty faktur zaliczkowych i rozliczeniowych (KOR_ZAL, KOR_ROZ) — treść, XML i odtworzenie.
+
+Stan przed korektą jest w XML (`P_15ZK`, `StanPrzed` i `StanPrzedZ`), więc odtworzenie
+czyta go stamtąd i bajt w bajt sprawdza zgodność (`sprawdz_odtworzenie`).
+
+Rachunki (kwoty zapłaty brutto 1230,00 przy 23%: netto 1000,00, VAT 230,00):
+- KOR_ZAL: zaliczka 1230,00 -> 615,00 daje różnicę netto -500,00, VAT -115,00, brutto -615,00.
+- KOR_ROZ: zamówienie 3000,00 netto -> 2500,00, zaliczka 1230,00 zostaje; różnica netto -500,00,
+  VAT -115,00; pozostało do zapłaty przed korektą (`P_15ZK`) 2460,00.
+"""
+
+from dataclasses import replace
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+from lxml import etree
+
+import eliczydlo
+from eliczydlo.bledy import FakturyError
+from eliczydlo.core.xsd import WalidatorXSD
+from eliczydlo.faktury.fa3 import _NS_MAIN, buduj_fa3
+from eliczydlo.faktury.model import (
+    DaneFaktury,
+    DaneKorekty,
+    DaneZaliczki,
+    Podmiot,
+    PozycjaFaktury,
+    ZaliczkaRozliczana,
+    podsumuj_korekte_zaliczki,
+)
+from eliczydlo.faktury.odtworz import dane_z_fa3, sprawdz_odtworzenie
+from eliczydlo.faktury.wystaw import _sprawdz_zgodnosc_serii
+
+_NS = {"f": _NS_MAIN}
+_XSD = Path(eliczydlo.__file__).resolve().parent / "core" / "schematy_xsd" / "schemat_FA(3)_v1-0E.xsd"
+
+_DATA_ZAL = date(2026, 3, 10)
+_DATA_KOR = date(2026, 4, 2)
+
+
+def _podmiot(nip: str, nazwa: str) -> Podmiot:
+    return Podmiot(nip=nip, nazwa=nazwa, adres_l1="ul. Testowa 1", adres_l2="00-001 Testowo")
+
+
+def _zamowienie_netto(cena: str) -> PozycjaFaktury:
+    return PozycjaFaktury(
+        nazwa="Projekt instalacji",
+        ilosc=Decimal("1"),
+        jm="szt.",
+        cena_netto=Decimal(cena),
+        stawka_vat="23",
+    )
+
+
+def _para(przed: PozycjaFaktury, po: PozycjaFaktury) -> tuple[PozycjaFaktury, ...]:
+    """Wiersze korekty w kolejności FA(3): najpierw stan przed, potem po korekcie."""
+    return (replace(przed, stan_przed=True), po)
+
+
+def _faktura_zal(zaliczka: DaneZaliczki) -> DaneFaktury:
+    return DaneFaktury(
+        numer="ZAL/2026/1",
+        data_wystawienia=_DATA_ZAL,
+        data_sprzedazy=zaliczka.data_otrzymania,
+        miejsce_wystawienia="Testowo",
+        sprzedawca=_podmiot("1234563218", "Sprzedawca Testowy"),
+        nabywca=_podmiot("5260250274", "Nabywca Testowy"),
+        tryb_vat="vat",
+        pozycje=(_zamowienie_netto("1000.00"),),
+        zaliczka=zaliczka,
+    )
+
+
+def _kor_zal(nowa_kwota: str) -> DaneFaktury:
+    przed = DaneZaliczki(kwota_zaplaty=Decimal("1230.00"), stawka="23", data_otrzymania=_DATA_ZAL)
+    po = DaneZaliczki(kwota_zaplaty=Decimal(nowa_kwota), stawka="23", data_otrzymania=_DATA_ZAL)
+    zamowienie = _zamowienie_netto("1000.00")
+    return DaneFaktury(
+        numer="FK/2026/1",
+        data_wystawienia=_DATA_KOR,
+        data_sprzedazy=_DATA_ZAL,
+        miejsce_wystawienia="Testowo",
+        sprzedawca=_podmiot("1234563218", "Sprzedawca Testowy"),
+        nabywca=_podmiot("5260250274", "Nabywca Testowy"),
+        tryb_vat="vat",
+        pozycje=_para(zamowienie, zamowienie),
+        zaliczka=po,
+        korekta=DaneKorekty(
+            przyczyna="Zmiana wysokosci zaliczki",
+            typ=2,
+            data_wystawienia_korygowanej=_DATA_ZAL,
+            numer_korygowanej="ZAL/2026/1",
+            nr_ksef_korygowanej="KSEF-ZAL-1",
+            rodzaj_korygowanej="ZAL",
+            zaliczka_przed=przed,
+        ),
+    )
+
+
+def _zaliczka_do_rozliczenia() -> ZaliczkaRozliczana:
+    return ZaliczkaRozliczana(
+        numer="ZAL/2026/1",
+        nr_ksef=None,
+        zaliczka=DaneZaliczki(kwota_zaplaty=Decimal("1230.00"), stawka="23", data_otrzymania=_DATA_ZAL),
+    )
+
+
+def _kor_roz() -> DaneFaktury:
+    przed = _zamowienie_netto("3000.00")
+    po = replace(przed, cena_netto=Decimal("2500.00"))
+    return DaneFaktury(
+        numer="FK/2026/2",
+        data_wystawienia=_DATA_KOR,
+        data_sprzedazy=_DATA_KOR,
+        miejsce_wystawienia="Testowo",
+        sprzedawca=_podmiot("1234563218", "Sprzedawca Testowy"),
+        nabywca=_podmiot("5260250274", "Nabywca Testowy"),
+        tryb_vat="vat",
+        pozycje=_para(przed, po),
+        rozliczone_zaliczki=(_zaliczka_do_rozliczenia(),),
+        korekta=DaneKorekty(
+            przyczyna="Zmiana wartosci uslugi",
+            typ=2,
+            data_wystawienia_korygowanej=_DATA_KOR,
+            numer_korygowanej="ROZ/2026/1",
+            nr_ksef_korygowanej="KSEF-ROZ-1",
+            rodzaj_korygowanej="ROZ",
+        ),
+    )
+
+
+# --- treść: różnice sum i P_15ZK ---------------------------------------------
+
+
+def test_korekta_zaliczki_sumy_sa_roznica_zaliczki_po_i_przed():
+    dane = _kor_zal("615.00")
+    assert dane.netto == Decimal("-500.00")
+    assert dane.vat == Decimal("-115.00")
+    assert dane.brutto == Decimal("-615.00")
+    assert dane.kwota_przed_korekty == Decimal("1230.00")
+
+
+def test_podsumuj_korekte_zaliczki_odmawia_zmiany_stawki():
+    przed = DaneZaliczki(kwota_zaplaty=Decimal("1230.00"), stawka="23", data_otrzymania=_DATA_ZAL)
+    po = DaneZaliczki(kwota_zaplaty=Decimal("615.00"), stawka="8", data_otrzymania=_DATA_ZAL)
+    with pytest.raises(ValueError, match="stawki"):
+        podsumuj_korekte_zaliczki(po, przed)
+
+
+def test_korekta_roz_sumy_sa_roznica_pozycji_a_zaliczka_zostaje():
+    dane = _kor_roz()
+    assert dane.netto == Decimal("-500.00")
+    assert dane.vat == Decimal("-115.00")
+    assert dane.brutto == Decimal("-615.00")
+    assert dane.netto_do_przychodu == Decimal("-500.00")
+    assert dane.kwota_przed_korekty == Decimal("2460.00")
+
+
+def test_korekta_zaliczki_bez_stanu_przed_albo_z_nim_w_zlym_rodzaju_jest_odmowa():
+    przed = DaneZaliczki(kwota_zaplaty=Decimal("1230.00"), stawka="23", data_otrzymania=_DATA_ZAL)
+    with pytest.raises(ValueError, match="stan zaliczki"):
+        DaneKorekty(
+            przyczyna="x", typ=2, data_wystawienia_korygowanej=_DATA_ZAL,
+            numer_korygowanej="ZAL/2026/1", nr_ksef_korygowanej="KSEF-1",
+            rodzaj_korygowanej="ZAL", zaliczka_przed=None,
+        )
+    with pytest.raises(ValueError, match="stan zaliczki"):
+        DaneKorekty(
+            przyczyna="x", typ=2, data_wystawienia_korygowanej=_DATA_ZAL,
+            numer_korygowanej="FV/2026/1", nr_ksef_korygowanej="KSEF-1",
+            rodzaj_korygowanej="VAT", zaliczka_przed=przed,
+        )
+
+
+def test_korekta_zaliczki_bez_nowej_zaliczki_jest_odmowa():
+    dane = _kor_zal("615.00")
+    with pytest.raises(ValueError, match="KOR_ZAL"):
+        replace(dane, zaliczka=None)
+
+
+def test_seria_fk_dla_korekt_i_odmowa_dla_zlej_serii():
+    _sprawdz_zgodnosc_serii(_kor_zal("615.00"), "FK", 2)
+    _sprawdz_zgodnosc_serii(_kor_roz(), "FK", 2)
+    with pytest.raises(FakturyError):
+        _sprawdz_zgodnosc_serii(_kor_zal("615.00"), "ZAL", 2)
+    with pytest.raises(FakturyError):
+        _sprawdz_zgodnosc_serii(_kor_roz(), "ROZ", 2)
+
+
+# --- XML FA(3): rodzaj, P_15ZK, zamówienie i FakturaZaliczkowa ---------------
+
+
+def test_fa3_korekty_zaliczki_ma_kor_zal_p15zk_i_wiersze_zamowienia_przed_i_po():
+    xml = buduj_fa3(_kor_zal("615.00"))
+    fa = etree.fromstring(xml).find("f:Fa", _NS)
+    assert fa.findtext("f:RodzajFaktury", namespaces=_NS) == "KOR_ZAL"
+    assert fa.findtext("f:P_15ZK", namespaces=_NS) == "1230.00"
+    assert fa.findtext("f:P_15", namespaces=_NS) == "-615.00"
+    assert fa.find("f:FaWiersz", _NS) is None
+    zamowienie = fa.find("f:Zamowienie", _NS)
+    # Zamówienie się nie zmienia, więc wartość to brutto po korekcie (1230,00), a wiersz
+    # występuje dwa razy: przed (StanPrzedZ) i po.
+    assert zamowienie.findtext("f:WartoscZamowienia", namespaces=_NS) == "1230.00"
+    wiersze = zamowienie.findall("f:ZamowienieWiersz", _NS)
+    assert len(wiersze) == 2
+    assert wiersze[0].find("f:StanPrzedZ", _NS).text == "1"
+    assert wiersze[1].find("f:StanPrzedZ", _NS) is None
+    WalidatorXSD(_XSD).waliduj_lub_wyjatek(xml)
+
+
+def test_odtworzenie_korekty_zaliczki_zachowuje_stan_przed_i_bajty():
+    dane = _kor_zal("615.00")
+    xml = buduj_fa3(dane)
+    odtworzona = dane_z_fa3(xml, zalacznik_15_wierszy=[False, False], usluga_budowlana=False)
+    assert odtworzona.korekta == dane.korekta
+    assert odtworzona.zaliczka == dane.zaliczka
+    sprawdz_odtworzenie(odtworzona, xml)
+
+
+def test_fa3_korekty_roz_ma_kor_roz_p15zk_pozostalo_i_fakture_zaliczkowa():
+    xml = buduj_fa3(_kor_roz())
+    fa = etree.fromstring(xml).find("f:Fa", _NS)
+    assert fa.findtext("f:RodzajFaktury", namespaces=_NS) == "KOR_ROZ"
+    assert fa.findtext("f:P_15ZK", namespaces=_NS) == "2460.00"
+    assert fa.findtext("f:FakturaZaliczkowa/f:NrFaZaliczkowej", namespaces=_NS) == "ZAL/2026/1"
+    wiersze = fa.findall("f:FaWiersz", _NS)
+    assert len(wiersze) == 2
+    assert wiersze[0].find("f:StanPrzed", _NS).text == "1"
+    WalidatorXSD(_XSD).waliduj_lub_wyjatek(xml)
+
+
+def test_odtworzenie_korekty_roz_wymaga_zaliczek_z_bazy_i_zachowuje_bajty():
+    dane = _kor_roz()
+    xml = buduj_fa3(dane)
+    with pytest.raises(ValueError, match="zaliczek do rozliczenia"):
+        dane_z_fa3(xml, zalacznik_15_wierszy=[False, False], usluga_budowlana=False)
+    odtworzona = dane_z_fa3(
+        xml,
+        zalacznik_15_wierszy=[False, False],
+        usluga_budowlana=False,
+        rozliczone_zaliczki=(_zaliczka_do_rozliczenia(),),
+    )
+    assert odtworzona.korekta == dane.korekta
+    sprawdz_odtworzenie(odtworzona, xml)
