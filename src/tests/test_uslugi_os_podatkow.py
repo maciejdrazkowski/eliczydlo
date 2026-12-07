@@ -873,6 +873,10 @@ def test_rok_zakonczony_nie_ma_prognozy_ani_miesiaca_przekroczenia(tmp_path, con
     # 220 000 + 20 000 × 1 = 240 000 i przekroczenie „w grudniu”, czyli prognozę na miesiące, które
     # już minęły. Wynik roku to zużycie, bez miesiąca przyszłego.
     _profil(conn, forma="skala", status_vat="zwolniony")
+    # Remanent jest pozycją nr 1 księgi, więc idzie przed wpisami (jak w `_rok_skala`).
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0")
+    )
     for numer in range(1, 12):
         faktura_id = _dodaj_fakture_sprzedazy(
             conn,
@@ -882,9 +886,6 @@ def test_rok_zakonczony_nie_ma_prognozy_ani_miesiaca_przekroczenia(tmp_path, con
         )
         rv.zasilanie_sprzedaz(conn, faktura_id)
         _wpis(conn, miesiac=f"{ROK}-{numer:02d}", przychod="0.00", koszty="0.00")
-    kpir_model.zapisz_remanent_poczatkowy(
-        conn, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0")
-    )
     for numer in range(1, 12):
         zamkniecie.zamknij_miesiac(conn, f"{ROK}-{numer:02d}")
 
