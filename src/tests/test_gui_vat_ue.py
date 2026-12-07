@@ -9,9 +9,10 @@ from __future__ import annotations
 
 import pytest
 
-from eliczydlo.gui.screens.vat_ue import _POL_STAN, EkranVatUe
-
+pytest.importorskip("PySide6", reason="test okna VAT-UE wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
+
+from eliczydlo.gui.screens.vat_ue import _POL_STAN, EkranVatUe  # noqa: E402
 
 
 def test_posrednik_bez_numeru_faktury_nie_idzie_do_bazy(qtbot, watek_gotowy):

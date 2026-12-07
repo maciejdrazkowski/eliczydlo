@@ -8,6 +8,8 @@ wraca sygnałem. Program niczego nie wysyła do urzędu.
 
 from __future__ import annotations
 
+from typing import cast
+
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -34,6 +36,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.uslugi.vat_ue import WpisInformacji, WynikInformacji
 
 _POL_STAN = "vat_ue_stan"
 _POL_GENERUJ = "vat_ue_generuj"
@@ -43,6 +46,13 @@ _POL_POSREDNIK = "vat_ue_posrednik"
 RODZAJE = ("VAT-UE", "VAT-UEK")
 _KOLUMNY_WPISOW = ("Rodzaj", "SHA-256", "Złożono")
 _INDEKS_RODZAJ, _INDEKS_SHA, _INDEKS_ZLOZONO = range(3)
+
+
+def _kontener(uklad: QHBoxLayout) -> QWidget:
+    """Pasek poziomy jako widget, bo karta przyjmuje widgety, nie układy."""
+    kontener = QWidget()
+    kontener.setLayout(uklad)
+    return kontener
 
 
 class EkranVatUe(QWidget):
@@ -74,7 +84,7 @@ class EkranVatUe(QWidget):
         self._tabela.horizontalHeader().setSectionResizeMode(_INDEKS_SHA, QHeaderView.ResizeMode.Stretch)
         zastosuj_wyglad_tabeli(self._tabela)
         self._karta_stan = Karta("Informacje za wybrany miesiąc")
-        self._karta_stan.dodaj(pasek)
+        self._karta_stan.dodaj(_kontener(pasek))
         self._karta_stan.dodaj(self._tabela, 1)
 
         # --- generowanie ---
@@ -92,7 +102,7 @@ class EkranVatUe(QWidget):
             "Plik XML powstaje po walidacji XSD. Program niczego nie wysyła: "
             "składa się go w e-formularzu MF albo w e-Urzędzie Skarbowym."
         ))
-        self._karta_generuj.dodaj(pasek_generuj)
+        self._karta_generuj.dodaj(_kontener(pasek_generuj))
 
         # --- odnotowanie złożenia ---
         self._sha = QLineEdit()
@@ -109,7 +119,7 @@ class EkranVatUe(QWidget):
             pasek_odnotuj.addWidget(pole)
         pasek_odnotuj.addWidget(self._przycisk_odnotuj)
         self._karta_odnotuj = Karta("Odnotowanie złożenia")
-        self._karta_odnotuj.dodaj(pasek_odnotuj)
+        self._karta_odnotuj.dodaj(_kontener(pasek_odnotuj))
 
         # --- pośrednik ---
         self._faktura_id = QLineEdit()
@@ -123,7 +133,7 @@ class EkranVatUe(QWidget):
         pasek_posrednik.addWidget(self._posrednik)
         pasek_posrednik.addWidget(self._przycisk_posrednik)
         self._karta_posrednik = Karta("Pośrednik na WDT")
-        self._karta_posrednik.dodaj(pasek_posrednik)
+        self._karta_posrednik.dodaj(_kontener(pasek_posrednik))
 
         # --- wynik ---
         self._wynik = QPlainTextEdit()
@@ -199,9 +209,9 @@ class EkranVatUe(QWidget):
             return
         self._ustaw_zajety(False)
         if id_polecenia == _POL_STAN:
-            self._pokaz_stan(wynik)  # type: ignore[arg-type]
+            self._pokaz_stan(cast(tuple[WpisInformacji, ...], wynik))
         elif id_polecenia == _POL_GENERUJ:
-            self._wynik.setPlainText(polecenia.wydruk_kontrolny_vat_ue(wynik))  # type: ignore[arg-type]
+            self._wynik.setPlainText(polecenia.wydruk_kontrolny_vat_ue(cast(WynikInformacji, wynik)))
             self._odswiez_stan()
         elif id_polecenia == _POL_ODNOTUJ:
             self._wynik.setPlainText(f"Odnotowano złożenie (wpis {wynik}).")
@@ -209,7 +219,7 @@ class EkranVatUe(QWidget):
         elif id_polecenia == _POL_POSREDNIK:
             self._wynik.setPlainText("Flaga pośrednika zapisana.")
 
-    def _pokaz_stan(self, wpisy) -> None:
+    def _pokaz_stan(self, wpisy: tuple[WpisInformacji, ...]) -> None:
         self._tabela.setRowCount(len(wpisy))
         for wiersz, w in enumerate(wpisy):
             self._tabela.setItem(wiersz, _INDEKS_RODZAJ, QTableWidgetItem(w.rodzaj))
