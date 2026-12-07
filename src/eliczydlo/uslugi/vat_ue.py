@@ -300,9 +300,10 @@ def _ostatnia_zlozona(conn: sqlite3.Connection, okres: str) -> int | None:
 
 
 def _liczba_informacji(conn: sqlite3.Connection, okres: str) -> int:
-    return conn.execute(
+    liczba: int = conn.execute(
         "SELECT COUNT(*) FROM vat_ue_informacja WHERE okres = ?", (okres,)
     ).fetchone()[0]
+    return liczba
 
 
 def _pozycje_informacji(conn: sqlite3.Connection, informacja_id: int) -> dict[Klucz, int]:
