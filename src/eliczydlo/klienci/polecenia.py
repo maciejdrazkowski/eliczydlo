@@ -774,6 +774,16 @@ def wystaw_fakture_z_planu(
         kody_gtu = rv_model.kody_gtu(plan.gtu or "")
     except ValueError as blad:
         raise formularze_faktury.BladFormularzaFakturyError("GTU", str(blad)) from blad
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        # Zamknięty okres ksiąg handlowych sprawdza się dopiero przy
+        # zadekretowaniu, czyli po rezerwacji numeru i po KSeF. Do czasu
+        # predykatu tego toru plan na spółce nie wystawia się wcale.
+        raise FakturyError(
+            f"Plan nr {plan_id}: wystawienie z planu na księgach handlowych jest "
+            "wyłączone, bo zamknięty okres ksiąg sprawdza się dopiero po numerze "
+            "i KSeF. Plan zostaje czekający.",
+            kod="kartoteka.plan_ksiegi_handlowe",
+        )
     uslugi_kartoteka.wymagaj_otwartego_miesiaca_przychodu(
         conn,
         cfg,
@@ -867,6 +877,44 @@ def porzuc_plan(
     """Odrzucenie planu przez właściciela (okno i strona) — to samo
     przejście stanu co `faktury plan odrzuc` w wierszu poleceń."""
     return uslugi_kartoteka.porzuc_plan(conn, plan_id, kontekst=kontekst)
+
+
+def zaplanuj_podobna(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    numer_zrodlowy: str,
+    data_wystawienia: date,
+    data_sprzedazy: date,
+    gtu: str,
+    tp: bool,
+    kontekst: Kontekst,
+) -> int:
+    """Plan „wystaw podobną” z faktury źródłowej (okno i strona wołają ten
+    sam zapis co `faktury podobna`). Nic nie wysyła i nie rezerwuje numeru."""
+    return uslugi_kartoteka.plan_podobnej(
+        conn,
+        numer_zrodlowy=numer_zrodlowy,
+        data_wystawienia=data_wystawienia,
+        data_sprzedazy=data_sprzedazy,
+        gtu=gtu,
+        tp=tp,
+        kontekst=kontekst,
+    )
+
+
+def przygotuj_plany_cykliczne(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    do_dnia: date,
+    kontekst: Kontekst,
+) -> tuple[uslugi_kartoteka.WynikPlanow, ...]:
+    """Plany szablonów cyklicznych do dnia włącznie (okno i strona wołają
+    ten sam zapis co `faktury cykliczne uruchom`). Szkice do zatwierdzenia:
+    nic nie wysyła i nie rezerwuje numeru."""
+    return uslugi_kartoteka.przygotuj_plany_cykliczne(conn, do_dnia=do_dnia, kontekst=kontekst)
+
 
 @dataclass(frozen=True)
 class PodsumowanieFaktury:

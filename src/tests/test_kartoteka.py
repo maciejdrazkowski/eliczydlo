@@ -2,7 +2,7 @@
 faktur cyklicznych, plany do zatwierdzenia (`plan_faktury`) i ścieżka
 `faktury wystaw-z-planu`.
 
-Dowód GRANICY: nic w tym torze nie wystawia samo. Pozycja i szablon to
+Nic w tym module nie wystawia samo. Pozycja i szablon to
 tylko dane; `podobna` i `cykliczne uruchom` kończą się WIERSZEM
 `plan_faktury` w stanie `czeka` — bez numeru i bez wiersza w
 `faktura_sprzedazy`; wysyłka biegnie wyłącznie przez adapter
@@ -10,17 +10,10 @@ tylko dane; `podobna` i `cykliczne uruchom` kończą się WIERSZEM
 formularza co `faktury wystaw`, i tylko raz na plan (stan `wystawiona`
 blokuje powtórne polecenie — nigdy druga taka sama faktura).
 
-Mutacje: M1 (`wiersz_pozycji_z_kartoteki` bez odmowy nieaktywnej),
-M2 (`przygotuj_plany_cykliczne` bez odczytu istniejących planów),
-M3 (`oznacz_wystawiona` bez numeru i faktury),
-M4 (`plan_podobnej` kopiuje bezwzględny termin zamiast liczby dni),
-M5 (adapter bez odmowy daty wstecznej),
-M6 (`zapisz_kontrahenta` gubi status VAT),
-M7 (`dodaj_szablon` przepuszcza dzień 29-31),
-M8 (`suma_wierszy` zamienia netto z VAT),
-M9 (adapter przepuszcza plan `wystawiona`),
-M10 (usługa `wymagaj_otwartego_miesiaca_przychodu` milczy na zamknięty
-miesiąc).
+Testy pilnują między innymi: odmowy nieaktywnej pozycji, odczytu
+istniejących planów przy cyklicznych, braku numeru przy planie, liczby dni
+terminu płatności, odmowy daty wstecznej, statusu VAT kontrahenta, dnia
+szablonu 1-28, netto i VAT w sumach oraz zamkniętego miesiąca przychodu.
 """
 
 from __future__ import annotations
@@ -40,6 +33,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import kartoteka as fak_kartoteka
 from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.test_uslugi_ksiegi_dokumenty import spolka
 
 NIP_NABYWCY = "5250001009"
 IBAN_WLASNY = "PL61109010140000071219812874"
@@ -318,7 +312,7 @@ def test_przygotowanie_planow_wiersze_stan_i_powtorne_uruchomienie(conn):
     assert [w.plany for w in nastepny] == [((date(2026, 4, 5), 4),)]
 
     # Plan w stanie `porzucona` na dany termin JEST brzegiem: porzucenie
-    # nie przywraca terminu do przygotowania (właściciel odmówił).
+    # nie przywraca terminu do przygotowania.
     uslugi_kartoteka.porzuc_plan(conn, 4, kontekst=kontekst_testowy("odrzuc"))
     assert uslugi_kartoteka.przygotuj_plany_cykliczne(
         conn, do_dnia=date(2026, 4, 5), kontekst=kontekst_testowy("uruchom")
@@ -424,7 +418,7 @@ def test_podobna_usluga_budowlana_przechodzi_ze_zrodla_do_planu(repo, capsys):
     kolumny (pokazywanej w podglądzie na stronie, w oknie i w CLI), i do
     `pola`, z których formularz buduje fakturę — podgląd nie może pokazywać
     których formularz buduje fakturę — podgląd nie może pokazywać innej
-    treści, którą właściciel zatwierdza."""
+    treści, którą użytkownik zatwierdza."""
     _baza_do_wystawienia(repo, capsys)
     assert _uruchom(
         repo, "faktury", "wystaw", "--rok", "2026", "--data", "2026-06-20",
@@ -488,7 +482,7 @@ def test_zapis_kontrahenta_reczny_zachowuje_status_vat_i_dziennik(conn):
 
 
 # ---------------------------------------------------------------------
-# CLI: main(argv) — ta sama droga co właściciel
+# CLI: main(argv), ta sama usługa co wiersz poleceń.
 # ---------------------------------------------------------------------
 
 
@@ -597,6 +591,55 @@ def _baza_do_wystawienia(repo: Path, capsys) -> None:
         "--tryb", "offline",
     ) == 0
     capsys.readouterr()
+
+
+def test_plan_na_ksiegach_handlowych_odmawia_przed_numerem(spolka):
+    """Zamknięty okres ksiąg handlowych sprawdza się dopiero po numerze i KSeF,
+    więc wystawienie z planu odmawia przed rezerwacją numeru: plan zostaje
+    w stanie czeka i nie powstaje wiersz faktury."""
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = spolka
+    dzis = date.today()
+    plan_id = fak_kartoteka.wstaw_plan(
+        conn,
+        zrodlo="podobna",
+        szablon_id=None,
+        numer_zrodlowy="FV/2026/1",
+        termin=None,
+        nabywca_nip=NIP_TESTOWY,
+        pola={
+            "data_wystawienia": dzis.isoformat(),
+            "data_sprzedazy": dzis.isoformat(),
+            "miejsce_wystawienia": "Warszawa",
+            "sprzedawca_adres_l1": "ul. Testowa 1",
+            "sprzedawca_adres_l2": "00-001 Warszawa",
+            "nabywca_nazwa": "Najemca Sp. z o.o.",
+            "nabywca_adres_l1": "ul. Najemcy 2",
+            "nabywca_adres_l2": "00-002 Warszawa",
+            "tryb_vat": "vat",
+            "usluga_budowlana": False,
+        },
+        pozycje=[
+            {
+                "nazwa": "Najem biura",
+                "ilosc": "2",
+                "jm": "mies",
+                "cena_netto": "3000.00",
+                "stawka_vat": "23",
+                "zalacznik_15": False,
+            }
+        ],
+        termin_platnosci_dni=14,
+        gtu="",
+        tp=False,
+        usluga_budowlana=False,
+    )
+    with pytest.raises(FakturyError) as blad:
+        polecenia.wystaw_fakture_z_planu(cfg, conn, kontekst=kontekst_testowy("plan spolki"), plan_id=plan_id)
+    assert blad.value.kod == "kartoteka.plan_ksiegi_handlowe"
+    assert conn.execute("SELECT status FROM plan_faktury WHERE id = ?", (plan_id,)).fetchone()[0] == "czeka"
+    assert conn.execute("SELECT count(*) FROM faktura_sprzedazy").fetchone()[0] == 0
 
 
 def test_podobna_przygotowuje_plan_a_wystaw_z_planu_wystawia_i_ksieguje(repo, capsys):

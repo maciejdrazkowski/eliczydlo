@@ -19,11 +19,13 @@ from datetime import date
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QDialog,
     QHBoxLayout,
     QHeaderView,
     QInputDialog,
     QLabel,
+    QLineEdit,
     QMessageBox,
     QPushButton,
     QTableWidget,
@@ -43,6 +45,8 @@ _POL_LISTA = "plany_faktur_lista"
 _POL_PODGLAD = "plany_faktur_podglad"
 _POL_WYSTAW = "plany_faktur_wystaw"
 _POL_ODRZUC = "plany_faktur_odrzuc"
+_POL_PODOBNA = "plany_faktur_podobna"
+_POL_CYKLICZNE = "plany_faktur_cykliczne"
 
 _NAGLOWKI = ("Nr", "Skąd", "Nabywca", "Data wystawienia", "Termin płatności")
 
@@ -117,6 +121,36 @@ class PlanyFakturDialog(QDialog):
         pasek.addWidget(self._przycisk_odswiez)
         pasek.addWidget(self._przycisk_zamknij)
 
+        self._pole_numer = QLineEdit()
+        self._pole_numer.setPlaceholderText("numer faktury źródłowej")
+        self._pole_data_wystawienia = QLineEdit()
+        self._pole_data_wystawienia.setPlaceholderText("RRRR-MM-DD, puste = dziś")
+        self._pole_gtu = QLineEdit()
+        self._pole_gtu.setPlaceholderText("GTU, np. 12,01")
+        self._pole_tp = QCheckBox("TP")
+        self._przycisk_podobna = QPushButton("Przygotuj plan podobnej")
+        self._przycisk_podobna.setToolTip(
+            "Szkic planu z faktury źródłowej: numer nie jest rezerwowany, nic nie idzie do KSeF."
+        )
+        podobna = QHBoxLayout()
+        podobna.addWidget(QLabel("Wystaw podobną:"))
+        podobna.addWidget(self._pole_numer)
+        podobna.addWidget(self._pole_data_wystawienia)
+        podobna.addWidget(self._pole_gtu)
+        podobna.addWidget(self._pole_tp)
+        podobna.addWidget(self._przycisk_podobna)
+
+        self._pole_do_dnia = QLineEdit()
+        self._pole_do_dnia.setPlaceholderText("RRRR-MM-DD, puste = dziś")
+        self._przycisk_cykliczne = QPushButton("Przygotuj plany cykliczne")
+        self._przycisk_cykliczne.setToolTip(
+            "Szkice planów z aktywnych szablonów do dnia; nic nie idzie do KSeF."
+        )
+        cykliczne = QHBoxLayout()
+        cykliczne.addWidget(QLabel("Faktury cykliczne do dnia:"))
+        cykliczne.addWidget(self._pole_do_dnia)
+        cykliczne.addWidget(self._przycisk_cykliczne)
+
         uklad = QVBoxLayout(self)
         uklad.addWidget(
             QLabel(
@@ -127,10 +161,14 @@ class PlanyFakturDialog(QDialog):
         uklad.addWidget(self._tabela)
         uklad.addWidget(self._etykieta_status)
         uklad.addLayout(pasek)
+        uklad.addLayout(podobna)
+        uklad.addLayout(cykliczne)
 
         self._przycisk_podglad.clicked.connect(self._podglad)
         self._przycisk_wystaw.clicked.connect(self._wystaw)
         self._przycisk_odrzuc.clicked.connect(self._odrzuc)
+        self._przycisk_podobna.clicked.connect(self._podobna)
+        self._przycisk_cykliczne.clicked.connect(self._cykliczne)
         self._przycisk_odswiez.clicked.connect(self.odswiez)
         self._przycisk_zamknij.clicked.connect(self.reject)
         self._tabela.selectionModel().selectionChanged.connect(self._selekcja_zmieniona)
@@ -140,6 +178,8 @@ class PlanyFakturDialog(QDialog):
         self._watek.router_bledow.zarejestruj(_POL_PODGLAD, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_WYSTAW, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_ODRZUC, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_PODOBNA, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_CYKLICZNE, self._blad)
         self.odswiez()
 
     # --- wczytywanie listy ---
@@ -289,6 +329,53 @@ class PlanyFakturDialog(QDialog):
             opis=f"Odrzucenie planu nr {plan.id}",
         )
 
+    # --- plany z faktury podobnej i cykliczne: ta sama usługa co CLI ---
+
+    def _podobna(self) -> None:
+        numer = self._pole_numer.text().strip()
+        if not numer:
+            QMessageBox.warning(self, "Brak numeru", "Podaj numer faktury źródłowej.")
+            return
+        wystawienie = self._data_pola(self._pole_data_wystawienia.text(), date.today())
+        if wystawienie is None:
+            return
+        self._przycisk_podobna.setEnabled(False)
+        self._ustaw_zajety(True, f"Przygotowanie planu podobnej do {numer}…")
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_PODOBNA,
+            polecenia.zaplanuj_podobna,
+            numer_zrodlowy=numer,
+            data_wystawienia=wystawienie,
+            data_sprzedazy=wystawienie,
+            gtu=self._pole_gtu.text().strip(),
+            tp=self._pole_tp.isChecked(),
+            opis=f"Plan podobnej do {numer}",
+        )
+
+    def _cykliczne(self) -> None:
+        do_dnia = self._data_pola(self._pole_do_dnia.text(), date.today())
+        if do_dnia is None:
+            return
+        self._przycisk_cykliczne.setEnabled(False)
+        self._ustaw_zajety(True, f"Plany cykliczne do {do_dnia.isoformat()}…")
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_CYKLICZNE,
+            polecenia.przygotuj_plany_cykliczne,
+            do_dnia=do_dnia,
+            opis=f"Plany cykliczne do {do_dnia.isoformat()}",
+        )
+
+    def _data_pola(self, tekst: str, domyslna: date) -> date | None:
+        if not tekst.strip():
+            return domyslna
+        try:
+            return date.fromisoformat(tekst.strip())
+        except ValueError:
+            QMessageBox.warning(self, "Zła data", f"Data {tekst.strip()!r} nie ma postaci RRRR-MM-DD.")
+            return None
+
     # --- routing wyników wątku roboczego ---
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
@@ -311,9 +398,31 @@ class PlanyFakturDialog(QDialog):
             QMessageBox.information(self, "Plan odrzucony", str(wynik))
             self.odswiez()
             self.plan_rozstrzygniety.emit()
+        elif id_polecenia == _POL_PODOBNA:
+            self._przycisk_podobna.setEnabled(True)
+            self._ustaw_zajety(False)
+            QMessageBox.information(
+                self,
+                "Plan zapisany",
+                f"Plan nr {wynik} zapisany (stan: czeka). Nic nie wysłano, numer nie został zarezerwowany.",
+            )
+            self.odswiez()
+        elif id_polecenia == _POL_CYKLICZNE:
+            self._przycisk_cykliczne.setEnabled(True)
+            self._ustaw_zajety(False)
+            QMessageBox.information(
+                self,
+                "Plany przygotowane",
+                "Szkice planów zapisane (stan: czeka). Nic nie wysłano, numery nie zostały zarezerwowane.",
+            )
+            self.odswiez()
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
             return
+        if id_polecenia == _POL_PODOBNA:
+            self._przycisk_podobna.setEnabled(True)
+        if id_polecenia == _POL_CYKLICZNE:
+            self._przycisk_cykliczne.setEnabled(True)
         self._ustaw_zajety(False)
         pokaz_blad_domenowy(self, wyjatek)

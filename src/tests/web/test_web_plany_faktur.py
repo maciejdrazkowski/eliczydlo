@@ -8,13 +8,9 @@ Dowodem jest wiersz w `kolejka_zadan` (strona niczego nie wystawia:
 numer rezerwuje dopiero worker), stan planu w bazie po odrzuceniu oraz
 odmowy przed kolejką (zła fraza, data wsteczna bez jawnego nadpisania).
 
-MUTACJA-DOWOD: w `trasy/faktury_sprzedaz.py::wystaw_plan` usunięcie
-`sprawdz_potwierdzenie` → czerwony
-`test_zatwierdzenie_planu_wymaga_pisemnego_potwierdzenia`; usunięcie
-pre-checku daty wstecznej → czerwony
-`test_plan_z_data_wsteczna_odmawia_przed_kolejka_bez_jawnej_daty`; w
-`klienci/polecenia.py::porzuc_plan` zamiana na `pass` → czerwony
-`test_odrzucenie_planu_zapisuje_stan_i_dziennik`; po cofnięciu zielono.
+Każdy z testów wymaga swojej kontroli: potwierdzenia w `wystaw_plan`,
+progu daty wstecznej w `wystaw_plan` albo zapisu stanu w `porzuc_plan`.
+Usunięcie tej kontroli czerwieni odpowiedni test.
 """
 
 from __future__ import annotations
@@ -70,6 +66,40 @@ def _wstaw_plan(baza_ksiegowa: Any, **zmiany) -> int:
         tp=False,
         usluga_budowlana=False,
     )
+
+
+@pokrywa_mutacje("zaplanuj_podobna")
+def test_plan_podobnej_z_formularza_odmawia_zlej_daty_bez_zapisu(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    _wstaw_plan(baza_ksiegowa)
+    przed = liczba(ustawienia, "SELECT count(*) FROM plan_faktury")
+    odp = klient.post(
+        "/faktury-sprzedaz/plany/podobna",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "numer_zrodlowy": "FV/2026/1",
+            "data_wystawienia": "2026-13-45",
+        },
+    )
+    assert odp.status_code == 400, odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM plan_faktury") == przed
+
+
+@pokrywa_mutacje("przygotuj_plany_cykliczne")
+def test_cykliczne_z_formularza_bez_szablonow_nie_dopisuje_planow(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    _wstaw_plan(baza_ksiegowa)
+    przed = liczba(ustawienia, "SELECT count(*) FROM plan_faktury")
+    odp = klient.post(
+        "/faktury-sprzedaz/plany/cykliczne",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "do_dnia": "2026-12-31"},
+    )
+    assert odp.status_code == 200, odp.text
+    assert "Przygotowano 0" in odp.text, odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM plan_faktury") == przed
 
 
 def test_strona_planow_pokazuje_podglad_i_frazy(klient, csrf_sesji, ustawienia, baza_ksiegowa):

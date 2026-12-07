@@ -6,6 +6,37 @@
   <p>Plan to przygotowany szkic faktury: numer nie jest zarezerwowany i nic
   nie poszło do KSeF. Zatwierdzenie wystawia fakturę tą samą drogą co
   kreator, odrzucenie zostawia treść w bazie.</p>
+  <section id="nowy-plan">
+    <h3>Nowy plan z faktury podobnej</h3>
+    <p>Szkic: numer nie jest rezerwowany, nic nie idzie do KSeF. Puste daty znaczą dziś.</p>
+    <form method="post" action="/faktury-sprzedaz/plany/podobna">
+      <label for="numer-zrodlowy">Numer faktury źródłowej</label>
+      <input type="text" id="numer-zrodlowy" name="numer_zrodlowy" required autocomplete="off">
+      <label for="podobna-data-wystawienia">Data wystawienia (RRRR-MM-DD)</label>
+      <input type="text" id="podobna-data-wystawienia" name="data_wystawienia" autocomplete="off">
+      <label for="podobna-data-sprzedazy">Data sprzedaży (RRRR-MM-DD)</label>
+      <input type="text" id="podobna-data-sprzedazy" name="data_sprzedazy" autocomplete="off">
+      <label for="podobna-gtu">Kody GTU (np. 12,01)</label>
+      <input type="text" id="podobna-gtu" name="gtu" autocomplete="off">
+      <label><input type="checkbox" name="tp" value="true"> Podmiot powiązany (TP)</label>
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ token_podobna }}">
+      <button type="submit">Przygotuj plan</button>
+    </form>
+    <div id="podobna-wynik" aria-live="polite"></div>
+  </section>
+  <section id="cykliczne">
+    <h3>Faktury cykliczne do dnia</h3>
+    <p>Szkice planów z aktywnych szablonów. Nic nie idzie do KSeF; każdy szkic zatwierdza się na tej liście.</p>
+    <form method="post" action="/faktury-sprzedaz/plany/cykliczne">
+      <label for="cykliczne-do-dnia">Do dnia (RRRR-MM-DD; puste znaczy dziś)</label>
+      <input type="text" id="cykliczne-do-dnia" name="do_dnia" autocomplete="off">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ token_cykliczne }}">
+      <button type="submit">Przygotuj plany cykliczne</button>
+    </form>
+    <div id="cykliczne-wynik" aria-live="polite"></div>
+  </section>
   {% if plany %}
   {% for p in plany %}
   <section id="plan-{{ p.id }}">
@@ -59,8 +90,7 @@
   {% endfor %}
   {% else %}
   <p class="przytlumiony">Brak planów czekających na zatwierdzenie. Plany
-  przygotowuje „wystaw podobną” na fakturze sprzedaży oraz „faktury
-  cykliczne uruchom” w wierszu poleceń.</p>
+  przygotowuje formularz powyżej albo wiersz poleceń.</p>
   {% endif %}
 </section>
 {% endblock %}

@@ -427,7 +427,16 @@ def plany_faktur(request: Request) -> Response:
             )
             for plan in plany
         ]
-    return strona_ekranu(request, kon, "faktury/plany.html", {"plany": widok})
+    return strona_ekranu(
+        request,
+        kon,
+        "faktury/plany.html",
+        {
+            "plany": widok,
+            "token_podobna": operacje.nowy_token(),
+            "token_cykliczne": operacje.nowy_token(),
+        },
+    )
 
 
 @router.post("/faktury-sprzedaz/plany/{plan_id}/wystaw")
@@ -489,6 +498,71 @@ def odrzuc_plan(request: Request, plan_id: int, token_operacji: str = Form("")) 
 
         wynik, stan_operacji = operacje.jednorazowo(kon.ust, "plany_odrzuc", token_operacji, wykonaj)
     return odpowiedz_operacji(request, "Odrzucenie planu faktury", wynik, stan_operacji)
+
+
+def _data_formularza(tekst: str, domyslna: date) -> date:
+    """Pusta data znaczy domyślną; zła postać to odmowa przed zapisem, nie
+    błąd programu (`jednorazowo` zamienia każdy wyjątek na ogólny komunikat)."""
+    if not tekst.strip():
+        return domyslna
+    try:
+        return date.fromisoformat(tekst.strip())
+    except ValueError:
+        raise HTTPException(
+            status_code=400, detail=f"Data {tekst.strip()!r} nie ma postaci RRRR-MM-DD."
+        ) from None
+
+
+@router.post("/faktury-sprzedaz/plany/podobna")
+def zaplanuj_podobna_plan(
+    request: Request,
+    numer_zrodlowy: str = Form(""),
+    data_wystawienia: str = Form(""),
+    data_sprzedazy: str = Form(""),
+    gtu: str = Form(""),
+    tp: bool = Form(False),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Plan „wystaw podobną” z faktury źródłowej: ta sama usługa co
+    `faktury podobna`. Szkic w stanie czeka, bez numeru i bez wysyłki."""
+    with otworz(request, EKRAN) as kon:
+        wystawienie = _data_formularza(data_wystawienia, kon.teraz.date())
+        sprzedaz = _data_formularza(data_sprzedazy, wystawienie)
+
+        def wykonaj() -> dict[str, Any]:
+            plan_id = polecenia.zaplanuj_podobna(
+                kon.cfg,
+                kon.conn,
+                numer_zrodlowy=numer_zrodlowy.strip(),
+                data_wystawienia=wystawienie,
+                data_sprzedazy=sprzedaz,
+                gtu=gtu.strip(),
+                tp=tp,
+                kontekst=kon.kontekst(f"strona: plan podobnej do {numer_zrodlowy.strip()}"),
+            )
+            return {"wynik": f"Plan nr {plan_id} zapisany (stan: czeka). Nic nie wysłano, numer nie został zarezerwowany."}
+
+        wynik, stan_operacji = operacje.jednorazowo(kon.ust, "plany_podobna", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Plan z faktury podobnej", wynik, stan_operacji)
+
+
+@router.post("/faktury-sprzedaz/plany/cykliczne")
+def uruchom_cykliczne(request: Request, do_dnia: str = Form(""), token_operacji: str = Form("")) -> Response:
+    """Plany szablonów cyklicznych do dnia: ta sama usługa co
+    `faktury cykliczne uruchom`. Szkice w stanie czeka, każdy do zatwierdzenia
+    na liście planów; nic nie idzie do KSeF."""
+    with otworz(request, EKRAN) as kon:
+        do = _data_formularza(do_dnia, kon.teraz.date())
+
+        def wykonaj() -> dict[str, Any]:
+            wyniki = polecenia.przygotuj_plany_cykliczne(
+                kon.cfg, kon.conn, do_dnia=do, kontekst=kon.kontekst("strona: plany cykliczne")
+            )
+            liczba = sum(len(w.plany) for w in wyniki)
+            return {"wynik": f"Przygotowano {liczba} planów (stan: czeka). Nic nie wysłano, numery nie zostały zarezerwowane."}
+
+        wynik, stan_operacji = operacje.jednorazowo(kon.ust, "plany_cykliczne", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Faktury cykliczne: plany", wynik, stan_operacji)
 
 
 # --- kreator wystawienia faktury ------------------------------------------

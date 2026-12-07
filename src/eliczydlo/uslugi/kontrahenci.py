@@ -755,7 +755,7 @@ def zapisz_kontrahenta(
 
     Nadpisanie wpisu sprawdzonego na białej liście nie kasuje jego
     `status_vat`: ostatni znany status VAT nie zmienia się od tego, że
-    właściciel poprawił adres. Ostatni znany status zostaje, a nowy
+    użytkownik poprawił adres. Ostatni znany status zostaje, a nowy
     wynik `kontrahenci sprawdz` nadpisze go jak dotąd.
 
     Puste NIP, nazwa albo adres to odmowa: cache jest źródłem adresu
