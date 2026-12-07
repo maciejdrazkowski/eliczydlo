@@ -107,6 +107,8 @@ AKTY_BAZOWE: Mapping[str, AktBazowy] = {
         ),
     ),
     "DU/1992/86": AktBazowy("ustawa o podatku dochodowym od osób prawnych", ("cit_stawka_podstawowa", "cit_stawka_obnizona")),
+    # Terminy, odsetki i zaokrąglenia (art. 63) nie mają kluczy w rejestrze reguł.
+    "DU/1997/926": AktBazowy("ustawa - Ordynacja podatkowa"),
     # Progi ryczałtu nie mają kluczy w rejestrze reguł.
     "DU/1998/930": AktBazowy("ustawa o zryczałtowanym podatku dochodowym od niektórych przychodów osiąganych przez osoby fizyczne"),
     # Terminy sprawozdania i zamknięcia roku nie mają kluczy w rejestrze reguł.
