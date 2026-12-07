@@ -9,7 +9,6 @@ przeniesieniem / zerowy), plus determinizm (dwa wywołania z tym samym
 from __future__ import annotations
 
 import sqlite3
-from dataclasses import replace
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -21,11 +20,12 @@ from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.xsd import WalidatorXSD
+from eliczydlo.faktury.fa3 import buduj_fa3
+from eliczydlo.faktury.model import DaneFaktury, DaneZaliczki, Podmiot, PozycjaFaktury, ZaliczkaRozliczana
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import v7m
 from eliczydlo.rejestr_vat import model as rv
 from tests.conftest import REPO_ROOT
-from tests.test_faktury_rozliczenie import _roz, _zal, _zapisz_xml
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 
 _XSD_SCIEZKA = REPO_ROOT / "src" / "eliczydlo" / "core" / "schematy_xsd" / "JPK_V7M(3)_schemat.xsd"
@@ -650,6 +650,57 @@ def test_config_bez_formy_prawnej_odmawia_zamiast_zgadnac_osobe_fizyczna(conn, t
         v7m.generuj(conn, cfg_bez_formy, _OKRES, data_wytworzenia=datetime(2026, 11, 20))
 
 
+_ZAMOWIENIE_JPK = (
+    PozycjaFaktury(
+        nazwa="Projekt instalacji", ilosc=Decimal("1"), jm="szt.", cena_netto=Decimal("3000.00"), stawka_vat="23"
+    ),
+)
+# Zaliczka 1230,00 zł brutto przy 23%: wzór art. 106f ust. 1 pkt 3 daje netto 1000,00 i VAT 230,00.
+_ZALICZKA_JPK = DaneZaliczki(kwota_zaplaty=Decimal("1230.00"), stawka="23", data_otrzymania=date(2026, 3, 10))
+_NR_KSEF_ZAL_JPK = "1234563218-20260310-ABCDEF123456-AB"
+
+
+def _podmiot_jpk(nip: str, nazwa: str) -> Podmiot:
+    return Podmiot(nip=nip, nazwa=nazwa, adres_l1="ul. Testowa 1", adres_l2="00-001 Testowo")
+
+
+def _zal_jpk(data_wystawienia: date) -> DaneFaktury:
+    return DaneFaktury(
+        numer="ZAL/2026/1",
+        data_wystawienia=data_wystawienia,
+        data_sprzedazy=_ZALICZKA_JPK.data_otrzymania,
+        miejsce_wystawienia="Testowo",
+        sprzedawca=_podmiot_jpk("1234563218", "Sprzedawca Testowy"),
+        nabywca=_podmiot_jpk("5260250274", "Nabywca Testowy"),
+        tryb_vat="vat",
+        pozycje=_ZAMOWIENIE_JPK,
+        zaliczka=_ZALICZKA_JPK,
+    )
+
+
+def _roz_jpk() -> DaneFaktury:
+    return DaneFaktury(
+        numer="ROZ/2026/1",
+        data_wystawienia=date(2026, 4, 30),
+        data_sprzedazy=date(2026, 4, 30),
+        miejsce_wystawienia="Testowo",
+        sprzedawca=_podmiot_jpk("1234563218", "Sprzedawca Testowy"),
+        nabywca=_podmiot_jpk("5260250274", "Nabywca Testowy"),
+        tryb_vat="vat",
+        pozycje=_ZAMOWIENIE_JPK,
+        rozliczone_zaliczki=(
+            ZaliczkaRozliczana(numer="ZAL/2026/1", nr_ksef=_NR_KSEF_ZAL_JPK, zaliczka=_ZALICZKA_JPK),
+        ),
+    )
+
+
+def _zapisz_xml(conn, tmp_path, faktura_id: int, dane: DaneFaktury) -> None:
+    """XML tak, jak zapisuje go `faktury.wystaw`: rejestr VAT czyta z niego kwoty ZAL i ROZ."""
+    sciezka = tmp_path / f"faktura-{faktura_id}.xml"
+    sciezka.write_bytes(buduj_fa3(dane))
+    conn.execute("UPDATE faktura_sprzedazy SET sciezka_xml = ? WHERE id = ?", (str(sciezka), faktura_id))
+
+
 def _zaliczka_marcowa(conn, tmp_path) -> int:
     """ZAL: wpłata 10.03, faktura wystawiona 02.04. Zamówienie 3000,00 zł netto przy 23%, zaliczka
     1230,00 zł brutto: netto 1000,00 i VAT 230,00 z wzoru art. 106f ust. 1 pkt 3. Rejestr VAT czyta
@@ -662,7 +713,7 @@ def _zaliczka_marcowa(conn, tmp_path) -> int:
         "netto = '1000.00', vat = '230.00', brutto = '1230.00' WHERE id = ?",
         (zal,),
     )
-    _zapisz_xml(conn, tmp_path, zal, replace(_zal(), data_wystawienia=date(2026, 4, 2)))
+    _zapisz_xml(conn, tmp_path, zal, _zal_jpk(date(2026, 4, 2)))
     conn.commit()
     rv.zasilanie_sprzedaz(conn, zal)
     return zal
@@ -696,7 +747,7 @@ def test_rozliczenie_w_kwietniu_wnosi_do_jpk_tylko_pozostala_czesc(conn, cfg, wa
     conn.execute(
         "INSERT INTO rozliczenie_zaliczki (rozliczenie_id, zaliczka_id) VALUES (?, ?)", (roz, zal)
     )
-    _zapisz_xml(conn, tmp_path, roz, _roz())
+    _zapisz_xml(conn, tmp_path, roz, _roz_jpk())
     conn.commit()
     rv.zasilanie_sprzedaz(conn, roz)
 
