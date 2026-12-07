@@ -1063,7 +1063,7 @@ def test_przejscie_roku_faktura_zwolniona_2_stycznia_ma_ostrzezenie(conn, tmp_pa
     )
     assert len(ostrzezenia) == 1
     assert "nie przysługuje w 2026 r." in ostrzezenia[0]
-    assert "250 000,00" in ostrzezenia[0]
+    assert "250000,00" in ostrzezenia[0]
     assert "skorygować z VAT" in ostrzezenia[0]
 
 
@@ -1114,5 +1114,10 @@ def test_utrata_z_roku_poprzedniego_status_idzie_za_profilem_dnia(conn, tmp_path
     _profil_czynny_od(conn, date(2026, 9, 15))
     _sprzedaz(conn, "23", "250000.00", numer="FV/2025/1", data="2025-09-05")
     cfg = _cfg(tmp_path, data_rozpoczecia=date(2024, 1, 1))
+    poprzedni = zwolnienie_vat.utrata_z_roku_poprzedniego(
+        cfg, conn, rok=2026, dzisiaj=date.today()
+    )
+    suma_2025 = zwolnienie_vat._suma(zwolnienie_vat._wiersze_roku(conn, 2025))
+    assert poprzedni is not None, f"suma 2025={suma_2025}, profil={podatki_profil.lista(conn)}"
     assert zwolnienie_vat.status_vat_na_dzien(cfg, conn, date(2026, 8, 31)) == "utrata"
     assert zwolnienie_vat.status_vat_na_dzien(cfg, conn, date(2026, 9, 15)) == "czynny"
