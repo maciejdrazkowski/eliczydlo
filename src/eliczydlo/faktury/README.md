@@ -112,4 +112,15 @@ wystawienie wznawia ten sam numer. Awaria po próbie wysyłki albo po zapisie fa
 
 Daty: `--data-wystawienia` nie rusza daty sprzedaży. Data przychodu w PIT to wcześniejsza z dat
 sprzedaży i wystawienia (art. 14 ust. 1c ustawy o PIT), a data sprzedaży trafia na fakturę
-(art. 106e ust. 1 pkt 3 ustawy o VAT). Zmienia ją wyłącznie jawne `--data-sprzedazy`.
+(art. 106e ust. 1 pkt 3 ustawy o VAT). Zmienia ją wyłącznie jawne `--data-sprzedazy` (CLI i strona).
+
+Art. 9a przy zatwierdzeniu: nabywca z listy `[podatki] nip_pracodawcow` wymaga potwierdzenia.
+Strona odmawia bez zaznaczenia potwierdzenia, zanim plan trafi do kolejki. Okno tego potwierdzenia
+nie ma, więc plan do takiego nabywcy wystawisz ze strony albo `faktury wystaw-z-planu --potwierdz-9a`.
+
+Ponowienie `faktury podobna` z tą samą fakturą i datą wystawienia jest odmawiane, dopóki pierwszy
+plan czeka (`kartoteka.plan_juz_czeka`). Drugi plan dałby drugą taką samą fakturę.
+
+`faktury cykliczne uruchom` drukuje przed zapisem zaległe terminy: bez planu, sprzed miesiąca
+`--do`. Program nie wie, czy wystawiono je poza nim, więc przygotuje plan na każdy z nich. Zbędny plan
+odrzuca `faktury plan odrzuc --id`; odrzucony termin nie wraca.

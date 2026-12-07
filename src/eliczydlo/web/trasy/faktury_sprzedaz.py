@@ -446,11 +446,13 @@ def wystaw_plan(
     token_operacji: str = Form(""),
     potwierdzenie: str = Form(""),
     data_wystawienia: str = Form(""),
+    data_sprzedazy: str = Form(""),
+    potwierdzam_9a: str = Form(""),
 ) -> Response:
     """Zatwierdzenie planu: zlecenie workerowi (rodzaj `faktura_wystaw_z_planu`),
-    ta sama droga wystawienia co kreator. Odmowy (stan planu, data wsteczna,
-    potwierdzenie) wychodzą PRZED kolejką; odmowy księgowe robi adapter
-    przed numerem i przed oznaczeniem planu."""
+    ta sama droga wystawienia co kreator. Odmowy (stan planu, potwierdzenie,
+    potwierdzenie art. 9a) wychodzą PRZED kolejką, bo token jest jednorazowy;
+    odmowy księgowe robą adapter przed numerem i przed oznaczeniem planu."""
     token = operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
         srodowisko = srodowisko_ksef(kon.sesja, kon.cfg)
@@ -461,9 +463,18 @@ def wystaw_plan(
                 detail=f"Plan nr {plan_id} jest w stanie {podglad.plan.status!r} — wystawić można tylko plan czekający.",
             )
         sprawdz_potwierdzenie(potwierdzenie, fraza_wysylki(srodowisko, podglad.plan.nabywca_nip))
+        if podglad.ostrzezenie_9a and not potwierdzam_9a.strip():
+            raise HTTPException(
+                status_code=400,
+                detail=f"{podglad.ostrzezenie_9a} Zaznacz potwierdzenie art. 9a, aby wystawić fakturę z tego planu.",
+            )
         parametry: dict[str, Any] = {"plan_id": plan_id, "srodowisko": srodowisko}
+        if podglad.ostrzezenie_9a:
+            parametry["potwierdzono_9a"] = True
         if data_wystawienia.strip():
             parametry["data_wystawienia_nadpisana"] = data_wystawienia.strip()
+        if data_sprzedazy.strip():
+            parametry["data_sprzedazy_nadpisana"] = data_sprzedazy.strip()
         try:
             zadanie = kolejka.zlec(
                 kon.conn,

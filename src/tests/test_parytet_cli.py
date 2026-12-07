@@ -74,8 +74,8 @@ _HISTORIA = (
 _TYLKO_OKNO: dict[Klucz, str] = {
     ("eliczydlo.core.kwoty", "formatuj_procent"): _POMOCNIK,
     ("eliczydlo.core.stop_9a", "sprawdz"): (
-        "ostrzeżenie art. 9a na podglądzie formularza w oknie (`podsumuj_fakture_z_formularza`); "
-        "sprawdzenie tylko czyta nabywcę, a wystawienie z CLI sprawdza art. 9a samo "
+        "ostrzeżenie art. 9a na podglądzie planu i formularza, w oknie i na stronie "
+        "(`_ostrzezenie_9a`); sprawdzenie tylko czyta nabywcę, a wystawienie z CLI sprawdza art. 9a samo "
         "(`uslugi.faktury.sprawdz_przed_numerem`, przed rezerwacją numeru)"
     ),
     ("eliczydlo.faktury.model", "podsumuj_pozycje"): (
@@ -432,28 +432,30 @@ def _moduly_handlerow_cli() -> list[Path]:
 
 _MODUL_ADAPTERA = "eliczydlo.klienci.polecenia"
 
+#: Adaptery, których wywołania liczą się jako droga z CLI przechodnio.
+#: Tylko `wystaw_fakture_z_planu`: jego odmowy (stan planu, miesiąc, KSeF)
+#: wychodzą przed numerem, więc wywołania za nimi są drogą z CLI. Inny
+#: adapter, który CLI woła wprost, ma odmowę wcześniej albo wcale, a jego
+#: wywołania za odmową nie dowodzą drogi (np. `wystaw_fakture` przy spółce).
+_ADAPTERY_Z_DROGA_CLI = frozenset({(_MODUL_ADAPTERA, "wystaw_fakture_z_planu")})
+
 
 def _wolane_w_cli() -> dict[Klucz, int]:
     """Funkcje domenowe, do których prowadzi droga z wiersza poleceń.
 
-    Adapter `klienci/polecenia.py` jest jedyną drogą okna, strony i CLI
-    (reguła 4). CLI woła go wprost (np. `wystaw_fakture_z_planu`), a ten
-    adapter sam woła funkcje stanu i odmowy, więc przechodnio domykamy
-    wywołania samego adaptera. Funkcje spoza adaptera nie są rozwijane,
-    żeby parytet nie przeszedł na logikę usług."""
+    CLI woła adaptery wprost (`klienci/polecenia.py`, reguła 4), a z
+    adapterów z `_ADAPTERY_Z_DROGA_CLI` domykamy ich wywołania bezpośrednie.
+    Nie rozwijamy rekurencyjnie: funkcja domenowa wołana z innego adaptera
+    za jego odmową nie jest dowodem, że CLI do niej dociera."""
     z_cli = _wolane_w_pliku(CLI)
     for sciezka in _moduly_handlerow_cli():
         for klucz, linia in _wolane_w_pliku(sciezka).items():
             z_cli.setdefault(klucz, linia)
-    kolejka = [k for k in z_cli if k[0] == _MODUL_ADAPTERA]
-    odwiedzone = set(kolejka)
-    while kolejka:
-        biezacy = kolejka.pop()
-        for wolana in _wolane_w_funkcji(biezacy):
-            z_cli.setdefault(wolana, z_cli[biezacy])
-            if wolana[0] == _MODUL_ADAPTERA and wolana not in odwiedzone:
-                odwiedzone.add(wolana)
-                kolejka.append(wolana)
+    for korzen in _ADAPTERY_Z_DROGA_CLI:
+        if korzen not in z_cli:
+            continue
+        for wolana in _wolane_w_funkcji(korzen):
+            z_cli.setdefault(wolana, z_cli[korzen])
     return z_cli
 
 

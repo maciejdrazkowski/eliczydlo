@@ -934,6 +934,10 @@ def test_cykliczne_dodaj_uruchom_wysyla_tylko_przez_plan(repo, capsys):
     wydruk = capsys.readouterr().out
     assert "plan nr 1" in wydruk and "plan nr 2" in wydruk
     assert "Nic nie wysłano" in wydruk
+    # Termin 2026-02-05 sprzed marca nie ma planu przed tym uruchomieniem, więc
+    # wydruk ostrzega przed zapisem (zaległe, a nie tylko bieżące terminy).
+    assert "UWAGA: szablon nr" in wydruk
+    assert "zaległe terminy bez planu: 1 (sprzed 2026-03-01, najstarszy 2026-02-05)" in wydruk
     plany = _zapytaj(repo, "SELECT * FROM plan_faktury ORDER BY id")
     assert [w["termin"] for w in plany] == ["2026-02-05", "2026-03-05"]
     # Pozycja podana wprost, potem migawka z kartoteki z chwili zapisu
@@ -1131,3 +1135,41 @@ def test_zla_data_w_argumencie_to_blad_bez_planu(repo, capsys):
     assert "BŁĄD" in capsys.readouterr().out
     assert len(_zapytaj(repo, "SELECT id FROM plan_faktury")) == 1
     assert _zapytaj(repo, "SELECT status FROM plan_faktury")[0]["status"] == "czeka"
+    assert _uruchom(
+        repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data-sprzedazy", "2026-13-01",
+    ) == 1
+    assert "BŁĄD" in capsys.readouterr().out
+    assert _uruchom(repo, "faktury", "cykliczne", "uruchom", "--do", "2026-13-01") == 1
+    assert "BŁĄD" in capsys.readouterr().out
+    assert len(_zapytaj(repo, "SELECT id FROM plan_faktury")) == 1
+
+
+def test_drugi_plan_na_ta_sama_fakture_odmawia_dopoki_pierwszy_czeka(repo, capsys):
+    """Ponowienie `faktury podobna` z tym samym źródłem i datą wystawienia
+    dałoby drugi plan tej samej faktury; odmowa zostawia jeden plan."""
+    _baza_do_wystawienia(repo, capsys)
+    assert _uruchom(repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", "2026-07-01") == 0
+    capsys.readouterr()
+    assert _uruchom(repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", "2026-07-01") == 1
+    assert "już czeka" in capsys.readouterr().out
+    assert len(_zapytaj(repo, "SELECT id FROM plan_faktury")) == 1
+
+
+def test_plan_dostaje_entity_id_z_podmiotu_przez_trigger_0054(repo, capsys):
+    """Migracja 0054 dodaje trzy triggery `entity_id`; plan wstawiony przez CLI
+    ma znacznik podmiotu, a nie pusty tekst."""
+    _baza_do_wystawienia(repo, capsys)
+    polaczenie = sqlite3.connect(repo / "dane" / "k.db")
+    try:
+        triggery = {w[0] for w in polaczenie.execute("SELECT name FROM sqlite_master WHERE type = 'trigger'")}
+        podmiot = polaczenie.execute("SELECT entity_id FROM podmiot").fetchone()[0]
+    finally:
+        polaczenie.close()
+    assert {
+        "trg_pozycja_kartoteki_entity_id",
+        "trg_szablon_cykliczny_entity_id",
+        "trg_plan_faktury_entity_id",
+    } <= triggery
+    assert podmiot
+    assert _uruchom(repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", "2026-07-01") == 0
+    assert _zapytaj(repo, "SELECT entity_id FROM plan_faktury")[0]["entity_id"] == podmiot

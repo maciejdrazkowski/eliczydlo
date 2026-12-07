@@ -241,6 +241,14 @@ Zadania sieciowe (pobieranie z KSeF, wysyłki) wykonuje osobny proces kolejki: `
 
 Okno, strona i CLI wołają te same funkcje, więc wynik operacji nie zależy od tego, skąd ją uruchomiono.
 
+## Plany faktur
+
+Faktura sprzedaży może najpierw być planem: `faktury podobna` (wzór istniejącej faktury)
+albo `faktury cykliczne uruchom` (szablony). Wystawia ją dopiero zatwierdzenie: `faktury wystaw-z-planu`,
+strona Faktury sprzedaży albo lista planów. Odmowy przed numerem (rachunek własny, zamknięty miesiąc,
+art. 9a, otwarta próba KSeF) nie zużywają numeru, a ta sama logika działa w CLI, oknie i na stronie.
+Stany, daty i odmowy: `src/eliczydlo/faktury/README.md`, sekcja „Plany faktur (kartoteka)”.
+
 ## Testy
 
 ```bash

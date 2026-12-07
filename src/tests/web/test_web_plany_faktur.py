@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from eliczydlo.core.config import Konfiguracja
 from tests.web.dane_faktur import TOKEN, liczba, wiersze
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 
@@ -113,6 +114,43 @@ def test_strona_planow_pokazuje_podglad_i_frazy(klient, csrf_sesji, ustawienia, 
     # Wpis na liście faktur sprzedaży nadal pokazuje liczbę planów.
     glowna = klient.get("/faktury-sprzedaz")
     assert "Plany do zatwierdzenia (1)" in glowna.text
+
+
+@pokrywa_mutacje("wystaw_fakture_z_planu")
+def test_plan_na_liscie_pracodawcow_wymaga_potwierdzenia_9a(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
+):
+    """Art. 9a: nabywca z listy pracodawców nie idzie do kolejki bez
+    zaznaczonego potwierdzenia, a odmowa wychodzi przed kolejką."""
+    monkeypatch.setattr(Konfiguracja, "nip_pracodawcow", property(lambda _self: [NIP_NABYWCY]))
+    _wstaw_plan(baza_ksiegowa)
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "potwierdzenie": FRAZA}
+    odp = klient.post("/faktury-sprzedaz/plany/1/wystaw", data=dane)
+    assert odp.status_code == 400, odp.text
+    assert "Zaznacz potwierdzenie" in odp.text
+    assert wiersze(ustawienia, "SELECT rodzaj FROM kolejka_zadan") == []
+    odp = klient.post("/faktury-sprzedaz/plany/1/wystaw", data={**dane, "potwierdzam_9a": "on"})
+    assert odp.status_code == 200, odp.text
+    parametry = json.loads(wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")[0][0])
+    assert parametry["potwierdzono_9a"] is True
+
+
+@pokrywa_mutacje("wystaw_fakture_z_planu")
+def test_zatwierdzenie_planu_przekazuje_date_sprzedazy(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    _wstaw_plan(baza_ksiegowa)
+    odp = klient.post(
+        "/faktury-sprzedaz/plany/1/wystaw",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "potwierdzenie": FRAZA,
+            "data_sprzedazy": "2026-06-30",
+        },
+    )
+    assert odp.status_code == 200, odp.text
+    parametry = json.loads(wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")[0][0])
+    assert parametry["data_sprzedazy_nadpisana"] == "2026-06-30"
+    assert "potwierdzono_9a" not in parametry
 
 
 @pokrywa_mutacje("wystaw_fakture_z_planu")

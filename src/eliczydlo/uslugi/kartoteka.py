@@ -483,6 +483,48 @@ def wznow_szablon(
     return wynik
 
 
+@dataclass(frozen=True)
+class ZalegleTerminy:
+    """Terminy szablonu sprzed miesiąca `do_dnia`, na które nie ma planu."""
+
+    szablon_id: int
+    szablon_nazwa: str
+    liczba: int
+    najstarszy: date
+    pierwszy_dzien_miesiaca: date
+
+
+def _brakujace_terminy(
+    conn: sqlite3.Connection, szablon: fak_kartoteka.SzablonCykliczny, do_dnia: date
+) -> list[date]:
+    """Terminy szablonu do `do_dnia` bez planu, rosnąco."""
+    zajete = fak_kartoteka.terminy_z_planami(conn, szablon.id)
+    return [t for t in fak_kartoteka.terminy_szablonu(szablon, do_dnia) if t not in zajete]
+
+
+def zalegle_terminy(conn: sqlite3.Connection, *, do_dnia: date) -> tuple[ZalegleTerminy, ...]:
+    """Zaległe terminy aktywnych szablonów: bez planu i sprzed pierwszego dnia
+    miesiąca `do_dnia`. Szablon wznowiony po zatrzymaniu albo dodany z datą
+    `od` w przeszłości ma je wszystkie, bo program nie zapisuje, do kiedy
+    właściciel wystawiał poza nim. Czysty odczyt: wołający pokazuje liczbę
+    przed `przygotuj_plany_cykliczne`, które zapisuje te same plany."""
+    pierwszy = do_dnia.replace(day=1)
+    wynik: list[ZalegleTerminy] = []
+    for szablon in fak_kartoteka.szablony(conn, tylko_aktywne=True):
+        zalegle = [t for t in _brakujace_terminy(conn, szablon, do_dnia) if t < pierwszy]
+        if zalegle:
+            wynik.append(
+                ZalegleTerminy(
+                    szablon_id=szablon.id,
+                    szablon_nazwa=szablon.nazwa,
+                    liczba=len(zalegle),
+                    najstarszy=zalegle[0],
+                    pierwszy_dzien_miesiaca=pierwszy,
+                )
+            )
+    return tuple(wynik)
+
+
 def przygotuj_plany_cykliczne(
     conn: sqlite3.Connection,
     *,
@@ -499,11 +541,7 @@ def przygotuj_plany_cykliczne(
     with operacja(conn, kontekst):
         szablony = fak_kartoteka.szablony(conn, tylko_aktywne=True)
         for szablon in szablony:
-            brakujace = [
-                termin
-                for termin in fak_kartoteka.terminy_szablonu(szablon, do_dnia)
-                if termin not in fak_kartoteka.terminy_z_planami(conn, szablon.id)
-            ]
+            brakujace = _brakujace_terminy(conn, szablon, do_dnia)
             if not brakujace:
                 continue
             with transakcja(conn):

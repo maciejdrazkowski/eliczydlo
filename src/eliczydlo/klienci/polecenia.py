@@ -859,6 +859,21 @@ class PodgladPlanu:
     netto: Decimal
     vat: Decimal
     brutto: Decimal
+    #: Ostrzeżenie art. 9a dla nabywcy z listy pracodawców; `None`, gdy go nie ma.
+    ostrzezenie_9a: str | None = None
+
+
+def _ostrzezenie_9a(cfg: Konfiguracja, nabywca_nip: str) -> str | None:
+    """Ostrzeżenie art. 9a dla nabywcy z listy pracodawców, `None` gdy go tam
+    nie ma. Jedyny kod `core.stop_9a` to to ostrzeżenie. Okno i strona pokazują
+    je przed zatwierdzeniem, a odmowę wystawienia robi adapter przed numerem."""
+    try:
+        stop_9a_sprawdz(nabywca_nip, cfg.nip_pracodawcow)
+    except PodatkiError as e:
+        if e.kod != "podatki.ryzyko_utraty_liniowego":
+            raise
+        return str(e)
+    return None
 
 
 def pobierz_plany_faktur(
@@ -886,7 +901,13 @@ def pobierz_plan_faktury(
     odmowa usługi, nie pusty ekran."""
     plan = uslugi_kartoteka.plan_po_id(conn, plan_id)
     netto, vat, brutto = uslugi_kartoteka.suma_planu(plan.pozycje)
-    return PodgladPlanu(plan=plan, netto=netto, vat=vat, brutto=brutto)
+    return PodgladPlanu(
+        plan=plan,
+        netto=netto,
+        vat=vat,
+        brutto=brutto,
+        ostrzezenie_9a=_ostrzezenie_9a(cfg, plan.nabywca_nip),
+    )
 
 
 def porzuc_plan(
@@ -974,13 +995,7 @@ def podsumuj_fakture_z_formularza(
         cfg, nabywca_nip=nabywca_nip, pola=pola, pozycje=pozycje, termin=termin
     )
     sumy = podsumuj_pozycje(pozycje_faktury)
-    try:
-        stop_9a_sprawdz(nabywca_nip, cfg.nip_pracodawcow)
-        ostrzezenie_9a = None
-    except PodatkiError as e:
-        if e.kod != "podatki.ryzyko_utraty_liniowego":
-            raise
-        ostrzezenie_9a = str(e)
+    ostrzezenie_9a = _ostrzezenie_9a(cfg, nabywca_nip)
     return PodsumowanieFaktury(
         per_stawka=tuple(
             (stawka, netto, vat, brutto)

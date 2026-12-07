@@ -8146,6 +8146,15 @@ def _polecenie_faktury_cykliczne_uruchom(args: argparse.Namespace) -> int:
         return 1
     cfg, conn = _otworz_baze(args)
     try:
+        for zalegle in uslugi_kartoteka.zalegle_terminy(conn, do_dnia=do_dnia):
+            print(
+                f"UWAGA: szablon nr {zalegle.szablon_id} ({zalegle.szablon_nazwa}): "
+                f"zaległe terminy bez planu: {zalegle.liczba} (sprzed "
+                f"{zalegle.pierwszy_dzien_miesiaca.isoformat()}, najstarszy "
+                f"{zalegle.najstarszy.isoformat()}). Program nie wie, czy te faktury "
+                "wystawiono poza nim, więc przygotuje plan na każdy z nich. Zbędny "
+                "plan odrzuć: `faktury plan odrzuc --id <nr>`; odrzucony termin nie wróci."
+            )
         wyniki = uslugi_kartoteka.przygotuj_plany_cykliczne(
             conn, do_dnia=do_dnia, kontekst=_kontekst(cfg, "faktury cykliczne uruchom")
         )
