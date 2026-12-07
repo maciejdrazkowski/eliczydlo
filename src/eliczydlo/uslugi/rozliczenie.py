@@ -2983,9 +2983,10 @@ def _kwoty_zamkniecia(
     .zamknij_miesiac` dopuszcza miesiąc spoza zakresu reguł).
 
     Wyjątek `podatki.brak_stawek_dla_roku` jest łapany MIMO sprawdzenia
-    predykatem — nie na wszelki wypadek, tylko dlatego, że zostało
-    ZMIERZONE: `wyliczenia_miesiaca` dla roku bez modułu stawek (2028 r.) podnosi go z wnętrza
-    `uslugi.podatki.dane_zaliczki`. Predykat i wyjątek pytają o to samo,
+    predykatem — nie na wszelki wypadek, tylko dlatego, że wyliczenie dla
+    roku bez modułu stawek (2028 r.) podnosi go z wnętrza
+    `uslugi.podatki.dane_zaliczki`. Brak stawek na 2028 r. sprawdza test stawek
+    (`czy_dostepne(2028) is False`). Predykat i wyjątek pytają o to samo,
     ale predykat pyta o rok okresu, a wyliczenie narastające sięga też
     innych miesięcy — więc jedna droga bez drugiej zostawia ekran bez
     listy kontrolnej przy braku, który stan 9 ma pokazywać spokojnym

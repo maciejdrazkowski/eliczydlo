@@ -11,9 +11,9 @@
 # Job `okno` instaluje PySide6 (extras `gui`) i biegnie wyłącznie testy z markerem
 # `gui`, szeregowo, na platformie `offscreen`. Bez niego kod okna nie miałby
 # żadnego biegu w GitHub Actions. Nie ma `continue-on-error`: czerwony job
-# czerwoni cały bieg tak samo jak `testy`.
+# oznacza czerwony bieg na `main`, czyli błąd widać dopiero po scaleniu.
 #
-# Job `mypy` biegnie po konfiguracji z `src/pyproject.toml` i też jest wymagany.
+# Job `mypy` biegnie po konfiguracji z `src/pyproject.toml`, na całym pakiecie.
 #
 # Sam odczyt repozytorium: żadnych sekretów, wdrożeń ani dostępu do usług.
 name: Testy
@@ -63,10 +63,9 @@ jobs:
   testy:
     name: pytest bez okna (Python 3.14)
     runs-on: ubuntu-24.04
-    # Zestaw bez okna trwał na serwerze ok. 3,5 minuty (2435 testów). Runner
-    # GitHuba jest wolniejszy, a do tego dochodzi instalacja zależności.
-    # Rozrost zestawu i wolny runner: pełny bieg potrafi zbliżyć się do
-    # 30 minut, więc limit podniesiony, żeby bieg nie umierał na 97%.
+    # Job trwa na runnerze ubuntu-24.04 ok. 27 do 31 minut, wliczając instalację
+    # zależności. Limit 45 minut to zapas na wahania runnera. Bieg, który go
+    # przekracza, zwykle stoi na zawieszonym teście, a nie na zbyt krótkim limicie.
     timeout-minutes: 45
     defaults:
       run:
@@ -102,9 +101,9 @@ jobs:
     name: pytest okna (PySide6, szeregowo, Python 3.14)
     runs-on: ubuntu-24.04
     # Testy okna (pytest-qt) biegną szeregowo: przy równoległości przekraczają
-    # limity oczekiwania na sygnały (AGENTS.md). Czas pierwszego biegu na
-    # runnerze nie jest znany, więc limit jest szeroki.
-    timeout-minutes: 90
+    # limity oczekiwania na sygnały (AGENTS.md). Job trwa ok. 7 minut, więc
+    # limit 30 minut to zapas na zawieszony test.
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: src
@@ -153,6 +152,11 @@ jobs:
         # gdy QApplication nie startuje na platformie offscreen.
         run: |
           python -c "from PySide6.QtWidgets import QApplication; import PySide6.QtTest; QApplication([])"
+
+      - name: Każdy plik testów okna ma marker gui
+        # Plik z importem PySide6 bez markera wypadłby z obu jobów po cichu: `testy`
+        # pomija go, bo PySide6 tam nie ma, a `okno` odznacza przez `-m gui`.
+        run: python scripts/oznacz_testy_gui.py --sprawdz
 
       - name: Testy okna
         # Marker `gui` zamiast ścieżki pliku: obejmuje też testy spoza `test_gui_*`.
