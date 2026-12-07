@@ -1,11 +1,10 @@
 """Osoby i umowy płacowe na stronie: skutek w bazie i dzienniku, PESEL nigdy na
-stronie ani w wyniku operacji, odmowa usługi bez zapisu, tor OBA (obie formy).
+stronie ani w wyniku operacji, odmowa usługi bez zapisu, korekta i zakończenie
+umowy i stopy, odmowa zmiany okresu rozliczonego w DRA, tor OBA (obie formy).
 
-MUTACJA-DOWOD: w `trasy/kartoteka_placowa.py::dodaj_umowe` przekazanie
-`kod_tytulu` bez zamiany „brak" na None -> czerwony
-`test_kod_brak_przy_umowie_o_prace_to_odmowa`; usunięcie
-`replace(...)` maskowania w `dodaj_umowe` (PESEL w `wykonaj`) -> czerwony
-`test_pesel_nie_wraca_na_strone_ani_do_dziennika`. Po cofnięciu zielono."""
+MUTACJA-DOWOD: w `uslugi/place.py::_sprawdz_dra` wyłączenie wywołania (np. `return`
+na początku) -> czerwony `test_korekta_okresu_w_dra_to_odmowa`. Po cofnięciu zielono.
+"""
 
 from __future__ import annotations
 
@@ -146,3 +145,164 @@ def test_stopa_bez_zrodla_to_odmowa_bez_wiersza(klient, konto, csrf_sesji, ustaw
     )
     assert "komunikat-blad" in odp.text
     assert wiersze(ustawienia, "SELECT id FROM stopa_wypadkowa_platnika") == []
+
+
+def _zasiej_zlozenie_dra(ustawienia) -> None:
+    """Wpis złożenia DRA za 2026-01 w rejestrze (tabela `zlozenie`), zatwierdzony."""
+    from eliczydlo.klienci import sesja as sesja_bazy
+
+    conn = sesja_bazy.otworz_baze(ustawienia.cfg, zrodlo="test", tryb_migracji="wedlug_configu")
+    try:
+        conn.execute(
+            "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+            "VALUES ('zus_dra', 'ZUS DRA', '2026-01', '2026-02-10T10:00:00Z', 'wyslane', 'program')"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _zapisz_umowe_i_stope(klient, csrf, ustawienia, rodzaj="umowa_o_prace", **zmiany):
+    _umowa(klient, csrf, rodzaj=rodzaj, **zmiany)
+    return _id_umowy(ustawienia)
+
+
+@pokrywa_mutacje("skoryguj_umowe_placowa")
+def test_korekta_umowy_zmienia_wiersz_i_zostawia_dziennik(klient, konto, csrf_sesji, ustawienia):
+    umowa_id = _zapisz_umowe_i_stope(klient, csrf_sesji, ustawienia)
+    odp = klient.post(
+        f"{URL}/skoryguj",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "skoryguj",
+            "umowa_id": str(umowa_id),
+            "rodzaj": "umowa_o_prace",
+            "odplatnosc": "tak",
+            "kod_tytulu": "011000",
+            "kup": "podwyzszone",
+            "pit2": "nie",
+            "ppk": "nie_uczestniczy",
+            "obowiazuje_od": "2026-01-01",
+            "obowiazuje_do": "2026-06-30",
+        },
+    )
+    assert "Skorygowano umowę" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT kup, pit2, obowiazuje_do FROM umowa_placowa") == [
+        ("podwyzszone", 0, "2026-06-30")
+    ]
+    assert liczba_dziennika(ustawienia, "umowa_placowa_skorygowana") == 1
+    assert PESEL not in odp.text
+
+
+@pokrywa_mutacje("zakoncz_stope_wypadkowa")
+def test_zakonczenie_stopy_ustawia_date_i_dziennik(klient, konto, csrf_sesji, ustawienia):
+    klient.post(
+        f"{URL}/stopa",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "stopa-1",
+            "obowiazuje_od": "2026-01-01",
+            "obowiazuje_do": "",
+            "stopa": "1,67",
+            "podstawa": "art. 28 ust. 1 ustawy wypadkowej",
+        },
+    )
+    stopa_id = int(wiersze(ustawienia, "SELECT id FROM stopa_wypadkowa_platnika")[0][0])
+    odp = klient.post(
+        f"{URL}/stopa/zakoncz",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "stopa-zakoncz",
+            "stopa_id": str(stopa_id),
+            "obowiazuje_do": "2026-06-30",
+        },
+    )
+    assert "Stopa nr" in odp.text and "zakończona" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT obowiazuje_do FROM stopa_wypadkowa_platnika") == [("2026-06-30",)]
+    assert liczba_dziennika(ustawienia, "stopa_wypadkowa_zakonczona") == 1
+
+
+@pokrywa_mutacje("skoryguj_stope_wypadkowa")
+def test_korekta_stopy_zmienia_wartosc_i_dziennik(klient, konto, csrf_sesji, ustawienia):
+    klient.post(
+        f"{URL}/stopa",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "stopa-2",
+            "obowiazuje_od": "2026-01-01",
+            "obowiazuje_do": "",
+            "stopa": "1,67",
+            "podstawa": "art. 28 ust. 1 ustawy wypadkowej",
+        },
+    )
+    stopa_id = int(wiersze(ustawienia, "SELECT id FROM stopa_wypadkowa_platnika")[0][0])
+    odp = klient.post(
+        f"{URL}/stopa/skoryguj",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "stopa-skoryguj",
+            "stopa_id": str(stopa_id),
+            "obowiazuje_od": "2026-01-01",
+            "obowiazuje_do": "",
+            "stopa": "1,80",
+            "podstawa": "informacja ZUS 2026",
+        },
+    )
+    assert "Skorygowano stopę" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT stopa, podstawa FROM stopa_wypadkowa_platnika") == [
+        ("1.80", "informacja ZUS 2026")
+    ]
+    assert liczba_dziennika(ustawienia, "stopa_wypadkowa_skorygowana") == 1
+
+
+def test_korekta_okresu_w_dra_to_odmowa(klient, konto, csrf_sesji, ustawienia):
+    """Okres 2026-01 złożony w DRA (zlozenie, kanał zus_dra, status wyslane) blokuje
+    zmianę stopy obejmującej ten miesiąc: odmowa z nazwanym okresem, wiersz bez zmian."""
+    klient.post(
+        f"{URL}/stopa",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "stopa-dra",
+            "obowiazuje_od": "2026-01-01",
+            "obowiazuje_do": "",
+            "stopa": "1,67",
+            "podstawa": "art. 28 ust. 1 ustawy wypadkowej",
+        },
+    )
+    stopa_id = int(wiersze(ustawienia, "SELECT id FROM stopa_wypadkowa_platnika")[0][0])
+    _zasiej_zlozenie_dra(ustawienia)
+    odp = klient.post(
+        f"{URL}/stopa/skoryguj",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "stopa-dra-skoryguj",
+            "stopa_id": str(stopa_id),
+            "obowiazuje_od": "2026-01-01",
+            "obowiazuje_do": "",
+            "stopa": "2,00",
+            "podstawa": "informacja ZUS 2026",
+        },
+    )
+    assert "komunikat-blad" in odp.text and "2026-01" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT stopa FROM stopa_wypadkowa_platnika") == [("1.67",)]
+    assert liczba_dziennika(ustawienia, "stopa_wypadkowa_skorygowana") == 0
+
+
+def test_student_do_26_z_oswiadczeniem_daje_zakres_zdrowotne_bez_pesel_w_dzienniku(
+    klient, konto, csrf_sesji, ustawienia
+):
+    odp = _umowa(
+        klient,
+        csrf_sesji,
+        rodzaj="umowa_zlecenia",
+        kod_tytulu="041100",
+        kup="procent20",
+        obowiazuje_od="2026-01-01",
+        obowiazuje_do="2026-06-30",
+        oswiadczenie="student_do_26",
+        oswiadczenie_data="2026-01-01",
+    )
+    assert "Zapisano umowę" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT skladka FROM zakres_skladek_umowy") == [("zdrowotne",)]
+    assert PESEL not in odp.text
+    assert PESEL not in str(wiersze(ustawienia, "SELECT dane_po FROM dziennik_zdarzen"))

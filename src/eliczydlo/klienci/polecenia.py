@@ -2891,8 +2891,10 @@ def zapisz_umowe_placowa(
     pit2: bool,
     ppk: str,
     dobrowolne_chorobowe: bool,
+    oswiadczenie: str | None = None,
+    oswiadczenie_data_tekst: str | None = None,
 ) -> int:
-    """„+ Dodaj umowę płacową": osoba z kartoteki i jej umowa w jednej
+    """„+ Dodaj umowę płacową”: osoba z kartoteki i jej umowa w jednej
     czynności. Odmowy (kod niezgodny z rodzajem, nakładanie się umów, PPK,
     powołanie w jednoosobowej działalności) wychodzą jako wyjątki usługi."""
     return uslugi_place.zapisz_umowe_placowa(
@@ -2911,6 +2913,47 @@ def zapisz_umowe_placowa(
         pit2=pit2,
         ppk=ppk,
         dobrowolne_chorobowe=dobrowolne_chorobowe,
+        oswiadczenie=oswiadczenie,
+        oswiadczenie_data_tekst=oswiadczenie_data_tekst,
+    )
+
+
+def skoryguj_umowe_placowa(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    umowa_id: int,
+    rodzaj: str,
+    obowiazuje_od_tekst: str,
+    obowiazuje_do_tekst: str | None,
+    wynagradzany: bool,
+    kod_tytulu: str | None,
+    kup: str,
+    pit2: bool,
+    ppk: str,
+    dobrowolne_chorobowe: bool,
+    oswiadczenie: str | None = None,
+    oswiadczenie_data_tekst: str | None = None,
+) -> None:
+    """„Skoryguj umowę”: pola umowy z tymi samymi odmowami co przy zapisie. Odmowa,
+    gdy zmiana dotyka okresu rozliczonego w DRA."""
+    uslugi_place.skoryguj_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        umowa_id=umowa_id,
+        rodzaj=rodzaj,
+        obowiazuje_od_tekst=obowiazuje_od_tekst,
+        obowiazuje_do_tekst=obowiazuje_do_tekst,
+        wynagradzany=wynagradzany,
+        kod_tytulu=kod_tytulu,
+        kup=kup,
+        pit2=pit2,
+        ppk=ppk,
+        dobrowolne_chorobowe=dobrowolne_chorobowe,
+        oswiadczenie=oswiadczenie,
+        oswiadczenie_data_tekst=oswiadczenie_data_tekst,
     )
 
 
@@ -2948,6 +2991,48 @@ def zapisz_stope_wypadkowa(
         cfg,
         conn,
         kontekst=kontekst,
+        obowiazuje_od_tekst=obowiazuje_od_tekst,
+        obowiazuje_do_tekst=obowiazuje_do_tekst,
+        stopa_tekst=stopa_tekst,
+        podstawa=podstawa,
+    )
+
+
+def zakoncz_stope_wypadkowa(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    stopa_id: int,
+    obowiazuje_do_tekst: str,
+) -> None:
+    """„Zakończ stopę”: otwarta stopa dostaje datę końca. Odmowa, gdy dotyka okresu w DRA."""
+    uslugi_place.zakoncz_stope_wypadkowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        stopa_id=stopa_id,
+        obowiazuje_do_tekst=obowiazuje_do_tekst,
+    )
+
+
+def skoryguj_stope_wypadkowa(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    stopa_id: int,
+    obowiazuje_od_tekst: str,
+    obowiazuje_do_tekst: str | None,
+    stopa_tekst: str,
+    podstawa: str,
+) -> None:
+    """„Popraw stopę”: okres, stopa i źródło. Odmowa, gdy dotyka okresu w DRA."""
+    uslugi_place.skoryguj_stope_wypadkowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        stopa_id=stopa_id,
         obowiazuje_od_tekst=obowiazuje_od_tekst,
         obowiazuje_do_tekst=obowiazuje_do_tekst,
         stopa_tekst=stopa_tekst,

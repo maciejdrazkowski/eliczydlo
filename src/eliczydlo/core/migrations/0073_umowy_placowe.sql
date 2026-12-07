@@ -12,15 +12,17 @@
 -- naraz: usługa odmawia zapisu umowy dla PESEL-u należącego do właściciela.
 --
 -- Kod tytułu w postaci KANONICZNEJ (sześć cyfr, bez spacji), tak jak w
--- `okres_ubezpieczenia.kod_tytulu`. Każdy rodzaj umowy ma jeden kod w tym
--- etapie (sufiks '00'): kody z innym sufiksem (prawo do emerytury, stopień
+-- `okres_ubezpieczenia.kod_tytulu`. Każdy rodzaj umowy ma jeden kod w tej
+-- wersji (sufiks '00'): kody z innym sufiksem (prawo do emerytury, stopień
 -- niepełnosprawności) są odmową usługi, a nie zgadywaniem.
 --
--- Umowy jednej osoby u tego płatnika NIE mogą się nakładać. Wyzwalacz
--- liczy nakładanie tak samo jak dla `okres_ubezpieczenia` (0026). Odmowa
--- pracownika z zleceniem (art. 8 ust. 2a u.s.u.s.) jest w usłudze z
--- czytelnym komunikatem; ta reguła w bazie pilnuje tylko, że dwa tytuły
--- nie obowiązują w tym samym dniu.
+-- Umowy jednej osoby u tego płatnika NIE mogą się nakładać, z jednym
+-- wyjątkiem: pracownik może być jednocześnie członkiem zarządu z
+-- wynagrodzeniem (kod 22 50), więc para umowa o pracę + powołanie nachodzi.
+-- Wyzwalacz liczy nakładanie jak dla `okres_ubezpieczenia` (0026), z tym
+-- wyjątkiem. Odmowa pracownika z zleceniem (art. 8 ust. 2a u.s.u.s.) jest w
+-- usłudze z czytelnym komunikatem; baza pilnuje tylko, że inne pary nie
+-- obowiązują w tym samym dniu.
 --
 -- Uwaga składni: ograniczenia tabelowe (`CHECK (...)` bez nazwy kolumny)
 -- stoją po wszystkich definicjach kolumn, bo SQLite nie przyjmuje kolumny
@@ -58,13 +60,24 @@ CREATE TABLE IF NOT EXISTS umowa_placowa (
     pit2 INTEGER NOT NULL DEFAULT 0 CHECK (pit2 IN (0, 1)),
 
     -- PPK. 'uczestniczy' jest w CHECK, żeby odmowa usługi była czytelna,
-    -- a nie błędem SQL. Ten etap obsługuje wyłącznie 'nie_uczestniczy'.
+    -- a nie błędem SQL. Ta wersja obsługuje wyłącznie 'nie_uczestniczy'.
     ppk TEXT NOT NULL DEFAULT 'nie_uczestniczy'
         CHECK (ppk IN ('nie_uczestniczy', 'uczestniczy')),
+
+    -- Oświadczenie o innym tytule (tylko umowa zlecenia): student do 26 lat
+    -- albo zbieg z etatem, z datą złożenia. Brak oświadczenia = pełny zakres.
+    -- Oba pola są razem: wartość bez daty albo datę bez wartości odrzuca CHECK.
+    oswiadczenie_innego_tytulu TEXT
+        CHECK (oswiadczenie_innego_tytulu IS NULL
+               OR oswiadczenie_innego_tytulu IN ('student_do_26', 'zbieg_z_etatem')),
+    oswiadczenie_data TEXT
+        CHECK (oswiadczenie_data IS NULL OR date(oswiadczenie_data) IS oswiadczenie_data),
 
     utworzono_ts TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     entity_id TEXT NOT NULL DEFAULT '',
 
+    CHECK ((oswiadczenie_innego_tytulu IS NULL) = (oswiadczenie_data IS NULL)),
+    CHECK (oswiadczenie_innego_tytulu IS NULL OR rodzaj = 'umowa_zlecenia'),
     CHECK (obowiazuje_do IS NULL OR obowiazuje_do >= obowiazuje_od),
     CHECK (rodzaj = 'powolanie' OR wynagradzany = 1),
     -- `IS`, a nie `=`: przy `kod_tytulu` NULL porównanie `=` dawałoby NULL,
@@ -87,6 +100,8 @@ WHEN EXISTS (
      WHERE u.ubezpieczony_id = NEW.ubezpieczony_id
        AND NEW.obowiazuje_od <= COALESCE(u.obowiazuje_do, '9999-12-31')
        AND COALESCE(NEW.obowiazuje_do, '9999-12-31') >= u.obowiazuje_od
+       AND NOT (u.rodzaj = 'umowa_o_prace' AND NEW.rodzaj = 'powolanie')
+       AND NOT (u.rodzaj = 'powolanie' AND NEW.rodzaj = 'umowa_o_prace')
 )
 BEGIN
     SELECT RAISE(ABORT,
@@ -94,13 +109,15 @@ BEGIN
 END;
 
 CREATE TRIGGER IF NOT EXISTS trg_umowa_placowa_nakladanie_update
-BEFORE UPDATE OF ubezpieczony_id, obowiazuje_od, obowiazuje_do ON umowa_placowa
+BEFORE UPDATE OF ubezpieczony_id, rodzaj, obowiazuje_od, obowiazuje_do ON umowa_placowa
 WHEN EXISTS (
     SELECT 1 FROM umowa_placowa AS u
      WHERE u.id <> NEW.id
        AND u.ubezpieczony_id = NEW.ubezpieczony_id
        AND NEW.obowiazuje_od <= COALESCE(u.obowiazuje_do, '9999-12-31')
        AND COALESCE(NEW.obowiazuje_do, '9999-12-31') >= u.obowiazuje_od
+       AND NOT (u.rodzaj = 'umowa_o_prace' AND NEW.rodzaj = 'powolanie')
+       AND NOT (u.rodzaj = 'powolanie' AND NEW.rodzaj = 'umowa_o_prace')
 )
 BEGIN
     SELECT RAISE(ABORT,

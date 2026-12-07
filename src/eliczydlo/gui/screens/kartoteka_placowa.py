@@ -51,8 +51,11 @@ from eliczydlo.uslugi.place import StopaWypadkowa, UmowaPlacowa
 _POL_UMOWY = "kartoteka_placowa_umowy"
 _POL_STOPY = "kartoteka_placowa_stopy"
 _POL_DODAJ_UMOWE = "kartoteka_placowa_dodaj_umowe"
+_POL_SKORYGUJ_UMOWE = "kartoteka_placowa_skoryguj_umowe"
 _POL_ZAKONCZ_UMOWE = "kartoteka_placowa_zakoncz_umowe"
 _POL_DODAJ_STOPE = "kartoteka_placowa_dodaj_stope"
+_POL_SKORYGUJ_STOPE = "kartoteka_placowa_skoryguj_stope"
+_POL_ZAKONCZ_STOPE = "kartoteka_placowa_zakoncz_stope"
 
 _KOLUMNY_UMOW = (
     "Osoba",
@@ -94,6 +97,10 @@ _PIT2: tuple[tuple[str, str], ...] = (("tak", "Tak"), ("nie", "Nie"))
 _PPK: tuple[tuple[str, str], ...] = (
     ("nie_uczestniczy", "Nie uczestniczy"),
     ("uczestniczy", "Uczestniczy"),
+)
+_OSWIADCZENIA: tuple[tuple[str, str], ...] = (
+    ("student_do_26", "Student do 26 lat (bez emerytalnego, rentowego i wypadkowego)"),
+    ("zbieg_z_etatem", "Zbieg z etatem (odmowa: brak stałego zakresu)"),
 )
 
 
@@ -146,6 +153,9 @@ class _DodajUmoweDialog(QDialog):
         self._pit2 = _combo(_PIT2)
         self._ppk = _combo(_PPK)
         self._chorobowe = QCheckBox("Dobrowolne chorobowe (tylko umowa zlecenia)")
+        self._oswiadczenie = _combo(_OSWIADCZENIA)
+        self._oswiadczenie_data = QLineEdit()
+        self._oswiadczenie_data.setPlaceholderText("RRRR-MM-DD — tylko z oświadczeniem")
 
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("Imię:", self._imie)
@@ -160,6 +170,8 @@ class _DodajUmoweDialog(QDialog):
         uklad_formularza.addRow("PIT-2:", self._pit2)
         uklad_formularza.addRow("PPK:", self._ppk)
         uklad_formularza.addRow("", self._chorobowe)
+        uklad_formularza.addRow("Oświadczenie o innym tytule:", self._oswiadczenie)
+        uklad_formularza.addRow("Data oświadczenia:", self._oswiadczenie_data)
 
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -212,7 +224,78 @@ class _DodajUmoweDialog(QDialog):
             "pit2": _wybrane(self._pit2) == "tak",
             "ppk": _wybrane(self._ppk),
             "dobrowolne_chorobowe": self._chorobowe.isChecked(),
+            "oswiadczenie": _wybrane(self._oswiadczenie),
+            "oswiadczenie_data_tekst": self._oswiadczenie_data.text().strip() or None,
         }
+
+
+class _SkorygujUmoweDialog(_DodajUmoweDialog):
+    """„Skoryguj umowę…”: te same pola co dodanie, wypełnione stanem umowy.
+    Osoba (imię, nazwisko, PESEL) nie jest edytowalna: korekta zmienia tylko umowę."""
+
+    def __init__(self, umowa: UmowaPlacowa, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Skoryguj umowę płacową")
+        self._imie.setText(umowa.imie)
+        self._nazwisko.setText(umowa.nazwisko)
+        self._pesel.setText(umowa.pesel_zamaskowany)
+        for pole in (self._imie, self._nazwisko, self._pesel):
+            pole.setEnabled(False)
+        self._pesel.setToolTip("PESEL nie zmienia się w korekcie umowy.")
+        self._od.setText(umowa.obowiazuje_od.isoformat())
+        self._do.setText(umowa.obowiazuje_do.isoformat() if umowa.obowiazuje_do else "")
+        self._ustaw_combo(self._rodzaj, umowa.rodzaj)
+        self._ustaw_combo(self._odplatnosc, "tak" if umowa.wynagradzany else "nie")
+        self._ustaw_combo(self._kod, umowa.kod_tytulu or "")
+        self._ustaw_combo(self._kup, umowa.kup)
+        self._ustaw_combo(self._pit2, "tak" if umowa.pit2 else "nie")
+        self._ustaw_combo(self._ppk, umowa.ppk)
+        self._chorobowe.setChecked("chorobowe" in umowa.zakres and umowa.rodzaj == "umowa_zlecenia")
+        self._ustaw_combo(self._oswiadczenie, umowa.oswiadczenie or "")
+        self._oswiadczenie_data.setText(
+            umowa.oswiadczenie_data.isoformat() if umowa.oswiadczenie_data else ""
+        )
+
+    @staticmethod
+    def _ustaw_combo(combo: QComboBox, wartosc: str) -> None:
+        """Ustawia pozycję combo po wartości; brak dopasowania to „— wybierz —”, nie zgadywanie."""
+        for i in range(combo.count()):
+            if combo.itemData(i) == (wartosc or _WYBIERZ):
+                combo.setCurrentIndex(i)
+                return
+        combo.setCurrentIndex(0)
+
+
+class _ZakonczStopeDialog(QDialog):
+    """Jedna data: ostatni dzień stopy. Odmowa, gdy okres jest rozliczony w DRA."""
+
+    def __init__(self, stopa: str, od: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Zakończ stopę wypadkową")
+        etykieta_info = QLabel(f"Stopa {stopa} % obowiązuje od {od}. Podaj ostatni dzień stopy.")
+        etykieta_info.setWordWrap(True)
+        self._do = QLineEdit()
+        self._do.setPlaceholderText("RRRR-MM-DD")
+        uklad_formularza = QFormLayout()
+        uklad_formularza.addRow("Obowiązuje do:", self._do)
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self._sprobuj_zaakceptowac)
+        przyciski.rejected.connect(self.reject)
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(etykieta_info)
+        uklad.addLayout(uklad_formularza)
+        uklad.addWidget(przyciski)
+
+    def _sprobuj_zaakceptowac(self) -> None:
+        if not self._do.text().strip():
+            QMessageBox.warning(self, "Brak danych", "Podaj datę końca stopy.")
+            return
+        self.accept()
+
+    def data(self) -> str:
+        return self._do.text().strip()
 
 
 class _ZakonczUmoweDialog(QDialog):
@@ -352,19 +435,32 @@ class EkranKartotekaPlacowa(QWidget):
         self._przycisk_dodaj_umowe = QPushButton("+ Dodaj umowę…")
         self._przycisk_dodaj_umowe.setProperty("rola", "glowny")
         self._przycisk_dodaj_umowe.clicked.connect(self._dodaj_umowe)
+        self._przycisk_skoryguj_umowe = QPushButton("Skoryguj umowę…")
+        self._przycisk_skoryguj_umowe.setEnabled(False)
+        self._przycisk_skoryguj_umowe.clicked.connect(self._skoryguj_umowe)
         self._przycisk_zakoncz = QPushButton("Zakończ umowę…")
         self._przycisk_zakoncz.setEnabled(False)
         self._przycisk_zakoncz.clicked.connect(self._zakoncz_umowe)
         self._przycisk_dodaj_stope = QPushButton("+ Dodaj stopę wypadkową…")
         self._przycisk_dodaj_stope.clicked.connect(self._dodaj_stope)
+        self._przycisk_skoryguj_stope = QPushButton("Skoryguj stopę…")
+        self._przycisk_skoryguj_stope.setEnabled(False)
+        self._przycisk_skoryguj_stope.clicked.connect(self._skoryguj_stope)
+        self._przycisk_zakoncz_stope = QPushButton("Zakończ stopę…")
+        self._przycisk_zakoncz_stope.setEnabled(False)
+        self._przycisk_zakoncz_stope.clicked.connect(self._zakoncz_stope)
+        self._tabela_stop.selectionModel().selectionChanged.connect(self._stopa_zmieniona)
 
         pasek_umow = QHBoxLayout()
         pasek_umow.addWidget(self._przycisk_dodaj_umowe)
+        pasek_umow.addWidget(self._przycisk_skoryguj_umowe)
         pasek_umow.addWidget(self._przycisk_zakoncz)
         pasek_umow.addStretch()
 
         pasek_stop = QHBoxLayout()
         pasek_stop.addWidget(self._przycisk_dodaj_stope)
+        pasek_stop.addWidget(self._przycisk_skoryguj_stope)
+        pasek_stop.addWidget(self._przycisk_zakoncz_stope)
         pasek_stop.addStretch()
 
         kafelki = QHBoxLayout()
@@ -407,8 +503,11 @@ class EkranKartotekaPlacowa(QWidget):
             _POL_UMOWY,
             _POL_STOPY,
             _POL_DODAJ_UMOWE,
+            _POL_SKORYGUJ_UMOWE,
             _POL_ZAKONCZ_UMOWE,
             _POL_DODAJ_STOPE,
+            _POL_SKORYGUJ_STOPE,
+            _POL_ZAKONCZ_STOPE,
         ):
             router.zarejestruj(id_polecenia, self._blad)
 
@@ -450,7 +549,14 @@ class EkranKartotekaPlacowa(QWidget):
         elif id_polecenia == _POL_STOPY:
             self._pokaz_stopy(wynik)  # type: ignore[arg-type]
             self._oczekiwane.discard(_POL_STOPY)
-        elif id_polecenia in (_POL_DODAJ_UMOWE, _POL_ZAKONCZ_UMOWE, _POL_DODAJ_STOPE):
+        elif id_polecenia in (
+            _POL_DODAJ_UMOWE,
+            _POL_SKORYGUJ_UMOWE,
+            _POL_ZAKONCZ_UMOWE,
+            _POL_DODAJ_STOPE,
+            _POL_SKORYGUJ_STOPE,
+            _POL_ZAKONCZ_STOPE,
+        ):
             # Zapis przeładowuje oba odczyty; zasłona zdejmie się po nich.
             self._pokaz()
             return
@@ -525,12 +631,26 @@ class EkranKartotekaPlacowa(QWidget):
         wiersz = indeksy[0].row()
         return self._umowy[wiersz] if wiersz < len(self._umowy) else None
 
+    def _zaznaczona_stopa(self) -> StopaWypadkowa | None:
+        indeksy = self._tabela_stop.selectionModel().selectedRows()
+        if not indeksy:
+            return None
+        wiersz = indeksy[0].row()
+        return self._stopy[wiersz] if wiersz < len(self._stopy) else None
+
+    def _stopa_zmieniona(self) -> None:
+        s = self._zaznaczona_stopa()
+        otwarta = s is not None and s.obowiazuje_do is None
+        self._przycisk_zakoncz_stope.setEnabled(otwarta)
+        self._przycisk_skoryguj_stope.setEnabled(s is not None)
+
     def _selekcja_zmieniona(self) -> None:
         u = self._zaznaczona_umowa()
         # „Zakończ umowę…" tylko dla umowy otwartej: zakończona ma już datę
         # końca i usługa by ją odrzuciła. Bramka widoczna przed kliknięciem.
         mozna_zakonczyc = u is not None and u.obowiazuje_do is None
         self._przycisk_zakoncz.setEnabled(mozna_zakonczyc)
+        self._przycisk_skoryguj_umowe.setEnabled(u is not None)
         if u is None or mozna_zakonczyc:
             self._przycisk_zakoncz.setToolTip("")
         else:
@@ -541,9 +661,13 @@ class EkranKartotekaPlacowa(QWidget):
         self._przycisk_dodaj_stope.setEnabled(not zajety)
         if zajety:
             self._przycisk_zakoncz.setEnabled(False)
+            self._przycisk_skoryguj_umowe.setEnabled(False)
+            self._przycisk_zakoncz_stope.setEnabled(False)
+            self._przycisk_skoryguj_stope.setEnabled(False)
             self._zaslona.pokaz("Wczytywanie danych…")
         else:
             self._selekcja_zmieniona()
+            self._stopa_zmieniona()
             self._zaslona.ukryj()
 
     # --- akcje ---
@@ -591,5 +715,65 @@ class EkranKartotekaPlacowa(QWidget):
             _POL_DODAJ_STOPE,
             polecenia.zapisz_stope_wypadkowa,
             opis="Dodanie stopy wypadkowej płatnika.",
+            **dialog.dane(),
+        )
+
+    def _skoryguj_umowe(self) -> None:
+        u = self._zaznaczona_umowa()
+        if u is None:
+            return
+        dialog = _SkorygujUmoweDialog(u, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        dane = dialog.dane()
+        # Osoba nie wchodzi do korekty: PESEL i imię zostają z kartoteki.
+        for klucz in ("imie", "nazwisko", "pesel"):
+            dane.pop(klucz, None)
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_SKORYGUJ_UMOWE,
+            polecenia.skoryguj_umowe_placowa,
+            opis=f"Korekta umowy płacowej nr {u.id}.",
+            umowa_id=u.id,
+            **dane,
+        )
+
+    def _zakoncz_stope(self) -> None:
+        s = self._zaznaczona_stopa()
+        if s is None or s.obowiazuje_do is not None:
+            return
+        dialog = _ZakonczStopeDialog(s.stopa.replace(".", ","), s.obowiazuje_od.isoformat(), parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZAKONCZ_STOPE,
+            polecenia.zakoncz_stope_wypadkowa,
+            opis=f"Zakończenie stopy wypadkowej nr {s.id}.",
+            stopa_id=s.id,
+            obowiazuje_do_tekst=dialog.data(),
+        )
+
+    def _skoryguj_stope(self) -> None:
+        s = self._zaznaczona_stopa()
+        if s is None:
+            return
+        dialog = _DodajStopeDialog(parent=self)
+        dialog.setWindowTitle("Skoryguj stopę wypadkową")
+        dialog._od.setText(s.obowiazuje_od.isoformat())
+        dialog._do.setText(s.obowiazuje_do.isoformat() if s.obowiazuje_do else "")
+        dialog._stopa.setText(s.stopa.replace(".", ","))
+        dialog._podstawa.setText(s.podstawa)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_SKORYGUJ_STOPE,
+            polecenia.skoryguj_stope_wypadkowa,
+            opis=f"Korekta stopy wypadkowej nr {s.id}.",
+            stopa_id=s.id,
             **dialog.dane(),
         )

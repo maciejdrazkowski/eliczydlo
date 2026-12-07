@@ -2,10 +2,10 @@
 `gui/screens/kartoteka_placowa.py`.
 
 Odczyt: `polecenia.lista_umow_placowych` i `polecenia.lista_stop_wypadkowych`.
-Trzy czynności jak w oknie: dodanie osoby z umową (`zapisz_umowe_placowa`),
-zakończenie umowy otwartej (`zakoncz_umowe_placowa`) i dodanie stopy
-wypadkowej (`zapisz_stope_wypadkowa`). Strona niczego nie liczy; odmowy usługi
-wracają jako komunikat. PESEL przychodzi tylko w formularzu, nigdy nie wraca
+Czynności jak w oknie: dodanie osoby z umową, korekta umowy, zakończenie umowy
+otwartej, dodanie stopy, zakończenie stopy i korekta stopy. Strona niczego nie
+liczy; odmowy usługi (w tym odmowa zmiany okresu rozliczonego w DRA) wracają
+jako komunikat. PESEL przychodzi tylko w formularzu dodania, nigdy nie wraca
 w wyniku ani na stronę (tam wyłącznie zamaskowany).
 
 Wybór kodu tytułu i rodzaju idzie z zamkniętej listy: „brak" przy kodzie
@@ -46,6 +46,10 @@ _KUP = (
 )
 _PIT2 = (("tak", "Tak"), ("nie", "Nie"))
 _PPK = (("nie_uczestniczy", "Nie uczestniczy"), ("uczestniczy", "Uczestniczy"))
+_OSWIADCZENIA = (
+    ("student_do_26", "Student do 26 lat (bez emerytalnego, rentowego i wypadkowego)"),
+    ("zbieg_z_etatem", "Zbieg z etatem (odmowa: brak stałego zakresu)"),
+)
 
 KOLUMNY_UMOW = (
     Kolumna("osoba", "Osoba"),
@@ -69,6 +73,11 @@ KOLUMNY_STOP = (
 
 def _etykieta(wartosci: tuple[tuple[str, str], ...], klucz: str) -> str:
     return dict(wartosci).get(klucz, klucz)
+
+
+def _kod_z_formularza(kod_tytulu: str) -> str | None:
+    """`brak` w formularzu to nieodpłatne powołanie, czyli brak kodu."""
+    return None if kod_tytulu == "brak" else kod_tytulu
 
 
 @router.get(EKRAN.sciezka)
@@ -109,6 +118,19 @@ def kartoteka_placowa(request: Request) -> Response:
             for u in umowy
             if u.obowiazuje_do is None
         ]
+        wszystkie_umowy = [
+            (str(u.id), f"{u.imie} {u.nazwisko} — {u.pesel_zamaskowany} — od {u.obowiazuje_od.isoformat()}")
+            for u in umowy
+        ]
+        stopy_otwarte = [
+            (str(s.id), f"{s.stopa.replace('.', ',')} % — od {s.obowiazuje_od.isoformat()}")
+            for s in stopy
+            if s.obowiazuje_do is None
+        ]
+        stopy_wszystkie = [
+            (str(s.id), f"{s.stopa.replace('.', ',')} % — od {s.obowiazuje_od.isoformat()}")
+            for s in stopy
+        ]
         kafelki = (
             ("Umów w kartotece", str(len(umowy))),
             ("Umów otwartych", str(len(otwarte))),
@@ -125,15 +147,22 @@ def kartoteka_placowa(request: Request) -> Response:
             "wiersze_stop": wiersze_stop,
             "kafelki": kafelki,
             "do_zakonczenia": otwarte,
+            "do_skorygowania": wszystkie_umowy,
+            "stopy_do_zakonczenia": stopy_otwarte,
+            "stopy_do_skorygowania": stopy_wszystkie,
             "opcje_rodzaju": _RODZAJE,
             "opcje_odplatnosci": _ODPLATNOSC,
             "opcje_kodu": _KODY,
             "opcje_kup": _KUP,
             "opcje_pit2": _PIT2,
             "opcje_ppk": _PPK,
+            "opcje_oswiadczenia": _OSWIADCZENIA,
             "token_umowa": operacje.nowy_token(),
+            "token_skoryguj": operacje.nowy_token(),
             "token_zakoncz": operacje.nowy_token(),
             "token_stopa": operacje.nowy_token(),
+            "token_stopa_zakoncz": operacje.nowy_token(),
+            "token_stopa_skoryguj": operacje.nowy_token(),
         },
     )
 
@@ -154,6 +183,8 @@ def dodaj_umowe(
     obowiazuje_od: str = Form(""),
     obowiazuje_do: str = Form(""),
     dobrowolne_chorobowe: str = Form(""),
+    oswiadczenie: str = Form(""),
+    oswiadczenie_data: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         # PESEL w tej liście jest tylko sprawdzany na obecność; numer nie trafia
@@ -183,11 +214,13 @@ def dodaj_umowe(
             obowiazuje_od_tekst=obowiazuje_od.strip(),
             obowiazuje_do_tekst=obowiazuje_do.strip() or None,
             wynagradzany=odplatnosc == "tak",
-            kod_tytulu=None if kod_tytulu == "brak" else kod_tytulu,
+            kod_tytulu=_kod_z_formularza(kod_tytulu),
             kup=kup,
             pit2=pit2 == "tak",
             ppk=ppk,
             dobrowolne_chorobowe=bool(dobrowolne_chorobowe),
+            oswiadczenie=oswiadczenie or None,
+            oswiadczenie_data_tekst=oswiadczenie_data.strip() or None,
         )
         return f"Zapisano umowę nr {umowa_id}."
 
@@ -196,6 +229,65 @@ def dodaj_umowe(
         EKRAN,
         operacja="umowa_placowa_dodaj",
         tytul="Dodanie umowy płacowej",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/skoryguj")
+def skoryguj_umowe(
+    request: Request,
+    token_operacji: str = Form(""),
+    umowa_id: int = Form(...),
+    rodzaj: str = Form(""),
+    odplatnosc: str = Form(""),
+    kod_tytulu: str = Form(""),
+    kup: str = Form(""),
+    pit2: str = Form(""),
+    ppk: str = Form(""),
+    obowiazuje_od: str = Form(""),
+    obowiazuje_do: str = Form(""),
+    dobrowolne_chorobowe: str = Form(""),
+    oswiadczenie: str = Form(""),
+    oswiadczenie_data: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij(
+            {
+                "rodzaj umowy": rodzaj,
+                "odpłatność": odplatnosc,
+                "kod tytułu": kod_tytulu,
+                "KUP": kup,
+                "PIT-2": pit2,
+                "PPK": ppk,
+                "data początku": obowiazuje_od,
+            }
+        )
+        polecenia.skoryguj_umowe_placowa(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: korekta umowy nr {umowa_id}"),
+            umowa_id=umowa_id,
+            rodzaj=rodzaj,
+            obowiazuje_od_tekst=obowiazuje_od.strip(),
+            obowiazuje_do_tekst=obowiazuje_do.strip() or None,
+            wynagradzany=odplatnosc == "tak",
+            kod_tytulu=_kod_z_formularza(kod_tytulu),
+            kup=kup,
+            pit2=pit2 == "tak",
+            ppk=ppk,
+            dobrowolne_chorobowe=bool(dobrowolne_chorobowe),
+            oswiadczenie=oswiadczenie or None,
+            oswiadczenie_data_tekst=oswiadczenie_data.strip() or None,
+        )
+        return f"Skorygowano umowę nr {umowa_id}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="umowa_placowa_skoryguj",
+        tytul="Korekta umowy płacowej",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
@@ -260,6 +352,72 @@ def dodaj_stope(
         EKRAN,
         operacja="stopa_wypadkowa_dodaj",
         tytul="Dodanie stopy wypadkowej",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/stopa/zakoncz")
+def zakoncz_stope(
+    request: Request,
+    token_operacji: str = Form(""),
+    stopa_id: int = Form(...),
+    obowiazuje_do: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"data końca": obowiazuje_do})
+        polecenia.zakoncz_stope_wypadkowa(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: zakończenie stopy nr {stopa_id}"),
+            stopa_id=stopa_id,
+            obowiazuje_do_tekst=obowiazuje_do.strip(),
+        )
+        return f"Stopa nr {stopa_id} zakończona z dniem {obowiazuje_do.strip()}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="stopa_wypadkowa_zakoncz",
+        tytul="Zakończenie stopy wypadkowej",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/stopa/skoryguj")
+def skoryguj_stope(
+    request: Request,
+    token_operacji: str = Form(""),
+    stopa_id: int = Form(...),
+    obowiazuje_od: str = Form(""),
+    obowiazuje_do: str = Form(""),
+    stopa: str = Form(""),
+    podstawa: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij(
+            {"data początku": obowiazuje_od, "stopa": stopa, "źródło stopy": podstawa}
+        )
+        polecenia.skoryguj_stope_wypadkowa(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: korekta stopy nr {stopa_id}"),
+            stopa_id=stopa_id,
+            obowiazuje_od_tekst=obowiazuje_od.strip(),
+            obowiazuje_do_tekst=obowiazuje_do.strip() or None,
+            stopa_tekst=stopa.strip(),
+            podstawa=podstawa,
+        )
+        return f"Skorygowano stopę nr {stopa_id}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="stopa_wypadkowa_skoryguj",
+        tytul="Korekta stopy wypadkowej",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

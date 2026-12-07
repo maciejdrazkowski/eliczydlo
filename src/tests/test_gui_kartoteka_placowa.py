@@ -113,7 +113,7 @@ def test_okno_pokazuje_umowe_z_zamaskowanym_pesel(qtbot, watek_z_umowa):
         == "chorobowe, emerytalne, rentowe, wypadkowe, zdrowotne"
     )
     # PESEL w całości nie trafia do żadnej komórki tabeli.
-    assert PESEL_PRACOWNIKA not in _teksty_tabeli(ekran._tabela_umow)
+    assert all(PESEL_PRACOWNIKA not in komorka for komorka in _teksty_tabeli(ekran._tabela_umow))
     assert ekran._werdykt_umow.text() == ""
     # Brak stopy to jawny werdykt, nie pusta ramka.
     assert ekran._tabela_stop.rowCount() == 0

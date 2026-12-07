@@ -8638,6 +8638,83 @@ def _polecenie_place_stopa_lista(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_place_umowa_skoryguj(args: argparse.Namespace) -> int:
+    """`place umowa skoryguj` — zmiana pól umowy. Odmowa, gdy zmiana dotyka okresu rozliczonego w DRA."""
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_place.skoryguj_umowe_placowa(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place umowa skoryguj"),
+            umowa_id=args.id,
+            rodzaj=args.rodzaj,
+            obowiazuje_od_tekst=args.od,
+            obowiazuje_do_tekst=args.do,
+            wynagradzany=not args.bez_wynagrodzenia,
+            kod_tytulu=args.kod,
+            kup=args.kup,
+            pit2=args.pit2 == "tak",
+            ppk=args.ppk,
+            dobrowolne_chorobowe=args.chorobowe,
+            oswiadczenie=args.oswiadczenie,
+            oswiadczenie_data_tekst=args.oswiadczenie_data,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Skorygowano umowę nr {args.id}.")
+    return 0
+
+
+def _polecenie_place_stopa_zakoncz(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_place.zakoncz_stope_wypadkowa(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place stopa-wypadkowa zakoncz"),
+            stopa_id=args.id,
+            obowiazuje_do_tekst=args.do,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Zakończono stopę nr {args.id} z dniem {args.do}.")
+    return 0
+
+
+def _polecenie_place_stopa_skoryguj(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_place.skoryguj_stope_wypadkowa(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place stopa-wypadkowa skoryguj"),
+            stopa_id=args.id,
+            obowiazuje_od_tekst=args.od,
+            obowiazuje_do_tekst=args.do,
+            stopa_tekst=args.stopa,
+            podstawa=args.podstawa,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Skorygowano stopę nr {args.id}.")
+    return 0
+
+
 def _polecenie_pit37_informacja_dodaj(args: argparse.Namespace) -> int:
     """`pit37 informacja-dodaj` — kwoty przepisane z informacji od
     płatnika; program żadnej nie wylicza ani nie uzupełnia."""
@@ -12254,12 +12331,44 @@ def _uruchom(argv: list[str] | None = None) -> int:
         action="store_true",
         help="dobrowolne chorobowe (tylko umowa zlecenia)",
     )
+    place_umowa_dodaj.add_argument(
+        "--oswiadczenie",
+        default=None,
+        choices=["student_do_26", "zbieg_z_etatem"],
+        help="oświadczenie o innym tytule (tylko umowa zlecenia); bez niego pełny zakres",
+    )
+    place_umowa_dodaj.add_argument(
+        "--oswiadczenie-data", default=None, metavar="RRRR-MM-DD",
+        help="data oświadczenia (wymagana razem z --oswiadczenie)",
+    )
     place_umowa_sub.add_parser("lista", help="umowy w kartotece, PESEL zamaskowany")
     place_umowa_zakoncz = place_umowa_sub.add_parser(
         "zakoncz", help="zamknij otwartą umowę datą końca"
     )
     place_umowa_zakoncz.add_argument("--id", type=int, required=True, help="numer z `place umowa lista`")
     place_umowa_zakoncz.add_argument("--do", required=True, metavar="RRRR-MM-DD")
+    place_umowa_skoryguj = place_umowa_sub.add_parser(
+        "skoryguj",
+        help="zmień pola umowy (daty, kod, KUP, oświadczenie); odmowa, gdy dotyka okresu w DRA",
+    )
+    place_umowa_skoryguj.add_argument("--id", type=int, required=True, help="numer z `place umowa lista`")
+    place_umowa_skoryguj.add_argument(
+        "--rodzaj", required=True, choices=["umowa_o_prace", "umowa_zlecenia", "powolanie"]
+    )
+    place_umowa_skoryguj.add_argument("--od", required=True, metavar="RRRR-MM-DD")
+    place_umowa_skoryguj.add_argument("--do", default=None, metavar="RRRR-MM-DD", help="brak = trwa")
+    place_umowa_skoryguj.add_argument("--kod", default=None, metavar="RRRRRR")
+    place_umowa_skoryguj.add_argument(
+        "--kup", required=True, choices=["podstawowe", "podwyzszone", "procent20", "brak"]
+    )
+    place_umowa_skoryguj.add_argument("--pit2", required=True, choices=["tak", "nie"])
+    place_umowa_skoryguj.add_argument("--ppk", required=True, choices=["nie_uczestniczy", "uczestniczy"])
+    place_umowa_skoryguj.add_argument("--bez-wynagrodzenia", action="store_true")
+    place_umowa_skoryguj.add_argument("--chorobowe", action="store_true")
+    place_umowa_skoryguj.add_argument(
+        "--oswiadczenie", default=None, choices=["student_do_26", "zbieg_z_etatem"]
+    )
+    place_umowa_skoryguj.add_argument("--oswiadczenie-data", default=None, metavar="RRRR-MM-DD")
     place_stopa_parser = place_sub.add_parser(
         "stopa-wypadkowa", help="stopa wypadkowa płatnika z okresem i źródłem"
     )
@@ -12271,8 +12380,20 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_stopa_dodaj.add_argument("--do", default=None, metavar="RRRR-MM-DD", help="brak = trwa")
     place_stopa_dodaj.add_argument("--stopa", required=True, metavar="PROCENT", help="np. 1,67")
     place_stopa_dodaj.add_argument(
-        "--podstawa", required=True, help="źródło stopy: informacja ZUS albo przepis"
+        "--podstawa", required=True,
+        help="źródło stopy: art. 28 ust. 1 ustawy wypadkowej (do 9 ubezpieczonych) albo informacja ZUS (od 10)",
     )
+    place_stopa_zakoncz = place_stopa_sub.add_parser("zakoncz", help="zamknij otwartą stopę datą końca")
+    place_stopa_zakoncz.add_argument("--id", type=int, required=True, help="numer z `place stopa-wypadkowa lista`")
+    place_stopa_zakoncz.add_argument("--do", required=True, metavar="RRRR-MM-DD")
+    place_stopa_skoryguj = place_stopa_sub.add_parser(
+        "skoryguj", help="popraw okres, stopę albo źródło; odmowa, gdy dotyka okresu w DRA"
+    )
+    place_stopa_skoryguj.add_argument("--id", type=int, required=True, help="numer z `place stopa-wypadkowa lista`")
+    place_stopa_skoryguj.add_argument("--od", required=True, metavar="RRRR-MM-DD")
+    place_stopa_skoryguj.add_argument("--do", default=None, metavar="RRRR-MM-DD", help="brak = trwa")
+    place_stopa_skoryguj.add_argument("--stopa", required=True, metavar="PROCENT")
+    place_stopa_skoryguj.add_argument("--podstawa", required=True)
     place_stopa_sub.add_parser("lista", help="stopy płatnika, od najnowszej")
 
     # --- pit37 ---
@@ -13138,9 +13259,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_place_umowa_lista(args)
             if args.place_umowa_polecenie == "zakoncz":
                 return _polecenie_place_umowa_zakoncz(args)
+            if args.place_umowa_polecenie == "skoryguj":
+                return _polecenie_place_umowa_skoryguj(args)
         if args.place_polecenie == "stopa-wypadkowa":
             if args.place_stopa_polecenie == "dodaj":
                 return _polecenie_place_stopa_dodaj(args)
+            if args.place_stopa_polecenie == "zakoncz":
+                return _polecenie_place_stopa_zakoncz(args)
+            if args.place_stopa_polecenie == "skoryguj":
+                return _polecenie_place_stopa_skoryguj(args)
             if args.place_stopa_polecenie == "lista":
                 return _polecenie_place_stopa_lista(args)
     if args.polecenie == "pit37" and args.pit37_polecenie is not None:

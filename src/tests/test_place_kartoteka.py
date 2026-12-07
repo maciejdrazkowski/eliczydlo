@@ -360,3 +360,243 @@ def test_normalizacja_stopy():
     for zla in ("0", "10", "abc", "1.234", ""):
         with pytest.raises(NieprawidloweDaneError):
             kartoteka.normalizuj_stope(zla)
+
+
+# Daty w PESEL (fikcyjne numery z poprawną sumą kontrolną, daty policzone i sprawdzone
+# przez `data_urodzenia_z_pesel`): 0022290027 = 2000-02-29 (rok przestępny),
+# 9001010027 = 1990-01-01, 0032310023 = 2000-12-31.
+PESEL_STUDENTKA_29_LUTEGO = "0022290027"
+PESEL_1990 = "9001010027"
+PESEL_31_GRUDNIA = "0032310023"
+
+
+def test_data_urodzenia_z_pesel_czyta_miesiac_i_stulecie():
+    assert kartoteka.data_urodzenia_z_pesel(PESEL_1990) == date(1990, 1, 1)
+    assert kartoteka.data_urodzenia_z_pesel(PESEL_31_GRUDNIA) == date(2000, 12, 31)
+    assert kartoteka.data_urodzenia_z_pesel(PESEL_STUDENTKA_29_LUTEGO) == date(2000, 2, 29)
+
+
+@pytest.mark.parametrize(
+    "pesel, komunikat",
+    [
+        # Suma kontrolna poprawna (wyliczona), a data nie istnieje: odmawia data.
+        ("00000000000", "miesiąc"),  # miesiąc 00 spoza każdego stulecia
+        ("10130000005", "miesiąc"),  # miesiąc 13 spoza każdego stulecia
+        ("00223000005", "dzień"),  # 30 lutego 2000
+        ("90043100009", "dzień"),  # 31 kwietnia 1990
+    ],
+    ids=["miesiac-00", "miesiac-13", "30-lutego", "31-kwietnia"],
+)
+def test_data_z_pesel_odmawia_nieistniejacej_daty(pesel, komunikat):
+    with pytest.raises(NieprawidloweDaneError, match=komunikat):
+        kartoteka.data_urodzenia_z_pesel(pesel)
+
+
+def test_pesel_00000000000_odmawia_kontrola_daty(conn, kontekst, tmp_path):
+    # Suma kontrolna dla samych zer przechodzi, więc odmowa musi przyjść z daty.
+    cfg = _cfg(tmp_path)
+    przed = _stan(conn)
+    with pytest.raises(NieprawidloweDaneError, match="miesiąc"):
+        _umowa(cfg, conn, kontekst, pesel="00000000000")
+    assert _stan(conn) == przed
+
+
+@pytest.mark.parametrize(
+    "dzien, oczekiwane",
+    [
+        ("2026-11-01", True),  # pierwszy dzień miesiąca obejmuje miesiąc
+        ("2026-11-30", True),  # ostatni dzień miesiąca obejmuje miesiąc
+        ("2026-12-01", False),  # dzień po końcu miesiąca nie wchodzi
+    ],
+)
+def test_czy_platnik_skladek_granice_miesiaca_od(conn, kontekst, tmp_path, dzien, oczekiwane):
+    cfg = _cfg(tmp_path)
+    _umowa(cfg, conn, kontekst, od=dzien)
+    assert kartoteka.czy_platnik_skladek(conn, "2026-11") is oczekiwane
+
+
+@pytest.mark.parametrize(
+    "koniec, oczekiwane",
+    [
+        ("2026-11-01", True),  # ostatni dzień umowy to pierwszy dzień miesiąca: obejmuje go
+        ("2026-10-31", False),  # ostatni dzień umowy to dzień przed miesiącem: nie obejmuje
+    ],
+)
+def test_czy_platnik_skladek_granice_miesiaca_do(conn, kontekst, tmp_path, koniec, oczekiwane):
+    cfg = _cfg(tmp_path)
+    _umowa(cfg, conn, kontekst, od="2026-01-01", do=koniec)
+    assert kartoteka.czy_platnik_skladek(conn, "2026-11") is oczekiwane
+
+
+def test_czy_platnik_skladek_29_lutego_roku_przestepnego(conn, kontekst, tmp_path):
+    cfg = _cfg(tmp_path)
+    _umowa(cfg, conn, kontekst, od="2000-02-29", do="2000-02-29")
+    assert kartoteka.czy_platnik_skladek(conn, "2000-02") is True
+    assert kartoteka.czy_platnik_skladek(conn, "2000-03") is False
+
+
+def test_granice_lutego_zalezne_od_roku_przestepnego():
+    # Luty 2026 (zwykły) kończy się 28., luty 2028 (przestępny) 29. dnia.
+    assert kartoteka.granice_miesiaca("2026-02") == (date(2026, 2, 1), date(2026, 2, 28))
+    assert kartoteka.granice_miesiaca("2028-02") == (date(2028, 2, 1), date(2028, 2, 29))
+
+
+def test_student_do_26_zakres_zdrowotne_gdy_umowa_konczy_sie_przed_urodzinami(conn, kontekst, tmp_path):
+    cfg = _cfg(tmp_path)
+    _umowa(
+        cfg,
+        conn,
+        kontekst,
+        pesel=PESEL_STUDENTKA_29_LUTEGO,
+        rodzaj="umowa_zlecenia",
+        od="2026-01-01",
+        do="2026-06-30",
+        oswiadczenie="student_do_26",
+        oswiadczenie_data_tekst="2026-01-01",
+    )
+    umowa = uslugi_place.lista_umow_placowych(conn)[0]
+    assert umowa.zakres == ("zdrowotne",)
+    assert umowa.oswiadczenie == "student_do_26"
+
+
+def test_student_bez_daty_konca_to_odmowa_bo_zakres_nie_jest_jednoznaczny(conn, kontekst, tmp_path):
+    cfg = _cfg(tmp_path)
+    przed = _stan(conn)
+    with pytest.raises(NieprawidloweDaneError, match="przed jego 26. urodzinami"):
+        _umowa(
+            cfg,
+            conn,
+            kontekst,
+            pesel=PESEL_STUDENTKA_29_LUTEGO,
+            rodzaj="umowa_zlecenia",
+            od="2026-01-01",
+            do=None,
+            oswiadczenie="student_do_26",
+            oswiadczenie_data_tekst="2026-01-01",
+        )
+    assert _stan(conn) == przed
+
+
+def test_zbieg_z_etatem_to_odmowa_z_podaniem_przepisu(conn, kontekst, tmp_path):
+    cfg = _cfg(tmp_path)
+    przed = _stan(conn)
+    with pytest.raises(NieprawidloweDaneError, match="art. 9 ust. 1a"):
+        _umowa(
+            cfg,
+            conn,
+            kontekst,
+            pesel=PESEL_B,
+            rodzaj="umowa_zlecenia",
+            od="2026-01-01",
+            oswiadczenie="zbieg_z_etatem",
+            oswiadczenie_data_tekst="2026-01-01",
+        )
+    assert _stan(conn) == przed
+
+
+def test_oswiadczenie_bez_daty_to_odmowa(conn, kontekst, tmp_path):
+    cfg = _cfg(tmp_path)
+    przed = _stan(conn)
+    with pytest.raises(NieprawidloweDaneError, match="Podaj datę oświadczenia"):
+        _umowa(
+            cfg,
+            conn,
+            kontekst,
+            rodzaj="umowa_zlecenia",
+            kup="procent20",
+            oswiadczenie="student_do_26",
+            oswiadczenie_data_tekst=None,
+        )
+    assert _stan(conn) == przed
+
+
+def test_umowa_o_prace_i_powolanie_tej_samej_osoby_nie_nachodza(conn, kontekst, tmp_path):
+    # Pracownik bywa członkiem zarządu z wynagrodzeniem (kod 22 50): to nie jest nakładanie.
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _umowa(cfg, conn, kontekst, rodzaj="umowa_o_prace", od="2026-01-01")
+    _umowa(cfg, conn, kontekst, rodzaj="powolanie", od="2026-03-01", kup="podstawowe")
+    assert _liczba(conn, "umowa_placowa") == 2
+
+
+def test_korekta_umowy_w_dra_to_odmowa_z_okresem(conn, kontekst, tmp_path):
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2026-01-01")
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('zus_dra', 'ZUS DRA', '2026-03', '2026-04-10T10:00:00Z', 'wyslane', 'program')"
+    )
+    with pytest.raises(NieprawidloweDaneError, match="2026-03"):
+        uslugi_place.skoryguj_umowe_placowa(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            umowa_id=umowa_id,
+            rodzaj="umowa_o_prace",
+            obowiazuje_od_tekst="2026-01-01",
+            obowiazuje_do_tekst="2026-02-28",
+            wynagradzany=True,
+            kod_tytulu="011000",
+            kup="podstawowe",
+            pit2=False,
+            ppk="nie_uczestniczy",
+            dobrowolne_chorobowe=False,
+        )
+    assert uslugi_place.lista_umow_placowych(conn)[0].obowiazuje_do is None
+
+
+def test_odrzucone_zlozenie_dra_nie_blokuje_korekty(conn, kontekst, tmp_path):
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2026-01-01")
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('zus_dra', 'ZUS DRA', '2026-03', '2026-04-10T10:00:00Z', 'odrzucone', 'program')"
+    )
+    uslugi_place.skoryguj_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        umowa_id=umowa_id,
+        rodzaj="umowa_o_prace",
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst="2026-02-28",
+        wynagradzany=True,
+        kod_tytulu="011000",
+        kup="podstawowe",
+        pit2=False,
+        ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=False,
+    )
+    assert uslugi_place.lista_umow_placowych(conn)[0].obowiazuje_do == date(2026, 2, 28)
+
+
+def test_zakonczenie_stopy_i_jej_korekta_maja_dziennik(conn, kontekst, tmp_path):
+    cfg = _cfg(tmp_path)
+    stopa_id = uslugi_place.zapisz_stope_wypadkowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        stopa_tekst="1,67",
+        podstawa="art. 28 ust. 1 ustawy wypadkowej",
+    )
+    uslugi_place.zakoncz_stope_wypadkowa(
+        cfg, conn, kontekst=kontekst, stopa_id=stopa_id, obowiazuje_do_tekst="2026-06-30"
+    )
+    uslugi_place.skoryguj_stope_wypadkowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        stopa_id=stopa_id,
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst="2026-06-30",
+        stopa_tekst="1,80",
+        podstawa="informacja ZUS 2026",
+    )
+    stopa = uslugi_place.lista_stop_wypadkowych(conn)[0]
+    assert (stopa.stopa, stopa.obowiazuje_do) == ("1.80", date(2026, 6, 30))
+    for operacja in ("stopa_wypadkowa_zakonczona", "stopa_wypadkowa_skorygowana"):
+        assert conn.execute(
+            "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = ?", (operacja,)
+        ).fetchone()[0] == 1, operacja
+

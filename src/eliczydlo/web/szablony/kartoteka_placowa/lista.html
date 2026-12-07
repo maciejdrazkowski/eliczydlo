@@ -51,8 +51,30 @@
       {{ wybierz("pit2", "PIT-2", opcje_pit2) }}
       {{ wybierz("ppk", "PPK", opcje_ppk) }}
       <p class="pole"><label class="zaznacz"><input type="checkbox" name="dobrowolne_chorobowe" value="1"> Dobrowolne chorobowe (tylko umowa zlecenia)</label></p>
+      {{ wybierz("oswiadczenie", "Oświadczenie o innym tytule", opcje_oswiadczenia) }}
+      {{ pole("oswiadczenie_data", "Data oświadczenia", wymagane=False, podpowiedz="RRRR-MM-DD, tylko z oświadczeniem") }}
     {% endcall %}
   </details>
+  {% if do_skorygowania %}
+  <details class="sekcja">
+    <summary>Skoryguj umowę</summary>
+    <p class="przytlumiony">Korekta zmienia pola umowy; osoba i PESEL zostają. Zmiana okresu rozliczonego w DRA jest odmowana z nazwanym okresem.</p>
+    {% call formularz("/kartoteka-placowa/skoryguj", "wynik-skoryguj", token_skoryguj, "Zapisz korektę") %}
+      {{ wybierz("umowa_id", "Umowa", do_skorygowania, prefiks="skoryguj-") }}
+      {{ wybierz("rodzaj", "Rodzaj umowy", opcje_rodzaju, prefiks="skoryguj-") }}
+      {{ wybierz("odplatnosc", "Odpłatność", opcje_odplatnosci, prefiks="skoryguj-") }}
+      {{ wybierz("kod_tytulu", "Kod tytułu", opcje_kodu, prefiks="skoryguj-") }}
+      {{ pole("obowiazuje_od", "Obowiązuje od", podpowiedz="RRRR-MM-DD", prefiks="skoryguj-") }}
+      {{ pole("obowiazuje_do", "Obowiązuje do", wymagane=False, podpowiedz="RRRR-MM-DD, puste gdy trwa", prefiks="skoryguj-") }}
+      {{ wybierz("kup", "KUP", opcje_kup, prefiks="skoryguj-") }}
+      {{ wybierz("pit2", "PIT-2", opcje_pit2, prefiks="skoryguj-") }}
+      {{ wybierz("ppk", "PPK", opcje_ppk, prefiks="skoryguj-") }}
+      <p class="pole"><label class="zaznacz"><input type="checkbox" name="dobrowolne_chorobowe" value="1"> Dobrowolne chorobowe (tylko umowa zlecenia)</label></p>
+      {{ wybierz("oswiadczenie", "Oświadczenie o innym tytule", opcje_oswiadczenia, prefiks="skoryguj-") }}
+      {{ pole("oswiadczenie_data", "Data oświadczenia", wymagane=False, podpowiedz="RRRR-MM-DD, tylko z oświadczeniem", prefiks="skoryguj-") }}
+    {% endcall %}
+  </details>
+  {% endif %}
   {% if do_zakonczenia %}
   <details class="sekcja">
     <summary>Zakończ umowę</summary>
@@ -60,6 +82,29 @@
     {% call formularz("/kartoteka-placowa/zakoncz", "wynik-zakoncz", token_zakoncz, "Zakończ umowę") %}
       {{ wybierz("umowa_id", "Umowa", do_zakonczenia, prefiks="zakoncz-") }}
       {{ pole("obowiazuje_do", "Obowiązuje do", podpowiedz="RRRR-MM-DD", prefiks="zakoncz-") }}
+    {% endcall %}
+  </details>
+  {% endif %}
+  {% if stopy_do_zakonczenia %}
+  <details class="sekcja">
+    <summary>Zakończ stopę wypadkową</summary>
+    <p class="przytlumiony">Zakończona stopa zostaje w kartotece; zmiana okresu rozliczonego w DRA jest odmowana.</p>
+    {% call formularz("/kartoteka-placowa/stopa/zakoncz", "wynik-stopa-zakoncz", token_stopa_zakoncz, "Zakończ stopę") %}
+      {{ wybierz("stopa_id", "Stopa", stopy_do_zakonczenia, prefiks="stopa-zakoncz-") }}
+      {{ pole("obowiazuje_do", "Obowiązuje do", podpowiedz="RRRR-MM-DD", prefiks="stopa-zakoncz-") }}
+    {% endcall %}
+  </details>
+  {% endif %}
+  {% if stopy_do_skorygowania %}
+  <details class="sekcja">
+    <summary>Skoryguj stopę wypadkową</summary>
+    <p class="przytlumiony">Korekta zmienia okres, stopę albo źródło. Okres rozliczony w DRA jest odmowany z nazwanym okresem.</p>
+    {% call formularz("/kartoteka-placowa/stopa/skoryguj", "wynik-stopa-skoryguj", token_stopa_skoryguj, "Zapisz korektę") %}
+      {{ wybierz("stopa_id", "Stopa", stopy_do_skorygowania, prefiks="stopa-skoryguj-") }}
+      {{ pole("obowiazuje_od", "Obowiązuje od", podpowiedz="RRRR-MM-DD", prefiks="stopa-skoryguj-") }}
+      {{ pole("obowiazuje_do", "Obowiązuje do", wymagane=False, podpowiedz="RRRR-MM-DD, puste gdy obowiązuje dalej", prefiks="stopa-skoryguj-") }}
+      {{ pole("stopa", "Stopa (%)", podpowiedz="np. 1,67", prefiks="stopa-skoryguj-") }}
+      {{ pole("podstawa", "Źródło stopy", podpowiedz="art. 28 ust. 1 albo informacja ZUS", prefiks="stopa-skoryguj-") }}
     {% endcall %}
   </details>
   {% endif %}
