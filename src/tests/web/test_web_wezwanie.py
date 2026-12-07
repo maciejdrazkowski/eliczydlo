@@ -11,9 +11,12 @@ from __future__ import annotations
 from datetime import date, datetime
 from decimal import Decimal
 
+import pytest
+
 from eliczydlo.faktury import numeracja
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.faktury.odtworz import buduj_fa3
+from eliczydlo.podatki import rejestr_regul
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
 from tests.web.dane_faktur import TOKEN
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -216,3 +219,43 @@ def test_przycisk_wezwania_jest_na_szczegolach_faktury(
     assert odp.status_code == 200
     assert f"/faktury-sprzedaz/{faktura_id}/wezwanie" in odp.text
     assert "Wezwanie do zapłaty" in odp.text
+
+
+def test_brak_stawki_na_dzien_to_odmowa_na_stronie_a_nie_500(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, tmp_path, monkeypatch: pytest.MonkeyPatch
+):
+    """Okno odsetek bez obwieszczenia kończy się `PodatkiError` z rejestru.
+    Strona ma pokazać ją jak każdą inną odmowę domeny: 200 z komunikatem.
+    Przed poprawką wyjątek przechodził przez trasę i kończył się 500."""
+    faktura_id = _zasiej_nieoplacona(ustawienia, baza_ksiegowa, tmp_path)
+    monkeypatch.setattr(
+        rejestr_regul,
+        "REGULY",
+        tuple(
+            r for r in rejestr_regul.REGULY
+            if r.klucz != rejestr_regul.ODSETEKI_HANDLOWE_STOPA
+        ),
+    )
+
+    odp = klient.get(f"/faktury-sprzedaz/{faktura_id}/wezwanie?na_dzien={NA_DZIEN}")
+
+    assert odp.status_code == 200
+    assert "Nie ma reguły o kluczu" in odp.text
+
+
+def test_brak_pliku_xml_to_odmowa_na_stronie_a_nie_500(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, tmp_path
+):
+    """`odtworz_z_bazy` rzuca zwykły `ValueError`, gdy plik XML faktury
+    nie istnieje. Trasa łapie go tak jak POST (`ODMOWY_DOMENOWE`)."""
+    faktura_id = _zasiej_nieoplacona(ustawienia, baza_ksiegowa, tmp_path)
+    baza_ksiegowa.execute(
+        "UPDATE faktura_sprzedazy SET sciezka_xml = ? WHERE id = ?",
+        (str(tmp_path / "nie-ma-takiego.xml"), faktura_id),
+    )
+    baza_ksiegowa.commit()
+
+    odp = klient.get(f"/faktury-sprzedaz/{faktura_id}/wezwanie?na_dzien={NA_DZIEN}")
+
+    assert odp.status_code == 200
+    assert "nie istnieje" in odp.text

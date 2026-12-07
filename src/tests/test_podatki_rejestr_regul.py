@@ -288,8 +288,10 @@ def test_odsetki_wezwania_poza_gotowoscia_roku_a_odmowa_zostaje():
     for dzien in (date(2027, 1, 1), date(2027, 7, 1), date(2028, 2, 1)):
         assert klucz not in rejestr_regul.brakujace(dzien)
         assert klucz not in rejestr_regul.nieznane_przepisy(dzien)
+    # 2099, nie 2027: gdy ktoś dopisze obwieszczenie na 2027, ten test ma dalej
+    # pilnować odmowy po ostatnim oknie, a nie konkretnego roku.
     with pytest.raises(PodatkiError) as blad:
-        rejestr_regul.obowiazujaca(klucz, date(2027, 1, 1))
+        rejestr_regul.obowiazujaca(klucz, date(2099, 1, 1))
     assert blad.value.kod == "podatki.brak_reguly"
     assert rejestr_regul.obowiazujaca(klucz, date(2026, 7, 1)).wartosc == Decimal("0.1375")
 

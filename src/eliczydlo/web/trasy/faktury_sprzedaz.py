@@ -49,9 +49,7 @@ from markupsafe import Markup
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.bledy import (
     BladFormularzaFakturyError,
-    FakturyError,
     KolejkaError,
-    NieprawidloweDaneError,
 )
 from eliczydlo.faktury.model import STAWKI_DOPUSZCZONE
 from eliczydlo.klienci import polecenia
@@ -87,7 +85,7 @@ from eliczydlo.web.formularz_faktury import (
     FormularzFaktury,
     formularz_faktury,
 )
-from eliczydlo.web.formaty import kwota, tekst
+from eliczydlo.web.formaty import ODMOWY_DOMENOWE, kwota, opis_odmowy, tekst
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
 from eliczydlo.web.srodowisko_ksef import srodowisko_ksef
 from eliczydlo.web.strony import SZABLONY
@@ -723,8 +721,10 @@ def wezwanie_propozycja(request: Request, faktura_id: int, na_dzien: str = Query
                 dzien,
                 kontekst=kon.kontekst(f"strona: wyliczenie wezwania do zapłaty {w.numer}"),
             )
-        except (FakturyError, NieprawidloweDaneError) as e:
-            blad = str(e)
+        except ODMOWY_DOMENOWE as e:
+            # Odmowa domeny to wynik strony, nie 500: PodatkiError (brak stawki w
+            # rejestrze) i ValueError z odtworzenia XML idą tą samą drogą co POST.
+            blad = opis_odmowy(e)
         else:
             okresy = _widok_okresow(propozycja)
             suma_odsetek = kwota(propozycja.odsetki.suma)

@@ -3390,7 +3390,7 @@ def _polecenie_faktury_wezwanie(args: argparse.Namespace) -> int:
     reguł), próg rekompensaty 40/70/100 euro i dzień pobrania kursu
     NBP dla art. 10 ust. 1a. Niczego nie zapisuje i sieci nie rusza:
     kurs pobiera osobne polecenie `kurs nbp`, tylko na polecenie."""
-    from eliczydlo.bledy import FakturyError, NieprawidloweDaneError
+    from eliczydlo.bledy import FakturyError, PodatkiError
     from eliczydlo.uslugi import faktury as uslugi_faktury
     from eliczydlo.uslugi import wezwania as uslugi_wezwania
 
@@ -3415,7 +3415,8 @@ def _polecenie_faktury_wezwanie(args: argparse.Namespace) -> int:
                 na_dzien,
                 kontekst=_kontekst(cfg, f"faktury wezwanie {args.faktura}"),
             )
-        except (FakturyError, NieprawidloweDaneError) as e:
+        # ValueError: odtworzenie XML z bazy (brak pliku, zły XML) to zwykły ValueError.
+        except (FakturyError, PodatkiError, ValueError) as e:
             print(f"BŁĄD: {e}")
             return 1
     finally:
@@ -3431,7 +3432,7 @@ def _polecenie_faktury_wezwanie_wystaw(args: argparse.Namespace) -> int:
     tylko z kursem zatwierdzonym przez człowieka: wartość, numer
     tabeli i dzień publikacji z tabeli A NBP — polecenie niczego nie
     pobiera z sieci i niczego nie wymyśla."""
-    from eliczydlo.bledy import FakturyError, NieprawidloweDaneError
+    from eliczydlo.bledy import FakturyError, PodatkiError
     from eliczydlo.uslugi import faktury as uslugi_faktury
     from eliczydlo.uslugi import wezwania as uslugi_wezwania
 
@@ -3468,7 +3469,8 @@ def _polecenie_faktury_wezwanie_wystaw(args: argparse.Namespace) -> int:
                 termin_dni=args.termin_dni,
                 kontekst=_kontekst(cfg, f"faktury wezwanie-wystaw {args.faktura}"),
             )
-        except (FakturyError, NieprawidloweDaneError) as e:
+        # ValueError: odtworzenie XML z bazy i NieprawidloweDaneError (też ValueError).
+        except (FakturyError, PodatkiError, ValueError) as e:
             print(f"BŁĄD: {e}")
             return 1
     finally:
