@@ -197,6 +197,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "odrzuc_propozycje_bankowa",
     "oznacz_bez_dopasowania",
     "oznacz_dokument_duplikatem",
+    "potwierdz_zakres_jpk_kr_pd",
     "potwierdz_zera_jpk_kr_pd",
     "oznacz_dokumenty_rozne",
     "oznacz_kontrole_zakonczona",
