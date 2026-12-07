@@ -49,10 +49,18 @@ ukryte_importy = collect_submodules(
     "eliczydlo",
     filter=lambda nazwa: not nazwa.startswith(POMINIETE_PODPAKIETY),
 )
+# Serwer MCP (`eliczydlo mcp`) importuje pakiet `mcp` dopiero w funkcji, a jego
+# moduły i zasoby (metaschematy jsonschema) dokłada się jawnie, bo analiza importów
+# ich nie zawsze widzi. `mcp.cli` to narzędzia dewelopera z extras `cli`; program ich
+# nie używa.
+ukryte_importy += collect_submodules(
+    "mcp",
+    filter=lambda nazwa: not nazwa.startswith("mcp.cli"),
+)
 
 # Biblioteki z własnymi plikami danych (schemy, czcionki), czytanymi z dysku.
 dane = dane_dla_spec(KATALOG_SRC)
-for biblioteka in ("signxml", "xmlschema", "reportlab"):
+for biblioteka in ("signxml", "xmlschema", "reportlab", "jsonschema_specifications"):
     dane += collect_data_files(biblioteka)
 
 # Moduły Qt, których okno nie importuje (używa QtCore, QtGui, QtWidgets,
