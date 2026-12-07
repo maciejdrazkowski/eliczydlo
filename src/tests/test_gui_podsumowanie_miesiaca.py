@@ -56,7 +56,7 @@ def _cfg(tmp_path) -> Konfiguracja:
                 "data_urodzenia": "1990-01-01",
                 "email": "test@example.com",
             },
-            "dzialalnosc": {"data_rozpoczecia": date(ROK, 7, 14)},
+            "dzialalnosc": {"data_rozpoczecia": date(ROK, 7, 14), "status_vat": "czynny"},
             "sciezki": {"eksport": "eksport", "baza_danych": "test.db", "biezace": "biezace"},
             "ksef": {"srodowisko_domyslne": "test"},
             "podatki": {},

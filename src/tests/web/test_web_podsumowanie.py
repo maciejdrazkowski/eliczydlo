@@ -12,10 +12,12 @@ dowodem zlecenia jest wiersz w `kolejka_zadan` i wpis
 from __future__ import annotations
 
 import json
+from datetime import date
 
 import pytest
 
 from eliczydlo.klienci import polecenia
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from tests.web.dane_faktur import liczba, wiersze
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -243,8 +245,19 @@ def test_strona_pokazuje_wiersz_sum_z_produkcji(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
 ):
     """Strona bierze wiersz sum z tej samej usługi co okno i CLI: przypadek z
-    produkcji (`pozycje_z_produkcji`) ma na stronie te same trzy liczby."""
+    produkcji (`pozycje_z_produkcji`) ma na stronie te same trzy liczby. Firma
+    jest czynna w VAT, więc pozycja VAT z produkcji wchodzi do sum."""
     zasiej_przychod(ustawienia.cfg, baza_ksiegowa)
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy W Bolesławcu",
+        adres_urzedu="ul. Testowa 1",
+    )
     podmien_platnosci(monkeypatch, pozycje_z_produkcji())
 
     odp = klient.get(f"/podsumowanie?okres={OKRES}")
