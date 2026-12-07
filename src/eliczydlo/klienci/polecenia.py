@@ -198,6 +198,7 @@ from eliczydlo.uslugi.pulpit import DanePulpitu, dane_pulpitu
 # użyje.
 from eliczydlo.uslugi import historia as uslugi_historia
 from eliczydlo.uslugi import import_historii as uslugi_import_historii
+from eliczydlo.uslugi import monitoring as uslugi_monitoring
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi.ustawienia import DaneFirmy, WynikZapisu, ZmianaUstawienia
 
@@ -3206,6 +3207,19 @@ def zarejestruj_zalacznik_roczny_z_bajtow(
 # „właściciel otworzył skrzynkę" nie jest zdarzeniem księgowym i nie ma
 # prawa powstać jako produkt uboczny otwarcia ekranu (docstring
 # `uslugi/skrzynka.py`, sekcja „Czysta funkcja stanu bazy").
+
+
+def potwierdz_monitoring(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    identyfikator: str,
+    *,
+    kontekst: Kontekst,
+) -> int:
+    """Potwierdzenie przeglądu pozycji kalendarza publikacji: ta sama usługa
+    co `python -m eliczydlo monitoring potwierdz` (CLI woła ją wprost), tak
+    samo z okna skrzynki i ze strony."""
+    return uslugi_monitoring.potwierdz(conn, identyfikator, kontekst=kontekst)
 
 
 def pobierz_skrzynke_pracy(

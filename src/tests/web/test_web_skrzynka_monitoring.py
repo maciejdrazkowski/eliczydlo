@@ -1,0 +1,63 @@
+"""Potwierdzenie przeglądu kalendarza publikacji ze strony skrzynki (POST
+`/skrzynka/monitoring`). Ta sama usługa co okno i CLI
+(`klienci.polecenia.potwierdz_monitoring`).
+
+Dowód skutku to wpis `monitoring_potwierdzony` w dzienniku zdarzeń. Data
+dnia jest podmieniona w module usługi, bo pozycja kalendarza istnieje tylko
+po minięciu okna, a test nie może zależeć od dnia, w którym biegnie CI."""
+
+from __future__ import annotations
+
+from datetime import date
+
+from eliczydlo.uslugi import monitoring as uslugi_monitoring
+from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.pomocnicze_ekranow import liczba_dziennika
+
+_AKCJA = "/skrzynka/monitoring"
+_POZYCJA_2027 = "monitoring:rozporzadzenie-minimalne-wynagrodzenie:2027"
+
+
+class _DzienPoOknieRozporzadzenia2027(date):
+    """16 września 2027: okno minimalnego wynagrodzenia na 2027 r. minęło,
+    a rejestr nie zna jeszcze 2028 r., więc pozycja kalendarza istnieje."""
+
+    @classmethod
+    def today(cls) -> date:
+        return date(2027, 9, 16)
+
+
+@pokrywa_mutacje("potwierdz_monitoring")
+def test_potwierdzenie_pozycji_zostawia_slad_w_dzienniku(klient, csrf_sesji, ustawienia, monkeypatch):
+    """POST z identyfikatorem pozycji kalendarza przekierowuje na skrzynkę
+    (303) i zapisuje dokładnie jeden wpis `monitoring_potwierdzony`."""
+    monkeypatch.setattr(uslugi_monitoring, "date", _DzienPoOknieRozporzadzenia2027)
+    przed = liczba_dziennika(ustawienia, "monitoring_potwierdzony")
+
+    odp = klient.post(
+        _AKCJA,
+        data={"csrf": csrf_sesji, "identyfikator": _POZYCJA_2027},
+        follow_redirects=False,
+    )
+
+    assert odp.status_code == 303
+    assert liczba_dziennika(ustawienia, "monitoring_potwierdzony") == przed + 1
+
+
+@pokrywa_mutacje("potwierdz_monitoring")
+def test_pozycja_spoza_skrzynki_daje_409_bez_wpisu(klient, csrf_sesji, ustawienia):
+    """Rok, dla którego nie ma okna, nie jest pozycją skrzynki: odmowa 409 z
+    komunikatem i zero wpisów w dzienniku, bo nic nie zostało potwierdzone."""
+    przed = liczba_dziennika(ustawienia, "monitoring_potwierdzony")
+
+    odp = klient.post(
+        _AKCJA,
+        data={
+            "csrf": csrf_sesji,
+            "identyfikator": "monitoring:rozporzadzenie-minimalne-wynagrodzenie:2016",
+        },
+        follow_redirects=False,
+    )
+
+    assert odp.status_code == 409
+    assert liczba_dziennika(ustawienia, "monitoring_potwierdzony") == przed

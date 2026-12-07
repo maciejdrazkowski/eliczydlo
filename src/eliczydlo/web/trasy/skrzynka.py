@@ -19,9 +19,11 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Form, HTTPException, Request
-from fastapi.responses import Response
+from fastapi.responses import RedirectResponse, Response
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.klienci import polecenia
+from eliczydlo.uslugi import monitoring as uslugi_monitoring
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi.skrzynka import KATEGORIE
 from eliczydlo.web import operacje
@@ -131,6 +133,9 @@ def skrzynka(request: Request) -> Response:
                     "naprawa": p.naprawa,
                     "cel": p.cel_nawigacji,
                     "cel_adres": sciezka_ekranu(request, klucz, kon.cfg) if klucz else None,
+                    "potwierdz_id": (
+                        p.identyfikator if p.identyfikator.startswith(uslugi_monitoring.PREFIKS_POZYCJI) else None
+                    ),
                 }
             )
     return strona_ekranu(
@@ -182,3 +187,21 @@ def kalendarz(
         wykonaj=wykonaj,
         wroc=EKRAN.sciezka,
     )
+
+
+@router.post(f"{EKRAN.sciezka}/monitoring")
+def monitoring_potwierdz(request: Request, identyfikator: str = Form("")) -> Response:
+    """Potwierdza przegląd pozycji kalendarza publikacji — TA SAMA usługa co
+    okno i CLI (`klienci.polecenia.potwierdz_monitoring`). Pozycja, której już nie
+    ma w skrzynce (potwierdzona albo rok bez okna), to 409 z komunikatem, nie zapis."""
+    with otworz(request, EKRAN) as kon:
+        try:
+            polecenia.potwierdz_monitoring(
+                kon.cfg,
+                kon.conn,
+                identyfikator,
+                kontekst=kon.kontekst("strona: potwierdzenie przeglądu kalendarza"),
+            )
+        except NieprawidloweDaneError as blad:
+            raise HTTPException(status_code=409, detail=str(blad)) from blad
+    return RedirectResponse(EKRAN.sciezka, status_code=303)
