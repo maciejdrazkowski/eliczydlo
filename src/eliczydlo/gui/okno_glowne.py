@@ -60,6 +60,7 @@ from eliczydlo.gui.screens.podatki import EkranPodatki
 from eliczydlo.gui.screens.profile_podatkowe import EkranProfilePodatkowe
 from eliczydlo.gui.screens.profile_ubezpieczeniowe import EkranProfileUbezpieczeniowe
 from eliczydlo.gui.screens.platnosci_miesiaca import EkranPlatnosciMiesiaca
+from eliczydlo.gui.screens.podsumowanie_miesiaca import EkranPodsumowanieMiesiaca
 from eliczydlo.gui.screens.pulpit import KROKI as KROKI_PULPITU
 from eliczydlo.gui.screens.pulpit import EkranPulpit
 from eliczydlo.gui.screens.rachunki_bankowe import EkranRachunkiBankowe
@@ -221,6 +222,11 @@ _GRUPY: tuple[Grupa, ...] = (
             Pozycja("Wyliczenia", "wyliczenia", "wyliczenia"),
             Pozycja("Wysyłki", "wysylki", "wysylki"),
             Pozycja("Płatności", "platnosci", "platnosci"),
+            # Podsumowanie miesiąca PO kroku 7: składa liczby z kroków
+            # 1–7 w tekst prostym językiem, więc czyta się je po ich
+            # zebraniu. Ekran jest tylko do odczytu (PDF i e-mail to jego
+            # jedyne akcje) — pieczęcią miesiąca jest krok 7 wyżej.
+            Pozycja("Podsumowanie", "rozliczenie", "podsumowanie_miesiaca", TYLKO_KPIR),
             # Krok 7 procesu — OSOBNY ekran od `Księgowość > Zamknięcia`
             # („Czego ten widok NIE
             # robi”): tamten jest katalogiem historii zamknięć całego
@@ -602,6 +608,9 @@ class OknoGlowne(QMainWindow):
         self._ekran_wyliczenia_miesiaca = EkranWyliczeniaMiesiaca(cfg, watek)
         self._ekran_wysylki_miesiaca = EkranWysylkiMiesiaca(cfg, watek, stan)
         self._ekran_platnosci_miesiaca = EkranPlatnosciMiesiaca(cfg, watek)
+        self._ekran_podsumowanie_miesiaca = (
+            EkranPodsumowanieMiesiaca(cfg, watek) if kpir else None
+        )
         self._ekran_zamkniecie_krok7 = EkranZamkniecieKrok7(cfg, watek)
         self._ekran_remanenty = EkranRemanenty(cfg, watek) if kpir else None
         self._ekran_rozliczenie_roczne = (
@@ -667,6 +676,7 @@ class OknoGlowne(QMainWindow):
             "wyliczenia": self._ekran_wyliczenia_miesiaca,
             "wysylki": self._ekran_wysylki_miesiaca,
             "platnosci": self._ekran_platnosci_miesiaca,
+            "podsumowanie_miesiaca": self._ekran_podsumowanie_miesiaca,
             "zamkniecie_krok7": self._ekran_zamkniecie_krok7,
             "remanenty": self._ekran_remanenty,
             "rozliczenie_roczne": self._ekran_rozliczenie_roczne,
