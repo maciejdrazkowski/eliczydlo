@@ -143,13 +143,19 @@ def _kwota(nazwa: str, wartosc: Decimal) -> str:
     return f"{wartosc.quantize(_GROSZ):.2f}"
 
 
+def pesel_ma_poprawna_cyfre_kontrolna(pesel: str) -> bool:
+    """Suma kontrolna PESEL-u bez daty urodzenia. Wywołujący sprawdza
+    wcześniej, że to jedenaście cyfr; ta funkcja nie zgaduje kształtu."""
+    cyfry = [int(c) for c in pesel]
+    return (10 - sum(w * c for w, c in zip(_PESEL_WAGI, cyfry[:10], strict=True)) % 10) % 10 == cyfry[10]
+
+
 def sprawdz_pesel(pesel: str, data_urodzenia: date) -> None:
     """Cyfra kontrolna i zgodność z datą urodzenia. Komunikaty bez wartości:
     to dana osobowa, a komunikat idzie na stronę."""
     if len(pesel) != 11 or not (pesel.isascii() and pesel.isdigit()):
         raise NieprawidloweDaneError("PESEL płatnika nie ma 11 cyfr.", kod="zus.dra_kedu")
-    cyfry = [int(c) for c in pesel]
-    if (10 - sum(w * c for w, c in zip(_PESEL_WAGI, cyfry[:10], strict=True)) % 10) % 10 != cyfry[10]:
+    if not pesel_ma_poprawna_cyfre_kontrolna(pesel):
         raise NieprawidloweDaneError("PESEL płatnika ma błędną cyfrę kontrolną.", kod="zus.dra_kedu")
     miesiac_pola = int(pesel[2:4])
     stulecie = _PESEL_STULECIA.get(miesiac_pola // 20)
