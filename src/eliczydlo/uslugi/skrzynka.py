@@ -1448,10 +1448,17 @@ _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
 _KLUCZE_SPOLKI = frozenset(
     {rejestr_regul.CIT_STAWKA_PODSTAWOWA, rejestr_regul.CIT_STAWKA_OBNIZONA}
 )
-#: Klucz wspólny obu formom: limit zwolnienia z VAT (art. 113). Obie formy
-#: czytają go wprost z rejestru (`uslugi.zwolnienie_vat.limit_roku`), nie przez
-#: moduł stawek roku.
-_KLUCZE_WSPOLNE = frozenset({rejestr_regul.LIMIT_ZWOLNIENIA_VAT_ART113})
+#: Klucze wspólne obu formom. Limit zwolnienia z VAT (art. 113) obie formy
+#: czytają wprost z rejestru (`uslugi.zwolnienie_vat.limit_roku`), nie przez
+#: moduł stawek roku. Odsetki za opóźnienie w transakcjach handlowych są stopą
+#: dla transakcji obu form; ich zakres to okna półroczne, więc leżą poza
+#: gotowością roku (`rejestr_regul._klucze_gotowosci`) i karta ich nie zgłasza.
+_KLUCZE_WSPOLNE = frozenset(
+    {
+        rejestr_regul.LIMIT_ZWOLNIENIA_VAT_ART113,
+        rejestr_regul.ODSETEKI_HANDLOWE_STOPA,
+    }
+)
 
 
 def _pozycje_stawek(cfg: Konfiguracja, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
