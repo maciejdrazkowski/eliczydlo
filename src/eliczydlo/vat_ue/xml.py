@@ -94,11 +94,14 @@ def _naglowek(
 def _podmiot1(root: etree._Element, tns: str, podmiot: Podmiot) -> None:
     p1 = etree.SubElement(root, f"{{{tns}}}Podmiot1", rola="Podatnik")
     if podmiot.pelna_nazwa is None:
+        urodzony = podmiot.data_urodzenia
+        if urodzony is None:
+            raise KonfiguracjaError("Osoba fizyczna bez daty urodzenia w informacji VAT-UE.", kod="vat_ue.podmiot")
         osoba = _el(p1, f"{{{ETD}}}OsobaFizyczna")
         _el(osoba, f"{{{ETD}}}NIP", podmiot.nip)
         _el(osoba, f"{{{ETD}}}ImiePierwsze", podmiot.imie)
         _el(osoba, f"{{{ETD}}}Nazwisko", podmiot.nazwisko)
-        _el(osoba, f"{{{ETD}}}DataUrodzenia", podmiot.data_urodzenia.isoformat())
+        _el(osoba, f"{{{ETD}}}DataUrodzenia", urodzony.isoformat())
     else:
         osoba = _el(p1, f"{{{ETD}}}OsobaNiefizyczna")
         _el(osoba, f"{{{ETD}}}NIP", podmiot.nip)

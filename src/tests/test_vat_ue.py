@@ -148,6 +148,28 @@ def test_zaokraglenie_jest_raz_na_sumie_a_nie_na_fakturach(cfg_i_baza):
     assert vat_dane.zbierz(conn, _OKRES).pozycje == {("WDT", "DE", "123456789", 1): 2}
 
 
+def test_korekta_ujeta_w_okresie_transakcji_pierwotnej(cfg_i_baza):
+    _cfg, conn = cfg_i_baza
+    korzen = _faktura(conn, 1, data="2026-08-10", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),))
+    # Korekta w e-VAT wystawiona we wrześniu zmniejsza WDT sierpniowe o 400 zł.
+    # Idzie do informacji sierpnia (okres transakcji), nie września (okres wystawienia).
+    korekta = _faktura(conn, 2, data="2026-09-03", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "-400.00"),))
+    conn.execute("UPDATE faktura_sprzedazy SET koryguje_fakture_id = ? WHERE id = ?", (korzen, korekta))
+    conn.commit()
+
+    assert vat_dane.zbierz(conn, "2026-08").pozycje == {("WDT", "DE", "123456789", 1): 600}
+    assert vat_dane.zbierz(conn, "2026-09").pozycje == {}
+
+
+def test_pozycja_zaokraglona_do_zera_jest_pominieta_z_ostrzezeniem(cfg_i_baza):
+    _cfg, conn = cfg_i_baza
+    _faktura(conn, 1, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "0.40"),))
+
+    stan = vat_dane.zbierz(conn, _OKRES)
+    assert stan.pozycje == {}
+    assert len(stan.ostrzezenia) == 1
+
+
 def test_wdt_bez_numeru_vat_ue_jest_odmowa(cfg_i_baza):
     _cfg, conn = cfg_i_baza
     _faktura(conn, 1, nabywca_nip="123456789", kod="US", rodzaj="nr_id", pozycje=(("0 WDT", "100.00"),))
