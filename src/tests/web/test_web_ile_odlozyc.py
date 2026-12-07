@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import html as html_modul
 import re
+from datetime import UTC, datetime
 
 import pytest
 
@@ -22,6 +23,15 @@ from tests.web.pomocnicze_miesiaca import OKRES, kontekst, tekst_strony, uruchom
 def _zbieg_tytulow(baza_ksiegowa):
     """Składka i zaliczka liczą się tylko przy zbiegu tytułów (kod 05 10)."""
     zasiej_zbieg_tytulow(baza_ksiegowa)
+
+
+@pytest.fixture
+def zegar_marzec(zegar):
+    """Zestawienie roku liczy należne do dnia z zegara strony, a ten sam zegar
+    steruje logowaniem (`csrf_sesji`). Przypinam go na 2026-03-25, dzień szacunku
+    z usługi, zanim fixture logowania ruszy."""
+    zegar.teraz = datetime(2026, 3, 25, 10, 0, 0, tzinfo=UTC)
+    return zegar
 
 
 def test_strona_ile_odlozyc_pokazuje_napisy_z_adaptera(klient, csrf_sesji, ustawienia, podmiot_web, baza_ksiegowa):
@@ -54,12 +64,20 @@ KWOTY_MARCA = ("230,00 zł", "190,00 zł", "432,54 zł", "852,54 zł")
 
 
 def test_strona_cli_i_usluga_pokazuja_te_same_kwoty_z_profilem_i_wplata(
-    klient, csrf_sesji, ustawienia, podmiot_web, baza_ksiegowa, capsys
+    zegar_marzec, klient, csrf_sesji, ustawienia, podmiot_web, baza_ksiegowa, capsys
 ):
     """Profil liniowy, KPiR marca i wpłata 1230 zł za fakturę 1000 zł netto
     + VAT 230 zł. Usługa daje 230,00 / 190,00 / 432,54 / 852,54 zł; te same literały
     muszą być na stronie i w wyjściu CLI. Na pustej bazie kwoty byłyby „nieznana”
-    albo zero i nie dowodziłyby zgodności."""
+    albo zero i nie dowodziłyby zgodności.
+
+    Zestawienie roku na 2026-03-25 (zegar strony i `--na-dzien`), liczone ręcznie:
+    VAT 230,00 zł z faktury marca; PIT 0 + 0 + 1000 × 19% = 190,00 zł (składka
+    zdrowotna nie była zapłacona do marca, więc nic się nie odlicza); składka
+    zdrowotna 314,96 zł (styczeń, minimum do stycznia 2026 włącznie) + 432,54 zł
+    (luty) + 432,54 zł (marzec) = 1180,04 zł. Wpłacone VAT, PIT i zdrowotna to 0,00 zł,
+    więc różnica to całe należne. Te same liczby stoją w
+    `test_zestawienie_2026_do_marca_liczby_recznie`."""
     zapisz_profil(baza_ksiegowa)
     zaksieguj_marzec(baza_ksiegowa)
     wplata_klienta(baza_ksiegowa, faktura_id=1)
@@ -82,12 +100,21 @@ def test_strona_cli_i_usluga_pokazuja_te_same_kwoty_z_profilem_i_wplata(
         ("Odłóż razem", "852,54 zł"),
     ):
         assert _kafelek_z_podpisem(html_strony, podpis) == napis, podpis
-    # Zestawienie roku: wiersz VAT z należnym, wpłaconym i różnicą. Kwoty te same co
-    # w `test_uslugi_ile_odlozyc` (VAT „brakuje 230,00 zł”), tu sprawdzone w tabeli.
-    wiersz_vat = _wiersz_tabeli_zestawienia(html_strony, "VAT")
-    assert wiersz_vat == ["VAT", "230,00 zł", "0,00 zł", "brakuje 230,00 zł"], wiersz_vat
+    # Zestawienie roku: każdy wiersz w tabeli z należnym, wpłaconym i różnicą.
+    assert _wiersz_tabeli_zestawienia(html_strony, "VAT") == [
+        "VAT", "230,00 zł", "0,00 zł", "brakuje 230,00 zł",
+    ]
+    assert _wiersz_tabeli_zestawienia(html_strony, "PIT — zaliczki") == [
+        "PIT — zaliczki", "190,00 zł", "0,00 zł", "brakuje 190,00 zł",
+    ]
+    assert _wiersz_tabeli_zestawienia(html_strony, "Składka zdrowotna") == [
+        "Składka zdrowotna", "1180,04 zł", "0,00 zł", "brakuje 1180,04 zł",
+    ]
 
-    kod, wyjscie = uruchom_cli(podmiot_web, capsys, "podatki", "ile-odlozyc", "--okres", OKRES_Z_KWOTAMI)
+    kod, wyjscie = uruchom_cli(
+        podmiot_web, capsys, "podatki", "ile-odlozyc", "--okres", OKRES_Z_KWOTAMI,
+        "--na-dzien", "2026-03-25",
+    )
 
     assert kod == 0, wyjscie
     # CLI: każdy składnik w swoim wierszu, z etykietą w tej samej linii.
@@ -99,8 +126,44 @@ def test_strona_cli_i_usluga_pokazuja_te_same_kwoty_z_profilem_i_wplata(
     ):
         linia = next(w for w in wyjscie.splitlines() if etykieta in w)
         assert napis in linia, linia
-    linia_vat = next(w for w in wyjscie.splitlines() if w.lstrip().startswith("VAT ") and "brakuje" in w)
-    assert "230,00 zł" in linia_vat and "brakuje 230,00 zł" in linia_vat, linia_vat
+    # Zestawienie roku w CLI: należne, wpłacone i różnica w tej kolejności.
+    for nazwa, nalezne, roznica in (
+        ("VAT", "230,00 zł", "brakuje 230,00 zł"),
+        ("PIT — zaliczki", "190,00 zł", "brakuje 190,00 zł"),
+        ("Składka zdrowotna", "1180,04 zł", "brakuje 1180,04 zł"),
+    ):
+        linia = _linia_zestawienia_cli(wyjscie, nazwa)
+        wzor = rf"należne {re.escape(nalezne)}\s+wpłacone\s+0,00 zł — {re.escape(roznica)}$"
+        assert re.search(wzor, linia), linia
+
+
+def _linia_zestawienia_cli(wyjscie: str, nazwa: str) -> str:
+    """Wiersz zestawienia roku w wyjściu CLI. Rezerwa ma etykiety z dwukropkiem
+    (`PIT — zaliczka miesiąca:`), więc wiersz zestawienia wyróżnia słowo „należne”."""
+    return next(
+        w for w in wyjscie.splitlines() if w.lstrip().startswith(nazwa) and "należne" in w
+    )
+
+
+def test_powod_vat_stoi_pod_tabela_wplat(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Wpłata częściowa (1000 zł za fakturę brutto 1230 zł) daje VAT „nieznana”.
+    Powód ma stać w akapicie pod tabelą wpłat; komórka tabeli pokazuje tylko „—”."""
+    zapisz_profil(baza_ksiegowa)
+    zaksieguj_marzec(baza_ksiegowa)
+    wplata_klienta(baza_ksiegowa, faktura_id=1, kwota="1000.00")
+
+    odp = klient.get(f"/ile-odlozyc?okres={OKRES_Z_KWOTAMI}")
+
+    assert odp.status_code == 200, odp.text
+    html_strony = odp.text
+    koniec_tabeli = html_strony.index("</table>", html_strony.index('id="ile-odlozyc-wplaty"'))
+    akapit = re.search(r'<p class="podtytul">VAT: (.*?)\.</p>', html_strony, re.S)
+    assert akapit is not None, "brak akapitu z powodem VAT"
+    assert akapit.start() > koniec_tabeli, "powód VAT stoi w tabeli, a ma stać pod nią"
+    powod = html_modul.unescape(akapit.group(1))
+    assert powod.startswith("wpłaty za fakturę "), powod
+    assert "dają 1000,00 zł, a jej brutto to 1230,00 zł" in powod, powod
+    assert "Pod tabelą jest powód pierwszej z nich" in html_strony
 
 
 def _wiersz_tabeli_zestawienia(html_strony: str, nazwa: str) -> list[str]:

@@ -426,10 +426,10 @@ def ile_odlozyc(
     bez_pewnego_vat = [w for w in wplaty_klientow if w.powod_vat]
     if bez_pewnego_vat:
         uwagi.append(
-            f"Pozycje bez pewnej kwoty VAT: {len(bez_pewnego_vat)}. Powód jest "
-            "jeden, pod tabelą (pierwszy z nich). Wpłata częściowa albo nadpłata "
-            "zostaje „nieznana”, aż faktura zostanie opłacona w całości w tym "
-            "miesiącu."
+            f"Pozycje bez pewnej kwoty VAT: {len(bez_pewnego_vat)}. Pod tabelą "
+            "jest powód pierwszej z nich. Wpłata częściowa albo nadpłata zostaje "
+            "„nieznana”, aż faktura zostanie opłacona w całości w tym miesiącu; "
+            "faktura w walucie obcej zostaje „nieznana” bez względu na wpłaty."
         )
     if pominiete.oznaczone:
         uwagi.append(
