@@ -142,7 +142,7 @@ async def formularz_faktury(
     sprzedawca_adres_l1: str = Form(""),
     sprzedawca_adres_l2: str = Form(""),
     waluta: str = Form(""),
-    nabywca_kraj: str = Form(""),
+    nabywca_kod_kraju: str = Form(""),
     nabywca_rodzaj_id: str = Form(""),
     kurs_vat: str = Form(""),
     tabela_vat: str = Form(""),
@@ -170,7 +170,7 @@ async def formularz_faktury(
     # program nie zgaduje, że faktura jest krajowa.
     if not waluta.strip():
         raise HTTPException(status_code=400, detail="Pole „waluta”: podaj kod waluty (PLN dla faktury krajowej).")
-    if not nabywca_kraj.strip():
+    if not nabywca_kod_kraju.strip():
         raise HTTPException(status_code=400, detail="Pole „kraj nabywcy”: podaj dwuliterowy kod kraju.")
     if nabywca_rodzaj_id.strip() not in ETYKIETY_RODZAJOW_ID:
         raise HTTPException(
@@ -179,7 +179,7 @@ async def formularz_faktury(
         )
     pola: dict[str, Any] = {
         "waluta": waluta.strip(),
-        "nabywca_kod_kraju": nabywca_kraj.strip(),
+        "nabywca_kod_kraju": nabywca_kod_kraju.strip(),
         "nabywca_rodzaj_id": nabywca_rodzaj_id.strip(),
         "kurs_vat": kurs_vat,
         "tabela_vat": tabela_vat,

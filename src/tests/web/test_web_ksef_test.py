@@ -81,7 +81,7 @@ def test_faktura_z_kreatora_przechodzi_xsd_i_wraca_z_numerem_ksef_test(
         "tryb_vat": "zwolniony_113",
         "usluga_budowlana": "nie",
         "waluta": "PLN",
-        "nabywca_kraj": "PL",
+        "nabywca_kod_kraju": "PL",
         "nabywca_rodzaj_id": "nip",
         "sprzedawca_adres_l1": "ul. Testowa WWW E2E 1",
         "sprzedawca_adres_l2": "00-001 Warszawa",

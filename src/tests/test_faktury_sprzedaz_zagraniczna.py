@@ -256,16 +256,20 @@ def test_kurs_vat_z_dnia_sprzedazy_przy_pozniejszej_fakturze_to_odmowa():
     z_dnia_sprzedazy = KursNbp(
         waluta="EUR", kurs=Decimal("4.2500"), tabela="161/A/NBP/2026", data_publikacji=date(2026, 8, 20)
     )
+    # KPiR dostaje kurs z 19.08 (przychód 20.08), żeby odmowa dotyczyła wyłącznie VAT.
+    kpir_z_19_08 = KursNbp(
+        waluta="EUR", kurs=Decimal("4.2600"), tabela="161/A/NBP/2026", data_publikacji=date(2026, 8, 19)
+    )
     with pytest.raises(ValueError, match="art. 31a"):
         _faktura(
-            pozycje=(_poz("0 WDT", "100.00"),), kurs=z_dnia_sprzedazy,
+            pozycje=(_poz("0 WDT", "100.00"),), kurs=z_dnia_sprzedazy, kurs_pit=kpir_z_19_08,
             data=date(2026, 8, 25), data_sprzedazy=date(2026, 8, 20),
         )
     z_wczoraj = KursNbp(
         waluta="EUR", kurs=Decimal("4.2500"), tabela="161/A/NBP/2026", data_publikacji=date(2026, 8, 19)
     )
     dane = _faktura(
-        pozycje=(_poz("0 WDT", "100.00"),), kurs=z_wczoraj,
+        pozycje=(_poz("0 WDT", "100.00"),), kurs=z_wczoraj, kurs_pit=kpir_z_19_08,
         data=date(2026, 8, 25), data_sprzedazy=date(2026, 8, 20),
     )
     assert dane.netto_pln == Decimal("425.00")
