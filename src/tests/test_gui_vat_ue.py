@@ -7,12 +7,55 @@ MUTACJA-DOWOD: w `gui/screens/vat_ue.py::ustaw_posrednika` usunięcie sprawdzeni
 
 from __future__ import annotations
 
+from datetime import date
+
 import pytest
 
 pytest.importorskip("PySide6", reason="test okna VAT-UE wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
+from eliczydlo.core import db  # noqa: E402
+from eliczydlo.core.config import Konfiguracja  # noqa: E402
 from eliczydlo.gui.screens.vat_ue import _POL_STAN, EkranVatUe  # noqa: E402
+from eliczydlo.gui.watek_bazy import WatekBazy  # noqa: E402
+from tests.conftest import NIP_TESTOWY  # noqa: E402
+
+
+def _cfg(tmp_path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa Firma", "nip": NIP_TESTOWY},
+            "podatnik": {"imie": "Jan", "nazwisko": "Testowy"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "sciezki": {"eksport": "eksport", "baza_danych": "test.db"},
+            "sekrety": {"zrodlo": "dpapi", "katalog": str(tmp_path / "sekrety-nieistniejace")},
+            "ksef": {"srodowisko_domyslne": "test"},
+            "podatki": {},
+            "jpk": {},
+            "backup": {"zrzuty_katalog_lokalny": "dane/backup", "cele": []},
+        },
+    )
+
+
+@pytest.fixture
+def watek_gotowy(qtbot, tmp_path, pomost_zadan):
+    cfg = _cfg(tmp_path)
+    sciezka_bazy = tmp_path / "test.db"
+
+    conn_setup = db.polacz(sciezka_bazy)
+    db.migruj(conn_setup)
+    conn_setup.close()
+
+    watek = WatekBazy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    yield cfg, watek
+    watek.zatrzymaj()
+    watek.wait()
 
 
 def test_posrednik_bez_numeru_faktury_nie_idzie_do_bazy(qtbot, watek_gotowy):
