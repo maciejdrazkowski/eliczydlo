@@ -313,15 +313,15 @@ def test_odsetki_wezwania_nie_wchodza_do_stempla(monkeypatch: pytest.MonkeyPatch
     assert rejestr_regul.wersja_regul_cit(dzien) == stempel_cit
 
 
-#: Ogłoszenia obwieszczeń o odsetkach wypadały 27.12.2023, 28.06.2024,
-#: 27.12.2024, 26.06.2025, 16.12.2025 i 26.06.2026 (recenzja 07.12). Okno
+#: Obwieszczenia o odsetkach ogłaszane co pół roku: M.P. 2023 poz. 1465,
+#: M.P. 2024 poz. 546 i 1106, M.P. 2025 poz. 602 i 1257, M.P. 2026 poz. 642. Okno
 #: następne zaczyna się 1.01 albo 1.07, więc obwieszczenie musi być w rejestrze
 #: najpóźniej 29.12 i 29.06, z zapasem przed startem okna.
 _KANAREK_ODSETEK = (date(2026, 12, 29), date(2027, 6, 29), date(2027, 12, 29))
 
 
 def test_kanarek_odsetek_wezwania_wymaga_wpisu_przed_startem_okna():
-    """Recenzja 07.12: od 29.12 i 29.06 każdego półrocza rejestr ma obejmować
+    """Od 29.12 i 29.06 każdego półrocza rejestr ma obejmować
     początek następnego okna odsetek. Przed tą datą test przechodzi, bo
     obwieszczenia jeszcze nie ma do wpisania; po niej brak wpisu to czerwony
     CI, zanim wezwania zaczną odmawiać z 1.01 albo 1.07 bez ostrzeżenia."""

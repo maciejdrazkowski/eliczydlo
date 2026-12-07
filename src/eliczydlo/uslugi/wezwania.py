@@ -64,8 +64,8 @@ _STATUSY_WEZWANIA = ("przyjeta", "wyslana", "offline")
 #: Wezwanie ustala swój termin; ustawa żadnego nie narzuca.
 TERMIN_DNI_DOMYSLNE = 7
 
-#: Założenia, których program nie stwierdza z faktury (recenzja 07.12,
-#: R3). Od nich zależy stopa i to, czy ustawa w ogóle się stosuje:
+#: Założenia, których program nie stwierdza z faktury. Od nich zależy
+#: stopa i to, czy ustawa w ogóle się stosuje:
 #: podmiot publiczny i podmiot leczniczy mają inne obwieszczenie, a
 #: wspólnota mieszkaniowa czy fundacja z NIP nie jest przedsiębiorcą
 #: (art. 2). Wystawiający potwierdza je przed każdym wezwaniem.
@@ -196,7 +196,7 @@ def _propozycja(
             kod="wezwanie.oplacona",
         )
     # Korekta w obrocie zmienia kwotę, od której liczy się zaległość, a
-    # program nie przelicza zaległości po korekcie (recenzja 07.12, R2):
+    # program nie przelicza zaległości po korekcie:
     # kwota z faktury pierwotnej byłaby wtedy nieprawdziwa, więc odmowa.
     korekta = conn.execute(
         "SELECT numer, status FROM faktura_sprzedazy "

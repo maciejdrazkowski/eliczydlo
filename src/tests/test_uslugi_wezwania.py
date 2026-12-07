@@ -26,7 +26,7 @@ TERMIN = date(2026, 6, 29)
 
 
 def _wystaw(*args, **kwargs):
-    """Wystawienie z potwierdzonymi założeniami wezwania (recenzja 07.12, R3).
+    """Wystawienie z potwierdzonymi założeniami wezwania.
     Odmowę bez potwierdzenia sprawdza osobny test."""
     kwargs.setdefault("zalozenia_potwierdzone", True)
     return wezwania.wystaw(*args, **kwargs)
@@ -495,7 +495,7 @@ def _zasiej_korekte(conn: sqlite3.Connection, tmp_path: Path, faktura_id: int, s
 
 @pytest.mark.parametrize("status_korekty", ["wyslana", "przyjeta", "offline"])
 def test_korekta_w_obrocie_blokuje_wezwanie_przed_zapisem(conn, cfg, tmp_path, status_korekty):
-    """Recenzja 07.12, R2: korekta w obrocie zmienia zaległość, a program jej
+    """Korekta w obrocie zmienia zaległość, a program jej
     nie przelicza, więc kwota z faktury pierwotnej byłaby nieprawdziwa.
     Odmowa idzie przed jakimkolwiek zapisem."""
     faktura_id = _zasiej_fakture(conn, tmp_path)
@@ -527,7 +527,7 @@ def test_korekta_poza_obrotem_nie_blokuje_wezwania(conn, cfg, tmp_path):
 
 
 def test_data_publikacji_kursu_musi_byc_dniem_z_art_10_ust_1a(conn, cfg, tmp_path):
-    """Recenzja 07.12, HIGH 1: termin 29.06 daje wymagalność 30.06, więc kurs
+    """Termin 29.06 daje wymagalność 30.06, więc kurs
     z ostatniego dnia roboczego maja, czyli 29.05.2026 (pt). Inna data
     publikacji to odmowa, która podaje dzień właściwy."""
     faktura_id = _zasiej_fakture(conn, tmp_path)
@@ -548,7 +548,7 @@ def test_data_publikacji_kursu_musi_byc_dniem_z_art_10_ust_1a(conn, cfg, tmp_pat
 
 
 def test_wystaw_bez_potwierdzenia_zalozen_odmawia_przed_zapisem(conn, cfg, tmp_path):
-    """Recenzja 07.12, R3: założenia (przedsiębiorca, nie podmiot publiczny,
+    """Założenia (przedsiębiorca, nie podmiot publiczny,
     świadczenie spełnione) potwierdza człowiek przy każdym wystawieniu."""
     faktura_id = _zasiej_fakture(conn, tmp_path)
     wpisow_przed = int(conn.execute("SELECT count(*) FROM dziennik_zdarzen").fetchone()[0])
@@ -565,7 +565,7 @@ def test_wystaw_bez_potwierdzenia_zalozen_odmawia_przed_zapisem(conn, cfg, tmp_p
 
 
 def test_drugie_wystawienie_tego_samego_dnia_nie_nadpisuje_pliku(conn, cfg, tmp_path):
-    """Recenzja 07.12, LOW: plik wezwania mógł wyjść do dłużnika, więc drugie
+    """Plik wezwania mógł wyjść do dłużnika, więc drugie
     wystawienie za tę samą fakturę tego samego dnia odmawia i nie rusza
     pierwszego dokumentu ani jego wpisu w dzienniku."""
     faktura_id = _zasiej_fakture(conn, tmp_path)

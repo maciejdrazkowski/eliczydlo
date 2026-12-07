@@ -106,8 +106,8 @@ def test_przeliczenie_rekompensaty_zl_zaokragla_co_do_grosza():
 
 
 def test_polowa_grosza_zaokragla_w_gore_nie_do_parzystej():
-    """Recenzja 07.12, LOW: mutant ROUND_HALF_EVEN przeżywał, bo żaden test nie
-    trafiał dokładnie w połówkę grosza. 70 euro × 4,3215 = 302,505: HALF_UP daje
+    """Połówka grosza: żaden test nie trafiał dokładnie w nią, więc zamiana
+    ROUND_HALF_UP na ROUND_HALF_EVEN przechodziła. 70 euro × 4,3215 = 302,505: HALF_UP daje
     302,51, HALF_EVEN dałby 302,50."""
     assert wezwanie.rekompensata_zl(Decimal("70"), Decimal("4.3215")) == Decimal("302.51")
 
@@ -201,7 +201,7 @@ def test_dokument_bez_rekompensaty_sumuje_tylko_odsetki(tmp_path):
 
 
 def test_rekompensata_w_tresci_pokazuje_kurs_tabele_i_dzien_publikacji():
-    """Recenzja 07.12, MEDIUM: treść czytana z tych samych bloków, które idą do
+    """Treść czytana z tych samych bloków, które idą do
     druku. Kurs NBP idzie z czterema miejscami, jak go ogłasza NBP, a nie
     zaokrąglony do grosza."""
     odsetki = wezwanie.odsetki_handlowe(

@@ -283,7 +283,7 @@ def test_granica_okna_to_dwanascie_miesiecy_kalendarzowo():
 
 
 def test_starsza_niz_dwanascie_miesiecy_nie_daje_karty(conn, cfg, tmp_path):
-    """Recenzja 07.12, MEDIUM: skrzynka skanowała całą historię nieopłaconych
+    """Skrzynka nie skanuje całej historii nieopłaconych
     faktur. Zakres to faktury z ostatnich 12 miesięcy od dzisiaj."""
     _dodaj_fakture_zakupu(
         conn, tmp_path, numer="FZ/STARA", nip="7250001018", rachunek=RACHUNEK_NOWY,
@@ -320,7 +320,7 @@ def test_faktura_pominieta_nie_daje_karty(conn, cfg, tmp_path):
 
 
 def test_rachunek_nalezacy_do_zestawu_poprzednich_nie_daje_karty(conn, cfg, tmp_path):
-    """Recenzja 07.12, MEDIUM: porównanie idzie z zestawem WSZYSTKICH rachunków
+    """Porównanie idzie z zestawem WSZYSTKICH rachunków
     dokumentu ostatniej opłaconej faktury (dostawca ze zwykłym i VAT). Rachunek
     z tego zestawu, nawet drugi w kolejności, nie daje karty."""
     poprzednia = _dodaj_fakture_zakupu(
@@ -361,7 +361,7 @@ def test_rachunek_spoza_zestawu_poprzednich_daje_karte(conn, cfg, tmp_path):
 
 
 def test_xml_z_encja_zewnetrzna_nie_jest_rozwijany(conn, cfg, tmp_path):
-    """Recenzja 07.12, LOW: dokument dostawcy czytany bezpiecznym parserem.
+    """Dokument dostawcy czytany bezpiecznym parserem.
     Encja zewnętrzna nie może wstrzyknąć treści do odczytanego rachunku."""
     plik = tmp_path / "ZLO.xml"
     plik.write_text(

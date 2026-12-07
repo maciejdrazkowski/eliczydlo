@@ -5,8 +5,8 @@
 `przygotuj_wezwanie_do_zaplaty`, zanim dialog się otworzy) i zbiera
 decyzje człowieka: czy doliczyć rekompensatę za koszty odzyskiwania
 należności (art. 10 ustawy o przeciwdziałaniu nadmiernym opóźnieniom),
-który kurs euro zatwierdza i czy potwierdza założenia wezwania (recenzja
-07.12, R3: dłużnik jest przedsiębiorcą, nie jest podmiotem publicznym ani
+który kurs euro zatwierdza i czy potwierdza założenia wezwania: dłużnik jest
+przedsiębiorcą, nie jest podmiotem publicznym ani
 leczniczym, wierzyciel spełnił świadczenie). Przycisk „Pobierz z NBP"
 woła ten sam adapter co CLI i strona (`polecenia.pobierz_kurs_nbp`)
 WYŁĄCZNIE na kliknięcie, dla waluty EUR i dnia podanego przez wyliczenie
@@ -203,7 +203,7 @@ class WezwanieDoZaplatyDialog(QDialog):
     def _zatwierdz(self) -> None:
         """Wystawienie bez potwierdzenia założeń jest odmową okna. Rekompensata
         bez kompletu trzech pól kursu jest odmową okna, nie cichym pominięciem
-        rekompensaty: właściciel ZAZNACZYŁ checkbox — puste pola to raczej
+        rekompensaty: wystawiający ZAZNACZYŁ checkbox — puste pola to raczej
         brak pobrania niż decyzja."""
         if not self._zalozenia.isChecked():
             self._etykieta_nbp.setText(

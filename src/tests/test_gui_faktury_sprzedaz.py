@@ -1458,7 +1458,7 @@ def _propozycja_wezwania() -> PropozycjaWezwania:
 
 
 def test_dialog_wezwania_nie_przyjmuje_bez_potwierdzenia_zalozen(qtbot, watek_gotowy):
-    """Recenzja 07.12, R3: bez potwierdzenia założeń okno nie zamyka się
+    """Bez potwierdzenia założeń okno nie zamyka się
     akceptacją, a komunikat mówi, czego brakuje."""
     cfg, watek = watek_gotowy
     dialog = WezwanieDoZaplatyDialog(cfg, watek, _propozycja_wezwania())
@@ -1477,7 +1477,7 @@ def test_dialog_wezwania_nie_przyjmuje_bez_potwierdzenia_zalozen(qtbot, watek_go
 
 
 def test_dialog_wezwania_wymaga_dnia_publikacji_i_przekazuje_kurs(qtbot, watek_gotowy):
-    """Recenzja 07.12, HIGH 1: rekompensata bez dnia publikacji tabeli to
+    """Rekompensata bez dnia publikacji tabeli to
     odmowa okna. Zatwierdzone pola (kurs, tabela, dzień) idą do wystawienia
     bez zmian."""
     cfg, watek = watek_gotowy
