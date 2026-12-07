@@ -209,17 +209,21 @@ def test_listy_nie_wskazuja_nieistniejacych_funkcji():
     assert not sorted(set(ZASTEPOWANE_ZDALNIE) - publiczne)
 
 
-def test_odczyty_serwera_to_znane_siedem():
+def test_odczyty_serwera_to_znany_zbior():
     assert ODCZYTY_SERWERA == {
         "pobierz_stan_kopii",
         "pobierz_diagnostyke",
         "pobierz_opis_srodowiska",
         "pobierz_dane_firmy",
         "pobierz_podmioty_rejestru",
+        # Metoda podatnika (kwartalna albo miesięczna) leży w profilu z bazy
+        # serwera; ekran czyta ją zawsze razem z rejestrami okresu.
+        "czy_metoda_kwartalna",
         # Podgląd JPK/UPO czyta pliki ZAPISANE NA SERWERZE (ścieżki z wierszy
-        # `jpk_v7m_deklaracja`/`jpk_v7m_wysylka`); podgląd pliku użytkownika
-        # idzie po ODCZYTY_LOKALNE, bo plik czyta maszyna okna.
+        # `jpk_v7m_*`/`jpk_v7k_*`); podgląd pliku użytkownika idzie po
+        # ODCZYTY_LOKALNE, bo plik czyta maszyna okna.
         "podglad_jpk_wygenerowanego",
+        "podglad_jpk_v7k_wygenerowanego",
         "podglad_upo_wysylki",
     }
 

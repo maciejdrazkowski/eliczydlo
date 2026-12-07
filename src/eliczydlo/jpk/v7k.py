@@ -1,0 +1,341 @@
+"""Generator XML JPK_V7K(3) — kwartalna deklaracja VAT z miesięczną ewidencją.
+
+Podatnik rozliczający się kwartalnie (mały podatnik, art. 99 ust. 2 i 3
+ustawy o VAT — wybór metody leży w profilu podatkowym,
+`podatki.profil` `czestotliwosc_jpk="kwartalna"`) przesyła JPK_V7K za
+KAŻDY miesiąc kwartału: plik niesie ewidencję za ten jeden miesiąc
+(sumy kontrolne `SprzedazCtrl`/`ZakupCtrl` liczą się z niego), a
+deklarację za CAŁY kwartał dopiero w pliku za ostatni miesiąc kwartału.
+W schemie (`eliczydlo/core/schematy_xsd/JPK_V7K(3)_schemat.xsd`, wzór CRD
+2025/12/19/14089, obowiązujący od 1.02.2026) odpowiada temu `Deklaracja`
+z `minOccurs="0"` oraz element `Kwartal` w nagłówku deklaracji — pliki za
+miesiące 1 i 2 kwartału elementu `Deklaracja` w ogóle nie zawierają.
+
+Elementy dokumentu piszą funkcje WSPÓLNE z `jpk.v7m` (nagłówek JPK,
+`Podmiot1`, `Ewidencja`, tabela pozycji P_xx) — oba warianty rodziny
+JPK_VAT różnią się kodem systemowym nagłówka (JPK_V7K (3) wobec JPK_V7M
+(3)), kodem formularza deklaracji (VAT-7K (17) wobec VAT-7 (23)),
+elementem `Kwartal` i tym, że Deklaracja bywa nieobecna. Własny jest tu
+tylko skład dokumentu i nagłówek deklaracji.
+
+Determinizm i transakcja jak w `jpk.v7m.generuj`: `data_wytworzenia` jest
+PARAMETREM (dwa wywołania z tymi samymi danymi dają bajt w bajt ten sam
+XML), a odczyt rejestrów, budowa XML, walidacja XSD i zapis wiersza
+`jpk_v7k_deklaracja` biegną w JEDNEJ transakcji — plik na dysk idzie
+przez `po_zatwierdzeniu`, czyli dopiero po commicie."""
+
+from __future__ import annotations
+
+import calendar
+import sqlite3
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import date, datetime
+from functools import partial
+from pathlib import Path
+
+from lxml import etree
+
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
+from eliczydlo.core.xsd import WalidatorXSD
+from eliczydlo.jpk import dane as jpk_dane
+from eliczydlo.jpk import do_bajtow
+from eliczydlo.jpk import v7m
+from eliczydlo.jpk.dane import DaneKwartaluV7K
+from eliczydlo.podatki import profil as podatki_profil
+
+#: Przestrzeń nazw wzoru JPK_V7K(3) — różni się od V7M ostatnim składnikiem
+#: (14089 wobec 14090); pary wzorów kwartalnego i miesięcznego publikowane są
+#: razem, w tym samym dniu (wyróżnik wzoru, podstawa art. 99 ust. 13a
+#: ustawy o VAT).
+_NS_MAIN = "http://crd.gov.pl/wzor/2025/12/19/14089/"
+_NS_ETD = "http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/09/13/eD/DefinicjeTypy/"
+
+_KOD_SYSTEMOWY = "JPK_V7K (3)"
+
+#: Zdanie o wyłączeniach z metody kwartalnej, których program NIE MA JAK
+#: sprawdzić (nie trzyma danych o dostawach z załącznika nr 15, o importach
+#: art. 33a ust. 1 ani o stwierdzonych naruszeniach obowiązku z art. 19a
+#: ustawy Prawo przedsiębiorców) — pokazuje je ekran VAT i JPK (okno i
+#: strona) przy podatniku kwartalnym. Tekst ustawy: t.j. Dz.U. 2026
+#: poz. 1263, art. 99 ust. 3a-3e.
+WYKLUCZENIA_KWARTALNE = (
+    "Metody kwartalnej NIE wolno stosować, gdy w danym kwartale albo w 4 "
+    "poprzedzających je kwartałach dostawy towarów z załącznika nr 15 przekroczyły "
+    "50 000 zł w którymkolwiek miesiącu (art. 99 ust. 3a pkt 2 i ust. 3c), po "
+    "imporcie towarów na zasadach art. 33a ust. 1 — przez 12 miesięcy po "
+    "kwartale, w którym taki import nastąpił (art. 99 ust. 3a pkt 3 i ust. 3d), "
+    "oraz od stwierdzenia naruszenia obowiązku umożliwiania zapłaty instrumentem "
+    "płatniczym (art. 99 ust. 3e). W każdym z tych przypadków deklaracje wracają "
+    "na okresy miesięczne. Program nie ma o tych zdarzeniach danych — sprawdź je "
+    "sam, zanim złożysz deklaracje kwartalne."
+)
+
+
+def ostrzezenie_kwartalne(
+    conn: sqlite3.Connection, okres: str, od_dzialalnosci: date
+) -> str:
+    """Zdanie ostrzegawcze o art. 99 ust. 3a pkt 1 albo napis pusty.
+
+    Przepisów o kwartalnych okresach nie stosuje się do podatników
+    zarejestrowanych jako czynni VAT „przez okres 12 miesięcy począwszy od
+    miesiąca, w którym dokonana została rejestracja” (ustawa o VAT, t.j.
+    Dz.U. 2026 poz. 1263). Program zna rejestrację TYLKO z profilu
+    podatkowym (`obowiazuje_od` wiersza czynnego obejmującego początek
+    kwartału) — to deklaracja podatnika, nie dowód rejestracji, więc stan
+    „mniej niż 12 miesięcy” jest OSTRZEŻENIEM do sprawdzenia w CEIDG/urzędzie,
+    a nie odmową: odmowę programu stać tylko na to, co wie na pewno.
+
+    `od_dzialalnosci` przyjmowany dla zgodności sygnatury z
+    `podatki.profil.jpk_kwartalny`; ostrzeżenie liczy się od profilu, nie
+    od daty działalności, bo o rejestracji VAT mówi właśnie profil."""
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    pierwszy_miesiac_kwartalu = ((miesiac - 1) // 3) * 3 + 1
+    pierwszy = date(rok, pierwszy_miesiac_kwartalu, 1)
+    try:
+        profil = podatki_profil.obowiazujacy(conn, pierwszy)
+    except podatki_profil.BrakProfiluError:
+        return ""
+    if profil.status_vat != "czynny":
+        return ""
+    # 12 miesięcy PRZED pierwszym miesiącem kwartału: profil zaczynający się
+    # we wcześniejszym miesiącu (albo dokładnie wtedy) miał za sobą pełne
+    # 12 miesięcy na początek kwartału — tylko późniejsza rejestracja
+    # wchodzi w wyłączenie z ust. 3a pkt 1.
+    przed_12 = date(rok - 1, pierwszy_miesiac_kwartalu, 1)
+    if profil.obowiazuje_od <= przed_12:
+        return ""
+    return (
+        f"UWAGA: profil czynny zaczyna się {profil.obowiazuje_od.isoformat()}, czyli "
+        f"mniej niż 12 miesięcy przed pierwszym dniem kwartału ({pierwszy.isoformat()}). "
+        "Przepisów o kwartalnych okresach rozliczeniowych nie stosuje się do podatników "
+        "zarejestrowanych jako czynni VAT przez okres 12 miesięcy od miesiąca rejestracji "
+        "(art. 99 ust. 3a pkt 1 ustawy o VAT, t.j. Dz.U. 2026 poz. 1263). Sprawdź datę "
+        "rejestracji w CEIDG albo w urzędzie skarbowym, zanim złożysz deklaracje kwartalne."
+    )
+
+
+def _deklaracja(root: etree._Element, dane: DaneKwartaluV7K) -> None:
+    """Deklaracja kwartalna — TYLKO w pliku za ostatni miesiąc kwartału
+    (`dane.z_deklaracja`); pliki za miesiące 1 i 2 kwartału elementu nie
+    dostają (`Deklaracja` ma w schemie `minOccurs="0"`) i od tego zależy
+    wszystko, co wyróżnia JPK_V7K.
+
+    Kod systemowy VAT-7K (17) i wariant 17 pochodzą wprost ze schemy
+    (`TNaglowekDeklaracji`: atrybut `fixed` i enumeracja `WariantFormularzaDekl`),
+    tak samo jak VAT-7 (23) przy V7M. `Kwartal` ma typ `etd:TKwartal` (1-4)."""
+    if not dane.z_deklaracja:
+        return
+    deklaracja = etree.SubElement(root, "Deklaracja")
+    naglowek = etree.SubElement(deklaracja, "Naglowek")
+    kod = etree.SubElement(naglowek, "KodFormularzaDekl")
+    kod.text = "VAT-7K"
+    kod.set("kodSystemowy", "VAT-7K (17)")
+    kod.set("kodPodatku", "VAT")
+    kod.set("rodzajZobowiazania", "Z")
+    kod.set("wersjaSchemy", "1-0E")
+    v7m.element(naglowek, "WariantFormularzaDekl", "17")
+    v7m.element(naglowek, "Kwartal", str(dane.kwartal))
+
+    v7m.pozycje_szczegolowe(deklaracja, dane.kwartal_dane)
+    v7m.pouczenia(deklaracja)
+
+
+def _zbuduj_dokument(
+    dane: DaneKwartaluV7K,
+    kod_urzedu: str,
+    wytworzenie: datetime,
+    wpisz_podmiot1: Callable[[etree._Element], None],
+) -> bytes:
+    """Skład dokumentu JPK_V7K: nagłówek JPK, `Podmiot1`, DEKLARACJA tylko
+    za ostatni miesiąc kwartału, `Ewidencja` zawsze (za miesiąc pliku).
+
+    `nsmap` deklaruje `etd` nawet dla plików bez `Deklaracja`/`OsobaFizyczna`:
+    nieużyta przestrzeń nazw jest poprawna wobec schemy, a warunek na nią
+    niczego poza bajtami nie zmienia (patrz `v7m._zbuduj_dokument`)."""
+    root = etree.Element("JPK", nsmap={None: _NS_MAIN, "etd": _NS_ETD})
+
+    v7m.naglowek_jpk(root, dane, kod_urzedu, wytworzenie, kod_systemowy=_KOD_SYSTEMOWY)
+    wpisz_podmiot1(root)
+    _deklaracja(root, dane)
+    v7m.ewidencja(root, dane.miesiac)
+
+    return do_bajtow(root)
+
+
+def buduj_xml(
+    dane: DaneKwartaluV7K,
+    *,
+    nip: str,
+    imie: str,
+    nazwisko: str,
+    data_urodzenia,
+    email: str,
+    kod_urzedu: str,
+    data_wytworzenia: datetime | None = None,
+) -> bytes:
+    """Bajty XML JPK_V7K dla podatnika będącego OSOBĄ FIZYCZNĄ
+    (`Podmiot1/OsobaFizyczna`) — gałąź `Podmiot1` jest wspólna z V7M i
+    rozgałęzienie po formie prawnej wygląda tu identycznie (`xsd:choice` w
+    schemie, wybór w `generuj` i tylko tam)."""
+    return _zbuduj_dokument(
+        dane,
+        kod_urzedu,
+        data_wytworzenia or datetime.now(),
+        lambda root: v7m.podmiot1_osoba_fizyczna(root, nip, imie, nazwisko, data_urodzenia, email),
+    )
+
+
+def buduj_xml_osoba_niefizyczna(
+    dane: DaneKwartaluV7K,
+    *,
+    nip: str,
+    pelna_nazwa: str,
+    email: str,
+    kod_urzedu: str,
+    data_wytworzenia: datetime | None = None,
+) -> bytes:
+    """Bajty XML JPK_V7K dla podatnika niebędącego osobą fizyczną
+    (`Podmiot1/OsobaNiefizyczna`) — patrz `buduj_xml` wyżej."""
+    return _zbuduj_dokument(
+        dane,
+        kod_urzedu,
+        data_wytworzenia or datetime.now(),
+        lambda root: v7m.podmiot1_osoba_niefizyczna(root, nip, pelna_nazwa, email),
+    )
+
+
+@dataclass(frozen=True)
+class WynikGeneracjiV7K:
+    okres: str
+    kwartal: int
+    z_deklaracja: bool
+    sciezka_xml: Path
+    dane: DaneKwartaluV7K
+    xml_bytes: bytes
+    #: Zdanie o art. 99 ust. 3a pkt 1 albo napis pusty (`ostrzezenie_
+    #: kwartalne` wyżej) — pustosze, gdy 12 miesięcy od rejestracji
+    #: z profilu minęło. Okno i CLI pokazują je razem z potwierdzeniem
+    #: generacji; odmowy to nie jest.
+    ostrzezenie: str = ""
+
+
+def generuj(
+    conn: sqlite3.Connection,
+    cfg: Konfiguracja,
+    okres: str,
+    *,
+    data_wytworzenia: datetime | None = None,
+) -> WynikGeneracjiV7K:
+    """Orkiestracja pełnego łańcucha `jpk v7k --okres`: zbiera dane pliku
+    (`jpk.dane.zbierz_kwartal` — ewidencja miesiąca plus kwoty kwartału),
+    buduje XML, waliduje wobec schemy JPK_V7K(3) (XML niewalidujący się
+    nigdy nie wychodzi z programu), zapisuje do `20_BIEZACE/{rok}/jpk/` i
+    persystuje wiersz `jpk_v7k_deklaracja` (ciągłość P_39 między kwartałami
+    + dowód tego, co plik naprawdę zawierał: `z_deklaracja` i kwoty tylko
+    dla plików z deklaracją). Nadpisywanie i transakcja — patrz
+    `jpk.v7m.generuj`, oba powody (idempotencja roboczego pliku przed
+    wysyłką, spójny snapshot rejestrów) przenoszą się słowo w słowo."""
+    with transakcja(conn):
+        dane = jpk_dane.zbierz_kwartal(conn, okres)
+        wytworzenie = data_wytworzenia or datetime.now()
+
+        rok_okresu, miesiac_okresu = int(okres[:4]), int(okres[5:7])
+
+        # Kolejność odczytów configu i `kod_urzedu_dla_okresu` przeniesiona z
+        # `jpk.v7m.generuj` bez zmian (świadoma kolejność zgłaszania braków
+        # konfiguracji; rozgałęzienie po formie prawnej raz w programie).
+        forma_prawna = cfg.forma_prawna
+        nip = cfg.firma_nip
+
+        zbuduj: Callable[..., bytes]
+        if forma_prawna == "jdg":
+            zbuduj = partial(
+                buduj_xml,
+                nip=nip,
+                imie=cfg.podatnik_imie,
+                nazwisko=cfg.podatnik_nazwisko,
+                data_urodzenia=cfg.podatnik_data_urodzenia,
+                email=cfg.podatnik_email,
+            )
+        else:
+            zbuduj = partial(
+                buduj_xml_osoba_niefizyczna,
+                nip=nip,
+                pelna_nazwa=cfg.firma_nazwa,
+                email=cfg.spolka_email,
+            )
+
+        kod_urzedu = podatki_profil.kod_urzedu_dla_okresu(
+            cfg,
+            conn,
+            pierwszy_dzien_okresu=date(rok_okresu, miesiac_okresu, 1),
+            ostatni_dzien_okresu=date(
+                rok_okresu, miesiac_okresu, calendar.monthrange(rok_okresu, miesiac_okresu)[1]
+            ),
+            data_wytworzenia=wytworzenie.date(),
+        )
+
+        xml_bytes = zbuduj(dane, kod_urzedu=kod_urzedu, data_wytworzenia=wytworzenie)
+
+        xsd_sciezka = cfg.sciezka("xsd") / "JPK_V7K(3)_schemat.xsd"
+        WalidatorXSD(xsd_sciezka).waliduj_lub_wyjatek(xml_bytes)
+
+        rok = int(okres[:4])
+        katalog = cfg.sciezka("biezace") / str(rok) / "jpk"
+        # Korekta idzie do OSOBNEGO pliku: plik złożenia pierwotnego jest dowodem
+        # tego, co poszło do urzędu, i nie wolno go nadpisać.
+        sufiks = "_korekta" if dane.cel_zlozenia == 2 else ""
+        sciezka_xml = katalog / f"JPK_V7K_{okres}{sufiks}.xml"
+
+        def zapisz_plik() -> None:
+            katalog.mkdir(parents=True, exist_ok=True)
+            sciezka_xml.write_bytes(xml_bytes)
+
+        po_zatwierdzeniu(conn, zapisz_plik)
+
+        # Kwoty zapisują się TYLKO dla pliku z deklaracją: tabela ma pokazywać,
+        # co naprawdę poszło w plik za ten okres, a plik za miesiąc 1 lub 2
+        # kwartału kwót deklaracji w ogóle nie zawiera (NULL, nie zera).
+        kwoty = dane.kwartal_dane if dane.z_deklaracja else None
+        conn.execute(
+            """
+            INSERT INTO jpk_v7k_deklaracja (
+                okres, z_deklaracja, sciezka_xml, p_37_suma_podstaw,
+                p_38_podatek_nalezny, p_48_podatek_naliczony, p_51_do_zaplaty,
+                p_53_nadwyzka_naliczonego, p_62_do_przeniesienia
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (okres) DO UPDATE SET
+                z_deklaracja = excluded.z_deklaracja,
+                sciezka_xml = excluded.sciezka_xml,
+                p_37_suma_podstaw = excluded.p_37_suma_podstaw,
+                p_38_podatek_nalezny = excluded.p_38_podatek_nalezny,
+                p_48_podatek_naliczony = excluded.p_48_podatek_naliczony,
+                p_51_do_zaplaty = excluded.p_51_do_zaplaty,
+                p_53_nadwyzka_naliczonego = excluded.p_53_nadwyzka_naliczonego,
+                p_62_do_przeniesienia = excluded.p_62_do_przeniesienia,
+                wygenerowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+            """,
+            (
+                okres,
+                1 if dane.z_deklaracja else 0,
+                str(sciezka_xml),
+                str(kwoty.p_37_suma_podstaw) if kwoty else None,
+                str(kwoty.p_38_podatek_nalezny) if kwoty else None,
+                str(kwoty.p_48_podatek_naliczony) if kwoty else None,
+                str(kwoty.p_51_do_zaplaty) if kwoty else None,
+                str(kwoty.p_53_nadwyzka_naliczonego) if kwoty else None,
+                str(kwoty.p_62_do_przeniesienia) if kwoty else None,
+            ),
+        )
+
+    return WynikGeneracjiV7K(
+        okres=okres,
+        kwartal=dane.kwartal,
+        z_deklaracja=dane.z_deklaracja,
+        sciezka_xml=sciezka_xml,
+        dane=dane,
+        xml_bytes=xml_bytes,
+        ostrzezenie=ostrzezenie_kwartalne(conn, okres, cfg.data_rozpoczecia),
+    )

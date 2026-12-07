@@ -54,6 +54,7 @@ from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, zasiej_zbieg_tytulow
 
@@ -119,6 +120,20 @@ def spolka(tmp_path: Path):
         czestotliwosc_zaliczek="miesieczna",
         podstawa="przychód 2025 poniżej limitu — protokół ZW nr 1/2026",
     )
+    # Profil VAT czynny, metoda MIESIĘCZNA od początku roku: kroki 4-6
+    # pytają `podatki.profil.jpk_kwartalny` i bez profilu odmawiają
+    # (tri-stan), więc testy rozgałęzienia seją go jawnie, zamiast
+    # milczeć o miesięcznym założeniu.
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=_START,
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
     yield Spolka(cfg, conn, wynik.plik_config, wynik.sciezka_bazy)
     conn.close()
 
@@ -136,6 +151,17 @@ def jdg(tmp_path: Path):
     cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
     conn = db.polacz(wynik.sciezka_bazy)
     zasiej_zbieg_tytulow(conn)
+    # Profil VAT czynny, metoda MIESIĘCZNA — j.w. w fixture `spolka`.
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=_START,
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
     yield Spolka(cfg, conn, wynik.plik_config, wynik.sciezka_bazy)
     conn.close()
 

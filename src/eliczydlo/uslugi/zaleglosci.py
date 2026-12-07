@@ -69,8 +69,14 @@ do `Zaleglosci.nie_sprawdzono` z powodem — nie do listy zaległości i nie
 do milczenia.
 
 Rozliczenie kwartalne (profil „czynny” z częstotliwością JPK „kwartalna”,
-V7K): JPK i wpłata VAT liczone są tu tylko miesięcznie, więc takie okresy
-trafiają do `nie_sprawdzono` (obowiązki „JPK_V7M” i „wpłata VAT”).
+JPK_V7K): plik JPK_V7K jest obowiązkowy za KAŻDY miesiąc kwartału
+(ewidencja; deklaracja kwartalna siedzi w pliku za ostatni miesiąc),
+więc złożenie sprawdza się miesiąc po miesiącu jak przy V7M, tylko po
+rodzaju `JPK_V7K` (art. 99 ust. 2 ustawy o VAT; termin 25. dnia
+kwartału). Wpłata VAT jest JEDNA za cały kwartał, do 25. dnia miesiąca po
+kwartale (art. 103 ust. 2 ustawy o VAT, Dz.U. 2026 poz. 1263): kwota z
+P_51 deklaracji kwartalnej (`jpk.dane.zbierz_kwartal`) sprawdzana jest
+za ostatni miesiąc kwartału; miesiące 1 i 2 wpłaty nie mają.
 
 Spółka: sprawdzany jest tylko JPK_V7M i VAT. Zaliczki CIT ten moduł
 jeszcze nie sprawdza (miesiące zaliczek zależą od kartoteki CIT)."""
@@ -91,7 +97,13 @@ from eliczydlo.podatki import wplaty
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import podatki as uslugi_podatki
-from eliczydlo.zlozenia.model import WARUNEK_DRA, WARUNEK_JPK, WARUNEK_PIT36L, zlozono_warunkiem
+from eliczydlo.zlozenia.model import (
+    WARUNEK_DRA,
+    WARUNEK_JPK,
+    WARUNEK_JPK_V7K,
+    WARUNEK_PIT36L,
+    zlozono_warunkiem,
+)
 
 __all__ = [
     "OBOWIAZEK_SKLADKA_ZDROWOTNA",
@@ -149,13 +161,6 @@ class Zaleglosci:
     nie_sprawdzono: tuple[Nieustalone, ...]
 
 
-def _dni_okresu(okres: str, od_dzialalnosci: date) -> tuple[date, date]:
-    rok, miesiac = int(okres[:4]), int(okres[5:7])
-    pierwszy = date(rok, miesiac, 1)
-    rok_n, miesiac_n = (rok + 1, 1) if miesiac == 12 else (rok, miesiac + 1)
-    ostatni = date(rok_n, miesiac_n, 1) - timedelta(days=1)
-    return max(pierwszy, od_dzialalnosci), ostatni
-
 
 def jpk_dotyczy_okresu(
     conn: sqlite3.Connection, okres: str, od_dzialalnosci: date
@@ -166,7 +171,7 @@ def jpk_dotyczy_okresu(
     `None`, gdy profilu brak i statusu nie da się ustalić; wołający NIE
     zamienia tego na `False` (reguła twarda 5)."""
     statusy: list[str | None] = []
-    for dzien in _dni_okresu(okres, od_dzialalnosci):
+    for dzien in podatki_profil.dni_okresu(okres, od_dzialalnosci):
         try:
             statusy.append(podatki_profil.obowiazujacy(conn, dzien).status_vat)
         except PodatkiError:
@@ -177,20 +182,6 @@ def jpk_dotyczy_okresu(
         return None
     return False
 
-
-def _jpk_kwartalny(conn: sqlite3.Connection, okres: str, od_dzialalnosci: date) -> bool:
-    """Czy w pierwszym albo ostatnim dniu `okres` obowiązuje profil CZYNNY
-    z częstotliwością JPK „kwartalna” (V7K: deklaracja i wpłata VAT za
-    kwartał, nie za miesiąc). Ten moduł liczy tylko cykl miesięczny
-    (V7M); okres kwartalny idzie do `nie_sprawdzono`, nie do zgadywania."""
-    for dzien in _dni_okresu(okres, od_dzialalnosci):
-        try:
-            profil = podatki_profil.obowiazujacy(conn, dzien)
-        except PodatkiError:
-            continue
-        if profil.status_vat == "czynny" and profil.czestotliwosc_jpk == "kwartalna":
-            return True
-    return False
 
 
 #: Próg wpłaty zaliczki: art. 44 ust. 15 ustawy o PIT (t.j. Dz.U. 2026 poz.
@@ -266,7 +257,7 @@ def _forma_opodatkowania(
     profilu brak."""
     try:
         return podatki_profil.obowiazujacy(
-            conn, _dni_okresu(okres, od_dzialalnosci)[0]
+            conn, podatki_profil.dni_okresu(okres, od_dzialalnosci)[0]
         ).forma_opodatkowania
     except PodatkiError:
         return None
@@ -435,7 +426,7 @@ def zaleglosci(
             )
             if termin_zeznania.data > wczoraj:
                 continue
-            data_profilu = _dni_okresu(f"{rok}-01", start)[0]
+            data_profilu = podatki_profil.dni_okresu(f"{rok}-01", start)[0]
             forma = _forma_opodatkowania(conn, f"{rok}-01", start)
             if forma is None:
                 nie_sprawdzono.append(
@@ -480,12 +471,74 @@ def zaleglosci(
             continue
         if not dotyczy:
             continue
-        if _jpk_kwartalny(conn, okres, start):
-            powod = "rozliczenie kwartalne (JPK_V7K) — program liczy tylko miesięczne"
-            for obowiazek in ("JPK_V7M", "wpłata VAT"):
-                nie_sprawdzono.append(
-                    Nieustalone(okres, obowiazek, f"{obowiazek}: {powod}")
+        # Metoda podatnika z profilu: tri-stan (`podatki.profil
+        # .jpk_kwartalny`). `None` = metody nie wolno wybrać (brak profilu
+        # obejmującego okres) — złożenie i wpłata trafiają do
+        # `nie_sprawdzono`, nigdy cicho na tor miesięczny.
+        metoda = podatki_profil.jpk_kwartalny(conn, okres, start)
+        if metoda is None:
+            nie_sprawdzono.append(
+                Nieustalone(
+                    okres,
+                    "JPK_V7M",
+                    "JPK_V7M: żaden profil podatkowy obejmujący cały okres nie "
+                    "mówi „czynny” — program nie może wybrać metody JPK (miesięczna "
+                    "albo kwartalna, art. 99 ust. 2 i 3 ustawy o VAT). Uzupełnij "
+                    "profil w kartoteki (ekran „Profile podatkowe”) i sprawdź ponownie",
                 )
+            )
+            continue
+        if metoda:
+            # Plik JPK_V7K jest obowiązkowy za KAŻDY miesiąc kwartału (ewidencja;
+            # deklaracja kwartalna tylko w pliku za ostatni miesiąc — patrz
+            # `jpk.v7k`), więc złożenie sprawdza się po miesiącach jak przy V7M.
+            if not zlozono_warunkiem(conn, WARUNEK_JPK_V7K, okres):
+                pozycje.append(
+                    _pozycja(
+                        "JPK_V7K",
+                        "złożenie",
+                        okres,
+                        termin,
+                        dzisiaj,
+                        f"python -m eliczydlo jpk v7k --okres {okres}, potem jpk wyslij-v7k; "
+                        "złożony poza programem: zlozenia dodaj --kanal inny --rodzaj "
+                        f"JPK_V7K --okres {okres} --zlozono <data z UPO>",
+                    )
+                )
+            # Wpłata VAT przy kwartale jest JEDNA za cały kwartał, do 25. dnia
+            # miesiąca po kwartale (art. 103 ust. 2 ustawy o VAT, t.j.
+            # Dz.U. 2026 poz. 1263; zaliczki miesięczne z ust. 2a-2g zostały
+            # uchylone). Kwota to P_51 deklaracji kwartalnej z
+            # `jpk.dane.zbierz_kwartal`; miesiące 1 i 2 kwartału wpłaty nie mają
+            # w ogóle, więc nie trafiają ani do pozycji, ani do
+            # `nie_sprawdzono`.
+            if int(okres[5:7]) % 3 == 0:
+                try:
+                    kwartal = jpk_dane.zbierz_kwartal(conn, okres)
+                except Exception as blad:  # noqa: BLE001 — szeroko celowo, jak wyżej
+                    nie_sprawdzono.append(
+                        Nieustalone(
+                            okres,
+                            "wpłata VAT",
+                            f"wpłata VAT (kwartal, JPK_V7K): "
+                            f"{nazwa_bledu(blad)}: {blad}",
+                        )
+                    )
+                    continue
+                nalezny_vat = kwartal.kwartal_dane.p_51_do_zaplaty
+                brakuje_vat = nalezny_vat - _wplacono(conn, wplaty.RODZAJ_VAT, okres)
+                if nalezny_vat > 0 and brakuje_vat > 0:
+                    pozycje.append(
+                        _pozycja(
+                            "VAT (kwartał)",
+                            "wpłata",
+                            okres,
+                            termin,
+                            dzisiaj,
+                            _naprawa_wplaty(wplaty.RODZAJ_VAT, okres),
+                            brakuje=brakuje_vat,
+                        )
+                    )
             continue
         if not zlozono_warunkiem(conn, WARUNEK_JPK, okres):
             pozycje.append(

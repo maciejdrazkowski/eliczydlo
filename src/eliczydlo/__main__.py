@@ -2683,6 +2683,35 @@ def _jpk_kr_pd_potwierdz_zera(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_jpk_v7k(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import jpk as uslugi_jpk
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_jpk.generuj_v7k(
+            cfg, conn, args.okres, kontekst=_kontekst(cfg, "jpk v7k generuj")
+        )
+    except KonfiguracjaError as e:
+        print(f"BŁĄD KONFIGURACJI: {e}")
+        conn.close()
+        return 1
+
+    print(f"JPK_V7K za {wynik.okres} zapisany: {wynik.sciezka_xml}")
+    print(
+        f"  kwartał {wynik.kwartal}; deklaracja w pliku: "
+        + ("tak (ostatni miesiąc kwartału)" if wynik.z_deklaracja else "nie (plik z samą ewidencją)")
+    )
+    if wynik.z_deklaracja:
+        kwoty = wynik.dane.kwartal_dane
+        print(f"  P_38 (podatek należny za kwartał): {kwoty.p_38_podatek_nalezny}")
+        print(f"  P_48 (podatek naliczony za kwartał): {kwoty.p_48_podatek_naliczony}")
+        print(f"  P_51 (do zapłaty): {kwoty.p_51_do_zaplaty}")
+        print(f"  P_53 (nadwyżka naliczonego): {kwoty.p_53_nadwyzka_naliczonego}")
+        print(f"  P_62 (do przeniesienia): {kwoty.p_62_do_przeniesienia}")
+    conn.close()
+    return 0
+
+
 def _polecenie_jpk_wyslij(args: argparse.Namespace) -> int:
     from eliczydlo.core import config as core_config
     from eliczydlo.core.plik_wyniku import PlikWynikuError
@@ -2756,6 +2785,66 @@ def _polecenie_jpk_wyslij(args: argparse.Namespace) -> int:
         print(f"  UPO: {wynik.sciezka_upo}")
     if wynik.srodowisko == "test":
         print(f"  {uslugi_jpk.UWAGA_SRODOWISKO_TEST}")
+    conn.close()
+    return 0
+
+
+def _polecenie_jpk_wyslij_v7k(args: argparse.Namespace) -> int:
+    from eliczydlo.jpk import bramka as jpk_bramka
+    from eliczydlo.uslugi import jpk as uslugi_jpk
+
+    cfg, conn = _otworz_baze(args)
+
+    # Brama środowiska PRZED czymkolwiek, co dotyka e-bramki JPK — ta sama
+    # reguła i ten sam powód co w `_polecenie_jpk_wyslij` wyżej.
+    kod_odmowy = _wymus_potwierdzenie_srodowiska(cfg, args)
+    if kod_odmowy is not None:
+        conn.close()
+        return kod_odmowy
+
+    srodowisko = args.srodowisko or cfg.ksef_srodowisko_domyslne
+    try:
+        wynik = uslugi_jpk.wyslij_v7k_i_zapisz(
+            cfg,
+            conn,
+            args.okres,
+            kontekst=_kontekst(cfg, "jpk wyślij v7k"),
+            srodowisko=srodowisko,
+            tryb_autoryzacji=args.tryb_autoryzacji,
+        )
+    except uslugi_jpk.BrakWygenerowanegoJPKError as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    except jpk_bramka.WysylkaProdukcyjnaNiedostepnaError as e:
+        # Osobno od `BŁĄD (e-bramka)`: to nie jest usterka wysyłki, tylko
+        # świadoma odmowa. Etykieta ma tego nie zacierać.
+        print(f"WYSYŁKA NIEDOSTĘPNA: {e}")
+        conn.close()
+        return 1
+    except uslugi_jpk.NierozstrzygnietaWysylkaJPKError as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    except KonfiguracjaError as e:
+        print(f"BŁĄD KONFIGURACJI: {e}")
+        conn.close()
+        return 1
+    except jpk_bramka.BramkaJPKError as e:
+        print(f"BŁĄD (e-bramka): {e}")
+        conn.close()
+        return 1
+
+    _zapisz_slad_srodowiska_cli(
+        cfg, args, opis="jpk wyślij v7k — jednorazowe środowisko", conn=conn
+    )
+
+    print(
+        f"Wysłano JPK_V7K za {args.okres} — numer referencyjny: "
+        f"{wynik.wynik.numer_referencyjny}, status: {wynik.status}"
+    )
+    if wynik.sciezka_upo:
+        print(f"  UPO: {wynik.sciezka_upo}")
     conn.close()
     return 0
 
@@ -11252,6 +11341,43 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
 
+    jpk_v7k_parser = jpk_sub.add_parser(
+        "v7k",
+        help=(
+            "wygeneruj JPK_V7K za okres z rejestrów VAT: ewidencja za ten "
+            "miesiąc, deklaracja kwartalna tylko w pliku za ostatni miesiąc "
+            "kwartału (mały podatnik, art. 99 ust. 2 i 3 ustawy o VAT)"
+        ),
+    )
+    jpk_v7k_parser.add_argument("--okres", required=True, metavar="YYYY-MM")
+
+    jpk_wyslij_v7k_parser = jpk_sub.add_parser(
+        "wyslij-v7k", help="wyślij wygenerowany plik JPK_V7K do e-bramki JPK_VAT"
+    )
+    jpk_wyslij_v7k_parser.add_argument("--okres", required=True, metavar="YYYY-MM")
+    jpk_wyslij_v7k_parser.add_argument("--srodowisko", choices=["test", "prod"], default=None)
+    jpk_wyslij_v7k_parser.add_argument(
+        "--potwierdzam-srodowisko",
+        dest="potwierdzam_srodowisko",
+        action="store_true",
+        help=(
+            "wymagane, gdy jawny --srodowisko odbiega od config.toml "
+            "[ksef].srodowisko_domyslne — jawne potwierdzenie, dokąd pójdzie "
+            "następna faktura (P3, reguła 4)"
+        ),
+    )
+    jpk_wyslij_v7k_parser.add_argument(
+        "--tryb-autoryzacji",
+        dest="tryb_autoryzacji",
+        choices=["token_eus", "dane_autoryzujace"],
+        default="token_eus",
+        help=(
+            "token_eus (domyślnie, działa dla każdej formy prawnej) albo "
+            "dane_autoryzujace (wariant zapasowy WYŁĄCZNIE dla osoby fizycznej "
+            "— NIP + kwota przychodu z PIT; spółka dostaje odmowę)"
+        ),
+    )
+
     jpk_uzgodnij_parser = jpk_sub.add_parser(
         "uzgodnij", help="uzgodnij sumę netto sprzedaży JPK_V7M z kolumną 9 KPIR za okres"
     )
@@ -12919,6 +13045,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
         if args.jpk_polecenie == "v7m":
             return _polecenie_jpk_v7m(args)
+        if args.jpk_polecenie == "v7k":
+            return _polecenie_jpk_v7k(args)
+        if args.jpk_polecenie == "wyslij-v7k":
+            return _polecenie_jpk_wyslij_v7k(args)
         if args.jpk_polecenie == "wyslij":
             return _polecenie_jpk_wyslij(args)
         if args.jpk_polecenie == "uzgodnij":

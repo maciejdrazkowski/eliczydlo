@@ -93,6 +93,17 @@ def _jpk_wyslany(conn: sqlite3.Connection,
     conn.commit()
 
 
+def _jpk_v7k_zlozony(conn: sqlite3.Connection, okres: str) -> None:
+    zlozenia_model.zapisz(conn,
+        kanal="inny",
+        rodzaj="JPK_V7K",
+        zlozono=f"{okres}-25 12:00",
+        status="przyjete",
+        zrodlo="recznie",
+        okres=okres,
+    )
+
+
 def _oplac_wszystko(cfg: Konfiguracja,
     conn: sqlite3.Connection,
     okresy: list[str],
@@ -647,32 +658,25 @@ def _profil_kwartalny(conn: sqlite3.Connection) -> None:
     )
 
 
-def test_profil_kwartalny_vat_i_jpk_to_nie_sprawdzono_a_nie_zaleglosc(tmp_path, conn, monkeypatch
-):
+def test_profil_kwartalny_vat_i_jpk_to_nie_sprawdzono_a_nie_zaleglosc(tmp_path, conn):
     cfg = _cfg(tmp_path)
     _profil_kwartalny(conn)
     for okres in ("2026-07", "2026-08", "2026-09"):
         _dra(conn, okres)
+        # Złożenie JPK_V7K miesiąc po miesiącu jest sprawdzane jako pozycja,
+        # więc bez zasiania test widziałby zaległość złożenia, nie wpłatę.
+        _jpk_v7k_zlozony(conn, okres)
     _oplac_wszystko(cfg, conn, ["2026-07", "2026-08", "2026-09"])
-    # Gdyby moduł liczył VAT miesięcznie, ta kwota dałaby fałszywą zaległość.
-    monkeypatch.setattr(uslugi_zaleglosci.jpk_dane,
-        "zbierz",
-        lambda conn, okres: SimpleNamespace(p_51_do_zaplaty=Decimal("230")),
-    )
 
     wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS)
 
     assert wynik.pozycje == ()
-    assert [(n.okres, n.obowiazek) for n in wynik.nie_sprawdzono] == [
-        ("2026-07", "JPK_V7M"),
-        ("2026-07", "wpłata VAT"),
-        ("2026-08", "JPK_V7M"),
-        ("2026-08", "wpłata VAT"),
-        ("2026-09", "JPK_V7M"),
-        ("2026-09", "wpłata VAT"),
-    ]
-    assert all("kwartaln" in n.powod for n in wynik.nie_sprawdzono)
-    assert all(n.powod.startswith(n.obowiazek) for n in wynik.nie_sprawdzono)
+    # Miesiące 1 i 2 kwartału: ani pozycji, ani nie_sprawdzono — wpłata
+    # w tych miesiącach NIE istnieje (art. 103 ust. 2 ustawy o VAT, jedna
+    # wpłata za kwartał). Miesiąc 3: pełna kontrola kwoty z
+    # `zbierz_kwartal`; rejestr kwartału pusty, więc zero należnego przy
+    # zerowej wpłacie to zgodność, nie brak wiedzy.
+    assert wynik.nie_sprawdzono == ()
 
 
 def test_profil_kwartalny_nie_wylacza_miesiecznych_obowiazkow_kpir(tmp_path, conn):

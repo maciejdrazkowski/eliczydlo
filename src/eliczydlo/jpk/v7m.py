@@ -41,7 +41,7 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import do_bajtow
-from eliczydlo.jpk.dane import DaneOkresuJPK, WierszSprzedazy, WierszZakupu, pole_deklaracji
+from eliczydlo.jpk.dane import DaneKwartaluV7K, DaneOkresuJPK, WierszSprzedazy, WierszZakupu, pole_deklaracji
 from eliczydlo.podatki import profil as podatki_profil
 
 _NS_MAIN = "http://crd.gov.pl/wzor/2025/12/19/14090/"
@@ -65,56 +65,79 @@ _KOLEJNOSC_K_SPRZEDAZ = (
 #: (typ wszystkich P_xx w `Deklaracja/PozycjeSzczegolowe`) ma bazę
 #: `xs:integer` — ZERO miejsc po przecinku, w odróżnieniu od `tns:TKwotowy`
 #: (K_xx w `Ewidencja`, 2 miejsca po przecinku). To jest zgodne z art. 63
-# Ordynacji podatkowej: kwoty w DEKLARACJACH podatkowych zaokrągla się
-#: do pełnych złotych (końcówki <50 gr pomija się, >=50 gr podwyższa się —
-#: czyli zwykłe zaokrąglenie "w połowie w górę"). Pole odpowiadające K_xx
-#: to groszowa suma ewidencji zaokrąglona do złotego; pola łączne (P_37,
-#: P_38, P_48) i wynikowe (P_51, P_53, P_62) `jpk.dane` liczy już z tych
-#: zaokrąglonych pól („Suma kwot z P_...” w XSD i broszurze MF).
-def _zaokr_pln(kwota: Decimal) -> str:
+#: § 1 Ordynacji podatkowej, t.j. Dz.U. 2026 poz. 622: kwoty w
+#: DEKLARACJACH podatkowych zaokrągla się do pełnych złotych (końcówki
+#: <50 gr pomija się, >=50 gr podwyższa się — czyli zwykłe zaokrąglenie
+#: "w połowie w górę"). Pole odpowiadające K_xx to groszowa suma ewidencji
+#: zaokrąglona do złotego; pola łączne (P_37, P_38, P_48) i wynikowe
+#: (P_51, P_53, P_62) `jpk.dane` liczy już z tych zaokrąglonych pól
+#: („Suma kwot z P_...” w XSD i objaśnieniach rozporządzenia Dz.U.
+#: 2019 poz. 1988).
+#: Funkcje bez podkreślenia w tym module (naglowek_jpk, element,
+#: kwota_deklaracji, podmiot1_*, pozycje_szczegolowe, pouczenia,
+#: wiersz_*, ewidencja)
+#: służą OBU wariantom rodziny JPK_VAT — miesięcznemu V7M i kwartalnemu
+#: V7K (`jpk.v7k`), których nagłówki JPK, Podmiot1 i Ewidencja są
+#: identyczne, różni się tylko kodSystemowy nagłówka oraz treść Deklaracji.
+#: Kopiowanie ich do sąsiedniego generatora rozjeżdżałoby się po cichu przy
+#: pierwszej zmianie w Ewidencja.
+def kwota_deklaracji(kwota: Decimal) -> str:
     return str(pole_deklaracji(kwota))
 
 
-def _el(parent: etree._Element, tag: str, text: object = None, **attrib: str) -> etree._Element:
+def element(parent: etree._Element, tag: str, text: object = None, **attrib: str) -> etree._Element:
     e = etree.SubElement(parent, tag, **attrib)
     if text is not None:
         e.text = str(text)
     return e
 
 
-def _naglowek_jpk(root: etree._Element, dane: DaneOkresuJPK, kod_urzedu: str, wytworzenie: datetime) -> None:
+def naglowek_jpk(
+    root: etree._Element,
+    dane: DaneOkresuJPK | DaneKwartaluV7K,
+    kod_urzedu: str,
+    wytworzenie: datetime,
+    *,
+    kod_systemowy: str = "JPK_V7M (3)",
+) -> None:
+    """Nagłówek JPK — wspólny dla V7M i V7K (`jpk.v7k` podaje swój
+    `kod_systemowy`, reszta jest identyczna w obu schemach).
+
+    `dane.okres` to miesiąc pliku ('YYYY-MM') w obu wariantach — kwartalny
+    podatnik nie ma w nagłówku JPK pola kwartału, kwartał wpisuje dopiero
+    deklaracja (schemat JPK_V7K(3), TNaglowek: Rok, Miesiac)."""
     rok, miesiac = (int(x) for x in dane.okres.split("-"))
     naglowek = etree.SubElement(root, "Naglowek")
-    _el(naglowek, "KodFormularza", "JPK_VAT", kodSystemowy="JPK_V7M (3)", wersjaSchemy="1-0E")
-    _el(naglowek, "WariantFormularza", "3")
-    _el(naglowek, "DataWytworzeniaJPK", zegar.czas_xsd_utc(wytworzenie))
-    _el(naglowek, "NazwaSystemu", "Eliczydlo")
+    element(naglowek, "KodFormularza", "JPK_VAT", kodSystemowy=kod_systemowy, wersjaSchemy="1-0E")
+    element(naglowek, "WariantFormularza", "3")
+    element(naglowek, "DataWytworzeniaJPK", zegar.czas_xsd_utc(wytworzenie))
+    element(naglowek, "NazwaSystemu", "Eliczydlo")
     # 1 = złożenie pierwotne, 2 = korekta okresu, za który istnieje złożenie
     # przyjęte przez urząd (`jpk.dane.zbierz`). Schema nie wymaga przy korekcie
     # żadnego innego elementu (`P_ORDZU` jest opcjonalne).
-    _el(naglowek, "CelZlozenia", str(dane.cel_zlozenia), poz="P_7")
-    _el(naglowek, "KodUrzedu", kod_urzedu)
-    _el(naglowek, "Rok", str(rok))
-    _el(naglowek, "Miesiac", str(miesiac))
+    element(naglowek, "CelZlozenia", str(dane.cel_zlozenia), poz="P_7")
+    element(naglowek, "KodUrzedu", kod_urzedu)
+    element(naglowek, "Rok", str(rok))
+    element(naglowek, "Miesiac", str(miesiac))
 
 
-def _podmiot1_osoba_fizyczna(
+def podmiot1_osoba_fizyczna(
     root: etree._Element, nip: str, imie: str, nazwisko: str, data_urodzenia, email: str
 ) -> None:
     podmiot1 = etree.SubElement(root, "Podmiot1", rola="Podatnik")
     osoba = etree.SubElement(podmiot1, "OsobaFizyczna")
-    _el(osoba, f"{{{_NS_ETD}}}NIP", nip)
-    _el(osoba, f"{{{_NS_ETD}}}ImiePierwsze", imie)
-    _el(osoba, f"{{{_NS_ETD}}}Nazwisko", nazwisko)
-    _el(
+    element(osoba, f"{{{_NS_ETD}}}NIP", nip)
+    element(osoba, f"{{{_NS_ETD}}}ImiePierwsze", imie)
+    element(osoba, f"{{{_NS_ETD}}}Nazwisko", nazwisko)
+    element(
         osoba,
         f"{{{_NS_ETD}}}DataUrodzenia",
         data_urodzenia.isoformat() if hasattr(data_urodzenia, "isoformat") else str(data_urodzenia),
     )
-    _el(osoba, "Email", email)
+    element(osoba, "Email", email)
 
 
-def _podmiot1_osoba_niefizyczna(
+def podmiot1_osoba_niefizyczna(
     root: etree._Element, nip: str, pelna_nazwa: str, email: str
 ) -> None:
     """Druga gałąź `xsd:choice` w `Podmiot1` — podmiot niebędący osobą
@@ -145,9 +168,9 @@ def _podmiot1_osoba_niefizyczna(
     ze schemy: NIP, PelnaNazwa, Email."""
     podmiot1 = etree.SubElement(root, "Podmiot1", rola="Podatnik")
     osoba = etree.SubElement(podmiot1, "OsobaNiefizyczna")
-    _el(osoba, "NIP", nip)
-    _el(osoba, "PelnaNazwa", pelna_nazwa)
-    _el(osoba, "Email", email)
+    element(osoba, "NIP", nip)
+    element(osoba, "PelnaNazwa", pelna_nazwa)
+    element(osoba, "Email", email)
 
 
 def _deklaracja(root: etree._Element, dane: DaneOkresuJPK) -> None:
@@ -159,139 +182,154 @@ def _deklaracja(root: etree._Element, dane: DaneOkresuJPK) -> None:
     kod.set("kodPodatku", "VAT")
     kod.set("rodzajZobowiazania", "Z")
     kod.set("wersjaSchemy", "1-0E")
-    _el(naglowek, "WariantFormularzaDekl", "23")
+    element(naglowek, "WariantFormularzaDekl", "23")
 
+    pozycje_szczegolowe(deklaracja, dane)
+    pouczenia(deklaracja)
+
+
+def pozycje_szczegolowe(deklaracja: etree._Element, kwoty: DaneOkresuJPK) -> None:
+    """PozycjeSzczegolowe P_10..P_62 z kwot `DaneOkresuJPK` — dopisuje element
+    do DOPISANEJ deklaracji. Tabela pozycji i kolejność pól są WSPÓLNE dla
+    V7M i V7K (schemy różnią się tylko nagłówkiem deklaracji: VAT-7 (23) wobec
+    VAT-7K (17) plus element Kwartal), więc pisze ją raz `v7m`, a `v7k`
+    woła. Kwoty za kwartał podaje `jpk.dane.zbierz_kwartal` w tym samym
+    typie."""
     pozycje = etree.SubElement(deklaracja, "PozycjeSzczegolowe")
-    if dane.k_10:
-        _el(pozycje, "P_10", _zaokr_pln(dane.k_10))
+    if kwoty.k_10:
+        element(pozycje, "P_10", kwota_deklaracji(kwoty.k_10))
     # P_11 i P_12 to jedna sekwencja schemy: P_12 (np II) występuje tylko razem z P_11.
     # K_12 jest pozycją „w tym” względem K_11 (wniosek z sumy P_37, do potwierdzenia MF),
     # a zapis wiersza (`rejestr_vat.model`)
     # wpisuje np II do obu kolumn naraz, więc K_12 ≠ 0 zawsze idzie z K_11 ≠ 0.
-    if dane.k_11:
-        _el(pozycje, "P_11", _zaokr_pln(dane.k_11))
-        if dane.k_12:
-            _el(pozycje, "P_12", _zaokr_pln(dane.k_12))
-    if dane.k_13:
-        _el(pozycje, "P_13", _zaokr_pln(dane.k_13))
-    if dane.k_15 or dane.k_16:
-        _el(pozycje, "P_15", _zaokr_pln(dane.k_15))
-        _el(pozycje, "P_16", _zaokr_pln(dane.k_16))
-    if dane.k_17 or dane.k_18:
-        _el(pozycje, "P_17", _zaokr_pln(dane.k_17))
-        _el(pozycje, "P_18", _zaokr_pln(dane.k_18))
-    if dane.k_19 or dane.k_20:
-        _el(pozycje, "P_19", _zaokr_pln(dane.k_19))
-        _el(pozycje, "P_20", _zaokr_pln(dane.k_20))
+    if kwoty.k_11:
+        element(pozycje, "P_11", kwota_deklaracji(kwoty.k_11))
+        if kwoty.k_12:
+            element(pozycje, "P_12", kwota_deklaracji(kwoty.k_12))
+    if kwoty.k_13:
+        element(pozycje, "P_13", kwota_deklaracji(kwoty.k_13))
+    if kwoty.k_15 or kwoty.k_16:
+        element(pozycje, "P_15", kwota_deklaracji(kwoty.k_15))
+        element(pozycje, "P_16", kwota_deklaracji(kwoty.k_16))
+    if kwoty.k_17 or kwoty.k_18:
+        element(pozycje, "P_17", kwota_deklaracji(kwoty.k_17))
+        element(pozycje, "P_18", kwota_deklaracji(kwoty.k_18))
+    if kwoty.k_19 or kwoty.k_20:
+        element(pozycje, "P_19", kwota_deklaracji(kwoty.k_19))
+        element(pozycje, "P_20", kwota_deklaracji(kwoty.k_20))
     # P_21 (WDT) i P_22 (eksport) to pojedyncze pola opcjonalne po P_20, przed P_23.
-    if dane.k_21:
-        _el(pozycje, "P_21", _zaokr_pln(dane.k_21))
-    if dane.k_22:
-        _el(pozycje, "P_22", _zaokr_pln(dane.k_22))
+    if kwoty.k_21:
+        element(pozycje, "P_21", kwota_deklaracji(kwoty.k_21))
+    if kwoty.k_22:
+        element(pozycje, "P_22", kwota_deklaracji(kwoty.k_22))
     # Import usług: P_27/P_28 (usługodawca spoza UE) i P_29/P_30 (podatnik VAT
     # z UE, art. 28b) — kolejność ze schemy: po P_20, przed P_37.
-    if dane.k_27 or dane.k_28:
-        _el(pozycje, "P_27", _zaokr_pln(dane.k_27))
-        _el(pozycje, "P_28", _zaokr_pln(dane.k_28))
-    if dane.k_29 or dane.k_30:
-        _el(pozycje, "P_29", _zaokr_pln(dane.k_29))
-        _el(pozycje, "P_30", _zaokr_pln(dane.k_30))
-    _el(pozycje, "P_37", _zaokr_pln(dane.p_37_suma_podstaw))
-    _el(pozycje, "P_38", _zaokr_pln(dane.p_38_podatek_nalezny))
-    if dane.p_39_nadwyzka_z_poprzedniej:
-        _el(pozycje, "P_39", _zaokr_pln(dane.p_39_nadwyzka_z_poprzedniej))
-    if dane.k_40 or dane.k_41:
-        _el(pozycje, "P_40", _zaokr_pln(dane.k_40))
-        _el(pozycje, "P_41", _zaokr_pln(dane.k_41))
-    if dane.k_42 or dane.k_43:
-        _el(pozycje, "P_42", _zaokr_pln(dane.k_42))
-        _el(pozycje, "P_43", _zaokr_pln(dane.k_43))
-    _el(pozycje, "P_48", _zaokr_pln(dane.p_48_podatek_naliczony))
-    _el(pozycje, "P_51", _zaokr_pln(dane.p_51_do_zaplaty))
-    if dane.p_53_nadwyzka_naliczonego:
-        _el(pozycje, "P_53", _zaokr_pln(dane.p_53_nadwyzka_naliczonego))
-    if dane.p_62_do_przeniesienia:
-        _el(pozycje, "P_62", _zaokr_pln(dane.p_62_do_przeniesienia))
-
-    # Pouczenia: potwierdzenie zapoznania się z pouczeniami (wartość "1")
-    # — akceptowane implicite uruchomieniem polecenia wysyłki (
-    # zadanie), nie jest daną wymagającą dodatkowej weryfikacji.
-    _el(deklaracja, "Pouczenia", "1")
+    if kwoty.k_27 or kwoty.k_28:
+        element(pozycje, "P_27", kwota_deklaracji(kwoty.k_27))
+        element(pozycje, "P_28", kwota_deklaracji(kwoty.k_28))
+    if kwoty.k_29 or kwoty.k_30:
+        element(pozycje, "P_29", kwota_deklaracji(kwoty.k_29))
+        element(pozycje, "P_30", kwota_deklaracji(kwoty.k_30))
+    element(pozycje, "P_37", kwota_deklaracji(kwoty.p_37_suma_podstaw))
+    element(pozycje, "P_38", kwota_deklaracji(kwoty.p_38_podatek_nalezny))
+    if kwoty.p_39_nadwyzka_z_poprzedniej:
+        element(pozycje, "P_39", kwota_deklaracji(kwoty.p_39_nadwyzka_z_poprzedniej))
+    if kwoty.k_40 or kwoty.k_41:
+        element(pozycje, "P_40", kwota_deklaracji(kwoty.k_40))
+        element(pozycje, "P_41", kwota_deklaracji(kwoty.k_41))
+    if kwoty.k_42 or kwoty.k_43:
+        element(pozycje, "P_42", kwota_deklaracji(kwoty.k_42))
+        element(pozycje, "P_43", kwota_deklaracji(kwoty.k_43))
+    element(pozycje, "P_48", kwota_deklaracji(kwoty.p_48_podatek_naliczony))
+    element(pozycje, "P_51", kwota_deklaracji(kwoty.p_51_do_zaplaty))
+    if kwoty.p_53_nadwyzka_naliczonego:
+        element(pozycje, "P_53", kwota_deklaracji(kwoty.p_53_nadwyzka_naliczonego))
+    if kwoty.p_62_do_przeniesienia:
+        element(pozycje, "P_62", kwota_deklaracji(kwoty.p_62_do_przeniesienia))
 
 
-def _wiersz_sprzedazy(parent: etree._Element, wiersz: WierszSprzedazy) -> None:
+def pouczenia(deklaracja: etree._Element) -> None:
+    """Element `Pouczenia` deklaracji (wartość "1") — wspólny dla V7M i V7K.
+    Potwierdzenie zapoznania się z pouczeniami jest akceptowane implicite
+    uruchomieniem polecenia wysyłki, nie jest daną wymagającą dodatkowej
+    weryfikacji. Sekwencja schemy każe mu iść po `PozycjeSzczegolowe`, więc
+    wołający dopisuje pozycje przed nim."""
+    element(deklaracja, "Pouczenia", "1")
+
+
+def wiersz_sprzedazy(parent: etree._Element, wiersz: WierszSprzedazy) -> None:
     w = etree.SubElement(parent, "SprzedazWiersz")
-    _el(w, "LpSprzedazy", str(wiersz.lp))
+    element(w, "LpSprzedazy", str(wiersz.lp))
     if wiersz.kod_kraju_tin:
-        _el(w, "KodKrajuNadaniaTIN", wiersz.kod_kraju_tin)
-    _el(w, "NrKontrahenta", wiersz.nr_kontrahenta)
-    _el(w, "NazwaKontrahenta", wiersz.nazwa_kontrahenta)
-    _el(w, "DowodSprzedazy", wiersz.dowod_sprzedazy)
-    _el(w, "DataWystawienia", wiersz.data_wystawienia)
+        element(w, "KodKrajuNadaniaTIN", wiersz.kod_kraju_tin)
+    element(w, "NrKontrahenta", wiersz.nr_kontrahenta)
+    element(w, "NazwaKontrahenta", wiersz.nazwa_kontrahenta)
+    element(w, "DowodSprzedazy", wiersz.dowod_sprzedazy)
+    element(w, "DataWystawienia", wiersz.data_wystawienia)
     if wiersz.data_sprzedazy and wiersz.data_sprzedazy != wiersz.data_wystawienia:
-        _el(w, "DataSprzedazy", wiersz.data_sprzedazy)
+        element(w, "DataSprzedazy", wiersz.data_sprzedazy)
     if wiersz.nr_ksef:
-        _el(w, "NrKSeF", wiersz.nr_ksef)
+        element(w, "NrKSeF", wiersz.nr_ksef)
     elif wiersz.bfk:
-        _el(w, "BFK", "1")
+        element(w, "BFK", "1")
     else:
-        _el(w, "OFF", "1")
+        element(w, "OFF", "1")
     if wiersz.typ_dokumentu:
-        _el(w, "TypDokumentu", wiersz.typ_dokumentu)
+        element(w, "TypDokumentu", wiersz.typ_dokumentu)
     for kod in wiersz.gtu:
-        _el(w, f"GTU_{kod}", "1")
+        element(w, f"GTU_{kod}", "1")
     if wiersz.tp:
-        _el(w, "TP", "1")
+        element(w, "TP", "1")
     for kolumna_k in _KOLEJNOSC_K_SPRZEDAZ:
         if kolumna_k in wiersz.kwoty:
-            _el(w, kolumna_k.upper(), str(wiersz.kwoty[kolumna_k]))
+            element(w, kolumna_k.upper(), str(wiersz.kwoty[kolumna_k]))
 
 
-def _wiersz_zakupu(parent: etree._Element, wiersz: WierszZakupu) -> None:
+def wiersz_zakupu(parent: etree._Element, wiersz: WierszZakupu) -> None:
     w = etree.SubElement(parent, "ZakupWiersz")
-    _el(w, "LpZakupu", str(wiersz.lp))
+    element(w, "LpZakupu", str(wiersz.lp))
     if wiersz.kod_kraju_tin:
-        _el(w, "KodKrajuNadaniaTIN", wiersz.kod_kraju_tin)
+        element(w, "KodKrajuNadaniaTIN", wiersz.kod_kraju_tin)
     if wiersz.nr_dostawcy:
-        _el(w, "NrDostawcy", wiersz.nr_dostawcy)
-    _el(w, "NazwaDostawcy", wiersz.nazwa_dostawcy)
-    _el(w, "DowodZakupu", wiersz.dowod_zakupu)
-    _el(w, "DataZakupu", wiersz.data_zakupu)
+        element(w, "NrDostawcy", wiersz.nr_dostawcy)
+    element(w, "NazwaDostawcy", wiersz.nazwa_dostawcy)
+    element(w, "DowodZakupu", wiersz.dowod_zakupu)
+    element(w, "DataZakupu", wiersz.data_zakupu)
     if wiersz.data_wplywu:
-        _el(w, "DataWplywu", wiersz.data_wplywu)
+        element(w, "DataWplywu", wiersz.data_wplywu)
     if wiersz.nr_ksef:
-        _el(w, "NrKSeF", wiersz.nr_ksef)
+        element(w, "NrKSeF", wiersz.nr_ksef)
     elif wiersz.bfk:
-        _el(w, "BFK", "1")
+        element(w, "BFK", "1")
     else:
-        _el(w, "OFF", "1")
+        element(w, "OFF", "1")
     if wiersz.dokument_zakupu:
-        _el(w, "DokumentZakupu", wiersz.dokument_zakupu)
+        element(w, "DokumentZakupu", wiersz.dokument_zakupu)
     if wiersz.imp:
-        _el(w, "IMP", "1")
+        element(w, "IMP", "1")
     if wiersz.srodek_trwaly:
         if "k_40" in wiersz.kwoty:
-            _el(w, "K_40", str(wiersz.kwoty["k_40"]))
-            _el(w, "K_41", str(wiersz.kwoty["k_41"]))
+            element(w, "K_40", str(wiersz.kwoty["k_40"]))
+            element(w, "K_41", str(wiersz.kwoty["k_41"]))
     else:
         if "k_42" in wiersz.kwoty:
-            _el(w, "K_42", str(wiersz.kwoty["k_42"]))
-            _el(w, "K_43", str(wiersz.kwoty["k_43"]))
+            element(w, "K_42", str(wiersz.kwoty["k_42"]))
+            element(w, "K_43", str(wiersz.kwoty["k_43"]))
 
 
-def _ewidencja(root: etree._Element, dane: DaneOkresuJPK) -> None:
+def ewidencja(root: etree._Element, dane: DaneOkresuJPK) -> None:
     ewidencja = etree.SubElement(root, "Ewidencja")
-    for wiersz_sprzedazy in dane.sprzedaz:
-        _wiersz_sprzedazy(ewidencja, wiersz_sprzedazy)
+    for wiersz in dane.sprzedaz:
+        wiersz_sprzedazy(ewidencja, wiersz)
     ctrl = etree.SubElement(ewidencja, "SprzedazCtrl")
-    _el(ctrl, "LiczbaWierszySprzedazy", str(len(dane.sprzedaz)))
-    _el(ctrl, "PodatekNalezny", str(dane.podatek_nalezny))
+    element(ctrl, "LiczbaWierszySprzedazy", str(len(dane.sprzedaz)))
+    element(ctrl, "PodatekNalezny", str(dane.podatek_nalezny))
 
-    for wiersz_zakupu in dane.zakup:
-        _wiersz_zakupu(ewidencja, wiersz_zakupu)
+    for wiersz in dane.zakup:
+        wiersz_zakupu(ewidencja, wiersz)
     ctrl_z = etree.SubElement(ewidencja, "ZakupCtrl")
-    _el(ctrl_z, "LiczbaWierszyZakupow", str(len(dane.zakup)))
-    _el(ctrl_z, "PodatekNaliczony", str(dane.podatek_naliczony))
+    element(ctrl_z, "LiczbaWierszyZakupow", str(len(dane.zakup)))
+    element(ctrl_z, "PodatekNaliczony", str(dane.podatek_naliczony))
 
 
 def _zbuduj_dokument(
@@ -315,10 +353,10 @@ def _zbuduj_dokument(
     nic to nie zmienia poza bajtami."""
     root = etree.Element("JPK", nsmap={None: _NS_MAIN, "etd": _NS_ETD})
 
-    _naglowek_jpk(root, dane, kod_urzedu, wytworzenie)
+    naglowek_jpk(root, dane, kod_urzedu, wytworzenie)
     wpisz_podmiot1(root)
     _deklaracja(root, dane)
-    _ewidencja(root, dane)
+    ewidencja(root, dane)
 
     return do_bajtow(root)
 
@@ -353,7 +391,7 @@ def buduj_xml(
         dane,
         kod_urzedu,
         data_wytworzenia or zegar.teraz(),
-        lambda root: _podmiot1_osoba_fizyczna(root, nip, imie, nazwisko, data_urodzenia, email),
+        lambda root: podmiot1_osoba_fizyczna(root, nip, imie, nazwisko, data_urodzenia, email),
     )
 
 
@@ -377,7 +415,7 @@ def buduj_xml_osoba_niefizyczna(
         dane,
         kod_urzedu,
         data_wytworzenia or zegar.teraz(),
-        lambda root: _podmiot1_osoba_niefizyczna(root, nip, pelna_nazwa, email),
+        lambda root: podmiot1_osoba_niefizyczna(root, nip, pelna_nazwa, email),
     )
 
 

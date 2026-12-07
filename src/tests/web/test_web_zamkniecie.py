@@ -18,7 +18,10 @@ from __future__ import annotations
 
 import pytest
 
+from datetime import date
+
 from eliczydlo.klienci import polecenia
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.web.formaty import kwota, kwota_lub_tekst
 from tests.conftest import zasiej_zbieg_tytulow
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -39,6 +42,19 @@ def _zamknij(klient, csrf, fraza, token=TOKEN, okres=OKRES):
 def test_widok_zamkniecia_zgodny_z_adapterem(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
     if forma_prawna == "jdg":
         zasiej_przychod(ustawienia.cfg, baza_ksiegowa)
+        # Tor JDG liczy razem z kwotą VAT — ta wymaga rozstrzygniętej
+        # metody (tri-stan `jpk_kwartalny`), więc podatnik testowy dostaje
+        # profil czynny miesięczny, zamiast sumy z myślnikiem.
+        podatki_profil.zapisz(
+            baza_ksiegowa,
+            obowiazuje_od=date(2026, 1, 1),
+            forma_opodatkowania="liniowy",
+            status_vat="czynny",
+            czestotliwosc_jpk="miesieczna",
+            kod_urzedu_skarbowego="1471",
+            nazwa_urzedu="Urząd Skarbowy Testowy",
+            adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+        )
     pods = polecenia.pobierz_podsumowanie_zamkniecia(ustawienia.cfg, baza_ksiegowa, OKRES, kontekst=kontekst())
     odp = klient.get(f"/zamkniecie?okres={OKRES}")
     assert odp.status_code == 200

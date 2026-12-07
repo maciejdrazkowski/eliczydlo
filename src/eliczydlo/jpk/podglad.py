@@ -252,14 +252,22 @@ class PodgladJPK:
         wiersze.extend(f"  {nazwa}: {wartosc}" for nazwa, wartosc in self.naglowek)
         wiersze.append("Podmiot:")
         wiersze.extend(f"  {nazwa}: {wartosc}" for nazwa, wartosc in self.podmiot)
-        wiersze.append("Część deklaracyjna (kwoty w złotych):")
-        for pole in self.deklaracja:
-            wiersz = f"  {pole.kod} {pole.nazwa}: {pole.wartosc or '(brak)'}"
-            if pole.zgodne is True:
-                wiersz += f" = {pole.wyliczono}"
-            elif pole.zgodne is False:
-                wiersz += f" != {pole.wyliczono}"
-            wiersze.append(wiersz)
+        if self.deklaracja:
+            wiersze.append("Część deklaracyjna (kwoty w złotych):")
+            for pole in self.deklaracja:
+                wiersz = f"  {pole.kod} {pole.nazwa}: {pole.wartosc or '(brak)'}"
+                if pole.zgodne is True:
+                    wiersz += f" = {pole.wyliczono}"
+                elif pole.zgodne is False:
+                    wiersz += f" != {pole.wyliczono}"
+                wiersze.append(wiersz)
+        else:
+            # JPK_V7K za miesiąc 1 albo 2 kwartału: schemat nie ma Deklaracji.
+            wiersze.append(
+                "Część deklaracyjna: plik JPK_V7K za miesiąc inny niż ostatni "
+                "kwartału zawiera tylko ewidencję; deklaracja kwartalna pójdzie "
+                "w pliku za ostatni miesiąc kwartału (art. 99 ust. 2 ustawy o VAT)."
+            )
         wiersze.append("Sumy kontrolne ewidencji:")
         wiersze.extend(
             f"  {s.nazwa}: w pliku {s.w_pliku}, wyliczono {s.wyliczono}"
@@ -329,6 +337,16 @@ def _dziecko(element: etree._Element | None, nazwa: str) -> etree._Element | Non
         if _lokalna(d.tag) == nazwa:
             return d
     return None
+
+
+def _kod_systemowy_naglowka(root: etree._Element) -> str:
+    """Atrybut `kodSystemowy` elementu `Naglowek/KodFormularza` ('JPK_V7M (3)',
+    'JPK_V7K (3)') albo pusty napis, gdy elementu nie ma (plik bez nagłówka)."""
+    naglowek = _dziecko(root, "Naglowek")
+    kod = _dziecko(naglowek, "KodFormularza")
+    if kod is None:
+        return ""
+    return str(kod.get("kodSystemowy") or "")
 
 
 def _tekst(element: etree._Element | None) -> str | None:
@@ -470,7 +488,9 @@ def _pola_deklaracji(
     return pola, rozbieznosci
 
 
-def _naglowek(root: etree._Element, naglowek_dekl: etree._Element) -> list[tuple[str, str]]:
+def _naglowek(
+    root: etree._Element, naglowek_dekl: etree._Element | None
+) -> list[tuple[str, str]]:
     naglowek: list[tuple[str, str]] = []
     naglowek_root = _dziecko(root, "Naglowek")
     if naglowek_root is not None:
@@ -482,7 +502,6 @@ def _naglowek(root: etree._Element, naglowek_dekl: etree._Element) -> list[tuple
             ("Kod urzędu skarbowego", _dziecko(naglowek_root, "KodUrzedu")),
             ("Rok", _dziecko(naglowek_root, "Rok")),
             ("Miesiąc", _dziecko(naglowek_root, "Miesiac")),
-            ("Kwartał", _dziecko(naglowek_root, "Kwartal")),
             ("Data wytworzenia JPK", _dziecko(naglowek_root, "DataWytworzeniaJPK")),
             ("Nazwa systemu", _dziecko(naglowek_root, "NazwaSystemu")),
         ):
@@ -498,13 +517,20 @@ def _naglowek(root: etree._Element, naglowek_dekl: etree._Element) -> list[tuple
     wariant_dekl = _tekst(_dziecko(naglowek_dekl, "WariantFormularzaDekl"))
     if wariant_dekl is not None:
         naglowek.append(("Wariant deklaracji", wariant_dekl))
-    # `DataOd`/`DataDo` występują w JPK_V7K; w JPK_V7M ich nie ma.
-    for element in naglowek_dekl:
-        kod = _lokalna(element.tag)
-        if kod in ("DataOd", "DataDo"):
-            tekst = _tekst(element)
-            if tekst is not None:
-                naglowek.append(("Od" if kod == "DataOd" else "Do", tekst))
+    # `Kwartal` w nagłówku JPK mają starsze wzory JPK_V7K; wzór (3) przeniósł
+    # go do nagłówka deklaracji. Plik nosi go w jednym z tych dwóch miejsc.
+    kwartal = _tekst(_dziecko(naglowek_root, "Kwartal")) or _tekst(_dziecko(naglowek_dekl, "Kwartal"))
+    if kwartal is not None:
+        naglowek.append(("Kwartał", kwartal))
+    # `DataOd`/`DataDo` występują w starszych wzorach JPK_V7K; w (3) ich nie ma,
+    # a czytane po nazwie lokalnej nie szkodzą żadnemu wzorowi.
+    if naglowek_dekl is not None:
+        for element in naglowek_dekl:
+            kod = _lokalna(element.tag)
+            if kod in ("DataOd", "DataDo"):
+                tekst = _tekst(element)
+                if tekst is not None:
+                    naglowek.append(("Od" if kod == "DataOd" else "Do", tekst))
     return naglowek
 
 
@@ -574,11 +600,15 @@ def _sumy_kontrolne(
 
 
 def przejrz_jpk(bajty: bytes, *, nazwa_pliku: str = "JPK_V7M") -> PodgladJPK:
-    """Nagłówek, część deklaracyjną, sumy ewidencji i kontrolę pliku JPK_V7M(3).
+    """Nagłówek, część deklaracyjną, sumy ewidencji i kontrolę pliku JPK_V7M(3)
+    albo JPK_V7K(3).
 
     Elementy czytane są po nazwie lokalnej (jak wizualizacje MF): wzór z 2026 r.
     ma inną przestrzeń nazw niż wzór z 2023 r., a układ elementów jest ten sam.
-    """
+    JPK_V7K za miesiąc 1 albo 2 kwartału nie ma elementu `Deklaracja` (schemat:
+    `minOccurs="0"`). Taki plik, rozpoznany po kodzie systemowym nagłówka
+    JPK_V7K (3), dostaje podgląd z samą ewidencją. Plik bez deklaracji, który
+    nie jest V7K, pozostaje odmową."""
     root = _parsuj(bajty, nazwa_pliku, "jpk.podglad_nie_jpk")
     if _lokalna(root.tag) != "JPK":
         raise VatJpkError(
@@ -586,26 +616,40 @@ def przejrz_jpk(bajty: bytes, *, nazwa_pliku: str = "JPK_V7M") -> PodgladJPK:
             "a powinien być „JPK”.",
             kod="jpk.podglad_nie_jpk",
         )
-    deklaracja = _dziecko(root, "Deklaracja")
     ewidencja = _dziecko(root, "Ewidencja")
-    if deklaracja is None or ewidencja is None:
-        brak = "Deklaracja" if deklaracja is None else "Ewidencja"
+    if ewidencja is None:
         raise VatJpkError(
-            f"Plik {nazwa_pliku} nie jest JPK_VAT z deklaracją: brakuje elementu „{brak}”.",
+            f"Plik {nazwa_pliku} nie jest JPK_VAT z deklaracją: brakuje elementu „Ewidencja”.",
             kod="jpk.podglad_nie_jpk",
         )
-    naglowek_dekl = _dziecko(deklaracja, "Naglowek")
-    pozycje = _dziecko(deklaracja, "PozycjeSzczegolowe")
-    if naglowek_dekl is None or pozycje is None:
-        brak = "Naglowek" if naglowek_dekl is None else "PozycjeSzczegolowe"
-        raise VatJpkError(
-            f"Plik {nazwa_pliku} ma uszkodzoną część deklaracyjną: brakuje elementu "
-            f"„{brak}” w „Deklaracja”.",
-            kod="jpk.podglad_nie_jpk",
-        )
-
+    deklaracja = _dziecko(root, "Deklaracja")
+    pozycje: etree._Element | None = None
+    naglowek_dekl: etree._Element | None = None
+    if deklaracja is None:
+        if _kod_systemowy_naglowka(root) != "JPK_V7K (3)":
+            raise VatJpkError(
+                f"Plik {nazwa_pliku} nie jest JPK_VAT z deklaracją: brakuje elementu "
+                "„Deklaracja”.",
+                kod="jpk.podglad_nie_jpk",
+            )
+    else:
+        naglowek_dekl = _dziecko(deklaracja, "Naglowek")
+        pozycje = _dziecko(deklaracja, "PozycjeSzczegolowe")
+        if naglowek_dekl is None or pozycje is None:
+            brak = "Naglowek" if naglowek_dekl is None else "PozycjeSzczegolowe"
+            raise VatJpkError(
+                f"Plik {nazwa_pliku} ma uszkodzoną część deklaracyjną: brakuje elementu "
+                f"„{brak}” w „Deklaracja”.",
+                kod="jpk.podglad_nie_jpk",
+            )
     sumy_k, liczba_fp, wiersze_sprzedazy, wiersze_zakupu = _sumy_ewidencji(ewidencja)
-    pola, rozbieznosci = _pola_deklaracji(pozycje, sumy_k)
+    if pozycje is not None:
+        pola, rozbieznosci = _pola_deklaracji(pozycje, sumy_k)
+    else:
+        # Plik V7K z samą ewidencją: pól P_ nie ma z czego czytać, ale sumy
+        # kontrolne ewidencji (SprzedazCtrl/ZakupCtrl) są i podlegają kontroli.
+        pola, rozbieznosci = [], []
+
     sumy_kontrolne, rozbieznosci_ctrl = _sumy_kontrolne(
         ewidencja, sumy_k, len(wiersze_sprzedazy), len(wiersze_zakupu)
     )

@@ -279,7 +279,19 @@ def test_dane_platnosci_trzy_zobowiazania_w_kolejnosci_pit_skladka_vat(tmp_path,
 
 def test_dane_platnosci_vat_zero_pokazuje_nie_dotyczy(tmp_path, conn):
     cfg = _cfg(tmp_path)
-
+    # Podatnik czynny, metoda MIESIĘCZNA: bez profilu `dane_platnosci`
+    # odmawia (tri-stan `jpk_kwartalny`), a ten test mierzy kalendarz
+    # kwoty zerowej, nie brak kartoteki.
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 7, 14),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
     dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 8, 25))
 
     vat = dane.zobowiazania[2]
@@ -404,6 +416,19 @@ def test_dane_platnosci_wplata_vat_widoczna_i_zmniejsza_do_zaplaty(tmp_path, con
 
     cfg = _cfg(tmp_path)
     oznacz_podmiot(conn)
+    # Podatnik czynny, metoda MIESIĘCZNA (tri-stan `jpk_kwartalny` — bez
+    # profilu `dane_platnosci` odmawia, a ten test mierzy widoczność
+    # zarejestrowanej wpłaty VAT).
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 7, 14),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
     faktura_id = _dodaj_fakture_sprzedazy(
         conn, numer="FV/2026/1", data="2026-08-05", pozycje=(("23", "1000.00", "230.00"),)
     )

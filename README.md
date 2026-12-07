@@ -33,7 +33,7 @@
 
 <table>
 <tr><td width="28%" valign="top"><strong>Dwie formy prawne</strong></td><td>jednoosobowa działalność (KPiR, PIT liniowy i skala, ZUS DRA) oraz spółka z o.o. (księgi handlowe, CIT) w jednym kodzie</td></tr>
-<tr><td width="28%" valign="top"><strong>Urzędy</strong></td><td>faktury FA(3) w KSeF, JPK_V7M, JPK_PKPiR i JPK_ST sprawdzane schematem XSD przed wysyłką; JPK_EWP(4) ewidencji ryczałtu sprawdzany tym samym schematem przed zapisem pliku</td></tr>
+<tr><td width="28%" valign="top"><strong>Urzędy</strong></td><td>faktury FA(3) w KSeF, miesięczny JPK_V7M i kwartalny JPK_V7K, JPK_PKPiR i JPK_ST sprawdzane schematem XSD przed wysyłką; JPK_EWP(4) ewidencji ryczałtu sprawdzany tym samym schematem przed zapisem pliku</td></tr>
 <tr><td width="28%" valign="top"><strong>Trzy wejścia, jedna logika</strong></td><td>okno na Windows (PySide6), strona w przeglądarce (FastAPI i HTMX) i wiersz poleceń wołają te same funkcje</td></tr>
 <tr><td width="28%" valign="top"><strong>Dane u Ciebie</strong></td><td>lokalna baza SQLite na własnym komputerze albo serwerze; z urzędami program łączy się wyłącznie na polecenie użytkownika</td></tr>
 <tr><td width="28%" valign="top"><strong>Bez zgadywania</strong></td><td>brak wymaganej wartości to zatrzymanie z komunikatem, a KSeF jest domyślnie w środowisku testowym</td></tr>
@@ -48,7 +48,7 @@ Dane w tym repozytorium (firmy, NIP, adresy, rachunki, numery faktur) są fikcyj
 **Dla JDG**
 - księga przychodów i rozchodów, remanenty, środki trwałe i wyposażenie, zamknięcie roku;
 - wyliczenia PIT (liniowy, skala), składka zdrowotna, zaliczki, informacje od płatników (PIT-11) i zestawienie PIT-37, zeznanie PIT-36L w XML;
-- rejestr VAT sprzedaży i zakupu, JPK_V7M z walidacją względem schematu XSD; podgląd z samego pliku z kontrolą pól P_ wobec ewidencji i czytelny podgląd UPO e-Deklaracji; wysyłka do bramki JPK działa dziś tylko na środowisku testowym, plik do urzędu wysyła się ręcznie (np. Klient JPK_WEB Ministerstwa Finansów);
+- rejestr VAT sprzedaży i zakupu, miesięczny JPK_V7M i kwartalny JPK_V7K (deklaracja za cały kwartał w pliku za ostatni miesiąc kwartału) z walidacją względem schematu XSD; podgląd z samego pliku z kontrolą pól P_ wobec ewidencji i czytelny podgląd UPO e-Deklaracji; wysyłka do bramki JPK działa dziś tylko na środowisku testowym, plik do urzędu wysyła się ręcznie (np. Klient JPK_WEB Ministerstwa Finansów);
 - faktury sprzedaży w FA(3), wysyłka do KSeF, faktury korygujące, pobieranie faktur zakupu;
 - plik KEDU z deklaracją ZUS DRA: składki społeczne z działalności we wszystkich tytułach grupy 05 — pełny ZUS i zbieg z etatem (05 10/05 12), ulga na start (05 40), składki preferencyjne (05 70/05 72) i Mały ZUS Plus (05 90/05 92) — plus Fundusz Pracy i Fundusz Solidarnościowy oraz blok X z podstawami składek.
 - kartoteka faktur: pozycje z cenami, kontrahenci z NIP, plany faktur (`faktury podobna` wzorem istniejącej faktury, szablony cykliczne `faktury cykliczne`) i zatwierdzenie planu `faktury wystaw-z-planu`. Plan czeka na zatwierdzenie i nie rezerwuje numeru ani nie wysyła nic do KSeF; odmowy (zamknięty miesiąc przychodu, brak remanentu, art. 9a, brak rachunku) padają przed numerem, a plan zostaje czekający. Daty podajesz jawnie (`--data-wystawienia`, `--data-sprzedazy`); spóźnione wystawienie nie przesuwa daty sprzedaży. Opis w `src/eliczydlo/faktury/README.md`;

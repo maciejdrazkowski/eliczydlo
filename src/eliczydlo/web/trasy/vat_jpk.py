@@ -123,6 +123,8 @@ def _widok(
         "raport": "",
         "raport_zgodne": True,
         "token_v7m": operacje.nowy_token(),
+        "token_v7k": operacje.nowy_token(),
+        "token_wysylki_v7k": operacje.nowy_token(),
         "token_pkpir": operacje.nowy_token(),
         "token_st": operacje.nowy_token(),
         "token_wysylki": operacje.nowy_token(),
@@ -163,6 +165,18 @@ def _widok(
             ("P_62 (do przeniesienia)", kwota(dane.p_62_do_przeniesienia)),
         ]
         widok["fraza_wysylki"] = f"WYSLIJ JPK {okres}"
+        # Metoda podatnika w tym okresie rozstrzyga, którego JPK dotyczy
+        # miesiąca: miesięcznego V7M albo kwartalnego V7K (plik z ewidencją
+        # miesiąca, deklaracja kwartalna w pliku za ostatni miesiąc kwartału).
+        # Jedno miejsce wiedzy: `podatki.profil.jpk_kwartalny` (tri-stan:
+        # True kwartalna, False miesięczna, None — profil nie rozstrzyga).
+        kwartalna = polecenia.czy_metoda_kwartalna(
+            kon.cfg, kon.conn, okres, kontekst=kon.kontekst(f"VAT i JPK: metoda za {okres}")
+        )
+        widok["kwartalna"] = kwartalna
+        widok["ostatni_miesiac_kwartalu"] = int(okres[5:7]) % 3 == 0
+        widok["fraza_wysylki"] = f"WYSLIJ JPK {okres}"
+        widok["fraza_wysylki_v7k"] = f"WYSLIJ JPK_V7K {okres}"
         if widok["wysylka_dotyczy"]:
             widok["srodowisko"] = srodowisko_wysylki_jpk(kon.cfg)
         if uzgodnienie:
@@ -262,6 +276,22 @@ def generuj_st(request: Request, token_operacji: str = Form(""), rok: str = Form
         )
 
 
+@router.post("/vat-jpk/generuj-v7k")
+def generuj_v7k(request: Request, token_operacji: str = Form(""), okres: str = Form("")) -> Response:
+    operacje.sprawdz_token(token_operacji)
+    napis = okres_z_napisu(okres)
+    with otworz(request, EKRAN) as kon:
+        return _plik_albo_blad(
+            request,
+            kon,
+            napis,
+            kon.rok_biezacy,
+            lambda: polecenia.generuj_jpk_v7k(
+                kon.cfg, kon.conn, napis, kontekst=kon.kontekst(f"strona: JPK_V7K za {napis}")
+            ).sciezka_xml,
+        )
+
+
 TRYBY_AUTORYZACJI = ("dane_autoryzujace",)
 
 
@@ -300,7 +330,45 @@ def wyslij(
             if blad.kod == "kolejka.konflikt_tokenu":
                 return fragment_zadania(request, None, blad=str(blad), status=409)
             return fragment_zadania(request, None, blad=str(blad), status=400)
+
     return fragment_zadania(request, zadanie)
+
+
+@router.post("/vat-jpk/wyslij-v7k")
+def wyslij_v7k(
+    request: Request,
+    token_operacji: str = Form(""),
+    okres: str = Form(""),
+    potwierdzenie: str = Form(""),
+    tryb: str = Form("dane_autoryzujace"),
+) -> Response:
+    """Zlecenie wysyłki JPK_V7K do kolejki workera — kwartalny odpowiednik
+    `/vat-jpk/wyslij` (sieć nie wychodzi z procesu strony). Odmowa (409),
+    dopóki firma nie jest czynnym podatnikiem VAT."""
+    token = operacje.sprawdz_token(token_operacji)
+    napis = okres_z_napisu(okres)
+    if tryb not in TRYBY_AUTORYZACJI:
+        raise HTTPException(status_code=400, detail="Nieznany tryb autoryzacji wysyłki.")
+    with otworz(request, EKRAN) as kon:
+        status = polecenia.pobierz_status_vat_biezacy(kon.cfg, kon.conn, kontekst=kon.kontekst("VAT i JPK: status przed wysyłką V7K"))
+        if status != "czynny":
+            return fragment_zadania(request, None, blad=NIE_DOTYCZY_WYSYLKI, status=409)
+        sprawdz_potwierdzenie(potwierdzenie, f"WYSLIJ JPK_V7K {napis}")
+        try:
+            zadanie = kolejka.zlec(
+                kon.conn,
+                token,
+                "jpk_wyslij_v7k",
+                {"okres": napis, "srodowisko": srodowisko_ksef(kon.sesja, kon.cfg), "tryb_autoryzacji": tryb},
+                kontekst=kon.kontekst(f"strona: wysyłka JPK_V7K za {napis}"),
+            )
+        except KolejkaError as blad:
+            if blad.kod == "kolejka.konflikt_tokenu":
+                return fragment_zadania(request, None, blad=str(blad), status=409)
+            return fragment_zadania(request, None, blad=str(blad), status=400)
+    return fragment_zadania(request, zadanie)
+
+
 
 def _strona_podgladu(
     request: Request,
@@ -352,6 +420,17 @@ def podglad(request: Request, okres: str = "", typ: str = "jpk") -> Response:
                     )
                 return _strona_podgladu(
                     request, kon, tytul=f"Podgląd UPO za {napis}", tekst=upo.tekst()
+                )
+            if typ == "jpk-v7k":
+                jpk_wynik = polecenia.podglad_jpk_v7k_wygenerowanego(
+                    kon.cfg, kon.conn, napis, kontekst=kontekst
+                )
+                return _strona_podgladu(
+                    request,
+                    kon,
+                    tytul=f"Podgląd JPK_V7K za {napis}",
+                    tekst=jpk_wynik.tekst(),
+                    zgodne=jpk_wynik.zgodne,
                 )
             jpk_wynik = polecenia.podglad_jpk_wygenerowanego(kon.cfg, kon.conn, napis, kontekst=kontekst)
         except Exception as blad:  # noqa: BLE001 — odmowa podglądu jest wynikiem, nie awarią strony

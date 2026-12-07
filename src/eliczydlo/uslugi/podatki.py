@@ -1147,7 +1147,15 @@ def dane_platnosci(
 
     Program NIE wykonuje przelewów i nie generuje numerów rachunków —
     `Zobowiazanie.instrukcja_rachunku` niesie zdanie zastępujące numer,
-    zamiast go zgadywać."""
+    zamiast go zgadywać.
+
+    Wiersz VAT zależy od metody podatnika z profilu
+    (`podatki.profil.jpk_kwartalny`): miesięczna — P_51 miesiąca z
+    `jpk.dane.zbierz`; kwartalna — miesiące 1 i 2 kwartału kwota 0
+    ze zdaniem „bez wpłaty”, a miesiąc 3 kwartału P_51 DEKLARACJI
+    KWARTALNEJ z `jpk.dane.zbierz_kwartal` (art. 103 ust. 2 ustawy o VAT);
+    brak profilu obejmującego okres — kwota „—” z powodem, co uzupełnić.
+    Symbol formularza w wierszu idzie za metodą (JPK_V7M albo JPK_V7K)."""
     uslugi_kpir.wymagaj_kpir(cfg)
     sprawdz_okres_w_zakresie_dzialalnosci(cfg, okres)
     rok = int(okres[:4])
@@ -1166,6 +1174,17 @@ def dane_platnosci(
 
     termin_us = _termin_okresu(okres, 20)
     termin_vat = _termin_okresu(okres, 25)
+
+    # Metoda podatnika rozstrzyga, JAKIE zobowiązanie VAT ma ten miesiąc:
+    # miesięczne (art. 103 ust. 1 ustawy o VAT), kwartalne tylko w miesiącu
+    # 3 kwartału — jedyna wpłata za kwartał, do 25. dnia miesiąca po
+    # kwartale (art. 103 ust. 2, t.j. Dz.U. 2026 poz. 1263; zaliczki
+    # miesięczne z ust. 2a-2g uchylone), albo żadne (miesiące 1 i 2
+    # kwartału). `None` = metody z profilu wybrać się nie da — kwota
+    # zostaje nieznana z powodem (reguła twarda 5), nigdy miesięczną liczbą
+    # wpisaną kwartalnikowi.
+    metoda = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
+    miesiac_3_kwartalu = metoda is True and int(okres[5:7]) % 3 == 0
 
     kwota_pit: Decimal | None
     kwota_skladka: Decimal | None
@@ -1188,7 +1207,48 @@ def dane_platnosci(
     wplacono_vat = wplaty.sumy_po_okresach(
         conn, rodzaj=wplaty.RODZAJ_VAT, rok=rok
     ).get(okres, Decimal("0"))
-    kwota_vat: Decimal | None = jpk_dane.zbierz(conn, okres).p_51_do_zaplaty
+    kwota_vat: Decimal | None
+    symbol_vat: str
+    instrukcja_vat: str
+    if metoda is None:
+        # Metody nie wolno wybrać — kwota zostaje nieznana, wiersz niesie
+        # powód i to, co uzupełnić; miesięczna liczba byłaby zgadywaniem.
+        kwota_vat = None
+        symbol_vat = "—"
+        instrukcja_vat = (
+            f"Brak profilu podatkowego obejmującego cały okres {okres} — program nie "
+            "może rozstrzygnąć metody (miesięczna albo kwartalna, art. 99 ust. 2 i 3 "
+            "ustawy o VAT). Uzupełnij profil w kartoteki (ekran „Profile podatkowe”)."
+        )
+    elif metoda:
+        # Kwartalnik: miesiące 1 i 2 kwartału wpłaty NIE mają (art. 103
+        # ust. 2 ustawy o VAT), więc kwota jest ZNANĄ zerem, nie „—” — i
+        # `_pozycja_kwotowa` pokaże status „Nie dotyczy”. Miesiąc 3 kwartału
+        # niesie jedyną wpłatę kwartału: P_51 deklaracji kwartalnej z
+        # `zbierz_kwartal` (ta sama wielkość, którą plik JPK_V7K wysyła do
+        # urzędu), nie miesięczną P_51 z `zbierz`.
+        if not miesiac_3_kwartalu:
+            kwota_vat = Decimal("0")
+            symbol_vat = "JPK_V7K"
+            instrukcja_vat = (
+                "Bez wpłaty VAT w tym miesiącu: podatnik kwartalny płaci VAT raz za "
+                "kwartał, do 25. dnia miesiąca następującego po kwartale (art. 103 "
+                "ust. 2 ustawy o VAT, Dz.U. 2026 poz. 1263). Wpłata pojawi się w "
+                "miesiącu 3 kwartału."
+            )
+        else:
+            kwota_vat = jpk_dane.zbierz_kwartal(conn, okres).kwartal_dane.p_51_do_zaplaty
+            symbol_vat = "JPK_V7K"
+            instrukcja_vat = (
+                "Jedyna wpłata VAT za kwartał — kwota z pola P_51 deklaracji kwartalnej "
+                "JPK_V7K za ostatni miesiąc kwartału, termin do 25. dnia miesiąca "
+                "następującego po kwartale (art. 103 ust. 2 ustawy o VAT, Dz.U. 2026 "
+                f"poz. 1263). Mikrorachunek: {_INSTRUKCJA_MIKRORACHUNEK.format(nip=nip)}"
+            )
+    else:
+        kwota_vat = jpk_dane.zbierz(conn, okres).p_51_do_zaplaty
+        symbol_vat = "JPK_V7M"
+        instrukcja_vat = _INSTRUKCJA_MIKRORACHUNEK.format(nip=nip)
 
     kwota_pit_str, wplac_pit_str, do_pit_str, termin_pit_str, status_pit = _pozycja_kwotowa(
         kwota_pit, wplacono_pit, termin_us
@@ -1247,8 +1307,8 @@ def dane_platnosci(
             status=status_vat,
             odbiorca=odbiorca_us,
             nip=nip,
-            symbol_formularza="JPK_V7M",
-            instrukcja_rachunku=_INSTRUKCJA_MIKRORACHUNEK.format(nip=nip),
+            symbol_formularza=symbol_vat,
+            instrukcja_rachunku=instrukcja_vat,
             kwota_dec=dec_vat[0],
             wplacono_dec=dec_vat[1],
             do_zaplaty_dec=dec_vat[2],

@@ -1,11 +1,27 @@
 # jpk
 
-Generatory JPK (`jpk.v7m` — `jpk.pkpir` — `jpk.st` —
-), klient e-bramki (`jpk.bramka`), uzgodnienie KPIR<->JPK
-(`jpk.uzgodnienie`), czytelny podgląd pliku JPK_V7M i UPO e-Deklaracji
-(`jpk.podglad`). Czysty konsument: czyta
+Generatory JPK (`jpk.v7m`, kwartalny `jpk.v7k`, `jpk.pkpir`,
+`jpk.st`), klient e-bramki (`jpk.bramka`), uzgodnienie KPIR<->JPK
+(`jpk.uzgodnienie`), czytelny podgląd pliku JPK_V7M i JPK_V7K oraz UPO
+e-Deklaracji (`jpk.podglad`). Czysty konsument: czyta
 `rejestr_vat`/`kpir`/`kontrahenci` (ten ostatni — patrz
 niżej), nigdy nie księguje ani nie zapisuje do cudzych tabel.
+
+## JPK_V7K(3) — `jpk.v7k`
+
+Podatnik kwartalny (mały podatnik, art. 99 ust. 2 i 3 ustawy o VAT,
+wybór metody w profilu podatkowym) przesyła JPK_V7K za każdy miesiąc
+kwartału: plik niesie ewidencję za ten jeden miesiąc, a deklarację za
+cały kwartał dopiero w pliku za ostatni miesiąc (w schemie `Deklaracja`
+ma `minOccurs="0"`). Elementy dokumentu piszą wspólne funkcje `jpk.v7m`
+(`naglowek_jpk`, `podmiot1_*`, `pozycje_szczegolowe`, `pouczenia`,
+`wiersz_*`, `ewidencja`); własne jest tylko złożenie dokumentu i
+nagłówek deklaracji (VAT-7K (17), element `Kwartal`). Schemat:
+`core/schematy_xsd/JPK_V7K(3)_schemat.xsd` (wzór CRD 2025/12/19/14089,
+walidowany przed zapisem jak przy V7M). Kwoty deklaracji sumują się z
+surowych wierszy trzech miesięcy i zaokrąglają RAZ (art. 63 §1
+Ordynacji podatkowej); P_39 czyta P_62 poprzedniej deklaracji V7K albo,
+przy przejściu z metody miesięcznej, V7M.
 
 ## JPK_PKPIR(3) — `jpk.pkpir`
 
@@ -180,6 +196,18 @@ python -m eliczydlo jpk st --rok 2026 [--podglad]
     zapisuje pliku i nie waliduje wobec XSD, ale ZBIERA dane — czyli
     odpowiada na pytanie, czy czegoś brakuje, zanim przyjdzie termin.
 
+python -m eliczydlo jpk v7k --okres 2026-12
+    Generuje JPK_V7K(3) za miesiąc kwartału z rejestrów VAT: ewidencja
+    tego miesiąca, deklaracja kwartalna tylko w pliku za ostatni
+    miesiąc kwartału (art. 99 ust. 2 ustawy o VAT). Waliduje wobec XSD,
+    zapisuje do 20_BIEZACE/{rok}/jpk/JPK_V7K_{okres}.xml; korekta po
+    przyjętym złożeniu idzie do osobnego pliku `_korekta`.
+
+python -m eliczydlo jpk wyslij-v7k --okres 2026-12 [--srodowisko test|prod] [--tryb-autoryzacji token_eus|dane_autoryzujace]
+    Wysyła wygenerowany plik JPK_V7K do e-bramki JPK_VAT; środowisko i
+    tryb autoryzacji jak przy `jpk wyslij` (nietakie środowisko wymaga
+    `--potwierdzam-srodowisko`). Operacja NIEODWRACALNA.
+
 python -m eliczydlo srodki-trwale przyjmij ... [--rodzaj srodek_trwaly|wnip] [--data-nabycia YYYY-MM-DD] [--sposob-nabycia S|D|N|W|F|I] [--dokument OT/1/2026]
     Cztery ostatnie opcje to dane wymagane przez JPK_ST (poza
     --dokument, który jest w schemie opcjonalny). Bez nich przyjęcie
@@ -214,8 +242,9 @@ python -m eliczydlo podatki pit36l --rok 2026
     wysyła zeznania — wyłącznie liczy i formatuje dane do przepisania.
 
 python -m eliczydlo jpk podglad --okres RRRR-MM | --plik ŚCIEŻKA
-    Czytelny podgląd JPK_V7M z samego pliku (wygenerowanego za okres albo
-    wskazanego przez użytkownika): nagłówek, Podmiot1, pola P_ z nazwami,
+    Czytelny podgląd JPK_V7M i JPK_V7K z samego pliku (wygenerowanego za
+    okres V7M albo wskazanego przez użytkownika `--plik`): nagłówek,
+    Podmiot1, pola P_ z nazwami,
     sumy kontrolne ewidencji i KONTROLA — rozbieżności pól P_ wobec sum
     kolumn K_ i sum kontrolnych wypisane per pole. NIC nie zapisuje; kod
     wyjścia 1 znaczy „są rozbieżności" (jak `jpk uzgodnij`), odmowa braku
@@ -224,7 +253,8 @@ python -m eliczydlo jpk podglad --okres RRRR-MM | --plik ŚCIEŻKA
 python -m eliczydlo jpk podglad-upo --okres RRRR-MM | --plik ŚCIEŻKA
     Czytelny podgląd UPO e-Deklaracji: podmiot przyjmujący, numer
     referencyjny, data wpływu, skrót dokumentu i struktury. `--okres`
-    bierze UPO ostatniej wysyłki za okres z tabeli `jpk_v7m_wysylka`
+    bierze UPO ostatniej wysyłki za okres z tabeli `jpk_v7m_wysylka`,
+    a gdy tam go nie ma, z `jpk_v7k_wysylka` (podatnik kwartalny)
     (brak — komunikat i kod 1), `--plik` czyta wskazany plik.
     `--okres` domyślnie bierze tylko wysyłkę produkcyjną (`--srodowisko prod`,
     jedyna, która jest złożeniem). UPO z bramki testowej MF wymaga jawnego

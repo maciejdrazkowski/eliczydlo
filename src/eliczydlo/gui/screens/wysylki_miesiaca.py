@@ -70,6 +70,7 @@ from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.jpk.dane import DaneOkresuJPK
+from eliczydlo.jpk.dane import DaneKwartaluV7K
 from eliczydlo.uslugi.jpk import srodowisko_wysylki_jpk
 from eliczydlo.uslugi.rozliczenie import PozycjaWysylki, Problem, StanRozliczenia, WysylkiMiesiaca
 from eliczydlo.uslugi.zlozenia import KANALY, STATUSY, Zlozenie
@@ -77,6 +78,7 @@ from eliczydlo.uslugi.zlozenia import KANALY, STATUSY, Zlozenie
 _POL_STAN = "wysylki_stan"
 _POL_WYSYLKI = "wysylki_dane"
 _POL_DANE_JPK = "wysylki_dane_jpk"
+_POL_DANE_KWARTAL = "wysylki_dane_kwartal"
 _POL_WYSLIJ = "wysylki_wyslij"
 _POL_ZLOZENIA = "wysylki_zlozenia"
 _POL_ODNOTUJ = "wysylki_odnotuj_zlozenie"
@@ -129,6 +131,13 @@ class _PanelPozycji(QGroupBox):
             )
         )
         self._powod.setText(pozycja.powod_odmowy)
+
+    def ustaw_tytul(self, tytul: str) -> None:
+        """Nagłówek panelu idzie ZA danymi (`PozycjaWysylki.nazwa`): ten
+        sam ekran pokazuje dziś JPK_V7M albo JPK_V7K wg metody podatnika,
+        a tytuł rozstrzygnięty w GUI i nieczytany z domeny opisywałby
+        niewłaściwy rodzaj pliku (decyzja kroku 5)."""
+        self.setTitle(tytul)
 
     def wyczysc(self) -> None:
         self._podpis.setText("")
@@ -253,6 +262,7 @@ class EkranWysylkiMiesiaca(QWidget):
         self._stan: StanRozliczenia | None = None
         self._wysylki: WysylkiMiesiaca | None = None
         self._dane_jpk: DaneOkresuJPK | None = None
+        self._dane_kwartalu: DaneKwartaluV7K | None = None
         self._problemy: tuple[Problem, ...] = ()
         self._zlozenia: tuple[Zlozenie, ...] = ()
 
@@ -311,8 +321,11 @@ class EkranWysylkiMiesiaca(QWidget):
         uklad_blokady.addWidget(self._tabela_problemow)
         uklad_blokady.addWidget(self._etykieta_rozwiazanie)
 
-        # --- dwie pozycje: JPK_V7M, KSeF ---
-        self._panel_jpk = _PanelPozycji("JPK_V7M")
+        # --- dwie pozycje: JPK (V7M albo V7K wg metody z profilu), KSeF ---
+        # Tytuł „JPK” zniknie, jak tylko `_pokaz_wysylki` wrzuci właściwą
+        # nazwę z danych (`ustaw_tytul`) — pozycja startowa nie twierdzi
+        # metody, której jeszcze nie znamy.
+        self._panel_jpk = _PanelPozycji("JPK")
         self._panel_ksef = _PanelPozycji("KSeF")
         pasek_pozycji = QHBoxLayout()
         pasek_pozycji.addWidget(self._panel_jpk)
@@ -359,7 +372,7 @@ class EkranWysylkiMiesiaca(QWidget):
         uklad_zlozen.addLayout(pasek_zlozen)
         self._grupa_zlozen = grupa_zlozen
 
-        self._przycisk_wyslij = QPushButton("Zatwierdź i wyślij (JPK_V7M)")
+        self._przycisk_wyslij = QPushButton("Zatwierdź i wyślij (JPK)")
         # Naprawa: jedyna główna akcja tego ekranu — wzorzec
         # `kreator_faktury.py:_przycisk_wystaw`.
         self._przycisk_wyslij.setProperty("rola", "glowny")
@@ -395,7 +408,7 @@ class EkranWysylkiMiesiaca(QWidget):
             "Pierwsze uruchomienie",
             "Brak danych na ekranie „Wysyłki”.",
             "To nie jest pusty widok. Wpisz okres (RRRR-MM) powyżej i "
-            "naciśnij „Pokaż”, żeby zobaczyć stan wysyłek JPK_V7M i KSeF "
+            "naciśnij „Pokaż”, żeby zobaczyć stan wysyłek JPK i KSeF "
             "za ten okres.",
         )
         przycisk_pusty_cta = QPushButton("Wpisz okres, aby zacząć")
@@ -421,6 +434,7 @@ class EkranWysylkiMiesiaca(QWidget):
             _POL_STAN,
             _POL_WYSYLKI,
             _POL_DANE_JPK,
+            _POL_DANE_KWARTAL,
             _POL_WYSLIJ,
             _POL_ZLOZENIA,
             _POL_ODNOTUJ,
@@ -455,6 +469,13 @@ class EkranWysylkiMiesiaca(QWidget):
         self._kontekst.wyslij(
             self._watek, _POL_DANE_JPK, polecenia.pobierz_dane_okresu_jpk, okres
         )
+        # Kwoty kwartału osobno: potwierdzenie wysyłki JPK_V7K pokazuje
+        # kwoty DEKLARACJI KWARTALNEJ (`zbierz_kwartal`), nie miesięczne
+        # sumy `pobierz_dane_okresu_jpk` — to różnica treści pliku, nie
+        # dwie drogi do tej samej liczby.
+        self._kontekst.wyslij(
+            self._watek, _POL_DANE_KWARTAL, polecenia.pobierz_dane_kwartalu_v7k, okres
+        )
         self._kontekst.wyslij(
             self._watek, _POL_ZLOZENIA, polecenia.pobierz_zlozenia_miesiaca, okres
         )
@@ -463,6 +484,7 @@ class EkranWysylkiMiesiaca(QWidget):
         self._stan = None
         self._wysylki = None
         self._dane_jpk = None
+        self._dane_kwartalu = None
         self._problemy = ()
         self._baner.setText("")
         self._tabela_problemow.setRowCount(0)
@@ -495,6 +517,9 @@ class EkranWysylkiMiesiaca(QWidget):
         elif id_polecenia == _POL_DANE_JPK:
             self._ustaw_zajety(False)
             self._dane_jpk = wynik  # type: ignore[assignment]
+        elif id_polecenia == _POL_DANE_KWARTAL:
+            self._ustaw_zajety(False)
+            self._dane_kwartalu = wynik  # type: ignore[assignment]
             self._ustaw_stan_przyciskow()
         elif id_polecenia == _POL_ZLOZENIA:
             self._ustaw_zajety(False)
@@ -512,7 +537,11 @@ class EkranWysylkiMiesiaca(QWidget):
             self._ustaw_zajety(False)
             self._etykieta_usluga_niedostepna.setText("")
             QMessageBox.information(
-                self, "Wysłano", "Wysyłka JPK_V7M zakończona — sprawdź szczegóły na ekranie „VAT i JPK”."
+                self,
+                "Wysłano",
+                "Wysyłka "
+                + (self._wysylki.pozycje[0].nazwa if self._wysylki else "JPK")
+                + " zakończona — sprawdź szczegóły na ekranie „VAT i JPK”.",
             )
             self._pokaz()
 
@@ -552,6 +581,9 @@ class EkranWysylkiMiesiaca(QWidget):
     def _pokaz_wysylki(self, wysylki: WysylkiMiesiaca) -> None:
         self._wysylki = wysylki
         jpk, ksef = wysylki.pozycje
+        # Tytuł panelu Z danych, nie z GUI: `PozycjaWysylki.nazwa` mówi
+        # JPK_V7M, JPK_V7K albo „JPK” (metoda nieznana) — decyzja kroku 5.
+        self._panel_jpk.ustaw_tytul(jpk.nazwa)
         self._panel_jpk.ustaw(jpk)
         self._panel_ksef.ustaw(ksef)
         self._ustaw_stan_przyciskow()
@@ -654,8 +686,11 @@ class EkranWysylkiMiesiaca(QWidget):
             self._ustaw_stan_przyciskow()
         elif id_polecenia == _POL_WYSYLKI:
             self._wysylki = None
-            self._panel_jpk.oznacz_blad("Błąd odczytu — stan wysyłki JPK_V7M nieznany.")
+            self._panel_jpk.oznacz_blad("Błąd odczytu — stan wysyłki JPK nieznany.")
             self._panel_ksef.oznacz_blad("Błąd odczytu — stan wysyłki KSeF nieznany.")
+            self._ustaw_stan_przyciskow()
+        elif id_polecenia == _POL_DANE_KWARTAL:
+            self._dane_kwartalu = None
             self._ustaw_stan_przyciskow()
         elif id_polecenia == _POL_DANE_JPK:
             self._dane_jpk = None
@@ -679,6 +714,12 @@ class EkranWysylkiMiesiaca(QWidget):
         self._przycisk_pokaz.setEnabled(not zajety)
         self._pole_okres.setEnabled(not zajety)
 
+        pozycja_jpk = self._wysylki.pozycje[0] if self._wysylki else None
+        self._przycisk_wyslij.setText(
+            "Zatwierdź i wyślij ("
+            + (pozycja_jpk.nazwa if pozycja_jpk is not None else "JPK")
+            + ")"
+        )
         mozna_wyslac = (
             not zajety
             and self._stan is not None
@@ -686,7 +727,8 @@ class EkranWysylkiMiesiaca(QWidget):
             and self._dane_jpk is not None
             and not self._stan.braki_konfiguracji
             and not self._problemy
-            and self._wysylki.pozycje[0].mozna_wyslac
+            and pozycja_jpk is not None
+            and pozycja_jpk.mozna_wyslac
         )
         self._przycisk_wyslij.setEnabled(mozna_wyslac)
         # Odhaczenie złożenia nie zależy od blokad wysyłki: dokument
@@ -733,12 +775,24 @@ class EkranWysylkiMiesiaca(QWidget):
             return
         okres = self._stan.okres
         srodowisko = srodowisko_wysylki_jpk(self._cfg)
+        # Krok 5 pokazuje tą pozycję, którą usługa wyliczyła z metody JPK:
+        # JPK_V7M dla podatnika miesięcznego, JPK_V7K dla kwartalnego —
+        # więc i wysyłka idzie tą samą drogą. Kwartalnikowi miesięczne
+        # kwoty z `_dane_jpk` kłamałyby o treści pliku: deklaracja V7K
+        # niesie sumy kwartału (`_dane_kwartalu`), a miesiące 1-2 kwartału
+        # samej deklaracji nie mają (art. 99 ust. 2 ustawy o VAT).
+        nazwa_pozycji = self._wysylki.pozycje[0].nazwa if self._wysylki else ""
+        kwartalna = nazwa_pozycji == "JPK_V7K"
+        if kwartalna and self._dane_kwartalu is None:
+            return
         dialog = PotwierdzenieWysylkiJPKDialog(
             okres,
-            self._dane_jpk,
+            self._dane_kwartalu.kwartal_dane if kwartalna else self._dane_jpk,
             srodowisko,
             parent=self,
             forma_prawna=self._cfg.forma_prawna,
+            rodzaj="JPK_V7K" if kwartalna else "JPK_V7M",
+            z_deklaracja=(self._dane_kwartalu.z_deklaracja if kwartalna else True),
         )
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
@@ -747,9 +801,13 @@ class EkranWysylkiMiesiaca(QWidget):
         self._kontekst.wyslij(
             self._watek,
             _POL_WYSLIJ,
-            potwierdzone_w_dialogu(self._watek, polecenia.wyslij_jpk_v7m),
+            potwierdzone_w_dialogu(
+                self._watek,
+                polecenia.wyslij_jpk_v7k if kwartalna else polecenia.wyslij_jpk_v7m,
+            ),
             okres,
-            opis=f"Wysyłka JPK_V7M za okres {okres} do bramki Ministerstwa Finansów",
+            opis=f"Wysyłka {'JPK_V7K' if kwartalna else 'JPK_V7M'} "
+            f"za okres {okres} do bramki Ministerstwa Finansów",
             srodowisko=srodowisko,
             tryb_autoryzacji=dialog.tryb_autoryzacji(),
             client=self._http_klient_testowy,

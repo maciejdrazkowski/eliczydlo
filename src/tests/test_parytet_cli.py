@@ -210,6 +210,19 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "wypisuje tę ścieżkę w `zus dra-kedu` i przyjmuje ją w `zlozenia "
         "dodaj --plik-zlozony`"
     ),
+    ("eliczydlo.uslugi.jpk", "podglad_v7k_wygenerowanego"): (
+        "podgląd JPK_V7K wygenerowanego za okres (tylko do odczytu); "
+        "CLI czyta ten sam plik przez `jpk podglad --plik`"
+    ),
+    ("eliczydlo.podatki.profil", "jpk_kwartalny"): (
+        "odczyt metody podatnika (tri-stan: kwartalna, miesięczna, nieznana) "
+        "dla ekranu VAT i JPK; tylko do odczytu, a zaległości i płatności "
+        "wołają ją wewnętrznie"
+    ),
+    ("eliczydlo.jpk.dane", "zbierz_kwartal"): (
+        "kwoty kwartału P_37-P_62 do potwierdzenia wysyłki JPK_V7K; CLI czyta "
+        "te same dane przy `jpk v7k` (generator woła `zbierz_kwartal`)"
+    ),
 }
 
 

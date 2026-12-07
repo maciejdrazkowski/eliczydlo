@@ -1,0 +1,12 @@
+{#- Wysyłka JPK_V7K: tylko dla czynnego podatnika VAT. Zlecenie trafia do kolejki, sieć ma worker. Odpowiednik _wysylka.html dla podatnika kwartalnego (art. 99 ust. 2 i 3 ustawy o VAT). -#}
+<p>Środowisko KSeF tej sesji: <strong>{{ srodowisko }}</strong>. Wysyłka jest NIEODWRACALNA i idzie przez kolejkę workera.</p>
+<form method="post" action="/vat-jpk/wyslij-v7k" hx-post="/vat-jpk/wyslij-v7k" hx-target="#zadanie-wysylki-v7k" class="nieodwracalne">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="token_operacji" value="{{ token_wysylki_v7k }}">
+  <input type="hidden" name="okres" value="{{ okres }}">
+  <input type="hidden" name="tryb" value="dane_autoryzujace">
+  <label for="potwierdzenie-wysylki-v7k">Aby potwierdzić, wpisz: <code>{{ fraza_wysylki_v7k }}</code></label>
+  <input type="text" id="potwierdzenie-wysylki-v7k" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false">
+  <button type="submit" class="nieodwracalny">Zleć wysyłkę JPK_V7K</button>
+</form>
+<div id="zadanie-wysylki-v7k" aria-live="polite"></div>

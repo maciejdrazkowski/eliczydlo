@@ -83,6 +83,7 @@ def platnosci(request: Request) -> Response:
                 "pozostalo": kwota_lub_tekst(dane.pozostalo, dane.pozostalo_tekst),
                 "zablokowane": dane.zablokowane,
                 "powod_blokady": dane.powod_blokady,
+                "informacje": list(dane.informacje),
             }
     return strona_ekranu(request, kon, "platnosci_miesiaca/platnosci.html", kontekst)
 

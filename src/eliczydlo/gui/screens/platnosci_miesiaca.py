@@ -300,15 +300,17 @@ class EkranPlatnosciMiesiaca(QWidget):
         )
 
         if not platnosci.pozycje:
-            self._baner.setText(f"Brak zobowiązań za {platnosci.okres}.")
+            baner = f"Brak zobowiązań za {platnosci.okres}."
         elif platnosci.zablokowane:
-            self._baner.setText(
+            baner = (
                 "Płatności są zablokowane do czasu akceptacji wysyłek: "
                 f"{platnosci.powod_blokady}. Wpłatę mimo to wolno zarejestrować i "
                 "zaksięgować już teraz (ekran „Podatki”)."
             )
         else:
-            self._baner.setText(f"Zobowiązania za {platnosci.okres}.")
+            baner = f"Zobowiązania za {platnosci.okres}."
+        # Wiersz informacyjny kwartalnika (nie zobowiązanie) idzie za banerem.
+        self._baner.setText(" ".join((baner, *platnosci.informacje)))
         self._ustaw_stan_przyciskow()
 
     def _wypelnij_tabele(self, pozycje: tuple[ZobowiazanieDoZaplaty, ...]) -> None:

@@ -292,6 +292,9 @@ def zestawienie(
 #: (`uslugi.podatki._zeznanie_obejmujace_wplate`) liczyły złożenie tak samo.
 WARUNEK_DRA = "kanal = 'zus_dra'"
 WARUNEK_JPK = "kanal = 'jpk_v7m' OR rodzaj = 'JPK_V7M'"
+#: Kwartalny JPK_V7K: gałąź widoku z migracji 0057 (wysyłki produkcyjne
+#: `jpk_v7k_wysylka`) albo złożenie odnotowane ręcznie o rodzaju JPK_V7K.
+WARUNEK_JPK_V7K = "kanal = 'jpk_v7k' OR rodzaj = 'JPK_V7K'"
 #: Zeznanie liniowe PIT-36L: obowiązek zaległości i zeznanie, do którego wchodzi
 #: odliczona składka zdrowotna oraz zaliczki PIT.
 WARUNEK_PIT36L = "upper(replace(replace(rodzaj, ' ', ''), '-', '')) = 'PIT36L'"

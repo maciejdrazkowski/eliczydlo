@@ -354,6 +354,66 @@ def obowiazujacy_na_koniec_roku(conn: sqlite3.Connection, rok: int) -> ProfilPod
     return obowiazujacy(conn, date(rok, 12, 31))
 
 
+def dni_okresu(okres: str, od_dzialalnosci: date) -> tuple[date, date]:
+    """Dni, o które pytamy przy rozstrzyganiu stanu podatnika w miesiącu
+    `okres` ('RRRR-MM'): PIERWSZY dzień okresu (przycięty do początku
+    działalności) i OSTATNI dzień okresu. Dwa, nie trzydzieści: rejestracja
+    albo zmiana profilu w trakcie miesiąca obejmuje CAŁY miesiąc (ta sama
+    konwencja co `obowiazujacy_dla_okresu` wyżej), więc stan pierwszego
+    i ostatniego dnia opisuje cały miesiąc. Upublicznione dla `uslugi
+    .zaleglosci.jpk_dotyczy_okresu`, które pyta o te same dwa dni — dwie
+    prywatne kopie tej pary rozjechałyby się przy pierwszej zmianie."""
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    pierwszy = date(rok, miesiac, 1)
+    rok_n, miesiac_n = (rok + 1, 1) if miesiac == 12 else (rok, miesiac + 1)
+    ostatni = date(rok_n, miesiac_n, 1) - timedelta(days=1)
+    return max(pierwszy, od_dzialalnosci), ostatni
+
+
+def jpk_kwartalny(
+    conn: sqlite3.Connection, okres: str, od_dzialalnosci: date
+) -> bool | None:
+    """Czy w `okres` obowiązuje profil CZYNNY z częstotliwością JPK
+    „kwartalna” (JPK_V7K: plik z ewidencją za każdy miesiąc, deklaracja
+    kwartalna w pliku za ostatni miesiąc kwartału — art. 99 ust. 2 i 3
+    ustawy o VAT, t.j. Dz.U. 2026 poz. 1263).
+
+    TRI-STAN, nie bool: `True` — kwartalna; `False` — miesięczna; `None`
+    — metody NIE WOLNO wybrać, bo choć jeden z dni `dni_okresu` nie jest
+    objęty profilem czynnym (brak profilu albo status nieczynny) i częstotliwości
+    nie da się odczytać. Wołający przy `None` ODMAWIA wyboru metody
+    z komunikatem o tym, co uzupełnić — nigdy nie zamienia `None` na
+    ciche założenie miesięczne (reguła „program nie zgaduje”).
+
+    Publiczna, bo tę samą wiedzę o metodzie podatnika pokazują ekran VAT
+    i JPK, płatności, terminarz i zaległości — jedno miejsce decyduje,
+    czy miesiąca dotyczy JPK_V7M, czy JPK_V7K. Przed przeniesieniem
+    z `uslugi.zaleglosci` funkcja zwracała bool i brak profilu znaczył
+    „miesięczna” — dokładnie to zgadywanie, które tri-stan zamyka."""
+    metody: list[str | None] = []
+    for dzien in dni_okresu(okres, od_dzialalnosci):
+        try:
+            profil = obowiazujacy(conn, dzien)
+        except PodatkiError as blad:
+            if blad.kod != "podatki.brak_profilu":
+                raise
+            metody.append(None)
+            continue
+        # Status nieczynny mówi „JPK ten miesiąc nie dotyczy” (o to pyta
+        # osobno `uslugi.zaleglosci.jpk_dotyczy_okresu`); częstotliwości z
+        # takiego profilu nie wolno tu odczytywać, bo deklarowałaby metodę
+        # dla miesiąca, którego jej metoda nie obejmuje.
+        if profil.status_vat != "czynny":
+            metody.append(None)
+            continue
+        metody.append(profil.czestotliwosc_jpk)
+    if "kwartalna" in metody:
+        return True
+    if None in metody:
+        return None
+    return False
+
+
 def obowiazujacy_dla_okresu(
     conn: sqlite3.Connection,
     pierwszy_dzien_okresu: date,

@@ -83,6 +83,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pobierz_dane_profili_ubezpieczeniowych",
         "pobierz_dane_pulpitu",
         "pobierz_dane_rozliczenia_rocznego",
+        "pobierz_dane_kwartalu_v7k",
         "pobierz_dane_skladki_zdrowotnej",
         "pobierz_dane_zaliczki",
         "pobierz_decyzje_propozycji_bankowe",
@@ -159,12 +160,14 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
 
 ODCZYTY_SERWERA: frozenset[str] = frozenset(
     {
+        "czy_metoda_kwartalna",
         "pobierz_dane_firmy",
         "pobierz_diagnostyke",
         "pobierz_opis_srodowiska",
         "pobierz_podmioty_rejestru",
         "pobierz_stan_kopii",
         "podglad_jpk_wygenerowanego",
+        "podglad_jpk_v7k_wygenerowanego",
         "podglad_upo_wysylki",
     }
 )
@@ -192,6 +195,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "generuj_jpk_kr_pd",
     "generuj_jpk_pkpir",
     "generuj_jpk_st",
+    "generuj_jpk_v7k",
     "generuj_jpk_v7m",
     "importuj_mt940_i_eksportuj",
     "odlicz_strate",
@@ -275,6 +279,7 @@ _ZAPISY_Z_OPISEM: dict[str, OpisZapisu] = {
     # Wniosek o certyfikat KSeF: siec jak pull i wysylka wychodzi z serwera,
     # certyfikat z kluczem trafia do sekretow podmiotu na serwerze.
     "wniosek_certyfikat_ksef": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
+    "wyslij_jpk_v7k": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     "wyslij_jpk_v7m": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     # Odpowiednik `wystaw_fakture` z napisami formularza (ta sama droga co
     # rodzaj kolejki `faktura_wystaw`); klienta KSeF dokłada serwer.
@@ -337,6 +342,7 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "wystaw_fakture_z_formularza",
         "wystaw_fakture_z_planu",
         "wznow_plan_faktury",
+        "wyslij_jpk_v7k",
         "wyslij_jpk_v7m",
         "zamknij_miesiac",
         "zamknij_rok",

@@ -19,7 +19,7 @@
   {{ tabela(kolumny_zakupu, zakup, "Brak wpisów w rejestrze zakupów.", "rejestr-zakupow") }}
 </section>
 <section aria-labelledby="naglowek-sum">
-  <div class="karta-naglowek"><h2 id="naglowek-sum">Sumy do JPK_V7M</h2></div>
+  <div class="karta-naglowek"><h2 id="naglowek-sum">Sumy z rejestrów VAT (P_37–P_62)</h2></div>
   <div class="kafelki kafelki-wyliczen" id="sumy-jpk">
     {% for etykieta, wartosc in sumy %}
     <div class="kafelek">
@@ -32,6 +32,18 @@
 
 <div class="siatka-2">
   <section aria-labelledby="naglowek-v7m">
+    {% if kwartalna is none %}
+    <div class="karta-naglowek"><h2 id="naglowek-v7m"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plik"/></svg>JPK za {{ okres }} (metoda rozliczenia VAT nieznana)</h2></div>
+    {{ komunikat("uwaga", "Brak profilu podatkowego obejmującego cały wybrany okres — program nie może rozstrzygnąć metody (miesięczna albo kwartalna, art. 99 ust. 2 i 3 ustawy o VAT, t.j. Dz.U. 2026 poz. 1263), więc generacja, podgląd i wysyłka JPK są wyłączone. CO UZUPEŁNIĆ: ekran kartoteki „Profile podatkowe” — dodaj profil czynnego podatnika VAT z częstotliwością JPK obejmujący ten okres.") }}
+    {% elif kwartalna %}
+    <div class="karta-naglowek"><h2 id="naglowek-v7m"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plik"/></svg>JPK_V7K za {{ okres }} (metoda kwartalna)</h2></div>
+    <p>Profil podatnika rozlicza VAT kwartalnie (art. 99 ust. 2 i 3 ustawy o VAT): plik JPK_V7K za ten miesiąc niesie ewidencję miesiąca{% if ostatni_miesiac_kwartalu %} oraz deklarację za cały kwartał{% else %}, a deklaracja kwartalna pójdzie w pliku za ostatni miesiąc kwartału{% endif %}.</p>
+    <div class="wiersz-przyciskow">
+      {{ przycisk_pobrania("/vat-jpk/generuj-v7k", token_v7k, "Wygeneruj JPK_V7K i pobierz", [("okres", okres)]) }}
+      <a class="przycisk" href="/vat-jpk/podglad?okres={{ okres }}&amp;typ=jpk-v7k">Podgląd JPK_V7K z pliku programu</a>
+    </div>
+    {{ formularz_wgrywania("/vat-jpk/podglad-plik", token_podgladu, "plik-podglad-jpk", ".xml", "8 MiB", "Podgląd JPK z pliku", [("typ", "jpk")]) }}
+    {% else %}
     <div class="karta-naglowek"><h2 id="naglowek-v7m"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plik"/></svg>JPK_V7M za {{ okres }}</h2></div>
     <div class="wiersz-przyciskow">
       {{ przycisk_pobrania("/vat-jpk/generuj-v7m", token_v7m, "Wygeneruj JPK_V7M i pobierz", [("okres", okres)]) }}
@@ -39,6 +51,7 @@
       <a class="przycisk" href="/vat-jpk/podglad?okres={{ okres }}&amp;typ=jpk">Podgląd JPK_V7M z pliku programu</a>
     </div>
     {{ formularz_wgrywania("/vat-jpk/podglad-plik", token_podgladu, "plik-podglad-jpk", ".xml", "8 MiB", "Podgląd JPK_V7M z pliku", [("typ", "jpk")]) }}
+    {% endif %}
     {% if raport %}
     {{ komunikat("ok" if raport_zgodne else "uwaga", "Uzgodnienie KPIR ↔ JPK") }}
     <pre class="raport">{{ raport }}</pre>
@@ -46,16 +59,22 @@
   </section>
 
   <section aria-labelledby="naglowek-wysylki">
-    <div class="karta-naglowek"><h2 id="naglowek-wysylki"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#wysylka"/></svg>Wysyłka JPK_V7M do e-bramki</h2></div>
+    <div class="karta-naglowek"><h2 id="naglowek-wysylki"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#wysylka"/></svg>Wysyłka {% if kwartalna is none %}JPK{% elif kwartalna %}JPK_V7K{% else %}JPK_V7M{% endif %} do e-bramki</h2></div>
     {% if not wysylka_dotyczy %}
     {{ komunikat("uwaga", nie_dotyczy_wysylki) }}
     {% else %}
+    {% if kwartalna is none %}
+    {{ komunikat("uwaga", "Metoda rozliczenia VAT nieznana (brak profilu obejmującego cały okres) — wysyłka JPK jest wyłączona. Uzupełnij profil na ekranie kartoteki „Profile podatkowe”.") }}
+    {% elif kwartalna %}
+    {% include "vat_jpk/_wysylka_v7k.html" %}
+    {% else %}
     {% include "vat_jpk/_wysylka.html" %}
+    {% endif %}
     {% endif %}
   </section>
 </div>
 {% else %}
-<p class="pusty-stan">Wybierz miesiąc u góry strony, aby zobaczyć rejestry VAT, sumy i JPK_V7M.</p>
+<p class="pusty-stan">Wybierz miesiąc u góry strony, aby zobaczyć rejestry VAT, sumy i JPK.</p>
 {% endif %}
 
 <div class="siatka-2">
