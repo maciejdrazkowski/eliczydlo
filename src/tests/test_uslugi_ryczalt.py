@@ -84,9 +84,11 @@ def _dodaj(
     punkt: str = "1",
     dowod: str = "FV/1",
     data_uzyskania=date(2026, 3, 1),
-    data_wpisu=date(2026, 3, 2),
+    data_wpisu=None,
     dzisiaj=DZISIAJ,
 ):
+    # Domyślnie wpis tego samego dnia co uzyskanie: data wpisu nie może być
+    # wcześniejsza niż data uzyskania (`ryczalt.data_uzyskania_po_wpisie`).
     return uslugi_ryczalt.dodaj_przychod(
         conn,
         kontekst=kontekst_testowy(),
@@ -94,7 +96,7 @@ def _dodaj(
         kwota=Decimal(kwota),
         punkt=punkt,
         numer_dowodu=dowod,
-        data_wpisu=data_wpisu,
+        data_wpisu=data_uzyskania if data_wpisu is None else data_wpisu,
         dzisiaj=dzisiaj,
     )
 
