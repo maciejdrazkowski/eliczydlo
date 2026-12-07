@@ -467,7 +467,8 @@ def _opis_zakupu(prefiks: str, nazwa: str, ogon: str) -> str:
     kursu) zostają w całości."""
     wolne = MAKS_OPIS_KPIR - len(prefiks) - len(ogon)
     if len(nazwa) > wolne:
-        nazwa = nazwa[: max(wolne - 1, 0)] + "…"
+        # Przy `wolne <= 0` nawet samo „…” nie mieści się w limicie: nazwa znika w całości.
+        nazwa = nazwa[: wolne - 1] + "…" if wolne >= 1 else ""
     return prefiks + nazwa + ogon
 
 

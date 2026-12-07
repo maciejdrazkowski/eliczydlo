@@ -612,3 +612,21 @@ def test_import_uslug_z_flaga_srodka_idzie_do_k40_k41(conn, cfg):
         (f,),
     ).fetchone()
     assert (k40_41[0], k40_41[1], k40_41[2], k40_41[3], k40_41[4]) == ("12300.00", "2829.00", None, None, 1)
+
+
+def test_opis_zakupu_bez_miejsca_na_nazwe_nie_dopisuje_wielokropka():
+    # Prefiks i ogon wypełniają cały limit: nazwa znika, a opis ma dokładnie limit znaków.
+    prefiks = "P" * 100
+    ogon = "O" * (kpir_model.MAKS_OPIS_KPIR - 100)
+    opis = kpir_model._opis_zakupu(prefiks, "Dostawca", ogon)
+    assert opis == prefiks + ogon
+    assert len(opis) == kpir_model.MAKS_OPIS_KPIR
+    assert "\u2026" not in opis
+
+
+def test_opis_zakupu_z_jednym_wolnym_znakiem_skraca_do_wielokropka():
+    prefiks = "P" * 100
+    ogon = "O" * (kpir_model.MAKS_OPIS_KPIR - 101)
+    opis = kpir_model._opis_zakupu(prefiks, "Dostawca", ogon)
+    assert opis == prefiks + "\u2026" + ogon
+    assert len(opis) == kpir_model.MAKS_OPIS_KPIR
