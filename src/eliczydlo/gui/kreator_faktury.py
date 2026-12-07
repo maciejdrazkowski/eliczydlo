@@ -95,6 +95,8 @@ from eliczydlo.faktury.model import (
     STAWKI_DOPUSZCZONE,
     DaneFaktury,
     PozycjaFaktury,
+    dzien_kursu_pit,
+    dzien_kursu_vat,
     podsumuj_pozycje,
 )
 from eliczydlo.gui import polecenia, powloka, styl
@@ -116,6 +118,8 @@ from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 _POL_SZKIC = "kreator_szkic"
 _POL_SPRAWDZ_NIP = "kreator_sprawdz_nip"
 _POL_WYSTAW = "kreator_wystaw"
+_POL_KURS_VAT = "kreator_kurs_vat"
+_POL_KURS_PIT = "kreator_kurs_pit"
 _POL_STAN_POLECENIA = "kreator_stan_polecenia"
 _POL_WPIS_WYSTAWIENIA = "kreator_wpis_wystawienia"
 _POL_WPIS_ODRZUCENIA = "kreator_wpis_odrzucenia"
@@ -252,7 +256,20 @@ class KreatorFakturyDialog(QDialog):
         pasek_nip.addWidget(self._przycisk_sprawdz_nip)
 
         formularz_kontrahent = QFormLayout()
-        formularz_kontrahent.addRow("NIP nabywcy:", pasek_nip)
+        self._pole_kraj_nabywcy = QLineEdit("PL")
+        self._pole_kraj_nabywcy.setMaxLength(2)
+        self._pole_kraj_nabywcy.setToolTip(
+            "Dwuliterowy kod ISO kraju nabywcy, np. PL albo DE. Dla nabywcy z Polski zostaw PL."
+        )
+        self._combo_rodzaj_id = QComboBox()
+        self._combo_rodzaj_id.addItems(["nip", "vat_ue", "nr_id"])
+        self._combo_rodzaj_id.setToolTip(
+            "nip: krajowy NIP. vat_ue: numer VAT UE nabywcy z UE, bez prefiksu kraju. "
+            "nr_id: identyfikator podatkowy spoza UE."
+        )
+        formularz_kontrahent.addRow("Identyfikator nabywcy:", pasek_nip)
+        formularz_kontrahent.addRow("Kraj nabywcy (ISO):", self._pole_kraj_nabywcy)
+        formularz_kontrahent.addRow("Rodzaj identyfikatora:", self._combo_rodzaj_id)
         formularz_kontrahent.addRow("", self._etykieta_weryfikacji)
         formularz_kontrahent.addRow("Nazwa:", self._pole_nazwa)
         formularz_kontrahent.addRow("Adres, linia 1:", self._pole_adres_l1)
@@ -301,6 +318,37 @@ class KreatorFakturyDialog(QDialog):
         self._pole_sprzedawca_adres_l1 = QLineEdit()
         self._pole_sprzedawca_adres_l2 = QLineEdit()
 
+        self._pole_waluta = QLineEdit("PLN")
+        self._pole_waluta.setMaxLength(3)
+        self._pole_waluta.setToolTip(
+            "Kod ISO waluty faktury, np. EUR. PLN to faktura krajowa bez kursów NBP."
+        )
+        self._pole_kurs_vat = QLineEdit()
+        self._pole_kurs_vat.setPlaceholderText("kurs, np. 4,2500")
+        self._pole_tabela_vat = QLineEdit()
+        self._pole_tabela_vat.setPlaceholderText("tabela, np. 172/A/NBP/2026")
+        self._pole_data_kursu_vat = QLineEdit()
+        self._pole_data_kursu_vat.setPlaceholderText("data publikacji RRRR-MM-DD")
+        self._pole_kurs_pit = QLineEdit()
+        self._pole_kurs_pit.setPlaceholderText("kurs, np. 4,2600")
+        self._pole_tabela_pit = QLineEdit()
+        self._pole_tabela_pit.setPlaceholderText("tabela, np. 172/A/NBP/2026")
+        self._pole_data_kursu_pit = QLineEdit()
+        self._pole_data_kursu_pit.setPlaceholderText("data publikacji RRRR-MM-DD")
+        self._przycisk_kurs_vat = QPushButton("Pobierz kurs VAT z NBP")
+        self._przycisk_kurs_vat.clicked.connect(lambda: self._pobierz_kurs("vat"))
+        self._przycisk_kurs_pit = QPushButton("Pobierz kurs KPiR z NBP")
+        self._przycisk_kurs_pit.clicked.connect(lambda: self._pobierz_kurs("pit"))
+        pasek_kurs_vat = QHBoxLayout()
+        pasek_kurs_vat.addWidget(self._pole_kurs_vat)
+        pasek_kurs_vat.addWidget(self._pole_tabela_vat)
+        pasek_kurs_vat.addWidget(self._pole_data_kursu_vat)
+        pasek_kurs_vat.addWidget(self._przycisk_kurs_vat)
+        pasek_kurs_pit = QHBoxLayout()
+        pasek_kurs_pit.addWidget(self._pole_kurs_pit)
+        pasek_kurs_pit.addWidget(self._pole_tabela_pit)
+        pasek_kurs_pit.addWidget(self._pole_data_kursu_pit)
+        pasek_kurs_pit.addWidget(self._przycisk_kurs_pit)
         formularz_naglowek = QFormLayout()
         formularz_naglowek.addRow("Miejsce wystawienia:", self._pole_miejsce)
         formularz_naglowek.addRow("Data wystawienia:", self._data_wystawienia)
@@ -308,6 +356,9 @@ class KreatorFakturyDialog(QDialog):
         formularz_naglowek.addRow("Termin płatności:", self._termin_platnosci)
         formularz_naglowek.addRow("Tryb VAT:", self._combo_tryb_vat)
         formularz_naglowek.addRow("", self._checkbox_usluga_budowlana)
+        formularz_naglowek.addRow("Waluta faktury:", self._pole_waluta)
+        formularz_naglowek.addRow("Kurs VAT (art. 31a ustawy o VAT):", pasek_kurs_vat)
+        formularz_naglowek.addRow("Kurs KPiR (art. 11a ustawy o PIT):", pasek_kurs_pit)
         formularz_naglowek.addRow("Adres sprzedawcy, linia 1:", self._pole_sprzedawca_adres_l1)
         formularz_naglowek.addRow("Adres sprzedawcy, linia 2:", self._pole_sprzedawca_adres_l2)
         grupa_naglowek = QGroupBox("Dane faktury")
@@ -586,6 +637,15 @@ class KreatorFakturyDialog(QDialog):
                 tryb_vat=self._combo_tryb_vat.currentText(),
                 usluga_budowlana=self._checkbox_usluga_budowlana.isChecked(),
                 termin_platnosci=self._termin_wybrany(),
+                waluta=self._pole_waluta.text().strip(),
+                nabywca_kod_kraju=self._pole_kraj_nabywcy.text().strip(),
+                nabywca_rodzaj_id=self._combo_rodzaj_id.currentText(),
+                kurs_vat=self._pole_kurs_vat.text(),
+                tabela_vat=self._pole_tabela_vat.text(),
+                data_publikacji_vat=self._pole_data_kursu_vat.text(),
+                kurs_pit=self._pole_kurs_pit.text(),
+                tabela_pit=self._pole_tabela_pit.text(),
+                data_publikacji_pit=self._pole_data_kursu_pit.text(),
             ),
             pozycje,
         )
@@ -762,7 +822,58 @@ class KreatorFakturyDialog(QDialog):
             "nabywca_adres_l2": self._pole_adres_l2.text(),
             "tryb_vat": self._combo_tryb_vat.currentText(),
             "usluga_budowlana": self._checkbox_usluga_budowlana.isChecked(),
+            "waluta": self._pole_waluta.text().strip(),
+            "nabywca_kod_kraju": self._pole_kraj_nabywcy.text().strip(),
+            "nabywca_rodzaj_id": self._combo_rodzaj_id.currentText(),
+            "kurs_vat": self._pole_kurs_vat.text(),
+            "tabela_vat": self._pole_tabela_vat.text(),
+            "data_publikacji_vat": self._pole_data_kursu_vat.text(),
+            "kurs_pit": self._pole_kurs_pit.text(),
+            "tabela_pit": self._pole_tabela_pit.text(),
+            "data_publikacji_pit": self._pole_data_kursu_pit.text(),
         }
+
+    def _pobierz_kurs(self, tryb: str) -> None:
+        """Kurs NBP na kliknięcie użytkownika (`tryb` "vat" albo "pit"). Dzień szukania
+        wyznacza domena (`dzien_kursu_vat` / `dzien_kursu_pit`), nie okno. Wynik to
+        propozycja wpisana w pola kursu: wystawienie jest zatwierdzeniem."""
+        waluta = self._pole_waluta.text().strip()
+        if not waluta or waluta == "PLN":
+            QMessageBox.warning(
+                self, "Kurs NBP", "Faktura w PLN nie ma kursu NBP. Podaj walutę, np. EUR."
+            )
+            return
+        data_wystawienia = _data_z_pola(self._data_wystawienia)
+        data_sprzedazy = _data_z_pola(self._data_sprzedazy)
+        if tryb == "vat":
+            dzien = dzien_kursu_vat(data_sprzedazy, data_wystawienia)
+            id_polecenia = _POL_KURS_VAT
+        else:
+            dzien = dzien_kursu_pit(data_sprzedazy, data_wystawienia)
+            id_polecenia = _POL_KURS_PIT
+        self._kontekst.wyslij(
+            self._watek,
+            id_polecenia,
+            polecenia.pobierz_kurs_nbp,
+            waluta=waluta,
+            na_dzien=dzien,
+            client=self._http,
+            opis=f"Pobranie kursu NBP ({tryb}) dla {waluta} na dzień {dzien.isoformat()}",
+        )
+
+    def _pokaz_kurs(self, id_polecenia: object, wynik) -> None:
+        if wynik.blad is not None:
+            QMessageBox.warning(self, "Kurs NBP", wynik.komunikat)
+            return
+        if id_polecenia == _POL_KURS_VAT:
+            pola = (self._pole_kurs_vat, self._pole_tabela_vat, self._pole_data_kursu_vat)
+        else:
+            pola = (self._pole_kurs_pit, self._pole_tabela_pit, self._pole_data_kursu_pit)
+        kurs_pole, tabela_pole, data_pole = pola
+        kurs_pole.setText(wynik.kurs_do_wpisania or "")
+        tabela_pole.setText(wynik.tabela or "")
+        data_pole.setText(wynik.data_publikacji.isoformat() if wynik.data_publikacji else "")
+        QMessageBox.information(self, "Kurs NBP", wynik.komunikat)
 
     def _wyslij_zdalnie(self, nip: str, *, potwierdzono_9a: bool, termin_platnosci: date | None) -> None:
         """Okno zdalne: serwer dostaje napisy formularza i sam buduje dane,
@@ -973,6 +1084,8 @@ class KreatorFakturyDialog(QDialog):
             return
         if id_polecenia == _POL_SZKIC:
             self._pokaz_wznowienie(wynik)
+        elif id_polecenia in (_POL_KURS_VAT, _POL_KURS_PIT):
+            self._pokaz_kurs(id_polecenia, wynik)
         elif id_polecenia == _POL_SPRAWDZ_NIP:
             self._ustaw_zajety(False)
             self._pokaz_wynik_weryfikacji(wynik)
