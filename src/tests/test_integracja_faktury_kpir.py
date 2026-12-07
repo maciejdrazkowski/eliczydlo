@@ -29,11 +29,12 @@ from decimal import Decimal
 import httpx
 import pytest
 
+from eliczydlo.bledy import FakturyError
 from eliczydlo.core import db
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import wystaw as faktury_wystaw
-from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
+from eliczydlo.faktury.model import DaneFaktury, DaneZaliczki, Podmiot, PozycjaFaktury
 from eliczydlo.kpir import eksport as kpir_eksport
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.uslugi import faktury as uslugi_faktury
@@ -611,6 +612,80 @@ def test_wystaw_i_zaksieguj_przenosi_rachunek_do_pdf_nie_tylko_do_wystaw(conn, c
     tresc_pdf = _tekst_widoczny_w_pdf(wynik.sciezka_pdf)
     assert b"PL61 1090 1014 0000 0712 1981 2874" in tresc_pdf  # IBAN w grupach po cztery
     assert b"Bank Testowy" in tresc_pdf
+
+def _zbuduj_zaliczke(numer: str) -> DaneFaktury:
+    """Zaliczka na zamówienie 1000,00 zł netto (23%): zapłata 123,00 zł brutto."""
+    return DaneFaktury(
+        numer=numer,
+        data_wystawienia=date(2026, 8, 25),
+        data_sprzedazy=date(2026, 8, 25),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=_SPRZEDAWCA,
+        nabywca=Podmiot(nip="1111111111", nazwa="Gmina Testowa", adres_l1="ul. Urzędowa 5", adres_l2="00-002 Testowo"),
+        tryb_vat="vat",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Projekt instalacji",
+                ilosc=Decimal("1"),
+                jm="szt",
+                cena_netto=Decimal("1000.00"),
+                stawka_vat="23",
+            ),
+        ),
+        zaliczka=DaneZaliczki(kwota_zaplaty=Decimal("123.00"), stawka="23"),
+    )
+
+
+def test_zaliczka_przez_usluge_bez_kpir_z_wierszem_vat_z_kwot_zaliczki(conn, cfg, kontekst):
+    """ZAL przez `wystaw_i_zaksieguj(seria="ZAL")`: numer z serii ZAL, brak
+    wpisu w KPiR (zaliczka nie jest przychodem, art. 14 ust. 3 pkt 1 ustawy o
+    PIT), wiersz rejestru VAT z kwot zaliczki w miesiącu otrzymania (netto 100,00,
+    podatek 23,00; K_P = 123,00 × 23 / 123 = 23,00, liczone ręcznie)."""
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        wynik = uslugi_faktury.wystaw_i_zaksieguj(
+            cfg,
+            conn,
+            _zbuduj_zaliczke,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="online",
+            srodowisko="test",
+            http=client,
+            kontekst=kontekst,
+            seria="ZAL",
+        )
+
+    assert wynik.dane.numer == "ZAL/2026/1"
+    assert wynik.kpir_wpis_id is None
+    assert conn.execute(
+        "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'"
+    ).fetchone()[0] == 0
+    conn.row_factory = sqlite3.Row
+    rejestr = conn.execute(
+        "SELECT okres, k_19, k_20 FROM rejestr_vat_sprzedaz WHERE id = ?",
+        (wynik.rejestr_vat_id,),
+    ).fetchone()
+    assert (rejestr["okres"], rejestr["k_19"], rejestr["k_20"]) == ("2026-08", "100.00", "23.00")
+
+
+def test_zaliczka_w_serii_fv_jest_odmowa(conn, cfg, kontekst):
+    """Treść zaliczki przy serii FV to błąd: program nie zamienia jej po cichu
+    na zwykłą fakturę (`wystaw.py`, sprawdzenie zgodności serii)."""
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        with pytest.raises(FakturyError, match="serii"):
+            uslugi_faktury.wystaw_i_zaksieguj(
+                cfg,
+                conn,
+                _zbuduj_zaliczke,
+                rok=2026,
+                nabywca_nip="1111111111",
+                tryb="online",
+                srodowisko="test",
+                http=client,
+                kontekst=kontekst,
+                seria="FV",
+            )
+
 
 def _dane_z_przelomem(numer: str) -> DaneFaktury:
     """Usługa wykonana 28.09, faktura wystawiona 20.10 — przypadek
