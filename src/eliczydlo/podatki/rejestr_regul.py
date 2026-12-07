@@ -77,6 +77,15 @@ from hashlib import sha256
 #: 1 stycznia do 31 grudnia), bo o tym, czy kwota „obowiązuje" w danym
 #: roku, rozstrzyga rok podatkowy, nie rok składkowy.
 ZAKRES_INFORMACYJNY = "informacyjny"
+#: `WEZWANIA` — reguła czytana wyłącznie przy sporządzaniu wezwania do
+#: zapłaty (`faktury.wezwanie`). Okna są PÓŁROCZNE, jak obwieszczenia M.P.,
+#: więc roku kalendarzowego nie da się mieć kompletnego w grudniu poprzedzającym.
+#: Dlatego reguła nie wchodzi do inwentarza gotowości roku (`inwentarz`).
+#: Kompletności pilnuje `obowiazujaca`: dzień bez obwieszczenia to odmowa
+#: `PodatkiError`, nigdy stara stawka. Poza stemplem `wersja_regul` (filtr
+#: `zakres ==`), więc żadna kwota podatkowa i żaden stempel miesiąca nie
+#: zależy od odsetek za opóźnienie w transakcjach handlowych.
+ZAKRES_WEZWANIA = "wezwania"
 ZAKRES_MIESIECZNY = "miesieczny"
 ZAKRES_ROCZNY = "roczny"
 ZAKRES_CIT = "cit"
@@ -196,10 +205,11 @@ RYCZALT_STAWKA_PKT_7 = "ryczalt_stawka_pkt_7"
 #: procentowych mniej) ma osobne stawki w każdym obwieszczeniu i świadomie
 #: nie ma klucza: program wytwarza wezwania wierzyciela z faktur własnej
 #: sprzedaży, a o tym, że dłużnikiem jest podmiot publiczny leczniczy,
-#: rozstrzyga człowiek, nie odczyt faktury. Wariant informacyjny: odsetki
-#: wchodzą do dokumentu wezwania, żadna kwota podatkowa i żaden stempel
-#: miesiąca nie zależy od tej reguły. Okna są PÓŁROCZNE, dokładnie jak
-#: okna obwieszczeń (1 stycznia do 30 czerwca, 1 lipca do 31 grudnia).
+#: rozstrzyga człowiek, nie odczyt faktury. Zakres `ZAKRES_WEZWANIA`: odsetki
+#: wchodzą do dokumentu wezwania, a żadna kwota podatkowa i żaden stempel
+#: miesiąca od nich nie zależy. Okna są PÓŁROCZNE, dokładnie jak okna
+#: obwieszczeń (1 stycznia do 30 czerwca, 1 lipca do 31 grudnia). Dzień bez
+#: obwieszczenia odmawia `obowiazujaca`; gotowość roku ich nie liczy.
 ODSETEKI_HANDLOWE_STOPA = "odsetki_handlowe_stopa"
 
 REGULY: tuple[Regula, ...] = (
@@ -730,9 +740,10 @@ REGULY: tuple[Regula, ...] = (
             "poz. 1790), pkt 2: 15,75% w stosunku rocznym dla transakcji, "
             "w których dłużnikiem nie jest podmiot publiczny będący "
             "podmiotem leczniczym. Tekst obwieszczenia z API ELI "
-            "(api.sejm.gov.pl/eli/acts/MP/2024/1106)"
+            "(api.sejm.gov.pl/eli/acts/MP/2024/1106); ogłoszone w M.P. "
+            "27.12.2024 r.; okno obowiązywania 1.01.2025–30.06.2025"
         ),
-        zakres=ZAKRES_INFORMACYJNY,
+        zakres=ZAKRES_WEZWANIA,
     ),
     Regula(
         klucz=ODSETEKI_HANDLOWE_STOPA,
@@ -748,7 +759,7 @@ REGULY: tuple[Regula, ...] = (
             "Tekst obwieszczenia z API ELI "
             "(api.sejm.gov.pl/eli/acts/MP/2025/602)"
         ),
-        zakres=ZAKRES_INFORMACYJNY,
+        zakres=ZAKRES_WEZWANIA,
     ),
     Regula(
         klucz=ODSETEKI_HANDLOWE_STOPA,
@@ -764,7 +775,7 @@ REGULY: tuple[Regula, ...] = (
             "Tekst obwieszczenia z API ELI "
             "(api.sejm.gov.pl/eli/acts/MP/2025/1257)"
         ),
-        zakres=ZAKRES_INFORMACYJNY,
+        zakres=ZAKRES_WEZWANIA,
     ),
     Regula(
         klucz=ODSETEKI_HANDLOWE_STOPA,
@@ -782,7 +793,7 @@ REGULY: tuple[Regula, ...] = (
             "stawki na okres bez obwieszczenia. Tekst obwieszczenia z API ELI "
             "(api.sejm.gov.pl/eli/acts/MP/2026/642)"
         ),
-        zakres=ZAKRES_INFORMACYJNY,
+        zakres=ZAKRES_WEZWANIA,
     ),
 )
 
@@ -1030,16 +1041,29 @@ class StanKlucza:
         return na_dzien >= self.pierwsza_zakodowana.obowiazuje_od
 
 
-def inwentarz(na_dzien: date) -> tuple[StanKlucza, ...]:
-    """Stan wszystkich kluczy rejestru na zadany dzień, klucz po kluczu.
+def _klucze_gotowosci() -> tuple[str, ...]:
+    """Klucze, do których gotowość ROKU się stosuje: wszystkie poza tymi,
+    których każda reguła ma zakres `ZAKRES_WEZWANIA`. Odsetki mają okna
+    półroczne, więc rok kalendarzowy nie da się mieć kompletnego
+    w grudniu poprzedzającym; ich kompletności pilnuje `obowiazujaca`."""
+    return tuple(
+        k
+        for k in klucze_regul()
+        if any(r.zakres != ZAKRES_WEZWANIA for r in REGULY if r.klucz == k)
+    )
 
-    Istnieje po to, żeby pytanie „czego programowi brakuje na następny rok"
+
+def inwentarz(na_dzien: date) -> tuple[StanKlucza, ...]:
+    """Stan kluczy podlegających gotowości roku na zadany dzień, klucz po kluczu.
+
+    Istnieje po to, żeby pytanie „czego programowi brakuje na następny rok”
     dało się zadać MASZYNIE, a nie czytelnikowi pliku. Akapit w
     dokumencie starzeje się po cichu w dniu, w którym ktoś dopisze
     regułę; ta funkcja czyta ten sam `REGULY`, którym program liczy, więc
-    zestarzeć się nie może."""
+    zestarzeć się nie może. Klucze z wyłącznie `ZAKRES_WEZWANIA` są poza
+    inwentarzem (patrz `_klucze_gotowosci`)."""
     wynik: list[StanKlucza] = []
-    for klucz in klucze_regul():
+    for klucz in _klucze_gotowosci():
         wszystkie = [r for r in REGULY if r.klucz == klucz]
         try:
             biezaca: Regula | None = obowiazujaca(klucz, na_dzien)
