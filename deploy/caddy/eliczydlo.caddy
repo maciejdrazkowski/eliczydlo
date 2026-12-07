@@ -49,6 +49,17 @@ eliczydlo.kowalski.example {
 			header_up X-Real-IP {remote_host}
 		}
 	}
+	# wgrywanie partii plików FA(3) (import historii; limit aplikacji 8 MiB,
+	# `Ekran.limity_wgrywania` w web/trasy/import_historii.py). Blok stoi
+	# PRZED ogólnym `handle` (Caddy dopasowuje `handle` w kolejności).
+	handle /import-historii/* {
+		request_body {
+			max_size 9MiB
+		}
+		reverse_proxy unix//run/eliczydlo-sock/web.sock {
+			header_up X-Real-IP {remote_host}
+		}
+	}
 	handle {
 		request_body {
 			max_size 1MiB

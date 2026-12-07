@@ -3905,7 +3905,11 @@ def odnotuj_zlozenie_dra_kedu(
 
 
 def podglad_importu_faktur(
-    cfg: Konfiguracja, conn: sqlite3.Connection, pliki: list[tuple[str, bytes]]
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    pliki: list[tuple[str, bytes]],
+    *,
+    kontekst: Kontekst,
 ) -> uslugi_import_historii.PodgladImportu:
     """Podgląd partii plików FA(3) bez żadnego zapisu — to samo, co
     CLI `import-historii fa3` bez `--zatwierdz`. Okno i strona wołają
@@ -3927,7 +3931,11 @@ def zatwierdz_import_faktur(
 
 
 def pobierz_import_historii(
-    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int | None
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    rok: int | None,
+    *,
+    kontekst: Kontekst,
 ) -> tuple[uslugi_import_historii.WierszImportu, ...]:
     """Rejestr `faktura_import` dla listy w oknie i na stronie; `rok`
     (`None` = wszystkie lata) zawęża jak CLI `import-historii lista`."""

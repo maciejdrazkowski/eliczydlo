@@ -224,6 +224,32 @@ def zatwierdz_faktury_fa3(
         raise NieprawidloweDaneError(
             f"Zatwierdzenie odmówione, pliki nieczytelne: {lista}", kod="import_historii.zly_plik"
         )
+    # Konflikt numeru (podgląd pokazuje go jako uwagę przy „nowa"): numer
+    # obecny w rejestrze z INNYM NIP-em nabywcy to odmowa CAŁEGO
+    # zatwierdzenia — plik opisuje inną fakturę niż ten sam numer w
+    # rejestrze, więc ślepe wstawienie drugiego wiersza (na które pozwala
+    # UNIQUE (numer, nabywca_nip)) zaciążyłoby historię. Sprawdzenie idzie
+    # po świeżym odczycie bazy i po partii, nie po uwagach podglądu.
+    w_rejestrze: dict[str, set[str | None]] = {}
+    for numer, nip in conn.execute("SELECT numer, nabywca_nip FROM faktura_import").fetchall():
+        w_rejestrze.setdefault(str(numer), set()).add(nip)
+    konflikty: list[str] = []
+    w_partii: dict[str, set[str | None]] = {}
+    for wiersz in podglad.wiersze:
+        if wiersz.stan != STAN_NOWA:
+            continue
+        faktura = sparsowane[wiersz.nazwa_pliku]
+        znane = w_rejestrze.get(faktura.numer, set()) | w_partii.get(faktura.numer, set())
+        inne = sorted(str(nip) for nip in znane if nip is not None and nip != faktura.nabywca_nip)
+        if inne:
+            konflikty.append(f"{faktura.numer}: rejestr ma ten numer dla NIP {', '.join(inne)}")
+        w_partii.setdefault(faktura.numer, set()).add(faktura.nabywca_nip)
+    if konflikty:
+        raise NieprawidloweDaneError(
+            "Zatwierdzenie odmówione, numer już w rejestrze dla innego nabywcy "
+            f"({'; '.join(konflikty)}). Popraw numer w pliku albo nie importuj tej faktury.",
+            kod="import_historii.konflikt_numeru",
+        )
     zawartosci = dict(pliki)
     with operacja(conn, kontekst):
         with transakcja(conn):

@@ -3,7 +3,9 @@
 Zakres: wyłącznie pliki FA(3) w wersji v1-0E (przestrzeń nazw wzoru
 `http://crd.gov.pl/wzor/2025/06/25/13775/`, ta sama co schemat
 `core/schematy_xsd/schemat_FA(3)_v1-0E.xsd`), rodzaj `VAT` (faktura
-podstawowa). Inna wersja wzoru, plik spoza schemy albo korekta/zaliczka to
+podstawowa) i waluta PLN. Inna wersja wzoru, plik spoza schemy,
+korekta/zaliczka albo waluta obca (bez przeliczenia wpisałaby do jednego
+rejestru kwoty w różnych pieniądzach) to
 ODMOWA z komunikatem (`NieprawidloweDaneError`), nigdy zgadywanie: te pliki
 opisują historię księgową, więc ślepe dopasowanie pól byłoby defektem.
 
@@ -166,6 +168,12 @@ def czytaj_fa3(zawartosc: bytes, *, sciezka_xsd: Path) -> FakturaZImportu:
     data_sprzedazy = _data(p_6, "P_6 (data sprzedaży)") if p_6 is not None else data_wystawienia
 
     waluta = _tekst_opcjonalny(fa, "f:KodWaluty") or "PLN"
+    if waluta != "PLN":
+        raise _odmow(
+            f"XML FA(3): KodWaluty={waluta!r} — ta wersja importu czyta "
+            "wyłącznie faktury w PLN; kwoty w innym pieniądzu bez przeliczenia "
+            "nie trafiają do rejestru."
+        )
 
     sprzedawca_nip = _tekst(root.find("f:Podmiot1", _NS), "f:DaneIdentyfikacyjne/f:NIP")  # type: ignore[arg-type]
     nabywca_nip, nabywca_nazwa, nabywca_adres = _podmiot2(root)

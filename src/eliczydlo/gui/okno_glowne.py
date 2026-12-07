@@ -49,6 +49,7 @@ from eliczydlo.gui.screens.dokumenty import EkranDokumenty
 from eliczydlo.gui.screens.faktury_sprzedaz import EkranFakturySprzedazy
 from eliczydlo.gui.screens.faktury_zakup import EkranFakturyZakupu
 from eliczydlo.gui.screens.historia import EkranHistoria
+from eliczydlo.gui.screens.import_historii import EkranImportHistorii
 from eliczydlo.gui.screens.kontrahenci import EkranKontrahenci
 from eliczydlo.gui.screens.kontrola_miesiaca import EkranKontrolaMiesiaca
 from eliczydlo.gui.screens.ksiega import EkranKsiega
@@ -306,6 +307,7 @@ _GRUPY: tuple[Grupa, ...] = (
                 "profile_ubezpieczeniowe",
                 TYLKO_KPIR,
             ),
+            Pozycja("Import historii", "historia", "import_historii"),
         ),
     ),
     Grupa("Historia", "historia", "historia"),
@@ -606,6 +608,7 @@ class OknoGlowne(QMainWindow):
         self._ekran_faktury = EkranFakturySprzedazy(cfg, watek, stan)
         self._ekran_faktury_zakupu = EkranFakturyZakupu(cfg, watek, stan)
         self._ekran_kontrahenci = EkranKontrahenci(cfg, watek)
+        self._ekran_import_historii = EkranImportHistorii(cfg, watek)
         self._ekran_srodki_trwale = EkranSrodkiTrwale(cfg, watek)
         self._ekran_podatki = EkranPodatki(cfg, watek, stan) if kpir else None
         self._ekran_rachunki_bankowe = EkranRachunkiBankowe(cfg, watek)
@@ -666,6 +669,7 @@ class OknoGlowne(QMainWindow):
             "faktury_sprzedaz": self._ekran_faktury,
             "faktury_zakup": self._ekran_faktury_zakupu,
             "kontrahenci": self._ekran_kontrahenci,
+            "import_historii": self._ekran_import_historii,
             "srodki_trwale": self._ekran_srodki_trwale,
             "podatki": self._ekran_podatki,
             "rachunki_bankowe": self._ekran_rachunki_bankowe,

@@ -144,6 +144,8 @@ MAPA: dict[str, Wpis] = {
     # na ekranie Backup).
     "zrob_kopie_przed_aktualizacja": Wpis("ustawienia", "5"),
     "wniosek_certyfikat_ksef": Wpis("ustawienia", "5"),
+    # Import historii z innego programu (FA(3) do rejestru `faktura_import`).
+    "zatwierdz_import_faktur": Wpis("import_historii", "5"),
 }
 
 

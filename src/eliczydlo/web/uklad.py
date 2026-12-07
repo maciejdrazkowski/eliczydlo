@@ -44,6 +44,7 @@ IKONY_EKRANOW: dict[str, str] = {
     "rachunki_bankowe": "karta",
     "profile_podatkowe": "suwaki",
     "profile_ubezpieczeniowe": "tarcza",
+    "import_historii": "archiwum",
     "historia": "historia",
     "centrum_podmioty": "budynek",
     "centrum_ustawienia_firmy": "teczka",
