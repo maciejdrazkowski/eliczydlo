@@ -312,7 +312,7 @@ def test_wysylka_nie_dotyczy_firmy_niebedacej_czynnym_podatnikiem(klient, konto,
         "/vat-jpk/wyslij", data=_dane(csrf, okres=OKRES, potwierdzenie=f"WYSLIJ JPK {OKRES}", tryb="dane_autoryzujace")
     )
     assert odp.status_code == 409
-    assert "nie dotyczy tej firmy" in odp.text
+    assert podatki_profil.TEKST_VAT_NIE_DOTYCZY in odp.text
     assert _zadania(baza_ksiegowa) == []  # nic nie zlecono, nic nie wyszło
 
 
@@ -378,7 +378,7 @@ def test_wysylka_v7k_nie_dotyczy_firmy_niebedacej_czynnym_podatnikiem(klient, ko
         "/vat-jpk/wyslij-v7k", data=_dane(csrf, okres=OKRES, potwierdzenie=f"WYSLIJ JPK_V7K {OKRES}", tryb="dane_autoryzujace")
     )
     assert odp.status_code == 409
-    assert "nie dotyczy tej firmy" in odp.text
+    assert podatki_profil.TEKST_VAT_NIE_DOTYCZY in odp.text
     assert _zadania(baza_ksiegowa) == []  # nic nie zlecono, nic nie wyszło
 
 
