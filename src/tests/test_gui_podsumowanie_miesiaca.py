@@ -10,6 +10,8 @@ nie jest „aktualnym wynikiem”.
 
 from __future__ import annotations
 
+from datetime import date
+
 import pytest
 
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
@@ -49,7 +51,7 @@ def _cfg(tmp_path) -> Konfiguracja:
                 "data_urodzenia": "1990-01-01",
                 "email": "test@example.com",
             },
-            "dzialalnosc": {"data_rozpoczecia": "2026-07-14"},
+            "dzialalnosc": {"data_rozpoczecia": date(ROK, 7, 14)},
             "sciezki": {"eksport": "eksport", "baza_danych": "test.db", "biezace": "biezace"},
             "ksef": {"srodowisko_domyslne": "test"},
             "podatki": {},
