@@ -379,6 +379,10 @@ def test_brak_zbiegu_tytulow_odmawia_dochodu(tmp_path, conn):
     )
     _wpis(conn, miesiac="2026-01", przychod="20000.00", koszty="0.00")
     zamkniecie.zamknij_miesiac(conn, "2026-01")
+    # Kasowanie od liści: zakres składek i ulga wiszą na okresie, okres na
+    # ubezpieczonym — w innej kolejności FOREIGN KEY odmawia.
+    conn.execute("DELETE FROM zakres_skladek_okresu")
+    conn.execute("DELETE FROM ulga_skladkowa")
     conn.execute("DELETE FROM okres_ubezpieczenia")
     conn.execute("DELETE FROM ubezpieczony")
     conn.commit()

@@ -104,7 +104,9 @@ def test_karta_progi_pokazuje_os_i_terminy(klient, csrf_sesji, ustawienia, baza_
     odp = klient.get("/podatki?okres=2026-09&rok=2026&karta=progi")
     assert odp.status_code == 200
     tekst = tekst_strony(odp)
-    assert 'id="tabela-progi"' in tekst
+    # `tekst_strony` obcina znaczniki, więc asercja trzyma się TREŚCI tabeli
+    # (wiersz progu skali), nie atrybutów.
+    assert "Próg skali podatkowej" in tekst
     assert "Progi i terminy" in tekst  # zakładka
     # Kwoty progów prosto z rejestru reguł na 2026.
     assert "14 100,00 zł" in tekst  # limit odliczenia składki (M.P. 2025 poz. 1274)
