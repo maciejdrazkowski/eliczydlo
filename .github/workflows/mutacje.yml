@@ -138,9 +138,9 @@ jobs:
           biegy = int(zestaw.get("tests", "0"))
           pominiete = int(zestaw.get("skipped", "0"))
           if biegy == 0 or pominiete:
-              print(f"BŁĄD KONFIGURACJI: z listy biegło {biegy} testów, pominiętych {pominiete}. Pominięty test nie dowodzi niczego.")
+              print(f"BŁĄD KONFIGURACJI: uruchomionych testów: {biegy}, pominiętych: {pominiete}. Pominięty test nie dowodzi niczego.")
               sys.exit(1)
-          print(f"MUTACJA PRZEŻYŁA: wszystkie {biegy} testy z listy przeszły. Test nie wykrywa tej mutacji, trzeba go poprawić.")
+          print(f"MUTACJA PRZEŻYŁA: wszystkie testy z listy przeszły (uruchomionych: {biegy}). Test nie wykrywa tej mutacji, trzeba go poprawić.")
           PY
           if ! python "$RUNNER_TEMP/junit_ocena.py" "$RUNNER_TEMP/junit.xml" | tee -a "$GITHUB_STEP_SUMMARY"; then
             exit 1
