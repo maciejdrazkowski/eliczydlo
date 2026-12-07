@@ -1398,7 +1398,7 @@ def test_wznow_wyslana_bez_numeru_w_sesji_zostawia_plan_i_nie_wysyla(repo, capsy
     try:
         # Próba zamknięta (nie otwarta): wznowienie nie rozstrzyga, tylko czyta numer z sesji.
         polaczenie.execute("UPDATE proba_wysylki_ksef SET zakonczono_ts = rozpoczeto_ts, wynik = 'blad'")
-        polaczenie.execute("UPDATE faktura_sprzedazy SET status = 'wyslana' WHERE numer = 'FV/2026/2'")
+        polaczenie.execute("UPDATE faktura_sprzedazy SET status = 'wyslana', ksef_session_ref = 'SESJA-TESTOWA' WHERE numer = 'FV/2026/2'")
         polaczenie.commit()
     finally:
         polaczenie.close()
@@ -1423,7 +1423,7 @@ def test_wznow_wyslana_z_numerem_z_sesji_domyka_bez_wysylki(repo, capsys, monkey
     try:
         # Próba zamknięta (nie otwarta): wznowienie nie rozstrzyga, tylko czyta numer z sesji.
         polaczenie.execute("UPDATE proba_wysylki_ksef SET zakonczono_ts = rozpoczeto_ts, wynik = 'blad'")
-        polaczenie.execute("UPDATE faktura_sprzedazy SET status = 'wyslana' WHERE numer = 'FV/2026/2'")
+        polaczenie.execute("UPDATE faktura_sprzedazy SET status = 'wyslana', ksef_session_ref = 'SESJA-TESTOWA' WHERE numer = 'FV/2026/2'")
         polaczenie.commit()
     finally:
         polaczenie.close()
@@ -1451,7 +1451,7 @@ def test_wznow_bez_sieci_przy_wyslana_daje_odmowe_a_nie_slad_stosu(repo, capsys,
     polaczenie = sqlite3.connect(repo / "dane" / "k.db")
     try:
         polaczenie.execute("UPDATE proba_wysylki_ksef SET zakonczono_ts = rozpoczeto_ts, wynik = 'blad'")
-        polaczenie.execute("UPDATE faktura_sprzedazy SET status = 'wyslana' WHERE numer = 'FV/2026/2'")
+        polaczenie.execute("UPDATE faktura_sprzedazy SET status = 'wyslana', ksef_session_ref = 'SESJA-TESTOWA' WHERE numer = 'FV/2026/2'")
         polaczenie.commit()
     finally:
         polaczenie.close()
@@ -1499,13 +1499,12 @@ def test_wznow_swieza_wystawiana_bez_proby_odmawia_zanim_wystawienie_przerwie_si
     może wciąż trwać (numer, XML, biała lista), więc wznowienie odmawia bez wysyłki."""
     from eliczydlo.ksef import wyslij as ksef_wyslij
 
-    _baza_do_wystawienia(repo, capsys)
-    assert _uruchom(repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", "2026-07-01") == 0
-    capsys.readouterr()
-    polaczenie = db.polacz(repo / "dane" / "k.db")
+    _przerwana_wysylka_planu(repo, capsys, monkeypatch)
+    # Stan przed otwarciem próby: faktura `robocza` jest, próby nie ma, plan jest świeży.
+    polaczenie = sqlite3.connect(repo / "dane" / "k.db")
     try:
-        uslugi_kartoteka.oznacz_wystawiana(polaczenie, 1, kontekst=kontekst_testowy("test"))
-        uslugi_kartoteka.zwiaz_plan_z_faktura(polaczenie, 1, "FV/2026/2")
+        polaczenie.execute("DELETE FROM proba_wysylki_ksef")
+        polaczenie.commit()
     finally:
         polaczenie.close()
     wyslano: list[object] = []
@@ -1516,16 +1515,13 @@ def test_wznow_swieza_wystawiana_bez_proby_odmawia_zanim_wystawienie_przerwie_si
     assert _zapytaj(repo, "SELECT status FROM plan_faktury")[0]["status"] == "wystawiana"
 
 
-def test_zwiazanie_planu_z_faktura_drugi_raz_nie_dopisuje_dziennika(repo, capsys):
+def test_zwiazanie_planu_z_faktura_drugi_raz_nie_dopisuje_dziennika(repo, capsys, monkeypatch):
     """LOW 9: `zbuduj_dane` jest wołane dwa razy przy jednym wystawieniu, więc wiązanie planu
     z fakturą idzie dwa razy. Drugie wywołanie na tej samej fakturze ma być bez skutku: jeden
     wpis dziennika, jedno powiązanie."""
-    _baza_do_wystawienia(repo, capsys)
-    assert _uruchom(repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", "2026-07-01") == 0
-    capsys.readouterr()
+    _przerwana_wysylka_planu(repo, capsys, monkeypatch)
     polaczenie = db.polacz(repo / "dane" / "k.db")
     try:
-        uslugi_kartoteka.oznacz_wystawiana(polaczenie, 1, kontekst=kontekst_testowy("test"))
         uslugi_kartoteka.zwiaz_plan_z_faktura(polaczenie, 1, "FV/2026/2")
         uslugi_kartoteka.zwiaz_plan_z_faktura(polaczenie, 1, "FV/2026/2")
     finally:
