@@ -45,6 +45,7 @@ from eliczydlo.gui.screens.centrum_diagnostyka import EkranCentrumDiagnostyka
 from eliczydlo.gui.screens.centrum_podmioty import EkranCentrumPodmioty
 from eliczydlo.gui.screens.centrum_ustawienia_firmy import EkranCentrumUstawieniaFirmy
 from eliczydlo.gui.screens.cit import EkranCit
+from eliczydlo.gui.screens.jpk_kr_pd import EkranJpkKrPd
 from eliczydlo.gui.screens.dokumenty import EkranDokumenty
 from eliczydlo.gui.screens.faktury_sprzedaz import EkranFakturySprzedazy
 from eliczydlo.gui.screens.faktury_zakup import EkranFakturyZakupu
@@ -290,6 +291,7 @@ _GRUPY: tuple[Grupa, ...] = (
             # Podatek dochodowy od osób prawnych — odpowiednik pozycji
             # „Podatki" powyżej, tylko dla spółki.
             Pozycja("Podatek CIT", "podatki", "cit", TYLKO_KSIEGI_HANDLOWE),
+            Pozycja("JPK_KR_PD", "podatki", "jpk_kr_pd", TYLKO_KSIEGI_HANDLOWE),
             Pozycja("VAT i JPK", "wyliczenia", "vat_jpk"),
             # Rezerwa przy wpłatach i zestawienie „należne a wpłacone"
             # — dla OBU form prawnych: JDG liczy PIT i składkę, spółka
@@ -661,6 +663,7 @@ class OknoGlowne(QMainWindow):
             EkranSprawozdanie(cfg, watek) if ksiegi_handlowe else None
         )
         self._ekran_cit = EkranCit(cfg, watek) if ksiegi_handlowe else None
+        self._ekran_jpk_kr_pd = EkranJpkKrPd(cfg, watek) if ksiegi_handlowe else None
 
         # Klucz -> widget. Zastępuje dwudziestotrzygałęziowy łańcuch
         # `if nazwa == "..."`, który stał tu wcześniej: łańcuch dopasowywał
@@ -713,6 +716,7 @@ class OknoGlowne(QMainWindow):
             "obroty_salda": self._ekran_obroty_salda,
             "sprawozdanie": self._ekran_sprawozdanie,
             "cit": self._ekran_cit,
+            "jpk_kr_pd": self._ekran_jpk_kr_pd,
         }
         ekrany: dict[str, QWidget] = {
             klucz: widget

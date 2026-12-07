@@ -1685,15 +1685,19 @@ def potwierdz_zera_jpk_kr_pd(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int, pola: Sequence[str], *, kontekst: Kontekst
 ) -> StanZer:
     """Zapisuje w dzienniku potwierdzenie zer w podanych polach RPD."""
-    return uslugi_jpk_kr_pd.potwierdz_zera(conn, okres_id, pola, kontekst=kontekst)
+    return uslugi_jpk_kr_pd.potwierdz_zera(cfg, conn, okres_id, pola, kontekst=kontekst)
 
 
-def stan_zer_jpk_kr_pd(cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int) -> StanZer:
+def stan_zer_jpk_kr_pd(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int, *, kontekst: Kontekst
+) -> StanZer:
     """Które zera RPD czekają na potwierdzenie, a które są już potwierdzone."""
     return uslugi_jpk_kr_pd.stan_zer(conn, okres_id)
 
 
-def podglad_jpk_kr_pd(cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int) -> PodgladKrPd:
+def podglad_jpk_kr_pd(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int, *, kontekst: Kontekst
+) -> PodgladKrPd:
     """Podgląd wygenerowanego JPK_KR_PD za okres — sumy z samego pliku."""
     return uslugi_jpk_kr_pd.podglad_zapisanego(cfg, conn, okres_id)
 

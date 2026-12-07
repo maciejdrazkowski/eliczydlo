@@ -27,6 +27,7 @@ from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import kr_pd as jpk_kr_pd
 from eliczydlo.ksiegi.model import OkresObrotowy, okres_po_id
+from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 
 ENCJA_PLIKU = "jpk_kr_pd"
 ENCJA_ZER = "jpk_kr_pd_zera"
@@ -87,6 +88,16 @@ def _sciezka_pliku(cfg: Konfiguracja, okres: OkresObrotowy) -> Path:
     return katalog / f"JPK_KR_PD_{okres.data_od.isoformat()}_{okres.data_do.isoformat()}.xml"
 
 
+def _wymagaj_ksiag_handlowych(cfg: Konfiguracja) -> None:
+    """JPK_KR_PD dotyczy wyłącznie podmiotu na księgach handlowych. KPiR ma
+    własny JPK_PKPiR, więc odmowa idzie przed jakimkolwiek odczytem."""
+    if not prowadzi_ksiegi_handlowe(cfg):
+        raise KsiegiError(
+            "JPK_KR_PD dotyczy spółki prowadzącej księgi handlowe. Ten podmiot prowadzi KPiR.",
+            kod="ksiegi.jpk_kr_pd_tor_kpir",
+        )
+
+
 def _potwierdzone_zera(conn: sqlite3.Connection, okres_id: int) -> frozenset[str]:
     potwierdzone: set[str] = set()
     for wpis in dziennik.wpisy_encji(conn, encja=ENCJA_ZER, encja_id=okres_id):
@@ -110,6 +121,7 @@ def generuj(
     """Generuje JPK_KR_PD za okres. Odmowa z przyczyną, gdy cokolwiek nie
     przechodzi: okres, dekrety, konta, adres, zera bez potwierdzenia, plik
     istniejący bez `nadpisz`, błąd XSD."""
+    _wymagaj_ksiag_handlowych(cfg)
     with transakcja(conn):
         okres = okres_po_id(conn, okres_id)
         dane = jpk_kr_pd.zbierz(
@@ -198,6 +210,7 @@ def stan_zer(conn: sqlite3.Connection, okres_id: int) -> StanZer:
 
 
 def potwierdz_zera(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     okres_id: int,
     pola: Sequence[str],
@@ -207,6 +220,7 @@ def potwierdz_zera(
     """Zapisuje w dzienniku, że użytkownik potwierdza zero w podanych polach
     RPD za zamknięty okres. Niezerowe pole to odmowa: potwierdzać można
     wyłącznie zero, a nie kwotę."""
+    _wymagaj_ksiag_handlowych(cfg)
     if not pola:
         raise NieprawidloweDaneError("Nie podano pól RPD do potwierdzenia.", kod="ksiegi.jpk_kr_pd_brak_pol")
     nieznane = [p for p in pola if p not in jpk_kr_pd.POLA_RPD]

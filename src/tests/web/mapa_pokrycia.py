@@ -131,6 +131,8 @@ MAPA: dict[str, Wpis] = {
     "generuj_jpk_pkpir": Wpis("vat_jpk", "4"),
     "generuj_jpk_st": Wpis("vat_jpk", "4"),
     "wyslij_jpk_v7m": Wpis("vat_jpk", "4"),
+    "generuj_jpk_kr_pd": Wpis("jpk_kr_pd", "4"),
+    "potwierdz_zera_jpk_kr_pd": Wpis("jpk_kr_pd", "4"),
     # --- etap w3: bramka TESTOWA e-Deklaracji ---
     # Wysyłka ze strony idzie rodzajem `edeklaracje_wyslij_test_z_konfiguracji`: kwotę
     # autoryzującą czyta worker z config.toml [jpk], nie przechodzi przez żądanie ani kolejkę.

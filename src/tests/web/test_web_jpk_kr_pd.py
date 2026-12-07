@@ -1,0 +1,109 @@
+"""Ekran „JPK_KR_PD” na stronie: odmowy i skutki mutacji.
+
+Każdy test mutacji sprawdza SKUTEK: wpis w `dziennik_zdarzen` albo brak pliku
+za okres na dysku, a nie sam kod odpowiedzi. Odmowa to 409 i zero zmian.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.klienci import sesja as sesja_bazy
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from tests.web.dane_ekranow import ROK, liczba
+from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.pomocnicze import zaloguj
+
+TOKEN = "tokenTestowyJpkKrPd01"
+SPOLKA = pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+
+
+def _kontekst(ustawienia):
+    return sesja_bazy.nowy_kontekst(ustawienia.cfg.firma_nip, zrodlo="test", powod="test")
+
+
+def _okres(ustawienia, conn, *, zamknij: bool) -> int:
+    kontekst = _kontekst(ustawienia)
+    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=date(ROK, 1, 1))
+    okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa=str(ROK), data_od=date(ROK, 1, 1), data_do=date(ROK, 12, 31)
+    )
+    if zamknij:
+        uslugi_ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
+    return okres_id
+
+
+def _pliki_kr_pd(ustawienia) -> list[Path]:
+    katalog = ustawienia.cfg.sciezka("biezace")
+    return list(katalog.rglob("JPK_KR_PD_*.xml")) if katalog.exists() else []
+
+
+def _generuj(klient, csrf: str, okres_id: int):
+    return klient.post(
+        "/jpk-kr-pd/generuj",
+        data={"csrf": csrf, "token_operacji": TOKEN, "okres_id": str(okres_id)},
+    )
+
+
+def _potwierdz(klient, csrf: str, okres_id: int, pola: list[str]):
+    return klient.post(
+        "/jpk-kr-pd/potwierdz-zera",
+        data={"csrf": csrf, "token_operacji": TOKEN, "okres_id": str(okres_id), "pola": pola},
+    )
+
+
+def test_jdg_nie_ma_ekranu_jpk_kr_pd(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    zaloguj(klient, zegar)
+    assert klient.get("/jpk-kr-pd").status_code == 404
+
+
+@pokrywa_mutacje("generuj_jpk_kr_pd")
+@SPOLKA
+def test_generuj_przy_otwartym_okresie_odmawia_bez_zapisu(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    okres_id = _okres(ustawienia, baza_ksiegowa, zamknij=False)
+    przed = liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ?", "jpk.kr_pd.generuj")
+    odp = _generuj(klient, csrf_sesji, okres_id)
+    assert odp.status_code == 409
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ?", "jpk.kr_pd.generuj") == przed
+    assert _pliki_kr_pd(ustawienia) == []
+
+
+@pokrywa_mutacje("potwierdz_zera_jpk_kr_pd")
+@SPOLKA
+def test_potwierdzenie_zera_zostawia_wpis_w_dzienniku(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    okres_id = _okres(ustawienia, baza_ksiegowa, zamknij=True)
+    zapytanie = "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ? AND encja = ? AND encja_id = ?"
+    przed = liczba(baza_ksiegowa, zapytanie, "jpk.kr_pd.potwierdz_zera", "jpk_kr_pd_zera", okres_id)
+    odp = _potwierdz(klient, csrf_sesji, okres_id, ["K_1"])
+    assert odp.status_code == 200
+    assert "Potwierdzono zera w dzienniku: K_1." in odp.text
+    assert liczba(baza_ksiegowa, zapytanie, "jpk.kr_pd.potwierdz_zera", "jpk_kr_pd_zera", okres_id) == przed + 1
+
+
+@SPOLKA
+def test_potwierdzenie_nieznanego_pola_to_409_i_zero_zapisow(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    okres_id = _okres(ustawienia, baza_ksiegowa, zamknij=True)
+    przed = liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ?", "jpk.kr_pd.potwierdz_zera")
+    odp = _potwierdz(klient, csrf_sesji, okres_id, ["K_9"])
+    assert odp.status_code == 409
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ?", "jpk.kr_pd.potwierdz_zera") == przed
+
+
+@SPOLKA
+def test_zly_token_albo_brak_okresu_to_400(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    okres_id = _okres(ustawienia, baza_ksiegowa, zamknij=True)
+    assert klient.post(
+        "/jpk-kr-pd/generuj", data={"csrf": csrf_sesji, "token_operacji": "krotki", "okres_id": str(okres_id)}
+    ).status_code == 400
+    assert klient.post(
+        "/jpk-kr-pd/generuj", data={"csrf": csrf_sesji, "token_operacji": TOKEN, "okres_id": ""}
+    ).status_code == 400

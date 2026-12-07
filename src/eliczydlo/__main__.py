@@ -2597,7 +2597,9 @@ def _polecenie_jpk_kr_pd(args: argparse.Namespace) -> int:
             for ostrzezenie in wynik.ostrzezenia:
                 print(f"OSTRZEŻENIE: {ostrzezenie}")
         elif args.jpk_kr_pd_polecenie == "podglad":
-            podglad = klienci_polecenia.podglad_jpk_kr_pd(cfg, conn, args.okres_id)
+            podglad = klienci_polecenia.podglad_jpk_kr_pd(
+                cfg, conn, args.okres_id, kontekst=_kontekst(cfg, "jpk kr-pd podglad")
+            )
             print(f"JPK_KR_PD: {podglad.okres_od} – {podglad.okres_do}, urząd {podglad.kod_urzedu}")
             print(f"  Dziennik: {podglad.liczba_dekretow} dekretów, {podglad.liczba_zapisow} zapisów")
             print(f"  Ctrl: C_1={podglad.c_1} C_2={podglad.c_2} C_3={podglad.c_3} C_4={podglad.c_4} C_5={podglad.c_5}")
