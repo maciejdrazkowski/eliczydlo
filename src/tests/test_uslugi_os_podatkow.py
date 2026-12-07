@@ -13,11 +13,12 @@ Rachunek ręczny liczb w teście:
 
 Zamknięte miesiące księgi: styczeń–marzec 2026 (3 miesiące), dzień odczytu
 2026-04-10. Dochód miesiąca = przychod − koszty (składki społeczne przy
-zbiegu tytułów = 0). Tempo = dotychczasowa kwota / 3.
+zbiegu tytułów = 0). Tempo = suma z zamkniętych miesięcy / ich liczba.
 
 Prognoza przekroczenia: pierwszy miesiąc, w którym tempo narastająco
-PRZEKRACZA próg — podłoga z (próg/tempo) + 1; przy dosięgnięciu progu
-dokładnie („na progu") przekroczenie wypada miesiąc później."""
+PRZEKRACZA próg: floor(próg × miesiące / baza) + 1 w całych liczbach Decimal;
+przy dosięgnięciu progu dokładnie („na progu") przekroczenie wypada miesiąc
+później. Tempo ujemne albo zerowe nie daje miesiąca."""
 
 from __future__ import annotations
 
@@ -28,13 +29,13 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import PodatkiError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
-from eliczydlo.podatki.ubezpieczenie import BrakOkresuUbezpieczeniaError
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import os_podatkow
 from tests.conftest import NIP_TESTOWY, zasiej_zbieg_tytulow
@@ -387,8 +388,9 @@ def test_brak_zbiegu_tytulow_odmawia_dochodu(tmp_path, conn):
     conn.execute("DELETE FROM ubezpieczony")
     conn.commit()
 
-    with pytest.raises(BrakOkresuUbezpieczeniaError):
+    with pytest.raises(PodatkiError) as blad:
         os_podatkow.os_podatkow(_cfg(tmp_path), conn, ROK, dzisiaj=DZISIAJ)
+    assert blad.value.kod == "podatki.brak_okresu_ubezpieczenia"
 
 
 def test_miesiace_zamkniete_po_dniu_odczytu_nie_licza_sie(tmp_path, conn):
