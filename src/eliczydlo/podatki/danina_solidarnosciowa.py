@@ -14,7 +14,7 @@ obliczeniu NIEOBECNE, nie zaokrąglone do zera. Podatnik, który takie
 dochody miał, dostanie daninę ZANIŻONĄ. Ta luka jest nazwana w
 `formatuj_wydruk`, a nie przemilczona.
 
-Od daniny za rok 2027 katalog i ust. 2a pochodzą z ustawy z 5.11.2026
+Od daniny za rok 2027 katalog i ust. 2a pochodzą z ustawy
 (Dz.U. 2026 poz. 1585, art. 1 pkt 14 lit. a i b; art. 4 ust. 1 pkt 4: po
 raz pierwszy do daniny z terminem zapłaty 2.05.2028). Do daniny za rok 2026
 obowiązuje ust. 2 z t.j. Dz.U. 2026 poz. 592. Program nie odlicza niczego
@@ -231,8 +231,9 @@ def formatuj_wydruk(dane: DaninaSolidarnosciowa) -> str:
             f"Podstawa obliczenia daniny ({dane.podstawa_zrodlowa} zł, dochód "
             f"opodatkowany wg {forma_nazwa}) NIE PRZEKRACZA progu "
             f"{dane.prog} zł (art. 30h ust. 2 ustawy o PIT) — nadwyżka wynosi "
-            "0,00 zł, więc danina wynosi 0,00 zł. To jest normalny wynik dla "
-            "działalności o tej skali, nie brak danych."
+            "0,00 zł, więc danina wynosi 0,00 zł. Wynik liczy się z danych "
+            "programu (dochód z działalności); dochodu z umowy o pracę i innych "
+            "pozycji z zastrzeżeń niżej program nie zna."
         )
     else:
         werdykt = (
@@ -278,12 +279,13 @@ program NIE ujmuje poniższego:
   ewidencjonuje strat i nie rozstrzyga, czy dochód z tego roku jest już po ich odliczeniu.
 - Składki społeczne z działalności (art. 26 ust. 1 pkt 2 i 2a). Program
   przyjmuje je jako zero, bo przy zbiegu tytułów z umową o pracę ich nie ma.
-  W innej sytuacji kwota byłaby ZAWYŻONA.
-- Dochodu z umowy o pracę (PIT-11). Art. 27 ust. 1 obejmuje cały dochód skali,
-  także z umowy o pracę. Program tego dochodu nie sumuje, więc kwota jest
+  Przy innym tytule ubezpieczenia program odmawia obliczenia i nie podaje kwoty.
+- Dochodów ze skali z innych źródeł niż działalność (umowa o pracę, zlecenie,
+  najem opodatkowany skalą, emerytura, renta). Art. 27 ust. 1 obejmuje cały
+  dochód skali, a program tych dochodów nie sumuje, więc kwota jest
   ZANIŻONA, jeżeli łączny dochód przekracza próg. Przy zbliżeniu do
-  1 000 000 zł daninę trzeba przeliczyć ręcznie, z dochodem z umowy o pracę
-  po odliczeniu składek społecznych (PIT-11).
+  1 000 000 zł daninę trzeba przeliczyć ręcznie, z tymi dochodami po
+  odliczeniu składek społecznych (PIT-11).
 
 Składka zdrowotna na skali: program jej nie odlicza od podstawy daniny i
 zgodnie z ustawą: art. 30c ust. 2 pkt 2 lit. a obejmuje składkę tylko z

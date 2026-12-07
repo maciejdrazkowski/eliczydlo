@@ -145,6 +145,9 @@ def test_ponizej_progu_wydruk_mowi_wprost_ze_nie_nalezna(conn: sqlite3.Connectio
     assert "NIE JEST należna" in wydruk
     assert "50000" in wydruk
     assert "1000000" in wydruk
+    # Wynik z danych programu, nie „brak danych”: program nie zna dochodu z pracy.
+    assert "nie brak danych" not in wydruk
+    assert "program nie zna" in wydruk
 
 
 # --- stan normalny: danina należna, obie formy ----------------------------
@@ -447,5 +450,57 @@ def test_wydruk_2027_nazywa_straty_ip_box_i_dochod_z_umowy_o_prace(conn: sqlite3
     assert "ZAWYŻONA" in _punkt_wydruku(wydruk, "Straty z art. 9")
     assert "IP Box" in _punkt_wydruku(wydruk, "Dochodu z kapitałów")
     assert "ZANIŻONA" in _punkt_wydruku(wydruk, "Dochodu z kapitałów")
-    assert "ZAWYŻONA" in _punkt_wydruku(wydruk, "Składki społeczne z działalności")
-    assert "ZANIŻONA" in _punkt_wydruku(wydruk, "Dochodu z umowy o pracę")
+    assert "odmawia" in _punkt_wydruku(wydruk, "Składki społeczne z działalności")
+    assert "ZANIŻONA" in _punkt_wydruku(wydruk, "Dochodów ze skali z innych źródeł")
+
+
+def test_wydruk_liniowy_2026_mowi_o_odliczeniu_i_stratach_nierozstrzygnietych(
+    conn: sqlite3.Connection,
+):
+    """Wydruk roku 2026 na liniowym: składka zdrowotna jest odliczana do
+    limitu, a straty za 2026 wprost nierozstrzygnięte. Kwota tego nie pokaże,
+    więc sprawdzają to zdania w treści."""
+    rok = 2026
+    _profil(conn, forma_opodatkowania="liniowy")
+    _remanent_poczatkowy(conn, rok)
+    _zaksieguj_przychod(conn, f"{rok}-01", "1200000.00", 1)
+    _zamknij_rok(conn, rok)
+
+    wydruk = danina_solidarnosciowa.formatuj_wydruk(
+        danina_solidarnosciowa.wylicz(conn, rok)
+    )
+    # Akapity są łamane wierszami, więc zdanie sprawdza się po ujednoliceniu spacji.
+    zwykly = " ".join(wydruk.split())
+
+    assert "Na liniowym odlicza się składkę zdrowotną" in zwykly
+    assert "Składka zdrowotna na skali:" in zwykly
+    assert "nie rozstrzyga" in _punkt_wydruku(wydruk, "Straty z art. 9")
+
+
+@pytest.fixture
+def conn_bez_zbiegu(tmp_path):
+    """Jak `conn`, ale okres ubezpieczenia podatnika ma kod inny niż zbieg
+    tytułów 05 10 (tu 05 70)."""
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    zasiej_zbieg_tytulow(polaczenie, kod_tytulu="05 70 00")
+    yield polaczenie
+    polaczenie.close()
+
+
+def test_odmawia_dla_innego_tytulu_ubezpieczenia_nie_podaje_kwoty(
+    conn_bez_zbiegu: sqlite3.Connection,
+):
+    """Składki społeczne z działalności są zerem tylko przy zbiegu tytułów
+    05 10. Przy innym kodzie program nie podaje daniny z zerowymi składkami:
+    `wylicz` odmawia kodem, którym odmawia zaliczka PIT i DRA."""
+    rok = 2026
+    _profil(conn_bez_zbiegu, forma_opodatkowania="skala")
+    _remanent_poczatkowy(conn_bez_zbiegu, rok)
+    _zaksieguj_przychod(conn_bez_zbiegu, f"{rok}-01", "1200000.00", 1)
+    _zamknij_rok(conn_bez_zbiegu, rok)
+
+    with pytest.raises(PodatkiError) as blad:
+        danina_solidarnosciowa.wylicz(conn_bez_zbiegu, rok)
+
+    assert blad.value.kod == "podatki.zakres_skladek_nieobslugiwany"
