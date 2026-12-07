@@ -105,6 +105,12 @@ def test_kurs_nbp_odrzuca_pln_i_zly_numer_tabeli():
         KursNbp(waluta="EUR", kurs=Decimal("4.25"), tabela="171-A-NBP-2026", data_publikacji=date(2026, 8, 20))
 
 
+def test_kurs_nbp_zerowy_to_odmowa():
+    # Kurs 0 nie jest kursem: przy `<= 0` zmienionym na `< 0` przechodziłby cicho.
+    with pytest.raises(ValueError, match="skończoną liczbą dodatnią"):
+        KursNbp(waluta="EUR", kurs=Decimal("0"), tabela="171/A/NBP/2026", data_publikacji=date(2026, 8, 20))
+
+
 def test_wdt_przelicza_podstawe_po_kursie_vat_i_kpir():
     dane = _faktura(pozycje=(_poz("0 WDT", "1000.00"),))
 
