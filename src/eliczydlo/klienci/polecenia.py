@@ -2955,11 +2955,17 @@ def zapisz_stope_wypadkowa(
     )
 
 
-def lista_umow_placowych(conn: sqlite3.Connection) -> list[UmowaPlacowa]:
+def lista_umow_placowych(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> list[UmowaPlacowa]:
+    """Czysty odczyt kartoteki płacowej dla okna i strony (ta sama usługa co CLI)."""
     return uslugi_place.lista_umow_placowych(conn)
 
 
-def lista_stop_wypadkowych(conn: sqlite3.Connection) -> list[StopaWypadkowa]:
+def lista_stop_wypadkowych(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> list[StopaWypadkowa]:
+    """Czysty odczyt stóp wypadkowych płatnika dla okna i strony."""
     return uslugi_place.lista_stop_wypadkowych(conn)
 
 
