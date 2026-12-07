@@ -89,14 +89,14 @@ CREATE TABLE faktura_sprzedazy_nowa (
     koryguje_fakture_id INTEGER
         REFERENCES faktura_sprzedazy (id),
     typ_korekty INTEGER CHECK (typ_korekty IS NULL OR typ_korekty IN (1, 2, 3)),
-    CHECK (
-        (seria IN ('FV', 'ZAL', 'ROZ') AND koryguje_fakture_id IS NULL AND typ_korekty IS NULL)
-        OR (seria = 'FK' AND koryguje_fakture_id IS NOT NULL AND typ_korekty IS NOT NULL)
-    ),
     -- migracja 0052.
     offline_przypadek TEXT,
     -- migracja 0053.
     offline_przypadek_zakonczono TEXT,
+    CHECK (
+        (seria IN ('FV', 'ZAL', 'ROZ') AND koryguje_fakture_id IS NULL AND typ_korekty IS NULL)
+        OR (seria = 'FK' AND koryguje_fakture_id IS NOT NULL AND typ_korekty IS NOT NULL)
+    ),
     UNIQUE (seria, rok, nr_w_roku)
 );
 
