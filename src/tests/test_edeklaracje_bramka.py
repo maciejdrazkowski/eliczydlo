@@ -28,7 +28,6 @@ from eliczydlo.bledy import (
     KonfiguracjaError,
     NieprawidloweDaneError,
     OdpytywanieUPOError,
-    VatJpkError,
 )
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
@@ -394,9 +393,9 @@ def test_srodowisko_inne_niz_testowe_odmowa_przed_jakimkolwiek_polaczeniem(srodo
     straznik = _NigdyNieWolaj()
     klient = httpx.Client(transport=httpx.MockTransport(straznik))
 
-    with pytest.raises(VatJpkError, match="NIE wyśle"):
+    with pytest.raises(DeklaracjeError, match="NIE wyśle"):
         bramka.wyslij(_XML_ZEZNANIA, _dane(), srodowisko=srodowisko, client=klient)
-    with pytest.raises(VatJpkError):
+    with pytest.raises(DeklaracjeError):
         bramka.sprawdz_status(_REF, srodowisko=srodowisko, client=klient)
 
     assert straznik.wywolania == 0
@@ -424,11 +423,11 @@ def test_samo_przestawienie_srodowiska_dozwolonego_na_prod_dalej_odmawia(
     straznik = _NigdyNieWolaj()
     klient = httpx.Client(transport=httpx.MockTransport(straznik))
 
-    with pytest.raises(VatJpkError):
+    with pytest.raises(DeklaracjeError):
         bramka.wyslij(_XML_ZEZNANIA, _dane(), srodowisko="prod", client=klient)
     atrapa = _przyjecie()
     atrapa.klient = lambda: httpx.Client(transport=httpx.MockTransport(straznik))  # type: ignore[method-assign]
-    with pytest.raises(VatJpkError):
+    with pytest.raises(DeklaracjeError):
         _wyslij(_cfg(tmp_path), conn, plik_xml, atrapa, srodowisko="prod", okres="2026")
 
     assert straznik.wywolania == 0
@@ -807,9 +806,9 @@ def test_odmowa_produkcji_w_uslugach_przed_dziennikiem_i_siecia(tmp_path, conn, 
     atrapa = _przyjecie()
     atrapa.klient = lambda: httpx.Client(transport=httpx.MockTransport(straznik))  # type: ignore[method-assign]
 
-    with pytest.raises(VatJpkError):
+    with pytest.raises(DeklaracjeError):
         _wyslij(_cfg(tmp_path), conn, plik_xml, atrapa, srodowisko="prod", okres="2026")
-    with pytest.raises(VatJpkError):
+    with pytest.raises(DeklaracjeError):
         uslugi_edeklaracje.sprawdz_status_zeznania(
             conn, _REF, plik_xml, kontekst=kontekst_testowy(), srodowisko="prod", okres="2026"
         )

@@ -722,7 +722,7 @@ def test_odmowy_domenowe_strony_sa_w_rejestrze():
         and w.target.id == "ODMOWY_DOMENOWE"
     )
     klasy = [_rozwiaz(_nazwa_pelna(e, importy)) for e in krotka.elts]
-    assert len(klasy) >= 4 and all(isinstance(k, type) for k in klasy)
+    assert len(klasy) >= 2 and all(isinstance(k, type) for k in klasy)
     assert set(klasy) <= set(kodek.klasy_wyjatkow())
 
 class _ObcyBladError(RuntimeError):

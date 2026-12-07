@@ -56,6 +56,7 @@ def test_opis_odmowy_dodaje_wstep_wedlug_klasy_wyjatku_a_nie_jej_nazwy():
     class RokNiekompletnyBlad(KpirError):
         pass
 
-    assert opis_odmowy(KpirError("brak 03")) == "Rok nie jest jeszcze kompletny. brak 03."
-    assert opis_odmowy(RokNiekompletnyBlad("brak 03")).startswith("Rok nie jest jeszcze kompletny. ")
+    assert opis_odmowy(KpirError("brak 03", kod="kpir.rok_niekompletny")) == "Rok nie jest jeszcze kompletny. brak 03."
+    assert opis_odmowy(RokNiekompletnyBlad("brak 03", kod="kpir.rok_niekompletny")).startswith("Rok nie jest jeszcze kompletny. ")
     assert opis_odmowy(RuntimeError("Miesiąc zamknięty")) == "Miesiąc zamknięty."
+    assert opis_odmowy(KpirError("brak 03")) == "brak 03."
