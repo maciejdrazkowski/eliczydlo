@@ -205,13 +205,16 @@ python -m eliczydlo --config ../config.toml diagnostyka --help
 python -m eliczydlo --config ../config.toml kpir --help
 ```
 
-Najczęstsze grupy: `faktury`, `ksef`, `kpir`, `ksiegi`, `cit`, `podatki`, `jpk`, `rejestr-vat`, `bank`, `dokumenty`, `zus`, `backup`, `diagnostyka`, `rozliczenie`, `podmiot`. Pełną listę pokazuje `--help`, a opis każdej grupy `python -m eliczydlo <grupa> --help`.
+Najczęstsze grupy: `faktury`, `ksef`, `kpir`, `ksiegi`, `cit`, `podatki`, `jpk`, `rejestr-vat`, `bank`, `dokumenty`, `zus`, `backup`, `diagnostyka`, `rozliczenie`, `prognoza`, `podmiot`. Pełną listę pokazuje `--help`, a opis każdej grupy `python -m eliczydlo <grupa> --help`.
 
 ```bash
 python -m eliczydlo --config ../config.toml podatki urzady --szukaj bolesławiec
 python -m eliczydlo --config ../config.toml rozliczenie kalendarz --od 2026-01-01 --do 2026-12-31
 python -m eliczydlo --config ../config.toml podatki qr-przelew --okres 2026-08 --rodzaj vat
+python -m eliczydlo --config ../config.toml prognoza gotowki
 ```
+
+`prognoza gotowki` pokazuje saldo z wyciągów oraz wpływy i wydatki w oknach 30 i 90 dni; dzień prognozy podaje `--na-dzien RRRR-MM-DD`, a bez tej opcji jest to dzisiejsza data. W spółce z o.o. wydatki to zaliczka CIT (termin 20. dnia następnego miesiąca, przesunięty na dzień roboczy) i VAT z rejestru sprzedaży (termin 25. dnia); składki zdrowotnej właściciela prognoza nie wlicza. Zaległe faktury zakupu według ksiąg (termin przed dniem prognozy, bez pozycji wyciągu) stoją poza sumami obu okien, z własną linią i kwotą. Zaległa składka zdrowotna z ewidencji wpłat (termin ustawowy 20. dnia następnego miesiąca, przesunięty na dzień roboczy) stoi tak samo: poza sumami, z własną linią i kwotą; zaległości VAT i zaliczki PIT nadal wliczają się do wydatków okna 30. Należności i zakupy w walucie obcej nie wchodzą do sum w złotych i stoją obok z własną walutą. Szacunek wpłat miesiąca otwartego bierze kwoty z ostatniego zamkniętego miesiąca i jest tak oznaczony; gdy takiego miesiąca nie ma, wpłata stoi bez kwoty z powodem. Ten sam odczyt jest na ekranie „Prognoza gotówki” i na stronie `/prognoza-gotowki`. Prognoza liczy się dla podmiotu prowadzącego KPiR (JDG). Dla spółki (księgi handlowe, CIT, VAT) test potwierdza, że prognoza nie niesie składki zdrowotnej właściciela; kwoty zaliczki CIT i VAT spółki nie mają jeszcze testu i nie są potwierdzone.
 
 Pierwsze polecenie pokazuje kody i nazwy urzędów skarbowych z oficjalnego wykazu Ministerstwa Finansów (`podatki urzady` bez `--szukaj` wypisuje całość), drugie zapisuje plik iCalendar (.ics) z terminami podmiotu za podany okres w dokumentach bieżącego roku i wypisuje jego ścieżkę, trzecie zapisuje kod QR przelewu (PNG, standard ZBP 2D) dla jednego zobowiązania kroku 6 — `--rodzaj` przyjmuje `zaliczka_pit`, `vat`, `zaliczka_cit` albo `skladka_zdrowotna`, a składka wymaga numeru rachunku składkowego w config.toml (`[zus] rachunek_skladkowy`), którego ZUS nie pozwala wyliczyć. To samo robi przycisk „Kod QR” w wierszu zobowiązania na ekranie Płatności (krok 6): w oknie z podglądem obrazu, na stronie z pobraniem PNG; okno i strona wołają ten sam adapter (`klienci.polecenia.zapisz_kod_qr_przelewu`), a CLI tę samą funkcję `uslugi.przelew_qr.generuj` wprost.
 
@@ -221,7 +224,7 @@ cd src
 python -m eliczydlo.gui
 ```
 
-Okno ma ekrany: Pulpit, Faktury sprzedaży i zakupu, Bank, Kontrahenci, Dokumenty, Księga (KPiR), Środki trwałe, Remanenty, Podatki, VAT i JPK, Rozliczenie miesiąca i roku, Zamknięcia, Centrum (podmioty, ustawienia firmy, kopie zapasowe, diagnostyka), a dla spółki także dziennik, obroty i salda, plan kont, sprawozdanie i CIT.
+Okno ma ekrany: Pulpit, Faktury sprzedaży i zakupu, Bank, Prognoza gotówki, Kontrahenci, Dokumenty, Księga (KPiR), Środki trwałe, Remanenty, Podatki, VAT i JPK, Rozliczenie miesiąca i roku, Zamknięcia, Centrum (podmioty, ustawienia firmy, kopie zapasowe, diagnostyka), a dla spółki także dziennik, obroty i salda, plan kont, sprawozdanie i CIT.
 
 **Strona**
 

@@ -22,8 +22,9 @@ obok reguły ZUS/PIT-36L jako fakt kalendarzowy — moduł nie pyta, która z ni
 dotyczy tej bazy, i nie wolno mu tego zapytać.
 
 Przesunięcie terminu przypadającego w sobotę, niedzielę albo święto
-ustawowe na najbliższy dzień roboczy — art. 12 Ordynacji podatkowej
-(ustawa z 29.08.1997 r., Dz.U. 1997 nr 137 poz. 926) — patrz
+ustawowe na najbliższy dzień roboczy — art. 12 § 5 Ordynacji podatkowej
+(Dz.U. 2026 poz. 622), stosowany do składek przez art. 31 i art. 32 ust. 1
+ustawy o systemie ubezpieczeń społecznych (Dz.U. 2026 poz. 199) — patrz
 `przesun_na_dzien_roboczy`.
 """
 
@@ -56,6 +57,9 @@ class Termin:
 #: ubezpieczeń społecznych (t.j. Dz.U. 2026 poz. 199, sprawdzone w ELI):
 #: deklarację rozliczeniową przesyła się i składki opłaca
 #: „do 20 dnia następnego miesiąca – dla pozostałych płatników składek”.
+#: Przesunięcie na dzień roboczy składki zdrowotnej: art. 32 ust. 1 i art. 31
+#: tej ustawy stosują do składek art. 12 § 5 Ordynacji podatkowej (t.j. Dz.U.
+#: 2026 poz. 622), sprawdzone w ELI; `przesun_na_dzien_roboczy` to ta reguła.
 #: Osobna pozycja od zaliczki PIT-36L, bo to dwa obowiązki w dwóch
 #: urzędach, z osobnym śladem złożenia (rejestr `zlozenie`, kanał
 #: `zus_dra`).
@@ -123,12 +127,17 @@ _TERMINY_JEDNORAZOWE: tuple[tuple[date, str], ...] = (TERMIN_JPK_PKPIR_2026,)
 
 def przesun_na_dzien_roboczy(dzien: date) -> date:
     """Przesuwa `dzien` na najbliższy dzień roboczy, jeśli przypada w
-    sobotę, niedzielę albo święto ustawowe — art. 12 Ordynacji
-    podatkowej: "Jeżeli ostatni dzień terminu przypada na sobotę lub
-    dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się
-    następny dzień po dniu lub dniach wolnych od pracy" (sobota jest tu
-    traktowana jak dzień wolny — ugruntowana wykładnia organów
-    podatkowych)."""
+    sobotę, niedzielę albo święto ustawowe.
+
+    Brzmienie u źródła, tekst jednolity Ordynacji podatkowej (Dz.U. 2026
+    poz. 622), art. 12 § 5: "Jeżeli ostatni dzień terminu do wykonania
+    czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za
+    ostatni dzień terminu uważa się następny dzień po dniu lub dniach
+    wolnych od pracy, chyba że ustawy podatkowe stanowią inaczej."
+    Składki na ubezpieczenia społeczne i zdrowotne: art. 32 ust. 1 i art. 31
+    ustawy o systemie ubezpieczeń społecznych (Dz.U. 2026 poz. 199) stosują
+    ten przepis odpowiednio do należności z tytułu składek.
+    """
     swieta_zakres = swieta_ustawowe(dzien.year) | swieta_ustawowe(dzien.year + 1)
     while dzien.weekday() >= 5 or dzien in swieta_zakres:
         dzien += timedelta(days=1)

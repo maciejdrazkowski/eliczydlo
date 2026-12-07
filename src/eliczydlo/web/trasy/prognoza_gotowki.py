@@ -61,9 +61,7 @@ def _widok_prognozy(dane: PrognozaGotowki) -> dict[str, Any]:
                 "okno": w.okno,
                 "nazwa": f"{w.nazwa} za {w.okres}",
                 "do_zaplaty": w.pozostalo_tekst or "—",
-                "uwaga": (
-                    "szacunek z poprzedniego miesiąca" if w.szacunek else w.status
-                ),
+                "uwaga": w.szacunek_tekst if w.szacunek else w.status,
             }
             for w in dane.wplaty
         ],

@@ -34,7 +34,7 @@
   {% endfor %}
   {% for okno in (dane.okno_30, dane.okno_90) %}
     <p class="podtytul">{{ okno.etykieta }}: wpływy {{ okno.wplywy }}, wydatki {{ okno.wydatki }}.</p>
-    {% for u in okno.uzupelnienia %}<p class="podtytul">Poza sumą ({{ okno.etykieta }}): {{ u }}.</p>{% endfor %}
+    {% for u in okno.uzupelnienia %}<p class="podtytul">{{ okno.etykieta }}: {{ u }}</p>{% endfor %}
   {% endfor %}
   {% for uwaga in dane.uwagi %}<p class="podtytul">{{ uwaga }}</p>{% endfor %}
 </section>
@@ -105,7 +105,7 @@
         </tbody>
       </table>
     </div>
-    <p class="podtytul">Faktury zakupu z terminem z dokumentu KSeF wchodzą do wydatków okna, w którym termin wpada. Bez terminu, w walucie obcej albo dalej niż 90 dni stoją poza sumą.</p>
+    <p class="podtytul">Faktury zakupu z terminem z dokumentu KSeF wchodzą do wydatków okna, w którym termin wpada. Zaległe według ksiąg (termin przed dniem prognozy, bez wyciągu), bez terminu, w walucie obcej i dalej niż 90 dni stoją poza sumą.</p>
   {% else %}
     <p class="podtytul">Nieopłacone faktury zakupu: brak.</p>
   {% endif %}
