@@ -2819,7 +2819,7 @@ def _polecenie_kontrahenci_sprawdz_rachunek(args: argparse.Namespace) -> int:
 
 
 def _polecenie_kontrahenci_do_zaplaty(args: argparse.Namespace) -> int:
-    """`kontrahenci do-zaplaty` — faktury zakupu od 15 000 zł, dla których
+    """`kontrahenci do-zaplaty` — faktury zakupu powyżej 15 000 zł, dla których
     nie ma jeszcze potwierdzenia rachunku w wykazie MF.
 
     Przy każdej pozycji wypisana jest GOTOWA komenda sprawdzenia. Lista,
@@ -2838,7 +2838,7 @@ def _polecenie_kontrahenci_do_zaplaty(args: argparse.Namespace) -> int:
 
     if not pozycje:
         print(
-            "Żadna faktura zakupu od 15 000 zł nie czeka na sprawdzenie "
+            "Żadna faktura zakupu powyżej 15 000 zł nie czeka na sprawdzenie "
             "rachunku — nie ma dziś czego sprawdzać."
         )
         return 0

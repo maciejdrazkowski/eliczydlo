@@ -45,7 +45,7 @@ tylko AGREGUJE (wzorzec: `uslugi.diagnostyka.stan_systemu`):
 | Umowy i polisy | `uslugi.umowy.wygasajace` | umowy i polisy wygasające w progu z `config.toml` albo wygasłe i niezamknięte |
 | Stawki na nowy rok | `podatki.stawki.gotowosc_roku` | od 1 grudnia: brak modułu stawek albo reguł rejestru na rok następny, z aktami, z których wartość wziąć |
 | Limit zwolnienia VAT | `uslugi.zwolnienie_vat.licznik` | zużycie rocznego limitu zwolnienia podmiotowego z VAT (art. 113): ostrzeżenie przy 80%, alarm przy 95%, odmowa stawek roku płynie do błędów źródeł |
-| KSeF od 2027 | `uslugi.kontrole` | grudzień 2026: koniec wyjątku faktur poza KSeF (liczby offline24 i miesięczna wartość sprzedaży wobec limitu 10 000 zł z art. 145m), stan prawny kar z art. 106ni, numer KSeF w tytule przelewu (art. 108g) — każda każe sprawdzić Dz.U. przed 1.01.2027, bo program nowelizacji nie śledzi |
+| KSeF od 2027 | `uslugi.kontrole` | grudzień 2026: koniec wyjątku faktur poza KSeF (liczby offline24; limitu 10 000 zł z art. 145m program nie liczy, bo przepis liczy tylko sprzedaż udokumentowaną fakturami poza KSeF, których program nie wystawia), stan prawny kar z art. 106ni, numer KSeF w tytule przelewu (art. 108g) — każda każe sprawdzić Dz.U. przed 1.01.2027, bo program nowelizacji nie śledzi |
 | Biała lista | `uslugi.kontrahenci.faktury_wymagajace_sprawdzenia` | faktury zakupu powyżej 15 000 zł bez potwierdzonego rachunku w wykazie MF |
 | Ulga 90 dni | `uslugi.kontrole.rozrachunki_po_terminie` | rozrachunki ksiąg niezapłacone 90 dni po terminie: dłużnik (zwiększenie przychodu, korekta odliczonego VAT) i wierzyciel (obniżenie przychodu albo podstawy opodatkowania, korekta podatku należnego) |
 | Próg skali | `uslugi.kontrole.prog_skali` | dochód narastająco wobec progu 120 000 zł (80 i 95 procent udziału), tor skali |
@@ -91,6 +91,7 @@ from eliczydlo.ksef.dosylka import (
     termin_dosylki_offline24,
 )
 from eliczydlo.podatki import deklaracja as podatki_deklaracja
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import stawki as podatki_stawki
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.terminarz.model import najblizsze
@@ -1083,8 +1084,20 @@ def _pozycje_terminow(
     funkcji niżej. Do warunek toru stał tu drugi raz i dwa ekrany
     pytały o formę prawną osobno."""
     terminy = terminy_podmiotu(cfg, conn, dzisiaj)
+    # Terminy pakietu „KSeF od 2027" (grudzień 2026) pomijane: Skrzynka
+    # ma dla tych samych dat pełniejsze pozycje ze źródła
+    # `_pozycje_zmian_ksef`, a kopia z Terminarza pokazywała je drugi
+    # raz — z uboższym zdaniem i naprawą odsyłającą do ekranu, na którym
+    # tych terminów nie ma. Pulpit bierze te daty nadal z
+    # `terminy_podmiotu` (ogniwo 9 porównuje daty obu ekranów), więc
+    # jedno źródło zostaje.
+    opisy_zmian_ksef = {t.opis for t in _terminy_zmian_ksef(dzisiaj)}
     return (
-        tuple(_pozycja_terminu(t, dzisiaj) for t in terminy)
+        tuple(
+            _pozycja_terminu(t, dzisiaj)
+            for t in terminy
+            if t.opis not in opisy_zmian_ksef
+        )
         + _pozycje_towarzyszace(cfg, conn, dzisiaj)
         + _pozycja_konca_poza_ksef(dzisiaj)
     )
@@ -1692,25 +1705,23 @@ def _pozycje_zmian_ksef(conn: sqlite3.Connection, dzisiaj: date) -> tuple[Pozycj
             tytul="Koniec wyjątku faktur poza KSeF 31.12.2026 r.",
             zdanie=(
                 "Art. 145m ustawy o VAT (Dz.U. 2026 poz. 1263) pozwalał "
-                "w okresie 1.04–31.12.2026 r. wystawiać faktury poza KSeF "
-                "do limitu 10 000 zł łącznej wartości sprzedaży w "
-                "miesiącu; obowiązek KSeF objął fakturę, którą tę wartość "
-                f"przekroczono. Od {nowy_rok.strftime('%d.%m.%Y')} r. "
-                "obowiązek obejmuje też faktury dla osób fizycznych. "
-                "W tym roku program wystawił "
+                "w okresie 1.04–31.12.2026 r. wystawiać faktury "
+                "elektroniczne lub papierowe, jeżeli łączna wartość "
+                "sprzedaży wraz z kwotą podatku udokumentowana TYMI "
+                "fakturami wystawionymi w danym miesiącu jest mniejsza "
+                "lub równa 10 000 zł; obowiązek KSeF objął fakturę, "
+                f"którą tę wartość przekroczono. Od "
+                f"{nowy_rok.strftime('%d.%m.%Y')} r. kończy się też "
+                "wyjątek z art. 145n ustawy o VAT (faktury z kas "
+                "rejestrujących i paragony z NIP muszą być "
+                "ustrukturyzowane). W tym roku program wystawił "
                 f"{offline.wystawiono} faktur w trybie offline24 (poza KSeF w "
                 f"chwili wystawienia), z tego {offline.niedoslane} wciąż bez "
-                "dosyłki. Miesięczna łączna wartość brutto sprzedaży "
-                + (
-                    "przekroczyła limit w: "
-                    + ", ".join(
-                        f"{m[5:7]}.{m[:4]} r. ({w} zł)"
-                        for m, w in offline.miesiace_ponad_limit
-                    )
-                    if offline.miesiace_ponad_limit
-                    else "nie przekroczyła w żadnym miesiącu limitu 10 000 zł"
-                )
-                + ". Faktur wystawionych poza programem program nie widzi."
+                "dosyłki. Limitu 10 000 zł program nie liczy: przepis "
+                "liczy tylko sprzedaż udokumentowaną fakturami poza "
+                "KSeF, a program wystawia wyłącznie faktury "
+                "ustrukturyzowane; faktur wystawionych poza programem "
+                "program nie widzi."
             ),
             termin=termin_roku,
             termin_tekst=_termin_tekst(termin_roku, dzisiaj),
@@ -1776,12 +1787,12 @@ def _pozycje_zmian_ksef(conn: sqlite3.Connection, dzisiaj: date) -> tuple[Pozycj
 
 
 def _pozycje_bialej_listy(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
-    """Faktury zakupu od 15 000 zł bez potwierdzonego rachunku w wykazie
-    MF — ta sama lista co polecenie `kontrahenci do-zaplaty` i kafel
-    „Biała lista VAT", po raz pierwszy w skrzynce: zapłata jest krokiem
-    nieodwracalnym (koszt przepada), więc ostrzeżenie musi przyjść PRZED
-    przelewem (reguła twarda 8), a nie dopiero przy rozliczeniu
-    miesiąca."""
+    """Faktury zakupu powyżej 15 000 zł bez potwierdzonego rachunku w
+    wykazie MF — ta sama lista co polecenie `kontrahenci do-zaplaty` i
+    kafel „Biała lista VAT", po raz pierwszy w skrzynce: zapłata jest
+    krokiem nieodwracalnym (koszt przepada), więc ostrzeżenie musi
+    przyjść PRZED przelewem (reguła twarda 8), a nie dopiero przy
+    rozliczeniu miesiąca."""
     pozycje: list[PozycjaSkrzynki] = []
     for f in uslugi_kontrahenci.faktury_wymagajace_sprawdzenia(conn):
         pozycje.append(
@@ -1929,14 +1940,17 @@ def _pozycje_progu_skali(
         f"reguł): do progu zostało {prog.pozostalo} zł. Progi powiadomienia "
         "(80 i 95 procent) to decyzja programu, nie przepis."
     )
+    stawka_ii = rejestr_regul.wartosc(rejestr_regul.PIT_SKALA_STAWKA_II, dzisiaj)
+    stawka_ii_procent = f"{(stawka_ii * 100).normalize():f}"
     if stan == "przekroczony" and prog.miesiac_przekroczenia is not None:
         m = prog.miesiac_przekroczenia
         tytul = "Próg skali podatkowej przekroczony"
         zdanie = (
             f"{kwoty} Próg przekroczony w {m[5:7]}.{m[:4]} r.: w zaliczce "
             "za ten miesiąc i w zeznaniu rocznym nadwyżka ponad "
-            f"{prog.prog} zł liczy się stawką 32 procent (art. 27 ust. 1 "
-            "ustawy o PIT). Program nie prognozuje miesiąca przekroczenia."
+            f"{prog.prog} zł liczy się stawką {stawka_ii_procent} procent "
+            "(art. 27 ust. 1 ustawy o PIT). Program nie prognozuje "
+            "miesiąca przekroczenia."
         )
     else:
         tytul = "Zbliżanie do progu skali podatkowej"
@@ -1998,13 +2012,16 @@ def _pozycje_formy_opodatkowania(
             identyfikator=f"kontrola:forma-opodatkowania:{ustawowy.year}",
             kategoria="Do decyzji",
             waga="Średni",
-            tytul="Termin oświadczenia o formie opodatkowania",
+            tytul="Termin oświadczenia o wyborze formy liniowej (art. 30c)",
             zdanie=(
                 "Art. 9a ust. 2 ustawy o PIT: oświadczenie o wyborze "
-                "formy opodatkowania składa się do 20. dnia miesiąca "
-                "następującego po miesiącu pierwszego przychodu w roku "
-                "podatkowym, albo do końca roku podatkowego, gdy pierwszy "
-                "przychód przypada w grudniu. Pierwszy przychód z ksiąg: "
+                "opodatkowania na zasadach art. 30c (formy liniowej) "
+                "składa się do 20. dnia miesiąca następującego po "
+                "miesiącu pierwszego przychodu w roku podatkowym, albo "
+                "do końca roku podatkowego, gdy pierwszy przychód "
+                "przypada w grudniu; w tym samym terminie można też "
+                "zrezygnować z liniowego (art. 9a ust. 2a). Pierwszy "
+                "przychód z ksiąg: "
                 f"{miesiac_przychodu}, więc termin ustawowy to "
                 f"{ustawowy.strftime('%d.%m.%Y')}"
                 + (
@@ -2060,8 +2077,9 @@ def _pozycje_profilu_cit(
                 "przychód ze sprzedaży wraz z VAT nieprzekraczający w "
                 "poprzednim roku podatkowym 2 mln euro po przeliczeniu po "
                 "średnim kursie NBP z pierwszego dnia roboczego "
-                "października, w zaokrągleniu do 1000 zł) program przyjmuje "
-                "od człowieka i nie wybiera stawki sam."
+                "października poprzedniego roku podatkowego, w "
+                "zaokrągleniu do 1000 zł) program przyjmuje od człowieka "
+                "i nie wybiera stawki sam."
             ),
             termin=None,
             termin_tekst="",

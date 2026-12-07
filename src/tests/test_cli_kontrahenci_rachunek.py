@@ -141,6 +141,14 @@ def test_rachunek_spoza_wykazu_konczy_sie_kodem_jeden_i_instrukcja(repo, capsys,
     assert "ZAW-NR" in wyjscie
     assert "7 dni" in wyjscie
     assert "art. 22p" in wyjscie
+    # Odpowiedzialność solidarna to art. 117ba § 1; § 3 pkt 2 służy
+    # wyłącznie zawiadomieniu ZAW-NR. Zawiadomienie składa się do
+    # naczelnika właściwego dla PŁATNIKA (art. 22p ust. 4 pkt 1 PIT),
+    # nie dla wystawcy.
+    assert "art. 117ba § 1" in wyjscie
+    assert "art. 117ba § 3 pkt 2" in wyjscie
+    assert "dla podatnika, który dokonał zapłaty" in wyjscie
+    assert "WYSTAWCY" not in wyjscie
 
 
 def test_awaria_sieci_konczy_sie_kodem_jeden(repo, capsys, monkeypatch):

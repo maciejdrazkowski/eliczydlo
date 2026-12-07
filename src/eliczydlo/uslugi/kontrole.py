@@ -51,7 +51,6 @@ __all__ = [
     "termin_wyboru_formy_opodatkowania",
     "profil_cit_pokrywa_rok",
     "KSEF_KARY_OD",
-    "LIMIT_OFFLINE24_MIESIECZNIE",
     "miesiac_pierwszego_przychodu",
     "MIESIAC_DOPELNIK",
 ]
@@ -73,13 +72,6 @@ DNI_90 = 90
 # --- kontrola 5: koniec wyjątku „faktury poza KSeF" --------------------------
 
 
-#: 10 000 zł miesięcznie — limit łącznej wartości sprzedaży, do którego
-#: art. 145m ustawy o VAT pozwalał w okresie 1.04–31.12.2026 r.
-#: wystawiać faktury poza KSeF; obowiązek KSeF objął fakturę, którą tę
-#: wartość przekroczono.
-LIMIT_OFFLINE24_MIESIECZNIE = Decimal("10000.00")
-
-
 @dataclass(frozen=True)
 class FakturyOffline24:
     """Fakty o fakturach wystawionych w trybie offline24 w danym roku.
@@ -87,37 +79,30 @@ class FakturyOffline24:
     „Poza KSeF w chwili wystawienia" to JEDYNA liczba, jaką program ma:
     tryb offline24 zawsze trafia potem do KSeF przy dosyłce, więc nie
     jest to pełna liczba faktur poza KSeF (faktur wystawionych poza
-    programem program nie widzi i o tym mówi pozycja skrzynki)."""
+    programem program nie widzi i o tym mówi pozycja skrzynki).
+
+    Bez porównania z limitem 10 000 zł z art. 145m ustawy o VAT: przepis
+    liczy łączną wartość sprzedaży wraz z kwotą podatku udokumentowaną
+    TYMI fakturami (papierowymi lub elektronicznymi), które podatnik
+    wystawił w danym miesiącu poza KSeF, a program wystawia wyłącznie
+    faktury ustrukturyzowane (tryb „online" i offline24). Miesięczne
+    sumy sprzedaży ze `faktura_sprzedazy` niczego o tym limicie nie
+    mówią — porównanie z CAŁĄ sprzedażą twierdziłoby o przekroczeniu,
+    którego faktury ustrukturyzowane wywołać nie mogą, a faktur poza
+    programem program nie widzi."""
 
     rok: int
     #: Wszystkie wystawione w trybie offline24 (dosłane i nie).
     wystawiono: int
     #: Z nich wciąż bez dosyłki (status `offline`).
     niedoslane: int
-    #: Łączna wartość BRUTTO sprzedaży (wszystkie faktury programu) w
-    #: miesiącach roku ('RRRR-MM', rosnąco, tylko miesiące ze sprzedażą)
-    #: — art. 145m liczy łączną wartość sprzedaży w miesiącu, więc z
-    #: limitem porównuje się CAŁĄ sprzedaż, nie tylko offline24.
-    sprzedaz_miesiecznie: tuple[tuple[str, Decimal], ...] = ()
-
-    @property
-    def miesiace_ponad_limit(self) -> tuple[tuple[str, Decimal], ...]:
-        """Miesiące, w których łączna wartość sprzedaży przekroczyła
-        miesięczny limit z art. 145m ustawy o VAT (ścisłe
-        „przekroczyła" — sprzedaż równa limitowi limitu nie
-        przekracza)."""
-        return tuple(
-            (m, w)
-            for m, w in self.sprzedaz_miesiecznie
-            if w > LIMIT_OFFLINE24_MIESIECZNIE
-        )
 
 
 def faktury_offline24(conn: sqlite3.Connection, *, rok: int) -> FakturyOffline24:
-    """Liczby faktur offline24 za `rok` i miesięczne wartości sprzedaży —
-    czysty odczyt `faktura_sprzedazy`. Korekty w trybie offline24 nie
-    istnieją (`uslugi.faktury` wystawia korekty wyłącznie online), więc
-    tabeli korekt tu nie ma."""
+    """Liczby faktur offline24 za `rok` — czysty odczyt
+    `faktura_sprzedazy`. Korekty w trybie offline24 nie istnieją
+    (`uslugi.faktury` wystawia korekty wyłącznie online), więc tabeli
+    korekt tu nie ma."""
     wystawiono, niedoslane = conn.execute(
         """
         SELECT
@@ -129,23 +114,13 @@ def faktury_offline24(conn: sqlite3.Connection, *, rok: int) -> FakturyOffline24
         """,
         (str(rok),),
     ).fetchone()
-    suma: dict[str, Decimal] = {}
-    for miesiac, brutto in conn.execute(
-        """
-        SELECT substr(data_wystawienia, 1, 7) AS miesiac, brutto
-          FROM faktura_sprzedazy
-         WHERE substr(data_wystawienia, 1, 4) = ?
-         ORDER BY miesiac
-        """,
-        (str(rok),),
-    ):
-        suma[miesiac] = suma.get(miesiac, Decimal("0.00")) + Decimal(brutto)
     return FakturyOffline24(
         rok=rok,
         wystawiono=int(wystawiono),
         niedoslane=int(niedoslane),
-        sprzedaz_miesiecznie=tuple(suma.items()),
     )
+
+
 
 
 # --- kontrola 6: kary KSeF od 1.01.2027 --------------------------------------
@@ -153,8 +128,10 @@ def faktury_offline24(conn: sqlite3.Connection, *, rok: int) -> FakturyOffline24
 
 #: Dzień wejścia w życie kar z art. 106ni ustawy o VAT — potwierdzony
 #: w akcie: przypis 23 tekstu jednolitego („Wejdzie w życie z dniem
-#: 1 stycznia 2027 r.") i art. 23 pkt 4 ustawy zmieniającej (Dz.U. 2026
-#: poz. 1263). Stała, nie pochodna dnia odczytu: to fakt z aktu.
+#: 1 stycznia 2027 r.") oraz art. 23 pkt 4 ustawy z 16.06.2023 r.
+#: (Dz.U. 2023 poz. 1598) w brzmieniu nadanym art. 2 pkt 5 lit. b
+#: ustawy z 5.08.2025 r. (Dz.U. 2025 poz. 1203). Stała, nie pochodna
+#: dnia odczytu: to fakt z aktu.
 KSEF_KARY_OD = date(2027, 1, 1)
 
 @dataclass(frozen=True)
@@ -177,22 +154,27 @@ class StanPrawnyKSeF:
 def stan_prawny_kar_ksef(*, sprawdzono: date) -> StanPrawnyKSeF:
     """Stan prawny kar za faktury poza KSeF wg wiedzy programu.
 
-    Data wejścia w życie kar JEST potwierdzona w akcie (Dz.U. 2026
-    poz. 1263): przypis 23 tekstu jednolitego i art. 23 pkt 4 ustawy
-    zmieniającej dają 1.01.2027 r. Art. 106ni grozi karą do 100 procent
-    kwoty podatku, która byłaby należna, i do 18,7 procent kwoty
-    należności ogółem. Program nie śledzi nowelizacji, więc `zdanie` i
-    tak każe sprawdzić Dz.U. przed tą datą."""
+    Data wejścia w życie kar JEST potwierdzona w akcie: przypis 23
+    tekstu jednolitego (Dz.U. 2026 poz. 1263) oraz art. 23 pkt 4
+    ustawy z 16.06.2023 r. w brzmieniu z Dz.U. 2025 poz. 1203 dają
+    1.01.2027 r. Art. 106ni grozi karą do 100% kwoty podatku
+    wykazanego na fakturze wystawionej poza KSeF, a dla faktury bez
+    wykazanego podatku do 18,7% kwoty należności ogółem. Program nie
+    śledzi nowelizacji, więc `zdanie` i tak każe sprawdzić Dz.U.
+    przed tą datą."""
     return StanPrawnyKSeF(
         termin=KSEF_KARY_OD,
         sprawdzono=sprawdzono,
         zdanie=(
             "Kary za faktury poza KSeF (art. 106ni ustawy o VAT) "
             f"obowiązują od {KSEF_KARY_OD.strftime('%d.%m.%Y')} r.: do "
-            "100 procent kwoty podatku, która byłaby należna, i do 18,7 "
-            "procent kwoty należności ogółem. Data wejścia w życie jest "
-            "potwierdzona w akcie (przypis 23 i art. 23 pkt 4, Dz.U. 2026 "
-            f"poz. 1263; stan sprawdzony {sprawdzono.strftime('%d.%m.%Y')}). "
+            "100% kwoty podatku wykazanego na fakturze poza KSeF, a dla "
+            "faktury bez podatku do 18,7% kwoty należności ogółem. "
+            "Data wejścia w życie jest potwierdzona w akcie (przypis 23 "
+            "t.j. Dz.U. 2026 poz. 1263 oraz art. 23 pkt 4 ustawy "
+            "z 16.06.2023 r., Dz.U. 2023 poz. 1598, w brzmieniu z Dz.U. "
+            f"2025 poz. 1203; stan sprawdzony "
+            f"{sprawdzono.strftime('%d.%m.%Y')}). "
             "Program nie śledzi nowelizacji — przed tą datą sprawdź Dz.U. "
             "i nie opieraj się na tym zdaniu."
         ),
@@ -378,17 +360,18 @@ def miesiac_pierwszego_przychodu(conn: sqlite3.Connection, *, rok: int) -> str |
 
 
 def termin_wyboru_formy_opodatkowania(miesiac_pierwszego_przychodu: str) -> date:
-    """Ustawowy termin oświadczenia o wyborze formy opodatkowania z
-    art. 9a ust. 2 ustawy o PIT dla roku podatkowego, w którym przypadał
-    pierwszy przychód (`miesiac_pierwszego_przychodu`, 'RRRR-MM').
+    """Ustawowy termin oświadczenia o wyborze opodatkowania na zasadach
+    art. 30c ustawy o PIT (formy liniowej) albo o rezygnacji z niego
+    (art. 9a ust. 2a), dla roku podatkowego, w którym przypadał pierwszy
+    przychód (`miesiac_pierwszego_przychodu`, 'RRRR-MM').
 
-    Przepis: oświadczenie składa się „do 20. dnia miesiąca następującego
-    po miesiącu, w którym został osiągnięty pierwszy przychód z tego
-    tytułu w roku podatkowym, albo do końca roku podatkowego, jeżeli
-    pierwszy taki przychód został osiągnięty w grudniu tego roku
-    podatkowego" (t.j. Dz.U. 2022 poz. 2647; brzmienie z t.j. Dz.U. 2026
-    poz. 592 do potwierdzenia). Pierwszy przychód w listopadzie daje więc
-    20.12, w grudniu — 31.12, a w styczniu — 20.02.
+    Przepis (art. 9a ust. 2): oświadczenie składa się „do 20. dnia
+    miesiąca następującego po miesiącu, w którym został osiągnięty
+    pierwszy przychód z tego tytułu w roku podatkowym, albo do końca
+    roku podatkowego, jeżeli pierwszy taki przychód został osiągnięty
+    w grudniu tego roku podatkowego" (t.j. Dz.U. 2026 poz. 592).
+    Pierwszy przychód w listopadzie daje więc 20.12, w grudniu — 31.12,
+    a w styczniu — 20.02.
 
     Data zwracana jest USTAWOWA; przesunięcie na dzień roboczy robi
     wołający (`terminarz.przesun_na_dzien_roboczy`), tak jak dla innych

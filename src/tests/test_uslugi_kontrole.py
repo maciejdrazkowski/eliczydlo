@@ -17,6 +17,7 @@ prawną, więc testy pilnują trzech rzeczy:
 from __future__ import annotations
 
 import sqlite3
+from dataclasses import fields
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -141,7 +142,6 @@ def test_faktury_offline24_liczy_wylacznie_tryb_offline(conn: sqlite3.Connection
         rok=2026,
         wystawiono=2,
         niedoslane=1,
-        sprzedaz_miesiecznie=(("2026-06", Decimal("369.00")),),
     )
 
 
@@ -154,28 +154,37 @@ def test_faktury_offline24_inny_rok_jest_pusty(conn: sqlite3.Connection):
     assert fakty.niedoslane == 0
 
 
-def test_faktury_offline24_sumuje_cala_sprzedaz_miesiecznie(
+def test_faktury_offline24_nie_sumuja_faktur_ustrukturyzowanych(
     conn: sqlite3.Connection,
 ):
-    """Art. 145m liczy łączną wartość sprzedaży miesiąca, więc do limitu
-    porównuje się CAŁĄ sprzedaż z faktura_sprzedazy, nie tylko offline24."""
-    _dodaj_fakture_sprzedazy_offline(conn, status="offline", tryb="offline")
+    """Kontrolka 5 nie porównuje sprzedaży z limitem 10 000 zł z art.
+    145m ustawy o VAT: przepis liczy łączną wartość sprzedaży wraz z
+    kwotą podatku udokumentowaną TYMI fakturami (papierowymi lub
+    elektronicznymi), które podatnik wystawił w danym miesiącu poza
+    KSeF, a program wystawia wyłącznie faktury ustrukturyzowane (tryb
+    „online" i offline24). Faktura online po 11070 zł nie daje więc ani
+    miesięcznych sum, ani „miesięcy ponad limit" — te pola nie
+    istnieją."""
     _dodaj_fakture_sprzedazy_offline(conn, status="przyjeta", tryb="online")
+    conn.execute(
+        """
+        INSERT INTO faktura_sprzedazy
+            (numer, rok, nr_w_roku, data_wystawienia, nabywca_nip, nabywca_nazwa,
+             nabywca_adres, netto, vat, brutto, status, tryb_wystawienia)
+        VALUES ('FV/2026/2', 2026, 2, '2026-11-10', '2222222222', 'Nabywca',
+                'ul. Testowa 1', '9000.00', '2070.00', '11070.00', 'przyjeta',
+                'online')
+        """
+    )
+    conn.commit()
 
     fakty = kontrole.faktury_offline24(conn, rok=2026)
 
-    assert fakty.sprzedaz_miesiecznie == (("2026-06", Decimal("246.00")),)
-
-
-def test_miesiace_ponad_limit_granica_dokladnie_limit():
-    fakty = kontrole.FakturyOffline24(
-        rok=2026,
-        wystawiono=1,
-        niedoslane=0,
-        sprzedaz_miesiecznie=(("2026-05", kontrole.LIMIT_OFFLINE24_MIESIECZNIE),),
-    )
-
-    assert fakty.miesiace_ponad_limit == ()
+    assert fakty.wystawiono == 0
+    assert fakty.niedoslane == 0
+    pola = {pole.name for pole in fields(kontrole.FakturyOffline24)}
+    assert "sprzedaz_miesiecznie" not in pola
+    assert "miesiace_ponad_limit" not in pola
 
 
 # --- kontrola 6: stan prawny kar KSeF ----------------------------------------
@@ -187,11 +196,16 @@ def test_stan_prawny_kar_ksef_nie_ukrywa_niewiedzy():
     assert stan.termin == date(2027, 1, 1)
     assert "06.12.2026" in stan.zdanie
     assert "art. 106ni" in stan.zdanie
-    # Zakres kary z art. 106ni (do 100% podatku, do 18,7% należności).
-    assert "100 procent" in stan.zdanie
-    assert "18,7 procent" in stan.zdanie
-    # Data wejścia w życie potwierdzona w akcie (przypis 23, art. 23 pkt 4).
+    # Zakres kary z art. 106ni ust. 1 w brzmieniu przepisu: dwa warianty
+    # ZAMENNE (podatek wykazany albo należność ogółem), nie kumulacja.
+    assert "100% kwoty podatku wykazanego" in stan.zdanie
+    assert "18,7% kwoty należności ogółem" in stan.zdanie
+    # Data wejścia w życie: przypis 23 t.j. (Dz.U. 2026 poz. 1263) oraz
+    # art. 23 pkt 4 ustawy z 16.06.2023 r. w brzmieniu z Dz.U. 2025
+    # poz. 1203 — Dz.U. 2023 poz. 1598 to INNY akt niż t.j. VAT.
     assert "przypis 23" in stan.zdanie
+    assert "Dz.U. 2023 poz. 1598" in stan.zdanie
+    assert "Dz.U. 2025 poz. 1203" in stan.zdanie
     # Zdanie wprost każe nie ufać programowi: nowelizacji program nie
     # śledzi, więc nie może brzmieć jak pewnik.
     assert "nie śledzi" in stan.zdanie
@@ -552,26 +566,35 @@ def test_pakiet_ksef_2027_w_grudniu_z_licznikami_offline24(
     )
     assert pozycja.kategoria == "Terminy"
     assert pozycja.termin == date(2026, 12, 31)
-    # Fakty programu w zdaniu: dwie offline24, jedna bez dosyłki, wartość
-    # sprzedaży miesięcznie wobec limitu z art. 145m i jawnie wypisana
-    # niewiedza o fakturach spoza programu.
+    # Fakty programu w zdaniu: dwie offline24, jedna bez dosyłki, limit
+    # z art. 145m tylko w brzmieniu przepisu (program nie wystawia
+    # faktur poza KSeF, więc porównania nie liczy), koniec wyjątku z
+    # art. 145n i jawnie wypisana niewiedza o fakturach spoza programu.
     assert "wystawił 2" in pozycja.zdanie
     assert "1 wciąż bez" in pozycja.zdanie
     assert "145m ustawy o VAT" in pozycja.zdanie
     assert "10 000 zł" in pozycja.zdanie
-    assert "nie przekroczyła w żadnym miesiącu limitu" in pozycja.zdanie
+    assert "udokumentowana TYMI fakturami" in pozycja.zdanie
+    assert "145n" in pozycja.zdanie
+    assert "kas rejestrujących i paragony z NIP" in pozycja.zdanie
+    assert "program nie liczy" in pozycja.zdanie
     assert "program nie widzi" in pozycja.zdanie
+    # Zdanie o fakturach dla osób fizycznych nie ma podstawy w akcie
+    # (Dz.U. 2026 poz. 1263 o nich nie mówi w tym kontekście).
+    assert "osób fizycznych" not in pozycja.zdanie
     # Zmiany KSeF nie dotyczą księgowości przyszłych lat: trzy pozycje to
     # trzy kontrolki 5, 6, 11 z tej fali, reszta pozycji to Terminy
     # cykliczne.
     assert sum(1 for p in wynik.pozycje if p.zrodlo == "KSeF od 2027") == 3
 
 
-def test_pakiet_ksef_2027_pokazuje_miesiac_ponad_limit(
+def test_pakiet_ksef_2027_nie_twierdzi_o_przekroczeniu_limitu_145m(
     cfg_jdg: Konfiguracja, conn: sqlite3.Connection
 ):
-    """Limit z art. 145m liczy CAŁĄ sprzedaż miesiąca: faktura online po
-    123 zł i offline po 11 070 zł dają listopad ponad 10 000 zł."""
+    """Faktura ustrukturyzowana (online) ponad 10 000 zł nie daje
+    twierdzenia o przekroczeniu limitu z art. 145m: przepis liczy tylko
+    sprzedaż udokumentowaną fakturami papierowymi lub elektronicznymi
+    poza KSeF, a takich faktur program nie wystawia i nie widzi."""
     _dodaj_fakture_sprzedazy_offline(conn, status="offline", tryb="offline")
     conn.execute(
         """
@@ -590,7 +613,30 @@ def test_pakiet_ksef_2027_pokazuje_miesiac_ponad_limit(
         p for p in wynik.pozycje if p.identyfikator == "kontrola:offline24-koniec:2026"
     )
 
-    assert "przekroczyła limit w: 11.2026 r. (11070.00 zł)" in pozycja.zdanie
+    assert "przekroczyła limit" not in pozycja.zdanie
+    assert "11.2026" not in pozycja.zdanie
+
+
+def test_pakiet_ksef_2027_daty_bez_kopii_z_terminarza(
+    cfg_jdg: Konfiguracja, conn: sqlite3.Connection
+):
+    """Te same trzy daty pakietu KSeF mają w Skrzynce jeden zestaw
+    pozycji (źródło „KSeF od 2027"); kopia z Terminarza pokazywała je
+    drugi raz — z uboższym zdaniem i naprawą odsyłającą do ekranu
+    „Podatki i deklaracje", na którym tych terminów nie ma. Daty i tak
+    zostają w Skrzynce (ogniwo 9 porównuje je z Pulpitem, który bierze
+    je z `terminy_podmiotu`)."""
+    wynik = skrzynka.skrzynka_pracy(cfg_jdg, conn, dzisiaj=GRUDZIEN_2026)
+
+    assert not any(
+        p.zrodlo == "Terminarz"
+        and p.termin in (date(2026, 12, 31), date(2027, 1, 1))
+        for p in wynik.pozycje
+    )
+    daty_ksef = {
+        p.termin for p in wynik.pozycje if p.zrodlo == "KSeF od 2027"
+    }
+    assert daty_ksef == {date(2026, 12, 31), date(2027, 1, 1)}
 
 
 def test_pakiet_ksef_2027_poza_grudniem_i_po_2026_nie_istnieje(
