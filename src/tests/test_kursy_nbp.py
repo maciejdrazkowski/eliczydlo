@@ -165,11 +165,36 @@ def test_awaria_sieci_zwraca_blad_nie_wyjatek():
     assert "NIE POBRANO" in wynik.komunikat
 
 
+def test_tabela_bez_pola_mid_to_blad_nie_keyerror():
+    """Próbka odpowiedzi bez `mid` (kształt tabeli C: bid/ask — `mid`
+    dotyczy tylko tabel A i B, instrukcja api.nbp.pl): moduł wraca z
+    `blad` jak za każdą inną nieczytelną odpowiedź, nie `KeyError`."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        dzien = str(request.url).split("/tables/A/")[1].split("/")[0]
+        return httpx.Response(
+            200,
+            text=(
+                f'[{{"table":"A","no":"232/A/NBP/2026","effectiveDate":"{dzien}",'
+                '"rates":[{"currency":"euro","code":"EUR","bid":4.4680,"ask":4.4780}]}]'
+            ),
+        )
+
+    wynik = nbp.pobierz("EUR", _WTOREK, client=httpx.Client(transport=httpx.MockTransport(handler)))
+    assert wynik.kurs is None
+    assert wynik.tabela is None
+    assert wynik.data_publikacji is None
+    assert "nie ma kursu" in wynik.blad
+
+
 def test_brak_publikacji_w_granicy_limitu_odmawia():
     zapytania: list[str] = []
     wynik = nbp.pobierz("EUR", _WTOREK, client=httpx.Client(transport=_transport({}, zapytania)))
     assert wynik.blad is not None
     assert "art. 31a" in wynik.blad
+    # L4 z kontroli: komunikat nazywa zakres danych API zamiast
+    # „poczekaj na publikację" dla daty sprzed 2002-01-02.
+    assert "2002-01-02" in wynik.blad
     assert len(zapytania) == nbp.MAX_DNI_WSTECZ
 
 
@@ -248,13 +273,17 @@ def test_podsumowanie_kursu_dla_strony():
     )
     assert "4,4732" in linie[0]
     assert "232/A/NBP/2026" in linie[0]
+    # M2 z kontroli: zadanie jest asynchroniczne, a formularz da się
+    # zmienić w międzyczasie — strona musi mówić, DLA KTOREGO dnia
+    # liczono kurs, nie tylko datę publikacji tabeli.
+    assert "dla zdarzenia z dnia 2026-12-01" in linie[0]
     assert "program sam niczego nie wpisuje" in linie[1]
 
     linie_bledu = podsumuj(
         "kurs_nbp_pobierz",
         {"wynik": {"waluta": "EUR", "na_dzien": "2026-12-01", "blad": "NBP nie odpowiada"}},
     )
-    assert linie_bledu[0].startswith("NIE POBRANO")
+    assert linie_bledu[0] == "NIE POBRANO kursu EUR na dzień 2026-12-01: NBP nie odpowiada"
 
 
 # --- wiersz poleceń ---------------------------------------------------------

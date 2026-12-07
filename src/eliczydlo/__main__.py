@@ -2886,7 +2886,8 @@ def _polecenie_kurs_nbp(
 ) -> int:
     """`kurs nbp {WALUTA} [--data]` — kurs średni NBP tabeli A z ostatniego
     dnia roboczego poprzedzającego podany dzień (art. 31a ust. 1 ustawy o
-    VAT), z numerem tabeli i datą publikacji. Wartość jest PROPOZYCJĄ:
+    VAT; ten sam kurs dla kosztu w KPiR — art. 11a ust. 2 ustawy o PIT),
+    z numerem tabeli i datą publikacji. Wartość jest PROPOZYCJĄ:
     program niczego nie wpisuje do faktur, kurs i tabelę przepisuje
     człowiek (`kpir zaksieguj zakup-zagraniczny --kurs --tabela`, formularz
     okna albo strony) i sam zatwierdza zapis. Kod wyjścia 1 to odmowa
@@ -9070,11 +9071,18 @@ def _uruchom(argv: list[str] | None = None) -> int:
     nbp_parser = kurs_sub.add_parser(
         "nbp",
         help="kurs tabeli A z ostatniego dnia roboczego poprzedzającego podany dzień "
-        "(art. 31a ust. 1 ustawy o VAT); propozycja do zatwierdzenia, niczego nie wpisuje",
+        "(art. 31a ust. 1 ustawy o VAT; ten sam kurs dla kosztu w KPiR — "
+        "art. 11a ust. 2 ustawy o PIT); propozycja do zatwierdzenia, niczego nie wpisuje",
     )
     nbp_parser.add_argument("waluta", help="kod waluty ISO, np. EUR")
     nbp_parser.add_argument(
-        "--data", default=None, metavar="YYYY-MM-DD", help="dzień zdarzenia (domyślnie dziś)"
+        "--data",
+        default=None,
+        metavar="YYYY-MM-DD",
+        help="dzień powstania obowiązku podatkowego (import usług: dzień zapłaty = "
+        "dzień wystawienia faktury, art. 31a ust. 1 ustawy o VAT; faktura wystawiona "
+        "przed obowiązkiem: dzień wystawienia, art. 31a ust. 2); domyślnie dziś — "
+        "tylko dla bieżącego kursu",
     )
 
     gus_parser = kontrahenci_sub.add_parser(

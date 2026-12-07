@@ -8,13 +8,20 @@ PROPOZYCJA do zatwierdzenia, człowiek przepisuje kurs i numer tabeli do
 formularza (`faktura_zakupu.kurs_nbp`, `tabela_nbp`), a księguje dopiero
 zwykła droga `uslugi.zakupy_zagraniczne`.
 
-Podstawa reguły dnia: art. 31a ust. 1 ustawy o VAT — przy imporcie usług
-przelicza się według średniego kursu ogłaszanego przez NBP, mającego
-zastosowanie ostatniego dnia roboczego poprzedzającego dzień powstania
-obowiązku podatkowego. Program bierze kurs z tabeli A ogłoszonej w
-ostatnim dniu roboczym poprzedzającym DZIEŃ PODANY PRZEZ UŻYTKOWNIKA
-(dzień wystawienia, bo ta wersja programu przyjmuje obowiązek w dniu
-wystawienia i zapłaty); sam go NIE ZGADUJE — data jest argumentem.
+Podstawa reguły dnia: art. 31a ustawy o VAT — przelicza się według
+średniego kursu NBP z ostatniego dnia roboczego poprzedzającego dzień
+powstania obowiązku podatkowego (ust. 1), a przy fakturze wystawionej
+przed powstaniem obowiązku — poprzedzającego dzień jej wystawienia
+(ust. 2). Program bierze kurs z tabeli A ogłoszonej w ostatnim dniu
+roboczym poprzedzającym DZIEŃ PODANY PRZEZ UŻYTKOWNIKA (w oknie i na
+stronie: data wystawienia z formularza; w CLI bez `--data`: dziś, o
+czym mówi help i komunikat wyniku); sam go NIE ZGADUJE — data jest
+argumentem. To właściwy dzień, gdy podany dzień jest dniem obowiązku
+(zapłata przed wykonaniem usługi, art. 19a ust. 8 — formularz zakupu
+żąda zapłaty w dniu wystawienia) albo gdy faktura przyszła przed
+obowiązkiem (ust. 2). Faktura za usługę wykonaną przed zapłatą wymaga
+kursu sprzed dnia wykonania usługi — tej wersji programu nie
+obsługujemy.
 NBP nie ogłasza tabel w weekendy i święta, więc gdy podany dzień
 poprzedzający nie miał publikacji, szukanie schodzi wstecz dzień po
 dniu do najbliższej ogłoszonej tabeli, w granicy `MAX_DNI_WSTECZ`.
@@ -181,7 +188,7 @@ def pobierz(
                         "(waluty nie ma w tabeli A). Sprawdź kod waluty."
                     ),
                 )
-            kurs = pozycja["mid"]
+            kurs = pozycja.get("mid")
             if not isinstance(kurs, Decimal):
                 return WynikKursu(
                     waluta=kod,
@@ -203,9 +210,11 @@ def pobierz(
             na_dzien=na_dzien,
             blad=(
                 f"W {MAX_DNI_WSTECZ} dniach wstecz od {(na_dzien - timedelta(days=1)).isoformat()} "
-                f"NBP nie opublikował żadnej tabeli A. Tego program nie przeskoczy: kurs "
-                "z odległego dnia nie byłby kursem z ostatniego dnia roboczego "
-                "(art. 31a ust. 1 ustawy o VAT). Sprawdź datę albo poczekaj na publikację."
+                "NBP nie ma tabeli A w API (dane od 2002-01-02; od tego czasu tabela "
+                "jest w każdy dzień roboczy). Tego program nie przeskoczy: kurs z "
+                "odległego dnia nie byłby kursem z ostatniego dnia roboczego "
+                "(art. 31a ust. 1 ustawy o VAT). Sprawdź datę; jeśli jest poprawna "
+                "i wczoraj był dzień roboczy — spróbuj za chwilę."
             ),
         )
     finally:
