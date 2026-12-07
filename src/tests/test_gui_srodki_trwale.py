@@ -25,7 +25,11 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import dialogi_srodki_trwale as dialogi_modul
 from eliczydlo.gui.model_srodki_trwale import ModelSrodkiTrwale
-from eliczydlo.gui.screens.srodki_trwale import _POL_PRZYJMIJ, EkranSrodkiTrwale
+from eliczydlo.gui.screens.srodki_trwale import (
+    _POL_LISTA_FAKTUR,
+    _POL_PRZYJMIJ,
+    EkranSrodkiTrwale,
+)
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.ksiegi.amortyzacja import WynikOdpisu as WynikOdpisuBilansowego
 from eliczydlo.kpir import model as kpir_model
@@ -231,8 +235,14 @@ def test_przyjecie_srodka_trwalego_z_ekranu(qtbot, tmp_path, watek_gotowy, pomos
     # konkretne `id`, a nie na pierwszy sygnał (to była lista, nie zapis).
     ekran._przycisk_przyjmij.click()
     qtbot.waitUntil(
-        lambda: any(i == _POL_PRZYJMIJ for i, _ in pomost_zadan.wyniki), timeout=5000
+        lambda: any(i == _POL_LISTA_FAKTUR for i, _ in pomost_zadan.wyniki),
+        timeout=5000,
     )
+    qtbot.waitUntil(
+        lambda: any(i == _POL_PRZYJMIJ for i, _ in pomost_zadan.wyniki),
+        timeout=5000,
+    )
+    assert pomost_zadan.bledy == [], pomost_zadan.bledy
 
     import sqlite3
 

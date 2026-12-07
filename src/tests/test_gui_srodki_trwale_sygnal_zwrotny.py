@@ -149,7 +149,9 @@ def test_zalegly_blad_po_zmianie_podmiotu_nie_pokazuje_okna(
     # Zapis `_POL_PRZYJMIJ` zlecony PRZED przełączeniem podmiotu — zlecenie
     # w locie, które przy przełączeniu staje się zaległe. Wątek nieuruchomiony
     # (fixtura `watek`): zlecenie zostaje w kolejce bez wyniku.
-    okno_z_powloka.kontekst_powloki.wyslij(
+    # Zlecenie idzie przez KONTEKST EKRANU (`ekran._kontekst`), nie przez powłokę
+    # okna: ekran sprawdza własną kolejkę rewizji (`PowlokaEkranu`, dlaczego w dialogi.py).
+    ekran._kontekst.wyslij(
         watek,
         _POL_PRZYJMIJ,
         lambda *a, **k: None,
