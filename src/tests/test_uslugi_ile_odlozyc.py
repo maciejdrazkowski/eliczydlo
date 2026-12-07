@@ -105,7 +105,8 @@ def _faktura_z_vatem(conn, *, numer: str = "FV/2026/1", data: str = "2026-03-10"
             stawka_vat, kwota_vat, wartosc_brutto
         ) VALUES (?, 1, 'Usługa', '1', 'szt', '1000.00', '1000.00',
                   '23', '230.00', '1230.00')
-        """
+        """,
+        (faktura_id,),
     )
     conn.commit()
     return faktura_id
@@ -130,6 +131,9 @@ def _wplata_klienta(
 
 
 def _zaksieguj_marzec(conn) -> None:
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0")
+    )
     rv.zasilanie_sprzedaz(conn, _faktura_z_vatem(conn))
     kpir_model.zaksieguj_przychod(
         conn,

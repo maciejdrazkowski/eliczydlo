@@ -9118,7 +9118,6 @@ def _uruchom(argv: list[str] | None = None) -> int:
         metavar="YYYY-MM-DD",
         help="dzień szacunku w opisie; domyślnie dzisiaj",
     )
-    ile_odlozyc_parser.set_defaults(podatki_polecenie="ile_odlozyc")
 
     zaliczka_parser = podatki_sub.add_parser(
         "zaliczka", help="wygeneruj wydruk zaliczki PIT-36L i danych do DRA za dany miesiąc"
@@ -11276,7 +11275,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_podatki_urzady(args)
         if args.podatki_polecenie == "gotowosc":
             return _polecenie_podatki_gotowosc(args)
-        if args.podatki_polecenie == "ile_odlozyc":
+        if args.podatki_polecenie == "ile-odlozyc":
             return _polecenie_podatki_ile_odlozyc(args)
         if args.podatki_polecenie == "zaliczka":
             return _polecenie_podatki_zaliczka(args)

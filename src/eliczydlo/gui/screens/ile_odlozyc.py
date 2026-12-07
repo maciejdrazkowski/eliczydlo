@@ -201,19 +201,18 @@ class EkranIleOdlozyc(QWidget):
         )
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
+        # Routing po POLEU zlecenia, bez `isinstance` na klasie wyniku —
+        # wzorzec ekranu „Płatności”: dataclassy odczytów lokalnych nie
+        # muszą przechodzić przez kodek zdalny.
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
         if id_polecenia == _POL_WPLATY:
-            if not self._kontekst.przyjmij(id_polecenia):
-                return
-            assert isinstance(wynik, DaneIleOdlozyc)
-            self._dane = wynik
-            self._pokaz_wplaty(wynik)
+            self._dane = wynik  # type: ignore[assignment]
+            self._pokaz_wplaty(wynik)  # type: ignore[arg-type]
             self._moze_ukryj_zajetosc()
         elif id_polecenia == _POL_ZESTAWIENIE:
-            if not self._kontekst.przyjmij(id_polecenia):
-                return
-            assert isinstance(wynik, DaneZestawieniaRocznego)
-            self._zestawienie = wynik
-            self._pokaz_zestawienie(wynik)
+            self._zestawienie = wynik  # type: ignore[assignment]
+            self._pokaz_zestawienie(wynik)  # type: ignore[arg-type]
             self._moze_ukryj_zajetosc()
 
     def _moze_ukryj_zajetosc(self) -> None:
