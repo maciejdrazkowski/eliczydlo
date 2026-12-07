@@ -81,13 +81,15 @@ def _zasiej_fakture(
     numer: str = "FV/2026/7/1",
     status: str = "przyjeta",
     z_terminem: bool = True,
+    termin: date = TERMIN,
+    data_wystawienia: date = date(2026, 6, 10),
     brutto: str = "1000.00",
     iban: str | None = "PL61109010140000071219812874",
 ) -> int:
     dane = DaneFaktury(
         numer=numer,
-        data_wystawienia=date(2026, 6, 10),
-        data_sprzedazy=date(2026, 6, 10),
+        data_wystawienia=data_wystawienia,
+        data_sprzedazy=data_wystawienia,
         miejsce_wystawienia="Warszawa",
         sprzedawca=_SPRZEDAWCA,
         nabywca=_NABYWCA,
@@ -101,7 +103,7 @@ def _zasiej_fakture(
                 stawka_vat="zw",
             ),
         ),
-        termin_platnosci=TERMIN if z_terminem else None,
+        termin_platnosci=termin if z_terminem else None,
     )
     sciezka_xml = tmp_path / f"{numer.replace('/', '_')}.xml"
     sciezka_xml.write_bytes(buduj_fa3(dane, data_wytworzenia=_WYTWORZENIE))
@@ -119,7 +121,7 @@ def _zasiej_fakture(
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
-            numer, 2026, nr_w_roku, "2026-06-10", NIP_TESTOWY, _NABYWCA.nip,
+            numer, 2026, nr_w_roku, data_wystawienia.isoformat(), NIP_TESTOWY, _NABYWCA.nip,
             _NABYWCA.nazwa, "ul. Urzędowa 5, 00-002 Testowo", "zwolniony_113",
             brutto, "0.00", brutto, status, str(sciezka_xml), iban,
         ),
@@ -153,7 +155,7 @@ def test_przygotuj_liczy_odsetki_przez_okna_obwieszczen_i_prog_rekompensaty(
     assert propozycja.termin_platnosci == TERMIN
     assert propozycja.dzien_pobrania_kursu == date(2026, 6, 1)
     assert propozycja.rekompensata_euro == Decimal("40")
-    # 1000 * 14% * 1 / 365 = 0,38; 1000 * 13,75% * 19 / 365 = 7,15.
+    # 1000 * 14% * 1 / 365 = 0,38; 1000 * 13,75% * 19 / 365 = 7,16.
     assert [(o.dni, o.stopa, o.kwota) for o in propozycja.odsetki.okresy] == [
         (1, Decimal("0.14"), Decimal("0.38")),
         (19, Decimal("0.1375"), Decimal("7.16")),
@@ -380,3 +382,92 @@ def test_opis_wyniku_mowi_co_zapisano(conn, cfg, tmp_path):
     assert "FV/2026/7/1" in opis
     assert "wezwanie_wystawiono" in opis
     assert str(wynik.sciezka) in opis
+
+
+def test_odsetki_od_dnia_po_terminie_termin_10_03_zaplata_11_03_daje_jeden_dzien(
+    conn, cfg, tmp_path
+):
+    """Termin 10.03, naliczenie 11.03: wymagalność to 11.03 (art. 7 ust. 1),
+    więc jeden dzień odsetek w oknie 14% (1.01-30.06.2026):
+    1000 * 14% * 1 / 365 = 0,38. Kurs z ostatniego dnia roboczego lutego,
+    czyli pobranie na 1.03."""
+    faktura_id = _zasiej_fakture(
+        conn, tmp_path, termin=date(2026, 3, 10), data_wystawienia=date(2026, 2, 24)
+    )
+
+    propozycja = wezwania.przygotuj(
+        cfg, conn, faktura_id, date(2026, 3, 11), kontekst=kontekst_testowy()
+    )
+
+    assert propozycja.odsetki.od == date(2026, 3, 11)
+    assert propozycja.odsetki.dni == 1
+    assert [(o.od, o.do, o.stopa, o.kwota) for o in propozycja.odsetki.okresy] == [
+        (date(2026, 3, 11), date(2026, 3, 11), Decimal("0.14"), Decimal("0.38")),
+    ]
+    assert propozycja.odsetki.suma == Decimal("0.38")
+    assert propozycja.dzien_pobrania_kursu == date(2026, 3, 1)
+
+
+def test_odsetki_przez_granice_okien_i_kurs_z_miesiaca_wymagalnosci(conn, cfg, tmp_path):
+    """Termin 30.06, naliczenie 1.07: jedyny dzień odsetek to 1.07, już w oknie
+    13,75%. Wersja liczona od terminu dałaby dwa okresy i kurs z 1.06, więc
+    ten przypadek trzyma obie mutacje naraz."""
+    faktura_id = _zasiej_fakture(
+        conn, tmp_path, termin=date(2026, 6, 30), data_wystawienia=date(2026, 6, 16)
+    )
+
+    propozycja = wezwania.przygotuj(
+        cfg, conn, faktura_id, date(2026, 7, 1), kontekst=kontekst_testowy()
+    )
+
+    assert propozycja.odsetki.od == date(2026, 7, 1)
+    assert [(o.od, o.do, o.dni, o.stopa, o.kwota) for o in propozycja.odsetki.okresy] == [
+        (date(2026, 7, 1), date(2026, 7, 1), 1, Decimal("0.1375"), Decimal("0.38")),
+    ]
+    assert propozycja.dzien_pobrania_kursu == date(2026, 7, 1)
+
+
+def _nabywca_bez_nip_w_xml(conn: sqlite3.Connection, faktura_id: int, zamiennik: str) -> None:
+    """Podmienia NIP nabywcy w pliku XML faktury z bazy. Baza zostaje bez zmian
+    (`nabywca_nip` nadal 1111111111), więc odmowa nie może się oprzeć na kolumnie
+    z bazy, tylko na dokumencie."""
+    sciezka = Path(
+        conn.execute(
+            "SELECT sciezka_xml FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+        ).fetchone()[0]
+    )
+    xml = sciezka.read_text(encoding="utf-8")
+    assert xml.count(f"<NIP>{_NABYWCA.nip}</NIP>") == 1
+    sciezka.write_text(
+        xml.replace(f"<NIP>{_NABYWCA.nip}</NIP>", zamiennik), encoding="utf-8"
+    )
+
+
+@pytest.mark.parametrize("zamiennik", ["<BrakID>1</BrakID>", "<NIP>   </NIP>"])
+def test_nabywca_bez_nip_dostaje_odmowe_przed_zapisem(conn, cfg, tmp_path, zamiennik):
+    """FA(3) nabywcy bez NIP niesie `BrakID` zamiast `NIP`. Odmowa `brak_nip`
+    musi przyjść z dokumentu, nie z kolumny w bazie, i nie może zostawić ani
+    pliku, ani wpisu, ani zmiany w bazie."""
+    faktura_id = _zasiej_fakture(conn, tmp_path)
+    _nabywca_bez_nip_w_xml(conn, faktura_id, zamiennik)
+    zmiany_przed = conn.total_changes
+    wpisow_przed = int(
+        conn.execute("SELECT count(*) FROM dziennik_zdarzen").fetchone()[0]
+    )
+
+    with pytest.raises(FakturyError) as przygotowanie:
+        wezwania.przygotuj(cfg, conn, faktura_id, NA_DZIEN, kontekst=kontekst_testowy())
+    assert przygotowanie.value.kod == "wezwanie.brak_nip"
+
+    with pytest.raises(FakturyError) as wystawienie:
+        wezwania.wystaw(
+            cfg, conn, faktura_id, na_dzien=NA_DZIEN, kontekst=kontekst_testowy()
+        )
+    assert wystawienie.value.kod == "wezwanie.brak_nip"
+
+    assert not wezwania.sciezka_pliku(cfg, "FV/2026/7/1", NA_DZIEN).exists()
+    assert conn.total_changes == zmiany_przed
+    assert (
+        int(conn.execute("SELECT count(*) FROM dziennik_zdarzen").fetchone()[0])
+        == wpisow_przed
+    )

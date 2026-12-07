@@ -63,11 +63,12 @@ def test_odsetki_sa_wlacznosciowe_z_obu_stron():
 
 
 def test_odsetki_poza_obwieszczonymi_okresami_odmawiaja():
-    """Obwieszczenie na 1.01.2027 nie zostało ogłoszone — odmowa z
-    wskazaniem dnia, nigdy stawka z pamięci."""
-    with pytest.raises(PodatkiError, match="2027-01-01"):
+    """Dzień poza zakodowanymi oknami obwieszczeń to odmowa z wskazaniem dnia,
+    nigdy stawka z pamięci. Data daleka, bo obwieszczenia na kolejne półrocze
+    będą dopisywane do rejestru i test nie może się wtedy zaczerwienić."""
+    with pytest.raises(PodatkiError, match="2099-01-01"):
         wezwanie.odsetki_handlowe(
-            Decimal("1000.00"), date(2026, 12, 31), date(2027, 2, 1)
+            Decimal("1000.00"), date(2098, 12, 31), date(2099, 2, 1)
         )
 
 

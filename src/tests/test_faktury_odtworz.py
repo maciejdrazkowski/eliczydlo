@@ -232,6 +232,47 @@ def test_sprawdz_odtworzenie_odmawia_gdy_flaga_zalacznika_15_bledna():
     with pytest.raises(FakturyError, match="P_18A"):
         sprawdz_odtworzenie(odtworzone_zle, xml)
 
+def test_nabywca_bez_nip_odtwarza_sie_pusto_a_straz_nadal_odmawia():
+    """Nabywca bez NIP niesie w FA(3) `BrakID` zamiast `NIP`. Odtworzenie daje
+    pusty NIP, żeby odmowa `wezwanie.brak_nip` mogła w ogóle zajść. Straż
+    bajt w bajt nadal odmawia: `<NIP></NIP>` nie jest tym samym co `BrakID`,
+    więc wizualizacja i korekta nie odtworzą ręcznie podmienionego dokumentu.
+    Sprzedawca bez NIP to dalej błąd dokumentu."""
+    dane = DaneFaktury(
+        numer="FV/2026/9",
+        data_wystawienia=date(2026, 8, 25),
+        data_sprzedazy=date(2026, 8, 25),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=_SPRZEDAWCA,
+        nabywca=_NABYWCA,
+        tryb_vat="zwolniony_113",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Usługa",
+                ilosc=Decimal("1"),
+                jm="szt",
+                cena_netto=Decimal("1000.00"),
+                stawka_vat="zw",
+            ),
+        ),
+    )
+    xml = buduj_fa3(dane, data_wytworzenia=_WYTWORZENIE)
+    assert xml.count(b"<NIP>1111111111</NIP>") == 1
+    bez_nip = xml.replace(b"<NIP>1111111111</NIP>", b"<BrakID>1</BrakID>")
+
+    odtworzone = dane_z_fa3(bez_nip, zalacznik_15_wierszy=(False,), usluga_budowlana=False)
+
+    assert odtworzone.nabywca.nip == ""
+    with pytest.raises(FakturyError) as blad:
+        sprawdz_odtworzenie(odtworzone, bez_nip)
+    assert blad.value.kod == "faktury.odtworzenie_niepewne"
+
+    sprzedawca_bez_nip = xml.replace(b"<NIP>1122003017</NIP>", b"<BrakID>1</BrakID>")
+    assert sprzedawca_bez_nip != xml
+    with pytest.raises(ValueError, match="f:NIP"):
+        dane_z_fa3(sprzedawca_bez_nip, zalacznik_15_wierszy=(False,), usluga_budowlana=False)
+
+
 def test_dane_z_fa3_odmawia_gdy_liczba_flag_zalacznika_15_sie_nie_zgadza():
     dane = DaneFaktury(
         numer="FV/2026/7",

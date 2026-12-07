@@ -278,3 +278,34 @@ def test_minimalne_wynagrodzenie_nie_wchodzi_do_zadnego_stempla(
     }
     assert rejestr_regul.wersja_regul(dzien) == stempel_miesieczny
     assert rejestr_regul.wersja_regul_cit(dzien) == stempel_cit
+
+
+def test_odsetki_wezwania_poza_gotowoscia_roku_a_odmowa_zostaje():
+    """Odsetki (zakres WEZWANIA) nie wchodzą do inwentarza gotowości, więc nie
+    zgłaszają braku na 2027 i 2028. Wezwanie na dzień bez obwieszczenia dalej
+    dostaje odmowę `podatki.brak_reguly` z `obowiazujaca`."""
+    klucz = rejestr_regul.ODSETEKI_HANDLOWE_STOPA
+    for dzien in (date(2027, 1, 1), date(2027, 7, 1), date(2028, 2, 1)):
+        assert klucz not in rejestr_regul.brakujace(dzien)
+        assert klucz not in rejestr_regul.nieznane_przepisy(dzien)
+    with pytest.raises(PodatkiError) as blad:
+        rejestr_regul.obowiazujaca(klucz, date(2027, 1, 1))
+    assert blad.value.kod == "podatki.brak_reguly"
+    assert rejestr_regul.obowiazujaca(klucz, date(2026, 7, 1)).wartosc == Decimal("0.1375")
+
+
+def test_odsetki_wezwania_nie_wchodza_do_stempla(monkeypatch: pytest.MonkeyPatch):
+    """Stempel miesiąca i CIT nie zależy od odsetek za opóźnienie: bez nich
+    ta sama wartość (dowód przez usunięcie, jak przy regule informacyjnej)."""
+    dzien = date(2026, 7, 1)
+    bez_wezwan = tuple(
+        r for r in rejestr_regul.REGULY if r.zakres != rejestr_regul.ZAKRES_WEZWANIA
+    )
+    assert len(bez_wezwan) < len(rejestr_regul.REGULY)
+    stempel_miesieczny = rejestr_regul.wersja_regul(dzien)
+    stempel_cit = rejestr_regul.wersja_regul_cit(dzien)
+
+    monkeypatch.setattr(rejestr_regul, "REGULY", bez_wezwan)
+
+    assert rejestr_regul.wersja_regul(dzien) == stempel_miesieczny
+    assert rejestr_regul.wersja_regul_cit(dzien) == stempel_cit
