@@ -3220,7 +3220,7 @@ def pobierz_skrzynke_pracy(
 
     Pusty `okres` znaczy „miesiąc bieżący" i jest zamieniany na `None`
     TUTAJ, a nie na ekranie: `uslugi.skrzynka.skrzynka_pracy` bierze
-    wtedy `date.today`, a data dzisiejsza jest faktem chwili wykonania,
+    wtedy dzień z `_dzis()`, a data dzisiejsza jest faktem chwili wykonania,
     nie daną z formularza — ten sam podział, co przy `dzis=date.today`
     w `pobierz_dane_rozliczenia_rocznego` wyżej. `gui/**` nie ma prawa
     czytać zegara, żeby nie stać się drugim miejscem, które rozstrzyga,
