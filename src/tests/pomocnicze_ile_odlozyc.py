@@ -137,7 +137,9 @@ def _ustal_polityke(conn: Connection, *, od: date = START_SPOLKI) -> None:
         conn,
         kontekst=kontekst_testowy("polityka rachunkowości"),
         obowiazuje_od=od,
-        uchwala_data=date(2026, 12, 15),
+        # Uchwała nie może być późniejsza niż początek obowiązywania (silnik odrzuca
+        # politykę obowiązującą przed swoją uchwałą).
+        uchwala_data=min(date(2026, 12, 15), od),
         uchwala_oznaczenie="Uchwała nr 1/2026 Zgromadzenia Wspólników",
         zalacznik_sprawozdania="5",
         wariant_rzis="porownawczy",
