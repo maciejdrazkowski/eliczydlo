@@ -21,6 +21,10 @@
 -- pracownika z zleceniem (art. 8 ust. 2a u.s.u.s.) jest w usłudze z
 -- czytelnym komunikatem; ta reguła w bazie pilnuje tylko, że dwa tytuły
 -- nie obowiązują w tym samym dniu.
+--
+-- Uwaga składni: ograniczenia tabelowe (`CHECK (...)` bez nazwy kolumny)
+-- stoją po wszystkich definicjach kolumn, bo SQLite nie przyjmuje kolumny
+-- po ograniczeniu tabelowym.
 
 BEGIN;
 
@@ -35,25 +39,16 @@ CREATE TABLE IF NOT EXISTS umowa_placowa (
     -- NULL = trwa. Ta sama zasada co w `okres_ubezpieczenia`.
     obowiazuje_do TEXT
         CHECK (obowiazuje_do IS NULL OR date(obowiazuje_do) IS obowiazuje_do),
-    CHECK (obowiazuje_do IS NULL OR obowiazuje_do >= obowiazuje_od),
 
     -- Tylko powołanie może być nieodpłatne. Umowa o pracę i zlecenie są
-    -- odpłatne z definicji, więc ich wiersz z wynagradzany = 0 jest błędem.
+    -- odpłatne z definicji (reguła w ograniczeniach tabeli niżej).
     wynagradzany INTEGER NOT NULL DEFAULT 1 CHECK (wynagradzany IN (0, 1)),
-    CHECK (rodzaj = 'powolanie' OR wynagradzany = 1),
 
     -- Kod tytułu: NULL wyłącznie dla powołania bez wynagrodzenia (taka osoba
     -- nie podlega składkom u tego płatnika i nie ma zakresu). Pozostałe
-    -- kombinacje rodzaju i kodu są jawnie wyliczone, bo kod nie może
-    -- zostać przypisany do innego rodzaju niż ten, który go niesie.
+    -- kombinacje rodzaju i kodu są wyliczone w ograniczeniu tabeli niżej.
     kod_tytulu TEXT
         CHECK (kod_tytulu IS NULL OR kod_tytulu GLOB '[0-9][0-9][0-9][0-9][0-9][0-9]'),
-    CHECK (
-        (rodzaj = 'umowa_o_prace' AND kod_tytulu = '011000')
-     OR (rodzaj = 'umowa_zlecenia' AND kod_tytulu = '041100')
-     OR (rodzaj = 'powolanie' AND wynagradzany = 1 AND kod_tytulu = '225000')
-     OR (rodzaj = 'powolanie' AND wynagradzany = 0 AND kod_tytulu IS NULL)
-    ),
 
     -- Koszty uzyskania przychodu. Która wartość pasuje do rodzaju, pilnuje
     -- usługa z czytelną odmową; baza pilnuje tylko słownika.
@@ -68,7 +63,18 @@ CREATE TABLE IF NOT EXISTS umowa_placowa (
         CHECK (ppk IN ('nie_uczestniczy', 'uczestniczy')),
 
     utworzono_ts TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-    entity_id TEXT NOT NULL DEFAULT ''
+    entity_id TEXT NOT NULL DEFAULT '',
+
+    CHECK (obowiazuje_do IS NULL OR obowiazuje_do >= obowiazuje_od),
+    CHECK (rodzaj = 'powolanie' OR wynagradzany = 1),
+    -- `IS`, a nie `=`: przy `kod_tytulu` NULL porównanie `=` dawałoby NULL,
+    -- a CHECK z NULL przechodzi, czyli umowa o pracę bez kodu by weszła.
+    CHECK (
+        (rodzaj = 'umowa_o_prace' AND kod_tytulu IS '011000')
+     OR (rodzaj = 'umowa_zlecenia' AND kod_tytulu IS '041100')
+     OR (rodzaj = 'powolanie' AND wynagradzany = 1 AND kod_tytulu IS '225000')
+     OR (rodzaj = 'powolanie' AND wynagradzany = 0 AND kod_tytulu IS NULL)
+    )
 );
 
 CREATE INDEX IF NOT EXISTS idx_umowa_placowa_osoba
@@ -145,7 +151,6 @@ CREATE TABLE IF NOT EXISTS stopa_wypadkowa_platnika (
     obowiazuje_od TEXT NOT NULL CHECK (date(obowiazuje_od) IS obowiazuje_od),
     obowiazuje_do TEXT
         CHECK (obowiazuje_do IS NULL OR date(obowiazuje_do) IS obowiazuje_do),
-    CHECK (obowiazuje_do IS NULL OR obowiazuje_do >= obowiazuje_od),
 
     stopa TEXT NOT NULL
         CHECK (stopa <> '' AND stopa NOT GLOB '*[^0-9.]*'),
@@ -153,7 +158,9 @@ CREATE TABLE IF NOT EXISTS stopa_wypadkowa_platnika (
     podstawa TEXT NOT NULL CHECK (trim(podstawa) <> ''),
 
     utworzono_ts TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-    entity_id TEXT NOT NULL DEFAULT ''
+    entity_id TEXT NOT NULL DEFAULT '',
+
+    CHECK (obowiazuje_do IS NULL OR obowiazuje_do >= obowiazuje_od)
 );
 
 CREATE TRIGGER IF NOT EXISTS trg_stopa_wypadkowa_nakladanie_insert

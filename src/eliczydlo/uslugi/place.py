@@ -17,7 +17,8 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.place import kartoteka
-from eliczydlo.place.kartoteka import StopaWypadkowa, UmowaPlacowa
+from eliczydlo.place.kartoteka import StopaWypadkowa as StopaWypadkowa
+from eliczydlo.place.kartoteka import UmowaPlacowa as UmowaPlacowa
 from eliczydlo.podatki import kody_tytulu
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.uslugi.wejscie import operacja
