@@ -604,17 +604,16 @@ def test_skrzynka_utrata_limit_osobno_w_kazdym_roku(conn, tmp_path: Path):
     assert "łącznie" not in utrata.zdanie
 
 
-def test_rok_utraty_2025_nie_traci_przez_stary_limit_200(
+def test_przejscie_2025_bez_startu_w_2025_ma_pelny_prog_240(
     conn, tmp_path: Path, monkeypatch
 ):
-    # Strażnik przejścia 2025→2026 (art. 2 ust. 1 i 2 Dz.U. 2025 poz. 896):
-    # suma 2025 r. 220 000,00 zł (powyżej starego limitu 200 000 zł, do
-    # 240 000 zł) zachowuje zwolnienie w 2026 r. Gdyby moduł stawek 2025
-    # doszedł ze starą kwotą 200 000 zł, porównanie z nim ogłaszałoby
-    # fałszywą utratę prawa; strażnik podnosi próg roku utraty 2025 do
-    # 240 000 zł.
+    # Art. 2 ust. 1 Dz.U. 2025 poz. 896: podatnik rozpoczęty przed 2025 r. ma
+    # pełny próg 240 000,00 zł. Suma 2025 r. 220 000,00 zł (powyżej starego
+    # limitu 200 000 zł, do 240 000 zł) zachowuje zwolnienie w 2026 r. Gdyby
+    # moduł stawek 2025 doszedł ze starą kwotą 200 000 zł, porównanie z nim
+    # ogłaszałoby fałszywą utratę prawa.
     _profil_zwolniony(conn)
-    cfg = _cfg(tmp_path, data_rozpoczecia=date(2025, 6, 1))
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2024, 1, 1))
     _sprzedaz(conn, "23", "220000.00", numer="FV/2025/1", data="2025-09-05")
     oryginalny = zwolnienie_vat.limit_roku
     monkeypatch.setattr(
@@ -632,6 +631,40 @@ def test_rok_utraty_2025_nie_traci_przez_stary_limit_200(
     assert licznik_po.limit == Decimal("240000.00")
     assert licznik_po.suma == Decimal("250000.00")
     assert licznik_po.najwczesniejszy_powrot == 2027
+
+
+def test_przejscie_2025_start_1_lipca_proporcja_120986_30(conn, tmp_path: Path):
+    # Art. 2 ust. 2 Dz.U. 2025 poz. 896: podatnik, który rozpoczął działalność
+    # 1.07.2025, ma próg 240 000 zł w proporcji 184/365 = 120 986,30 zł
+    # (HALF_UP). Sprzedaż narastająco w tej kwocie zachowuje zwolnienie w 2026 r.,
+    # grosz ponad nią je odbiera. Stary kod dawał pełne 240 000 zł, więc
+    # 120 986,31 zł nie dałoby utraty.
+    _profil_zwolniony(conn)
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2025, 7, 1))
+    _sprzedaz(conn, "23", "120986.30", numer="FV/2025/1", data="2025-09-05")
+    licznik = zwolnienie_vat.licznik(cfg, conn, rok=ROK, dzisiaj=DZISIAJ)
+    assert isinstance(licznik, zwolnienie_vat.LicznikZwolnienia)
+    _sprzedaz(conn, "23", "0.01", numer="FV/2025/2", data="2025-10-05")
+    licznik_po = zwolnienie_vat.licznik(cfg, conn, rok=ROK, dzisiaj=DZISIAJ)
+    assert isinstance(licznik_po, zwolnienie_vat.UtrataPrawaWRoku)
+    assert licznik_po.rok_utraty == 2025
+    assert licznik_po.limit == Decimal("120986.30")
+    assert licznik_po.suma == Decimal("120986.31")
+    assert licznik_po.najwczesniejszy_powrot == 2027
+
+
+def test_przejscie_2025_start_1_czerwca_220000_traci_prawo(conn, tmp_path: Path):
+    # Ta sama suma 220 000,00 zł co wyżej, ale działalność od 1.06.2025 (214 dni).
+    # Próg 240 000 × 214/365 = 140 712,33 zł. Sprzedaż w proporcji to
+    # 220 000 × 365/214 = 375 233,64 zł > 240 000 zł, więc zwolnienie nie przechodzi
+    # na 2026 r. (art. 2 ust. 2 wymaga, by wartość w proporcji nie przekroczyła 240 000 zł).
+    _profil_zwolniony(conn)
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2025, 6, 1))
+    _sprzedaz(conn, "23", "220000.00", numer="FV/2025/1", data="2025-09-05")
+    licznik = zwolnienie_vat.licznik(cfg, conn, rok=ROK, dzisiaj=DZISIAJ)
+    assert isinstance(licznik, zwolnienie_vat.UtrataPrawaWRoku)
+    assert licznik.limit == Decimal("140712.33")
+    assert licznik.suma == Decimal("220000.00")
 
 
 def test_skrzynka_bez_zdania_o_przemieszczeniu_w_2026(conn, tmp_path: Path):

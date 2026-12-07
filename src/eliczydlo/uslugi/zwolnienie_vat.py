@@ -84,8 +84,10 @@ _KOLUMNY_SPRZEDAZY = ("k_10", "k_13", "k_15", "k_17", "k_19")
 
 #: Przejście 2025→2026 (art. 2 ust. 1 i 2 ustawy z 24.06.2025 r., Dz.U.
 #: 2025 poz. 896): suma 2025 r. do 240 000 zł nie odbiera zwolnienia w 2026 r.
-#: Próg utraty dla roku 2025 to więc 240 000 zł, a nie 200 000 zł z dawnego
-#: modułu stawek, bo porównanie z 200 000 zł fałszywie odbierałoby prawo.
+#: Dla podatników, którzy rozpoczęli działalność w 2025 r., ten próg jest w
+#: proporcji do okresu działalności (art. 2 ust. 2), tak jak limit z art. 113
+#: ust. 9, więc `licznik` stosuje `_limit_w_proporcji`. Porównanie z 200 000 zł
+#: z dawnego modułu stawek fałszywie odbierałoby prawo.
 _LIMIT_2025_PRZEJSCIOWY = Decimal("240000.00")
 
 #: Rok, od którego do limitu wlicza się przemieszczenie towarów do innego
@@ -493,7 +495,11 @@ def licznik(
                 raise
         else:
             if rok - 1 == 2025:
-                limit_poprzedni = max(limit_poprzedni, _LIMIT_2025_PRZEJSCIOWY)
+                # Art. 2 ust. 1 i 2 Dz.U. 2025 poz. 896: dla rozpoczynających w 2025 r.
+                # próg 240 000 zł jest w proporcji do okresu działalności.
+                limit_poprzedni = _limit_w_proporcji(
+                    _LIMIT_2025_PRZEJSCIOWY, cfg.data_rozpoczecia, rok - 1
+                )
             if suma_poprzednia > limit_poprzedni:
                 return UtrataPrawaWRoku(
                     rok=rok,
