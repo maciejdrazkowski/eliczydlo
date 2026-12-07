@@ -13,7 +13,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Wzór opisu wydania (`.github/wzor_wydania.md`) i grupy zmian w automatycznie generowanym opisie wydania (`.github/release.yml`).
 - Kod QR przelewu w standardzie ZBP 2D (`podatki qr-przelew`) dla zobowiązań kroku 6: PIT-36L, VAT i zaliczka CIT na mikrorachunek podatkowy, składka zdrowotna na rachunek składkowy ZUS z config.toml. Kwota jest ta sama, co na ekranie Płatności, a plik PNG zapisuje się w dokumentach bieżącego roku, obok potwierdzeń przelewów. Przycisk „Kod QR” przy każdym wierszu ekranu Płatności — w oknie (podgląd obrazu) i na stronie (pobranie PNG) — woła ten sam adapter (`klienci.polecenia.zapisz_kod_qr_przelewu`), a wiersz poleceń tę samą funkcję `uslugi.przelew_qr.generuj` wprost.
 
-- Oś progów i terminów do końca roku (`podatki os-progi --rok RRRR`): próg skali, limit składki zdrowotnej, danina solidarnościowa i limit zwolnienia z VAT z zużyciem, zapasem i prognozą końca roku. Dochód z księgi ma zastrzeżenie „dolne oszacowanie”. Ta sama funkcja w oknie (Podatki, sekcja „Oś progów”) i na stronie (karta „Progi i terminy”).
+- Oś progów i terminów do końca roku (`podatki os-progi --rok RRRR`): próg skali, limit składki zdrowotnej, danina solidarnościowa i limit zwolnienia z VAT z zużyciem, zapasem i prognozą końca roku. Dochód z księgi ma zastrzeżenie „dolne oszacowanie”. Ta sama funkcja w oknie (Podatki, sekcja „Oś progów”) i na stronie (karta „Progi i terminy”). Brak zbiegu tytułów do ubezpieczeń odmawia tylko pozycji dochodowych (skala, danina); VAT i terminy liczą się dalej.
 
 ### Naprawiono
 

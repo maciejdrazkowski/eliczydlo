@@ -149,6 +149,23 @@ def test_os_progi_zla_data_to_odmowa_bez_sladu_liczb(repo, capsys):
     assert "Próg skali podatkowej" not in wydruk
 
 
+def test_os_progi_spolka_odmawia_bledem_i_kodem_1(repo, capsys):
+    # Spółka prowadzi księgi handlowe, nie KPiR: oś odmawia (RuntimeError z bramy
+    # KPiR), CLI wypisuje BŁĄD i zwraca 1, a żadnej kwoty progu nie drukuje.
+    konfiguracja = repo / "config.toml"
+    konfiguracja.write_text(
+        konfiguracja.read_text(encoding="utf-8").replace('forma_prawna = "jdg"', 'forma_prawna = "sp_zoo"'),
+        encoding="utf-8",
+    )
+
+    kod = _uruchom(repo, "podatki", "os-progi", "--rok", "2026", "--na-dzien", "2026-12-07")
+
+    assert kod == 1
+    wydruk = capsys.readouterr().out
+    assert "BŁĄD: " in wydruk
+    assert "Próg skali podatkowej" not in wydruk
+
+
 def test_os_progi_bez_na_dzien_uzywa_dzisiejszego_dnia(repo, capsys):
     _zasiej_rok_2026(repo)
 

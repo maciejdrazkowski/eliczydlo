@@ -29,7 +29,6 @@ from pathlib import Path
 
 import pytest
 
-from eliczydlo.bledy import PodatkiError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
@@ -393,7 +392,7 @@ def test_spolka_odmawia(tmp_path, conn):
         os_podatkow.os_podatkow(_cfg(tmp_path, forma_prawna="sp_zoo"), conn, ROK, dzisiaj=DZISIAJ)
 
 
-def test_brak_zbiegu_tytulow_odmawia_dochodu(tmp_path, conn):
+def test_brak_zbiegu_tytulow_odmawia_tylko_pozycji_dochodowych(tmp_path, conn):
     # Zamknięte miesiące bez kartoteki ubezpieczonych: dochód byłby
     # zgadnięty (składki społeczne „zero" bez potwierdzenia zbiegu).
     _profil(conn, forma="skala", status_vat="zwolniony")
@@ -410,9 +409,16 @@ def test_brak_zbiegu_tytulow_odmawia_dochodu(tmp_path, conn):
     conn.execute("DELETE FROM ubezpieczony")
     conn.commit()
 
-    with pytest.raises(PodatkiError) as blad:
-        os_podatkow.os_podatkow(_cfg(tmp_path), conn, ROK, dzisiaj=DZISIAJ)
-    assert blad.value.kod == "podatki.brak_okresu_ubezpieczenia"
+    dane = os_podatkow.os_podatkow(_cfg(tmp_path), conn, ROK, dzisiaj=DZISIAJ)
+
+    # Skutek decyzji 3: brak zbiegu odmawia tylko pozycji dochodowych (skala, danina)...
+    skala = _pozycja(dane, "skali")
+    assert skala.status == os_podatkow.STATUS_NIEZNANY
+    assert skala.powod
+    assert _pozycja(dane, "Danina").status == os_podatkow.STATUS_NIEZNANY
+    # ...a VAT i terminy liczą się dalej, bez całej osi.
+    assert _pozycja(dane, "VAT").status == os_podatkow.STATUS_PRZED_PROGIEM
+    assert dane.terminy
 
 
 def test_miesiace_zamkniete_po_dniu_odczytu_nie_licza_sie(tmp_path, conn):

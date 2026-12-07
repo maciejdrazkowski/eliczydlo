@@ -886,13 +886,26 @@ def _pozycja_vat(
     )
 
 
+def _powod_zbiegu(conn: sqlite3.Connection, zamkniete: tuple[str, ...]) -> str | None:
+    """Powód braku potwierdzonego zbiegu tytułów za zamknięte miesiące, albo None.
+
+    Dochód z księgi bez zbiegu byłby zgadnięty (składki społeczne „zero"), więc
+    zbiegu wymagają tylko pozycje dochodowe. Reszta osi się nie zatrzymuje."""
+    try:
+        wymagaj_zbiegu_tytulow(conn, zamkniete[0], zamkniete[-1])
+    except PodatkiError as blad:
+        return str(blad)
+    return None
+
+
 def _dochod_z_ksiegi(
     conn: sqlite3.Connection, rok: int, zamkniete: tuple[str, ...], forma: str
 ) -> tuple[Decimal | None, str | None]:
     """Dochód z księgi za zamknięte miesiące (dolne oszacowanie) albo powód,
     czemu go nie ma. Liczy się tylko dla form, w których silnik liczy dochód.
 
-    Bez potwierdzonego zbiegu tytułów odmawia wyjątkiem, tak jak silnik zaliczki.
+    Bez potwierdzonego zbiegu tytułów zwraca powód zamiast kwoty (tak jak przy
+    braku modułu stawek): pozycje dochodowe dostają „nieznany", reszta osi liczy się dalej.
     Składka społeczna z modułu stawek jest kwotą MIESIĘCZNĄ (`skladki_spoleczne_miesiac`
     w deklaracji), więc odejmuje się ją za każdy zamknięty miesiąc."""
     if forma not in _FORMY_Z_DOCHODEM:
@@ -912,7 +925,9 @@ def _dochod_z_ksiegi(
             "brak zamkniętych miesięcy księgi w tym roku: nie ma dochodu do porównania, "
             "a wpisy z miesięcy otwartych nie są liczone"
         )
-    wymagaj_zbiegu_tytulow(conn, zamkniete[0], zamkniete[-1])
+    powod_zbiegu = _powod_zbiegu(conn, zamkniete)
+    if powod_zbiegu is not None:
+        return None, powod_zbiegu
     przychod = Decimal("0")
     koszty = Decimal("0")
     for okres in zamkniete:
@@ -930,8 +945,9 @@ def os_podatkow(
     """Komplet osi progów roku `rok` na dzień `dzisiaj` — czysty odczyt.
 
     Odmowy w górę (bez zamiany na kwoty): `uslugi.kpir.wymagaj_kpir` dla ksiąg
-    handlowych oraz błędy zbiegu tytułów z `wymagaj_zbiegu_tytulow` — tylko dla
-    form skala i liniowy, bo tylko one liczą dochód.
+    handlowych. Brak zbiegu tytułów (`wymagaj_zbiegu_tytulow`) nie odmawia osi:
+    pozycje dochodowe (skala, danina) dostają „nieznany" z powodem, a VAT i terminy
+    liczą się dalej.
 
     Brak profilu obejmującego 1 grudnia roku nie odmawia całej osi: pozycje
     zależne od formy dostają „nieznany" z powodem. Brak modułu stawek dla roku
