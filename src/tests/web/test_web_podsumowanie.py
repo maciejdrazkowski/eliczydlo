@@ -21,8 +21,11 @@ from tests.web.dane_faktur import liczba, wiersze
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_miesiaca import (
     OKRES,
+    PRODUKCJA_ZDANIE,
     TOKEN,
     kontekst,
+    podmien_platnosci,
+    pozycje_z_produkcji,
     tekst_strony,
     zasiej_przychod,
 )
@@ -231,3 +234,20 @@ def test_email_zly_okres_to_400_bez_zadania(klient, csrf_sesji, ustawienia):
     )
     assert odp.status_code == 400
     assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
+
+
+# --- wiersz sum ----------------------------------------------------------
+
+
+def test_strona_pokazuje_wiersz_sum_z_produkcji(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
+):
+    """Strona bierze wiersz sum z tej samej usługi co okno i CLI: przypadek z
+    produkcji (`pozycje_z_produkcji`) ma na stronie te same trzy liczby."""
+    zasiej_przychod(ustawienia.cfg, baza_ksiegowa)
+    podmien_platnosci(monkeypatch, pozycje_z_produkcji())
+
+    odp = klient.get(f"/podsumowanie?okres={OKRES}")
+
+    assert odp.status_code == 200
+    assert PRODUKCJA_ZDANIE in tekst_strony(odp)

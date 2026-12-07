@@ -71,7 +71,6 @@ def podsumowanie(request: Request) -> Response:
                 "wstepne": dane.wstepne,
                 "baner": dane.baner,
                 "tekst": dane.tekst,
-                "razem": dane.razem_tekst,
             }
     return strona_ekranu(request, kon, "podsumowanie_miesiaca/podsumowanie.html", kontekst)
 

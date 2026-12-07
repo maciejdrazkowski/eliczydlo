@@ -45,6 +45,7 @@ from eliczydlo.uslugi.podsumowanie import (
     DanePodsumowania,
     KwotyKsiegi,
     Porownanie,
+    SumyZobowiazan,
     tekst_podsumowania,
 )
 from eliczydlo.uslugi.rozliczenie import ZobowiazanieDoZaplaty
@@ -54,6 +55,11 @@ from tests.conftest import (
     kontekst_testowy,
     oznacz_podmiot,
     zasiej_zbieg_tytulow,
+)
+from tests.web.pomocnicze_miesiaca import (
+    PRODUKCJA_ZDANIE,
+    podmien_platnosci,
+    pozycje_z_produkcji,
 )
 
 ROK = 2026
@@ -251,7 +257,7 @@ def test_tekst_podsumowania_zloty_wzorzec_calego_tekstu():
                 kwota=None,
             ),
         ),
-        razem_tekst="—",
+        sumy=None,
         porownania=(
             Porownanie("Przychód", Decimal("2500.00"), Decimal("1000.00")),
             Porownanie("Koszty", Decimal("300.00"), Decimal("300.00")),
@@ -284,7 +290,7 @@ def test_tekst_podsumowania_zloty_wzorzec_calego_tekstu():
         "(1000,00 zł -> 2200,00 zł) (o 120,00%).",
         "PIT-36L: o 36,00 zł mniej niż w poprzednim miesiącu "
         "(300,00 zł -> 264,00 zł) (o 12,00%).",
-        "Do zapłaty: razem —.",
+        "Do zapłaty: należne razem —, zapłacono —, zostaje do zapłaty —.",
         "PIT-36L: 264,00 zł, termin 2026-09-21. Przelew na "
         "PL61 1010 0000 1122 3333 4444 5555 (Urząd Skarbowy Bolesławiec), "
         "tytuł: „PPL 26M08 / NIP 1122003017”. Zapłacono: 0,00 zł.",
@@ -324,7 +330,7 @@ def test_ujemny_dochod_pisze_sie_strata():
             dochod_narastajaco=Decimal("-500.00"),
         ),
         zobowiazania=(),
-        razem_tekst="—",
+        sumy=None,
         porownania=(),
         porownania_zobowiazan=(),
         sprawy=(),
@@ -361,7 +367,7 @@ def test_tekst_podsumowania_miesiac_wstepny_i_pusty():
             dochod_narastajaco=None,
         ),
         zobowiazania=(),
-        razem_tekst="—",
+        sumy=None,
         porownania=(),
         porownania_zobowiazan=(),
         sprawy=(),
@@ -537,7 +543,10 @@ def test_zamkniety_miesiac_zobowiazania_z_terminami_i_rachunkami(cfg_conn):
         "Składka zdrowotna",
         "VAT",
     ]
-    assert f"Do zapłaty: razem {formatuj_kwote(razem)} zł." in akapity
+    assert (
+        f"Do zapłaty: należne razem {formatuj_kwote(razem)} zł, zapłacono 0,00 zł, "
+        f"zostaje do zapłaty {formatuj_kwote(razem)} zł."
+    ) in akapity
     assert (
         f"PIT-36L: {formatuj_kwote(wynik.zaliczka_biezaca)} zł, "
         "termin 2026-09-21. "
@@ -555,7 +564,9 @@ def test_zamkniety_miesiac_zobowiazania_z_terminami_i_rachunkami(cfg_conn):
         f"Przelew na {MIKRO} (URZĄD SKARBOWY W BOLESŁAWCU), "
         f"tytuł: „JPK-V7M 26M08 / NIP {NIP_TESTOWY}”. Zapłacono: 0,00 zł."
     ) in akapity
-    assert dane.razem_tekst == f"{formatuj_kwote(razem)} zł"
+    assert dane.sumy == SumyZobowiazan(
+        nalezne=razem, zaplacono=Decimal("0"), zostaje=razem, nadplata=Decimal("0")
+    )
     assert dane.uwagi == ()
 
 
@@ -606,8 +617,13 @@ def test_firma_bez_vat_nie_dostaje_pozycji_vat(tmp_path: Path, status: str):
     assert "termin 2026-09-25" not in dane.tekst
     assert "VAT: 0,00 zł" not in dane.tekst
     razem = wynik.zaliczka_biezaca + wynik.skladka_zdrowotna
-    assert dane.razem_tekst == f"{formatuj_kwote(razem)} zł"
-    assert f"Do zapłaty: razem {formatuj_kwote(razem)} zł." in dane.tekst.split("\n\n")
+    assert dane.sumy == SumyZobowiazan(
+        nalezne=razem, zaplacono=Decimal("0"), zostaje=razem, nadplata=Decimal("0")
+    )
+    assert (
+        f"Do zapłaty: należne razem {formatuj_kwote(razem)} zł, zapłacono 0,00 zł, "
+        f"zostaje do zapłaty {formatuj_kwote(razem)} zł."
+    ) in dane.tekst.split("\n\n")
 
 
 def test_status_vat_bierze_sie_z_konca_okresu(tmp_path: Path):
@@ -898,7 +914,7 @@ def test_baner_mowi_prawdziwa_przyczyne_wstepnosci(wstepne, miesiac_zamkniety, o
             dochod_narastajaco=None,
         ),
         zobowiazania=(),
-        razem_tekst="—",
+        sumy=None,
         porownania=(),
         porownania_zobowiazan=(),
         sprawy=(),
@@ -1364,3 +1380,172 @@ def test_cli_email_bez_smtp_odmowa_przed_polaczeniem(repo: Path, capsys):
         assert _operacje_dziennika(conn).count("podsumowanie_email_wyslane") == 0
     finally:
         conn.close()
+
+
+# --- strata w porównaniu ------------------------------------------------
+
+
+def _dane_bez_zobowiazan(**pola) -> DanePodsumowania:
+    """Komplet pól z pustymi listami; test podaje tylko to, co sprawdza."""
+    baza = {
+        "okres": OKRES,
+        "stan_na": date(2026, 9, 2),
+        "wstepne": False,
+        "miesiac_zamkniety": True,
+        "otwarte_wczesniejsze": (),
+        "ksiega": KwotyKsiegi(
+            przychod=None,
+            koszty=None,
+            dochod=None,
+            przychod_narastajaco=None,
+            koszty_narastajaco=None,
+            dochod_narastajaco=None,
+        ),
+        "zobowiazania": (),
+        "sumy": None,
+        "porownania": (),
+        "porownania_zobowiazan": (),
+        "sprawy": (),
+        "bledy_zrodel": (),
+        "uwagi": (),
+        "tekst": "",
+    }
+    baza.update(pola)
+    return DanePodsumowania(**baza)
+
+
+def test_strata_w_porownaniu_pisze_sie_bez_minusa():
+    """Dochód z księgi poniżej zera w porównaniu z poprzednim miesiącem: słowo
+    „strata” zamiast znaku minus, tak jak w zdaniu o wyniku księgi."""
+    dane = _dane_bez_zobowiazan(
+        porownania=(
+            Porownanie("Dochód z księgi", Decimal("-50.00"), Decimal("100.00")),
+            Porownanie("Dochód z księgi", Decimal("-12.00"), Decimal("-12.00")),
+            Porownanie("Dochód z księgi", Decimal("-12.00"), Decimal("0.00")),
+        )
+    )
+    tekst = tekst_podsumowania(dane)
+    akapity = tekst.split("\n\n")
+
+    assert (
+        "Dochód z księgi: o 150,00 zł mniej niż w poprzednim miesiącu "
+        "(100,00 zł -> strata 50,00 zł) (o 150,00%)."
+    ) in akapity
+    assert "Dochód z księgi: tyle samo co w poprzednim miesiącu (strata 12,00 zł)." in akapity
+    assert (
+        "Dochód z księgi: o 12,00 zł mniej niż w poprzednim miesiącu "
+        "(0,00 zł -> strata 12,00 zł)."
+    ) in akapity
+    assert "-50,00" not in tekst
+    assert "-12,00" not in tekst
+
+
+# --- wiersz sum: przypadek z produkcji we wszystkich wyjściach ----------
+
+
+def test_produkcja_wiersz_sum_w_usludze(cfg_conn, monkeypatch):
+    """Przypadek z produkcji 11/2026 (`pozycje_z_produkcji`): należne 1224,54,
+    zapłacono 687,00 (VAT w całości), zostaje 537,54. Mutacja „zostaje = należne”
+    dałaby 1224,54 i wywala ten test."""
+    cfg, conn = cfg_conn
+    podmien_platnosci(monkeypatch, pozycje_z_produkcji())
+
+    dane = podsumowanie.dane_podsumowania(cfg, conn, OKRES, dzisiaj=_DZIEN_CLI)
+
+    assert dane.sumy == SumyZobowiazan(
+        nalezne=Decimal("1224.54"),
+        zaplacono=Decimal("687.00"),
+        zostaje=Decimal("537.54"),
+        nadplata=Decimal("0"),
+    )
+    assert PRODUKCJA_ZDANIE in dane.tekst.split("\n\n")
+
+
+def test_nadplata_pozycji_nie_zmniejsza_zostaje_innej(cfg_conn, monkeypatch):
+    """PIT-36L zapłacono 120,00 przy należnych 105,00 (nadpłata 15,00). Składka
+    432,54 nieopłacona zostaje w „zostaje” w całości. Zdjęcie nadpłaty z cudzej
+    pozycji dałoby 1224,54 − 807,00 = 417,54."""
+    cfg, conn = cfg_conn
+    podmien_platnosci(monkeypatch, pozycje_z_produkcji(zaplacono_pit=Decimal("120.00")))
+
+    dane = podsumowanie.dane_podsumowania(cfg, conn, OKRES, dzisiaj=_DZIEN_CLI)
+
+    assert dane.sumy == SumyZobowiazan(
+        nalezne=Decimal("1224.54"),
+        zaplacono=Decimal("807.00"),
+        zostaje=Decimal("432.54"),
+        nadplata=Decimal("15.00"),
+    )
+    assert (
+        "Do zapłaty: należne razem 1224,54 zł, zapłacono 807,00 zł, "
+        "zostaje do zapłaty 432,54 zł. Nadpłata 15,00 zł nie zmniejsza „zostaje” "
+        "innych pozycji."
+    ) in dane.tekst.split("\n\n")
+
+
+def test_produkcja_wiersz_sum_w_cli(repo: Path, capsys, monkeypatch):
+    monkeypatch.setattr(podsumowanie, "date", _ZegarTestu)
+    podmien_platnosci(monkeypatch, pozycje_z_produkcji())
+    cfg = core_config.wczytaj(sciezka_config=repo / "config.toml")
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        db.migruj(conn)
+        zasiej_zbieg_tytulow(conn)
+    finally:
+        conn.close()
+
+    kod = main_cli(
+        ["--config", str(repo / "config.toml"), "podsumowanie", "miesiac", "--okres", OKRES]
+    )
+
+    assert kod == 0
+    assert PRODUKCJA_ZDANIE in capsys.readouterr().out.split("\n")
+
+
+def test_produkcja_wiersz_sum_w_pdf(cfg_conn, monkeypatch):
+    """PDF składa akapity z `dane.tekst` (w venv nie ma parsera PDF), więc test
+    sprawdza tekst, który dostaje rysownik, oraz to, że plik i wpis dziennika
+    powstały."""
+    cfg, conn = cfg_conn
+    podmien_platnosci(monkeypatch, pozycje_z_produkcji())
+    rysowane: list[str] = []
+    rysuj = podsumowanie._buduj_pdf
+
+    def _przechwyc(dane: DanePodsumowania) -> bytes:
+        rysowane.append(dane.tekst)
+        return rysuj(dane)
+
+    monkeypatch.setattr(podsumowanie, "_buduj_pdf", _przechwyc)
+
+    sciezka = podsumowanie.zapisz_pdf(
+        cfg,
+        conn,
+        OKRES,
+        kontekst=kontekst_testowy("test PDF podsumowania"),
+        dzisiaj=_DZIEN_CLI,
+    )
+
+    assert sciezka.read_bytes().startswith(b"%PDF")
+    assert len(rysowane) == 1
+    assert PRODUKCJA_ZDANIE in rysowane[0].split("\n\n")
+    assert "podsumowanie_pdf_zapisane" in _operacje_dziennika(conn)
+
+
+def test_produkcja_wiersz_sum_w_mailu(cfg_mail, monkeypatch):
+    cfg, conn = cfg_mail
+    podmien_platnosci(monkeypatch, pozycje_z_produkcji())
+    atrapa = AtrapaSMTP()
+
+    podsumowanie.wyslij_email(
+        cfg,
+        conn,
+        OKRES,
+        odbiorcy=("wlasciciel@example.test",),
+        kontekst=kontekst_testowy("test wysyłki podsumowania"),
+        klient=atrapa,
+        dzisiaj=_DZIEN_CLI,
+    )
+
+    (list_,) = atrapa.wyslane
+    tresc = list_.get_body(preferencelist=("plain",)).get_content()
+    assert PRODUKCJA_ZDANIE in tresc
