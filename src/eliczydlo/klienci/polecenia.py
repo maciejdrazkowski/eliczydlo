@@ -195,6 +195,7 @@ from eliczydlo.uslugi.pulpit import DanePulpitu, dane_pulpitu
 # `AttributeError` w adnotacji, którą mypy sprawdzi dopiero, gdy ktoś jej
 # użyje.
 from eliczydlo.uslugi import historia as uslugi_historia
+from eliczydlo.uslugi import import_historii as uslugi_import_historii
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi.ustawienia import DaneFirmy, WynikZapisu, ZmianaUstawienia
 
@@ -3898,6 +3899,47 @@ def odnotuj_zlozenie_dra_kedu(
         plik_zlozony=uslugi_zus.sciezka_pliku(cfg, okres),
         oczekiwany_sha256=oczekiwany_sha256,
     )
+
+
+# --- Import historii z innego programu ---
+
+
+def podglad_importu_faktur(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    pliki: list[tuple[str, bytes]],
+    *,
+    kontekst: Kontekst,
+) -> uslugi_import_historii.PodgladImportu:
+    """Podgląd partii plików FA(3) bez żadnego zapisu — to samo, co
+    CLI `import-historii fa3` bez `--zatwierdz`. Okno i strona wołają
+    tę samą usługę (`uslugi.import_historii.podglad_faktur_fa3`)."""
+    return uslugi_import_historii.podglad_faktur_fa3(cfg, conn, pliki)
+
+
+def zatwierdz_import_faktur(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    pliki: list[tuple[str, bytes]],
+    *,
+    kontekst: Kontekst,
+) -> uslugi_import_historii.WynikZatwierdzenia:
+    """Zatwierdzenie podglądu importu FA(3): wstawienie do rejestru
+    `faktura_import` z wpisem w `dziennik_zdarzen`. Okno i strona wołają
+    tę samą usługę co CLI `import-historii fa3 --zatwierdz`."""
+    return uslugi_import_historii.zatwierdz_faktury_fa3(cfg, conn, pliki, kontekst=kontekst)
+
+
+def pobierz_import_historii(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    rok: int | None,
+    *,
+    kontekst: Kontekst,
+) -> tuple[uslugi_import_historii.WierszImportu, ...]:
+    """Rejestr `faktura_import` dla listy w oknie i na stronie; `rok`
+    (`None` = wszystkie lata) zawęża jak CLI `import-historii lista`."""
+    return uslugi_import_historii.wiersze_importu(conn, rok)
 
 
 # --- Kalendarz iCalendar terminów ---

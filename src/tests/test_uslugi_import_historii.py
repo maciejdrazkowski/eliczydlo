@@ -1,0 +1,210 @@
+"""Testy `uslugi.import_historii` na prawdziwej bazie (migracja 0055):
+podgląd niczego nie zapisuje, zatwierdzenie zostawia wiersze, kopie plików
+i dziennik, duplikat po numerze i NIP jest pomijany, konflikt numeru z
+innym NIPem odmawia zatwierdzenia (decyzja D4/D5 w WYNIK toru).
+
+Pliki FA(3) buduje `faktura_xml` z `test_import_historii_fa3` — te same
+dokumenty schemat-pliki co testy parsera.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.uslugi.import_historii import (
+    FRAZA_POTWIERDZENIA,
+    KATALOG_KOPII,
+    zatwierdz_faktury_fa3,
+    podglad_faktur_fa3,
+    wiersze_importu,
+)
+from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.test_import_historii_fa3 import _przetworzony, faktura_xml
+
+_NABYWCA_INNY = "2222222222"
+
+
+def _cfg(tmp_path: Path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "cron"},
+            "firma": {"nazwa": "Testowa Firma", "nip": "1122003017"},
+            "podatnik": {"imie": "Jan", "nazwisko": "Testowy"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "sciezki": {"eksport": "eksport", "baza_danych": "dane/test.db"},
+            "ksef": {"srodowisko_domyslne": "test"},
+            "podatki": {},
+            "jpk": {},
+        },
+    )
+
+
+@pytest.fixture
+def srodowisko(tmp_path: Path):
+    cfg = _cfg(tmp_path)
+    conn = db.polacz(tmp_path / "test.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    yield cfg, conn
+    conn.close()
+
+
+def _partia(*pary: tuple[str, bytes]) -> list[tuple[str, bytes]]:
+    return list(pary)
+
+
+def test_podglad_niczego_nie_zapisuje(srodowisko, tmp_path):
+    cfg, conn = srodowisko
+    pliki = _partia(("a.xml", faktura_xml("FV/2025/1")), ("b.xml", faktura_xml("FV/2025/2")))
+
+    podglad = podglad_faktur_fa3(cfg, conn, pliki)
+
+    assert [(w.numer, w.stan) for w in podglad.wiersze] == [
+        ("FV/2025/1", "nowa"),
+        ("FV/2025/2", "nowa"),
+    ]
+    assert podglad.liczba_nowych == 2
+    assert conn.execute("SELECT count(*) FROM faktura_import").fetchone()[0] == 0
+    assert conn.execute("SELECT count(*) FROM dziennik_zdarzen").fetchone()[0] == 0
+    assert not (cfg.katalog_zalacznikow / KATALOG_KOPII).exists()
+
+
+def test_zatwierdzenie_zostawia_wiersze_kopie_i_dziennik(srodowisko):
+    cfg, conn = srodowisko
+    pliki = _partia(("a.xml", faktura_xml("FV/2025/1")), ("b.xml", faktura_xml("FV/2025/2")))
+
+    wynik = zatwierdz_faktury_fa3(cfg, conn, pliki, kontekst=kontekst_testowy())
+
+    assert [w.numer for w in wynik.importowane] == ["FV/2025/1", "FV/2025/2"]
+    assert wynik.pominiete_duplikaty == ()
+    wiersze = wiersze_importu(conn)
+    assert [w.numer for w in wiersze] == ["FV/2025/1", "FV/2025/2"]
+    assert wiersze[0].rok == 2025
+    assert wiersze[0].netto == Decimal("1200.00")
+    assert wiersze[0].vat == Decimal("246.00")
+    assert wiersze[0].brutto == Decimal("1446.00")
+    for wiersz in wiersze:
+        kopia = Path(wiersz.sciezka_xml)
+        assert kopia.is_file(), kopia
+        assert kopia.parent == cfg.katalog_zalacznikow / KATALOG_KOPII
+    assert conn.execute("SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'import_historii_faktury'").fetchone()[0] == 2
+
+
+def test_duplikat_po_numerze_i_nipie_jest_pomijany(srodowisko):
+    cfg, conn = srodowisko
+    plik = faktura_xml("FV/2025/1")
+    zatwierdz_faktury_fa3(cfg, conn, _partia(("a.xml", plik)), kontekst=kontekst_testowy())
+
+    drugi_raz = zatwierdz_faktury_fa3(cfg, conn, _partia(("a.xml", plik)), kontekst=kontekst_testowy())
+
+    assert drugi_raz.importowane == ()
+    assert drugi_raz.pominiete_duplikaty == ("FV/2025/1",)
+    assert conn.execute("SELECT count(*) FROM faktura_import").fetchone()[0] == 1
+
+
+def test_podglad_pokazuje_konflikt_numeru_jako_uwage_bez_odmowy(srodowisko):
+    """Podgląd nie odmawia konfliktu numeru (to informacja dla człowieka,
+    stąd „nowa" z uwagą); odmawia dopiero zatwierdzenie — test niżej."""
+    cfg, conn = srodowisko
+    zatwierdz_faktury_fa3(
+        cfg, conn, _partia(("a.xml", faktura_xml("FV/2025/1"))), kontekst=kontekst_testowy()
+    )
+
+    podglad = podglad_faktur_fa3(
+        cfg, conn, _partia(("b.xml", faktura_xml("FV/2025/1", nabywca_nip=_NABYWCA_INNY)))
+    )
+
+    assert podglad.wiersze[0].stan == "nowa"
+    assert podglad.wiersze[0].powod is not None and "1111111111" in podglad.wiersze[0].powod
+
+
+def test_konflikt_numeru_z_innym_nipem_odmawia_zatwierdzenia(srodowisko):
+    cfg, conn = srodowisko
+    zatwierdz_faktury_fa3(
+        cfg, conn, _partia(("a.xml", faktura_xml("FV/2025/1"))), kontekst=kontekst_testowy()
+    )
+
+    with pytest.raises(NieprawidloweDaneError, match="innego nabywcy"):
+        zatwierdz_faktury_fa3(
+            cfg,
+            conn,
+            _partia(("b.xml", faktura_xml("FV/2025/1", nabywca_nip=_NABYWCA_INNY))),
+            kontekst=kontekst_testowy(),
+        )
+    assert conn.execute("SELECT count(*) FROM faktura_import").fetchone()[0] == 1
+
+
+def test_konflikt_numeru_wewnatrz_partii_odmawia(srodowisko):
+    cfg, conn = srodowisko
+    with pytest.raises(NieprawidloweDaneError, match="innego nabywcy"):
+        zatwierdz_faktury_fa3(
+            cfg,
+            conn,
+            _partia(
+                ("a.xml", faktura_xml("FV/2025/1")),
+                ("b.xml", faktura_xml("FV/2025/1", nabywca_nip=_NABYWCA_INNY)),
+            ),
+            kontekst=kontekst_testowy(),
+        )
+    assert conn.execute("SELECT count(*) FROM faktura_import").fetchone()[0] == 0
+
+
+def test_plik_nieczytelny_odmawia_calego_zatwierdzenia(srodowisko):
+    cfg, conn = srodowisko
+    zepsuty = _przetworzony(faktura_xml("FV/2025/9"), "f:Fa/f:RodzajFaktury", "KOR")
+    with pytest.raises(NieprawidloweDaneError, match="nieczytelne"):
+        zatwierdz_faktury_fa3(
+            cfg,
+            conn,
+            _partia(("dobry.xml", faktura_xml("FV/2025/3")), ("zly.xml", zepsuty)),
+            kontekst=kontekst_testowy(),
+        )
+    assert conn.execute("SELECT count(*) FROM faktura_import").fetchone()[0] == 0
+    assert conn.execute("SELECT count(*) FROM dziennik_zdarzen").fetchone()[0] == 0
+
+
+def test_pusta_partia_odmawia(srodowisko):
+    cfg, conn = srodowisko
+    with pytest.raises(NieprawidloweDaneError, match="Nie wskazano żadnego pliku"):
+        podglad_faktur_fa3(cfg, conn, [])
+
+
+def test_powtorzona_nazwa_pliku_w_partii_odmawia(srodowisko):
+    cfg, conn = srodowisko
+    ten_sam = faktura_xml("FV/2025/1")
+    with pytest.raises(NieprawidloweDaneError, match="tej samej nazwie"):
+        podglad_faktur_fa3(cfg, conn, _partia(("a.xml", ten_sam), ("a.xml", ten_sam)))
+
+
+def test_wiersze_importu_zaweza_rok(srodowisko):
+    cfg, conn = srodowisko
+    zatwierdz_faktury_fa3(
+        cfg,
+        conn,
+        _partia(
+            ("a.xml", faktura_xml("FV/2024/1", data_wystawienia=date(2024, 11, 5))),
+            ("b.xml", faktura_xml("FV/2025/1")),
+        ),
+        kontekst=kontekst_testowy(),
+    )
+
+    wszystkie = wiersze_importu(conn)
+    assert [w.numer for w in wszystkie] == ["FV/2024/1", "FV/2025/1"]
+    assert [w.numer for w in wiersze_importu(conn, 2025)] == ["FV/2025/1"]
+    assert [w.numer for w in wiersze_importu(conn, 2024)] == ["FV/2024/1"]
+
+
+def test_fraza_potwierdzenia_jest_wspolna_dla_strony():
+    """Strona porównuje wpisany napis przez `ekrany.sprawdz_potwierdzenie`,
+    więc fraza musi być jedna dla strony, okna i testów — zmiana tu bez
+    strony zostawiałaby użytkownika z formularzem, który zawsze odmawia."""
+    assert FRAZA_POTWIERDZENIA == "IMPORT"

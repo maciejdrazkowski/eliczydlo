@@ -6718,6 +6718,88 @@ def _polecenie_web_konto_zmien_haslo(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_import_historii_fa3(args: argparse.Namespace) -> int:
+    """Podgląd partii plików FA(3), z --zatwierdz wstawienie do
+    rejestru `faktura_import`. Bez --zatwierdz nic nie zapisuje."""
+    from eliczydlo.uslugi import import_historii as uslugi_import
+
+    sciezki = [Path(p) for p in args.pliki]
+    for sciezka in sciezki:
+        if not sciezka.is_file():
+            print(f"Pliku nie ma: {sciezka}")
+            return 2
+    pliki = [(p.name, p.read_bytes()) for p in sciezki]
+
+    cfg, conn = _otworz_baze(args)
+    podglad = uslugi_import.podglad_faktur_fa3(cfg, conn, pliki)
+    conn.close()
+
+    _wypisz_podglad_importu(podglad)
+    if not args.zatwierdz:
+        print("Podgląd niczego nie zapisał. Zatwierdzenie: ten sam rozkaz z --zatwierdz.")
+        return 0
+
+    if podglad.liczba_odmow:
+        print("Zatwierdzenie odmówione: partia ma pliki nieczytelne (patrz wyżej).")
+        return 2
+
+    cfg, conn = _otworz_baze(args)
+    wynik = uslugi_import.zatwierdz_faktury_fa3(
+        cfg, conn, pliki, kontekst=_kontekst(cfg, f"import historii FA(3): {len(pliki)} plików")
+    )
+    conn.close()
+    for w in wynik.importowane:
+        print(f"Zaimportowano: [{w.id}] {w.numer} — {w.nabywca_nazwa}, brutto {w.brutto} {w.waluta}")
+    if wynik.pominiete_duplikaty:
+        print("Pominięte duplikaty: " + ", ".join(wynik.pominiete_duplikaty))
+    print(f"Wpisów w rejestrze importu: {len(wynik.importowane)}, pominiętych duplikatów: {len(wynik.pominiete_duplikaty)}.")
+    return 0
+
+
+def _wypisz_podglad_importu(podglad) -> None:
+    """Tabela podglądu wspólna dla biegu z i bez --zatwierdz."""
+    from eliczydlo.uslugi import import_historii as uslugi_import
+
+    if not podglad.wiersze:
+        print("Partia jest pusta.")
+        return
+    for w in podglad.wiersze:
+        if w.stan == uslugi_import.STAN_ODMOWA:
+            print(f"ODMOWA  {w.nazwa_pliku}: {w.powod}")
+            continue
+        stan = "nowa" if w.stan == uslugi_import.STAN_NOWA else "DUPLIKAT"
+        uwaga = f" (uwaga: {w.powod})" if w.powod else ""
+        nip = w.nabywca_nip or "(bez NIP)"
+        print(
+            f"{stan.upper():9} {w.nazwa_pliku}: {w.numer} z {w.data_wystawienia.isoformat()}, "
+            f"{w.nabywca_nazwa} ({nip}), netto {w.netto} + VAT {w.vat} = {w.brutto} {w.waluta}, "
+            f"pozycji {w.liczba_pozycji}{uwaga}"
+        )
+    print(
+        f"Podgląd: {podglad.liczba_nowych} nowych, {podglad.liczba_duplikatow} duplikatów, "
+        f"{podglad.liczba_odmow} odmów."
+    )
+
+
+def _polecenie_import_historii_lista(args: argparse.Namespace) -> int:
+    """Rejestr zaimportowanej historii faktur."""
+    from eliczydlo.uslugi import import_historii as uslugi_import
+
+    cfg, conn = _otworz_baze(args)
+    wiersze = uslugi_import.wiersze_importu(conn, args.rok)
+    conn.close()
+    if not wiersze:
+        print("Rejestr importu jest pusty.")
+        return 0
+    for w in wiersze:
+        nip = w.nabywca_nip or "(bez NIP)"
+        print(
+            f"[{w.id}] {w.numer} ({w.rok}) z {w.data_wystawienia.isoformat()} — "
+            f"{w.nabywca_nazwa} ({nip}), netto {w.netto} + VAT {w.vat} = {w.brutto} {w.waluta}"
+        )
+    return 0
+
+
 def _polecenie_umowy_dodaj(args: argparse.Namespace) -> int:
     """`umowy dodaj` — umowa albo polisa z datą wygaśnięcia (albo jawnie
     bezterminowa), opcjonalnie z plikiem: kopia idzie do `dane/zalaczniki/`
@@ -9539,6 +9621,28 @@ def _uruchom(argv: list[str] | None = None) -> int:
     pit37_zestawienie_parser.add_argument("--rok", type=int, required=True)
 
     # --- edeklaracje (parser) ---
+    import_parser = subparsers.add_parser(
+        "import-historii", help="import historii z innego programu (faktury FA(3))"
+    )
+    import_sub = import_parser.add_subparsers(dest="import_polecenie")
+
+    import_fa3_parser = import_sub.add_parser(
+        "fa3", help="podgląd faktur z plików XML FA(3); z --zatwierdz wstawienie do rejestru"
+    )
+    import_fa3_parser.add_argument(
+        "pliki", nargs="+", metavar="PLIK", help="pliki XML FA(3) v1-0E (wzór MF 2025/06/25/13775)"
+    )
+    import_fa3_parser.add_argument(
+        "--zatwierdz",
+        action="store_true",
+        help="po podglądzie wstaw faktury do rejestru importu (bez tego sam podgląd)",
+    )
+
+    import_lista_parser = import_sub.add_parser(
+        "lista", help="pokaż rejestr zaimportowanej historii faktur"
+    )
+    import_lista_parser.add_argument("--rok", type=int, default=None, help="tylko jeden rok")
+
     edeklaracje_parser = subparsers.add_parser(
         "edeklaracje",
         help="bramka e-Deklaracji MF: wysyłka zeznania i UPO (tylko środowisko testowe)",
@@ -10130,6 +10234,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_pit37_lista(args)
         if args.pit37_polecenie == "zestawienie":
             return _polecenie_pit37_zestawienie(args)
+
+    if args.polecenie == "import-historii" and args.import_polecenie is not None:
+        if args.import_polecenie == "fa3":
+            return _polecenie_import_historii_fa3(args)
+        if args.import_polecenie == "lista":
+            return _polecenie_import_historii_lista(args)
 
     # --- edeklaracje (dyspozytor) ---
     if args.polecenie == "edeklaracje":

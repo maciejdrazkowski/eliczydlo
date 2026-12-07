@@ -1,0 +1,53 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import komunikat, tabela, zakladki %}
+{% block tytul %}Import historii{% endblock %}
+{% block podtytul %}<p class="podtytul">Faktury z plików XML FA(3) innego programu, do rejestru historii. Import nigdy nie wysyła niczego do KSeF.</p>{% endblock %}
+{% block akcje %}<a class="przycisk" href="#podglad"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plik"/></svg>Podgląd partii</a>{% endblock %}
+{% block tresc %}
+<section aria-labelledby="naglowek-podglad">
+  <div class="karta-naglowek"><h2 id="naglowek-podglad">Podgląd partii plików FA(3)</h2></div>
+  <p class="przytlumiony">Podgląd czyta pliki i rejestr, niczego nie zapisuje. Duplikat to plik o numerze i NIP-ie nabywcy już obecnym w rejestrze — przy zatwierdzeniu zostaje pominięty. Zatwierdzenie wymaga ponownego wskazania TYCH SAMYCH plików i wpisania napisu potwierdzenia.</p>
+  {% if blad_podgladu %}{{ komunikat("blad", blad_podgladu) }}{% endif %}
+  <form method="post" action="/import-historii/podglad" enctype="multipart/form-data">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_podglad }}">
+    <label for="pliki-podglad">Pliki XML FA(3) v1-0E (.xml, partia do {{ limit_mib }} MiB)</label>
+    <input type="file" id="pliki-podglad" name="pliki" accept=".xml" multiple required>
+    <button type="submit" id="przycisk-podglad">Pokaż podgląd</button>
+  </form>
+  {% if podglad %}
+    <h3>Wynik podglądu: {{ podglad.nowe }} nowych, {{ podglad.duplikaty }} duplikatów, {{ podglad.odmowy }} odmów</h3>
+    {{ tabela(podglad.kolumny, podglad.wiersze, pusty="Partia jest pusta.", id="tabela-podgladu") }}
+    {% if podglad.odmowy %}
+      {{ komunikat("blad", "Zatwierdzenie odmówi część plików (ODMOWA w tabeli). Popraw albo usuń je z partii.") }}
+    {% endif %}
+  {% endif %}
+</section>
+
+<section aria-labelledby="naglowek-zatwierdzenie">
+  <div class="karta-naglowek"><h2 id="naglowek-zatwierdzenie">Zatwierdzenie podglądu</h2></div>
+  <p>Wstawia do rejestru dokładnie te pliki, które poniżej wskażesz ponownie. Operacja zapisuje wiersze i wpisy w dzienniku zdarzeń; faktury nie są nigdzie wysyłane.</p>
+  {% if wynik_zatwierdzenia %}
+    {{ komunikat("blad" if wynik_zatwierdzenia.blad else "ok", wynik_zatwierdzenia.tekst) }}
+    {% if wynik_zatwierdzenia.powtorka %}<p class="przytlumiony">To wynik wcześniejszego wysłania tego samego formularza — zatwierdzenie nie zostało wykonane drugi raz.</p>{% endif %}
+  {% endif %}
+  <form method="post" action="/import-historii/zatwierdz" enctype="multipart/form-data" class="nieodwracalne">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_zatwierdz }}">
+    <label for="pliki-zatwierdz">Te same pliki co w podglądzie</label>
+    <input type="file" id="pliki-zatwierdz" name="pliki" accept=".xml" multiple required>
+    <label for="potwierdzenie-importu">Aby potwierdzić, wpisz: <code>{{ fraza }}</code></label>
+    <input type="text" id="potwierdzenie-importu" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button type="submit" class="nieodwracalny" id="przycisk-zatwierdz">Zatwierdź import</button>
+  </form>
+</section>
+
+<section aria-labelledby="naglowek-rejestr">
+  <div class="karta-naglowek">
+    <h2 id="naglowek-rejestr">Rejestr importu — {{ rok_napis }}</h2>
+    <span class="plakietka plakietka-neutralny">{{ liczba_rejestru }} faktur</span>
+  </div>
+  {{ zakladki(zakladki_lat, "Rok") }}
+  {{ tabela(kolumny_rejestru, wiersze_rejestru, pusty="Rejestr importu jest pusty.", id="tabela-rejestru") }}
+</section>
+{% endblock %}

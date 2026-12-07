@@ -155,6 +155,8 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.faktury:WynikDokonczenia",
     "eliczydlo.uslugi.faktury:WynikWystawieniaIZaksiegowania",
     "eliczydlo.uslugi.harmonogram:StanAutomatu",
+    "eliczydlo.uslugi.import_historii:WierszImportu",
+    "eliczydlo.uslugi.import_historii:WynikZatwierdzenia",
     "eliczydlo.uslugi.jpk:WynikWysylkiIZapisu",
     "eliczydlo.uslugi.kalendarz:KalendarzIcs",
     "eliczydlo.uslugi.kpir:WynikOdpisu",
