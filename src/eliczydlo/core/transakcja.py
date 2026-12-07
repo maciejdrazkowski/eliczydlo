@@ -35,7 +35,7 @@ Też zmierzone:
 `commit` w środku bloku **kasuje savepoint**, a wycofanie przestaje mieć
 do czego wrócić. Dlatego `conn.commit` w warstwie domenowej jest
 zakazany, a nie tylko niezalecany — i dlatego moduł zamienia tę sytuację w
-głośny `SavepointZniszczonyError` zamiast pozwolić, żeby część zapisów po
+głośny `BazaError` z kodem `baza.savepoint_zniszczony` zamiast pozwolić, żeby część zapisów po
 cichu przetrwała wyjątek.
 
 ## Zapisy na dysk

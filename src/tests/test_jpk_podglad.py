@@ -10,8 +10,9 @@ Trzy tezy:
    parametryczny psuje JEDNĄ liczbę i oczekuje zdań tylko o tym polu i o
    polach, które z niego wynikają (P_37, P_38 i P_48 są sumą pól P_ z pliku);
    nic więcej nie czerwienieje.
-3. **Cudzy plik bywa nie-JPK i nie-UPO.** Odmowa jest nazwanym wyjątkiem z
-   nazwą pliku, nigdy traceback z `lxml`.
+3. **Cudzy plik bywa nie-JPK i nie-UPO.** Odmowa to `VatJpkError` z kodem
+   `jpk.podglad_nie_jpk` albo `jpk.podglad_nie_upo`, z nazwą pliku, nigdy
+   traceback z `lxml`.
 """
 
 from __future__ import annotations
@@ -529,16 +530,18 @@ def test_usluga_czyta_plik_z_dysku_i_bajty(tmp_path: Path):
     ],
 )
 def test_plik_nie_jpk_to_odmowa_z_nazwa(bajty, fragment):
-    with pytest.raises(podglad.PlikJPKError) as odmowa:
+    with pytest.raises(VatJpkError) as odmowa:
         podglad.przejrz_jpk(bajty, nazwa_pliku="cudzy.xml")
+    assert odmowa.value.kod == "jpk.podglad_nie_jpk"
     assert "cudzy.xml" in str(odmowa.value)
     assert fragment in str(odmowa.value)
 
 
 def test_kwota_niebedaca_liczba_to_odmowa():
     bajty = _jpk(pola={**_pola_rekeczne(), "P_19": "dziesiec tysiecy"}, sprzedaz=[_SPRZEDAZ_23])
-    with pytest.raises(podglad.PlikJPKError, match="P_19"):
+    with pytest.raises(VatJpkError, match="P_19") as odmowa:
         podglad.przejrz_jpk(bajty)
+    assert odmowa.value.kod == "jpk.podglad_nie_jpk"
 
 
 def test_encja_zewnetrzna_nie_jest_czytana(tmp_path: Path):
@@ -548,7 +551,7 @@ def test_encja_zewnetrzna_nie_jest_czytana(tmp_path: Path):
         f'<?xml version="1.0"?><!DOCTYPE JPK [<!ENTITY x SYSTEM "{sekret.as_posix()}">]>'
         f'<JPK xmlns="{_NS}">&x;</JPK>'
     ).encode()
-    with pytest.raises(podglad.PlikJPKError):
+    with pytest.raises(VatJpkError):
         podglad.przejrz_jpk(bajty)
 
 
@@ -586,8 +589,9 @@ def test_upo_czytelne_pola():
     ],
 )
 def test_upo_bez_dowodu_zlozenia_to_odmowa(nazwa, fragment):
-    with pytest.raises(podglad.PlikUPOError) as odmowa:
+    with pytest.raises(VatJpkError) as odmowa:
         podglad.przejrz_upo(nazwa.encode(), nazwa_pliku="upo.html")
+    assert odmowa.value.kod == "jpk.podglad_nie_upo"
     assert "upo.html" in str(odmowa.value)
     assert fragment in str(odmowa.value)
 

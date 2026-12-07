@@ -2610,3 +2610,206 @@ def test_regula_8_pit37_listy_wyczerpuja_publiczne_funkcje():
         f"{sorted(publiczne - opisane)}\n"
         f"  na liście, a nie ma ich w module (wykreśl): {sorted(opisane - publiczne)}"
     )
+
+
+# ---------------------------------------------------------------------
+# Reguła 20: klasa wyjątku w pakiecie ma jedno
+# z trzech miejsc: listę dziedzin w `eliczydlo/bledy.py`, listę klas
+# poza taksonomią albo łapacz w produkcji
+#
+# Porządek klas błędów: baza `BladProgramuError`, 23 klasy dziedzin
+# i 5 klas z polami żyją wyłącznie w `bledy.py`; klasy protokołu okna
+# zdalnego (`OdmowaWykonawcyError`, `OdmowaSerweraError`,
+# `OdmowaZdalnaError`, `_Zerwanie`) i sygnały strony oraz proxy
+# (`WymaganeLogowanie`, `_TrescZaDuza`, `Odmowa`) zostają osobne, bo ich
+# `kod` to kod protokołu, nie powód odmowy programu. Analiza jest
+# STATYCZNA (AST, bez importu produkcji) — jak w regułach 1-7.
+# ---------------------------------------------------------------------
+
+
+#: Klasy dziedzin (jedna na dziedzinę) z `eliczydlo/bledy.py`.
+_DZIEDZINY = frozenset(
+    {
+        "NieprawidloweDaneError",
+        "KonfiguracjaError",
+        "BazaError",
+        "BackupError",
+        "SekretyError",
+        "KpirError",
+        "KsiegiError",
+        "RozliczenieError",
+        "FakturyError",
+        "KsefError",
+        "VatJpkError",
+        "DeklaracjeError",
+        "PodatkiError",
+        "BankError",
+        "KolejkaError",
+        "DokumentyError",
+        "OknoError",
+        "KodekZdalnyError",
+        "KontoError",
+        "UstawieniaError",
+        "InicjacjaError",
+        "RejestrError",
+        "PrzeniesienieError",
+    }
+)
+
+#: Podklasy dziedzin z polami czytanymi w produkcji.
+_Z_POLAMI = frozenset(
+    {
+        "FakturaOdrzuconaError",
+        "OdpytywanieUPOError",
+        "DuplikatDokumentuError",
+        "BladFormularzaFakturyError",
+        "WynikNierozstrzygniety",
+    }
+)
+
+#: Klasy poza taksonomią: protokół okna zdalnego i sygnały sterujące.
+_POZA = frozenset(
+    {
+        "OdmowaWykonawcyError",
+        "OdmowaSerweraError",
+        "OdmowaZdalnaError",
+        "_Zerwanie",
+        "WymaganeLogowanie",
+        "_TrescZaDuza",
+        "Odmowa",
+    }
+)
+
+#: Builtin korzeni dziedziczenia, po których poznaje się klasę wyjątku.
+_KORZENIE_WYJATKOW = frozenset(
+    {
+        "BaseException",
+        "Exception",
+        "RuntimeError",
+        "ValueError",
+        "KeyError",
+        "TypeError",
+        "OSError",
+        "LookupError",
+        "ArithmeticError",
+        "StopIteration",
+        "TimeoutError",
+    }
+)
+
+
+def _ostatni_czlon(baza: ast.expr) -> str:
+    """Ostatni człon bazy klasy: `Name` albo atrybut `modul.Nazwa`."""
+    if isinstance(baza, ast.Name):
+        return baza.id
+    if isinstance(baza, ast.Attribute):
+        return baza.attr
+    return ""
+
+
+def _klasy_wyjatkow_z_ast(korzen: Path) -> list[tuple[str, int, str]]:
+    """Definicje klas dziedziczących po BaseException: (plik rel., linia, nazwa)."""
+    wynik = []
+    for sciezka in _wszystkie_pliki_py(korzen):
+        wzgledna = sciezka.relative_to(korzen).as_posix()
+        for wezel in ast.walk(_parsuj(sciezka)):
+            if not isinstance(wezel, ast.ClassDef):
+                continue
+            if any(
+                _ostatni_czlon(baza) in _KORZENIE_WYJATKOW
+                or _ostatni_czlon(baza).endswith("Error")
+                for baza in wezel.bases
+            ):
+                wynik.append((wzgledna, wezel.lineno, wezel.name))
+    return wynik
+
+
+def _lapane_nazwy(drzewo: ast.Module) -> set[str]:
+    """Nazwy klas łapanych po nazwie: `except` (też krotki) oraz
+    `isinstance`/`issubclass` na drugim argumencie."""
+    lapane: set[str] = set()
+
+    def nazwy(wyrazenie: ast.expr | None) -> None:
+        if isinstance(wyrazenie, ast.Name):
+            lapane.add(wyrazenie.id)
+        elif isinstance(wyrazenie, ast.Attribute):
+            lapane.add(wyrazenie.attr)
+        elif isinstance(wyrazenie, ast.Tuple):
+            for element in wyrazenie.elts:
+                nazwy(element)
+
+    for wezel in ast.walk(drzewo):
+        if isinstance(wezel, ast.ExceptHandler):
+            nazwy(wezel.type)
+        elif (
+            isinstance(wezel, ast.Call)
+            and isinstance(wezel.func, ast.Name)
+            and wezel.func.id in ("isinstance", "issubclass")
+            and len(wezel.args) == 2
+        ):
+            nazwy(wezel.args[1])
+    return lapane
+
+
+def _naruszenia_20(korzen: Path) -> list[str]:
+    """Klasy błędów poza porządkiem: w `bledy.py` tylko lista dziedzin,
+    klas z polami i baza; poza `bledy.py` lista poza taksonomią albo łapacz
+    w produkcji."""
+    lapacze: set[str] = set()
+    for sciezka in _wszystkie_pliki_py(PACKAGE_ROOT):
+        lapacze |= _lapane_nazwy(_parsuj(sciezka))
+    naruszenia = []
+    for wzgledna, linia, nazwa in _klasy_wyjatkow_z_ast(korzen):
+        pelna = f"{wzgledna}:{linia}"
+        if wzgledna.endswith("bledy.py"):
+            if nazwa not in _DZIEDZINY | _Z_POLAMI | {"BladProgramuError"}:
+                naruszenia.append(
+                    f"{pelna}: klasa w `bledy.py` poza listą dziedzin, klas z polami i bazą"
+                )
+            continue
+        if nazwa in _POZA:
+            continue
+        if nazwa not in lapacze:
+            naruszenia.append(f"{pelna}: klasa błędu poza listą dziedzin bez łapacza")
+    return naruszenia
+
+
+def test_regula_20_klasy_bledow_sa_na_liscie_albo_maja_lapacza():
+    """Każda klasa wyjątku w pakiecie jest klasą dziedzin albo klasą z
+    polami z list w `bledy.py`, stoi na liście poza taksonomią, albo ma
+    miejsce w produkcji, które ją łapie po nazwie (`except` albo
+    `isinstance`). Nowa odmowa programu bez miejsca w taksonomii czerwieni
+    ten test zamiast po cichu rosnąć jako kolejna klasa-zdanie.
+
+    MUTACJA-DOWOD: `class ProbnyBladError(Exception)` w dowolnym module
+    poza `bledy.py` bez łapacza czerwieni ten test —
+    `test_regula_20_mutacja_czerwieni`; ten sam kształt wykonany ręcznie na
+    produkcji: czerwony, po cofnięciu zielony."""
+    naruszenia = _naruszenia_20(PACKAGE_ROOT)
+    assert not naruszenia, "Klasy błędów poza porządkiem:\n  " + "\n  ".join(naruszenia)
+
+
+@pytest.mark.parametrize(
+    ("plik", "tresc"),
+    [
+        ("uslugi/proba.py", "class ProbnyBladError(Exception):\n    pass\n"),
+        ("bledy.py", "class ProbnyBladError(Exception):\n    pass\n"),
+    ],
+)
+def test_regula_20_mutacja_czerwieni(tmp_path, plik, tresc):
+    korzen = _drzewo_tymczasowe(tmp_path, {plik: tresc})
+    assert len(_naruszenia_20(korzen)) == 1, _naruszenia_20(korzen)
+
+
+def test_regula_20_przepuszcza_liste_i_lapacza(tmp_path):
+    """Druga strona dowodu: dziedzina z listy w `bledy.py`, klasa z listy
+    poza taksonomią i klasa łapana po nazwie w produkcji przechodzą."""
+    korzen = _drzewo_tymczasowe(
+        tmp_path,
+        {
+            "bledy.py": "class RozliczenieError(Exception):\n    pass\n",
+            "klienci/proba.py": "class OdmowaSerweraError(Exception):\n    pass\n",
+            "uslugi/proba.py": "class KsiegiError(Exception):\n    pass\n",
+        },
+    )
+    assert _naruszenia_20(korzen) == [], _naruszenia_20(korzen)

@@ -22,8 +22,9 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.core import db
-from eliczydlo.core.config import Konfiguracja, KonfiguracjaError
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.podatki import profil
 from eliczydlo.uslugi import podatki as uslugi_podatki
 

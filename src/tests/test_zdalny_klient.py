@@ -124,8 +124,15 @@ wynik = subprocess.run(
     stdout=subprocess.PIPE,
     check=False,
 ).stdout
+if tryb == "wersja_bez_skrotu":
+    linia, _, reszta = wynik.partition(b"\n")
+    naglowek = json.loads(linia)
+    naglowek.pop("skrot_rejestru", None)
+    wynik = json.dumps(naglowek).encode() + b"\n" + reszta
 
 if tryb == "ok":
+    sys.stdout.buffer.write(wynik)
+elif tryb == "wersja_bez_skrotu":
     sys.stdout.buffer.write(wynik)
 elif tryb == "zerwanie_po_wykonaniu":
     err.write("client_loop: send disconnect: Connection reset\\n")
@@ -301,10 +308,28 @@ def test_wersja_przechodzi_przez_ssh_z_ustawieniami_z_configu(st: Stanowisko) ->
     wynik = st.klient(host="alias-z-configu").wersja()
     assert wynik["wersja_programu"] == __version__
     assert wynik["migracje"] == sorted(p.stem for p in db.dostepne_migracje())
+    assert wynik["skrot_rejestru"] == kodek.skrot_rejestru()
     wywolanie = st.wywolania_ssh()[0]
     assert wywolanie["host"] == "alias-z-configu"
     assert wywolanie["polecenie"] == "eliczydlo zdalnie"
     assert wywolanie["argv"][-2:] == ["alias-z-configu", "eliczydlo zdalnie"]
+
+
+def test_wersja_odmawia_gdy_skrot_serwera_jest_inny(st: Stanowisko, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Serwer pod fakenym ssh jest prawdziwym podprocesem z własnym rejestrem;
+    # okno udaje inną kompilację — różnica skrótu to odmowa, nie tolerancja.
+    monkeypatch.setattr(kodek, "skrot_rejestru", lambda: "0" * 12)
+    with pytest.raises(OknoError, match="innej kompilacji") as e:
+        st.klient().wersja()
+    assert e.value.kod == "okno.rozjazd_rejestru"
+    assert e.value.wyslano is True
+
+
+def test_wersja_odmawia_gdy_serwer_nie_podaje_skrotu(st: Stanowisko) -> None:
+    # Odpowiedź `wersja` bez pola (stary serwer) też jest odmową.
+    with pytest.raises(OknoError, match="innej kompilacji") as e:
+        st.klient("wersja_bez_skrotu").wersja()
+    assert e.value.kod == "okno.rozjazd_rejestru"
 
 
 def test_podmioty_oddaje_liste_serwera(st: Stanowisko) -> None:
@@ -466,6 +491,7 @@ def test_kopia_jest_pobrana_i_otwarta_tylko_do_odczytu_z_metadanymi_serwera(st: 
         "podmiot": NIP_TESTOWY,
         "wersja_programu": __version__,
         "migracje": sorted(p.stem for p in db.dostepne_migracje()),
+        "skrot_rejestru": kodek.skrot_rejestru(),
     }
 
 

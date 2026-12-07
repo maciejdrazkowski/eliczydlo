@@ -332,7 +332,7 @@ systemctl start eliczydlo-proxy.socket eliczydlo-worker.service eliczydlo-web.se
 Trzy ostatnie wersje zostają w `/usr/local/lib/eliczydlo` (`venv-<commit>`); powrót do poprzedniej to
 `git checkout` starszego commita w `/usr/local/src/eliczydlo` i ponowne `instaluj.sh`. Okno na Windows
 pracujące z tym serwerem (punkt 10) trzeba potem zaktualizować do tej samej wersji programu.
-Gdy nowa wersja zdążyła już zmigrować bazę, starszej wersji nie otworzy jej `BazaNowszaNizProgramError`
+Gdy nowa wersja zdążyła już zmigrować bazę, starszej wersji nie otworzy jej (odmowa `baza.nowsza_niz_program`)
 i sam powrót venva nie wystarczy: bazę trzeba odtworzyć ze zrzutu sprzed migracji. `eliczydlo serwis
 migruj` robi zrzut `VACUUM INTO` przed migracją, wypisuje jego ścieżkę i zapisuje ją w dzienniku
 zdarzeń (zrzut ląduje w `dane/backup/`, czyli w `/var/lib/eliczydlo/dane/backup/`). Odtworzenie gubi

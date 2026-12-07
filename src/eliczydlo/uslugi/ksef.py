@@ -250,13 +250,6 @@ def rozstrzygnij_probe_recznie(
         )
 
 
-class PrzypadekOfflineError(RuntimeError):
-    """Odmowa deklaracji albo zmiany przypadku trybu offline i daty
-    zakończenia przyczyny (art. 106nha ustawy o VAT). Jedna klasa na
-    wszystkie odmowy, bo wołający (CLI, a później okno i strona) z każdą
-    robi to samo: pokazuje treść i nic nie zmienia."""
-
-
 @dataclass(frozen=True)
 class ZadeklarowanyPrzypadek:
     """Stan faktury po deklaracji: przypadek, data zakończenia przyczyny
@@ -304,10 +297,11 @@ def zadeklaruj_przypadek_offline(
     (komunikat o zakończeniu podaje dzień miniony) i datą wcześniejszą
     niż wystawienie."""
     if offline_przypadek is None and zakonczono is None:
-        raise PrzypadekOfflineError(
+        raise KsefError(
             "Podaj przypadek (--awaria awaria|niedostepnosc|komunikat) "
             "albo datę zakończenia przyczyny (--zakonczono RRRR-MM-DD); "
-            "polecenie bez żadnej z nich niczego nie zmienia."
+            "polecenie bez żadnej z nich niczego nie zmienia.",
+            kod="ksef.przypadek_offline",
         )
     conn.row_factory = sqlite3.Row
     wiersz = conn.execute(
@@ -316,21 +310,23 @@ def zadeklaruj_przypadek_offline(
         (faktura_id,),
     ).fetchone()
     if wiersz is None:
-        raise PrzypadekOfflineError(f"Faktura o id={faktura_id} nie istnieje.")
+        raise KsefError(f"Faktura o id={faktura_id} nie istnieje.", kod="ksef.przypadek_offline")
     if wiersz["status"] != "offline":
-        raise PrzypadekOfflineError(
+        raise KsefError(
             f"Faktura {wiersz['numer']} ma status {wiersz['status']!r}, "
             "a deklaracja przypadku i daty zakończenia dotyczy wyłącznie "
-            "faktur czekających na dosyłkę (status 'offline')."
+            "faktur czekających na dosyłkę (status 'offline').",
+            kod="ksef.przypadek_offline",
         )
 
     nowy_przypadek = offline_przypadek or wiersz["offline_przypadek"]
     if offline_przypadek is not None and offline_przypadek not in PRZYPADKI_OFFLINE:
-        raise PrzypadekOfflineError(
+        raise KsefError(
             "Przypadek trybu offline musi być jednym z: awaria "
             "(art. 106ne ust. 1 i art. 106nf ustawy o VAT), niedostepnosc "
             "(art. 106nh), komunikat (art. 106ne ust. 3 i art. 106ng). "
-            f"Podano: {offline_przypadek!r}."
+            f"Podano: {offline_przypadek!r}.",
+            kod="ksef.przypadek_offline",
         )
 
     data_wystawienia = (
@@ -340,35 +336,39 @@ def zadeklaruj_przypadek_offline(
     )
     if zakonczono is not None:
         if nowy_przypadek not in ("awaria", "niedostepnosc"):
-            raise PrzypadekOfflineError(
+            raise KsefError(
                 "Data zakończenia przyczyny dotyczy wyłącznie przypadków "
                 "'awaria' (dosyłka 7 dni roboczych od zakończenia, "
                 "art. 106nf ust. 4 ustawy o VAT) i 'niedostepnosc' "
                 "(następny dzień roboczy, art. 106nh ust. 2). Offline24 "
                 "liczy termin od daty wystawienia (art. 106nda ust. 2), "
                 "a 'komunikat' dosyłki nie ma wcale (art. 106ng). "
-                f"Przypadek tej faktury jest teraz: {nowy_przypadek!r}."
+                f"Przypadek tej faktury jest teraz: {nowy_przypadek!r}.",
+                kod="ksef.przypadek_offline",
             )
         if data_wystawienia is None:
-            raise PrzypadekOfflineError(
+            raise KsefError(
                 "Faktura nie ma zapisanej daty wystawienia, więc nie da "
                 "się sprawdzić, czy data zakończenia nie jest wcześniejsza "
-                "niż wystawienie — wpisz najpierw datę wystawienia."
+                "niż wystawienie — wpisz najpierw datę wystawienia.",
+                kod="ksef.przypadek_offline",
             )
         if zakonczono > dzisiaj:
-            raise PrzypadekOfflineError(
+            raise KsefError(
                 f"Data zakończenia {zakonczono.isoformat()} jest z "
                 "przyszłości, a komunikat MF o zakończeniu awarii albo "
                 "niedostępności podaje dzień miniony (art. 106ne ust. 1 "
-                "i 4 ustawy o VAT). Sprawdź datę w komunikacie."
+                "i 4 ustawy o VAT). Sprawdź datę w komunikacie.",
+                kod="ksef.przypadek_offline",
             )
         if zakonczono < data_wystawienia:
-            raise PrzypadekOfflineError(
+            raise KsefError(
                 f"Data zakończenia {zakonczono.isoformat()} jest "
                 "wcześniejsza niż data wystawienia faktury "
                 f"({data_wystawienia.isoformat()}) — faktura nie mogła "
                 "powstać przed zakończeniem przyczyny, która ją "
-                "usprawiedliwia. Sprawdź datę w komunikacie MF."
+                "usprawiedliwia. Sprawdź datę w komunikacie MF.",
+                kod="ksef.przypadek_offline",
             )
 
     # Data ma sens tylko przy przypadkach z dosyłką liczoną od

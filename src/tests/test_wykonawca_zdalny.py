@@ -103,7 +103,11 @@ def wywolaj(repo: Path, zadanie: dict[str, Any] | None, *, surowe: bytes | None 
 
 
 def _zgodnosc() -> dict[str, Any]:
-    return {"wersja_programu": __version__, "migracje": _migracje()}
+    return {
+        "wersja_programu": __version__,
+        "migracje": _migracje(),
+        "skrot_rejestru": kodek.skrot_rejestru(),
+    }
 
 
 def _kopia(repo: Path, podmiot: str = NIP_TESTOWY) -> tuple[dict[str, Any], bytes]:
@@ -189,10 +193,32 @@ def _odmowa(naglowek: dict[str, Any], kod: str) -> None:
 # --- wersja, podmioty, stan ---------------------------------------------------
 
 
-def test_wersja_oddaje_wersje_programu_i_migracje(repo: Path) -> None:
+def test_wersja_oddaje_wersje_programu_migracje_i_skrot_rejestru(repo: Path) -> None:
     kod, naglowek, reszta = wywolaj(repo, {"op": "wersja"})
     assert kod == 0 and reszta == b""
-    assert naglowek == {"ok": True, "op": "wersja", "wersja_programu": __version__, "migracje": _migracje()}
+    assert naglowek == {
+        "ok": True,
+        "op": "wersja",
+        "wersja_programu": __version__,
+        "migracje": _migracje(),
+        "skrot_rejestru": kodek.skrot_rejestru(),
+    }
+
+
+def test_kopia_i_wykonaj_odmawiaja_przy_innym_skrocie_rejestru(repo: Path) -> None:
+    rozjazd = {**_zgodnosc(), "skrot_rejestru": "0" * 12}
+    kod, naglowek, _ = wywolaj(repo, {"op": "kopia", "podmiot": NIP_TESTOWY, **rozjazd})
+    _odmowa(naglowek, KOD_ROZJAZD_WERSJI)
+    assert "różne kompilacje" in str(naglowek["wyjatek"])
+    kod, naglowek, _ = _wykonaj(repo, "sprawdz_integralnosc_bazy", zgodnosc=rozjazd)
+    _odmowa(naglowek, KOD_ROZJAZD_WERSJI)
+
+
+def test_zadanie_bez_skrotu_rejestru_to_odmowa_przed_porownaniem(repo: Path) -> None:
+    bez_skrotu = {k: v for k, v in _zgodnosc().items() if k != "skrot_rejestru"}
+    kod, naglowek, _ = wywolaj(repo, {"op": "kopia", "podmiot": NIP_TESTOWY, **bez_skrotu})
+    _odmowa(naglowek, KOD_ZLE_ZADANIE)
+    assert "skrot_rejestru" in str(naglowek["wyjatek"])
 
 
 def test_podmioty_oddaje_liste_z_configu_i_rejestru(repo: Path) -> None:

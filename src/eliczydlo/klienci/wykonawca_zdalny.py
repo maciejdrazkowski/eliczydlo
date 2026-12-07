@@ -160,13 +160,14 @@ KOD_WYJATEK: Final = "wyjatek"
 _KLUCZE: Final[dict[str, frozenset[str]]] = {
     "wersja": frozenset({"op"}),
     "podmioty": frozenset({"op"}),
-    "kopia": frozenset({"op", "podmiot", "wersja_programu", "migracje"}),
+    "kopia": frozenset({"op", "podmiot", "wersja_programu", "migracje", "skrot_rejestru"}),
     "wykonaj": frozenset(
         {
             "op",
             "podmiot",
             "wersja_programu",
             "migracje",
+            "skrot_rejestru",
             "nazwa",
             "argumenty",
             "nazwane",
@@ -387,14 +388,19 @@ def _migracje_programu() -> list[str]:
 
 def _sprawdz_zgodnosc(zadanie: dict[str, Any]) -> None:
     migracje = zadanie["migracje"]
+    skrot = zadanie["skrot_rejestru"]
     if (
         zadanie["wersja_programu"] != __version__
         or not isinstance(migracje, list)
         or migracje != _migracje_programu()
+        or not isinstance(skrot, str)
+        or skrot != kodek.skrot_rejestru()
     ):
         raise OdmowaWykonawcyError(
             KOD_ROZJAZD_WERSJI,
-            f"Program na serwerze ma wersję {__version__} i inne migracje niż okno: zaktualizuj program do wersji {__version__}.",
+            "Okno i serwer to różne kompilacje programu (inna wersja, inne "
+            "migracje albo inny rejestr odmów): zaktualizuj program na obu "
+            f"stronach do tego samego wydania ({__version__}).",
         )
 
 
@@ -468,7 +474,13 @@ def _wyslij_plik(wyjscie: _Wyjscie, naglowek: dict[str, Any], fd: int) -> None:
 
 def _op_wersja(wyjscie: _Wyjscie, _zadanie: dict[str, Any], _cfg: Konfiguracja) -> None:
     wyjscie.naglowek(
-        {"ok": True, "op": "wersja", "wersja_programu": __version__, "migracje": _migracje_programu()}
+        {
+            "ok": True,
+            "op": "wersja",
+            "wersja_programu": __version__,
+            "migracje": _migracje_programu(),
+            "skrot_rejestru": kodek.skrot_rejestru(),
+        }
     )
 
 

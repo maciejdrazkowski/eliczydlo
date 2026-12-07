@@ -85,9 +85,10 @@ PARAMETRY_SERWERA = {"cfg", "conn", "kontekst", "client", "http"}
 #: sprawdza ich klasę, ale nie przychodzą łączem, więc nie ma ich w rejestrze.
 WYNIKI_ODCZYTOW_LOKALNYCH = {"eliczydlo.jpk.uzgodnienie.RaportUzgodnienia"}
 
-#: Po T0 żadnej: dawne oknowe odmowy (`PrzelaczenieError`,
-#: `PolaczenieZdalneError`, `WynikNierozstrzygniety`) mieszkają w
-#: `eliczydlo.bledy` i kodek przenosi je za łączem jak każde inne.
+#: Po porządku klas błędów żadnej: dawne oknowe odmowy (`okno.przelaczenie`,
+#: `okno.brak_polaczenia`, `okno.wynik_nierozstrzygniety`) mieszkają w
+#: `eliczydlo.bledy` (`OknoError` i jego podklasy) i kodek przenosi je
+#: za łączem jak każde inne.
 WYJATKI_OKNA: set[str] = set()
 
 # ---------------------------------------------------------------------------

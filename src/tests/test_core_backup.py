@@ -287,7 +287,7 @@ def test_wyslij_do_celow_prawdziwy_rclone_round_trip(tmp_path):
         backup._rclone_uruchom(cfg_prawdziwy, ["purge", testowy_cel])
 
 
-# --- CelNiedostepnyError: awaria przejściowa odróżniona od trwałego błędu ---
+# --- kod `backup.cel_niedostepny`: awaria przejściowa odróżniona od trwałego błędu ---
 #
 # Bez tego rozróżnienia zerwane łącze do Drive'a
 # wyglądało na ekranie Backupu identycznie jak źle skonfigurowany remote

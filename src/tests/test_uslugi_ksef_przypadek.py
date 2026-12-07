@@ -19,9 +19,9 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import KsefError
 from eliczydlo.core import db
 from eliczydlo.uslugi import ksef as uslugi_ksef
-from eliczydlo.uslugi.ksef import PrzypadekOfflineError
 from tests.conftest import oznacz_podmiot
 
 DZISIAJ = date(2026, 8, 29)
@@ -160,13 +160,14 @@ def test_odmowa_daty_z_przyszlosci_niczego_nie_zapisuje(conn):
         data_wystawienia="2026-08-24",
         offline_przypadek="awaria",
     )
-    with pytest.raises(PrzypadekOfflineError, match="przyszłości"):
+    with pytest.raises(KsefError, match="przyszłości") as odmowa:
         uslugi_ksef.zadeklaruj_przypadek_offline(
             conn,
             faktura_id=faktura,
             zakonczono=date(2026, 8, 30),
             dzisiaj=DZISIAJ,
         )
+    assert odmowa.value.kod == "ksef.przypadek_offline"
     assert _wiersz(conn, faktura)["offline_przypadek_zakonczono"] is None
 
 
@@ -180,13 +181,14 @@ def test_odmowa_daty_przed_wystawieniem(conn):
         data_wystawienia="2026-08-24",
         offline_przypadek="awaria",
     )
-    with pytest.raises(PrzypadekOfflineError, match="wcześniejsza"):
+    with pytest.raises(KsefError, match="wcześniejsza") as odmowa:
         uslugi_ksef.zadeklaruj_przypadek_offline(
             conn,
             faktura_id=faktura,
             zakonczono=date(2026, 8, 10),
             dzisiaj=DZISIAJ,
         )
+    assert odmowa.value.kod == "ksef.przypadek_offline"
     assert _wiersz(conn, faktura)["offline_przypadek_zakonczono"] is None
 
 
@@ -202,23 +204,25 @@ def test_odmowa_daty_przy_przypadku_bez_dosylki(conn):
         data_wystawienia="2026-08-24",
         offline_przypadek="komunikat",
     )
-    with pytest.raises(PrzypadekOfflineError, match="wyłącznie"):
+    with pytest.raises(KsefError, match="wyłącznie") as odmowa:
         uslugi_ksef.zadeklaruj_przypadek_offline(
             conn,
             faktura_id=komunikat,
             zakonczono=date(2026, 8, 25),
             dzisiaj=DZISIAJ,
         )
+    assert odmowa.value.kod == "ksef.przypadek_offline"
     offline24 = _dodaj_fakture_offline(
         conn, numer="FV/2026/2", data_wystawienia="2026-08-24"
     )
-    with pytest.raises(PrzypadekOfflineError, match="wyłącznie"):
+    with pytest.raises(KsefError, match="wyłącznie") as odmowa:
         uslugi_ksef.zadeklaruj_przypadek_offline(
             conn,
             faktura_id=offline24,
             zakonczono=date(2026, 8, 25),
             dzisiaj=DZISIAJ,
         )
+    assert odmowa.value.kod == "ksef.przypadek_offline"
 
 
 def test_odmowa_nieznanego_przypadku(conn):
@@ -227,13 +231,14 @@ def test_odmowa_nieznanego_przypadku(conn):
     faktura = _dodaj_fakture_offline(
         conn, numer="FV/2026/1", data_wystawienia="2026-08-24"
     )
-    with pytest.raises(PrzypadekOfflineError, match="musi być jednym z"):
+    with pytest.raises(KsefError, match="musi być jednym z") as odmowa:
         uslugi_ksef.zadeklaruj_przypadek_offline(
             conn,
             faktura_id=faktura,
             offline_przypadek="katastrofa",
             dzisiaj=DZISIAJ,
         )
+    assert odmowa.value.kod == "ksef.przypadek_offline"
     assert _wiersz(conn, faktura)["offline_przypadek"] is None
 
 
@@ -246,13 +251,14 @@ def test_odmowa_dla_faktury_nie_offline(conn):
         data_wystawienia="2026-08-24",
         status="przyjeta",
     )
-    with pytest.raises(PrzypadekOfflineError, match="offline"):
+    with pytest.raises(KsefError, match="offline") as odmowa:
         uslugi_ksef.zadeklaruj_przypadek_offline(
             conn,
             faktura_id=faktura,
             offline_przypadek="awaria",
             dzisiaj=DZISIAJ,
         )
+    assert odmowa.value.kod == "ksef.przypadek_offline"
 
 
 def test_odmowa_gdy_polecenie_niczego_nie_zmienia(conn):
@@ -264,7 +270,8 @@ def test_odmowa_gdy_polecenie_niczego_nie_zmienia(conn):
         data_wystawienia="2026-08-24",
         offline_przypadek="awaria",
     )
-    with pytest.raises(PrzypadekOfflineError, match="niczego nie zmienia"):
+    with pytest.raises(KsefError, match="niczego nie zmienia") as odmowa:
         uslugi_ksef.zadeklaruj_przypadek_offline(
             conn, faktura_id=faktura, dzisiaj=DZISIAJ
         )
+    assert odmowa.value.kod == "ksef.przypadek_offline"

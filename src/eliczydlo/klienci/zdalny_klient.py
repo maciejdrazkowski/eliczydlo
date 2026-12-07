@@ -443,14 +443,35 @@ class KlientZdalny:
     # --- operacje -----------------------------------------------------------
 
     def _zgodnosc(self) -> dict[str, Any]:
-        return {"wersja_programu": __version__, "migracje": _migracje_programu()}
+        return {
+            "wersja_programu": __version__,
+            "migracje": _migracje_programu(),
+            "skrot_rejestru": kodek.skrot_rejestru(),
+        }
 
     def wersja(self) -> dict[str, Any]:
-        """Wersja programu i migracje serwera (`wersja_programu`, `migracje`)."""
+        """Wersja programu i migracje serwera (`wersja_programu`, `migracje`).
+
+        Serwer podaje też skrót swojego rejestru kodeka; różnica albo brak
+        pola znaczy, że serwer działa na innej kompilacji programu niż okno
+        — odmowa, nie tolerancja."""
         naglowek = self._rozmowa(
             {"op": "wersja"}, nazwa="-", limit_s=self._limity.odpowiedz_s, zapis=False
         )
-        return {"wersja_programu": naglowek["wersja_programu"], "migracje": naglowek["migracje"]}
+        skrot = naglowek.get("skrot_rejestru")
+        if not isinstance(skrot, str) or skrot != kodek.skrot_rejestru():
+            raise OknoError(
+                "Serwer działa na innej kompilacji programu niż okno (inny "
+                "rejestr odmów): zaktualizuj program na obu stronach do tego "
+                "samego wydania.",
+                wyslano=True,
+                kod="okno.rozjazd_rejestru",
+            )
+        return {
+            "wersja_programu": naglowek["wersja_programu"],
+            "migracje": naglowek["migracje"],
+            "skrot_rejestru": skrot,
+        }
 
     def podmioty(self) -> Any:
         """Podmioty rejestru serwera (jak `pobierz_podmioty_rejestru`)."""
