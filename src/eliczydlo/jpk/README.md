@@ -113,9 +113,8 @@ zapisem (`core/schematy_xsd/JPK_EWP(4)_schemat.xsd`, kopia MF).
   `LiczbaWierszy` musi być większe od zera.
 - Ponowne wygenerowanie tego samego okresu nadpisuje plik. Każdy zapis ma
   wpis w dzienniku zdarzeń z SHA-256 pliku.
-- Strona KAS podaje, że struktury JPK_EWP obowiązują od 1.01.2026 dla
-  podatników PIT i ryczałtu. Czy ta ewidencja podlega obowiązkowi w tej postaci,
-  nie jest jeszcze potwierdzone u źródła. Program niczego nie wysyła.
+- Czy ta ewidencja podlega obowiązkowi JPK_EWP(4) od 1.01.2026 (podatnicy PIT
+  i ryczałtu), nie jest potwierdzone u źródła. Program niczego nie wysyła.
 
 ### Podgląd pliku i UPO — `jpk.podglad`
 
