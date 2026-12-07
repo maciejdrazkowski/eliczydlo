@@ -3209,22 +3209,6 @@ def zarejestruj_zalacznik_roczny_z_bajtow(
 # `uslugi/skrzynka.py`, sekcja „Czysta funkcja stanu bazy").
 
 
-def potwierdz_monitoring(
-    cfg: Konfiguracja,
-    conn: sqlite3.Connection,
-    identyfikator: str,
-    *,
-    kontekst: Kontekst,
-) -> int:
-    """Potwierdzenie przeglądu pozycji kalendarza publikacji: ta sama usługa
-    co `python -m eliczydlo monitoring potwierdz` (CLI woła ją wprost), tak
-    samo z okna skrzynki i ze strony.
-
-    `cfg` jest w sygnaturze, bo wątek bazy zawsze podaje `cfg, conn` jako
-    dwa pierwsze argumenty (`gui/watek_bazy.py`); sama usługa go nie czyta."""
-    return uslugi_monitoring.potwierdz(conn, identyfikator, kontekst=kontekst)
-
-
 def pobierz_skrzynke_pracy(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -4049,3 +4033,25 @@ def zapisz_kalendarz(
     return uslugi_kalendarz.zapisz_kalendarz(
         cfg, conn, od_tekst, do_tekst, kontekst=kontekst
     )
+
+
+# --- Kalendarz publikacji: potwierdzenie przeglądu (zapis) ---
+
+
+def potwierdz_monitoring(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    identyfikator: str,
+    *,
+    kontekst: Kontekst,
+) -> int:
+    """Potwierdzenie przeglądu pozycji kalendarza publikacji z okna i ze strony
+    skrzynki. Ślad zostaje w `monitoring_potwierdzenia` i w dzienniku zdarzeń.
+
+    CLI (`monitoring potwierdz`) woła tę samą usługę wprost, jak `rozliczenie
+    kalendarz` woła `uslugi.kalendarz`; parytet pilnuje `test_parytet_cli.py`.
+
+    `cfg` jest w sygnaturze, bo wątek bazy zawsze podaje `cfg, conn` jako
+    dwa pierwsze argumenty (`gui/watek_bazy.py`); sama usługa go nie czyta."""
+    return uslugi_monitoring.potwierdz(conn, identyfikator, kontekst=kontekst)
+

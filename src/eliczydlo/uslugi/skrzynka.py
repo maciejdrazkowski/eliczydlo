@@ -26,9 +26,11 @@ dokładnie wtedy, gdy stan, który ją powołał, przestaje istnieć. Nie ma
 czego „odhaczać" i nie ma jak zgubić pozycji przez przypadkowe
 odhaczenie.
 
+Źródło „Kalendarz publikacji” czyta tabelę `monitoring_potwierdzenia`. Zapisuje ją nie skrzynka, tylko `uslugi.monitoring.potwierdz` (przycisk w oknie, trasa strony i CLI `monitoring potwierdz`); skrzynka widzi skutek przy następnym odczycie.
+
 ## Skąd biorą się pozycje
 
-Osiemnaście źródeł, każde już istniejące — ten moduł niczego nie liczy sam,
+Dziewiętnaście źródeł, każde już istniejące — ten moduł niczego nie liczy sam,
 tylko AGREGUJE (wzorzec: `uslugi.diagnostyka.stan_systemu`):
 
 | źródło | funkcja | co wnosi |
@@ -51,6 +53,7 @@ tylko AGREGUJE (wzorzec: `uslugi.diagnostyka.stan_systemu`):
 | Próg skali | `uslugi.kontrole.prog_skali` | dochód narastająco wobec progu 120 000 zł (80 i 95 procent udziału); pozycja tylko przy formie wg skali |
 | Forma opodatkowania | `uslugi.kontrole.termin_wyboru_formy_opodatkowania` | miesiąc pierwszego przychodu z ksiąg wyznacza termin oświadczenia o formie (art. 9a ust. 2 ustawy o PIT: 20. dzień miesiąca następnego, pierwszy przychód w grudniu — koniec roku) |
 | CIT na nowy rok | `uslugi.kontrole.profil_cit_pokrywa_rok` | grudzień: kartoteka podatkowa spółki nie obejmuje roku następnego |
+| Kalendarz publikacji | `uslugi.monitoring.braki` | roczna publikacja przepisowa (minimalne wynagrodzenie, komunikat ZUS o składce zdrowotnej, obwieszczenie o kwocie zdrowotnej) nie nadeszła po oknie, a rejestr reguł nie zna jej wartości; pozycja znika po regule w rejestrze albo po potwierdzeniu przeglądu |
 
 Awaria JEDNEGO źródła nie gasi skrzynki — każde jest w osobnym
 `try/except`, a powód trafia do `Skrzynka.bledy_zrodel` (ten sam wzorzec
@@ -2099,7 +2102,7 @@ def _pozycje_profilu_cit(
         ),
     )
 
-# --- źródło 18: kalendarz roczny publikacji przepisowych ---------------------
+# --- źródło 19: kalendarz roczny publikacji przepisowych ---------------------
 
 
 def _pozycje_monitoringu(
@@ -2108,7 +2111,7 @@ def _pozycje_monitoringu(
     """Oczekiwane roczne publikacje (rozporządzenie o minimalnym
     wynagrodzeniu, komunikat ZUS o składce zdrowotnej, obwieszczenie o
     kwocie zdrowotnej), których okno minęło bez reguły w rejestrze na rok
-    nastepny — liczone przez `uslugi.monitoring`, tu tylko przełożone na
+    następny — liczone przez `uslugi.monitoring`, tu tylko przełożone na
     wiersze skrzynki. Pozycja znika, gdy rejestr dostanie regułę, albo gdy
     użytkownik potwierdzi przegląd (`monitoring potwierdz`); rok następny
     dostaje własny identyfikator, więc potwierdzenie nie ucisza go

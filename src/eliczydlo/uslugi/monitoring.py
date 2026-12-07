@@ -17,10 +17,10 @@ regułę, albo na potwierdzenie przeglądu (`potwierdz`), które zostawia ślad
 w dzienniku zdarzeń. Rok następny dostaje własny identyfikator, więc
 potwierdzenie ucisza wyłącznie rok, którego dotyczyło.
 
-Kalendarz prowadzi wyłącznie publikacje zasilaące KLUCZE REJESTRU.
+Kalendarz prowadzi wyłącznie publikacje zasilające KLUCZE REJESTRU.
 Kwoty ZUS składkowe, progi ryczałtu, 30-krotność i wskaźnik waloryzacji
 kluczy w rejestrze nie mają, więc ich braku ten moduł nie widzi: pilnuje
-ich czujka i kart gotowości roku (`podatki.stawki.gotowosc_roku`)."""
+ich czujka i karty gotowości roku (`podatki.stawki.gotowosc_roku`)."""
 
 from __future__ import annotations
 
@@ -264,20 +264,7 @@ def stan_kalendarza(
     wynik: list[StanPublikacji] = []
     for pub in KALENDARZ:
         rok = _rok_graniczny(dzisiaj, pub.do)
-        granica = date(rok, *pub.do)
         identyfikator = f"{PREFIKS_POZYCJI}{pub.identyfikator}:{rok}"
-        if dzisiaj <= granica:
-            wynik.append(
-                StanPublikacji(
-                    identyfikator=identyfikator,
-                    publikacja=pub,
-                    rok_graniczny=rok,
-                    stan="ok",
-                    brakujace=(),
-                    potwierdzone_ts=None,
-                )
-            )
-            continue
         # Każdy klucz sprawdzany w swój dzień odmowy: publikacja może zasilać
         # klucze o różnych terminach, a znane na jeden dzień nie znaczy znane
         # na drugi.
@@ -374,18 +361,21 @@ def potwierdz(
     okna, rok z regułami w rejestrze albo pozycja już potwierdzona. Bez tej
     odmowy `potwierdz` z dowolnym napisem uciszałby przyszłe lata, których
     nikt jeszcze nie przejrzał. Ślad przeglądu zostaje w dzienniku."""
-    stan = {
-        s.identyfikator: s
-        for s in stan_kalendarza(conn, dzisiaj=dzisiaj or date.today())
-    }
-    biezacy = stan.get(identyfikator)
-    if biezacy is None or biezacy.stan != "brak":
-        raise NieprawidloweDaneError(
-            f"Pozycja {identyfikator} nie jest dziś w skrzynce: rok bez "
-            "okna, rok już znany rejestrowi albo przegląd już potwierdzony.",
-            kod="monitoring.pozycja_nieaktualna",
-        )
     with operacja(conn, kontekst), transakcja(conn):
+        # Stan liczony w tej samej transakcji co INSERT: gdyby odczyt był przed
+        # BEGIN IMMEDIATE, drugie połączenie mogłoby potwierdzić tę pozycję
+        # wężej, a UNIQUE dałby `IntegrityError` zamiast odmowy domenowej.
+        stan = {
+            s.identyfikator: s
+            for s in stan_kalendarza(conn, dzisiaj=dzisiaj or date.today())
+        }
+        biezacy = stan.get(identyfikator)
+        if biezacy is None or biezacy.stan != "brak":
+            raise NieprawidloweDaneError(
+                f"Pozycja {identyfikator} nie jest dziś w skrzynce: rok bez "
+                "okna, rok już znany rejestrowi albo przegląd już potwierdzony.",
+                kod="monitoring.pozycja_nieaktualna",
+            )
         kursor = conn.execute(
             "INSERT INTO monitoring_potwierdzenia (identyfikator) VALUES (?)",
             (identyfikator,),
@@ -422,7 +412,6 @@ def raport_kalendarza(
                 f"rejestr zna wartości na {rok_odmowy} r."
             )
         elif s.stan == "potwierdzony":
-            assert s.potwierdzone_ts is not None
             wiersze.append(
                 f"[potwierdzony] {s.publikacja.nazwa_krotka} "
                 f"({s.identyfikator}): brak przyjęty do wiadomości "
