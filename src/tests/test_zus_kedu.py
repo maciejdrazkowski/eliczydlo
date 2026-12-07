@@ -128,10 +128,14 @@ def test_d1_kwoty_wzorca_wrzesien_2026(tmp_path: Path, monkeypatch: pytest.Monke
     assert x == FIXTURE.read_bytes()
 
 
+@pytest.mark.parametrize(
+    ("kod_tytulu", "kod_dra"),
+    [("05 10 00", "0510"), ("05 12 00", "0512")],
+)
 def test_d2_dra_pelny_zus_bez_zbiegu_wrzesien_2026(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kod_tytulu: str, kod_dra: str
 ):
-    """Pełny ZUS bez zbiegu: 05 10 z zadeklarowaną podstawą 5 652,00 zł
+    """Pełny ZUS bez zbiegu: 05 10 albo 05 12 (renta) z zadeklarowaną podstawą 5 652,00 zł
     (60% prognozy, art. 18 ust. 8 u.s.u.s.) i kodem, przy którym składki
     społeczne NIE są zerowe. Blok IV niesie pełne składki, blok X ich
     podstawy (X.02–X.04), zdrowotna liczona nadal z dochodu (max z 0 i
@@ -140,6 +144,7 @@ def test_d2_dra_pelny_zus_bez_zbiegu_wrzesien_2026(
     monkeypatch.setattr(uslugi_zus, "__version__", "0.1.0")
     _plik_config, cfg, conn = _baza(
         tmp_path,
+        kod_tytulu=kod_tytulu,
         pesel="75031500005",
         data_urodzenia="1975-03-15",
         zakres=("emerytalne", "rentowe", "chorobowe", "wypadkowe"),
@@ -172,7 +177,7 @@ def test_d2_dra_pelny_zus_bez_zbiegu_wrzesien_2026(
     assert _pole(x, "/k:KEDU/k:ZUSDRA/k:VII/k:p1") == "138.47"
     assert _pole(x, "/k:KEDU/k:ZUSDRA/k:VII/k:p3") == "138.47"
     assert _pole(x, "/k:KEDU/k:ZUSDRA/k:IX/k:p2") == "2359.30"
-    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:X/k:p1/k:p1") == "0510"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:X/k:p1/k:p1") == kod_dra
     assert _pole(x, "/k:KEDU/k:ZUSDRA/k:X/k:p2") == "5652.00"
     assert _pole(x, "/k:KEDU/k:ZUSDRA/k:X/k:p3") == "5652.00"
     assert _pole(x, "/k:KEDU/k:ZUSDRA/k:X/k:p4") == "5652.00"

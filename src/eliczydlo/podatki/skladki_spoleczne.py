@@ -25,6 +25,13 @@ migracja 0056); kwoty pochodzą z `podatki.rejestr_regul`.
 
 `05 11` to współpracujący — nie tytuł właściciela działalności, odmowa.
 
+Okres, który zaczyna się w trakcie miesiąca, przy składkach społecznych z
+działalności jest odmową: art. 18 ust. 9 u.s.u.s. zmniejsza najniższą
+podstawę za taki miesiąc proporcjonalnie do dni, a program tego nie liczy.
+Ta odmowa blokuje też zaliczkę PIT narastająco i podgląd składki zdrowotnej
+za rok składkowy. Okresy jednego miesiąca muszą mieć ten sam tytuł, zakres
+składek i zadeklarowaną podstawę; inaczej odmowa.
+
 ## Fundusz Pracy i Fundusz Solidarnościowy
 
 Od 1.06.2025 FP i FS regulują art. 259–261 ustawy o rynku pracy i
@@ -240,7 +247,30 @@ def _odmowa_niepelnego_miesiaca(
             f"się w trakcie miesiąca {miesiac}, a składek społecznych za część "
             "miesiąca program nie liczy (art. 18 ust. 9 u.s.u.s. zmniejsza "
             "najniższą podstawę proporcjonalnie do dni). Składkę za ten "
-            "miesiąc rozlicz w e-Płatniku albo w PUE ZUS.", kod="podatki.zakres_skladek_nieobslugiwany"
+            "miesiąc rozlicz w e-Płatniku albo w PUE ZUS. Ta odmowa blokuje "
+            "też zaliczkę PIT liczoną narastająco za ten i kolejne miesiące "
+            "tego roku kalendarzowego oraz podgląd i rozliczenie roczne "
+            "składki zdrowotnej za rok składkowy obejmujący ten miesiąc, więc "
+            "program ich nie wyliczy; policz je poza programem.", kod="podatki.zakres_skladek_nieobslugiwany"
+        )
+
+
+def _zakres_jeden_w_miesiacu(
+    okresy: tuple[podatki_ubezpieczenie.OkresUbezpieczenia, ...], miesiac: str
+) -> None:
+    """Zakres składek musi być jeden dla wszystkich okresów miesiąca.
+
+    Kwoty czytają zakres z pierwszego okresu, więc drugi okres z innym
+    zakresem (np. dopisana chorobowa od 15. dnia) zmieniałby składkę po
+    cichu. Zmiana zakresu w połowie miesiąca to odmowa, tak jak zmiana
+    podstawy."""
+    if len({o.zakres_skladek for o in okresy}) > 1:
+        raise PodatkiError(
+            f"W miesiącu {miesiac} okresy ubezpieczenia mają różne zakresy "
+            "składek (np. chorobowa w jednym okresie, a w drugim nie). Kwoty "
+            "liczy się z jednego zakresu na miesiąc, więc program nie wybierze "
+            "pierwszego po cichu. Miesiąc ze zmianą zakresu złóż w e-Płatniku "
+            "albo w PUE ZUS.", kod="podatki.zakres_skladek_nieobslugiwany"
         )
 
 
@@ -587,7 +617,8 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
     okresu, dziury w pokryciu, brak PESEL-u na próg FP), `podatki
     .ubezpieczony` (kilka właścicieli, zły PESEL), `podatki
     .zakres_skladek_nieobslugiwany`
-    (tytuł poza zakresem, mieszane tryby w miesiącu, ulga bez zapisu,
+    (tytuł poza zakresem, mieszane tryby w miesiącu, różne zakresy składek
+    w miesiącu, ulga bez zapisu,
     podstawa bez zapisu albo poza granicami, limit 36/60 MZP, okres
     zaczynający się w trakcie miesiąca przy składkach społecznych)."""
 
@@ -630,6 +661,7 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
                 "podstawy na miesiąc; miesiąc ze zmianą podstawy złóż "
                 "w e-Płatniku.", kod="podatki.zakres_skladek_nieobslugiwany"
             )
+        _zakres_jeden_w_miesiacu(okresy, miesiac)
         if not pelny:
             if set(okres.zakres_skladek) - {"zdrowotne"}:
                 raise PodatkiError(
@@ -727,6 +759,7 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
                 "zadeklarowane podstawy — DRA potrzebuje jednej podstawy na "
                 "miesiąc; miesiąc ze zmianą podstawy złóż w e-Płatniku.", kod="podatki.zakres_skladek_nieobslugiwany"
             )
+        _zakres_jeden_w_miesiacu(okresy, miesiac)
         _odmowa_niepelnego_miesiaca(okres, poczatek, miesiac)
         return replace(
             _kwoty_preferencyjne(okres, poczatek),
@@ -762,6 +795,7 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
                 "--podstawa-deklarowana`). Program nie zgadnie dochodu za "
                 "poprzedni rok.", kod="podatki.zakres_skladek_nieobslugiwany"
             )
+        _zakres_jeden_w_miesiacu(okresy, miesiac)
         _odmowa_niepelnego_miesiaca(okres, poczatek, miesiac)
         podstawa = Decimal(str(okres.podstawa_deklarowana))
         minimum = rejestr_regul.wartosc(rejestr_regul.MINIMALNE_WYNAGRODZENIE, poczatek)

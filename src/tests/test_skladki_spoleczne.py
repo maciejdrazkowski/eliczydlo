@@ -24,6 +24,8 @@ from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
+from eliczydlo.podatki import deklaracja
+from eliczydlo.podatki import skladka_roczna
 from eliczydlo.podatki import skladki_spoleczne
 from tests.test_pit36l_xml import _config
 
@@ -37,6 +39,7 @@ PESEL_MEZCZYZNA_59 = "66071500014"
 PESEL_MEZCZYZNA_60 = "66071400017"
 
 ZAKRES_PELNY = ("emerytalne", "rentowe", "chorobowe", "wypadkowe")
+ZAKRES_BEZ_CHOROBOWEJ = ("emerytalne", "rentowe", "wypadkowe", "zdrowotne")
 
 
 def _baza(
@@ -310,6 +313,21 @@ def test_preferencyjna_fp_od_30_procent_minimum_zero(tmp_path: Path):
     assert wynik.fp_fs == Decimal("0.00")
 
 
+def test_preferencyjna_z_chorobowa_35_32(tmp_path: Path):
+    """Preferencyjna podstawa 1 441,80 zł (30% minimalnego) z dobrowolną
+    chorobową: C = 2,45% × 1 441,80 = 35,32 zł, składki społeczne są, FP/FS
+    zero (poniżej progu minimalnego wynagrodzenia)."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 70 00", od=date(2025, 1, 1), podstawa="1441.80")
+    _ulga(conn, okres, "preferencyjne_skladki")
+
+    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-08")
+    conn.close()
+
+    assert wynik.chorobowe == Decimal("35.32")
+    assert wynik.fp_fs == Decimal("0.00")
+
+
 def test_dwa_okresy_0510_rozne_podstawy_odmowa(tmp_path: Path):
     """Dwa okresy 05 10 w jednym miesiącu z różnymi podstawami
     deklarowanymi (6 000,00 i 6 500,00 zł): odmowa — program nie wybiera
@@ -398,6 +416,98 @@ def test_ciaglosc_dwoch_okresow_w_miesiacu_bez_odmowy(tmp_path: Path):
     conn.close()
 
     assert wynik.emerytalne == Decimal("1103.27")
+
+
+def test_zakres_rozny_w_miesiacu_pelny_zus_odmowa(tmp_path: Path):
+    """Przykład z kontroli: 01-14.09 bez chorobowej, 15-30.09 z chorobową,
+    ta sama podstawa 5 652,00 zł. Program nie bierze zakresu pierwszego
+    okresu po cichu, bo chorobowa za drugą połowę miesiąca to 138,47 zł."""
+    conn, uid = _baza(tmp_path)
+    _okres(
+        conn, uid, "05 10 00", od=date(2026, 9, 1), do=date(2026, 9, 14),
+        podstawa="5652.00", zakres=ZAKRES_BEZ_CHOROBOWEJ,
+    )
+    _okres(conn, uid, "05 10 00", od=date(2026, 9, 15), podstawa="5652.00")
+
+    with pytest.raises(PodatkiError, match="różne zakresy składek") as blad:
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-09")
+    conn.close()
+    assert blad.value.kod == "podatki.zakres_skladek_nieobslugiwany"
+
+
+def test_zakres_rozny_zbieg_bez_podstawy_odmowa(tmp_path: Path):
+    """Dziura w zbiegu: pierwszy okres ma tylko zdrowotną, a od 15. dnia
+    dopisano emerytalne bez podstawy. Bez kontroli zakresu zbieg z pierwszego
+    okresu wygrywa po cichu i miesiąc wychodzi z zerem."""
+    conn, uid = _baza(tmp_path)
+    _okres(
+        conn, uid, "05 10 00", od=date(2026, 9, 1), do=date(2026, 9, 14),
+        zakres=("zdrowotne",),
+    )
+    _okres(
+        conn, uid, "05 10 00", od=date(2026, 9, 15),
+        zakres=("emerytalne", "zdrowotne"),
+    )
+
+    with pytest.raises(PodatkiError, match="różne zakresy składek") as blad:
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-09")
+    conn.close()
+    assert blad.value.kod == "podatki.zakres_skladek_nieobslugiwany"
+
+
+def test_zakres_rozny_w_miesiacu_preferencyjna_odmowa(tmp_path: Path):
+    """Ta sama sytuacja co przy pełnym ZUS, na preferencyjnej podstawie 05 70:
+    pierwszy okres bez chorobowej, drugi z chorobową, podstawa 5 652,00 zł."""
+    conn, uid = _baza(tmp_path)
+    pierwszy = _okres(
+        conn, uid, "05 70 00", od=date(2026, 9, 1), do=date(2026, 9, 14),
+        podstawa="5652.00", zakres=ZAKRES_BEZ_CHOROBOWEJ,
+    )
+    _ulga(conn, pierwszy, "preferencyjne_skladki")
+    drugi = _okres(conn, uid, "05 70 00", od=date(2026, 9, 15), podstawa="5652.00")
+    _ulga(conn, drugi, "preferencyjne_skladki")
+
+    with pytest.raises(PodatkiError, match="różne zakresy składek") as blad:
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-09")
+    conn.close()
+    assert blad.value.kod == "podatki.zakres_skladek_nieobslugiwany"
+
+
+def test_zakres_rozny_w_miesiacu_maly_zus_plus_odmowa(tmp_path: Path):
+    """Mały ZUS Plus, ta sama sytuacja: pierwszy okres bez chorobowej, drugi
+    z chorobową, podstawa 5 652,00 zł (górna granica widełek, dopuszczalna)."""
+    conn, uid = _baza(tmp_path)
+    pierwszy = _okres(
+        conn, uid, "05 90 00", od=date(2026, 9, 1), do=date(2026, 9, 14),
+        podstawa="5652.00", zakres=ZAKRES_BEZ_CHOROBOWEJ,
+    )
+    _ulga(conn, pierwszy, "maly_zus_plus")
+    drugi = _okres(conn, uid, "05 90 00", od=date(2026, 9, 15), podstawa="5652.00")
+    _ulga(conn, drugi, "maly_zus_plus")
+
+    with pytest.raises(PodatkiError, match="różne zakresy składek") as blad:
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-09")
+    conn.close()
+    assert blad.value.kod == "podatki.zakres_skladek_nieobslugiwany"
+
+
+def test_odmowa_pierwszego_miesiaca_blokuje_zaliczke_i_karte(tmp_path: Path):
+    """Pełny ZUS od 13.07.2026: odmowa za lipiec dotyczy też zaliczki PIT
+    do grudnia i rocznego podglądu składki zdrowotnej. Program tych kwot nie
+    wylicza, więc komunikat odmowy ma to mówić wprost."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2026, 7, 13), podstawa="5652.00")
+
+    with pytest.raises(PodatkiError, match="zaliczkę PIT") as blad_zaliczki:
+        deklaracja.wylicz_narastajaco(conn, "2026-07", "2026-12")
+    assert blad_zaliczki.value.kod == "podatki.zakres_skladek_nieobslugiwany"
+
+    with pytest.raises(PodatkiError, match="składki zdrowotnej") as blad_karty:
+        skladka_roczna.skladki_miesieczne(
+            conn, rok_skladkowy=2026, miesiac_startowy="2026-07", dzis=date(2026, 12, 7)
+        )
+    conn.close()
+    assert blad_karty.value.kod == "podatki.zakres_skladek_nieobslugiwany"
 
 
 def test_mzp_podstawa_ponad_gorna_granica_widelok_odmowa(tmp_path: Path):
