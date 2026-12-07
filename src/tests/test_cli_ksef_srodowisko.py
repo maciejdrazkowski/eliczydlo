@@ -308,6 +308,7 @@ def _atrapa_jpk_udana(cfg, conn, okres, **kwargs):
     assert kwargs["srodowisko"] == "prod"
     return WynikWysylkiIZapisu(
         okres=okres,
+        srodowisko=kwargs["srodowisko"],
         wynik=WynikWysylkiJPK(
             numer_referencyjny="REF-1",
             status_kod=200,

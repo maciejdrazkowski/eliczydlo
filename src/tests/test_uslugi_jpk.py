@@ -214,6 +214,8 @@ def test_wysylka_sukces_zapisuje_upo_i_wiersz_wysylki(tmp_path, conn, kontekst):
     assert wynik.wynik.numer_referencyjny == _REF
     assert wynik.sciezka_upo is not None
     assert wynik.sciezka_upo.read_bytes() == _UPO_BYTES
+    assert wynik.sciezka_upo.name == "JPK_V7M_2026-08-TEST-UPO.xml"
+    assert wynik.srodowisko == "test"
 
     conn.row_factory = sqlite3.Row
     wiersz = conn.execute(
@@ -327,6 +329,101 @@ def test_zamknieta_proba_nie_blokuje_kolejnej_wysylki(tmp_path, conn, kontekst):
 
     assert wynik.status == "przetworzone"
     assert len(_proby(conn)) == 2
+
+
+# --- odmowa proxy wyjścia (CONNECT) --------------------------------------
+
+
+def _mock_handler_proxy_odmawia(warunek):
+    """Proxy wyjścia odrzuca CONNECT dla żądań spełniających `warunek(sciezka)`;
+    reszta przebiega jak udana wysyłka."""
+
+    def obsluz(request: httpx.Request) -> httpx.Response:
+        if warunek(request.url.path):
+            raise httpx.ProxyError("CONNECT odrzucony przez proxy (403)", request=request)
+        return _mock_handler_sukces(request)
+
+    return obsluz
+
+
+@pytest.mark.parametrize(
+    ("warunek", "host", "kod", "zamknieta"),
+    [
+        (lambda p: p == "/api/Storage/InitUploadSigned", "mock-bramka.test", "jpk.proxy_odmowa", True),
+        (lambda p: p.endswith(".zip"), "magazyn.test", "jpk.proxy_odmowa", True),
+        (lambda p: p == "/api/Storage/FinishUpload", "mock-bramka.test", "jpk.proxy_odmowa", True),
+        (
+            lambda p: p.startswith("/api/Storage/Status/"),
+            "mock-bramka.test",
+            "jpk.proxy_nierozstrzygniete",
+            False,
+        ),
+    ],
+    ids=["init", "put-blob", "finish-upload", "status"],
+)
+def test_odmowa_proxy_rozstrzyga_probe_wedlug_kroku(
+    tmp_path, conn, kontekst, warunek, host, kod, zamknieta
+):
+    """Odmowa CONNECT przed FinishUpload: treść nie wyszła, próba zamyka się
+    jako odrzucona z kodem i hostem. Odmowa przy Status: bramka mogła już
+    przyjąć deklarację, więc próba zostaje otwarta i blokuje ponowną wysyłkę."""
+    cfg = _cfg(tmp_path)
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler_proxy_odmawia(warunek))) as client:
+        with pytest.raises(VatJpkError) as blad:
+            uslugi_jpk.wyslij_v7m_i_zapisz(
+                cfg, conn, "2026-08", srodowisko="test", client=client, kontekst=kontekst
+            )
+
+    assert blad.value.kod == kod
+    assert host in str(blad.value)
+    if zamknieta:
+        assert "/etc/eliczydlo/proxy-domeny.txt" in str(blad.value)
+    else:
+        assert "nie wysyłaj deklaracji ponownie" in str(blad.value)
+
+    proby = _proby(conn)
+    assert len(proby) == 1
+    assert kod in proby[0]["szczegoly"]
+    assert host in proby[0]["szczegoly"]
+    # Żadnego wiersza złożenia: sesja bramki nie dała wyniku.
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_wysylka").fetchone()[0] == 0
+    if zamknieta:
+        assert proby[0]["zakonczono_ts"] is not None
+        assert proby[0]["wynik"] == "odrzucone"
+        assert uslugi_jpk.nierozstrzygnieta_proba(conn, "2026-08", "test") is None
+    else:
+        assert proby[0]["zakonczono_ts"] is None
+        assert uslugi_jpk.nierozstrzygnieta_proba(conn, "2026-08", "test") is not None
+
+
+# --- nazwa UPO i ostrzeżenie środowiska JPK ----------------------------------
+
+
+def test_nazwa_upo_testowego_niesie_znacznik_srodowiska():
+    assert uslugi_jpk.nazwa_upo("2026-11", "prod") == "JPK_V7M_2026-11-UPO.xml"
+    assert uslugi_jpk.nazwa_upo("2026-11", "test") == "JPK_V7M_2026-11-TEST-UPO.xml"
+
+
+def test_ostrzezenie_zmiany_jpk_mowi_o_bramce_mf_nie_o_ksef():
+    ostrzezenie = uslugi_jpk.ostrzezenie_zmiany_srodowiska_jpk("prod", "test")
+    assert ostrzezenie is not None
+    assert "bramk" in ostrzezenie
+    assert "bez mocy złożenia" in ostrzezenie
+    assert "KSeF" not in ostrzezenie
+
+
+def test_ostrzezenie_zmiany_jpk_na_prod_mowi_o_nieodwracalnosci():
+    ostrzezenie = uslugi_jpk.ostrzezenie_zmiany_srodowiska_jpk("test", "prod")
+    assert ostrzezenie is not None
+    assert "nieodwracaln" in ostrzezenie
+    assert "KSeF" not in ostrzezenie
+
+
+@pytest.mark.parametrize("srodowisko", ["test", "prod"])
+def test_ostrzezenie_zmiany_jpk_brak_gdy_bez_zmiany(srodowisko):
+    assert uslugi_jpk.ostrzezenie_zmiany_srodowiska_jpk(srodowisko, srodowisko) is None
 
 
 # --- bramka V-9 na treść księgi ----------------------------------------------

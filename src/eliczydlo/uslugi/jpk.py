@@ -16,7 +16,7 @@ kompozycji — CLI jest w tym samym kroku przepięte na wołanie tej funkcji.
 from __future__ import annotations
 
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
@@ -37,6 +37,36 @@ from eliczydlo.jpk import v7m as jpk_v7m
 from eliczydlo.jpk.bramka import TrybAutoryzacji, WynikWysylkiJPK
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi.wejscie import operacja
+
+#: Napis przy każdym wyniku z bramki testowej MF: podgląd UPO, wynik wysyłki,
+#: ostrzeżenie CLI i potwierdzenie w oknie. Wysyłka testowa nie składa
+#: deklaracji, więc każdy wynik z tej bramki mówi to wprost.
+UWAGA_SRODOWISKO_TEST = (
+    "Środowisko TEST, bez mocy złożenia: wysyłka poszła na bramkę testową MF. "
+    "Plik nie jest złożeniem deklaracji JPK_V7M."
+)
+UWAGA_SRODOWISKO_PROD = (
+    "Środowisko PROD: wysyłka składa deklarację JPK_V7M w urzędzie przez bramkę "
+    "produkcyjną MF. Skutek jest nieodwracalny."
+)
+
+
+def ostrzezenie_zmiany_srodowiska_jpk(stare: str, nowe: str) -> str | None:
+    """Ostrzeżenie dla jawnego `--srodowisko` przy `jpk wyslij`, albo `None`, gdy
+    `nowe` jest środowiskiem, na które wysyłka i tak poszłaby bez flagi (`stare`).
+    Tekst mówi o bramce MF: JPK nie ma mocy dokumentu KSeF."""
+    if stare == nowe:
+        return None
+    return UWAGA_SRODOWISKO_TEST if nowe == "test" else UWAGA_SRODOWISKO_PROD
+
+
+def nazwa_upo(okres: str, srodowisko: str) -> str:
+    """Nazwa pliku UPO wysyłki. Testowe UPO niesie znacznik `-TEST-`, więc nie da się
+    go pomylić z potwierdzeniem złożenia, a nie nadpisze UPO produkcyjnego za ten
+    sam okres."""
+    jpk_bramka.sprawdz_srodowisko(srodowisko)
+    znacznik = "" if srodowisko == "prod" else "-TEST"
+    return f"JPK_V7M_{okres}{znacznik}-UPO.xml"
 
 
 def nierozstrzygnieta_proba(
@@ -78,6 +108,7 @@ def nierozstrzygnieta_proba(
 @dataclass(frozen=True)
 class WynikWysylkiIZapisu:
     okres: str
+    srodowisko: str
     wynik: WynikWysylkiJPK
     status: str
     sciezka_upo: Path | None
@@ -99,7 +130,9 @@ def wyslij_v7m_i_zapisz(
     (operacja nieodwracalna, idzie do urzędu). Odrzucenie przez bramkę
     (`jpk.bramka`) jest też zapisywane jako wiersz
     'odrzucone' (audyt próby), po czym wyjątek propaguje się dalej BEZ
-    zmiany typu.
+    zmiany typu. Odmowa proxy przed FinishUpload (`jpk.proxy_odmowa`) zamyka próbę
+    jako 'odrzucone' bez wiersza `jpk_v7m_wysylka`; odmowa w odpytywaniu o status
+    zostawia próbę otwartą, bo bramka mogła już przyjąć deklarację.
 
     ## Dlaczego wysyłka leży POZA transakcją
 
@@ -248,6 +281,19 @@ def wyslij_v7m_i_zapisz(
                 )
                 if (
                     isinstance(blad_wysylki, VatJpkError)
+                    and blad_wysylki.kod == jpk_bramka.KOD_PROXY_ODMOWA
+                ):
+                    # Odmowa proxy przed FinishUpload: deklaracja nie została zgłoszona, a
+                    # bramka nie odpowiedziała, więc nie ma wiersza `jpk_v7m_wysylka`. Próba jest
+                    # rozstrzygnięta jako odrzucona, a nie wisi jako nierozstrzygnięta.
+                    conn.execute(
+                        "UPDATE proba_wysylki_jpk SET zakonczono_ts = "
+                        "strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), wynik = 'odrzucone' "
+                        "WHERE id = ?",
+                        (proba_id,),
+                    )
+                if (
+                    isinstance(blad_wysylki, VatJpkError)
                     and blad_wysylki.kod == "jpk.bramka"
                 ):
                     # Rejestr złożeń dostaje wiersz 'odrzucone' — bramka
@@ -273,7 +319,7 @@ def wyslij_v7m_i_zapisz(
         upo_xml = wynik.upo_xml
         if upo_xml is not None:
             katalog = cfg.sciezka("biezace") / str(int(okres[:4])) / "jpk"
-            sciezka_upo = katalog / f"JPK_V7M_{okres}-UPO.xml"
+            sciezka_upo = katalog / nazwa_upo(okres, srodowisko)
 
         status = "przetworzone" if wynik.przetworzone else "wyslane"
         with transakcja(conn):
@@ -319,7 +365,13 @@ def wyslij_v7m_i_zapisz(
                 },
             )
 
-        return WynikWysylkiIZapisu(okres=okres, wynik=wynik, status=status, sciezka_upo=sciezka_upo)
+        return WynikWysylkiIZapisu(
+            okres=okres,
+            srodowisko=srodowisko,
+            wynik=wynik,
+            status=status,
+            sciezka_upo=sciezka_upo,
+        )
 
 
 def generuj_v7m(
@@ -473,16 +525,25 @@ def podglad_upo_z_bajtow(nazwa_pliku: str, bajty: bytes) -> jpk_podglad.PodgladU
     return jpk_podglad.przejrz_upo(bajty, nazwa_pliku=nazwa_pliku)
 
 
-def podglad_upo_wysylki(conn: sqlite3.Connection, okres: str) -> jpk_podglad.PodgladUPO | None:
-    """Podgląd UPO ostatniej wysyłki za `okres`, która ma zapisane UPO;
-    `None`, gdy za ten okres nie ma jeszcze UPO (nie wysłano albo urząd
-    nie przyjął)."""
+def podglad_upo_wysylki(
+    conn: sqlite3.Connection, okres: str, srodowisko: str = "prod"
+) -> jpk_podglad.PodgladUPO | None:
+    """Podgląd UPO ostatniej wysyłki za `okres` na bramkę `srodowisko`; `None`,
+    gdy za ten okres nie ma jeszcze UPO (nie wysłano albo urząd nie przyjął).
+
+    Domyślnie tylko `prod`: złożenie istnieje wyłącznie na bramce produkcyjnej.
+    UPO testowe pokazuje się na jawne żądanie i zawsze z napisem `UWAGA_SRODOWISKO_TEST`."""
+    jpk_bramka.sprawdz_srodowisko(srodowisko)
     conn.row_factory = sqlite3.Row
     wiersz = conn.execute(
         "SELECT sciezka_upo FROM jpk_v7m_wysylka "
-        "WHERE okres = ? AND sciezka_upo IS NOT NULL ORDER BY id DESC LIMIT 1",
-        (okres,),
+        "WHERE okres = ? AND srodowisko = ? AND sciezka_upo IS NOT NULL "
+        "ORDER BY id DESC LIMIT 1",
+        (okres, srodowisko),
     ).fetchone()
     if wiersz is None:
         return None
-    return podglad_upo_z_pliku(Path(wiersz["sciezka_upo"]))
+    upo = podglad_upo_z_pliku(Path(wiersz["sciezka_upo"]))
+    if srodowisko == "prod":
+        return upo
+    return replace(upo, uwaga=UWAGA_SRODOWISKO_TEST)

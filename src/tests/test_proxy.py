@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import logging
 import os
 import shutil
 import socket
@@ -237,6 +238,41 @@ def test_wzorzec_z_kropka_koncowa_przechodzi_po_normalizacji():
     odpowiedz, proby = asyncio.run(_rozmowa(_connect(f"{MAGAZYN}.:443", _auth()), domeny=DOMENY_Z_WZORCEM))
     assert odpowiedz.startswith(b"HTTP/1.1 200 ")
     assert proby == [("93.184.216.34", 443)]
+
+
+@pytest.mark.parametrize(
+    ("host", "nazwa"),
+    [
+        ("taxdocumentstorage07.blob.core.windows.net", "mf-magazyn-jpk"),
+        ("taxdocumentstorage07tst.blob.core.windows.net", "mf-magazyn-jpk-tst"),
+        ("wl-api.mf.gov.pl", None),
+    ],
+)
+def test_wzorzec_hosta_nazywa_wzorzec_z_listy(host, nazwa):
+    assert DOMENY_Z_WZORCEM.wzorzec_hosta(host) == nazwa
+
+
+def test_przepuszczony_cel_wzorca_loguje_host_bez_hasla(caplog):
+    """Wzorzec magazynu jest szeroki, więc przepuszczony CONNECT zostawia w logu nazwę hosta
+    (INFO), a hasło nigdy."""
+    with caplog.at_level(logging.INFO, logger="eliczydlo.proxy"):
+        odpowiedz, _ = asyncio.run(
+            _rozmowa(_connect(f"{MAGAZYN}:443", _auth()), wyslij_po=b"put-blob", domeny=DOMENY_Z_WZORCEM)
+        )
+    assert odpowiedz.startswith(b"HTTP/1.1 200 ")
+    trafienia = [r for r in caplog.records if "wzorzec magazynu" in r.getMessage()]
+    assert len(trafienia) == 1
+    assert trafienia[0].levelno == logging.INFO
+    assert MAGAZYN in trafienia[0].getMessage()
+    assert "mf-magazyn-jpk" in trafienia[0].getMessage()
+    assert HASLO not in "\n".join(r.getMessage() for r in caplog.records)
+
+
+def test_host_z_listy_dokladnej_nie_trafia_do_logu_wzorca(caplog):
+    with caplog.at_level(logging.INFO, logger="eliczydlo.proxy"):
+        odpowiedz, _ = asyncio.run(_rozmowa(_connect("api-test.ksef.mf.gov.pl:443", _auth()), wyslij_po=b"tls-hello"))
+    assert odpowiedz.startswith(b"HTTP/1.1 200 ")
+    assert not [r for r in caplog.records if "wzorzec magazynu" in r.getMessage()]
 
 
 def test_wzorzec_tylko_na_porcie_443():

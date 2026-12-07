@@ -290,8 +290,7 @@ def ostrzezenie_zmiany_srodowiska(stare: str, nowe: str) -> str | None:
     """Czysty predykat/opis ostrzeżenia dla przełączenia środowiska KSeF
     (`test`/`prod`) — jedno źródło prawdy dla okna (`gui.dialogi_ksef
     .PotwierdzenieZmianySrodowiskaDialog`) i dla wiersza poleceń (`ksef
-    pull`, `ksef dosylka`, `faktury wystaw`, `jpk wyslij` z jawnym
-    `--srodowisko`), żeby reguła 4
+    pull`, `ksef dosylka`, `faktury wystaw`), żeby reguła 4
     ("okno nie liczy niczego samo, każdy przycisk woła tę samą funkcję
     co polecenie CLI") obowiązywała także dla decyzji, a nie tylko dla
     śladu w dzienniku.

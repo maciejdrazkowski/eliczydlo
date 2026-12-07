@@ -10,8 +10,9 @@ miesiąca.
 
 `ostrzezenie_zmiany_srodowiska` jest jednym źródłem prawdy o DECYZJI dla
 okna Ustawienia (`gui.dialogi_ksef.PotwierdzenieZmianySrodowiskaDialog`)
-i dla CLI (`ksef pull`, `ksef dosylka`, `faktury wystaw`, `jpk wyslij` z
-jawnym `--srodowisko`) — reguła 4.
+i dla CLI (`ksef pull`, `ksef dosylka`, `faktury wystaw`) — reguła 4. JPK ma
+własny predykat (`uslugi.jpk.ostrzezenie_zmiany_srodowiska_jpk`), bo bramka
+MF nie jest KSeF.
 
 Ślad w dzienniku ma za to DWIE nazwy operacji, i to jest różnica
 faktyczna, nie kosmetyczna: `zmien_srodowisko_ksef` =

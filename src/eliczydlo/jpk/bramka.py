@@ -31,6 +31,13 @@ e-Dokumenty przyjmuje dokument autoryzujący albo podpis, nie token.
 Spółka z o.o. (brak danych osobowych do autoryzacji) dostaje odmowę w
 ``sprawdz_tryb_autoryzacji`` z drogą wyjścia na podpis zewnętrzny.
 
+Odmowa proxy wyjścia (CONNECT odrzucony, httpx rzuca ``ProxyError``) jest rozstrzygana
+krok po kroku. Do FinishUpload włącznie deklaracja nie została zgłoszona (bramka nie dostała
+FinishUpload, sesja nie została domknięta),
+więc zwracany jest ``VatJpkError`` z kodem ``jpk.proxy_odmowa`` (próba zamyka się jako
+odrzucona). W odpytywaniu o status deklaracja mogła już dojść do urzędu, więc to samo
+zdarzenie daje ``jpk.proxy_nierozstrzygniete`` i próba zostaje otwarta.
+
 Testy: przepływ biegnie na atrapie transportu (``httpx.MockTransport``);
 bieg na środowisku testowym MF jest osobnym testem ``siec_test``.
 """
@@ -42,7 +49,8 @@ import time
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -77,6 +85,13 @@ _PRZETWARZANE_DO = 199
 #: Kody ostateczne odpowiedzi Status.
 _KOD_PRZYJETO = 200
 _KOD_NIEZNANY_NUMER = 300
+
+#: Odmowa proxy przed FinishUpload: deklaracja nie została zgłoszona (FinishUpload nie
+#: doszedł). `uslugi.jpk` zamyka po niej próbę jako odrzuconą.
+KOD_PROXY_ODMOWA = "jpk.proxy_odmowa"
+#: Ta sama odmowa podczas odpytywania o status, czyli po FinishUpload: bramka mogła
+#: już przyjąć deklarację, więc próba zostaje nierozstrzygnięta.
+KOD_PROXY_NIEROZSTRZYGNIETE = "jpk.proxy_nierozstrzygniete"
 
 
 @dataclass(frozen=True)
@@ -215,8 +230,11 @@ def _init_upload(
     init_upload: bytes,
 ) -> tuple[str, list[InstrukcjaUploadu]]:
     """Krok 1: otwarcie sesji wysyłki metadanymi InitUpload."""
-    odpowiedz = http.post(
+    odpowiedz = _zadanie(
+        http,
+        "POST",
         f"{base_url}/api/Storage/InitUploadSigned",
+        kod_proxy=KOD_PROXY_ODMOWA,
         content=init_upload,
         headers={"Content-Type": "application/xml"},
     )
@@ -273,9 +291,11 @@ def _wyslij_czesci(
             kod="jpk.bramka",
         )
     instrukcja = instrukcje[0]
-    odpowiedz = http.request(
+    odpowiedz = _zadanie(
+        http,
         instrukcja.metoda,
         instrukcja.url,
+        kod_proxy=KOD_PROXY_ODMOWA,
         content=paczka.zaszyfrowane,
         headers=instrukcja.nagłówki,
     )
@@ -290,8 +310,11 @@ def _zakoncz(
     instrukcje: list[InstrukcjaUploadu],
 ) -> None:
     """Krok 3: domknięcie sesji listą nazw blobów (FinishUpload)."""
-    odpowiedz = http.post(
+    odpowiedz = _zadanie(
+        http,
+        "POST",
         f"{base_url}/api/Storage/FinishUpload",
+        kod_proxy=KOD_PROXY_ODMOWA,
         json={
             "ReferenceNumber": numer_referencyjny,
             "AzureBlobNameList": [i.nazwa_bloba for i in instrukcje],
@@ -312,8 +335,11 @@ def _status(
     dokumencie): takie pytanie nie rozstrzyga i trafia w budżet prób.
     Odpowiedź 4xx bez czytelnego statusu jest natomiast ostateczna —
     adres albo kontrakt nie działa i odpytywanie nic nie zmieni."""
-    odpowiedz = http.get(
+    odpowiedz = _zadanie(
+        http,
+        "GET",
         f"{base_url}/api/Storage/Status/{numer_referencyjny}",
+        kod_proxy=KOD_PROXY_NIEROZSTRZYGNIETE,
         headers={"Accept": "application/json"},
     )
     try:
@@ -381,6 +407,38 @@ def _czekaj_na_status(
         f"Bramka nie zwróciła czytelnego statusu deklaracji "
         f"({numer_referencyjny}) po {proby} próbach — wynik pozostaje "
         "nierozstrzygnięty."
+    )
+
+
+def _zadanie(
+    http: httpx.Client, metoda: str, url: str, *, kod_proxy: str, **kwargs: Any
+) -> httpx.Response:
+    """Jedno żądanie do bramki albo magazynu. Odmowa proxy zamienia się w
+    `VatJpkError` z nazwą hosta i wskazówką; pozostałe błędy transportu lecą
+    bez zmian, bo one nie rozstrzygają, czy żądanie doszło."""
+    try:
+        return http.request(metoda, url, **kwargs)
+    except httpx.ProxyError as blad:
+        host = urlsplit(url).hostname or url
+        raise VatJpkError(_komunikat_proxy(host, kod_proxy), kod=kod_proxy) from blad
+
+
+def _komunikat_proxy(host: str, kod: str) -> str:
+    if kod == KOD_PROXY_ODMOWA:
+        return (
+            f"Proxy wyjścia odmówiło połączenia z {host} (odmowa CONNECT). Deklaracja "
+            "JPK_V7M nie została zgłoszona: sesja w bramce MF nie została domknięta "
+            "(FinishUpload nie doszedł), więc bramka nie dostała sygnału zakończenia. "
+            "CO ZROBIĆ: sprawdź, czy host jest na liście /etc/eliczydlo/proxy-domeny.txt. "
+            "Hosty usługi e-Dokumenty wpisz dokładnie, a magazyny Azure Blob MF wzorcem: "
+            "wzorzec:mf-magazyn-jpk (produkcja) albo wzorzec:mf-magazyn-jpk-tst (test). "
+            "Po zmianie listy zrestartuj eliczydlo-proxy i ponów wysyłkę."
+        )
+    return (
+        f"Proxy wyjścia odmówiło połączenia z {host} podczas odpytywania o status "
+        "deklaracji. Bramka MF mogła już przyjąć deklarację, więc próba zostaje "
+        "nierozstrzygnięta: nie wysyłaj deklaracji ponownie. CO ZROBIĆ: sprawdź w "
+        "e-Urzędzie Skarbowym, czy deklaracja za ten okres jest zarejestrowana."
     )
 
 

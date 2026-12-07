@@ -226,4 +226,8 @@ python -m eliczydlo jpk podglad-upo --okres RRRR-MM | --plik ŚCIEŻKA
     referencyjny, data wpływu, skrót dokumentu i struktury. `--okres`
     bierze UPO ostatniej wysyłki za okres z tabeli `jpk_v7m_wysylka`
     (brak — komunikat i kod 1), `--plik` czyta wskazany plik.
+    `--okres` domyślnie bierze tylko wysyłkę produkcyjną (`--srodowisko prod`,
+    jedyna, która jest złożeniem). UPO z bramki testowej MF wymaga jawnego
+    `--srodowisko test` i wtedy ma pierwszy wiersz "Środowisko TEST, bez mocy
+    złożenia". `--plik` nie zna środowiska i nie dostaje tego napisu.
 ```

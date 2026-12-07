@@ -230,7 +230,7 @@ _KPIR_EKSPORTUJ_POZA_BRAMA: frozenset[str] = frozenset({"srodki-trwale"})
 _PODATKI_POZA_BRAMA: frozenset[str] = frozenset({"reguly", "gotowosc", "wplata", "urzady"})
 
 
-def _zmiana_srodowiska_cli(cfg, args: argparse.Namespace) -> str | None:
+def _zmiana_srodowiska_cli(cfg, args: argparse.Namespace, *, dla_jpk: bool = False) -> str | None:
     """Jedyne miejsce, w którym CLI rozstrzyga, czy jawny `--srodowisko`
     jest w ogóle ZMIANĄ — treść ostrzeżenia albo `None`, gdy nic się nie
     zmienia. Brama (`_wymus_potwierdzenie_srodowiska`) i ślad
@@ -246,12 +246,20 @@ def _zmiana_srodowiska_cli(cfg, args: argparse.Namespace) -> str | None:
     if args.srodowisko is None:
         return None
 
+    if dla_jpk:
+        # Bramka JPK to e-Dokumenty MF, nie KSeF: tekst ostrzeżenia mówi o bramce.
+        from eliczydlo.uslugi.jpk import ostrzezenie_zmiany_srodowiska_jpk
+
+        return ostrzezenie_zmiany_srodowiska_jpk(cfg.ksef_srodowisko_domyslne, args.srodowisko)
+
     from eliczydlo.uslugi.ustawienia import ostrzezenie_zmiany_srodowiska
 
     return ostrzezenie_zmiany_srodowiska(cfg.ksef_srodowisko_domyslne, args.srodowisko)
 
 
-def _wymus_potwierdzenie_srodowiska(cfg, args: argparse.Namespace) -> int | None:
+def _wymus_potwierdzenie_srodowiska(
+    cfg, args: argparse.Namespace, *, dla_jpk: bool = False
+) -> int | None:
     """Brama  dla WSZYSTKICH poleceń, które sięgają jawnym
     `--srodowisko` do KSeF albo do e-bramki JPK: `ksef pull`, `ksef
     dosylka`, `faktury wystaw`, `jpk wyslij` (reguła 4: CLI woła TĘ SAMĄ
@@ -268,7 +276,7 @@ def _wymus_potwierdzenie_srodowiska(cfg, args: argparse.Namespace) -> int | None
     powstaje on dopiero po udanym poleceniu, przez
     `_zapisz_slad_srodowiska_cli` (— wpis zrobiony tu, przed
     wysyłką, zostawałby w dzienniku także wtedy, gdy polecenie padło)."""
-    ostrzezenie = _zmiana_srodowiska_cli(cfg, args)
+    ostrzezenie = _zmiana_srodowiska_cli(cfg, args, dla_jpk=dla_jpk)
     if ostrzezenie is None:
         return None
 
@@ -2564,7 +2572,7 @@ def _polecenie_jpk_wyslij(args: argparse.Namespace) -> int:
     # wystaw` — jednym z DWÓCH poleceń wysyłających dokument do urzędu.
     # Semantyka „zmiany" liczona wyłącznie w `_zmiana_srodowiska_cli`:
     # brak flagi albo zgodność z `config.toml` = brak bramy.
-    kod_odmowy = _wymus_potwierdzenie_srodowiska(cfg, args)
+    kod_odmowy = _wymus_potwierdzenie_srodowiska(cfg, args, dla_jpk=True)
     if kod_odmowy is not None:
         conn.close()
         return kod_odmowy
@@ -2611,6 +2619,8 @@ def _polecenie_jpk_wyslij(args: argparse.Namespace) -> int:
     )
     if wynik.sciezka_upo:
         print(f"  UPO: {wynik.sciezka_upo}")
+    if wynik.srodowisko == "test":
+        print(f"  {uslugi_jpk.UWAGA_SRODOWISKO_TEST}")
     conn.close()
     return 0
 
@@ -2671,11 +2681,11 @@ def _polecenie_jpk_podglad_upo(args: argparse.Namespace) -> int:
         if args.plik:
             wynik = uslugi_jpk.podglad_upo_z_pliku(Path(args.plik))
         elif args.okres:
-            upo_okresu = uslugi_jpk.podglad_upo_wysylki(conn, args.okres)
+            upo_okresu = uslugi_jpk.podglad_upo_wysylki(conn, args.okres, args.srodowisko)
             if upo_okresu is None:
                 print(
-                    f"Za okres {args.okres} nie ma jeszcze UPO: wysyłka nie poszła "
-                    "albo urząd nie potwierdził przyjęcia."
+                    f"Za okres {args.okres} nie ma jeszcze UPO z bramki {args.srodowisko}: "
+                    "wysyłka nie poszła albo urząd nie potwierdził przyjęcia."
                 )
                 return 1
             wynik = upo_okresu
@@ -9981,6 +9991,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
     jpk_podglad_upo_parser.add_argument("--okres", metavar="YYYY-MM")
     jpk_podglad_upo_parser.add_argument(
         "--plik", metavar="SCIEZKA", help="plik UPO wskazany przez użytkownika"
+    )
+    jpk_podglad_upo_parser.add_argument(
+        "--srodowisko",
+        choices=["prod", "test"],
+        default="prod",
+        help="bramka, z której pochodzi UPO: prod (złożenie, domyślnie) albo test "
+        "(bez mocy złożenia, z napisem o środowisku)",
     )
 
     jpk_pkpir_parser = jpk_sub.add_parser(

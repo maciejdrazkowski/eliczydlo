@@ -286,6 +286,8 @@ class PodgladUPO:
 
     #: (nazwa pola, wartość) w kolejności UPO.
     pola: tuple[tuple[str, str], ...]
+    #: Napis ponad polami, gdy UPO nie jest złożeniem (bramka testowa MF).
+    uwaga: str | None = None
 
     @property
     def numer_referencyjny(self) -> str:
@@ -300,7 +302,9 @@ class PodgladUPO:
         return _wartosc_pola(self.pola, "Skrót złożonego dokumentu")
 
     def tekst(self) -> str:
-        return "\n".join(f"{n}: {w}" for n, w in self.pola)
+        wiersze: list[str] = [self.uwaga] if self.uwaga else []
+        wiersze.extend(f"{n}: {w}" for n, w in self.pola)
+        return "\n".join(wiersze)
 
 
 def _wartosc_pola(pola: tuple[tuple[str, str], ...], nazwa: str) -> str:
