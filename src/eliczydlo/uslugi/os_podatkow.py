@@ -103,9 +103,11 @@ ZALOZENIE_TEMPA = (
     "podzielona przez ich liczbę, dalej bez zmiany do 31 grudnia. Dla VAT to "
     "okresy rejestru sprzedaży z zamkniętych miesięcy (okres obowiązku "
     "podatkowego przybliża miesiąc KPiR), dla składki zdrowotnej wpłaty z dat "
-    "zamkniętych miesięcy. Zużycie do dnia odczytu jest pełne, więc prognoza "
-    "nie spada poniżej tego, co już wpisane. To opis tego, co już wpisałeś do "
-    "księgi, nie obietnica."
+    "zamkniętych miesięcy. Prognoza końca roku to większa z dwóch liczb: tempo "
+    "razy 12 albo zużycie już wpisane (VAT: cały rok rejestru, składka: wpłaty "
+    "do dnia odczytu). Nie dolicza tempa do zużycia z miesięcy otwartych, więc "
+    "to dolna granica, nie rzut. To opis tego, co już wpisałeś do księgi, nie "
+    "obietnica."
 )
 
 #: Statusy pozycji. Napisy, nie Enum — przechodzą do komórek tabeli okna i
@@ -254,6 +256,12 @@ def _granica_wplat_zdrowotnych(rok: int, dzisiaj: date) -> str | None:
     return None
 
 
+def _ostatni_numer(zamkniete: tuple[str, ...]) -> int:
+    """Numer ostatniego zamkniętego miesiąca (0, gdy zamkniętych nie ma). Przy
+    luce w zbiorze jest większy niż liczba zamkniętych miesięcy."""
+    return int(zamkniete[-1][5:7]) if zamkniete else 0
+
+
 def _dzien_statusu_vat(rok: int, dzisiaj: date) -> date:
     """Dzień, na który czytany jest status VAT: dzień odczytu obcięty do roku
     osi. Rok miniony ocenia się na 31 grudnia, rok przyszły na 1 stycznia.
@@ -301,16 +309,20 @@ def _tempo(baza: Decimal, miesiace: int) -> Decimal | None:
     return baza / Decimal(miesiace)
 
 
-def _numer_miesiaca_przekroczenia(prog: Decimal, baza: Decimal, miesiace: int) -> int:
+def _numer_miesiaca_przekroczenia(
+    prog: Decimal, baza: Decimal, miesiace: int, ostatni: int
+) -> int:
     """Numer pierwszego miesiąca roku (od 1), w którym tempo narastająco
     PRZEKRACZA próg. Wywołujący gwarantuje `baza > 0`.
 
     Tempo = baza / miesiace, więc tempo × n > prog wtedy i tylko wtedy, gdy
     n > prog × miesiace / baza. Najmniejsze takie n to floor(...) + 1, liczone
     w Decimal bez dzielenia po zaokrąglonym tempie. Wynik nie wskazuje miesiąca
-    już zamkniętego, więc jest nie mniejszy niż miesiace + 1."""
+    już zamkniętego: jest nie mniejszy niż `ostatni` + 1, gdzie `ostatni` to
+    numer ostatniego zamkniętego miesiąca. Przy luce (np. zamknięte I i III)
+    `ostatni` jest większy niż `miesiace`, więc `miesiace + 1` nie wystarcza."""
     pelne = int((prog * Decimal(miesiace)) // baza)
-    return max(pelne + 1, miesiace + 1)
+    return max(pelne + 1, ostatni + 1)
 
 
 def _prognoza(
@@ -320,6 +332,7 @@ def _prognoza(
     uzycie: Decimal,
     baza: Decimal,
     miesiace: int,
+    ostatni: int,
     rok: int,
     z_ksiegi: bool,
 ) -> tuple[Decimal | None, str | None, str | None]:
@@ -347,7 +360,7 @@ def _prognoza(
             opis = "próg już przekroczony; przy równym tempie przekroczenie utrzyma się do końca roku"
         return prognoza_konca, None, opis
 
-    numer = _numer_miesiaca_przekroczenia(prog, baza, miesiace) if baza > 0 else None
+    numer = _numer_miesiaca_przekroczenia(prog, baza, miesiace, ostatni) if baza > 0 else None
     if numer is not None and numer > 12:
         numer = None
 
@@ -367,9 +380,15 @@ def _prognoza(
         if z_ksiegi:
             opis = "przy tempie z księgi nie wiadomo, czy próg zostanie przekroczony: nie wiadomo bez innych dochodów"
         elif baza <= 0:
-            opis = "przy obecnym tempie (zero albo strata na zamknięte miesiące) próg nie zostanie przekroczony"
+            opis = (
+                "przy tempie z zamkniętych miesięcy (zero albo strata) próg nie zostanie "
+                "przekroczony; zużycia z miesięcy otwartych do tempa się nie dolicza"
+            )
         else:
-            opis = "do 31 grudnia przy równym tempie próg nie zostanie przekroczony"
+            opis = (
+                "do 31 grudnia przy równym tempie z zamkniętych miesięcy (bez zużycia z "
+                "miesięcy otwartych) próg nie zostanie przekroczony"
+            )
         return prognoza_konca, None, opis
 
     miesiac = f"{rok}-{numer:02d}"
@@ -413,6 +432,7 @@ def _pozycja_z_prog(
     baza: Decimal,
     prog: Decimal,
     miesiace: int,
+    ostatni: int,
     rok: int,
     z_ksiegi: bool,
     zastrzezenie: str | None,
@@ -449,6 +469,7 @@ def _pozycja_z_prog(
         uzycie=porownywane,
         baza=baza,
         miesiace=miesiace,
+        ostatni=ostatni,
         rok=rok,
         z_ksiegi=z_ksiegi,
     )
@@ -477,6 +498,7 @@ def _pozycja_prog_skaly(
     dochod: Decimal | None,
     powod_dochodu: str | None,
     miesiace: int,
+    ostatni: int,
     rok: int,
 ) -> PozycjaProgu:
     nazwa = "Próg skali podatkowej"
@@ -535,6 +557,7 @@ def _pozycja_prog_skaly(
         baza=dochod,
         prog=prog,
         miesiace=miesiace,
+        ostatni=ostatni,
         rok=rok,
         z_ksiegi=True,
         zastrzezenie=_ZASTRZEZENIE_KSIEGA,
@@ -607,6 +630,7 @@ def _pozycja_limit_zdrowotnej(
         baza=baza,
         prog=prog,
         miesiace=miesiace,
+        ostatni=_ostatni_numer(zamkniete),
         rok=rok,
         z_ksiegi=False,
         zastrzezenie=None,
@@ -619,6 +643,7 @@ def _pozycja_danina(
     dochod: Decimal | None,
     powod_dochodu: str | None,
     miesiace: int,
+    ostatni: int,
     rok: int,
 ) -> PozycjaProgu:
     nazwa = "Danina solidarnościowa"
@@ -677,6 +702,7 @@ def _pozycja_danina(
         baza=dochod,
         prog=prog,
         miesiace=miesiace,
+        ostatni=ostatni,
         rok=rok,
         z_ksiegi=True,
         zastrzezenie=_ZASTRZEZENIE_KSIEGA,
@@ -743,7 +769,8 @@ def _pozycja_vat(
         klucz=klucz,
         przepis=przepis,
         uzycie_opis=(
-            "sprzedaż netto z rejestru VAT za rok do dnia odczytu; limit jest już po "
+            "sprzedaż netto z rejestru VAT za cały rok kalendarzowy, bez cięcia po dniu "
+            "odczytu; limit jest już po "
             "proporcji z art. 113 ust. 9 ustawy o VAT (start działalności w trakcie roku), "
             "liczonej przez `uslugi.zwolnienie_vat`"
         ),
@@ -751,6 +778,7 @@ def _pozycja_vat(
         baza=baza,
         prog=licznik.limit,
         miesiace=miesiace,
+        ostatni=_ostatni_numer(zamkniete),
         rok=rok,
         z_ksiegi=False,
         zastrzezenie=None,
@@ -810,17 +838,28 @@ def os_podatkow(
     forma = _forma_na_1_grudnia(conn, rok)
     zamkniete = _miesiace_zamkniete(conn, rok, dzisiaj)
     miesiace = len(zamkniete)
+    ostatni = _ostatni_numer(zamkniete)
     dochod, powod_dochodu = _dochod_z_ksiegi(conn, rok, zamkniete, forma)
 
     pozycje = (
         _pozycja_prog_skaly(
-            forma=forma, dochod=dochod, powod_dochodu=powod_dochodu, miesiace=miesiace, rok=rok
+            forma=forma,
+            dochod=dochod,
+            powod_dochodu=powod_dochodu,
+            miesiace=miesiace,
+            ostatni=ostatni,
+            rok=rok,
         ),
         _pozycja_limit_zdrowotnej(
             conn=conn, forma=forma, rok=rok, dzisiaj=dzisiaj, zamkniete=zamkniete
         ),
         _pozycja_danina(
-            forma=forma, dochod=dochod, powod_dochodu=powod_dochodu, miesiace=miesiace, rok=rok
+            forma=forma,
+            dochod=dochod,
+            powod_dochodu=powod_dochodu,
+            miesiace=miesiace,
+            ostatni=ostatni,
+            rok=rok,
         ),
         _pozycja_vat(conn=conn, cfg=cfg, rok=rok, dzisiaj=dzisiaj, zamkniete=zamkniete),
     )
