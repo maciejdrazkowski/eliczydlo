@@ -169,41 +169,34 @@ def test_pusta_lista_domen_to_blad():
 
 MAGAZYN = "taxdocumentstorage07.blob.core.windows.net"
 DOMENY_Z_WZORCEM = wczytaj_liste_domen("wzorzec:mf-magazyn-jpk\nwzorzec:mf-magazyn-jpk-tst\n")
+PRODUKCJA = wczytaj_liste_domen("wzorzec:mf-magazyn-jpk\n")
 TESTOWE = wczytaj_liste_domen("wzorzec:mf-magazyn-jpk-tst\n")
 
 
-@pytest.mark.parametrize(
-    "host",
-    [
-        "taxdocumentstorage00.blob.core.windows.net",
-        "taxdocumentstorage07.blob.core.windows.net",
-        "taxdocumentstorage99.blob.core.windows.net",
-        "taxdocumentstorage01tst.blob.core.windows.net",
-        "taxdocumentstorage07tst.blob.core.windows.net",
-        "taxdocumentstorage20tst.blob.core.windows.net",
-    ],
-)
-def test_wzorzec_przepuszcza_nazwy_magazynow_mf(host):
-    assert DOMENY_Z_WZORCEM.porty_hosta(host) == frozenset({443})
+@pytest.mark.parametrize("numer", range(0, 100))
+def test_wzorzec_produkcji_przepuszcza_numery_00_99(numer):
+    """Produkcja MF: wszystkie 100 kont istnieje w DNS, więc każdy numer przechodzi."""
+    host = f"taxdocumentstorage{numer:02d}.blob.core.windows.net"
+    assert PRODUKCJA.porty_hosta(host) == frozenset({443})
 
 
-@pytest.mark.parametrize(
-    "host",
-    [
-        # Testowe nazwy bez konta w DNS (MF używa 01..20): nie wolno ich otworzyć.
-        "taxdocumentstorage00tst.blob.core.windows.net",
-        "taxdocumentstorage21tst.blob.core.windows.net",
-        "taxdocumentstorage99tst.blob.core.windows.net",
-    ],
-)
-def test_wzorzec_testowy_odrzuca_nazwy_bez_konta(host):
+@pytest.mark.parametrize("numer", range(1, 21))
+def test_wzorzec_testowy_przepuszcza_numery_01_20(numer):
+    """Test MF: konta 01..20, w tym 10..19. Mutacja gubiąca część zakresu czerwieni ten test."""
+    host = f"taxdocumentstorage{numer:02d}tst.blob.core.windows.net"
+    assert TESTOWE.porty_hosta(host) == frozenset({443})
+
+
+@pytest.mark.parametrize("numer", [0, *range(21, 100)])
+def test_wzorzec_testowy_odrzuca_numery_bez_konta(numer):
+    """Nazwy 00tst i 21tst..99tst nie mają konta w DNS (MF używa 01..20): nie wolno ich otworzyć."""
+    host = f"taxdocumentstorage{numer:02d}tst.blob.core.windows.net"
     assert TESTOWE.porty_hosta(host) is None
 
 
 def test_rozdzial_produkcji_i_testu_na_dwa_wzorce():
     """Jeden wzorzec na oba środowiska wpuściłby nazwy testowe na produkcji (i odwrotnie)."""
-    produkcja = wczytaj_liste_domen("wzorzec:mf-magazyn-jpk\n")
-    assert produkcja.porty_hosta("taxdocumentstorage07tst.blob.core.windows.net") is None
+    assert PRODUKCJA.porty_hosta("taxdocumentstorage07tst.blob.core.windows.net") is None
     assert TESTOWE.porty_hosta("taxdocumentstorage07.blob.core.windows.net") is None
 
 

@@ -344,7 +344,8 @@ systemctl start eliczydlo-proxy.socket eliczydlo-worker.service eliczydlo-web.se
 
 Trzy ostatnie wersje zostają w `/usr/local/lib/eliczydlo` (`venv-<commit>`); powrót do poprzedniej to
 `git checkout` starszego commita w `/usr/local/src/eliczydlo` i ponowne `instaluj.sh`. Samo przestawienie dowiązania `venv` nie wystarcza: lista domen wchodzi razem z kodem tylko
-przez `instaluj.sh`, a stary kod z nową listą nie wstaje. Okno na Windows
+przez `instaluj.sh`, a stary kod z nową listą nie wstaje. Gdy `instaluj.sh` przy powrocie padnie w połowie, nie startuj
+jednostek ręcznie: najpierw ponów `instaluj.sh` ze starego commita, aż wypisze `OK`, dopiero potem `systemctl start`. Okno na Windows
 pracujące z tym serwerem (punkt 10) trzeba potem zainstalować z tego samego wydania co serwer, bo okno
 z innej kompilacji nie wstaje (punkt 10, „Ta sama kompilacja”).
 Gdy nowa wersja zdążyła już zmigrować bazę, starszej wersji nie otworzy jej (odmowa `baza.nowsza_niz_program`)
