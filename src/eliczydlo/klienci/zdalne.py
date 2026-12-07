@@ -187,6 +187,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "powiaz_dokument_z_encja",
     "przyjmij_srodek_trwaly",
     "rozstrzygnij_probe_ksef_recznie",
+    "skoryguj_przychod_ryczalt",
     "sprawdz_aktualizacje_programu",
     "sprawdz_integralnosc_bazy",
     "ustaw_date_dokumentu",

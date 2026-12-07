@@ -115,6 +115,7 @@ ZAPISY_OKNA = frozenset(
         "zatwierdz_dopasowanie",
         "zatwierdz_import_faktur",
         "dodaj_przychod_ryczalt",
+        "skoryguj_przychod_ryczalt",
         "zapisz_jpk_ewp",
         "zmien_srodowisko_ksef",
         "zrob_kopie_zapasowa",
