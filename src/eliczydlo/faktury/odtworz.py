@@ -272,7 +272,13 @@ def odtworz_z_bazy(conn: sqlite3.Connection, faktura_id: int) -> DaneFaktury:
     ).fetchall()
     zalacznik_15_wierszy = tuple(bool(w["zalacznik_15"]) for w in wiersze_pozycji)
 
-    xml_bytes = Path(naglowek["sciezka_xml"]).read_bytes()
+    sciezka = Path(naglowek["sciezka_xml"])
+    if not sciezka.is_file():
+        raise ValueError(
+            f"Plik XML faktury sprzedaży #{faktura_id} ({sciezka}) nie istnieje, "
+            "więc nie ma z czego jej odtworzyć."
+        )
+    xml_bytes = sciezka.read_bytes()
     return dane_z_fa3(
         xml_bytes,
         zalacznik_15_wierszy=zalacznik_15_wierszy,
