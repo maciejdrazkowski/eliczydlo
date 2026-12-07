@@ -308,7 +308,7 @@ def test_brak_stawek_roku_to_blad_zrodla_nie_awaria_skrzynki(
     )
     bledy_limitu = [b for b in wynik.bledy_zrodel if b[0] == "Limit zwolnienia VAT"]
     assert len(bledy_limitu) == 1
-    assert "Brak zakodowanych stawek podatkowych dla roku 2025" in bledy_limitu[0][1]
+    assert "Brak limitu zwolnienia z VAT na 2025 r." in bledy_limitu[0][1]
     # Reszta skrzynki liczy się dalej.
     assert wynik.pozycje or wynik.bledy_zrodel
 
