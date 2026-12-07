@@ -32,7 +32,7 @@ from eliczydlo.faktury import wizualizacja
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury import korekta as faktury_korekta
 from eliczydlo.core.kwoty import parsuj_kwote
-from eliczydlo.faktury.model import DaneFaktury, DaneZaliczki, ZaliczkaRozliczana
+from eliczydlo.faktury.model import STAWKI_ZALICZKI, DaneFaktury, DaneZaliczki, ZaliczkaRozliczana
 from eliczydlo.faktury.numeracja import Seria
 from eliczydlo.faktury.widok import WierszFaktury, faktury_roku
 from eliczydlo.faktury.wystaw import (
@@ -629,7 +629,14 @@ def zaliczka_z_napisow(kwota_zaplaty: str, stawka: str, data_otrzymania: str) ->
         data = date.fromisoformat(data_otrzymania)
     except (NieprawidloweDaneError, ValueError) as blad:
         raise FakturyError(f"Zła kwota albo data zaliczki: {blad}", kod="faktury.zaliczka_dane") from blad
-    return DaneZaliczki(kwota_zaplaty=kwota, stawka=stawka, data_otrzymania=data)
+    # Stawka zawężona do Literal zaliczki (S_P). Inna wartość to odmowa po polsku, nie wyjątek z `__post_init__`.
+    stawka_zawezona = next((s for s in STAWKI_ZALICZKI if s == stawka), None)
+    if stawka_zawezona is None:
+        raise FakturyError(
+            f"Stawka zaliczki {stawka!r} nie ma wartości S_P — dopuszczone: {', '.join(STAWKI_ZALICZKI)}.",
+            kod="faktury.zaliczka_dane",
+        )
+    return DaneZaliczki(kwota_zaplaty=kwota, stawka=stawka_zawezona, data_otrzymania=data)
 
 
 def zaliczki_do_rozliczenia(
