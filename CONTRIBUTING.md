@@ -46,6 +46,7 @@ python -m pytest -q -p no:cacheprovider tests/test_<plik_zmienionego_modulu>.py
 
 - Jeden pull request to jedna zmiana, z testem, który ją udowodni, i z opisem, co zmienia dla użytkownika.
 - Przed zgłoszeniem testy celowane i `mypy` na zmienionych modułach przechodzą u Ciebie. Pełny zestaw dla gałęzi w tym repozytorium uruchamia się ręcznie (`workflow_dispatch` w `tests.yml`) i wymaga prawa zapisu do repozytorium.
+- Test, który ma wykrywać błąd, sprawdza się mutacją na osobnej gałęzi `mut-*`, zgodnie z `docs/MUTACJE.md`.
 - Wiadomości commitów są po polsku, w trybie rozkazującym albo opisowym, z powodem zmiany (`AGENTS.md`, „Konwencje”).
 - Repozytorium ma pliki z LF i z CRLF, a git niczego nie konwertuje: trzymaj konwencję pliku i nie normalizuj hurtowo (`src/tests/test_konce_linii.py`).
 - Dane w testach i przykładach są wyłącznie fikcyjne: żadnych skanów, baz, certyfikatów, tokenów, NIP, PESEL ani nazwisk prawdziwych osób i firm (reguła 1 w `AGENTS.md`). NIP, REGON, PESEL i IBAN w danych testowych mają poprawną sumę kontrolną tam, gdzie program ją sprawdza.
