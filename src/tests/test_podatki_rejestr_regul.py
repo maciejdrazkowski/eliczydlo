@@ -311,3 +311,32 @@ def test_odsetki_wezwania_nie_wchodza_do_stempla(monkeypatch: pytest.MonkeyPatch
 
     assert rejestr_regul.wersja_regul(dzien) == stempel_miesieczny
     assert rejestr_regul.wersja_regul_cit(dzien) == stempel_cit
+
+
+#: Ogłoszenia obwieszczeń o odsetkach wypadały 27.12.2023, 28.06.2024,
+#: 27.12.2024, 26.06.2025, 16.12.2025 i 26.06.2026 (recenzja 07.12). Okno
+#: następne zaczyna się 1.01 albo 1.07, więc obwieszczenie musi być w rejestrze
+#: najpóźniej 29.12 i 29.06, z zapasem przed startem okna.
+_KANAREK_ODSETEK = (date(2026, 12, 29), date(2027, 6, 29), date(2027, 12, 29))
+
+
+def test_kanarek_odsetek_wezwania_wymaga_wpisu_przed_startem_okna():
+    """Recenzja 07.12: od 29.12 i 29.06 każdego półrocza rejestr ma obejmować
+    początek następnego okna odsetek. Przed tą datą test przechodzi, bo
+    obwieszczenia jeszcze nie ma do wpisania; po niej brak wpisu to czerwony
+    CI, zanim wezwania zaczną odmawiać z 1.01 albo 1.07 bez ostrzeżenia."""
+    klucz = rejestr_regul.ODSETEKI_HANDLOWE_STOPA
+    dzisiaj = date.today()
+    for kontrolny in _KANAREK_ODSETEK:
+        if dzisiaj < kontrolny:
+            continue
+        start_okna = date(kontrolny.year + 1, 1, 1) if kontrolny.month == 12 else date(kontrolny.year, 7, 1)
+        try:
+            rejestr_regul.obowiazujaca(klucz, start_okna)
+        except PodatkiError as blad:
+            raise AssertionError(
+                f"Odsetki wezwania: brak wpisu na {start_okna.isoformat()} "
+                f"po dacie kontrolnej {kontrolny.isoformat()}. Dopisz obwieszczenie "
+                f"z M.P. do rejestr_regul.py ({blad.kod})."
+            ) from blad
+

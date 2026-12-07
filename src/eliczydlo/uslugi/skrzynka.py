@@ -1841,7 +1841,9 @@ def _pozycje_bialej_listy(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ..
     return tuple(pozycje)
 
 
-def _pozycje_zaplat_zakupow(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
+def _pozycje_zaplat_zakupow(
+    conn: sqlite3.Connection, dzisiaj: date
+) -> tuple[PozycjaSkrzynki, ...]:
     """Ostrzeżenia PRZED zapłatą faktur zakupu (usługa
     `uslugi.kontrahenci.ostrzezenia_przed_zaplata_zakupow`): rachunek
     z dokumentu sprzedawcy ma odmowne sprawdzenie w wykazie MF albo różni
@@ -1853,7 +1855,7 @@ def _pozycje_zaplat_zakupow(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, 
     wprost, że sprawdzenie dało wynik ODMOWNY albo że rachunek się
     zmienił."""
     pozycje: list[PozycjaSkrzynki] = []
-    for o in uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(conn):
+    for o in uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(conn, dzisiaj):
         wspolne = (
             f"Faktura zakupu {o.numer_faktury} ({o.sprzedawca_nazwa}, "
             f"NIP {o.sprzedawca_nip}, {o.brutto} zł brutto) jest "
@@ -2295,7 +2297,7 @@ def skrzynka_pracy(
         ("Limit zwolnienia VAT", lambda: _pozycje_limitu_vat(cfg, conn, rok, dzisiaj)),
         ("KSeF od 2027", lambda: _pozycje_zmian_ksef(conn, dzisiaj)),
         ("Biała lista", lambda: _pozycje_bialej_listy(conn)),
-        ("Zapłaty zakupów", lambda: _pozycje_zaplat_zakupow(conn)),
+        ("Zapłaty zakupów", lambda: _pozycje_zaplat_zakupow(conn, dzisiaj)),
         ("Ulga 90 dni", lambda: _pozycje_ulgi_90_dni(cfg, conn, dzisiaj)),
         ("Próg skali", lambda: _pozycje_progu_skali(cfg, conn, dzisiaj)),
         ("Forma opodatkowania", lambda: _pozycje_formy_opodatkowania(cfg, conn, dzisiaj)),

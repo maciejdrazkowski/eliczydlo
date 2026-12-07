@@ -227,9 +227,10 @@ def _propozycja(
         # więc nie ustali, czy taki nabywca jest przedsiębiorcą.
         raise FakturyError(
             f"Faktura {wiersz['numer']} nie ma polskiego NIP nabywcy w dokumencie "
-            "(brak elementu NIP albo BrakID). Program nie odczytuje identyfikatora "
-            "zagranicznego nabywcy, więc nie stwierdzi, czy jest on przedsiębiorcą "
-            "(art. 2 ustawy), i wezwanie z odsetkami nie powstanie.",
+            "(brak elementu NIP albo BrakID). Nabywca może być przedsiębiorcą z "
+            "numerem VAT UE, ale program tego identyfikatora nie czyta, więc nie "
+            "stwierdzi statusu przedsiębiorcy (art. 2 ustawy) i wezwanie z odsetkami "
+            "nie powstanie.",
             kod="wezwanie.brak_nip",
         )
     if dane.termin_platnosci is None:

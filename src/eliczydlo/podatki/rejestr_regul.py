@@ -729,6 +729,44 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=ODSETEKI_HANDLOWE_STOPA,
         wartosc=Decimal("0.1575"),
+        obowiazuje_od=date(2024, 1, 1),
+        obowiazuje_do=date(2024, 6, 30),
+        zrodlo=(
+            "obwieszczenie Ministra Rozwoju i Technologii z 22.12.2023 r. "
+            "w sprawie wysokości odsetek ustawowych za opóźnienie w "
+            "transakcjach handlowych (M.P. 2023 poz. 1465), wydane na "
+            "podstawie art. 11c ustawy o przeciwdziałaniu nadmiernym "
+            "opóźnieniom w transakcjach handlowych (t.j. Dz.U. 2023 "
+            "poz. 1790), pkt 2: 15,75% w stosunku rocznym dla transakcji, "
+            "w których dłużnikiem nie jest podmiot publiczny będący "
+            "podmiotem leczniczym. Tekst obwieszczenia z API ELI "
+            "(api.sejm.gov.pl/eli/acts/MP/2023/1465); ogłoszone w M.P. "
+            "27.12.2023 r.; okno obowiązywania 1.01.2024–30.06.2024"
+        ),
+        zakres=ZAKRES_WEZWANIA,
+    ),
+    Regula(
+        klucz=ODSETEKI_HANDLOWE_STOPA,
+        wartosc=Decimal("0.1575"),
+        obowiazuje_od=date(2024, 7, 1),
+        obowiazuje_do=date(2024, 12, 31),
+        zrodlo=(
+            "obwieszczenie Ministra Rozwoju i Technologii z 27.06.2024 r. "
+            "w sprawie wysokości odsetek ustawowych za opóźnienie w "
+            "transakcjach handlowych (M.P. 2024 poz. 546), wydane na "
+            "podstawie art. 11c ustawy o przeciwdziałaniu nadmiernym "
+            "opóźnieniom w transakcjach handlowych (t.j. Dz.U. 2023 "
+            "poz. 1790), pkt 2: 15,75% w stosunku rocznym dla transakcji, "
+            "w których dłużnikiem nie jest podmiot publiczny będący "
+            "podmiotem leczniczym. Tekst obwieszczenia z API ELI "
+            "(api.sejm.gov.pl/eli/acts/MP/2024/546); ogłoszone w M.P. "
+            "28.06.2024 r.; okno obowiązywania 1.07.2024–31.12.2024"
+        ),
+        zakres=ZAKRES_WEZWANIA,
+    ),
+    Regula(
+        klucz=ODSETEKI_HANDLOWE_STOPA,
+        wartosc=Decimal("0.1575"),
         obowiazuje_od=date(2025, 1, 1),
         obowiazuje_do=date(2025, 6, 30),
         zrodlo=(

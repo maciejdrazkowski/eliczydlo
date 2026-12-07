@@ -251,3 +251,124 @@ def test_bez_sprawdzenia_i_bez_poprzedniej_platnosci_nie_ma_karty(conn, cfg, tmp
     )
 
     assert uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(conn) == ()
+
+
+def test_starsza_niz_dwanascie_miesiecy_nie_daje_karty(conn, cfg, tmp_path):
+    """Recenzja 07.12, MEDIUM: skrzynka skanowała całą historię nieopłaconych
+    faktur. Zakres to faktury z ostatnich 12 miesięcy od dzisiaj."""
+    _dodaj_fakture_zakupu(
+        conn, tmp_path, numer="FZ/STARA", nip="7250001018", rachunek=RACHUNEK_NOWY,
+        data="2024-01-10",
+    )
+    _dodaj_sprawdzenie(
+        conn, nip="7250001018", rachunek_znormalizowany=RACHUNEK_NOWY, przypisany=0
+    )
+
+    assert uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(
+        conn, date(2026, 12, 7)
+    ) == ()
+
+
+def test_faktura_pominieta_nie_daje_karty(conn, cfg, tmp_path):
+    """Pominięcie wyłącza fakturę z listy nieopłaconych, tak jak w prognozie
+    gotówki: nie ma jej ani w prognozie, ani w ostrzeżeniach."""
+    faktura = _dodaj_fakture_zakupu(
+        conn, tmp_path, numer="FZ/1", nip="7250001018", rachunek=RACHUNEK_NOWY
+    )
+    _dodaj_sprawdzenie(
+        conn, nip="7250001018", rachunek_znormalizowany=RACHUNEK_NOWY, przypisany=0
+    )
+    conn.execute(
+        "INSERT INTO pominiecie_faktury_zakupu (faktura_zakupu_id, powod) "
+        "VALUES (?, 'zapłacona gotówką')",
+        (faktura,),
+    )
+    conn.commit()
+
+    assert uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(
+        conn, date(2026, 12, 7)
+    ) == ()
+
+
+def test_rachunek_nalezacy_do_zestawu_poprzednich_nie_daje_karty(conn, cfg, tmp_path):
+    """Recenzja 07.12, MEDIUM: dostawca z dwoma rachunkami (zwykłym i VAT).
+    Porównanie z PIERWSZYM rachunkiem dawało fałszywą kartę dla drugiego;
+    teraz nowy rachunek należy do zestawu i nie daje karty."""
+    poprzednia_a = _dodaj_fakture_zakupu(
+        conn, tmp_path, numer="FZ/1", nip="7250001018", rachunek=RACHUNEK_STARY
+    )
+    _dopasuj_do_wyciagu(conn, poprzednia_a, "2026-10-05")
+    poprzednia_b = _dodaj_fakture_zakupu(
+        conn, tmp_path, numer="FZ/2", nip="7250001018", rachunek=RACHUNEK_NOWY
+    )
+    _dopasuj_do_wyciagu(conn, poprzednia_b, "2026-10-06")
+    _dodaj_fakture_zakupu(
+        conn, tmp_path, numer="FZ/3", nip="7250001018", rachunek=RACHUNEK_NOWY
+    )
+
+    assert uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(
+        conn, date(2026, 12, 7)
+    ) == ()
+
+
+def test_rachunek_spoza_zestawu_poprzednich_daje_karte(conn, cfg, tmp_path):
+    """Ten sam dostawca ma dwa stare rachunki; trzeci, nieznany, daje kartę,
+    a kolumna `rachunek_poprzedni` niesie oba stare."""
+    poprzednia_a = _dodaj_fakture_zakupu(
+        conn, tmp_path, numer="FZ/1", nip="7250001018", rachunek=RACHUNEK_STARY
+    )
+    _dopasuj_do_wyciagu(conn, poprzednia_a, "2026-10-05")
+    poprzednia_b = _dodaj_fakture_zakupu(
+        conn, tmp_path, numer="FZ/2", nip="7250001018", rachunek=RACHUNEK_NOWY
+    )
+    _dopasuj_do_wyciagu(conn, poprzednia_b, "2026-10-06")
+    nowa = _dodaj_fakture_zakupu(
+        conn, tmp_path, numer="FZ/3", nip="7250001018",
+        rachunek="PL 02 1020 1026 0000 0000 0000 0000",
+    )
+
+    ostrzezenia = uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(
+        conn, date(2026, 12, 7)
+    )
+
+    assert [o.rodzaj for o in ostrzezenia] == ["inny_rachunek"]
+    assert ostrzezenia[0].faktura_zakupu_id == nowa
+    assert RACHUNEK_STARY in ostrzezenia[0].rachunek_poprzedni
+    assert RACHUNEK_NOWY in ostrzezenia[0].rachunek_poprzedni
+
+
+def test_xml_z_encja_zewnetrzna_nie_jest_rozwijany(conn, cfg, tmp_path):
+    """Recenzja 07.12, LOW: dokument dostawcy czytany bezpiecznym parserem.
+    Encja zewnętrzna nie może wstrzyknąć treści do odczytanego rachunku."""
+    plik = tmp_path / "ZLO.xml"
+    plik.write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<!DOCTYPE Fa [<!ENTITY ext SYSTEM "file:///etc/hostname">]>\n'
+        '<Fa xmlns="http://crd.gov.pl/wzor/2023/06/29/12648/">'
+        "<Platnosc><RachunekBankowy><NrRB>&ext;</NrRB></RachunekBankowy></Platnosc>"
+        "</Fa>\n",
+        encoding="utf-8",
+    )
+    identyfikator = int(
+        conn.execute(
+            """
+            INSERT INTO faktura_zakupu
+                (nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa,
+                 nabywca_nip, data_wystawienia, data_przyjecia_ksef,
+                 data_nadania_numeru, data_trwalego_zapisu, waluta,
+                 netto, vat, brutto, sciezka_xml, status_walidacji_xsd)
+            VALUES ('KSEF-ZLO', 'FZ/ZLO', '7250001018', 'Dostawca sp. z o.o.', ?,
+                    '2026-11-10', '2026-11-10T10:00:00Z', '2026-11-10T10:00:00Z',
+                    '2026-11-10T10:00:00Z', 'PLN', '813.01', '186.99', '1000.00', ?, 'ok')
+            """,
+            (NIP_TESTOWY, str(plik)),
+        ).lastrowid
+        or 0
+    )
+    conn.commit()
+
+    # Parser nie rozwija encji zewnętrznej: rachunek nie może zawierać
+    # treści pliku. Cyfry z `&ext;` są pustym wynikiem, nie wartością.
+    rachunki = uslugi_kontrahenci.rachunki_faktury_zakupu(conn, identyfikator)
+    assert rachunki == ()
+

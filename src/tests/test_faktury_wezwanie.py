@@ -92,8 +92,10 @@ def test_odsetki_przed_dniem_wymagalnosci_odmawiaja(na_dzien: date):
     ],
 )
 def test_progi_rekompensaty_ida_po_wartosci_swadczenia(brutto: Decimal, euro: Decimal):
-    """Art. 10 ust. 1: progi 5 000 zł („nie przekroczyła") i 50 000 zł
-    („nie przekroczyła") liczą BRUTTO zaległości, nie kwotę odsetek."""
+    """Art. 10 ust. 1: 40 euro, gdy wartość świadczenia nie przekracza 5 000 zł;
+    70 euro, gdy jest wyższa niż 5 000 zł i niższa niż 50 000 zł; 100 euro, gdy
+    jest równa lub wyższa od 50 000 zł. Progi liczą BRUTTO zaległości, nie
+    kwotę odsetek."""
     policzone, _ = wezwanie.rekompensata_euro(brutto)
     assert policzone == euro
 
@@ -101,6 +103,13 @@ def test_progi_rekompensaty_ida_po_wartosci_swadczenia(brutto: Decimal, euro: De
 def test_przeliczenie_rekompensaty_zl_zaokragla_co_do_grosza():
     assert wezwanie.rekompensata_zl(Decimal("40"), Decimal("4.32")) == Decimal("172.80")
     assert wezwanie.rekompensata_zl(Decimal("40"), Decimal("4.3207")) == Decimal("172.83")
+
+
+def test_polowa_grosza_zaokragla_w_gore_nie_do_parzystej():
+    """Recenzja 07.12, LOW: mutant ROUND_HALF_EVEN przeżywał, bo żaden test nie
+    trafiał dokładnie w połówkę grosza. 70 euro × 4,3215 = 302,505: HALF_UP daje
+    302,51, HALF_EVEN dałby 302,50."""
+    assert wezwanie.rekompensata_zl(Decimal("70"), Decimal("4.3215")) == Decimal("302.51")
 
 
 def test_dzien_pobrania_kursu_to_pierwszy_dzien_miesiaca_wymagalnosci():

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 import httpx
@@ -571,6 +571,12 @@ class OstrzezenieZaplaty:
     rachunek_poprzedni: str | None = None
 
 
+#: Zakres skrzynki zakupów: faktury zakupu wystawione w tym oknie. Starsza
+#: nieopłacona faktura to zwykle zaległość albo zapłata poza wyciągiem
+#: (gotówka, karta), której program nie widzi; ostrzeżenie przed przelewem
+#: dotyczy faktur, które dopiero mają zostać zapłacone.
+OKNO_ZAKUPOW_MIESIACE = 12
+
 def rachunki_faktury_zakupu(
     conn: sqlite3.Connection, faktura_zakupu_id: int
 ) -> tuple[str, ...]:
@@ -588,8 +594,11 @@ def rachunki_faktury_zakupu(
     ).fetchone()
     if wiersz is None or not wiersz["sciezka_xml"]:
         return ()
+    # Dokument dostawcy z zewnątrz: bez rozwiązywania encji i bez sieci
+    # (ten sam parser co `jpk/podglad.py`).
+    parser = etree.XMLParser(resolve_entities=False, no_network=True, load_dtd=False)
     try:
-        drzewo = etree.parse(str(wiersz["sciezka_xml"]))
+        drzewo = etree.parse(str(wiersz["sciezka_xml"]), parser)
     except (OSError, etree.XMLSyntaxError):
         return ()
     rachunki = []
@@ -620,14 +629,16 @@ def _najnowsze_sprawdzenie(
         conn.row_factory = poprzednie
 
 
-def _rachunek_poprzedniej_platnosci(
+def _rachunki_poprzedniej_platnosci(
     conn: sqlite3.Connection, nip: str
-) -> str | None:
-    """Rachunek z dokumentu ostatniej OPAŁCONEJ faktury tego sprzedawcy:
-    opłacona = ma pozycję wyciągu przypiętą przez dopasowanie
+) -> frozenset[str]:
+    """Zestaw rachunków z dokumentów OSTATNIEJ OPŁACONEJ faktury tego
+    sprzedawcy: opłacona = ma pozycję wyciągu przypiętą przez dopasowanie
     (`wyciag_pozycja.faktura_zakupu_id`), najnowsza po dacie waluty
-    pozycji. Faktury bez dokumentu XML wracają jako None — porównanie
-    bez dokumentu byłoby zgadywaniem."""
+    pozycji. Dostawca z kilkoma rachunkami (np. zwykłym i VAT) ma wszystkie
+    w zestawie, więc nowy rachunek jest „inny" tylko wtedy, gdy nie należy
+    do żadnego ze starych. Faktury bez dokumentu XML nie wchodzą do zestawu;
+    pusty zestaw znaczy brak wiedzy, nie zgadywanie."""
     poprzednie = conn.row_factory
     conn.row_factory = sqlite3.Row
     try:
@@ -641,13 +652,12 @@ def _rachunek_poprzedniej_platnosci(
     finally:
         conn.row_factory = poprzednie
     if wiersz is None:
-        return None
-    rachunki = rachunki_faktury_zakupu(conn, wiersz["id"])
-    return rachunki[0] if rachunki else None
+        return frozenset()
+    return frozenset(rachunki_faktury_zakupu(conn, wiersz["id"]))
 
 
 def ostrzezenia_przed_zaplata_zakupow(
-    conn: sqlite3.Connection,
+    conn: sqlite3.Connection, dzisiaj: date | None = None
 ) -> tuple[OstrzezenieZaplaty, ...]:
     """Faktury zakupu NIEOPLACONE (bez pozycji wyciągu), których rachunek
     z dokumentu ma odmowne sprawdzenie w wykazie MF albo różni się od
@@ -655,20 +665,31 @@ def ostrzezenia_przed_zaplata_zakupow(
     krokiem nieodwracalnym, więc ostrzeżenie ma przyjść PRZED przelewem,
     niezależnie od progu 15 000 zł: fałszywy rachunek kosztuje pieniądze
     także poniżej progu kosztu z art. 22p."""
+    if dzisiaj is None:
+        dzisiaj = date.today()
+    od = (dzisiaj - timedelta(days=OKNO_ZAKUPOW_MIESIACE * 31)).isoformat()
     poprzednie = conn.row_factory
     conn.row_factory = sqlite3.Row
     try:
+        # Ten sam predykat „nieopłacona" co `prognoza_gotowki._zakupy_prognozy`:
+        # bez pozycji wyciągu i bez pominięcia.
         nieoplacone = conn.execute(
-            "SELECT id, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, brutto "
-            "FROM faktura_zakupu "
-            "WHERE id NOT IN ("
-            "  SELECT faktura_zakupu_id FROM wyciag_pozycja"
-            "  WHERE faktura_zakupu_id IS NOT NULL) "
-            "ORDER BY data_wystawienia, id"
+            "SELECT f.id, f.numer_faktury, f.sprzedawca_nip, f.sprzedawca_nazwa, f.brutto "
+            "FROM faktura_zakupu AS f "
+            "WHERE f.data_wystawienia >= ? "
+            "  AND NOT EXISTS (SELECT 1 FROM wyciag_pozycja AS w "
+            "                   WHERE w.faktura_zakupu_id = f.id) "
+            "  AND NOT EXISTS (SELECT 1 FROM pominiecie_faktury_zakupu AS p "
+            "                   WHERE p.faktura_zakupu_id = f.id) "
+            "ORDER BY f.data_wystawienia, f.id",
+            (od,),
         ).fetchall()
     finally:
         conn.row_factory = poprzednie
     ostrzezenia: list[OstrzezenieZaplaty] = []
+    # Zestaw rachunków poprzedniej płatności liczony raz na sprzedawcę:
+    # bez tego każda faktura z tym samym NIP czytałaby pliki od nowa.
+    poprzednie_rachunki: dict[str, frozenset[str]] = {}
     for f in nieoplacone:
         for rachunek in rachunki_faktury_zakupu(conn, f["id"]):
             sprawdzenie = _najnowsze_sprawdzenie(conn, f["sprzedawca_nip"], rachunek)
@@ -685,18 +706,21 @@ def ostrzezenia_przed_zaplata_zakupow(
                     )
                 )
                 continue
-            poprzedni = _rachunek_poprzedniej_platnosci(conn, f["sprzedawca_nip"])
-            if poprzedni is not None and poprzedni != rachunek:
+            nip = f["sprzedawca_nip"]
+            if nip not in poprzednie_rachunki:
+                poprzednie_rachunki[nip] = _rachunki_poprzedniej_platnosci(conn, nip)
+            znane = poprzednie_rachunki[nip]
+            if znane and rachunek not in znane:
                 ostrzezenia.append(
                     OstrzezenieZaplaty(
                         rodzaj="inny_rachunek",
                         faktura_zakupu_id=f["id"],
                         numer_faktury=f["numer_faktury"],
-                        sprzedawca_nip=f["sprzedawca_nip"],
+                        sprzedawca_nip=nip,
                         sprzedawca_nazwa=f["sprzedawca_nazwa"] or "",
                         brutto=Decimal(str(f["brutto"])),
                         rachunek=rachunek,
-                        rachunek_poprzedni=poprzedni,
+                        rachunek_poprzedni=", ".join(sorted(znane)),
                     )
                 )
     return tuple(ostrzezenia)
