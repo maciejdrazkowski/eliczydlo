@@ -69,6 +69,7 @@ odmowa, nie domysł. Kwoty składki pochodzą wyłącznie z tego modułu i
 from __future__ import annotations
 
 import calendar
+import re
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 import sqlite3
 from dataclasses import dataclass, replace
@@ -233,6 +234,19 @@ def _okresy_w_miesiacu(
     return tuple(okresy)
 
 
+class OdmowaPierwszegoMiesiaca(PodatkiError):
+    """Odmowa za okres zaczynający się w trakcie miesiąca (art. 18 ust. 9).
+
+    Jedyna odmowa, którą może zastąpić kwota składek wpisana ręcznie za
+    ten miesiąc (`odliczenie_miesiaca`). Niesie miesiąc i kod tytułu, żeby
+    wołający nie wyciągał ich z komunikatu."""
+
+    def __init__(self, *args: object, kod: str, miesiac: str, kod_tytulu: str) -> None:
+        super().__init__(*args, kod=kod)
+        self.miesiac = miesiac
+        self.kod_tytulu = kod_tytulu
+
+
 def _odmowa_niepelnego_miesiaca(
     okres: podatki_ubezpieczenie.OkresUbezpieczenia, poczatek: date, miesiac: str
 ) -> None:
@@ -242,7 +256,7 @@ def _odmowa_niepelnego_miesiaca(
     podstawy za część miesiąca program nie ustala. Pełna podstawa za cały
     miesiąc byłaby zgadywaniem, więc odmowa."""
     if okres.obowiazuje_od > poczatek:
-        raise PodatkiError(
+        raise OdmowaPierwszegoMiesiaca(
             f"Okres ubezpieczenia od {okres.obowiazuje_od.isoformat()} zaczyna "
             f"się w trakcie miesiąca {miesiac}, a składek społecznych za część "
             "miesiąca program nie liczy (art. 18 ust. 9 u.s.u.s. zmniejsza "
@@ -251,7 +265,13 @@ def _odmowa_niepelnego_miesiaca(
             "też zaliczkę PIT liczoną narastająco za ten i kolejne miesiące "
             "tego roku kalendarzowego oraz podgląd i rozliczenie roczne "
             "składki zdrowotnej za rok składkowy obejmujący ten miesiąc, więc "
-            "program ich nie wyliczy; policz je poza programem.", kod="podatki.zakres_skladek_nieobslugiwany"
+            "program ich nie wyliczy; policz je poza programem. Kwotę składek za "
+            "ten miesiąc można wpisać ręcznie (CLI `podatki skladka-reczna`, okno, "
+            "strona): odblokuje ona zaliczkę PIT i kartę składki zdrowotnej, a DRA za "
+            "ten miesiąc złóż w e-Płatniku albo PUE ZUS.",
+            kod="podatki.zakres_skladek_nieobslugiwany",
+            miesiac=miesiac,
+            kod_tytulu=okres.kod_tytulu,
         )
 
 
@@ -604,6 +624,78 @@ def _warunki_mzp_ust11(
                 )
 
 
+@dataclass(frozen=True)
+class OdliczenieMiesiaca:
+    """Składki społeczne z działalności odliczone w dochodzie miesiąca:
+    z kartoteki (`tryb_skladek_w_miesiacu`) albo, za pierwszy niepełny
+    miesiąc, z kwoty wpisanej ręcznie. `reczna=True` znaczy, że program nie
+    zna podziału na składniki, więc DRA za taki miesiąc nie powstaje."""
+
+    miesiac: str
+    kod_tytulu: str
+    odliczenie_pit: Decimal
+    reczna: bool
+
+
+def odliczenie_miesiaca(conn: sqlite3.Connection, miesiac: str) -> OdliczenieMiesiaca:
+    """Odliczenie składek społecznych za `miesiac` dla zaliczki PIT i karty
+    składki zdrowotnej. Jedyne miejsce, które zamienia odmowę za pierwszy
+    niepełny miesiąc na kwotę wpisaną ręcznie. DRA czyta
+    `tryb_skladek_w_miesiacu` wprost i za taki miesiąc odmawia jak dotąd."""
+    try:
+        tryb = tryb_skladek_w_miesiacu(conn, miesiac)
+    except OdmowaPierwszegoMiesiaca as odmowa:
+        kwota = podatki_ubezpieczenie.skladka_reczna(
+            conn, ubezpieczony_id=_id_wlasciciela(conn), miesiac=miesiac
+        )
+        if kwota is None:
+            raise
+        return OdliczenieMiesiaca(miesiac, odmowa.kod_tytulu, kwota, reczna=True)
+    return OdliczenieMiesiaca(miesiac, tryb.kod_tytulu, tryb.odliczenie_pit, reczna=False)
+
+
+def zapisz_skladke_reczna(
+    conn: sqlite3.Connection, *, miesiac: str, kwota: Decimal
+) -> tuple[int, Decimal | None]:
+    """Zapisuje kwotę składek społecznych za `miesiac` wpisaną przez
+    właściciela. Zwraca id wpisu i kwotę poprzednią (None przy pierwszym
+    zapisie).
+
+    Przyjmuje tylko miesiąc, którego program nie liczy sam, czyli odmowę za
+    pierwszy niepełny miesiąc. Za miesiąc liczony z kartoteki kwota byłaby
+    drugim rozsądkiem obok `tryb_skladek_w_miesiacu`. Każda inna odmowa
+    (zakres, ulga, mieszane tryby, podstawa) zostaje i wraca jako treść
+    błędu: najpierw trzeba usunąć przyczynę w kartotece."""
+    if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", miesiac):
+        raise NieprawidloweDaneError(
+            "Miesiąc składek musi mieć postać RRRR-MM.", kod="podatki.skladka_reczna"
+        )
+    if kwota <= 0 or kwota != kwota.quantize(_GROSZ):
+        raise NieprawidloweDaneError(
+            "Kwota składek za miesiąc musi być dodatnia i podana z groszami.",
+            kod="podatki.skladka_reczna",
+        )
+    wlasciciel = _id_wlasciciela(conn)
+    try:
+        tryb_skladek_w_miesiacu(conn, miesiac)
+    except OdmowaPierwszegoMiesiaca:
+        pass
+    else:
+        raise NieprawidloweDaneError(
+            f"Składki za {miesiac} program liczy sam z kartoteki ubezpieczeń, "
+            "więc kwota ręczna nie jest potrzebna. Wpisuje się ją tylko za "
+            "miesiąc, za który program odmawia (pierwszy niepełny miesiąc).",
+            kod="podatki.skladka_reczna",
+        )
+    poprzednia = podatki_ubezpieczenie.skladka_reczna(
+        conn, ubezpieczony_id=wlasciciel, miesiac=miesiac
+    )
+    id_wpisu = podatki_ubezpieczenie.zapisz_skladke_reczna(
+        conn, ubezpieczony_id=wlasciciel, miesiac=miesiac, kwota=kwota
+    )
+    return id_wpisu, poprzednia
+
+
 def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSpoleczne:
     """Składki społeczne z działalności za `miesiac` ('RRRR-MM') —
     rozstrzygnięte z kartoteki ubezpieczeń i rejestr reguł.
@@ -676,6 +768,16 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
                 )
             return _zlote_bez_skladki(okres.kod_tytulu)
         _odmowa_niepelnego_miesiaca(okres, poczatek, miesiac)
+        if okres.podstawa_deklarowana is None:
+            raise PodatkiError(
+                f"Okres ubezpieczenia w {miesiac} z kodem "
+                f"{podatki_ubezpieczenie.sformatuj_do_czytania(okres.kod_tytulu)} "
+                "ma w zakresie składki emerytalne, ale nie ma zapisanej podstawy "
+                "(kolumna podstawa_deklarowana, migracja 0056). Program nie "
+                "przyjmie kwoty za twierdzenie bez pokrycia, zapisz podstawę "
+                "(CLI: `podatki okres-ubezpieczenia --podstawa-deklarowana`).",
+                kod="podatki.zakres_skladek_nieobslugiwany",
+            )
         # Dolna granica pełnego ZUS to 60% prognozowanego przeciętnego
         # wynagrodzenia (art. 18 ust. 8 u.s.u.s.), NIE minimalne
         # wynagrodzenie: 5 652,00 zł w 2026 r. i 6 019,80 zł w 2027 r.

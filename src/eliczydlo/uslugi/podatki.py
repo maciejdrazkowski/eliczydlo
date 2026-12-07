@@ -157,6 +157,45 @@ class DaneZaliczki:
     mikrorachunek_nip: str
 
 
+def _tekst_skladek_zaliczki(wynik: WynikMiesiaca) -> str:
+    """Wyjaśnienie składek w oknie i na stronie zaliczki. Kwota z kartoteki
+    albo kwota wpisana ręcznie (pierwszy niepełny miesiąc, DRA poza programem)."""
+    if wynik.skladki_reczne:
+        return (
+            "Składki społeczne z działalności odliczone przy dochodzie za "
+            f"{wynik.miesiac}: {wynik.skladki_spoleczne_miesiac} zł, kwota "
+            "wpisana ręcznie przez właściciela (suma składek za ten miesiąc, bez "
+            "podziału; program jej nie sprawdza). DRA za ten miesiąc złóż w "
+            "e-Płatniku albo PUE ZUS."
+        )
+    return (
+        "Składki społeczne z działalności odliczone przy dochodzie za "
+        f"{wynik.miesiac}: {wynik.skladki_spoleczne_miesiac} zł, kwota "
+        "wyliczona z kartoteki ubezpieczeń przez `podatki"
+        ".skladki_spoleczne.tryb_skladek_w_miesiacu` (kod tytułu "
+        f"{podatki_kody_tytulu.sformatuj_do_czytania(wynik.kod_tytulu_skladek)}"
+        "). Przez to samo rozstrzygnięcie przechodzi DRA (`uslugi.zus`) "
+        "i rozliczenie roczne składki zdrowotnej."
+    )
+
+
+def _tekst_skladek_karty(wynik: WynikMiesiaca) -> str:
+    """Wyjaśnienie składek w rozliczeniu składki zdrowotnej (karta)."""
+    if wynik.skladki_reczne:
+        return (
+            "Składki społeczne z działalności odliczone przy dochodzie za "
+            f"{wynik.miesiac}: {wynik.skladki_spoleczne_miesiac} zł (kwota "
+            "wpisana ręcznie przez właściciela, bez podziału; DRA za ten "
+            "miesiąc poza programem)."
+        )
+    return (
+        "Składki społeczne z działalności odliczone przy dochodzie za "
+        f"{wynik.miesiac}: {wynik.skladki_spoleczne_miesiac} zł "
+        f"(kod tytułu {wynik.kod_tytulu_skladek}, rozstrzygnięcie "
+        "wspólne dla zaliczki, DRA i tego rozliczenia)."
+    )
+
+
 def _zdanie_o_zerowych_skladkach(kod_tytulu: str, kwota: Decimal) -> str:
     """Powód zerowej składki społecznej, dopisany do wyjaśnienia.
 
@@ -215,15 +254,7 @@ def dane_zaliczki(cfg: Konfiguracja, conn: sqlite3.Connection, miesiac_docelowy:
     return DaneZaliczki(
         wynik=wynik,
         skladki_spoleczne_miesiac=wynik.skladki_spoleczne_miesiac,
-        skladki_spoleczne_wyjasnienie=(
-            "Składki społeczne z działalności odliczone przy dochodzie za "
-            f"{wynik.miesiac}: {wynik.skladki_spoleczne_miesiac} zł — kwota "
-            "wyliczona z kartoteki ubezpieczeń przez `podatki"
-            ".skladki_spoleczne.tryb_skladek_w_miesiacu` (kod tytułu "
-            f"{podatki_kody_tytulu.sformatuj_do_czytania(wynik.kod_tytulu_skladek)}"
-            "). Przez to samo rozstrzygnięcie przechodzi DRA (`uslugi.zus`) "
-            "i rozliczenie roczne składki zdrowotnej."
-        ) + zdanie_zerowe,
+        skladki_spoleczne_wyjasnienie=_tekst_skladek_zaliczki(wynik) + zdanie_zerowe,
         odliczenie_skladki_zdrowotnej=odliczenie,
         kod_tytulu_ubezpieczenia_dra=podatki_kody_tytulu.sformatuj_do_czytania(
             wynik.kod_tytulu_skladek
@@ -680,12 +711,8 @@ def dane_skladki_zdrowotnej(
         termin_platnosci=termin.isoformat(),
         status_platnosci=status,
         wyliczenie=wyliczenie,
-        wyjasnienie_skladek_spolecznych=(
-            "Składki społeczne z działalności odliczone przy dochodzie za "
-            f"{wynik.miesiac}: {wynik.skladki_spoleczne_miesiac} zł "
-            f"(kod tytułu {wynik.kod_tytulu_skladek} — rozstrzygnięcie "
-            "wspólne dla zaliczki, DRA i tego rozliczenia)."
-        ) + _zdanie_o_zerowych_skladkach(
+        wyjasnienie_skladek_spolecznych=_tekst_skladek_karty(wynik)
+        + _zdanie_o_zerowych_skladkach(
             wynik.kod_tytulu_skladek, wynik.skladki_spoleczne_miesiac
         ),
         zastrzezenie_skladka_zdrowotna=deklaracja.ZASTRZEZENIE_SKLADKA_NALEZNA_NIE_ZAPLACONA,
@@ -1752,6 +1779,35 @@ def zapisz_ulge_skladkowa(
             },
         )
         return id_nowy
+
+
+def zapisz_skladke_reczna(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    miesiac: str,
+    kwota_tekst: str,
+) -> int:
+    """Kwota składek społecznych za pierwszy niepełny miesiąc, wpisana przez
+    właściciela (CLI `podatki skladka-reczna`, okno profilu, strona).
+    Odblokowuje zaliczkę PIT i kartę składki zdrowotnej za ten miesiąc; DRA
+    za ten miesiąc nie powstaje. Zapis trafia do dziennika zdarzeń."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    kwota = parsuj_kwote(kwota_tekst)
+    with operacja(conn, kontekst), transakcja(conn):
+        id_wpisu, poprzednia = skladki_spoleczne.zapisz_skladke_reczna(
+            conn, miesiac=miesiac, kwota=kwota
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="skladka_reczna_zapisana",
+            encja="skladka_reczna_miesiaca",
+            encja_id=id_wpisu,
+            dane_przed=None if poprzednia is None else {"kwota": f"{poprzednia:.2f}"},
+            dane_po={"miesiac": miesiac, "kwota": f"{kwota:.2f}"},
+        )
+        return id_wpisu
 
 
 def wylicz_podstawe_mzp(

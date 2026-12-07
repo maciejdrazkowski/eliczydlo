@@ -559,3 +559,26 @@ def test_osoba_bez_okresu_dostaje_zdanie_prowadzace_do_akcji_ze_skutkiem(
     assert "odmówi wyliczenia składki" in tekst, "zdanie nie nazywa skutku"
     # I nie jest zdaniem o braku zaznaczenia — osoba JEST zaznaczona.
     assert tekst != _ZDANIE_OKRESY_BEZ_ZAZNACZENIA
+
+
+def test_adapter_zapisz_skladke_reczna_mutuje(watek_gotowy):
+    """Adapter składki ręcznej zapisuje wiersz dla odmowanego miesiąca, tak jak
+    okno i strona, które wołają tę samą funkcję."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    id_osoby = _zapisz_osobe_wprost(conn)
+    _zapisz_okres_wprost(
+        conn,
+        ubezpieczony_id=id_osoby,
+        kod_tytulu="051000",
+        obowiazuje_od=date(2026, 7, 13),
+        zakres_skladek=("emerytalne", "zdrowotne"),
+    )
+
+    id_wpisu = polecenia.zapisz_skladke_reczna(
+        cfg, conn, kontekst=kontekst_testowy(), miesiac="2026-07", kwota_tekst="1234,56",
+    )
+    wiersze = conn.execute("SELECT miesiac, kwota FROM skladka_reczna_miesiaca").fetchall()
+    conn.close()
+    assert id_wpisu > 0
+    assert [tuple(w) for w in wiersze] == [("2026-07", "1234.56")]

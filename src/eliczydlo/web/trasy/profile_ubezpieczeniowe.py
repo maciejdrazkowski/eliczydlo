@@ -137,6 +137,7 @@ def profile_ubezpieczeniowe(request: Request) -> Response:
             "token_osoba": operacje.nowy_token(),
             "token_okres": operacje.nowy_token(),
             "token_ulga": operacje.nowy_token(),
+            "token_skladka_reczna": operacje.nowy_token(),
         },
     )
 
@@ -261,6 +262,35 @@ def dodaj_ulge(
         EKRAN,
         operacja="ulga_skladkowa_dodaj",
         tytul="Dodanie ulgi składkowej",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/skladka-reczna")
+def dodaj_skladke_reczna(
+    request: Request,
+    token_operacji: str = Form(""),
+    miesiac: str = Form(""),
+    kwota: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"miesiąc": miesiac, "suma składek": kwota})
+        wpis_id = polecenia.zapisz_skladke_reczna(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: składki za miesiąc {miesiac.strip()}"),
+            miesiac=miesiac.strip(),
+            kwota_tekst=kwota.strip(),
+        )
+        return f"Zapisano składki za {miesiac.strip()} (wpis nr {wpis_id})."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="skladka_reczna_zapisz",
+        tytul="Składki za miesiąc wpisane ręcznie",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

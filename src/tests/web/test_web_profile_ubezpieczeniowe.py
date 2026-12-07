@@ -152,3 +152,31 @@ def test_ekran_tylko_na_torze_kpir(klient, konto, csrf_sesji, forma_prawna):
     assert klient.get(URL).status_code == (200 if forma_prawna == "jdg" else 404)
     if forma_prawna == "sp_zoo":
         assert _osoba(klient, csrf_sesji).status_code == 404
+
+
+@pokrywa_mutacje("zapisz_skladke_reczna")
+def test_skladka_reczna_za_pierwszy_miesiac_zapisuje_wiersz(
+    klient, konto, csrf_sesji, ustawienia
+):
+    _osoba(klient, csrf_sesji)
+    osoba = _id_osoby(ustawienia)
+    _okres(
+        klient, csrf_sesji, osoba, kod_tytulu="05 10 00",
+        podstawa_deklarowana="5652,00", obowiazuje_od="2026-07-13",
+    )
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN + "r",
+        "miesiac": "2026-07",
+        "kwota": "1234,56",
+    }
+    odp = klient.post(f"{URL}/skladka-reczna", data=dane)
+    assert "Zapisano składki za 2026-07" in odp.text, odp.text
+    assert wiersze(
+        ustawienia, "SELECT ubezpieczony_id, miesiac, kwota FROM skladka_reczna_miesiaca"
+    ) == [(osoba, "2026-07", "1234.56")]
+    assert liczba_dziennika(ustawienia, "skladka_reczna_zapisana") == 1
+
+    powtorka = klient.post(f"{URL}/skladka-reczna", data=dane)
+    assert "nie została wykonana drugi raz" in powtorka.text
+    assert len(wiersze(ustawienia, "SELECT id FROM skladka_reczna_miesiaca")) == 1

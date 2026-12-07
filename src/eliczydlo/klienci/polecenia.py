@@ -1487,6 +1487,25 @@ def zapisz_okres_ubezpieczenia(
     )
 
 
+def zapisz_skladke_reczna(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    miesiac: str,
+    kwota_tekst: str,
+) -> int:
+    """Składka za pierwszy niepełny miesiąc wpisana ręcznie: okno, strona i
+    CLI `podatki skladka-reczna` przechodzą przez ten adapter."""
+    return uslugi_podatki.zapisz_skladke_reczna(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        miesiac=miesiac,
+        kwota_tekst=kwota_tekst,
+    )
+
+
 def zapisz_ulge_skladkowa(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

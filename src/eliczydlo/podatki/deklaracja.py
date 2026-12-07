@@ -152,6 +152,9 @@ class WynikMiesiaca:
     #: Kod tytułu ubezpieczenia rozstrzygający tryb składek za `miesiac`
     #: (05 10 / 05 40 / 05 70 / 05 90), w zapisie kanonicznym bazy (sześć cyfr).
     kod_tytulu_skladek: str
+    #: Kwota za miesiąc wpisana ręcznie (pierwszy niepełny miesiąc, zob.
+    #: `skladki_spoleczne.odliczenie_miesiaca`), a nie wyliczona z kartoteki.
+    skladki_reczne: bool = False
 
     @property
     def zaliczki_nalezne_narastajaco(self) -> Decimal:
@@ -447,7 +450,7 @@ def skladka_za_miesiac_wg_profilu(
     # rejestr reguł). Wołający musi podać dokładnie kwotę, którą tam
     # wyliczono — inna znaczy, że ktoś liczy zaliczkę z wymyślonych
     # składek, więc odmowa z obiema kwotami.
-    skladki_z_kartoteki = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(
+    skladki_z_kartoteki = podatki_skladki_spoleczne.odliczenie_miesiaca(
         conn, miesiac
     )
     if skladki_spoleczne != skladki_z_kartoteki.odliczenie_pit:
@@ -614,7 +617,7 @@ def wylicz_narastajaco(
         # podaje kwotę tylko dla miesiąca docelowego — reszta przebiegu
         # liczy się z kartoteki, żeby jeden przebieg nie mógł mieszać
         # dwóch rozsądków odliczenia.
-        tryb_miesiaca = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(
+        tryb_miesiaca = podatki_skladki_spoleczne.odliczenie_miesiaca(
             conn, miesiac
         )
         if miesiac == miesiac_docelowy and skladki_spoleczne_miesiac is not None:
@@ -751,6 +754,7 @@ def wylicz_narastajaco(
                 dochod_podstawy_skladki=dochod_podstawy,
                 skladki_spoleczne_miesiac=tryb_miesiaca.odliczenie_pit,
                 kod_tytulu_skladek=tryb_miesiaca.kod_tytulu,
+                skladki_reczne=tryb_miesiaca.reczna,
             )
 
         suma_naleznych_poprzednich += zaliczka_biezaca

@@ -25,6 +25,7 @@ from eliczydlo.__main__ import main
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.podatki import skladki_spoleczne as podatki_skladki_spoleczne
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi import zus as uslugi_zus
@@ -764,3 +765,20 @@ def test_cli_zlozenia_dodaj_z_plikiem_zlozonym(tmp_path: Path, capsys):
 
     assert main(["--config", str(plik_config), "zlozenia", "lista"]) == 0
     assert f"SHA-256 pliku: {wynik.sha256}" in capsys.readouterr().out
+
+
+def test_dra_nie_bierze_recznej_sumy_za_pierwszy_miesiac(tmp_path: Path):
+    """Ręczna suma czterech składników odblokowuje zaliczkę i kartę, nie DRA:
+    DRA wymaga podziału na składniki, którego suma nie ma. Za miesiąc z ręczną
+    sumą DRA odmawia i pliku KEDU nie tworzy."""
+    _plik, cfg, conn = _baza(
+        tmp_path, zakres=("emerytalne", "zdrowotne"), podstawa_deklarowana="5652.00"
+    )
+    podatki_skladki_spoleczne.zapisz_skladke_reczna(
+        conn, miesiac="2026-07", kwota=Decimal("1234.56")
+    )
+
+    with pytest.raises(PodatkiError):
+        uslugi_zus.dra_kedu(cfg, conn, "2026-07", dzis=DZIS)
+    conn.close()
+    assert not _sciezka(cfg, "2026-07").exists()

@@ -725,3 +725,105 @@ def test_cli_mzp_podstawa_ryczalt_bez_przychodu_odmowa(tmp_path: Path, capsys):
     assert kod == 1
     assert "nie prowadzi księgi" in wyjscie
     assert "Traceback" not in wyjscie
+
+
+# --- ręczna suma składek za pierwszy niepełny miesiąc -----------------------
+
+
+def _profil_skala(conn: sqlite3.Connection) -> None:
+    """Profil podatkowy (skala) od początku 2026 r.: zaliczka i karta potrzebują
+    formy opodatkowania, a te testy badają składki."""
+    from eliczydlo.podatki import profil as podatki_profil
+
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="skala",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="US Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102, 00-017 Warszawa",
+    )
+
+
+def test_reczna_suma_odblokowuje_zaliczke_i_karte_za_pierwszy_miesiac(tmp_path: Path):
+    """Pełny ZUS od 13.07 z podstawą 5 652,00 zł: bez ręcznej sumy zaliczka i karta
+    odmawiają. Po wpisaniu sumy za lipiec program odlicza właśnie tę kwotę, a grudzień
+    dalej liczy się z kartoteki."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2026, 7, 13), podstawa="5652.00")
+    _profil_skala(conn)
+
+    with pytest.raises(PodatkiError, match="zaliczkę PIT"):
+        deklaracja.wylicz_narastajaco(conn, "2026-07", "2026-07")
+
+    skladki_spoleczne.zapisz_skladke_reczna(conn, miesiac="2026-07", kwota=Decimal("1234.56"))
+
+    lipiec = deklaracja.wylicz_narastajaco(conn, "2026-07", "2026-07")
+    assert lipiec.skladki_spoleczne_miesiac == Decimal("1234.56")
+    assert lipiec.skladki_reczne is True
+
+    grudzien = deklaracja.wylicz_narastajaco(conn, "2026-07", "2026-12")
+    assert grudzien.skladki_reczne is False
+
+    karta = skladka_roczna.skladki_miesieczne(
+        conn, rok_skladkowy=2026, miesiac_startowy="2026-07", dzis=date(2026, 12, 7)
+    )
+    conn.close()
+    assert karta[0].miesiac == "2026-07"
+
+
+def test_reczna_suma_tylko_za_miesiac_odmowy(tmp_path: Path):
+    """Ręczną sumę przyjmuje tylko miesiąc, za który program odmawia. Za miesiąc,
+    który program liczy z kartoteki, wpis byłby drugim rozsądkiem obok wyliczenia,
+    więc nie zostaje zapisany."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2026, 7, 13), podstawa="5652.00")
+
+    with pytest.raises(NieprawidloweDaneError, match="program liczy sam"):
+        skladki_spoleczne.zapisz_skladke_reczna(
+            conn, miesiac="2026-08", kwota=Decimal("1234.56")
+        )
+    wierszy = conn.execute("SELECT COUNT(*) FROM skladka_reczna_miesiaca").fetchone()[0]
+    conn.close()
+    assert wierszy == 0
+
+
+def test_reczna_suma_walidacja_miesiaca_i_kwoty(tmp_path: Path):
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2026, 7, 13), podstawa="5652.00")
+
+    for miesiac, kwota in (
+        ("2026-7", Decimal("1234.56")),
+        ("2026-13", Decimal("1234.56")),
+        ("2026-07", Decimal("0")),
+        ("2026-07", Decimal("-10.00")),
+        ("2026-07", Decimal("1234.567")),
+    ):
+        with pytest.raises(NieprawidloweDaneError):
+            skladki_spoleczne.zapisz_skladke_reczna(conn, miesiac=miesiac, kwota=kwota)
+
+    wierszy = conn.execute("SELECT COUNT(*) FROM skladka_reczna_miesiaca").fetchone()[0]
+    conn.close()
+    assert wierszy == 0
+
+
+def test_reczna_suma_poprawka_nadpisuje_wpis(tmp_path: Path):
+    """Drugi zapis za ten sam miesiąc nadpisuje kwotę, nie dokłada wiersza. Kwota
+    trafia do bazy napisem z dwoma miejscami (konwencja kwot programu, nie REAL)."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2026, 7, 13), podstawa="5652.00")
+
+    pierwszy, bez_poprzedniej = skladki_spoleczne.zapisz_skladke_reczna(
+        conn, miesiac="2026-07", kwota=Decimal("1234.56")
+    )
+    drugi, poprzednia = skladki_spoleczne.zapisz_skladke_reczna(
+        conn, miesiac="2026-07", kwota=Decimal("1300.00")
+    )
+    wiersze = conn.execute("SELECT kwota, typeof(kwota) FROM skladka_reczna_miesiaca").fetchall()
+    conn.close()
+    assert bez_poprzedniej is None
+    assert poprzednia == Decimal("1234.56")
+    assert drugi == pierwszy
+    assert [tuple(w) for w in wiersze] == [("1300.00", "text")]

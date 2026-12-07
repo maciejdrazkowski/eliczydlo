@@ -251,9 +251,9 @@ def skladki_miesieczne(
 
     wynik: list[SkladkaMiesieczna] = []
     for miesiac in objete:
-        tryb = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, miesiac)
+        odliczenie = skladki_spoleczne.odliczenie_miesiaca(conn, miesiac)
         w = deklaracja.skladka_za_miesiac_wg_profilu(
-            conn, miesiac, skladki_spoleczne=tryb.odliczenie_pit
+            conn, miesiac, skladki_spoleczne=odliczenie.odliczenie_pit
         )
         wynik.append(
             SkladkaMiesieczna(

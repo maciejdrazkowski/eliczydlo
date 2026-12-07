@@ -471,6 +471,44 @@ def zapisz_ulge(
         return wymagany_lastrowid(kursor)
 
 
+def skladka_reczna(
+    conn: sqlite3.Connection, *, ubezpieczony_id: int, miesiac: str
+) -> Decimal | None:
+    """Kwota składek społecznych za `miesiac` wpisana ręcznie, albo None."""
+    wiersz = conn.execute(
+        "SELECT kwota FROM skladka_reczna_miesiaca "
+        "WHERE ubezpieczony_id = ? AND miesiac = ?",
+        (ubezpieczony_id, miesiac),
+    ).fetchone()
+    return Decimal(wiersz[0]) if wiersz else None
+
+
+def zapisz_skladke_reczna(
+    conn: sqlite3.Connection,
+    *,
+    ubezpieczony_id: int,
+    miesiac: str,
+    kwota: Decimal,
+) -> int:
+    """Zapisuje albo poprawia kwotę składek za miesiąc i zwraca `id` wpisu.
+    Kwota idzie do bazy napisem dziesiętnym z dwoma miejscami (konwencja
+    kwot programu: TEXT, nigdy REAL). Walidację miesiąca i zakresu odmowy
+    robi `podatki.skladki_spoleczne.zapisz_skladke_reczna`."""
+    with transakcja(conn):
+        conn.execute(
+            "INSERT INTO skladka_reczna_miesiaca (ubezpieczony_id, miesiac, kwota) "
+            "VALUES (?, ?, ?) "
+            "ON CONFLICT (ubezpieczony_id, miesiac) DO UPDATE SET kwota = excluded.kwota",
+            (ubezpieczony_id, miesiac, f"{kwota:.2f}"),
+        )
+        wiersz = conn.execute(
+            "SELECT id FROM skladka_reczna_miesiaca "
+            "WHERE ubezpieczony_id = ? AND miesiac = ?",
+            (ubezpieczony_id, miesiac),
+        ).fetchone()
+    return int(wiersz[0])
+
+
 def ulgi_okresu(
     conn: sqlite3.Connection, okres_ubezpieczenia_id: int
 ) -> tuple[UlgaSkladkowa, ...]:

@@ -68,7 +68,7 @@ ADAPTERY_ZDALNE = (
     "zapisz_wplate", "usun_wplate", "zapisz_wydruk_pit36l", "zapisz_kod_qr_przelewu",
     "wyslij_zeznanie_testowo_edeklaracje", "zapisz_plik_zeznania_z_bajtow",
     "zapisz_profil_podatkowy", "zaplanuj_zmiane_profilu_podatkowego",
-    "zapisz_profil_ubezpieczonego", "zapisz_okres_ubezpieczenia", "zapisz_ulge_skladkowa",
+    "zapisz_profil_ubezpieczonego", "zapisz_okres_ubezpieczenia", "zapisz_ulge_skladkowa", "zapisz_skladke_reczna",
     "dodaj_rachunek", "ustaw_rachunek_domyslny", "dezaktywuj_rachunek",
     "eksportuj_remanenty", "zapisz_remanent_poczatkowy", "zapisz_remanent_koncowy",
     "zamknij_rok", "zarejestruj_zalacznik_roczny", "zarejestruj_zalacznik_roczny_z_bajtow",

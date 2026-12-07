@@ -103,6 +103,7 @@ ZAPISY_OKNA = frozenset(
         "zapisz_profil_ubezpieczonego",
         "zapisz_remanent_koncowy",
         "zapisz_remanent_poczatkowy",
+        "zapisz_skladke_reczna",
         "zapisz_ulge_skladkowa",
         "zapisz_ustawienia_firmy",
         "zapisz_wplate",

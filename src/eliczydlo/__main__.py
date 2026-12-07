@@ -6447,6 +6447,29 @@ def _polecenie_podatki_mzp_podstawa(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_podatki_skladka_reczna(args: argparse.Namespace) -> int:
+    """`podatki skladka-reczna`: suma składek społecznych za pierwszy niepełny
+    miesiąc wpisana przez właściciela (okno i strona robią to samo)."""
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        id_wpisu = uslugi_podatki.zapisz_skladke_reczna(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"podatki skladka-reczna {args.miesiac}"),
+            miesiac=args.miesiac,
+            kwota_tekst=args.kwota,
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Zapisano składki za {args.miesiac}: {args.kwota} zł (wpis nr {id_wpisu}).")
+    return 0
+
+
 def _polecenie_podatki_wydruk_skladki(args: argparse.Namespace) -> int:
     """`podatki wydruk-skladki` — plik „składki miesiąc po miesiącu” roku
     składkowego, do którego należy `--miesiac` (odpowiednik przycisku
@@ -10122,6 +10145,18 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ulga_parser.add_argument("--do", default=None, metavar="RRRR-MM-DD")
     ulga_parser.add_argument("--podstawa-prawna", required=True)
 
+    skladka_reczna_parser = podatki_sub.add_parser(
+        "skladka-reczna",
+        help=(
+            "wpisz sumę składek społecznych za pierwszy niepełny miesiąc "
+            "(odblokowuje zaliczkę PIT i kartę składki zdrowotnej; DRA poza programem)"
+        ),
+    )
+    skladka_reczna_parser.add_argument("--miesiac", required=True, metavar="RRRR-MM")
+    skladka_reczna_parser.add_argument(
+        "--kwota", required=True, metavar="ZŁ", help="suma czterech składników, np. 1234.56"
+    )
+
     wydruk_skladki_parser = podatki_sub.add_parser(
         "wydruk-skladki",
         help="zapisz podsumowanie składki zdrowotnej roku składkowego do pliku",
@@ -10974,6 +11009,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_podatki_okres_ubezpieczenia(args)
         if args.podatki_polecenie == "ulga-skladkowa":
             return _polecenie_podatki_ulga_skladkowa(args)
+        if args.podatki_polecenie == "skladka-reczna":
+            return _polecenie_podatki_skladka_reczna(args)
         if args.podatki_polecenie == "wydruk-skladki":
             return _polecenie_podatki_wydruk_skladki(args)
         if args.podatki_polecenie == "qr-przelew":

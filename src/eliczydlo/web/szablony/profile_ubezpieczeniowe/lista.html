@@ -82,5 +82,13 @@
     {% endcall %}
   </details>
   {% endif %}
+  <details class="sekcja">
+    <summary>Wpisz składki za miesiąc (pierwszy niepełny)</summary>
+    <p class="przytlumiony">Suma czterech składników (emerytalne, rentowe, chorobowe, wypadkowe) za miesiąc, który program odmawia. Odblokowuje zaliczkę PIT i kartę składki zdrowotnej za ten miesiąc. Nie tworzy DRA: ten złóż w e-Płatniku albo PUE ZUS.</p>
+    {% call formularz("/profile-ubezpieczeniowe/skladka-reczna", "wynik-skladka-reczna", token_skladka_reczna, "Zapisz składki za miesiąc") %}
+      {{ pole("miesiac", "Miesiąc", podpowiedz="RRRR-MM, np. 2026-07") }}
+      {{ pole("kwota", "Suma składek (zł)", podpowiedz="np. 1 234,56") }}
+    {% endcall %}
+  </details>
 </section>
 {% endblock %}
