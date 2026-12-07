@@ -27,7 +27,8 @@ from PySide6.QtWidgets import QDialog, QDialogButtonBox, QLabel, QMessageBox
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import numeracja
-from eliczydlo.faktury.model import Sumy
+from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury, Sumy
+from eliczydlo.faktury.odtworz import buduj_fa3
 from eliczydlo.gui import kreator_faktury as kreator_modul
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.screens import faktury_sprzedaz as ekran_modul
@@ -690,6 +691,69 @@ def _zasiej_fakture_bez_ksiag(conn) -> int:
     conn.commit()
     return int(szkic.id)
 
+def _zasiej_fakture_do_wezwania(conn, cfg) -> int:
+    """Nieopłacona faktura sprzedaży po terminie (status przyjęta, XML
+    FA(3) z terminem płatności i rachunkiem) — dane pod wezwanie do
+    zapłaty. Zasiana wprost w bazie, bo testowany jest ekran i adaptery,
+    nie ścieżka wystawiania faktury."""
+    numer_w_roku = int(
+        conn.execute(
+            "SELECT COALESCE(MAX(nr_w_roku), 0) + 1 FROM faktura_sprzedazy WHERE rok = 2026"
+        ).fetchone()[0]
+    )
+    numer = f"FV/{numer_w_roku}/2026"
+    dane = DaneFaktury(
+        numer=numer,
+        data_wystawienia=date(2026, 6, 10),
+        data_sprzedazy=date(2026, 6, 10),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=Podmiot(
+            nip="1122003017",
+            nazwa="Testowa",
+            adres_l1="ul. Testowa 1",
+            adres_l2="00-001 Testowo",
+        ),
+        nabywca=Podmiot(
+            nip=_NABYWCA_NIP,
+            nazwa="Gmina Testowa",
+            adres_l1="ul. Urzędowa 5",
+            adres_l2="00-002 Testowo",
+        ),
+        tryb_vat="zwolniony_113",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Usługa",
+                ilosc=Decimal("1"),
+                jm="szt",
+                cena_netto=Decimal("1000.00"),
+                stawka_vat="zw",
+            ),
+        ),
+        termin_platnosci=date(2026, 6, 30),
+    )
+    sciezka_xml = cfg.katalog_glowny / f"{numer.replace('/', '_')}.xml"
+    sciezka_xml.write_bytes(buduj_fa3(dane, data_wytworzenia=date(2026, 6, 10)))
+    kursor = conn.execute(
+        "INSERT INTO faktura_sprzedazy (numer, rok, nr_w_roku, data_wystawienia, "
+        "sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres, tryb_vat, "
+        "netto, vat, brutto, status, sciezka_xml, rachunek_bankowy_iban) "
+        "VALUES (?, 2026, ?, '2026-06-10', '1122003017', ?, 'Gmina Testowa', "
+        "'ul. Urzędowa 5, 00-002 Testowo', 'zwolniony_113', '1000.00', '0.00', "
+        "'1000.00', 'przyjeta', ?, 'PL61109010140000071219812874')",
+        (numer, numer_w_roku, _NABYWCA_NIP, str(sciezka_xml)),
+    )
+    faktura_id = int(kursor.lastrowid or 0)
+    conn.execute(
+        "INSERT INTO pozycja_faktury_sprzedazy (faktura_id, lp, nazwa, ilosc, "
+        "jm, cena_netto, wartosc_netto, stawka_vat, kwota_vat, wartosc_brutto) "
+        "VALUES (?, 1, 'Usługa', '1', 'szt', '1000.00', '1000.00', 'zw', "
+        "'0.00', '1000.00')",
+        (faktura_id,),
+    )
+    conn.commit()
+    return faktura_id
+
+
 def test_lista_pokazuje_brak_w_ksiegach_i_odblokowuje_przycisk(
     qtbot, watek_gotowy, pomost_zadan
 ):
@@ -1263,3 +1327,89 @@ def test_anulowanie_dialogu_emaila_nie_zleca_niczego(
     ekran._przycisk_email.click()
 
     assert zlecenia == []
+
+def test_anulowanie_dialogu_wezwania_nie_zleca_niczego(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    cfg, watek = watek_gotowy
+    conn = watek.conn
+    conn.row_factory = sqlite3.Row
+    _zasiej_fakture_do_wezwania(conn, cfg)
+
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturySprzedazy(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
+    ekran._tabela.selectRow(0)
+
+    monkeypatch.setattr(
+        ekran_modul.WezwanieDoZaplatyDialog,
+        "exec",
+        lambda self: QDialog.DialogCode.Rejected,
+    )
+    wystawienia: list[object] = []
+    monkeypatch.setattr(
+        polecenia,
+        "wystaw_wezwanie_do_zaplaty",
+        lambda *a, **k: wystawienia.append((a, k)),
+    )
+
+    with pomost_zadan.czekaj_na(qtbot, "faktury_sprzedazy_wezwanie_przygotuj"):
+        ekran._przycisk_wezwanie.click()
+
+    assert wystawienia == []
+    assert not (cfg.sciezka("biezace") / "2026" / "wezwania").exists()
+
+
+def test_wezwanie_z_okna_zapisuje_pdf_i_wpis_dziennika(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    cfg, watek = watek_gotowy
+    conn = watek.conn
+    conn.row_factory = sqlite3.Row
+    _zasiej_fakture_do_wezwania(conn, cfg)
+
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturySprzedazy(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
+    ekran._tabela.selectRow(0)
+
+    monkeypatch.setattr(
+        ekran_modul.WezwanieDoZaplatyDialog,
+        "exec",
+        lambda self: QDialog.DialogCode.Accepted,
+    )
+    monkeypatch.setattr(
+        ekran_modul.WezwanieDoZaplatyDialog,
+        "wartosci",
+        lambda self: {
+            "na_dzien": date(2026, 7, 19),
+            "z_rekompensata": True,
+            "kurs_tekst": "4,32",
+            "tabela": "041/A/NBP/2026",
+            "data_kursu_tekst": "2026-05-29",
+            "termin_dni": 7,
+        },
+    )
+    komunikaty: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        ekran_modul.QMessageBox,
+        "information",
+        lambda parent, tytul, tekst: komunikaty.append((tytul, tekst)),
+    )
+
+    with pomost_zadan.czekaj_na(qtbot, "faktury_sprzedazy_wezwanie_wystaw"):
+        ekran._przycisk_wezwanie.click()
+
+    katalog = cfg.sciezka("biezace") / "2026" / "wezwania"
+    pliki = list(katalog.glob("*wezwanie-2026-07-19.pdf"))
+    assert len(pliki) == 1
+    assert pliki[0].read_bytes().startswith(b"%PDF-")
+    assert len(komunikaty) == 1
+    assert "wezwanie_wystawiono" in komunikaty[0][1]
+    wpisy = conn.execute(
+        "SELECT id FROM dziennik_zdarzen WHERE operacja = 'wezwanie_wystawiono'"
+    ).fetchall()
+    assert len(wpisy) == 1
+    assert ekran._przycisk_wezwanie.isEnabled() is True

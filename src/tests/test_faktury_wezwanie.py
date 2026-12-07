@@ -1,0 +1,185 @@
+"""Testy `faktury.wezwanie`: arytmetyka odsetek ustawowych za opóźnienie
+w transakcjach handlowych, progi rekompensaty i treść dokumentu.
+
+Liczby kontrolne są policzone ręcznie ze stawkami z rejestru reguł
+(obwieszczenia w M.P.): 10000 zł * 13,75% * 10 dni / 365 = 37,67 zł,
+10000 zł * 14% * 3 / 365 = 11,51 zł, 10000 zł * 13,75% * 2 / 365 =
+7,53 zł. Przestępna granica półrocza (30.06 -> 01.07) musi rozdzielić
+okresy, bo obwieszczenia ogłaszają stawki na pół roku."""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from eliczydlo.bledy import PodatkiError
+from eliczydlo.faktury import wezwanie
+from eliczydlo.faktury.wezwanie import DaneWezwania
+
+
+def test_odsetki_w_jednym_okresie_stawki():
+    odsetki = wezwanie.odsetki_handlowe(
+        Decimal("10000.00"), date(2026, 7, 10), date(2026, 7, 19)
+    )
+
+    assert odsetki.dni == 10
+    assert len(odsetki.okresy) == 1
+    okres = odsetki.okresy[0]
+    assert (okres.od, okres.do, okres.dni) == (date(2026, 7, 10), date(2026, 7, 19), 10)
+    assert okres.stopa == Decimal("0.1375")
+    assert okres.kwota == Decimal("37.67")
+    assert odsetki.suma == Decimal("37.67")
+
+
+def test_odsetki_przez_granice_polrocznego_okresu_obwieszczenia():
+    """Termin 28.06, naliczenie do 02.07: trzy dni po stawce z I połowy
+    2026 (14%) i dwa dni po stawce z II połowy (13,75%). Suma jest sumą
+    części zaokrąglonych co do grosza w każdym okresie — tyle, co widzi
+    dłużnik w tabeli dokumentu."""
+    odsetki = wezwanie.odsetki_handlowe(
+        Decimal("10000.00"), date(2026, 6, 28), date(2026, 7, 2)
+    )
+
+    assert [(o.od, o.do, o.dni, o.stopa, o.kwota) for o in odsetki.okresy] == [
+        (date(2026, 6, 28), date(2026, 6, 30), 3, Decimal("0.14"), Decimal("11.51")),
+        (date(2026, 7, 1), date(2026, 7, 2), 2, Decimal("0.1375"), Decimal("7.53")),
+    ]
+    assert odsetki.dni == 5
+    assert odsetki.suma == Decimal("19.04")
+
+
+def test_odsetki_sa_wlacznosciowe_z_obu_stron():
+    """Art. 7 ust. 1 mówi „od dnia wymagalności do dnia zapłaty": dzień
+    wymagalności i dzień naliczenia są w okresie, więc jeden dzień to
+    pełne 10 dni różnicy dat plus jeden."""
+    odsetki = wezwanie.odsetki_handlowe(
+        Decimal("36500.00"), date(2026, 7, 10), date(2026, 7, 11)
+    )
+
+    assert odsetki.dni == 2
+    assert odsetki.suma == Decimal("27.50")
+
+
+def test_odsetki_poza_obwieszczonymi_okresami_odmawiaja():
+    """Obwieszczenie na 1.01.2027 nie zostało ogłoszone — odmowa z
+    wskazaniem dnia, nigdy stawka z pamięci."""
+    with pytest.raises(PodatkiError, match="2027-02-01"):
+        wezwanie.odsetki_handlowe(
+            Decimal("1000.00"), date(2026, 12, 31), date(2027, 2, 1)
+        )
+
+
+def test_odsetki_przed_dniem_wymagalnosci_odmawiaja():
+    with pytest.raises(ValueError, match="przed dniem wymagalności"):
+        wezwanie.odsetki_handlowe(
+            Decimal("1000.00"), date(2026, 7, 10), date(2026, 7, 9)
+        )
+
+
+@pytest.mark.parametrize(
+    ("brutto", "euro"),
+    [
+        (Decimal("4999.99"), Decimal("40")),
+        (Decimal("5000.00"), Decimal("40")),
+        (Decimal("5000.01"), Decimal("70")),
+        (Decimal("49999.99"), Decimal("70")),
+        (Decimal("50000.00"), Decimal("100")),
+        (Decimal("100000.00"), Decimal("100")),
+    ],
+)
+def test_progi_rekompensaty_ida_po_wartosci_swadczenia(brutto: Decimal, euro: Decimal):
+    """Art. 10 ust. 1: progi 5 000 zł („nie przekroczyła") i 50 000 zł
+    („nie przekroczyła") liczą BRUTTO zaległości, nie kwotę odsetek."""
+    policzone, _ = wezwanie.rekompensata_euro(brutto)
+    assert policzone == euro
+
+
+def test_przeliczenie_rekompensaty_zl_zaokragla_co_do_grosza():
+    assert wezwanie.rekompensata_zl(Decimal("40"), Decimal("4.32")) == Decimal("172.80")
+    assert wezwanie.rekompensata_zl(Decimal("40"), Decimal("4.3207")) == Decimal("172.83")
+
+
+def test_dzien_pobrania_kursu_to_pierwszy_dzien_miesiaca_wymagalnosci():
+    """Moduł kursów NBP bierze kurs z ostatniego dnia roboczego
+    poprzedzającego podany dzień, więc 1. miesiąca wymagalności daje
+    dokładnie kurs z art. 10 ust. 1a."""
+    assert wezwanie.dzien_pobrania_kursu(date(2026, 3, 15)) == date(2026, 3, 1)
+    assert wezwanie.dzien_pobrania_kursu(date(2026, 3, 1)) == date(2026, 3, 1)
+
+
+def test_dokument_zawiera_wyliczenie_rachunek_i_podstawe(tmp_path):
+    odsetki = wezwanie.odsetki_handlowe(
+        Decimal("10000.00"), date(2026, 7, 10), date(2026, 7, 19)
+    )
+    dane = DaneWezwania(
+        wierzyciel_nazwa="Wierzyciel sp. z o.o.",
+        wierzyciel_nip="1122003017",
+        wierzyciel_adres="ul. Wierzyciela 1, 00-001 Testowo",
+        dluznik_nazwa="Dłużnik S.A.",
+        dluznik_nip="5260001246",
+        dluznik_adres="ul. Dłużnika 2, 00-002 Testowo",
+        numer_faktury="FV/2026/7/1",
+        data_wystawienia=date(2026, 7, 1),
+        termin_platnosci=date(2026, 7, 10),
+        zaleglosc=Decimal("10000.00"),
+        odsetki=odsetki,
+        rekompensata=Decimal("172.80"),
+        rekompensata_euro=Decimal("40"),
+        rekompensata_prog="wartość świadczenia nie przekracza 5 000 zł",
+        kurs=Decimal("4.32"),
+        kurs_tabela="041/A/NBP/2026",
+        kurs_dzien=date(2026, 6, 30),
+        termin_zaplaty=date(2026, 7, 26),
+        data_wezwania=date(2026, 7, 19),
+        miejsce="Testowo",
+        rachunek="PL61109010140000071219812874",
+        rachunek_bank="Bank Testowy",
+    )
+    cel = tmp_path / "wezwanie.pdf"
+
+    wynik = wezwanie.zbuduj_pdf(dane, cel)
+
+    assert wynik == cel
+    assert cel.is_file()
+    # W zależnościach programu nie ma czytnika PDF, więc treść dokumentu
+    # sprawdza wyliczenie (`DaneWezwania.razem`, odsetki okresami), a sam
+    # plik — nagłówek `%PDF-`, osadzoną czcionkę IBM Plex (polskie litery)
+    # i powtarzalność zapisu (`invariant=1`, jak wydruk KPiR).
+    tresc = cel.read_bytes()
+    assert tresc.startswith(b"%PDF-")
+    assert b"IBMPlexSans" in tresc
+    assert dane.razem == Decimal("10210.47")
+
+    drugi = tmp_path / "wezwanie-drugi.pdf"
+    assert wezwanie.zbuduj_pdf(dane, drugi).read_bytes() == tresc
+
+
+def test_dokument_bez_rekompensaty_sumuje_tylko_odsetki(tmp_path):
+    odsetki = wezwanie.odsetki_handlowe(
+        Decimal("5000.00"), date(2026, 7, 10), date(2026, 7, 19)
+    )
+    dane = DaneWezwania(
+        wierzyciel_nazwa="Wierzyciel sp. z o.o.",
+        wierzyciel_nip="1122003017",
+        wierzyciel_adres="ul. Wierzyciela 1, 00-001 Testowo",
+        dluznik_nazwa="Dłużnik S.A.",
+        dluznik_nip="5260001246",
+        dluznik_adres="ul. Dłużnika 2, 00-002 Testowo",
+        numer_faktury="FV/2026/7/2",
+        data_wystawienia=date(2026, 7, 1),
+        termin_platnosci=date(2026, 7, 10),
+        zaleglosc=Decimal("5000.00"),
+        odsetki=odsetki,
+        termin_zaplaty=date(2026, 7, 26),
+        data_wezwania=date(2026, 7, 19),
+        rachunek="PL61109010140000071219812874",
+    )
+    cel = tmp_path / "wezwanie-bez.pdf"
+    wezwanie.zbuduj_pdf(dane, cel)
+
+    assert cel.is_file()
+    # 5000 * 13,75% * 10 / 365 = 18,8356 -> 18,84; razem 5 018,84.
+    assert odsetki.suma == Decimal("18.84")
+    assert dane.razem == Decimal("5018.84")

@@ -1,0 +1,218 @@
+"""Wezwanie do zapłaty na stronie faktur sprzedaży: propozycja (GET)
+niczego nie zapisuje, wystawienie (POST) woła TEN SAM adapter co okno
+(`klienci.polecenia.wystaw_wezwanie_do_zaplaty`) i zostawia dwa dowody:
+plik PDF w `20_BIEZACE/2026/wezwania/` oraz wpis `wezwanie_wystawiono`
+w dzienniku zdarzeń. Odmowa domeny (faktura przed terminem) to 400 bez
+pliku i bez wpisu. Kurs rekompensaty przychodzi z formularza jako
+zatwierdzony; trasa niczego nie pobiera z sieci."""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+from decimal import Decimal
+
+from eliczydlo.faktury import numeracja
+from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
+from eliczydlo.faktury.odtworz import buduj_fa3
+from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.web.dane_faktur import TOKEN
+from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.pomocnicze_miesiaca import liczba_dziennika
+
+NA_DZIEN = "2026-07-19"
+TERMIN = date(2026, 6, 30)
+_SPRZEDAWCA = Podmiot(
+    nip=NIP_TESTOWY,
+    nazwa="kowalski.example Jan Kowalski",
+    adres_l1="ul. Testowa 1",
+    adres_l2="00-001 Warszawa",
+)
+_NABYWCA = Podmiot(
+    nip="1111111111",
+    nazwa="Gmina Testowa",
+    adres_l1="ul. Urzędowa 5",
+    adres_l2="00-002 Testowo",
+)
+
+
+def _zasiej_nieoplacona(ustawienia, baza, tmp_path, *, numer: str | None = None) -> int:
+    """Faktura przyjęta, po terminie (termin 30.06.2026), bez wpłaty —
+    dokładnie taki zasiew, jaki zostawia `faktury.wystaw`."""
+    if numer is None:
+        szkic = numeracja.zarezerwuj_numer(baza, 2026)
+        numer = szkic.numer
+        faktura_id = szkic.id
+    else:
+        raise AssertionError("test zasiewu używa rezerwacji numeru")
+    dane = DaneFaktury(
+        numer=numer,
+        data_wystawienia=date(2026, 6, 10),
+        data_sprzedazy=date(2026, 6, 10),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=_SPRZEDAWCA,
+        nabywca=_NABYWCA,
+        tryb_vat="zwolniony_113",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Usługa",
+                ilosc=Decimal("1"),
+                jm="szt",
+                cena_netto=Decimal("1000.00"),
+                stawka_vat="zw",
+            ),
+        ),
+        termin_platnosci=TERMIN,
+    )
+    sciezka_xml = tmp_path / f"{numer.replace('/', '_')}.xml"
+    sciezka_xml.write_bytes(buduj_fa3(dane, data_wytworzenia=datetime(2026, 8, 25, 12, 0, 0)))
+    baza.execute(
+        """
+        UPDATE faktura_sprzedazy SET
+            data_wystawienia = '2026-06-10', nabywca_nip = ?, nabywca_nazwa = ?,
+            nabywca_adres = ?, tryb_vat = 'zwolniony_113', netto = '1000.00',
+            vat = '0.00', brutto = '1000.00', status = 'przyjeta',
+            nr_ksef = 'KSEF-WEZWANIE-1', sciezka_xml = ?,
+            rachunek_bankowy_iban = 'PL61109010140000071219812874'
+        WHERE id = ?
+        """,
+        (
+            _NABYWCA.nip, _NABYWCA.nazwa, "ul. Urzędowa 5, 00-002 Testowo",
+            str(sciezka_xml), faktura_id,
+        ),
+    )
+    baza.execute(
+        """
+        INSERT INTO pozycja_faktury_sprzedazy (
+            faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto,
+            stawka_vat, kwota_vat, wartosc_brutto, zalacznik_15
+        ) VALUES (?, 1, 'Usługa', '1', 'szt', '1000.00', '1000.00', 'zw',
+                  '0.00', '1000.00', 0)
+        """,
+        (faktura_id,),
+    )
+    baza.commit()
+    return int(faktura_id)
+
+
+def _post(klient, csrf, sciezka, token=TOKEN, **pola):
+    return klient.post(sciezka, data={"csrf": csrf, "token_operacji": token, **pola})
+
+
+@pokrywa_mutacje("wystaw_wezwanie_do_zaplaty")
+def test_wystawienie_zapisuje_pdf_i_wpis_dziennika_jeden_raz_na_token(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, tmp_path
+):
+    faktura_id = _zasiej_nieoplacona(ustawienia, baza_ksiegowa, tmp_path)
+    przed = liczba_dziennika(baza_ksiegowa, "wezwanie_wystawiono")
+
+    odp = _post(
+        klient,
+        csrf_sesji,
+        f"/faktury-sprzedaz/{faktura_id}/wezwanie/wystaw",
+        na_dzien=NA_DZIEN,
+        rekompensata="tak",
+        kurs="4,32",
+        tabela="041/A/NBP/2026",
+        data_kursu="2026-06-30",
+        termin_dni="7",
+    )
+
+    assert odp.status_code == 200
+    assert "Zapisano" in odp.text
+    cel = (
+        ustawienia.cfg.sciezka("biezace")
+        / "2026"
+        / "wezwania"
+        / "FV_2026_1-wezwanie-2026-07-19.pdf"
+    )
+    assert cel.is_file()
+    assert cel.read_bytes().startswith(b"%PDF-")
+    assert liczba_dziennika(baza_ksiegowa, "wezwanie_wystawiono") == przed + 1
+    wpis = baza_ksiegowa.execute(
+        "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'wezwanie_wystawiono' "
+        "ORDER BY id DESC LIMIT 1"
+    ).fetchone()[0]
+    assert '"kurs_tabela": "041/A/NBP/2026"' in wpis
+
+    # Powtórka tego samego tokena NIE wystawia drugiego dokumentu.
+    powtorka = _post(
+        klient,
+        csrf_sesji,
+        f"/faktury-sprzedaz/{faktura_id}/wezwanie/wystaw",
+        na_dzien=NA_DZIEN,
+        rekompensata="tak",
+        kurs="4,32",
+        tabela="041/A/NBP/2026",
+        data_kursu="2026-06-30",
+        termin_dni="7",
+    )
+    assert "wcześniej" in powtorka.text or "powtórka" in powtorka.text.lower() or "To wynik" in powtorka.text
+    assert liczba_dziennika(baza_ksiegowa, "wezwanie_wystawiono") == przed + 1
+
+
+def test_propozycja_pokazuje_odsetki_okresami_i_dzien_kursu(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, tmp_path
+):
+    faktura_id = _zasiej_nieoplacona(ustawienia, baza_ksiegowa, tmp_path)
+
+    odp = klient.get(f"/faktury-sprzedaz/{faktura_id}/wezwanie?na_dzien={NA_DZIEN}")
+
+    assert odp.status_code == 200
+    # 1000 zł * 13,75% * 19 dni / 365 = 7,16 zł; okresy rozdzielone stawkami
+    # obwieszczeń (30.06: 14%, od 01.07: 13,75%).
+    assert "13,75%" in odp.text
+    assert "14,00%" in odp.text
+    assert "7,54 zł" in odp.text
+    assert "40 euro" in odp.text
+    assert "2026-06-01" in odp.text
+    assert 'action="/faktury-sprzedaz/' + str(faktura_id) + '/wezwanie/wystaw"' in odp.text
+
+
+def test_odmowa_przed_terminem_to_400_bez_pliku_i_bez_dziennika(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, tmp_path
+):
+    faktura_id = _zasiej_nieoplacona(ustawienia, baza_ksiegowa, tmp_path)
+    przed = liczba_dziennika(baza_ksiegowa, "wezwanie_wystawiono")
+
+    odp = _post(
+        klient,
+        csrf_sesji,
+        f"/faktury-sprzedaz/{faktura_id}/wezwanie/wystaw",
+        na_dzien="2026-06-30",
+    )
+
+    assert odp.status_code == 400
+    assert "nie jest jeszcze po terminie" in odp.text
+    assert not (
+        ustawienia.cfg.sciezka("biezace") / "2026" / "wezwania"
+    ).exists() or not any((ustawienia.cfg.sciezka("biezace") / "2026" / "wezwania").iterdir())
+    assert liczba_dziennika(baza_ksiegowa, "wezwanie_wystawiono") == przed
+
+
+def test_rekompensata_bez_zatwierdzonego_kursu_to_400(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, tmp_path
+):
+    faktura_id = _zasiej_nieoplacona(ustawienia, baza_ksiegowa, tmp_path)
+
+    odp = _post(
+        klient,
+        csrf_sesji,
+        f"/faktury-sprzedaz/{faktura_id}/wezwanie/wystaw",
+        na_dzien=NA_DZIEN,
+        rekompensata="tak",
+    )
+
+    assert odp.status_code == 400
+    assert "kursu" in odp.text
+
+
+def test_przycisk_wezwania_jest_na_szczegolach_faktury(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, tmp_path
+):
+    faktura_id = _zasiej_nieoplacona(ustawienia, baza_ksiegowa, tmp_path)
+
+    odp = klient.get(f"/faktury-sprzedaz/{faktura_id}")
+
+    assert odp.status_code == 200
+    assert f"/faktury-sprzedaz/{faktura_id}/wezwanie" in odp.text
+    assert "Wezwanie do zapłaty" in odp.text

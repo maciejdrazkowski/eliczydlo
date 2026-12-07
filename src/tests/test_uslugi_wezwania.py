@@ -1,0 +1,382 @@
+"""Testy `uslugi.wezwania`: bramka odmów przed zapisem, wystawienie PDF
+z wpisem `wezwanie_wystawiono` w dzienniku zdarzeń i zatwierdzony kurs
+rekompensaty. Fakturę zasiewa się jak `faktury.wystaw` zostawia ją:
+wiersz w bazie, plik FA(3) na dysku i wiersze pozycji, żeby
+`odtworz_z_bazy` miał z czego czytać."""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.bledy import FakturyError, NieprawidloweDaneError
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
+from eliczydlo.faktury.odtworz import buduj_fa3
+from eliczydlo.uslugi import wezwania
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+
+NA_DZIEN = date(2026, 7, 19)
+TERMIN = date(2026, 6, 30)
+
+
+@pytest.fixture
+def conn(tmp_path: Path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+@pytest.fixture
+def cfg(tmp_path: Path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "cron"},
+            "firma": {"nazwa": "Testowa", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
+            "podatnik": {
+                "imie": "Jan",
+                "nazwisko": "Testowy",
+                "data_urodzenia": date(1980, 1, 1),
+                "email": "jan@testowy.pl",
+            },
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1)},
+            "podatki": {
+                "kod_urzedu_skarbowego": "2213",
+                "nip_pracodawcow": ["9999999999"],
+            },
+            "jpk": {"kwota_przychodu_2024": "1000"},
+            "sciezki": {"baza_danych": "dane/k.db", "eksport": "dane/eksport", "biezace": "biezace"},
+        },
+    )
+
+
+_SPRZEDAWCA = Podmiot(
+    nip=NIP_TESTOWY,
+    nazwa="kowalski.example Jan Kowalski",
+    adres_l1="ul. Testowa 1",
+    adres_l2="00-001 Warszawa",
+)
+_NABYWCA = Podmiot(
+    nip="1111111111",
+    nazwa="Gmina Testowa",
+    adres_l1="ul. Urzędowa 5",
+    adres_l2="00-002 Testowo",
+)
+_WYTWORZENIE = datetime(2026, 8, 25, 12, 0, 0)
+
+
+def _zasiej_fakture(
+    conn: sqlite3.Connection,
+    tmp_path: Path,
+    *,
+    numer: str = "FV/2026/7/1",
+    status: str = "przyjeta",
+    z_terminem: bool = True,
+    brutto: str = "1000.00",
+    iban: str | None = "PL61109010140000071219812874",
+) -> int:
+    dane = DaneFaktury(
+        numer=numer,
+        data_wystawienia=date(2026, 6, 10),
+        data_sprzedazy=date(2026, 6, 10),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=_SPRZEDAWCA,
+        nabywca=_NABYWCA,
+        tryb_vat="zwolniony_113",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Usługa",
+                ilosc=Decimal("1"),
+                jm="szt",
+                cena_netto=Decimal("1000.00"),
+                stawka_vat="zw",
+            ),
+        ),
+        termin_platnosci=TERMIN if z_terminem else None,
+    )
+    sciezka_xml = tmp_path / f"{numer.replace('/', '_')}.xml"
+    sciezka_xml.write_bytes(buduj_fa3(dane, data_wytworzenia=_WYTWORZENIE))
+    nr_w_roku = int(
+        conn.execute(
+            "SELECT COALESCE(MAX(nr_w_roku), 0) + 1 FROM faktura_sprzedazy WHERE rok = 2026"
+        ).fetchone()[0]
+    )
+    kursor = conn.execute(
+        """
+        INSERT INTO faktura_sprzedazy (
+            numer, rok, nr_w_roku, data_wystawienia, sprzedawca_nip,
+            nabywca_nip, nabywca_nazwa, nabywca_adres, tryb_vat, netto, vat,
+            brutto, status, sciezka_xml, rachunek_bankowy_iban
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            numer, 2026, nr_w_roku, "2026-06-10", NIP_TESTOWY, _NABYWCA.nip,
+            _NABYWCA.nazwa, "ul. Urzędowa 5, 00-002 Testowo", "zwolniony_113",
+            brutto, "0.00", brutto, status, str(sciezka_xml), iban,
+        ),
+    )
+    faktura_id = int(kursor.lastrowid or 0)
+    conn.execute(
+        """
+        INSERT INTO pozycja_faktury_sprzedazy (
+            faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto,
+            stawka_vat, kwota_vat, wartosc_brutto, zalacznik_15
+        ) VALUES (?, 1, 'Usługa', '1', 'szt', '1000.00', '1000.00', 'zw',
+                  '0.00', '1000.00', 0)
+        """,
+        (faktura_id,),
+    )
+    conn.commit()
+    return faktura_id
+
+
+def test_przygotuj_liczy_odsetki_przez_okna_obwieszczen_i_prog_rekompensaty(
+    conn, cfg, tmp_path
+):
+    faktura_id = _zasiej_fakture(conn, tmp_path)
+
+    propozycja = wezwania.przygotuj(
+        cfg, conn, faktura_id, NA_DZIEN, kontekst=kontekst_testowy()
+    )
+
+    assert propozycja.numer == "FV/2026/7/1"
+    assert propozycja.zaleglosc == Decimal("1000.00")
+    assert propozycja.termin_platnosci == TERMIN
+    assert propozycja.dzien_pobrania_kursu == date(2026, 6, 1)
+    assert propozycja.rekompensata_euro == Decimal("40")
+    # 1000 * 14% * 1 / 365 = 0,38; 1000 * 13,75% * 19 / 365 = 7,15.
+    assert [(o.dni, o.stopa, o.kwota) for o in propozycja.odsetki.okresy] == [
+        (1, Decimal("0.14"), Decimal("0.38")),
+        (19, Decimal("0.1375"), Decimal("7.16")),
+    ]
+    assert propozycja.odsetki.suma == Decimal("7.54")
+
+
+def test_przygotuj_odmawia_przed_terminem_i_przyszlego_dnia(conn, cfg, tmp_path):
+    faktura_id = _zasiej_fakture(conn, tmp_path)
+
+    with pytest.raises(FakturyError, match="nie jest jeszcze po terminie"):
+        wezwania.przygotuj(
+            cfg, conn, faktura_id, TERMIN, kontekst=kontekst_testowy()
+        )
+    with pytest.raises(NieprawidloweDaneError, match="przyszłości"):
+        wezwania.przygotuj(
+            cfg, conn, faktura_id, date(2030, 1, 1), kontekst=kontekst_testowy()
+        )
+
+
+def test_przygotuj_odmawia_dla_szkicu(conn, cfg, tmp_path):
+    faktura_id = _zasiej_fakture(conn, tmp_path, status="robocza")
+
+    with pytest.raises(FakturyError, match="robocza"):
+        wezwania.przygotuj(
+            cfg, conn, faktura_id, NA_DZIEN, kontekst=kontekst_testowy()
+        )
+
+
+def test_przygotuj_odmawia_dla_oplaconej_faktury(conn, cfg, tmp_path):
+    """Opłacona = ma pozycję wyciągu przypiętą przez dopasowanie —
+    ten sam predykat co raport rozrachunków."""
+    faktura_id = _zasiej_fakture(conn, tmp_path)
+    conn.execute(
+        """
+        INSERT INTO wyciag_pozycja (
+            rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku,
+            typ_zrodla, hash_pozycji, faktura_sprzedazy_id
+        ) VALUES ('PL61', '2026-07-05', '1000.00', 'zapłata', 'w.mt940',
+                  'mt940', 'hash-1', ?)
+        """,
+        (faktura_id,),
+    )
+    conn.commit()
+
+    with pytest.raises(FakturyError, match="wpłatę"):
+        wezwania.przygotuj(
+            cfg, conn, faktura_id, NA_DZIEN, kontekst=kontekst_testowy()
+        )
+
+
+def test_przygotuj_odmawia_bez_terminu_w_dokumencie(conn, cfg, tmp_path):
+    faktura_id = _zasiej_fakture(conn, tmp_path, z_terminem=False)
+
+    with pytest.raises(FakturyError, match="terminu płatności"):
+        wezwania.przygotuj(
+            cfg, conn, faktura_id, NA_DZIEN, kontekst=kontekst_testowy()
+        )
+
+
+def test_przygotuj_odmawia_bez_rachunku_do_zaplaty(conn, cfg, tmp_path):
+    faktura_id = _zasiej_fakture(conn, tmp_path, iban=None)
+
+    with pytest.raises(FakturyError, match="rachunku"):
+        wezwania.przygotuj(
+            cfg, conn, faktura_id, NA_DZIEN, kontekst=kontekst_testowy()
+        )
+
+
+def test_rachunek_z_faktury_a_bez_niej_z_kartoteki(conn, cfg, tmp_path):
+    """Snapshot faktury wygrywa z kartoteką; faktura bez zapisanego
+    rachunku bierze rachunek domyślny z kartoteki (wezwanie jest nowym
+    dokumentem wierzyciela, nie przedrukiem)."""
+    z_faktury = _zasiej_fakture(conn, tmp_path, iban="PL11111111111111111111111111")
+    propozycja = wezwania.przygotuj(
+        cfg, conn, z_faktury, NA_DZIEN, kontekst=kontekst_testowy()
+    )
+    assert propozycja.rachunek == "PL11111111111111111111111111"
+
+    z_kartoteki = _zasiej_fakture(
+        conn, tmp_path, numer="FV/2026/7/2", iban=None
+    )
+    conn.execute(
+        """
+        INSERT INTO rachunek_bankowy (
+            wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban,
+            nazwa_banku, waluta, zrodlo, aktywny, domyslny
+        ) VALUES ('wlasny', ?, 'Testowa', 'PL22111111111111111111111111',
+                  'Bank Kartoteki', 'PLN', 'test', 1, 1)
+        """,
+        (NIP_TESTOWY,),
+    )
+    conn.commit()
+    propozycja2 = wezwania.przygotuj(
+        cfg, conn, z_kartoteki, NA_DZIEN, kontekst=kontekst_testowy()
+    )
+    assert propozycja2.rachunek == "PL22111111111111111111111111"
+
+
+def test_wystaw_zapisuje_pdf_i_wpis_dziennika_bez_rekompensaty(conn, cfg, tmp_path):
+    faktura_id = _zasiej_fakture(conn, tmp_path)
+    przed = int(
+        conn.execute(
+            "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'wezwanie_wystawiono'"
+        ).fetchone()[0]
+    )
+
+    wynik = wezwania.wystaw(
+        cfg,
+        conn,
+        faktura_id,
+        na_dzien=NA_DZIEN,
+        kontekst=kontekst_testowy(),
+    )
+
+    assert wynik.sciezka.is_file()
+    assert wynik.sciezka.read_bytes().startswith(b"%PDF-")
+    assert wynik.zaleglosc == Decimal("1000.00")
+    assert wynik.odsetki == Decimal("7.54")
+    assert wynik.rekompensata is None
+    assert wynik.razem == Decimal("1007.54")
+    assert wynik.termin_zaplaty == NA_DZIEN + timedelta(days=7)
+    assert wynik.sciezka == cfg.sciezka("biezace") / "2026" / "wezwania" / (
+        "FV_2026_7_1-wezwanie-2026-07-19.pdf"
+    )
+    po = int(
+        conn.execute(
+            "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'wezwanie_wystawiono'"
+        ).fetchone()[0]
+    )
+    assert po == przed + 1
+
+
+def test_wystaw_z_rekompensata_wymaga_zatwierdzonego_kursu(conn, cfg, tmp_path):
+    """Kurs bez tabeli albo bez dnia publikacji nie da się sprawdzić
+    względem tabel NBP — odmowa PRZED liczeniem i przed zapisem."""
+    faktura_id = _zasiej_fakture(conn, tmp_path)
+
+    with pytest.raises(NieprawidloweDaneError, match="kursu euro"):
+        wezwania.wystaw(
+            cfg, conn, faktura_id, na_dzien=NA_DZIEN, z_rekompensata=True,
+            kurs_tekst="", tabela="041/A/NBP/2026", data_kursu_tekst="2026-06-30",
+            kontekst=kontekst_testowy(),
+        )
+    with pytest.raises(NieprawidloweDaneError, match="tabeli NBP"):
+        wezwania.wystaw(
+            cfg, conn, faktura_id, na_dzien=NA_DZIEN, z_rekompensata=True,
+            kurs_tekst="4,32", tabela="", data_kursu_tekst="2026-06-30",
+            kontekst=kontekst_testowy(),
+        )
+    with pytest.raises(NieprawidloweDaneError, match="RRRR-MM-DD"):
+        wezwania.wystaw(
+            cfg, conn, faktura_id, na_dzien=NA_DZIEN, z_rekompensata=True,
+            kurs_tekst="4,32", tabela="041/A/NBP/2026", data_kursu_tekst="30.06.2026",
+            kontekst=kontekst_testowy(),
+        )
+    with pytest.raises(NieprawidloweDaneError, match="nie jest dodatni"):
+        wezwania.wystaw(
+            cfg, conn, faktura_id, na_dzien=NA_DZIEN, z_rekompensata=True,
+            kurs_tekst="0,00", tabela="041/A/NBP/2026", data_kursu_tekst="2026-06-30",
+            kontekst=kontekst_testowy(),
+        )
+
+
+def test_wystaw_z_rekompensata_przelicza_euro_na_zl_i_wpisuje_kurs_do_dziennika(
+    conn, cfg, tmp_path
+):
+    faktura_id = _zasiej_fakture(conn, tmp_path)
+
+    wynik = wezwania.wystaw(
+        cfg,
+        conn,
+        faktura_id,
+        na_dzien=NA_DZIEN,
+        z_rekompensata=True,
+        kurs_tekst="4,32",
+        tabela="041/A/NBP/2026",
+        data_kursu_tekst="2026-06-30",
+        kontekst=kontekst_testowy(),
+    )
+
+    assert wynik.rekompensata == Decimal("172.80")
+    assert wynik.razem == Decimal("1180.34")
+    assert wynik.kurs == "4,32"
+    assert wynik.kurs_tabela == "041/A/NBP/2026"
+    assert wynik.kurs_dzien == date(2026, 6, 30)
+    wpis = conn.execute(
+        "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'wezwanie_wystawiono' "
+        "ORDER BY id DESC LIMIT 1"
+    ).fetchone()[0]
+    assert '"kurs_tabela": "041/A/NBP/2026"' in wpis
+    assert '"kurs": "4.32"' in wpis
+
+
+def test_wystaw_odmowa_nie_zostawia_sladu(conn, cfg, tmp_path):
+    """Reguła twarda 8: wszystkie odmowy stoją PRZED transakcją i zapisem,
+    więc odmówione wystawienie nie zostawia ani pliku, ani wpisu."""
+    faktura_id = _zasiej_fakture(conn, tmp_path)
+    zmiany_przed = conn.total_changes
+    wpisow_przed = int(
+        conn.execute("SELECT count(*) FROM dziennik_zdarzen").fetchone()[0]
+    )
+
+    with pytest.raises(FakturyError):
+        wezwania.wystaw(
+            cfg, conn, faktura_id, na_dzien=TERMIN, kontekst=kontekst_testowy()
+        )
+
+    assert conn.total_changes == zmiany_przed
+    assert (
+        int(conn.execute("SELECT count(*) FROM dziennik_zdarzen").fetchone()[0])
+        == wpisow_przed
+    )
+
+
+def test_opis_wyniku_mowi_co_zapisano(conn, cfg, tmp_path):
+    faktura_id = _zasiej_fakture(conn, tmp_path)
+    wynik = wezwania.wystaw(
+        cfg, conn, faktura_id, na_dzien=NA_DZIEN, kontekst=kontekst_testowy()
+    )
+
+    opis = wezwania.opis_wyniku(wynik)
+
+    assert "FV/2026/7/1" in opis
+    assert "wezwanie_wystawiono" in opis
+    assert str(wynik.sciezka) in opis
