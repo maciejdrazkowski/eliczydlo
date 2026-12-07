@@ -164,6 +164,64 @@ def otworz_baze(
     return conn
 
 
+def otworz_baze_do_odczytu(cfg: Konfiguracja) -> sqlite3.Connection:
+    """Baza podmiotu tylko do odczytu, dla serwera MCP (`eliczydlo mcp`).
+
+    Nic tu nie zapisuje: bez `db.polacz` (ten ustawia WAL, czyli zapis),
+    bez `db.migruj`, bez `zapewnij_podmiot` i bez zakładania pliku. Brak
+    pliku, oczekujące migracje, baza nowsza niż program i plik, który nie jest
+    bazą programu, to odmowa z komunikatem. Połączenie `mode=ro`, a nie
+    `immutable=1`: baza pracuje w WAL, więc `immutable` czytałoby plik główny
+    z pominięciem `-wal` i mogło zwrócić stan sprzed ostatnich zapisów.
+    Podmiot sprawdza dopiero `uslugi.wejscie.operacja` (`wymagaj_zgodny`),
+    też tylko odczytem.
+
+    Komunikaty nie zawierają ścieżek: wynik trafia do klienta MCP."""
+    adres = przeniesiono_na(cfg)
+    if adres is not None:
+        raise BazaError(
+            "Baza pracuje na innym komputerze ([tryb] przeniesiono_na w config.toml), "
+            "więc ta kopia programu jej nie czyta.\n"
+            "CO ZROBIĆ: pracuj przez komputer, na którym leży baza.",
+            kod="baza.baza_przeniesiona",
+        )
+    sciezka = cfg.sciezka("baza_danych")
+    if not sciezka.is_file():
+        raise BazaError(
+            "Plik bazy podmiotu nie istnieje. Serwer MCP nie zakłada nowej bazy.\n"
+            "CO ZROBIĆ: sprawdź [sciezki] baza_danych w config.toml; nową bazę "
+            "zakłada `eliczydlo serwis migruj`.",
+            kod="baza.baza_nieprzygotowana",
+        )
+    conn = sqlite3.connect(
+        f"{sciezka.resolve().as_uri()}?mode=ro", uri=True, isolation_level=None
+    )
+    try:
+        conn.execute("PRAGMA query_only = 1")
+        conn.execute(f"PRAGMA busy_timeout = {int(db.DOMYSLNY_BUSY_TIMEOUT_MS)}")
+        try:
+            oczekujace = db.oczekujace_migracje(conn)
+        except sqlite3.DatabaseError as exc:
+            raise BazaError(
+                "Plik bazy nie jest bazą programu albo nie da się go odczytać.\n"
+                "CO ZROBIĆ: sprawdź [sciezki] baza_danych w config.toml.",
+                kod="baza.nieczytelna",
+            ) from exc
+        if oczekujace:
+            raise BazaError(
+                f"Baza czeka na {len(oczekujace)} migracji ({', '.join(oczekujace)}). "
+                "Serwer MCP jej nie migruje.\n"
+                "CO ZROBIĆ: `eliczydlo serwis migruj` na komputerze z bazą "
+                "(robi zrzut przed migracją).",
+                kod="baza.baza_nieprzygotowana",
+            )
+        db.zapewnij_baze_nie_wyprzedzila_programu(conn)
+    except BaseException:
+        conn.close()
+        raise
+    return conn
+
+
 def migruj_z_zrzutem(
     cfg: Konfiguracja, *, zrodlo: ZrodloPolecenia
 ) -> tuple[sqlite3.Connection, list[str], Path | None]:

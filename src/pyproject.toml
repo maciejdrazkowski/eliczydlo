@@ -55,6 +55,13 @@ skany = [
     "opencv-python-headless>=4.10",
     "pillow>=10",
 ]
+# Lokalny serwer MCP na stdio (`eliczydlo mcp`), wyłącznie do odczytu:
+# oficjalny SDK protokołu (MIT). Opcjonalna jak `web` i `gui`, bo serwer,
+# okno i kolejka pakietu nie importują — importuje go dopiero polecenie.
+# Dolna granica to wersja, na której biegną testy (CI przypina mcp==1.30.0).
+mcp = [
+    "mcp>=1.30.0,<2",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

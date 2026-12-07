@@ -9636,6 +9636,17 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
 
+    # --- mcp ---
+    subparsers.add_parser(
+        "mcp",
+        help=(
+            "lokalny serwer MCP na stdio, wyłącznie do odczytu (KPiR, rejestry "
+            "VAT, podatki, terminy, skrzynka, kontrahenci) dla klientów MCP; "
+            "podłączenie opisuje docs/MCP-ODCZYT.md, "
+            "pakiet `mcp` instaluje się z katalogu src: pip install -e \".[mcp]\""
+        ),
+    )
+
     # --- web ---
     web_parser = subparsers.add_parser(
         "web", help="konto strony eliczydlo.kowalski.example (na serwerze, przez wrapper `eliczydlo`)"
@@ -9813,6 +9824,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
         from eliczydlo.klienci import wykonawca_zdalny
 
         return wykonawca_zdalny.uruchom(sciezka_config=args.config)
+
+    if args.polecenie == "mcp":
+        # Konsument adapterów odczytu, nie nowy adapter: okno i strona
+        # `mcp_serwer` nie znają, patrz docs/MCP-ODCZYT.md.
+        from eliczydlo.mcp import serwer as mcp_serwer
+
+        return mcp_serwer.uruchom(sciezka_config=args.config)
 
     if args.polecenie == "ksef" and getattr(args, "ksef_polecenie", None) == "pull":
         return _polecenie_ksef_pull(args)

@@ -406,8 +406,10 @@ def test_regula_2_zaden_modul_domenowy_nie_importuje_gui():
 
 
 #: Pakiety klientów (powłok) — domena nie ma prawa ich importować.
-#: `proxy` to osobny proces wyjścia workera, nie domena.
-_PAKIETY_KLIENTOW = ("klienci", "web", "worker", "konta", "proxy")
+#: `proxy` to osobny proces wyjścia workera, nie domena. `mcp` to serwer
+#: MCP na stdio (`eliczydlo mcp`): kolejny konsument adapterów
+#: `klienci/polecenia.py`, nie domena.
+_PAKIETY_KLIENTOW = ("klienci", "web", "worker", "konta", "proxy", "mcp")
 
 
 def _importowane_moduly(drzewo: ast.Module) -> set[str]:
@@ -2826,3 +2828,201 @@ def test_regula_20_przepuszcza_liste_i_lapacza(tmp_path):
         },
     )
     assert _naruszenia_20(korzen) == [], _naruszenia_20(korzen)
+
+# Reguła 21: serwer MCP (`eliczydlo mcp`) czyta wyłącznie odczyty
+#
+# Serwer MCP jest konsumentem adapterów `klienci/polecenia.py`. Rejestr
+# narzędzi trzyma nazwy adapterów, a funkcję bierze `getattr` dopiero przy
+# wywołaniu. Reguła pilnuje dwóch rzeczy: każdy adapter z rejestru leży na
+# `klienci.zdalne.ODCZYTY_LOKALNE` i nie na liście zapisów, a moduł serwera
+# importuje tylko to, czego odczyt potrzebuje. Narzędzie zapisu dopisane do
+# rejestru albo import kolejki czerwieni tę regułę.
+# ---------------------------------------------------------------------
+
+_MCP_SERWER = PACKAGE_ROOT / "mcp" / "serwer.py"
+
+#: Moduły pakietu, które serwer MCP może importować. Funkcje domenowe idą
+#: wyłącznie przez `klienci.polecenia`, a nazwy adapterów muszą być na liście
+#: odczytów (`_naruszenia_atrybutow_polecenia`).
+_MCP_DOZWOLONE_MODULY: frozenset[str] = frozenset(
+    {
+        "eliczydlo.bledy",
+        "eliczydlo.core.config",
+        "eliczydlo.core.kontekst",
+        "eliczydlo.klienci.polecenia",
+        "eliczydlo.klienci.sesja",
+        "eliczydlo.klienci.zdalne",
+        "eliczydlo.uslugi.wejscie",
+    }
+)
+#: `from X import Y`, gdzie X jest pakietem, bierze podmoduł `X.Y` (np.
+#: `from eliczydlo.klienci import polecenia`), więc tam sprawdza się `X.Y`.
+_MCP_PAKIETY: frozenset[str] = frozenset(
+    {"eliczydlo", "eliczydlo.core", "eliczydlo.klienci", "eliczydlo.uslugi"}
+)
+
+
+def _naruszenia_importow_mcp(drzewo: ast.Module) -> list[str]:
+    naruszenia = []
+    for node in ast.walk(drzewo):
+        if isinstance(node, ast.Import):
+            cele = [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            if node.module in _MCP_PAKIETY:
+                cele = [f"{node.module}.{alias.name}" for alias in node.names]
+            else:
+                cele = [node.module]
+        else:
+            continue
+        for cel in cele:
+            pakietowy = cel == "eliczydlo" or cel.startswith("eliczydlo.")
+            if pakietowy and cel not in _MCP_DOZWOLONE_MODULY:
+                naruszenia.append(f"linia {node.lineno}: import {cel}")
+    return naruszenia
+
+
+def _zapis_nazwy(wezel: ast.expr) -> str | None:
+    """`a.b.c` jako napis, gdy węzeł to łańcuch nazw i atrybutów."""
+    if isinstance(wezel, ast.Name):
+        return wezel.id
+    if isinstance(wezel, ast.Attribute):
+        czesc = _zapis_nazwy(wezel.value)
+        return None if czesc is None else f"{czesc}.{wezel.attr}"
+    return None
+
+
+def _nazwy_modulu_polecenia(drzewo: ast.Module) -> set[str]:
+    """Nazwy, pod którymi moduł sięga do `klienci.polecenia`: `polecenia`, pełna
+    ścieżka oraz aliasy importu (`from eliczydlo.klienci import polecenia as p`,
+    `import eliczydlo.klienci.polecenia as p`)."""
+    nazwy = {"polecenia", "eliczydlo.klienci.polecenia"}
+    for node in ast.walk(drzewo):
+        if isinstance(node, ast.ImportFrom) and node.level == 0:
+            if node.module == "eliczydlo.klienci":
+                nazwy.update(a.asname for a in node.names if a.name == "polecenia" and a.asname)
+        elif isinstance(node, ast.Import):
+            nazwy.update(
+                a.asname for a in node.names if a.name == "eliczydlo.klienci.polecenia" and a.asname
+            )
+    return nazwy
+
+
+def _naruszenia_atrybutow_polecenia(drzewo: ast.Module, odczyty: frozenset[str]) -> list[str]:
+    """Adapter spoza `odczyty` wzięty przez `klienci.polecenia` na cztery sposoby: atrybut
+    (także pod aliasem), `getattr(polecenia, "X")` ze stałym napisem, `from
+    eliczydlo.klienci.polecenia import X`. `getattr` z nazwą ze zmiennej nie jest
+    naruszeniem: nazwę sprawdza runtime w `_adapter_odczytu`."""
+    nazwy = _nazwy_modulu_polecenia(drzewo)
+    naruszenia: list[str] = []
+    for node in ast.walk(drzewo):
+        if isinstance(node, ast.Attribute):
+            if node.attr not in odczyty and _zapis_nazwy(node.value) in nazwy:
+                naruszenia.append(f"linia {node.lineno}: polecenia.{node.attr}")
+        elif isinstance(node, ast.Call):
+            if (
+                isinstance(node.func, ast.Name)
+                and node.func.id == "getattr"
+                and len(node.args) >= 2
+                and _zapis_nazwy(node.args[0]) in nazwy
+                and isinstance(node.args[1], ast.Constant)
+                and isinstance(node.args[1].value, str)
+                and node.args[1].value not in odczyty
+            ):
+                naruszenia.append(
+                    f"linia {node.lineno}: getattr(polecenia, {node.args[1].value!r})"
+                )
+        elif isinstance(node, ast.ImportFrom) and node.level == 0:
+            if node.module == "eliczydlo.klienci.polecenia":
+                naruszenia.extend(
+                    f"linia {node.lineno}: from eliczydlo.klienci.polecenia import {a.name}"
+                    for a in node.names
+                    if a.name not in odczyty
+                )
+    return naruszenia
+
+
+def _naruszenia_rejestru_mcp(narzedzia, odczyty, zapisy) -> list[str]:
+    nazwy = [narzedzie.nazwa for narzedzie in narzedzia]
+    naruszenia = [
+        f"narzędzie „{nazwa}” zdublowane"
+        for nazwa in sorted({n for n in nazwy if nazwy.count(n) > 1})
+    ]
+    for narzedzie in narzedzia:
+        if narzedzie.adapter not in odczyty or narzedzie.adapter in zapisy:
+            naruszenia.append(
+                f"{narzedzie.nazwa} -> {narzedzie.adapter}: adapter nie jest odczytem lokalnym"
+            )
+    return naruszenia
+
+
+def test_regula_21_serwer_importuje_tylko_odczyty():
+    """Reguła 21: `mcp/serwer.py` nie importuje kolejki ani modułu spoza
+    `_MCP_DOZWOLONE_MODULY`, a `polecenia.X` tylko dla odczytów lokalnych.
+
+    MUTACJA-DOWOD: `from eliczydlo.uslugi import kolejka` albo
+    `polecenia.dodaj_rachunek` w `mcp/serwer.py` — przypadki
+    `test_regula_21_mutacja_czerwieni`."""
+    from eliczydlo.klienci import zdalne
+
+    drzewo = _parsuj(_MCP_SERWER)
+    naruszenia = _naruszenia_importow_mcp(drzewo) + _naruszenia_atrybutow_polecenia(
+        drzewo, zdalne.ODCZYTY_LOKALNE
+    )
+    assert not naruszenia, "Serwer MCP sięga poza odczyty:\n  " + "\n  ".join(naruszenia)
+
+
+def test_regula_21_rejestr_narzedzi_tylko_odczyty_lokalne():
+    """Reguła 21: każde narzędzie z `NARZEDZIA` wskazuje adapter z
+    `ODCZYTY_LOKALNE`, a żaden nie jest adapterem zapisu.
+
+    MUTACJA-DOWOD: dopisanie `NarzedzieOdczytu(..., "dodaj_rachunek", ...)` do
+    `NARZEDZIA` w `mcp/serwer.py` czerwieni ten test."""
+    from eliczydlo.klienci import zdalne
+    from eliczydlo.mcp import serwer
+
+    naruszenia = _naruszenia_rejestru_mcp(serwer.NARZEDZIA, zdalne.ODCZYTY_LOKALNE, zdalne.ZAPISY)
+    assert not naruszenia, "Rejestr narzędzi MCP poza odczytami:\n  " + "\n  ".join(naruszenia)
+
+
+@pytest.mark.parametrize(
+    "tresc",
+    [
+        "from eliczydlo.uslugi import kolejka\n",
+        "import eliczydlo.uslugi.kolejka\n",
+        "from eliczydlo.klienci import polecenia\n\n\ndef zapisz():\n    return polecenia.dodaj_rachunek\n",
+        "from eliczydlo.klienci import polecenia as p\n\n\ndef zapisz():\n    return p.dodaj_rachunek\n",
+        "import eliczydlo.klienci.polecenia as p\n\n\ndef zapisz():\n    return p.dodaj_rachunek\n",
+        "from eliczydlo.klienci import polecenia\n\n\ndef zapisz():\n    return getattr(polecenia, 'dodaj_rachunek')\n",
+        "from eliczydlo.klienci.polecenia import dodaj_rachunek\n",
+    ],
+)
+def test_regula_21_mutacja_czerwieni(tresc):
+    from eliczydlo.klienci import zdalne
+
+    drzewo = ast.parse(tresc)
+    naruszenia = _naruszenia_importow_mcp(drzewo) + _naruszenia_atrybutow_polecenia(
+        drzewo, zdalne.ODCZYTY_LOKALNE
+    )
+    assert naruszenia, tresc
+
+
+def test_regula_21_rejestr_mutacja_czerwieni():
+    from eliczydlo.klienci import zdalne
+    from eliczydlo.mcp import serwer
+
+    zapis = serwer.NarzedzieOdczytu("zapisz_rachunek", "dodaj_rachunek", "Dodaje rachunek.")
+    assert _naruszenia_rejestru_mcp((zapis,), zdalne.ODCZYTY_LOKALNE, zdalne.ZAPISY)
+
+
+def test_regula_21_przepuszcza_odczyty():
+    from eliczydlo.klienci import zdalne
+
+    drzewo = ast.parse(
+        "from eliczydlo.klienci import polecenia, sesja\n"
+        "from eliczydlo.core import config as core_config\n"
+        "from eliczydlo.bledy import BladProgramuError\n\n\n"
+        "def czytaj(nazwa):\n"
+        "    return polecenia.pobierz_dane_pulpitu, getattr(polecenia, nazwa)\n"
+    )
+    assert _naruszenia_importow_mcp(drzewo) == []
+    assert _naruszenia_atrybutow_polecenia(drzewo, zdalne.ODCZYTY_LOKALNE) == []

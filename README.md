@@ -154,6 +154,8 @@ Dwie gotowe drogi dla użytkownika:
 
 Obie instrukcje sprawdza GitHub Actions na czystych maszynach (`instalator-windows.yml`, `serwer.yml`).
 
+Serwer MCP do odczytu (`eliczydlo mcp`, dla klientów MCP, np. aplikacji desktopowych) działa z kodu źródłowego, nie z instalatora. Opis podłączenia: [`docs/MCP-ODCZYT.md`](docs/MCP-ODCZYT.md).
+
 **Ze źródeł.** Wymagany jest Python 3.14. Zależności są przypięte w plikach `src/requirements*.lock`.
 
 ```bash

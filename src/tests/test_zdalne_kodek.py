@@ -706,7 +706,7 @@ def test_podklasy_wyjatkow_z_okna_tez_sa_w_rejestrze():
 def test_wszystkie_klasy_httpx_z_rodziny_request_error_sa_w_rejestrze():
     rejestr = set(kodek.klasy_wyjatkow())
     for podklasa in _podklasy(httpx.RequestError):
-        if podklasa.__module__.startswith("httpx"):
+        if podklasa.__module__.split(".")[0] == "httpx":
             assert podklasa in rejestr, kodek.nazwa_typu(podklasa)
 
 def test_odmowy_domenowe_strony_sa_w_rejestrze():

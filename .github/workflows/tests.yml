@@ -93,6 +93,11 @@ jobs:
         run: |
           python -m pip install -r requirements-web.lock
           python -m pip install --no-deps -e .
+          # Serwer MCP (`eliczydlo mcp`) to zależność opcjonalna, którą żaden
+          # zamek nie niesie; jego testy biegną w tym workflow, więc pakiet
+          # musi być zainstalowany jawnie. Wersja przypięta do tej, na której
+          # testy przechodzą: zakres z pyproject pozwoliłby CI na nowsze 1.x bez zmiany kodu.
+          python -m pip install "mcp==1.30.0"
 
       - name: Testy
         run: python -m pytest -q -p no:cacheprovider -rs --durations=15
@@ -200,6 +205,9 @@ jobs:
         run: |
           python -m pip install -r requirements-web.lock -r requirements-gui.lock
           python -m pip install --no-deps -e .
+          # mypy sprawdza `eliczydlo/mcp/`, które importuje pakiet `mcp`; bez
+          # niego import zgłosiłby brak modułu. Ta sama wersja co w jobie `testy`.
+          python -m pip install "mcp==1.30.0"
 
       - name: mypy
         run: |
