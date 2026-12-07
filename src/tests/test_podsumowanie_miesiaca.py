@@ -166,7 +166,7 @@ def _zobowiazanie(
 def test_tekst_podsumowania_zloty_wzorzec_calego_tekstu():
     """Pełny tekst z ręką liczonych danych: przychód urosł z 1000 do 2500
     (o 1500, czyli o 150,00%), koszty stoją w miejscu (300 -> 300), dochód
-    urosł o 1200 (o 120,00%), PIT spadł z 300 do 264 (o 36,00%). Pozycja
+    urosł o 1200 (o 120,00%), PIT spadł z 300 do 264 (o 36 zł, czyli o 12,00%). Pozycja
     bez kwoty kończy się na nazwie z powodem — bez terminu i przelewu."""
     sprawy = (
         PozycjaSkrzynki(
@@ -199,6 +199,7 @@ def test_tekst_podsumowania_zloty_wzorzec_calego_tekstu():
         stan_na=date(2026, 9, 2),
         wstepne=False,
         miesiac_zamkniety=True,
+        otwarte_wczesniejsze=(),
         ksiega=KwotyKsiegi(
             przychod=Decimal("2500.00"),
             koszty=Decimal("300.00"),
@@ -308,6 +309,7 @@ def test_ujemny_dochod_pisze_sie_strata():
         stan_na=date(2026, 9, 2),
         wstepne=False,
         miesiac_zamkniety=True,
+        otwarte_wczesniejsze=(),
         ksiega=KwotyKsiegi(
             przychod=Decimal("100.00"),
             koszty=Decimal("600.00"),
@@ -344,6 +346,7 @@ def test_tekst_podsumowania_miesiac_wstepny_i_pusty():
         stan_na=date(2026, 9, 2),
         wstepne=True,
         miesiac_zamkniety=False,
+        otwarte_wczesniejsze=(),
         ksiega=KwotyKsiegi(
             przychod=None,
             koszty=None,
@@ -398,11 +401,12 @@ def test_zamkniety_miesiac_akapity_z_recznie_policzonymi_kwotami(cfg_conn):
 
     assert dane.wstepne is True
     assert dane.miesiac_zamkniety is True
+    assert dane.otwarte_wczesniejsze == (LIPCIE,)
     assert akapity[0] == (
         "Podsumowanie miesiąca sierpień 2026. "
         "Miesiąc jest zamknięty, ale kwoty od początku roku obejmują "
-        "jeszcze otwarte wcześniejsze miesiące — sumy narastające i "
-        "policzone z nich podatki są wstępne."
+        "jeszcze otwarte wcześniejsze miesiące (2026-07). "
+        "Sumy narastające i policzone z nich podatki są wstępne."
     )
     assert akapity[1] == (
         "Przychód: 1500,00 zł, koszty: 200,00 zł, "
@@ -450,8 +454,8 @@ def test_zamkniety_miesiac_z_otwartym_wczesniejszym_ma_liczby_wstepne(cfg_conn):
     assert dane.tekst.split("\n\n")[0] == (
         "Podsumowanie miesiąca sierpień 2026. "
         "Miesiąc jest zamknięty, ale kwoty od początku roku obejmują "
-        "jeszcze otwarte wcześniejsze miesiące — sumy narastające i "
-        "policzone z nich podatki są wstępne."
+        "jeszcze otwarte wcześniejsze miesiące (2026-07). "
+        "Sumy narastające i policzone z nich podatki są wstępne."
     )
 
 
@@ -497,8 +501,8 @@ def test_zamkniety_miesiac_z_pustym_otwartym_wczesniejszym_ma_liczby_wstepne(cfg
     assert dane.tekst.split("\n\n")[0] == (
         "Podsumowanie miesiąca sierpień 2026. "
         "Miesiąc jest zamknięty, ale kwoty od początku roku obejmują "
-        "jeszcze otwarte wcześniejsze miesiące — sumy narastające i "
-        "policzone z nich podatki są wstępne."
+        "jeszcze otwarte wcześniejsze miesiące (2026-07). "
+        "Sumy narastające i policzone z nich podatki są wstępne."
     )
 
 
@@ -582,16 +586,72 @@ def test_firma_bez_vat_nie_dostaje_pozycji_vat(tmp_path: Path, status: str):
 
     assert [p.nazwa for p in dane.zobowiazania] == ["PIT-36L", "Składka zdrowotna"]
     assert "VAT" not in [p.nazwa for p in dane.porownania_zobowiazan]
-    assert (
-        "VAT nie dotyczy: firma nie jest czynnym podatnikiem VAT "
-        f"(status VAT: {status})."
-    ) in dane.uwagi
+    zdanie = {
+        "niezarejestrowany": (
+            "VAT nie dotyczy: firma nie jest czynnym podatnikiem VAT "
+            "(status VAT: niezarejestrowany)."
+        ),
+        "zwolniony": (
+            "Pozycji VAT nie podano z powodu statusu zwolnionego z VAT: art. 99 "
+            "ust. 7 ustawy o VAT zna wyjątki, których program nie sprawdza."
+        ),
+    }[status]
+    assert zdanie in dane.uwagi
     assert "JPK-V7M" not in dane.tekst
     assert "termin 2026-09-25" not in dane.tekst
     assert "VAT: 0,00 zł" not in dane.tekst
     razem = wynik.zaliczka_biezaca + wynik.skladka_zdrowotna
     assert dane.razem_tekst == f"{formatuj_kwote(razem)} zł"
     assert f"Do zapłaty: razem {formatuj_kwote(razem)} zł." in dane.tekst.split("\n\n")
+
+
+def test_status_vat_bierze_sie_z_konca_okresu(tmp_path: Path):
+    """Firma czynna do końca września, od października zwolniona. Sierpień
+    rozliczony jako czynny zachowuje pozycję VAT i termin JPK_V7M także dziś,
+    po zmianie statusu. Listopad, już po zmianie, pozycji nie ma. Status z dnia
+    wytworzenia zgubiłby pozycję sierpnia."""
+    _ustaw_config(tmp_path)
+    cfg = core_config.wczytaj(sciezka_config=str(tmp_path / "config.toml"))
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    try:
+        db.migruj(conn)
+        zasiej_zbieg_tytulow(conn)
+        oznacz_podmiot(conn)
+        podatki_profil.zapisz(
+            conn,
+            obowiazuje_od=date(2026, 1, 1),
+            forma_opodatkowania="liniowy",
+            status_vat="czynny",
+            czestotliwosc_jpk="miesieczna",
+            kod_urzedu_skarbowego="0202",
+            nazwa_urzedu="Urząd Skarbowy W Bolesławcu",
+            adres_urzedu="ul. Testowa 1",
+        )
+        podatki_profil.zaplanuj_zmiane(
+            conn,
+            obowiazuje_od=date(2026, 10, 1),
+            forma_opodatkowania="liniowy",
+            status_vat="zwolniony",
+            czestotliwosc_jpk="miesieczna",
+            kod_urzedu_skarbowego="0202",
+            nazwa_urzedu="Urząd Skarbowy W Bolesławcu",
+            adres_urzedu="ul. Testowa 1",
+        )
+        _wpis(conn, okres=LIPCIE, przychod="1000.00")
+        _wpis(conn, okres=OKRES, przychod="800.00", koszt="200.00")
+        _wpis(conn, okres="2026-11", przychod="500.00")
+        dzisiaj = date(2026, 12, 7)
+        sierpien = podsumowanie.dane_podsumowania(cfg, conn, OKRES, dzisiaj=dzisiaj)
+        listopad = podsumowanie.dane_podsumowania(cfg, conn, "2026-11", dzisiaj=dzisiaj)
+    finally:
+        conn.close()
+
+    assert "VAT" in [p.nazwa for p in sierpien.zobowiazania]
+    assert "termin 2026-09-25" in sierpien.tekst
+    assert "JPK-V7M" in sierpien.tekst
+    assert not any(u.startswith(("VAT nie dotyczy", "Pozycji VAT")) for u in sierpien.uwagi)
+    assert "VAT" not in [p.nazwa for p in listopad.zobowiazania]
+    assert any(u.startswith("Pozycji VAT nie podano") for u in listopad.uwagi)
 
 
 def test_porownania_zobowiazan_liczone_tymi_samymi_wywolaniami(cfg_conn):
@@ -676,6 +736,7 @@ def test_baner_mowi_prawdziwa_przyczyne_wstepnosci(wstepne, miesiac_zamkniety, o
         stan_na=date(2026, 9, 2),
         wstepne=wstepne,
         miesiac_zamkniety=miesiac_zamkniety,
+        otwarte_wczesniejsze=(LIPCIE,) if wstepne and miesiac_zamkniety else (),
         ksiega=KwotyKsiegi(
             przychod=None,
             koszty=None,
@@ -954,9 +1015,24 @@ def repo(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def test_cli_wypisuje_ten_sam_tekst_co_usluga(repo: Path, capsys):
+#: Dzień testu CLI. CLI nie ma `--na-dzien`, więc usługa czyta zegar sam;
+#: test podmienia zegar modułu na ten dzień, a oczekiwany tekst bierze go
+#: jawnie. Jeden dzień dla obu stron, niezależnie od zegara CI.
+_DZIEN_CLI = date(2026, 9, 1)
+
+
+class _ZegarTestu(date):
+    """`date`, którego `today()` zwraca `_DZIEN_CLI`."""
+
+    @classmethod
+    def today(cls) -> date:
+        return _DZIEN_CLI
+
+
+def test_cli_wypisuje_ten_sam_tekst_co_usluga(repo: Path, capsys, monkeypatch):
     """`podsumowanie miesiac` woła tę samą funkcję domenową, co okno i
     strona — wyjście jest dokładnie tekstem `DanePodsumowania.tekst`."""
+    monkeypatch.setattr(podsumowanie, "date", _ZegarTestu)
     cfg = core_config.wczytaj(sciezka_config=repo / "config.toml")
     conn = db.polacz(cfg.sciezka("baza_danych"))
     try:
@@ -964,9 +1040,7 @@ def test_cli_wypisuje_ten_sam_tekst_co_usluga(repo: Path, capsys):
         zasiej_zbieg_tytulow(conn)
         _wpis(conn, okres=LIPCIE, przychod="1000.00")
         _wpis(conn, okres=OKRES, przychod="700.00")
-        # Bez `dzisiaj`: obie strony biegną na tym samym zegarze CI (w
-        # tekście siedzą napisy typu „Po terminie od N dni”).
-        dane = podsumowanie.dane_podsumowania(cfg, conn, OKRES)
+        dane = podsumowanie.dane_podsumowania(cfg, conn, OKRES, dzisiaj=_DZIEN_CLI)
     finally:
         conn.close()
 

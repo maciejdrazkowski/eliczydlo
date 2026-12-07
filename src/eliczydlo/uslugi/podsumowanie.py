@@ -13,6 +13,7 @@ z funkcji, które program ma:
 | podatki i składki z terminami i rachunkami | `uslugi.rozliczenie.platnosci_miesiaca` (krok 6 — ta sama pozycja co ekran Płatności) |
 | porównanie z poprzednim miesiącem | te same funkcje dla miesiąca poprzedniego |
 | otwarte sprawy | `uslugi.skrzynka.skrzynka_pracy` |
+| status VAT (czy jest pozycja VAT) | `podatki.profil.status_vat_biezacy` na koniec okresu, a dla okresu trwającego na dziś |
 | czy miesiąc jest zamknięty | `kpir.zamkniecie.czy_zamkniety` dla miesiąca i każdego wcześniejszego od początku roku (albo od rozpoczęcia działalności) — oznaczenie „wstępne" dostaje miesiąc, gdy którykolwiek z nich jest otwarty |
 
 Tekst składa się z szablonów zdań (`tekst_podsumowania`) z liczb, które
@@ -39,6 +40,7 @@ okna i z wiersza poleceń, dokładnie jak `faktura_email`.
 
 from __future__ import annotations
 
+import calendar
 import contextlib
 import hashlib
 import io
@@ -138,6 +140,10 @@ class DanePodsumowania:
     #: `True` = SAM miesiąc jest zamknięty. Rozdziela powód `wstepne`,
     #: żeby pierwsze zdanie tekstu mówiło o prawdziwej przyczynie.
     miesiac_zamkniety: bool
+    #: Miesiące przed `okres` (od początku roku albo od rozpoczęcia działalności),
+    #: które nie są zamknięte, rosnąco. Zdanie o wstępności je wymienia, żeby
+    #: właściciel wiedział, który miesiąc zamknąć.
+    otwarte_wczesniejsze: tuple[str, ...]
     ksiega: KwotyKsiegi
     #: Pozycje kroku 6 (Płatności) — kwoty, terminy, odbiorcy i rachunki
     #: są w nich gotowe; pozycja z niepoliczoną kwotą niesie powód w
@@ -223,19 +229,27 @@ def _kwoty_do_okresu(
     return (przychod, koszty) if znaleziono else (None, None)
 
 
-def _wczesniejsze_otwarte(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> bool:
-    """`True`, gdy którykolwiek miesiąc od początku roku `okres` (albo od
-    rozpoczęcia działalności, jeśli ta jest późniejsza) PRZED `okres` nie jest
-    zamknięty — także pusty. Zamknięcie miesiąca nie wymaga zamknięcia
+def _wczesniejsze_otwarte(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
+) -> tuple[str, ...]:
+    """Miesiące (`RRRR-MM`, rosnąco) od początku roku `okres` (albo od
+    rozpoczęcia działalności, jeśli ta jest późniejsza) PRZED `okres`, które
+    nie są zamknięte, także puste. Zamknięcie miesiąca nie wymaga zamknięcia
     wcześniejszych, a pusty otwarty miesiąc może dostać wpis po wytworzeniu
     podsumowania i zmienić kwoty narastająco oraz zaliczkę PIT."""
     poczatek = max(f"{okres[:4]}-01", cfg.data_rozpoczecia.strftime("%Y-%m"))
+    otwarte: list[str] = []
     miesiac = _poprzedni(okres)
     while miesiac >= poczatek:
         if not kpir_zamkniecie.czy_zamkniety(conn, miesiac):
-            return True
+            otwarte.append(miesiac)
         miesiac = _poprzedni(miesiac)
-    return False
+    return tuple(reversed(otwarte))
+
+
+def _ostatni_dzien_okresu(okres: str) -> date:
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    return date(rok, miesiac, calendar.monthrange(rok, miesiac)[1])
 
 
 def _porownanie(
@@ -345,13 +359,14 @@ def dane_podsumowania(
 
     # VAT tylko dla czynnego podatnika. Dla pozostałych nie ma pozycji VAT,
     # terminu ani tytułu JPK_V7M, więc podsumowanie ich nie podaje, a „razem”
-    # składa z pozostałych pozycji.
-    status_vat = podatki_profil.status_vat_biezacy(cfg, conn, dzisiaj)
+    # składa z pozostałych pozycji. Status jest z końca okresu, a dla okresu,
+    # który trwa, z dziś: firma, która straciła status czynny później, zachowuje
+    # pozycję VAT w miesiącu, który go wymagał.
+    status_vat = podatki_profil.status_vat_biezacy(
+        cfg, conn, min(dzisiaj, _ostatni_dzien_okresu(okres))
+    )
     if status_vat != "czynny":
-        uwagi.append(
-            f"VAT nie dotyczy: firma nie jest czynnym podatnikiem VAT "
-            f"(status VAT: {status_vat})."
-        )
+        uwagi.append(_zdanie_bez_vat(status_vat))
         if zobowiazania:
             zobowiazania = tuple(p for p in zobowiazania if p.rodzaj != wplaty.RODZAJ_VAT)
             razem_tekst = _razem_pozycji(zobowiazania)
@@ -412,8 +427,9 @@ def dane_podsumowania(
     szkielet = DanePodsumowania(
         okres=okres,
         stan_na=dzisiaj,
-        wstepne=not zamkniety or otwarte_wczesniejsze,
+        wstepne=not zamkniety or bool(otwarte_wczesniejsze),
         miesiac_zamkniety=zamkniety,
+        otwarte_wczesniejsze=otwarte_wczesniejsze,
         ksiega=KwotyKsiegi(
             przychod=teraz[0] if teraz is not None else None,
             koszty=teraz[1] if teraz is not None else None,
@@ -505,6 +521,21 @@ def _zdanie_zobowiazania(pozycja: ZobowiazanieDoZaplaty) -> str:
     return zdanie
 
 
+def _zdanie_bez_vat(status: str) -> str:
+    """Zdanie o braku pozycji VAT. Status zwolniony to nie brak VAT w ogóle:
+    art. 99 ust. 7 ustawy o VAT zna wyjątki od zwolnienia z deklaracji, a
+    program ich nie sprawdza, więc zdanie mówi, że pozycji nie podano."""
+    if status == "zwolniony":
+        return (
+            "Pozycji VAT nie podano z powodu statusu zwolnionego z VAT: art. 99 "
+            "ust. 7 ustawy o VAT zna wyjątki, których program nie sprawdza."
+        )
+    return (
+        "VAT nie dotyczy: firma nie jest czynnym podatnikiem VAT "
+        f"(status VAT: {status})."
+    )
+
+
 def tekst_podsumowania(dane: DanePodsumowania) -> str:
     """Tekst z szablonów zdań — CZYSTA funkcja danych, bez zegara, bazy
     i sieci. Każda liczba w nim pochodzi z `DanePodsumowania`, czyli z
@@ -521,8 +552,8 @@ def tekst_podsumowania(dane: DanePodsumowania) -> str:
     elif dane.miesiac_zamkniety:
         stan = (
             "Miesiąc jest zamknięty, ale kwoty od początku roku obejmują "
-            "jeszcze otwarte wcześniejsze miesiące — sumy narastające i "
-            "policzone z nich podatki są wstępne."
+            f"jeszcze otwarte wcześniejsze miesiące ({', '.join(dane.otwarte_wczesniejsze)}). "
+            "Sumy narastające i policzone z nich podatki są wstępne."
         )
     else:
         stan = (

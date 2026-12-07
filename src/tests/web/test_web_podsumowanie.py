@@ -55,10 +55,10 @@ def test_podsumowanie_zgodne_z_adapterem(klient, csrf_sesji, ustawienia, baza_ks
         kontekst=kontekst(),
         dzisiaj=ustawienia.zegar().date(),
     )
-    # Miesiąc 2026-09 nie jest zamknięty — dopisek „wstępne” musi być na
-    # stronie, nie tylko w danych.
+    # Miesiąc 2026-09 nie jest zamknięty, więc dane są wstępne. Słowa
+    # „wstępne” na stronie nie sprawdzam: stoi też w tekście akapitu, więc
+    # asercja nic by nie dowodziła. Baner poniżej pokrywa stronę.
     assert dane.wstepne is True
-    assert "wstępne" in tekst
     # Baner strony to ten sam napis co w oknie (`DanePodsumowania.baner`).
     assert dane.baner in tekst
     for akapit in dane.tekst.split("\n\n"):
