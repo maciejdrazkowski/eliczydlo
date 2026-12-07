@@ -85,8 +85,9 @@ def test_okno_pokazuje_ten_sam_tekst_co_adapter_z_banerem_wstepne(
         qtbot.addWidget(ekran)
 
         ekran._pole_okres.setText(OKRES)
-        ekran._pokaz()
-        qtbot.waitUntil(lambda: ekran._dane is not None, timeout=5000)
+        with pomost_zadan.czekaj_na(qtbot, _POL_DANE):
+            ekran._pokaz()
+        assert ekran._dane is not None
 
         # Miesiąc lipiec nie jest zamknięty — baner mówi WSTĘPNE, a przyciski
         # PDF i e-mail stają się dostępne dopiero z danymi.
@@ -116,8 +117,9 @@ def test_blad_odczytu_zdejmuje_wynik_sprzed_bledu(qtbot, tmp_path, pomost_zadan)
         qtbot.addWidget(ekran)
 
         ekran._pole_okres.setText(OKRES)
-        ekran._pokaz()
-        qtbot.waitUntil(lambda: ekran._dane is not None, timeout=5000)
+        with pomost_zadan.czekaj_na(qtbot, _POL_DANE):
+            ekran._pokaz()
+        assert ekran._dane is not None
 
         ekran._blad(_POL_DANE, KonfiguracjaError("awaria odczytu"))
 

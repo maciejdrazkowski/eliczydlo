@@ -337,7 +337,7 @@ def dane_podsumowania(
     dochod = teraz[0] - teraz[1] if teraz is not None else None
     dochod_narastajaco = (
         przychod_narastajaco - koszty_narastajaco
-        if przychod_narastajaco is not None
+        if przychod_narastajaco is not None and koszty_narastajaco is not None
         else None
     )
 
@@ -563,7 +563,7 @@ def tekst_podsumowania(dane: DanePodsumowania) -> str:
     akapity.append(f"Podsumowanie miesiąca {nazwa}. {stan}")
 
     ksiega = dane.ksiega
-    if ksiega.przychod is None:
+    if ksiega.przychod is None or ksiega.koszty is None or ksiega.dochod is None:
         akapity.append(
             "Przychodu, kosztów i dochodu tego miesiąca nie podano, bo księga "
             "nie ma żadnego wpisu w tym miesiącu."
@@ -573,7 +573,11 @@ def tekst_podsumowania(dane: DanePodsumowania) -> str:
             f"Przychód: {formatuj_kwote(ksiega.przychod)} zł, koszty: "
             f"{formatuj_kwote(ksiega.koszty)} zł, {_wynik_ksiegi(ksiega.dochod)}."
         )
-    if ksiega.przychod_narastajaco is None:
+    if (
+        ksiega.przychod_narastajaco is None
+        or ksiega.koszty_narastajaco is None
+        or ksiega.dochod_narastajaco is None
+    ):
         akapity.append("Od początku roku księga nie ma żadnych kwot.")
     else:
         akapity.append(
@@ -675,7 +679,7 @@ def _buduj_pdf(dane: DanePodsumowania) -> bytes:
     ]
     for akapit in dane.tekst.split("\n\n"):
         elementy.append(Paragraph(escape(akapit).replace("\n", "<br/>"), tresc))
-    dokument.build(elementy)  # type: ignore[arg-type]
+    dokument.build(elementy)
     return bufor.getvalue()
 
 
