@@ -87,7 +87,7 @@ _OKNO_MARGINES = timedelta(hours=48)
 # godziny zwłoki nikogo nie kosztuje, a chroni przed najgorszym z trzech
 # możliwych wyników. Kto ma termin i nie może czekać — sprawdza fakturę w
 # aplikacji KSeF i używa `rozstrzygnij_recznie`.
-_KARENCJA = timedelta(minutes=30)
+KARENCJA_ROZSTRZYGANIA = timedelta(minutes=30)
 
 Rozstrzygniecie = Literal["doszla", "nie_doszla", "nierozstrzygniete"]
 
@@ -492,8 +492,8 @@ def rozstrzygnij(
             ostrzezenia_bezpieczenstwa=ostrzezenia_bezpieczenstwa,
         )
 
-    if teraz - rozpoczeto < _KARENCJA:
-        minuty = int(_KARENCJA.total_seconds() // 60)
+    if teraz - rozpoczeto < KARENCJA_ROZSTRZYGANIA:
+        minuty = int(KARENCJA_ROZSTRZYGANIA.total_seconds() // 60)
         return replace(
             _nierozstrzygniete(
                 proba,
@@ -556,6 +556,14 @@ def przyjmij_nr_ksef_z_sesji(
         nr_ksef = ksef_wyslij.nr_ksef_z_sesji(
             klient, cfg.ksef_base_url(srodowisko), sesja, session_ref, conn
         )
+    except httpx.TransportError as blad:
+        # Brak sieci nie dowodzi niczego: numer nie jest znany, więc faktura nie jest
+        # ani zaksięgowana, ani odrzucona. Wyjątek domenowy, który CLI pokazuje jako ODMOWA.
+        raise KsefError(
+            f"Nie udało się zapytać KSeF o numer faktury id={faktura_id} w sesji: {blad}. "
+            "Stan faktury nietknięty; ponów wznowienie, gdy połączenie wróci.",
+            kod="ksef.niedostepny_w_sesji",
+        ) from blad
     finally:
         if wlasny_klient:
             klient.close()

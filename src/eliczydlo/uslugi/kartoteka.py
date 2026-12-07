@@ -761,17 +761,25 @@ def zwiaz_plan_z_faktura(conn: sqlite3.Connection, plan_id: int, numer: str) -> 
                 f"Nie ma faktury o numerze {numer} do powiązania z planem nr {plan_id}.",
                 kod="kartoteka.brak_faktury",
             )
-        cur = conn.execute(
+        # Idempotentne: `zbuduj_dane` wołane drugi raz (po numerze, przy zapisie rachunku)
+        # trafia w ten sam związek. Wtedy nie ma zmiany i nie ma drugiego wpisu dziennika.
+        powiazana = conn.execute(
+            "SELECT faktura_id FROM plan_faktury WHERE id = ? AND status = 'wystawiana'",
+            (plan_id,),
+        ).fetchone()
+        if powiazana is None:
+            raise FakturyError(
+                f"Plan nr {plan_id} nie jest w trakcie wystawiania, więc nie wiąże się go z fakturą {numer}.",
+                kod="kartoteka.zly_stan_planu",
+            )
+        if powiazana[0] == wiersz[0]:
+            return
+        conn.execute(
             "UPDATE plan_faktury SET faktura_id = ?, "
             "zaktualizowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') "
             "WHERE id = ? AND status = 'wystawiana'",
             (wiersz[0], plan_id),
         )
-        if not cur.rowcount:
-            raise FakturyError(
-                f"Plan nr {plan_id} nie jest w trakcie wystawiania, więc nie wiąże się go z fakturą {numer}.",
-                kod="kartoteka.zly_stan_planu",
-            )
         dziennik.zapisz(
             conn,
             operacja="plan_faktury_powiazany",
@@ -801,8 +809,8 @@ def oznacz_wystawiana(conn: sqlite3.Connection, plan_id: int, *, kontekst: Konte
             if plan.status == "wystawiana":
                 raise FakturyError(
                     f"Plan nr {plan_id} ma wystawianie w toku bez wyniku — "
-                    "rozstrzygnij go jawnie: `faktury plan odrzuc --id "
-                    f"{plan_id}` (albo sprawdź, czy faktura nie powstała).",
+                    f"wznów go: `faktury plan wznow --id {plan_id}` (pyta KSeF, nie wysyła "
+                    "faktury ponownie).",
                     kod="kartoteka.plan_w_trakcie",
                 )
             if plan.status == "wystawiona":

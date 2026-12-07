@@ -122,6 +122,7 @@ from eliczydlo.kpir.widok import WierszKpir, wiersze_roku
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksef import certyfikaty as ksef_certyfikaty
 from eliczydlo.ksef import proba as ksef_proba
+from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from eliczydlo.ksef.pull import WynikPull
 from eliczydlo.ksef.widok import WierszFakturyZakupu, faktury_zakupu_roku
 from eliczydlo.kursy.nbp import WynikKursu
@@ -253,7 +254,7 @@ def eksportuj_ksiege(
 def pobierz_faktury_sprzedazy(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst
 ) -> tuple[WierszFaktury, ...]:
-    """WYJĄTEK 1 z sześciu od zasady „zero decyzji" tego pliku (lista
+    """WYJĄTEK 1 z pięciu od zasady „zero decyzji" tego pliku (lista
     w nagłówku modułu), z tego samego
     powodu co `wystaw_fakture` niżej: dwa tory księgowe mają DWIE różne
     funkcje usługowe liczące, czego fakturze brakuje, i żadna nie ma
@@ -280,7 +281,7 @@ def dokoncz_ksiegowanie(
     kontekst: Kontekst,
     termin: date | None = None,
 ) -> WynikDokonczenia | WynikDokonczeniaDekretacji:
-    """WYJĄTEK 2 z sześciu od zasady „zero decyzji" tego pliku (lista
+    """WYJĄTEK 2 z pięciu od zasady „zero decyzji" tego pliku (lista
     w nagłówku modułu).
 
     Te same dwie funkcje usługowe, co `faktury dokoncz-ksiegowanie`
@@ -456,7 +457,7 @@ def wystaw_fakture(
     tp: bool = False,
     http: httpx.Client | None = None,
 ) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
-    """WYJĄTEK 3 z sześciu od zasady „zero decyzji" tego pliku (lista
+    """WYJĄTEK 3 z pięciu od zasady „zero decyzji" tego pliku (lista
     w nagłówku modułu).
 
     Wystawienie faktury to jedyne miejsce, gdzie dwa tory księgowe mają
@@ -747,8 +748,8 @@ def wystaw_fakture_z_planu(
         if plan.status == "wystawiana":
             raise FakturyError(
                 f"Plan nr {plan_id} ma wystawianie w toku bez wyniku — "
-                f"rozstrzygnij go jawnie (`faktury plan odrzuc --id {plan_id}`) "
-                "albo sprawdź, czy faktura nie powstała.",
+                f"wznów go: `faktury plan wznow --id {plan_id}` (pyta KSeF, nie wysyła "
+                "faktury ponownie). Porzucić go nie da się, bo faktura mogła wyjść.",
                 kod="kartoteka.plan_w_trakcie",
             )
         if plan.status == "wystawiona":
@@ -873,6 +874,13 @@ class WynikWznowienia:
     opis: str
 
 
+def _zmieniono_przed_chwila(zaktualizowano_ts: str) -> bool:
+    """Czy plan zmieniono w ostatniej karencji rozstrzygania (30 minut). Zapis
+    `zaktualizowano_ts` jest w UTC w formacie `...Z`, jak w całej bazie."""
+    zmieniono = datetime.fromisoformat(zaktualizowano_ts.replace("Z", "+00:00"))
+    return datetime.now(UTC) - zmieniono < ksef_rozstrzygnij.KARENCJA_ROZSTRZYGANIA
+
+
 def wznow_plan_faktury(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -923,6 +931,20 @@ def wznow_plan_faktury(
     # sprzedaż pod nowym numerem.
     nie_doszla = False
     proba = ksef_proba.otwarta_proba(conn, faktura_id)
+    if proba is None:
+        # Bez otwartej próby wystawienie może wciąż trwać: między `oznacz_wystawiana`
+        # a `otworz_probe` biegnie numer, biała lista i budowa XML. Plan zmieniony
+        # w ostatniej karencji nie jest przerwany, więc wznowienie się wstrzymuje.
+        zmieniono = conn.execute(
+            "SELECT zaktualizowano_ts FROM plan_faktury WHERE id = ?", (plan_id,)
+        ).fetchone()[0]
+        if _zmieniono_przed_chwila(zmieniono):
+            raise FakturyError(
+                f"Plan nr {plan_id} zmieniono przed chwilą: wystawienie może wciąż trwać. "
+                "Wznów plan po upływie karencji (30 minut), gdy wystawienie przerwie się "
+                "albo dokończy. Faktury nie wysyłam ponownie.",
+                kod="kartoteka.wznow_wystawienie_trwa",
+            )
     if proba is not None:
         rozstrzygniecie = uslugi_ksef.rozstrzygnij_probe(
             cfg, conn, int(proba["id"]), kontekst=kontekst, http=http
@@ -985,9 +1007,27 @@ def wznow_plan_faktury(
             kody_gtu = rv_model.kody_gtu(plan.gtu or "")
         except ValueError as blad:
             raise BladFormularzaFakturyError("GTU", str(blad)) from blad
-        uslugi_faktury.dokoncz_ksiegowanie(
-            cfg, conn, faktura_id, kontekst=kontekst, gtu=frozenset(kody_gtu), tp=plan.tp
-        )
+        try:
+            uslugi_faktury.dokoncz_ksiegowanie(
+                cfg, conn, faktura_id, kontekst=kontekst, gtu=frozenset(kody_gtu), tp=plan.tp
+            )
+        except FakturyError as odmowa:
+            # Faktura JEST w KSeF, więc odmowa księgowania nie cofa planu ani nie
+            # wysyła drugi raz. Plan zostaje `wystawiana`, a wynik podaje polecenie,
+            # którym księgowanie zrobi się po usunięciu przyczyny (reguła 6: wynik, nie wyjątek).
+            if odmowa.kod != "faktury.w_zamknietym_miesiacu":
+                raise
+            return WynikWznowienia(
+                plan_id,
+                "wystawiana",
+                faktura_id,
+                numer,
+                f"Faktura {numer} jest w KSeF (numer {nr_ksef}), ale księgowania nie da się "
+                "zrobić w zamkniętym miesiącu. Plan zostaje `wystawiana` i nie wysyłam faktury "
+                "ponownie. Zaksięguj przychód ręcznie instrukcją storna z poprzedniego "
+                "komunikatu, a potem uruchom `faktury dokoncz-ksiegowanie --faktura "
+                f"{faktura_id}` albo ponów wznowienie planu, gdy miesiąc będzie otwarty.",
+            )
     uslugi_kartoteka.oznacz_wystawiona(
         conn, plan_id, faktura_id=faktura_id, numer=numer, kontekst=kontekst
     )
@@ -1608,7 +1648,7 @@ def zaksieguj_odpis(
     *,
     kontekst: Kontekst,
 ) -> WynikOdpisu | uslugi_ksiegi.WynikOdpisu:
-    """WYJĄTEK 4 z sześciu od zasady „zero decyzji" tego pliku (lista
+    """WYJĄTEK 4 z pięciu od zasady „zero decyzji" tego pliku (lista
     w nagłówku modułu;) — ten sam kształt co
     `wystaw_fakture` wyżej.
 
@@ -3399,7 +3439,7 @@ def domknij_miesiac(
     kontekst: Kontekst,
     okres: str,
 ) -> WynikDomknieciaMiesiaca:
-    """WYJĄTEK 5 z sześciu od zasady „zero decyzji" tego pliku (lista
+    """WYJĄTEK 5 z pięciu od zasady „zero decyzji" tego pliku (lista
     w nagłówku modułu;, /).
 
     Krok 7 z siedmiu ma DWIE różne czynności pod jednym przyciskiem:

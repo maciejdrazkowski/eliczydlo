@@ -376,6 +376,7 @@ SELECT
     f.numer             AS numer,
     f.rok               AS rok,
     f.data_wystawienia  AS data_wystawienia,
+    f.data_sprzedazy    AS data_sprzedazy,
     f.status            AS status,
     f.nr_ksef           AS nr_ksef,
     f.netto             AS netto,
@@ -453,6 +454,9 @@ def niezaksiegowane_w_ksiegach(conn: sqlite3.Connection) -> list[FakturaNiezaksi
                 numer=w["numer"],
                 rok=w["rok"],
                 data_wystawienia=data_wystawienia,
+                data_sprzedazy=(
+                    date.fromisoformat(w["data_sprzedazy"]) if w["data_sprzedazy"] is not None else None
+                ),
                 miesiac=miesiac,
                 status=w["status"],
                 nr_ksef=w["nr_ksef"],

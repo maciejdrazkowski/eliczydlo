@@ -8272,6 +8272,8 @@ def _polecenie_faktury_plan_podglad(args: argparse.Namespace) -> int:
     if plan.status == "czeka":
         print(f"  wystawienie: faktury wystaw-z-planu --plan {plan.id}")
         print(f"  odrzucenie:  faktury plan odrzuc --id {plan.id}")
+    elif plan.status == "wystawiana":
+        print(f"  wznowienie:  faktury plan wznow --id {plan.id} (pyta KSeF, nie wysyła ponownie)")
     return 0
 
 
