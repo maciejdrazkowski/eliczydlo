@@ -4,21 +4,22 @@
 (`uslugi.wezwania.PropozycjaWezwania` — ekran liczy je adapterem
 `przygotuj_wezwanie_do_zaplaty`, zanim dialog się otworzy) i zbiera
 decyzje człowieka: czy doliczyć rekompensatę za koszty odzyskiwania
-należności (art. 10 ustawy o przeciwdziałaniu nadmiernym opóźnieniom)
-i który kurs euro zatwierdza. Przycisk „Pobierz z NBP" woła ten sam
-adapter co CLI i strona (`polecenia.pobierz_kurs_nbp`) WYŁĄCZNIE na
-kliknięcie, dla waluty EUR i dnia podanego przez wyliczenie
-(`dzien_pobrania_kursu`: pierwszy dzień miesiąca wymagalności — moduł
-kursów zejdzie z publikacji na ostatni dzień roboczy miesiąca
-poprzedzającego wymagalność, czyli dokładnie kurs z art. 10 ust. 1a) —
-i PODSTAWIA propozycję do pól kursu i tabeli. Wystawienie dokumentu
-następuje dopiero po „Wystaw wezwanie"; program sam z siebie nie wpisuje
-pobranego kursu nigdzie."""
+należności (art. 10 ustawy o przeciwdziałaniu nadmiernym opóźnieniom),
+który kurs euro zatwierdza i czy potwierdza założenia wezwania (recenzja
+07.12, R3: dłużnik jest przedsiębiorcą, nie jest podmiotem publicznym ani
+leczniczym, wierzyciel spełnił świadczenie). Przycisk „Pobierz z NBP"
+woła ten sam adapter co CLI i strona (`polecenia.pobierz_kurs_nbp`)
+WYŁĄCZNIE na kliknięcie, dla waluty EUR i dnia podanego przez wyliczenie
+(`dzien_pobrania_kursu`), i PODSTAWIA propozycję do pól kursu, tabeli i
+dnia publikacji z odpowiedzi NBP. Wystawienie dokumentu następuje dopiero
+po „Wystaw wezwanie"; program sam z siebie nie wpisuje pobranego kursu
+nigdzie."""
 
 from __future__ import annotations
 
 from typing import Any
 
+from PySide6.QtCore import QDate
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -46,7 +47,7 @@ class WezwanieDoZaplatyDialog(QDialog):
     (ta sama funkcja co `faktury wezwanie-wystaw` i strona; reguła 4).
     Rekompensata wymaga trzech pól kursu — przycisk zatwierdzenia odmawia
     pracy z pustym kursem albo tabelą, zamiast liczyć „po cichu" bez
-    źródła."""
+    źródła. Wystawienie wymaga potwierdzenia założeń wezwania."""
 
     def __init__(
         self,
@@ -80,8 +81,19 @@ class WezwanieDoZaplatyDialog(QDialog):
         )
         podsumowanie.setWordWrap(True)
         uklad.addWidget(podsumowanie)
+        for uwaga in propozycja.ostrzezenia:
+            ostrzezenie = QLabel(f"Uwaga: {uwaga}")
+            ostrzezenie.setWordWrap(True)
+            uklad.addWidget(ostrzezenie)
+        zalozenia = QLabel(
+            "Założenia do potwierdzenia (program ich z faktury nie stwierdza):\n"
+            + "\n".join(f"• {zalozenie}" for zalozenie in propozycja.zalozenia)
+        )
+        zalozenia.setWordWrap(True)
+        uklad.addWidget(zalozenia)
 
         formularz = QFormLayout()
+        self._zalozenia = QCheckBox("Potwierdzam założenia wezwania powyżej")
         self._rekompensata = QCheckBox(
             f"Dolicz rekompensatę: {int(propozycja.rekompensata_euro)} euro "
             f"({propozycja.rekompensata_prog})"
@@ -96,6 +108,7 @@ class WezwanieDoZaplatyDialog(QDialog):
         self._etykieta_nbp = QLabel("")
         self._etykieta_nbp.setWordWrap(True)
         self._etykieta_nbp.setObjectName("kurs_nbp_wynik")
+        formularz.addRow(self._zalozenia)
         formularz.addRow(self._rekompensata)
         pasek_kurs = QHBoxLayout()
         pasek_kurs.addWidget(self._kurs)
@@ -120,7 +133,8 @@ class WezwanieDoZaplatyDialog(QDialog):
             "Pobiera kurs średni EUR z tabeli A NBP, z ostatniego dnia roboczego "
             "miesiąca poprzedzającego wymagalność (art. 10 ust. 1a ustawy o "
             "przeciwdziałaniu nadmiernym opóźnieniom). Podstawia PROPOZYCJĘ do "
-            "pól kursu i tabeli; do dokumentu trafia dopiero po „Wystaw wezwanie”."
+            "pól kursu, tabeli i dnia publikacji; do dokumentu trafia dopiero po "
+            "„Wystaw wezwanie”."
         )
         # Odpowiedzi wątku przychodzą ROZGŁOSZENIOWO; własny id + `przyjmij`
         # odsiewają cudze (ten sam wzorzec co dialog zakupu zagranicznego).
@@ -134,8 +148,8 @@ class WezwanieDoZaplatyDialog(QDialog):
     def _pobierz_kurs_nbp(self) -> None:
         """Pobranie kursu WYŁĄCZNIE na kliknięcie: waluta EUR jest tu
         stała (rekompensata liczy się w euro), a dzień podaje wyliczenie.
-        Wynik to podmiana pól kursu i tabeli — wystawienie i tak wymaga
-        zatwierdzenia dialogu."""
+        Wynik to podmiana pól kursu, tabeli i dnia publikacji — wystawienie
+        i tak wymaga zatwierdzenia dialogu."""
         self._przycisk_nbp.setEnabled(False)
         self._etykieta_nbp.setText("Pobieranie z api.nbp.pl…")
         dzien = self._propozycja.dzien_pobrania_kursu
@@ -162,25 +176,40 @@ class WezwanieDoZaplatyDialog(QDialog):
         assert isinstance(wynik, WynikKursu)
         if wynik.blad is None:
             # Podmiana pól to PROPOZYCJA od kliknięcia użytkownika: kurs
-            # wchodzi do wezwania dopiero z zatwierdzonym dialogiem.
+            # wchodzi do wezwania dopiero z zatwierdzonym dialogiem. Dzień
+            # publikacji idzie z tej samej odpowiedzi, żeby nie wpisać go ręcznie.
             self._kurs.setText(wynik.kurs_do_wpisania or "")
             self._tabela.setText(wynik.tabela or "")
+            if wynik.data_publikacji is not None:
+                self._data_kursu.setDate(
+                    QDate(
+                        wynik.data_publikacji.year,
+                        wynik.data_publikacji.month,
+                        wynik.data_publikacji.day,
+                    )
+                )
         self._etykieta_nbp.setText(wynik.komunikat)
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         self._przycisk_nbp.setEnabled(True)
         self._etykieta_nbp.setText(
             f"NIE POBRANO kursu: {wyjatek} Nic nie zostało wpisane; spróbuj "
-            "ponownie albo wpisz kurs i numer tabeli z tabeli A NBP ręcznie."
+            "ponownie albo wpisz kurs, numer tabeli i dzień publikacji z tabeli A NBP ręcznie."
         )
 
     def _wyrejestruj_bledy(self) -> None:
         self._watek.router_bledow.wyrejestruj(self._id_kurs_nbp)
 
     def _zatwierdz(self) -> None:
-        """Rekompensata bez kompletu trzech pól kursu jest odmową okna,
-        nie cichym pominięciem rekompensaty: właściciel ZAZNACZYŁ
-        checkbox — puste pola to raczej brak pobrania niż decyzja."""
+        """Wystawienie bez potwierdzenia założeń jest odmową okna. Rekompensata
+        bez kompletu trzech pól kursu jest odmową okna, nie cichym pominięciem
+        rekompensaty: właściciel ZAZNACZYŁ checkbox — puste pola to raczej
+        brak pobrania niż decyzja."""
+        if not self._zalozenia.isChecked():
+            self._etykieta_nbp.setText(
+                "Wystawienie wezwania wymaga potwierdzenia założeń (zaznacz pole powyżej)."
+            )
+            return
         if self._rekompensata.isChecked():
             if not self._kurs.text().strip() or not self._tabela.text().strip():
                 self._etykieta_nbp.setText(
@@ -215,4 +244,5 @@ class WezwanieDoZaplatyDialog(QDialog):
             "tabela": self._tabela.text().strip(),
             "data_kursu_tekst": dzien.isoformat() if dzien else "",
             "termin_dni": int(self._termin_dni.text().strip()),
+            "zalozenia_potwierdzone": self._zalozenia.isChecked(),
         }

@@ -3467,6 +3467,7 @@ def _polecenie_faktury_wezwanie_wystaw(args: argparse.Namespace) -> int:
                 tabela=args.tabela or "",
                 data_kursu_tekst=args.data_kursu or "",
                 termin_dni=args.termin_dni,
+                zalozenia_potwierdzone=args.potwierdzam_zalozenia,
                 kontekst=_kontekst(cfg, f"faktury wezwanie-wystaw {args.faktura}"),
             )
         # ValueError: odtworzenie XML z bazy i NieprawidloweDaneError (też ValueError).
@@ -9323,7 +9324,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--na-dzien",
         default=None,
         metavar="RRRR-MM-DD",
-        help="dzień naliczenia odsetek i wystawienia wezwania (bez niego dziś)",
+        help=(
+            "dzień naliczenia odsetek (bez niego dziś); datą wezwania i "
+            "początkiem terminu jest dzień wystawienia"
+        ),
     )
     wezwanie_wystaw_parser.add_argument(
         "--rekompensata",
@@ -9352,6 +9356,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
         default=7,
         metavar="DNI",
         help="termin zapłaty z wezwania, w dniach od wystawienia (domyślnie 7)",
+    )
+    wezwanie_wystaw_parser.add_argument(
+        "--potwierdzam-zalozenia",
+        action="store_true",
+        help=(
+            "potwierdzam założenia wezwania: dłużnik jest przedsiębiorcą, nie "
+            "jest podmiotem publicznym ani leczniczym, a wierzyciel spełnił "
+            "świadczenie (wymagane przy każdym wystawieniu)"
+        ),
     )
 
     # --- dokumenty ---

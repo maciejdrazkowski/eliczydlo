@@ -8,6 +8,9 @@
   {% if blad %}
   <p class="przytlumiony">{{ blad }}</p>
   {% else %}
+  {% for o in ostrzezenia %}
+  <p class="przytlumiony">Uwaga: {{ o }}</p>
+  {% endfor %}
   <p class="przytlumiony">Odsetki ustawowe za opóźnienie w transakcjach handlowych (art. 4 pkt 3 i art. 7 ustawy o przeciwdziałaniu nadmiernym opóźnieniom) liczone od dnia wymagalności do dnia naliczenia włącznie, stopa z obwieszczenia w Monitorze Polskim. Wyliczenie niczego nie zapisuje.</p>
   <table>
     <caption>Odsetki</caption>
@@ -27,15 +30,24 @@
   <form method="post" action="/faktury-sprzedaz/{{ f.id }}/wezwanie/wystaw" hx-post="/faktury-sprzedaz/{{ f.id }}/wezwanie/wystaw" hx-target="#wynik-wezwanie">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_wystaw }}">
-    <label for="na_dzien_wezwanie">Dzień naliczenia i wystawienia</label>
+    <label for="na_dzien_wezwanie">Dzień naliczenia odsetek (data wezwania: dzień wystawienia)</label>
     <input type="date" id="na_dzien_wezwanie" name="na_dzien" value="{{ na_dzien }}" required>
+    <fieldset>
+      <legend>Założenia wezwania (program ich nie stwierdza z faktury)</legend>
+      <ul>
+        {% for z in zalozenia %}
+        <li>{{ z }}</li>
+        {% endfor %}
+      </ul>
+      <label><input type="checkbox" name="zalozenia" value="tak" required> Potwierdzam założenia powyżej</label>
+    </fieldset>
     <label for="rekompensata_wezwanie">Dolicz rekompensatę (40/70/100 euro wg progu)</label>
     <input type="checkbox" id="rekompensata_wezwanie" name="rekompensata" value="tak">
     <label for="kurs_wezwanie">Kurs euro NBP (zatwierdzony)</label>
     <input type="text" id="kurs_wezwanie" name="kurs" placeholder="np. 4,3200" autocomplete="off">
     <label for="tabela_wezwanie">Numer tabeli NBP</label>
     <input type="text" id="tabela_wezwanie" name="tabela" placeholder="np. 041/A/NBP/2026" autocomplete="off">
-    <label for="data_kursu_wezwanie">Dzień publikacji tabeli</label>
+    <label for="data_kursu_wezwanie">Dzień publikacji tabeli (dzień z art. 10 ust. 1a)</label>
     <input type="date" id="data_kursu_wezwanie" name="data_kursu">
     <label for="termin_dni_wezwanie">Termin zapłaty z wezwania (dni od wystawienia)</label>
     <input type="number" id="termin_dni_wezwanie" name="termin_dni" min="1" value="7">

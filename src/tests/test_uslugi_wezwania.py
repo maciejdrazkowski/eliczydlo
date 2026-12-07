@@ -25,6 +25,13 @@ NA_DZIEN = date(2026, 7, 19)
 TERMIN = date(2026, 6, 29)
 
 
+def _wystaw(*args, **kwargs):
+    """Wystawienie z potwierdzonymi założeniami wezwania (recenzja 07.12, R3).
+    Odmowę bez potwierdzenia sprawdza osobny test."""
+    kwargs.setdefault("zalozenia_potwierdzone", True)
+    return wezwania.wystaw(*args, **kwargs)
+
+
 @pytest.fixture
 def conn(tmp_path: Path):
     polaczenie = db.polacz(tmp_path / "test.db")
@@ -263,7 +270,7 @@ def test_wystaw_zapisuje_pdf_i_wpis_dziennika_bez_rekompensaty(conn, cfg, tmp_pa
         ).fetchone()[0]
     )
 
-    wynik = wezwania.wystaw(
+    wynik = _wystaw(
         cfg,
         conn,
         faktura_id,
@@ -295,25 +302,25 @@ def test_wystaw_z_rekompensata_wymaga_zatwierdzonego_kursu(conn, cfg, tmp_path):
     faktura_id = _zasiej_fakture(conn, tmp_path)
 
     with pytest.raises(NieprawidloweDaneError, match="kursu euro"):
-        wezwania.wystaw(
+        _wystaw(
             cfg, conn, faktura_id, na_dzien=NA_DZIEN, z_rekompensata=True,
             kurs_tekst="", tabela="041/A/NBP/2026", data_kursu_tekst="2026-05-29",
             kontekst=kontekst_testowy(),
         )
     with pytest.raises(NieprawidloweDaneError, match="tabeli NBP"):
-        wezwania.wystaw(
+        _wystaw(
             cfg, conn, faktura_id, na_dzien=NA_DZIEN, z_rekompensata=True,
             kurs_tekst="4,32", tabela="", data_kursu_tekst="2026-05-29",
             kontekst=kontekst_testowy(),
         )
     with pytest.raises(NieprawidloweDaneError, match="RRRR-MM-DD"):
-        wezwania.wystaw(
+        _wystaw(
             cfg, conn, faktura_id, na_dzien=NA_DZIEN, z_rekompensata=True,
             kurs_tekst="4,32", tabela="041/A/NBP/2026", data_kursu_tekst="30.06.2026",
             kontekst=kontekst_testowy(),
         )
     with pytest.raises(NieprawidloweDaneError, match="nie jest dodatni"):
-        wezwania.wystaw(
+        _wystaw(
             cfg, conn, faktura_id, na_dzien=NA_DZIEN, z_rekompensata=True,
             kurs_tekst="0,00", tabela="041/A/NBP/2026", data_kursu_tekst="2026-05-29",
             kontekst=kontekst_testowy(),
@@ -325,7 +332,7 @@ def test_wystaw_z_rekompensata_przelicza_euro_na_zl_i_wpisuje_kurs_do_dziennika(
 ):
     faktura_id = _zasiej_fakture(conn, tmp_path)
 
-    wynik = wezwania.wystaw(
+    wynik = _wystaw(
         cfg,
         conn,
         faktura_id,
@@ -360,7 +367,7 @@ def test_wystaw_odmowa_nie_zostawia_sladu(conn, cfg, tmp_path):
     )
 
     with pytest.raises(FakturyError):
-        wezwania.wystaw(
+        _wystaw(
             cfg, conn, faktura_id, na_dzien=TERMIN, kontekst=kontekst_testowy()
         )
 
@@ -373,7 +380,7 @@ def test_wystaw_odmowa_nie_zostawia_sladu(conn, cfg, tmp_path):
 
 def test_opis_wyniku_mowi_co_zapisano(conn, cfg, tmp_path):
     faktura_id = _zasiej_fakture(conn, tmp_path)
-    wynik = wezwania.wystaw(
+    wynik = _wystaw(
         cfg, conn, faktura_id, na_dzien=NA_DZIEN, kontekst=kontekst_testowy()
     )
 
@@ -460,13 +467,96 @@ def test_nabywca_bez_nip_dostaje_odmowe_przed_zapisem(conn, cfg, tmp_path, zamie
     assert przygotowanie.value.kod == "wezwanie.brak_nip"
 
     with pytest.raises(FakturyError) as wystawienie:
-        wezwania.wystaw(
+        _wystaw(
             cfg, conn, faktura_id, na_dzien=NA_DZIEN, kontekst=kontekst_testowy()
         )
     assert wystawienie.value.kod == "wezwanie.brak_nip"
 
     assert not wezwania.sciezka_pliku(cfg, "FV/2026/7/1", NA_DZIEN).exists()
     assert conn.total_changes == zmiany_przed
+    assert (
+        int(conn.execute("SELECT count(*) FROM dziennik_zdarzen").fetchone()[0])
+        == wpisow_przed
+    )
+
+
+def _zasiej_korekte(conn: sqlite3.Connection, tmp_path: Path, faktura_id: int, status: str) -> None:
+    """Korekta FK do `faktura_id` w podanym statusie. Schemat (migracja 0041)
+    wymaga dla serii FK i `koryguje_fakture_id`, i `typ_korekty`."""
+    korekta_id = _zasiej_fakture(conn, tmp_path, numer="FK/2026/7/1", status=status)
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET seria = 'FK', koryguje_fakture_id = ?, typ_korekty = 1 "
+        "WHERE id = ?",
+        (faktura_id, korekta_id),
+    )
+    conn.commit()
+
+
+@pytest.mark.parametrize("status_korekty", ["wyslana", "przyjeta", "offline"])
+def test_korekta_w_obrocie_blokuje_wezwanie_przed_zapisem(conn, cfg, tmp_path, status_korekty):
+    """Recenzja 07.12, R2: korekta w obrocie zmienia zaległość, a program jej
+    nie przelicza, więc kwota z faktury pierwotnej byłaby nieprawdziwa.
+    Odmowa idzie przed jakimkolwiek zapisem."""
+    faktura_id = _zasiej_fakture(conn, tmp_path)
+    _zasiej_korekte(conn, tmp_path, faktura_id, status_korekty)
+    wpisow_przed = int(conn.execute("SELECT count(*) FROM dziennik_zdarzen").fetchone()[0])
+
+    with pytest.raises(FakturyError) as przygotowanie:
+        wezwania.przygotuj(cfg, conn, faktura_id, NA_DZIEN, kontekst=kontekst_testowy())
+    assert przygotowanie.value.kod == "wezwanie.skorygowana"
+
+    with pytest.raises(FakturyError) as wystawienie:
+        _wystaw(cfg, conn, faktura_id, na_dzien=NA_DZIEN, kontekst=kontekst_testowy())
+    assert wystawienie.value.kod == "wezwanie.skorygowana"
+
+    assert (
+        int(conn.execute("SELECT count(*) FROM dziennik_zdarzen").fetchone()[0])
+        == wpisow_przed
+    )
+
+
+def test_korekta_poza_obrotem_nie_blokuje_wezwania(conn, cfg, tmp_path):
+    """Szkic korekty nie wyszedł do nabywcy, więc zaległość się nie zmieniła."""
+    faktura_id = _zasiej_fakture(conn, tmp_path)
+    _zasiej_korekte(conn, tmp_path, faktura_id, "robocza")
+
+    propozycja = wezwania.przygotuj(cfg, conn, faktura_id, NA_DZIEN, kontekst=kontekst_testowy())
+
+    assert propozycja.zaleglosc == Decimal("1000.00")
+
+
+def test_data_publikacji_kursu_musi_byc_dniem_z_art_10_ust_1a(conn, cfg, tmp_path):
+    """Recenzja 07.12, HIGH 1: termin 29.06 daje wymagalność 30.06, więc kurs
+    z ostatniego dnia roboczego maja, czyli 29.05.2026 (pt). Inna data
+    publikacji to odmowa, która podaje dzień właściwy."""
+    faktura_id = _zasiej_fakture(conn, tmp_path)
+    wpisow_przed = int(conn.execute("SELECT count(*) FROM dziennik_zdarzen").fetchone()[0])
+
+    with pytest.raises(NieprawidloweDaneError, match="2026-05-29"):
+        _wystaw(
+            cfg, conn, faktura_id, na_dzien=NA_DZIEN, z_rekompensata=True,
+            kurs_tekst="4,32", tabela="041/A/NBP/2026", data_kursu_tekst="2026-05-28",
+            kontekst=kontekst_testowy(),
+        )
+
+    assert (
+        int(conn.execute("SELECT count(*) FROM dziennik_zdarzen").fetchone()[0])
+        == wpisow_przed
+    )
+    assert not wezwania.sciezka_pliku(cfg, "FV/2026/7/1", date.today()).exists()
+
+
+def test_wystaw_bez_potwierdzenia_zalozen_odmawia_przed_zapisem(conn, cfg, tmp_path):
+    """Recenzja 07.12, R3: założenia (przedsiębiorca, nie podmiot publiczny,
+    świadczenie spełnione) potwierdza człowiek przy każdym wystawieniu."""
+    faktura_id = _zasiej_fakture(conn, tmp_path)
+    wpisow_przed = int(conn.execute("SELECT count(*) FROM dziennik_zdarzen").fetchone()[0])
+
+    with pytest.raises(NieprawidloweDaneError, match="potwierdzenia założeń"):
+        wezwania.wystaw(
+            cfg, conn, faktura_id, na_dzien=NA_DZIEN, kontekst=kontekst_testowy()
+        )
+
     assert (
         int(conn.execute("SELECT count(*) FROM dziennik_zdarzen").fetchone()[0])
         == wpisow_przed

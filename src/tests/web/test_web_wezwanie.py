@@ -112,6 +112,7 @@ def test_wystawienie_zapisuje_pdf_i_wpis_dziennika_jeden_raz_na_token(
         klient,
         csrf_sesji,
         f"/faktury-sprzedaz/{faktura_id}/wezwanie/wystaw",
+        zalozenia="tak",
         na_dzien=NA_DZIEN,
         rekompensata="tak",
         kurs="4,32",
@@ -142,6 +143,7 @@ def test_wystawienie_zapisuje_pdf_i_wpis_dziennika_jeden_raz_na_token(
         klient,
         csrf_sesji,
         f"/faktury-sprzedaz/{faktura_id}/wezwanie/wystaw",
+        zalozenia="tak",
         na_dzien=NA_DZIEN,
         rekompensata="tak",
         kurs="4,32",
@@ -181,6 +183,7 @@ def test_odmowa_przed_terminem_to_400_bez_pliku_i_bez_dziennika(
         klient,
         csrf_sesji,
         f"/faktury-sprzedaz/{faktura_id}/wezwanie/wystaw",
+        zalozenia="tak",
         na_dzien="2026-06-29",
     )
 
@@ -201,6 +204,7 @@ def test_rekompensata_bez_zatwierdzonego_kursu_to_400(
         klient,
         csrf_sesji,
         f"/faktury-sprzedaz/{faktura_id}/wezwanie/wystaw",
+        zalozenia="tak",
         na_dzien=NA_DZIEN,
         rekompensata="tak",
     )

@@ -15,10 +15,18 @@ tabeli i datą publikacji, i wchodzi do treści dokumentu jako dane źródła.
 roboczego poprzedzającego podany dzień, więc podanie pierwszego dnia
 miesiąca wymagalności daje kurs z art. 10 ust. 1a ustawy o
 przeciwdziałaniu nadmiernym opóźnieniom w transakcjach handlowych.
+`wystaw` sprawdza, że data publikacji podanej tabeli jest dokładnie tym
+dniem (`dzien_kursu_wezwania`).
+
+Dokument powstaje w dniu wystawienia: data wezwania i termin zapłaty
+liczą się od niego, a odsetki tylko do dnia naliczenia.
 """
 
 from __future__ import annotations
 
+import contextlib
+import hashlib
+import os
 import sqlite3
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -36,6 +44,7 @@ from eliczydlo.faktury import wezwanie
 from eliczydlo.uslugi.wejscie import operacja
 
 __all__ = [
+    "ZALOZENIA_WEZWANIA",
     "PropozycjaWezwania",
     "WynikWezwania",
     "opis_propozycji",
@@ -45,21 +54,36 @@ __all__ = [
     "wystaw",
 ]
 
-#: Statusy faktury, po których wezwanie może powstać — ten sam predykat
-#: „faktura żyje w obrocie", co w `bank.rozrachunki` (szkic nie jest
-#: dokumentem doręczonym dłużnikowi, odrzucona nie istnieje w obrocie).
+#: Statusy faktury, po których wezwanie może powstać, i statusy korekty,
+#: która je blokuje — ten sam predykat „faktura żyje w obrocie", co w
+#: `bank.rozrachunki` i `uslugi.faktury` (szkic nie jest dokumentem
+#: doręczonym dłużnikowi, odrzucona nie istnieje w obrocie).
 _STATUSY_WEZWANIA = ("przyjeta", "wyslana", "offline")
 
 #: Domyślny termin zapłaty z wezwania, w dniach od dnia wystawienia.
 #: Wezwanie ustala swój termin; ustawa żadnego nie narzuca.
 TERMIN_DNI_DOMYSLNE = 7
 
+#: Założenia, których program nie stwierdza z faktury (recenzja 07.12,
+#: R3). Od nich zależy stopa i to, czy ustawa w ogóle się stosuje:
+#: podmiot publiczny i podmiot leczniczy mają inne obwieszczenie, a
+#: wspólnota mieszkaniowa czy fundacja z NIP nie jest przedsiębiorcą
+#: (art. 2). Wystawiający potwierdza je przed każdym wezwaniem.
+ZALOZENIA_WEZWANIA: tuple[str, ...] = (
+    "dłużnik jest przedsiębiorcą (art. 2 ustawy), a nie wspólnotą, fundacją "
+    "ani innym podmiotem spoza tej ustawy",
+    "dłużnik nie jest podmiotem publicznym ani podmiotem leczniczym "
+    "(dla podmiotu publicznego leczniczego obwieszczenie podaje inną stopę, pkt 1)",
+    "wierzyciel spełnił swoje świadczenie (art. 7 ust. 1 ustawy)",
+)
+
 
 @dataclass(frozen=True)
 class PropozycjaWezwania:
     """Wyliczenie bez żadnego zapisu: kwoty, okresy odsetek, próg
     rekompensaty i dzień, którego kurs trzeba pobrać. Człowiek zatwierdza
-    (albo nie) rekompensatę i kurs, dopiero potem powstaje dokument."""
+    (albo nie) rekompensatę, kurs i założenia, dopiero potem powstaje
+    dokument."""
 
     faktura_id: int
     numer: str
@@ -76,6 +100,11 @@ class PropozycjaWezwania:
     dzien_pobrania_kursu: date
     rachunek: str | None
     rachunek_bank: str | None
+    #: Uwagi o fakturze, które człowiek widzi przed wystawieniem (np.
+    #: brak numeru KSeF). Nie blokują wezwania.
+    ostrzezenia: tuple[str, ...] = ()
+    #: Założenia, które wystawiający potwierdza przed wystawieniem.
+    zalozenia: tuple[str, ...] = ZALOZENIA_WEZWANIA
 
 
 @dataclass(frozen=True)
@@ -98,7 +127,7 @@ class WynikWezwania:
 
 def _faktura_row(conn: sqlite3.Connection, faktura_id: int) -> sqlite3.Row:
     wiersz = conn.execute(
-        "SELECT id, numer, status, brutto FROM faktura_sprzedazy WHERE id = ?",
+        "SELECT id, numer, status, brutto, nr_ksef FROM faktura_sprzedazy WHERE id = ?",
         (faktura_id,),
     ).fetchone()
     if wiersz is None:
@@ -166,6 +195,25 @@ def _propozycja(
             "rozrachunków, nie wezwania.",
             kod="wezwanie.oplacona",
         )
+    # Korekta w obrocie zmienia kwotę, od której liczy się zaległość, a
+    # program nie przelicza zaległości po korekcie (recenzja 07.12, R2):
+    # kwota z faktury pierwotnej byłaby wtedy nieprawdziwa, więc odmowa.
+    korekta = conn.execute(
+        "SELECT numer, status FROM faktura_sprzedazy "
+        "WHERE koryguje_fakture_id = ? AND status IN "
+        f"({','.join('?' * len(_STATUSY_WEZWANIA))}) "
+        "ORDER BY id LIMIT 1",
+        (faktura_id, *_STATUSY_WEZWANIA),
+    ).fetchone()
+    if korekta is not None:
+        raise FakturyError(
+            f"Faktura {wiersz['numer']} ma korektę {korekta['numer']} w statusie "
+            f"„{korekta['status']}”. Zaległość po korekcie program nie przelicza, "
+            "a kwota z faktury pierwotnej byłaby nieprawdziwa, więc wezwanie nie "
+            "powstanie. Wezwanie powstanie dla stanu po korekcie, dopiero po jej "
+            "obsłudze.",
+            kod="wezwanie.skorygowana",
+        )
     dane = faktury_odtworz.odtworz_z_bazy(conn, faktura_id)
     if dane.korekta is not None:
         raise FakturyError(
@@ -174,11 +222,14 @@ def _propozycja(
             kod="wezwanie.korekta",
         )
     if not dane.nabywca.nip.strip():
+        # Odmowa obejmuje każdego nabywcę bez polskiego NIP, także z numerem
+        # VAT UE: program nie czyta z dokumentu identyfikatora zagranicznego,
+        # więc nie ustali, czy taki nabywca jest przedsiębiorcą.
         raise FakturyError(
-            f"Faktura {wiersz['numer']} nie ma NIP nabywcy — ustawa o "
-            "przeciwdziałaniu nadmiernym opóźnieniom dotyczy transakcji "
-            "handlowych między przedsiębiorcami (art. 2), więc wezwanie z "
-            "odsetkami z tej ustawy nie powstanie.",
+            f"Faktura {wiersz['numer']} nie ma polskiego NIP nabywcy w dokumencie "
+            "(brak elementu NIP albo BrakID). Program nie odczytuje identyfikatora "
+            "zagranicznego nabywcy, więc nie stwierdzi, czy jest on przedsiębiorcą "
+            "(art. 2 ustawy), i wezwanie z odsetkami nie powstanie.",
             kod="wezwanie.brak_nip",
         )
     if dane.termin_platnosci is None:
@@ -212,6 +263,13 @@ def _propozycja(
             "na który dłużnik ma zapłacić, nie powstanie.",
             kod="wezwanie.brak_rachunku",
         )
+    ostrzezenia: list[str] = []
+    if not wiersz["nr_ksef"]:
+        ostrzezenia.append(
+            f"Faktura {wiersz['numer']} nie ma numeru KSeF (status "
+            f"„{wiersz['status']}”), więc program nie wie, czy dotarła do nabywcy. "
+            "Przed wystawieniem sprawdź, czy i kiedy faktura została doręczona."
+        )
     zaleglosc = Decimal(str(wiersz["brutto"]))
     euro, prog = wezwanie.rekompensata_euro(zaleglosc)
     propozycja = PropozycjaWezwania(
@@ -230,6 +288,7 @@ def _propozycja(
         dzien_pobrania_kursu=wezwanie.dzien_pobrania_kursu(dane.termin_platnosci),
         rachunek=rachunek,
         rachunek_bank=rachunek_bank,
+        ostrzezenia=tuple(ostrzezenia),
     )
     return dane, propozycja
 
@@ -254,16 +313,16 @@ def przygotuj(
     return propozycja
 
 
-def sciezka_pliku(cfg: Konfiguracja, numer: str, na_dzien: date) -> Path:
+def sciezka_pliku(cfg: Konfiguracja, numer: str, dzien_wystawienia: date) -> Path:
     """Miejsce dokumentu: `20_BIEZACE/<rok>/wezwania/<numer>-wezwanie-
-    <data>.pdf` — szuflada dokumentów roku, poza gitem (jak wydruk KPiR).
-    Ukośniki w numerze faktury idą do podkreślników, jak w pliku XML
-    faktury."""
+    <data>.pdf`, gdzie data to dzień wystawienia — szuflada dokumentów
+    roku, poza gitem (jak wydruk KPiR). Ukośniki w numerze faktury idą do
+    podkreślników, jak w pliku XML faktury."""
     return (
         cfg.sciezka("biezace")
-        / str(na_dzien.year)
+        / str(dzien_wystawienia.year)
         / "wezwania"
-        / f"{numer.replace('/', '_')}-wezwanie-{na_dzien.isoformat()}.pdf"
+        / f"{numer.replace('/', '_')}-wezwanie-{dzien_wystawienia.isoformat()}.pdf"
     )
 
 
@@ -306,39 +365,70 @@ def wystaw(
     faktura_id: int,
     *,
     na_dzien: date,
+    dzien_wystawienia: date | None = None,
     z_rekompensata: bool = False,
     kurs_tekst: str = "",
     tabela: str = "",
     data_kursu_tekst: str = "",
     termin_dni: int = TERMIN_DNI_DOMYSLNE,
+    zalozenia_potwierdzone: bool = False,
     sciezka: Path | None = None,
     kontekst: Kontekst,
 ) -> WynikWezwania:
     """Buduje i zapisuje wezwanie do zapłaty (PDF) oraz wpis
     `wezwanie_wystawiono` w dzienniku zdarzeń. Rekompensata wymaga
     ZATWIERDZONEGO kursu (wartość, numer tabeli, dzień publikacji) —
-    tej funkcji kurs nie pobiera i sam go nie wymyśla. Odmowy idą przed
-    jakikolwiek zapis; PDF powstaje po zatwierdzeniu transakcji."""
+    tej funkcji kurs nie pobiera i sam go nie wymyśla. Zapis przechodzi
+    w dwóch krokach: PDF powstaje przed zapisem w dzienniku (dziennik
+    niesie jego SHA-256), a po zatwierdzeniu transakcji przenosi się na
+    miejsce. `dzien_wystawienia` (bez niego dziś) to data dokumentu i
+    początek liczenia terminu; `na_dzien` to dzień naliczenia odsetek.
+    Odmowy idą przed jakikolwiek zapis."""
+    if not zalozenia_potwierdzone:
+        raise NieprawidloweDaneError(
+            "Wezwanie wymaga potwierdzenia założeń, których program nie "
+            "stwierdza z faktury: " + "; ".join(ZALOZENIA_WEZWANIA) + ". "
+            "Potwierdź je przy wystawieniu."
+        )
     if termin_dni < 1:
         raise NieprawidloweDaneError(
             "Termin zapłaty z wezwania liczy się w pełnych dniach od dnia "
             f"wystawienia i nie może być {termin_dni}."
         )
+    wystawiono = dzien_wystawienia or date.today()
     kurs_rekompensaty = None
     if z_rekompensata:
         kurs_rekompensaty = _parsuj_kurs_rekompensaty(
             kurs_tekst, tabela, data_kursu_tekst
         )
+    termin_zaplaty = wystawiono + timedelta(days=termin_dni)
     with operacja(conn, kontekst), transakcja(conn):
         dane, propozycja = _propozycja(conn, faktura_id, na_dzien)
         rekompensata_zl = None
         kurs = tabela_nbp = dzien_kursu = None
         if kurs_rekompensaty is not None:
             kurs, tabela_nbp, dzien_kursu = kurs_rekompensaty
+            wlasciwy = wezwanie.dzien_kursu_wezwania(dane.termin_platnosci)
+            if dzien_kursu != wlasciwy:
+                raise NieprawidloweDaneError(
+                    f"Data publikacji tabeli NBP {dzien_kursu.isoformat()} nie jest "
+                    "dniem z art. 10 ust. 1a dla tego wezwania: kurs trzeba wziąć "
+                    "z tabeli A NBP z dnia "
+                    f"{wlasciwy.isoformat()} (ostatni dzień roboczy miesiąca "
+                    "poprzedzającego miesiąc wymagalności, czyli dnia po terminie "
+                    f"płatności {dane.termin_platnosci.isoformat()})."
+                )
             rekompensata_zl = wezwanie.rekompensata_zl(
                 propozycja.rekompensata_euro, kurs
             )
-        cel = sciezka or sciezka_pliku(cfg, propozycja.numer, na_dzien)
+        cel = sciezka or sciezka_pliku(cfg, propozycja.numer, wystawiono)
+        if cel.exists():
+            raise NieprawidloweDaneError(
+                f"Wezwanie za fakturę {propozycja.numer} z dnia "
+                f"{wystawiono.isoformat()} już jest w pliku {cel}. Program nie "
+                "nadpisuje dokumentu, który mógł wyjść do dłużnika: zmień dzień "
+                "wystawienia albo przenieś stary plik."
+            )
         dokument = wezwanie.DaneWezwania(
             wierzyciel_nazwa=dane.sprzedawca.nazwa,
             wierzyciel_nip=dane.sprzedawca.nip,
@@ -365,40 +455,48 @@ def wystaw(
             kurs=kurs,
             kurs_tabela=tabela_nbp,
             kurs_dzien=dzien_kursu,
-            termin_zaplaty=na_dzien + timedelta(days=termin_dni),
-            data_wezwania=na_dzien,
+            termin_zaplaty=termin_zaplaty,
+            data_wezwania=wystawiono,
             miejsce=dane.miejsce_wystawienia,
             rachunek=propozycja.rachunek,
             rachunek_bank=propozycja.rachunek_bank,
         )
-        dziennik.zapisz(
-            conn,
-            "wezwanie_wystawiono",
-            "wezwanie",
-            encja_id=faktura_id,
-            dane_po={
-                "numer_faktury": propozycja.numer,
-                "nabywca": propozycja.nabywca_nazwa,
-                "nabywca_nip": propozycja.nabywca_nip,
-                "zaleglosc": str(propozycja.zaleglosc),
-                "odsetki": str(propozycja.odsetki.suma),
-                "od_do": (
-                    f"{propozycja.odsetki.od.isoformat()}"
-                    f"..{propozycja.odsetki.do.isoformat()}"
-                ),
-                "rekompensata": (
-                    "" if rekompensata_zl is None else str(rekompensata_zl)
-                ),
-                "kurs": "" if kurs is None else str(kurs),
-                "kurs_tabela": tabela_nbp or "",
-                "kurs_dzien": dzien_kursu.isoformat() if dzien_kursu else "",
-                "termin_zaplaty": (
-                    na_dzien + timedelta(days=termin_dni)
-                ).isoformat(),
-                "sciezka": str(cel),
-            },
-        )
-        po_zatwierdzeniu(conn, lambda: wezwanie.zbuduj_pdf(dokument, cel))
+        przygotowany = cel.with_name(cel.name + ".przygotowany")
+        wezwanie.zbuduj_pdf(dokument, przygotowany)
+        try:
+            sha256 = hashlib.sha256(przygotowany.read_bytes()).hexdigest()
+            dziennik.zapisz(
+                conn,
+                "wezwanie_wystawiono",
+                "wezwanie",
+                encja_id=faktura_id,
+                dane_po={
+                    "numer_faktury": propozycja.numer,
+                    "nabywca": propozycja.nabywca_nazwa,
+                    "nabywca_nip": propozycja.nabywca_nip,
+                    "zaleglosc": str(propozycja.zaleglosc),
+                    "odsetki": str(propozycja.odsetki.suma),
+                    "od_do": (
+                        f"{propozycja.odsetki.od.isoformat()}"
+                        f"..{propozycja.odsetki.do.isoformat()}"
+                    ),
+                    "rekompensata": (
+                        "" if rekompensata_zl is None else str(rekompensata_zl)
+                    ),
+                    "kurs": "" if kurs is None else str(kurs),
+                    "kurs_tabela": tabela_nbp or "",
+                    "kurs_dzien": dzien_kursu.isoformat() if dzien_kursu else "",
+                    "data_wezwania": wystawiono.isoformat(),
+                    "termin_zaplaty": termin_zaplaty.isoformat(),
+                    "sciezka": str(cel),
+                    "sha256_pdf": sha256,
+                },
+            )
+        except BaseException:
+            with contextlib.suppress(OSError):
+                przygotowany.unlink(missing_ok=True)
+            raise
+        po_zatwierdzeniu(conn, lambda: os.replace(przygotowany, cel))
     return WynikWezwania(
         sciezka=cel,
         faktura_id=faktura_id,
@@ -410,7 +508,7 @@ def wystaw(
         kurs=None if kurs is None else str(kurs).replace(".", ","),
         kurs_tabela=tabela_nbp,
         kurs_dzien=dzien_kursu,
-        termin_zaplaty=na_dzien + timedelta(days=termin_dni),
+        termin_zaplaty=termin_zaplaty,
     )
 
 
@@ -439,8 +537,8 @@ def opis_wyniku(wynik: WynikWezwania) -> str:
 def opis_propozycji(propozycja: PropozycjaWezwania) -> str:
     """Tekst wyliczenia dla człowieka: konsola go wypisuje, okno i
     strona pokazują w dialogu/na karcie przed wystawieniem dokumentu.
-    Ostatnie dwie linie mówią, JAK dokończyć: polecenie pobrania kursu
-    (sieć tylko na polecenie) i polecenie wystawienia."""
+    Dalej są założenia do potwierdzenia i ostrzeżenia, a na końcu
+    polecenia pobrania kursu (sieć tylko na polecenie) i wystawienia."""
     linie = [
         f"Wezwanie do zapłaty za fakturę {propozycja.numer} "
         f"({propozycja.nabywca_nazwa}, NIP {propozycja.nabywca_nip}).",
@@ -454,7 +552,7 @@ def opis_propozycji(propozycja: PropozycjaWezwania) -> str:
     for okres in propozycja.odsetki.okresy:
         linie.append(
             f"  {okres.od.isoformat()} do {okres.do.isoformat()} "
-            f"({okres.dni} dni, stopa {formatuj_kwote(okres.stopa * 100)}% "
+            f"({okres.dni} dni, stopa {okres.stopa_procent} "
             f"rocznie): {formatuj_kwote(okres.kwota)} zł"
         )
     linie.append(
@@ -464,6 +562,10 @@ def opis_propozycji(propozycja: PropozycjaWezwania) -> str:
         "po przeliczeniu kursem NBP z ostatniego dnia roboczego miesiąca "
         "poprzedzającego miesiąc wymagalności (art. 10 ust. 1a)."
     )
+    for ostrzezenie in propozycja.ostrzezenia:
+        linie.append(f"Uwaga: {ostrzezenie}")
+    linie.append("Założenia do potwierdzenia przed wystawieniem (program ich z faktury nie stwierdza):")
+    linie.extend(f"  - {zalozenie}" for zalozenie in propozycja.zalozenia)
     linie.append(
         f"Kurs do pobrania: dzień {propozycja.dzien_pobrania_kursu.isoformat()} "
         "— `python -m eliczydlo kurs nbp EUR "
@@ -474,7 +576,7 @@ def opis_propozycji(propozycja: PropozycjaWezwania) -> str:
     linie.append(
         f"Wystawienie: `python -m eliczydlo faktury wezwanie-wystaw "
         f"--faktura {propozycja.numer} --na-dzien "
-        f"{propozycja.na_dzien.isoformat()}` "
+        f"{propozycja.na_dzien.isoformat()} --potwierdzam-zalozenia` "
         "(+ --rekompensata --kurs --tabela --data-kursu, gdy rekompensata "
         "ma być w wezwaniu)."
     )

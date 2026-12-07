@@ -46,7 +46,6 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import Response
 from markupsafe import Markup
 
-from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.bledy import (
     BladFormularzaFakturyError,
     KolejkaError,
@@ -690,7 +689,7 @@ def _widok_okresow(propozycja: Any) -> list[dict[str, str]]:
             "od": okres.od.isoformat(),
             "do": okres.do.isoformat(),
             "dni": str(okres.dni),
-            "stopa": formatuj_kwote(okres.stopa * 100) + "%",
+            "stopa": okres.stopa_procent,
             "kwota": kwota(okres.kwota),
         }
         for okres in propozycja.odsetki.okresy
@@ -713,6 +712,8 @@ def wezwanie_propozycja(request: Request, faktura_id: int, na_dzien: str = Query
         okresy: list[dict[str, str]] = []
         suma_odsetek = zaleglosc = ""
         prog = dzien_kursu = ""
+        ostrzezenia: list[str] = []
+        zalozenia: list[str] = []
         try:
             propozycja = polecenia.przygotuj_wezwanie_do_zaplaty(
                 kon.cfg,
@@ -734,6 +735,8 @@ def wezwanie_propozycja(request: Request, faktura_id: int, na_dzien: str = Query
                 f"({propozycja.rekompensata_prog})"
             )
             dzien_kursu = propozycja.dzien_pobrania_kursu.isoformat()
+            ostrzezenia = list(propozycja.ostrzezenia)
+            zalozenia = list(propozycja.zalozenia)
     return strona_ekranu(
         request,
         kon,
@@ -746,6 +749,8 @@ def wezwanie_propozycja(request: Request, faktura_id: int, na_dzien: str = Query
             "suma_odsetek": suma_odsetek,
             "prog": prog,
             "dzien_kursu": dzien_kursu,
+            "ostrzezenia": ostrzezenia,
+            "zalozenia": zalozenia,
             "na_dzien": na_dzien.strip(),
             "token_wystaw": operacje.nowy_token(),
         },
@@ -772,15 +777,22 @@ def wystaw_wezwanie(
     tabela: str = Form(""),
     data_kursu: str = Form(""),
     termin_dni: str = Form(""),
+    zalozenia: str = Form(""),
 ) -> Response:
     """Wystawienie wezwania do zapłaty (PDF + wpis w dzienniku). Kurs
     rekompensaty przychodzi z formularza jako ZATWIERDZONE trzy pola
     (wartość, tabela, dzień publikacji); trasa sam niczego z sieci nie
-    pobiera."""
+    pobiera. Założenia wezwania potwierdza się polem `zalozenia`."""
     with otworz(request, EKRAN) as kon:
         w = _wiersz_faktury(kon, faktura_id)
         dzien = date.fromisoformat(data_iso(na_dzien, "dzień naliczenia"))
-        dni = int(termin_dni) if termin_dni.strip() else 7
+        try:
+            dni = int(termin_dni) if termin_dni.strip() else 7
+        except ValueError:
+            raise HTTPException(
+                status_code=400,
+                detail="Termin zapłaty z wezwania to liczba pełnych dni, np. 7.",
+            )
         if dni < 1:
             raise HTTPException(
                 status_code=400,
@@ -807,6 +819,7 @@ def wystaw_wezwanie(
                 tabela=tabela.strip(),
                 data_kursu_tekst=data_kursu.strip(),
                 termin_dni=dni,
+                zalozenia_potwierdzone=bool(zalozenia),
                 kontekst=kon.kontekst(f"strona: wystawienie wezwania do zapłaty {w.numer}"),
             )
             return {"wynik": _opis_wezwania(wynik)}

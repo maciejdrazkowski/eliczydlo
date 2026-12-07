@@ -189,3 +189,73 @@ def test_dokument_bez_rekompensaty_sumuje_tylko_odsetki(tmp_path):
     # 5000 * 13,75% * 9 / 365 = 16,9521 -> 16,95; razem 5 016,95.
     assert odsetki.suma == Decimal("16.95")
     assert dane.razem == Decimal("5016.95")
+
+
+def test_rekompensata_w_tresci_pokazuje_kurs_tabele_i_dzien_publikacji():
+    """Recenzja 07.12, MEDIUM: treść czytana z tych samych bloków, które idą do
+    druku. Kurs NBP idzie z czterema miejscami, jak go ogłasza NBP, a nie
+    zaokrąglony do grosza."""
+    odsetki = wezwanie.odsetki_handlowe(
+        Decimal("1000.00"), date(2026, 6, 30), date(2026, 7, 19)
+    )
+    dane = DaneWezwania(
+        wierzyciel_nazwa="Wierzyciel sp. z o.o.",
+        wierzyciel_nip="1122003017",
+        wierzyciel_adres="ul. Wierzyciela 1, 00-001 Testowo",
+        dluznik_nazwa="Dłużnik sp. z o.o.",
+        dluznik_nip="1111111111",
+        dluznik_adres="ul. Dłużnika 2, 00-002 Testowo",
+        numer_faktury="FV/2026/7/1",
+        data_wystawienia=date(2026, 6, 10),
+        termin_platnosci=date(2026, 6, 29),
+        zaleglosc=Decimal("1000.00"),
+        odsetki=odsetki,
+        rekompensata=Decimal("172.80"),
+        rekompensata_euro=Decimal("40"),
+        rekompensata_prog="wartość świadczenia nie przekracza 5 000 zł",
+        kurs=Decimal("4.3200"),
+        kurs_tabela="041/A/NBP/2026",
+        kurs_dzien=date(2026, 5, 29),
+        termin_zaplaty=date(2026, 7, 26),
+        data_wezwania=date(2026, 7, 19),
+        miejsce="Testowo",
+        rachunek="PL61109010140000071219812874",
+        rachunek_bank="Bank Testowy",
+    )
+
+    teksty = [b.tekst for b in wezwanie.bloki_wezwania(dane) if b.rodzaj == "akapit"]
+
+    rekompensata = next(t for t in teksty if t.startswith("Rekompensata"))
+    assert "4,3200" in rekompensata
+    assert "041/A/NBP/2026" in rekompensata
+    assert "2026-05-29" in rekompensata
+    assert "172,80 zł" in rekompensata
+    assert any("prosimy dokonać do dnia 2026-07-26" in t for t in teksty)
+    assert any(t.startswith("Razem do zapłaty na dzień 2026-07-19") for t in teksty)
+
+
+def test_bez_rekompensaty_dokument_nie_wspomina_kursu_nbp():
+    odsetki = wezwanie.odsetki_handlowe(
+        Decimal("1000.00"), date(2026, 6, 30), date(2026, 7, 19)
+    )
+    dane = DaneWezwania(
+        wierzyciel_nazwa="Wierzyciel sp. z o.o.",
+        wierzyciel_nip="1122003017",
+        wierzyciel_adres="ul. Wierzyciela 1, 00-001 Testowo",
+        dluznik_nazwa="Dłużnik sp. z o.o.",
+        dluznik_nip="1111111111",
+        dluznik_adres="ul. Dłużnika 2, 00-002 Testowo",
+        numer_faktury="FV/2026/7/1",
+        data_wystawienia=date(2026, 6, 10),
+        termin_platnosci=date(2026, 6, 29),
+        zaleglosc=Decimal("1000.00"),
+        odsetki=odsetki,
+        termin_zaplaty=date(2026, 7, 26),
+        data_wezwania=date(2026, 7, 19),
+        rachunek="PL61109010140000071219812874",
+    )
+
+    teksty = [b.tekst for b in wezwanie.bloki_wezwania(dane) if b.rodzaj == "akapit"]
+
+    assert not any("NBP" in t or "euro" in t for t in teksty)
+

@@ -356,6 +356,7 @@ def wystaw_wezwanie_do_zaplaty(
     tabela: str = "",
     data_kursu_tekst: str = "",
     termin_dni: int = uslugi_wezwania.TERMIN_DNI_DOMYSLNE,
+    zalozenia_potwierdzone: bool = False,
     kontekst: Kontekst,
 ) -> uslugi_wezwania.WynikWezwania:
     """Wystawienie wezwania do zapłaty (PDF) dla nieopłaconej faktury
@@ -364,7 +365,9 @@ def wystaw_wezwanie_do_zaplaty(
     przeciwdziałaniu nadmiernym opóźnieniom w transakcjach handlowych)
     wymaga ZATWIERDZONEGO kursu euro: wartości, numeru tabeli i dnia
     publikacji z tabeli A NBP. Te trzy pola przychodzą tu tylko z
-    człowieka; funkcja sam ich nie pobiera ani nie wpisuje."""
+    człowieka; funkcja sam ich nie pobiera ani nie wpisuje. Założenia
+    wezwania (`uslugi_wezwania.ZALOZENIA_WEZWANIA`) człowiek potwierdza
+    przy każdym wystawieniu."""
     return uslugi_wezwania.wystaw(
         cfg,
         conn,
@@ -375,6 +378,7 @@ def wystaw_wezwanie_do_zaplaty(
         tabela=tabela,
         data_kursu_tekst=data_kursu_tekst,
         termin_dni=termin_dni,
+        zalozenia_potwierdzone=zalozenia_potwierdzone,
         kontekst=kontekst,
     )
 
