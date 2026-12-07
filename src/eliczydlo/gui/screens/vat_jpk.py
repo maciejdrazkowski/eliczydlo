@@ -63,6 +63,8 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QScrollArea,
+    QSizePolicy,
     QSpinBox,
     QTableView,
     QVBoxLayout,
@@ -229,7 +231,22 @@ class EkranVatJpk(QWidget):
         self._http_klient_testowy = http_klient_testowy
         self._ostatni_wynik_v7m: WynikGeneracji | None = None
 
-        uklad = QVBoxLayout(self)
+        # Cały ekran w `QScrollArea` (wzorem `podatki.py`): rejestry, JPK_PKPiR
+        # i PIT-36L razem nie mieszczą się w budżecie stosu ekranów (1180x820
+        # daje ~681 px w pionie i 928 px w poziomie). Treść zostaje osiągalna
+        # przewijaniem, a `Ignored` w pionie nie pozwala jej zawyżać minimum okna.
+        uklad_zewnetrzny = QVBoxLayout(self)
+        uklad_zewnetrzny.setContentsMargins(0, 0, 0, 0)
+        przewijanie = QScrollArea()
+        przewijanie.setObjectName("vat_jpk_przewijanie")
+        przewijanie.setWidgetResizable(True)
+        przewijanie.setFrameShape(QScrollArea.Shape.NoFrame)
+        przewijanie.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Ignored)
+        wnetrze = QWidget()
+        przewijanie.setWidget(wnetrze)
+        uklad_zewnetrzny.addWidget(przewijanie)
+
+        uklad = QVBoxLayout(wnetrze)
         uklad.addWidget(naglowek_ekranu("VAT i JPK"))
 
         self._etykieta_status_vat = QLabel("Sprawdzanie statusu VAT…")
@@ -248,7 +265,6 @@ class EkranVatJpk(QWidget):
         self._przycisk_podglad_jpk_plik = QPushButton("Podgląd z pliku…")
         self._przycisk_podglad_upo = QPushButton("Podgląd UPO")
         self._przycisk_podglad_upo_plik = QPushButton("Podgląd UPO z pliku…")
-        self._przycisk_uzgodnij = QPushButton("Uzgodnij KPIR ↔ JPK")
         self._przycisk_wyslij = QPushButton("Wyślij do e-bramki")
         self._przycisk_wyslij.setEnabled(False)
         self._przycisk_wyslij.setToolTip(
@@ -265,8 +281,6 @@ class EkranVatJpk(QWidget):
         pasek_okres.addWidget(self._przycisk_pokaz)
         pasek_okres.addWidget(self._przycisk_generuj_v7m)
         pasek_okres.addWidget(self._przycisk_uzgodnij)
-        pasek_okres.addWidget(self._przycisk_podglad_jpk)
-        pasek_okres.addWidget(self._przycisk_podglad_jpk_plik)
         pasek_okres.addStretch()
         pasek_okres.addWidget(self._przycisk_wyslij)
 
@@ -304,6 +318,14 @@ class EkranVatJpk(QWidget):
         self._panel_v7m = PanelPlikowSerwera(watek, self, nazwa_rodzaju="JPK_V7M")
         self._panel_v7m.setObjectName("vat_jpk_v7m_serwera")
         uklad_grupy_okres.addWidget(self._panel_v7m)
+        # Podgląd JPK_V7M w osobnym wierszu, tuż pod panelem plików JPK_V7M
+        # (jak podgląd UPO niżej): cztery przyciski podglądu w jednym pasku
+        # rozsadzałyby szerokość ekranu.
+        pasek_podglad_jpk = QHBoxLayout()
+        pasek_podglad_jpk.addWidget(self._przycisk_podglad_jpk)
+        pasek_podglad_jpk.addWidget(self._przycisk_podglad_jpk_plik)
+        pasek_podglad_jpk.addStretch()
+        uklad_grupy_okres.addLayout(pasek_podglad_jpk)
         self._panel_upo = PanelPlikowSerwera(watek, self, nazwa_rodzaju="UPO")
         self._panel_upo.setObjectName("vat_jpk_upo_serwera")
         uklad_grupy_okres.addWidget(self._panel_upo)
