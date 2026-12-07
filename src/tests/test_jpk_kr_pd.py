@@ -198,8 +198,18 @@ def spolka_jpk(tmp_path: Path):
         conn, kontekst=kontekst, nazwa=str(_ROK),
         data_od=date(_ROK, 1, 1), data_do=date(_ROK, 12, 31),
     )
-    # Znaczniki JPK_KR_PD: seed ich nie ma, a każde konto w zapisach musi je mieć.
-    for numer, znacznik in (("100", "Kasa"), ("210", "Rozrachunki"), ("400", "Koszty"), ("700", "Przychody")):
+    # Znaczniki JPK_KR_PD: seed ich nie ma, a każde konto w ZOiS musi je mieć.
+    # Kody to WARTOŚCI TESTÓW z TMapKontaPOZ (sprawdzane przez program przy
+    # generowaniu). Nie są domyślnym mapowaniem programu: konto 860 po
+    # zamknięciu okresu wchodzi do ZOiS, a mapowanie wyniku finansowego do
+    # słownika wymaga decyzji księgowej (brak kodu dla 860 w materiałach MF).
+    for numer, znacznik in (
+        ("100", "BABIII1c1_SPKR"),
+        ("210", "BPBIII3d_D12"),
+        ("400", "RPBVII"),
+        ("700", "RPAI_RKAI_POZ"),
+        ("860", "BPAVI"),
+    ):
         ksiegi.ustaw_znacznik_jpk_kr(conn, kontekst=kontekst, numer=numer, znacznik=znacznik)
     yield cfg, conn, okres_id
     conn.close()
@@ -256,6 +266,16 @@ def test_sciezka_z_baza_generuje_plik_zgodny_z_xsd_i_podgladem(spolka_jpk):
     # Dokument przechodzi schemat MF, a nie tylko własny walidator.
     wynik_xsd = WalidatorXSD(SCHEMAT).waliduj(wynik.xml_bytes)
     assert wynik_xsd.ok, wynik_xsd.bledy
+    # Konto 860 po zamknięciu okresu ma obroty przeksięgowania, więc wchodzi do
+    # ZOiS ze znacznikiem z planu, a nie zostaje wycięte (zob. doradca, zamknięcie).
+    from lxml import etree
+
+    zois = {}
+    for el in etree.fromstring(wynik.xml_bytes).iter():
+        if isinstance(el.tag, str) and etree.QName(el).localname == "ZOiS7":
+            pola = {etree.QName(c).localname: c.text for c in el}
+            zois[pola["S_1"]] = pola["S_12_1"]
+    assert zois.get("860") == "BPAVI", zois
     # Dwa dekrety, cztery zapisy, obroty konta 400 i 100 zgadzają się z ZOiS.
     assert len(wynik.dane.dzienniki) == 2
     assert sum(len(d.zapisy) for d in wynik.dane.dzienniki) == 4
