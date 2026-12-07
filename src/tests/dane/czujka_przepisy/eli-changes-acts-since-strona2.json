@@ -1,0 +1,144 @@
+{
+ "count": 5,
+ "items": [
+  {
+   "ELI": "DU/2026/1600",
+   "displayAddress": "Dz.U. 2026 poz. 1600",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2026/1609",
+   "displayAddress": "Dz.U. 2026 poz. 1609",
+   "title": "Ustawa z dnia 8 października 2026 r. o pomocy beneficjentom - osobom fizycznym poszkodowanym w związku z realizacją Programu Priorytetowego \"Czyste Powietrze\"",
+   "status": "obowiązujący",
+   "type": "Ustawa",
+   "promulgation": "2026-12-03",
+   "changeDate": "2026-12-04T13:05:03",
+   "entryIntoForce": "2026-12-18",
+   "references": {
+    "Akty zmienione": [
+     {
+      "id": "DU/1991/350",
+      "date": "2026-12-18"
+     }
+    ]
+   }
+  },
+  {
+   "ELI": "DU/2026/1608",
+   "displayAddress": "Dz.U. 2026 poz. 1608",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2026/1604",
+   "displayAddress": "Dz.U. 2026 poz. 1604",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2026/1605",
+   "displayAddress": "Dz.U. 2026 poz. 1605",
+   "title": "Ustawa z dnia 22 października 2026 r. o zmianie ustawy o postępowaniu w sprawach dotyczących pomocy publicznej oraz niektórych innych ustaw",
+   "status": "obowiązujący",
+   "type": "Ustawa",
+   "promulgation": "2026-12-03",
+   "changeDate": "2026-12-04T15:34:47",
+   "entryIntoForce": "2028-01-01",
+   "references": {
+    "Akty zmienione": [
+     {
+      "id": "DU/2025/620",
+      "date": "2028-01-01"
+     },
+     {
+      "id": "DU/2023/28",
+      "date": "2028-01-01"
+     },
+     {
+      "id": "DU/2023/1130",
+      "date": "2028-01-01"
+     },
+     {
+      "id": "DU/2022/1079",
+      "date": "2026-12-18"
+     },
+     {
+      "id": "DU/2017/59",
+      "date": "2028-01-01"
+     },
+     {
+      "id": "DU/2015/978",
+      "date": "2028-01-01"
+     },
+     {
+      "id": "DU/2015/1688",
+      "date": "2028-01-01"
+     },
+     {
+      "id": "DU/2013/888",
+      "date": "2028-01-01"
+     },
+     {
+      "id": "DU/2013/21",
+      "date": "2028-01-01"
+     },
+     {
+      "id": "DU/2013/1291",
+      "date": "2028-01-01"
+     },
+     {
+      "id": "DU/2011/1385",
+      "date": "2028-01-01"
+     },
+     {
+      "id": "DU/2009/666",
+      "date": "2028-01-01"
+     },
+     {
+      "id": "DU/2008/634",
+      "date": "2028-01-01"
+     },
+     {
+      "id": "DU/2008/1459",
+      "date": "2028-01-01"
+     },
+     {
+      "id": "DU/2006/1121",
+      "date": "2028-01-01"
+     },
+     {
+      "id": "DU/2004/1291",
+      "date": "2028-01-01"
+     },
+     {
+      "id": "DU/1998/887",
+      "date": "2028-01-01"
+     },
+     {
+      "id": "DU/1991/464",
+      "date": "2028-01-01"
+     },
+     {
+      "id": "DU/1990/461",
+      "date": "2028-01-01"
+     }
+    ]
+   }
+  }
+ ],
+ "offset": 200,
+ "totalCount": 205,
+ "searchQuery": {
+  "comparator": {
+   "column": "publisher",
+   "dir": "asc"
+  },
+  "dateEffectType": "NONE",
+  "dateType": "NONE",
+  "exile": false,
+  "position": -1,
+  "pubDateType": "NONE",
+  "statusInForce": false,
+  "volume": -1,
+  "year": -1
+ }
+}
