@@ -115,7 +115,8 @@ class Pozycja:
 
 @dataclass(frozen=True)
 class PozycjaTekstowa:
-    """Pozycja tekstowa (`TZnakowy`), np. źródło straty (poz. 38)."""
+    """Pozycja tekstowa (`TZnakowy`), np. źródło straty (poz. 38). Nie wchodzi
+    do sum ani do wydruku kwot: ma własne pole w `PozycjeZeznania`."""
 
     poz: str
     tekst: str
@@ -125,7 +126,9 @@ class PozycjaTekstowa:
 class PozycjeZeznania:
     """Pozycje do XML i do wydruku kontrolnego — jedna lista dla obu."""
 
-    zeznanie: tuple[Pozycja | PozycjaTekstowa, ...]
+    zeznanie: tuple[Pozycja, ...]
+    #: Pozycje tekstowe zeznania (poz. 38, źródło straty); puste, gdy brak straty.
+    tekstowe: tuple[PozycjaTekstowa, ...] = ()
     pitb: tuple[Pozycja, ...]
 
     def kwota(self, poz: str) -> Decimal:
@@ -301,17 +304,16 @@ def pozycje(
     if p81 - p137 != dane.kwota_do_doplaty:
         raise AssertionError(f"poz. 81 − 137 ≠ kwota do dopłaty {dane.kwota_do_doplaty}")
 
-    zeznanie: list[Pozycja | PozycjaTekstowa] = [
+    zeznanie: list[Pozycja] = [
         Pozycja("P_28", "Pozarolnicza działalność gospodarcza — przychód", przychod),
         Pozycja("P_29", "Pozarolnicza działalność gospodarcza — koszty uzyskania przychodów", koszty),
         Pozycja("P_30", "Pozarolnicza działalność gospodarcza — dochód", dochod),
         Pozycja("P_32", "Pozarolnicza działalność gospodarcza — należna zaliczka", p32),
     ]
+    tekstowe: list[PozycjaTekstowa] = []
     if strata != _ZERO:
-        zeznanie += [
-            PozycjaTekstowa("P_38", "pozarolnicza działalność gospodarcza"),
-            Pozycja("P_39", "Straty z lat ubiegłych", strata),
-        ]
+        tekstowe.append(PozycjaTekstowa("P_38", "pozarolnicza działalność gospodarcza"))
+        zeznanie.append(Pozycja("P_39", "Straty z lat ubiegłych", strata))
     if p41 > _ZERO:
         zeznanie.append(
             Pozycja("P_41", "Składki na ubezpieczenie zdrowotne (art. 30c ust. 2 pkt 2)", p41)
@@ -363,7 +365,7 @@ def pozycje(
         Pozycja("P_31", "Łącznie po doliczeniu — koszty uzyskania przychodów", koszty),
         Pozycja("P_32", "Łącznie po doliczeniu — dochód", dochod),
     )
-    return PozycjeZeznania(zeznanie=tuple(zeznanie), pitb=pitb)
+    return PozycjeZeznania(zeznanie=tuple(zeznanie), pitb=pitb, tekstowe=tuple(tekstowe))
 
 
 #: Pozycje typu `TKwotaCNieujemna` (pełne złote) w schemacie; reszta
@@ -431,8 +433,10 @@ def buduj_xml(
     el(osoba, "DataUrodzenia", podatnik.data_urodzenia.isoformat(), poz="P_10")
 
     szczegoly = el(root, "PozycjeSzczegolowe")
+    for t in poz.tekstowe:
+        el(szczegoly, t.poz, t.tekst)
     for p in poz.zeznanie:
-        el(szczegoly, p.poz, p.tekst if isinstance(p, PozycjaTekstowa) else _tekst(p.poz, p.kwota))
+        el(szczegoly, p.poz, _tekst(p.poz, p.kwota))
     # Poz. 178: „W poz. 178–189 należy podać liczbę załączników” — jeden PIT/B.
     el(szczegoly, "P_178", "1")
 

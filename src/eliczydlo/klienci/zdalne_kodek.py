@@ -143,6 +143,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.kursy.nbp:WynikKursu",
     "eliczydlo.podatki.pit36l_xml:DanePodatnika",
     "eliczydlo.podatki.pit36l_xml:Pozycja",
+    "eliczydlo.podatki.pit36l_xml:PozycjaTekstowa",
     "eliczydlo.podatki.pit36l_xml:PozycjeZeznania",
     "eliczydlo.podatki.wzory_pit36l:WzorPit36L",
     "eliczydlo.terminarz.model:Termin",
