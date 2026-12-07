@@ -226,6 +226,26 @@ def sprawdz_przed_numerem(
         odmow_gdy_otwarta(conn, szkic.id, szkic.numer)
 
 
+def _sprawdz_zgodnosc_serii(
+    dane: DaneFaktury, seria: numeracja.Seria, typ_korekty: int | None
+) -> None:
+    """Treść dokumentu musi pasować do serii, zanim zarezerwuje się numer:
+    seria FK niesie korektę o tym samym typie, seria ZAL niesie zaliczkę,
+    pozostałe serie nie niosą ani jednej, ani drugiej."""
+    if (dane.korekta is not None) != (seria == "FK") or (
+        dane.korekta is not None and dane.korekta.typ != typ_korekty
+    ):
+        raise FakturyError(
+            f"Treść faktury nie pasuje do serii {seria}: faktura korygująca "
+            "(seria FK) ma treść korekty z tym samym typem korekty, faktura "
+            "podstawowa (seria FV) i zaliczkowa (seria ZAL) — nie.",
+            kod="faktury.wystaw_faktury")
+    if (dane.zaliczka is not None) != (seria == "ZAL"):
+        raise FakturyError(
+            f"Treść faktury nie pasuje do serii {seria}: zaliczkę (`zaliczka`) "
+            "ma wyłącznie faktura w serii ZAL.", kod="faktury.wystaw_faktury")
+
+
 def wystaw(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -322,6 +342,16 @@ def wystaw(
                 "i art. 106ng) — każdy ma inną dosyłkę, więc program nie "
                 f"zgaduje. Podano: {offline_przypadek!r}.", kod="faktury.wystaw_faktury")
 
+    # Zgodność serii z treścią i poprawność XML sprawdza się PRZED rezerwacją
+    # numeru (reguła twarda 8). `zbuduj_dane` to czysta funkcja danych formularza,
+    # więc próbna budowa z numerem o właściwym kształcie nic nie zapisuje.
+    # Numer z bazy nadal ustala rezerwacja, a właściwa treść powstaje niżej.
+    probe = zbuduj_dane(f"{seria}/{rok}/0")
+    _sprawdz_zgodnosc_serii(probe, seria, typ_korekty)
+    WalidatorXSD(cfg.sciezka("xsd") / "schemat_FA(3)_v1-0E.xsd").waliduj_lub_wyjatek(
+        buduj_fa3(probe)
+    )
+
     with transakcja(conn):
         szkic = numeracja.niedokonczony_szkic(conn, rok, seria)
         if szkic is None:
@@ -355,17 +385,6 @@ def wystaw(
         raise FakturyError(
             f"NIP nabywcy w DaneFaktury ({dane.nabywca.nip!r}) nie zgadza się z "
             f"nabywca_nip przekazanym do sprawdzenia art. 9a ({nabywca_nip!r}).", kod="faktury.wystaw_faktury")
-    if (dane.korekta is not None) != (seria == "FK") or (
-        dane.korekta is not None and dane.korekta.typ != typ_korekty
-    ):
-        raise FakturyError(
-            f"DaneFaktury {dane.numer!r} nie pasują do serii {seria}: faktura "
-            "korygująca (seria FK) ma treść korekty z tym samym typem korekty, "
-            "faktura podstawowa (seria FV) — nie.", kod="faktury.wystaw_faktury")
-    if (dane.zaliczka is not None) != (seria == "ZAL"):
-        raise FakturyError(
-            f"DaneFaktury {dane.numer!r} nie pasuje do serii {seria}: treść zaliczki "
-            "(`zaliczka`) ma wyłącznie faktura w serii ZAL.", kod="faktury.wystaw_faktury")
 
     # `dane` z `zbuduj_dane(numer)` NIE niesie rachunku bankowego —
     # wołający (CLI/GUI) nie ma go skąd wziąć, bo `wystaw` dopiero co
