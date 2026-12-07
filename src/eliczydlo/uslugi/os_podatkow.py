@@ -99,14 +99,13 @@ _FORMY_Z_DOCHODEM = ("skala", "liniowy")
 #: Założenie prognozy, pokazywane wprost obok wyniku w oknie, na stronie i w
 #: CLI. Opisuje metodę; okresy i daty każdej pozycji są w jej `uzycie_opis`.
 ZALOZENIE_TEMPA = (
-    "Prognoza przy założeniu RÓWNEGO tempa: suma z zamkniętych miesięcy księgi "
-    "podzielona przez ich liczbę, dalej bez zmiany do 31 grudnia. Dla VAT to "
-    "okresy rejestru sprzedaży z zamkniętych miesięcy (okres obowiązku "
-    "podatkowego przybliża miesiąc KPiR), dla składki zdrowotnej wpłaty z dat "
-    "zamkniętych miesięcy. Prognoza końca roku to większa z dwóch liczb: tempo "
-    "razy 12 albo zużycie już wpisane (VAT: cały rok rejestru, składka: wpłaty "
-    "do dnia odczytu). Nie dolicza tempa do zużycia z miesięcy otwartych, więc "
-    "to dolna granica, nie rzut. To opis tego, co już wpisałeś do księgi, nie "
+    "Prognoza przy założeniu RÓWNEGO tempa: tempo to suma z zamkniętych miesięcy "
+    "podzielona przez ich liczbę. Dla VAT i składki zdrowotnej prognoza końca roku "
+    "to zużycie już wpisane (VAT: cały rok rejestru, składka: wpłaty do dnia "
+    "odczytu) plus tempo razy miesiące bez wpisu, licząc od miesiąca po ostatnim "
+    "miesiącu z wpisem. Miesiąc z wpisem (zamknięty albo otwarty) liczy się jako "
+    "wpisany w całości, więc tempa do niego nie dolicza. Dla dochodu z księgi "
+    "prognoza to tempo razy 12. To opis tego, co już wpisałeś do księgi, nie "
     "obietnica."
 )
 
@@ -127,7 +126,8 @@ _STATUSY_PO = (STATUS_PO_PROGU, STATUS_PO_PROGU_WG_KSIEGI)
 _STATUSY_NA = (STATUS_NA_PROGU, STATUS_NA_PROGU_WG_KSIEGI)
 
 _ZASTRZEZENIE_KSIEGA = (
-    "Dolne oszacowanie: liczony jest tylko dochód z księgi. Dochody spoza księgi "
+    "Dolne oszacowanie: liczony jest tylko dochód z księgi za zamknięte miesiące "
+    "(wpisy z miesięcy otwartych nie wchodzą do dochodu). Dochody spoza księgi "
     "(np. etat, najem) mogą ten wynik zwiększyć, a program ich nie zna. Program "
     "nie uwzględnia też ulg, odliczeń ani straty z lat ubiegłych."
 )
@@ -325,6 +325,20 @@ def _numer_miesiaca_przekroczenia(
     return max(pelne + 1, ostatni + 1)
 
 
+def _numer_przekroczenia_rzutu(
+    prog: Decimal, uzycie: Decimal, tempo: Decimal, ostatni: int
+) -> int | None:
+    """Numer pierwszego miesiąca roku, w którym zużycie wpisane plus tempo na
+    kolejne miesiące bez wpisu PRZEKRACZA próg. `ostatni` to numer ostatniego
+    miesiąca z wpisem; tempo dolicza się od następnego. None, gdy tempo nie
+    rośnie albo przekroczenie wypadłoby po grudniu."""
+    if tempo <= 0:
+        return None
+    k = max(int((prog - uzycie) // tempo), 0) + 1
+    numer = ostatni + k
+    return numer if numer <= 12 else None
+
+
 def _prognoza(
     *,
     status: str,
@@ -335,6 +349,7 @@ def _prognoza(
     ostatni: int,
     rok: int,
     z_ksiegi: bool,
+    skutek_przekroczenia: str | None = None,
 ) -> tuple[Decimal | None, str | None, str | None]:
     """(prognoza_konca_roku, miesiac_przekroczenia, opis), zawsze spójne ze
     statusem. Bez zamkniętych miesięcy tempa nie ma, więc nie ma prognozy.
@@ -343,12 +358,15 @@ def _prognoza(
     poniżej zużycia już wpisanego. Dla dochodu z księgi (`z_ksiegi`) nie ma
     takiej podłogi, bo dochód może być ujemny, a zdania mówią „przy tempie z
     księgi" i „nie wiadomo bez innych dochodów"."""
-    if miesiace == 0:
-        return None, None, None
     tempo = _tempo(baza, miesiace)
-    projekcja = (tempo * Decimal("12")) if tempo is not None else _ZERO
-    prognoza_konca = (projekcja if z_ksiegi else max(projekcja, uzycie)).quantize(_GROSZ)
-    tempo_slowo = "przy tempie z księgi" if z_ksiegi else "przy równym tempie"
+    if tempo is None:
+        return None, None, None
+    if z_ksiegi:
+        prognoza_konca = (tempo * Decimal("12")).quantize(_GROSZ)
+    else:
+        # Pełny rzut: zużycie już wpisane plus tempo na miesiące bez wpisu.
+        prognoza_konca = (uzycie + tempo * Decimal(12 - ostatni)).quantize(_GROSZ)
+    tempo_slowo = "przy tempie z księgi" if z_ksiegi else "przy założeniu tempa"
 
     if status in _STATUSY_PO:
         if z_ksiegi:
@@ -357,10 +375,17 @@ def _prognoza(
                 "utrzyma się do końca roku, nie wiadomo bez innych dochodów"
             )
         else:
-            opis = "próg już przekroczony; przy równym tempie przekroczenie utrzyma się do końca roku"
+            opis = (
+                f"próg już przekroczony; {skutek_przekroczenia}"
+                if skutek_przekroczenia
+                else "próg już przekroczony"
+            )
         return prognoza_konca, None, opis
 
-    numer = _numer_miesiaca_przekroczenia(prog, baza, miesiace, ostatni) if baza > 0 else None
+    if z_ksiegi:
+        numer = _numer_miesiaca_przekroczenia(prog, baza, miesiace, ostatni) if baza > 0 else None
+    else:
+        numer = _numer_przekroczenia_rzutu(prog, uzycie, tempo, ostatni)
     if numer is not None and numer > 12:
         numer = None
 
@@ -379,15 +404,15 @@ def _prognoza(
     if numer is None:
         if z_ksiegi:
             opis = "przy tempie z księgi nie wiadomo, czy próg zostanie przekroczony: nie wiadomo bez innych dochodów"
-        elif baza <= 0:
+        elif tempo <= 0:
             opis = (
-                "przy tempie z zamkniętych miesięcy (zero albo strata) próg nie zostanie "
-                "przekroczony; zużycia z miesięcy otwartych do tempa się nie dolicza"
+                "przy założeniu tempa z zamkniętych miesięcy (zero albo strata) próg nie "
+                "zostanie przekroczony w tym roku"
             )
         else:
             opis = (
-                "do 31 grudnia przy równym tempie z zamkniętych miesięcy (bez zużycia z "
-                "miesięcy otwartych) próg nie zostanie przekroczony"
+                "przy założeniu: zużycie wpisane plus tempo na miesiące bez wpisu, próg "
+                "nie zostanie przekroczony do 31 grudnia"
             )
         return prognoza_konca, None, opis
 
@@ -436,6 +461,7 @@ def _pozycja_z_prog(
     rok: int,
     z_ksiegi: bool,
     zastrzezenie: str | None,
+    skutek_przekroczenia: str | None = None,
 ) -> PozycjaProgu:
     """Pozycja liczbowa: status z porównania PEŁNEGO zużycia z progiem, zapas i
     prognoza z tempa (`baza` z zamkniętych miesięcy).
@@ -472,6 +498,7 @@ def _pozycja_z_prog(
         ostatni=ostatni,
         rok=rok,
         z_ksiegi=z_ksiegi,
+        skutek_przekroczenia=skutek_przekroczenia,
     )
     return PozycjaProgu(
         nazwa=nazwa,
@@ -596,6 +623,9 @@ def _pozycja_limit_zdrowotnej(
                 f"Forma opodatkowania na 1.12.{rok} to {forma} — odliczenie składki "
                 "zdrowotnej od dochodu przysługuje wyłącznie na liniowym (art. 30c ust. 2 "
                 "pkt 2 ustawy o PIT); na skali składka nie jest odliczana."
+                if forma == "skala"
+                else f"Forma opodatkowania na 1.12.{rok} to {forma}: inna zasada odliczenia "
+                "składki zdrowotnej, bez rocznego limitu osi."
             ),
         )
     prog, powod_progu = _prog_z_rejestru(klucz, rok)
@@ -617,6 +647,14 @@ def _pozycja_limit_zdrowotnej(
         else _ZERO
     )
     baza = _suma_wplat_zamknietych(conn, rok, zamkniete)
+    ostatni_wpisany = max(
+        _ostatni_numer(zamkniete),
+        wplaty.ostatni_miesiac_wplat(
+            conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=rok, do_miesiaca=granica
+        )
+        if granica is not None
+        else 0,
+    )
     return _pozycja_z_prog(
         nazwa=nazwa,
         klucz=klucz,
@@ -630,10 +668,43 @@ def _pozycja_limit_zdrowotnej(
         baza=baza,
         prog=prog,
         miesiace=miesiace,
-        ostatni=_ostatni_numer(zamkniete),
+        ostatni=ostatni_wpisany,
         rok=rok,
         z_ksiegi=False,
         zastrzezenie=None,
+        skutek_przekroczenia=(
+            "kolejne wpłaty ponad limit nie obniżają podatku (art. 30c ust. 2 pkt 2 "
+            "ustawy o PIT)"
+        ),
+    )
+
+
+def _odliczenie_zdrowotnej(
+    conn: sqlite3.Connection, *, forma: str, rok: int, dzisiaj: date, zamkniete: tuple[str, ...]
+) -> tuple[Decimal | None, Decimal | None, str | None]:
+    """Odliczenie składki zdrowotnej, które danina odejmuje od dochodu (art. 30h ust. 2
+    pkt 1 ustawy o PIT): (do dnia odczytu, z wpłat zamkniętych miesięcy, powód braku).
+    Liczy je ta sama funkcja co zeznanie roczne, `obliczenia.odliczenie_skladki_zdrowotnej`,
+    z limitem roku czytanym na 1 grudnia. Odliczenie ma tylko forma liniowa."""
+    if forma != "liniowy":
+        return _ZERO, _ZERO, None
+    klucz = rejestr_regul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY
+    limit, powod = _prog_z_rejestru(klucz, rok)
+    if limit is None:
+        return None, None, powod or "—"
+    granica = _granica_wplat_zdrowotnych(rok, dzisiaj)
+    zaplacona_do_dnia = (
+        wplaty.suma_zaplacona_do_miesiaca(
+            conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=rok, do_miesiaca=granica
+        )
+        if granica is not None
+        else _ZERO
+    )
+    zaplacona_zamknietych = _suma_wplat_zamknietych(conn, rok, zamkniete)
+    return (
+        obliczenia.odliczenie_skladki_zdrowotnej(zaplacona_do_dnia, limit_roczny=limit),
+        obliczenia.odliczenie_skladki_zdrowotnej(zaplacona_zamknietych, limit_roczny=limit),
+        None,
     )
 
 
@@ -642,6 +713,9 @@ def _pozycja_danina(
     forma: str,
     dochod: Decimal | None,
     powod_dochodu: str | None,
+    odliczenie_do_dnia: Decimal | None,
+    odliczenie_zamknietych: Decimal | None,
+    powod_odliczenia: str | None,
     miesiace: int,
     ostatni: int,
     rok: int,
@@ -689,6 +763,25 @@ def _pozycja_danina(
             miesiace=miesiace,
             powod=powod_dochodu or "—",
         )
+    uzycie_daniny = dochod
+    baza_daniny = dochod
+    dopisek = ""
+    if forma == "liniowy":
+        if odliczenie_do_dnia is None or odliczenie_zamknietych is None:
+            return _pozycja_bez_liczb(
+                status=STATUS_NIEZNANY,
+                nazwa=nazwa,
+                klucz=klucz,
+                przepis=przepis,
+                miesiace=miesiace,
+                powod=powod_odliczenia or "—",
+            )
+        uzycie_daniny = max(dochod - odliczenie_do_dnia, _ZERO)
+        baza_daniny = max(dochod - odliczenie_zamknietych, _ZERO)
+        dopisek = (
+            "; podstawa pomniejszona o składkę zdrowotną zapłaconą do dnia odczytu, nie "
+            "więcej niż limit roku (art. 30h ust. 2 pkt 1 ustawy o PIT)"
+        )
     return _pozycja_z_prog(
         nazwa=nazwa,
         klucz=klucz,
@@ -696,10 +789,10 @@ def _pozycja_danina(
         uzycie_opis=(
             "dochód narastająco za zamknięte miesiące księgi — DOLNE oszacowanie: "
             "art. 30h ust. 2 ustawy o PIT sumuje dochody ze WSZYSTKICH źródeł (także "
-            "etat, najem), a program zna tylko działalność z księgi"
+            "etat, najem), a program zna tylko działalność z księgi" + dopisek
         ),
-        uzycie=dochod,
-        baza=dochod,
+        uzycie=uzycie_daniny,
+        baza=baza_daniny,
         prog=prog,
         miesiace=miesiace,
         ostatni=ostatni,
@@ -764,6 +857,10 @@ def _pozycja_vat(
             ),
         )
     baza = uslugi_zwolnienie_vat.sprzedaz_okresow(conn, zamkniete)
+    ostatni_wpisany = max(
+        _ostatni_numer(zamkniete),
+        uslugi_zwolnienie_vat.ostatni_miesiac_sprzedazy(conn, rok),
+    )
     return _pozycja_z_prog(
         nazwa=nazwa,
         klucz=klucz,
@@ -778,10 +875,14 @@ def _pozycja_vat(
         baza=baza,
         prog=licznik.limit,
         miesiace=miesiace,
-        ostatni=_ostatni_numer(zamkniete),
+        ostatni=ostatni_wpisany,
         rok=rok,
         z_ksiegi=False,
         zastrzezenie=None,
+        skutek_przekroczenia=(
+            "zwolnienie traci moc od czynności, która przekroczyła limit (art. 113 ust. 5 "
+            "ustawy o VAT), więc od niej trzeba naliczać VAT"
+        ),
     )
 
 
@@ -807,7 +908,10 @@ def _dochod_z_ksiegi(
             f"Dopisz podatki/stawki_{rok}.py."
         )
     if not zamkniete:
-        return _ZERO, None
+        return None, (
+            "brak zamkniętych miesięcy księgi w tym roku: nie ma dochodu do porównania, "
+            "a wpisy z miesięcy otwartych nie są liczone"
+        )
     wymagaj_zbiegu_tytulow(conn, zamkniete[0], zamkniete[-1])
     przychod = Decimal("0")
     koszty = Decimal("0")
@@ -840,6 +944,9 @@ def os_podatkow(
     miesiace = len(zamkniete)
     ostatni = _ostatni_numer(zamkniete)
     dochod, powod_dochodu = _dochod_z_ksiegi(conn, rok, zamkniete, forma)
+    odliczenie_do_dnia, odliczenie_zamknietych, powod_odliczenia = _odliczenie_zdrowotnej(
+        conn, forma=forma, rok=rok, dzisiaj=dzisiaj, zamkniete=zamkniete
+    )
 
     pozycje = (
         _pozycja_prog_skaly(
@@ -857,6 +964,9 @@ def os_podatkow(
             forma=forma,
             dochod=dochod,
             powod_dochodu=powod_dochodu,
+            odliczenie_do_dnia=odliczenie_do_dnia,
+            odliczenie_zamknietych=odliczenie_zamknietych,
+            powod_odliczenia=powod_odliczenia,
             miesiace=miesiace,
             ostatni=ostatni,
             rok=rok,

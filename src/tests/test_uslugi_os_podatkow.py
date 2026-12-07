@@ -291,6 +291,28 @@ def test_liniowy_limit_zdrowotnej_a_skala_nie_dotyczy(tmp_path, conn):
     assert danina.status == os_podatkow.STATUS_PRZED_PROGIEM_WG_KSIEGI
 
 
+def test_danina_liniowa_odejmuje_skladke_zdrowotna(tmp_path, conn):
+    # Dwa zamknięte miesiące po 502 500 zł przychodu: dochod 1 005 000 (ponad 1 mln zl).
+    # Składka zdrowotna zapłacona w roku 14 100 zł jest odliczana (art. 30h ust. 2 pkt 1
+    # ustawy o PIT), więc podstawa daniny to 1 005 000 - 14 100 = 990 900 zł: PRZED progiem.
+    # Bez odliczenia wyszłoby 1 005 000 zł, czyli "po progu wg księgi".
+    _profil(conn, forma="liniowy", status_vat="zwolniony")
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0")
+    )
+    for numer in (1, 2):
+        _wpis(conn, miesiac=f"{ROK}-{numer:02d}", przychod="502500.00", koszty="0.00")
+    _zamknij_trzy_miesiace(conn, ile=2)
+    _wplata_zdrowotnej(conn, data="2026-02-20", kwota="14100.00")
+
+    dane = os_podatkow.os_podatkow(_cfg(tmp_path, forma="liniowy"), conn, ROK, dzisiaj=DZISIAJ)
+
+    danina = _pozycja(dane, "Danina")
+    assert danina.uzycie == Decimal("990900.00")
+    assert danina.status == os_podatkow.STATUS_PRZED_PROGIEM_WG_KSIEGI
+    assert danina.zastrzezenie is not None and danina.zastrzezenie.startswith("Dolne oszacowanie")
+
+
 # --- VAT: czynny podatnik, zużycie limitu, rok bez wartości --------------
 
 
@@ -417,6 +439,11 @@ def test_bez_zamknietych_miesiecy_progi_stoja_a_prognozy_brak(tmp_path, conn):
     dane = os_podatkow.os_podatkow(_cfg(tmp_path), conn, ROK, dzisiaj=DZISIAJ)
 
     assert dane.miesiace_zamkniete == 0
+    # Bez zamkniętych miesięcy dochodu z księgi nie ma: pozycje dochodowe to "nieznany" z powodem.
+    for nazwa in ("skali", "Danina"):
+        pozycja = _pozycja(dane, nazwa)
+        assert pozycja.status == os_podatkow.STATUS_NIEZNANY
+        assert "brak zamkniętych miesięcy" in (pozycja.powod or "")
     for p in dane.pozycje:
         if p.status in (
             os_podatkow.STATUS_PRZED_PROGIEM,
@@ -581,7 +608,8 @@ def test_luka_w_zamknietych_miesiacach_nie_zaniza_tempa_wplat(tmp_path, conn):
     assert dane.miesiace_zamkniete == 2
     assert zdrowotna.uzycie == Decimal("1500.00")
     assert zdrowotna.tempo == Decimal("300.00")
-    assert zdrowotna.prognoza_konca_roku == Decimal("3600.00")
+    # Rzut: 1500 wpisane (ostatni wpis w marcu) plus 300 za każdy z dziewięciu miesięcy bez wpisu.
+    assert zdrowotna.prognoza_konca_roku == Decimal("4200.00")
     assert zdrowotna.miesiac_przekroczenia is None
 
 
@@ -739,8 +767,9 @@ def test_sprzedaz_ponad_limit_odbiera_prawo_w_roku_nastepnym(tmp_path, conn, spr
 
 
 def test_vat_prognoza_nie_spada_ponizej_zuzycia_z_miesiecy_otwartych(tmp_path, conn):
-    # Zamknięte styczeń–marzec po 10 000 zł netto (tempo 10 000, rzut 120 000), w kwietniu
-    # otwartym 150 000 zł. Zużycie 180 000 jest już wpisane, więc prognoza nie spada poniżej.
+    # Zamknięte styczeń–marzec po 10 000 zł netto (tempo 10 000), w kwietniu otwartym 150 000 zł
+    # (wpisany). Rzut: 180 000 wpisane plus 10 000 za każdy z ośmiu miesięcy bez wpisu
+    # (maj–grudzień) = 260 000. Próg 240 000 osiągają październik (na progu), listopad go przekracza.
     _rok_skala(conn, przychod="20000.00")
     for numer, pozycje in (
         (1, (("23", "10000.00", "2300.00"),)),
@@ -757,15 +786,16 @@ def test_vat_prognoza_nie_spada_ponizej_zuzycia_z_miesiecy_otwartych(tmp_path, c
 
     assert vat.uzycie == Decimal("180000.00")
     assert vat.tempo == Decimal("10000.00")
-    assert vat.prognoza_konca_roku == Decimal("180000.00")
+    assert vat.prognoza_konca_roku == Decimal("260000.00")
     assert vat.status == os_podatkow.STATUS_PRZED_PROGIEM
-    assert vat.miesiac_przekroczenia is None
+    assert vat.miesiac_przekroczenia == "2026-11"
+    assert "2026-11" in (vat.prognoza_opis or "")
 
 
 def test_luka_w_zamknietych_nie_daje_miesiaca_juz_zamknietego(tmp_path, conn):
-    # Zamknięte styczeń i marzec, po 5 000 zł składki zdrowotnej w każdym. Tempo 5 000,
-    # próg 14 100: 3 × 5 000 = 15 000 przekracza próg w marcu, ale marzec już zamknięty,
-    # więc pierwszy miesiąc przekroczenia to kwiecień (bez tej podpory wyszedłby 2026-03).
+    # Zamknięte styczeń i marzec, po 5 000 zł składki zdrowotnej w każdym: wpisane 10 000.
+    # Tempo 5 000 na kolejny miesiąc daje 15 000 > 14 100 w kwietniu. Marzec jest już zamknięty
+    # i wpisany, więc nie może wypaść jako miesiąc przekroczenia (bez tej podpory wyszedłby 2026-03).
     _profil(conn, forma="liniowy", status_vat="zwolniony")
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0")

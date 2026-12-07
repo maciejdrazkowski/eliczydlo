@@ -13,8 +13,11 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Wzór opisu wydania (`.github/wzor_wydania.md`) i grupy zmian w automatycznie generowanym opisie wydania (`.github/release.yml`).
 - Kod QR przelewu w standardzie ZBP 2D (`podatki qr-przelew`) dla zobowiązań kroku 6: PIT-36L, VAT i zaliczka CIT na mikrorachunek podatkowy, składka zdrowotna na rachunek składkowy ZUS z config.toml. Kwota jest ta sama, co na ekranie Płatności, a plik PNG zapisuje się w dokumentach bieżącego roku, obok potwierdzeń przelewów. Przycisk „Kod QR” przy każdym wierszu ekranu Płatności — w oknie (podgląd obrazu) i na stronie (pobranie PNG) — woła ten sam adapter (`klienci.polecenia.zapisz_kod_qr_przelewu`), a wiersz poleceń tę samą funkcję `uslugi.przelew_qr.generuj` wprost.
 
+- Oś progów i terminów do końca roku (`podatki os-progi --rok RRRR`): próg skali, limit składki zdrowotnej, danina solidarnościowa i limit zwolnienia z VAT z zużyciem, zapasem i prognozą końca roku. Dochód z księgi ma zastrzeżenie „dolne oszacowanie”. Ta sama funkcja w oknie (Podatki, sekcja „Oś progów”) i na stronie (karta „Progi i terminy”).
+
 ### Naprawiono
 
+- Danina solidarnościowa na osi progów dla formy liniowej odejmuje składkę zdrowotną zapłaconą w roku (art. 30h ust. 2 pkt 1 ustawy o PIT), tak jak zeznanie roczne.
 - DRA: miesiąc poprzedzający ze stratą nie blokuje już deklaracji. W bloku XI dochód wynosi 0,00 zł, podstawa wymiaru to minimalne wynagrodzenie, a składka jest minimalna, zgodnie z FAQ ZUS.
 - Danina solidarnościowa: wydruk nazywa wprost, czego nie liczy: straty z art. 9, IP Box, dochód ze skali z innych źródeł niż działalność (w tym z umowy o pracę) i składki społeczne z działalności. Wyjaśnia też, że składka zdrowotna na skali nie jest odliczana zgodnie z ustawą (art. 30c ust. 2 pkt 2 lit. a obejmuje tylko działalność liniową). Dotychczasowe zdanie o składkach społecznych z błędnym ustępem art. 30h ust. 3 zostało usunięte. Kwoty nie zmieniają się. Od daniny za rok 2027 straty pomniejszają podstawę, a IP Box do niej wchodzi (Dz.U. 2026 poz. 1585). Program nie ewidencjonuje strat ani IP Box.
 
