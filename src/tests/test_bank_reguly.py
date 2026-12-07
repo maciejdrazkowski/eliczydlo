@@ -742,7 +742,10 @@ def test_plik_mt940_z_mikrorachunkiem_w_polu_86_daje_propozycje(cfg, conn):
     przyklejonym do `PL`, pozycja trafia do bazy i `zbadaj` daje propozycję podatku.
     Plik jest syntetyczny; realnego formatu banku nadal nie sprawdzono."""
     plik = PRZYKLAD_PROSTY.replace("Czynsz za biuro wrzesien", f"PPL 26M11 ~38{MIKRO}")
-    bank_model.zapisz_wyciagi(conn, mt940.parsuj_wyciagi(plik, "test.sta"))
+    wyciagi = mt940.parsuj_wyciagi(plik, "test.sta")
+    # Tak jak import: najpierw pozycje, potem wyciągi wiążące pozycje po hashu.
+    bank_model.importuj(conn, [p for w in wyciagi for p in w.pozycje])
+    bank_model.zapisz_wyciagi(conn, wyciagi)
     pozycja_id = conn.execute("SELECT id FROM wyciag_pozycja WHERE opis LIKE '%~38%'").fetchone()[0]
     propozycja = bank_reguly.zbadaj(cfg, _wiersz(conn, pozycja_id), bank_reguly.reguly(conn))
     assert propozycja is not None and propozycja.rodzaj == "podatek"
