@@ -404,4 +404,11 @@ def test_vat_jpk_tresc_bez_scrolla_poziomego(qtbot, watek_gotowy, arkusz):
         f"ekran VAT i JPK ma scroll poziomy o {sb.maximum()} px przy realnej "
         f"szerokości stosu ({_SZEROKOSC_STOSU_EKRANOW} px)"
     )
+    # Treść ma wypełniać przewijankę w poziomie (`widgetResizable`), a nie
+    # zostać przy swoim sizeHint: węższa treść zostawiłaby pusty pas z prawej.
+    tresc = przewijanie.widget()
+    assert tresc.width() >= przewijanie.viewport().width(), (
+        f"treść ekranu VAT ma {tresc.width()} px, a obszar przewijanki "
+        f"{przewijanie.viewport().width()} px: treść nie wypełnia szerokości"
+    )
     del ramka
