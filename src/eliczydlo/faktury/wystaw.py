@@ -362,6 +362,10 @@ def wystaw(
             f"DaneFaktury {dane.numer!r} nie pasują do serii {seria}: faktura "
             "korygująca (seria FK) ma treść korekty z tym samym typem korekty, "
             "faktura podstawowa (seria FV) — nie.", kod="faktury.wystaw_faktury")
+    if (dane.zaliczka is not None) != (seria == "ZAL"):
+        raise FakturyError(
+            f"DaneFaktury {dane.numer!r} nie pasuje do serii {seria}: treść zaliczki "
+            "(`zaliczka`) ma wyłącznie faktura w serii ZAL.", kod="faktury.wystaw_faktury")
 
     # `dane` z `zbuduj_dane(numer)` NIE niesie rachunku bankowego —
     # wołający (CLI/GUI) nie ma go skąd wziąć, bo `wystaw` dopiero co

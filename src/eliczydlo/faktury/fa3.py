@@ -14,8 +14,8 @@ sekwencje, emitowane tylko dla stawek faktycznie użytych), Zwolnienie
 (P_16..P_23, PMarzy — wszystkie "Nie" dla zwykłej krajowej sprzedaży
 B2B/B2G), RodzajFaktury="VAT" (faktura podstawowa)
 albo "KOR" (faktura korygująca, `DaneFaktury.korekta` — opis wyboru
-struktury wierszy przy `_korekta` niżej). Faktury zaliczkowej program nie
-wystawia."""
+struktury wierszy przy `_korekta` niżej) albo "ZAL" (faktura zaliczkowa,
+`DaneFaktury.zaliczka`)."""
 
 from __future__ import annotations
 
@@ -213,7 +213,11 @@ def buduj_fa3(dane: DaneFaktury, data_wytworzenia: datetime | None = None) -> by
     pmarzy = etree.SubElement(adnotacje, "PMarzy")
     _el(pmarzy, "P_PMarzyN", "1")  # procedura marży: nie
 
-    if dane.korekta is None:
+    if dane.zaliczka is not None:
+        # Faktura zaliczkowa (art. 106b ust. 1 pkt 4 ustawy o VAT): P_13_x i P_14_x
+        # to kwoty zaliczki, P_15 to zapłacona kwota, pozycje to zamówienie.
+        _el(fa, "RodzajFaktury", "ZAL")
+    elif dane.korekta is None:
         _el(fa, "RodzajFaktury", "VAT")  # faktura podstawowa
     else:
         _el(fa, "RodzajFaktury", "KOR")  # faktura korygująca

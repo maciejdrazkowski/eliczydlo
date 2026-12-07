@@ -65,9 +65,12 @@ from eliczydlo.bledy import FakturyError
 
 from eliczydlo.faktury.fa3 import _NS_MAIN, buduj_fa3
 from eliczydlo.faktury.model import (
+    _GRUPA_STAWKI,
+    STAWKI_ZALICZKI,
     TYPY_KOREKTY,
     DaneFaktury,
     DaneKorekty,
+    DaneZaliczki,
     Podmiot,
     PozycjaFaktury,
     TrybVAT,
@@ -149,10 +152,10 @@ def _korekta_z_fa(fa: etree._Element) -> DaneKorekty | None:
     `DaneKorekty` dla `KOR`. Każdy inny rodzaj to plik, którego ten
     program nie wystawia — odmowa, nie zgadywanie."""
     rodzaj = _tekst(fa, "f:RodzajFaktury")
-    if rodzaj == "VAT":
+    if rodzaj in ("VAT", "ZAL"):
         return None
     if rodzaj != "KOR":
-        raise ValueError(f"XML FA(3): RodzajFaktury={rodzaj!r} — program wystawia tylko VAT i KOR.")
+        raise ValueError(f"XML FA(3): RodzajFaktury={rodzaj!r} — program wystawia tylko VAT, KOR i ZAL.")
     typ = int(_tekst(fa, "f:TypKorekty"))
     if typ not in TYPY_KOREKTY:
         raise ValueError(f"XML FA(3): nieznany TypKorekty={typ}.")
@@ -167,6 +170,25 @@ def _korekta_z_fa(fa: etree._Element) -> DaneKorekty | None:
         numer_korygowanej=_tekst(dane_kor, "f:NrFaKorygowanej"),
         nr_ksef_korygowanej=_tekst(dane_kor, "f:NrKSeFFaKorygowanej"),
     )
+
+
+def _zaliczka_z_fa(fa: etree._Element) -> DaneZaliczki | None:
+    """Odwrotność `faktury.fa3` dla `RodzajFaktury=ZAL`: kwota zapłaty z `P_15`,
+    stawka z jedynej grupy `P_13_x` (kwota netto zaliczki), której towarzyszy
+    `P_14_x`. Podatek nie jest czytany z XML: `DaneZaliczki` liczy go z wzoru,
+    a równość z dokumentem sprawdza `sprawdz_odtworzenie`. `None` dla VAT i KOR."""
+    if _tekst(fa, "f:RodzajFaktury") != "ZAL":
+        return None
+    grupy = [
+        stawka
+        for stawka, (grupa, _ma_p14) in _GRUPA_STAWKI.items()
+        if fa.find(f"f:P_13_{grupa}", _NS) is not None
+    ]
+    if len(grupy) != 1 or grupy[0] not in STAWKI_ZALICZKI:
+        raise ValueError(
+            "XML FA(3): faktura zaliczkowa musi mieć jedną grupę P_13_x · stawka 23, 8, 5 albo 0."
+        )
+    return DaneZaliczki(kwota_zaplaty=Decimal(_tekst(fa, "f:P_15")), stawka=grupy[0])
 
 
 def dane_z_fa3(
@@ -249,6 +271,7 @@ def dane_z_fa3(
         rachunek_iban=rachunek_iban,
         rachunek_bank=rachunek_bank,
         korekta=_korekta_z_fa(fa),
+        zaliczka=_zaliczka_z_fa(fa),
     )
 
 

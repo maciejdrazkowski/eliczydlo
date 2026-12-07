@@ -38,7 +38,7 @@ from eliczydlo.bledy import FakturyError
 from eliczydlo.core import dziennik
 from eliczydlo.core.transakcja import transakcja
 
-Seria = Literal["FV", "FK"]
+Seria = Literal["FV", "FK", "ZAL"]
 
 
 @dataclass(frozen=True)

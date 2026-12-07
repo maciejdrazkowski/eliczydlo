@@ -159,13 +159,27 @@ def zasilanie_sprzedaz(
         # (`faktury.model.podsumuj_pozycje`), więc rejestr i dokument w KSeF
         # nie mogą się rozjechać. Faktura podstawowa nie ma takich wierszy.
         sumy: dict[str, tuple[Decimal, Decimal]] = {}
-        for p in pozycje:
-            znak = Decimal("-1") if p["stan_przed"] else Decimal("1")
-            netto, vat = sumy.get(p["stawka_vat"], (Decimal("0"), Decimal("0")))
-            sumy[p["stawka_vat"]] = (
-                netto + znak * _dec(p["wartosc_netto"]),
-                vat + znak * _dec(p["kwota_vat"]),
-            )
+        if faktura["seria"] == "ZAL":
+            # Faktura zaliczkowa: do rejestru idzie KWOTA ZALICZKI z nagłówka
+            # (netto = Z_B minus K_P, vat = K_P), nie suma pozycji zamówienia.
+            # Wszystkie pozycje mają stawkę zaliczki (`faktury.model.DaneFaktury`),
+            # więc stawka jest jedna.
+            stawki = {p["stawka_vat"] for p in pozycje}
+            if len(stawki) != 1:
+                raise VatJpkError(
+                    f"Faktura zaliczkowa {faktura['numer']} ma pozycje z kilkoma stawkami "
+                    f"({sorted(stawki)}) — rejestr VAT nie wie, którą stawkę zaliczki zapisać.",
+                    kod="rejestr_vat.zaliczka_stawki",
+                )
+            sumy[stawki.pop()] = (_dec(faktura["netto"]), _dec(faktura["vat"]))
+        else:
+            for p in pozycje:
+                znak = Decimal("-1") if p["stan_przed"] else Decimal("1")
+                netto, vat = sumy.get(p["stawka_vat"], (Decimal("0"), Decimal("0")))
+                sumy[p["stawka_vat"]] = (
+                    netto + znak * _dec(p["wartosc_netto"]),
+                    vat + znak * _dec(p["kwota_vat"]),
+                )
 
         # Faktura w walucie obcej: podstawa i VAT w złotych po kursie VAT z faktury,
         # tym samym wzorem co `faktury.model.DaneFaktury.netto_pln_per_stawka` i

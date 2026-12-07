@@ -32,6 +32,7 @@ from eliczydlo.faktury import wizualizacja
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury import korekta as faktury_korekta
 from eliczydlo.faktury.model import DaneFaktury
+from eliczydlo.faktury.numeracja import Seria
 from eliczydlo.faktury.widok import WierszFaktury, faktury_roku
 from eliczydlo.faktury.wystaw import (
     OfflinePrzypadek,
@@ -201,7 +202,7 @@ SELECT
     f.nabywca_nazwa     AS nabywca_nazwa,
     f.nabywca_kod_kraju AS nabywca_kod_kraju,
     f.potwierdzono_9a   AS potwierdzono_9a,
-    (k.id IS NULL)      AS brak_kpir,
+    (k.id IS NULL AND f.seria <> 'ZAL') AS brak_kpir,
     (r.id IS NULL)      AS brak_rejestru_vat
 FROM faktura_sprzedazy AS f
 LEFT JOIN kpir_wpis AS k
@@ -209,7 +210,7 @@ LEFT JOIN kpir_wpis AS k
 LEFT JOIN rejestr_vat_sprzedaz AS r
        ON r.faktura_sprzedazy_id = f.id
 WHERE f.status IN ('wyslana', 'przyjeta', 'offline')
-  AND (k.id IS NULL OR r.id IS NULL)
+  AND ((k.id IS NULL AND f.seria <> 'ZAL') OR r.id IS NULL)
 ORDER BY f.rok, f.nr_w_roku
 """
 
@@ -630,6 +631,7 @@ def wystaw_i_zaksieguj(
     srodowisko: str | None = None,
     potwierdzono_9a: bool = False,
     zastepuje_fakture_id: int | None = None,
+    seria: Seria = "FV",
     gtu: frozenset[str] = frozenset(),
     tp: bool = False,
     http: httpx.Client | None = None,
@@ -660,6 +662,7 @@ def wystaw_i_zaksieguj(
             srodowisko=srodowisko,
             potwierdzono_9a=potwierdzono_9a,
             zastepuje_fakture_id=zastepuje_fakture_id,
+            seria=seria,
             http=http,
         )
 
@@ -712,9 +715,16 @@ def wystaw_i_zaksieguj(
                 (str(sciezka_pdf), wynik.faktura_id),
             )
 
+            # Faktura zaliczkowa nie jest przychodem w KPiR: art. 14 ust. 3 pkt 1
+            # ustawy o PIT wyłącza wpłaty na poczet dostaw wykonanych w następnych
+            # okresach. Przychód wpisze faktura rozliczeniowa przy wykonaniu.
             try:
-                kpir_wpis_id = zaksieguj_przychod_z_faktury(
-                    cfg, conn, wynik, dane, potwierdzono_9a=potwierdzono_9a
+                kpir_wpis_id = (
+                    None
+                    if seria == "ZAL"
+                    else zaksieguj_przychod_z_faktury(
+                        cfg, conn, wynik, dane, potwierdzono_9a=potwierdzono_9a
+                    )
                 )
             except KpirError as zamkniety:
                 if zamkniety.kod != "kpir.miesiac_zamkniety":

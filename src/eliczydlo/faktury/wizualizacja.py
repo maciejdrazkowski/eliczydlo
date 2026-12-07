@@ -285,6 +285,8 @@ class _Uklad:
         self.akcent = _przyciemnij(self.kolory[0])
         if dane.korekta is not None:
             self.tytul = "Faktura korygująca"
+        elif dane.zaliczka is not None:
+            self.tytul = "Faktura zaliczkowa"
         else:
             self.tytul = "Faktura VAT" if dane.tryb_vat == "vat" else "Faktura"
 
@@ -686,7 +688,7 @@ class _Uklad:
         y -= 7 * mm
 
         # Netto i brutto w walucie faktury, VAT w złotych (art. 106e ust. 11 ustawy o VAT).
-        per_stawka = podsumuj_pozycje(d.pozycje).per_stawka
+        per_stawka = d.sumy.per_stawka
         vat_pln = d.vat_pln_per_stawka()
         wiersze = [
             (_stawka(s), per_stawka[s][0], vat_pln[s], per_stawka[s][2])

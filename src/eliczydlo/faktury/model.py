@@ -310,6 +310,61 @@ class KursNbp:
             )
 
 
+#: Stawki, z których liczy się podatek zaliczki wg wzoru z art. 106f ust. 1
+#: pkt 3 ustawy o VAT (`K_P = Z_B × S_P / (100 + S_P)`). Zwolnienie (`zw`) nie
+#: ma wartości S_P, więc zaliczki na sprzedaż zwolnioną program nie wystawia.
+STAWKI_ZALICZKI: tuple[str, ...] = ("23", "8", "5", "0")
+
+
+@dataclass(frozen=True)
+class DaneZaliczki:
+    """Otrzymana zapłata dokumentowana fakturą zaliczkową (`RodzajFaktury=ZAL`).
+
+    `kwota_zaplaty` to Z_B (całość albo część zapłaty brutto), `stawka` to
+    S_P. Kwota podatku K_P liczy się wyłącznie z tego wzoru; nie przyjmuje
+    się jej z zewnątrz, żeby zaliczka i jej rejestr VAT nie mogły się
+    rozjechać."""
+
+    kwota_zaplaty: Decimal
+    stawka: str
+
+    def __post_init__(self) -> None:
+        if self.stawka not in STAWKI_ZALICZKI:
+            raise ValueError(
+                f"Stawka zaliczki {self.stawka!r} nie ma wartości S_P — dopuszczone: "
+                f"{STAWKI_ZALICZKI}."
+            )
+        if self.kwota_zaplaty <= 0:
+            raise ValueError("Kwota otrzymanej zapłaty (zaliczki) musi być dodatnia.")
+
+    @property
+    def kwota_podatku(self) -> Decimal:
+        """K_P = Z_B × S_P / (100 + S_P), zaokrąglone do grosza (art. 106f ust. 1 pkt 3)."""
+        stawka = Decimal(self.stawka)
+        return _zaokr(self.kwota_zaplaty * stawka / (Decimal("100") + stawka))
+
+    @property
+    def netto(self) -> Decimal:
+        return self.kwota_zaplaty - self.kwota_podatku
+
+
+def podsumuj_zaliczke(zaliczka: DaneZaliczki) -> Sumy:
+    """Sumy faktury zaliczkowej: kwoty ZALICZKI, nie zamówienia. Netto to
+    Z_B minus K_P, podatek to K_P, brutto to Z_B. Pozycje zamówienia są
+    tylko opisem (art. 106f ust. 1 pkt 4) i do sum nie wchodzą."""
+    netto = zaliczka.netto
+    vat = zaliczka.kwota_podatku
+    brutto = zaliczka.kwota_zaplaty
+    return Sumy(
+        per_stawka={zaliczka.stawka: (netto, vat, brutto)},
+        netto=netto,
+        vat=vat,
+        brutto=brutto,
+        mpp_obowiazkowy=False,
+        mpp_obowiazkowy_opis="mechanizm podzielonej płatności nieobowiązkowy",
+    )
+
+
 @dataclass(frozen=True)
 class Podmiot:
     nip: str
@@ -436,12 +491,34 @@ class DaneFaktury:
     #: Kurs NBP dla KPiR (art. 11a ust. 1 ustawy o PIT): dzień poprzedzający
     #: dzień uzyskania przychodu. Osobny od `kurs`, bo podstawa inna.
     kurs_pit: KursNbp | None = None
+    #: Faktura zaliczkowa (`RodzajFaktury=ZAL`, seria ZAL) — `None` dla
+    #: faktury podstawowej i korekty. Gdy ustawiona, sumy faktury są kwotami
+    #: zaliczki (`podsumuj_zaliczke`), a pozycje są opisem zamówienia.
+    zaliczka: DaneZaliczki | None = None
 
     def __post_init__(self) -> None:
         if not self.pozycje:
             raise ValueError("Faktura musi mieć co najmniej jedną pozycję.")
         self._sprawdz_walute()
         self._sprawdz_nabywce_wzgledem_stawek()
+        if self.zaliczka is not None:
+            if self.korekta is not None:
+                raise ValueError("Faktura zaliczkowa nie może być jednocześnie korektą.")
+            if self.tryb_vat != "vat":
+                raise ValueError("Faktura zaliczkowa wymaga trybu VAT (nie zwolnienia art. 113).")
+            if any(p.stan_przed for p in self.pozycje):
+                raise ValueError("Faktura zaliczkowa nie ma wierszy stanu przed korektą.")
+            if any(p.zalacznik_15 for p in self.pozycje):
+                raise ValueError(
+                    "Faktura zaliczkowa z pozycją z załącznika nr 15 wymaga obsługi MPP, "
+                    "której program jeszcze nie prowadzi."
+                )
+            zle = [p.stawka_vat for p in self.pozycje if p.stawka_vat != self.zaliczka.stawka]
+            if zle:
+                raise ValueError(
+                    f"Pozycje zamówienia muszą mieć stawkę zaliczki {self.zaliczka.stawka!r}, "
+                    f"znaleziono: {zle}."
+                )
         if self.korekta is None and any(p.stan_przed for p in self.pozycje):
             raise ValueError(
                 "Wiersz „stan przed korektą” (StanPrzed) jest dozwolony wyłącznie "
@@ -628,11 +705,19 @@ class DaneFaktury:
         return sum(self._netto_w_zlotych(self.kurs_pit).values(), Decimal("0.00"))
 
     @property
+    def sumy(self) -> Sumy:
+        """Sumy dokumentu, wspólne dla XML, PDF i rejestru VAT."""
+        return self._sumy
+
+    @property
     def _sumy(self) -> Sumy:
-        """Deleguje do `podsumuj_pozycje` — JEDYNE miejsce
+        """Deleguje do `podsumuj_pozycje` (albo do `podsumuj_zaliczke` dla faktury
+        zaliczkowej) — JEDYNE miejsce
         liczące sumy i regułę MPP, żeby ścieżka `wystaw`/`fa3` (poniższe
         właściwości) i szew „przygotuj / wyślij" w GUI nie miały dwóch
         niezależnych implementacji tej samej arytmetyki."""
+        if self.zaliczka is not None:
+            return podsumuj_zaliczke(self.zaliczka)
         return podsumuj_pozycje(self.pozycje)
 
     @property
