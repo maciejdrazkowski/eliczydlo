@@ -10,11 +10,15 @@ pole `zaliczka_biezaca` podmienione na `zaliczka_narastajaco` → czerwony
 
 from __future__ import annotations
 
+from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
 from eliczydlo.klienci import polecenia
+from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.web.formaty import kwota, kwota_do_przelewu, kwota_lub_tekst
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_miesiaca import (
@@ -95,6 +99,111 @@ def test_liczby_widoku_zgodne_z_adapterem(klient, csrf_sesji, ustawienia, baza_k
         assert kwota(wartosc) in tekst
 
 
+def test_karta_progi_pokazuje_os_i_terminy(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Karta „Progi i terminy": te same `DaneOsiPodatkow` co okno i CLI.
+    Asercje trzymają się rejestru reguł (limity znane na 2026) i statusów
+    stabilnych wobec zegara maszyny, na której biegnie test — dzień odczytu
+    adaptera jest `date.today()`."""
+    zasiej_przychod(ustawienia.cfg, baza_ksiegowa, okres="2026-09", kwota="1234.56", rok_kompletny=True)
+    odp = klient.get("/podatki?okres=2026-09&rok=2026&karta=progi")
+    assert odp.status_code == 200
+    tekst = tekst_strony(odp)
+    # `tekst_strony` obcina znaczniki, więc asercja trzyma się TREŚCI tabeli
+    # (wiersz progu skali), nie atrybutów.
+    assert "Próg skali podatkowej" in tekst
+    assert "Progi i terminy" in tekst  # zakładka
+    # Kwoty progów prosto z rejestru reguł na 2026, sformatowane TĄ SAMĄ
+    # funkcją co strona (`kwota` wstawia wąską twardą spację tysięcy U+202F,
+    # więc ręcznie wpisany zwykły odstęp w asercji nigdy nie złapie trafienia).
+    # Bez profilu zdrowotna NIE dostaje limitu z rejestru: kwoty 14 100 nie ma w tabeli
+    # progi (karta składki pokazuje ją osobno, więc asercja jest na tabeli, nie na stronie).
+    assert kwota(Decimal("14100")) not in _tabela_progi(odp)
+    assert "Brak profilu podatkowego obejmującego 1.12.2026" in _tabela_progi(odp)
+    assert kwota(Decimal("240000")) in tekst  # limit zwolnienia z VAT (art. 113 ust. 1)
+    assert "przed progiem" in tekst
+    # Scenariusz nie zakłada profilu podatkowego na koniec roku: forma jest NIEZNANA, więc
+    # pozycje formy mają powód, nie zgadniętą kwotę.
+    assert "forma nieznana" in tekst
+    assert "Brak profilu podatkowego obejmującego 1.12.2026" in tekst
+    assert "RÓWNEGO tempa" in tekst  # założenie prognozy wprost
+    # Bez formy nie liczy się dochód skali i daniny, więc nie ma zastrzeżenia
+    # „Dolne oszacowanie”: strona nie pokazuje kwoty, której program nie policzył.
+    assert "Dolne oszacowanie" not in tekst
+    assert "Terminy z terminarza programu do 31.12.2026" in tekst
+
+
+def _tabela_progi(odp) -> str:
+    """HTML tabeli progi (`#tabela-progi`) od znacznika do końca tabeli. Asercje o kwotach
+    i zastrzeżeniach biorą się z tej tabeli, nie z całej strony: karta składki i karta
+    roczna mają własne kwoty tego samego limitu."""
+    html = odp.text
+    poczatek = html.index('id="tabela-progi"')
+    return html[poczatek : html.index("</table>", poczatek)]
+
+
+def _profil_i_trzy_zamkniete_miesiace(ustawienia, baza_ksiegowa, forma: str) -> None:
+    """Profil na koniec roku i trzy zamknięte miesiące po 20 000 zł: dochód z księgi 60 000 zł
+    (dolne oszacowanie), tempo 20 000 zł miesięcznie, przekroczenie 120 000 zł wypada w lipcu."""
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania=forma,
+        status_vat="zwolniony",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="2213",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Testowo",
+    )
+    baza_ksiegowa.commit()
+    zasiej_przychod(ustawienia.cfg, baza_ksiegowa, okres="2026-01", kwota="20000.00")
+    for okres in ("2026-02", "2026-03"):
+        zasiej_przychod(
+            ustawienia.cfg, baza_ksiegowa, okres=okres, kwota="20000.00", z_remanentem_poczatkowym=False
+        )
+    for okres in ("2026-01", "2026-02", "2026-03"):
+        uslugi_kpir.zamknij_miesiac_i_eksportuj(ustawienia.cfg, baza_ksiegowa, okres, kontekst=kontekst())
+
+
+def test_karta_progi_skala_pokazuje_dolne_oszacowanie_w_kolumnie_powodu(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Zastrzeżenie „Dolne oszacowanie” ma być w kolumnie Powód tabeli progi, a status
+    „przed progiem wg księgi”: profil skala, trzy zamknięte miesiące."""
+    _profil_i_trzy_zamkniete_miesiace(ustawienia, baza_ksiegowa, "skala")
+    odp = klient.get("/podatki?okres=2026-09&rok=2026&karta=progi")
+    assert odp.status_code == 200
+    tabela = _tabela_progi(odp)
+    assert "przed progiem wg księgi" in tabela
+    assert 'data-label="Powód">Dolne oszacowanie' in tabela
+
+
+def test_karta_progi_liniowy_pokazuje_limit_zdrowotnej_i_dolne_oszacowanie(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Profil liniowy: limit składki zdrowotnej 14 100 zł z rejestru jest w tabeli progi
+    (zapas i „z 14 100,00 zł”), a danina z dochodem z księgi ma zastrzeżenie."""
+    _profil_i_trzy_zamkniete_miesiace(ustawienia, baza_ksiegowa, "liniowy")
+    odp = klient.get("/podatki?okres=2026-09&rok=2026&karta=progi")
+    assert odp.status_code == 200
+    tabela = _tabela_progi(odp)
+    assert kwota(Decimal("14100")) in tabela
+    assert 'data-label="Powód">Dolne oszacowanie' in tabela
+    # W kolumnie zastrzeżenia daniny widoczne jest odjęcie składki zdrowotnej.
+    assert "składkę zdrowotną" in tabela
+    assert "art. 30h ust. 2 pkt 1" in tabela
+    # Kwota prognozy na stronie: tempo z trzech miesięcy po 20 000 to 20 000, dochód z tempa na rok
+    # to 240 000 (kolumna Prognoza, prognoza końca roku).
+    assert f"prognoza końca roku {kwota(Decimal('240000'))}" in tabela
+
+
+def test_karta_progi_rok_bez_wartosci_to_nieznane_z_powodem(klient, csrf_sesji):
+    odp = klient.get("/podatki?okres=2026-09&rok=2090&karta=progi")
+    assert odp.status_code == 200
+    tekst = tekst_strony(odp)
+    assert "nieznany" in tekst
+    assert "2090" in tekst
+
+
 def test_zrodla_regul_skladki_sa_na_stronie(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     skladka = polecenia.pobierz_dane_skladki_zdrowotnej(ustawienia.cfg, baza_ksiegowa, OKRES, kontekst=kontekst())
     z_kluczem = [r for r in skladka.wyliczenie if r.klucz]
@@ -123,7 +232,7 @@ def test_okres_i_rok_poza_zakresem_to_400(klient, csrf_sesji):
 def test_nieznana_karta_to_400_a_znane_dzialaja(klient, csrf_sesji):
     assert klient.get("/podatki?karta=nie-ma-takiej").status_code == 400
     assert klient.get("/podatki?karta=").status_code == 400
-    for karta in ("zaliczki", "skladka", "roczne"):
+    for karta in ("zaliczki", "skladka", "progi", "roczne"):
         assert klient.get(f"/podatki?karta={karta}").status_code == 200
 
 

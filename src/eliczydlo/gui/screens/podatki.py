@@ -98,6 +98,7 @@ from eliczydlo.podatki.pit36l_roczny import DaneRoczneP36L
 from eliczydlo.podatki.stawki import czy_dostepne
 from eliczydlo.uslugi.edeklaracje import WynikWyslania
 from eliczydlo.uslugi.podatki import DaneSkladkiZdrowotnej, DaneZaliczki, DanePlatnosci, ZeznaniePit36LXml
+from eliczydlo.uslugi.os_podatkow import DaneOsiPodatkow
 
 _POL_ZALICZKA = "podatki_zaliczka"
 _POL_ZAPISZ_ZALICZKA = "podatki_zapisz_zaliczka"
@@ -112,6 +113,7 @@ _POL_ZRODLA_REGULY = "podatki_zrodla_reguly"
 _POL_ZAPISZ_SKLADKA = "podatki_zapisz_skladka"
 _POL_EDEKLARACJE_WYSLIJ = "podatki_edeklaracje_wyslij_test"
 _POL_EDEKLARACJE_STATUS = "podatki_edeklaracje_status_test"
+_POL_OS_PODATKOW = "podatki_os_podatkow"
 
 #: Kolejność kolumn tabeli ewidencji — id trzymany w danych pierwszej
 #: kolumny (Qt.UserRole), nie pokazywany jako liczba do przepisywania.
@@ -151,6 +153,18 @@ _KOL_MIESIACE_SKLADKI = (
     "Do zapłaty",
     "Termin płatności",
     "Status płatności",
+)
+
+#: Kolumny tabeli osi progów roku — jeden wiersz na próg. „Zużycie" niesie
+#: już złożony napis „X z Y zł" (okno formatuje DECYMALE z domeny, nie liczy:
+#: różnica i tak jest policzona w `uslugi.os_podatkow` jako `zapas_do_progu`).
+_KOL_OS_PODATKOW = ("Próg", "Status", "Zużycie", "Zapas", "Prognoza", "Powód / zastrzeżenie")
+
+#: Stan pusty tabeli osi — ta sama konwencja zdań co dwie tabele niżej:
+#: pusta ramka nie może czytać się jak „policzone: nic".
+_ZDANIE_OS_NIEPOLICZONE = (
+    "Oś progów nie jest jeszcze policzona — wpisz rok (RRRR) i kliknij "
+    "„Pokaż oś”. Pusta tabela nie znaczy „brak progów”."
 )
 
 # Stan 3
@@ -670,6 +684,52 @@ class EkranPodatki(QWidget):
         self._panel_upo.setObjectName("podatki_upo_serwera")
         uklad_grupy_pit36l.addWidget(self._panel_upo)
         uklad.addWidget(grupa_pit36l)
+
+        # --- Oś progów i terminy do końca roku ---
+        # Czwarta sekcja ekranu: cztery progi roku z rejestru reguł i stawek
+        # obok dotychczasowego zużycia i prognozy przy równym tempie
+        # (`uslugi.os_podatkow.os_podatkow` — ta sama funkcja co CLI
+        # `podatki os-progi` i strona), plus terminy podatkowe do 31 grudnia
+        # z terminarza programu. Sekcja CZeka na własny przycisk — `odswiez`
+        # nie zleca jej niczego (te same powody co „Płatności" wyżej).
+        self._pole_rok_os = QLineEdit(str(stan.rok_podatkowy))
+        self._pole_rok_os.setToolTip("Rok podatkowy osi progów (format RRRR).")
+        self._przycisk_os = QPushButton("Pokaż oś")
+        pasek_os = QHBoxLayout()
+        pasek_os.addWidget(QLabel("Rok (RRRR):"))
+        pasek_os.addWidget(self._pole_rok_os)
+        pasek_os.addWidget(self._przycisk_os)
+        pasek_os.addStretch()
+
+        self._etykieta_os_naglowek = QLabel()
+        self._etykieta_os_naglowek.setWordWrap(True)
+
+        self._tabela_os = QTableWidget(0, len(_KOL_OS_PODATKOW))
+        self._tabela_os.setHorizontalHeaderLabels(list(_KOL_OS_PODATKOW))
+        self._tabela_os.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self._tabela_os.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self._tabela_os.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self._tabela_os.verticalHeader().setVisible(False)
+        self._tabela_os.setMinimumHeight(_wysokosc_tabeli(2))
+        self._tabela_os.setMaximumHeight(_wysokosc_tabeli(5))
+        zastosuj_wyglad_tabeli(self._tabela_os)
+
+        self._etykieta_os_zalozenie = QLabel()
+        self._etykieta_os_zalozenie.setWordWrap(True)
+        self._etykieta_os_zalozenie.setObjectName("podatki_os_zalozenie")
+
+        self._etykieta_os_terminy = QLabel()
+        self._etykieta_os_terminy.setWordWrap(True)
+        self._etykieta_os_terminy.setObjectName("podatki_os_terminy")
+
+        grupa_os = QGroupBox("Oś progów i terminy do końca roku")
+        uklad_grupy_os = QVBoxLayout(grupa_os)
+        uklad_grupy_os.addLayout(pasek_os)
+        uklad_grupy_os.addWidget(self._etykieta_os_naglowek)
+        uklad_grupy_os.addWidget(self._tabela_os)
+        uklad_grupy_os.addWidget(self._etykieta_os_zalozenie)
+        uklad_grupy_os.addWidget(self._etykieta_os_terminy)
+        uklad.addWidget(grupa_os)
         # --- plik XML zeznania PIT-36L (panel w osobnym module) ---
         self.panel_xml_pit36l = PanelXmlPit36l(cfg, watek, stan.rok_podatkowy)
         uklad.addWidget(self.panel_xml_pit36l)
@@ -704,6 +764,7 @@ class EkranPodatki(QWidget):
         self._przycisk_pokaz_platnosci.clicked.connect(self._pobierz_platnosci)
         self._przycisk_przelicz_skladke.clicked.connect(self._przelicz_skladke)
         self._przycisk_zapisz_skladke.clicked.connect(self._zapisz_wydruk_skladki)
+        self._przycisk_os.clicked.connect(self._pokaz_os_podatkow)
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         router = self._watek.router_bledow
@@ -720,6 +781,7 @@ class EkranPodatki(QWidget):
         router.zarejestruj(_POL_ZAPISZ_SKLADKA, self._blad)
         router.zarejestruj(_POL_EDEKLARACJE_WYSLIJ, self._blad)
         router.zarejestruj(_POL_EDEKLARACJE_STATUS, self._blad)
+        router.zarejestruj(_POL_OS_PODATKOW, self._blad)
 
         self._wyczysc_pola()
 
@@ -770,6 +832,8 @@ class EkranPodatki(QWidget):
         self._wyliczenie_skladki = ()
         self._tabela_miesiace_skladki.setRowCount(0)
         self._etykieta_miesiace_skladki_puste.setVisible(False)
+        self._wyczysc_os()
+        self._etykieta_os_naglowek.setText(_ZDANIE_OS_NIEPOLICZONE)
 
     # --- akcje ---
 
@@ -863,6 +927,86 @@ class EkranPodatki(QWidget):
             self._watek, _POL_ZAPISZ_SKLADKA, polecenia.zapisz_wydruk_skladki, miesiac
         )
 
+    def _pokaz_os_podatkow(self) -> None:
+        """„Pokaż oś” — rok z pola idzie do `polecenia.pobierz_os_podatkow`,
+        tej samej funkcji co strona; CLI `podatki os-progi` woła funkcję
+        domenową wprost. Roku bez modułu stawek tu NIE blokujemy (w odróżnieniu
+        od zaliczki i PIT-36L wyżej): oś czyta progi bezpośrednio z rejestru
+        reguł i świadomie pokazuje pozycje „nieznane" zamiast odmawiać całości."""
+        rok_tekst = self._pole_rok_os.text().strip()
+        if not rok_tekst.isdigit():
+            QMessageBox.warning(self, "Brak danych", "Podaj rok (RRRR).")
+            return
+        self._przycisk_os.setEnabled(False)
+        self._kontekst.wyslij(self._watek, _POL_OS_PODATKOW, polecenia.pobierz_os_podatkow, int(rok_tekst))
+
+    def _wyczysc_os(self) -> None:
+        """Stan pusty sekcji osi: tabela bez wierszy, nagłówek i założenie
+        puste, terminy bez treści. Jedno miejsce wołane z `__init__`
+        (przez `_wyczysc_pola`) i z `_podmiot_zmieniony` — przełączenie
+        podmiotu nie ma prawa zostawić progów poprzedniego."""
+        self._tabela_os.setRowCount(0)
+        self._etykieta_os_naglowek.setText("")
+        self._etykieta_os_zalozenie.setText("")
+        self._etykieta_os_terminy.setText("")
+
+    def _pokaz_dane_os_podatkow(self, dane: DaneOsiPodatkow) -> None:
+        """Renderuje wynik `uslugi.os_podatkow.os_podatkow`: kwoty przez
+        `formatuj_kwote` (okno formatuje DECYMALE z domeny, nigdy nie liczy),
+        pozycje bez liczb przez `powod` zamiast rubryk."""
+        self._etykieta_os_naglowek.setText(
+            f"Rok {dane.rok} na dzień {dane.na_dzien.isoformat()}: forma "
+            f"{dane.forma_opodatkowania}, zamknięte miesiące księgi: "
+            f"{dane.miesiace_zamkniete}"
+        )
+        self._tabela_os.setRowCount(len(dane.pozycje))
+        for wiersz, p in enumerate(dane.pozycje):
+            if p.uzycie is not None and p.prog is not None:
+                uzycie = f"{formatuj_kwote(p.uzycie)} z {formatuj_kwote(p.prog)} zł"
+                zapas = (
+                    ""
+                    if p.zapas_do_progu is None
+                    else f"{formatuj_kwote(p.zapas_do_progu)} zł"
+                )
+                czesci: list[str] = []
+                if p.tempo is not None and p.prognoza_konca_roku is not None:
+                    czesci.append(
+                        f"tempo {formatuj_kwote(p.tempo)} zł/mies.; "
+                        f"prognoza końca roku {formatuj_kwote(p.prognoza_konca_roku)} zł"
+                    )
+                # Miesiąc przekroczenia już jest w opisie — bez powtarzania.
+                if p.prognoza_opis is not None:
+                    czesci.append(p.prognoza_opis)
+                prognoza = "; ".join(czesci)
+                powod = p.zastrzezenie or ""
+            else:
+                uzycie = "—"
+                zapas = "—"
+                prognoza = "—"
+                powod = p.powod or ""
+            wartosci = (p.nazwa, p.status, uzycie, zapas, prognoza, powod)
+            for kolumna, tekst in enumerate(wartosci):
+                element = QTableWidgetItem(tekst)
+                if kolumna == 2:
+                    element.setToolTip(p.uzycie_opis)
+                self._tabela_os.setItem(wiersz, kolumna, element)
+        self._etykieta_os_zalozenie.setText(dane.zalozenie_tempa)
+        if dane.terminy:
+            wiersze_terminow: list[str] = []
+            for t in dane.terminy:
+                linia = f"{t.data.isoformat()}  {t.opis}"
+                if t.data_ustawowa != t.data:
+                    linia += f" (ustawowo {t.data_ustawowa.isoformat()})"
+                wiersze_terminow.append(linia)
+            self._etykieta_os_terminy.setText(
+                f"Terminy z terminarza programu do 31.12.{dane.rok}:\n"
+                + "\n".join(wiersze_terminow)
+            )
+        else:
+            self._etykieta_os_terminy.setText(
+                f"Terminy z terminarza programu do 31.12.{dane.rok}: brak pozycji w terminarzu."
+            )
+
     def odswiez(self) -> None:
         """Ciągnie ewidencję wpłat. Wołane przez `OknoGlowne` po starcie
         wątku bazy — ten sam wzorzec, co `EkranKontrahenci.odswiez` i
@@ -910,6 +1054,8 @@ class EkranPodatki(QWidget):
         self._przycisk_odswiez_wplaty.setEnabled(True)
         self._przycisk_zapisz_wplate.setEnabled(True)
         self._przycisk_usun_wplate.setEnabled(True)
+        self._przycisk_os.setEnabled(True)
+        self._wyczysc_os()
         # Numer referencyjny bramki należy do podmiotu, który go wysłał.
         self._edeklaracje_w_toku = None
         self._edeklaracje_plik = None
@@ -1132,6 +1278,9 @@ class EkranPodatki(QWidget):
             self._przycisk_pit36l.setEnabled(True)
             self._przycisk_zapisz_pit36l.setEnabled(True)
             self._pokaz_dane_pit36l(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_OS_PODATKOW:
+            self._przycisk_os.setEnabled(True)
+            self._pokaz_dane_os_podatkow(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_ZAPISZ_PIT36L:
             self._przycisk_zapisz_pit36l.setEnabled(True)
             self._panel_wydrukow.ustaw_pliki([str(wynik)])

@@ -239,6 +239,18 @@ def _limit_w_proporcji(limit: Decimal, data_rozpoczecia: date, rok: int) -> Deci
     return (limit * dni_dzialalnosci / dni_roku).quantize(_GROSZ, ROUND_HALF_UP)
 
 
+def _suma_wierszy_sprzedazy(wiersze: list[sqlite3.Row]) -> Decimal:
+    """Suma podstaw netto wierszy rejestru sprzedaży przez `Decimal` (patrz
+    `_suma_sprzedazy_roku`: SQLite `SUM` nad tekstem liczyłby na floatach)."""
+    suma = _ZERO
+    for wiersz in wiersze:
+        for kolumna in _KOLUMNY_SPRZEDAZY:
+            wartosc = wiersz[kolumna]
+            if wartosc is not None:
+                suma += wartosc if isinstance(wartosc, Decimal) else Decimal(str(wartosc))
+    return suma.quantize(_GROSZ)
+
+
 def _suma_sprzedazy_roku(conn: sqlite3.Connection, rok: int) -> Decimal:
     """Suma podstaw netto rejestru sprzedaży roku. Kwoty w rejestrze są
     tekstem z groszami (`rejestr_vat.model` zapisuje `str(Decimal)`), więc
@@ -250,13 +262,31 @@ def _suma_sprzedazy_roku(conn: sqlite3.Connection, rok: int) -> Decimal:
         "WHERE okres LIKE ?",
         (f"{rok:04d}-%",),
     ).fetchall()
-    suma = _ZERO
-    for wiersz in wiersze:
-        for kolumna in _KOLUMNY_SPRZEDAZY:
-            wartosc = wiersz[kolumna]
-            if wartosc is not None:
-                suma += wartosc if isinstance(wartosc, Decimal) else Decimal(str(wartosc))
-    return suma.quantize(_GROSZ)
+    return _suma_wierszy_sprzedazy(wiersze)
+
+
+def ostatni_miesiac_sprzedazy(conn: sqlite3.Connection, rok: int) -> int:
+    """Numer ostatniego miesiąca roku z wierszem rejestru sprzedaży (0, gdy wierszy nie
+    ma). Miesiąc z wierszem wchodzi do zużycia jako wpisany, więc prognoza dolicza tempo
+    dopiero od następnego miesiąca."""
+    okres = conn.execute(
+        "SELECT MAX(okres) FROM rejestr_vat_sprzedaz WHERE okres LIKE ?", (f"{rok:04d}-%",)
+    ).fetchone()[0]
+    return int(okres[5:7]) if okres else 0
+
+
+def sprzedaz_okresow(conn: sqlite3.Connection, okresy: tuple[str, ...]) -> Decimal:
+    """Suma podstaw netto rejestru sprzedaży za podane okresy 'RRRR-MM'. Tempo
+    osi progów liczy się z zamkniętych miesięcy, nie z całego roku."""
+    if not okresy:
+        return _ZERO.quantize(_GROSZ)
+    znaki = ", ".join("?" for _ in okresy)
+    wiersze = conn.execute(
+        f"SELECT {', '.join(_KOLUMNY_SPRZEDAZY)} FROM rejestr_vat_sprzedaz "
+        f"WHERE okres IN ({znaki})",
+        tuple(okresy),
+    ).fetchall()
+    return _suma_wierszy_sprzedazy(wiersze)
 
 
 def licznik(

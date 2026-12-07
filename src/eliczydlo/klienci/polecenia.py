@@ -149,6 +149,7 @@ from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import kursy as uslugi_kursy
 from eliczydlo.uslugi import prognoza_gotowki as uslugi_prognoza_gotowki
+from eliczydlo.uslugi import os_podatkow as uslugi_os_podatkow
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import podmiot as uslugi_podmiot
 from eliczydlo.uslugi import podsumowanie as uslugi_podsumowanie
@@ -1479,6 +1480,22 @@ def zapisz_wydruk_pit36l(
     sciezka_pliku = katalog / f"{rok}-pit36l.md"
     sciezka_pliku.write_text(tresc, encoding="utf-8", newline="\n")
     return sciezka_pliku
+
+
+# --- Podatki > Oś progów roku -----------------------
+
+
+def pobierz_os_podatkow(
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst
+) -> uslugi_os_podatkow.DaneOsiPodatkow:
+    """Oś podatków i progów do końca roku (`rok`): cztery progi z rejestru
+    reguł i stawek obok dotychczasowego zużycia, z prognozą przy równym
+    tempie, oraz terminy podatkowe do 31 grudnia z terminarza. Czysty
+    odczyt; ta sama funkcja domenowa co CLI `podatki os-progi`.
+    `dzis=date.today` liczone tutaj z tego samego powodu co w
+    `pobierz_dane_rozliczenia_rocznego` — fakt czasu wykonania, nie dana
+    z formularza."""
+    return uslugi_os_podatkow.os_podatkow(cfg, conn, rok, dzisiaj=date.today())
 
 
 # --- VAT i JPK ---

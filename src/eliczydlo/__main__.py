@@ -4808,6 +4808,34 @@ def _polecenie_podatki_skladka_roczna(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_podatki_os_progi(args: argparse.Namespace) -> int:
+    """Oś podatków i progów do końca roku — czysty odczyt. Funkcja domenowa
+    wołana WPROST (`uslugi.os_podatkow.os_podatkow`), ta sama, którą przez
+    adapter `klienci.polecenia.pobierz_os_podatkow` wołają okno i strona;
+    wydruk `uslugi.os_podatkow.formatuj` jest konsolowy; okno i strona
+    renderują tę samą `DaneOsiPodatkow` przez adapter.
+    `--na-dzien` jest jawny, żeby wynik dało się odtworzyć „na dzień"
+    (ten sam argument co `skladka-roczna --na-dzien` wyżej)."""
+    from datetime import date as _date
+
+    from eliczydlo.uslugi import os_podatkow as uslugi_os_podatkow
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        dzis = _date.fromisoformat(args.na_dzien) if args.na_dzien else _date.today()
+        dane = uslugi_os_podatkow.os_podatkow(cfg, conn, args.rok, dzisiaj=dzis)
+    except (ValueError, RuntimeError) as e:
+        # Odmowy domeny: spółka (brama toru KPiR), brak zbiegu tytułów,
+        # zły format daty. Bez śladu kwoty „na wszelki wypadek".
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(uslugi_os_podatkow.formatuj(dane))
+    conn.close()
+    return 0
+
+
 def _wypisz_problem(p: object) -> None:
     """Jedna pozycja listy problemów: `opis` w jednej linii, a pod nim
     `rozwiazanie` (gdy jest) — wcięte, linia po linii.
@@ -8750,6 +8778,23 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
 
+    os_progi_parser = podatki_sub.add_parser(
+        "os-progi",
+        help=(
+            "oś podatków i progów do końca roku: próg skali, limit odliczenia "
+            "składki zdrowotnej (liniowy), danina solidarnościowa, limit "
+            "zwolnienia z VAT i terminy z terminarza — czysty odczyt"
+        ),
+    )
+    os_progi_parser.add_argument("--rok", type=int, required=True, metavar="RRRR")
+    os_progi_parser.add_argument(
+        "--na-dzien",
+        dest="na_dzien",
+        default=None,
+        metavar="YYYY-MM-DD",
+        help="dzień odczytu progów i terminów — domyślnie dzisiejszy",
+    )
+
     # --- rozliczenie ---
     rozliczenie_parser = subparsers.add_parser(
         "rozliczenie", help="stan procesu rozliczenia miesiąca (7 kroków, uslugi.rozliczenie)"
@@ -10416,6 +10461,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_podatki_pit36(args)
         if args.podatki_polecenie == "danina-solidarnosciowa":
             return _polecenie_podatki_danina(args)
+        if args.podatki_polecenie == "os-progi":
+            return _polecenie_podatki_os_progi(args)
         if args.podatki_polecenie == "skladka-roczna":
             return _polecenie_podatki_skladka_roczna(args)
         if args.podatki_polecenie == "wplata":

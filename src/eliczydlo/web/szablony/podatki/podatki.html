@@ -106,6 +106,45 @@
   </section>
 </div>
 
+<div class="panel-karty" id="karta-progi"{% if karta != "progi" %} hidden{% endif %}>
+  <section id="progi" aria-labelledby="naglowek-progi">
+    <div class="karta-naglowek"><h2 id="naglowek-progi"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#podatek"/></svg>Oś progów i terminy do końca roku</h2></div>
+    {% if odm_progi %}
+      {{ komunikat("blad", "Oś progów nie została policzona. " ~ odm_progi) }}
+    {% elif progi %}
+      <p>{{ progi.naglowek }}</p>
+      <div class="tabela-przewijana">
+        <table class="tabela" id="tabela-progi">
+          <thead><tr><th scope="col">Próg</th><th scope="col">Status</th><th scope="col">Zużycie</th><th scope="col">Zapas</th><th scope="col">Prognoza</th><th scope="col">Powód / zastrzeżenie</th></tr></thead>
+          <tbody>
+          {% for w in progi.wiersze %}
+            <tr>
+              <td data-label="Próg"><span title="{{ w.opis }}">{{ w.nazwa }}</span></td>
+              <td data-label="Status">{{ w.status }}</td>
+              <td data-label="Zużycie" class="liczba">{{ w.uzycie }}</td>
+              <td data-label="Zapas" class="liczba">{{ w.zapas }}</td>
+              <td data-label="Prognoza">{{ w.prognoza }}</td>
+              <td data-label="Powód">{{ w.powod }}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p class="przytlumiony">{{ progi.zalozenie }}</p>
+      {% if progi.terminy %}
+        <h3>Terminy z terminarza programu do 31.12.{{ rok }}</h3>
+        <ul>
+          {% for t in progi.terminy %}
+            <li><time datetime="{{ t.data }}">{{ t.data }}</time> — {{ t.opis }} {% if t.ustawowa %}<span class="przytlumiony">{{ t.ustawowa }}</span>{% endif %}</li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="przytlumiony">{{ progi.terminy_brak }}</p>
+      {% endif %}
+    {% endif %}
+  </section>
+</div>
+
 <div class="panel-karty" id="karta-roczne"{% if karta != "roczne" %} hidden{% endif %}>
   <nav class="segmenty wybor-roku wybor-roku-podatki" aria-label="Rok podatkowy">
     {% for l in lata %}<a href="{{ l.adres }}"{% if l.aktywna %} aria-current="page" class="aktywna"{% endif %}>{{ l.rok }}</a>{% endfor %}
