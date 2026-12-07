@@ -5298,14 +5298,10 @@ def _polecenie_prognoza_gotowki(args: argparse.Namespace) -> int:
     if dane.saldo_razem is not None:
         print(f"  saldo z wyciągów: {formatuj_kwote(dane.saldo_razem)} zł")
         for saldo in dane.salda:
+            stan = f" (stan {saldo.na_dzien.isoformat()})" if saldo.na_dzien else ""
+            print(f"    {saldo.rachunek}: {saldo.saldo_tekst}{stan}")
             if saldo.powod:
-                print(f"    {saldo.rachunek}: {saldo.powod}")
-            else:
-                assert saldo.saldo is not None and saldo.na_dzien is not None
-                print(
-                    f"    {saldo.rachunek}: {formatuj_kwote(saldo.saldo)} zł "
-                    f"(stan {saldo.na_dzien.isoformat()})"
-                )
+                print(f"      {saldo.powod}")
     else:
         print(f"  saldo z wyciągów: — ({dane.saldo_powod})")
     for okno in (dane.okno_30, dane.okno_90):

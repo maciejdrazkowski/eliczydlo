@@ -210,7 +210,13 @@ class EkranPrognozaGotowki(QWidget):
             f"{dane.okno_90.prognoza_tekst} — wpływy {dane.okno_90.wplywy_tekst}, "
             f"wydatki {dane.okno_90.wydatki_tekst}"
         )
-        uwagi = [*dane.uwagi]
+        linie_salda = [
+            f"Rachunek {s.rachunek}: {s.saldo_tekst}"
+            + (f" (stan {s.na_dzien.isoformat()})" if s.na_dzien else "")
+            + (f"; {s.powod}" if s.powod else "")
+            for s in dane.salda
+        ]
+        uwagi = [*linie_salda, *dane.uwagi]
         for okno in (dane.okno_30, dane.okno_90):
             uwagi.extend(f"{okno.etykieta}: {u}" for u in okno.uzupelnienia)
         self._etykieta_uwagi.setText("\n".join(uwagi))
@@ -239,7 +245,7 @@ class EkranPrognozaGotowki(QWidget):
                 (
                     z.termin.isoformat() if z.termin else "—",
                     "zakup",
-                    f"{z.numer} — {z.sprzedawca}: {z.brutto_tekst} ({z.waluta}); {z.okno}"
+                    f"{z.numer} — {z.sprzedawca}: {z.brutto_tekst}; {z.okno}"
                     + (f"; {z.powod_bez_terminu}" if z.powod_bez_terminu else ""),
                 )
                 for z in dane.zakupy
@@ -256,7 +262,7 @@ class EkranPrognozaGotowki(QWidget):
             self._tabela_bez_kwoty.setItem(wiersz, _INDEKS_B_OPIS, QTableWidgetItem(opis))
         self._etykieta_bez_kwoty.setText(
             "Faktury zakupu wchodzą do wydatków okna, gdy termin z dokumentu KSeF "
-            "wpada w okno; bez terminu, w walucie obcej albo za 90 dni stoją poza sumą. "
+            "wpada w okno; bez terminu, w walucie obcej albo dalej niż 90 dni stoją poza sumą. "
             "Złożenia i terminy obowiązków bez kwoty nie wchodzą do sum."
         )
 

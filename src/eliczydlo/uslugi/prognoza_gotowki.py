@@ -95,7 +95,9 @@ class SaldoRachunku:
 
     rachunek: str
     saldo: Decimal | None
-    #: `saldo` jako napis do pokazania; pusty, gdy salda brak.
+    #: `saldo` jako napis do pokazania, z walutą rachunku; pusty, gdy salda
+    #: brak. Rachunek w walucie obcej ma tu kwotę w jego walucie, a `saldo`
+    #: pozostaje `None`, więc nie wchodzi do sumy.
     saldo_tekst: str
     na_dzien: date | None
     powod: str
@@ -221,6 +223,13 @@ def _dec(wartosc: object) -> Decimal:
     return wartosc if isinstance(wartosc, Decimal) else Decimal(str(wartosc))
 
 
+def _kwota_w_walucie(kwota: Decimal, waluta: str) -> str:
+    """Kwota z oznaczeniem waluty: „zł” dla PLN, kod ISO dla reszty.
+    Kwota w walucie obcej nigdy nie dostaje „zł”, bo to podałoby ją jako
+    złote."""
+    return f"{formatuj_kwote(kwota)} {'zł' if waluta == 'PLN' else waluta}"
+
+
 def _miesiac_daty(dzien: date) -> str:
     return f"{dzien.year:04d}-{dzien.month:02d}"
 
@@ -304,7 +313,7 @@ def _salda(conn: sqlite3.Connection) -> tuple[tuple[SaldoRachunku, ...], Decimal
                 SaldoRachunku(
                     rachunek=rachunek,
                     saldo=None,
-                    saldo_tekst="",
+                    saldo_tekst=_kwota_w_walucie(_dec(wiersz["saldo_po"]), waluta),
                     na_dzien=date.fromisoformat(str(wiersz["data_sort"])),
                     powod=(
                         f"rachunek w walucie {waluta} — saldo nie wchodzi do "
@@ -682,7 +691,7 @@ def _zakupy_prognozy(
                 numer=str(w["numer_faktury"]),
                 sprzedawca=str(w["sprzedawca_nazwa"] or ""),
                 brutto=brutto,
-                brutto_tekst=f"{formatuj_kwote(brutto)} zł",
+                brutto_tekst=_kwota_w_walucie(brutto, str(w["waluta"])),
                 waluta=str(w["waluta"]),
                 termin=termin,
                 okno=_okno_terminu(termin, na_dzien),

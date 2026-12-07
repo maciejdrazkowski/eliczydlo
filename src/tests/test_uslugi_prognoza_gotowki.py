@@ -513,6 +513,7 @@ def test_zakup_w_walucie_obcej_stoi_poza_suma(tmp_path, conn):
     dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
 
     assert dane.zakupy[0].okno == "30" and dane.zakupy[0].waluta == "EUR"
+    assert dane.zakupy[0].brutto_tekst == "123,00 EUR"
     assert _udzial_zakupow_w_wydatkach_okna_30(dane) == Decimal("0.00")
     assert any("walucie obcej" in u for u in dane.okno_30.uzupelnienia)
 
@@ -528,6 +529,7 @@ def test_saldo_wyklucza_rachunek_w_walucie_obcej(tmp_path, conn):
     assert dane.saldo_razem == Decimal("250.00")
     eur = next(s for s in dane.salda if s.rachunek == "PLBBBB")
     assert eur.saldo is None and "EUR" in eur.powod
+    assert eur.saldo_tekst == "-40,00 EUR"
     assert not any("waluta rachunku nieustalona" in u for u in dane.uwagi)
 
 
@@ -556,6 +558,39 @@ def test_rachunek_z_waluta_pln_bez_dopisku(tmp_path, conn):
 
     assert dane.saldo_razem == Decimal("100.00")
     assert not any("waluta rachunku nieustalona" in u for u in dane.uwagi)
+
+
+def test_zakup_po_terminie_wchodzi_do_wydatkow_okna_30(tmp_path, conn):
+    """Faktura zakupu 123,00 zł z terminem 2026-12-01, czyli przed datą
+    prognozy 2026-12-07, jest po terminie i płatna od razu: wchodzi do
+    wydatków okna 30 jako „po terminie”."""
+    cfg = _cfg(tmp_path)
+    _zapisz_profil(conn)
+    _faktura_zakupu(conn, numer="FZ/2026/5", data="2026-11-20", brutto="123.00")
+    _dopisz_xml_zakupu(conn, tmp_path, "FZ/2026/5", "2026-12-01")
+
+    dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
+
+    zakup = dane.zakupy[0]
+    assert (zakup.okno, zakup.termin) == ("po terminie", date(2026, 12, 1))
+    assert _udzial_zakupow_w_wydatkach_okna_30(dane) == Decimal("123.00")
+
+
+def test_zakup_w_oknie_90_wchodzi_tylko_do_wydatkow_okna_90(tmp_path, conn):
+    """Termin 2027-01-15 jest 39 dni po dacie prognozy, więc zakup wpada w
+    okno 90 i nie rusza okna 30. Różnica względem prognozy bez tego zakupu
+    pokazuje dokładnie jego wpływ na każde okno."""
+    cfg = _cfg(tmp_path)
+    _zapisz_profil(conn)
+    bez = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
+    _faktura_zakupu(conn, numer="FZ/2026/6", data="2026-12-01", brutto="123.00")
+    _dopisz_xml_zakupu(conn, tmp_path, "FZ/2026/6", "2027-01-15")
+
+    z = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
+
+    assert z.zakupy[0].okno == "90"
+    assert z.okno_90.wydatki - bez.okno_90.wydatki == Decimal("123.00")
+    assert z.okno_30.wydatki == bez.okno_30.wydatki
 
 
 def test_terminy_obowiazkow_stoja_bez_kwoty(tmp_path, conn):

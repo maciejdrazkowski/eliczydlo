@@ -98,14 +98,14 @@
             <td data-label="Okno">{{ z.okno }}</td>
             <td data-label="Faktura zakupu">{{ z.numer }}</td>
             <td data-label="Sprzedawca">{{ z.sprzedawca }}</td>
-            <td data-label="Kwota" class="liczba">{{ z.kwota }} ({{ z.waluta }})</td>
+            <td data-label="Kwota" class="liczba">{{ z.kwota }}</td>
             <td data-label="Uwaga">{{ z.powod_bez_terminu }}</td>
           </tr>
         {% endfor %}
         </tbody>
       </table>
     </div>
-    <p class="podtytul">Faktury zakupu z terminem z dokumentu KSeF wchodzą do wydatków okna, w którym termin wpada. Bez terminu, w walucie obcej albo za 90 dni stoją poza sumą.</p>
+    <p class="podtytul">Faktury zakupu z terminem z dokumentu KSeF wchodzą do wydatków okna, w którym termin wpada. Bez terminu, w walucie obcej albo dalej niż 90 dni stoją poza sumą.</p>
   {% else %}
     <p class="podtytul">Nieopłacone faktury zakupu: brak.</p>
   {% endif %}
