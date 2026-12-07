@@ -28,6 +28,7 @@ from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.kpir import model as kpir_model
 from tests.web.dane_ekranow import ROK, liczba
 from tests.web.dane_faktur import wiersz, wstaw_fakture_zakupu
+from tests.web import dane_testowe
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze import zaloguj
 
@@ -248,6 +249,7 @@ def test_odpis_spolki_idzie_dekretem_a_nie_wpisem_kpir(klient, konto, zegar, ust
 def test_nie_srodek_zamyka_pozycje_wpisem_w_dzienniku_i_nie_rusza_kosztu(
     klient, konto, zegar, ustawienia, baza_ksiegowa
 ):
+    dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
     faktura = wstaw_fakture_zakupu(baza_ksiegowa, faktura_id=7, netto="12300.00", vat="2829.00", brutto="15129.00")
     polecenia.zaksieguj_fakture_zakupu(
         ustawienia.cfg,
@@ -271,6 +273,7 @@ def test_nie_srodek_zamyka_pozycje_wpisem_w_dzienniku_i_nie_rusza_kosztu(
 
 
 def test_nie_srodek_bez_uzasadnienia_to_400_i_nic_nie_powstaje(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
     faktura = wstaw_fakture_zakupu(baza_ksiegowa, faktura_id=8, netto="12300.00", vat="2829.00", brutto="15129.00")
     csrf = zaloguj(klient, zegar)
 

@@ -451,6 +451,9 @@ def test_skrzynka_zamyka_pozycje_srodkiem_powiazanym_z_faktura_o_innej_wartosci(
 
 def test_skrzynka_zamyka_pozycje_srodkiem_przyjetym_przed_data_faktury(conn, cfg):
     # Dostawa 28.12, faktura 03.01: środek przyjęty do używania przed datą faktury.
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2027, data_spisu=date(2026, 12, 31), wartosc=Decimal("0")
+    )
     f = _faktura(conn, nr="SK3", netto="12300.00", vat="2829.00", data="2027-01-03")
     _ksieguj(conn, cfg, f, srodek=True)
     _przyjmij_z_faktura(conn, cfg, f, "12300.00", date(2026, 12, 28))
@@ -557,21 +560,26 @@ def test_nie_srodek_dla_faktury_ze_srodkiem_odmawia(conn, cfg):
 
 def test_zakup_zagraniczny_z_flaga_trafia_do_skrzynki(conn, cfg):
     # Import usług z flagą środka: dawniej `zrodlo = 'ksef'` wykluczało go z pozycji.
+    # Ścieżka prawdziwa: rejestr VAT z flagą (import usług), potem księgowanie.
     cur = conn.execute(
         """
         INSERT INTO faktura_zakupu (
             nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru, data_trwalego_zapisu,
             netto, vat, brutto, waluta, sciezka_xml, zrodlo,
-            netto_pln, kraj_dostawcy, dostawca_nr_vat, kurs_nbp, tabela_nbp, data_zaplaty
+            netto_pln, podatek_import_pln, kraj_dostawcy, dostawca_nr_vat, kurs_nbp,
+            tabela_nbp, data_zaplaty
         ) VALUES ('POZA-KSEF/IE1234567FA/ZG1', 'ZG1', '', 'Dostawca Alfa', '1122003017',
                   '2026-08-05', '2026-08-05', '2026-08-05', '2026-08-05',
                   '12300.00', '0', '12300.00', 'PLN', '', 'poza_ksef',
-                  '12300.00', 'IE', 'IE1234567FA', NULL, NULL, '2026-08-05')
+                  '12300.00', '2829.00', 'IE', 'IE1234567FA', NULL, NULL, '2026-08-05')
         """
     )
     conn.commit()
     f = db.wymagany_lastrowid(cur)
+    from eliczydlo.rejestr_vat import import_uslug
+
+    import_uslug.zasilanie_import_uslug(conn, f, srodek_trwaly=True)
     kpir_model.zaksieguj_fakture_zakupu(
         conn, f, miesiac="2026-08", kolumna_kosztu="15", srodek_trwaly=True
     )

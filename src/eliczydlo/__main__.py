@@ -6632,6 +6632,8 @@ def _dyspozytor_srodkow_trwalych(args: argparse.Namespace) -> int | None:
         return _polecenie_kpir_srodek_trwaly_zbycie(args)
     if args.srodek_polecenie == "eksportuj":
         return _polecenie_kpir_eksportuj_srodki_trwale(args)
+    if args.srodek_polecenie == "nie-srodek":
+        return _polecenie_kpir_srodek_nie_srodek(args)
     return None
 
 
