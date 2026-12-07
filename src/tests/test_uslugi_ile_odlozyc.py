@@ -439,6 +439,9 @@ def test_brak_okresu_ubezpieczenia_to_nieznana_pit_i_zdrowotna(tmp_path, conn):
     cfg = _cfg(tmp_path)
     zapisz_profil(conn)
     zaksieguj_marzec(conn)
+    # Zakres składek i ulgi wiszą na okresie kluczem obcym: najpierw one.
+    conn.execute("DELETE FROM zakres_skladek_okresu")
+    conn.execute("DELETE FROM ulga_skladkowa")
     conn.execute("DELETE FROM okres_ubezpieczenia")
     conn.commit()
 
