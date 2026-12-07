@@ -91,6 +91,8 @@ def test_generuj_przy_otwartym_okresie_odmawia_bez_zapisu(
     przed = liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ?", "jpk.kr_pd.generuj")
     odp = _generuj(klient, csrf_sesji, okres_id)
     assert odp.status_code == 409
+    # Odmowa ma być ta z okresu otwartego (`_sprawdz_okres`), a nie np. brak siedziby.
+    assert "JPK_KR_PD generuje się wyłącznie z zamkniętego okresu" in odp.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ?", "jpk.kr_pd.generuj") == przed
     assert _pliki_kr_pd(ustawienia) == []
 

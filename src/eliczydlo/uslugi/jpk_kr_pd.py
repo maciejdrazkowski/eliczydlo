@@ -11,8 +11,10 @@ Odmowa przed zapisem pliku oznacza, że nic nie powstaje na dysku ani w bazie.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
+import os
 import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -198,8 +200,17 @@ def generuj(
         )
 
         def zapisz_plik() -> None:
+            # Zapis do pliku tymczasowego i `os.replace`: przerwany zapis nie obcina
+            # poprzedniego pliku, a wpis o generacji jest już zatwierdzony.
             sciezka.parent.mkdir(parents=True, exist_ok=True)
-            sciezka.write_bytes(xml_bytes)
+            tymczasowy = sciezka.with_name(sciezka.name + ".tmp")
+            try:
+                tymczasowy.write_bytes(xml_bytes)
+                os.replace(tymczasowy, sciezka)
+            except BaseException:
+                with contextlib.suppress(OSError):
+                    tymczasowy.unlink(missing_ok=True)
+                raise
 
         po_zatwierdzeniu(conn, zapisz_plik)
 

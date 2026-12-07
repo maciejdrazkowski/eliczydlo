@@ -159,6 +159,21 @@ def test_amortyzacja_idzie_po_kierunku_do_k5_albo_k8():
     assert kr_pd._pole_korekty(podatki_cit.RODZAJ_AMORTYZACJA, "zmniejsza") == "K_8"
 
 
+def test_d_1_nie_idzie_kolejno_od_1_trafia_do_niezgodnosci_podgladu():
+    # Plik z D_1 = 1,1 (zamiast 1,2) ma dawać niezgodność. Poprawny plik ma nie dawać.
+    xml = _xml(_dane())
+    assert kr_pd.podglad(xml).niezgodnosci == ()
+    drzewo = etree.fromstring(xml)
+    dzienniki = drzewo.findall(f"{{{kr_pd.TNS}}}Dziennik")
+    assert len(dzienniki) == 1, "test zakłada jeden dekret; _dane daje jeden"
+    # Dopisujemy drugi dziennik o D_1 = 1, żeby zepsuć numerację właśnie tak.
+    drugi = etree.fromstring(etree.tostring(dzienniki[0]))
+    drzewo.append(drugi)
+    zepsuty = etree.tostring(drzewo)
+    podglad = kr_pd.podglad(zepsuty)
+    assert any("D_1 nie idzie kolejno od 1" in n for n in podglad.niezgodnosci), podglad.niezgodnosci
+
+
 def test_rozjazd_dziennika_i_zois_trafia_do_niezgodnosci_podgladu():
     # Obrót Wn konta 400 w ZOiS inny niż suma Wn w dzienniku: podgląd
     # musi to pokazać, zamiast przepuścić plik jako zgodny.
@@ -298,6 +313,20 @@ def test_sciezka_z_baza_generuje_plik_zgodny_z_xsd_i_podgladem(spolka_jpk):
     # Dwa dekrety testowe i dekret przeksięgowania wyniku z zamknięcia okresu:
     # wszystkie trafiają do dziennika i do pliku, więc liczymy z danych.
     assert len(wynik.dane.dzienniki) == 3
+    # D_1 w pliku numerowane od 1 po kolei; numer dekretu z bazy idzie do D_10.
+    dzienniki_xml = [
+        {etree.QName(c).localname: c.text for c in el}
+        for el in etree.fromstring(wynik.xml_bytes).iter()
+        if isinstance(el.tag, str) and etree.QName(el).localname == "Dziennik"
+    ]
+    assert [d["D_1"] for d in dzienniki_xml] == ["1", "2", "3"]
+    # Opisy dwóch dekretów znamy z fixtury ("Zakup usług", "Sprzedaż usług"); numer z bazy
+    # musi być przed nimi. Trzeci dekret (przeksięgowanie) ma opis z `zamknij_okres`, więc
+    # jego treść sprawdza tylko kształt "nr <numer>: ".
+    opisy = [d["D_10"] for d in dzienniki_xml]
+    assert opisy[0] == f"nr {wynik.dane.dzienniki[0].numer}: Zakup usług", opisy
+    assert opisy[1] == f"nr {wynik.dane.dzienniki[1].numer}: Sprzedaż usług", opisy
+    assert opisy[2].startswith(f"nr {wynik.dane.dzienniki[2].numer}: "), opisy
     zapisy_w_pliku = sum(len(d.zapisy) for d in wynik.dane.dzienniki)
     assert any(z.konto == "860" for d in wynik.dane.dzienniki for z in d.zapisy)
     # Podgląd czyta z pliku te same liczby, które generator policzył z ksiąg.
@@ -483,6 +512,28 @@ def _dokument_z_nip(conn, nip: str) -> int:
     return int(cur.lastrowid or 0)
 
 
+def test_opis_z_numerem_ponad_512_odmawia_bez_pliku_i_bez_wpisu(spolka_jpk):
+    # Ograniczenie 512 dotyczy opisu z dopisanym numerem dekretu ("nr N: "), nie samego opisu.
+    # Opis 510 znaków z numerem wychodzi ponad limit, więc odmowa ma być przed zapisem.
+    cfg, conn, okres_id = spolka_jpk
+    # Zatwierdzony dekret nie da się zmienić UPDATE-em (trigger z 0033), więc opis 510 znaków
+    # idzie od razu przy księgowaniu, w otwartym okresie.
+    ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst_testowy(_KONTEKST_TESTU),
+        data_operacji=date(_ROK, 3, 10),
+        data_zaksiegowania=date(_ROK, 3, 10),
+        opis="x" * 510,
+        pozycje=[
+            PozycjaDekretu(konto_numer="400", strona="Wn", kwota=Decimal("123.00")),
+            PozycjaDekretu(konto_numer="100", strona="Ma", kwota=Decimal("123.00")),
+        ],
+    )
+    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+    _odmowa_bez_skutku(cfg, conn, okres_id, "ksiegi.jpk_kr_pd_opis_za_dlugi")
+
+
 def test_nip_kontrahenta_spoza_wzorca_odmawia_bez_pliku_i_bez_wpisu(spolka_jpk):
     # NIP z zerem na początku nie jest polskim NIP-em wg TNrNIP. Odmowa ma wskazać dekret.
     cfg, conn, okres_id = spolka_jpk
@@ -519,6 +570,31 @@ def test_zera_bez_potwierdzenia_odmawiaja_bez_pliku_i_bez_wpisu(spolka_jpk):
     pliki = list(katalog.glob("JPK_KR_PD_*.xml")) if katalog.exists() else []
     assert pliki == [], pliki
     assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen").fetchone()[0] == przed
+
+
+def test_przerwany_zapis_nie_obcina_poprzedniego_pliku(spolka_jpk, monkeypatch):
+    # `os.replace` pada po zapisie tymczasowym: stary plik zostaje, `.tmp` znika.
+    cfg, conn, okres_id = spolka_jpk
+    _dodaj_dekrety_testowe(conn, kontekst_testowy(_KONTEKST_TESTU))
+    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+    pierwszy = uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+        data_wytworzenia=DATA_WYTWORZENIA,
+    )
+    bajty_przed = pierwszy.sciezka_xml.read_bytes()
+
+    def padnij(zrodlo, cel):
+        raise OSError("przerwano")
+
+    monkeypatch.setattr(uslugi_jpk_kr_pd.os, "replace", padnij)
+    with pytest.raises(OSError, match="przerwano"):
+        uslugi_jpk_kr_pd.generuj(
+            cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+            data_wytworzenia=DATA_WYTWORZENIA, nadpisz=True,
+        )
+    assert pierwszy.sciezka_xml.read_bytes() == bajty_przed
+    assert not pierwszy.sciezka_xml.with_name(pierwszy.sciezka_xml.name + ".tmp").exists()
 
 
 def test_plik_juz_istnieje_odmawia_bez_nadpisz_i_nie_rusza_pliku(spolka_jpk):

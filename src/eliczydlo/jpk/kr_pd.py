@@ -35,12 +35,13 @@ Moduł składa się z trzech kroków, każdy w osobnej funkcji:
   z datą w okresie. Ten sam zbiór co `ksiegi.obroty_salda.zestawienie`,
   więc Z_4 sumuje się do S_6, a Z_7 do S_7. Dekret otwarcia (rodzaj
   `bilans_otwarcia`) jest w bilansie otwarcia, nie w dzienniku.
-* D_1 to numer dekretu w okresie. Daty zaksięgowania muszą rosnąć wraz z
-  numerem, inaczej odmowa.
+* D_1 to kolejny numer od 1 po wybranych dekretach (kolejność numeru z bazy).
+  Daty zaksięgowania muszą rosnąć wraz z numerem, inaczej odmowa. Numer dekretu
+  z bazy idzie do D_10 jako „nr <numer>: <opis>”.
 * D_2 to stała „Dziennik”. D_9 to `[firma] osoba_odpowiedzialna`.
 * D_3 i Kontrahent (T_1..T_3) to NIP kontrahenta z dokumentu źródłowego.
 * D_4, D_5, D_7 dla dekretu bez dokumentu: numer wewnętrzny „DW-<numer>”,
-  rodzaj „Dówod wewnętrzny” i data operacji (dekrety wewnętrzne bez
+  rodzaj „Dowód wewnętrzny” i data operacji (dekrety wewnętrzne bez
   dokumentu źródłowego). Dekret z dokumentem wymaga numeru i daty dokumentu.
 * D_12 (numer KSeF): wymagany dla dokumentu `zrodlo` `ksef` albo
   `wystawienie`, odmowa, gdy go brak. Dla `import` i `recznie` pomijany.
@@ -471,6 +472,14 @@ def _dekret_kr(glowny: sqlite3.Row, grupa: list[sqlite3.Row], numer: int, zaksie
         raise _odmow(f"Opis dekretu nr {numer} ma więcej niż {_MAX_OPIS_DEKRETU} znaków.", "opis_za_dlugi")
     if not opis_dekretu:
         raise _odmow(f"Dekret nr {numer} nie ma opisu (D_10 jest wymagany).", "opis_pusty")
+    # D_1 w pliku to kolejny numer od 1 (nadaje `zbierz`), a numer dekretu z bazy
+    # idzie do opisu, bo nie ma innego pola na numer dekretu w dzienniku.
+    opis_z_numerem = f"nr {numer}: {opis_dekretu}"
+    if len(opis_z_numerem) > _MAX_OPIS_DEKRETU:
+        raise _odmow(
+            f"Opis dekretu nr {numer} z numerem dekretu ma więcej niż {_MAX_OPIS_DEKRETU} znaków.",
+            "opis_za_dlugi",
+        )
 
     if glowny["dokument_id"] is None:
         d_4 = f"DW-{numer}"
@@ -531,7 +540,7 @@ def _dekret_kr(glowny: sqlite3.Row, grupa: list[sqlite3.Row], numer: int, zaksie
         d_6=date.fromisoformat(str(glowny["data_operacji"])),
         d_7=d_7,
         d_8=zaksiegowano,
-        d_10=opis_dekretu,
+        d_10=opis_z_numerem,
         d_11_grosze=wn,
         d_12_ksef=ksef,
         zapisy=tuple(zapisy),
@@ -671,9 +680,11 @@ def buduj_xml(dane: DaneKrPd, *, kod_urzedu: str, data_wytworzenia: datetime) ->
         _el(wiersz, "S_11", _grosze_na_tekst(w.saldo_ma_grosze))
         _el(wiersz, "S_12_1", w.znacznik)
 
-    for d in dane.dzienniki:
+    # D_1 numerowane od 1 po wybranych dekretach. Kolejność to numer z bazy, a `zbierz` odmawia,
+    # gdy data zaksięgowania maleje, więc numer w pliku idzie zgodnie z chronologią.
+    for numer_w_pliku, d in enumerate(dane.dzienniki, start=1):
         dziennik = etree.SubElement(root, "Dziennik")
-        _el(dziennik, "D_1", str(d.numer))
+        _el(dziennik, "D_1", str(numer_w_pliku))
         _el(dziennik, "D_2", "Dziennik")
         if d.d_3_kontrahent:
             _el(dziennik, "D_3", d.d_3_kontrahent)
@@ -736,6 +747,9 @@ def podglad(bajty: bytes) -> PodgladKrPd:
     niezgodnosci: list[str] = []
     if int(c["C_1"]) != len(dzienniki):
         niezgodnosci.append(f"C_1={c['C_1']}, w pliku dekretów {len(dzienniki)}")
+    numery_d_1 = [d.findtext("t:D_1", namespaces=przestrzen) for d in dzienniki]
+    if numery_d_1 != [str(n) for n in range(1, len(dzienniki) + 1)]:
+        niezgodnosci.append(f"D_1 nie idzie kolejno od 1: {numery_d_1}")
     if int(c["C_3"]) != len(zapisy):
         niezgodnosci.append(f"C_3={c['C_3']}, w pliku zapisów {len(zapisy)}")
     if Decimal(c["C_2"]) != suma_d_11:
