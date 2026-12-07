@@ -205,6 +205,9 @@ def test_zalegla_odpowiedz_nie_zostawia_martwego_przycisku(
     assert getattr(ekran, przycisk).isEnabled() is False
 
     okno_z_powloka.kontekst_powloki.przelacz_podmiot(NIP_B)
+    # NIP_B ma metodę miesięczną (profil w jego bazie); bez niej generacja jest
+    # słusznie wyłączona, a test sprawdza coś innego: stary wynik nie zabija przycisku.
+    ekran._wynik_gotowy(_POL_METODA, "miesieczna")
     ekran._wynik_gotowy(id_polecenia, _wynik_pkpir())
 
     assert okna == [], f"zaległa odpowiedź pokazała komunikat: {okna}"
@@ -234,15 +237,13 @@ def test_wysylka_zostaje_wylaczona_swiadomie_a_nie_przez_zapomnienie(
     ekran._przycisk_wyslij.setEnabled(True)
 
     okno_z_powloka.kontekst_powloki.przelacz_podmiot(NIP_B)
+    # Jak wyżej: NIP_B ma metodę miesięczną, więc „Generuj” zostaje aktywne.
+    ekran._wynik_gotowy(_POL_METODA, "miesieczna")
     ekran._wynik_gotowy(_POL_GENERUJ_V7M, _wynik_pkpir())
 
     assert ekran._ostatni_wynik_v7m is None
     assert ekran._przycisk_wyslij.isEnabled() is False
-    # NIP_B ma własną bazę (katalog podmiotu) i nie ma w niej profilu: metoda
-    # jest nieznana, więc przycisk wysyłki tłumaczy się brakiem profilu.
-    assert "Wyłączony, dopóki profil podatkowy nie rozstrzygnie metody JPK" in (
-        ekran._przycisk_wyslij.toolTip()
-    )
+    assert "Wymaga najpierw wygenerowania" in ekran._przycisk_wyslij.toolTip()
     assert ekran._przycisk_generuj_v7m.isEnabled() is True
     assert okna == []
 
