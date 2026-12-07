@@ -846,9 +846,9 @@ def _pozycja_danina(
             powod=_POWOD_BRAK_PROFILU.format(rok=rok),
         )
     if forma == FORMA_RYCZALT:
-        # Podstawa daniny (art. 30h ust. 2) to dochody z art. 27 ust. 1, 9, 9a, 30b, 30c i 30f.
-        # Przychód z ryczałtu ewidencjonowanego ma osobny regłamentację (ustawa o zryczałtowanym
-        # podatku dochodowym) i do tej podstawy nie wchodzi, więc danina z tej formy wynosi zero.
+        # Podstawa daniny (art. 30h ust. 2 ustawy o PIT) to dochody z art. 27 ust. 1, 9, 9a, 30b,
+        # 30c i 30f. Ryczałt ewidencjonowany nie jest na tej liście (ma własną ustawę o
+        # zryczałtowanym podatku dochodowym), więc danina z tej formy nie dotyczy.
         return _pozycja_bez_liczb(
             status=STATUS_NIE_DOTYCZY,
             nazwa=nazwa,
