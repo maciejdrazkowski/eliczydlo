@@ -47,6 +47,7 @@ from eliczydlo.uslugi import prognoza_gotowki as uslugi_prognoza
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from tests.conftest import (
+    NIP_TESTOWY,
     NIP_TESTOWY_SPOLKA,
     kontekst_testowy,
     oznacz_podmiot,
@@ -573,7 +574,7 @@ def _zaloz_spolke(tmp_path):
     wynik = inicjacja.zaloz_podmiot(
         tmp_path / "spolka",
         kontekst=kontekst_testowy("założenie spółki"),
-        nip=NIP_TESTOWY_SPOLKA,
+        nip=NIP_TESTOWY,
         nazwa="Testowa Spółka",
         data_rozpoczecia=_START_SPOLKI,
         forma_prawna="sp_zoo",
@@ -618,7 +619,7 @@ def _faktura_sprzedazy_spolki(conn, *, numer: str, data: str) -> int:
             int(numer.rsplit("/", 1)[1]),
             data,
             data,
-            NIP_TESTOWY_SPOLKA,
+            NIP_TESTOWY,
             "1111111111",
             f"20_BIEZACE/2026/sprzedaz/{numer.replace('/', '_')}.xml",
         ),
