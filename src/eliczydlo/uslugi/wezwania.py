@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
-import os
 import sqlite3
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -34,11 +33,11 @@ from decimal import Decimal
 from pathlib import Path
 
 from eliczydlo.bledy import FakturyError, NieprawidloweDaneError
-from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
-from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
+from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.faktury import wezwanie
 from eliczydlo.uslugi.wejscie import operacja
@@ -383,10 +382,9 @@ def wystaw(
     """Buduje i zapisuje wezwanie do zapłaty (PDF) oraz wpis
     `wezwanie_wystawiono` w dzienniku zdarzeń. Rekompensata wymaga
     ZATWIERDZONEGO kursu (wartość, numer tabeli, dzień publikacji) —
-    tej funkcji kurs nie pobiera i sam go nie wymyśla. Zapis przechodzi
-    w dwóch krokach: PDF powstaje przed zapisem w dzienniku (dziennik
-    niesie jego SHA-256), a po zatwierdzeniu transakcji przenosi się na
-    miejsce. `dzien_wystawienia` (bez niego dziś) to data dokumentu i
+    tej funkcji kurs nie pobiera i sam go nie wymyśla. PDF powstaje w
+    pliku roboczym obok celu. Wpis dziennika niesie jego SHA-256, a bajty czekają
+    w bazie; plik na miejscu zapisuje `core.plik_wyniku` po commicie transakcji. `dzien_wystawienia` (bez niego dziś) to data dokumentu i
     początek liczenia terminu; `na_dzien` to dzień naliczenia odsetek.
     Odmowy idą przed jakikolwiek zapis."""
     if not zalozenia_potwierdzone:
@@ -477,39 +475,40 @@ def wystaw(
         przygotowany = cel.with_name(cel.name + ".przygotowany")
         wezwanie.zbuduj_pdf(dokument, przygotowany)
         try:
-            sha256 = hashlib.sha256(przygotowany.read_bytes()).hexdigest()
-            dziennik.zapisz(
-                conn,
-                "wezwanie_wystawiono",
-                "wezwanie",
-                encja_id=faktura_id,
-                dane_po={
-                    "numer_faktury": propozycja.numer,
-                    "nabywca": propozycja.nabywca_nazwa,
-                    "nabywca_nip": propozycja.nabywca_nip,
-                    "zaleglosc": str(propozycja.zaleglosc),
-                    "odsetki": str(propozycja.odsetki.suma),
-                    "od_do": (
-                        f"{propozycja.odsetki.od.isoformat()}"
-                        f"..{propozycja.odsetki.do.isoformat()}"
-                    ),
-                    "rekompensata": (
-                        "" if rekompensata_zl is None else str(rekompensata_zl)
-                    ),
-                    "kurs": "" if kurs is None else str(kurs),
-                    "kurs_tabela": tabela_nbp or "",
-                    "kurs_dzien": dzien_kursu.isoformat() if dzien_kursu else "",
-                    "data_wezwania": wystawiono.isoformat(),
-                    "termin_zaplaty": termin_zaplaty.isoformat(),
-                    "sciezka": str(cel),
-                    "sha256_pdf": sha256,
-                },
-            )
-        except BaseException:
+            bajty = przygotowany.read_bytes()
+        finally:
             with contextlib.suppress(OSError):
                 przygotowany.unlink(missing_ok=True)
-            raise
-        po_zatwierdzeniu(conn, lambda: os.replace(przygotowany, cel))
+        sha256 = hashlib.sha256(bajty).hexdigest()
+        zapisz_wpis_z_plikiem(
+            conn,
+            operacja="wezwanie_wystawiono",
+            encja="wezwanie",
+            sciezka=cel,
+            bajty=bajty,
+            encja_id=faktura_id,
+            dane_po={
+                "numer_faktury": propozycja.numer,
+                "nabywca": propozycja.nabywca_nazwa,
+                "nabywca_nip": propozycja.nabywca_nip,
+                "zaleglosc": str(propozycja.zaleglosc),
+                "odsetki": str(propozycja.odsetki.suma),
+                "od_do": (
+                    f"{propozycja.odsetki.od.isoformat()}"
+                    f"..{propozycja.odsetki.do.isoformat()}"
+                ),
+                "rekompensata": (
+                    "" if rekompensata_zl is None else str(rekompensata_zl)
+                ),
+                "kurs": "" if kurs is None else str(kurs),
+                "kurs_tabela": tabela_nbp or "",
+                "kurs_dzien": dzien_kursu.isoformat() if dzien_kursu else "",
+                "data_wezwania": wystawiono.isoformat(),
+                "termin_zaplaty": termin_zaplaty.isoformat(),
+                "sciezka": str(cel),
+                "sha256_pdf": sha256,
+            },
+        )
     return WynikWezwania(
         sciezka=cel,
         faktura_id=faktura_id,

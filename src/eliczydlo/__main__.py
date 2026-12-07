@@ -3545,6 +3545,7 @@ def _polecenie_faktury_wezwanie_wystaw(args: argparse.Namespace) -> int:
     tabeli i dzień publikacji z tabeli A NBP — polecenie niczego nie
     pobiera z sieci i niczego nie wymyśla."""
     from eliczydlo.bledy import FakturyError, PodatkiError
+    from eliczydlo.core.plik_wyniku import PlikWynikuError
     from eliczydlo.uslugi import faktury as uslugi_faktury
     from eliczydlo.uslugi import wezwania as uslugi_wezwania
 
@@ -3583,7 +3584,7 @@ def _polecenie_faktury_wezwanie_wystaw(args: argparse.Namespace) -> int:
                 kontekst=_kontekst(cfg, f"faktury wezwanie-wystaw {args.faktura}"),
             )
         # ValueError: odtworzenie XML z bazy i NieprawidloweDaneError (też ValueError).
-        except (FakturyError, PodatkiError, ValueError) as e:
+        except (FakturyError, PodatkiError, PlikWynikuError, ValueError) as e:
             print(f"BŁĄD: {e}")
             return 1
     finally:
