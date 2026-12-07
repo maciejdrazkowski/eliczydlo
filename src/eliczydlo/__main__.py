@@ -2143,6 +2143,16 @@ def _wystaw_fakture_w_ksiegach(
         print(f"BŁĄD: --termin {args.termin!r} nie jest datą w zapisie RRRR-MM-DD.")
         return 1
 
+    # Księgi handlowe (spółka) księgują kwoty jak złote: dekret i rozrachunek
+    # wzięłyby kwotę w walucie za złotówki. Odmowa przed numerem i wysyłką,
+    # tak samo jak w adapterze (`klienci/polecenia.py`).
+    try:
+        ksiegi_dokumenty.sprawdz_walute_ksiegowa(zbuduj_dane("PROBA").waluta)
+    except BladFormularzaFakturyError as e:
+        conn.close()
+        print(f"BŁĄD: {e}")
+        return 1
+
     try:
         wynik = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
             cfg,

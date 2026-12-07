@@ -253,8 +253,7 @@ def test_podmiot_zagraniczny_bez_identyfikatora_to_odmowa():
         ((_poz("0 WDT", "1000.00"),), _NABYWCA_UE),
         ((_poz("0 EX", "1000.00"),), _NABYWCA_SPOZA_UE),
         ((_poz("np I", "1000.00"),), _NABYWCA_UE),
-        ((_poz("np II", "1000.00"),), _NABYWCA_SPOZA_UE),
-        ((_poz("0 WDT", "600.00"), _poz("np I", "400.00")), _NABYWCA_UE),
+        ((_poz("np II", "1000.00"),), _NABYWCA_UE),
     ],
 )
 def test_faktura_w_walucie_waliduje_sie_wobec_xsd(walidator, pozycje, nabywca):

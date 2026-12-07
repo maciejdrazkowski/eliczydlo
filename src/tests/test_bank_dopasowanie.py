@@ -153,7 +153,7 @@ def test_ustawienie_waluty_rachunku_bez_waluty_odblokowuje_dopasowanie(conn):
     )
     assert dop.dopasuj_pozycje(conn, pozycja_id) is None
 
-    rachunek_id = conn.execute("SELECT id FROM rachunek_bankowy").fetchone()[0]
+    rachunek_id = conn.execute("SELECT id FROM rachunek_bankowy WHERE iban = 'PL99'").fetchone()[0]
     bank_rachunki.ustaw_walute_rachunku(conn, rachunek_id, "PLN")
 
     kandydat = dop.dopasuj_pozycje(conn, pozycja_id)

@@ -366,6 +366,7 @@ SELECT
     f.netto             AS netto,
     f.nabywca_nip       AS nabywca_nip,
     f.nabywca_nazwa     AS nabywca_nazwa,
+    f.nabywca_kod_kraju AS nabywca_kod_kraju,
     f.potwierdzono_9a   AS potwierdzono_9a,
     NOT EXISTS (
         SELECT 1
@@ -443,6 +444,7 @@ def niezaksiegowane_w_ksiegach(conn: sqlite3.Connection) -> list[FakturaNiezaksi
                 netto=Decimal(w["netto"] or "0"),
                 nabywca_nip=w["nabywca_nip"] or "",
                 nabywca_nazwa=w["nabywca_nazwa"] or "",
+                nabywca_kod_kraju=w["nabywca_kod_kraju"],
                 potwierdzono_9a=bool(w["potwierdzono_9a"]),
                 brak_kpir=bool(w["brak_dekretu"]),
                 brak_rejestru_vat=bool(w["brak_rejestru_vat"]),

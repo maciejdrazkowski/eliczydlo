@@ -269,7 +269,11 @@ def test_dopasuj_automatycznie_z_ekranu_pokazuje_wynik_i_odswieza(
         # ginął wyłącznie w oknie komunikatu.
         qtbot.waitUntil(lambda: ekran._tabela_nierozliczone.rowCount() == 1, timeout=5000)
         assert ekran._tabela_do_przejrzenia.rowCount() == 1
-        assert ekran._tabela_do_przejrzenia.item(0, 2).text() == "brak propozycji"
+        # Rachunku własnego nie ma w kartotece, więc powód braku propozycji to ten, a nie ogólnik.
+        assert (
+            ekran._tabela_do_przejrzenia.item(0, 2).text()
+            == "rachunku nie ma w kartotece bankowej (bank rachunek dodaj)"
+        )
         assert not ekran._przycisk_rozstrzygnij.isEnabled()
         ekran._tabela_do_przejrzenia.selectRow(0)
         assert ekran._przycisk_rozstrzygnij.isEnabled()
