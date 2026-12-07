@@ -93,7 +93,9 @@ def _kontekst(cfg: Konfiguracja, powod: str) -> Kontekst:
 
 
 def _brama_rodzaju_ksiegi(
-    args: argparse.Namespace, wymagaj: Callable[[Konfiguracja], None]
+    args: argparse.Namespace,
+    wymagaj: Callable[[Konfiguracja], None],
+    prefiks: str = "BŁĄD",
 ) -> int | None:
     """Kod wyjścia odmowy, gdy polecenie nie należy do tego podmiotu —
     albo `None`, gdy wolno je wykonać.
@@ -110,13 +112,17 @@ def _brama_rodzaju_ksiegi(
     na zdanie i kod 1 — bez traceback, bo to jest odpowiedź dla
     właściciela, a nie awaria programu. Ten sam kształt ma odmowa
     podmiotu bez pola `forma_prawna` w `config.toml`: `cfg.rodzaj_ksiegi`
-    nie zgaduje księgi, a program nie ma prawa jej zgadnąć za niego."""
+    nie zgaduje księgi, a program nie ma prawa jej zgadnąć za niego.
+
+    `prefiks` to słowo przed dwukropkiem w zdaniu odmowy. Tor podsumowania
+    podaje `ODMOWA`, jak każda inna odmowa podsumowania; pozostałe tory
+    zostają przy `BŁĄD`."""
     from eliczydlo.core import config as core_config
 
     try:
         wymagaj(core_config.wczytaj(sciezka_config=args.config))
     except KonfiguracjaError as e:
-        print(f"BŁĄD: {e}")
+        print(f"{prefiks}: {e}")
         return 1
     return None
 
@@ -144,12 +150,12 @@ def _odmowa_po_otwarciu_bazy(conn: sqlite3.Connection, blad: Exception) -> int:
     return 1
 
 
-def _brama_kpir(args: argparse.Namespace) -> int | None:
+def _brama_kpir(args: argparse.Namespace, prefiks: str = "BŁĄD") -> int | None:
     """Tor KPiR: księga podatkowa, remanenty, zamknięcia miesiąca i roku,
     PIT-36L/PIT-36, składka zdrowotna przedsiębiorcy, JPK_PKPiR."""
     from eliczydlo.uslugi import kpir as uslugi_kpir
 
-    return _brama_rodzaju_ksiegi(args, uslugi_kpir.wymagaj_kpir)
+    return _brama_rodzaju_ksiegi(args, uslugi_kpir.wymagaj_kpir, prefiks)
 
 
 def _brama_ksiegi_handlowe(args: argparse.Namespace) -> int | None:
@@ -10405,7 +10411,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         # Tor KPiR: dochód księgi, zaliczka PIT i składka przedsiębiorcy
         # są pojęciami księgi podatkowej — spółka dostaje odmowę z bramy,
         # zanim cokolwiek policzy się albo otworzy.
-        odmowa = _brama_kpir(args)
+        odmowa = _brama_kpir(args, prefiks="ODMOWA")
         if odmowa is not None:
             return odmowa
         if args.podsumowanie_polecenie == "miesiac":

@@ -129,6 +129,9 @@ class DanePodsumowania:
     """Komplet podsumowania jednego miesiąca + gotowy tekst."""
 
     okres: str
+    #: Dzień wytworzenia podsumowania. Zdanie o zamkniętym miesiącu podaje go,
+    #: bo podatki i wpłaty, które ono opisuje, zmieniają się w czasie.
+    stan_na: date
     #: `True` = liczby są WSTĘPNE: miesiąc otwarty ALBO kwoty narastająco
     #: obejmują otwarty wcześniejszy miesiąc roku.
     wstepne: bool
@@ -391,6 +394,7 @@ def dane_podsumowania(
 
     szkielet = DanePodsumowania(
         okres=okres,
+        stan_na=dzisiaj,
         wstepne=not zamkniety or otwarte_wczesniejsze,
         miesiac_zamkniety=zamkniety,
         ksiega=KwotyKsiegi(
@@ -422,8 +426,8 @@ def _wynik_ksiegi(kwota: Decimal) -> str:
 
 
 def _razem_pozycji(pozycje: tuple[ZobowiazanieDoZaplaty, ...]) -> str:
-    """„Razem” z pozycji kroku 6 tak samo jak w kroku 6: „—", gdy któraś
-    kwota jest nieznana."""
+    """„Razem” z pozycji, które zostały po odfiltrowaniu VAT. „—”, gdy któraś
+    kwota jest nieznana (`ZobowiazanieDoZaplaty.kwota` bywa None, np. w torze CIT)."""
     if any(p.kwota is None for p in pozycje):
         return "—"
     suma = sum((p.kwota for p in pozycje if p.kwota is not None), Decimal("0"))
@@ -492,7 +496,11 @@ def tekst_podsumowania(dane: DanePodsumowania) -> str:
     nazwa = nazwa_miesiaca(dane.okres)
     akapity: list[str] = []
     if not dane.wstepne:
-        stan = "Miesiąc jest zamknięty, liczby są ostateczne."
+        stan = (
+            "Przychód, koszty i dochód miesiąca są ostateczne, bo miesiąc jest "
+            "zamknięty; kwoty podatków, terminy i wpłaty to stan na dzień "
+            f"{dane.stan_na.isoformat()}."
+        )
     elif dane.miesiac_zamkniety:
         stan = (
             "Miesiąc jest zamknięty, ale kwoty od początku roku obejmują "

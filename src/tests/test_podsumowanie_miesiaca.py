@@ -31,6 +31,7 @@ from eliczydlo.bledy import KonfiguracjaError, KpirError, NieprawidloweDaneError
 from eliczydlo.core import config as core_config, db, dziennik
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.podatki import mikrorachunek as podatki_mikrorachunek
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import podsumowanie
@@ -195,6 +196,7 @@ def test_tekst_podsumowania_zloty_wzorzec_calego_tekstu():
     )
     dane = DanePodsumowania(
         okres=OKRES,
+        stan_na=date(2026, 9, 2),
         wstepne=False,
         miesiac_zamkniety=True,
         ksiega=KwotyKsiegi(
@@ -262,7 +264,8 @@ def test_tekst_podsumowania_zloty_wzorzec_calego_tekstu():
 
     oczekiwane_akapity = [
         "Podsumowanie miesiąca sierpień 2026. "
-        "Miesiąc jest zamknięty, liczby są ostateczne.",
+        "Przychód, koszty i dochód miesiąca są ostateczne, bo miesiąc jest "
+        "zamknięty; kwoty podatków, terminy i wpłaty to stan na dzień 2026-09-02.",
         "Przychód: 2500,00 zł, koszty: 300,00 zł, "
         "dochód z księgi (przychód minus koszty): 2200,00 zł.",
         "Od początku roku do końca miesiąca: przychód 6000,00 zł, "
@@ -302,6 +305,7 @@ def test_ujemny_dochod_pisze_sie_strata():
     """Koszty przerosły przychód: kwota idzie bez minusa jako „strata”."""
     dane = DanePodsumowania(
         okres=OKRES,
+        stan_na=date(2026, 9, 2),
         wstepne=False,
         miesiac_zamkniety=True,
         ksiega=KwotyKsiegi(
@@ -337,6 +341,7 @@ def test_tekst_podsumowania_miesiac_wstepny_i_pusty():
     o tym, CZEGO nie ma, a pusta skrzynka — swoje własne zdanie."""
     dane = DanePodsumowania(
         okres="2026-09",
+        stan_na=date(2026, 9, 2),
         wstepne=True,
         miesiac_zamkniety=False,
         ksiega=KwotyKsiegi(
@@ -470,7 +475,8 @@ def test_zamkniety_rok_z_podrzadem_ma_liczby_ostateczne(cfg_conn):
     assert dane.wstepne is False
     assert dane.tekst.split("\n\n")[0] == (
         "Podsumowanie miesiąca sierpień 2026. "
-        "Miesiąc jest zamknięty, liczby są ostateczne."
+        "Przychód, koszty i dochód miesiąca są ostateczne, bo miesiąc jest "
+        "zamknięty; kwoty podatków, terminy i wpłaty to stan na dzień 2026-09-01."
     )
 
 
@@ -544,20 +550,29 @@ def test_zamkniety_miesiac_zobowiazania_z_terminami_i_rachunkami(cfg_conn):
     assert dane.uwagi == ()
 
 
-def test_firma_bez_vat_nie_dostaje_pozycji_vat(tmp_path: Path):
-    """Status VAT niezarejestrowany: podsumowanie nie podaje pozycji VAT, jej
-    terminu ani tytułu JPK_V7M, tylko zdanie z powodem ze statusu, a „razem”
-    to suma PIT i składki."""
-    _ustaw_config(
-        tmp_path,
-        tresc=_CONFIG.replace("status_vat = 'czynny'", "status_vat = 'niezarejestrowany'"),
-    )
+@pytest.mark.parametrize("status", ["niezarejestrowany", "zwolniony"])
+def test_firma_bez_vat_nie_dostaje_pozycji_vat(tmp_path: Path, status: str):
+    """Status VAT bez odliczenia (art. 113: `niezarejestrowany` albo `zwolniony`):
+    podsumowanie nie podaje pozycji VAT, jej terminu ani tytułu JPK_V7M, tylko
+    zdanie z powodem ze statusu, a „razem” to suma PIT i składki. `zwolniony`
+    config.toml nie umie wyrazić, więc status idzie z profilu podatkowego."""
+    _ustaw_config(tmp_path)
     cfg = core_config.wczytaj(sciezka_config=str(tmp_path / "config.toml"))
     conn = db.polacz(tmp_path / "dane" / "k.db")
     try:
         db.migruj(conn)
         zasiej_zbieg_tytulow(conn)
         oznacz_podmiot(conn)
+        podatki_profil.zapisz(
+            conn,
+            obowiazuje_od=date(2026, 1, 1),
+            forma_opodatkowania="liniowy",
+            status_vat=status,
+            czestotliwosc_jpk="miesieczna",
+            kod_urzedu_skarbowego="0202",
+            nazwa_urzedu="Urząd Skarbowy W Bolesławcu",
+            adres_urzedu="ul. Testowa 1",
+        )
         _wpis(conn, okres=LIPCIE, przychod="1000.00")
         _wpis(conn, okres=OKRES, przychod="800.00", koszt="200.00")
         dane = podsumowanie.dane_podsumowania(cfg, conn, OKRES, dzisiaj=date(2026, 9, 1))
@@ -569,7 +584,7 @@ def test_firma_bez_vat_nie_dostaje_pozycji_vat(tmp_path: Path):
     assert "VAT" not in [p.nazwa for p in dane.porownania_zobowiazan]
     assert (
         "VAT nie dotyczy: firma nie jest czynnym podatnikiem VAT "
-        "(status VAT: niezarejestrowany)."
+        f"(status VAT: {status})."
     ) in dane.uwagi
     assert "JPK-V7M" not in dane.tekst
     assert "termin 2026-09-25" not in dane.tekst
@@ -941,7 +956,7 @@ def test_cli_pdf_zostawia_plik_i_wpis(repo: Path, capsys):
 
 
 def test_cli_spolka_odmowa_przed_otwarciem_bazy(tmp_path: Path, capsys):
-    """Brama KPiR czyta sam config: spółka dostaje BŁĄD i kod 1, a plik
+    """Brama KPiR czyta sam config: spółka dostaje ODMOWA i kod 1, a plik
     bazy w ogóle nie powstaje."""
     _ustaw_config(
         tmp_path,
@@ -953,7 +968,7 @@ def test_cli_spolka_odmowa_przed_otwarciem_bazy(tmp_path: Path, capsys):
     )
 
     assert kod == 1
-    assert "BŁĄD:" in capsys.readouterr().out
+    assert "ODMOWA:" in capsys.readouterr().out
     assert not (tmp_path / "dane" / "k.db").exists()
 
 
