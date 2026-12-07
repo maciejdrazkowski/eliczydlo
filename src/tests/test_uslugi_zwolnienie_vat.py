@@ -78,10 +78,13 @@ def _cfg(
     )
 
 
-def _profil_zwolniony(conn: sqlite3.Connection, od: date = date(2026, 1, 1)) -> None:
+def _profil_zwolniony(
+    conn: sqlite3.Connection, od: date = date(2026, 1, 1), do: date | None = None
+) -> None:
     podatki_profil.zapisz(
         conn,
         obowiazuje_od=od,
+        obowiazuje_do=do,
         forma_opodatkowania="skala",
         status_vat="zwolniony",
         czestotliwosc_jpk="miesieczna",
@@ -1025,6 +1028,8 @@ def test_z_ostrzezeniami_limitu_zbiera_ostrzezenie_przed_wysylka(conn, tmp_path:
 
 
 def _profil_czynny_od(conn: sqlite3.Connection, od: date) -> None:
+    # Profil zwolniony z tym samym startem musi się skończyć dzień przed `od`
+    # (`profil.zapisz` odrzuca nakładanie okresów), więc domykamy go tutaj.
     podatki_profil.zapisz(
         conn,
         obowiazuje_od=od,
@@ -1077,7 +1082,7 @@ def test_przejscie_roku_bez_utraty_nie_ostrzega_2_stycznia(conn, tmp_path: Path)
 def test_przejscie_roku_czynny_od_1_stycznia_status_czynny(conn, tmp_path: Path):
     # Suma 2025 r. ponad progiem, ale profil VAT obowiązuje od 1.01.2026: status
     # na 2.01.2026 to `czynny` (zgłoszenie przed dniem utraty), nie `utrata`.
-    _profil_zwolniony(conn, od=date(2025, 1, 1))
+    _profil_zwolniony(conn, od=date(2025, 1, 1), do=date(2025, 12, 31))
     _profil_czynny_od(conn, date(2026, 1, 1))
     _sprzedaz(conn, "23", "250000.00", numer="FV/2025/1", data="2025-09-05")
     cfg = _cfg(tmp_path, data_rozpoczecia=date(2024, 1, 1))
@@ -1105,7 +1110,7 @@ def test_przejscie_roku_suma_2026_daje_utrate_od_2027(conn, tmp_path: Path):
 def test_utrata_z_roku_poprzedniego_status_idzie_za_profilem_dnia(conn, tmp_path: Path):
     # Utrata z 2025 r. (suma 250 000,00 zł). Profil zwolniony do 14.09.2026, potem
     # czynny od 15.09.2026: status to profil dnia, nie stały `utrata` z 1 stycznia.
-    _profil_zwolniony(conn, od=date(2025, 1, 1))
+    _profil_zwolniony(conn, od=date(2025, 1, 1), do=date(2026, 9, 14))
     _profil_czynny_od(conn, date(2026, 9, 15))
     _sprzedaz(conn, "23", "250000.00", numer="FV/2025/1", data="2025-09-05")
     cfg = _cfg(tmp_path, data_rozpoczecia=date(2024, 1, 1))
