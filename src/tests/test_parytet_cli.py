@@ -91,7 +91,10 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "funkcji generującej"
     ),
     ("eliczydlo.kontrahenci.cache", "wszyscy"): _WIDOK,
-    ("eliczydlo.kpir.model", "czy_miesiac_zamkniety"): _POMOCNIK,
+    ("eliczydlo.uslugi.zamkniecie_okresu", "czy_miesiac_zamkniety"): (
+        "odczyt zamknięcia miesiąca do listy miesięcy w widoku gotowości roku; "
+        "ten sam predykat czyta CLI przez `rozliczenie.stan_miesiaca`, który go woła"
+    ),
     ("eliczydlo.kpir.srodki_trwale", "plan_odpisow"): (
         "tabela planu odpisów w oknie; CLI ma `srodki-trwale` i eksport "
         "`kpir eksportuj srodki-trwale`"
