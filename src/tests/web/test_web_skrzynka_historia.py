@@ -6,10 +6,12 @@ oba tory księgowe, odczyt nie zostawia wpisu w dzienniku.
 from __future__ import annotations
 
 import ast
+from datetime import UTC, date, datetime
 
 import pytest
 
 from eliczydlo.klienci import polecenia
+from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi.historia import FiltrHistorii
 from eliczydlo.uslugi.skrzynka import KATEGORIE
 from eliczydlo.web import ekrany_gui
@@ -20,6 +22,17 @@ from tests.web import dane_testowe
 from tests.web.narzedzia_html import tabele, tekst_widoczny
 
 TORY = pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
+
+#: Dzień i chwila, na które liczy skrzynka w tym module. Przypięte, żeby wynik
+#: nie zależał od dnia biegu: pozycje kalendarza publikacji zależą od daty.
+_DZIS = date(2026, 12, 7)
+_TERAZ = datetime(2026, 12, 7, 12, 0, tzinfo=UTC)
+
+
+@pytest.fixture(autouse=True)
+def _staly_zegar_skrzynki(monkeypatch):
+    monkeypatch.setattr(uslugi_skrzynka, "_dzis", lambda: _DZIS)
+    monkeypatch.setattr(uslugi_skrzynka, "_teraz", lambda: _TERAZ)
 
 
 def _zwin(napis: str) -> str:

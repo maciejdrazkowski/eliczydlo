@@ -236,6 +236,19 @@ def test_monitoring_stan_pokazuje_brak_i_nic_nie_zapisuje(repo, rejestr_do_konca
     assert _slad_kalendarza(repo) == ([], [])
 
 
+def test_monitoring_stan_bez_na_dzien_bierze_dzien_z_zegara_uslugi(
+    repo, rejestr_do_konca_2027, monkeypatch, capsys
+):
+    """Bez `--na-dzien` dzień bierze się z tego samego zegara co potwierdzenie
+    (`uslugi.monitoring._dzis`), więc podmiana zegara obejmuje obie komendy."""
+    rejestr_do_konca_2027()
+    monkeypatch.setattr("eliczydlo.uslugi.monitoring._dzis", lambda: date(2027, 9, 16))
+    assert _uruchom(repo, "monitoring", "stan") == 0
+    wyjscie = capsys.readouterr().out
+    assert "Kalendarz publikacji na dzień 2027-09-16" in wyjscie
+    assert "[brak]" in wyjscie
+
+
 def test_monitoring_potwierdz_zapisuje_slad_w_dzienniku(repo, rejestr_do_konca_2027, monkeypatch):
     rejestr_do_konca_2027()
     monkeypatch.setattr("eliczydlo.uslugi.monitoring._dzis", lambda: date(2027, 9, 16))

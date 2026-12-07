@@ -39,9 +39,9 @@ def _brak(braki, identyfikator):
 
 
 def test_grudzien_2026_rejestr_zna_2027_wiec_nic_nie_czeka(conn, cfg):
-    """7 grudnia 2026 rejestr zna wartości na 2027 r. (obwieszczenie z M.P. 2026
-    poz. 1163 i rozporządzenie na 2027 r.): kalendarz nie zgłasza braku i obie
-    publikacje są „ok"."""
+    """Rejestr zna wartości na 2027 r. z obwieszczenia M.P. 2026 poz. 1163 i z
+    rozporządzenia na 2027 r., więc w dniu kontrolnym kalendarz nie zgłasza
+    braku, a obie publikacje są „ok"."""
     dzien = date(2026, 12, 7)
 
     assert monitoring.braki(conn, cfg=cfg, dzisiaj=dzien) == ()

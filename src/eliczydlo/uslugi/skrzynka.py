@@ -2161,6 +2161,18 @@ def _klucz_sortowania(pozycja: PozycjaSkrzynki) -> tuple[int, str, int, str]:
     )
 
 
+def _dzis() -> date:
+    """Dzień, na który liczy skrzynka, gdy wywołujący go nie podał. Jedyne
+    miejsce skrzynki, które czyta zegar systemowy: testy podmieniają tę funkcję."""
+    return date.today()
+
+
+def _teraz() -> datetime:
+    """Chwila dla automatu pobierania. Jedyne miejsce skrzynki, które czyta
+    zegar systemowy: testy podmieniają tę funkcję."""
+    return datetime.now(UTC)
+
+
 def skrzynka_pracy(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -2182,10 +2194,10 @@ def skrzynka_pracy(
 
     Awaria pojedynczego źródła zostaje w `bledy_zrodel` i nie przerywa
     pozostałych — patrz docstring modułu."""
-    dzisiaj = dzisiaj or date.today()
+    dzisiaj = dzisiaj or _dzis()
     okres = okres or _okres_z_daty(dzisiaj)
     rok = rok if rok is not None else dzisiaj.year
-    teraz = datetime.now(UTC)
+    teraz = _teraz()
 
     pozycje: list[PozycjaSkrzynki] = []
     bledy: list[tuple[str, str]] = []

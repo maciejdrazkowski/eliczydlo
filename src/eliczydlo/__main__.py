@@ -6578,10 +6578,10 @@ def _polecenie_monitoring_stan(args: argparse.Namespace) -> int:
 
     from eliczydlo.uslugi import monitoring as uslugi_monitoring
 
-    dzien = date.fromisoformat(args.na_dzien) if args.na_dzien else date.today()
+    dzisiaj = date.fromisoformat(args.na_dzien) if args.na_dzien else None
     cfg, conn = _otworz_baze(args)
     try:
-        wiersze = uslugi_monitoring.raport_kalendarza(conn, cfg=cfg, dzisiaj=dzien)
+        wiersze = uslugi_monitoring.raport_kalendarza(conn, cfg=cfg, dzisiaj=dzisiaj)
     finally:
         conn.close()
     for wiersz in wiersze:

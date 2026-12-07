@@ -252,13 +252,14 @@ def _potwierdzone(conn: sqlite3.Connection) -> dict[str, str]:
 
 
 def stan_kalendarza(
-    conn: sqlite3.Connection, *, cfg: Konfiguracja, dzisiaj: date
+    conn: sqlite3.Connection, *, cfg: Konfiguracja, dzisiaj: date | None = None
 ) -> tuple[StanPublikacji, ...]:
     """Stan CAŁEGO kalendarza: każda publikacja z jednym ze stanów.
 
     Spółka kalendarza nie dostaje, więc pusty wynik znaczy „nie dotyczy", a nie
     „wszystko w porządku". Publikacje "ok" i "potwierdzony" nie dają pozycji
     skrzynki, ale wydruk stanu bez nich udawałby, że kalendarz jest krótszy."""
+    dzisiaj = _dzis() if dzisiaj is None else dzisiaj
     if ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return ()
     potwierdzone = _potwierdzone(conn)
@@ -436,10 +437,11 @@ def potwierdz(
 
 
 def raport_kalendarza(
-    conn: sqlite3.Connection, *, cfg: Konfiguracja, dzisiaj: date
+    conn: sqlite3.Connection, *, cfg: Konfiguracja, dzisiaj: date | None = None
 ) -> tuple[str, ...]:
     """Gotowe wiersze `monitoring stan` — każdy stan ma własną treść, bo
     „ok" bez uzasadnienia wyglądałoby jak ozdobnik."""
+    dzisiaj = _dzis() if dzisiaj is None else dzisiaj
     wiersze = [f"Kalendarz publikacji na dzień {dzisiaj.isoformat()}"]
     if ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         wiersze.append(

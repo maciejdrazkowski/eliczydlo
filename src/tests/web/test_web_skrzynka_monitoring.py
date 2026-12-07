@@ -4,7 +4,7 @@ usługa co okno i CLI (`klienci.polecenia.potwierdz_monitoring`).
 
 Dowód skutku to wpis `monitoring_potwierdzony` w dzienniku zdarzeń. Data dnia
 jest podmieniona w zegarze usługi (`uslugi.monitoring._dzis`) i w zegarze
-skrzynki, bo pozycja kalendarza istnieje tylko po minięciu okna, a test nie
+skrzynki (`uslugi.skrzynka._dzis`), bo pozycja kalendarza istnieje tylko po minięciu okna, a test nie
 może zależeć od dnia, w którym biegnie CI."""
 
 from __future__ import annotations
@@ -20,17 +20,9 @@ _AKCJA = "/skrzynka/monitoring"
 _POZYCJA_2027 = "monitoring:rozporzadzenie-minimalne-wynagrodzenie:2027"
 
 
-class _DzienPoOknieRozporzadzenia2027(date):
-    """16 września 2027: okno minimalnego wynagrodzenia na 2027 r. minęło,
-    a rejestr nie zna jeszcze 2028 r., więc pozycja kalendarza istnieje."""
-
-    @classmethod
-    def today(cls) -> date:
-        return date(2027, 9, 16)
-
-
 def _zegar_16_wrzesnia_2027(monkeypatch) -> None:
     monkeypatch.setattr(uslugi_monitoring, "_dzis", lambda: date(2027, 9, 16))
+    monkeypatch.setattr(uslugi_skrzynka, "_dzis", lambda: date(2027, 9, 16))
 
 
 @pokrywa_mutacje("potwierdz_monitoring")
@@ -81,7 +73,6 @@ def test_strona_skrzynki_pokazuje_przycisk_przegladu_przy_pozycji_kalendarza(
     zauważyły."""
     rejestr_do_konca_2027()
     _zegar_16_wrzesnia_2027(monkeypatch)
-    monkeypatch.setattr(uslugi_skrzynka, "date", _DzienPoOknieRozporzadzenia2027)
 
     odp = klient.get("/skrzynka")
 

@@ -14,28 +14,39 @@ kryterium ma PARĘ: spółka i jednoosobowa działalność. Bez pary „spółka
 nie widzi PIT-36L" dowodziłoby wyłącznie tego, że coś zniknęło, a nie
 tego, że zniknęło właściwej formie prawnej.
 
-Rok jest ROKIEM BIEŻĄCYM, a dekret nosi datę DZISIEJSZĄ: `dane_pulpitu`
-liczy miesiące bez wpisów wyłącznie względem „dziś" i dla innego roku
-zwraca pustą krotkę (`uslugi/pulpit.py`), więc zaszyty rok 2027 dałby
-tu test, który przechodzi nic nie mierząc.
+Rok i dekret są od PRZYPIĘTEGO dnia (`_DZIS`). Skrzynka i pulpit czytają
+zegar tylko przez `_staly_zegar`, więc rok nie zależy od dnia biegu testu:
+`dane_pulpitu` liczy miesiące bez wpisów wyłącznie względem dnia i dla innego
+roku zwraca pustą krotkę (`uslugi/pulpit.py`).
 """
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
 
 from eliczydlo.__main__ import main
 from eliczydlo.uslugi import inicjacja
+from eliczydlo.uslugi import pulpit as uslugi_pulpit
+from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
 
-_DZIS = date.today()
+_DZIS = date(2026, 12, 7)
+_TERAZ = datetime(2026, 12, 7, 12, 0, tzinfo=UTC)
 _ROK = _DZIS.year
 _MIESIAC = _DZIS.strftime("%Y-%m")
 _START = date(_ROK, 1, 1)
 _KONIEC = date(_ROK, 12, 31)
+
+
+@pytest.fixture(autouse=True)
+def _staly_zegar(monkeypatch):
+    """Skrzynka i pulpit liczą od przypiętego dnia, nie od zegara biegu."""
+    for modul in (uslugi_skrzynka, uslugi_pulpit):
+        monkeypatch.setattr(modul, "_dzis", lambda: _DZIS)
+        monkeypatch.setattr(modul, "_teraz", lambda: _TERAZ)
 
 
 def _podmiot(katalog: Path, forma: str) -> Path:
