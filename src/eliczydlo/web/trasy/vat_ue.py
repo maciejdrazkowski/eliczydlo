@@ -1,0 +1,149 @@
+"""Ekran „VAT-UE” na stronie: informacja podsumowująca i korekta VAT-UEK za
+miesiąc z rejestru sprzedaży, rejestr złożeń i flaga pośrednika na WDT.
+
+Ekran niczego nie liczy: stan i wydruk przychodzą z tych samych funkcji co
+okno i CLI `vat-ue` (`polecenia.*_vat_ue`). Trzy operacje zapisu (generowanie
+pliku, odnotowanie złożenia, flaga pośrednika) są lokalne: jednorazowy token i
+`uruchom`, bez sieci i bez kolejki. Program niczego nie wysyła do urzędu; plik
+składa się w e-formularzu MF albo w e-Urzędzie Skarbowym.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+
+from fastapi import APIRouter, Form, Request
+from fastapi.responses import Response
+
+from eliczydlo.bledy import VatUeError
+from eliczydlo.klienci import polecenia
+from eliczydlo.web import operacje
+from eliczydlo.web.akcje import uruchom
+from eliczydlo.web.ekrany import Ekran, KontekstEkranu, otworz, strona_ekranu
+from eliczydlo.web.okres_miesiaca import okres_z_napisu
+
+router = APIRouter()
+EKRAN = Ekran(klucz="vat_ue", sciezka="/vat-ue")
+
+RODZAJE = ("VAT-UE", "VAT-UEK")
+
+
+def _poprzedni_miesiac(dzis: date) -> str:
+    """Okres domyślny ekranu: miesiąc poprzedzający bieżący (informacja składana za niego)."""
+    if dzis.month == 1:
+        return f"{dzis.year - 1:04d}-12"
+    return f"{dzis.year:04d}-{dzis.month - 1:02d}"
+
+
+def _widok_wpisow(kon: KontekstEkranu, okres: str) -> list[dict[str, str]]:
+    wpisy = polecenia.pobierz_informacje_vat_ue(kon.cfg, kon.conn, okres, kontekst=kon.kontekst("vat-ue: stan"))
+    return [
+        {"rodzaj": w.rodzaj, "sha256": w.sha256, "zlozono": "tak" if w.zlozono else "NIE"}
+        for w in wpisy
+    ]
+
+
+@router.get(EKRAN.sciezka)
+def vat_ue(request: Request, okres: str = "") -> Response:
+    with otworz(request, EKRAN) as kon:
+        napis = okres_z_napisu(okres, _poprzedni_miesiac(kon.teraz.date()))
+        kontekst = {
+            "okres": napis,
+            "rodzaje": RODZAJE,
+            "wpisy": _widok_wpisow(kon, napis),
+            "csrf": kon.csrf,
+            "token_generuj": operacje.nowy_token(),
+            "token_odnotuj": operacje.nowy_token(),
+            "token_posrednik": operacje.nowy_token(),
+        }
+        return strona_ekranu(request, kon, "vat_ue/vat_ue.html", kontekst)
+
+
+@router.post(f"{EKRAN.sciezka}/generuj")
+def generuj(
+    request: Request, token_operacji: str = Form(""), okres: str = Form(""), rodzaj: str = Form("VAT-UE")
+) -> Response:
+    napis = okres_z_napisu(okres, "")
+
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        wynik = polecenia.zapisz_vat_ue(
+            kon.cfg, kon.conn, napis, rodzaj, kontekst=kon.kontekst("vat-ue: generowanie")
+        )
+        return polecenia.wydruk_kontrolny_vat_ue(wynik).splitlines()
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="vat_ue_generuj",
+        tytul=f"{rodzaj} za {napis}",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=f"{EKRAN.sciezka}?okres={napis}",
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/odnotuj")
+def odnotuj(
+    request: Request,
+    token_operacji: str = Form(""),
+    okres: str = Form(""),
+    sha256: str = Form(""),
+    zlozono: str = Form(""),
+    identyfikator: str = Form(""),
+) -> Response:
+    napis = okres_z_napisu(okres, "")
+
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        wpis_id = polecenia.odnotuj_zlozenie_vat_ue(
+            kon.cfg,
+            kon.conn,
+            napis,
+            sha256.strip(),
+            zlozono.strip(),
+            kontekst=kon.kontekst("vat-ue: odnotowanie złożenia"),
+            identyfikator=identyfikator.strip() or None,
+        )
+        return [f"Odnotowano złożenie informacji za {napis} w rejestrze (wpis {wpis_id})."]
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="vat_ue_odnotuj",
+        tytul=f"Złożenie informacji za {napis}",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=f"{EKRAN.sciezka}?okres={napis}",
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/posrednik")
+def posrednik(
+    request: Request, token_operacji: str = Form(""), faktura_id: str = Form(""), posrednik: str = Form("0")
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        if not faktura_id.strip().isdigit():
+            raise VatUeError(
+                "Podaj numer id faktury sprzedaży (liczbę) przed zmianą flagi pośrednika.",
+                kod="vat_ue.faktura_id",
+            )
+        if posrednik not in ("0", "1"):
+            raise VatUeError("Flaga pośrednika: 1 albo 0.", kod="vat_ue.posrednik")
+        polecenia.ustaw_posrednika_vat_ue(
+            kon.cfg,
+            kon.conn,
+            int(faktura_id),
+            posrednik == "1",
+            kontekst=kon.kontekst("vat-ue: flaga pośrednika"),
+        )
+        stan = "ustawiona" if posrednik == "1" else "zdjęta"
+        return [f"Flaga pośrednika na fakturze {faktura_id.strip()} {stan}."]
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="vat_ue_posrednik",
+        tytul="Flaga pośrednika (WDT)",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )

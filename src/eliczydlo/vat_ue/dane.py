@@ -82,6 +82,15 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
         okres_pozycji = okres_wiersza if koryguje is None else _okres_korzenia(conn, faktura_id)
         if okres_pozycji != okres:
             continue
+        if rodzaj_id == "vat_ue" and kod_kraju == "PL" and (k_21 is not None or k_12 is not None):
+            raise VatUeError(
+                f"Faktura {dowod} ma nabywcę z numerem VAT UE PL. Informacja VAT-UE "
+                "obejmuje tylko nabywców z innych państw członkowskich. Popraw rodzaj "
+                "nabywcy na fakturze.",
+                kod="vat_ue.nabywca_krajowy",
+            )
+        # Usługa art. 28b i WDT wymagają nabywcy z innego państwa UE, niezależnie
+        # od tego, jak rejestr oznaczył kolumnę. Kryterium to dane nabywcy.
         if k_21 is not None:
             if rodzaj_id != "vat_ue":
                 raise VatUeError(

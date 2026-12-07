@@ -190,6 +190,17 @@ def test_ujemna_suma_kontrahenta_jest_odmowa(cfg_i_baza):
     assert blad.value.kod == "vat_ue.ujemna_pozycja"
 
 
+def test_nabywca_krajowy_z_numerem_vat_ue_jest_odmowa(cfg_i_baza):
+    _cfg, conn = cfg_i_baza
+    _faktura(conn, 1, nabywca_nip="123456789", kod="PL", pozycje=(("np II", "800.00"),))
+
+    # Polski nabywca nie jest podatnikiem z innego państwa UE. Program nie
+    # zgaduje: zatrzymuje się i wskazuje fakturę, nie wycina pozycji po cichu.
+    with pytest.raises(VatUeError) as blad:
+        vat_dane.zbierz(conn, _OKRES)
+    assert blad.value.kod == "vat_ue.nabywca_krajowy"
+
+
 # --- XML i XSD ---
 
 

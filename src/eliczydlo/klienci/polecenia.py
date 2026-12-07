@@ -5346,12 +5346,13 @@ def _opis_pozycji_vat_ue(grupa: str, kraj: str, nr: str, flaga: int) -> str:
 
 
 def odnotuj_zlozenie_vat_ue(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
-    *,
-    kontekst: Kontekst,
     okres: str,
     sha256: str,
     zlozono: str,
+    *,
+    kontekst: Kontekst,
     identyfikator: str | None = None,
 ) -> int:
     """Odnotowanie złożenia wygenerowanej informacji (rejestr `zlozenie`, kanał
@@ -5368,14 +5369,19 @@ def odnotuj_zlozenie_vat_ue(
 
 
 def pobierz_informacje_vat_ue(
-    conn: sqlite3.Connection, okres: str
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
 ) -> tuple[uslugi_vat_ue.WpisInformacji, ...]:
     """Wygenerowane informacje za okres i czy złożone. Tylko odczyt."""
     return uslugi_vat_ue.stan(conn, okres)
 
 
 def ustaw_posrednika_vat_ue(
-    conn: sqlite3.Connection, *, kontekst: Kontekst, faktura_id: int, posrednik: bool
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_id: int,
+    posrednik: bool,
+    *,
+    kontekst: Kontekst,
 ) -> None:
     """Flaga pośrednika w trójstronnej procedurze uproszczonej (P_Dd=2) na WDT."""
     uslugi_vat_ue.ustaw_posrednika(
