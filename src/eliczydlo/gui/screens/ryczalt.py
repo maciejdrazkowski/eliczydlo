@@ -103,7 +103,7 @@ class _PrzychodDialog(QDialog):
         uklad.addWidget(przyciski)
 
     def data(self) -> date:
-        return self._data.date().toPython()
+        return _data_z_pola(self._data)
 
     def kwota(self) -> str:
         return self._kwota.text().strip()
@@ -158,7 +158,7 @@ class _KorektaDialog(QDialog):
         return self._kwota.text().strip()
 
     def data(self) -> date:
-        return self._data.date().toPython()
+        return _data_z_pola(self._data)
 
     def dowod(self) -> str:
         return self._dowod.text().strip()
@@ -197,13 +197,21 @@ class _OkresJpkDialog(QDialog):
         uklad.addWidget(przyciski)
 
     def od(self) -> date:
-        return self._od.date().toPython()
+        return _data_z_pola(self._od)
 
     def do(self) -> date:
-        return self._do.date().toPython()
+        return _data_z_pola(self._do)
 
     def pierwsze_zlozenie(self) -> bool:
         return self._pierwsze.isChecked()
+
+
+def _data_z_pola(pole: QDateEdit) -> date:
+    """`QDate.toPython()` w stubach PySide6 to `object` (jedna sygnatura dla QDate, QDateTime
+    i QTime). `assert` zawęża to do `date` w runtime, tak jak w `gui/kreator_faktury.py`."""
+    wynik = pole.date().toPython()
+    assert isinstance(wynik, date)
+    return wynik
 
 
 def _pole_daty_wpisu() -> tuple[QCheckBox, QDateEdit]:
@@ -217,7 +225,7 @@ def _pole_daty_wpisu() -> tuple[QCheckBox, QDateEdit]:
 
 
 def _data_wpisu_z_pola(wpis_inny: QCheckBox, data_wpisu: QDateEdit) -> date | None:
-    return data_wpisu.date().toPython() if wpis_inny.isChecked() else None
+    return _data_z_pola(data_wpisu) if wpis_inny.isChecked() else None
 
 
 class EkranRyczalt(QWidget):
