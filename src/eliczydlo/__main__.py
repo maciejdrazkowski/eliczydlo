@@ -5280,51 +5280,53 @@ def _polecenie_bank_rozrachunki(args: argparse.Namespace) -> int:
 def _polecenie_prognoza_gotowki(args: argparse.Namespace) -> int:
     """`prognoza gotowki` — saldo z wyciągów, wpływy z nieopłaconych
     faktur sprzedaży, wydatki z faktur zakupu i z wpłat podatków oraz
-    ZUS z terminarza, w oknach 30 i 90 dni. Czysty odczyt; kwoty bierze
-    z tych samych funkcji co ekran „Płatności" i Skrzynka."""
-    from eliczydlo.uslugi import prognoza_gotowki as uslugi_prognoza_gotowki
-    from eliczydlo.core.kwoty import formatuj_kwote
+    ZUS z terminarza, w oknach 30 i 90 dni. Czysty odczyt tą samą drogą
+    co ekran i strona (`klienci.polecenia.pobierz_prognoze_gotowki`);
+    kwoty idą jako gotowe napisy `*_tekst`, bez liczenia tutaj."""
+    from eliczydlo.klienci import polecenia as klienci_polecenia
 
-    na_dzien = date.fromisoformat(args.na_dzien) if args.na_dzien else date.today()
+    na_dzien = date.fromisoformat(args.na_dzien) if args.na_dzien else None
     cfg, conn = _otworz_baze(args)
     try:
-        dane = uslugi_prognoza_gotowki.prognoza_gotowki(cfg, conn, dzisiaj=na_dzien)
+        dane = klienci_polecenia.pobierz_prognoze_gotowki(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "prognoza gotowki"),
+            dzisiaj=na_dzien,
+        )
     finally:
         conn.close()
 
-    print(f"Prognoza gotówki na {dane.na_dzien.isoformat()} (horyzont {dane.horyzont.isoformat()})")
+    print(
+        f"Prognoza gotówki na {dane.na_dzien.isoformat()} "
+        f"(horyzont {dane.horyzont.isoformat()})"
+    )
     if dane.saldo_razem is not None:
-        print(f"  saldo z wyciągów: {formatuj_kwote(dane.saldo_razem)} zł")
-        for saldo in dane.salda:
-            stan = f" (stan {saldo.na_dzien.isoformat()})" if saldo.na_dzien else ""
-            print(f"    {saldo.rachunek}: {saldo.saldo_tekst}{stan}")
-            if saldo.powod:
-                print(f"      {saldo.powod}")
+        print(f"  saldo z wyciągów: {dane.saldo_razem_tekst}")
     else:
         print(f"  saldo z wyciągów: — ({dane.saldo_powod})")
+    for saldo in dane.salda:
+        stan = f" (stan {saldo.na_dzien.isoformat()})" if saldo.na_dzien else ""
+        print(f"    {saldo.rachunek}: {saldo.saldo_tekst or '—'}{stan}")
+        if saldo.powod:
+            print(f"      {saldo.powod}")
     for okno in (dane.okno_30, dane.okno_90):
         print(f"  okno {okno.etykieta} (do {okno.do_dnia.isoformat()}):")
-        print(f"    wpływy: {formatuj_kwote(okno.wplywy)} zł")
-        print(f"    wydatki: {formatuj_kwote(okno.wydatki)} zł")
-        prognoza = (
-            f"{formatuj_kwote(okno.prognoza)} zł" if okno.prognoza is not None else "—"
-        )
-        print(f"    prognoza salda: {prognoza}")
+        print(f"    wpływy: {okno.wplywy_tekst}")
+        print(f"    wydatki: {okno.wydatki_tekst}")
+        print(f"    prognoza salda: {okno.prognoza_tekst}")
         for uzupelnienie in okno.uzupelnienia:
-            print(f"    poza sumą: {uzupelnienie}")
+            print(f"    {uzupelnienie}")
     for uwaga in dane.uwagi:
         print(f"  uwaga: {uwaga}")
 
     if dane.wplaty:
         print("Wpłaty podatków i ZUS:")
         for w in dane.wplaty:
-            do_zaplaty = (
-                f"{formatuj_kwote(w.pozostalo)} zł" if w.pozostalo is not None else "—"
-            )
-            dopisek = " [szacunek z poprzedniego miesiąca]" if w.szacunek else ""
+            dopisek = f" [{w.szacunek_tekst}]" if w.szacunek else ""
             print(
                 f"  [{w.okno}] {w.termin.isoformat()}  {w.nazwa} za {w.okres} "
-                f"— do zapłaty {do_zaplaty}{dopisek}"
+                f"— do zapłaty {w.pozostalo_tekst or '—'}{dopisek}"
             )
     else:
         print("Wpłaty podatków i ZUS: brak w oknach prognozy.")
@@ -5332,10 +5334,7 @@ def _polecenie_prognoza_gotowki(args: argparse.Namespace) -> int:
         print("Należności (nieopłacone faktury sprzedaży):")
         for n in dane.naleznosci:
             termin = n.termin.isoformat() if n.termin else "bez terminu"
-            print(
-                f"  [{n.okno}] {termin}  {n.numer}  {n.kontrahent} "
-                f"— {formatuj_kwote(n.brutto)} zł"
-            )
+            print(f"  [{n.okno}] {termin}  {n.numer}  {n.kontrahent} — {n.brutto_tekst}")
             if n.powod_bez_terminu:
                 print(f"    bez terminu: {n.powod_bez_terminu}")
     else:
@@ -5344,10 +5343,7 @@ def _polecenie_prognoza_gotowki(args: argparse.Namespace) -> int:
         print("Faktury zakupu nieopłacone (termin z dokumentu KSeF):")
         for z in dane.zakupy:
             termin = z.termin.isoformat() if z.termin else "bez terminu"
-            print(
-                f"  [{z.okno}] {termin}  {z.numer}  {z.sprzedawca} — "
-                f"{formatuj_kwote(z.brutto)} zł ({z.waluta})"
-            )
+            print(f"  [{z.okno}] {termin}  {z.numer}  {z.sprzedawca} — {z.brutto_tekst}")
             if z.powod_bez_terminu:
                 print(f"    bez terminu: {z.powod_bez_terminu}")
     else:

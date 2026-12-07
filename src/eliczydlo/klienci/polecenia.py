@@ -2449,13 +2449,17 @@ def pobierz_platnosci_miesiaca(
 
 
 def pobierz_prognoze_gotowki(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    dzisiaj: date | None = None,
 ) -> uslugi_prognoza_gotowki.PrognozaGotowki:
     """Czysty odczyt prognozy gotówki na 30 i 90 dni (ekran „Prognoza
-    gotówki”) — `uslugi.prognoza_gotowki.prognoza_gotowki` czyta
-    wyłącznie bazę i woła istniejące wyliczenia programu; ta sama
-    funkcja co CLI `prognoza gotowki`."""
-    return uslugi_prognoza_gotowki.prognoza_gotowki(cfg, conn)
+    gotówki”, strona i CLI `prognoza gotowki`) — jedna droga do
+    `uslugi.prognoza_gotowki.prognoza_gotowki`. `dzisiaj` to jawny dzień
+    prognozy; bez niego dzień z zegara."""
+    return uslugi_prognoza_gotowki.prognoza_gotowki(cfg, conn, dzisiaj=dzisiaj)
 
 
 def zapisz_kod_qr_przelewu(

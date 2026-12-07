@@ -43,6 +43,8 @@ class FakturaNieoplacona:
     numer: str
     nabywca_nazwa: str
     brutto: Decimal
+    #: Waluta faktury (kod ISO); suma w zł bierze tylko "PLN".
+    waluta: str
     data_wystawienia: date
     # Termin z dokumentu faktury; None = brak terminu w XML albo XML
     # nieczytelny — wtedy `powod_bez_terminu` mówi, czego dokładnie brak,
@@ -86,7 +88,8 @@ def zbuduj_raport(
     oplacone_ids = _oplacone_faktury_sprzedazy_ids(conn)
 
     faktury = conn.execute(
-        "SELECT id, numer, nabywca_nazwa, brutto, data_wystawienia FROM faktura_sprzedazy "
+        "SELECT id, numer, nabywca_nazwa, brutto, waluta, data_wystawienia "
+        "FROM faktura_sprzedazy "
         "WHERE status IN ('przyjeta', 'wyslana', 'offline') ORDER BY data_wystawienia, numer"
     ).fetchall()
 
@@ -113,6 +116,7 @@ def zbuduj_raport(
                 numer=f["numer"],
                 nabywca_nazwa=f["nabywca_nazwa"] or "",
                 brutto=_dec(f["brutto"]),
+                waluta=str(f["waluta"]),
                 data_wystawienia=data_wyst,
                 termin_platnosci=termin,
                 dni_po_terminie=(
@@ -154,11 +158,12 @@ def sformatuj_tekstowo(raport: RaportRozrachunkow) -> str:
     if not raport.nieoplacone_faktury:
         linie.append("  (brak)")
     for f in raport.nieoplacone_faktury:
+        kwota = f"{f.brutto:>12} {'zł' if f.waluta == 'PLN' else f.waluta}"
         # Para (termin, dni) jest pełna albo pusta z konstrukcji w
         # `zbuduj_raport`; sprawdzam oba pola, bo to osobne atrybuty.
         if f.termin_platnosci is None or f.dni_po_terminie is None:
             linie.append(
-                f"  {f.numer:<16} {f.nabywca_nazwa:<30} {f.brutto:>12} zł  "
+                f"  {f.numer:<16} {f.nabywca_nazwa:<30} {kwota}  "
                 f"BEZ TERMINU — dni po terminie nie liczą się: {f.powod_bez_terminu}"
             )
             continue
@@ -168,7 +173,7 @@ def sformatuj_tekstowo(raport: RaportRozrachunkow) -> str:
             else f"termin za {-f.dni_po_terminie} dni"
         )
         linie.append(
-            f"  {f.numer:<16} {f.nabywca_nazwa:<30} {f.brutto:>12} zł  "
+            f"  {f.numer:<16} {f.nabywca_nazwa:<30} {kwota}  "
             f"termin {f.termin_platnosci.isoformat()}  ({etykieta})"
         )
 

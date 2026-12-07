@@ -224,7 +224,7 @@ class EkranPrognozaGotowki(QWidget):
         self._tabela_wplat.setRowCount(len(dane.wplaty))
         for wiersz, w in enumerate(dane.wplaty):
             do_zaplaty = w.pozostalo_tekst or "—"
-            uwaga = "szacunek z poprzedniego miesiąca" if w.szacunek else w.status
+            uwaga = w.szacunek_tekst if w.szacunek else w.status
             self._tabela_wplat.setItem(wiersz, _INDEKS_W_TERMIN, QTableWidgetItem(w.termin.isoformat()))
             self._tabela_wplat.setItem(wiersz, _INDEKS_W_OKNO, QTableWidgetItem(w.okno))
             self._tabela_wplat.setItem(wiersz, _INDEKS_W_NAZWA, QTableWidgetItem(f"{w.nazwa} za {w.okres}"))
@@ -262,7 +262,8 @@ class EkranPrognozaGotowki(QWidget):
             self._tabela_bez_kwoty.setItem(wiersz, _INDEKS_B_OPIS, QTableWidgetItem(opis))
         self._etykieta_bez_kwoty.setText(
             "Faktury zakupu wchodzą do wydatków okna, gdy termin z dokumentu KSeF "
-            "wpada w okno; bez terminu, w walucie obcej albo dalej niż 90 dni stoją poza sumą. "
+            "wpada w okno. Zaległe według ksiąg (termin przed dniem prognozy, bez "
+            "wyciągu), bez terminu, w walucie obcej i dalej niż 90 dni stoją poza sumą. "
             "Złożenia i terminy obowiązków bez kwoty nie wchodzą do sum."
         )
 
