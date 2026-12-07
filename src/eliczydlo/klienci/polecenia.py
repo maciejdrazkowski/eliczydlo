@@ -785,7 +785,7 @@ def wystaw_fakture_z_planu(
     try:
         kody_gtu = rv_model.kody_gtu(plan.gtu or "")
     except ValueError as blad:
-        raise formularze_faktury.BladFormularzaFakturyError("GTU", str(blad)) from blad
+        raise BladFormularzaFakturyError("GTU", str(blad)) from blad
     if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         # Zamknięty okres ksiąg handlowych sprawdza się dopiero przy
         # zadekretowaniu, czyli po rezerwacji numeru i po KSeF. Do czasu

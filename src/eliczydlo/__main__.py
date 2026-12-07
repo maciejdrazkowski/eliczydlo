@@ -7888,7 +7888,14 @@ def _polecenie_faktury_podobna(args: argparse.Namespace) -> int:
 
 
 def _polecenie_faktury_wystaw_z_planu(args: argparse.Namespace) -> int:
-    from eliczydlo.bledy import FakturyError, KonfiguracjaError, KpirError, KsefError, PodatkiError
+    from eliczydlo.bledy import (
+        BladFormularzaFakturyError,
+        FakturyError,
+        KonfiguracjaError,
+        KpirError,
+        KsefError,
+        PodatkiError,
+    )
     from eliczydlo.faktury import wystaw as faktury_wystaw
     from eliczydlo.klienci import formularze_faktury
     from eliczydlo.klienci import polecenia as klienci_polecenia
@@ -7949,7 +7956,7 @@ def _polecenie_faktury_wystaw_z_planu(args: argparse.Namespace) -> int:
         KonfiguracjaError,
         KpirError,
         KsefError,
-        formularze_faktury.BladFormularzaFakturyError,
+        BladFormularzaFakturyError,
     ) as e:
         print(f"BŁĄD: {e}")
         conn.close()
