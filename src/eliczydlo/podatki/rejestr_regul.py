@@ -741,7 +741,7 @@ REGULY: tuple[Regula, ...] = (
             "w których dłużnikiem nie jest podmiot publiczny będący "
             "podmiotem leczniczym. Tekst obwieszczenia z API ELI "
             "(api.sejm.gov.pl/eli/acts/MP/2023/1465); ogłoszone w M.P. "
-            "27.12.2023 r.; okno obowiązywania 1.01.2024–30.06.2024"
+            "27.12.2023 r.; okno obowiązywania 1.01.2024–30.06.2024; sprawdzone w ELI 07.12.2026"
         ),
         zakres=ZAKRES_WEZWANIA,
     ),
@@ -760,7 +760,7 @@ REGULY: tuple[Regula, ...] = (
             "w których dłużnikiem nie jest podmiot publiczny będący "
             "podmiotem leczniczym. Tekst obwieszczenia z API ELI "
             "(api.sejm.gov.pl/eli/acts/MP/2024/546); ogłoszone w M.P. "
-            "28.06.2024 r.; okno obowiązywania 1.07.2024–31.12.2024"
+            "28.06.2024 r.; okno obowiązywania 1.07.2024–31.12.2024; sprawdzone w ELI 07.12.2026"
         ),
         zakres=ZAKRES_WEZWANIA,
     ),

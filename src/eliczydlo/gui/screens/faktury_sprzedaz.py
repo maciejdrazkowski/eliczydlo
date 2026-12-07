@@ -243,6 +243,8 @@ class EkranFakturySprzedazy(QWidget):
         self._watek.router_bledow.zarejestruj(_POL_PROBY_KSEF, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_EMAIL, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_ZADEKRETUJ, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_WEZWANIE_PRZYGOTUJ, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_WEZWANIE_WYSTAW, self._blad)
 
     @property
     def przycisk_nowa(self) -> QPushButton:

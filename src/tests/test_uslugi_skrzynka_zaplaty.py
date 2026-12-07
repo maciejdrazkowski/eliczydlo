@@ -36,6 +36,18 @@ _SZABLON_XML = (
 
 
 
+def _xml_z_rachunkami(rachunki: tuple[str, ...]) -> str:
+    """Dokument z kilkoma rachunkami sprzedawcy (np. zwykły i VAT)."""
+    elementy = "".join(
+        f"<RachunekBankowy><NrRB>{r}</NrRB></RachunekBankowy>" for r in rachunki
+    )
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<Fa xmlns="http://crd.gov.pl/wzor/2023/06/29/12648/">'
+        f"<Naglowek/><Platnosc>{elementy}</Platnosc></Fa>\n"
+    )
+
+
 def _dodaj_fakture_zakupu(
     conn: sqlite3.Connection,
     tmp_path: Path,
@@ -44,11 +56,17 @@ def _dodaj_fakture_zakupu(
     nip: str,
     rachunek: str | None,
     data: str = "2026-11-10",
+    dodatkowe: tuple[str, ...] = (),
 ) -> int:
     sciezka_xml = ""
     if rachunek is not None:
         plik = tmp_path / f"{numer.replace('/', '_')}.xml"
-        plik.write_text(_SZABLON_XML.format(rachunek=rachunek), encoding="utf-8")
+        tresc = (
+            _xml_z_rachunkami((rachunek, *dodatkowe))
+            if dodatkowe
+            else _SZABLON_XML.format(rachunek=rachunek)
+        )
+        plik.write_text(tresc, encoding="utf-8")
         sciezka_xml = str(plik)
     kursor = conn.execute(
         """
@@ -291,19 +309,16 @@ def test_faktura_pominieta_nie_daje_karty(conn, cfg, tmp_path):
 
 
 def test_rachunek_nalezacy_do_zestawu_poprzednich_nie_daje_karty(conn, cfg, tmp_path):
-    """Recenzja 07.12, MEDIUM: dostawca z dwoma rachunkami (zwykłym i VAT).
-    Porównanie z PIERWSZYM rachunkiem dawało fałszywą kartę dla drugiego;
-    teraz nowy rachunek należy do zestawu i nie daje karty."""
-    poprzednia_a = _dodaj_fakture_zakupu(
-        conn, tmp_path, numer="FZ/1", nip="7250001018", rachunek=RACHUNEK_STARY
+    """Recenzja 07.12, MEDIUM: porównanie idzie z zestawem WSZYSTKICH rachunków
+    dokumentu ostatniej opłaconej faktury (dostawca ze zwykłym i VAT). Rachunek
+    z tego zestawu, nawet drugi w kolejności, nie daje karty."""
+    poprzednia = _dodaj_fakture_zakupu(
+        conn, tmp_path, numer="FZ/1", nip="7250001018", rachunek=RACHUNEK_STARY,
+        dodatkowe=(RACHUNEK_NOWY,),
     )
-    _dopasuj_do_wyciagu(conn, poprzednia_a, "2026-10-05")
-    poprzednia_b = _dodaj_fakture_zakupu(
-        conn, tmp_path, numer="FZ/2", nip="7250001018", rachunek=RACHUNEK_NOWY
-    )
-    _dopasuj_do_wyciagu(conn, poprzednia_b, "2026-10-06")
+    _dopasuj_do_wyciagu(conn, poprzednia, "2026-10-05")
     _dodaj_fakture_zakupu(
-        conn, tmp_path, numer="FZ/3", nip="7250001018", rachunek=RACHUNEK_NOWY
+        conn, tmp_path, numer="FZ/2", nip="7250001018", rachunek=RACHUNEK_NOWY
     )
 
     assert uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(
@@ -312,18 +327,15 @@ def test_rachunek_nalezacy_do_zestawu_poprzednich_nie_daje_karty(conn, cfg, tmp_
 
 
 def test_rachunek_spoza_zestawu_poprzednich_daje_karte(conn, cfg, tmp_path):
-    """Ten sam dostawca ma dwa stare rachunki; trzeci, nieznany, daje kartę,
-    a kolumna `rachunek_poprzedni` niesie oba stare."""
-    poprzednia_a = _dodaj_fakture_zakupu(
-        conn, tmp_path, numer="FZ/1", nip="7250001018", rachunek=RACHUNEK_STARY
+    """Rachunek spoza zestawu ostatniej płatności daje kartę, a kolumna
+    `rachunek_poprzedni` niesie wszystkie rachunki poprzedniej faktury."""
+    poprzednia = _dodaj_fakture_zakupu(
+        conn, tmp_path, numer="FZ/1", nip="7250001018", rachunek=RACHUNEK_STARY,
+        dodatkowe=(RACHUNEK_NOWY,),
     )
-    _dopasuj_do_wyciagu(conn, poprzednia_a, "2026-10-05")
-    poprzednia_b = _dodaj_fakture_zakupu(
-        conn, tmp_path, numer="FZ/2", nip="7250001018", rachunek=RACHUNEK_NOWY
-    )
-    _dopasuj_do_wyciagu(conn, poprzednia_b, "2026-10-06")
+    _dopasuj_do_wyciagu(conn, poprzednia, "2026-10-05")
     nowa = _dodaj_fakture_zakupu(
-        conn, tmp_path, numer="FZ/3", nip="7250001018",
+        conn, tmp_path, numer="FZ/2", nip="7250001018",
         rachunek="PL 02 1020 1026 0000 0000 0000 0000",
     )
 
