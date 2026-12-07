@@ -256,9 +256,15 @@ def _dodaj_dekrety_testowe(conn, kontekst) -> None:
 
 
 def _potwierdz_wszystkie_zera(cfg, conn, okres_id) -> None:
+    """Potwierdza zera i zakres, tak jak robi to właściciel przed generowaniem.
+    Zakresy są tu jawnie, bo spółka testowa nie jest CIT estońskim ani Załącznikiem 3."""
     zera = [pole for pole in kr_pd.POLA_RPD]
     uslugi_jpk_kr_pd.potwierdz_zera(
         cfg, conn, okres_id, zera, kontekst=kontekst_testowy(_KONTEKST_TESTU)
+    )
+    uslugi_jpk_kr_pd.potwierdz_zakres(
+        cfg, conn, okres_id, list(uslugi_jpk_kr_pd.ZAKRESY_NIEWYKRYWALNE),
+        kontekst=kontekst_testowy(_KONTEKST_TESTU),
     )
 
 
@@ -383,6 +389,40 @@ def _odmowa_bez_skutku(cfg, conn, okres_id, kod: str) -> None:
     pliki = list(katalog.glob("JPK_KR_PD_*.xml")) if katalog.exists() else []
     assert pliki == [], pliki
     assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen").fetchone()[0] == przed
+
+
+def test_zakres_niepotwierdzony_odmawia_bez_pliku_i_bez_wpisu(spolka_jpk):
+    # Bez potwierdzenia CIT estońskiego i Załącznika nr 3 generator nie wie, czy pasuje.
+    cfg, conn, okres_id = spolka_jpk
+    _dodaj_dekrety_testowe(conn, kontekst_testowy(_KONTEKST_TESTU))
+    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
+    uslugi_jpk_kr_pd.potwierdz_zera(
+        cfg, conn, okres_id, list(kr_pd.POLA_RPD), kontekst=kontekst_testowy(_KONTEKST_TESTU)
+    )
+    _odmowa_bez_skutku(cfg, conn, okres_id, "ksiegi.jpk_kr_pd_zakres_niepotwierdzony")
+
+
+def test_zakres_potwierdzony_czesciowo_nadal_odmawia(spolka_jpk):
+    cfg, conn, okres_id = spolka_jpk
+    _dodaj_dekrety_testowe(conn, kontekst_testowy(_KONTEKST_TESTU))
+    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
+    uslugi_jpk_kr_pd.potwierdz_zera(
+        cfg, conn, okres_id, list(kr_pd.POLA_RPD), kontekst=kontekst_testowy(_KONTEKST_TESTU)
+    )
+    uslugi_jpk_kr_pd.potwierdz_zakres(
+        cfg, conn, okres_id, ["cit_estonski"], kontekst=kontekst_testowy(_KONTEKST_TESTU)
+    )
+    _odmowa_bez_skutku(cfg, conn, okres_id, "ksiegi.jpk_kr_pd_zakres_niepotwierdzony")
+
+
+def test_nieznany_zakres_odmawia_przy_potwierdzeniu(spolka_jpk):
+    cfg, conn, okres_id = spolka_jpk
+    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_jpk_kr_pd.potwierdz_zakres(
+            cfg, conn, okres_id, ["wymyslony"], kontekst=kontekst_testowy(_KONTEKST_TESTU)
+        )
+    assert blad.value.kod == "ksiegi.jpk_kr_pd_nieznany_zakres"
 
 
 def test_konto_bez_znacznika_odmawia_bez_pliku_i_bez_wpisu(spolka_jpk):

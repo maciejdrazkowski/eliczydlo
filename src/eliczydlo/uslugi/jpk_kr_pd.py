@@ -31,6 +31,11 @@ from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 
 ENCJA_PLIKU = "jpk_kr_pd"
 ENCJA_ZER = "jpk_kr_pd_zera"
+ENCJA_ZAKRESU = "jpk_kr_pd_zakres"
+#: Zakresy, których program NIE wykrywa, a które właściciel musi potwierdzić
+#: przed zapisem pliku. CIT estoński i jednostki z Załącznika nr 3 nie mają
+#: odpowiednika w profilu podatkowym ani w planie kont.
+ZAKRESY_NIEWYKRYWALNE: tuple[str, ...] = ("cit_estonski", "zalacznik_3")
 
 
 @dataclass(frozen=True)
@@ -105,6 +110,13 @@ def _potwierdzone_zera(conn: sqlite3.Connection, okres_id: int) -> frozenset[str
     return frozenset(potwierdzone)
 
 
+def _potwierdzone_zakresy(conn: sqlite3.Connection, okres_id: int) -> frozenset[str]:
+    potwierdzone: set[str] = set()
+    for wpis in dziennik.wpisy_encji(conn, encja=ENCJA_ZAKRESU, encja_id=okres_id):
+        potwierdzone.update(json.loads(str(wpis["dane_po"]))["zakresy"])
+    return frozenset(potwierdzone)
+
+
 def _sciezka_xsd(cfg: Konfiguracja) -> Path:
     return cfg.sciezka("xsd") / jpk_kr_pd.NAZWA_SCHEMATU
 
@@ -124,6 +136,14 @@ def generuj(
     _wymagaj_ksiag_handlowych(cfg)
     with transakcja(conn):
         okres = okres_po_id(conn, okres_id)
+        brak_zakresow = [z for z in ZAKRESY_NIEWYKRYWALNE if z not in _potwierdzone_zakresy(conn, okres.id)]
+        if brak_zakresow:
+            raise KsiegiError(
+                "Zakres spółki nie jest potwierdzony: " + ", ".join(brak_zakresow) + ". Program nie wykrywa "
+                "tych przypadków, więc plik nie powstanie bez potwierdzenia. Potwierdź poleceniem `jpk kr-pd "
+                f"potwierdz-zakres --okres-id {okres.id} --zakresy {','.join(brak_zakresow)}`.",
+                kod="ksiegi.jpk_kr_pd_zakres_niepotwierdzony",
+            )
         dane = jpk_kr_pd.zbierz(
             conn, okres=okres, podmiot=_podmiot(cfg), sciezka_xsd=_sciezka_xsd(cfg)
         )
@@ -264,6 +284,42 @@ def potwierdz_zera(
             encja_id=okres.id,
         )
     return stan_zer(cfg, conn, okres_id)
+
+
+def potwierdz_zakres(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres_id: int,
+    zakresy: Sequence[str],
+    *,
+    kontekst: Kontekst,
+) -> None:
+    """Zapisuje w dzienniku, że właściciel potwierdza zakres społki, którego program
+    nie wykrywa (CIT estoński, Załącznik nr 3). Potwierdzenie jest jawne: bez niego
+    `generuj` odmawia. Nieznana nazwa to odmowa, nie cicha akceptacja."""
+    _wymagaj_ksiag_handlowych(cfg)
+    if not zakresy:
+        raise NieprawidloweDaneError("Nie podano zakresu do potwierdzenia.", kod="ksiegi.jpk_kr_pd_brak_zakresu")
+    nieznane = [z for z in zakresy if z not in ZAKRESY_NIEWYKRYWALNE]
+    if nieznane:
+        raise NieprawidloweDaneError(
+            f"Nieznany zakres: {', '.join(nieznane)}. Dozwolone: {', '.join(ZAKRESY_NIEWYKRYWALNE)}.",
+            kod="ksiegi.jpk_kr_pd_nieznany_zakres",
+        )
+    with transakcja(conn):
+        okres = okres_po_id(conn, okres_id)
+        if okres.status != "zamkniety":
+            raise KsiegiError(
+                f"Okres „{okres.nazwa}” nie jest zamknięty. Zakres potwierdza się za zamknięty okres.",
+                kod="ksiegi.jpk_kr_pd_okres_otwarty",
+            )
+        dziennik.zapisz(
+            conn,
+            "jpk.kr_pd.potwierdz_zakres",
+            ENCJA_ZAKRESU,
+            dane_po={"zakresy": sorted(set(zakresy))},
+            encja_id=okres.id,
+        )
 
 
 def podglad_zapisanego(cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int) -> jpk_kr_pd.PodgladKrPd:

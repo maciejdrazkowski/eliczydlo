@@ -25,12 +25,14 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.powloka import NakladkaZajetosci, naglowek_ekranu
+from eliczydlo.uslugi.jpk_kr_pd import ZAKRESY_NIEWYKRYWALNE
 
 _POL_OKRESY = "jpk_kr_pd.okresy"
 _POL_STAN = "jpk_kr_pd.stan"
 _POL_PODGLAD = "jpk_kr_pd.podglad"
 _POL_GENERUJ = "jpk_kr_pd.generuj"
 _POL_ZERA = "jpk_kr_pd.zera"
+_POL_ZAKRES = "jpk_kr_pd.zakres"
 
 _KOD_BRAK_PLIKU = "ksiegi.jpk_kr_pd_brak_pliku"
 _KOD_PLIK_ISTNIEJE = "ksiegi.jpk_kr_pd_plik_istnieje"
@@ -54,6 +56,9 @@ class EkranJpkKrPd(QWidget):
         self._przycisk_potwierdz = QPushButton("Potwierdź zera w dzienniku")
         self._przycisk_potwierdz.setEnabled(False)
         self._przycisk_potwierdz.clicked.connect(self._potwierdz_zera)
+        self._przycisk_zakres = QPushButton("Potwierdź zakres spółki")
+        self._przycisk_zakres.setEnabled(False)
+        self._przycisk_zakres.clicked.connect(self._potwierdz_zakres)
         self._przycisk_generuj = QPushButton("Wygeneruj JPK_KR_PD")
         self._przycisk_generuj.setEnabled(False)
         self._przycisk_generuj.clicked.connect(self._generuj)
@@ -67,6 +72,7 @@ class EkranJpkKrPd(QWidget):
         pasek.addWidget(self._wybor_okresu)
         pasek.addStretch()
         pasek.addWidget(self._przycisk_potwierdz)
+        pasek.addWidget(self._przycisk_zakres)
         pasek.addWidget(self._przycisk_generuj)
 
         uklad = QVBoxLayout(self)
@@ -95,6 +101,7 @@ class EkranJpkKrPd(QWidget):
         okres_id = self._wybor_okresu.currentData()
         self._okres_id = okres_id
         self._przycisk_potwierdz.setEnabled(False)
+        self._przycisk_zakres.setEnabled(okres_id is not None)
         self._etykieta_zapisu.setText("")
         self._przycisk_generuj.setEnabled(okres_id is not None)
         if okres_id is None:
@@ -130,6 +137,27 @@ class EkranJpkKrPd(QWidget):
             self._watek, _POL_ZERA, polecenia.potwierdz_zera_jpk_kr_pd, self._okres_id, list(self._ostatnie_pola)
         )
 
+    def _potwierdz_zakres(self) -> None:
+        if self._okres_id is None:
+            return
+        odpowiedz = QMessageBox.question(
+            self,
+            "Potwierdzenie zakresu",
+            "Potwierdzasz, że spółka nie jest w zakresie, którego program nie wykrywa: "
+            "CIT estoński albo jednostka z Załącznika nr 3 (PPP). Zapis trafi do dziennika zdarzeń.\n"
+            "Bez tego potwierdzenia plik nie powstanie. Kontynuować?",
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
+        self._zaslona.pokaz("Zapisywanie potwierdzenia zakresu…")
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZAKRES,
+            polecenia.potwierdz_zakres_jpk_kr_pd,
+            self._okres_id,
+            list(ZAKRESY_NIEWYKRYWALNE),
+        )
+
     # --- wyniki ---
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
@@ -155,6 +183,9 @@ class EkranJpkKrPd(QWidget):
         elif id_polecenia == _POL_ZERA:
             self._zaslona.ukryj()
             self._pokaz_stan(wynik)
+        elif id_polecenia == _POL_ZAKRES:
+            self._zaslona.ukryj()
+            self._etykieta_zer.setText("Zakres spółki potwierdzony w dzienniku.")
 
     def _pokaz_stan(self, stan) -> None:
         self._ostatnie_pola = list(stan.do_potwierdzenia)
@@ -210,6 +241,7 @@ class EkranJpkKrPd(QWidget):
         self._etykieta_zer.setText("Wybierz zamknięty okres obrotowy.")
         self._wynik.setPlainText("")
         self._przycisk_potwierdz.setEnabled(False)
+        self._przycisk_zakres.setEnabled(False)
         self._przycisk_generuj.setEnabled(False)
         self._wybor_okresu.blockSignals(True)
         self._wybor_okresu.clear()

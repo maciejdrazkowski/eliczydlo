@@ -161,3 +161,31 @@ def potwierdz_zera(
             id_okresu,
             sukces=f"Potwierdzono zera w dzienniku: {', '.join(pola)}.",
         )
+
+
+@router.post("/jpk-kr-pd/potwierdz-zakres")
+def potwierdz_zakres(
+    request: Request,
+    token_operacji: str = Form(""),
+    okres_id: str = Form(""),
+    zakresy: list[str] = Form([]),
+) -> Response:
+    operacje.sprawdz_token(token_operacji)
+    id_okresu = _okres_id_wymagany(okres_id)
+    with otworz(request, EKRAN) as kon:
+        try:
+            polecenia.potwierdz_zakres_jpk_kr_pd(
+                kon.cfg,
+                kon.conn,
+                id_okresu,
+                zakresy,
+                kontekst=kon.kontekst(f"strona: potwierdzenie zakresu JPK_KR_PD za okres {id_okresu}"),
+            )
+        except Exception as blad:  # noqa: BLE001 — odmowa potwierdzenia jest wynikiem strony
+            return _strona(request, kon, id_okresu, blad=opis_odmowy(blad), status=409)
+        return _strona(
+            request,
+            kon,
+            id_okresu,
+            sukces=f"Potwierdzono zakres w dzienniku: {', '.join(zakresy)}.",
+        )

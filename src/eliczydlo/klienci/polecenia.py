@@ -1688,6 +1688,13 @@ def potwierdz_zera_jpk_kr_pd(
     return uslugi_jpk_kr_pd.potwierdz_zera(cfg, conn, okres_id, pola, kontekst=kontekst)
 
 
+def potwierdz_zakres_jpk_kr_pd(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int, zakresy: Sequence[str], *, kontekst: Kontekst
+) -> None:
+    """Zapisuje w dzienniku potwierdzenie zakresu spółki, którego program nie wykrywa."""
+    uslugi_jpk_kr_pd.potwierdz_zakres(cfg, conn, okres_id, zakresy, kontekst=kontekst)
+
+
 def stan_zer_jpk_kr_pd(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int, *, kontekst: Kontekst
 ) -> StanZer:

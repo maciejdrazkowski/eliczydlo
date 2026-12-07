@@ -2633,6 +2633,30 @@ def _jpk_kr_pd_podglad(args: argparse.Namespace) -> int:
     return 0
 
 
+def _jpk_kr_pd_potwierdz_zakres(args: argparse.Namespace) -> int:
+    """Potwierdzenie zakresu spółki, którego program nie wykrywa (wpis w dzienniku)."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.uslugi import jpk_kr_pd as uslugi_jpk_kr_pd
+
+    zakresy = [z.strip() for z in args.zakresy.split(",") if z.strip()]
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_jpk_kr_pd.potwierdz_zakres(
+            cfg,
+            conn,
+            args.okres_id,
+            zakresy,
+            kontekst=_kontekst(cfg, "jpk kr-pd potwierdz-zakres"),
+        )
+    except BladProgramuError as blad:
+        print(f"BŁĄD: {blad}")
+        conn.close()
+        return 1
+    print(f"Potwierdzono zakres w dzienniku: {', '.join(zakresy)}")
+    conn.close()
+    return 0
+
+
 def _jpk_kr_pd_potwierdz_zera(args: argparse.Namespace) -> int:
     """Potwierdzenie zer w polach RPD za zamknięty okres (wpis w dzienniku)."""
     from eliczydlo.bledy import BladProgramuError
@@ -10469,6 +10493,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     kr_pd_zera.add_argument("--okres-id", type=int, required=True)
     kr_pd_zera.add_argument("--pola", required=True, metavar="K_1,K_3", help="pola RPD z zerem, po przecinku")
+    kr_pd_zakres = kr_pd_sub.add_parser(
+        "potwierdz-zakres",
+        help="potwierdź zakres spółki, którego program nie wykrywa (CIT estoński, załącznik nr 3)",
+    )
+    kr_pd_zakres.add_argument("--okres-id", type=int, required=True)
+    kr_pd_zakres.add_argument(
+        "--zakresy", required=True, metavar="cit_estonski,zalacznik_3", help="zakresy do potwierdzenia, po przecinku"
+    )
 
     jpk_st_parser = jpk_sub.add_parser(
         "st",
@@ -11955,6 +11987,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _jpk_kr_pd_podglad(args)
         if args.jpk_polecenie == "kr-pd" and args.jpk_kr_pd_polecenie == "potwierdz-zera":
             return _jpk_kr_pd_potwierdz_zera(args)
+        if args.jpk_polecenie == "kr-pd" and args.jpk_kr_pd_polecenie == "potwierdz-zakres":
+            return _jpk_kr_pd_potwierdz_zakres(args)
 
     if args.polecenie == "bank":
         if args.bank_polecenie in ("import-mt940", "import-csv"):

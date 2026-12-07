@@ -3113,6 +3113,9 @@ _R8_JPK_KR_PD_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], 
     "potwierdz_zera": lambda cfg, conn: uslugi_jpk_kr_pd.potwierdz_zera(
         cfg, conn, 1, ["K_1"], kontekst=kontekst_testowy("reguła 8 JPK_KR_PD")
     ),
+    "potwierdz_zakres": lambda cfg, conn: uslugi_jpk_kr_pd.potwierdz_zakres(
+        cfg, conn, 1, ["cit_estonski"], kontekst=kontekst_testowy("reguła 8 JPK_KR_PD")
+    ),
     "stan_zer": lambda cfg, conn: uslugi_jpk_kr_pd.stan_zer(cfg, conn, 1),
     "podglad_zapisanego": lambda cfg, conn: uslugi_jpk_kr_pd.podglad_zapisanego(cfg, conn, 1),
 }

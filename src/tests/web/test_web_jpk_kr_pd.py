@@ -70,6 +70,13 @@ def _potwierdz(klient, csrf: str, okres_id: int, pola: list[str]):
     )
 
 
+def _potwierdz_zakres(klient, csrf: str, okres_id: int, zakresy: list[str]):
+    return klient.post(
+        "/jpk-kr-pd/potwierdz-zakres",
+        data={"csrf": csrf, "token_operacji": TOKEN, "okres_id": str(okres_id), "zakresy": zakresy},
+    )
+
+
 def test_jdg_nie_ma_ekranu_jpk_kr_pd(klient, konto, zegar, ustawienia, baza_ksiegowa):
     zaloguj(klient, zegar)
     assert klient.get("/jpk-kr-pd").status_code == 404
@@ -86,6 +93,33 @@ def test_generuj_przy_otwartym_okresie_odmawia_bez_zapisu(
     assert odp.status_code == 409
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ?", "jpk.kr_pd.generuj") == przed
     assert _pliki_kr_pd(ustawienia) == []
+
+
+@pokrywa_mutacje("potwierdz_zakres_jpk_kr_pd")
+@SPOLKA
+def test_potwierdzenie_zakresu_zostawia_wpis_w_dzienniku(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    okres_id = _okres(ustawienia, baza_ksiegowa, zamknij=True)
+    zapytanie = "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ? AND encja = ? AND encja_id = ?"
+    przed = liczba(baza_ksiegowa, zapytanie, "jpk.kr_pd.potwierdz_zakres", "jpk_kr_pd_zakres", okres_id)
+    odp = _potwierdz_zakres(klient, csrf_sesji, okres_id, ["cit_estonski"])
+    assert odp.status_code == 200
+    assert "Potwierdzono zakres w dzienniku: cit_estonski." in odp.text
+    assert liczba(baza_ksiegowa, zapytanie, "jpk.kr_pd.potwierdz_zakres", "jpk_kr_pd_zakres", okres_id) == przed + 1
+
+
+@pokrywa_mutacje("potwierdz_zakres_jpk_kr_pd")
+@SPOLKA
+def test_nieznany_zakres_na_stronie_odmawia_bez_wpisu(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    okres_id = _okres(ustawienia, baza_ksiegowa, zamknij=True)
+    zapytanie = "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ? AND encja = ? AND encja_id = ?"
+    przed = liczba(baza_ksiegowa, zapytanie, "jpk.kr_pd.potwierdz_zakres", "jpk_kr_pd_zakres", okres_id)
+    odp = _potwierdz_zakres(klient, csrf_sesji, okres_id, ["wymyslony"])
+    assert odp.status_code == 409
+    assert liczba(baza_ksiegowa, zapytanie, "jpk.kr_pd.potwierdz_zakres", "jpk_kr_pd_zakres", okres_id) == przed
 
 
 @pokrywa_mutacje("potwierdz_zera_jpk_kr_pd")
