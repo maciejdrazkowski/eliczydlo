@@ -59,6 +59,8 @@ def test_podsumowanie_zgodne_z_adapterem(klient, csrf_sesji, ustawienia, baza_ks
     # stronie, nie tylko w danych.
     assert dane.wstepne is True
     assert "wstępne" in tekst
+    # Baner strony to ten sam napis co w oknie (`DanePodsumowania.baner`).
+    assert dane.baner in tekst
     for akapit in dane.tekst.split("\n\n"):
         assert akapit in tekst, akapit
     assert 'action="/podsumowanie/pdf"' in odp.text

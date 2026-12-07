@@ -13,9 +13,7 @@
 {% elif dane %}
 <section aria-labelledby="naglowek-podsumowania">
   <h2 id="naglowek-podsumowania">Tekst miesiąca</h2>
-  {% if dane.wstepne %}
-  <p class="przytlumiony">Miesiąc nie jest zamknięty — liczby w tekście są wstępne i mogą się jeszcze zmienić.</p>
-  {% endif %}
+  <p class="przytlumiony">{{ dane.baner }}</p>
   <div class="podsumowanie-tekst">{{ dane.tekst }}</div>
   <div class="podsumowanie-akcje">
     <form method="post" action="/podsumowanie/pdf" hx-post="/podsumowanie/pdf" hx-target="#wynik-pdf" class="form-w-linii">

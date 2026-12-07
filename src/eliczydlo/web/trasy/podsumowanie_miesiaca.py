@@ -68,6 +68,7 @@ def podsumowanie(request: Request) -> Response:
         if dane is not None:
             kontekst["dane"] = {
                 "wstepne": dane.wstepne,
+                "baner": dane.baner,
                 "tekst": dane.tekst,
                 "razem": dane.razem_tekst,
             }

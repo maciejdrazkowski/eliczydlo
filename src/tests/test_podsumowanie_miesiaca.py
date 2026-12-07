@@ -618,9 +618,9 @@ def test_porownania_zobowiazan_liczone_tymi_samymi_wywolaniami(cfg_conn):
 
 def test_otwarty_miesiac_jest_wstepny_i_pierwszy_miesiac_bez_porownania(cfg_conn):
     """Lipiec (otwarty, pierwszy miesiąc działalności) jest „wstępny”,
-    a porównania z czerwaniem 2026-06 nie ma — działanie nie istniało.
-    Wyliczenia tamtego miesiąca odmawiają, więc zdanie o tym ląduje
-    w uwagach, zamiast gasić podsumowanie."""
+    a porównania z czerwcem 2026-06 nie ma — działalność jeszcze nie istniała.
+    Wyliczenia tamtego miesiąca odmawiają, a podsumowanie nie próbuje ich
+    liczyć: porównania nie ma i żadne zdanie nie mówi o awarii."""
     cfg, conn = cfg_conn
     _wpis(conn, okres=LIPCIE, przychod="1000.00")
 
@@ -643,6 +643,57 @@ def test_otwarty_miesiac_jest_wstepny_i_pierwszy_miesiac_bez_porownania(cfg_conn
         "działalności."
     ) in dane.uwagi
     assert not any("nie powiodły" in uwaga for uwaga in dane.uwagi)
+
+
+@pytest.mark.parametrize(
+    ("wstepne", "miesiac_zamkniety", "oczekiwany"),
+    [
+        (
+            False,
+            True,
+            "Podsumowanie za 2026-08 — miesiąc zamknięty.",
+        ),
+        (
+            True,
+            False,
+            "Podsumowanie za 2026-08 jest WSTĘPNE — miesiąc nie jest zamknięty, "
+            "liczby mogą się jeszcze zmienić.",
+        ),
+        (
+            True,
+            True,
+            "Podsumowanie za 2026-08 jest WSTĘPNE — miesiąc zamknięty, "
+            "ale kwoty od początku roku obejmują otwarte wcześniejsze miesiące.",
+        ),
+    ],
+)
+def test_baner_mowi_prawdziwa_przyczyne_wstepnosci(wstepne, miesiac_zamkniety, oczekiwany):
+    """Zamknięty sierpień przy otwartym wcześniejszym miesiącu NIE jest „nie
+    zamknięty”: baner i tekst mówią tę samą przyczynę. Baner czyta wyłącznie
+    flagi, więc okno i strona nie liczą tego same."""
+    dane = DanePodsumowania(
+        okres=OKRES,
+        stan_na=date(2026, 9, 2),
+        wstepne=wstepne,
+        miesiac_zamkniety=miesiac_zamkniety,
+        ksiega=KwotyKsiegi(
+            przychod=None,
+            koszty=None,
+            dochod=None,
+            przychod_narastajaco=None,
+            koszty_narastajaco=None,
+            dochod_narastajaco=None,
+        ),
+        zobowiazania=(),
+        razem_tekst="—",
+        porownania=(),
+        porownania_zobowiazan=(),
+        sprawy=(),
+        bledy_zrodel=(),
+        uwagi=(),
+        tekst="",
+    )
+    assert dane.baner == oczekiwany
 
 
 def test_miesiac_bez_wpisow_mowi_co_jest_nieznane(cfg_conn):
@@ -955,17 +1006,23 @@ def test_cli_pdf_zostawia_plik_i_wpis(repo: Path, capsys):
         conn.close()
 
 
-def test_cli_spolka_odmowa_przed_otwarciem_bazy(tmp_path: Path, capsys):
-    """Brama KPiR czyta sam config: spółka dostaje ODMOWA i kod 1, a plik
-    bazy w ogóle nie powstaje."""
+@pytest.mark.parametrize(
+    "polecenie",
+    [
+        ["podsumowanie", "miesiac", "--okres", OKRES],
+        ["podsumowanie", "pdf", "--okres", OKRES],
+        ["podsumowanie", "email", "--okres", OKRES, "--do", "wlasciciel@example.test"],
+    ],
+)
+def test_cli_spolka_odmowa_przed_otwarciem_bazy(tmp_path: Path, capsys, polecenie):
+    """Brama KPiR czyta sam config: każde polecenie podsumowania dostaje
+    ODMOWA i kod 1, a plik bazy w ogóle nie powstaje."""
     _ustaw_config(
         tmp_path,
         tresc=_CONFIG.replace('forma_prawna = "jdg"', 'forma_prawna = "sp_zoo"'),
     )
 
-    kod = main_cli(
-        ["--config", str(tmp_path / "config.toml"), "podsumowanie", "miesiac", "--okres", OKRES]
-    )
+    kod = main_cli(["--config", str(tmp_path / "config.toml"), *polecenie])
 
     assert kod == 1
     assert "ODMOWA:" in capsys.readouterr().out

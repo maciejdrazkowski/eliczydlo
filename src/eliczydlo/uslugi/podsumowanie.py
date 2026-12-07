@@ -158,6 +158,23 @@ class DanePodsumowania:
     #: strony, PDF i listu.
     tekst: str
 
+    @property
+    def baner(self) -> str:
+        """Jedno zdanie stanu dla banera okna i strony. Wybiera je z flag
+        (`wstepne`, `miesiac_zamkniety`), nie z liczb, i jest jedynym miejscem
+        z tym napisem, żeby okno i strona nie rozjechały się w treści."""
+        if not self.wstepne:
+            return f"Podsumowanie za {self.okres} — miesiąc zamknięty."
+        if self.miesiac_zamkniety:
+            return (
+                f"Podsumowanie za {self.okres} jest WSTĘPNE — miesiąc zamknięty, "
+                "ale kwoty od początku roku obejmują otwarte wcześniejsze miesiące."
+            )
+        return (
+            f"Podsumowanie za {self.okres} jest WSTĘPNE — miesiąc nie jest "
+            "zamknięty, liczby mogą się jeszcze zmienić."
+        )
+
 
 def nazwa_miesiaca(okres: str) -> str:
     """`2026-09` -> `wrzesień 2026`. Własna tabela: warstwa domenowa nie

@@ -255,13 +255,7 @@ class EkranPodsumowanieMiesiaca(QWidget):
     def _pokaz_podsumowanie(self, dane: DanePodsumowania) -> None:
         self._dane = dane
         self._tekst.setPlainText(dane.tekst)
-        if dane.wstepne:
-            self._baner.setText(
-                f"Podsumowanie za {dane.okres} jest WSTĘPNE — miesiąc nie jest "
-                "zamknięty, liczby mogą się jeszcze zmienić."
-            )
-        else:
-            self._baner.setText(f"Podsumowanie za {dane.okres} — miesiąc zamknięty.")
+        self._baner.setText(dane.baner)
         self._ustaw_stan_przyciskow()
 
     def _zapisz_pdf(self) -> None:
