@@ -93,6 +93,49 @@ def test_ekran_pokazuje_wpis_roku_z_bazy(qtbot, watek_gotowy):
     assert "Wpisów: 1" in ekran._suma.text()
 
 
+def test_ekran_podaza_za_rokiem_z_naglowka(qtbot, watek_gotowy):
+    """Zmiana roku w nagłówku (`stan.rok_podatkowy`) i `odswiez` pokazują ewidencję tego roku.
+    Wpis z 2026 nie jest widoczny przy roku 2027 i wraca po przełączeniu na 2026.
+    Najpierw czeka na wynik roku 2027 (pusty), żeby późna odpowiedź nie nadpisała roku 2026."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2025, 1, 1),
+        forma_opodatkowania="ryczalt",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1",
+    )
+    uslugi_ryczalt.dodaj_przychod(
+        conn,
+        kontekst=kontekst_testowy(),
+        data_uzyskania=date(2026, 3, 2),
+        kwota=Decimal("1000"),
+        punkt="1",
+        numer_dowodu="FV/2026/1",
+        data_wpisu=date(2026, 3, 2),
+        dzisiaj=date(2026, 3, 2),
+    )
+    conn.close()
+
+    stan = StanAplikacji(rok_domyslny=2027, srodowisko_domyslne="test")
+    ekran = EkranRyczalt(cfg, watek, stan)
+    ekran.odswiez()
+    qtbot.waitUntil(lambda: ekran._suma.text().startswith("Wpisów: 0"), timeout=5000)
+    assert ekran.tytul_karty.text() == "Ewidencja 2027"
+    assert ekran._tabela.rowCount() == 0
+
+    stan.rok_podatkowy = 2026
+    ekran.odswiez()
+    qtbot.waitUntil(lambda: ekran._tabela.rowCount() == 1, timeout=5000)
+    assert ekran.tytul_karty.text() == "Ewidencja 2026"
+    assert ekran._tabela.item(0, 6).text() == "FV/2026/1"
+    assert "Suma przychodów 2026: 1000,00." in ekran._suma.text()
+
+
 def test_dialog_jpk_bierze_rok_z_naglowka(qtbot):
     """Rok okna to rok z nagłówka, nie rok systemowy: domyślny okres to 1 stycznia tego roku
     i koniec roku (albo dziś, gdy rok trwa). Dialog nie wywołuje `exec`, więc test go nie blokuje."""
