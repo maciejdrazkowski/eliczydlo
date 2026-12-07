@@ -174,6 +174,11 @@ def _widok(
             kon.cfg, kon.conn, okres, kontekst=kon.kontekst(f"VAT i JPK: metoda za {okres}")
         )
         widok["kwartalna"] = kwartalna
+        if kwartalna:
+            widok["ostrzezenie_v7k"] = polecenia.ostrzezenie_jpk_v7k(
+                kon.cfg, kon.conn, okres, kontekst=kontekst
+            )
+            widok["wykluczenia_v7k"] = polecenia.wykluczenia_jpk_v7k()
         widok["ostatni_miesiac_kwartalu"] = int(okres[5:7]) % 3 == 0
         widok["fraza_wysylki"] = f"WYSLIJ JPK {okres}"
         widok["fraza_wysylki_v7k"] = f"WYSLIJ JPK_V7K {okres}"

@@ -38,6 +38,8 @@
     {% elif kwartalna %}
     <div class="karta-naglowek"><h2 id="naglowek-v7m"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plik"/></svg>JPK_V7K za {{ okres }} (metoda kwartalna)</h2></div>
     <p>Profil podatnika rozlicza VAT kwartalnie (art. 99 ust. 2 i 3 ustawy o VAT): plik JPK_V7K za ten miesiąc niesie ewidencję miesiąca{% if ostatni_miesiac_kwartalu %} oraz deklarację za cały kwartał{% else %}, a deklaracja kwartalna pójdzie w pliku za ostatni miesiąc kwartału{% endif %}.</p>
+    {% if ostrzezenie_v7k %}{{ komunikat("uwaga", ostrzezenie_v7k) }}{% endif %}
+    {{ komunikat("info", wykluczenia_v7k) }}
     <div class="wiersz-przyciskow">
       {{ przycisk_pobrania("/vat-jpk/generuj-v7k", token_v7k, "Wygeneruj JPK_V7K i pobierz", [("okres", okres)]) }}
       <a class="przycisk" href="/vat-jpk/podglad?okres={{ okres }}&amp;typ=jpk-v7k">Podgląd JPK_V7K z pliku programu</a>

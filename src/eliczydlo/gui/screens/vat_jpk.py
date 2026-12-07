@@ -691,6 +691,9 @@ class EkranVatJpk(QWidget):
             QMessageBox.warning(self, "Nie da się odczytać pliku", str(blad))
             return
         self._przycisk_podglad_jpk_plik.setEnabled(False)
+        # Plik z dysku nie mówi, czy to V7M czy V7K: tytuł podglądu jest ogólny,
+        # a nie echem ostatnio wygenerowanego zlecenia.
+        self._rodzaj_zlecenia = "JPK"
         self._kontekst.wyslij(
             self._watek,
             _POL_PODGLAD_JPK_PLIK,

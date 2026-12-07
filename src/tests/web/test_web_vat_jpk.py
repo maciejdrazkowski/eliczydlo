@@ -148,6 +148,48 @@ def test_v7k_z_strony_to_bajty_adaptera(klient, konto, zegar, ustawienia, baza_k
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM jpk_v7k_deklaracja") == przed + 1
 
 
+@pytest.mark.parametrize(("od", "widac"), [(date(2026, 1, 1), True), (date(2025, 1, 1), False)])
+def test_strona_v7k_ostrzega_o_12_miesiacach_od_rejestracji(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, od, widac
+):
+    """Rejestracja czynna mniej niż 12 miesięcy przed kwartałem wyłącza kwartalne
+    okresy (art. 99 ust. 3a pkt 1 ustawy o VAT): ekran ma to powiedzieć przed
+    pobraniem pliku. Rejestracja dawniejsza nie daje ostrzeżenia."""
+    zaloguj(klient, zegar)
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=od,
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="kwartalna",
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    strona = klient.get(f"/vat-jpk?okres={OKRES}")
+    assert strona.status_code == 200
+    assert ("art. 99 ust. 3a pkt 1" in strona.text) is widac
+
+
+def test_strona_v7k_pokazuje_wykluczenia_z_art_99_dla_kwartalnika(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """Wyłączeń z metody kwartalnej program nie sprawdzi (dostawy z załącznika 15,
+    importy art. 33a): ekran podatnika kwartalnego ma to powiedzieć, jak okno."""
+    zaloguj(klient, zegar)
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2025, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="kwartalna",
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    strona = klient.get(f"/vat-jpk?okres={OKRES}")
+    assert strona.status_code == 200
+    assert "Metody kwartalnej NIE wolno stosować" in strona.text
+
+
 @pokrywa_mutacje("generuj_jpk_st")
 def test_st_z_strony_to_bajty_adaptera_i_wpis_w_dzienniku(klient, konto, zegar, ustawienia, baza_ksiegowa, zamrozone_wytworzenie):
     csrf = zaloguj(klient, zegar)

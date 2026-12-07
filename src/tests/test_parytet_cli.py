@@ -223,6 +223,10 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "kwoty kwartału P_37-P_62 do potwierdzenia wysyłki JPK_V7K; CLI czyta "
         "te same dane przy `jpk v7k` (generator woła `zbierz_kwartal`)"
     ),
+    ("eliczydlo.jpk.v7k", "ostrzezenie_kwartalne"): (
+        "zdanie art. 99 ust. 3a pkt 1 dla ekranu VAT i JPK (okno i strona); "
+        "CLI wypisuje je przez `wynik.ostrzezenie` przy `jpk v7k`"
+    ),
 }
 
 

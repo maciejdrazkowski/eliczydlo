@@ -348,6 +348,38 @@ def test_generuj_vat_zapisuje_png_i_wpis_dziennika(tmp_path):
         conn.close()
 
 
+def test_vat_kwartalny_kod_niesie_kwartal_i_jpk_v7k(tmp_path):
+    """Kwartalnik płaci VAT jedną wpłatą za kwartał (art. 103 ust. 2 ustawy o VAT).
+    Kod za wrzesień (ostatni miesiąc kwartału) niesie kwotę kwartału i tytuł
+    `JPK-V7K 26K03` jak krok 6, a nie `VAT-7` za miesiąc. Za sierpień kodu nie ma."""
+    from eliczydlo.podatki import profil as podatki_profil
+
+    cfg, conn = _config(tmp_path)
+    try:
+        _zasiej_vat(cfg, conn, z_profilem=False)
+        podatki_profil.zapisz(
+            conn,
+            obowiazuje_od=date(2026, 1, 1),
+            forma_opodatkowania="liniowy",
+            status_vat="czynny",
+            czestotliwosc_jpk="kwartalna",
+            kod_urzedu_skarbowego="0202",
+            nazwa_urzedu="URZĄD SKARBOWY W BOLESŁAWCU",
+            adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+        )
+        with pytest.raises(PodatkiError):
+            uslugi_przelew_qr.generuj(
+                cfg, conn, OKRES, "vat", kontekst=kontekst_testowy(), dzisiaj=DZISIAJ
+            )
+        wynik = uslugi_przelew_qr.generuj(
+            cfg, conn, "2026-09", "vat", kontekst=kontekst_testowy(), dzisiaj=date(2026, 10, 1)
+        )
+        assert wynik.tytul == f"JPK-V7K 26K03 NIP {NIP_TESTOWY}"
+        assert wynik.kwota == Decimal("230.00")
+    finally:
+        conn.close()
+
+
 def test_generuj_zdrowotna_bierze_rachunek_z_configu(tmp_path):
     cfg, conn = _config(tmp_path, rachunek_zus=RACHUNEK_ZUS)
     try:

@@ -31,8 +31,10 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
-from eliczydlo.core.transakcja import transakcja
+from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
+from eliczydlo.podatki import mikrorachunek as podatki_mikrorachunek
 from eliczydlo.podatki import przelew_qr as format_qr
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
@@ -59,9 +61,11 @@ ZDANIE_ZATWIERDZENIA = (
 
 #: Symbol formularza w tytule płatności kodu (pole 11, limit 32 znaków),
 #: dla każdego rodzaju wpłaty, którego zobowiązanie umie wyliczyć
-#: `uslugi.rozliczenie.platnosci_miesiaca`. PIT-36L, VAT-7 i CIT-8 to te
-#: same symbole bankowe, co w tytułach przelewów kroku 6 (VAT-7, nie
-#: JPK_V7M — jak `rozliczenie._tytul_przelewu_vat`); składka zdrowotna
+#: `uslugi.rozliczenie.platnosci_miesiaca`. VAT MIESIĘCZNY idzie jako VAT-7
+#: (pinuje test); krok 6 pisze dla tego samego VAT JPK-V7M, więc to rozjazd
+#: do decyzji właściciela, nie zmieniany tutaj. VAT KWARTALNY idzie pod
+#: JPK-V7K, zob. `_tytul_kodu`. PIT-36L i CIT-8 to symbole bankowe z tych
+#: samych tytułów kroku 6. Składka zdrowotna
 #: idzie jako „DRA”, jak `symbol_formularza` pozycji składki: ZUS
 #: księguje wpłatę po rachunku składkowym, tytuł jest opisowy.
 _SYMBOLE_RODZAJOW = {
@@ -158,6 +162,25 @@ def _rachunek_odbiorcy(
             )
         return rachunek_pozycji
     return cfg.zus_rachunek_skladkowy
+
+
+def _tytul_kodu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, rodzaj: str, symbol: str
+) -> str:
+    """Tytuł pola 11. Kwartalnik płaci VAT jedną wpłatą za kwartał (art. 103 ust. 2
+    ustawy o VAT), więc kod za ostatni miesiąc kwartału niesie symbol JPK-V7K i okres
+    RRKk jak tytuł kroku 6. Bez tego pod VAT-7 za miesiąc urząd księgowałby
+    wpłatę na inne zobowiązanie."""
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    if rodzaj == wplaty.RODZAJ_VAT and (
+        podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia) is True
+    ):
+        return format_qr.tytul_z_okresem(
+            podatki_mikrorachunek.SYMBOL_VAT_KWARTALNY,
+            podatki_mikrorachunek.okres_przelewu_kwartalny(rok, (miesiac - 1) // 3 + 1),
+            cfg.firma_nip,
+        )
+    return format_qr.tytul_przelewu(symbol, okres, cfg.firma_nip)
 
 
 def _ostrzezenie_rachunku(rachunek_nrb: str, nip: str, rodzaj: str) -> str:
@@ -277,7 +300,7 @@ def generuj(
         ostatni_dzien_okresu=date(rok, miesiac, calendar.monthrange(rok, miesiac)[1]),
         dzien_wytworzenia=dzisiaj if dzisiaj is not None else date.today(),
     )
-    tytul = format_qr.tytul_przelewu(symbol, okres, cfg.firma_nip)
+    tytul = _tytul_kodu(cfg, conn, okres, rodzaj, symbol)
     lancuch = format_qr.lancuch(
         rachunek=rachunek_nrb,
         kwota=do_zaplaty,

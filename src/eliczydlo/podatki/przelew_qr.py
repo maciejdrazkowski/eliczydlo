@@ -68,6 +68,7 @@ __all__ = [
     "normalizuj_rachunek",
     "png",
     "tytul_przelewu",
+    "tytul_z_okresem",
 ]
 
 #: Limity pól 9 i 11 rekomendacji (§2.3).
@@ -166,7 +167,14 @@ def tytul_przelewu(symbol: str, okres: str, nip: str) -> str:
     połowie numeru). Dłuższy napis to błąd wołającego, nie materiał do
     cięcia."""
     rok, miesiac = okres.split("-")
-    tytul = f"{symbol} {miesiac}.{rok} NIP {nip}"
+    return tytul_z_okresem(symbol, f"{miesiac}.{rok}", nip)
+
+
+def tytul_z_okresem(symbol: str, okres_pola: str, nip: str) -> str:
+    """Tytuł w układzie `symbol okres NIP nip` z gotowym polem okresu:
+    `MM.RRRR` dla miesiąca, `RRKk` dla kwartału (`mikrorachunek.okres_przelewu_kwartalny`).
+    Ten sam limit 32 znaków co `tytul_przelewu`."""
+    tytul = f"{symbol} {okres_pola} NIP {nip}"
     if len(tytul) > _LIMIT_TYTULU:
         raise PodatkiError(
             f"Tytuł płatności „{tytul}” ma {len(tytul)} znaków, a pole 11 "

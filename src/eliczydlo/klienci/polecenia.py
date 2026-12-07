@@ -101,7 +101,7 @@ from eliczydlo.jpk.podglad import PodgladJPK, PodgladUPO
 from eliczydlo.jpk.pkpir import WynikGeneracjiPKPIR
 from eliczydlo.jpk.st import WynikGeneracjiST
 from eliczydlo.jpk.uzgodnienie import RaportUzgodnienia
-from eliczydlo.jpk.v7k import WynikGeneracjiV7K
+from eliczydlo.jpk.v7k import WYKLUCZENIA_KWARTALNE, WynikGeneracjiV7K, ostrzezenie_kwartalne
 from eliczydlo.jpk.v7m import WynikGeneracji
 from eliczydlo.klienci import formularze_faktury
 from eliczydlo.kontrahenci.bialalista import WynikRachunku, WynikWeryfikacji
@@ -2137,6 +2137,23 @@ def czy_metoda_kwartalna(
     ODMAWAJĄ wyboru formularza z komunikatem, co uzupełnić. Odczyt,
     niczego nie zapisuje."""
     return podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
+
+
+def ostrzezenie_jpk_v7k(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
+) -> str:
+    """Zdanie o art. 99 ust. 3a pkt 1 (12 miesięcy od rejestracji) dla JPK_V7K
+    za `okres`, albo napis pusty. Strona pokazuje je na ekranie, bo plik idzie
+    do pobrania jako załącznik i zdanie by w nim nie dotarło. Odczyt,
+    niczego nie zapisuje."""
+    return ostrzezenie_kwartalne(conn, okres, cfg.data_rozpoczecia)
+
+
+def wykluczenia_jpk_v7k() -> str:
+    """Zdanie o wyłączeniach z metody kwartalnej, których program nie sprawdzi
+    (art. 99 ust. 3a-3e ustawy o VAT). Tekst stały; strona pokazuje go przy
+    podatniku kwartalnym, tak jak okno."""
+    return WYKLUCZENIA_KWARTALNE
 
 
 def generuj_jpk_v7k(
