@@ -2779,12 +2779,9 @@ def test_regula_20_klasy_bledow_sa_na_liscie_albo_maja_lapacza():
     polami z list w `bledy.py`, stoi na liście poza taksonomią, albo ma
     miejsce w produkcji, które ją łapie po nazwie (`except` albo
     `isinstance`). Nowa odmowa programu bez miejsca w taksonomii czerwieni
-    ten test zamiast po cichu rosnąć jako kolejna klasa-zdanie.
-
-    MUTACJA-DOWOD: `class ProbnyBladError(Exception)` w dowolnym module
-    poza `bledy.py` bez łapacza czerwieni ten test —
-    `test_regula_20_mutacja_czerwieni`; ten sam kształt wykonany ręcznie na
-    produkcji: czerwony, po cofnięciu zielony."""
+    ten test zamiast po cichu rosnąć jako kolejna klasa-zdanie. Przypadki
+    kontrolne (klasa bez łapacza, klasa w `bledy.py` poza listą) są w
+    `test_regula_20_mutacja_czerwieni`."""
     naruszenia = _naruszenia_20(PACKAGE_ROOT)
     assert not naruszenia, "Klasy błędów poza porządkiem:\n  " + "\n  ".join(naruszenia)
 

@@ -181,6 +181,9 @@ _KLUCZE: Final[dict[str, frozenset[str]]] = {
     "stan": frozenset({"op", "podmiot", "command_id"}),
 }
 
+#: Operacje, które przed wykonaniem porównują skrót rejestru (`_sprawdz_zgodnosc`).
+_OPERACJE_ZGODNOSCI: Final = frozenset({"kopia", "wykonaj"})
+
 #: Parametry adaptera, które dokłada serwer; okno ich nie przesyła.
 _ZAREZERWOWANE: Final = frozenset({"cfg", "conn", "kontekst"})
 
@@ -355,6 +358,12 @@ def _wczytaj_zadanie(wejscie: BinaryIO) -> dict[str, Any]:
     klucze = _KLUCZE.get(op) if isinstance(op, str) else None
     if klucze is None:
         raise OdmowaWykonawcyError(KOD_ZLE_ZADANIE, "Nieznana albo brakująca operacja żądania.")
+    if op in _OPERACJE_ZGODNOSCI and "skrot_rejestru" not in zadanie:
+        raise OdmowaWykonawcyError(
+            KOD_ROZJAZD_WERSJI,
+            "Okno nie podaje skrótu rejestru odmów, więc działa na kompilacji programu sprzed tego pola: "
+            f"zaktualizuj program na obu stronach do tego samego wydania ({__version__}).",
+        )
     if set(zadanie) != klucze:
         raise OdmowaWykonawcyError(
             KOD_ZLE_ZADANIE, f"Operacja „{op}” wymaga dokładnie kluczy {sorted(klucze)}."

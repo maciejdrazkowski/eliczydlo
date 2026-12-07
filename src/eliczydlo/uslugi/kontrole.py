@@ -31,6 +31,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Literal
 
+from eliczydlo.bledy import PodatkiError
 from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import deklaracja as podatki_deklaracja
@@ -315,7 +316,9 @@ def prog_skali(
         wynik = podatki_deklaracja.wylicz_narastajaco(
             conn, miesiac_startowy, miesiac_docelowy, rok=dzisiaj.year
         )
-    except podatki_deklaracja.FormaOpodatkowaniaNieobslugiwanaError:
+    except PodatkiError as blad:
+        if blad.kod != "podatki.forma_opodatkowania_nieobslugiwana":
+            raise
         # Zmiana formy w środku roku: silnik liczy narastająco jedną,
         # niezmienną formą, więc progu skali nie da się policzyć bez
         # zgadywania — pozycji nie ma.

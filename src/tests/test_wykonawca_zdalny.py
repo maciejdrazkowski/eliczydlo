@@ -214,11 +214,15 @@ def test_kopia_i_wykonaj_odmawiaja_przy_innym_skrocie_rejestru(repo: Path) -> No
     _odmowa(naglowek, KOD_ROZJAZD_WERSJI)
 
 
-def test_zadanie_bez_skrotu_rejestru_to_odmowa_przed_porownaniem(repo: Path) -> None:
+def test_stare_okno_bez_skrotu_rejestru_dostaje_odmowe_z_prosba_o_aktualizacje(repo: Path) -> None:
     bez_skrotu = {k: v for k, v in _zgodnosc().items() if k != "skrot_rejestru"}
-    kod, naglowek, _ = wywolaj(repo, {"op": "kopia", "podmiot": NIP_TESTOWY, **bez_skrotu})
-    _odmowa(naglowek, KOD_ZLE_ZADANIE)
-    assert "skrot_rejestru" in str(naglowek["wyjatek"])
+    _, naglowek, reszta = wywolaj(repo, {"op": "kopia", "podmiot": NIP_TESTOWY, **bez_skrotu})
+    _odmowa(naglowek, KOD_ROZJAZD_WERSJI)
+    assert reszta == b""
+    assert "zaktualizuj program" in str(naglowek["wyjatek"])
+    _, naglowek = _wykonaj(repo, "sprawdz_integralnosc_bazy", zgodnosc=bez_skrotu)
+    _odmowa(naglowek, KOD_ROZJAZD_WERSJI)
+    assert "zaktualizuj program" in str(naglowek["wyjatek"])
 
 
 def test_podmioty_oddaje_liste_z_configu_i_rejestru(repo: Path) -> None:
