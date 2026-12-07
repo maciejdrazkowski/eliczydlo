@@ -355,11 +355,14 @@ def bloki_wezwania(dane: DaneWezwania) -> tuple[Blok, ...]:
     """Cała treść wezwania w kolejności druku. Zdania o rekompensacie
     pojawiają się tylko przy rekompensacie; bez niej dokument nie mówi
     o kursie euro ani o art. 10."""
-    miejsce_dnia = (
-        f"{dane.miejsce}, dnia {_dzien(dane.data_wezwania)}"
-        if dane.miejsce and dane.data_wezwania
-        else f"dnia {_dzien(dane.data_wezwania)}"
-    )
+    # Usługa zawsze podaje dzień wystawienia (`wystawiono`), więc gałąź bez
+    # daty jest tylko zawężeniem typu `date | None` dla mypy.
+    if dane.data_wezwania is None:
+        miejsce_dnia = dane.miejsce or ""
+    elif dane.miejsce:
+        miejsce_dnia = f"{dane.miejsce}, dnia {_dzien(dane.data_wezwania)}"
+    else:
+        miejsce_dnia = f"dnia {_dzien(dane.data_wezwania)}"
     bloki: list[Blok] = [
         _akapit("prawa", miejsce_dnia),
         _odstep(10),

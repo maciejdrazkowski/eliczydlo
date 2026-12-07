@@ -1410,8 +1410,21 @@ def test_wezwanie_z_okna_zapisuje_pdf_i_wpis_dziennika(
         lambda parent, tytul, tekst: komunikaty.append((tytul, tekst)),
     )
 
-    with pomost_zadan.czekaj_na(qtbot, "faktury_sprzedazy_wezwanie_wystaw"):
-        ekran._przycisk_wezwanie.click()
+    try:
+        with pomost_zadan.czekaj_na(qtbot, "faktury_sprzedazy_wezwanie_wystaw"):
+            ekran._przycisk_wezwanie.click()
+    except Exception as blad:
+        raise AssertionError(
+            "DIAG wezwanie: exec wywołany=%s, zaznaczenie przy exec=%r, "
+            "zaznaczenie teraz=%r, przycisk wlaczony=%r, blad=%s"
+            % (
+                bool(zaznaczenie_przy_exec),
+                zaznaczenie_przy_exec[:1],
+                ekran._zaznaczony_wiersz(),
+                ekran._przycisk_wezwanie.isEnabled(),
+                blad,
+            )
+        ) from blad
     assert zaznaczenie_przy_exec[0] is not None
 
     katalog = cfg.sciezka("biezace") / "2026" / "wezwania"

@@ -126,7 +126,7 @@ class WynikWezwania:
 
 
 def _faktura_row(conn: sqlite3.Connection, faktura_id: int) -> sqlite3.Row:
-    wiersz = conn.execute(
+    wiersz: sqlite3.Row | None = conn.execute(
         "SELECT id, numer, status, brutto, nr_ksef FROM faktura_sprzedazy WHERE id = ?",
         (faktura_id,),
     ).fetchone()
