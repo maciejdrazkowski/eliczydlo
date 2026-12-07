@@ -1,0 +1,202 @@
+"""Sekcja „Oś progów i terminy do końca roku" ekranu Podatki.
+
+Pełny ekran przez wątek roboczy, wzorem `test_gui_rozliczenie_roczne.py`.
+Warstwa usług ma własny plik bez Qt (`test_uslugi_os_podatkow.py`) z rachunkiem
+ręcznym liczb — tutaj sprawdzane jest wyłącznie to, co robi OKNO: sekcja
+pobiera daneadapterem (`pobierz_os_podatkow`), wypełnia tabelę czterema
+pozycjami z gotowymi napisami, pokazuje założenie prognozy i terminy,
+a rok bez wartości na rok 2028 wyświetla się jako „nieznany" z powodem,
+nie jako błąd.
+
+Dzień odczytu jest `date.today()` z adaptera (fakt czasu wykonania), więc
+rok testowy 2026 z zamkniętymi miesiącami styczeń–marzec liczy się tak samo
+niezależnie od zegara maszyny, na której biegnie test — zamknięcia są w
+przeszłości względem każdego sensownego dnia biegów (repo zakłada rok ≥ 2026).
+"""
+
+from __future__ import annotations
+
+import pytest
+
+pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
+pytestmark = pytest.mark.gui
+
+import sqlite3
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+from PySide6.QtWidgets import QMessageBox
+
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.gui.screens import podatki as ekran_modul
+from eliczydlo.gui.screens.podatki import EkranPodatki
+from eliczydlo.gui.stan_aplikacji import StanAplikacji
+from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import zamkniecie
+from eliczydlo.podatki import profil as podatki_profil
+from tests.conftest import NIP_TESTOWY, oznacz_podmiot, zasiej_zbieg_tytulow
+
+ROK = 2026
+
+
+def _cfg(tmp_path: Path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa Firma", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
+            "podatnik": {"imie": "Jan", "nazwisko": "Testowy"},
+            "dzialalnosc": {"data_rozpoczecia": date(ROK, 1, 1)},
+            "sciezki": {"eksport": "eksport", "biezace": "biezace", "baza_danych": "test.db"},
+            "ksef": {"srodowisko_domyslne": "test"},
+            "podatki": {},
+            "jpk": {},
+        },
+    )
+
+
+def _przygotuj_rok_2026(conn: sqlite3.Connection) -> None:
+    """Trzy zamknięte miesiące po 20 000 zł dochodu (skala, zwolniony VAT):
+    dochód 60 000 z progu 120 000 — „przed progiem", przekroczenie przy
+    równym tempie (20 000/mies.) w miesiącu siódmym, 2026-07."""
+    zasiej_zbieg_tytulow(conn)
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(ROK, 1, 1),
+        forma_opodatkowania="skala",
+        status_vat="zwolniony",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="2213",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Testowo",
+    )
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0")
+    )
+    for numer in range(1, 4):
+        miesiac = f"{ROK}-{numer:02d}"
+        lp = conn.execute(
+            "SELECT COALESCE(MAX(lp), 0) + 1 FROM kpir_wpis WHERE rok = ?", (ROK,)
+        ).fetchone()[0]
+        conn.execute(
+            """
+            INSERT INTO kpir_wpis (
+                rok, lp, miesiac, data_zdarzenia, kol4_nr_dowodu, kol6_nazwa,
+                kol7_adres, kol8_opis, kol9_wartosc_sprzedanych_towarow,
+                kol10_pozostale_przychody, kol11_razem_przychod,
+                kol12_zakup_towarow, kol13_koszty_uboczne_zakupu,
+                kol14_wynagrodzenia, kol15_pozostale_wydatki,
+                kol16_razem_wydatki, kol17_wolna, kol18_koszty_br, kol19_uwagi,
+                zrodlo_typ, miesiac_zamkniety
+            ) VALUES (?, ?, ?, ?, 'RECZNY/1', 'Kontrahent', 'ul. Testowa 2',
+                      'wpis testowy', 0, 20000, 20000, 0, 0, 0, 0, 0, 0, 0, '',
+                      'dowod_wewnetrzny', 0)
+            """,
+            (ROK, lp, miesiac, f"{miesiac}-15"),
+        )
+        zamkniecie.zamknij_miesiac(conn, miesiac)
+    conn.commit()
+
+
+def _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj=None):
+    cfg = _cfg(tmp_path)
+    sciezka_bazy = tmp_path / "test.db"
+
+    conn_setup = db.polacz(sciezka_bazy)
+    db.migruj(conn_setup)
+    oznacz_podmiot(conn_setup)
+    if przygotuj is not None:
+        przygotuj(conn_setup)
+    conn_setup.close()
+
+    watek = WatekBazy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    return cfg, watek, sciezka_bazy
+
+
+def _ekran(qtbot, cfg, watek) -> EkranPodatki:
+    e = EkranPodatki(cfg, watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+    qtbot.addWidget(e)
+    return e
+
+
+def _teksty_wiersza(ekran: EkranPodatki, wiersz: int) -> list[str]:
+    return [
+        ekran._tabela_os.item(wiersz, kolumna).text()
+        for kolumna in range(ekran._tabela_os.columnCount())
+    ]
+
+
+def test_oś_pokazuje_cztery_pozycje_z_prognoza_i_terminami(
+    qtbot, tmp_path, pomost_zadan
+):
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path, _przygotuj_rok_2026)
+    try:
+        ekran = _ekran(qtbot, cfg, watek)
+        ekran._pole_rok_os.setText(str(ROK))
+        with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_OS_PODATKOW):
+            ekran._przycisk_os.click()
+
+        assert ekran._przycisk_os.isEnabled(), "przycisk ma wrócić po odpowiedzi"
+        assert ekran._tabela_os.rowCount() == 4
+        assert "forma skala" in ekran._etykieta_os_naglowek.text()
+        assert "zamknięte miesiące księgi: 3" in ekran._etykieta_os_naglowek.text()
+
+        skala = _teksty_wiersza(ekran, 0)
+        assert skala[0] == "Próg skali podatkowej"
+        assert skala[1] == "przed progiem"
+        assert "60000,00 z 120000,00 zł" == skala[2]
+        assert "60000,00 zł" == skala[3]
+        assert "2026-07" in skala[4]
+        assert skala[5] == ""
+
+        # Założenie równego tempa i terminarz mają treść po odpowiedzi.
+        assert "RÓWNEGO tempa" in ekran._etykieta_os_zalozenie.text()
+        assert ekran._etykieta_os_terminy.text().startswith("Terminy podatkowe do 31.12.2026")
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_rok_bez_wartosci_to_pozycje_nieznane_nie_blad(qtbot, tmp_path, pomost_zadan):
+    """Rok 2028 bez stawek i reguł: okno pokazuje „nieznany" z powodem
+    w kolumnie Powód — nie okno błędu i nie zera."""
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path, _przygotuj_rok_2026)
+    try:
+        ekran = _ekran(qtbot, cfg, watek)
+        ekran._pole_rok_os.setText("2028")
+        with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_OS_PODATKOW):
+            ekran._przycisk_os.click()
+
+        assert ekran._przycisk_os.isEnabled()
+        assert ekran._tabela_os.rowCount() == 4
+        for wiersz in range(4):
+            teksty = _teksty_wiersza(ekran, wiersz)
+            assert teksty[1] == "nieznany", teksty
+            assert teksty[2] == "—"
+            assert teksty[5], f"pozycja {teksty[0]} ma mieć powód"
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_zly_rok_ostrzezenie_bez_zlecenia(qtbot, tmp_path, pomost_zadan, zapadka_okien_bledu):
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path, _przygotuj_rok_2026)
+    try:
+        ekran = _ekran(qtbot, cfg, watek)
+        ekran._pole_rok_os.setText("dwa tysiące")
+        liczba_przed = len(pomost_zadan.wyniki)
+        ekran._przycisk_os.click()
+        qtbot.wait(50)
+
+        assert len(pomost_zadan.wyniki) == liczba_przed
+        assert [w.metoda for w in zapadka_okien_bledu.statyczne] == ["warning"]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()

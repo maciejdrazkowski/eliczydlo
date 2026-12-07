@@ -95,6 +95,34 @@ def test_liczby_widoku_zgodne_z_adapterem(klient, csrf_sesji, ustawienia, baza_k
         assert kwota(wartosc) in tekst
 
 
+def test_karta_progi_pokazuje_os_i_terminy(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Karta „Progi i terminy": te same `DaneOsiPodatkow` co okno i CLI.
+    Asercje trzymają się rejestru reguł (limity znane na 2026) i statusów
+    stabilnych wobec zegara maszyny, na której biegnie test — dzień odczytu
+    adaptera jest `date.today()`."""
+    zasiej_przychod(ustawienia.cfg, baza_ksiegowa, okres="2026-09", kwota="1234.56", rok_kompletny=True, z_remanentem_poczatkowym=False)
+    odp = klient.get("/podatki?okres=2026-09&rok=2026&karta=progi")
+    assert odp.status_code == 200
+    tekst = tekst_strony(odp)
+    assert 'id="tabela-progi"' in tekst
+    assert "Progi i terminy" in tekst  # zakładka
+    # Kwoty progów prosto z rejestru reguł na 2026.
+    assert "14 100,00 zł" in tekst  # limit odliczenia składki (M.P. 2025 poz. 1274)
+    assert "240 000,00 zł" in tekst  # limit zwolnienia z VAT (art. 113 ust. 1)
+    assert "przed progiem" in tekst
+    assert "nie dotyczy" in tekst  # skala (liniowy) albo zdrowotna (skala z profilu)
+    assert "RÓWNEGO tempa" in tekst  # założenie prognozy wprost
+    assert "Terminy podatkowe do 31.12.2026" in tekst
+
+
+def test_karta_progi_rok_bez_wartosci_to_nieznane_z_powodem(klient, csrf_sesji):
+    odp = klient.get("/podatki?okres=2026-09&rok=2090&karta=progi")
+    assert odp.status_code == 200
+    tekst = tekst_strony(odp)
+    assert "nieznany" in tekst
+    assert "2090" in tekst
+
+
 def test_zrodla_regul_skladki_sa_na_stronie(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     skladka = polecenia.pobierz_dane_skladki_zdrowotnej(ustawienia.cfg, baza_ksiegowa, OKRES, kontekst=kontekst())
     z_kluczem = [r for r in skladka.wyliczenie if r.klucz]
@@ -123,7 +151,7 @@ def test_okres_i_rok_poza_zakresem_to_400(klient, csrf_sesji):
 def test_nieznana_karta_to_400_a_znane_dzialaja(klient, csrf_sesji):
     assert klient.get("/podatki?karta=nie-ma-takiej").status_code == 400
     assert klient.get("/podatki?karta=").status_code == 400
-    for karta in ("zaliczki", "skladka", "roczne"):
+    for karta in ("zaliczki", "skladka", "progi", "roczne"):
         assert klient.get(f"/podatki?karta={karta}").status_code == 200
 
 

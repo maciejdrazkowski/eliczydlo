@@ -79,7 +79,7 @@ _ROZSZERZENIA_ZEZNANIA = {".xml"}
 
 #: Zakładki ekranu: (klucz w `?karta=`, etykieta). Wszystkie sekcje są na stronie,
 #: nieaktywne mają atrybut `hidden`; zakładka to zwykły odsyłacz (działa bez JS).
-KARTY = (("zaliczki", "Zaliczki"), ("skladka", "Składka zdrowotna"), ("roczne", "Roczne"))
+KARTY = (("zaliczki", "Zaliczki"), ("skladka", "Składka zdrowotna"), ("progi", "Progi i terminy"), ("roczne", "Roczne"))
 KARTA_DOMYSLNA = "zaliczki"
 KOLUMNY_PLATNOSCI = (
     Kolumna("nazwa", "Zobowiązanie"),
@@ -240,6 +240,71 @@ def _widok_wplat(dane: Any) -> dict[str, Any]:
     }
 
 
+def _widok_progi(dane: Any) -> dict[str, Any]:
+    """Oś podatków i progów roku — te same `DaneOsiPodatkow` co okno i CLI
+    `podatki os-progi`. Pozycje bez liczb („nieznany", „nie dotyczy", „prawo
+    utracone") mają `powod` zamiast kwot; strona nie rozróżnia innych stanów."""
+    wiersze = []
+    for p in dane.pozycje:
+        if p.uzycie is not None and p.prog is not None:
+            czesci = []
+            if p.tempo is not None:
+                czesci.append(
+                    f"tempo {kwota(p.tempo)} na zamknięty miesiąc "
+                    f"(rok: {kwota(p.prognoza_konca_roku)})"
+                )
+            # Miesiąc przekroczenia już jest w opisie — bez powtarzania.
+            if p.prognoza_opis is not None:
+                czesci.append(p.prognoza_opis)
+            wiersze.append(
+                {
+                    "nazwa": p.nazwa,
+                    "status": p.status,
+                    "uzycie": (
+                        f"{kwota(p.uzycie)} z {kwota(p.prog)}"
+                    ),
+                    "zapas": kwota_lub_tekst(p.zapas_do_progu, "—"),
+                    "prognoza": "; ".join(czesci),
+                    "powod": "",
+                    "opis": p.uzycie_opis,
+                }
+            )
+        else:
+            wiersze.append(
+                {
+                    "nazwa": p.nazwa,
+                    "status": p.status,
+                    "uzycie": "—",
+                    "zapas": "—",
+                    "prognoza": "—",
+                    "powod": p.powod or "",
+                    "opis": p.uzycie_opis,
+                }
+            )
+    terminy = [
+        {
+            "data": str(t.data),
+            "opis": t.opis,
+            "ustawowa": "" if t.data_ustawowa == t.data else f"(ustawowo {t.data_ustawowa})",
+        }
+        for t in dane.terminy
+    ]
+    return {
+        "naglowek": (
+            f"Rok {dane.rok} na dzień {dane.na_dzien}: forma {dane.forma_opodatkowania}, "
+            f"zamknięte miesiące księgi: {dane.miesiace_zamkniete}"
+        ),
+        "wiersze": wiersze,
+        "zalozenie": dane.zalozenie_tempa,
+        "terminy": terminy,
+        "terminy_brak": (
+            f"Terminy podatkowe do 31.12.{dane.rok}: brak pozycji w terminarzu."
+            if not terminy
+            else ""
+        ),
+    }
+
+
 def _adres(miesiac: str, karta: str, rok: int | None = None) -> str:
     parametry = {"okres": miesiac, "karta": karta}
     if rok is not None:
@@ -265,6 +330,9 @@ def _strona(
     )
     pit36l, odm_pit36l = odczyt_lub_odmowa(
         lambda: polecenia.pobierz_dane_pit36l_roczny(kon.cfg, kon.conn, rok, kontekst=kp)
+    )
+    progi, odm_progi = odczyt_lub_odmowa(
+        lambda: polecenia.pobierz_os_podatkow(kon.cfg, kon.conn, rok, kontekst=kp)
     )
     pliki_zeznan, odm_plikow = odczyt_lub_odmowa(
         lambda: polecenia.pliki_zeznan_edeklaracji(kon.cfg, kon.conn, rok, kontekst=kp)
@@ -293,6 +361,8 @@ def _strona(
         "odm_wplat": odm_wplat,
         "pit36l": _widok_pit36l(pit36l) if pit36l is not None else None,
         "odm_pit36l": odm_pit36l,
+        "progi": _widok_progi(progi) if progi is not None else None,
+        "odm_progi": odm_progi,
         "edeklaracje": {
             "nie_jest_zlozeniem": NIE_JEST_ZLOZENIEM,
             "kwota_z_konfiguracji": KWOTA_Z_KONFIGURACJI.format(
