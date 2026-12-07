@@ -144,11 +144,13 @@ class WynikMiesiaca:
     #: miesiąca — wyliczone z kartoteki ubezpieczeń przez `podatki
     #: .skladki_spoleczne.tryb_skladek_w_miesiacu` (kod tytułu okresu +
     #: rejestr reguł), nie stała z modułu stawek. Odliczenie PIT = suma
-    #: emerytalne + rentowe + chorobowe (wypadkowa nie odlicza się,
-    #: art. 26 ust. 1 pkt 18a ustawy o PIT).
+    #: emerytalne + rentowe + chorobowe + wypadkowa (art. 26 ust. 1 pkt 2
+    #: lit. a ustawy o PIT, t.j. Dz.U. 2026 poz. 592, str. 44: „zapłaconych
+    #: w roku podatkowym bezpośrednio na własne ubezpieczenia emerytalne,
+    #: rentowe, chorobowe oraz wypadkowe”).
     skladki_spoleczne_miesiac: Decimal
     #: Kod tytułu ubezpieczenia rozstrzygający tryb składek za `miesiac`
-    #: (05 10 / 05 40 / 05 70), w zapisie kanonicznym bazy (sześć cyfr).
+    #: (05 10 / 05 40 / 05 70 / 05 90), w zapisie kanonicznym bazy (sześć cyfr).
     kod_tytulu_skladek: str
 
     @property
@@ -942,7 +944,7 @@ urzędu**.
 {wiersz_podstawy}
 | Stawka | {stawka_miesiaca * 100}% dochodu, nie mniej niż {minimum_miesiaca} zł |
 | **Składka zdrowotna za {w.miesiac}** | **{w.skladka_zdrowotna} zł** |
-| Kod tytułu ubezpieczenia | 05 10 (ZUS ZZA, wyłącznie zdrowotne, zbieg tytułów z umową o pracę) |
+| Kod tytułu ubezpieczenia | {podatki_ubezpieczenie.sformatuj_do_czytania(w.kod_tytulu_skladek)} (tryb rozstrzyga kartoteka: zbieg — wyłącznie zdrowotne, pełny ZUS albo ulga — wg kodu i zapisów) |
 
 Podstawą jest dochód miesiąca **poprzedzającego** ten, za który składka
 jest należna (art. 81 ust. 2c ustawy o świadczeniach opieki zdrowotnej) —

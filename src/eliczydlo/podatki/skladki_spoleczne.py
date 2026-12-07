@@ -38,9 +38,14 @@ ustawy budżetowej na dany rok; na rok bez ustawy budżetowej program
 odmawia, nie zgaduje — na 2027 r. czeka na ogłoszenie, bo projekt budżetu
 to druk sejmowy, nie akt), a liczy się je jedną kwotą sumą stóp
 (art. 5 ust. 2 ustawy o Funduszu Solidarnościowym). FP liczy się przy
-pełnym ZUS i przy Małym ZUS Plus od podstawy ≥ minimalnego; przy zbiegu,
-uldze na start i składkach preferencyjnych (30% minimalnego < próg) wynosi
-zero, zgodnie ze stroną zus.pl „Składki preferencyjne”. Zero obejmuje też
+pełnym ZUS, przy składkach preferencyjnych i przy Małym ZUS Plus — od
+podstawy ≥ minimalnego wynagrodzenia (art. 259 ust. 1 nie wyłącza art.
+18a ani 18c; t.j. Dz.U. 2026 poz. 1575, wyjątki ust. 1 pkt 1 lit. a–o
+nie wymieniają preferencyjnej podstawy). Przy podstawie preferencyjnej
+30% minimalnego próg nie jest osiągnięty, więc kwota wychodzi zero;
+przy podstawie zadeklarowanej powyżej minimalnego — nie. Przy zbiegu i
+uldze na start (podstawy brak albo od podstawy idzie tylko zdrowotna)
+wynosi zero. Zero obejmuje też
 miesiąc zwolnienia z opłacenia składek emerytalnych i rentowych za
 wskazany miesiąc (art. 17a u.s.u.s.; art. 259 ust. 1 pkt 4 lit. o
 ustawy o rynku pracy wyłącza takie osoby z FP): kod tytułu zostaje
@@ -113,8 +118,11 @@ class SkladkiSpoleczne:
 
     @property
     def odliczenie_pit(self) -> Decimal:
-        """Odliczenie od dochodu dla zaliczki (art. 26 ust. 1 pkt 18a
-        ustawy o PIT): emerytalne + rentowe + chorobowe + wypadkowe,
+        """Odliczenie od dochodu dla zaliczki (art. 26 ust. 1 pkt 2 lit. a
+        ustawy o PIT, t.j. Dz.U. 2026 poz. 592: składki „zapłaconych
+        w roku podatkowym bezpośrednio na własne ubezpieczenia emerytalne,
+        rentowe, chorobowe oraz wypadkowe”): emerytalne + rentowe +
+        chorobowe + wypadkowe,
         których podstawę wymiaru stanowi dochód (przychód). Składki na
         FP i FS nie podlegają odliczeniu — przepisy podatkowe ich nie
         wymieniają (u przedsiębiorcy idą w koszty, jeśli księgowane)."""
@@ -594,6 +602,14 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
         # nie zgadywanie.
         ma_podstawe = okres.podstawa_deklarowana is not None
         pelny = ma_podstawe or "emerytalne" in okres.zakres_skladek
+        podstawy = {o.podstawa_deklarowana for o in okresy}
+        if len(podstawy) > 1:
+            raise PodatkiError(
+                f"W miesiącu {miesiac} okresy o kodach standardowych mają "
+                "różne zadeklarowane podstawy — DRA potrzebuje jednej "
+                "podstawy na miesiąc; miesiąc ze zmianą podstawy złóż "
+                "w e-Płatniku.", kod="podatki.zakres_skladek_nieobslugiwany"
+            )
         if not pelny:
             if set(okres.zakres_skladek) - {"zdrowotne"}:
                 raise PodatkiError(
@@ -690,7 +706,12 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
                 "zadeklarowane podstawy — DRA potrzebuje jednej podstawy na "
                 "miesiąc; miesiąc ze zmianą podstawy złóż w e-Płatniku.", kod="podatki.zakres_skladek_nieobslugiwany"
             )
-        return _kwoty_preferencyjne(okres, poczatek)
+        return replace(
+            _kwoty_preferencyjne(okres, poczatek),
+            fp_fs=_skladka_fp_fs(
+                conn, Decimal(str(okres.podstawa_deklarowana)), poczatek
+            ),
+        )
 
     if tryb in KOD_MALY_ZUS_PLUS:
         for o in okresy:

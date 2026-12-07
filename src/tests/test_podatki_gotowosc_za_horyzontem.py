@@ -291,10 +291,12 @@ def test_kanarek_dzisiejsze_reguly_sa_kompletne():
     policzyć DZIŚ" — i dopóki `date.today` mieści się w zakodowanych
     oknach dat, jest zielony razem z resztą pakietu.
 
-    Pierwsza reguła, której zakodowany koniec mija, to limit odliczenia
-    składki zdrowotnej — 31.12.2027 (rok kalendarzowy, nie składkowy;
-    patrz `SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY` w rejestrze). Jeżeli
-    nikt nie dopisze reguły na 2028 r., ten test zaczerwieni się SAM,
+    Pierwsze reguły, których zakodowany koniec mija, to limit odliczenia
+    składki zdrowotnej, prognoza i kwota ograniczenia rocznej podstawy —
+    wszystkie 31.12.2027 (rok kalendarzowy, nie składkowy; patrz
+    `SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY`, `ZUS_PROGNOZOWANE_WYNAGRODZENIE`
+    i `ZUS_KWOTA_OGRANICZENIA_ROCZNEJ` w rejestrze). Jeżeli
+    nikt nie dopisze reguł na 2028 r., ten test zaczerwieni się SAM,
     bez zmiany choćby jednej linijki kodu, w dniu, w którym `date.today`
     przekroczy tę granicę — czyli już 1 stycznia 2028 r., a nie dopiero
     1 lutego, kiedy wygasają minimalna składka i jej podstawa."""

@@ -6439,6 +6439,9 @@ def _polecenie_podatki_mzp_podstawa(args: argparse.Namespace) -> int:
           f"{wynik.wyliczona} zł")
     print(f"Widełki art. 18c ust. 2: od {wynik.dolna} zł "
           f"do {wynik.gorna} zł.")
+    print("Podstawą z art. 18c ust. 8 może być tylko kwota nie niższa niż "
+          "wynik wzoru; program tego nie pilnuje przy zapisie z ręki — "
+          "o wysokości podstawy decyduje wyłącznie właściciel.")
     print("Zatwierdzenie: `podatki okres-ubezpieczenia --podstawa-deklarowana "
           f"{wynik.wyliczona}` w okresie z kodem 05 90/05 92.")
     return 0
@@ -10104,7 +10107,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     okres_ubezp_parser.add_argument(
         "--podstawa-deklarowana", default=None, metavar="KWOTA",
         help="zadeklarowana podstawa wymiaru składek społecznych "
-        "(05 10/05 12 — nie niższa niż minimalne wynagrodzenie; 05 70/05 72 "
+        "(05 10/05 12 — nie niższa niż 60%% prognozy: 5652.00 zł w 2026 r., "
+        "6019.80 zł w 2027 r.; 05 70/05 72 "
         "— nie niższa niż 30%% minimalnego; 05 90/05 92 — nie niższa niż "
         "wyliczenie wzoru art. 18c); pusta = brak deklaracji i odmowa trybu",
     )

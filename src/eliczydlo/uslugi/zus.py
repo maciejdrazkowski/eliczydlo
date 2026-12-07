@@ -56,6 +56,10 @@ class PlikDraKedu:
     dochod_podstawy: Decimal
     podstawa: Decimal
     skladka: Decimal
+    #: Cała kwota do zapłaty z IX.02 DRA: składka zdrowotna plus składki
+    #: społeczne i FP/FS, jeśli miesiąc je niesie. Równa `skladka` przy
+    #: zbiegu tytułów i uldze na start.
+    do_zaplaty: Decimal = Decimal("0.00")
     #: Sześć cyfr bez spacji (np. '051000'), z okresu ubezpieczenia płatnika.
     kod_tytulu: str = ""
 
@@ -76,7 +80,9 @@ def dra_kedu(
     Kwoty: składka zdrowotna z `deklaracja.skladka_za_miesiac_wg_profilu`
     (jedno źródło), podstawa = dochód miesiąca poprzedzającego, nie mniej
     niż `PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ` z rejestru reguł; składki
-    społeczne zerowe (kod 05 10). Płatnik: `[firma] nip`, `regon`,
+    społeczne, ich podstawy i FP/FS z `tryb_skladek_w_miesiacu` (zerowe
+    przy zbiegu i uldze na start, pełne przy 05 10/05 12 bez zbiegu,
+    preferencyjne i MZP według kodu). Płatnik: `[firma] nip`, `regon`,
     `[podatnik] imie`, `nazwisko`, `data_urodzenia`, PESEL z kartoteki
     ubezpieczonych (rola 'wlasciciel'), kod tytułu z okresu ubezpieczenia
     obowiązującego pierwszego dnia `okres`. Nagłówek KEDU
@@ -89,8 +95,9 @@ def dra_kedu(
     (`KonfiguracjaError`), brak reguł na okres
     (`podatki.brak_reguly` z nazwą reguły), brak danych płatnika
     (`zus.dra_kedu`, `KonfiguracjaError`, `podatki.brak_okresu_ubezpieczenia`),
-    kod tytułu inny niż 05 10 xx (`podatki.zakres_skladek_nieobslugiwany`:
-    program liczy składki tylko przy zbiegu tytułów), niezgodność z XSD. Po odmowie wcześniejszy plik tego okresu dostaje
+    kod tytułu poza zakresem generatora
+    (`podatki.zakres_skladek_nieobslugiwany`), niezgodność z XSD. Po
+    odmowie wcześniejszy plik tego okresu dostaje
     nazwę `….nieaktualny`, żeby stare kwoty nie leżały pod nazwą bieżącej
     deklaracji.
 
@@ -232,9 +239,10 @@ def _dra_kedu_zapisz(
         podstawa=podstawa,
         skladka=wynik.skladka,
         fp_fs=tryb.fp_fs,
-        # Składki społeczne i podstawy bloku X — tryb 05 70/05 90 daje
-        # niezerowe kwoty; przy 05 10/05 40 (zbieg, ulga na start) tryb ma
-        # je zerowe i te same defaults generatora wystarczają.
+        # Składki społeczne i podstawy bloku X — pełny ZUS (05 10/05 12
+        # bez zbiegu, 05 70/05 72, 05 90/05 92) daje kwoty niezerowe;
+        # przy zbiegu i uldze na start tryb ma je zerowe i te same
+        # defaults generatora wystarczają.
         podstawa_spol=tryb.podstawa,
         podstawa_chorobowej_spol=tryb.podstawa_chorobowej,
         emerytalne=tryb.emerytalne,
@@ -274,6 +282,7 @@ def _dra_kedu_zapisz(
         dochod_podstawy=dane.dochod_podstawy,
         podstawa=podstawa,
         skladka=wynik.skladka,
+        do_zaplaty=tryb.suma_do_zaplaty + wynik.skladka,
         kod_tytulu=tryb.kod_tytulu,
     )
 
@@ -299,7 +308,8 @@ def opis_wyniku(wynik: PlikDraKedu) -> str:
             f"ZUS DRA 01 za {wynik.okres} (KEDU 5.7), kod tytułu {_kod_z_spacjami(wynik.kod_tytulu)}, forma: {wynik.forma}",
             _wiersz_dochodu(wynik.dochod_podstawy),
             f"Podstawa składki zdrowotnej: {wynik.podstawa:.2f} zł",
-            f"Składka zdrowotna (do zapłaty, IX.02): {wynik.skladka:.2f} zł",
+            f"Do zapłaty (IX.02): {wynik.do_zaplaty:.2f} zł, w tym składka "
+            f"zdrowotna {wynik.skladka:.2f} zł",
             f"Zapisano: {wynik.sciezka}",
             f"SHA-256: {wynik.sha256}",
             ZDANIE_IMPORT_EPLATNIKA,

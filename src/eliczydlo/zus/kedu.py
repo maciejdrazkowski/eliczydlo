@@ -1,11 +1,14 @@
 """Plik KEDU 5.7 z jedną deklaracją ZUS DRA miesięczną.
 
 Zakres: płatnik to ubezpieczony opłacający składki wyłącznie za siebie,
-kod tytułu ubezpieczenia 05 10 (zbieg tytułów — tylko zdrowotna), 05 40
-(ulga na start — też tylko zdrowotna) albo 05 70 (preferencyjna podstawa,
-art. 18a u.s.u.s. — składki społeczne NIEZEROWE, blok IV i podstawy bloku
-X wypełnione kwotami z `podatki.skladki_spoleczne.tryb_skladek_w_miesiacu`).
-Inny kod tytułu zatrzymuje już warstwa usług i `tryb_skladek_w_miesiacu`;
+kod tytułu ubezpieczenia 05 10/05 12 (składki standardowe: przy zbiegu
+tytułów z działalności idzie tylko zdrowotna, bez zbiegu składki
+społeczne są pełne — art. 18 ust. 8 u.s.u.s.), 05 40 (ulga na start —
+też tylko zdrowotna), 05 70/05 72 (preferencyjna podstawa, art. 18a
+u.s.u.s.) albo 05 90/05 92 (Mały ZUS Plus, art. 18c u.s.u.s.). Przy
+niezerowych składkach społecznych blok IV i podstawy bloku X wypełniane
+są kwotami z `podatki.skladki_spoleczne.tryb_skladek_w_miesiacu`; inny
+kod tytułu zatrzymuje już warstwa usług i `tryb_skladek_w_miesiacu`,
 sprawdzenie kodu w `buduj_xml` zostaje jako obrona samego generatora.
 Kwoty składki pochodzą wyłącznie z `podatki.deklaracja
 .skladka_za_miesiac_wg_profilu` (składa je warstwa usług, `uslugi.zus`);
@@ -58,17 +61,20 @@ WERSJA_SCHEMATU = "1"
 #: Termin przesyłania deklaracji (I.p1, pole słownikowe). Wartość z
 #: wydruku wzorcowego e-Płatnika i z `DRA.xml` ZUS.
 TERMIN_PRZESYLANIA = "6"
-#: Kod 05 10 (składki standardowe; przy zbiegu tytułów z działalności
-#: idzie tylko zdrowotna); historyczna stała generatora.
+#: Kod 05 10 (składki standardowe). Przy zbiegu tytułów z działalności
+#: idzie tylko zdrowotna; bez zbiegu składki społeczne są pełne.
 KOD_UBEZPIECZENIA_ZDROWOTNE = "0510"
-#: Tytuły, przy których składki społeczne z działalności mogą być (i przy
-#: zbiegu, uldze na start SĄ) zerowe: 05 10/05 12 — standardowe, 05 40 —
+#: Tytuły, przy których składki społeczne z działalności bywają ZEROWE:
+#: 05 10/05 12 — zbieg tytułów (idzie wtedy tylko zdrowotna), 05 40 —
 #: ulga na start (art. 18 ust. 1 ustawy o przedsiębiorcach; od składki
-#: zdrowotnej przedsiębiorca nie jest zwolniony).
+#: zdrowotnej przedsiębiorca nie jest zwolniony). Przy 05 10/05 12 bez
+#: zbiegu składki są pełne (art. 18 ust. 8 u.s.u.s.), więc generator
+#: przyjmuje tam zarówno zera, jak i pełne kwoty.
 KODY_MOZNA_ZERO = ("0510", "0512", "0540")
-#: Tytuły z NIEZEROWYMI składkami społecznymi, wykazywanymi w bloku IV
-#: i podstawami w bloku X: 05 70/05 72 — preferencyjna podstawa
-#: (art. 18a u.s.u.s.), 05 90/05 92 — Mały ZUS Plus (art. 18c u.s.u.s.).
+#: Tytuły z NIEZEROWYMI składkami społecznymi z definicji, wykazywanymi
+#: w bloku IV i podstawami w bloku X: 05 70/05 72 — preferencyjna
+#: podstawa (art. 18a u.s.u.s.), 05 90/05 92 — Mały ZUS Plus
+#: (art. 18c u.s.u.s.).
 KODY_Z_SKLADNEKAMI = ("0570", "0572", "0590", "0592")
 #: Jedyne czterocyfrowe początki kodu, dla których generator buduje DRA.
 KODY_DRA = KODY_MOZNA_ZERO + KODY_Z_SKLADNEKAMI
@@ -185,34 +191,41 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
     zwalidowany XSD przed zwróceniem (AGENTS.md, reguła twarda 8).
     Deterministyczny: te same dane dają te same bajty."""
     sprawdz_okres(dane.okres)
-    if len(dane.kod_tytulu) != 6 or dane.kod_tytulu[:4] not in KODY_DRA:
+    kod = dane.kod_tytulu[:4]
+    if len(dane.kod_tytulu) != 6 or kod not in KODY_DRA:
         raise NieprawidloweDaneError(
             f"Kod tytułu ubezpieczenia {dane.kod_tytulu!r} jest poza zakresem "
-            "generatora (05 10 xx — zbieg, 05 40 xx — ulga na start, "
-            "05 70 xx — preferencyjna podstawa). Pełny ZUS (05 11) i Mały "
-            "ZUS Plus (05 90/05 92) odmawia już `podatki"
-            ".skladki_spoleczne.tryb_skladek_w_miesiacu` — to samo tu, "
-            "gdyby dane przyszły z boku.", kod="zus.dra_kedu"
+            "generatora (05 10 xx/05 12 xx — składki standardowe albo zbieg, "
+            "05 40 xx — ulga na start, 05 70 xx/05 72 xx — preferencyjna "
+            "podstawa, 05 90 xx/05 92 xx — Mały ZUS Plus). Tryb składek z "
+            "tytułu rozstrzyga `podatki.skladki_spoleczne"
+            ".tryb_skladek_w_miesiacu`; to samo sprawdzenie tu, gdyby dane "
+            "przyszły z boku.", kod="zus.dra_kedu"
         )
-    if dane.kod_tytulu[:4] in KODY_MOZNA_ZERO:
-        zbyteczne = [
-            n
-            for n, w in (
-                ("podstawa_spol", dane.podstawa_spol),
-                ("podstawa_chorobowej_spol", dane.podstawa_chorobowej_spol),
-                ("emerytalne", dane.emerytalne),
-                ("rentowe", dane.rentowe),
-                ("chorobowe", dane.chorobowe),
-                ("wypadkowe", dane.wypadkowe),
-            )
-            if w != _ZERO
-        ]
-        if zbyteczne:
+    ze_skladkami = any(
+        w != _ZERO
+        for w in (
+            dane.podstawa_spol,
+            dane.podstawa_chorobowej_spol,
+            dane.emerytalne,
+            dane.rentowe,
+            dane.chorobowe,
+            dane.wypadkowe,
+        )
+    )
+    if ze_skladkami:
+        # Kod tytułu mówi o TYTULE, nie o kwocie: przy 05 10/05 12 bez
+        # zbiegu składki społeczne są pełne (art. 18 ust. 8 u.s.u.s.),
+        # więc niezerowe kwoty to reguła, nie wyjątek. Z tytułem sprzeczne
+        # są dwie rzeczy: ulga na start zwalnia ze składek społecznych
+        # w całości (art. 18 ust. 1 ustawy o przedsiębiorcach), a kwoty
+        # niezerowe bez pełnego zestawu podstaw i składek dawałyby DRA
+        # z dziurą w bloku IV albo X.
+        if kod == "0540":
             raise NieprawidloweDaneError(
-                f"Kod {dane.kod_tytulu[:4]} oznacza zerowe składki społeczne, "
-                f"a podano niezerowe: {', '.join(zbyteczne)}.", kod="zus.dra_kedu"
+                "Kod 0540 (ulga na start) oznacza zerowe składki społeczne "
+                "z działalności, a podano niezerowe.", kod="zus.dra_kedu"
             )
-    else:
         brakuje = [
             n
             for n, w in (
@@ -225,10 +238,15 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
         ]
         if brakuje:
             raise NieprawidloweDaneError(
-                f"Kod {dane.kod_tytulu[:4]} (preferencyjna podstawa) wymaga "
-                f"składek społecznych, a podano zero albo ujemną: "
-                f"{', '.join(brakuje)}.", kod="zus.dra_kedu"
+                "Niezerowe składki społeczne wymagają pełnego zestawu "
+                "(podstawa, emerytalna, rentowa, wypadkowa), a podano zero "
+                f"albo ujemną: {', '.join(brakuje)}.", kod="zus.dra_kedu"
             )
+    elif kod not in KODY_MOZNA_ZERO:
+        raise NieprawidloweDaneError(
+            f"Kod {kod} (preferencyjna podstawa albo Mały ZUS Plus) wymaga "
+            "niezerowych składek społecznych.", kod="zus.dra_kedu"
+        )
     if dane.forma not in ("liniowy", "skala"):
         raise NieprawidloweDaneError(f"Forma opodatkowania {dane.forma!r} nie jest obsługiwana.", kod="zus.dra_kedu")
 
@@ -286,7 +304,7 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
     blok_iv = el(dra, "IV")
     for nr in range(1, 38):
         el(blok_iv, f"p{nr}", zero)
-    if dane.kod_tytulu[:4] in KODY_Z_SKLADNEKAMI:
+    if ze_skladkami:
         # EWD 2.27, Załącznik 1, opisy pól bloku IV: p1 kwota emerytalna,
         # p2 rentowa, p3 ich suma; kolumny „finansowana przez
         # ubezpieczonych” p4 (emerytalna), p5 (rentowa), p6 (suma);
@@ -322,21 +340,13 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
             "p37",
             _kwota(
                 "IV.37",
-                _suma(
-                    blok_iv,
-                    "p3",
-                    "p6",
-                    "p9",
-                    "p12",
-                    "p15",
-                    "p18",
-                    "p21",
-                    "p24",
-                    "p27",
-                    "p30",
-                    "p33",
-                    "p36",
-                ),
+                # IV.37 to kwota do przekazania, więc składki liczone RAZ:
+                # p3/p6 (i p21/p24) to te same pieniądze w dwóch kolumnach
+                # (należna i finansowana przez ubezpieczonych), nie dodatkowe
+                # kwoty. Kolumny płatnika (p7–p9, p25–p27) i budżetu zostają
+                # zerowe — patrz komentarz wyżej — więc suma p1+p2+p19+p20
+                # pokrywa całość.
+                _suma(blok_iv, "p1", "p2", "p19", "p20"),
             ),
         )
 
@@ -387,19 +397,19 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
     )
 
     blok_x = el(dra, "X")
-    kod = el(blok_x, "p1")
-    el(kod, "p1", dane.kod_tytulu[:4])
-    el(kod, "p2", dane.kod_tytulu[4])
-    el(kod, "p3", dane.kod_tytulu[5])
+    kod_bloku = el(blok_x, "p1")
+    el(kod_bloku, "p1", dane.kod_tytulu[:4])
+    el(kod_bloku, "p2", dane.kod_tytulu[4])
+    el(kod_bloku, "p3", dane.kod_tytulu[5])
     el(blok_x, "p2", zero)
     el(blok_x, "p3", zero)
     el(blok_x, "p4", zero)
     el(blok_x, "p5", podstawa)
-    if dane.kod_tytulu[:4] in KODY_Z_SKLADNEKAMI:
+    if ze_skladkami:
         # Blok X (deklaracja dochodu osób opłacających składki wyłącznie
         # za siebie): p2 podstawa emerytalno-rentowa, p3 chorobowa,
-        # p4 wypadkowa — zadeklarowana podstawa preferencyjna; p5
-        # (zdrowotna) już wpisana wyżej.
+        # p4 wypadkowa — podstawa składek społecznych (art. 18 ust. 8,
+        # 18a albo 18c u.s.u.s.); p5 (zdrowotna) już wpisana wyżej.
         blok_x.find(f"{{{ns}}}p2").text = _kwota(
             "Podstawa emerytalno-rentowa (X.02)", dane.podstawa_spol
         )

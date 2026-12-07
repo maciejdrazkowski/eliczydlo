@@ -114,10 +114,11 @@ def test_gotowosc_roku_2027_brakuja_fp_i_fs():
     assert "program odmawia" in opis
 
 
-def test_gotowosc_roku_2028_bez_modulu_i_z_siedmioma_brakami():
+def test_gotowosc_roku_2028_bez_modulu_i_z_dziewiecioma_brakami():
     """Nowe braki rokolarne to limit zwolnienia z VAT, minimalne
-    wynagrodzenie i FP z FS (dwa klucze): reguły mają okna z końcem
-    31.12, więc grudzień 2027 pyta o 2028."""
+    wynagrodzenie, FP z FS (dwa klucze), prognoza i kwota ograniczenia
+    rocznej podstawy ZUS: reguły mają okna z końcem 31.12, więc grudzień
+    2027 pyta o 2028."""
     gotowosc = stawki.gotowosc_roku(2028)
 
     assert gotowosc.modul_dostepny is False
@@ -148,6 +149,14 @@ def test_gotowosc_roku_2028_bez_modulu_i_z_siedmioma_brakami():
             tuple(range(1, 13)),
         ),
         (rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM, tuple(range(2, 13))),
+        (
+            rejestr_regul.ZUS_KWOTA_OGRANICZENIA_ROCZNEJ,
+            tuple(range(1, 13)),
+        ),
+        (
+            rejestr_regul.ZUS_PROGNOZOWANE_WYNAGRODZENIE,
+            tuple(range(1, 13)),
+        ),
     ]
     opis = gotowosc.opis_brakow()
     assert "podatki/stawki_2028.py" in opis

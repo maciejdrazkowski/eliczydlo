@@ -8,7 +8,13 @@
 -- dopuszczalną kwotę za twierdzenie bez pokrycia.
 
 ALTER TABLE okres_ubezpieczenia
-    ADD COLUMN podstawa_deklarowana TEXT;
+    ADD COLUMN podstawa_deklarowana TEXT
+    CHECK (
+        podstawa_deklarowana IS NULL
+        OR podstawa_deklarowana GLOB '[0-9]*[0-9].[0-9][0-9]'
+    );
 
--- Zapis dziesiętny pilnuje zwykły CHECK — kolumna jest opcjonalna,
--- więc puste znaczy NULL, a nie 0.00.
+-- CHECK dopilnowuje zapis dziesiętny z dwoma miejscami po przecinku
+-- (dokładnie to, co normalizuje `_zweryfikuj_podstawe_deklarowana`):
+-- kolumna jest opcjonalna, więc puste znaczy NULL, a nie 0.00, a napis
+-- bez groszy albo ze śmieciami nie wchodzi do bazy w ogóle.

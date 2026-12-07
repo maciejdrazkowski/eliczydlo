@@ -40,21 +40,31 @@ NS = {"k": kedu.PRZESTRZEN_NAZW}
 _SHA_ABC = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 
 
-def _baza(tmp_path: Path, *, platnik: bool = True, kod_tytulu: str = "05 10 00"):
+def _baza(
+    tmp_path: Path,
+    *,
+    platnik: bool = True,
+    kod_tytulu: str = "05 10 00",
+    pesel: str = PESEL_TESTOWY,
+    data_urodzenia: str = "1944-05-14",
+    zakres: tuple[str, ...] = ("zdrowotne",),
+    podstawa_deklarowana: str | None = None,
+):
     plik_config = _config(tmp_path)
     # Data urodzenia zgodna z PESEL-em testowym (DRA sprawdza zgodność).
-    plik_config.write_text(
-        plik_config.read_text(encoding="utf-8").replace(
-            'data_urodzenia = "1990-01-01"', 'data_urodzenia = "1944-05-14"'
-        ),
-        encoding="utf-8",
-    )
+    if data_urodzenia != "1990-01-01":
+        plik_config.write_text(
+            plik_config.read_text(encoding="utf-8").replace(
+                'data_urodzenia = "1990-01-01"', f'data_urodzenia = "{data_urodzenia}"'
+            ),
+            encoding="utf-8",
+        )
     cfg = core_config.wczytaj(sciezka_config=plik_config)
     conn = db.polacz(cfg.sciezka("baza_danych"))
     db.migruj(conn)
     if platnik:
         uid = podatki_ubezpieczenie.zapisz_ubezpieczonego(
-            conn, imie="Jan", nazwisko="Testowy", pesel=PESEL_TESTOWY, rola="wlasciciel"
+            conn, imie="Jan", nazwisko="Testowy", pesel=pesel, rola="wlasciciel"
         )
         podatki_ubezpieczenie.zapisz_okres(
             conn,
@@ -63,8 +73,8 @@ def _baza(tmp_path: Path, *, platnik: bool = True, kod_tytulu: str = "05 10 00")
             obowiazuje_od=date(2026, 7, 14),
             obowiazuje_do=None,
             podstawa_zdrowotnej="dochod",
-            zakres_skladek=("zdrowotne",),
-            podstawa_deklarowana=None,
+            zakres_skladek=zakres,
+            podstawa_deklarowana=podstawa_deklarowana,
         )
     return plik_config, cfg, conn
 
@@ -116,6 +126,56 @@ def test_d1_kwoty_wzorca_wrzesien_2026(tmp_path: Path, monkeypatch: pytest.Monke
         kwoty = etree.fromstring(x).xpath(f"/k:KEDU/k:ZUSDRA/k:{blok}/*", namespaces=NS)
         assert kwoty and {k.text for k in kwoty} == {"0.00"}, blok
     assert x == FIXTURE.read_bytes()
+
+
+def test_d2_dra_pelny_zus_bez_zbiegu_sierpien_2026(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Pełny ZUS bez zbiegu: 05 10 z zadeklarowaną podstawą 5 652,00 zł
+    (60% prognozy, art. 18 ust. 8 u.s.u.s.) i kodem, przy którym składki
+    społeczne NIE są zerowe. Blok IV niesie pełne składki, blok X ich
+    podstawy (X.02–X.04), zdrowotna liczona nadal z dochodu (max z 0 i
+    podstawy minimalnej), a IX.02 = IV.37 + VI.07 + VII.03, nie sama
+    zdrowotna. Mężczyzna ur. 1975-03-15 — przed progiem FP (art. 261)."""
+    monkeypatch.setattr(uslugi_zus, "__version__", "0.1.0")
+    _plik_config, cfg, conn = _baza(
+        tmp_path,
+        pesel="75031500005",
+        data_urodzenia="1975-03-15",
+        zakres=("emerytalne", "rentowe", "chorobowe", "wypadkowe"),
+        podstawa_deklarowana="5652.00",
+    )
+
+    wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+    conn.close()
+
+    x = wynik.xml
+    assert (wynik.forma, wynik.dochod_podstawy, wynik.podstawa, wynik.skladka) == (
+        "liniowy",
+        Decimal("0.00"),
+        Decimal("4806.00"),
+        Decimal("432.54"),
+    )
+    assert wynik.do_zaplaty == Decimal("2359.30")
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:IV/k:p1") == "1103.27"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:IV/k:p2") == "452.16"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:IV/k:p3") == "1555.43"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:IV/k:p19") == "138.47"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:IV/k:p20") == "94.39"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:IV/k:p37") == "1788.29"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:VI/k:p2") == "432.54"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:VI/k:p7") == "432.54"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:VII/k:p1") == "138.47"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:VII/k:p3") == "138.47"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:IX/k:p2") == "2359.30"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:X/k:p1/k:p1") == "0510"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:X/k:p2") == "5652.00"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:X/k:p3") == "5652.00"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:X/k:p4") == "5652.00"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:X/k:p5") == "4806.00"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:XI/k:p6") == "0.00"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:XI/k:p7") == "4806.00"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:XI/k:p8") == "432.54"
 
 
 def test_fixture_przechodzi_xsd_i_nie_ma_cudzego_peselu():

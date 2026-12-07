@@ -120,11 +120,15 @@ def test_stemple_juz_lezace_w_bazie_daja_sie_nadal_odtworzyc():
     `fs_stawka` 1,45% na 2026 (art. 25 i art. 26 ustawy budżetowej,
     Dz.U. 2026 poz. 62 — rozbiłem złączoną regułę `fp_fs_stawka` 2,45%
     na stawki art. 25 i art. 26 ustawy budżetowej) i `zus_mzp_limit_rocznej_bazy`
-    120 000 zł (`obowiazuje_od` 2021-11-01); obie daty testowe są w ich
+    120 000 zł (`obowiazuje_od` 2021-11-01). Potem `minimalne_wynagrodzenie`
+    wyszło z zakresu informacyjnego (liczy się z niego próg FP i dolne
+    granice podstaw preferencyjnej i MZP), a prognoza i kwota ograniczenia
+    rocznej podstawy ZUS dostały koniec okien 31.12.2027; obie daty
+    testowe są w ich
     oknach, więc skróty znów się zmieniły (nowe wartości policzone
     wprost `wersja_regul` na tym stosie)."""
-    assert rejestr_regul.wersja_regul(DZIEN_PELNY) == "51941b3d279cdbd8"
-    assert rejestr_regul.wersja_regul(DZIEN_SPRZED_REJESTRU) == "3e5f996edb0b448d"
+    assert rejestr_regul.wersja_regul(DZIEN_PELNY) == "13896d5a5625c2b0"
+    assert rejestr_regul.wersja_regul(DZIEN_SPRZED_REJESTRU) == "080bd2d8fac8030a"
 
 
 def test_brak_zamierzony_nie_podwaza_stempla():
@@ -236,5 +240,5 @@ def test_zamkniecie_miesiaca_znanego_stempluje_bez_znacznika(conn: sqlite3.Conne
     zamkniecie.zamknij_miesiac(conn, "2026-07")
 
     stempel = _stempel_zamkniecia(conn, "2026-07")
-    assert stempel == "51941b3d279cdbd8"
+    assert stempel == "13896d5a5625c2b0"
     assert rejestr_regul.czy_stempel_niepelny(stempel) is False

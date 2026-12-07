@@ -363,7 +363,10 @@ REGULY: tuple[Regula, ...] = (
     ),
     # Okna tego klucza biegną od 1 stycznia do 31 grudnia, bo tak ustala
     # minimalne wynagrodzenie ustawa (rok kalendarzowy), a nie rok
-    # składkowy jak w regułach składki zdrowotnej wyżej.
+    # składkowy jak w regułach składki zdrowotnej wyżej. Zakres MIESIĘCZNY,
+    # nie informacyjny: próg składki FP (art. 259 ust. 2 ustawy o rynku
+    # pracy) i dolna granica podstawy preferencyjnej i MZP LICZĄ z tej
+    # kwoty — po wygaśnięciu okna program odmawia, nie liczy z zeszłorocznej.
     Regula(
         klucz=MINIMALNE_WYNAGRODZENIE,
         wartosc=Decimal("4806.00"),
@@ -377,7 +380,6 @@ REGULY: tuple[Regula, ...] = (
             "systemie ubezpieczeń społecznych, t.j. Dz.U. 2026 poz. 1474), "
             "czyli 48,06 zł (§ 1 rozporządzenia, Dz.U. 2025 poz. 1242)."
         ),
-        zakres=ZAKRES_INFORMACYJNY,
     ),
     Regula(
         klucz=MINIMALNE_WYNAGRODZENIE,
@@ -392,7 +394,6 @@ REGULY: tuple[Regula, ...] = (
             "systemie ubezpieczeń społecznych), czyli 49,50 zł (§ 1 "
             "rozporządzenia, Dz.U. 2026 poz. 1213)."
         ),
-        zakres=ZAKRES_INFORMACYJNY,
     ),
     Regula(
         klucz=PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ,
@@ -458,7 +459,7 @@ REGULY: tuple[Regula, ...] = (
         klucz=ZUS_PROGNOZOWANE_WYNAGRODZENIE,
         wartosc=Decimal("10033.00"),
         obowiazuje_od=date(2027, 1, 1),
-        obowiazuje_do=None,
+        obowiazuje_do=date(2027, 12, 31),
         zrodlo=(
             "obwieszczenie Ministra Rodziny, Pracy i Polityki Społecznej "
             "z 3.11.2026 r. w sprawie kwoty ograniczenia rocznej podstawy "
@@ -494,7 +495,7 @@ REGULY: tuple[Regula, ...] = (
         klucz=ZUS_KWOTA_OGRANICZENIA_ROCZNEJ,
         wartosc=Decimal("300990.00"),
         obowiazuje_od=date(2027, 1, 1),
-        obowiazuje_do=None,
+        obowiazuje_do=date(2027, 12, 31),
         zrodlo=(
             "obwieszczenie MRiPS z 3.11.2026 r. (M.P. 2026 poz. 1098): "
             "kwota ograniczenia rocznej podstawy wymiaru składek emerytalnych "
@@ -548,7 +549,7 @@ REGULY: tuple[Regula, ...] = (
     # wynosi 3,33%, a ZUS w swoim poradniku (stan prawny 1.01.2026)
     # ogłasza zryczałtowaną stawkę 1,67% obowiązującą od 1.04.2018 —
     # tę ogłoszoną wartość koduje program, a rozjazd 1,665 vs 1,67
-    # odnotowano w WYNIK toru do kontroli.
+    # odnotowano w WYNIK do potwierdzenia.
     Regula(
         klucz=ZUS_STAWKA_WYPADKOWA_DZIALALNOSC,
         wartosc=Decimal("0.0167"),

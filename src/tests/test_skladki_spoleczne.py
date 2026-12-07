@@ -111,7 +111,7 @@ def test_pelny_zus_2026_kwoty_recznie_i_fp(tmp_path: Path):
     assert wynik.chorobowe == Decimal("138.47")
     assert wynik.fp_fs == Decimal("138.47")
     assert wynik.fgsp == Decimal("0.00")
-    # art. 26 ust. 1 pkt 18a: FP/FS nie odliczają od dochodu
+    # art. 26 ust. 1 pkt 2 lit. a ustawy o PIT: FP/FS nie odliczają od dochodu
     assert wynik.odliczenie_pit == Decimal("1788.29")
     # IX.02 DRA: IV.37 + VII.03
     assert wynik.suma_do_zaplaty == Decimal("1926.76")
@@ -277,6 +277,54 @@ def test_mzp_fp_od_podstawy_co_najmniej_minimum(tmp_path: Path):
 
     assert wynik.emerytalne == Decimal("938.13")  # 19,52% × 4806
     assert wynik.fp_fs == Decimal("117.75")
+
+
+def test_preferencyjna_fp_od_podstawy_ponad_minimum(tmp_path: Path):
+    """Preferencyjna podstawa zadeklarowana 5 000,00 zł: art. 259 ust. 1
+    ustawy o rynku pracy (t.j. Dz.U. 2026 poz. 1575) nie wyłącza podstawy
+    z art. 18a u.s.u.s., więc FP/FS powstaje od podstawy ≥ minimalnego
+    wynagrodzenia — 2,45% × 5 000 = 122,50 zł."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 70 00", od=date(2025, 1, 1), podstawa="5000.00")
+    _ulga(conn, okres, "preferencyjne_skladki")
+
+    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-08")
+    conn.close()
+
+    assert wynik.emerytalne == Decimal("976.00")  # 19,52% × 5000
+    assert wynik.fp_fs == Decimal("122.50")  # 2,45% × 5000
+
+
+def test_preferencyjna_fp_od_30_procent_minimum_zero(tmp_path: Path):
+    """Preferencyjna podstawa 1 441,80 zł (30% minimalnego): poniżej progu
+    FP (minimalne wynagrodzenie, art. 259 ust. 2), więc FP/FS zero, choć
+    składki społeczne są."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 70 00", od=date(2025, 1, 1), podstawa="1441.80")
+    _ulga(conn, okres, "preferencyjne_skladki")
+
+    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-08")
+    conn.close()
+
+    assert wynik.emerytalne == Decimal("281.44")  # 19,52% × 1441,80
+    assert wynik.fp_fs == Decimal("0.00")
+
+
+def test_dwa_okresy_0510_rozne_podstawy_odmowa(tmp_path: Path):
+    """Dwa okresy 05 10 w jednym miesiącu z różnymi podstawami
+    deklarowanymi (6 000,00 i 6 500,00 zł): odmowa — program nie wybiera
+    pierwszej podstawy po cichu, bo DRA potrzebuje jednej podstawy na
+    miesiąc (miesiąc ze zmianą podstawy idzie do e-Płatnika)."""
+    conn, uid = _baza(tmp_path)
+    _okres(
+        conn, uid, "05 10 00", od=date(2026, 1, 1), do=date(2026, 8, 10),
+        podstawa="6000.00",
+    )
+    _okres(conn, uid, "05 10 00", od=date(2026, 8, 11), do=None, podstawa="6500.00")
+
+    with pytest.raises(PodatkiError, match="różne zadeklarowane podstawy"):
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-08")
+    conn.close()
 
 
 def test_mzp_podstawa_ponad_gorna_granica_widelok_odmowa(tmp_path: Path):
