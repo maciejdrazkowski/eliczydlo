@@ -1,0 +1,153 @@
+"""Kod QR przelewu (standard ZBP 2D) na stronie „Płatności” (krok 6).
+
+Przycisk w wierszu POST-uje `/platnosci/qr-przelew`, trasa woła TEN SAM
+adapter co okno (`klienci.polecenia.zapisz_kod_qr_przelewu`), a CLI
+(`podatki qr-przelew`) funkcję `uslugi.przelew_qr.generuj` wprost, więc
+bajty odpowiedzi to bajty pliku z CLI, a skutek w bazie to wpis
+`qr_przelew_zapisany` w
+dzienniku zdarzeń. Odmowa domeny (kwota wyrównana, brak rachunku
+składkowego ZUS) to 409 z treścią odmowy i bez pliku.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.pomocnicze_miesiaca import (
+    OKRES,
+    TOKEN,
+    liczba_dziennika,
+    tekst_strony,
+    uruchom_cli,
+)
+
+
+@pytest.fixture(autouse=True)
+def _zbieg_tytulow(baza_ksiegowa):
+    """Zaliczka i składka liczą się tylko przy zbiegu tytułów (kod 05 10)."""
+    from tests.conftest import zasiej_zbieg_tytulow
+
+    zasiej_zbieg_tytulow(baza_ksiegowa)
+
+
+def _zasiej_vat(conn) -> None:
+    """Faktura sprzedaży 1000 netto / 230 VAT w okresie testowym — ten sam
+    zasiew co `tests/test_przelew_qr.py` (P_51 do zapłaty = 230,00 zł)."""
+    from eliczydlo.rejestr_vat import model as rv
+    from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
+
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/9")
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+
+
+def _post(klient, csrf, sciezka, token=TOKEN, **pola):
+    return klient.post(sciezka, data={"csrf": csrf, "token_operacji": token, **pola})
+
+
+def _plik(cfg, rodzaj="vat"):
+    return cfg.sciezka("biezace") / "2026" / "przelewy" / f"{OKRES}-qr-przelew-{rodzaj}.png"
+
+
+@pokrywa_mutacje("zapisz_kod_qr_przelewu")
+def test_kod_qr_jest_bajt_w_bajt_taki_jak_z_cli_i_zostawia_wpis_dziennika(
+    klient, csrf_sesji, ustawienia, podmiot_web, baza_ksiegowa, capsys
+):
+    _zasiej_vat(baza_ksiegowa)
+    przed = liczba_dziennika(baza_ksiegowa, "qr_przelew_zapisany")
+
+    odp = _post(klient, csrf_sesji, "/platnosci/qr-przelew", okres=OKRES, rodzaj="vat")
+
+    assert odp.status_code == 200
+    assert "attachment" in odp.headers["content-disposition"]
+    assert _plik(ustawienia.cfg).name in odp.headers["content-disposition"]
+    assert odp.content.startswith(b"\x89PNG\r\n\x1a\n")
+    assert odp.content == _plik(ustawienia.cfg).read_bytes()
+    # Skutek w bazie: wpis w dzienniku zdarzeń (plik na dysku jest dowodem,
+    # wpis mówi, kiedy i po co go zapisano).
+    assert liczba_dziennika(baza_ksiegowa, "qr_przelew_zapisany") == przed + 1
+
+    # CLI pisze TEN SAM plik tym samym adapterem: bajt w bajt.
+    kod, wyjscie = uruchom_cli(
+        podmiot_web, capsys, "podatki", "qr-przelew", "--okres", OKRES, "--rodzaj", "vat"
+    )
+    assert kod == 0, wyjscie
+    assert odp.content == _plik(ustawienia.cfg).read_bytes()
+
+
+def test_przycisk_jest_w_wierszach_tabeli(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    from tests.web.pomocnicze_miesiaca import zasiej_przychod
+
+    zasiej_przychod(ustawienia.cfg, baza_ksiegowa)
+    odp = klient.get(f"/platnosci?okres={OKRES}")
+    assert odp.status_code == 200
+    tekst = tekst_strony(odp)
+    assert "/platnosci/qr-przelew" in odp.text
+    assert "Kod QR (PNG)" in tekst
+    # Formularze niesie każdy wiersz: okres i rodzaj wracają w polach ukrytych.
+    assert 'name="rodzaj" value="vat"' in odp.text
+
+
+def test_odmowa_bez_rachunku_zus_to_409_bez_pliku(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    from tests.web.pomocnicze_miesiaca import zasiej_przychod
+
+    zasiej_przychod(ustawienia.cfg, baza_ksiegowa)
+    odp = _post(klient, csrf_sesji, "/platnosci/qr-przelew", okres=OKRES, rodzaj="skladka_zdrowotna")
+    assert odp.status_code == 409
+    assert "rachunek_skladkowy" in odp.text and "PUE/eZUS" in odp.text
+    assert not _plik(ustawienia.cfg, "skladka_zdrowotna").exists()
+
+
+def test_odmowa_wyrownanego_zobowiazania_i_zlego_rodzaju(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    # VAT bez faktury w rejestrze: kwota 0,00 — kod nie powstaje.
+    odp = _post(klient, csrf_sesji, "/platnosci/qr-przelew", okres=OKRES, rodzaj="vat")
+    assert odp.status_code == 409
+    assert "nie powstanie" in odp.text
+    assert not _plik(ustawienia.cfg).exists()
+
+    zly = _post(klient, csrf_sesji, "/platnosci/qr-przelew", okres=OKRES, rodzaj="nie-ma-takiego")
+    assert zly.status_code == 409
+    assert "nieznany" in zly.text
+
+
+def test_zle_wejscie_i_tylko_post(klient, csrf_sesji):
+    assert _post(klient, csrf_sesji, "/platnosci/qr-przelew", okres="").status_code == 400
+    assert _post(klient, csrf_sesji, "/platnosci/qr-przelew", okres="x").status_code == 400
+    assert _post(klient, csrf_sesji, "/platnosci/qr-przelew", okres=OKRES, rodzaj="").status_code == 400
+    assert _post(
+        klient, csrf_sesji, "/platnosci/qr-przelew", token="krotki", okres=OKRES, rodzaj="vat"
+    ).status_code == 400
+    assert klient.get("/platnosci/qr-przelew").status_code == 405
+
+
+def test_bez_csrf_odmowa(klient, csrf_sesji):
+    odp = klient.post(
+        "/platnosci/qr-przelew",
+        data={"token_operacji": TOKEN, "okres": OKRES, "rodzaj": "vat"},
+    )
+    assert odp.status_code in (400, 403)
+
+
+def test_odmowa_domeny_nie_dotyka_odczytu_kroku_6(
+    klient, csrf_sesji, ustawienia, podmiot_web, baza_ksiegowa, capsys
+):
+    """Po odmowie kodu QR (składka bez NRS) odczyt kroku 6 na stronie
+    pozostaje — strona nie chowa tabeli zobowiązań, odmowa dotyczy jednej
+    pozycji, nie widoku (odpowiednik `_blad_kodu_qr` w oknie)."""
+    from tests.web.pomocnicze_miesiaca import zasiej_przychod
+
+    zasiej_przychod(ustawienia.cfg, baza_ksiegowa)
+    assert _post(
+        klient, csrf_sesji, "/platnosci/qr-przelew", okres=OKRES, rodzaj="skladka_zdrowotna"
+    ).status_code == 409
+    odp = klient.get(f"/platnosci?okres={OKRES}")
+    assert odp.status_code == 200
+    tekst = tekst_strony(odp)
+    assert "Składka zdrowotna" in tekst
+    # i kod dla VAT z zasianego przychodu nadal powstaje po odmowie składki
+    _zasiej_vat(baza_ksiegowa)
+    kod, wyjscie = uruchom_cli(
+        podmiot_web, capsys, "podatki", "qr-przelew", "--okres", OKRES, "--rodzaj", "vat"
+    )
+    assert kod == 0, wyjscie
+    assert "Zapisano" in wyjscie

@@ -85,6 +85,19 @@ def _oczysc_nip(nip: str) -> str:
     return oczyszczony
 
 
+def suma_kontrolna(korpus: str) -> str:
+    """Dwie cyfry kontrolne ISO 7064 MOD 97-10 dla 24-cyfrowego korpusu
+    NRB — ta sama arytmetyka, którą liczy `numer`, wyłożona osobno, żeby
+    kod QR przelewu (`podatki.przelew_qr`) sprawdzał nią rachunek
+    przepisany z e-Płatnika (rachunek składkowy ZUS): przepisanie z
+    omyłką ma odmówić zanim numer trafi do kodu kierującego przelew.
+    Korpus przychodzi już zwalidowany na 24 cyfry — `numer` składa go
+    sam, a `przelew_qr` sprawdza długość przed wołaniem; sama arytmetyka
+    nie ma tu drugiej odmowy."""
+    do_kontroli = int(korpus + _KRAJ_PL_I_ZERA)
+    return f"{98 - (do_kontroli % 97):02d}"
+
+
 def numer(nip: str) -> str:
     """Mikrorachunek podatkowy (26 znaków NRB z prefiksem `PL`, bez
     spacji) dla podatnika o danym NIP.
@@ -100,9 +113,7 @@ def numer(nip: str) -> str:
         + nip_oczyszczony
         + "00"
     )
-    do_kontroli = int(korpus + _KRAJ_PL_I_ZERA)
-    cyfra_kontrolna = 98 - (do_kontroli % 97)
-    return f"PL{cyfra_kontrolna:02d}{korpus}"
+    return f"PL{suma_kontrolna(korpus)}{korpus}"
 
 
 def numer_z_odstepami(nip: str) -> str:

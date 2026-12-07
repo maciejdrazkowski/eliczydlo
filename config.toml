@@ -57,16 +57,6 @@ model_sprzedazy = "B2B_B2G"
 # przyjęciu zgłoszenia VAT-R przez urząd.
 status_vat = "czynny"
 
-[zus]
-# Producent programu w nagłówku pliku KEDU deklaracji ZUS DRA (pole
-# program/producent): ZUS widzi z pliku, jakim programem powstała
-# deklaracja, więc instancja firmy wpisuje tu domenę swojej firmy.
-# Bez wpisu program wysyła wartość projektu eLiczydło: "eliczydlo.pl"
-# (patrz core.config.zus_producent_programu; schema KEDU ogranicza pole
-# do 1-64 znaków, a wartość zła albo za długa to odmowa przy odczycie
-# configu, zanim plik DRA powstanie).
-# producent_programu = "kowalski.example"
-
 [sciezki]
 # Wszystkie ścieżki względne wobec katalogu głównego repo.
 baza_danych = "dane/eliczydlo.db"
@@ -154,6 +144,23 @@ aktywny = true  # wysyłka zablokowana, dopóki rclone_remote_crypt nie istnieje
 # Lista NIP-ów obecnego i byłych (z tego samego roku) pracodawców podatnika: core.stop_9a wymaga jej
 # sprawdzenia i wymuszonego potwierdzenia przy księgowaniu faktury sprzedaży na taki NIP.
 nip_pracodawcow = []
+
+[zus]
+# Producent programu w nagłówku pliku KEDU deklaracji ZUS DRA (pole
+# program/producent): ZUS widzi z pliku, jakim programem powstała
+# deklaracja, więc instancja firmy wpisuje tu domenę swojej firmy.
+# Bez wpisu program wysyła wartość projektu eLiczydło: "eliczydlo.pl"
+# (patrz core.config.zus_producent_programu; schema KEDU ogranicza pole
+# do 1-64 znaków, a wartość zła albo za długa to odmowa przy odczycie
+# configu, zanim plik DRA powstanie).
+# producent_programu = "kowalski.example"
+
+# Numer rachunku składkowego (NRS) płatnika w ZUS — nadaje go ZUS indywidualnie, jeden
+# rachunek na wszystkie składki, także zdrowotną (przepisz z decyzji ZUS albo z PUE/eZUS;
+# poniżej puste, żeby nie wyglądał na prawdziwy). Kod QR przelewu składki zdrowotnej
+# (`podatki qr-przelew --rodzaj skladka_zdrowotna`) odmawia, dopóki pole jest puste;
+# program numeru nie wylicza i nie zgaduje.
+rachunek_skladkowy = ""
 
 [jpk]
 # Kwota przychodu z zeznania PIT za 2024 r. — dane autoryzujące do bramki JPK_V7M (autoryzacja bez

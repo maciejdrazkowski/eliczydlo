@@ -80,6 +80,8 @@ MAPA: dict[str, Wpis] = {
     "zapisz_wydruk_zaliczki": Wpis("podatki", "3"),
     "zapisz_wydruk_pit36l": Wpis("podatki", "3"),
     "zapisz_wydruk_skladki": Wpis("podatki", "3"),
+    # --- plik PNG z kodem QR przelewu (standard ZBP 2D), ekran kroku 6 ---
+    "zapisz_kod_qr_przelewu": Wpis("platnosci_miesiaca", "3"),
     # --- plik XML zeznania PIT-36L ---
     "zapisz_xml_pit36l": Wpis("podatki", "3"),
     # --- plik DRA w KEDU 5.7 i odnotowanie jego złożenia ---

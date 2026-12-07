@@ -6082,6 +6082,42 @@ def _polecenie_podatki_wydruk_skladki(args: argparse.Namespace) -> int:
     return 0
 
 
+
+def _polecenie_podatki_qr_przelew(args: argparse.Namespace) -> int:
+    """`podatki qr-przelew --okres RRRR-MM --rodzaj ...`: zapisuje plik PNG
+    z kodem QR przelewu (standard ZBP 2D) dla jednego zobowiązania kroku 6
+    i wypisuje kwotę, odbiorcę, tytuł, ścieżkę oraz SHA-256. Ta sama
+    funkcja i ten sam tekst co w oknie i na stronie
+    (`uslugi.przelew_qr.generuj`). Nieustawiony rachunek składkowy ZUS
+    wychodzi jako BŁĄD KONFIGURACJI, pozostałe odmowy jako ODMOWA — oba
+    kończą polecenie kodem 1 i pliku nie zostawiają."""
+    from eliczydlo.bledy import KonfiguracjaError, PodatkiError
+    from eliczydlo.podatki import stawki as podatki_stawki
+    from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_przelew_qr.generuj(
+            cfg,
+            conn,
+            args.okres,
+            args.rodzaj,
+            kontekst=_kontekst(cfg, f"podatki qr-przelew {args.rodzaj} {args.okres}"),
+        )
+    except KonfiguracjaError as blad:
+        print(f"BŁĄD KONFIGURACJI: {blad}")
+        print("Plik NIE powstał.")
+        return 1
+    except (PodatkiError, podatki_stawki.BrakStawekDlaRokuError) as blad:
+        print(f"ODMOWA: {blad}")
+        print("Plik NIE powstał.")
+        return 1
+    finally:
+        conn.close()
+    print(uslugi_przelew_qr.opis_wyniku(wynik))
+    return 0
+
+
 #: Pola `ustawienia firma --zmien KLUCZ=WARTOŚĆ`: klucz `sekcja.pole`
 #: z `config.toml` -> pole `uslugi.ustawienia.DaneFirmy`, z którego CLI
 #: bierze wartość PRZED zmianą. Ten sam zestaw co `_POLA` ekranu
@@ -9090,6 +9126,23 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="zapisz podsumowanie składki zdrowotnej roku składkowego do pliku",
     )
     wydruk_skladki_parser.add_argument("--miesiac", required=True, metavar="RRRR-MM")
+    qr_przelew_parser = podatki_sub.add_parser(
+        "qr-przelew",
+        help=(
+            "zapisz kod QR przelewu (PNG, standard ZBP 2D) dla zobowiązania "
+            "kroku 6: kwota do zapłaty, mikrorachunek podatkowy albo rachunek "
+            "składkowy ZUS, tytuł z symbolem formularza"
+        ),
+    )
+    qr_przelew_parser.add_argument("--okres", required=True, metavar="RRRR-MM")
+    qr_przelew_parser.add_argument(
+        "--rodzaj",
+        required=True,
+        # Ten sam zbiór, co w `podatki wplata dodaj --rodzaj` wyżej
+        # (i w `podatki.wplaty.RODZAJE`): kod QR powstaje tylko dla
+        # zobowiązań, które krok 6 umie policzyć.
+        choices=["skladka_zdrowotna", "zaliczka_pit", "vat", "zaliczka_cit"],
+    )
 
     duplikat_parser = dokumenty_sub.add_parser(
         "duplikat", help="oznacz dokument jako duplikat innego (nic nie kasuje)"
@@ -9783,6 +9836,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_podatki_ulga_skladkowa(args)
         if args.podatki_polecenie == "wydruk-skladki":
             return _polecenie_podatki_wydruk_skladki(args)
+        if args.podatki_polecenie == "qr-przelew":
+            return _polecenie_podatki_qr_przelew(args)
     if args.polecenie == "dokumenty":
         if getattr(args, "dokumenty_polecenie", None) == "duplikat":
             return _polecenie_dokumenty_duplikat(args)

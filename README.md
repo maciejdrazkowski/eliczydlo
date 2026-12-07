@@ -67,6 +67,7 @@ Składki ZUS program liczy tylko przy zbiegu tytułów do ubezpieczeń: przedsi�
 - kopie zapasowe bazy z szyfrowaniem po stronie klienta (rclone, remote typu `crypt`);
 - rejestr podmiotów: jedna instalacja obsługuje kilka firm, każda ma własną bazę.
 - eksport terminów podmiotu do kalendarza: plik iCalendar (.ics) z przypomnieniem dzień przed, ten sam przez CLI (`rozliczenie kalendarz`), przycisk w oknie i na stronie.
+- kod QR przelewu (standard ZBP 2D) dla zobowiązań miesiąca: PIT-36L, VAT i zaliczka CIT na mikrorachunek podatkowy, składka zdrowotna na rachunek składkowy ZUS (`podatki qr-przelew`, przycisk „Kod QR” przy każdym wierszu kroku 6 w oknie i na stronie); program niczego nie płaci, kod wypełnia przelew w aplikacji banku.
 
 Zasady, na których program stoi: nie zgaduje (brak wymaganej wartości to zatrzymanie z komunikatem), waliduje przed krokiem nieodwracalnym, a status na ekranie traktuje jako deklarację, nie dowód. Szczegóły w `AGENTS.md`.
 
@@ -207,9 +208,10 @@ Najczęstsze grupy: `faktury`, `ksef`, `kpir`, `ksiegi`, `cit`, `podatki`, `jpk`
 ```bash
 python -m eliczydlo --config ../config.toml podatki urzady --szukaj bolesławiec
 python -m eliczydlo --config ../config.toml rozliczenie kalendarz --od 2026-01-01 --do 2026-12-31
+python -m eliczydlo --config ../config.toml podatki qr-przelew --okres 2026-08 --rodzaj vat
 ```
 
-Pierwsze polecenie pokazuje kody i nazwy urzędów skarbowych z oficjalnego wykazu Ministerstwa Finansów (`podatki urzady` bez `--szukaj` wypisuje całość), drugie zapisuje plik iCalendar (.ics) z terminami podmiotu za podany okres w dokumentach bieżącego roku i wypisuje jego ścieżkę.
+Pierwsze polecenie pokazuje kody i nazwy urzędów skarbowych z oficjalnego wykazu Ministerstwa Finansów (`podatki urzady` bez `--szukaj` wypisuje całość), drugie zapisuje plik iCalendar (.ics) z terminami podmiotu za podany okres w dokumentach bieżącego roku i wypisuje jego ścieżkę, trzecie zapisuje kod QR przelewu (PNG, standard ZBP 2D) dla jednego zobowiązania kroku 6 — `--rodzaj` przyjmuje `zaliczka_pit`, `vat`, `zaliczka_cit` albo `skladka_zdrowotna`, a składka wymaga numeru rachunku składkowego w config.toml (`[zus] rachunek_skladkowy`), którego ZUS nie pozwala wyliczyć. To samo robi przycisk „Kod QR” w wierszu zobowiązania na ekranie Płatności (krok 6): w oknie z podglądem obrazu, na stronie z pobraniem PNG; okno i strona wołają ten sam adapter (`klienci.polecenia.zapisz_kod_qr_przelewu`), a CLI tę samą funkcję `uslugi.przelew_qr.generuj` wprost.
 
 **Okno**
 ```bash

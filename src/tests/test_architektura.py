@@ -966,6 +966,13 @@ _R8_JAWNIE_WSPOLNE: dict[str, Callable[[Konfiguracja, sqlite3.Connection], objec
         ostatni_dzien_okresu=date(2027, 2, 28),
         data_wytworzenia=_R8_DZIS,
     ),
+    "rozstrzygnij_odbiorce_urzedu_skarbowego": lambda cfg, conn: uslugi_podatki.rozstrzygnij_odbiorce_urzedu_skarbowego(
+        cfg,
+        conn,
+        pierwszy_dzien_okresu=date(2027, 2, 1),
+        ostatni_dzien_okresu=date(2027, 2, 28),
+        data_wytworzenia=_R8_DZIS,
+    ),
 }
 
 
@@ -1120,11 +1127,14 @@ def test_regula_8_obie_listy_wyczerpuja_publiczne_funkcje_modulu():
         f"  bez przypisania (dopisz do jednej z list, z powodem): {sorted(publiczne - opisane)}\n"
         f"  na liście, a nie ma ich w module (wykreśl): {sorted(opisane - publiczne)}"
     )
-    assert len(_R8_POD_BRAMA) == 20 and len(_R8_JAWNIE_WSPOLNE) == 5, (
+    assert len(_R8_POD_BRAMA) == 20 and len(_R8_JAWNIE_WSPOLNE) == 6, (
         "Zestawienie wylicza 19 funkcji pod bramą i 5 jawnie wspólnych; "
-        "zeznanie PIT-36L w XML dokłada `zeznanie_pit36l_xml` pod bramę — "
-        "zmiana tych liczb jest decyzją wymagającą uzasadnienia, nie "
-        "poprawką w teście."
+        "zeznanie PIT-36L w XML dokłada `zeznanie_pit36l_xml` pod bramę, a "
+        "warstwa maszynowa rozstrzygnięcia odbiorcy dokłada "
+        "`rozstrzygnij_odbiorce_urzedu_skarbowego` do wspólnych (opakowanie "
+        "ekranowe jest już na liście, QR woła tę samą precedencję dla obu "
+        "form prawnych) — zmiana tych liczb jest decyzją wymagającą "
+        "uzasadnienia, nie poprawką w teście."
     )
 
 

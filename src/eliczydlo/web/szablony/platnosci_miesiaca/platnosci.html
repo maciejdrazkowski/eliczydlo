@@ -1,5 +1,5 @@
 {% extends "baza.html" %}
-{% from "wspolne/makra.html" import komunikat with context %}
+{% from "wspolne/makra.html" import komunikat, przycisk_pobrania with context %}
 {% from "rozliczenie/_wspolne.html" import wybor_okresu %}
 {% block tytul %}Płatności miesiąca{% endblock %}
 {% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/rozliczenie.css') }}">{% endblock %}
@@ -38,7 +38,7 @@
     {% endif %}
     <div class="tabela-przewijana">
       <table class="tabela" id="platnosci-miesiaca">
-        <thead><tr><th scope="col">Podatek / składka</th><th scope="col" class="liczba">Kwota do zapłaty</th><th scope="col" class="liczba">Zapłacono</th><th scope="col">Termin płatności</th><th scope="col">Odbiorca</th><th scope="col">Rachunek / mikrorachunek</th><th scope="col">Tytuł przelewu</th><th scope="col">Status</th></tr></thead>
+        <thead><tr><th scope="col">Podatek / składka</th><th scope="col" class="liczba">Kwota do zapłaty</th><th scope="col" class="liczba">Zapłacono</th><th scope="col">Termin płatności</th><th scope="col">Odbiorca</th><th scope="col">Rachunek / mikrorachunek</th><th scope="col">Tytuł przelewu</th><th scope="col">Status</th><th scope="col">Kod QR</th></tr></thead>
         <tbody>
         {% for w in dane.wiersze %}
           <tr>
@@ -50,11 +50,13 @@
             <td data-label="Rachunek / mikrorachunek">{{ w.rachunek }}</td>
             <td data-label="Tytuł przelewu">{{ w.tytul }}</td>
             <td data-label="Status"><span class="plakietka plakietka-{{ w.status_rodzaj }}">{{ w.status }}</span></td>
+            <td data-label="Kod QR">{{ przycisk_pobrania("/platnosci/qr-przelew", w.token_qr, "Kod QR (PNG)", [("okres", okres), ("rodzaj", w.rodzaj)]) }}</td>
           </tr>
         {% endfor %}
         </tbody>
       </table>
     </div>
+    <p class="podtytul">Kod QR wypełnia przelew w aplikacji banku (standard ZBP 2D): kwota „do zapłaty”, mikrorachunek podatkowy albo rachunek składkowy ZUS. Plik zapisuje się też w dokumentach bieżącego roku, obok potwierdzeń przelewów.</p>
   {% endif %}
 </section>
 {% endif %}

@@ -50,16 +50,6 @@ pierwsza_sprzedaz_wystawiona = false
 model_sprzedazy = "B2B_B2G"
 status_vat = "czynny"  # "niezarejestrowany" | "czynny"
 
-[zus]
-# Producent programu w nagłówku pliku KEDU deklaracji ZUS DRA (pole
-# program/producent): ZUS widzi z pliku, jakim programem powstała
-# deklaracja, więc instancja firmy wpisuje tu domenę swojej firmy.
-# Bez wpisu program wysyła wartość projektu eLiczydło: "eliczydlo.pl"
-# (patrz core.config.zus_producent_programu; schema KEDU ogranicza pole
-# do 1-64 znaków, a wartość zła albo za długa to odmowa przy odczycie
-# configu, zanim plik DRA powstanie).
-# producent_programu = "kowalski.example"
-
 [sciezki]
 # Względem /var/lib/eliczydlo. Bez klucza `xsd`: program bierze schemy spakowane w kole
 # (`core.config.SCHEMATY_XSD_DOMYSLNE`), a laptopowa ścieżka do src/ nie istnieje na serwerze.
@@ -144,6 +134,22 @@ aktywny = true
 [podatki]
 # DO UZUPEŁNIENIA (jak na laptopie) — NIP-y pracodawców, art. 9a ust. 3 PIT.
 nip_pracodawcow = []
+
+[zus]
+# Producent programu w nagłówku pliku KEDU deklaracji ZUS DRA (pole
+# program/producent): ZUS widzi z pliku, jakim programem powstała
+# deklaracja, więc instancja firmy wpisuje tu domenę swojej firmy.
+# Bez wpisu program wysyła wartość projektu eLiczydło: "eliczydlo.pl"
+# (patrz core.config.zus_producent_programu; schema KEDU ogranicza pole
+# do 1-64 znaków, a wartość zła albo za długa to odmowa przy odczycie
+# configu, zanim plik DRA powstanie).
+# producent_programu = "kowalski.example"
+
+# DO UZUPEŁNIENIA przy wdrożeniu — numer rachunku składkowego (NRS), który ZUS nadaje
+# płatnikowi indywidualnie; jeden rachunek na wszystkie składki, także zdrowotną.
+# Przepisz go z decyzji ZUS albo z PUE/eZUS. Kod QR przelewu składki zdrowotnej
+# odmawia dopóki pole jest puste; program numeru nie wylicza.
+rachunek_skladkowy = ""
 
 [jpk]
 # DO UZUPEŁNIENIA przy wdrożeniu — przed pierwszą wysyłką JPK. Token e-bramki to sekret:

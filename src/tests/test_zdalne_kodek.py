@@ -65,7 +65,7 @@ ADAPTERY_ZDALNE = (
     "zapisz_dra_kedu", "odnotuj_zlozenie_dra_kedu", "zapisz_xml_pit36l", "zapisz_kalendarz",
     "rozstrzygnij_probe_ksef", "rozstrzygnij_probe_ksef_recznie",
     "wystaw_fakture_z_formularza", "zapisz_wydruk_zaliczki", "zapisz_wydruk_skladki",
-    "zapisz_wplate", "usun_wplate", "zapisz_wydruk_pit36l",
+    "zapisz_wplate", "usun_wplate", "zapisz_wydruk_pit36l", "zapisz_kod_qr_przelewu",
     "wyslij_zeznanie_testowo_edeklaracje", "zapisz_plik_zeznania_z_bajtow",
     "zapisz_profil_podatkowy", "zaplanuj_zmiane_profilu_podatkowego",
     "zapisz_profil_ubezpieczonego", "zapisz_okres_ubezpieczenia", "zapisz_ulge_skladkowa",

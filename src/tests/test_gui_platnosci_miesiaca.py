@@ -28,6 +28,7 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.screens.platnosci_miesiaca import (
     _ETYKIETY_STATUSU,
+    _INDEKS_KOD_QR,
     _INDEKS_NAZWA,
     _INDEKS_ODBIORCA,
     _POL_PLATNOSCI,
@@ -63,7 +64,7 @@ def _cfg(tmp_path, *, kod_urzedu_skarbowego: str | None = KOD_URZEDU_W_WYKAZIE) 
                 "email": "test@example.com",
             },
             "dzialalnosc": {"data_rozpoczecia": date(ROK, 7, 14)},
-            "sciezki": {"eksport": "eksport", "baza_danych": "test.db"},
+            "sciezki": {"eksport": "eksport", "baza_danych": "test.db", "biezace": "biezace"},
             "ksef": {"srodowisko_domyslne": "test"},
             "podatki": {},
             "jpk": jpk,
@@ -332,6 +333,121 @@ def test_podmiot_zmieniony_w_trakcie_ladowania_zdejmuje_zaslone(qtbot, tmp_path,
         ekran._podmiot_zmieniony(NIP_TESTOWY)
 
         assert ekran._zajetosc.isHidden()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+# --- Kod QR ----------------------------------------------------------------
+
+
+def _zasiej_vat_okresu(sciezka_bazy) -> None:
+    """Faktura sprzedaży 1000 netto / 230 VAT w `OKRES` — pozycja VAT kroku 6
+    dostaje kwotę „do zapłaty” 230,00 zł (zasiew jak w `test_przelew_qr.py`)."""
+    from eliczydlo.rejestr_vat import model as rv
+    from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/8", data="2026-08-05")
+        rv.zasilanie_sprzedaz(conn, faktura_id)
+    finally:
+        conn.close()
+
+
+def test_adapter_zapisz_kod_qr_przelewu_zapisuje_png(tmp_path, conn, kontekst):
+    """`gui.polecenia.zapisz_kod_qr_przelewu` to TEN SAM adapter, który woła
+    strona (CLI idzie wprost do `uslugi.przelew_qr.generuj`): plik PNG w
+    szufladzie przelewów, wynik `KodPrzelewu` bez przerabiania po drodze."""
+    from eliczydlo.rejestr_vat import model as rv
+    from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
+
+    cfg = _cfg(tmp_path)
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/8", data="2026-08-05")
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+
+    wynik = polecenia.zapisz_kod_qr_przelewu(cfg, conn, OKRES, "vat", kontekst=kontekst)
+
+    assert wynik.okres == OKRES and wynik.rodzaj == "vat"
+    assert wynik.sciezka.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+    assert wynik.sciezka == tmp_path / "biezace" / "2026" / "przelewy" / f"{OKRES}-qr-przelew-vat.png"
+
+
+def test_przycisk_kod_qr_zapisuje_png_i_pokazuje_podglad(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    from PySide6.QtCore import Qt
+
+    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    try:
+        _zasiej_vat_okresu(sciezka_bazy)
+        ekran = EkranPlatnosciMiesiaca(cfg, watek)
+        qtbot.addWidget(ekran)
+        _pokaz_i_czekaj(qtbot, ekran)
+
+        pokazane = []
+
+        class AtrapkaDialogu:
+            def __init__(self, wynik, *, tryb_zdalny, parent=None, obraz=None):
+                self.wynik = wynik
+                self.tryb_zdalny = tryb_zdalny
+                pokazane.append(self)
+
+            def exec(self):
+                return 0
+
+        monkeypatch.setattr(
+            "eliczydlo.gui.screens.platnosci_miesiaca._KodQRDialog", AtrapkaDialogu
+        )
+        wiersz_vat = next(
+            w
+            for w in range(ekran._tabela.rowCount())
+            if ekran._tabela.item(w, _INDEKS_NAZWA).text() == "VAT"
+        )
+        przycisk = ekran._tabela.cellWidget(wiersz_vat, _INDEKS_KOD_QR)
+        assert przycisk is not None
+        qtbot.mouseClick(przycisk, Qt.MouseButton.LeftButton)
+        qtbot.waitUntil(lambda: bool(pokazane), timeout=5000)
+
+        plik = tmp_path / "biezace" / "2026" / "przelewy" / f"{OKRES}-qr-przelew-vat.png"
+        assert pokazane[0].tryb_zdalny is False
+        assert pokazane[0].wynik.sciezka == plik
+        assert plik.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+        # przycisk wrócił do stanu aktywnego po zapisie
+        assert przycisk.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_odmowa_kodu_qr_nie_czysci_tabeli_i_zwraca_przycisk(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Brak rachunku składkowego w configu to odmowa JEDNEJ pozycji: okno
+    komunikatu to pokazuje, ale tabela zobowiązań kroku 6 zostaje, a
+    przyciski „Kod QR" wracają — odmowa nie kasuje wyniku odczytu."""
+    from PySide6.QtCore import Qt
+
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    try:
+        ekran = EkranPlatnosciMiesiaca(cfg, watek)
+        qtbot.addWidget(ekran)
+        _pokaz_i_czekaj(qtbot, ekran)
+
+        komunikaty = []
+        monkeypatch.setattr(
+            "eliczydlo.gui.screens.platnosci_miesiaca.pokaz_blad_domenowy",
+            lambda rodzic, wyjatek: komunikaty.append(wyjatek),
+        )
+        wiersz_skladki = next(
+            w
+            for w in range(ekran._tabela.rowCount())
+            if ekran._tabela.item(w, _INDEKS_NAZWA).text() == "Składka zdrowotna"
+        )
+        przycisk = ekran._tabela.cellWidget(wiersz_skladki, _INDEKS_KOD_QR)
+        assert przycisk is not None
+        qtbot.mouseClick(przycisk, Qt.MouseButton.LeftButton)
+        qtbot.waitUntil(lambda: bool(komunikaty), timeout=5000)
+
+        assert "rachunek_skladkowy" in str(komunikaty[0])
+        assert ekran._tabela.rowCount() == 3
+        assert przycisk.isEnabled()
     finally:
         watek.zatrzymaj()
         watek.wait()
