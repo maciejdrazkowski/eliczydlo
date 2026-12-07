@@ -186,6 +186,22 @@ RYCZALT_STAWKA_PKT_5 = "ryczalt_stawka_pkt_5"
 RYCZALT_STAWKA_PKT_6 = "ryczalt_stawka_pkt_6"
 RYCZALT_STAWKA_PKT_7 = "ryczalt_stawka_pkt_7"
 
+#: Odsetki ustawowe za opóźnienie w transakcjach handlowych dla
+#: dłużnika, który NIE jest podmiotem publicznym będącym podmiotem
+#: leczniczym — art. 4 pkt 3 lit. b ustawy o przeciwdziałaniu nadmiernym
+#: opóźnieniom w transakcjach handlowych (suma stopy referencyjnej NBP
+#: i dziesięciu punktów procentowych), wysokość ogłaszana co pół roku
+#: obwieszczeniem Ministra w Monitorze Polskim (art. 11c tej ustawy).
+#: Odmiana z podmiotem leczniczym (art. 4 pkt 3 lit. a, o osiem punktów
+#: procentowych mniej) ma osobne stawki w każdym obwieszczeniu i świadomie
+#: nie ma klucza: program wytwarza wezwania wierzyciela z faktur własnej
+#: sprzedaży, a o tym, że dłużnikiem jest podmiot publiczny leczniczy,
+#: rozstrzyga człowiek, nie odczyt faktury. Wariant informacyjny: odsetki
+#: wchodzą do dokumentu wezwania, żadna kwota podatkowa i żaden stempel
+#: miesiąca nie zależy od tej reguły. Okna są PÓŁROCZNE, dokładnie jak
+#: okna obwieszczeń (1 stycznia do 30 czerwca, 1 lipca do 31 grudnia).
+ODSETEKI_HANDLOWE_STOPA = "odsetki_handlowe_stopa"
+
 REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=PIT_LINIOWY_STAWKA,
@@ -700,6 +716,75 @@ REGULY: tuple[Regula, ...] = (
         ),
         zakres=ZAKRES_INFORMACYJNY,
     ),
+    Regula(
+        klucz=ODSETEKI_HANDLOWE_STOPA,
+        wartosc=Decimal("0.1575"),
+        obowiazuje_od=date(2025, 1, 1),
+        obowiazuje_do=date(2025, 6, 30),
+        zrodlo=(
+            "obwieszczenie Ministra Rozwoju i Technologii z 19.12.2024 r. "
+            "w sprawie wysokości odsetek ustawowych za opóźnienie w "
+            "transakcjach handlowych (M.P. 2024 poz. 1106), wydane na "
+            "podstawie art. 11c ustawy o przeciwdziałaniu nadmiernym "
+            "opóźnieniom w transakcjach handlowych (t.j. Dz.U. 2023 "
+            "poz. 1790), pkt 2: 15,75% w stosunku rocznym dla transakcji, "
+            "w których dłużnikiem nie jest podmiot publiczny będący "
+            "podmiotem leczniczym. Sprawdzone 07.12.2026 w tekście "
+            "obwieszczenia z API ELI (api.sejm.gov.pl/eli/acts/MP/2024/1106)"
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+    ),
+    Regula(
+        klucz=ODSETEKI_HANDLOWE_STOPA,
+        wartosc=Decimal("0.1525"),
+        obowiazuje_od=date(2025, 7, 1),
+        obowiazuje_do=date(2025, 12, 31),
+        zrodlo=(
+            "obwieszczenie Ministra Rozwoju i Technologii z 20.06.2025 r. "
+            "w sprawie wysokości odsetek ustawowych za opóźnienie w "
+            "transakcjach handlowych (M.P. 2025 poz. 602), pkt 2: 15,25% "
+            "w stosunku rocznym dla transakcji, w których dłużnikiem nie "
+            "jest podmiot publiczny będący podmiotem leczniczym. "
+            "Sprawdzone 07.12.2026 w tekście obwieszczenia z API ELI "
+            "(api.sejm.gov.pl/eli/acts/MP/2025/602)"
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+    ),
+    Regula(
+        klucz=ODSETEKI_HANDLOWE_STOPA,
+        wartosc=Decimal("0.14"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=date(2026, 6, 30),
+        zrodlo=(
+            "obwieszczenie Ministra Finansów i Gospodarki z 11.12.2025 r. "
+            "w sprawie wysokości odsetek ustawowych za opóźnienie w "
+            "transakcjach handlowych (M.P. 2025 poz. 1257), pkt 2: 14% "
+            "w stosunku rocznym dla transakcji, w których dłużnikiem nie "
+            "jest podmiot publiczny będący podmiotem leczniczym. "
+            "Sprawdzone 07.12.2026 w tekście obwieszczenia z API ELI "
+            "(api.sejm.gov.pl/eli/acts/MP/2025/1257)"
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+    ),
+    Regula(
+        klucz=ODSETEKI_HANDLOWE_STOPA,
+        wartosc=Decimal("0.1375"),
+        obowiazuje_od=date(2026, 7, 1),
+        obowiazuje_do=date(2026, 12, 31),
+        zrodlo=(
+            "obwieszczenie Ministra Finansów i Gospodarki z 22.06.2026 r. "
+            "w sprawie wysokości odsetek ustawowych za opóźnienie w "
+            "transakcjach handlowych (M.P. 2026 poz. 642), pkt 2: 13,75% "
+            "w stosunku rocznym dla transakcji, w których dłużnikiem nie "
+            "jest podmiot publiczny będący podmiotem leczniczym. Okno kończy "
+            "się 31.12.2026, bo obwieszczenie na 1.01.2027 nie zostało "
+            "jeszcze ogłoszone (stan na 07.12.2026) — rejestr nie zgaduje "
+            "stawki na okres bez obwieszczenia. Sprawdzone 07.12.2026 "
+            "w tekście obwieszczenia z API ELI "
+            "(api.sejm.gov.pl/eli/acts/MP/2026/642)"
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+    ),
 )
 
 #: Gdzie wziąć wartość klucza, gdy na pytany dzień jej brakuje. Jedno
@@ -769,6 +854,14 @@ GDZIE_SZUKAC: dict[str, str] = {
     RYCZALT_STAWKA_PKT_5: "art. 12 ust. 1 pkt 5 ustawy o zryczałtowanym podatku dochodowym (stawka 8,5%)",
     RYCZALT_STAWKA_PKT_6: "art. 12 ust. 1 pkt 6 ustawy o zryczałtowanym podatku dochodowym (stawka 5,5%)",
     RYCZALT_STAWKA_PKT_7: "art. 12 ust. 1 pkt 7 ustawy o zryczałtowanym podatku dochodowym (stawka 3%)",
+    ODSETEKI_HANDLOWE_STOPA: (
+        "obwieszczenie w sprawie wysokości odsetek ustawowych za "
+        "opóźnienie w transakcjach handlowych (Monitor Polski, na "
+        "podstawie art. 11c ustawy o przeciwdziałaniu nadmiernym "
+        "opóźnieniom w transakcjach handlowych); stawka dla transakcji, "
+        "w których dłużnikiem nie jest podmiot publiczny będący podmiotem "
+        "leczniczym — pkt 2 obwieszczenia"
+    ),
 }
 
 
