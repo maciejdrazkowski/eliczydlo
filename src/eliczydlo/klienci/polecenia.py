@@ -707,6 +707,7 @@ def wystaw_fakture_z_planu(
     potwierdzono_9a: bool = False,
     tryb: TrybWystawienia = "online",
     data_wystawienia_nadpisana: date | None = None,
+    data_sprzedazy_nadpisana: date | None = None,
     http: httpx.Client | None = None,
 ) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
     """Zatwierdzenie planu (`plan_faktury`, stan `czeka`) — JEDYNA droga
@@ -719,18 +720,20 @@ def wystaw_fakture_z_planu(
        blokuje do jawnego rozstrzygnięcia, `wystawiona` już ma numer);
     2. data wystawienia planu inna niż dzisiejsza BEZ jawnego
        `data_wystawienia_nadpisana` (odpowiednik `--data` w `faktury
-       wystaw`; nadpisanie przesuwa też datę sprzedaży, jeśli plan miał
-       ją równą dacie wystawienia — to domyślne daty programu, nie
-       zgadywanie);
-    3. zamknięty miesiąc przychodu na torze KPiR
-       (`uslugi.kartoteka.wymagaj_otwartego_miesiaca_przychodu`);
+       wystaw`). Nadpisanie daty wystawienia NIE rusza daty sprzedaży:
+       ta zmienia się tylko przez `data_sprzedazy_nadpisana` (art. 14
+       ust. 1c PIT liczy przychód z wcześniejszej z tych dat);
+    3. zamknięty miesiąc przychodu i brak remanentu roku na torze KPiR
+       (`uslugi.kartoteka.wymagaj_ksiegowania_przychodu_przed_numerem`);
     4. cały formularz i GTU (`_przygotuj_dane_z_formularza`), art. 9a
        i rachunek własny — w `wystaw_fakture`.
 
     Przed numerem sprawdza się też tor ksiąg handlowych (odmowa planu, kod
-    `kartoteka.plan_ksiegi_handlowe`) i art. 9a (`core.stop_9a`): oba przed
-    oznaczeniem planu jako `wystawiana`, bo blokada po oznaczeniu zostawiałaby
-    plan zablokowany zamiast czekającego.
+    `kartoteka.plan_ksiegi_handlowe`) oraz wspólne sprawdzenie przedstartowe
+    `uslugi.faktury.sprawdz_przed_numerem` (art. 9a, rachunek własny, `[faktura]`
+    w configu, otwarta próba KSeF), wszystko przed oznaczeniem planu jako
+    `wystawiana`, bo blokada po oznaczeniu zostawiałaby plan zablokowany zamiast
+    czekającego.
 
     Termin płatności liczy się TUTAJ: liczba dni planu od daty
     wystawienia, która faktycznie idzie na fakturę. Potem plan przechodzi
@@ -739,7 +742,8 @@ def wystaw_fakture_z_planu(
     (numer) albo `odrzucona` (KSeF odmówił). Każda inna awaria po
     oznaczeniu `wystawiana` zostawia plan zablokowany do jawnego
     rozstrzygnięcia (`faktury plan odrzuc`), wzorem otwartej próby KSeF —
-    nigdy druga taka sama faktura."""
+    nigdy druga taka sama faktura. Awaria PRZED wysyłką, bez zapisanej
+    faktury, cofa plan do `czeka` (`cofnij_wystawianie_przed_ksef`)."""
     plan = uslugi_kartoteka.plan_po_id(conn, plan_id)
     if plan.status != "czeka":
         if plan.status == "wystawiana":
@@ -764,8 +768,6 @@ def wystaw_fakture_z_planu(
     pola = dict(plan.pola)
     data_planu = date.fromisoformat(str(pola["data_wystawienia"]))
     if data_wystawienia_nadpisana is not None:
-        if str(pola["data_sprzedazy"]) == str(pola["data_wystawienia"]):
-            pola["data_sprzedazy"] = data_wystawienia_nadpisana.isoformat()
         pola["data_wystawienia"] = data_wystawienia_nadpisana.isoformat()
         data_planu = data_wystawienia_nadpisana
     elif data_planu != date.today():
@@ -777,6 +779,8 @@ def wystaw_fakture_z_planu(
             kod="kartoteka.plan_data_wsteczna",
         )
 
+    if data_sprzedazy_nadpisana is not None:
+        pola["data_sprzedazy"] = data_sprzedazy_nadpisana.isoformat()
     termin = uslugi_kartoteka.termin_z_planu(plan, data_planu)
     try:
         kody_gtu = rv_model.kody_gtu(plan.gtu or "")
@@ -792,9 +796,8 @@ def wystaw_fakture_z_planu(
             "i KSeF. Plan zostaje czekający.",
             kod="kartoteka.plan_ksiegi_handlowe",
         )
-    uslugi_kartoteka.wymagaj_otwartego_miesiaca_przychodu(
+    uslugi_kartoteka.wymagaj_ksiegowania_przychodu_przed_numerem(
         conn,
-        cfg,
         data_sprzedazy=date.fromisoformat(str(pola["data_sprzedazy"])),
         data_wystawienia=data_planu,
     )
@@ -805,7 +808,14 @@ def wystaw_fakture_z_planu(
         pozycje=list(plan.pozycje),
         termin=termin,
     )
-    stop_9a_sprawdz(plan.nabywca_nip, cfg.nip_pracodawcow, potwierdzono=potwierdzono_9a)
+    uslugi_faktury.sprawdz_przed_numerem(
+        cfg,
+        conn,
+        rok=data_planu.year,
+        nabywca_nip=plan.nabywca_nip,
+        potwierdzono_9a=potwierdzono_9a,
+    )
+    migawka = uslugi_kartoteka.migawka_ksef(conn)
     uslugi_kartoteka.oznacz_wystawiana(conn, plan_id, kontekst=kontekst)
     try:
         wynik = wystaw_fakture(
@@ -825,6 +835,9 @@ def wystaw_fakture_z_planu(
         )
     except FakturaOdrzuconaError:
         uslugi_kartoteka.oznacz_odrzucona(conn, plan_id, kontekst=kontekst)
+        raise
+    except Exception:
+        uslugi_kartoteka.cofnij_wystawianie_przed_ksef(conn, plan_id, migawka, kontekst=kontekst)
         raise
     uslugi_kartoteka.oznacz_wystawiona(
         conn,

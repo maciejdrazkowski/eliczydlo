@@ -491,7 +491,14 @@ def test_wystawienie_z_planu_domyka_droge_z_cli_przez_adapter():
     negatywny: `podsumuj_pozycje` to ekran potwierdzenia, którego CLI nie
     woła, więc nie może wejść do drogi z CLI."""
     z_cli = _wolane_w_cli()
-    for nazwa in ("oznacz_wystawiana", "oznacz_wystawiona", "oznacz_odrzucona", "wymagaj_otwartego_miesiaca_przychodu"):
+    for nazwa in (
+        "oznacz_wystawiana",
+        "oznacz_wystawiona",
+        "oznacz_odrzucona",
+        "wymagaj_ksiegowania_przychodu_przed_numerem",
+        "migawka_ksef",
+        "cofnij_wystawianie_przed_ksef",
+    ):
         assert ("eliczydlo.uslugi.kartoteka", nazwa) in z_cli, nazwa
     assert ("eliczydlo.uslugi.kartoteka", "oznacz_wystawiana") not in _wolane_w_pliku(CLI)
     assert ("eliczydlo.faktury.model", "podsumuj_pozycje") not in z_cli

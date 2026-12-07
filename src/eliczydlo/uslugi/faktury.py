@@ -571,6 +571,31 @@ class WynikWystawieniaIZaksiegowania:
     eksport: list[Path]
 
 
+def sprawdz_przed_numerem(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    nabywca_nip: str,
+    potwierdzono_9a: bool,
+) -> None:
+    """Odmowy `wystaw_i_zaksieguj`, które padają PRZED rezerwacją numeru:
+    tor KPiR, zły wpis `[faktura]` w configu (wizualizacja PDF czytana przed
+    KSeF), art. 9a, rachunek własny i otwarta próba KSeF na niedokończonym
+    szkicu. Adapter planu woła to przed oznaczeniem planu jako `wystawiana`;
+    `wystaw_i_zaksieguj` sprawdza to samo przez `wystaw`."""
+    _wymagaj_kpir(cfg)
+    wizualizacja.marka_z_konfiguracji(cfg)
+    faktury_wystaw.sprawdz_przed_numerem(
+        cfg,
+        conn,
+        rok=rok,
+        seria="FV",
+        nabywca_nip=nabywca_nip,
+        potwierdzono_9a=potwierdzono_9a,
+    )
+
+
 def wystaw_i_zaksieguj(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

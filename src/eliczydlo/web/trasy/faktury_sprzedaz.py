@@ -464,14 +464,6 @@ def wystaw_plan(
         parametry: dict[str, Any] = {"plan_id": plan_id, "srodowisko": srodowisko}
         if data_wystawienia.strip():
             parametry["data_wystawienia_nadpisana"] = data_wystawienia.strip()
-        elif str(podglad.plan.pola["data_wystawienia"]) != kon.teraz.date().isoformat():
-            raise HTTPException(
-                status_code=400,
-                detail=(
-                    f"Plan ma datę wystawienia {podglad.plan.pola['data_wystawienia']}, a dziś jest "
-                    f"{kon.teraz.date().isoformat()}. Podaj datę wystawienia albo przygotuj świeży plan."
-                ),
-            )
         try:
             zadanie = kolejka.zlec(
                 kon.conn,

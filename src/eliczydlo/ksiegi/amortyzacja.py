@@ -39,7 +39,7 @@ drugiego (`ksiegi/__init__.py`). Liniowa rata — wartość początkowa razy
 stawka, na dwanaście, z resztą w ostatnim miesiącu — jest tu policzona
 drugi raz i to jest świadome powtórzenie CZTERECH LINII arytmetyki, a
 nie zapożyczenie tysiąca linii ewidencji podatkowej razem z
-`kpir_model._wymagaj_remanent`, którego spółka nie ma czym spełnić.
+`kpir_model.wymagaj_remanent`, którego spółka nie ma czym spełnić.
 Wspólna byłaby wtedy nie arytmetyka, tylko cała ścieżka księgowania.
 
 Ta sama tabela `srodek_trwaly` obsługuje oba tory i to NIE jest sprzeczne

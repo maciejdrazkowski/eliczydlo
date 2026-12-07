@@ -481,6 +481,30 @@ def test_zapis_kontrahenta_reczny_zachowuje_status_vat_i_dziennik(conn):
         )
 
 
+@pytest.mark.parametrize("nip", ["526-000-12-46", " 526 000 12 46 "])
+def test_zapis_kontrahenta_zdejmuje_kreski_i_spacje_z_nip(conn, nip):
+    """MEDIUM 7: NIP z ręki trafia do cache pod tym samym kluczem co NIP z białej
+    listy (10 cyfr), inaczej K_5B nie znajdzie adresu."""
+    from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
+
+    uslugi_kontrahenci.zapisz_kontrahenta(
+        conn, nip=nip, nazwa="Najemca", adres="ul. Najemcy 2", kontekst=kontekst_testowy("dodaj"),
+    )
+    assert [w[0] for w in conn.execute("SELECT nip FROM kontrahenci_cache").fetchall()] == ["5260001246"]
+
+
+@pytest.mark.parametrize("nip", ["52600012", "526000124A", "PL5260001246"])
+def test_zapis_kontrahenta_odmawia_nip_inny_niz_dziesiec_cyfr(conn, nip):
+    from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
+
+    with pytest.raises(ValueError, match="dziesięć cyfr"):
+        uslugi_kontrahenci.zapisz_kontrahenta(
+            conn, nip=nip, nazwa="Najemca", adres="ul. Najemcy 2",
+            kontekst=kontekst_testowy("dodaj"),
+        )
+    assert conn.execute("SELECT COUNT(*) FROM kontrahenci_cache").fetchone()[0] == 0
+
+
 # ---------------------------------------------------------------------
 # CLI: main(argv), ta sama usługa co wiersz poleceń.
 # ---------------------------------------------------------------------
@@ -736,6 +760,21 @@ def test_podobna_przygotowuje_plan_a_wystaw_z_planu_wystawia_i_ksieguje(repo, ca
     assert len(_zapytaj(repo, "SELECT id FROM faktura_sprzedazy")) == 2
 
 
+def test_drugi_plan_podobnej_z_ta_sama_data_i_nabywca_odmawia(repo, capsys):
+    """LOW 12: ponowienie `faktury podobna` z tym samym źródłem, datą i nabywcą,
+    gdy pierwszy plan jeszcze czeka, to odmowa i brak drugiego wiersza planu."""
+    _baza_do_wystawienia(repo, capsys)
+    assert _uruchom(
+        repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", "2026-07-01",
+    ) == 0
+    capsys.readouterr()
+    assert _uruchom(
+        repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", "2026-07-01",
+    ) == 1
+    assert "już czeka" in capsys.readouterr().out
+    assert len(_zapytaj(repo, "SELECT id FROM plan_faktury")) == 1
+
+
 def test_wystaw_z_planu_odmawia_zamknietego_miesiaca_przed_numerem(repo, capsys):
     """M10: miesiąc przychodu planu zamknięty -> odmowa PRZED rezerwacją
     numeru (na zwykłej drodze ta odmowa przychodzi dopiero po KSeF)."""
@@ -767,21 +806,30 @@ def test_wystaw_z_planu_zablokowany_art_9a_przed_numerem(repo, capsys):
     """Art. 9a: nabywca z listy pracodawców blokuje plan PRZED rezerwacją
     numeru i PRZED oznaczeniem planu. Plan zostaje `czeka` (nie `wystawiana`
     bez wyniku) i nie powstaje wiersz faktury; ponowienie wymaga
-    `--potwierdz-9a`, jak przy `faktury wystaw`."""
+    `--potwierdz-9a`, jak przy `faktury wystaw`. Ponowienie z flagą przechodzi
+    i daje `wystawiona`."""
     _baza_do_wystawienia(repo, capsys)
     assert _uruchom(
-        repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", date.today().isoformat(),
+        repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", "2026-07-01",
     ) == 0
     capsys.readouterr()
     with (repo / "config.toml").open("a", encoding="utf-8") as plik:
         plik.write(f'\n[podatki]\nnip_pracodawcow = ["{NIP_NABYWCY}"]\n')
 
     assert _uruchom(
-        repo, "faktury", "wystaw-z-planu", "--plan", "1", "--tryb", "offline",
+        repo, "faktury", "wystaw-z-planu", "--plan", "1", "--data-wystawienia", "2026-07-01",
+        "--tryb", "offline",
     ) == 1
     assert "ZABLOKOWANE" in capsys.readouterr().out
     assert _zapytaj(repo, "SELECT status FROM plan_faktury")[0]["status"] == "czeka"
     assert len(_zapytaj(repo, "SELECT id FROM faktura_sprzedazy")) == 1
+
+    assert _uruchom(
+        repo, "faktury", "wystaw-z-planu", "--plan", "1", "--data-wystawienia", "2026-07-01",
+        "--tryb", "offline", "--potwierdz-9a",
+    ) == 0
+    assert "Wystawiono fakturę FV/2026/2" in capsys.readouterr().out
+    assert _zapytaj(repo, "SELECT status FROM plan_faktury")[0]["status"] == "wystawiona"
 
 
 def test_plan_w_trakcie_blokuje_a_odrzuc_rozstrzyga(repo, capsys):
@@ -929,3 +977,155 @@ def test_cykliczne_dodaj_uruchom_wysyla_tylko_przez_plan(repo, capsys):
     assert _uruchom(repo, "faktury", "cykliczne", "lista", "--aktywne") == 0
     assert "Najem biura" not in capsys.readouterr().out
     assert _uruchom(repo, "faktury", "cykliczne", "wznow", "--id", "1") == 0
+
+
+def _liczniki_przed_numerem(repo: Path) -> tuple[int, int, int]:
+    """Wiersze faktur, prób wysyłki i oznaczeń planu w dzienniku. Odmowa
+    przed numerem i KSeF nie może zmienić żadnego z nich."""
+    return (
+        len(_zapytaj(repo, "SELECT id FROM faktura_sprzedazy")),
+        len(_zapytaj(repo, "SELECT id FROM proba_wysylki_ksef")),
+        len(_zapytaj(
+            repo, "SELECT id FROM dziennik_zdarzen WHERE operacja = 'plan_faktury_wystawianie'"
+        )),
+    )
+
+
+@pytest.mark.parametrize("przypadek", ["rachunek", "faktura_w_configu", "proba_otwarta", "remanent"])
+def test_odmowa_przed_numerem_zostawia_plan_czekajacy(repo, capsys, przypadek):
+    """HIGH 1 i 2 recenzji: każda odmowa, która dawniej padała PO oznaczeniu
+    planu albo PO wysyłce do KSeF, pada teraz przed rezerwacją numeru. Plan
+    zostaje `czeka`, nie ma wiersza faktury, próby wysyłki ani oznaczenia."""
+    from eliczydlo.faktury import numeracja
+    from eliczydlo.ksef import proba as ksef_proba
+
+    data = "2027-01-05" if przypadek == "remanent" else "2026-07-01"
+    _baza_do_wystawienia(repo, capsys)
+    assert _uruchom(repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", data) == 0
+    capsys.readouterr()
+
+    if przypadek == "rachunek":
+        polaczenie = sqlite3.connect(repo / "dane" / "k.db")
+        try:
+            polaczenie.execute("UPDATE rachunek_bankowy SET aktywny = 0")
+            polaczenie.commit()
+        finally:
+            polaczenie.close()
+    elif przypadek == "faktura_w_configu":
+        with (repo / "config.toml").open("a", encoding="utf-8") as plik:
+            plik.write('\n[faktura]\nkolory = ["zielony"]\n')
+    elif przypadek == "proba_otwarta":
+        polaczenie = sqlite3.connect(repo / "dane" / "k.db")
+        oznacz_podmiot(polaczenie)
+        try:
+            szkic = numeracja.zarezerwuj_numer(polaczenie, 2026, "FV")
+            ksef_proba.otworz_probe(polaczenie, szkic.id, szkic.numer, "test")
+            polaczenie.commit()
+        finally:
+            polaczenie.close()
+    # `remanent`: plan z datą 2027, a remanent początkowy jest tylko za 2026.
+
+    przed = _liczniki_przed_numerem(repo)
+    assert _uruchom(
+        repo, "faktury", "wystaw-z-planu", "--plan", "1", "--data-wystawienia", data,
+        "--tryb", "offline",
+    ) == 1
+    assert "BŁĄD" in capsys.readouterr().out
+    assert _zapytaj(repo, "SELECT status FROM plan_faktury")[0]["status"] == "czeka"
+    assert _liczniki_przed_numerem(repo) == przed
+
+
+def test_awaria_po_wysylce_zostawia_plan_wystawiana(repo, capsys, monkeypatch):
+    """Awaria PO tym, jak faktura już istnieje (offline, status `offline`),
+    zostawia plan `wystawiana` do jawnego rozstrzygnięcia: powtórzenie
+    wystawienia wydrukowałoby drugą taką samą fakturę."""
+    from eliczydlo.bledy import KpirError
+    from eliczydlo.uslugi import faktury as uslugi_faktury
+
+    def zaksieguj_padnie(*_argumenty, **_nadpisania):
+        raise KpirError("test: zaksięgowanie przychodu padło po wystawieniu")
+
+    _baza_do_wystawienia(repo, capsys)
+    assert _uruchom(repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", "2026-07-01") == 0
+    capsys.readouterr()
+    monkeypatch.setattr(uslugi_faktury, "zaksieguj_przychod_z_faktury", zaksieguj_padnie)
+    assert _uruchom(
+        repo, "faktury", "wystaw-z-planu", "--plan", "1", "--data-wystawienia", "2026-07-01",
+        "--tryb", "offline",
+    ) == 1
+    assert _zapytaj(repo, "SELECT status FROM plan_faktury")[0]["status"] == "wystawiana"
+    assert len(_zapytaj(repo, "SELECT id FROM faktura_sprzedazy WHERE status = 'offline'")) == 2
+
+
+def test_awaria_przed_wysylka_cofa_plan_do_czekajacego(repo, capsys, monkeypatch):
+    """Awaria PRZED wysyłką, po rezerwacji numeru (szkic `robocza`): plan wraca
+    do `czeka`, a ponowne wystawienie wznawia TEN SAM numer, bez dziury."""
+    from eliczydlo.kontrahenci import bialalista
+
+    def weryfikacja_padnie(*_argumenty, **_nadpisania):
+        raise RuntimeError("test: awaria przed KSeF")
+
+    _baza_do_wystawienia(repo, capsys)
+    assert _uruchom(repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", "2026-07-01") == 0
+    capsys.readouterr()
+    monkeypatch.setattr(bialalista, "sprawdz", weryfikacja_padnie)
+    with pytest.raises(RuntimeError, match="awaria przed KSeF"):
+        _uruchom(
+            repo, "faktury", "wystaw-z-planu", "--plan", "1", "--data-wystawienia", "2026-07-01",
+            "--tryb", "offline",
+        )
+    assert _zapytaj(repo, "SELECT status FROM plan_faktury")[0]["status"] == "czeka"
+    assert len(_zapytaj(repo, "SELECT id FROM proba_wysylki_ksef")) == 0
+    assert [w["numer"] for w in _zapytaj(repo, "SELECT numer FROM faktura_sprzedazy WHERE status = 'robocza'")] == [
+        "FV/2026/2"
+    ]
+
+    monkeypatch.undo()
+    assert _uruchom(
+        repo, "faktury", "wystaw-z-planu", "--plan", "1", "--data-wystawienia", "2026-07-01",
+        "--tryb", "offline",
+    ) == 0
+    assert "Wystawiono fakturę FV/2026/2" in capsys.readouterr().out
+    assert _zapytaj(repo, "SELECT status FROM plan_faktury")[0]["status"] == "wystawiona"
+
+
+def test_data_wystawienia_nie_przesuwa_daty_sprzedazy(repo, capsys):
+    """MEDIUM 6: spóźnione wystawienie zostawia datę sprzedaży z planu (art. 14
+    ust. 1c PIT liczy przychód z wcześniejszej daty). Przesuwa ją dopiero jawne
+    --data-sprzedazy."""
+    _baza_do_wystawienia(repo, capsys)
+    assert _uruchom(repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", "2026-07-01") == 0
+    capsys.readouterr()
+    assert _uruchom(
+        repo, "faktury", "wystaw-z-planu", "--plan", "1", "--data-wystawienia", "2026-07-03",
+        "--tryb", "offline",
+    ) == 0
+    # Plan 1 jest już wystawiony, więc drugi plan z tą samą fakturą jest dozwolony.
+    assert _uruchom(repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", "2026-07-01") == 0
+    capsys.readouterr()
+    assert _uruchom(
+        repo, "faktury", "wystaw-z-planu", "--plan", "2", "--data-wystawienia", "2026-07-03",
+        "--data-sprzedazy", "2026-07-02", "--tryb", "offline",
+    ) == 0
+    faktury = _zapytaj(repo, "SELECT data_wystawienia, data_sprzedazy FROM faktura_sprzedazy ORDER BY id")
+    assert [(w["data_wystawienia"], w["data_sprzedazy"]) for w in faktury][1:] == [
+        ("2026-07-03", "2026-07-01"),
+        ("2026-07-03", "2026-07-02"),
+    ]
+
+
+def test_zla_data_w_argumencie_to_blad_bez_planu(repo, capsys):
+    """MEDIUM 3: zła data w `--data` / `--data-wystawienia` to komunikat BŁĄD,
+    kod 1, bez śladu stosu i bez wiersza planu."""
+    _baza_do_wystawienia(repo, capsys)
+    assert _uruchom(repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", "2026-13-01") == 1
+    assert "BŁĄD" in capsys.readouterr().out
+    assert _uruchom(repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", "2026-07-01") == 0
+    capsys.readouterr()
+    assert _uruchom(
+        repo, "faktury", "wystaw-z-planu", "--plan", "1", "--data-wystawienia", "2026-02-31",
+        "--tryb", "offline",
+    ) == 1
+    assert "BŁĄD" in capsys.readouterr().out
+    assert len(_zapytaj(repo, "SELECT id FROM plan_faktury")) == 1
+    assert _zapytaj(repo, "SELECT status FROM plan_faktury")[0]["status"] == "czeka"

@@ -116,7 +116,7 @@ def test_ostrzezenie_bialej_listy_trafia_na_terminal_bez_wewnetrznego_print(repo
         == 0
     )
     # Ksiegowanie przychodu z faktury wymaga remanentu poczatkowego
-    # jako pozycji nr 1 ksiegi (kpir/model.py::_wymagaj_remanent) —
+    # jako pozycji nr 1 ksiegi (kpir/model.py::wymagaj_remanent) —
     # bez zwiazku z bialej listy VAT, warunek wstepny kazdego
     # ksiegowania przez CLI w swiezej bazie.
     assert (

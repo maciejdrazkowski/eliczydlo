@@ -256,8 +256,8 @@ def zaksieguj_odpis(conn: sqlite3.Connection, srodek_trwaly_id: int, miesiac: st
         kwota = pozycja_planu.kwota
 
         rok = int(miesiac[:4])
-        kpir_model._wymagaj_remanent(conn, rok)
-        kpir_model._wymagaj_miesiac_otwarty(conn, miesiac)
+        kpir_model.wymagaj_remanent(conn, rok)
+        kpir_model.wymagaj_miesiac_otwarty(conn, miesiac)
 
         lp = kpir_model._nastepny_lp(conn, rok)
         zero = str(Decimal("0"))
@@ -429,8 +429,8 @@ def zbadz_skladnik(
                 f"Data zbycia {data_zbycia.isoformat()} jest wcześniejsza niż "
                 f"data przyjęcia {srodek['data_przyjecia']}.", kod="kpir.zbycie_niemozliwe")
 
-        kpir_model._wymagaj_remanent(conn, data_zbycia.year)
-        kpir_model._wymagaj_miesiac_otwarty(conn, miesiac)
+        kpir_model.wymagaj_remanent(conn, data_zbycia.year)
+        kpir_model.wymagaj_miesiac_otwarty(conn, miesiac)
 
         brakujace = [
             p.miesiac

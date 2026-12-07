@@ -7822,19 +7822,35 @@ def _polecenie_kontrahenci_lista(args: argparse.Namespace) -> int:
     return 0
 
 
+def _data_z_argumentu(nazwa: str, tekst: str | None) -> date | None:
+    """Data RRRR-MM-DD z argumentu `nazwa`; `None`, gdy argumentu nie podano.
+    Zła data to `ValueError` z treścią dla użytkownika: wołający drukuje ją
+    jako BŁĄD przed otwarciem bazy, zamiast śladów stosu z `date.fromisoformat`."""
+    if tekst is None:
+        return None
+    try:
+        return date.fromisoformat(tekst)
+    except ValueError:
+        raise ValueError(f"{nazwa} {tekst!r} nie jest datą w zapisie RRRR-MM-DD.") from None
+
+
 def _polecenie_faktury_podobna(args: argparse.Namespace) -> int:
     from eliczydlo.bledy import FakturyError, NieprawidloweDaneError
     from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
 
-    cfg, conn = _otworz_baze(args)
     # Domyślne daty jak w `faktury wystaw` („dziś”, sprzedaż =
     # wystawienie); reszta treści przechodzi ze źródła. Zatwierdzenie
     # planu z datą inną niż dzisiejsza będzie i tak wymagać jawnego
     # --data-wystawienia przy `wystaw-z-planu`.
-    data_wystawienia = date.fromisoformat(args.data) if args.data else date.today()
-    data_sprzedazy = (
-        date.fromisoformat(args.data_sprzedazy) if args.data_sprzedazy else data_wystawienia
-    )
+    try:
+        data_wystawienia = _data_z_argumentu("--data", args.data) or date.today()
+        data_sprzedazy = (
+            _data_z_argumentu("--data-sprzedazy", args.data_sprzedazy) or data_wystawienia
+        )
+    except ValueError as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    cfg, conn = _otworz_baze(args)
     try:
         plan_id = uslugi_kartoteka.plan_podobnej(
             conn,
@@ -7872,12 +7888,18 @@ def _polecenie_faktury_podobna(args: argparse.Namespace) -> int:
 
 
 def _polecenie_faktury_wystaw_z_planu(args: argparse.Namespace) -> int:
-    from eliczydlo.bledy import FakturyError, PodatkiError
+    from eliczydlo.bledy import FakturyError, KonfiguracjaError, KpirError, KsefError, PodatkiError
     from eliczydlo.faktury import wystaw as faktury_wystaw
     from eliczydlo.klienci import formularze_faktury
     from eliczydlo.klienci import polecenia as klienci_polecenia
     from eliczydlo.uslugi import faktury as uslugi_faktury
 
+    try:
+        data_nadpisana = _data_z_argumentu("--data-wystawienia", args.data_wystawienia)
+        data_sprzedazy_nadpisana = _data_z_argumentu("--data-sprzedazy", args.data_sprzedazy)
+    except ValueError as e:
+        print(f"BŁĄD: {e}")
+        return 1
     cfg, conn = _otworz_baze(args)
 
     # Ta sama brama środowiska co `faktury wystaw`: plan ma być
@@ -7887,9 +7909,6 @@ def _polecenie_faktury_wystaw_z_planu(args: argparse.Namespace) -> int:
         conn.close()
         return kod_odmowy
 
-    data_nadpisana = (
-        date.fromisoformat(args.data_wystawienia) if args.data_wystawienia else None
-    )
     try:
         wynik = klienci_polecenia.wystaw_fakture_z_planu(
             cfg,
@@ -7900,6 +7919,7 @@ def _polecenie_faktury_wystaw_z_planu(args: argparse.Namespace) -> int:
             potwierdzono_9a=args.potwierdz_9a,
             tryb=args.tryb,
             data_wystawienia_nadpisana=data_nadpisana,
+            data_sprzedazy_nadpisana=data_sprzedazy_nadpisana,
         )
     except PodatkiError as e:
         if e.kod != "podatki.ryzyko_utraty_liniowego":
@@ -7926,6 +7946,9 @@ def _polecenie_faktury_wystaw_z_planu(args: argparse.Namespace) -> int:
         return 1
     except (
         FakturyError,
+        KonfiguracjaError,
+        KpirError,
+        KsefError,
         formularze_faktury.BladFormularzaFakturyError,
     ) as e:
         print(f"BŁĄD: {e}")
@@ -8116,8 +8139,12 @@ def _polecenie_faktury_cykliczne_uruchom(args: argparse.Namespace) -> int:
     from eliczydlo.bledy import FakturyError
     from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
 
+    try:
+        do_dnia = _data_z_argumentu("--do", args.do) or date.today()
+    except ValueError as e:
+        print(f"BŁĄD: {e}")
+        return 1
     cfg, conn = _otworz_baze(args)
-    do_dnia = date.fromisoformat(args.do) if args.do else date.today()
     try:
         wyniki = uslugi_kartoteka.przygotuj_plany_cykliczne(
             conn, do_dnia=do_dnia, kontekst=_kontekst(cfg, "faktury cykliczne uruchom")
@@ -10221,8 +10248,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
         metavar="YYYY-MM-DD",
         help=(
             "zatwierdź plan z datą wystawienia inną niż dziś — bez tej flagi "
-            "plan z datą wsteczną jest ODMAWIANY przed numerem"
+            "plan z datą wsteczną jest ODMAWIANY przed numerem. Data sprzedaży zostaje "
+            "z planu; zmienia ją dopiero --data-sprzedazy"
         ),
+    )
+    wystaw_z_planu_parser.add_argument(
+        "--data-sprzedazy",
+        dest="data_sprzedazy",
+        default=None,
+        metavar="YYYY-MM-DD",
+        help="data sprzedaży inna niż w planu (np. termin przy spóźnionym wystawieniu)",
     )
     wystaw_z_planu_parser.add_argument("--tryb", choices=["online", "offline"], default="online")
     wystaw_z_planu_parser.add_argument("--srodowisko", choices=["test", "prod"], default=None)

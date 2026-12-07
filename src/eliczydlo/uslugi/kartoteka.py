@@ -279,6 +279,22 @@ def plan_podobnej(
             dane, data_wystawienia=data_wystawienia, data_sprzedazy=data_sprzedazy
         )
         with transakcja(conn):
+            # Ponowienie tego samego polecenia dałoby drugi plan na tę samą
+            # fakturę, datę i nabywcę; zatwierdzenie obu wystawiłoby dwie takie
+            # same faktury. Odmowa, dopóki pierwszy plan czeka.
+            for czekajacy in lista_planow(conn, tylko_czekajace=True):
+                if (
+                    czekajacy.numer_zrodlowy == numer_zrodlowy
+                    and czekajacy.nabywca_nip == dane.nabywca.nip
+                    and czekajacy.pola.get("data_wystawienia") == pola["data_wystawienia"]
+                ):
+                    raise FakturyError(
+                        f"Plan nr {czekajacy.id} już czeka na fakturę podobną do "
+                        f"{numer_zrodlowy} z tą samą datą wystawienia dla tego nabywcy. "
+                        "Zatwierdź go albo go porzuć (`faktury plan odrzuc`) — drugi "
+                        "taki sam plan dałby drugą taką samą fakturę.",
+                        kod="kartoteka.plan_juz_czeka",
+                    )
             plan_id = fak_kartoteka.wstaw_plan(
                 conn,
                 zrodlo="podobna",
@@ -562,36 +578,25 @@ def termin_z_planu(
     return data_wystawienia + timedelta(days=plan.termin_platnosci_dni)
 
 
-def wymagaj_otwartego_miesiaca_przychodu(
+def wymagaj_ksiegowania_przychodu_przed_numerem(
     conn: sqlite3.Connection,
-    cfg: Konfiguracja,
     *,
     data_sprzedazy: date,
     data_wystawienia: date,
 ) -> None:
-    """Odmowa, gdy miesiąc przychodu faktury (tor KPiR, art. 14 ust. 1c:
-    najwcześniejsza z dat sprzedaży i wystawienia) jest ZAMKNIĘTY —
-    wołana PRZED rezerwacją numeru, bo na zwykłej drodze `wystaw` taka
-    odmowa przychodzi dopiero po KSeF. Na torze ksiąg rachunkowych
-    program nie ma jeszcze predykatu zamkniętego okresu obrotowego dla
-    daty (zostało) — ta funkcja tam milczy, jak milczy cała zwykła
-    droga dekretowania."""
-    from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
+    """Odmowy zapisu przychodu w KPiR, które na zwykłej drodze `wystaw`
+    przychodzą dopiero PO wysyłce do KSeF: zamknięty miesiąc przychodu i brak
+    remanentu początkowego roku przychodu. Obie wołają te same funkcje co
+    `kpir.model.zaksieguj_przychod`, a data przychodu liczy się tak samo jak
+    w `uslugi.faktury.zaksieguj_przychod_z_faktury` (art. 14 ust. 1c PIT).
+    Wołana PRZED rezerwacją numeru i przed oznaczeniem planu. Tylko tor KPiR:
+    adapter planu odmawia na księgach handlowych wcześniej."""
+    from eliczydlo.kpir import model as kpir_model
     from eliczydlo.podatki.momenty import data_przychodu_pit, okres_miesieczny
-    from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 
-    if prowadzi_ksiegi_handlowe(cfg):
-        return
-    okres = okres_miesieczny(data_przychodu_pit(data_sprzedazy, data_wystawienia))
-    if kpir_zamkniecie.czy_zamkniety(conn, okres):
-        raise FakturyError(
-            f"Miesiąc {okres} księgi przychodów jest zamknięty, a data przychodu "
-            "tej faktury wypada w nim — wystawienie pisałoby wpis po pieczęci "
-            "zamknięcia miesiąca.\n"
-            "CO ZROBIĆ: przygotuj plan z datą w otwartym miesiącu albo odmów "
-            "zamknięcia miesiąca, jeśli zostało zamknięte za wcześnie.",
-            kod="kartoteka.miesiac_zamkniety",
-        )
+    dzien = data_przychodu_pit(data_sprzedazy, data_wystawienia)
+    kpir_model.wymagaj_remanent(conn, dzien.year)
+    kpir_model.wymagaj_miesiac_otwarty(conn, okres_miesieczny(dzien))
 
 
 def porzuc_plan(conn: sqlite3.Connection, plan_id: int, *, kontekst: Kontekst) -> fak_kartoteka.PlanFaktury:
@@ -621,6 +626,54 @@ def porzuc_plan(conn: sqlite3.Connection, plan_id: int, *, kontekst: Kontekst) -
     if wynik is None:
         raise FakturyError(f"Nie ma planu faktury nr {plan_id}.", kod="kartoteka.plan_nie_ma")
     return wynik
+
+
+def migawka_ksef(conn: sqlite3.Connection) -> tuple[int, int]:
+    """Liczniki, po których widać, czy wysyłka albo zapis faktury ruszyły
+    od tej chwili: liczba prób wysyłki i liczba faktur poza stanem
+    `robocza`. Nic nie kasuje wierszy w tych tabelach ani nie cofa statusu
+    do `robocza`, więc zmiana licznika zawsze oznacza ruch do przodu."""
+    proby = conn.execute("SELECT COUNT(*) FROM proba_wysylki_ksef").fetchone()[0]
+    poza_robocza = conn.execute(
+        "SELECT COUNT(*) FROM faktura_sprzedazy WHERE status <> 'robocza'"
+    ).fetchone()[0]
+    return int(proby), int(poza_robocza)
+
+
+def cofnij_wystawianie_przed_ksef(
+    conn: sqlite3.Connection,
+    plan_id: int,
+    migawka: tuple[int, int],
+    *,
+    kontekst: Kontekst,
+) -> None:
+    """Powrót `wystawiana` -> `czeka`, gdy wystawienie padło PRZED wysyłką do
+    KSeF i nic nie wyszło poza niedokończonym szkicem. Jeśli wysyłka się
+    zaczęła albo faktura wyszła z `robocza`, plan zostaje `wystawiana` do
+    jawnego rozstrzygnięcia. Błąd samego sprawdzenia albo cofnięcia też
+    zostawia `wystawiana` (stan bezpieczny); oryginalny wyjątek wystawienia idzie
+    dalej z adaptera, a nie błąd cofnięcia."""
+    try:
+        with operacja(conn, kontekst), transakcja(conn):
+            if migawka_ksef(conn) != migawka:
+                return
+            cur = conn.execute(
+                "UPDATE plan_faktury SET status = 'czeka', "
+                "zaktualizowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') "
+                "WHERE id = ? AND status = 'wystawiana'",
+                (plan_id,),
+            )
+            if cur.rowcount:
+                dziennik.zapisz(
+                    conn,
+                    operacja="plan_faktury_cofniety",
+                    encja="plan_faktury",
+                    encja_id=plan_id,
+                    dane_przed={"status": "wystawiana"},
+                    dane_po={"status": "czeka"},
+                )
+    except Exception:
+        return
 
 
 def oznacz_wystawiana(conn: sqlite3.Connection, plan_id: int, *, kontekst: Kontekst) -> None:

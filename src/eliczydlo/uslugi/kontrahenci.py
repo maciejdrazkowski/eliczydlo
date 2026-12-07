@@ -759,13 +759,24 @@ def zapisz_kontrahenta(
     wynik `kontrahenci sprawdz` nadpisze go jak dotąd.
 
     Puste NIP, nazwa albo adres to odmowa: cache jest źródłem adresu
-    dla JPK (K_5B), a program nie wstawia treści zastępczych."""
-    nip = nip.strip()
+    dla JPK (K_5B), a program nie wstawia treści zastępczych.
+
+    NIP wpisany z ręki zapisuje się tak samo jak ten z białej listy: kreski
+    i spacje znikają, a zostaje dokładnie dziesięć cyfr. Litera albo inna
+    liczba cyfr to odmowa — K_5B szuka adresu po tym kluczu i wpis z
+    niepełnym NIP nigdy by się nie znalazł."""
+    nip = nip.strip().replace("-", "").replace(" ", "")
     nazwa = nazwa.strip()
     adres = adres.strip()
     if not nip:
         raise NieprawidloweDaneError(
             "NIP kontrahenta jest wymagany.", kod="kontrahent.zle_dane"
+        )
+    if len(nip) != 10 or not nip.isdigit():
+        raise NieprawidloweDaneError(
+            f"NIP kontrahenta {nip!r} to nie dziesięć cyfr — popraw zapis "
+            "(kreski i spacje program zdejmuje sam, litery nie są dozwolone).",
+            kod="kontrahent.zle_dane",
         )
     if not nazwa:
         raise NieprawidloweDaneError(

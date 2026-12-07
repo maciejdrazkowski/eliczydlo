@@ -143,16 +143,23 @@ def test_zatwierdzenie_planu_wymaga_pisemnego_potwierdzenia(
 
 
 @pokrywa_mutacje("wystaw_fakture_z_planu")
-def test_plan_z_data_wsteczna_odmawia_przed_kolejka_bez_jawnej_daty(
+def test_plan_z_data_wsteczna_idzie_do_adaptera_bez_jawnej_daty(
     klient, csrf_sesji, ustawienia, baza_ksiegowa
 ):
+    """Odmowę daty wstecznej wydaje JEDEN adapter w workerze (reguła 4): strona
+    nie liczy dziś po swojemu, więc bez jawnej daty zleca zadanie bez
+    `data_wystawienia_nadpisana`, a z jawną datą przekazuje ją do parametrów."""
     _wstaw_plan(baza_ksiegowa, pola={"data_wystawienia": "2026-09-01"})
     odp = klient.post(
         "/faktury-sprzedaz/plany/1/wystaw",
         data={"csrf": csrf_sesji, "token_operacji": TOKEN, "potwierdzenie": FRAZA},
     )
-    assert odp.status_code == 400 and "2026-09-01" in odp.text, odp.text
-    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
+    assert odp.status_code == 200, odp.text
+    (parametry_bez_daty,) = [
+        json.loads(w[0]) for w in wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")
+    ]
+    assert "data_wystawienia_nadpisana" not in parametry_bez_daty
+    assert liczba(ustawienia, "SELECT count(*) FROM plan_faktury WHERE status = 'czeka'") == 1
 
     odp = klient.post(
         "/faktury-sprzedaz/plany/1/wystaw",
@@ -164,7 +171,10 @@ def test_plan_z_data_wsteczna_odmawia_przed_kolejka_bez_jawnej_daty(
         },
     )
     assert odp.status_code == 200, odp.text
-    (parametry,) = [json.loads(w[0]) for w in wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")]
+    parametry = [
+        json.loads(w[0])
+        for w in wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan ORDER BY id")
+    ][-1]
     assert parametry["data_wystawienia_nadpisana"] == "2026-09-01"
 
 

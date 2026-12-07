@@ -178,7 +178,7 @@ def sprawdz_i_odnotuj_ciaglosc_remanentow(
     return wynik
 
 
-def _wymagaj_remanent(conn: sqlite3.Connection, rok: int) -> None:
+def wymagaj_remanent(conn: sqlite3.Connection, rok: int) -> None:
     if not czy_remanent_istnieje(conn, rok, "poczatkowy"):
         raise KpirError(
             f"Brak remanentu początkowego dla roku {rok}. Zapisz go najpierw "
@@ -193,7 +193,7 @@ def czy_miesiac_zamkniety(conn: sqlite3.Connection, miesiac: str) -> bool:
     return row is not None
 
 
-def _wymagaj_miesiac_otwarty(conn: sqlite3.Connection, miesiac: str) -> None:
+def wymagaj_miesiac_otwarty(conn: sqlite3.Connection, miesiac: str) -> None:
     if czy_miesiac_zamkniety(conn, miesiac):
         raise KpirError(
             f"Miesiąc {miesiac} jest zamknięty — nie można dopisać nowego "
@@ -490,8 +490,8 @@ def zaksieguj_fakture_zakupu(
             return None
 
         rok = int(row["data_wystawienia"][:4])
-        _wymagaj_remanent(conn, rok)
-        _wymagaj_miesiac_otwarty(conn, miesiac)
+        wymagaj_remanent(conn, rok)
+        wymagaj_miesiac_otwarty(conn, miesiac)
 
         poza_ksef = row["zrodlo"] == "poza_ksef"
         if poza_ksef:
@@ -630,8 +630,8 @@ def zaksieguj_przychod(
     # albo zajmie to samo Lp. między sprawdzeniem a INSERT-em.
     with transakcja(conn):
         _ustaw_row_factory(conn)
-        _wymagaj_remanent(conn, rok)
-        _wymagaj_miesiac_otwarty(conn, miesiac)
+        wymagaj_remanent(conn, rok)
+        wymagaj_miesiac_otwarty(conn, miesiac)
 
         kol9 = kwota_netto
         kol10 = kol10_pozostale_przychody
