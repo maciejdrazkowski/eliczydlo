@@ -6,9 +6,15 @@
 -- dniu uzyskania przychodu w chwili wpisu: późniejsza zmiana rejestru reguł nie
 -- przepisuje zapisanych przychodów, a JPK generuje się z tego, co zapisano.
 --
--- Ewidencja jest tylko dopisywana (zasada dziennika). Korekta to osobny wpis, nie
--- edycja. Kwota jako napis dziesiętny (jak w `faktura_sprzedazy.netto`), data
--- jako ISO. `entity_id` wiąże wiersz z podmiotem tak jak w `faktura_import`.
+-- Ewidencja jest tylko dopisywana (zasada dziennika). Korekta to osobny wiersz z
+-- kwotą ujemną (rozporządzenie MFiG z 6.09.2025, Dz.U. 2025 poz. 1294, § 4 ust. 5),
+-- który w `korygowany_id` wskazuje wiersz pierwotny (wiersz nie-korektę, z kwotą
+-- dodatnią). Korekty korekty nie ma: baza to odrzuca wyzwalaczem. Ograniczenia
+-- sumy korekt i roku podatkowego pilnuje usługa `uslugi.ryczalt`.
+-- Kwota jako napis dziesiętny (jak w `faktura_sprzedazy.netto`), data jako ISO.
+-- `entity_id` wiąże wiersz z podmiotem tak jak w `faktura_import`.
+--
+-- Migracja nie jest jeszcze wdrożona, więc zmieniona na miejscu (zamiast kolejnej).
 
 BEGIN;
 
@@ -20,10 +26,26 @@ CREATE TABLE ryczalt_przychod (
     kwota TEXT NOT NULL,
     punkt TEXT NOT NULL CHECK (punkt IN ('1', '2', '2a', '2b', '3', '5', '6', '7')),
     stawka_procent TEXT NOT NULL,
-    entity_id TEXT NOT NULL DEFAULT ''
+    korygowany_id INTEGER REFERENCES ryczalt_przychod (id),
+    entity_id TEXT NOT NULL DEFAULT '',
+    CHECK (
+        (korygowany_id IS NULL AND CAST(kwota AS REAL) > 0)
+        OR (korygowany_id IS NOT NULL AND CAST(kwota AS REAL) < 0)
+    )
 );
 
 CREATE INDEX idx_ryczalt_przychod_data_uzyskania ON ryczalt_przychod (data_uzyskania);
+
+CREATE TRIGGER trg_ryczalt_przychod_korekta_nie_koryguje_korekty
+BEFORE INSERT ON ryczalt_przychod
+WHEN NEW.korygowany_id IS NOT NULL
+ AND EXISTS (
+    SELECT 1 FROM ryczalt_przychod
+     WHERE id = NEW.korygowany_id AND korygowany_id IS NOT NULL
+ )
+BEGIN
+    SELECT RAISE(ABORT, 'ryczalt: korekty nie koryguje się korektą');
+END;
 
 CREATE TRIGGER trg_ryczalt_przychod_entity_id
 AFTER INSERT ON ryczalt_przychod

@@ -4039,10 +4039,12 @@ def dodaj_przychod_ryczalt(
     kwota: str,
     punkt: str,
     numer_dowodu: str,
+    data_wpisu: date | None = None,
     kontekst: Kontekst,
 ) -> uslugi_ryczalt.PrzychodRyczaltu:
     """Wpis przychodu do ewidencji. `kwota` to tekst z formularza (przecinek
-    albo kropka); datą wpisu jest dzisiejsza data, kiedy wpis został dopisany."""
+    albo kropka). Bez `data_wpisu` datą wpisu jest dzisiejsza data."""
+    dzisiaj = date.today()
     return uslugi_ryczalt.dodaj_przychod(
         conn,
         kontekst=kontekst,
@@ -4050,7 +4052,35 @@ def dodaj_przychod_ryczalt(
         kwota=parsuj_kwote(kwota),
         punkt=punkt,
         numer_dowodu=numer_dowodu,
-        data_wpisu=date.today(),
+        data_wpisu=dzisiaj if data_wpisu is None else data_wpisu,
+        dzisiaj=dzisiaj,
+    )
+
+
+def skoryguj_przychod_ryczalt(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    id_wpisu: int,
+    kwota: str,
+    numer_dowodu: str,
+    data_uzyskania: date,
+    data_wpisu: date | None = None,
+    kontekst: Kontekst,
+) -> uslugi_ryczalt.PrzychodRyczaltu:
+    """Korekta wpisu ewidencji: osobny wiersz z kwotą ujemną, wskazujący `id_wpisu`.
+    `kwota` to dodatnia kwota korekty jako tekst z formularza; program zapisuje ją
+    ze znakiem minus. Okno, strona i CLI `ryczalt przychod skoryguj` wołają tę samą usługę."""
+    dzisiaj = date.today()
+    return uslugi_ryczalt.skoryguj_przychod(
+        conn,
+        kontekst=kontekst,
+        id_wpisu=id_wpisu,
+        kwota=parsuj_kwote(kwota),
+        numer_dowodu=numer_dowodu,
+        data_uzyskania=data_uzyskania,
+        data_wpisu=dzisiaj if data_wpisu is None else data_wpisu,
+        dzisiaj=dzisiaj,
     )
 
 
@@ -4060,11 +4090,13 @@ def zapisz_jpk_ewp(
     *,
     od: date,
     do: date,
+    pierwsze_zlozenie: bool = False,
     kontekst: Kontekst,
 ) -> uslugi_ryczalt.WynikJpkEwp:
     """JPK_EWP(4) za okres [od, do]: generuje, waliduje wobec schematu MF i
-    zapisuje plik w katalogu bieżących plików. Okno, strona i CLI `ryczalt
-    jpk-ewp` wołają tę samą usługę."""
+    zapisuje plik w katalogu bieżących plików. `pierwsze_zlozenie` daje
+    CelZlozenia 1 i działa tylko dla pełnego, zakończonego roku z obowiązkiem.
+    Okno, strona i CLI `ryczalt jpk-ewp` wołają tę samą usługę."""
     return uslugi_ryczalt.zapisz_jpk_ewp(
         cfg,
         conn,
@@ -4072,6 +4104,8 @@ def zapisz_jpk_ewp(
         od=od,
         do=do,
         data_wytworzenia=datetime.now(UTC),
+        dzisiaj=date.today(),
+        pierwsze_zlozenie=pierwsze_zlozenie,
     )
 
 

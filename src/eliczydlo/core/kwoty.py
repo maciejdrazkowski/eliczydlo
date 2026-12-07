@@ -55,6 +55,7 @@ def parsuj_kwote(tekst: str) -> Decimal:
 
     oczyszczony = oczyszczony.replace(",", ".")
 
+    wartosc: Decimal | None
     try:
         wartosc = Decimal(oczyszczony)
     except InvalidOperation:

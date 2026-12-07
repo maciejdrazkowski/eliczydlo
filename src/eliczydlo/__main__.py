@@ -6923,6 +6923,12 @@ def _polecenie_ryczalt_dodaj(args: argparse.Namespace) -> int:
     except ValueError:
         print(f"BŁĄD: --data {args.data!r} nie jest datą w zapisie RRRR-MM-DD.")
         return 1
+    dzisiaj = date.today()
+    try:
+        data_wpisu = dzisiaj if args.data_wpisu is None else date.fromisoformat(args.data_wpisu)
+    except ValueError:
+        print(f"BŁĄD: --data-wpisu {args.data_wpisu!r} nie jest datą w zapisie RRRR-MM-DD.")
+        return 1
     cfg, conn = _otworz_baze(args)
     try:
         wpis = uslugi_ryczalt.dodaj_przychod(
@@ -6932,7 +6938,8 @@ def _polecenie_ryczalt_dodaj(args: argparse.Namespace) -> int:
             kwota=parsuj_kwote(args.kwota),
             punkt=args.punkt,
             numer_dowodu=args.dowod,
-            data_wpisu=date.today(),
+            data_wpisu=data_wpisu,
+            dzisiaj=dzisiaj,
         )
     except BladProgramuError as blad:
         print(f"BŁĄD: {blad}")
@@ -6942,6 +6949,50 @@ def _polecenie_ryczalt_dodaj(args: argparse.Namespace) -> int:
     print(
         f"Zapisano wpis {wpis.id}: uzyskanie {wpis.data_uzyskania.isoformat()}, punkt {wpis.punkt}, "
         f"stawka {wpis.stawka_procent}%, kwota {wpis.kwota}, dowód {wpis.numer_dowodu}."
+    )
+    return 0
+
+
+def _polecenie_ryczalt_skoryguj(args: argparse.Namespace) -> int:
+    """`ryczalt przychod skoryguj --id`: korekta wpisu ewidencji. Wiersz z kwotą ujemną
+    wskazuje wpis `--id`. Ta sama usługa co okno i strona (`uslugi.ryczalt.skoryguj_przychod`,
+    adapter `klienci.polecenia.skoryguj_przychod_ryczalt`)."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.core.kwoty import parsuj_kwote
+    from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
+
+    try:
+        data_uzyskania = date.fromisoformat(args.data)
+    except ValueError:
+        print(f"BŁĄD: --data {args.data!r} nie jest datą w zapisie RRRR-MM-DD.")
+        return 1
+    dzisiaj = date.today()
+    try:
+        data_wpisu = dzisiaj if args.data_wpisu is None else date.fromisoformat(args.data_wpisu)
+    except ValueError:
+        print(f"BŁĄD: --data-wpisu {args.data_wpisu!r} nie jest datą w zapisie RRRR-MM-DD.")
+        return 1
+    cfg, conn = _otworz_baze(args)
+    try:
+        korekta = uslugi_ryczalt.skoryguj_przychod(
+            conn,
+            kontekst=_kontekst(cfg, f"ryczalt: korekta wpisu {args.id}"),
+            id_wpisu=args.id,
+            kwota=parsuj_kwote(args.kwota),
+            numer_dowodu=args.dowod,
+            data_uzyskania=data_uzyskania,
+            data_wpisu=data_wpisu,
+            dzisiaj=dzisiaj,
+        )
+    except BladProgramuError as blad:
+        print(f"BŁĄD: {blad}")
+        return 1
+    finally:
+        conn.close()
+    print(
+        f"Zapisano korektę {korekta.id} wpisu {korekta.korygowany_id}: uzyskanie "
+        f"{korekta.data_uzyskania.isoformat()}, punkt {korekta.punkt}, kwota {korekta.kwota}, "
+        f"dowód {korekta.numer_dowodu}."
     )
     return 0
 
@@ -6996,6 +7047,8 @@ def _polecenie_ryczalt_jpk_ewp(args: argparse.Namespace) -> int:
             od=od,
             do=do,
             data_wytworzenia=datetime.now(UTC),
+            dzisiaj=date.today(),
+            pierwsze_zlozenie=args.pierwsze_zlozenie,
         )
     except BladProgramuError as blad:
         print(f"BŁĄD: {blad}")
@@ -10023,11 +10076,31 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--punkt", required=True, help="punkt art. 12 ust. 1: 1, 2, 2a, 2b, 3, 5, 6 albo 7"
     )
     ryczalt_dodaj.add_argument("--dowod", required=True, help="numer dowodu, np. numer faktury")
+    ryczalt_dodaj.add_argument(
+        "--data-wpisu", default=None, metavar="YYYY-MM-DD", help="data wpisu (domyślnie dziś)"
+    )
+    ryczalt_skoryguj = ryczalt_przychod_sub.add_parser(
+        "skoryguj", help="korekta wpisu: osobny wiersz z kwotą ujemną, wskazujący wpis pierwotny"
+    )
+    ryczalt_skoryguj.add_argument("--id", required=True, type=int, help="numer wpisu korygowanego")
+    ryczalt_skoryguj.add_argument(
+        "--kwota", required=True, help="kwota korekty dodatnia, np. 1234,56 (program zapisze ją ze znakiem minus)"
+    )
+    ryczalt_skoryguj.add_argument("--data", required=True, metavar="YYYY-MM-DD", help="data uzyskania korekty")
+    ryczalt_skoryguj.add_argument("--dowod", required=True, help="numer dowodu korekty")
+    ryczalt_skoryguj.add_argument(
+        "--data-wpisu", default=None, metavar="YYYY-MM-DD", help="data wpisu korekty (domyślnie dziś)"
+    )
     ryczalt_ewidencja_parser = ryczalt_sub.add_parser("ewidencja", help="przychody roku")
     ryczalt_ewidencja_parser.add_argument("--rok", type=int, required=True)
     ryczalt_jpk_parser = ryczalt_sub.add_parser("jpk-ewp", help="JPK_EWP(4) za okres")
     ryczalt_jpk_parser.add_argument("--od", required=True, metavar="YYYY-MM-DD")
     ryczalt_jpk_parser.add_argument("--do", required=True, metavar="YYYY-MM-DD")
+    ryczalt_jpk_parser.add_argument(
+        "--pierwsze-zlozenie",
+        action="store_true",
+        help="CelZlozenia 1 (obligatoryjne złożenie po raz pierwszy): tylko za pełny, zakończony rok z obowiązkiem",
+    )
 
     import_parser = subparsers.add_parser(
         "import-historii", help="import historii z innego programu (faktury FA(3))"
@@ -10675,6 +10748,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     if args.polecenie == "ryczalt":
         if args.ryczalt_polecenie == "przychod" and args.ryczalt_przychod_polecenie == "dodaj":
             return _polecenie_ryczalt_dodaj(args)
+        if args.ryczalt_polecenie == "przychod" and args.ryczalt_przychod_polecenie == "skoryguj":
+            return _polecenie_ryczalt_skoryguj(args)
         if args.ryczalt_polecenie == "ewidencja":
             return _polecenie_ryczalt_ewidencja(args)
         if args.ryczalt_polecenie == "jpk-ewp":

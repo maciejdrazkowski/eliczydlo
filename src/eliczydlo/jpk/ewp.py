@@ -9,6 +9,9 @@ zapisem pliku: XML niewalidujący się nie wychodzi z programu.
 
 Pola K_5 (numer KSeF), K_6-K_7 (kraj i identyfikator kontrahenta) i K_10
 (uwagi) są opcjonalne w schemacie i tu nie są wypełniane.
+
+Korekta ewidencji to wiersz z ujemnym K_8 (K_4 niesie numer dowodu korekty). Schemat
+TKwotowy tego nie zabrania. Cel złożenia (`CelZlozenia`) wybiera wołający.
 """
 
 from __future__ import annotations
@@ -26,6 +29,11 @@ from eliczydlo.jpk import do_bajtow
 
 #: targetNamespace `JPK_EWP(4)_schemat.xsd` (wersja schematu 1-0).
 _NS_MAIN = "http://jpk.mf.gov.pl/wzor/2024/10/30/10301/"
+
+#: TCelZlozenia w schemacie: 0 = złożenie na żądanie, 1 = złożenie po raz pierwszy
+#: (obligatoryjne JPK). Wartość 2 (korekta JPK) tu nie jest obsługiwana.
+CEL_NA_ZADANIE = 0
+CEL_PIERWSZE_ZLOZENIE = 1
 
 #: `etd:TIdentyfikatorOsobyFizycznej2` w tym schemacie idzie z wersji typów
 #: dziedzinowych z 2022/01/05 — ta sama, co w `jpk/pkpir.py`.
@@ -74,12 +82,17 @@ def czas_utc(wytworzenie: datetime) -> datetime:
 
 
 def _naglowek(
-    root: etree._Element, data_od: date, data_do: date, kod_urzedu: str, wytworzenie: datetime
+    root: etree._Element,
+    data_od: date,
+    data_do: date,
+    kod_urzedu: str,
+    wytworzenie: datetime,
+    cel_zlozenia: int,
 ) -> None:
     naglowek = etree.SubElement(root, "Naglowek")
     _el(naglowek, "KodFormularza", "JPK_EWP", kodSystemowy="JPK_EWP (4)", wersjaSchemy="1-0")
     _el(naglowek, "WariantFormularza", "4")
-    _el(naglowek, "CelZlozenia", "1")  # 1 = złożenie po raz pierwszy (korekty poza zakresem)
+    _el(naglowek, "CelZlozenia", str(cel_zlozenia))
     _el(naglowek, "DataWytworzeniaJPK", wytworzenie.strftime("%Y-%m-%dT%H:%M:%SZ"))
     _el(naglowek, "DataOd", data_od.isoformat())
     _el(naglowek, "DataDo", data_do.isoformat())
@@ -126,12 +139,15 @@ def buduj_xml(
     data_od: date,
     data_do: date,
     data_wytworzenia: datetime,
+    cel_zlozenia: int,
 ) -> bytes:
     """Gotowe bajty XML (UTF-8, z deklaracją) bez walidacji: ją robi `waliduj`."""
+    if cel_zlozenia not in (CEL_NA_ZADANIE, CEL_PIERWSZE_ZLOZENIE):
+        raise ValueError(f"CelZlozenia {cel_zlozenia} nie jest obsługiwany przez ten generator")
     nsmap = {None: _NS_MAIN, "etd": _NS_ETD}
     root = etree.Element("JPK", nsmap=nsmap)
 
-    _naglowek(root, data_od, data_do, kod_urzedu, czas_utc(data_wytworzenia))
+    _naglowek(root, data_od, data_do, kod_urzedu, czas_utc(data_wytworzenia), cel_zlozenia)
     _podmiot1(root, nip, imie, nazwisko, data_urodzenia, email)
     for w in wiersze:
         _wiersz(root, w)

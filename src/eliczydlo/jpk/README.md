@@ -113,8 +113,12 @@ zapisem (`core/schematy_xsd/JPK_EWP(4)_schemat.xsd`, kopia MF).
   `LiczbaWierszy` musi być większe od zera.
 - Ponowne wygenerowanie tego samego okresu nadpisuje plik. Każdy zapis ma
   wpis w dzienniku zdarzeń z SHA-256 pliku.
-- Czy ta ewidencja podlega obowiązkowi JPK_EWP(4) od 1.01.2026 (podatnicy PIT
-  i ryczałtu), nie jest potwierdzone u źródła. Program niczego nie wysyła.
+- Obowiązek JPK_EWP(4): art. 15 ust. 12 ustawy o zryczałtowanym podatku dochodowym
+  (dodany art. 9 pkt 11 ustawy z 29.10.2021, Dz.U. poz. 2105, od 1.01.2026) i broszura MF
+  (rozdz. 1). Za 2026 r. obowiązek mają płatnicy JPK_V7M (VAT czynny, rozliczenie
+  miesięczne), od 2027 r. każdy podatnik ryczałtu. `--pierwsze-zlozenie` (CelZlozenia 1)
+  odmawia, gdy okres nie jest pełnym zakończonym rokiem albo podatnik nie ma obowiązku.
+  Bez tej flagi plik ma CelZlozenia 0 (na żądanie). Program niczego nie wysyła.
 
 ### Podgląd pliku i UPO — `jpk.podglad`
 

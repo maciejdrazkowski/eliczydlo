@@ -1,12 +1,12 @@
 """Ekran „Ryczałt" na stronie: ewidencja przychodów ryczałtowca (art. 12 ust. 1
-ustawy o zryczałtowanym podatku dochodowym), dopisanie przychodu i JPK_EWP(4)
-za okres.
+ustawy o zryczałtowanym podatku dochodowym), dopisanie przychodu, korekta wpisu
+i JPK_EWP(4) za okres.
 
-Ta sama droga usługowa (`uslugi.ryczalt`) co CLI `ryczalt` i okno. Oba POST-y
+Ta sama droga usługowa (`uslugi.ryczalt`) co CLI `ryczalt` i okno. Wszystkie POST-y
 idą przez `operacje.jednorazowo` (token operacji), więc powtórne wysłanie tego
 samego formularza nie dopisuje drugi raz ani nie zapisuje drugiego pliku.
-Odmowa programu (punkt poza wersją, brak wpisów w okresie) wraca jako treść
-strony, nie jako 500.
+Odmowa programu (punkt poza wersją, brak wpisów w okresie, korekta ponad wpis)
+wraca jako treść strony, nie jako 500.
 """
 
 from __future__ import annotations
@@ -26,23 +26,27 @@ router = APIRouter()
 EKRAN = ekrany.Ekran(klucz="ryczalt", sciezka="/ryczalt")
 
 _KOLUMNY = [
+    ekrany.Kolumna("nr", "Nr"),
     ekrany.Kolumna("data", "Data uzyskania"),
     ekrany.Kolumna("wpis", "Wpisano"),
     ekrany.Kolumna("punkt", "Punkt"),
     ekrany.Kolumna("stawka", "Stawka"),
     ekrany.Kolumna("kwota", "Kwota", liczba=True),
     ekrany.Kolumna("dowod", "Numer dowodu"),
+    ekrany.Kolumna("korekta", "Korekta wpisu"),
 ]
 
 
 def _wiersz(w: Any) -> dict[str, str]:
     return {
+        "nr": str(w.id),
         "data": w.data_uzyskania.isoformat(),
         "wpis": w.data_wpisu.isoformat(),
         "punkt": w.punkt,
         "stawka": f"{w.stawka_procent} %",
         "kwota": formaty.kwota(w.kwota),
         "dowod": w.numer_dowodu,
+        "korekta": "" if w.korygowany_id is None else f"nr {w.korygowany_id}",
     }
 
 
@@ -52,6 +56,21 @@ def _data(tekst: str) -> date:
     except ValueError:
         raise NieprawidloweDaneError(
             "Data musi mieć postać RRRR-MM-DD.", kod="ryczalt.data_niepoprawna"
+        ) from None
+
+
+def _data_opcjonalna(tekst: str) -> date | None:
+    """Pusta data wpisu znaczy „dziś” (adapter to ustala); zła data jest odmową."""
+    return None if not tekst.strip() else _data(tekst.strip())
+
+
+def _nr_wpisu(tekst: str) -> int:
+    try:
+        return int(tekst.strip())
+    except ValueError:
+        raise NieprawidloweDaneError(
+            "Nr wpisu musi być liczbą całkowitą z kolumny „Nr” w ewidencji.",
+            kod="ryczalt.nr_wpisu_niepoprawny",
         ) from None
 
 
@@ -68,6 +87,7 @@ def _strona(
     kon: Any,
     *,
     wynik_przychodu: dict[str, Any] | None = None,
+    wynik_korekty: dict[str, Any] | None = None,
     wynik_jpk: dict[str, Any] | None = None,
     status: int = 200,
 ) -> Response:
@@ -89,10 +109,13 @@ def _strona(
         "suma": formaty.kwota(ewidencja.suma),
         "punkty": [{"wartosc": p, "etykieta": e} for p, e in uslugi_ryczalt.punkty_do_wyboru()],
         "token_przychod": operacje.nowy_token(),
+        "token_korekta": operacje.nowy_token(),
         "token_jpk": operacje.nowy_token(),
     }
     if wynik_przychodu is not None:
         kontekst["wynik_przychodu"] = wynik_przychodu
+    if wynik_korekty is not None:
+        kontekst["wynik_korekty"] = wynik_korekty
     if wynik_jpk is not None:
         kontekst["wynik_jpk"] = wynik_jpk
     return ekrany.strona_ekranu(request, kon, "ryczalt/ryczalt.html", kontekst, status=status)
@@ -111,6 +134,7 @@ def post_przychod(
     kwota: str = Form(""),
     punkt: str = Form(""),
     dowod: str = Form(""),
+    data_wpisu: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
     """Dopisanie przychodu do ewidencji (ta sama usługa co CLI `ryczalt przychod dodaj`)."""
@@ -125,6 +149,7 @@ def post_przychod(
                 kwota=kwota,
                 punkt=punkt,
                 numer_dowodu=dowod,
+                data_wpisu=_data_opcjonalna(data_wpisu),
                 kontekst=kon.kontekst("strona: przychód ryczałtu"),
             )
             return {
@@ -141,11 +166,51 @@ def post_przychod(
         )
 
 
+@router.post("/ryczalt/korekta")
+def post_korekta(
+    request: Request,
+    nr: str = Form(""),
+    data: str = Form(""),
+    kwota: str = Form(""),
+    dowod: str = Form(""),
+    data_wpisu: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Korekta wpisu: osobny wiersz z kwotą ujemną (ta sama usługa co CLI `ryczalt przychod skoryguj`)."""
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            korekta = polecenia.skoryguj_przychod_ryczalt(
+                kon.cfg,
+                kon.conn,
+                id_wpisu=_nr_wpisu(nr),
+                kwota=kwota,
+                numer_dowodu=dowod,
+                data_uzyskania=_data(data),
+                data_wpisu=_data_opcjonalna(data_wpisu),
+                kontekst=kon.kontekst("strona: korekta wpisu ryczałtu"),
+            )
+            return {
+                "tekst": f"Zapisano korektę nr {korekta.id} wpisu nr {korekta.korygowany_id} "
+                f"na kwotę {formaty.kwota(-korekta.kwota)}."
+            }
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "ryczalt_korekta", token_operacji, wykonaj)
+        return _strona(
+            request,
+            kon,
+            wynik_korekty=_widok_wyniku(wynik, stan),
+            status=409 if stan == "w_toku" else 200,
+        )
+
+
 @router.post("/ryczalt/jpk-ewp")
 def post_jpk_ewp(
     request: Request,
     od: str = Form(""),
     do: str = Form(""),
+    pierwsze_zlozenie: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
     """JPK_EWP(4) za okres: generowanie, walidacja wobec schematu MF i zapis pliku."""
@@ -158,11 +223,13 @@ def post_jpk_ewp(
                 kon.conn,
                 od=_data(od),
                 do=_data(do),
+                pierwsze_zlozenie=pierwsze_zlozenie == "on",
                 kontekst=kon.kontekst("strona: JPK_EWP(4)"),
             )
             return {
                 "tekst": f"JPK_EWP(4) zapisany jako {wynik.sciezka.name}: "
-                f"wierszy {wynik.liczba_wierszy}, suma przychodów {formaty.kwota(wynik.suma)}."
+                f"wierszy {wynik.liczba_wierszy}, suma przychodów {formaty.kwota(wynik.suma)}, "
+                f"CelZlozenia {wynik.cel_zlozenia}."
             }
 
         wynik, stan = operacje.jednorazowo(kon.ust, "ryczalt_jpk_ewp", token_operacji, wykonaj)

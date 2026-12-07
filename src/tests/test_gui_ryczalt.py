@@ -15,6 +15,7 @@ pytestmark = pytest.mark.gui
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui.screens.ryczalt import EkranRyczalt
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from tests.conftest import kontekst_testowy, oznacz_podmiot
 
@@ -59,6 +60,16 @@ def watek_gotowy(qtbot, tmp_path, pomost_zadan):
 def test_ekran_pokazuje_wpis_roku_z_bazy(qtbot, watek_gotowy):
     cfg, watek, sciezka_bazy = watek_gotowy
     conn = db.polacz(sciezka_bazy)
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2025, 1, 1),
+        forma_opodatkowania="ryczalt",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1",
+    )
     uslugi_ryczalt.dodaj_przychod(
         conn,
         kontekst=kontekst_testowy(),
@@ -67,12 +78,13 @@ def test_ekran_pokazuje_wpis_roku_z_bazy(qtbot, watek_gotowy):
         punkt="1",
         numer_dowodu="FV/2026/1",
         data_wpisu=date.today(),
+        dzisiaj=date.today(),
     )
     conn.close()
 
     ekran = EkranRyczalt(cfg, watek)
     qtbot.waitUntil(lambda: ekran._tabela.rowCount() == 1, timeout=5000)
-    assert ekran._tabela.item(0, 2).text() == "1"
-    assert ekran._tabela.item(0, 3).text() == "17 %"
-    assert ekran._tabela.item(0, 5).text() == "FV/2026/1"
+    assert ekran._tabela.item(0, 3).text() == "1"
+    assert ekran._tabela.item(0, 4).text() == "17 %"
+    assert ekran._tabela.item(0, 6).text() == "FV/2026/1"
     assert "Wpisów: 1" in ekran._suma.text()

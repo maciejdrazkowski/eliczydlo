@@ -46,6 +46,7 @@ def _wiersze(stawka_drugiego: str = "8.5") -> tuple[ewp.WierszEWP, ...]:
 def _xml(
     wiersze: tuple[ewp.WierszEWP, ...] | None = None,
     wytworzenie: datetime = _WYTWORZONO,
+    cel_zlozenia: int = ewp.CEL_NA_ZADANIE,
 ) -> bytes:
     return ewp.buduj_xml(
         wiersze if wiersze is not None else _wiersze(),
@@ -58,6 +59,7 @@ def _xml(
         data_od=date(2026, 1, 1),
         data_do=date(2026, 12, 31),
         data_wytworzenia=wytworzenie,
+        cel_zlozenia=cel_zlozenia,
     )
 
 
@@ -117,3 +119,47 @@ def test_naglowek_niesie_czas_utc_niezaleznie_od_strefy():
     o_godzine_pozniej = timezone(timedelta(hours=1))
     korzen = etree.fromstring(_xml(wytworzenie=datetime(2027, 2, 1, 11, 0, 0, tzinfo=o_godzine_pozniej)))
     assert korzen.findtext("jpk:Naglowek/jpk:DataWytworzeniaJPK", namespaces=_NS) == "2027-02-01T10:00:00Z"
+
+
+def test_cel_zlozenia_trafia_do_naglowka_i_przechodzi_schemat():
+    """HIGH 1: CelZlozenia 0 (na żądanie) i 1 (po raz pierwszy) idą do nagłówka i przechodzą XSD."""
+    for cel in (0, 1):
+        assert etree.fromstring(_xml(cel_zlozenia=cel)).findtext(
+            "jpk:Naglowek/jpk:CelZlozenia", namespaces=_NS
+        ) == str(cel)
+        ewp.waliduj(_xml(cel_zlozenia=cel), _XSD)
+
+
+def test_cel_spoza_obslugiwanych_odrzucony_przed_xml():
+    with pytest.raises(ValueError):
+        _xml(cel_zlozenia=2)
+
+
+def test_ujemna_korekta_k_8_przechodzi_schemat_i_pomniejsza_sume():
+    """HIGH 2: korekta to wiersz z ujemnym K_8. TKwotowy nie ma dolnej granicy, więc schemat
+    MF ma ją przyjąć, a SumaPrzychodow to suma ze znakiem."""
+    wiersze = (
+        ewp.WierszEWP(
+            lp=1,
+            data_wpisu=date(2026, 3, 2),
+            data_uzyskania=date(2026, 3, 1),
+            numer_dowodu="FV/2026/1",
+            kwota=Decimal("1000.00"),
+            stawka_procent="17",
+        ),
+        ewp.WierszEWP(
+            lp=2,
+            data_wpisu=date(2026, 3, 5),
+            data_uzyskania=date(2026, 3, 5),
+            numer_dowodu="KFV/2026/1",
+            kwota=Decimal("-250.00"),
+            stawka_procent="17",
+        ),
+    )
+    korzen = etree.fromstring(_xml(wiersze))
+    assert korzen.findtext("jpk:EWPCtrl/jpk:SumaPrzychodow", namespaces=_NS) == "750.00"
+    assert [w.findtext("jpk:K_8", namespaces=_NS) for w in korzen.findall("jpk:EWPWiersz", namespaces=_NS)] == [
+        "1000.00",
+        "-250.00",
+    ]
+    ewp.waliduj(_xml(wiersze), _XSD)

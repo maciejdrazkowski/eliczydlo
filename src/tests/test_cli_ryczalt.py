@@ -10,14 +10,16 @@ from __future__ import annotations
 
 import sqlite3
 import time
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
 from lxml import etree
 
 from eliczydlo.__main__ import main
-from tests.conftest import NIP_TESTOWY
+from eliczydlo.core import db
+from eliczydlo.podatki import profil as podatki_profil
+from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 
 _NS = "http://jpk.mf.gov.pl/wzor/2024/10/30/10301/"
 
@@ -36,6 +38,22 @@ def repo(tmp_path: Path) -> Path:
         '[jpk]\nkod_urzedu_skarbowego = "0202"\n',
         encoding="utf-8",
     )
+    # Ryczałt wymaga profilu z formą `ryczalt` (bez niego usługa odmawia). Bazê tworzymy
+    # z góry, żeby profil był na miejscu przed pierwszym poleceniem.
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2025, 1, 1),
+        forma_opodatkowania="ryczalt",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1",
+    )
+    conn.close()
     return tmp_path
 
 
@@ -75,6 +93,47 @@ def test_przychod_dodaj_i_ewidencja_roku(repo, capsys):
     wyjscie = capsys.readouterr().out
     assert "17%" in wyjscie and "FV/1" in wyjscie
     assert "Suma przychodów: 1000.50" in wyjscie
+
+
+def test_korekta_z_cli_pomniejsza_sume_roku(repo, capsys):
+    assert _dodaj_przychod(repo, "1", "FV/1") == 0
+    capsys.readouterr()
+    assert (
+        _uruchom(
+            repo,
+            "ryczalt",
+            "przychod",
+            "skoryguj",
+            "--id",
+            "1",
+            "--kwota",
+            "250,50",
+            "--data",
+            "2026-03-05",
+            "--dowod",
+            "KFV/1",
+        )
+        == 0
+    )
+    assert "Zapisano korektę" in capsys.readouterr().out
+    assert _uruchom(repo, "ryczalt", "ewidencja", "--rok", "2026") == 0
+    assert "Suma przychodów: 750.00" in capsys.readouterr().out
+
+
+def test_data_wpisu_z_przyszlosci_z_cli_odmawia(repo, capsys):
+    argv = ["ryczalt", "przychod", "dodaj", "--data", "2026-03-01", "--data-wpisu", "2099-01-01"]
+    assert _uruchom(repo, *argv, "--kwota", "10", "--punkt", "1", "--dowod", "FV/1") == 1
+    assert "późniejsza niż dziś" in capsys.readouterr().out
+    assert _wiersze_w_bazie(repo) == 0
+
+
+def test_pierwsze_zlozenie_z_cli_odmawia_okres_czesciowy(repo, capsys):
+    assert _dodaj_przychod(repo, "1", "FV/1") == 0
+    capsys.readouterr()
+    argv = ["ryczalt", "jpk-ewp", "--od", "2026-01-01", "--do", "2026-03-31", "--pierwsze-zlozenie"]
+    assert _uruchom(repo, *argv) == 1
+    assert "obejmuje cały rok podatkowy" in capsys.readouterr().out
+    assert not list((repo / "biezace").rglob("JPK_EWP_*"))
 
 
 def test_punkt_4_odmawia_zdaniem_i_nie_zapisuje(repo, capsys):

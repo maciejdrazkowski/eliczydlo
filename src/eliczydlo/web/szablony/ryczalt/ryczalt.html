@@ -20,6 +20,8 @@
     </select>
     <label for="dowod-przychodu">Numer dowodu (np. numer faktury)</label>
     <input type="text" id="dowod-przychodu" name="dowod" required autocomplete="off">
+    <label for="data-wpisu-przychodu">Data wpisu (puste znaczy dziś)</label>
+    <input type="date" id="data-wpisu-przychodu" name="data_wpisu">
     <button type="submit" id="przycisk-przychod">Dopisz przychód</button>
   </form>
 </section>
@@ -33,6 +35,27 @@
   {{ tabela(kolumny, wiersze, pusty="Ewidencja tego roku jest pusta.", id="tabela-ewidencji") }}
 </section>
 
+<section aria-labelledby="naglowek-korekta">
+  <div class="karta-naglowek"><h2 id="naglowek-korekta">Skoryguj wpis</h2></div>
+  <p class="przytlumiony">Korekta to osobny wiersz z kwotą ujemną, wskazujący wpis z kolumny „Nr”. Wpis pierwotny nie zmienia się. Suma korekt nie może przekroczyć kwoty wpisu, a korekty korekty nie ma.</p>
+  {% if wynik_korekty %}{{ komunikat("blad" if wynik_korekty.blad else "ok", wynik_korekty.tekst) }}{% endif %}
+  <form method="post" action="/ryczalt/korekta">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_korekta }}">
+    <label for="korekta-nr">Nr wpisu korygowanego</label>
+    <input type="text" id="korekta-nr" name="nr" required inputmode="numeric" autocomplete="off">
+    <label for="korekta-kwota">Kwota korekty (zł, dodatnia; program zapisze ją ze znakiem minus)</label>
+    <input type="text" id="korekta-kwota" name="kwota" required inputmode="decimal" autocomplete="off" placeholder="1234,56">
+    <label for="korekta-data">Data uzyskania korekty</label>
+    <input type="date" id="korekta-data" name="data" required>
+    <label for="korekta-dowod">Numer dowodu korekty</label>
+    <input type="text" id="korekta-dowod" name="dowod" required autocomplete="off">
+    <label for="korekta-data-wpisu">Data wpisu (puste znaczy dziś)</label>
+    <input type="date" id="korekta-data-wpisu" name="data_wpisu">
+    <button type="submit" id="przycisk-korekta">Dopisz korektę</button>
+  </form>
+</section>
+
 <section aria-labelledby="naglowek-jpk">
   <div class="karta-naglowek"><h2 id="naglowek-jpk">JPK_EWP(4) za okres</h2></div>
   <p class="przytlumiony">Plik powstaje lokalnie w katalogu bieżących plików i przed zapisem przechodzi walidację wobec schematu MF. Okres bez wpisów jest odmową: schemat nie przyjmuje pustego pliku.</p>
@@ -44,6 +67,7 @@
     <input type="date" id="jpk-od" name="od" required>
     <label for="jpk-do">Koniec okresu</label>
     <input type="date" id="jpk-do" name="do" required>
+    <label><input type="checkbox" id="jpk-pierwsze" name="pierwsze_zlozenie" value="on"> Pierwsze złożenie (CelZlozenia 1): tylko za pełny, zakończony rok, za który podatnik ma obowiązek JPK_EWP</label>
     <button type="submit" id="przycisk-jpk">Wygeneruj JPK_EWP(4)</button>
   </form>
 </section>

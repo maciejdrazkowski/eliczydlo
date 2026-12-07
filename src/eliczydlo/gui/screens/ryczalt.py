@@ -13,6 +13,7 @@ from datetime import date
 from PySide6.QtCore import QDate
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QComboBox,
     QDateEdit,
     QDialog,
@@ -46,14 +47,17 @@ from eliczydlo.uslugi.ryczalt import EwidencjaRyczaltu, PrzychodRyczaltu, WynikJ
 _POL_LISTA = "ryczalt_ewidencja"
 _POL_DODAJ = "ryczalt_dodaj_przychod"
 _POL_JPK = "ryczalt_jpk_ewp"
+_POL_KORYGUJ = "ryczalt_korekta"
 
 _KOLUMNY = (
+    "Nr",
     "Data uzyskania",
     "Wpisano",
     "Punkt",
     "Stawka",
     "Kwota",
     "Numer dowodu",
+    "Korekta wpisu",
 )
 
 
@@ -79,12 +83,14 @@ class _PrzychodDialog(QDialog):
         for punkt, etykieta in punkty_do_wyboru():
             self._punkt.addItem(etykieta, punkt)
         self._dowod = QLineEdit()
+        self._wpis_inny, self._data_wpisu = _pole_daty_wpisu()
 
         formularz = QFormLayout()
         formularz.addRow("Data uzyskania przychodu", self._data)
         formularz.addRow("Kwota (zł)", self._kwota)
         formularz.addRow("Punkt art. 12 ust. 1", self._punkt)
         formularz.addRow("Numer dowodu (np. faktury)", self._dowod)
+        formularz.addRow(self._wpis_inny, self._data_wpisu)
 
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -108,6 +114,58 @@ class _PrzychodDialog(QDialog):
     def dowod(self) -> str:
         return self._dowod.text().strip()
 
+    def data_wpisu(self) -> date | None:
+        return _data_wpisu_z_pola(self._wpis_inny, self._data_wpisu)
+
+
+class _KorektaDialog(QDialog):
+    """Korekta wpisu: nr wpisu z kolumny „Nr”, kwota dodatnia (program zapisze ją ze znakiem minus)."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Skoryguj wpis ryczałtu")
+
+        self._nr = QLineEdit()
+        self._nr.setPlaceholderText("np. 12")
+        self._kwota = QLineEdit()
+        self._kwota.setPlaceholderText("1234,56")
+        self._data = QDateEdit(QDate.currentDate())
+        self._data.setCalendarPopup(True)
+        self._dowod = QLineEdit()
+        self._wpis_inny, self._data_wpisu = _pole_daty_wpisu()
+
+        formularz = QFormLayout()
+        formularz.addRow("Nr wpisu korygowanego (kolumna Nr)", self._nr)
+        formularz.addRow("Kwota korekty (zł, dodatnia)", self._kwota)
+        formularz.addRow("Data uzyskania korekty", self._data)
+        formularz.addRow("Numer dowodu korekty", self._dowod)
+        formularz.addRow(self._wpis_inny, self._data_wpisu)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(formularz)
+        uklad.addWidget(przyciski)
+
+    def nr(self) -> str:
+        return self._nr.text().strip()
+
+    def kwota(self) -> str:
+        return self._kwota.text().strip()
+
+    def data(self) -> date:
+        return self._data.date().toPython()
+
+    def dowod(self) -> str:
+        return self._dowod.text().strip()
+
+    def data_wpisu(self) -> date | None:
+        return _data_wpisu_z_pola(self._wpis_inny, self._data_wpisu)
+
 
 class _OkresJpkDialog(QDialog):
     """Okres JPK_EWP(4): początek i koniec, obie daty włącznie."""
@@ -121,10 +179,12 @@ class _OkresJpkDialog(QDialog):
         self._od.setCalendarPopup(True)
         self._do = QDateEdit(dzisiaj)
         self._do.setCalendarPopup(True)
+        self._pierwsze = QCheckBox("Pierwsze złożenie (CelZlozenia 1): tylko za pełny, zakończony rok z obowiązkiem")
 
         formularz = QFormLayout()
         formularz.addRow("Początek okresu", self._od)
         formularz.addRow("Koniec okresu", self._do)
+        formularz.addRow(self._pierwsze)
 
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -141,6 +201,23 @@ class _OkresJpkDialog(QDialog):
 
     def do(self) -> date:
         return self._do.date().toPython()
+
+    def pierwsze_zlozenie(self) -> bool:
+        return self._pierwsze.isChecked()
+
+
+def _pole_daty_wpisu() -> tuple[QCheckBox, QDateEdit]:
+    """Domyślnie data wpisu to dziś. Zaznaczenie pozwala podać inną (wpis zaległy)."""
+    wpis_inny = QCheckBox("Data wpisu inna niż dziś (wpis zaległy)")
+    data_wpisu = QDateEdit(QDate.currentDate())
+    data_wpisu.setCalendarPopup(True)
+    data_wpisu.setEnabled(False)
+    wpis_inny.toggled.connect(data_wpisu.setEnabled)
+    return wpis_inny, data_wpisu
+
+
+def _data_wpisu_z_pola(wpis_inny: QCheckBox, data_wpisu: QDateEdit) -> date | None:
+    return data_wpisu.date().toPython() if wpis_inny.isChecked() else None
 
 
 class EkranRyczalt(QWidget):
@@ -165,11 +242,14 @@ class EkranRyczalt(QWidget):
         self._przycisk_przychod = QPushButton("+ Dopisz przychód…")
         self._przycisk_przychod.setProperty("rola", "glowny")
         self._przycisk_przychod.clicked.connect(self._dopisz_przychod)
+        self._przycisk_korekta = QPushButton("Skoryguj wpis…")
+        self._przycisk_korekta.clicked.connect(self._skoryguj)
         self._przycisk_jpk = QPushButton("JPK_EWP(4)…")
         self._przycisk_jpk.clicked.connect(self._jpk_ewp)
 
         pasek_akcji = QHBoxLayout()
         pasek_akcji.addWidget(self._przycisk_przychod)
+        pasek_akcji.addWidget(self._przycisk_korekta)
         pasek_akcji.addWidget(self._przycisk_jpk)
         pasek_akcji.addStretch()
 
@@ -194,7 +274,7 @@ class EkranRyczalt(QWidget):
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         router = self._watek.router_bledow
-        for id_polecenia in (_POL_LISTA, _POL_DODAJ, _POL_JPK):
+        for id_polecenia in (_POL_LISTA, _POL_DODAJ, _POL_KORYGUJ, _POL_JPK):
             router.zarejestruj(id_polecenia, self._blad)
 
         # Po podłączeniu sygnałów i routera, jak w `rachunki_bankowe`: odpowiedź
@@ -217,12 +297,14 @@ class EkranRyczalt(QWidget):
         self._tabela.setRowCount(len(ewidencja.wiersze))
         for i, w in enumerate(ewidencja.wiersze):
             kolumny = (
+                str(w.id),
                 w.data_uzyskania.isoformat(),
                 w.data_wpisu.isoformat(),
                 w.punkt,
                 f"{w.stawka_procent} %",
                 formatuj_kwote(w.kwota),
                 w.numer_dowodu,
+                "" if w.korygowany_id is None else f"nr {w.korygowany_id}",
             )
             for kolumna, tekst in enumerate(kolumny):
                 self._tabela.setItem(i, kolumna, QTableWidgetItem(tekst))
@@ -246,6 +328,28 @@ class EkranRyczalt(QWidget):
             kwota=dialog.kwota(),
             punkt=dialog.punkt(),
             numer_dowodu=dialog.dowod(),
+            data_wpisu=dialog.data_wpisu(),
+        )
+
+    def _skoryguj(self) -> None:
+        dialog = _KorektaDialog(parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        try:
+            nr = int(dialog.nr())
+        except ValueError:
+            QMessageBox.warning(self, "Skoryguj wpis", "Nr wpisu musi być liczbą z kolumny „Nr”.")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_KORYGUJ,
+            polecenia.skoryguj_przychod_ryczalt,
+            id_wpisu=nr,
+            kwota=dialog.kwota(),
+            numer_dowodu=dialog.dowod(),
+            data_uzyskania=dialog.data(),
+            data_wpisu=dialog.data_wpisu(),
         )
 
     def _jpk_ewp(self) -> None:
@@ -259,6 +363,7 @@ class EkranRyczalt(QWidget):
             polecenia.zapisz_jpk_ewp,
             od=dialog.od(),
             do=dialog.do(),
+            pierwsze_zlozenie=dialog.pierwsze_zlozenie(),
         )
 
     # --- odpowiedzi ---
@@ -276,6 +381,16 @@ class EkranRyczalt(QWidget):
                 "Zapisano przychód",
                 f"Zapisano wpis nr {wpis.id}: punkt {wpis.punkt}, stawka {wpis.stawka_procent} %, "
                 f"kwota {formatuj_kwote(wpis.kwota)}.",
+            )
+            self._pokaz()
+        elif id_polecenia == _POL_KORYGUJ:
+            korekta: PrzychodRyczaltu = wynik  # type: ignore[assignment]
+            self._ustaw_zajety(False)
+            QMessageBox.information(
+                self,
+                "Zapisano korektę",
+                f"Korekta nr {korekta.id} wpisu nr {korekta.korygowany_id} na kwotę "
+                f"{formatuj_kwote(-korekta.kwota)}.",
             )
             self._pokaz()
         elif id_polecenia == _POL_JPK:
@@ -296,6 +411,7 @@ class EkranRyczalt(QWidget):
 
     def _ustaw_zajety(self, zajety: bool) -> None:
         self._przycisk_przychod.setEnabled(not zajety)
+        self._przycisk_korekta.setEnabled(not zajety)
         self._przycisk_jpk.setEnabled(not zajety)
         if zajety:
             self._zaslona.pokaz("Trwa operacja…")
