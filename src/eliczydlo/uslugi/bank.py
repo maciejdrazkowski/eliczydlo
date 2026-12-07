@@ -617,7 +617,9 @@ def _pozycja_do_decyzji(conn: sqlite3.Connection, pozycja_id: int) -> sqlite3.Ro
     zatwierdzenia i odrzucenia."""
     from eliczydlo.bank import reguly as bank_reguly
 
-    wiersz = conn.execute("SELECT * FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()
+    wiersz: sqlite3.Row | None = conn.execute(
+        "SELECT * FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)
+    ).fetchone()
     if wiersz is None:
         raise BankError(f"Brak pozycji wyciągu id={pozycja_id}", kod="bank.nieznana_pozycja_wyciagu")
     if wiersz["faktura_sprzedazy_id"] is not None or wiersz["faktura_zakupu_id"] is not None:

@@ -50,6 +50,7 @@ from decimal import Decimal
 
 from eliczydlo.bledy import BankError, KonfiguracjaError, NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.podatki import mikrorachunek
 
 #: Rodzaje propozycji (i reguł). Stała część kontraktu ekranów i CLI.
@@ -233,7 +234,7 @@ def wstaw_regule(conn: sqlite3.Connection, *, wzorzec: str, rodzaj: str, etykiet
             f"Reguła o wzorcu „{wzorzec_znorm}” już istnieje — usuń ją, zanim dodasz nową.",
             kod="bank.regula_powtorzona",
         ) from blad
-    return int(cur.lastrowid)
+    return wymagany_lastrowid(cur)
 
 
 def usun_regule(conn: sqlite3.Connection, regula_id: int) -> None:

@@ -80,6 +80,8 @@ from PySide6.QtWidgets import (
 )
 
 from eliczydlo.bank.dopasowanie import PozycjaNierozliczona, WierszDoPrzejrzenia
+from eliczydlo.bank.reguly import PropozycjaWpisu, Regula
+from eliczydlo.bank.salda import RozjazdSalda
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
@@ -93,7 +95,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
-from eliczydlo.uslugi.bank import DecyzjaPropozycji, PropozycjaWpisu, Regula, RozjazdSalda, WynikDopasowania
+from eliczydlo.uslugi.bank import DecyzjaPropozycji, WynikDopasowania, WynikZatwierdzeniaPropozycji
 from eliczydlo.uslugi.ksiegi_dokumenty import WynikDomkniecia, prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi.rozliczenie import Problem, StanRozliczenia
 
@@ -1106,7 +1108,7 @@ class EkranBank(QWidget):
         )
         self._pokaz()
 
-    def _po_decyzji_propozycji(self, wynik: object) -> None:
+    def _po_decyzji_propozycji(self, wynik: WynikZatwierdzeniaPropozycji | None) -> None:
         if wynik is not None:
             tekst = (
                 f"pozycja #{wynik.pozycja_id}: "

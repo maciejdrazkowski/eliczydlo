@@ -183,7 +183,11 @@ class _ParserMT940:
         wyciągami. Rozjazd łańcucha sald (`bank.salda`) dotyczy wyłącznie
         zgodności kolejnych wyciągów. Wyciąg bez :60F: nie powstaje wcale:
         saldo otwarcia jest nieznane, a zgadywać go nie wolno."""
-        if self._rachunek is not None and self._saldo_otwarcia is not None:
+        if (
+            self._rachunek is not None
+            and self._saldo_otwarcia is not None
+            and self._saldo_biezace is not None
+        ):
             if saldo_zamkniecia is not None and saldo_zamkniecia != self._saldo_biezace:
                 roznica = saldo_zamkniecia - self._saldo_biezace
                 raise NieprawidloweDaneError(

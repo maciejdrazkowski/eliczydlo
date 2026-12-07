@@ -67,6 +67,8 @@ if TYPE_CHECKING:
     )
     from eliczydlo.uslugi.podatki import DaneEwidencjiWplat
 
+from eliczydlo.bank import reguly as bank_reguly
+from eliczydlo.bank import salda as bank_salda
 from eliczydlo.bank.dopasowanie import Kandydat, PozycjaNierozliczona, WierszDoPrzejrzenia
 from eliczydlo.bledy import KpirError
 from eliczydlo.core.config import Konfiguracja
@@ -165,7 +167,6 @@ from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.uslugi import aktualizacje as uslugi_aktualizacje
 from eliczydlo.uslugi.aktualizacje import WynikSprawdzenia
 from eliczydlo.uslugi.backup import StanKopii, WynikProbnegoOdtworzenia, ZrzutLokalny
-from eliczydlo.uslugi.bank import PropozycjaWpisu, Regula, RozjazdSalda
 from eliczydlo.uslugi.bank import WierszRachunku, WynikDopasowania, WynikZatwierdzeniaPropozycji
 from eliczydlo.uslugi.diagnostyka import StanSystemu
 from eliczydlo.uslugi.dokumenty import PorownanieDuplikatu
@@ -2454,7 +2455,7 @@ def pobierz_propozycje_bankowe(
     okres: str | None = None,
     *,
     kontekst: Kontekst,
-) -> tuple[uslugi_bank.PropozycjaWpisu, ...]:
+) -> tuple[bank_reguly.PropozycjaWpisu, ...]:
     """Czysty odczyt propozycji wpisów (`uslugi.bank.propozycje_wpisow`)
     — pozycje wyciągu bez faktury rozpoznane po mikrorachunku, rachunku
     składkowym albo regule tytułu, sygnatura jednolita z resztą
@@ -2478,7 +2479,7 @@ def pobierz_decyzje_propozycji_bankowe(
 
 def pobierz_rozjazdy_sald(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
-) -> tuple[uslugi_bank.RozjazdSalda, ...]:
+) -> tuple[bank_salda.RozjazdSalda, ...]:
     """Czysty odczyt rozjazdów sald wyciągów (`uslugi.bank.rozjazdy_sald`,
     `bank.salda`)."""
     del cfg
@@ -2487,7 +2488,7 @@ def pobierz_rozjazdy_sald(
 
 def pobierz_reguly_bankowe(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
-) -> tuple[uslugi_bank.Regula, ...]:
+) -> tuple[bank_reguly.Regula, ...]:
     """Czysty odczyt reguł tytułów (`uslugi.bank.reguly_tytulow`)."""
     del cfg
     return uslugi_bank.reguly_tytulow(conn)
