@@ -36,6 +36,7 @@ from eliczydlo.gui.screens.vat_jpk import (
     _POL_GENERUJ_PKPIR,
     _POL_GENERUJ_ST,
     _POL_GENERUJ_V7M,
+    _POL_METODA,
     _POL_REJESTRY,
     _POL_UZGODNIJ,
     EkranVatJpk,
@@ -162,6 +163,14 @@ def test_odpowiedz_biezacej_rewizji_trafia_na_ekran(ekran, okna):
     assert "123,45" in ekran._etykieta_pkpir.text()
 
 
+def _pokaz_okres(ekran, okres: str) -> None:
+    """Ustawia okres i dokłada odpowiedź metody JPK. Fixture `watek` tu jest
+    nieuruchomiony, więc `_POL_METODA` idzie ręcznie, jak wynik generacji niżej.
+    Bez metody klik „Generuj” trafia w wyłączony przycisk (generacja czeka na metodę)."""
+    ekran._pole_okres.setText(okres)
+    ekran._wynik_gotowy(_POL_METODA, "miesieczna")
+
+
 @pytest.mark.parametrize(
     ("id_polecenia", "przycisk"),
     [
@@ -171,16 +180,8 @@ def test_odpowiedz_biezacej_rewizji_trafia_na_ekran(ekran, okna):
         (_POL_GENERUJ_ST, "_przycisk_generuj_st"),
     ],
 )
-def _pokaz_okres(qtbot, ekran, okres: str) -> None:
-    """Ustawia okres i naciska „Pokaż rejestry” (jedyne miejsce, gdzie ekran pyta
-    o metodę JPK). Bez czekania na metodę klik „Generuj” trafia w wyłączony przycisk."""
-    ekran._pole_okres.setText(okres)
-    ekran._przycisk_pokaz.click()
-    qtbot.waitUntil(lambda: ekran._kwartalna is not None, timeout=5000)
-
-
 def test_zalegla_odpowiedz_nie_zostawia_martwego_przycisku(
-    qtbot, ekran, okno_z_powloka, okna, id_polecenia, przycisk
+    ekran, okno_z_powloka, okna, id_polecenia, przycisk
 ):
     """Użytkownik klika, przełącza podmiot zanim wynik wróci.
 
@@ -198,7 +199,7 @@ def test_zalegla_odpowiedz_nie_zostawia_martwego_przycisku(
     ten czwarty przypadek czerwienieje, pozostałe trzy zostają zielone
     (dowód, że to osobna połowa łaty, nie ta sama linia co zapadka w
     `_blad`)."""
-    _pokaz_okres(qtbot, ekran, "2026-07")
+    _pokaz_okres(ekran, "2026-07")
     ekran._selektor_rok_pkpir.setValue(2026)
     getattr(ekran, przycisk).click()
     assert getattr(ekran, przycisk).isEnabled() is False
@@ -222,13 +223,13 @@ def test_zalegla_odpowiedz_nie_zostawia_martwego_przycisku(
 
 
 def test_wysylka_zostaje_wylaczona_swiadomie_a_nie_przez_zapomnienie(
-    qtbot, ekran, okno_z_powloka, okna
+    ekran, okno_z_powloka, okna
 ):
     """`_przycisk_wyslij` jest jedynym, który po przełączeniu podmiotu ma
     zostać WYŁĄCZONY — nie ma już czego wysyłać (`_ostatni_wynik_v7m`
     wyzerowany), a powód stoi w tooltipie. To stan zamierzony, nie
     zawieszenie."""
-    _pokaz_okres(qtbot, ekran, "2026-07")
+    _pokaz_okres(ekran, "2026-07")
     ekran._przycisk_generuj_v7m.click()
     ekran._przycisk_wyslij.setEnabled(True)
 

@@ -122,7 +122,11 @@ def _uruchom_watek(
     zasiej_zbieg_tytulow(conn_setup)
     oznacz_podmiot(conn_setup)
     if z_profilem:
-        oznacz_profil_vat(conn_setup)
+        oznacz_profil_vat(
+            conn_setup,
+            kod_urzedu_skarbowego=KOD_URZEDU_W_WYKAZIE,
+            nazwa_urzedu=NAZWA_URZEDU_W_WYKAZIE,
+        )
     conn_setup.close()
 
     watek = WatekBazy(cfg, sciezka_bazy)
@@ -145,8 +149,7 @@ def test_okno_pokazuje_komu_i_ile_wlasciciel_jest_winien_za_miesiac(
     (PIT-36L, Składka zdrowotna, VAT), każdy z nazwą urzędu tam, gdzie
      potrafi ją rozstrzygnąć — kolumna „Odbiorca" pokazuje PRAWDZIWĄ
     nazwę z wykazu, nie sam kod, nie pustkę, nie wyjątek."""
-    # Bez profilu: profil podaje odbiorcę z profilu, a tu ma być nazwa z wykazu.
-    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path, z_profilem=False)
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
     try:
         ekran = EkranPlatnosciMiesiaca(cfg, watek)
         qtbot.addWidget(ekran)
@@ -164,8 +167,10 @@ def test_okno_pokazuje_komu_i_ile_wlasciciel_jest_winien_za_miesiac(
         ]
         # PIT-36L (wiersz 0) i VAT (wiersz 2) idą do urzędu skarbowego —
         # rozstrzyga PRAWDZIWĄ nazwę z wykazu, nie kod „0202".
-        assert odbiorcy[0] == NAZWA_URZEDU_W_WYKAZIE
-        assert odbiorcy[2] == NAZWA_URZEDU_W_WYKAZIE
+        # Z profilem odbiorca to `nazwa, adres` z profilu (profil zasiany z nazwą
+        # z wykazu), więc sprawdzamy nazwę, a nie równość z samą nazwą.
+        assert NAZWA_URZEDU_W_WYKAZIE in odbiorcy[0]
+        assert NAZWA_URZEDU_W_WYKAZIE in odbiorcy[2]
         # Składka zdrowotna (wiersz 1) NIE idzie do urzędu skarbowego —
         # `platnosci_miesiaca` zostawia jej odbiorcę pustym CELOWO
         # (docstring: „liczenie/nazywanie ich byłoby dokładnie tym

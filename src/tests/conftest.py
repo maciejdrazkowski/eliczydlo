@@ -64,7 +64,15 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 #: słusznie odmówi.
 NIP_TESTOWY = "1122003017"
 
-def oznacz_profil_vat(conn, *, status_vat: str = "czynny", czestotliwosc_jpk: str = "miesieczna") -> None:
+def oznacz_profil_vat(
+    conn,
+    *,
+    status_vat: str = "czynny",
+    czestotliwosc_jpk: str = "miesieczna",
+    kod_urzedu_skarbowego: str = "1471",
+    nazwa_urzedu: str = "Urząd Skarbowy Testowy",
+    adres_urzedu: str = "ul. Testowa 1, 00-001 Warszawa",
+) -> None:
     """Zapisuje profil podatkowy obowiązujący od 1.01.2026.
 
     Firma bez wiersza profilu ma metodę JPK "nieznana" (reguła 5), więc testy
@@ -82,9 +90,9 @@ def oznacz_profil_vat(conn, *, status_vat: str = "czynny", czestotliwosc_jpk: st
             forma_opodatkowania="liniowy",
             status_vat=status_vat,
             czestotliwosc_jpk=czestotliwosc_jpk,
-            kod_urzedu_skarbowego="1471",
-            nazwa_urzedu="Urząd Skarbowy Testowy",
-            adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+            kod_urzedu_skarbowego=kod_urzedu_skarbowego,
+            nazwa_urzedu=nazwa_urzedu,
+            adres_urzedu=adres_urzedu,
         )
 
 
